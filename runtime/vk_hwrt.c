@@ -505,6 +505,7 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
     if (!H.ok) return 0;
     if (!H.frame_started) {
         // First G-buffer pass of the frame (outside render pass): zero XFB capture buffer & stats
+        VkProfSpan p_clr = vk_prof_begin(ex->cb, PROF_RT_XFB_CLEAR);
         mem_barrier(ex->cb,
                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
@@ -518,6 +519,7 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
                     VK_PIPELINE_STAGE_2_TRANSFORM_FEEDBACK_BIT_EXT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_TRANSFORM_FEEDBACK_WRITE_BIT_EXT |
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        vk_prof_end(ex->cb, &p_clr, 0);
         ex->recorded += 4;
         H.xfb_cursor = 0;
         H.frame_draws = 0;
@@ -613,6 +615,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     const VkPipelineStageFlags2 ASB = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
 
     // 1. Pass 1: Compact & unproject XFB clip-space triangles into view-space float3 BLAS buffer
+    VkProfSpan p_comp = vk_prof_begin(cb, PROF_RT_COMPACT);
     mem_barrier(cb,
                 VK_PIPELINE_STAGE_2_TRANSFORM_FEEDBACK_BIT_EXT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                 VK_ACCESS_2_TRANSFORM_FEEDBACK_WRITE_BIT_EXT | VK_ACCESS_2_MEMORY_WRITE_BIT,
@@ -637,6 +640,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         (float)build_tris, 160.0f, 140.0f, 0.0f};
     vkCmdPushConstants(cb, H.l_comp, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof comp_pc, comp_pc);
     vkCmdDispatch(cb, (build_tris + 127u) / 128u, 1, 1);
+    vk_prof_end(cb, &p_comp, H.frame_draws);
 
     // 2. Copy valid triangle count to host readback (non-stalling telemetry) + build dynamic BLAS & TLAS
     mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
@@ -645,6 +649,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
                 VK_ACCESS_2_TRANSFER_READ_BIT);
     VkBufferCopy bc = {0, 0, 4};
     vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc);
+    VkProfSpan p_blas = vk_prof_begin(cb, PROF_RT_BLAS);
     if (rec_owns(cb)) rec_drain();
 
     VkAccelerationStructureGeometryKHR blas_geom = {
@@ -670,9 +675,11 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     VkAccelerationStructureBuildRangeInfoKHR blas_rng = {.primitiveCount = build_tris};
     const VkAccelerationStructureBuildRangeInfoKHR *p_blas_rng = &blas_rng;
     c->vkCmdBuildAccelerationStructuresKHR(cb, 1, &blas_bgi, &p_blas_rng);
+    vk_prof_end(cb, &p_blas, build_tris);
 
     mem_barrier(cb, ASB, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
                 ASB, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+    VkProfSpan p_tlas = vk_prof_begin(cb, PROF_RT_TLAS);
     if (rec_owns(cb)) rec_drain();
 
     VkAccelerationStructureGeometryKHR tlas_geom = {
@@ -695,6 +702,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     VkAccelerationStructureBuildRangeInfoKHR tlas_rng = {.primitiveCount = 1};
     const VkAccelerationStructureBuildRangeInfoKHR *p_tlas_rng = &tlas_rng;
     c->vkCmdBuildAccelerationStructuresKHR(cb, 1, &tlas_bgi, &p_tlas_rng);
+    vk_prof_end(cb, &p_tlas, 1);
 
     // 3. Pass 2: Hardware rayQueryEXT trace at half resolution (RT Sun Shadows + Hardware RTAO)
     mem_barrier(cb, ASB, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
@@ -702,6 +710,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     img_barrier(cb, H.raw_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
+    VkProfSpan p_tr = vk_prof_begin(cb, PROF_RT_SHADOW_AO);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_trace);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_trace, 1, 1, &H.tlas_set, 0, NULL);
     VkDescriptorImageInfo ii_tr[2] = {
@@ -722,11 +731,13 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     H.frame_idx++;
     vkCmdPushConstants(cb, H.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tr_pc, tr_pc);
     vkCmdDispatch(cb, (H.hw + 7u) / 8u, (H.hh + 7u) / 8u, 1);
+    vk_prof_end(cb, &p_tr, 1);
 
     // 4. Pass 3: Joint-bilateral 5x5 denoise & HDR scene composite
     img_barrier(cb, H.raw_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
+    VkProfSpan p_den = vk_prof_begin(cb, PROF_RT_DENOISE);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_den);
     VkDescriptorImageInfo ii_den[5] = {
         {H.near_samp, H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
@@ -752,6 +763,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         sun_view ? 1.0f : 0.0f, alb_view ? 1.0f : 0.0f, 0.0f, 0.0f};
     vkCmdPushConstants(cb, H.l_den, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den_pc, den_pc);
     vkCmdDispatch(cb, (W + 7u) / 8u, (Hh + 7u) / 8u, 1);
+    vk_prof_end(cb, &p_den, 1);
 
     img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,

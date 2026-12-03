@@ -14,6 +14,7 @@
 #include "smaa_edge_spv.h"
 #include "smaa_weight_spv.h"
 #include "vk_exec.h"
+#include "vk_prof.h"
 
 static struct {
     unsigned seen;
@@ -210,6 +211,7 @@ void vk_smaa_exec(VkExec *ex, VkImage scene_img, VkImageView scene_view,
     static const float q_diag[5]   = {0, 0.0f,  0.0f,  8.0f,   16.0f};
 
     // 1. Pass 1: Edge detection (C -> edge_img)
+    VkProfSpan p_e = vk_prof_begin(cb, PROF_SMAA_EDGE);
     float pc_e[8] = {(float)w, (float)h, 1.0f / (float)w, 1.0f / (float)h, q_thresh[q], 2.0f, 0.0f, 0.0f};
     VkDescriptorImageInfo e0 = {M.near_samp, scratch_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo e1 = {VK_NULL_HANDLE, M.edge_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -221,12 +223,14 @@ void vk_smaa_exec(VkExec *ex, VkImage scene_img, VkImageView scene_view,
     rec_push(M.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, M.edge_layout, 0, 2, we);
     vkCmdPushConstants(cb, M.edge_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc_e, pc_e);
     vkCmdDispatch(cb, gx, gy, 1);
+    vk_prof_end(cb, &p_e, 1);
 
     // 2. Pass 2: Blending weights (edge_img -> weight_img)
     img_barrier(cb, M.edge_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     img_barrier(cb, M.weight_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    VkProfSpan p_w = vk_prof_begin(cb, PROF_SMAA_WEIGHT);
     float pc_w[8] = {(float)w, (float)h, 1.0f / (float)w, 1.0f / (float)h, q_steps[q], q_diag[q], 0.25f, 0.0f};
     VkDescriptorImageInfo w0 = {M.near_samp, M.edge_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo w1 = {VK_NULL_HANDLE, M.weight_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -238,12 +242,14 @@ void vk_smaa_exec(VkExec *ex, VkImage scene_img, VkImageView scene_view,
     rec_push(M.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, M.weight_layout, 0, 2, ww);
     vkCmdPushConstants(cb, M.weight_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc_w, pc_w);
     vkCmdDispatch(cb, gx, gy, 1);
+    vk_prof_end(cb, &p_w, 1);
 
     // 3. Pass 3: Neighborhood blend (C + weight_img -> A)
     img_barrier(cb, M.weight_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     img_barrier(cb, scene_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 XF, VK_ACCESS_2_TRANSFER_READ_BIT, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    VkProfSpan p_b = vk_prof_begin(cb, PROF_SMAA_BLEND);
     float pc_b[4] = {(float)w, (float)h, 1.0f / (float)w, 1.0f / (float)h};
     VkDescriptorImageInfo b0 = {M.lin_samp, scratch_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo b1 = {M.near_samp, M.weight_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -257,6 +263,7 @@ void vk_smaa_exec(VkExec *ex, VkImage scene_img, VkImageView scene_view,
     rec_push(M.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, M.blend_layout, 0, 3, wb);
     vkCmdPushConstants(cb, M.blend_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc_b, pc_b);
     vkCmdDispatch(cb, gx, gy, 1);
+    vk_prof_end(cb, &p_b, 1);
 
     img_barrier(cb, scene_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,

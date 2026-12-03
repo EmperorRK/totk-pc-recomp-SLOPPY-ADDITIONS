@@ -456,6 +456,7 @@ static int create_device(void) {
            : !ab_want ? "off (TOTK_ADDR_REPORT=1 turns it on; it slows recording on some drivers)"
                       : "unavailable (no VK_EXT_device_address_binding_report)");
     g_vk.has_buffer_device_address = c->f12.bufferDeviceAddress;
+    g_vk.has_host_query_reset = c->f12.hostQueryReset;
     g_vk.has_sample_shading = c->f2.features.sampleRateShading;
     g_vk.has_accel_struct = want_rt && g_vk.has_buffer_device_address && c->as_feat.accelerationStructure;
     g_vk.has_ray_query = g_vk.has_accel_struct && c->rq_feat.rayQuery;

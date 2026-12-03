@@ -155,9 +155,23 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GPU] = "Graphics card", [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game.",
     [UI_MENU_GPU_AUTO] = "Automatic",
     [UI_MENU_PERF_OVERLAY] = "Performance overlay",
-    [UI_MENU_PERF_OVERLAY_DESC] = "Frame rate in the top right corner. Full adds frame times with a graph, CPU, GPU and "
-                                  "memory load, temperatures and the render thread's waits. F10 cycles the modes.",
-    [UI_MENU_PERF_OFF] = "Off", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Full",
+    [UI_MENU_PERF_OVERLAY_DESC] = "Frame rate in the top right corner. Full adds frame times, GPU/CPU load and waits. "
+                                  "Pipeline shows hardware GPU and CPU timings for every graphics option and render/compute "
+                                  "call. F10 cycles modes; Shift+F10 switches view; Ctrl+F10 pins delta; Alt+F10 exports CSV.",
+    [UI_MENU_PERF_OFF] = "Off", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Full", [UI_MENU_PERF_PIPELINE] = "Pipeline",
+    [UI_MENU_PROFILER_VIEW] = "Profiler view",
+    [UI_MENU_PROFILER_VIEW_DESC] = "Tables shown in Pipeline overlay mode: per-option GPU cost rollup, every individual "
+                                   "render pass / compute call, or both. Shift+F10 cycles this live in game.",
+    [UI_MENU_PROF_OPTIONS] = "Options", [UI_MENU_PROF_CALLS] = "Calls", [UI_MENU_PROF_BOTH] = "Both",
+    [UI_MENU_PROF_PIN] = "Pin profiler baseline",
+    [UI_MENU_PROF_PIN_DESC] = "Snapshots the current GPU pipeline timings so toggling any graphics option shows its exact "
+                              "+delta ms impact live (Ctrl+F10). Activate again to clear the baseline.",
+    [UI_MENU_PROF_EXPORT] = "Export pipeline CSV",
+    [UI_MENU_PROF_EXPORT_DESC] = "Writes a CSV snapshot of every active option and pipeline call timing to logs/ (Alt+F10).",
+    [UI_PROF_TOAST_PINNED] = "Profiler baseline pinned (Ctrl+F10 to clear)",
+    [UI_PROF_TOAST_CLEARED] = "Profiler baseline cleared",
+    [UI_PROF_TOAST_EXPORTED] = "Pipeline CSV exported to logs/",
+    [UI_PROF_TOAST_EXPORT_FAIL] = "Pipeline CSV export failed (enable Pipeline overlay first)",
     // printf format of the overlay line in FPS mode: the frame rate
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps drawn, %.0f shown",

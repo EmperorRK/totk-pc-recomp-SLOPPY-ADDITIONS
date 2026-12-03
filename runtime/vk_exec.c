@@ -761,6 +761,37 @@ static VkImageView null_attach_view(uint32_t w, uint32_t h, uint32_t layers, uin
     return a.view;
 }
 
+static VkProfScope prof_pass_scope(const VkExec *ex) {
+    if (vk_scene_after_tonemap(NULL, NULL)) return PROF_GAME_HUD;
+    VkScenePassKind k = vk_scene_classify_pass(ex);
+    if (k == SCENE_PASS_GBUF) return PROF_GAME_GBUF;
+    if (k == SCENE_PASS_SHADOW) return PROF_GAME_SHADOW;
+    if (k == SCENE_PASS_LIGHTING) return PROF_GAME_LIGHT;
+    if (k == SCENE_PASS_COMPOSITE) return PROF_GAME_COMP;
+    if (!ex->pass_noatt && ex->depth.image && ex->depth.format == VK_FORMAT_D32_SFLOAT) {
+        if (ex->pass_ncolor >= 6 && ex->color[0].format == VK_FORMAT_R8G8B8A8_UNORM &&
+            ex->color[1].format == VK_FORMAT_R8G8B8A8_SRGB && ex->color[3].format == VK_FORMAT_R8G8B8A8_UNORM &&
+            ex->color[5].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
+            return PROF_GAME_GBUF;
+        if (ex->pass_ncolor == 1 && ex->color[0].format == VK_FORMAT_R32_SFLOAT)
+            return PROF_GAME_DEPTH;
+        if (ex->pass_ncolor == 2 && ex->pass_w >= 640 &&
+            ex->color[0].format == VK_FORMAT_R8G8B8A8_SRGB && ex->color[1].format == VK_FORMAT_R8G8B8A8_UNORM)
+            return PROF_GAME_DECAL;
+        if (ex->pass_ncolor == 1 && ex->pass_w >= 640 && ex->color[0].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
+            return PROF_GAME_FWD;
+        if (ex->pass_ncolor == 1 && ex->pass_w >= 640 && ex->color[0].format == VK_FORMAT_R16G16B16A16_SFLOAT)
+            return PROF_GAME_TONEMAP;
+    }
+    if (!ex->pass_noatt && !ex->depth.image && ex->pass_ncolor >= 1 &&
+        ex->color[0].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) {
+        if (ex->pass_w <= 640 && ex->pass_w >= 20) return PROF_GAME_BLOOM;
+        if (ex->pass_w <= 64) return PROF_GAME_PREPASS;
+    }
+    if (!ex->pass_noatt && ex->pass_w <= 256 && ex->pass_h <= 256) return PROF_GAME_PREPASS;
+    return PROF_GAME_OTHER;
+}
+
 void vk_exec_pass_begin(VkExec *ex) {
     if (ex->in_pass) return;
     resolve_rt(ex);
@@ -834,6 +865,8 @@ void vk_exec_pass_begin(VkExec *ex) {
         vk_exec_draw_shaders(ex, &m->first[0], &m->first[1]);
         ex->mark_draws0 = ex->fr.draws;
     }
+    ex->prof_span = vk_prof_begin(ex->cb, prof_pass_scope(ex));
+    ex->prof_draws0 = ex->fr.draws;
     VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {ex->pass_w, ex->pass_h}},
                           .layerCount = ex->pass_layers, .colorAttachmentCount = ex->pass_ncolor,
                           .pColorAttachments = ca,
@@ -852,6 +885,11 @@ void vk_exec_pass_end(VkExec *ex) {
     vkCmdEndRendering(ex->cb);
     ex->recorded++;
     ex->in_pass = 0;
+    if (ex->prof_span.slot >= 0) {
+        uint64_t pd = ex->fr.draws, pd0 = ex->prof_draws0;
+        vk_prof_end(ex->cb, &ex->prof_span, (uint32_t)(pd >= pd0 ? pd - pd0 : pd));
+        ex->prof_span.slot = -1;
+    }
     if (ex->mark) {
         // frame_add empties the context's counters at the end of a submission: then only the draws since it count
         uint64_t d = ex->fr.draws, d0 = ex->mark_draws0;
@@ -1878,7 +1916,7 @@ static int chunked_on(void) {
             rt_log("vk: replay in up to %d chunks per submission of at least %d draws each, %d recording thread%s%s",
                    SC.chunks, SC.min_draws, SC.workers, SC.workers > 1 ? "s" : "", SC.check ? ", state checked" : "");
     }
-    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed && !vk_hwrt_xfb_enabled() && !vk_msaa_wanted();
+    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed && !vk_hwrt_xfb_enabled() && !vk_msaa_wanted() && !vk_prof_active();
 }
 
 int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t fence) {

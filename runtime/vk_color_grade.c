@@ -31,6 +31,7 @@
 #include "sdr_encode_spv.h"
 #include "sdr_tonemap_spv.h"
 #include "vk_exec.h"
+#include "vk_prof.h"
 #include "vk_smaa.h"
 
 #ifndef M_PI
@@ -781,6 +782,7 @@ void vk_color_grade_exec(VkExec *ex) {
         return;
     }
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_cg = vk_prof_begin(cb, PROF_COLOR_STAGE2);
     const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                                 XF = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                                 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -849,6 +851,7 @@ void vk_color_grade_exec(VkExec *ex) {
     img_barrier(cb, G.a_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,
                 VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    vk_prof_end(cb, &p_cg, 1);
     ex->recorded += 8;
     if (smaa_on) vk_smaa_exec(ex, G.a_img, G.a_view, G.c_img, G.c_view, G.aw, G.ah);
     vk_exec_draw_new_cb(ex);

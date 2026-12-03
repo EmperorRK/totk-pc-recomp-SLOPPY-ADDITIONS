@@ -531,6 +531,7 @@ static void resolve_gbuf_now(VkExec *ex) {
     out_v[5] = M.edge_view;
 
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_res = vk_prof_begin(cb, PROF_MSAA_GBUF_RES);
     const VkPipelineStageFlags2 CA = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     const VkPipelineStageFlags2 DS = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     const VkPipelineStageFlags2 FS = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
@@ -582,6 +583,7 @@ static void resolve_gbuf_now(VkExec *ex) {
     img_bar(cb, M.edge_img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
             CA, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    vk_prof_end(cb, &p_res, 1);
 
     M.edge_valid = 1;
     ex->recorded += 20;
@@ -595,6 +597,7 @@ static void expand_r32_now(VkExec *ex, const VkExecTarget *r32_1x) {
                                             VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
     if (!src_v) return;
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_er = vk_prof_begin(cb, PROF_MSAA_EXPAND_R32);
     img_bar(cb, r32_1x->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
             VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -622,6 +625,7 @@ static void expand_r32_now(VkExec *ex, const VkExecTarget *r32_1x) {
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
             VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    vk_prof_end(cb, &p_er, 1);
     ex->recorded += 10;
     ex->dirty = VK_EXEC_DIRTY_ALL;
     vk_exec_draw_new_cb(ex);
@@ -633,6 +637,7 @@ static void expand_fwd_now(VkExec *ex, const VkExecTarget *scene_1x) {
                                             VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
     if (!src_v) return;
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_ef = vk_prof_begin(cb, PROF_MSAA_FWD_EXP);
     img_bar(cb, scene_1x->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
             VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -660,6 +665,7 @@ static void expand_fwd_now(VkExec *ex, const VkExecTarget *scene_1x) {
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
             VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    vk_prof_end(cb, &p_ef, 1);
     M.fwd_expanded = 1;
     M.fwd_dirty = 1;
     ex->recorded += 10;
@@ -676,6 +682,7 @@ static void resolve_fwd_now(VkExec *ex) {
                                             VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
     if (!dst_v) return;
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_fr = vk_prof_begin(cb, PROF_MSAA_FWD_RES);
     const VkPipelineStageFlags2 CA = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     img_bar(cb, M.fwd_ms, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
             CA, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
@@ -705,6 +712,7 @@ static void resolve_fwd_now(VkExec *ex) {
     img_bar(cb, M.scene_1x.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
             CA, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
             VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    vk_prof_end(cb, &p_fr, 1);
     ex->recorded += 11;
     ex->dirty = VK_EXEC_DIRTY_ALL;
     vk_exec_draw_new_cb(ex);
@@ -917,6 +925,7 @@ void vk_msaa_lit_edge_exec(VkExec *ex, const VkExecJob *j) {
     if (!scene_v || !depth_v) return;
 
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_le = vk_prof_begin(cb, PROF_MSAA_LIT_EDGE);
     const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     const VkPipelineStageFlags2 TF = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 
@@ -957,6 +966,7 @@ void vk_msaa_lit_edge_exec(VkExec *ex, const VkExecJob *j) {
             CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
             VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
             VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    vk_prof_end(cb, &p_le, 1);
 
     M.scene_1x = j->scene;
     M.lit_edge_done = 1;

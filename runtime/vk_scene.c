@@ -5,6 +5,7 @@
 #include "vk_gtao.h"
 #include "vk_hwrt.h"
 #include "vk_msaa.h"
+#include "vk_prof.h"
 #include "vk_ssrt.h"
 
 #include <math.h>
@@ -311,6 +312,7 @@ static void build_hiz(VkExec *ex, const VkExecTarget *depth) {
                                            VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
     if (!src0) return;
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_hiz = vk_prof_begin(cb, PROF_SCENE_HIZ);
     const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     hiz_barrier(cb, S.hiz_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, S.hiz_levels,
                 ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -333,6 +335,7 @@ static void build_hiz(VkExec *ex, const VkExecTarget *depth) {
                     CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         sw = dw, sh = dh;
     }
+    vk_prof_end(cb, &p_hiz, S.hiz_levels);
     ex->recorded += (int)(S.hiz_levels * 4 + 2);
 }
 
@@ -426,6 +429,7 @@ void vk_scene_audit_swapchain_formats(const VkSurfaceFormatKHR *fmts, uint32_t n
 }
 
 void vk_scene_release(void) {
+    vk_prof_release();
     vk_msaa_release();
     vk_hwrt_release();
     vk_ssrt_release();

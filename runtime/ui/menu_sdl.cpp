@@ -50,7 +50,12 @@ extern "C" void menu_sdl_event(const SDL_Event *e) {
             return;
         }
         if (e->key.scancode == SDL_SCANCODE_F10) {
-            if (!e->key.repeat) menu_perf_cycle();
+            if (!e->key.repeat) {
+                if (e->key.mod & SDL_KMOD_ALT) menu_prof_export_csv();
+                else if (e->key.mod & SDL_KMOD_CTRL) menu_prof_pin_baseline();
+                else if (e->key.mod & SDL_KMOD_SHIFT) menu_prof_cycle_view();
+                else menu_perf_cycle();
+            }
             return;
         }
         [[fallthrough]];

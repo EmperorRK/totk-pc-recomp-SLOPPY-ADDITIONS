@@ -12,6 +12,7 @@
 #include "photo_dof_spv.h"
 #include "platform/platform.h"
 #include "vk_exec.h"
+#include "vk_prof.h"
 
 typedef struct {
     int mode;         // 0=off, 1=freecam, 2=always
@@ -188,6 +189,7 @@ void vk_dof_exec(VkExec *ex, const VkExecJob *j) {
 
     DofSnap s = read_snap();
     VkCommandBuffer cb = ex->cb;
+    VkProfSpan p_dof = vk_prof_begin(cb, PROF_DOF_BOKEH);
     const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                                 XF = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                                 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
@@ -229,6 +231,7 @@ void vk_dof_exec(VkExec *ex, const VkExecJob *j) {
     vk_texture_storage_written(j->scene.img);
     img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+    vk_prof_end(cb, &p_dof, 1);
     ex->recorded += 10;
     if (!D.logged) {
         D.logged = 1;

@@ -23,6 +23,7 @@ typedef struct {
 
 #include "nvn_api.h"
 #include "vk.h"
+#include "vk_prof.h"
 
 // Dynamic state the next draw must record (VkExec.dirty). vk_exec_record sets them all at the start of each command
 // buffer; the state ops set theirs; vk_exec_draw.c clears what it recorded.
@@ -103,6 +104,8 @@ typedef struct VkExec {
     VkPassMark *mark;
     uint64_t mark_draws0;
     uint32_t mark_passes, mark_dispatches;
+    VkProfSpan prof_span;
+    uint64_t prof_draws0;
 
     // ---- render targets (OP_SET_RT) and the current pass
     p_set_rt rt;                         // last OP_SET_RT payload (a change ends the open pass); rt.n 0, no depth: none

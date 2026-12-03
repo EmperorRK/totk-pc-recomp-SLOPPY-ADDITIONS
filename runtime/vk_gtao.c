@@ -199,6 +199,7 @@ void vk_gtao_exec(VkExec *ex, const VkExecJob *j) {
                                 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
     // 1. Pass 1: gtao_main.comp -> G.ao_img (RG16F)
+    VkProfSpan p_gt = vk_prof_begin(cb, PROF_GTAO_TRACE);
     img_barrier(cb, G.ao_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     float pc_main[12] = {
@@ -218,10 +219,12 @@ void vk_gtao_exec(VkExec *ex, const VkExecJob *j) {
     rec_push(G.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.main_layout, 0, 3, w1);
     vkCmdPushConstants(cb, G.main_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc_main, pc_main);
     vkCmdDispatch(cb, (j->scene.width + 7) / 8, (j->scene.height + 7) / 8, 1);
+    vk_prof_end(cb, &p_gt, 1);
 
     // 2. Barrier ao_img (storage write -> sampled read), then Pass 2: gtao_denoise.comp -> j->scene in-place
     img_barrier(cb, G.ao_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    VkProfSpan p_gd = vk_prof_begin(cb, PROF_GTAO_DENOISE);
     float pc_den[8] = {
         (float)j->scene.width, (float)j->scene.height, 1.0f / (float)j->scene.width, 1.0f / (float)j->scene.height,
         s.strength, zfar, sun_v ? 1.0f : 0.0f, s.debug ? 1.0f : 0.0f
@@ -238,6 +241,7 @@ void vk_gtao_exec(VkExec *ex, const VkExecJob *j) {
     rec_push(G.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.den_layout, 0, 3, w2);
     vkCmdPushConstants(cb, G.den_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc_den, pc_den);
     vkCmdDispatch(cb, (j->scene.width + 7) / 8, (j->scene.height + 7) / 8, 1);
+    vk_prof_end(cb, &p_gd, 1);
 
     vk_texture_storage_written(j->scene.img);
     img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,

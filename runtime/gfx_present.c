@@ -31,6 +31,7 @@
 #include "vk_color_grade.h"
 #include "vk_scale.h"
 #include "vk_fg.h"
+#include "vk_prof.h"
 
 #define FRAMES 2
 #define MAX_IMAGES 16
@@ -948,6 +949,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vkBeginCommandBuffer(cb, &bi);
+    vk_prof_present_slot_begin(cb, slot);
     uint64_t crumb = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     vk_crumb(cb, VK_CRUMB_PRESENT, crumb);
     VkImage dst = g_sc_img[idx];
@@ -970,13 +972,16 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     }
     // Scene-stage colour grading runs pre-HUD (vk_color_grade.c); on present we only encode PQ (HDR10) or
     // sRGB + dither for 10-bit SDR float HUD targets (old post-HUD vk_color_record is retired per Plan C).
+    VkProfSpan p_enc = vk_prof_present_begin(cb, slot, PROF_COLOR_SDR10);
     VkImage graded = !general ? VK_NULL_HANDLE : g_sc_hdr ? vk_hdr_encode(cb, slot, src, fmt, rect)
                                                          : vk_color_sdr10_encode(cb, slot, src, fmt, rect);
+    if (graded) vk_prof_present_end(cb, &p_enc);
     const int grect[4] = {0, 0, cw, ch};
     VkImage psrc = graded ? graded : src;
     VkFormat pfmt = graded ? VK_FORMAT_R16G16B16A16_SFLOAT : fmt;
     const int *prect = graded ? grect : rect;
     // FSR (TOTK_UPSCALER) when enlarging, sharp Catmull-Rom / Lanczos-3 (TOTK_DOWNSCALER) when shrinking, else blit
+    VkProfSpan p_scl = vk_prof_present_begin(cb, slot, PROF_PRES_SCALE);
     int fsr = general && vk_fsr_record(cb, slot, psrc, pfmt, graded ? cw : w, graded ? ch : h, prect, dst, to);
     int down = !fsr && general && vk_scale_downscale(cb, slot, psrc, pfmt, graded ? (uint32_t)cw : w,
                                                      graded ? (uint32_t)ch : h, prect, dst, to, g_sc_hdr);
@@ -995,6 +1000,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
             sync_barrier(cb, psrc, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_TRANSFER_BIT, 0,
                          VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
     }
+    vk_prof_present_end(cb, &p_scl);
     // last: the image's layout, and the stage and access of its last write, as each step leaves it
     VkImageLayout last = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     VkPipelineStageFlags2 last_stage = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
@@ -1003,6 +1009,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     VkImageView menu_view = overlay && g_sc_hdr ? vk_hdr_ui_target(cb, g_sc_ext.width, g_sc_ext.height) : VK_NULL_HANDLE;
     if (overlay && g_sc_hdr && !menu_view) overlay = 0;
     if (overlay) {
+        VkProfSpan p_ov = vk_prof_present_begin(cb, slot, PROF_PRES_OVERLAY);
         sync_barrier(cb, dst, last, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, last_stage, last_write,
                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                      VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
@@ -1017,6 +1024,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         menu_overlay_draw(cb);
         vkCmdEndRendering(cb);
         if (menu_view) vk_hdr_ui_compose(cb, g_sc_view[idx], g_sc_fmt, g_sc_ext.width, g_sc_ext.height);
+        vk_prof_present_end(cb, &p_ov);
         last = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         last_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
         last_write = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;

@@ -292,6 +292,7 @@ void vk_ssrt_exec(VkExec *ex, const VkExecJob *j) {
 
     // 2. Pass 1: Hi-Z SSR -> ssr_a, then 2x A-Trous denoise (ssr_a -> ssr_b -> ssr_a)
     if (do_ssr) {
+        VkProfSpan p_ssr = vk_prof_begin(cb, PROF_SSRT_SSR);
         static const float ssr_steps[4] = {0, 24.0f, 40.0f, 64.0f};
         img_barrier(cb, R.ssr_a, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                     ALL, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -312,9 +313,12 @@ void vk_ssrt_exec(VkExec *ex, const VkExecJob *j) {
         rec_push(R.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, R.l_trace, 0, 4, w);
         vkCmdPushConstants(cb, R.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
         vkCmdDispatch(cb, hgx, hgy, 1);
+        vk_prof_end(cb, &p_ssr, 1);
 
+        VkProfSpan p_sd = vk_prof_begin(cb, PROF_SSRT_DENOISE);
         run_atrous(cb, R.ssr_a, R.ssr_a_view, R.ssr_b, R.ssr_b_view, depth_v, 1.0f, zfar, 1.0f);
         run_atrous(cb, R.ssr_b, R.ssr_b_view, R.ssr_a, R.ssr_a_view, depth_v, 2.0f, zfar, 1.0f);
+        vk_prof_end(cb, &p_sd, 2);
         img_barrier(cb, R.ssr_a, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                     CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     }
@@ -322,6 +326,7 @@ void vk_ssrt_exec(VkExec *ex, const VkExecJob *j) {
     // 3. Pass 2: SSGI -> gi_a, then 3x A-Trous denoise (gi_a -> gi_b -> gi_a -> gi_b)
     VkImageView gi_final_v = R.gi_a_view;
     if (do_gi) {
+        VkProfSpan p_gi = vk_prof_begin(cb, PROF_SSRT_SSGI);
         static const float gi_rays[4]  = {0, 2.0f, 4.0f, 6.0f};
         static const float gi_steps[4] = {0, 10.0f, 14.0f, 18.0f};
         img_barrier(cb, R.gi_a, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -343,10 +348,13 @@ void vk_ssrt_exec(VkExec *ex, const VkExecJob *j) {
         rec_push(R.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, R.l_trace, 0, 4, w);
         vkCmdPushConstants(cb, R.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
         vkCmdDispatch(cb, hgx, hgy, 1);
+        vk_prof_end(cb, &p_gi, 1);
 
+        VkProfSpan p_gd = vk_prof_begin(cb, PROF_SSRT_DENOISE);
         run_atrous(cb, R.gi_a, R.gi_a_view, R.gi_b, R.gi_b_view, depth_v, 1.0f, zfar, 0.0f);
         run_atrous(cb, R.gi_b, R.gi_b_view, R.gi_a, R.gi_a_view, depth_v, 2.0f, zfar, 0.0f);
         run_atrous(cb, R.gi_a, R.gi_a_view, R.gi_b, R.gi_b_view, depth_v, 4.0f, zfar, 0.0f);
+        vk_prof_end(cb, &p_gd, 3);
         img_barrier(cb, R.gi_b, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                     CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         gi_final_v = R.gi_b_view;
@@ -355,6 +363,7 @@ void vk_ssrt_exec(VkExec *ex, const VkExecJob *j) {
     // 4. Pass 4: Full-res joint-bilateral upsample & energy-conserving HDR composite onto j->scene
     img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 XF, VK_ACCESS_2_TRANSFER_READ_BIT, CS, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    VkProfSpan p_ap = vk_prof_begin(cb, PROF_SSRT_APPLY);
     float pc_a[8] = {(float)R.fw, (float)R.fh, (float)R.hw, (float)R.hh,
                      do_ssr ? 1.0f : 0.0f, do_gi ? s.ssgi_bounce : 0.0f, zfar, (float)s.debug};
     VkDescriptorImageInfo a0 = {R.near_samp, R.ssr_a_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -373,6 +382,7 @@ void vk_ssrt_exec(VkExec *ex, const VkExecJob *j) {
     rec_push(R.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, R.l_apply, 0, 5, wa);
     vkCmdPushConstants(cb, R.l_apply, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc_a, pc_a);
     vkCmdDispatch(cb, fgx, fgy, 1);
+    vk_prof_end(cb, &p_ap, 1);
 
     vk_texture_storage_written(j->scene.img);
     img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,

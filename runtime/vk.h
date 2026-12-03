@@ -43,7 +43,8 @@ typedef struct VkCtx {
         has_accel_struct,                   // VK_KHR_acceleration_structure (Tier 2 HWRT building block)
         has_ray_query,                      // VK_KHR_ray_query (Tier 2 HWRT building block)
         has_sample_shading,                 // VkPhysicalDeviceFeatures::sampleRateShading (MSAA supersample mode)
-        has_depth_resolve_min;              // VK_RESOLVE_MODE_MIN_BIT for standard-Z D32F MSAA resolve
+        has_depth_resolve_min,              // VK_RESOLVE_MODE_MIN_BIT for standard-Z D32F MSAA resolve
+        has_host_query_reset;               // Vulkan 1.2 hostQueryReset for zero-stall vk_prof timestamp rings
     uint32_t msaa_mask;                     // framebufferColorSampleCounts & framebufferDepthSampleCounts
     uint32_t rt_scratch_align;              // minAccelerationStructureScratchOffsetAlignment
     PFN_vkCreateAccelerationStructureKHR vkCreateAccelerationStructureKHR;

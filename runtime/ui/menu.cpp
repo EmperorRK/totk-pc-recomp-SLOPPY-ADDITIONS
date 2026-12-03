@@ -47,6 +47,7 @@ extern "C" {
 #include "sysinfo.h"
 #include "ui/menu.h"
 #include "ui_text.h"
+#include "vk_prof.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vk_queue_lock(void);
@@ -460,11 +461,21 @@ static void test_parse(void) {
                (unsigned long long)g_test.at, (unsigned long long)g_test.per_page, g_test.n_sets);
 }
 
+static int g_prof_shot_req;
+static char g_prof_shot_path[512];
+
 static void test_apply_sets(uint64_t frame) {
     for (; g_test.next_set < g_test.n_sets && g_test.sets[g_test.next_set].frame <= frame; g_test.next_set++) {
         const TestSet &t = g_test.sets[g_test.next_set];
         rt_log("menu: test hook: frame %llu: %s=%s", (unsigned long long)frame, t.key, t.value);
         if (!strcmp(t.key, "TOTK_SAVE")) rt_log("menu: test hook: cfg_save %s", cfg_save() ? "wrote" : "failed");
+        else if (!strcmp(t.key, "TOTK_PROF_PIN")) menu_prof_pin_baseline();
+        else if (!strcmp(t.key, "TOTK_PROF_CSV")) menu_prof_export_csv();
+        else if (!strcmp(t.key, "TOTK_PROF_SHOT")) {
+            const char *dir = cfg_get("TOTK_MENU_TEST_DIR");
+            snprintf(g_prof_shot_path, sizeof g_prof_shot_path, "%s/%s", dir ? dir : ".", t.value);
+            g_prof_shot_req = 1;
+        }
         else cfg_set(t.key, t.value);
     }
 }
@@ -832,8 +843,21 @@ static void tab_screen(float scale) {
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE};
     opt_choice("TOTK_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
     row_gpu();
-    static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
-    opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
+    static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL, UI_MENU_PERF_PIPELINE};
+    opt_choice("TOTK_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 4, UI_MENU_PERF_OVERLAY_DESC);
+    static const UiTextId pview[] = {UI_MENU_PROF_OPTIONS, UI_MENU_PROF_CALLS, UI_MENU_PROF_BOTH};
+    opt_choice("TOTK_PROFILER_VIEW", UI_MENU_PROFILER_VIEW, pview, 3, UI_MENU_PROFILER_VIEW_DESC);
+    if (!strcmp(cfg_value("TOTK_PERF_OVERLAY"), "pipeline")) {
+        if (opt_text_row("##prof_pin", menu_text(UI_MENU_PROF_PIN),
+                         vk_prof_has_baseline() ? "Pinned (click to clear)" : "Not pinned",
+                         "Ctrl+F10 in game", menu_text(UI_MENU_PROF_PIN_DESC), true)) {
+            menu_prof_pin_baseline();
+        }
+        if (opt_text_row("##prof_csv", menu_text(UI_MENU_PROF_EXPORT), "Export now",
+                         "Alt+F10 in game", menu_text(UI_MENU_PROF_EXPORT_DESC), true)) {
+            menu_prof_export_csv();
+        }
+    }
     opt_group(UI_MENU_GRAPHICS);
     row_output_res();
     row_hud_width();
@@ -2001,12 +2025,38 @@ static void shown_tick(uint64_t now) {
     }
 }
 
-static int perf_mode_of(const char *s) { return !strcmp(s, "full") ? 2 : !strcmp(s, "fps") ? 1 : 0; }
+static int perf_mode_of(const char *s) {
+    return !strcmp(s, "pipeline") ? 3 : !strcmp(s, "full") ? 2 : !strcmp(s, "fps") ? 1 : 0;
+}
 
 extern "C" void menu_perf_cycle(void) {
-    static const char *const modes[] = {"off", "fps", "full"};
-    cfg_set("TOTK_PERF_OVERLAY", modes[(perf_mode_of(cfg_value("TOTK_PERF_OVERLAY")) + 1) % 3]);
+    static const char *const modes[] = {"off", "fps", "full", "pipeline"};
+    cfg_set("TOTK_PERF_OVERLAY", modes[(perf_mode_of(cfg_value("TOTK_PERF_OVERLAY")) + 1) % 4]);
     g_perf_save.store(1);
+}
+
+extern "C" void menu_prof_cycle_view(void) {
+    static const char *const views[] = {"options", "calls", "both"};
+    const char *cur = cfg_value("TOTK_PROFILER_VIEW");
+    int idx = !strcmp(cur, "calls") ? 1 : !strcmp(cur, "both") ? 2 : 0;
+    cfg_set("TOTK_PROFILER_VIEW", views[(idx + 1) % 3]);
+    g_perf_save.store(1);
+}
+
+extern "C" void menu_prof_pin_baseline(void) {
+    if (vk_prof_has_baseline()) {
+        vk_prof_clear_baseline();
+        menu_toast(UI_PROF_TOAST_CLEARED, 2200);
+    } else {
+        vk_prof_pin_baseline();
+        menu_toast(UI_PROF_TOAST_PINNED, 2600);
+    }
+}
+
+extern "C" void menu_prof_export_csv(void) {
+    char path[256];
+    if (vk_prof_export_csv(path, sizeof path)) menu_toast(UI_PROF_TOAST_EXPORTED, 2800);
+    else menu_toast(UI_PROF_TOAST_EXPORT_FAIL, 2800);
 }
 
 // The device the game renders on, for perfmon's GPU counters (by LUID), NVML (by name) and ADL (by PCI bus, else
@@ -2041,8 +2091,9 @@ static void perf_tick(uint64_t now, const MenuTarget *t) {
         int m = perf_mode_of(cfg_value("TOTK_PERF_OVERLAY"));
         if (m != g_perf_mode) {
             g_perf_last_ns = 0, g_perf_text[0] = 0;
-            if (m == 2) perf_gpu_once(t);
-            perfmon_mode(m);
+            if (m >= 2) perf_gpu_once(t);
+            perfmon_mode(m >= 2 ? 2 : m);
+            vk_prof_set_enabled(m == 3);
         }
         g_perf_mode = m;
     }
@@ -2269,7 +2320,267 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
     ImGui::End();
 }
 
+static ImU32 prof_bar_col(float ms) {
+    if (ms >= 5.0f) return IM_COL32(235, 78, 72, 225);
+    if (ms >= 2.0f) return IM_COL32(242, 158, 56, 225);
+    if (ms >= 0.5f) return IM_COL32(238, 212, 74, 225);
+    return IM_COL32(102, 208, 122, 225);
+}
+
+static ImVec4 prof_group_col(VkProfGroup g) {
+    switch (g) {
+    case PROF_GRP_GAME:     return ImVec4(0.92f, 0.93f, 0.96f, 1.0f);
+    case PROF_GRP_MSAA:     return ImVec4(0.45f, 0.86f, 0.98f, 1.0f);
+    case PROF_GRP_HWRT:     return ImVec4(0.99f, 0.80f, 0.34f, 1.0f);
+    case PROF_GRP_SCENE:    return ImVec4(0.70f, 0.78f, 0.96f, 1.0f);
+    case PROF_GRP_GTAO:     return ImVec4(0.55f, 0.88f, 0.45f, 1.0f);
+    case PROF_GRP_SSRT:     return ImVec4(0.42f, 0.74f, 0.98f, 1.0f);
+    case PROF_GRP_DOF:      return ImVec4(0.95f, 0.62f, 0.84f, 1.0f);
+    case PROF_GRP_COLOR:    return ImVec4(0.84f, 0.62f, 0.98f, 1.0f);
+    case PROF_GRP_SMAA:     return ImVec4(0.40f, 0.92f, 0.80f, 1.0f);
+    case PROF_GRP_UPSCALER: return ImVec4(0.68f, 0.92f, 0.36f, 1.0f);
+    case PROF_GRP_PRESENT:  return ImVec4(0.72f, 0.72f, 0.75f, 1.0f);
+    default:                return ImVec4(0.90f, 0.90f, 0.90f, 1.0f);
+    }
+}
+
+static void prof_draw_bar(float frac, float ms, float width, float height) {
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    p.y += 2.0f;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), IM_COL32(255, 255, 255, 26), 2.0f);
+    float fill = width * frac;
+    if (fill > 0.5f)
+        dl->AddRectFilled(p, ImVec2(p.x + fill, p.y + height), prof_bar_col(ms), 2.0f);
+    ImGui::Dummy(ImVec2(width, height + 3.0f));
+}
+
+static void prof_active_opts_line(char *out, size_t cap) {
+    out[0] = 0;
+    size_t n = 0;
+    auto add = [&](const char *fmt, const char *val) {
+        if (n + 4 >= cap) return;
+        n += (size_t)snprintf(out + n, cap - n, "%s%s%s", n ? "  |  " : "", fmt, val ? val : "");
+    };
+    const char *msaa = cfg_value("TOTK_MSAA");
+    if (msaa && strcmp(msaa, "off") != 0) {
+        char b[32];
+        const char *sh = cfg_value("TOTK_MSAA_SHADING");
+        snprintf(b, sizeof b, "MSAA %s%s", msaa, (sh && !strcmp(sh, "supersample")) ? " SS" : "");
+        add(b, "");
+    }
+    const char *hwrt = cfg_value("TOTK_HWRT");
+    if (hwrt && strcmp(hwrt, "off") != 0) add("HWRT ", hwrt);
+    const char *gtao = cfg_value("TOTK_GTAO_QUALITY");
+    if (gtao && strcmp(gtao, "off") != 0) add("XeGTAO ", gtao);
+    const char *ssr = cfg_value("TOTK_SSR_QUALITY");
+    if (ssr && strcmp(ssr, "off") != 0) add("SSR ", ssr);
+    const char *ssgi = cfg_value("TOTK_SSGI_QUALITY");
+    if (ssgi && strcmp(ssgi, "off") != 0) add("SSGI ", ssgi);
+    const char *smaa = cfg_value("TOTK_SMAA");
+    if (smaa && strcmp(smaa, "off") != 0) add("SMAA ", smaa);
+    const char *dof = cfg_value("TOTK_DOF_ENABLE");
+    if (dof && strcmp(dof, "off") != 0) add("DoF ", dof);
+    const char *curve = cfg_value("TOTK_COLOR_CURVE");
+    if (curve && strcmp(curve, "game") != 0) add("Curve ", curve);
+    int up = vk_upscaler_running();
+    if (up) add(up == UPSCALER_FSR4 ? "FSR 4" : up == UPSCALER_FSR3 ? "FSR 3.1" : "DLSS", "");
+    if (!n) snprintf(out, cap, "Stock pipeline (no custom FX active)");
+}
+
+static void prof_delta_cell(float delta) {
+    ImGui::TableNextColumn();
+    char b[32];
+    snprintf(b, sizeof b, "%+.2f ms", delta);
+    ImVec4 col = delta > 0.05f ? ImVec4(0.98f, 0.45f, 0.40f, 1.0f)
+               : delta < -0.05f ? ImVec4(0.45f, 0.92f, 0.55f, 1.0f)
+                                : ImVec4(0.70f, 0.70f, 0.72f, 1.0f);
+    float pad = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(b).x;
+    if (pad > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
+    ImGui::TextColored(col, "%s", b);
+}
+
+static void perf_pipeline_draw(const MenuTarget *t, float scale) {
+    float w = (float)t->width;
+    PerfStats ps;
+    perfmon_snapshot(&ps);
+    VkProfSnapshot sp;
+    vk_prof_snapshot(&sp);
+
+    const char *vw = cfg_value("TOTK_PROFILER_VIEW");
+    int show_opts  = !vw || strcmp(vw, "calls") != 0;
+    int show_calls = !vw || strcmp(vw, "options") != 0;
+    int has_b = sp.has_baseline;
+
+    int active_scopes = 0;
+    for (int i = 0; i < PROF_SCOPE_COUNT; i++)
+        if (sp.scopes[i].active || (has_b && sp.scopes[i].base_gpu_ms >= 0.005f)) active_scopes++;
+    int active_grps = 0;
+    for (int g = 0; g < PROF_GRP_COUNT; g++)
+        if (sp.groups[g].active || (has_b && sp.groups[g].base_gpu_ms >= 0.005f)) active_grps++;
+    int total_rows = (show_opts ? active_grps : 0) + (show_calls ? active_scopes : 0);
+    bool compact = (total_rows > 22);
+    float fscale = compact ? 0.56f : 0.66f;
+
+    ImGui::SetNextWindowPos(ImVec2(w - 10 * scale, 10 * scale), ImGuiCond_Always, ImVec2(1, 0));
+    ImGui::SetNextWindowBgAlpha(0.76f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8 * scale, 6 * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6 * scale, (compact ? 1.5f : 3.0f) * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4 * scale, (compact ? 1.0f : 2.0f) * scale));
+    ImGui::Begin("##perf_pipe", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                             ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+                                             ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
+    if (g_open.load(std::memory_order_relaxed)) ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
+    else ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    ImGui::SetWindowFontScale(fscale);
+
+    // Header: port/game + resolution + active custom options
+    unsigned out[2], scene[2];
+    res_sizes(out, scene);
+    ImGui::TextColored(ImVec4(0.98f, 0.85f, 0.42f, 1.0f), "PIPELINE PROFILER");
+    ImGui::SameLine();
+    ImGui::TextDisabled("v%s · %d.%d.%d · %ux%u (scene %ux%u)", rt_port_version,
+                        rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10,
+                        out[0], out[1], scene[0], scene[1]);
+
+    char opts[256];
+    prof_active_opts_line(opts, sizeof opts);
+    ImGui::TextColored(ImVec4(0.68f, 0.86f, 0.98f, 1.0f), "%s", opts);
+
+    if (!sp.valid) {
+        ImGui::TextDisabled("Collecting GPU hardware timestamps...");
+        ImGui::End();
+        ImGui::PopStyleVar(3);
+        return;
+    }
+
+    // Top summary row
+    float tot = sp.total_gpu_ms > 0.001f ? sp.total_gpu_ms : 0.001f;
+    float fx_pct = (sp.custom_fx_ms / tot) * 100.0f;
+    float head60 = 16.667f - sp.total_gpu_ms;
+    float head120 = 8.333f - sp.total_gpu_ms;
+    ImGui::Separator();
+    ImGui::Text("FPS: %.1f (%.2f ms)   |   GPU Total: %.2f ms", ps.fps, ps.frame_ms_avg, sp.total_gpu_ms);
+    if (has_b) {
+        float dt = sp.total_gpu_ms - sp.base_total_gpu_ms;
+        ImGui::SameLine();
+        ImGui::TextColored(dt > 0.05f ? ImVec4(0.98f, 0.45f, 0.40f, 1.0f) : ImVec4(0.45f, 0.92f, 0.55f, 1.0f),
+                           "(%+.2f ms vs pin)", dt);
+    }
+    ImGui::Text("Base Game: %.2f ms   |   Custom FX: %.2f ms (%.1f%%)   |   Present: %.2f ms",
+                sp.base_game_ms, sp.custom_fx_ms, fx_pct, sp.present_ms);
+    ImGui::TextColored(head60 >= 0 ? ImVec4(0.45f, 0.92f, 0.55f, 1.0f) : ImVec4(0.98f, 0.45f, 0.40f, 1.0f),
+                       "60 FPS Headroom: %+.2f ms", head60);
+    ImGui::SameLine();
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
+    ImGui::TextColored(head120 >= 0 ? ImVec4(0.45f, 0.92f, 0.55f, 1.0f) : ImVec4(0.95f, 0.72f, 0.35f, 1.0f),
+                       "120 FPS: %+.2f ms", head120);
+
+    float bar_w = (compact ? 56.0f : 64.0f) * scale;
+    float bar_h = (compact ? 6.5f : 8.0f) * scale;
+
+    // Table 1: Per-Option GPU Rollup
+    if (show_opts) {
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(0.82f, 0.88f, 1.0f, 1.0f), "Per-Option Cost (ms)");
+        int ncols = has_b ? 6 : 5;
+        if (ImGui::BeginTable("##prof_opts", ncols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("Option", ImGuiTableColumnFlags_WidthFixed, 174 * scale);
+            ImGui::TableSetupColumn("GPU",    ImGuiTableColumnFlags_WidthFixed, 68 * scale);
+            ImGui::TableSetupColumn("Peak",   ImGuiTableColumnFlags_WidthFixed, 64 * scale);
+            ImGui::TableSetupColumn("Share",  ImGuiTableColumnFlags_WidthFixed, 46 * scale);
+            if (has_b) ImGui::TableSetupColumn("Delta", ImGuiTableColumnFlags_WidthFixed, 68 * scale);
+            ImGui::TableSetupColumn("Bar",    ImGuiTableColumnFlags_WidthFixed, bar_w + 4 * scale);
+            ImGui::TableHeadersRow();
+            for (int g = 0; g < PROF_GRP_COUNT; g++) {
+                const VkProfGroupStat &gs = sp.groups[g];
+                if (!gs.active && (!has_b || gs.base_gpu_ms < 0.005f)) continue;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextColored(prof_group_col((VkProfGroup)g), "%s", vk_prof_group_name((VkProfGroup)g));
+                char b[32];
+                ImGui::TableNextColumn();
+                snprintf(b, sizeof b, "%.2f ms", gs.gpu_ms);
+                perf_right(b, false);
+                ImGui::TableNextColumn();
+                snprintf(b, sizeof b, "%.2f ms", gs.gpu_peak_ms);
+                perf_right(b, true);
+                ImGui::TableNextColumn();
+                snprintf(b, sizeof b, "%.1f%%", (gs.gpu_ms / tot) * 100.0f);
+                perf_right(b, false);
+                if (has_b) prof_delta_cell(gs.gpu_ms - gs.base_gpu_ms);
+                ImGui::TableNextColumn();
+                prof_draw_bar(gs.gpu_ms / tot, gs.gpu_ms, bar_w, bar_h);
+            }
+            ImGui::EndTable();
+        }
+    }
+
+    // Table 2: Per-Call / Pass Hardware Breakdown
+    if (show_calls) {
+        ImGui::Separator();
+        ImGui::TextColored(ImVec4(0.82f, 0.88f, 1.0f, 1.0f), "Per-Call / Pass Breakdown (ms)");
+        int ncols = has_b ? 8 : 7;
+        if (ImGui::BeginTable("##prof_calls", ncols, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("Stage / Call", ImGuiTableColumnFlags_WidthFixed, 196 * scale);
+            ImGui::TableSetupColumn("GPU",          ImGuiTableColumnFlags_WidthFixed, 64 * scale);
+            ImGui::TableSetupColumn("Peak",         ImGuiTableColumnFlags_WidthFixed, 62 * scale);
+            ImGui::TableSetupColumn("CPU",          ImGuiTableColumnFlags_WidthFixed, 60 * scale);
+            ImGui::TableSetupColumn("Calls",        ImGuiTableColumnFlags_WidthFixed, 58 * scale);
+            ImGui::TableSetupColumn("%",            ImGuiTableColumnFlags_WidthFixed, 38 * scale);
+            if (has_b) ImGui::TableSetupColumn("Delta", ImGuiTableColumnFlags_WidthFixed, 66 * scale);
+            ImGui::TableSetupColumn("Load",         ImGuiTableColumnFlags_WidthFixed, bar_w + 4 * scale);
+            ImGui::TableHeadersRow();
+            for (int i = 0; i < PROF_SCOPE_COUNT; i++) {
+                const VkProfScopeStat &st = sp.scopes[i];
+                if (!st.active && (!has_b || st.base_gpu_ms < 0.005f)) continue;
+                VkProfGroup grp = vk_prof_scope_group((VkProfScope)i);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextColored(prof_group_col(grp), "%s", vk_prof_scope_name((VkProfScope)i));
+                char b[32];
+                ImGui::TableNextColumn();
+                snprintf(b, sizeof b, "%.2f ms", st.gpu_ms);
+                perf_right(b, false);
+                ImGui::TableNextColumn();
+                snprintf(b, sizeof b, "%.2f ms", st.gpu_peak_ms);
+                perf_right(b, true);
+                ImGui::TableNextColumn();
+                snprintf(b, sizeof b, "%.2f ms", st.cpu_ms);
+                perf_right(b, true);
+                ImGui::TableNextColumn();
+                if (st.draws >= 10000u)
+                    snprintf(b, sizeof b, "%u/%uk", st.calls, st.draws / 1000u);
+                else if (st.draws >= 1000u)
+                    snprintf(b, sizeof b, "%u/%.1fk", st.calls, (double)st.draws / 1000.0);
+                else if (st.draws > st.calls && st.draws > 1)
+                    snprintf(b, sizeof b, "%u/%ud", st.calls, st.draws);
+                else
+                    snprintf(b, sizeof b, "%u", st.calls);
+                perf_right(b, true);
+                ImGui::TableNextColumn();
+                snprintf(b, sizeof b, "%.1f%%", (st.gpu_ms / tot) * 100.0f);
+                perf_right(b, false);
+                if (has_b) prof_delta_cell(st.gpu_ms - st.base_gpu_ms);
+                ImGui::TableNextColumn();
+                prof_draw_bar(st.gpu_ms / tot, st.gpu_ms, bar_w, bar_h);
+            }
+            ImGui::EndTable();
+        }
+    }
+
+    ImGui::Separator();
+    ImGui::TextDisabled("F10: Mode  |  Shift+F10: View (%s)  |  Ctrl+F10: %s  |  Alt+F10: CSV",
+                        vw ? vw : "both", has_b ? "Clear Pin" : "Pin Delta");
+    ImGui::End();
+    ImGui::PopStyleVar(3);
+}
+
 static void perf_draw(const MenuTarget *t, float scale) {
+    if (g_perf_mode == 3) return perf_pipeline_draw(t, scale);
     if (g_perf_mode == 2) return perf_full_draw(t, scale);
     float w = (float)t->width;
     if (!g_perf_mode || !g_perf_text[0]) return;
@@ -2388,6 +2699,10 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     ImGui::Render();
     if (open) g_save_pending = opt_save_tick(0) | folders_wait;
     g_cost_ns += plat_now_ns() - t0;
+    if (g_prof_shot_req) {
+        g_prof_shot_req = 0;
+        *shot = g_prof_shot_path;
+    }
     if (g_test.page >= 0 && frame >= g_test.opened + g_test.per_page * (uint64_t)(g_test.page + 1)) {
         static char path[512];   // this frame's image goes to a file; then the next tab, or the menu closes
         const char *dir = cfg_get("TOTK_MENU_TEST_DIR");
