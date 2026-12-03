@@ -71,6 +71,16 @@ void main() {
     int mode = int(pc.opt.x + 0.5);
     float strength = pc.opt.y;
 
+    if (dbg == 9) {
+        // Phase 10B alpha cutout against the solid term, one frame: red = sun visibility with the cutout, green = the
+        // same rays with every candidate confirmed, blue = 4x the difference (where foliage now lets light through).
+        vec4 raw = texelFetch(u_raw, hc, 0);
+        float cut_v = clamp(raw.r, 0.0, 1.0);
+        float solid_v = clamp(raw.g, 0.0, 1.0);
+        float diff = clamp((solid_v - cut_v) * 4.0, 0.0, 1.0);
+        imageStore(u_scene, px, vec4(dbg_linear(cut_v), dbg_linear(solid_v), dbg_linear(diff), 1.0));
+        return;
+    }
     if (dbg == 8) {
         // BLAS / Instance World-Cache Heatmap (nearest sample so instance boundaries stay razor sharp)
         vec2 hm = texelFetch(u_raw, hc, 0).rg;

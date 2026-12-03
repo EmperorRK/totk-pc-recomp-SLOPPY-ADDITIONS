@@ -34,6 +34,7 @@
 #include "vk_dlaa.h"
 #include "vk_scene.h"
 #include "vk_hwrt.h"
+#include "vk_rt_mat.h"
 #include "vk_msaa.h"
 #include "vk_color_grade.h"
 #include "memx.h"
@@ -1016,6 +1017,7 @@ void vk_exec_image_gone(VkImage image) {
     for (ViewNode *n = nvn_hm_del(&views_by_image, &image), *next; n; n = next) {
         next = n->next;
         nvn_hm_del(&view_of, &n->k);
+        vk_rt_mat_view_gone(n->view);   // Phase 10B: no material heap slot may outlive this view
         vk_defer_view(n->view);
         free(n);
     }
@@ -4494,6 +4496,35 @@ static uint32_t hwrt_vs_ubo_mask(const GfxShader *vs) {
     return m;
 }
 
+// Phase 10B: the alpha cutout's inputs for the draw about to be recorded: what the pipeline's stages said (vk_rt_shader)
+// and the game's sampled view of the fragment stage's material texture. VK_NULL_HANDLE when either is unknown, which
+// leaves the draw solid. Called once per draw, only while the HWRT pass is capturing.
+static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
+    const GfxShader *vs = ex->draw->B.st.vs, *fs = ex->draw->B.st.fs;
+    VkRtPipeInfo rt;
+    vk_rt_shader_info(vs, fs, &rt);
+    VkImageView av = VK_NULL_HANDLE;
+    if (rt.alpha && rt.has_tex && fs) {
+        const GfxShaderRes *r;
+        int n = gfx_shader_resources(fs, GFX_RES_TEX, &r);
+        for (int i = 0; i < n; i++) {
+            if (r[i].binding != rt.tex_binding || r[i].slot < 0 || r[i].slot >= 128) continue;
+            uint64_t h = ex->tex[NVN_STAGE_FS][r[i].slot];
+            if (!h) break;
+            int locked = 0;
+            VkDescriptorImageInfo o;
+            memset(&o, 0, sizeof o);
+            tex_info(ex, &r[i], h, 0, r[i].separate, &o, &locked);
+            if (locked) vk_texture_unlock();
+            av = o.imageView;
+            break;
+        }
+    }
+    // NVN's own alpha test state (nvn_ext.c ColorStateSetAlphaTest): ALWAYS means none.
+    int alpha_state = ex->draw->B.st_valid && ex->draw->B.st.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
+    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state);
+}
+
 static void op_draw(VkExec *ex, const p_draw *d) {
     VkExecDraw *D = ex->draw;
     D->c0_binst = (uint32_t)d->base_instance;
@@ -4510,7 +4541,7 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         }
         bind_index(ex, ix, sizeof *ix * 6 * q, VK_INDEX_TYPE_UINT32);
         free(ix);
-        vk_hwrt_draw_begin(ex, NVN_DRAW_PRIMITIVE_QUADS, n, inst, hwrt_vs_ubo_mask(ex->draw->B.st.vs));
+        hwrt_begin(ex, NVN_DRAW_PRIMITIVE_QUADS, n, inst);
         vkCmdDrawIndexed(ex->cb, 6 * q, inst, 0, 0, (uint32_t)d->base_instance);
         vk_hwrt_draw_end(ex);
     } else if (d->prim == NVN_DRAW_PRIMITIVE_LINE_LOOP && n >= 2) {   // a strip that returns to its first vertex
@@ -4522,7 +4553,7 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         free(ix);
         vkCmdDrawIndexed(ex->cb, n + 1, inst, 0, 0, (uint32_t)d->base_instance);
     } else {
-        vk_hwrt_draw_begin(ex, d->prim, n, inst, hwrt_vs_ubo_mask(ex->draw->B.st.vs));
+        hwrt_begin(ex, d->prim, n, inst);
         vkCmdDraw(ex->cb, n, inst, first, (uint32_t)d->base_instance);
         vk_hwrt_draw_end(ex);
     }
@@ -4582,7 +4613,7 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         VK_MEM_BOUND(sp);
     }
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1;
-    vk_hwrt_draw_begin(ex, d->prim, (uint32_t)d->count, inst, hwrt_vs_ubo_mask(D->B.st.vs));
+    hwrt_begin(ex, d->prim, (uint32_t)d->count, inst);
     vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, inst, 0, d->base_vertex,
                      (uint32_t)d->base_instance);
     vk_hwrt_draw_end(ex);
@@ -4610,7 +4641,7 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     VK_AHEAD_READ(ip, d->ind, sizeof(VkDrawIndexedIndirectCommand), VK_MUSE_IND);
     VK_AHEAD_READ(ib, d->ibuf, ib.avail < 0x10000 ? ib.avail : 0x10000, VK_MUSE_IB);   // the count is the GPU's: 64 KiB
     vkCmdBindIndexBuffer(ex->cb, ib.buffer, ib.offset, d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
-    vk_hwrt_draw_begin(ex, d->prim, 49152u, 1u, hwrt_vs_ubo_mask(D->B.st.vs));
+    hwrt_begin(ex, d->prim, 49152u, 1u);
     vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, sizeof(VkDrawIndexedIndirectCommand));
     vk_hwrt_draw_end(ex);
     ex->recorded += 2;
