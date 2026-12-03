@@ -20,6 +20,9 @@ extern "C" {
 static void native_texts(int i, UiTextId *label, UiTextId *desc) {
     switch (i) {
     case 0: *label = UI_MENU_NATIVE_ARROWS, *desc = UI_MENU_NATIVE_ARROWS_DESC; break;
+    case 1: *label = UI_MENU_NATIVE_HEALTH, *desc = UI_MENU_NATIVE_HEALTH_DESC; break;
+    case 2: *label = UI_MENU_NATIVE_DURABILITY, *desc = UI_MENU_NATIVE_DURABILITY_DESC; break;
+    case 3: *label = UI_MENU_NATIVE_STAMINA, *desc = UI_MENU_NATIVE_STAMINA_DESC; break;
     default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
     }
 }

@@ -395,6 +395,9 @@ typedef enum {
     // native_cheats.h's order. A description names the mechanism and the main offset its set replaces.
     UI_MENU_NATIVE_GROUP, UI_MENU_NATIVE_UNAVAILABLE, UI_MENU_NATIVE_UNAVAILABLE_DESC,
     UI_MENU_NATIVE_ARROWS, UI_MENU_NATIVE_ARROWS_DESC,
+    UI_MENU_NATIVE_HEALTH, UI_MENU_NATIVE_HEALTH_DESC,
+    UI_MENU_NATIVE_DURABILITY, UI_MENU_NATIVE_DURABILITY_DESC,
+    UI_MENU_NATIVE_STAMINA, UI_MENU_NATIVE_STAMINA_DESC,
     // The loading window (loadwin_win.c): its stages, the failure, the counts and times under the bar ("%s of %s"
     // with grouped numbers, "%d" seconds or minutes, "%d:%02d" elapsed), its buttons and the digit group separator
     UI_LW_STAGE_START, UI_LW_STAGE_GPU, UI_LW_STAGE_FILES, UI_LW_STAGE_SHADERS, UI_LW_STAGE_PIPELINES, UI_LW_STAGE_GAME,

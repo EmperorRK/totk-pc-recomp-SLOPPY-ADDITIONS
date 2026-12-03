@@ -25,6 +25,10 @@ typedef struct {
 
 static NativeCheat g_cheats[] = {
     {"infinite arrows", "TOTK_CHEAT_ARROWS", "native_arrows", "main+0x15D66C0"},
+    {"infinite health", "TOTK_CHEAT_HEALTH", "native_health", "main+0x64C008"},
+    {"infinite durability", "TOTK_CHEAT_DURABILITY", "native_durability",
+     "main+0x1B73A14, main+0x835F58 and main+0x836440"},
+    {"infinite stamina", "TOTK_CHEAT_STAMINA", "native_stamina", "main+0x9F1DC4"},
 };
 enum { NCHEATS = (int)(sizeof g_cheats / sizeof *g_cheats) };
 static unsigned seen;   // cfg_version of the last frame this table was read

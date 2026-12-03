@@ -39,7 +39,7 @@ static const char *const known[] = { "REFRESH_CAP", "MENU_SPLIT",
     "BIND_PLUS", "BIND_R", "BIND_RCLICK", "BIND_RIGHT", "BIND_RSTICK_DOWN", "BIND_RSTICK_LEFT", "BIND_RSTICK_RIGHT", "BIND_RSTICK_UP",
     "BIND_SHAKE",
     "BIND_INC", "BIND_SKIP", "BIND_STATS", "BIND_UP", "BIND_X", "BIND_Y",
-    "BIND_ZL", "BIND_ZR", "BARRIER_MERGE", "BLOCK_VIEWS_3D", "CEL_SHADING", "CHEAT_ARROWS", "CLIMB_FIX", "CLOTH_REALTIME", "COLOR_BRIGHTNESS", "COLOR_BYPASS", "COLOR_CLARITY", "COLOR_CLARITY_RADIUS", "COLOR_CLARITY_THRESH", "COLOR_CONTRAST", "COLOR_CURVE", "COLOR_DITHER", "COLOR_GAME_GRADE", "COLOR_GAMMA",
+    "BIND_ZL", "BIND_ZR", "BARRIER_MERGE", "BLOCK_VIEWS_3D", "CEL_SHADING", "CHEAT_ARROWS", "CHEAT_DURABILITY", "CHEAT_HEALTH", "CHEAT_STAMINA", "CLIMB_FIX", "CLOTH_REALTIME", "COLOR_BRIGHTNESS", "COLOR_BYPASS", "COLOR_CLARITY", "COLOR_CLARITY_RADIUS", "COLOR_CLARITY_THRESH", "COLOR_CONTRAST", "COLOR_CURVE", "COLOR_DITHER", "COLOR_GAME_GRADE", "COLOR_GAMMA",
     "COLOR_HDR_CONTRAST", "COLOR_HDR_EXPOSURE", "COLOR_HDR_GAIN_B", "COLOR_HDR_GAIN_G", "COLOR_HDR_GAIN_R", "COLOR_HDR_GAMMA", "COLOR_HDR_HUE", "COLOR_HDR_MONO", "COLOR_HDR_PIVOT", "COLOR_HDR_SATURATION", "COLOR_HDR_TEMP", "COLOR_HDR_TINT", "COLOR_HDR_VIBRANCE",
     "COLOR_LUT", "COLOR_LUT_INTERP", "COLOR_LUT_STRENGTH", "COLOR_OUTPUT_DEPTH",
     "COLOR_PRESET", "COLOR_SATURATION",
@@ -287,6 +287,9 @@ static const CfgMeta metas[] = {
     // Off by default; the Cheats tab and [cheats] in totk.ini set them. A game version's build without the set greys the
     // row out. Key names end in the switch, so a new one costs one line here and one in known[].
     {"CHEAT_ARROWS", "0", "0|1", LIVE},
+    {"CHEAT_HEALTH", "0", "0|1", LIVE},
+    {"CHEAT_DURABILITY", "0", "0|1", LIVE},
+    {"CHEAT_STAMINA", "0", "0|1", LIVE},
     {"MENU_LANG", "", "en|ru|pt-BR|zh-Hans|de|fr|es|it|nl|ja|ko|vi", LIVE},
     {"MENU_SPLIT", "0.58", "0.30..0.80", LIVE},   // the rows/description split, dragged
     // plat_font_path on Linux: 1 asks fontconfig which file draws the language, 0 keeps the fixed distribution
