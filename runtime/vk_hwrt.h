@@ -12,7 +12,7 @@ int  vk_hwrt_supported(void);                     // 1 if GPU has ray_query + ac
 int  vk_hwrt_xfb_enabled(void);                   // startup-constant: 1 when TOTK_HWRT != off and GPU supports it
 int  vk_hwrt_wanted(void);                        // 1 when HWRT is enabled and strength > 0 or debug > 0
 int  vk_hwrt_pass_prepare(VkExec *ex);            // before vkCmdBeginRendering: clears XFB ring on frame start, arms pass
-void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances); // right before vkCmdDraw*
+void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t vs_ubo_mask); // right before vkCmdDraw*
 void vk_hwrt_draw_end(VkExec *ex);                // right after vkCmdDraw* (never active during BindPipeline!)
 void vk_hwrt_pass_end(VkExec *ex);                // before vkCmdEndRendering: clears pass capture flag
 void vk_hwrt_frame_reset(void);                   // marks next G-buffer pass as start of a new frame

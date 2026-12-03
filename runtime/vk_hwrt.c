@@ -113,7 +113,7 @@ int vk_hwrt_wanted(void) {
 
 static struct {
     PlatMutex lock;
-    int tried, ok, logged_init, logged_world;
+    int tried, ok, logged_init, logged_world, logged_cells;
     int frame_started;
     VkDeviceSize xfb_cursor;
     uint32_t frame_draws;
@@ -473,7 +473,7 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
     return 1;
 }
 
-void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances) {
+void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t vs_ubo_mask) {
     if (!ex || !ex->hwrt_pass_cap || !H.ok) return;
     uint64_t tris = tri_upper_bound(prim, count, instances);
     if (!tris) return;
@@ -484,8 +484,11 @@ void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances
     VkDeviceSize bytes = (VkDeviceSize)tris * 48ull;
     if (bytes > rem) bytes = rem;
     VkDeviceSize off = H.xfb_cursor;
-    // Classify static vs dynamic/skinned via TotK's skeleton bone bank c5 (ubo[0][2])
-    int is_skinned = (ex->ubo[0][2].addr != 0 && ex->ubo[0][2].size >= 0x60);
+    // Classify static world vs skinned dynamic geometry:
+    // ex->ubo[0][2] (c5) is sticky across NVN draws, so require the active VS to actually declare bank c5 (bit 5)
+    // AND bind >= 2 bone matrices (>= 0x60 bytes; single-bone rigid shapes bind 0x30/0x40 bytes).
+    int reads_c5 = (vs_ubo_mask & (1u << 5)) != 0;
+    int is_skinned = reads_c5 && (ex->ubo[0][2].addr != 0 && ex->ubo[0][2].size >= 0x60);
     uint32_t flags = is_skinned ? RT_DRAW_CHAR : RT_DRAW_STATIC;
     vk_rt_scene_record_draw((uint32_t)(off / 48ull), (uint32_t)((off + bytes) / 48ull), flags, H.frame_draws);
     if (rec_owns(ex->cb)) rec_drain();
@@ -637,8 +640,11 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
                                  H.blas_addr, H.scratch_addr, s.static_cache,
                                  &active_cells, &baked_cells);
 
-    if (!H.logged_init || (!H.logged_world && prev_stats[0] > 40000u)) {
+    if (!H.logged_init || (!H.logged_world && prev_stats[0] > 40000u) ||
+        (!H.logged_cells && active_cells >= 2u && prev_stats[1] > 10000u) ||
+        (s.debug == 8 && (H.frame_idx % 120u) == 60u)) {
         if (prev_stats[0] > 40000u) H.logged_world = 1;
+        if (active_cells >= 2u && prev_stats[1] > 10000u) H.logged_cells = 1;
         H.logged_init = 1;
         rt_log("vk_hwrt: Hardware RT active (%ux%u, mode=%d, str=%d%%, soft=%d%%, draws=%u, xfb=%u, blas=%u, valid=%u [stat=%u dyn=%u], cells=%u/%u)",
                W, Hh, s.mode, (int)(s.strength * 100.0f + 0.5f), (int)(s.softness * 100.0f + 0.5f),

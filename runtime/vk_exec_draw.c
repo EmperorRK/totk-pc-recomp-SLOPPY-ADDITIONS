@@ -4479,6 +4479,21 @@ static void bind_index(VkExec *ex, const void *data, uint64_t bytes, VkIndexType
     ex->recorded++;
 }
 
+static uint32_t hwrt_vs_ubo_mask(const GfxShader *vs) {
+    if (!vs) return 0;
+    static _Thread_local struct { const GfxShader *vs; uint32_t mask; } memo[1024];
+    uint32_t idx = (uint32_t)(((uintptr_t)vs * 0x9E3779B97F4A7C15ull) >> 54) & 1023u;
+    if (memo[idx].vs == vs) return memo[idx].mask;
+    const GfxShaderRes *ur;
+    int nu = gfx_shader_resources(vs, GFX_RES_UBO, &ur);
+    uint32_t m = 0;
+    for (int i = 0; i < nu; i++)
+        if (ur[i].slot >= 0 && ur[i].slot < 32) m |= 1u << ur[i].slot;
+    memo[idx].vs = vs;
+    memo[idx].mask = m;
+    return m;
+}
+
 static void op_draw(VkExec *ex, const p_draw *d) {
     VkExecDraw *D = ex->draw;
     D->c0_binst = (uint32_t)d->base_instance;
@@ -4495,7 +4510,7 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         }
         bind_index(ex, ix, sizeof *ix * 6 * q, VK_INDEX_TYPE_UINT32);
         free(ix);
-        vk_hwrt_draw_begin(ex, NVN_DRAW_PRIMITIVE_QUADS, n, inst);
+        vk_hwrt_draw_begin(ex, NVN_DRAW_PRIMITIVE_QUADS, n, inst, hwrt_vs_ubo_mask(ex->draw->B.st.vs));
         vkCmdDrawIndexed(ex->cb, 6 * q, inst, 0, 0, (uint32_t)d->base_instance);
         vk_hwrt_draw_end(ex);
     } else if (d->prim == NVN_DRAW_PRIMITIVE_LINE_LOOP && n >= 2) {   // a strip that returns to its first vertex
@@ -4507,7 +4522,7 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         free(ix);
         vkCmdDrawIndexed(ex->cb, n + 1, inst, 0, 0, (uint32_t)d->base_instance);
     } else {
-        vk_hwrt_draw_begin(ex, d->prim, n, inst);
+        vk_hwrt_draw_begin(ex, d->prim, n, inst, hwrt_vs_ubo_mask(ex->draw->B.st.vs));
         vkCmdDraw(ex->cb, n, inst, first, (uint32_t)d->base_instance);
         vk_hwrt_draw_end(ex);
     }
@@ -4567,7 +4582,7 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         VK_MEM_BOUND(sp);
     }
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1;
-    vk_hwrt_draw_begin(ex, d->prim, (uint32_t)d->count, inst);
+    vk_hwrt_draw_begin(ex, d->prim, (uint32_t)d->count, inst, hwrt_vs_ubo_mask(D->B.st.vs));
     vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, inst, 0, d->base_vertex,
                      (uint32_t)d->base_instance);
     vk_hwrt_draw_end(ex);
@@ -4595,7 +4610,7 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     VK_AHEAD_READ(ip, d->ind, sizeof(VkDrawIndexedIndirectCommand), VK_MUSE_IND);
     VK_AHEAD_READ(ib, d->ibuf, ib.avail < 0x10000 ? ib.avail : 0x10000, VK_MUSE_IB);   // the count is the GPU's: 64 KiB
     vkCmdBindIndexBuffer(ex->cb, ib.buffer, ib.offset, d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
-    vk_hwrt_draw_begin(ex, d->prim, 49152u, 1u);
+    vk_hwrt_draw_begin(ex, d->prim, 49152u, 1u, hwrt_vs_ubo_mask(D->B.st.vs));
     vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, sizeof(VkDrawIndexedIndirectCommand));
     vk_hwrt_draw_end(ex);
     ex->recorded += 2;

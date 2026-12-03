@@ -99,24 +99,35 @@ void main() {
     // Tests both live-frame BLAS (mask 0x01) and persistent static world-cell BLASes (mask 0x02),
     // plus a mirror reflection probe (mask 0x02) that reveals behind-camera cached static cells!
     if (dbg == 8) {
+        // Probe a tight window around the actual rasterized surface P so backfacing cave ceilings/rocks
+        // near the camera cannot intercept the diagnostic ray before reaching the visible surface.
         vec3 eye_dir = normalize(P);
-        float max_eye = length(P) + 4.0;
+        float dist_p = length(P);
+        float win = clamp(dist_p * 0.04, 0.22, 1.2);
+        vec3 probe_o = P - eye_dir * win;
+        float probe_max = win * 2.0;
         float live_hit = 0.0;
         float stat_id = 0.0;
+        float t_live = 1e9;
         {
             rayQueryEXT rq;
-            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x01, vec3(0.0), 0.1, eye_dir, max_eye);
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x01, probe_o, 0.001, eye_dir, probe_max);
             while (rayQueryProceedEXT(rq)) {}
-            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+                t_live = rayQueryGetIntersectionTEXT(rq, true);
                 live_hit = 1.0;
+            }
         }
         {
             rayQueryEXT rq;
-            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x02, vec3(0.0), 0.1, eye_dir, max_eye);
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x02, probe_o, 0.001, eye_dir, probe_max);
             while (rayQueryProceedEXT(rq)) {}
             if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
-                live_hit += 2.0;
-                stat_id = float(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+                float t_stat = rayQueryGetIntersectionTEXT(rq, true);
+                if (t_stat <= t_live + 0.14) {
+                    live_hit += 2.0;
+                    stat_id = float(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+                }
             }
         }
         if (stat_id < 0.5) {
