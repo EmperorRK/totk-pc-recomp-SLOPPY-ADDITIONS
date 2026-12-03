@@ -136,6 +136,25 @@ static int upscaler_ready(void) {
 }
 
 static uint64_t shadow_kib(void);
+uint64_t res_grass_heap_extra_kib(void);
+
+// The grass range the budget below leaves room for, as a percentage: decide() lowers it from the requested
+// TOTK_GRASS_RANGE before anything reads the heap sizes. 400 = no cap.
+static int grass_allowed = 400;
+
+// What the port may add to the game's heaps before it stops booting. The growth for the output size, the scene, the
+// sun shadow map and the grass range all land in "Graphics" (201728 KiB shipped) and the grass heap 草 (9318 KiB
+// shipped), and past a certain total the game fails an allocation while it loads and dies on a null read with no
+// message of its own. Measured on 1.2.1 at 3840x2160, scene = output:
+//     201728 + 916480 growth + grass 0        -> boots (143.8 fps)
+//     201728 + 885760 growth + grass 27954    -> boots (176.1 fps)
+//     201728 + 916480 growth + grass 27954    -> FATAL access violation at main+0x110c094, before present exists
+//     201728 + 959488 growth + grass 27954    -> same
+//     201728 + 916480 growth + grass 139770   -> same
+// so 916480 KiB of growth is the largest total seen to work, and 944434 the smallest seen to fail. The shadow map and
+// the grass range are both held under it.
+#define HEAP_GROWTH_MAX_KIB 916480u
+#define GRASS_HEAP_KIB 9318u
 
 // The scene size for a share k of the output, within SCENE_MAX a side and within what a texture heap of DTA_MAX_KIB
 // holds next to the output and the shadow map (res_heap_extra_kib's growth). 1.2.1 already misplaced textures in a
@@ -256,6 +275,48 @@ static void decide(void) {
     }
     if (R.live) scene_for(fmax(k, 2.0 / 3.0), &R.hw, &R.hh);
     else R.hw = R.sw, R.hh = R.sh;
+
+    // The grass range is paid for out of the same growth. 草 declares no Parent in the HeapDef (30 of the table's 86
+    // heaps declare one; 草 does not), so there is no host heap to grow alongside it - bound the range itself instead:
+    // beside the game's own shadow map it must still fit, and the shadow clamp below then spends what is left.
+    {
+        unsigned asked_shadow = R.shadow;
+        int asked_pct = cfg_int("TOTK_GRASS_RANGE");
+        R.shadow = 0;                                   // the game's own map, for the baseline
+        uint64_t base = res_heap_extra_kib();
+        R.shadow = asked_shadow;
+        uint64_t asked_grass = asked_pct > 100
+            ? (uint64_t)GRASS_HEAP_KIB * (uint64_t)(asked_pct * asked_pct - 10000) / 10000 : 0;
+        uint64_t room = HEAP_GROWTH_MAX_KIB > base ? HEAP_GROWTH_MAX_KIB - base : 0;
+        int fit = room ? (int)sqrt((double)room * 10000.0 / (double)GRASS_HEAP_KIB + 10000.0) : 100;
+        grass_allowed = fit > 400 ? 400 : fit < 100 ? 100 : fit;
+        if (asked_grass && grass_allowed < asked_pct)
+            rt_log("resolution: TOTK_GRASS_RANGE=%d asks for %llu KiB of grass heap beside the game's own shadow map, "
+                   "past the %u KiB of heap growth that boots; the grass range is %d %%", asked_pct,
+                   (unsigned long long)asked_grass, HEAP_GROWTH_MAX_KIB, grass_allowed);
+    }
+
+    // A larger sun shadow map grows "Graphics" alongside the output and the scene, and the grass range grows the grass
+    // heap out of the same budget (see HEAP_GROWTH_MAX_KIB). A pair that does not fit kills the game while it loads and
+    // says nothing, so cut the shadow map back to the largest size that fits and say what was asked for.
+    if (R.shadow > SHADOW_BASE) {
+        static const unsigned fit[] = {3072, 2048, 1536, 1024, SHADOW_BASE};
+        unsigned asked = R.shadow;
+        uint64_t grass = res_grass_heap_extra_kib();
+        uint64_t asked_total = res_heap_extra_kib() + grass;
+        if (asked_total > HEAP_GROWTH_MAX_KIB) {
+            for (size_t i = 0; i < sizeof fit / sizeof fit[0]; i++) {
+                if (fit[i] > asked) continue;
+                R.shadow = fit[i];
+                if (res_heap_extra_kib() + grass <= HEAP_GROWTH_MAX_KIB) break;
+                R.shadow = 0;   // even the game's own size with this grass range is past it
+            }
+            rt_log("resolution: TOTK_SHADOW_RES=%u would take %llu KiB of heap growth with a grass range growth of "
+                   "%llu KiB, past the %u KiB that boots; the sun shadow map is %s", asked,
+                   (unsigned long long)asked_total, (unsigned long long)grass, HEAP_GROWTH_MAX_KIB,
+                   R.shadow ? "smaller" : "the game's own");
+        }
+    }
 }
 
 // Texture heap for a sun shadow map above the base size: the four layers of 2 bytes, three maps in flight (the engine
@@ -296,10 +357,12 @@ uint64_t res_heap_extra_bytes(void) { return ((res_heap_extra_kib() << 10) + 0x1
 // keeps its detail per metre. The larger textures come from the grass heap "草" of the HeapDef, which has no room for
 // them (at 200 % without growth the game stops at start on a failed allocation), so it grows by 9318 KiB, its size in
 // 1.4.3, times the textures' growth in area (k^2 - 1).
-#define GRASS_HEAP_KIB 9318
 static int grass_pct(void) {
     int pct = cfg_int("TOTK_GRASS_RANGE");
-    return pct < 50 ? 50 : pct > 400 ? 400 : pct;
+    if (pct < 50) pct = 50;
+    if (pct > 400) pct = 400;
+    if (pct > grass_allowed) pct = grass_allowed;   // decide() bounds it by the heap budget
+    return pct;
 }
 uint64_t res_grass_heap_extra_kib(void) {
     int pct = grass_pct();
