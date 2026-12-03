@@ -48,6 +48,7 @@
 #include "vk.h"
 #include "vk_exec.h"
 #include "platform/platform.h"
+#include "vk_color_grade.h"
 #include "vk_dlaa.h"
 #include "vk_fg.h"
 #include "vk_prof.h"
@@ -243,6 +244,7 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     static volatile int32_t n_skipped;
     vk_exec_frame_log(t, frame);
     vk_prof_frame_end(vk_sync_issued(), frame);
+    vk_color_alias_begin_frame();
     vk_dlaa_frame();
     vk_mvsurvey_frame();
     vk_mvprev_frame();

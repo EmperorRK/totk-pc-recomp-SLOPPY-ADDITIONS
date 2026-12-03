@@ -323,6 +323,8 @@ static struct {
     VkImage a_img, c_img;
     VmaAllocation a_alloc, c_alloc;
     VkImageView a_view, c_view;
+    struct { VkImageViewType vt; uint32_t swz; VkImageView view; } a_swz[32];
+    int a_swz_n;
     uint32_t aw, ah;
     const VkTexImage *tm_src;
     int alias_write, alias_read;
@@ -473,6 +475,9 @@ static int upload_3d_lut(VkCtx *c, int N, const float *rgb, VkImage *out_img, Vm
 }
 
 static void free_alias(VkCtx *c) {
+    for (int i = 0; i < G.a_swz_n; i++)
+        if (G.a_swz[i].view) vkDestroyImageView(c->device, G.a_swz[i].view, NULL);
+    G.a_swz_n = 0;
     if (G.a_view) vkDestroyImageView(c->device, G.a_view, NULL);
     if (G.c_view) vkDestroyImageView(c->device, G.c_view, NULL);
     if (G.a_img) vmaDestroyImage(c->vma, G.a_img, G.a_alloc);
@@ -682,7 +687,10 @@ void vk_color_alias_begin_frame(void) {
 }
 
 int vk_color_alias_arm(const VkTexImage *tm_src) {
-    if (vk_hdr_wanted() || !tm_src || tm_src->width < 640 || tm_src->height < 360 || tm_src->samples != 1) return 0;
+    if (vk_hdr_wanted() || !tm_src || tm_src->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
+        tm_src->width < 640 || tm_src->height < 360 || tm_src->samples != 1) return 0;
+    ColorSnap snap = read_snap();
+    if (snap.bypass && !vk_smaa_wanted() && !vk_color_sdr10_active()) return 0;
     VkCtx *c = vk_ctx();
     if (!c) return 0;
     plat_mutex_lock(&G.lock);
@@ -720,6 +728,67 @@ int vk_color_alias_sample(const VkTexImage *tex, VkImageView *out_view, VkImage 
     if (!tex || !__atomic_load_n(&G.alias_read, __ATOMIC_ACQUIRE)) return 0;
     if (tex == G.tm_src && G.a_view) {
         if (out_view) *out_view = G.a_view;
+        if (out_img) *out_img = G.a_img;
+        if (out_fmt) *out_fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
+        return 1;
+    }
+    return 0;
+}
+
+static VkComponentSwizzle alias_swz_vk(uint8_t s) {
+    switch (s) {
+    case 0: return VK_COMPONENT_SWIZZLE_ZERO;
+    case 1: return VK_COMPONENT_SWIZZLE_ONE;
+    case 2: return VK_COMPONENT_SWIZZLE_R;
+    case 3: return VK_COMPONENT_SWIZZLE_G;
+    case 4: return VK_COMPONENT_SWIZZLE_B;
+    case 5: return VK_COMPONENT_SWIZZLE_A;
+    default: return VK_COMPONENT_SWIZZLE_IDENTITY;
+    }
+}
+
+VkImageView vk_color_alias_sample_view(VkImageViewType vt, const uint8_t sw[4]) {
+    if (!G.a_img || !G.a_view) return VK_NULL_HANDLE;
+    if (vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) vt = VK_IMAGE_VIEW_TYPE_2D;
+    if (vt == VK_IMAGE_VIEW_TYPE_2D && sw[0] == 2 && sw[1] == 3 && sw[2] == 4 && sw[3] == 5)
+        return G.a_view;
+    uint32_t key = (uint32_t)sw[0] | ((uint32_t)sw[1] << 8) | ((uint32_t)sw[2] << 16) | ((uint32_t)sw[3] << 24);
+    plat_mutex_lock(&G.lock);
+    if (!G.a_img) { plat_mutex_unlock(&G.lock); return VK_NULL_HANDLE; }
+    for (int i = 0; i < G.a_swz_n; i++) {
+        if (G.a_swz[i].vt == vt && G.a_swz[i].swz == key) {
+            VkImageView hit = G.a_swz[i].view;
+            plat_mutex_unlock(&G.lock);
+            return hit;
+        }
+    }
+    VkImageView out = G.a_view;
+    if (G.a_swz_n < (int)(sizeof G.a_swz / sizeof *G.a_swz)) {
+        VkCtx *c = vk_ctx();
+        VkImageViewCreateInfo vi = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = G.a_img,
+            .viewType = vt,
+            .format = VK_FORMAT_R16G16B16A16_SFLOAT,
+            .components = {alias_swz_vk(sw[0]), alias_swz_vk(sw[1]), alias_swz_vk(sw[2]), alias_swz_vk(sw[3])},
+            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+        };
+        VkImageView nv = VK_NULL_HANDLE;
+        if (c && vkCreateImageView(c->device, &vi, NULL, &nv) == VK_SUCCESS) {
+            G.a_swz[G.a_swz_n].vt = vt;
+            G.a_swz[G.a_swz_n].swz = key;
+            G.a_swz[G.a_swz_n].view = nv;
+            G.a_swz_n++;
+            out = nv;
+        }
+    }
+    plat_mutex_unlock(&G.lock);
+    return out;
+}
+
+int vk_color_alias_write_target(const VkTexImage *tex, VkImage *out_img, VkFormat *out_fmt) {
+    if (!tex || !__atomic_load_n(&G.alias_write, __ATOMIC_ACQUIRE)) return 0;
+    if (tex == G.tm_src && G.a_img) {
         if (out_img) *out_img = G.a_img;
         if (out_fmt) *out_fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
         return 1;

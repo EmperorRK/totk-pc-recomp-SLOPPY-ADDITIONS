@@ -44,6 +44,7 @@
 #include "nvn_tex.h"
 #include "tex.h"
 #include "vk.h"
+#include "vk_color_grade.h"
 #include "vk_exec.h"
 #include "vk_scene.h"
 
@@ -542,8 +543,12 @@ static void copy_t2t(VkExec *ex, const p_copy_t2t *p) {
     if (!sub_resolve(p->src, &p->sv, p->has_sv, &p->sr, 1, &s)) return;
     if (!sub_resolve(p->dst, &p->dv, p->has_dv, &p->dr, 1, &d)) return;
     d.nz = s.nz;
+    VkImage src_img = s.img->image, dst_img = d.img->image;
+    VkFormat src_fmt = s.img->format, dst_fmt = d.img->format;
+    if (s.level == 0) vk_color_alias_sample(s.img, NULL, &src_img, &src_fmt);
+    if (d.level == 0) vk_color_alias_write_target(d.img, &dst_img, &dst_fmt);
     int same_size = s.w == d.w && s.h == d.h;
-    int same_format = s.img->format == d.img->format;
+    int same_format = src_fmt == dst_fmt;
     if (s.img->samples != d.img->samples && !(s.img->samples > 1 && d.img->samples == 1 && same_size && same_format)) {
         warn_once(W_COPY, "texture copy between %u and %u samples: skipped", s.img->samples, d.img->samples);
         return;
@@ -557,10 +562,10 @@ static void copy_t2t(VkExec *ex, const p_copy_t2t *p) {
     vk_exec_barrier(ex);
     if (s.img->samples > 1 && d.img->samples == 1) {
         VkImageResolve rv = {sl, sub_offset(&s), dl, sub_offset(&d), sub_extent(&s)};
-        vkCmdResolveImage(ex->cb, s.img->image, VK_IMAGE_LAYOUT_GENERAL, d.img->image, VK_IMAGE_LAYOUT_GENERAL, 1, &rv);
+        vkCmdResolveImage(ex->cb, src_img, VK_IMAGE_LAYOUT_GENERAL, dst_img, VK_IMAGE_LAYOUT_GENERAL, 1, &rv);
     } else if (same_size && same_format) {
         VkImageCopy cp = {sl, sub_offset(&s), dl, sub_offset(&d), sub_extent(&s)};
-        vkCmdCopyImage(ex->cb, s.img->image, VK_IMAGE_LAYOUT_GENERAL, d.img->image, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+        vkCmdCopyImage(ex->cb, src_img, VK_IMAGE_LAYOUT_GENERAL, dst_img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
     } else {   // scaled or converting copy: nearest, or linear when asked for (colour only)
         int is3d = s.img->type == VK_IMAGE_TYPE_3D;
         VkImageBlit bl = {.srcSubresource = sl, .dstSubresource = dl};
@@ -569,7 +574,7 @@ static void copy_t2t(VkExec *ex, const p_copy_t2t *p) {
         bl.dstOffsets[0] = sub_offset(&d);
         bl.dstOffsets[1] = (VkOffset3D){d.x + (int32_t)d.w, d.y + (int32_t)d.h, is3d ? d.z + (int32_t)d.nz : 1};
         int linear = (p->flags & NVN_COPY_FLAGS_LINEAR_FILTER_BIT) && s.aspect == VK_IMAGE_ASPECT_COLOR_BIT;
-        vkCmdBlitImage(ex->cb, s.img->image, VK_IMAGE_LAYOUT_GENERAL, d.img->image, VK_IMAGE_LAYOUT_GENERAL, 1, &bl,
+        vkCmdBlitImage(ex->cb, src_img, VK_IMAGE_LAYOUT_GENERAL, dst_img, VK_IMAGE_LAYOUT_GENERAL, 1, &bl,
                        linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
     }
     ex->recorded++;
@@ -679,15 +684,19 @@ static void clear_tex(VkExec *ex, const p_clear_tex *p) {
     VkImageSubresourceRange rng = {img->aspect, s.level, 1, is3d ? 0 : s.layer0 + (uint32_t)s.z, is3d ? 1 : s.nz};
     if (img->aspect & VK_IMAGE_ASPECT_COLOR_BIT) {
         rng.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        VkImage target_img = img->image;
+        VkFormat target_fmt = img->format;
+        int aliased = (s.level == 0) && vk_color_alias_write_target(img, &target_img, &target_fmt);
         VkClearColorValue cv;
-        if (int_format(img->format) != (p->is_uint != 0)) {
-            warn_once(W_CLEAR, "texture clear value kind (uint %d) does not match format %d: skipped", p->is_uint, (int)img->format);
+        if (int_format(target_fmt) != (p->is_uint != 0)) {
+            warn_once(W_CLEAR, "texture clear value kind (uint %d) does not match format %d: skipped", p->is_uint, (int)target_fmt);
             return;
         }
         memcpy(&cv, &p->c, sizeof cv);
+        if (aliased) cv.float32[3] = 1.0f;
         vk_exec_pass_end(ex);
         vk_exec_barrier(ex);
-        vkCmdClearColorImage(ex->cb, img->image, VK_IMAGE_LAYOUT_GENERAL, &cv, 1, &rng);
+        vkCmdClearColorImage(ex->cb, target_img, VK_IMAGE_LAYOUT_GENERAL, &cv, 1, &rng);
     } else {
         int both = (img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && (img->aspect & VK_IMAGE_ASPECT_STENCIL_BIT);
         VkClearDepthStencilValue dv = {0, 0};

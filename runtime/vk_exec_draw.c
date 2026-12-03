@@ -2012,8 +2012,21 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
         vk_color_alias_get_active(&cg_src, &cg_view, &cg_img);
         if (cg_src && cg_view) {
             tex_lock(locked);
-            if (vk_texture_by_id_locked((int)(h & 0xfffff), NULL, NULL) == cg_src) {
-                out->imageView = cg_view;
+            view_t v;
+            int hv = 0;
+            const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
+            if (img == cg_src) {
+                uint8_t sw[4] = {NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_G, NVN_TEXTURE_SWIZZLE_B,
+                                 NVN_TEXTURE_SWIZZLE_A};
+                memcpy(sw, hv && v.set_swizzle ? v.swz : img->swz, 4);
+                if (img->alpha_one || img->chan[0])
+                    for (int i = 0; i < 4; i++) {
+                        if (img->alpha_one && sw[i] == NVN_TEXTURE_SWIZZLE_A) sw[i] = NVN_TEXTURE_SWIZZLE_ONE;
+                        else if (img->chan[0] && sw[i] >= NVN_TEXTURE_SWIZZLE_R && sw[i] <= NVN_TEXTURE_SWIZZLE_A)
+                            sw[i] = img->chan[sw[i] - NVN_TEXTURE_SWIZZLE_R];
+                    }
+                VkImageView sv = vk_color_alias_sample_view(res_view_type(r->type), sw);
+                out->imageView = sv ? sv : cg_view;
                 out->imageLayout = (cg_img && ex->nfbl && in_fbl(ex, cg_img))
                                        ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
                                        : VK_IMAGE_LAYOUT_GENERAL;

@@ -25,6 +25,8 @@ void vk_color_alias_rt(VkExecTarget *t);
 VkImageView vk_color_alias_view(VkImage img);
 int  vk_color_is_alias(VkImage img);
 int  vk_color_alias_sample(const VkTexImage *tex, VkImageView *out_view, VkImage *out_img, VkFormat *out_fmt);
+VkImageView vk_color_alias_sample_view(VkImageViewType vt, const uint8_t sw[4]);
+int  vk_color_alias_write_target(const VkTexImage *tex, VkImage *out_img, VkFormat *out_fmt);
 void vk_color_alias_get_active(const VkTexImage **src_tex, VkImageView *view, VkImage *img);
 int  vk_color_alias_reading(void);
 void vk_color_image_gone(const VkTexImage *tex);
