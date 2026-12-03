@@ -439,6 +439,10 @@
 # gtao_debug = 0                     # 1 = render denoised AO factor in greyscale
 # Pre-HUD SMAA anti-aliasing and sharp SSAA downscale filter (Screen tab, live):
 # smaa = off                         # off, low, medium, high, ultra (runs before HUD)
+# Hardware Vulkan MSAA (Screen tab, live; yields when DLSS/FSR temporal upscaler is active):
+# msaa = off                         # off, 2x, 4x, 8x (clamped to GPU max samples)
+# msaa_shading = standard            # standard (fast geometric MSAA) or supersample (per-sample SSAA shading)
+# msaa_debug = 0                     # 1 = highlight true hardware MSAA subpixel silhouette coverage map
 # downscaler = lanczos3              # bilinear, catmull_rom, lanczos3 (active when game res > window size)
 # Tier 1 Screen-Space Ray Tracing: Pre-HUD HDR Hi-Z SSR + SSGI (Screen tab, live):
 # ssr_quality = off                  # off, low, medium, high

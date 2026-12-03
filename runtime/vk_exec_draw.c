@@ -34,6 +34,7 @@
 #include "vk_dlaa.h"
 #include "vk_scene.h"
 #include "vk_hwrt.h"
+#include "vk_msaa.h"
 #include "vk_color_grade.h"
 #include "memx.h"
 
@@ -1688,6 +1689,17 @@ static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
     uint32_t m = feedback_scan(ex, fs);
     uint32_t d = m & ex->fb_dirty;
     if (d) ex->fr.fb_draws++;
+    if (ex->pass_samples > 1) {
+        // MSAA companion images are attached instead of 1x targets: no Vulkan feedback loop exists, but if a decal
+        // or water draw samples a 1x target that earlier MSAA draws wrote to, flush MSAA -> 1x so it sees fresh data.
+        if (d) {
+            vk_exec_pass_end(ex);
+            vk_msaa_flush(ex);
+            vk_exec_pass_begin(ex);
+            ex->fr.fb_restarts++;
+        }
+        return 0;
+    }
     if (d & ~(mode == VK_FEEDBACK_LAYOUT ? ex->fbl_mask : 0)) {
         if (mode == VK_FEEDBACK_LAYOUT)
             for (uint32_t i = 0; i < 9; i++) {

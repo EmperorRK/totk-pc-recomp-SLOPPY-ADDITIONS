@@ -30,6 +30,7 @@
 #include "vk_scene.h"
 #include "vk_color_grade.h"
 #include "vk_hwrt.h"
+#include "vk_msaa.h"
 #include "vk_exec.h"
 
 #define WEAK __attribute__((weak))
@@ -459,6 +460,7 @@ static void resolve_rt_as(VkExec *ex, int peek) {
     ex->pass_ncolor = (uint32_t)n;
     ex->pass_samples = samples ? samples : 1;
     ex->pipe.samples = (uint8_t)ex->pass_samples;
+    ex->pipe.sample_shading = 0;
     if (memcmp(fmt0, ex->pipe.color_fmt, sizeof fmt0) || ds0[0] != ex->pipe.depth_fmt || ds0[1] != ex->pipe.samples)
         ex->pipe_gen++;   // the pipeline's target formats changed
 }
@@ -762,15 +764,17 @@ static VkImageView null_attach_view(uint32_t w, uint32_t h, uint32_t layers, uin
 void vk_exec_pass_begin(VkExec *ex) {
     if (ex->in_pass) return;
     resolve_rt(ex);
+    vk_msaa_pre_pass(ex);
     vk_contact_pass_begin(ex);
     vk_scene_pass_begin(ex);
     vk_dlaa_pass(ex);   // DLAA runs before the bloom chain's first pass (vk_dlaa.c)
-    // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout
+    // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout (skipped when MSAA companions attach instead)
+    int msaa_on = vk_msaa_will_attach(ex);
     VkImage want[9];
     VkImageAspectFlags wasp[9];
     int nwant = 0;
     uint32_t fbl = 0;
-    for (uint32_t i = 0; i < 9; i++) {
+    for (uint32_t i = 0; !msaa_on && i < 9; i++) {
         const VkExecTarget *t = i < 8 ? &ex->color[i] : &ex->depth;
         if ((i < 8 && i >= ex->pass_ncolor) || !t->image || !t->img || !t->img->fb_learned) continue;
         fbl |= 1u << i;
@@ -815,6 +819,7 @@ void vk_exec_pass_begin(VkExec *ex) {
         if (d->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) da = a;
         if (d->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) sa = a;
     }
+    vk_msaa_attach(ex, ca, &da);
     // The start mark goes between the barrier and vkCmdBeginRendering, its end right after vkCmdEndRendering
     // (vk_exec_pass_end): outside the pass, and without breaking it.
     VkPassMark *m = ex->mark = vk_pass_mark_begin(ex->cb, VK_MARK_PASS, ex->fence);
@@ -957,6 +962,7 @@ static void clear_color(VkExec *ex, const p_clear_color *c) {
     VkClearColorValue cv;
     memcpy(cv.float32, c->rgba, sizeof cv.float32);   // integer targets: the payload's bits as the front end stored them
     if (vk_color_is_alias(t->image)) cv.float32[3] = 1.0f;
+    vk_msaa_capture_clear_color(t, &cv);
     if (whole_target(ex, t)) {
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, 1, t->base_layer, t->layers};
@@ -985,6 +991,7 @@ static void clear_ds(VkExec *ex, const p_clear_ds *c) {
     if (!asp) return;
     float d = c->depth < 0.0f ? 0.0f : c->depth > 1.0f ? 1.0f : c->depth;
     VkClearDepthStencilValue v = {d, (uint32_t)c->stencil & 0xff};
+    vk_msaa_capture_clear_ds(t, &v);
     if (whole_target(ex, t)) {
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {asp, t->level, 1, t->base_layer, t->layers};
@@ -1871,7 +1878,7 @@ static int chunked_on(void) {
             rt_log("vk: replay in up to %d chunks per submission of at least %d draws each, %d recording thread%s%s",
                    SC.chunks, SC.min_draws, SC.workers, SC.workers > 1 ? "s" : "", SC.check ? ", state checked" : "");
     }
-    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed && !vk_hwrt_xfb_enabled();
+    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed && !vk_hwrt_xfb_enabled() && !vk_msaa_wanted();
 }
 
 int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t fence) {

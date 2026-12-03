@@ -53,6 +53,8 @@ void vk_queue_lock(void);
 void vk_queue_unlock(void);
 int vk_exec_replay_workers(void);
 int vk_hwrt_supported(void);
+int vk_msaa_max_samples(void);
+int vk_msaa_upscaler_blocked(void);
 void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 uint64_t gfx_presents_shown(void);   // gfx_present.c
@@ -907,6 +909,20 @@ static void tab_screen(float scale) {
     opt_toggle("TOTK_FXAA", UI_MENU_FXAA, UI_MENU_FXAA_DESC);
     static const UiTextId smaa_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
     opt_choice("TOTK_SMAA", UI_MENU_SMAA, smaa_q, 5, UI_MENU_SMAA_DESC);
+    if (vk_msaa_upscaler_blocked()) {
+        ImGui::BeginDisabled();
+        static const UiTextId msaa_off[] = {UI_MENU_GTAO_OFF};
+        opt_choice("TOTK_MSAA", UI_MENU_MSAA, msaa_off, 1, UI_MENU_MSAA_BLOCKED);
+        ImGui::EndDisabled();
+    } else if (vk_msaa_max_samples() >= 2) {
+        static const UiTextId msaa_q[] = {UI_MENU_GTAO_OFF, UI_MENU_MSAA_2X, UI_MENU_MSAA_4X, UI_MENU_MSAA_8X};
+        int n_msaa = vk_msaa_max_samples() >= 8 ? 4 : vk_msaa_max_samples() >= 4 ? 3 : 2;
+        opt_choice("TOTK_MSAA", UI_MENU_MSAA, msaa_q, n_msaa, UI_MENU_MSAA_DESC);
+        if (strcmp(cfg_value("TOTK_MSAA"), "off")) {
+            static const UiTextId msaa_sh[] = {UI_MENU_MSAA_STD, UI_MENU_MSAA_SS};
+            opt_choice("TOTK_MSAA_SHADING", UI_MENU_MSAA_SHADING, msaa_sh, 2, UI_MENU_MSAA_SHADING_DESC);
+        }
+    }
     opt_toggle("TOTK_CEL_SHADING", UI_MENU_CEL_SHADING, UI_MENU_CEL_SHADING_DESC);
     if (opt_button("##go_color", UI_MENU_GO_COLOR, UI_MENU_GO_COLOR_DESC))
         go_to(TAB_COLOR, "TOTK_COLOR_PRESET");

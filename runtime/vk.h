@@ -41,7 +41,10 @@ typedef struct VkCtx {
         has_nv_reflex,                      // VK_NV_low_latency2 (NVIDIA Reflex Low Latency)
         has_amd_antilag,                    // VK_AMD_anti_lag (AMD Anti-Lag 2)
         has_accel_struct,                   // VK_KHR_acceleration_structure (Tier 2 HWRT building block)
-        has_ray_query;                      // VK_KHR_ray_query (Tier 2 HWRT building block)
+        has_ray_query,                      // VK_KHR_ray_query (Tier 2 HWRT building block)
+        has_sample_shading,                 // VkPhysicalDeviceFeatures::sampleRateShading (MSAA supersample mode)
+        has_depth_resolve_min;              // VK_RESOLVE_MODE_MIN_BIT for standard-Z D32F MSAA resolve
+    uint32_t msaa_mask;                     // framebufferColorSampleCounts & framebufferDepthSampleCounts
     uint32_t rt_scratch_align;              // minAccelerationStructureScratchOffsetAlignment
     PFN_vkCreateAccelerationStructureKHR vkCreateAccelerationStructureKHR;
     PFN_vkDestroyAccelerationStructureKHR vkDestroyAccelerationStructureKHR;
@@ -657,6 +660,7 @@ typedef struct VkPipeState {
     int32_t color_fmt[8];                  // NVNformat of colour target i (OP_SET_RT), 0 none
     int32_t depth_fmt;                     // NVNformat of the depth/stencil target, 0 none
     uint8_t samples;                       // sample count of the targets; 0 or 1 single-sampled
+    uint8_t sample_shading;                // 1: per-sample shading (minSampleShading = 1.0) when samples > 1
     uint8_t prim;                          // NVN_DRAW_PRIMITIVE_* of the draw
     uint8_t depth_minus_w;                 // nvn_depth_minus_w(): clip-space depth is -w..w
     uint8_t depth_clamp, raster_discard;   // OP_DEPTH_CLAMP, OP_RASTER_DISCARD

@@ -456,6 +456,7 @@ static int create_device(void) {
            : !ab_want ? "off (TOTK_ADDR_REPORT=1 turns it on; it slows recording on some drivers)"
                       : "unavailable (no VK_EXT_device_address_binding_report)");
     g_vk.has_buffer_device_address = c->f12.bufferDeviceAddress;
+    g_vk.has_sample_shading = c->f2.features.sampleRateShading;
     g_vk.has_accel_struct = want_rt && g_vk.has_buffer_device_address && c->as_feat.accelerationStructure;
     g_vk.has_ray_query = g_vk.has_accel_struct && c->rq_feat.rayQuery;
     // VkPresentIdKHR on a present needs the presentId feature, not just the extension
@@ -501,12 +502,20 @@ static int create_device(void) {
 
     VkPhysicalDeviceExternalMemoryHostPropertiesEXT emh = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT};
     VkPhysicalDeviceAccelerationStructurePropertiesKHR asp = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+    VkPhysicalDeviceDepthStencilResolveProperties dsr = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES};
     VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
     void **ptail = &p2.pNext;
+    *ptail = &dsr; ptail = &dsr.pNext;
     if (g_vk.has_external_memory_host) { *ptail = &emh; ptail = &emh.pNext; }
     if (g_vk.has_accel_struct) { *ptail = &asp; ptail = &asp.pNext; }
     vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
     g_vk.min_imported_host_alignment = (uint32_t)emh.minImportedHostPointerAlignment;
+    g_vk.msaa_mask = g_vk.props.limits.framebufferColorSampleCounts & g_vk.props.limits.framebufferDepthSampleCounts;
+    g_vk.has_depth_resolve_min = (dsr.supportedDepthResolveModes & VK_RESOLVE_MODE_MIN_BIT) != 0;
+    rt_log("vk: msaa: mask=0x%x (2x=%d 4x=%d 8x=%d), sample_shading=%d, depth_resolve_min=%d",
+           g_vk.msaa_mask, (g_vk.msaa_mask & VK_SAMPLE_COUNT_2_BIT) != 0,
+           (g_vk.msaa_mask & VK_SAMPLE_COUNT_4_BIT) != 0, (g_vk.msaa_mask & VK_SAMPLE_COUNT_8_BIT) != 0,
+           g_vk.has_sample_shading, g_vk.has_depth_resolve_min);
     if (g_vk.has_accel_struct) {
         g_vk.rt_scratch_align = asp.minAccelerationStructureScratchOffsetAlignment;
         g_vk.vkCreateAccelerationStructureKHR = (PFN_vkCreateAccelerationStructureKHR)vkGetDeviceProcAddr(g_vk.device, "vkCreateAccelerationStructureKHR");
