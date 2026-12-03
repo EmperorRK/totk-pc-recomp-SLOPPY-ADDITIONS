@@ -198,8 +198,15 @@ So the shadow term darkens, as `out_col *= sh_k` with `sh_k <= 1` must — by **
 strength. That is a very strong shadow term rather than a wrong-signed one; the tuning question is the opposite of what it
 first looked like, and `TOTK_HWRT_STRENGTH` is the knob.
 
-The zero-strength rows show the RT pass perturbs the picture slightly even when it does nothing (0 to −1.1 luma, a
-load/store round trip through the `r11f_g11f_b10f` scene image), so small deltas under ~1 luma are not meaningful.
+**Do not use per-pixel A/B comparisons at all.** A reviewer read a 38.9 % pixel difference between `hwrt=off` and
+`hwrt=both` at strength 0 as the pass perturbing the image, and the control settles it: **the same configuration run
+twice differs by 49.9 % of pixels** (mean |delta| 13.1/765 against 8.2/765 for the RT pair). The game moves between runs
+— grass, foliage and cloth animate, and the light differs with the in-game clock — so a cross-run pixel diff measures the
+game, not the effect. The RT pass at zero strength is therefore indistinguishable from noise, and the mean-luma rows above
+are only meaningful because they average thousands of pixels of the same scene.
+
+Anything finer than a mean needs a comparison *inside one run*: change one setting mid-run on a fixed pose, or read a log
+counter instead of pixels.
 ## Measured performance
 
 RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark.
