@@ -508,6 +508,10 @@ static const int kSizes[][2] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 10
 enum { MAX_SIZES = sizeof kSizes / sizeof *kSizes + 1 };
 
 static void row_window_size(void) {
+    // The window size is not used while the game fills the screen, so say that rather than leaving a row that looks live
+    // and does nothing when it is stepped.
+    if (!strcmp(cfg_value("TOTK_FULLSCREEN"), "1"))
+        opt_disable_next_text("Fullscreen is on, so the window size is not used; turn Fullscreen off to pick one.");
     int sz[MAX_SIZES][2], n = 0, mw = 0, mh = 0, cw = 0, ch = 0;
     int have = gfx_window_monitor_size(&mw, &mh);
     int cur_ok = sscanf(cfg_value("TOTK_WINDOW_SIZE"), "%dx%d", &cw, &ch) == 2;
@@ -2016,15 +2020,29 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     const ImVec2 page_at = ImGui::GetCursorPos();
     const float page_right = page_at.x + ImGui::GetContentRegionAvail().x;
     ImGui::SetCursorPos(ImVec2(page_right - rail_w, page_at.y));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x, 4 * scale));   // keep clear of the buttons
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x, 2 * scale));
+    // Four groups, so the rail is not one flat list of thirteen: a label sits above the first tab of each. The buttons
+    // are sized from what is left above Continue and Quit, so the rail can never grow into them.
+    static const struct { int tab; const char *label; } kRailGroups[] = {
+        {TAB_SCREEN, "Graphics"}, {TAB_CAMERA, "Camera"}, {TAB_CONTROLS, "System"}, {TAB_AMIIBO, "Extras"}};
+    enum { RAIL_GROUPS = sizeof kRailGroups / sizeof *kRailGroups };
+    const float rail_space = ImGui::GetContentRegionAvail().y - bottom - RAIL_GROUPS * ImGui::GetTextLineHeight() -
+                             (TAB_COUNT - 1) * 2 * scale;
+    const float rail_btn_h = fmaxf(22 * scale, rail_space / TAB_COUNT);
+    int gi = 0;
     for (int k = 0; k < TAB_COUNT; k++) {
+        if (gi < RAIL_GROUPS && k == kRailGroups[gi].tab) {
+            ImGui::SetCursorPosX(page_right - rail_w);
+            ImGui::TextDisabled("%s", kRailGroups[gi].label);
+            gi++;
+        }
         ImGui::SetCursorPosX(page_right - rail_w);   // each button starts the rail column anew, on its own line
         const bool active = (k == g_tab);
         ImGui::PushStyleColor(ImGuiCol_Button, st.Colors[active ? ImGuiCol_TabSelected : ImGuiCol_Tab]);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st.Colors[ImGuiCol_TabHovered]);
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, st.Colors[ImGuiCol_TabSelected]);
         ImGui::PushID(1000 + k);
-        if (ImGui::Button(menu_text(kTabNames[k]), ImVec2(rail_w, 0.0f))) {
+        if (ImGui::Button(menu_text(kTabNames[k]), ImVec2(rail_w, rail_btn_h))) {
             g_tab = k;
             g_focus_page = k;
         }
@@ -2076,10 +2094,35 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     }
     const char *cont = menu_text(UI_MENU_CONTINUE), *quit = menu_text(UI_MENU_QUIT);
     float bw = fmaxf(ImGui::CalcTextSize(cont).x, ImGui::CalcTextSize(quit).x) + st.FramePadding.x * 4;
-    ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - st.WindowPadding.x - bw * 2 - st.ItemSpacing.x, y));
+    float right = ImGui::GetWindowWidth() - st.WindowPadding.x;
+    // Continue is the action people mean and sits on the edge; Quit is muted, moved a gap away from it and asks first.
+    // Side by side in the same style, a mistimed press closed the game.
+    ImGui::SetCursorPos(ImVec2(right - bw, y));
+    ImGui::PushStyleColor(ImGuiCol_Button, st.Colors[ImGuiCol_TabSelected]);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st.Colors[ImGuiCol_TabHovered]);
     if (ImGui::Button(cont, ImVec2(bw, 0))) set_open(0);
-    ImGui::SameLine();
-    if (ImGui::Button(quit, ImVec2(bw, 0))) gfx_window_request_close();
+    ImGui::PopStyleColor(2);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.10f, 0.10f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.32f, 0.15f, 0.13f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.40f, 0.18f, 0.15f, 1));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.88f, 0.62f, 0.56f, 1));
+    ImGui::SetCursorPos(ImVec2(right - bw * 2 - st.ItemSpacing.x * 7, y));
+    if (ImGui::Button(quit, ImVec2(bw, 0))) ImGui::OpenPopup("##quit_confirm");
+    ImGui::PopStyleColor(4);
+    if (ImGui::BeginPopupModal("##quit_confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Close the game? Progress since the last save is lost.");
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.10f, 0.10f, 1));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.88f, 0.62f, 0.56f, 1));
+        if (ImGui::Button(quit, ImVec2(150 * scale, 0))) {
+            ImGui::CloseCurrentPopup();
+            gfx_window_request_close();
+        }
+        ImGui::PopStyleColor(2);
+        ImGui::SameLine();
+        if (ImGui::Button(cont, ImVec2(150 * scale, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     bool was_modal = g_modal || binds_modal();
     if (g_tab != TAB_ADVANCED && g_tab != TAB_CONTROLS) g_modal = false;
     if (!was_modal && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
