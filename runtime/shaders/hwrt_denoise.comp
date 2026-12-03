@@ -71,6 +71,26 @@ void main() {
     int mode = int(pc.opt.x + 0.5);
     float strength = pc.opt.y;
 
+    if (dbg == 8) {
+        // BLAS / Instance World-Cache Heatmap (nearest sample so instance boundaries stay razor sharp)
+        vec2 hm = texelFetch(u_raw, hc, 0).rg;
+        int bits = int(hm.x + 0.5);
+        int cid = int(hm.y + 0.5);
+        vec3 col = vec3(0.05, 0.07, 0.16); // miss / uncaptured
+        if ((bits & 2) != 0) {
+            // Covered by persistent static world-cell BLAS (distinct hue per 64m cell ID)
+            float h = fract(float(cid) * 0.27182818);
+            vec3 cell_c = clamp(abs(fract(vec3(h, h + 0.3333, h + 0.6667)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+            col = mix(vec3(0.18), cell_c, 0.78);
+            if ((bits & 1) == 0) col *= 0.65; // cached-only (not in live frame)
+        } else if ((bits & 1) != 0) {
+            // Covered by Live Frame BLAS only (Link/Zelda, characters, dynamic meshes!)
+            col = cid >= 32 ? vec3(0.85, 0.45, 0.95) : vec3(0.15, 0.85, 0.95);
+        }
+        imageStore(u_scene, px, vec4(dbg_linear(col.r), dbg_linear(col.g), dbg_linear(col.b), 1.0));
+        return;
+    }
+
     if (dbg == 1) {
         float g = dbg_linear(sun_vis);
         imageStore(u_scene, px, vec4(g, g, g, 1.0));

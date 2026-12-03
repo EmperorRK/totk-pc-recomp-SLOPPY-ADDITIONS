@@ -463,7 +463,8 @@
 # hwrt = off                         # off, rtao, shadows, both (requires restart; zero overhead when off)
 # hwrt_strength = 100                # 0 to 150 % (live)
 # hwrt_softness = 35                 # 0 to 100 % sun penumbra softness (live)
-# hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both (live)
+# hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both, 8=world BLAS heatmap (live)
+# rt_static_cache = 1                # 1=persistent 64 m world-space static BLAS cell cache for behind-camera RT geometry (live)
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your

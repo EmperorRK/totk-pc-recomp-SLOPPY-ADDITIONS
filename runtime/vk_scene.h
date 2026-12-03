@@ -34,6 +34,24 @@ VkScenePassKind vk_scene_classify_pass(const VkExec *ex);
 void vk_scene_mark_tonemap_done(uint32_t w, uint32_t h);
 int  vk_scene_after_tonemap(uint32_t *w, uint32_t *h);
 
+typedef struct VkSceneCam {
+    int valid;
+    int prev_valid;
+    float view[12];          // c4 rows 0..2 (3x4 row-major world->view)
+    float vp[16];            // c4 rows 3..6 (4x4 row-major world->clip)
+    float prev_vp[16];       // previous frame's VP
+    float proj[16];          // c4 rows 7..10 (4x4 row-major view->clip)
+    float cam_world[3];      // exact camera world position (-R^T * t)
+    float prev_cam_world[3];
+    float cam_fwd[3];        // world-space forward direction (-row2 of R)
+    float sun_view[3];       // normalized view-space direction toward sun
+    float sun_world[3];      // normalized world-space direction toward sun (R^T * sun_view)
+    float px, py, znear, zfar;
+} VkSceneCam;
+
+// Current frame's world-space camera & sun snapshot (valid during vk_scene_exec / RT passes).
+const VkSceneCam *vk_scene_camera(void);
+
 // Shared 5-level R32F Hi-Z depth pyramid built on demand from the G-buffer linear depth target.
 // Returns full-mip sampled view (levels 0..4) or VK_NULL_HANDLE if unavailable.
 VkImageView vk_scene_hiz_view(uint32_t *w, uint32_t *h, uint32_t *levels);

@@ -34,15 +34,18 @@ static struct {
     uint32_t hiz_w, hiz_h, hiz_levels;
 
     // Tracked frame targets (updated in replay / scan order)
-    VkExecTarget scene, albedo, normal, depth, sun;
+    VkExecTarget scene, albedo, normal, obj_id, depth, hw_depth, sun, sky_cube;
+    VkSceneCam cam;
     uint64_t c4;
     int pending;
     int after_tonemap;
     uint32_t tm_w, tm_h;
 
     // One-time Phase 1.0 audit flags
-    int logged_gbuf, logged_light, logged_comp, logged_tm_draw, logged_shadow;
+    int logged_gbuf, logged_light, logged_comp, logged_tm_draw, logged_shadow, logged_sky, logged_cam;
 } S;
+
+const VkSceneCam *vk_scene_camera(void) { return &S.cam; }
 
 int vk_scene_needs_storage(void) {
     // Always request STORAGE_BIT on full-res B10G11R11 scene targets (checked against format features
@@ -171,21 +174,27 @@ VkImageView vk_scene_hiz_view(uint32_t *w, uint32_t *h, uint32_t *levels) {
     return S.hiz_full;
 }
 
-// Match TotK's G-buffer pass: B10G11R11 scene colour + R32F linear depth + D32F depth, >= 640px wide.
+// Match TotK's G-buffer passes: BOTH 6-slot primary opaque passes (pass 0037/0038: Link/Zelda, cliffs, terrain,
+// rocks, grass — slots 0=obj_id, 1=albedo, 3=normal+smoothness, 5=scene/emissive + D32F) AND 8-slot G-buffer passes
+// (pass 0045/0051/0095..0098 — adds slot 7=R32F linear depth).
 static int is_gbuffer(const VkExec *ex, const VkExecTarget **scene, const VkExecTarget **depth,
-                      const VkExecTarget **albedo, const VkExecTarget **normal) {
-    *scene = *depth = *albedo = *normal = NULL;
-    if (ex->pass_noatt || ex->pass_w < 640 || ex->depth.format != VK_FORMAT_D32_SFLOAT || ex->depth.level) return 0;
+                      const VkExecTarget **albedo, const VkExecTarget **normal, const VkExecTarget **obj_id) {
+    *scene = *depth = *albedo = *normal = *obj_id = NULL;
+    if (ex->pass_noatt || ex->pass_w < 640 || ex->depth.format != VK_FORMAT_D32_SFLOAT || ex->depth.level ||
+        ex->pass_ncolor < 6)
+        return 0;
     for (uint32_t i = 0; i < ex->pass_ncolor && i < 8; i++) {
         const VkExecTarget *t = &ex->color[i];
         if (!t->image || t->level || t->width != ex->pass_w || t->height != ex->pass_h) continue;
-        if (t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !*scene) *scene = t;
+        if (i == 0 && t->format == VK_FORMAT_R8G8B8A8_UNORM) *obj_id = t;
+        else if (i == 1 && t->format == VK_FORMAT_R8G8B8A8_SRGB) *albedo = t;
+        else if (i == 3 && t->format == VK_FORMAT_R8G8B8A8_UNORM) *normal = t;
+        else if (t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 && !*scene) *scene = t;
         else if (t->format == VK_FORMAT_R32_SFLOAT && !*depth) *depth = t;
-        else if (t->format == VK_FORMAT_R8G8B8A8_UNORM && !*normal) *normal = t;  // slot 0: G-buffer normal + flags
-        else if (t->format == VK_FORMAT_R8G8B8A8_SRGB && !*albedo) *albedo = t;   // slot 1: G-buffer albedo (sRGB)
     }
-    if (!*scene || !*depth) return 0;
-    if (!S.logged_gbuf) {
+    // Require scene B10G11R11 + either R32F linear depth (8-slot) or albedo+normal (6-slot pass 0037/0038)
+    if (!*scene || (!*depth && (!*albedo || !*normal))) return 0;
+    if (!S.logged_gbuf && *depth) {
         S.logged_gbuf = 1;
         char buf[384];
         int o = snprintf(buf, sizeof buf, "vk_scene: audit G-buffer %ux%u ncolor=%u depth=%d:",
@@ -194,6 +203,16 @@ static int is_gbuffer(const VkExec *ex, const VkExecTarget **scene, const VkExec
             o += snprintf(buf + o, sizeof buf - (size_t)o, " [%u]=fmt:%d", i, (int)ex->color[i].format);
         rt_log("%s", buf);
     }
+    return 1;
+}
+
+// Match TotK's live 6-layer sky/environment cubemap passes (e.g., 16x16x6 / 32x32x6 / 64x64x6 B10G11R11 or RGBA16F).
+static int is_sky_cube(const VkExec *ex) {
+    if (ex->pass_noatt || ex->pass_ncolor != 1) return 0;
+    const VkExecTarget *t = &ex->color[0];
+    if (!t->image || !t->img || t->level || t->width < 16 || t->width > 128 || t->width != t->height) return 0;
+    if (t->img->layers != 6) return 0;
+    if (t->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 && t->format != VK_FORMAT_R16G16B16A16_SFLOAT) return 0;
     return 1;
 }
 
@@ -231,8 +250,8 @@ static int is_shadow_cascade(const VkExec *ex) {
 }
 
 VkScenePassKind vk_scene_classify_pass(const VkExec *ex) {
-    const VkExecTarget *sc, *dp, *al, *nm;
-    if (is_gbuffer(ex, &sc, &dp, &al, &nm)) return SCENE_PASS_GBUF;
+    const VkExecTarget *sc, *dp, *al, *nm, *oid;
+    if (is_gbuffer(ex, &sc, &dp, &al, &nm, &oid)) return SCENE_PASS_GBUF;
     if (is_shadow_cascade(ex)) return SCENE_PASS_SHADOW;
     if (is_lighting(ex)) return SCENE_PASS_LIGHTING;
     if (is_composite(ex)) return SCENE_PASS_COMPOSITE;
@@ -241,18 +260,37 @@ VkScenePassKind vk_scene_classify_pass(const VkExec *ex) {
 
 int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
     if (pass) {
-        const VkExecTarget *sc, *dp, *al, *nm;
+        const VkExecTarget *sc, *dp, *al, *nm, *oid;
         const p_bind_buf *b = &ex->ubo[1][1];
+        if (!b->addr || b->size != 0x940) b = &ex->ubo[0][1];
         if (b->addr && b->size == 0x940) S.c4 = b->addr;
-        if (is_gbuffer(ex, &sc, &dp, &al, &nm)) {
+        if (is_sky_cube(ex)) {
+            S.sky_cube = ex->color[0];
+            if (!S.logged_sky) {
+                S.logged_sky = 1;
+                rt_log("vk_scene: captured live sky cubemap (%ux%ux6 fmt=%d)",
+                       S.sky_cube.width, S.sky_cube.height, (int)S.sky_cube.format);
+            }
+            return 0;
+        }
+        if (is_gbuffer(ex, &sc, &dp, &al, &nm, &oid)) {
             vk_color_alias_begin_frame();
             __atomic_store_n(&S.after_tonemap, 0, __ATOMIC_RELEASE);
             S.pending = 0;
             S.scene = *sc;
-            S.depth = *dp;
-            S.albedo = al ? *al : (VkExecTarget){0};
-            S.normal = nm ? *nm : (VkExecTarget){0};
+            S.hw_depth = ex->depth;
+            if (dp) S.depth = *dp;
+            if (al) S.albedo = *al;
+            if (nm) S.normal = *nm;
+            if (oid) S.obj_id = *oid;
             S.sun = (VkExecTarget){0};
+            return 0;
+        }
+        // Catch standalone full-res R32F linearize pass right after 6-slot G-buffer pass 0037
+        if (S.scene.image && ex->pass_ncolor == 1 && !ex->depth.image && ex->color[0].image &&
+            ex->color[0].format == VK_FORMAT_R32_SFLOAT && ex->color[0].width == S.scene.width &&
+            ex->color[0].height == S.scene.height && !ex->color[0].level) {
+            S.depth = ex->color[0];
             return 0;
         }
         is_shadow_cascade(ex);
@@ -261,7 +299,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             return 0;
         }
         if (is_composite(ex)) {
-            S.pending = (S.c4 != 0 && vk_scene_any_fx_active());
+            S.pending = (S.c4 != 0 && S.depth.image != VK_NULL_HANDLE && vk_scene_any_fx_active());
             return 0;
         }
     }
@@ -271,19 +309,59 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
     if (!u || !mem_guest_readable(S.c4, 0x940)) return 0;
     float lx = -u[44 * 4 + 0], ly = -u[44 * 4 + 1], lz = -u[44 * 4 + 2];
     float ll = sqrtf(lx * lx + ly * ly + lz * lz);
-    float px = u[7 * 4 + 0], py = u[8 * 4 + 1], zfar = u[14 * 4 + 1];
+    float px = u[7 * 4 + 0], py = u[8 * 4 + 1], znear = u[14 * 4 + 0], zfar = u[14 * 4 + 1];
     if (!(px > 0) || !(py > 0) || !(zfar > 1)) return 0;
     if (!(ll > 1e-6f)) lx = 0, ly = 1, lz = 0, ll = 1;
+    float sv[3] = {lx / ll, ly / ll, lz / ll};
+
+    // Update world-space camera snapshot (c4 rows 0..2 = View 3x4, rows 3..6 = VP 4x4, rows 7..10 = Proj 4x4)
+    if (S.cam.valid) {
+        memcpy(S.cam.prev_vp, S.cam.vp, sizeof S.cam.prev_vp);
+        memcpy(S.cam.prev_cam_world, S.cam.cam_world, sizeof S.cam.prev_cam_world);
+        S.cam.prev_valid = 1;
+    }
+    memcpy(S.cam.view, u + 0, 12 * sizeof(float));
+    memcpy(S.cam.vp,   u + 12, 16 * sizeof(float));
+    memcpy(S.cam.proj, u + 28, 16 * sizeof(float));
+    // Exact camera world position: cam_world = -R^T * t
+    S.cam.cam_world[0] = -(u[0] * u[3] + u[4] * u[7] + u[8]  * u[11]);
+    S.cam.cam_world[1] = -(u[1] * u[3] + u[5] * u[7] + u[9]  * u[11]);
+    S.cam.cam_world[2] = -(u[2] * u[3] + u[6] * u[7] + u[10] * u[11]);
+    // World forward = R^T * (0, 0, -1) = -row2(R)
+    S.cam.cam_fwd[0] = -u[8];
+    S.cam.cam_fwd[1] = -u[9];
+    S.cam.cam_fwd[2] = -u[10];
+    // World-space sun direction = R^T * sun_view
+    S.cam.sun_view[0] = sv[0]; S.cam.sun_view[1] = sv[1]; S.cam.sun_view[2] = sv[2];
+    float swx = u[0] * sv[0] + u[4] * sv[1] + u[8]  * sv[2];
+    float swy = u[1] * sv[0] + u[5] * sv[1] + u[9]  * sv[2];
+    float swz = u[2] * sv[0] + u[6] * sv[1] + u[10] * sv[2];
+    float swl = sqrtf(swx * swx + swy * swy + swz * swz);
+    if (swl > 1e-6f) swx /= swl, swy /= swl, swz /= swl;
+    S.cam.sun_world[0] = swx; S.cam.sun_world[1] = swy; S.cam.sun_world[2] = swz;
+    S.cam.px = px; S.cam.py = py; S.cam.znear = znear > 0.001f ? znear : 0.1f; S.cam.zfar = zfar;
+    S.cam.valid = 1;
+    if (!S.logged_cam && fabsf(S.cam.cam_world[0]) + fabsf(S.cam.cam_world[2]) > 1.0f) {
+        S.logged_cam = 1;
+        rt_log("vk_scene: world camera locked (pos=%.1f %.1f %.1f, fwd=%.2f %.2f %.2f, sun_w=%.2f %.2f %.2f)",
+               S.cam.cam_world[0], S.cam.cam_world[1], S.cam.cam_world[2],
+               S.cam.cam_fwd[0], S.cam.cam_fwd[1], S.cam.cam_fwd[2],
+               S.cam.sun_world[0], S.cam.sun_world[1], S.cam.sun_world[2]);
+    }
+
     float w = (float)S.scene.width, h = (float)S.scene.height;
     memset(j, 0, sizeof *j);
     j->kind = VK_JOB_SCENE_FX;
     j->scene = S.scene;
     j->depth = S.depth;
+    j->hw_depth = S.hw_depth;
     j->sun = S.sun;
     j->albedo = S.albedo;
     j->normal = S.normal;
+    j->obj_id = S.obj_id;
+    j->sky_cube = S.sky_cube;
     j->pc[0] = px;      j->pc[1] = py;      j->pc[2] = zfar;   j->pc[3] = 0.0f;
-    j->pc[4] = lx / ll; j->pc[5] = ly / ll; j->pc[6] = lz / ll; j->pc[7] = 0.0f;
+    j->pc[4] = sv[0];   j->pc[5] = sv[1];   j->pc[6] = sv[2];  j->pc[7] = 0.0f;
     j->pc[8] = w;       j->pc[9] = h;       j->pc[10] = 1.0f / w; j->pc[11] = 1.0f / h;
     return 1;
 }

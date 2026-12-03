@@ -76,7 +76,9 @@ typedef struct VkExecJob {
     int chunk;                           // vk_exec.c: the chunk that holds the op
     VkExecTarget scene, depth;           // contact/scene_fx: scene colour & linear depth; DLSS: light/scaling target
     VkExecTarget sun;                    // contact/scene_fx: half-resolution lighting target whose alpha is sun visibility
-    VkExecTarget albedo, normal;         // scene_fx: G-buffer albedo & normal targets
+    VkExecTarget albedo, normal;         // scene_fx: G-buffer albedo (slot 1) & packed normal/smoothness (slot 3)
+    VkExecTarget obj_id, hw_depth;       // scene_fx: G-buffer object class IDs (slot 0) & hardware D32F depth
+    VkExecTarget sky_cube;               // scene_fx: TotK live 6-layer sky/environment cubemap
     float pc[16];                        // the march's push constants
 } VkExecJob;
 

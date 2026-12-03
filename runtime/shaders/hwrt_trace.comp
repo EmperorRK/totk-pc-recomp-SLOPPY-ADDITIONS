@@ -11,10 +11,21 @@ layout(set = 1, binding = 0) uniform accelerationStructureEXT u_tlas;     // dyn
 
 layout(push_constant) uniform HwrtTracePC {
     vec4 proj;   // x: px, y: py, z: zfar, w: mode_bits (1=RTAO, 2=RT Shadows, 3=both)
-    vec4 sun;    // xyz: normalized view-space dir toward sun, w: sun_cone_tan
+    vec4 sun;    // xyz: normalized WORLD-space dir toward sun, w: sun_cone_tan
     vec4 size;   // x: half_w, y: half_h, z: full_w, w: full_h
-    vec4 opt;    // x: rtao_radius_m, y: shadow_max_dist_m, z: frame_jitter, w: 0
+    vec4 opt;    // x: rtao_radius_m, y: shadow_max_dist_m, z: frame_jitter, w: debug_mode (0..8)
+    vec4 vrow0;  // c4 View row 0: (R00, R01, R02, tx)
+    vec4 vrow1;  // c4 View row 1: (R10, R11, R12, ty)
+    vec4 vrow2;  // c4 View row 2: (R20, R21, R22, tz)
 } pc;
+
+vec3 view_to_world_rel(vec3 v) {
+    return vec3(
+        pc.vrow0.x * v.x + pc.vrow1.x * v.y + pc.vrow2.x * v.z,
+        pc.vrow0.y * v.x + pc.vrow1.y * v.y + pc.vrow2.y * v.z,
+        pc.vrow0.z * v.x + pc.vrow1.z * v.y + pc.vrow2.z * v.z
+    );
+}
 
 const float PI = 3.14159265359;
 
@@ -77,9 +88,49 @@ void main() {
         return;
     }
 
-    vec3 P = view_pos(uv, z0);
-    vec3 N = normal_at(fpx, P, full_lim, inv_full);
+    vec3 P_view = view_pos(uv, z0);
+    vec3 N_view = normal_at(fpx, P_view, full_lim, inv_full);
+    vec3 P = view_to_world_rel(P_view);
+    vec3 N = normalize(view_to_world_rel(N_view));
     int mode = int(pc.proj.w + 0.5);
+    int dbg = int(pc.opt.w + 0.5);
+
+    // Phase 10A DEBUG=8: BLAS / Instance World-Cache Heatmap
+    // Tests both live-frame BLAS (mask 0x01) and persistent static world-cell BLASes (mask 0x02),
+    // plus a mirror reflection probe (mask 0x02) that reveals behind-camera cached static cells!
+    if (dbg == 8) {
+        vec3 eye_dir = normalize(P);
+        float max_eye = length(P) + 4.0;
+        float live_hit = 0.0;
+        float stat_id = 0.0;
+        {
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x01, vec3(0.0), 0.1, eye_dir, max_eye);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+                live_hit = 1.0;
+        }
+        {
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x02, vec3(0.0), 0.1, eye_dir, max_eye);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+                live_hit += 2.0;
+                stat_id = float(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+            }
+        }
+        if (stat_id < 0.5) {
+            // Check if a mirror reflection ray hits a cached static cell (e.g. behind camera!)
+            vec3 rdir = reflect(eye_dir, N);
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x02, P + N * (0.06 + z0 * 0.01), 0.05, rdir, 140.0);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+                stat_id = 32.0 + float(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+        }
+        imageStore(u_out, hpx, vec4(live_hit, stat_id, 0.0, 1.0));
+        return;
+    }
 
     // Adaptive normal offset & t_min to cleanly eliminate triangle self-intersection across distances
     float bias = 0.045 + z0 * 0.0075;

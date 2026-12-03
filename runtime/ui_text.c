@@ -140,6 +140,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HWRT_OFF] = "Off", [UI_MENU_HWRT_RTAO] = "RTAO", [UI_MENU_HWRT_SHADOWS] = "RT Shadows", [UI_MENU_HWRT_BOTH] = "RTAO + Shadows",
     [UI_MENU_HWRT_STR] = "Hardware RT strength", [UI_MENU_HWRT_STR_DESC] = "Scales the intensity of hardware-ray-traced sun shadows and RTAO. Applies live once enabled.",
     [UI_MENU_HWRT_SOFT] = "RT shadow softness", [UI_MENU_HWRT_SOFT_DESC] = "Controls the sun cone angle for hardware-ray-traced shadow penumbras (0% = crisp, 100% = soft). Applies live.",
+    [UI_MENU_RT_CACHE] = "RT world static cache", [UI_MENU_RT_CACHE_DESC] = "Keeps a persistent world-space cache of 64 m static terrain/architecture BLAS cells around the camera so behind-camera cliffs and walls still cast RT shadows, reflections and GI.",
     [UI_MENU_CONTINUE] = "Continue", [UI_MENU_QUIT] = "Quit game",
     [UI_MENU_ON] = "On", [UI_MENU_OFF] = "Off", [UI_MENU_AUTO] = "Automatic", [UI_MENU_DEFAULT_MARK] = "default",
     [UI_MENU_AFTER_RESTART] = "after restart", [UI_MENU_SET_BY_ENV] = "set by environment variable",

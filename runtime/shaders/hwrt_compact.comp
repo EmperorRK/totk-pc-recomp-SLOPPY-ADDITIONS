@@ -1,10 +1,17 @@
 #version 450
-// Tier 2 Experimental Hardware Ray Tracing — Pass 1: XFB Clip-Space to View-Space BLAS Triangle Compactor (Milestone 6).
-// Reads raw clip-space vec4 triangles captured via per-draw disjoint VK_EXT_transform_feedback slices during TotK's
-// G-buffer pass, filters zeroed/sky/behind-camera/degenerate geometry, converts exact view-space vec3 vertices,
-// and writes tightly-packed float3 triplets (stride 12) for VK_KHR_acceleration_structure BLAS building.
-// Rejected or unused slots get NaN in vertex 0 X (explicitly treated as inactive triangles by Vulkan RT).
+// Phase 10A Hardware Ray Tracing — Pass 1: XFB Clip-Space to Camera-Centered World-Space Compactor.
+// Reads raw clip-space vec4 triangles captured via per-draw disjoint VK_EXT_transform_feedback slices across ALL
+// TotK G-buffer passes (pass 0037/0038 + 0045..0098), classifies static vs dynamic via DrawSlice SSBO binary search,
+// unprojects directly into camera-centered world space (w_rel = R^T * p_view == p_world - cam_world, zero precision
+// loss across all of Hyrule), and emits packed float3 verts + per-triangle metadata for BLAS build and static caching.
 layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
+
+struct DrawSlice {
+    uint tri_start;
+    uint tri_end;
+    uint flags;   // bit 0: STATIC, bit 1: CHAR, bit 2: ALPHA_TEST
+    uint mat_id;
+};
 
 layout(std430, binding = 0) readonly buffer XfbVerts {
     vec4 v[];
@@ -12,15 +19,29 @@ layout(std430, binding = 0) readonly buffer XfbVerts {
 
 layout(std430, binding = 1) buffer RtStats {
     uint valid_tris;
+    uint static_tris;
+    uint dynamic_tris;
+    uint pad0;
 } stats;
 
 layout(std430, binding = 2) writeonly buffer RtVerts {
     float out_v[];
 } dst;
 
+layout(std430, binding = 3) readonly buffer DrawSlices {
+    DrawSlice s[];
+} slices;
+
+layout(std430, binding = 4) writeonly buffer TriMetaBuf {
+    uint m[];
+} tri_meta;
+
 layout(push_constant) uniform CompactPC {
-    vec4 proj;   // x: px, y: py, z: zfar, w: raw_tris (CPU-known disjoint cursor / 48)
-    vec4 cfg;    // x: build_tris, y: max_dist_m, z: max_edge_m, w: 0
+    vec4 proj;   // x: px, y: py, z: zfar, w: raw_tris
+    vec4 cfg;    // x: build_tris, y: max_dist_m, z: max_edge_m, w: n_slices
+    vec4 vrow0;  // c4 View row 0: (R00, R01, R02, tx)
+    vec4 vrow1;  // c4 View row 1: (R10, R11, R12, ty)
+    vec4 vrow2;  // c4 View row 2: (R20, R21, R22, tz)
 } pc;
 
 void mark_inactive(uint tid) {
@@ -35,6 +56,34 @@ void mark_inactive(uint tid) {
     dst.out_v[base + 6u] = qnan;
     dst.out_v[base + 7u] = 0.0;
     dst.out_v[base + 8u] = 0.0;
+    tri_meta.m[tid] = 0u;
+}
+
+vec3 view_to_world_rel(vec3 v) {
+    return vec3(
+        pc.vrow0.x * v.x + pc.vrow1.x * v.y + pc.vrow2.x * v.z,
+        pc.vrow0.y * v.x + pc.vrow1.y * v.y + pc.vrow2.y * v.z,
+        pc.vrow0.z * v.x + pc.vrow1.z * v.y + pc.vrow2.z * v.z
+    );
+}
+
+void find_slice(uint src_tri, uint n_slices, out uint flags, out uint mat_id) {
+    flags = 0u;
+    mat_id = 0u;
+    if (n_slices == 0u) return;
+    uint lo = 0u, hi = n_slices;
+    while (lo < hi) {
+        uint mid = (lo + hi) >> 1u;
+        if (src_tri < slices.s[mid].tri_start) {
+            hi = mid;
+        } else if (src_tri >= slices.s[mid].tri_end) {
+            lo = mid + 1u;
+        } else {
+            flags = slices.s[mid].flags;
+            mat_id = slices.s[mid].mat_id;
+            return;
+        }
+    }
 }
 
 void main() {
@@ -72,9 +121,13 @@ void main() {
 
     float inv_px = 1.0 / pc.proj.x;
     float inv_py = 1.0 / pc.proj.y;
-    vec3 p0 = vec3(c0.x * inv_px, c0.y * inv_py, -c0.w);
-    vec3 p1 = vec3(c1.x * inv_px, c1.y * inv_py, -c1.w);
-    vec3 p2 = vec3(c2.x * inv_px, c2.y * inv_py, -c2.w);
+    vec3 v0 = vec3(c0.x * inv_px, c0.y * inv_py, -c0.w);
+    vec3 v1 = vec3(c1.x * inv_px, c1.y * inv_py, -c1.w);
+    vec3 v2 = vec3(c2.x * inv_px, c2.y * inv_py, -c2.w);
+
+    vec3 p0 = view_to_world_rel(v0);
+    vec3 p1 = view_to_world_rel(v1);
+    vec3 p2 = view_to_world_rel(v2);
 
     if (any(isnan(p0)) || any(isinf(p0)) || any(isnan(p1)) || any(isinf(p1)) || any(isnan(p2)) || any(isinf(p2))) {
         mark_inactive(tid);
@@ -92,9 +145,15 @@ void main() {
         return;
     }
 
+    uint flags, mat_id;
+    find_slice(src_tri, uint(pc.cfg.w + 0.5), flags, mat_id);
+
     uint base = tid * 9u;
     dst.out_v[base + 0u] = p0.x; dst.out_v[base + 1u] = p0.y; dst.out_v[base + 2u] = p0.z;
     dst.out_v[base + 3u] = p1.x; dst.out_v[base + 4u] = p1.y; dst.out_v[base + 5u] = p1.z;
     dst.out_v[base + 6u] = p2.x; dst.out_v[base + 7u] = p2.y; dst.out_v[base + 8u] = p2.z;
+    tri_meta.m[tid] = 1u | ((flags & 7u) << 1u) | ((mat_id & 0xFFFFu) << 8u);
     atomicAdd(stats.valid_tris, 1u);
+    if ((flags & 1u) != 0u) atomicAdd(stats.static_tris, 1u);
+    else atomicAdd(stats.dynamic_tris, 1u);
 }
