@@ -1,7 +1,7 @@
 """Assemble a standalone custom TotK-Setup Windows folder and optional zip from a stock release base.
 
     python tools\\make_custom_setup.py --base <stock TotK-Setup-0.5.1> --out D:\\TotK-Setup-0.5.1-Custom \\
-        --gen "D:\\TOTK RECOMP Custom\\build-cache\\work\\gen" --zip D:\\TotK-Setup-0.5.1-Custom-windows.zip
+        --gen "<test install>\\build-cache\\work\\gen" --zip D:\\TotK-Setup-0.5.1-Custom-windows.zip
 
 Clones the immutable toolchain and binary dependencies read-only from --base (python/, llvm/, bin/,
 runtime/deps/, data/, licenses/, THIRD_PARTY_NOTICES.md, TotK-Setup.exe), builds both libtotkrt.a
