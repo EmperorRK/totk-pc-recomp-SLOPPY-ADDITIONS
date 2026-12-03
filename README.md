@@ -55,6 +55,7 @@ HDR10, ultrawide and odd screen shapes, anisotropic filtering, keyboard/mouse/ga
 sound, a 12-language setup and menu, shaders prepared at install, RomFS/TKMM/ExeFS mods and HD texture packs, and
 Atmosphère cheats ([docs/mods.md](docs/mods.md), [docs/cheats.md](docs/cheats.md)). The
 [upstream project](https://github.com/valentderah/totk-pc-recomp) has the detail.
+
 ## Installing
 
 ### Windows
