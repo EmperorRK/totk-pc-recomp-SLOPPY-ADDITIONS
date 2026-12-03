@@ -185,6 +185,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Performance", [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
     [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Low Latency",
     [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.",
     [UI_MENU_REFLEX_AUTO] = "Auto",
@@ -390,20 +393,20 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Free camera",
     [UI_MENU_FREECAM_DESC] = "Lets a combo or a key below detach the view from Link and fly it. Off by default: "
         "with it off the game's camera code runs as shipped. Takes effect after a restart. "
-        "Game version 1.4.3.",
+        "Game versions 1.2.1 and 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Turn on Free camera above, then restart",
     [UI_MENU_FREECAM_PAD] = "Free camera combo",
     [UI_MENU_FREECAM_PAD_DESC] = "Gamepad buttons pressed together that step the view through three stages: it leaves "
         "Link and flies, it stays where it was left while Link plays on, and it comes back. While it flies the game "
         "gets no input: the left stick flies along the view and sideways, the triggers up and down, the right stick "
         "turns, and each press of L or R halves or doubles the speed. Locked, Link walks where the left stick points "
-        "on screen. Game version 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Game version 1.4.3 only",
+        "on screen. Game versions 1.2.1 and 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Game versions 1.2.1 and 1.4.3 only",
     [UI_MENU_FREECAM_KEY] = "Free camera key",
     [UI_MENU_FREECAM_KEY_DESC] = "A key that steps the view through the same stages: it leaves Link and flies, it "
         "stays while Link plays on, and it comes back. While it flies: W A S D fly along the view and sideways, the "
         "keys bound to ZR and ZL (X and Z by default) up and down, the mouse and the arrow keys turn, and the keys "
-        "bound to L and R (Q and R) halve or double the speed. Game version 1.4.3.",
+        "bound to L and R (Q and R) halve or double the speed. Game versions 1.2.1 and 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mouse wheel controls for Ultrahand rotation and distance, item and weapon switching, and smooth map zoom.",
@@ -867,6 +870,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Производительность", [UI_MENU_DLSS_ULTRA] = "Макс. производительность",
     [UI_MENU_FXAA] = "Сглаживание игры (FXAA)",
     [UI_MENU_FXAA_DESC] = "Собственное сглаживание FXAA. Слегка размывает мелкие детали; с DLAA оно не нужно.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Низкая задержка",
     [UI_MENU_REFLEX_DESC] = "Снижает задержку системы. «Вкл» включает NVIDIA Reflex (VK_NV_low_latency2); «Вкл + Ускорение» также удерживает высокие частоты GPU NVIDIA при упоре в процессор. «Авто» включает Reflex на NVIDIA и AMD Anti-Lag 2 (VK_AMD_anti_lag) на AMD. Применяется после перезапуска.",
     [UI_MENU_REFLEX_AUTO] = "Авто",
@@ -1071,20 +1077,20 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Свободная камера",
     [UI_MENU_FREECAM_DESC] = "Позволяет сочетанию или клавише ниже отделить камеру от Линка и летать ею. По "
         "умолчанию выключена: тогда код камеры игры работает без изменений. Включается после "
-        "перезапуска. Версия игры 1.4.3.",
+        "перезапуска. Версия игры 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Включите «Свободную камеру» выше и перезапустите игру",
     [UI_MENU_FREECAM_PAD] = "Сочетание свободной камеры",
     [UI_MENU_FREECAM_PAD_DESC] = "Кнопки геймпада, нажатые вместе, переключают камеру по трём режимам: она отделяется "
         "от Линка и летает, остаётся на месте, пока Линком снова можно управлять, и возвращается. Пока камера летает, "
         "игра не получает ввод: левый стик ведёт камеру вдоль взгляда и вбок, курки — вверх и вниз, правый стик "
         "поворачивает, а каждое нажатие L или R уменьшает или увеличивает скорость вдвое. Когда камера закреплена, "
-        "Линк идёт туда, куда левый стик указывает на экране. Версия игры 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Только для версии игры 1.4.3",
+        "Линк идёт туда, куда левый стик указывает на экране. Версия игры 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Только для версии игры 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Клавиша свободной камеры",
     [UI_MENU_FREECAM_KEY_DESC] = "Клавиша, которая переключает те же режимы: камера отделяется от Линка и летает, "
         "остаётся на месте, пока Линком снова можно управлять, и возвращается. Пока она летает: W A S D ведут камеру "
         "вдоль взгляда и вбок, клавиши ZR и ZL (по умолчанию X и Z) — вверх и вниз, мышь и стрелки поворачивают, а "
-        "клавиши L и R (Q и R) уменьшают или увеличивают скорость вдвое. Версия игры 1.4.3.",
+        "клавиши L и R (Q и R) уменьшают или увеличивают скорость вдвое. Версия игры 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Геймплей",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Настройки геймплея",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Управление колесом мыши: вращение и дистанция предметов в Ультраруке, выбор оружия и предметов, плавный зум карты.",
@@ -1935,20 +1941,20 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Câmera livre",
     [UI_MENU_FREECAM_DESC] = "Permite que uma combinação ou uma tecla abaixo solte a câmera do Link e a faça voar."
         " Desligada por padrão: assim o código de câmera do jogo roda como foi lançado. Vale "
-        "depois de reiniciar. Versão 1.4.3 do jogo.",
+        "depois de reiniciar. Versão 1.2.1 / 1.4.3 do jogo.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Ligue a Câmera livre acima e reinicie",
     [UI_MENU_FREECAM_PAD] = "Combinação da câmera livre",
     [UI_MENU_FREECAM_PAD_DESC] = "Botões do controle pressionados juntos que passam a câmera por três etapas: ela se "
         "solta do Link e voa, fica parada onde foi deixada enquanto o Link volta a ser controlado, e volta. Enquanto "
         "ela voa o jogo não recebe comandos: o analógico esquerdo voa na direção da visão e para os lados, os gatilhos "
         "sobem e descem, o analógico direito gira, e cada toque em L ou R reduz a velocidade à metade ou a dobra. Com "
-        "a câmera parada, o Link anda para onde o analógico esquerdo aponta na tela. Versão do jogo 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Só na versão 1.4.3 do jogo",
+        "a câmera parada, o Link anda para onde o analógico esquerdo aponta na tela. Versão do jogo 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Só na versão 1.2.1 / 1.4.3 do jogo",
     [UI_MENU_FREECAM_KEY] = "Tecla da câmera livre",
     [UI_MENU_FREECAM_KEY_DESC] = "Uma tecla que passa a câmera pelas mesmas etapas: ela se solta do Link e voa, fica "
         "parada enquanto o Link volta a ser controlado, e volta. Enquanto ela voa: W A S D voam na direção da visão e "
         "para os lados, as teclas de ZR e ZL (X e Z por padrão) sobem e descem, o mouse e as setas giram, e as teclas "
-        "de L e R (Q e R) reduzem a velocidade à metade ou a dobram. Versão do jogo 1.4.3.",
+        "de L e R (Q e R) reduzem a velocidade à metade ou a dobram. Versão do jogo 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ajustes de jogabilidade",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustes de jogabilidade",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Controles com a roda do mouse para rotação e distância na Ultramão, seleção de armas e itens, e zoom suave no mapa.",
@@ -2023,6 +2029,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antisserrilhado do jogo (FXAA)",
     [UI_MENU_FXAA_DESC] = "A suavização de bordas FXAA do próprio jogo. Borra um pouco os detalhes finos; com o DLAA "
                           "ligado não é necessária.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Baixa latência",
     [UI_MENU_REFLEX_DESC] = "Reduz a latência do sistema. Ligado usa o NVIDIA Reflex (VK_NV_low_latency2); Ligado + Boost também mantém os clocks da GPU NVIDIA altos quando limitado pela CPU. Automático usa o Reflex na NVIDIA e o AMD Anti-Lag 2 (VK_AMD_anti_lag) na AMD. Aplica após reiniciar.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
@@ -2749,13 +2758,13 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE] = "步行幅度",
     [UI_MENU_WALK_SCALE_DESC] = "按住步行键时键盘摇杆的推动幅度。一半为走路，推满为奔跑。",
     [UI_MENU_FREECAM] = "自由镜头",
-    [UI_MENU_FREECAM_DESC] = "允许用下方的组合键或按键让镜头脱离林克自由飞行。默认关闭：关闭时游戏的镜头代码保持原样运行。重启后生效。仅限游戏版本 1.4.3。",
+    [UI_MENU_FREECAM_DESC] = "允许用下方的组合键或按键让镜头脱离林克自由飞行。默认关闭：关闭时游戏的镜头代码保持原样运行。重启后生效。仅限游戏版本 1.2.1 / 1.4.3。",
     [UI_MENU_FREECAM_OFF_NOTE] = "请先打开上方的“自由镜头”，然后重启",
     [UI_MENU_FREECAM_PAD] = "自由镜头组合键",
-    [UI_MENU_FREECAM_PAD_DESC] = "同时按下的手柄按键，让镜头依次切换三个阶段：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间游戏不接收输入：左摇杆沿视线方向和左右移动，扳机键上升和下降，右摇杆转动视角，每按一次 L 或 R 速度减半或加倍。镜头固定时，林克朝左摇杆在屏幕上指向的方向移动。游戏版本 1.4.3。",
-    [UI_MENU_FREECAM_PAD_V143] = "仅限游戏版本 1.4.3",
+    [UI_MENU_FREECAM_PAD_DESC] = "同时按下的手柄按键，让镜头依次切换三个阶段：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间游戏不接收输入：左摇杆沿视线方向和左右移动，扳机键上升和下降，右摇杆转动视角，每按一次 L 或 R 速度减半或加倍。镜头固定时，林克朝左摇杆在屏幕上指向的方向移动。游戏版本 1.2.1 / 1.4.3。",
+    [UI_MENU_FREECAM_PAD_V143] = "仅限游戏版本 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "自由镜头键",
-    [UI_MENU_FREECAM_KEY_DESC] = "让镜头依次切换相同阶段的按键：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间：W A S D 沿视线方向和左右移动，ZR 和 ZL 对应的按键（默认 X 和 Z）上升和下降，鼠标和方向键转动视角，L 和 R 对应的按键（默认 Q 和 R）让速度减半或加倍。游戏版本 1.4.3。",
+    [UI_MENU_FREECAM_KEY_DESC] = "让镜头依次切换相同阶段的按键：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间：W A S D 沿视线方向和左右移动，ZR 和 ZL 对应的按键（默认 X 和 Z）上升和下降，鼠标和方向键转动视角，L 和 R 对应的按键（默认 Q 和 R）让速度减半或加倍。游戏版本 1.2.1 / 1.4.3。",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "游戏操作微调",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "启用操作微调",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "使用鼠标滚轮控制究极手物体旋转与距离、武器与道具切换以及地图平滑缩放。",
@@ -2816,6 +2825,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_CHARS_FULL] = "强",
     [UI_MENU_FXAA] = "游戏抗锯齿（FXAA）",
     [UI_MENU_FXAA_DESC] = "游戏自身的 FXAA 边缘平滑。会让细节略微模糊；开启 DLAA 时不需要。",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "低延迟",
     [UI_MENU_REFLEX_DESC] = "降低系统延迟。开使用 NVIDIA Reflex (VK_NV_low_latency2);开 + 增强 (On + Boost) 还会在 CPU 瓶颈时保持 NVIDIA 显卡高频率。自动在 NVIDIA 显卡上使用 Reflex,在 AMD 显卡上使用 AMD Anti-Lag 2 (VK_AMD_anti_lag)。重启后生效。",
     [UI_MENU_REFLEX_AUTO] = "自动",
@@ -3090,6 +3102,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Kantenglättung des Spiels (FXAA)",
     [UI_MENU_FXAA_DESC] = "Die FXAA-Kantenglättung des Spiels. Sie verwischt feine Details etwas; mit DLAA wird sie "
                           "nicht gebraucht.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Niedrige Latenz",
     [UI_MENU_REFLEX_DESC] = "Senkt die Systemlatenz. Ein nutzt NVIDIA Reflex (VK_NV_low_latency2); Ein + Boost hält zusätzlich die NVIDIA-GPU-Takte in CPU-begrenzten Szenen hoch. Automatisch nutzt Reflex auf NVIDIA und AMD Anti-Lag 2 (VK_AMD_anti_lag) auf AMD. Gilt nach einem Neustart.",
     [UI_MENU_REFLEX_AUTO] = "Automatisch",
@@ -3360,7 +3375,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Freie Kamera",
     [UI_MENU_FREECAM_DESC] = "Lässt eine Tastenkombination oder eine Taste darunter die Ansicht von Link lösen und "
                              "frei fliegen. Standardmäßig aus: Ist sie aus, läuft der Kameracode des Spiels "
-                             "unverändert. Wirkt nach einem Neustart. Spielversion 1.4.3.",
+                             "unverändert. Wirkt nach einem Neustart. Spielversion 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Schalte oben Freie Kamera ein und starte dann neu",
     [UI_MENU_FREECAM_PAD] = "Freie-Kamera-Kombi",
     [UI_MENU_FREECAM_PAD_DESC] = "Gleichzeitig gedrückte Controller-Tasten, die die Ansicht durch drei Stufen "
@@ -3369,15 +3384,15 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "Eingaben: Der linke Stick fliegt entlang der Blickrichtung und seitwärts, die "
                                  "Trigger nach oben und unten, der rechte Stick dreht, und jeder Druck auf L oder R "
                                  "halbiert oder verdoppelt das Tempo. Bei festgestellter Ansicht geht Link dorthin, "
-                                 "wohin der linke Stick auf dem Bildschirm zeigt. Spielversion 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Nur Spielversion 1.4.3",
+                                 "wohin der linke Stick auf dem Bildschirm zeigt. Spielversion 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Nur Spielversion 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Freie-Kamera-Taste",
     [UI_MENU_FREECAM_KEY_DESC] = "Eine Taste, die die Ansicht durch dieselben Stufen schaltet: Sie verlässt Link und "
                                  "fliegt, sie bleibt, während Link weiterspielt, und sie kehrt zurück. Während sie "
                                  "fliegt: W A S D fliegen entlang der Blickrichtung und seitwärts, die auf ZR und ZL "
                                  "gelegten Tasten (standardmäßig X und Z) nach oben und unten, Maus und Pfeiltasten "
                                  "drehen, und die auf L und R gelegten Tasten (Q und R) halbieren oder verdoppeln das "
-                                 "Tempo. Spielversion 1.4.3.",
+                                 "Tempo. Spielversion 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay-Anpassungen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay-Anpassungen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mausrad-Steuerung für Drehung und Abstand der Ultrahand, Wechsel von "
@@ -4003,6 +4018,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Anticrénelage du jeu (FXAA)",
     [UI_MENU_FXAA_DESC] = "Le lissage des bords FXAA du jeu. Il floute un peu les détails fins ; avec DLAA, il n'est "
                           "pas nécessaire.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Faible latence",
     [UI_MENU_REFLEX_DESC] = "Réduit la latence du système. Activé utilise NVIDIA Reflex (VK_NV_low_latency2) ; Activé + Boost maintient aussi les fréquences du GPU NVIDIA élevées dans les scènes limitées par le CPU. Automatique utilise Reflex sur NVIDIA et AMD Anti-Lag 2 (VK_AMD_anti_lag) sur AMD. S'applique après un redémarrage.",
     [UI_MENU_REFLEX_AUTO] = "Automatique",
@@ -4277,7 +4295,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Caméra libre",
     [UI_MENU_FREECAM_DESC] = "Permet à une combinaison ou à une touche ci-dessous de détacher la vue de Link et de la "
                              "faire voler. Désactivée par défaut : ainsi, le code de caméra du jeu s'exécute tel "
-                             "quel. S'applique après un redémarrage. Version 1.4.3 du jeu.",
+                             "quel. S'applique après un redémarrage. Version 1.2.1 / 1.4.3 du jeu.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Activez Caméra libre ci-dessus, puis redémarrez",
     [UI_MENU_FREECAM_PAD] = "Combinaison caméra libre",
     [UI_MENU_FREECAM_PAD_DESC] = "Boutons de manette pressés ensemble qui font passer la vue par trois étapes : elle "
@@ -4286,15 +4304,15 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "stick gauche fait voler le long de la vue et sur les côtés, les gâchettes vers le "
                                  "haut et le bas, le stick droit tourne, et chaque appui sur L ou R divise par deux "
                                  "ou double la vitesse. Vue fixée, Link marche là où pointe le stick gauche à "
-                                 "l'écran. Version 1.4.3 du jeu.",
-    [UI_MENU_FREECAM_PAD_V143] = "Version 1.4.3 du jeu uniquement",
+                                 "l'écran. Version 1.2.1 / 1.4.3 du jeu.",
+    [UI_MENU_FREECAM_PAD_V143] = "Version 1.2.1 / 1.4.3 du jeu uniquement",
     [UI_MENU_FREECAM_KEY] = "Touche de caméra libre",
     [UI_MENU_FREECAM_KEY_DESC] = "Une touche qui fait passer la vue par les mêmes étapes : elle quitte Link et vole, "
                                  "elle reste pendant que Link continue de jouer, puis elle revient. Pendant le vol : "
                                  "W A S D font voler le long de la vue et sur les côtés, les touches attribuées à ZR "
                                  "et ZL (X et Z par défaut) vers le haut et le bas, la souris et les flèches "
                                  "tournent, et les touches attribuées à L et R (Q et R) divisent par deux ou doublent "
-                                 "la vitesse. Version 1.4.3 du jeu.",
+                                 "la vitesse. Version 1.2.1 / 1.4.3 du jeu.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ajustements de jeu",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustements de jeu",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Commandes à la molette de la souris pour la rotation et la distance de "
@@ -4931,6 +4949,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del juego (FXAA)",
     [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
                           "DLAA no hace falta.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Baja latencia",
     [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
@@ -5198,7 +5219,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Cámara libre",
     [UI_MENU_FREECAM_DESC] = "Permite que una combinación o una tecla de abajo separe la vista de Link y la haga "
                              "volar. Desactivada de forma predeterminada: así el código de cámara del juego funciona "
-                             "tal como se publicó. Se aplica tras reiniciar. Versión 1.4.3 del juego.",
+                             "tal como se publicó. Se aplica tras reiniciar. Versión 1.2.1 / 1.4.3 del juego.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Activa «Cámara libre» arriba y reinicia",
     [UI_MENU_FREECAM_PAD] = "Botones de cámara libre",
     [UI_MENU_FREECAM_PAD_DESC] = "Botones del mando pulsados a la vez que pasan la vista por tres fases: se separa de "
@@ -5207,14 +5228,14 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "dirección de la vista y de lado, los gatillos arriba y abajo, el stick derecho "
                                  "gira, y cada pulsación de L o R divide a la mitad o duplica la velocidad. Con la "
                                  "vista fija, Link camina hacia donde apunta el stick izquierdo en la pantalla. "
-                                 "Versión 1.4.3 del juego.",
-    [UI_MENU_FREECAM_PAD_V143] = "Solo la versión 1.4.3 del juego",
+                                 "Versión 1.2.1 / 1.4.3 del juego.",
+    [UI_MENU_FREECAM_PAD_V143] = "Solo la versión 1.2.1 / 1.4.3 del juego",
     [UI_MENU_FREECAM_KEY] = "Tecla de cámara libre",
     [UI_MENU_FREECAM_KEY_DESC] = "Una tecla que pasa la vista por las mismas fases: se separa de Link y vuela, se "
                                  "queda quieta mientras sigues jugando con Link, y vuelve. Mientras vuela: W A S D "
                                  "vuelan en la dirección de la vista y de lado, las teclas asignadas a ZR y ZL (X y Z "
                                  "de forma predeterminada) arriba y abajo, el ratón y las flechas giran, y las teclas "
-                                 "asignadas a L y R (Q y R) dividen a la mitad o duplican la velocidad. Versión 1.4.3 "
+                                 "asignadas a L y R (Q y R) dividen a la mitad o duplican la velocidad. Versión 1.2.1 / 1.4.3 "
                                  "del juego.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Jugabilidad",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustes de jugabilidad",
@@ -5844,6 +5865,9 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del gioco (FXAA)",
     [UI_MENU_FXAA_DESC] = "Lo smussamento dei bordi FXAA del gioco. Sfoca un po' i dettagli fini; con DLAA attivo non "
                           "serve.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Bassa latenza",
     [UI_MENU_REFLEX_DESC] = "Riduce la latenza del sistema. Sì usa NVIDIA Reflex (VK_NV_low_latency2); Sì + Boost mantiene inoltre alte le frequenze della GPU NVIDIA nelle scene limitate dalla CPU. Automatico usa Reflex su NVIDIA e AMD Anti-Lag 2 (VK_AMD_anti_lag) su AMD. Si applica dopo un riavvio.",
     [UI_MENU_REFLEX_AUTO] = "Automatico",
@@ -6116,7 +6140,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_DESC] = "Permette a una combinazione o a un tasto qui sotto di staccare la visuale da Link e "
                              "farla volare. Disattivata per impostazione predefinita: così il codice della telecamera "
                              "del gioco funziona come in origine. Ha effetto dopo il riavvio. Versione del gioco "
-                             "1.4.3.",
+                             "1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Attiva «Telecamera libera» qui sopra, poi riavvia",
     [UI_MENU_FREECAM_PAD] = "Combo telecamera libera",
     [UI_MENU_FREECAM_PAD_DESC] = "Pulsanti del controller premuti insieme che portano la visuale attraverso tre fasi: "
@@ -6124,15 +6148,15 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                  "torna indietro. Mentre vola il gioco non riceve input: la levetta sinistra la fa "
                                  "volare lungo la visuale e di lato, i grilletti in su e in giù, la levetta destra la "
                                  "gira, e ogni pressione di L o R dimezza o raddoppia la velocità. Quando è ferma, "
-                                 "Link cammina dove punta la levetta sinistra sullo schermo. Versione del gioco 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Solo versione 1.4.3 del gioco",
+                                 "Link cammina dove punta la levetta sinistra sullo schermo. Versione del gioco 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Solo versione 1.2.1 / 1.4.3 del gioco",
     [UI_MENU_FREECAM_KEY] = "Tasto telecamera libera",
     [UI_MENU_FREECAM_KEY_DESC] = "Un tasto che porta la visuale attraverso le stesse fasi: lascia Link e vola, resta "
                                  "ferma mentre Link continua a muoversi, e torna indietro. Mentre vola: W A S D la "
                                  "fanno volare lungo la visuale e di lato, i tasti assegnati a ZR e ZL (X e Z per "
                                  "impostazione predefinita) in su e in giù, il mouse e i tasti freccia la girano, e i "
                                  "tasti assegnati a L e R (Q e R) dimezzano o raddoppiano la velocità. Versione del "
-                                 "gioco 1.4.3.",
+                                 "gioco 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ritocchi di gioco",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ritocchi di gioco",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Comandi con la rotellina del mouse per rotazione e distanza "
@@ -6763,6 +6787,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Anti-aliasing van het spel (FXAA)",
     [UI_MENU_FXAA_DESC] = "De eigen FXAA-randverzachting van het spel. Ze maakt fijne details iets vager; met DLAA is "
                           "ze niet nodig.",
+    [UI_MENU_CEL_SHADING] = "Cel-shading",
+    [UI_MENU_CEL_SHADING_DESC] = "De gestileerde cel-/toon-shading van het spel op personages, uitrusting en vijanden. "
+                                 "Uit schakelt live over op vloeiende belichting zonder gloed of schaduwen te breken.",
     [UI_MENU_REFLEX] = "Lage latentie",
     [UI_MENU_REFLEX_DESC] = "Verlaagt de systeemlatentie. Aan gebruikt NVIDIA Reflex (VK_NV_low_latency2); Aan + Boost houdt bovendien de klokfrequenties van de NVIDIA-GPU hoog in scènes die door de CPU beperkt zijn. Automatisch gebruikt Reflex op NVIDIA en AMD Anti-Lag 2 (VK_AMD_anti_lag) op AMD. Geldt na een herstart.",
     [UI_MENU_REFLEX_AUTO] = "Automatisch",
@@ -7023,7 +7050,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Vrije camera",
     [UI_MENU_FREECAM_DESC] = "Laat een combinatie of een toets hieronder het beeld van Link losmaken en ermee "
                              "vliegen. Standaard uit: zolang het uit staat, draait de cameracode van het spel zoals "
-                             "uitgebracht. Werkt na een herstart. Spelversie 1.4.3.",
+                             "uitgebracht. Werkt na een herstart. Spelversie 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Zet Vrije camera hierboven aan en herstart",
     [UI_MENU_FREECAM_PAD] = "Combinatie vrije camera",
     [UI_MENU_FREECAM_PAD_DESC] = "Controllerknoppen die samen ingedrukt het beeld door drie fasen leiden: het verlaat "
@@ -7032,15 +7059,15 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                  "linkerstick vliegt langs de kijkrichting en zijwaarts, de triggers omhoog en "
                                  "omlaag, de rechterstick draait, en elke druk op L of R halveert of verdubbelt de "
                                  "snelheid. Vastgezet loopt Link waar de linkerstick op het scherm heen wijst. "
-                                 "Spelversie 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Alleen spelversie 1.4.3",
+                                 "Spelversie 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Alleen spelversie 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Toets vrije camera",
     [UI_MENU_FREECAM_KEY_DESC] = "Een toets die het beeld door dezelfde fasen leidt: het verlaat Link en vliegt, het "
                                  "blijft staan terwijl Link verder speelt, en het komt terug. Zolang het vliegt: W A "
                                  "S D vliegen langs de kijkrichting en zijwaarts, de toetsen gekoppeld aan ZR en ZL "
                                  "(standaard X en Z) omhoog en omlaag, de muis en de pijltoetsen draaien, en de "
                                  "toetsen gekoppeld aan L en R (Q en R) halveren of verdubbelen de snelheid. "
-                                 "Spelversie 1.4.3.",
+                                 "Spelversie 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Spelaanpassingen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Spelaanpassingen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Muiswielbesturing voor draaien en afstand bij Ultrahand, wisselen van "
@@ -7626,6 +7653,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_ULTRA] = "ウルトラパフォーマンス",
     [UI_MENU_FXAA] = "ゲームのアンチエイリアス (FXAA)",
     [UI_MENU_FXAA_DESC] = "ゲーム標準の FXAA による輪郭の平滑化です。細部が少しぼやけます。DLAA がオンなら不要です。",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "低遅延",
     [UI_MENU_REFLEX_DESC] = "システムの遅延を減らします。オンは NVIDIA Reflex (VK_NV_low_latency2) を使い、オン + ブースト は CPU がボトルネックの場面で NVIDIA GPU のクロックも高く保ちます。自動は NVIDIA では Reflex、AMD では AMD Anti-Lag 2 (VK_AMD_anti_lag) を使います。再起動後に反映されます。",
     [UI_MENU_REFLEX_AUTO] = "自動",
@@ -7836,17 +7866,17 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE_DESC] = "歩きキーを押している間のキーボードのスティックの傾きです。半分で歩き、いっぱいで走りです。",
     [UI_MENU_FREECAM] = "フリーカメラ",
     [UI_MENU_FREECAM_DESC] = "下のボタンの組み合わせかキーで、視点をリンクから切り離して自由に飛ばせるようにします。既定ではオフ: オフの間は、ゲームのカメラコードは元のまま動きます。再起動後"
-                             "に反映されます。ゲームのバージョン 1.4.3。",
+                             "に反映されます。ゲームのバージョン 1.2.1 / 1.4.3。",
     [UI_MENU_FREECAM_OFF_NOTE] = "上のフリーカメラをオンにして再起動してください",
     [UI_MENU_FREECAM_PAD] = "フリーカメラのボタン",
     [UI_MENU_FREECAM_PAD_DESC] = "同時に押すゲームパッドのボタンで、視点を 3 段階で切り替えます: リンクから離れて飛ぶ、リンクがプレイを続ける間その場にとどま"
                                  "る、元に戻る。飛んでいる間、ゲームには入力が届きません: 左スティックで視線の方向と横に飛び、トリガーで上下、右スティックで向きを変え、L か R "
-                                 "を押すたびに速度が半分または 2 倍になります。固定中は、リンクは左スティックが画面上で指す方向に歩きます。ゲームのバージョン 1.4.3。",
-    [UI_MENU_FREECAM_PAD_V143] = "ゲームのバージョン 1.4.3 のみ",
+                                 "を押すたびに速度が半分または 2 倍になります。固定中は、リンクは左スティックが画面上で指す方向に歩きます。ゲームのバージョン 1.2.1 / 1.4.3。",
+    [UI_MENU_FREECAM_PAD_V143] = "ゲームのバージョン 1.2.1 / 1.4.3 のみ",
     [UI_MENU_FREECAM_KEY] = "フリーカメラのキー",
     [UI_MENU_FREECAM_KEY_DESC] = "視点を同じ段階で切り替えるキーです: リンクから離れて飛ぶ、リンクがプレイを続ける間とどまる、元に戻る。飛んでいる間: W A S D で視線の方向と横に飛び、ZR "
                                  "と ZL に割り当てたキー (既定では X と Z) で上下、マウスと矢印キーで向きを変え、L と R に割り当てたキー (Q と R) で速度を半分または 2 "
-                                 "倍にします。ゲームのバージョン 1.4.3。",
+                                 "倍にします。ゲームのバージョン 1.2.1 / 1.4.3。",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "ゲームプレイの調整",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "ゲームプレイの調整",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "マウスホイールによる、ウルトラハンドの回転と距離、アイテムと武器の切り替え、マップの滑らかなズームの操作です。",
@@ -8383,6 +8413,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_ULTRA] = "울트라 성능",
     [UI_MENU_FXAA] = "게임 안티에일리어싱 (FXAA)",
     [UI_MENU_FXAA_DESC] = "게임 기본 FXAA 윤곽 부드럽게 하기입니다. 세부가 약간 흐려집니다. DLAA가 켜져 있으면 필요 없습니다.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "낮은 지연",
     [UI_MENU_REFLEX_DESC] = "시스템 지연을 줄입니다. 켜기는 NVIDIA Reflex(VK_NV_low_latency2)를 사용하고, 켜기 + 부스트는 CPU 병목 장면에서 NVIDIA GPU 클럭도 높게 유지합니다. 자동은 NVIDIA에서는 Reflex, AMD에서는 AMD Anti-Lag 2(VK_AMD_anti_lag)를 사용합니다. 다시 시작한 뒤 적용됩니다.",
     [UI_MENU_REFLEX_AUTO] = "자동",
@@ -8591,18 +8624,18 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE_DESC] = "걷기 키를 누르고 있는 동안 키보드 스틱의 기울기입니다. 절반이면 걷기, 끝까지면 달리기입니다.",
     [UI_MENU_FREECAM] = "자유 카메라",
     [UI_MENU_FREECAM_DESC] = "아래 조합이나 키로 시점을 링크에게서 떼어 내 날아다니게 합니다. 기본값은 끔이며, 끄면 게임의 카메라 코드가 원래대로 실행됩니다. 재시작 후 적용됩니다. "
-                             "게임 버전 1.4.3.",
+                             "게임 버전 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "위의 '자유 카메라'를 켜고 재시작하세요",
     [UI_MENU_FREECAM_PAD] = "자유 카메라 조합",
     [UI_MENU_FREECAM_PAD_DESC] = "함께 누르면 시점을 세 단계로 바꾸는 컨트롤러 버튼입니다: 링크에게서 떨어져 날아다니고, 링크가 계속 플레이하는 동안 남겨진 자리에 머물고, 다시 "
                                  "돌아옵니다. 날아다니는 동안에는 게임에 입력이 가지 않습니다. 왼쪽 스틱은 시선 방향과 옆으로, 트리거는 위아래로 움직이고, 오른쪽 스틱은 회전하며, "
                                  "L이나 R을 누를 때마다 속도가 절반 또는 두 배가 됩니다. 고정된 동안에는 링크가 화면에서 왼쪽 스틱이 가리키는 쪽으로 걷습니다. 게임 버전 "
-                                 "1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "게임 버전 1.4.3 전용",
+                                 "1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "게임 버전 1.2.1 / 1.4.3 전용",
     [UI_MENU_FREECAM_KEY] = "자유 카메라 키",
     [UI_MENU_FREECAM_KEY_DESC] = "시점을 같은 단계로 바꾸는 키입니다: 링크에게서 떨어져 날아다니고, 링크가 계속 플레이하는 동안 머물고, 다시 돌아옵니다. 날아다니는 동안: W A "
                                  "S D는 시선 방향과 옆으로, ZR과 ZL에 지정된 키(기본값 X와 Z)는 위아래로 움직이고, 마우스와 화살표 키는 회전하며, L과 R에 지정된 "
-                                 "키(Q와 R)는 속도를 절반 또는 두 배로 합니다. 게임 버전 1.4.3.",
+                                 "키(Q와 R)는 속도를 절반 또는 두 배로 합니다. 게임 버전 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "게임플레이 조정",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "게임플레이 조정",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "울트라핸드 회전과 거리, 아이템과 무기 전환, 부드러운 지도 확대를 마우스 휠로 조작합니다.",
@@ -9125,6 +9158,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Hiệu năng", [UI_MENU_DLSS_ULTRA] = "Siêu hiệu năng",
     [UI_MENU_FXAA] = "Khử răng cưa của game (FXAA)",
     [UI_MENU_FXAA_DESC] = "FXAA làm mịn cạnh của chính game. Nó làm nhòe chi tiết nhỏ một chút; khi bật DLAA thì không cần.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Độ trễ thấp",
     [UI_MENU_REFLEX_DESC] = "Giảm độ trễ hệ thống. Bật dùng NVIDIA Reflex (VK_NV_low_latency2); Bật + Boost còn giữ xung nhịp GPU NVIDIA ở mức cao trong các cảnh bị giới hạn bởi CPU. Tự động dùng Reflex trên NVIDIA và AMD Anti-Lag 2 (VK_AMD_anti_lag) trên AMD. Áp dụng sau khi khởi động lại.",
     [UI_MENU_REFLEX_AUTO] = "Tự động",
@@ -9321,19 +9357,19 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE_DESC] = "Độ nghiêng của các cần bàn phím khi giữ phím đi bộ. Một nửa là đi bộ, nghiêng hết là chạy.",
     [UI_MENU_FREECAM] = "Camera tự do",
     [UI_MENU_FREECAM_DESC] = "Cho phép một tổ hợp hoặc một phím bên dưới tách góc nhìn khỏi Link và bay đi. Mặc định tắt: khi "
-        "tắt, mã camera của game chạy nguyên bản. Có hiệu lực sau khi khởi động lại. Game phiên bản 1.4.3.",
+        "tắt, mã camera của game chạy nguyên bản. Có hiệu lực sau khi khởi động lại. Game phiên bản 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Hãy bật Camera tự do ở trên rồi khởi động lại",
     [UI_MENU_FREECAM_PAD] = "Tổ hợp camera tự do",
     [UI_MENU_FREECAM_PAD_DESC] = "Các nút tay cầm nhấn cùng lúc để chuyển góc nhìn qua ba giai đoạn: rời Link và bay, đứng yên "
         "tại chỗ vừa để trong khi Link chơi tiếp, và quay lại. Khi đang bay game không nhận điều khiển: cần trái bay theo "
         "hướng nhìn và sang ngang, các cò lên và xuống, cần phải xoay, và mỗi lần nhấn L hoặc R giảm một nửa hoặc tăng gấp "
-        "đôi tốc độ. Khi khóa, Link đi theo hướng cần trái chỉ trên màn hình. Game phiên bản 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Chỉ game phiên bản 1.4.3",
+        "đôi tốc độ. Khi khóa, Link đi theo hướng cần trái chỉ trên màn hình. Game phiên bản 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Chỉ game phiên bản 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Phím camera tự do",
     [UI_MENU_FREECAM_KEY_DESC] = "Một phím chuyển góc nhìn qua cùng các giai đoạn: rời Link và bay, đứng yên trong khi Link "
         "chơi tiếp, và quay lại. Khi đang bay: W A S D bay theo hướng nhìn và sang ngang, các phím gán cho ZR và ZL (mặc định "
         "X và Z) lên và xuống, chuột và phím mũi tên xoay, và các phím gán cho L và R (Q và R) giảm một nửa hoặc tăng gấp đôi "
-        "tốc độ. Game phiên bản 1.4.3.",
+        "tốc độ. Game phiên bản 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Tinh chỉnh lối chơi",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Tinh chỉnh lối chơi",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Điều khiển bằng con lăn chuột cho xoay và khoảng cách của Ultrahand, đổi vật phẩm và vũ khí, và thu phóng bản đồ mượt.",

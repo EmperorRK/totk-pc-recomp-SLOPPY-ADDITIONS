@@ -95,6 +95,9 @@ const GfxShader *gfx_shader_own(const uint32_t *spirv, uint64_t words, const cha
 // vk_hdr.c: with TOTK_HDR=1, replaces a fragment shader's SPIR-V (malloc'd, *words long) by the HDR tonemap when it is
 // the game's tonemap; gfx_shader.c calls it for every fragment shader entering the cache.
 void vk_hdr_shader_swap(uint32_t **spirv, uint64_t *words);
+// vk_cel.c: builds a smooth (non-cel) companion fragment shader for cel-shaded game shaders; NULL for all others.
+const GfxShader *vk_cel_make_variant(const GfxShader *s, const char *res_json);
+const GfxShader *gfx_shader_cel_off(const GfxShader *s);
 uint64_t gfx_shader_failures(void);                         // failed translations; feeds GfxStats.shader_failures
 // Reflection: parsed once per shader from the translator's .res.json and the SPIR-V before it enters the cache.
 enum { GFX_RES_UBO, GFX_RES_SSBO, GFX_RES_TEX, GFX_RES_IMG, GFX_RES_KINDS };

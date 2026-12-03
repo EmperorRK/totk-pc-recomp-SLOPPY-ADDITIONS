@@ -82,7 +82,8 @@ import patches  # noqa: E402
 
 ALLOWED_SVCS = {0x01: 'SetHeapSize', 0x06: 'QueryMemory', 0x1E: 'GetSystemTick', 0x27: 'OutputDebugString',
                 0x29: 'GetInfo', 0x74: 'MapProcessMemory', 0x75: 'UnmapProcessMemory'}
-ALLOWED_INFO = {2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 65001}   # 6, 7, 16, 17: runtime/plugin_init.c header
+# [ZGW] 18: the program id, answered with TotK's by runtime/svc.c.
+ALLOWED_INFO = {2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 65001}   # 6, 7, 16, 17: runtime/plugin_init.c header
 # Reviewed one by one: SNPrintf and snprintf format into the caller's buffer; GetDisplayVersion is answered by the
 # runtime with the build's game version; mersenne_twister_engine<uint64_t, ...>::_M_gen_rand (Full Inventory
 # Expansion's alias picker) refills the state of the engine object it is given, which lives in the plugin's .bss;
@@ -99,6 +100,10 @@ OS_MUTEX = {'_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi', '_ZN2nn2os9LockMute
 OS_TIME = {'_ZN2nn2os22GetSystemTickFrequencyEv', '_ZN2nn2os16GetCurrentThreadEv'}
 ALLOWED_IMPORTS = SAFE_LIBC | {SNPRINTF, '_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE', MT_GEN_RAND,
                                '_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi', '_ZN2nn2os22GetSystemTickFrequencyEv'}
+# [ZGW] nn::ro::LookupSymbol: answered by runtime/plugin_init.c plugin_import from the loader's export table (it only
+# reads the name and writes the address it is given), never by the sdk's nn::ro.
+RO_LOOKUP = '_ZN2nn2ro12LookupSymbolEPmPKc'
+ALLOWED_IMPORTS = ALLOWED_IMPORTS | {RO_LOOKUP}
 # nn::fs functions the runtime serves on the host (runtime/fs_host.c): a plugin's files live on the mounts it opens,
 # the SD card (MountSdCard, <profile>/sdcard) or the game's RomFS with the mods' files over it.
 HOST_FS = {'_ZN2nn2fs11MountSdCardEPKc', '_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci',
@@ -128,7 +133,7 @@ LANGUAGE = {'_ZN2nn2oe18GetDesiredLanguageEv', '_ZN2nn8settings6detail15GetLangu
 # libc ones above (the caller's buffers and the game's heap), SNPrintf (the caller's buffer), the sdk's mutexes and
 # thread and tick queries (the game's threads use the same ones), the host file functions above and the language
 # (runtime/ov_system.c). Nothing that talks to a service or changes memory mappings.
-REACH_IMPORTS = SAFE_LIBC | {SNPRINTF} | OS_MUTEX | OS_TIME | HOST_FS | LANGUAGE
+REACH_IMPORTS = SAFE_LIBC | {SNPRINTF} | OS_MUTEX | OS_TIME | HOST_FS | LANGUAGE | {RO_LOOKUP}   # [ZGW] RO_LOOKUP
 # Besides the lists above, a plugin may call what the game's main imports (game_imports): the game runs on those paths,
 # so the runtime serves them, through its overrides or the lifted sdk, on every thread. Left out are the imports the
 # game calls once at boot or not at all in play, where a second call from a plugin would meet a path nothing has run:
@@ -261,6 +266,26 @@ def literal_end(word, orig, at):
     return p + 8 + size
 
 
+def x30_call_end(word, orig, site, at):
+    """[ZGW] End (absolute) of ZGW's own relocation of a bl at `site` when it starts at `at`, else None: the return
+    address built in x30 by hand, then a plain b to the bl's target, so the target returns straight to site + 4:
+      movz x30, #(site+4)[15:0]; movk x30, #[31:16], lsl #16; movk x30, #[47:32], lsl #32; movk x30, #[63:48], lsl #48;
+      b <target>
+    (ZGW's relocator next to exlaunch's). Nothing needs to follow it: the call comes back to the site + 4 itself."""
+    rel = pc_relative(orig, site)
+    if rel is None or rel[0][0] != 'b' or not orig >> 31:
+        return None
+    back = site + 4
+    for i in range(4):
+        want = (0xD280001E if i == 0 else 0xF280001E) | i << 21 | (back >> (16 * i) & 0xFFFF) << 5
+        if word(at + 4 * i) != want:
+            return None
+    w = word(at + 16)
+    if w is None or w >> 26 != 0x05 or branch_target(w, at + 16) != rel[1]:
+        return None
+    return at + 20
+
+
 def relocation_end(word, orig, site, at):
     """End (absolute) of exlaunch's relocation of the original `orig` at `site` when it starts at `at`, else None:
     the same word or a PC-relative one re-encoded to the same target (one word), or one of the long forms:
@@ -273,6 +298,9 @@ def relocation_end(word, orig, site, at):
     w0 = word(at)
     if w0 is None:
         return None
+    end = x30_call_end(word, orig, site, at)   # [ZGW]
+    if end is not None:
+        return end
     if relocated(orig, site, w0, at):
         return at + 4
     rel = pc_relative(orig, site)
@@ -330,7 +358,7 @@ def orig_trampoline(img, p, original, site):
     base, word = p['base'], text_words(img, p)
     for o in range(0, p['text_end'] - 4, 4):
         end = relocation_end(word, original, site, base + o)
-        if end is not None and returns_to(word, end, site + 4):
+        if end is not None and (returns_to(word, end, site + 4) or x30_call_end(word, original, site, base + o)):
             return o
     return None
 
@@ -400,8 +428,16 @@ def check_record(rec, impls, game=frozenset()):
         return None, None
 
     main = mods.get('main')
+    sdk_skipped = []   # [ZGW]
     for w in rec['writes']:
         where = f'{w["module"]}+{w["offset"]:#x}'
+        sdk = mods.get(w['module'])
+        if w['module'] == 'sdk' and sdk and not sdk['plugin'] and w['offset'] < sdk['data_off']:
+            # [ZGW] an inline hook into the sdk's code (ZGW's RomfsLiteEX hooks on nn::fs and its MountSdCard hook):
+            # the sdk's nn::fs runs on the host (runtime/fs_host.c), so the hook could never be reached. Left out of
+            # the build; runtime/plugin_init.c check_writes leaves it out at start too and takes the words back.
+            sdk_skipped.append(where)
+            continue
         if w['module'] != 'main' or not main or w['offset'] & 3:
             reasons.append(f'a write outside main: {where} {w["old"]:#010x} -> {w["new"]:#010x}')
             continue
@@ -478,7 +514,7 @@ def check_record(rec, impls, game=frozenset()):
         if end is None:
             reasons.append(f'{where}: the trampoline {hook["trampoline"]} starts with {t0:#010x}, not the original '
                            f'{w["old"]:#010x} relocated')
-        elif not returns_to(word, end, site + 4):
+        elif not returns_to(word, end, site + 4) and x30_call_end(word, w['old'], site, tramp) is None:   # [ZGW]
             back = word(end)
             reasons.append(f'{where}: the trampoline\'s word after the relocated original, '
                            f'{back if back is not None else 0:#010x} at {tp["name"]}+{end - tp["base"]:#x}, is no b '

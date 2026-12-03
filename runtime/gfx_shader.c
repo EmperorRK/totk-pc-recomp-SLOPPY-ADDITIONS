@@ -88,6 +88,8 @@ struct GfxShader {
     GfxShaderIo in[32], out[32];
     uint32_t local[3];
     uint32_t mvprev_banks;                                 // .res.json "mvprev_banks" (patch 0015), 0 none
+    int cel_state;                                         // 0 unchecked, 1 cel_off populated (vk_cel.c)
+    const struct GfxShader *cel_off;                       // lazy smooth companion shader for TOTK_CEL_SHADING=0
 };
 
 static PlatMutex cache_lock = PLAT_MUTEX_INIT;                  // memory cache
@@ -1729,6 +1731,21 @@ void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **o
 const uint32_t *gfx_shader_spirv(const GfxShader *s, uint64_t *words) {
     if (words) *words = s->words;
     return s->spirv;
+}
+
+const GfxShader *gfx_shader_cel_off(const GfxShader *s) {
+    if (!s || s->stage != GFX_STAGE_FS) return NULL;
+    GfxShader *m = (GfxShader *)s;
+    if (__atomic_load_n(&m->cel_state, __ATOMIC_ACQUIRE) == 0) {
+        static PlatMutex cel_lock = PLAT_MUTEX_INIT;
+        plat_mutex_lock(&cel_lock);
+        if (m->cel_state == 0) {
+            m->cel_off = vk_cel_make_variant(m, m->reflection);
+            __atomic_store_n(&m->cel_state, 1, __ATOMIC_RELEASE);
+        }
+        plat_mutex_unlock(&cel_lock);
+    }
+    return m->cel_off;
 }
 
 int gfx_shader_stage(const GfxShader *s) { return s->stage; }

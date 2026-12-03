@@ -88,7 +88,9 @@ enum {
     SPAN = OFF_UP_OFFSET + 12 - OFF_EYE,   // the fields the hook reads and writes, from OFF_EYE
 };
 
-int freecam_available(void) { return rt_game_version == 143 && rt_patch_enabled(rt_patch_set("freecam")); }
+int freecam_available(void) {
+    return (rt_game_version == 121 || rt_game_version == 143) && rt_patch_enabled(rt_patch_set("freecam"));
+}
 
 void freecam_cycle(void) {
     unsigned gen = __atomic_add_fetch(&generation, 1, __ATOMIC_ACQ_REL);
@@ -256,7 +258,7 @@ static void freecam_hook(Cpu *c) {
 }
 
 __attribute__((constructor)) static void freecam_register(void) {
-    if (rt_game_version == 143) rt_register_host(HOST_FREECAM, freecam_hook);
+    if (rt_game_version == 121 || rt_game_version == 143) rt_register_host(HOST_FREECAM, freecam_hook);
 }
 #else
 int freecam_available(void) { return 0; }
