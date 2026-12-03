@@ -276,46 +276,39 @@ static void decide(void) {
     if (R.live) scene_for(fmax(k, 2.0 / 3.0), &R.hw, &R.hh);
     else R.hw = R.sw, R.hh = R.sh;
 
-    // The grass range is paid for out of the same growth. 草 declares no Parent in the HeapDef (30 of the table's 86
-    // heaps declare one; 草 does not), so there is no host heap to grow alongside it - bound the range itself instead:
-    // beside the game's own shadow map it must still fit, and the shadow clamp below then spends what is left.
-    {
-        unsigned asked_shadow = R.shadow;
-        int asked_pct = cfg_int("TOTK_GRASS_RANGE");
-        R.shadow = 0;                                   // the game's own map, for the baseline
-        uint64_t base = res_heap_extra_kib();
-        R.shadow = asked_shadow;
-        uint64_t asked_grass = asked_pct > 100
-            ? (uint64_t)GRASS_HEAP_KIB * (uint64_t)(asked_pct * asked_pct - 10000) / 10000 : 0;
-        uint64_t room = HEAP_GROWTH_MAX_KIB > base ? HEAP_GROWTH_MAX_KIB - base : 0;
-        int fit = room ? (int)sqrt((double)room * 10000.0 / (double)GRASS_HEAP_KIB + 10000.0) : 100;
-        grass_allowed = fit > 400 ? 400 : fit < 100 ? 100 : fit;
-        if (asked_grass && grass_allowed < asked_pct)
-            rt_log("resolution: TOTK_GRASS_RANGE=%d asks for %llu KiB of grass heap beside the game's own shadow map, "
-                   "past the %u KiB of heap growth that boots; the grass range is %d %%", asked_pct,
-                   (unsigned long long)asked_grass, HEAP_GROWTH_MAX_KIB, grass_allowed);
-    }
-
     // A larger sun shadow map grows "Graphics" alongside the output and the scene, and the grass range grows the grass
     // heap out of the same budget (see HEAP_GROWTH_MAX_KIB). A pair that does not fit kills the game while it loads and
-    // says nothing, so cut the shadow map back to the largest size that fits and say what was asked for.
+    // says nothing. The shadow map sharpens silhouettes, which is the more visible of the two, so it is fitted first on
+    // its own; the grass range then takes whatever is left beside it. 草 declares no Parent in the HeapDef (30 of the
+    // table's 86 heaps declare one; 草 does not), so the range itself is the only lever there is.
     if (R.shadow > SHADOW_BASE) {
         static const unsigned fit[] = {3072, 2048, 1536, 1024, SHADOW_BASE};
         unsigned asked = R.shadow;
-        uint64_t grass = res_grass_heap_extra_kib();
-        uint64_t asked_total = res_heap_extra_kib() + grass;
+        uint64_t asked_total = res_heap_extra_kib();
         if (asked_total > HEAP_GROWTH_MAX_KIB) {
             for (size_t i = 0; i < sizeof fit / sizeof fit[0]; i++) {
                 if (fit[i] > asked) continue;
                 R.shadow = fit[i];
-                if (res_heap_extra_kib() + grass <= HEAP_GROWTH_MAX_KIB) break;
-                R.shadow = 0;   // even the game's own size with this grass range is past it
+                if (res_heap_extra_kib() <= HEAP_GROWTH_MAX_KIB) break;
+                R.shadow = 0;   // the game's own size, which the budget always holds
             }
-            rt_log("resolution: TOTK_SHADOW_RES=%u would take %llu KiB of heap growth with a grass range growth of "
-                   "%llu KiB, past the %u KiB that boots; the sun shadow map is %s", asked,
-                   (unsigned long long)asked_total, (unsigned long long)grass, HEAP_GROWTH_MAX_KIB,
+            rt_log("resolution: TOTK_SHADOW_RES=%u would take %llu KiB of heap growth on its own, past the %u KiB that "
+                   "boots; the sun shadow map is %s", asked, (unsigned long long)asked_total, HEAP_GROWTH_MAX_KIB,
                    R.shadow ? "smaller" : "the game's own");
         }
+    }
+    {
+        int asked_pct = cfg_int("TOTK_GRASS_RANGE");
+        uint64_t base = res_heap_extra_kib();           // the shadow map as fitted above
+        uint64_t asked_grass = asked_pct > 100
+            ? (uint64_t)GRASS_HEAP_KIB * (uint64_t)(asked_pct * asked_pct - 10000) / 10000 : 0;
+        uint64_t room = HEAP_GROWTH_MAX_KIB > base ? HEAP_GROWTH_MAX_KIB - base : 0;
+        int cap = room ? (int)sqrt((double)room * 10000.0 / (double)GRASS_HEAP_KIB + 10000.0) : 100;
+        grass_allowed = cap > 400 ? 400 : cap < 100 ? 100 : cap;
+        if (asked_grass && grass_allowed < asked_pct)
+            rt_log("resolution: TOTK_GRASS_RANGE=%d asks for %llu KiB of grass heap beside that shadow map, past the "
+                   "%u KiB of heap growth that boots; the grass range is %d %%", asked_pct,
+                   (unsigned long long)asked_grass, HEAP_GROWTH_MAX_KIB, grass_allowed);
     }
 }
 
