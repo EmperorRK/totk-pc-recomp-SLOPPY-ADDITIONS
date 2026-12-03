@@ -172,10 +172,36 @@ static double slowmo_scale(void) {
     return pct / 100.0;
 }
 
+
+// VRR: on a display that follows the frame rate, pinning the frame rate to the refresh means frames queue against the
+// panel's ceiling instead of the panel following the game. vrr = auto|on caps a "display" limit a little under the
+// refresh (vrr_cap = auto uses refresh - 3 Hz, or N), so the display tracks the game; vrr = off leaves the limit alone.
+static double vrr_cap_hz(double refresh) {
+    const char *mode = cfg_get("TOTK_VRR");
+    if (!mode || !*mode || !strcmp(mode, "off")) return refresh;
+    const char *cap = cfg_get("TOTK_VRR_CAP");
+    double hz = 0;
+    if (cap && *cap && strcmp(cap, "auto")) {
+        char *end;
+        hz = strtod(cap, &end);
+        if (*end || !(hz > 0)) hz = 0;
+    }
+    if (!hz) hz = refresh - 3.0;                       // auto: three hertz under the refresh
+    if (hz < LIMIT_MIN_HZ) hz = LIMIT_MIN_HZ;
+    if (hz >= refresh) hz = refresh - 3.0 > LIMIT_MIN_HZ ? refresh - 3.0 : LIMIT_MIN_HZ;
+    static int logged;
+    if (!logged) {
+        logged = 1;
+        rt_log("frame rate: VRR %s: a display limit is %.3f Hz instead of the monitor's %.3f Hz", mode, hz, refresh);
+    }
+    return hz;
+}
+
 uint64_t frame_step_cap_ns(void) {
     frame_limit_live();
     double hz = limit_hz ? limit_hz : gfx_window_refresh_hz();
     if (hz < LIMIT_MIN_HZ) hz = 60;   // display rate unknown (no window yet)
+    else if (!limit_hz) hz = vrr_cap_hz(hz);   // TOTK_VRR: a display limit a little under the refresh
     if (hz > LIMIT_MAX_HZ) hz = LIMIT_MAX_HZ;
     double sm = slowmo_scale();
     if (sm < 1.0) {
@@ -199,6 +225,7 @@ double frame_step_limit_hz(void) {
     if (hz < 0) return 0;
     double r = hz ? hz : gfx_window_refresh_hz();
     if (r < LIMIT_MIN_HZ) r = 60;
+    else if (!hz) r = vrr_cap_hz(r);
     return !step_word && r > 60 ? 60 : r > LIMIT_MAX_HZ ? LIMIT_MAX_HZ : r;
 }
 
