@@ -181,9 +181,23 @@ passes `--seconds`, so without one the game never leaves the loading screen). Me
 | shadows | 184.66 | RT shadows occlude **less** than the game's own |
 | both | 179.90 | — |
 
-The pose matched exactly (identical HUD and clock), so the differences are the RT terms. **RT shadows being brighter than
-the game's own is worth a look** before claiming the shadow work is an improvement: "crisper" should mean more occlusion,
-not less.
+The pose matched exactly (identical HUD and clock), so the differences are the RT terms.
+
+**The RT pass changes the image even when it does nothing.** With `TOTK_HWRT_STRENGTH=0` — `sh_k` and `ao_s` both
+exactly 1, so no shadow and no AO is applied — the picture still moves by **−1.09 luma** (off 182.99, RT 181.90). So a
+load/store round trip through the `r11f_g11f_b10f` scene image costs about a luma point on its own, and every A/B has
+to subtract that before reading anything into the deltas:
+
+| mode | vs off | vs the zero-strength baseline |
+|---|---|---|
+| rtao | −3.18 | **−2.09** (darker, the right direction) |
+| shadows | +3.69 | **+4.78 (brighter)** |
+| both | −1.07 | +0.02 |
+
+RT sun shadows brightening by ~4.8 luma is the open question. The composite cannot do it — `out_col *= sh_k` with
+`sh_k <= 1` and `out_col *= multi_bounce_ao(...)` only ever darken, so whatever brightens the frame with `mode & 2`
+set is *not* the shadow term. Next place to look: what else the RT-on path changes for that mode (a disabled game shadow
+pass, or the half-res denoise writing every full-res pixel), before the shadow result is claimed as an improvement.
 ## Measured performance
 
 RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark.
