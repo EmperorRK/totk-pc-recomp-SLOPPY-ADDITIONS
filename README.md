@@ -46,7 +46,8 @@ the breakdown and method are in [docs/graphics-suite.md](docs/graphics-suite.md#
 ## Settings
 
 `F1` opens the in-game menu; this fork's options live on the **Screen** and **Camera** tabs. Every key is listed in
-[`totk.ini.example`](totk.ini.example) and documented in [docs/settings.md](docs/settings.md).
+[`totk.ini.example`](totk.ini.example) and documented in [docs/settings.md](docs/settings.md); what each tab holds,
+row by row, is in [docs/menu.md](docs/menu.md).
 
 ## From upstream
 

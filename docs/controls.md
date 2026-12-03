@@ -142,6 +142,10 @@ Locked, the view stays where the flight left it and the game gets its input back
 points on screen, as the game steers him by the camera it draws. The right stick and the mouse turn the game camera,
 which still follows Link unseen.
 
+How the camera behaves is tuned on the **Camera** tab: roll and live FOV, orbit mode, smoothing, the move and turn
+speed scales, slow motion, a spline path recorder that saves to `freecam-paths/`, and photo-mode depth of field. See
+[menu.md](menu.md#camera) for the rows and what each one does.
+
 | Gamepad | Keyboard and mouse (default bindings) | Free camera |
 |---|---|---|
 | Left stick | W A S D | forward and back along the view, and sideways |

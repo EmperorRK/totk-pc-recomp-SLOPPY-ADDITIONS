@@ -117,7 +117,8 @@ libs (v2 ISA-checked and v3), `totk_xlate` bundled, zero Nintendo assets, and a 
 ## Settings
 
 Every key is documented in [`totk.ini.example`](../totk.ini.example) and [settings.md](settings.md); the F1 menu exposes
-them on the **Screen** and **Camera** tabs. Grouped summary of what this fork adds:
+them on the **Screen** and **Camera** tabs, and [menu.md](menu.md) lists what every tab holds, row by row. Grouped
+summary of what this fork adds:
 
 | Group | Keys |
 |---|---|
