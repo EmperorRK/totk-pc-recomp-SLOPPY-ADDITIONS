@@ -432,6 +432,11 @@
 # fxaa = 1
 # Cel shading (1 = on, the game's stylized toon shading; 0 = off, smooth PBR lighting). Changes while the game runs.
 # cel_shading = 1
+# Full-resolution XeGTAO Screen-Space Ambient Occlusion (Screen tab, live):
+# gtao_quality = off                 # off, low, medium, high, ultra
+# gtao_strength = 100                # 0 to 200 %
+# gtao_radius = 1.0                  # 0.2 to 3.0 m
+# gtao_debug = 0                     # 1 = render denoised AO factor in greyscale
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your
