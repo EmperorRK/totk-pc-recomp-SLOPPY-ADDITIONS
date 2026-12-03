@@ -13,6 +13,17 @@ Early development. The game is playable on Windows and Linux; visual bugs and cr
 
 Report problems as issues, following [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Custom graphics suite (this fork)
+
+> [!NOTE]
+> This fork adds an **experimental graphics suite** on top of the stock port: scene-stage colour grading, a free camera
+> with photo tools, full-resolution ambient occlusion, screen-space reflections and GI, hardware ray tracing, hardware
+> MSAA, and a hardware GPU/CPU pipeline profiler. It is not merged upstream — expect visual bugs and crashes, and read
+> the known-issues list before turning things on. Every feature is off by default, so a stock install behaves exactly as
+> before.
+
+Full description, settings reference and known issues: **[docs/graphics-suite.md](docs/graphics-suite.md)**.
+
 ## Features
 
 - Native code, not emulation
@@ -26,6 +37,15 @@ Report problems as issues, following [CONTRIBUTING.md](CONTRIBUTING.md).
   modes as DLSS: for FSR 4 the setup downloads AMD's signed FSR SDK libraries
   (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, AMD FSR SDK license), ticked by default with an AMD GPU
 - HDR10 output with peak, game and HUD brightness settings
+- **Custom graphics suite (this fork, experimental)** — see [docs/graphics-suite.md](docs/graphics-suite.md):
+  - Scene-stage colour grading before the HUD: Game / Filmic / AgX curves, 16F scene alias, 10-bit SDR output with
+    dither, `.cube` 3D LUTs, clarity, and matching HDR grading
+  - Free camera with orbit, Dutch roll, live FOV, safe slow-mo and photo-mode bokeh depth of field, plus hide-HUD
+  - Full-resolution XeGTAO ambient occlusion, pre-HUD SMAA 1x and a Lanczos-3 SSAA downscaler
+  - Hi-Z screen-space reflections and multi-bounce screen-space GI with an A-Trous denoiser
+  - Experimental hardware ray tracing (RTAO + ray-traced sun shadows) and hardware Vulkan MSAA 2x/4x/8x
+  - A pipeline profiler overlay (F10) showing per-option and per-pass GPU/CPU timings, with baseline pinning and CSV
+    export
 - Ultrawide monitors, 21:9 and 32:9 (2560x1080, 3440x1440, 3840x1600, 5120x2160, 3840x1080, 5120x1440, 7680x2160):
   the camera sees the whole width, the map and the loading screen fill it without bars or stretching, and the HUD sits
   at the screen's edges or in the middle 21:9 or 16:9 (`hud_width`)

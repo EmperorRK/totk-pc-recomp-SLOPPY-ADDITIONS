@@ -1,0 +1,197 @@
+# Custom graphics suite (SLOPPY ADDITIONS fork)
+
+This fork of TotK Recomp 0.5.1 (game **1.2.1**) adds a full custom rendering suite on top of the stock port: scene-stage
+colour grading, a free camera with photo tools, screen-space AO/GI/reflections, hardware ray tracing, hardware MSAA, a
+hardware GPU/CPU pipeline profiler, and a packaging tool for a self-contained custom setup.
+
+It is **not merged upstream** and it is **experimental**: the port's own rules apply, visual bugs and crashes are
+expected. Everything below is off by default unless stated otherwise, so a stock install behaves exactly as before.
+
+Branch: `custom/graphics-suite`. Baseline: `08c362b` (custom 1.2.1 baseline) on top of upstream `889da4e`.
+
+| # | Commit | What |
+|---|---|---|
+| 0 | `08c362b` | Custom 1.2.1 baseline: live cel-shading toggle, 1.2.1 free camera, ZGW plugin support |
+| 1 | `da68ac9` | M0+1: shared scene foundation, 11-tab menu, scene-stage colour grading |
+| 2 | `abcad71` | M2: UltraCam free camera, Camera tab, hide HUD, safe slow-mo, photo-mode bokeh DoF |
+| 3 | `787b1e7` | M3: full-resolution XeGTAO + bilateral denoise + Screen tab controls |
+| 4 | `443e234` | M4: pre-HUD SMAA 1x + Lanczos-3 SSAA downscaler |
+| 5 | `c8ecebb` | M5: Hi-Z SSR + multi-bounce SSGI + A-Trous denoise |
+| 6 | `4cc6bd6` | M6: Tier 2 experimental hardware RT (XFB capture + BLAS/TLAS + `VK_KHR_ray_query`) |
+| 7 | `dcf7097` | M7: hardware Vulkan MSAA 2x/4x/8x + sample shading |
+| 8 | `205d532` | `tools/make_custom_setup.py` — standalone custom setup packaging |
+| 9 | `84e5d81` | Phase 9: `vk_prof` hardware GPU/CPU pipeline profiler overlay |
+| 10 | `aa9d71a` | Phase 10A (WIP): full G-buffer capture, world camera/sky hook, static BLAS cell cache, multi-instance TLAS |
+
+## Features
+
+### Cel-shading toggle
+
+`cel_shading = 1`, live from the Screen tab. Swaps TotK's cel-look fragment stage for `cel_off.frag` (`runtime/vk_cel.c`),
+so the game's own shading can be compared against a non-cel version without touching the game files.
+
+### Free camera and photo mode (M2)
+
+- Free-fly camera with orbit, Dutch roll (±180°), live FOV, and exponential smoothing/inertia.
+- **Hide HUD** on the free camera, or always (the F1 menu stays visible).
+- **Safe slow-mo**: 15–200 % time scale, clamped to ≥ 1/240 s so Havok cannot be destabilised.
+- **Photo-mode bokeh DoF**: pre-tonemap HDR blur with f-stop, focus distance/auto-focus, max blur and bokeh gain.
+
+### Scene-stage colour grading (M1)
+
+Runs **before the HUD**, so the interface keeps its own colours while the 3D scene is graded.
+
+- Tonemap fragment shader swap (`sdr_tonemap.frag`) with **Game**, **Filmic** and **AgX** curves.
+- **16F scene alias + scratch** at full resolution, so grading happens in linear light before encoding.
+- Pre-HUD compute grade (`scene_grade.comp`): exposure, contrast, saturation, vibrance, hue, temp/tint, gains,
+  black/white points, pivot, S-curve, shadows/highlights, mono, scene-linear white balance.
+- **10-bit SDR output** (`A2B10G10R10_UNORM` + `SRGB_NONLINEAR`) with ordered (Bayer 4×4) or triangular-PDF dither,
+  applied at the correct quantisation step (`1/1023` at 10-bit).
+- **`.cube` 3D LUT** (33³ or 65³, tetrahedral or trilinear) from `color-luts/`, with strength.
+- **Clarity**: multi-tap local-contrast with radius and threshold.
+- HDR parity in `hdr_tonemap.frag` so HDR10 output grades the same way.
+- Presets, and a `color_bypass` switch that restores stock output exactly.
+
+### Ambient occlusion (M3)
+
+Full-resolution **XeGTAO** horizon-based AO with a depth-aware bilateral denoise. `gtao_quality` off/low/medium/high/ultra,
+plus `gtao_strength`, `gtao_radius` (metres) and `gtao_debug`.
+
+### Anti-aliasing and downscaling (M4)
+
+- **SMAA 1x** run pre-HUD at full resolution (`smaa_edge/weight/blend.comp`), off/low/medium/high/ultra.
+- **Sharp SSAA downscaler** for when the game resolution exceeds the window: bilinear, Catmull-Rom or **Lanczos-3**
+  (`downscale_lanczos.comp`).
+
+### Screen-space ray tracing (M5)
+
+- **Hi-Z SSR** (reflections) and **multi-bounce SSGI** (diffuse GI), both at half resolution against a shared 5-level
+  Hi-Z depth pyramid.
+- Ray budgets scale with quality: SSGI 2/4/6 rays at 10/14/18 steps, SSR 24/40/64 steps.
+- **A-Trous wavelet denoise** (3×3, step 1/2/4) with depth weighting, and a bilateral apply.
+- `ssrt_debug` shows SSR only, SSGI only or both.
+
+### Hardware ray tracing (M6, experimental)
+
+Tier 2 experimental path built on `VK_KHR_ray_query` + `VK_KHR_acceleration_structure`:
+
+- Captures triangles through a **disjoint `VK_EXT_transform_feedback` pass** during the G-buffer pass, compacts them to
+  view-space BLAS vertices, and builds a per-frame **BLAS + TLAS**.
+- **RTAO** and **RT sun shadows** with a joint-bilateral, sun-mask-aware denoise and HDR composite.
+- `hwrt = rtao | shadows | both`, with `hwrt_strength`, `hwrt_softness` and `hwrt_debug` (including a `DEBUG=8` BLAS
+  heatmap).
+- **Phase 10A (WIP)**: world-space **64 m static spatial-cell BLAS cache** (16 cells, 65 536 tris/cell, 106 MiB) with a
+  per-draw static/character/alpha classification, a wrapping-ring bake shader (`rt_cell_bake.comp`), a world-space camera
+  and sun snapshot (`VkSceneCam`), live sky-cubemap capture, and a multi-instance world TLAS. This is what will let RT
+  keep geometry that TotK's frustum culling drops behind the camera.
+
+### Hardware MSAA (M7)
+
+True Vulkan MSAA 2x/4x/8x through a 3-layer hybrid design:
+
+- The G-buffer is multisampled; the resolve is **depth-cluster aware** and the reversed-Z depth resolves with **max**
+  mode, so it never averages depth (which would halo silhouettes in shadows, fog and GTAO).
+- Forward-pass MSAA with a separate expand/resolve, plus a lit-edge pass.
+- `msaa_shading = standard | supersample` (per-sample SSAA shading).
+- `msaa_debug` draws the true subpixel silhouette coverage map.
+
+### Pipeline profiler (Phase 9)
+
+`vk_prof` (`runtime/vk_prof.c`) instruments **44 scopes across 11 groups** with 64-bit GPU timestamps and CPU record
+timings: the game's own passes, MSAA, hardware RT, Hi-Z/motion-vector prep, XeGTAO, SSR/SSGI, DoF, colour grading, SMAA,
+the upscaler and present.
+
+- `perf_overlay = pipeline` is a 4th mode on the F1/F10 overlay cycle.
+- `profiler_view = options | calls | both` — per-option cost with `+Δ ms` bars against a pinned baseline, and/or a
+  per-call table with GPU ms, peak, CPU record, calls, draws, share and load.
+- Hotkeys in game: `F10` cycles the overlay, `Shift+F10` switches the view, `Ctrl+F10` pins/clears the baseline,
+  `Alt+F10` exports a CSV to `logs/`.
+- The same pin/export actions are on the Display tab of the F1 menu.
+
+### Custom setup packaging (Phase 8)
+
+`tools/make_custom_setup.py` builds a self-contained `TotK-Setup` clone of the suite: read-only stock base, both runtime
+libs (v2 ISA-checked and v3), `totk_xlate` bundled, zero Nintendo assets, and a stamped
+`VERSION = 0.5.1-custom+<sha>`.
+
+## Settings
+
+Every key is documented in [`totk.ini.example`](../totk.ini.example) and [settings.md](settings.md); the F1 menu exposes
+them on the **Screen** and **Camera** tabs. Grouped summary of what this fork adds:
+
+| Group | Keys |
+|---|---|
+| Cel shading | `cel_shading` |
+| Colour, SDR | `color_sdr_exposure` `_contrast` `_saturation` `_vibrance` `_hue` `_temp` `_tint` `_scene_temp` `_scene_tint` `_gain_r/g/b` `_brightness` `_black` `_white` `_pivot` `_gamma` `_scurve` `_shadows` `_highlights` `_mono` |
+| Colour, HDR | `color_hdr_exposure` `_contrast` `_saturation` `_hue` `_temp` `_tint` `_gain_r/g/b` `_pivot` `_gamma` `_vibrance` `_mono` |
+| Colour, shared | `color_curve` `color_preset` `color_bypass` `color_game_grade` `color_output_depth` `color_dither` `color_lut` `color_lut_interp` `color_lut_strength` `color_clarity` `color_clarity_radius` `color_clarity_thresh` |
+| Free camera | `freecam_patch` `freecam_pad` `freecam_key` `freecam_move_speed` `freecam_turn_speed` `freecam_roll` `freecam_orbit` `freecam_invert_y` `freecam_smooth` `freecam_time_scale` `freecam_time_scope` `freecam_hide_hud` `freecam_fov` `freecam_path_duration` `freecam_path_ease` `freecam_path_loop` |
+| Photo DoF | `dof_enable` `dof_focus_dist` `dof_focus_mode` `dof_aperture` `dof_max_blur` `dof_bokeh_gain` `dof_near_blur` |
+| AO | `gtao_quality` `gtao_strength` `gtao_radius` `gtao_debug` |
+| AA / downscale | `smaa` `downscaler` `sharpness` |
+| Screen-space RT | `ssr_quality` `ssr_strength` `ssgi_quality` `ssgi_bounce` `ssrt_debug` |
+| Hardware RT | `hwrt` `hwrt_strength` `hwrt_softness` `hwrt_debug` `rt_static_cache` |
+| Hardware MSAA | `msaa` `msaa_shading` `msaa_debug` |
+| Profiler | `perf_overlay` `profiler_view` |
+
+## Measured performance
+
+RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark.
+
+| Configuration | Result |
+|---|---|
+| No AA | baseline |
+| 4× hardware MSAA | 52.3 fps mean, 1 % low 12.2 |
+| 8× MSAA + supersample shading | 33.6 fps mean, 1 % low 3.9 |
+| 4× MSAA + full feature stack | 25.3 fps mean, 1 % low 8.3 |
+| Hardware RT alone | 174 fps mean, 1 % low 58.8 |
+| Full stack minus the screen-space stages | 125.8 fps mean, 1 % low 78.4 |
+
+The profiler's own breakdown of a full-stack frame (20.7 ms GPU total, base game 5.3 ms):
+
+| Option | GPU ms | Share of custom cost |
+|---|---:|---:|
+| Hardware MSAA | 8.52 | 56 % |
+| SSR + SSGI | 3.68 | 24 % |
+| Hardware RT | 1.59 | 10 % |
+| XeGTAO | 0.97 | 6 % |
+| SMAA / colour / present | 0.56 | 4 % |
+
+MSAA and the half-resolution GI denoise dominate; hardware ray tracing is the cheapest module per frame, which is the
+main argument for the RT direction in `implementation_plan.md`.
+
+## Known issues
+
+Honest list, current as of `aa9d71a`.
+
+- **`shadow_res = 2048` crashes the game at boot.** `FATAL: access violation ... reading address 0x30` in a `memcpy` at
+  `main+0x110c094`, before graphics initialisation. **1024 and 1536 are fine**, including `1536 × shadow_scale 2` which
+  draws a 3072² map, so the limit is the page value the patch writes, not the final texture size. Use ≤ 1536.
+- **8× MSAA + supersample shading stipples** hair and other alpha-tested surfaces; 4× standard is clean.
+- **SSR/SSGI contribution is unproven in dim scenes** — both debug buffers are nearly black in the cave test scene; needs
+  a daylight water/metal A/B.
+- **The denoise is spatial only.** There is no temporal accumulation yet, so single-frame noise cannot converge:
+  half-res SSGI shows blotches on smooth surfaces and occasional bright speckles (unclamped fireflies).
+- **Screen-space effects are half resolution** (SSR/SSGI) while XeGTAO and SMAA are full resolution.
+- **RT geometry is a coarse proxy.** M6 captures only the `SCENE_PASS_GBUF` pass, missing `pass 0037/0038` (the primary
+  opaque draws: characters, terrain, cliffs). Phase 10A widens the capture and adds the world cache, but as of
+  `aa9d71a` the static classification yields **zero** static triangles — the cache is allocated and empty.
+- **Captures are 8-bit.** `save_capture()` re-quantises a 10-bit dithered frame to 8-bit PNG, so screenshots show more
+  banding than the display does.
+- **The distributable ZIP is not produced yet.** `tools/make_custom_setup.py` builds the folder; the `--zip` step and the
+  final v2/v3 proofs are outstanding.
+
+## Trying it
+
+1. Build the runtime lib with `tools/build_game.py` as documented in [building.md](building.md), then deploy to a test
+   install (do not overwrite a working install).
+2. Start with everything off and confirm parity with the stock port.
+3. Enable one feature at a time from the F1 menu's **Screen** and **Camera** tabs, checking the log for
+   `0 validation errors` on each step. `TOTK_VK_VALIDATION=1` turns Vulkan validation on during testing.
+4. Use the profiler (`perf_overlay = pipeline`) to see what each option actually costs on your GPU before leaving it on.
+
+## Credits
+
+Built by an AI coding agent (Gemini in Antigravity) under the maintainer's direction, in the same spirit as the rest of
+the project ([AGENTS.md](../AGENTS.md)). The Vulkan/ImGui integration follows LAS Recomp and SavageWindRecomp; the
+colour pipeline follows the usual SDR/HDR grading conventions. Nothing here changes the licence terms above.
