@@ -437,6 +437,9 @@
 # gtao_strength = 100                # 0 to 200 %
 # gtao_radius = 1.0                  # 0.2 to 3.0 m
 # gtao_debug = 0                     # 1 = render denoised AO factor in greyscale
+# Pre-HUD SMAA anti-aliasing and sharp SSAA downscale filter (Screen tab, live):
+# smaa = off                         # off, low, medium, high, ultra (runs before HUD)
+# downscaler = lanczos3              # bilinear, catmull_rom, lanczos3 (active when game res > window size)
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your

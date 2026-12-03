@@ -31,6 +31,7 @@
 #include "sdr_encode_spv.h"
 #include "sdr_tonemap_spv.h"
 #include "vk_exec.h"
+#include "vk_smaa.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -766,12 +767,19 @@ void vk_color_grade_exec(VkExec *ex) {
     VkCtx *c = vk_ctx();
     plat_mutex_lock(&G.lock);
     maybe_load_lut(c, &s);
-    if (!s.stage2_active) {
+    int smaa_on = vk_smaa_wanted();
+    if (!s.stage2_active && !smaa_on) {
         plat_mutex_unlock(&G.lock);
         return;
     }
     // Ensure A is back in VK_IMAGE_LAYOUT_GENERAL (ex->fbl_img may hold A in FEEDBACK_LOOP layout)
     if (ex->nfbl) vk_exec_barrier(ex);
+    if (!s.stage2_active) {
+        vk_smaa_exec(ex, G.a_img, G.a_view, G.c_img, G.c_view, G.aw, G.ah);
+        vk_exec_draw_new_cb(ex);
+        plat_mutex_unlock(&G.lock);
+        return;
+    }
     VkCommandBuffer cb = ex->cb;
     const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                                 XF = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
@@ -837,11 +845,12 @@ void vk_color_grade_exec(VkExec *ex) {
     rec_push(G.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.layout, 0, 4, w);
     vkCmdDispatch(cb, (G.aw + 7) / 8, (G.ah + 7) / 8, 1);
 
-    // 5. Barrier A (compute storage write -> later upscale / HUD / sample reads)
+    // 5. Barrier A (compute storage write -> SMAA or later upscale / HUD / sample reads)
     img_barrier(cb, G.a_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL,
                 VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
     ex->recorded += 8;
+    if (smaa_on) vk_smaa_exec(ex, G.a_img, G.a_view, G.c_img, G.c_view, G.aw, G.ah);
     vk_exec_draw_new_cb(ex);
     plat_mutex_unlock(&G.lock);
 }
@@ -1186,6 +1195,7 @@ int vk_color_preset_delete(const char *name) {
 }
 
 void vk_color_grade_release(void) {
+    vk_smaa_release();
     VkCtx *c = vk_ctx();
     if (!c) return;
     free_alias(c);

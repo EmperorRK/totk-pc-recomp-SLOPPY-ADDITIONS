@@ -29,6 +29,7 @@
 #include "vk.h"
 #include "vk_scene.h"
 #include "vk_color_grade.h"
+#include "vk_scale.h"
 #include "vk_fg.h"
 
 #define FRAMES 2
@@ -975,10 +976,12 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     VkImage psrc = graded ? graded : src;
     VkFormat pfmt = graded ? VK_FORMAT_R16G16B16A16_SFLOAT : fmt;
     const int *prect = graded ? grect : rect;
-    // FSR (TOTK_UPSCALER) when the picture's rectangle is larger than the crop; else the bilinear blit
+    // FSR (TOTK_UPSCALER) when enlarging, sharp Catmull-Rom / Lanczos-3 (TOTK_DOWNSCALER) when shrinking, else blit
     int fsr = general && vk_fsr_record(cb, slot, psrc, pfmt, graded ? cw : w, graded ? ch : h, prect, dst, to);
-    g_scaler = fsr ? 2 : cw != to[2] || ch != to[3];
-    if (!fsr) {
+    int down = !fsr && general && vk_scale_downscale(cb, slot, psrc, pfmt, graded ? (uint32_t)cw : w,
+                                                     graded ? (uint32_t)ch : h, prect, dst, to, g_sc_hdr);
+    g_scaler = fsr ? 2 : down ? 2 : (cw != to[2] || ch != to[3]);
+    if (!fsr && !down) {
         if (general)   // a GENERAL source (vk_texture.c images): earlier submissions' writes become visible to the blit here
             sync_barrier(cb, psrc, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                          VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -1120,6 +1123,7 @@ void gfx_window_release_vk(void) {
         g_flip_n = 0;   // their blits are done (device idle); the swapchain goes away unpresented
         menu_vk_release();
         vk_fsr_release();
+        vk_scale_release();
         vk_color_release();
         vk_color_grade_release();
         vk_hdr_release();
