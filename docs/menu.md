@@ -19,7 +19,10 @@ Rows carry a note under the title when it matters:
 
 ## The tabs
 
-Thirteen tabs, in this order. The strip wraps onto a second row rather than scrolling, so every tab stays visible: at\n1920 wide the settings tabs fill the first row and Amiibo, Mods and Cheats sit on the second. The port and game version\nis not on the title line; it is a row in General.
+Thirteen tabs, in this order. They are a rail down the right edge, stacked one per line, so every tab is visible at any
+window width — with thirteen of them across the top the bar either scrolled or pushed the last few out of sight. The
+window is therefore three columns: the rows of the current tab, the description of the focused row, and the rail. The
+port and game version is not on the title line; it is a row in General.
 
 | # | Tab | Rows | Holds |
 |---|---|---|---|

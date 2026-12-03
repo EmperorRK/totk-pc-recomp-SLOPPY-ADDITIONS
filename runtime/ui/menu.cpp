@@ -1832,44 +1832,6 @@ static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
 
-// The tab strip, laid out by hand so the tabs wrap onto a second row rather than scrolling out of sight. ImGui's tab bar
-// is one row and either shrinks its labels or scrolls them: with thirteen tabs on a 1920 wide window the last three were
-// behind an arrow, and Advanced - the troubleshooting tab - was one of them. Returns true when a click changed the tab.
-static bool tab_strip(void) {
-    const ImGuiStyle &st = ImGui::GetStyle();
-    const ImVec2 start = ImGui::GetCursorPos();
-    const float avail = ImGui::GetContentRegionAvail().x;
-    const float row_h = ImGui::GetFrameHeight();
-    float y = start.y, x = 0.0f;
-    bool clicked = false;
-    for (int k = 0; k < TAB_COUNT; k++) {
-        const char *name = menu_text(kTabNames[k]);
-        const ImVec2 size(ImGui::CalcTextSize(name).x + st.FramePadding.x * 2.0f, row_h);
-        if (x > 0.0f && x + size.x > avail) {          // no room left on this row: start the next one
-            x = 0.0f;
-            y += row_h + st.ItemSpacing.y;
-            ImGui::SetCursorPos(ImVec2(start.x, y));
-        } else if (x == 0.0f) {
-            ImGui::SetCursorPos(ImVec2(start.x, y));
-        } else {
-            ImGui::SameLine(0.0f, st.ItemSpacing.x);
-        }
-        const bool active = (k == g_tab);
-        ImGui::PushStyleColor(ImGuiCol_Button, st.Colors[active ? ImGuiCol_TabSelected : ImGuiCol_Tab]);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st.Colors[ImGuiCol_TabHovered]);
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, st.Colors[ImGuiCol_TabSelected]);
-        ImGui::PushID(k);
-        if (ImGui::Button(name, size)) {
-            g_tab = k;
-            clicked = true;
-        }
-        ImGui::PopID();
-        ImGui::PopStyleColor(3);
-        x += size.x + st.ItemSpacing.x;
-    }
-    ImGui::SetCursorPosY(y + row_h + st.ItemSpacing.y);
-    return clicked;
-}
 
 // A row of another tab: that tab opens with the row under the cursor.
 static void go_to(int tab, const char *key) {
@@ -2047,7 +2009,31 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
 
     const ImGuiStyle &st = ImGui::GetStyle();
     float bottom = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
-    if (tab_strip()) g_focus_page = g_tab;
+    // The tabs are a rail down the right edge, stacked, so every one of the thirteen stays visible whatever the window
+    // width. It is drawn first and the cursor is put back afterwards, which keeps the rows and the description direct
+    // children of the window: behind another child level the D-pad reached the rail's buttons before the rows.
+    const float rail_w = 150.0f * scale;
+    const ImVec2 page_at = ImGui::GetCursorPos();
+    const float page_right = page_at.x + ImGui::GetContentRegionAvail().x;
+    ImGui::SetCursorPos(ImVec2(page_right - rail_w, page_at.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x, 4 * scale));   // keep clear of the buttons
+    for (int k = 0; k < TAB_COUNT; k++) {
+        ImGui::SetCursorPosX(page_right - rail_w);   // each button starts the rail column anew, on its own line
+        const bool active = (k == g_tab);
+        ImGui::PushStyleColor(ImGuiCol_Button, st.Colors[active ? ImGuiCol_TabSelected : ImGuiCol_Tab]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st.Colors[ImGuiCol_TabHovered]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, st.Colors[ImGuiCol_TabSelected]);
+        ImGui::PushID(1000 + k);
+        if (ImGui::Button(menu_text(kTabNames[k]), ImVec2(rail_w, 0.0f))) {
+            g_tab = k;
+            g_focus_page = k;
+        }
+        ImGui::PopID();
+        ImGui::PopStyleColor(3);
+    }
+    ImGui::PopStyleVar();
+    ImGui::SetCursorPos(page_at);
+    opt_reserve_right(rail_w + st.ItemSpacing.x * 2.0f);
     if (g_focus_page == g_tab) {
         opt_focus_first();
         g_focus_page = -1;
@@ -2079,6 +2065,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         case TAB_ADVANCED: tab_advanced(scale); break;
         }
     }
+    opt_reserve_right(0.0f);   // the rail is this window's, not the page's; nothing else keeps that column free
 
     // bottom row: the save status on the left, the two buttons on the right
     ImGui::Spacing();

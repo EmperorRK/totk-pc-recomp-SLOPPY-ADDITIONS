@@ -32,6 +32,7 @@ static bool g_focus_req, g_take_first;   // opt_focus_first: requested / this pa
 static char g_focus_key[64];             // opt_focus_key: the row that takes the cursor when it is next drawn
 static bool g_held;                      // the last row's left / right has been held a while (steppers go faster)
 static float g_bottom;                   // opt_reserve_bottom: kept free under the panes
+static float g_reserve_right;            // opt_reserve_right: kept free on the right for the menu's tab rail
 static bool g_disable_next;              // opt_disable_next: the next row is greyed out with g_disable_note
 static const char *g_disable_note;
 
@@ -56,10 +57,10 @@ void opt_focus_first(void) { g_focus_req = true; }
 void opt_focus_key(const char *key) { snprintf(g_focus_key, sizeof g_focus_key, "%s", key); }
 
 void opt_reserve_bottom(float h) { g_bottom = h; }
+void opt_reserve_right(float w) { g_reserve_right = w; }
 float opt_bottom(void) { return g_bottom; }
 
 void opt_disable_next(UiTextId note) { opt_disable_next_text(menu_text(note)); }
-
 void opt_disable_next_text(const char *note) {
     g_disable_next = true;
     g_disable_note = note;
@@ -72,6 +73,7 @@ void opt_begin(const char *id, float scale) {
     if (g_take_first) ImGui::NavMoveRequestCancel();   // this frame's move goes to the first row instead
     g_hover.text[0] = g_focus.text[0] = g_first.text[0] = 0;
     ImVec2 avail = ImGui::GetContentRegionAvail();
+    avail.x -= g_reserve_right;                        // the menu's tab rail sits on the right edge
     avail.y -= g_bottom;
     ImGui::PushID(id);
     ImGui::BeginChild("##rows", ImVec2(avail.x * 0.58f, avail.y), ImGuiChildFlags_NavFlattened);
@@ -87,13 +89,14 @@ void opt_end(void) {
     else if (!g_shown.text[0]) g_shown = g_first;
     ImGui::SameLine(0, 0);
     ImVec2 p = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
+    avail.x -= g_reserve_right;   // the tab rail
     avail.y -= g_bottom;
     float gap = 24 * g_scale;
     ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + gap * 0.5f, p.y), ImVec2(p.x + gap * 0.5f, p.y + avail.y),
                                         IM_COL32(236, 194, 84, 110), 1.0f);
     ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * g_scale, 6 * g_scale));
-    ImGui::BeginChild("##desc", ImVec2(0, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
+    ImGui::BeginChild("##desc", ImVec2(avail.x - gap, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PushTextWrapPos(0);
     ImGui::TextUnformatted(g_shown.text);
