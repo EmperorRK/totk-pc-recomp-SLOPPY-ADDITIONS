@@ -32,7 +32,7 @@ static int save_ok = 1;                         // the last cfg_save_to wrote (o
 // Every name the runtime reads (and the patch sets in generated/), without the prefix. A file key outside this list is
 // logged as unknown. A new variable goes here too, or its ini key logs a harmless "unknown key" line, and gets a
 // description in totk.ini.example or docs/settings.md (tests/settings_doc_check.py checks both).
-static const char *const known[] = { "VRR", "VRR_CAP", "MENU_SPLIT",
+static const char *const known[] = { "REFRESH_CAP", "MENU_SPLIT",
     "AB", "ABILITY_GUARD", "ADDR_REPORT", "AMIIBO_DIR", "ANISO", "ANV_VS_BARRIER", "AP_FIRST_US", "APP_POOL", "ASPECT", "ASPECT_PATCH", "ASSUME_FOCUS", "ASTC", "ASTC_BC", "ASTC_TIME", "ASYNC_PREEMPT", "AUDIO", "AUDIO_CHANNELS", "AUDIO_DEVICE", "AUDIO_DRAIN_FIX", "AUDIO_OFF", "AUDIO_PREFILL_MS",
     "BACKGROUND_WINDOW", "BIND_A", "BIND_B", "BIND_DOWN", "BIND_L", "BIND_LCLICK", "BIND_LEFT", "BIND_LSTICK_DOWN", "BIND_LSTICK_LEFT",
     "BIND_LSTICK_RIGHT", "BIND_LSTICK_UP", "BIND_MINUS",
@@ -166,8 +166,7 @@ static const CfgMeta metas[] = {
     // Screen
     {"FULLSCREEN", "0", "0|1", LIVE}, {"WINDOW_SIZE", "1920x1080", NULL, LIVE},
     {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate|adaptive", LIVE}, {"GPU_INDEX", "", NULL, RESTART},
-    {"VRR", "off", "off|auto|on", RESTART},   // a display limit a little under the refresh
-    {"VRR_CAP", "auto", NULL, RESTART},          // auto = refresh - 3 Hz, or a number
+    {"REFRESH_CAP", "off", NULL, RESTART},   // off | auto (refresh - 3 Hz) | a number; does not enable VRR
     {"PERF_OVERLAY", "off", "off|fps|full|pipeline", LIVE},
     {"PROFILER_VIEW", "both", "options|calls|both", LIVE},
     {"OUTPUT_RES", "1920x1080", NULL, RESTART}, {"RENDER_SCALE", "game", "game|50|67|75|100|125|150|200", RESTART},

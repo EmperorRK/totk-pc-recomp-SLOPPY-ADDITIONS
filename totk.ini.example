@@ -222,11 +222,11 @@
 # or immediate (no vsync at all).
 # vk_present = mailbox
 
-# Variable refresh (FreeSync / G-Sync): off, auto or on. On a display that follows the frame rate, fps_limit =
-# display pins the game to the panel instead of the panel following the game; auto and on cap that limit a
-# little under the refresh so the display tracks it. vrr_cap = auto takes refresh - 3 Hz, or name a number.
-# vrr = off
-# vrr_cap = auto# Window client area in screen pixels (640x360 to 7680x4320), and borderless fullscreen. Windows display scaling does
+# Refresh cap: off (the default), auto, or a rate in Hz. With fps_limit = display the game is limited to
+# the monitor's refresh rate; a cap a little under it (auto = refresh - 3 Hz) is what lets a display that
+# already follows the frame rate follow the game, instead of the game queueing against the panel. This does
+# NOT switch FreeSync or G-Sync on - only the display driver can do that, and the port cannot detect it.
+# refresh_cap = off# Window client area in screen pixels (640x360 to 7680x4320), and borderless fullscreen. Windows display scaling does
 # not apply: at 150% scale, 1920x1080 covers the area 1280x720 covers at 100%. F11 switches fullscreen and saves it
 # here. Changes while the game runs take effect at once.
 # window_size = 1920x1080
