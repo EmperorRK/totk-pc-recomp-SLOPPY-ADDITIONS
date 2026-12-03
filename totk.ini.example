@@ -440,6 +440,12 @@
 # Pre-HUD SMAA anti-aliasing and sharp SSAA downscale filter (Screen tab, live):
 # smaa = off                         # off, low, medium, high, ultra (runs before HUD)
 # downscaler = lanczos3              # bilinear, catmull_rom, lanczos3 (active when game res > window size)
+# Tier 1 Screen-Space Ray Tracing: Pre-HUD HDR Hi-Z SSR + SSGI (Screen tab, live):
+# ssr_quality = off                  # off, low, medium, high
+# ssr_strength = 65                  # 0 to 100 %
+# ssgi_quality = off                 # off, low, medium, high
+# ssgi_bounce = 100                  # 0 to 200 %
+# ssrt_debug = 0                     # 0=composite, 1=SSR only, 2=SSGI only, 3=both
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your

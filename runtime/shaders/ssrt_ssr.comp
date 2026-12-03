@@ -1,0 +1,179 @@
+#version 450
+// Tier 1 Screen-Space Ray Tracing — Pass 1: Hierarchical Hi-Z Screen-Space Reflections (Milestone 5 — runtime/vk_ssrt.c).
+// Runs at half resolution in linear HDR space using TotK's R32F linear depth + 5-level Hi-Z depth pyramid,
+// outputting reflected HDR radiance (.rgb) and Fresnel + flatness + edge-fade blend factor (.a).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_scene;               // full-res lit HDR scene copy (B10G11R11 / RGBA16F)
+layout(binding = 1) uniform sampler2D u_depth;               // full-res R32F linear depth (view_z / zfar)
+layout(binding = 2) uniform sampler2D u_hiz;                 // 5-level min-depth Hi-Z pyramid
+layout(binding = 3, rgba16f) uniform writeonly image2D u_out;// half-res SSR output: rgb = radiance, a = blend weight
+
+layout(push_constant) uniform SsrPC {
+    vec4 proj;   // x: px, y: py, z: zfar, w: strength (0..1)
+    vec4 size;   // x: half_w, y: half_h, z: inv_half_w, w: inv_half_h
+    vec4 cfg;    // x: max_steps (24/40/64), y: full_w, z: full_h, w: frame_jitter
+} pc;
+
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 view_pos(vec2 uv, float z) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+vec2 to_uv(vec3 p) {
+    float z = max(-p.z, 1e-4);
+    return vec2(0.5 + 0.5 * p.x * pc.proj.x / z, 0.5 - 0.5 * p.y * pc.proj.y / z);
+}
+
+vec3 pos_at(ivec2 q, ivec2 lim, vec2 inv_full) {
+    q = clamp(q, ivec2(0), lim);
+    float d = texelFetch(u_depth, q, 0).x;
+    return view_pos((vec2(q) + 0.5) * inv_full, max(d * pc.proj.z, 0.05));
+}
+
+// Reconstruct edge-aware geometric normal and estimate local surface flatness (attenuates SSR on rough grass/foliage)
+vec3 normal_and_flatness(ivec2 fpx, vec3 p, ivec2 lim, vec2 inv_full, out float flatness) {
+    vec3 l = pos_at(fpx - ivec2(1, 0), lim, inv_full);
+    vec3 r = pos_at(fpx + ivec2(1, 0), lim, inv_full);
+    vec3 d = pos_at(fpx - ivec2(0, 1), lim, inv_full);
+    vec3 u = pos_at(fpx + ivec2(0, 1), lim, inv_full);
+    bool take_r = fpx.x == 0 || (fpx.x < lim.x && abs(r.z - p.z) < abs(p.z - l.z));
+    bool take_u = fpx.y == 0 || (fpx.y < lim.y && abs(u.z - p.z) < abs(p.z - d.z));
+    vec3 dx = take_r ? r - p : p - l;
+    vec3 dy = take_u ? u - p : p - d;
+    vec3 n = cross(dx, dy);
+    float nl = length(n);
+    if (nl < 1e-6) { flatness = 0.0; return vec3(0.0, 0.0, 1.0); }
+    n /= nl;
+    if (dot(n, p) > 0.0) n = -n;
+
+    // Compare 2-pixel curvature to distinguish smooth stone/water/floors from noisy grass blades
+    vec3 l2 = pos_at(fpx - ivec2(2, 0), lim, inv_full);
+    vec3 r2 = pos_at(fpx + ivec2(2, 0), lim, inv_full);
+    float curv = abs((l2.z + r2.z) * 0.5 - p.z) / max(-p.z * 0.025 + 0.03, 0.02);
+    flatness = exp(-curv * 1.4);
+    return n;
+}
+
+void main() {
+    ivec2 hpx = ivec2(gl_GlobalInvocationID.xy);
+    int HW = int(pc.size.x), HH = int(pc.size.y);
+    if (hpx.x >= HW || hpx.y >= HH) return;
+
+    ivec2 full_lim = ivec2(int(pc.cfg.y) - 1, int(pc.cfg.z) - 1);
+    vec2 inv_full = vec2(1.0 / pc.cfg.y, 1.0 / pc.cfg.z);
+    ivec2 fpx = min(hpx * 2, full_lim);
+    vec2 uv = (vec2(fpx) + 0.5) * inv_full;
+
+    float d0 = texelFetch(u_depth, fpx, 0).x;
+    if (d0 <= 0.0 || d0 >= 0.999) {
+        imageStore(u_out, hpx, vec4(0.0));
+        return;
+    }
+
+    float z0 = d0 * pc.proj.z;
+    float dist_fade = 1.0 - smoothstep(45.0, 85.0, z0);
+    if (dist_fade <= 0.001) {
+        imageStore(u_out, hpx, vec4(0.0));
+        return;
+    }
+
+    vec3 P = view_pos(uv, z0);
+    vec3 V = normalize(-P);
+    float flatness = 0.0;
+    vec3 N = normal_and_flatness(fpx, P, full_lim, inv_full, flatness);
+
+    // Schlick dielectric Fresnel (F0 = 0.04) boosted gently at grazing angles and on smooth horizontal surfaces
+    float ndotv = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = 0.04 + 0.96 * pow(1.0 - ndotv, 4.0);
+    float weight_base = fresnel * flatness * dist_fade * pc.proj.w;
+    if (weight_base < 0.015) {
+        imageStore(u_out, hpx, vec4(0.0));
+        return;
+    }
+
+    vec3 R = reflect(-V, N);
+    // Reject rays pointing directly back toward the camera (cannot intersect anything behind the eye)
+    float back_fade = smoothstep(-0.15, 0.35, -R.z);
+    if (back_fade <= 0.001) {
+        imageStore(u_out, hpx, vec4(0.0));
+        return;
+    }
+
+    // Ray march in view space using adaptive Hi-Z acceleration + binary refinement on hit
+    int max_steps = int(pc.cfg.x + 0.5);
+    float max_dist = clamp(z0 * 1.4, 8.0, 55.0);
+    float jitter = ign(vec2(hpx) + pc.cfg.w);
+
+    // Start slightly off the surface along N and R to avoid self-intersection
+    vec3 ray_o = P + N * (0.04 + z0 * 0.004);
+    float t = 0.12 + jitter * 0.18;
+    float step_len = max_dist / float(max_steps);
+    float prev_t = t;
+    bool hit = false;
+    vec2 hit_uv = vec2(0.0);
+
+    for (int i = 0; i < max_steps; i++) {
+        vec3 Q = ray_o + R * t;
+        float qz = -Q.z;
+        if (qz <= 0.1 || qz >= pc.proj.z * 0.995) break;
+
+        vec2 quv = to_uv(Q);
+        if (quv.x <= 0.002 || quv.x >= 0.998 || quv.y <= 0.002 || quv.y >= 0.998) break;
+
+        // Coarse Hi-Z acceleration for mid/far steps, full-res depth for near steps
+        float lod = (i > 4 && step_len > 0.35) ? 1.0 : -1.0;
+        float sd = lod < 0.0 ? textureLod(u_depth, quv, 0.0).x : textureLod(u_hiz, quv, lod).x;
+        if (sd > 0.0 && sd < 0.999) {
+            float sz = sd * pc.proj.z;
+            float dz = qz - sz;
+            float thick = 0.18 + sz * 0.045 + step_len * 0.85;
+            if (dz > 0.0 && dz < thick) {
+                // 4-step binary search refinement against full-res depth for crisp reflection contact
+                float lo = prev_t, hi = t;
+                for (int b = 0; b < 4; b++) {
+                    float mid = 0.5 * (lo + hi);
+                    vec3 M = ray_o + R * mid;
+                    vec2 muv = to_uv(M);
+                    float md = textureLod(u_depth, muv, 0.0).x;
+                    float mz = md * pc.proj.z;
+                    if (-M.z > mz) hi = mid;
+                    else           lo = mid;
+                }
+                vec3 H = ray_o + R * hi;
+                hit_uv = to_uv(H);
+                float hd = textureLod(u_depth, hit_uv, 0.0).x;
+                float hz = hd * pc.proj.z;
+                if (hd > 0.0 && hd < 0.999 && abs(-H.z - hz) < thick * 0.9) {
+                    hit = true;
+                    break;
+                }
+            }
+        }
+        prev_t = t;
+        // Progressive stride expansion so nearby reflections stay detailed while far rays reach across the scene
+        step_len *= 1.045;
+        t += step_len;
+        if (t > max_dist) break;
+    }
+
+    if (!hit) {
+        imageStore(u_out, hpx, vec4(0.0));
+        return;
+    }
+
+    // Soft screen-border fade so reflections never hard-clip at viewport edges
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.08), hit_uv) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit_uv);
+    float conf = clamp(edge.x * edge.y * back_fade * weight_base, 0.0, 0.92);
+
+    vec3 refl = textureLod(u_scene, hit_uv, 0.0).rgb;
+    // Soft HDR firefly clamp so single specular pixels don't spark in reflections
+    float lum = dot(refl, vec3(0.2126, 0.7152, 0.0722));
+    if (lum > 8.0) refl *= 8.0 / lum;
+
+    imageStore(u_out, hpx, vec4(max(refl, vec3(0.0)), conf));
+}

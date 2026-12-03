@@ -3,6 +3,7 @@
 #include "vk_color_grade.h"
 #include "vk_dof.h"
 #include "vk_gtao.h"
+#include "vk_ssrt.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -47,7 +48,7 @@ int vk_scene_needs_storage(void) {
 }
 
 static int vk_scene_any_fx_active(void) {
-    return vk_gtao_wanted() || vk_dof_wanted();
+    return vk_gtao_wanted() || vk_ssrt_wanted() || vk_dof_wanted();
 }
 
 void vk_scene_mark_tonemap_done(uint32_t w, uint32_t h) {
@@ -334,7 +335,7 @@ static void build_hiz(VkExec *ex, const VkExecTarget *depth) {
 void vk_scene_exec(VkExec *ex, const VkExecJob *j) {
     if (!j || j->kind != VK_JOB_SCENE_FX) return;
     vk_exec_barrier(ex);
-    int need_hiz = vk_gtao_wanted();
+    int need_hiz = vk_gtao_wanted() || vk_ssrt_wanted();
     if (need_hiz) build_hiz(ex, &j->depth);
     // Future milestones plug in cleanly right here in order:
     //   1. Tier 2 HWRT Sun Shadows / RTAO (Milestone 6)
@@ -342,6 +343,7 @@ void vk_scene_exec(VkExec *ex, const VkExecJob *j) {
     //   3. Tier 1 Hi-Z SSR + SSGI (Milestone 5)
     //   4. Photo-Mode Bokeh DoF (Milestone 2)
     vk_gtao_exec(ex, j);
+    vk_ssrt_exec(ex, j);
     vk_dof_exec(ex, j);
     vk_exec_draw_new_cb(ex);
 }
@@ -416,6 +418,7 @@ void vk_scene_audit_swapchain_formats(const VkSurfaceFormatKHR *fmts, uint32_t n
 }
 
 void vk_scene_release(void) {
+    vk_ssrt_release();
     vk_gtao_release();
     vk_dof_release();
     VkCtx *c = vk_ctx();

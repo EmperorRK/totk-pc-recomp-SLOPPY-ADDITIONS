@@ -1,0 +1,55 @@
+#version 450
+// Tier 1 Screen-Space Ray Tracing — Pass 3: Edge-Aware A-Trous Wavelet Denoiser (Milestone 5 — runtime/vk_ssrt.c).
+// Runs half-res 3x3 A-Trous wavelet steps (step=1, 2, 4) weighted by linear depth so diffuse SSGI and
+// glossy SSR stay silky smooth with razor-sharp depth silhouettes.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_in;                  // half-res noisy SSR or SSGI RGBA16F
+layout(binding = 1) uniform sampler2D u_depth;               // full-res R32F linear depth
+layout(binding = 2, rgba16f) uniform writeonly image2D u_out;// half-res filtered output
+
+layout(push_constant) uniform AtrousPC {
+    vec4 size;   // x: half_w, y: half_h, z: full_w, w: full_h
+    vec4 cfg;    // x: step_size (1, 2, 4), y: zfar, z: depth_sigma (0.03), w: is_ssr (1=preserve sharp edges, 0=wide GI)
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    int HW = int(pc.size.x), HH = int(pc.size.y);
+    if (p.x >= HW || p.y >= HH) return;
+
+    ivec2 hlim = ivec2(HW - 1, HH - 1);
+    ivec2 flim = ivec2(int(pc.size.z) - 1, int(pc.size.w) - 1);
+    float d0 = texelFetch(u_depth, min(p * 2, flim), 0).x;
+    vec4 c0 = texelFetch(u_in, p, 0);
+    if (d0 <= 0.0 || d0 >= 0.999) {
+        imageStore(u_out, p, vec4(0.0));
+        return;
+    }
+
+    float z0 = d0 * pc.cfg.y;
+    float inv_dz = 1.0 / (z0 * pc.cfg.z + 0.035);
+    int step_sz = int(pc.cfg.x + 0.5);
+    bool is_ssr = pc.cfg.w > 0.5;
+
+    const float kw[3] = float[3](1.0, 0.65, 0.25);
+    vec4 acc = c0;
+    float wsum = 1.0;
+
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            ivec2 q = clamp(p + ivec2(dx, dy) * step_sz, ivec2(0), hlim);
+            float dq = texelFetch(u_depth, min(q * 2, flim), 0).x;
+            if (dq <= 0.0 || dq >= 0.999) continue;
+            float dz = abs(dq * pc.cfg.y - z0) * inv_dz;
+            float w = kw[abs(dx)] * kw[abs(dy)] * exp(-dz * dz * (is_ssr ? 4.5 : 2.2));
+            vec4 cq = texelFetch(u_in, q, 0);
+            if (is_ssr) w *= (0.15 + 0.85 * step(0.01, cq.a));
+            acc += cq * w;
+            wsum += w;
+        }
+    }
+
+    imageStore(u_out, p, acc / max(wsum, 1e-4));
+}
