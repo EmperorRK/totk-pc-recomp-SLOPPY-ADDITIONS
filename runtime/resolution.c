@@ -154,6 +154,25 @@ static int grass_allowed = 400;
 // so 916480 KiB of growth is the largest total seen to work, and 944434 the smallest seen to fail. The shadow map and
 // the grass range are both held under it.
 #define HEAP_GROWTH_MAX_KIB 916480u
+
+
+// TOTK_HEAP_BUDGET=<KiB> replaces the measured ceiling, so the wall can be probed without a rebuild (a value below
+// the default clamps sooner, above it lets a pair through that would otherwise be cut). Diagnostic only.
+static uint64_t heap_budget_kib(void) {
+    static uint64_t v;
+    static int done;
+    if (!done) {
+        done = 1;
+        const char *e = getenv("TOTK_HEAP_BUDGET");
+        double d = e ? strtod(e, NULL) : 0.0;
+        v = d > 0 ? (uint64_t)d : HEAP_GROWTH_MAX_KIB;
+        if (v != HEAP_GROWTH_MAX_KIB)
+            rt_log("resolution: heap budget %llu KiB (TOTK_HEAP_BUDGET), the measured default is %u KiB",
+                   (unsigned long long)v, HEAP_GROWTH_MAX_KIB);
+    }
+    return v;
+}
+
 #define GRASS_HEAP_KIB 9318u
 
 // The scene size for a share k of the output, within SCENE_MAX a side and within what a texture heap of DTA_MAX_KIB
@@ -285,15 +304,15 @@ static void decide(void) {
         static const unsigned fit[] = {3072, 2048, 1536, 1024, SHADOW_BASE};
         unsigned asked = R.shadow;
         uint64_t asked_total = res_heap_extra_kib();
-        if (asked_total > HEAP_GROWTH_MAX_KIB) {
+        if (asked_total > heap_budget_kib()) {
             for (size_t i = 0; i < sizeof fit / sizeof fit[0]; i++) {
                 if (fit[i] > asked) continue;
                 R.shadow = fit[i];
-                if (res_heap_extra_kib() <= HEAP_GROWTH_MAX_KIB) break;
+                if (res_heap_extra_kib() <= heap_budget_kib()) break;
                 R.shadow = 0;   // the game's own size, which the budget always holds
             }
             rt_log("resolution: TOTK_SHADOW_RES=%u would take %llu KiB of heap growth on its own, past the %u KiB that "
-                   "boots; the sun shadow map is %s", asked, (unsigned long long)asked_total, HEAP_GROWTH_MAX_KIB,
+                   "boots; the sun shadow map is %s", asked, (unsigned long long)asked_total, (unsigned)heap_budget_kib(),
                    R.shadow ? "smaller" : "the game's own");
         }
     }
@@ -302,13 +321,13 @@ static void decide(void) {
         uint64_t base = res_heap_extra_kib();           // the shadow map as fitted above
         uint64_t asked_grass = asked_pct > 100
             ? (uint64_t)GRASS_HEAP_KIB * (uint64_t)(asked_pct * asked_pct - 10000) / 10000 : 0;
-        uint64_t room = HEAP_GROWTH_MAX_KIB > base ? HEAP_GROWTH_MAX_KIB - base : 0;
+        uint64_t room = heap_budget_kib() > base ? heap_budget_kib() - base : 0;
         int cap = room ? (int)sqrt((double)room * 10000.0 / (double)GRASS_HEAP_KIB + 10000.0) : 100;
         grass_allowed = cap > 400 ? 400 : cap < 100 ? 100 : cap;
         if (asked_grass && grass_allowed < asked_pct)
             rt_log("resolution: TOTK_GRASS_RANGE=%d asks for %llu KiB of grass heap beside that shadow map, past the "
                    "%u KiB of heap growth that boots; the grass range is %d %%", asked_pct,
-                   (unsigned long long)asked_grass, HEAP_GROWTH_MAX_KIB, grass_allowed);
+                   (unsigned long long)asked_grass, (unsigned)heap_budget_kib(), grass_allowed);
     }
 }
 
@@ -569,6 +588,18 @@ int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n) {
             rt_log("resolution: HeapDef grass heap %d -> %d KiB (TOTK_GRASS_RANGE)", g, g2);
         } else
             rt_log("resolution: the HeapDef table has no grass heap; grass_range may run out of grass memory");
+    }
+    {   // What the game is handed and what this process has committed: the pair that decides whether the boot survives
+        // (HEAP_GROWTH_MAX_KIB above). One line, so a working run and a failing one can be compared directly.
+        double proc = 0, used = 0, limit = 0;
+        plat_commit_info(&proc, &used, &limit);
+        int32_t gfx_now = 0, grass_now = 0;
+        if (gfx_at) memcpy(&gfx_now, b.p + gfx_at, 4);
+        size_t gr_at = heap_size_field(&b, heaps, "\xe8\x8d\x89");
+        if (gr_at) memcpy(&grass_now, b.p + gr_at, 4);
+        rt_log("resolution: heaps grown: Graphics %d KiB, grass %d KiB, texture %d/%d KiB, growth %llu KiB; commit %.0f "
+               "MB of %.0f MB", gfx_now, grass_now, th2, gg2,
+               (unsigned long long)(res_heap_extra_kib() + res_grass_heap_extra_kib()), proc, limit);
     }
     size_t cap = ZSTD_compressBound(b.n);
     void *z = malloc(cap);
