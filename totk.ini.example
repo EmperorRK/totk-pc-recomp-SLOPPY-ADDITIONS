@@ -292,8 +292,12 @@
 # are raised; shadow maps, data maps and screen-sized buffers keep the game's setting. Read at start.
 # aniso = game
 # Scene-stage Colour Grading (Colour tab in F1 menu): grades the 3D scene in 16-bit float before HUD compositing,
-# leaving menus and HUD untouched. All keys take effect live. Legacy keys (color_brightness/contrast/saturation/gamma)
-# are migrated automatically if the corresponding color_sdr_* keys are unset.
+# leaving menus and HUD untouched. All keys take effect live. Legacy keys below are migrated automatically if the
+# corresponding color_sdr_* keys are unset:
+# color_brightness = 0               # legacy: migrated to color_sdr_exposure
+# color_contrast = 100               # legacy: migrated to color_sdr_contrast
+# color_saturation = 100             # legacy: migrated to color_sdr_saturation
+# color_gamma = 1.0                  # legacy: migrated to color_sdr_gamma
 # color_preset = default
 # color_bypass = 0
 # color_curve = game                 # game, filmic, agx

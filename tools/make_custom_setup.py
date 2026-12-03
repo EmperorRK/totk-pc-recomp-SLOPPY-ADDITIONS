@@ -1,0 +1,329 @@
+"""Assemble a standalone custom TotK-Setup Windows folder and optional zip from a stock release base.
+
+    python tools\\make_custom_setup.py --base <stock TotK-Setup-0.5.1> --out D:\\TotK-Setup-0.5.1-Custom \\
+        --gen "D:\\TOTK RECOMP Custom\\build-cache\\work\\gen" --zip D:\\TotK-Setup-0.5.1-Custom-windows.zip
+
+Clones the immutable toolchain and binary dependencies read-only from --base (python/, llvm/, bin/,
+runtime/deps/, data/, licenses/, THIRD_PARTY_NOTICES.md, TotK-Setup.exe), builds both libtotkrt.a
+(x86-64-v3) and libtotkrt-v2.a (x86-64-v2) from the current repo's runtime/, syncs runtime headers,
+install-side sources, recomp/, tools/, installer/, totk.ini.example, stamps VERSION as
+<semver>-custom+<short_sha>, and runs check_content + clean-env bundle & GUI selftests.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_game  # noqa: E402
+import check_content  # noqa: E402
+import pgo  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Immutable toolchain/binary items cloned read-only from the stock --base setup folder.
+IMMUTABLE_DIRS = ('python', 'llvm', 'bin', 'data', 'licenses')
+IMMUTABLE_FILES = ('THIRD_PARTY_NOTICES.md', 'TotK-Setup.exe')
+
+# Repo scripts/data matching tools/make_release.py (all installer steps & runtime helpers).
+TOOLS_FILES = [
+    'build_game.py', 'build_shaders.py', 'button_icons.py', 'check_content.py', 'check_isa.py',
+    'extract.py', 'hostmem.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py',
+    'prepare_shaders.py', 'romfs_index.py', 'shader_census.py', 'shader_list.py',
+    'ultrawide_layout.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py',
+]
+TOOLS_DIRS = ['vendor/macnativegames', 'data']
+RUNTIME_SUFFIXES = {'.h', '.inc', '.ico'}
+PROBES = ['--probe-kernel', '--probe-vkexec', '--probe-nvn-tex', '--probe-shader']
+
+
+def copy_tree(src, dst, skip=lambda rel: False):
+    """Copy src into dst file by file (sorted), skipping entries where skip(posix_rel) is True."""
+    for p in sorted(src.rglob('*')):
+        rel = p.relative_to(src)
+        if p.is_dir() or skip(rel.as_posix()):
+            continue
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dst / rel)
+
+
+def clean_env(*path_dirs):
+    """Sanitized environment with only Windows system directories plus path_dirs on PATH."""
+    system = os.environ.get('SystemRoot', r'C:\Windows')
+    keep = ('SYSTEMROOT', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA',
+            'APPDATA', 'COMSPEC', 'PATHEXT', 'NUMBER_OF_PROCESSORS')
+    env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+    env['PATH'] = os.pathsep.join([*(str(Path(d)) for d in path_dirs), rf'{system}\System32', system])
+    return env
+
+
+def run(cmd, **kw):
+    print('+', ' '.join(str(c) for c in cmd), flush=True)
+    return subprocess.run([str(c) for c in cmd], check=True, **kw)
+
+
+def mib(n):
+    return f'{n / (1 << 20):.1f} MiB'
+
+
+def dir_size(p):
+    return sum(f.stat().st_size for f in Path(p).rglob('*') if f.is_file())
+
+
+def custom_version():
+    """Format '<VERSION>-custom+<short_sha>' so custom installs stay distinct from upstream."""
+    r = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--short', 'HEAD'],
+                       capture_output=True, text=True)
+    if r.returncode or not r.stdout.strip():
+        sys.exit('custom_version: git rev-parse failed')
+    base_ver = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    return f'{base_ver}-custom+{r.stdout.strip()}'
+
+
+# ---- assembly steps --------------------------------------------------------------------------------------------------
+
+def clone_base(base, out):
+    """Copy immutable toolchain, binary dependencies, data, and launcher read-only from --base."""
+    base = base.resolve()
+    out = out.resolve()
+    if out == base or base in out.parents or out in base.parents:
+        sys.exit(f'refusing to write --out ({out}) overlapping --base ({base})')
+    for d in IMMUTABLE_DIRS:
+        src = base / d
+        if not src.is_dir():
+            sys.exit(f'missing directory in --base: {src}')
+        copy_tree(src, out / d, lambda r: '__pycache__' in r)
+    deps_src = base / 'runtime' / 'deps'
+    if not deps_src.is_dir():
+        sys.exit(f'missing runtime/deps in --base: {deps_src}')
+    copy_tree(deps_src, out / 'runtime' / 'deps')
+    for f in IMMUTABLE_FILES:
+        src = base / f
+        if not src.is_file():
+            sys.exit(f'missing file in --base: {src}')
+        shutil.copy2(src, out / f)
+
+
+def check_pgo_headers(out):
+    """Verify the bundled PGO profiles' recorded runtime header digests match this repo."""
+    for rec_path in sorted((out / 'data').glob('pgo-*.json')):
+        record = json.loads(rec_path.read_text(encoding='utf-8'))
+        stale = pgo.stale_headers(record, ROOT)
+        if stale:
+            print(f'make_custom_setup: warning: {rec_path.name} stale headers: {", ".join(stale)}', file=sys.stderr)
+        else:
+            print(f'pgo check: {rec_path.name} headers compatible (0 stale)')
+
+
+def build_runtime(out, gen, work_dir, version_tag='v121'):
+    """Build libtotkrt.a (v3) and libtotkrt-v2.a (v2) with <out>'s llvm, then copy headers & INSTALL_SIDE C files."""
+    rt = out / 'runtime'
+    llvm = out / 'llvm'
+    py = out / 'python' / 'python.exe'
+    ninja = out / 'bin' / 'ninja.exe'
+    deps = rt / 'deps'
+    pgo_files = sorted((out / 'data').glob('pgo-*.profdata'))
+    pgo_arg = ['--pgo', pgo_files[-1]] if pgo_files else []
+    env = clean_env(out / 'python', llvm / 'bin', out / 'bin')
+
+    for cpu, lib_name in (('v3', 'libtotkrt.a'), ('v2', 'libtotkrt-v2.a')):
+        bdir = work_dir / f'rtlib-{cpu}'
+        bdir.mkdir(parents=True, exist_ok=True)
+        run([py, '-B', ROOT / 'tools' / 'build_game.py', '--make-runtime-lib',
+             '--toolchain', llvm, '--cpu', cpu, '--version', version_tag,
+             '--deps', deps, '--ninja', ninja, '--gen', gen, '--out', bdir, *pgo_arg],
+            env=env)
+        shutil.copy2(bdir / 'libtotkrt.a', rt / lib_name)
+
+    for p in sorted((ROOT / 'runtime').rglob('*')):
+        if p.is_file() and p.suffix in RUNTIME_SUFFIXES:
+            rel = p.relative_to(ROOT / 'runtime')
+            if rel.parts[0] == 'deps':
+                continue
+            (rt / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, rt / rel)
+    for name in sorted(build_game.INSTALL_SIDE):
+        shutil.copy2(ROOT / 'runtime' / name, rt / name)
+
+
+def sync_sources(out):
+    """Copy recomp/, tools/, installer/, totk.ini.example, and stamp custom VERSION."""
+    copy_tree(ROOT / 'recomp', out / 'recomp',
+              lambda r: not r.endswith(('.py', '.txt')) or '__pycache__' in r)
+    (out / 'tools').mkdir(exist_ok=True)
+    for f in TOOLS_FILES:
+        shutil.copy2(ROOT / 'tools' / f, out / 'tools' / f)
+    for d in TOOLS_DIRS:
+        copy_tree(ROOT / 'tools' / d, out / 'tools' / d,
+                  lambda r: '__pycache__' in r or r.endswith('.md'))
+    copy_tree(ROOT / 'installer', out / 'installer',
+              lambda r: '__pycache__' in r or r.startswith('launcher/'))
+    shutil.copy2(ROOT / 'totk.ini.example', out / 'totk.ini.example')
+    ver = custom_version()
+    (out / 'VERSION').write_text(ver + '\n', encoding='utf-8')
+    print(f'VERSION: {ver}')
+
+
+# ---- verification, prove & zip ---------------------------------------------------------------------------------------
+
+def check_folder(out):
+    """Strip any stray __pycache__ and run check_content over every file in the custom setup folder."""
+    for pc in list(out.rglob('__pycache__')):
+        if pc.is_dir():
+            shutil.rmtree(pc, ignore_errors=True)
+    bad = []
+    nfiles = 0
+    for p in sorted(out.rglob('*')):
+        if p.is_file():
+            nfiles += 1
+            bad += [f'{p.relative_to(out)}: {prob}' for prob in check_content.problems_for(p, allow_large=True)]
+    if bad:
+        sys.exit('game-derived content detected in custom setup folder:\n' + '\n'.join(bad))
+    print(f'check_content: {nfiles} files, 0 hits')
+
+
+def check_bundle(out, work_dir):
+    """Verify layout completeness (v3 & v2), installer host check, and GUI selftest using only <out>/python."""
+    env = clean_env(out / 'python')
+    py = out / 'python' / 'python.exe'
+    # 1. Verify installer.layout.release_layout missing() == [] for both v3 and v2
+    r = subprocess.run([str(py), '-B', '-c',
+                        'import sys; from pathlib import Path; import installer.layout as L; '
+                        'lay = L.release_layout(Path(".")); '
+                        'm3, m2 = lay.missing("v3"), lay.missing("v2"); '
+                        'print("layout:", lay.release, "missing_v3:", m3, "missing_v2:", m2); '
+                        'sys.exit(1 if (m3 or m2) else 0)'],
+                       cwd=out, env=env, capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        sys.exit(f'layout check failed:\n{r.stdout}\n{r.stderr}')
+    print(r.stdout.strip())
+
+    # 2. Run installer CLI check-only pass (must stop cleanly at missing game files)
+    chk = work_dir / 'bundle'
+    shutil.rmtree(chk, ignore_errors=True)
+    r = subprocess.run([str(py), '-B', '-m', 'installer', '--lang', 'en-US',
+                        '--dest', str(chk / 'install'), '--temp', str(chk / 'temp')],
+                       cwd=out, env=env, capture_output=True, text=True, timeout=600)
+    events = [json.loads(line) for line in r.stdout.splitlines() if line.startswith('{')]
+    errors = [e['id'] for e in events if e['type'] == 'error']
+    ver = (out / 'VERSION').read_text(encoding='utf-8').strip()
+    started = any(e['type'] == 'start' and e.get('release') == ver for e in events)
+    steps = [e['phase'] for e in events if e['type'] == 'progress']
+    if errors != ['check.inputs_needed'] or not started or 'inputs' not in steps:
+        sys.exit(f'bundle check failed: exit={r.returncode} errors={errors} started={started}\n'
+                 f'{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
+    print(f'bundle check: installer CLI host check passed (version {ver}, stopped at inputs_needed)')
+
+    # 3. Run installer GUI selftest across all screens & languages
+    r = subprocess.run([str(py), '-B', '-m', 'installer.gui', '--selftest'],
+                       cwd=out, env=env, capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        sys.exit(f'GUI selftest failed (exit={r.returncode}):\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
+    print('bundle check: GUI --selftest passed (all screens & languages)')
+
+
+def prove(out, gen, exefs, romfs, work_dir, cpu='v3', version_tag='v121'):
+    """Compile generated C and link totk.exe using ONLY <out>'s tools, then run all 4 runtime probes."""
+    out = out.resolve()
+    chk = (work_dir / f'prove-{cpu}').resolve()
+    chk.mkdir(parents=True, exist_ok=True)
+    env = clean_env(out / 'python', out / 'llvm' / 'bin', out / 'bin')
+    pgo_file = out / 'data' / f'pgo-{version_tag}.profdata'
+    rt_lib = out / 'runtime' / ('libtotkrt-v2.a' if cpu == 'v2' else 'libtotkrt.a')
+    t0 = time.time()
+    run([out / 'python' / 'python.exe', '-B', out / 'tools' / 'build_game.py',
+         '--toolchain', out / 'llvm', '--cpu', cpu,
+         '--deps', out / 'runtime' / 'deps', '--runtime', out / 'runtime',
+         '--runtime-lib', rt_lib, '--ninja', out / 'bin' / 'ninja.exe',
+         '--version', version_tag, '--gen', gen, '--out', chk,
+         '--exefs', exefs, '--romfs', romfs, '--profile', chk / 'profile',
+         *(['--pgo', pgo_file] if pgo_file.is_file() else [])],
+        env=env)
+    print(f'prove ({cpu}): compile+link done in {time.time() - t0:.1f} s ({mib((chk / "totk.exe").stat().st_size)})')
+    for dll in ('SDL3.dll', 'libopus-0.dll'):
+        shutil.copy2(out / 'bin' / dll, chk / dll)
+    failed = []
+    for probe in PROBES:
+        r = subprocess.run([str(chk / 'totk.exe'), probe], cwd=chk, env=clean_env(chk),
+                           capture_output=True, text=True, timeout=600)
+        tail = (r.stdout.strip().splitlines() or r.stderr.strip().splitlines() or [''])[-1]
+        print(f'prove ({cpu}) {probe}: exit {r.returncode}: {tail}')
+        if r.returncode:
+            failed.append(probe)
+    if failed:
+        sys.exit(f'prove ({cpu}) failed probes: {failed}')
+
+
+def sizes(out):
+    rows = [(p.name, dir_size(p) if p.is_dir() else p.stat().st_size) for p in sorted(out.iterdir())]
+    for name, n in rows:
+        print(f'  {name:26} {mib(n):>12}')
+    print(f'  {"total":26} {mib(sum(n for _, n in rows)):>12}')
+
+
+def write_zip(out, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for p in sorted(out.rglob('*')):
+            if p.is_file():
+                info = zipfile.ZipInfo((Path(out.name) / p.relative_to(out)).as_posix(), (1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                z.writestr(info, p.read_bytes(), compresslevel=6)
+    print(f'zip written: {path} ({mib(path.stat().st_size)})')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('--base', type=Path, help='read-only stock TotK-Setup-0.5.1 folder')
+    ap.add_argument('--out', type=Path, required=True, help='output custom TotK-Setup folder')
+    ap.add_argument('--gen', type=Path, required=True, help='generated C directory (read-only) for runtime-lib/prove')
+    ap.add_argument('--work', type=Path, default=ROOT / 'build' / 'custom-setup-work',
+                    help='temporary build/check directory (default: build/custom-setup-work)')
+    ap.add_argument('--version-tag', default='v121', help='game version tag matching --gen (default: v121)')
+    ap.add_argument('--zip', type=Path, help='optional output .zip archive path')
+    ap.add_argument('--prove-only', action='store_true', help='skip assembly and run --prove on existing --out')
+    ap.add_argument('--prove', choices=('none', 'v3', 'v2', 'both'), default='none',
+                    help='run clean-env compile+link+4-probe verification for v3, v2, or both')
+    ap.add_argument('--exefs', type=Path, help='ExeFS dir (required when --prove != none)')
+    ap.add_argument('--romfs', type=Path, help='RomFS dir (required when --prove != none)')
+    args = ap.parse_args()
+
+    out = args.out.resolve()
+    work = args.work.resolve()
+    work.mkdir(parents=True, exist_ok=True)
+
+    if not args.prove_only:
+        if not args.base:
+            sys.exit('--base is required unless --prove-only is passed')
+        if out.exists():
+            shutil.rmtree(out)
+        out.mkdir(parents=True)
+        clone_base(args.base, out)
+        check_pgo_headers(out)
+        sync_sources(out)
+        build_runtime(out, args.gen.resolve(), work, args.version_tag)
+        check_folder(out)
+        check_bundle(out, work)
+        sizes(out)
+        if args.zip:
+            write_zip(out, args.zip.resolve())
+
+    if args.prove != 'none':
+        if not args.exefs or not args.romfs:
+            sys.exit('--exefs and --romfs are required for --prove')
+        cpus = ('v3', 'v2') if args.prove == 'both' else (args.prove,)
+        for cpu in cpus:
+            prove(out, args.gen.resolve(), args.exefs.resolve(), args.romfs.resolve(),
+                  work, cpu=cpu, version_tag=args.version_tag)
+
+
+if __name__ == '__main__':
+    main()
+
+
