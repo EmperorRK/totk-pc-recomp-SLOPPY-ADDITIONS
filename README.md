@@ -7,6 +7,9 @@ hardware ray tracing, hardware MSAA and a GPU/CPU pipeline profiler. Every addit
 
 Base: TotK Recomp 0.5.1, game **1.2.1**, branch `custom/graphics-suite`. Not merged upstream.
 
+**Version 1.0** — the fork's own numbering, built on upstream 0.5.1. The ready-to-install Windows build is
+[v1.0 on the releases page](../../releases/tag/v1.0): `SLOPPY-ADDITIONS-v1.0-windows-x86_64.zip`.
+
 > [!IMPORTANT]
 > **No game files are included.** You need your own legally obtained copy of *Tears of the Kingdom*, dumped from your own console: the base game and the 1.1.0, 1.2.1 or 1.4.3 update. Instructions for obtaining those files will not be provided.
 >
