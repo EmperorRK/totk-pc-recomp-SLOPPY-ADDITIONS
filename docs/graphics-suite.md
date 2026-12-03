@@ -144,6 +144,46 @@ the HeapDef, so the range itself is the only lever there is.
 | Hardware MSAA | `msaa` `msaa_shading` `msaa_debug` |
 | Profiler | `perf_overlay` `profiler_view` |
 
+## Measured limits
+
+Numbers from the heap and ray-tracing work, so they do not have to be re-measured. All at 3840x2160, game 1.2.1, on an
+RTX 4090, with `TOTK_VK_VALIDATION=1`.
+
+**The heap budget.** The sun shadow map and the grass range are paid for out of the same heap growth, and the port holds
+the pair under `HEAP_GROWTH_MAX_KIB` (916480 KiB) — see [menu.md](menu.md). Measured by lifting the guard with
+`TOTK_HEAP_BUDGET=1400000` and trying sizes that are multiples of 8:
+
+| growth reported at boot | result |
+|---|---|
+| 913,714 KiB (shadow 1024, grass 200) | boots |
+| 916,786 KiB (shadow 1080 and 1088, grass 200) | boots |
+| 917,810 KiB (shadow 1104, grass 200) | FATAL, null read at `+0x30`, later at 7.3 GB commit |
+| 929,074 · 935,218 · 944,434 KiB | FATAL |
+
+So the wall lies between **916,786 and 917,810 KiB**, and the guard's 916,480 is deliberately just under it.
+
+**The grass ceiling at 4K.** With the game's own shadow map, `grass_range = 214` survives: grass map 133.75 m, the `草`
+heap grows 9,318 → 42,672 KiB, growth 916,042 KiB, 3,278 frames, 0 validation errors. Above that the boot fails; the
+guard trims a larger request and logs what it gave up.
+
+**Not covered by the guard.** `TOTK_TEX_HEAP_EXTRA_MB` is not in the growth figure. At 1536 the run reports
+910,642 KiB of growth while declaring a 2.03 GiB `TextureHeap`, and dies at `totk+0x43061f9` writing `0x448`,
+13.2 GB committed. That path has no guard yet.
+
+**Hardware ray tracing at a fixed pose.** Same save, same spawn, 10:35 AM, `continue-only` input script so the camera does
+not move, `--shot` at 12 s of world time (a `--shot` run needs an input script: the frame is taken when the *world* clock
+passes `--seconds`, so without one the game never leaves the loading screen). Mean luminance of the same frame:
+
+| `hwrt` | mean luma | meaning |
+|---|---|---|
+| off | 180.97 | — |
+| rtao | 177.79 | AO darkens, as it should |
+| shadows | 184.66 | RT shadows occlude **less** than the game's own |
+| both | 179.90 | — |
+
+The pose matched exactly (identical HUD and clock), so the differences are the RT terms. **RT shadows being brighter than
+the game's own is worth a look** before claiming the shadow work is an improvement: "crisper" should mean more occlusion,
+not less.
 ## Measured performance
 
 RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark.
