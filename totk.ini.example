@@ -351,6 +351,10 @@
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
+# A fixed map and grass_range below spend one heap between them, and about 916480 KiB of growth is the most the game
+# boots with at 3840x2160 (measured: it loads, then fails an allocation and dies on a null read with no message). The
+# shadow map is fitted first and the grass range takes what is left, so a pair that does not fit keeps the sharper
+# shadow and shortens the grass. A size that had to be cut is logged at start.
 # shadow_res = game
 
 # Shadow map resolution: the game's sun cascades are 960x960 (and its static shadow maps 1440 and 720) whatever the game
@@ -365,6 +369,9 @@
 # Higher keeps the grass in meadows further out instead of growing it in a short way in front of you, and draws more of
 # it; the grass map's textures grow with it, so its detail per metre stays the game's, and the grass heap grows by about
 # 9 MiB times (percent / 100)^2 - 1. Lower draws less grass. Read at start.
+# The grass heap is paid for out of the same budget as a fixed shadow map above, and the grass heap 草 declares no parent
+# heap to grow with it, so a percentage that does not fit beside the shadow map is lowered and logged rather than left to
+# fail at start.
 # grass_range = 100
 # Steady detail under load: 1 skips the game's setup for lowering model and texture detail when the frame rate drops,
 # as the emulator mod "Disable LOD Quality Reduction" does (set steady); 0 (the default) leaves it. Leave it off on weak

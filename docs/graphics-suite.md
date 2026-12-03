@@ -120,6 +120,15 @@ Every key is documented in [`totk.ini.example`](../totk.ini.example) and [settin
 them on the **Screen** and **Camera** tabs, and [menu.md](menu.md) lists what every tab holds, row by row. Grouped
 summary of what this fork adds:
 
+A fixed `shadow_res` and `grass_range` are paid for out of one heap budget. About **916480 KiB** of growth is the most
+game 1.2.1 boots with at 3840x2160: past it the game loads part way, an allocation comes back NULL, and it dies on a null
+read before a swapchain exists, with no message of its own. The shadow map is therefore fitted first and the grass range
+takes what is left beside it, so a pair that does not fit keeps the sharper shadow and shortens the grass rather than
+failing. Either cut is logged at start with the size that was asked for. The grass heap `草` declares no parent heap in
+the HeapDef, so the range itself is the only lever there is.
+
+| Group | Keys |
+
 | Group | Keys |
 |---|---|
 | Cel shading | `cel_shading` |
