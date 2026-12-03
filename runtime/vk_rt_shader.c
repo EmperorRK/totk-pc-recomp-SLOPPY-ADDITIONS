@@ -1,26 +1,36 @@
 // Phase 10B — reads a fragment shader's SPIR-V for the two things the alpha cutout needs: whether it can discard, and
 // which texture an input varying is sampled as. TotK's translator gives the stage one UniformConstant variable per
 // texture (Binding), one Input variable per varying (Location), reads inputs component by component through
-// OpAccessChain and rarely names anything, so the UV has to be recovered from the sample instructions themselves: for
-// every plain (non-Dref) texture sample, the coordinate operand is traced back through loads, component extracts,
-// vector shuffles, selects and arithmetic to the Input Location it came from. The location a majority of samples use
-// is the stage's UV, and the lowest texture binding sampled with it is the material texture the cutout tests.
+// OpAccessChain, and rarely names anything, so the UV has to be recovered from the sample instructions themselves: for
+// a plain (non-shadow) texture sample the coordinate operand is traced back through loads, component extracts, vector
+// shuffles, selects and arithmetic to the Input Location it came from.
 //
-// The scan reads the module the translator produced for the answers this draw uses (the pipeline's own GfxShader), so
-// it is exact for that stage: no heuristics over binding order beyond "the material texture is the lowest binding",
-// and no dependence on names. A module with no plain texture sample, or whose coordinates are projected/computed rather
-// than interpolated, yields uv_loc 0xff and has_tex 0 and keeps the old opaque behaviour.
+// The material texture is the lowest binding sampled as a float image — TotK's base-colour slot. If that texture's
+// coordinate is an interpolated varying, the draw can be cut out from the vertex stream; if it is computed in the
+// fragment stage (projected, scrolled, triplanar) there is nothing reliable to capture and the draw keeps the opaque
+// path rather than being cut with a wrong UV. A module whose fragment stage also carries OpKill or
+// OpDemoteToHelperInvocation is reported as alpha-tested even when no cutout texture was found, so the log can tell the
+// two cases apart.
+//
+// Index convention: s.def[id] is the instruction's first word. Operands of a result-bearing instruction begin at
+// index 3 (opcode, result type, result id, first operand); OpStore and OpDecorate have no result and their operands
+// begin at index 1.
 #include "vk_rt_shader.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #include "gfx.h"
+#include "host.h"
+#include "platform/platform.h"
 
 enum {
-    OP_TYPE_FLOAT = 22, OP_TYPE_VECTOR = 23, OP_TYPE_IMAGE = 25, OP_TYPE_SAMPLED_IMAGE = 27,
-    OP_TYPE_POINTER = 32, OP_CONSTANT = 43, OP_VARIABLE = 59, OP_LOAD = 61, OP_STORE = 62,
-    OP_ACCESS_CHAIN = 65, OP_IN_BOUNDS_ACCESS_CHAIN = 66, OP_VECTOR_SHUFFLE = 79, OP_COMPOSITE_CONSTRUCT = 80,
+    OP_TYPE_VOID = 19, OP_TYPE_BOOL = 20, OP_TYPE_INT = 21, OP_TYPE_FLOAT = 22, OP_TYPE_VECTOR = 23,
+    OP_TYPE_MATRIX = 24, OP_TYPE_IMAGE = 25, OP_TYPE_SAMPLER = 26, OP_TYPE_SAMPLED_IMAGE = 27,
+    OP_TYPE_ARRAY = 28, OP_TYPE_RUNTIME_ARRAY = 29, OP_TYPE_STRUCT = 30, OP_TYPE_OPAQUE = 31,
+    OP_TYPE_POINTER = 32, OP_TYPE_FUNCTION = 33,
+    OP_CONSTANT = 43, OP_VARIABLE = 59, OP_LOAD = 61, OP_STORE = 62, OP_ACCESS_CHAIN = 65,
+    OP_IN_BOUNDS_ACCESS_CHAIN = 66, OP_VECTOR_SHUFFLE = 79, OP_COMPOSITE_CONSTRUCT = 80,
     OP_COMPOSITE_EXTRACT = 81, OP_COMPOSITE_INSERT = 82, OP_COPY_OBJECT = 83, OP_SAMPLED_IMAGE = 86,
     OP_SAMPLE = 87, OP_SAMPLE_EXPLICIT = 88, OP_SAMPLE_DREF = 89, OP_SAMPLE_DREF_EXPLICIT = 90,
     OP_SAMPLE_PROJ = 91, OP_SAMPLE_PROJ_EXPLICIT = 92, OP_FETCH = 95, OP_GATHER = 96, OP_DREF_GATHER = 97,
@@ -41,7 +51,6 @@ typedef struct {
     uint32_t *var_bind;       // variable id -> Binding + 1
     uint32_t *const_u;        // constant id -> value
     uint8_t *is_const;
-    uint8_t *type_img_float;  // OpTypeImage id -> float, non-depth image
     uint32_t *mem_val;        // load result id -> value stored to its pointer before the load
     uint32_t *vis;            // resolver visit marks
     uint32_t vis_epoch;
@@ -61,17 +70,15 @@ static void res_merge(Res *d, Res s) {
     d->mask |= s.mask;
 }
 
-// Result-bearing opcodes this scan walks. Opcodes without a result (stores, branches, decorations) must not be
-// recorded, or the resolver would read one instruction's operands as another's result id.
+// Result-bearing opcodes that carry a result type and a result id (operands from index 3). Type declarations have the
+// result id first and are recorded separately.
 static int instr_result(uint32_t op) {
     switch (op) {
-    case OP_TYPE_FLOAT: case OP_TYPE_VECTOR: case OP_TYPE_IMAGE: case OP_TYPE_SAMPLED_IMAGE: case OP_TYPE_POINTER:
-    case 19: case 20: case 21: case 24: case 28: case 29: case 30: case 33: case 41: case 42: case OP_CONSTANT:
-    case 44: case 46: case OP_VARIABLE: case OP_LOAD: case OP_ACCESS_CHAIN: case OP_IN_BOUNDS_ACCESS_CHAIN:
-    case OP_VECTOR_SHUFFLE: case OP_COMPOSITE_CONSTRUCT: case OP_COMPOSITE_EXTRACT: case OP_COMPOSITE_INSERT:
-    case OP_COPY_OBJECT: case OP_SAMPLED_IMAGE: case OP_SAMPLE: case OP_SAMPLE_EXPLICIT: case OP_SAMPLE_DREF:
-    case OP_SAMPLE_DREF_EXPLICIT: case OP_SAMPLE_PROJ: case OP_SAMPLE_PROJ_EXPLICIT: case OP_FETCH: case OP_GATHER:
-    case OP_DREF_GATHER: case 98: case OP_SELECT:
+    case OP_CONSTANT: case 44: case 46: case OP_VARIABLE: case OP_LOAD: case OP_ACCESS_CHAIN:
+    case OP_IN_BOUNDS_ACCESS_CHAIN: case OP_VECTOR_SHUFFLE: case OP_COMPOSITE_CONSTRUCT: case OP_COMPOSITE_EXTRACT:
+    case OP_COMPOSITE_INSERT: case OP_COPY_OBJECT: case OP_SAMPLED_IMAGE: case OP_SAMPLE: case OP_SAMPLE_EXPLICIT:
+    case OP_SAMPLE_DREF: case OP_SAMPLE_DREF_EXPLICIT: case OP_SAMPLE_PROJ: case OP_SAMPLE_PROJ_EXPLICIT:
+    case OP_FETCH: case OP_GATHER: case OP_DREF_GATHER: case 98: case OP_SELECT:
     case 124: case 126: case 127: case 128: case 129: case 130: case 131: case 132: case 133: case 134: case 136:
     case 138: case 139: case 140: case 141: case 142: case 143: case 144: case 145: case 146: case 148:
     case 154: case 155: case 156: case 157: case 168: case 170: case 171: case 176: case 177: case 180: case 184:
@@ -81,8 +88,8 @@ static int instr_result(uint32_t op) {
     }
 }
 
-// A literal operand is an id for most instructions and a literal count/index for the composites; only constants are
-// looked up, so a literal that happens to name a constant id is a rare misfire, not a misread of the module.
+static int is_type_op(uint32_t op) { return op >= OP_TYPE_VOID && op <= OP_TYPE_FUNCTION; }
+
 static int const_u32(Scan *s, uint32_t id, uint32_t *v) {
     if (id >= s->bound || !s->is_const[id]) return 0;
     *v = s->const_u[id];
@@ -96,21 +103,20 @@ static int ptr_loc(Scan *s, uint32_t id, uint32_t *mask, int depth) {
         *mask = 0;
         return (int)s->var_loc[id] - 1;
     }
-    const uint32_t *in = s->def[id];
-    if (!in) return -1;
-    uint32_t op = in[0] & 0xffff, l = in[0] >> 16;
+    const uint32_t *ins = s->def[id];
+    if (!ins) return -1;
+    uint32_t op = ins[0] & 0xffff;
     if (op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN) {
-        if (l < 5) return -1;
-        int loc = ptr_loc(s, in[2], mask, depth + 1);   // a[0] type, a[1] result, a[2] base, a[3..] indices
+        int loc = ptr_loc(s, ins[3], mask, depth + 1);   // ins[3] = base
         if (loc < 0) return -1;
         uint32_t idx = 0;
-        if (const_u32(s, in[3], &idx)) {
+        if (const_u32(s, ins[4], &idx)) {               // ins[4] = first index
             if (idx < 4) *mask |= 1u << idx;
             else return -1;
         }
         return loc;
     }
-    if (op == OP_COPY_OBJECT && l >= 4) return ptr_loc(s, in[2], mask, depth + 1);
+    if (op == OP_COPY_OBJECT) return ptr_loc(s, ins[3], mask, depth + 1);
     return -1;
 }
 
@@ -123,52 +129,49 @@ static void value_loc(Scan *s, uint32_t id, Res *out, int depth) {
         value_loc(s, s->mem_val[id], &r, depth + 1);
         res_merge(out, r);
     }
-    const uint32_t *in = s->def[id];
-    if (!in) return;
-    uint32_t op = in[0] & 0xffff, l = in[0] >> 16;
+    const uint32_t *ins = s->def[id];
+    if (!ins) return;
+    uint32_t op = ins[0] & 0xffff, l = ins[0] >> 16;
     if (op == OP_LOAD) {
-        if (l < 4) return;
         uint32_t mask = 0;
-        int loc = ptr_loc(s, in[2], &mask, 0);
+        int loc = ptr_loc(s, ins[3], &mask, 0);
         if (loc >= 0) res_merge(out, (Res){loc, 0, mask});
         return;
     }
     if (op == OP_COMPOSITE_EXTRACT) {
-        if (l < 5) return;
         Res r = {-1, 0, 0};
-        value_loc(s, in[2], &r, depth + 1);
-        if (r.loc >= 0 && in[3] < 4) r.mask = 1u << in[3];   // the index is a literal
+        value_loc(s, ins[3], &r, depth + 1);
+        if (r.loc >= 0 && ins[4] < 4) r.mask = 1u << ins[4];   // ins[4] is a literal component
         res_merge(out, r);
         return;
     }
     if (op == OP_VECTOR_SHUFFLE) {
-        if (l < 6) return;
         Res r1 = {-1, 0, 0}, r2 = {-1, 0, 0};
-        value_loc(s, in[2], &r1, depth + 1);
-        value_loc(s, in[3], &r2, depth + 1);
+        value_loc(s, ins[3], &r1, depth + 1);
+        value_loc(s, ins[4], &r2, depth + 1);
         res_merge(out, r1), res_merge(out, r2);
         return;
     }
     if (op == OP_COMPOSITE_CONSTRUCT || op == OP_SAMPLED_IMAGE) {
-        for (uint32_t i = 2; i + 1 < l; i++) {   // constituents / the image operand, a[2..l-2]
+        for (uint32_t i = 3; i < l; i++) {   // constituents / the image operand
             Res r = {-1, 0, 0};
-            value_loc(s, in[i], &r, depth + 1);
+            value_loc(s, ins[i], &r, depth + 1);
             res_merge(out, r);
         }
         return;
     }
-    if (op == OP_SELECT) {   // a[2] is the condition; the two objects are a[3], a[4]
-        for (uint32_t i = 3; i <= 4 && i + 1 < l; i++) {
+    if (op == OP_SELECT) {   // ins[3] is the condition; the two objects are ins[4], ins[5]
+        for (uint32_t i = 4; i <= 5 && i < l; i++) {
             Res r = {-1, 0, 0};
-            value_loc(s, in[i], &r, depth + 1);
+            value_loc(s, ins[i], &r, depth + 1);
             res_merge(out, r);
         }
         return;
     }
-    // Arithmetic, conversions, Phi: a component set passes through. Constant operands resolve to nothing.
-    for (uint32_t i = 2; i + 1 < l; i++) {
+    // Arithmetic, conversions, Phi, copies: a component set passes through. Constant operands resolve to nothing.
+    for (uint32_t i = 3; i < l; i++) {
         Res r = {-1, 0, 0};
-        value_loc(s, in[i], &r, depth + 1);
+        value_loc(s, ins[i], &r, depth + 1);
         res_merge(out, r);
     }
 }
@@ -177,45 +180,57 @@ static void value_loc(Scan *s, uint32_t id, Res *out, int depth) {
 // OpSampledImage or a copy).
 static int sampled_binding(Scan *s, uint32_t id, int depth) {
     if (depth > 5 || id >= s->bound || !id) return -1;
-    const uint32_t *in = s->def[id];
-    if (!in) return -1;
-    uint32_t op = in[0] & 0xffff, l = in[0] >> 16;
+    const uint32_t *ins = s->def[id];
+    if (!ins) return -1;
+    uint32_t op = ins[0] & 0xffff;
     if (op == OP_LOAD) {
-        if (l < 4) return -1;
-        uint32_t p = in[2];
+        uint32_t p = ins[3];
         if (p < s->bound && s->var_kind[p] && s->var_kind[p] - 1 == SC_UNIFORM_CONSTANT && s->var_bind[p])
             return (int)s->var_bind[p] - 1;
         return -1;
     }
-    if (op == OP_SAMPLED_IMAGE || op == OP_COPY_OBJECT) {
-        if (l < 4) return -1;
-        return sampled_binding(s, in[2], depth + 1);
-    }
+    if (op == OP_SAMPLED_IMAGE || op == OP_COPY_OBJECT) return sampled_binding(s, ins[3], depth + 1);
     return -1;
+}
+
+// The image type id behind a sampled-image value: OpLoad -> pointer -> OpTypeSampledImage -> OpTypeImage.
+static uint32_t sampled_image_type(Scan *s, uint32_t id, int depth) {
+    if (depth > 5 || id >= s->bound || !id) return 0;
+    const uint32_t *ins = s->def[id];
+    if (!ins) return 0;
+    uint32_t op = ins[0] & 0xffff;
+    if (op == OP_LOAD) {
+        uint32_t v = ins[3];
+        if (v >= s->bound) return 0;
+        uint32_t pt = s->var_type[v];                     // the variable's pointer type id
+        if (!pt || pt >= s->bound) return 0;
+        const uint32_t *p = s->def[pt];
+        if (!p || (p[0] & 0xffff) != OP_TYPE_POINTER) return 0;
+        uint32_t si = p[3];                               // OpTypePointer: ins[3] = pointee type id
+        if (!si || si >= s->bound) return 0;
+        const uint32_t *t = s->def[si];
+        if (!t || (t[0] & 0xffff) != OP_TYPE_SAMPLED_IMAGE) return 0;
+        uint32_t it = t[2];                               // OpTypeSampledImage: [1] result, [2] image type
+        if (!it || it >= s->bound) return 0;
+        const uint32_t *im = s->def[it];
+        if (!im || (im[0] & 0xffff) != OP_TYPE_IMAGE) return 0;
+        return it;
+    }
+    if (op == OP_SAMPLED_IMAGE || op == OP_COPY_OBJECT) return sampled_image_type(s, ins[3], depth + 1);
+    return 0;
 }
 
 // 1 when the sampled image is a float, non-depth image: integer and shadow samplers are not material textures.
 static int sampled_is_float(Scan *s, uint32_t id, int depth) {
-    if (depth > 5 || id >= s->bound || !id) return 0;
-    const uint32_t *in = s->def[id];
-    if (!in) return 0;
-    uint32_t op = in[0] & 0xffff, l = in[0] >> 16;
-    if (op == OP_LOAD) {
-        if (l < 4) return 0;
-        uint32_t p = in[2];
-        if (p >= s->bound) return 0;
-        uint32_t ty = s->var_type[p];
-        if (!ty || ty >= s->bound) return 0;
-        const uint32_t *td = s->def[ty];
-        if (!td || (td[0] & 0xffff) != OP_TYPE_SAMPLED_IMAGE || (td[0] >> 16) < 3) return 0;
-        uint32_t it = td[1];
-        return it < s->bound && s->type_img_float[it];
-    }
-    if (op == OP_SAMPLED_IMAGE || op == OP_COPY_OBJECT) {
-        if (l < 4) return 0;
-        return sampled_is_float(s, in[2], depth + 1);
-    }
-    return 0;
+    uint32_t it = sampled_image_type(s, id, depth);
+    if (!it) return 0;
+    const uint32_t *im = s->def[it];
+    uint32_t sampled_type = im[2];                        // OpTypeImage: [2] sampled type, [3] dim, [4] depth
+    uint32_t depth_flag = im[4];
+    if (depth_flag != 0) return 0;
+    if (!sampled_type || sampled_type >= s->bound) return 0;
+    const uint32_t *st = s->def[sampled_type];
+    return st && (st[0] & 0xffff) == OP_TYPE_FLOAT;
 }
 
 void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
@@ -233,33 +248,30 @@ void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
     s.var_bind = rt_u32(bound);
     s.const_u = rt_u32(bound);
     s.is_const = rt_u8(bound);
-    s.type_img_float = rt_u8(bound);
     s.mem_val = rt_u32(bound);
     s.vis = rt_u32(bound);
     if (!s.def || !s.var_kind || !s.var_type || !s.var_loc || !s.var_bind || !s.const_u || !s.is_const ||
-        !s.type_img_float || !s.mem_val || !s.vis)
+        !s.mem_val || !s.vis)
         goto done;
 
-    // Pass 1: definitions, types, variables, decorations, constants.
+    // Pass 1: definitions, variables, decorations, constants.
     for (uint64_t i = 5; i < n;) {
         uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
         if (!l || i + l > n) break;
         const uint32_t *a = w + i + 1;
-        if (instr_result(op) && l >= 2 && a[1] < bound) s.def[a[1]] = w + i;
+        if (is_type_op(op)) {
+            if (a[0] < bound) s.def[a[0]] = w + i;        // type declarations: the result id is the first operand
+        } else if (instr_result(op) && a[1] < bound) {
+            s.def[a[1]] = w + i;
+        }
         switch (op) {
-        case OP_TYPE_IMAGE:   // a[0] result, a[1] sampled type, a[2] dim, a[3] depth, ...
-            if (l >= 9 && a[0] < bound && a[3] == 0) {
-                const uint32_t *st = a[1] < bound ? s.def[a[1]] : NULL;
-                if (st && (st[0] & 0xffff) == OP_TYPE_FLOAT) s.type_img_float[a[0]] = 1;
-            }
-            break;
         case OP_VARIABLE:
             if (l >= 4 && a[1] < bound) s.var_kind[a[1]] = (uint8_t)(a[2] + 1), s.var_type[a[1]] = a[0];
             break;
         case OP_CONSTANT:
             if (l >= 4 && a[1] < bound) s.const_u[a[1]] = a[2], s.is_const[a[1]] = 1;
             break;
-        case 71:   // OpDecorate: a[0] target, a[1] decoration, a[2] value
+        case 71:   // OpDecorate: a[0] target, a[1] decoration, a[2] value (no result)
             if (l >= 3 && a[0] < bound) {
                 if (a[1] == DEC_LOCATION && l >= 4) s.var_loc[a[0]] = a[2] + 1;
                 else if (a[1] == DEC_BINDING && l >= 4) s.var_bind[a[0]] = a[2] + 1;
@@ -270,7 +282,8 @@ void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
         i += l;
     }
 
-    // Pass 2 (ordered): the last store to each pointer, for the translator's load/store temporaries.
+    // Pass 2 (ordered): the last store to each pointer, for the translator's load/store temporaries. Stored values that
+    // are themselves loads of the same pointer are skipped so a load cannot shadow itself.
     {
         uint32_t *last = rt_u32(bound);
         if (!last) goto done;
@@ -286,9 +299,7 @@ void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
         free(last);
     }
 
-    // Pass 3: the material texture is the lowest binding sampled as a float image. Its coordinate must be an
-    // interpolated varying to be cut out from the vertex stream; when it is computed (projected, scrolled, triplanar)
-    // there is nothing reliable to capture, so the draw keeps the opaque path instead of cutting with a wrong UV.
+    // Pass 3: the material texture (lowest binding sampled as a float image) and its UV location.
     int mat_bind = -1, any_kill = 0;
     for (uint64_t i = 5; i < n;) {
         uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
@@ -333,7 +344,7 @@ void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
 done:
     free((void *)s.def);
     free(s.var_kind), free(s.var_type), free(s.var_loc), free(s.var_bind), free(s.const_u), free(s.is_const);
-    free(s.type_img_float), free(s.mem_val), free(s.vis);
+    free(s.mem_val), free(s.vis);
 }
 
 static struct { uint64_t scanned, kill, cuttable; } RTS;
@@ -344,34 +355,60 @@ void vk_rt_shader_stats(uint64_t *scanned, uint64_t *kill, uint64_t *cuttable) {
     if (cuttable) *cuttable = RTS.cuttable;
 }
 
-// (vs, fs) pointer memo: the pipeline cache keeps both shaders alive for the session.
-#define RT_INFO_SLOTS 1024u
-static struct {
+// (vs, fs) pointer memo: a hash table, since direct mapping thrashed over the thousands of G-buffer pipeline pairs.
+#define RT_INFO_SLOTS 8192u
+typedef struct {
     const GfxShader *vs, *fs;
     VkRtPipeInfo info;
-} I[RT_INFO_SLOTS];
+    uint8_t used;
+} RtInfoEnt;
+static RtInfoEnt I[RT_INFO_SLOTS];
+static PlatMutex rt_info_lock = PLAT_MUTEX_INIT;
 
 void vk_rt_shader_info(const GfxShader *vs, const GfxShader *fs, VkRtPipeInfo *out) {
     memset(out, 0, sizeof *out);
     out->uv_loc = 0xff, out->uv_off = 0xff, out->stride = 16;
     if (!fs) return;
-    uint32_t k = (uint32_t)((((uintptr_t)vs * 0x9E3779B97F4A7C15ull) ^ (uintptr_t)fs) >> 3) & (RT_INFO_SLOTS - 1);
-    if (I[k].vs == vs && I[k].fs == fs) { *out = I[k].info; return; }
+    uint64_t h = ((uintptr_t)vs * 0x9E3779B97F4A7C15ull) ^ ((uintptr_t)fs * 0xC2B2AE3D27D4EB4Full);
+    h ^= h >> 29, h *= 0xBF58476D1CE4E5B9ull, h ^= h >> 32;
+    plat_mutex_lock(&rt_info_lock);
+    uint32_t k = (uint32_t)h & (RT_INFO_SLOTS - 1);
+    for (uint32_t n = 0; n < 8; n++, k = (k + 1) & (RT_INFO_SLOTS - 1)) {
+        if (!I[k].used) {
+            uint64_t fw = 0;
+            const uint32_t *fc = gfx_shader_spirv(fs, &fw);
+            VkRtPipeInfo info;
+            vk_rt_shader_fs_scan(fc, fw, &info);
+            RTS.scanned++;
+            if (info.alpha) RTS.kill++;
+            // The XFB patch can only stream a varying the vertex stage actually writes; a location the pipeline's
+            // spirv_add_outputs invented holds undefined data and must not be used as a UV.
+            if (info.uv_loc < 32 && vs && (gfx_shader_outputs(vs, NULL) >> info.uv_loc & 1u)) {
+                info.stride = 32, info.uv_off = 16;
+            } else {
+                info.uv_loc = 0xff, info.uv_off = 0xff, info.stride = 16;
+            }
+            if (!info.alpha) info.has_tex = 0, info.tex_binding = 0;   // no discard: nothing to cut
+            if (info.has_tex) RTS.cuttable++;
+            I[k].vs = vs, I[k].fs = fs, I[k].info = info, I[k].used = 1;
+            *out = info;
+            plat_mutex_unlock(&rt_info_lock);
+            return;
+        }
+        if (I[k].vs == vs && I[k].fs == fs) {
+            *out = I[k].info;
+            plat_mutex_unlock(&rt_info_lock);
+            return;
+        }
+    }
+    // Table pressure: answer without caching rather than overwrite an entry another pair may share.
     uint64_t fw = 0;
     const uint32_t *fc = gfx_shader_spirv(fs, &fw);
     VkRtPipeInfo info;
     vk_rt_shader_fs_scan(fc, fw, &info);
-    RTS.scanned++;
-    if (info.alpha) RTS.kill++;
-    // The XFB patch can only stream a varying the vertex stage actually writes; a location the pipeline's
-    // spirv_add_outputs invented holds undefined data and must not be used as a UV.
-    if (info.uv_loc < 32 && vs && (gfx_shader_outputs(vs, NULL) >> info.uv_loc & 1u)) {
-        info.stride = 32, info.uv_off = 16;
-    } else {
-        info.uv_loc = 0xff, info.uv_off = 0xff, info.stride = 16;
-    }
-    if (!info.alpha) info.has_tex = 0, info.tex_binding = 0;   // no discard: nothing to cut
-    if (info.has_tex) RTS.cuttable++;
-    I[k].vs = vs, I[k].fs = fs, I[k].info = info;
+    if (info.uv_loc < 32 && vs && (gfx_shader_outputs(vs, NULL) >> info.uv_loc & 1u)) info.stride = 32, info.uv_off = 16;
+    else info.uv_loc = 0xff, info.uv_off = 0xff, info.stride = 16;
+    if (!info.alpha) info.has_tex = 0, info.tex_binding = 0;
+    plat_mutex_unlock(&rt_info_lock);
     *out = info;
 }
