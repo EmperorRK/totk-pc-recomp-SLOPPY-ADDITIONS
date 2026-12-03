@@ -158,6 +158,8 @@ static int grass_allowed = 400;
 
 // TOTK_HEAP_BUDGET=<KiB> replaces the measured ceiling, so the wall can be probed without a rebuild (a value below
 // the default clamps sooner, above it lets a pair through that would otherwise be cut). Diagnostic only.
+static uint64_t tex_cap_kib;   // 0: no cap. Set by decide(); TOTK_TEX_HEAP_EXTRA_MB is held under the budget.
+
 static uint64_t heap_budget_kib(void) {
     static uint64_t v;
     static int done;
@@ -329,6 +331,26 @@ static void decide(void) {
                    "%u KiB of heap growth that boots; the grass range is %d %%", asked_pct,
                    (unsigned long long)asked_grass, (unsigned)heap_budget_kib(), grass_allowed);
     }
+
+    // TextureHeap and its parent ゲームグラフィックス both grow by TOTK_TEX_HEAP_EXTRA_MB, so every megabyte costs two,
+    // and at 4K the boot has almost no room left for it: measured, 4 MB extra boots (texture 501248, parent 562432 KiB)
+    // and 16 MB does not (523264 / 587776). Held under the same budget as the rest, at two megabytes per megabyte.
+    {
+        unsigned asked_mb = (unsigned)cfg_int("TOTK_TEX_HEAP_EXTRA_MB");
+        uint64_t base = res_heap_extra_kib() + res_grass_heap_extra_kib();
+        uint64_t room = heap_budget_kib() > base ? heap_budget_kib() - base : 0;
+        uint64_t fit_kib = room / 2;
+        tex_cap_kib = 0;
+        if (asked_mb && fit_kib < (uint64_t)asked_mb * 1024) {
+            tex_cap_kib = fit_kib > 1024 ? (fit_kib / 1024) * 1024 : 0;   // whole MiB, as the setting is
+            if (tex_cap_kib > (uint64_t)asked_mb * 1024) tex_cap_kib = 0;
+        }
+        if (tex_cap_kib)
+            rt_log("resolution: TOTK_TEX_HEAP_EXTRA_MB=%u would grow TextureHeap and its parent by %llu KiB together, "
+                   "past the %u KiB of heap growth that boots; the texture heap grows by %llu KiB instead (about %llu MB)",
+                   asked_mb, (unsigned long long)((uint64_t)asked_mb * 2048), (unsigned)heap_budget_kib(),
+                   (unsigned long long)tex_cap_kib, (unsigned long long)(tex_cap_kib / 1024));
+    }
 }
 
 // Texture heap for a sun shadow map above the base size: the four layers of 2 bytes, three maps in flight (the engine
@@ -404,7 +426,9 @@ static uint64_t cfg_tex_heap_kib(void) {
 // The larger of TOTK_TEX_HEAP_EXTRA_MB and what an enabled mod's own HeapDef adds to the texture heap (mod_tex_heap_kib).
 static uint64_t tex_heap_extra_kib(void) {
     uint64_t c = cfg_tex_heap_kib(), m = mod_tex_heap_kib();
-    return c > m ? c : m;
+    uint64_t kib = c > m ? c : m;
+    if (tex_cap_kib && kib > tex_cap_kib) kib = tex_cap_kib;   // see decide()
+    return kib;
 }
 
 uint64_t res_tex_heap_extra_bytes(void) { return ((tex_heap_extra_kib() << 10) + 0x1fffff) & ~0x1fffffull; }
