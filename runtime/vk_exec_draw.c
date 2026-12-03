@@ -25,6 +25,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "input.h"
 #include "nvn_api.h"
 #include "nvn_hmap.h"
 #include "vk.h"
@@ -3465,15 +3466,29 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     if (!vs || (has_fs && !fs)) return 0;
     if (vk_dlaa_skip_draw(ex, fs)) return 0;   // the game's FXAA off, or its scaling replaced by DLSS (vk_dlaa.c)
     if (has_fs && fs) fs = vk_cel_select(fs);  // live cel-shading toggle (vk_cel.c)
+    int is_tm = 0;
     if (has_fs && fs) {
         vk_scene_audit_tonemap_draw(ex, fs);
-        if (!vk_hdr_wanted() && gfx_shader_is_tonemap(fs) && ex->pass_ncolor >= 1 && ex->color[0].img) {
-            if (!vk_color_is_alias(ex->color[0].image) && vk_color_alias_arm(ex->color[0].img)) {
-                vk_exec_pass_end(ex);
-                ex->rt_resolved = 0;
-                vk_exec_pass_begin(ex);
+        is_tm = gfx_shader_is_tonemap(fs);
+        if (is_tm && ex->pass_ncolor >= 1 && ex->color[0].img) {
+            vk_scene_mark_tonemap_done(ex->color[0].width, ex->color[0].height);
+            if (!vk_hdr_wanted()) {
+                if (!vk_color_is_alias(ex->color[0].image) && vk_color_alias_arm(ex->color[0].img)) {
+                    vk_exec_pass_end(ex);
+                    ex->rt_resolved = 0;
+                    vk_exec_pass_begin(ex);
+                }
+                if (vk_color_is_alias(ex->color[0].image)) ex->color_grade_pending = 1;
             }
-            if (vk_color_is_alias(ex->color[0].image)) ex->color_grade_pending = 1;
+        }
+    }
+    if (!is_tm && freecam_hide_hud_active()) {
+        uint32_t tm_w = 0, tm_h = 0;
+        if (vk_scene_after_tonemap(&tm_w, &tm_h) && ex->pass_ncolor == 1 && ex->color[0].image &&
+            ex->pass_w == tm_w && ex->pass_h == tm_h) {
+            int fs_copy = count <= 6 && !(ex->pipe.color.blend_en & 1) &&
+                          sc.extent.width * 2 >= ex->pass_w && sc.extent.height * 2 >= ex->pass_h;
+            if (!fs_copy) return 0;
         }
     }
     if (ex->pass_merged && merge_guard(ex, vs, fs)) {   // barrier_merge: the full barrier the merged Barrier skipped

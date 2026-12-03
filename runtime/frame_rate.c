@@ -52,6 +52,7 @@
 #include "cfg.h"
 #include "gfx.h"
 #include "host.h"
+#include "input.h"
 #include "layout.h"
 #include "platform/platform.h"
 
@@ -155,11 +156,34 @@ static void frame_limit_live(void) {
     else rt_log("frame rate: limit at the monitor's refresh rate (60 until the window measures it)");
 }
 
+static double slowmo_scale(void) {
+    static unsigned seen = ~0u;
+    static int pct = 100, always = 0;
+    unsigned v = cfg_version();
+    if (v != seen) {
+        seen = v;
+        pct = (int)lround(cfg_double("TOTK_FREECAM_TIME_SCALE"));
+        if (pct < 15) pct = 15;
+        if (pct > 200) pct = 200;
+        always = !strcmp(cfg_value("TOTK_FREECAM_TIME_SCOPE"), "always");
+    }
+    if (pct == 100) return 1.0;
+    if (!always && freecam_state() == FREECAM_OFF) return 1.0;
+    return pct / 100.0;
+}
+
 uint64_t frame_step_cap_ns(void) {
     frame_limit_live();
     double hz = limit_hz ? limit_hz : gfx_window_refresh_hz();
     if (hz < LIMIT_MIN_HZ) hz = 60;   // display rate unknown (no window yet)
     if (hz > LIMIT_MAX_HZ) hz = LIMIT_MAX_HZ;
+    double sm = slowmo_scale();
+    if (sm < 1.0) {
+        // Keep dt * sm >= STEP_MIN_S (1/240 s) so slow-mo stays safely above Havok's crash floor at high refresh rates.
+        double sm_hz = LIMIT_MAX_HZ * sm;
+        if (sm_hz < LIMIT_MIN_HZ) sm_hz = LIMIT_MIN_HZ;
+        if (hz > sm_hz) hz = sm_hz;
+    }
     // Frame generation (vk_backend.c present_pair) shows two pictures for each frame the game draws: the limit counts
     // the pictures shown and the game draws half, 30 at least (Savage Wind's framepace_period_ns, PR #1089). Only
     // while the last frame went out with a generated picture: a menu or a fade, which has none, keeps the whole limit.
@@ -214,6 +238,8 @@ static int player_pos(float xyz[3]) {
     }
     return 0;
 }
+
+int frame_step_player_pos(float xyz[3]) { return player_pos(xyz); }
 
 static void speed_report(uint64_t now, double step, int interval) {
     if (!win_t0) {
@@ -289,7 +315,10 @@ void frame_step_present(uint64_t display_ns, int interval) {
             double sum = 0;
             for (unsigned i = 0; i < sample_count; i++) sum += samples[i];
             step = sum / sample_count;
+            double sm = slowmo_scale();
+            if (sm != 1.0) step *= sm;
             if (step < STEP_MIN_S) step = STEP_MIN_S;
+            if (step > STEP_MAX_S) step = STEP_MAX_S;
             step_store((float)step);
         }
     }

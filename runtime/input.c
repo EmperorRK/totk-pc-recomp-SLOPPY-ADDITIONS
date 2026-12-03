@@ -785,6 +785,10 @@ static void wheel_route(uint64_t *bp, int32_t sl[2], int32_t sr[2]) {
     int32_t real = state > 0 ? ikb_wheel_take() : 0, notches = real + script_wheel;   // the script's under TOTK_INPUT=none too
     script_wheel = 0;
     if (menu_is_open()) notches = 0;
+    if (notches && freecam_state() == FREECAM_MOVE) {
+        freecam_wheel(notches);
+        return;
+    }
     if (real && notches) {
         __atomic_store_n(&g_kbm_last, 1, __ATOMIC_RELAXED);   // the pointer comes to a menu the wheel turns in
         rec_wheel(real);
@@ -940,8 +944,19 @@ static void freecam_gate(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
         float lt = trigger_unit(trigger_seen[0]), rt = trigger_unit(trigger_seen[1]);
         if (*b >> B_ZL & 1) lt = 1;
         if (*b >> B_ZR & 1) rt = 1;
+        float roll = 0.0f, fov = 0.0f;
+        if (*b >> B_LEFT & 1) roll -= 1.0f;
+        if (*b >> B_RIGHT & 1) roll += 1.0f;
+        if (*b >> B_UP & 1) fov -= 1.0f;
+        if (*b >> B_DOWN & 1) fov += 1.0f;
+        if (ikb_foreground()) {
+            if (ikb_down(KEY_Q)) roll -= 1.0f;
+            if (ikb_down(KEY_E)) roll += 1.0f;
+        }
+        if (roll < -1.0f) roll = -1.0f;
+        if (roll > 1.0f) roll = 1.0f;
         FreecamPad fp = {sl[0] / (float)STICK_MAX, sl[1] / (float)STICK_MAX, sr[0] / (float)STICK_MAX,
-                         sr[1] / (float)STICK_MAX, lt, rt};
+                         sr[1] / (float)STICK_MAX, lt, rt, roll, fov};
         freecam_pad(&fp);
         for (int k = 0; k < 2; k++) {
             int down = (int)(*b >> (k ? B_R : B_L) & 1);

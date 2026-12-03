@@ -30,6 +30,10 @@ void vk_scene_flush(VkExec *ex);
 // Classify current render pass (used by Hide HUD & Tier 2 XFB capture building blocks).
 VkScenePassKind vk_scene_classify_pass(const VkExec *ex);
 
+// Post-tonemap / HUD tracking (used by UltraCam Hide HUD).
+void vk_scene_mark_tonemap_done(uint32_t w, uint32_t h);
+int  vk_scene_after_tonemap(uint32_t *w, uint32_t *h);
+
 // Shared 5-level R32F Hi-Z depth pyramid built on demand from the G-buffer linear depth target.
 // Returns full-mip sampled view (levels 0..4) or VK_NULL_HANDLE if unavailable.
 VkImageView vk_scene_hiz_view(uint32_t *w, uint32_t *h, uint32_t *levels);

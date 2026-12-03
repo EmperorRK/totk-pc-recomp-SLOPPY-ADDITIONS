@@ -609,6 +609,27 @@
 # the keys of ZR and ZL go up and down, those of R and L change the speed, and the mouse turns. none turns it off.
 # Default: none.
 # freecam_key = f2
+# UltraCam-style Free Camera & Photo-Mode Bokeh DoF (Camera tab in F1 menu, live):
+# freecam_roll = 0                  # -180 to 180 deg Dutch angle (Q/E or D-pad L/R live)
+# freecam_fov = 0                   # 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live)
+# freecam_smooth = 35               # 0 to 95 % exponential smoothing / inertia
+# freecam_move_speed = 100          # 10 to 500 % flight speed multiplier
+# freecam_turn_speed = 100          # 10 to 300 % rotation speed multiplier
+# freecam_invert_y = 0              # 0 or 1
+# freecam_orbit = 0                 # 0 or 1 (orbit around Link / anchor)
+# freecam_hide_hud = off            # off, freecam, always (F1 menu stays visible)
+# freecam_time_scale = 100          # 15 to 200 % safe slow-mo (clamped >= 1/240 s for Havok safety)
+# freecam_time_scope = freecam      # freecam, always
+# freecam_path_duration = 10        # 2 to 120 s Catmull-Rom spline duration (freecam-paths/*.path)
+# freecam_path_loop = 0             # 0 or 1
+# freecam_path_ease = 1             # 0 or 1
+# dof_enable = off                  # off, freecam, always (pre-tonemap HDR Bokeh Depth of Field)
+# dof_focus_mode = auto             # auto (center auto-focus), manual
+# dof_focus_dist = 8                # 0.5 to 200 m
+# dof_aperture = 2.8                # 1.4 to 16.0 (f-stop)
+# dof_max_blur = 16                 # 4 to 32 px
+# dof_near_blur = 100               # 0 to 100 %
+# dof_bokeh_gain = 35               # 0 to 100 %
 # Write the input of this run to a file that replays as a script (docs/controls.md, "Scripted input"). Default: off.
 # input_record = input.txt
 # Remap buttons: the Controls tab of the settings menu (F1) writes these lines. One line per Switch button or stick

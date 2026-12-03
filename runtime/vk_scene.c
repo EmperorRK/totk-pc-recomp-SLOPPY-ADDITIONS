@@ -1,6 +1,7 @@
 // Shared per-frame scene tracker, Hi-Z depth pyramid, pass classifier, and Phase 1.0 audit logger.
 #include "vk_scene.h"
 #include "vk_color_grade.h"
+#include "vk_dof.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -31,15 +32,34 @@ static struct {
     VkExecTarget scene, albedo, normal, depth, sun;
     uint64_t c4;
     int pending;
+    int after_tonemap;
+    uint32_t tm_w, tm_h;
 
     // One-time Phase 1.0 audit flags
     int logged_gbuf, logged_light, logged_comp, logged_tm_draw, logged_shadow;
 } S;
 
 int vk_scene_needs_storage(void) {
-    // Contact shadows already sets storage in vk_texture.c; future milestones (GTAO, DoF, SSR/SSGI, HWRT)
-    // hook in here so full-res B10G11R11 scene colour targets receive VK_IMAGE_USAGE_STORAGE_BIT.
-    return 0;
+    // Always request STORAGE_BIT on full-res B10G11R11 scene targets (checked against format features
+    // in vk_texture.c) so live toggling of Photo-Mode DoF, GTAO, SSR/SSGI, and HWRT works without restart.
+    return 1;
+}
+
+static int vk_scene_any_fx_active(void) {
+    return vk_dof_wanted();
+}
+
+void vk_scene_mark_tonemap_done(uint32_t w, uint32_t h) {
+    S.tm_w = w;
+    S.tm_h = h;
+    __atomic_store_n(&S.after_tonemap, 1, __ATOMIC_RELEASE);
+}
+
+int vk_scene_after_tonemap(uint32_t *w, uint32_t *h) {
+    if (!__atomic_load_n(&S.after_tonemap, __ATOMIC_ACQUIRE)) return 0;
+    if (w) *w = S.tm_w;
+    if (h) *h = S.tm_h;
+    return 1;
 }
 
 static int init_hiz(VkCtx *c) {
@@ -219,6 +239,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
         if (b->addr && b->size == 0x940) S.c4 = b->addr;
         if (is_gbuffer(ex, &sc, &dp, &al, &nm)) {
             vk_color_alias_begin_frame();
+            __atomic_store_n(&S.after_tonemap, 0, __ATOMIC_RELEASE);
             S.pending = 0;
             S.scene = *sc;
             S.depth = *dp;
@@ -233,12 +254,20 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             return 0;
         }
         if (is_composite(ex)) {
-            S.pending = (S.c4 != 0 && vk_scene_needs_storage());
+            S.pending = (S.c4 != 0 && vk_scene_any_fx_active());
             return 0;
         }
     }
     if (!S.pending) return 0;
     S.pending = 0;
+    const float *u = (const float *)(uintptr_t)S.c4;
+    if (!u || !mem_guest_readable(S.c4, 0x940)) return 0;
+    float lx = -u[44 * 4 + 0], ly = -u[44 * 4 + 1], lz = -u[44 * 4 + 2];
+    float ll = sqrtf(lx * lx + ly * ly + lz * lz);
+    float px = u[7 * 4 + 0], py = u[8 * 4 + 1], zfar = u[14 * 4 + 1];
+    if (!(px > 0) || !(py > 0) || !(zfar > 1)) return 0;
+    if (!(ll > 1e-6f)) lx = 0, ly = 1, lz = 0, ll = 1;
+    float w = (float)S.scene.width, h = (float)S.scene.height;
     memset(j, 0, sizeof *j);
     j->kind = VK_JOB_SCENE_FX;
     j->scene = S.scene;
@@ -246,6 +275,9 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
     j->sun = S.sun;
     j->albedo = S.albedo;
     j->normal = S.normal;
+    j->pc[0] = px;      j->pc[1] = py;      j->pc[2] = zfar;   j->pc[3] = 0.0f;
+    j->pc[4] = lx / ll; j->pc[5] = ly / ll; j->pc[6] = lz / ll; j->pc[7] = 0.0f;
+    j->pc[8] = w;       j->pc[9] = h;       j->pc[10] = 1.0f / w; j->pc[11] = 1.0f / h;
     return 1;
 }
 
@@ -301,12 +333,14 @@ static void build_hiz(VkExec *ex, const VkExecTarget *depth) {
 void vk_scene_exec(VkExec *ex, const VkExecJob *j) {
     if (!j || j->kind != VK_JOB_SCENE_FX) return;
     vk_exec_barrier(ex);
-    build_hiz(ex, &j->depth);
     // Future milestones plug in cleanly right here in order:
-    //   1. Tier 2 HWRT Sun Shadows / RTAO (Milestone 6)
-    //   2. XeGTAO (Milestone 3)
-    //   3. Tier 1 Hi-Z SSR + SSGI (Milestone 5)
-    //   4. Photo-Mode Bokeh DoF (Milestone 2)
+    //   1. Shared Hi-Z depth pyramid (built when GTAO/SSRT/HWRT need it)
+    //   2. Tier 2 HWRT Sun Shadows / RTAO (Milestone 6)
+    //   3. XeGTAO (Milestone 3)
+    //   4. Tier 1 Hi-Z SSR + SSGI (Milestone 5)
+    //   5. Photo-Mode Bokeh DoF (Milestone 2)
+    (void)build_hiz;
+    vk_dof_exec(ex, j);
     vk_exec_draw_new_cb(ex);
 }
 
@@ -380,6 +414,7 @@ void vk_scene_audit_swapchain_formats(const VkSurfaceFormatKHR *fmts, uint32_t n
 }
 
 void vk_scene_release(void) {
+    vk_dof_release();
     VkCtx *c = vk_ctx();
     if (!c || !S.tried) return;
     free_hiz(c);

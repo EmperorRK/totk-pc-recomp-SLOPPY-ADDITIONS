@@ -99,17 +99,37 @@ int input_pad_read(uint64_t *buttons, int32_t *lx, int32_t *ly);
 // The gamepad layout in effect (PAD_LAYOUT_*, input_map.h; TOTK_PAD_LAYOUT, live); -1 without a gamepad. Any thread.
 int input_pad_layout(void);
 
-// Free camera (freecam.c). input.c steps it with TOTK_FREECAM_PAD and, while it moves, hands it the gamepad and gives
-// the game none: sticks -1..1 with up +y after the dead zone, triggers 0..1; each L or R press is one speed click.
-// Locked, the view stays and the game gets the input.
-typedef struct { float lx, ly, rx, ry, lt, rt; } FreecamPad;
+// Free camera (freecam.c, UltraCam-style suite). input.c steps it with TOTK_FREECAM_PAD / TOTK_FREECAM_KEY and,
+// while it moves, hands it sticks, triggers, D-pad/Q-E roll, D-pad/wheel FOV, L/R speed clicks, and mouse motion.
+typedef struct { float lx, ly, rx, ry, lt, rt, roll, fov; } FreecamPad;
 enum { FREECAM_OFF, FREECAM_MOVE, FREECAM_LOCK };
-int freecam_available(void);   // game 1.4.3 with the freecam patch set on
+typedef struct {
+    int state, started, orbit, path_keys, path_playing;
+    double pos[3], yaw_deg, pitch_deg, roll_deg, fov_deg, speed;
+    float path_t;
+} FreecamTelemetry;
+int freecam_available(void);   // game 1.2.1 or 1.4.3 with the freecam patch set on
 int freecam_state(void);       // FREECAM_*
 void freecam_cycle(void);      // off, move, lock, off; logs; input thread
+void freecam_set_state(int state);
 void freecam_pad(const FreecamPad *p);
 void freecam_speed_click(int faster);   // R (1) doubles the speed, L (0) halves it
 void freecam_mouse(double right_deg, double down_deg);   // a turn from the mouse, added at the next step
+void freecam_wheel(int notches);        // mouse wheel zooms live FOV while in FREECAM_MOVE
+void freecam_reset_pose(void);          // reset roll/FOV and snap back to game camera on next frame
+void freecam_reset_roll(void);          // zero Dutch roll angle
+int  freecam_hide_hud_active(void);     // 1 when game HUD draws after tonemap should be suppressed
+void freecam_get_telemetry(FreecamTelemetry *out);
+// Keyframe spline paths (freecam-paths/*.path, up to 64 keys)
+int  freecam_path_add_key(void);
+int  freecam_path_del_last(void);
+void freecam_path_clear(void);
+int  freecam_path_count(void);
+void freecam_path_play(int on);
+int  freecam_path_playing(void);
+int  freecam_path_save(const char *name);
+int  freecam_path_load(const char *name);
+int  freecam_path_list(char (*names)[64], int cap);
 // How far the open gamepad's left (pct[0]) and right (pct[1]) sticks are from the centre now, in percent of full
 // deflection, before the dead zone: the menu shows it on the dead zone rows, so a drifting stick's resting value can be
 // read off. 0 (and both 0) without a connected gamepad. Any thread.

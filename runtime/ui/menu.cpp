@@ -1057,7 +1057,104 @@ static void tab_color(float scale) {
 
 static void tab_camera(float scale) {
     opt_begin("##camera", scale);
+
+    // 1. Live Status & Controls
+    opt_group_text("Free Camera Status");
+    FreecamTelemetry tm = {};
+    freecam_get_telemetry(&tm);
+    static const char *const st_names[] = {"Off", "Free Fly", "Lock View"};
+    char st_val[96], st_sub[128];
+    snprintf(st_val, sizeof st_val, "%s%s", st_names[tm.state % 3], tm.orbit ? " (Orbit)" : "");
+    if (tm.started)
+        snprintf(st_sub, sizeof st_sub, "Pos (%.1f, %.1f, %.1f)  Y/P/R %.0f/%.0f/%.0f deg  FOV %.0f  %.1f m/s",
+                 tm.pos[0], tm.pos[1], tm.pos[2], tm.yaw_deg, tm.pitch_deg, tm.roll_deg, tm.fov_deg, tm.speed);
+    else
+        snprintf(st_sub, sizeof st_sub, "Controls: L-Stick move, R-Stick/Mouse look, ZL/ZR up/down, L/R speed, Q/E roll, Wheel FOV");
+    opt_text_row("##cam_status", "Camera state", st_val, st_sub,
+                 "Live Free Camera state and pose telemetry. Works on game 1.2.1 and 1.4.3.", false);
+    if (freecam_available()) {
+        if (opt_button("##cam_cycle", UI_MENU_CAM_MODE, UI_MENU_CAM_MODE_DESC)) freecam_cycle();
+        if (opt_button("##cam_reset_pose", UI_MENU_CAM_RESET_POSE, UI_MENU_CAM_RESET_POSE_DESC)) {
+            freecam_reset_pose();
+            cfg_set("TOTK_FREECAM_ROLL", "0");
+            cfg_set("TOTK_FREECAM_FOV", "0");
+        }
+    }
     rows_freecam();
+
+    // 2. Lens & Framing
+    opt_group_text("Lens & Framing");
+    opt_slider("TOTK_FREECAM_ROLL", UI_MENU_CAM_ROLL, -180, 180, UI_MENU_CAM_ROLL_DESC, 1, "%.0f deg");
+    if (opt_button("##cam_reset_roll", UI_MENU_CAM_RESET_ROLL, UI_MENU_CAM_RESET_ROLL_DESC)) {
+        freecam_reset_roll();
+        cfg_set("TOTK_FREECAM_ROLL", "0");
+    }
+    opt_slider("TOTK_FREECAM_FOV", UI_MENU_CAM_FOV, 0, 120, UI_MENU_CAM_FOV_DESC, 1, "%.0f deg");
+    static const UiTextId scopes[] = {UI_MENU_CAM_SCOPE_OFF, UI_MENU_CAM_SCOPE_FC, UI_MENU_CAM_SCOPE_ALWAYS};
+    opt_choice("TOTK_FREECAM_HIDE_HUD", UI_MENU_CAM_HIDE_HUD, scopes, 3, UI_MENU_CAM_HIDE_HUD_DESC);
+
+    // 3. Flight & Feel
+    opt_group_text("Flight & Feel");
+    opt_toggle("TOTK_FREECAM_ORBIT", UI_MENU_CAM_ORBIT, UI_MENU_CAM_ORBIT_DESC);
+    opt_slider("TOTK_FREECAM_SMOOTH", UI_MENU_CAM_SMOOTH, 0, 95, UI_MENU_CAM_SMOOTH_DESC, 5, "%.0f %%");
+    opt_slider("TOTK_FREECAM_MOVE_SPEED", UI_MENU_CAM_MOVE_SPD, 10, 500, UI_MENU_CAM_MOVE_SPD_DESC, 10, "%.0f %%");
+    opt_slider("TOTK_FREECAM_TURN_SPEED", UI_MENU_CAM_TURN_SPD, 10, 300, UI_MENU_CAM_TURN_SPD_DESC, 10, "%.0f %%");
+    opt_toggle("TOTK_FREECAM_INVERT_Y", UI_MENU_CAM_INVERT_Y, UI_MENU_CAM_INVERT_Y_DESC);
+
+    // 4. Time Scale (Safe Slow-Mo)
+    opt_group_text("Time Scale");
+    opt_slider("TOTK_FREECAM_TIME_SCALE", UI_MENU_CAM_TIME_SCALE, 15, 200, UI_MENU_CAM_TIME_SCALE_DESC, 5, "%.0f %%");
+    static const UiTextId tscopes[] = {UI_MENU_CAM_SCOPE_FC, UI_MENU_CAM_SCOPE_ALWAYS};
+    opt_choice("TOTK_FREECAM_TIME_SCOPE", UI_MENU_CAM_TIME_SCOPE, tscopes, 2, UI_MENU_CAM_TIME_SCOPE_DESC);
+
+    // 5. Keyframe Spline Paths (freecam-paths/*.path)
+    opt_group_text("Keyframe Spline Paths");
+    char pstat[96];
+    if (tm.path_playing)
+        snprintf(pstat, sizeof pstat, "Playing (%d keys, %.0f%%)", tm.path_keys, tm.path_t * 100.0f);
+    else
+        snprintf(pstat, sizeof pstat, "%d / 64 keyframes", tm.path_keys);
+    opt_text_row("##cam_path_stat", "Path status", pstat, "Place or save .path files in freecam-paths/",
+                 "Smooth Catmull-Rom spline camera path across recorded keyframes.", false);
+    if (opt_button("##cam_path_add", UI_MENU_CAM_PATH_ADD, UI_MENU_CAM_PATH_ADD_DESC)) freecam_path_add_key();
+    if (opt_button("##cam_path_del", UI_MENU_CAM_PATH_DEL, UI_MENU_CAM_PATH_DEL_DESC)) freecam_path_del_last();
+    if (opt_button("##cam_path_clr", UI_MENU_CAM_PATH_CLR, UI_MENU_CAM_PATH_CLR_DESC)) freecam_path_clear();
+    if (opt_button("##cam_path_play", UI_MENU_CAM_PATH_PLAY, UI_MENU_CAM_PATH_PLAY_DESC))
+        freecam_path_play(!tm.path_playing);
+    opt_slider("TOTK_FREECAM_PATH_DURATION", UI_MENU_CAM_PATH_DUR, 2, 120, UI_MENU_CAM_PATH_DUR_DESC, 1, "%.0f s");
+    opt_toggle("TOTK_FREECAM_PATH_LOOP", UI_MENU_CAM_PATH_LOOP, UI_MENU_CAM_PATH_LOOP_DESC);
+    opt_toggle("TOTK_FREECAM_PATH_EASE", UI_MENU_CAM_PATH_EASE, UI_MENU_CAM_PATH_EASE_DESC);
+    static int save_idx = 1;
+    char next_path[32];
+    snprintf(next_path, sizeof next_path, "path_%02d.path", save_idx);
+    if (opt_text_row("##cam_path_save", menu_text(UI_MENU_CAM_PATH_SAVE), next_path, nullptr,
+                     menu_text(UI_MENU_CAM_PATH_SAVE_DESC), true)) {
+        if (freecam_path_save(next_path) > 0 && save_idx < 99) save_idx++;
+    }
+    static char path_files[32][64];
+    static int path_count = -1, path_sel = 0;
+    if (path_count < 0) path_count = freecam_path_list(path_files, 32);
+    if (path_count > 0) {
+        if (path_sel >= path_count) path_sel = 0;
+        if (opt_text_row("##cam_path_load", "Load saved path", path_files[path_sel],
+                         "Click to load; refreshes list", "Loads a saved .path file from freecam-paths/.", true)) {
+            freecam_path_load(path_files[path_sel]);
+            path_count = freecam_path_list(path_files, 32);
+            if (path_count > 0) path_sel = (path_sel + 1) % path_count;
+        }
+    }
+
+    // 6. Photo-Mode Bokeh Depth of Field
+    opt_group_text("Photo-Mode Depth of Field");
+    opt_choice("TOTK_DOF_ENABLE", UI_MENU_DOF_ENABLE, scopes, 3, UI_MENU_DOF_ENABLE_DESC);
+    static const UiTextId dof_modes[] = {UI_MENU_DOF_AUTO, UI_MENU_DOF_MANUAL};
+    opt_choice("TOTK_DOF_FOCUS_MODE", UI_MENU_DOF_MODE, dof_modes, 2, UI_MENU_DOF_MODE_DESC);
+    opt_slider("TOTK_DOF_FOCUS_DIST", UI_MENU_DOF_DIST, 0.5f, 200.0f, UI_MENU_DOF_DIST_DESC, 0.5f, "%.1f m");
+    opt_slider("TOTK_DOF_APERTURE", UI_MENU_DOF_APERTURE, 1.4f, 16.0f, UI_MENU_DOF_APERTURE_DESC, 0.2f, "f/%.1f");
+    opt_slider("TOTK_DOF_MAX_BLUR", UI_MENU_DOF_BLUR, 4, 32, UI_MENU_DOF_BLUR_DESC, 1, "%.0f px");
+    opt_slider("TOTK_DOF_NEAR_BLUR", UI_MENU_DOF_NEAR, 0, 100, UI_MENU_DOF_NEAR_DESC, 5, "%.0f %%");
+    opt_slider("TOTK_DOF_BOKEH_GAIN", UI_MENU_DOF_BOKEH, 0, 100, UI_MENU_DOF_BOKEH_DESC, 5, "%.0f %%");
+
     opt_end();
     binds_after_page();
 }
