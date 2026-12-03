@@ -2013,13 +2013,12 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
 
     const ImGuiStyle &st = ImGui::GetStyle();
     float bottom = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
-    // The tabs are a rail down the right edge, stacked, so every one of the thirteen stays visible whatever the window
-    // width. It is drawn first and the cursor is put back afterwards, which keeps the rows and the description direct
-    // children of the window: behind another child level the D-pad reached the rail's buttons before the rows.
+    // The tabs are a rail down the left edge, stacked, so every one of the thirteen stays visible whatever the window
+    // width, and it comes before the rows in reading order. It is drawn first and the cursor moved past it afterwards,
+    // which keeps the rows and the description direct children of the window: behind another child level the D-pad
+    // reached the rail's buttons before the rows.
     const float rail_w = 150.0f * scale;
     const ImVec2 page_at = ImGui::GetCursorPos();
-    const float page_right = page_at.x + ImGui::GetContentRegionAvail().x;
-    ImGui::SetCursorPos(ImVec2(page_right - rail_w, page_at.y));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x, 2 * scale));
     // Four groups, so the rail is not one flat list of thirteen: a label sits above the first tab of each. The buttons
     // are sized from what is left above Continue and Quit, so the rail can never grow into them.
@@ -2032,11 +2031,11 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     int gi = 0;
     for (int k = 0; k < TAB_COUNT; k++) {
         if (gi < RAIL_GROUPS && k == kRailGroups[gi].tab) {
-            ImGui::SetCursorPosX(page_right - rail_w);
+            ImGui::SetCursorPosX(page_at.x);
             ImGui::TextDisabled("%s", kRailGroups[gi].label);
             gi++;
         }
-        ImGui::SetCursorPosX(page_right - rail_w);   // each button starts the rail column anew, on its own line
+        ImGui::SetCursorPosX(page_at.x);   // each button starts the rail column anew, on its own line
         const bool active = (k == g_tab);
         ImGui::PushStyleColor(ImGuiCol_Button, st.Colors[active ? ImGuiCol_TabSelected : ImGuiCol_Tab]);
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st.Colors[ImGuiCol_TabHovered]);
@@ -2050,8 +2049,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         ImGui::PopStyleColor(3);
     }
     ImGui::PopStyleVar();
-    ImGui::SetCursorPos(page_at);
-    opt_reserve_right(rail_w + st.ItemSpacing.x * 2.0f);
+    ImGui::SetCursorPos(ImVec2(page_at.x + rail_w + st.ItemSpacing.x * 3, page_at.y));   // the page starts past the rail
+    opt_reserve_right(0.0f);
     if (g_focus_page == g_tab) {
         opt_focus_first();
         g_focus_page = -1;

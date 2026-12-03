@@ -19,10 +19,11 @@ Rows carry a note under the title when it matters:
 
 ## The tabs
 
-Thirteen tabs, in this order. They are a rail down the right edge, stacked one per line, so every tab is visible at any
-window width — with thirteen of them across the top the bar either scrolled or pushed the last few out of sight. The
-window is therefore three columns: the rows of the current tab, the description of the focused row, and the rail. The
-port and game version is not on the title line; it is a row in General.
+Thirteen tabs, in this order, grouped Graphics, Camera, System and Extras. They are a rail down the left edge, stacked
+one per line, so every tab is visible at any window width — with thirteen of them across the top the bar either
+scrolled or pushed the last few out of sight. The window is therefore three columns: the rail, the rows of the current
+tab, and the description of the focused row, left to right. The port and game version is not on the title line; it is a
+row in General.
 
 | # | Tab | Rows | Holds |
 |---|---|---|---|
