@@ -2017,13 +2017,19 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     // width, and it comes before the rows in reading order. It is drawn first and the cursor moved past it afterwards,
     // which keeps the rows and the description direct children of the window: behind another child level the D-pad
     // reached the rail's buttons before the rows.
-    const float rail_w = 150.0f * scale;
+    // as wide as its longest tab name, so a longer translation (Russian's "Свободная камера") is not clipped, and no
+    // wider than a fifth of the window
+    float rail_w = 0.0f;
+    for (int k = 0; k < TAB_COUNT; k++)
+        rail_w = fmaxf(rail_w, ImGui::CalcTextSize(menu_text(kTabNames[k])).x);
+    rail_w = fminf(fmaxf(rail_w + ImGui::GetStyle().FramePadding.x * 2 + 10 * scale, 120 * scale), 250 * scale);
     const ImVec2 page_at = ImGui::GetCursorPos();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x, 2 * scale));
     // Four groups, so the rail is not one flat list of thirteen: a label sits above the first tab of each. The buttons
     // are sized from what is left above Continue and Quit, so the rail can never grow into them.
-    static const struct { int tab; const char *label; } kRailGroups[] = {
-        {TAB_SCREEN, "Graphics"}, {TAB_CAMERA, "Camera"}, {TAB_CONTROLS, "System"}, {TAB_AMIIBO, "Extras"}};
+    static const struct { int tab; UiTextId label; } kRailGroups[] = {
+        {TAB_SCREEN, UI_MENU_GROUP_GRAPHICS}, {TAB_CAMERA, UI_MENU_GROUP_CAMERA},
+        {TAB_CONTROLS, UI_MENU_GROUP_SYSTEM}, {TAB_AMIIBO, UI_MENU_GROUP_EXTRAS}};
     enum { RAIL_GROUPS = sizeof kRailGroups / sizeof *kRailGroups };
     const float rail_space = ImGui::GetContentRegionAvail().y - bottom - RAIL_GROUPS * ImGui::GetTextLineHeight() -
                              (TAB_COUNT - 1) * 2 * scale;
@@ -2032,7 +2038,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     for (int k = 0; k < TAB_COUNT; k++) {
         if (gi < RAIL_GROUPS && k == kRailGroups[gi].tab) {
             ImGui::SetCursorPosX(page_at.x);
-            ImGui::TextDisabled("%s", kRailGroups[gi].label);
+            ImGui::TextDisabled("%s", menu_text(kRailGroups[gi].label));
             gi++;
         }
         ImGui::SetCursorPosX(page_at.x);   // each button starts the rail column anew, on its own line

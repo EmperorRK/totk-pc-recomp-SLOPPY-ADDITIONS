@@ -19,6 +19,8 @@ typedef enum {
     UI_MENU_FIRST,
     UI_MENU_TITLE = UI_MENU_FIRST,
     UI_MENU_TAB_SCREEN, UI_MENU_TAB_LIGHTING, UI_MENU_TAB_AA, UI_MENU_TAB_COLOR, UI_MENU_TAB_CAMERA,
+    // the four groups the tab rail is divided into
+    UI_MENU_GROUP_GRAPHICS, UI_MENU_GROUP_CAMERA, UI_MENU_GROUP_SYSTEM, UI_MENU_GROUP_EXTRAS,
     UI_MENU_TAB_FREECAM, UI_MENU_TAB_CONTROLS, UI_MENU_TAB_SOUND, UI_MENU_TAB_GENERAL, UI_MENU_TAB_AMIIBO,
     UI_MENU_TAB_MODS, UI_MENU_TAB_ADVANCED,   // UI_MENU_TAB_CHEATS is declared with the cheats texts below
     // The Game and Menu tabs became General; their names stay defined because all twelve language tables carry them.
