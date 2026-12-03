@@ -183,21 +183,23 @@ passes `--seconds`, so without one the game never leaves the loading screen). Me
 
 The pose matched exactly (identical HUD and clock), so the differences are the RT terms.
 
-**The RT pass changes the image even when it does nothing.** With `TOTK_HWRT_STRENGTH=0` — `sh_k` and `ao_s` both
-exactly 1, so no shadow and no AO is applied — the picture still moves by **−1.09 luma** (off 182.99, RT 181.90). So a
-load/store round trip through the `r11f_g11f_b10f` scene image costs about a luma point on its own, and every A/B has
-to subtract that before reading anything into the deltas:
+**Compare within one configuration, not across runs.** Two runs of the same save and script still differ in the in-game
+time and therefore the light: an early pair suggested RT shadows *brightened* the frame (184.66 against 180.97), and that
+turned out to be the comparison, not the shadows. Holding the mode and varying only the strength gives the real figure:
 
-| mode | vs off | vs the zero-strength baseline |
-|---|---|---|
-| rtao | −3.18 | **−2.09** (darker, the right direction) |
-| shadows | +3.69 | **+4.78 (brighter)** |
-| both | −1.07 | +0.02 |
+| capture | mean luma |
+|---|---|
+| `hwrt=off` | 182.99 |
+| `hwrt=both`, strength 0 | 181.90 |
+| `hwrt=shadows`, strength 0 | 183.80 |
+| `hwrt=shadows`, strength 100 | **156.76** |
 
-RT sun shadows brightening by ~4.8 luma is the open question. The composite cannot do it — `out_col *= sh_k` with
-`sh_k <= 1` and `out_col *= multi_bounce_ao(...)` only ever darken, so whatever brightens the frame with `mode & 2`
-set is *not* the shadow term. Next place to look: what else the RT-on path changes for that mode (a disabled game shadow
-pass, or the half-res denoise writing every full-res pixel), before the shadow result is claimed as an improvement.
+So the shadow term darkens, as `out_col *= sh_k` with `sh_k <= 1` must — by **27 luma (−14.7 %)** at the default
+strength. That is a very strong shadow term rather than a wrong-signed one; the tuning question is the opposite of what it
+first looked like, and `TOTK_HWRT_STRENGTH` is the knob.
+
+The zero-strength rows show the RT pass perturbs the picture slightly even when it does nothing (0 to −1.1 luma, a
+load/store round trip through the `r11f_g11f_b10f` scene image), so small deltas under ~1 luma are not meaningful.
 ## Measured performance
 
 RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark.
