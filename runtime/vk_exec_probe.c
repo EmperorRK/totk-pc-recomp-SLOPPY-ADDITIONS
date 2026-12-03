@@ -1051,6 +1051,7 @@ static int test_empty_pool(const GfxBackend *b, uint8_t *guest) {
 
 int probe_vkexec(void) {
     vk_hdr_off();   // the present checks read 8-bit swapchain pixels
+    plat_setenv("TOTK_COLOR_OUTPUT_DEPTH", "8bit");
     layouts_equal = 0;
     main_tid = plat_thread_id();
     const GfxBackend *b = &gfx_vulkan_backend;

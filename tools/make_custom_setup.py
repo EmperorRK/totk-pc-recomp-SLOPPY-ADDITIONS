@@ -245,8 +245,9 @@ def prove(out, gen, exefs, romfs, work_dir, cpu='v3', version_tag='v121'):
          *(['--pgo', pgo_file] if pgo_file.is_file() else [])],
         env=env)
     print(f'prove ({cpu}): compile+link done in {time.time() - t0:.1f} s ({mib((chk / "totk.exe").stat().st_size)})')
-    for dll in ('SDL3.dll', 'libopus-0.dll'):
-        shutil.copy2(out / 'bin' / dll, chk / dll)
+    for f in ('SDL3.dll', 'libopus-0.dll', 'totk_xlate.exe', 'totk_xlate.id'):
+        if (out / 'bin' / f).is_file():
+            shutil.copy2(out / 'bin' / f, chk / f)
     failed = []
     for probe in PROBES:
         r = subprocess.run([str(chk / 'totk.exe'), probe], cwd=chk, env=clean_env(chk),
