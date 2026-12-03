@@ -39,7 +39,7 @@ row in General.
 | 10 | **Advanced** | 35 | scheduling, shaders, textures, render fixes, Vulkan, diagnostics |
 | 11 | **Amiibo** | page | the amiibo browser and scanning |
 | 12 | **Mods** | list | the installed mod list and the rebuild |
-| 13 | **Cheats** | list | the cheats from enabled mods |
+| 13 | **Cheats** | list | the port's own switches, then the cheats from enabled mods |
 
 ## Screen
 
@@ -154,8 +154,10 @@ in six sections**, the best-organised tab in the menu:
 ## Amiibo, Mods, Cheats
 
 **Amiibo** is a page rather than a settings tab (`runtime/ui/amiibo_page.cpp`); its files live in `amiibo/`. **Mods** is
-the installed list with *Rebuild the game now* and *Open mods folder* ([mods.md](mods.md)). **Cheats** lists the cheats
-in enabled mods with a rebuild prompt when a code cheat needs the game re-lifted ([cheats.md](cheats.md)).
+the installed list with *Rebuild the game now* and *Open mods folder* ([mods.md](mods.md)). **Cheats** opens with the
+port's own switches — one code patch set each, greyed out when this game version's build has no sites for it
+([cheats-native.md](cheats-native.md)) — then lists the cheats in enabled mods with a rebuild prompt when a code cheat
+needs the game re-lifted ([cheats.md](cheats.md)).
 
 ## What is left to improve
 

@@ -2,6 +2,26 @@
 
 The port reads Atmosphère cheat files, the format Switch homebrew and the emulators use. It ships no cheat files: a cheat file goes into a mod in the `mods` folder next to `totk.exe`, like any other mod ([mods.md](mods.md)). Open the menu (F1) and switch the cheats on the Cheats tab. The switches are saved under `[cheats]` in `totk.ini`.
 
+The port also has **native cheats** of its own — switches built into it, no mod and no file needed. They are the top of
+the Cheats tab and their settings are `cheat_<name>` lines in `[cheats]`, next to the mods' `cheat_<hash>` ones; the list,
+the mechanism of each and the game versions that carry them are in [cheats-native.md](cheats-native.md). A native switch
+is a code patch set, so it takes effect while the game runs and leaves no memory write behind; a game version whose build
+has no sites for one shows it greyed out.
+
+## Native cheats
+
+Every native switch replaces the game's own instruction at a fixed offset for as long as it is on (`rt_patch_on[set]` at
+the site in the generated C), which is why it needs no rebuild and no restart:
+
+| Switch | `totk.ini` key | 1.2.1 site |
+|---|---|---|
+| Infinite arrows | `cheat_arrows` | `main+0x15D66C0` |
+
+[cheats-native.md](cheats-native.md) is the full classification of the 1.2.1 cheat file this tranche comes from: what each
+entry does, whether it is a code site, an inlined cave, a frame write, a key switch or not implementable, and the main
+offset it runs at.
+
+
 ## Adding a cheat file
 
 1. Find the cheat file for your update. Cheat sites and collections name it after the first 8 bytes of the game's build id:

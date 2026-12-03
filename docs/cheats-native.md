@@ -8,8 +8,9 @@ start of the port's own cheats: a fixed, reviewed set of switches, each with its
 the Cheats tab and its own description, built into the game instead of read from a mod.
 
 The first tranche is nine switches: infinite durability, arrows, Zonai devices, food and free shopping, then invincible,
-infinite health, stamina and battery. Eight of the nine are implemented here; [Invincible](#not-implemented-and-why) is
-not, and the reason is in that section rather than hidden on a row that does nothing.
+infinite health, stamina and battery. They land one commit each, so the commits are the record of which are in;
+[Invincible](#not-implemented-and-why) is the one this fork's site mechanism cannot express, and the reason is in that
+section rather than hidden on a row that does nothing.
 
 **Game version: 1.2.1 only.** The sites below are main offsets in 1.2.1, and the 1.1.0 and 1.4.3 patch tables carry no
 `native_*` sets yet, so on those versions every native switch is greyed out with "not in this build". The entries were
@@ -209,10 +210,13 @@ The switch row can be clicked, and a scripted run can do the same without input 
 ([settings.md](settings.md#automated-tests-and-test-hooks)):
 
 ```
-totk.exe --seconds 30            TOTK_INPUT_SCRIPT=continue-only.txt
-   TOTK_MENU_TEST_SET="900:cheat_arrows=1;1200:cheat_arrows=0"
+totk.exe --seconds 60            TOTK_INPUT_SCRIPT=continue-only.txt
+   TOTK_MENU_TEST_SET="4500:cheat_arrows=1;6500:cheat_arrows=0"
 ```
 
 `TOTK_MENU_TEST_SET` calls `cfg_set` on the key at that presented frame, and the runtime logs the change the same way
-the menu does. A run that goes `on` and then `off` with the game still presenting frames is the gate for every switch
-here; the log lines above are what to look for, plus `0 validation errors` when `TOTK_VK_VALIDATION=1` is set.
+the menu does. The frames have to be past the loading screen: the world clock starts around presented frame 3000 to 3400
+on the test install (the log's `frame step: world clock starts at present …` line says where), so a frame before that
+toggles a switch the game is not running yet. A run that goes `on` and then `off` with the game still presenting frames
+is the gate for every switch here; the log lines above are what to look for, plus `validation errors 0` in the
+`boot: frames … presented` line at the end of a `TOTK_VK_VALIDATION=1` run.

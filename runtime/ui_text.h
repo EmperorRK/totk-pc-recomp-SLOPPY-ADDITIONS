@@ -390,6 +390,11 @@ typedef enum {
     UI_MENU_CHEAT_CODE_DESC, UI_MENU_CHEAT_KEY_DESC /* "%s": the buttons */, UI_MENU_CHEAT_DATA_DESC,
     UI_MENU_CHEAT_MASTER, UI_MENU_CHEAT_MASTER_DESC, UI_MENU_CHEAT_RESTORE, UI_MENU_CHEAT_RESTORE_DESC,
     UI_MENU_CHEAT_REBUILD, UI_MENU_CHEAT_REBUILD_DESC, UI_MENU_CHEAT_UNSUPPORTED, UI_MENU_CHEAT_UNSUPPORTED_DESC,
+    // The port's own switches at the top of the Cheats tab (native_cheats.c, docs/cheats-native.md): the heading, the
+    // note of a switch this game version's build has no site for, then a label and a description per switch in
+    // native_cheats.h's order. A description names the mechanism and the main offset its set replaces.
+    UI_MENU_NATIVE_GROUP, UI_MENU_NATIVE_UNAVAILABLE, UI_MENU_NATIVE_UNAVAILABLE_DESC,
+    UI_MENU_NATIVE_ARROWS, UI_MENU_NATIVE_ARROWS_DESC,
     // The loading window (loadwin_win.c): its stages, the failure, the counts and times under the bar ("%s of %s"
     // with grouped numbers, "%d" seconds or minutes, "%d:%02d" elapsed), its buttons and the digit group separator
     UI_LW_STAGE_START, UI_LW_STAGE_GPU, UI_LW_STAGE_FILES, UI_LW_STAGE_SHADERS, UI_LW_STAGE_PIPELINES, UI_LW_STAGE_GAME,

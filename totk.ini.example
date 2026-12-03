@@ -766,9 +766,15 @@
 # gameplay_item_sensitivity = 1
 
 [cheats]
+# The port's own switches (docs/cheats-native.md). Each one is a code patch set: while it is on, the game runs the
+# replacement instruction at a fixed offset of its own code, so the switch takes effect at once and needs no rebuild.
+# The Cheats tab of the menu shows the same switches; a game version whose build has no sites for one greys it out.
+# Default: every cheat off.
+# Infinite arrows: an arrow use takes no arrow from the inventory (1.2.1 main+0x15D66C0).
+# cheat_arrows = 0
+#
 # One line per cheat of the mods' cheat files, mods\<mod>\cheats\<build id>.txt (docs/cheats.md); the Cheats tab of
 # the menu writes them. cheat_<hash> = 1 switches a cheat on, the hash being FNV-1a 32 of "<mod folder>/<cheat name>".
-# Default: every cheat off.
 # cheat_0123abcd = 1
 
 [diagnostics]

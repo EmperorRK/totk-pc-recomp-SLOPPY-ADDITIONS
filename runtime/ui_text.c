@@ -831,6 +831,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "list.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u of its code patch sites are overridden by %s, which is higher in the list.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "It overrides %u code patch sites of %s, which is lower in the list.",
+    [UI_MENU_NATIVE_GROUP] = "Native cheats",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "not in this build",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "This game version's build carries no code site for this switch, so it cannot be turned on.",
+    [UI_MENU_NATIVE_ARROWS] = "Infinite arrows",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "The game's arrow code at main+0x15D66C0 is asked to take 0 arrows while this is on. Changes the game's code and switches at once.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -1522,6 +1527,11 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "%u байт его изменений данных игры заменяют изменения мода %s, он ниже в списке.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u мест его патчей кода перекрыты модом %s, он выше в списке.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Он перекрывает %u мест патчей кода мода %s, он ниже в списке.",
+    [UI_MENU_NATIVE_GROUP] = "Встроенные читы",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "нет в этой сборке",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "В сборке этой версии игры нет участка кода для этого переключателя, поэтому включить его нельзя.",
+    [UI_MENU_NATIVE_ARROWS] = "Бесконечные стрелы",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Код игры для стрел по адресу main+0x15D66C0 получает запрос не тратить стрелы, пока это включено. Меняет код игры и включается сразу.",
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
@@ -2251,6 +2261,11 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u pontos dos seus patches de código são sobrepostos por %s, que está acima na "
                                      "lista.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Ele sobrepõe %u pontos dos patches de código de %s, que está abaixo na lista.",
+    [UI_MENU_NATIVE_GROUP] = "Cheats nativos",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "não está nesta compilação",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "A compilação desta versão do jogo não tem nenhum ponto de código para este botão, então ele não pode ser ligado.",
+    [UI_MENU_NATIVE_ARROWS] = "Flechas infinitas",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "O código de flechas do jogo, em main+0x15D66C0, não gasta flechas enquanto isto está ligado. Muda o código do jogo e vale na hora.",
 };
 
 // Simplified Chinese: this row covers the software keyboard and the whole menu, so the menu and the overlay read Chinese
@@ -3027,6 +3042,11 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "它对游戏数据的修改中有 %u 字节取代了列表中更靠下的 %s 的修改。",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "它有 %u 处代码补丁位置被列表中更靠上的 %s 覆盖。",
     [UI_MENU_MODS_OVERRIDES_CODE] = "它覆盖了 %u 处代码补丁位置，这些位置原属于列表中更靠下的 %s。",
+    [UI_MENU_NATIVE_GROUP] = "内置作弊",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "此版本中没有",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "此游戏版本的构建中没有这个开关对应的代码位置，因此无法开启。",
+    [UI_MENU_NATIVE_ARROWS] = "无限箭",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "开启时，main+0x15D66C0 处的射箭代码不会消耗箭。修改游戏代码，立即生效。",
 };
 
 // German
@@ -3942,6 +3962,11 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u seiner Codepatch-Stellen werden von %s überschrieben, das weiter oben in der "
                                      "Liste steht.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Er überschreibt %u Codepatch-Stellen von %s, das weiter unten in der Liste steht.",
+    [UI_MENU_NATIVE_GROUP] = "Eigene Cheats",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "in diesem Build nicht enthalten",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "Der Build dieser Spielversion enthält keine Codestelle für diesen Schalter; er lässt sich daher nicht einschalten.",
+    [UI_MENU_NATIVE_ARROWS] = "Unbegrenzte Pfeile",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Der Pfeil-Code des Spiels bei main+0x15D66C0 verbraucht keine Pfeile, solange dies an ist. Ändert den Code des Spiels und schaltet sofort.",
 };
 
 // French
@@ -4880,6 +4905,11 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                      "placé plus haut dans la liste.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Il remplace %u emplacements de correctifs de code de %s, placé plus bas dans la "
                                     "liste.",
+    [UI_MENU_NATIVE_GROUP] = "Cheats intégrés",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "absent de cette version",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La version compilée de cette version du jeu ne contient aucun site de code pour ce réglage : il ne peut pas être activé.",
+    [UI_MENU_NATIVE_ARROWS] = "Flèches infinies",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Le code des flèches du jeu, à main+0x15D66C0, ne consomme aucune flèche tant que ceci est actif. Modifie le code du jeu et s'applique aussitôt.",
 };
 
 // Spanish
@@ -5801,6 +5831,11 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u de sus puntos de parche de código quedan anulados por %s, que está más "
                                      "arriba en la lista.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Anula %u puntos de parche de código de %s, que está más abajo en la lista.",
+    [UI_MENU_NATIVE_GROUP] = "Trucos integrados",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "no está en esta compilación",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La compilación de esta versión del juego no incluye ningún punto de código para este control, así que no se puede activar.",
+    [UI_MENU_NATIVE_ARROWS] = "Flechas infinitas",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "El código de flechas del juego, en main+0x15D66C0, no gasta flechas mientras esto está activo. Cambia el código del juego y se aplica al instante.",
 };
 
 // Italian
@@ -6724,6 +6759,11 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u dei suoi punti di patch del codice sono sostituiti da %s, che è più in alto "
                                      "nell'elenco.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Sostituisce %u punti di patch del codice di %s, che è più in basso nell'elenco.",
+    [UI_MENU_NATIVE_GROUP] = "Trucchi integrati",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "non presente in questa build",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La build di questa versione del gioco non contiene alcun punto di codice per questo interruttore, quindi non può essere attivato.",
+    [UI_MENU_NATIVE_ARROWS] = "Frecce infinite",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Il codice delle frecce del gioco, a main+0x15D66C0, non consuma frecce mentre è attivo. Cambia il codice del gioco e si applica subito.",
 };
 
 // Dutch
@@ -7630,6 +7670,11 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u van zijn codepatchplaatsen worden overschreven door %s, dat hoger in de "
                                      "lijst staat.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Hij overschrijft %u codepatchplaatsen van %s, dat lager in de lijst staat.",
+    [UI_MENU_NATIVE_GROUP] = "Ingebouwde cheats",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "niet in deze build",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "De build van deze spelversie bevat geen codeplek voor deze schakelaar, dus hij kan niet aan.",
+    [UI_MENU_NATIVE_ARROWS] = "Oneindige pijlen",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "De pijlencode van het spel op main+0x15D66C0 verbruikt geen pijlen zolang dit aan staat. Verandert de code van het spel en werkt meteen.",
 };
 
 // Japanese
@@ -8391,6 +8436,11 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "ゲームデータの変更のうち %u バイトが、リストでより下にある %s のものを置き換えます。",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "コードパッチ箇所のうち %u 個は、リストでより上にある %s のものが優先されます。",
     [UI_MENU_MODS_OVERRIDES_CODE] = "%u 個のコードパッチ箇所で、リストでより下にある %s より優先されます。",
+    [UI_MENU_NATIVE_GROUP] = "内蔵チート",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "このビルドにはありません",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "このゲームバージョンのビルドにはこのスイッチのコード位置がないため、オンにできません。",
+    [UI_MENU_NATIVE_ARROWS] = "矢が無限",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "オンの間、main+0x15D66C0 の矢のコードは矢を消費しません。ゲームのコードを変更し、すぐに反映されます。",
 };
 
 // Korean
@@ -9153,6 +9203,11 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "게임 데이터 변경 %u바이트가 목록에서 더 아래에 있는 %s의 변경을 대체합니다.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "코드 패치 위치 %u곳은 목록에서 더 위에 있는 %s의 패치가 우선합니다.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "코드 패치 위치 %u곳에서 목록에서 더 아래에 있는 %s의 패치보다 우선합니다.",
+    [UI_MENU_NATIVE_GROUP] = "내장 치트",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "이 빌드에 없음",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "이 게임 버전의 빌드에는 이 스위치의 코드 위치가 없어 켤 수 없습니다.",
+    [UI_MENU_NATIVE_ARROWS] = "화살 무한",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "켜져 있는 동안 main+0x15D66C0의 화살 코드가 화살을 소모하지 않습니다. 게임 코드를 바꾸며 즉시 적용됩니다.",
 };
 
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
@@ -9791,6 +9846,11 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "%u byte thay đổi dữ liệu game của nó thay của %s, mod thấp hơn trong danh sách.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u vị trí vá mã của nó bị %s ghi đè, mod cao hơn trong danh sách.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Nó ghi đè %u vị trí vá mã của %s, mod thấp hơn trong danh sách.",
+    [UI_MENU_NATIVE_GROUP] = "Cheat tích hợp",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "không có trong bản này",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "Bản dựng của phiên bản game này không có vị trí mã cho công tắc này, nên không thể bật.",
+    [UI_MENU_NATIVE_ARROWS] = "Tên vô hạn",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Mã mũi tên của game tại main+0x15D66C0 không tiêu tên khi bật. Thay đổi mã của game và áp dụng ngay.",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}
