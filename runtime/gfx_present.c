@@ -497,8 +497,11 @@ static const char *g_present_got = "";   // the TOTK_VK_PRESENT value of the mod
 
 static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd) {
     const char *e = cfg_value("TOTK_VK_PRESENT");
+    // adaptive is FIFO_RELAXED: vsync that tears the frame it is late for instead of waiting a whole refresh, which is
+    // what a VRR display wants and what "adaptive vsync" means elsewhere.
     VkPresentModeKHR want = !strcmp(e, "mailbox") ? VK_PRESENT_MODE_MAILBOX_KHR
-                          : !strcmp(e, "immediate") ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
+                          : !strcmp(e, "immediate") ? VK_PRESENT_MODE_IMMEDIATE_KHR
+                          : !strcmp(e, "adaptive") ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR;
     uint32_t n = 0;
     vkGetPhysicalDeviceSurfacePresentModesKHR(pd, g_surface, &n, NULL);
     VkPresentModeKHR m[16];
@@ -506,7 +509,9 @@ static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd) {
     vkGetPhysicalDeviceSurfacePresentModesKHR(pd, g_surface, &n, m);
     VkPresentModeKHR got = VK_PRESENT_MODE_FIFO_KHR;
     for (uint32_t i = 0; i < n; i++) if (m[i] == want) got = want;
-    const char *name = got == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : got == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate" : "fifo";
+    const char *name = got == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
+                     : got == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate"
+                     : got == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "adaptive" : "fifo";
     __atomic_store_n(&g_present_got, name, __ATOMIC_RELEASE);
     static int logged = -1;   // the mode last logged: a change from the menu shows in the log
     if ((int)got != logged) {
