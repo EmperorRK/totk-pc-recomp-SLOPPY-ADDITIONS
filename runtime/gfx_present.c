@@ -504,9 +504,12 @@ static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd) {
                           : !strcmp(e, "adaptive") ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR;
     uint32_t n = 0;
     vkGetPhysicalDeviceSurfacePresentModesKHR(pd, g_surface, &n, NULL);
-    VkPresentModeKHR m[16];
-    if (n > 16) n = 16;
-    vkGetPhysicalDeviceSurfacePresentModesKHR(pd, g_surface, &n, m);
+    // Enough for every mode the spec has; the driver decides the order, so a small fixed buffer could silently drop the
+    // one that was asked for (adaptive was missed this way on a surface that listed it past the sixteenth entry).
+    VkPresentModeKHR m[32];
+    uint32_t total = n;
+    if (n > 32) n = 32;
+    if (n) vkGetPhysicalDeviceSurfacePresentModesKHR(pd, g_surface, &n, m);
     VkPresentModeKHR got = VK_PRESENT_MODE_FIFO_KHR;
     for (uint32_t i = 0; i < n; i++) if (m[i] == want) got = want;
     const char *name = got == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
@@ -517,6 +520,21 @@ static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd) {
     if ((int)got != logged) {
         logged = (int)got;
         rt_log("gfx: present mode %s (TOTK_VK_PRESENT=%s)", name, e);
+        // Say what the surface actually offers when the requested mode did not turn up, so the fallback is never silent.
+        if (got != want) {
+            char list[160];
+            size_t at = 0;
+            for (uint32_t i = 0; i < n && at + 12 < sizeof list; i++) {
+                const char *s = m[i] == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
+                              : m[i] == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate"
+                              : m[i] == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "adaptive"
+                              : m[i] == VK_PRESENT_MODE_FIFO_KHR ? "fifo" : "other";
+                int w = snprintf(list + at, sizeof list - at, "%s%s", at ? " " : "", s);
+                if (w > 0) at += (size_t)w;
+            }
+            rt_log("gfx: %s is not offered by this surface (%u modes: %s)%s", e, (unsigned)total, list,
+                   total > n ? ", list truncated" : "");
+        }
     }
     return got;
 }
