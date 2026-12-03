@@ -49,6 +49,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Settings",
     [UI_MENU_TAB_SCREEN] = "Screen", [UI_MENU_TAB_COLOR] = "Colour", [UI_MENU_TAB_CAMERA] = "Camera",
+    [UI_MENU_TAB_LIGHTING] = "Lighting", [UI_MENU_TAB_AA] = "Anti-aliasing", [UI_MENU_TAB_FREECAM] = "Free camera", [UI_MENU_TAB_GENERAL] = "General",
     [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_MODS] = "Mods", [UI_MENU_TAB_SOUND] = "Sound",
     [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
     [UI_MENU_GO_COLOR] = "Colour grading & HDR...", [UI_MENU_GO_COLOR_DESC] = "Opens the Colour tab for scene colour grading, tonemapping, LUTs and HDR settings.",
@@ -835,6 +836,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Настройки",
     [UI_MENU_TAB_SCREEN] = "Экран", [UI_MENU_TAB_GAME] = "Игра", [UI_MENU_TAB_MODS] = "Моды", [UI_MENU_TAB_SOUND] = "Звук",
+    [UI_MENU_TAB_LIGHTING] = "Освещение", [UI_MENU_TAB_AA] = "Сглаживание", [UI_MENU_TAB_FREECAM] = "Свободная камера", [UI_MENU_TAB_GENERAL] = "Общие",
     [UI_MENU_TAB_CONTROLS] = "Управление", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Меню", [UI_MENU_TAB_ADVANCED] = "Дополнительно",
     [UI_MENU_CONTINUE] = "Продолжить", [UI_MENU_QUIT] = "Выйти из игры",
     [UI_MENU_ON] = "Вкл.", [UI_MENU_OFF] = "Выкл.", [UI_MENU_AUTO] = "Автоматически",
@@ -1523,6 +1525,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Configurações",
     [UI_MENU_TAB_SCREEN] = "Tela", [UI_MENU_TAB_GAME] = "Jogo", [UI_MENU_TAB_SOUND] = "Som",
+    [UI_MENU_TAB_LIGHTING] = "Iluminação", [UI_MENU_TAB_AA] = "Antisserrilhado", [UI_MENU_TAB_FREECAM] = "Câmera livre", [UI_MENU_TAB_GENERAL] = "Geral",
     [UI_MENU_TAB_CONTROLS] = "Controles", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Avançado",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_PLAY_TIME] = "Tempo de jogo",
@@ -2252,6 +2255,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "设置",
     [UI_MENU_TAB_SCREEN] = "显示",
+    [UI_MENU_TAB_LIGHTING] = "光照", [UI_MENU_TAB_AA] = "抗锯齿", [UI_MENU_TAB_FREECAM] = "自由相机", [UI_MENU_TAB_GENERAL] = "常规",
     [UI_MENU_TAB_GAME] = "游戏",
     [UI_MENU_TAB_SOUND] = "声音",
     [UI_MENU_TAB_CONTROLS] = "操作",
@@ -3023,6 +3027,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Einstellungen",
     [UI_MENU_TAB_SCREEN] = "Bild",
+    [UI_MENU_TAB_LIGHTING] = "Beleuchtung", [UI_MENU_TAB_AA] = "Kantenglättung", [UI_MENU_TAB_FREECAM] = "Freie Kamera", [UI_MENU_TAB_GENERAL] = "Allgemein",
     [UI_MENU_TAB_GAME] = "Spiel",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Ton",
@@ -3935,6 +3940,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Paramètres",
     [UI_MENU_TAB_SCREEN] = "Écran",
+    [UI_MENU_TAB_LIGHTING] = "Éclairage", [UI_MENU_TAB_AA] = "Anticrénelage", [UI_MENU_TAB_FREECAM] = "Caméra libre", [UI_MENU_TAB_GENERAL] = "Général",
     [UI_MENU_TAB_GAME] = "Jeu",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Son",
@@ -4870,6 +4876,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Ajustes",
     [UI_MENU_TAB_SCREEN] = "Pantalla",
+    [UI_MENU_TAB_LIGHTING] = "Iluminación", [UI_MENU_TAB_AA] = "Antialiasing", [UI_MENU_TAB_FREECAM] = "Cámara libre", [UI_MENU_TAB_GENERAL] = "General",
     [UI_MENU_TAB_GAME] = "Juego",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Sonido",
@@ -5788,6 +5795,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Impostazioni",
     [UI_MENU_TAB_SCREEN] = "Schermo",
+    [UI_MENU_TAB_LIGHTING] = "Illuminazione", [UI_MENU_TAB_AA] = "Antialiasing", [UI_MENU_TAB_FREECAM] = "Telecamera libera", [UI_MENU_TAB_GENERAL] = "Generale",
     [UI_MENU_TAB_GAME] = "Gioco",
     [UI_MENU_TAB_MODS] = "Mod",
     [UI_MENU_TAB_SOUND] = "Audio",
@@ -6708,6 +6716,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Instellingen",
     [UI_MENU_TAB_SCREEN] = "Scherm",
+    [UI_MENU_TAB_LIGHTING] = "Verlichting", [UI_MENU_TAB_AA] = "Anti-aliasing", [UI_MENU_TAB_FREECAM] = "Vrije camera", [UI_MENU_TAB_GENERAL] = "Algemeen",
     [UI_MENU_TAB_GAME] = "Spel",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Geluid",
@@ -7611,6 +7620,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "設定",
     [UI_MENU_TAB_SCREEN] = "画面",
+    [UI_MENU_TAB_LIGHTING] = "ライティング", [UI_MENU_TAB_AA] = "アンチエイリアス", [UI_MENU_TAB_FREECAM] = "フリーカメラ", [UI_MENU_TAB_GENERAL] = "一般",
     [UI_MENU_TAB_GAME] = "ゲーム",
     [UI_MENU_TAB_MODS] = "Mod",
     [UI_MENU_TAB_SOUND] = "サウンド",
@@ -8369,6 +8379,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "설정",
     [UI_MENU_TAB_SCREEN] = "화면",
+    [UI_MENU_TAB_LIGHTING] = "조명", [UI_MENU_TAB_AA] = "안티앨리어싱", [UI_MENU_TAB_FREECAM] = "자유 카메라", [UI_MENU_TAB_GENERAL] = "일반",
     [UI_MENU_TAB_GAME] = "게임",
     [UI_MENU_TAB_MODS] = "모드",
     [UI_MENU_TAB_SOUND] = "사운드",
@@ -9129,6 +9140,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Cài đặt",
     [UI_MENU_TAB_SCREEN] = "Màn hình", [UI_MENU_TAB_GAME] = "Trò chơi", [UI_MENU_TAB_MODS] = "Mod", [UI_MENU_TAB_SOUND] = "Âm thanh",
+    [UI_MENU_TAB_LIGHTING] = "Ánh sáng", [UI_MENU_TAB_AA] = "Khử răng cưa", [UI_MENU_TAB_FREECAM] = "Camera tự do", [UI_MENU_TAB_GENERAL] = "Chung",
     [UI_MENU_TAB_CONTROLS] = "Điều khiển", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Nâng cao",
     [UI_MENU_CONTINUE] = "Tiếp tục", [UI_MENU_QUIT] = "Thoát game",
     [UI_MENU_ON] = "Bật", [UI_MENU_OFF] = "Tắt", [UI_MENU_AUTO] = "Tự động", [UI_MENU_DEFAULT_MARK] = "mặc định",

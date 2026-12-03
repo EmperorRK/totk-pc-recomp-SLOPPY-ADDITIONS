@@ -18,8 +18,11 @@ typedef enum {
     // Simplified Chinese, German, French, Spanish, Italian, Dutch, Japanese, Korean and Vietnamese texts.
     UI_MENU_FIRST,
     UI_MENU_TITLE = UI_MENU_FIRST,
-    UI_MENU_TAB_SCREEN, UI_MENU_TAB_COLOR, UI_MENU_TAB_CAMERA, UI_MENU_TAB_GAME, UI_MENU_TAB_MODS, UI_MENU_TAB_SOUND,
-    UI_MENU_TAB_CONTROLS, UI_MENU_TAB_AMIIBO, UI_MENU_TAB_MENU, UI_MENU_TAB_ADVANCED,
+    UI_MENU_TAB_SCREEN, UI_MENU_TAB_LIGHTING, UI_MENU_TAB_AA, UI_MENU_TAB_COLOR, UI_MENU_TAB_CAMERA,
+    UI_MENU_TAB_FREECAM, UI_MENU_TAB_CONTROLS, UI_MENU_TAB_SOUND, UI_MENU_TAB_GENERAL, UI_MENU_TAB_AMIIBO,
+    UI_MENU_TAB_MODS, UI_MENU_TAB_ADVANCED,   // UI_MENU_TAB_CHEATS is declared with the cheats texts below
+    // The Game and Menu tabs became General; their names stay defined because all twelve language tables carry them.
+    UI_MENU_TAB_GAME, UI_MENU_TAB_MENU,
     UI_MENU_GO_COLOR, UI_MENU_GO_COLOR_DESC, UI_MENU_GO_CAMERA, UI_MENU_GO_CAMERA_DESC,
     UI_MENU_CONTINUE, UI_MENU_QUIT,
     UI_MENU_ON, UI_MENU_OFF, UI_MENU_AUTO, UI_MENU_DEFAULT_MARK,      // "default" beside the default value

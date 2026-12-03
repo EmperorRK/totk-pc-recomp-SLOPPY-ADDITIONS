@@ -413,7 +413,10 @@ extern "C" void menu_vk_release(void) {
 // TOTK_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TOTK_ prefix
 // optional) at that presented frame; changes live settings with no input, menu open or not. totk.ini is written only by
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
-enum { TAB_SCREEN, TAB_COLOR, TAB_CAMERA, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_AMIIBO, TAB_MENU, TAB_ADVANCED, TAB_MODS, TAB_CHEATS, TAB_COUNT };
+// The tab bar scrolls when the tabs do not fit, so the settings tabs come before the content ones: with thirteen tabs a
+// 1920 wide window already scrolls, and Advanced is the one that must not be hidden behind the arrow.
+enum { TAB_SCREEN, TAB_LIGHTING, TAB_AA, TAB_COLOR, TAB_CAMERA, TAB_FREECAM, TAB_CONTROLS, TAB_SOUND,
+       TAB_GENERAL, TAB_ADVANCED, TAB_AMIIBO, TAB_MODS, TAB_CHEATS, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -863,55 +866,18 @@ static void tab_screen(float scale) {
     row_hud_width();
     row_render_scale();
     opt_toggle("TOTK_DYNAMIC_RES", UI_MENU_DYNAMIC_RES, UI_MENU_DYNAMIC_RES_DESC);
-    row_shadow_res();
     static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR};
     opt_choice("TOTK_UPSCALER", UI_MENU_UPSCALER, up, 2, UI_MENU_UPSCALER_DESC);
-    static const UiTextId down[] = {UI_MENU_DOWN_BILINEAR, UI_MENU_DOWN_CATMULL, UI_MENU_DOWN_LANCZOS};
-    opt_choice("TOTK_DOWNSCALER", UI_MENU_DOWNSCALER, down, 3, UI_MENU_DOWNSCALER_DESC);
     opt_slider("TOTK_SHARPNESS", UI_MENU_SHARPNESS, 0, 100, UI_MENU_SHARPNESS_DESC, 5, "%.0f %%");
     static const UiTextId aspect[] = {UI_MENU_ASPECT_FIT, UI_MENU_ASPECT_STRETCH};
     opt_choice("TOTK_ASPECT", UI_MENU_ASPECT, aspect, 2, UI_MENU_ASPECT_DESC);
     static const UiTextId movie_aspect[] = {UI_MENU_MOVIE_ASPECT_KEEP, UI_MENU_MOVIE_ASPECT_STRETCH};
     opt_choice("TOTK_MOVIE_ASPECT", UI_MENU_MOVIE_ASPECT, movie_aspect, 2, UI_MENU_MOVIE_ASPECT_DESC);
-    opt_slider("TOTK_FOV", UI_MENU_FOV, 70, 140, UI_MENU_FOV_DESC, 5, "%.0f %%");
-    opt_toggle("TOTK_VERT_PLUS", UI_MENU_VERT_PLUS, UI_MENU_VERT_PLUS_DESC);
     static const char *const aniso[] = {"game", "2", "4", "8", "16"};
     const char *aniso_names[] = {menu_text(UI_MENU_ANISO_GAME), "2x", "4x", "8x", "16x"};
     opt_choice_list("TOTK_ANISO", UI_MENU_ANISO, aniso, aniso_names, 5, UI_MENU_ANISO_DESC);
-    row_shadow_scale();
-    row_shadow_range();
     row_grass_range();
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
-    opt_slider("TOTK_PCSS", UI_MENU_PCSS, 0, 200, UI_MENU_PCSS_DESC, 10, "%.0f %%");
-    opt_slider("TOTK_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, 0, 100, UI_MENU_CONTACT_SHADOWS_DESC, 10, "%.0f %%");
-    static const UiTextId gtao_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
-    opt_choice("TOTK_GTAO_QUALITY", UI_MENU_GTAO_Q, gtao_q, 5, UI_MENU_GTAO_Q_DESC);
-    if (strcmp(cfg_value("TOTK_GTAO_QUALITY"), "off")) {
-        opt_slider("TOTK_GTAO_STRENGTH", UI_MENU_GTAO_STR, 0, 200, UI_MENU_GTAO_STR_DESC, 10, "%.0f %%");
-        opt_slider("TOTK_GTAO_RADIUS", UI_MENU_GTAO_RAD, 0.2f, 4.0f, UI_MENU_GTAO_RAD_DESC, 0.1f, "%.1f m");
-    }
-    static const UiTextId rt_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH};
-    opt_choice("TOTK_SSR_QUALITY", UI_MENU_SSR_Q, rt_q, 4, UI_MENU_SSR_Q_DESC);
-    if (strcmp(cfg_value("TOTK_SSR_QUALITY"), "off"))
-        opt_slider("TOTK_SSR_STRENGTH", UI_MENU_SSR_STR, 0, 100, UI_MENU_SSR_STR_DESC, 5, "%.0f %%");
-    opt_choice("TOTK_SSGI_QUALITY", UI_MENU_SSGI_Q, rt_q, 4, UI_MENU_SSGI_Q_DESC);
-    if (strcmp(cfg_value("TOTK_SSGI_QUALITY"), "off"))
-        opt_slider("TOTK_SSGI_BOUNCE", UI_MENU_SSGI_BOUNCE, 0, 200, UI_MENU_SSGI_BOUNCE_DESC, 10, "%.0f %%");
-    if (vk_hwrt_supported()) {
-        static const UiTextId hwrt_m[] = {UI_MENU_HWRT_OFF, UI_MENU_HWRT_RTAO, UI_MENU_HWRT_SHADOWS, UI_MENU_HWRT_BOTH};
-        opt_choice("TOTK_HWRT", UI_MENU_HWRT, hwrt_m, 4, UI_MENU_HWRT_DESC);
-        if (strcmp(cfg_value("TOTK_HWRT"), "off")) {
-            opt_slider("TOTK_HWRT_STRENGTH", UI_MENU_HWRT_STR, 0, 150, UI_MENU_HWRT_STR_DESC, 5, "%.0f %%");
-            if (strcmp(cfg_value("TOTK_HWRT"), "rtao"))
-                opt_slider("TOTK_HWRT_SOFTNESS", UI_MENU_HWRT_SOFT, 0, 100, UI_MENU_HWRT_SOFT_DESC, 5, "%.0f %%");
-            opt_toggle("TOTK_RT_STATIC_CACHE", UI_MENU_RT_CACHE, UI_MENU_RT_CACHE_DESC);
-        }
-    } else {
-        ImGui::BeginDisabled();
-        static const UiTextId hwrt_off[] = {UI_MENU_HWRT_OFF};
-        opt_choice("TOTK_HWRT", UI_MENU_HWRT, hwrt_off, 1, UI_MENU_HWRT_UNAVAIL);
-        ImGui::EndDisabled();
-    }
     const char *engine = row_scene_upscaler();
     if (strcmp(engine, "off")) {   // the mode serves both engines
         static const UiTextId dlss[] = {UI_MENU_DLSS_DLAA, UI_MENU_DLSS_QUALITY, UI_MENU_DLSS_BALANCED,
@@ -931,6 +897,78 @@ static void tab_screen(float scale) {
     }
     static const UiTextId reflex[] = {UI_MENU_REFLEX_OFF, UI_MENU_REFLEX_AUTO, UI_MENU_REFLEX_ON, UI_MENU_REFLEX_BOOST};
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
+    if (opt_button("##go_color", UI_MENU_GO_COLOR, UI_MENU_GO_COLOR_DESC))
+        go_to(TAB_COLOR, "TOTK_COLOR_PRESET");
+    opt_end();
+}
+
+// Lighting: what decides how shadows, ambient light, reflections and rays are worked out. These rows used to end the
+// Screen tab, behind the resolution and scaling rows, which is why finding the ray tracing switch took a scroll.
+static void tab_lighting(float scale) {
+    opt_begin("##lighting", scale);
+
+    opt_group_text("Shadows");
+    row_shadow_res();
+    row_shadow_scale();
+    row_shadow_range();
+    opt_slider("TOTK_PCSS", UI_MENU_PCSS, 0, 200, UI_MENU_PCSS_DESC, 10, "%.0f %%");
+    opt_slider("TOTK_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, 0, 100, UI_MENU_CONTACT_SHADOWS_DESC, 10, "%.0f %%");
+
+    opt_group_text("Ambient occlusion");
+    static const UiTextId gtao_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
+    opt_choice("TOTK_GTAO_QUALITY", UI_MENU_GTAO_Q, gtao_q, 5, UI_MENU_GTAO_Q_DESC);
+    if (strcmp(cfg_value("TOTK_GTAO_QUALITY"), "off")) {
+        opt_slider("TOTK_GTAO_STRENGTH", UI_MENU_GTAO_STR, 0, 200, UI_MENU_GTAO_STR_DESC, 10, "%.0f %%");
+        opt_slider("TOTK_GTAO_RADIUS", UI_MENU_GTAO_RAD, 0.2f, 4.0f, UI_MENU_GTAO_RAD_DESC, 0.1f, "%.1f m");
+    }
+
+    opt_group_text("Screen-space reflections");
+    static const UiTextId rt_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH};
+    opt_choice("TOTK_SSR_QUALITY", UI_MENU_SSR_Q, rt_q, 4, UI_MENU_SSR_Q_DESC);
+    if (strcmp(cfg_value("TOTK_SSR_QUALITY"), "off"))
+        opt_slider("TOTK_SSR_STRENGTH", UI_MENU_SSR_STR, 0, 100, UI_MENU_SSR_STR_DESC, 5, "%.0f %%");
+
+    opt_group_text("Screen-space GI");
+    opt_choice("TOTK_SSGI_QUALITY", UI_MENU_SSGI_Q, rt_q, 4, UI_MENU_SSGI_Q_DESC);
+    if (strcmp(cfg_value("TOTK_SSGI_QUALITY"), "off"))
+        opt_slider("TOTK_SSGI_BOUNCE", UI_MENU_SSGI_BOUNCE, 0, 200, UI_MENU_SSGI_BOUNCE_DESC, 10, "%.0f %%");
+
+    opt_group_text("Hardware ray tracing");
+    if (vk_hwrt_supported()) {
+        static const UiTextId hwrt_m[] = {UI_MENU_HWRT_OFF, UI_MENU_HWRT_RTAO, UI_MENU_HWRT_SHADOWS, UI_MENU_HWRT_BOTH};
+        opt_choice("TOTK_HWRT", UI_MENU_HWRT, hwrt_m, 4, UI_MENU_HWRT_DESC);
+        if (strcmp(cfg_value("TOTK_HWRT"), "off")) {
+            opt_slider("TOTK_HWRT_STRENGTH", UI_MENU_HWRT_STR, 0, 150, UI_MENU_HWRT_STR_DESC, 5, "%.0f %%");
+            if (strcmp(cfg_value("TOTK_HWRT"), "rtao"))
+                opt_slider("TOTK_HWRT_SOFTNESS", UI_MENU_HWRT_SOFT, 0, 100, UI_MENU_HWRT_SOFT_DESC, 5, "%.0f %%");
+            opt_toggle("TOTK_RT_STATIC_CACHE", UI_MENU_RT_CACHE, UI_MENU_RT_CACHE_DESC);
+        }
+    } else {
+        ImGui::BeginDisabled();
+        static const UiTextId hwrt_off[] = {UI_MENU_HWRT_OFF};
+        opt_choice("TOTK_HWRT", UI_MENU_HWRT, hwrt_off, 1, UI_MENU_HWRT_UNAVAIL);
+        ImGui::EndDisabled();
+    }
+
+    opt_group_text("Style");
+    opt_toggle("TOTK_CEL_SHADING", UI_MENU_CEL_SHADING, UI_MENU_CEL_SHADING_DESC);
+
+    opt_end();
+}
+
+// Anti-aliasing: the edge solving switches and the supersampling filter, with what each costs. MSAA is the one that
+// costs real frames, so it says so on the row itself rather than only in its description.
+static void tab_aa(float scale) {
+    opt_begin("##aa", scale);
+
+    opt_text_row("##aa_cost", "MSAA costs the most", "8.5 ms at 4x, 56 % of the custom frame", "RTX 4090, 3840x2160",
+                 "MSAA multiplies the sample count of every G-buffer pass rather than filtering the finished image, so "
+                 "it costs far more than the options here: measured at 3840x2160 it took 8.5 ms of a 20.7 ms frame, "
+                 "56 % of everything the custom stack adds, and 8x with supersampled shading dropped the same scene "
+                 "from 52.3 to 33.6 fps. SMAA and FXAA are single post-process passes and cost a fraction of that. "
+                 "4x standard is the clean setting; 8x stipples hair and alpha-tested edges.", false);
+
+    opt_group_text("Anti-aliasing");
     opt_toggle("TOTK_FXAA", UI_MENU_FXAA, UI_MENU_FXAA_DESC);
     static const UiTextId smaa_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
     opt_choice("TOTK_SMAA", UI_MENU_SMAA, smaa_q, 5, UI_MENU_SMAA_DESC);
@@ -948,9 +986,11 @@ static void tab_screen(float scale) {
             opt_choice("TOTK_MSAA_SHADING", UI_MENU_MSAA_SHADING, msaa_sh, 2, UI_MENU_MSAA_SHADING_DESC);
         }
     }
-    opt_toggle("TOTK_CEL_SHADING", UI_MENU_CEL_SHADING, UI_MENU_CEL_SHADING_DESC);
-    if (opt_button("##go_color", UI_MENU_GO_COLOR, UI_MENU_GO_COLOR_DESC))
-        go_to(TAB_COLOR, "TOTK_COLOR_PRESET");
+
+    opt_group_text("Supersampling");
+    static const UiTextId down[] = {UI_MENU_DOWN_BILINEAR, UI_MENU_DOWN_CATMULL, UI_MENU_DOWN_LANCZOS};
+    opt_choice("TOTK_DOWNSCALER", UI_MENU_DOWNSCALER, down, 3, UI_MENU_DOWNSCALER_DESC);
+
     opt_end();
 }
 
@@ -1128,7 +1168,23 @@ static void tab_color(float scale) {
     opt_end();
 }
 
+// Camera: the game's own camera. The free camera has its own tab, because none of its switches matter until it is
+// switched on and mixing the two made it hard to tell which row moved what.
 static void tab_camera(float scale) {
+    opt_begin("##camera", scale);
+
+    opt_group_text("Game camera");
+    opt_slider("TOTK_FOV", UI_MENU_FOV, 70, 140, UI_MENU_FOV_DESC, 5, "%.0f %%");
+    opt_toggle("TOTK_VERT_PLUS", UI_MENU_VERT_PLUS, UI_MENU_VERT_PLUS_DESC);
+    if (opt_text_row("##go_freecam", "Free camera", "Its own tab", "Off, Free Fly, Lock View",
+                     "The free camera, its lens and flight settings, slow motion, the spline path recorder and "
+                     "photo-mode depth of field are on the Free camera tab.", true))
+        go_to(TAB_FREECAM, "TOTK_FREECAM_PATCH");
+
+    opt_end();
+}
+
+static void tab_freecam(float scale) {
     opt_begin("##camera", scale);
 
     // 1. Live Status & Controls
@@ -1245,17 +1301,43 @@ static void row_play_time(void) {
     opt_text_row("##play_time", menu_text(UI_MENU_PLAY_TIME), value, note, menu_text(UI_MENU_PLAY_TIME_DESC), false);
 }
 
-static void tab_game(float scale) {
-    opt_begin("##game", scale);
+// General: how the game runs, the game's own language and the menu language. The Game and Menu tabs were two and six
+// rows and each held half of "the things that are neither picture nor input".
+static void tab_general(float scale) {
+    opt_begin("##general", scale);
+
+    opt_group_text("Running");
     row_fps_limit();
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
     opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, frame_gen, 2, UI_MENU_FRAME_GEN_DESC);
     opt_toggle("TOTK_FRAME_QUEUE", UI_MENU_FRAME_QUEUE, UI_MENU_FRAME_QUEUE_DESC);
-    row_game_lang();
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
     opt_choice("TOTK_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
     opt_toggle("TOTK_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
     row_play_time();
+
+    opt_group_text("Language");
+    row_game_lang();
+    static const UiTextId langs[] = {UI_MENU_MENU_LANG_AUTO, UI_MENU_LANGNAME_EN, UI_MENU_LANGNAME_RU,
+                                     UI_MENU_LANGNAME_PT_BR, UI_MENU_LANGNAME_ZH_HANS, UI_MENU_LANGNAME_DE,
+                                     UI_MENU_LANGNAME_FR, UI_MENU_LANGNAME_ES, UI_MENU_LANGNAME_IT,
+                                     UI_MENU_LANGNAME_NL, UI_MENU_LANGNAME_JA, UI_MENU_LANGNAME_KO,
+                                     UI_MENU_LANGNAME_VI};
+    opt_choice("TOTK_MENU_LANG", UI_MENU_MENU_LANG, langs, sizeof langs / sizeof *langs, UI_MENU_MENU_LANG_DESC);
+
+    opt_group_text("Presence");
+    opt_toggle("TOTK_DISCORD_RPC", UI_MENU_DISCORD_RPC, UI_MENU_DISCORD_RPC_DESC);
+
+    // Moved here from the title line, which now belongs to the tab strip: a bug report needs the port version and the
+    // game update first, and this is where someone looks when asked for them.
+    opt_group_text("Build");
+    char game[16], version[96];
+    snprintf(game, sizeof game, "%d.%d.%d", rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10);
+    snprintf(version, sizeof version, menu_text(UI_MENU_VERSION), rt_port_version, game);
+    opt_text_row("##version", "Version", version, "Copy system info has the rest",
+                 "The port build and the game update in use. Advanced, Diagnostics, Copy system info puts these with "
+                 "the GPU driver, Vulkan and engine details for a bug report.", false);
+
     opt_end();
 }
 
@@ -1536,7 +1618,7 @@ static void tab_controls(float scale) {
     row_walk_key();
     opt_slider("TOTK_WALK_SCALE", UI_MENU_WALK_SCALE, 0.2f, 0.9f, UI_MENU_WALK_SCALE_DESC, 0.01f, "%.2f");
     if (opt_button("##go_camera", UI_MENU_GO_CAMERA, UI_MENU_GO_CAMERA_DESC))
-        go_to(TAB_CAMERA, "TOTK_FREECAM_PATCH");
+        go_to(TAB_FREECAM, "TOTK_FREECAM_PATCH");
     rows_gameplay_tweaks();
     // Analog sticks: one dead zone row per stick, falling back to TOTK_STICK_DEADZONE (both sticks) while unset. With
     // a gamepad connected each row shows its stick's deflection now, before the dead zone: a drifting stick's resting
@@ -1559,17 +1641,8 @@ static void tab_controls(float scale) {
     restart_confirm();
 }
 
-static void tab_menu(float scale) {
-    opt_begin("##menu", scale);
-    static const UiTextId langs[] = {UI_MENU_MENU_LANG_AUTO, UI_MENU_LANGNAME_EN, UI_MENU_LANGNAME_RU,
-                                     UI_MENU_LANGNAME_PT_BR, UI_MENU_LANGNAME_ZH_HANS, UI_MENU_LANGNAME_DE,
-                                     UI_MENU_LANGNAME_FR, UI_MENU_LANGNAME_ES, UI_MENU_LANGNAME_IT,
-                                     UI_MENU_LANGNAME_NL, UI_MENU_LANGNAME_JA, UI_MENU_LANGNAME_KO,
-                                     UI_MENU_LANGNAME_VI};
-    opt_choice("TOTK_MENU_LANG", UI_MENU_MENU_LANG, langs, sizeof langs / sizeof *langs, UI_MENU_MENU_LANG_DESC);
-    opt_toggle("TOTK_DISCORD_RPC", UI_MENU_DISCORD_RPC, UI_MENU_DISCORD_RPC_DESC);
-    opt_end();
-}
+// The Menu tab's two rows (the menu language and Discord Rich Presence) moved into General, next to the game's own
+// language; a tab of its own for two rows was not worth the space in the tab bar.
 
 // ---- Advanced: the testing and troubleshooting keys, the bug report helpers and the reset of every setting
 
@@ -1751,13 +1824,52 @@ static void tab_advanced(float scale) {
     }
 }
 
-static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN,   UI_MENU_TAB_COLOR,    UI_MENU_TAB_CAMERA,
-                                              UI_MENU_TAB_GAME,     UI_MENU_TAB_SOUND,    UI_MENU_TAB_CONTROLS,
-                                              UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MENU,     UI_MENU_TAB_ADVANCED,
-                                              UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS};
+static const UiTextId kTabNames[TAB_COUNT] = {
+    UI_MENU_TAB_SCREEN,   UI_MENU_TAB_LIGHTING, UI_MENU_TAB_AA,      UI_MENU_TAB_COLOR,   UI_MENU_TAB_CAMERA,
+    UI_MENU_TAB_FREECAM,  UI_MENU_TAB_CONTROLS, UI_MENU_TAB_SOUND,   UI_MENU_TAB_GENERAL, UI_MENU_TAB_ADVANCED,
+    UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
+
+// The tab strip, laid out by hand so the tabs wrap onto a second row rather than scrolling out of sight. ImGui's tab bar
+// is one row and either shrinks its labels or scrolls them: with thirteen tabs on a 1920 wide window the last three were
+// behind an arrow, and Advanced - the troubleshooting tab - was one of them. Returns true when a click changed the tab.
+static bool tab_strip(void) {
+    const ImGuiStyle &st = ImGui::GetStyle();
+    const ImVec2 start = ImGui::GetCursorPos();
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float row_h = ImGui::GetFrameHeight();
+    float y = start.y, x = 0.0f;
+    bool clicked = false;
+    for (int k = 0; k < TAB_COUNT; k++) {
+        const char *name = menu_text(kTabNames[k]);
+        const ImVec2 size(ImGui::CalcTextSize(name).x + st.FramePadding.x * 2.0f, row_h);
+        if (x > 0.0f && x + size.x > avail) {          // no room left on this row: start the next one
+            x = 0.0f;
+            y += row_h + st.ItemSpacing.y;
+            ImGui::SetCursorPos(ImVec2(start.x, y));
+        } else if (x == 0.0f) {
+            ImGui::SetCursorPos(ImVec2(start.x, y));
+        } else {
+            ImGui::SameLine(0.0f, st.ItemSpacing.x);
+        }
+        const bool active = (k == g_tab);
+        ImGui::PushStyleColor(ImGuiCol_Button, st.Colors[active ? ImGuiCol_TabSelected : ImGuiCol_Tab]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st.Colors[ImGuiCol_TabHovered]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, st.Colors[ImGuiCol_TabSelected]);
+        ImGui::PushID(k);
+        if (ImGui::Button(name, size)) {
+            g_tab = k;
+            clicked = true;
+        }
+        ImGui::PopID();
+        ImGui::PopStyleColor(3);
+        x += size.x + st.ItemSpacing.x;
+    }
+    ImGui::SetCursorPosY(y + row_h + st.ItemSpacing.y);
+    return clicked;
+}
 
 // A row of another tab: that tab opens with the row under the cursor.
 static void go_to(int tab, const char *key) {
@@ -1773,7 +1885,7 @@ static void mods_builtin_rows(void) {
     const char *lim = cfg_value("TOTK_FPS_LIMIT");
     if (!strcmp(lim, "display")) snprintf(fps, sizeof fps, "%s", menu_text(UI_MENU_FPS_DISPLAY));
     else snprintf(fps, sizeof fps, "%s FPS", lim);
-    if (opt_button("##mods_fps60", UI_MENU_MODS_FPS60, UI_MENU_MODS_FPS60_DESC, fps)) go_to(TAB_GAME, "TOTK_FPS_LIMIT");
+    if (opt_button("##mods_fps60", UI_MENU_MODS_FPS60, UI_MENU_MODS_FPS60_DESC, fps)) go_to(TAB_GENERAL, "TOTK_FPS_LIMIT");
     int w = 0, h = 0;
     sscanf(cfg_value("TOTK_OUTPUT_RES"), "%dx%d", &w, &h);
     snprintf(res, sizeof res, "%d × %d", w, h);   // U+00D7, as row_output_res shows it
@@ -1918,60 +2030,54 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     ImGui::Begin("##menu", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                         ImGuiWindowFlags_NoSavedSettings);
     ImGui::TextColored(ImVec4(0.93f, 0.76f, 0.33f, 1), "%s", menu_text(UI_MENU_TITLE));
-    // the port version and the game update, right-aligned on the title line: what a bug report needs first
-    char game[16], version[96];
-    snprintf(game, sizeof game, "%d.%d.%d", rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10);
-    snprintf(version, sizeof version, menu_text(UI_MENU_VERSION), rt_port_version, game);
-    ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - ImGui::CalcTextSize(version).x);
-    ImGui::TextDisabled("%s", version);
+    // The port and game version used to sit right-aligned on this line. It moved to a General row: the tab strip needs
+    // the whole width to keep thirteen tabs on two rows, and a version is something you look up, not something you read
+    // every time the menu opens.
 
     int step = g_modal || binds_modal()                                                                  ? 0
              : ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) ? 1
              : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false) ? -1
                                                                                                          : 0;
     if (step) g_tab_request = (g_tab + step + TAB_COUNT) % TAB_COUNT;
-    if (g_tab_request >= 0) g_focus_page = g_tab_request;   // the new page's first row takes the cursor
+    if (g_tab_request >= 0) {                    // an L/R step, a jump from another tab, or the screenshot hook
+        g_tab = g_tab_request;
+        g_focus_page = g_tab_request;            // the new page's first row takes the cursor
+        g_tab_request = -1;
+    }
 
     const ImGuiStyle &st = ImGui::GetStyle();
     float bottom = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
-    if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
-        for (int k = 0; k < TAB_COUNT; k++) {
-            char label[128];
-            snprintf(label, sizeof label, " %s ###tab%d", menu_text(kTabNames[k]), k);   // the id stays per language
-            if (!ImGui::BeginTabItem(label, nullptr, g_tab_request == k ? ImGuiTabItemFlags_SetSelected : 0)) continue;
-            g_tab = k;
-            if (g_focus_page == k) {
-                opt_focus_first();
-                g_focus_page = -1;
+    if (tab_strip()) g_focus_page = g_tab;
+    if (g_focus_page == g_tab) {
+        opt_focus_first();
+        g_focus_page = -1;
+    }
+    {
+        // the page's rows are a NavFlattened child of this window itself: ImGui clips the items of a direct child
+        // only, so behind a second child level the rows scrolled out above the tabs won D-pad moves from the
+        // buttons and the tabs (up from "Continue" went to the tabs, down from the tabs to "Continue")
+        opt_reserve_bottom(bottom);
+        switch (g_tab) {
+        case TAB_SCREEN: tab_screen(scale); break;
+        case TAB_LIGHTING: tab_lighting(scale); break;
+        case TAB_AA: tab_aa(scale); break;
+        case TAB_COLOR: tab_color(scale); break;
+        case TAB_CAMERA: tab_camera(scale); break;
+        case TAB_FREECAM: tab_freecam(scale); break;
+        case TAB_MODS: tab_mods(scale); break;
+        case TAB_SOUND: tab_sound(scale); break;
+        case TAB_CONTROLS: tab_controls(scale); break;
+        case TAB_AMIIBO: tab_amiibo(scale); break;
+        case TAB_GENERAL: tab_general(scale); break;
+        case TAB_CHEATS:
+            if (tab_cheats(scale)) {
+                restart_rebuild = true;
+                ImGui::OpenPopup("##restart_confirm");
             }
-            ImGui::Spacing();
-            // the page's rows are a NavFlattened child of this window itself: ImGui clips the items of a direct child
-            // only, so behind a second child level the rows scrolled out above the tabs won D-pad moves from the
-            // buttons and the tabs (up from "Continue" went to the tabs, down from the tabs to "Continue")
-            opt_reserve_bottom(bottom);
-            switch (k) {
-            case TAB_SCREEN: tab_screen(scale); break;
-            case TAB_COLOR: tab_color(scale); break;
-            case TAB_CAMERA: tab_camera(scale); break;
-            case TAB_GAME: tab_game(scale); break;
-            case TAB_MODS: tab_mods(scale); break;
-            case TAB_SOUND: tab_sound(scale); break;
-            case TAB_CONTROLS: tab_controls(scale); break;
-            case TAB_AMIIBO: tab_amiibo(scale); break;
-            case TAB_MENU: tab_menu(scale); break;
-            case TAB_CHEATS:
-                if (tab_cheats(scale)) {
-                    restart_rebuild = true;
-                    ImGui::OpenPopup("##restart_confirm");
-                }
-                restart_confirm();
-                break;
-            case TAB_ADVANCED: tab_advanced(scale); break;
-            }
-            ImGui::EndTabItem();
+            restart_confirm();
+            break;
+        case TAB_ADVANCED: tab_advanced(scale); break;
         }
-        g_tab_request = -1;
-        ImGui::EndTabBar();
     }
 
     // bottom row: the save status on the left, the two buttons on the right

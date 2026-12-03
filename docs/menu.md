@@ -17,104 +17,123 @@ Rows carry a note under the title when it matters:
 
 `Continue` and `Quit game` sit at the bottom of the tab the menu opens on. The game keeps running behind the menu.
 
-There are eleven tabs and about 190 rows between them. Section headers inside a tab are made with `opt_group()`.
+## The tabs
+
+Thirteen tabs, in this order. The strip wraps onto a second row rather than scrolling, so every tab stays visible: at\n1920 wide the settings tabs fill the first row and Amiibo, Mods and Cheats sit on the second. The port and game version\nis not on the title line; it is a row in General.
+
+| # | Tab | Rows | Holds |
+|---|---|---|---|
+| 1 | **Screen** | ~28 | window, resolution, scaling, upscaling and the profiler rows |
+| 2 | **Lighting** | 17 | shadows, ambient occlusion, SSR, SSGI, hardware ray tracing, cel shading |
+| 3 | **Anti-aliasing** | 6 | FXAA, SMAA, MSAA, the supersampling filter, and what MSAA costs |
+| 4 | **Colour** | 51 | the colour grading, LUT and HDR output (see below) |
+| 5 | **Camera** | 3 | the game's own camera: field of view and the 16:9 width |
+| 6 | **Free camera** | ~19 | the free camera and the film tools: lens, flight, slow motion, spline path, depth of field |
+| 7 | **Controls** | 20 | pad, motion, rumble, mouse, gameplay |
+| 8 | **Sound** | 6 | volumes, speakers, output device |
+| 9 | **General** | 10 | frame rate limit, frame generation, queue, console mode, play time, both languages, Discord |
+| 10 | **Advanced** | 35 | scheduling, shaders, textures, render fixes, Vulkan, diagnostics |
+| 11 | **Amiibo** | page | the amiibo browser and scanning |
+| 12 | **Mods** | list | the installed mod list and the rebuild |
+| 13 | **Cheats** | list | the cheats from enabled mods |
 
 ## Screen
 
-Everything about the picture that is not colour and not camera. **50 rows**, one section header (`Picture`).
+What the picture is and how it is scaled. **Display:** Fullscreen, Window size, Presentation (mailbox / FIFO /
+immediate), Graphics card. **Performance:** the overlay (cycles `off → fps → full → pipeline` on `F10`) and the
+profiler view, with *Pin profiler baseline* and *Export pipeline CSV* when the overlay is on `pipeline`.
 
-- **Display:** Fullscreen, Window size, Presentation (mailbox / FIFO / immediate), Graphics card.
-- **Performance overlay** and **Profiler view**, with *Pin profiler baseline* and *Export pipeline CSV*. The overlay
-  cycles `off → fps → full → pipeline` on `F10`; see [graphics-suite.md](graphics-suite.md#pipeline-profiler-phase-9).
-- **Picture:** Game resolution, Window size and HUD width, 3D render scale, Dynamic resolution, Scaling to the window
-  (FSR 1 / bilinear), Downscale filter (SSAA), FSR sharpness, Picture shape, Movie shape, Field of view, Keep the 16:9
-  width, Texture filtering, Steady detail under load.
-- **Shadow maps:** Shadow map size, Shadow resolution, Shadow cascade range, Grass range, Soft shadows (PCSS), Contact
-  shadows. These five share one heap budget — see [graphics-suite.md](graphics-suite.md#settings).
-- **Screen-space lighting:** Ambient occlusion (XeGTAO) with strength and world radius, Screen-space reflections (SSR)
-  with strength, Screen-space GI (SSGI) with bounce intensity.
-- **Hardware ray tracing (Experimental):** mode (off / rtao / shadows / both), strength, shadow softness, and
-  **RT world static cache**, which keeps baked static geometry behind the camera for rays to hit.
-- **Upscaling:** Upscaling mode, FSR sharpness, DLSS model, DLSS character trails, Fixed DLSS exposure, Particles after
-  DLAA, Low Latency.
-- **Anti-aliasing:** Game anti-aliasing (FXAA), Anti-aliasing (SMAA), Hardware MSAA, MSAA shading mode, Cel shading.
-- **Jump:** *Colour grading & HDR…* goes to the **Colour** tab.
+**Picture:** Game resolution, HUD width, 3D render scale, Dynamic resolution, Scaling to the window (FSR 1 / bilinear),
+FSR sharpness, Picture shape, Movie shape, Texture filtering, Grass range, Steady detail under load. **Upscaling:**
+the scene upscaler, DLSS model, character trails, fixed exposure, particles after DLAA, Low Latency.
+
+## Lighting
+
+Everything that decides how light, shadow and reflection are worked out. Sections: **Shadows** (shadow map size,
+shadow resolution, shadow cascade range, soft shadows, contact shadows), **Ambient occlusion** (XeGTAO with strength and
+world radius), **Screen-space reflections**, **Screen-space GI**, **Hardware ray tracing** (mode, strength, shadow
+softness, RT world static cache) and **Style** (cel shading).
+
+A fixed shadow map and the grass range share one heap budget — see
+[graphics-suite.md](graphics-suite.md#settings) for the ceiling and what happens when a pair does not fit.
+
+## Anti-aliasing
+
+A short tab on purpose, and it opens with what MSAA costs, because that is the one setting here that can halve a frame
+rate: at 3840x2160 it was measured at **8.5 ms of a 20.7 ms frame**, 56 % of everything the custom stack adds, and 8x
+with supersampled shading took the same scene from 52.3 to 33.6 fps. Sections: **Anti-aliasing** (game FXAA, SMAA,
+hardware MSAA and its shading mode) and **Supersampling** (the downscale filter).
 
 ## Colour
 
-The scene-stage colour grading and the output stage. **51 rows, no section headers**: the SDR block and the HDR block
-repeat the same controls, so several labels ("Contrast", "Gamma", "Saturation") appear twice and only their position in
-the list says which output path they act on.
+The scene-stage colour grading and the output stage. **51 rows with no section headers**: the SDR block and the HDR
+block repeat the same controls, so several labels ("Contrast", "Gamma", "Saturation") appear twice and only their
+position in the list says which output path they act on.
 
-- **Profile:** Bypass grade (A/B), Reset profile to game default, Colour profile, Save user preset, Copy SDR grading
-  to HDR.
-- **Curve:** Tonemap curve (game / filmic / AgX), Use game's built-in colour grade.
-- **SDR grade:** Exposure, Temperature (scene), Tint (scene), Black point, White point, Contrast, Contrast pivot,
-  Shadows, Highlights, S-curve, Gamma, Brightness, Saturation, Vibrance, Hue shift, Temperature and Tint (trim), Red,
-  Green and Blue gain, Monochrome.
-- **HDR grade:** the same list again for HDR output.
-- **LUT:** 3D LUT (`.cube`), LUT strength, LUT interpolation, Reload LUT & folder (re-reads `color-luts/`).
-- **Clarity:** Clarity, radius, threshold.
-- **Output:** SDR output depth (8 / 10-bit), Output dither (off / ordered / triangular).
-- **HDR output:** HDR output, Peak brightness, Game brightness, HUD and menu brightness, Highlight hue correction.
+**Profile:** Bypass grade (A/B), Reset profile to game default, Colour profile, Save user preset, Copy SDR grading to
+HDR. **Curve:** Tonemap curve (game / filmic / AgX), Use game's built-in colour grade. **SDR grade:** Exposure,
+Temperature, Tint, Black point, White point, Contrast, Contrast pivot, Shadows, Highlights, S-curve, Gamma, Brightness,
+Saturation, Vibrance, Hue shift, Temperature and Tint trim, Red / Green / Blue gain, Monochrome. **HDR grade:** the same
+list again for HDR output. **LUT:** the `.cube` file, strength, interpolation, reload (re-reads `color-luts/`).
+**Clarity:** clarity, radius, threshold. **Output:** SDR output depth (8 / 10-bit), dither. **HDR output:** enable, peak
+brightness, game brightness, HUD and menu brightness, highlight hue correction.
 
 ## Camera
 
-The camera tools: a free camera, a spline path recorder, slow motion and photo-mode depth of field. **20 rows, no
-section headers.** The key bindings and how the free camera patches the game camera are in
-[controls.md](controls.md#free-camera); this tab tunes the behaviour.
+The game's own camera, and nothing else: **Field of view** and **Keep the 16:9 width**. The last row says where the free
+camera went and opens that tab.
 
-- **Mode:** Cycle camera mode steps Off → **Free Fly** → **Lock View**. Free Fly takes the game's input so Link stands
-  still while the camera flies; Lock View leaves the camera where it was and gives the input back.
-- **Pose:** Reset camera pose, Roll / Dutch angle (−180° to +180°, live on `Q`/`E` or D-pad left/right), Reset roll,
-  Live FOV override (15° to 120°, live on the mouse wheel or D-pad up/down), Hide game HUD (dropped after tonemapping,
-  so the menu stays visible).
-- **Motion:** Orbit mode (orbit the anchor instead of flying), Smoothing / inertia (0–95 %), Move speed scale, Turn
-  speed scale, Invert pitch.
-- **Slow motion:** Slow-motion speed (15 %–200 %) and Slow-motion scope (free camera only, or always). The display rate
-  is capped automatically so Havok physics stay stable at low time scales.
-- **Spline path:** Add spline keyframe (position, yaw, pitch, roll and FOV, up to 64), Remove last keyframe, Clear
-  spline path, Play / Stop spline path (Catmull-Rom, at least two keys), Spline duration, Loop spline path, Ease in /
-  out, Save path to file (`freecam-paths/`).
-- **Photo-mode Depth of Field:** enable, Focus mode, Focus distance, Aperture (f-stop), Max blur radius, Near-field
-  blur, Bokeh highlight gain.
+## Free camera
 
-## Game
+The camera that leaves Link behind. Its switches only mean something once it is on, which is why they have their own
+tab. The bindings and how the camera patch works are in [controls.md](controls.md#free-camera).
 
-Behaviour rather than picture. **6 rows:** Frame generation, Frame queue, Console mode (docked / handheld), Keep running
-out of focus, Frame rate limit, Play time.
+**Status and mode.** A live telemetry row (state, position, yaw/pitch/roll, FOV, speed) and *Cycle camera mode*, which
+steps **Off → Free Fly → Lock View**. Free Fly takes the game's input so Link stands still while the camera flies; Lock
+View leaves the camera where it was and gives the input back. Then *Reset camera pose*, which also clears the roll and
+FOV overrides.
 
-## Sound
+**Lens and framing.** Roll / Dutch angle (−180° to +180°, live on `Q`/`E` or D-pad left/right), reset roll, Live FOV
+override (15° to 120°, live on the mouse wheel or D-pad up/down), and Hide game HUD — dropped after tonemapping, so the
+menu stays visible.
 
-**6 rows:** Volume, Music volume, SFX volume, Voice volume, Speakers (stereo / surround), output device.
+**Flight and feel.** Orbit mode (orbit the anchor instead of flying), smoothing / inertia (0–95 %), move speed scale,
+turn speed scale, invert pitch.
+
+**Time scale.** Slow-motion speed (15 %–200 %) and its scope (free camera only, or always). The display rate is capped
+automatically so Havok physics stay stable at low time scales.
+
+**Keyframe spline paths.** Add keyframe (position, yaw, pitch, roll and FOV, up to 64), remove last, clear, play / stop
+(Catmull-Rom, at least two keys), duration, loop, ease in / out, save to `freecam-paths/`, and load a saved `.path`.
+
+**Photo-mode depth of field.** Enable, focus mode, focus distance, aperture (f-stop), max blur radius, near-field blur,
+bokeh highlight gain.
 
 ## Controls
 
-Input, devices and the gameplay conveniences. **20 rows**, one section header (`Analog sticks`). Per-action rebinding
-lives on its own page (`runtime/ui/binds_page.cpp`).
+Input, devices and the gameplay conveniences, plus the jump to the free camera. **20 rows**, one section header
+(`Analog sticks`). Per-action rebinding lives on its own page (`runtime/ui/binds_page.cpp`).
 
-- **Pad:** Button layout, Button prompts, Restart now.
-- **Motion:** Motion controls, Gyro bias calibration, Calibrate gyro, Gyro drift learning at rest.
-- **Vibration:** Vibration strength, Vibration curve, Trigger vibration (Xbox).
-- **Mouse:** Mouse camera, Mouse camera sensitivity, Mouse in the game's menus, Left click on the map, Clicks in
-  dialogue, Game pointer.
-- **Gameplay:** Quick save and load, Walk scale.
-- **Sticks:** Left stick dead zone, Right stick dead zone, Stick camera speed.
-- **Jump:** *Free camera…* goes to the **Camera** tab.
+**Pad:** Button layout, Button prompts, Restart now. **Motion:** motion controls, gyro bias calibration, calibrate gyro,
+gyro drift learning at rest. **Vibration:** strength, curve, trigger vibration (Xbox). **Mouse:** mouse camera,
+sensitivity, mouse in the game's menus, left click on the map, clicks in dialogue, game pointer. **Gameplay:** quick
+save and load, walk scale. **Sticks:** left and right dead zone, stick camera speed.
 
-## Amiibo
+## Sound
 
-Not a settings tab: a page of its own (`runtime/ui/amiibo_page.cpp`) for the amiibo browser and scanning. Files live
-in `amiibo/`.
+**6 rows:** Volume, Music, SFX, Voice, Speakers (stereo / surround), output device.
 
-## Menu
+## General
 
-**2 rows:** Menu language and Discord Rich Presence.
+How the game runs and which language it runs in. **Running:** Frame rate limit, Frame generation, Frame queue, Console
+mode (docked / handheld), Keep running out of focus, Play time. **Language:** Game language, Menu language.
+**Presence:** Discord Rich Presence. **Build:** the port version and the game update — what a bug report asks for first,
+and where it moved when the title line became the tab strip.
 
 ## Advanced
 
 Testing and troubleshooting. Opens with the warning *"These settings are for testing and troubleshooting."* **35 rows
-in six sections** — the best-organised tab in the menu:
+in six sections**, the best-organised tab in the menu:
 
 - **Scheduling:** Virtual core preemption, Quick core hand-over, One frame ahead of the GPU, GPU frame prep on its own
   thread, 1 ms Windows timer.
@@ -128,33 +147,21 @@ in six sections** — the best-organised tab in the menu:
 - **Diagnostics:** Flight recorder and freeze threshold, GPU pass marks, Open log folder, Copy system info, Reset all
   settings to defaults.
 
-## Mods
+## Amiibo, Mods, Cheats
 
-The installed mod list, a note when a mod brings code the port cannot run, *Rebuild the game now* and *Open mods
-folder*. See [mods.md](mods.md).
+**Amiibo** is a page rather than a settings tab (`runtime/ui/amiibo_page.cpp`); its files live in `amiibo/`. **Mods** is
+the installed list with *Rebuild the game now* and *Open mods folder* ([mods.md](mods.md)). **Cheats** lists the cheats
+in enabled mods with a rebuild prompt when a code cheat needs the game re-lifted ([cheats.md](cheats.md)).
 
-## Cheats
+## What is left to improve
 
-The cheats found in enabled mods, with code cheats, hold-the-button cheats, data cheats and headings, and a rebuild
-prompt when a code cheat needs the game re-lifted. See [cheats.md](cheats.md).
+The split above was made because three tabs carried most of the rows and two carried almost none. What remains:
 
-## How the rows could be grouped better
-
-Not planned — recorded because the numbers are stark. There are **13 section headers in the whole menu**, six of them
-in Advanced, while Colour has 51 rows with none and Screen has 50 behind a single one. Three tabs carry about 71 % of
-all rows; Menu and Mods carry a handful between them.
-
-Tab names and section headers are translated strings in `runtime/ui_text.c`, which ships twelve languages. Moving a row
-costs nothing (its label already exists); naming a new tab or header costs twelve new strings. That shapes what is
-worth doing:
-
-1. **Section headers inside Screen and Colour.** No row moves. Splitting Colour into `Profile`, `Tonemap`, `SDR grade`,
-   `HDR grade`, `LUT`, `Clarity` and `Output` alone removes the duplicate-label problem.
-2. **One new tab, `Quality`,** for shadows, XeGTAO, SSR, SSGI, hardware ray tracing and the anti-aliasing rows, leaving
-   Screen as display, resolution and scaling. This is the only structural misfile worth paying for.
-3. **Merge Game and Menu** into `General` — ten rows across two tabs today.
-4. **Split Camera into `Camera` and `Cinematic`** if the spline and depth-of-field tools are used often: setup tools do
-   not belong in the tab you adjust while flying.
-
-A filter box (`Ctrl+F`, matching a row's label and its right-pane text) would beat all four, for the price of one
-string.
+- **Colour still has no section headers** and repeats its controls for SDR and HDR. `UI_MENU_HDR_GROUP` already exists
+  and is unused, so an `HDR` header costs nothing; an `SDR` one would need a new string.
+- **Section headers in Screen, Lighting, Anti-aliasing, Free camera and General are English only.** They use
+  `opt_group_text` with a literal, the way the Camera tab always has. Every translated string in the menu now lives in
+  `runtime/ui_text.c` across twelve language tables (`pt` and `zh-Hant` are keyboard-string overrides of those), and a
+  new one costs twelve entries.
+- **The tab bar scrolls at 1920 wide.** The last three tabs sit behind the arrow. Shorter labels (`AA`, `Freecam`) or a
+  filter box would both help; search would help more than either.
