@@ -36,7 +36,7 @@ enum {
 };
 
 // One render target of OP_SET_RT, resolved to its vk_texture.c image for the current command buffer.
-typedef struct {
+typedef struct VkExecTarget {
     const tex_t *tex;                    // texture pin of ex->rt (nvn_pins_sweep keeps it); NULL: no target in this slot
     VkImage image;                       // VK_NULL_HANDLE: no target or not renderable (logged once)
     VkFormat format;                     // view format: the view's when it reinterprets a same-size format
@@ -68,15 +68,14 @@ typedef struct {
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
 // decides it in replay order, vk_contact_exec records it), or DLSS's copy of the lit scene or its evaluation
 // (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec). The chunk that holds the op records it.
-enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS };
+enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE };
 typedef struct VkExecJob {
     const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
     int kind;                            // VK_JOB_*
     int chunk;                           // vk_exec.c: the chunk that holds the op
-    VkExecTarget scene, depth;           // contact: the scene colour and the linear depth; DLSS: the light target to copy
-                                         // (mask) or the scaling pass's target (evaluation; no tex: in place)
-    VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
-                                         // (no img: none in this frame)
+    VkExecTarget scene, depth;           // contact/scene_fx: scene colour & linear depth; DLSS: light/scaling target
+    VkExecTarget sun;                    // contact/scene_fx: half-resolution lighting target whose alpha is sun visibility
+    VkExecTarget albedo, normal;         // scene_fx: G-buffer albedo & normal targets
     float pc[16];                        // the march's push constants
 } VkExecJob;
 
@@ -95,6 +94,7 @@ typedef struct VkExec {
     uint64_t fence;                      // timeline value the submission signals (vk_completion_add)
     int recorded;                        // Vulkan commands recorded so far; every handler adds the ones it records
     int in_pass;                         // inside vkCmdBeginRendering
+    int color_grade_pending;             // Stage 2 pre-HUD colour grade runs at vk_exec_pass_end (vk_color_grade.c)
     uint32_t dirty;                      // VK_EXEC_DIRTY_*
     // Pass marks (vk.h vk_pass_mark_begin): the open pass's record (NULL: none or marks off), vk_exec_frame.draws when
     // it began, and the passes and dispatches this submission marked so far.

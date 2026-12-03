@@ -1,0 +1,43 @@
+#version 450
+// 2x2 conservative min-depth reduction for the shared 5-level Hi-Z pyramid (runtime/vk_scene.c).
+// Used by XeGTAO (Milestone 3), Photo-Mode DoF (Milestone 2), and Tier 1 Hi-Z SSR / SSGI (Milestone 5).
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_src;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D u_dst;
+
+layout(push_constant) uniform PC {
+    int src_w, src_h;
+    int dst_w, dst_h;
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= pc.dst_w || p.y >= pc.dst_h) return;
+
+    ivec2 s0 = p * 2;
+    ivec2 s1 = min(s0 + ivec2(1, 0), ivec2(pc.src_w - 1, pc.src_h - 1));
+    ivec2 s2 = min(s0 + ivec2(0, 1), ivec2(pc.src_w - 1, pc.src_h - 1));
+    ivec2 s3 = min(s0 + ivec2(1, 1), ivec2(pc.src_w - 1, pc.src_h - 1));
+
+    float d0 = texelFetch(u_src, s0, 0).x;
+    float d1 = texelFetch(u_src, s1, 0).x;
+    float d2 = texelFetch(u_src, s2, 0).x;
+    float d3 = texelFetch(u_src, s3, 0).x;
+    float dmin = min(min(d0, d1), min(d2, d3));
+
+    // Handle odd source extents so the last row/column doesn't drop a texel
+    if ((pc.src_w & 1) != 0 && p.x == pc.dst_w - 1) {
+        ivec2 sx0 = ivec2(pc.src_w - 1, s0.y);
+        ivec2 sx1 = ivec2(pc.src_w - 1, s2.y);
+        dmin = min(dmin, min(texelFetch(u_src, sx0, 0).x, texelFetch(u_src, sx1, 0).x));
+    }
+    if ((pc.src_h & 1) != 0 && p.y == pc.dst_h - 1) {
+        ivec2 sy0 = ivec2(s0.x, pc.src_h - 1);
+        ivec2 sy1 = ivec2(s1.x, pc.src_h - 1);
+        dmin = min(dmin, min(texelFetch(u_src, sy0, 0).x, texelFetch(u_src, sy1, 0).x));
+        if ((pc.src_w & 1) != 0 && p.x == pc.dst_w - 1)
+            dmin = min(dmin, texelFetch(u_src, ivec2(pc.src_w - 1, pc.src_h - 1), 0).x);
+    }
+    imageStore(u_dst, p, vec4(dmin, 0.0, 0.0, 0.0));
+}

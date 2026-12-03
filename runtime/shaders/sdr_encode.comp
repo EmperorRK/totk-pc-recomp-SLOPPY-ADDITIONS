@@ -1,0 +1,57 @@
+#version 450
+// 10-bit SDR present encoder (Milestone 1 — Plan C §7.7).
+// Reads the float HUD target (linear BT.709) or 8-bit window texture (sRGB) and writes sRGB-encoded + dithered
+// values into an RGBA16F intermediate for FSR/downscaler/blit into an A2B10G10R10_UNORM + SRGB_NONLINEAR swapchain.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_src;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D u_dst;
+
+layout(push_constant) uniform PC {
+    int ox, oy, cw, ch;
+    int is_linear;      // 1 = float HUD target (linear -> sRGB encode), 0 = 8-bit sRGB window texture (pass-through)
+    int dither_mode;    // 0 = off, 1 = ordered (Bayer 4x4), 2 = triangular PDF
+    float quant_step;   // 1.0/1023.0 for 10-bit, 1.0/255.0 for 8-bit
+    uint frame_idx;
+} pc;
+
+vec3 lin_to_srgb(vec3 c) {
+    vec3 a = clamp(c, 0.0, 1.0);
+    vec3 lo = a * 12.92;
+    vec3 hi = 1.055 * pow(a, vec3(1.0 / 2.4)) - 0.055;
+    return mix(hi, lo, lessThanEqual(a, vec3(0.0031308)));
+}
+
+float bayer4(ivec2 p) {
+    const float m[16] = float[16](
+        0.0,  8.0,  2.0, 10.0,
+       12.0,  4.0, 14.0,  6.0,
+        3.0, 11.0,  1.0,  9.0,
+       15.0,  7.0, 13.0,  5.0
+    );
+    return (m[(p.y & 3) * 4 + (p.x & 3)] + 0.5) / 16.0 - 0.5;
+}
+
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= pc.cw || p.y >= pc.ch) return;
+
+    vec3 c = texelFetch(u_src, p + ivec2(pc.ox, pc.oy), 0).rgb;
+    if (pc.is_linear != 0) c = lin_to_srgb(c);
+    else c = clamp(c, 0.0, 1.0);
+
+    if (pc.dither_mode == 1) {
+        c = clamp(c + vec3(bayer4(p) * pc.quant_step), 0.0, 1.0);
+    } else if (pc.dither_mode == 2) {
+        float t = float(pc.frame_idx & 63u);
+        float r1 = ign(vec2(p) + vec2(t * 5.588238));
+        float r2 = ign(vec2(p) + vec2((t + 17.0) * 5.588238));
+        float tri = (r1 + r2) - 1.0; // [-1..+1] triangular PDF
+        c = clamp(c + vec3(tri * pc.quant_step), 0.0, 1.0);
+    }
+    imageStore(u_dst, p, vec4(c, 1.0));
+}

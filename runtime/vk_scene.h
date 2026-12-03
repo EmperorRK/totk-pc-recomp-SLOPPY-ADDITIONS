@@ -1,0 +1,42 @@
+// Shared per-frame scene tracker, Hi-Z depth pyramid, pass classifier, and Phase 1.0 audit hooks.
+// Unifies G-buffer/lighting/composite/tonemap/HUD pass discovery for XeGTAO, Photo-Mode DoF,
+// Stage 2 Colour Grading, Tier 1 Hi-Z SSR/SSGI, UltraCam Hide HUD, and Tier 2 experimental HW RT.
+#pragma once
+#include <stdint.h>
+#include "vk.h"
+
+typedef struct VkExec VkExec;
+typedef struct VkExecJob VkExecJob;
+
+typedef enum VkScenePassKind {
+    SCENE_PASS_OTHER = 0,
+    SCENE_PASS_GBUF,
+    SCENE_PASS_SHADOW,
+    SCENE_PASS_LIGHTING,
+    SCENE_PASS_COMPOSITE,
+    SCENE_PASS_TONEMAP,
+    SCENE_PASS_HUD,
+} VkScenePassKind;
+
+// 1 if any enabled post-composite scene effect needs VK_IMAGE_USAGE_STORAGE_BIT on B10G11R11 scene targets.
+int vk_scene_needs_storage(void);
+
+// Replay / chunk-scan hooks (mirror vk_contact_* ordering).
+int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j);
+void vk_scene_exec(VkExec *ex, const VkExecJob *j);
+void vk_scene_pass_begin(VkExec *ex);
+void vk_scene_flush(VkExec *ex);
+
+// Classify current render pass (used by Hide HUD & Tier 2 XFB capture building blocks).
+VkScenePassKind vk_scene_classify_pass(const VkExec *ex);
+
+// Shared 5-level R32F Hi-Z depth pyramid built on demand from the G-buffer linear depth target.
+// Returns full-mip sampled view (levels 0..4) or VK_NULL_HANDLE if unavailable.
+VkImageView vk_scene_hiz_view(uint32_t *w, uint32_t *h, uint32_t *levels);
+
+// Phase 1.0 read-only audit hooks (log once per session).
+void vk_scene_audit_shader(const uint32_t *spirv, uint64_t words, int *is_tonemap_out);
+void vk_scene_audit_tonemap_draw(const VkExec *ex, const GfxShader *fs);
+void vk_scene_audit_swapchain_formats(const VkSurfaceFormatKHR *fmts, uint32_t n);
+
+void vk_scene_release(void);

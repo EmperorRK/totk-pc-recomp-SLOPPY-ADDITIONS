@@ -27,6 +27,8 @@
 #include "platform/platform.h"
 #include "ui/menu.h"
 #include "vk.h"
+#include "vk_scene.h"
+#include "vk_color_grade.h"
 #include "vk_fg.h"
 
 #define FRAMES 2
@@ -255,6 +257,7 @@ static void window_settings_live(void) {
     static unsigned seen;
     static int started;
     static char present[16];   // the TOTK_VK_PRESENT the swapchain was made with
+    static char depth_mode[16];
     unsigned v = cfg_version();
     // Every present: Reflex follows the frame limit, and with fps_limit = display the window measures the monitor's
     // rate after the swapchain is made, with no settings change to announce it. Unchanged, it returns at once.
@@ -267,6 +270,11 @@ static void window_settings_live(void) {
     if (!started || strncmp(e, present, sizeof present - 1)) {
         snprintf(present, sizeof present, "%s", e);
         if (started) plat_xchg32(&g_dirty, 1);
+    }
+    const char *dm = cfg_value("TOTK_COLOR_OUTPUT_DEPTH");
+    if (!started || strncmp(dm, depth_mode, sizeof depth_mode - 1)) {
+        snprintf(depth_mode, sizeof depth_mode, "%s", dm);
+        if (started && !g_sc_hdr) plat_xchg32(&g_dirty, 1);
     }
     // frame_gen switched in the menu: the swapchain is built again with its image count
     if (started && g_fg_images >= 0 && (vk_fg_engine() != VK_FG_OFF) != g_fg_images) plat_xchg32(&g_dirty, 1);
@@ -582,9 +590,14 @@ static int build_swapchain(void) {
     if (nf > 64) nf = 64;
     vkGetPhysicalDeviceSurfaceFormatsKHR(c->phys, g_surface, &nf, fmts);
     if (!nf) return 0;
+    vk_scene_audit_swapchain_formats(fmts, nf);
     // UNORM: the blit writes the bytes the game wrote (no sRGB encode). TOTK_HDR: HDR10 when the surface offers it.
     VkSurfaceFormatKHR sf = fmts[0];
-    int hdr = vk_hdr_surface_format(fmts, nf, &sf), found = hdr;
+    int hdr = vk_hdr_surface_format(fmts, nf, &sf), sdr10 = 0, found = hdr;
+    if (!found) {
+        sdr10 = vk_color_sdr10_surface_format(fmts, nf, &sf);
+        found = sdr10;
+    }
     for (uint32_t i = 0; i < nf && !found; i++)
         if (fmts[i].format == VK_FORMAT_B8G8R8A8_UNORM && fmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { sf = fmts[i]; found = 1; }
     for (uint32_t i = 0; i < nf && !found; i++)
@@ -629,6 +642,7 @@ static int build_swapchain(void) {
     g_sc_fmt = sf.format;
     g_sc_hdr = hdr;
     vk_hdr_set_active(hdr);
+    vk_color_sdr10_set_active(sdr10);
     if (hdr) vk_hdr_metadata(g_sc, 1);
     g_sc_ext = ext;
     g_sc_n = MAX_IMAGES;
@@ -826,6 +840,8 @@ static void save_capture(const char *path) {
     if (!px) return;
     int bgra = g_sc_fmt == VK_FORMAT_B8G8R8A8_UNORM || g_sc_fmt == VK_FORMAT_B8G8R8A8_SRGB;
     if (g_sc_hdr) vk_hdr_to_srgb8(g_cap_ptr, px, n / 4, g_sc_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
+    else if (g_sc_fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || g_sc_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32)
+        vk_color_sdr10_to_srgb8(g_cap_ptr, px, n / 4, g_sc_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
     else for (size_t i = 0; i < n; i += 4) {
         px[i] = g_cap_ptr[i + (bgra ? 2 : 0)];
         px[i + 1] = g_cap_ptr[i + 1];
@@ -951,10 +967,10 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
                      VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                      VK_ACCESS_2_TRANSFER_WRITE_BIT);
     }
-    // Colour adjustment (TOTK_COLOR_*, vk_color.c), or on an HDR10 swapchain the PQ encode (vk_hdr.c; the adjustment is
-    // for SDR): a copy of the crop takes the game image's place below
+    // Scene-stage colour grading runs pre-HUD (vk_color_grade.c); on present we only encode PQ (HDR10) or
+    // sRGB + dither for 10-bit SDR float HUD targets (old post-HUD vk_color_record is retired per Plan C).
     VkImage graded = !general ? VK_NULL_HANDLE : g_sc_hdr ? vk_hdr_encode(cb, slot, src, fmt, rect)
-                                                         : vk_color_record(cb, slot, src, fmt, rect);
+                                                         : vk_color_sdr10_encode(cb, slot, src, fmt, rect);
     const int grect[4] = {0, 0, cw, ch};
     VkImage psrc = graded ? graded : src;
     VkFormat pfmt = graded ? VK_FORMAT_R16G16B16A16_SFLOAT : fmt;
@@ -1105,8 +1121,10 @@ void gfx_window_release_vk(void) {
         menu_vk_release();
         vk_fsr_release();
         vk_color_release();
+        vk_color_grade_release();
         vk_hdr_release();
         vk_contact_release();
+        vk_scene_release();
         if (g_reflex_sem) {
             vkDestroySemaphore(c->device, g_reflex_sem, NULL);
             g_reflex_sem = VK_NULL_HANDLE;

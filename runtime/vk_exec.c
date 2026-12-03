@@ -27,6 +27,8 @@
 #include "tex.h"
 #include "vk.h"
 #include "vk_dlaa.h"
+#include "vk_scene.h"
+#include "vk_color_grade.h"
 #include "vk_exec.h"
 
 #define WEAK __attribute__((weak))
@@ -420,6 +422,7 @@ static void resolve_rt_as(VkExec *ex, int peek) {
     for (int i = 0; i < 8; i++) {
         VkExecTarget *t = &ex->color[i];
         resolve_target(i < n ? r->color[i] : NULL, &r->cview[i], i < n && r->has_cview[i], 0, t, peek ? ex : NULL);
+        if (i == 0 && !peek) vk_color_alias_rt(t);
         ex->pass_color[i] = t->image ? t->format : VK_FORMAT_UNDEFINED;
         ex->pipe.color_fmt[i] = t->image ? t->nvn_format : 0;
         if (!t->image) continue;
@@ -464,6 +467,8 @@ static void resolve_rt(VkExec *ex) { resolve_rt_as(ex, 0); }
 // The attachment view of a target. A registered texture's view lives as long as its image (vk_exec_target_view); any
 // other image's view is made for this command buffer and freed at its fence.
 static VkImageView view_of(VkExec *ex, const VkExecTarget *t) {
+    VkImageView av = vk_color_alias_view(t->image);
+    if (av) return av;
     if (t->img && t->img->image == t->image)
         return vk_exec_target_view(t->img, t->format, t->view_type, t->aspect, t->level, t->base_layer, t->layers, t->blocks);
     ViewEnt *v = ex->views;
@@ -757,6 +762,7 @@ void vk_exec_pass_begin(VkExec *ex) {
     if (ex->in_pass) return;
     resolve_rt(ex);
     vk_contact_pass_begin(ex);
+    vk_scene_pass_begin(ex);
     vk_dlaa_pass(ex);   // DLAA runs before the bloom chain's first pass (vk_dlaa.c)
     // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout
     VkImage want[9];
@@ -846,13 +852,18 @@ void vk_exec_pass_end(VkExec *ex) {
         ex->mark = NULL;
     }
     for (int i = 0; i < ex->pass_ncolor && i < 8; i++)   // stand-ins of 3D BC targets go to their textures
-        if (ex->color[i].image && ex->color[i].img && ex->color[i].img->image != ex->color[i].image)
+        if (ex->color[i].image && ex->color[i].img && ex->color[i].img->image != ex->color[i].image &&
+            !vk_color_is_alias(ex->color[i].image))
             bc_copy_back(ex, &ex->color[i]);
     if (vk_dump_armed) vk_dump_pass_end(ex);
     uint64_t stamp = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
     for (int i = 0; i < 8; i++)
         if (ex->color[i].image) vk_texture_gpu_written(ex->color[i].tex), tfr_note(&ex->color[i], stamp);
     if (ex->depth.image) vk_texture_gpu_written(ex->depth.tex), tfr_note(&ex->depth, stamp);
+    if (ex->color_grade_pending) {
+        ex->color_grade_pending = 0;
+        vk_color_grade_exec(ex);
+    }
 }
 
 VkCommandBuffer vk_exec_inline_begin(int *reopen) {
@@ -941,6 +952,7 @@ static void clear_color(VkExec *ex, const p_clear_color *c) {
     const VkExecTarget *t = &ex->color[i];
     VkClearColorValue cv;
     memcpy(cv.float32, c->rgba, sizeof cv.float32);   // integer targets: the payload's bits as the front end stored them
+    if (vk_color_is_alias(t->image)) cv.float32[3] = 1.0f;
     if (whole_target(ex, t)) {
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, 1, t->base_layer, t->layers};
@@ -1140,8 +1152,20 @@ static void run_job(VkExec *ex) {
     if (j.kind == VK_JOB_DLSS) chunks_wait(j.chunk);
     while (__atomic_load_n(&job_turn, __ATOMIC_ACQUIRE) != turn) plat_yield();
     vk_exec_pass_end(ex);
-    if (j.kind != VK_JOB_CONTACT) {
+    if (j.kind == VK_JOB_DLSS || j.kind == VK_JOB_DLSS_MASK) {
         vk_dlaa_exec(ex, &j);
+    } else if (j.kind == VK_JOB_SCENE_FX) {
+        const VkTexImage *si = vk_texture_get(j.scene.tex), *di = vk_texture_get(j.depth.tex);
+        const VkTexImage *ui = j.sun.img ? vk_texture_get(j.sun.tex) : NULL;
+        const VkTexImage *ai = j.albedo.img ? vk_texture_get(j.albedo.tex) : NULL;
+        const VkTexImage *ni = j.normal.img ? vk_texture_get(j.normal.tex) : NULL;
+        j.sun.img = ui, j.sun.image = ui ? ui->image : VK_NULL_HANDLE;
+        j.albedo.img = ai, j.albedo.image = ai ? ai->image : VK_NULL_HANDLE;
+        j.normal.img = ni, j.normal.image = ni ? ni->image : VK_NULL_HANDLE;
+        if (si && di) {
+            j.scene.img = si, j.scene.image = si->image, j.depth.img = di, j.depth.image = di->image;
+            vk_scene_exec(ex, &j);
+        }
     } else {
         // The scan resolved the scene, its depth and the lighting target without creating entries (vk_texture_revive):
         // their images now. A lighting target without one leaves the march darkening every pixel.
@@ -1658,6 +1682,7 @@ static void scan_job(VkExecJob *j, const op_hdr *h) {
 static void scan_contact(const VkExec *s, int pass, const op_hdr *h) {
     VkExecJob j;
     if (vk_contact_plan(s, pass, &j)) scan_job(&j, h);
+    if (vk_scene_plan(s, pass, &j)) scan_job(&j, h);
 }
 
 // What vk_exec_pass_begin asks of contact shadows and DLSS. DLSS's plan, too, gives the same answer for a pass asked

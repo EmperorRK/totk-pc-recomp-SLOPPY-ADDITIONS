@@ -34,6 +34,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "vk_exec.h"
+#include "vk_color_grade.h"
 #include "platform/platform.h"
 
 #define SLOTS 8
@@ -274,8 +275,10 @@ void vk_hdr_draw(VkExec *ex, const VkPipeInfo *info) {
     }
     if (ntex == 1 && slot >= 0 && slot < 128 && ex->tex[1][slot]) {
         const VkTexImage *s = vk_texture_by_id(NVN_HANDLE_TEX(ex->tex[1][slot]), NULL, NULL);
-        if (s && !s->gone && is_float(s->format) && s->width == t->width && s->height == t->height && s->samples == 1)
-            src = s->image, fmt = s->format;
+        if (s && !s->gone && s->width == t->width && s->height == t->height && s->samples == 1) {
+            if (!vk_color_alias_sample(s, NULL, &src, &fmt) && is_float(s->format))
+                src = s->image, fmt = s->format;
+        }
     }
     plat_mutex_lock(&rec_lock);
     for (int i = 0; i < nrecs; i++)
@@ -285,7 +288,7 @@ void vk_hdr_draw(VkExec *ex, const VkPipeInfo *info) {
 }
 
 void vk_hdr_present_source(const VkTexImage *win, VkImage *image, VkFormat *format) {
-    if (!vk_hdr_wanted()) return;
+    if (!vk_hdr_wanted() && !vk_color_sdr10_wanted()) return;
     vk_hdr_track = 1;
     plat_mutex_lock(&rec_lock);
     int r = -1;
@@ -293,10 +296,11 @@ void vk_hdr_present_source(const VkTexImage *win, VkImage *image, VkFormat *form
         if (recs[i].win == win->image) r = i;
     if (r < 0 && nrecs < 4) r = nrecs++, recs[r].win = win->image, recs[r].src = VK_NULL_HANDLE;
     // kept until the next draw into the window texture: a present again without a new copy shows the same picture
-    if (r >= 0 && recs[r].src && vk_hdr_active()) *image = recs[r].src, *format = recs[r].fmt;
+    if (r >= 0 && recs[r].src && (vk_hdr_active() || vk_color_sdr10_active())) *image = recs[r].src, *format = recs[r].fmt;
     plat_mutex_unlock(&rec_lock);
     static int logged;
-    if (!logged && *image != win->image) logged = 1, rt_log("hdr: the present reads the game's float picture");
+    if (!logged && *image != win->image)
+        logged = 1, rt_log("hdr/sdr10: the present reads the game's float picture (fmt %d)", (int)*format);
 }
 
 void vk_hdr_image_gone(VkImage image) {   // a texture image went away: forget it as window or source

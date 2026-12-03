@@ -28,7 +28,8 @@ layout(location = 0) out vec4 color;
 
 layout(set = 0, binding = 0, std140) uniform SupportBuffer {
     vec4 pad[92];
-    vec4 hdr;   // byte 1472 (vk_exec_draw.c support_fill): game white / HUD white, peak / game white, hue correction
+    vec4 hdr;     // byte 1472 (vk_exec_draw.c support_fill): game white / HUD white, peak / game white, hue correction
+    vec4 cg[4];   // bytes 1488..1551: HDR colour grading parity (Milestone 1 Phase 1.5)
 } support_buffer;
 layout(set = 0, binding = 1) uniform sampler2D fp_t_tcb_8;
 layout(set = 0, binding = 2) uniform sampler2D fp_t_tcb_A;
@@ -295,11 +296,32 @@ vec3 per_channel_neutwo_bt2020(vec3 c709, float peak) {
     return to_bt709(c);
 }
 
+vec3 hdr_linear_wb(vec3 c, float temp, float tint) {
+    if (temp == 0.0 && tint == 0.0) return c;
+    vec3 mul = vec3(exp2(temp * 0.45 + tint * 0.22), exp2(-tint * 0.35), exp2(-temp * 0.45 + tint * 0.22));
+    float l0 = max(dot(mul, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    return max(c * (mul / l0), vec3(0.0));
+}
+
+vec3 hdr_rotate_hue(vec3 c, float angle) {
+    if (abs(angle) < 1e-5) return c;
+    float s = sin(angle), co = cos(angle);
+    const vec3 k = vec3(0.577350269);
+    return max(c * co + cross(k, c) * s + k * dot(k, c) * (1.0 - co), vec3(0.0));
+}
+
 void main() {
     vec3 x = min(texture(fp_t_tcb_8, uv.xy).rgb, vec3(10000.0)) + texture(fp_t_tcb_A, uv.xy).rgb;
     vec4 w = fp_c1.v[0], g = fp_c3.v[0];
     float game = support_buffer.hdr.x > 0.0 ? support_buffer.hdr.x : 1.0;
     float peak = support_buffer.hdr.y > 1.0 ? support_buffer.hdr.y : 1.0;
+
+    uint cg_flags = floatBitsToUint(support_buffer.cg[0].w);
+    bool cg_on = (cg_flags != 0u) && ((cg_flags & 1u) == 0u);
+    if (cg_on) {
+        if (support_buffer.cg[0].x > 0.0) x *= support_buffer.cg[0].x;
+        x = hdr_linear_wb(x, support_buffer.cg[0].y, support_buffer.cg[0].z);
+    }
 
     // RenoDX's default Gamma Correction = 2.2 adjusts the peak in the opposite direction of its post-tonemap
     // appearance correction. At 1000/203 this raises the Neutwo peak from about 4.926 to about 5.33.
@@ -315,6 +337,28 @@ void main() {
     // runs, then divides the compression back out. This avoids feeding the SDR-authored grade arbitrarily large HDR RGB.
     float grade_scale = max_channel_neutwo_scale(c);
     c = saturation_grade(c * grade_scale, w, g) / grade_scale;
+
+    // HDR colour grading parity (linear contrast around 0.18 pivot, gamma, saturation/vibrance/hue, RGB gain, mono)
+    if (cg_on) {
+        float cont = support_buffer.cg[1].x;
+        if (cont != 1.0 && cont > 0.0) {
+            float piv = max(support_buffer.cg[1].y * 0.36, 0.05);
+            c = max(c, vec3(0.0));
+            c = piv * pow(c / piv + vec3(1e-6), vec3(cont));
+        }
+        float gm = support_buffer.cg[3].z;
+        if (gm != 1.0 && gm > 0.0) c = pow(max(c, vec3(0.0)), vec3(gm));
+        float sat = support_buffer.cg[1].z, vib = support_buffer.cg[1].w;
+        if (sat != 1.0 || vib != 0.0) {
+            float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            float mx = maxc(c), mn = minc(c);
+            float cur_s = mx > 1e-4 ? (mx - mn) / mx : 0.0;
+            c = max(mix(vec3(l), c, max(0.0, sat + vib * (1.0 - cur_s))), vec3(0.0));
+        }
+        if (support_buffer.cg[2].x != 0.0) c = hdr_rotate_hue(c, support_buffer.cg[2].x);
+        c *= support_buffer.cg[2].yzw;
+        if (support_buffer.cg[3].w > 0.5) c = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722)));
+    }
 
     // RenoDX's default BT.709 clamp is a non-negative clamp. Final display mapping is per-channel Neutwo in BT.2020,
     // which allows bright colors to converge toward white instead of preserving max-channel RGB ratios.

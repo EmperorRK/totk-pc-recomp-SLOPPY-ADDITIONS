@@ -63,6 +63,22 @@ bool tab_cheats(float scale);        // ui/cheats_tab.cpp; true: restart into th
 // audren.h pulls in cpu.h through host.h: the one call the Sound tab needs from it, as declared there.
 enum { AUDIO_DEVICE_NAME_MAX = 256 };
 int audio_output_devices(char (*names)[AUDIO_DEVICE_NAME_MAX], int max);
+// Milestone 1 Colour Grading (vk_color_grade.c)
+int vk_hdr_wanted(void);
+int vk_hdr_active(void);
+int vk_color_tonemap_matched(void);
+int vk_color_alias_ready(void);
+int vk_color_sdr10_active(void);
+void vk_color_lut_reload(void);
+int vk_color_lut_info(int *size, float dmin[3], float dmax[3], char *err, size_t err_cap);
+int vk_color_lut_list(char names[][128], int max_names);
+int vk_color_preset_list(char names[][128], int max_names);
+int vk_color_preset_load(const char *name);
+int vk_color_preset_save(const char *name);
+int vk_color_preset_delete(const char *name);
+void vk_color_copy_sdr_to_hdr(void);
+void vk_color_reset_defaults(int hdr_profile);
+void vk_color_apply_builtin_preset(const char *name, int hdr_profile);
 int playtime_get(uint64_t *total_s, uint64_t *session_s);   // playtime.c
 bool amiibo_check_font_rebuild(void);  // ui/amiibo_page.cpp; check and clear font rebuild request
 }
@@ -393,7 +409,7 @@ extern "C" void menu_vk_release(void) {
 // TOTK_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TOTK_ prefix
 // optional) at that presented frame; changes live settings with no input, menu open or not. totk.ini is written only by
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
-enum { TAB_SCREEN, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_AMIIBO, TAB_MENU, TAB_ADVANCED, TAB_MODS, TAB_CHEATS, TAB_COUNT };
+enum { TAB_SCREEN, TAB_COLOR, TAB_CAMERA, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_AMIIBO, TAB_MENU, TAB_ADVANCED, TAB_MODS, TAB_CHEATS, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -775,7 +791,8 @@ static const char *present_note(void) {
 // ---- the tabs
 // Colour adjustment (vk_color.c): a profile writes the four values (STS78721's presets, issue #136); moving one of them
 // makes the profile Custom.
-static void rows_color(void) {
+// Legacy rows_color() retired in favour of tab_color() (Milestone 1 Plan C).
+static void __attribute__((unused)) rows_color(void) {
     static const struct { const char *name, *b, *c, *s, *g; } presets[] = {
         {"default", "0", "100", "100", "1"}, {"vivid", "0", "115", "135", "0.95"}, {"clarity", "2", "110", "115", "1"}};
     static const UiTextId names[] = {UI_MENU_COLOR_DEFAULT, UI_MENU_COLOR_VIVID, UI_MENU_COLOR_CLARITY,
@@ -801,6 +818,9 @@ static void rows_color(void) {
         cfg_save();
     }
 }
+
+static void go_to(int tab, const char *key);
+static void rows_freecam(void);
 
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
@@ -856,14 +876,190 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_REFLEX", UI_MENU_REFLEX, reflex, 4, UI_MENU_REFLEX_DESC);
     opt_toggle("TOTK_FXAA", UI_MENU_FXAA, UI_MENU_FXAA_DESC);
     opt_toggle("TOTK_CEL_SHADING", UI_MENU_CEL_SHADING, UI_MENU_CEL_SHADING_DESC);
-    rows_color();
-    opt_group(UI_MENU_HDR_GROUP);
+    if (opt_button("##go_color", UI_MENU_GO_COLOR, UI_MENU_GO_COLOR_DESC))
+        go_to(TAB_COLOR, "TOTK_COLOR_PRESET");
+    opt_end();
+}
+
+static void tab_color(float scale) {
+    opt_begin("##color", scale);
+    bool hdr = vk_hdr_wanted() != 0;
+    bool hdr_live = vk_hdr_active() != 0;
+    bool tm_ok = vk_color_tonemap_matched() != 0;
+
+    // 8.1 Header / Status
+    opt_group_text("Status");
+    const char *grade_st = !tm_ok ? "Waiting for scene (or tonemap not matched)"
+                         : hdr    ? "Active (HDR tonemap pass)"
+                         : vk_color_alias_ready() ? "Active (two-stage 16F scene pass)"
+                                                  : "Active (16F alias ready on next scene)";
+    const char *out_st = hdr_live ? "10-bit HDR10 (PQ)"
+                       : vk_color_sdr10_active() ? "10-bit SDR (A2B10G10R10)"
+                                                 : "8-bit SDR";
+    opt_text_row("##cg_st_grade", "Scene grade", grade_st, "HUD: Not graded",
+                 "Colour grading runs strictly on the 3D scene before HUD compositing. Menus and HUD are never tinted.", false);
+    opt_text_row("##cg_st_out", "Active profile / output", hdr ? "HDR" : "SDR", out_st,
+                 "SDR and HDR keep separate grading profiles. Output depth reflects the live swapchain format.", false);
+    opt_toggle("TOTK_COLOR_BYPASS", UI_MENU_CG_BYPASS, UI_MENU_CG_BYPASS_DESC);
+    if (opt_button("##cg_reset", UI_MENU_CG_RESET, UI_MENU_CG_RESET_DESC)) {
+        vk_color_reset_defaults(hdr ? 1 : 0);
+        opt_save_soon();
+    }
+
+    // 8.8 Presets (built-in + user color-presets/)
+    opt_group_text("Presets");
+    static const UiTextId pnames[] = {UI_MENU_CG_PRESET_DEFAULT, UI_MENU_CG_PRESET_NEUTRAL,
+                                      UI_MENU_CG_PRESET_PUNCHY, UI_MENU_CG_PRESET_FILMIC, UI_MENU_CG_PRESET_CUSTOM};
+    if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, pnames, 5, UI_MENU_COLOR_PRESET_DESC)) {
+        const char *pv = cfg_value("TOTK_COLOR_PRESET");
+        if (strcmp(pv, "custom") != 0) vk_color_apply_builtin_preset(pv, hdr ? 1 : 0);
+    }
+    static char preset_files[32][128];
+    static int preset_count = -1;
+    if (preset_count < 0) preset_count = vk_color_preset_list(preset_files, 32);
+    static int preset_sel = 0;
+    if (preset_count > 0) {
+        if (preset_sel >= preset_count) preset_sel = 0;
+        int act = opt_text_row("##cg_user_preset", "User preset (color-presets/)", preset_files[preset_sel],
+                               "Left/Right: pick, A/Click: load",
+                               "Loads a user preset .ini file from color-presets/ next to totk.ini.", false);
+        if (act == -1) preset_sel = (preset_sel + preset_count - 1) % preset_count;
+        else if (act == 1) preset_sel = (preset_sel + 1) % preset_count;
+        else if (act == 2) { vk_color_preset_load(preset_files[preset_sel]); opt_save_soon(); }
+    }
+    static int save_idx = 1;
+    char save_name[64];
+    snprintf(save_name, sizeof save_name, "user_%02d.ini", save_idx);
+    if (opt_button("##cg_save_preset", UI_MENU_CG_SAVE_PRESET, UI_MENU_CG_SAVE_PRESET_DESC, save_name)) {
+        if (vk_color_preset_save(save_name)) {
+            save_idx++;
+            preset_count = vk_color_preset_list(preset_files, 32);
+        }
+    }
+    if (opt_button("##cg_copy_hdr", UI_MENU_CG_COPY_HDR, UI_MENU_CG_COPY_HDR_DESC)) {
+        vk_color_copy_sdr_to_hdr();
+        opt_save_soon();
+    }
+
+    bool any_changed = false;
+
+    // 8.2 Tonemap (SDR only)
+    opt_group_text("Tonemap");
+    if (!hdr) {
+        static const UiTextId curves[] = {UI_MENU_CG_CURVE_GAME, UI_MENU_CG_CURVE_FILMIC, UI_MENU_CG_CURVE_AGX};
+        any_changed |= opt_choice("TOTK_COLOR_CURVE", UI_MENU_CG_CURVE, curves, 3, UI_MENU_CG_CURVE_DESC);
+        any_changed |= opt_toggle("TOTK_COLOR_GAME_GRADE", UI_MENU_CG_GAME_GRADE, UI_MENU_CG_GAME_GRADE_DESC);
+        any_changed |= opt_slider("TOTK_COLOR_SDR_EXPOSURE", UI_MENU_CG_EXPOSURE, -2.0f, 2.0f, UI_MENU_CG_EXPOSURE_DESC, 0.05f, "%+.2f EV");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_SCENE_TEMP", UI_MENU_CG_SCENE_TEMP, -50, 50, UI_MENU_CG_SCENE_TEMP_DESC, 1, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_SCENE_TINT", UI_MENU_CG_SCENE_TINT, -50, 50, UI_MENU_CG_SCENE_TINT_DESC, 1, "%+.0f");
+    } else {
+        opt_text_str("HDR mode uses the RenoDX + Neutwo tonemap path. Scene exposure and white balance below apply before display mapping.");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_EXPOSURE", UI_MENU_CG_EXPOSURE, -2.0f, 2.0f, UI_MENU_CG_EXPOSURE_DESC, 0.05f, "%+.2f EV");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_TEMP", UI_MENU_CG_SCENE_TEMP, -50, 50, UI_MENU_CG_SCENE_TEMP_DESC, 1, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_TINT", UI_MENU_CG_SCENE_TINT, -50, 50, UI_MENU_CG_SCENE_TINT_DESC, 1, "%+.0f");
+    }
+
+    // 8.3 Tone
+    opt_group_text("Tone");
+    if (!hdr) {
+        any_changed |= opt_slider("TOTK_COLOR_SDR_BLACK", UI_MENU_CG_BLACK, -10, 20, UI_MENU_CG_BLACK_DESC, 1, "%+.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_WHITE", UI_MENU_CG_WHITE, 80, 110, UI_MENU_CG_WHITE_DESC, 1, "%.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_CONTRAST", UI_MENU_COLOR_CONTRAST, 50, 200, UI_MENU_COLOR_CONTRAST_DESC, 2, "%.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_PIVOT", UI_MENU_CG_PIVOT, 0.30f, 0.70f, UI_MENU_CG_PIVOT_DESC, 0.02f, "%.2f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_SHADOWS", UI_MENU_CG_SHADOWS, -50, 50, UI_MENU_CG_SHADOWS_DESC, 2, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_HIGHLIGHTS", UI_MENU_CG_HIGHLIGHTS, -50, 50, UI_MENU_CG_HIGHLIGHTS_DESC, 2, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_SCURVE", UI_MENU_CG_SCURVE, 0, 100, UI_MENU_CG_SCURVE_DESC, 2, "%.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_GAMMA", UI_MENU_COLOR_GAMMA, 0.50f, 2.00f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_BRIGHTNESS", UI_MENU_COLOR_BRIGHTNESS, -30, 30, UI_MENU_COLOR_BRIGHTNESS_DESC, 1, "%+.0f %%");
+    } else {
+        any_changed |= opt_slider("TOTK_COLOR_HDR_CONTRAST", UI_MENU_COLOR_CONTRAST, 50, 200, UI_MENU_COLOR_CONTRAST_DESC, 2, "%.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_PIVOT", UI_MENU_CG_PIVOT, 0.30f, 0.70f, UI_MENU_CG_PIVOT_DESC, 0.02f, "%.2f");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_GAMMA", UI_MENU_COLOR_GAMMA, 0.50f, 2.00f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
+    }
+
+    // 8.4 Colour
+    opt_group_text("Colour");
+    if (!hdr) {
+        any_changed |= opt_slider("TOTK_COLOR_SDR_SATURATION", UI_MENU_COLOR_SATURATION, 0, 200, UI_MENU_COLOR_SATURATION_DESC, 2, "%.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_VIBRANCE", UI_MENU_CG_VIBRANCE, -100, 100, UI_MENU_CG_VIBRANCE_DESC, 2, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_HUE", UI_MENU_CG_HUE, -30, 30, UI_MENU_CG_HUE_DESC, 1, "%+.0f deg");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_TEMP", UI_MENU_CG_TEMP, -50, 50, UI_MENU_CG_TEMP_DESC, 1, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_TINT", UI_MENU_CG_TINT, -50, 50, UI_MENU_CG_TINT_DESC, 1, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_GAIN_R", UI_MENU_CG_GAIN_R, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_GAIN_G", UI_MENU_CG_GAIN_G, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_GAIN_B", UI_MENU_CG_GAIN_B, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
+        any_changed |= opt_toggle("TOTK_COLOR_SDR_MONO", UI_MENU_CG_MONO, UI_MENU_CG_MONO_DESC);
+    } else {
+        any_changed |= opt_slider("TOTK_COLOR_HDR_SATURATION", UI_MENU_COLOR_SATURATION, 0, 200, UI_MENU_COLOR_SATURATION_DESC, 2, "%.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_VIBRANCE", UI_MENU_CG_VIBRANCE, -100, 100, UI_MENU_CG_VIBRANCE_DESC, 2, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_HUE", UI_MENU_CG_HUE, -30, 30, UI_MENU_CG_HUE_DESC, 1, "%+.0f deg");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_GAIN_R", UI_MENU_CG_GAIN_R, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_GAIN_G", UI_MENU_CG_GAIN_G, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_GAIN_B", UI_MENU_CG_GAIN_B, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
+        any_changed |= opt_toggle("TOTK_COLOR_HDR_MONO", UI_MENU_CG_MONO, UI_MENU_CG_MONO_DESC);
+    }
+
+    // 8.5 3D LUT (SDR only in v1)
+    opt_group_text("3D LUT (.cube)");
+    if (!hdr) {
+        static char lut_files[64][128];
+        static int lut_count = -1;
+        if (lut_count < 0) lut_count = vk_color_lut_list(lut_files, 64);
+        const char *vals[65], *names[65];
+        vals[0] = "none"; names[0] = "None";
+        for (int i = 0; i < lut_count; i++) vals[i + 1] = lut_files[i], names[i + 1] = lut_files[i];
+        any_changed |= opt_choice_list("TOTK_COLOR_LUT", UI_MENU_CG_LUT, vals, names, lut_count + 1, UI_MENU_CG_LUT_DESC);
+        any_changed |= opt_slider("TOTK_COLOR_LUT_STRENGTH", UI_MENU_CG_LUT_STRENGTH, 0, 100, UI_MENU_CG_LUT_STRENGTH_DESC, 2, "%.0f %%");
+        static const UiTextId interps[] = {UI_MENU_CG_LUT_TETRA, UI_MENU_CG_LUT_TRILIN};
+        any_changed |= opt_choice("TOTK_COLOR_LUT_INTERP", UI_MENU_CG_LUT_INTERP, interps, 2, UI_MENU_CG_LUT_INTERP_DESC);
+        int lsz = 0; float dmin[3] = {0}, dmax[3] = {1}; char lerr[128] = "";
+        char linfo[160];
+        if (vk_color_lut_info(&lsz, dmin, dmax, lerr, sizeof lerr))
+            snprintf(linfo, sizeof linfo, "%d^3 (domain %.2f..%.2f)", lsz, dmin[0], dmax[0]);
+        else if (lerr[0])
+            snprintf(linfo, sizeof linfo, "Error: %s", lerr);
+        else
+            snprintf(linfo, sizeof linfo, "None loaded (place .cube files in color-luts/)");
+        opt_text_row("##cg_lut_info", "LUT info", linfo, nullptr, "Loaded 3D LUT grid size and input domain.", false);
+        if (opt_button("##cg_lut_reload", UI_MENU_CG_LUT_RELOAD, UI_MENU_CG_LUT_RELOAD_DESC)) {
+            lut_count = vk_color_lut_list(lut_files, 64);
+            vk_color_lut_reload();
+        }
+    } else {
+        opt_text_str("3D .cube LUT applies to SDR in v1.");
+    }
+
+    // 8.6 Clarity (SDR only in v1)
+    opt_group_text("Clarity");
+    if (!hdr) {
+        any_changed |= opt_slider("TOTK_COLOR_CLARITY", UI_MENU_CG_CLARITY, 0, 100, UI_MENU_CG_CLARITY_DESC, 2, "%.0f %%");
+        any_changed |= opt_slider("TOTK_COLOR_CLARITY_RADIUS", UI_MENU_CG_CLARITY_RAD, 1, 8, UI_MENU_CG_CLARITY_RAD_DESC, 1, "%.0f px");
+        any_changed |= opt_slider("TOTK_COLOR_CLARITY_THRESH", UI_MENU_CG_CLARITY_TH, 0, 20, UI_MENU_CG_CLARITY_TH_DESC, 1, "%.0f %%");
+    } else {
+        opt_text_str("Clarity applies to SDR in v1.");
+    }
+
+    if (any_changed) cfg_set("TOTK_COLOR_PRESET", "custom");
+
+    // 8.7 Output & HDR
+    opt_group_text("Output & HDR");
+    static const UiTextId depths[] = {UI_MENU_CG_DEPTH_AUTO, UI_MENU_CG_DEPTH_8, UI_MENU_CG_DEPTH_10};
+    opt_choice("TOTK_COLOR_OUTPUT_DEPTH", UI_MENU_CG_DEPTH, depths, 3, UI_MENU_CG_DEPTH_DESC);
+    static const UiTextId dithers[] = {UI_MENU_CG_DITHER_OFF, UI_MENU_CG_DITHER_ORD, UI_MENU_CG_DITHER_TRI};
+    opt_choice("TOTK_COLOR_DITHER", UI_MENU_CG_DITHER, dithers, 3, UI_MENU_CG_DITHER_DESC);
     opt_toggle("TOTK_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
     opt_slider("TOTK_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
     opt_slider("TOTK_HDR_GAME_NITS", UI_MENU_HDR_GAME, 80, 500, UI_MENU_HDR_GAME_DESC, 5, "%.0f");
     opt_slider("TOTK_HDR_UI_NITS", UI_MENU_HDR_UI, 80, 500, UI_MENU_HDR_UI_DESC, 5, "%.0f");
     opt_slider("TOTK_HDR_HUE", UI_MENU_HDR_HUE, 0, 100, UI_MENU_HDR_HUE_DESC, 5, "%.0f %%");
     opt_end();
+}
+
+static void tab_camera(float scale) {
+    opt_begin("##camera", scale);
+    rows_freecam();
+    opt_end();
+    binds_after_page();
 }
 
 // Play time across runs (playtime.c), read only. Hidden while it is not counted (no profile directory).
@@ -1169,7 +1365,8 @@ static void tab_controls(float scale) {
     row_quicksave_keys();
     row_walk_key();
     opt_slider("TOTK_WALK_SCALE", UI_MENU_WALK_SCALE, 0.2f, 0.9f, UI_MENU_WALK_SCALE_DESC, 0.01f, "%.2f");
-    rows_freecam();
+    if (opt_button("##go_camera", UI_MENU_GO_CAMERA, UI_MENU_GO_CAMERA_DESC))
+        go_to(TAB_CAMERA, "TOTK_FREECAM_PATCH");
     rows_gameplay_tweaks();
     // Analog sticks: one dead zone row per stick, falling back to TOTK_STICK_DEADZONE (both sticks) while unset. With
     // a gamepad connected each row shows its stick's deflection now, before the dead zone: a drifting stick's resting
@@ -1384,9 +1581,10 @@ static void tab_advanced(float scale) {
     }
 }
 
-static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN,   UI_MENU_TAB_GAME,   UI_MENU_TAB_SOUND,
-                                              UI_MENU_TAB_CONTROLS, UI_MENU_TAB_AMIIBO, UI_MENU_TAB_MENU,
-                                              UI_MENU_TAB_ADVANCED, UI_MENU_TAB_MODS,   UI_MENU_TAB_CHEATS};
+static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN,   UI_MENU_TAB_COLOR,    UI_MENU_TAB_CAMERA,
+                                              UI_MENU_TAB_GAME,     UI_MENU_TAB_SOUND,    UI_MENU_TAB_CONTROLS,
+                                              UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MENU,     UI_MENU_TAB_ADVANCED,
+                                              UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
@@ -1566,10 +1764,10 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
 
     const ImGuiStyle &st = ImGui::GetStyle();
     float bottom = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
-    if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
+    if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
         for (int k = 0; k < TAB_COUNT; k++) {
             char label[128];
-            snprintf(label, sizeof label, "  %s  ###tab%d", menu_text(kTabNames[k]), k);   // the id stays per language
+            snprintf(label, sizeof label, " %s ###tab%d", menu_text(kTabNames[k]), k);   // the id stays per language
             if (!ImGui::BeginTabItem(label, nullptr, g_tab_request == k ? ImGuiTabItemFlags_SetSelected : 0)) continue;
             g_tab = k;
             if (g_focus_page == k) {
@@ -1583,6 +1781,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             opt_reserve_bottom(bottom);
             switch (k) {
             case TAB_SCREEN: tab_screen(scale); break;
+            case TAB_COLOR: tab_color(scale); break;
+            case TAB_CAMERA: tab_camera(scale); break;
             case TAB_GAME: tab_game(scale); break;
             case TAB_MODS: tab_mods(scale); break;
             case TAB_SOUND: tab_sound(scale); break;

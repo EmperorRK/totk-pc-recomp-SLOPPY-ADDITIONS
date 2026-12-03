@@ -98,6 +98,7 @@ void vk_hdr_shader_swap(uint32_t **spirv, uint64_t *words);
 // vk_cel.c: builds a smooth (non-cel) companion fragment shader for cel-shaded game shaders; NULL for all others.
 const GfxShader *vk_cel_make_variant(const GfxShader *s, const char *res_json);
 const GfxShader *gfx_shader_cel_off(const GfxShader *s);
+int gfx_shader_is_tonemap(const GfxShader *s);
 uint64_t gfx_shader_failures(void);                         // failed translations; feeds GfxStats.shader_failures
 // Reflection: parsed once per shader from the translator's .res.json and the SPIR-V before it enters the cache.
 enum { GFX_RES_UBO, GFX_RES_SSBO, GFX_RES_TEX, GFX_RES_IMG, GFX_RES_KINDS };
