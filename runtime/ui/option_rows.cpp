@@ -33,6 +33,9 @@ static char g_focus_key[64];             // opt_focus_key: the row that takes th
 static bool g_held;                      // the last row's left / right has been held a while (steppers go faster)
 static float g_bottom;                   // opt_reserve_bottom: kept free under the panes
 static float g_reserve_right;            // opt_reserve_right: kept free on the right for the menu's tab rail
+static float g_split;                    // the rows' share of the pair, from TOTK_MENU_SPLIT
+static int g_split_ready;
+static float g_pair_x, g_pair_w;         // where the rows start and how wide rows + description are
 static bool g_disable_next;              // opt_disable_next: the next row is greyed out with g_disable_note
 static const char *g_disable_note;
 
@@ -58,6 +61,15 @@ void opt_focus_key(const char *key) { snprintf(g_focus_key, sizeof g_focus_key, 
 
 void opt_reserve_bottom(float h) { g_bottom = h; }
 void opt_reserve_right(float w) { g_reserve_right = w; }
+
+float opt_split(void) {
+    if (!g_split_ready) {
+        double v = cfg_double("TOTK_MENU_SPLIT");
+        g_split = (v >= 0.30 && v <= 0.80) ? (float)v : 0.58f;   // what the rows took before it could be dragged
+        g_split_ready = 1;
+    }
+    return g_split;
+}
 float opt_bottom(void) { return g_bottom; }
 
 void opt_disable_next(UiTextId note) { opt_disable_next_text(menu_text(note)); }
@@ -75,8 +87,10 @@ void opt_begin(const char *id, float scale) {
     ImVec2 avail = ImGui::GetContentRegionAvail();
     avail.x -= g_reserve_right;                        // the menu's tab rail sits on the right edge
     avail.y -= g_bottom;
+    g_pair_x = ImGui::GetCursorScreenPos().x;   // the drag handle needs where the pair starts and how wide it is
+    g_pair_w = avail.x;
     ImGui::PushID(id);
-    ImGui::BeginChild("##rows", ImVec2(avail.x * 0.58f, avail.y), ImGuiChildFlags_NavFlattened);
+    ImGui::BeginChild("##rows", ImVec2(avail.x * opt_split(), avail.y), ImGuiChildFlags_NavFlattened);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 3.5f * scale));
 }
 
@@ -92,8 +106,28 @@ void opt_end(void) {
     avail.x -= g_reserve_right;   // the tab rail
     avail.y -= g_bottom;
     float gap = 24 * g_scale;
+    // The gold line is also the drag handle for the split: the rows take opt_split() of the pair, and the figure is kept
+    // in totk.ini as menu_split, so the menu opens where it was left.
+    ImGui::SetCursorScreenPos(ImVec2(p.x + gap * 0.5f - 8 * g_scale, p.y));
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    ImGui::InvisibleButton("##split", ImVec2(16 * g_scale, avail.y));
+    ImGui::PopItemFlag();
+    bool split_live = ImGui::IsItemHovered() || ImGui::IsItemActive();
+    if (split_live) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    if (ImGui::IsItemActive() && g_pair_w > 0) {
+        float f = (ImGui::GetIO().MousePos.x - g_pair_x) / g_pair_w;
+        f = f < 0.30f ? 0.30f : f > 0.80f ? 0.80f : f;
+        if (f != g_split) {
+            g_split = f;
+            char v[16];
+            snprintf(v, sizeof v, "%.3f", f);
+            cfg_set("TOTK_MENU_SPLIT", v);
+        }
+    }
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y));
     ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + gap * 0.5f, p.y), ImVec2(p.x + gap * 0.5f, p.y + avail.y),
-                                        IM_COL32(236, 194, 84, 110), 1.0f);
+                                        split_live ? IM_COL32(236, 194, 84, 235) : IM_COL32(236, 194, 84, 110),
+                                        split_live ? 2.0f : 1.0f);
     ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * g_scale, 6 * g_scale));
     ImGui::BeginChild("##desc", ImVec2(avail.x - gap, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
