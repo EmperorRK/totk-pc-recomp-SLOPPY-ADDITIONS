@@ -447,6 +447,7 @@ static int create_device(void) {
     else if (!h->textureCompressionBC) miss = "textureCompressionBC";
     if (miss) { rt_log("vk: required feature missing on %s: %s", g_vk.props.deviceName, miss); free(c); return 0; }
     if (!c->fault.deviceFault) g_vk.has_device_fault = 0;   // vkGetDeviceFaultInfoEXT needs the feature, not just the extension
+    if (!c->xfb.transformFeedback) g_vk.has_transform_feedback = 0;
     // Vulkan 1.3 requires the feature, and the chain goes to vkCreateDevice as the driver filled it, so it is enabled
     // wherever reported; vk_pipeline.c spirv_demote emits OpDemoteToHelperInvocation only when it is.
     vk_caps.demote = c->f13.shaderDemoteToHelperInvocation;

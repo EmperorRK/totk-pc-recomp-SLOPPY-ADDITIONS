@@ -1,0 +1,153 @@
+#version 460
+#extension GL_EXT_ray_query : require
+// Tier 2 Experimental Hardware Ray Tracing — Pass 2: VK_KHR_ray_query Sun Shadows & Hardware RTAO (Milestone 6).
+// Traces hardware-accelerated rays against the dynamic per-frame view-space TLAS (captured via XFB during G-buffer)
+// for physically soft-penumbra RT Sun Shadows and true 3D Hardware RTAO with off-screen occluders and zero halos.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_depth;                   // full-res R32F linear depth (z / zfar)
+layout(set = 0, binding = 1, rg16f) uniform writeonly image2D u_out;      // half-res raw RT: r = sun_vis, g = rtao_vis
+layout(set = 1, binding = 0) uniform accelerationStructureEXT u_tlas;     // dynamic view-space scene TLAS
+
+layout(push_constant) uniform HwrtTracePC {
+    vec4 proj;   // x: px, y: py, z: zfar, w: mode_bits (1=RTAO, 2=RT Shadows, 3=both)
+    vec4 sun;    // xyz: normalized view-space dir toward sun, w: sun_cone_tan
+    vec4 size;   // x: half_w, y: half_h, z: full_w, w: full_h
+    vec4 opt;    // x: rtao_radius_m, y: shadow_max_dist_m, z: frame_jitter, w: 0
+} pc;
+
+const float PI = 3.14159265359;
+
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 view_pos(vec2 uv, float z) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+vec3 pos_at(ivec2 q, ivec2 lim, vec2 inv_full) {
+    q = clamp(q, ivec2(0), lim);
+    float d = texelFetch(u_depth, q, 0).x;
+    return view_pos((vec2(q) + 0.5) * inv_full, max(d * pc.proj.z, 0.05));
+}
+
+vec3 normal_at(ivec2 fpx, vec3 p, ivec2 lim, vec2 inv_full) {
+    vec3 l = pos_at(fpx - ivec2(1, 0), lim, inv_full);
+    vec3 r = pos_at(fpx + ivec2(1, 0), lim, inv_full);
+    vec3 d = pos_at(fpx - ivec2(0, 1), lim, inv_full);
+    vec3 u = pos_at(fpx + ivec2(0, 1), lim, inv_full);
+    bool take_r = fpx.x == 0 || (fpx.x < lim.x && abs(r.z - p.z) < abs(p.z - l.z));
+    bool take_u = fpx.y == 0 || (fpx.y < lim.y && abs(u.z - p.z) < abs(p.z - d.z));
+    vec3 dx = take_r ? r - p : p - l;
+    vec3 dy = take_u ? u - p : p - d;
+    vec3 n = cross(dx, dy);
+    float nl = length(n);
+    if (nl < 1e-6) return vec3(0.0, 0.0, 1.0);
+    n /= nl;
+    return dot(n, p) > 0.0 ? -n : n;
+}
+
+void build_basis(vec3 n, out vec3 t, out vec3 b) {
+    vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    t = normalize(cross(up, n));
+    b = cross(n, t);
+}
+
+void main() {
+    ivec2 hpx = ivec2(gl_GlobalInvocationID.xy);
+    int HW = int(pc.size.x), HH = int(pc.size.y);
+    if (hpx.x >= HW || hpx.y >= HH) return;
+
+    ivec2 full_lim = ivec2(int(pc.size.z) - 1, int(pc.size.w) - 1);
+    vec2 inv_full = vec2(1.0 / pc.size.z, 1.0 / pc.size.w);
+    ivec2 fpx = min(hpx * 2, full_lim);
+    vec2 uv = (vec2(fpx) + 0.5) * inv_full;
+
+    float d0 = texelFetch(u_depth, fpx, 0).x;
+    if (d0 <= 0.0 || d0 >= 0.999) {
+        imageStore(u_out, hpx, vec4(1.0, 1.0, 0.0, 1.0));
+        return;
+    }
+
+    float z0 = d0 * pc.proj.z;
+    if (z0 > 145.0) {
+        imageStore(u_out, hpx, vec4(1.0, 1.0, 0.0, 1.0));
+        return;
+    }
+
+    vec3 P = view_pos(uv, z0);
+    vec3 N = normal_at(fpx, P, full_lim, inv_full);
+    int mode = int(pc.proj.w + 0.5);
+
+    // Adaptive normal offset & t_min to cleanly eliminate triangle self-intersection across distances
+    float bias = 0.045 + z0 * 0.0075;
+    vec3 orig = P + N * bias;
+    float tmin = 0.025 + z0 * 0.003;
+
+    float h0 = ign(vec2(hpx) + vec2(pc.opt.z * 7.0, pc.opt.z * 13.0));
+    float h1 = ign(vec2(hpx) + vec2(29.0 + pc.opt.z * 11.0, 19.0));
+
+    float sun_vis = 1.0;
+    if ((mode & 2) != 0) {
+        vec3 L = normalize(pc.sun.xyz);
+        float ndotl = dot(N, L);
+        if (ndotl > 0.02) {
+            vec3 LT, LB;
+            build_basis(L, LT, LB);
+            float cone = pc.sun.w;
+            float max_t = pc.opt.y;
+            float lit = 0.0;
+            const int N_SUN = 4;
+            for (int i = 0; i < N_SUN; i++) {
+                float r_disk = sqrt((float(i) + 0.5) / float(N_SUN));
+                float phi = float(i) * 2.39996323 + h0 * 2.0 * PI;
+                vec2 disk = vec2(cos(phi), sin(phi)) * (r_disk * cone);
+                vec3 dir = normalize(L + LT * disk.x + LB * disk.y);
+
+                rayQueryEXT rq;
+                rayQueryInitializeEXT(rq, u_tlas,
+                                      gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
+                                      0xFF, orig, tmin, dir, max_t);
+                while (rayQueryProceedEXT(rq)) {}
+                if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT)
+                    lit += 1.0;
+            }
+            float dist_fade = 1.0 - smoothstep(95.0, 140.0, z0);
+            sun_vis = mix(1.0, lit / float(N_SUN), dist_fade * smoothstep(0.02, 0.22, ndotl));
+        }
+    }
+
+    float rtao_vis = 1.0;
+    if ((mode & 1) != 0) {
+        vec3 T, B;
+        build_basis(N, T, B);
+        float rad = clamp(pc.opt.x + z0 * 0.03, pc.opt.x, pc.opt.x * 2.2);
+        float occ = 0.0;
+        const int N_AO = 6;
+        for (int i = 0; i < N_AO; i++) {
+            float u1 = fract(h0 + (float(i) + 0.5) / float(N_AO));
+            float u2 = fract(h1 + float(i) * 0.61803399);
+            float phi = 2.0 * PI * u1;
+            float r_disk = sqrt(clamp(u2, 0.02, 0.96));
+            float cos_t = sqrt(max(1.0 - r_disk * r_disk, 0.0));
+            vec3 dir = normalize(T * (cos(phi) * r_disk) + B * (sin(phi) * r_disk) + N * cos_t);
+
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, u_tlas,
+                                  gl_RayFlagsOpaqueEXT,
+                                  0xFF, orig, tmin, dir, rad);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+                float hit_t = rayQueryGetIntersectionTEXT(rq, true);
+                float att = 1.0 - smoothstep(0.0, rad, hit_t);
+                occ += att * att;
+            }
+        }
+        float dist_fade = 1.0 - smoothstep(65.0, 110.0, z0);
+        rtao_vis = mix(1.0, clamp(1.0 - (occ / float(N_AO)) * 1.45, 0.0, 1.0), dist_fade);
+    }
+
+    imageStore(u_out, hpx, vec4(sun_vis, rtao_vis, 0.0, 1.0));
+}

@@ -54,6 +54,7 @@
 #include "nvn_hmap.h"
 #include "platform/platform.h"
 #include "tex.h"
+#include "vk_hwrt.h"
 
 #define LOG_ONCE(...) do { static volatile int32_t once_; if (!plat_xchg32(&once_, 1)) rt_log(__VA_ARGS__); } while (0)
 
@@ -1005,6 +1006,96 @@ static void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShader
     st->pNext = rq;
 }
 
+// Tier 2 Experimental Hardware RT (vk_hwrt.c): when TOTK_HWRT != off, annotate vertex shaders with
+// OpCapability TransformFeedback, OpExecutionMode Xfb, and XfbBuffer 0 / XfbStride 16 / Offset 0 on BuiltIn Position
+// so G-buffer passes stream clip-space triangles into the dynamic BLAS/TLAS builder. Zero-cost no-op when HWRT is off.
+static uint32_t *spirv_xfb(const uint32_t *w, uint64_t n, uint64_t *out_n) {
+    if (!vk_hwrt_xfb_enabled() || n < 5) return NULL;
+    enum { OP_EXEC_MODE = 16, OP_CAP = 17, OP_MEM_DEC = 72, CAP_XFB = 53, EM_XFB = 11,
+           DEC_OFFSET = 35, DEC_XFB_BUF = 36, DEC_XFB_STRIDE = 37 };
+    uint32_t bound = w[3] < (1u << 22) ? w[3] : (1u << 22);
+    uint32_t entry_id = 0, pos_struct = 0, pos_mem = 0, pos_var = 0, direct_pos_var = 0;
+    int is_vs = 0, has_xfb = 0, has_offset = 0;
+    for (uint64_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
+        if (!l || i + l > n) return NULL;
+        const uint32_t *a = w + i + 1;
+        if (op == SPV_OP_ENTRY_POINT && l >= 3) {
+            if (a[0] == 0) is_vs = 1, entry_id = a[1];
+            else return NULL;   // not a vertex shader
+        } else if (op == OP_CAP && l >= 2 && a[0] == CAP_XFB) {
+            has_xfb = 1;
+        } else if (op == OP_MEM_DEC && l >= 5 && a[2] == SPV_DEC_BUILTIN && a[3] == 0) {
+            pos_struct = a[0], pos_mem = a[1];
+        } else if (op == SPV_OP_DECORATE && l >= 4 && a[1] == SPV_DEC_BUILTIN && a[2] == 0) {
+            direct_pos_var = a[0];
+        } else if (op == SPV_OP_FUNCTION) {
+            break;
+        }
+        i += l;
+    }
+    if (!is_vs || has_xfb || !entry_id || (!pos_struct && !direct_pos_var)) return NULL;
+    if (pos_struct) {
+        uint32_t *ptr_to = calloc(bound ? bound : 1, sizeof *ptr_to);
+        if (!ptr_to) return NULL;
+        for (uint64_t i = 5; i < n;) {
+            uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
+            const uint32_t *a = w + i + 1;
+            if (op == OP_MEM_DEC && l >= 5 && a[0] == pos_struct && a[1] == pos_mem && a[2] == DEC_OFFSET)
+                has_offset = 1;
+            else if (op == SPV_OP_TYPE_POINTER && l >= 4 && a[0] < bound && a[1] == SPV_SC_OUTPUT)
+                ptr_to[a[0]] = a[2];
+            else if (op == SPV_OP_VARIABLE && l >= 4 && a[2] == SPV_SC_OUTPUT && a[0] < bound && ptr_to[a[0]] == pos_struct)
+                pos_var = a[1];
+            else if (op == SPV_OP_FUNCTION)
+                break;
+            i += l;
+        }
+        free(ptr_to);
+        if (!pos_var) return NULL;
+    } else {
+        pos_var = direct_pos_var;
+    }
+    uint32_t *o = malloc((n + 24) * 4);
+    if (!o) return NULL;
+    uint64_t on = 5;
+    memcpy(o, w, 5 * 4);
+    int added_cap = 0, added_em = 0, added_dec = 0;
+    for (uint64_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
+        const uint32_t *a = w + i + 1;
+        if (!added_cap && op != OP_CAP) {
+            o[on++] = (2u << 16) | OP_CAP, o[on++] = CAP_XFB;
+            added_cap = 1;
+        }
+        memcpy(o + on, w + i, l * 4);
+        on += l;
+        if (!added_em && op == SPV_OP_ENTRY_POINT) {
+            o[on++] = (3u << 16) | OP_EXEC_MODE, o[on++] = entry_id, o[on++] = EM_XFB;
+            added_em = 1;
+        }
+        if (!added_dec && pos_struct && op == OP_MEM_DEC && l >= 5 &&
+            a[0] == pos_struct && a[1] == pos_mem && a[2] == SPV_DEC_BUILTIN && a[3] == 0) {
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_BUF, o[on++] = 0;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_STRIDE, o[on++] = 16;
+            if (!has_offset) {
+                o[on++] = (5u << 16) | OP_MEM_DEC, o[on++] = pos_struct, o[on++] = pos_mem, o[on++] = DEC_OFFSET, o[on++] = 0;
+            }
+            added_dec = 1;
+        } else if (!added_dec && !pos_struct && op == SPV_OP_DECORATE && l >= 4 &&
+                   a[0] == pos_var && a[1] == SPV_DEC_BUILTIN && a[2] == 0) {
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_BUF, o[on++] = 0;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_STRIDE, o[on++] = 16;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_OFFSET, o[on++] = 0;
+            added_dec = 1;
+        }
+        i += l;
+    }
+    if (!added_dec) { free(o); return NULL; }
+    *out_n = on;
+    return o;
+}
+
 static VkShaderModule make_module(const uint32_t *w, uint64_t words) {
     uint64_t fixed_n = 0;
     uint32_t *fixed = spirv_fixup(w, words, &fixed_n);
@@ -1012,6 +1103,9 @@ static VkShaderModule make_module(const uint32_t *w, uint64_t words) {
     uint64_t demoted_n = 0;
     uint32_t *demoted = spirv_demote(w, words, &demoted_n);
     if (demoted) free(fixed), fixed = demoted, w = demoted, words = demoted_n;
+    uint64_t xfb_n = 0;
+    uint32_t *xfb = spirv_xfb(w, words, &xfb_n);
+    if (xfb) free(fixed), fixed = xfb, w = xfb, words = xfb_n;
     VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)words * 4, .pCode = w};
     VkShaderModule m = VK_NULL_HANDLE;
     VkResult r = vkCreateShaderModule(P.device, &ci, NULL, &m);

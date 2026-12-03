@@ -33,6 +33,7 @@
 #include "platform/platform.h"
 #include "vk_dlaa.h"
 #include "vk_scene.h"
+#include "vk_hwrt.h"
 #include "vk_color_grade.h"
 #include "memx.h"
 
@@ -4469,7 +4470,9 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         }
         bind_index(ex, ix, sizeof *ix * 6 * q, VK_INDEX_TYPE_UINT32);
         free(ix);
+        vk_hwrt_draw_begin(ex, NVN_DRAW_PRIMITIVE_QUADS, n, inst);
         vkCmdDrawIndexed(ex->cb, 6 * q, inst, 0, 0, (uint32_t)d->base_instance);
+        vk_hwrt_draw_end(ex);
     } else if (d->prim == NVN_DRAW_PRIMITIVE_LINE_LOOP && n >= 2) {   // a strip that returns to its first vertex
         uint32_t *ix = malloc(sizeof *ix * (n + 1));
         if (!ix) rt_fatal("vk: out of memory");
@@ -4479,7 +4482,9 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         free(ix);
         vkCmdDrawIndexed(ex->cb, n + 1, inst, 0, 0, (uint32_t)d->base_instance);
     } else {
+        vk_hwrt_draw_begin(ex, d->prim, n, inst);
         vkCmdDraw(ex->cb, n, inst, first, (uint32_t)d->base_instance);
+        vk_hwrt_draw_end(ex);
     }
     ex->recorded++;
 }
@@ -4536,8 +4541,11 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         vk_mem_count(sp.cls, VK_MUSE_IB, bytes);
         VK_MEM_BOUND(sp);
     }
-    vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->base_vertex,
+    uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1;
+    vk_hwrt_draw_begin(ex, d->prim, (uint32_t)d->count, inst);
+    vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, inst, 0, d->base_vertex,
                      (uint32_t)d->base_instance);
+    vk_hwrt_draw_end(ex);
     ex->recorded++;
     if (d->itype != NVN_INDEX_TYPE_UNSIGNED_BYTE) mvobj_draw(ex, d, sp.buffer, sp.offset);
 }
@@ -4562,7 +4570,9 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     VK_AHEAD_READ(ip, d->ind, sizeof(VkDrawIndexedIndirectCommand), VK_MUSE_IND);
     VK_AHEAD_READ(ib, d->ibuf, ib.avail < 0x10000 ? ib.avail : 0x10000, VK_MUSE_IB);   // the count is the GPU's: 64 KiB
     vkCmdBindIndexBuffer(ex->cb, ib.buffer, ib.offset, d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+    vk_hwrt_draw_begin(ex, d->prim, 49152u, 1u);
     vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, sizeof(VkDrawIndexedIndirectCommand));
+    vk_hwrt_draw_end(ex);
     ex->recorded += 2;
     vk_mem_count(ip.cls, VK_MUSE_IND, sizeof(VkDrawIndexedIndirectCommand));
     VK_MEM_BOUND(ip);

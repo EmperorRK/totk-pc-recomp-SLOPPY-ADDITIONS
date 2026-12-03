@@ -52,6 +52,7 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void vk_queue_lock(void);
 void vk_queue_unlock(void);
 int vk_exec_replay_workers(void);
+int vk_hwrt_supported(void);
 void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 uint64_t gfx_presents_shown(void);   // gfx_present.c
@@ -870,6 +871,20 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_SSGI_QUALITY", UI_MENU_SSGI_Q, rt_q, 4, UI_MENU_SSGI_Q_DESC);
     if (strcmp(cfg_value("TOTK_SSGI_QUALITY"), "off"))
         opt_slider("TOTK_SSGI_BOUNCE", UI_MENU_SSGI_BOUNCE, 0, 200, UI_MENU_SSGI_BOUNCE_DESC, 10, "%.0f %%");
+    if (vk_hwrt_supported()) {
+        static const UiTextId hwrt_m[] = {UI_MENU_HWRT_OFF, UI_MENU_HWRT_RTAO, UI_MENU_HWRT_SHADOWS, UI_MENU_HWRT_BOTH};
+        opt_choice("TOTK_HWRT", UI_MENU_HWRT, hwrt_m, 4, UI_MENU_HWRT_DESC);
+        if (strcmp(cfg_value("TOTK_HWRT"), "off")) {
+            opt_slider("TOTK_HWRT_STRENGTH", UI_MENU_HWRT_STR, 0, 150, UI_MENU_HWRT_STR_DESC, 5, "%.0f %%");
+            if (strcmp(cfg_value("TOTK_HWRT"), "rtao"))
+                opt_slider("TOTK_HWRT_SOFTNESS", UI_MENU_HWRT_SOFT, 0, 100, UI_MENU_HWRT_SOFT_DESC, 5, "%.0f %%");
+        }
+    } else {
+        ImGui::BeginDisabled();
+        static const UiTextId hwrt_off[] = {UI_MENU_HWRT_OFF};
+        opt_choice("TOTK_HWRT", UI_MENU_HWRT, hwrt_off, 1, UI_MENU_HWRT_UNAVAIL);
+        ImGui::EndDisabled();
+    }
     const char *engine = row_scene_upscaler();
     if (strcmp(engine, "off")) {   // the mode serves both engines
         static const UiTextId dlss[] = {UI_MENU_DLSS_DLAA, UI_MENU_DLSS_QUALITY, UI_MENU_DLSS_BALANCED,

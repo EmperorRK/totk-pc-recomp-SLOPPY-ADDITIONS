@@ -447,6 +447,12 @@
 # ssgi_bounce = 100                  # 0 to 200 %
 # ssrt_debug = 0                     # 0=composite, 1=SSR only, 2=SSGI only, 3=both
 
+# Tier 2 Experimental Hardware Ray Tracing (VK_KHR_ray_query + dynamic BLAS/TLAS via XFB, opt-in, restart required):
+# hwrt = off                         # off, rtao, shadows, both (requires restart; zero overhead when off)
+# hwrt_strength = 100                # 0 to 150 % (live)
+# hwrt_softness = 35                 # 0 to 100 % sun penumbra softness (live)
+# hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both (live)
+
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your
 # display's peak); hdr_game_nits is the picture's white (paper white, 203 is the HDR reference) and hdr_ui_nits the

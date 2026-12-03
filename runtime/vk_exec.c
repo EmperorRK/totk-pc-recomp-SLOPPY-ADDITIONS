@@ -29,6 +29,7 @@
 #include "vk_dlaa.h"
 #include "vk_scene.h"
 #include "vk_color_grade.h"
+#include "vk_hwrt.h"
 #include "vk_exec.h"
 
 #define WEAK __attribute__((weak))
@@ -777,6 +778,8 @@ void vk_exec_pass_begin(VkExec *ex) {
         want[nwant] = t->image, wasp[nwant++] = i < 8 ? VK_IMAGE_ASPECT_COLOR_BIT : t->img->aspect;
     }
     barrier_to(ex, want, wasp, nwant);   // passes, clears, copies and dispatches see each other's results
+    ex->hwrt_pass_cap = (uint8_t)vk_hwrt_pass_prepare(ex);
+    ex->hwrt_xfb_active = 0;
     ex->fbl_mask = fbl;
     ex->fb_dirty = 0;
     ex->pass_serial++;
@@ -839,6 +842,7 @@ void vk_exec_pass_begin(VkExec *ex) {
 
 void vk_exec_pass_end(VkExec *ex) {
     if (!ex->in_pass) return;
+    vk_hwrt_pass_end(ex);
     vk_exec_oq_pass_end(ex);
     vkCmdEndRendering(ex->cb);
     ex->recorded++;
@@ -1867,7 +1871,7 @@ static int chunked_on(void) {
             rt_log("vk: replay in up to %d chunks per submission of at least %d draws each, %d recording thread%s%s",
                    SC.chunks, SC.min_draws, SC.workers, SC.workers > 1 ? "s" : "", SC.check ? ", state checked" : "");
     }
-    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed;
+    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed && !vk_hwrt_xfb_enabled();
 }
 
 int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t fence) {
@@ -1882,6 +1886,8 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     ex->fence = fence;
     ex->recorded = 0;
     ex->in_pass = 0;
+    ex->hwrt_pass_cap = 0;
+    ex->hwrt_xfb_active = 0;
     ex->mark = NULL;
     ex->mark_passes = ex->mark_dispatches = 0;
     ex->dirty = VK_EXEC_DIRTY_ALL;
