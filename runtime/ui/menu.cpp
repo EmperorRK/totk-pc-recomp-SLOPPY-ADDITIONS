@@ -1010,7 +1010,7 @@ static void tab_color(float scale) {
                        : vk_color_sdr10_active() ? "10-bit SDR (A2B10G10R10)"
                                                  : "8-bit SDR";
     opt_text_row("##cg_st_grade", "Scene grade", grade_st, "HUD: Not graded",
-                 "Colour grading runs strictly on the 3D scene before HUD compositing. Menus and HUD are never tinted.", false);
+                 "Color grading runs strictly on the 3D scene before HUD compositing. Menus and HUD are never tinted.", false);
     opt_text_row("##cg_st_out", "Active profile / output", hdr ? "HDR" : "SDR", out_st,
                  "SDR and HDR keep separate grading profiles. Output depth reflects the live swapchain format.", false);
     opt_toggle("TOTK_COLOR_BYPASS", UI_MENU_CG_BYPASS, UI_MENU_CG_BYPASS_DESC);
@@ -1091,7 +1091,7 @@ static void tab_color(float scale) {
     }
 
     // 8.4 Colour
-    opt_group_text("Colour");
+    opt_group_text("Color");
     if (!hdr) {
         any_changed |= opt_slider("TOTK_COLOR_SDR_SATURATION", UI_MENU_COLOR_SATURATION, 0, 200, UI_MENU_COLOR_SATURATION_DESC, 2, "%.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_SDR_VIBRANCE", UI_MENU_CG_VIBRANCE, -100, 100, UI_MENU_CG_VIBRANCE_DESC, 2, "%+.0f");
