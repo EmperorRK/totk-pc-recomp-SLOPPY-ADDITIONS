@@ -12,7 +12,8 @@
 #include "cfg.h"
 #include "host.h"
 #include "hwrt_compact_spv.h"
-#include "hwrt_temporal_spv.h"   // Phase 10C: temporal reprojection (see hwrt_temporal.comp)
+#include "hwrt_temporal_spv.h"
+#include "rt_matrix.h"   // Phase 10C: temporal reprojection (see hwrt_temporal.comp)
 #include "hwrt_denoise_spv.h"
 #include "hwrt_trace_spv.h"
 #include "nvn_api.h"
@@ -164,6 +165,12 @@ static struct {
     VmaAllocation hist_alloc[2];
     VkImageView hist_view[2];
     int hist_parity, hist_ready;
+    VkBuffer cam_buf;                 // the temporal pass's camera block: basis, position, previous rows
+    VmaAllocation cam_alloc;
+    void *cam_ptr;
+    float prev_rows[12];              // last frame's view rows, for reprojection
+    float prev_px, prev_py;
+    int have_prev_cam;
     VkDescriptorSetLayout dsl_temporal;
     VkPipelineLayout l_temporal;
     VkPipeline p_temporal;
@@ -261,6 +268,21 @@ static int ensure_raw_img(VkCtx *c, uint32_t w, uint32_t h) {
         if (vkCreateImageView(c->device, &hv, NULL, &H.hist_view[i]) != VK_SUCCESS) {
             vmaDestroyImage(c->vma, H.hist_img[i], H.hist_alloc[i]);
             H.hist_img[i] = VK_NULL_HANDLE, H.hist_alloc[i] = NULL, H.hist_view[i] = VK_NULL_HANDLE;
+        }
+    }
+    // The temporal pass needs the camera: this frame's rigid inverse to unproject, and last frame's rows to reproject.
+    H.have_prev_cam = 0;
+    if (!H.cam_buf) {
+        VkBufferCreateInfo bci = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 128,
+                                  .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT};
+        VmaAllocationCreateInfo bai = {.usage = VMA_MEMORY_USAGE_AUTO,
+                                       .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                                                VMA_ALLOCATION_CREATE_MAPPED_BIT};
+        VmaAllocationInfo binf;
+        if (vmaCreateBuffer(c->vma, &bci, &bai, &H.cam_buf, &H.cam_alloc, &binf) == VK_SUCCESS) {
+            H.cam_ptr = binf.pMappedData;
+        } else {
+            H.cam_buf = VK_NULL_HANDLE, H.cam_alloc = NULL, H.cam_ptr = NULL;
         }
     }
     H.hist_parity = 0;
@@ -453,6 +475,26 @@ static int init_hwrt(VkCtx *c) {
 
     H.p_comp  = make_cs(c, H.l_comp,  hwrt_compact_spv, sizeof hwrt_compact_spv);
     H.p_trace = make_cs(c, H.l_trace, hwrt_trace_spv,   sizeof hwrt_trace_spv);
+    // Phase 10C: the temporal pass. Four sampled inputs, one storage target, and the camera block.
+    VkDescriptorSetLayoutBinding b_tmp[6] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {5, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+    VkDescriptorSetLayoutCreateInfo dl_tmp = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                              .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                              .bindingCount = 6, .pBindings = b_tmp};
+    VkPushConstantRange pr_tmp = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 32};
+    VkPipelineLayoutCreateInfo pl_tmp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                         .setLayoutCount = 1, .pSetLayouts = &H.dsl_temporal,
+                                         .pushConstantRangeCount = 1, .pPushConstantRanges = &pr_tmp};
+    if (vkCreateDescriptorSetLayout(c->device, &dl_tmp, NULL, &H.dsl_temporal) != VK_SUCCESS ||
+        vkCreatePipelineLayout(c->device, &pl_tmp, NULL, &H.l_temporal) != VK_SUCCESS) {
+        rt_log("vk_hwrt: temporal layout failed; 10C stays off");
+        H.dsl_temporal = VK_NULL_HANDLE, H.l_temporal = VK_NULL_HANDLE;
+    }
     H.p_den   = make_cs(c, H.l_den,   hwrt_denoise_spv, sizeof hwrt_denoise_spv);
     if (!H.p_comp || !H.p_trace || !H.p_den) {
         rt_log("vk_hwrt: compute pipeline creation failed (comp=%p trace=%p den=%p)",
@@ -841,6 +883,82 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
                     VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         VkBufferCopy bc_tr = {0, 0, 48};
         vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc_tr);
+    }
+
+    // Phase 10C: reproject last frame's filtered signal and blend it with this frame's noisy one, between the trace and
+    // the denoise passes. The camera half comes from depth and the previous view rows; the object half from the motion
+    // buffer. Off until the history pair exists, and it never fails the pass if it does not.
+    // The pipeline can only be made once the camera buffer exists, and that is allocated with the images - after
+    // init_hwrt has run. So it is created lazily, once, here.
+    if (!H.p_temporal && H.l_temporal && H.cam_ptr) {
+        H.p_temporal = make_cs(c, H.l_temporal, hwrt_temporal_spv, sizeof hwrt_temporal_spv);
+        if (H.p_temporal) rt_log("vk_hwrt: temporal pass ready (10C)");
+        else rt_log("vk_hwrt: temporal pipeline creation failed; 10C stays off");
+    }
+    if (H.p_temporal && H.hist_ready && H.cam_ptr && cam) {
+        const int rd = H.hist_parity & 1, wr = rd ^ 1;
+        RtCamInv ci;
+        rt_cam_inv_from_rows(&ci, cam->view);
+        float *cbuf = (float *)H.cam_ptr;
+        for (int r = 0; r < 3; r++) {
+            cbuf[r * 4 + 0] = ci.basis[0 * 3 + r];
+            cbuf[r * 4 + 1] = ci.basis[1 * 3 + r];
+            cbuf[r * 4 + 2] = ci.basis[2 * 3 + r];
+            cbuf[r * 4 + 3] = 0.0f;
+        }
+        cbuf[12] = ci.pos[0], cbuf[13] = ci.pos[1], cbuf[14] = ci.pos[2], cbuf[15] = 0.0f;
+        for (int i = 0; i < 12; i++) cbuf[16 + i] = H.have_prev_cam ? H.prev_rows[i] : cam->view[i];
+        cbuf[28] = H.have_prev_cam ? H.prev_px : j->pc[0];
+        cbuf[29] = H.have_prev_cam ? H.prev_py : j->pc[1];
+        cbuf[30] = j->pc[0];
+        cbuf[31] = j->pc[1];
+        vmaFlushAllocation(c->vma, H.cam_alloc, 0, 128);
+
+        img_barrier(cb, H.hist_img[rd], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        img_barrier(cb, H.hist_img[wr], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+        VkProfSpan p_tmp = vk_prof_begin(cb, PROF_RT_DENOISE);
+        vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_temporal);
+        VkDescriptorImageInfo ii_t[5] = {
+            // Phase 10C: sample the accumulated signal when the temporal pass ran this frame, the raw one otherwise.
+        {H.near_samp, (H.p_temporal && H.have_prev_cam && H.hist_ready) ? H.hist_view[H.hist_parity]
+                                                                    : H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
+            {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
+            {H.near_samp, mv_view ? mv_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
+            {H.near_samp, H.hist_view[rd], VK_IMAGE_LAYOUT_GENERAL},
+            {VK_NULL_HANDLE, H.hist_view[wr], VK_IMAGE_LAYOUT_GENERAL}};
+        VkDescriptorBufferInfo bi_cam = {H.cam_buf, 0, 128};
+        VkWriteDescriptorSet w_t[6] = {
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_t[0]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_t[1]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_t[2]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_t[3]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii_t[4]},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bi_cam}};
+        rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_temporal, 0, 6, w_t);
+        float tmp_pc[8] = {(float)H.hw, (float)H.hh, H.have_prev_cam ? 1.0f : 0.0f, (float)s.debug,
+                           0.05f, 0.5f, 1.0f, 1.0f};
+        vkCmdPushConstants(cb, H.l_temporal, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tmp_pc, tmp_pc);
+        vkCmdDispatch(cb, (H.hw + 7u) / 8u, (H.hh + 7u) / 8u, 1);
+        vk_prof_end(cb, &p_tmp, 1);
+
+        for (int i = 0; i < 12; i++) H.prev_rows[i] = cam->view[i];
+        H.prev_px = j->pc[0];
+        H.prev_py = j->pc[1];
+        H.have_prev_cam = 1;
+        H.hist_parity = wr;
+        ex->recorded += 8;
+        // The denoise pass samples what was just written, so the two must be ordered.
+        img_barrier(cb, H.hist_img[wr], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                    CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     }
 
     // 4. Pass 3: Joint-bilateral 5x5 denoise & HDR scene composite
