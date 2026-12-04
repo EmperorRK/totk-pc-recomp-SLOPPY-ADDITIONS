@@ -1229,3 +1229,30 @@ site lightning main ab8f90 bd46f101 bd46f101 d001dbaa f9401d4a f940014a f940654a
 # Off by default (freecam_patch); sits at the end of the table so earlier sets keep their numbers.
 set freecam  TOTK_FREECAM_PATCH  0
 site freecam main cb42ac f9400e68 94e9df29   # ldr x8, [x19, #0x18] -> bl page+0xf50
+
+# ---- Native cheats (runtime/native_cheats.c, docs/cheats-native.md): the first tranche, one patch set per switch, all
+# off by default. Each site replaces the instruction at the main offset for as long as its switch is on, so every one of
+# these switches is live; the game needs no restart and no rebuild to change one. The words are the replacements
+# tools/cheats.py derives for the same offsets from the 1.2.1 cheat file, so a native switch and the mod cheat of the same
+# name run identical code at the same address (docs/cheats-native.md maps them). Site addresses are main offsets in
+# 1.2.1; the 1.1.0 and 1.4.3 tables have no such sets yet, and the runtime says so on the switch.
+set native_durability TOTK_CHEAT_DURABILITY 0
+site native_durability main 835f58 b9400901 b9401901 b9000901   # ldr w1, [x8, #8] -> ldr w1, [x8, #0x18]; str w1, [x8, #8]
+site native_durability main 836440 b9400901 b9401901 b9000901   # the same, its other caller
+site native_durability main 1b73a14 1b09a148 1b09a3e8   # msub w8, w10, w9, w8 -> msub w8, wzr, w9, w8: no wear is taken
+set native_arrows TOTK_CHEAT_ARROWS 0
+site native_arrows main 15d66c0 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: an arrow use asks to take 0 arrows
+set native_zonai TOTK_CHEAT_ZONAI 0
+site native_zonai main 1a6949c 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: a Zonai device use asks to take 0
+set native_food TOTK_CHEAT_FOOD 0
+site native_food main 1a6d2c0 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: a food use asks to take 0
+site native_food main 1a6d3d0 54fffccc 17ffffe6   # b.gt -> b: always take the branch that skips the removal
+set native_shopping TOTK_CHEAT_FREE_SHOPPING 0
+site native_shopping main 1e8b2a0 5a980716 1a9813f6   # cneg w22, w24, ne -> csel w22, wzr, w24, ne: the price is 0
+set native_health TOTK_CHEAT_HEALTH 0
+site native_health main 64c008 f9400008 b9401808 b9000808 f9400008   # ldr x8, [x0] -> ldr w8, [x0, #0x18]; str w8, [x0, #8]; ldr x8, [x0]
+set native_stamina TOTK_CHEAT_STAMINA 0
+site native_stamina main 9f1dc4 1e212841 1e204041   # fadd s1, s2, s1 -> fmov s1, s2: the drain is not added
+set native_battery TOTK_CHEAT_BATTERY 0
+site native_battery main b96074 bd004668 bd004669   # str s8, [x19, #0x44] -> str s9, [x19, #0x44]: store the full charge
+site native_battery main b960ec bd004668 bd004669   # the same, its other branch

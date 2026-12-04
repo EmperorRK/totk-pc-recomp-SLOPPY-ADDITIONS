@@ -16,6 +16,7 @@
 
 #include "cfg.h"
 #include "cheats.h"
+#include "native_cheats.h"
 #include "fs.h"
 #include "gfx.h"
 #include "loadwin.h"
@@ -389,6 +390,7 @@ void rt_boot(void) {
     gameplay_tweaks_init();
     res_init();
     cheats_init();   // after the patch sets: a cheat's set follows its setting
+    native_cheats_init();   // the port's own switches: their patch sets, and the log line for each
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);
     cb_addr[1] = hostfn_register("<rtld module_inits>", cb_module_inits);
     cb_addr[2] = hostfn_register("<rtld module_finis>", cb_module_finis);
