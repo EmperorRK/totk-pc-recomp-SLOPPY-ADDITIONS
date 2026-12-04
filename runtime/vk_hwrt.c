@@ -725,7 +725,26 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             double u = 100.0 * (double)prev_stats[12] / n;
             double h = 100.0 * (double)prev_stats[13] / n;
             double d = 100.0 * (double)prev_stats[14] / n;
-            rt_log("vk_hwrt: 10C temporal: reprojectable %.1f%%, had history %.1f%%, passed depth %.1f%% of %u px", u, h, d, H.hw * H.hh);
+            double ni = 100.0 * (double)prev_stats[15] / n;
+            double rows_diff = 0.0;
+            if (cam) for (int k = 0; k < 12; k++) {
+                double dv = fabs((double)H.prev_rows[k] - (double)cam->view[k]);
+                if (dv > rows_diff) rows_diff = dv;
+            }
+            // The rigid inverse is only an inverse if R * pos + t == 0 for the rows we actually use. Log that residual:
+            // if it is not ~0, every reprojection is displaced no matter how well the matrices agree.
+            double res[3] = {0, 0, 0};
+            if (cam) {
+                RtCamInv chk; rt_cam_inv_from_rows(&chk, cam->view);
+                for (int r = 0; r < 3; r++)
+                    for (int c = 0; c < 3; c++) res[r] += (double)cam->view[r * 4 + c] * (double)chk.pos[c];
+                for (int r = 0; r < 3; r++) res[r] += (double)cam->view[r * 4 + 3];
+                rt_log("vk_hwrt: 10C cam: |R*pos + t| = %.6f %.6f %.6f   pos %.3f %.3f %.3f",
+                       res[0], res[1], res[2], (double)chk.pos[0], (double)chk.pos[1], (double)chk.pos[2]);
+            }
+            rt_log("vk_hwrt: 10C cam: max |prev_rows - view| = %.6f, prev px/py %.4f/%.4f, cur %.4f/%.4f",
+                   rows_diff, (double)H.prev_px, (double)H.prev_py, (double)j->pc[0], (double)j->pc[1]);
+            rt_log("vk_hwrt: 10C temporal: reprojectable %.1f%%, had history %.1f%%, passed depth %.1f%%, near-identity %.1f%% of %u px", u, h, d, ni, H.hw * H.hh);
         }
     }
 

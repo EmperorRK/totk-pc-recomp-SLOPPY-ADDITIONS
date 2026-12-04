@@ -108,7 +108,9 @@ void main() {
         if (abs(hist_depth - depth) / max(depth, 1e-3) > 0.10) accepted = false;
         else atomicAdd(u_tstats.s[14], 1u);
     }
-    if (!accepted) atomicAdd(u_tstats.s[15], 1u);
+    // DIAGNOSTIC: slot 15 counts usable pixels whose reprojection lands on their own position, to separate a
+    // displaced reconstruction from disagreeing depth values. Reverted after the reading.
+    if (usable && abs(reproj_uv.x - uv.x) < 1e-4 && abs(reproj_uv.y - uv.y) < 1e-4) atomicAdd(u_tstats.s[15], 1u);
 
     // ---- spatial statistics of this frame's signal: the mean and the variance of the 3x3 neighbourhood.
     // SVGF's weight comes from how noisy the pixel actually is, not from a fixed running average: a pixel whose
