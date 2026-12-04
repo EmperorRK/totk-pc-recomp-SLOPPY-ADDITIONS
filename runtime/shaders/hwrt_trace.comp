@@ -33,6 +33,7 @@ layout(set = 2, binding = 0) uniform sampler2D u_tex[4096];               // the
 layout(set = 2, binding = 1) readonly buffer RtDrawMeta {
     uvec4 d[];                                                            // tex_slot, flags, alpha_cut (as uint), pad
 } u_draw;
+layout(set = 0, binding = 5) uniform sampler2D u_albedo;                  // full-res G-buffer albedo: the hit surface's colour
 
 layout(push_constant) uniform HwrtTracePC {
     vec4 proj;   // x: px, y: py, z: zfar, w: mode_bits (1=RTAO, 2=RT Shadows, 3=both)
@@ -42,7 +43,7 @@ layout(push_constant) uniform HwrtTracePC {
     vec4 vrow0;  // c4 View row 0: (R00, R01, R02, tx)
     vec4 vrow1;  // c4 View row 1: (R10, R11, R12, ty)
     vec4 vrow2;  // c4 View row 2: (R20, R21, R22, tz)
-    vec4 alpha;  // x: alpha cutoff (0..1), y: cutout enabled, z: spare, w: this frame's record base in the ring
+    vec4 alpha;  // x: alpha cutoff (0..1), y: cutout enabled, z: GI flags (bit0 probe, bit1 hit albedo), w: record base
 } pc;
 
 #define RT_MAT_META_MAX 16384u
@@ -192,7 +193,39 @@ vec3 oct_decode(vec2 e) {
 // 10D: one-bounce sun GI. Cosine-weighted rays leave the visible surface; a ray that reaches the sky returns full ambient, a ray
 // that lands on geometry returns that surface lit by the sun. Hit albedo and shadowing at the hit are not modelled, which makes
 // this a lower bound rather than a converged estimate - but the geometry, the normals and the sun are all real.
-float gi_indirect(vec3 orig, vec3 n, float max_t, vec3 sun_dir, float h0, float h1) {
+// A camera-relative world point back to full-res texture coordinates: the exact inverse of view_pos() above, through this
+// frame's view rows. Returns false when no screen position exists (behind the eye plane or outside the frame).
+bool world_to_uv(vec3 P, out vec2 uv) {
+    vec3 v = vec3(dot(pc.vrow0.xyz, P) + pc.vrow0.w,
+                  dot(pc.vrow1.xyz, P) + pc.vrow1.w,
+                  dot(pc.vrow2.xyz, P) + pc.vrow2.w);
+    if (v.z > -0.2) return false;
+    float z = -v.z;
+    vec2 ndc = vec2(v.x * pc.proj.x / z, -v.y * pc.proj.y / z);
+    uv = ndc * 0.5 + 0.5;
+    return all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+}
+
+// 10D: what one bounce brings back from where it landed. The scene this port can see has one light, so the light at the hit
+// is its own sun lighting - scaled by the hit surface's albedo, and zero when the hit surface is itself in shadow. A hit
+// outside the frame falls back to the primary pixel's albedo, because the G-buffer holds no colour for a surface the camera
+// cannot see; that keeps the magnitude right instead of dropping the sample.
+const vec3 GI_LUMA = vec3(0.2126, 0.7152, 0.0722);
+float gi_hit_light(vec3 hp, vec3 hn, vec3 sun_dir, bool alb_on, vec3 primary_alb, bool cut) {
+    float ndl = max(dot(hn, sun_dir), 0.0);
+    if (ndl <= 0.0) return 0.0;
+    float sun = sun_ray(hp + hn * 0.05, sun_dir, 0.05, pc.opt.y, cut, false);
+    if (sun <= 0.0) return 0.0;
+    vec3 a = primary_alb;
+    vec2 huv;
+    if (alb_on && world_to_uv(hp, huv)) a = texture(u_albedo, huv).rgb;
+    // Clamped the way the denoise clamps the primary albedo, so a black albedo cannot swallow the bounce and a white one
+    // cannot brighten without bound.
+    return dot(clamp(a, vec3(0.05), vec3(0.95)), GI_LUMA) * ndl * sun;
+}
+
+float gi_indirect(vec3 orig, vec3 n, float max_t, vec3 sun_dir, float h0, float h1,
+                  bool alb_on, vec3 primary_alb, bool cut) {
     const int N_GI = 4;
     float acc = 0.0;
     for (int i = 0; i < N_GI; i++) {
@@ -210,7 +243,8 @@ float gi_indirect(vec3 orig, vec3 n, float max_t, vec3 sun_dir, float h0, float 
             vec4 a2 = u_uv.u[tri * 3u + 2u];
             vec2 o = a0.zw * (1.0 - bc.x - bc.y) + a1.zw * bc.x + a2.zw * bc.y;
             vec3 hn = oct_decode(o);
-            acc += max(dot(hn, sun_dir), 0.0);   // that surface's own sun lighting, reflected
+            float t = rayQueryGetIntersectionTEXT(rq, true);
+            acc += gi_hit_light(orig + d * t, hn, sun_dir, alb_on, primary_alb, cut);
         }
     }
     return acc / float(N_GI);
@@ -373,8 +407,14 @@ void main() {
 
     // Four channels now: r the shadow term, g RTAO, b the GI escape probe. The probe used to borrow g at the cost of
     // clobbering RTAO in that build; with its own channel it can coexist, which is what 10D needs to consume it.
+    // alpha.z packs two switches: bit 0 = the GI probe, bit 1 = the hit albedo image is available this frame.
+    int alpha_bits = int(pc.alpha.z + 0.5);
+    bool gi_on = (alpha_bits & 1) != 0;
+    bool alb_on = (alpha_bits & 2) != 0;
     float gi = 0.0;
-    if (dbg == 17 || pc.alpha.z > 0.5)
-        gi = gi_indirect(orig, N, 12.0, normalize(pc.sun.xyz), h0, h1);
+    if (dbg == 17 || gi_on) {
+        vec3 primary_alb = alb_on ? texture(u_albedo, uv).rgb : vec3(0.5);
+        gi = gi_indirect(orig, N, 12.0, normalize(pc.sun.xyz), h0, h1, alb_on, primary_alb, cut);
+    }
     imageStore(u_out, hpx, vec4(sun_vis, rtao_vis, gi, 1.0));
 }
