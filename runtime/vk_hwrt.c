@@ -976,9 +976,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         VkProfSpan p_tmp = vk_prof_begin(cb, PROF_RT_DENOISE);
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_temporal);
         VkDescriptorImageInfo ii_t[5] = {
-            // Phase 10C: sample the accumulated signal when the temporal pass ran this frame, the raw one otherwise.
-        {H.near_samp, (temporal_on && H.p_temporal && H.have_prev_cam && H.hist_ready) ? H.hist_view[H.hist_parity]
-                                                                    : H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
+            // The temporal pass reads the RAW signal here, always. An earlier version routed this to the history image - the
+            // choice the denoise pass wants - so the pass blended the previous output with itself: the blend was a no-op and
+            // the measured roughness ratio was exactly 1.000, which is what gave it away.
+            {H.near_samp, H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
             {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
             {H.near_samp, mv_view ? mv_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
             {H.near_samp, H.hist_view[rd], VK_IMAGE_LAYOUT_GENERAL},
