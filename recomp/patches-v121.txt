@@ -1255,6 +1255,8 @@ site native_durability main 1b73a14 1b09a148 1b09a3e8   # msub w8, w10, w9, w8 -
 # probe. The native durability set above patches the same site; the two cannot be on together (the probe is a test run).
 set m1_wear TOTK_M1_WEAR 0
 site m1_wear main 1b73a14 1b09a148 94aee14b   # msub w8, w10, w9, w8 -> bl page+0xf40
+site m1_wear main 835f58 b9400901 94fbd7f6   # ldr w1, [x8, #8] -> bl page+0xf30 (M1 read probe)
+site m1_wear main 836440 b9400901 94fbd6b8   # the same -> bl page+0xf20
 set native_arrows TOTK_CHEAT_ARROWS 0
 site native_arrows main 15d66c0 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: an arrow use asks to take 0 arrows
 set native_zonai TOTK_CHEAT_ZONAI 0
