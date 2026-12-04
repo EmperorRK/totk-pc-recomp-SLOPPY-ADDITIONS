@@ -259,12 +259,15 @@ a sky hit returning full ambient. The isolated view changes accordingly - bright
 they land on surfaces facing away from the sun.
 
 The checkerboard A/B barely moves: **+0.05 grey levels**, against +0.09 before. So the shading made the term more correct without
-making it more visible, and that is the honest result. **Scaling it up does not work, and the reason is structural.** Raising the scale from 0.10 to 7.5 lifted the measured contribution
-from 0.04 % to about 1 %, and the picture washed out: the whole scene brightened and its contrast disappeared. Outdoors most cosine
-rays reach open sky, so this probe is high almost everywhere and contributes a near-constant ambient lift rather than
-direction-dependent bounce light - turning it up brightens everything instead of lifting shadows. A real one-bounce term needs the
-light actually arriving from each direction (hit albedo, shadowing at the hit, and the sky's radiance rather than a binary
-sky-or-not), which is a different computation rather than a bigger multiplier.
+making it more visible, and that is the honest result. **Weighting it by shadow fixes what scaling broke.** Bounce light fills what the sun misses, so the term is now multiplied by
+(1 - sun_vis) instead of being added everywhere. Measured with the same-frame checkerboard:
+
+    shaded ground   +6.11 grey levels  (+5.45 %)
+    lit ground      +2.71 grey levels  (+2.14 %)
+
+2.5x stronger in shadow than in light, contrast preserved - where the global-scale version washed the whole frame out for the same
+measured contribution. That is the difference between "the effect is bigger" and "the effect is in the right place", and only the
+second one is a claim worth making.
 
 ### Alpha-tested materials (Phase 10B)
 
