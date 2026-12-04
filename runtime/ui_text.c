@@ -353,8 +353,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                   "way can stop for good.",
 
     [UI_MENU_DURABILITY_NUMBERS] = "Durability numbers",
-    [UI_MENU_DURABILITY_NUMBERS_DESC] = "While the D-pad quick-select is open, shows each item's remaining and maximum "
-                                        "durability under it. Off leaves the strip as it is.",
+    [UI_MENU_DURABILITY_NUMBERS_DESC] = "While the D-pad quick-select is open, shows the selected item's remaining uses "
+                                        "under its name. Off leaves the strip as it is.",
 
     [UI_MENU_PLAY_TIME] = "Play time",
     [UI_MENU_PLAY_TIME_DESC] = "Time in the game over all runs, counted while the game window has the focus and the game "

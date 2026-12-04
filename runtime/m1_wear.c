@@ -34,6 +34,11 @@ int m1_durability_items(uint64_t *items, uint32_t *counts, uint32_t *maxes, int 
         items[n] = m1_item[i].item, counts[n] = m1_item[i].count, maxes[n] = m1_item[i].max, n++;
     return n;
 }
+int m1_durability_count(int index, uint32_t *count) {
+    if (index < 0 || index >= m1_nitem) return 0;
+    *count = m1_item[index].count;
+    return 1;
+}
 
 // The inventory/quick-select read of the durability: `ldr w1, [x8, #8]` at main+0x835F58 and main+0x836440. The item
 // is x8; the count is +8 and the max +0x18 (the same fields the native durability cheat uses). Logging the pointer when

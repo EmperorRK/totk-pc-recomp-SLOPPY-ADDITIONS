@@ -644,3 +644,45 @@ int menu_cursor_shortcut_panes(float out[][2], int max) {
     }
     return 0;
 }
+
+// The D-pad strip's selected slot and its name pane, as 0..1 picture coordinates. The selected slot is the strip's first
+// shown, usable node (the slot the game's name line describes); the name pane is the layout's item-name pane, whose
+// lower edge the overlay draws the remaining uses under.
+int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
+    main_range();
+    uint64_t sm = screen_mgr();
+    if (!sm) return 0;
+    int32_t n = (int32_t)rd32(sm + SM_COUNT);
+    uint64_t arr = rd64(sm + SM_SCREENS);
+    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
+    for (int32_t i = 0; i < n; i++) {
+        uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+        if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+        char nm[48];
+        layout_name(scr, nm, sizeof nm);
+        if (strcmp(nm, "ShortCut_00")) continue;
+        float lw, lh;
+        layout_size(scr, &lw, &lh);
+        static uint64_t node[MAX_NODES], btn[MAX_NODES];
+        int nn = nodes_of(scr, node, btn), k = 0;
+        *sel = 0;
+        for (int j = 0; j < nn; j++) {
+            if (!usable(btn[j])) continue;
+            uint64_t pane = root_pane(btn[j]);
+            if (!pane || !pane_shown(pane)) continue;
+            if (!k) *sel = j;
+            k++;
+        }
+        uint64_t lyt = rd64(scr + SCR_LAYOUT), root = ok_at(lyt, LYT_ROOT + 8) ? rd64(lyt + LYT_ROOT) : 0;
+        static const char *const names[] = {"N_ItemName_00", "ItemName_00", "N_ItemName", "Name_00", "N_Name_00"};
+        uint64_t np = 0;
+        for (size_t j = 0; root && j < sizeof names / sizeof *names; j++)
+            if ((np = pane_find(root, names[j], 0))) break;
+        float cx = 0, cy = 0, hw = 0, hh = 0;
+        if (np) pane_box(np, &cx, &cy, &hw, &hh);
+        *name_x = cx / lw + 0.5f;
+        *name_y = 0.5f - cy / lh;
+        return 1;
+    }
+    return 0;
+}

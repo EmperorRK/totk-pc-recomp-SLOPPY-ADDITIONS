@@ -1343,7 +1343,6 @@ static void tab_general(float scale) {
     opt_choice("TOTK_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
     opt_toggle("TOTK_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
     row_play_time();
-    opt_toggle("TOTK_DURABILITY_NUMBERS", UI_MENU_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS_DESC);
 
     opt_group_text("Language");
     row_game_lang();
@@ -1866,6 +1865,7 @@ extern "C" void rt_patch_switch(int set, int on);
 static void tab_qol(float scale) {
     (void)scale;
     opt_toggle("TOTK_ULTRAHAND_PARTS", UI_MENU_QOL_ULTRAHAND, UI_MENU_QOL_ULTRAHAND_DESC);
+    opt_toggle("TOTK_DURABILITY_NUMBERS", UI_MENU_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS_DESC);
     // A setting alone does not move a patch set: only cheats.c, mods.c and frame_rate.c call rt_patch_switch, because
     // they own their switches. This row owns this one, so it applies the change itself - the site reads its byte every
     // execution, so the limit changes on the next attach with no restart.
@@ -2817,34 +2817,29 @@ static void toast_draw(const MenuTarget *t, float scale) {
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, (int)(240 * a)), text);
 }
 
-// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the read probes' last items, one line under each
-// slot of the D-pad strip while it is open. Off (the key set to 0) draws nothing and the strip stays stock.
-extern "C" int m1_durability_items(uint64_t *items, uint32_t *counts, uint32_t *maxes, int max);
-extern "C" int menu_cursor_shortcut_panes(float out[][2], int max);
+// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the selected item's remaining uses, drawn under
+// the item name line of the open D-pad strip. Off (the key set to 0) draws nothing and the strip stays stock.
+extern "C" int m1_durability_count(int index, uint32_t *count);
+extern "C" int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y);
 
 static void m1_durability_draw(const MenuTarget *t, float scale) {
     const char *on = cfg_get("TOTK_DURABILITY_NUMBERS");   // raw read: the row exists only once the menu laid out
     if (on && !strcmp(on, "0")) return;
-    float panes[4][2];
-    int np = menu_cursor_shortcut_panes(panes, 4);
-    if (np <= 0) return;
-    uint64_t items[4];
-    uint32_t counts[4], maxes[4];
-    int ni = m1_durability_items(items, counts, maxes, 4);
-    (void)items;
-    if (ni <= 0) return;
+    int sel = 0;
+    float nx, ny;
+    if (!menu_cursor_shortcut_selected(&sel, &nx, &ny)) return;
+    uint32_t count = 0;
+    if (!m1_durability_count(sel, &count)) return;
+    char text[32];
+    snprintf(text, sizeof text, "%u", count);
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImFont *font = ImGui::GetFont();
     float size = ImGui::GetFontSize(), pad = 4 * scale;
-    for (int i = 0; i < np && i < ni; i++) {
-        char text[32];
-        snprintf(text, sizeof text, "%u/%u", counts[i], maxes[i]);
-        ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
-        float x = panes[i][0] * t->width, y = panes[i][1] * t->height;
-        ImVec2 p(x - sz.x / 2 - pad, y + 10 * scale);
-        dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 175), 3 * scale);
-        dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
-    }
+    ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
+    float x = nx * t->width, y = ny * t->height + 26 * scale;   // below the name line
+    ImVec2 p(x - sz.x / 2 - pad, y);
+    dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 175), 3 * scale);
+    dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
 }
 
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {

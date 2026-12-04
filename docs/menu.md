@@ -134,7 +134,7 @@ save and load, walk scale. **Sticks:** left and right dead zone, stick camera sp
 ## General
 
 How the game runs and which language it runs in. **Running:** Frame rate limit, Frame generation, Frame queue, Console
-mode (docked / handheld), Keep running out of focus, Play time, Durability numbers. **Language:** Game language, Menu language.
+mode (docked / handheld), Keep running out of focus, Play time. **Language:** Game language, Menu language.
 **Presence:** Discord Rich Presence. **Build:** the port version and the game update — what a bug report asks for first,
 and where it moved when the title line became the tab strip.
 
@@ -185,5 +185,6 @@ own instruction runs again the moment the switch goes off.
 | row | what it does |
 |---|---|
 | Ultrahand part limit | raises Ultrahand's cap from 21 parts to 128. The cap is enforced by five separate gates in the game (attach gate, bond-list cap, safety valve, bind-point reject, overflow walk), all patched together; measured sites are in `recomp/patches-v121.txt`. Off is vanilla. A build past roughly 40 parts is untested |
+| Durability numbers | the selected item's remaining uses under its name in the D-pad quick-select (weapons, bows, shields), where the game prints only the attack or the value. Off leaves the strip as it is |
 
 Shield surfing and Descend will live here too, as they are built.
