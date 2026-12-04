@@ -347,6 +347,9 @@ Learned the expensive way; follow them before adding a feature, not after.
 - **Counters beat pictures** for anything countable - acceptance rate, displacement in pixels, roughness ratio. A screenshot
   answers "does it look wrong", never "how much".
 - **Prove the instrument before trusting the reading.** Five false alarms in this work came from measuring the wrong thing.
+- **The version line does not prove which code is running.** The boot banner reports the installed packages VERSION file, which is
+  baked when the package is assembled. Copying a freshly built 	otk.exe into an installed tree leaves the old banner in place, so
+  check the exes own timestamp (or add a log line that changes with the code) before believing that a change is being tested.
 
 ### Hardware MSAA (M7)
 
