@@ -30,12 +30,10 @@ $here = $PSScriptRoot
 $files = @(
     @{ Rel = 'runtime\plugin_init.c';  Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452';
        Old  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534';
-       New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534';
-       V13  = '4827ce1e0e72babbc058d9b9701109e0c08756af25f4d605654ca0ae41d647b1' },
+       New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534' },
     @{ Rel = 'tools\exefs_plugins.py'; Orig = '9a6f9df202ab7df77cc61f2a953b32eabaac895e1d6cf98955aad3456d60cc9c';
        Old  = 'b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59';
-       New  = '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3';
-       V13  = 'f4e18aa25e73b3012e8cbdd59016f63995e688bf996f37804b87b4e5386fd8c5' }
+       New  = '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3' }
 )
 function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
 
@@ -46,18 +44,6 @@ $ver = (Get-Content $verFile -Raw).Trim()
 if ($ver -ne $Release -and $ver -notmatch $ReleasePattern) {
     Write-Host "This patch is for TotK Recomp $ReleaseText; this install is $ver. Nothing was changed."
     exit 1
-}
-
-# SLOPPY ADDITIONS 1.3 is the 0.5.2 rebase: it already ships ZGW's plugin support for game 1.2.1, so nothing here is
-# needed there. Its files are recognised and the script stops without touching them.
-$shipped = 0
-foreach ($f in $files) {
-    if ($f.V13 -and (Hash (Join-Path $kit $f.Rel)) -eq $f.V13) { $shipped++ }
-}
-if ($shipped -eq $files.Count) {
-    Write-Host 'This is SLOPPY ADDITIONS 1.3 (the 0.5.2 line): it already ships ZGW''s plugin support for game 1.2.1, so nothing was changed.'
-    Write-Host 'ZGW on game 1.4.3 needs the 1.4.3 relocation support, which 1.3 does not carry yet.'
-    exit 0
 }
 
 # Check every file first, change nothing until all are as expected

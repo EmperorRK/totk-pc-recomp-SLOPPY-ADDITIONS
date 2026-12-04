@@ -14,17 +14,18 @@
 
 param(
     [Parameter(Mandatory = $true)][string]$Source,
-    [Parameter(Mandatory = $true)][string]$Game,
+    [Parameter(Mandatory = $false)][string]$Game,
+    [switch]$DetectOnly,   # only say which game update the merge is for, then stop
     [string]$Name = 'ZGW'
 )
 $ErrorActionPreference = 'Stop'
 $Title = '0100F2C0115B6000'
 if (-not (Test-Path -LiteralPath $Source)) { Write-Host "Not found: $Source"; exit 1 }
-if (-not (Test-Path -LiteralPath $Game)) { Write-Host "Not found: $Game"; exit 1 }
+if (-not $DetectOnly -and -not (Test-Path -LiteralPath $Game)) { Write-Host "Not found: $Game"; exit 1 }
 $Source = (Resolve-Path -LiteralPath $Source).Path.TrimEnd('\')
-$Game = (Resolve-Path -LiteralPath $Game).Path.TrimEnd('\')
+if ($Game) { $Game = (Resolve-Path -LiteralPath $Game).Path.TrimEnd('\') }
 
-if (-not (Test-Path (Join-Path $Game 'totk.exe'))) { Write-Host "No totk.exe in $Game. -Game must be the TotK Recomp folder."; exit 1 }
+if (-not $DetectOnly -and -not (Test-Path (Join-Path $Game 'totk.exe'))) { Write-Host "No totk.exe in $Game. -Game must be the TotK Recomp folder."; exit 1 }
 
 # Find the title folder inside -Source
 $root = $null
@@ -35,6 +36,37 @@ foreach ($c in @($Source, (Join-Path $Source "atmosphere\contents\$Title"), (Joi
 }
 if (-not $root) { Write-Host "No RomfsLiteEX, romfs or exefs folder found in $Source (or its $Title folder)."; exit 1 }
 Write-Host "Using TKMM export in $root"
+
+# Which game update this merge is for. The exefs .ips name is a build id and settles it; ZGW's Product numbers are the
+# fallback (110 shader and 121 RSDB for 1.2.1, 140 and 143 for 1.4.3). The mod only loads on the update it was merged for.
+$buildIds = @{ '9B4E43650501A4D4' = '1.2.1'; '277178B7DBA1B6D4' = '1.4.3'; '5CB42B1CF25469FB' = '1.4.2' }
+$products = @{ '110' = '1.2.1'; '121' = '1.2.1'; '140' = '1.4.3'; '143' = '1.4.3' }
+$buildId = ''; $product = ''
+$exefsDir = Join-Path $root 'exefs'
+if (Test-Path -LiteralPath $exefsDir -PathType Container) {
+    $ips = @(Get-ChildItem -LiteralPath $exefsDir -File -Filter '*.ips' -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($ips.Count -and $ips[0].Name -match '^([0-9A-Fa-f]{16})') { $buildId = $Matches[1].ToUpperInvariant() }
+}
+foreach ($part in @('RomfsLiteEX', 'romfs', 'romfslite')) {
+    $dir = Join-Path $root $part
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+    $shader = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter 'material.Product.*.bfsha.zs' -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($shader.Count -and $shader[0].Name -match 'Product\.(\d+)\.') { $product = $Matches[1]; break }
+    if (-not $product) {
+        $any = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.Product.*.*' -ErrorAction SilentlyContinue | Select-Object -First 1)
+        if ($any.Count -and $any[0].Name -match '\.Product\.(\d+)\.') { $product = $Matches[1] }
+    }
+    if ($product) { break }
+}
+$mergeUpdate = ''
+if ($buildId -and $buildIds.ContainsKey($buildId)) { $mergeUpdate = $buildIds[$buildId] }
+elseif ($product -and $products.ContainsKey($product)) { $mergeUpdate = $products[$product] }
+if ($mergeUpdate) {
+    Write-Host "This merge is for game update $mergeUpdate (build id '$buildId', product number '$product')."
+} else {
+    Write-Host "This merge does not name a game update this tool knows (build id '$buildId', product number '$product'); ZGW's files are made per update, so check what you merged for in TKMM."
+}
+if ($DetectOnly) { exit 0 }
 
 $dst = Join-Path $Game "mods\$Name"
 if (Test-Path $dst) { Write-Host "$dst already exists. Delete or rename it, then run this again."; exit 1 }

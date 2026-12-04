@@ -6,7 +6,7 @@
 |---|---|---|
 | stock **0.5.1+889da4e7** | works, with this patch | works, with this patch |
 | SLOPPY ADDITIONS **1.0-1.2** (0.5.1 line) | works, with this patch | works, with this patch |
-| SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) | **works, confirmed** - 1.3 already ships ZGW's plugin support, so this tool only builds the mod folder | **not yet**: 1.3 does not carry the 1.4.3 relocation support this branch has |
+| SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) | **works, confirmed** - 1.3 ships ZGW's plugin support for 1.2.1, so the tool only builds the mod folder | **works once the tool patches its checker**: 1.3's checker predates the 1.4.3 relocation forms, and `tools/exefs_plugins.py` on this branch has them (verified by re-checking a recorded 1.4.3 run; a played install is still to confirm) |
 | stock upstream **0.5.2** and newer | not supported | not supported |
 
 The plugin verdict to look for in `build-cache\plugins.status` is `plugin - plugin0, <N> hooks` (**103** on game 1.2.1,

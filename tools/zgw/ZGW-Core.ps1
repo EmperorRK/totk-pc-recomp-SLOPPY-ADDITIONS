@@ -27,6 +27,18 @@ $script:ZgwDefaultName = 'ZGW'
 $script:ZgwShaderProbe = 'Shader\material.Product.110.product.Nin_NX_NVN.bfsha.zs'
 $script:ZgwShaderProbePattern = '^material\.Product\.\d+\.product\.Nin_NX_NVN\.bfsha\.zs$'
 
+# Which game update a TKMM export was made for. The exefs build id is the definitive signal; the product number in the
+# file names is the fallback. ZGW names them 110 (shader) and 121 (RSDB) for 1.2.1, 140 and 143 for 1.4.3.
+$script:ZgwBuildIds = @{
+    '9B4E43650501A4D4' = '1.2.1'
+    '277178B7DBA1B6D4' = '1.4.3'
+    '5CB42B1CF25469FB' = '1.4.2'
+}
+$script:ZgwProductVersions = @{
+    '110' = '1.2.1'; '121' = '1.2.1'
+    '140' = '1.4.3'; '143' = '1.4.3'
+}
+
 # True for a TotK Recomp release whose two build files this tool can patch.
 function Test-ZgwRelease([string]$Version) {
     if (-not $Version) { return $false }
@@ -37,14 +49,12 @@ $script:ZgwPatchFiles = @(
         Rel  = 'runtime\plugin_init.c'
         Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452'
         Old  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
-        V13  = '4827ce1e0e72babbc058d9b9701109e0c08756af25f4d605654ca0ae41d647b1'
         New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
     },
     [pscustomobject]@{
         Rel  = 'tools\exefs_plugins.py'
         Orig = '9a6f9df202ab7df77cc61f2a953b32eabaac895e1d6cf98955aad3456d60cc9c'
         Old  = 'b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59'
-        V13  = 'f4e18aa25e73b3012e8cbdd59016f63995e688bf996f37804b87b4e5386fd8c5'
         New  = '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3'
     }
 )
@@ -417,6 +427,51 @@ function Add-ZgwRomfsFiles {
     }
 }
 
+# Which game update the merge is for, from what it carries: the exefs .ips name (a build id) and the Product number in
+# ZGW's file names. Returns the version, how it was decided, and whether it was recognised at all.
+function Get-ZgwMergeTarget {
+    param($ExefsFiles, $RomfsFiles)
+
+    $id = ''
+    foreach ($file in $ExefsFiles) {
+        # exefs entries carry Name (they sit flat in exefs); romfs entries carry Rel.
+        $name = [string]$file.Name
+        if (-not $name) { $name = [string]$file.Rel }
+        if ($name -match '([0-9A-Fa-f]{16})[0-9A-Fa-f]*\.ips$') { $id = $Matches[1].ToUpperInvariant(); break }
+    }
+    $product = ''
+    foreach ($file in $RomfsFiles) {
+        if ($file.Rel -match 'Shader\\material\.Product\.(\d+)\.') { $product = $Matches[1]; break }
+    }
+    if (-not $product) {
+        foreach ($file in $RomfsFiles) {
+            if ($file.Rel -match '\.Product\.(\d+)\.') { $product = $Matches[1]; break }
+        }
+    }
+
+    $version = $null
+    $evidence = ''
+    if ($id -and $script:ZgwBuildIds.ContainsKey($id)) {
+        $version = $script:ZgwBuildIds[$id]
+        $evidence = 'the exefs build id ' + $id
+    } elseif ($product -and $script:ZgwProductVersions.ContainsKey($product)) {
+        $version = $script:ZgwProductVersions[$product]
+        $evidence = 'the product number ' + $product + ' in its file names'
+    } elseif ($id) {
+        $evidence = 'the exefs build id ' + $id + ', which is not one this tool knows'
+    } elseif ($product) {
+        $evidence = 'the product number ' + $product + ', which is not one this tool knows'
+    } else {
+        $evidence = 'nothing in it names a game update'
+    }
+
+    return [pscustomobject]@{
+        BuildId     = $id
+        Product     = $product
+        GameVersion = $version
+        Evidence    = $evidence
+    }
+}
 function Get-ZgwSourceInventory {
     param(
         [string]$Path,
@@ -550,6 +605,11 @@ function Get-ZgwSourceInventory {
         $names = @($exefsSkipped | ForEach-Object { $_.Name })
         $warnings.Add('Left out of the plugin list: ' + ($names -join ', ') + '. TotK Recomp cannot run those.')
     }
+    # Which game update this merge is for: ZGW's files and its code patch are made per update.
+    $mergeTarget = Get-ZgwMergeTarget -ExefsFiles $exefsFiles -RomfsFiles $romfsFiles
+    if (-not $mergeTarget.GameVersion) {
+        $warnings.Add('The merge does not say which game update it is for (' + $mergeTarget.Evidence + '). Check the update you picked in TKMM.')
+    }
     if ($conflicts.Count -gt 0) {
         $warnings.Add(($conflicts.Count.ToString()) + ' file(s) appeared in more than one part; the copy from the lower-numbered part was kept.')
     }
@@ -572,6 +632,7 @@ function Get-ZgwSourceInventory {
         TotalFiles       = ($romfsFiles.Count + $exefsFiles.Count + $cheatFiles.Count)
         Warnings         = $warnings.ToArray()
         Quick            = [bool]$Quick
+        Merge            = $mergeTarget
     }
 }
 
@@ -709,7 +770,6 @@ function Test-ZgwPatchState {
             $hash = ''
             try { $hash = Get-ZgwFileSha256 $target } catch { $hash = '' }
             if ($hash -eq $file.New -or ($file.Old -and $hash -eq $file.Old)) { $state = 'Patched' }
-    elseif ($file.V13 -and $hash -eq $file.V13) { $state = 'Patched'; $shipped13 = $true }   # 1.3 ships ZGW's 1.2.1 support
             elseif ($hash -eq $file.Orig) { $state = 'Original' }
             elseif ($hash) { $state = 'Other' }
         }
@@ -892,6 +952,23 @@ function Invoke-ZgwInstall {
         foreach ($warning in $inventory.Warnings) {
             $warnings.Add($warning)
             Write-ZgwLog $Log $warning 'warn'
+        }
+
+        # The merge and the install must be for the same game update: ZGW's files and its code patch are made per update.
+        $installGame = ''
+        $installJson = Join-Path $gameInfo.Path 'totk-install.json'
+        if (Test-Path -LiteralPath $installJson -PathType Leaf) {
+            try { $installGame = ([string](Get-Content -LiteralPath $installJson -Raw -ErrorAction Stop | ConvertFrom-Json).version).Trim() } catch { $installGame = '' }
+        }
+        if ($inventory.Merge.GameVersion) {
+            if ($installGame -and $inventory.Merge.GameVersion -ne $installGame) {
+                $mismatch = 'This merge is made for game update ' + $inventory.Merge.GameVersion + ' (' + $inventory.Merge.Evidence +
+                            '), but this install is ' + $installGame + '. ZGW''s files and code patch are made per update, so the mod will not load correctly. Merge again in TKMM for ' + $installGame + '.'
+                $warnings.Add($mismatch)
+                Write-ZgwLog $Log $mismatch 'warn'
+            } else {
+                Write-ZgwLog $Log ('Merge is for game update ' + $inventory.Merge.GameVersion + ' (' + $inventory.Merge.Evidence + '); the install is ' + $installGame + '.') 'info'
+            }
         }
         foreach ($conflict in @($inventory.ConflictingFiles | Select-Object -First 5)) {
             Write-ZgwLog $Log ('Overlapping file ' + $conflict.Rel + ': kept ' + $conflict.KeptFrom + ', left out ' + $conflict.DroppedFrom) 'warn'
