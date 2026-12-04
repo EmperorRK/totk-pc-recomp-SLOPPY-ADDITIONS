@@ -15,8 +15,11 @@
 typedef struct {
     uint32_t tri_start;
     uint32_t tri_end;
-    uint32_t flags;
-    uint32_t mat_id;
+    uint32_t flags;      // RT_DRAW_STATIC / RT_DRAW_CHAR / RT_DRAW_ALPHA
+    uint32_t mat_id;     // the draw's RtDrawMeta record
+    uint32_t stride;     // bytes per XFB vertex record (16 without UV0, 32 with)
+    uint32_t uv_off;     // byte offset of the UV0 vec4 in that record (0xffffffff: none)
+    uint32_t pad0, pad1;
 } RtDrawSlice;
 
 typedef struct {
@@ -300,18 +303,20 @@ void vk_rt_scene_frame_begin(void) {
     RS.n_slices = 0;
 }
 
-void vk_rt_scene_record_draw(uint32_t tri_start, uint32_t tri_end, uint32_t flags, uint32_t mat_id) {
+void vk_rt_scene_record_draw(uint32_t tri_start, uint32_t tri_end, uint32_t flags, uint32_t mat_id, uint32_t stride,
+                             uint32_t uv_off) {
     if (tri_end <= tri_start) return;
     if (RS.n_slices >= RT_MAX_DRAW_SLICES) return;
-    // Merge adjacent slices with identical flags & mat_id to keep binary search tiny
+    // Merge adjacent slices with identical layout, flags & mat_id to keep binary search tiny
     if (RS.n_slices > 0) {
         RtDrawSlice *prev = &RS.slices[RS.n_slices - 1];
-        if (prev->tri_end == tri_start && prev->flags == flags && prev->mat_id == mat_id) {
+        if (prev->tri_end == tri_start && prev->flags == flags && prev->mat_id == mat_id && prev->stride == stride &&
+            prev->uv_off == uv_off) {
             prev->tri_end = tri_end;
             return;
         }
     }
-    RS.slices[RS.n_slices++] = (RtDrawSlice){tri_start, tri_end, flags, mat_id};
+    RS.slices[RS.n_slices++] = (RtDrawSlice){tri_start, tri_end, flags, mat_id, stride, uv_off, 0, 0};
 }
 
 void vk_rt_scene_upload_slices(VkCtx *c, VkBuffer *buf_out, VkDeviceSize *off_out, VkDeviceSize *size_out, uint32_t *count_out) {
@@ -529,7 +534,9 @@ void vk_rt_scene_update_and_build(VkCommandBuffer cb, const VkSceneCam *cam,
     live.transform.matrix[2][2] = 1.0f;
     live.instanceCustomIndex = 0;
     live.mask = 0x01;
-    live.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
+    // Phase 10B: no FORCE_OPAQUE on the live instance: its BLAS geometry is not opaque either, so the trace shader sees
+    // candidates and applies the alpha cutout. The static-cell instances below keep both bits and stay opaque.
+    live.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     live.accelerationStructureReference = dyn_blas_bda;
     insts[n_inst++] = live;
 

@@ -22,6 +22,7 @@ Branch: `custom/graphics-suite`. Baseline: `08c362b` (custom 1.2.1 baseline) on 
 | 8 | `205d532` | `tools/make_custom_setup.py` — standalone custom setup packaging |
 | 9 | `84e5d81` | Phase 9: `vk_prof` hardware GPU/CPU pipeline profiler overlay |
 | 10 | `aa9d71a` | Phase 10A (WIP): full G-buffer capture, world camera/sky hook, static BLAS cell cache, multi-instance TLAS |
+| 11 | Phase 10B | UV0 in the G-buffer vertex stream, a 4096-slot bindless material heap, a per-draw material table, and alpha-tested geometry that casts cut-out shadows |
 
 ## Features
 
@@ -85,6 +86,75 @@ Tier 2 experimental path built on `VK_KHR_ray_query` + `VK_KHR_acceleration_stru
   and sun snapshot (`VkSceneCam`), live sky-cubemap capture, and a multi-instance world TLAS. This is what will let RT
   keep geometry that TotK's frustum culling drops behind the camera.
 
+### Alpha-tested materials (Phase 10B)
+
+Foliage, grass, fences and hair are alpha-tested cards; before 10B the RT pass treated every triangle as opaque, so they
+cast solid blobs. 10B gives the tracer the two things a cutout needs — a UV and an alpha texture — without changing how
+the game draws:
+
+- **UV0 in the vertex stream.** For each graphics pipeline, the fragment stage's SPIR-V is read (`vk_rt_shader.c`):
+  every plain (non-shadow) texture sample's coordinate is traced back through loads, component extracts, shuffles,
+  selects and arithmetic to the Input Location it came from, and the location a majority of the material texture's
+  samples use is that stage's UV. The vertex stream then carries `clip_pos` **and** that varying: the transform-feedback
+  patch adds `XfbBuffer 0 / XfbStride 32 / Offset 16` on the Output variable at that Location, per draw (a draw with no
+  such UV keeps the old 16-byte position-only record, and each slice records its own stride in the `DrawSlice` SSBO).
+  Graphics-pipeline-library builds include the UV location in the pre-rasterization key, so the fast-linked pipeline
+  and the full pipeline stream the same layout.
+- **Bindless material heap** (`vk_rt_mat.c`): 4096 `COMBINED_IMAGE_SAMPLER` slots with `UPDATE_AFTER_BIND` and
+  `PARTIALLY_BOUND`, one immutable linear sampler, every slot started on a 1x1 white dummy so a missing texture samples
+  alpha 1.0 and keeps the hit (a missing material must never punch a hole in a shadow). A destroyed image's views are
+  pointed back at the dummy from `vk_exec_image_gone`. The same module holds a per-draw `RtDrawMeta` table
+  (texture slot, alpha-tested flag, cutoff) in a 4-frame ring.
+- **Cutout rays.** The live-frame BLAS is built without `VK_GEOMETRY_OPAQUE_BIT_KHR` and the live TLAS instance without
+  `VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR`, so the trace shader sees candidates: an opaque triangle is confirmed at
+  once, an alpha-tested one samples the heap at the barycentric UV0 and is either confirmed (alpha at or above the
+  cutoff) or ignored, letting the ray continue. The persistent static cells keep both opaque bits.
+- `rt_alpha_test` (default 1) turns the cutout off for a same-run A/B; `rt_alpha_cut` (default 50, percent) is the
+  cutoff. `hwrt_debug = 9` draws both terms in one frame: red = sun visibility with the cutout, green = the same rays
+  with every candidate confirmed, blue = 4x the difference. One capture, one light, one frame, so the comparison needs
+  no two runs.
+
+**What the cutout does not cover.** Only UVs that come from a vertex attribute are captured. Where a material computes
+its sample coordinates in the fragment stage (projected, scrolling wind offsets, triplanar blends, atlas remaps), there
+is no vertex output to stream; that draw keeps its old solid behaviour rather than being cut with a wrong UV. The
+material texture is taken to be the lowest binding the stage samples as a float image, which is TotK's base-colour slot;
+a shader whose base colour is computed some other way is not cut out either. The static-cell cache stays opaque, so
+foliage baked into a cell behind the camera still casts a solid shadow until it is re-captured in the live frame.
+`hwrt_debug = 8` is unchanged (its rays use the opaque flag, which commits every candidate whatever the geometry flags).
+
+**Measured (grass field, 3840x2160, `hwrt=shadows`, `hwrt_strength=100`, `--seconds 20`, 0 validation errors, 3315
+frames).** Heap and buffers: 4096 heap slots and 16384 `RtDrawMeta` records x 4 frames; live BLAS 54.3 MiB; transform
+feedback 96.0 MiB (1 048 576 triangle slots, 32 bytes a vertex with UV0); UV0 + packed normal 48.0 MiB. Signals over the
+run: 472 unique fragment stages scanned, 131 carry a discard instruction, **114 resolve a cutout texture and UV**;
+622 249 draws seen, 366 300 with a registered material slot; **20 858 alpha triangles** reached the BLAS. In one
+`hwrt_debug = 9` window: **204 114 ray candidates, 67 443 alpha-tested, 41 055 cut** (61 % of tested hits are transparent).
+The in-frame cutout-vs-solid image differs in **189 439 pixels (2.28 % of the frame), 170 297 of them brighter with the
+cutout** (sunlight through transparent texels that the solid term blocks).
+
+### Shared motion vectors (Phase 10C, started)
+
+The upscalers' motion-vector pass only runs when DLSS, FSR or DLAA is armed. SVGF and RT reflections need the same
+vectors in every configuration, so k_rt_mv.c runs its own full-resolution RG16F camera pass whenever hardware RT
+does: shaders/rt_mv.comp reconstructs each pixel's world position from the G-buffer's linear depth through this
+frame's camera view-projection and projects it through last frame's (VkSceneCam.vp/prev_vp), writing last frame's
+window position minus this frame's in render pixels, with no jitter — the same convention as dlaa_mv.comp but with no
+upscaler dependency. 
+t_mv = 0 turns it off; hwrt_debug = 10 draws the vectors (red/green scaled, blue = length).
+
+Measured in one fixed pose with a rotating camera (@18500 RSTICK 18000 0 5000 in the input script) against the same
+pose without input: static R mean 191.5 / sd 20.7 (uniform, zero vectors), rotating R mean 111.5 / sd 98.0 (a structured
+flow field; sky pixels stay zero because depth >= 0.999 is excluded), 4896 frames, **0 validation errors**. SVGF and RT
+reflections are the consumers still to be built on this image.
+
+**Two signals, and which one is authoritative.** NVN's colour state carries an alpha-test function and the Ryujinx
+support buffer has an `alpha_test` byte at offset 0, so both were expected to say which draws alpha-test. In this build
+they do not: `support_fill()` never writes the support buffer's `alpha_test`, and `color.alpha_func` is
+`NVN_ALPHA_FUNC_ALWAYS` on every draw. TotK implements its cutout in the shaders (`OpKill` is present in the stage
+SPIR-V), so the SPIR-V scan is the primary signal; the colour state is still read and merged, and the
+`vk_hwrt: alpha signals:` log line prints scanned/kill/cuttable stages, draws seen, alpha-state draws, scan-kill draws,
+registered material slots, captured alpha triangles and the trace's candidates/tested/cut, so a future port that does
+use the NVN state shows it instead of silently relying on the shader scan.
+
 ### Hardware MSAA (M7)
 
 True Vulkan MSAA 2x/4x/8x through a 3-layer hybrid design:
@@ -140,7 +210,7 @@ the HeapDef, so the range itself is the only lever there is.
 | AO | `gtao_quality` `gtao_strength` `gtao_radius` `gtao_debug` |
 | AA / downscale | `smaa` `downscaler` `sharpness` |
 | Screen-space RT | `ssr_quality` `ssr_strength` `ssgi_quality` `ssgi_bounce` `ssrt_debug` |
-| Hardware RT | `hwrt` `hwrt_strength` `hwrt_softness` `hwrt_debug` `rt_static_cache` |
+| Hardware RT | `hwrt` `hwrt_strength` `hwrt_softness` `hwrt_debug` `rt_static_cache` `rt_alpha_test` `rt_alpha_cut` `rt_mv` |
 | Hardware MSAA | `msaa` `msaa_shading` `msaa_debug` |
 | Profiler | `perf_overlay` `profiler_view` |
 

@@ -1,27 +1,47 @@
 #version 450
-// Phase 10A Hardware Ray Tracing — Pass 1: XFB Clip-Space to Camera-Centered World-Space Compactor.
-// Reads raw clip-space vec4 triangles captured via per-draw disjoint VK_EXT_transform_feedback slices across ALL
-// TotK G-buffer passes (pass 0037/0038 + 0045..0098), classifies static vs dynamic via DrawSlice SSBO binary search,
-// unprojects directly into camera-centered world space (w_rel = R^T * p_view == p_world - cam_world, zero precision
-// loss across all of Hyrule), and emits packed float3 verts + per-triangle metadata for BLAS build and static caching.
+// Phase 10B Hardware Ray Tracing — Pass 1: XFB Clip-Space to Camera-Centered World-Space Compactor.
+// Reads raw clip-space triangle records captured via per-draw disjoint VK_EXT_transform_feedback slices across ALL
+// TotK G-buffer passes (pass 0037/0038 + 0045..0098), classifies static/dynamic/alpha via DrawSlice SSBO binary search,
+// unprojects into camera-centered world space (w_rel = R^T * p_view == p_world - cam_world, zero precision loss across
+// all of Hyrule), and emits packed float3 verts, per-triangle metadata and per-vertex texture/lighting data:
+//
+//   XFB record (per vertex, stride from the slice): clip_pos vec4 @0, optional UV0 vec4 @uv_off
+//   RtVerts   (per triangle): 3 x float3 world-space camera-relative positions (the BLAS input)
+//   TriMeta   (per triangle): bits 0 valid (NaN marks a free slot), 1-3 flags, 8-23 material id
+//   RtUv      (per vertex):   xy = UV0 interpolated by the trace shader, zw = octahedral geometric normal
+//
+// The normal is the face normal of the unprojected triangle, packed as two 0..1 octahedral components. TotK's G-buffer
+// vertex shaders expose their varyings as unlabelled vec4 Outputs, so a per-vertex *shading* normal cannot be identified
+// reliably; the face normal is exact for the geometry the BLAS holds and is what the cutout test needs.
 layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
 
 struct DrawSlice {
     uint tri_start;
     uint tri_end;
     uint flags;   // bit 0: STATIC, bit 1: CHAR, bit 2: ALPHA_TEST
-    uint mat_id;
+    uint mat_id;  // the draw's RtDrawMeta record
+    uint stride;  // bytes per XFB vertex record
+    uint uv_off;  // byte offset of the UV0 vec4 in the record, 0xffffffff when the stream has none
+    uint pad0, pad1;
 };
 
-layout(std430, binding = 0) readonly buffer XfbVerts {
-    vec4 v[];
+layout(std430, binding = 0) readonly buffer Xfb {
+    uint raw[];
 } xfb;
 
 layout(std430, binding = 1) buffer RtStats {
     uint valid_tris;
     uint static_tris;
     uint dynamic_tris;
-    uint pad0;
+    uint alpha_tris;
+    uint candidates;      // written by the trace pass
+    uint alpha_tested;
+    uint alpha_cut;
+    uint confirmed;
+    uint alpha_meta;
+    uint alpha_slot;
+    uint alpha_noslot;
+    uint pad2;
 } stats;
 
 layout(std430, binding = 2) writeonly buffer RtVerts {
@@ -36,6 +56,10 @@ layout(std430, binding = 4) writeonly buffer TriMetaBuf {
     uint m[];
 } tri_meta;
 
+layout(std430, binding = 5) writeonly buffer RtUv {
+    vec4 u[];
+} rtu;
+
 layout(push_constant) uniform CompactPC {
     vec4 proj;   // x: px, y: py, z: zfar, w: raw_tris
     vec4 cfg;    // x: build_tris, y: max_dist_m, z: max_edge_m, w: n_slices
@@ -43,6 +67,8 @@ layout(push_constant) uniform CompactPC {
     vec4 vrow1;  // c4 View row 1: (R10, R11, R12, ty)
     vec4 vrow2;  // c4 View row 2: (R20, R21, R22, tz)
 } pc;
+
+float f_at(uint i) { return uintBitsToFloat(xfb.raw[i]); }
 
 void mark_inactive(uint tid) {
     float qnan = uintBitsToFloat(0x7fc00000u);
@@ -57,6 +83,9 @@ void mark_inactive(uint tid) {
     dst.out_v[base + 7u] = 0.0;
     dst.out_v[base + 8u] = 0.0;
     tri_meta.m[tid] = 0u;
+    rtu.u[tid * 3u + 0u] = vec4(0.0);
+    rtu.u[tid * 3u + 1u] = vec4(0.0);
+    rtu.u[tid * 3u + 2u] = vec4(0.0);
 }
 
 vec3 view_to_world_rel(vec3 v) {
@@ -67,9 +96,18 @@ vec3 view_to_world_rel(vec3 v) {
     );
 }
 
-void find_slice(uint src_tri, uint n_slices, out uint flags, out uint mat_id) {
+// Octahedral map of a unit normal to 0..1 in two components (the compact per-vertex normal).
+vec2 octahedral(vec3 n) {
+    n /= max(abs(n.x) + abs(n.y) + abs(n.z), 1e-6);
+    vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * sign(n.xy);
+    return e * 0.5 + 0.5;
+}
+
+void find_slice(uint src_tri, uint n_slices, out uint flags, out uint mat_id, out uint stride, out uint uv_off) {
     flags = 0u;
     mat_id = 0u;
+    stride = 16u;
+    uv_off = 0xffffffffu;
     if (n_slices == 0u) return;
     uint lo = 0u, hi = n_slices;
     while (lo < hi) {
@@ -81,6 +119,8 @@ void find_slice(uint src_tri, uint n_slices, out uint flags, out uint mat_id) {
         } else {
             flags = slices.s[mid].flags;
             mat_id = slices.s[mid].mat_id;
+            stride = slices.s[mid].stride;
+            uv_off = slices.s[mid].uv_off;
             return;
         }
     }
@@ -97,15 +137,22 @@ void main() {
         return;
     }
 
-    // If raw_tris exceeds BLAS budget, sample uniformly across the whole G-buffer draw stream
+    // If raw_tris exceeds the BLAS budget, sample uniformly across the whole G-buffer draw stream
     uint src_tri = raw_tris > build_tris
         ? min(uint(floor(float(tid) * (float(raw_tris) / float(build_tris)))), raw_tris - 1u)
         : tid;
 
-    uint vi = src_tri * 3u;
-    vec4 c0 = xfb.v[vi + 0u];
-    vec4 c1 = xfb.v[vi + 1u];
-    vec4 c2 = xfb.v[vi + 2u];
+    uint flags, mat_id, stride, uv_off;
+    find_slice(src_tri, uint(pc.cfg.w + 0.5), flags, mat_id, stride, uv_off);
+    stride = max(stride, 16u);
+
+    uint sw = stride / 4u;                     // words per vertex record
+    uint base = src_tri * 3u * sw;
+    vec4 c0 = vec4(f_at(base + 0u), f_at(base + 1u), f_at(base + 2u), f_at(base + 3u));
+    base += sw;
+    vec4 c1 = vec4(f_at(base + 0u), f_at(base + 1u), f_at(base + 2u), f_at(base + 3u));
+    base += sw;
+    vec4 c2 = vec4(f_at(base + 0u), f_at(base + 1u), f_at(base + 2u), f_at(base + 3u));
 
     float zfar = pc.proj.z;
     float max_dist = pc.cfg.y;
@@ -139,21 +186,34 @@ void main() {
     vec3 e2 = p2 - p1;
     float l0 = dot(e0, e0), l1 = dot(e1, e1), l2 = dot(e2, e2);
     float max_e2 = max_edge * max_edge;
-    float area2 = length(cross(e0, e1));
+    vec3 nrm = cross(e0, e1);
+    float area2 = length(nrm);
     if (l0 > max_e2 || l1 > max_e2 || l2 > max_e2 || area2 < 1e-6) {
         mark_inactive(tid);
         return;
     }
 
-    uint flags, mat_id;
-    find_slice(src_tri, uint(pc.cfg.w + 0.5), flags, mat_id);
+    // UV0 of each vertex, when this draw's stream carries it
+    vec2 uv0 = vec2(0.0), uv1 = vec2(0.0), uv2 = vec2(0.0);
+    if (uv_off != 0xffffffffu) {
+        uint uo = uv_off / 4u;
+        uint b0 = src_tri * 3u * sw, b1 = b0 + sw, b2 = b1 + sw;
+        uv0 = vec2(f_at(b0 + uo), f_at(b0 + uo + 1u));
+        uv1 = vec2(f_at(b1 + uo), f_at(b1 + uo + 1u));
+        uv2 = vec2(f_at(b2 + uo), f_at(b2 + uo + 1u));
+    }
+    vec2 oct = octahedral(nrm / area2);
 
-    uint base = tid * 9u;
-    dst.out_v[base + 0u] = p0.x; dst.out_v[base + 1u] = p0.y; dst.out_v[base + 2u] = p0.z;
-    dst.out_v[base + 3u] = p1.x; dst.out_v[base + 4u] = p1.y; dst.out_v[base + 5u] = p1.z;
-    dst.out_v[base + 6u] = p2.x; dst.out_v[base + 7u] = p2.y; dst.out_v[base + 8u] = p2.z;
+    uint vb = tid * 9u;
+    dst.out_v[vb + 0u] = p0.x; dst.out_v[vb + 1u] = p0.y; dst.out_v[vb + 2u] = p0.z;
+    dst.out_v[vb + 3u] = p1.x; dst.out_v[vb + 4u] = p1.y; dst.out_v[vb + 5u] = p1.z;
+    dst.out_v[vb + 6u] = p2.x; dst.out_v[vb + 7u] = p2.y; dst.out_v[vb + 8u] = p2.z;
+    rtu.u[tid * 3u + 0u] = vec4(uv0, oct);
+    rtu.u[tid * 3u + 1u] = vec4(uv1, oct);
+    rtu.u[tid * 3u + 2u] = vec4(uv2, oct);
     tri_meta.m[tid] = 1u | ((flags & 7u) << 1u) | ((mat_id & 0xFFFFu) << 8u);
     atomicAdd(stats.valid_tris, 1u);
     if ((flags & 1u) != 0u) atomicAdd(stats.static_tris, 1u);
     else atomicAdd(stats.dynamic_tris, 1u);
+    if ((flags & 4u) != 0u) atomicAdd(stats.alpha_tris, 1u);
 }

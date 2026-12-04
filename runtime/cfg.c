@@ -70,7 +70,7 @@ static const char *const known[] = { "REFRESH_CAP", "MENU_SPLIT",
     "PROFILE_MAIN", "PROFILE_RENDER", "PROFILER_VIEW", "PROMPTS", "PUSH_SKIP", "PUSH_STAGE", "QUICKLOAD_KEY", "QUICKSAVE", "QUICKSAVE_KEY", "RDOC", "RDOC_DIR", "RDOC_DLL", "REALTIME", "REC_ASYNC", "REC_END", "REC_SPIN_US", "REEXEC", "REFLEX",
     "RENDER_SCALE", "REPLAY_ASYNC", "REPLAY_CHUNKS", "REPLAY_CHUNK_DRAWS", "REPLAY_SKEW_US", "REPLAY_STATE_CHECK", "REPLAY_WORKERS",
     "REPLAY_CHECK", "REPLAY_QUEUE_POOL_FINI", "REPLAY_QUEUE_WRITE_TEXELS", "REPORT_GUARD", "RESOLVE_CHECK", "RESTART_WAIT", "RESTBL_CACHE", "ROMFS", "ROMFS_INDEX", "ROMFS_MMAP", "ROMFS_MODS", "ROMFS_PATCHES",
-    "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RSTICK_DEADZONE", "RT_STATIC_CACHE", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SCENE_UPSCALER", "SHADER_CACHE",
+    "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RSTICK_DEADZONE", "RT_ALPHA_CUT", "RT_ALPHA_TEST", "RT_MV", "RT_STATIC_CACHE", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SCENE_UPSCALER", "SHADER_CACHE",
     "SHADER_MEMO", "SHADOW", "SHADOW_DEFER", "SHADOW_RANGE", "SHADOW_RES", "SHADOW_SCALE", "SHADOW_SNAP", "SHARED_FONTS", "SHARPNESS", "SHOTS", "SHOTS_DIR", "SHUTTER_FIX",
     "SHOTS_FULL", "SKIP_CS", "SMAA", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPLIT_DRAWS", "SPLIT_US", "SSGI_BOUNCE", "SSGI_QUALITY", "SSR_QUALITY", "SSR_STRENGTH", "SSRT_DEBUG", "STICK_DEADZONE", "STICK_SENS",
     "SWKBD_ANSWER", "SYNC_AHEAD",
@@ -115,6 +115,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"GTAO_QUALITY", "display"}, {"GTAO_STRENGTH", "display"}, {"GTAO_RADIUS", "display"}, {"GTAO_DEBUG", "display"},
     {"SSR_QUALITY", "display"}, {"SSR_STRENGTH", "display"}, {"SSGI_QUALITY", "display"}, {"SSGI_BOUNCE", "display"}, {"SSRT_DEBUG", "display"},
     {"HWRT", "display"}, {"HWRT_STRENGTH", "display"}, {"HWRT_SOFTNESS", "display"}, {"HWRT_DEBUG", "display"}, {"RT_STATIC_CACHE", "display"},
+    {"RT_ALPHA_TEST", "display"}, {"RT_ALPHA_CUT", "display"}, {"RT_MV", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"}, {"MODS_ORDER", "mods"}, {"MODS_DISABLED", "mods"}, {"MODS_NO_CODE", "mods"}, {"MODS_REBUILD", "mods"}, {"MODS_WITHOUT_CODE", "mods"},
     {"TEX_HEAP_EXTRA_MB", "mods"},
@@ -228,8 +229,12 @@ static const CfgMeta metas[] = {
     {"HWRT", "off", "off|rtao|shadows|both", RESTART},
     {"HWRT_STRENGTH", "100", "0..150", LIVE},
     {"HWRT_SOFTNESS", "35", "0..100", LIVE},
-    {"HWRT_DEBUG", "0", "0..8", LIVE},
+    {"HWRT_DEBUG", "0", "0..10", LIVE},
     {"RT_STATIC_CACHE", "1", "0|1", LIVE},
+    {"RT_ALPHA_TEST", "1", "0|1", LIVE},   // Phase 10B: the alpha cutout itself (off = solid alpha-tested geometry)
+    {"RT_ALPHA_CUT", "50", "0..100", LIVE},   // alpha below this percent is transparent to a ray
+    {"RT_MV", "1", "0|1", LIVE},   // Phase 10C: full-res camera motion vectors for RT, independent of DLSS/FSR/DLAA
+
     {"PCSS", "0", "0..200", RESTART},
     // Game
     {"FPS_LIMIT", "60", "30|40|45|60|90|120|144|display", LIVE}, {"FPS60", "1", "0|1", LIVE}, {"FRAME_QUEUE", "0", "0|1", LIVE},
