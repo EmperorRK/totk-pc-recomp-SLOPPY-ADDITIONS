@@ -42,6 +42,16 @@ switches and nothing else.
 
 The game updates **1.1.0**, **1.2.1** and **1.4.3** are supported; 1.2.1 is the most played and the most tested.
 
+**ZGW, per line and game update:**
+
+| | Game 1.2.1 | Game 1.4.3 |
+|---|---|---|
+| **1.2 line** (`main`) | **works** — 103 hooks, played | **works** — 142 hooks, booted and mounted its 37,191 files in a test install; a long play session is still to do |
+| **1.3 line** (`0.5.2`) | **works** — 103 hooks, played | **expected to work** — that branch carries the 1.4.3 checker, verified on a recorded plugin run (142 hooks); an install test is still to do |
+
+ZGW also needs the patch this repo ships for the port's two build files; `tools/zgw` applies it. Details in
+[ZGW](#zgw) and [docs/zgw.md](docs/zgw.md#which-builds-work).
+
 ## What is where
 
 | Path | What it holds |
