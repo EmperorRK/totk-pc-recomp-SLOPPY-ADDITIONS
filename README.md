@@ -40,6 +40,15 @@ Full detail, every setting and the caveats: **[docs/graphics-suite.md](docs/grap
 - **Custom setup packaging** — `tools/make_custom_setup.py` assembles a self-contained install stamped
   `0.5.1-custom+<sha>`.
 
+## ZGW
+
+**[ZGW](tools/zgw)** — the large ZGW mod runs on the port through a converter in this repo: it merges TKMM's export,
+drops the Switch-only plugins, and patches the port's two build files so ZGW's own code plugin is accepted.
+Tested on game **1.2.1** (103 hooks) and **1.4.3** (142 hooks).
+
+- Tools and instructions: **[tools/zgw/README.md](tools/zgw/README.md)**
+- What the port change does: **[docs/zgw.md](docs/zgw.md)**
+
 ## Performance
 
 RTX 4090, native 3840×2160, cave test scene: 4× MSAA 52.3 fps, 8× MSAA + supersample 33.6 fps, 4× MSAA with the full

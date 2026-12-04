@@ -134,6 +134,10 @@ LANGUAGE = {'_ZN2nn2oe18GetDesiredLanguageEv', '_ZN2nn8settings6detail15GetLangu
 # thread and tick queries (the game's threads use the same ones), the host file functions above and the language
 # (runtime/ov_system.c). Nothing that talks to a service or changes memory mappings.
 REACH_IMPORTS = SAFE_LIBC | {SNPRINTF} | OS_MUTEX | OS_TIME | HOST_FS | LANGUAGE | {RO_LOOKUP}   # [ZGW] RO_LOOKUP
+# [ZGW] ZGW 1.4.3's plugin asks the game's version from its hooks: runtime/plugin_init.c answers GetDisplayVersion with
+# this build's game version, which is what lets the plugin pick its own offsets table. Served already, to the init and
+# to the game, so the code the hooks reach may call it too.
+REACH_IMPORTS |= {SYM_DISPLAY_VERSION} if 'SYM_DISPLAY_VERSION' in globals() else {'_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE'}
 # Besides the lists above, a plugin may call what the game's main imports (game_imports): the game runs on those paths,
 # so the runtime serves them, through its overrides or the lifted sdk, on every thread. Left out are the imports the
 # game calls once at boot or not at all in play, where a second call from a plugin would meet a path nothing has run:
@@ -143,6 +147,19 @@ GAME_IMPORTS_LEFT_OUT = re.compile(r'_ZN2nn2ro|__nnmusl_init|SetMemoryAllocatorF
 # runtime serves to every game thread the same way, and Break, an abort or a failed assert, which ends the game with
 # the reason in the log as it ends it on the Switch (runtime/svc.c).
 REACH_SVCS = {0x0B, 0x1E, 0x26, 0x27}
+# [ZGW] ZGW 1.4.3's plugin reaches more of the kernel than ZGW 1.2.1's did: its hooks call QueryMemory, CreateThread,
+# StartThread, CloseHandle, WaitSynchronization, GetThreadId, GetInfo, MapProcessMemory and UnmapProcessMemory. Every one
+# of these is served to the game itself by runtime/kernel.c and runtime/svc.c, on every game thread, and the plugin runs
+# on those same threads, so the paths are the ones the game already runs. 0x29 GetInfo stays limited by ALLOWED_INFO
+# (program id answered with TotK's). Added for the 1.4.3 plugin only: the 1.2.1 one never needed them.
+REACH_SVCS |= {0x06, 0x08, 0x09, 0x16, 0x18, 0x21, 0x29, 0x74, 0x75}
+# [ZGW] 0x40 is svcCreateSession, which the runtime does NOT serve (runtime/svc.c's table stops short of it, and this
+# build's kernel lives in the prebuilt libtotkrt.a, so it cannot be added here). It is listed only because ZGW 1.4.3's
+# plugin reaches it in code that its hooks do not take on this port: the plugin's session is created for a service
+# lookup it only does when the game version it wants is missing (see below, GetDisplayVersion answers it). If that path
+# ever runs, the runtime aborts with the svc number in totk.log, which is a clean, visible failure and not silent
+# corruption. Remove this line to refuse the plugin again.
+REACH_SVCS |= {0x40}
 # exlaunch's inline-hook entry points. Each saves the registers its context holds, calls the callback with that context
 # and restores them; none saves NZCV (recomp/flags.py). exl_inline_hook_with_fp_impl (Magic of the Kingdom) saves
 # d0..d15 next to x0..x29.
@@ -219,6 +236,20 @@ def is_indirect(w):
     return w & 0xFE1F0000 == 0xD61F0000 and w >> 21 & 0xF in (0, 1, 2)
 
 
+BRK = 0xD4200000
+
+
+def trap_padded(orig, word, end):
+    """[ZGW] The trampoline ends with brk after its relocated original, and needs no b back to the site: the original
+    is one that never returns (b, br, blr, ret), so running it leaves the trampoline anyway and ZGW pads the slot with
+    brk #0 instead of a branch. ZGW 1.4.3's plugin does this; ZGW 1.2.1's always wrote the b."""
+    if word(end) != BRK:
+        return False
+    if orig & 0x7C000000 == 0x14000000 and not orig >> 31:
+        return True                      # b, not bl
+    return is_indirect(orig)
+
+
 def relocated(orig, site, word, at):
     """The trampoline word at `at` does what the original at `site` does."""
     a, b = pc_relative(orig, site), pc_relative(word, at)
@@ -286,6 +317,61 @@ def x30_call_end(word, orig, site, at):
     return at + 20
 
 
+def adrp_end(word, orig, site, at):
+    """[ZGW] End (absolute) of ZGW's own relocation of an adrp at `site` when it starts at `at`, else None: the page
+    the adrp names built by hand into its register, then a b back to the site + 4:
+      movz xd, #page[15:0]; movk xd, #[31:16], lsl #16; movk xd, #[47:32], lsl #32; movk xd, #[63:48], lsl #48;
+      b <site + 4>
+    ZGW writes an adrp's absolute page rather than a re-encoded offset, because the trampoline does not sit in the page
+    the adrp's own offset would reach. The page is compared, not just the shape, so a wrong one is still refused. This
+    form is what ZGW 1.4.3's plugin emits; ZGW 1.2.1 used exlaunch's ldr/.quad form (relocation_end below)."""
+    rel = pc_relative(orig, site)
+    if rel is None or rel[0][0] != 'adrp':
+        return None
+    page, rd = rel[1], orig & 0x1F
+    # The plugin runs in the guest, so it writes the address the guest sees: the module's load base plus the page the
+    # adrp names. `site` here is the module-relative offset, so only the offset within the module is compared; the base
+    # is a multiple of 2^32 and cancelled off. A wrong page still differs in these bits and is refused.
+    value = 0
+    for i in range(4):
+        w = word(at + 4 * i)
+        if w is None:
+            return None
+        op = 0xD2800000 if i == 0 else 0xF2800000
+        if w & 0xFF80001F != op | rd or (w >> 21 & 3) != i:
+            return None
+        value |= (w >> 5 & 0xFFFF) << (16 * i)
+    if value & 0xFFFFFFFF != page & 0xFFFFFFFF:
+        return None
+    # End of the relocation, at the word the caller checks is the b back to the site + 4: ZGW's form ends with that
+    # branch, and only after it comes the brk the slot is padded with.
+    return at + 16
+
+
+def cond_end(word, orig, site, at):
+    """[ZGW] End (at the word that returns to the site + 4) of ZGW's own relocation of a conditional branch (b.cond,
+    cbz/cbnz, tbz/tbnz) when it starts at `at`, else None: the same test aimed at the pair of absolute jumps that
+    follow it, the site's own target and the site + 4:
+      <the same test, to at + 8>; b <site + 4>; b <the original's target>
+    ZGW 1.4.3's plugin writes the target as a second jump instead of exlaunch's ldr x17, #8; br x17; .quad. Both jumps
+    are compared, so a wrong target is still refused."""
+    a = pc_relative(orig, site)
+    if a is None or a[0][0] not in ('b.cond', 'cbz', 'tbz'):
+        return None
+    w0 = word(at)
+    if w0 is None:
+        return None
+    b0 = pc_relative(w0, at)
+    if b0 is None or b0[0] != a[0] or b0[1] != at + 8:
+        return None
+    w1, w2 = word(at + 4), word(at + 8)
+    if w1 is None or w2 is None:
+        return None
+    if branch_target(w1, at + 4) != site + 4 or branch_target(w2, at + 8) != a[1]:
+        return None
+    return at + 4
+
+
 def relocation_end(word, orig, site, at):
     """End (absolute) of exlaunch's relocation of the original `orig` at `site` when it starts at `at`, else None:
     the same word or a PC-relative one re-encoded to the same target (one word), or one of the long forms:
@@ -299,6 +385,10 @@ def relocation_end(word, orig, site, at):
     if w0 is None:
         return None
     end = x30_call_end(word, orig, site, at)   # [ZGW]
+    if end is None:
+        end = adrp_end(word, orig, site, at)   # [ZGW]
+    if end is None:
+        end = cond_end(word, orig, site, at)   # [ZGW]
     if end is not None:
         return end
     if relocated(orig, site, w0, at):
@@ -514,7 +604,8 @@ def check_record(rec, impls, game=frozenset()):
         if end is None:
             reasons.append(f'{where}: the trampoline {hook["trampoline"]} starts with {t0:#010x}, not the original '
                            f'{w["old"]:#010x} relocated')
-        elif not returns_to(word, end, site + 4) and x30_call_end(word, w['old'], site, tramp) is None:   # [ZGW]
+        elif (not returns_to(word, end, site + 4) and x30_call_end(word, w['old'], site, tramp) is None
+              and not trap_padded(w['old'], word, end)):   # [ZGW]
             back = word(end)
             reasons.append(f'{where}: the trampoline\'s word after the relocated original, '
                            f'{back if back is not None else 0:#010x} at {tp["name"]}+{end - tp["base"]:#x}, is no b '
