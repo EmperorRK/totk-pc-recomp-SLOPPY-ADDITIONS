@@ -38,6 +38,10 @@ layout(std430, binding = 1) buffer RtStats {
     uint alpha_tested;
     uint alpha_cut;
     uint confirmed;
+    uint alpha_meta;
+    uint alpha_slot;
+    uint alpha_noslot;
+    uint pad2;
 } stats;
 
 layout(std430, binding = 2) writeonly buffer RtVerts {

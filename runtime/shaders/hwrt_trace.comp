@@ -25,6 +25,7 @@ layout(set = 0, binding = 3) readonly buffer TriMeta {
 layout(set = 0, binding = 4) buffer RtStats {
     uint valid_tris, static_tris, dynamic_tris, alpha_tris;
     uint candidates, alpha_tested, alpha_cut, confirmed;
+    uint alpha_meta, alpha_slot, alpha_noslot, pad2;
 } u_stats;
 layout(set = 1, binding = 0) uniform accelerationStructureEXT u_tlas;
 layout(set = 2, binding = 0) uniform sampler2D u_tex[4096];               // the bindless material heap (vk_rt_mat.c)
@@ -102,10 +103,15 @@ bool alpha_keeps(uint inst, uint tri, vec2 bc, bool cutout, bool collect) {
     uint meta = u_meta.m[tri];
     if ((meta & 1u) == 0u) return true;                       // a free NaN slot: leave the old behaviour
     if ((meta & RT_DRAW_ALPHA_BIT) == 0u) return true;        // the draw cannot discard
+    if (collect) atomicAdd(u_stats.alpha_meta, 1u);
     uint mat = (meta >> 8) & 0xFFFFu;
     uint base = uint(pc.alpha.w + 0.5);
     uvec4 dm = u_draw.d[base + (mat & (RT_MAT_META_MAX - 1u))];
-    if ((dm.y & 1u) == 0u || dm.x >= 4096u) return true;      // no cutout for this draw
+    if ((dm.y & 1u) == 0u || dm.x >= 4096u) {
+        if (collect) atomicAdd(u_stats.alpha_noslot, 1u);
+        return true;                                          // no cutout for this draw
+    }
+    if (collect) atomicAdd(u_stats.alpha_slot, 1u);
     vec4 a0 = u_uv.u[tri * 3u + 0u];
     vec4 a1 = u_uv.u[tri * 3u + 1u];
     vec4 a2 = u_uv.u[tri * 3u + 2u];

@@ -22,7 +22,7 @@ Branch: `custom/graphics-suite`. Baseline: `08c362b` (custom 1.2.1 baseline) on 
 | 8 | `205d532` | `tools/make_custom_setup.py` — standalone custom setup packaging |
 | 9 | `84e5d81` | Phase 9: `vk_prof` hardware GPU/CPU pipeline profiler overlay |
 | 10 | `aa9d71a` | Phase 10A (WIP): full G-buffer capture, world camera/sky hook, static BLAS cell cache, multi-instance TLAS |
-| 11 | `pending` | Phase 10B: UV0 in the G-buffer vertex stream, a 4096-slot bindless material heap, a per-draw material table, and alpha-tested geometry that casts cut-out shadows |
+| 11 | Phase 10B | UV0 in the G-buffer vertex stream, a 4096-slot bindless material heap, a per-draw material table, and alpha-tested geometry that casts cut-out shadows |
 
 ## Features
 
@@ -121,6 +121,24 @@ material texture is taken to be the lowest binding the stage samples as a float 
 a shader whose base colour is computed some other way is not cut out either. The static-cell cache stays opaque, so
 foliage baked into a cell behind the camera still casts a solid shadow until it is re-captured in the live frame.
 `hwrt_debug = 8` is unchanged (its rays use the opaque flag, which commits every candidate whatever the geometry flags).
+
+**Measured (grass field, 3840x2160, `hwrt=shadows`, `hwrt_strength=100`, `--seconds 20`, 0 validation errors, 3315
+frames).** Heap and buffers: 4096 heap slots and 16384 `RtDrawMeta` records x 4 frames; live BLAS 54.3 MiB; transform
+feedback 96.0 MiB (1 048 576 triangle slots, 32 bytes a vertex with UV0); UV0 + packed normal 48.0 MiB. Signals over the
+run: 472 unique fragment stages scanned, 131 carry a discard instruction, **114 resolve a cutout texture and UV**;
+622 249 draws seen, 366 300 with a registered material slot; **20 858 alpha triangles** reached the BLAS. In one
+`hwrt_debug = 9` window: **204 114 ray candidates, 67 443 alpha-tested, 41 055 cut** (61 % of tested hits are transparent).
+The in-frame cutout-vs-solid image differs in **189 439 pixels (2.28 % of the frame), 170 297 of them brighter with the
+cutout** (sunlight through transparent texels that the solid term blocks).
+
+**Two signals, and which one is authoritative.** NVN's colour state carries an alpha-test function and the Ryujinx
+support buffer has an `alpha_test` byte at offset 0, so both were expected to say which draws alpha-test. In this build
+they do not: `support_fill()` never writes the support buffer's `alpha_test`, and `color.alpha_func` is
+`NVN_ALPHA_FUNC_ALWAYS` on every draw. TotK implements its cutout in the shaders (`OpKill` is present in the stage
+SPIR-V), so the SPIR-V scan is the primary signal; the colour state is still read and merged, and the
+`vk_hwrt: alpha signals:` log line prints scanned/kill/cuttable stages, draws seen, alpha-state draws, scan-kill draws,
+registered material slots, captured alpha triangles and the trace's candidates/tested/cut, so a future port that does
+use the NVN state shows it instead of silently relying on the shader scan.
 
 ### Hardware MSAA (M7)
 

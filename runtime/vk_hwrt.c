@@ -130,6 +130,7 @@ static struct {
     uint32_t frame_draws;
     uint32_t frame_idx;
     uint64_t draws_seen, draws_alpha_state, draws_scan_kill, draws_flagged;
+    uint64_t draws_alpha_tex, draws_alpha_view, draws_alpha_slot;
 
     PFN_vkCmdPushDescriptorSetKHR push;
     PFN_vkCmdBindTransformFeedbackBuffersEXT cmd_bind_xfb;
@@ -245,10 +246,10 @@ static int init_hwrt(VkCtx *c) {
                   VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.xfb_buf, &H.xfb_alloc, NULL) ||
-        !make_buf(c, 32,
+        !make_buf(c, 48,
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.stats_buf, &H.stats_alloc, NULL) ||
-        !make_buf(c, 32,
+        !make_buf(c, 48,
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
                   VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT,
@@ -266,7 +267,7 @@ static int init_hwrt(VkCtx *c) {
         rt_log("vk_hwrt: failed to allocate XFB/RT vertex buffers");
         return 0;
     }
-    if (H.readback_ptr) memset(H.readback_ptr, 0, 32);
+    if (H.readback_ptr) memset(H.readback_ptr, 0, 48);
     H.rt_vert_addr = buf_bda(c, H.rt_vert_buf);
 
     // Phase 10B: the bindless material heap must exist before the trace layout is created; without it the cutout has no
@@ -484,7 +485,7 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
                     VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT);
         vkCmdFillBuffer(ex->cb, H.xfb_buf, 0, HWRT_XFB_BYTES, 0);
-        vkCmdFillBuffer(ex->cb, H.stats_buf, 0, 32, 0);
+        vkCmdFillBuffer(ex->cb, H.stats_buf, 0, 48, 0);
         mem_barrier(ex->cb,
                     VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -534,6 +535,7 @@ void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances
     if (alpha_state) H.draws_alpha_state++;
     if (rt && rt->alpha) H.draws_scan_kill++;
     if (alpha) H.draws_flagged++;
+    if (rt && rt->has_tex) H.draws_alpha_tex++;
 
     // Phase 10B: one RtDrawMeta record per draw, indexed by the material id the compactor stores in the triangle
     // metadata. Only a draw whose material texture could be registered gets a slot; every other draw stays solid.
@@ -543,13 +545,17 @@ void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances
         m->flags = 0;
         m->alpha_cut = 0.5f;
         m->pad = 0;
-        if (rt && alpha && rt->has_tex && alpha_view) {
-            int slot = vk_rt_mat_slot(alpha_view);
-            if (slot >= 0) {
-                HwrtSnap sn = read_snap();
-                m->tex_slot = (uint32_t)slot;
-                m->flags = (uint32_t)(sn.alpha_test ? RT_MAT_META_ALPHA : 0u);
-                m->alpha_cut = sn.alpha_cut;
+        if (rt && alpha && rt->has_tex) {
+            H.draws_alpha_view++;
+            if (alpha_view) {
+                int slot = vk_rt_mat_slot(alpha_view);
+                if (slot >= 0) {
+                    HwrtSnap sn = read_snap();
+                    m->tex_slot = (uint32_t)slot;
+                    m->flags = (uint32_t)(sn.alpha_test ? RT_MAT_META_ALPHA : 0u);
+                    m->alpha_cut = sn.alpha_cut;
+                    H.draws_alpha_slot++;
+                }
             }
         }
     }
@@ -616,10 +622,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     const VkSceneCam *cam = vk_scene_camera();
     if (!cam || !cam->valid) return;
 
-    uint32_t prev_stats[8] = {0};
+    uint32_t prev_stats[12] = {0};
     if (H.readback_ptr) {
-        vmaInvalidateAllocation(c->vma, H.readback_alloc, 0, 32);
-        memcpy(prev_stats, H.readback_ptr, 32);
+        vmaInvalidateAllocation(c->vma, H.readback_alloc, 0, 48);
+        memcpy(prev_stats, H.readback_ptr, 48);
     }
 
     VkCommandBuffer cb = ex->cb;
@@ -669,15 +675,15 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
                 ASB | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                 VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR |
                 VK_ACCESS_2_TRANSFER_READ_BIT);
-    VkBufferCopy bc = {0, 0, 32};
-    vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc);
     VkProfSpan p_blas = vk_prof_begin(cb, PROF_RT_BLAS);
     if (rec_owns(cb)) rec_drain();
 
+    // Phase 10B: not OPAQUE — this is the per-frame build, not only the size query above. The trace shader confirms
+    // opaque triangles at once and alpha-tests the rest against the bindless material heap.
     VkAccelerationStructureGeometryKHR blas_geom = {
         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
         .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
-        .flags = VK_GEOMETRY_OPAQUE_BIT_KHR,
+        .flags = 0,
         .geometry.triangles = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
             .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
@@ -720,12 +726,14 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         {
             uint64_t scanned = 0, kill = 0, cuttable = 0;
             vk_rt_shader_stats(&scanned, &kill, &cuttable);
-            rt_log("vk_hwrt: alpha signals: fragment stages scanned=%llu kill=%llu cuttable=%llu; draws seen=%llu "
-                   "alpha-state=%llu scan-kill=%llu flagged=%llu; captured alpha tris=%u (cand=%u tested=%u cut=%u)",
+            rt_log("vk_hwrt: alpha signals: stages scanned=%llu kill=%llu cuttable=%llu; draws seen=%llu "
+                   "alpha-state=%llu scan-kill=%llu has-tex=%llu view=%llu slot=%llu; alpha tris=%u "
+                   "(cand=%u tested=%u cut=%u meta=%u slot=%u noslot=%u)",
                    (unsigned long long)scanned, (unsigned long long)kill, (unsigned long long)cuttable,
                    (unsigned long long)H.draws_seen, (unsigned long long)H.draws_alpha_state,
-                   (unsigned long long)H.draws_scan_kill, (unsigned long long)H.draws_flagged, prev_stats[3],
-                   prev_stats[4], prev_stats[5], prev_stats[6]);
+                   (unsigned long long)H.draws_scan_kill, (unsigned long long)H.draws_alpha_tex,
+                   (unsigned long long)H.draws_alpha_view, (unsigned long long)H.draws_alpha_slot, prev_stats[3],
+                   prev_stats[4], prev_stats[5], prev_stats[6], prev_stats[8], prev_stats[9], prev_stats[10]);
             if (H.draws_flagged && prev_stats[3] == 0 && prev_stats[4] == 0 && (H.frame_idx % 600u) == 0u)
                 rt_log("vk_hwrt: WARNING %llu draws are alpha-tested but no alpha triangle reached the BLAS: the "
                        "G-buffer pass did not capture them, or the geometry is in another pass",
@@ -778,6 +786,14 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     vkCmdPushConstants(cb, H.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tr_pc, tr_pc);
     vkCmdDispatch(cb, (H.hw + 7u) / 8u, (H.hh + 7u) / 8u, 1);
     vk_prof_end(cb, &p_tr, 1);
+    {
+        // After the dispatch, so the next frame reads this frame's candidates/cutout counters: the G-buffer fill of the
+        // next frame would otherwise wipe them before the copy could see them.
+        mem_barrier(cb, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        VkBufferCopy bc_tr = {0, 0, 48};
+        vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc_tr);
+    }
 
     // 4. Pass 3: Joint-bilateral 5x5 denoise & HDR scene composite
     img_barrier(cb, H.raw_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
