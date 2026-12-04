@@ -1,5 +1,16 @@
 # ZGW on TotK Recomp
 
+## It is one mod among several
+
+The two build-file changes are generic: one answers `GetInfo 18` and `LookupSymbol` for a plugin, the other accepts the
+relocation forms a plugin's own code uses. Neither is specific to ZGW, and neither removes anything.
+
+- ZGW installs as a normal `mods\ZGW` folder; the port loads it beside the other mods.
+- Content-only mods (RomFS/TKMM merges, ExeFS patches, HD texture packs, cheats) are untouched by it.
+- Each code plugin is judged on its own: one that is refused, crashes or hangs stays off with its reason, and the others
+  are built in ([mods.md](mods.md#code-plugins-exefs-subsdk)).
+- Switch-only plugins cannot run in the port at all. The converter leaves UltraCam and WiiXLaunch out of ZGW's export for
+  that reason, and the same rule applies to any other mod's plugin.
 ## Which builds work
 
 | Port build | Game 1.2.1 | Game 1.4.3 |
