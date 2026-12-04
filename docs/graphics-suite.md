@@ -280,6 +280,8 @@ counter instead of pixels.
 ## Measured performance
 
 RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark.
+[**performance.md**](performance.md) turns them into frame times, explains why the 4K full-stack frame is not GPU-bound
+here, and estimates the cost on other cards from the same per-option profile.
 
 | Configuration | Result |
 |---|---|
