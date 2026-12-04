@@ -101,12 +101,7 @@ void main() {
 
     // Roughness on the same pixels, same frame: how much the accumulated signal varies between neighbours against how much
     // the raw signal does. A filter that works makes the first smaller than the second. Scaled by 256 to stay in an integer.
-    if (p.x + 1 < int(size.x)) {
-        float h_r = textureLod(u_history, uv + vec2(1.0 / size.x, 0.0), 0.0).r;
-        float s_r = textureLod(u_raw, uv + vec2(1.0 / size.x, 0.0), 0.0).r;
-        atomicAdd(u_tstats.s[16], uint(clamp(abs(hist.r - h_r), 0.0, 8.0) * 256.0));
-        atomicAdd(u_tstats.s[17], uint(clamp(abs(source - s_r), 0.0, 8.0) * 256.0));
-    }
+
     bool accepted = usable && hist.a > 0.0;
     // Which gate stopped this pixel. Three counters, not one, because "it was rejected" does not say where.
     if (usable) atomicAdd(u_tstats.s[12], 1u);
@@ -177,5 +172,19 @@ void main() {
     if (accepted) atomicAdd(u_tstats.s[11], 1u);
     // frames is 1.0 on a rejected pixel, never 0: acceptance requires hist.a > 0, so storing 0 made rejection
     // permanent - the history could never be primed and this pass was spatial-only from the day it first ran.
+    // Roughness on the same pixels in the same frame, but only where there is something to measure: the pixel must have
+    // been accepted, and its neighbour must have a live history entry too. Without both, the zeroed samples dominate the
+    // sum and the reading says nothing - which is exactly what a first attempt at this produced.
+    if (accepted && p.x + 1 < int(size.x)) {
+        vec4 hist_n = textureLod(u_history, uv + vec2(1.0 / size.x, 0.0), 0.0);
+        if (hist_n.a > 0.0) {
+            float s_r = textureLod(u_raw, uv + vec2(1.0 / size.x, 0.0), 0.0).r;
+            // Compare like with like: both samples from the accumulated image, and both from this frame raw image.
+            atomicAdd(u_tstats.s[16], uint(clamp(abs(hist.r - hist_n.r), 0.0, 8.0) * 256.0));
+            atomicAdd(u_tstats.s[17], uint(clamp(abs(source - s_r), 0.0, 8.0) * 256.0));
+            atomicAdd(u_tstats.s[18], 1u);   // sample count, so the C side can report per-pixel means
+        }
+    }
+
     imageStore(u_out, p, vec4(colour, frames));
 }
