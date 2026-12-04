@@ -286,6 +286,7 @@ static const char *const known[] = {
     "HUD_WIDTH",
     "HWRT",
     "HWRT_DEBUG",
+    "HWRT_GI",
     "HWRT_SOFTNESS",
     "HWRT_STRENGTH",
     "HWRT_TEMPORAL",
@@ -1017,7 +1018,8 @@ static const CfgMeta metas[] = {
     {"HWRT_STRENGTH", "100", "0..150", LIVE},
     {"HWRT_SOFTNESS", "35", "0..100", LIVE},
     {"HWRT_DEBUG", "0", "0..10", LIVE},
-    {"HWRT_TEMPORAL", "0", "0|1", LIVE},   // 10C temporal accumulation: opt-in until ghosting under motion is verified
+    {"HWRT_TEMPORAL", "0", "0|1", LIVE},
+    {"HWRT_GI", "0", "0|1", LIVE},   // 10D: trace the GI escape probe every frame (four rays per pixel)   // 10C temporal accumulation: opt-in until ghosting under motion is verified
     {"RT_STATIC_CACHE", "1", "0|1", LIVE},
     {"RT_ALPHA_TEST", "1", "0|1", LIVE},
     {"RT_ALPHA_CUT", "50", "0..100", LIVE},
