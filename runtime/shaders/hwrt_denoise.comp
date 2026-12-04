@@ -51,9 +51,13 @@ void main() {
 
     // DEBUG=4 passes the signal through unchanged, so the temporal pass can put both of its values in one pixel
     // (R raw, G accumulated) and the comparison is exact - same surface, same instant, no two-run weather difference.
-    if (dbg == 4) {
+    if (dbg >= 1 && dbg <= 4) {
+        // DEBUG 1..4 pass the signal through: the temporal pass writes its diagnostic there and the composite would
+        // otherwise replace it with the lit scene, which is how an earlier noise reading came to measure nothing.
         vec3 sig = texelFetch(u_raw, hc, 0).rgb;
-        imageStore(u_scene, px, vec4(dbg_linear(sig.r), dbg_linear(sig.g), dbg_linear(sig.b), 1.0));
+        // Stored raw, NOT through dbg_linear: these are diagnostic values whose exact numbers are read back and compared,
+        // and a tone curve would move them (an offset of 0.5 must read 128, not whatever linearisation makes of it).
+        imageStore(u_scene, px, vec4(sig, 1.0));
         return;
     }
 
