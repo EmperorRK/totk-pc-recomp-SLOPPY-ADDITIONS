@@ -1256,3 +1256,20 @@ site native_stamina main 9f1dc4 1e212841 1e204041   # fadd s1, s2, s1 -> fmov s1
 set native_battery TOTK_CHEAT_BATTERY 0
 site native_battery main b96074 bd004668 bd004669   # str s8, [x19, #0x44] -> str s9, [x19, #0x44]: store the full charge
 site native_battery main b960ec bd004668 bd004669   # the same, its other branch
+
+# Ultrahand part limit. The cap of 21 is not one comparison: five gates enforce it, and a scan for `cmp #21`
+# finds none of them because four compare against 22 and one subtracts 21 from a capacity. The sites below come
+# from the WiiXLaunch mod ultrahand.wxlm, whose per-build offset table lists 1.2.1 (version index 6 of 11) for
+# each of its five named patches; each was checked in the disassembly before being written here:
+#   main+0xff5578  sub w21, w9, #21   the attach gate (a loop over the attachment list)
+#   main+0xff4cb8  cmp w9, #22        the bond-list cap
+#   main+0xaf0dac  cmp w8, #22        the UltraHand safety valve
+#   main+0x1655a4c cmp w8, #22        the bind-point search reject
+#   main+0x176fe80 cmp w8, #22        the overflow walk
+# Raised to 128 parts, which is what the user asked for (a 22nd part is refused at vanilla). Off means vanilla.
+set ultrahand TOTK_ULTRAHAND_PARTS 0
+site ultrahand main ff5578 51005535 51020135   # attach gate
+site ultrahand main ff4cb8 7100593f 7102053f   # bond-list cap
+site ultrahand main af0dac 7100591f 7102051f   # safety valve
+site ultrahand main 1655a4c 7100591f 7102051f   # bind-point reject
+site ultrahand main 176fe80 7100591f 7102051f   # overflow walk

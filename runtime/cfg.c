@@ -33,6 +33,7 @@ static int save_ok = 1;                         // the last cfg_save_to wrote (o
 // logged as unknown. A new variable goes here too, or its ini key logs a harmless "unknown key" line, and gets a
 // description in totk.ini.example or docs/settings.md (tests/settings_doc_check.py checks both).
 static const char *const known[] = { "REFRESH_CAP", "MENU_SPLIT",
+    "ULTRAHAND_PARTS",
     "AB", "ABILITY_GUARD", "ADDR_REPORT", "AMIIBO_DIR", "ANISO", "ANV_VS_BARRIER", "AP_FIRST_US", "APP_POOL", "ASPECT", "ASPECT_PATCH", "ASSUME_FOCUS", "ASTC", "ASTC_BC", "ASTC_TIME", "ASYNC_PREEMPT", "AUDIO", "AUDIO_CHANNELS", "AUDIO_DEVICE", "AUDIO_DRAIN_FIX", "AUDIO_OFF", "AUDIO_PREFILL_MS",
     "BACKGROUND_WINDOW", "BIND_A", "BIND_B", "BIND_DOWN", "BIND_L", "BIND_LCLICK", "BIND_LEFT", "BIND_LSTICK_DOWN", "BIND_LSTICK_LEFT",
     "BIND_LSTICK_RIGHT", "BIND_LSTICK_UP", "BIND_MINUS",
@@ -292,6 +293,7 @@ static const CfgMeta metas[] = {
     // Off by default; the Cheats tab and [cheats] in totk.ini set them. A game version's build without the set greys the
     // row out. Key names end in the switch, so a new one costs one line here and one in known[].
     {"CHEAT_ARROWS", "0", "0|1", LIVE},
+    {"ULTRAHAND_PARTS", "0", "0|1", RESTART},   // raise the 21-part Ultrahand cap to 128
     {"CHEAT_HEALTH", "0", "0|1", LIVE},
     {"CHEAT_DURABILITY", "0", "0|1", LIVE},
     {"CHEAT_STAMINA", "0", "0|1", LIVE},
