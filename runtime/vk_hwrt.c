@@ -45,6 +45,7 @@ typedef struct {
     int debug;        // 0..9 (live)
     int alpha_test;   // 0|1 alpha cutout live toggle (TOTK_RT_ALPHA_TEST, default on)
     float alpha_cut;  // 0..1 cutoff (TOTK_RT_ALPHA_CUT percent, default 50)
+    float shadow_dist; // metres along the sun direction a primary shadow ray looks for a caster (default 60)
 } HwrtSnap;
 
 static struct {
@@ -113,6 +114,10 @@ static HwrtSnap read_snap(void) {
             const char *av = cfg_value("TOTK_RT_ALPHA_TEST");
             s->alpha_test = av && *av ? (atoi(av) != 0) : 1;
             s->alpha_cut = clampf((float)cfg_double("TOTK_RT_ALPHA_CUT"), 0.0f, 100.0f) / 100.0f;
+            // How far a shadow ray looks. 120 m was the constant until 2026-12-04 and it makes anything thin and far
+            // cast a bar across the whole field at a low sun - geometry the game's own shadow map never shades, which is
+            // why the picture disagreed with the rest of the art. 60 m keeps every nearby caster.
+            s->shadow_dist = clampf((float)cfg_double("TOTK_HWRT_SHADOW_DIST"), 20.0f, 150.0f);
             __atomic_store_n(&P.cur, !P.cur, __ATOMIC_RELEASE);
             __atomic_store_n(&P.seen, v, __ATOMIC_RELEASE);
         }
@@ -847,9 +852,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         if (prev_stats[0] > 40000u) H.logged_world = 1;
         if (active_cells >= 2u && prev_stats[1] > 10000u) H.logged_cells = 1;
         H.logged_init = 1;
-        rt_log("vk_hwrt: Hardware RT active (%ux%u, mode=%d, str=%d%%, soft=%d%%, draws=%u, xfb=%u, blas=%u, "
+        rt_log("vk_hwrt: Hardware RT active (%ux%u, mode=%d, str=%d%%, soft=%d%%, dist=%um, draws=%u, xfb=%u, blas=%u, "
                "valid=%u [stat=%u dyn=%u alpha=%u], alpha %s cut=%d%%, cand=%u tested=%u cut=%u, cells=%u/%u)",
                W, Hh, s.mode, (int)(s.strength * 100.0f + 0.5f), (int)(s.softness * 100.0f + 0.5f),
+               (unsigned)(s.shadow_dist + 0.5f),
                H.frame_draws, raw_tris, build_tris, prev_stats[0], prev_stats[1], prev_stats[2], prev_stats[3],
                s.alpha_test ? "on" : "off", (int)(s.alpha_cut * 100.0f + 0.5f),
                prev_stats[4], prev_stats[5], prev_stats[6], active_cells, baked_cells);
@@ -912,7 +918,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         j->pc[0], j->pc[1], j->pc[2], (float)s.mode,
         cam->sun_world[0], cam->sun_world[1], cam->sun_world[2], cone_tan,
         (float)H.hw, (float)H.hh, (float)W, (float)Hh,
-        2.2f, 120.0f, (float)(H.frame_idx & 63u), (float)s.debug,
+        2.2f, s.shadow_dist, (float)(H.frame_idx & 63u), (float)s.debug,
         // the alpha push block below carries the GI flag in its spare z slot
         
         cam->view[0], cam->view[1], cam->view[2],  cam->view[3],
