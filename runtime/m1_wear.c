@@ -16,6 +16,25 @@
 #define HOST_M1_READ_A (RT_PATCH_PAGE + 0xf30)
 #define HOST_M1_READ_B (RT_PATCH_PAGE + 0xf20)
 
+// ---- the last distinct items the read probes saw, for the quick-select overlay
+#define M1_ITEM_MAX 4
+static struct { uint64_t item; uint32_t count, max; } m1_item[M1_ITEM_MAX];
+static int m1_nitem;
+static void m1_item_note(uint64_t item, uint32_t count, uint32_t max) {
+    if (!item) return;
+    int slot = -1;
+    for (int i = 0; i < m1_nitem; i++)
+        if (m1_item[i].item == item) { slot = i; break; }
+    if (slot < 0) slot = m1_nitem < M1_ITEM_MAX ? m1_nitem++ : 0;
+    m1_item[slot].item = item, m1_item[slot].count = count, m1_item[slot].max = max;
+}
+int m1_durability_items(uint64_t *items, uint32_t *counts, uint32_t *maxes, int max) {
+    int n = 0;
+    for (int i = 0; i < m1_nitem && n < max; i++)
+        items[n] = m1_item[i].item, counts[n] = m1_item[i].count, maxes[n] = m1_item[i].max, n++;
+    return n;
+}
+
 // The inventory/quick-select read of the durability: `ldr w1, [x8, #8]` at main+0x835F58 and main+0x836440. The item
 // is x8; the count is +8 and the max +0x18 (the same fields the native durability cheat uses). Logging the pointer when
 // the quick-select opens is what finds the four slots without needing a wear.
@@ -27,6 +46,7 @@ static void m1_read_probe(Cpu *c) {
         max = *(volatile uint32_t *)(uintptr_t)(item + 0x18);
     }
     c->x[1] = count;   // the original ldr w1, [x8, #8]
+    m1_item_note(item, count, max);
     static int n;
     int k = __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED);
     if (k <= 400 || !(k & (k - 1)))

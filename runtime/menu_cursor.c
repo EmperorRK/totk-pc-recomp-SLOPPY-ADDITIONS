@@ -609,3 +609,38 @@ int menu_ui_focus_to(uint64_t node) {
     move_focus(&f, node);
     return 0;
 }
+
+// The D-pad quick-select strip's item slots as 0..1 picture coordinates (x, y from the top left), in the strip's node
+// order; 0 when the strip is not open. Each slot is a focusable node whose button's parts pane gives its centre, the
+// same pane the mouse cursor hits (node_at). The strip is the same ShortCut_00 gameplay_screen filters out of menus.
+int menu_cursor_shortcut_panes(float out[][2], int max) {
+    main_range();
+    uint64_t sm = screen_mgr();
+    if (!sm) return 0;
+    int32_t n = (int32_t)rd32(sm + SM_COUNT);
+    uint64_t arr = rd64(sm + SM_SCREENS);
+    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
+    for (int32_t i = 0; i < n; i++) {
+        uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+        if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+        char nm[48];
+        layout_name(scr, nm, sizeof nm);
+        if (strcmp(nm, "ShortCut_00")) continue;
+        float lw, lh;
+        layout_size(scr, &lw, &lh);
+        static uint64_t node[MAX_NODES], btn[MAX_NODES];
+        int nn = nodes_of(scr, node, btn), k = 0;
+        for (int j = 0; j < nn && k < max; j++) {
+            if (!usable(btn[j])) continue;
+            uint64_t pane = root_pane(btn[j]);
+            if (!pane || !pane_shown(pane)) continue;
+            float cx, cy, hw, hh;
+            pane_box(pane, &cx, &cy, &hw, &hh);
+            out[k][0] = cx / lw + 0.5f;
+            out[k][1] = 0.5f - cy / lh;
+            k++;
+        }
+        return k;
+    }
+    return 0;
+}
