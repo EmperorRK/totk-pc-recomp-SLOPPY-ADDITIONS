@@ -30,6 +30,9 @@ layout(set = 0, binding = 2) uniform sampler2D u_mv;        // per-object motion
 layout(set = 0, binding = 3) uniform sampler2D u_history;   // previous filtered value: rgb signal, a frames
 layout(set = 0, binding = 4, rgba16f) writeonly uniform image2D u_out;
 layout(set = 0, binding = 6) uniform sampler2D u_albedo;   // scene albedo, for demodulation
+// The RtStats record the other RT passes share. Slot 11 (`pad2`) was spare; it now counts the pixels whose history
+// was accepted this frame, which is the number the ghosting question needs and the log can actually print.
+layout(set = 0, binding = 7, std430) buffer RtStats { uint s[12]; } u_tstats;
 
 layout(set = 0, binding = 5, scalar) uniform Cam {
     vec4 cur_basis[3];   // rows: world.x = dot(cur_basis[0].xyz, view) + cur_pos.x, and so on
@@ -147,5 +150,8 @@ void main() {
         colour = vec3(filtered, var, 0.0);   // g carries the variance into next frame's history
     }
 
-    imageStore(u_out, p, vec4(colour, accepted ? frames : 0.0));
+    if (accepted) atomicAdd(u_tstats.s[11], 1u);
+    // frames is 1.0 on a rejected pixel, never 0: acceptance requires hist.a > 0, so storing 0 made rejection
+    // permanent - the history could never be primed and this pass was spatial-only from the day it first ran.
+    imageStore(u_out, p, vec4(colour, frames));
 }
