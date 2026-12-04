@@ -37,12 +37,14 @@ $script:ZgwPatchFiles = @(
         Rel  = 'runtime\plugin_init.c'
         Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452'
         Old  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
+        V13  = '4827ce1e0e72babbc058d9b9701109e0c08756af25f4d605654ca0ae41d647b1'
         New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
     },
     [pscustomobject]@{
         Rel  = 'tools\exefs_plugins.py'
         Orig = '9a6f9df202ab7df77cc61f2a953b32eabaac895e1d6cf98955aad3456d60cc9c'
         Old  = 'b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59'
+        V13  = 'f4e18aa25e73b3012e8cbdd59016f63995e688bf996f37804b87b4e5386fd8c5'
         New  = '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3'
     }
 )
@@ -707,6 +709,7 @@ function Test-ZgwPatchState {
             $hash = ''
             try { $hash = Get-ZgwFileSha256 $target } catch { $hash = '' }
             if ($hash -eq $file.New -or ($file.Old -and $hash -eq $file.Old)) { $state = 'Patched' }
+    elseif ($file.V13 -and $hash -eq $file.V13) { $state = 'Patched'; $shipped13 = $true }   # 1.3 ships ZGW's 1.2.1 support
             elseif ($hash -eq $file.Orig) { $state = 'Original' }
             elseif ($hash) { $state = 'Other' }
         }

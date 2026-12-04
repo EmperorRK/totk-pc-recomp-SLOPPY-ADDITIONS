@@ -44,8 +44,9 @@ Full detail, every setting and the caveats: **[docs/graphics-suite.md](docs/grap
 
 **[ZGW](tools/zgw)** — the large ZGW mod runs on the port through a converter in this repo: it merges TKMM's export,
 drops the Switch-only plugins, and patches the port's two build files so ZGW's own code plugin is accepted.
-Tested on game **1.2.1** (103 hooks) and **1.4.3** (142 hooks). **Pre-0.5.2 builds only** - the patch replaces two build files
-that 0.5.2 changed.
+Tested on game **1.2.1** (103 hooks) and **1.4.3** (142 hooks): on the 0.5.1 line (up to SLOPPY ADDITIONS 1.2) with the
+patch, and on **SLOPPY ADDITIONS 1.3** the 1.2.1 side works out of the box, which 1.3 confirmed. Stock upstream 0.5.2 and
+newer are not supported. Details: [docs/zgw.md](docs/zgw.md#which-builds-work).
 
 - Tools and instructions: **[tools/zgw/README.md](tools/zgw/README.md)**
 - What the port change does: **[docs/zgw.md](docs/zgw.md)**

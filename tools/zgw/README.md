@@ -4,10 +4,10 @@ How to run **ZGW** on **TotK Recomp** on Windows, starting from TKMM.
 Tested on game updates **1.2.1** and **1.4.3**, on stock TotK Recomp 0.5.1 and on the SLOPPY ADDITIONS fork. This is an
 unofficial workaround, not part of TotK Recomp or ZGW.
 
-> [!IMPORTANT]
-> **TotK Recomp 0.5.2 and newer are not supported.** This works on the **0.5.1 line only**: stock `0.5.1+889da4e7`, and the
-> SLOPPY ADDITIONS `1.x-custom` builds made from it. 0.5.2 changed the two build files this patch replaces, so the patch
-> refuses there and changes nothing.
+> **Which builds work.** Stock 0.5.1 and SLOPPY ADDITIONS **1.0-1.2** (the 0.5.1 line): patch, then both game updates
+> work. SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) already ships ZGW support for game **1.2.1** - confirmed - so there this
+> tool only builds the mod folder; the **1.4.3** side needs the relocation support that 1.3 does not carry. Stock upstream
+> 0.5.2 and newer are not supported.
 
 ## Why this is needed
 
@@ -37,7 +37,7 @@ and upscaling options instead. WiiXLaunch is left out too: it is a Switch-only l
 
 ## You need
 
-- TotK Recomp **0.5.1**, or any SLOPPY ADDITIONS **1.x-custom** build, on Windows, installed and working, with no other mods yet. **Not 0.5.2 or newer.** The patch script checks the version
+- TotK Recomp **0.5.1**, or any SLOPPY ADDITIONS **1.x-custom** build, on Windows, installed and working, with no other mods yet. **Or SLOPPY ADDITIONS 1.3.** **Not stock upstream 0.5.2 or newer.** The patch script checks the version
   and won't touch any other.
 - **TKMM** with ZGW in a profile.
 - Your game update. The ZGW export carries a code patch (`.ips`) for the update it was made for; TotK Recomp loads

@@ -1,12 +1,17 @@
 # ZGW on TotK Recomp
 
-> [!IMPORTANT]
-> **0.5.2 and newer are not supported.** ZGW support patches two of the port's build files, and 0.5.2 changed both. It works
-> on the **0.5.1 line only**: stock `0.5.1+889da4e7` and the SLOPPY ADDITIONS `1.x-custom` builds made from it, with game
-> updates 1.2.1 and 1.4.3. On 0.5.2 or newer the patch refuses and changes nothing.
-ZGW is the large Tears of the Kingdom mod (outfits, models, UI, gameplay features). The port refuses it in two places,
-and this fork carries the change that fixes the second one. The tools that do the first live in
-[`tools/zgw`](../tools/zgw/README.md).
+## Which builds work
+
+| Port build | Game 1.2.1 | Game 1.4.3 |
+|---|---|---|
+| stock **0.5.1+889da4e7** | works, with this patch | works, with this patch |
+| SLOPPY ADDITIONS **1.0-1.2** (0.5.1 line) | works, with this patch | works, with this patch |
+| SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) | **works, confirmed** - 1.3 already ships ZGW's plugin support, so this tool only builds the mod folder | **not yet**: 1.3 does not carry the 1.4.3 relocation support this branch has |
+| stock upstream **0.5.2** and newer | not supported | not supported |
+
+The plugin verdict to look for in `build-cache\plugins.status` is `plugin - plugin0, <N> hooks` (**103** on game 1.2.1,
+**142** on 1.4.3). `2-Patch-Recomp.ps1` and the window both recognise a 1.3 install and stop without touching its build
+files.
 
 ## Why the port refuses ZGW
 
