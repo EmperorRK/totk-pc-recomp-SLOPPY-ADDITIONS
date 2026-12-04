@@ -102,6 +102,11 @@ void main() {
         colour = accepted ? vec3(1.0) : (usable ? vec3(1.0, 0.1, 0.1) : vec3(0.0));
     } else if (dbg == 3) {
         colour = vec3(frames / 64.0);
+    } else if (dbg == 4) {
+        // One pixel, both signals: R = this frame's raw value, G = the accumulated one, B = four times their difference.
+        // Comparing two halves of the picture or two runs measures content or weather, not noise; this compares the same
+        // surface at the same instant.
+        colour = vec3(source, filtered, clamp(abs(source - filtered) * 4.0, 0.0, 1.0));
     } else {
         colour = vec3(filtered);
     }
