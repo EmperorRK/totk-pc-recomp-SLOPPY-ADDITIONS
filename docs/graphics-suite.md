@@ -243,6 +243,19 @@ is the next step rather than this one.
 Being able to see it at all is new, and it is the instrument fix from two rounds ago that made it possible - the same shader code
 was written twice before and rendered nothing either time.
 
+**10D's indirect term, measured rather than eyeballed.** DEBUG=20 renders a checkerboard A/B: half the pixels receive the
+indirect term and half do not, so adjacent pixels of the same surface differ only by that term and the difference between them
+measures it directly, with no two-run comparison to be misled by weather.
+
+Measured on a flat ground band:
+
+    even-pixel mean 114.55    odd-pixel mean 114.46    contribution ~0.1 % of surface luminance
+
+So the term is real, correctly gated (zero unless hwrt_gi is on) and spatially sensible in its own view - and at its current
+strength it is not visible in the picture. That is the honest status: implemented, isolated, measured, and too weak to matter.
+Making it matter needs the hit shading this version does not have (sun N.L at the hit point, and the hit surface's albedo rather
+than the primary surface's), or a larger scale factor - but a larger scale with no hit information is just a brighter constant.
+
 ### Alpha-tested materials (Phase 10B)
 
 Foliage, grass, fences and hair are alpha-tested cards; before 10B the RT pass treated every triangle as opaque, so they
