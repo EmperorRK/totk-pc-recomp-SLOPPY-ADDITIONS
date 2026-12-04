@@ -231,7 +231,7 @@ static const CfgMeta metas[] = {
     {"HWRT_STRENGTH", "100", "0..150", LIVE},
     {"HWRT_SOFTNESS", "35", "0..100", LIVE},
     {"HWRT_DEBUG", "0", "0..10", LIVE},
-    {"HWRT_TEMPORAL", "1", "0|1", LIVE},   // 10C temporal accumulation
+    {"HWRT_TEMPORAL", "0", "0|1", LIVE},   // 10C temporal accumulation: opt-in until ghosting is verified
     {"RT_STATIC_CACHE", "1", "0|1", LIVE},
     {"RT_ALPHA_TEST", "1", "0|1", LIVE},   // Phase 10B: the alpha cutout itself (off = solid alpha-tested geometry)
     {"RT_ALPHA_CUT", "50", "0..100", LIVE},   // alpha below this percent is transparent to a ray

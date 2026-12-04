@@ -484,9 +484,10 @@
 # hwrt_softness = 35                 # 0 to 100 % sun penumbra softness (live)
 # hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both, 8=world BLAS heatmap,
 # Hardware RT temporal accumulation (10C): carries the ray-traced signal across frames instead of filtering
-# each frame on its own. On by default. 0 shows the raw per-frame signal: noisier, and useful for comparing
-# what the pass actually does. Live.
-# hwrt_temporal = 1
+# each frame on its own. OFF by default. It removes 40-98 % of the signal noise in the measured regions, but
+# ghosting under camera motion is not verified yet, so it is opt-in: compare it against the raw signal before
+# leaving it on. Live.
+# hwrt_temporal = 0
 #                                    # 9=alpha cutout vs solid in one frame: red = cutout, green = solid, blue = the difference, 10=motion vectors (live)
 # rt_alpha_test = 1                  # 1=rays pass through the transparent texels of alpha-tested geometry (foliage, grass, fences,
 #                                    # hair), so foliage casts cut-out shadows; 0=the old solid behaviour, for a same-run A/B (live)
