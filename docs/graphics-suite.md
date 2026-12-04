@@ -189,6 +189,17 @@ and time of day), halves of one frame (different parts of the scene), and the ra
 much smoothing is happening, not how badly history is aligned). None of them settles it. The remaining test is a person
 watching a pan, which is a legitimate instrument when it is the only one that answers the question.
 
+**Open fault, found and not yet fixed: the history is discarded every frame.** Both per-frame barriers that put the history
+images into GENERAL transition *from* VK_IMAGE_LAYOUT_UNDEFINED, which declares the previous contents irrelevant. A
+temporal filter cannot work if its accumulation is invalidated before it is read, and this is consistent with everything
+measured: 65 % of pixels "accept" their history, the reprojection is accurate to 0.05 px, and the pass still behaves like a
+spatial filter.
+
+Transitioning from GENERAL after the first frame is the obvious fix, and it was written and built - and it produces ten
+validation errors naming a layout mismatch on those exact images, so some other path disagrees about their layout. It was
+reverted rather than shipped. The next step is to make the layout uniform (create, transition and sample all in GENERAL) and
+re-apply, then re-measure the roughness ratio the counters were added for.
+
 **Still to build for 10C:** albedo demodulation, normal/class rejection, and roughness-aware GGX reflections with a
 screen-space hit path and a sky-cubemap miss. Then 10D (SHARC radiance cache, light extractor, RT GI, ReSTIR local
 shadows) and 10E (path-traced mode and its validation matrix).
