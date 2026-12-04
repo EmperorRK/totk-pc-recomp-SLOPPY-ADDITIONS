@@ -945,7 +945,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bi_cam}};
         rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_temporal, 0, 6, w_t);
         float tmp_pc[8] = {(float)H.hw, (float)H.hh, H.have_prev_cam ? 1.0f : 0.0f, (float)s.debug,
-                           0.05f, 0.5f, 1.0f, 1.0f};
+                           0.02f, 0.5f, 200.0f, 1.5f};   // alpha floor/max, variance scale, sigma multiplier
         vkCmdPushConstants(cb, H.l_temporal, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tmp_pc, tmp_pc);
         vkCmdDispatch(cb, (H.hw + 7u) / 8u, (H.hh + 7u) / 8u, 1);
         vk_prof_end(cb, &p_tmp, 1);
