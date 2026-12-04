@@ -77,21 +77,34 @@ void main() {
         if (abs(hist_depth - depth) / max(depth, 1e-3) > 0.10) accepted = false;
     }
 
-    float alpha = accepted ? clamp(pc.tuning.z / (hist.a + 1.0), pc.tuning.x, pc.tuning.y) : 1.0;
-    float filtered = accepted ? mix(hist.r, source, alpha) : source;
-    float frames = accepted ? min(hist.a + 1.0, 64.0) : 1.0;
-
-    // Keep the estimate inside the neighbourhood's range, so a stale value cannot drag it away.
-    float lo = source, hi = source;
+    // ---- spatial statistics of this frame's signal: the mean and the variance of the 3x3 neighbourhood.
+    // SVGF's weight comes from how noisy the pixel actually is, not from a fixed running average: a pixel whose
+    // neighbourhood disagrees wildly needs the history more, one in a clean flat area needs it less.
+    float m1 = 0.0, m2 = 0.0;
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++) {
             ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), ivec2(size) - 1);
             float s = textureLod(u_raw, (vec2(q) + 0.5) / size, 0.0).r;
-            lo = min(lo, s);
-            hi = max(hi, s);
+            m1 += s;
+            m2 += s * s;
         }
-    float span = (hi - lo) * pc.tuning.w;
-    filtered = clamp(filtered, lo - span, hi + span);
+    m1 /= 9.0;
+    m2 /= 9.0;
+    float var_cur = max(m2 - m1 * m1, 0.0);
+
+    // The history carries its own variance in g, so the estimate of "how noisy is this surface" is itself accumulated
+    // and does not jump frame to frame.
+    float var_hist = accepted ? hist.g : var_cur;
+    float var = 0.5 * var_hist + 0.5 * var_cur;
+
+    // More variance -> smaller alpha -> more history. tuning.z scales variance into the weight.
+    float alpha = accepted ? clamp(1.0 / (1.0 + var * pc.tuning.z), pc.tuning.x, pc.tuning.y) : 1.0;
+    float filtered = accepted ? mix(hist.r, source, alpha) : source;
+    float frames = accepted ? min(hist.a + 1.0, 64.0) : 1.0;
+
+    // Keep the estimate within the neighbourhood's plausible range: mean +/- span, where span grows with the noise.
+    float span = pc.tuning.w * sqrt(max(var, 1e-8));
+    filtered = clamp(filtered, m1 - span, m1 + span);
 
     int dbg = int(pc.viewport.w + 0.5);
     vec3 colour;
@@ -108,7 +121,7 @@ void main() {
         // surface at the same instant.
         colour = vec3(source, filtered, clamp(abs(source - filtered) * 4.0, 0.0, 1.0));
     } else {
-        colour = vec3(filtered);
+        colour = vec3(filtered, var, 0.0);   // g carries the variance into next frame's history
     }
 
     imageStore(u_out, p, vec4(colour, accepted ? frames : 0.0));
