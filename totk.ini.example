@@ -483,6 +483,10 @@
 # hwrt_strength = 100                # 0 to 150 % (live)
 # hwrt_softness = 35                 # 0 to 100 % sun penumbra softness (live)
 # hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both, 8=world BLAS heatmap,
+# Hardware RT temporal accumulation (10C): carries the ray-traced signal across frames instead of filtering
+# each frame on its own. On by default. 0 shows the raw per-frame signal: noisier, and useful for comparing
+# what the pass actually does. Live.
+# hwrt_temporal = 1
 #                                    # 9=alpha cutout vs solid in one frame: red = cutout, green = solid, blue = the difference, 10=motion vectors (live)
 # rt_alpha_test = 1                  # 1=rays pass through the transparent texels of alpha-tested geometry (foliage, grass, fences,
 #                                    # hair), so foliage casts cut-out shadows; 0=the old solid behaviour, for a same-run A/B (live)

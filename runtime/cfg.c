@@ -61,7 +61,7 @@ static const char *const known[] = { "REFRESH_CAP", "MENU_SPLIT",
     "GPL", "GPL_DRAW_BUILD", "GPU", "GPU_INDEX", "GPU_NAME", "GRASS_RANGE",
     "GTAO_DEBUG", "GTAO_QUALITY", "GTAO_RADIUS", "GTAO_STRENGTH",
     "GYRO_AUTO_BIAS", "GYRO_BIAS_PAD", "GYRO_BIAS_X", "GYRO_BIAS_Y", "GYRO_BIAS_Z", "GYRO_CALIBRATION", "HDR", "HDR_GAME_NITS", "HDR_HUE",
-    "HOST_CHECKPOINT", "HDR_PEAK_NITS", "HDR_UI_NITS", "HEAP_LAZY", "HIGHFPS_FIX", "HUD_WIDTH", "HWRT", "HWRT_DEBUG", "HWRT_SOFTNESS", "HWRT_STRENGTH", "INPUT", "INPUT_RECORD", "INPUT_SCRIPT", "KSPIN_US", "LANG", "LIB_PREBUILD",
+    "HOST_CHECKPOINT", "HDR_PEAK_NITS", "HDR_UI_NITS", "HEAP_LAZY", "HIGHFPS_FIX", "HUD_WIDTH", "HWRT", "HWRT_DEBUG", "HWRT_SOFTNESS", "HWRT_STRENGTH", "HWRT_TEMPORAL", "INPUT", "INPUT_RECORD", "INPUT_SCRIPT", "KSPIN_US", "LANG", "LIB_PREBUILD",
     "LIB_PREBUILD_KEEP", "LIB_PREBUILD_THREADS", "LIGHTNING_FIX", "LOCALE", "LOD_GUARD", "LOD_STEADY", "LSTICK_DEADZONE", "MAP_CLICK", "MEMORY", "MEMX", "MENU_LANG", "MENU_TEST", "MENU_FONT_FONTCONFIG",
     "MEM_RESERVE_MIB", "MENU_CURSOR", "MENU_CURSOR_LOG", "MENU_TEST_DIR", "MENU_TEST_SET", "MINIMAL_LAYOUT", "MIRROR_GAP", "MODS_DIR", "MODS_DISABLED", "MODS_NO_CODE", "MODS_ORDER", "MODS_REBUILD", "MODS_WITHOUT_CODE", "MOD_LAYOUT", "MOTION", "MOUSE_AIM_SCALE", "MOUSE_MODE", "MOUSE_DIRECT_PATCH", "MOUSE_SENS", "MOVIE_ASPECT", "MOVIE_HOST", "MOVIE_PACE", "MSAA", "MSAA_DEBUG", "MSAA_SHADING",
     "MVOBJ_ALL", "MVOBJ_BANKS", "MVOBJ_EQUAL", "MVOBJ_EXACT", "MVOBJ_EXEC", "MVOBJ_NOC4", "MVOBJ_ONLY", "MVOBJ_TIMES", "MVPREV_CHECK", "MVPREV_GROW", "MVPREV_SKIP", "MVPREV_TRUST", "MV_CHECK",
@@ -115,7 +115,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHADOW_SCALE", "display"}, {"SHADOW_RANGE", "display"}, {"GRASS_RANGE", "display"}, {"CONTACT_SHADOWS", "display"},
     {"GTAO_QUALITY", "display"}, {"GTAO_STRENGTH", "display"}, {"GTAO_RADIUS", "display"}, {"GTAO_DEBUG", "display"},
     {"SSR_QUALITY", "display"}, {"SSR_STRENGTH", "display"}, {"SSGI_QUALITY", "display"}, {"SSGI_BOUNCE", "display"}, {"SSRT_DEBUG", "display"},
-    {"HWRT", "display"}, {"HWRT_STRENGTH", "display"}, {"HWRT_SOFTNESS", "display"}, {"HWRT_DEBUG", "display"}, {"RT_STATIC_CACHE", "display"},
+    {"HWRT", "display"}, {"HWRT_STRENGTH", "display"}, {"HWRT_TEMPORAL", "display"}, {"HWRT_SOFTNESS", "display"}, {"HWRT_DEBUG", "display"}, {"RT_STATIC_CACHE", "display"},
     {"RT_ALPHA_TEST", "display"}, {"RT_ALPHA_CUT", "display"}, {"RT_MV", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"}, {"MODS_ORDER", "mods"}, {"MODS_DISABLED", "mods"}, {"MODS_NO_CODE", "mods"}, {"MODS_REBUILD", "mods"}, {"MODS_WITHOUT_CODE", "mods"},
@@ -231,6 +231,7 @@ static const CfgMeta metas[] = {
     {"HWRT_STRENGTH", "100", "0..150", LIVE},
     {"HWRT_SOFTNESS", "35", "0..100", LIVE},
     {"HWRT_DEBUG", "0", "0..10", LIVE},
+    {"HWRT_TEMPORAL", "1", "0|1", LIVE},   // 10C temporal accumulation
     {"RT_STATIC_CACHE", "1", "0|1", LIVE},
     {"RT_ALPHA_TEST", "1", "0|1", LIVE},   // Phase 10B: the alpha cutout itself (off = solid alpha-tested geometry)
     {"RT_ALPHA_CUT", "50", "0..100", LIVE},   // alpha below this percent is transparent to a ray
