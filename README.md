@@ -33,6 +33,14 @@ release yet**, so it is for building from the branch or installing with a setup 
 
 Both carry the same features and both are playable. This README describes them together and says where they differ.
 
+**The branches on this repository are exactly these three**, so a link to any other is out of date:
+
+| Branch | What it is |
+|---|---|
+| `main` | the 1.2 line, and the default branch |
+| `0.5.2` | the 1.3 line |
+| `rt-1.2` | a work branch: `main` plus an in-progress hardware-ray-tracing fix. Not a release; expect it to change or disappear. |
+
 ## Status
 
 **Stable:** the port and the base features in *From upstream* below. **Playable but experimental:** this fork's graphics
