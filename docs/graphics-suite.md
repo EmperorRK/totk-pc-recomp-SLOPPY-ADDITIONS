@@ -259,8 +259,12 @@ a sky hit returning full ambient. The isolated view changes accordingly - bright
 they land on surfaces facing away from the sun.
 
 The checkerboard A/B barely moves: **+0.05 grey levels**, against +0.09 before. So the shading made the term more correct without
-making it more visible, and that is the honest result. Closing the gap needs either a calibrated scale factor (the current 0.10 is
-arbitrary and has no reference), hit albedo, or shadowing at the hit point - none of which a bigger constant can substitute for.
+making it more visible, and that is the honest result. **Scaling it up does not work, and the reason is structural.** Raising the scale from 0.10 to 7.5 lifted the measured contribution
+from 0.04 % to about 1 %, and the picture washed out: the whole scene brightened and its contrast disappeared. Outdoors most cosine
+rays reach open sky, so this probe is high almost everywhere and contributes a near-constant ambient lift rather than
+direction-dependent bounce light - turning it up brightens everything instead of lifting shadows. A real one-bounce term needs the
+light actually arriving from each direction (hit albedo, shadowing at the hit, and the sky's radiance rather than a binary
+sky-or-not), which is a different computation rather than a bigger multiplier.
 
 ### Alpha-tested materials (Phase 10B)
 

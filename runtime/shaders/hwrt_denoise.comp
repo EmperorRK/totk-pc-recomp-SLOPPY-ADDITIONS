@@ -178,6 +178,10 @@ void main() {
         float gi = texelFetch(u_raw, hc, 0).b;   // the probe, sampled where this pixel maps
         if (gi > 0.001) {
             vec3 alb_gi = pc.flags.y > 0.5 ? clamp(texelFetch(u_albedo, px, 0).rgb, vec3(0.05), vec3(0.95)) : vec3(0.5);
+            // 0.10, and NOT higher: at 7.5 the checkerboard A/B measured ~1 % of surface luminance and the picture washed out - the
+            // whole scene lifted and its contrast gone. The reason is structural rather than a bad number: outdoors most cosine rays
+            // reach the sky, so this probe is high almost everywhere and contributes a near-constant ambient lift instead of
+            // direction-dependent bounce light. Raising the scale therefore brightens everything rather than lifting shadows.
             gi_col = alb_gi * gi * (strength * 0.10);
             // DEBUG=20 is a checkerboard A/B: half the pixels get the term, half do not. Adjacent pixels of the same surface
             // differ only by this term, so the difference between even and odd pixels measures its contribution directly - the
