@@ -49,6 +49,14 @@ void main() {
     ivec2 flim = ivec2(W - 1, H - 1);
     ivec2 hc = clamp(px / 2, ivec2(0), hlim);
 
+    // DEBUG=4 passes the signal through unchanged, so the temporal pass can put both of its values in one pixel
+    // (R raw, G accumulated) and the comparison is exact - same surface, same instant, no two-run weather difference.
+    if (dbg == 4) {
+        vec3 sig = texelFetch(u_raw, hc, 0).rgb;
+        imageStore(u_scene, px, vec4(dbg_linear(sig.r), dbg_linear(sig.g), dbg_linear(sig.b), 1.0));
+        return;
+    }
+
     float inv_dz = 1.0 / (z0 * 0.022 + 0.035);
     vec2 acc = vec2(0.0);
     float wsum = 0.0;
