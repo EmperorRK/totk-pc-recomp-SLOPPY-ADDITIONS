@@ -64,9 +64,11 @@ foreach ($f in $files) {
     }
 }
 
+$changed = 0
 foreach ($f in $files) {
     $target = Join-Path $kit $f.Rel
     if ($f.Skip) { Write-Host "$($f.Rel): already $(if ($Restore) { 'original' } else { 'patched' })"; continue }
+    $changed++
     if ($Restore) {
         Copy-Item -LiteralPath "$target.orig" -Destination $target -Force
         Write-Host "$($f.Rel): original restored"
@@ -80,10 +82,16 @@ foreach ($f in $files) {
     }
 }
 
-# The plugin's last verdict and the "last rebuild failed" marker: without them the next start rebuilds
-foreach ($c in 'plugins.status', 'rebuild.skip') {
-    $p = Join-Path $Game "build-cache\$c"
-    if (Test-Path $p) { Remove-Item -LiteralPath $p; Write-Host "Cleared build-cache\$c" }
+# The plugin's last verdict and the "last rebuild failed" marker: without them the next start rebuilds. Only when a build
+# file was actually written: an install that is already in the wanted state keeps its verdict, so a run that changes
+# nothing cannot leave a working mod refused until the next rebuild.
+if ($changed -gt 0) {
+    foreach ($c in 'plugins.status', 'rebuild.skip') {
+        $p = Join-Path $Game "build-cache\$c"
+        if (Test-Path $p) { Remove-Item -LiteralPath $p; Write-Host "Cleared build-cache\$c" }
+    }
+} else {
+    Write-Host "Nothing was written, so build-cache\plugins.status was left alone: the last rebuild's verdict still stands."
 }
 
 Write-Host ""

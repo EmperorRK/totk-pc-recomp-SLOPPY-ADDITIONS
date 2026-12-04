@@ -123,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File .\2-Patch-Recomp.ps1 -Game "D:\Games\To
 ```
 
 It replaces `build-kit\runtime\plugin_init.c` and `build-kit\tools\exefs_plugins.py` (the originals are kept as
-`.orig`) and deletes `build-cache\plugins.status` and `build-cache\rebuild.skip` so the next start rebuilds.
+`.orig`) and, **only when it actually wrote one**, deletes `build-cache\plugins.status` and `build-cache\rebuild.skip` so the next start rebuilds. Run on an install that is already in the wanted state, it writes nothing and leaves the last verdict alone, so a no-op run cannot disable a working mod.
 
 ### 4. Set the game to 1080p for the first run
 
