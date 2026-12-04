@@ -726,6 +726,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             double h = 100.0 * (double)prev_stats[13] / n;
             double d = 100.0 * (double)prev_stats[14] / n;
             double ni = 100.0 * (double)prev_stats[15] / n;
+            double mean_px = prev_stats[12] ? ((double)prev_stats[11] / 16.0) / (double)prev_stats[12] : 0.0;
             double rows_diff = 0.0;
             if (cam) for (int k = 0; k < 12; k++) {
                 double dv = fabs((double)H.prev_rows[k] - (double)cam->view[k]);
@@ -744,7 +745,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             }
             rt_log("vk_hwrt: 10C cam: max |prev_rows - view| = %.6f, prev px/py %.4f/%.4f, cur %.4f/%.4f",
                    rows_diff, (double)H.prev_px, (double)H.prev_py, (double)j->pc[0], (double)j->pc[1]);
-            rt_log("vk_hwrt: 10C temporal: reprojectable %.1f%%, had history %.1f%%, passed depth %.1f%%, near-identity %.1f%% of %u px", u, h, d, ni, H.hw * H.hh);
+            rt_log("vk_hwrt: 10C temporal: reprojectable %.1f%%, had history %.1f%%, passed depth %.1f%%, subpixel %.1f%%, mean displacement %.2f px of %u px", u, h, d, ni, mean_px, H.hw * H.hh);
         }
     }
 
