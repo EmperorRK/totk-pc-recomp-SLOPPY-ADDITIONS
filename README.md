@@ -44,7 +44,8 @@ Full detail, every setting and the caveats: **[docs/graphics-suite.md](docs/grap
 
 **[ZGW](tools/zgw)** — the large ZGW mod runs on the port through a converter in this repo: it merges TKMM's export,
 drops the Switch-only plugins, and patches the port's two build files so ZGW's own code plugin is accepted.
-Tested on game **1.2.1** (103 hooks) and **1.4.3** (142 hooks).
+Tested on game **1.2.1** (103 hooks) and **1.4.3** (142 hooks). **Pre-0.5.2 builds only** - the patch replaces two build files
+that 0.5.2 changed.
 
 - Tools and instructions: **[tools/zgw/README.md](tools/zgw/README.md)**
 - What the port change does: **[docs/zgw.md](docs/zgw.md)**

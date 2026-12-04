@@ -14,11 +14,13 @@
 # Everything is plain PowerShell 5.1 so ZGW-GUI.cmd can run it with Windows PowerShell.
 
 $script:ZgwTitleId = '0100F2C0115B6000'
+# TotK Recomp 0.5.2 and newer are NOT supported: 0.5.2 changed the two build files this patch replaces, so ZGW support covers the 0.5.1 line only (stock 0.5.1+889da4e7 and the SLOPPY ADDITIONS 1.x-custom builds made from it).
+#
 # The TotK Recomp releases this tool patches: stock 0.5.1, and the SLOPPY ADDITIONS fork (0.5.1 plus its own patches,
 # whose release string is 1.2-custom+<commit>). Both ship the same two build files, so both are patched the same way.
 $script:ZgwSupportedRelease = '0.5.1+889da4e7'
 $script:ZgwSupportedPattern = '^\d+(\.\d+)+-custom(\+[0-9A-Fa-f]{7,})?$'
-$script:ZgwSupportedText = '0.5.1+889da4e7, or any SLOPPY ADDITIONS build (...-custom+...)'
+$script:ZgwSupportedText = '0.5.1+889da4e7, or any SLOPPY ADDITIONS 1.x-custom build'
 $script:ZgwDefaultName = 'ZGW'
 # ZGW ships one material shader file per game version: ...Product.110... for 1.2.1, ...Product.140... for 1.4.3. The probe
 # matches the shape, so it finds whichever product number the export carries.
@@ -663,7 +665,7 @@ function Test-ZgwGameFolder {
     }
 
     if ($result.Version -and -not $result.VersionSupported) {
-        $result.Warnings.Add('This tool knows TotK Recomp ' + $script:ZgwSupportedText + '; this install is ' + $result.Version + '. The mod folder can still be built, but the build-file patch is made for ' + $script:ZgwSupportedRelease + ' only.')
+        $result.Warnings.Add('This tool knows TotK Recomp ' + $script:ZgwSupportedText + '; this install is ' + $result.Version + '. The mod folder can still be built, but the build-file patch is made for the 0.5.1 line only - TotK Recomp 0.5.2 and newer are not supported.')
     }
 
     $result.Ok = ($result.Blocking.Count -eq 0)
@@ -744,7 +746,7 @@ function Test-ZgwPatchState {
             $reason = 'TotK Recomp''s build files are missing (build-kit\runtime\plugin_init.c or build-kit\tools\exefs_plugins.py). Reinstall TotK Recomp first.'
         }
         'Unsupported' {
-            $reason = 'These build files are not the original TotK Recomp ' + $script:ZgwSupportedText + ' files and not this patch''s files, so the patch was not applied. See the README (After a TotK Recomp update).'
+            $reason = 'These build files are not the original TotK Recomp ' + $script:ZgwSupportedText + ' files and not this patch''s files, so the patch was not applied. On TotK Recomp 0.5.2 or newer that is expected: 0.5.2 changed these files, and ZGW support covers the 0.5.1 line only. See the README (After a TotK Recomp update).'
         }
         'Mixed' {
             $reason = 'Only some of TotK Recomp''s build files are patched. Run the patch again, or reinstall TotK Recomp.'

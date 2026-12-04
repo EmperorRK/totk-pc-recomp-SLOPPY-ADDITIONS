@@ -1,5 +1,9 @@
 # ZGW on TotK Recomp
 
+> [!IMPORTANT]
+> **0.5.2 and newer are not supported.** ZGW support patches two of the port's build files, and 0.5.2 changed both. It works
+> on the **0.5.1 line only**: stock `0.5.1+889da4e7` and the SLOPPY ADDITIONS `1.x-custom` builds made from it, with game
+> updates 1.2.1 and 1.4.3. On 0.5.2 or newer the patch refuses and changes nothing.
 ZGW is the large Tears of the Kingdom mod (outfits, models, UI, gameplay features). The port refuses it in two places,
 and this fork carries the change that fixes the second one. The tools that do the first live in
 [`tools/zgw`](../tools/zgw/README.md).

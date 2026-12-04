@@ -7,8 +7,12 @@
 # .orig next to them, and clears the two cache files that would stop the rebuild. -Restore puts the original files back.
 # Nothing else in the game folder is changed.
 #
-# Supported releases: stock 0.5.1+889da4e7, and the SLOPPY ADDITIONS fork (1.2-custom+<commit>). Both carry the same two
-# build files, so the same patch applies. The files are recognised in three states:
+# Supported releases: stock 0.5.1+889da4e7, and the SLOPPY ADDITIONS fork (1.x-custom+<commit>). Both carry the same two
+# build files, so the same patch applies.
+#
+# ToTK Recomp 0.5.2 and newer are NOT supported: 0.5.2 changed the two build files this patch replaces, so ZGW support covers the 0.5.1 line only (stock 0.5.1+889da4e7 and the SLOPPY ADDITIONS 1.x-custom builds made from it).
+#
+# The files are recognised in three states:
 #   Orig  the untouched release file            -> backed up as .orig, then patched
 #   Old   the file an earlier version of this tool wrote (1.2.1-era ZGW support) -> upgraded in place
 #   New   the file this tool writes             -> nothing to do
@@ -53,7 +57,7 @@ foreach ($f in $files) {
     } else {
         if ($h -eq $f.New) { $f.Skip = $true; continue }
         if ($h -ne $f.Orig -and $h -ne $f.Old) {
-            Write-Host "$($f.Rel) is neither the original $Release file nor the file the previous version of this tool wrote. Nothing was changed."
+            Write-Host "$($f.Rel) is neither the original $Release file nor the file this tool writes. If this install is 0.5.2 or newer, that is why: 0.5.2 changed these build files, and ZGW support covers the 0.5.1 line only. Nothing was changed."
             exit 1
         }
         if ((Hash (Join-Path $here "patch\$($f.Rel)")) -ne $f.New) { Write-Host "The patch copy of $($f.Rel) is damaged. Nothing was changed."; exit 1 }
