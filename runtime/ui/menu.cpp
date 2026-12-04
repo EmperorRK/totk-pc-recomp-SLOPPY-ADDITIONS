@@ -1,3 +1,4 @@
+
 // The in-game menu core: Dear ImGui state, the event queue the window adapter fills, gamepad navigation, the Vulkan back
 // end on our device and the menu's pages. Free of any window system (menu.h). ImGui runs on the present path only,
 // under gfx_present.c's present lock; the event functions only queue.
@@ -417,7 +418,7 @@ extern "C" void menu_vk_release(void) {
 // The tab bar scrolls when the tabs do not fit, so the settings tabs come before the content ones: with thirteen tabs a
 // 1920 wide window already scrolls, and Advanced is the one that must not be hidden behind the arrow.
 enum { TAB_SCREEN, TAB_LIGHTING, TAB_AA, TAB_COLOR, TAB_CAMERA, TAB_FREECAM, TAB_CONTROLS, TAB_SOUND,
-       TAB_GENERAL, TAB_ADVANCED, TAB_AMIIBO, TAB_MODS, TAB_CHEATS, TAB_COUNT };
+       TAB_GENERAL, TAB_ADVANCED, TAB_AMIIBO, TAB_MODS, TAB_CHEATS, TAB_QOL, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -1830,10 +1831,18 @@ static void tab_advanced(float scale) {
     }
 }
 
+// ---- Quality of life: tweaks that change how the game plays rather than how it looks. Each is a code patch set from the
+// version's patch table, so a switch costs one byte load at its site and takes effect at once (no restart, no memory
+// write of ours). The page grows as the others land: shield surfing and Descend go here too.
+static void tab_qol(float scale) {
+    (void)scale;
+    opt_toggle("TOTK_ULTRAHAND_PARTS", UI_MENU_QOL_ULTRAHAND, UI_MENU_QOL_ULTRAHAND_DESC);
+}
+
 static const UiTextId kTabNames[TAB_COUNT] = {
     UI_MENU_TAB_SCREEN,   UI_MENU_TAB_LIGHTING, UI_MENU_TAB_AA,      UI_MENU_TAB_COLOR,   UI_MENU_TAB_CAMERA,
     UI_MENU_TAB_FREECAM,  UI_MENU_TAB_CONTROLS, UI_MENU_TAB_SOUND,   UI_MENU_TAB_GENERAL, UI_MENU_TAB_ADVANCED,
-    UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS};
+    UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS, UI_MENU_TAB_QOL};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
@@ -2088,6 +2097,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
             restart_confirm();
             break;
         case TAB_ADVANCED: tab_advanced(scale); break;
+        case TAB_QOL: tab_qol(scale); break;
         }
     }
     opt_reserve_right(0.0f);   // the rail is this window's, not the page's; nothing else keeps that column free

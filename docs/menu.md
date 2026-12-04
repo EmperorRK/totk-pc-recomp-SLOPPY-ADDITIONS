@@ -171,3 +171,15 @@ The split above was made because three tabs carried most of the rows and two car
   new one costs twelve entries.
 - **The tab bar scrolls at 1920 wide.** The last three tabs sit behind the arrow. Shorter labels (`AA`, `Freecam`) or a
   filter box would both help; search would help more than either.
+
+## Quality of life
+
+Tweaks that change how the game plays rather than how it looks. Each is a code patch set from the version's patch table,
+so a switch costs one byte load at its site and takes effect at once - no restart, no memory write of ours, and the game's
+own instruction runs again the moment the switch goes off.
+
+| row | what it does |
+|---|---|
+| Ultrahand part limit | raises Ultrahand's cap from 21 parts to 128. The cap is enforced by five separate gates in the game (attach gate, bond-list cap, safety valve, bind-point reject, overflow walk), all patched together; measured sites are in `recomp/patches-v121.txt`. Off is vanilla. A build past roughly 40 parts is untested |
+
+Shield surfing and Descend will live here too, as they are built.

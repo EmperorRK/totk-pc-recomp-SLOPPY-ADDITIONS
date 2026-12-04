@@ -752,6 +752,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR only enlarges)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Quality of life",
+    [UI_MENU_QOL_ULTRAHAND] = "Ultrahand part limit",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Lets Ultrahand hold 128 parts instead of 21. Off is vanilla; builds past ~40 are untested.",
     [UI_MENU_CHEATS_NONE] = "No cheats for this game version. A mod's cheats are an Atmosphere cheat file in its "
                             "cheats folder, named after the game's build: mods\\<mod>\\cheats\\%s. Restart the game to "
                             "read them. For cheats that change the game's code, the game rebuilds itself at start (a "
@@ -1464,6 +1467,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "билинейное",
     [UI_MENU_OV_SCALE_DOWN] = "билинейное (FSR только увеличивает)",
     [UI_MENU_TAB_CHEATS] = "Читы",
+    [UI_MENU_TAB_QOL] = "Удобства",
+    [UI_MENU_QOL_ULTRAHAND] = "Предел деталей Ультрахенда",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ультрахенд держит 128 деталей вместо 21. Выкл. — как в игре; сборки больше ~40 не проверялись.",
     [UI_MENU_CHEATS_NONE] = "Для этой версии игры читов нет. Читы мода — это файл читов Atmosphere в его папке cheats "
                             "с именем по сборке игры: mods\\<мод>\\cheats\\%s. Перезапустите игру, чтобы они "
                             "прочитались. Для читов, меняющих код игры, игра пересоберётся сама при запуске (несколько "
@@ -2208,6 +2214,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS] = "Nitidez do FSR",
     [UI_MENU_FSR_SHARPNESS_DESC] = "Aumento de nitidez da cena 3D após o AMD FSR 3.1 ou FSR 4; 0 desliga.",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Qualidade de vida",
+    [UI_MENU_QOL_ULTRAHAND] = "Limite de peças do Ultrahand",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "O Ultrahand segura 128 peças em vez de 21. Desligado é o original; acima de ~40 não foi testado.",
     [UI_MENU_CHEATS_NONE] = "Nenhum cheat para esta versão do jogo. Os cheats de um mod são um arquivo de cheats do "
                             "Atmosphere na pasta cheats dele, com o nome da build do jogo: mods\\<mod>\\cheats\\%s. "
                             "Reinicie o jogo para lê-los. Para cheats que alteram o código do jogo, o jogo se recompila "
@@ -3024,6 +3033,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS] = "FSR 锐度",
     [UI_MENU_FSR_SHARPNESS_DESC] = "AMD FSR 3.1 或 FSR 4 之后 3D 场景的锐化强度；0 为关闭。",
     [UI_MENU_TAB_CHEATS] = "金手指",
+    [UI_MENU_TAB_QOL] = "便利性",
+    [UI_MENU_QOL_ULTRAHAND] = "究极手部件上限",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "究极手可连接 128 个部件，而不是 21 个。关闭为原版；超过约 40 个未测试。",
     [UI_MENU_CHEATS_NONE] = "此游戏版本没有金手指。模组的金手指是它的 cheats 文件夹中以游戏构建命名的 Atmosphere "
                             "金手指文件：mods\\<模组>\\cheats\\%s。重启游戏后才会读取。对于修改游戏代码的金手指，"
                             "游戏会在启动时自行重新构建（几分钟）。",
@@ -3961,6 +3973,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR vergrößert nur)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Komfort",
+    [UI_MENU_QOL_ULTRAHAND] = "Ultrahand-Bauteillimit",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand hält 128 Teile statt 21. Aus ist das Original; über ~40 ist ungetestet.",
     [UI_MENU_CHEATS_NONE] = "Keine Cheats für diese Spielversion. Die Cheats eines Mods sind eine "
                             "Atmosphère-Cheatdatei in seinem cheats-Ordner, benannt nach dem Build des Spiels: "
                             "mods\\<mod>\\cheats\\%s. Starte das Spiel neu, um sie zu lesen. Für Cheats, die den "
@@ -4917,6 +4932,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinéaire",
     [UI_MENU_OV_SCALE_DOWN] = "bilinéaire (FSR ne fait qu'agrandir)",
     [UI_MENU_TAB_CHEATS] = "Triches",
+    [UI_MENU_TAB_QOL] = "Confort",
+    [UI_MENU_QOL_ULTRAHAND] = "Limite de pièces Ultrahand",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "L'Ultrahand tient 128 pièces au lieu de 21. Désactivé = d'origine ; au-delà de ~40 non testé.",
     [UI_MENU_CHEATS_NONE] = "Aucun code de triche pour cette version du jeu. Les codes d'un mod sont un fichier de "
                             "triche Atmosphère dans son dossier cheats, nommé d'après le build du jeu : "
                             "mods\\<mod>\\cheats\\%s. Redémarrez le jeu pour les lire. Pour les codes qui modifient "
@@ -5858,6 +5876,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilineal",
     [UI_MENU_OV_SCALE_DOWN] = "bilineal (FSR solo amplía)",
     [UI_MENU_TAB_CHEATS] = "Trucos",
+    [UI_MENU_TAB_QOL] = "Calidad de vida",
+    [UI_MENU_QOL_ULTRAHAND] = "Límite de piezas de Ultrahand",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "El Ultrahand sujeta 128 piezas en vez de 21. Desactivado es el original; más de ~40 sin probar.",
     [UI_MENU_CHEATS_NONE] = "No hay trucos para esta versión del juego. Los trucos de un mod son un archivo de trucos "
                             "de Atmosphère en su carpeta cheats, con el nombre de la build del juego: "
                             "mods\\<mod>\\cheats\\%s. Reinicia el juego para leerlos. Para los trucos que cambian el "
@@ -6801,6 +6822,9 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilineare",
     [UI_MENU_OV_SCALE_DOWN] = "bilineare (FSR solo ingrandisce)",
     [UI_MENU_TAB_CHEATS] = "Trucchi",
+    [UI_MENU_TAB_QOL] = "Qualità della vita",
+    [UI_MENU_QOL_ULTRAHAND] = "Limite parti Ultrahand",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "L'Ultrahand tiene 128 parti invece di 21. Disattivato è l'originale; oltre ~40 non testato.",
     [UI_MENU_CHEATS_NONE] = "Nessun trucco per questa versione del gioco. I trucchi di una mod sono un file di "
                             "trucchi Atmosphère nella sua cartella cheats, con il nome della build del gioco: "
                             "mods\\<mod>\\cheats\\%s. Riavvia il gioco per leggerli. Per i trucchi che cambiano il "
@@ -7725,6 +7749,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilineair",
     [UI_MENU_OV_SCALE_DOWN] = "bilineair (FSR vergroot alleen)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Gebruiksgemak",
+    [UI_MENU_QOL_ULTRAHAND] = "Ultrahand-onderdelenlimiet",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand houdt 128 onderdelen vast in plaats van 21. Uit is het origineel; boven ~40 ongetest.",
     [UI_MENU_CHEATS_NONE] = "Geen cheats voor deze spelversie. De cheats van een mod zijn een Atmosphère-cheatbestand "
                             "in zijn cheats-map, genoemd naar de build van het spel: mods\\<mod>\\cheats\\%s. Start "
                             "het spel opnieuw om ze te lezen. Voor cheats die de spelcode wijzigen, bouwt het spel "
@@ -8523,6 +8550,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "バイリニア",
     [UI_MENU_OV_SCALE_DOWN] = "バイリニア (FSR は拡大のみ)",
     [UI_MENU_TAB_CHEATS] = "チート",
+    [UI_MENU_TAB_QOL] = "快適性",
+    [UI_MENU_QOL_ULTRAHAND] = "ウルトラハンドのパーツ上限",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "ウルトラハンドで 21 個ではなく 128 個まで接続できます。オフで元の動作。約 40 個超は未検証。",
     [UI_MENU_CHEATS_NONE] = "このゲームバージョン用のチートはありません。Mod のチートは、その cheats フォルダーにある、ゲームのビルド名を付けた Atmosphère のチートファイルです: "
                             "mods\\<mod>\\cheats\\%s。読み込むにはゲームを再起動してください。ゲームコードを変えるチートの場合、ゲームは起動時に自分を再ビルドします (数分)。",
     [UI_MENU_CHEATS_MOD] = "%s: チート %d 個",
@@ -9304,6 +9334,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "바이리니어",
     [UI_MENU_OV_SCALE_DOWN] = "바이리니어 (FSR은 확대 전용)",
     [UI_MENU_TAB_CHEATS] = "치트",
+    [UI_MENU_TAB_QOL] = "편의성",
+    [UI_MENU_QOL_ULTRAHAND] = "울트라핸드 부품 한도",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "울트라핸드로 21개 대신 128개까지 붙일 수 있습니다. 끄면 원래대로. 약 40개 초과는 미검증.",
     [UI_MENU_CHEATS_NONE] = "이 게임 버전용 치트가 없습니다. 모드의 치트는 그 cheats 폴더에 있는, 게임 빌드 이름을 붙인 Atmosphère 치트 파일입니다: "
                             "mods\\<mod>\\cheats\\%s. 불러오려면 게임을 재시작하세요. 게임 코드를 바꾸는 치트라면 게임이 시작 시 스스로를 다시 빌드합니다(몇 분).",
     [UI_MENU_CHEATS_MOD] = "%s: 치트 %d개",
@@ -9953,6 +9986,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR only enlarges)",
     [UI_MENU_TAB_CHEATS] = "Cheat",
+    [UI_MENU_TAB_QOL] = "Tiện lợi",
+    [UI_MENU_QOL_ULTRAHAND] = "Giới hạn bộ phận Ultrahand",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand giữ 128 bộ phận thay vì 21. Tắt là nguyên bản; trên ~40 chưa được kiểm chứng.",
     [UI_MENU_CHEATS_NONE] = "Không có cheat cho phiên bản game này. Cheat của mod là tệp cheat Atmosphere trong thư mục "
                             "cheats của nó, đặt theo bản dựng của game: mods\\<mod>\\cheats\\%s. Hãy khởi động lại game để "
                             "đọc chúng. Với cheat thay đổi mã game, game tự dựng lại khi khởi động (vài phút).",
