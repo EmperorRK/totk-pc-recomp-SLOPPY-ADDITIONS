@@ -81,10 +81,9 @@ void main() {
                           dot(cam.prev_rows[2].xyz, world) + cam.prev_rows[2].w);
     bool in_front = prev_view.z < -1e-4;
     float w_clip = -prev_view.z;
-    // Measured: with this reconstruction replaced by 
-dc (sample the same pixel) the depth test passes 43.6 % instead of
-    // 3.3 %, and with both this and the motion term removed it would pass nearly all - so both the reconstruction and the
-    // motion term displace the sample. This line is the real thing; the diagnosis is in the commit message.
+    // Measured: sampling the same pixel instead of reprojecting passes the depth test 43.6 % of the time
+    // instead of 3.3 %, so the camera reconstruction displaces the sample. Removing the motion term as
+    // well passes almost all of it, so that term displaces it too - two faults, and they are additive.
     vec2 prev_ndc = in_front ? vec2(cam.proj.x * prev_view.x / w_clip, cam.proj.y * prev_view.y / w_clip) : vec2(0.0);
 
     // ---- object half: the motion buffer carries kinematics only
