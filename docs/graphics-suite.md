@@ -314,6 +314,17 @@ ground in a daylight frame and +56.6 % on a shaded road here at dusk. The consta
 part of the probe by the sky's own radiance is the fix, and until then the scale is a choice recorded with its frame.
 
 
+### Shadow reach is a setting now (2026-12-04)
+
+The primary shadow ray was allowed a fixed 120 m along the sun direction. At a low sun that lets anything thin and far -
+masts, fences, banner poles, ruins the game's own shadow map never shades - rule long parallel bars across the whole field,
+which reads as an artefact next to the rest of the art even though every bar is geometrically correct. `hwrt_shadow_dist`
+(20..150 m, default **60**, live) sets the reach: 60 m keeps every nearby caster and drops the distant ones. The GI hit
+shadow uses the same figure.
+
+The trade is explicit: a tall ruin 80 m away stops shading the field. Set it back to 120-150 for physically-correct shadow
+reach at a low sun, or lower it (30-40) for a look closer to the game's own shadow map.
+
 ### RTAO read open ground as fully occluded (found and fixed 2026-12-04)
 
 Reported from play as "ray tracing is buggy": with `hwrt = both`, the near field went black at dusk while the distance stayed
