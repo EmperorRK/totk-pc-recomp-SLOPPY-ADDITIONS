@@ -230,7 +230,7 @@ static const CfgMeta metas[] = {
     {"HWRT", "off", "off|rtao|shadows|both", RESTART},
     {"HWRT_STRENGTH", "100", "0..150", LIVE},
     {"HWRT_SOFTNESS", "35", "0..100", LIVE},
-    {"HWRT_DEBUG", "0", "0..10", LIVE},
+    {"HWRT_DEBUG", "0", "0..20", LIVE},   // 12..17 are the temporal/GI diagnostics; a 0..10 range silently ate them
     {"HWRT_TEMPORAL", "0", "0|1", LIVE},   // 10C temporal accumulation: opt-in until ghosting is verified
     {"RT_STATIC_CACHE", "1", "0|1", LIVE},
     {"RT_ALPHA_TEST", "1", "0|1", LIVE},   // Phase 10B: the alpha cutout itself (off = solid alpha-tested geometry)

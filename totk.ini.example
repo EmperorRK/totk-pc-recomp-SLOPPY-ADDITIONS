@@ -482,7 +482,8 @@
 # hwrt = off                         # off, rtao, shadows, both (requires restart; zero overhead when off)
 # hwrt_strength = 100                # 0 to 150 % (live)
 # hwrt_softness = 35                 # 0 to 100 % sun penumbra softness (live)
-# hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both, 8=world BLAS heatmap,
+# hwrt_debug = 0                     # 0=composite, 1=sun, 2=AO, 3=both, 8=BLAS heatmap, 9=cutout,
+#                                    # 12..16 = temporal diagnostics, 17 = GI escape (0..20)
 # Hardware RT temporal accumulation (10C): carries the ray-traced signal across frames instead of filtering
 # each frame on its own. OFF by default. It removes 40-98 % of the signal noise in the measured regions, but
 # ghosting under camera motion is not verified yet, so it is opt-in: compare it against the raw signal before
