@@ -331,6 +331,23 @@ SPIR-V), so the SPIR-V scan is the primary signal; the colour state is still rea
 registered material slots, captured alpha triangles and the trace's candidates/tested/cut, so a future port that does
 use the NVN state shows it instead of silently relying on the shader scan.
 
+### Rules for instrumenting the RT passes
+
+Learned the expensive way; follow them before adding a feature, not after.
+
+- **Build a flat-grey view first.** hwrt_debug = 18 writes 0.5 at the top of the denoise pass and returns. If the screen is not
+  uniform grey, the debug path is broken and every other measurement is meaningless. A dozen rounds were spent reading a view that
+  was not the one being written.
+- **A new view must be registered everywhere that dispatches on dbg** - trace, temporal and denoise - and its number must be
+  inside the declared range *and* under the hard clamp in k_hwrt.c. That clamp once turned every diagnostic above 10 into view
+  10, which renders a real picture of a different thing: a plausible wrong answer is worse than no answer.
+- **Two runs are never comparable.** The same configuration twice differs on ~50 % of pixels, because time of day, weather and
+  NPCs move. Compare only within one frame: both values in different channels of one pixel, or a checkerboard that alternates the
+  effect (hwrt_debug = 20), so adjacent pixels cancel the scene.
+- **Counters beat pictures** for anything countable - acceptance rate, displacement in pixels, roughness ratio. A screenshot
+  answers "does it look wrong", never "how much".
+- **Prove the instrument before trusting the reading.** Five false alarms in this work came from measuring the wrong thing.
+
 ### Hardware MSAA (M7)
 
 True Vulkan MSAA 2x/4x/8x through a 3-layer hybrid design:
