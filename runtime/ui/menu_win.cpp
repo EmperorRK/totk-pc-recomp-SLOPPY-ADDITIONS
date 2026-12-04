@@ -53,7 +53,12 @@ extern "C" int menu_window_msg(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *res)
             return 1;
         }
         if (w == VK_F10) {   // also keeps F10 from opening the window menu
-            if (!(l & (1 << 30))) menu_perf_cycle();
+            if (!(l & (1 << 30))) {
+                if (GetKeyState(VK_MENU) < 0) menu_prof_export_csv();
+                else if (GetKeyState(VK_CONTROL) < 0) menu_prof_pin_baseline();
+                else if (GetKeyState(VK_SHIFT) < 0) menu_prof_cycle_view();
+                else menu_perf_cycle();
+            }
             *res = 0;
             return 1;
         }

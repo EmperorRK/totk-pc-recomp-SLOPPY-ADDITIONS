@@ -16,6 +16,7 @@
 #include "host.h"
 #include "memx.h"
 #include "vk.h"
+#include "vk_hwrt.h"
 #include "platform/platform.h"
 
 #define RING_WORDS (1u << 21)   // 16 MiB: a part of a submission is ~1-2 MiB of packets in the town
@@ -230,7 +231,7 @@ void rec_begin(VkCommandBuffer cb, uint64_t fence, int crumb, uint64_t n) {
         // begins, ends and submits its own parts (TOTK_REC_END, which ended a GPU hang on AMD at split submissions),
         // and AMD players who turned it on reported more FPS, so it is on again; TOTK_VK_RECORDER=0 turns it off
         // where the device is still lost.
-        mode = rt_knob("VK_RECORDER", "1");
+        mode = vk_hwrt_xfb_enabled() ? 0 : rt_knob("VK_RECORDER", "1");
         if (mode) {
             plat_event_init(&wake_ev, 0, 0);
             rec_prio = plat_thread_priority_get();

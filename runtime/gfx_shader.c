@@ -88,6 +88,9 @@ struct GfxShader {
     GfxShaderIo in[32], out[32];
     uint32_t local[3];
     uint32_t mvprev_banks;                                 // .res.json "mvprev_banks" (patch 0015), 0 none
+    int cel_state;                                         // 0 unchecked, 1 cel_off populated (vk_cel.c)
+    const struct GfxShader *cel_off;                       // lazy smooth companion shader for TOTK_CEL_SHADING=0
+    int is_tonemap;                                        // 1 if matched TotK's tonemap fragment shader signature
 };
 
 static PlatMutex cache_lock = PLAT_MUTEX_INIT;                  // memory cache
@@ -592,7 +595,13 @@ static GfxShader *disk_load_from(const uint8_t key[32], const uint8_t *iid, int 
     s->reflection = (char *)res;
     s->reflection_size = res_size;
     reflect(s);
-    if (s->stage == GFX_STAGE_FS) vk_hdr_shader_swap(&s->spirv, &s->words);   // the in-memory copy; the cache keeps its own
+    if (s->stage == GFX_STAGE_FS) {
+        extern void vk_scene_audit_shader(const uint32_t *spirv, uint64_t words, int *is_tonemap_out);
+        extern void vk_color_shader_swap(uint32_t **spirv, uint64_t *words);
+        vk_scene_audit_shader(s->spirv, s->words, &s->is_tonemap);
+        vk_hdr_shader_swap(&s->spirv, &s->words);   // the in-memory copy; the cache keeps its own
+        vk_color_shader_swap(&s->spirv, &s->words); // SDR Plan C tonemap swap (when TOTK_HDR=0)
+    }
     return s;
 }
 
@@ -1730,6 +1739,23 @@ const uint32_t *gfx_shader_spirv(const GfxShader *s, uint64_t *words) {
     if (words) *words = s->words;
     return s->spirv;
 }
+
+const GfxShader *gfx_shader_cel_off(const GfxShader *s) {
+    if (!s || s->stage != GFX_STAGE_FS) return NULL;
+    GfxShader *m = (GfxShader *)s;
+    if (__atomic_load_n(&m->cel_state, __ATOMIC_ACQUIRE) == 0) {
+        static PlatMutex cel_lock = PLAT_MUTEX_INIT;
+        plat_mutex_lock(&cel_lock);
+        if (m->cel_state == 0) {
+            m->cel_off = vk_cel_make_variant(m, m->reflection);
+            __atomic_store_n(&m->cel_state, 1, __ATOMIC_RELEASE);
+        }
+        plat_mutex_unlock(&cel_lock);
+    }
+    return m->cel_off;
+}
+
+int gfx_shader_is_tonemap(const GfxShader *s) { return s ? s->is_tonemap : 0; }
 
 int gfx_shader_stage(const GfxShader *s) { return s->stage; }
 

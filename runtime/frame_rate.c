@@ -52,6 +52,7 @@
 #include "cfg.h"
 #include "gfx.h"
 #include "host.h"
+#include "input.h"
 #include "layout.h"
 #include "platform/platform.h"
 
@@ -155,11 +156,62 @@ static void frame_limit_live(void) {
     else rt_log("frame rate: limit at the monitor's refresh rate (60 until the window measures it)");
 }
 
+static double slowmo_scale(void) {
+    static unsigned seen = ~0u;
+    static int pct = 100, always = 0;
+    unsigned v = cfg_version();
+    if (v != seen) {
+        seen = v;
+        pct = (int)lround(cfg_double("TOTK_FREECAM_TIME_SCALE"));
+        if (pct < 15) pct = 15;
+        if (pct > 200) pct = 200;
+        always = !strcmp(cfg_value("TOTK_FREECAM_TIME_SCOPE"), "always");
+    }
+    if (pct == 100) return 1.0;
+    if (!always && freecam_state() == FREECAM_OFF) return 1.0;
+    return pct / 100.0;
+}
+
+
+// refresh_cap: this does NOT enable FreeSync/G-Sync - only the display's own driver can, and the port can neither
+// switch it on nor detect it. It caps the frame limit a little under the refresh, which is what lets a display that
+// already follows the frame rate follow it here instead of the game queueing against the panel's ceiling. With the
+// default (off) fps_limit = display keeps the full refresh.
+static double refresh_cap_hz(double refresh) {
+    const char *mode = cfg_get("TOTK_REFRESH_CAP");
+    if (!mode || !*mode || !strcmp(mode, "off")) return refresh;
+    double hz = 0;
+    if (strcmp(mode, "auto")) {
+        char *end;
+        hz = strtod(mode, &end);
+        if (*end || !(hz > 0)) hz = 0;
+    }
+    if (!hz) hz = refresh - 3.0;                       // auto: three hertz under the refresh
+    if (hz < LIMIT_MIN_HZ) hz = LIMIT_MIN_HZ;
+    if (hz >= refresh) hz = refresh - 3.0 > LIMIT_MIN_HZ ? refresh - 3.0 : LIMIT_MIN_HZ;
+    static int logged;
+    if (!logged) {
+        logged = 1;
+        rt_log("frame rate: refresh_cap %s: a display limit is %.3f Hz instead of the monitor's %.3f Hz", mode, hz,
+               refresh);
+    }
+    return hz;
+}
+
+
 uint64_t frame_step_cap_ns(void) {
     frame_limit_live();
     double hz = limit_hz ? limit_hz : gfx_window_refresh_hz();
     if (hz < LIMIT_MIN_HZ) hz = 60;   // display rate unknown (no window yet)
+    else if (!limit_hz) hz = refresh_cap_hz(hz);   // TOTK_REFRESH_CAP
     if (hz > LIMIT_MAX_HZ) hz = LIMIT_MAX_HZ;
+    double sm = slowmo_scale();
+    if (sm < 1.0) {
+        // Keep dt * sm >= STEP_MIN_S (1/240 s) so slow-mo stays safely above Havok's crash floor at high refresh rates.
+        double sm_hz = LIMIT_MAX_HZ * sm;
+        if (sm_hz < LIMIT_MIN_HZ) sm_hz = LIMIT_MIN_HZ;
+        if (hz > sm_hz) hz = sm_hz;
+    }
     // Frame generation (vk_backend.c present_pair) shows two pictures for each frame the game draws: the limit counts
     // the pictures shown and the game draws half, 30 at least (Savage Wind's framepace_period_ns, PR #1089). Only
     // while the last frame went out with a generated picture: a menu or a fade, which has none, keeps the whole limit.
@@ -175,6 +227,7 @@ double frame_step_limit_hz(void) {
     if (hz < 0) return 0;
     double r = hz ? hz : gfx_window_refresh_hz();
     if (r < LIMIT_MIN_HZ) r = 60;
+    else if (!hz) r = refresh_cap_hz(r);
     return !step_word && r > 60 ? 60 : r > LIMIT_MAX_HZ ? LIMIT_MAX_HZ : r;
 }
 
@@ -214,6 +267,8 @@ static int player_pos(float xyz[3]) {
     }
     return 0;
 }
+
+int frame_step_player_pos(float xyz[3]) { return player_pos(xyz); }
 
 static void speed_report(uint64_t now, double step, int interval) {
     if (!win_t0) {
@@ -289,7 +344,10 @@ void frame_step_present(uint64_t display_ns, int interval) {
             double sum = 0;
             for (unsigned i = 0; i < sample_count; i++) sum += samples[i];
             step = sum / sample_count;
+            double sm = slowmo_scale();
+            if (sm != 1.0) step *= sm;
             if (step < STEP_MIN_S) step = STEP_MIN_S;
+            if (step > STEP_MAX_S) step = STEP_MAX_S;
             step_store((float)step);
         }
     }

@@ -48,26 +48,134 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_SWKBD_SDL_PAD_HINT2] = "%s upper/lower  Start OK  %s cancel",
 
     [UI_MENU_TITLE] = "Settings",
-    [UI_MENU_TAB_SCREEN] = "Screen", [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_MODS] = "Mods", [UI_MENU_TAB_SOUND] = "Sound",
+    [UI_MENU_TAB_SCREEN] = "Screen", [UI_MENU_TAB_COLOR] = "Color", [UI_MENU_TAB_CAMERA] = "Camera",
+    [UI_MENU_GROUP_GRAPHICS] = "Graphics", [UI_MENU_GROUP_CAMERA] = "Camera", [UI_MENU_GROUP_SYSTEM] = "System", [UI_MENU_GROUP_EXTRAS] = "Extras",
+    [UI_MENU_TAB_LIGHTING] = "Lighting", [UI_MENU_TAB_AA] = "Anti-aliasing", [UI_MENU_TAB_FREECAM] = "Free camera", [UI_MENU_TAB_GENERAL] = "General",
+    [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_MODS] = "Mods", [UI_MENU_TAB_SOUND] = "Sound",
     [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
+    [UI_MENU_GO_COLOR] = "Color grading & HDR...", [UI_MENU_GO_COLOR_DESC] = "Opens the Color tab for scene color grading, tonemapping, LUTs and HDR settings.",
+    [UI_MENU_GO_CAMERA] = "Free camera...", [UI_MENU_GO_CAMERA_DESC] = "Opens the Camera tab for free camera controls, splines, HUD hiding and photo mode.",
+    [UI_MENU_CG_BYPASS] = "Bypass grade (A/B)", [UI_MENU_CG_BYPASS_DESC] = "Temporarily switches off all custom tonemapping and grading so you can compare against vanilla live. HUD is never graded.",
+    [UI_MENU_CG_RESET] = "Reset profile to game default", [UI_MENU_CG_RESET_DESC] = "Resets the active SDR or HDR color grading controls back to vanilla defaults.",
+    [UI_MENU_CG_COPY_HDR] = "Copy SDR grading to HDR", [UI_MENU_CG_COPY_HDR_DESC] = "Copies compatible tone and color settings from the SDR profile into the HDR profile.",
+    [UI_MENU_CG_PRESET_DEFAULT] = "Game default", [UI_MENU_CG_PRESET_NEUTRAL] = "Neutral", [UI_MENU_CG_PRESET_PUNCHY] = "Punchy", [UI_MENU_CG_PRESET_FILMIC] = "Filmic", [UI_MENU_CG_PRESET_CUSTOM] = "Custom",
+    [UI_MENU_CG_CURVE] = "Tonemap curve", [UI_MENU_CG_CURVE_DESC] = "Scene tonemap curve applied before display grading (SDR only). Game: vanilla 1 - e^-x. Filmic: Hable toe/shoulder. AgX: soft highlight desaturation.",
+    [UI_MENU_CG_CURVE_GAME] = "Game", [UI_MENU_CG_CURVE_FILMIC] = "Filmic", [UI_MENU_CG_CURVE_AGX] = "AgX",
+    [UI_MENU_CG_GAME_GRADE] = "Use game's built-in color grade", [UI_MENU_CG_GAME_GRADE_DESC] = "Applies TotK's per-biome saturation grade matrix (c3[0]). Turn off for a neutral base before grading or LUTs.",
+    [UI_MENU_CG_EXPOSURE] = "Exposure (scene)", [UI_MENU_CG_EXPOSURE_DESC] = "Linear scene exposure adjustment in EV before the tonemap curve (-2.0 to +2.0 EV).",
+    [UI_MENU_CG_SCENE_TEMP] = "Temperature (scene)", [UI_MENU_CG_SCENE_TEMP_DESC] = "Linear scene white-balance temperature before tonemapping (negative = cooler, positive = warmer).",
+    [UI_MENU_CG_SCENE_TINT] = "Tint (scene)", [UI_MENU_CG_SCENE_TINT_DESC] = "Linear scene white-balance green/magenta tint before tonemapping.",
+    [UI_MENU_CG_BLACK] = "Black point", [UI_MENU_CG_BLACK_DESC] = "Lifts or deepens shadows by setting the input black level in display space.",
+    [UI_MENU_CG_WHITE] = "White point", [UI_MENU_CG_WHITE_DESC] = "Adjusts peak white level in display space.",
+    [UI_MENU_CG_PIVOT] = "Contrast pivot", [UI_MENU_CG_PIVOT_DESC] = "Midtone anchor point around which contrast expands or compresses.",
+    [UI_MENU_CG_SHADOWS] = "Shadows", [UI_MENU_CG_SHADOWS_DESC] = "Smoothly lifts or deepens dark tones without clipping highlights.",
+    [UI_MENU_CG_HIGHLIGHTS] = "Highlights", [UI_MENU_CG_HIGHLIGHTS_DESC] = "Smoothly recovers or boosts bright tones without crushing shadows.",
+    [UI_MENU_CG_SCURVE] = "S-curve", [UI_MENU_CG_SCURVE_DESC] = "Applies a smooth filmic S-curve contrast roll-off in display space.",
+    [UI_MENU_CG_VIBRANCE] = "Vibrance", [UI_MENU_CG_VIBRANCE_DESC] = "Selectively boosts or reduces muted colors while protecting already saturated hues.",
+    [UI_MENU_CG_HUE] = "Hue shift", [UI_MENU_CG_HUE_DESC] = "Rotates scene hues around the neutral axis (-30 to +30 degrees).",
+    [UI_MENU_CG_TEMP] = "Temperature (trim)", [UI_MENU_CG_TEMP_DESC] = "Fine warm/cool white-balance trim in display space.",
+    [UI_MENU_CG_TINT] = "Tint (trim)", [UI_MENU_CG_TINT_DESC] = "Fine green/magenta tint trim in display space.",
+    [UI_MENU_CG_GAIN_R] = "Red gain", [UI_MENU_CG_GAIN_G] = "Green gain", [UI_MENU_CG_GAIN_B] = "Blue gain",
+    [UI_MENU_CG_GAIN_DESC] = "Per-channel RGB multiplier (0.80 to 1.20) for fine color balancing.",
+    [UI_MENU_CG_MONO] = "Monochrome", [UI_MENU_CG_MONO_DESC] = "Converts the 3D scene to black and white while keeping HUD elements in color.",
+    [UI_MENU_CG_LUT] = "3D LUT (.cube)", [UI_MENU_CG_LUT_DESC] = "Selects a 33^3 or 65^3 display-referred .cube 3D LUT from the color-luts/ folder next to totk.ini (SDR only).",
+    [UI_MENU_CG_LUT_STRENGTH] = "LUT strength", [UI_MENU_CG_LUT_STRENGTH_DESC] = "Blends between the un-LUTted graded scene (0%) and full LUT output (100%).",
+    [UI_MENU_CG_LUT_INTERP] = "LUT interpolation", [UI_MENU_CG_LUT_INTERP_DESC] = "Tetrahedral interpolation is more accurate along diagonal gradients; trilinear is slightly faster.",
+    [UI_MENU_CG_LUT_TETRA] = "Tetrahedral", [UI_MENU_CG_LUT_TRILIN] = "Trilinear",
+    [UI_MENU_CG_LUT_RELOAD] = "Reload LUT & folder", [UI_MENU_CG_LUT_RELOAD_DESC] = "Re-scans color-luts/ and reloads the active .cube file from disk immediately.",
+    [UI_MENU_CG_CLARITY] = "Clarity", [UI_MENU_CG_CLARITY_DESC] = "Local luminance micro-contrast applied before HUD (SDR only). 0 = off.",
+    [UI_MENU_CG_CLARITY_RAD] = "Clarity radius", [UI_MENU_CG_CLARITY_RAD_DESC] = "Sampling radius in pixels for Clarity local contrast (1 to 8).",
+    [UI_MENU_CG_CLARITY_TH] = "Clarity threshold", [UI_MENU_CG_CLARITY_TH_DESC] = "Protects smooth gradients and skies from noise amplification (0% to 20%).",
+    [UI_MENU_CG_DEPTH] = "SDR output depth", [UI_MENU_CG_DEPTH_DESC] = "Selects 10-bit SDR swapchain (A2B10G10R10) when supported to eliminate banding, with automatic 8-bit fallback.",
+    [UI_MENU_CG_DEPTH_AUTO] = "Automatic (10-bit if available)", [UI_MENU_CG_DEPTH_8] = "8-bit", [UI_MENU_CG_DEPTH_10] = "10-bit",
+    [UI_MENU_CG_DITHER] = "Output dither", [UI_MENU_CG_DITHER_DESC] = "Applies subtle dithering on the 10-bit SDR float present path to smooth residual quantization.",
+    [UI_MENU_CG_DITHER_OFF] = "Off", [UI_MENU_CG_DITHER_ORD] = "Ordered (Bayer)", [UI_MENU_CG_DITHER_TRI] = "Triangular",
+    [UI_MENU_CG_SAVE_PRESET] = "Save user preset", [UI_MENU_CG_SAVE_PRESET_DESC] = "Saves current SDR and HDR color grading settings into color-presets/ as a .ini file.",
+    [UI_MENU_CAM_MODE] = "Cycle camera mode", [UI_MENU_CAM_MODE_DESC] = "Cycles Free Camera between Off, Free Fly (camera steals input), and Lock View (camera stays put while you play).",
+    [UI_MENU_CAM_RESET_POSE] = "Reset camera pose", [UI_MENU_CAM_RESET_POSE_DESC] = "Snaps Free Camera back to the current game camera and resets Roll and FOV overrides.",
+    [UI_MENU_CAM_ROLL] = "Roll / Dutch angle", [UI_MENU_CAM_ROLL_DESC] = "Tilts the camera horizon (-180 to +180 deg). Also controlled live with Q / E or D-pad Left / Right while flying.",
+    [UI_MENU_CAM_RESET_ROLL] = "Reset roll to 0 deg", [UI_MENU_CAM_RESET_ROLL_DESC] = "Levels the Free Camera horizon back to 0 degrees.",
+    [UI_MENU_CAM_FOV] = "Live FOV override", [UI_MENU_CAM_FOV_DESC] = "Overrides vertical field of view in degrees (0 = game default, 15 to 120 deg). Also zooms live with Mouse Wheel or D-pad Up / Down.",
+    [UI_MENU_CAM_HIDE_HUD] = "Hide game HUD", [UI_MENU_CAM_HIDE_HUD_DESC] = "Hides hearts, minimap, icons, and text after tonemapping for clean photo-mode shots. The F1 menu stays visible.",
+    [UI_MENU_CAM_SCOPE_OFF] = "Off", [UI_MENU_CAM_SCOPE_FC] = "In Free Camera", [UI_MENU_CAM_SCOPE_ALWAYS] = "Always",
+    [UI_MENU_CAM_ORBIT] = "Orbit mode", [UI_MENU_CAM_ORBIT_DESC] = "Orbits around Link (or camera anchor). Right stick/mouse orbits; Left stick Y zooms distance; Left stick X and triggers pan.",
+    [UI_MENU_CAM_SMOOTH] = "Smoothing / inertia", [UI_MENU_CAM_SMOOTH_DESC] = "Exponential camera damping (0% instant, up to 95% silky cinematic inertia).",
+    [UI_MENU_CAM_MOVE_SPD] = "Move speed scale", [UI_MENU_CAM_MOVE_SPD_DESC] = "Multiplier on Free Camera flight speed (L / R shoulders still halve / double base speed live).",
+    [UI_MENU_CAM_TURN_SPD] = "Turn speed scale", [UI_MENU_CAM_TURN_SPD_DESC] = "Multiplier on stick and mouse camera rotation speed.",
+    [UI_MENU_CAM_INVERT_Y] = "Invert pitch", [UI_MENU_CAM_INVERT_Y_DESC] = "Inverts vertical look in Free Camera.",
+    [UI_MENU_CAM_TIME_SCALE] = "Slow-motion speed", [UI_MENU_CAM_TIME_SCALE_DESC] = "Scales game world speed from 15% (slow-mo) to 200% (fast). Automatically caps display rate so Havok physics always stays >= 1/240 s.",
+    [UI_MENU_CAM_TIME_SCOPE] = "Slow-motion scope", [UI_MENU_CAM_TIME_SCOPE_DESC] = "Applies Slow-motion only while Free Camera is active, or Always during normal play.",
+    [UI_MENU_CAM_PATH_ADD] = "Add spline keyframe", [UI_MENU_CAM_PATH_ADD_DESC] = "Records the current Free Camera position, yaw, pitch, roll, and FOV as a Catmull-Rom spline keyframe (max 64).",
+    [UI_MENU_CAM_PATH_DEL] = "Remove last keyframe", [UI_MENU_CAM_PATH_DEL_DESC] = "Deletes the most recently added keyframe from the current spline path.",
+    [UI_MENU_CAM_PATH_CLR] = "Clear spline path", [UI_MENU_CAM_PATH_CLR_DESC] = "Removes all keyframes from the current camera path.",
+    [UI_MENU_CAM_PATH_PLAY] = "Play / Stop spline path", [UI_MENU_CAM_PATH_PLAY_DESC] = "Starts or stops smooth Catmull-Rom playback through the recorded keyframes (needs at least 2 keyframes).",
+    [UI_MENU_CAM_PATH_DUR] = "Spline duration", [UI_MENU_CAM_PATH_DUR_DESC] = "Total playback duration of the camera path in seconds.",
+    [UI_MENU_CAM_PATH_LOOP] = "Loop spline path", [UI_MENU_CAM_PATH_LOOP_DESC] = "Restarts spline playback from the beginning when it reaches the final keyframe.",
+    [UI_MENU_CAM_PATH_EASE] = "Ease in / out", [UI_MENU_CAM_PATH_EASE_DESC] = "Applies smooth cubic acceleration at the start and deceleration at the end of the camera path.",
+    [UI_MENU_CAM_PATH_SAVE] = "Save path to file", [UI_MENU_CAM_PATH_SAVE_DESC] = "Saves the current keyframes into freecam-paths/ as a .path file.",
+    [UI_MENU_DOF_ENABLE] = "Photo-Mode Depth of Field", [UI_MENU_DOF_ENABLE_DESC] = "Pre-tonemap HDR Bokeh Depth of Field using TotK's linear depth buffer. Highlights bloom into circular bokeh discs.",
+    [UI_MENU_DOF_MODE] = "Focus mode", [UI_MENU_DOF_MODE_DESC] = "Center Auto-Focus tracks whatever is in the center of the frame; Manual uses the fixed Focus Distance slider.",
+    [UI_MENU_DOF_AUTO] = "Center Auto-Focus", [UI_MENU_DOF_MANUAL] = "Manual Distance",
+    [UI_MENU_DOF_DIST] = "Focus distance", [UI_MENU_DOF_DIST_DESC] = "Distance to the sharp focal plane in meters (used in Manual focus mode).",
+    [UI_MENU_DOF_APERTURE] = "Aperture (f-stop)", [UI_MENU_DOF_APERTURE_DESC] = "Simulated lens aperture (f/1.4 very shallow bokeh, f/16 deep focus).",
+    [UI_MENU_DOF_BLUR] = "Max blur radius", [UI_MENU_DOF_BLUR_DESC] = "Maximum bokeh disc radius in pixels (scaled automatically to render resolution).",
+    [UI_MENU_DOF_NEAR] = "Near-field blur", [UI_MENU_DOF_NEAR_DESC] = "Controls blur strength for foreground objects closer than the focal plane.",
+    [UI_MENU_DOF_BOKEH] = "Bokeh highlight gain", [UI_MENU_DOF_BOKEH_DESC] = "Emphasizes bright HDR highlights into glowing circular lens bokeh discs.",
+    [UI_MENU_GTAO_Q] = "Ambient occlusion (XeGTAO)", [UI_MENU_GTAO_Q_DESC] = "Full-resolution ground-truth horizon-based ambient occlusion with multi-bounce color preservation and depth-aware bilateral denoising. Applies live.",
+    [UI_MENU_GTAO_OFF] = "Off", [UI_MENU_GTAO_LOW] = "Low", [UI_MENU_GTAO_MED] = "Medium", [UI_MENU_GTAO_HIGH] = "High", [UI_MENU_GTAO_ULTRA] = "Ultra",
+    [UI_MENU_GTAO_STR] = "GTAO strength", [UI_MENU_GTAO_STR_DESC] = "Controls how deeply XeGTAO darkens crevices and contact areas (100% is calibrated default).",
+    [UI_MENU_GTAO_RAD] = "GTAO world radius", [UI_MENU_GTAO_RAD_DESC] = "World-space horizon search radius in meters (0.2 to 3.0 m).",
+    [UI_MENU_SMAA] = "Anti-aliasing (SMAA)", [UI_MENU_SMAA_DESC] = "Pre-HUD 3-pass morphological anti-aliasing with analytical subpixel weights and diagonal search (High/Ultra). Smooths 3D edges without blurring HUD or text. Applies live.",
+    [UI_MENU_MSAA] = "Hardware MSAA", [UI_MENU_MSAA_DESC] = "True hardware Vulkan multisample anti-aliasing (2x/4x/8x) across TotK's G-buffer and forward 3D passes, with depth-cluster resolve and exact subpixel silhouette blending. Applies live (native/SSAA rendering).",
+    [UI_MENU_MSAA_BLOCKED] = "Disabled while DLSS / FSR temporal upscaling is active (temporal upscalers require 1x jittered G-buffer inputs).",
+    [UI_MENU_MSAA_2X] = "2x", [UI_MENU_MSAA_4X] = "4x", [UI_MENU_MSAA_8X] = "8x",
+    [UI_MENU_MSAA_SHADING] = "MSAA shading mode", [UI_MENU_MSAA_SHADING_DESC] = "Standard evaluates 1 fragment per pixel with N-x geometric coverage. Supersample evaluates all N samples per pixel (SSAA) to also smooth foliage, hair, and specular shimmer.",
+    [UI_MENU_MSAA_STD] = "Standard", [UI_MENU_MSAA_SS] = "Supersample (SSAA)",
+    [UI_MENU_DOWNSCALER] = "Downscale filter (SSAA)", [UI_MENU_DOWNSCALER_DESC] = "Filter used when the game renders above window size (e.g. 125% / 150% / 200% Render Scale). Lanczos-3 with anti-ringing gives sharp supersampled AA. Applies live.",
+    [UI_MENU_DOWN_BILINEAR] = "Bilinear", [UI_MENU_DOWN_CATMULL] = "Catmull-Rom", [UI_MENU_DOWN_LANCZOS] = "Lanczos-3",
+    [UI_MENU_SSR_Q] = "Screen-space reflections (SSR)", [UI_MENU_SSR_Q_DESC] = "Pre-HUD HDR hierarchical Hi-Z screen-space reflections with Fresnel grazing boost, smoothness flatness gating, and edge-aware A-Trous denoising. Applies live.",
+    [UI_MENU_SSR_STR] = "SSR strength", [UI_MENU_SSR_STR_DESC] = "Controls reflection intensity on glossy floors, water, wet stone, and metallic surfaces.",
+    [UI_MENU_SSGI_Q] = "Screen-space GI (SSGI)", [UI_MENU_SSGI_Q_DESC] = "Pre-HUD HDR multi-bounce indirect global illumination traced through the shared Hi-Z depth pyramid with edge-aware A-Trous denoising. Applies live.",
+    [UI_MENU_SSGI_BOUNCE] = "SSGI bounce intensity", [UI_MENU_SSGI_BOUNCE_DESC] = "Controls how strongly bounced indirect color light illuminates shaded rock, walls, and characters.",
+    [UI_MENU_HWRT] = "Hardware ray tracing (Exp.)", [UI_MENU_HWRT_DESC] = "Experimental Tier 2 hardware ray tracing (VK_KHR_ray_query + dynamic BLAS/TLAS via transform feedback): true 3D RTAO and/or soft-penumbra RT sun shadows with off-screen occluders. Requires restart.",
+    [UI_MENU_HWRT_UNAVAIL] = "Unavailable on this GPU (needs VK_KHR_ray_query, acceleration_structure, transform_feedback).",
+    [UI_MENU_HWRT_OFF] = "Off", [UI_MENU_HWRT_RTAO] = "RTAO", [UI_MENU_HWRT_SHADOWS] = "RT Shadows", [UI_MENU_HWRT_BOTH] = "RTAO + Shadows",
+    [UI_MENU_HWRT_STR] = "Hardware RT strength", [UI_MENU_HWRT_STR_DESC] = "Scales the intensity of hardware-ray-traced sun shadows and RTAO. Applies live once enabled.",
+    [UI_MENU_HWRT_SOFT] = "RT shadow softness", [UI_MENU_HWRT_SOFT_DESC] = "Controls the sun cone angle for hardware-ray-traced shadow penumbras (0% = crisp, 100% = soft). Applies live.",
+    [UI_MENU_RT_CACHE] = "RT world static cache", [UI_MENU_RT_CACHE_DESC] = "Keeps a persistent world-space cache of 64 m static terrain/architecture BLAS cells around the camera so behind-camera cliffs and walls still cast RT shadows, reflections and GI.",
     [UI_MENU_CONTINUE] = "Continue", [UI_MENU_QUIT] = "Quit game",
     [UI_MENU_ON] = "On", [UI_MENU_OFF] = "Off", [UI_MENU_AUTO] = "Automatic", [UI_MENU_DEFAULT_MARK] = "default",
     [UI_MENU_AFTER_RESTART] = "after restart", [UI_MENU_SET_BY_ENV] = "set by environment variable",
     [UI_MENU_SAVE_FAILED] = "could not save settings",
-    [UI_MENU_VERSION] = "TotK Recomp %s, game %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, game %s",
 
     [UI_MENU_FULLSCREEN] = "Fullscreen", [UI_MENU_FULLSCREEN_DESC] = "Fills the screen with the game; F11 toggles it.",
     [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Size of the game window when not fullscreen.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Custom",
     [UI_MENU_PRESENT] = "Presentation", [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Immediate",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Adaptive",
     [UI_MENU_PRESENT_IN_USE] = "in use: %s",
     [UI_MENU_GPU] = "Graphics card", [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game.",
     [UI_MENU_GPU_AUTO] = "Automatic",
     [UI_MENU_PERF_OVERLAY] = "Performance overlay",
-    [UI_MENU_PERF_OVERLAY_DESC] = "Frame rate in the top right corner. Full adds frame times with a graph, CPU, GPU and "
-                                  "memory load, temperatures and the render thread's waits. F10 cycles the modes.",
-    [UI_MENU_PERF_OFF] = "Off", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Full",
+    [UI_MENU_PERF_OVERLAY_DESC] = "Frame rate in the top right corner. Full adds frame times, GPU/CPU load and waits. "
+                                  "Pipeline shows hardware GPU and CPU timings for every graphics option and render/compute "
+                                  "call. F10 cycles modes; Shift+F10 switches view; Ctrl+F10 pins delta; Alt+F10 exports CSV.",
+    [UI_MENU_PERF_OFF] = "Off", [UI_MENU_PERF_FPS] = "FPS", [UI_MENU_PERF_FULL] = "Full", [UI_MENU_PERF_PIPELINE] = "Pipeline",
+    [UI_MENU_PROFILER_VIEW] = "Profiler view",
+    [UI_MENU_PROFILER_VIEW_DESC] = "Tables shown in Pipeline overlay mode: per-option GPU cost rollup, every individual "
+                                   "render pass / compute call, or both. Shift+F10 cycles this live in game.",
+    [UI_MENU_PROF_OPTIONS] = "Options", [UI_MENU_PROF_CALLS] = "Calls", [UI_MENU_PROF_BOTH] = "Both",
+    [UI_MENU_PROF_PIN] = "Pin profiler baseline",
+    [UI_MENU_PROF_PIN_DESC] = "Snapshots the current GPU pipeline timings so toggling any graphics option shows its exact "
+                              "+delta ms impact live (Ctrl+F10). Activate again to clear the baseline.",
+    [UI_MENU_PROF_EXPORT] = "Export pipeline CSV",
+    [UI_MENU_PROF_EXPORT_DESC] = "Writes a CSV snapshot of every active option and pipeline call timing to logs/ (Alt+F10).",
+    [UI_PROF_TOAST_PINNED] = "Profiler baseline pinned (Ctrl+F10 to clear)",
+    [UI_PROF_TOAST_CLEARED] = "Profiler baseline cleared",
+    [UI_PROF_TOAST_EXPORTED] = "Pipeline CSV exported to logs/",
+    [UI_PROF_TOAST_EXPORT_FAIL] = "Pipeline CSV export failed (enable Pipeline overlay first)",
     // printf format of the overlay line in FPS mode: the frame rate
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps drawn, %.0f shown",
@@ -117,26 +225,26 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LOD_STEADY_DESC] = "Skips the game's setup for lowering model and texture detail when the frame rate drops, as the emulator mod Disable LOD Quality Reduction does. Game versions 1.1.0, 1.2.1 and 1.4.3. Leave it off on weak PCs: there this drop keeps the frame rate up.",
     [UI_MENU_SHARPNESS] = "FSR sharpness",
     [UI_MENU_SHARPNESS_DESC] = "Sharpening after FSR scaling; 0 turns it off.",
-    [UI_MENU_COLOR] = "Colour",
-    [UI_MENU_COLOR_PRESET] = "Colour profile",
+    [UI_MENU_COLOR] = "Color",
+    [UI_MENU_COLOR_PRESET] = "Color profile",
     [UI_MENU_COLOR_PRESET_DESC] = "Sets the four values below. Vivid: more contrast and saturation, shadows opened a "
                                   "little (made for OLED screens). Clarity: a little more contrast, saturation and "
                                   "brightness. Moving a value makes the profile Custom. The HUD changes with the picture; "
                                   "this menu does not.",
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
-    [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every colour; 0 leaves it.",
+    [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every color; 0 leaves it.",
     [UI_MENU_COLOR_CONTRAST] = "Contrast",
-    [UI_MENU_COLOR_CONTRAST_DESC] = "Spreads colours away from mid-grey (above 100 %) or towards it; 100 % leaves them.",
+    [UI_MENU_COLOR_CONTRAST_DESC] = "Spreads colors away from mid-gray (above 100 %) or towards it; 100 % leaves them.",
     [UI_MENU_COLOR_SATURATION] = "Saturation",
-    [UI_MENU_COLOR_SATURATION_DESC] = "Colour strength against grey; 100 % leaves it.",
+    [UI_MENU_COLOR_SATURATION_DESC] = "Color strength against gray; 100 % leaves it.",
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
-                         "Wayland compositor with colour management; without it the picture stays SDR. Applies after a "
-                         "restart. The colour profile above is for SDR and is not used in HDR.",
+                         "Wayland compositor with color management; without it the picture stays SDR. Applies after a "
+                         "restart. The color profile above is for SDR and is not used in HDR.",
     [UI_MENU_HDR_PEAK] = "Peak brightness",
     [UI_MENU_HDR_PEAK_DESC] = "Your display's peak in nits; the brightest highlights stop there.",
     [UI_MENU_HDR_GAME] = "Game brightness",
@@ -145,7 +253,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_UI] = "HUD and menu brightness",
     [UI_MENU_HDR_UI_DESC] = "Nits of the HUD's and this menu's white.",
     [UI_MENU_HDR_HUE] = "Highlight hue correction",
-    [UI_MENU_HDR_HUE_DESC] = "Bright colours such as fire and sparks turn towards white as in the game's own SDR picture, "
+    [UI_MENU_HDR_HUE_DESC] = "Bright colors such as fire and sparks turn towards white as in the game's own SDR picture, "
                              "matching the light they cast; 0 keeps them fully saturated.",
     [UI_MENU_SHADOW_SCALE] = "Shadow resolution",
     [UI_MENU_SHADOW_SCALE_DESC] = "Draws the sun's shadow maps this many times larger on each side than the game's 960x960: "
@@ -185,6 +293,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Performance", [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
     [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Low Latency",
     [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.",
     [UI_MENU_REFLEX_AUTO] = "Auto",
@@ -390,20 +501,20 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Free camera",
     [UI_MENU_FREECAM_DESC] = "Lets a combo or a key below detach the view from Link and fly it. Off by default: "
         "with it off the game's camera code runs as shipped. Takes effect after a restart. "
-        "Game version 1.4.3.",
+        "Game versions 1.2.1 and 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Turn on Free camera above, then restart",
     [UI_MENU_FREECAM_PAD] = "Free camera combo",
     [UI_MENU_FREECAM_PAD_DESC] = "Gamepad buttons pressed together that step the view through three stages: it leaves "
         "Link and flies, it stays where it was left while Link plays on, and it comes back. While it flies the game "
         "gets no input: the left stick flies along the view and sideways, the triggers up and down, the right stick "
         "turns, and each press of L or R halves or doubles the speed. Locked, Link walks where the left stick points "
-        "on screen. Game version 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Game version 1.4.3 only",
+        "on screen. Game versions 1.2.1 and 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Game versions 1.2.1 and 1.4.3 only",
     [UI_MENU_FREECAM_KEY] = "Free camera key",
     [UI_MENU_FREECAM_KEY_DESC] = "A key that steps the view through the same stages: it leaves Link and flies, it "
         "stays while Link plays on, and it comes back. While it flies: W A S D fly along the view and sideways, the "
         "keys bound to ZR and ZL (X and Z by default) up and down, the mouse and the arrow keys turn, and the keys "
-        "bound to L and R (Q and R) halve or double the speed. Game version 1.4.3.",
+        "bound to L and R (Q and R) halve or double the speed. Game versions 1.2.1 and 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mouse wheel controls for Ultrahand rotation and distance, item and weapon switching, and smooth map zoom.",
@@ -601,7 +712,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_A2C] = "Dynamic alpha to coverage",
     [UI_MENU_VK_DYN_A2C_DESC] = "Forces dynamic alpha to coverage on or off. Default: off on AMD's driver for RDNA 2 and "
                                 "older, which draws characters black with it, and on Intel's Windows driver for "
-                                "integrated GPUs, which draws coloured noise on foliage; on elsewhere.",
+                                "integrated GPUs, which draws colored noise on foliage; on elsewhere.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fixes the shader subgroup size.",
     [UI_MENU_TRACE] = "Performance log", [UI_MENU_TRACE_DESC] = "Writes frame timings to a file.",
     [UI_MENU_FLIGHT] = "Flight recorder",
@@ -641,6 +752,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR only enlarges)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Quality of life",
+    [UI_MENU_QOL_ULTRAHAND] = "Ultrahand part unlimited",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand keeps taking parts past 21; the cap is gone (128 parts). Off is vanilla, where a 22nd part is refused. Builds past ~40 are untested.",
     [UI_MENU_CHEATS_NONE] = "No cheats for this game version. A mod's cheats are an Atmosphere cheat file in its "
                             "cheats folder, named after the game's build: mods\\<mod>\\cheats\\%s. Restart the game to "
                             "read them. For cheats that change the game's code, the game rebuilds itself at start (a "
@@ -686,7 +800,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_LW_THOUSANDS] = ",",
     [UI_MENU_CHEATS_REBUILD] = "Rebuild the game now",
     [UI_MENU_CHEATS_REBUILD_DESC] = "Some cheats change the game's code and are not built into it: they are new or "
-                                    "edited, or their last rebuild failed or was cancelled. Closes the game; the setup "
+                                    "edited, or their last rebuild failed or was canceled. Closes the game; the setup "
                                     "builds them in (a few minutes) and starts the game again. Progress since your "
                                     "last save is lost.",
     [UI_MENU_MODS_EXEFS_UNSUPPORTED] = "This mod patches the game code (exefs) in a way the port cannot apply, so the "
@@ -720,6 +834,25 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                     "list.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u of its code patch sites are overridden by %s, which is higher in the list.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "It overrides %u code patch sites of %s, which is lower in the list.",
+    [UI_MENU_NATIVE_GROUP] = "Native cheats",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "not in this build",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "This game version's build carries no code site for this switch, so it cannot be turned on.",
+    [UI_MENU_NATIVE_ARROWS] = "Infinite arrows",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Arrows are not used up while this is on. Takes effect at once; turn it off and a shot counts again.",
+    [UI_MENU_NATIVE_HEALTH] = "Infinite health",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Damage still lands, but the health bar refills at once while this is on. Turn it off and damage sticks.",
+    [UI_MENU_NATIVE_DURABILITY] = "Infinite durability",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Weapons and shields do not wear out while this is on. Fire still destroys them. Turn it off and they wear normally.",
+    [UI_MENU_NATIVE_STAMINA] = "Infinite stamina",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Sprinting, climbing, swimming and charging use no stamina while this is on. Turn it off and the wheel drains again.",
+    [UI_MENU_NATIVE_ZONAI] = "Infinite Zonai devices",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Zonai devices are not used up while this is on. Turn it off and a use takes one again.",
+    [UI_MENU_NATIVE_FOOD] = "Infinite food",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Food is not used up while this is on. Turn it off and eating takes an item again.",
+    [UI_MENU_NATIVE_SHOPPING] = "Free shopping",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Purchases cost nothing while this is on. Turn it off and the normal prices return.",
+    [UI_MENU_NATIVE_BATTERY] = "Infinite battery",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "The Zonai battery does not drain while this is on. Turn it off and it drains again.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -727,13 +860,15 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Настройки",
     [UI_MENU_TAB_SCREEN] = "Экран", [UI_MENU_TAB_GAME] = "Игра", [UI_MENU_TAB_MODS] = "Моды", [UI_MENU_TAB_SOUND] = "Звук",
+    [UI_MENU_TAB_COLOR] = "Цвет", [UI_MENU_TAB_CAMERA] = "Камера", [UI_MENU_GROUP_GRAPHICS] = "Графика", [UI_MENU_GROUP_CAMERA] = "Камера", [UI_MENU_GROUP_SYSTEM] = "Система", [UI_MENU_GROUP_EXTRAS] = "Прочее",
+    [UI_MENU_TAB_LIGHTING] = "Освещение", [UI_MENU_TAB_AA] = "Сглаживание", [UI_MENU_TAB_FREECAM] = "Свободная камера", [UI_MENU_TAB_GENERAL] = "Общие",
     [UI_MENU_TAB_CONTROLS] = "Управление", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Меню", [UI_MENU_TAB_ADVANCED] = "Дополнительно",
     [UI_MENU_CONTINUE] = "Продолжить", [UI_MENU_QUIT] = "Выйти из игры",
     [UI_MENU_ON] = "Вкл.", [UI_MENU_OFF] = "Выкл.", [UI_MENU_AUTO] = "Автоматически",
     [UI_MENU_DEFAULT_MARK] = "по умолчанию",
     [UI_MENU_AFTER_RESTART] = "после перезапуска", [UI_MENU_SET_BY_ENV] = "задано переменной окружения",
     [UI_MENU_SAVE_FAILED] = "не удалось сохранить настройки",
-    [UI_MENU_VERSION] = "TotK Recomp %s, игра %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, игра %s",
 
     [UI_MENU_FULLSCREEN] = "Полный экран", [UI_MENU_FULLSCREEN_DESC] = "Игра на весь экран; F11 переключает режим.",
     [UI_MENU_WINDOW_SIZE] = "Размер окна", [UI_MENU_WINDOW_SIZE_DESC] = "Размер окна игры вне полноэкранного режима.",
@@ -741,6 +876,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT] = "Вывод кадров", [UI_MENU_PRESENT_DESC] = "Как готовые кадры попадают на экран.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "Вертикальная синхронизация",
     [UI_MENU_PRESENT_IMMEDIATE] = "Без ожидания",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Адаптивный",
     [UI_MENU_PRESENT_IN_USE] = "сейчас: %s",
     [UI_MENU_GPU] = "Видеокарта", [UI_MENU_GPU_DESC] = "Устройство Vulkan, которое рисует игру.",
     [UI_MENU_GPU_AUTO] = "Автоматически",
@@ -867,6 +1003,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Производительность", [UI_MENU_DLSS_ULTRA] = "Макс. производительность",
     [UI_MENU_FXAA] = "Сглаживание игры (FXAA)",
     [UI_MENU_FXAA_DESC] = "Собственное сглаживание FXAA. Слегка размывает мелкие детали; с DLAA оно не нужно.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Низкая задержка",
     [UI_MENU_REFLEX_DESC] = "Снижает задержку системы. «Вкл» включает NVIDIA Reflex (VK_NV_low_latency2); «Вкл + Ускорение» также удерживает высокие частоты GPU NVIDIA при упоре в процессор. «Авто» включает Reflex на NVIDIA и AMD Anti-Lag 2 (VK_AMD_anti_lag) на AMD. Применяется после перезапуска.",
     [UI_MENU_REFLEX_AUTO] = "Авто",
@@ -1071,20 +1210,20 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Свободная камера",
     [UI_MENU_FREECAM_DESC] = "Позволяет сочетанию или клавише ниже отделить камеру от Линка и летать ею. По "
         "умолчанию выключена: тогда код камеры игры работает без изменений. Включается после "
-        "перезапуска. Версия игры 1.4.3.",
+        "перезапуска. Версия игры 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Включите «Свободную камеру» выше и перезапустите игру",
     [UI_MENU_FREECAM_PAD] = "Сочетание свободной камеры",
     [UI_MENU_FREECAM_PAD_DESC] = "Кнопки геймпада, нажатые вместе, переключают камеру по трём режимам: она отделяется "
         "от Линка и летает, остаётся на месте, пока Линком снова можно управлять, и возвращается. Пока камера летает, "
         "игра не получает ввод: левый стик ведёт камеру вдоль взгляда и вбок, курки — вверх и вниз, правый стик "
         "поворачивает, а каждое нажатие L или R уменьшает или увеличивает скорость вдвое. Когда камера закреплена, "
-        "Линк идёт туда, куда левый стик указывает на экране. Версия игры 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Только для версии игры 1.4.3",
+        "Линк идёт туда, куда левый стик указывает на экране. Версия игры 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Только для версии игры 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Клавиша свободной камеры",
     [UI_MENU_FREECAM_KEY_DESC] = "Клавиша, которая переключает те же режимы: камера отделяется от Линка и летает, "
         "остаётся на месте, пока Линком снова можно управлять, и возвращается. Пока она летает: W A S D ведут камеру "
         "вдоль взгляда и вбок, клавиши ZR и ZL (по умолчанию X и Z) — вверх и вниз, мышь и стрелки поворачивают, а "
-        "клавиши L и R (Q и R) уменьшают или увеличивают скорость вдвое. Версия игры 1.4.3.",
+        "клавиши L и R (Q и R) уменьшают или увеличивают скорость вдвое. Версия игры 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Геймплей",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Настройки геймплея",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Управление колесом мыши: вращение и дистанция предметов в Ультраруке, выбор оружия и предметов, плавный зум карты.",
@@ -1328,6 +1467,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "билинейное",
     [UI_MENU_OV_SCALE_DOWN] = "билинейное (FSR только увеличивает)",
     [UI_MENU_TAB_CHEATS] = "Читы",
+    [UI_MENU_TAB_QOL] = "Удобства",
+    [UI_MENU_QOL_ULTRAHAND] = "Ультрахенд без предела деталей",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ультрахенд продолжает принимать детали сверх 21 — предела больше нет (128 деталей). Выкл. — как в игре, 22-я деталь отклоняется. Сборки больше ~40 не проверялись.",
     [UI_MENU_CHEATS_NONE] = "Для этой версии игры читов нет. Читы мода — это файл читов Atmosphere в его папке cheats "
                             "с именем по сборке игры: mods\\<мод>\\cheats\\%s. Перезапустите игру, чтобы они "
                             "прочитались. Для читов, меняющих код игры, игра пересоберётся сама при запуске (несколько "
@@ -1405,6 +1547,25 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "%u байт его изменений данных игры заменяют изменения мода %s, он ниже в списке.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u мест его патчей кода перекрыты модом %s, он выше в списке.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Он перекрывает %u мест патчей кода мода %s, он ниже в списке.",
+    [UI_MENU_NATIVE_GROUP] = "Встроенные читы",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "нет в этой сборке",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "В сборке этой версии игры нет участка кода для этого переключателя, поэтому включить его нельзя.",
+    [UI_MENU_NATIVE_ARROWS] = "Бесконечные стрелы",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Стрелы не расходуются, пока это включено. Действует сразу; выключите — и выстрел снова тратит стрелу.",
+    [UI_MENU_NATIVE_HEALTH] = "Бесконечное здоровье",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Удары всё ещё проходят, но полоса здоровья сразу восполняется, пока это включено. Выключите — и урон останется.",
+    [UI_MENU_NATIVE_DURABILITY] = "Бесконечная прочность",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Оружие и щиты не изнашиваются, пока это включено. Огонь по-прежнему их уничтожает. Выключите — и они снова изнашиваются.",
+    [UI_MENU_NATIVE_STAMINA] = "Бесконечная выносливость",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Бег, лазание, плавание и зарядка не тратят выносливость, пока это включено. Выключите — и шкала снова убывает.",
+    [UI_MENU_NATIVE_ZONAI] = "Бесконечные устройства Зонай",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Устройства Зонай не расходуются, пока это включено. Выключите — и использование снова тратит одно.",
+    [UI_MENU_NATIVE_FOOD] = "Бесконечная еда",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Еда не расходуется, пока это включено. Выключите — и еда снова тратит блюдо.",
+    [UI_MENU_NATIVE_SHOPPING] = "Бесплатные покупки",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Покупки ничего не стоят, пока это включено. Выключите — и обычные цены вернутся.",
+    [UI_MENU_NATIVE_BATTERY] = "Бесконечная батарея",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "Батарея Зонай не разряжается, пока это включено. Выключите — и она снова начнёт разряжаться.",
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
@@ -1412,6 +1573,8 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Configurações",
     [UI_MENU_TAB_SCREEN] = "Tela", [UI_MENU_TAB_GAME] = "Jogo", [UI_MENU_TAB_SOUND] = "Som",
+    [UI_MENU_TAB_COLOR] = "Cor", [UI_MENU_TAB_CAMERA] = "Câmera", [UI_MENU_GROUP_GRAPHICS] = "Gráficos", [UI_MENU_GROUP_CAMERA] = "Câmera", [UI_MENU_GROUP_SYSTEM] = "Sistema", [UI_MENU_GROUP_EXTRAS] = "Extras",
+    [UI_MENU_TAB_LIGHTING] = "Iluminação", [UI_MENU_TAB_AA] = "Antisserrilhado", [UI_MENU_TAB_FREECAM] = "Câmera livre", [UI_MENU_TAB_GENERAL] = "Geral",
     [UI_MENU_TAB_CONTROLS] = "Controles", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Avançado",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_PLAY_TIME] = "Tempo de jogo",
@@ -1456,7 +1619,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_DEFAULT_MARK] = "padrão",
     [UI_MENU_AFTER_RESTART] = "após reiniciar", [UI_MENU_SET_BY_ENV] = "definido por variável de ambiente",
     [UI_MENU_SAVE_FAILED] = "não foi possível salvar as configurações",
-    [UI_MENU_VERSION] = "TotK Recomp %s, jogo %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, jogo %s",
 
     [UI_MENU_FULLSCREEN] = "Tela cheia", [UI_MENU_FULLSCREEN_DESC] = "O jogo ocupa a tela inteira; F11 alterna.",
     [UI_MENU_WINDOW_SIZE] = "Tamanho da janela",
@@ -1464,6 +1627,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Personalizado",
     [UI_MENU_PRESENT] = "Apresentação", [UI_MENU_PRESENT_DESC] = "Como os quadros prontos chegam à tela.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Imediato",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Adaptativo",
     [UI_MENU_PRESENT_IN_USE] = "em uso: %s",
     [UI_MENU_GPU] = "Placa de vídeo", [UI_MENU_GPU_DESC] = "O dispositivo Vulkan que desenha o jogo.",
     [UI_MENU_GPU_AUTO] = "Automática",
@@ -1935,20 +2099,20 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Câmera livre",
     [UI_MENU_FREECAM_DESC] = "Permite que uma combinação ou uma tecla abaixo solte a câmera do Link e a faça voar."
         " Desligada por padrão: assim o código de câmera do jogo roda como foi lançado. Vale "
-        "depois de reiniciar. Versão 1.4.3 do jogo.",
+        "depois de reiniciar. Versão 1.2.1 / 1.4.3 do jogo.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Ligue a Câmera livre acima e reinicie",
     [UI_MENU_FREECAM_PAD] = "Combinação da câmera livre",
     [UI_MENU_FREECAM_PAD_DESC] = "Botões do controle pressionados juntos que passam a câmera por três etapas: ela se "
         "solta do Link e voa, fica parada onde foi deixada enquanto o Link volta a ser controlado, e volta. Enquanto "
         "ela voa o jogo não recebe comandos: o analógico esquerdo voa na direção da visão e para os lados, os gatilhos "
         "sobem e descem, o analógico direito gira, e cada toque em L ou R reduz a velocidade à metade ou a dobra. Com "
-        "a câmera parada, o Link anda para onde o analógico esquerdo aponta na tela. Versão do jogo 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Só na versão 1.4.3 do jogo",
+        "a câmera parada, o Link anda para onde o analógico esquerdo aponta na tela. Versão do jogo 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Só na versão 1.2.1 / 1.4.3 do jogo",
     [UI_MENU_FREECAM_KEY] = "Tecla da câmera livre",
     [UI_MENU_FREECAM_KEY_DESC] = "Uma tecla que passa a câmera pelas mesmas etapas: ela se solta do Link e voa, fica "
         "parada enquanto o Link volta a ser controlado, e volta. Enquanto ela voa: W A S D voam na direção da visão e "
         "para os lados, as teclas de ZR e ZL (X e Z por padrão) sobem e descem, o mouse e as setas giram, e as teclas "
-        "de L e R (Q e R) reduzem a velocidade à metade ou a dobram. Versão do jogo 1.4.3.",
+        "de L e R (Q e R) reduzem a velocidade à metade ou a dobram. Versão do jogo 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ajustes de jogabilidade",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustes de jogabilidade",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Controles com a roda do mouse para rotação e distância na Ultramão, seleção de armas e itens, e zoom suave no mapa.",
@@ -2023,6 +2187,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antisserrilhado do jogo (FXAA)",
     [UI_MENU_FXAA_DESC] = "A suavização de bordas FXAA do próprio jogo. Borra um pouco os detalhes finos; com o DLAA "
                           "ligado não é necessária.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Baixa latência",
     [UI_MENU_REFLEX_DESC] = "Reduz a latência do sistema. Ligado usa o NVIDIA Reflex (VK_NV_low_latency2); Ligado + Boost também mantém os clocks da GPU NVIDIA altos quando limitado pela CPU. Automático usa o Reflex na NVIDIA e o AMD Anti-Lag 2 (VK_AMD_anti_lag) na AMD. Aplica após reiniciar.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
@@ -2047,6 +2214,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS] = "Nitidez do FSR",
     [UI_MENU_FSR_SHARPNESS_DESC] = "Aumento de nitidez da cena 3D após o AMD FSR 3.1 ou FSR 4; 0 desliga.",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Qualidade de vida",
+    [UI_MENU_QOL_ULTRAHAND] = "Peças do Ultrahand ilimitadas",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "O Ultrahand continua aceitando peças além de 21; o limite acabou (128 peças). Desligado é o original, onde a 22ª peça é recusada. Acima de ~40 não foi testado.",
     [UI_MENU_CHEATS_NONE] = "Nenhum cheat para esta versão do jogo. Os cheats de um mod são um arquivo de cheats do "
                             "Atmosphere na pasta cheats dele, com o nome da build do jogo: mods\\<mod>\\cheats\\%s. "
                             "Reinicie o jogo para lê-los. Para cheats que alteram o código do jogo, o jogo se recompila "
@@ -2128,6 +2298,25 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u pontos dos seus patches de código são sobrepostos por %s, que está acima na "
                                      "lista.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Ele sobrepõe %u pontos dos patches de código de %s, que está abaixo na lista.",
+    [UI_MENU_NATIVE_GROUP] = "Cheats nativos",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "não está nesta compilação",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "A compilação desta versão do jogo não tem nenhum ponto de código para este botão, então ele não pode ser ligado.",
+    [UI_MENU_NATIVE_ARROWS] = "Flechas infinitas",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "As flechas não são gastas enquanto isto está ligado. Vale na hora; desligue e um disparo volta a contar.",
+    [UI_MENU_NATIVE_HEALTH] = "Saúde infinita",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Os golpes ainda acertam, mas a barra de vida se enche na hora enquanto isto está ligado. Desligue e o dano fica.",
+    [UI_MENU_NATIVE_DURABILITY] = "Durabilidade infinita",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Armas e escudos não se desgastam enquanto isto está ligado. Fogo ainda os destrói. Desligue e eles se desgastam normalmente.",
+    [UI_MENU_NATIVE_STAMINA] = "Vigor infinito",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Correr, escalar, nadar e carregar não gastam vigor enquanto isto está ligado. Desligue e a barra volta a esvaziar.",
+    [UI_MENU_NATIVE_ZONAI] = "Dispositivos Zonai infinitos",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Os dispositivos Zonai não são gastos enquanto isto está ligado. Desligue e cada uso volta a consumir um.",
+    [UI_MENU_NATIVE_FOOD] = "Comida infinita",
+    [UI_MENU_NATIVE_FOOD_DESC] = "A comida não é gasta enquanto isto está ligado. Desligue e comer volta a consumir um prato.",
+    [UI_MENU_NATIVE_SHOPPING] = "Compras grátis",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "As compras não custam nada enquanto isto está ligado. Desligue e os preços normais voltam.",
+    [UI_MENU_NATIVE_BATTERY] = "Bateria infinita",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "A bateria Zonai não se esgota enquanto isto está ligado. Desligue e ela volta a esgotar.",
 };
 
 // Simplified Chinese: this row covers the software keyboard and the whole menu, so the menu and the overlay read Chinese
@@ -2138,6 +2327,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "设置",
     [UI_MENU_TAB_SCREEN] = "显示",
+    [UI_MENU_TAB_COLOR] = "色彩", [UI_MENU_TAB_CAMERA] = "相机", [UI_MENU_GROUP_GRAPHICS] = "图形", [UI_MENU_GROUP_CAMERA] = "相机", [UI_MENU_GROUP_SYSTEM] = "系统", [UI_MENU_GROUP_EXTRAS] = "附加",
+    [UI_MENU_TAB_LIGHTING] = "光照", [UI_MENU_TAB_AA] = "抗锯齿", [UI_MENU_TAB_FREECAM] = "自由相机", [UI_MENU_TAB_GENERAL] = "常规",
     [UI_MENU_TAB_GAME] = "游戏",
     [UI_MENU_TAB_SOUND] = "声音",
     [UI_MENU_TAB_CONTROLS] = "操作",
@@ -2181,7 +2372,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "重启后生效",
     [UI_MENU_SET_BY_ENV] = "由环境变量设定",
     [UI_MENU_SAVE_FAILED] = "无法保存设置",
-    [UI_MENU_VERSION] = "TotK Recomp %s，游戏 %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s，游戏 %s",
     [UI_MENU_FULLSCREEN] = "全屏",
     [UI_MENU_FULLSCREEN_DESC] = "游戏铺满屏幕；按 F11 切换。",
     [UI_MENU_WINDOW_SIZE] = "窗口大小",
@@ -2192,6 +2383,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "垂直同步",
     [UI_MENU_PRESENT_IMMEDIATE] = "立即",
+    [UI_MENU_PRESENT_ADAPTIVE] = "自适应",
     [UI_MENU_PRESENT_IN_USE] = "使用中：%s",
     [UI_MENU_GPU] = "显卡",
     [UI_MENU_GPU_DESC] = "用于渲染游戏的 Vulkan 设备。",
@@ -2749,13 +2941,13 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE] = "步行幅度",
     [UI_MENU_WALK_SCALE_DESC] = "按住步行键时键盘摇杆的推动幅度。一半为走路，推满为奔跑。",
     [UI_MENU_FREECAM] = "自由镜头",
-    [UI_MENU_FREECAM_DESC] = "允许用下方的组合键或按键让镜头脱离林克自由飞行。默认关闭：关闭时游戏的镜头代码保持原样运行。重启后生效。仅限游戏版本 1.4.3。",
+    [UI_MENU_FREECAM_DESC] = "允许用下方的组合键或按键让镜头脱离林克自由飞行。默认关闭：关闭时游戏的镜头代码保持原样运行。重启后生效。仅限游戏版本 1.2.1 / 1.4.3。",
     [UI_MENU_FREECAM_OFF_NOTE] = "请先打开上方的“自由镜头”，然后重启",
     [UI_MENU_FREECAM_PAD] = "自由镜头组合键",
-    [UI_MENU_FREECAM_PAD_DESC] = "同时按下的手柄按键，让镜头依次切换三个阶段：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间游戏不接收输入：左摇杆沿视线方向和左右移动，扳机键上升和下降，右摇杆转动视角，每按一次 L 或 R 速度减半或加倍。镜头固定时，林克朝左摇杆在屏幕上指向的方向移动。游戏版本 1.4.3。",
-    [UI_MENU_FREECAM_PAD_V143] = "仅限游戏版本 1.4.3",
+    [UI_MENU_FREECAM_PAD_DESC] = "同时按下的手柄按键，让镜头依次切换三个阶段：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间游戏不接收输入：左摇杆沿视线方向和左右移动，扳机键上升和下降，右摇杆转动视角，每按一次 L 或 R 速度减半或加倍。镜头固定时，林克朝左摇杆在屏幕上指向的方向移动。游戏版本 1.2.1 / 1.4.3。",
+    [UI_MENU_FREECAM_PAD_V143] = "仅限游戏版本 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "自由镜头键",
-    [UI_MENU_FREECAM_KEY_DESC] = "让镜头依次切换相同阶段的按键：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间：W A S D 沿视线方向和左右移动，ZR 和 ZL 对应的按键（默认 X 和 Z）上升和下降，鼠标和方向键转动视角，L 和 R 对应的按键（默认 Q 和 R）让速度减半或加倍。游戏版本 1.4.3。",
+    [UI_MENU_FREECAM_KEY_DESC] = "让镜头依次切换相同阶段的按键：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间：W A S D 沿视线方向和左右移动，ZR 和 ZL 对应的按键（默认 X 和 Z）上升和下降，鼠标和方向键转动视角，L 和 R 对应的按键（默认 Q 和 R）让速度减半或加倍。游戏版本 1.2.1 / 1.4.3。",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "游戏操作微调",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "启用操作微调",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "使用鼠标滚轮控制究极手物体旋转与距离、武器与道具切换以及地图平滑缩放。",
@@ -2816,6 +3008,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_CHARS_FULL] = "强",
     [UI_MENU_FXAA] = "游戏抗锯齿（FXAA）",
     [UI_MENU_FXAA_DESC] = "游戏自身的 FXAA 边缘平滑。会让细节略微模糊；开启 DLAA 时不需要。",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "低延迟",
     [UI_MENU_REFLEX_DESC] = "降低系统延迟。开使用 NVIDIA Reflex (VK_NV_low_latency2);开 + 增强 (On + Boost) 还会在 CPU 瓶颈时保持 NVIDIA 显卡高频率。自动在 NVIDIA 显卡上使用 Reflex,在 AMD 显卡上使用 AMD Anti-Lag 2 (VK_AMD_anti_lag)。重启后生效。",
     [UI_MENU_REFLEX_AUTO] = "自动",
@@ -2838,6 +3033,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS] = "FSR 锐度",
     [UI_MENU_FSR_SHARPNESS_DESC] = "AMD FSR 3.1 或 FSR 4 之后 3D 场景的锐化强度；0 为关闭。",
     [UI_MENU_TAB_CHEATS] = "金手指",
+    [UI_MENU_TAB_QOL] = "便利性",
+    [UI_MENU_QOL_ULTRAHAND] = "究极手部件无上限",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "究极手可以继续连接超过 21 个部件，上限已移除（128 个）。关闭为原版，第 22 个会被拒绝。超过约 40 个未测试。",
     [UI_MENU_CHEATS_NONE] = "此游戏版本没有金手指。模组的金手指是它的 cheats 文件夹中以游戏构建命名的 Atmosphere "
                             "金手指文件：mods\\<模组>\\cheats\\%s。重启游戏后才会读取。对于修改游戏代码的金手指，"
                             "游戏会在启动时自行重新构建（几分钟）。",
@@ -2898,6 +3096,25 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "它对游戏数据的修改中有 %u 字节取代了列表中更靠下的 %s 的修改。",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "它有 %u 处代码补丁位置被列表中更靠上的 %s 覆盖。",
     [UI_MENU_MODS_OVERRIDES_CODE] = "它覆盖了 %u 处代码补丁位置，这些位置原属于列表中更靠下的 %s。",
+    [UI_MENU_NATIVE_GROUP] = "内置作弊",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "此版本中没有",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "此游戏版本的构建中没有这个开关对应的代码位置，因此无法开启。",
+    [UI_MENU_NATIVE_ARROWS] = "无限箭",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "开启时箭不会被消耗。立即生效；关闭后射击会重新消耗。",
+    [UI_MENU_NATIVE_HEALTH] = "无限生命",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "开启时攻击仍会命中，但生命条会立刻回满。关闭后伤害会保留。",
+    [UI_MENU_NATIVE_DURABILITY] = "无限耐久",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "开启时武器和盾牌不会磨损。火焰仍会毁掉它们。关闭后恢复正常磨损。",
+    [UI_MENU_NATIVE_STAMINA] = "无限耐力",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "开启时奔跑、攀爬、游泳和蓄力不消耗耐力。关闭后耐力条会重新减少。",
+    [UI_MENU_NATIVE_ZONAI] = "无限左纳乌装置",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "开启时左纳乌装置不会被消耗。关闭后每次使用会重新消耗一个。",
+    [UI_MENU_NATIVE_FOOD] = "无限食物",
+    [UI_MENU_NATIVE_FOOD_DESC] = "开启时食物不会被消耗。关闭后进食会重新消耗一份。",
+    [UI_MENU_NATIVE_SHOPPING] = "免费购物",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "开启时购物不花钱。关闭后恢复正常价格。",
+    [UI_MENU_NATIVE_BATTERY] = "无限电池",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "开启时左纳乌电池不会耗尽。关闭后会重新消耗。",
 };
 
 // German
@@ -2906,6 +3123,8 @@ static const char *const text_de[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Einstellungen",
     [UI_MENU_TAB_SCREEN] = "Bild",
+    [UI_MENU_TAB_COLOR] = "Farbe", [UI_MENU_TAB_CAMERA] = "Kamera", [UI_MENU_GROUP_GRAPHICS] = "Grafik", [UI_MENU_GROUP_CAMERA] = "Kamera", [UI_MENU_GROUP_SYSTEM] = "System", [UI_MENU_GROUP_EXTRAS] = "Extras",
+    [UI_MENU_TAB_LIGHTING] = "Beleuchtung", [UI_MENU_TAB_AA] = "Kantenglättung", [UI_MENU_TAB_FREECAM] = "Freie Kamera", [UI_MENU_TAB_GENERAL] = "Allgemein",
     [UI_MENU_TAB_GAME] = "Spiel",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Ton",
@@ -2922,7 +3141,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "nach Neustart",
     [UI_MENU_SET_BY_ENV] = "durch Umgebungsvariable gesetzt",
     [UI_MENU_SAVE_FAILED] = "Einstellungen konnten nicht gespeichert werden",
-    [UI_MENU_VERSION] = "TotK Recomp %s, Spiel %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, Spiel %s",
     [UI_MENU_FULLSCREEN] = "Vollbild",
     [UI_MENU_FULLSCREEN_DESC] = "Das Spiel füllt den Bildschirm; F11 schaltet um.",
     [UI_MENU_WINDOW_SIZE] = "Fenstergröße",
@@ -2933,6 +3152,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Sofort",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Adaptiv",
     [UI_MENU_PRESENT_IN_USE] = "aktiv: %s",
     [UI_MENU_GPU] = "Grafikkarte",
     [UI_MENU_GPU_DESC] = "Das Vulkan-Gerät, das das Spiel zeichnet.",
@@ -3090,6 +3310,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Kantenglättung des Spiels (FXAA)",
     [UI_MENU_FXAA_DESC] = "Die FXAA-Kantenglättung des Spiels. Sie verwischt feine Details etwas; mit DLAA wird sie "
                           "nicht gebraucht.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Niedrige Latenz",
     [UI_MENU_REFLEX_DESC] = "Senkt die Systemlatenz. Ein nutzt NVIDIA Reflex (VK_NV_low_latency2); Ein + Boost hält zusätzlich die NVIDIA-GPU-Takte in CPU-begrenzten Szenen hoch. Automatisch nutzt Reflex auf NVIDIA und AMD Anti-Lag 2 (VK_AMD_anti_lag) auf AMD. Gilt nach einem Neustart.",
     [UI_MENU_REFLEX_AUTO] = "Automatisch",
@@ -3360,7 +3583,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Freie Kamera",
     [UI_MENU_FREECAM_DESC] = "Lässt eine Tastenkombination oder eine Taste darunter die Ansicht von Link lösen und "
                              "frei fliegen. Standardmäßig aus: Ist sie aus, läuft der Kameracode des Spiels "
-                             "unverändert. Wirkt nach einem Neustart. Spielversion 1.4.3.",
+                             "unverändert. Wirkt nach einem Neustart. Spielversion 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Schalte oben Freie Kamera ein und starte dann neu",
     [UI_MENU_FREECAM_PAD] = "Freie-Kamera-Kombi",
     [UI_MENU_FREECAM_PAD_DESC] = "Gleichzeitig gedrückte Controller-Tasten, die die Ansicht durch drei Stufen "
@@ -3369,15 +3592,15 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "Eingaben: Der linke Stick fliegt entlang der Blickrichtung und seitwärts, die "
                                  "Trigger nach oben und unten, der rechte Stick dreht, und jeder Druck auf L oder R "
                                  "halbiert oder verdoppelt das Tempo. Bei festgestellter Ansicht geht Link dorthin, "
-                                 "wohin der linke Stick auf dem Bildschirm zeigt. Spielversion 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Nur Spielversion 1.4.3",
+                                 "wohin der linke Stick auf dem Bildschirm zeigt. Spielversion 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Nur Spielversion 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Freie-Kamera-Taste",
     [UI_MENU_FREECAM_KEY_DESC] = "Eine Taste, die die Ansicht durch dieselben Stufen schaltet: Sie verlässt Link und "
                                  "fliegt, sie bleibt, während Link weiterspielt, und sie kehrt zurück. Während sie "
                                  "fliegt: W A S D fliegen entlang der Blickrichtung und seitwärts, die auf ZR und ZL "
                                  "gelegten Tasten (standardmäßig X und Z) nach oben und unten, Maus und Pfeiltasten "
                                  "drehen, und die auf L und R gelegten Tasten (Q und R) halbieren oder verdoppeln das "
-                                 "Tempo. Spielversion 1.4.3.",
+                                 "Tempo. Spielversion 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay-Anpassungen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay-Anpassungen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mausrad-Steuerung für Drehung und Abstand der Ultrahand, Wechsel von "
@@ -3750,6 +3973,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR vergrößert nur)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Komfort",
+    [UI_MENU_QOL_ULTRAHAND] = "Ultrahand-Bauteile unbegrenzt",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand nimmt weiter Teile über 21 hinaus an; die Grenze ist weg (128 Teile). Aus ist das Original, in dem das 22. Teil abgelehnt wird. Über ~40 ist ungetestet.",
     [UI_MENU_CHEATS_NONE] = "Keine Cheats für diese Spielversion. Die Cheats eines Mods sind eine "
                             "Atmosphère-Cheatdatei in seinem cheats-Ordner, benannt nach dem Build des Spiels: "
                             "mods\\<mod>\\cheats\\%s. Starte das Spiel neu, um sie zu lesen. Für Cheats, die den "
@@ -3807,7 +4033,25 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u seiner Codepatch-Stellen werden von %s überschrieben, das weiter oben in der "
                                      "Liste steht.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Er überschreibt %u Codepatch-Stellen von %s, das weiter unten in der Liste steht.",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "Eigene Cheats",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "in diesem Build nicht enthalten",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "Der Build dieser Spielversion enthält keine Codestelle für diesen Schalter; er lässt sich daher nicht einschalten.",
+    [UI_MENU_NATIVE_ARROWS] = "Unbegrenzte Pfeile",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Pfeile werden nicht verbraucht, solange dies an ist. Wirkt sofort; ausschalten, und ein Schuss zählt wieder.",
+    [UI_MENU_NATIVE_HEALTH] = "Unbegrenzte Gesundheit",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Treffer landen weiterhin, aber die Lebensleiste füllt sich sofort wieder, solange dies an ist. Ausschalten, und Schaden bleibt.",
+    [UI_MENU_NATIVE_DURABILITY] = "Unbegrenzte Haltbarkeit",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Waffen und Schilde nutzen sich nicht ab, solange dies an ist. Feuer zerstört sie weiterhin. Ausschalten, und sie nutzen sich normal ab.",
+    [UI_MENU_NATIVE_STAMINA] = "Unbegrenzte Ausdauer",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Rennen, Klettern, Schwimmen und Aufladen kosten keine Ausdauer, solange dies an ist. Ausschalten, und die Leiste leert sich wieder.",
+    [UI_MENU_NATIVE_ZONAI] = "Unbegrenzte Zonai-Geräte",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Zonai-Geräte werden nicht verbraucht, solange dies an ist. Ausschalten, und eine Benutzung kostet wieder eines.",
+    [UI_MENU_NATIVE_FOOD] = "Unbegrenztes Essen",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Essen wird nicht verbraucht, solange dies an ist. Ausschalten, und Essen kostet wieder ein Stück.",
+    [UI_MENU_NATIVE_SHOPPING] = "Kostenlos einkaufen",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Einkäufe kosten nichts, solange dies an ist. Ausschalten, und die normalen Preise gelten wieder.",
+    [UI_MENU_NATIVE_BATTERY] = "Unbegrenzte Batterie",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "Die Zonai-Batterie entlädt sich nicht, solange dies an ist. Ausschalten, und sie entlädt sich wieder.",
     [UI_LW_STAGE_START] = "Wird vorbereitet",
     [UI_LW_STAGE_GPU] = "Grafik wird gestartet",
     [UI_LW_STAGE_FILES] = "Spieldateien werden vorbereitet",
@@ -3815,8 +4059,6 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_LW_STAGE_PIPELINES] = "Pipelines werden erstellt",
     [UI_LW_STAGE_GAME] = "Spiel wird gestartet",
     [UI_LW_FAILED] = "Das Spiel wurde beendet",
-    [UI_LW_FAILED_HINT] = "Das Protokoll unten nennt den Grund. Kopiere es für einen Fehlerbericht und schließe dann dieses "
-                          "Fenster.",
     [UI_LW_VERSION] = "v%s · Spiel %s",
     [UI_LW_COUNT] = "%s von %s",
     [UI_LW_LEFT_ITEMS] = "noch %s",
@@ -3842,6 +4084,8 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Paramètres",
     [UI_MENU_TAB_SCREEN] = "Écran",
+    [UI_MENU_TAB_COLOR] = "Couleur", [UI_MENU_TAB_CAMERA] = "Caméra", [UI_MENU_GROUP_GRAPHICS] = "Graphismes", [UI_MENU_GROUP_CAMERA] = "Caméra", [UI_MENU_GROUP_SYSTEM] = "Système", [UI_MENU_GROUP_EXTRAS] = "Extras",
+    [UI_MENU_TAB_LIGHTING] = "Éclairage", [UI_MENU_TAB_AA] = "Anticrénelage", [UI_MENU_TAB_FREECAM] = "Caméra libre", [UI_MENU_TAB_GENERAL] = "Général",
     [UI_MENU_TAB_GAME] = "Jeu",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Son",
@@ -3858,7 +4102,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "après redémarrage",
     [UI_MENU_SET_BY_ENV] = "fixé par une variable d'environnement",
     [UI_MENU_SAVE_FAILED] = "impossible d'enregistrer les paramètres",
-    [UI_MENU_VERSION] = "TotK Recomp %s, jeu %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, jeu %s",
     [UI_MENU_FULLSCREEN] = "Plein écran",
     [UI_MENU_FULLSCREEN_DESC] = "Le jeu remplit l'écran ; F11 bascule.",
     [UI_MENU_WINDOW_SIZE] = "Taille de la fenêtre",
@@ -3869,6 +4113,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Immédiat",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Adaptatif",
     [UI_MENU_PRESENT_IN_USE] = "utilisé : %s",
     [UI_MENU_GPU] = "Carte graphique",
     [UI_MENU_GPU_DESC] = "Le périphérique Vulkan qui dessine le jeu.",
@@ -4030,6 +4275,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Anticrénelage du jeu (FXAA)",
     [UI_MENU_FXAA_DESC] = "Le lissage des bords FXAA du jeu. Il floute un peu les détails fins ; avec DLAA, il n'est "
                           "pas nécessaire.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Faible latence",
     [UI_MENU_REFLEX_DESC] = "Réduit la latence du système. Activé utilise NVIDIA Reflex (VK_NV_low_latency2) ; Activé + Boost maintient aussi les fréquences du GPU NVIDIA élevées dans les scènes limitées par le CPU. Automatique utilise Reflex sur NVIDIA et AMD Anti-Lag 2 (VK_AMD_anti_lag) sur AMD. S'applique après un redémarrage.",
     [UI_MENU_REFLEX_AUTO] = "Automatique",
@@ -4304,7 +4552,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Caméra libre",
     [UI_MENU_FREECAM_DESC] = "Permet à une combinaison ou à une touche ci-dessous de détacher la vue de Link et de la "
                              "faire voler. Désactivée par défaut : ainsi, le code de caméra du jeu s'exécute tel "
-                             "quel. S'applique après un redémarrage. Version 1.4.3 du jeu.",
+                             "quel. S'applique après un redémarrage. Version 1.2.1 / 1.4.3 du jeu.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Activez Caméra libre ci-dessus, puis redémarrez",
     [UI_MENU_FREECAM_PAD] = "Combinaison caméra libre",
     [UI_MENU_FREECAM_PAD_DESC] = "Boutons de manette pressés ensemble qui font passer la vue par trois étapes : elle "
@@ -4313,15 +4561,15 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "stick gauche fait voler le long de la vue et sur les côtés, les gâchettes vers le "
                                  "haut et le bas, le stick droit tourne, et chaque appui sur L ou R divise par deux "
                                  "ou double la vitesse. Vue fixée, Link marche là où pointe le stick gauche à "
-                                 "l'écran. Version 1.4.3 du jeu.",
-    [UI_MENU_FREECAM_PAD_V143] = "Version 1.4.3 du jeu uniquement",
+                                 "l'écran. Version 1.2.1 / 1.4.3 du jeu.",
+    [UI_MENU_FREECAM_PAD_V143] = "Version 1.2.1 / 1.4.3 du jeu uniquement",
     [UI_MENU_FREECAM_KEY] = "Touche de caméra libre",
     [UI_MENU_FREECAM_KEY_DESC] = "Une touche qui fait passer la vue par les mêmes étapes : elle quitte Link et vole, "
                                  "elle reste pendant que Link continue de jouer, puis elle revient. Pendant le vol : "
                                  "W A S D font voler le long de la vue et sur les côtés, les touches attribuées à ZR "
                                  "et ZL (X et Z par défaut) vers le haut et le bas, la souris et les flèches "
                                  "tournent, et les touches attribuées à L et R (Q et R) divisent par deux ou doublent "
-                                 "la vitesse. Version 1.4.3 du jeu.",
+                                 "la vitesse. Version 1.2.1 / 1.4.3 du jeu.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ajustements de jeu",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustements de jeu",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Commandes à la molette de la souris pour la rotation et la distance de "
@@ -4708,6 +4956,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinéaire",
     [UI_MENU_OV_SCALE_DOWN] = "bilinéaire (FSR ne fait qu'agrandir)",
     [UI_MENU_TAB_CHEATS] = "Triches",
+    [UI_MENU_TAB_QOL] = "Confort",
+    [UI_MENU_QOL_ULTRAHAND] = "Pièces Ultrahand illimitées",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "L'Ultrahand accepte des pièces au-delà de 21 ; la limite a disparu (128 pièces). Désactivé = l'original, où la 22e pièce est refusée. Au-delà de ~40 non testé.",
     [UI_MENU_CHEATS_NONE] = "Aucun code de triche pour cette version du jeu. Les codes d'un mod sont un fichier de "
                             "triche Atmosphère dans son dossier cheats, nommé d'après le build du jeu : "
                             "mods\\<mod>\\cheats\\%s. Redémarrez le jeu pour les lire. Pour les codes qui modifient "
@@ -4766,7 +5017,25 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                      "placé plus haut dans la liste.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Il remplace %u emplacements de correctifs de code de %s, placé plus bas dans la "
                                     "liste.",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "Cheats intégrés",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "absent de cette version",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La version compilée de cette version du jeu ne contient aucun site de code pour ce réglage : il ne peut pas être activé.",
+    [UI_MENU_NATIVE_ARROWS] = "Flèches infinies",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Les flèches ne sont pas consommées tant que ceci est actif. Effet immédiat ; désactivez et un tir compte à nouveau.",
+    [UI_MENU_NATIVE_HEALTH] = "Santé infinie",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Les coups portent toujours, mais la barre de vie se remplit aussitôt tant que ceci est actif. Désactivez et les dégâts restent.",
+    [UI_MENU_NATIVE_DURABILITY] = "Durabilité infinie",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Les armes et boucliers ne s'usent pas tant que ceci est actif. Le feu les détruit toujours. Désactivez et ils s'usent normalement.",
+    [UI_MENU_NATIVE_STAMINA] = "Endurance infinie",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Courir, grimper, nager et charger ne coûte pas d'endurance tant que ceci est actif. Désactivez et la jauge se vide de nouveau.",
+    [UI_MENU_NATIVE_ZONAI] = "Appareils Zonai infinis",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Les appareils Zonai ne sont pas consommés tant que ceci est actif. Désactivez et une utilisation en prend un de nouveau.",
+    [UI_MENU_NATIVE_FOOD] = "Nourriture infinie",
+    [UI_MENU_NATIVE_FOOD_DESC] = "La nourriture n'est pas consommée tant que ceci est actif. Désactivez et manger prend à nouveau un plat.",
+    [UI_MENU_NATIVE_SHOPPING] = "Achats gratuits",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Les achats sont gratuits tant que ceci est actif. Désactivez et les prix normaux reviennent.",
+    [UI_MENU_NATIVE_BATTERY] = "Batterie infinie",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "La batterie Zonai ne se vide pas tant que ceci est actif. Désactivez et elle se vide de nouveau.",
     [UI_LW_STAGE_START] = "Préparation",
     [UI_LW_STAGE_GPU] = "Démarrage du rendu graphique",
     [UI_LW_STAGE_FILES] = "Préparation des fichiers du jeu",
@@ -4774,8 +5043,6 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_LW_STAGE_PIPELINES] = "Création des pipelines",
     [UI_LW_STAGE_GAME] = "Démarrage du jeu",
     [UI_LW_FAILED] = "Le jeu s'est arrêté",
-    [UI_LW_FAILED_HINT] = "Le journal ci-dessous en donne la raison. Copiez-le pour un rapport de bug, puis fermez cette "
-                          "fenêtre.",
     [UI_LW_VERSION] = "v%s · jeu %s",
     [UI_LW_COUNT] = "%s sur %s",
     [UI_LW_LEFT_ITEMS] = "encore %s",
@@ -4801,6 +5068,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Ajustes",
     [UI_MENU_TAB_SCREEN] = "Pantalla",
+    [UI_MENU_TAB_COLOR] = "Color", [UI_MENU_TAB_CAMERA] = "Cámara", [UI_MENU_GROUP_GRAPHICS] = "Gráficos", [UI_MENU_GROUP_CAMERA] = "Cámara", [UI_MENU_GROUP_SYSTEM] = "Sistema", [UI_MENU_GROUP_EXTRAS] = "Extras",
+    [UI_MENU_TAB_LIGHTING] = "Iluminación", [UI_MENU_TAB_AA] = "Antialiasing", [UI_MENU_TAB_FREECAM] = "Cámara libre", [UI_MENU_TAB_GENERAL] = "General",
     [UI_MENU_TAB_GAME] = "Juego",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Sonido",
@@ -4817,7 +5086,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "tras reiniciar",
     [UI_MENU_SET_BY_ENV] = "fijado por una variable de entorno",
     [UI_MENU_SAVE_FAILED] = "no se pudieron guardar los ajustes",
-    [UI_MENU_VERSION] = "TotK Recomp %s, juego %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, juego %s",
     [UI_MENU_FULLSCREEN] = "Pantalla completa",
     [UI_MENU_FULLSCREEN_DESC] = "El juego ocupa toda la pantalla; F11 la alterna.",
     [UI_MENU_WINDOW_SIZE] = "Tamaño de la ventana",
@@ -4828,6 +5097,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Inmediato",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Adaptativo",
     [UI_MENU_PRESENT_IN_USE] = "en uso: %s",
     [UI_MENU_GPU] = "Tarjeta gráfica",
     [UI_MENU_GPU_DESC] = "El dispositivo Vulkan que dibuja el juego.",
@@ -4985,6 +5255,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del juego (FXAA)",
     [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
                           "DLAA no hace falta.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Baja latencia",
     [UI_MENU_REFLEX_DESC] = "Reduce la latencia del sistema. Sí usa NVIDIA Reflex (VK_NV_low_latency2); Sí + Boost mantiene además altas las frecuencias de la GPU NVIDIA en escenas limitadas por la CPU. Automático usa Reflex en NVIDIA y AMD Anti-Lag 2 (VK_AMD_anti_lag) en AMD. Se aplica tras reiniciar.",
     [UI_MENU_REFLEX_AUTO] = "Automático",
@@ -5252,7 +5525,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Cámara libre",
     [UI_MENU_FREECAM_DESC] = "Permite que una combinación o una tecla de abajo separe la vista de Link y la haga "
                              "volar. Desactivada de forma predeterminada: así el código de cámara del juego funciona "
-                             "tal como se publicó. Se aplica tras reiniciar. Versión 1.4.3 del juego.",
+                             "tal como se publicó. Se aplica tras reiniciar. Versión 1.2.1 / 1.4.3 del juego.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Activa «Cámara libre» arriba y reinicia",
     [UI_MENU_FREECAM_PAD] = "Botones de cámara libre",
     [UI_MENU_FREECAM_PAD_DESC] = "Botones del mando pulsados a la vez que pasan la vista por tres fases: se separa de "
@@ -5261,14 +5534,14 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "dirección de la vista y de lado, los gatillos arriba y abajo, el stick derecho "
                                  "gira, y cada pulsación de L o R divide a la mitad o duplica la velocidad. Con la "
                                  "vista fija, Link camina hacia donde apunta el stick izquierdo en la pantalla. "
-                                 "Versión 1.4.3 del juego.",
-    [UI_MENU_FREECAM_PAD_V143] = "Solo la versión 1.4.3 del juego",
+                                 "Versión 1.2.1 / 1.4.3 del juego.",
+    [UI_MENU_FREECAM_PAD_V143] = "Solo la versión 1.2.1 / 1.4.3 del juego",
     [UI_MENU_FREECAM_KEY] = "Tecla de cámara libre",
     [UI_MENU_FREECAM_KEY_DESC] = "Una tecla que pasa la vista por las mismas fases: se separa de Link y vuela, se "
                                  "queda quieta mientras sigues jugando con Link, y vuelve. Mientras vuela: W A S D "
                                  "vuelan en la dirección de la vista y de lado, las teclas asignadas a ZR y ZL (X y Z "
                                  "de forma predeterminada) arriba y abajo, el ratón y las flechas giran, y las teclas "
-                                 "asignadas a L y R (Q y R) dividen a la mitad o duplican la velocidad. Versión 1.4.3 "
+                                 "asignadas a L y R (Q y R) dividen a la mitad o duplican la velocidad. Versión 1.2.1 / 1.4.3 "
                                  "del juego.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Jugabilidad",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustes de jugabilidad",
@@ -5651,6 +5924,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilineal",
     [UI_MENU_OV_SCALE_DOWN] = "bilineal (FSR solo amplía)",
     [UI_MENU_TAB_CHEATS] = "Trucos",
+    [UI_MENU_TAB_QOL] = "Calidad de vida",
+    [UI_MENU_QOL_ULTRAHAND] = "Piezas de Ultrahand ilimitadas",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "El Ultrahand sigue aceptando piezas más allá de 21; el límite desapareció (128 piezas). Desactivado es el original, donde se rechaza la pieza 22. Más de ~40 sin probar.",
     [UI_MENU_CHEATS_NONE] = "No hay trucos para esta versión del juego. Los trucos de un mod son un archivo de trucos "
                             "de Atmosphère en su carpeta cheats, con el nombre de la build del juego: "
                             "mods\\<mod>\\cheats\\%s. Reinicia el juego para leerlos. Para los trucos que cambian el "
@@ -5708,7 +5984,25 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u de sus puntos de parche de código quedan anulados por %s, que está más "
                                      "arriba en la lista.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Anula %u puntos de parche de código de %s, que está más abajo en la lista.",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "Trucos integrados",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "no está en esta compilación",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La compilación de esta versión del juego no incluye ningún punto de código para este control, así que no se puede activar.",
+    [UI_MENU_NATIVE_ARROWS] = "Flechas infinitas",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Las flechas no se gastan mientras esto está activo. Surte efecto al instante; desactívalo y un disparo vuelve a contar.",
+    [UI_MENU_NATIVE_HEALTH] = "Salud infinita",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Los golpes siguen entrando, pero la barra de vida se rellena al instante mientras esto está activo. Desactívalo y el daño se queda.",
+    [UI_MENU_NATIVE_DURABILITY] = "Durabilidad infinita",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Las armas y los escudos no se desgastan mientras esto está activo. El fuego sigue destruyéndolos. Desactívalo y se desgastan con normalidad.",
+    [UI_MENU_NATIVE_STAMINA] = "Resistencia infinita",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Correr, escalar, nadar y cargar no gastan resistencia mientras esto está activo. Desactívalo y la barra vuelve a vaciarse.",
+    [UI_MENU_NATIVE_ZONAI] = "Aparatos Zonai infinitos",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Los aparatos Zonai no se gastan mientras esto está activo. Desactívalo y usarlos vuelve a gastar uno.",
+    [UI_MENU_NATIVE_FOOD] = "Comida infinita",
+    [UI_MENU_NATIVE_FOOD_DESC] = "La comida no se gasta mientras esto está activo. Desactívalo y comer vuelve a gastar un plato.",
+    [UI_MENU_NATIVE_SHOPPING] = "Compras gratis",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Las compras no cuestan nada mientras esto está activo. Desactívalo y vuelven los precios normales.",
+    [UI_MENU_NATIVE_BATTERY] = "Batería infinita",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "La batería Zonai no se agota mientras esto está activo. Desactívalo y vuelve a agotarse.",
     [UI_LW_STAGE_START] = "Preparando",
     [UI_LW_STAGE_GPU] = "Iniciando los gráficos",
     [UI_LW_STAGE_FILES] = "Preparando los archivos del juego",
@@ -5716,8 +6010,6 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_LW_STAGE_PIPELINES] = "Creando pipelines",
     [UI_LW_STAGE_GAME] = "Iniciando el juego",
     [UI_LW_FAILED] = "El juego se ha detenido",
-    [UI_LW_FAILED_HINT] = "El registro de abajo indica el motivo. Cópialo para un informe de errores y luego cierra esta "
-                          "ventana.",
     [UI_LW_VERSION] = "v%s · juego %s",
     [UI_LW_COUNT] = "%s de %s",
     [UI_LW_LEFT_ITEMS] = "quedan %s",
@@ -5743,6 +6035,8 @@ static const char *const text_it[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Impostazioni",
     [UI_MENU_TAB_SCREEN] = "Schermo",
+    [UI_MENU_TAB_COLOR] = "Colore", [UI_MENU_TAB_CAMERA] = "Telecamera", [UI_MENU_GROUP_GRAPHICS] = "Grafica", [UI_MENU_GROUP_CAMERA] = "Telecamera", [UI_MENU_GROUP_SYSTEM] = "Sistema", [UI_MENU_GROUP_EXTRAS] = "Extra",
+    [UI_MENU_TAB_LIGHTING] = "Illuminazione", [UI_MENU_TAB_AA] = "Antialiasing", [UI_MENU_TAB_FREECAM] = "Telecamera libera", [UI_MENU_TAB_GENERAL] = "Generale",
     [UI_MENU_TAB_GAME] = "Gioco",
     [UI_MENU_TAB_MODS] = "Mod",
     [UI_MENU_TAB_SOUND] = "Audio",
@@ -5759,7 +6053,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "dopo il riavvio",
     [UI_MENU_SET_BY_ENV] = "impostato da una variabile d'ambiente",
     [UI_MENU_SAVE_FAILED] = "impossibile salvare le impostazioni",
-    [UI_MENU_VERSION] = "TotK Recomp %s, gioco %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, gioco %s",
     [UI_MENU_FULLSCREEN] = "Schermo intero",
     [UI_MENU_FULLSCREEN_DESC] = "Il gioco riempie lo schermo; F11 lo attiva e disattiva.",
     [UI_MENU_WINDOW_SIZE] = "Dimensione finestra",
@@ -5770,6 +6064,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Immediata",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Adattivo",
     [UI_MENU_PRESENT_IN_USE] = "in uso: %s",
     [UI_MENU_GPU] = "Scheda grafica",
     [UI_MENU_GPU_DESC] = "Il dispositivo Vulkan che disegna il gioco.",
@@ -5925,6 +6220,9 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Antialiasing del gioco (FXAA)",
     [UI_MENU_FXAA_DESC] = "Lo smussamento dei bordi FXAA del gioco. Sfoca un po' i dettagli fini; con DLAA attivo non "
                           "serve.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Bassa latenza",
     [UI_MENU_REFLEX_DESC] = "Riduce la latenza del sistema. Sì usa NVIDIA Reflex (VK_NV_low_latency2); Sì + Boost mantiene inoltre alte le frequenze della GPU NVIDIA nelle scene limitate dalla CPU. Automatico usa Reflex su NVIDIA e AMD Anti-Lag 2 (VK_AMD_anti_lag) su AMD. Si applica dopo un riavvio.",
     [UI_MENU_REFLEX_AUTO] = "Automatico",
@@ -6197,7 +6495,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_DESC] = "Permette a una combinazione o a un tasto qui sotto di staccare la visuale da Link e "
                              "farla volare. Disattivata per impostazione predefinita: così il codice della telecamera "
                              "del gioco funziona come in origine. Ha effetto dopo il riavvio. Versione del gioco "
-                             "1.4.3.",
+                             "1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Attiva «Telecamera libera» qui sopra, poi riavvia",
     [UI_MENU_FREECAM_PAD] = "Combo telecamera libera",
     [UI_MENU_FREECAM_PAD_DESC] = "Pulsanti del controller premuti insieme che portano la visuale attraverso tre fasi: "
@@ -6205,15 +6503,15 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                  "torna indietro. Mentre vola il gioco non riceve input: la levetta sinistra la fa "
                                  "volare lungo la visuale e di lato, i grilletti in su e in giù, la levetta destra la "
                                  "gira, e ogni pressione di L o R dimezza o raddoppia la velocità. Quando è ferma, "
-                                 "Link cammina dove punta la levetta sinistra sullo schermo. Versione del gioco 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Solo versione 1.4.3 del gioco",
+                                 "Link cammina dove punta la levetta sinistra sullo schermo. Versione del gioco 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Solo versione 1.2.1 / 1.4.3 del gioco",
     [UI_MENU_FREECAM_KEY] = "Tasto telecamera libera",
     [UI_MENU_FREECAM_KEY_DESC] = "Un tasto che porta la visuale attraverso le stesse fasi: lascia Link e vola, resta "
                                  "ferma mentre Link continua a muoversi, e torna indietro. Mentre vola: W A S D la "
                                  "fanno volare lungo la visuale e di lato, i tasti assegnati a ZR e ZL (X e Z per "
                                  "impostazione predefinita) in su e in giù, il mouse e i tasti freccia la girano, e i "
                                  "tasti assegnati a L e R (Q e R) dimezzano o raddoppiano la velocità. Versione del "
-                                 "gioco 1.4.3.",
+                                 "gioco 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ritocchi di gioco",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ritocchi di gioco",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Comandi con la rotellina del mouse per rotazione e distanza "
@@ -6596,6 +6894,9 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilineare",
     [UI_MENU_OV_SCALE_DOWN] = "bilineare (FSR solo ingrandisce)",
     [UI_MENU_TAB_CHEATS] = "Trucchi",
+    [UI_MENU_TAB_QOL] = "Qualità della vita",
+    [UI_MENU_QOL_ULTRAHAND] = "Parti Ultrahand illimitate",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "L'Ultrahand continua ad accettare parti oltre 21; il limite non c'è più (128 parti). Disattivato è l'originale, dove la 22ª parte viene rifiutata. Oltre ~40 non testato.",
     [UI_MENU_CHEATS_NONE] = "Nessun trucco per questa versione del gioco. I trucchi di una mod sono un file di "
                             "trucchi Atmosphère nella sua cartella cheats, con il nome della build del gioco: "
                             "mods\\<mod>\\cheats\\%s. Riavvia il gioco per leggerli. Per i trucchi che cambiano il "
@@ -6652,7 +6953,25 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u dei suoi punti di patch del codice sono sostituiti da %s, che è più in alto "
                                      "nell'elenco.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Sostituisce %u punti di patch del codice di %s, che è più in basso nell'elenco.",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "Trucchi integrati",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "non presente in questa build",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La build di questa versione del gioco non contiene alcun punto di codice per questo interruttore, quindi non può essere attivato.",
+    [UI_MENU_NATIVE_ARROWS] = "Frecce infinite",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Le frecce non si consumano mentre è attivo. Ha effetto immediato; disattivalo e un tiro conta di nuovo.",
+    [UI_MENU_NATIVE_HEALTH] = "Salute infinita",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "I colpi vanno comunque a segno, ma la barra della salute si riempie subito mentre è attivo. Disattivalo e il danno resta.",
+    [UI_MENU_NATIVE_DURABILITY] = "Durabilità infinita",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Armi e scudi non si usurano mentre è attivo. Il fuoco li distrugge comunque. Disattivalo e si usurano normalmente.",
+    [UI_MENU_NATIVE_STAMINA] = "Resistenza infinita",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Correre, arrampicarsi, nuotare e caricare non consumano resistenza mentre è attivo. Disattivalo e la barra torna a svuotarsi.",
+    [UI_MENU_NATIVE_ZONAI] = "Dispositivi Zonai infiniti",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "I dispositivi Zonai non si consumano mentre è attivo. Disattivalo e un uso ne consuma di nuovo uno.",
+    [UI_MENU_NATIVE_FOOD] = "Cibo infinito",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Il cibo non si consuma mentre è attivo. Disattivalo e mangiare consuma di nuovo un piatto.",
+    [UI_MENU_NATIVE_SHOPPING] = "Acquisti gratis",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Gli acquisti non costano nulla mentre è attivo. Disattivalo e tornano i prezzi normali.",
+    [UI_MENU_NATIVE_BATTERY] = "Batteria infinita",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "La batteria Zonai non si scarica mentre è attivo. Disattivalo e si scarica di nuovo.",
     [UI_LW_STAGE_START] = "Preparazione",
     [UI_LW_STAGE_GPU] = "Avvio della grafica",
     [UI_LW_STAGE_FILES] = "Preparazione dei file di gioco",
@@ -6660,8 +6979,6 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_LW_STAGE_PIPELINES] = "Creazione delle pipeline",
     [UI_LW_STAGE_GAME] = "Avvio del gioco",
     [UI_LW_FAILED] = "Il gioco si è fermato",
-    [UI_LW_FAILED_HINT] = "Il registro qui sotto ne indica il motivo. Copialo per una segnalazione di bug, poi chiudi questa "
-                          "finestra.",
     [UI_LW_VERSION] = "v%s · gioco %s",
     [UI_LW_COUNT] = "%s di %s",
     [UI_LW_LEFT_ITEMS] = "ne mancano %s",
@@ -6687,6 +7004,8 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Instellingen",
     [UI_MENU_TAB_SCREEN] = "Scherm",
+    [UI_MENU_TAB_COLOR] = "Kleur", [UI_MENU_TAB_CAMERA] = "Camera", [UI_MENU_GROUP_GRAPHICS] = "Beeld", [UI_MENU_GROUP_CAMERA] = "Camera", [UI_MENU_GROUP_SYSTEM] = "Systeem", [UI_MENU_GROUP_EXTRAS] = "Extra",
+    [UI_MENU_TAB_LIGHTING] = "Verlichting", [UI_MENU_TAB_AA] = "Anti-aliasing", [UI_MENU_TAB_FREECAM] = "Vrije camera", [UI_MENU_TAB_GENERAL] = "Algemeen",
     [UI_MENU_TAB_GAME] = "Spel",
     [UI_MENU_TAB_MODS] = "Mods",
     [UI_MENU_TAB_SOUND] = "Geluid",
@@ -6703,7 +7022,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "na herstart",
     [UI_MENU_SET_BY_ENV] = "ingesteld door omgevingsvariabele",
     [UI_MENU_SAVE_FAILED] = "instellingen konden niet worden opgeslagen",
-    [UI_MENU_VERSION] = "TotK Recomp %s, spel %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, spel %s",
     [UI_MENU_FULLSCREEN] = "Volledig scherm",
     [UI_MENU_FULLSCREEN_DESC] = "Het spel vult het scherm; F11 schakelt het om.",
     [UI_MENU_WINDOW_SIZE] = "Venstergrootte",
@@ -6714,6 +7033,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Direct",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Adaptief",
     [UI_MENU_PRESENT_IN_USE] = "in gebruik: %s",
     [UI_MENU_GPU] = "Videokaart",
     [UI_MENU_GPU_DESC] = "Het Vulkan-apparaat dat het spel tekent.",
@@ -6871,6 +7191,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FXAA] = "Anti-aliasing van het spel (FXAA)",
     [UI_MENU_FXAA_DESC] = "De eigen FXAA-randverzachting van het spel. Ze maakt fijne details iets vager; met DLAA is "
                           "ze niet nodig.",
+    [UI_MENU_CEL_SHADING] = "Cel-shading",
+    [UI_MENU_CEL_SHADING_DESC] = "De gestileerde cel-/toon-shading van het spel op personages, uitrusting en vijanden. "
+                                 "Uit schakelt live over op vloeiende belichting zonder gloed of schaduwen te breken.",
     [UI_MENU_REFLEX] = "Lage latentie",
     [UI_MENU_REFLEX_DESC] = "Verlaagt de systeemlatentie. Aan gebruikt NVIDIA Reflex (VK_NV_low_latency2); Aan + Boost houdt bovendien de klokfrequenties van de NVIDIA-GPU hoog in scènes die door de CPU beperkt zijn. Automatisch gebruikt Reflex op NVIDIA en AMD Anti-Lag 2 (VK_AMD_anti_lag) op AMD. Geldt na een herstart.",
     [UI_MENU_REFLEX_AUTO] = "Automatisch",
@@ -7131,7 +7454,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM] = "Vrije camera",
     [UI_MENU_FREECAM_DESC] = "Laat een combinatie of een toets hieronder het beeld van Link losmaken en ermee "
                              "vliegen. Standaard uit: zolang het uit staat, draait de cameracode van het spel zoals "
-                             "uitgebracht. Werkt na een herstart. Spelversie 1.4.3.",
+                             "uitgebracht. Werkt na een herstart. Spelversie 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Zet Vrije camera hierboven aan en herstart",
     [UI_MENU_FREECAM_PAD] = "Combinatie vrije camera",
     [UI_MENU_FREECAM_PAD_DESC] = "Controllerknoppen die samen ingedrukt het beeld door drie fasen leiden: het verlaat "
@@ -7140,15 +7463,15 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                  "linkerstick vliegt langs de kijkrichting en zijwaarts, de triggers omhoog en "
                                  "omlaag, de rechterstick draait, en elke druk op L of R halveert of verdubbelt de "
                                  "snelheid. Vastgezet loopt Link waar de linkerstick op het scherm heen wijst. "
-                                 "Spelversie 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Alleen spelversie 1.4.3",
+                                 "Spelversie 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Alleen spelversie 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Toets vrije camera",
     [UI_MENU_FREECAM_KEY_DESC] = "Een toets die het beeld door dezelfde fasen leidt: het verlaat Link en vliegt, het "
                                  "blijft staan terwijl Link verder speelt, en het komt terug. Zolang het vliegt: W A "
                                  "S D vliegen langs de kijkrichting en zijwaarts, de toetsen gekoppeld aan ZR en ZL "
                                  "(standaard X en Z) omhoog en omlaag, de muis en de pijltoetsen draaien, en de "
                                  "toetsen gekoppeld aan L en R (Q en R) halveren of verdubbelen de snelheid. "
-                                 "Spelversie 1.4.3.",
+                                 "Spelversie 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Spelaanpassingen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Spelaanpassingen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Muiswielbesturing voor draaien en afstand bij Ultrahand, wisselen van "
@@ -7522,6 +7845,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilineair",
     [UI_MENU_OV_SCALE_DOWN] = "bilineair (FSR vergroot alleen)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
+    [UI_MENU_TAB_QOL] = "Gebruiksgemak",
+    [UI_MENU_QOL_ULTRAHAND] = "Ultrahand-onderdelen onbeperkt",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand blijft onderdelen aannemen voorbij 21; de limiet is weg (128 onderdelen). Uit is het origineel, waarin het 22e onderdeel wordt geweigerd. Boven ~40 ongetest.",
     [UI_MENU_CHEATS_NONE] = "Geen cheats voor deze spelversie. De cheats van een mod zijn een Atmosphère-cheatbestand "
                             "in zijn cheats-map, genoemd naar de build van het spel: mods\\<mod>\\cheats\\%s. Start "
                             "het spel opnieuw om ze te lezen. Voor cheats die de spelcode wijzigen, bouwt het spel "
@@ -7579,7 +7905,25 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u van zijn codepatchplaatsen worden overschreven door %s, dat hoger in de "
                                      "lijst staat.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Hij overschrijft %u codepatchplaatsen van %s, dat lager in de lijst staat.",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "Ingebouwde cheats",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "niet in deze build",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "De build van deze spelversie bevat geen codeplek voor deze schakelaar, dus hij kan niet aan.",
+    [UI_MENU_NATIVE_ARROWS] = "Oneindige pijlen",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Pijlen raken niet op zolang dit aan staat. Werkt meteen; zet het uit en een schot telt weer.",
+    [UI_MENU_NATIVE_HEALTH] = "Oneindige gezondheid",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Treffers komen nog steeds aan, maar de gezondheidsbalk vult zich meteen weer zolang dit aan staat. Zet het uit en schade blijft.",
+    [UI_MENU_NATIVE_DURABILITY] = "Oneindige duurzaamheid",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Wapens en schilden slijten niet zolang dit aan staat. Vuur vernielt ze nog steeds. Zet het uit en ze slijten weer normaal.",
+    [UI_MENU_NATIVE_STAMINA] = "Oneindig uithoudingsvermogen",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Rennen, klimmen, zwemmen en opladen kosten geen uithoudingsvermogen zolang dit aan staat. Zet het uit en de balk loopt weer leeg.",
+    [UI_MENU_NATIVE_ZONAI] = "Oneindige Zonai-apparaten",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Zonai-apparaten raken niet op zolang dit aan staat. Zet het uit en een gebruik kost weer een apparaat.",
+    [UI_MENU_NATIVE_FOOD] = "Oneindig eten",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Eten raakt niet op zolang dit aan staat. Zet het uit en eten kost weer een gerecht.",
+    [UI_MENU_NATIVE_SHOPPING] = "Gratis winkelen",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Aankopen kosten niets zolang dit aan staat. Zet het uit en de normale prijzen komen terug.",
+    [UI_MENU_NATIVE_BATTERY] = "Oneindige batterij",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "De Zonai-batterij loopt niet leeg zolang dit aan staat. Zet het uit en hij loopt weer leeg.",
     [UI_LW_STAGE_START] = "Voorbereiden",
     [UI_LW_STAGE_GPU] = "Graphics starten",
     [UI_LW_STAGE_FILES] = "Spelbestanden voorbereiden",
@@ -7613,6 +7957,8 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "設定",
     [UI_MENU_TAB_SCREEN] = "画面",
+    [UI_MENU_TAB_COLOR] = "カラー", [UI_MENU_TAB_CAMERA] = "カメラ", [UI_MENU_GROUP_GRAPHICS] = "グラフィック", [UI_MENU_GROUP_CAMERA] = "カメラ", [UI_MENU_GROUP_SYSTEM] = "システム", [UI_MENU_GROUP_EXTRAS] = "その他",
+    [UI_MENU_TAB_LIGHTING] = "ライティング", [UI_MENU_TAB_AA] = "アンチエイリアス", [UI_MENU_TAB_FREECAM] = "フリーカメラ", [UI_MENU_TAB_GENERAL] = "一般",
     [UI_MENU_TAB_GAME] = "ゲーム",
     [UI_MENU_TAB_MODS] = "Mod",
     [UI_MENU_TAB_SOUND] = "サウンド",
@@ -7629,7 +7975,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "再起動後",
     [UI_MENU_SET_BY_ENV] = "環境変数で固定",
     [UI_MENU_SAVE_FAILED] = "設定を保存できませんでした",
-    [UI_MENU_VERSION] = "TotK Recomp %s、ゲーム %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s、ゲーム %s",
     [UI_MENU_FULLSCREEN] = "フルスクリーン",
     [UI_MENU_FULLSCREEN_DESC] = "ゲームで画面全体を使います。F11 で切り替えます。",
     [UI_MENU_WINDOW_SIZE] = "ウィンドウサイズ",
@@ -7640,6 +7986,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "メールボックス",
     [UI_MENU_PRESENT_VSYNC] = "垂直同期",
     [UI_MENU_PRESENT_IMMEDIATE] = "即時",
+    [UI_MENU_PRESENT_ADAPTIVE] = "アダプティブ",
     [UI_MENU_PRESENT_IN_USE] = "使用中: %s",
     [UI_MENU_GPU] = "グラフィックカード",
     [UI_MENU_GPU_DESC] = "ゲームを描画する Vulkan デバイスです。",
@@ -7760,6 +8107,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_ULTRA] = "ウルトラパフォーマンス",
     [UI_MENU_FXAA] = "ゲームのアンチエイリアス (FXAA)",
     [UI_MENU_FXAA_DESC] = "ゲーム標準の FXAA による輪郭の平滑化です。細部が少しぼやけます。DLAA がオンなら不要です。",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "低遅延",
     [UI_MENU_REFLEX_DESC] = "システムの遅延を減らします。オンは NVIDIA Reflex (VK_NV_low_latency2) を使い、オン + ブースト は CPU がボトルネックの場面で NVIDIA GPU のクロックも高く保ちます。自動は NVIDIA では Reflex、AMD では AMD Anti-Lag 2 (VK_AMD_anti_lag) を使います。再起動後に反映されます。",
     [UI_MENU_REFLEX_AUTO] = "自動",
@@ -7970,17 +8320,17 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE_DESC] = "歩きキーを押している間のキーボードのスティックの傾きです。半分で歩き、いっぱいで走りです。",
     [UI_MENU_FREECAM] = "フリーカメラ",
     [UI_MENU_FREECAM_DESC] = "下のボタンの組み合わせかキーで、視点をリンクから切り離して自由に飛ばせるようにします。既定ではオフ: オフの間は、ゲームのカメラコードは元のまま動きます。再起動後"
-                             "に反映されます。ゲームのバージョン 1.4.3。",
+                             "に反映されます。ゲームのバージョン 1.2.1 / 1.4.3。",
     [UI_MENU_FREECAM_OFF_NOTE] = "上のフリーカメラをオンにして再起動してください",
     [UI_MENU_FREECAM_PAD] = "フリーカメラのボタン",
     [UI_MENU_FREECAM_PAD_DESC] = "同時に押すゲームパッドのボタンで、視点を 3 段階で切り替えます: リンクから離れて飛ぶ、リンクがプレイを続ける間その場にとどま"
                                  "る、元に戻る。飛んでいる間、ゲームには入力が届きません: 左スティックで視線の方向と横に飛び、トリガーで上下、右スティックで向きを変え、L か R "
-                                 "を押すたびに速度が半分または 2 倍になります。固定中は、リンクは左スティックが画面上で指す方向に歩きます。ゲームのバージョン 1.4.3。",
-    [UI_MENU_FREECAM_PAD_V143] = "ゲームのバージョン 1.4.3 のみ",
+                                 "を押すたびに速度が半分または 2 倍になります。固定中は、リンクは左スティックが画面上で指す方向に歩きます。ゲームのバージョン 1.2.1 / 1.4.3。",
+    [UI_MENU_FREECAM_PAD_V143] = "ゲームのバージョン 1.2.1 / 1.4.3 のみ",
     [UI_MENU_FREECAM_KEY] = "フリーカメラのキー",
     [UI_MENU_FREECAM_KEY_DESC] = "視点を同じ段階で切り替えるキーです: リンクから離れて飛ぶ、リンクがプレイを続ける間とどまる、元に戻る。飛んでいる間: W A S D で視線の方向と横に飛び、ZR "
                                  "と ZL に割り当てたキー (既定では X と Z) で上下、マウスと矢印キーで向きを変え、L と R に割り当てたキー (Q と R) で速度を半分または 2 "
-                                 "倍にします。ゲームのバージョン 1.4.3。",
+                                 "倍にします。ゲームのバージョン 1.2.1 / 1.4.3。",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "ゲームプレイの調整",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "ゲームプレイの調整",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "マウスホイールによる、ウルトラハンドの回転と距離、アイテムと武器の切り替え、マップの滑らかなズームの操作です。",
@@ -8321,6 +8671,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "バイリニア",
     [UI_MENU_OV_SCALE_DOWN] = "バイリニア (FSR は拡大のみ)",
     [UI_MENU_TAB_CHEATS] = "チート",
+    [UI_MENU_TAB_QOL] = "快適性",
+    [UI_MENU_QOL_ULTRAHAND] = "ウルトラハンドのパーツ無制限",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "ウルトラハンドは 21 個を超えてもパーツを受け付けます（上限は 128 個）。オフで元の動作に戻り、22 個目は拒否されます。約 40 個超は未検証。",
     [UI_MENU_CHEATS_NONE] = "このゲームバージョン用のチートはありません。Mod のチートは、その cheats フォルダーにある、ゲームのビルド名を付けた Atmosphère のチートファイルです: "
                             "mods\\<mod>\\cheats\\%s。読み込むにはゲームを再起動してください。ゲームコードを変えるチートの場合、ゲームは起動時に自分を再ビルドします (数分)。",
     [UI_MENU_CHEATS_MOD] = "%s: チート %d 個",
@@ -8360,7 +8713,25 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "ゲームデータの変更のうち %u バイトが、リストでより下にある %s のものを置き換えます。",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "コードパッチ箇所のうち %u 個は、リストでより上にある %s のものが優先されます。",
     [UI_MENU_MODS_OVERRIDES_CODE] = "%u 個のコードパッチ箇所で、リストでより下にある %s より優先されます。",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "内蔵チート",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "このビルドにはありません",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "このゲームバージョンのビルドにはこのスイッチのコード位置がないため、オンにできません。",
+    [UI_MENU_NATIVE_ARROWS] = "矢が無限",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "オンの間、矢は消費されません。すぐに反映されます。オフにすると射撃でまた消費されます。",
+    [UI_MENU_NATIVE_HEALTH] = "ハートが無限",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "オンの間も攻撃は当たりますが、ハートはすぐに満タンに戻ります。オフにするとダメージが残ります。",
+    [UI_MENU_NATIVE_DURABILITY] = "耐久力が無限",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "オンの間、武器と盾は劣化しません。火では依然として壊れます。オフにすると通常どおり劣化します。",
+    [UI_MENU_NATIVE_STAMINA] = "スタミナが無限",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "オンの間、走る・登る・泳ぐ・溜めるでスタミナを消費しません。オフにするとゲージが減り始めます。",
+    [UI_MENU_NATIVE_ZONAI] = "ゾナウ装置が無限",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "オンの間、ゾナウ装置は消費されません。オフにすると使用でまた消費されます。",
+    [UI_MENU_NATIVE_FOOD] = "料理が無限",
+    [UI_MENU_NATIVE_FOOD_DESC] = "オンの間、料理は消費されません。オフにすると食べるとまた消費されます。",
+    [UI_MENU_NATIVE_SHOPPING] = "買い物が無料",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "オンの間、買い物は無料です。オフにすると通常の価格に戻ります。",
+    [UI_MENU_NATIVE_BATTERY] = "バッテリーが無限",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "オンの間、ゾナウバッテリーは減りません。オフにするとまた減ります。",
     [UI_LW_STAGE_START] = "準備中",
     [UI_LW_STAGE_GPU] = "グラフィックスを起動中",
     [UI_LW_STAGE_FILES] = "ゲームファイルを準備中",
@@ -8394,6 +8765,8 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "설정",
     [UI_MENU_TAB_SCREEN] = "화면",
+    [UI_MENU_TAB_COLOR] = "색상", [UI_MENU_TAB_CAMERA] = "카메라", [UI_MENU_GROUP_GRAPHICS] = "그래픽", [UI_MENU_GROUP_CAMERA] = "카메라", [UI_MENU_GROUP_SYSTEM] = "시스템", [UI_MENU_GROUP_EXTRAS] = "기타",
+    [UI_MENU_TAB_LIGHTING] = "조명", [UI_MENU_TAB_AA] = "안티앨리어싱", [UI_MENU_TAB_FREECAM] = "자유 카메라", [UI_MENU_TAB_GENERAL] = "일반",
     [UI_MENU_TAB_GAME] = "게임",
     [UI_MENU_TAB_MODS] = "모드",
     [UI_MENU_TAB_SOUND] = "사운드",
@@ -8410,7 +8783,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_AFTER_RESTART] = "재시작 후",
     [UI_MENU_SET_BY_ENV] = "환경 변수로 고정됨",
     [UI_MENU_SAVE_FAILED] = "설정을 저장할 수 없습니다",
-    [UI_MENU_VERSION] = "TotK Recomp %s, 게임 %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, 게임 %s",
     [UI_MENU_FULLSCREEN] = "전체 화면",
     [UI_MENU_FULLSCREEN_DESC] = "게임이 화면 전체를 사용합니다. F11로 전환합니다.",
     [UI_MENU_WINDOW_SIZE] = "창 크기",
@@ -8421,6 +8794,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_PRESENT_MAILBOX] = "메일박스",
     [UI_MENU_PRESENT_VSYNC] = "수직 동기화",
     [UI_MENU_PRESENT_IMMEDIATE] = "즉시",
+    [UI_MENU_PRESENT_ADAPTIVE] = "적응형",
     [UI_MENU_PRESENT_IN_USE] = "사용 중: %s",
     [UI_MENU_GPU] = "그래픽 카드",
     [UI_MENU_GPU_DESC] = "게임을 그리는 Vulkan 장치입니다.",
@@ -8543,6 +8917,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_ULTRA] = "울트라 성능",
     [UI_MENU_FXAA] = "게임 안티에일리어싱 (FXAA)",
     [UI_MENU_FXAA_DESC] = "게임 기본 FXAA 윤곽 부드럽게 하기입니다. 세부가 약간 흐려집니다. DLAA가 켜져 있으면 필요 없습니다.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "낮은 지연",
     [UI_MENU_REFLEX_DESC] = "시스템 지연을 줄입니다. 켜기는 NVIDIA Reflex(VK_NV_low_latency2)를 사용하고, 켜기 + 부스트는 CPU 병목 장면에서 NVIDIA GPU 클럭도 높게 유지합니다. 자동은 NVIDIA에서는 Reflex, AMD에서는 AMD Anti-Lag 2(VK_AMD_anti_lag)를 사용합니다. 다시 시작한 뒤 적용됩니다.",
     [UI_MENU_REFLEX_AUTO] = "자동",
@@ -8751,18 +9128,18 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE_DESC] = "걷기 키를 누르고 있는 동안 키보드 스틱의 기울기입니다. 절반이면 걷기, 끝까지면 달리기입니다.",
     [UI_MENU_FREECAM] = "자유 카메라",
     [UI_MENU_FREECAM_DESC] = "아래 조합이나 키로 시점을 링크에게서 떼어 내 날아다니게 합니다. 기본값은 끔이며, 끄면 게임의 카메라 코드가 원래대로 실행됩니다. 재시작 후 적용됩니다. "
-                             "게임 버전 1.4.3.",
+                             "게임 버전 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "위의 '자유 카메라'를 켜고 재시작하세요",
     [UI_MENU_FREECAM_PAD] = "자유 카메라 조합",
     [UI_MENU_FREECAM_PAD_DESC] = "함께 누르면 시점을 세 단계로 바꾸는 컨트롤러 버튼입니다: 링크에게서 떨어져 날아다니고, 링크가 계속 플레이하는 동안 남겨진 자리에 머물고, 다시 "
                                  "돌아옵니다. 날아다니는 동안에는 게임에 입력이 가지 않습니다. 왼쪽 스틱은 시선 방향과 옆으로, 트리거는 위아래로 움직이고, 오른쪽 스틱은 회전하며, "
                                  "L이나 R을 누를 때마다 속도가 절반 또는 두 배가 됩니다. 고정된 동안에는 링크가 화면에서 왼쪽 스틱이 가리키는 쪽으로 걷습니다. 게임 버전 "
-                                 "1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "게임 버전 1.4.3 전용",
+                                 "1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "게임 버전 1.2.1 / 1.4.3 전용",
     [UI_MENU_FREECAM_KEY] = "자유 카메라 키",
     [UI_MENU_FREECAM_KEY_DESC] = "시점을 같은 단계로 바꾸는 키입니다: 링크에게서 떨어져 날아다니고, 링크가 계속 플레이하는 동안 머물고, 다시 돌아옵니다. 날아다니는 동안: W A "
                                  "S D는 시선 방향과 옆으로, ZR과 ZL에 지정된 키(기본값 X와 Z)는 위아래로 움직이고, 마우스와 화살표 키는 회전하며, L과 R에 지정된 "
-                                 "키(Q와 R)는 속도를 절반 또는 두 배로 합니다. 게임 버전 1.4.3.",
+                                 "키(Q와 R)는 속도를 절반 또는 두 배로 합니다. 게임 버전 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "게임플레이 조정",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "게임플레이 조정",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "울트라핸드 회전과 거리, 아이템과 무기 전환, 부드러운 지도 확대를 마우스 휠로 조작합니다.",
@@ -9103,6 +9480,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "바이리니어",
     [UI_MENU_OV_SCALE_DOWN] = "바이리니어 (FSR은 확대 전용)",
     [UI_MENU_TAB_CHEATS] = "치트",
+    [UI_MENU_TAB_QOL] = "편의성",
+    [UI_MENU_QOL_ULTRAHAND] = "울트라핸드 부품 무제한",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "울트라핸드는 21개를 넘겨도 부품을 계속 받습니다(한도 128개). 끄면 원래대로 22번째가 거부됩니다. 약 40개 초과는 미검증.",
     [UI_MENU_CHEATS_NONE] = "이 게임 버전용 치트가 없습니다. 모드의 치트는 그 cheats 폴더에 있는, 게임 빌드 이름을 붙인 Atmosphère 치트 파일입니다: "
                             "mods\\<mod>\\cheats\\%s. 불러오려면 게임을 재시작하세요. 게임 코드를 바꾸는 치트라면 게임이 시작 시 스스로를 다시 빌드합니다(몇 분).",
     [UI_MENU_CHEATS_MOD] = "%s: 치트 %d개",
@@ -9142,7 +9522,25 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "게임 데이터 변경 %u바이트가 목록에서 더 아래에 있는 %s의 변경을 대체합니다.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "코드 패치 위치 %u곳은 목록에서 더 위에 있는 %s의 패치가 우선합니다.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "코드 패치 위치 %u곳에서 목록에서 더 아래에 있는 %s의 패치보다 우선합니다.",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "내장 치트",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "이 빌드에 없음",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "이 게임 버전의 빌드에는 이 스위치의 코드 위치가 없어 켤 수 없습니다.",
+    [UI_MENU_NATIVE_ARROWS] = "화살 무한",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "켜져 있는 동안 화살이 소모되지 않습니다. 즉시 적용되며, 끄면 다시 소모됩니다.",
+    [UI_MENU_NATIVE_HEALTH] = "체력 무한",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "켜져 있는 동안에도 공격은 맞지만 하트가 즉시 회복됩니다. 끄면 피해가 남습니다.",
+    [UI_MENU_NATIVE_DURABILITY] = "내구도 무한",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "켜져 있는 동안 무기와 방패가 닳지 않습니다. 불에는 여전히 부서집니다. 끄면 정상적으로 닳습니다.",
+    [UI_MENU_NATIVE_STAMINA] = "스태미나 무한",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "켜져 있는 동안 달리기, 등반, 수영, 충전에 스태미나가 들지 않습니다. 끄면 게이지가 다시 줄어듭니다.",
+    [UI_MENU_NATIVE_ZONAI] = "조나우 장치 무한",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "켜져 있는 동안 조나우 장치는 소모되지 않습니다. 끄면 사용할 때 다시 하나가 소모됩니다.",
+    [UI_MENU_NATIVE_FOOD] = "음식 무한",
+    [UI_MENU_NATIVE_FOOD_DESC] = "켜져 있는 동안 음식이 소모되지 않습니다. 끄면 먹을 때 다시 하나가 소모됩니다.",
+    [UI_MENU_NATIVE_SHOPPING] = "무료 쇼핑",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "켜져 있는 동안 구매가 무료입니다. 끄면 정상 가격으로 돌아옵니다.",
+    [UI_MENU_NATIVE_BATTERY] = "배터리 무한",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "켜져 있는 동안 조나우 배터리가 줄지 않습니다. 끄면 다시 줄어듭니다.",
     [UI_LW_STAGE_START] = "준비 중",
     [UI_LW_STAGE_GPU] = "그래픽 시작 중",
     [UI_LW_STAGE_FILES] = "게임 파일 준비 중",
@@ -9177,18 +9575,21 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
 
     [UI_MENU_TITLE] = "Cài đặt",
     [UI_MENU_TAB_SCREEN] = "Màn hình", [UI_MENU_TAB_GAME] = "Trò chơi", [UI_MENU_TAB_MODS] = "Mod", [UI_MENU_TAB_SOUND] = "Âm thanh",
+    [UI_MENU_TAB_COLOR] = "Màu sắc", [UI_MENU_TAB_CAMERA] = "Máy ảnh", [UI_MENU_GROUP_GRAPHICS] = "Đồ họa", [UI_MENU_GROUP_CAMERA] = "Máy ảnh", [UI_MENU_GROUP_SYSTEM] = "Hệ thống", [UI_MENU_GROUP_EXTRAS] = "Khác",
+    [UI_MENU_TAB_LIGHTING] = "Ánh sáng", [UI_MENU_TAB_AA] = "Khử răng cưa", [UI_MENU_TAB_FREECAM] = "Camera tự do", [UI_MENU_TAB_GENERAL] = "Chung",
     [UI_MENU_TAB_CONTROLS] = "Điều khiển", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Nâng cao",
     [UI_MENU_CONTINUE] = "Tiếp tục", [UI_MENU_QUIT] = "Thoát game",
     [UI_MENU_ON] = "Bật", [UI_MENU_OFF] = "Tắt", [UI_MENU_AUTO] = "Tự động", [UI_MENU_DEFAULT_MARK] = "mặc định",
     [UI_MENU_AFTER_RESTART] = "sau khi khởi động lại", [UI_MENU_SET_BY_ENV] = "đặt bởi biến môi trường",
     [UI_MENU_SAVE_FAILED] = "không lưu được cài đặt",
-    [UI_MENU_VERSION] = "TotK Recomp %s, game %s",
+    [UI_MENU_VERSION] = "SLOPPY ADDITIONS %s, game %s",
 
     [UI_MENU_FULLSCREEN] = "Toàn màn hình", [UI_MENU_FULLSCREEN_DESC] = "Game chiếm toàn màn hình; F11 để bật hoặc tắt.",
     [UI_MENU_WINDOW_SIZE] = "Kích thước cửa sổ", [UI_MENU_WINDOW_SIZE_DESC] = "Kích thước cửa sổ game khi không ở toàn màn hình.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Tùy chỉnh",
     [UI_MENU_PRESENT] = "Chế độ hiển thị", [UI_MENU_PRESENT_DESC] = "Cách các khung hình hoàn chỉnh được đưa lên màn hình.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Tức thì",
+    [UI_MENU_PRESENT_ADAPTIVE] = "Thích ứng",
     [UI_MENU_PRESENT_IN_USE] = "đang dùng: %s",
     [UI_MENU_GPU] = "Card đồ họa", [UI_MENU_GPU_DESC] = "Thiết bị Vulkan dùng để vẽ game.",
     [UI_MENU_GPU_AUTO] = "Tự động",
@@ -9311,6 +9712,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Hiệu năng", [UI_MENU_DLSS_ULTRA] = "Siêu hiệu năng",
     [UI_MENU_FXAA] = "Khử răng cưa của game (FXAA)",
     [UI_MENU_FXAA_DESC] = "FXAA làm mịn cạnh của chính game. Nó làm nhòe chi tiết nhỏ một chút; khi bật DLAA thì không cần.",
+    [UI_MENU_CEL_SHADING] = "Cel shading",
+    [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
+                                 "Off switches to smooth lighting live without breaking emissions or shadows.",
     [UI_MENU_REFLEX] = "Độ trễ thấp",
     [UI_MENU_REFLEX_DESC] = "Giảm độ trễ hệ thống. Bật dùng NVIDIA Reflex (VK_NV_low_latency2); Bật + Boost còn giữ xung nhịp GPU NVIDIA ở mức cao trong các cảnh bị giới hạn bởi CPU. Tự động dùng Reflex trên NVIDIA và AMD Anti-Lag 2 (VK_AMD_anti_lag) trên AMD. Áp dụng sau khi khởi động lại.",
     [UI_MENU_REFLEX_AUTO] = "Tự động",
@@ -9507,19 +9911,19 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE_DESC] = "Độ nghiêng của các cần bàn phím khi giữ phím đi bộ. Một nửa là đi bộ, nghiêng hết là chạy.",
     [UI_MENU_FREECAM] = "Camera tự do",
     [UI_MENU_FREECAM_DESC] = "Cho phép một tổ hợp hoặc một phím bên dưới tách góc nhìn khỏi Link và bay đi. Mặc định tắt: khi "
-        "tắt, mã camera của game chạy nguyên bản. Có hiệu lực sau khi khởi động lại. Game phiên bản 1.4.3.",
+        "tắt, mã camera của game chạy nguyên bản. Có hiệu lực sau khi khởi động lại. Game phiên bản 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Hãy bật Camera tự do ở trên rồi khởi động lại",
     [UI_MENU_FREECAM_PAD] = "Tổ hợp camera tự do",
     [UI_MENU_FREECAM_PAD_DESC] = "Các nút tay cầm nhấn cùng lúc để chuyển góc nhìn qua ba giai đoạn: rời Link và bay, đứng yên "
         "tại chỗ vừa để trong khi Link chơi tiếp, và quay lại. Khi đang bay game không nhận điều khiển: cần trái bay theo "
         "hướng nhìn và sang ngang, các cò lên và xuống, cần phải xoay, và mỗi lần nhấn L hoặc R giảm một nửa hoặc tăng gấp "
-        "đôi tốc độ. Khi khóa, Link đi theo hướng cần trái chỉ trên màn hình. Game phiên bản 1.4.3.",
-    [UI_MENU_FREECAM_PAD_V143] = "Chỉ game phiên bản 1.4.3",
+        "đôi tốc độ. Khi khóa, Link đi theo hướng cần trái chỉ trên màn hình. Game phiên bản 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_PAD_V143] = "Chỉ game phiên bản 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Phím camera tự do",
     [UI_MENU_FREECAM_KEY_DESC] = "Một phím chuyển góc nhìn qua cùng các giai đoạn: rời Link và bay, đứng yên trong khi Link "
         "chơi tiếp, và quay lại. Khi đang bay: W A S D bay theo hướng nhìn và sang ngang, các phím gán cho ZR và ZL (mặc định "
         "X và Z) lên và xuống, chuột và phím mũi tên xoay, và các phím gán cho L và R (Q và R) giảm một nửa hoặc tăng gấp đôi "
-        "tốc độ. Game phiên bản 1.4.3.",
+        "tốc độ. Game phiên bản 1.2.1 / 1.4.3.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Tinh chỉnh lối chơi",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Tinh chỉnh lối chơi",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Điều khiển bằng con lăn chuột cho xoay và khoảng cách của Ultrahand, đổi vật phẩm và vũ khí, và thu phóng bản đồ mượt.",
@@ -9753,6 +10157,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_BILINEAR] = "bilinear",
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR only enlarges)",
     [UI_MENU_TAB_CHEATS] = "Cheat",
+    [UI_MENU_TAB_QOL] = "Tiện lợi",
+    [UI_MENU_QOL_ULTRAHAND] = "Bộ phận Ultrahand không giới hạn",
+    [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand tiếp tục nhận bộ phận quá 21; giới hạn đã bị bỏ (128 bộ phận). Tắt là nguyên bản, bộ phận thứ 22 bị từ chối. Trên ~40 chưa kiểm chứng.",
     [UI_MENU_CHEATS_NONE] = "Không có cheat cho phiên bản game này. Cheat của mod là tệp cheat Atmosphere trong thư mục "
                             "cheats của nó, đặt theo bản dựng của game: mods\\<mod>\\cheats\\%s. Hãy khởi động lại game để "
                             "đọc chúng. Với cheat thay đổi mã game, game tự dựng lại khi khởi động (vài phút).",
@@ -9800,7 +10207,25 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OVERRIDES_DATA] = "%u byte thay đổi dữ liệu game của nó thay của %s, mod thấp hơn trong danh sách.",
     [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u vị trí vá mã của nó bị %s ghi đè, mod cao hơn trong danh sách.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "Nó ghi đè %u vị trí vá mã của %s, mod thấp hơn trong danh sách.",
-    // The loading window (loadwin_win.c)
+    [UI_MENU_NATIVE_GROUP] = "Cheat tích hợp",
+    [UI_MENU_NATIVE_UNAVAILABLE] = "không có trong bản này",
+    [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "Bản dựng của phiên bản game này không có vị trí mã cho công tắc này, nên không thể bật.",
+    [UI_MENU_NATIVE_ARROWS] = "Tên vô hạn",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Khi bật, tên không bị tiêu hao. Có hiệu lực ngay; tắt đi thì mỗi phát bắn lại bị tính.",
+    [UI_MENU_NATIVE_HEALTH] = "Máu vô hạn",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Khi bật, đòn đánh vẫn trúng nhưng thanh máu đầy lại ngay. Tắt đi thì sát thương vẫn còn.",
+    [UI_MENU_NATIVE_DURABILITY] = "Độ bền vô hạn",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Khi bật, vũ khí và khiên không bị mòn. Lửa vẫn phá hủy chúng. Tắt đi thì chúng mòn như bình thường.",
+    [UI_MENU_NATIVE_STAMINA] = "Thể lực vô hạn",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Khi bật, chạy, leo, bơi và nạp không tốn thể lực. Tắt đi thì thanh thể lực lại giảm.",
+    [UI_MENU_NATIVE_ZONAI] = "Thiết bị Zonai vô hạn",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Khi bật, thiết bị Zonai không bị tiêu hao. Tắt đi thì mỗi lần dùng lại mất một cái.",
+    [UI_MENU_NATIVE_FOOD] = "Thức ăn vô hạn",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Khi bật, thức ăn không bị tiêu hao. Tắt đi thì ăn lại mất một phần.",
+    [UI_MENU_NATIVE_SHOPPING] = "Mua sắm miễn phí",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Khi bật, mua sắm không tốn tiền. Tắt đi thì giá bình thường trở lại.",
+    [UI_MENU_NATIVE_BATTERY] = "Pin vô hạn",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "Khi bật, pin Zonai không bị tiêu hao. Tắt đi thì pin lại giảm.",
     [UI_LW_STAGE_START] = "Đang chuẩn bị",
     [UI_LW_STAGE_GPU] = "Đang khởi động đồ họa",
     [UI_LW_STAGE_FILES] = "Đang chuẩn bị tệp game",
@@ -9912,7 +10337,7 @@ static const char *resolve_menu_lang(void) {
     return "en";
 }
 
-const char *menu_text_lang(void) {
+const char *menu_text(UiTextId id) {
     static _Atomic(const char *) lang = "en";
     static _Atomic unsigned seen = ~0u;
     unsigned v = cfg_version();
@@ -9920,7 +10345,5 @@ const char *menu_text_lang(void) {
         atomic_store_explicit(&lang, resolve_menu_lang(), memory_order_relaxed);
         atomic_store_explicit(&seen, v, memory_order_relaxed);
     }
-    return atomic_load_explicit(&lang, memory_order_relaxed);
+    return ui_text_in(atomic_load_explicit(&lang, memory_order_relaxed), id);
 }
-
-const char *menu_text(UiTextId id) { return ui_text_in(menu_text_lang(), id); }

@@ -58,29 +58,49 @@ def stale(runtime):
     return out
 
 
+def find_tool(name):
+    if WIN:
+        msys = BIN / f'{name}.exe'
+        if msys.is_file():
+            return str(msys)
+    return name
+
+
+def shader_target(src):
+    txt = src.read_text(encoding='utf-8', errors='ignore')
+    if 'GL_EXT_ray_query' in txt or 'GL_EXT_nonuniform_qualifier' in txt or '#version 460' in txt:
+        return 'vulkan1.2'
+    return TARGET
+
+
 def compile_one(src):
+    tgt = shader_target(src)
     with tempfile.TemporaryDirectory() as tmp:
         spv = Path(tmp) / 'out.spv'
-        subprocess.run([str(BIN / 'glslc.exe') if WIN else 'glslc', '-O', f'--target-env={TARGET}', f'-fshader-stage={STAGES[src.suffix]}',
+        subprocess.run([find_tool('glslc'), '-O', f'--target-env={tgt}', f'-fshader-stage={STAGES[src.suffix]}',
                         '-o', str(spv), str(src)], check=True)
-        subprocess.run([str(BIN / 'spirv-val.exe') if WIN else 'spirv-val', f'--target-env', TARGET, str(spv)], check=True)
+        subprocess.run([find_tool('spirv-val'), '--target-env', tgt, str(spv)], check=True)
         data = spv.read_bytes()
     words = [int.from_bytes(data[i:i + 4], 'little') for i in range(0, len(data), 4)]
     header_path(src).write_text(header_of(src, words), encoding='utf-8', newline='\n')
-    print(f'{header_path(src).relative_to(ROOT)}: {len(words)} words')
+    print(f'{header_path(src).relative_to(ROOT)}: {len(words)} words ({tgt})')
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--check', action='store_true', help='only report headers that do not match their source')
     ap.add_argument('--runtime', type=Path, default=ROOT / 'runtime')
+    ap.add_argument('only', nargs='*', help='optional shader stems or filenames to compile')
     args = ap.parse_args()
     if args.check:
         bad = stale(args.runtime)
         for s in bad:
             print(f'{header_path(s)}: stale, run tools/build_shaders.py')
         return 1 if bad else 0
+    wanted = set(args.only)
     for src in sources(args.runtime):
+        if wanted and src.stem not in wanted and src.name not in wanted:
+            continue
         compile_one(src)
     return 0
 

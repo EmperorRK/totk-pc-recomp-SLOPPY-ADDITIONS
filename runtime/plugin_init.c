@@ -90,6 +90,8 @@ enum { PERM_R = 1, PERM_RW = 3, PERM_RX = 5 };
 #define R_INVALID_HANDLE 0xe401u
 #define R_LIMIT_REACHED 0x10801u
 #define SYM_DISPLAY_VERSION "_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE"
+#define SYM_LOOKUP_SYMBOL "_ZN2nn2ro12LookupSymbolEPmPKc"   // [ZGW]
+#define R_RO_NOT_FOUND 0x3E0Bu                               // [ZGW] any failure: the plugin tests for nonzero
 
 typedef struct {
     uint64_t dst, src, size;
@@ -103,7 +105,7 @@ static uint64_t pool_base;
 static int running;   // a plugin's init runs: svcs and imports are counted
 static int play;      // plugins_start: a refused SVC fails the plugin instead of ending the process
 static char failed[256];   // play: why the running init was refused
-static uint64_t svc_count[0x80], info_count[18], info_65001;
+static uint64_t svc_count[0x80], info_count[19], info_65001;   // [ZGW] 19: GetInfo 18 (the program id) counted too
 static struct { const char *name; uint64_t calls; } imports[MAX_IMPORTS];
 static int nimports;
 static uint8_t **pre;   // per loaded module: its image before the plugins' inits
@@ -258,7 +260,8 @@ static int plugin_svc(Cpu *c, uint32_t imm, uint64_t pc) {
     case 0x01: case 0x06: case 0x1E: case 0x27: case 0x74: case 0x75: return 0;
     case 0x29: {
         uint32_t id = (uint32_t)c->x[1];
-        if ((id >= 2 && id <= 7) || (id >= 12 && id <= 17)) {
+        // [ZGW] 18, the program id: svc.c answers it with TotK's (PROGRAM_ID), as Horizon does for the game's process.
+        if ((id >= 2 && id <= 7) || (id >= 12 && id <= 18)) {
             info_count[id]++;
             return 0;
         }
@@ -298,6 +301,19 @@ static void plugin_import(Cpu *c) {
         char v[16] = {0};
         snprintf(v, sizeof v, "%d.%d.%d", rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10);
         memcpy((void *)(uintptr_t)c->x[0], v, sizeof v);
+        return;
+    }
+    // [ZGW] nn::ro::LookupSymbol(uintptr_t *out, const char *name): the sdk's own walks rtld's module list, which this
+    // runtime does not have. The loader's export table answers it instead (main, the plugins, sdk), the same table the
+    // plugin's own imports bind from. Not found: *out = 0 and a failure result, as nn::ro gives.
+    if (!strcmp(name, SYM_LOOKUP_SYMBOL)) {
+        uint64_t *out = (uint64_t *)(uintptr_t)c->x[0];
+        const char *sym = (const char *)(uintptr_t)c->x[1];
+        uint64_t a = sym ? ldr_symbol(sym) : 0;
+        if (out) *out = a;
+        c->x[0] = a ? 0 : R_RO_NOT_FOUND;
+        char at[128];
+        rt_log("plugin-init: LookupSymbol %s -> %s", sym ? sym : "(null)", a ? ldr_describe(a, at, sizeof at) : "not found");
         return;
     }
     uint64_t outer = import_lr;   // an import that calls back into the plugin, which imports again
@@ -422,7 +438,7 @@ static void write_record(const char *refused) {
         if (svc_count[i]) fprintf(f, "%s\"%#x\": %llu", first ? "" : ", ", i, (unsigned long long)svc_count[i]), first = 0;
     fputs("},\n\"get_info\": {", f);
     first = 1;
-    for (int i = 0; i < 18; i++)
+    for (int i = 0; i < 19; i++)
         if (info_count[i]) fprintf(f, "%s\"%d\": %llu", first ? "" : ", ", i, (unsigned long long)info_count[i]), first = 0;
     if (info_65001) fprintf(f, "%s\"65001\": %llu", first ? "" : ", ", (unsigned long long)info_65001);
     fputs("},\n\"imports\": {", f);
@@ -614,8 +630,18 @@ static void check_writes(int plugin, int first_alias, char *why, size_t cap) {
         const RtLoaded *m = ldr_module(i);
         if (!pre[i]) continue;
         uint8_t *now = (uint8_t *)(uintptr_t)m->base;
+        int sdk = !m->plugin && !strcmp(m->name, "sdk");
         for (uint64_t off = 0; off < m->size; off += PAGE) {
             if (!memcmp(now + off, pre[i] + off, PAGE)) continue;
+            // [ZGW] An inline hook into the sdk's code (ZGW's RomfsLiteEX hooks on nn::fs, its MountSdCard hook): the
+            // sdk's nn::fs runs on the host here (fs_host.c), so nothing would ever reach the hook. The words are left
+            // out of the comparison (tools/exefs_plugins.py leaves them out of the build too) and taken back.
+            if (sdk && off < m->data_off) {
+                rt_log("plugins: plugin %d's init hooked the sdk page sdk+%#llx; the sdk's code does not run here, the "
+                       "hook is left out", plugin, (unsigned long long)off);
+                restore_page(m, off, pre[i] + off);
+                continue;
+            }
             for (uint64_t w = off; w < off + PAGE; w += 4) {
                 uint32_t a, b;
                 memcpy(&a, pre[i] + w, 4);

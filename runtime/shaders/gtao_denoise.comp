@@ -1,0 +1,82 @@
+#version 450
+// Edge-Aware Bilateral Denoise & Multi-Bounce Apply for XeGTAO (Milestone 3 — runtime/vk_gtao.c).
+// Filters the raw full-res GTAO visibility with a 5x5 depth-aware cross-bilateral kernel, applies
+// Jimenez multi-bounce colour preservation + soft direct-sun attenuation, and writes in-place to the HDR scene.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_ao_raw;                 // RG16F: x = raw visibility, y = linear depth
+layout(binding = 1) uniform sampler2D u_sun_vis;                // half-res lighting target: .a = direct sun visibility
+layout(binding = 2, r11f_g11f_b10f) uniform image2D u_scene;    // lit HDR scene colour (modulated in place)
+
+layout(push_constant) uniform DenoiseParams {
+    vec4 size;   // x: width, y: height, z: inv_w, w: inv_h
+    vec4 opt;    // x: strength (0..2), y: zfar, z: has_sun (0/1), w: debug (0=off, 1=AO greyscale)
+} pc;
+
+// Jimenez et al. 2016 multi-bounce ambient occlusion approximation: keeps crevices rich instead of black
+vec3 gtao_multibounce(float vis, vec3 col) {
+    vec3 albedo = clamp(col / (col + vec3(0.35)), vec3(0.05), vec3(0.95));
+    vec3 a =  2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c =  2.7552 * albedo + 0.6903;
+    return clamp(vis * ((vis * a + b) * vis + c), vec3(0.0), vec3(1.0));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    int W = int(pc.size.x), H = int(pc.size.y);
+    if (px.x >= W || px.y >= H) return;
+
+    vec2 center = texelFetch(u_ao_raw, px, 0).rg;
+    float d0 = center.y;
+    if (d0 <= 0.0 || d0 >= 0.999) {
+        if (pc.opt.w > 0.5) imageStore(u_scene, px, vec4(1.0, 1.0, 1.0, 1.0));
+        return;
+    }
+
+    float z0 = d0 * pc.opt.y;
+    // Depth sensitivity scales proportionally to view distance so close details and far silhouettes stay sharp
+    float inv_dz = 1.0 / (z0 * 0.018 + 0.025);
+
+    const float gw[3] = float[3](1.0, 0.72, 0.35);
+    float acc = center.x;
+    float wsum = 1.0;
+
+    for (int dy = -2; dy <= 2; dy++) {
+        for (int dx = -2; dx <= 2; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            ivec2 q = clamp(px + ivec2(dx, dy), ivec2(0), ivec2(W - 1, H - 1));
+            vec2 s = texelFetch(u_ao_raw, q, 0).rg;
+            if (s.y <= 0.0 || s.y >= 0.999) continue;
+            float dz = abs(s.y * pc.opt.y - z0) * inv_dz;
+            float w = gw[abs(dx)] * gw[abs(dy)] * exp(-dz * dz * 2.5);
+            acc += s.x * w;
+            wsum += w;
+        }
+    }
+
+    float ao = clamp(acc / max(wsum, 1e-4), 0.0, 1.0);
+    // Strength curve: 1.0 = calibrated default; >1.0 deepens crevices cleanly without clipping highlights
+    float str = clamp(pc.opt.x, 0.0, 2.0);
+    float ao_str = pow(ao, max(str, 0.0));
+
+    if (pc.opt.w > 0.5) {
+        // Pre-invert vanilla 1 - exp(-x) tonemap in debug view so AO=1.0 displays clean bright white and crevices show true contrast
+        float d_lin = -log(max(1.0 - clamp(ao_str * ao_str, 0.0, 0.96), 1e-4));
+        imageStore(u_scene, px, vec4(d_lin, d_lin, d_lin, 1.0));
+        return;
+    }
+
+    // In direct bright sunlight, attenuate AO gently (ambient light is a smaller fraction of total light than in shadow/caves)
+    float sun_att = 1.0;
+    if (pc.opt.z > 0.5) {
+        vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
+        float sun = textureLod(u_sun_vis, uv, 0.0).a;
+        sun_att = mix(1.0, 0.58, clamp(sun, 0.0, 1.0));
+    }
+
+    vec3 col = imageLoad(u_scene, px).rgb;
+    vec3 mb_ao = gtao_multibounce(ao_str, col);
+    vec3 final_ao = mix(vec3(1.0), mb_ao, sun_att);
+    imageStore(u_scene, px, vec4(max(col * final_ao, vec3(0.0)), 1.0));
+}

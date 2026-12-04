@@ -293,6 +293,8 @@ typedef struct {
     VkPhysicalDeviceShaderFloat8FeaturesEXT f8;          // FSR 4 (vk_ffx.c)
 #endif
     VkPhysicalDeviceAntiLagFeaturesAMD al;
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR as_feat;
+    VkPhysicalDeviceRayQueryFeaturesKHR rq_feat;
 } FeatureChain;
 
 static int create_device(void) {
@@ -300,7 +302,7 @@ static int create_device(void) {
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, NULL);
     VkExtensionProperties *ep = calloc(ne ? ne : 1, sizeof *ep);
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, ep);
-    const char *ext[52];
+    const char *ext[64];
     uint32_t n_ext = 0;
     for (size_t i = 0; i < sizeof k_required_ext / sizeof *k_required_ext; i++) ext[n_ext++] = k_required_ext[i];
     // VK_EXT_external_memory_host is optional: without it (or with TOTK_VK_NO_HOST_IMPORT=1, which tests that path on
@@ -400,6 +402,16 @@ static int create_device(void) {
         }
     }
     // Graphics pipeline library: chained last so it can be dropped again when vk_caps_gpl declines it.
+    int want_rt = has_ext(ep, ne, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME) &&
+                  has_ext(ep, ne, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+                  has_ext(ep, ne, VK_KHR_RAY_QUERY_EXTENSION_NAME);
+    if (want_rt) {
+        ext[n_ext++] = VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME;
+        ext[n_ext++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
+        ext[n_ext++] = VK_KHR_RAY_QUERY_EXTENSION_NAME;
+        CHAIN(as_feat, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR);
+        CHAIN(rq_feat, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR);
+    }
     void **gpl_link = NULL;
     if (has_ext(ep, ne, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) && has_ext(ep, ne, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME)) {
         ext[n_ext++] = VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME;
@@ -435,6 +447,7 @@ static int create_device(void) {
     else if (!h->textureCompressionBC) miss = "textureCompressionBC";
     if (miss) { rt_log("vk: required feature missing on %s: %s", g_vk.props.deviceName, miss); free(c); return 0; }
     if (!c->fault.deviceFault) g_vk.has_device_fault = 0;   // vkGetDeviceFaultInfoEXT needs the feature, not just the extension
+    if (!c->xfb.transformFeedback) g_vk.has_transform_feedback = 0;
     // Vulkan 1.3 requires the feature, and the chain goes to vkCreateDevice as the driver filled it, so it is enabled
     // wherever reported; vk_pipeline.c spirv_demote emits OpDemoteToHelperInvocation only when it is.
     vk_caps.demote = c->f13.shaderDemoteToHelperInvocation;
@@ -443,6 +456,10 @@ static int create_device(void) {
            : !ab_want ? "off (TOTK_ADDR_REPORT=1 turns it on; it slows recording on some drivers)"
                       : "unavailable (no VK_EXT_device_address_binding_report)");
     g_vk.has_buffer_device_address = c->f12.bufferDeviceAddress;
+    g_vk.has_host_query_reset = c->f12.hostQueryReset;
+    g_vk.has_sample_shading = c->f2.features.sampleRateShading;
+    g_vk.has_accel_struct = want_rt && g_vk.has_buffer_device_address && c->as_feat.accelerationStructure;
+    g_vk.has_ray_query = g_vk.has_accel_struct && c->rq_feat.rayQuery;
     // VkPresentIdKHR on a present needs the presentId feature, not just the extension
     if (g_vk.has_nv_reflex && !c->pid.presentId) {
         g_vk.has_nv_reflex = 0;
@@ -485,10 +502,36 @@ static int create_device(void) {
     else { g_vk.xfer_queue = g_vk.gfx_queue; g_vk.xfer_shared = 1; }
 
     VkPhysicalDeviceExternalMemoryHostPropertiesEXT emh = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT};
-    VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
-                                     .pNext = g_vk.has_external_memory_host ? &emh : NULL};
+    VkPhysicalDeviceAccelerationStructurePropertiesKHR asp = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+    VkPhysicalDeviceDepthStencilResolveProperties dsr = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES};
+    VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+    void **ptail = &p2.pNext;
+    *ptail = &dsr; ptail = &dsr.pNext;
+    if (g_vk.has_external_memory_host) { *ptail = &emh; ptail = &emh.pNext; }
+    if (g_vk.has_accel_struct) { *ptail = &asp; ptail = &asp.pNext; }
     vkGetPhysicalDeviceProperties2(g_vk.phys, &p2);
     g_vk.min_imported_host_alignment = (uint32_t)emh.minImportedHostPointerAlignment;
+    g_vk.msaa_mask = g_vk.props.limits.framebufferColorSampleCounts & g_vk.props.limits.framebufferDepthSampleCounts;
+    g_vk.has_depth_resolve_min = (dsr.supportedDepthResolveModes & VK_RESOLVE_MODE_MIN_BIT) != 0;
+    rt_log("vk: msaa: mask=0x%x (2x=%d 4x=%d 8x=%d), sample_shading=%d, depth_resolve_min=%d",
+           g_vk.msaa_mask, (g_vk.msaa_mask & VK_SAMPLE_COUNT_2_BIT) != 0,
+           (g_vk.msaa_mask & VK_SAMPLE_COUNT_4_BIT) != 0, (g_vk.msaa_mask & VK_SAMPLE_COUNT_8_BIT) != 0,
+           g_vk.has_sample_shading, g_vk.has_depth_resolve_min);
+    if (g_vk.has_accel_struct) {
+        g_vk.rt_scratch_align = asp.minAccelerationStructureScratchOffsetAlignment;
+        g_vk.vkCreateAccelerationStructureKHR = (PFN_vkCreateAccelerationStructureKHR)vkGetDeviceProcAddr(g_vk.device, "vkCreateAccelerationStructureKHR");
+        g_vk.vkDestroyAccelerationStructureKHR = (PFN_vkDestroyAccelerationStructureKHR)vkGetDeviceProcAddr(g_vk.device, "vkDestroyAccelerationStructureKHR");
+        g_vk.vkGetAccelerationStructureBuildSizesKHR = (PFN_vkGetAccelerationStructureBuildSizesKHR)vkGetDeviceProcAddr(g_vk.device, "vkGetAccelerationStructureBuildSizesKHR");
+        g_vk.vkCmdBuildAccelerationStructuresKHR = (PFN_vkCmdBuildAccelerationStructuresKHR)vkGetDeviceProcAddr(g_vk.device, "vkCmdBuildAccelerationStructuresKHR");
+        g_vk.vkGetAccelerationStructureDeviceAddressKHR = (PFN_vkGetAccelerationStructureDeviceAddressKHR)vkGetDeviceProcAddr(g_vk.device, "vkGetAccelerationStructureDeviceAddressKHR");
+        if (!g_vk.vkCreateAccelerationStructureKHR || !g_vk.vkDestroyAccelerationStructureKHR ||
+            !g_vk.vkGetAccelerationStructureBuildSizesKHR || !g_vk.vkCmdBuildAccelerationStructuresKHR ||
+            !g_vk.vkGetAccelerationStructureDeviceAddressKHR)
+            g_vk.has_accel_struct = g_vk.has_ray_query = 0;
+    }
+    rt_log("vk: ray query: %s (accel_struct %d, scratch_align %u, xfb %d, bda %d)",
+           g_vk.has_ray_query ? "available" : "unavailable", g_vk.has_accel_struct,
+           g_vk.rt_scratch_align, g_vk.has_transform_feedback, g_vk.has_buffer_device_address);
     vk_caps_init(&g_vk);
 
     // Blocks of 64 MiB instead of VMA's 256 (TOTK_VMA_BLOCK_MIB, 0 = VMA's). Since the textures moved to their own pool

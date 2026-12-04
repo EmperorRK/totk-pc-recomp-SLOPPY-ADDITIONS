@@ -221,9 +221,16 @@
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x800, render_scale = game, vk_present = fifo
 # and fps_limit = 40 (starting points, not measured yet). Read at start.
 # device_profile = auto
-# Presentation mode: mailbox (default when the driver offers it, vsync otherwise), fifo (vsync) or immediate.
+# Presentation mode: mailbox (default when the driver offers it, vsync otherwise), fifo (vsync), adaptive (vsync that
+# tears the late frame instead of waiting a whole refresh - FIFO_RELAXED, the usual choice with a FreeSync/G-Sync display)
+# or immediate (no vsync at all).
 # vk_present = mailbox
-# Window client area in screen pixels (640x360 to 7680x4320), and borderless fullscreen. Windows display scaling does
+
+# Refresh cap: off (the default), auto, or a rate in Hz. With fps_limit = display the game is limited to
+# the monitor's refresh rate; a cap a little under it (auto = refresh - 3 Hz) is what lets a display that
+# already follows the frame rate follow the game, instead of the game queueing against the panel. This does
+# NOT switch FreeSync or G-Sync on - only the display driver can do that, and the port cannot detect it.
+# refresh_cap = off# Window client area in screen pixels (640x360 to 7680x4320), and borderless fullscreen. Windows display scaling does
 # not apply: at 150% scale, 1920x1080 covers the area 1280x720 covers at 100%. F11 switches fullscreen and saves it
 # here. Changes while the game runs take effect at once.
 # window_size = 1920x1080
@@ -232,9 +239,13 @@
 # in front again. 0: it pauses when its window loses focus, as it does on the Switch when Home is pressed; a load
 # interrupted that way can stop for good. Read at each focus change.
 # assume_focus = 1
-# Performance overlay in the top right corner: off, fps, or full (frame rate, mean and longest frame time). F10
-# cycles the modes in game, as do both stick clicks (L3 + R3) on a controller.
+# Performance overlay in the top right corner: off, fps, full (frame rate, mean and longest frame time), or pipeline
+# (real-time hardware GPU + CPU per-option and per-call graphics pipeline breakdown). F10 cycles the modes in game,
+# as do both stick clicks (L3 + R3) on a controller. Shift+F10 cycles the pipeline view, Ctrl+F10 pins/clears a
+# baseline for live +delta ms measurements, and Alt+F10 exports a CSV snapshot to logs/.
 # perf_overlay = off
+# Which tables the Pipeline Profiler overlay displays when perf_overlay = pipeline: options, calls, or both.
+# profiler_view = both
 # Which GPU to use: its index in the log, or part of its name. Default: the first discrete GPU with Vulkan 1.3.
 # gpu_index = 0
 # gpu_name = NVIDIA
@@ -295,18 +306,71 @@
 # ground, roads and walls seen at a shallow angle sharp into the distance. Only filtered, mipmapped textures that tile
 # are raised; shadow maps, data maps and screen-sized buffers keep the game's setting. Read at start.
 # aniso = game
-# Colour adjustment of the picture, HUD included, before it is scaled to the window: brightness (-30 to 30, added in %),
-# contrast and saturation (70 to 150 and 50 to 200 %), gamma (0.8 to 1.2, below 1 brightens dark tones). At 0, 100,
-# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom), which sets the four.
-# Changes while the game runs take effect at once.
+# Scene-stage Colour Grading (Colour tab in F1 menu): grades the 3D scene in 16-bit float before HUD compositing,
+# leaving menus and HUD untouched. All keys take effect live. Legacy keys below are migrated automatically if the
+# corresponding color_sdr_* keys are unset:
+# color_brightness = 0               # legacy: migrated to color_sdr_exposure
+# color_contrast = 100               # legacy: migrated to color_sdr_contrast
+# color_saturation = 100             # legacy: migrated to color_sdr_saturation
+# color_gamma = 1.0                  # legacy: migrated to color_sdr_gamma
 # color_preset = default
-# color_brightness = 0
-# color_contrast = 100
-# color_saturation = 100
-# color_gamma = 1
+# color_bypass = 0
+# color_curve = game                 # game, filmic, agx
+# color_game_grade = 1               # 1 = apply the game's built-in saturation grade, 0 = bypass
+# color_output_depth = auto          # auto (10-bit SDR when available), 8bit, 10bit
+# color_dither = ordered             # off, ordered, triangular
+# color_sdr_exposure = 0             # -2.0 to 2.0 EV (scene-linear)
+# color_sdr_scene_temp = 0           # -50 to 50 (scene-linear white balance)
+# color_sdr_scene_tint = 0           # -50 to 50 (scene-linear green/magenta tint)
+# color_sdr_black = 0                # -10 to 20 %
+# color_sdr_white = 100              # 80 to 110 %
+# color_sdr_contrast = 100           # 50 to 200 %
+# color_sdr_pivot = 0.50             # 0.30 to 0.70
+# color_sdr_shadows = 0              # -50 to 50 %
+# color_sdr_highlights = 0           # -50 to 50 %
+# color_sdr_scurve = 0               # 0 to 100 %
+# color_sdr_gamma = 1.00             # 0.50 to 2.00
+# color_sdr_brightness = 0           # -30 to 30 %
+# color_sdr_temp = 0                 # -50 to 50
+# color_sdr_tint = 0                 # -50 to 50
+# color_sdr_saturation = 100         # 0 to 200 %
+# color_sdr_vibrance = 0             # -100 to 100 %
+# color_sdr_hue = 0                  # -30 to 30 deg
+# color_sdr_gain_r = 1.00            # 0.80 to 1.20
+# color_sdr_gain_g = 1.00            # 0.80 to 1.20
+# color_sdr_gain_b = 1.00            # 0.80 to 1.20
+# color_sdr_mono = 0                 # 0 or 1
+# color_lut = none                   # filename inside color-luts/ (.cube 33^3 or 65^3)
+# color_lut_strength = 100           # 0 to 100 %
+# color_lut_interp = tetrahedral     # tetrahedral or trilinear
+# color_clarity = 0                  # 0 to 100 %
+# color_clarity_radius = 2.0         # 1.0 to 8.0 px
+# color_clarity_thresh = 5           # 0 to 20 %
+# color_hdr_exposure = 0             # HDR profile parity (-2.0 to 2.0 EV)
+# color_hdr_temp = 0                 # -50 to 50
+# color_hdr_tint = 0                 # -50 to 50
+# color_hdr_contrast = 100           # 50 to 200 %
+# color_hdr_pivot = 0.50             # 0.30 to 0.70
+# color_hdr_gamma = 1.00             # 0.50 to 2.00
+# color_hdr_saturation = 100         # 0 to 200 %
+# color_hdr_vibrance = 0             # -100 to 100 %
+# color_hdr_hue = 0                  # -30 to 30 deg
+# color_hdr_gain_r = 1.00            # 0.80 to 1.20
+# color_hdr_gain_g = 1.00            # 0.80 to 1.20
+# color_hdr_gain_b = 1.00            # 0.80 to 1.20
+# color_hdr_mono = 0                 # 0 or 1
+# How much of the menu the setting rows take, against the description on their right: drag the gold line between
+# them and the figure is written here. 0.30 to 0.80; the default is 0.58. Read at start of the menu, saved on the
+# drag.
+# menu_split = 0.58
+
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
+# A fixed map and grass_range below spend one heap between them, and about 916480 KiB of growth is the most the game
+# boots with at 3840x2160 (measured: it loads, then fails an allocation and dies on a null read with no message). The
+# shadow map is fitted first and the grass range takes what is left, so a pair that does not fit keeps the sharper
+# shadow and shortens the grass. A size that had to be cut is logged at start.
 # shadow_res = game
 
 # Shadow map resolution: the game's sun cascades are 960x960 (and its static shadow maps 1440 and 720) whatever the game
@@ -321,6 +385,9 @@
 # Higher keeps the grass in meadows further out instead of growing it in a short way in front of you, and draws more of
 # it; the grass map's textures grow with it, so its detail per metre stays the game's, and the grass heap grows by about
 # 9 MiB times (percent / 100)^2 - 1. Lower draws less grass. Read at start.
+# The grass heap is paid for out of the same budget as a fixed shadow map above, and the grass heap 草 declares no parent
+# heap to grow with it, so a percentage that does not fit beside the shadow map is lowered and logged rather than left to
+# fail at start.
 # grass_range = 100
 # Steady detail under load: 1 skips the game's setup for lowering model and texture detail when the frame rate drops,
 # as the emulator mod "Disable LOD Quality Reduction" does (set steady); 0 (the default) leaves it. Leave it off on weak
@@ -394,6 +461,39 @@
 # The game's own FXAA after the post effects; with DLAA on it is not needed. Changes while the game runs take effect at
 # once.
 # fxaa = 1
+# Cel shading (1 = on, the game's stylized toon shading; 0 = off, smooth PBR lighting). Changes while the game runs.
+# cel_shading = 1
+# Full-resolution XeGTAO Screen-Space Ambient Occlusion (Screen tab, live):
+# gtao_quality = off                 # off, low, medium, high, ultra
+# gtao_strength = 100                # 0 to 200 %
+# gtao_radius = 1.0                  # 0.2 to 3.0 m
+# gtao_debug = 0                     # 1 = render denoised AO factor in greyscale
+# Pre-HUD SMAA anti-aliasing and sharp SSAA downscale filter (Screen tab, live):
+# smaa = off                         # off, low, medium, high, ultra (runs before HUD)
+# Hardware Vulkan MSAA (Screen tab, live; yields when DLSS/FSR temporal upscaler is active):
+# msaa = off                         # off, 2x, 4x, 8x (clamped to GPU max samples)
+# msaa_shading = standard            # standard (fast geometric MSAA) or supersample (per-sample SSAA shading)
+# msaa_debug = 0                     # 1 = highlight true hardware MSAA subpixel silhouette coverage map
+# downscaler = lanczos3              # bilinear, catmull_rom, lanczos3 (active when game res > window size)
+# Tier 1 Screen-Space Ray Tracing: Pre-HUD HDR Hi-Z SSR + SSGI (Screen tab, live):
+# ssr_quality = off                  # off, low, medium, high
+# ssr_strength = 65                  # 0 to 100 %
+# ssgi_quality = off                 # off, low, medium, high
+# ssgi_bounce = 100                  # 0 to 200 %
+# ssrt_debug = 0                     # 0=composite, 1=SSR only, 2=SSGI only, 3=both
+
+# Tier 2 Experimental Hardware Ray Tracing (VK_KHR_ray_query + dynamic BLAS/TLAS via XFB, opt-in, restart required):
+# hwrt = off                         # off, rtao, shadows, both (requires restart; zero overhead when off)
+# hwrt_strength = 100                # 0 to 150 % (live)
+# hwrt_softness = 35                 # 0 to 100 % sun penumbra softness (live)
+# hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both, 8=world BLAS heatmap,
+#                                    # 9=alpha cutout vs solid in one frame: red = cutout, green = solid, blue = the difference, 10=motion vectors (live)
+# rt_alpha_test = 1                  # 1=rays pass through the transparent texels of alpha-tested geometry (foliage, grass, fences,
+#                                    # hair), so foliage casts cut-out shadows; 0=the old solid behaviour, for a same-run A/B (live)
+# rt_alpha_cut = 50                  # alpha percent below which a hit is transparent (0..100; 50 matches the game's cutout) (live)
+# rt_mv = 1                          # 1=full-resolution camera motion vectors for RT (SVGF denoise, reflections), generated even
+#                                    # when no upscaler is armed; 0=skip the pass (live)
+# rt_static_cache = 1                # 1=persistent 64 m world-space static BLAS cell cache for behind-camera RT geometry (live)
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
 # colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your
@@ -558,7 +658,7 @@
 # reads as a partial tilt only.
 # walk_key = lshift
 # walk_scale = 0.51
-# Free camera (game 1.4.3): 1 puts its hook in the game's camera update; 0, the default, runs the game's camera code
+# Free camera (game 1.2.1 and 1.4.3): 1 puts its hook in the game's camera update; 0, the default, runs the game's camera code
 # as shipped and the combo and key below do nothing. Read at start.
 # freecam_patch = 0
 # The gamepad combo that steps it through move, lock and off, buttons by position joined with +, the pad: names of the
@@ -571,6 +671,27 @@
 # the keys of ZR and ZL go up and down, those of R and L change the speed, and the mouse turns. none turns it off.
 # Default: none.
 # freecam_key = f2
+# UltraCam-style Free Camera & Photo-Mode Bokeh DoF (Camera tab in F1 menu, live):
+# freecam_roll = 0                  # -180 to 180 deg Dutch angle (Q/E or D-pad L/R live)
+# freecam_fov = 0                   # 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live)
+# freecam_smooth = 35               # 0 to 95 % exponential smoothing / inertia
+# freecam_move_speed = 100          # 10 to 500 % flight speed multiplier
+# freecam_turn_speed = 100          # 10 to 300 % rotation speed multiplier
+# freecam_invert_y = 0              # 0 or 1
+# freecam_orbit = 0                 # 0 or 1 (orbit around Link / anchor)
+# freecam_hide_hud = off            # off, freecam, always (F1 menu stays visible)
+# freecam_time_scale = 100          # 15 to 200 % safe slow-mo (clamped >= 1/240 s for Havok safety)
+# freecam_time_scope = freecam      # freecam, always
+# freecam_path_duration = 10        # 2 to 120 s Catmull-Rom spline duration (freecam-paths/*.path)
+# freecam_path_loop = 0             # 0 or 1
+# freecam_path_ease = 1             # 0 or 1
+# dof_enable = off                  # off, freecam, always (pre-tonemap HDR Bokeh Depth of Field)
+# dof_focus_mode = auto             # auto (center auto-focus), manual
+# dof_focus_dist = 8                # 0.5 to 200 m
+# dof_aperture = 2.8                # 1.4 to 16.0 (f-stop)
+# dof_max_blur = 16                 # 4 to 32 px
+# dof_near_blur = 100               # 0 to 100 %
+# dof_bokeh_gain = 35               # 0 to 100 %
 # Write the input of this run to a file that replays as a script (docs/controls.md, "Scripted input"). Default: off.
 # input_record = input.txt
 # Remap buttons: the Controls tab of the settings menu (F1) writes these lines. One line per Switch button or stick
@@ -655,9 +776,30 @@
 # gameplay_item_sensitivity = 1
 
 [cheats]
+# The port's own switches (docs/cheats-native.md). Each one is a code patch set: while it is on, the game runs the
+# replacement instruction at a fixed offset of its own code, so the switch takes effect at once and needs no rebuild.
+# The Cheats tab of the menu shows the same switches; a game version whose build has no sites for one greys it out.
+# Default: every cheat off.
+# Infinite arrows: an arrow use takes no arrow from the inventory (1.2.1 main+0x15D66C0).
+# cheat_arrows = 0
+# Infinite health: the health update writes the stored maximum into the current health (1.2.1 main+0x64C008).
+# cheat_health = 0
+# Infinite durability: an item's wear is not taken; fire still breaks it (1.2.1 main+0x1B73A14, main+0x835F58,
+# main+0x836440).
+# cheat_durability = 0
+# Infinite stamina: the stamina drain is not added to the bar (1.2.1 main+0x9F1DC4).
+# cheat_stamina = 0
+# Infinite Zonai devices: a device use takes nothing (1.2.1 main+0x1A6949C).
+# cheat_zonai = 0
+# Infinite food: a food use takes nothing (1.2.1 main+0x1A6D2C0, main+0x1A6D3D0).
+# cheat_food = 0
+# Free shopping: the purchase price is 0 (1.2.1 main+0x1E8B2A0).
+# cheat_free_shopping = 0
+# Infinite battery: the battery keeps its full charge (1.2.1 main+0xB96074, main+0xB960EC).
+# cheat_battery = 0
+#
 # One line per cheat of the mods' cheat files, mods\<mod>\cheats\<build id>.txt (docs/cheats.md); the Cheats tab of
 # the menu writes them. cheat_<hash> = 1 switches a cheat on, the hash being FNV-1a 32 of "<mod folder>/<cheat name>".
-# Default: every cheat off.
 # cheat_0123abcd = 1
 
 [diagnostics]
@@ -687,3 +829,7 @@
 # names each dirty target that stays on the GPU ("fence write-back skipped-drawn-every-frame") and each one over 65536
 # bytes that went back ("over-default"). Raising it costs a copy per such target and wait.
 # wb_fence_limit = 65536
+
+# Ultrahand part unlimited: keeps taking parts past 21 (the cap is 128). In the game the cap is five separate
+# gates, not one number. On by default; off is vanilla, where a 22nd part is refused. Builds past ~40 untested.
+# ultrahand_parts = 1

@@ -23,6 +23,7 @@ typedef struct {
 
 #include "nvn_api.h"
 #include "vk.h"
+#include "vk_prof.h"
 
 // Dynamic state the next draw must record (VkExec.dirty). vk_exec_record sets them all at the start of each command
 // buffer; the state ops set theirs; vk_exec_draw.c clears what it recorded.
@@ -36,7 +37,7 @@ enum {
 };
 
 // One render target of OP_SET_RT, resolved to its vk_texture.c image for the current command buffer.
-typedef struct {
+typedef struct VkExecTarget {
     const tex_t *tex;                    // texture pin of ex->rt (nvn_pins_sweep keeps it); NULL: no target in this slot
     VkImage image;                       // VK_NULL_HANDLE: no target or not renderable (logged once)
     VkFormat format;                     // view format: the view's when it reinterprets a same-size format
@@ -67,18 +68,22 @@ typedef struct {
 
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
 // decides it in replay order, vk_contact_exec records it), or DLSS's copy of the lit scene or its evaluation
-// (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), or frame generation's copy of the picture before the HUD (vk_dlaa.c:
-// vk_dlaa_hud_plan, vk_dlaa_exec). The chunk that holds the op records it.
-enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD };
+    // (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), frame generation's copy of the picture before the HUD (vk_dlaa.c:
+    // vk_dlaa_hud_plan, vk_dlaa_exec), or this fork's scene effects (vk_scene_fx.c: G-buffer albedo/normal, object ids,
+    // hardware depth, the sky cubemap) and colour grade. The chunk that holds the op records it.
+    enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE };
 typedef struct VkExecJob {
     const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
     int kind;                            // VK_JOB_*
     int chunk;                           // vk_exec.c: the chunk that holds the op
     VkExecTarget scene, depth;           // contact: the scene colour and the linear depth; DLSS: the light target to copy
                                          // (mask) or the scaling pass's target (evaluation; no tex: in place);
-                                         // frame generation: the picture to copy
+                                         // frame generation: the picture to copy; scene_fx: scene colour & linear depth
     VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
-                                         // (no img: none in this frame)
+                                         // (no img: none in this frame); scene_fx: the same target
+    VkExecTarget albedo, normal;         // scene_fx: G-buffer albedo (slot 1) & packed normal/smoothness (slot 3)
+    VkExecTarget obj_id, hw_depth;       // scene_fx: G-buffer object class IDs (slot 0) & hardware D32F depth
+    VkExecTarget sky_cube;               // scene_fx: TotK live 6-layer sky/environment cubemap
     float pc[16];                        // the march's push constants
 } VkExecJob;
 
@@ -97,12 +102,17 @@ typedef struct VkExec {
     uint64_t fence;                      // timeline value the submission signals (vk_completion_add)
     int recorded;                        // Vulkan commands recorded so far; every handler adds the ones it records
     int in_pass;                         // inside vkCmdBeginRendering
+    int color_grade_pending;             // Stage 2 pre-HUD colour grade runs at vk_exec_pass_end (vk_color_grade.c)
+    uint8_t hwrt_pass_cap;               // current pass captures G-buffer triangles via XFB (vk_hwrt.c)
+    uint8_t hwrt_xfb_active;             // vkCmdBeginTransformFeedbackEXT is active inside current pass
     uint32_t dirty;                      // VK_EXEC_DIRTY_*
     // Pass marks (vk.h vk_pass_mark_begin): the open pass's record (NULL: none or marks off), vk_exec_frame.draws when
     // it began, and the passes and dispatches this submission marked so far.
     VkPassMark *mark;
     uint64_t mark_draws0;
     uint32_t mark_passes, mark_dispatches;
+    VkProfSpan prof_span;
+    uint64_t prof_draws0;
 
     // ---- render targets (OP_SET_RT) and the current pass
     p_set_rt rt;                         // last OP_SET_RT payload (a change ends the open pass); rt.n 0, no depth: none

@@ -39,7 +39,19 @@ typedef struct VkCtx {
         has_calibrated,                     // VK_KHR/EXT_calibrated_timestamps (GPU idle split in the perf line)
         has_hdr_metadata,                   // VK_EXT_hdr_metadata (vk_hdr.c vk_hdr_metadata)
         has_nv_reflex,                      // VK_NV_low_latency2 (NVIDIA Reflex Low Latency)
-        has_amd_antilag;                    // VK_AMD_anti_lag (AMD Anti-Lag 2)
+        has_amd_antilag,                    // VK_AMD_anti_lag (AMD Anti-Lag 2)
+        has_accel_struct,                   // VK_KHR_acceleration_structure (Tier 2 HWRT building block)
+        has_ray_query,                      // VK_KHR_ray_query (Tier 2 HWRT building block)
+        has_sample_shading,                 // VkPhysicalDeviceFeatures::sampleRateShading (MSAA supersample mode)
+        has_depth_resolve_min,              // VK_RESOLVE_MODE_MIN_BIT for standard-Z D32F MSAA resolve
+        has_host_query_reset;               // Vulkan 1.2 hostQueryReset for zero-stall vk_prof timestamp rings
+    uint32_t msaa_mask;                     // framebufferColorSampleCounts & framebufferDepthSampleCounts
+    uint32_t rt_scratch_align;              // minAccelerationStructureScratchOffsetAlignment
+    PFN_vkCreateAccelerationStructureKHR vkCreateAccelerationStructureKHR;
+    PFN_vkDestroyAccelerationStructureKHR vkDestroyAccelerationStructureKHR;
+    PFN_vkGetAccelerationStructureBuildSizesKHR vkGetAccelerationStructureBuildSizesKHR;
+    PFN_vkCmdBuildAccelerationStructuresKHR vkCmdBuildAccelerationStructuresKHR;
+    PFN_vkGetAccelerationStructureDeviceAddressKHR vkGetAccelerationStructureDeviceAddressKHR;
     // Feedback loops (maxwell.md 1.9, vk_exec_draw.c feedback_prepare): a draw samples a target of its open pass that
     // an earlier draw of the pass wrote. TOTK_FEEDBACK=0: VK_FEEDBACK_OFF (sampled in GENERAL without a barrier, the
     // old behaviour); VK_FEEDBACK_LAYOUT with VK_EXT_attachment_feedback_loop_layout and dynamicRenderingLocalRead
@@ -188,6 +200,9 @@ void vk_hdr_support(float out[4]);
 // vk_contact.c: screen-space contact shadows on the game's composed scene colour (TOTK_CONTACT_SHADOWS)
 int vk_contact_strength(void);   // percent, 0 = off
 void vk_contact_release(void);   // before the device goes away
+// vk_cel.c: live cel-shading toggle (TOTK_CEL_SHADING, default 1 = on)
+int vk_cel_enabled(void);
+const GfxShader *vk_cel_select(const GfxShader *fs);
 void vk_present_flip(void);
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
 // of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.
@@ -718,6 +733,7 @@ typedef struct VkPipeState {
     int32_t color_fmt[8];                  // NVNformat of colour target i (OP_SET_RT), 0 none
     int32_t depth_fmt;                     // NVNformat of the depth/stencil target, 0 none
     uint8_t samples;                       // sample count of the targets; 0 or 1 single-sampled
+    uint8_t sample_shading;                // 1: per-sample shading (minSampleShading = 1.0) when samples > 1
     uint8_t prim;                          // NVN_DRAW_PRIMITIVE_* of the draw
     uint8_t depth_minus_w;                 // nvn_depth_minus_w(): clip-space depth is -w..w
     uint8_t depth_clamp, raster_discard;   // OP_DEPTH_CLAMP, OP_RASTER_DISCARD

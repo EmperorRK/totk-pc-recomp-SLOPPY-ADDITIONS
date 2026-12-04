@@ -1,0 +1,107 @@
+#version 450
+// Sharp SSAA Downscale Filter — Catmull-Rom / Lanczos-3 with Anti-Ringing Clamp (Milestone 4 — runtime/vk_scale.c).
+// Runs on present whenever game output resolution > window size (e.g. 125% / 150% / 200% Render Scale or 4K->1440p/1080p),
+// replacing hardware 2x2 bilinear blit with sharp, aliasing-free supersampling downscale in linear light.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_src;                    // game picture (SDR sRGB or HDR10 PQ)
+layout(binding = 1, rgba16f) uniform writeonly image2D u_dst;   // downscaled RGBA16F ready for 1:1 swapchain copy
+
+layout(push_constant) uniform ScalePC {
+    vec4 src_rect;   // x: src_x, y: src_y, z: src_w, w: src_h (pixels)
+    vec4 dst_size;   // x: dst_w, y: dst_h, z: src_tex_w, w: src_tex_h
+    vec4 cfg;        // x: mode (1=catmull_rom, 2=lanczos3), y: is_hdr_pq (0=sRGB linearize, 1=direct PQ), z: antiring (0.85)
+} pc;
+
+const float PI = 3.14159265359;
+
+vec3 srgb_to_lin(vec3 s) {
+    vec3 a = clamp(s, vec3(0.0), vec3(1.0));
+    return mix(a / 12.92, pow((a + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), a));
+}
+vec3 lin_to_srgb(vec3 l) {
+    vec3 a = clamp(l, vec3(0.0), vec3(1.0));
+    return mix(a * 12.92, 1.055 * pow(a, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), a));
+}
+
+float catmull_w(float x) {
+    x = abs(x);
+    if (x < 1.0) return (1.5 * x - 2.5) * x * x + 1.0;
+    if (x < 2.0) return ((-0.5 * x + 2.5) * x - 4.0) * x + 2.0;
+    return 0.0;
+}
+
+float lanczos3_w(float x) {
+    x = abs(x);
+    if (x < 1e-5) return 1.0;
+    if (x >= 3.0) return 0.0;
+    float px = PI * x;
+    return (sin(px) / px) * (sin(px / 3.0) / (px / 3.0));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    int dw = int(pc.dst_size.x), dh = int(pc.dst_size.y);
+    if (p.x >= dw || p.y >= dh) return;
+
+    float sx_ratio = pc.src_rect.z / pc.dst_size.x;
+    float sy_ratio = pc.src_rect.w / pc.dst_size.y;
+    float scale_x = max(sx_ratio, 1.0);
+    float scale_y = max(sy_ratio, 1.0);
+
+    // Exact source pixel center corresponding to destination pixel p
+    vec2 src_pos = pc.src_rect.xy + (vec2(p) + 0.5) * vec2(sx_ratio, sy_ratio) - 0.5;
+    ivec2 base = ivec2(floor(src_pos));
+    vec2 frac = src_pos - vec2(base);
+
+    bool is_lanczos = pc.cfg.x > 1.5;
+    bool is_pq = pc.cfg.y > 0.5;
+    float lobes = is_lanczos ? 3.0 : 2.0;
+
+    // Support window scales cleanly with downscale ratio (capped at +/-5 taps for fast 4K throughput)
+    int rx = clamp(int(ceil(lobes * scale_x)), 2, 5);
+    int ry = clamp(int(ceil(lobes * scale_y)), 2, 5);
+    float inv_sx = 1.0 / scale_x;
+    float inv_sy = 1.0 / scale_y;
+
+    ivec2 min_c = ivec2(pc.src_rect.xy);
+    ivec2 max_c = ivec2(pc.src_rect.xy + pc.src_rect.zw) - 1;
+
+    vec3 acc = vec3(0.0);
+    float wsum = 0.0;
+    vec3 cmin = vec3(1e9);
+    vec3 cmax = vec3(-1e9);
+
+    for (int dy = -ry; dy <= ry; dy++) {
+        float wy = is_lanczos ? lanczos3_w((float(dy) - frac.y) * inv_sy)
+                              : catmull_w((float(dy) - frac.y) * inv_sy);
+        if (abs(wy) < 1e-6) continue;
+        int sy = clamp(base.y + dy, min_c.y, max_c.y);
+
+        for (int dx = -rx; dx <= rx; dx++) {
+            float wx = is_lanczos ? lanczos3_w((float(dx) - frac.x) * inv_sx)
+                                  : catmull_w((float(dx) - frac.x) * inv_sx);
+            float w = wx * wy;
+            if (abs(w) < 1e-6) continue;
+            int sx = clamp(base.x + dx, min_c.x, max_c.x);
+            vec3 s = texelFetch(u_src, ivec2(sx, sy), 0).rgb;
+            if (!is_pq) s = srgb_to_lin(s);
+            acc += s * w;
+            wsum += w;
+
+            // Track central 2x2 neighborhood bounds for anti-ringing clamp
+            if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) {
+                cmin = min(cmin, s);
+                cmax = max(cmax, s);
+            }
+        }
+    }
+
+    vec3 out_lin = wsum > 1e-5 ? acc / wsum : vec3(0.0);
+    // Anti-ringing clamp (blended by pc.cfg.z = 0.85) prevents Lanczos negative-lobe halos on crisp HUD text/edges
+    vec3 clamped = clamp(out_lin, cmin, cmax);
+    out_lin = mix(out_lin, clamped, pc.cfg.z);
+
+    vec3 out_enc = is_pq ? clamp(out_lin, vec3(0.0), vec3(1.0)) : lin_to_srgb(out_lin);
+    imageStore(u_dst, p, vec4(out_enc, 1.0));
+}

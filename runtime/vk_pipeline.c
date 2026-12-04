@@ -55,6 +55,8 @@
 #include "nvn_hmap.h"
 #include "platform/platform.h"
 #include "tex.h"
+#include "vk_hwrt.h"
+#include "vk_rt_shader.h"
 
 #define LOG_ONCE(...) do { static volatile int32_t once_; if (!plat_xchg32(&once_, 1)) rt_log(__VA_ARGS__); } while (0)
 
@@ -1041,6 +1043,132 @@ static void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShader
     st->pNext = rq;
 }
 
+// Phase 10B Hardware RT: the transform-feedback patch. Phase 10A streamed BuiltIn Position alone (XfbStride 16); with
+// `uv_loc` in 0..31 the Output variable at that Location is streamed beside it (XfbBuffer 0 / XfbStride 32 / Offset 16),
+// which is what the alpha cutout interpolates its texture coordinate from. The Location comes from the fragment stage
+// (vk_rt_shader.c): the varying its material texture is sampled with. When the vertex stage does not write it, or the
+// module already streams, only Position is patched (stride 16), exactly as before.
+static uint32_t *spirv_xfb_uv(const uint32_t *w, uint64_t n, uint64_t *out_n, int uv_loc) {
+    if (!vk_hwrt_xfb_enabled() || n < 5) return NULL;
+    enum { OP_EXEC_MODE = 16, OP_CAP = 17, OP_MEM_DEC = 72, CAP_XFB = 53, EM_XFB = 11,
+           DEC_OFFSET = 35, DEC_XFB_BUF = 36, DEC_XFB_STRIDE = 37, OP_TYPE_POINTER2 = 32, OP_TYPE_VECTOR2 = 23,
+           OP_TYPE_FLOAT2 = 22, SC_OUTPUT2 = 3 };
+    uint32_t bound = w[3] < (1u << 22) ? w[3] : (1u << 22);
+    uint32_t entry_id = 0, pos_struct = 0, pos_mem = 0, pos_var = 0, direct_pos_var = 0;
+    int is_vs = 0, has_xfb = 0, has_offset = 0;
+    uint32_t uv_target = 0;
+    uint32_t *type_op = calloc(bound ? bound : 1, sizeof *type_op);
+    uint32_t *type_a1 = calloc(bound ? bound : 1, sizeof *type_a1);
+    uint32_t *type_a2 = calloc(bound ? bound : 1, sizeof *type_a2);
+    uint32_t *var_sc = calloc(bound ? bound : 1, sizeof *var_sc);
+    uint32_t *var_type = calloc(bound ? bound : 1, sizeof *var_type);
+    if (!type_op || !type_a1 || !type_a2 || !var_sc || !var_type) {
+        free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type);
+        return NULL;
+    }
+    for (uint64_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
+        if (!l || i + l > n) { is_vs = 0; break; }
+        const uint32_t *a = w + i + 1;
+        if (op == SPV_OP_ENTRY_POINT && l >= 3) {
+            if (a[0] == 0) is_vs = 1, entry_id = a[1];
+            else { is_vs = 0; break; }   // not a vertex shader
+        } else if (op == OP_CAP && l >= 2 && a[0] == CAP_XFB) {
+            has_xfb = 1;
+        } else if (op == OP_MEM_DEC && l >= 5 && a[2] == SPV_DEC_BUILTIN && a[3] == 0) {
+            pos_struct = a[0], pos_mem = a[1];
+        } else if (op == SPV_OP_DECORATE && l >= 4 && a[1] == SPV_DEC_BUILTIN && a[2] == 0) {
+            direct_pos_var = a[0];
+        } else if (op == SPV_OP_DECORATE && l >= 4 && a[1] == SPV_DEC_LOCATION && (int)a[2] == uv_loc) {
+            uv_target = a[0];
+        } else if (op == SPV_OP_VARIABLE && l >= 4 && a[1] < bound) {
+            var_sc[a[1]] = a[2], var_type[a[1]] = a[0];
+        } else if (op == SPV_OP_TYPE_POINTER && l >= 4 && a[0] < bound) {
+            type_op[a[0]] = OP_TYPE_POINTER2, type_a1[a[0]] = a[1], type_a2[a[0]] = a[2];
+        } else if (op == OP_TYPE_VECTOR2 && l >= 4 && a[0] < bound) {
+            type_op[a[0]] = OP_TYPE_VECTOR2, type_a1[a[0]] = a[1], type_a2[a[0]] = a[2];
+        } else if (op == OP_TYPE_FLOAT2 && l >= 2 && a[0] < bound) {
+            type_op[a[0]] = OP_TYPE_FLOAT2;
+        } else if (op == OP_MEM_DEC && l >= 5 && a[0] == pos_struct && a[1] == pos_mem && a[2] == DEC_OFFSET) {
+            has_offset = 1;
+        } else if (op == SPV_OP_FUNCTION) {
+            break;
+        }
+        i += l;
+    }
+    // The Position output variable: the one whose pointer type names the built-in output struct, or the variable the
+    // BuiltIn Position decoration sits on.
+    if (pos_struct) {
+        for (uint32_t id = 1; id < bound; id++) {
+            if (var_sc[id] != SC_OUTPUT2 || !var_type[id]) continue;
+            uint32_t pt = var_type[id];
+            if (type_op[pt] == OP_TYPE_POINTER2 && type_a2[pt] == pos_struct) { pos_var = id; break; }
+        }
+    } else {
+        pos_var = direct_pos_var;
+    }
+    // The UV output: an Output variable at that Location whose type is a float vector of 2 to 4 components.
+    int have_uv = 0;
+    if (is_vs && uv_loc >= 0 && uv_target && uv_target < bound && uv_target != pos_var &&
+        var_sc[uv_target] == SC_OUTPUT2 && type_op[type_a2[uv_target]] == OP_TYPE_VECTOR2) {
+        uint32_t vt = type_a2[uv_target];
+        if (type_op[type_a1[vt]] == OP_TYPE_FLOAT2 && type_a2[vt] >= 2 && type_a2[vt] <= 4) have_uv = 1;
+    }
+    if (!is_vs || has_xfb || !entry_id || (!pos_struct && !direct_pos_var)) {
+        free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type);
+        return NULL;
+    }
+    uint32_t stride = have_uv ? 32u : 16u;
+    uint32_t *o = malloc((n + 40) * 4);
+    if (!o) { free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type); return NULL; }
+    uint64_t on = 5;
+    memcpy(o, w, 5 * 4);
+    int added_cap = 0, added_em = 0, added_dec = 0;
+    for (uint64_t i = 5; i < n;) {
+        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
+        const uint32_t *a = w + i + 1;
+        if (!added_cap && op != OP_CAP) {
+            o[on++] = (2u << 16) | OP_CAP, o[on++] = CAP_XFB;
+            added_cap = 1;
+        }
+        memcpy(o + on, w + i, l * 4);
+        on += l;
+        if (!added_em && op == SPV_OP_ENTRY_POINT) {
+            o[on++] = (3u << 16) | OP_EXEC_MODE, o[on++] = entry_id, o[on++] = EM_XFB;
+            added_em = 1;
+        }
+        if (!added_dec && pos_struct && op == OP_MEM_DEC && l >= 5 &&
+            a[0] == pos_struct && a[1] == pos_mem && a[2] == SPV_DEC_BUILTIN && a[3] == 0) {
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_BUF, o[on++] = 0;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_STRIDE, o[on++] = stride;
+            if (!has_offset) {
+                o[on++] = (5u << 16) | OP_MEM_DEC, o[on++] = pos_struct, o[on++] = pos_mem, o[on++] = DEC_OFFSET, o[on++] = 0;
+            }
+            added_dec = 1;
+        } else if (!added_dec && !pos_struct && op == SPV_OP_DECORATE && l >= 4 &&
+                   a[0] == pos_var && a[1] == SPV_DEC_BUILTIN && a[2] == 0) {
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_BUF, o[on++] = 0;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_STRIDE, o[on++] = stride;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_OFFSET, o[on++] = 0;
+            added_dec = 1;
+        }
+        if (have_uv && op == SPV_OP_DECORATE && l >= 4 && a[0] == uv_target && a[1] == SPV_DEC_LOCATION) {
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = uv_target, o[on++] = DEC_XFB_BUF, o[on++] = 0;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = uv_target, o[on++] = DEC_XFB_STRIDE, o[on++] = stride;
+            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = uv_target, o[on++] = DEC_OFFSET, o[on++] = 16;
+        }
+        i += l;
+    }
+    free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type);
+    if (!added_dec) { free(o); return NULL; }
+    *out_n = on;
+    return o;
+}
+
+static uint32_t *spirv_xfb(const uint32_t *w, uint64_t n, uint64_t *out_n) {
+    return spirv_xfb_uv(w, n, out_n, -1);
+}
+
 static VkShaderModule make_module(const uint32_t *w, uint64_t words) {
     uint64_t fixed_n = 0;
     uint32_t *fixed = spirv_fixup(w, words, &fixed_n);
@@ -1048,6 +1176,9 @@ static VkShaderModule make_module(const uint32_t *w, uint64_t words) {
     uint64_t demoted_n = 0;
     uint32_t *demoted = spirv_demote(w, words, &demoted_n);
     if (demoted) free(fixed), fixed = demoted, w = demoted, words = demoted_n;
+    uint64_t xfb_n = 0;
+    uint32_t *xfb = spirv_xfb(w, words, &xfb_n);
+    if (xfb) free(fixed), fixed = xfb, w = xfb, words = xfb_n;
     VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)words * 4, .pCode = w};
     VkShaderModule m = VK_NULL_HANDLE;
     VkResult r = vkCreateShaderModule(P.device, &ci, NULL, &m);
@@ -1372,7 +1503,7 @@ typedef struct {                       // normalized: zero where the state is dy
     uint32_t color[8], depth, stencil; // VkFormat
     uint8_t n_color, samples, topo_class, minus_w;
     uint8_t clamp, poly_mode, a2c, logic_op;   // logic_op: VkLogicOp + 1 when enabled
-    uint8_t blend_en, dsb, fbl, pad;  // dsb: an enabled target blends with a SRC1 factor; fbl: VkPipeState.feedback
+    uint8_t blend_en, dsb, fbl, ss;  // dsb: SRC1 blend; fbl: VkPipeState.feedback; ss: sample shading (MSAA)
     uint32_t wmask;
     uint8_t blend[8][6];               // src, dst, op, src alpha, dst alpha, alpha op (VkBlendFactor / VkBlendOp)
     uint32_t attr_fmt[32], attr_off[32];
@@ -1436,6 +1567,7 @@ static void gkey_fill(const VkPipeState *s, GKey *k) {
     k->depth = d ? df : VK_FORMAT_UNDEFINED;
     k->stencil = st ? df : VK_FORMAT_UNDEFINED;
     k->samples = s->samples > 1 ? s->samples : 1;
+    k->ss = (k->samples > 1 && s->sample_shading && vk_ctx() && vk_ctx()->has_sample_shading) ? 1 : 0;
     k->topo_class = (uint8_t)topology_class(vk_pipeline_topology(s->prim));
     k->minus_w = s->depth_minus_w != 0;
     k->dsb = s->fs && P.f_dual_src && uses_src1(s);
@@ -1539,6 +1671,20 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Lay
         // A bound colour target outside the shader's output map gets write mask 0 (target_wmask)
         if (fcode) fm = make_module(fcode, fw);
     }
+    // Phase 10B: stream the fragment stage's UV varying beside Position (spirv_xfb_uv), before make_module's own
+    // position-only patch can claim the module. The pair's UV location comes from the same scan the draw uses.
+    {
+        VkRtPipeInfo rt;
+        vk_rt_shader_info(s->vs, s->fs, &rt);
+        if (rt.uv_loc < 32) {
+            uint64_t n2 = 0;
+            uint32_t *x = spirv_xfb_uv(vcode, vw, &n2, rt.uv_loc);
+            if (x) {
+                free(vpatched);
+                vpatched = x, vcode = x, vw = n2;
+            }
+        }
+    }
     vm = make_module(vcode, vw);
     free(vpatched), free(fpatched);
     VkPipeline pipe = VK_NULL_HANDLE;
@@ -1581,6 +1727,8 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Lay
                                                  .lineWidth = 1.0f};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                .rasterizationSamples = (VkSampleCountFlagBits)k->samples,
+                                               .sampleShadingEnable = k->ss ? VK_TRUE : VK_FALSE,
+                                               .minSampleShading = k->ss ? 1.0f : 0.0f,
                                                .alphaToCoverageEnable = k->a2c};
     VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
                                                 .maxDepthBounds = 1.0f};
@@ -1648,9 +1796,9 @@ typedef struct Lib { struct Lib *next; uint64_t hash; VkPipeline pipe; uint32_t 
 static Lib *libs[LIB_BUCKETS];
 
 typedef struct { uint32_t kind, topo_class, attr_fmt[32], attr_off[32]; uint8_t attr_bind[32], rate[17], pad[3]; } ViKey;
-typedef struct { uint32_t kind, missing; const GfxShader *vs; uint8_t clamp, poly_mode, minus_w, pad; GfxShaderIo fin[32]; } PrKey;
-typedef struct { uint32_t kind; uint8_t dsb, samples, a2c, pad; const GfxShader *fs; } FsKey;
-typedef struct { uint32_t kind; uint8_t n_color, samples, a2c, logic_op, blend_en, pad[3]; uint32_t color[8], depth, stencil, wmask;
+typedef struct { uint32_t kind, missing; const GfxShader *vs; uint8_t clamp, poly_mode, minus_w, uv_loc1, pad; GfxShaderIo fin[32]; } PrKey;
+typedef struct { uint32_t kind; uint8_t dsb, samples, a2c, ss; const GfxShader *fs; } FsKey;
+typedef struct { uint32_t kind; uint8_t n_color, samples, a2c, logic_op, blend_en, ss, pad[2]; uint32_t color[8], depth, stencil, wmask;
                  uint8_t blend[8][6]; } FoKey;
 
 static uint64_t qpc(void) { return plat_now_ns(); }
@@ -1698,6 +1846,8 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
                                                  .polygonMode = (VkPolygonMode)k->poly_mode, .lineWidth = 1.0f};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                .rasterizationSamples = (VkSampleCountFlagBits)k->samples,
+                                               .sampleShadingEnable = k->ss ? VK_TRUE : VK_FALSE,
+                                               .minSampleShading = k->ss ? 1.0f : 0.0f,
                                                .alphaToCoverageEnable = k->a2c};
     VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
                                                 .maxDepthBounds = 1.0f};
@@ -1724,6 +1874,14 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
         sw = vw;
         if (pk->missing && (patched = spirv_add_outputs(vcode, vw, pk->missing, pk->fin, &n2))) vcode = patched, vw = n2;
         else if (pk->missing) LOG_ONCE("vk_pipeline: cannot add missing vertex outputs (mask %#x)", pk->missing);
+        if (pk->uv_loc1) {   // Phase 10B: the pre-rasterization library streams the UV too, or the link disagrees
+            uint64_t xn = 0;
+            uint32_t *x = spirv_xfb_uv(vcode, vw, &xn, (int)pk->uv_loc1 - 1);
+            if (x) {
+                free(patched);
+                patched = x, vcode = x, vw = xn;
+            }
+        }
         if (!(m = make_module(vcode, vw))) goto out;
         st.stage = VK_SHADER_STAGE_VERTEX_BIT, st.module = m;
         pin_subgroup32(&st, &rq, scode, sw);
@@ -1917,11 +2075,17 @@ static void lib_keys(const VkPipeState *s, const GKey *k, ViKey *v, PrKey *pk, F
     pk->missing = vs_union_missing(s, fin);
     for (int i = 0; i < 32; i++)
         if (pk->missing >> i & 1) pk->fin[i] = fin[i];
+    {
+        // The pre-rasterization library's XFB layout depends on the fragment stage's UV location, so it is part of the key.
+        VkRtPipeInfo rt;
+        vk_rt_shader_info(s->vs, s->fs, &rt);
+        pk->uv_loc1 = (uint8_t)(rt.uv_loc < 32 ? rt.uv_loc + 1 : 0);
+    }
     memset(fk, 0, sizeof *fk);
-    fk->kind = LIB_FS, fk->fs = s->fs, fk->dsb = k->dsb, fk->samples = k->samples, fk->a2c = k->a2c;
+    fk->kind = LIB_FS, fk->fs = s->fs, fk->dsb = k->dsb, fk->samples = k->samples, fk->a2c = k->a2c, fk->ss = k->ss;
     memset(ok, 0, sizeof *ok);
     ok->kind = LIB_FO, ok->n_color = k->n_color, ok->samples = k->samples, ok->a2c = k->a2c, ok->logic_op = k->logic_op;
-    ok->blend_en = k->blend_en, ok->depth = k->depth, ok->stencil = k->stencil, ok->wmask = k->wmask;
+    ok->blend_en = k->blend_en, ok->ss = k->ss, ok->depth = k->depth, ok->stencil = k->stencil, ok->wmask = k->wmask;
     memcpy(ok->color, k->color, sizeof ok->color), memcpy(ok->blend, k->blend, sizeof ok->blend);
 }
 

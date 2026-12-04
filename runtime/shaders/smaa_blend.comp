@@ -1,0 +1,53 @@
+#version 450
+// SMAA 1x Pass 3 — Neighborhood Subpixel Blending in Linear Light (Milestone 4 — runtime/vk_smaa.c).
+// Blends pre-HUD 16F scene alias A using hardware bilinear taps weighted by Pass 2 morphological coverage,
+// writing alpha = 1.0 to preserve B10G11R11 semantics for subsequent HUD blending.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_src;                // copy of 16F scene A (linear filter)
+layout(binding = 1) uniform sampler2D u_blend;              // RGBA8 blend weights from Pass 2
+layout(binding = 2, rgba16f) uniform writeonly image2D u_dst; // 16F scene alias A output
+
+layout(push_constant) uniform SmaaBlendPC {
+    vec4 size;   // x: w, y: h, z: inv_w, w: inv_h
+} pc;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    int W = int(pc.size.x), H = int(pc.size.y);
+    if (px.x >= W || px.y >= H) return;
+
+    ivec2 lim = ivec2(W - 1, H - 1);
+    vec2 uv = (vec2(px) + 0.5) * pc.size.zw;
+
+    // Gather 4 neighbor blend weights: right (x), bottom (y), left (z), top (w)
+    vec4 a;
+    a.x = texelFetch(u_blend, clamp(px + ivec2(1, 0), ivec2(0), lim), 0).a; // right pixel's left-edge right-side weight
+    a.y = texelFetch(u_blend, clamp(px + ivec2(0, 1), ivec2(0), lim), 0).g; // bottom pixel's top-edge bottom-side weight
+    vec2 c_w = texelFetch(u_blend, px, 0).rb;
+    a.z = c_w.y; // left weight (b channel)
+    a.w = c_w.x; // top weight  (r channel)
+
+    if (dot(a, vec4(1.0)) < 1e-5) {
+        vec3 col = texelFetch(u_src, px, 0).rgb;
+        imageStore(u_dst, px, vec4(col, 1.0));
+        return;
+    }
+
+    // Pick dominant blending axis (horizontal vs vertical)
+    bool horiz = max(a.x, a.z) > max(a.y, a.w);
+    vec2 blend_w = horiz ? vec2(a.x, a.z) : vec2(a.y, a.w);
+    float wsum = blend_w.x + blend_w.y;
+    if (wsum < 1e-5) {
+        vec3 col = texelFetch(u_src, px, 0).rgb;
+        imageStore(u_dst, px, vec4(col, 1.0));
+        return;
+    }
+
+    // Two hardware bilinear taps shifted by subpixel offsets along dominant axis
+    vec2 dir = horiz ? vec2(pc.size.z, 0.0) : vec2(0.0, pc.size.w);
+    vec3 c1 = textureLod(u_src, clamp(uv + dir * blend_w.x, pc.size.zw * 0.5, 1.0 - pc.size.zw * 0.5), 0.0).rgb;
+    vec3 c2 = textureLod(u_src, clamp(uv - dir * blend_w.y, pc.size.zw * 0.5, 1.0 - pc.size.zw * 0.5), 0.0).rgb;
+    vec3 out_col = (c1 * blend_w.x + c2 * blend_w.y) / wsum;
+    imageStore(u_dst, px, vec4(max(out_col, vec3(0.0)), 1.0));
+}

@@ -1,4 +1,5 @@
 // Amiibo / NFC menu page (Dear ImGui): browser and scan controls.
+#include "option_rows.h"
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
@@ -160,8 +161,12 @@ void tab_amiibo(float scale) {
 
     // Two panes: Left (Directory Browser & Tag List), Right (Amiibo Tag Details & Controls)
     const float content_h = ImGui::GetContentRegionAvail().y - opt_bottom();   // Continue and Quit stay visible
-    const float left_w = ImGui::GetContentRegionAvail().x * 0.58f;
-    const float right_w = ImGui::GetContentRegionAvail().x - left_w - ImGui::GetStyle().ItemSpacing.x;
+    // The same split the settings tabs use, and the same gold divider between the two panes: this page is part of the
+    // menu, so it splits where the rest of it does and moves with the same drag.
+    const float pair_w = ImGui::GetContentRegionAvail().x;
+    const float pair_gap = 24;
+    const float left_w = pair_w * opt_split() - pair_gap * 0.5f;
+    const float right_w = pair_w - left_w - pair_gap;
 
     // ---- Left Pane: Explorer & List ----
     ImGui::BeginChild("##amiibo_explorer", ImVec2(left_w, content_h), true);
@@ -227,7 +232,18 @@ void tab_amiibo(float scale) {
     ImGui::EndChild();
     ImGui::EndChild();
 
-    ImGui::SameLine();
+    ImGui::SameLine(0, 0);
+    {
+        // the divider itself, drawn where the split falls; dragging it here would be a second place to move the same
+        // figure, so the settings tabs own the drag and this page follows it
+        ImVec2 lp = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(lp.x + pair_gap * 0.5f, lp.y),
+                                            ImVec2(lp.x + pair_gap * 0.5f, lp.y + content_h),
+                                            IM_COL32(236, 194, 84, 110), 1.0f);
+        ImGui::Dummy(ImVec2(pair_gap, content_h));
+    }
+
+    ImGui::SameLine(0, 0);
 
     // ---- Right Pane: Controls & Status ----
     ImGui::BeginChild("##amiibo_controls", ImVec2(right_w, content_h), true);

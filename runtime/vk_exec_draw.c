@@ -25,21 +25,27 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "input.h"
 #include "nvn_api.h"
 #include "nvn_hmap.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "platform/platform.h"
 #include "vk_dlaa.h"
+#include "vk_scene.h"
+#include "vk_hwrt.h"
+#include "vk_rt_mat.h"
+#include "vk_msaa.h"
+#include "vk_color_grade.h"
 #include "memx.h"
 
 #define MAX_BINDINGS 128
 #define MAX_DESC 1024
 #define CHUNK_BYTES (4u << 20)
 #define ZERO_BYTES 65536u
-#define SUPPORT_BYTES 1488u   // Ryujinx SupportBuffer (std140): alpha_test, is_bgra[8], viewport_inverse, viewport_size, ...;
+#define SUPPORT_BYTES 1552u   // Ryujinx SupportBuffer (std140): alpha_test, is_bgra[8], viewport_inverse, viewport_size, ...;
                               // 1408 pcss, 1424 shadow_spread, 1440 pcss_depth and 1456 pcss_scale (translator patches 0010,
-                              // 0011, 0017), 1472 HDR (support_fill)
+                              // 0011, 0017), 1472 HDR (support_fill), 1488..1551 colour grading (Milestone 1)
 #define SUP_IN 11             // support_in: viewport size, point size, then pcss_depth and pcss_scale per cascade
 #define NVN_STAGE_VS 0
 #define NVN_STAGE_FS 1
@@ -1081,10 +1087,12 @@ VkImageView vk_exec_target_view(const VkTexImage *img, VkFormat format, VkImageV
 void vk_exec_image_gone(VkImage image) {
     vk_exec_bc_gone(image);
     vk_hdr_image_gone(image);
+    vk_color_image_gone_vk(image);
     if (!views_by_image.klen) return;
     for (ViewNode *n = nvn_hm_del(&views_by_image, &image), *next; n; n = next) {
         next = n->next;
         nvn_hm_del(&view_of, &n->k);
+        vk_rt_mat_view_gone(n->view);   // Phase 10B: no material heap slot may outlive this view
         vk_defer_view(n->view);
         free(n);
     }
@@ -1740,7 +1748,10 @@ static uint32_t attached_as(const VkExec *ex, const SubRange *r) {
     if (!r->image) return 0;
     for (uint32_t i = 0; i < 9; i++) {
         const VkExecTarget *t = i < 8 ? &ex->color[i] : &ex->depth;
-        if ((i < 8 && i >= ex->pass_ncolor) || t->image != r->image) continue;
+        if (i < 8 && i >= ex->pass_ncolor) continue;
+        int match = t->image == r->image ||
+                    (vk_color_alias_reading() && t->img && t->img->image == r->image && vk_color_is_alias(t->image));
+        if (!match) continue;
         if (t->level < r->l0 || t->level >= r->l1) continue;
         if (!t->is3d && (t->base_layer + t->layers <= r->a0 || t->base_layer >= r->a1)) continue;
         m |= 1u << i;
@@ -1833,6 +1844,17 @@ static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
     uint32_t m = feedback_scan(ex, fs);
     uint32_t d = m & ex->fb_dirty;
     if (d) ex->fr.fb_draws++;
+    if (ex->pass_samples > 1) {
+        // MSAA companion images are attached instead of 1x targets: no Vulkan feedback loop exists, but if a decal
+        // or water draw samples a 1x target that earlier MSAA draws wrote to, flush MSAA -> 1x so it sees fresh data.
+        if (d) {
+            vk_exec_pass_end(ex);
+            vk_msaa_flush(ex);
+            vk_exec_pass_begin(ex);
+            ex->fr.fb_restarts++;
+        }
+        return 0;
+    }
     if (d & ~(mode == VK_FEEDBACK_LAYOUT ? ex->fbl_mask : 0)) {
         if (mode == VK_FEEDBACK_LAYOUT)
             for (uint32_t i = 0; i < 9; i++) {
@@ -2138,6 +2160,34 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
                      int *locked) {
     VkExecDraw *D = ex->draw;
     tex_info_lookup(ex, r, h, storage, separate, out, locked);
+    if (h && !storage) {
+        const VkTexImage *cg_src = NULL;
+        VkImageView cg_view = VK_NULL_HANDLE;
+        VkImage cg_img = VK_NULL_HANDLE;
+        vk_color_alias_get_active(&cg_src, &cg_view, &cg_img);
+        if (cg_src && cg_view) {
+            tex_lock(locked);
+            view_t v;
+            int hv = 0;
+            const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
+            if (img == cg_src) {
+                uint8_t sw[4] = {NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_G, NVN_TEXTURE_SWIZZLE_B,
+                                 NVN_TEXTURE_SWIZZLE_A};
+                memcpy(sw, hv && v.set_swizzle ? v.swz : img->swz, 4);
+                if (img->alpha_one || img->chan[0])
+                    for (int i = 0; i < 4; i++) {
+                        if (img->alpha_one && sw[i] == NVN_TEXTURE_SWIZZLE_A) sw[i] = NVN_TEXTURE_SWIZZLE_ONE;
+                        else if (img->chan[0] && sw[i] >= NVN_TEXTURE_SWIZZLE_R && sw[i] <= NVN_TEXTURE_SWIZZLE_A)
+                            sw[i] = img->chan[sw[i] - NVN_TEXTURE_SWIZZLE_R];
+                    }
+                VkImageView sv = vk_color_alias_sample_view(res_view_type(r->type), sw);
+                out->imageView = sv ? sv : cg_view;
+                out->imageLayout = (cg_img && ex->nfbl && in_fbl(ex, cg_img))
+                                       ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
+                                       : VK_IMAGE_LAYOUT_GENERAL;
+            }
+        }
+    }
     if (h && !storage && vk_dlaa_swap_img && ex->in_pass && ex->pass_w > vk_dlaa_swap_img->width + 1) {
         tex_lock(locked);
         if (vk_texture_by_id_locked((int)(h & 0xfffff), NULL, NULL) == vk_dlaa_swap_img)
@@ -2365,6 +2415,11 @@ static void support_fill(uint8_t *b, const float in[SUP_IN]) {
         float hdr[4];
         vk_hdr_support(hdr);
         memcpy(b + 1472, hdr, 16);
+    }
+    {
+        float cg[16];
+        vk_color_support(cg);
+        memcpy(b + 1488, cg, 64);
     }
 }
 
@@ -3862,9 +3917,12 @@ static int bind_inc_mode(void) {
 static void bi_gt(const VkExec *ex, uint64_t g[4]) {
     g[0] = (uint64_t)vk_texture_slots_gen() << 32 | vk_sampler_gen();
     g[1] = (uint64_t)vk_texture_epoch() << 32 | ex->fbl_serial;
-    g[2] = (uintptr_t)vk_dlaa_swap_img;
+    const VkTexImage *cg_src = NULL;
+    VkImageView cg_view = VK_NULL_HANDLE;
+    vk_color_alias_get_active(&cg_src, &cg_view, NULL);
+    g[2] = (uintptr_t)vk_dlaa_swap_img ^ ((uintptr_t)cg_src * 0x9e3779b97f4a7c15ull);
     int swap = vk_dlaa_swap_img && ex->in_pass && ex->pass_w > vk_dlaa_swap_img->width + 1;   // tex_info's swap test
-    g[3] = swap ? (uint64_t)(uintptr_t)vk_dlaa_swap_view | 1 : 0;
+    g[3] = (swap ? (uint64_t)(uintptr_t)vk_dlaa_swap_view | 1 : 0) ^ ((uint64_t)(uintptr_t)cg_view << 1);
 }
 
 static void bi_gb(const VkExec *ex, uint64_t g[4]) {
@@ -4139,6 +4197,32 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     }
     if (!vs || (has_fs && !fs)) return 0;
     if (vk_dlaa_skip_draw(ex, fs)) return 0;   // the game's FXAA off, or its scaling replaced by DLSS (vk_dlaa.c)
+    if (has_fs && fs) fs = vk_cel_select(fs);  // live cel-shading toggle (vk_cel.c)
+    int is_tm = 0;
+    if (has_fs && fs) {
+        vk_scene_audit_tonemap_draw(ex, fs);
+        is_tm = gfx_shader_is_tonemap(fs);
+        if (is_tm && ex->pass_ncolor >= 1 && ex->color[0].img) {
+            vk_scene_mark_tonemap_done(ex->color[0].width, ex->color[0].height);
+            if (!vk_hdr_wanted()) {
+                if (!vk_color_is_alias(ex->color[0].image) && vk_color_alias_arm(ex->color[0].img)) {
+                    vk_exec_pass_end(ex);
+                    ex->rt_resolved = 0;
+                    vk_exec_pass_begin(ex);
+                }
+                if (vk_color_is_alias(ex->color[0].image)) ex->color_grade_pending = 1;
+            }
+        }
+    }
+    if (!is_tm && freecam_hide_hud_active()) {
+        uint32_t tm_w = 0, tm_h = 0;
+        if (vk_scene_after_tonemap(&tm_w, &tm_h) && ex->pass_ncolor == 1 && ex->color[0].image &&
+            ex->pass_w == tm_w && ex->pass_h == tm_h) {
+            int fs_copy = count <= 6 && !(ex->pipe.color.blend_en & 1) &&
+                          sc.extent.width * 2 >= ex->pass_w && sc.extent.height * 2 >= ex->pass_h;
+            if (!fs_copy) return 0;
+        }
+    }
     if (ex->pass_merged && merge_guard(ex, vs, fs)) {   // barrier_merge: the full barrier the merged Barrier skipped
         vk_exec_pass_end(ex);
         vk_exec_pass_begin(ex);
@@ -4150,16 +4234,18 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     // from it and the fields a draw sets are the same (y_flip is always 1): its pipeline is taken without building the
     // state and comparing it with the memo's and the recorded one (3 x 360 bytes). check builds and compares as before.
     int pg = pipe_memo_on() && !ex->chunked ? bim : 0;
-    int pg_hit = pg && D->PM.valid && D->PM.gen == ex->pipe_gen && D->PM.s.vs == vs && D->PM.s.fs == fs &&
+    int alias_no_a = ex->pass_ncolor >= 1 && vk_color_is_alias(ex->color[0].image) && !ex->color_grade_pending;
+    int pg_hit = !alias_no_a && pg && D->PM.valid && D->PM.gen == ex->pipe_gen && D->PM.s.vs == vs && D->PM.s.fs == fs &&
                  D->PM.s.feedback == fb && D->PM.s.prim == (uint8_t)prim && D->PM.s.depth_minus_w == dmw &&
                  D->PM.s.prim_restart == (uint8_t)(restart != 0);
     VkPipeState s;   // built from pipe unless the generation hit
     const VkPipeState *sp = &s;
-    uint64_t pgen = ex->pipe_gen;
+    uint64_t pgen = alias_no_a ? ~0ull : ex->pipe_gen;
     if (pg_hit && pg == 1) {
         sp = &D->PM.s;
     } else {
         MX_CPY(&s, &ex->pipe, sizeof s);
+        if (alias_no_a) s.chmask.mask &= ~0x8u;   // preserve B10G11R11's implicit alpha=1.0 on RGBA16F alias A
         s.vs = vs, s.fs = fs;
         s.feedback = fb;
         s.prim = (uint8_t)prim;
@@ -5109,6 +5195,50 @@ static void bind_index(VkExec *ex, const void *data, uint64_t bytes, VkIndexType
     ex->recorded++;
 }
 
+static uint32_t hwrt_vs_ubo_mask(const GfxShader *vs) {
+    if (!vs) return 0;
+    static _Thread_local struct { const GfxShader *vs; uint32_t mask; } memo[1024];
+    uint32_t idx = (uint32_t)(((uintptr_t)vs * 0x9E3779B97F4A7C15ull) >> 54) & 1023u;
+    if (memo[idx].vs == vs) return memo[idx].mask;
+    const GfxShaderRes *ur;
+    int nu = gfx_shader_resources(vs, GFX_RES_UBO, &ur);
+    uint32_t m = 0;
+    for (int i = 0; i < nu; i++)
+        if (ur[i].slot >= 0 && ur[i].slot < 32) m |= 1u << ur[i].slot;
+    memo[idx].vs = vs;
+    memo[idx].mask = m;
+    return m;
+}
+
+// Phase 10B: the alpha cutout's inputs for the draw about to be recorded: what the pipeline's stages said (vk_rt_shader)
+// and the game's sampled view of the fragment stage's material texture. VK_NULL_HANDLE when either is unknown, which
+// leaves the draw solid. Called once per draw, only while the HWRT pass is capturing.
+static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
+    const GfxShader *vs = ex->draw->B.st.vs, *fs = ex->draw->B.st.fs;
+    VkRtPipeInfo rt;
+    vk_rt_shader_info(vs, fs, &rt);
+    VkImageView av = VK_NULL_HANDLE;
+    if (rt.alpha && rt.has_tex && fs) {
+        const GfxShaderRes *r;
+        int n = gfx_shader_resources(fs, GFX_RES_TEX, &r);
+        for (int i = 0; i < n; i++) {
+            if (r[i].binding != rt.tex_binding || r[i].slot < 0 || r[i].slot >= 128) continue;
+            uint64_t h = ex->tex[NVN_STAGE_FS][r[i].slot];
+            if (!h) break;
+            int locked = 0;
+            VkDescriptorImageInfo o;
+            memset(&o, 0, sizeof o);
+            tex_info(ex, &r[i], h, 0, r[i].separate, &o, &locked);
+            if (locked) vk_texture_unlock();
+            av = o.imageView;
+            break;
+        }
+    }
+    // NVN's own alpha test state (nvn_ext.c ColorStateSetAlphaTest): ALWAYS means none.
+    int alpha_state = ex->draw->B.st_valid && ex->draw->B.st.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
+    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state);
+}
+
 static void op_draw(VkExec *ex, const p_draw *d) {
     VkExecDraw *D = ex->draw;
     D->c0_binst = (uint32_t)d->base_instance;
@@ -5125,7 +5255,9 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         }
         bind_index(ex, ix, sizeof *ix * 6 * q, VK_INDEX_TYPE_UINT32);
         free(ix);
+        hwrt_begin(ex, NVN_DRAW_PRIMITIVE_QUADS, n, inst);
         vkCmdDrawIndexed(ex->cb, 6 * q, inst, 0, 0, (uint32_t)d->base_instance);
+        vk_hwrt_draw_end(ex);
     } else if (d->prim == NVN_DRAW_PRIMITIVE_LINE_LOOP && n >= 2) {   // a strip that returns to its first vertex
         uint32_t *ix = malloc(sizeof *ix * (n + 1));
         if (!ix) rt_fatal("vk: out of memory");
@@ -5135,7 +5267,9 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         free(ix);
         vkCmdDrawIndexed(ex->cb, n + 1, inst, 0, 0, (uint32_t)d->base_instance);
     } else {
+        hwrt_begin(ex, d->prim, n, inst);
         vkCmdDraw(ex->cb, n, inst, first, (uint32_t)d->base_instance);
+        vk_hwrt_draw_end(ex);
     }
     ex->recorded++;
 }
@@ -5192,8 +5326,11 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         vk_mem_count(sp.cls, VK_MUSE_IB, bytes);
         VK_MEM_BOUND(sp);
     }
-    vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, d->instances > 0 ? (uint32_t)d->instances : 1, 0, d->base_vertex,
+    uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1;
+    hwrt_begin(ex, d->prim, (uint32_t)d->count, inst);
+    vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, inst, 0, d->base_vertex,
                      (uint32_t)d->base_instance);
+    vk_hwrt_draw_end(ex);
     ex->recorded++;
     if (d->itype != NVN_INDEX_TYPE_UNSIGNED_BYTE) mvobj_draw(ex, d, sp.buffer, sp.offset);
 }
@@ -5218,7 +5355,9 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     VK_AHEAD_READ(ip, d->ind, sizeof(VkDrawIndexedIndirectCommand), VK_MUSE_IND);
     VK_AHEAD_READ(ib, d->ibuf, ib.avail < 0x10000 ? ib.avail : 0x10000, VK_MUSE_IB);   // the count is the GPU's: 64 KiB
     vkCmdBindIndexBuffer(ex->cb, ib.buffer, ib.offset, d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+    hwrt_begin(ex, d->prim, 49152u, 1u);
     vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, sizeof(VkDrawIndexedIndirectCommand));
+    vk_hwrt_draw_end(ex);
     ex->recorded += 2;
     vk_mem_count(ip.cls, VK_MUSE_IND, sizeof(VkDrawIndexedIndirectCommand));
     VK_MEM_BOUND(ip);
@@ -5300,6 +5439,7 @@ static void op_dispatch(VkExec *ex, const p_dispatch *d) {
     if (d->x <= 0 || d->y <= 0 || d->z <= 0) return;
     if (!ex->prog) return warn_once(W_PROGRAM, "a dispatch without a bound program is skipped");
     vk_contact_flush(ex);
+    vk_scene_flush(ex);
     cb_res(ex);
     dummies_init();
     int present;

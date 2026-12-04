@@ -32,6 +32,7 @@
 #include "vk_ffx.h"
 #include "vk_fg.h"
 #include "vk_fsr3.h"
+#include "vk_prof.h"
 #include "vk_rec.h"
 #include "dlaa_mv_spv.h"
 
@@ -1547,6 +1548,7 @@ static void evaluate(VkExec *ex, const VkExecTarget *dst) {
     if (no_mv < 0) no_mv = !rt_knob("DLAA_MV", "1");   // TOTK_DLAA_MV=0: zero motion (test)
     int masked = 0;
     if (D.fg) vk_fg_mark(cb, FG_T_MV0);
+    VkProfSpan p_mv = vk_prof_begin(cb, PROF_UP_MV);
     if (no_mv || !mv_pass(ex, e, zv, jx, jy, D.fsr ? 0.0f : char_bias(), &masked, 1)) {
         VkClearColorValue zero = {{0, 0, 0, 0}};
         VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -1564,17 +1566,22 @@ static void evaluate(VkExec *ex, const VkExecTarget *dst) {
     int cut = rows && vk_fg_camera(rows, nvn_depth_minus_w(), D.cam_dr, &cam);
     if (D.last_color != t->image) D.reset = 1, D.why[2]++, D.last_color = t->image;
     if (cut && D.fsr) D.reset = 1, D.why[1]++;
+    vk_prof_end(cb, &p_mv, 1);
     VkImageView cv = vk_exec_target_view(t->img, t->format, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, t->level,
                                          t->base_layer, 1, 0);
     struct Snap *mk = !D.fsr && D.mv_samp ? mask_pass(cb, cv, w, h) : NULL;   // a bias mask is DLSS's only
     if (D.fg) fg_prepare(ex, e, z, &cam, jx, jy, D.reset || cut || !rows);
     int timed = T.on > 0 && T.used[T.slot];   // mv_pass began this frame's slot
     if (timed) times_mark(cb, T_DL0);
+    VkProfSpan p_up = vk_prof_begin(cb, PROF_UP_EVAL);
     uint64_t c0 = timed ? kern_now_ns() : 0;
     rec_drain();   // NGX and FSR record into the command buffer themselves: the recorder thread must have made every call
     if (timed) T.cpu_drain += kern_now_ns() - c0;
     if (D.fsr) {
-        if (!fsr_evaluate(ex, e, t, z, ow, oh, jx, jy, timed, &cam)) return;
+        if (!fsr_evaluate(ex, e, t, z, ow, oh, jx, jy, timed, &cam)) {
+            vk_prof_end(cb, &p_up, 1);
+            return;
+        }
         goto engine_done;
     }
     if (!e->feat) {
@@ -1645,8 +1652,12 @@ static void evaluate(VkExec *ex, const VkExecTarget *dst) {
     c0 = timed ? kern_now_ns() : 0;
     NgxResult r = N.evaluate(cb, e->feat, p, NULL);
     if (timed) T.cpu_ngx += kern_now_ns() - c0;
-    if (!NGX_OK(r)) return dl_fail("DLSS evaluation", r);
+    if (!NGX_OK(r)) {
+        vk_prof_end(cb, &p_up, 1);
+        return dl_fail("DLSS evaluation", r);
+    }
 engine_done:
+    vk_prof_end(cb, &p_up, 1);
     if (timed) times_mark(cb, T_DL1);   // through the recorder, after NGX's or FSR's own commands
     D.reset = 0;
     D.last = e, e->used = D.evals + 1;

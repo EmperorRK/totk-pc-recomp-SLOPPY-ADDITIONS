@@ -19,6 +19,11 @@ void opt_begin(const char *id, float scale);
 void opt_end(void);
 // The height the next pages leave free under their panes (the menu's bottom row).
 void opt_reserve_bottom(float h);
+// The width to keep clear on the right of the rows and the description, for the menu's vertical tab rail.
+void opt_reserve_right(float w);
+// The share of the width the rows take, dragged at the gold divider between them and the description and kept
+// in TOTK_MENU_SPLIT. The Amiibo page uses the same figure, so its two panes split where the rest of the menu does.
+float opt_split(void);
 // The height opt_reserve_bottom keeps free, for a tab that lays out its own panes (ui/amiibo_page.cpp).
 float opt_bottom(void);
 // The next page's first row takes the controller's cursor (opening the menu, switching tabs).

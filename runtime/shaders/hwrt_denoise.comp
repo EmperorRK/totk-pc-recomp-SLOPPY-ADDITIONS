@@ -1,0 +1,146 @@
+#version 450
+// Tier 2 Experimental Hardware Ray Tracing — Pass 3: Joint-Bilateral Denoise & HDR Composite (Milestone 6).
+// Performs a depth-aware 5x5 spatial denoise + upsample of half-res RT Sun Shadows & Hardware RTAO
+// onto the full-res B10G11R11 HDR scene with multi-bounce albedo preservation and sun-mask awareness.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_raw;                    // half-res raw RT: r = sun_vis, g = rtao_vis
+layout(binding = 1) uniform sampler2D u_depth;                  // full-res R32F linear depth
+layout(binding = 2) uniform sampler2D u_sun;                    // half-res TotK sun-lit mask (.a = sunlit)
+layout(binding = 3) uniform sampler2D u_albedo;                 // full-res G-buffer albedo (sRGB)
+layout(binding = 4, r11f_g11f_b10f) uniform image2D u_scene;    // full-res lit HDR scene (updated in place)
+layout(binding = 5) uniform sampler2D u_mv;                     // Phase 10C: full-res RG16F camera motion vectors
+
+layout(push_constant) uniform HwrtDenoisePC {
+    vec4 size;   // x: full_w, y: full_h, z: half_w, w: half_h
+    vec4 opt;    // x: mode_bits (1=RTAO, 2=Shadows, 3=both), y: strength (0..1.5), z: zfar, w: debug (0..3)
+    vec4 flags;  // x: has_sun (0/1), y: has_albedo (0/1), z: 0, w: 0
+} pc;
+
+// Jimenez multi-bounce AO approximation so hardware RTAO keeps rich coloured bounce in crevices
+vec3 multi_bounce_ao(float vis, vec3 albedo) {
+    vec3 a =  2.0404 * albedo - 0.3324;
+    vec3 b = -4.7951 * albedo + 0.6417;
+    vec3 c =  2.7552 * albedo + 0.6903;
+    float v = clamp(vis, 0.0, 1.0);
+    return max(vec3(v), ((v * a + b) * v + c) * v);
+}
+
+// Pre-invert vanilla tonemap (1 - exp(-x)) below bloom threshold so debug overlays stay crisp
+float dbg_linear(float v) {
+    float c = clamp(v, 0.0, 0.78);
+    return -log(max(1.0 - c, 0.22));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    int W = int(pc.size.x), H = int(pc.size.y);
+    if (px.x >= W || px.y >= H) return;
+
+    int dbg = int(pc.opt.w + 0.5);
+    float d0 = texelFetch(u_depth, px, 0).x;
+    if (d0 <= 0.0 || d0 >= 0.999) {
+        if (dbg > 0) imageStore(u_scene, px, vec4(dbg_linear(1.0), dbg_linear(1.0), dbg_linear(1.0), 1.0));
+        return;
+    }
+
+    float z0 = d0 * pc.opt.z;
+    ivec2 hlim = ivec2(int(pc.size.z) - 1, int(pc.size.w) - 1);
+    ivec2 flim = ivec2(W - 1, H - 1);
+    ivec2 hc = clamp(px / 2, ivec2(0), hlim);
+
+    float inv_dz = 1.0 / (z0 * 0.022 + 0.035);
+    vec2 acc = vec2(0.0);
+    float wsum = 0.0;
+
+    // 5x5 depth-aware Gaussian bilateral filter over half-res RT results
+    const float gw[3] = float[3](1.0, 0.6065, 0.1353);
+    for (int dy = -2; dy <= 2; dy++) {
+        for (int dx = -2; dx <= 2; dx++) {
+            ivec2 q = clamp(hc + ivec2(dx, dy), ivec2(0), hlim);
+            float dq = texelFetch(u_depth, min(q * 2, flim), 0).x;
+            float dz = (dq > 0.0 && dq < 0.999) ? abs(dq * pc.opt.z - z0) * inv_dz : 12.0;
+            float w = gw[abs(dx)] * gw[abs(dy)] * exp(-dz * dz * 2.5);
+            acc += texelFetch(u_raw, q, 0).rg * w;
+            wsum += w;
+        }
+    }
+    vec2 rt = wsum > 1e-4 ? (acc / wsum) : vec2(1.0);
+    float sun_vis = clamp(rt.x, 0.0, 1.0);
+    float rtao_vis = clamp(rt.y, 0.0, 1.0);
+
+    int mode = int(pc.opt.x + 0.5);
+    float strength = pc.opt.y;
+
+    if (dbg == 10) {
+        // Phase 10C motion-vector debug view: red/green = the vector scaled down, blue = its length. A static camera
+        // gives a uniform mid-grey; reprojection error shows as coloured fringes on silhouettes.
+        vec2 mv = texelFetch(u_mv, px, 0).rg;
+        vec3 col = clamp(vec3(mv * 0.02 + 0.5, length(mv) * 0.1), 0.0, 1.0);
+        imageStore(u_scene, px, vec4(dbg_linear(col.r), dbg_linear(col.g), dbg_linear(col.b), 1.0));
+        return;
+    }
+    if (dbg == 9) {
+        // Phase 10B alpha cutout against the solid term, one frame: red = sun visibility with the cutout, green = the
+        // same rays with every candidate confirmed, blue = 4x the difference (where foliage now lets light through).
+        vec4 raw = texelFetch(u_raw, hc, 0);
+        float cut_v = clamp(raw.r, 0.0, 1.0);
+        float solid_v = clamp(raw.g, 0.0, 1.0);
+        float diff = clamp((solid_v - cut_v) * 4.0, 0.0, 1.0);
+        imageStore(u_scene, px, vec4(dbg_linear(cut_v), dbg_linear(solid_v), dbg_linear(diff), 1.0));
+        return;
+    }
+    if (dbg == 8) {
+        // BLAS / Instance World-Cache Heatmap (nearest sample so instance boundaries stay razor sharp)
+        vec2 hm = texelFetch(u_raw, hc, 0).rg;
+        int bits = int(hm.x + 0.5);
+        int cid = int(hm.y + 0.5);
+        vec3 col = vec3(0.05, 0.07, 0.16); // miss / uncaptured
+        if ((bits & 2) != 0) {
+            // Covered by persistent static world-cell BLAS (distinct hue per 64m cell ID)
+            float h = fract(float(cid) * 0.27182818);
+            vec3 cell_c = clamp(abs(fract(vec3(h, h + 0.3333, h + 0.6667)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+            col = mix(vec3(0.18), cell_c, 0.78);
+            if ((bits & 1) == 0) col *= 0.65; // cached-only (not in live frame)
+        } else if ((bits & 1) != 0) {
+            // Covered by Live Frame BLAS only (Link/Zelda, characters, dynamic meshes!)
+            col = cid >= 32 ? vec3(0.85, 0.45, 0.95) : vec3(0.15, 0.85, 0.95);
+        }
+        imageStore(u_scene, px, vec4(dbg_linear(col.r), dbg_linear(col.g), dbg_linear(col.b), 1.0));
+        return;
+    }
+
+    if (dbg == 1) {
+        float g = dbg_linear(sun_vis);
+        imageStore(u_scene, px, vec4(g, g, g, 1.0));
+        return;
+    } else if (dbg == 2) {
+        float g = dbg_linear(rtao_vis);
+        imageStore(u_scene, px, vec4(g, g, g, 1.0));
+        return;
+    } else if (dbg == 3) {
+        float g = dbg_linear(sun_vis * rtao_vis);
+        imageStore(u_scene, px, vec4(g, g, g, 1.0));
+        return;
+    }
+
+    vec3 scene = imageLoad(u_scene, px).rgb;
+    vec3 out_col = scene;
+
+    // 1. Hardware RT Sun Shadows (modulate only direct sunlit surfaces using TotK's lighting sun mask)
+    if ((mode & 2) != 0) {
+        vec2 uv = (vec2(px) + 0.5) / pc.size.xy;
+        float sun_mask = pc.flags.x > 0.5 ? textureLod(u_sun, uv, 0.0).a : 1.0;
+        float sh_k = 1.0 - clamp((1.0 - sun_vis) * strength * 0.58 * sun_mask, 0.0, 0.78);
+        out_col *= sh_k;
+    }
+
+    // 2. Hardware RTAO (multi-bounce albedo-preserving true 3D occlusion)
+    if ((mode & 1) != 0) {
+        vec3 albedo = pc.flags.y > 0.5 ? clamp(texelFetch(u_albedo, px, 0).rgb, vec3(0.05), vec3(0.95)) : vec3(0.35);
+        float ao_s = clamp(1.0 - (1.0 - rtao_vis) * strength, 0.0, 1.0);
+        out_col *= multi_bounce_ao(ao_s, albedo);
+    }
+
+    imageStore(u_scene, px, vec4(max(out_col, vec3(0.0)), 1.0));
+}

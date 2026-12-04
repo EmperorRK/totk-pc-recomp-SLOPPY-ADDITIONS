@@ -1,38 +1,24 @@
-// Free camera for TotK 1.4.3: the view leaves Link and flies with the gamepad while the game goes on (docs/controls.md,
-// "Free camera").
-//
-// The camera component update (main+0x628460, called with the component as x0 = x19 from main+0x627dc8, the camera
-// actor's component array +0x228, slot +0x270) copies the component's pose into its sead camera and builds the view
-// matrix from it. Component fields (doubles unless noted): eye +0xe8, target +0x110, up +0x128 (floats), then near,
-// far, vertical view angle and aspect +0x134..+0x140 (the fov and aspect sets of recomp/patches-v143.txt load the last
-// two). Two one-shot overrides come after: a non-zero eye at +0x180 or target at +0x198 replaces the pose for that
-// update and is cleared (main+0x628fdc, main+0x629004). Additive offsets follow at +0x1b0 (flag) / +0x1c0 (eye),
-// +0x1d8 / +0x1e8 (target) and +0x200 (up, three floats, applied when any is non-zero and never cleared by the game).
-//
-// The freecam set's one site (main+0x6286d4, `ldr x8, [x19, #0x18]`, the first instruction every path to the pose
-// copy runs) calls freecam_hook, which performs that load and, while the free camera is on, writes the overrides.
-// The game's own eye and target stay as they were, so the game camera takes over the update after the hook stops.
-// The up offset is the game's state: the hook keeps the component's value and puts it back when the free camera ends,
-// and makes the up vector the world's +Y meanwhile, so the horizon stays level.
-//
-// Which components: a 1.4.3 frame updates three. Two share the player camera's pose (both must move, or the scene
-// and what follows the second disagree); the third rests at the default pose, eye (0, 0, 10) towards the origin. The
-// first component seen away from that default anchors the pick, and every component whose eye is within MATCH_M of
-// the anchor is driven. When no driven component has been updated for LOST_NS (a load replaced them) the next one
-// away from the default anchors again; the free camera keeps its own position.
-//
-// Input (runtime/input.c freecam_gate): TOTK_FREECAM_PAD or TOTK_FREECAM_KEY steps it off, move, lock and off again
-// (both none by default, so the player opts in). While it moves the game gets no input; the left stick flies along the
-// view and to the side, ZR and ZL straight up and down, the right stick and the mouse turn, and each press of L or R
-// halves or doubles the speed. Keys work through their bindings: the keys' sticks, and the keys bound to ZL, ZR, L and
-// R. Every driven component steps the flight by the wall-clock time since the last step, so the speed is the same at
-// any frame rate and game speed. Locked, the view stays where the flight left it and the game gets its input back.
-// The game steers Link by the camera it draws, which takes the overrides, so Link walks where the stick points on
-// screen with the stick as it is.
+// UltraCam-style Free Camera for TotK 1.2.1 and 1.4.3 (Milestone 2).
+// Features (without unsafe 0x world freeze — Havok stays >= 1/240 s in frame_rate.c):
+//   - 6-DoF flight + Roll / Dutch angle (Q/E, D-pad L/R, or Camera tab slider) via Rodrigues rotation of +Y
+//   - Live vertical FOV zoom (cam+0x13c, Mouse Wheel, D-pad U/D, or Camera tab slider, saved & restored on exit)
+//   - Exponential smoothing / inertia, configurable move/turn speed multipliers, invert Y
+//   - Orbit mode around live Player actor (frame_step_player_pos) or anchor with distance/pan controls
+//   - Keyframe Catmull-Rom spline recorder & player (up to 64 keys, ease-in/out, loop, freecam-paths/*.path)
+//   - Hide HUD (Off / In Free Camera / Always; F1 settings menu stays visible)
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
+#endif
 
 #include "cfg.h"
 #include "host.h"
@@ -43,26 +29,92 @@
 #include "patches.h"
 #endif
 
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 #define SPEED_START 8.0      // metres a second at full deflection
 #define SPEED_MIN 0.25       // 8 m/s halved five times
 #define SPEED_MAX 512.0      // 8 m/s doubled six times
-#define TURN_DEG_S 110.0     // the right stick's turn rate at full deflection
-#define PITCH_MAX_DEG 85.0   // short of straight up or down, where the view's up vector would fail
-#define TARGET_M 10.0        // the target's distance in front of the eye
+#define TURN_DEG_S 110.0     // right stick turn rate at full deflection
+#define ROLL_DEG_S 65.0      // Q/E and D-pad L/R roll rate
+#define FOV_DEG_S 38.0       // D-pad U/D FOV zoom rate
+#define FOV_MIN_DEG 15.0
+#define FOV_MAX_DEG 120.0
+#define PITCH_MAX_DEG 85.0
+#define TARGET_M 10.0
 #define MATCH_M 2.0
 #define LOST_NS 500000000ull
-#define STEP_MAX_S 0.1       // a longer gap (a load, a hitch) moves the camera no further than this
+#define STEP_MAX_S 0.1
 #define MAX_DRIVEN 8
+#define MAX_PATH_KEYS 64
 
 static PlatMutex pad_lock = PLAT_MUTEX_INIT;
-static FreecamPad pad_now;        // the last poll's input (input thread), under pad_lock
-static int speed_clicks;          // R presses minus L presses not yet applied (input thread adds, the hook takes)
-static double mouse_deg[2];       // under pad_lock: mouse turn not yet applied, degrees (right +, down +)
-// + 1 at every switch (input thread); modulo 3 the stage (FREECAM_OFF, _MOVE, _LOCK). One value, so the hook never
-// sees a switch without the stage it switched to.
-static unsigned generation;
+static FreecamPad pad_now;
+static int speed_clicks;
+static int wheel_notches;
+static double mouse_deg[2];
+static unsigned generation;   // modulo 3: FREECAM_OFF, FREECAM_MOVE, FREECAM_LOCK
 
-int freecam_state(void) { return __atomic_load_n(&generation, __ATOMIC_ACQUIRE) % 3; }
+// Live config snapshot
+typedef struct {
+    double smooth;        // 0..0.95
+    double move_mul;      // 0.1..5.0
+    double turn_mul;      // 0.1..3.0
+    int invert_y;
+    int orbit;
+    double cfg_roll_deg;  // -180..180
+    double cfg_fov_deg;   // 0 = game default, else 15..120
+    int hide_hud;         // 0=off, 1=freecam, 2=always
+    double path_dur;      // 2..120 s
+    int path_loop;
+    int path_ease;
+} FcCfg;
+
+static struct {
+    unsigned seen;
+    int cur;
+    FcCfg snap[2];
+    PlatMutex lock;
+} C = {.seen = ~0u, .lock = PLAT_MUTEX_INIT};
+
+static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static FcCfg read_fc_cfg(void) {
+    unsigned v = cfg_version();
+    if (__atomic_load_n(&C.seen, __ATOMIC_ACQUIRE) != v) {
+        plat_mutex_lock(&C.lock);
+        if (C.seen != v) {
+            FcCfg *s = &C.snap[!C.cur];
+            s->smooth = clampd(cfg_double("TOTK_FREECAM_SMOOTH"), 0.0, 95.0) / 100.0;
+            s->move_mul = clampd(cfg_double("TOTK_FREECAM_MOVE_SPEED"), 10.0, 500.0) / 100.0;
+            s->turn_mul = clampd(cfg_double("TOTK_FREECAM_TURN_SPEED"), 10.0, 300.0) / 100.0;
+            s->invert_y = cfg_bool("TOTK_FREECAM_INVERT_Y");
+            s->orbit = cfg_bool("TOTK_FREECAM_ORBIT");
+            s->cfg_roll_deg = clampd(cfg_double("TOTK_FREECAM_ROLL"), -180.0, 180.0);
+            double fv = cfg_double("TOTK_FREECAM_FOV");
+            s->cfg_fov_deg = fv <= 0.5 ? 0.0 : clampd(fv, FOV_MIN_DEG, FOV_MAX_DEG);
+            const char *hh = cfg_value("TOTK_FREECAM_HIDE_HUD");
+            s->hide_hud = !strcmp(hh, "always") ? 2 : !strcmp(hh, "freecam") ? 1 : 0;
+            s->path_dur = clampd(cfg_double("TOTK_FREECAM_PATH_DURATION"), 2.0, 120.0);
+            s->path_loop = cfg_bool("TOTK_FREECAM_PATH_LOOP");
+            s->path_ease = cfg_bool("TOTK_FREECAM_PATH_EASE");
+            __atomic_store_n(&C.cur, !C.cur, __ATOMIC_RELEASE);
+            __atomic_store_n(&C.seen, v, __ATOMIC_RELEASE);
+        }
+        plat_mutex_unlock(&C.lock);
+    }
+    return C.snap[__atomic_load_n(&C.cur, __ATOMIC_ACQUIRE)];
+}
+
+int freecam_state(void) { return (int)(__atomic_load_n(&generation, __ATOMIC_ACQUIRE) % 3); }
+
+int freecam_hide_hud_active(void) {
+    FcCfg s = read_fc_cfg();
+    if (s.hide_hud == 2) return 1;
+    if (s.hide_hud == 1) return freecam_state() != FREECAM_OFF;
+    return 0;
+}
 
 void freecam_pad(const FreecamPad *p) {
     plat_mutex_lock(&pad_lock);
@@ -77,37 +129,323 @@ void freecam_mouse(double right_deg, double down_deg) {
     plat_mutex_unlock(&pad_lock);
 }
 
+void freecam_wheel(int notches) { __atomic_add_fetch(&wheel_notches, notches, __ATOMIC_RELAXED); }
 void freecam_speed_click(int faster) { __atomic_add_fetch(&speed_clicks, faster ? 1 : -1, __ATOMIC_RELAXED); }
+
+// ---- Keyframe Spline Path State (shared between Camera tab UI and game thread)
+
+typedef struct {
+    double pos[3];
+    double yaw, pitch, roll; // radians
+    double fov_deg;          // 0 = game default, else 15..120
+} FcKey;
+
+static struct {
+    PlatMutex lock;
+    FcKey keys[MAX_PATH_KEYS];
+    int count;
+    int playing;
+    double elapsed;
+    int reset_pose_req;
+    int reset_roll_req;
+    FreecamTelemetry telem;
+} P = {.lock = PLAT_MUTEX_INIT};
+
+static double wrap_delta(double target, double current) {
+    return remainder(target - current, 2.0 * M_PI);
+}
+
+static double catmull(double p0, double p1, double p2, double p3, double t) {
+    double t2 = t * t, t3 = t2 * t;
+    return 0.5 * ((2.0 * p1) + (-p0 + p2) * t +
+                  (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
+                  (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
+}
+
+static void eval_spline(double u, double pos[3], double *yaw, double *pitch, double *roll, double *fov_deg) {
+    int n = P.count;
+    if (n <= 0) return;
+    if (n == 1) {
+        memcpy(pos, P.keys[0].pos, 3 * sizeof(double));
+        *yaw = P.keys[0].yaw, *pitch = P.keys[0].pitch, *roll = P.keys[0].roll, *fov_deg = P.keys[0].fov_deg;
+        return;
+    }
+    u = clampd(u, 0.0, 1.0);
+    double segf = u * (double)(n - 1);
+    int i1 = (int)floor(segf);
+    if (i1 >= n - 1) i1 = n - 2;
+    double t = segf - (double)i1;
+    int i0 = i1 > 0 ? i1 - 1 : 0;
+    int i2 = i1 + 1;
+    int i3 = i2 + 1 < n ? i2 + 1 : n - 1;
+
+    const FcKey *k0 = &P.keys[i0], *k1 = &P.keys[i1], *k2 = &P.keys[i2], *k3 = &P.keys[i3];
+    for (int k = 0; k < 3; k++) pos[k] = catmull(k0->pos[k], k1->pos[k], k2->pos[k], k3->pos[k], t);
+
+    // Unwrap consecutive yaws & rolls so spline never spins 360 degrees across +/-pi
+    double y1 = k1->yaw;
+    double y0 = y1 + wrap_delta(k0->yaw, y1);
+    double y2 = y1 + wrap_delta(k2->yaw, y1);
+    double y3 = y2 + wrap_delta(k3->yaw, y2);
+    *yaw = remainder(catmull(y0, y1, y2, y3, t), 2.0 * M_PI);
+
+    double r1 = k1->roll;
+    double r0 = r1 + wrap_delta(k0->roll, r1);
+    double r2 = r1 + wrap_delta(k2->roll, r1);
+    double r3 = r2 + wrap_delta(k3->roll, r2);
+    *roll = remainder(catmull(r0, r1, r2, r3, t), 2.0 * M_PI);
+
+    *pitch = clampd(catmull(k0->pitch, k1->pitch, k2->pitch, k3->pitch, t),
+                    -PITCH_MAX_DEG * M_PI / 180.0, PITCH_MAX_DEG * M_PI / 180.0);
+
+    // FOV: if all keys are 0 (game default), keep 0; otherwise substitute 50 deg for any 0 key
+    if (k1->fov_deg <= 0.5 && k2->fov_deg <= 0.5) {
+        *fov_deg = 0.0;
+    } else {
+        double f0 = k0->fov_deg > 0.5 ? k0->fov_deg : 50.0;
+        double f1 = k1->fov_deg > 0.5 ? k1->fov_deg : 50.0;
+        double f2 = k2->fov_deg > 0.5 ? k2->fov_deg : 50.0;
+        double f3 = k3->fov_deg > 0.5 ? k3->fov_deg : 50.0;
+        *fov_deg = clampd(catmull(f0, f1, f2, f3, t), FOV_MIN_DEG, FOV_MAX_DEG);
+    }
+}
+
+static void ensure_paths_dir(void) {
+#ifdef _WIN32
+    CreateDirectoryA("freecam-paths", NULL);
+#else
+    mkdir("freecam-paths", 0755);
+#endif
+}
+
+int freecam_path_add_key(void) {
+    plat_mutex_lock(&P.lock);
+    int ok = 0;
+    if (P.count < MAX_PATH_KEYS && P.telem.started) {
+        FcKey *k = &P.keys[P.count++];
+        memcpy(k->pos, P.telem.pos, sizeof k->pos);
+        k->yaw = P.telem.yaw_deg * M_PI / 180.0;
+        k->pitch = P.telem.pitch_deg * M_PI / 180.0;
+        k->roll = P.telem.roll_deg * M_PI / 180.0;
+        k->fov_deg = P.telem.fov_deg;
+        ok = P.count;
+        rt_log("freecam: added spline keyframe #%d at (%.1f %.1f %.1f) yaw=%.1f pitch=%.1f roll=%.1f fov=%.1f",
+               P.count, k->pos[0], k->pos[1], k->pos[2], P.telem.yaw_deg, P.telem.pitch_deg, P.telem.roll_deg, k->fov_deg);
+    }
+    plat_mutex_unlock(&P.lock);
+    return ok;
+}
+
+int freecam_path_del_last(void) {
+    plat_mutex_lock(&P.lock);
+    if (P.count > 0) P.count--;
+    if (P.count < 2) P.playing = 0;
+    int n = P.count;
+    plat_mutex_unlock(&P.lock);
+    return n;
+}
+
+void freecam_path_clear(void) {
+    plat_mutex_lock(&P.lock);
+    P.count = 0;
+    P.playing = 0;
+    P.elapsed = 0.0;
+    plat_mutex_unlock(&P.lock);
+}
+
+int freecam_path_count(void) {
+    plat_mutex_lock(&P.lock);
+    int n = P.count;
+    plat_mutex_unlock(&P.lock);
+    return n;
+}
+
+void freecam_path_play(int on) {
+    plat_mutex_lock(&P.lock);
+    if (on && P.count >= 2) {
+        P.playing = 1;
+        P.elapsed = 0.0;
+        if (freecam_state() == FREECAM_OFF) freecam_set_state(FREECAM_MOVE);
+        rt_log("freecam: spline playback started (%d keyframes)", P.count);
+    } else {
+        P.playing = 0;
+    }
+    plat_mutex_unlock(&P.lock);
+}
+
+int freecam_path_playing(void) {
+    plat_mutex_lock(&P.lock);
+    int p = P.playing;
+    plat_mutex_unlock(&P.lock);
+    return p;
+}
+
+int freecam_path_save(const char *name) {
+    if (!name || !*name) return 0;
+    ensure_paths_dir();
+    char path[256];
+    snprintf(path, sizeof path, "freecam-paths/%s", name);
+    plat_mutex_lock(&P.lock);
+    if (P.count <= 0) { plat_mutex_unlock(&P.lock); return 0; }
+    FILE *f = fopen(path, "w");
+    if (!f) { plat_mutex_unlock(&P.lock); return 0; }
+    fprintf(f, "# TotK Recomp FreeCam Spline Path (pos_x pos_y pos_z yaw_deg pitch_deg roll_deg fov_deg)\n");
+    for (int i = 0; i < P.count; i++) {
+        const FcKey *k = &P.keys[i];
+        fprintf(f, "%.6f %.6f %.6f %.4f %.4f %.4f %.3f\n",
+                k->pos[0], k->pos[1], k->pos[2],
+                k->yaw * 180.0 / M_PI, k->pitch * 180.0 / M_PI, k->roll * 180.0 / M_PI, k->fov_deg);
+    }
+    int saved = P.count;
+    fclose(f);
+    plat_mutex_unlock(&P.lock);
+    rt_log("freecam: saved %d keyframes to %s", saved, path);
+    return saved;
+}
+
+int freecam_path_load(const char *name) {
+    if (!name || !*name) return 0;
+    char path[256];
+    snprintf(path, sizeof path, "freecam-paths/%s", name);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    FcKey tmp[MAX_PATH_KEYS];
+    int n = 0;
+    char line[256];
+    while (fgets(line, sizeof line, f) && n < MAX_PATH_KEYS) {
+        if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') continue;
+        double x, y, z, yd, pd, rd, fv = 0.0;
+        int got = sscanf(line, "%lf %lf %lf %lf %lf %lf %lf", &x, &y, &z, &yd, &pd, &rd, &fv);
+        if (got >= 6) {
+            tmp[n].pos[0] = x, tmp[n].pos[1] = y, tmp[n].pos[2] = z;
+            tmp[n].yaw = yd * M_PI / 180.0;
+            tmp[n].pitch = clampd(pd, -PITCH_MAX_DEG, PITCH_MAX_DEG) * M_PI / 180.0;
+            tmp[n].roll = rd * M_PI / 180.0;
+            tmp[n].fov_deg = fv <= 0.5 ? 0.0 : clampd(fv, FOV_MIN_DEG, FOV_MAX_DEG);
+            n++;
+        }
+    }
+    fclose(f);
+    if (n > 0) {
+        plat_mutex_lock(&P.lock);
+        memcpy(P.keys, tmp, (size_t)n * sizeof(FcKey));
+        P.count = n;
+        P.playing = 0;
+        P.elapsed = 0.0;
+        plat_mutex_unlock(&P.lock);
+        rt_log("freecam: loaded %d keyframes from %s", n, path);
+    }
+    return n;
+}
+
+int freecam_path_list(char (*names)[64], int cap) {
+    if (!names || cap <= 0) return 0;
+    int n = 0;
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA("freecam-paths\\*.path", &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n < cap)
+                snprintf(names[n++], 64, "%s", fd.cFileName);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+#else
+    DIR *d = opendir("freecam-paths");
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d)) && n < cap) {
+            size_t len = strlen(de->d_name);
+            if (len > 5 && !strcmp(de->d_name + len - 5, ".path"))
+                snprintf(names[n++], 64, "%s", de->d_name);
+        }
+        closedir(d);
+    }
+#endif
+    return n;
+}
+
+void freecam_reset_pose(void) {
+    plat_mutex_lock(&P.lock);
+    P.reset_pose_req = 1;
+    P.playing = 0;
+    plat_mutex_unlock(&P.lock);
+}
+
+void freecam_reset_roll(void) {
+    plat_mutex_lock(&P.lock);
+    P.reset_roll_req = 1;
+    plat_mutex_unlock(&P.lock);
+}
+
+void freecam_get_telemetry(FreecamTelemetry *out) {
+    if (!out) return;
+    plat_mutex_lock(&P.lock);
+    *out = P.telem;
+    out->state = freecam_state();
+    out->path_keys = P.count;
+    out->path_playing = P.playing;
+    plat_mutex_unlock(&P.lock);
+}
 
 #ifdef RT_PATCH_PAGE
 #define HOST_FREECAM (RT_PATCH_PAGE + 0xf50)
 
 enum {
     OFF_LINK = 0x18, OFF_EYE = 0xe8, OFF_TARGET = 0x110, OFF_UP = 0x128,
+    OFF_FOV = 0x13c,   // vertical view angle (radians, float) — identical on 1.2.1 & 1.4.3
     OFF_EYE_OVERRIDE = 0x180, OFF_TARGET_OVERRIDE = 0x198, OFF_UP_OFFSET = 0x200,
-    SPAN = OFF_UP_OFFSET + 12 - OFF_EYE,   // the fields the hook reads and writes, from OFF_EYE
+    SPAN = OFF_UP_OFFSET + 12 - OFF_EYE,
 };
 
-int freecam_available(void) { return rt_game_version == 143 && rt_patch_enabled(rt_patch_set("freecam")); }
+int freecam_available(void) {
+    return (rt_game_version == 121 || rt_game_version == 143) && rt_patch_enabled(rt_patch_set("freecam"));
+}
 
 void freecam_cycle(void) {
     unsigned gen = __atomic_add_fetch(&generation, 1, __ATOMIC_ACQ_REL);
     static const char *const names[] = {"off", "move", "lock"};
+    if (gen % 3 == FREECAM_OFF) freecam_path_play(0);
     rt_log("freecam: %s", names[gen % 3]);
 }
 
-// Game thread only (the camera update runs on one thread). A component stays listed from its first drive until its
-// up offset is put back (the first update after the switch goes off) or, while off, until it has gone LOST_NS
-// without an update (freed by a load).
+void freecam_set_state(int target) {
+    if (!freecam_available()) return;
+    target = target < 0 ? 0 : target > 2 ? 2 : target;
+    unsigned cur = __atomic_load_n(&generation, __ATOMIC_ACQUIRE);
+    while ((int)(cur % 3) != target) {
+        unsigned next = cur + 1;
+        if (__atomic_compare_exchange_n(&generation, &cur, next, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) cur = next;
+    }
+    if (target == FREECAM_OFF) freecam_path_play(0);
+    static const char *const names[] = {"off", "move", "lock"};
+    rt_log("freecam: %s", names[target]);
+}
+
+// Game thread state
 static struct {
-    unsigned flight;                   // (generation + 2) / 3: the same from move through lock, new at the next move
-    int started;                       // pos, yaw and pitch hold a pose
-    double pos[3], yaw, pitch, speed;  // radians; yaw 0 looks along +Z, pitch > 0 up
+    unsigned flight;
+    int started;
+    // Smoothed pose actually driven to camera
+    double pos[3], yaw, pitch, roll, fov_deg;
+    // Target pose updated by input (converged smoothly toward pos/yaw/pitch/roll/fov_deg)
+    double t_pos[3], t_yaw, t_pitch, t_roll, t_fov_deg;
+    double speed;
+    // Orbit state
+    int orbit_active;
+    double orbit_dist;
+    double orbit_pan[3];
+    // Last-seen config values so UI slider edits take effect live without fighting Q/E or wheel
+    double seen_cfg_roll, seen_cfg_fov;
+    int seen_cfg_init;
+    // Game camera baseline
+    double game_fov_deg;
     uint64_t last_step, anchor_seen;
-    int anchored;                      // anchor holds the eye of the components being driven
+    int anchored;
     double anchor[3];
     int n;
-    struct { uint64_t cam, seen; float up_offset[3]; } driven[MAX_DRIVEN];
+    struct { uint64_t cam, seen; float up_offset[3]; float saved_fov; int has_fov; } driven[MAX_DRIVEN];
 } fc;
 
 static void read3(uint64_t at, double v[3]) { memcpy(v, (const void *)(uintptr_t)at, 3 * sizeof(double)); }
@@ -117,10 +455,10 @@ static int at_default(const double eye[3], const double target[3]) {
     return eye[0] == 0 && eye[1] == 0 && eye[2] == 10 && target[0] == 0 && target[1] == 0 && target[2] == 0;
 }
 
-static void direction(double d[3]) {
-    d[0] = sin(fc.yaw) * cos(fc.pitch);
-    d[1] = sin(fc.pitch);
-    d[2] = cos(fc.yaw) * cos(fc.pitch);
+static void dir_from(double yaw, double pitch, double d[3]) {
+    d[0] = sin(yaw) * cos(pitch);
+    d[1] = sin(pitch);
+    d[2] = cos(yaw) * cos(pitch);
 }
 
 static int driven_index(uint64_t cam) {
@@ -131,19 +469,28 @@ static int driven_index(uint64_t cam) {
 
 static void drop(int i) { fc.driven[i] = fc.driven[--fc.n]; }
 
-// The free camera starts where the game camera is: its eye, looking at its target.
-static void start(const double eye[3], const double target[3], uint64_t now) {
+static void start(const double eye[3], const double target[3], float fov_rad, uint64_t now) {
     double d[3] = {target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]};
     double len = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    FcCfg cfg = read_fc_cfg();
     memcpy(fc.pos, eye, sizeof fc.pos);
-    fc.yaw = len > 1e-6 ? atan2(d[0], d[2]) : 0;
-    fc.pitch = len > 1e-6 ? asin(fmax(-1.0, fmin(1.0, d[1] / len))) : 0;
+    memcpy(fc.t_pos, eye, sizeof fc.t_pos);
+    fc.yaw = fc.t_yaw = len > 1e-6 ? atan2(d[0], d[2]) : 0.0;
+    fc.pitch = fc.t_pitch = len > 1e-6 ? asin(fmax(-1.0, fmin(1.0, d[1] / len))) : 0.0;
+    fc.roll = fc.t_roll = cfg.cfg_roll_deg * M_PI / 180.0;
+    fc.game_fov_deg = (fov_rad > 0.1f && fov_rad < 2.8f) ? (double)fov_rad * 180.0 / M_PI : 50.0;
+    fc.fov_deg = fc.t_fov_deg = cfg.cfg_fov_deg;
+    fc.seen_cfg_roll = cfg.cfg_roll_deg;
+    fc.seen_cfg_fov = cfg.cfg_fov_deg;
+    fc.seen_cfg_init = 1;
+    fc.orbit_active = 0;
+    fc.orbit_dist = clampd(len > 1.0 ? len : 8.0, 1.5, 80.0);
+    fc.orbit_pan[0] = fc.orbit_pan[1] = fc.orbit_pan[2] = 0.0;
     fc.started = 1;
     fc.last_step = now;
-    rt_log("freecam: starting at (%.1f %.1f %.1f)", eye[0], eye[1], eye[2]);
+    rt_log("freecam: starting at (%.1f %.1f %.1f) fov=%.1f deg", eye[0], eye[1], eye[2], fc.game_fov_deg);
 }
 
-// A new component joins while it shares the anchor's eye; the first one away from the default pose sets the anchor.
 static int pick(uint64_t cam, const double eye[3], const double target[3]) {
     if (at_default(eye, target)) return -1;
     if (fc.anchored) {
@@ -153,7 +500,7 @@ static int pick(uint64_t cam, const double eye[3], const double target[3]) {
         memcpy(fc.anchor, eye, sizeof fc.anchor);
         fc.anchored = 1;
     }
-    if (fc.n == MAX_DRIVEN) {   // full after several loads: the one unseen longest was freed by a load
+    if (fc.n == MAX_DRIVEN) {
         int oldest = 0;
         for (int k = 1; k < fc.n; k++)
             if (fc.driven[k].seen < fc.driven[oldest].seen) oldest = k;
@@ -162,103 +509,274 @@ static int pick(uint64_t cam, const double eye[3], const double target[3]) {
     int i = fc.n++;
     fc.driven[i].cam = cam;
     memcpy(fc.driven[i].up_offset, (const void *)(uintptr_t)(cam + OFF_UP_OFFSET), sizeof fc.driven[i].up_offset);
+    float fov_rad = 0.0f;
+    memcpy(&fov_rad, (const void *)(uintptr_t)(cam + OFF_FOV), sizeof fov_rad);
+    fc.driven[i].saved_fov = fov_rad;
+    fc.driven[i].has_fov = (fov_rad > 0.1f && fov_rad < 2.8f);
     rt_log("freecam: driving camera component %#llx", (unsigned long long)cam);
     return i;
 }
 
 static double axis(float v) { return v > 1 ? 1 : v < -1 ? -1 : v; }
 
-// Flight since the last step: L and R presses scale the speed, the right stick turns, the left stick moves along the
-// view and to the side, the triggers along the world's up.
-// Every driven component steps; the second one of a frame comes microseconds after the first and moves that little.
-static void step(uint64_t now) {
+static void sync_cfg_sliders(const FcCfg *cfg) {
+    if (!fc.seen_cfg_init) {
+        fc.seen_cfg_roll = cfg->cfg_roll_deg;
+        fc.seen_cfg_fov = cfg->cfg_fov_deg;
+        fc.seen_cfg_init = 1;
+        return;
+    }
+    if (fabs(cfg->cfg_roll_deg - fc.seen_cfg_roll) > 1e-4) {
+        fc.seen_cfg_roll = cfg->cfg_roll_deg;
+        fc.t_roll = cfg->cfg_roll_deg * M_PI / 180.0;
+    }
+    if (fabs(cfg->cfg_fov_deg - fc.seen_cfg_fov) > 1e-4) {
+        fc.seen_cfg_fov = cfg->cfg_fov_deg;
+        fc.t_fov_deg = cfg->cfg_fov_deg;
+    }
+}
+
+static void step(uint64_t now, int state, const double game_eye[3], const double game_target[3], float fov_rad) {
     double dt = (now - fc.last_step) / 1e9;
     fc.last_step = now;
     if (dt <= 0) return;
     if (dt > STEP_MAX_S) dt = STEP_MAX_S;
-    FreecamPad p;
-    double mouse[2];
-    plat_mutex_lock(&pad_lock);
-    p = pad_now;
-    mouse[0] = mouse_deg[0], mouse[1] = mouse_deg[1];
-    mouse_deg[0] = mouse_deg[1] = 0;
-    plat_mutex_unlock(&pad_lock);
-    int clicks = __atomic_exchange_n(&speed_clicks, 0, __ATOMIC_RELAXED);
-    if (clicks) {
-        fc.speed *= exp2(clicks);
-        fc.speed = fc.speed < SPEED_MIN ? SPEED_MIN : fc.speed > SPEED_MAX ? SPEED_MAX : fc.speed;
+
+    FcCfg cfg = read_fc_cfg();
+    sync_cfg_sliders(&cfg);
+
+    // Handle UI pose/roll reset requests
+    int do_reset_pose = 0, do_reset_roll = 0, playing = 0;
+    double path_u = 0.0;
+    plat_mutex_lock(&P.lock);
+    if (P.reset_pose_req) do_reset_pose = 1, P.reset_pose_req = 0;
+    if (P.reset_roll_req) do_reset_roll = 1, P.reset_roll_req = 0;
+    if (P.playing && P.count >= 2) {
+        P.elapsed += dt;
+        if (P.elapsed >= cfg.path_dur) {
+            if (cfg.path_loop) P.elapsed = fmod(P.elapsed, cfg.path_dur);
+            else P.elapsed = cfg.path_dur, P.playing = 0;
+        }
+        path_u = clampd(P.elapsed / cfg.path_dur, 0.0, 1.0);
+        if (cfg.path_ease) path_u = path_u * path_u * (3.0 - 2.0 * path_u);
+        eval_spline(path_u, fc.t_pos, &fc.t_yaw, &fc.t_pitch, &fc.t_roll, &fc.t_fov_deg);
+        memcpy(fc.pos, fc.t_pos, sizeof fc.pos);
+        fc.yaw = fc.t_yaw;
+        fc.pitch = fc.t_pitch;
+        fc.roll = fc.t_roll;
+        fc.fov_deg = fc.t_fov_deg;
+        playing = 1;
     }
-    double turn = TURN_DEG_S * M_PI / 180 * dt, limit = PITCH_MAX_DEG * M_PI / 180;
-    // right turns towards -yaw (see right[] below); the mouse's degrees come on top of the stick's
-    fc.yaw = remainder(fc.yaw - axis(p.rx) * turn - mouse[0] * M_PI / 180, 2 * M_PI);
-    fc.pitch += axis(p.ry) * turn - mouse[1] * M_PI / 180;
-    fc.pitch = fc.pitch > limit ? limit : fc.pitch < -limit ? -limit : fc.pitch;
-    double d[3], right[3];
-    direction(d);
-    // world +Y up, right-handed: right = d x Y, level
-    double rl = sqrt(d[0] * d[0] + d[2] * d[2]);
-    right[0] = -d[2] / rl, right[1] = 0, right[2] = d[0] / rl;
-    double fwd = axis(p.ly), side = axis(p.lx), lift = axis(p.rt) - axis(p.lt), dist = fc.speed * dt;
-    for (int k = 0; k < 3; k++) fc.pos[k] += (d[k] * fwd + right[k] * side) * dist;
-    fc.pos[1] += lift * dist;
+    P.telem.path_t = (float)path_u;
+    plat_mutex_unlock(&P.lock);
+
+    if (do_reset_pose) {
+        start(game_eye, game_target, fov_rad, now);
+        fc.roll = fc.t_roll = 0.0;
+        fc.fov_deg = fc.t_fov_deg = 0.0;
+        return;
+    }
+    if (do_reset_roll) fc.roll = fc.t_roll = 0.0;
+    if (playing) return;
+
+    // Input only modifies target pose during FREECAM_MOVE
+    if (state == FREECAM_MOVE) {
+        FreecamPad p;
+        double mouse[2];
+        plat_mutex_lock(&pad_lock);
+        p = pad_now;
+        mouse[0] = mouse_deg[0], mouse[1] = mouse_deg[1];
+        mouse_deg[0] = mouse_deg[1] = 0;
+        plat_mutex_unlock(&pad_lock);
+
+        int clicks = __atomic_exchange_n(&speed_clicks, 0, __ATOMIC_RELAXED);
+        if (clicks) {
+            fc.speed *= exp2(clicks);
+            fc.speed = clampd(fc.speed, SPEED_MIN, SPEED_MAX);
+        }
+        int wheel = __atomic_exchange_n(&wheel_notches, 0, __ATOMIC_RELAXED);
+        if (wheel || fabs(p.fov) > 0.01f) {
+            if (fc.t_fov_deg <= 0.5) fc.t_fov_deg = fc.game_fov_deg;
+            fc.t_fov_deg += (double)p.fov * FOV_DEG_S * dt - (double)wheel * 2.5;
+            fc.t_fov_deg = clampd(fc.t_fov_deg, FOV_MIN_DEG, FOV_MAX_DEG);
+        }
+
+        double turn = TURN_DEG_S * cfg.turn_mul * M_PI / 180.0 * dt;
+        double limit = PITCH_MAX_DEG * M_PI / 180.0;
+        double py_sign = cfg.invert_y ? -1.0 : 1.0;
+
+        fc.t_yaw = remainder(fc.t_yaw - axis(p.rx) * turn - mouse[0] * cfg.turn_mul * M_PI / 180.0, 2.0 * M_PI);
+        fc.t_pitch = clampd(fc.t_pitch + py_sign * (axis(p.ry) * turn - mouse[1] * cfg.turn_mul * M_PI / 180.0), -limit, limit);
+        fc.t_roll = remainder(fc.t_roll + axis(p.roll) * ROLL_DEG_S * M_PI / 180.0 * dt, 2.0 * M_PI);
+
+        double d[3], right[3];
+        dir_from(fc.t_yaw, fc.t_pitch, d);
+        double rl = sqrt(d[0] * d[0] + d[2] * d[2]);
+        if (rl < 1e-6) rl = 1e-6;
+        right[0] = -d[2] / rl, right[1] = 0.0, right[2] = d[0] / rl;
+
+        double fwd = axis(p.ly), side = axis(p.lx), lift = axis(p.rt) - axis(p.lt);
+        double dist = fc.speed * cfg.move_mul * dt;
+
+        if (cfg.orbit) {
+            float pp[3];
+            double center[3];
+            if (frame_step_player_pos(pp)) {
+                center[0] = pp[0];
+                center[1] = pp[1] + 1.35; // Link's torso/head center
+                center[2] = pp[2];
+            } else {
+                memcpy(center, fc.anchor, sizeof center);
+            }
+            if (!fc.orbit_active) {
+                fc.orbit_active = 1;
+                double dx = fc.t_pos[0] - center[0], dy = fc.t_pos[1] - center[1], dz = fc.t_pos[2] - center[2];
+                fc.orbit_dist = clampd(sqrt(dx * dx + dy * dy + dz * dz), 1.5, 120.0);
+                fc.orbit_pan[0] = fc.orbit_pan[1] = fc.orbit_pan[2] = 0.0;
+            }
+            fc.orbit_dist = clampd(fc.orbit_dist - fwd * dist, 1.0, 150.0);
+            for (int k = 0; k < 3; k++) fc.orbit_pan[k] += right[k] * side * dist;
+            fc.orbit_pan[1] += lift * dist;
+            for (int k = 0; k < 3; k++) fc.t_pos[k] = center[k] + fc.orbit_pan[k] - d[k] * fc.orbit_dist;
+        } else {
+            fc.orbit_active = 0;
+            for (int k = 0; k < 3; k++) fc.t_pos[k] += (d[k] * fwd + right[k] * side) * dist;
+            fc.t_pos[1] += lift * dist;
+        }
+    } else if (cfg.orbit && fc.orbit_active) {
+        // In LOCK + Orbit mode, keep following the player smoothly
+        float pp[3];
+        if (frame_step_player_pos(pp)) {
+            double d[3];
+            dir_from(fc.t_yaw, fc.t_pitch, d);
+            double center[3] = {pp[0], pp[1] + 1.35, pp[2]};
+            for (int k = 0; k < 3; k++) fc.t_pos[k] = center[k] + fc.orbit_pan[k] - d[k] * fc.orbit_dist;
+        }
+    }
+
+    // Exponential smoothing / inertia (0% = instant, up to 95% = silky cinematic damping)
+    if (cfg.smooth <= 0.005) {
+        memcpy(fc.pos, fc.t_pos, sizeof fc.pos);
+        fc.yaw = fc.t_yaw;
+        fc.pitch = fc.t_pitch;
+        fc.roll = fc.t_roll;
+        fc.fov_deg = fc.t_fov_deg;
+    } else {
+        double tau = 0.02 + cfg.smooth * cfg.smooth * 0.55;
+        double a = 1.0 - exp(-dt / tau);
+        for (int k = 0; k < 3; k++) fc.pos[k] += (fc.t_pos[k] - fc.pos[k]) * a;
+        fc.yaw = remainder(fc.yaw + wrap_delta(fc.t_yaw, fc.yaw) * a, 2.0 * M_PI);
+        fc.pitch += (fc.t_pitch - fc.pitch) * a;
+        fc.roll = remainder(fc.roll + wrap_delta(fc.t_roll, fc.roll) * a, 2.0 * M_PI);
+        if (fc.t_fov_deg <= 0.5) {
+            fc.fov_deg = 0.0;
+        } else {
+            if (fc.fov_deg <= 0.5) fc.fov_deg = fc.game_fov_deg;
+            fc.fov_deg += (fc.t_fov_deg - fc.fov_deg) * a;
+        }
+    }
 }
 
-static void drive(uint64_t cam) {
+static void drive(uint64_t cam, int idx) {
     double d[3], target[3];
-    direction(d);
+    dir_from(fc.yaw, fc.pitch, d);
     for (int k = 0; k < 3; k++) target[k] = fc.pos[k] + d[k] * TARGET_M;
     write3(cam + OFF_EYE_OVERRIDE, fc.pos);
     write3(cam + OFF_TARGET_OVERRIDE, target);
-    // up + offset = +Y: the game adds the offset to its up vector before it builds the view
+
+    // Rolled up vector: rotate level camera-up around forward axis d by fc.roll
+    double rl = sqrt(d[0] * d[0] + d[2] * d[2]);
+    if (rl < 1e-6) rl = 1e-6;
+    double right[3] = {-d[2] / rl, 0.0, d[0] / rl};
+    // up_base = right x d (unit vector perpendicular to d in the vertical plane, matching world +Y at pitch=0)
+    double up_base[3] = {
+        right[1] * d[2] - right[2] * d[1],
+        right[2] * d[0] - right[0] * d[2],
+        right[0] * d[1] - right[1] * d[0]
+    };
+    double cr = cos(fc.roll), sr = sin(fc.roll);
+    float desired_up[3] = {
+        (float)(up_base[0] * cr + right[0] * sr),
+        (float)(up_base[1] * cr + right[1] * sr),
+        (float)(up_base[2] * cr + right[2] * sr)
+    };
+    if (fabs(fc.roll) < 1e-6) desired_up[0] = 0.0f, desired_up[1] = 1.0f, desired_up[2] = 0.0f;
+
     float up[3], offset[3];
     memcpy(up, (const void *)(uintptr_t)(cam + OFF_UP), sizeof up);
-    offset[0] = -up[0], offset[1] = 1.0f - up[1], offset[2] = -up[2];
-    if (offset[0] == 0 && offset[1] == 0 && offset[2] == 0) offset[1] = 1e-6f;   // all zero would skip the offset
+    offset[0] = desired_up[0] - up[0];
+    offset[1] = desired_up[1] - up[1];
+    offset[2] = desired_up[2] - up[2];
+    if (offset[0] == 0 && offset[1] == 0 && offset[2] == 0) offset[1] = 1e-6f;
     memcpy((void *)(uintptr_t)(cam + OFF_UP_OFFSET), offset, sizeof offset);
+
+    // Live vertical FOV override (cam + 0x13c, radians); restored when fc.fov_deg == 0 or freecam exits
+    if (fc.fov_deg > 0.5) {
+        float rad = (float)(fc.fov_deg * M_PI / 180.0);
+        memcpy((void *)(uintptr_t)(cam + OFF_FOV), &rad, sizeof rad);
+    } else if (idx >= 0 && fc.driven[idx].has_fov) {
+        memcpy((void *)(uintptr_t)(cam + OFF_FOV), &fc.driven[idx].saved_fov, sizeof(float));
+    }
+
+    // Publish live telemetry for the Camera tab UI
+    plat_mutex_lock(&P.lock);
+    P.telem.started = 1;
+    P.telem.orbit = fc.orbit_active;
+    memcpy(P.telem.pos, fc.pos, sizeof fc.pos);
+    P.telem.yaw_deg = fc.yaw * 180.0 / M_PI;
+    P.telem.pitch_deg = fc.pitch * 180.0 / M_PI;
+    P.telem.roll_deg = fc.roll * 180.0 / M_PI;
+    P.telem.fov_deg = fc.fov_deg > 0.5 ? fc.fov_deg : fc.game_fov_deg;
+    P.telem.speed = fc.speed;
+    plat_mutex_unlock(&P.lock);
 }
 
-// The site's own instruction first: x8 = [x19 + 0x18]. x19 is the camera component (read only: the lifter keeps
-// X19-X29 in locals across a host call).
 static void freecam_hook(Cpu *c) {
     uint64_t cam = c->x[19];
     memcpy(&c->x[8], (const void *)(uintptr_t)(cam + OFF_LINK), sizeof c->x[8]);
     unsigned gen = __atomic_load_n(&generation, __ATOMIC_ACQUIRE);
-    int state = gen % 3, active = state != FREECAM_OFF;
-    if (!active && !fc.n) return;   // the common case: one load, a division and two compares
-    if ((gen + 2) / 3 != fc.flight) {   // a new flight starts at the game camera, at the start speed
+    int state = (int)(gen % 3), active = state != FREECAM_OFF;
+    if (!active && !fc.n) return;
+    if ((gen + 2) / 3 != fc.flight) {
         fc.flight = (gen + 2) / 3;
         fc.started = 0, fc.anchored = 0, fc.speed = SPEED_START;
-        plat_mutex_lock(&pad_lock);   // mouse motion from before the switch does not turn the new flight
+        plat_mutex_lock(&pad_lock);
         mouse_deg[0] = mouse_deg[1] = 0;
         plat_mutex_unlock(&pad_lock);
+        __atomic_exchange_n(&wheel_notches, 0, __ATOMIC_RELAXED);
     }
     uint64_t now = plat_now_ns();
     int i = driven_index(cam);
     if (!active) {
         if (i >= 0) {
             memcpy((void *)(uintptr_t)(cam + OFF_UP_OFFSET), fc.driven[i].up_offset, sizeof fc.driven[i].up_offset);
+            if (fc.driven[i].has_fov)
+                memcpy((void *)(uintptr_t)(cam + OFF_FOV), &fc.driven[i].saved_fov, sizeof(float));
             drop(i);
         }
         for (int k = fc.n - 1; k >= 0; k--)
-            if (now - fc.driven[k].seen > LOST_NS) drop(k);   // freed by a load while it waited
+            if (now - fc.driven[k].seen > LOST_NS) drop(k);
         return;
     }
     if (!mem_guest_readable(cam + OFF_EYE, SPAN)) return;
-    if (fc.anchored && now - fc.anchor_seen > LOST_NS) fc.anchored = 0;   // a load replaced the components
+    if (fc.anchored && now - fc.anchor_seen > LOST_NS) fc.anchored = 0;
     double eye[3], target[3];
     read3(cam + OFF_EYE, eye);
     read3(cam + OFF_TARGET, target);
+    float fov_rad = 0.0f;
+    memcpy(&fov_rad, (const void *)(uintptr_t)(cam + OFF_FOV), sizeof fov_rad);
     if (i < 0 && (i = pick(cam, eye, target)) < 0) return;
-    if (!fc.started) start(eye, target, now);
+    if (!fc.started) start(eye, target, fov_rad, now);
     fc.driven[i].seen = fc.anchor_seen = now;
-    if (state == FREECAM_MOVE) step(now);   // locked, the view holds its pose
-    drive(cam);
+    step(now, state, eye, target, fov_rad);
+    drive(cam, i);
 }
 
 __attribute__((constructor)) static void freecam_register(void) {
-    if (rt_game_version == 143) rt_register_host(HOST_FREECAM, freecam_hook);
+    if (rt_game_version == 121 || rt_game_version == 143) rt_register_host(HOST_FREECAM, freecam_hook);
 }
 #else
 int freecam_available(void) { return 0; }
 void freecam_cycle(void) {}
+void freecam_set_state(int state) { (void)state; }
 #endif

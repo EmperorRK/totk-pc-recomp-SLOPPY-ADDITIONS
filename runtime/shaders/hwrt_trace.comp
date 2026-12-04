@@ -1,0 +1,315 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_nonuniform_qualifier : require
+// Phase 10B Hardware Ray Tracing — Pass 2: VK_KHR_ray_query sun shadows, hardware RTAO and the alpha cutout.
+//
+// The live-frame BLAS is built without VK_GEOMETRY_OPAQUE_BIT_KHR, so every candidate triangle reaches this shader. A
+// candidate whose per-triangle metadata carries RT_DRAW_ALPHA is tested against the draw's material texture at the
+// barycentric UV0 the compactor captured; a transparent texel is ignored (the ray continues, no shadow), an opaque one
+// is confirmed. Everything else is confirmed at once, which is what the old gl_RayFlagsOpaqueEXT path did implicitly.
+// The persistent static-cell instances keep VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR, so they never produce candidates.
+//
+// DEBUG=9 draws one frame that contains both terms: R = sun visibility with alpha cutout, G = the same rays with every
+// candidate confirmed (the old solid behaviour), B = 4*(solid - cutout). One capture, one light, one frame: no
+// cross-run comparison is involved, so a difference between R and G can only be the cutout itself.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_depth;                   // full-res R32F linear depth (z / zfar)
+layout(set = 0, binding = 1, rg16f) uniform writeonly image2D u_out;      // half-res raw RT: r = sun_vis, g = rtao_vis
+layout(set = 0, binding = 2) readonly buffer RtUv {
+    vec4 u[];                                                             // per vertex: xy = UV0, zw = octahedral normal
+} u_uv;
+layout(set = 0, binding = 3) readonly buffer TriMeta {
+    uint m[];                                                             // valid | flags<<1 | mat_id<<8
+} u_meta;
+layout(set = 0, binding = 4) buffer RtStats {
+    uint valid_tris, static_tris, dynamic_tris, alpha_tris;
+    uint candidates, alpha_tested, alpha_cut, confirmed;
+    uint alpha_meta, alpha_slot, alpha_noslot, pad2;
+} u_stats;
+layout(set = 1, binding = 0) uniform accelerationStructureEXT u_tlas;
+layout(set = 2, binding = 0) uniform sampler2D u_tex[4096];               // the bindless material heap (vk_rt_mat.c)
+layout(set = 2, binding = 1) readonly buffer RtDrawMeta {
+    uvec4 d[];                                                            // tex_slot, flags, alpha_cut (as uint), pad
+} u_draw;
+
+layout(push_constant) uniform HwrtTracePC {
+    vec4 proj;   // x: px, y: py, z: zfar, w: mode_bits (1=RTAO, 2=RT Shadows, 3=both)
+    vec4 sun;    // xyz: normalized WORLD-space dir toward sun, w: sun_cone_tan
+    vec4 size;   // x: half_w, y: half_h, z: full_w, w: full_h
+    vec4 opt;    // x: rtao_radius_m, y: shadow_max_dist_m, z: frame_jitter, w: debug_mode (0..9)
+    vec4 vrow0;  // c4 View row 0: (R00, R01, R02, tx)
+    vec4 vrow1;  // c4 View row 1: (R10, R11, R12, ty)
+    vec4 vrow2;  // c4 View row 2: (R20, R21, R22, tz)
+    vec4 alpha;  // x: alpha cutoff (0..1), y: cutout enabled, z: spare, w: this frame's record base in the ring
+} pc;
+
+#define RT_MAT_META_MAX 16384u
+#define RT_DRAW_ALPHA_BIT 8u
+
+vec3 view_to_world_rel(vec3 v) {
+    return vec3(
+        pc.vrow0.x * v.x + pc.vrow1.x * v.y + pc.vrow2.x * v.z,
+        pc.vrow0.y * v.x + pc.vrow1.y * v.y + pc.vrow2.y * v.z,
+        pc.vrow0.z * v.x + pc.vrow1.z * v.y + pc.vrow2.z * v.z
+    );
+}
+
+const float PI = 3.14159265359;
+
+float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 view_pos(vec2 uv, float z) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+}
+
+vec3 pos_at(ivec2 q, ivec2 lim, vec2 inv_full) {
+    q = clamp(q, ivec2(0), lim);
+    float d = texelFetch(u_depth, q, 0).x;
+    return view_pos((vec2(q) + 0.5) * inv_full, max(d * pc.proj.z, 0.05));
+}
+
+vec3 normal_at(ivec2 fpx, vec3 p, ivec2 lim, vec2 inv_full) {
+    vec3 l = pos_at(fpx - ivec2(1, 0), lim, inv_full);
+    vec3 r = pos_at(fpx + ivec2(1, 0), lim, inv_full);
+    vec3 d = pos_at(fpx - ivec2(0, 1), lim, inv_full);
+    vec3 u = pos_at(fpx + ivec2(0, 1), lim, inv_full);
+    bool take_r = fpx.x == 0 || (fpx.x < lim.x && abs(r.z - p.z) < abs(p.z - l.z));
+    bool take_u = fpx.y == 0 || (fpx.y < lim.y && abs(u.z - p.z) < abs(p.z - d.z));
+    vec3 dx = take_r ? r - p : p - l;
+    vec3 dy = take_u ? u - p : p - d;
+    vec3 n = cross(dx, dy);
+    float nl = length(n);
+    if (nl < 1e-6) return vec3(0.0, 0.0, 1.0);
+    n /= nl;
+    return dot(n, p) > 0.0 ? -n : n;
+}
+
+void build_basis(vec3 n, out vec3 t, out vec3 b) {
+    vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    t = normalize(cross(up, n));
+    b = cross(n, t);
+}
+
+// The alpha cutout: 1 to confirm the candidate (opaque), 0 to ignore it and let the ray continue. Candidates from any
+// instance but the live frame (the opaque static cells) are opaque by construction. rayQueryEXT cannot be passed to a
+// function (it is not an l-value), so the candidate's identity arrives as values read at the call site.
+bool alpha_keeps(uint inst, uint tri, vec2 bc, bool cutout, bool collect) {
+    if (!cutout) return true;
+    if (inst != 0u) return true;
+    uint meta = u_meta.m[tri];
+    if ((meta & 1u) == 0u) return true;                       // a free NaN slot: leave the old behaviour
+    if ((meta & RT_DRAW_ALPHA_BIT) == 0u) return true;        // the draw cannot discard
+    if (collect) atomicAdd(u_stats.alpha_meta, 1u);
+    uint mat = (meta >> 8) & 0xFFFFu;
+    uint base = uint(pc.alpha.w + 0.5);
+    uvec4 dm = u_draw.d[base + (mat & (RT_MAT_META_MAX - 1u))];
+    if ((dm.y & 1u) == 0u || dm.x >= 4096u) {
+        if (collect) atomicAdd(u_stats.alpha_noslot, 1u);
+        return true;                                          // no cutout for this draw
+    }
+    if (collect) atomicAdd(u_stats.alpha_slot, 1u);
+    vec4 a0 = u_uv.u[tri * 3u + 0u];
+    vec4 a1 = u_uv.u[tri * 3u + 1u];
+    vec4 a2 = u_uv.u[tri * 3u + 2u];
+    vec2 uv = a0.xy * (1.0 - bc.x - bc.y) + a1.xy * bc.x + a2.xy * bc.y;
+    float a = texture(u_tex[nonuniformEXT(dm.x)], uv).a;
+    if (collect) atomicAdd(u_stats.alpha_tested, 1u);
+    if (a < uintBitsToFloat(dm.z)) {
+        if (collect) atomicAdd(u_stats.alpha_cut, 1u);
+        return false;
+    }
+    if (collect) atomicAdd(u_stats.confirmed, 1u);
+    return true;
+}
+
+// Sun visibility for one ray, with or without the alpha cutout.
+float sun_ray(vec3 orig, vec3 dir, float tmin, float max_t, bool cutout, bool collect) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsNoneEXT, 0xFF, orig, tmin, dir, max_t);
+    while (rayQueryProceedEXT(rq)) {
+        if (rayQueryGetIntersectionTypeEXT(rq, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        if (collect) atomicAdd(u_stats.candidates, 1u);
+        uint inst = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+        uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+        vec2 bc = rayQueryGetIntersectionBarycentricsEXT(rq, false);
+        if (alpha_keeps(inst, tri, bc, cutout, collect)) rayQueryConfirmIntersectionEXT(rq);
+    }
+    return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+}
+
+// RTAO: the first opaque hit occludes; transparent texels do not.
+float ao_ray(vec3 orig, vec3 dir, float tmin, float max_t, bool cutout) {
+    rayQueryEXT rq;
+    rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsNoneEXT, 0xFF, orig, tmin, dir, max_t);
+    while (rayQueryProceedEXT(rq)) {
+        if (rayQueryGetIntersectionTypeEXT(rq, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        uint inst = rayQueryGetIntersectionInstanceCustomIndexEXT(rq, false);
+        uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+        vec2 bc = rayQueryGetIntersectionBarycentricsEXT(rq, false);
+        if (alpha_keeps(inst, tri, bc, cutout, false)) rayQueryConfirmIntersectionEXT(rq);
+    }
+    if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
+    return 1.0;
+}
+
+void main() {
+    ivec2 hpx = ivec2(gl_GlobalInvocationID.xy);
+    int HW = int(pc.size.x), HH = int(pc.size.y);
+    if (hpx.x >= HW || hpx.y >= HH) return;
+
+    ivec2 full_lim = ivec2(int(pc.size.z) - 1, int(pc.size.w) - 1);
+    vec2 inv_full = vec2(1.0 / pc.size.z, 1.0 / pc.size.w);
+    ivec2 fpx = min(hpx * 2, full_lim);
+    vec2 uv = (vec2(fpx) + 0.5) * inv_full;
+
+    float d0 = texelFetch(u_depth, fpx, 0).x;
+    if (d0 <= 0.0 || d0 >= 0.999) {
+        imageStore(u_out, hpx, vec4(1.0, 1.0, 0.0, 1.0));
+        return;
+    }
+
+    float z0 = d0 * pc.proj.z;
+    if (z0 > 145.0) {
+        imageStore(u_out, hpx, vec4(1.0, 1.0, 0.0, 1.0));
+        return;
+    }
+
+    vec3 P_view = view_pos(uv, z0);
+    vec3 N_view = normal_at(fpx, P_view, full_lim, inv_full);
+    vec3 P = view_to_world_rel(P_view);
+    vec3 N = normalize(view_to_world_rel(N_view));
+    int mode = int(pc.proj.w + 0.5);
+    int dbg = int(pc.opt.w + 0.5);
+    bool cut = pc.alpha.y > 0.5;
+
+    // Phase 10A DEBUG=8: BLAS / Instance World-Cache Heatmap (kept exactly as it was; the opaque ray flag commits every
+    // candidate whatever the geometry flags are, so the categorical colouring is unchanged by 10B).
+    if (dbg == 8) {
+        vec3 eye_dir = normalize(P);
+        float dist_p = length(P);
+        float win = clamp(dist_p * 0.04, 0.22, 1.2);
+        vec3 probe_o = P - eye_dir * win;
+        float probe_max = win * 2.0;
+        float live_hit = 0.0;
+        float stat_id = 0.0;
+        float t_live = 1e9;
+        {
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x01, probe_o, 0.001, eye_dir, probe_max);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+                t_live = rayQueryGetIntersectionTEXT(rq, true);
+                live_hit = 1.0;
+            }
+        }
+        {
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x02, probe_o, 0.001, eye_dir, probe_max);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
+                float t_stat = rayQueryGetIntersectionTEXT(rq, true);
+                if (t_stat <= t_live + 0.14) {
+                    live_hit += 2.0;
+                    stat_id = float(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+                }
+            }
+        }
+        if (stat_id < 0.5) {
+            vec3 rdir = reflect(eye_dir, N);
+            rayQueryEXT rq;
+            rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsOpaqueEXT, 0x02, P + N * (0.06 + z0 * 0.01), 0.05, rdir, 140.0);
+            while (rayQueryProceedEXT(rq)) {}
+            if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT)
+                stat_id = 32.0 + float(rayQueryGetIntersectionInstanceCustomIndexEXT(rq, true));
+        }
+        imageStore(u_out, hpx, vec4(live_hit, stat_id, 0.0, 1.0));
+        return;
+    }
+
+    // Adaptive normal offset & t_min to cleanly eliminate triangle self-intersection across distances
+    float bias = 0.045 + z0 * 0.0075;
+    vec3 orig = P + N * bias;
+    float tmin = 0.025 + z0 * 0.003;
+
+    float h0 = ign(vec2(hpx) + vec2(pc.opt.z * 7.0, pc.opt.z * 13.0));
+    float h1 = ign(vec2(hpx) + vec2(29.0 + pc.opt.z * 11.0, 19.0));
+
+    // DEBUG=9: the alpha cutout against the solid term, in one frame.
+    if (dbg == 9) {
+        vec3 L = normalize(pc.sun.xyz);
+        float ndotl = dot(N, L);
+        float cut_v = 1.0, solid_v = 1.0;
+        if (ndotl > 0.02) {
+            vec3 LT, LB;
+            build_basis(L, LT, LB);
+            float cone = pc.sun.w;
+            float max_t = pc.opt.y;
+            float cut_lit = 0.0, solid_lit = 0.0;
+            const int N_SUN = 4;
+            for (int i = 0; i < N_SUN; i++) {
+                float r_disk = sqrt((float(i) + 0.5) / float(N_SUN));
+                float phi = float(i) * 2.39996323 + h0 * 2.0 * PI;
+                vec2 disk = vec2(cos(phi), sin(phi)) * (r_disk * cone);
+                vec3 dir = normalize(L + LT * disk.x + LB * disk.y);
+                cut_lit += sun_ray(orig, dir, tmin, max_t, true, true);
+                solid_lit += sun_ray(orig, dir, tmin, max_t, false, false);
+            }
+            float dist_fade = 1.0 - smoothstep(95.0, 140.0, z0);
+            float k = dist_fade * smoothstep(0.02, 0.22, ndotl);
+            cut_v = mix(1.0, cut_lit / float(N_SUN), k);
+            solid_v = mix(1.0, solid_lit / float(N_SUN), k);
+        }
+        imageStore(u_out, hpx, vec4(cut_v, solid_v, clamp((solid_v - cut_v) * 4.0, 0.0, 1.0), 1.0));
+        return;
+    }
+
+    float sun_vis = 1.0;
+    if ((mode & 2) != 0) {
+        vec3 L = normalize(pc.sun.xyz);
+        float ndotl = dot(N, L);
+        if (ndotl > 0.02) {
+            vec3 LT, LB;
+            build_basis(L, LT, LB);
+            float cone = pc.sun.w;
+            float max_t = pc.opt.y;
+            float lit = 0.0;
+            const int N_SUN = 4;
+            for (int i = 0; i < N_SUN; i++) {
+                float r_disk = sqrt((float(i) + 0.5) / float(N_SUN));
+                float phi = float(i) * 2.39996323 + h0 * 2.0 * PI;
+                vec2 disk = vec2(cos(phi), sin(phi)) * (r_disk * cone);
+                vec3 dir = normalize(L + LT * disk.x + LB * disk.y);
+                lit += sun_ray(orig, dir, tmin, max_t, cut, false);
+            }
+            float dist_fade = 1.0 - smoothstep(95.0, 140.0, z0);
+            sun_vis = mix(1.0, lit / float(N_SUN), dist_fade * smoothstep(0.02, 0.22, ndotl));
+        }
+    }
+
+    float rtao_vis = 1.0;
+    if ((mode & 1) != 0) {
+        vec3 T, B;
+        build_basis(N, T, B);
+        float rad = clamp(pc.opt.x + z0 * 0.03, pc.opt.x, pc.opt.x * 2.2);
+        float occ = 0.0;
+        const int N_AO = 6;
+        for (int i = 0; i < N_AO; i++) {
+            float u1 = fract(h0 + (float(i) + 0.5) / float(N_AO));
+            float u2 = fract(h1 + float(i) * 0.61803399);
+            float phi = 2.0 * PI * u1;
+            float r_disk = sqrt(clamp(u2, 0.02, 0.96));
+            float cos_t = sqrt(max(1.0 - r_disk * r_disk, 0.0));
+            vec3 dir = normalize(T * (cos(phi) * r_disk) + B * (sin(phi) * r_disk) + N * cos_t);
+            float h = ao_ray(orig, dir, tmin, rad, cut);
+            occ += (1.0 - h) * (1.0 - h);
+        }
+        float dist_fade = 1.0 - smoothstep(65.0, 110.0, z0);
+        rtao_vis = mix(1.0, clamp(1.0 - (occ / float(N_AO)) * 1.45, 0.0, 1.0), dist_fade);
+    }
+
+    imageStore(u_out, hpx, vec4(sun_vis, rtao_vis, 0.0, 1.0));
+}

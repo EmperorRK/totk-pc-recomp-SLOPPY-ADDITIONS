@@ -1,0 +1,82 @@
+#version 450
+// Tier 1 Screen-Space Ray Tracing — Pass 4: Full-Res Joint-Bilateral Upsample & HDR Composite (Milestone 5 — runtime/vk_ssrt.c).
+// Upsamples denoised half-res SSR and SSGI onto the full-res B10G11R11 HDR scene with depth-edge preservation
+// and albedo-weighted energy conservation (preserving TotK's stylized lighting balance).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_ssr;                    // denoised half-res SSR (rgb = refl, a = blend)
+layout(binding = 1) uniform sampler2D u_ssgi;                   // denoised half-res SSGI (rgb = indirect irradiance)
+layout(binding = 2) uniform sampler2D u_depth;                  // full-res R32F linear depth
+layout(binding = 3) uniform sampler2D u_albedo;                 // full-res G-buffer albedo (R8G8B8A8_SRGB)
+layout(binding = 4, r11f_g11f_b10f) uniform image2D u_scene;    // full-res lit HDR scene (updated in place)
+
+layout(push_constant) uniform ApplyPC {
+    vec4 size;   // x: full_w, y: full_h, z: half_w, w: half_h
+    vec4 opt;    // x: ssr_on (0/1), y: ssgi_bounce (0..2), z: zfar, w: debug (0=composite, 1=SSR, 2=SSGI, 3=both)
+} pc;
+
+// 2x2 joint-bilateral depth-weighted upsample from half-res to full-res
+void upsample_bilateral(ivec2 fpx, float z0, out vec4 ssr_out, out vec4 ssgi_out) {
+    ivec2 hlim = ivec2(int(pc.size.z) - 1, int(pc.size.w) - 1);
+    ivec2 flim = ivec2(int(pc.size.x) - 1, int(pc.size.y) - 1);
+    vec2 hpos = (vec2(fpx) + 0.5) * 0.5 - 0.5;
+    ivec2 h0 = ivec2(floor(hpos));
+    vec2 fr = clamp(hpos - vec2(h0), vec2(0.0), vec2(1.0));
+    float inv_dz = 1.0 / (z0 * 0.025 + 0.03);
+
+    ssr_out = vec4(0.0);
+    ssgi_out = vec4(0.0);
+    float wsum = 0.0;
+
+    for (int dy = 0; dy <= 1; dy++) {
+        for (int dx = 0; dx <= 1; dx++) {
+            ivec2 q = clamp(h0 + ivec2(dx, dy), ivec2(0), hlim);
+            float bw = (dx == 0 ? 1.0 - fr.x : fr.x) * (dy == 0 ? 1.0 - fr.y : fr.y);
+            float dq = texelFetch(u_depth, min(q * 2, flim), 0).x;
+            float dz = (dq > 0.0 && dq < 0.999) ? abs(dq * pc.opt.z - z0) * inv_dz : 10.0;
+            float w = bw * exp(-dz * dz * 3.0) + 1e-4;
+            if (pc.opt.x > 0.5) ssr_out += texelFetch(u_ssr, q, 0) * w;
+            if (pc.opt.y > 0.001) ssgi_out += texelFetch(u_ssgi, q, 0) * w;
+            wsum += w;
+        }
+    }
+    ssr_out /= max(wsum, 1e-4);
+    ssgi_out /= max(wsum, 1e-4);
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    int W = int(pc.size.x), H = int(pc.size.y);
+    if (px.x >= W || px.y >= H) return;
+
+    int dbg = int(pc.opt.w + 0.5);
+    float d0 = texelFetch(u_depth, px, 0).x;
+    if (d0 <= 0.0 || d0 >= 0.999) {
+        if (dbg > 0) imageStore(u_scene, px, vec4(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
+
+    float z0 = d0 * pc.opt.z;
+    vec4 ssr, ssgi;
+    upsample_bilateral(px, z0, ssr, ssgi);
+
+    vec3 albedo = clamp(texelFetch(u_albedo, px, 0).rgb, vec3(0.04), vec3(1.0));
+    vec3 bounce = max(ssgi.rgb, vec3(0.0)) * albedo * (pc.opt.y * 0.45);
+    float ssr_w = clamp(ssr.a, 0.0, 0.85) * pc.opt.x;
+
+    if (dbg == 1) {
+        imageStore(u_scene, px, vec4(ssr.rgb * ssr_w * 2.0, 1.0));
+        return;
+    } else if (dbg == 2) {
+        imageStore(u_scene, px, vec4(bounce * 3.0, 1.0));
+        return;
+    } else if (dbg == 3) {
+        imageStore(u_scene, px, vec4(ssr.rgb * ssr_w * 2.0 + bounce * 3.0, 1.0));
+        return;
+    }
+
+    vec3 scene = imageLoad(u_scene, px).rgb;
+    // Energy-conserving reflection blend + indirect diffuse GI bounce
+    vec3 out_col = mix(scene, max(ssr.rgb, vec3(0.0)), ssr_w) + bounce;
+    imageStore(u_scene, px, vec4(max(out_col, vec3(0.0)), 1.0));
+}

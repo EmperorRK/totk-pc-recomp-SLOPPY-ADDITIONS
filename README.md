@@ -1,6 +1,14 @@
-# TotK Recomp
+# TotK Recomp — SLOPPY ADDITIONS
 
-**TotK Recomp** is a static recompilation of *The Legend of Zelda: Tears of the Kingdom* (Nintendo Switch, 2023) into a native x86-64 application for Windows and Linux ([docs/architecture.md](docs/architecture.md)).
+**TotK Recomp** statically recompiles *The Legend of Zelda: Tears of the Kingdom* (Nintendo Switch, 2023) into a native
+x86-64 application for Windows and Linux ([docs/architecture.md](docs/architecture.md)). This fork, **SLOPPY ADDITIONS**,
+puts a custom graphics suite on top of the stock port: colour grading, a free camera, ambient occlusion, screen-space and
+hardware ray tracing, hardware MSAA and a GPU/CPU pipeline profiler. Every addition is off by default.
+
+Base: TotK Recomp 0.5.1, game **1.2.1**, branch `custom/graphics-suite`. Not merged upstream.
+
+**Version 1.0** — the fork's own numbering, built on upstream 0.5.1. The ready-to-install Windows build is
+[v1.0 on the releases page](../../releases/tag/v1.0): `SLOPPY-ADDITIONS-v1.0-windows-x86_64.zip`.
 
 > [!IMPORTANT]
 > **No game files are included.** You need your own legally obtained copy of *Tears of the Kingdom*, dumped from your own console: the base game and the 1.1.0, 1.2.1 or 1.4.3 update. Instructions for obtaining those files will not be provided.
@@ -9,72 +17,48 @@
 
 ## Status
 
-Early development. The game is playable on Windows and Linux; visual bugs and crashes are still expected.
+The port is playable. This fork's graphics suite is **experimental** and rides on top of it: expect visual bugs and
+crashes, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on.
 
-Report problems as issues, following [CONTRIBUTING.md](CONTRIBUTING.md).
+## What this fork adds
 
-## Features
+Full detail, every setting and the caveats: **[docs/graphics-suite.md](docs/graphics-suite.md)**.
 
-- Native code, not emulation
-- Game updates 1.1.0, 1.2.1 and 1.4.3; 1.2.1 and 1.4.3 saves carry over between them
-- Takes NSP and XCI game files, and compressed NSZ and XCZ as they are: the setup unpacks them itself
-- 60 fps by default; up to 144 fps or the monitor's refresh rate (experimental)
-- Custom resolutions (1080p, 2k...), supersampling and AMD FSR 1 upscaling
-- NVIDIA DLSS / DLAA on RTX GPUs: the setup downloads `nvngx_dlss.dll` from NVIDIA's DLSS SDK repository
-  (github.com/NVIDIA/DLSS, NVIDIA RTX SDK license) when it finds an RTX GPU; untick it in the setup to skip it
-- AMD FSR 3.1 on any GPU, and AMD FSR 4 on Windows on the Radeon GPUs AMD's FSR SDK libraries support, in the same
-  modes as DLSS: for FSR 4 the setup downloads AMD's signed FSR SDK libraries
-  (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, AMD FSR SDK license), ticked by default with an AMD GPU
-- HDR10 output with peak, game and HUD brightness settings
-- Ultrawide monitors, 21:9 and 32:9 (2560x1080, 3440x1440, 3840x1600, 5120x2160, 3840x1080, 5120x1440, 7680x2160):
-  the camera sees the whole width, the map and the loading screen fill it without bars or stretching, and the HUD sits
-  at the screen's edges or in the middle 21:9 or 16:9 (`hud_width`)
-- Other screen shapes from 4:3 to 32:9, each with the camera and the interface in that shape: 16:10 (Steam Deck,
-  handhelds), 3:2 (Surface, Framework), 4:3 (iPads, CRT monitors) and phones (19.5:9, 20:9) for streaming; on shapes
-  narrower than 16:9 the view can keep the 16:9 width (`vert_plus`, off by default)
-- Anisotropic texture filtering up to 16x, for sharp ground into the distance
-- In-game settings menu (F1) and performance overlay (F10)
-- Play time across runs on the Game tab of the settings menu, kept in `playtime.txt` next to the saves
-- Discord Rich Presence ("Playing TotK Recomp" with the play time), off by default, own application id supported
-- Setup in 12 languages, in-game menu in 12 ([Languages](#languages))
-- Keyboard, mouse and gamepad with remapping, rumble and gyro
-- Stereo or 5.1 surround sound output
-- Xbox and PlayStation button prompts: Xbox's LB, RB, LT, RT, Menu, View and A, B, X, Y, or PlayStation's ○ × △ □, L1, R1, L2, R2, Options and Share, as labelled on the button to press, with either button layout
-- Shaders prepared at install instead of during play
-- Mods made for emulators: unpack a mod into the `mods` folder next to `totk.exe`; switch and order them in the menu. RomFS
-  mods, TKMM's merged output and ExeFS code patches (`.ips`, `.pchtxt`) work; the game rebuilds itself for code patches
-  ([docs/mods.md](docs/mods.md)). HD texture packs work: the port grows the texture heap a pack asks for by itself. Tested
-  with the HDPacks.com 4K Texture Pack v1.0 on 1.4.3 and 1.2.1; other packs come with no guarantee
-- Atmosphère cheats: put a cheat file into a mod and switch its cheats in the menu ([docs/cheats.md](docs/cheats.md))
+- **Scene-stage colour grading** — Game / Filmic / AgX curves, 16F scene alias, 10-bit SDR output with dither, `.cube`
+  3D LUTs and clarity. Runs before the HUD, so the interface keeps its own colour.
+- **Free camera and photo mode** — orbit, Dutch roll, live FOV, hide-HUD, safe slow-mo and pre-tonemap bokeh depth of
+  field.
+- **Ambient occlusion** — full-resolution XeGTAO with a depth-aware bilateral denoise.
+- **Anti-aliasing** — SMAA 1x before the HUD, and a Catmull-Rom / Lanczos-3 SSAA downscaler for supersampling.
+- **Screen-space ray tracing** — Hi-Z reflections and multi-bounce GI at half resolution with an A-Trous denoiser.
+- **Hardware ray tracing** *(experimental)* — transform-feedback triangle capture, per-frame BLAS/TLAS and
+  `VK_KHR_ray_query` sun shadows and RTAO; a world-space static cell cache is in progress.
+- **Hardware MSAA** — true Vulkan 2x/4x/8x with a depth-cluster resolve that never averages reversed-Z depth, plus
+  per-sample supersample shading.
+- **Pipeline profiler** — 44 GPU/CPU scopes across 11 groups, as a fourth `F10` overlay mode with per-option and
+  per-pass timings, baseline pinning and CSV export.
+- **Custom setup packaging** — `tools/make_custom_setup.py` assembles a self-contained install stamped
+  `0.5.1-custom+<sha>`.
 
-## Languages
+## Performance
 
-The game keeps the text and voices of every language it shipped with. The port's own setup and in-game menu (F1) come
-in these; both follow the Windows display language, and the menu has its own choice on its Menu tab. A Traditional
-Chinese Windows gets the Simplified Chinese setup and menu.
+RTX 4090, native 3840×2160, cave test scene: 4× MSAA 52.3 fps, 8× MSAA + supersample 33.6 fps, 4× MSAA with the full
+stack 25.3 fps, hardware RT alone 174 fps. The profiler puts 56 % of the custom cost in MSAA and 10 % in ray tracing —
+the breakdown and method are in [docs/graphics-suite.md](docs/graphics-suite.md#measured-performance).
 
-| Language | Setup | In-game menu |
-|---|:---:|:---:|
-| English | ✅ | ✅ |
-| Русский | ✅ | ✅ |
-| Português (Brasil) | ✅ | ✅ |
-| 简体中文 | ✅ | ✅ |
-| Deutsch | ✅ | ✅ |
-| Français | ✅ | ✅ |
-| Español | ✅ | ✅ |
-| Italiano | ✅ | ✅ |
-| Nederlands | ✅ | ✅ |
-| 日本語 | ✅ | ✅ |
-| 한국어 | ✅ | ✅ |
-| Tiếng Việt | ✅ | ✅ |
+## Settings
 
-Spotted a clumsy phrase, or want your language added? The setup texts are in `installer/text/<language>.json`, the
-menu texts in `runtime/ui_text.c`; open an issue or a pull request ([CONTRIBUTING.md](CONTRIBUTING.md)). Fixes from
-native speakers are welcome.
+`F1` opens the in-game menu; this fork's options live on the **Screen** and **Camera** tabs. Every key is listed in
+[`totk.ini.example`](totk.ini.example) and documented in [docs/settings.md](docs/settings.md); what each tab holds,
+row by row, is in [docs/menu.md](docs/menu.md).
 
-## Planned
+## From upstream
 
-- VRR
+Everything the base port does is unchanged: custom resolutions and FSR 1 / DLSS / DLAA / FSR 3.1 / FSR 4 upscaling,
+HDR10, ultrawide and odd screen shapes, anisotropic filtering, keyboard/mouse/gamepad with rumble and gyro, surround
+sound, a 12-language setup and menu, shaders prepared at install, RomFS/TKMM/ExeFS mods and HD texture packs, and
+Atmosphère cheats ([docs/mods.md](docs/mods.md), [docs/cheats.md](docs/cheats.md)). The
+[upstream project](https://github.com/valentderah/totk-pc-recomp) has the detail.
 
 ## Installing
 

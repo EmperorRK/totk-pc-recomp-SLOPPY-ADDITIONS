@@ -1,0 +1,883 @@
+// Tier 2 Experimental Hardware Ray Tracing (Milestone 6 — opt-in via TOTK_HWRT=rtao|shadows|both, restart required).
+// Captures TotK's G-buffer post-VS clip-space triangles via per-draw disjoint VK_EXT_transform_feedback slices
+// (zero counter-buffer hazards, zero vkCmdBindPipeline conflicts), converts them to exact view-space triangles in
+// hwrt_compact.comp, builds a dynamic per-frame BLAS + 1-instance TLAS via VK_KHR_acceleration_structure, traces
+// RT Sun Shadows & Hardware RTAO via VK_KHR_ray_query (hwrt_trace.comp), and applies edge-aware joint-bilateral
+// denoising & multi-bounce HDR compositing onto the scene target (hwrt_denoise.comp).
+#include "vk_hwrt.h"
+
+#include <math.h>
+#include <string.h>
+
+#include "cfg.h"
+#include "host.h"
+#include "hwrt_compact_spv.h"
+#include "hwrt_denoise_spv.h"
+#include "hwrt_trace_spv.h"
+#include "nvn_api.h"
+#include "platform/platform.h"
+#include "vk_exec.h"
+#include "vk_prof.h"
+#include "vk_rec.h"
+#include "vk_rt_mat.h"
+#include "vk_rt_mv.h"
+#include "vk_rt_scene.h"
+#include "vk_scene.h"
+
+// Phase 10B: a vertex record is clip_pos (16 B) plus the UV0 vec4 (16 B) when the draw's fragment stage samples a
+// material texture with an interpolated varying; draws without one keep the 16-byte position-only record. The ring is
+// sized for the wider record: 1048576 triangles x 96 B = 96 MiB, the same order as the 72 MiB Phase 10A ring.
+#define HWRT_MAX_XFB_TRIS   1048576u
+#define HWRT_XFB_BYTES      ((VkDeviceSize)HWRT_MAX_XFB_TRIS * 96ull)
+#define HWRT_XFB_STRIDE_MAX 32u
+#define HWRT_RT_UV_BYTES    ((VkDeviceSize)HWRT_MAX_BLAS_TRIS * 48ull)  // 3 x vec4: UV0 + packed normal
+#define HWRT_MAX_BLAS_TRIS  1048576u                                   // 1M BLAS tris (~36 MiB packed float3)
+#define HWRT_RT_VERT_BYTES  ((VkDeviceSize)HWRT_MAX_BLAS_TRIS * 36ull) // 36 bytes/tri (3 * vec3)
+#define HWRT_TRI_META_BYTES ((VkDeviceSize)HWRT_MAX_BLAS_TRIS * 4ull)  // 4 MiB per-tri flags + mat_id
+
+typedef struct {
+    int mode;         // startup-constant: 0=off, 1=rtao, 2=shadows, 3=both
+    float strength;   // 0..1.5 (live)
+    float softness;   // 0..1.0 (live)
+    int static_cache; // 0|1 persistent world-space static BLAS cache (live)
+    int debug;        // 0..9 (live)
+    int alpha_test;   // 0|1 alpha cutout live toggle (TOTK_RT_ALPHA_TEST, default on)
+    float alpha_cut;  // 0..1 cutoff (TOTK_RT_ALPHA_CUT percent, default 50)
+} HwrtSnap;
+
+static struct {
+    int mode_cached;  // -1 until queried
+    unsigned seen;
+    int cur;
+    HwrtSnap snap[2];
+    PlatMutex lock;
+} P = {.mode_cached = -1, .seen = ~0u, .lock = PLAT_MUTEX_INIT};
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static int parse_mode(const char *v) {
+    if (!v) return 0;
+    if (!strcmp(v, "both")) return 3;
+    if (!strcmp(v, "shadows")) return 2;
+    if (!strcmp(v, "rtao")) return 1;
+    return 0;
+}
+
+int vk_hwrt_supported(void) {
+    VkCtx *c = vk_ctx();
+    return c && c->has_ray_query && c->has_accel_struct && c->has_transform_feedback && c->has_buffer_device_address;
+}
+
+static int startup_mode(void) {
+    int m = __atomic_load_n(&P.mode_cached, __ATOMIC_ACQUIRE);
+    if (m >= 0) return m;
+    plat_mutex_lock(&P.lock);
+    if (P.mode_cached < 0) {
+        int want = parse_mode(cfg_value("TOTK_HWRT"));
+        if (want && !vk_hwrt_supported()) {
+            VkCtx *c = vk_ctx();
+            rt_log("vk_hwrt: TOTK_HWRT requested but GPU lacks required extensions (rq=%d as=%d xfb=%d bda=%d); disabled",
+                   c ? c->has_ray_query : 0, c ? c->has_accel_struct : 0,
+                   c ? c->has_transform_feedback : 0, c ? c->has_buffer_device_address : 0);
+            want = 0;
+        } else if (want) {
+            rt_log("vk_hwrt: Tier 2 Experimental Hardware RT armed (mode=%s, disjoint XFB + BLAS/TLAS + VK_KHR_ray_query)",
+                   cfg_value("TOTK_HWRT"));
+        }
+        __atomic_store_n(&P.mode_cached, want, __ATOMIC_RELEASE);
+    }
+    m = P.mode_cached;
+    plat_mutex_unlock(&P.lock);
+    return m;
+}
+
+int vk_hwrt_xfb_enabled(void) { return startup_mode() != 0; }
+
+static HwrtSnap read_snap(void) {
+    int mode = startup_mode();
+    unsigned v = cfg_version();
+    if (__atomic_load_n(&P.seen, __ATOMIC_ACQUIRE) != v) {
+        plat_mutex_lock(&P.lock);
+        if (P.seen != v) {
+            HwrtSnap *s = &P.snap[!P.cur];
+            s->mode = mode;
+            s->strength = clampf((float)cfg_double("TOTK_HWRT_STRENGTH"), 0.0f, 150.0f) / 100.0f;
+            s->softness = clampf((float)cfg_double("TOTK_HWRT_SOFTNESS"), 0.0f, 100.0f) / 100.0f;
+            s->static_cache = cfg_bool("TOTK_RT_STATIC_CACHE");
+            int dbg = (int)cfg_double("TOTK_HWRT_DEBUG");
+            s->debug = dbg < 0 ? 0 : dbg > 10 ? 10 : dbg;
+            const char *av = cfg_value("TOTK_RT_ALPHA_TEST");
+            s->alpha_test = av && *av ? (atoi(av) != 0) : 1;
+            s->alpha_cut = clampf((float)cfg_double("TOTK_RT_ALPHA_CUT"), 0.0f, 100.0f) / 100.0f;
+            __atomic_store_n(&P.cur, !P.cur, __ATOMIC_RELEASE);
+            __atomic_store_n(&P.seen, v, __ATOMIC_RELEASE);
+        }
+        plat_mutex_unlock(&P.lock);
+    }
+    return P.snap[__atomic_load_n(&P.cur, __ATOMIC_ACQUIRE)];
+}
+
+int vk_hwrt_wanted(void) {
+    if (!vk_hwrt_xfb_enabled()) return 0;
+    HwrtSnap s = read_snap();
+    return s.mode != 0 && (s.strength > 0.0f || s.debug > 0);
+}
+
+static struct {
+    PlatMutex lock;
+    int tried, ok, logged_init, logged_world, logged_cells;
+    int frame_started;
+    VkDeviceSize xfb_cursor;
+    uint32_t frame_draws;
+    uint32_t frame_idx;
+    uint64_t draws_seen, draws_alpha_state, draws_scan_kill, draws_flagged;
+    uint64_t draws_alpha_tex, draws_alpha_view, draws_alpha_slot;
+
+    PFN_vkCmdPushDescriptorSetKHR push;
+    PFN_vkCmdBindTransformFeedbackBuffersEXT cmd_bind_xfb;
+    PFN_vkCmdBeginTransformFeedbackEXT cmd_begin_xfb;
+    PFN_vkCmdEndTransformFeedbackEXT cmd_end_xfb;
+
+    // Pipelines & descriptor layouts
+    VkDescriptorSetLayout dsl_comp, dsl_trace0, dsl_den;
+    VkPipelineLayout l_comp, l_trace, l_den;
+    VkPipeline p_comp, p_trace, p_den;
+    VkSampler lin_samp, near_samp;
+
+    // Geometry capture & live dynamic BLAS buffers (static cache & multi-instance TLAS live in vk_rt_scene)
+    VkBuffer xfb_buf, stats_buf, readback_buf, rt_vert_buf, tri_meta_buf, rt_uv_buf;
+    VmaAllocation xfb_alloc, stats_alloc, readback_alloc, rt_vert_alloc, tri_meta_alloc, rt_uv_alloc;
+    void *readback_ptr;
+    uint64_t rt_vert_addr;
+
+    VkBuffer blas_buf, scratch_buf;
+    VmaAllocation blas_alloc, scratch_alloc;
+    VkAccelerationStructureKHR blas;
+    uint64_t blas_addr, scratch_addr;
+
+    // Half-res raw RT output image (RG16F: r = sun_vis, g = rtao_vis)
+    VkImage raw_img;
+    VmaAllocation raw_alloc;
+    VkImageView raw_view;
+    uint32_t hw, hh;
+} H = {.lock = PLAT_MUTEX_INIT};
+
+static uint64_t buf_bda(VkCtx *c, VkBuffer b) {
+    VkBufferDeviceAddressInfo ai = {.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = b};
+    return vkGetBufferDeviceAddress(c->device, &ai);
+}
+
+static int make_buf(VkCtx *c, VkDeviceSize sz, VkBufferUsageFlags usage, VmaMemoryUsage musage,
+                    VmaAllocationCreateFlags flags, VkBuffer *b, VmaAllocation *a, void **mapped) {
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = sz, .usage = usage,
+                             .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
+    VmaAllocationCreateInfo ai = {.usage = musage, .flags = flags};
+    VmaAllocationInfo info = {0};
+    if (vmaCreateBuffer(c->vma, &bi, &ai, b, a, &info) != VK_SUCCESS) {
+        *b = VK_NULL_HANDLE;
+        return 0;
+    }
+    if (mapped) *mapped = info.pMappedData;
+    return 1;
+}
+
+static VkPipeline make_cs(VkCtx *c, VkPipelineLayout lay, const uint32_t *code, size_t bytes) {
+    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = bytes, .pCode = code};
+    VkShaderModule m = VK_NULL_HANDLE;
+    if (vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS) return VK_NULL_HANDLE;
+    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                      .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
+                                      .layout = lay};
+    VkPipeline p = VK_NULL_HANDLE;
+    VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &p);
+    vkDestroyShaderModule(c->device, m, NULL);
+    return r == VK_SUCCESS ? p : VK_NULL_HANDLE;
+}
+
+static void free_raw_img(VkCtx *c) {
+    if (H.raw_view) vkDestroyImageView(c->device, H.raw_view, NULL);
+    if (H.raw_img) vmaDestroyImage(c->vma, H.raw_img, H.raw_alloc);
+    H.raw_view = VK_NULL_HANDLE, H.raw_img = VK_NULL_HANDLE;
+    H.hw = H.hh = 0;
+}
+
+static int ensure_raw_img(VkCtx *c, uint32_t w, uint32_t h) {
+    uint32_t hw = (w + 1) / 2, hh = (h + 1) / 2;
+    if (H.raw_img && H.hw == hw && H.hh == hh) return 1;
+    vk_queue_lock();
+    vkDeviceWaitIdle(c->device);
+    vk_queue_unlock();
+    free_raw_img(c);
+    VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                            .format = VK_FORMAT_R16G16_SFLOAT, .extent = {hw, hh, 1}, .mipLevels = 1, .arrayLayers = 1,
+                            .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    if (vmaCreateImage(c->vma, &ii, &ai, &H.raw_img, &H.raw_alloc, NULL) != VK_SUCCESS) {
+        H.raw_img = VK_NULL_HANDLE;
+        return 0;
+    }
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = H.raw_img,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16_SFLOAT,
+                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (vkCreateImageView(c->device, &vi, NULL, &H.raw_view) != VK_SUCCESS) {
+        free_raw_img(c);
+        return 0;
+    }
+    H.hw = hw, H.hh = hh;
+    return 1;
+}
+
+static int init_hwrt(VkCtx *c) {
+    H.tried = 1;
+    if (!vk_hwrt_supported()) return 0;
+
+    H.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
+    H.cmd_bind_xfb = (PFN_vkCmdBindTransformFeedbackBuffersEXT)vkGetDeviceProcAddr(c->device, "vkCmdBindTransformFeedbackBuffersEXT");
+    H.cmd_begin_xfb = (PFN_vkCmdBeginTransformFeedbackEXT)vkGetDeviceProcAddr(c->device, "vkCmdBeginTransformFeedbackEXT");
+    H.cmd_end_xfb = (PFN_vkCmdEndTransformFeedbackEXT)vkGetDeviceProcAddr(c->device, "vkCmdEndTransformFeedbackEXT");
+    if (!H.push || !H.cmd_bind_xfb || !H.cmd_begin_xfb || !H.cmd_end_xfb) {
+        rt_log("vk_hwrt: missing XFB or push descriptor entry points");
+        return 0;
+    }
+
+    // 1. Allocate disjoint XFB capture buffer, valid-triangle stats buffer, host readback, RT vertex & tri_meta buffers
+    if (!make_buf(c, HWRT_XFB_BYTES,
+                  VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                  VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.xfb_buf, &H.xfb_alloc, NULL) ||
+        !make_buf(c, 48,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.stats_buf, &H.stats_alloc, NULL) ||
+        !make_buf(c, 48,
+                  VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+                  VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT,
+                  &H.readback_buf, &H.readback_alloc, &H.readback_ptr) ||
+        !make_buf(c, HWRT_RT_VERT_BYTES,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+                  VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.rt_vert_buf, &H.rt_vert_alloc, NULL) ||
+        !make_buf(c, HWRT_TRI_META_BYTES,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.tri_meta_buf, &H.tri_meta_alloc, NULL) ||
+        !make_buf(c, HWRT_RT_UV_BYTES,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.rt_uv_buf, &H.rt_uv_alloc, NULL)) {
+        rt_log("vk_hwrt: failed to allocate XFB/RT vertex buffers");
+        return 0;
+    }
+    if (H.readback_ptr) memset(H.readback_ptr, 0, 48);
+    H.rt_vert_addr = buf_bda(c, H.rt_vert_buf);
+
+    // Phase 10B: the bindless material heap must exist before the trace layout is created; without it the cutout has no
+    // texture to test and the pass is not built at all (rather than binding an empty set and failing validation).
+    if (!vk_rt_mat_init(c)) {
+        rt_log("vk_hwrt: bindless material heap unavailable; hardware RT disabled");
+        return 0;
+    }
+    // Phase 10C: motion vectors are optional; a GPU that cannot run this pass still gets the rest of the RT suite.
+    vk_rt_mv_init(c);
+
+    // 2. Initialize persistent world-space static BLAS cache & multi-instance TLAS (vk_rt_scene.c)
+    if (!vk_rt_scene_init(c)) {
+        rt_log("vk_hwrt: vk_rt_scene_init failed");
+        return 0;
+    }
+
+    // 3. Query dynamic live BLAS size and allocate BLAS + shared aligned scratch buffer
+    // Phase 10B: not OPAQUE. The trace shader confirms opaque triangles at once and alpha-tests the rest against the
+    // bindless material heap; VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR keeps the persistent static cells out of that path.
+    VkAccelerationStructureGeometryKHR blas_geom = {
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+        .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
+        .flags = 0,
+        .geometry.triangles = {
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+            .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
+            .vertexData.deviceAddress = H.rt_vert_addr,
+            .vertexStride = 12,
+            .maxVertex = HWRT_MAX_BLAS_TRIS * 3u - 1u,
+            .indexType = VK_INDEX_TYPE_NONE_KHR}};
+    VkAccelerationStructureBuildGeometryInfoKHR blas_bgi = {
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+        .type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+        .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR,
+        .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+        .geometryCount = 1,
+        .pGeometries = &blas_geom};
+    uint32_t max_blas_prim = HWRT_MAX_BLAS_TRIS;
+    VkAccelerationStructureBuildSizesInfoKHR blas_sz = {
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+    c->vkGetAccelerationStructureBuildSizesKHR(c->device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                                               &blas_bgi, &max_blas_prim, &blas_sz);
+
+    uint64_t align = c->rt_scratch_align ? (uint64_t)c->rt_scratch_align : 256ull;
+    VkDeviceSize rs_scratch = vk_rt_scene_min_scratch();
+    VkDeviceSize scratch_need = blas_sz.buildScratchSize > rs_scratch ? blas_sz.buildScratchSize : rs_scratch;
+    if (scratch_need < 4096) scratch_need = 4096;
+
+    if (!make_buf(c, blas_sz.accelerationStructureSize,
+                  VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.blas_buf, &H.blas_alloc, NULL) ||
+        !make_buf(c, scratch_need + align,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                  VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.scratch_buf, &H.scratch_alloc, NULL)) {
+        rt_log("vk_hwrt: failed to allocate BLAS/scratch buffers");
+        return 0;
+    }
+
+    VkAccelerationStructureCreateInfoKHR asci = {
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
+        .buffer = H.blas_buf, .offset = 0, .size = blas_sz.accelerationStructureSize,
+        .type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR};
+    if (c->vkCreateAccelerationStructureKHR(c->device, &asci, NULL, &H.blas) != VK_SUCCESS) {
+        rt_log("vk_hwrt: vkCreateAccelerationStructureKHR(BLAS) failed");
+        return 0;
+    }
+
+    VkAccelerationStructureDeviceAddressInfoKHR asdai = {
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
+        .accelerationStructure = H.blas};
+    H.blas_addr = c->vkGetAccelerationStructureDeviceAddressKHR(c->device, &asdai);
+    H.scratch_addr = (buf_bda(c, H.scratch_buf) + align - 1ull) & ~(align - 1ull);
+
+    // 4. Descriptor set layouts, pipeline layouts, samplers, and compute pipelines
+    VkDescriptorSetLayoutBinding b_comp[6] = {
+        {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+    VkDescriptorSetLayoutBinding b_tr0[5] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+    VkDescriptorSetLayoutBinding b_den[6] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+
+    VkDescriptorSetLayoutCreateInfo d_comp = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                              .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                              .bindingCount = 6, .pBindings = b_comp};
+    VkDescriptorSetLayoutCreateInfo d_tr0 = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                             .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                             .bindingCount = 5, .pBindings = b_tr0};
+    VkDescriptorSetLayoutCreateInfo d_den = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                             .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                             .bindingCount = 6, .pBindings = b_den};
+
+    VkSamplerCreateInfo sl = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+                              .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
+                              .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+                              .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                              .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                              .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
+    VkSamplerCreateInfo sn = sl;
+    sn.magFilter = sn.minFilter = VK_FILTER_NEAREST;
+
+    if (vkCreateDescriptorSetLayout(c->device, &d_comp, NULL, &H.dsl_comp) != VK_SUCCESS ||
+        vkCreateDescriptorSetLayout(c->device, &d_tr0, NULL, &H.dsl_trace0) != VK_SUCCESS ||
+        vkCreateDescriptorSetLayout(c->device, &d_den, NULL, &H.dsl_den) != VK_SUCCESS ||
+        vkCreateSampler(c->device, &sl, NULL, &H.lin_samp) != VK_SUCCESS ||
+        vkCreateSampler(c->device, &sn, NULL, &H.near_samp) != VK_SUCCESS) {
+        rt_log("vk_hwrt: descriptor/sampler init failed");
+        return 0;
+    }
+
+    VkPushConstantRange pr_comp = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 80};
+    VkPushConstantRange pr_tr   = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 128};
+    VkPushConstantRange pr_den  = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 48};
+    VkDescriptorSetLayout tr_sets[3] = {H.dsl_trace0, vk_rt_scene_tlas_dsl(), vk_rt_mat_dsl()};
+    VkPipelineLayoutCreateInfo lc = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
+                                     .pSetLayouts = &H.dsl_comp, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr_comp};
+    VkPipelineLayoutCreateInfo lt = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 3,
+                                     .pSetLayouts = tr_sets, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr_tr};
+    VkPipelineLayoutCreateInfo ld = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
+                                     .pSetLayouts = &H.dsl_den, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr_den};
+    if (vkCreatePipelineLayout(c->device, &lc, NULL, &H.l_comp) != VK_SUCCESS ||
+        vkCreatePipelineLayout(c->device, &lt, NULL, &H.l_trace) != VK_SUCCESS ||
+        vkCreatePipelineLayout(c->device, &ld, NULL, &H.l_den) != VK_SUCCESS) {
+        rt_log("vk_hwrt: pipeline layout init failed");
+        return 0;
+    }
+
+    H.p_comp  = make_cs(c, H.l_comp,  hwrt_compact_spv, sizeof hwrt_compact_spv);
+    H.p_trace = make_cs(c, H.l_trace, hwrt_trace_spv,   sizeof hwrt_trace_spv);
+    H.p_den   = make_cs(c, H.l_den,   hwrt_denoise_spv, sizeof hwrt_denoise_spv);
+    if (!H.p_comp || !H.p_trace || !H.p_den) {
+        rt_log("vk_hwrt: compute pipeline creation failed (comp=%p trace=%p den=%p)",
+               (void *)H.p_comp, (void *)H.p_trace, (void *)H.p_den);
+        return 0;
+    }
+
+    rt_log("vk_hwrt: initialized live BLAS (%.1f MiB) + scratch (%.1f MiB) + XFB (%.1f MiB) + UV/normal (%.1f MiB) + world static cache",
+           blas_sz.accelerationStructureSize / 1048576.0,
+           (scratch_need + align) / 1048576.0, HWRT_XFB_BYTES / 1048576.0, HWRT_RT_UV_BYTES / 1048576.0);
+    return H.ok = 1;
+}
+
+static void mem_barrier(VkCommandBuffer cb, VkPipelineStageFlags2 ss, VkAccessFlags2 sa,
+                        VkPipelineStageFlags2 ds, VkAccessFlags2 da) {
+    VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+                           .srcStageMask = ss, .srcAccessMask = sa,
+                           .dstStageMask = ds, .dstAccessMask = da};
+    VkDependencyInfo d = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
+    vkCmdPipelineBarrier2(cb, &d);
+}
+
+static void img_barrier(VkCommandBuffer cb, VkImage img, VkImageLayout old_l, VkImageLayout new_l,
+                        VkPipelineStageFlags2 ss, VkAccessFlags2 sa, VkPipelineStageFlags2 ds, VkAccessFlags2 da) {
+    VkImageMemoryBarrier2 b = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                               .srcStageMask = ss, .srcAccessMask = sa,
+                               .dstStageMask = ds, .dstAccessMask = da,
+                               .oldLayout = old_l, .newLayout = new_l,
+                               .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                               .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                               .image = img,
+                               .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    VkDependencyInfo d = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b};
+    vkCmdPipelineBarrier2(cb, &d);
+}
+
+static uint64_t tri_upper_bound(int prim, uint32_t count, uint32_t inst) {
+    if (!inst) inst = 1;
+    switch (prim) {
+    case NVN_DRAW_PRIMITIVE_TRIANGLES:
+        return (uint64_t)(count / 3u) * inst;
+    case NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP:
+    case NVN_DRAW_PRIMITIVE_TRIANGLE_FAN:
+    case NVN_DRAW_PRIMITIVE_QUAD_STRIP:
+    case NVN_DRAW_PRIMITIVE_POLYGON:
+        return count >= 3u ? (uint64_t)(count - 2u) * inst : 0ull;
+    case NVN_DRAW_PRIMITIVE_QUADS:
+        return (uint64_t)(count / 4u) * 2ull * inst;
+    default:
+        return 0ull;
+    }
+}
+
+void vk_hwrt_frame_reset(void) {
+    H.frame_started = 0;
+}
+
+int vk_hwrt_pass_prepare(VkExec *ex) {
+    if (!vk_hwrt_xfb_enabled() || !ex || ex->chunked) return 0;
+    if (vk_scene_classify_pass(ex) != SCENE_PASS_GBUF) return 0;
+    VkCtx *c = vk_ctx();
+    if (!c) return 0;
+    if (!H.tried) {
+        plat_mutex_lock(&H.lock);
+        if (!H.tried) init_hwrt(c);
+        plat_mutex_unlock(&H.lock);
+    }
+    if (!H.ok) return 0;
+    if (!H.frame_started) {
+        // First G-buffer pass of the frame (outside render pass): zero XFB capture buffer & stats
+        VkProfSpan p_clr = vk_prof_begin(ex->cb, PROF_RT_XFB_CLEAR);
+        mem_barrier(ex->cb,
+                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                    VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdFillBuffer(ex->cb, H.xfb_buf, 0, HWRT_XFB_BYTES, 0);
+        vkCmdFillBuffer(ex->cb, H.stats_buf, 0, 48, 0);
+        mem_barrier(ex->cb,
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_TRANSFORM_FEEDBACK_BIT_EXT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_TRANSFORM_FEEDBACK_WRITE_BIT_EXT |
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        vk_prof_end(ex->cb, &p_clr, 0);
+        ex->recorded += 4;
+        H.xfb_cursor = 0;
+        H.frame_draws = 0;
+        H.frame_started = 1;
+        vk_rt_scene_frame_begin();
+    }
+    return 1;
+}
+
+void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t vs_ubo_mask,
+                        const VkRtPipeInfo *rt, VkImageView alpha_view, int alpha_state) {
+    if (!ex || !ex->hwrt_pass_cap || !H.ok) return;
+    uint64_t tris = tri_upper_bound(prim, count, instances);
+    if (!tris) return;
+    // Cap any single giant instanced draw slice so one foliage batch never exhausts the whole frame budget
+    if (tris > 131072ull) tris = 131072ull;
+    uint32_t stride = rt && rt->stride ? rt->stride : 16u;
+    if (stride < 16u || stride > HWRT_XFB_STRIDE_MAX) stride = 16u;
+    uint32_t uv_off = stride > 16u ? 16u : 0xffffffffu;
+    VkDeviceSize rem = HWRT_XFB_BYTES > H.xfb_cursor ? ((HWRT_XFB_BYTES - H.xfb_cursor) / stride) * stride : 0;
+    if (rem < stride) return;
+    VkDeviceSize bytes = (VkDeviceSize)tris * stride;
+    if (bytes > rem) bytes = rem;
+    VkDeviceSize off = H.xfb_cursor;
+    uint32_t ntris = (uint32_t)(bytes / stride / 3u);
+    if (!ntris) return;
+    bytes = (VkDeviceSize)ntris * 3ull * stride;
+    // Classify static world vs skinned dynamic geometry:
+    // ex->ubo[0][2] (c5) is sticky across NVDA draws, so require the active VS to actually declare bank c5 (bit 5)
+    // AND bind >= 2 bone matrices (>= 0x60 bytes; single-bone rigid shapes bind 0x30/0x40 bytes).
+    int reads_c5 = (vs_ubo_mask & (1u << 5)) != 0;
+    int is_skinned = reads_c5 && (ex->ubo[0][2].addr != 0 && ex->ubo[0][2].size >= 0x60);
+    // The draw alpha-tests when the game's NVN colour state says so (the authoritative per-draw state) or when the
+    // fragment stage carries a discard instruction. Either signal marks the geometry; the scan alone also supplies the
+    // texture the cutout samples.
+    int alpha = (rt && rt->alpha) || alpha_state;
+    uint32_t flags = is_skinned ? RT_DRAW_CHAR : RT_DRAW_STATIC;
+    if (alpha) flags |= RT_DRAW_ALPHA;
+    H.draws_seen++;
+    if (alpha_state) H.draws_alpha_state++;
+    if (rt && rt->alpha) H.draws_scan_kill++;
+    if (alpha) H.draws_flagged++;
+    if (rt && rt->has_tex) H.draws_alpha_tex++;
+
+    // Phase 10B: one RtDrawMeta record per draw, indexed by the material id the compactor stores in the triangle
+    // metadata. Only a draw whose material texture could be registered gets a slot; every other draw stays solid.
+    if (vk_rt_mat_meta_ptr(H.frame_idx & 3u)) {
+        RtDrawMeta *m = (RtDrawMeta *)vk_rt_mat_meta_ptr(H.frame_idx & 3u) + (H.frame_draws & (RT_MAT_META_MAX - 1u));
+        m->tex_slot = 0xFFFFFFFFu;
+        m->flags = 0;
+        m->alpha_cut = 0.5f;
+        m->pad = 0;
+        if (rt && alpha && rt->has_tex) {
+            H.draws_alpha_view++;
+            if (alpha_view) {
+                int slot = vk_rt_mat_slot(alpha_view);
+                if (slot >= 0) {
+                    HwrtSnap sn = read_snap();
+                    m->tex_slot = (uint32_t)slot;
+                    m->flags = (uint32_t)(sn.alpha_test ? RT_MAT_META_ALPHA : 0u);
+                    m->alpha_cut = sn.alpha_cut;
+                    H.draws_alpha_slot++;
+                }
+            }
+        }
+    }
+    vk_rt_scene_record_draw((uint32_t)(off / stride), (uint32_t)((off + bytes) / stride), flags, H.frame_draws, stride,
+                            uv_off);
+    if (rec_owns(ex->cb)) rec_drain();
+    H.cmd_bind_xfb(ex->cb, 0, 1, &H.xfb_buf, &off, &bytes);
+    H.cmd_begin_xfb(ex->cb, 0, 0, NULL, NULL);
+    ex->hwrt_xfb_active = 1;
+    H.xfb_cursor += bytes;
+    H.frame_draws++;
+    ex->recorded += 2;
+}
+
+void vk_hwrt_draw_end(VkExec *ex) {
+    if (!ex || !ex->hwrt_xfb_active || !H.ok) return;
+    if (rec_owns(ex->cb)) rec_drain();
+    H.cmd_end_xfb(ex->cb, 0, 0, NULL, NULL);
+    ex->hwrt_xfb_active = 0;
+    ex->recorded++;
+}
+
+void vk_hwrt_pass_end(VkExec *ex) {
+    if (!ex) return;
+    vk_hwrt_draw_end(ex);
+    ex->hwrt_pass_cap = 0;
+}
+
+void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
+    if (!vk_hwrt_xfb_enabled() || !j || !j->scene.img || !j->depth.img) return;
+    HwrtSnap s = read_snap();
+    if (!s.mode || (s.strength <= 0.0f && s.debug == 0)) {
+        H.frame_started = 0;
+        return;
+    }
+    VkCtx *c = vk_ctx();
+    if (!c) return;
+    if (!H.tried) {
+        plat_mutex_lock(&H.lock);
+        if (!H.tried) init_hwrt(c);
+        plat_mutex_unlock(&H.lock);
+    }
+    if (!H.ok || !H.frame_started) return;
+    H.frame_started = 0;
+
+    uint32_t raw_tris = (uint32_t)(H.xfb_cursor / 48ull);
+    if (raw_tris > HWRT_MAX_XFB_TRIS) raw_tris = HWRT_MAX_XFB_TRIS;
+    if (!raw_tris) return;
+    uint32_t build_tris = raw_tris > HWRT_MAX_BLAS_TRIS ? HWRT_MAX_BLAS_TRIS : raw_tris;
+
+    uint32_t W = j->scene.width, Hh = j->scene.height;
+    if (!ensure_raw_img(c, W, Hh)) return;
+
+    VkImageView scene_view = vk_exec_target_view(j->scene.img, j->scene.format, VK_IMAGE_VIEW_TYPE_2D,
+                                                 VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
+    VkImageView depth_view = vk_exec_target_view(j->depth.img, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
+                                                 VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
+    if (!scene_view || !depth_view) return;
+    VkImageView sun_view = j->sun.img ? vk_exec_target_view(j->sun.img, j->sun.format, VK_IMAGE_VIEW_TYPE_2D,
+                                                            VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0) : VK_NULL_HANDLE;
+    VkImageView alb_view = j->albedo.img ? vk_exec_target_view(j->albedo.img, j->albedo.format, VK_IMAGE_VIEW_TYPE_2D,
+                                                               VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0) : VK_NULL_HANDLE;
+    // Phase 10C: this frame's full-res camera motion vectors, independent of any upscaler.
+    vk_rt_mv_run(ex, depth_view, W, Hh);
+    VkImageView mv_view = vk_rt_mv_view();
+
+    const VkSceneCam *cam = vk_scene_camera();
+    if (!cam || !cam->valid) return;
+
+    uint32_t prev_stats[12] = {0};
+    if (H.readback_ptr) {
+        vmaInvalidateAllocation(c->vma, H.readback_alloc, 0, 48);
+        memcpy(prev_stats, H.readback_ptr, 48);
+    }
+
+    VkCommandBuffer cb = ex->cb;
+    const VkPipelineStageFlags2 CS = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    const VkPipelineStageFlags2 ASB = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+
+    // 1. Pass 1: Compact & unproject XFB clip-space triangles into camera-centered world space + per-tri metadata
+    VkBuffer sl_buf = VK_NULL_HANDLE;
+    VkDeviceSize sl_off = 0, sl_sz = 0;
+    uint32_t n_slices = 0;
+    vk_rt_scene_upload_slices(c, &sl_buf, &sl_off, &sl_sz, &n_slices);
+
+    VkProfSpan p_comp = vk_prof_begin(cb, PROF_RT_COMPACT);
+    mem_barrier(cb,
+                VK_PIPELINE_STAGE_2_TRANSFORM_FEEDBACK_BIT_EXT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                VK_ACCESS_2_TRANSFORM_FEEDBACK_WRITE_BIT_EXT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                CS,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_comp);
+    VkDescriptorBufferInfo bi_comp[6] = {
+        {H.xfb_buf, 0, HWRT_XFB_BYTES},
+        {H.stats_buf, 0, 32},
+        {H.rt_vert_buf, 0, (VkDeviceSize)build_tris * 36ull},
+        {sl_buf, sl_off, sl_sz},
+        {H.tri_meta_buf, 0, (VkDeviceSize)build_tris * 4ull},
+        {H.rt_uv_buf, 0, (VkDeviceSize)build_tris * 48ull}};
+    VkWriteDescriptorSet w_comp[6];
+    for (int i = 0; i < 6; i++)
+        w_comp[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                           .dstBinding = (uint32_t)i, .descriptorCount = 1,
+                                           .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                           .pBufferInfo = &bi_comp[i]};
+    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_comp, 0, 6, w_comp);
+    float comp_pc[20] = {
+        j->pc[0], j->pc[1], j->pc[2], (float)raw_tris,
+        (float)build_tris, 180.0f, 160.0f, (float)n_slices,
+        cam->view[0], cam->view[1], cam->view[2],  cam->view[3],
+        cam->view[4], cam->view[5], cam->view[6],  cam->view[7],
+        cam->view[8], cam->view[9], cam->view[10], cam->view[11]};
+    vkCmdPushConstants(cb, H.l_comp, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof comp_pc, comp_pc);
+    vkCmdDispatch(cb, (build_tris + 127u) / 128u, 1, 1);
+    vk_prof_end(cb, &p_comp, H.frame_draws);
+
+    // 2. Copy valid/static/dynamic triangle telemetry + build live dynamic BLAS
+    mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                ASB | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+                VK_ACCESS_2_TRANSFER_READ_BIT);
+    VkProfSpan p_blas = vk_prof_begin(cb, PROF_RT_BLAS);
+    if (rec_owns(cb)) rec_drain();
+
+    // Phase 10B: not OPAQUE — this is the per-frame build, not only the size query above. The trace shader confirms
+    // opaque triangles at once and alpha-tests the rest against the bindless material heap.
+    VkAccelerationStructureGeometryKHR blas_geom = {
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+        .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
+        .flags = 0,
+        .geometry.triangles = {
+            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+            .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
+            .vertexData.deviceAddress = H.rt_vert_addr,
+            .vertexStride = 12,
+            .maxVertex = build_tris * 3u - 1u,
+            .indexType = VK_INDEX_TYPE_NONE_KHR}};
+    VkAccelerationStructureBuildGeometryInfoKHR blas_bgi = {
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+        .type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+        .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR,
+        .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+        .dstAccelerationStructure = H.blas,
+        .geometryCount = 1,
+        .pGeometries = &blas_geom,
+        .scratchData.deviceAddress = H.scratch_addr};
+    VkAccelerationStructureBuildRangeInfoKHR blas_rng = {.primitiveCount = build_tris};
+    const VkAccelerationStructureBuildRangeInfoKHR *p_blas_rng = &blas_rng;
+    c->vkCmdBuildAccelerationStructuresKHR(cb, 1, &blas_bgi, &p_blas_rng);
+    vk_prof_end(cb, &p_blas, build_tris);
+
+    // 3. Update persistent world-space static cell cache (<=1 cell/frame) + build multi-instance world TLAS
+    uint32_t active_cells = 0, baked_cells = 0;
+    vk_rt_scene_update_and_build(cb, cam, H.rt_vert_buf, H.tri_meta_buf, build_tris,
+                                 H.blas_addr, H.scratch_addr, s.static_cache,
+                                 &active_cells, &baked_cells);
+
+    if (!H.logged_init || (!H.logged_world && prev_stats[0] > 40000u) ||
+        (!H.logged_cells && active_cells >= 2u && prev_stats[1] > 10000u) ||
+        (s.debug >= 8 && (H.frame_idx % 120u) == 60u)) {
+        if (prev_stats[0] > 40000u) H.logged_world = 1;
+        if (active_cells >= 2u && prev_stats[1] > 10000u) H.logged_cells = 1;
+        H.logged_init = 1;
+        rt_log("vk_hwrt: Hardware RT active (%ux%u, mode=%d, str=%d%%, soft=%d%%, draws=%u, xfb=%u, blas=%u, "
+               "valid=%u [stat=%u dyn=%u alpha=%u], alpha %s cut=%d%%, cand=%u tested=%u cut=%u, cells=%u/%u)",
+               W, Hh, s.mode, (int)(s.strength * 100.0f + 0.5f), (int)(s.softness * 100.0f + 0.5f),
+               H.frame_draws, raw_tris, build_tris, prev_stats[0], prev_stats[1], prev_stats[2], prev_stats[3],
+               s.alpha_test ? "on" : "off", (int)(s.alpha_cut * 100.0f + 0.5f),
+               prev_stats[4], prev_stats[5], prev_stats[6], active_cells, baked_cells);
+        {
+            uint64_t scanned = 0, kill = 0, cuttable = 0;
+            vk_rt_shader_stats(&scanned, &kill, &cuttable);
+            rt_log("vk_hwrt: alpha signals: stages scanned=%llu kill=%llu cuttable=%llu; draws seen=%llu "
+                   "alpha-state=%llu scan-kill=%llu has-tex=%llu view=%llu slot=%llu; alpha tris=%u "
+                   "(cand=%u tested=%u cut=%u meta=%u slot=%u noslot=%u)",
+                   (unsigned long long)scanned, (unsigned long long)kill, (unsigned long long)cuttable,
+                   (unsigned long long)H.draws_seen, (unsigned long long)H.draws_alpha_state,
+                   (unsigned long long)H.draws_scan_kill, (unsigned long long)H.draws_alpha_tex,
+                   (unsigned long long)H.draws_alpha_view, (unsigned long long)H.draws_alpha_slot, prev_stats[3],
+                   prev_stats[4], prev_stats[5], prev_stats[6], prev_stats[8], prev_stats[9], prev_stats[10]);
+            if (H.draws_flagged && prev_stats[3] == 0 && prev_stats[4] == 0 && (H.frame_idx % 600u) == 0u)
+                rt_log("vk_hwrt: WARNING %llu draws are alpha-tested but no alpha triangle reached the BLAS: the "
+                       "G-buffer pass did not capture them, or the geometry is in another pass",
+                       (unsigned long long)H.draws_flagged);
+        }
+    }
+
+    // 4. Pass 2: Hardware rayQueryEXT trace in camera-centered world space against multi-instance TLAS
+    mem_barrier(cb, ASB, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                CS, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+    img_barrier(cb, H.raw_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+
+    VkProfSpan p_tr = vk_prof_begin(cb, PROF_RT_SHADOW_AO);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_trace);
+    VkDescriptorSet tr_sets2[2] = {vk_rt_scene_tlas_set(), vk_rt_mat_set()};
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_trace, 1, 2, tr_sets2, 0, NULL);
+    vk_rt_mat_meta_flush(H.frame_idx & 3u);
+    vk_rt_mat_dummy_prime(cb);
+    VkDescriptorImageInfo ii_tr[2] = {
+        {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
+        {VK_NULL_HANDLE, H.raw_view, VK_IMAGE_LAYOUT_GENERAL}};
+    VkDescriptorBufferInfo bi_tr[3] = {
+        {H.rt_uv_buf, 0, (VkDeviceSize)build_tris * 48ull},
+        {H.tri_meta_buf, 0, (VkDeviceSize)build_tris * 4ull},
+        {H.stats_buf, 0, 32}};
+    VkWriteDescriptorSet w_tr[5] = {
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_tr[0]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii_tr[1]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_tr[0]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_tr[1]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_tr[2]}};
+    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_trace, 0, 5, w_tr);
+    float cone_tan = 0.006f + s.softness * 0.052f;
+    float tr_pc[32] = {
+        j->pc[0], j->pc[1], j->pc[2], (float)s.mode,
+        cam->sun_world[0], cam->sun_world[1], cam->sun_world[2], cone_tan,
+        (float)H.hw, (float)H.hh, (float)W, (float)Hh,
+        2.2f, 120.0f, (float)(H.frame_idx & 63u), (float)s.debug,
+        cam->view[0], cam->view[1], cam->view[2],  cam->view[3],
+        cam->view[4], cam->view[5], cam->view[6],  cam->view[7],
+        cam->view[8], cam->view[9], cam->view[10], cam->view[11],
+        s.alpha_cut, s.alpha_test ? 1.0f : 0.0f, 0.0f, (float)((H.frame_idx & 3u) * RT_MAT_META_MAX)};
+    H.frame_idx++;
+    vkCmdPushConstants(cb, H.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tr_pc, tr_pc);
+    vkCmdDispatch(cb, (H.hw + 7u) / 8u, (H.hh + 7u) / 8u, 1);
+    vk_prof_end(cb, &p_tr, 1);
+    {
+        // After the dispatch, so the next frame reads this frame's candidates/cutout counters: the G-buffer fill of the
+        // next frame would otherwise wipe them before the copy could see them.
+        mem_barrier(cb, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        VkBufferCopy bc_tr = {0, 0, 48};
+        vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc_tr);
+    }
+
+    // 4. Pass 3: Joint-bilateral 5x5 denoise & HDR scene composite
+    img_barrier(cb, H.raw_img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+
+    VkProfSpan p_den = vk_prof_begin(cb, PROF_RT_DENOISE);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_den);
+    VkDescriptorImageInfo ii_den[6] = {
+        {H.near_samp, H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
+        {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
+        {H.lin_samp, sun_view ? sun_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
+        {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
+        {VK_NULL_HANDLE, scene_view, VK_IMAGE_LAYOUT_GENERAL},
+        {H.near_samp, mv_view ? mv_view : depth_view, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet w_den[6] = {
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[0]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[1]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[2]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[3]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii_den[4]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[5]}};
+    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_den, 0, 6, w_den);
+    float den_pc[12] = {
+        (float)W, (float)Hh, (float)H.hw, (float)H.hh,
+        (float)s.mode, s.strength, j->pc[2], (float)s.debug,
+        sun_view ? 1.0f : 0.0f, alb_view ? 1.0f : 0.0f, 0.0f, 0.0f};
+    vkCmdPushConstants(cb, H.l_den, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof den_pc, den_pc);
+    vkCmdDispatch(cb, (W + 7u) / 8u, (Hh + 7u) / 8u, 1);
+    vk_prof_end(cb, &p_den, 1);
+
+    img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    ex->recorded += 24;
+}
+
+void vk_hwrt_alpha_stats(uint64_t *draws, uint64_t *alpha_state, uint64_t *scan_kill, uint64_t *flagged) {
+    if (draws) *draws = H.draws_seen;
+    if (alpha_state) *alpha_state = H.draws_alpha_state;
+    if (scan_kill) *scan_kill = H.draws_scan_kill;
+    if (flagged) *flagged = H.draws_flagged;
+}
+
+void vk_hwrt_release(void) {
+    VkCtx *c = vk_ctx();
+    if (!c || !H.tried) return;
+    free_raw_img(c);
+    if (H.p_comp) vkDestroyPipeline(c->device, H.p_comp, NULL);
+    if (H.p_trace) vkDestroyPipeline(c->device, H.p_trace, NULL);
+    if (H.p_den) vkDestroyPipeline(c->device, H.p_den, NULL);
+    if (H.l_comp) vkDestroyPipelineLayout(c->device, H.l_comp, NULL);
+    if (H.l_trace) vkDestroyPipelineLayout(c->device, H.l_trace, NULL);
+    if (H.l_den) vkDestroyPipelineLayout(c->device, H.l_den, NULL);
+    if (H.dsl_comp) vkDestroyDescriptorSetLayout(c->device, H.dsl_comp, NULL);
+    if (H.dsl_trace0) vkDestroyDescriptorSetLayout(c->device, H.dsl_trace0, NULL);
+    if (H.dsl_den) vkDestroyDescriptorSetLayout(c->device, H.dsl_den, NULL);
+    if (H.lin_samp) vkDestroySampler(c->device, H.lin_samp, NULL);
+    if (H.near_samp) vkDestroySampler(c->device, H.near_samp, NULL);
+    if (H.blas && c->vkDestroyAccelerationStructureKHR) c->vkDestroyAccelerationStructureKHR(c->device, H.blas, NULL);
+    if (H.scratch_buf) vmaDestroyBuffer(c->vma, H.scratch_buf, H.scratch_alloc);
+    if (H.blas_buf) vmaDestroyBuffer(c->vma, H.blas_buf, H.blas_alloc);
+    if (H.rt_uv_buf) vmaDestroyBuffer(c->vma, H.rt_uv_buf, H.rt_uv_alloc);
+    if (H.tri_meta_buf) vmaDestroyBuffer(c->vma, H.tri_meta_buf, H.tri_meta_alloc);
+    if (H.rt_vert_buf) vmaDestroyBuffer(c->vma, H.rt_vert_buf, H.rt_vert_alloc);
+    if (H.readback_buf) vmaDestroyBuffer(c->vma, H.readback_buf, H.readback_alloc);
+    if (H.stats_buf) vmaDestroyBuffer(c->vma, H.stats_buf, H.stats_alloc);
+    if (H.xfb_buf) vmaDestroyBuffer(c->vma, H.xfb_buf, H.xfb_alloc);
+    vk_rt_scene_release(c);
+    vk_rt_mat_release(c);
+    vk_rt_mv_release(c);
+    memset(&H, 0, sizeof H);
+    H.lock = (PlatMutex)PLAT_MUTEX_INIT;
+}
