@@ -131,6 +131,21 @@ run: 472 unique fragment stages scanned, 131 carry a discard instruction, **114 
 The in-frame cutout-vs-solid image differs in **189 439 pixels (2.28 % of the frame), 170 297 of them brighter with the
 cutout** (sunlight through transparent texels that the solid term blocks).
 
+### Shared motion vectors (Phase 10C, started)
+
+The upscalers' motion-vector pass only runs when DLSS, FSR or DLAA is armed. SVGF and RT reflections need the same
+vectors in every configuration, so k_rt_mv.c runs its own full-resolution RG16F camera pass whenever hardware RT
+does: shaders/rt_mv.comp reconstructs each pixel's world position from the G-buffer's linear depth through this
+frame's camera view-projection and projects it through last frame's (VkSceneCam.vp/prev_vp), writing last frame's
+window position minus this frame's in render pixels, with no jitter — the same convention as dlaa_mv.comp but with no
+upscaler dependency. 
+t_mv = 0 turns it off; hwrt_debug = 10 draws the vectors (red/green scaled, blue = length).
+
+Measured in one fixed pose with a rotating camera (@18500 RSTICK 18000 0 5000 in the input script) against the same
+pose without input: static R mean 191.5 / sd 20.7 (uniform, zero vectors), rotating R mean 111.5 / sd 98.0 (a structured
+flow field; sky pixels stay zero because depth >= 0.999 is excluded), 4896 frames, **0 validation errors**. SVGF and RT
+reflections are the consumers still to be built on this image.
+
 **Two signals, and which one is authoritative.** NVN's colour state carries an alpha-test function and the Ryujinx
 support buffer has an `alpha_test` byte at offset 0, so both were expected to say which draws alpha-test. In this build
 they do not: `support_fill()` never writes the support buffer's `alpha_test`, and `color.alpha_func` is
@@ -195,7 +210,7 @@ the HeapDef, so the range itself is the only lever there is.
 | AO | `gtao_quality` `gtao_strength` `gtao_radius` `gtao_debug` |
 | AA / downscale | `smaa` `downscaler` `sharpness` |
 | Screen-space RT | `ssr_quality` `ssr_strength` `ssgi_quality` `ssgi_bounce` `ssrt_debug` |
-| Hardware RT | `hwrt` `hwrt_strength` `hwrt_softness` `hwrt_debug` `rt_static_cache` `rt_alpha_test` `rt_alpha_cut` |
+| Hardware RT | `hwrt` `hwrt_strength` `hwrt_softness` `hwrt_debug` `rt_static_cache` `rt_alpha_test` `rt_alpha_cut` `rt_mv` |
 | Hardware MSAA | `msaa` `msaa_shading` `msaa_debug` |
 | Profiler | `perf_overlay` `profiler_view` |
 

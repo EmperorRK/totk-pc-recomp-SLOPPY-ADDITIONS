@@ -20,6 +20,7 @@
 #include "vk_prof.h"
 #include "vk_rec.h"
 #include "vk_rt_mat.h"
+#include "vk_rt_mv.h"
 #include "vk_rt_scene.h"
 #include "vk_scene.h"
 
@@ -104,7 +105,7 @@ static HwrtSnap read_snap(void) {
             s->softness = clampf((float)cfg_double("TOTK_HWRT_SOFTNESS"), 0.0f, 100.0f) / 100.0f;
             s->static_cache = cfg_bool("TOTK_RT_STATIC_CACHE");
             int dbg = (int)cfg_double("TOTK_HWRT_DEBUG");
-            s->debug = dbg < 0 ? 0 : dbg > 9 ? 9 : dbg;
+            s->debug = dbg < 0 ? 0 : dbg > 10 ? 10 : dbg;
             const char *av = cfg_value("TOTK_RT_ALPHA_TEST");
             s->alpha_test = av && *av ? (atoi(av) != 0) : 1;
             s->alpha_cut = clampf((float)cfg_double("TOTK_RT_ALPHA_CUT"), 0.0f, 100.0f) / 100.0f;
@@ -276,6 +277,8 @@ static int init_hwrt(VkCtx *c) {
         rt_log("vk_hwrt: bindless material heap unavailable; hardware RT disabled");
         return 0;
     }
+    // Phase 10C: motion vectors are optional; a GPU that cannot run this pass still gets the rest of the RT suite.
+    vk_rt_mv_init(c);
 
     // 2. Initialize persistent world-space static BLAS cache & multi-instance TLAS (vk_rt_scene.c)
     if (!vk_rt_scene_init(c)) {
@@ -354,12 +357,13 @@ static int init_hwrt(VkCtx *c) {
         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
-    VkDescriptorSetLayoutBinding b_den[5] = {
+    VkDescriptorSetLayoutBinding b_den[6] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
-        {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+        {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
 
     VkDescriptorSetLayoutCreateInfo d_comp = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                               .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
@@ -369,7 +373,7 @@ static int init_hwrt(VkCtx *c) {
                                              .bindingCount = 5, .pBindings = b_tr0};
     VkDescriptorSetLayoutCreateInfo d_den = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                              .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                             .bindingCount = 5, .pBindings = b_den};
+                                             .bindingCount = 6, .pBindings = b_den};
 
     VkSamplerCreateInfo sl = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
                               .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
@@ -618,6 +622,9 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
                                                             VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0) : VK_NULL_HANDLE;
     VkImageView alb_view = j->albedo.img ? vk_exec_target_view(j->albedo.img, j->albedo.format, VK_IMAGE_VIEW_TYPE_2D,
                                                                VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0) : VK_NULL_HANDLE;
+    // Phase 10C: this frame's full-res camera motion vectors, independent of any upscaler.
+    vk_rt_mv_run(ex, depth_view, W, Hh);
+    VkImageView mv_view = vk_rt_mv_view();
 
     const VkSceneCam *cam = vk_scene_camera();
     if (!cam || !cam->valid) return;
@@ -801,13 +808,14 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
 
     VkProfSpan p_den = vk_prof_begin(cb, PROF_RT_DENOISE);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_den);
-    VkDescriptorImageInfo ii_den[5] = {
+    VkDescriptorImageInfo ii_den[6] = {
         {H.near_samp, H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.lin_samp, sun_view ? sun_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
-        {VK_NULL_HANDLE, scene_view, VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet w_den[5] = {
+        {VK_NULL_HANDLE, scene_view, VK_IMAGE_LAYOUT_GENERAL},
+        {H.near_samp, mv_view ? mv_view : depth_view, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet w_den[6] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[0]},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -817,8 +825,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[3]},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii_den[4]}};
-    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_den, 0, 5, w_den);
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &ii_den[4]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[5]}};
+    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_den, 0, 6, w_den);
     float den_pc[12] = {
         (float)W, (float)Hh, (float)H.hw, (float)H.hh,
         (float)s.mode, s.strength, j->pc[2], (float)s.debug,
@@ -867,6 +877,7 @@ void vk_hwrt_release(void) {
     if (H.xfb_buf) vmaDestroyBuffer(c->vma, H.xfb_buf, H.xfb_alloc);
     vk_rt_scene_release(c);
     vk_rt_mat_release(c);
+    vk_rt_mv_release(c);
     memset(&H, 0, sizeof H);
     H.lock = (PlatMutex)PLAT_MUTEX_INIT;
 }

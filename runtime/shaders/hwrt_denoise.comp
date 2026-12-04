@@ -9,6 +9,7 @@ layout(binding = 1) uniform sampler2D u_depth;                  // full-res R32F
 layout(binding = 2) uniform sampler2D u_sun;                    // half-res TotK sun-lit mask (.a = sunlit)
 layout(binding = 3) uniform sampler2D u_albedo;                 // full-res G-buffer albedo (sRGB)
 layout(binding = 4, r11f_g11f_b10f) uniform image2D u_scene;    // full-res lit HDR scene (updated in place)
+layout(binding = 5) uniform sampler2D u_mv;                     // Phase 10C: full-res RG16F camera motion vectors
 
 layout(push_constant) uniform HwrtDenoisePC {
     vec4 size;   // x: full_w, y: full_h, z: half_w, w: half_h
@@ -71,6 +72,14 @@ void main() {
     int mode = int(pc.opt.x + 0.5);
     float strength = pc.opt.y;
 
+    if (dbg == 10) {
+        // Phase 10C motion-vector debug view: red/green = the vector scaled down, blue = its length. A static camera
+        // gives a uniform mid-grey; reprojection error shows as coloured fringes on silhouettes.
+        vec2 mv = texelFetch(u_mv, px, 0).rg;
+        vec3 col = clamp(vec3(mv * 0.02 + 0.5, length(mv) * 0.1), 0.0, 1.0);
+        imageStore(u_scene, px, vec4(dbg_linear(col.r), dbg_linear(col.g), dbg_linear(col.b), 1.0));
+        return;
+    }
     if (dbg == 9) {
         // Phase 10B alpha cutout against the solid term, one frame: red = sun visibility with the cutout, green = the
         // same rays with every candidate confirmed, blue = 4x the difference (where foliage now lets light through).
