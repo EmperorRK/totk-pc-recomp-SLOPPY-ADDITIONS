@@ -27,6 +27,19 @@ static void native_texts(int i, UiTextId *label, UiTextId *desc) {
     case 5: *label = UI_MENU_NATIVE_FOOD, *desc = UI_MENU_NATIVE_FOOD_DESC; break;
     case 6: *label = UI_MENU_NATIVE_SHOPPING, *desc = UI_MENU_NATIVE_SHOPPING_DESC; break;
     case 7: *label = UI_MENU_NATIVE_BATTERY, *desc = UI_MENU_NATIVE_BATTERY_DESC; break;
+    case 8: *label = UI_MENU_NATIVE_TIMESTOP, *desc = UI_MENU_NATIVE_TIMESTOP_DESC; break;
+    case 9: *label = UI_MENU_NATIVE_FALL, *desc = UI_MENU_NATIVE_FALL_DESC; break;
+    case 10: *label = UI_MENU_NATIVE_STEALTH, *desc = UI_MENU_NATIVE_STEALTH_DESC; break;
+    default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
+    }
+}
+
+// The multi-value switches, in native_cheats.c's choice table order: a selector row (option_rows.h opt_choice_text)
+static void native_choice_texts(int i, UiTextId *label, UiTextId *desc) {
+    switch (i) {
+    case 0: *label = UI_MENU_NATIVE_DAMAGE, *desc = UI_MENU_NATIVE_DAMAGE_DESC; break;
+    case 1: *label = UI_MENU_NATIVE_GLIDER, *desc = UI_MENU_NATIVE_GLIDER_DESC; break;
+    case 2: *label = UI_MENU_NATIVE_PICKUP, *desc = UI_MENU_NATIVE_PICKUP_DESC; break;
     default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
     }
 }
@@ -57,6 +70,21 @@ extern "C" bool tab_cheats(float scale) {
                 native_cheats_set(i, !native_cheats_on(i));
                 opt_save_soon();
             }
+        }
+        // The multi-value switches: one selector row per effect; picking a variant switches its set and the others off
+        for (int i = 0, nc = native_cheats_choice_count(); i < nc; i++) {
+            UiTextId label, text;
+            native_choice_texts(i, &label, &text);
+            if (!native_cheats_choice_live(i)) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+            const char *values[8], *names[8];
+            int n = native_cheats_choice_n(i);
+            if (n > 8) n = 8;
+            for (int j = 0; j < n; j++) {
+                values[j] = native_cheats_choice_value(i, j);
+                names[j] = native_cheats_choice_label(i, j);
+            }
+            snprintf(desc, sizeof desc, "%s", menu_text(text));
+            opt_choice_text(native_cheats_choice_key(i), menu_text(label), values, names, n, desc, -1);
         }
     }
     if (!n) {

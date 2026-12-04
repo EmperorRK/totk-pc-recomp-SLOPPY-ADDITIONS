@@ -261,7 +261,31 @@ players actually want from it: a hit still lands and flashes, and the bar is ful
 The other seven not-implementable entries (`11`, `12`, `13`, `15`, `33a`, `41`, `55`) are the same story: branched caves
 or entries that mix instruction writes with other opcodes.
 
-## The dropped resolution cheats
+## The second tranche (M5): the multi-value switches
+
+Six more effects from the same 1.2.1 cheat file. Three are plain switches (`cheat_timestop`, `cheat_fall_damage`,
+`cheat_stealth`); the other three have variants, and each is **one setting** whose values are the variants (D2), drawn
+as a selector in the Cheats tab:
+
+| setting | values | sets (1.2.1 sites) |
+|---|---|---|
+| `cheat_damage` | `0`, `2`, `4`, `10`, `30` | `native_damage_2`/`_4`/`_10`/`_30`: main+0x9FA138 and 0x9FA174 (the damage scale) |
+| `cheat_glider` | `0`, `1.5`, `2`, `3` | `native_glider_1_5`/`_2`/`_3`: main+0x1D6EDEC, 0x1D6EDF0 and 0x1D6EE0C (the glider's final step) |
+| `cheat_pickup` | `0`, `2`, `4`, `8` | `native_pickup_2`/`_4`/`_8`: main+0x162A408 (the pickup count) |
+
+`runtime/native_cheats.c` switches the set the value names and the others off, so two variants cannot be on together;
+the hidden `TOTK_CHEAT_<EFFECT>_<VALUE>` keys exist only for the generated code. The plain switches:
+
+| setting | set | 1.2.1 site |
+|---|---|---|
+| `cheat_timestop` | `native_timestop` | main+0xB3920C, `bd403e68` → `d503201f` (the clock's delta read becomes `nop`) |
+| `cheat_fall_damage` | `native_fall_damage` | main+0x9E442C, `35ffed88` → `17ffff6c` (`cbnz` → `b`: always skip the damage) |
+| `cheat_stealth` | `native_stealth` | main+0x695E28 and 0x699360, the noise factor → `1e2703e0` (0.0) |
+
+The 1.4.3 build has no M5 sets yet, so those rows are greyed out there and the switches stay off. All 13 sets are
+verified by `recomp/patches.py` at lift time (the original word must match) and carry the runtime's `where` line.
+
+
 
 `56a`–`56h` (handheld 480p through docked 900p) follow a pointer chain to the game's own render size and write it every
 frame. The port already decides the render size itself and better: `output_res` and `render_scale` for the picture,

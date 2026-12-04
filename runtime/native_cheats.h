@@ -27,6 +27,18 @@ void native_cheats_init(void);           // after rt_patches_init: names the set
 // TOTK_MENU_TEST_SET and the environment's cfg_set go through the same table).
 void native_cheats_frame(void);
 
+// The multi-value switches (M5): one setting whose cfg_meta values list is the variants, one patch set per value (Off
+// has none). The Cheats tab draws the row as a selector, opt_choice_text; this table switches the set the value names.
+int native_cheats_choice_count(void);
+const char *native_cheats_choice_key(int i);     // "TOTK_CHEAT_DAMAGE", the row's setting
+const char *native_cheats_choice_name(int i);    // "damage multiplier", the log's name
+const char *native_cheats_choice_where(int i);   // the offsets every variant's set replaces
+int native_cheats_choice_n(int i);               // the number of values (Off included)
+const char *native_cheats_choice_value(int i, int j);   // the cfg value, "2"
+const char *native_cheats_choice_label(int i, int j);   // the shown name, "2x"
+int native_cheats_choice_live(int i);            // 1 when every variant's set is in this build
+int native_cheats_choice_selected(int i);        // the selected value's index; 0 is Off
+
 #ifdef __cplusplus
 }
 #endif

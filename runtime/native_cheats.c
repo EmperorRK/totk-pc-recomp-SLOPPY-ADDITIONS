@@ -50,6 +50,10 @@ static NativeCheat g_cheats[] = {
      "free shopping"},
     {"infinite battery", "TOTK_CHEAT_BATTERY", "native_battery", "main+0xB96074 and main+0xB960EC",
      "main+0x78251C and main+0x782568", "inf. battery"},
+    {"time stop", "TOTK_CHEAT_TIMESTOP", "native_timestop", "main+0xB3920C", NULL, "time stop"},
+    {"no fall damage", "TOTK_CHEAT_FALL_DAMAGE", "native_fall_damage", "main+0x9E442C", NULL,
+     "ignore fall damage*"},
+    {"stealth", "TOTK_CHEAT_STEALTH", "native_stealth", "main+0x695E28 and 0x699360", NULL, "stealth mode"},
 };
 enum { NCHEATS = (int)(sizeof g_cheats / sizeof *g_cheats) };
 static unsigned seen;   // cfg_version of the last frame this table was read
@@ -57,6 +61,69 @@ static unsigned seen;   // cfg_version of the last frame this table was read
 // The offsets the log names: the build's own table, 1.4.3's when the game is 1.4.3. The row itself is the same switch
 // on every version; only the addresses its set replaces move.
 static const char *where_of(const NativeCheat *c) { return RT_V143 && c->where143 ? c->where143 : c->where121; }
+
+// ---- the multi-value switches (M5): one setting with a list of values, one patch set per value, none for Off. The
+// Cheats tab draws the row as a selector (option_rows.h opt_choice_text); this module switches the set the value names,
+// so the variants of one effect cannot be on together.
+static const char *const g_damage_values[] = {"0", "2", "4", "10", "30"};
+static const char *const g_damage_names[] = {"Off", "2x", "4x", "10x", "30x"};
+static const char *const g_damage_sets[] = {NULL, "native_damage_2", "native_damage_4", "native_damage_10",
+                                            "native_damage_30"};
+static const char *const g_glider_values[] = {"0", "1.5", "2", "3"};
+static const char *const g_glider_names[] = {"Off", "1.5x", "2x", "3x"};
+static const char *const g_glider_sets[] = {NULL, "native_glider_1_5", "native_glider_2", "native_glider_3"};
+static const char *const g_pickup_values[] = {"0", "2", "4", "8"};
+static const char *const g_pickup_names[] = {"Off", "2x", "4x", "8x"};
+static const char *const g_pickup_sets[] = {NULL, "native_pickup_2", "native_pickup_4", "native_pickup_8"};
+
+typedef struct {
+    const char *name;        // the effect as the log names it
+    const char *key;         // its setting; the cfg_meta values list is g_*_values
+    const char *const *values;
+    const char *const *names;
+    const char *const *sets; // one per value; Off has none
+    int n;
+    const char *where;       // the 1.2.1 offsets every variant's set patches
+    const char *mod_match;   // a mod's cheats of the same effect (a trailing '*' is a prefix)
+    int index[8];            // rt_patch_set of each set; index[0] is not used
+    int on;                  // the selected value's index
+} NativeCheatChoice;
+
+static NativeCheatChoice g_choices[] = {
+    {"damage multiplier", "TOTK_CHEAT_DAMAGE", g_damage_values, g_damage_names, g_damage_sets, 5,
+     "main+0x9FA138 and 0x9FA174", "damage multiplier*"},
+    {"glider speed", "TOTK_CHEAT_GLIDER", g_glider_values, g_glider_names, g_glider_sets, 4,
+     "main+0x1D6EDEC, 0x1D6EDF0 and 0x1D6EE0C", "glider speed*"},
+    {"item pickup multiplier", "TOTK_CHEAT_PICKUP", g_pickup_values, g_pickup_names, g_pickup_sets, 4,
+     "main+0x162A408", "item pickup multiplier*"},
+};
+enum { NCHOICES = (int)(sizeof g_choices / sizeof *g_choices) };
+
+static int choice_index(const NativeCheatChoice *c, const char *v) {
+    for (int i = 0; i < c->n; i++)
+        if (!strcmp(v, c->values[i])) return i;
+    return 0;
+}
+
+static void choice_switch_to(NativeCheatChoice *c, int idx, int loud) {
+    if (idx < 0 || idx >= c->n || idx == c->on) return;
+    for (int j = 1; j < c->n; j++)
+        if (c->index[j] >= 0) rt_patch_switch(c->index[j], j == idx);
+    c->on = idx;
+    if (loud) {
+        if (idx == 0)
+            rt_log("native cheats: %s off (the game's own code at %s runs again)", c->name, c->where);
+        else
+            rt_log("native cheats: %s %s on (patch set %s replaces the game's code at %s)", c->name, c->names[idx],
+                   c->sets[idx], c->where);
+    }
+}
+
+static int choice_live(const NativeCheatChoice *c) {
+    for (int j = 1; j < c->n; j++)
+        if (c->index[j] < 0) return 0;
+    return 1;
+}
 
 // The cheat file's name without its decoration, lower case: "♯ 2. Inf. Health" is "inf. health", "22a. Character Speed
 // (Hold B)" is "character speed (hold b)". The numero sign (U+2116, which the menu font lacks) and the cheat's number
@@ -94,6 +161,8 @@ int native_cheats_hides(const char *name) {
     cheat_core(name, core, sizeof core);
     for (int i = 0; i < NCHEATS; i++)
         if (g_cheats[i].index >= 0 && name_matches(core, g_cheats[i].mod_match)) return 1;
+    for (int i = 0; i < NCHOICES; i++)
+        if (g_choices[i].on > 0 && name_matches(core, g_choices[i].mod_match)) return 1;
     return 0;
 }
 
@@ -118,18 +187,37 @@ void native_cheats_init(void) {
             rt_log("native cheats: %s: this build has no %s set (the game version has no sites for it): the switch stays off",
                    c->name, c->set);
     }
+    int choice_live_n = 0;
+    for (int i = 0; i < NCHOICES; i++) {
+        NativeCheatChoice *c = &g_choices[i];
+        for (int j = 1; j < c->n; j++) c->index[j] = c->sets[j] ? rt_patch_set(c->sets[j]) : -1;
+        c->index[0] = -1;
+        c->on = -1;
+        if (!choice_live(c))
+            rt_log("native cheats: %s: this build has no full set of variant sets: the selector stays off", c->name);
+        else
+            choice_live_n++;
+        choice_switch_to(c, choice_index(c, cfg_value(c->key)), 0);   // the boot setting, silently
+    }
     seen = cfg_version();
-    rt_log("native cheats: %d switches, %d in this build", NCHEATS, live);
+    rt_log("native cheats: %d switches, %d in this build", NCHEATS + NCHOICES, live + choice_live_n);
     // A switch that is on at boot is applied without the on/off line a toggle writes, so name the ones that are already
     // on: without this, a session's log cannot say which cheats were active (it burned a reviewer once - the switch was
     // set in totk.ini, the log was silent, and it read as "never tested").
     {
-        char on[256];
+        char on[320];
         size_t at = 0;
         int any = 0;
         for (int i = 0; i < NCHEATS; i++) {
             if (!g_cheats[i].on) continue;
             int w = snprintf(on + at, sizeof on - at, "%s%s", any ? ", " : "", g_cheats[i].name);
+            if (w > 0) at += (size_t)w;
+            any++;
+        }
+        for (int i = 0; i < NCHOICES; i++) {
+            if (g_choices[i].on <= 0) continue;
+            int w = snprintf(on + at, sizeof on - at, "%s%s %s", any ? ", " : "", g_choices[i].name,
+                             g_choices[i].names[g_choices[i].on]);
             if (w > 0) at += (size_t)w;
             any++;
         }
@@ -155,6 +243,28 @@ void native_cheats_init(void) {
 }
 
 int native_cheats_count(void) { return NCHEATS; }
+
+int native_cheats_choice_count(void) { return NCHOICES; }
+
+const char *native_cheats_choice_key(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].key : NULL; }
+
+const char *native_cheats_choice_name(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].name : NULL; }
+
+const char *native_cheats_choice_where(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].where : NULL; }
+
+int native_cheats_choice_n(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].n : 0; }
+
+const char *native_cheats_choice_value(int i, int j) {
+    return i >= 0 && i < NCHOICES && j >= 0 && j < g_choices[i].n ? g_choices[i].values[j] : NULL;
+}
+
+const char *native_cheats_choice_label(int i, int j) {
+    return i >= 0 && i < NCHOICES && j >= 0 && j < g_choices[i].n ? g_choices[i].names[j] : NULL;
+}
+
+int native_cheats_choice_live(int i) { return i >= 0 && i < NCHOICES && choice_live(&g_choices[i]); }
+
+int native_cheats_choice_selected(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].on : 0; }
 
 const char *native_cheats_key(int i) { return i >= 0 && i < NCHEATS ? g_cheats[i].key : NULL; }
 
@@ -187,5 +297,9 @@ void native_cheats_frame(void) {
     for (int i = 0; i < NCHEATS; i++) {
         NativeCheat *c = &g_cheats[i];
         switch_to(c, cfg_bool(c->key));
+    }
+    for (int i = 0; i < NCHOICES; i++) {
+        NativeCheatChoice *c = &g_choices[i];
+        choice_switch_to(c, choice_index(c, cfg_value(c->key)), 1);
     }
 }

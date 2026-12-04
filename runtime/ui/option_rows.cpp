@@ -347,18 +347,62 @@ void opt_text(UiTextId text, bool warn) {
     ImGui::PopTextWrapPos();
 }
 
-bool opt_choice_list(const char *key, UiTextId label, const char *const *values, const char *const *names, int n,
-                     UiTextId desc, int cur, const char *note) {
+// A choice row. More than two values: A or a click opens the full list, so a player sees every option at once instead
+// of stepping room-blind through them; left and right still step and stop at the ends. Two values keep the old flip.
+static bool choice_impl(const char *key, const char *label, const char *desc, const char *const *values,
+                        const char *const *names, int n, int cur, const char *note) {
     const CfgMeta *m = cfg_meta(key);
     const char *now = cfg_value(key);
     if (cur < 0)
         for (int i = 0; i < n; i++)
-            if (!strcmp(values[i], now)) cur = i;
+            if (!strcmp(values[i], now)) {
+                cur = i;
+                break;
+            }
     int def = -1;
     for (int i = 0; m && i < n; i++)
-        if (!strcmp(values[i], m->def)) def = i;
+        if (!strcmp(values[i], m->def)) {
+            def = i;
+            break;
+        }
     RowView v = {cur >= 0 ? names[cur] : now, cur == def, true, note};
-    int step = row(key, label, desc, v);
+    ImVec2 rp = ImGui::GetCursorScreenPos();
+    int step = row_text(key, label, desc, v, false);
+    bool changed = false;
+    if (n > 2) {
+        ImGui::PushID(key);
+        if (step == 2) ImGui::OpenPopup("##choices");
+        float h = floorf(ImGui::GetFontSize() * 2.2f) + 4 * g_scale;
+        float room = ImGui::GetIO().DisplaySize.x - rp.x - 24 * g_scale;
+        ImGui::SetNextWindowPos(ImVec2(rp.x + 12 * g_scale, rp.y + h), ImGuiCond_Always);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(180 * g_scale, 0), ImVec2(fmaxf(220 * g_scale, room), 460 * g_scale));
+        if (ImGui::BeginPopup("##choices", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
+            // B / Esc close the list without changing the setting; A picks the item the cursor is on
+            if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                ImGui::CloseCurrentPopup();
+            for (int i = 0; i < n; i++) {
+                ImGui::PushID(i);
+                if (ImGui::Selectable(names[i], i == cur)) {
+                    apply(key, values[i]);
+                    changed = true;
+                    ImGui::CloseCurrentPopup();
+                }
+                if (i == cur) ImGui::SetItemDefaultFocus();
+                ImGui::PopID();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+        if (changed) return true;
+        if (step == -1 || step == 1) {   // the arrows still step, so a short list needs no popup
+            int nv = cur < 0 ? 0 : step < 0 ? (cur > 0 ? cur - 1 : 0) : (cur + 1 < n ? cur + 1 : n - 1);
+            if (nv != cur) {
+                apply(key, values[nv]);
+                return true;
+            }
+        }
+        return false;
+    }
     if (!step || n <= 0) return false;
     int nv;
     if (cur < 0) nv = 0;
@@ -367,6 +411,16 @@ bool opt_choice_list(const char *key, UiTextId label, const char *const *values,
     if (nv == cur) return false;
     apply(key, values[nv]);
     return true;
+}
+
+bool opt_choice_list(const char *key, UiTextId label, const char *const *values, const char *const *names, int n,
+                     UiTextId desc, int cur, const char *note) {
+    return choice_impl(key, menu_text(label), menu_text(desc), values, names, n, cur, note);
+}
+
+bool opt_choice_text(const char *id, const char *label, const char *const *values, const char *const *names, int n,
+                     const char *desc, int cur, const char *note) {
+    return choice_impl(id, label, desc, values, names, n, cur, note);
 }
 
 bool opt_choice(const char *key, UiTextId label, const UiTextId *names, int n, UiTextId desc, const char *note) {

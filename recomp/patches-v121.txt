@@ -1282,3 +1282,45 @@ site ultrahand main ff4cb8 7100593f 7102053f   # bond-list cap
 site ultrahand main af0dac 7100591f 7102051f   # safety valve
 site ultrahand main 1655a4c 7100591f 7102051f   # bind-point reject
 site ultrahand main 176fe80 7100591f 7102051f   # overflow walk
+
+# ---- Native cheats, second tranche (M5, docs/cheats-native.md): the M5 effects of the 1.2.1 cheat file. A multi-value
+# switch has one set per value; the runtime (runtime/native_cheats.c) switches the selected one and the others off, so
+# two variants cannot be on together. The TOTK_CHEAT_<EFFECT>_<VALUE> switches are internal to the generated code; the
+# player's setting is the effect's own key (cheat_damage = 0, 2, 4, 10 or 30).
+set native_timestop TOTK_CHEAT_TIMESTOP 0
+site native_timestop main b3920c bd403e68 d503201f   # the clock's delta read -> nop: time stands still
+set native_fall_damage TOTK_CHEAT_FALL_DAMAGE 0
+site native_fall_damage main 9e442c 35ffed88 17ffff6c   # cbnz -> b: always take the branch that skips the damage
+set native_stealth TOTK_CHEAT_STEALTH 0
+site native_stealth main 695e28 4ea81d00 1e2703e0   # the noise factor -> 0.0
+site native_stealth main 699360 1e200d00 1e2703e0   # the same, its other place
+set native_damage_2 TOTK_CHEAT_DAMAGE_2 0
+site native_damage_2 main 9fa138 1e2e1008 1e201008   # the damage scale -> 2.0
+site native_damage_2 main 9fa174 bd400000 1e201000   # the same, its other branch
+set native_damage_4 TOTK_CHEAT_DAMAGE_4 0
+site native_damage_4 main 9fa138 1e2e1008 1e221008
+site native_damage_4 main 9fa174 bd400000 1e221000
+set native_damage_10 TOTK_CHEAT_DAMAGE_10 0
+site native_damage_10 main 9fa138 1e2e1008 1e249008
+site native_damage_10 main 9fa174 bd400000 1e249000
+set native_damage_30 TOTK_CHEAT_DAMAGE_30 0
+site native_damage_30 main 9fa138 1e2e1008 1e27d008
+site native_damage_30 main 9fa174 bd400000 1e27d000
+set native_glider_1_5 TOTK_CHEAT_GLIDER_1_5 0
+site native_glider_1_5 main 1d6edec 37080128 d503201f   # the game's own value select -> nop
+site native_glider_1_5 main 1d6edf0 396c1aa8 1e2f1002   # the glider's step -> 1.5
+site native_glider_1_5 main 1d6ee0c 1e20cc20 1e220820
+set native_glider_2 TOTK_CHEAT_GLIDER_2 0
+site native_glider_2 main 1d6edec 37080128 d503201f
+site native_glider_2 main 1d6edf0 396c1aa8 1e201002   # -> 2.0
+site native_glider_2 main 1d6ee0c 1e20cc20 1e220820
+set native_glider_3 TOTK_CHEAT_GLIDER_3 0
+site native_glider_3 main 1d6edec 37080128 d503201f
+site native_glider_3 main 1d6edf0 396c1aa8 1e211002   # -> 3.0
+site native_glider_3 main 1d6ee0c 1e20cc20 1e220820
+set native_pickup_2 TOTK_CHEAT_PICKUP_2 0
+site native_pickup_2 main 162a408 52800021 52800041   # the pickup count -> 2
+set native_pickup_4 TOTK_CHEAT_PICKUP_4 0
+site native_pickup_4 main 162a408 52800021 52800081   # -> 4
+set native_pickup_8 TOTK_CHEAT_PICKUP_8 0
+site native_pickup_8 main 162a408 52800021 52800101   # -> 8

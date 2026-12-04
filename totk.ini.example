@@ -812,6 +812,19 @@
 # cheat_free_shopping = 0
 # Infinite battery: the battery keeps its full charge (1.2.1 main+0xB96074, main+0xB960EC).
 # cheat_battery = 0
+# Damage multiplier: 0 off, 2, 4, 10 or 30 times the damage your weapons deal (1.2.1 main+0x9FA138, main+0x9FA174).
+# cheat_damage = 0
+# Time stop: the world clock stops (1.2.1 main+0xB3920C).
+# cheat_timestop = 0
+# No fall damage: falls never hurt or knock you down (1.2.1 main+0x9E442C).
+# cheat_fall_damage = 0
+# Stealth: enemies do not notice you (1.2.1 main+0x695E28, main+0x699360).
+# cheat_stealth = 0
+# Glider speed: 0 off, 1.5, 2 or 3 times the paraglider's forward speed (1.2.1 main+0x1D6EDEC, main+0x1D6EDF0,
+# main+0x1D6EE0C).
+# cheat_glider = 0
+# Item pickup multiplier: 0 off, 2, 4 or 8 items at once (1.2.1 main+0x162A408).
+# cheat_pickup = 0
 #
 # One line per cheat of the mods' cheat files, mods\<mod>\cheats\<build id>.txt (docs/cheats.md); the Cheats tab of
 # the menu writes them. cheat_<hash> = 1 switches a cheat on, the hash being FNV-1a 32 of "<mod folder>/<cheat name>".
