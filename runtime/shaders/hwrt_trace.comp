@@ -143,7 +143,11 @@ float sun_ray(vec3 orig, vec3 dir, float tmin, float max_t, bool cutout, bool co
     return rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
-// RTAO: the first opaque hit occludes; transparent texels do not.
+// RTAO: the occlusion one ray contributes. 0 when it reaches nothing, and fading with the hit's distance so a far wall
+// occludes less than a near one. This is the convention the caller assumes - `occ += h * h` - and the one the loop had
+// before Phase 10B rewrote it inline; the rewrite left the sense inverted (open read as occluded) and dropped the
+// distance falloff, which is what turned every open surface black while its far field, behind the distance fade,
+// stayed lit.
 float ao_ray(vec3 orig, vec3 dir, float tmin, float max_t, bool cutout) {
     rayQueryEXT rq;
     rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsNoneEXT, 0xFF, orig, tmin, dir, max_t);
@@ -155,7 +159,8 @@ float ao_ray(vec3 orig, vec3 dir, float tmin, float max_t, bool cutout) {
         if (alpha_keeps(inst, tri, bc, cutout, false)) rayQueryConfirmIntersectionEXT(rq);
     }
     if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
-    return 1.0;
+    float hit_t = rayQueryGetIntersectionTEXT(rq, true);
+    return 1.0 - smoothstep(0.0, max_t, hit_t);
 }
 
 // Phase 10D: cosine-weighted direction around n, the sampling rule a diffuse bounce needs.
@@ -398,8 +403,10 @@ void main() {
             float r_disk = sqrt(clamp(u2, 0.02, 0.96));
             float cos_t = sqrt(max(1.0 - r_disk * r_disk, 0.0));
             vec3 dir = normalize(T * (cos(phi) * r_disk) + B * (sin(phi) * r_disk) + N * cos_t);
+            // ao_ray returns the occlusion this ray contributes (0 = open sky), so this accumulates occlusion, which is
+            // what `1 - occ` below then turns back into the visibility the denoise multiplies with.
             float h = ao_ray(orig, dir, tmin, rad, cut);
-            occ += (1.0 - h) * (1.0 - h);
+            occ += h * h;
         }
         float dist_fade = 1.0 - smoothstep(65.0, 110.0, z0);
         rtao_vis = mix(1.0, clamp(1.0 - (occ / float(N_AO)) * 1.45, 0.0, 1.0), dist_fade);
