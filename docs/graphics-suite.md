@@ -182,6 +182,15 @@ Five faults stood between the pass and that number, and none of them showed up i
 The last one is the most instructive: the pass ran, accepted history, logged clean, and did nothing, because it was reading its
 own output as input.
 
+**Open question: the filter smooths MORE during a camera pan than when still.** Roughness history/raw reads 0.52 while
+static and 0.14 during a pan, which is the opposite of what a temporal filter should do - motion should cost smoothing, not add
+it. Either the pan happens to be over flat ground where the raw signal is far noisier, or the history is being blended across
+motion, which is what ghosting looks like before it becomes visible as a trail.
+
+The validity view says the rejection path is working during the same pan (white where history is kept, red clustered at the
+horizon and at geometry edges, black where there is none), so this is not obviously a broken test. It is unexplained, and it is
+recorded here rather than averaged away.
+
 **Ghosting, measured as far as counters can take it.** A filter that keeps blending when its history is misaligned is a
 filter that ghosts. Run a camera pan with correct reprojection, then the same pan with reprojection deliberately broken, and
 watch whether the pass notices:
