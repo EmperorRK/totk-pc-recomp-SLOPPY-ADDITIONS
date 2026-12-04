@@ -34,6 +34,14 @@ float dbg_linear(float v) {
 
 void main() {
     ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    // DBG 18: flat grey and nothing else. This exists to test the instrument, not the effect: if the screen is not uniformly
+    // grey then the debug value is not reaching this shader, and every other view's absence is explained by that rather than
+    // by whatever it was meant to show.
+    if (int(pc.opt.w + 0.5) == 18) {
+        imageStore(u_scene, px, vec4(0.5, 0.5, 0.5, 1.0));
+        return;
+    }
+
     int W = int(pc.size.x), H = int(pc.size.y);
     if (px.x >= W || px.y >= H) return;
 

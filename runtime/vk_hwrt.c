@@ -107,7 +107,9 @@ static HwrtSnap read_snap(void) {
             s->softness = clampf((float)cfg_double("TOTK_HWRT_SOFTNESS"), 0.0f, 100.0f) / 100.0f;
             s->static_cache = cfg_bool("TOTK_RT_STATIC_CACHE");
             int dbg = (int)cfg_double("TOTK_HWRT_DEBUG");
-            s->debug = dbg < 0 ? 0 : dbg > 10 ? 10 : dbg;
+            // 20, not 10: the temporal and GI diagnostics are numbered 12..17, and this clamp silently turned every one of them
+    // into view 10 - which is why six attempts to look at a diagnostic showed a plausible picture of something else.
+    s->debug = dbg < 0 ? 0 : dbg > 20 ? 20 : dbg;
             const char *av = cfg_value("TOTK_RT_ALPHA_TEST");
             s->alpha_test = av && *av ? (atoi(av) != 0) : 1;
             s->alpha_cut = clampf((float)cfg_double("TOTK_RT_ALPHA_CUT"), 0.0f, 100.0f) / 100.0f;
@@ -939,6 +941,14 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         rt_log("vk_hwrt: 10C temporal accumulation %s", temporal_on ? "on" : "off (hwrt_temporal = 0)");
         temporal_logged = 1;
     }
+    {
+        static int dbg_logged = 0;
+        if (!dbg_logged) {
+            dbg_logged = 1;
+            rt_log("vk_hwrt: debug value reaching the passes = %d (hwrt_debug)", s.debug);
+        }
+    }
+
     if (temporal_on && H.p_temporal && H.hist_ready && H.cam_ptr && cam) {
         const int rd = H.hist_parity & 1, wr = rd ^ 1;
         RtCamInv ci;
@@ -1043,7 +1053,11 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     VkProfSpan p_den = vk_prof_begin(cb, PROF_RT_DENOISE);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_den);
     VkDescriptorImageInfo ii_den[6] = {
-        {H.near_samp, H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
+        // Sample the accumulated signal when the temporal pass ran this frame, the raw one otherwise. This is the binding
+        // that makes the temporal pass visible at all: while it pointed at the raw image, the pass could smooth perfectly and
+        // the composite would never see it.
+        {H.near_samp, (temporal_on && H.p_temporal && H.have_prev_cam && H.hist_ready) ? H.hist_view[H.hist_parity]
+                                                                                     : H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.lin_samp, sun_view ? sun_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
