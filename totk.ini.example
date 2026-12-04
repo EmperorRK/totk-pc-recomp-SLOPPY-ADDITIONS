@@ -482,7 +482,11 @@
 # hwrt = off                         # off, rtao, shadows, both (requires restart; zero overhead when off)
 # hwrt_strength = 100                # 0 to 150 % (live)
 # hwrt_softness = 35                 # 0 to 100 % sun penumbra softness (live)
-# hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both, 8=world BLAS heatmap (live)
+# hwrt_debug = 0                     # 0=composite, 1=RT sun shadows, 2=Hardware RTAO, 3=both, 8=world BLAS heatmap,
+#                                    # 9=alpha cutout vs solid in one frame: red = cutout, green = solid, blue = the difference (live)
+# rt_alpha_test = 1                  # 1=rays pass through the transparent texels of alpha-tested geometry (foliage, grass, fences,
+#                                    # hair), so foliage casts cut-out shadows; 0=the old solid behaviour, for a same-run A/B (live)
+# rt_alpha_cut = 50                  # alpha percent below which a hit is transparent (0..100; 50 matches the game's cutout) (live)
 # rt_static_cache = 1                # 1=persistent 64 m world-space static BLAS cell cache for behind-camera RT geometry (live)
 
 # HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with

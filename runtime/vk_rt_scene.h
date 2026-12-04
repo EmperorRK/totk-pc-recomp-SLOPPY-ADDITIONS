@@ -24,7 +24,10 @@ typedef struct VkSceneCam VkSceneCam;
 int  vk_rt_scene_init(VkCtx *c);
 void vk_rt_scene_release(VkCtx *c);
 void vk_rt_scene_frame_begin(void);
-void vk_rt_scene_record_draw(uint32_t tri_start, uint32_t tri_end, uint32_t flags, uint32_t mat_id);
+// One per transform-feedback slice: which triangles a draw streamed, its rt flags, material id (the draw's index in the
+// frame's RtDrawMeta table), and the stride / UV offset of its XFB record (32 with UV0, 16 with clip_pos alone).
+void vk_rt_scene_record_draw(uint32_t tri_start, uint32_t tri_end, uint32_t flags, uint32_t mat_id, uint32_t stride,
+                             uint32_t uv_off);
 void vk_rt_scene_upload_slices(VkCtx *c, VkBuffer *buf_out, VkDeviceSize *off_out, VkDeviceSize *size_out, uint32_t *count_out);
 void vk_rt_scene_update_and_build(VkCommandBuffer cb, const VkSceneCam *cam,
                                   VkBuffer dyn_vert_buf, VkBuffer tri_meta_buf, uint32_t dyn_tris,
