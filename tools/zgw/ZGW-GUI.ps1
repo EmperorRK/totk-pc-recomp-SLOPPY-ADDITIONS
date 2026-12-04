@@ -3,6 +3,9 @@
 #
 #   Double-click ZGW-GUI.cmd (or run: powershell -STA -ExecutionPolicy Bypass -File ZGW-GUI.ps1)
 #
+# "Check this install" says whether that install can run ZGW right now: the release, the build files, the mod folder and
+# which game update it is for, the plugin verdict TotK Recomp recorded, and the next step.
+#
 # There is also a small console mode for testing and for power users:
 #
 #   powershell -ExecutionPolicy Bypass -File .\ZGW-GUI.ps1 -Console -Source "<merge folder>" -Game "<TotK Recomp folder>"
@@ -71,6 +74,16 @@ function Invoke-ZgwConsoleMode {
                 Write-Host ('  Patch: ' + $patch.Overall)
             }
             Write-Host ('  ZGW installed: ' + $(if ($gameInfo.ModInstalled) { 'yes' } else { 'no' }))
+            $verdict = Get-ZgwPluginVerdict -Game $gameInfo.Path
+            if ($verdict.Kind -eq 'plugin') {
+                $detail = ($verdict.Modules -join ', ')
+                if ($verdict.Hooks -gt 0) { $detail += ', ' + $verdict.Hooks + ' hooks' }
+                Write-Host ('  Plugin: accepted as ' + $detail)
+            } elseif ($verdict.Kind -eq 'unsupported') {
+                Write-Host ('  Plugin: refused (' + $verdict.Reason + ')') -ForegroundColor Yellow
+            } else {
+                Write-Host '  Plugin: no verdict yet (start the game so it rebuilds)'
+            }
             foreach ($blocking in $gameInfo.Blocking) { Write-Host ('  ! ' + $blocking) -ForegroundColor Yellow }
             foreach ($warning in $quick.Warnings) { Write-Host ('  ! ' + $warning) -ForegroundColor Yellow }
             foreach ($warning in $gameInfo.Warnings) { Write-Host ('  ! ' + $warning) -ForegroundColor Yellow }
@@ -246,6 +259,7 @@ function Set-ZgwBusy {
     if (-not $ui -or -not $ui.Form) { return }
     $ui.InstallBtn.Enabled = -not $Busy
     $ui.RemoveBtn.Enabled = -not $Busy
+    if ($ui.CheckBtn) { $ui.CheckBtn.Enabled = -not $Busy }
     $ui.BrowseSource.Enabled = -not $Busy
     $ui.BrowseGame.Enabled = -not $Busy
     $ui.FindGameBtn.Enabled = -not $Busy
@@ -315,6 +329,7 @@ function Update-ZgwPathHints {
                     $patch = Test-ZgwPatchState -Game $gameInfo.Path -Spec $spec
                     switch ($patch.Overall) {
                         'Patched' { $bits.Add('patch applied') }
+                        'Outdated' { $bits.Add('older ZGW patch: fine for game 1.2.1, not for 1.4.3 - it will be upgraded') }
                         'Original' { $bits.Add('patch will be applied on install') }
                         'Unsupported' { $bits.Add('patch not applied for this version (see README)') }
                         'Missing' { $bits.Add('build files missing') }
@@ -360,6 +375,8 @@ function Confirm-ZgwInstall {
         $patch = Test-ZgwPatchState -Game $gameInfo.Path -Spec $spec
         if ($patch.Overall -eq 'Original') {
             $lines.Add('It also patches TotK Recomp''s build files (the originals are kept as .orig).')
+        } elseif ($patch.Overall -eq 'Outdated') {
+            $lines.Add('It also upgrades TotK Recomp''s older ZGW patch (the files it has are kept as .orig).')
         } elseif ($patch.Overall -eq 'Patched') {
             $lines.Add('TotK Recomp''s build files are already patched.')
         } else {
@@ -501,6 +518,13 @@ function Complete-ZgwWorker {
             }
         }
         $gameInfo = Test-ZgwGameFolder -Path $ui.GameBox.Text.Trim()
+        # What the install looks like now, and what is left: the verdict itself only appears once the game has rebuilt.
+        $state = $null
+        try { $state = Get-ZgwInstallState -Game $ui.GameBox.Text.Trim() -Name 'ZGW' -ScriptRoot $ui.ScriptRoot } catch { $state = $null }
+        if ($state) {
+            Write-ZgwUiLog -Text '' -Kind 'info'
+            foreach ($line in @(Format-ZgwInstallState -State $state)) { Write-ZgwUiLog -Text $line -Kind 'info' }
+        }
         $lines = New-Object System.Collections.Generic.List[string]
         $lines.Add('ZGW is installed in mods\ZGW.')
         $lines.Add($result.Files.ToString() + ' files, ' + (Format-ZgwSize $result.Bytes) + ' copied.')
@@ -511,7 +535,8 @@ function Complete-ZgwWorker {
             $lines.Add('Read the log above: there are ' + $result.Warnings.Count + ' warning(s).')
         }
         $lines.Add('')
-        $lines.Add('Next: start totk.exe. It rebuilds the game first (a few minutes), then starts with ZGW.')
+        if ($state) { $lines.Add('Next: ' + $state.NextStep) }
+        else { $lines.Add('Next: start totk.exe. It rebuilds the game first (a few minutes), then starts with ZGW.') }
         $lines.Add('Keep the resolution at 1080p for this first run.')
         $lines.Add('In the game, open the mods tab (F1): "Use ZGW without its code" must be off.')
         $icon = 'Information'
@@ -711,6 +736,10 @@ function New-ZgwMainForm {
 
     $logLabel = New-ZgwUiLabel -Text 'What happened' -X 18 -Y 352 -W 300 -H 20 -Font (New-ZgwFont -Size 10 -Style ([System.Drawing.FontStyle]::Bold)) -Color ([System.Drawing.Color]::FromArgb(31, 41, 55))
 
+    # Says whether the install can run ZGW right now: release, build files, mod folder, plugin verdict and the next step.
+    $checkBtn = New-ZgwUiButton -Text 'Check this install' -X 326 -Y 346 -W 160 -H 26
+    $Ui.CheckBtn = $checkBtn
+
     $logBox = New-Object System.Windows.Forms.TextBox
     $logBox.Location = New-Object System.Drawing.Point -ArgumentList 18, 374
     $logBox.Size = New-Object System.Drawing.Size -ArgumentList 884, 298
@@ -846,6 +875,31 @@ function New-ZgwMainForm {
         }
     })
 
+    $checkBtn.add_Click({
+        $gamePath = ConvertTo-ZgwFullPath $Ui.GameBox.Text
+        if (-not $gamePath) {
+            Show-ZgwMessage -Text 'Choose your TotK Recomp folder first.' -Icon 'Information' | Out-Null
+            return
+        }
+        $Ui.Form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+        $state = $null
+        try {
+            $state = Get-ZgwInstallState -Game $gamePath -Name 'ZGW' -ScriptRoot $Ui.ScriptRoot
+        } catch {
+            Show-ZgwMessage -Text $_.Exception.Message -Icon 'Error' | Out-Null
+            return
+        } finally {
+            $Ui.Form.Cursor = [System.Windows.Forms.Cursors]::Default
+        }
+        $report = @(Format-ZgwInstallState -State $state)
+        Write-ZgwUiLog -Text '' -Kind 'info'
+        foreach ($line in $report) { Write-ZgwUiLog -Text $line -Kind 'info' }
+        $icon = 'Information'
+        if ($state.NextKind -eq 'fail') { $icon = 'Error' }
+        elseif ($state.NextKind -eq 'todo') { $icon = 'Warning' }
+        Show-ZgwMessage -Text ($report -join "`r`n") -Icon $icon | Out-Null
+    })
+
     $form.add_Shown({
         Hide-ZgwConsole
         # WinForms applies the DPI scaling when the window is first shown, so
@@ -895,7 +949,7 @@ function New-ZgwMainForm {
     foreach ($control in @(
             $title, $subtitle, $rule, $stepOne, $sourceBox, $browseSource, $sourceHint,
             $stepTwo, $gameBox, $browseGame, $findGame, $gameHint, $installBtn, $removeBtn,
-            $launchCheck, $logLabel, $logBox, $statusLabel, $progress, $stopBtn
+            $launchCheck, $logLabel, $checkBtn, $logBox, $statusLabel, $progress, $stopBtn
         )) {
         $form.Controls.Add($control)
     }
@@ -967,7 +1021,7 @@ if ($SelfTest) {
     $ui = @{ SuppressSettingsSave = $true }
     $form = New-ZgwMainForm -Ui $ui -Source 'C:\Example\TKMM-export' -Game 'C:\Example\TotK' -CorePath (Join-Path $here 'ZGW-Core.ps1') -ScriptRoot $here
     $required = @('Form', 'SourceBox', 'GameBox', 'SourceHint', 'GameHint', 'InstallBtn', 'RemoveBtn',
-        'BrowseSource', 'BrowseGame', 'FindGameBtn', 'LogBox', 'Progress', 'StatusLabel', 'StopBtn',
+        'BrowseSource', 'BrowseGame', 'FindGameBtn', 'CheckBtn', 'LogBox', 'Progress', 'StatusLabel', 'StopBtn',
         'WorkTimer', 'HintTimer', 'CorePath', 'ScriptRoot')
     $missing = @($required | Where-Object { -not $ui.ContainsKey($_) })
     $problems = New-Object System.Collections.Generic.List[string]

@@ -4,10 +4,11 @@ How to run **ZGW** on **TotK Recomp** on Windows, starting from TKMM.
 Tested on game updates **1.2.1** and **1.4.3**, on stock TotK Recomp 0.5.1 and on the SLOPPY ADDITIONS fork. This is an
 unofficial workaround, not part of TotK Recomp or ZGW.
 
-> **Which builds work.** Stock 0.5.1 and SLOPPY ADDITIONS **1.0-1.2** (the 0.5.1 line): patch, then both game updates
-> work. SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) already ships ZGW support for game **1.2.1** - confirmed - so there this
-> tool only builds the mod folder; the **1.4.3** side needs the relocation support that 1.3 does not carry. Stock upstream
-> 0.5.2 and newer are not supported.
+> **Which builds work.** Stock 0.5.1 and SLOPPY ADDITIONS **1.0-1.3**: both game updates **1.2.1** and **1.4.3**. On the
+> 0.5.1 line (1.0-1.2) the patch below adds the plugin support. SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) already
+> carries ZGW support for game **1.2.1**, but only the older 1.2.1-era plugin checker, which refuses the **1.4.3** plugin;
+> this tool recognises that file and upgrades it, so 1.4.3 works there too. Stock upstream 0.5.2 and newer are not
+> supported.
 
 ## Why this is needed
 
@@ -28,12 +29,12 @@ and upscaling options instead. WiiXLaunch is left out too: it is a Switch-only l
 
 | File | What it is |
 |---|---|
-| `ZGW-GUI.cmd`, `ZGW-GUI.ps1`, `ZGW-Core.ps1` | **The window**: point at TKMM's merge result, press Install (also has a small console mode) |
-| `1-Build-ZGW-Mod.ps1` | Makes `mods\ZGW` in your TotK Recomp folder from TKMM's export (command line) |
-| `2-Patch-Recomp.ps1` | Patches two of TotK Recomp's build files and makes the game rebuild itself (`-Restore` undoes it) |
+| `ZGW-GUI.cmd`, `ZGW-GUI.ps1`, `ZGW-Core.ps1` | **The window**: point at TKMM's merge result, press Install, and **Check this install** to see whether it can run ZGW (also has a small console mode) |
+| `1-Build-ZGW-Mod.ps1` | The one-action install: makes `mods\ZGW`, patches the build files, clears the rebuild gate only when the code changed, then reports what is left. `-Check "<game>"` checks an install without changing anything. `-DetectOnly` says which game update a merge is for |
+| `2-Patch-Recomp.ps1` | Patches two of TotK Recomp's build files on their own (upgrades the older ZGW patch) and makes the game rebuild itself (`-Restore` undoes it) |
 | `patch\runtime\plugin_init.c`, `patch\tools\exefs_plugins.py` | The patched build files the scripts install |
 | `zgw-port.diff` | The same changes as a diff, to review them or apply them to a newer TotK Recomp by hand |
-| `tests\Test-ZgwCore.ps1` | Tests for the window's install logic, run on fake folders |
+| `tests\Test-ZgwCore.ps1` | Tests for the install, patch and check logic, run on fake folders |
 
 ## You need
 
@@ -51,15 +52,17 @@ Double-click **`ZGW-GUI.cmd`**. A window opens with two folders to fill in:
 2. **Your TotK Recomp folder** — the folder with `totk.exe` in it. **Find game folder** looks for installs in the usual places.
 3. Press **Install ZGW** and confirm.
 
-The window does the two build steps below for you: it merges the `RomfsLiteEX` parts into `mods\ZGW\romfs`, copies `exefs` without UltraCam and WiiXLaunch, copies `cheats` if the export has them, patches the two build files (originals kept as `.orig`), and clears `build-cache\plugins.status` and `build-cache\rebuild.skip`. It builds the new mod folder next to the old one and swaps it in only when the copy is complete, so a failure leaves the copy you already had alone.
+The window does the two build steps below for you: it merges the `RomfsLiteEX` parts into `mods\ZGW\romfs`, copies `exefs` without UltraCam and WiiXLaunch, copies `cheats` if the export has them, patches the two build files (the files the install had are kept as `.orig`), and clears `build-cache\plugins.status` and `build-cache\rebuild.skip` when the code the build reads actually changed. It builds the new mod folder next to the old one and swaps it in only when the copy is complete, so a failure leaves the copy you already had alone.
+
+**Check this install** answers "can this install run ZGW right now?" without changing anything: the TotK Recomp release, the game update, whether the build files are the patched ones, what `mods\ZGW` holds and which game update it was merged for, the plugin verdict from `build-cache\plugins.status` (and its hook count), and the next step. It works after the install and at any later time; the same report is what the install prints when it finishes.
 
 **Remove ZGW** is the undo button: it deletes `mods\ZGW` and puts TotK Recomp's original build files back. Your saves and other mods are not touched.
 
 The window does not start the game (unless you tick the box), choose your resolution, or touch `mods\Cheats`, `totk.ini`, `dlss` or `fsr`. After installing, start `totk.exe` yourself and follow steps 4–6 below.
 
-**When you update ZGW:** merge again in TKMM, open the window again and press **Install ZGW**. It replaces the old `mods\ZGW` and clears the rebuild cache so the game rebuilds with the new plugin.
+**When you update ZGW:** merge again in TKMM, open the window again and press **Install ZGW**. It replaces the old `mods\ZGW`; if the plugin code changed it also clears the rebuild cache so the game rebuilds for it, and if only romfs changed the last verdict stands and the game starts without a rebuild.
 
-The two paths are remembered, so the next update is just: merge, open the window, Install.
+The two paths are remembered, so the next update is just: merge, open the window, Install, Check.
 
 ## The command-line way
 
@@ -95,16 +98,16 @@ TKMM can keep several export locations, so the one your emulator uses can stay.
 folder (with `TKMM001`, `TKMM002`, …) and an `exefs` folder, possibly inside `atmosphere\contents\0100F2C0115B6000`.
 The build script finds them either way.
 
-**If you change the profile later** (add a mod, update ZGW), merge again in TKMM, delete `mods\ZGW` in TotK Recomp's
-folder and run step 2 again. If ZGW's plugin itself changed, delete `build-cache\plugins.status` too, so the game
-rebuilds for the new plugin.
+**If you change the profile later** (add a mod, update ZGW), merge again in TKMM and run step 2 again. It replaces
+`mods\ZGW` and clears the rebuild cache by itself when the plugin code changed; there is no need to delete anything by
+hand.
 
 **Without a new export location:** you can point step 2 at the folder TKMM already exports to for your emulator, such
 as an SD-card-style `...\atmosphere\contents\0100F2C0115B6000` or a `...\load\0100F2C0115B6000\...` mod folder. The
 script finds the title folder inside it. A separate folder is safer, though: an emulator folder can hold other mods
 that TKMM didn't put there.
 
-### 2. Build the mod folder
+### 2. Install: one command
 
 Open PowerShell in this folder and run (use your own two paths):
 
@@ -112,18 +115,40 @@ Open PowerShell in this folder and run (use your own two paths):
 powershell -ExecutionPolicy Bypass -File .\1-Build-ZGW-Mod.ps1 -Source "C:\ZGW-export" -Game "D:\Games\TotK"
 ```
 
-`-Game` is your TotK Recomp folder (the one with `totk.exe`). The script merges the split folders into
-`mods\ZGW\romfs`, copies `exefs` without UltraCam, and reports conflicts. 0 conflicts is normal: TKMM's split
-folders don't overlap.
+`-Game` is your TotK Recomp folder (the one with `totk.exe`). That one run does the whole job:
 
-### 3. Patch TotK Recomp
+- merges the split `RomfsLiteEX` parts into `mods\ZGW\romfs` and copies `exefs` without UltraCam and WiiXLaunch. 0
+  conflicts is normal: TKMM's split folders don't overlap.
+- replaces `mods\ZGW` in one step - the new copy is built next to the old one and swapped in when it is complete - so a
+  failed run leaves the copy you already had working.
+- patches `build-kit\runtime\plugin_init.c` and `build-kit\tools\exefs_plugins.py`, keeping the files your install had
+  as `.orig`. An older ZGW patch (the checker the 1.3 line ships, which refuses the 1.4.3 plugin) is upgraded rather
+  than mistaken for the current one.
+- deletes `build-cache\plugins.status` and `build-cache\rebuild.skip` **only when the code the build reads actually
+  changed**. A romfs-only update keeps the last verdict and needs no rebuild, and a run that changes nothing cannot
+  disable a working mod.
+- prints the check report from step 3, ending in the next step to take.
+
+What update a merge is for, without installing anything (`build id '…', product number '…'`, both printed):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\2-Patch-Recomp.ps1 -Game "D:\Games\TotK"
+powershell -ExecutionPolicy Bypass -File .\1-Build-ZGW-Mod.ps1 -Source "C:\ZGW-export" -DetectOnly
 ```
 
-It replaces `build-kit\runtime\plugin_init.c` and `build-kit\tools\exefs_plugins.py` (the originals are kept as
-`.orig`) and, **only when it actually wrote one**, deletes `build-cache\plugins.status` and `build-cache\rebuild.skip` so the next start rebuilds. Run on an install that is already in the wanted state, it writes nothing and leaves the last verdict alone, so a no-op run cannot disable a working mod.
+`2-Patch-Recomp.ps1 -Game "D:\Games\TotK"` still exists for patching the build files without touching the mod folder
+(`-Restore` puts the files your install had back, and clears the cache files, e.g. before removing the mod by hand).
+
+### 3. Check the install
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\1-Build-ZGW-Mod.ps1 -Check "D:\Games\TotK"
+```
+
+Nothing is changed. One line per check - folder, release, game update, the game's own `exefs`, the build files,
+`mods\ZGW` and which game update it was merged for, its plugin, the plugin verdict and its hook count, the rebuild gate -
+then `Next:`. Exit code 0 means that install can run ZGW (the verdict is `plugin`); 1 means something is left to do, and
+`Next:` says what (start the game so it rebuilds and records the verdict, upgrade the build files, merge again for the
+other game update, and so on).
 
 ### 4. Set the game to 1080p for the first run
 
@@ -152,7 +177,10 @@ in the background for the next start.
 | The window says the game's own `exefs` has mod files | Move those `subsdk*` / `.ips` files out of `exefs`. Mod plugins belong in `mods\ZGW\exefs`. |
 | The window says Windows refused the write | If TotK Recomp is in Program Files, right-click `ZGW-GUI.cmd` and choose **Run as administrator**. |
 | The rebuild ends in about 30 seconds with every step "skipped (current)" | The build files in `build-kit` weren't the patched ones when it ran. Run `2-Patch-Recomp.ps1` again; it reports "already patched" when they are. |
-| The log says `no rebuild: the last rebuild for them failed or was cancelled` | Delete `build-cache\rebuild.skip` and start again (`2-Patch-Recomp.ps1` does this). |
+| `-Check` says **TODO Build files the older ZGW patch** | That install's build files are the 1.3 line's, which know ZGW on 1.2.1 but refuse the 1.4.3 plugin. Patch them (`2-Patch-Recomp.ps1`, or Install again): they are upgraded in place, and the files the install had are kept as `.orig`. On game 1.2.1 it is only a note - ZGW works as it is - and it turns into a job the moment that install runs 1.4.3. |
+| `-Check` says **TODO Plugin no verdict yet** | Nothing is wrong: the build has not recorded a verdict since the mod or the build files changed. Start `totk.exe` once; it rebuilds and writes `build-cache\plugins.status`, then check again. |
+| `-Check` says **FAIL Mod folder ... but this install runs ...** | `mods\ZGW` was merged for the other game update. Merge ZGW again in TKMM with that install's update selected, then install that merge. |
+| The log says `no rebuild: the last rebuild for them failed or was cancelled` | Delete `build-cache\rebuild.skip` and start again (`2-Patch-Recomp.ps1` does this; `-Check` names it first). |
 | The Mods tab says ZGW's plugin "cannot run in the port" | `build-cache\plugins.status` gives the reason. The patch covers ZGW on 1.2.1 (**103 hooks**) and on 1.4.3 (**142 hooks**): the 1.4.3 plugin relocates `adrp` and conditional branches its own way and reaches more of the kernel, and both are handled. A future ZGW or game update can still hit a new reason, which the status file names. |
 | ZGW is on but "used without its code" | Switch **Use ZGW without its code** off on the Mods tab, delete `build-cache\plugins.status`, and restart. |
 | Crash while loading, especially at high resolution | Go back to 1080p and default shadows. |
@@ -164,10 +192,11 @@ and `mods: ZGW: ...` lines show what the port did with the mod.
 
 ## After a TotK Recomp update
 
-An update or reinstall puts back the original build files, so ZGW's plugin is refused again. The patch is tied to
-0.5.1, so on a newer version:
+An update or reinstall puts back the original build files, so ZGW's plugin is refused again. `-Check` shows it at once:
+the build-files line reads **the release's own files**. The patch is tied to 0.5.1, so on a newer version:
 
 - Check the new release's notes first; it may support ZGW without a patch.
+- Run `-Check`: if the release is one this tool patches, run `2-Patch-Recomp.ps1` (or Install again) and it is done.
 - Otherwise, apply `zgw-port.diff` by hand to the new `build-kit\runtime\plugin_init.c` and
   `build-kit\tools\exefs_plugins.py`, then delete `build-cache\plugins.status` and `build-cache\rebuild.skip`.
   If the files changed too much for the diff to apply, the changes need redoing for that version.
@@ -178,12 +207,16 @@ An update or reinstall puts back the original build files, so ZGW's plugin is re
 powershell -ExecutionPolicy Bypass -File .\2-Patch-Recomp.ps1 -Game "D:\Games\TotK" -Restore
 ```
 
-This puts the original build files back and clears the cache files. Then delete `mods\ZGW`, or switch it off on the
-Mods tab, so the next rebuild builds the game without the plugin.
+This puts back the build files your install had before the patch (the release's own, or the older ZGW patch a 1.3 install
+ships) and clears the cache files. Then delete `mods\ZGW`, or switch it off on the Mods tab, so the next rebuild builds
+the game without the plugin. **Remove ZGW** in the window does both in one step.
 
 ## Known limits
 
 - **Tested on game updates 1.2.1 and 1.4.3.** ZGW names game updates 1.0.0 to 1.4.3; the ones in between haven't been tried with the port.
+- **Game 1.4.3 on a 1.3-built install is verified in the plugin check only.** The 1.3 line's older checker is replaced
+  by the one that accepts the 1.4.3 plugin, and that replacement has been run against a recorded 1.4.3 plugin run
+  (accepted, 142 hooks); a full boot of game 1.4.3 on a 1.3-built install has not been played through yet.
 - **ZGW's SD card settings don't load.** ZGW reads `ZGW\TOTK\Config\Heap.ini` from inside a hook on the system's SD card
   mount, which never runs in the port, so it uses its built-in heap sizes.
 - **Not every feature has been played through.** If one breaks or crashes, `logs\totk.log` from that run names the code
@@ -195,13 +228,15 @@ Mods tab, so the next rebuild builds the game without the plugin.
 
 ## Checking the window's logic
 
-The install logic has tests that build fake game and fake TKMM folders in your temp folder, so they never touch your real game:
+The install, patch and check logic has tests that build fake game and fake TKMM folders in your temp folder, so they never touch your real game:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tests\Test-ZgwCore.ps1
 ```
 
-All tests should pass. The window itself has a layout check too:
+All 61 should pass. They cover the release matrix (every release this tool patches, and the ones it refuses), the four
+build-file states and the upgrade of the older ZGW patch, the plugin verdict, every state the check report can be in, and
+the command line's exit codes. The window itself has a layout check too:
 
 ```powershell
 powershell -STA -ExecutionPolicy Bypass -File .\ZGW-GUI.ps1 -SelfTest
