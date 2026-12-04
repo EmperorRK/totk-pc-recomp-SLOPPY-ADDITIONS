@@ -170,5 +170,25 @@ void main() {
         out_col *= multi_bounce_ao(ao_s, albedo);
     }
 
+    // 3. Phase 10D: indirect diffuse from the traced GI probe. The probe is zero unless hwrt_gi is on, so this needs no flag of
+    //    its own - no probe, no contribution. It is sky-coloured fill weighted by how much sky the surface can see and by its
+    //    own albedo, which is what one-bounce diffuse lighting from a sun-only scene reduces to.
+    vec3 gi_col = vec3(0.0);
+    {
+        float gi = texelFetch(u_raw, hc, 0).b;   // the probe, sampled where this pixel maps
+        if (gi > 0.001) {
+            vec3 alb_gi = pc.flags.y > 0.5 ? clamp(texelFetch(u_albedo, px, 0).rgb, vec3(0.05), vec3(0.95)) : vec3(0.5);
+            gi_col = alb_gi * gi * (strength * 0.10);
+            out_col += gi_col;
+        }
+    }
+
+    // DEBUG=19 shows the indirect term alone, so it can be judged without the scene on top of it.
+    if (dbg == 19) {
+        float v = clamp(dot(gi_col, vec3(0.3333)) * 8.0, 0.0, 1.0);
+        imageStore(u_scene, px, vec4(v, v, v, 1.0));
+        return;
+    }
+
     imageStore(u_scene, px, vec4(max(out_col, vec3(0.0)), 1.0));
 }
