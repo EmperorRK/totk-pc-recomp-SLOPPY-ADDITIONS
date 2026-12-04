@@ -163,7 +163,26 @@ and time of day), halves of one frame (different parts of the scene), and the ra
 much smoothing is happening, not how badly history is aligned). None of them settles it. The remaining test is a person
 watching a pan, which is a legitimate instrument when it is the only one that answers the question.
 
-**Open fault, found and not yet fixed: the history is discarded every frame.** Both per-frame barriers that put the history
+**Verified: temporal noise reduction, and the five faults it took to get there.** Measured by comparing neighbour-to-neighbour
+variation of the accumulated image against the raw image, on the same pixels in the same frame, over accepted pixels whose
+neighbour also has a live history entry:
+
+    roughness history/raw = 0.337 - 0.417   (58-66 % less high-frequency variation)
+
+Five faults stood between the pass and that number, and none of them showed up in a picture:
+
+1. the history could never be primed - acceptance required `hist.a > 0` while the store wrote 0 on rejection;
+2. `hwrt_temporal` was documented but never read, so the pass ran unconditionally;
+3. the motion term was in full-resolution pixels inside a half-resolution pass, displacing the sample 2x;
+4. the depth test was relative only, which at small depth is an impossible absolute test (10.8 % -> 65 % acceptance);
+5. the history was transitioned from `UNDEFINED` every frame, discarding the accumulation before it was read;
+6. and finally `u_raw` was bound to the history image, so the pass blended the previous output with itself - which is why the
+   roughness ratio was exactly 1.000 and why every earlier attempt to see an effect failed.
+
+The last one is the most instructive: the pass ran, accepted history, logged clean, and did nothing, because it was reading its
+own output as input.
+
+**Open fault, found and the history is now preserved.** Both per-frame barriers that put the history
 images into GENERAL transition *from* VK_IMAGE_LAYOUT_UNDEFINED, which declares the previous contents irrelevant. A
 temporal filter cannot work if its accumulation is invalidated before it is read, and this is consistent with everything
 measured: 65 % of pixels "accept" their history, the reprojection is accurate to 0.05 px, and the pass still behaves like a

@@ -179,8 +179,11 @@ void main() {
         vec4 hist_n = textureLod(u_history, uv + vec2(1.0 / size.x, 0.0), 0.0);
         if (hist_n.a > 0.0) {
             float s_r = textureLod(u_raw, uv + vec2(1.0 / size.x, 0.0), 0.0).r;
-            // Compare like with like: both samples from the accumulated image, and both from this frame raw image.
-            atomicAdd(u_tstats.s[16], uint(clamp(abs(hist.r - hist_n.r), 0.0, 8.0) * 256.0));
+            // Compare like with like: both samples from the accumulated image AT THEIR OWN PIXEL. hist.r is the history at
+            // the reprojected position, which is a different place on screen - comparing it against a neighbour here measures
+            // the scene, not the filter. That mistake is what made two earlier readings meaningless.
+            float hist_here = textureLod(u_history, uv, 0.0).r;
+            atomicAdd(u_tstats.s[16], uint(clamp(abs(hist_here - hist_n.r), 0.0, 8.0) * 256.0));
             atomicAdd(u_tstats.s[17], uint(clamp(abs(source - s_r), 0.0, 8.0) * 256.0));
             atomicAdd(u_tstats.s[18], 1u);   // sample count, so the C side can report per-pixel means
         }
