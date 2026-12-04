@@ -4,7 +4,13 @@
 x86-64 application for Windows and Linux ([docs/architecture.md](docs/architecture.md)). This fork, **SLOPPY ADDITIONS**,
 puts a custom graphics suite on top of the stock port — colour grading, a free camera, ambient occlusion, screen-space and
 hardware ray tracing, hardware MSAA, a GPU/CPU pipeline profiler — plus native cheats, a Quality-of-life tab and ZGW
-support. Every addition is off by default.
+support.
+
+**The graphics additions are off by default.** The Quality-of-life switches are the exception: they start on, because
+they only change the game in ways players ask for.
+
+**This is a fork, not the upstream project.** It builds on [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp)
+and is not merged into it; the upstream project is unaffected.
 
 > [!IMPORTANT]
 > **No game files are included.** You need your own legally obtained copy of *Tears of the Kingdom*, dumped from your own console: the base game and the 1.1.0, 1.2.1 or 1.4.3 update. Instructions for obtaining those files will not be provided.
@@ -13,20 +19,39 @@ support. Every addition is off by default.
 
 ## Which build to use
 
-| Line | Base | Branch | Releases |
-|---|---|---|---|
-| **1.2** | TotK Recomp 0.5.1 | `main` | [v1.2](/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.2) (also v1.1, v1.0) — the established line |
-| **1.3** | TotK Recomp 0.5.2 | `0.5.2` | 1.3, the 0.5.2 rebase; the same features on the newer base |
+**To play now, take the newest tagged release, [v1.2](/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.2).** It
+is the **1.2 line**: base TotK Recomp 0.5.1, on branch **`main`** (the repository's default branch), and runs game
+**1.2.1** or **1.4.3**.
 
-Both are playable and carry the same features; 1.3 tracks upstream's newer base. This README describes them together —
-where they differ, it says so. Download the newest [release](/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest) and read its notes.
+There is a second line, **1.3**, on branch **`0.5.2`**: the same features rebuilt on upstream 0.5.2. It has **no tagged
+release yet**, so it is for building from the branch or installing with a setup you built yourself.
+
+| Line | Base | Branch | Tagged release |
+|---|---|---|---|
+| **1.2** | TotK Recomp 0.5.1 | `main` | yes — [v1.2](/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.2) (also v1.1, v1.0) |
+| **1.3** | TotK Recomp 0.5.2 | `0.5.2` | not yet |
+
+Both carry the same features and both are playable. This README describes them together and says where they differ.
 
 ## Status
 
-The port is playable. This fork's graphics suite is **experimental** and rides on top of it: expect visual bugs and
-crashes, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. The game updates
-**1.1.0**, **1.2.1** and **1.4.3** are supported; 1.2.1 is the most played.
+**Stable:** the port and the base features in *From upstream* below. **Playable but experimental:** this fork's graphics
+suite and hardware ray tracing — expect visual bugs and crashes, and read the
+[known issues](docs/graphics-suite.md#known-issues) before turning anything on. **On by default:** the Quality-of-life
+switches and nothing else.
 
+The game updates **1.1.0**, **1.2.1** and **1.4.3** are supported; 1.2.1 is the most played and the most tested.
+
+## What is where
+
+| Path | What it holds |
+|---|---|
+| [`docs/`](docs) | every document: the graphics suite, the settings reference, the menu as text, mods, cheats, ZGW, building, the installer |
+| [`runtime/`](runtime) | the port's runtime in C and C++: the Vulkan renderer, the in-game menu, this fork's passes and switches |
+| [`recomp/`](recomp) | the static recompiler (Python) and one patch set per game update |
+| [`tools/`](tools) | build and packaging scripts, the ZGW converter, `menu_map.py` |
+| [`installer/`](installer) | the setup application |
+| [`tests/`](tests) | the checks a change has to pass |
 ## What this fork adds
 
 Full detail, every setting and the caveats: **[docs/graphics-suite.md](docs/graphics-suite.md)**.
@@ -58,7 +83,9 @@ the Switch-only plugins, and patches the port's two build files so ZGW's own cod
 
 - Tools and instructions: **[tools/zgw/README.md](tools/zgw/README.md)**
 - Which port builds it works on, and what the port change does: **[docs/zgw.md](docs/zgw.md)**
-- Stock upstream 0.5.2 and newer are not supported; the fork's own builds are.
+- **ZGW is made per game update**: a merge exported for 1.2.1 will not load on 1.4.3. The converter reads the merge,
+  tells you which update it is for, and warns when it disagrees with the install.
+- It works on this fork's own builds on either line. Stock upstream 0.5.2 and newer are not supported.
 
 ## Performance
 
