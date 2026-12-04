@@ -238,7 +238,7 @@ static int ensure_raw_img(VkCtx *c, uint32_t w, uint32_t h) {
     vk_queue_unlock();
     free_raw_img(c);
     VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-                            .format = VK_FORMAT_R16G16_SFLOAT, .extent = {hw, hh, 1}, .mipLevels = 1, .arrayLayers = 1,
+                            .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {hw, hh, 1}, .mipLevels = 1, .arrayLayers = 1,   // four channels: r shadow, g RTAO, b GI escape, a spare
                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
@@ -247,7 +247,7 @@ static int ensure_raw_img(VkCtx *c, uint32_t w, uint32_t h) {
         return 0;
     }
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = H.raw_img,
-                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16_SFLOAT,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16B16A16_SFLOAT,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     if (vkCreateImageView(c->device, &vi, NULL, &H.raw_view) != VK_SUCCESS) {
         free_raw_img(c);
@@ -906,10 +906,14 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         cam->sun_world[0], cam->sun_world[1], cam->sun_world[2], cone_tan,
         (float)H.hw, (float)H.hh, (float)W, (float)Hh,
         2.2f, 120.0f, (float)(H.frame_idx & 63u), (float)s.debug,
+        // the alpha push block below carries the GI flag in its spare z slot
+        
         cam->view[0], cam->view[1], cam->view[2],  cam->view[3],
         cam->view[4], cam->view[5], cam->view[6],  cam->view[7],
         cam->view[8], cam->view[9], cam->view[10], cam->view[11],
-        s.alpha_cut, s.alpha_test ? 1.0f : 0.0f, 0.0f, (float)((H.frame_idx & 3u) * RT_MAT_META_MAX)};
+        s.alpha_cut, s.alpha_test ? 1.0f : 0.0f,
+        // alpha.z is the spare slot and now carries the GI probe flag, read once per frame.
+        (cfg_double("TOTK_HWRT_GI") > 0.5) ? 1.0f : 0.0f, (float)((H.frame_idx & 3u) * RT_MAT_META_MAX)};
     H.frame_idx++;
     vkCmdPushConstants(cb, H.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tr_pc, tr_pc);
     vkCmdDispatch(cb, (H.hw + 7u) / 8u, (H.hh + 7u) / 8u, 1);

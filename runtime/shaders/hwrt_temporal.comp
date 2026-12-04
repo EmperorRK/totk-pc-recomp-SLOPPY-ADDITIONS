@@ -152,9 +152,8 @@ void main() {
     int dbg = int(pc.viewport.w + 0.5);
     vec3 colour;
     if (dbg == 17) {
-        // 10D: the trace pass put the GI probe in the signal's g channel; colour it here, because only the history
-        // image has the channels a picture needs.
-        colour = vec3(textureLod(u_raw, uv, 0.0).g);
+        // 10D: the probe has its own channel in the four-channel signal now.
+        colour = vec3(textureLod(u_raw, uv, 0.0).b);
     } else if (dbg == 12) {
         vec2 off = (reproj - vec2(p)) / size;
         colour = vec3(off.x * 8.0 + 0.5, off.y * 8.0 + 0.5, 0.5);
@@ -170,7 +169,8 @@ void main() {
         // surface at the same instant.
         colour = vec3(source_colour, filtered, clamp(abs(source_colour - filtered) * 4.0, 0.0, 1.0));
     } else {
-        colour = vec3(filtered, var, 0.0);   // g carries the variance into next frame's history
+        // g carries the variance into next frame's history, b carries the GI probe so the denoise can consume it.
+        colour = vec3(filtered, var, textureLod(u_raw, uv, 0.0).b);
     }
 
     if (accepted) atomicAdd(u_tstats.s[11], 1u);

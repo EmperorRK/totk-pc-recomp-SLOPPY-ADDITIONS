@@ -336,7 +336,9 @@ void main() {
         rtao_vis = mix(1.0, clamp(1.0 - (occ / float(N_AO)) * 1.45, 0.0, 1.0), dist_fade);
     }
 
-    float out_g = rtao_vis;
-    if (dbg == 17) out_g = gi_escape(orig, N, 12.0, h0, h1);   // 10D probe: the GI histogram's first bin
-    imageStore(u_out, hpx, vec4(sun_vis, out_g, 0.0, 1.0));
+    // Four channels now: r the shadow term, g RTAO, b the GI escape probe. The probe used to borrow g at the cost of
+    // clobbering RTAO in that build; with its own channel it can coexist, which is what 10D needs to consume it.
+    float gi = 0.0;
+    if (dbg == 17 || pc.alpha.z > 0.5) gi = gi_escape(orig, N, 12.0, h0, h1);
+    imageStore(u_out, hpx, vec4(sun_vis, rtao_vis, gi, 1.0));
 }
