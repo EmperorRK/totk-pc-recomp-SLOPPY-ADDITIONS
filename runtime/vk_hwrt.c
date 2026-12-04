@@ -476,17 +476,18 @@ static int init_hwrt(VkCtx *c) {
     H.p_comp  = make_cs(c, H.l_comp,  hwrt_compact_spv, sizeof hwrt_compact_spv);
     H.p_trace = make_cs(c, H.l_trace, hwrt_trace_spv,   sizeof hwrt_trace_spv);
     // Phase 10C: the temporal pass. Four sampled inputs, one storage target, and the camera block.
-    VkDescriptorSetLayoutBinding b_tmp[7] = {
+    VkDescriptorSetLayoutBinding b_tmp[8] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {5, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
-        {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+        {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
     VkDescriptorSetLayoutCreateInfo dl_tmp = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                               .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                              .bindingCount = 7, .pBindings = b_tmp};
+                                              .bindingCount = 8, .pBindings = b_tmp};
     VkPushConstantRange pr_tmp = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 48};
     VkPipelineLayoutCreateInfo pl_tmp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
                                          .setLayoutCount = 1, .pSetLayouts = &H.dsl_temporal,
@@ -717,6 +718,13 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     if (H.readback_ptr) {
         vmaInvalidateAllocation(c->vma, H.readback_alloc, 0, 48);
         memcpy(prev_stats, H.readback_ptr, 48);
+        if ((H.frame_idx % 120u) == 0u && H.hw && H.hh) {
+            // The temporal pass counts accepted pixels into the stats slot it shares with the other RT passes
+            // (index 11, which was spare). Read here because this is where prev_stats is refreshed, every frame.
+            double pct = 100.0 * (double)prev_stats[11] / (double)(H.hw * H.hh);
+            if (pct > 100.0) pct = 100.0;
+            rt_log("vk_hwrt: 10C temporal: history accepted %.1f%% of %u px", pct, H.hw * H.hh);
+        }
     }
 
     VkCommandBuffer cb = ex->cb;
@@ -945,8 +953,9 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             {H.near_samp, H.hist_view[rd], VK_IMAGE_LAYOUT_GENERAL},
             {VK_NULL_HANDLE, H.hist_view[wr], VK_IMAGE_LAYOUT_GENERAL}};
         VkDescriptorImageInfo ii_alb = {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL};
+        VkDescriptorBufferInfo bi_tstats = {H.stats_buf, 0, 48};
         VkDescriptorBufferInfo bi_cam = {H.cam_buf, 0, 128};
-        VkWriteDescriptorSet w_t[7] = {
+        VkWriteDescriptorSet w_t[8] = {
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_t[0]},
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -960,8 +969,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1,
              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bi_cam},
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 6, .descriptorCount = 1,
-             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_alb}};
-        rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_temporal, 0, 7, w_t);
+             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_alb},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 7, .descriptorCount = 1,
+             .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_tstats}};
+        rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_temporal, 0, 8, w_t);
         float tmp_pc[12] = {(float)H.hw, (float)H.hh, H.have_prev_cam ? 1.0f : 0.0f, (float)s.debug,
                             0.02f, 0.5f, 200.0f, 1.5f,
                             // Albedo demodulation is implemented in the shader but OFF: with it on, the sky control
@@ -981,6 +992,15 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         // The denoise pass samples what was just written, so the two must be ordered.
         img_barrier(cb, H.hist_img[wr], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                     CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    }
+
+    // The stats copy above happens before the temporal pass, so anything that pass adds is wiped by the next frame's
+    // fill before the host ever sees it. A second copy after it keeps the acceptance counter.
+    if (temporal_on && H.p_temporal && H.hist_ready && H.cam_ptr) {
+        mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        VkBufferCopy bc_t2 = {0, 0, 48};
+        vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc_t2);
     }
 
     // 4. Pass 3: Joint-bilateral 5x5 denoise & HDR scene composite
