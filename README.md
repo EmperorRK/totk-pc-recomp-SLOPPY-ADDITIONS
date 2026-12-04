@@ -103,6 +103,9 @@ the Switch-only plugins, and patches the port's two build files so ZGW's own cod
 - Which port builds it works on, and what the port change does: **[docs/zgw.md](docs/zgw.md)**
 - **ZGW is made per game update**: a merge exported for 1.2.1 will not load on 1.4.3. The converter reads the merge,
   tells you which update it is for, and warns when it disagrees with the install.
+- **Installing is one action.** `tools/zgw/1-Build-ZGW-Mod.ps1 -Source "<TKMM merge>" -Game "<install>"` builds the mod,
+  patches or upgrades the build files and clears the rebuild gate only when the code the build reads actually changed;
+  `-Check "<install>"` then says whether that install can run ZGW, and what is left to do.
 - It works on this fork's own builds on either line. Stock upstream 0.5.2 and newer are not supported.
 
 ## Performance
