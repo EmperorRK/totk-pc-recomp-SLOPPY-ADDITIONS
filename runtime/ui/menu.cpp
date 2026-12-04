@@ -2823,7 +2823,8 @@ extern "C" int m1_durability_items(uint64_t *items, uint32_t *counts, uint32_t *
 extern "C" int menu_cursor_shortcut_panes(float out[][2], int max);
 
 static void m1_durability_draw(const MenuTarget *t, float scale) {
-    if (!cfg_bool("TOTK_DURABILITY_NUMBERS")) return;
+    const char *on = cfg_get("TOTK_DURABILITY_NUMBERS");   // raw read: the row exists only once the menu laid out
+    if (on && !strcmp(on, "0")) return;
     float panes[4][2];
     int np = menu_cursor_shortcut_panes(panes, 4);
     if (np <= 0) return;
