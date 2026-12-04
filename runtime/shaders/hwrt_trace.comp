@@ -157,6 +157,30 @@ float ao_ray(vec3 orig, vec3 dir, float tmin, float max_t, bool cutout) {
     return 1.0;
 }
 
+// Phase 10D: cosine-weighted direction around n, the sampling rule a diffuse bounce needs.
+vec3 cosine_dir(vec3 n, float u1, float u2) {
+    float r = sqrt(u1);
+    float phi = 2.0 * PI * u2;
+    vec3 t, b;
+    build_basis(n, t, b);
+    return normalize(t * (r * cos(phi)) + b * (r * sin(phi)) + n * sqrt(max(1.0 - u1, 0.0)));
+}
+
+// Fraction of N_GI cosine rays that reach open sky: 1 = unobstructed, 0 = boxed in. This is the inbound light a one-bounce
+// GI term can gather from the sun-only scene this port can see.
+float gi_escape(vec3 orig, vec3 n, float max_t, float h0, float h1) {
+    const int N_GI = 4;
+    float esc = 0.0;
+    for (int i = 0; i < N_GI; i++) {
+        vec3 d = cosine_dir(n, fract(h0 + float(i) * 0.6180339887), fract(h1 + float(i) * 0.4142135624));
+        rayQueryEXT rq;
+        rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsNoneEXT, 0xFF, orig, 0.05, d, max_t);
+        while (rayQueryProceedEXT(rq)) { }
+        if (rayQueryGetIntersectionTypeEXT(rq, true) == gl_RayQueryCommittedIntersectionNoneEXT) esc += 1.0;
+    }
+    return esc / float(N_GI);
+}
+
 void main() {
     ivec2 hpx = ivec2(gl_GlobalInvocationID.xy);
     int HW = int(pc.size.x), HH = int(pc.size.y);
@@ -312,5 +336,7 @@ void main() {
         rtao_vis = mix(1.0, clamp(1.0 - (occ / float(N_AO)) * 1.45, 0.0, 1.0), dist_fade);
     }
 
-    imageStore(u_out, hpx, vec4(sun_vis, rtao_vis, 0.0, 1.0));
+    float out_g = rtao_vis;
+    if (dbg == 17) out_g = gi_escape(orig, N, 12.0, h0, h1);   // 10D probe: the GI histogram's first bin
+    imageStore(u_out, hpx, vec4(sun_vis, out_g, 0.0, 1.0));
 }
