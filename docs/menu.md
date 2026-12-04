@@ -7,6 +7,10 @@ The layout is always the same: a tab bar across the top (`L`/`R` or `Q`/`E` chan
 left, and a paragraph explaining the focused row in the right-hand pane. **The right pane is the documentation** —
 most rows have three or four sentences there, so focusing a row is usually faster than looking it up.
 
+A row with more than two values is a **selector**: `A` (Enter) or a click opens the list of every value, the D-pad or
+the arrow keys move through it, and `A` picks the value under the cursor. Left and right on the row itself still step
+through the values, so a short list needs no list at all. Two-value rows keep the plain flip.
+
 Rows carry a note under the title when it matters:
 
 | Note | Meaning |
