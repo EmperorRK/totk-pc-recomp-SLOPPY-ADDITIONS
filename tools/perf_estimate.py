@@ -88,23 +88,26 @@ def main():
           % (a.res, a.scale * 100))
 
     if a.table:
-        print('  %-12s %9s %9s %9s %9s' % ('card', 'base', 'rt', 'mix', 'rt+mix'))
+        print('  %-12s %8s %8s %8s %8s' % ('card', 'base', 'rt', 'mix', 'rt+mix'))
         for name in sorted(CARDS, key=CARDS.get, reverse=True):
-            row = [estimate(s, res=a.res, scale=a.scale, factor=CARDS[name]) for s in ('base', 'rt', 'mix', 'rt+mix')]
-            print('  %-12s %8.1f  %8.1f  %8.1f  %8.1f' % (name, *row))
-        print('\n  ms of GPU work per frame; divide 1000 by a figure for the fps that GPU work alone would allow.')
+            row = [1000.0 / estimate(s, res=a.res, scale=a.scale, factor=CARDS[name]) for s in ('base', 'rt', 'mix', 'rt+mix')]
+            print('  %-12s %8.0f %8.0f %8.0f %8.0f' % (name, *row))
+        print('\n  fps the GPU work alone allows at this resolution and render scale; the frame rate you see is lower where')
+        print('  the CPU or the present path is the limit (docs/performance.md).')
         return 0
 
-    print('  %-34s %10s %10s' % ('scenario', 'GPU ms', 'GPU-bound fps'))
+    print('  %-34s %10s %9s' % ('scenario', 'fps', 'GPU ms'))
     for name in ('base', 'rt', 'mix', 'rt+mix'):
         ms = estimate(name, res=a.res, scale=a.scale, factor=factor)
-        print('  %-34s %10.2f %10.0f' % ((name + ' (' + ('every option off' if name == 'base' else
+        fps = 1000.0 / ms
+        print('  %-34s %10.0f %9.2f' % ((name + ' (' + ('every option off' if name == 'base' else
                                                          'hardware RT' if name == 'rt' else
                                                          'other techniques' if name == 'mix' else 'everything but MSAA') + ')'),
-                                        ms, 1000.0 / ms))
-    print('\n  A frame is longer than its GPU time: CPU, uploads, present and fence waits add to it, and the port does not')
-    print('  overlap them. Use the measured whole-frame captures in docs/performance.md for that, and this table for what')
-    print('  a GPU and a resolution do to the options.')
+                                        fps, ms))
+    print('\n  These are the rates the GPU work allows. A frame also carries CPU, uploads, present and fence waits, and the')
+    print('  port does not overlap them with GPU work, so the rate you see is lower whenever those are the limit. The')
+    print('  measured captures in docs/performance.md show both ends of that: 174 fps with ray tracing alone, 25.3 with the')
+    print('  full feature stack.')
     return 0
 
 
