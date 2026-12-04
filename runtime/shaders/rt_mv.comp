@@ -1,0 +1,56 @@
+#version 450
+// Phase 10C — full-resolution camera motion vectors for the ray tracing path, independent of DLSS/FSR/DLAA.
+//
+// The upscalers' own motion-vector pass (shaders/dlaa_mv.comp) only runs when one is armed. RT denoising (SVGF) and RT
+// reflections need the same vectors whether or not one is, so this pass reconstructs each pixel's world position from the
+// G-buffer's linear depth (R32F, z / zfar, the value vk_scene stores) through this frame's camera and projects it through
+// last frame's, writing last frame's window position minus this frame's, in render pixels and without any jitter. Same
+// convention as the upscaler's pass; only the source of the matrices differs (VkSceneCam) and that it always runs while
+// hardware RT does.
+//
+// The reconstruction matches shaders/hwrt_trace.comp view_pos: ndc = uv * 2 - 1 with y pointing down, and
+// view = (ndc.x * z / px, -ndc.y * z / py, -z), where px/py are the projection matrix's [0][0] and [1][1]. The camera's
+// view-projection's 3x3 is the world->view rotation, so world-relative = R^T * view and world = rel + cam_world.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_depth;        // full-res R32F linear depth (z / zfar)
+layout(binding = 1, rg16f) uniform writeonly image2D u_mv;
+
+layout(push_constant) uniform RtMvPC {
+    vec4 size;   // x: full_w, y: full_h, z: zfar, w: previous frame valid (0/1)
+    vec4 proj;   // x: px (projection [0][0]), y: py ([1][1]), z: 0, w: 0
+    vec4 vp0;    // current world->clip row 0 (c4 rows 3..6 of the scene block)
+    vec4 vp1;
+    vec4 vp2;
+    vec4 vp3;
+    vec4 pvp0;   // previous frame's world->clip rows
+    vec4 pvp1;
+    vec4 pvp2;
+    vec4 pvp3;
+    vec4 cam;    // xyz: this frame's camera world position
+    vec4 pcam;   // xyz: previous frame's camera world position
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    int W = int(pc.size.x), H = int(pc.size.y);
+    if (p.x >= W || p.y >= H) return;
+    float d = texelFetch(u_depth, p, 0).x;
+    vec2 mv = vec2(0.0);
+    if (pc.size.w > 0.5 && d > 1e-5 && d < 0.999 && pc.proj.x > 1e-6 && pc.proj.y > 1e-6) {
+        float z = d * pc.size.z;
+        vec2 ndc = (vec2(p) + 0.5) / pc.size.xy * 2.0 - 1.0;
+        vec3 view = vec3(ndc.x * z / pc.proj.x, -ndc.y * z / pc.proj.y, -z);
+        vec3 rel = vec3(dot(vec3(pc.vp0.x, pc.vp1.x, pc.vp2.x), view),
+                        dot(vec3(pc.vp0.y, pc.vp1.y, pc.vp2.y), view),
+                        dot(vec3(pc.vp0.z, pc.vp1.z, pc.vp2.z), view));
+        vec4 world = vec4(rel + pc.cam.xyz, 1.0);
+        vec4 clip = mat4(pc.pvp0, pc.pvp1, pc.pvp2, pc.pvp3) * world;
+        if (clip.w > 1e-6) {
+            vec2 pn = clip.xy / clip.w;
+            vec2 pwin = vec2((pn.x * 0.5 + 0.5) * pc.size.x, (0.5 - pn.y * 0.5) * pc.size.y);
+            mv = pwin - (vec2(p) + 0.5);
+        }
+    }
+    imageStore(u_mv, p, vec4(mv, 0.0, 1.0));
+}
