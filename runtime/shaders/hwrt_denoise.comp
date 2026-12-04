@@ -185,8 +185,12 @@ void main() {
             // Bounce light fills what the sun misses, so it is weighted by shadow rather than added everywhere. The earlier
             // attempt scaled it globally and washed the picture out; this applies it where sun_vis is low and leaves lit surfaces
             // alone, which is both physically what a bounce does and why it can be turned up without losing contrast.
+            // Scale calibrated in one frame against the same material's sun contribution, not against a grey level:
+            // shaded grass read 12.76 and lit grass 44.96, so the sun gives that surface 32.20 levels. A single sky bounce
+            // should put back a fraction of that, not all of it - 15 % was chosen, i.e. 4.83 levels. The probe measured
+            // +8.05 levels at a scale of 1.5, so the scale is 1.5 * 4.83 / 8.05 = 0.90.
             float shadow_w = clamp(1.0 - sun_vis, 0.0, 1.0);
-            gi_col = alb_gi * gi * (strength * 1.5 * shadow_w);
+            gi_col = alb_gi * gi * (strength * 0.90 * shadow_w);
             // DEBUG=20 is a checkerboard A/B: half the pixels get the term, half do not. Adjacent pixels of the same surface
             // differ only by this term, so the difference between even and odd pixels measures its contribution directly - the
             // one comparison two runs cannot make on a game whose weather moves.

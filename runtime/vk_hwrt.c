@@ -420,12 +420,14 @@ static int init_hwrt(VkCtx *c) {
         {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
-    VkDescriptorSetLayoutBinding b_tr0[5] = {
+    VkDescriptorSetLayoutBinding b_tr0[6] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
-        {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+        {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        // 10D: the G-buffer albedo, so a bounce ray can return the colour of the surface it landed on.
+        {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
     VkDescriptorSetLayoutBinding b_den[6] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
@@ -439,7 +441,7 @@ static int init_hwrt(VkCtx *c) {
                                               .bindingCount = 6, .pBindings = b_comp};
     VkDescriptorSetLayoutCreateInfo d_tr0 = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                              .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                             .bindingCount = 5, .pBindings = b_tr0};
+                                             .bindingCount = 6, .pBindings = b_tr0};
     VkDescriptorSetLayoutCreateInfo d_den = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                              .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
                                              .bindingCount = 6, .pBindings = b_den};
@@ -881,14 +883,17 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_trace, 1, 2, tr_sets2, 0, NULL);
     vk_rt_mat_meta_flush(H.frame_idx & 3u);
     vk_rt_mat_dummy_prime(cb);
-    VkDescriptorImageInfo ii_tr[2] = {
+    VkDescriptorImageInfo ii_tr[3] = {
         {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
-        {VK_NULL_HANDLE, H.raw_view, VK_IMAGE_LAYOUT_GENERAL}};
+        {VK_NULL_HANDLE, H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
+        // 10D: the hit albedo. Bound to the depth view when the G-buffer has no albedo target; alpha.z's bit 1 is 0
+        // then and the shader never samples it.
+        {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL}};
     VkDescriptorBufferInfo bi_tr[3] = {
         {H.rt_uv_buf, 0, (VkDeviceSize)build_tris * 48ull},
         {H.tri_meta_buf, 0, (VkDeviceSize)build_tris * 4ull},
         {H.stats_buf, 0, 80}};
-    VkWriteDescriptorSet w_tr[5] = {
+    VkWriteDescriptorSet w_tr[6] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_tr[0]},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
@@ -898,8 +903,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_tr[1]},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1,
-         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_tr[2]}};
-    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_trace, 0, 5, w_tr);
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi_tr[2]},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_tr[2]}};
+    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_trace, 0, 6, w_tr);
     float cone_tan = 0.006f + s.softness * 0.052f;
     float tr_pc[32] = {
         j->pc[0], j->pc[1], j->pc[2], (float)s.mode,
@@ -912,8 +919,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         cam->view[4], cam->view[5], cam->view[6],  cam->view[7],
         cam->view[8], cam->view[9], cam->view[10], cam->view[11],
         s.alpha_cut, s.alpha_test ? 1.0f : 0.0f,
-        // alpha.z is the spare slot and now carries the GI probe flag, read once per frame.
-        (cfg_double("TOTK_HWRT_GI") > 0.5) ? 1.0f : 0.0f, (float)((H.frame_idx & 3u) * RT_MAT_META_MAX)};
+        // alpha.z packs the GI switches: bit 0 the probe, bit 1 the hit albedo image exists. Both are read per frame; the
+        // albedo bit is what makes the probe fall back to the primary pixel instead of sampling a depth view as colour.
+        (float)(((cfg_double("TOTK_HWRT_GI") > 0.5) ? 1 : 0) | (alb_view ? 2 : 0)),
+        (float)((H.frame_idx & 3u) * RT_MAT_META_MAX)};
     H.frame_idx++;
     vkCmdPushConstants(cb, H.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tr_pc, tr_pc);
     vkCmdDispatch(cb, (H.hw + 7u) / 8u, (H.hh + 7u) / 8u, 1);
@@ -950,6 +959,11 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         if (!dbg_logged) {
             dbg_logged = 1;
             rt_log("vk_hwrt: debug value reaching the passes = %d (hwrt_debug)", s.debug);
+            // The mode, not "something was created": 10D's two parts are read per frame, and a log line that names only
+            // the probe would hide a missing albedo image the way "temporal pass ready" once hid an inert setting.
+            rt_log("vk_hwrt: 10D GI probe %s, hit albedo %s",
+                   cfg_double("TOTK_HWRT_GI") > 0.5 ? "on" : "off (hwrt_gi = 0)",
+                   alb_view ? "bound (G-buffer)" : "absent (falls back to the primary pixel)");
         }
     }
 

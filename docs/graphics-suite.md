@@ -122,10 +122,18 @@ comparison is the same surface at the same instant:
 
 The sky row is the control: it carries no ray-traced signal, so the pass must not change it, and it does not.
 
-**Debug views** (`hwrt_debug`): 1 reprojection offset, 2 history validity, 3 accumulated frame count, 4 the per-pixel A/B
-above, 5 the negative control (identity reprojection, so a moving camera must misalign the history). Views 1-5 pass the
-signal through the denoise pass untouched and are stored raw — a tone curve or the composite silently turns a diagnostic
-into a picture of the scene, which invalidated three earlier readings before it was understood.
+**Debug views** (`hwrt_debug`, 0..20; the number in `totk.ini` is the number the passes see, and the first frame logs it):
+`1` sun visibility, `2` RTAO, `3` both, `8` BLAS/cell heatmap, `9` the alpha cutout against solid, `10` motion vectors,
+`12` reprojection offset, `13` history validity (white accepted / red rejected / black none), `14` accumulated frame count,
+`15` the per-pixel A/B (R raw, G accumulated, B 4x their difference), `16` the same under deliberately broken reprojection
+(the C side feeds identity rows), `17` the GI probe, `18` flat grey, `19` the indirect term alone, `20` the checkerboard A/B.
+Views 1-5 pass the signal through the denoise pass untouched and are stored raw — a tone curve or the composite silently turns a
+diagnostic into a picture of the scene, which invalidated three earlier readings before it was understood.
+
+**The sky and the HUD are drawn after the RT pass, so every debug view has them on top.** A flat-grey frame is grey on the
+ground and still shows sky, clouds and HUD. That nearly cost this session a false alarm: the ground of `hwrt_debug = 18` read
+sd 0.31 over 2 million pixels, 99.9 % within one level of the mode, while the sky above the horizon carried a 15-level structure
+from the pass that draws it. Read a diagnostic in the region the RT pass owns, and keep the sky as the negative control.
 
 **Correction, and it matters:** the noise ratios above were attributed to temporal accumulation, and they are not. For the
 whole life of this pass the history could never be primed - acceptance required `hist.a > 0` while the store wrote `0` on every
@@ -268,6 +276,36 @@ making it more visible, and that is the honest result. **Weighting it by shadow 
 2.5x stronger in shadow than in light, contrast preserved - where the global-scale version washed the whole frame out for the same
 measured contribution. That is the difference between "the effect is bigger" and "the effect is in the right place", and only the
 second one is a claim worth making.
+
+**10D's two missing terms, added: hit albedo and shadowing at the hit.** A bounce ray now returns the colour of what it landed
+on and no sun at all when that surface is itself in shadow:
+
+- the trace pass binds the G-buffer albedo (set 0, binding 5) and projects the hit point back to screen through the inverse of
+  the pass's own `view_pos()`, so a hit on white stone returns more than a hit on dark rock. A hit outside the frame falls back
+  to the primary pixel's albedo rather than dropping the sample, since the G-buffer holds no colour for what the camera cannot
+  see. The flag travels in `alpha.z` bit 1, because every push-constant slot was already used and the probe's own switch is bit 0.
+- one hard shadow ray per geometry hit (`sun_ray` from the hit point along the sun) replaces the old "faces the sun, therefore
+  lit" assumption; the primary term keeps its four sun-disc samples.
+- `hwrt_gi` is read per frame and the mode is logged: `10D GI probe on, hit albedo bound (G-buffer)`.
+
+**The scale is calibrated against a reference in the frame, not against a grey level.** Same-frame checkerboard, one capture:
+
+    shaded grass    base 10.24   +6.83 levels   (+66.7 %)   = 15.0 % of that material's own sun contribution
+    lit grass       base 55.79   +0.95 levels   (+1.7 %)
+    road in shade   base 33.26  +18.84 levels  (+56.6 %)
+    sky (control)  base 154.99   +0.00 levels   ( 0.0 %)    the term must not touch it, and does not
+
+The reference is the same material lit and shaded in that frame: lit grass 55.79 minus shaded grass 10.24 leaves 45.54 levels of
+sun, and a single sky bounce was chosen to put back 15 % of it. The scale follows from the measurement - 1.5 x (0.15 x 32.20) / 8.05
+= 0.90 in the calibration frame - rather than from a guess, and it is exposure-invariant in a way a grey-level target is not: both
+sides of the ratio move together with time of day. The shade/lit split is what makes the term land where the sun misses; raising a
+global scale instead is the wash-out recorded above.
+
+**Still unnormalised, and that is the next structural fault.** The probe treats every sky hit as radiance 1.0, so the added light is
+a fixed absolute value while the game's own sky and sun dim towards evening. That is why the same scale measured +5.45 % on shaded
+ground in a daylight frame and +56.6 % on a shaded road here at dusk. The constant is calibrated, not correct: normalising the sky
+part of the probe by the sky's own radiance is the fix, and until then the scale is a choice recorded with its frame.
+
 
 ### Alpha-tested materials (Phase 10B)
 
