@@ -86,6 +86,60 @@ Tier 2 experimental path built on `VK_KHR_ray_query` + `VK_KHR_acceleration_stru
   and sun snapshot (`VkSceneCam`), live sky-cubemap capture, and a multi-instance world TLAS. This is what will let RT
   keep geometry that TotK's frustum culling drops behind the camera.
 
+### Temporal accumulation (Phase 10C, running)
+
+The trace pass fires a handful of rays per pixel, so the sun-visibility and AO signals it produces are camera-locked noise.
+A spatial filter can only smear that. `shaders/hwrt_temporal.comp` removes it by blending with the previous frame's
+already-filtered result, reprojected to where that surface was, and `hwrt_denoise.comp` then composites the accumulated
+signal instead of the raw one. `hwrt_temporal = 0` switches back to the raw per-frame signal, which is what makes an A/B
+possible at all.
+
+**Reprojection is two halves, and they come from different places.** The camera half is computed in the shader from this
+frame's depth and the *previous* frame's view rows. It cannot come from the motion-vector buffer: that buffer was measured
+to carry object motion only — a camera pan leaves it black and an animated object lights it up. The object half is added
+from the buffer on top.
+
+**The convention is pinned by how the trace pass already unprojects** — `view.x = clip.x / px`, `view.y = clip.y / py`,
+`view.z = -clip.w` — and it has a consequence worth recording: that projection has no usable z row, so *it cannot be
+inverted*. The obvious approach (build view-projection, invert, unproject) is singular. What works instead uses the fact
+that a view matrix is rigid: its inverse is the transposed basis plus the camera position. `runtime/rt_matrix.h` implements
+that, and a standalone numerical test round-trips three world points and a rotated camera with errors at 1e-8 or zero, plus
+the `clip.w = +5` check that decides the sign of every reprojection.
+
+**The blend weight follows measured variance**, not a frame count: the 3x3 neighbourhood of the raw signal gives a mean and
+a variance, the history carries its own variance so the estimate accumulates, and `alpha = 1 / (1 + variance * scale)`.
+The result is clamped to mean +/- 1.5 sigma.
+
+Measured per pixel — both values written into one pixel (R raw, G accumulated, B four times their difference), so the
+comparison is the same surface at the same instant:
+
+| region | raw | accumulated | ratio |
+|---|---|---|---|
+| pavement, low detail | 84.57 | 1.84 | 0.017 |
+| pavement, mid | 645.6 | 412.2 | 0.639 |
+| sky | 78.2 | 78.5 | 1.003 |
+| ground, wide | 271.3 | 112.3 | 0.414 |
+
+The sky row is the control: it carries no ray-traced signal, so the pass must not change it, and it does not.
+
+**Debug views** (`hwrt_debug`): 1 reprojection offset, 2 history validity, 3 accumulated frame count, 4 the per-pixel A/B
+above, 5 the negative control (identity reprojection, so a moving camera must misalign the history). Views 1-5 pass the
+signal through the denoise pass untouched and are stored raw — a tone curve or the composite silently turns a diagnostic
+into a picture of the scene, which invalidated three earlier readings before it was understood.
+
+**Verified:** noise reduction above, and that history is rejected when reprojection is wrong (with identity reprojection the
+raw-vs-filtered difference *falls*, because the pixel then falls back to the current frame instead of accumulating a stale
+one).
+
+**Not verified:** ghosting under motion. Three metrics were tried — two runs (72 % of pixels differ for reasons of weather
+and time of day), halves of one frame (different parts of the scene), and the raw-vs-filtered difference (which measures how
+much smoothing is happening, not how badly history is aligned). None of them settles it. The remaining test is a person
+watching a pan, which is a legitimate instrument when it is the only one that answers the question.
+
+**Still to build for 10C:** albedo demodulation, normal/class rejection, and roughness-aware GGX reflections with a
+screen-space hit path and a sky-cubemap miss. Then 10D (SHARC radiance cache, light extractor, RT GI, ReSTIR local
+shadows) and 10E (path-traced mode and its validation matrix).
+
 ### Alpha-tested materials (Phase 10B)
 
 Foliage, grass, fences and hair are alpha-tested cards; before 10B the RT pass treated every triangle as opaque, so they
