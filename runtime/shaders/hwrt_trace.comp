@@ -26,6 +26,7 @@ layout(set = 0, binding = 4) buffer RtStats {
     uint valid_tris, static_tris, dynamic_tris, alpha_tris;
     uint candidates, alpha_tested, alpha_cut, confirmed;
     uint alpha_meta, alpha_slot, alpha_noslot, pad2;
+    uint t_usable, t_hista, t_depthok, t_rejected;   // Phase 10C, written by hwrt_temporal.comp
 } u_stats;
 layout(set = 1, binding = 0) uniform accelerationStructureEXT u_tlas;
 layout(set = 2, binding = 0) uniform sampler2D u_tex[4096];               // the bindless material heap (vk_rt_mat.c)

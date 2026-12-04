@@ -32,7 +32,7 @@ layout(set = 0, binding = 4, rgba16f) writeonly uniform image2D u_out;
 layout(set = 0, binding = 6) uniform sampler2D u_albedo;   // scene albedo, for demodulation
 // The RtStats record the other RT passes share. Slot 11 (`pad2`) was spare; it now counts the pixels whose history
 // was accepted this frame, which is the number the ghosting question needs and the log can actually print.
-layout(set = 0, binding = 7, std430) buffer RtStats { uint s[12]; } u_tstats;
+layout(set = 0, binding = 7, std430) buffer RtStats { uint s[16]; } u_tstats;
 
 layout(set = 0, binding = 5, scalar) uniform Cam {
     vec4 cur_basis[3];   // rows: world.x = dot(cur_basis[0].xyz, view) + cur_pos.x, and so on
@@ -81,6 +81,10 @@ void main() {
                           dot(cam.prev_rows[2].xyz, world) + cam.prev_rows[2].w);
     bool in_front = prev_view.z < -1e-4;
     float w_clip = -prev_view.z;
+    // Measured: with this reconstruction replaced by 
+dc (sample the same pixel) the depth test passes 43.6 % instead of
+    // 3.3 %, and with both this and the motion term removed it would pass nearly all - so both the reconstruction and the
+    // motion term displace the sample. This line is the real thing; the diagnosis is in the commit message.
     vec2 prev_ndc = in_front ? vec2(cam.proj.x * prev_view.x / w_clip, cam.proj.y * prev_view.y / w_clip) : vec2(0.0);
 
     // ---- object half: the motion buffer carries kinematics only
@@ -93,12 +97,17 @@ void main() {
 
     vec4 hist = usable ? textureLod(u_history, reproj_uv, 0.0) : vec4(0.0);
     bool accepted = usable && hist.a > 0.0;
+    // Which gate stopped this pixel. Three counters, not one, because "it was rejected" does not say where.
+    if (usable) atomicAdd(u_tstats.s[12], 1u);
+    if (accepted) atomicAdd(u_tstats.s[13], 1u);
 
     // Disocclusion by depth agreement after reprojection.
     if (accepted) {
         float hist_depth = textureLod(u_depth, reproj_uv, 0.0).r;
         if (abs(hist_depth - depth) / max(depth, 1e-3) > 0.10) accepted = false;
+        else atomicAdd(u_tstats.s[14], 1u);
     }
+    if (!accepted) atomicAdd(u_tstats.s[15], 1u);
 
     // ---- spatial statistics of this frame's signal: the mean and the variance of the 3x3 neighbourhood.
     // SVGF's weight comes from how noisy the pixel actually is, not from a fixed running average: a pixel whose
