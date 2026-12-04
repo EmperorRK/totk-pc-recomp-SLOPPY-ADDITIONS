@@ -108,6 +108,13 @@ the Switch-only plugins, and patches the port's two build files so ZGW's own cod
   `-Check "<install>"` then says whether that install can run ZGW, and what is left to do.
 - It works on this fork's own builds on either line. Stock upstream 0.5.2 and newer are not supported.
 
+**It does not take over your other mods.** ZGW installs as an ordinary `mods\ZGW` folder and the port loads it beside
+everything else: content-only mods (RomFS/TKMM merges, ExeFS patches, HD texture packs, Atmosphère cheats) are untouched
+by it, and each code plugin is judged on its own — one that is refused, crashes or hangs stays off with its reason while
+the other plugins are built in ([docs/mods.md](docs/mods.md#code-plugins-exefs-subsdk)). Keep your other TKMM mods ticked
+when you merge: the converter only leaves out the Switch-only plugins from ZGW's own export (UltraCam, WiiXLaunch),
+because the port cannot run those and has its own resolution, frame-rate and upscaling options instead.
+
 ## Performance
 
 RTX 4090, native 3840×2160, cave test scene: 4× MSAA 52.3 fps, 8× MSAA + supersample 33.6 fps, 4× MSAA with the full
