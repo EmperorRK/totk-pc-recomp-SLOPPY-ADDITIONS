@@ -169,7 +169,20 @@ and they are additive.
 
 The motion term was one of them: the buffer is in full-resolution render pixels while this pass works in half-resolution
 coordinates, so it displaced the sample by twice the motion. Halving it raised acceptance from 3.9 % to 18.2 % static and
-11.9 % to 22.1 % panning. The camera reconstruction is the other and is still open.
+11.9 % to 22.1 % panning.
+
+The larger one was the **tolerance formula itself**. The test was relative only - `|dz| / max(depth, 1e-3) > 0.10` - which
+where depth is small is an absolute 1e-4 test. A reprojection accurate to **0.05 px** (measured, see below) therefore still
+"disagreed" on most of the frame. Rejecting only when the difference is both relatively and absolutely large is what a
+disocclusion actually looks like:
+
+    before:   passed depth 10.8 % static, 11.1 % panning
+    after:    passed depth 65.0 % static, 66.2 % panning
+
+So the pass now keeps history on about two thirds of the pixels it could reproject, and the temporal half runs for the first
+time since it was written. The measurements that got there, in order, are worth recording because each one redirected the
+next: reprojectable 78 %, had history 78 % (persistence was never the problem), mean displacement **0.05 px** (the
+reconstruction was never the problem), so the comparison had to be.
 
 **Not verified:** ghosting under motion. Three metrics were tried — two runs (72 % of pixels differ for reasons of weather
 and time of day), halves of one frame (different parts of the scene), and the raw-vs-filtered difference (which measures how
