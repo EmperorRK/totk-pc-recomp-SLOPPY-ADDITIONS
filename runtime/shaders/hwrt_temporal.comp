@@ -25,6 +25,7 @@ layout(set = 0, binding = 1) uniform sampler2D u_depth;     // linear depth in r
 layout(set = 0, binding = 2) uniform sampler2D u_mv;        // per-object motion in pixels (rg)
 layout(set = 0, binding = 3) uniform sampler2D u_history;   // previous filtered value: rgb signal, a frames
 layout(set = 0, binding = 4, rgba16f) writeonly uniform image2D u_out;
+layout(set = 0, binding = 6) uniform sampler2D u_albedo;   // scene albedo, for demodulation
 
 layout(set = 0, binding = 5, scalar) uniform Cam {
     vec4 cur_basis[3];   // rows: world.x = dot(cur_basis[0].xyz, view) + cur_pos.x, and so on
@@ -35,7 +36,8 @@ layout(set = 0, binding = 5, scalar) uniform Cam {
 
 layout(push_constant, scalar) uniform PC {
     vec4 viewport;       // x, y: size in pixels; z: history valid; w: debug mode
-    vec4 tuning;         // x: alpha min, y: alpha max, z: alpha scale, w: clamp scale
+    vec4 tuning;         // x: alpha min, y: alpha max, z: variance scale, w: sigma multiplier
+    vec4 flags;          // x: albedo demodulation on, rest unused
 } pc;
 
 void main() {
@@ -46,6 +48,20 @@ void main() {
     vec2 uv = (vec2(p) + 0.5) / size;
     float depth = textureLod(u_depth, uv, 0.0).r;
     float source = textureLod(u_raw, uv, 0.0).r;
+
+    // Albedo demodulation: filter the SHADING, not the colour. A surface with a dark texture and a bright one beside it
+    // would otherwise pull the history toward an average of two different materials, which shows as smearing across
+    // texture boundaries. Dividing by the albedo luminance puts both on the same footing; the multiply at the end puts the
+    // colour back. When the albedo is unavailable the factor is 1 and the pass behaves exactly as before.
+    float alb = 1.0;
+    // Only where a surface exists: the sky has no albedo, and clamping its near-zero value would amplify the sky signal
+    // hugely and let the filter smooth it - which is what the control caught.
+    if (pc.flags.x > 0.5 && depth > 0.0 && depth < 0.999) {
+        vec3 a = textureLod(u_albedo, uv, 0.0).rgb;
+        alb = max(dot(a, vec3(0.2126, 0.7152, 0.0722)), 0.05);
+    }
+    float source_colour = source;   // for the debug view: the comparison must be in one space, not two
+    source /= alb;
 
     // ---- camera half: depth sample back to a world point, then into the previous frame's pixel
     vec2 ndc = uv * 2.0 - 1.0;
@@ -105,6 +121,7 @@ void main() {
     // Keep the estimate within the neighbourhood's plausible range: mean +/- span, where span grows with the noise.
     float span = pc.tuning.w * sqrt(max(var, 1e-8));
     filtered = clamp(filtered, m1 - span, m1 + span);
+    filtered *= alb;    // back to colour space
 
     int dbg = int(pc.viewport.w + 0.5);
     vec3 colour;
@@ -121,7 +138,7 @@ void main() {
         // misaligned during motion and this same metric must get worse.
         // Comparing two halves of the picture or two runs measures content or weather, not noise; this compares the same
         // surface at the same instant.
-        colour = vec3(source, filtered, clamp(abs(source - filtered) * 4.0, 0.0, 1.0));
+        colour = vec3(source_colour, filtered, clamp(abs(source_colour - filtered) * 4.0, 0.0, 1.0));
     } else {
         colour = vec3(filtered, var, 0.0);   // g carries the variance into next frame's history
     }
