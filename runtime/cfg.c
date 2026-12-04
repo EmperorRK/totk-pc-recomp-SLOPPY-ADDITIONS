@@ -804,10 +804,16 @@ static const struct { const char *key, *section; } sections[] = {
     {"HWRT_TEMPORAL", "display"},
     {"HWRT_SOFTNESS", "display"},
     {"HWRT_DEBUG", "display"},
+    {"HWRT_SHADOW_DIST", "display"},
     {"RT_STATIC_CACHE", "display"},
     {"RT_ALPHA_TEST", "display"},
     {"RT_ALPHA_CUT", "display"},
     {"RT_MV", "display"},
+    // The port's own switches are the [cheats] section totk.ini.example documents for them; without a row here cfg_save
+    // writes them under whatever section it happens to be in (they landed in [diagnostics] before this).
+    {"CHEAT_ARROWS", "cheats"}, {"CHEAT_BATTERY", "cheats"}, {"CHEAT_DURABILITY", "cheats"},
+    {"CHEAT_FOOD", "cheats"}, {"CHEAT_FREE_SHOPPING", "cheats"}, {"CHEAT_HEALTH", "cheats"},
+    {"CHEAT_STAMINA", "cheats"}, {"CHEAT_ZONAI", "cheats"}, {"ULTRAHAND_PARTS", "cheats"},
     {"MENU_SPLIT", "display"},
     {"FREECAM_ROLL", "input"},
     {"FREECAM_FOV", "input"},
