@@ -253,8 +253,21 @@ Measured on a flat ground band:
 
 So the term is real, correctly gated (zero unless hwrt_gi is on) and spatially sensible in its own view - and at its current
 strength it is not visible in the picture. That is the honest status: implemented, isolated, measured, and too weak to matter.
-Making it matter needs the hit shading this version does not have (sun N.L at the hit point, and the hit surface's albedo rather
-than the primary surface's), or a larger scale factor - but a larger scale with no hit information is just a brighter constant.
+**Hit shading, added and measured the same way.** Each bounce ray now carries real light back: the hit surface's own sun lighting
+at the intersection, reconstructed from the triangle's packed octahedral normal (the compactor's encoding, inverted exactly), with
+a sky hit returning full ambient. The isolated view changes accordingly - bright where bounces reach the sky, dark bands where
+they land on surfaces facing away from the sun.
+
+The checkerboard A/B barely moves: **+0.05 grey levels**, against +0.09 before. So the shading made the term more correct without
+making it more visible, and that is the honest result. **Weighting it by shadow fixes what scaling broke.** Bounce light fills what the sun misses, so the term is now multiplied by
+(1 - sun_vis) instead of being added everywhere. Measured with the same-frame checkerboard:
+
+    shaded ground   +6.11 grey levels  (+5.45 %)
+    lit ground      +2.71 grey levels  (+2.14 %)
+
+2.5x stronger in shadow than in light, contrast preserved - where the global-scale version washed the whole frame out for the same
+measured contribution. That is the difference between "the effect is bigger" and "the effect is in the right place", and only the
+second one is a claim worth making.
 
 ### Alpha-tested materials (Phase 10B)
 
