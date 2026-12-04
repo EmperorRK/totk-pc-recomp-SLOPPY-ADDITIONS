@@ -86,6 +86,32 @@ Tier 2 experimental path built on `VK_KHR_ray_query` + `VK_KHR_acceleration_stru
   and sun snapshot (`VkSceneCam`), live sky-cubemap capture, and a multi-instance world TLAS. This is what will let RT
   keep geometry that TotK's frustum culling drops behind the camera.
 
+### What 10D can actually be built from (feasibility, measured)
+
+10D as planned is SHARC radiance cache, light extractor, RT GI and ReSTIR local shadows. Before writing any of it, the
+question that decides the design is: **what lights can this port see at all?** The answer, from the tree:
+
+- **The sun, and only the sun.** `vk_scene.c` takes the game's camera constant buffer, rotates the view-space sun vector
+  into world space and normalises it (`sun_world`). That is the entire extracted light list. The RT passes consume exactly
+  that one directional light.
+- **No local-light list.** Nothing in the port enumerates point or spot lights; TotK does not hand one to a place the
+  port reads.
+- **No emissive buffer.** A G-buffer search finds albedo, packed normals, depth and motion vectors, but no emissive
+  channel, so rays cannot be shaded by glowing surfaces the way ReSTIR/SHARC expect.
+
+Two of the four 10D items therefore depend on data this port does not have: **SHARC** needs a light list plus world-space
+radiance probes, and **ReSTIR local shadows** needs many local lights. Neither can be implemented honestly today without a
+new extractor for data the game may not expose at all.
+
+**What is buildable now is one-bounce sun GI**, and it is real path tracing rather than an approximation: for each visible
+surface, trace a cosine-weighted diffuse ray into the BLAS, and at the hit shade with the sun (its own N·L) and the hit
+surface's albedo. The inputs all exist — BLAS geometry, per-triangle packed normals and UVs in `rt_uv`, albedo, and the sun
+direction. That is the same machinery 10E needs; 10E differs by taking more bounces and validating against it.
+
+So the plan is: **10D v1 = one-bounce sun GI** (this is the part with a foundation), then extend the bounce count toward
+10E, and record SHARC/ReSTIR as blocked on a light extractor that does not exist rather than shipping something that looks
+like a radiance cache and is not one.
+
 ### Temporal accumulation (Phase 10C, running)
 
 The trace pass fires a handful of rays per pixel, so the sun-visibility and AO signals it produces are camera-locked noise.
