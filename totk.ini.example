@@ -826,6 +826,6 @@
 # bytes that went back ("over-default"). Raising it costs a copy per such target and wait.
 # wb_fence_limit = 65536
 
-# Raise Ultrahand's 21-part build limit to 128. The cap is five separate gates in the game, not one
-# number; off is vanilla (a 22nd part is refused). Measured limits of a 128-part build are unknown.
-# ultrahand_parts = 0
+# Ultrahand part unlimited: keeps taking parts past 21 (the cap is 128). In the game the cap is five separate
+# gates, not one number. On by default; off is vanilla, where a 22nd part is refused. Builds past ~40 untested.
+# ultrahand_parts = 1

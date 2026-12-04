@@ -293,7 +293,7 @@ static const CfgMeta metas[] = {
     // Off by default; the Cheats tab and [cheats] in totk.ini set them. A game version's build without the set greys the
     // row out. Key names end in the switch, so a new one costs one line here and one in known[].
     {"CHEAT_ARROWS", "0", "0|1", LIVE},
-    {"ULTRAHAND_PARTS", "0", "0|1", LIVE},   // raise the 21-part Ultrahand cap to 128
+    {"ULTRAHAND_PARTS", "1", "0|1", LIVE},   // raise the 21-part Ultrahand cap to 128
     {"CHEAT_HEALTH", "0", "0|1", LIVE},
     {"CHEAT_DURABILITY", "0", "0|1", LIVE},
     {"CHEAT_STAMINA", "0", "0|1", LIVE},

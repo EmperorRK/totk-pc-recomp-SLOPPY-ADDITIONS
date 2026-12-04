@@ -1267,7 +1267,7 @@ site native_battery main b960ec bd004668 bd004669   # the same, its other branch
 #   main+0x1655a4c cmp w8, #22        the bind-point search reject
 #   main+0x176fe80 cmp w8, #22        the overflow walk
 # Raised to 128 parts, which is what the user asked for (a 22nd part is refused at vanilla). Off means vanilla.
-set ultrahand TOTK_ULTRAHAND_PARTS 0
+set ultrahand TOTK_ULTRAHAND_PARTS 1
 site ultrahand main ff5578 51005535 51020135   # attach gate
 site ultrahand main ff4cb8 7100593f 7102053f   # bond-list cap
 site ultrahand main af0dac 7100591f 7102051f   # safety valve

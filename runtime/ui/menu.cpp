@@ -1834,9 +1834,22 @@ static void tab_advanced(float scale) {
 // ---- Quality of life: tweaks that change how the game plays rather than how it looks. Each is a code patch set from the
 // version's patch table, so a switch costs one byte load at its site and takes effect at once (no restart, no memory
 // write of ours). The page grows as the others land: shield surfing and Descend go here too.
+extern "C" int rt_patch_set(const char *name);
+extern "C" void rt_patch_switch(int set, int on);
+
 static void tab_qol(float scale) {
     (void)scale;
     opt_toggle("TOTK_ULTRAHAND_PARTS", UI_MENU_QOL_ULTRAHAND, UI_MENU_QOL_ULTRAHAND_DESC);
+    // A setting alone does not move a patch set: only cheats.c, mods.c and frame_rate.c call rt_patch_switch, because
+    // they own their switches. This row owns this one, so it applies the change itself - the site reads its byte every
+    // execution, so the limit changes on the next attach with no restart.
+    const int set = rt_patch_set("ultrahand");
+    static int applied = -1;
+    const int want = cfg_bool("TOTK_ULTRAHAND_PARTS") ? 1 : 0;
+    if (set >= 0 && applied != want) {
+        rt_patch_switch(set, want);
+        applied = want;
+    }
 }
 
 static const UiTextId kTabNames[TAB_COUNT] = {
