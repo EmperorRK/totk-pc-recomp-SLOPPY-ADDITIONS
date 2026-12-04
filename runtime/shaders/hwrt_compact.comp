@@ -42,6 +42,12 @@ layout(std430, binding = 1) buffer RtStats {
     uint alpha_slot;
     uint alpha_noslot;
     uint pad2;
+    // Phase 10C counters, filled by hwrt_temporal.comp: how many pixels were in a position to reproject, how many
+    // found a live history entry, and how many passed the depth test. Splitting them is what localises a rejection.
+    uint t_usable;
+    uint t_hista;
+    uint t_depthok;
+    uint t_rejected;
 } stats;
 
 layout(std430, binding = 2) writeonly buffer RtVerts {
