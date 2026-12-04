@@ -117,25 +117,26 @@ because the port cannot run those and has its own resolution, frame-rate and ups
 
 ## Performance
 
-Measured on an RTX 4090 at native 3840×2160 in the cave test scene, as **frame times**, because that is what tells you
-whether an option fits on your card:
+Three scenarios, from the in-game profiler's own cost of one frame of the cave test scene on an RTX 4090 at native
+3840×2160 — the parts of that frame add up to its measured 20.70 ms of GPU work:
 
-| Configuration | Frame | fps | 1 % low |
-|---|---:|---:|---:|
-| Hardware RT alone | 5.8 ms | 174.0 | 17.0 ms |
-| 4× hardware MSAA | 19.1 ms | 52.3 | 82.0 ms |
-| 8× MSAA + supersample shading | 29.8 ms | 33.6 | 256.4 ms |
-| 4× MSAA + full feature stack | 39.5 ms | 25.3 | 120.5 ms |
+| Scenario | GPU ms at 4K | What it adds |
+|---|---:|---|
+| **The original recomp**, every fork option off | **5.30** | — |
+| **Ray tracing** | **6.89** | +1.59 ms, a third of the screen-space set |
+| **The other techniques** — SSR/SSGI, XeGTAO, SMAA, colour grading | **10.51** | +5.21 ms |
 
-The profiler's per-option cost of that full-stack frame: MSAA 8.52 ms, SSR + SSGI 3.68 ms, hardware RT 1.59 ms, XeGTAO
-0.97 ms, SMAA and present 0.56 ms, on top of the game's own 5.30 ms — 20.7 ms of GPU work. **The frame took 39.5 ms, so
-18.8 ms of it is CPU, uploads and present**: on this machine the full stack at 4K is not GPU-bound.
+Ray tracing is the cheapest option in the fork; the screen-space techniques together cost more than three times as much.
+**MSAA is deliberately left out**: at 8.52 ms for 4× it is 56 % of the custom GPU cost and would swamp these figures, and
+its cost is not linear in samples across cards.
 
-**Estimate it for your card**: `python tools/perf_estimate.py --all --msaa 4 --card 3080 --res 1440` scales the same
-per-option costs by pixels, render scale and the card's throughput, and adds the fixed 18.8 ms. The formula, the card
-table, worked examples and how to replace the estimates with your own profiler numbers are in
-**[docs/performance.md](docs/performance.md)**.
+These are GPU times. A frame adds CPU, uploads, present and fence waits on top and the port does not overlap them, so a
+frame is longer than its GPU work — the profiled frame was 20.7 ms of GPU inside a 39.5 ms frame. The table is how much each
+scenario adds to the GPU side and how a card or a resolution scales it.
 
+`python tools/perf_estimate.py --table` prints the same three scenarios for 14 cards at any resolution (1440p is 0.44× the
+4K GPU cost, 1080p 0.25×). **[docs/performance.md](docs/performance.md)** has the card table, the resolution figures, and
+how to replace its estimates with your own profiler numbers.
 ## Settings
 
 `F1` opens the in-game menu. Every row of it — tab by tab, in order, with the ini key it writes — is written out in
