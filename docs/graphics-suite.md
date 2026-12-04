@@ -253,14 +253,8 @@ Measured on a flat ground band:
 
 So the term is real, correctly gated (zero unless hwrt_gi is on) and spatially sensible in its own view - and at its current
 strength it is not visible in the picture. That is the honest status: implemented, isolated, measured, and too weak to matter.
-**Hit shading, added and measured the same way.** Each bounce ray now carries real light back: the hit surface's own sun lighting
-at the intersection, reconstructed from the triangle's packed octahedral normal (the compactor's encoding, inverted exactly), with
-a sky hit returning full ambient. The isolated view changes accordingly - bright where bounces reach the sky, dark bands where
-they land on surfaces facing away from the sun.
-
-The checkerboard A/B barely moves: **+0.05 grey levels**, against +0.09 before. So the shading made the term more correct without
-making it more visible, and that is the honest result. Closing the gap needs either a calibrated scale factor (the current 0.10 is
-arbitrary and has no reference), hit albedo, or shadowing at the hit point - none of which a bigger constant can substitute for.
+Making it matter needs the hit shading this version does not have (sun N.L at the hit point, and the hit surface's albedo rather
+than the primary surface's), or a larger scale factor - but a larger scale with no hit information is just a brighter constant.
 
 ### Alpha-tested materials (Phase 10B)
 

@@ -179,7 +179,10 @@ void main() {
         if (gi > 0.001) {
             vec3 alb_gi = pc.flags.y > 0.5 ? clamp(texelFetch(u_albedo, px, 0).rgb, vec3(0.05), vec3(0.95)) : vec3(0.5);
             gi_col = alb_gi * gi * (strength * 0.10);
-            out_col += gi_col;
+            // DEBUG=20 is a checkerboard A/B: half the pixels get the term, half do not. Adjacent pixels of the same surface
+            // differ only by this term, so the difference between even and odd pixels measures its contribution directly - the
+            // one comparison two runs cannot make on a game whose weather moves.
+            if (dbg != 20 || ((px.x + px.y) & 1) == 0) out_col += gi_col;
         }
     }
 
