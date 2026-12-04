@@ -13,9 +13,10 @@ first four were confirmed in game by the player and the rest by scripted toggles
 [Invincible](#not-implemented-and-why) is the one this fork's site mechanism cannot express, and the reason is in that
 section rather than hidden on a row that does nothing.
 
-**Game version: 1.2.1 only.** The sites below are main offsets in 1.2.1, and the 1.1.0 and 1.4.3 patch tables carry no
-`native_*` sets yet, so on those versions every native switch is greyed out with "not in this build". The entries were
-classified from `9B4E43650501A4D4.txt`, the 1.2.1 build id.
+**Game versions: 1.2.1 and 1.4.3.** The sites in the tables below are main offsets in 1.2.1, classified from
+`9B4E43650501A4D4.txt`. The same eight switches also carry 1.4.3 sites in `recomp/patches-v143.txt`, listed under
+[The 1.4.3 sites](#the-143-sites); 1.1.0 still has no `native_*` sets, so every native switch is greyed out there with
+"not in this build".
 
 ## The file: 84 bracket lines
 
@@ -168,14 +169,43 @@ description there that names the mechanism. Eight are implemented; Invincible is
 | Infinite battery | `cheat_battery` | `native_battery` | code site | `main+0xB96074`, `0xB960EC` |
 | Invincible | — | — | **not implementable**, see below | — |
 
+### The 1.4.3 sites
+
+The same eight switches, with the addresses the 1.4.3 cheat file names. The sites live at the end of
+`recomp/patches-v143.txt`; each original word was read from the 1.4.3 main (build `277178B7DBA1B6D4`) and matches, so a
+wrong address stops the lift instead of patching memory:
+
+| Switch | Patch set | Mechanism | Sites (1.4.3) |
+|---|---|---|---|
+| Infinite durability | `native_durability` | code site | `main+0x21ECA9C`, `0x282E58`, `0x2829F4` |
+| Infinite arrows | `native_arrows` | code site | `main+0x1B78CD0` |
+| Infinite Zonai devices | `native_zonai` | code site | `main+0x20B2A1C` |
+| Infinite food | `native_food` | code site | `main+0x20B3ABC`, `0x20B3B98` |
+| Free shopping | `native_shopping` | code site | `main+0x250767C` |
+| Infinite health | `native_health` | code site, three-word inline | `main+0x4407D0` |
+| Infinite stamina | `native_stamina` | code site | `main+0x31D398` |
+| Infinite battery | `native_battery` | code site | `main+0x78251C`, `0x782568` |
+
+Two of these are not a straight copy of the 1.2.1 words:
+
+- **health** `main+0x4407D0` is `ldr x8, [x0]` (`f9400008`) in front of `ldr x8, [x8, #0x10]; blr x8`; the 1.2.1 inline
+  inserts `ldr w8, [x0, #0x18]; str w8, [x0, #8]` before that load. A `site` replacement is lifted into C, so the three
+  words are an insertion, not a byte overwrite: the two instructions after the site still run.
+- **stamina** `main+0x31D398` is `fmadd s0, s0, s8, s2` (`1f080800`), not 1.2.1's `fadd`; the 1.4.3 cheat file's own
+  replacement is `fmov s0, s2` (`1e204040`), which is what the set uses. The 1.2.1 replacement does not apply there.
+
+The row and the set name are the same on both versions; only the offsets move. `runtime/native_cheats.c` logs the
+version's own offsets, so a 1.4.3 log names 1.4.3 addresses.
+
 Every switch is **live**: `rt_patch_switch` writes the one byte the lifted site reads, so the game does not restart and
 does not rebuild to change one. The replacements are the same words `tools/cheats.py` derives from the cheat file for
 the same offsets, so a native switch and the mod cheat of the same name run identical code; the mod's sets stay as they
 are and the native ones exist without the mod installed.
 
-The patch sets live at the end of `recomp/patches-v121.txt`, one `set` line and its `site` lines each, and the runtime
-side is `runtime/native_cheats.c`: it finds each set by name at start, switches it to the player's setting, and follows
-the settings while the game runs (`cfg_version`), logging every change with the set and the mechanism:
+The patch sets live at the end of each version's table (`recomp/patches-v121.txt` for 1.2.1, `patches-v143.txt` for
+1.4.3), one `set` line and its `site` lines each, and the runtime side is `runtime/native_cheats.c`: it finds each set
+by name at start, switches it to the player's setting, and follows the settings while the game runs (`cfg_version`),
+logging every change with the set and the mechanism:
 
 ```
 patches: ..., native_arrows off, native_zonai off, ..., freecam off (page 0x700472b000)
@@ -203,8 +233,12 @@ toggled from the tab, so the session's log carries no "infinite food on" line: a
 silently. That is worth knowing when reading these logs — and worth fixing, since a boot-time switch is currently
 invisible in them.
 
-The addresses in the table above are the ones the game's build was generated from; the Cheats tab's descriptions stay in
-player language and hold no address.
+The addresses in the table above are the ones the 1.2.1 build was generated from; the 1.4.3 addresses are in its own
+table above. The Cheats tab's descriptions stay in player language and hold no address.
+
+The 1.4.3 sites were read from the 1.4.3 main on 2026-12-04: all twelve original words match the 1.4.3 build
+(`277178B7DBA1B6D4`), including the health site's `f9400008` and the stamina site's `1f080800`. The in-game gate for
+them is the same as for the 1.2.1 rows: each switch on and off in one run, 0 validation errors, on the 1.4.3 install.
 
 ### Not implemented, and why
 

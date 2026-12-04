@@ -1,7 +1,8 @@
 // Native cheats (native_cheats.h): the port's own switches. Each is one code patch set from the game version's patch
-// table (recomp/patches-v121.txt): the set replaces the instruction at a fixed main offset while it is on, so a switch
-// is one byte the generated C reads at the site, and switching takes effect at the next execution of the site.
-// docs/cheats-native.md classifies the cheat file these come from and names every offset.
+// table (recomp/patches-v121.txt for 1.2.1, recomp/patches-v143.txt for 1.4.3): the set replaces the instruction at a
+// fixed main offset while it is on, so a switch is one byte the generated C reads at the site, and switching takes
+// effect at the next execution of the site. docs/cheats-native.md classifies the cheat file these come from and names
+// every offset.
 //
 // The settings are ordinary cfg keys (TOTK_CHEAT_<NAME>; cheat_<name> under [cheats] in totk.ini) with a metas row of
 // "0", so a switch is off unless the player's totk.ini or the environment says otherwise, and rt_patches_init has
@@ -27,25 +28,35 @@ typedef struct {
     const char *name;      // the switch as the log names it
     const char *key;       // its setting
     const char *set;       // the patch set whose sites it switches
-    const char *where;     // that set's main offsets, for the description and the log
+    const char *where121;  // that set's main offsets on 1.2.1, for the log
+    const char *where143;  // its main offsets on 1.4.3, for the log
     const char *mod_match; // a mod cheat of the same effect, as cheat_core() leaves its name; a trailing '*' is a prefix
     int index;             // rt_patch_set(set): -1 when this build has no such set
     int on;
 } NativeCheat;
 
 static NativeCheat g_cheats[] = {
-    {"infinite arrows", "TOTK_CHEAT_ARROWS", "native_arrows", "main+0x15D66C0", "inf. arrow(s)"},
-    {"infinite health", "TOTK_CHEAT_HEALTH", "native_health", "main+0x64C008", "inf. health"},
+    {"infinite arrows", "TOTK_CHEAT_ARROWS", "native_arrows", "main+0x15D66C0", "main+0x1B78CD0", "inf. arrow(s)"},
+    {"infinite health", "TOTK_CHEAT_HEALTH", "native_health", "main+0x64C008", "main+0x4407D0", "inf. health"},
     {"infinite durability", "TOTK_CHEAT_DURABILITY", "native_durability",
-     "main+0x1B73A14, main+0x835F58 and main+0x836440", "inf. equipment durability*"},
-    {"infinite stamina", "TOTK_CHEAT_STAMINA", "native_stamina", "main+0x9F1DC4", "inf. stamina"},
-    {"infinite Zonai devices", "TOTK_CHEAT_ZONAI", "native_zonai", "main+0x1A6949C", "inf. zonai devices"},
-    {"infinite food", "TOTK_CHEAT_FOOD", "native_food", "main+0x1A6D2C0 and main+0x1A6D3D0", "inf. food items"},
-    {"free shopping", "TOTK_CHEAT_FREE_SHOPPING", "native_shopping", "main+0x1E8B2A0", "free shopping"},
-    {"infinite battery", "TOTK_CHEAT_BATTERY", "native_battery", "main+0xB96074 and main+0xB960EC", "inf. battery"},
+     "main+0x1B73A14, main+0x835F58 and main+0x836440", "main+0x21ECA9C, main+0x282E58 and main+0x2829F4",
+     "inf. equipment durability*"},
+    {"infinite stamina", "TOTK_CHEAT_STAMINA", "native_stamina", "main+0x9F1DC4", "main+0x31D398", "inf. stamina"},
+    {"infinite Zonai devices", "TOTK_CHEAT_ZONAI", "native_zonai", "main+0x1A6949C", "main+0x20B2A1C",
+     "inf. zonai devices"},
+    {"infinite food", "TOTK_CHEAT_FOOD", "native_food", "main+0x1A6D2C0 and main+0x1A6D3D0",
+     "main+0x20B3ABC and main+0x20B3B98", "inf. food items"},
+    {"free shopping", "TOTK_CHEAT_FREE_SHOPPING", "native_shopping", "main+0x1E8B2A0", "main+0x250767C",
+     "free shopping"},
+    {"infinite battery", "TOTK_CHEAT_BATTERY", "native_battery", "main+0xB96074 and main+0xB960EC",
+     "main+0x78251C and main+0x782568", "inf. battery"},
 };
 enum { NCHEATS = (int)(sizeof g_cheats / sizeof *g_cheats) };
 static unsigned seen;   // cfg_version of the last frame this table was read
+
+// The offsets the log names: the build's own table, 1.4.3's when the game is 1.4.3. The row itself is the same switch
+// on every version; only the addresses its set replaces move.
+static const char *where_of(const NativeCheat *c) { return RT_V143 && c->where143 ? c->where143 : c->where121; }
 
 // The cheat file's name without its decoration, lower case: "♯ 2. Inf. Health" is "inf. health", "22a. Character Speed
 // (Hold B)" is "character speed (hold b)". The numero sign (U+2116, which the menu font lacks) and the cheat's number
@@ -91,9 +102,9 @@ static void log_switch(const NativeCheat *c, int on) {
         rt_log("native cheats: %s on, but this build has no %s set (the game version has no such sites): nothing happens",
                c->name, c->set);
     else if (on)
-        rt_log("native cheats: %s on (patch set %s replaces the game's code at %s)", c->name, c->set, c->where);
+        rt_log("native cheats: %s on (patch set %s replaces the game's code at %s)", c->name, c->set, where_of(c));
     else
-        rt_log("native cheats: %s off (the game's own code at %s runs again)", c->name, c->where);
+        rt_log("native cheats: %s off (the game's own code at %s runs again)", c->name, where_of(c));
 }
 
 void native_cheats_init(void) {
@@ -147,7 +158,7 @@ int native_cheats_count(void) { return NCHEATS; }
 
 const char *native_cheats_key(int i) { return i >= 0 && i < NCHEATS ? g_cheats[i].key : NULL; }
 
-const char *native_cheats_where(int i) { return i >= 0 && i < NCHEATS ? g_cheats[i].where : NULL; }
+const char *native_cheats_where(int i) { return i >= 0 && i < NCHEATS ? where_of(&g_cheats[i]) : NULL; }
 
 int native_cheats_on(int i) { return i >= 0 && i < NCHEATS && g_cheats[i].on; }
 

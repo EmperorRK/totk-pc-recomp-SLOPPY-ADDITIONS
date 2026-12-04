@@ -15,8 +15,8 @@ extern "C" {
 }
 
 // The texts of the native switches, in native_cheats.h's order: one line per switch, and the same order the patch sets
-// are declared in (recomp/patches-v121.txt). A switch added there without a text here shows the "not in this build"
-// pair rather than an empty row.
+// are declared in (recomp/patches-v121.txt for 1.2.1, patches-v143.txt for 1.4.3). A switch added there without a text
+// here shows the "not in this build" pair rather than an empty row.
 static void native_texts(int i, UiTextId *label, UiTextId *desc) {
     switch (i) {
     case 0: *label = UI_MENU_NATIVE_ARROWS, *desc = UI_MENU_NATIVE_ARROWS_DESC; break;

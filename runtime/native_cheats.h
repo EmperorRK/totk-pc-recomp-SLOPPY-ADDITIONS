@@ -15,7 +15,7 @@ extern "C" {
 
 int native_cheats_count(void);
 const char *native_cheats_key(int i);    // "TOTK_CHEAT_ARROWS", the row's setting
-const char *native_cheats_where(int i);  // "main+0x15D66C0", the offset(s) the set replaces: "" when the set is missing
+const char *native_cheats_where(int i);  // "main+0x15D66C0", the offset(s) the set replaces on this game version
 int native_cheats_on(int i);             // the switch: 1 when its set is switched on
 int native_cheats_live(int i);           // 1 when this build carries the set (the game version has the sites)
 // 1 when a live native switch is the same effect as this cheat of a mod's file: the Cheats tab hides that mod entry

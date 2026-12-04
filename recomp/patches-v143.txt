@@ -1323,3 +1323,30 @@ site lightning main 62b3d8 bd4ccd09 bd4ccd09 f001a52a f943e54a f940654a bd403942
 site lightning main 62b51c bd4ccd01 bd4ccd01 f001a52a f943e54a f940654a bd403942 1e2e1003 1e237842 1e220821   # ldr s1, [x8, #0xccc] (0.01)
 #   each: the game's load; adrp x10, main+0x3ad2000; ldr x10, [x10, #0x7c8]; ldr x10, [x10, #0xc8];
 #   ldr s3 (s2), [x10, #0x38] (ratio); fmov s4 (s3), #1.0; fminnm (ratio, 1.0); fmul (chance * ratio)
+
+# ---- Native cheats for 1.4.3 (runtime/native_cheats.c, docs/cheats-native.md): the same eight switches as
+# patches-v121.txt, with the 1.4.3 addresses the 1.4.3 cheat file names. Every original word below was read from the
+# 1.4.3 main (build 277178B7DBA1B6D4) and matches; the lift stops on the first mismatch. The health site inserts three
+# words (the 1.2.1 inline, the same code around it); the stamina site is 1.4.3's own fmadd, replaced by fmov s0, s2 (the
+# 1.4.3 cheat file's replacement). All eight are off by default and live: rt_patch_switch moves the one byte the lifted
+# site reads, so a switch takes effect at the next execution of the site and needs no restart.
+set native_durability TOTK_CHEAT_DURABILITY 0
+site native_durability main 21eca9c 1b09a148 1b09a3e8   # msub w8, w10, w9, w8 -> msub w8, wzr, w9, w8: no wear
+site native_durability main 282e58 b9400901 b9401901 b9000901   # ldr w1, [x8, #8] -> the same; keep the stored durability
+site native_durability main 2829f4 b9400901 b9401901 b9000901   # the same, its other caller
+set native_arrows TOTK_CHEAT_ARROWS 0
+site native_arrows main 1b78cd0 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: an arrow use asks to take 0
+set native_zonai TOTK_CHEAT_ZONAI 0
+site native_zonai main 20b2a1c 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: a Zonai device use asks to take 0
+set native_food TOTK_CHEAT_FOOD 0
+site native_food main 20b3abc 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: a cooked dish use takes 0
+site native_food main 20b3b98 54fffe2c 17fffff2   # b.gt -> b: always take the branch that skips the removal
+set native_shopping TOTK_CHEAT_FREE_SHOPPING 0
+site native_shopping main 250767c 5a980715 1a9813f5   # cneg w21, w24, ne -> csel w21, wzr, w24, ne: the price is 0
+set native_health TOTK_CHEAT_HEALTH 0
+site native_health main 4407d0 f9400008 b9401808 b9000808 f9400008   # max health into current, then the game's own load
+set native_stamina TOTK_CHEAT_STAMINA 0
+site native_stamina main 31d398 1f080800 1e204040   # fmadd s0, s0, s8, s2 -> fmov s0, s2: the drain is not added
+set native_battery TOTK_CHEAT_BATTERY 0
+site native_battery main 78251c bd004668 bd004662   # str s8, [x19, #0x44] -> str s2: store the full charge
+site native_battery main 782568 bd004668 bd004662   # the same, its other branch
