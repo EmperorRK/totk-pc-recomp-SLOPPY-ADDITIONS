@@ -45,7 +45,8 @@
 #include "platform/platform.h"
 
 #define SCREEN_MGR_V143 0x3acf960ull   // eui::ScreenMgr::sInstance
-#define MAIN_SIZE 0x3adf000ull         // main's image (code, data, bss) in 1.4.3
+#define MAIN_SIZE_V143 0x3adf000ull    // main's image (code, data, bss) in 1.4.3
+#define MAIN_SIZE_V121 0x4c00000ull    // ... and in 1.2.1 (larger; the screen manager is found by scan there)
 
 // eui::ScreenMgr, BoxCursorMgr, BoxCursorControl
 enum { SM_BOX_MGR = 0x3f8, BM_CONTROLS = 0x28, CTL_ACTIVE = 0x58, CTL_RESERVED = 0x60 };
@@ -149,8 +150,26 @@ static int pane_hit(uint64_t pane, const Pt *p) {
 // ---- screens and nodes
 typedef struct { uint64_t control, node, screen; } Focus;
 static uint64_t screen_mgr(void) {
-    uint64_t slot = MOD_MAIN_BASE + SCREEN_MGR_V143, sm = rd64(slot);
-    return game_object(sm, SM_BOX_MGR + 8) ? sm : 0;
+    if (RT_V143) {
+        uint64_t slot = MOD_MAIN_BASE + SCREEN_MGR_V143, sm = rd64(slot);
+        return game_object(sm, SM_BOX_MGR + 8) ? sm : 0;
+    }
+    // Other builds: the sInstance slot is not measured, so the first ScreenMgr in main's data is taken once. Its BoxMgr
+    // pointer at +0x3f8 (or none) tells its object from the rest of the data.
+    main_range();
+    static uint64_t found;
+    static int scanned;
+    if (scanned) return found;
+    scanned = 1;
+    for (uint64_t a = MOD_MAIN_BASE; a + 8 <= main_hi; a += 8) {
+        uint64_t sm = rd64(a);
+        if (!game_object(sm, SM_BOX_MGR + 8)) continue;
+        uint64_t bm = rd64(sm + SM_BOX_MGR);
+        if (bm && !ok_at(bm, BM_CONTROLS + 16)) continue;
+        found = sm;
+        break;
+    }
+    return found;
 }
 // The focused node of an open screen, from the draw targets' box cursors (all 0: none, as in gameplay)
 static Focus focus_now(void) {
@@ -512,7 +531,9 @@ int menu_cursor_shortcut(void) {
 
 // ---- The game's menus for quicksave.c, on the game thread: the same reads and focus writes as above, by name
 static void main_range(void) {
-    if (!main_lo) main_lo = MOD_MAIN_BASE, main_hi = MOD_MAIN_BASE + MAIN_SIZE;
+    if (!main_lo)
+        main_lo = MOD_MAIN_BASE,
+        main_hi = MOD_MAIN_BASE + (RT_V143 ? MAIN_SIZE_V143 : MAIN_SIZE_V121);
 }
 // nn::ui2d::Pane: its name (+0xb0, 24 characters) and its children, an intrusive list whose links (+0x8 in each
 // child) start at +0x20
