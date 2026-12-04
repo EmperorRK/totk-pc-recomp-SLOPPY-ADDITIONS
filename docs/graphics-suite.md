@@ -232,6 +232,14 @@ the pair under `HEAP_GROWTH_MAX_KIB` (916480 KiB) — see [menu.md](menu.md). Me
 
 So the wall lies between **916,786 and 917,810 KiB**, and the guard's 916,480 is deliberately just under it.
 
+**Re-measured on the 0.5.2-rc2 base (2026-12-04), same sweep, same machine.** The numbers are unchanged: shadow 1024 gives
+913,714 KiB and boots, 1080 and 1088 give 916,786 KiB and boot, 1104 gives 917,810 KiB and dies with the same null read at
++0x30. Upstream rewrote k_memory.c (+999 lines) under this guard, and the wall did not move a kilobyte.
+
+TOTK_TEX_HEAP_EXTRA_MB was bracketed at 4K with grass_range = 200 while the guard was lifted: +6 MB boots (TextureHeap
+513,024 KiB, its parent 577,536), +7 MB dies (514,048 / 578,560) with the same null read. The extra megabytes are not part of
+the growth figure, so they cannot be compared to the table above - they are a separate budget, and this is where it ends.
+
 **The grass ceiling at 4K.** With the game's own shadow map, `grass_range = 214` survives: grass map 133.75 m, the `草`
 heap grows 9,318 → 42,672 KiB, growth 916,042 KiB, 3,278 frames, 0 validation errors. Above that the boot fails; the
 guard trims a larger request and logs what it gave up.
