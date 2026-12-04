@@ -907,9 +907,15 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             cbuf[r * 4 + 3] = 0.0f;
         }
         cbuf[12] = ci.pos[0], cbuf[13] = ci.pos[1], cbuf[14] = ci.pos[2], cbuf[15] = 0.0f;
-        for (int i = 0; i < 12; i++) cbuf[16 + i] = H.have_prev_cam ? H.prev_rows[i] : cam->view[i];
-        cbuf[28] = H.have_prev_cam ? H.prev_px : j->pc[0];
-        cbuf[29] = H.have_prev_cam ? H.prev_py : j->pc[1];
+        // DEBUG=5 is the negative control for the ghosting question: feeding this frame's own rows as "previous" makes
+        // reprojection identity, so a moving camera must misalign the history. If the raw-vs-filtered difference does not
+        // grow under that, the metric cannot see misalignment and no ghosting claim may rest on it.
+        const int identity_reproj = (s.debug == 5);
+        for (int i = 0; i < 12; i++)
+            cbuf[16 + i] = identity_reproj ? cam->view[i]
+                        : H.have_prev_cam ? H.prev_rows[i] : cam->view[i];
+        cbuf[28] = identity_reproj ? j->pc[0] : H.have_prev_cam ? H.prev_px : j->pc[0];
+        cbuf[29] = identity_reproj ? j->pc[1] : H.have_prev_cam ? H.prev_py : j->pc[1];
         cbuf[30] = j->pc[0];
         cbuf[31] = j->pc[1];
         vmaFlushAllocation(c->vma, H.cam_alloc, 0, 128);
