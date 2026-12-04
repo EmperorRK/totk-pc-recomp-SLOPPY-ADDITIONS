@@ -135,6 +135,13 @@ ground and still shows sky, clouds and HUD. That nearly cost this session a fals
 sd 0.31 over 2 million pixels, 99.9 % within one level of the mode, while the sky above the horizon carried a 15-level structure
 from the pass that draws it. Read a diagnostic in the region the RT pass owns, and keep the sky as the negative control.
 
+**Views 1-3 were unreachable for most of 10B's life.** The denoise pass has a pass-through branch for diagnostics that the
+temporal pass writes itself; when those diagnostics moved from 1..5 to 12..17, the branch kept its old range and swallowed
+views 1, 2 and 3, so "sun visibility", "RTAO" and "both" silently rendered the raw signal instead - red sun, green AO, which
+looks like a plausible picture of something. It is now `dbg >= 4 && dbg <= 5`, and the three greyscale views work. This is the
+same class of fault as the old `dbg > 10` clamp: a range that stopped matching the numbering, with a result that renders data
+rather than nothing.
+
 **Correction, and it matters:** the noise ratios above were attributed to temporal accumulation, and they are not. For the
 whole life of this pass the history could never be primed - acceptance required `hist.a > 0` while the store wrote `0` on every
 rejected pixel, so the first frame rejected everything and every later frame rejected for the same reason. The measured
@@ -306,6 +313,27 @@ a fixed absolute value while the game's own sky and sun dim towards evening. Tha
 ground in a daylight frame and +56.6 % on a shaded road here at dusk. The constant is calibrated, not correct: normalising the sky
 part of the probe by the sky's own radiance is the fix, and until then the scale is a choice recorded with its frame.
 
+
+### RTAO read open ground as fully occluded (found and fixed 2026-12-04)
+
+Reported from play as "ray tracing is buggy": with `hwrt = both`, the near field went black at dusk while the distance stayed
+lit, and the character became a silhouette. The same frame measured, in the raw signal, `sun_vis` 0.77-0.84 on the near ground
+and `rtao_vis` **0.26** - the sun was reaching the surface and the AO said it was nearly enclosed.
+
+The cause is in Phase 10B's rewrite of the AO loop. Before it, each ray added `att * att` where `att` was the hit's distance
+falloff, i.e. occlusion. `5ef6df3` replaced that with `ao_ray()`, which returns 0 for "no intersection" and 1 for a hit, while
+the caller kept accumulating `(1 - h) * (1 - h)`: every **open** ray counted as full occlusion, and the distance falloff was
+dropped. So open pavement read as ~0.95 occluded and `multi_bounce_ao()` multiplied it towards black. The far field looked
+correct only because `dist_fade` mixes the term back to 1 beyond 110 m, which is exactly what made the fault look like a
+shadow problem.
+
+`ao_ray()` now returns the occlusion contribution - 0 when the ray reaches nothing, `1 - smoothstep(0, max_t, hit_t)` when it
+hits - and the loop accumulates `h * h`, restating the pre-10B convention with 10B's alpha-aware confirmation kept.
+
+Verified at 6:35 PM on the same save: `hwrt_debug = 2` shows open ground at 1.0 and occluders dark (it was rendering the raw
+signal until the same session fixed the view range), the `0` composite matches the `hwrt = off` reference instead of going
+black, and the run reports 0 validation errors. The 10C/10D checkerboard measurements are unaffected: they compare even and odd
+pixels of one frame, and the AO term is the same on both.
 
 ### Alpha-tested materials (Phase 10B)
 

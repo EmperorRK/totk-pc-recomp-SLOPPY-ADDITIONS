@@ -57,14 +57,15 @@ void main() {
     ivec2 flim = ivec2(W - 1, H - 1);
     ivec2 hc = clamp(px / 2, ivec2(0), hlim);
 
-    // DEBUG=4 passes the signal through unchanged, so the temporal pass can put both of its values in one pixel
-    // (R raw, G accumulated) and the comparison is exact - same surface, same instant, no two-run weather difference.
-    if (dbg >= 1 && dbg <= 5) {
-        // DEBUG 1..4 pass the signal through: the temporal pass writes its diagnostic there and the composite would
-        // otherwise replace it with the lit scene, which is how an earlier noise reading came to measure nothing.
+    // DEBUG=4/5 pass the signal through unchanged, so a diagnostic the temporal pass wrote there keeps its exact numbers
+    // (R raw, G accumulated, no tone curve: an offset of 0.5 must read 128).
+    //
+    // It stops at 4 because 1..3 are the greyscale views (sun, RTAO, both) and this branch used to swallow them: when the
+    // temporal diagnostics moved from 1..5 to 12..17, this test kept its old range and views 1-3 silently rendered the raw
+    // signal instead - red sun visibility, green AO - which is a plausible-looking picture of the wrong thing. A reader
+    // measured "AO" from it during the dusk investigation and had to be corrected by the accumulation code itself.
+    if (dbg >= 4 && dbg <= 5) {
         vec3 sig = texelFetch(u_raw, hc, 0).rgb;
-        // Stored raw, NOT through dbg_linear: these are diagnostic values whose exact numbers are read back and compared,
-        // and a tone curve would move them (an offset of 0.5 must read 128, not whatever linearisation makes of it).
         imageStore(u_scene, px, vec4(sig, 1.0));
         return;
     }
