@@ -6,12 +6,26 @@
 |---|---|---|
 | stock **0.5.1+889da4e7** | works, with this patch | works, with this patch |
 | SLOPPY ADDITIONS **1.0-1.2** (0.5.1 line) | works, with this patch | works, with this patch |
-| SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) | **works, confirmed** - 1.3 ships ZGW's plugin support for 1.2.1, so the tool only builds the mod folder | **works once the tool patches its checker**: 1.3's checker predates the 1.4.3 relocation forms, and `tools/exefs_plugins.py` on this branch has them (verified by re-checking a recorded 1.4.3 run; a played install is still to confirm) |
+| SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) | **works, played** - 1.3 ships the older ZGW checker, which handles 1.2.1 | **works once the tool upgrades its checker** - 1.3's checker predates the 1.4.3 relocation forms, so `tools/zgw` recognises it as an older ZGW patch and replaces it with the checker this branch carries (verified by re-checking a recorded 1.4.3 run; a played install is still to confirm) |
 | stock upstream **0.5.2** and newer | not supported | not supported |
 
 The plugin verdict to look for in `build-cache\plugins.status` is `plugin - plugin0, <N> hooks` (**103** on game 1.2.1,
-**142** on 1.4.3). `2-Patch-Recomp.ps1` and the window both recognise a 1.3 install and stop without touching its build
-files.
+**142** on 1.4.3). `1-Build-ZGW-Mod.ps1`, `2-Patch-Recomp.ps1` and the window tell four build-file states apart - the
+release's own file, an older ZGW patch (the 1.3 line's `b5971a3e…` checker), this tool's file, and anything else - and
+upgrade the older patch in place instead of mistaking it for the current one. The file the install had is kept as `.orig`.
+
+## Installing and checking
+
+`tools/zgw/1-Build-ZGW-Mod.ps1 -Source "<TKMM merge>" -Game "<install>"` is the whole install: it builds `mods\ZGW` (in one
+step, next to the old copy), patches or upgrades the two build files, and clears `build-cache\plugins.status` and
+`build-cache\rebuild.skip` only when the code the build reads actually changed - so a romfs-only update keeps the last
+verdict and does not cost a rebuild, and a run that changes nothing cannot disable a working mod. It then prints the check
+report below.
+
+`1-Build-ZGW-Mod.ps1 -Check "<install>"` reports without changing a thing, and exits 0 when that install can run ZGW:
+the release, the game update, the build-file state, `mods\ZGW` and which game update it was merged for, the plugin verdict
+with its hook count, the rebuild gate, and the next step. Use it after a port update, after a game update, or whenever the
+plugin is refused.
 
 ## Why the port refuses ZGW
 
@@ -69,8 +83,9 @@ mod stays off.
 
 ## After a TotK Recomp update
 
-`runtime/plugin_init.c` and `tools/exefs_plugins.py` are fork files. When the port is updated past the release this
-patch was made for, apply `tools/zgw/zgw-port.diff` by hand (or copy the two files from `tools/zgw/patch/` over
-`build-kit\`), then start the game so it rebuilds. The plugin checker is the part most likely to need work: a new ZGW or
-game update can relocate an instruction in a shape it has not seen, and `build-cache\plugins.status` names the site and
-the words it found.
+`runtime/plugin_init.c` and `tools/exefs_plugins.py` are fork files. Run `tools/zgw/1-Build-ZGW-Mod.ps1 -Check "<install>"`:
+the build-files line says which of the four states the install is in, and the `Next:` line says what to do. When the port
+is updated past the release this patch was made for, apply `tools/zgw/zgw-port.diff` by hand (or copy the two files from
+`tools/zgw/patch/` over `build-kit\`), then start the game so it rebuilds. The plugin checker is the part most likely to
+need work: a new ZGW or game update can relocate an instruction in a shape it has not seen, and `build-cache\plugins.status`
+names the site and the words it found.
