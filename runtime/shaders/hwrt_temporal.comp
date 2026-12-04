@@ -87,7 +87,9 @@ void main() {
     vec2 prev_ndc = in_front ? vec2(cam.proj.x * prev_view.x / w_clip, cam.proj.y * prev_view.y / w_clip) : vec2(0.0);
 
     // ---- object half: the motion buffer carries kinematics only
-    vec2 obj_mv = textureLod(u_mv, uv, 0.0).rg;
+    // The motion buffer is full-resolution render pixels; this pass works in half-resolution coordinates, so the term
+    // has to be halved or it displaces the sample by twice the motion.
+    vec2 obj_mv = textureLod(u_mv, uv, 0.0).rg * 0.5;
     vec2 reproj = (prev_ndc * 0.5 + 0.5) * size + obj_mv;
     vec2 reproj_uv = reproj / size;
 
