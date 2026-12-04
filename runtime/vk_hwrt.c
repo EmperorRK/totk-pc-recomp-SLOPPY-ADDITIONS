@@ -165,6 +165,10 @@ static struct {
     VmaAllocation hist_alloc[2];
     VkImageView hist_view[2];
     int hist_parity, hist_ready;
+    // hist_ready means the images EXIST; hist_valid means one has been written at least once. The layout choice
+    // depends on the second: declaring GENERAL for an image that was never initialized is what produced the layout
+    // validation error when this was first attempted.
+    int hist_valid;
     VkBuffer cam_buf;                 // the temporal pass's camera block: basis, position, previous rows
     VmaAllocation cam_alloc;
     void *cam_ptr;
@@ -310,10 +314,10 @@ static int init_hwrt(VkCtx *c) {
                   VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.xfb_buf, &H.xfb_alloc, NULL) ||
-        !make_buf(c, 64,
+        !make_buf(c, 80,
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.stats_buf, &H.stats_alloc, NULL) ||
-        !make_buf(c, 64,
+        !make_buf(c, 80,
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
                   VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT,
@@ -331,7 +335,7 @@ static int init_hwrt(VkCtx *c) {
         rt_log("vk_hwrt: failed to allocate XFB/RT vertex buffers");
         return 0;
     }
-    if (H.readback_ptr) memset(H.readback_ptr, 0, 64);
+    if (H.readback_ptr) memset(H.readback_ptr, 0, 80);
     H.rt_vert_addr = buf_bda(c, H.rt_vert_buf);
 
     // Phase 10B: the bindless material heap must exist before the trace layout is created; without it the cutout has no
@@ -574,7 +578,7 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
                     VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT);
         vkCmdFillBuffer(ex->cb, H.xfb_buf, 0, HWRT_XFB_BYTES, 0);
-        vkCmdFillBuffer(ex->cb, H.stats_buf, 0, 64, 0);
+        vkCmdFillBuffer(ex->cb, H.stats_buf, 0, 80, 0);
         mem_barrier(ex->cb,
                     VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                     VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -714,10 +718,10 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     const VkSceneCam *cam = vk_scene_camera();
     if (!cam || !cam->valid) return;
 
-    uint32_t prev_stats[16] = {0};
+    uint32_t prev_stats[20] = {0};
     if (H.readback_ptr) {
-        vmaInvalidateAllocation(c->vma, H.readback_alloc, 0, 64);
-        memcpy(prev_stats, H.readback_ptr, 64);
+        vmaInvalidateAllocation(c->vma, H.readback_alloc, 0, 80);
+        memcpy(prev_stats, H.readback_ptr, 80);
         if ((H.frame_idx % 120u) == 0u && H.hw && H.hh) {
             // The temporal pass counts accepted pixels into the stats slot it shares with the other RT passes
             // (index 11, which was spare). Read here because this is where prev_stats is refreshed, every frame.
@@ -727,6 +731,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             double d = 100.0 * (double)prev_stats[14] / n;
             double ni = 100.0 * (double)prev_stats[15] / n;
             double mean_px = prev_stats[12] ? ((double)prev_stats[11] / 16.0) / (double)prev_stats[12] : 0.0;
+            double rough_ratio = prev_stats[17] ? (double)prev_stats[16] / (double)prev_stats[17] : 0.0;
             double rows_diff = 0.0;
             if (cam) for (int k = 0; k < 12; k++) {
                 double dv = fabs((double)H.prev_rows[k] - (double)cam->view[k]);
@@ -745,7 +750,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             }
             rt_log("vk_hwrt: 10C cam: max |prev_rows - view| = %.6f, prev px/py %.4f/%.4f, cur %.4f/%.4f",
                    rows_diff, (double)H.prev_px, (double)H.prev_py, (double)j->pc[0], (double)j->pc[1]);
-            rt_log("vk_hwrt: 10C temporal: reprojectable %.1f%%, had history %.1f%%, passed depth %.1f%%, subpixel %.1f%%, mean displacement %.2f px of %u px", u, h, d, ni, mean_px, H.hw * H.hh);
+            rt_log("vk_hwrt: 10C temporal: reprojectable %.1f%%, had history %.1f%%, passed depth %.1f%%, mean disp %.2f px, roughness history/raw %.3f of %u px", u, h, d, mean_px, rough_ratio, (unsigned)(H.hw * H.hh));
         }
     }
 
@@ -769,7 +774,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_comp);
     VkDescriptorBufferInfo bi_comp[6] = {
         {H.xfb_buf, 0, HWRT_XFB_BYTES},
-        {H.stats_buf, 0, 64},
+        {H.stats_buf, 0, 80},
         {H.rt_vert_buf, 0, (VkDeviceSize)build_tris * 36ull},
         {sl_buf, sl_off, sl_sz},
         {H.tri_meta_buf, 0, (VkDeviceSize)build_tris * 4ull},
@@ -880,7 +885,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     VkDescriptorBufferInfo bi_tr[3] = {
         {H.rt_uv_buf, 0, (VkDeviceSize)build_tris * 48ull},
         {H.tri_meta_buf, 0, (VkDeviceSize)build_tris * 4ull},
-        {H.stats_buf, 0, 64}};
+        {H.stats_buf, 0, 80}};
     VkWriteDescriptorSet w_tr[5] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_tr[0]},
@@ -912,7 +917,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         // next frame would otherwise wipe them before the copy could see them.
         mem_barrier(cb, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        VkBufferCopy bc_tr = {0, 0, 64};
+        VkBufferCopy bc_tr = {0, 0, 80};
         vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc_tr);
     }
 
@@ -959,9 +964,13 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         cbuf[31] = j->pc[1];
         vmaFlushAllocation(c->vma, H.cam_alloc, 0, 128);
 
-        img_barrier(cb, H.hist_img[rd], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+        // The history must SURVIVE between frames. Transitioning from UNDEFINED declares the previous contents
+        // irrelevant, discarding everything the pass accumulated - the one thing a temporal filter cannot
+        // lose. Only before the first write may that happen; after it, the contents ARE the accumulation.
+        const VkImageLayout prev_hist_layout = H.hist_valid ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED;
+        img_barrier(cb, H.hist_img[rd], prev_hist_layout, VK_IMAGE_LAYOUT_GENERAL,
                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        img_barrier(cb, H.hist_img[wr], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+        img_barrier(cb, H.hist_img[wr], prev_hist_layout, VK_IMAGE_LAYOUT_GENERAL,
                     VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
         VkProfSpan p_tmp = vk_prof_begin(cb, PROF_RT_DENOISE);
@@ -975,7 +984,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
             {H.near_samp, H.hist_view[rd], VK_IMAGE_LAYOUT_GENERAL},
             {VK_NULL_HANDLE, H.hist_view[wr], VK_IMAGE_LAYOUT_GENERAL}};
         VkDescriptorImageInfo ii_alb = {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL};
-        VkDescriptorBufferInfo bi_tstats = {H.stats_buf, 0, 64};
+        VkDescriptorBufferInfo bi_tstats = {H.stats_buf, 0, 80};
         VkDescriptorBufferInfo bi_cam = {H.cam_buf, 0, 128};
         VkWriteDescriptorSet w_t[8] = {
             {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
@@ -1010,6 +1019,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         H.prev_py = j->pc[1];
         H.have_prev_cam = 1;
         H.hist_parity = wr;
+        H.hist_valid = 1;   // from now on the contents are the accumulation
         ex->recorded += 8;
         // The denoise pass samples what was just written, so the two must be ordered.
         img_barrier(cb, H.hist_img[wr], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -1021,7 +1031,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     if (temporal_on && H.p_temporal && H.hist_ready && H.cam_ptr) {
         mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        VkBufferCopy bc_t2 = {0, 0, 64};
+        VkBufferCopy bc_t2 = {0, 0, 80};
         vkCmdCopyBuffer(cb, H.stats_buf, H.readback_buf, 1, &bc_t2);
     }
 

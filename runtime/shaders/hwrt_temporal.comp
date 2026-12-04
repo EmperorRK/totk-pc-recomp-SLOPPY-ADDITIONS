@@ -32,7 +32,7 @@ layout(set = 0, binding = 4, rgba16f) writeonly uniform image2D u_out;
 layout(set = 0, binding = 6) uniform sampler2D u_albedo;   // scene albedo, for demodulation
 // The RtStats record the other RT passes share. Slot 11 (`pad2`) was spare; it now counts the pixels whose history
 // was accepted this frame, which is the number the ghosting question needs and the log can actually print.
-layout(set = 0, binding = 7, std430) buffer RtStats { uint s[16]; } u_tstats;
+layout(set = 0, binding = 7, std430) buffer RtStats { uint s[20]; } u_tstats;
 
 layout(set = 0, binding = 5, scalar) uniform Cam {
     vec4 cur_basis[3];   // rows: world.x = dot(cur_basis[0].xyz, view) + cur_pos.x, and so on
@@ -98,6 +98,15 @@ void main() {
                   reproj_uv.x > 0.0 && reproj_uv.x < 1.0 && reproj_uv.y > 0.0 && reproj_uv.y < 1.0;
 
     vec4 hist = usable ? textureLod(u_history, reproj_uv, 0.0) : vec4(0.0);
+
+    // Roughness on the same pixels, same frame: how much the accumulated signal varies between neighbours against how much
+    // the raw signal does. A filter that works makes the first smaller than the second. Scaled by 256 to stay in an integer.
+    if (p.x + 1 < int(size.x)) {
+        float h_r = textureLod(u_history, uv + vec2(1.0 / size.x, 0.0), 0.0).r;
+        float s_r = textureLod(u_raw, uv + vec2(1.0 / size.x, 0.0), 0.0).r;
+        atomicAdd(u_tstats.s[16], uint(clamp(abs(hist.r - h_r), 0.0, 8.0) * 256.0));
+        atomicAdd(u_tstats.s[17], uint(clamp(abs(source - s_r), 0.0, 8.0) * 256.0));
+    }
     bool accepted = usable && hist.a > 0.0;
     // Which gate stopped this pixel. Three counters, not one, because "it was rejected" does not say where.
     if (usable) atomicAdd(u_tstats.s[12], 1u);
