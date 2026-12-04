@@ -117,9 +117,24 @@ because the port cannot run those and has its own resolution, frame-rate and ups
 
 ## Performance
 
-RTX 4090, native 3840×2160, cave test scene: 4× MSAA 52.3 fps, 8× MSAA + supersample 33.6 fps, 4× MSAA with the full
-stack 25.3 fps, hardware RT alone 174 fps. The profiler puts 56 % of the custom cost in MSAA and 10 % in ray tracing —
-the breakdown and method are in [docs/graphics-suite.md](docs/graphics-suite.md#measured-performance).
+Measured on an RTX 4090 at native 3840×2160 in the cave test scene, as **frame times**, because that is what tells you
+whether an option fits on your card:
+
+| Configuration | Frame | fps | 1 % low |
+|---|---:|---:|---:|
+| Hardware RT alone | 5.8 ms | 174.0 | 17.0 ms |
+| 4× hardware MSAA | 19.1 ms | 52.3 | 82.0 ms |
+| 8× MSAA + supersample shading | 29.8 ms | 33.6 | 256.4 ms |
+| 4× MSAA + full feature stack | 39.5 ms | 25.3 | 120.5 ms |
+
+The profiler's per-option cost of that full-stack frame: MSAA 8.52 ms, SSR + SSGI 3.68 ms, hardware RT 1.59 ms, XeGTAO
+0.97 ms, SMAA and present 0.56 ms, on top of the game's own 5.30 ms — 20.7 ms of GPU work. **The frame took 39.5 ms, so
+18.8 ms of it is CPU, uploads and present**: on this machine the full stack at 4K is not GPU-bound.
+
+**Estimate it for your card**: `python tools/perf_estimate.py --all --msaa 4 --card 3080 --res 1440` scales the same
+per-option costs by pixels, render scale and the card's throughput, and adds the fixed 18.8 ms. The formula, the card
+table, worked examples and how to replace the estimates with your own profiler numbers are in
+**[docs/performance.md](docs/performance.md)**.
 
 ## Settings
 
