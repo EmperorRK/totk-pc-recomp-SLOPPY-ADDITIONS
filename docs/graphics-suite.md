@@ -208,6 +208,18 @@ Five faults stood between the pass and that number, and none of them showed up i
 The last one is the most instructive: the pass ran, accepted history, logged clean, and did nothing, because it was reading its
 own output as input.
 
+**Ghosting, measured as far as counters can take it.** A filter that keeps blending when its history is misaligned is a
+filter that ghosts. Run a camera pan with correct reprojection, then the same pan with reprojection deliberately broken, and
+watch whether the pass notices:
+
+    pan, correct reprojection   accepted 75.8 %   roughness 0.553
+    pan, broken reprojection    accepted 64.7 %   roughness 0.753
+    static, correct             accepted 60.4 %   roughness 0.653
+
+With the history wrong the pass rejects more of it and smooths less - a 36 % loss of smoothing - so it degrades toward the raw
+signal instead of smearing a stale one. That bounds ghosting; it does not prove its absence, since 0.753 is not 1.0 and no
+counter can see a trail the way an eye can.
+
 **Open fault, found and the history is now preserved.** Both per-frame barriers that put the history
 images into GENERAL transition *from* VK_IMAGE_LAYOUT_UNDEFINED, which declares the previous contents irrelevant. A
 temporal filter cannot work if its accumulation is invalidated before it is read, and this is consistent with everything
