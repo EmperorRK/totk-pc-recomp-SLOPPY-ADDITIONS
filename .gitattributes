@@ -6,3 +6,8 @@
 
 *.png binary
 *.jpg binary
+
+# ZGW tool: the two files under patch\ are hash-checked byte for byte, so they are stored and checked out
+# exactly as they are, never with rewritten line endings.
+tools/zgw/patch/** -text
+

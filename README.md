@@ -48,10 +48,21 @@ the breakdown and method are in [docs/graphics-suite.md](docs/graphics-suite.md#
 
 ## Settings
 
+The in-game menu (**F1**) is written out in **[docs/settings-menu.md](docs/settings-menu.md)**: every tab, every row in
+order, and the ini key each row writes — generated from the source that builds it, so there are no screenshots of the
+game's interface in this repository.
 `F1` opens the in-game menu; this fork's options live on the **Screen** and **Camera** tabs. Every key is listed in
 [`totk.ini.example`](totk.ini.example) and documented in [docs/settings.md](docs/settings.md); what each tab holds,
 row by row, is in [docs/menu.md](docs/menu.md).
 
+## ZGW
+
+**[ZGW](tools/zgw)** — the large ZGW mod runs on the port through a converter in this repo: it merges TKMM's export,
+drops the Switch-only plugins, and patches the port's two build files so ZGW's own code plugin is accepted. Works on game
+**1.2.1** (103 hooks) and **1.4.3** (142 hooks).
+
+- Tools and instructions: **[tools/zgw/README.md](tools/zgw/README.md)**
+- What the port change does, and which builds it covers: **[docs/zgw.md](docs/zgw.md)**
 ## From upstream
 
 Everything the base port does is unchanged: custom resolutions and FSR 1 / DLSS / DLAA / FSR 3.1 / FSR 4 upscaling,

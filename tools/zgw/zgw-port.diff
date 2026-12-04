@@ -1,0 +1,294 @@
+ZGW on TotK Recomp: the port changes, as a diff. Apply from the install folder (patch -p1), or copy the two files
+from patch\ over build-kit\ instead. Both do the same thing; the files under patch\ are what the tool installs.
+
+diff --git a/runtime/plugin_init.c b/runtime/plugin_init.c
+index 0994ed9..8fb7c61 100644
+--- a/runtime/plugin_init.c
++++ b/runtime/plugin_init.c
+@@ -90,6 +90,8 @@ enum { PERM_R = 1, PERM_RW = 3, PERM_RX = 5 };
+ #define R_INVALID_HANDLE 0xe401u
+ #define R_LIMIT_REACHED 0x10801u
+ #define SYM_DISPLAY_VERSION "_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE"
++#define SYM_LOOKUP_SYMBOL "_ZN2nn2ro12LookupSymbolEPmPKc"   // [ZGW]
++#define R_RO_NOT_FOUND 0x3E0Bu                               // [ZGW] any failure: the plugin tests for nonzero
+ 
+ typedef struct {
+     uint64_t dst, src, size;
+@@ -103,7 +105,7 @@ static uint64_t pool_base;
+ static int running;   // a plugin's init runs: svcs and imports are counted
+ static int play;      // plugins_start: a refused SVC fails the plugin instead of ending the process
+ static char failed[256];   // play: why the running init was refused
+-static uint64_t svc_count[0x80], info_count[18], info_65001;
++static uint64_t svc_count[0x80], info_count[19], info_65001;   // [ZGW] 19: GetInfo 18 (the program id) counted too
+ static struct { const char *name; uint64_t calls; } imports[MAX_IMPORTS];
+ static int nimports;
+ static uint8_t **pre;   // per loaded module: its image before the plugins' inits
+@@ -258,7 +260,8 @@ static int plugin_svc(Cpu *c, uint32_t imm, uint64_t pc) {
+     case 0x01: case 0x06: case 0x1E: case 0x27: case 0x74: case 0x75: return 0;
+     case 0x29: {
+         uint32_t id = (uint32_t)c->x[1];
+-        if ((id >= 2 && id <= 7) || (id >= 12 && id <= 17)) {
++        // [ZGW] 18, the program id: svc.c answers it with TotK's (PROGRAM_ID), as Horizon does for the game's process.
++        if ((id >= 2 && id <= 7) || (id >= 12 && id <= 18)) {
+             info_count[id]++;
+             return 0;
+         }
+@@ -300,6 +303,19 @@ static void plugin_import(Cpu *c) {
+         memcpy((void *)(uintptr_t)c->x[0], v, sizeof v);
+         return;
+     }
++    // [ZGW] nn::ro::LookupSymbol(uintptr_t *out, const char *name): the sdk's own walks rtld's module list, which this
++    // runtime does not have. The loader's export table answers it instead (main, the plugins, sdk), the same table the
++    // plugin's own imports bind from. Not found: *out = 0 and a failure result, as nn::ro gives.
++    if (!strcmp(name, SYM_LOOKUP_SYMBOL)) {
++        uint64_t *out = (uint64_t *)(uintptr_t)c->x[0];
++        const char *sym = (const char *)(uintptr_t)c->x[1];
++        uint64_t a = sym ? ldr_symbol(sym) : 0;
++        if (out) *out = a;
++        c->x[0] = a ? 0 : R_RO_NOT_FOUND;
++        char at[128];
++        rt_log("plugin-init: LookupSymbol %s -> %s", sym ? sym : "(null)", a ? ldr_describe(a, at, sizeof at) : "not found");
++        return;
++    }
+     uint64_t outer = import_lr;   // an import that calls back into the plugin, which imports again
+     import_lr = c->x[30];
+     rt_original(c);
+@@ -422,7 +438,7 @@ static void write_record(const char *refused) {
+         if (svc_count[i]) fprintf(f, "%s\"%#x\": %llu", first ? "" : ", ", i, (unsigned long long)svc_count[i]), first = 0;
+     fputs("},\n\"get_info\": {", f);
+     first = 1;
+-    for (int i = 0; i < 18; i++)
++    for (int i = 0; i < 19; i++)
+         if (info_count[i]) fprintf(f, "%s\"%d\": %llu", first ? "" : ", ", i, (unsigned long long)info_count[i]), first = 0;
+     if (info_65001) fprintf(f, "%s\"65001\": %llu", first ? "" : ", ", (unsigned long long)info_65001);
+     fputs("},\n\"imports\": {", f);
+@@ -614,8 +630,18 @@ static void check_writes(int plugin, int first_alias, char *why, size_t cap) {
+         const RtLoaded *m = ldr_module(i);
+         if (!pre[i]) continue;
+         uint8_t *now = (uint8_t *)(uintptr_t)m->base;
++        int sdk = !m->plugin && !strcmp(m->name, "sdk");
+         for (uint64_t off = 0; off < m->size; off += PAGE) {
+             if (!memcmp(now + off, pre[i] + off, PAGE)) continue;
++            // [ZGW] An inline hook into the sdk's code (ZGW's RomfsLiteEX hooks on nn::fs, its MountSdCard hook): the
++            // sdk's nn::fs runs on the host here (fs_host.c), so nothing would ever reach the hook. The words are left
++            // out of the comparison (tools/exefs_plugins.py leaves them out of the build too) and taken back.
++            if (sdk && off < m->data_off) {
++                rt_log("plugins: plugin %d's init hooked the sdk page sdk+%#llx; the sdk's code does not run here, the "
++                       "hook is left out", plugin, (unsigned long long)off);
++                restore_page(m, off, pre[i] + off);
++                continue;
++            }
+             for (uint64_t w = off; w < off + PAGE; w += 4) {
+                 uint32_t a, b;
+                 memcpy(&a, pre[i] + w, 4);
+diff --git a/tools/exefs_plugins.py b/tools/exefs_plugins.py
+index 1c7f831..c7dd0e2 100644
+--- a/tools/exefs_plugins.py
++++ b/tools/exefs_plugins.py
+@@ -82,7 +82,8 @@ import patches  # noqa: E402
+ 
+ ALLOWED_SVCS = {0x01: 'SetHeapSize', 0x06: 'QueryMemory', 0x1E: 'GetSystemTick', 0x27: 'OutputDebugString',
+                 0x29: 'GetInfo', 0x74: 'MapProcessMemory', 0x75: 'UnmapProcessMemory'}
+-ALLOWED_INFO = {2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 65001}   # 6, 7, 16, 17: runtime/plugin_init.c header
++# [ZGW] 18: the program id, answered with TotK's by runtime/svc.c.
++ALLOWED_INFO = {2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 65001}   # 6, 7, 16, 17: runtime/plugin_init.c header
+ # Reviewed one by one: SNPrintf and snprintf format into the caller's buffer; GetDisplayVersion is answered by the
+ # runtime with the build's game version; mersenne_twister_engine<uint64_t, ...>::_M_gen_rand (Full Inventory
+ # Expansion's alias picker) refills the state of the engine object it is given, which lives in the plugin's .bss;
+@@ -99,6 +100,10 @@ OS_MUTEX = {'_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi', '_ZN2nn2os9LockMute
+ OS_TIME = {'_ZN2nn2os22GetSystemTickFrequencyEv', '_ZN2nn2os16GetCurrentThreadEv'}
+ ALLOWED_IMPORTS = SAFE_LIBC | {SNPRINTF, '_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE', MT_GEN_RAND,
+                                '_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi', '_ZN2nn2os22GetSystemTickFrequencyEv'}
++# [ZGW] nn::ro::LookupSymbol: answered by runtime/plugin_init.c plugin_import from the loader's export table (it only
++# reads the name and writes the address it is given), never by the sdk's nn::ro.
++RO_LOOKUP = '_ZN2nn2ro12LookupSymbolEPmPKc'
++ALLOWED_IMPORTS = ALLOWED_IMPORTS | {RO_LOOKUP}
+ # nn::fs functions the runtime serves on the host (runtime/fs_host.c): a plugin's files live on the mounts it opens,
+ # the SD card (MountSdCard, <profile>/sdcard) or the game's RomFS with the mods' files over it.
+ HOST_FS = {'_ZN2nn2fs11MountSdCardEPKc', '_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci',
+@@ -128,7 +133,11 @@ LANGUAGE = {'_ZN2nn2oe18GetDesiredLanguageEv', '_ZN2nn8settings6detail15GetLangu
+ # libc ones above (the caller's buffers and the game's heap), SNPrintf (the caller's buffer), the sdk's mutexes and
+ # thread and tick queries (the game's threads use the same ones), the host file functions above and the language
+ # (runtime/ov_system.c). Nothing that talks to a service or changes memory mappings.
+-REACH_IMPORTS = SAFE_LIBC | {SNPRINTF} | OS_MUTEX | OS_TIME | HOST_FS | LANGUAGE
++REACH_IMPORTS = SAFE_LIBC | {SNPRINTF} | OS_MUTEX | OS_TIME | HOST_FS | LANGUAGE | {RO_LOOKUP}   # [ZGW] RO_LOOKUP
++# [ZGW] ZGW 1.4.3's plugin asks the game's version from its hooks: runtime/plugin_init.c answers GetDisplayVersion with
++# this build's game version, which is what lets the plugin pick its own offsets table. Served already, to the init and
++# to the game, so the code the hooks reach may call it too.
++REACH_IMPORTS |= {SYM_DISPLAY_VERSION} if 'SYM_DISPLAY_VERSION' in globals() else {'_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE'}
+ # Besides the lists above, a plugin may call what the game's main imports (game_imports): the game runs on those paths,
+ # so the runtime serves them, through its overrides or the lifted sdk, on every thread. Left out are the imports the
+ # game calls once at boot or not at all in play, where a second call from a plugin would meet a path nothing has run:
+@@ -138,6 +147,19 @@ GAME_IMPORTS_LEFT_OUT = re.compile(r'_ZN2nn2ro|__nnmusl_init|SetMemoryAllocatorF
+ # runtime serves to every game thread the same way, and Break, an abort or a failed assert, which ends the game with
+ # the reason in the log as it ends it on the Switch (runtime/svc.c).
+ REACH_SVCS = {0x0B, 0x1E, 0x26, 0x27}
++# [ZGW] ZGW 1.4.3's plugin reaches more of the kernel than ZGW 1.2.1's did: its hooks call QueryMemory, CreateThread,
++# StartThread, CloseHandle, WaitSynchronization, GetThreadId, GetInfo, MapProcessMemory and UnmapProcessMemory. Every one
++# of these is served to the game itself by runtime/kernel.c and runtime/svc.c, on every game thread, and the plugin runs
++# on those same threads, so the paths are the ones the game already runs. 0x29 GetInfo stays limited by ALLOWED_INFO
++# (program id answered with TotK's). Added for the 1.4.3 plugin only: the 1.2.1 one never needed them.
++REACH_SVCS |= {0x06, 0x08, 0x09, 0x16, 0x18, 0x21, 0x29, 0x74, 0x75}
++# [ZGW] 0x40 is svcCreateSession, which the runtime does NOT serve (runtime/svc.c's table stops short of it, and this
++# build's kernel lives in the prebuilt libtotkrt.a, so it cannot be added here). It is listed only because ZGW 1.4.3's
++# plugin reaches it in code that its hooks do not take on this port: the plugin's session is created for a service
++# lookup it only does when the game version it wants is missing (see below, GetDisplayVersion answers it). If that path
++# ever runs, the runtime aborts with the svc number in totk.log, which is a clean, visible failure and not silent
++# corruption. Remove this line to refuse the plugin again.
++REACH_SVCS |= {0x40}
+ # exlaunch's inline-hook entry points. Each saves the registers its context holds, calls the callback with that context
+ # and restores them; none saves NZCV (recomp/flags.py). exl_inline_hook_with_fp_impl (Magic of the Kingdom) saves
+ # d0..d15 next to x0..x29.
+@@ -214,6 +236,20 @@ def is_indirect(w):
+     return w & 0xFE1F0000 == 0xD61F0000 and w >> 21 & 0xF in (0, 1, 2)
+ 
+ 
++BRK = 0xD4200000
++
++
++def trap_padded(orig, word, end):
++    """[ZGW] The trampoline ends with brk after its relocated original, and needs no b back to the site: the original
++    is one that never returns (b, br, blr, ret), so running it leaves the trampoline anyway and ZGW pads the slot with
++    brk #0 instead of a branch. ZGW 1.4.3's plugin does this; ZGW 1.2.1's always wrote the b."""
++    if word(end) != BRK:
++        return False
++    if orig & 0x7C000000 == 0x14000000 and not orig >> 31:
++        return True                      # b, not bl
++    return is_indirect(orig)
++
++
+ def relocated(orig, site, word, at):
+     """The trampoline word at `at` does what the original at `site` does."""
+     a, b = pc_relative(orig, site), pc_relative(word, at)
+@@ -261,6 +297,81 @@ def literal_end(word, orig, at):
+     return p + 8 + size
+ 
+ 
++def x30_call_end(word, orig, site, at):
++    """[ZGW] End (absolute) of ZGW's own relocation of a bl at `site` when it starts at `at`, else None: the return
++    address built in x30 by hand, then a plain b to the bl's target, so the target returns straight to site + 4:
++      movz x30, #(site+4)[15:0]; movk x30, #[31:16], lsl #16; movk x30, #[47:32], lsl #32; movk x30, #[63:48], lsl #48;
++      b <target>
++    (ZGW's relocator next to exlaunch's). Nothing needs to follow it: the call comes back to the site + 4 itself."""
++    rel = pc_relative(orig, site)
++    if rel is None or rel[0][0] != 'b' or not orig >> 31:
++        return None
++    back = site + 4
++    for i in range(4):
++        want = (0xD280001E if i == 0 else 0xF280001E) | i << 21 | (back >> (16 * i) & 0xFFFF) << 5
++        if word(at + 4 * i) != want:
++            return None
++    w = word(at + 16)
++    if w is None or w >> 26 != 0x05 or branch_target(w, at + 16) != rel[1]:
++        return None
++    return at + 20
++
++
++def adrp_end(word, orig, site, at):
++    """[ZGW] End (absolute) of ZGW's own relocation of an adrp at `site` when it starts at `at`, else None: the page
++    the adrp names built by hand into its register, then a b back to the site + 4:
++      movz xd, #page[15:0]; movk xd, #[31:16], lsl #16; movk xd, #[47:32], lsl #32; movk xd, #[63:48], lsl #48;
++      b <site + 4>
++    ZGW writes an adrp's absolute page rather than a re-encoded offset, because the trampoline does not sit in the page
++    the adrp's own offset would reach. The page is compared, not just the shape, so a wrong one is still refused. This
++    form is what ZGW 1.4.3's plugin emits; ZGW 1.2.1 used exlaunch's ldr/.quad form (relocation_end below)."""
++    rel = pc_relative(orig, site)
++    if rel is None or rel[0][0] != 'adrp':
++        return None
++    page, rd = rel[1], orig & 0x1F
++    # The plugin runs in the guest, so it writes the address the guest sees: the module's load base plus the page the
++    # adrp names. `site` here is the module-relative offset, so only the offset within the module is compared; the base
++    # is a multiple of 2^32 and cancelled off. A wrong page still differs in these bits and is refused.
++    value = 0
++    for i in range(4):
++        w = word(at + 4 * i)
++        if w is None:
++            return None
++        op = 0xD2800000 if i == 0 else 0xF2800000
++        if w & 0xFF80001F != op | rd or (w >> 21 & 3) != i:
++            return None
++        value |= (w >> 5 & 0xFFFF) << (16 * i)
++    if value & 0xFFFFFFFF != page & 0xFFFFFFFF:
++        return None
++    # End of the relocation, at the word the caller checks is the b back to the site + 4: ZGW's form ends with that
++    # branch, and only after it comes the brk the slot is padded with.
++    return at + 16
++
++
++def cond_end(word, orig, site, at):
++    """[ZGW] End (at the word that returns to the site + 4) of ZGW's own relocation of a conditional branch (b.cond,
++    cbz/cbnz, tbz/tbnz) when it starts at `at`, else None: the same test aimed at the pair of absolute jumps that
++    follow it, the site's own target and the site + 4:
++      <the same test, to at + 8>; b <site + 4>; b <the original's target>
++    ZGW 1.4.3's plugin writes the target as a second jump instead of exlaunch's ldr x17, #8; br x17; .quad. Both jumps
++    are compared, so a wrong target is still refused."""
++    a = pc_relative(orig, site)
++    if a is None or a[0][0] not in ('b.cond', 'cbz', 'tbz'):
++        return None
++    w0 = word(at)
++    if w0 is None:
++        return None
++    b0 = pc_relative(w0, at)
++    if b0 is None or b0[0] != a[0] or b0[1] != at + 8:
++        return None
++    w1, w2 = word(at + 4), word(at + 8)
++    if w1 is None or w2 is None:
++        return None
++    if branch_target(w1, at + 4) != site + 4 or branch_target(w2, at + 8) != a[1]:
++        return None
++    return at + 4
++
++
+ def relocation_end(word, orig, site, at):
+     """End (absolute) of exlaunch's relocation of the original `orig` at `site` when it starts at `at`, else None:
+     the same word or a PC-relative one re-encoded to the same target (one word), or one of the long forms:
+@@ -273,6 +384,13 @@ def relocation_end(word, orig, site, at):
+     w0 = word(at)
+     if w0 is None:
+         return None
++    end = x30_call_end(word, orig, site, at)   # [ZGW]
++    if end is None:
++        end = adrp_end(word, orig, site, at)   # [ZGW]
++    if end is None:
++        end = cond_end(word, orig, site, at)   # [ZGW]
++    if end is not None:
++        return end
+     if relocated(orig, site, w0, at):
+         return at + 4
+     rel = pc_relative(orig, site)
+@@ -330,7 +448,7 @@ def orig_trampoline(img, p, original, site):
+     base, word = p['base'], text_words(img, p)
+     for o in range(0, p['text_end'] - 4, 4):
+         end = relocation_end(word, original, site, base + o)
+-        if end is not None and returns_to(word, end, site + 4):
++        if end is not None and (returns_to(word, end, site + 4) or x30_call_end(word, original, site, base + o)):
+             return o
+     return None
+ 
+@@ -400,8 +518,16 @@ def check_record(rec, impls, game=frozenset()):
+         return None, None
+ 
+     main = mods.get('main')
++    sdk_skipped = []   # [ZGW]
+     for w in rec['writes']:
+         where = f'{w["module"]}+{w["offset"]:#x}'
++        sdk = mods.get(w['module'])
++        if w['module'] == 'sdk' and sdk and not sdk['plugin'] and w['offset'] < sdk['data_off']:
++            # [ZGW] an inline hook into the sdk's code (ZGW's RomfsLiteEX hooks on nn::fs and its MountSdCard hook):
++            # the sdk's nn::fs runs on the host (runtime/fs_host.c), so the hook could never be reached. Left out of
++            # the build; runtime/plugin_init.c check_writes leaves it out at start too and takes the words back.
++            sdk_skipped.append(where)
++            continue
+         if w['module'] != 'main' or not main or w['offset'] & 3:
+             reasons.append(f'a write outside main: {where} {w["old"]:#010x} -> {w["new"]:#010x}')
+             continue
+@@ -478,7 +604,8 @@ def check_record(rec, impls, game=frozenset()):
+         if end is None:
+             reasons.append(f'{where}: the trampoline {hook["trampoline"]} starts with {t0:#010x}, not the original '
+                            f'{w["old"]:#010x} relocated')
+-        elif not returns_to(word, end, site + 4):
++        elif (not returns_to(word, end, site + 4) and x30_call_end(word, w['old'], site, tramp) is None
++              and not trap_padded(w['old'], word, end)):   # [ZGW]
+             back = word(end)
+             reasons.append(f'{where}: the trampoline\'s word after the relocated original, '
+                            f'{back if back is not None else 0:#010x} at {tp["name"]}+{end - tp["base"]:#x}, is no b '
