@@ -442,3 +442,4 @@ int ui_text_game_langs(int game_version, UiGameLang *out, int max);
 // "fr", "es", "it", "nl", "ja", "ko"); unset, the system UI language when the catalog has menu text for it, Simplified
 // Chinese for Traditional Chinese, else English. Follows a live change of the setting.
 const char *menu_text(UiTextId id);
+const char *menu_text_lang(void);
