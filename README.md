@@ -59,6 +59,11 @@ the breakdown and method are in [docs/graphics-suite.md](docs/graphics-suite.md#
 
 ## Settings
 
+The in-game menu (**F1**) is written out in **[docs/settings-menu.md](docs/settings-menu.md)**: every tab, every row in
+order, and the ini key each row writes — generated from the source that builds it, so there are no screenshots of the
+game's interface in this repository. Every key, including the ones the menu does not show, is in
+[docs/settings.md](docs/settings.md) and `totk.ini.example`.
+
 `F1` opens the in-game menu; this fork's options live on the **Screen** and **Camera** tabs. Every key is listed in
 [`totk.ini.example`](totk.ini.example) and documented in [docs/settings.md](docs/settings.md); what each tab holds,
 row by row, is in [docs/menu.md](docs/menu.md).
