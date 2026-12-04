@@ -38,6 +38,10 @@ static NativeCheat g_cheats[] = {
     {"infinite durability", "TOTK_CHEAT_DURABILITY", "native_durability",
      "main+0x1B73A14, main+0x835F58 and main+0x836440", "inf. equipment durability*"},
     {"infinite stamina", "TOTK_CHEAT_STAMINA", "native_stamina", "main+0x9F1DC4", "inf. stamina"},
+    {"infinite Zonai devices", "TOTK_CHEAT_ZONAI", "native_zonai", "main+0x1A6949C", "inf. zonai devices"},
+    {"infinite food", "TOTK_CHEAT_FOOD", "native_food", "main+0x1A6D2C0 and main+0x1A6D3D0", "inf. food items"},
+    {"free shopping", "TOTK_CHEAT_FREE_SHOPPING", "native_shopping", "main+0x1E8B2A0", "free shopping"},
+    {"infinite battery", "TOTK_CHEAT_BATTERY", "native_battery", "main+0xB96074 and main+0xB960EC", "inf. battery"},
 };
 enum { NCHEATS = (int)(sizeof g_cheats / sizeof *g_cheats) };
 static unsigned seen;   // cfg_version of the last frame this table was read

@@ -398,6 +398,10 @@ typedef enum {
     UI_MENU_NATIVE_HEALTH, UI_MENU_NATIVE_HEALTH_DESC,
     UI_MENU_NATIVE_DURABILITY, UI_MENU_NATIVE_DURABILITY_DESC,
     UI_MENU_NATIVE_STAMINA, UI_MENU_NATIVE_STAMINA_DESC,
+    UI_MENU_NATIVE_ZONAI, UI_MENU_NATIVE_ZONAI_DESC,
+    UI_MENU_NATIVE_FOOD, UI_MENU_NATIVE_FOOD_DESC,
+    UI_MENU_NATIVE_SHOPPING, UI_MENU_NATIVE_SHOPPING_DESC,
+    UI_MENU_NATIVE_BATTERY, UI_MENU_NATIVE_BATTERY_DESC,
     // The loading window (loadwin_win.c): its stages, the failure, the counts and times under the bar ("%s of %s"
     // with grouped numbers, "%d" seconds or minutes, "%d:%02d" elapsed), its buttons and the digit group separator
     UI_LW_STAGE_START, UI_LW_STAGE_GPU, UI_LW_STAGE_FILES, UI_LW_STAGE_SHADERS, UI_LW_STAGE_PIPELINES, UI_LW_STAGE_GAME,

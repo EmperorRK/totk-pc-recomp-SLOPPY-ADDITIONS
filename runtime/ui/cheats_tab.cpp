@@ -23,6 +23,10 @@ static void native_texts(int i, UiTextId *label, UiTextId *desc) {
     case 1: *label = UI_MENU_NATIVE_HEALTH, *desc = UI_MENU_NATIVE_HEALTH_DESC; break;
     case 2: *label = UI_MENU_NATIVE_DURABILITY, *desc = UI_MENU_NATIVE_DURABILITY_DESC; break;
     case 3: *label = UI_MENU_NATIVE_STAMINA, *desc = UI_MENU_NATIVE_STAMINA_DESC; break;
+    case 4: *label = UI_MENU_NATIVE_ZONAI, *desc = UI_MENU_NATIVE_ZONAI_DESC; break;
+    case 5: *label = UI_MENU_NATIVE_FOOD, *desc = UI_MENU_NATIVE_FOOD_DESC; break;
+    case 6: *label = UI_MENU_NATIVE_SHOPPING, *desc = UI_MENU_NATIVE_SHOPPING_DESC; break;
+    case 7: *label = UI_MENU_NATIVE_BATTERY, *desc = UI_MENU_NATIVE_BATTERY_DESC; break;
     default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
     }
 }

@@ -8,7 +8,8 @@ start of the port's own cheats: a fixed, reviewed set of switches, each with its
 the Cheats tab and its own description, built into the game instead of read from a mod.
 
 The first tranche is nine switches: infinite durability, arrows, Zonai devices, food and free shopping, then invincible,
-infinite health, stamina and battery. They land one commit each, so the commits are the record of which are in;
+infinite health, stamina and battery. Eight of the nine are the live switches behind the Cheats tab's native rows; the
+first four were confirmed in game by the player and the rest by scripted toggles against the same build.
 [Invincible](#not-implemented-and-why) is the one this fork's site mechanism cannot express, and the reason is in that
 section rather than hidden on a row that does nothing.
 
@@ -194,8 +195,11 @@ whose build has no native set, nothing is hidden and the mod's copy stays the sw
 
 The first four switches were verified in game by the player, 2026-12-04, in one session, each toggled on and off from the
 Cheats tab: arrows, health, durability and stamina all behaved as described above, and the session's log carries the
-five `native cheats:` lines that prove each mechanism fired. The addresses in the table above are the ones the game's
-build was generated from; the Cheats tab's descriptions stay in player language and hold no address.
+five `native cheats:` lines that prove each mechanism fired. The other four of the eight (Zonai devices, food, free
+shopping, battery) were verified by scripted toggles against the same build, each on and then off with the same log
+lines; the Cheats tab shows all eight rows and the mod's eight duplicates are the hidden ones. The addresses in the
+table above are the ones the game's build was generated from; the Cheats tab's descriptions stay in player language and
+hold no address.
 
 ### Not implemented, and why
 

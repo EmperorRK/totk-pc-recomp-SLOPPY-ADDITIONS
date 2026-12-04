@@ -842,6 +842,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Weapons and shields do not wear out while this is on. Fire still destroys them. Turn it off and they wear normally.",
     [UI_MENU_NATIVE_STAMINA] = "Infinite stamina",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Sprinting, climbing, swimming and charging use no stamina while this is on. Turn it off and the wheel drains again.",
+    [UI_MENU_NATIVE_ZONAI] = "Infinite Zonai devices",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Zonai devices are not used up while this is on. Turn it off and a use takes one again.",
+    [UI_MENU_NATIVE_FOOD] = "Infinite food",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Food is not used up while this is on. Turn it off and eating takes an item again.",
+    [UI_MENU_NATIVE_SHOPPING] = "Free shopping",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Purchases cost nothing while this is on. Turn it off and the normal prices return.",
+    [UI_MENU_NATIVE_BATTERY] = "Infinite battery",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "The Zonai battery does not drain while this is on. Turn it off and it drains again.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -1544,6 +1552,14 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Оружие и щиты не изнашиваются, пока это включено. Огонь по-прежнему их уничтожает. Выключите — и они снова изнашиваются.",
     [UI_MENU_NATIVE_STAMINA] = "Бесконечная выносливость",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Бег, лазание, плавание и зарядка не тратят выносливость, пока это включено. Выключите — и шкала снова убывает.",
+    [UI_MENU_NATIVE_ZONAI] = "Бесконечные устройства Зонай",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Устройства Зонай не расходуются, пока это включено. Выключите — и использование снова тратит одно.",
+    [UI_MENU_NATIVE_FOOD] = "Бесконечная еда",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Еда не расходуется, пока это включено. Выключите — и еда снова тратит блюдо.",
+    [UI_MENU_NATIVE_SHOPPING] = "Бесплатные покупки",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Покупки ничего не стоят, пока это включено. Выключите — и обычные цены вернутся.",
+    [UI_MENU_NATIVE_BATTERY] = "Бесконечная батарея",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "Батарея Зонай не разряжается, пока это включено. Выключите — и она снова начнёт разряжаться.",
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
@@ -2284,6 +2300,14 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Armas e escudos não se desgastam enquanto isto está ligado. Fogo ainda os destrói. Desligue e eles se desgastam normalmente.",
     [UI_MENU_NATIVE_STAMINA] = "Vigor infinito",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Correr, escalar, nadar e carregar não gastam vigor enquanto isto está ligado. Desligue e a barra volta a esvaziar.",
+    [UI_MENU_NATIVE_ZONAI] = "Dispositivos Zonai infinitos",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Os dispositivos Zonai não são gastos enquanto isto está ligado. Desligue e cada uso volta a consumir um.",
+    [UI_MENU_NATIVE_FOOD] = "Comida infinita",
+    [UI_MENU_NATIVE_FOOD_DESC] = "A comida não é gasta enquanto isto está ligado. Desligue e comer volta a consumir um prato.",
+    [UI_MENU_NATIVE_SHOPPING] = "Compras grátis",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "As compras não custam nada enquanto isto está ligado. Desligue e os preços normais voltam.",
+    [UI_MENU_NATIVE_BATTERY] = "Bateria infinita",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "A bateria Zonai não se esgota enquanto isto está ligado. Desligue e ela volta a esgotar.",
 };
 
 // Simplified Chinese: this row covers the software keyboard and the whole menu, so the menu and the overlay read Chinese
@@ -3071,6 +3095,14 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "开启时武器和盾牌不会磨损。火焰仍会毁掉它们。关闭后恢复正常磨损。",
     [UI_MENU_NATIVE_STAMINA] = "无限耐力",
     [UI_MENU_NATIVE_STAMINA_DESC] = "开启时奔跑、攀爬、游泳和蓄力不消耗耐力。关闭后耐力条会重新减少。",
+    [UI_MENU_NATIVE_ZONAI] = "无限左纳乌装置",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "开启时左纳乌装置不会被消耗。关闭后每次使用会重新消耗一个。",
+    [UI_MENU_NATIVE_FOOD] = "无限食物",
+    [UI_MENU_NATIVE_FOOD_DESC] = "开启时食物不会被消耗。关闭后进食会重新消耗一份。",
+    [UI_MENU_NATIVE_SHOPPING] = "免费购物",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "开启时购物不花钱。关闭后恢复正常价格。",
+    [UI_MENU_NATIVE_BATTERY] = "无限电池",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "开启时左纳乌电池不会耗尽。关闭后会重新消耗。",
 };
 
 // German
@@ -3997,6 +4029,14 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Waffen und Schilde nutzen sich nicht ab, solange dies an ist. Feuer zerstört sie weiterhin. Ausschalten, und sie nutzen sich normal ab.",
     [UI_MENU_NATIVE_STAMINA] = "Unbegrenzte Ausdauer",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Rennen, Klettern, Schwimmen und Aufladen kosten keine Ausdauer, solange dies an ist. Ausschalten, und die Leiste leert sich wieder.",
+    [UI_MENU_NATIVE_ZONAI] = "Unbegrenzte Zonai-Geräte",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Zonai-Geräte werden nicht verbraucht, solange dies an ist. Ausschalten, und eine Benutzung kostet wieder eines.",
+    [UI_MENU_NATIVE_FOOD] = "Unbegrenztes Essen",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Essen wird nicht verbraucht, solange dies an ist. Ausschalten, und Essen kostet wieder ein Stück.",
+    [UI_MENU_NATIVE_SHOPPING] = "Kostenlos einkaufen",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Einkäufe kosten nichts, solange dies an ist. Ausschalten, und die normalen Preise gelten wieder.",
+    [UI_MENU_NATIVE_BATTERY] = "Unbegrenzte Batterie",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "Die Zonai-Batterie entlädt sich nicht, solange dies an ist. Ausschalten, und sie entlädt sich wieder.",
 };
 
 // French
@@ -4946,6 +4986,14 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Les armes et boucliers ne s'usent pas tant que ceci est actif. Le feu les détruit toujours. Désactivez et ils s'usent normalement.",
     [UI_MENU_NATIVE_STAMINA] = "Endurance infinie",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Courir, grimper, nager et charger ne coûte pas d'endurance tant que ceci est actif. Désactivez et la jauge se vide de nouveau.",
+    [UI_MENU_NATIVE_ZONAI] = "Appareils Zonai infinis",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Les appareils Zonai ne sont pas consommés tant que ceci est actif. Désactivez et une utilisation en prend un de nouveau.",
+    [UI_MENU_NATIVE_FOOD] = "Nourriture infinie",
+    [UI_MENU_NATIVE_FOOD_DESC] = "La nourriture n'est pas consommée tant que ceci est actif. Désactivez et manger prend à nouveau un plat.",
+    [UI_MENU_NATIVE_SHOPPING] = "Achats gratuits",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Les achats sont gratuits tant que ceci est actif. Désactivez et les prix normaux reviennent.",
+    [UI_MENU_NATIVE_BATTERY] = "Batterie infinie",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "La batterie Zonai ne se vide pas tant que ceci est actif. Désactivez et elle se vide de nouveau.",
 };
 
 // Spanish
@@ -5878,6 +5926,14 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Las armas y los escudos no se desgastan mientras esto está activo. El fuego sigue destruyéndolos. Desactívalo y se desgastan con normalidad.",
     [UI_MENU_NATIVE_STAMINA] = "Resistencia infinita",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Correr, escalar, nadar y cargar no gastan resistencia mientras esto está activo. Desactívalo y la barra vuelve a vaciarse.",
+    [UI_MENU_NATIVE_ZONAI] = "Aparatos Zonai infinitos",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Los aparatos Zonai no se gastan mientras esto está activo. Desactívalo y usarlos vuelve a gastar uno.",
+    [UI_MENU_NATIVE_FOOD] = "Comida infinita",
+    [UI_MENU_NATIVE_FOOD_DESC] = "La comida no se gasta mientras esto está activo. Desactívalo y comer vuelve a gastar un plato.",
+    [UI_MENU_NATIVE_SHOPPING] = "Compras gratis",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Las compras no cuestan nada mientras esto está activo. Desactívalo y vuelven los precios normales.",
+    [UI_MENU_NATIVE_BATTERY] = "Batería infinita",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "La batería Zonai no se agota mientras esto está activo. Desactívalo y vuelve a agotarse.",
 };
 
 // Italian
@@ -6812,6 +6868,14 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Armi e scudi non si usurano mentre è attivo. Il fuoco li distrugge comunque. Disattivalo e si usurano normalmente.",
     [UI_MENU_NATIVE_STAMINA] = "Resistenza infinita",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Correre, arrampicarsi, nuotare e caricare non consumano resistenza mentre è attivo. Disattivalo e la barra torna a svuotarsi.",
+    [UI_MENU_NATIVE_ZONAI] = "Dispositivi Zonai infiniti",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "I dispositivi Zonai non si consumano mentre è attivo. Disattivalo e un uso ne consuma di nuovo uno.",
+    [UI_MENU_NATIVE_FOOD] = "Cibo infinito",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Il cibo non si consuma mentre è attivo. Disattivalo e mangiare consuma di nuovo un piatto.",
+    [UI_MENU_NATIVE_SHOPPING] = "Acquisti gratis",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Gli acquisti non costano nulla mentre è attivo. Disattivalo e tornano i prezzi normali.",
+    [UI_MENU_NATIVE_BATTERY] = "Batteria infinita",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "La batteria Zonai non si scarica mentre è attivo. Disattivalo e si scarica di nuovo.",
 };
 
 // Dutch
@@ -7729,6 +7793,14 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Wapens en schilden slijten niet zolang dit aan staat. Vuur vernielt ze nog steeds. Zet het uit en ze slijten weer normaal.",
     [UI_MENU_NATIVE_STAMINA] = "Oneindig uithoudingsvermogen",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Rennen, klimmen, zwemmen en opladen kosten geen uithoudingsvermogen zolang dit aan staat. Zet het uit en de balk loopt weer leeg.",
+    [UI_MENU_NATIVE_ZONAI] = "Oneindige Zonai-apparaten",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Zonai-apparaten raken niet op zolang dit aan staat. Zet het uit en een gebruik kost weer een apparaat.",
+    [UI_MENU_NATIVE_FOOD] = "Oneindig eten",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Eten raakt niet op zolang dit aan staat. Zet het uit en eten kost weer een gerecht.",
+    [UI_MENU_NATIVE_SHOPPING] = "Gratis winkelen",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Aankopen kosten niets zolang dit aan staat. Zet het uit en de normale prijzen komen terug.",
+    [UI_MENU_NATIVE_BATTERY] = "Oneindige batterij",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "De Zonai-batterij loopt niet leeg zolang dit aan staat. Zet het uit en hij loopt weer leeg.",
 };
 
 // Japanese
@@ -8501,6 +8573,14 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "オンの間、武器と盾は劣化しません。火では依然として壊れます。オフにすると通常どおり劣化します。",
     [UI_MENU_NATIVE_STAMINA] = "スタミナが無限",
     [UI_MENU_NATIVE_STAMINA_DESC] = "オンの間、走る・登る・泳ぐ・溜めるでスタミナを消費しません。オフにするとゲージが減り始めます。",
+    [UI_MENU_NATIVE_ZONAI] = "ゾナウ装置が無限",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "オンの間、ゾナウ装置は消費されません。オフにすると使用でまた消費されます。",
+    [UI_MENU_NATIVE_FOOD] = "料理が無限",
+    [UI_MENU_NATIVE_FOOD_DESC] = "オンの間、料理は消費されません。オフにすると食べるとまた消費されます。",
+    [UI_MENU_NATIVE_SHOPPING] = "買い物が無料",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "オンの間、買い物は無料です。オフにすると通常の価格に戻ります。",
+    [UI_MENU_NATIVE_BATTERY] = "バッテリーが無限",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "オンの間、ゾナウバッテリーは減りません。オフにするとまた減ります。",
 };
 
 // Korean
@@ -9274,6 +9354,14 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "켜져 있는 동안 무기와 방패가 닳지 않습니다. 불에는 여전히 부서집니다. 끄면 정상적으로 닳습니다.",
     [UI_MENU_NATIVE_STAMINA] = "스태미나 무한",
     [UI_MENU_NATIVE_STAMINA_DESC] = "켜져 있는 동안 달리기, 등반, 수영, 충전에 스태미나가 들지 않습니다. 끄면 게이지가 다시 줄어듭니다.",
+    [UI_MENU_NATIVE_ZONAI] = "조나우 장치 무한",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "켜져 있는 동안 조나우 장치는 소모되지 않습니다. 끄면 사용할 때 다시 하나가 소모됩니다.",
+    [UI_MENU_NATIVE_FOOD] = "음식 무한",
+    [UI_MENU_NATIVE_FOOD_DESC] = "켜져 있는 동안 음식이 소모되지 않습니다. 끄면 먹을 때 다시 하나가 소모됩니다.",
+    [UI_MENU_NATIVE_SHOPPING] = "무료 쇼핑",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "켜져 있는 동안 구매가 무료입니다. 끄면 정상 가격으로 돌아옵니다.",
+    [UI_MENU_NATIVE_BATTERY] = "배터리 무한",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "켜져 있는 동안 조나우 배터리가 줄지 않습니다. 끄면 다시 줄어듭니다.",
 };
 
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
@@ -9923,6 +10011,14 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DURABILITY_DESC] = "Khi bật, vũ khí và khiên không bị mòn. Lửa vẫn phá hủy chúng. Tắt đi thì chúng mòn như bình thường.",
     [UI_MENU_NATIVE_STAMINA] = "Thể lực vô hạn",
     [UI_MENU_NATIVE_STAMINA_DESC] = "Khi bật, chạy, leo, bơi và nạp không tốn thể lực. Tắt đi thì thanh thể lực lại giảm.",
+    [UI_MENU_NATIVE_ZONAI] = "Thiết bị Zonai vô hạn",
+    [UI_MENU_NATIVE_ZONAI_DESC] = "Khi bật, thiết bị Zonai không bị tiêu hao. Tắt đi thì mỗi lần dùng lại mất một cái.",
+    [UI_MENU_NATIVE_FOOD] = "Thức ăn vô hạn",
+    [UI_MENU_NATIVE_FOOD_DESC] = "Khi bật, thức ăn không bị tiêu hao. Tắt đi thì ăn lại mất một phần.",
+    [UI_MENU_NATIVE_SHOPPING] = "Mua sắm miễn phí",
+    [UI_MENU_NATIVE_SHOPPING_DESC] = "Khi bật, mua sắm không tốn tiền. Tắt đi thì giá bình thường trở lại.",
+    [UI_MENU_NATIVE_BATTERY] = "Pin vô hạn",
+    [UI_MENU_NATIVE_BATTERY_DESC] = "Khi bật, pin Zonai không bị tiêu hao. Tắt đi thì pin lại giảm.",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}

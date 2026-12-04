@@ -779,6 +779,14 @@
 # cheat_durability = 0
 # Infinite stamina: the stamina drain is not added to the bar (1.2.1 main+0x9F1DC4).
 # cheat_stamina = 0
+# Infinite Zonai devices: a device use takes nothing (1.2.1 main+0x1A6949C).
+# cheat_zonai = 0
+# Infinite food: a food use takes nothing (1.2.1 main+0x1A6D2C0, main+0x1A6D3D0).
+# cheat_food = 0
+# Free shopping: the purchase price is 0 (1.2.1 main+0x1E8B2A0).
+# cheat_free_shopping = 0
+# Infinite battery: the battery keeps its full charge (1.2.1 main+0xB96074, main+0xB960EC).
+# cheat_battery = 0
 #
 # One line per cheat of the mods' cheat files, mods\<mod>\cheats\<build id>.txt (docs/cheats.md); the Cheats tab of
 # the menu writes them. cheat_<hash> = 1 switches a cheat on, the hash being FNV-1a 32 of "<mod folder>/<cheat name>".

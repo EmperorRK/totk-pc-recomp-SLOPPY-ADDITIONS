@@ -16,7 +16,14 @@ the site in the generated C), which is why it needs no rebuild and no restart:
 
 | Switch | `totk.ini` key | 1.2.1 site |
 |---|---|---|
+| Infinite durability | `cheat_durability` | `main+0x1B73A14`, `main+0x835F58`, `main+0x836440` |
 | Infinite arrows | `cheat_arrows` | `main+0x15D66C0` |
+| Infinite Zonai devices | `cheat_zonai` | `main+0x1A6949C` |
+| Infinite food | `cheat_food` | `main+0x1A6D2C0`, `main+0x1A6D3D0` |
+| Free shopping | `cheat_free_shopping` | `main+0x1E8B2A0` |
+| Infinite health | `cheat_health` | `main+0x64C008` |
+| Infinite stamina | `cheat_stamina` | `main+0x9F1DC4` |
+| Infinite battery | `cheat_battery` | `main+0xB96074`, `main+0xB960EC` |
 
 [cheats-native.md](cheats-native.md) is the full classification of the 1.2.1 cheat file this tranche comes from: what each
 entry does, whether it is a code site, an inlined cave, a frame write, a key switch or not implementable, and the main
