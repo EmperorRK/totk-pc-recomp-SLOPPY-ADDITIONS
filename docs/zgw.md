@@ -11,7 +11,6 @@ relocation forms a plugin's own code uses. Neither is specific to ZGW, and neith
   are built in ([mods.md](mods.md#code-plugins-exefs-subsdk)).
 - Switch-only plugins cannot run in the port at all. The converter leaves UltraCam and WiiXLaunch out of ZGW's export for
   that reason, and the same rule applies to any other mod's plugin.
-
 ## Which builds work
 
 | Port build | Game 1.2.1 | Game 1.4.3 |
