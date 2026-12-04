@@ -86,32 +86,6 @@ Tier 2 experimental path built on `VK_KHR_ray_query` + `VK_KHR_acceleration_stru
   and sun snapshot (`VkSceneCam`), live sky-cubemap capture, and a multi-instance world TLAS. This is what will let RT
   keep geometry that TotK's frustum culling drops behind the camera.
 
-### What 10D can actually be built from (feasibility, measured)
-
-10D as planned is SHARC radiance cache, light extractor, RT GI and ReSTIR local shadows. Before writing any of it, the
-question that decides the design is: **what lights can this port see at all?** The answer, from the tree:
-
-- **The sun, and only the sun.** `vk_scene.c` takes the game's camera constant buffer, rotates the view-space sun vector
-  into world space and normalises it (`sun_world`). That is the entire extracted light list. The RT passes consume exactly
-  that one directional light.
-- **No local-light list.** Nothing in the port enumerates point or spot lights; TotK does not hand one to a place the
-  port reads.
-- **No emissive buffer.** A G-buffer search finds albedo, packed normals, depth and motion vectors, but no emissive
-  channel, so rays cannot be shaded by glowing surfaces the way ReSTIR/SHARC expect.
-
-Two of the four 10D items therefore depend on data this port does not have: **SHARC** needs a light list plus world-space
-radiance probes, and **ReSTIR local shadows** needs many local lights. Neither can be implemented honestly today without a
-new extractor for data the game may not expose at all.
-
-**What is buildable now is one-bounce sun GI**, and it is real path tracing rather than an approximation: for each visible
-surface, trace a cosine-weighted diffuse ray into the BLAS, and at the hit shade with the sun (its own N·L) and the hit
-surface's albedo. The inputs all exist — BLAS geometry, per-triangle packed normals and UVs in `rt_uv`, albedo, and the sun
-direction. That is the same machinery 10E needs; 10E differs by taking more bounces and validating against it.
-
-So the plan is: **10D v1 = one-bounce sun GI** (this is the part with a foundation), then extend the bounce count toward
-10E, and record SHARC/ReSTIR as blocked on a light extractor that does not exist rather than shipping something that looks
-like a radiance cache and is not one.
-
 ### Temporal accumulation (Phase 10C, running)
 
 The trace pass fires a handful of rays per pixel, so the sun-visibility and AO signals it produces are camera-locked noise.
@@ -208,6 +182,25 @@ Five faults stood between the pass and that number, and none of them showed up i
 The last one is the most instructive: the pass ran, accepted history, logged clean, and did nothing, because it was reading its
 own output as input.
 
+**Ghosting, checked by eye at last.** A frame captured mid-pan with the pass on shows no trails, no double edges and no
+smearing: the character, the shield's rim, the fence uprights and the shadow boundaries are all single and sharp, and the
+validity view from the same pan shows rejection concentrated at the horizon and at geometry edges rather than spread across the
+frame.
+
+So the position on ghosting is: not observed in a mid-pan frame, with the rejection path verified to fire where it should, and
+one number still unexplained (the filter smooths more during a pan than at rest, recorded separately above). A single frame
+cannot prove the absence of ghosting in general - a slow pan across high-contrast edges at very low frame rates is the case most
+likely to show it - but the claim "it does not visibly ghost in normal play" now rests on a picture rather than on an inference.
+
+**Open question: the filter smooths MORE during a camera pan than when still.** Roughness history/raw reads 0.52 while
+static and 0.14 during a pan, which is the opposite of what a temporal filter should do - motion should cost smoothing, not add
+it. Either the pan happens to be over flat ground where the raw signal is far noisier, or the history is being blended across
+motion, which is what ghosting looks like before it becomes visible as a trail.
+
+The validity view says the rejection path is working during the same pan (white where history is kept, red clustered at the
+horizon and at geometry edges, black where there is none), so this is not obviously a broken test. It is unexplained, and it is
+recorded here rather than averaged away.
+
 **Ghosting, measured as far as counters can take it.** A filter that keeps blending when its history is misaligned is a
 filter that ghosts. Run a camera pan with correct reprojection, then the same pan with reprojection deliberately broken, and
 watch whether the pass notices:
@@ -249,6 +242,25 @@ is the next step rather than this one.
 
 Being able to see it at all is new, and it is the instrument fix from two rounds ago that made it possible - the same shader code
 was written twice before and rendered nothing either time.
+
+**10D's indirect term, measured rather than eyeballed.** DEBUG=20 renders a checkerboard A/B: half the pixels receive the
+indirect term and half do not, so adjacent pixels of the same surface differ only by that term and the difference between them
+measures it directly, with no two-run comparison to be misled by weather.
+
+Measured on a flat ground band:
+
+    even-pixel mean 114.55    odd-pixel mean 114.46    contribution ~0.1 % of surface luminance
+
+So the term is real, correctly gated (zero unless hwrt_gi is on) and spatially sensible in its own view - and at its current
+strength it is not visible in the picture. That is the honest status: implemented, isolated, measured, and too weak to matter.
+**Hit shading, added and measured the same way.** Each bounce ray now carries real light back: the hit surface's own sun lighting
+at the intersection, reconstructed from the triangle's packed octahedral normal (the compactor's encoding, inverted exactly), with
+a sky hit returning full ambient. The isolated view changes accordingly - bright where bounces reach the sky, dark bands where
+they land on surfaces facing away from the sun.
+
+The checkerboard A/B barely moves: **+0.05 grey levels**, against +0.09 before. So the shading made the term more correct without
+making it more visible, and that is the honest result. Closing the gap needs either a calibrated scale factor (the current 0.10 is
+arbitrary and has no reference), hit albedo, or shadowing at the hit point - none of which a bigger constant can substitute for.
 
 ### Alpha-tested materials (Phase 10B)
 
@@ -396,14 +408,6 @@ the pair under `HEAP_GROWTH_MAX_KIB` (916480 KiB) — see [menu.md](menu.md). Me
 
 So the wall lies between **916,786 and 917,810 KiB**, and the guard's 916,480 is deliberately just under it.
 
-**Re-measured on the 0.5.2-rc2 base (2026-12-04), same sweep, same machine.** The numbers are unchanged: shadow 1024 gives
-913,714 KiB and boots, 1080 and 1088 give 916,786 KiB and boot, 1104 gives 917,810 KiB and dies with the same null read at
-+0x30. Upstream rewrote k_memory.c (+999 lines) under this guard, and the wall did not move a kilobyte.
-
-TOTK_TEX_HEAP_EXTRA_MB was bracketed at 4K with grass_range = 200 while the guard was lifted: +6 MB boots (TextureHeap
-513,024 KiB, its parent 577,536), +7 MB dies (514,048 / 578,560) with the same null read. The extra megabytes are not part of
-the growth figure, so they cannot be compared to the table above - they are a separate budget, and this is where it ends.
-
 **The grass ceiling at 4K.** With the game's own shadow map, `grass_range = 214` survives: grass map 133.75 m, the `草`
 heap grows 9,318 → 42,672 KiB, growth 916,042 KiB, 3,278 frames, 0 validation errors. Above that the boot fails; the
 guard trims a larger request and logs what it gave up.
@@ -451,7 +455,9 @@ Anything finer than a mean needs a comparison *inside one run*: change one setti
 counter instead of pixels.
 ## Measured performance
 
-RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark, and`neach row is its own capture in its own scene state — they do not compose (RT alone is faster than MSAA alone, which an`nadditive reading would not allow).
+RTX 4090, Windows, **native 3840×2160**, cave test scene. These are scene-specific numbers, not a general benchmark, and
+each row is its own capture in its own scene state — they do not compose (RT alone is faster than MSAA alone, which an
+additive reading would not allow).
 [**performance.md**](performance.md) turns them into frame times, explains why the 4K full-stack frame is not GPU-bound
 here, and estimates the cost on other cards from the same per-option profile.
 
