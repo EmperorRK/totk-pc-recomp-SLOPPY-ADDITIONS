@@ -680,6 +680,8 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
             if ((np = pane_find(root, names[j], 0))) break;
         float cx = 0, cy = 0, hw = 0, hh = 0;
         if (np) pane_box(np, &cx, &cy, &hw, &hh);
+        if (cfg_get("TOTK_M1_DURABILITY_LOG") && !strcmp(cfg_get("TOTK_M1_DURABILITY_LOG"), "1"))
+            rt_log("m1 strip: sel=%d name=%#llx x=%.3f y=%.3f", *sel, (unsigned long long)np, cx / lw + 0.5f, 0.5f - cy / lh);
         *name_x = cx / lw + 0.5f;
         *name_y = 0.5f - cy / lh;
         return 1;

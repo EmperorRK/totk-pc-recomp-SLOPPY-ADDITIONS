@@ -2830,6 +2830,9 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
     if (!menu_cursor_shortcut_selected(&sel, &nx, &ny)) return;
     uint32_t count = 0;
     if (!m1_durability_count(sel, &count)) return;
+    const char *dlg = cfg_get("TOTK_M1_DURABILITY_LOG");
+    if (dlg && !strcmp(dlg, "1"))
+        rt_log("m1 draw: sel=%d count=%u nx=%.3f ny=%.3f", sel, count, nx, ny);
     char text[32];
     snprintf(text, sizeof text, "%u", count);
     ImDrawList *dl = ImGui::GetForegroundDrawList();
