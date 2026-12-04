@@ -15,6 +15,7 @@
 #include <ctype.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "cfg.h"
@@ -108,6 +109,24 @@ void native_cheats_init(void) {
     }
     seen = cfg_version();
     rt_log("native cheats: %d switches, %d in this build", NCHEATS, live);
+    // A switch that is on at boot is applied without the on/off line a toggle writes, so name the ones that are already
+    // on: without this, a session's log cannot say which cheats were active (it burned a reviewer once - the switch was
+    // set in totk.ini, the log was silent, and it read as "never tested").
+    {
+        char on[256];
+        size_t at = 0;
+        int any = 0;
+        for (int i = 0; i < NCHEATS; i++) {
+            if (!g_cheats[i].on) continue;
+            int w = snprintf(on + at, sizeof on - at, "%s%s", any ? ", " : "", g_cheats[i].name);
+            if (w > 0) at += (size_t)w;
+            any++;
+        }
+        if (any)
+            rt_log("native cheats: on at boot: %s", at < sizeof on ? on : "(list truncated)");
+        else
+            rt_log("native cheats: all switches are off at boot");
+    }
     // The mod cheats that duplicate a live native switch: off, so one effect has one switch, and the Cheats tab hides
     // their rows (ui/cheats_tab.cpp). cheats_init has already read their settings, so this is where the duplicate's
     // switch is taken back.
