@@ -1131,7 +1131,11 @@ function Invoke-ZgwInstall {
             Write-ZgwLog $Log $result.PatchMessage 'warn'
         }
 
-        Clear-ZgwBuildCache -Game $gameInfo.Path -Log $Log
+        # A fresh mod folder can carry a different set of plugins, so the last verdict must not stand. An install that
+        # copied nothing and changed no build file leaves it alone.
+        if ($result.Files -gt 0 -or $result.PatchState -eq 'Patched') {
+            Clear-ZgwBuildCache -Game $gameInfo.Path -Log $Log
+        }
 
         $result.Ok = $true
         $result.Warnings = $warnings.ToArray()
@@ -1230,7 +1234,11 @@ function Invoke-ZgwUninstall {
         }
     }
 
-    Clear-ZgwBuildCache -Game $gamePath -Log $Log
+    # Only a removal or a restore changes what the build has to accept; an uninstall that did neither leaves the last
+    # verdict alone, so it cannot disable a mod that is still installed and working.
+    if ($result.ModRemoved -or $result.PatchState -eq 'Restored' -or $result.PatchState -eq 'Patched') {
+        Clear-ZgwBuildCache -Game $gamePath -Log $Log
+    }
 
     $result.Ok = $true
     $result.Warnings = $warnings.ToArray()
