@@ -12,6 +12,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "hwrt_compact_spv.h"
+#include "hwrt_temporal_spv.h"   // Phase 10C: temporal reprojection (see hwrt_temporal.comp)
 #include "hwrt_denoise_spv.h"
 #include "hwrt_trace_spv.h"
 #include "nvn_api.h"
@@ -157,6 +158,15 @@ static struct {
 
     // Half-res raw RT output image (RG16F: r = sun_vis, g = rtao_vis)
     VkImage raw_img;
+    // Phase 10C: ping-pong history for the temporal pass. rgba16f so the accumulated signal and the frame
+    // count survive; the temporal shader reads one and writes the other, then they swap.
+    VkImage hist_img[2];
+    VmaAllocation hist_alloc[2];
+    VkImageView hist_view[2];
+    int hist_parity, hist_ready;
+    VkDescriptorSetLayout dsl_temporal;
+    VkPipelineLayout l_temporal;
+    VkPipeline p_temporal;
     VmaAllocation raw_alloc;
     VkImageView raw_view;
     uint32_t hw, hh;
@@ -197,6 +207,11 @@ static VkPipeline make_cs(VkCtx *c, VkPipelineLayout lay, const uint32_t *code, 
 
 static void free_raw_img(VkCtx *c) {
     if (H.raw_view) vkDestroyImageView(c->device, H.raw_view, NULL);
+    for (int i = 0; i < 2; i++) {
+        if (H.hist_view[i]) vkDestroyImageView(c->device, H.hist_view[i], NULL), H.hist_view[i] = VK_NULL_HANDLE;
+        if (H.hist_img[i]) vmaDestroyImage(c->vma, H.hist_img[i], H.hist_alloc[i]), H.hist_img[i] = VK_NULL_HANDLE;
+    }
+    H.hist_ready = 0, H.hist_parity = 0;
     if (H.raw_img) vmaDestroyImage(c->vma, H.raw_img, H.raw_alloc);
     H.raw_view = VK_NULL_HANDLE, H.raw_img = VK_NULL_HANDLE;
     H.hw = H.hh = 0;
@@ -226,6 +241,32 @@ static int ensure_raw_img(VkCtx *c, uint32_t w, uint32_t h) {
         return 0;
     }
     H.hw = hw, H.hh = hh;
+
+    // Phase 10C: the history pair. If it cannot be allocated the temporal pass simply stays off; the RT suite is useful
+    // without it and must not be lost because of it.
+    H.hist_ready = 0;
+    for (int i = 0; i < 2; i++) {
+        VkImageCreateInfo hi = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                                .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {hw, hh, 1}, .mipLevels = 1,
+                                .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT};
+        VmaAllocationCreateInfo hai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        if (vmaCreateImage(c->vma, &hi, &hai, &H.hist_img[i], &H.hist_alloc[i], NULL) != VK_SUCCESS) {
+            H.hist_img[i] = VK_NULL_HANDLE, H.hist_alloc[i] = NULL;
+            continue;
+        }
+        VkImageViewCreateInfo hv = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = H.hist_img[i],
+                                    .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16B16A16_SFLOAT,
+                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        if (vkCreateImageView(c->device, &hv, NULL, &H.hist_view[i]) != VK_SUCCESS) {
+            vmaDestroyImage(c->vma, H.hist_img[i], H.hist_alloc[i]);
+            H.hist_img[i] = VK_NULL_HANDLE, H.hist_alloc[i] = NULL, H.hist_view[i] = VK_NULL_HANDLE;
+        }
+    }
+    H.hist_parity = 0;
+    H.hist_ready = (H.hist_img[0] && H.hist_img[1] && H.hist_view[0] && H.hist_view[1]) ? 1 : 0;
+    if (!H.hist_ready) rt_log("vk_hwrt: temporal history unavailable; 10C denoise stays off");
+
     return 1;
 }
 
