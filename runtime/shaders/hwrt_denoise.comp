@@ -122,6 +122,14 @@ void main() {
         return;
     }
 
+    // The temporal pass's own views (12..16). They arrive as the signal it wrote and are shown as-is: nothing here
+    // interprets them, because interpreting a diagnostic is how a diagnostic becomes a picture of the scene.
+    if (dbg >= 12 && dbg <= 16) {
+        vec3 sig = texelFetch(u_raw, hc, 0).rgb;
+        imageStore(u_scene, px, vec4(sig, 1.0));
+        return;
+    }
+
     if (dbg == 1) {
         float g = dbg_linear(sun_vis);
         imageStore(u_scene, px, vec4(g, g, g, 1.0));

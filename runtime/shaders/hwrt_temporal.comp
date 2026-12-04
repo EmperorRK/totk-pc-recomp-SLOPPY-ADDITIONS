@@ -18,6 +18,10 @@
 #version 460
 #extension GL_EXT_scalar_block_layout : enable
 
+// DEBUG values start at 12 on purpose: hwrt_denoise.comp answers 1, 2 and 3 with its own views (sun, AO,
+// product), so a temporal view numbered there is shadowed and never displayed - which silently cost this feature
+// three rounds. 12 reprojection offset, 13 history validity, 14 accumulated frames, 15 the per-pixel A/B,
+// 16 the identity-reprojection control.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 0, binding = 0) uniform sampler2D u_raw;       // this frame's noisy term in r
@@ -125,14 +129,14 @@ void main() {
 
     int dbg = int(pc.viewport.w + 0.5);
     vec3 colour;
-    if (dbg == 1) {
+    if (dbg == 12) {
         vec2 off = (reproj - vec2(p)) / size;
         colour = vec3(off.x * 8.0 + 0.5, off.y * 8.0 + 0.5, 0.5);
-    } else if (dbg == 2) {
+    } else if (dbg == 13) {
         colour = accepted ? vec3(1.0) : (usable ? vec3(1.0, 0.1, 0.1) : vec3(0.0));
-    } else if (dbg == 3) {
+    } else if (dbg == 14) {
         colour = vec3(frames / 64.0);
-    } else if (dbg == 4 || dbg == 5) {
+    } else if (dbg == 15 || dbg == 16) {
         // One pixel, both signals: R = this frame's raw value, G = the accumulated one, B = four times their difference.
         // dbg 5 is the negative control: the C side feeds it identity reprojection, so the history is deliberately
         // misaligned during motion and this same metric must get worse.
