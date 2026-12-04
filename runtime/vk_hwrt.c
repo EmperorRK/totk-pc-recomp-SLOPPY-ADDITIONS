@@ -655,7 +655,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_comp);
     VkDescriptorBufferInfo bi_comp[6] = {
         {H.xfb_buf, 0, HWRT_XFB_BYTES},
-        {H.stats_buf, 0, 32},
+        {H.stats_buf, 0, 48},
         {H.rt_vert_buf, 0, (VkDeviceSize)build_tris * 36ull},
         {sl_buf, sl_off, sl_sz},
         {H.tri_meta_buf, 0, (VkDeviceSize)build_tris * 4ull},
@@ -766,7 +766,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     VkDescriptorBufferInfo bi_tr[3] = {
         {H.rt_uv_buf, 0, (VkDeviceSize)build_tris * 48ull},
         {H.tri_meta_buf, 0, (VkDeviceSize)build_tris * 4ull},
-        {H.stats_buf, 0, 32}};
+        {H.stats_buf, 0, 48}};
     VkWriteDescriptorSet w_tr[5] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_tr[0]},
