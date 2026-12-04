@@ -7,31 +7,79 @@
 // "0", so a switch is off unless the player's totk.ini or the environment says otherwise, and rt_patches_init has
 // already applied that at start. This module only adds what a patch set cannot know: whether this game version's build
 // carries the set (it is greyed out when it does not), the menu's view of the switch, and the log line for a change.
+//
+// A cheat file the player installed may hold the same cheat under its own name ("# 2. Inf. Health" for infinite
+// health). Two identical switches on one tab is a choice the player cannot make correctly, so while a native switch is
+// live the mod's entry of the same effect is hidden from the Cheats tab and its switch is turned off: the native row is
+// the one switch for that effect. Without the set (another game version) nothing is hidden and the mod's copy stays.
+#include <ctype.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "cfg.h"
+#include "cheats.h"
 #include "host.h"
 #include "native_cheats.h"
 
 typedef struct {
-    const char *name;   // the switch as the log names it
-    const char *key;    // its setting
-    const char *set;    // the patch set whose sites it switches
-    const char *where;  // that set's main offsets, for the description and the log
-    int index;          // rt_patch_set(set): -1 when this build has no such set
+    const char *name;      // the switch as the log names it
+    const char *key;       // its setting
+    const char *set;       // the patch set whose sites it switches
+    const char *where;     // that set's main offsets, for the description and the log
+    const char *mod_match; // a mod cheat of the same effect, as cheat_core() leaves its name; a trailing '*' is a prefix
+    int index;             // rt_patch_set(set): -1 when this build has no such set
     int on;
 } NativeCheat;
 
 static NativeCheat g_cheats[] = {
-    {"infinite arrows", "TOTK_CHEAT_ARROWS", "native_arrows", "main+0x15D66C0"},
-    {"infinite health", "TOTK_CHEAT_HEALTH", "native_health", "main+0x64C008"},
+    {"infinite arrows", "TOTK_CHEAT_ARROWS", "native_arrows", "main+0x15D66C0", "inf. arrow(s)"},
+    {"infinite health", "TOTK_CHEAT_HEALTH", "native_health", "main+0x64C008", "inf. health"},
     {"infinite durability", "TOTK_CHEAT_DURABILITY", "native_durability",
-     "main+0x1B73A14, main+0x835F58 and main+0x836440"},
-    {"infinite stamina", "TOTK_CHEAT_STAMINA", "native_stamina", "main+0x9F1DC4"},
+     "main+0x1B73A14, main+0x835F58 and main+0x836440", "inf. equipment durability*"},
+    {"infinite stamina", "TOTK_CHEAT_STAMINA", "native_stamina", "main+0x9F1DC4", "inf. stamina"},
 };
 enum { NCHEATS = (int)(sizeof g_cheats / sizeof *g_cheats) };
 static unsigned seen;   // cfg_version of the last frame this table was read
+
+// The cheat file's name without its decoration, lower case: "♯ 2. Inf. Health" is "inf. health", "22a. Character Speed
+// (Hold B)" is "character speed (hold b)". The numero sign (U+2116, which the menu font lacks) and the cheat's number
+// and letter are skipped, so a file that renumbers its cheats still matches.
+static void cheat_core(const char *name, char *out, size_t cap) {
+    const unsigned char *p = (const unsigned char *)name;
+    while (*p && !isalnum(*p)) p++;   // the numero sign's UTF-8 bytes, '#', spaces
+    int numbered = isdigit(*p) != 0;
+    while (isdigit(*p)) p++;
+    if (numbered && *p >= 'a' && *p <= 'h') p++;   // 22a, #31b
+    while (*p == '.' || *p == ' ' || *p == '\t') p++;
+    size_t n = 0;
+    int space = 0;
+    for (; *p && n + 1 < cap; p++) {
+        unsigned char c = *p;
+        if (c == ' ' || c == '\t') {
+            space = n > 0;
+            continue;
+        }
+        if (space) out[n++] = ' ', space = 0;
+        out[n++] = (char)(c < 0x80 ? tolower(c) : c);
+    }
+    out[n] = 0;
+}
+
+static int name_matches(const char *core, const char *want) {
+    size_t n = strlen(want);
+    if (n && want[n - 1] == '*') return strncmp(core, want, n - 1) == 0;
+    return strcmp(core, want) == 0;
+}
+
+// 1 when a live native switch is the same effect as this cheat of a mod's file.
+int native_cheats_hides(const char *name) {
+    char core[96];
+    cheat_core(name, core, sizeof core);
+    for (int i = 0; i < NCHEATS; i++)
+        if (g_cheats[i].index >= 0 && name_matches(core, g_cheats[i].mod_match)) return 1;
+    return 0;
+}
 
 static void log_switch(const NativeCheat *c, int on) {
     if (on && c->index < 0)
@@ -55,8 +103,21 @@ void native_cheats_init(void) {
                    c->name, c->set);
     }
     seen = cfg_version();
-    rt_log("native cheats: %d switches, %d in this build; a switch replaces the game's instruction at its site "
-           "(docs/cheats-native.md)", NCHEATS, live);
+    rt_log("native cheats: %d switches, %d in this build", NCHEATS, live);
+    // The mod cheats that duplicate a live native switch: off, so one effect has one switch, and the Cheats tab hides
+    // their rows (ui/cheats_tab.cpp). cheats_init has already read their settings, so this is where the duplicate's
+    // switch is taken back.
+    int hidden = 0;
+    for (int k = 0; k < cheats_count(); k++) {
+        const CheatInfo *ci = cheats_info(k);
+        if (!ci || ci->kind == CHEAT_HEADING || !native_cheats_hides(ci->name)) continue;
+        hidden++;
+        if (cheats_on(k)) cheats_set(k, 0);
+        rt_log("native cheats: a mod's cheat of the same effect is hidden on the Cheats tab: %s/%s", ci->mod, ci->name);
+    }
+    if (hidden)
+        rt_log("native cheats: %d duplicate mod cheats hidden; the native rows above are the switches for those effects",
+               hidden);
 }
 
 int native_cheats_count(void) { return NCHEATS; }

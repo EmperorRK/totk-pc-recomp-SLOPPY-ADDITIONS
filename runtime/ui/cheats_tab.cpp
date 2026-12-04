@@ -61,10 +61,14 @@ extern "C" bool tab_cheats(float scale) {
     }
     for (int i = 0; i < n; i++) {
         const CheatInfo *c = cheats_info(i);
+        // A mod's copy of a live native switch: hidden, so the two identical switches cannot be confused (the boot log
+        // names each hidden one, and native_cheats.c turns its switch off).
+        if (c->kind != CHEAT_HEADING && native_cheats_hides(c->name)) continue;
         if (!i || strcmp(c->mod, cheats_info(i - 1)->mod)) {
             int listed = 0;
             for (int j = i; j < n && !strcmp(cheats_info(j)->mod, c->mod); j++)
-                listed += cheats_info(j)->kind != CHEAT_HEADING;
+                listed += cheats_info(j)->kind != CHEAT_HEADING && !native_cheats_hides(cheats_info(j)->name);
+            if (!listed) continue;   // every cheat of this mod is hidden: no heading for an empty list
             snprintf(line, sizeof line, menu_text(UI_MENU_CHEATS_MOD), c->mod, listed);
             opt_group_text(line);
         }

@@ -835,13 +835,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "not in this build",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "This game version's build carries no code site for this switch, so it cannot be turned on.",
     [UI_MENU_NATIVE_ARROWS] = "Infinite arrows",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "The game's arrow code at main+0x15D66C0 is asked to take 0 arrows while this is on. Changes the game's code and switches at once.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Arrows are not used up while this is on. Takes effect at once; turn it off and a shot counts again.",
     [UI_MENU_NATIVE_HEALTH] = "Infinite health",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "The health update at main+0x64C008 copies the stored maximum into the current health while this is on. Changes the game's code and switches at once.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Damage still lands, but the health bar refills at once while this is on. Turn it off and damage sticks.",
     [UI_MENU_NATIVE_DURABILITY] = "Infinite durability",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "The game's wear code at main+0x1B73A14 and both callers at main+0x835F58 and main+0x836440 keep an item's durability while this is on. Fire still breaks it. Changes the game's code and switches at once.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Weapons and shields do not wear out while this is on. Fire still destroys them. Turn it off and they wear normally.",
     [UI_MENU_NATIVE_STAMINA] = "Infinite stamina",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "The stamina drain at main+0x9F1DC4 is not added to the bar while this is on. Changes the game's code and switches at once.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Sprinting, climbing, swimming and charging use no stamina while this is on. Turn it off and the wheel drains again.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -1537,13 +1537,13 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "нет в этой сборке",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "В сборке этой версии игры нет участка кода для этого переключателя, поэтому включить его нельзя.",
     [UI_MENU_NATIVE_ARROWS] = "Бесконечные стрелы",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "Код игры для стрел по адресу main+0x15D66C0 получает запрос не тратить стрелы, пока это включено. Меняет код игры и включается сразу.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Стрелы не расходуются, пока это включено. Действует сразу; выключите — и выстрел снова тратит стрелу.",
     [UI_MENU_NATIVE_HEALTH] = "Бесконечное здоровье",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "Пока это включено, обновление здоровья по адресу main+0x64C008 записывает сохранённый максимум в текущее здоровье. Меняет код игры и включается сразу.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Удары всё ещё проходят, но полоса здоровья сразу восполняется, пока это включено. Выключите — и урон останется.",
     [UI_MENU_NATIVE_DURABILITY] = "Бесконечная прочность",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "Пока это включено, код износа по адресу main+0x1B73A14 и оба его вызывающих по main+0x835F58 и main+0x836440 сохраняют прочность предмета. Огонь по-прежнему ломает его. Меняет код игры и включается сразу.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Оружие и щиты не изнашиваются, пока это включено. Огонь по-прежнему их уничтожает. Выключите — и они снова изнашиваются.",
     [UI_MENU_NATIVE_STAMINA] = "Бесконечная выносливость",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "Пока это включено, расход выносливости по адресу main+0x9F1DC4 не прибавляется к шкале. Меняет код игры и включается сразу.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Бег, лазание, плавание и зарядка не тратят выносливость, пока это включено. Выключите — и шкала снова убывает.",
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
@@ -2277,13 +2277,13 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "não está nesta compilação",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "A compilação desta versão do jogo não tem nenhum ponto de código para este botão, então ele não pode ser ligado.",
     [UI_MENU_NATIVE_ARROWS] = "Flechas infinitas",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "O código de flechas do jogo, em main+0x15D66C0, não gasta flechas enquanto isto está ligado. Muda o código do jogo e vale na hora.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "As flechas não são gastas enquanto isto está ligado. Vale na hora; desligue e um disparo volta a contar.",
     [UI_MENU_NATIVE_HEALTH] = "Saúde infinita",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "A atualização de saúde em main+0x64C008 copia o máximo guardado para a saúde atual enquanto isto está ligado. Muda o código do jogo e vale na hora.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Os golpes ainda acertam, mas a barra de vida se enche na hora enquanto isto está ligado. Desligue e o dano fica.",
     [UI_MENU_NATIVE_DURABILITY] = "Durabilidade infinita",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "O código de desgaste em main+0x1B73A14 e seus dois chamadores em main+0x835F58 e main+0x836440 mantêm a durabilidade de um item enquanto isto está ligado. Fogo ainda o quebra. Muda o código do jogo e vale na hora.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Armas e escudos não se desgastam enquanto isto está ligado. Fogo ainda os destrói. Desligue e eles se desgastam normalmente.",
     [UI_MENU_NATIVE_STAMINA] = "Vigor infinito",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "O gasto de vigor em main+0x9F1DC4 não é somado à barra enquanto isto está ligado. Muda o código do jogo e vale na hora.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Correr, escalar, nadar e carregar não gastam vigor enquanto isto está ligado. Desligue e a barra volta a esvaziar.",
 };
 
 // Simplified Chinese: this row covers the software keyboard and the whole menu, so the menu and the overlay read Chinese
@@ -3064,13 +3064,13 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "此版本中没有",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "此游戏版本的构建中没有这个开关对应的代码位置，因此无法开启。",
     [UI_MENU_NATIVE_ARROWS] = "无限箭",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "开启时，main+0x15D66C0 处的射箭代码不会消耗箭。修改游戏代码，立即生效。",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "开启时箭不会被消耗。立即生效；关闭后射击会重新消耗。",
     [UI_MENU_NATIVE_HEALTH] = "无限生命",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "开启时，main+0x64C008 处的生命更新会把保存的最大值写入当前生命。修改游戏代码，立即生效。",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "开启时攻击仍会命中，但生命条会立刻回满。关闭后伤害会保留。",
     [UI_MENU_NATIVE_DURABILITY] = "无限耐久",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "开启时，main+0x1B73A14 处的磨损代码及其两个调用点 main+0x835F58 和 main+0x836440 会保留物品的耐久。火焰仍会破坏它。修改游戏代码，立即生效。",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "开启时武器和盾牌不会磨损。火焰仍会毁掉它们。关闭后恢复正常磨损。",
     [UI_MENU_NATIVE_STAMINA] = "无限耐力",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "开启时，main+0x9F1DC4 处的耐力消耗不会加到耐力条上。修改游戏代码，立即生效。",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "开启时奔跑、攀爬、游泳和蓄力不消耗耐力。关闭后耐力条会重新减少。",
 };
 
 // German
@@ -3990,13 +3990,13 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "in diesem Build nicht enthalten",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "Der Build dieser Spielversion enthält keine Codestelle für diesen Schalter; er lässt sich daher nicht einschalten.",
     [UI_MENU_NATIVE_ARROWS] = "Unbegrenzte Pfeile",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "Der Pfeil-Code des Spiels bei main+0x15D66C0 verbraucht keine Pfeile, solange dies an ist. Ändert den Code des Spiels und schaltet sofort.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Pfeile werden nicht verbraucht, solange dies an ist. Wirkt sofort; ausschalten, und ein Schuss zählt wieder.",
     [UI_MENU_NATIVE_HEALTH] = "Unbegrenzte Gesundheit",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "Die Gesundheits-Aktualisierung bei main+0x64C008 schreibt den gespeicherten Höchstwert in die aktuelle Gesundheit, solange dies an ist. Ändert den Code des Spiels und schaltet sofort.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Treffer landen weiterhin, aber die Lebensleiste füllt sich sofort wieder, solange dies an ist. Ausschalten, und Schaden bleibt.",
     [UI_MENU_NATIVE_DURABILITY] = "Unbegrenzte Haltbarkeit",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "Der Abnutzungs-Code bei main+0x1B73A14 und seine beiden Aufrufer bei main+0x835F58 und main+0x836440 behalten die Haltbarkeit eines Gegenstands, solange dies an ist. Feuer zerstört ihn weiterhin. Ändert den Code des Spiels und schaltet sofort.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Waffen und Schilde nutzen sich nicht ab, solange dies an ist. Feuer zerstört sie weiterhin. Ausschalten, und sie nutzen sich normal ab.",
     [UI_MENU_NATIVE_STAMINA] = "Unbegrenzte Ausdauer",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "Der Ausdauerverbrauch bei main+0x9F1DC4 wird nicht auf die Leiste addiert, solange dies an ist. Ändert den Code des Spiels und schaltet sofort.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Rennen, Klettern, Schwimmen und Aufladen kosten keine Ausdauer, solange dies an ist. Ausschalten, und die Leiste leert sich wieder.",
 };
 
 // French
@@ -4939,13 +4939,13 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "absent de cette version",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La version compilée de cette version du jeu ne contient aucun site de code pour ce réglage : il ne peut pas être activé.",
     [UI_MENU_NATIVE_ARROWS] = "Flèches infinies",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "Le code des flèches du jeu, à main+0x15D66C0, ne consomme aucune flèche tant que ceci est actif. Modifie le code du jeu et s'applique aussitôt.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Les flèches ne sont pas consommées tant que ceci est actif. Effet immédiat ; désactivez et un tir compte à nouveau.",
     [UI_MENU_NATIVE_HEALTH] = "Santé infinie",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "La mise à jour de la santé à main+0x64C008 recopie le maximum enregistré dans la santé actuelle tant que ceci est actif. Modifie le code du jeu et s'applique aussitôt.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Les coups portent toujours, mais la barre de vie se remplit aussitôt tant que ceci est actif. Désactivez et les dégâts restent.",
     [UI_MENU_NATIVE_DURABILITY] = "Durabilité infinie",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "Le code d'usure à main+0x1B73A14 et ses deux appelants à main+0x835F58 et main+0x836440 conservent la durabilité d'un objet tant que ceci est actif. Le feu le casse toujours. Modifie le code du jeu et s'applique aussitôt.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Les armes et boucliers ne s'usent pas tant que ceci est actif. Le feu les détruit toujours. Désactivez et ils s'usent normalement.",
     [UI_MENU_NATIVE_STAMINA] = "Endurance infinie",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "La consommation d'endurance à main+0x9F1DC4 n'est pas ajoutée à la jauge tant que ceci est actif. Modifie le code du jeu et s'applique aussitôt.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Courir, grimper, nager et charger ne coûte pas d'endurance tant que ceci est actif. Désactivez et la jauge se vide de nouveau.",
 };
 
 // Spanish
@@ -5871,13 +5871,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "no está en esta compilación",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La compilación de esta versión del juego no incluye ningún punto de código para este control, así que no se puede activar.",
     [UI_MENU_NATIVE_ARROWS] = "Flechas infinitas",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "El código de flechas del juego, en main+0x15D66C0, no gasta flechas mientras esto está activo. Cambia el código del juego y se aplica al instante.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Las flechas no se gastan mientras esto está activo. Surte efecto al instante; desactívalo y un disparo vuelve a contar.",
     [UI_MENU_NATIVE_HEALTH] = "Salud infinita",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "La actualización de salud en main+0x64C008 copia el máximo guardado en la salud actual mientras esto está activo. Cambia el código del juego y se aplica al instante.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Los golpes siguen entrando, pero la barra de vida se rellena al instante mientras esto está activo. Desactívalo y el daño se queda.",
     [UI_MENU_NATIVE_DURABILITY] = "Durabilidad infinita",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "El código de desgaste en main+0x1B73A14 y sus dos llamantes en main+0x835F58 y main+0x836440 conservan la durabilidad de un objeto mientras esto está activo. El fuego sigue rompiéndolo. Cambia el código del juego y se aplica al instante.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Las armas y los escudos no se desgastan mientras esto está activo. El fuego sigue destruyéndolos. Desactívalo y se desgastan con normalidad.",
     [UI_MENU_NATIVE_STAMINA] = "Resistencia infinita",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "El gasto de resistencia en main+0x9F1DC4 no se suma a la barra mientras esto está activo. Cambia el código del juego y se aplica al instante.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Correr, escalar, nadar y cargar no gastan resistencia mientras esto está activo. Desactívalo y la barra vuelve a vaciarse.",
 };
 
 // Italian
@@ -6805,13 +6805,13 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "non presente in questa build",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "La build di questa versione del gioco non contiene alcun punto di codice per questo interruttore, quindi non può essere attivato.",
     [UI_MENU_NATIVE_ARROWS] = "Frecce infinite",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "Il codice delle frecce del gioco, a main+0x15D66C0, non consuma frecce mentre è attivo. Cambia il codice del gioco e si applica subito.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Le frecce non si consumano mentre è attivo. Ha effetto immediato; disattivalo e un tiro conta di nuovo.",
     [UI_MENU_NATIVE_HEALTH] = "Salute infinita",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "L'aggiornamento della salute a main+0x64C008 copia il massimo memorizzato nella salute attuale mentre è attivo. Cambia il codice del gioco e si applica subito.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "I colpi vanno comunque a segno, ma la barra della salute si riempie subito mentre è attivo. Disattivalo e il danno resta.",
     [UI_MENU_NATIVE_DURABILITY] = "Durabilità infinita",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "Il codice dell'usura a main+0x1B73A14 e i suoi due chiamanti a main+0x835F58 e main+0x836440 mantengono la durabilità di un oggetto mentre è attivo. Il fuoco lo rompe ancora. Cambia il codice del gioco e si applica subito.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Armi e scudi non si usurano mentre è attivo. Il fuoco li distrugge comunque. Disattivalo e si usurano normalmente.",
     [UI_MENU_NATIVE_STAMINA] = "Resistenza infinita",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "Il consumo di resistenza a main+0x9F1DC4 non viene aggiunto alla barra mentre è attivo. Cambia il codice del gioco e si applica subito.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Correre, arrampicarsi, nuotare e caricare non consumano resistenza mentre è attivo. Disattivalo e la barra torna a svuotarsi.",
 };
 
 // Dutch
@@ -7722,13 +7722,13 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "niet in deze build",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "De build van deze spelversie bevat geen codeplek voor deze schakelaar, dus hij kan niet aan.",
     [UI_MENU_NATIVE_ARROWS] = "Oneindige pijlen",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "De pijlencode van het spel op main+0x15D66C0 verbruikt geen pijlen zolang dit aan staat. Verandert de code van het spel en werkt meteen.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Pijlen raken niet op zolang dit aan staat. Werkt meteen; zet het uit en een schot telt weer.",
     [UI_MENU_NATIVE_HEALTH] = "Oneindige gezondheid",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "De gezondheidsupdate op main+0x64C008 schrijft het opgeslagen maximum naar de huidige gezondheid zolang dit aan staat. Verandert de code van het spel en werkt meteen.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Treffers komen nog steeds aan, maar de gezondheidsbalk vult zich meteen weer zolang dit aan staat. Zet het uit en schade blijft.",
     [UI_MENU_NATIVE_DURABILITY] = "Oneindige duurzaamheid",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "De slijtagecode op main+0x1B73A14 en zijn twee aanroepers op main+0x835F58 en main+0x836440 houden de duurzaamheid van een voorwerp op peil zolang dit aan staat. Vuur breekt het nog steeds. Verandert de code van het spel en werkt meteen.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Wapens en schilden slijten niet zolang dit aan staat. Vuur vernielt ze nog steeds. Zet het uit en ze slijten weer normaal.",
     [UI_MENU_NATIVE_STAMINA] = "Oneindig uithoudingsvermogen",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "Het uithoudingsverlies op main+0x9F1DC4 wordt niet bij de balk opgeteld zolang dit aan staat. Verandert de code van het spel en werkt meteen.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Rennen, klimmen, zwemmen en opladen kosten geen uithoudingsvermogen zolang dit aan staat. Zet het uit en de balk loopt weer leeg.",
 };
 
 // Japanese
@@ -8494,13 +8494,13 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "このビルドにはありません",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "このゲームバージョンのビルドにはこのスイッチのコード位置がないため、オンにできません。",
     [UI_MENU_NATIVE_ARROWS] = "矢が無限",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "オンの間、main+0x15D66C0 の矢のコードは矢を消費しません。ゲームのコードを変更し、すぐに反映されます。",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "オンの間、矢は消費されません。すぐに反映されます。オフにすると射撃でまた消費されます。",
     [UI_MENU_NATIVE_HEALTH] = "ハートが無限",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "オンの間、main+0x64C008 のハート更新は保存された最大値を現在のハートに書き込みます。ゲームのコードを変更し、すぐに反映されます。",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "オンの間も攻撃は当たりますが、ハートはすぐに満タンに戻ります。オフにするとダメージが残ります。",
     [UI_MENU_NATIVE_DURABILITY] = "耐久力が無限",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "オンの間、main+0x1B73A14 の劣化コードとその 2 つの呼び出し元 main+0x835F58 と main+0x836440 がアイテムの耐久力を保ちます。火では依然として壊れます。ゲームのコードを変更し、すぐに反映されます。",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "オンの間、武器と盾は劣化しません。火では依然として壊れます。オフにすると通常どおり劣化します。",
     [UI_MENU_NATIVE_STAMINA] = "スタミナが無限",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "オンの間、main+0x9F1DC4 のスタミナ消費がゲージに加算されません。ゲームのコードを変更し、すぐに反映されます。",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "オンの間、走る・登る・泳ぐ・溜めるでスタミナを消費しません。オフにするとゲージが減り始めます。",
 };
 
 // Korean
@@ -9267,13 +9267,13 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "이 빌드에 없음",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "이 게임 버전의 빌드에는 이 스위치의 코드 위치가 없어 켤 수 없습니다.",
     [UI_MENU_NATIVE_ARROWS] = "화살 무한",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "켜져 있는 동안 main+0x15D66C0의 화살 코드가 화살을 소모하지 않습니다. 게임 코드를 바꾸며 즉시 적용됩니다.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "켜져 있는 동안 화살이 소모되지 않습니다. 즉시 적용되며, 끄면 다시 소모됩니다.",
     [UI_MENU_NATIVE_HEALTH] = "체력 무한",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "켜져 있는 동안 main+0x64C008의 체력 갱신이 저장된 최대값을 현재 체력에 씁니다. 게임 코드를 바꾸며 즉시 적용됩니다.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "켜져 있는 동안에도 공격은 맞지만 하트가 즉시 회복됩니다. 끄면 피해가 남습니다.",
     [UI_MENU_NATIVE_DURABILITY] = "내구도 무한",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "켜져 있는 동안 main+0x1B73A14의 마모 코드와 두 호출 지점 main+0x835F58 및 main+0x836440이 아이템의 내구도를 유지합니다. 불에는 여전히 부서집니다. 게임 코드를 바꾸며 즉시 적용됩니다.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "켜져 있는 동안 무기와 방패가 닳지 않습니다. 불에는 여전히 부서집니다. 끄면 정상적으로 닳습니다.",
     [UI_MENU_NATIVE_STAMINA] = "스태미나 무한",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "켜져 있는 동안 main+0x9F1DC4의 스태미나 소모가 게이지에 더해지지 않습니다. 게임 코드를 바꾸며 즉시 적용됩니다.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "켜져 있는 동안 달리기, 등반, 수영, 충전에 스태미나가 들지 않습니다. 끄면 게이지가 다시 줄어듭니다.",
 };
 
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
@@ -9916,13 +9916,13 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_UNAVAILABLE] = "không có trong bản này",
     [UI_MENU_NATIVE_UNAVAILABLE_DESC] = "Bản dựng của phiên bản game này không có vị trí mã cho công tắc này, nên không thể bật.",
     [UI_MENU_NATIVE_ARROWS] = "Tên vô hạn",
-    [UI_MENU_NATIVE_ARROWS_DESC] = "Mã mũi tên của game tại main+0x15D66C0 không tiêu tên khi bật. Thay đổi mã của game và áp dụng ngay.",
+    [UI_MENU_NATIVE_ARROWS_DESC] = "Khi bật, tên không bị tiêu hao. Có hiệu lực ngay; tắt đi thì mỗi phát bắn lại bị tính.",
     [UI_MENU_NATIVE_HEALTH] = "Máu vô hạn",
-    [UI_MENU_NATIVE_HEALTH_DESC] = "Khi bật, phần cập nhật máu tại main+0x64C008 ghi giá trị tối đa đã lưu vào máu hiện tại. Thay đổi mã của game và áp dụng ngay.",
+    [UI_MENU_NATIVE_HEALTH_DESC] = "Khi bật, đòn đánh vẫn trúng nhưng thanh máu đầy lại ngay. Tắt đi thì sát thương vẫn còn.",
     [UI_MENU_NATIVE_DURABILITY] = "Độ bền vô hạn",
-    [UI_MENU_NATIVE_DURABILITY_DESC] = "Khi bật, mã hao mòn tại main+0x1B73A14 và hai nơi gọi nó tại main+0x835F58 và main+0x836440 giữ nguyên độ bền của vật phẩm. Lửa vẫn làm hỏng nó. Thay đổi mã của game và áp dụng ngay.",
+    [UI_MENU_NATIVE_DURABILITY_DESC] = "Khi bật, vũ khí và khiên không bị mòn. Lửa vẫn phá hủy chúng. Tắt đi thì chúng mòn như bình thường.",
     [UI_MENU_NATIVE_STAMINA] = "Thể lực vô hạn",
-    [UI_MENU_NATIVE_STAMINA_DESC] = "Khi bật, lượng thể lực tiêu hao tại main+0x9F1DC4 không được cộng vào thanh. Thay đổi mã của game và áp dụng ngay.",
+    [UI_MENU_NATIVE_STAMINA_DESC] = "Khi bật, chạy, leo, bơi và nạp không tốn thể lực. Tắt đi thì thanh thể lực lại giảm.",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}

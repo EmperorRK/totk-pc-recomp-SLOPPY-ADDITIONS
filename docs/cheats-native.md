@@ -182,6 +182,21 @@ native cheats: infinite arrows on (patch set native_arrows: the game's code at m
 native cheats: infinite arrows off (the game's own code runs at the site again)
 ```
 
+**One switch per effect.** A cheat file the player installed may hold the same cheat under its own name — the Cheats mod
+ships `# 2. Inf. Health`, `# 3. Inf. Stamina`, `# 35. Inf. Equipment Durability` and `# 36. Inf. Arrow(s)`. Two identical
+switches on one tab is a choice the player cannot make correctly, so while a native switch is live the mod's entry of
+the same effect is **hidden from the Cheats tab and its switch is turned off**; the boot log names each hidden one and
+the count. The match is a name match after the cheat's decoration is stripped (`# 2. Inf. Health` is `inf. health`), so a
+cheat file that renumbers its cheats still matches, and a cheat the file does not have stays visible. On a game version
+whose build has no native set, nothing is hidden and the mod's copy stays the switch.
+
+### Verified
+
+The first four switches were verified in game by the player, 2026-12-04, in one session, each toggled on and off from the
+Cheats tab: arrows, health, durability and stamina all behaved as described above, and the session's log carries the
+five `native cheats:` lines that prove each mechanism fired. The addresses in the table above are the ones the game's
+build was generated from; the Cheats tab's descriptions stay in player language and hold no address.
+
 ### Not implemented, and why
 
 **Invincible (Ignore Hits)** is the one cheat of the tranche this fork's site mechanism cannot express. The cheat

@@ -6,7 +6,8 @@ The port also has **native cheats** of its own — switches built into it, no mo
 the Cheats tab and their settings are `cheat_<name>` lines in `[cheats]`, next to the mods' `cheat_<hash>` ones; the list,
 the mechanism of each and the game versions that carry them are in [cheats-native.md](cheats-native.md). A native switch
 is a code patch set, so it takes effect while the game runs and leaves no memory write behind; a game version whose build
-has no sites for one shows it greyed out.
+has no sites for one shows it greyed out. While a native switch is live, a mod's cheat of the same effect is hidden from
+the tab and its switch is turned off, so one effect has one row.
 
 ## Native cheats
 
