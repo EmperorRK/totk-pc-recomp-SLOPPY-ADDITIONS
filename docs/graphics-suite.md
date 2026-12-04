@@ -127,9 +127,23 @@ above, 5 the negative control (identity reprojection, so a moving camera must mi
 signal through the denoise pass untouched and are stored raw — a tone curve or the composite silently turns a diagnostic
 into a picture of the scene, which invalidated three earlier readings before it was understood.
 
-**Verified:** noise reduction above, and that history is rejected when reprojection is wrong (with identity reprojection the
-raw-vs-filtered difference *falls*, because the pixel then falls back to the current frame instead of accumulating a stale
-one).
+**Correction, and it matters:** the noise ratios above were attributed to temporal accumulation, and they are not. For the
+whole life of this pass the history could never be primed - acceptance required `hist.a > 0` while the store wrote `0` on every
+rejected pixel, so the first frame rejected everything and every later frame rejected for the same reason. The measured
+reduction is the **spatial** part: the 3x3 neighbourhood mean and the sigma clamp. The temporal half had never run.
+
+That is fixed (alpha is stored as the frame count, minimum 1), and the pass now reports where pixels are lost, in the log:
+
+    vk_hwrt: 10C temporal: reprojectable 72.4 %, had history 72.4 %, passed depth 3.3 %
+
+Every pixel that can reproject has a history entry, so history persistence is not the problem - the depth-disagreement test
+is, and three further measurements localised it: with the tolerance raised to 1000 acceptance equals "reprojectable"; with
+identity matrices it is 7 %; sampling the same pixel instead of reprojecting gives 43.6 %. Two faults displace the sample,
+and they are additive.
+
+The motion term was one of them: the buffer is in full-resolution render pixels while this pass works in half-resolution
+coordinates, so it displaced the sample by twice the motion. Halving it raised acceptance from 3.9 % to 18.2 % static and
+11.9 % to 22.1 % panning. The camera reconstruction is the other and is still open.
 
 **Not verified:** ghosting under motion. Three metrics were tried — two runs (72 % of pixels differ for reasons of weather
 and time of day), halves of one frame (different parts of the scene), and the raw-vs-filtered difference (which measures how
