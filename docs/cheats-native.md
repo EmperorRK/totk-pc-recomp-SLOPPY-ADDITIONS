@@ -195,22 +195,34 @@ whose build has no native set, nothing is hidden and the mod's copy stays the sw
 
 The first four switches were verified in game by the player, 2026-12-04, in one session, each toggled on and off from the
 Cheats tab: arrows, health, durability and stamina all behaved as described above, and the session's log carries the
-five `native cheats:` lines that prove each mechanism fired. The other four of the eight (Zonai devices, food, free
-shopping, battery) were verified by scripted toggles against the same build, each on and then off with the same log
-lines; the Cheats tab shows all eight rows and the mod's eight duplicates are the hidden ones. The addresses in the
-table above are the ones the game's build was generated from; the Cheats tab's descriptions stay in player language and
-hold no address.
+`native cheats:` lines that prove each mechanism fired.
+
+In a second session the player confirmed the remaining four in game: **Zonai devices, free shopping, battery and
+infinite food** behaved as their rows say. Infinite food was switched on in `totk.ini` before that session rather than
+toggled from the tab, so the session's log carries no "infinite food on" line: a switch that is on at boot is applied
+silently. That is worth knowing when reading these logs — and worth fixing, since a boot-time switch is currently
+invisible in them.
+
+The addresses in the table above are the ones the game's build was generated from; the Cheats tab's descriptions stay in
+player language and hold no address.
 
 ### Not implemented, and why
 
 **Invincible (Ignore Hits)** is the one cheat of the tranche this fork's site mechanism cannot express. The cheat
-replaces the comparison at `main+0x83E86C` with a call to a cave that contains `tbnz`, `cbnz` and `cbz`: the cave
-branches, and `tools/cheats.py` refuses a cave whose branches it cannot prove stay inside the cave (a branch out of the
-cave would have to be relocated, and a pc-relative word cannot be). The other eight entries of the tranche are branch-free
-at their sites, which is what makes them sites at all. A native Invincible needs the damage routine reverse-engineered
-into a branch-free replacement (or a real call-out mechanism for runtime hooks, which this fork does not have yet); the
-effect players want from it is largely covered by **Infinite health**, which restores the bar every time the damage path
-runs. It is left out rather than shipped as a switch that does nothing.
+replaces the comparison at `main+0x83E86C` with a call to a cave at `main+0x2B19FD0`. Decoded, that cave is: load
+`w1 = [x22+0x30]`; if bit 6 is set (`tbnz`), skip to the game's own `cmp w8, w9`; otherwise follow the pointer chain
+`[sp+8]` → `+8` → `+0x70`, load `w3 = [x2+0x60]`, and when that is 0 load `w2 = [x22+0xEC]`; only when `w2` is not 0
+does it set `w8 = w9`, faking the comparison the damage routine reads as "do not apply". That is three conditional
+branches (`tbnz`, `cbnz`, `cbz`) in twelve instructions, and `tools/cheats.py` refuses a cave with a branch: it cannot
+prove the targets stay inside the cave, and a pc-relative word cannot be relocated.
+
+A branch-free rewrite is expressible with `tst`/`cset`/`csel`, and was considered rather than dismissed: the three
+conditional jumps exist only to skip setting `w8 = w9`, which a conditional select can do. It is still not safe, because
+the cave also *skips the pointer-chain loads* when the type bit is set — a branch-free version would perform them, and
+whether that chain is readable on every path through the damage routine is what would have to be proven against the
+routine itself. A wrong guess there is a crash in the middle of combat, on the player's save. The cheat stays out until
+the damage routine is reverse-engineered far enough to prove the loads safe; **Infinite health** covers the effect
+players actually want from it: a hit still lands and flashes, and the bar is full again at the next update.
 
 The other seven not-implementable entries (`11`, `12`, `13`, `15`, `33a`, `41`, `55`) are the same story: branched caves
 or entries that mix instruction writes with other opcodes.
