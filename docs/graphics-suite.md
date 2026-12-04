@@ -182,6 +182,16 @@ Five faults stood between the pass and that number, and none of them showed up i
 The last one is the most instructive: the pass ran, accepted history, logged clean, and did nothing, because it was reading its
 own output as input.
 
+**Ghosting, checked by eye at last.** A frame captured mid-pan with the pass on shows no trails, no double edges and no
+smearing: the character, the shield's rim, the fence uprights and the shadow boundaries are all single and sharp, and the
+validity view from the same pan shows rejection concentrated at the horizon and at geometry edges rather than spread across the
+frame.
+
+So the position on ghosting is: not observed in a mid-pan frame, with the rejection path verified to fire where it should, and
+one number still unexplained (the filter smooths more during a pan than at rest, recorded separately above). A single frame
+cannot prove the absence of ghosting in general - a slow pan across high-contrast edges at very low frame rates is the case most
+likely to show it - but the claim "it does not visibly ghost in normal play" now rests on a picture rather than on an inference.
+
 **Open question: the filter smooths MORE during a camera pan than when still.** Roughness history/raw reads 0.52 while
 static and 0.14 during a pan, which is the opposite of what a temporal filter should do - motion should cost smoothing, not add
 it. Either the pan happens to be over flat ground where the raw signal is far noisier, or the history is being blended across
