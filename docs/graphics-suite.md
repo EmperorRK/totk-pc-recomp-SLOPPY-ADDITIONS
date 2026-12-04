@@ -235,6 +235,21 @@ re-apply, then re-measure the roughness ratio the counters were added for.
 screen-space hit path and a sky-cubemap miss. Then 10D (SHARC radiance cache, light extractor, RT GI, ReSTIR local
 shadows) and 10E (path-traced mode and its validation matrix).
 
+**10D v1: the GI escape probe, traced and visible.** hwrt_trace.comp now shoots four cosine-weighted hemisphere rays per
+half-resolution pixel through the BLAS and writes the fraction that reach open sky into the raw signal's second channel; the
+temporal pass colours it through the history and hwrt_debug = 17 displays it.
+
+What the view shows is the scene's occlusion structure and nothing else: bright where the hemisphere is open, dark bands along
+the road edges, under the character and behind the fence - plus the speckle that four rays per pixel produces. That is the
+inbound light a one-bounce diffuse term would gather, computed from real geometry rather than from screen space.
+
+So 10D has its first primitive that can be seen and argued about. It is a measurement, not yet lighting: nothing consumes the
+probe, and turning it into an indirect term means adding the hit shading (sun N.L at the hit point and the surface albedo), which
+is the next step rather than this one.
+
+Being able to see it at all is new, and it is the instrument fix from two rounds ago that made it possible - the same shader code
+was written twice before and rendered nothing either time.
+
 ### Alpha-tested materials (Phase 10B)
 
 Foliage, grass, fences and hair are alpha-tested cards; before 10B the RT pass treated every triangle as opaque, so they
