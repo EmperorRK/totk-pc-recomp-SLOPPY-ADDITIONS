@@ -896,7 +896,15 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         if (H.p_temporal) rt_log("vk_hwrt: temporal pass ready (10C)");
         else rt_log("vk_hwrt: temporal pipeline creation failed; 10C stays off");
     }
-    if (H.p_temporal && H.hist_ready && H.cam_ptr && cam) {
+    // The setting is read once and logged once: the pipeline is created either way, so "ready" says nothing about whether
+    // the pass runs, and a previous version of this file read TOTK_HWRT_TEMPORAL nowhere at all while documenting it.
+    static int temporal_on = -1, temporal_logged = 0;
+    if (temporal_on < 0) temporal_on = cfg_bool("TOTK_HWRT_TEMPORAL") ? 1 : 0;
+    if (!temporal_logged) {
+        rt_log("vk_hwrt: 10C temporal accumulation %s", temporal_on ? "on" : "off (hwrt_temporal = 0)");
+        temporal_logged = 1;
+    }
+    if (temporal_on && H.p_temporal && H.hist_ready && H.cam_ptr && cam) {
         const int rd = H.hist_parity & 1, wr = rd ^ 1;
         RtCamInv ci;
         rt_cam_inv_from_rows(&ci, cam->view);
@@ -930,7 +938,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
         vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_temporal);
         VkDescriptorImageInfo ii_t[5] = {
             // Phase 10C: sample the accumulated signal when the temporal pass ran this frame, the raw one otherwise.
-        {H.near_samp, (H.p_temporal && H.have_prev_cam && H.hist_ready) ? H.hist_view[H.hist_parity]
+        {H.near_samp, (temporal_on && H.p_temporal && H.have_prev_cam && H.hist_ready) ? H.hist_view[H.hist_parity]
                                                                     : H.raw_view, VK_IMAGE_LAYOUT_GENERAL},
             {H.near_samp, depth_view, VK_IMAGE_LAYOUT_GENERAL},
             {H.near_samp, mv_view ? mv_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
