@@ -149,6 +149,7 @@ static int pane_hit(uint64_t pane, const Pt *p) {
 
 // ---- screens and nodes
 typedef struct { uint64_t control, node, screen; } Focus;
+static void main_range(void);
 static uint64_t screen_mgr(void) {
     if (RT_V143) {
         uint64_t slot = MOD_MAIN_BASE + SCREEN_MGR_V143, sm = rd64(slot);
@@ -169,6 +170,10 @@ static uint64_t screen_mgr(void) {
         found = sm;
         break;
     }
+    const char *d = cfg_get("TOTK_M1_DURABILITY_LOG");
+    if (d && !strcmp(d, "1"))
+        rt_log("m1 scan: main %#llx-%#llx -> sm %#llx", (unsigned long long)main_lo, (unsigned long long)main_hi,
+               (unsigned long long)found);
     return found;
 }
 // The focused node of an open screen, from the draw targets' box cursors (all 0: none, as in gameplay)
@@ -395,7 +400,7 @@ void menu_cursor_poll(uint64_t *buttons) {
     static float last_px = -1, last_py = -1, anchor_px, anchor_py;
     if (!inited) {
         inited = 1;
-        main_lo = MOD_MAIN_BASE, main_hi = MOD_MAIN_BASE + MAIN_SIZE;
+        main_lo = MOD_MAIN_BASE, main_hi = MOD_MAIN_BASE + (RT_V143 ? MAIN_SIZE_V143 : MAIN_SIZE_V121);
         if (RT_V143) rt_log("menu_cursor: on for 1.4.3 (TOTK_MENU_CURSOR=0 turns it off)");
     }
     // The map zoom of the gameplay tweaks (gameplay_tweaks.c map_zoom_allowed) acts only on the map found here, so with
