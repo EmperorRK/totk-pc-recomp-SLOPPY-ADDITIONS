@@ -43,6 +43,16 @@ int m1_durability_count(int index, uint32_t *count) {
     return 1;
 }
 
+// ---- the equipped item of each strip kind (w27 of site A: 0 weapon, 3 bow, 4 shield), read live while the strip scrolls
+static struct { uint64_t item; uint32_t count, max; } m1_equipped[8];
+static int m1_kind_last = -1;
+int m1_durability_kind(void) { return m1_kind_last; }
+int m1_durability_equipped(int kind, uint32_t *count) {
+    if (kind < 0 || kind >= 8 || !m1_equipped[kind].item) return 0;
+    *count = m1_equipped[kind].count;
+    return 1;
+}
+
 // The inventory/quick-select read of the durability: `ldr w1, [x8, #8]` at main+0x835F58 and main+0x836440. The item
 // is x8; the count is +8 and the max +0x18 (the same fields the native durability cheat uses). Logging the pointer when
 // the quick-select opens is what finds the four slots without needing a wear.
@@ -55,6 +65,11 @@ static void m1_read_probe(Cpu *c, int site) {
     }
     c->x[1] = count;   // the original ldr w1, [x8, #8]
     int changed = m1_item_note(item, count, max);
+    int kind = (int)(c->x[27] & 7);
+    if (kind < 8) {
+        m1_equipped[kind].item = item, m1_equipped[kind].count = count, m1_equipped[kind].max = max;
+        m1_kind_last = kind;
+    }
     static int n, logged;
     int k = __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED);
     // Logged when the item or its count changes (the reads repeat every frame), a few thousand lines at most.

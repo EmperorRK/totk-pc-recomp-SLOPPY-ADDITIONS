@@ -745,8 +745,12 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     uint64_t np = 0;
     for (size_t j = 0; root && j < sizeof names / sizeof *names; j++)
         if ((np = pane_find(root, names[j], 0))) break;
+    // The tag goes above the selected slot's pane, so it follows the selection as the strip scrolls.
+    uint64_t sp = btn[*sel] ? root_pane(btn[*sel]) : 0;
+    if (sp && !pane_shown(sp)) sp = 0;
     float cx = 0, cy = 0, hw = 0, hh = 0;
-    if (np) pane_box(np, &cx, &cy, &hw, &hh);
+    if (sp) pane_box(sp, &cx, &cy, &hw, &hh);
+    else if (np) pane_box(np, &cx, &cy, &hw, &hh);
     if (m1_log_on()) {
         static int lines;
         static uint64_t last;

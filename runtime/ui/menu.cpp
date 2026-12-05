@@ -2823,9 +2823,11 @@ static void toast_draw(const MenuTarget *t, float scale) {
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, (int)(240 * a)), text);
 }
 
-// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the selected item's remaining uses, drawn under
-// the item name line of the open D-pad strip. Off (the key set to 0) draws nothing and the strip stays stock.
+// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the selected item's remaining uses, drawn just
+// above the selected slot of the open D-pad strip. Off (the key set to 0) draws nothing and the strip stays stock.
 extern "C" int m1_durability_count(int index, uint32_t *count);
+extern "C" int m1_durability_kind(void);
+extern "C" int m1_durability_equipped(int kind, uint32_t *count);
 extern "C" int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y);
 
 static bool m1_durability_live(void) {
@@ -2839,7 +2841,8 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
     float nx, ny;
     if (!menu_cursor_shortcut_selected(&sel, &nx, &ny)) return;
     uint32_t count = 0;
-    if (!m1_durability_count(sel, &count)) return;
+    int m1k = m1_durability_kind();
+    if (!m1_durability_equipped(m1k, &count)) return;
     const char *dlg = cfg_get("TOTK_M1_DURABILITY_LOG");
     if (dlg && !strcmp(dlg, "1"))
         rt_log("m1 draw: sel=%d count=%u nx=%.3f ny=%.3f", sel, count, nx, ny);
@@ -2849,7 +2852,7 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
     ImFont *font = ImGui::GetFont();
     float size = ImGui::GetFontSize(), pad = 4 * scale;
     ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
-    float x = nx * t->width, y = ny * t->height + 4 * scale;   // just under the name pane's lower edge
+    float x = nx * t->width, y = ny * t->height - sz.y - 6 * scale;   // above the selected slot's top edge
     ImVec2 p(x - sz.x / 2 - pad, y);
     dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 175), 3 * scale);
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
