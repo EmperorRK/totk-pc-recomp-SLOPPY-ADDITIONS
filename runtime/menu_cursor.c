@@ -167,6 +167,10 @@ static uint64_t screen_mgr(void) {
         if (!game_object(sm, SM_BOX_MGR + 8)) continue;
         uint64_t bm = rd64(sm + SM_BOX_MGR);
         if (bm && !ok_at(bm, BM_CONTROLS + 16)) continue;
+        // A real ScreenMgr carries a sane screen array; a vtable lookalike in data does not.
+        int32_t n = (int32_t)rd32(sm + 8);
+        uint64_t arr = rd64(sm + 0x10);
+        if (n < 1 || n > 1024 || (arr & 7) || !ok_at(arr, 8ull * (uint64_t)n)) continue;
         found = sm;
         break;
     }
