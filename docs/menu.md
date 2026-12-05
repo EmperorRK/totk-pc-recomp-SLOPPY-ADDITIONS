@@ -185,6 +185,5 @@ own instruction runs again the moment the switch goes off.
 | row | what it does |
 |---|---|
 | Ultrahand part limit | raises Ultrahand's cap from 21 parts to 128. The cap is enforced by five separate gates in the game (attach gate, bond-list cap, safety valve, bind-point reject, overflow walk), all patched together; measured sites are in `recomp/patches-v121.txt`. Off is vanilla. A build past roughly 40 parts is untested |
-| Durability numbers | the selected item's remaining uses under its name in the D-pad quick-select (weapons, bows, shields), where the game prints only the attack or the value. Off leaves the strip as it is |
 
 Shield surfing and Descend will live here too, as they are built.

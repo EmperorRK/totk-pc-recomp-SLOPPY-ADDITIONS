@@ -95,6 +95,7 @@ Many rows below are developer tools that only act together with another setting 
 | `test_pad` | `<lx>,<ly>,<rx>,<ry>` attaches a virtual gamepad whose sticks rest at these raw SDL axis values (-32768 to 32767). | The game sees a controller with that drift or deflection; a malformed value is logged and ignored. | Caution |
 | `test_pad_rumble_ms` | `<n>` gives the `test_pad` gamepad rumble, and each rumble write to it takes n ms, as a slow Bluetooth write does. | Only with `test_pad`; checks that a slow rumble write does not hold up the game thread. | Caution |
 | `test_prepare_shaders` | `1` translates every recorded shader on all usable CPUs during start. | Start takes longer and fills the shader cache folder; the CPU is fully used while it runs. | Caution |
+| `durability_numbers` (default `0`) | `1` draws the selected item's remaining uses under its name in the D-pad quick-select (M1, in development; not in the menu yet). The count comes from the hidden `m1_wear` probe set (`TOTK_M1_WEAR=1`), and on 1.2.1 the quick-select screen is not found yet, so it draws nothing there. | A test switch: with the probe off it does nothing; with it on, the probe logs every wear and quick-select read. | Safe |
 
 ## Input
 
