@@ -649,6 +649,15 @@ int menu_cursor_shortcut_panes(float out[][2], int max) {
     main_range();
     // The D-pad strip is the screen the game's controls focus, not one of the ScreenMgr's top-level screens.
     Focus f = focus_now();
+    {
+        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
+        if (dl && !strcmp(dl, "1")) {
+            uint64_t sm2 = screen_mgr();
+            uint64_t bm2 = sm2 ? rd64(sm2 + SM_BOX_MGR) : 0;
+            rt_log("m1 focus: scr=%#llx sm=%#llx bm=%#llx", (unsigned long long)f.screen,
+                   (unsigned long long)sm2, (unsigned long long)bm2);
+        }
+    }
     if (!f.screen) return 0;
     char nm[48];
     layout_name(f.screen, nm, sizeof nm);
@@ -685,6 +694,15 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     main_range();
     // The D-pad strip is the screen the game's controls focus, not one of the ScreenMgr's top-level screens.
     Focus f = focus_now();
+    {
+        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
+        if (dl && !strcmp(dl, "1")) {
+            uint64_t sm2 = screen_mgr();
+            uint64_t bm2 = sm2 ? rd64(sm2 + SM_BOX_MGR) : 0;
+            rt_log("m1 focus: scr=%#llx sm=%#llx bm=%#llx", (unsigned long long)f.screen,
+                   (unsigned long long)sm2, (unsigned long long)bm2);
+        }
+    }
     if (!f.screen) return 0;
     char nm[48];
     layout_name(f.screen, nm, sizeof nm);
