@@ -652,6 +652,10 @@ int menu_cursor_shortcut_panes(float out[][2], int max) {
     if (!f.screen) return 0;
     char nm[48];
     layout_name(f.screen, nm, sizeof nm);
+    {
+        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
+        if (dl && !strcmp(dl, "1")) rt_log("m1 focus: scr=%#llx name=%.24s", (unsigned long long)f.screen, nm);
+    }
     if (strcmp(nm, "ShortCut_00") && strcmp(nm, "ShortCutMainItem_00")) return 0;
     {
         uint64_t scr = f.screen;
@@ -684,6 +688,10 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     if (!f.screen) return 0;
     char nm[48];
     layout_name(f.screen, nm, sizeof nm);
+    {
+        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
+        if (dl && !strcmp(dl, "1")) rt_log("m1 focus: scr=%#llx name=%.24s", (unsigned long long)f.screen, nm);
+    }
     if (strcmp(nm, "ShortCut_00") && strcmp(nm, "ShortCutMainItem_00")) return 0;
     {
         uint64_t scr = f.screen;
