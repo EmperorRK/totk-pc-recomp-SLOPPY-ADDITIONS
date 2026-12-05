@@ -378,7 +378,8 @@ double frame_step_limit_hz(void);                         // the frame rate the 
 int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before
                                                            // (TOTK_FPS_LIMIT, live)
 uint64_t frame_step_ticks(void);                           // game time since the first present in 60 Hz ticks (input scripts)
-int frame_step_player_pos(float xyz[3]);                   // live Player actor position (1.1.0 / 1.2.1 / 1.4.3)
+int frame_step_player_pos(float xyz[3]);
+void menu_toast(int text, int ms);                             // a short ui_text line at the top of the picture (menu.cpp)                   // live Player actor position (1.1.0 / 1.2.1 / 1.4.3)
 // In-launch A/B measurement: TOTK_AB=<seconds> splits the world clock (frame_step_world_us) into blocks of that much
 // game time in the order A B B A (repeated), or B A A B with TOTK_AB_ORDER=baab; rt_ab() is 1 in the B blocks, 0 in A
 // blocks, before the world clock and without TOTK_AB. A route's heavy stretches fall into the same blocks every run, so

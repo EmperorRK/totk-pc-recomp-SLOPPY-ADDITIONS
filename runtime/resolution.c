@@ -40,7 +40,9 @@
 
 #include "cfg.h"
 #include "host.h"
-#include "menu.h"
+#include "ui_text.h"
+#include "host.h"
+#include "ui_text.h"
 #include "mods.h"
 #include "ov.h"
 #include "platform/platform.h"
