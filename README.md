@@ -22,21 +22,21 @@ is unaffected. The fork's additions are described in [What this fork adds](#what
 >
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
+**Jump to:** [Build](#which-build-to-use) · [Status](#status) · [Port vs fork](#the-original-port-vs-this-fork) ·
+[Features](#what-this-fork-adds) · [Files](#what-is-where) · [ZGW](#zgw) · [Performance](#performance) ·
+[Settings](#settings) · [Ray tracing](#ray-tracing) · [Limitations](#known-limitations) ·
+[Installing](#installing) · [History](#version-history) · [Credits](#credits)
+
 ## Which build to use
 
 **Take the newest tagged release, [v1.3.1](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.1).**
-It is the **1.3 line**: upstream **0.5.2** plus every fork feature, on one branch (`main`), with one setup that detects
+It is the **1.3 line**: upstream **0.5.2** plus every fork feature, on the `main` branch, with one setup that detects
 the game update and installs **1.2.1 or 1.4.3**.
 
-The older [v1.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.2) is the **1.2 line**
-(upstream 0.5.1). It is superseded by v1.3: same features on the older base, and no 1.4.3 native cheats.
+**Downloads:** [Latest release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest) ·
+[ZGW converter][converter-zip] · [Compendium Patcher][patcher-zip]
 
-| Line | Base | Release | Game updates | Status |
-|---|---|---|---|---|
-| **1.3** | upstream 0.5.2 (the release-candidate base; the final 0.5.2 is not out yet) | **v1.3.1** (v1.3) | 1.2.1, 1.4.3 | current |
-| **1.2** | upstream 0.5.1 | v1.2 (v1.1, v1.0) | 1.2.1, 1.4.3 | superseded |
-
-The repository publishes **one branch, `main`**, which is the 1.3 line. The releases are tags on it. The ray-tracing work
+The **1.3 release line lives on `main`**; releases are tags on it. The ray-tracing work
 is not in a release: it is paused on an unpublished work branch (see [Ray tracing](#ray-tracing)).
 
 ## Status
@@ -46,15 +46,12 @@ suite and hardware ray tracing — expect visual bugs, and read the [known issue
 before turning anything on. **On by default:** the port's own fixes and the Quality-of-life rows; the graphics suite,
 ray tracing and every cheat are off.
 
-The game updates **1.1.0**, **1.2.1** and **1.4.3** are supported; 1.2.1 is the most played and the most tested, and
-1.4.3 has had the full build-path and native-cheat run since the merge.
+The fork is tested on game updates **1.2.1** and **1.4.3**: 1.2.1 is the most played and most tested, and 1.4.3
+has had the full build-path and native-cheat run since the merge. **1.1.0** is not tested; it probably works because
+the fork follows the upstream port, but it is not a tested configuration.
 
-**ZGW, per line and game update:**
-
-| | Game 1.2.1 | Game 1.4.3 |
-|---|---|---|
-| **1.3 line** (`main`, v1.3) | **works** — 103 hooks, played | **works** — 142 hooks, 37,191 files mounted, booted on the v1.3 install |
-| **1.2 line** (v1.2) | **works** — 103 hooks, played | **works** — 142 hooks, booted and mounted its 37,191 files in a test install |
+ZGW works on both supported game updates: **1.2.1** (103 hooks, played) and **1.4.3**
+(142 hooks, 37,191 files mounted, booted on the v1.3 install).
 
 ZGW also needs the patch this repo ships for the port's two build files; `tools/zgw` applies it. Details in
 [ZGW](#zgw) and [docs/zgw.md](docs/zgw.md#which-builds-work).
@@ -77,7 +74,7 @@ top, and the features that change a frame are opt-in.
 | **Setup** | the base installer | the custom setup: one archive for both game updates, stamped `<base>-custom+<sha>` |
 | **Mods** | RomFS/ExeFS mods and HD textures | the same, **plus** the ZGW converter and the port patch it needs |
 | **Ray tracing** | none | experimental, off by default, **partially broken in 1.3** (see [Ray tracing](#ray-tracing)) |
-| **Game updates** | 1.1.0, 1.2.1, 1.4.3 | the same; the 1.4.3 build path and the first eight native cheats were tested for v1.3 |
+| **Game updates** | 1.1.0, 1.2.1, 1.4.3 | 1.2.1 and 1.4.3 tested; 1.1.0 probably works but is untested |
 
 **What the fork changes in the upstream's behaviour**, rather than only adding to it:
 
@@ -185,7 +182,7 @@ for both game updates, stamped `1.3.1-custom+<commit>`, and the installer detect
 | [`docs/`](docs) | every document: the graphics suite, the settings reference, the menu as text, mods, cheats, ZGW, building, the installer |
 | [`runtime/`](runtime) | the port's runtime in C and C++: the Vulkan renderer, the in-game menu, this fork's passes and switches |
 | [`recomp/`](recomp) | the static recompiler (Python) and one patch set per game update |
-| [`tools/`](tools) | build and packaging scripts, the ZGW converter, `menu_map.py` |
+| [`tools/`](tools) | build and packaging scripts, the ZGW converter, the Compendium Patcher, `menu_map.py` |
 | [`installer/`](installer) | the setup application |
 | [`tests/`](tests) | the checks a change has to pass |
 
@@ -204,12 +201,31 @@ game **1.2.1** (103 hooks) and **1.4.3** (142 hooks).
   changed; `-Check "<install>"` then says whether that install can run ZGW, and what is left to do.
 - It works on this fork's own builds on either line. Stock upstream 0.5.2 and newer are not supported.
 
+The **ZGW companion app** (showcase, compendium and Complete Map) has been updated with extra map
+features: its Live tab can follow the player from the port's **Link coordinates** overlay (General tab) as well as
+the curved minimap ring, prefers the overlay in Auto mode, and switches the map between Sky, Surface and Depths as
+the player changes layer. The app is a separate download and is not included in this repository;
+[`tools/compendium-patcher`](tools/compendium-patcher/README.md) rebuilds its portable exe from an older one.
+
 **It does not take over your other mods.** ZGW installs as an ordinary `mods\ZGW` folder and the port loads it beside
 everything else: content-only mods (RomFS/TKMM merges, ExeFS patches, HD texture packs, Atmosphère cheats) are untouched
 by it, and each code plugin is judged on its own — one that is refused, crashes or hangs stays off with its reason while
 the other plugins are built in ([docs/mods.md](docs/mods.md#code-plugins-exefs-subsdk)). Keep your other TKMM mods ticked
 when you merge: the converter only leaves out the Switch-only plugins from ZGW's own export (UltraCam, WiiXLaunch),
 because the port cannot run those and has its own resolution, frame-rate and upscaling options instead.
+
+### ZGW tools
+
+Both helpers are also published as zips on the
+[latest release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest):
+
+| Tool | Source | Download |
+|---|---|---|
+| ZGW converter | [`tools/zgw`](tools/zgw/README.md) | [ZGW-Converter.zip][converter-zip] |
+| Compendium Patcher | [`tools/compendium-patcher`](tools/compendium-patcher/README.md) | [ZGW-Compendium-Patcher.zip][patcher-zip] |
+
+[converter-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip
+[patcher-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Compendium-Patcher.zip
 
 ## Performance
 
@@ -247,12 +263,8 @@ interface in this repository. Every key, including the ones the menu does not sh
 **Ray tracing is in a partially broken state in this fork's 1.3 line.** The 0.5.2 merge rebased the tracer, the 10C work
 (motion vectors and SVGF) stopped mid-way, and the 1.3 tree has not been re-baselined against the tracer. With `hwrt` on
 you may see wrong or missing shadows, light leaking, artefacts, or a device loss in some scenes; the RT debug overlays
-are also mid-change. It is **off by default** and should stay off unless you are testing. The 10B alpha-cutout work from
-1.2 is still in the code, but the current state is not a supported configuration. The RT work is paused; the next step is
-a P0 re-baseline, not a feature.
-
-The 1.2 line's ray tracing (v1.2) is the last supported state: sun shadows and RTAO with the 10B alpha cutout, still
-experimental and off by default. Details and the measured limits: [docs/graphics-suite.md](docs/graphics-suite.md).
+are also mid-change. It is **off by default** and should stay off unless you are testing. The RT work is paused; the next
+step is a P0 re-baseline, not a feature. Details and the measured limits: [docs/graphics-suite.md](docs/graphics-suite.md).
 
 ## Known limitations
 
@@ -302,7 +314,7 @@ To update, run a newer setup on the same folder; saves and settings are kept. An
 - **1.3** (2026-12-04) — the **0.5.2 merge**: upstream 0.5.2 (release-candidate base) plus every fork feature on one
   branch, one setup for 1.2.1/1.4.3. The **1.4.3 native cheats** (the first eight), the **second 1.2.1 cheat tranche**
   (time stop, no fall damage, stealth, and the damage/glider/pickup selectors) and the **selector list** on every
-  multi-value settings row. The RT work is in the partially broken state described above. v1.2 is superseded.
+  multi-value settings row. The RT work is in the partially broken state described above.
 - **1.2** (2026-12-04) — the first native cheats (the eight), the Cheats tab's translated rows, and the RT 10B
   alpha-cutout work; upstream 0.5.1.
 - **1.1** (2026-12-03) — adaptive VSync, `refresh_cap`, the guarded texture heap, the present-mode enumeration fix;

@@ -1,0 +1,75 @@
+# Compendium Patcher for ZGW
+
+Rebuild the **ZGW desktop companion app** (the showcase, compendium and Complete Map) from an
+older portable exe. The old exe supplies the Electron runtime; the current `app.asar` is packed
+into a new portable exe.
+
+This is a helper for the companion app, not for TotK Recomp itself. The ZGW mod converter lives
+next door in [`../zgw`](../zgw/README.md).
+
+## What it does
+
+1. Unpacks the old portable exe (NSIS → `app-64.7z`).
+2. Keeps its Electron runtime and removes the old `resources\app.asar`.
+3. Reads the version and icon from the new `app.asar`.
+4. Packs the new `app.asar` with electron-builder into a fresh portable exe named after the old
+   exe plus `-plus-map-features`.
+5. Verifies the packaged `app.asar` hash against the input.
+
+The result is a complete new portable exe, not a delta patch. The app payload comes from
+`app.asar`; the old exe is only the runtime and packaging base.
+
+## Requirements
+
+- Windows PowerShell 5.1 or later.
+- [7-Zip](https://www.7-zip.org/) (`7z.exe`) installed or on `PATH`.
+- Node.js with electron-builder installed. Pass its folder with `-BuildTools`, or have
+  `electron-builder.cmd` on `PATH`. For the companion app build tree, that is the
+  `zgw-complete-map\build-tools` folder.
+- The current companion app's `app.asar`.
+
+## Usage
+
+```powershell
+.\Compendium-Patcher.ps1 `
+  -OldExe "C:\path\Zelda-Gone-Wild-1.0.7-portable-x64.exe" `
+  -AppAsar "C:\path\zgw-complete-map\dist-out\win-unpacked\resources\app.asar" `
+  -BuildTools "C:\path\zgw-complete-map\build-tools" `
+  -OutDir ".\out"
+```
+
+Or through the command wrapper:
+
+```bat
+Compendium-Patcher.cmd -OldExe "C:\path\old.exe" -AppAsar "C:\path\app.asar" -BuildTools "C:\path\build-tools"
+```
+
+The output keeps the old exe's base name and appends the suffix, so a
+`Zelda-Gone-Wild-1.0.7-portable-x64.exe` input becomes
+`Zelda-Gone-Wild-1.0.7-plus-map-features-portable-x64.exe`. It defaults to `out\` next to this script.
+
+## Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-OldExe` | required | Older ZGW portable exe |
+| `-AppAsar` | required | Current companion `app.asar` |
+| `-OutDir` | `out\` | Where the finished portable exe goes |
+| `-WorkDir` | `%TEMP%\zgw-compendium-patcher` | Scratch location |
+| `-BuildTools` | search `PATH` | Folder with `node_modules\.bin\electron-builder.cmd` |
+| `-ProductName` | `Zelda Gone Wild - Complete Map` | Product name in the new exe |
+| `-AppId` | `com.zgw.completemap` | Windows application id |
+| `-NameSuffix` | `-plus-map-features` | Added to the old exe's base name for the output file |
+| `-Icon` | `dist\favicon.ico` in `app.asar` | Icon for the new exe |
+| `-ElectronVersion` | `44.11.5` | Electron version of the old runtime |
+| `-KeepWork` | off | Keep the extracted runtime and generated config |
+
+## Notes
+
+- The old exe must be an electron-builder portable build that contains `app-64.7z`.
+- Use an `app.asar` built for the same Electron line as the old runtime. The 1.0.7 and 1.0.11
+  portables both use Electron 44.11.5.
+- If the runtime is older than the app, the patcher warns only when the packed `app.asar`
+  differs; check the app after changing Electron versions.
+- No game data is read or written by this tool. The finished exe contains the companion app
+  only.

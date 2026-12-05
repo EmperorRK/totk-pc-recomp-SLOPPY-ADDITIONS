@@ -1,0 +1,55 @@
+name: Release tools
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the tool zips to
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || 'main' }}
+
+      - name: Build tool zips
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          test -n "$TAG"
+          mkdir -p dist
+          git archive --format=zip --prefix=zgw/ -o dist/ZGW-Converter.zip HEAD:tools/zgw
+          git archive --format=zip --prefix=compendium-patcher/ -o dist/ZGW-Compendium-Patcher.zip HEAD:tools/compendium-patcher
+          python3 - <<'PY'
+          import os
+          import zipfile
+
+          tag = os.environ["TAG"]
+          for path, prefix in [
+              ("dist/ZGW-Converter.zip", "zgw"),
+              ("dist/ZGW-Compendium-Patcher.zip", "compendium-patcher"),
+          ]:
+              with zipfile.ZipFile(path, "a") as archive:
+                  archive.writestr(f"{prefix}/VERSION", tag + "\n")
+          PY
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || inputs.tag }}
+          files: |
+            dist/ZGW-Converter.zip
+            dist/ZGW-Compendium-Patcher.zip
+          fail_on_unmatched_files: true
+          overwrite_files: true
