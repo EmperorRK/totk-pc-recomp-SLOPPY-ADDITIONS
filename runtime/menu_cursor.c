@@ -45,8 +45,9 @@
 #include "platform/platform.h"
 
 #define SCREEN_MGR_V143 0x3acf960ull   // eui::ScreenMgr::sInstance
+#define SCREEN_MGR_V121 0x471ae40ull   // ... in 1.2.1 (createInstance main+0x11c3044, constructor main+0x11c30c0)
 #define MAIN_SIZE_V143 0x3adf000ull    // main's image (code, data, bss) in 1.4.3
-#define MAIN_SIZE_V121 0x4c00000ull    // ... and in 1.2.1 (larger; the screen manager is found by scan there)
+#define MAIN_SIZE_V121 0x472b000ull    // ... and in 1.2.1
 
 // eui::ScreenMgr, BoxCursorMgr, BoxCursorControl
 enum { SM_BOX_MGR = 0x3f8, BM_CONTROLS = 0x28, CTL_ACTIVE = 0x58, CTL_RESERVED = 0x60 };
@@ -151,45 +152,14 @@ static int pane_hit(uint64_t pane, const Pt *p) {
 typedef struct { uint64_t control, node, screen; } Focus;
 static void main_range(void);
 static void layout_name(uint64_t scr, char *out, size_t n);
+// eui::ScreenMgr::sInstance. 1.2.1's slot is read off its createInstance, found by matching 1.4.3's constructor
+// (main+0xc61450, the same stores: the BoxMgr at +0x3f8, the 0x450-byte object). 1.1.0's is not measured: no manager.
 static uint64_t screen_mgr(void) {
-    if (RT_V143) {
-        uint64_t slot = MOD_MAIN_BASE + SCREEN_MGR_V143, sm = rd64(slot);
-        return game_object(sm, SM_BOX_MGR + 8) ? sm : 0;
-    }
-    // Other builds: the sInstance slot is not measured, so the first ScreenMgr in main's data is taken once. Its BoxMgr
-    // pointer at +0x3f8 (or none) tells its object from the rest of the data.
+    uint64_t off = RT_V143 ? SCREEN_MGR_V143 : rt_game_version == 121 ? SCREEN_MGR_V121 : 0;
+    if (!off) return 0;
     main_range();
-    static uint64_t found;
-    static int scanned;
-    if (scanned) return found;
-    scanned = 1;
-    for (uint64_t a = MOD_MAIN_BASE; a + 8 <= main_hi; a += 8) {
-        uint64_t sm = rd64(a);
-        if (!game_object(sm, SM_BOX_MGR + 8)) continue;
-        uint64_t bm = rd64(sm + SM_BOX_MGR);
-        if (bm && !ok_at(bm, BM_CONTROLS + 16)) continue;
-        // A real ScreenMgr carries a sane screen array; a vtable lookalike in data does not.
-        int32_t n = (int32_t)rd32(sm + 8);
-        uint64_t arr = rd64(sm + 0x10);
-        if (n < 1 || n > 1024 || (arr & 7) || !ok_at(arr, 8ull * (uint64_t)n)) continue;
-        found = sm;
-        break;
-    }
-    const char *d = cfg_get("TOTK_M1_DURABILITY_LOG");
-    if (d && !strcmp(d, "1"))
-        rt_log("m1 scan: main %#llx-%#llx -> sm %#llx n=%d arr=%#llx", (unsigned long long)main_lo,
-               (unsigned long long)main_hi, (unsigned long long)found,
-               found ? (int)rd32(found + 8) : -1,
-               (unsigned long long)(found ? rd64(found + 0x10) : 0));
-    if (d && !strcmp(d, "1") && found)
-        for (int i = 0; i < 32; i++) {
-            uint64_t v = rd64(found + 8ull * i);
-            if (v < main_lo || v >= main_hi) continue;
-            char snm[48];
-            layout_name(v, snm, sizeof snm);
-            rt_log("m1 screen: %#llx name=%.32s", (unsigned long long)v, snm);
-        }
-    return found;
+    uint64_t sm = rd64(MOD_MAIN_BASE + off);
+    return game_object(sm, SM_BOX_MGR + 8) ? sm : 0;
 }
 // The focused node of an open screen, from the draw targets' box cursors (all 0: none, as in gameplay)
 static Focus focus_now(void) {
@@ -651,101 +621,142 @@ int menu_ui_focus_to(uint64_t node) {
     return 0;
 }
 
-// The D-pad quick-select strip's item slots as 0..1 picture coordinates (x, y from the top left), in the strip's node
-// order; 0 when the strip is not open. Each slot is a focusable node whose button's parts pane gives its centre, the
-// same pane the mouse cursor hits (node_at). The strip is the same ShortCut_00 gameplay_screen filters out of menus.
-int menu_cursor_shortcut_panes(float out[][2], int max) {
-    main_range();
-    // The D-pad strip is the screen the game's controls focus, not one of the ScreenMgr's top-level screens.
-    Focus f = focus_now();
-    {
-        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
-        if (dl && !strcmp(dl, "1")) {
-            uint64_t sm2 = screen_mgr();
-            uint64_t bm2 = sm2 ? rd64(sm2 + SM_BOX_MGR) : 0;
-            rt_log("m1 focus: scr=%#llx sm=%#llx bm=%#llx", (unsigned long long)f.screen,
-                   (unsigned long long)sm2, (unsigned long long)bm2);
-        }
-    }
-    if (!f.screen) return 0;
-    char nm[48];
-    layout_name(f.screen, nm, sizeof nm);
-    {
-        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
-        if (dl && !strcmp(dl, "1")) rt_log("m1 focus: scr=%#llx name=%.24s", (unsigned long long)f.screen, nm);
-    }
-    if (strcmp(nm, "ShortCut_00") && strcmp(nm, "ShortCutMainItem_00")) return 0;
-    {
-        uint64_t scr = f.screen;
-        float lw, lh;
-        layout_size(scr, &lw, &lh);
-        static uint64_t node[MAX_NODES], btn[MAX_NODES];
-        int nn = nodes_of(scr, node, btn), k = 0;
-        for (int j = 0; j < nn && k < max; j++) {
-            if (!usable(btn[j])) continue;
-            uint64_t pane = root_pane(btn[j]);
-            if (!pane || !pane_shown(pane)) continue;
-            float cx, cy, hw, hh;
-            pane_box(pane, &cx, &cy, &hw, &hh);
-            out[k][0] = cx / lw + 0.5f;
-            out[k][1] = 0.5f - cy / lh;
-            k++;
-        }
-        return k;
+// ---- The D-pad quick-select strip for the durability numbers (ui/menu.cpp m1_durability_draw), read on the render
+// thread. The strip is ShortCut_00 open among the ScreenMgr's screens (map_open's test); its focused node, when the
+// box cursor has it, is the selected slot.
+static int m1_log_on(void) {
+    const char *d = cfg_get("TOTK_M1_DURABILITY_LOG");
+    return d && !strcmp(d, "1");
+}
+// The open screen with that layout among the ScreenMgr's screens, 0: none
+static uint64_t open_screen(uint64_t sm, const char *layout) {
+    int32_t n = (int32_t)rd32(sm + SM_COUNT);
+    uint64_t arr = rd64(sm + SM_SCREENS);
+    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
+    for (int32_t i = 0; i < n; i++) {
+        uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+        if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+        char nm[48];
+        layout_name(scr, nm, sizeof nm);
+        if (!strcmp(nm, layout)) return scr;
     }
     return 0;
 }
+// m1 measurement (TOTK_M1_DURABILITY_LOG=1): the pane tree under a strip pane, names, shown and centres
+static void m1_pane_dump(uint64_t pane, int depth, float lw, float lh, int *budget) {
+    if (!ok_at(pane, PANE_NAME + PANE_NAME_MAX) || depth > 5 || *budget <= 0) return;
+    char nm[PANE_NAME_MAX + 1];
+    memcpy(nm, (const void *)(uintptr_t)(pane + PANE_NAME), PANE_NAME_MAX);
+    nm[PANE_NAME_MAX] = 0;
+    for (char *q = nm; *q; q++) if (*q < 0x20 || *q > 0x7e) { *q = 0; break; }
+    float cx, cy, hw, hh;
+    pane_box(pane, &cx, &cy, &hw, &hh);
+    (*budget)--;
+    rt_log("m1 pane: %*s%s shown=%d x=%.3f y=%.3f w=%.3f h=%.3f vt=%#llx", depth * 2, "", nm, pane_shown(pane),
+           cx / lw + 0.5f, 0.5f - cy / lh, 2 * hw / lw, 2 * hh / lh, (unsigned long long)(rd64(pane) - MOD_MAIN_BASE));
+    uint64_t head = pane + PANE_CHILDREN;
+    int n = 0;
+    for (uint64_t link = rd64(head); link != head && n < 64; link = rd64(link), n++) {
+        if (!ok_at(link, 16)) return;
+        uint64_t child = link - PANE_LINK;
+        if (!ok_at(child, PANE_NAME + PANE_NAME_MAX) || rd64(child + PANE_PARENT) != pane) return;
+        m1_pane_dump(child, depth + 1, lw, lh, budget);
+    }
+}
+// m1 measurement: the manager, the open screens, the box cursors' focus and the strip's nodes, logged when they change
+static void m1_census(uint64_t sm, uint64_t strip, const Focus *f) {
+    if (!m1_log_on()) return;
+    static int lines;
+    if (lines >= 400) return;
+    char list[1024] = "";
+    size_t len = 0;
+    uint64_t h = 1469598103934665603ull;
+    int32_t n = sm ? (int32_t)rd32(sm + SM_COUNT) : -1;
+    uint64_t arr = sm ? rd64(sm + SM_SCREENS) : 0;
+    if (n > 0 && n <= 1024 && ok_at(arr, 8ull * (uint64_t)n))
+        for (int32_t i = 0; i < n; i++) {
+            uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
+            if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
+            char nm[48];
+            layout_name(scr, nm, sizeof nm);
+            for (const char *c = nm; *c; c++) h = (h ^ (uint8_t)*c) * 1099511628211ull;
+            if (len < sizeof list - 64) len += (size_t)snprintf(list + len, sizeof list - len, "%s%s", len ? " " : "", nm);
+        }
+    h = (h ^ f->node) * 1099511628211ull;
+    h = (h ^ strip) * 1099511628211ull;
+    static uint64_t last;
+    if (h == last) return;
+    last = h, lines++;
+    uint64_t bm = sm ? rd64(sm + SM_BOX_MGR) : 0;
+    char fnm[48] = "";
+    if (f->screen) layout_name(f->screen, fnm, sizeof fnm);
+    rt_log("m1 census: sm=%#llx n=%d bm=%#llx ctl0=%#llx ctl1=%#llx focus=%#llx/%#llx (%s) strip=%#llx open: %s",
+           (unsigned long long)sm, (int)n, (unsigned long long)bm,
+           (unsigned long long)(ok_at(bm, BM_CONTROLS + 16) ? rd64(bm + BM_CONTROLS) : 0),
+           (unsigned long long)(ok_at(bm, BM_CONTROLS + 16) ? rd64(bm + BM_CONTROLS + 8) : 0),
+           (unsigned long long)f->node, (unsigned long long)f->screen, fnm, (unsigned long long)strip, list);
+    if (!strip) return;
+    float lw, lh;
+    layout_size(strip, &lw, &lh);
+    static uint64_t node[MAX_NODES], btn[MAX_NODES];
+    int nn = nodes_of(strip, node, btn);
+    rt_log("m1 census: strip layout %gx%g, %d nodes, state=%d", lw, lh, nn, rd8(strip + SCR_STATE));
+    for (int j = 0; j < nn && j < 40; j++) {
+        uint64_t pane = root_pane(btn[j]);
+        char parts[48], pn[PANE_NAME_MAX + 1] = "";
+        layout_name(btn[j] - SCR_LAYOUT + BTN_LAYOUT, parts, sizeof parts);
+        if (ok_at(pane, PANE_NAME + PANE_NAME_MAX)) memcpy(pn, (const void *)(uintptr_t)(pane + PANE_NAME), PANE_NAME_MAX);
+        float cx = 0, cy = 0, hw = 0, hh = 0;
+        if (pane) pane_box(pane, &cx, &cy, &hw, &hh);
+        rt_log("m1 node %d: %#llx usable=%d shown=%d parts=%.24s pane=%.24s x=%.3f y=%.3f%s", j,
+               (unsigned long long)node[j], usable(btn[j]), pane ? pane_shown(pane) : 0, parts, pn, cx / lw + 0.5f,
+               0.5f - cy / lh, node[j] == f->node ? " FOCUS" : "");
+    }
+    static uint64_t dumped;
+    if (dumped == strip) return;
+    dumped = strip;
+    uint64_t lyt = rd64(strip + SCR_LAYOUT), root = ok_at(lyt, LYT_ROOT + 8) ? rd64(lyt + LYT_ROOT) : 0;
+    int budget = 300;
+    m1_pane_dump(root, 0, lw, lh, &budget);
+}
 
-// The D-pad strip's selected slot and its name pane, as 0..1 picture coordinates. The selected slot is the strip's first
-// shown, usable node (the slot the game's name line describes); the name pane is the layout's item-name pane, whose
-// lower edge the overlay draws the remaining uses under.
+// The D-pad strip's selected slot and its name pane, as 0..1 picture coordinates. The selected slot is the strip's
+// focused node (its index in the strip's node list), else its first shown, usable node; the name pane is the layout's
+// item-name pane, whose lower edge the overlay draws the remaining uses under.
 int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     main_range();
-    // The D-pad strip is the screen the game's controls focus, not one of the ScreenMgr's top-level screens.
+    uint64_t sm = screen_mgr();
     Focus f = focus_now();
-    {
-        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
-        if (dl && !strcmp(dl, "1")) {
-            uint64_t sm2 = screen_mgr();
-            uint64_t bm2 = sm2 ? rd64(sm2 + SM_BOX_MGR) : 0;
-            rt_log("m1 focus: scr=%#llx sm=%#llx bm=%#llx", (unsigned long long)f.screen,
-                   (unsigned long long)sm2, (unsigned long long)bm2);
-        }
+    uint64_t scr = sm ? open_screen(sm, "ShortCut_00") : 0;
+    m1_census(sm, scr, &f);
+    if (!scr) return 0;
+    float lw, lh;
+    layout_size(scr, &lw, &lh);
+    static uint64_t node[MAX_NODES], btn[MAX_NODES];
+    int nn = nodes_of(scr, node, btn), first = -1;
+    *sel = -1;
+    for (int j = 0; j < nn; j++) {
+        if (f.node && node[j] == f.node) *sel = j;
+        if (first < 0 && usable(btn[j]) && pane_shown(root_pane(btn[j]))) first = j;
     }
-    if (!f.screen) return 0;
-    char nm[48];
-    layout_name(f.screen, nm, sizeof nm);
-    {
-        const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
-        if (dl && !strcmp(dl, "1")) rt_log("m1 focus: scr=%#llx name=%.24s", (unsigned long long)f.screen, nm);
+    if (*sel < 0) *sel = first < 0 ? 0 : first;
+    uint64_t lyt = rd64(scr + SCR_LAYOUT), root = ok_at(lyt, LYT_ROOT + 8) ? rd64(lyt + LYT_ROOT) : 0;
+    static const char *const names[] = {"N_ItemName_00", "ItemName_00", "N_ItemName", "Name_00", "N_Name_00"};
+    uint64_t np = 0;
+    for (size_t j = 0; root && j < sizeof names / sizeof *names; j++)
+        if ((np = pane_find(root, names[j], 0))) break;
+    float cx = 0, cy = 0, hw = 0, hh = 0;
+    if (np) pane_box(np, &cx, &cy, &hw, &hh);
+    if (m1_log_on()) {
+        static int lines;
+        static uint64_t last;
+        uint64_t key = np ^ ((uint64_t)(uint32_t)*sel << 48);
+        if (key != last && lines < 400)
+            last = key, lines++, rt_log("m1 strip: sel=%d focus=%#llx name=%#llx x=%.3f y=%.3f", *sel,
+                                        (unsigned long long)f.node, (unsigned long long)np, cx / lw + 0.5f,
+                                        0.5f - (cy - hh) / lh);
     }
-    if (strcmp(nm, "ShortCut_00") && strcmp(nm, "ShortCutMainItem_00")) return 0;
-    {
-        uint64_t scr = f.screen;
-        float lw, lh;
-        layout_size(scr, &lw, &lh);
-        static uint64_t node[MAX_NODES], btn[MAX_NODES];
-        int nn = nodes_of(scr, node, btn), k = 0;
-        *sel = 0;
-        for (int j = 0; j < nn; j++) {
-            if (!usable(btn[j])) continue;
-            uint64_t pane = root_pane(btn[j]);
-            if (!pane || !pane_shown(pane)) continue;
-            if (!k) *sel = j;
-            k++;
-        }
-        uint64_t lyt = rd64(scr + SCR_LAYOUT), root = ok_at(lyt, LYT_ROOT + 8) ? rd64(lyt + LYT_ROOT) : 0;
-        static const char *const names[] = {"N_ItemName_00", "ItemName_00", "N_ItemName", "Name_00", "N_Name_00"};
-        uint64_t np = 0;
-        for (size_t j = 0; root && j < sizeof names / sizeof *names; j++)
-            if ((np = pane_find(root, names[j], 0))) break;
-        float cx = 0, cy = 0, hw = 0, hh = 0;
-        if (np) pane_box(np, &cx, &cy, &hw, &hh);
-        if (cfg_get("TOTK_M1_DURABILITY_LOG") && !strcmp(cfg_get("TOTK_M1_DURABILITY_LOG"), "1"))
-            rt_log("m1 strip: sel=%d name=%#llx x=%.3f y=%.3f", *sel, (unsigned long long)np, cx / lw + 0.5f, 0.5f - cy / lh);
-        *name_x = cx / lw + 0.5f;
-        *name_y = 0.5f - cy / lh;
-        return 1;
-    }
-    return 0;
+    *name_x = cx / lw + 0.5f;
+    *name_y = 0.5f - (cy - hh) / lh;   // the name pane's lower edge
+    return 1;
 }

@@ -2828,9 +2828,13 @@ static void toast_draw(const MenuTarget *t, float scale) {
 extern "C" int m1_durability_count(int index, uint32_t *count);
 extern "C" int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y);
 
-static void m1_durability_draw(const MenuTarget *t, float scale) {
+static bool m1_durability_live(void) {
     const char *on = cfg_get("TOTK_DURABILITY_NUMBERS");   // raw read: draws only when set to 1 (a test run)
-    if (!on || strcmp(on, "1")) return;
+    return on && !strcmp(on, "1");
+}
+
+static void m1_durability_draw(const MenuTarget *t, float scale) {
+    if (!m1_durability_live()) return;
     int sel = 0;
     float nx, ny;
     if (!menu_cursor_shortcut_selected(&sel, &nx, &ny)) return;
@@ -2845,7 +2849,7 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
     ImFont *font = ImGui::GetFont();
     float size = ImGui::GetFontSize(), pad = 4 * scale;
     ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
-    float x = nx * t->width, y = ny * t->height + 26 * scale;   // below the name line
+    float x = nx * t->width, y = ny * t->height + 4 * scale;   // just under the name pane's lower edge
     ImVec2 p(x - sz.x / 2 - pad, y);
     dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 175), 3 * scale);
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
@@ -2898,7 +2902,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             g_tab_request = 0;
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !toast_live() && !coords_live()) {
+        } else if (!g_perf_mode && !toast_live() && !coords_live() && !m1_durability_live()) {
             return 0;
         }
     }
