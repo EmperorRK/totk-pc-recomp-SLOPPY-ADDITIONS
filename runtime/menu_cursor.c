@@ -174,8 +174,8 @@ static uint64_t screen_mgr(void) {
     if (d && !strcmp(d, "1"))
         rt_log("m1 scan: main %#llx-%#llx -> sm %#llx n=%d arr=%#llx", (unsigned long long)main_lo,
                (unsigned long long)main_hi, (unsigned long long)found,
-               found ? (int)rd32(found + SM_COUNT) : -1,
-               (unsigned long long)(found ? rd64(found + SM_SCREENS) : 0));
+               found ? (int)rd32(found + 8) : -1,
+               (unsigned long long)(found ? rd64(found + 0x10) : 0));
     return found;
 }
 // The focused node of an open screen, from the draw targets' box cursors (all 0: none, as in gameplay)
