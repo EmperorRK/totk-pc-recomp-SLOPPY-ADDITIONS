@@ -743,14 +743,23 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     static uint64_t node[MAX_NODES], btn[MAX_NODES];
     // The strip's own focus: the active control's node, not the screen focus chain (which reports 0 on 1.2.1).
     uint64_t foc_node = f.control ? rd64(f.control + CTL_ACTIVE) : 0;
-    int nn = nodes_of(scr, node, btn), first = -1;
+    // The strip is a carousel: the visible slots are `Pa_SlideItem_00` panes whose x grows with the slide, and the
+    // game keeps the selected item at the layout's centre (x ~ 0.5). Pick the shown slot whose pane is closest to
+    // the centre, so the tag follows the selection as the strip scrolls.
+    int nn = nodes_of(scr, node, btn), best = -1;
+    float bestd = 1e9f;
     *sel = -1;
     for (int j = 0; j < nn; j++) {
         if (foc_node && node[j] == foc_node) *sel = j;
         if (f.node && node[j] == f.node) *sel = j;
-        if (first < 0 && usable(btn[j]) && pane_shown(root_pane(btn[j]))) first = j;
+        uint64_t rp = btn[j] ? root_pane(btn[j]) : 0;
+        if (!rp || !pane_shown(rp)) continue;
+        float pcx = 0, pcy = 0, phw = 0, phh = 0;
+        pane_box(rp, &pcx, &pcy, &phw, &phh);
+        float d = fabsf(pcx / lw - 0.5f);
+        if (d < bestd) bestd = d, best = j;
     }
-    if (*sel < 0) *sel = first < 0 ? 0 : first;
+    if (*sel < 0) *sel = best < 0 ? 0 : best;
     uint64_t lyt = rd64(scr + SCR_LAYOUT), root = ok_at(lyt, LYT_ROOT + 8) ? rd64(lyt + LYT_ROOT) : 0;
     static const char *const names[] = {"N_ItemName_00", "ItemName_00", "N_ItemName", "Name_00", "N_Name_00"};
     uint64_t np = 0;
