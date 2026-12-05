@@ -46,8 +46,9 @@ suite and hardware ray tracing — expect visual bugs, and read the [known issue
 before turning anything on. **On by default:** the port's own fixes and the Quality-of-life rows; the graphics suite,
 ray tracing and every cheat are off.
 
-The game updates **1.1.0**, **1.2.1** and **1.4.3** are supported; 1.2.1 is the most played and the most tested, and
-1.4.3 has had the full build-path and native-cheat run since the merge.
+The fork is tested on game updates **1.2.1** and **1.4.3**: 1.2.1 is the most played and most tested, and 1.4.3
+has had the full build-path and native-cheat run since the merge. **1.1.0** is not tested; it probably works because
+the fork follows the upstream port, but it is not a tested configuration.
 
 ZGW works on both supported game updates: **1.2.1** (103 hooks, played) and **1.4.3**
 (142 hooks, 37,191 files mounted, booted on the v1.3 install).
@@ -73,7 +74,7 @@ top, and the features that change a frame are opt-in.
 | **Setup** | the base installer | the custom setup: one archive for both game updates, stamped `<base>-custom+<sha>` |
 | **Mods** | RomFS/ExeFS mods and HD textures | the same, **plus** the ZGW converter and the port patch it needs |
 | **Ray tracing** | none | experimental, off by default, **partially broken in 1.3** (see [Ray tracing](#ray-tracing)) |
-| **Game updates** | 1.1.0, 1.2.1, 1.4.3 | the same; the 1.4.3 build path and the first eight native cheats were tested for v1.3 |
+| **Game updates** | 1.1.0, 1.2.1, 1.4.3 | 1.2.1 and 1.4.3 tested; 1.1.0 probably works but is untested |
 
 **What the fork changes in the upstream's behaviour**, rather than only adding to it:
 
