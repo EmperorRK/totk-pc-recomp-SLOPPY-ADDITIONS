@@ -5,8 +5,9 @@ x86-64 application for Windows and Linux ([docs/architecture.md](docs/architectu
 keeps that emulation and puts a custom graphics suite, a rebuilt menu, native cheats and a set of performance and
 quality-of-life changes on top of it.
 
-**Newest release: [v1.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3)** — the 0.5.2
-line, one setup for game **1.2.1 and 1.4.3**, with the 1.4.3 native cheats and the second 1.2.1 cheat tranche.
+**Newest release: [v1.3.1](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.1)** — the 0.5.2
+line, one setup for game **1.2.1 and 1.4.3**, with the 1.4.3 native cheats, the second 1.2.1 cheat tranche, and (new
+in 1.3.1) the Link coordinates overlay, a texture LOD bias row and the selector list in the right pane.
 
 **The graphics additions and all cheats are off by default.** The port's fixes and the Quality-of-life switches are the
 exception: they start on, because they only change the game in ways players ask for.
@@ -23,7 +24,7 @@ is unaffected. The fork's additions are described in [What this fork adds](#what
 
 ## Which build to use
 
-**Take the newest tagged release, [v1.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3).**
+**Take the newest tagged release, [v1.3.1](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.1).**
 It is the **1.3 line**: upstream **0.5.2** plus every fork feature, on one branch (`main`), with one setup that detects
 the game update and installs **1.2.1 or 1.4.3**.
 
@@ -32,7 +33,7 @@ The older [v1.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/re
 
 | Line | Base | Release | Game updates | Status |
 |---|---|---|---|---|
-| **1.3** | upstream 0.5.2 (the release-candidate base; the final 0.5.2 is not out yet) | **v1.3** | 1.2.1, 1.4.3 | current |
+| **1.3** | upstream 0.5.2 (the release-candidate base; the final 0.5.2 is not out yet) | **v1.3.1** (v1.3) | 1.2.1, 1.4.3 | current |
 | **1.2** | upstream 0.5.1 | v1.2 (v1.1, v1.0) | 1.2.1, 1.4.3 | superseded |
 
 The repository publishes **one branch, `main`**, which is the 1.3 line. The releases are tags on it. The ray-tracing work
@@ -141,8 +142,8 @@ card instead of trusting the table.
 and a paragraph explaining the focused row in the right-hand pane. The right pane is the documentation: most rows have
 three or four sentences there, so focusing a row is usually faster than looking it up.
 
-More than two values on a row is a **selector**: `A`/Enter or a click opens the full list, the D-pad or arrow keys move,
-`A` picks; left and right on the row itself still step. Two-value rows keep the plain flip. Every row, tab by tab and in
+More than two values on a row is a **selector**: `A`/Enter or a click opens the full list in the right-hand pane, the
+D-pad or arrow keys move, `A` picks; left and right on the row itself still step. Two-value rows keep the plain flip. Every row, tab by tab and in
 order, with the ini key it writes, is in **[docs/settings-menu.md](docs/settings-menu.md)**, generated from the source.
 
 ### Native cheats
@@ -174,8 +175,8 @@ switch are hidden ([docs/cheats-native.md](docs/cheats-native.md)).
 ### The setup and the fork's maintenance
 
 `tools/make_custom_setup.py` assembles a self-contained install from a stock release, the fork's runtime and one game
-version's generated code; `tools/make_release.py` builds the upstream release layout. The v1.3 setup is one archive for
-both game updates, stamped `1.3-custom+227a804`, and the installer detects the update from the player's files.
+version's generated code; `tools/make_release.py` builds the upstream release layout. The v1.3.1 setup is one archive
+for both game updates, stamped `1.3.1-custom+<commit>`, and the installer detects the update from the player's files.
 
 ## What is where
 
@@ -280,8 +281,8 @@ Requirements: Windows 10 or later, an x86-64 CPU with SSE4.2 (AVX2/FMA machines 
 free during setup (20 GiB after). The release assets are Windows; the port also builds on Linux from source
 ([docs/building.md](docs/building.md)).
 
-1. Download **[SLOPPY-ADDITIONS-1.3-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3/SLOPPY-ADDITIONS-1.3-windows.zip)**
-   from the [v1.3 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3) and unpack it.
+1. Download **[SLOPPY-ADDITIONS-1.3.1-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3.1/SLOPPY-ADDITIONS-1.3.1-windows.zip)**
+   from the [v1.3.1 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.1) and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*.
 3. Pick your game files (**1.2.1 or 1.4.3** — the same setup detects which), the language and an install folder, and
    press *Start*. The setup builds the game once. With an NVIDIA RTX GPU it also downloads NVIDIA DLSS, unless you untick
@@ -294,6 +295,10 @@ To update, run a newer setup on the same folder; saves and settings are kept. An
 
 ## Version history
 
+- **1.3.1** (2026-12-05) — quick wins on the 1.3 base: the **Link coordinates** overlay (General tab, off by
+  default), a **texture LOD bias** selector (Advanced → Render fixes, nine steps from -1 to +1, clamped to the GPU's
+  limit, 0 by default), a toast when a non-16:9 output falls back to 16:9 with bars for want of its HUD layout, and
+  the selector list now opens in the right-hand pane. The RT known issue is unchanged.
 - **1.3** (2026-12-04) — the **0.5.2 merge**: upstream 0.5.2 (release-candidate base) plus every fork feature on one
   branch, one setup for 1.2.1/1.4.3. The **1.4.3 native cheats** (the first eight), the **second 1.2.1 cheat tranche**
   (time stop, no fall damage, stealth, and the damage/glider/pickup selectors) and the **selector list** on every
@@ -306,7 +311,7 @@ To update, run a newer setup on the same folder; saves and settings are kept. An
   menu; upstream 0.5.1.
 
 The upstream bases are [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2
-release-candidate line (v1.3).
+release-candidate line (v1.3, v1.3.1).
 
 ## Credits
 
