@@ -12,7 +12,8 @@ next door in [`../zgw`](../zgw/README.md).
 1. Unpacks the old portable exe (NSIS → `app-64.7z`).
 2. Keeps its Electron runtime and removes the old `resources\app.asar`.
 3. Reads the version and icon from the new `app.asar`.
-4. Packs the new `app.asar` with electron-builder into a fresh portable exe.
+4. Packs the new `app.asar` with electron-builder into a fresh portable exe named after the old
+   exe plus `-plus-map-features`.
 5. Verifies the packaged `app.asar` hash against the input.
 
 The result is a complete new portable exe, not a delta patch. The app payload comes from
@@ -43,8 +44,9 @@ Or through the command wrapper:
 Compendium-Patcher.cmd -OldExe "C:\path\old.exe" -AppAsar "C:\path\app.asar" -BuildTools "C:\path\build-tools"
 ```
 
-The output is named `Zelda-Gone-Wild-Complete-Map-<version>-portable-x64.exe` and defaults to
-`out\` next to this script.
+The output keeps the old exe's base name and appends the suffix, so a
+`Zelda-Gone-Wild-1.0.7-portable-x64.exe` input becomes
+`Zelda-Gone-Wild-1.0.7-plus-map-features-portable-x64.exe`. It defaults to `out\` next to this script.
 
 ## Options
 
@@ -57,6 +59,7 @@ The output is named `Zelda-Gone-Wild-Complete-Map-<version>-portable-x64.exe` an
 | `-BuildTools` | search `PATH` | Folder with `node_modules\.bin\electron-builder.cmd` |
 | `-ProductName` | `Zelda Gone Wild - Complete Map` | Product name in the new exe |
 | `-AppId` | `com.zgw.completemap` | Windows application id |
+| `-NameSuffix` | `-plus-map-features` | Added to the old exe's base name for the output file |
 | `-Icon` | `dist\favicon.ico` in `app.asar` | Icon for the new exe |
 | `-ElectronVersion` | `44.11.5` | Electron version of the old runtime |
 | `-KeepWork` | off | Keep the extracted runtime and generated config |

@@ -31,6 +31,10 @@
 .PARAMETER AppId
   Windows application id written into the new exe.
 
+.PARAMETER NameSuffix
+  Text appended to the old exe's base name for the finished file.
+  Defaults to -plus-map-features.
+
 .PARAMETER Icon
   .ico for the new exe. Defaults to dist\favicon.ico read from AppAsar.
 
@@ -59,6 +63,7 @@ param(
     [string] $BuildTools,
     [string] $ProductName = "Zelda Gone Wild - Complete Map",
     [string] $AppId = "com.zgw.completemap",
+    [string] $NameSuffix = "-plus-map-features",
     [string] $Icon,
     [string] $ElectronVersion = "44.11.5",
     [switch] $KeepWork
@@ -144,6 +149,19 @@ if ($Icon) {
     $Icon = (Resolve-Path -LiteralPath $Icon).Path
 }
 
+if (-not $NameSuffix) { throw "-NameSuffix cannot be empty." }
+if (-not $NameSuffix.StartsWith("-")) { $NameSuffix = "-$NameSuffix" }
+$oldBaseName = [IO.Path]::GetFileNameWithoutExtension($OldExe)
+if ($oldBaseName -match "(?i)-portable-x64$") {
+    $artifactName = ($oldBaseName -replace "(?i)-portable-x64$", "") + $NameSuffix + "-portable-x64.exe"
+}
+else {
+    $artifactName = $oldBaseName + $NameSuffix + ".exe"
+}
+if ([string]::Equals($artifactName, [IO.Path]::GetFileName($OldExe), [StringComparison]::OrdinalIgnoreCase)) {
+    throw "The output name would be the same as the input exe. Choose a different -NameSuffix."
+}
+
 $sevenZip = Find-SevenZip
 $builder = Find-ElectronBuilder -BuildTools $BuildTools
 
@@ -222,7 +240,7 @@ try {
         asar = $true
         win = $win
         portable = @{
-            artifactName = 'Zelda-Gone-Wild-Complete-Map-${version}-portable-x64.exe'
+            artifactName = $artifactName
         }
         productName = $ProductName
         copyright = "Copyright © 2026 ZGW"
@@ -264,6 +282,7 @@ try {
     Write-Host "Built $destination" -ForegroundColor Green
     [pscustomobject]@{
         File = $destination
+        Name = $artifactName
         Version = $version
         SizeMB = [math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 2)
         SHA256 = $sha256
