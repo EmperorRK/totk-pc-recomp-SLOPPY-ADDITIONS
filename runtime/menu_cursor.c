@@ -150,6 +150,7 @@ static int pane_hit(uint64_t pane, const Pt *p) {
 // ---- screens and nodes
 typedef struct { uint64_t control, node, screen; } Focus;
 static void main_range(void);
+static void layout_name(uint64_t scr, char *out, size_t n);
 static uint64_t screen_mgr(void) {
     if (RT_V143) {
         uint64_t slot = MOD_MAIN_BASE + SCREEN_MGR_V143, sm = rd64(slot);
