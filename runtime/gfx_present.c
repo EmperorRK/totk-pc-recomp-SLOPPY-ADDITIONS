@@ -542,21 +542,6 @@ static void present_mode_created(VkPresentModeKHR got) {
     if ((int)got != logged) {
         logged = (int)got;
         rt_log("gfx: present mode %s (TOTK_VK_PRESENT=%s)", name, e);
-        // Say what the surface actually offers when the requested mode did not turn up, so the fallback is never silent.
-        if (got != want) {
-            char list[160];
-            size_t at = 0;
-            for (uint32_t i = 0; i < n && at + 12 < sizeof list; i++) {
-                const char *s = m[i] == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox"
-                              : m[i] == VK_PRESENT_MODE_IMMEDIATE_KHR ? "immediate"
-                              : m[i] == VK_PRESENT_MODE_FIFO_RELAXED_KHR ? "adaptive"
-                              : m[i] == VK_PRESENT_MODE_FIFO_KHR ? "fifo" : "other";
-                int w = snprintf(list + at, sizeof list - at, "%s%s", at ? " " : "", s);
-                if (w > 0) at += (size_t)w;
-            }
-            rt_log("gfx: %s is not offered by this surface (%u modes: %s)%s", e, (unsigned)total, list,
-                   total > n ? ", list truncated" : "");
-        }
     }
 }
 
