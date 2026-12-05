@@ -647,19 +647,14 @@ int menu_ui_focus_to(uint64_t node) {
 // same pane the mouse cursor hits (node_at). The strip is the same ShortCut_00 gameplay_screen filters out of menus.
 int menu_cursor_shortcut_panes(float out[][2], int max) {
     main_range();
-    uint64_t sm = screen_mgr();
-    if (!sm) return 0;
-    int32_t n = (int32_t)rd32(sm + SM_COUNT);
-    uint64_t arr = rd64(sm + SM_SCREENS);
-    const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
-    if (dl && !strcmp(dl, "1")) rt_log("m1 strip scan: sm %#llx n=%d arr=%#llx", (unsigned long long)sm, n, (unsigned long long)arr);
-    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
-    for (int32_t i = 0; i < n; i++) {
-        uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
-        if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
-        char nm[48];
-        layout_name(scr, nm, sizeof nm);
-        if (strcmp(nm, "ShortCut_00")) continue;
+    // The D-pad strip is the screen the game's controls focus, not one of the ScreenMgr's top-level screens.
+    Focus f = focus_now();
+    if (!f.screen) return 0;
+    char nm[48];
+    layout_name(f.screen, nm, sizeof nm);
+    if (strcmp(nm, "ShortCut_00") && strcmp(nm, "ShortCutMainItem_00")) return 0;
+    {
+        uint64_t scr = f.screen;
         float lw, lh;
         layout_size(scr, &lw, &lh);
         static uint64_t node[MAX_NODES], btn[MAX_NODES];
@@ -684,19 +679,14 @@ int menu_cursor_shortcut_panes(float out[][2], int max) {
 // lower edge the overlay draws the remaining uses under.
 int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     main_range();
-    uint64_t sm = screen_mgr();
-    if (!sm) return 0;
-    int32_t n = (int32_t)rd32(sm + SM_COUNT);
-    uint64_t arr = rd64(sm + SM_SCREENS);
-    const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
-    if (dl && !strcmp(dl, "1")) rt_log("m1 strip scan: sm %#llx n=%d arr=%#llx", (unsigned long long)sm, n, (unsigned long long)arr);
-    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
-    for (int32_t i = 0; i < n; i++) {
-        uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
-        if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
-        char nm[48];
-        layout_name(scr, nm, sizeof nm);
-        if (strcmp(nm, "ShortCut_00")) continue;
+    // The D-pad strip is the screen the game's controls focus, not one of the ScreenMgr's top-level screens.
+    Focus f = focus_now();
+    if (!f.screen) return 0;
+    char nm[48];
+    layout_name(f.screen, nm, sizeof nm);
+    if (strcmp(nm, "ShortCut_00") && strcmp(nm, "ShortCutMainItem_00")) return 0;
+    {
+        uint64_t scr = f.screen;
         float lw, lh;
         layout_size(scr, &lw, &lh);
         static uint64_t node[MAX_NODES], btn[MAX_NODES];
