@@ -28,14 +28,6 @@ is unaffected. The fork's additions are described in [What this fork adds](#what
 It is the **1.3 line**: upstream **0.5.2** plus every fork feature, on one branch (`main`), with one setup that detects
 the game update and installs **1.2.1 or 1.4.3**.
 
-The older [v1.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.2) is the **1.2 line**
-(upstream 0.5.1). It is superseded by v1.3: same features on the older base, and no 1.4.3 native cheats.
-
-| Line | Base | Release | Game updates | Status |
-|---|---|---|---|---|
-| **1.3** | upstream 0.5.2 (the release-candidate base; the final 0.5.2 is not out yet) | **v1.3.1** (v1.3) | 1.2.1, 1.4.3 | current |
-| **1.2** | upstream 0.5.1 | v1.2 (v1.1, v1.0) | 1.2.1, 1.4.3 | superseded |
-
 The repository publishes **one branch, `main`**, which is the 1.3 line. The releases are tags on it. The ray-tracing work
 is not in a release: it is paused on an unpublished work branch (see [Ray tracing](#ray-tracing)).
 
@@ -49,12 +41,8 @@ ray tracing and every cheat are off.
 The game updates **1.1.0**, **1.2.1** and **1.4.3** are supported; 1.2.1 is the most played and the most tested, and
 1.4.3 has had the full build-path and native-cheat run since the merge.
 
-**ZGW, per line and game update:**
-
-| | Game 1.2.1 | Game 1.4.3 |
-|---|---|---|
-| **1.3 line** (`main`, v1.3) | **works** — 103 hooks, played | **works** — 142 hooks, 37,191 files mounted, booted on the v1.3 install |
-| **1.2 line** (v1.2) | **works** — 103 hooks, played | **works** — 142 hooks, booted and mounted its 37,191 files in a test install |
+ZGW works on both supported game updates: **1.2.1** (103 hooks, played) and **1.4.3**
+(142 hooks, 37,191 files mounted, booted on the v1.3 install).
 
 ZGW also needs the patch this repo ships for the port's two build files; `tools/zgw` applies it. Details in
 [ZGW](#zgw) and [docs/zgw.md](docs/zgw.md#which-builds-work).
@@ -266,12 +254,8 @@ interface in this repository. Every key, including the ones the menu does not sh
 **Ray tracing is in a partially broken state in this fork's 1.3 line.** The 0.5.2 merge rebased the tracer, the 10C work
 (motion vectors and SVGF) stopped mid-way, and the 1.3 tree has not been re-baselined against the tracer. With `hwrt` on
 you may see wrong or missing shadows, light leaking, artefacts, or a device loss in some scenes; the RT debug overlays
-are also mid-change. It is **off by default** and should stay off unless you are testing. The 10B alpha-cutout work from
-1.2 is still in the code, but the current state is not a supported configuration. The RT work is paused; the next step is
-a P0 re-baseline, not a feature.
-
-The 1.2 line's ray tracing (v1.2) is the last supported state: sun shadows and RTAO with the 10B alpha cutout, still
-experimental and off by default. Details and the measured limits: [docs/graphics-suite.md](docs/graphics-suite.md).
+are also mid-change. It is **off by default** and should stay off unless you are testing. The RT work is paused; the next
+step is a P0 re-baseline, not a feature. Details and the measured limits: [docs/graphics-suite.md](docs/graphics-suite.md).
 
 ## Known limitations
 
@@ -321,7 +305,7 @@ To update, run a newer setup on the same folder; saves and settings are kept. An
 - **1.3** (2026-12-04) — the **0.5.2 merge**: upstream 0.5.2 (release-candidate base) plus every fork feature on one
   branch, one setup for 1.2.1/1.4.3. The **1.4.3 native cheats** (the first eight), the **second 1.2.1 cheat tranche**
   (time stop, no fall damage, stealth, and the damage/glider/pickup selectors) and the **selector list** on every
-  multi-value settings row. The RT work is in the partially broken state described above. v1.2 is superseded.
+  multi-value settings row. The RT work is in the partially broken state described above.
 - **1.2** (2026-12-04) — the first native cheats (the eight), the Cheats tab's translated rows, and the RT 10B
   alpha-cutout work; upstream 0.5.1.
 - **1.1** (2026-12-03) — adaptive VSync, `refresh_cap`, the guarded texture heap, the present-mode enumeration fix;
