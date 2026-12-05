@@ -63,8 +63,8 @@ static const char *const known[] = {
     "BARRIER_MERGE",
     "BIND_A",
     "BIND_B",
-    "BIND_DIRTY",
     "BIND_DOWN",
+    "BIND_FAST",
     "BIND_INC",
     "BIND_L",
     "BIND_LCLICK",
@@ -198,6 +198,8 @@ static const char *const known[] = {
     "DOF_NEAR_BLUR",
     "DOWNSCALER",
     "DRAWCUT",
+    "DRAWPLAN_CHECK",
+    "DRAW_MEMO",
     "DUMP",
     "DUMP_BUF",
     "DUMP_DIR",
@@ -292,17 +294,14 @@ static const char *const known[] = {
     "HIGHFPS_FIX",
     "HOST_CHECKPOINT",
     "HUD_WIDTH",
-    "HWRT",
-    "HWRT_DEBUG",
-    "HWRT_GI",
-    "HWRT_SHADOW_DIST",
-    "HWRT_SOFTNESS",
-    "HWRT_STRENGTH",
-    "HWRT_TEMPORAL",
+    "INJECT_US",
+    "INJ_GUEST",
+    "INJ_REPLAY",
     "INPUT",
     "INPUT_RECORD",
     "INPUT_SCRIPT",
     "KSPIN_US",
+    "KWORK",
     "LANG",
     "LIB_PREBUILD",
     "LIB_PREBUILD_KEEP",
@@ -381,6 +380,7 @@ static const char *const known[] = {
     "PERF_SLOW_MS",
     "PIPELINE_CACHE",
     "PIPE_CACHE_LOCK",
+    "PIPE_KEEP",
     "PIPE_MEMO",
     "PIPE_PREBUILD",
     "PIPE_SAVE_QUIET",
@@ -402,6 +402,7 @@ static const char *const known[] = {
     "PROFILE_FRAMES",
     "PROFILE_MAIN",
     "PROFILE_RENDER",
+    "PROG_TRIM",
     "PROMPTS",
     "PUSH_SKIP",
     "PUSH_STAGE",
@@ -413,6 +414,7 @@ static const char *const known[] = {
     "RDOC_DLL",
     "REALTIME",
     "REC_ASYNC",
+    "REC_COPY",
     "REC_END",
     "REC_SPIN_US",
     "REEXEC",
@@ -440,10 +442,6 @@ static const char *const known[] = {
     "ROMFS_PROOF_DIR",
     "ROMFS_VERIFY",
     "RSTICK_DEADZONE",
-    "RT_ALPHA_CUT",
-    "RT_ALPHA_TEST",
-    "RT_MV",
-    "RT_STATIC_CACHE",
     "RUMBLE",
     "RUMBLE_CURVE",
     "RUMBLE_STRENGTH",
@@ -468,6 +466,9 @@ static const char *const known[] = {
     "SPEED_PROBE",
     "SPIN",
     "SPIN_HANDOFF_US",
+    "SPLIT_ALT",
+    "SPLIT_ALT_DRAWS",
+    "SPLIT_ALT_US",
     "SPLIT_DRAWS",
     "SPLIT_US",
     "SSGI_BOUNCE",
@@ -499,7 +500,7 @@ static const char *const known[] = {
     "UB_REUSE",
     "ULTRAHAND_PARTS",
     "UPSCALER",
-    "USNAP_HINT",
+    "USNAP_FAST",
     "VB_USED",
     "VERT_PLUS",
     "VK_DYN_A2C",
@@ -705,7 +706,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"PIPE_MEMO", "performance"},
     {"MEMX", "performance"},
     {"BIND_INC", "performance"},
-    {"BIND_DIRTY", "performance"},
+    {"BIND_FAST", "performance"},
     {"TEX_MEMO", "performance"},
     {"VB_USED", "performance"},
     {"DESC_TEMPLATE", "performance"},
@@ -807,17 +808,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SSGI_QUALITY", "display"},
     {"SSGI_BOUNCE", "display"},
     {"SSRT_DEBUG", "display"},
-    {"HWRT", "display"},
-    {"HWRT_STRENGTH", "display"},
-    {"HWRT_GI", "display"},
-    {"HWRT_TEMPORAL", "display"},
-    {"HWRT_SOFTNESS", "display"},
-    {"HWRT_DEBUG", "display"},
-    {"HWRT_SHADOW_DIST", "display"},
-    {"RT_STATIC_CACHE", "display"},
-    {"RT_ALPHA_TEST", "display"},
-    {"RT_ALPHA_CUT", "display"},
-    {"RT_MV", "display"},
+    {"HUD_WIDTH", "display"}, {"INPUT", "display"},
     // The port's own switches are the [cheats] section totk.ini.example documents for them; without a row here cfg_save
     // writes them under whatever section it happens to be in (they landed in [diagnostics] before this).
     {"CHEAT_ARROWS", "cheats"}, {"CHEAT_BATTERY", "cheats"}, {"CHEAT_DAMAGE", "cheats"},
@@ -1038,7 +1029,7 @@ static const CfgMeta metas[] = {
     {"PIPE_MEMO", "1", "0|1", RESTART},
     {"MEMX", "1", "0|1|check", RESTART},
     {"BIND_INC", "0", "0|1|check|ab", RESTART},
-    {"BIND_DIRTY", "0", "0|1|check|ab", RESTART},
+    {"BIND_FAST", "0", "0|1|check|ab", RESTART},
     {"TEX_MEMO", "1", "0|1", RESTART},
     {"VB_USED", "1", "0|1", RESTART},
     {"DESC_TEMPLATE", "1", "0|1", RESTART},
@@ -1124,17 +1115,8 @@ static const CfgMeta metas[] = {
     {"SSGI_QUALITY", "off", "off|low|medium|high", LIVE},
     {"SSGI_BOUNCE", "100", "0..200", LIVE},
     {"SSRT_DEBUG", "0", "0..3", LIVE},
-    {"HWRT", "off", "off|rtao|shadows|both", RESTART},
-    {"HWRT_STRENGTH", "100", "0..150", LIVE},
-    {"HWRT_SOFTNESS", "35", "0..100", LIVE},
-    {"HWRT_DEBUG", "0", "0..20", LIVE},   // 12..20 are the temporal/GI diagnostics; this table said 0..10 on the 1.3 line
-    {"HWRT_TEMPORAL", "0", "0|1", LIVE},   // 10C temporal accumulation: opt-in until ghosting under motion is verified
-    {"HWRT_GI", "0", "0|1", LIVE},   // 10D: trace the GI escape probe every frame (four rays per pixel)
-    {"HWRT_SHADOW_DIST", "60", "20..150", LIVE},   // how far along the sun direction a shadow ray looks for a caster
-    {"RT_STATIC_CACHE", "1", "0|1", LIVE},
-    {"RT_ALPHA_TEST", "1", "0|1", LIVE},
-    {"RT_ALPHA_CUT", "50", "0..100", LIVE},
-    {"RT_MV", "1", "0|1", LIVE},
+    {"HUD_WIDTH", "display"},
+    {"INPUT", "display"},
     {"FREECAM_ROLL", "0", "-180..180", LIVE},
     {"FREECAM_FOV", "0", "0..120", LIVE},
     {"FREECAM_SMOOTH", "35", "0..95", LIVE},
@@ -1312,7 +1294,39 @@ static int profile_of(void) {
 
 const char *cfg_device_profile(void) { return profile_of() ? "deck" : "desktop"; }
 
+// Performance switches that only make sense together are set as one group switch (docs/settings.md). The runtime
+// keeps reading each member under its own key (cfg_get("TOTK_SHADER_KEY"), rt_knob("SHADER_KEY")), and the code's
+// comments name the members by those keys; raw_get resolves a member key to its group's, so every member takes the
+// group's value and a member key set in the environment or totk.ini does nothing (the members are not in known[]). A
+// group that keeps a member's name (TOTK_USNAP_FAST, TOTK_BIND_FAST) is not listed for that member. One member reads
+// the group's value differently: bind_dirty (vk_exec_draw.c bind_inc_base) runs its own check, which is bind_inc's
+// check, only under TOTK_BIND_INC=check, where TOTK_BIND_FAST 1 and check both mean check; elsewhere TOTK_BIND_FAST=check
+// runs bind_dirty on (1), so bind_fast's and slot_desc's checks have the sparse path to compare with.
+static const struct { const char *member, *group; } GROUPS[] = {
+    {PREFIX "SHADER_KEY", PREFIX "DRAW_MEMO"},
+    {PREFIX "FB_KEY", PREFIX "DRAW_MEMO"},
+    {PREFIX "DRAWREST", PREFIX "DRAW_MEMO"},
+    {PREFIX "USNAP_HINT", PREFIX "USNAP_FAST"},
+    {PREFIX "USNAP_BINDS", PREFIX "USNAP_FAST"},
+    {PREFIX "PIPE_KEYGEN", PREFIX "PIPE_KEEP"},
+    {PREFIX "PIPE_VI", PREFIX "PIPE_KEEP"},
+    {PREFIX "PROG_OBJ", PREFIX "PROG_TRIM"},
+    {PREFIX "DRAWTRIM", PREFIX "PROG_TRIM"},
+    {PREFIX "BIND_DIRTY", PREFIX "BIND_FAST"},
+    {PREFIX "SLOT_DESC", PREFIX "BIND_FAST"},
+    {PREFIX "DESCWRITE", PREFIX "REC_COPY"},
+    {PREFIX "MAINCOPY", PREFIX "REC_COPY"},
+    {PREFIX "ENDHAND", PREFIX "REC_COPY"},
+};
+
+static const char *group_of(const char *name) {
+    for (size_t i = 0; i < sizeof GROUPS / sizeof *GROUPS; i++)
+        if (!strcasecmp(GROUPS[i].member, name)) return GROUPS[i].group;
+    return name;
+}
+
 static const char *raw_get(const char *name) {
+    if (!strncmp(name, PREFIX, PREFIX_LEN)) name = group_of(name);
     const char *e = getenv(name);
     if (e || strncmp(name, PREFIX, PREFIX_LEN)) return e;
     int n = __atomic_load_n(&n_entries, __ATOMIC_ACQUIRE);

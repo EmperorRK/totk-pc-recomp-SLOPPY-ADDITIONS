@@ -27,10 +27,6 @@
 #include "tex.h"
 #include "vk.h"
 #include "vk_dlaa.h"
-#include "vk_scene.h"
-#include "vk_color_grade.h"
-#include "vk_hwrt.h"
-#include "vk_msaa.h"
 #include "vk_exec.h"
 
 #define WEAK __attribute__((weak))
@@ -425,7 +421,6 @@ static void resolve_rt_as(VkExec *ex, int peek) {
     for (int i = 0; i < 8; i++) {
         VkExecTarget *t = &ex->color[i];
         resolve_target(i < n ? r->color[i] : NULL, &r->cview[i], i < n && r->has_cview[i], 0, t, peek ? ex : NULL);
-        if (i == 0 && !peek) vk_color_alias_rt(t);
         ex->pass_color[i] = t->image ? t->format : VK_FORMAT_UNDEFINED;
         ex->pipe.color_fmt[i] = t->image ? t->nvn_format : 0;
         if (!t->image) continue;
@@ -461,7 +456,6 @@ static void resolve_rt_as(VkExec *ex, int peek) {
     ex->pass_ncolor = (uint32_t)n;
     ex->pass_samples = samples ? samples : 1;
     ex->pipe.samples = (uint8_t)ex->pass_samples;
-    ex->pipe.sample_shading = 0;
     if (memcmp(fmt0, ex->pipe.color_fmt, sizeof fmt0) || ds0[0] != ex->pipe.depth_fmt || ds0[1] != ex->pipe.samples)
         ex->pipe_gen++;   // the pipeline's target formats changed
     if (memcmp(fmt0, ex->pipe.color_fmt, sizeof fmt0)) ex->ans_ok &= (uint8_t)~2u;   // VkExec.ans_ok
@@ -472,8 +466,6 @@ static void resolve_rt(VkExec *ex) { resolve_rt_as(ex, 0); }
 // The attachment view of a target. A registered texture's view lives as long as its image (vk_exec_target_view); any
 // other image's view is made for this command buffer and freed at its fence.
 static VkImageView view_of(VkExec *ex, const VkExecTarget *t) {
-    VkImageView av = vk_color_alias_view(t->image);
-    if (av) return av;
     if (t->img && t->img->image == t->image)
         return vk_exec_target_view(t->img, t->format, t->view_type, t->aspect, t->level, t->base_layer, t->layers, t->blocks);
     ViewEnt *v = ex->views;
@@ -763,51 +755,17 @@ static VkImageView null_attach_view(uint32_t w, uint32_t h, uint32_t layers, uin
     return a.view;
 }
 
-static VkProfScope prof_pass_scope(const VkExec *ex) {
-    if (vk_scene_after_tonemap(NULL, NULL)) return PROF_GAME_HUD;
-    VkScenePassKind k = vk_scene_classify_pass(ex);
-    if (k == SCENE_PASS_GBUF) return PROF_GAME_GBUF;
-    if (k == SCENE_PASS_SHADOW) return PROF_GAME_SHADOW;
-    if (k == SCENE_PASS_LIGHTING) return PROF_GAME_LIGHT;
-    if (k == SCENE_PASS_COMPOSITE) return PROF_GAME_COMP;
-    if (!ex->pass_noatt && ex->depth.image && ex->depth.format == VK_FORMAT_D32_SFLOAT) {
-        if (ex->pass_ncolor >= 6 && ex->color[0].format == VK_FORMAT_R8G8B8A8_UNORM &&
-            ex->color[1].format == VK_FORMAT_R8G8B8A8_SRGB && ex->color[3].format == VK_FORMAT_R8G8B8A8_UNORM &&
-            ex->color[5].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
-            return PROF_GAME_GBUF;
-        if (ex->pass_ncolor == 1 && ex->color[0].format == VK_FORMAT_R32_SFLOAT)
-            return PROF_GAME_DEPTH;
-        if (ex->pass_ncolor == 2 && ex->pass_w >= 640 &&
-            ex->color[0].format == VK_FORMAT_R8G8B8A8_SRGB && ex->color[1].format == VK_FORMAT_R8G8B8A8_UNORM)
-            return PROF_GAME_DECAL;
-        if (ex->pass_ncolor == 1 && ex->pass_w >= 640 && ex->color[0].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
-            return PROF_GAME_FWD;
-        if (ex->pass_ncolor == 1 && ex->pass_w >= 640 && ex->color[0].format == VK_FORMAT_R16G16B16A16_SFLOAT)
-            return PROF_GAME_TONEMAP;
-    }
-    if (!ex->pass_noatt && !ex->depth.image && ex->pass_ncolor >= 1 &&
-        ex->color[0].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) {
-        if (ex->pass_w <= 640 && ex->pass_w >= 20) return PROF_GAME_BLOOM;
-        if (ex->pass_w <= 64) return PROF_GAME_PREPASS;
-    }
-    if (!ex->pass_noatt && ex->pass_w <= 256 && ex->pass_h <= 256) return PROF_GAME_PREPASS;
-    return PROF_GAME_OTHER;
-}
-
 void vk_exec_pass_begin(VkExec *ex) {
     if (ex->in_pass) return;
     resolve_rt(ex);
-    vk_msaa_pre_pass(ex);
     vk_contact_pass_begin(ex);
-    vk_scene_pass_begin(ex);
     vk_dlaa_pass(ex);   // DLAA runs before the bloom chain's first pass (vk_dlaa.c)
-    // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout (skipped when MSAA companions attach instead)
-    int msaa_on = vk_msaa_will_attach(ex);
+    // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout
     VkImage want[9];
     VkImageAspectFlags wasp[9];
     int nwant = 0;
     uint32_t fbl = 0;
-    for (uint32_t i = 0; !msaa_on && i < 9; i++) {
+    for (uint32_t i = 0; i < 9; i++) {
         const VkExecTarget *t = i < 8 ? &ex->color[i] : &ex->depth;
         if ((i < 8 && i >= ex->pass_ncolor) || !t->image || !t->img || !t->img->fb_learned) continue;
         fbl |= 1u << i;
@@ -815,8 +773,6 @@ void vk_exec_pass_begin(VkExec *ex) {
         want[nwant] = t->image, wasp[nwant++] = i < 8 ? VK_IMAGE_ASPECT_COLOR_BIT : t->img->aspect;
     }
     barrier_to(ex, want, wasp, nwant);   // passes, clears, copies and dispatches see each other's results
-    ex->hwrt_pass_cap = (uint8_t)vk_hwrt_pass_prepare(ex);
-    ex->hwrt_xfb_active = 0;
     ex->fbl_mask = fbl;
     ex->fb_dirty = 0;
     ex->pass_serial++;
@@ -852,7 +808,6 @@ void vk_exec_pass_begin(VkExec *ex) {
         if (d->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) da = a;
         if (d->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) sa = a;
     }
-    vk_msaa_attach(ex, ca, &da);
     // The start mark goes between the barrier and vkCmdBeginRendering, its end right after vkCmdEndRendering
     // (vk_exec_pass_end): outside the pass, and without breaking it.
     VkPassMark *m = ex->mark = vk_pass_mark_begin(ex->cb, VK_MARK_PASS, ex->fence);
@@ -867,8 +822,6 @@ void vk_exec_pass_begin(VkExec *ex) {
         vk_exec_draw_shaders(ex, &m->first[0], &m->first[1]);
         ex->mark_draws0 = ex->fr.draws;
     }
-    ex->prof_span = vk_prof_begin(ex->cb, prof_pass_scope(ex));
-    ex->prof_draws0 = ex->fr.draws;
     VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {ex->pass_w, ex->pass_h}},
                           .layerCount = ex->pass_layers, .colorAttachmentCount = ex->pass_ncolor,
                           .pColorAttachments = ca,
@@ -882,16 +835,10 @@ void vk_exec_pass_begin(VkExec *ex) {
 
 void vk_exec_pass_end(VkExec *ex) {
     if (!ex->in_pass) return;
-    vk_hwrt_pass_end(ex);
     vk_exec_oq_pass_end(ex);
     vkCmdEndRendering(ex->cb);
     ex->recorded++;
     ex->in_pass = 0;
-    if (ex->prof_span.slot >= 0) {
-        uint64_t pd = ex->fr.draws, pd0 = ex->prof_draws0;
-        vk_prof_end(ex->cb, &ex->prof_span, (uint32_t)(pd >= pd0 ? pd - pd0 : pd));
-        ex->prof_span.slot = -1;
-    }
     if (ex->mark) {
         // frame_add empties the context's counters at the end of a submission: then only the draws since it count
         uint64_t d = ex->fr.draws, d0 = ex->mark_draws0;
@@ -901,18 +848,13 @@ void vk_exec_pass_end(VkExec *ex) {
         ex->mark = NULL;
     }
     for (int i = 0; i < ex->pass_ncolor && i < 8; i++)   // stand-ins of 3D BC targets go to their textures
-        if (ex->color[i].image && ex->color[i].img && ex->color[i].img->image != ex->color[i].image &&
-            !vk_color_is_alias(ex->color[i].image))
+        if (ex->color[i].image && ex->color[i].img && ex->color[i].img->image != ex->color[i].image)
             bc_copy_back(ex, &ex->color[i]);
     if (vk_dump_armed) vk_dump_pass_end(ex);
     uint64_t stamp = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
     for (int i = 0; i < 8; i++)
         if (ex->color[i].image) vk_texture_gpu_written(ex->color[i].tex), tfr_note(&ex->color[i], stamp);
     if (ex->depth.image) vk_texture_gpu_written(ex->depth.tex), tfr_note(&ex->depth, stamp);
-    if (ex->color_grade_pending) {
-        ex->color_grade_pending = 0;
-        vk_color_grade_exec(ex);
-    }
 }
 
 VkCommandBuffer vk_exec_inline_begin(int *reopen) {
@@ -1001,8 +943,6 @@ static void clear_color(VkExec *ex, const p_clear_color *c) {
     const VkExecTarget *t = &ex->color[i];
     VkClearColorValue cv;
     memcpy(cv.float32, c->rgba, sizeof cv.float32);   // integer targets: the payload's bits as the front end stored them
-    if (vk_color_is_alias(t->image)) cv.float32[3] = 1.0f;
-    vk_msaa_capture_clear_color(t, &cv);
     if (whole_target(ex, t)) {
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, 1, t->base_layer, t->layers};
@@ -1031,7 +971,6 @@ static void clear_ds(VkExec *ex, const p_clear_ds *c) {
     if (!asp) return;
     float d = c->depth < 0.0f ? 0.0f : c->depth > 1.0f ? 1.0f : c->depth;
     VkClearDepthStencilValue v = {d, (uint32_t)c->stencil & 0xff};
-    vk_msaa_capture_clear_ds(t, &v);
     if (whole_target(ex, t)) {
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {asp, t->level, 1, t->base_layer, t->layers};
@@ -1100,6 +1039,10 @@ static void set_rt(VkExec *ex, const p_set_rt *r) {
 static int split_n = -1;
 static uint64_t split_ns;
 static uint64_t n_parts, n_subs;
+// TOTK_SPLIT_ALT: the draws and microseconds of TOTK_SPLIT_ALT_DRAWS / TOTK_SPLIT_ALT_US replace the normal ones in the
+// switched blocks (TOTK_SPLIT_ALT=ab). split_gate is the smallest draw count the replay loop asks maybe_split at.
+static int split_alt_mode, split_alt_n, split_gate = -1;
+static uint64_t split_alt_ns;
 
 static void maybe_split(VkExec *ex) {
     if (split_n < 0) {
@@ -1107,11 +1050,27 @@ static void maybe_split(VkExec *ex) {
         if (split_n < 0) split_n = 0;
         int us = cfg_int("TOTK_SPLIT_US");
         split_ns = us > 0 ? (uint64_t)us * 1000 : 0;
+        split_gate = split_n;
+        split_alt_mode = rt_knob("SPLIT_ALT", "0");
+        if (split_alt_mode) {
+            const char *ad = cfg_get("TOTK_SPLIT_ALT_DRAWS");
+            split_alt_n = ad ? atoi(ad) : 0;
+            if (split_alt_n < 0) split_alt_n = 0;
+            const char *au = cfg_get("TOTK_SPLIT_ALT_US");
+            int aus = au ? atoi(au) : 0;
+            split_alt_ns = aus > 0 ? (uint64_t)aus * 1000 : 0;
+            if (split_alt_n && (!split_gate || split_alt_n < split_gate)) split_gate = split_alt_n;
+            rt_log("vk: replay split alt (mode %d): every %d draws, parts of at least %d us", split_alt_mode,
+                   split_alt_n, aus > 0 ? aus : 0);
+        }
         rt_log("vk: replay command buffer split every %d draws between passes, parts of at least %d us%s", split_n,
                us > 0 ? us : 0, split_n ? "" : " (off)");
     }
-    if (!split_n || ex->in_pass || ex->split_draws < split_n) return;
-    if (split_ns && kern_now_ns() - ex->part_t0 < split_ns) return;   // split_draws stays: the next draw asks again
+    int use_alt = split_alt_mode && RT_KNOB_ON(split_alt_mode);
+    int need = use_alt ? split_alt_n : split_n;
+    uint64_t need_ns = use_alt ? split_alt_ns : split_ns;
+    if (!need || ex->in_pass || ex->split_draws < need) return;
+    if (need_ns && kern_now_ns() - ex->part_t0 < need_ns) return;   // split_draws stays: the next draw asks again
     ex->split_draws = 0;
     if (ex->recorded == ex->part_start) return;
     // A part's GPU writes count as landing at its end (vk_mem_mirror_part_end): overlaid uniform updates still waiting
@@ -1130,7 +1089,8 @@ static void maybe_split(VkExec *ex) {
 // --probe-vkexec: a split every `draws` draws between passes, parts of at least `us` (0: no minimum); the parts made
 // so far.
 uint64_t vk_exec_split_set(int draws, int us) {
-    split_n = draws, split_ns = us > 0 ? (uint64_t)us * 1000 : 0;
+    split_n = split_gate = draws, split_ns = us > 0 ? (uint64_t)us * 1000 : 0;
+    split_alt_mode = 0;
     return n_parts;
 }
 
@@ -1203,6 +1163,9 @@ static int state_op(VkExec *ex, uint32_t op, const void *a) {
 // record at DLSS's point, is an earlier record.
 static uint32_t job_turn;
 static void chunks_wait(int k);
+// gfx_replay_job_stats: records whose position held another op, planned ops reached at an earlier position, records a
+// chunk left unrun
+static uint64_t job_wrong_op, job_repeat, job_unrun;
 
 static void run_job(VkExec *ex) {
     uint32_t turn = ex->job_i;
@@ -1210,20 +1173,8 @@ static void run_job(VkExec *ex) {
     if (j.kind == VK_JOB_DLSS) chunks_wait(j.chunk);
     while (__atomic_load_n(&job_turn, __ATOMIC_ACQUIRE) != turn) plat_yield();
     vk_exec_pass_end(ex);
-    if (j.kind == VK_JOB_DLSS || j.kind == VK_JOB_DLSS_MASK) {
+    if (j.kind != VK_JOB_CONTACT) {
         vk_dlaa_exec(ex, &j);
-    } else if (j.kind == VK_JOB_SCENE_FX) {
-        const VkTexImage *si = vk_texture_get(j.scene.tex), *di = vk_texture_get(j.depth.tex);
-        const VkTexImage *ui = j.sun.img ? vk_texture_get(j.sun.tex) : NULL;
-        const VkTexImage *ai = j.albedo.img ? vk_texture_get(j.albedo.tex) : NULL;
-        const VkTexImage *ni = j.normal.img ? vk_texture_get(j.normal.tex) : NULL;
-        j.sun.img = ui, j.sun.image = ui ? ui->image : VK_NULL_HANDLE;
-        j.albedo.img = ai, j.albedo.image = ai ? ai->image : VK_NULL_HANDLE;
-        j.normal.img = ni, j.normal.image = ni ? ni->image : VK_NULL_HANDLE;
-        if (si && di) {
-            j.scene.img = si, j.scene.image = si->image, j.depth.img = di, j.depth.image = di->image;
-            vk_scene_exec(ex, &j);
-        }
     } else {
         // The scan resolved the scene, its depth and the lighting target without creating entries (vk_texture_revive):
         // their images now. A lighting target without one leaves the march darkening every pixel.
@@ -1249,9 +1200,21 @@ static int walk(VkExec *ex, const op_hdr *h, int depth, const op_hdr *stop) {
         if (h->size < sizeof *h || (h->size & 7) || h->op >= OP_COUNT_)
             rt_fatal("vk: corrupt command record at %p: op %u size %u", (const void *)h, h->op, h->size);
         if (h == stop) return 1;
-        while (ex->job_i < ex->njobs && h == ex->jobs[ex->job_i].op) run_job(ex);
+        if (h->op == OP_END) return 0;   // no record is planned at an OP_END, which shares its position with the next op
+        // Planned records go by position (scan_job): the same op address comes up again where a called recording is
+        // replayed twice in the submission. The address only confirms.
+        while (ex->job_i < ex->njobs) {
+            const VkExecJob *jb = &ex->jobs[ex->job_i];
+            if (jb->pos != ex->pos) {
+                if (jb->op == (const void *)h) __atomic_add_fetch(&job_repeat, 1, __ATOMIC_RELAXED);
+                break;
+            }
+            if (jb->op != (const void *)h && __atomic_fetch_add(&job_wrong_op, 1, __ATOMIC_RELAXED) < 8)
+                rt_log("vk_exec: planned record %u (kind %d) at op position %u found op %s at %p, not the planned %p",
+                       ex->job_i, jb->kind, ex->pos, nvn_op_name(h->op), (const void *)h, jb->op);
+            run_job(ex);
+        }
         const void *a = nvn_op_payload(h);
-        if (h->op == OP_END) return 0;
         if (ex->chunked) {
             ex->drop_n += (uint32_t)drop_op(h->op), ex->pos++;
             if (ex->wpos_i < ex->wpos_end && ex->wpos[ex->wpos_i] == ex->pos) ex->drop_n++, ex->wpos_i++;
@@ -1261,6 +1224,8 @@ static int walk(VkExec *ex, const op_hdr *h, int depth, const op_hdr *stop) {
         case OP_JUMP: h = (const op_hdr *)(uintptr_t)((const p_jump *)a)->target; continue;
         case OP_CALL:
             if (depth >= CALL_DEPTH) rt_fatal("vk: command buffer calls nested deeper than %d", CALL_DEPTH);
+            if (nvn_maincopy_checking) nvn_maincopy_replay_check(((const p_jump *)a)->target);
+            if (nvn_endhand_checking) nvn_endhand_replay_check(((const p_jump *)a)->target);
             walk(ex, nvn_op_first(((const p_jump *)a)->target), depth + 1, NULL);
             break;
         case OP_SET_RT: set_rt(ex, a); break;
@@ -1295,7 +1260,7 @@ static int walk(VkExec *ex, const op_hdr *h, int depth, const op_hdr *stop) {
         default:
             if (!state_op(ex, h->op, a)) rt_fatal("vk: op %s has no replay handler", nvn_op_name(h->op));
         }
-        if (ex->split_draws >= split_n && !ex->chunked) maybe_split(ex);
+        if (ex->split_draws >= split_gate && !ex->chunked) maybe_split(ex);
         h = nvn_op_next(h);
     }
 }
@@ -1595,6 +1560,16 @@ static void chunk_record(Rec *r, int k) {
     ex->wpos = SC.wpos, ex->wpos_i = c->wpos_i, ex->wpos_end = c->wpos_end;
     for (int i = c->hi; i < RP.n; i++)
         if (walk(ex, i == c->hi ? c->op : nvn_op_first(RP.handles[i]), 0, next && next->hi == i ? next->op : NULL)) break;
+    vk_exec_draw_flush(ex);
+    // A record the walk did not reach (scan and walk disagree on positions, which job_wrong_op would show too) still
+    // passes its turn, or the chunks after it would wait for it for ever (run_job).
+    if (ex->job_i != ex->njobs && __atomic_fetch_add(&job_unrun, ex->njobs - ex->job_i, __ATOMIC_RELAXED) < 8)
+        rt_log("vk_exec: chunk %d left planned records %u to %u unrun (op position %u at its end)", k, ex->job_i,
+               ex->njobs, ex->pos);
+    for (; ex->job_i < ex->njobs; ex->job_i++) {
+        while (__atomic_load_n(&job_turn, __ATOMIC_ACQUIRE) != ex->job_i) plat_yield();
+        __atomic_store_n(&job_turn, ex->job_i + 1, __ATOMIC_RELEASE);
+    }
     vk_exec_barrier(ex);
     vk_exec_oq_flush(ex);
     ex->chunked = 0, ex->njobs = ex->job_i = 0;
@@ -1727,10 +1702,14 @@ void vk_exec_chunk_settle(void) {
     __atomic_add_fetch(&SC.settle_ns, kern_now_ns() - t0, __ATOMIC_RELAXED);
 }
 
-static void scan_job(VkExecJob *j, const op_hdr *h) {
+// A record planned before op h, which the scan counted already (s->pos is past it): run_job takes it where the chunk's
+// walk reaches the same position.
+static void scan_job(const VkExec *s, VkExecJob *j, const op_hdr *h) {
     static int full;
     j->chunk = SC.nch - 1;
-    if (SC.njobs < MAX_JOBS) SC.jobs[SC.njobs] = *j, SC.jobs[SC.njobs++].op = h;
+    j->op = h;
+    j->pos = s->pos - 1;
+    if (SC.njobs < MAX_JOBS) SC.jobs[SC.njobs++] = *j;
     else if (!full++) rt_log("vk_exec: more than %d planned records in a submission: the others are left out", MAX_JOBS);
     if (j->kind == VK_JOB_DLSS) scan_hold(HOLD_DLSS);   // the chunks after it read DLSS's output (vk_dlaa_swap_img)
 }
@@ -1739,8 +1718,7 @@ static void scan_job(VkExecJob *j, const op_hdr *h) {
 // replay may start at any draw or clear here: the plan only looks at the targets, so asking again changes nothing.
 static void scan_contact(const VkExec *s, int pass, const op_hdr *h) {
     VkExecJob j;
-    if (vk_contact_plan(s, pass, &j)) scan_job(&j, h);
-    if (vk_scene_plan(s, pass, &j)) scan_job(&j, h);
+    if (vk_contact_plan(s, pass, &j)) scan_job(s, &j, h);
 }
 
 // What vk_exec_pass_begin asks of contact shadows and DLSS. DLSS's plan, too, gives the same answer for a pass asked
@@ -1748,7 +1726,7 @@ static void scan_contact(const VkExec *s, int pass, const op_hdr *h) {
 static void scan_pass(const VkExec *s, const op_hdr *h) {
     scan_contact(s, 1, h);
     VkExecJob j;
-    if (vk_dlaa_plan(s, &j)) scan_job(&j, h);
+    if (vk_dlaa_plan(s, &j)) scan_job(s, &j, h);
 }
 
 // A draw as prepare_draw sees it: its pass begins, and with it a contact shadow march or a DLSS record may be due.
@@ -1765,7 +1743,7 @@ static void scan_draw(VkExec *s, uint32_t op, const void *a, const op_hdr *h) {
     resolve_rt_as(s, 1);
     scan_pass(s, h);
     VkExecJob j;
-    if (vk_dlaa_fg_on && vk_dlaa_hud_plan(s, &j)) scan_job(&j, h);
+    if (vk_dlaa_fg_on && vk_dlaa_hud_plan(s, &j)) scan_job(s, &j, h);
     vk_dlaa_scan_draw(s);
 }
 
@@ -1913,6 +1891,12 @@ static void record_chunks(VkExec *ex, const uint64_t *handles, int n, const OpCo
 
 int vk_exec_replay_workers(void) { return SC.workers; }
 
+void gfx_replay_job_stats(uint64_t out[3]) {
+    out[0] = __atomic_load_n(&job_wrong_op, __ATOMIC_RELAXED);
+    out[1] = __atomic_load_n(&job_repeat, __ATOMIC_RELAXED);
+    out[2] = __atomic_load_n(&job_unrun, __ATOMIC_RELAXED);
+}
+
 void vk_exec_contexts(void (*fn)(VkExec *ex)) {
     fn(&X);
     for (int i = 0; i < nrecs; i++) fn(&recs[i].ex);
@@ -1933,11 +1917,12 @@ static int chunked_on(void) {
             rt_log("vk: replay in up to %d chunks per submission of at least %d draws each, %d recording thread%s%s",
                    SC.chunks, SC.min_draws, SC.workers, SC.workers > 1 ? "s" : "", SC.check ? ", state checked" : "");
     }
-    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed && !vk_hwrt_xfb_enabled() && !vk_msaa_wanted() && !vk_prof_active();
+    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed;
 }
 
 int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t fence) {
     VkExec *ex = &X;
+    nvn_inject_replay();
     SC.rec_t0 = kern_now_ns();
     vk_exec_drawcut_begin();
     if (!x_ready) state_reset(ex), vk_dump_init(), x_ready = 1;
@@ -1949,8 +1934,6 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     ex->fence = fence;
     ex->recorded = 0;
     ex->in_pass = 0;
-    ex->hwrt_pass_cap = 0;
-    ex->hwrt_xfb_active = 0;
     ex->mark = NULL;
     ex->mark_passes = ex->mark_dispatches = 0;
     ex->dirty = VK_EXEC_DIRTY_ALL;
@@ -1965,6 +1948,8 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     x_cur = ex;
     for (int i = 0; i < n; i++)
         if (!handles[i]) rt_fatal("vk: command handle %d of a submission is null", i);
+    if (nvn_endhand_checking)
+        for (int i = 0; i < n; i++) nvn_endhand_replay_check(handles[i]);
     OpCounts cnt = {0};
     if (n && chunked_on())
         for (int i = 0; i < n; i++) count_ops(nvn_op_first(handles[i]), 0, &cnt);
@@ -1983,6 +1968,7 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     if (vk_dlaa_fg_on) vk_dlaa_sub_end(ex);
     x_cur = NULL;
     if (ex->recorded) vk_exec_barrier(ex);   // later submissions see this one's writes
+    vk_exec_draw_flush(ex);
     if (n) ex->recorded += vk_mem_mirror_end(ex->cb, fence), vk_usnap_end(fence);   // VRAM mirror bytes the GPU wrote go back to guest memory
     views_release(ex);
     ex->cb = VK_NULL_HANDLE;
