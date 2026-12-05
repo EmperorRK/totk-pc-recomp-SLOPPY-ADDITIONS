@@ -204,6 +204,12 @@ game **1.2.1** (103 hooks) and **1.4.3** (142 hooks).
   changed; `-Check "<install>"` then says whether that install can run ZGW, and what is left to do.
 - It works on this fork's own builds on either line. Stock upstream 0.5.2 and newer are not supported.
 
+The **ZGW companion app** (showcase, compendium and Complete Map) has been updated to **1.0.11**: its Live tab now
+reads the port's **Link coordinates** overlay (General tab) as well as the curved minimap ring, prefers the overlay in
+Auto mode, and switches the map between Sky, Surface and Depths as the player changes layer. The app is a separate
+download and is not included in this repository; [`tools/compendium-patcher`](tools/compendium-patcher/README.md)
+rebuilds its portable exe from an older one.
+
 **It does not take over your other mods.** ZGW installs as an ordinary `mods\ZGW` folder and the port loads it beside
 everything else: content-only mods (RomFS/TKMM merges, ExeFS patches, HD texture packs, Atmosphère cheats) are untouched
 by it, and each code plugin is judged on its own — one that is refused, crashes or hangs stays off with its reason while
