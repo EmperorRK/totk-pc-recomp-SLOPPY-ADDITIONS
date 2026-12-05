@@ -183,8 +183,10 @@ static uint64_t screen_mgr(void) {
     if (d && !strcmp(d, "1") && found)
         for (int i = 0; i < 32; i++) {
             uint64_t v = rd64(found + 8ull * i);
-            rt_log("m1 dump: sm+%#04x = %#llx%s", i * 8, (unsigned long long)v,
-                   (v >= main_lo && v < main_hi) ? " (main)" : "");
+            if (v < main_lo || v >= main_hi) continue;
+            char snm[48];
+            layout_name(v, snm, sizeof snm);
+            rt_log("m1 screen: %#llx name=%.32s", (unsigned long long)v, snm);
         }
     return found;
 }
