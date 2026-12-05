@@ -649,7 +649,7 @@ int menu_cursor_shortcut_panes(float out[][2], int max) {
     uint64_t arr = rd64(sm + SM_SCREENS);
     const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
     if (dl && !strcmp(dl, "1")) rt_log("m1 strip scan: sm %#llx n=%d arr=%#llx", (unsigned long long)sm, n, (unsigned long long)arr);
-\    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
+    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
     for (int32_t i = 0; i < n; i++) {
         uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
         if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
@@ -686,7 +686,7 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     uint64_t arr = rd64(sm + SM_SCREENS);
     const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
     if (dl && !strcmp(dl, "1")) rt_log("m1 strip scan: sm %#llx n=%d arr=%#llx", (unsigned long long)sm, n, (unsigned long long)arr);
-\    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
+    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
     for (int32_t i = 0; i < n; i++) {
         uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
         if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
