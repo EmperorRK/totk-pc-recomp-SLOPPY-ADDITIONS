@@ -40,6 +40,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "menu.h"
 #include "mods.h"
 #include "ov.h"
 #include "platform/platform.h"
@@ -242,6 +243,7 @@ static void shape_fallback(void) {
            "adds bars. Make the layout with: tools/make_romfs_patches.py --version <v121|v143> --aspect %ux%u --out "
            "build/<version>/romfs-patches-%ux%u", R.ow, R.oh, w, h, R.ow, R.oh, R.ow, R.oh);
     R.ow = w, R.oh = h;
+    menu_toast(UI_RES_FALLBACK, 4000);   // U12: the shape fallback, once per start/changed shape
 }
 
 static void decide(void) {

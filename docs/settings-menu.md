@@ -51,7 +51,7 @@ speed up, `Esc` or `F1` closes.
 | System | Controls · Sound · General · Advanced |
 | Extras | Amiibo · Mods · Cheats · Quality of life |
 
-14 tabs, 192 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
+14 tabs, 193 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
 ## Screen
@@ -75,6 +75,7 @@ mods, so both depend on what is installed rather than on the source.
 | Movie shape | `movie_aspect` | choice | keep |
 | Texture filtering | `aniso` | choice | game |
 | Grass Range | `grass_range` | choice | 100 |
+| Texture LOD bias | `lod_bias` | slider | 0 |
 | Steady detail under load | `lod_steady` | on/off | 0 |
 | Upscaling mode | `dlss` | choice | dlaa |
 | FSR sharpness | `fsr_sharpness` | slider | 80 |

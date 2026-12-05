@@ -359,6 +359,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COORDS] = "Link coordinates",
     [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second. Off hides it.",
 
+    [UI_MENU_LOD_BIAS] = "Texture LOD bias",
+    [UI_MENU_LOD_BIAS_DESC] = "A global mip bias added to every sampler: negative sharpens (more aliasing), positive blurs. Clamped to the GPU's limit; 0 is the game's own.",
+    [UI_RES_FALLBACK] = "Resolution: this shape needs its HUD layout; the game draws 16:9 with bars.",
+
     [UI_MENU_PLAY_TIME] = "Play time",
     [UI_MENU_PLAY_TIME_DESC] = "Time in the game over all runs, counted while the game window has the focus and the game "
                                "draws frames. Kept in playtime.txt in the profile folder, next to the saves.",

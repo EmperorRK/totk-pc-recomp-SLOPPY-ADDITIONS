@@ -149,7 +149,7 @@ in six sections**, the best-organised tab in the menu:
   Pipeline prebuild, Graphics pipeline library.
 - **Textures and memory:** ASTC texture decoding, GPU memory mode, Texture aliasing, Texture memory limit, Compress
   ASTC to BC3.
-- **Render fixes:** LOD guard, Constant buffer fix, Zero new GPU memory, Skip repeated binds, Shader memo, Pipeline
+- **Render fixes:** LOD bias, Anisotropic filtering guard, Constant buffer fix, Zero new GPU memory, Skip repeated binds, Shader memo, Pipeline
   memo, Texture binding memo, Descriptor templates, Skip repeated push constants, Early GPU submission.
 - **Vulkan:** Validation layer, Dynamic vertex state, Dynamic alpha to coverage, Pin subgroup size.
 - **Diagnostics:** Flight recorder and freeze threshold, GPU pass marks, Open log folder, Copy system info, Reset all

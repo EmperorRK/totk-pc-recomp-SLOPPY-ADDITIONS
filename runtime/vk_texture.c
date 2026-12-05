@@ -2829,7 +2829,12 @@ static VkSampler make_sampler(VkCtx *c, const samp_par *d) {
     if (mf <= NVN_MIN_FILTER_LINEAR) si.maxLod = si.minLod + 0.25f;   // not mipmapped: stay on the base level
     if (si.maxLod < si.minLod) si.maxLod = si.minLod;
     float lim = c->props.limits.maxSamplerLodBias;
-    si.mipLodBias = fmaxf(-lim, fminf(lim, d->lod_bias));
+    float gb = 0.0f;   // TOTK_LOD_BIAS: a global mip bias on top of the game's own
+    {
+        const char *gv = cfg_get("TOTK_LOD_BIAS");
+        if (gv) gb = (float)atof(gv);
+    }
+    si.mipLodBias = fmaxf(-lim, fminf(lim, d->lod_bias + gb));
     // TOTK_ANISO raises the level for filtered, mipmapped colour samplers that repeat on U and V: the surface textures,
     // which tile, so ground and walls seen at a shallow angle stay sharp into the distance. Depth-compare (shadow)
     // samplers, nearest or unmipmapped ones (data maps, LUTs) and clamped ones keep the game's level: clamped samplers

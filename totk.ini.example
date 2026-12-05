@@ -250,6 +250,9 @@
 # Live player position (x, y, z) in the top left corner, refreshed five times a second. Off by default.
 # coords = off
 
+# Global texture LOD bias added to every sampler: -1 sharpens .. 1 blurs; 0 is the game's own.
+# lod_bias = 0
+
 # Durability numbers: the selected item's remaining uses under its name in the D-pad quick-select. On by default;
 # off leaves the strip as it is.
 # durability_numbers = on

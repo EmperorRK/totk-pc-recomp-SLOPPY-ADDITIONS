@@ -412,6 +412,9 @@ typedef enum {
     UI_MENU_NATIVE_DAMAGE, UI_MENU_NATIVE_DAMAGE_DESC,
     UI_MENU_NATIVE_GLIDER, UI_MENU_NATIVE_GLIDER_DESC,
     UI_MENU_NATIVE_PICKUP, UI_MENU_NATIVE_PICKUP_DESC,
+    UI_MENU_LOD_BIAS, UI_MENU_LOD_BIAS_DESC,
+    UI_RES_FALLBACK,
+
     // The loading window (loadwin_win.c): its stages, the failure, the counts and times under the bar ("%s of %s"
     // with grouped numbers, "%d" seconds or minutes, "%d:%02d" elapsed), its buttons and the digit group separator
     UI_LW_STAGE_START, UI_LW_STAGE_GPU, UI_LW_STAGE_FILES, UI_LW_STAGE_SHADERS, UI_LW_STAGE_PIPELINES, UI_LW_STAGE_GAME,
