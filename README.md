@@ -22,13 +22,21 @@ is unaffected. The fork's additions are described in [What this fork adds](#what
 >
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
+**Jump to:** [Build](#which-build-to-use) · [Status](#status) · [Port vs fork](#the-original-port-vs-this-fork) ·
+[Features](#what-this-fork-adds) · [Files](#what-is-where) · [ZGW](#zgw) · [Performance](#performance) ·
+[Settings](#settings) · [Ray tracing](#ray-tracing) · [Limitations](#known-limitations) ·
+[Installing](#installing) · [History](#version-history) · [Credits](#credits)
+
 ## Which build to use
 
 **Take the newest tagged release, [v1.3.1](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.1).**
-It is the **1.3 line**: upstream **0.5.2** plus every fork feature, on one branch (`main`), with one setup that detects
+It is the **1.3 line**: upstream **0.5.2** plus every fork feature, on the `main` branch, with one setup that detects
 the game update and installs **1.2.1 or 1.4.3**.
 
-The repository publishes **one branch, `main`**, which is the 1.3 line. The releases are tags on it. The ray-tracing work
+**Downloads:** [Latest release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest) ·
+[ZGW converter][converter-zip] · [Compendium Patcher][patcher-zip]
+
+The **1.3 release line lives on `main`**; releases are tags on it. The ray-tracing work
 is not in a release: it is paused on an unpublished work branch (see [Ray tracing](#ray-tracing)).
 
 ## Status
@@ -173,7 +181,7 @@ for both game updates, stamped `1.3.1-custom+<commit>`, and the installer detect
 | [`docs/`](docs) | every document: the graphics suite, the settings reference, the menu as text, mods, cheats, ZGW, building, the installer |
 | [`runtime/`](runtime) | the port's runtime in C and C++: the Vulkan renderer, the in-game menu, this fork's passes and switches |
 | [`recomp/`](recomp) | the static recompiler (Python) and one patch set per game update |
-| [`tools/`](tools) | build and packaging scripts, the ZGW converter, `menu_map.py` |
+| [`tools/`](tools) | build and packaging scripts, the ZGW converter, the Compendium Patcher, `menu_map.py` |
 | [`installer/`](installer) | the setup application |
 | [`tests/`](tests) | the checks a change has to pass |
 
