@@ -172,8 +172,10 @@ static uint64_t screen_mgr(void) {
     }
     const char *d = cfg_get("TOTK_M1_DURABILITY_LOG");
     if (d && !strcmp(d, "1"))
-        rt_log("m1 scan: main %#llx-%#llx -> sm %#llx", (unsigned long long)main_lo, (unsigned long long)main_hi,
-               (unsigned long long)found);
+        rt_log("m1 scan: main %#llx-%#llx -> sm %#llx n=%d arr=%#llx", (unsigned long long)main_lo,
+               (unsigned long long)main_hi, (unsigned long long)found,
+               found ? (int)rd32(found + SM_COUNT) : -1,
+               (unsigned long long)(found ? rd64(found + SM_SCREENS) : 0));
     return found;
 }
 // The focused node of an open screen, from the draw targets' box cursors (all 0: none, as in gameplay)
@@ -645,7 +647,9 @@ int menu_cursor_shortcut_panes(float out[][2], int max) {
     if (!sm) return 0;
     int32_t n = (int32_t)rd32(sm + SM_COUNT);
     uint64_t arr = rd64(sm + SM_SCREENS);
-    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
+    const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
+    if (dl && !strcmp(dl, "1")) rt_log("m1 strip scan: sm %#llx n=%d arr=%#llx", (unsigned long long)sm, n, (unsigned long long)arr);
+\    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
     for (int32_t i = 0; i < n; i++) {
         uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
         if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
@@ -680,7 +684,9 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     if (!sm) return 0;
     int32_t n = (int32_t)rd32(sm + SM_COUNT);
     uint64_t arr = rd64(sm + SM_SCREENS);
-    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
+    const char *dl = cfg_get("TOTK_M1_DURABILITY_LOG");
+    if (dl && !strcmp(dl, "1")) rt_log("m1 strip scan: sm %#llx n=%d arr=%#llx", (unsigned long long)sm, n, (unsigned long long)arr);
+\    if (n <= 0 || n > 1024 || !ok_at(arr, 8ull * (uint64_t)n)) return 0;
     for (int32_t i = 0; i < n; i++) {
         uint64_t scr = rd64(arr + 8ull * (uint64_t)i);
         if (!game_object(scr, SCR_REQUEST + 1) || rd8(scr + SCR_STATE) != SCR_OPENED) continue;
