@@ -360,7 +360,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second. Off hides it.",
 
     [UI_MENU_LOD_BIAS] = "Texture LOD bias",
-    [UI_MENU_LOD_BIAS_DESC] = "A global mip bias added to every sampler: negative sharpens (more aliasing), positive blurs. Clamped to the GPU's limit; 0 is the game's own.",
+    [UI_MENU_LOD_BIAS_DESC] = "Mip bias added on top of the game's own for every texture sampler: negative values pick a sharper (higher-detail) mip, so ground, walls and distant surfaces stay crisp but can shimmer; positive values soften them. Clamped to the GPU's maximum bias. 0 leaves the game's own bias.",
+    [UI_MENU_CHOOSE] = "Choose",
     [UI_RES_FALLBACK] = "Resolution: this shape needs its HUD layout; the game draws 16:9 with bars.",
 
     [UI_MENU_PLAY_TIME] = "Play time",

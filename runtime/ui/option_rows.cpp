@@ -94,6 +94,30 @@ void opt_begin(const char *id, float scale) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 3.5f * scale));
 }
 
+// The pull-down list lives in the description pane on the right, not over the rows.
+static struct { char key[64]; const char *values[32], *names[32]; int n, cur; } g_sel;
+static bool g_sel_open;
+static void apply(const char *key, const char *value);
+static void select_open(const char *key, const char *const *values, const char *const *names, int n, int cur) {
+    snprintf(g_sel.key, sizeof g_sel.key, "%s", key);
+    int k = n < 32 ? n : 32;
+    for (int i = 0; i < k; i++) g_sel.values[i] = values[i], g_sel.names[i] = names[i];
+    g_sel.n = k, g_sel.cur = cur;
+    g_sel_open = true;
+}
+static void select_draw(void) {
+    ImGui::TextUnformatted(menu_text(UI_MENU_CHOOSE));
+    for (int i = 0; i < g_sel.n; i++) {
+        if (ImGui::Selectable(g_sel.names[i], i == g_sel.cur)) {
+            apply(g_sel.key, g_sel.values[i]);
+            g_sel_open = false;
+        }
+        if (i == g_sel.cur) ImGui::SetItemDefaultFocus();
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        g_sel_open = false;
+}
+
 void opt_end(void) {
     ImGui::PopStyleVar();
     ImGui::EndChild();
@@ -130,10 +154,10 @@ void opt_end(void) {
                                         split_live ? 2.0f : 1.0f);
     ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14 * g_scale, 6 * g_scale));
-    ImGui::BeginChild("##desc", ImVec2(avail.x - gap, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
+    ImGui::BeginChild("##desc", ImVec2(avail.x - gap, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, g_sel_open ? 0 : ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PushTextWrapPos(0);
-    ImGui::TextUnformatted(g_shown.text);
+    if (g_sel_open) select_draw(); else { ImGui::TextUnformatted(g_shown.text); }
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
     ImGui::PopID();
@@ -370,30 +394,7 @@ static bool choice_impl(const char *key, const char *label, const char *desc, co
     int step = row_text(key, label, desc, v, false);
     bool changed = false;
     if (n > 2) {
-        ImGui::PushID(key);
-        if (step == 2) ImGui::OpenPopup("##choices");
-        float h = floorf(ImGui::GetFontSize() * 2.2f) + 4 * g_scale;
-        float room = ImGui::GetIO().DisplaySize.x - rp.x - 24 * g_scale;
-        ImGui::SetNextWindowPos(ImVec2(rp.x + 12 * g_scale, rp.y + h), ImGuiCond_Always);
-        ImGui::SetNextWindowSizeConstraints(ImVec2(180 * g_scale, 0), ImVec2(fmaxf(220 * g_scale, room), 460 * g_scale));
-        if (ImGui::BeginPopup("##choices", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-            // B / Esc close the list without changing the setting; A picks the item the cursor is on
-            if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-                ImGui::CloseCurrentPopup();
-            for (int i = 0; i < n; i++) {
-                ImGui::PushID(i);
-                if (ImGui::Selectable(names[i], i == cur)) {
-                    apply(key, values[i]);
-                    changed = true;
-                    ImGui::CloseCurrentPopup();
-                }
-                if (i == cur) ImGui::SetItemDefaultFocus();
-                ImGui::PopID();
-            }
-            ImGui::EndPopup();
-        }
-        ImGui::PopID();
-        if (changed) return true;
+        if (step == 2) select_open(key, values, names, n, cur);   // the list opens in the description pane
         if (step == -1 || step == 1) {   // the arrows still step, so a short list needs no popup
             int nv = cur < 0 ? 0 : step < 0 ? (cur > 0 ? cur - 1 : 0) : (cur + 1 < n ? cur + 1 : n - 1);
             if (nv != cur) {

@@ -905,7 +905,10 @@ static void tab_screen(float scale) {
     const char *aniso_names[] = {menu_text(UI_MENU_ANISO_GAME), "2x", "4x", "8x", "16x"};
     opt_choice_list("TOTK_ANISO", UI_MENU_ANISO, aniso, aniso_names, 5, UI_MENU_ANISO_DESC);
     row_grass_range();
-    opt_slider("TOTK_LOD_BIAS", UI_MENU_LOD_BIAS, -1.0f, 1.0f, UI_MENU_LOD_BIAS_DESC, 0.05f, "%.2f");
+    static const char *const lodv[] = {"-1", "-0.75", "-0.5", "-0.25", "0", "0.25", "0.5", "0.75", "1"};
+    static const char *const lodn[] = {"-1.00 (sharpest)", "-0.75", "-0.50", "-0.25", "0.00 (game's own)",
+                                     "+0.25", "+0.50", "+0.75", "+1.00 (softest)"};
+    opt_choice_list("TOTK_LOD_BIAS", UI_MENU_LOD_BIAS, lodv, lodn, 9, UI_MENU_LOD_BIAS_DESC);
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
     const char *engine = row_scene_upscaler();
     if (strcmp(engine, "off")) {   // the mode serves both engines

@@ -413,6 +413,7 @@ typedef enum {
     UI_MENU_NATIVE_GLIDER, UI_MENU_NATIVE_GLIDER_DESC,
     UI_MENU_NATIVE_PICKUP, UI_MENU_NATIVE_PICKUP_DESC,
     UI_MENU_LOD_BIAS, UI_MENU_LOD_BIAS_DESC,
+    UI_MENU_CHOOSE,
     UI_RES_FALLBACK,
 
     // The loading window (loadwin_win.c): its stages, the failure, the counts and times under the bar ("%s of %s"
