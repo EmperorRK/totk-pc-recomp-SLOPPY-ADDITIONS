@@ -765,11 +765,20 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     if (m1_log_on()) {
         static int lines;
         static uint64_t last;
-        uint64_t key = np ^ ((uint64_t)(uint32_t)*sel << 48);
-        if (key != last && lines < 400)
-            last = key, lines++, rt_log("m1 strip: sel=%d focus=%#llx name=%#llx x=%.3f y=%.3f", *sel,
-                                        (unsigned long long)f.node, (unsigned long long)np, cx / lw + 0.5f,
-                                        0.5f - (cy - hh) / lh);
+        uint64_t key = f.node ^ ((uint64_t)(uint32_t)*sel << 48);
+        if (key != last && lines < 400) {
+            last = key, lines++;
+            rt_log("m1 strip: sel=%d focus=%#llx name=%#llx x=%.3f y=%.3f", *sel,
+                   (unsigned long long)f.node, (unsigned long long)np, cx / lw + 0.5f, 0.5f - (cy - hh) / lh);
+            for (int j = 0; j < nn && lines < 400; j++) {
+                uint64_t rp = btn[j] ? root_pane(btn[j]) : 0;
+                float px = 0, py = 0, pw = 0, ph = 0;
+                if (rp) pane_box(rp, &px, &py, &pw, &ph);
+                rt_log("m1 node: j=%d node=%#llx btn=%#llx rp=%#llx shown=%d x=%.3f y=%.3f w=%.3f h=%.3f",
+                       j, (unsigned long long)node[j], (unsigned long long)btn[j], (unsigned long long)rp,
+                       rp ? pane_shown(rp) : -1, px / lw + 0.5f, 0.5f - py / lh, pw / lw, ph / lh);
+            }
+        }
     }
     *name_x = cx / lw + 0.5f;
     *name_y = 0.5f - (cy - hh) / lh;   // the name pane's lower edge
