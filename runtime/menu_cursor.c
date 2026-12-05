@@ -733,9 +733,12 @@ int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
     float lw, lh;
     layout_size(scr, &lw, &lh);
     static uint64_t node[MAX_NODES], btn[MAX_NODES];
+    // The strip's own focus: the active control's node, not the screen focus chain (which reports 0 on 1.2.1).
+    uint64_t foc_node = f.control ? rd64(f.control + CTL_ACTIVE) : 0;
     int nn = nodes_of(scr, node, btn), first = -1;
     *sel = -1;
     for (int j = 0; j < nn; j++) {
+        if (foc_node && node[j] == foc_node) *sel = j;
         if (f.node && node[j] == f.node) *sel = j;
         if (first < 0 && usable(btn[j]) && pane_shown(root_pane(btn[j]))) first = j;
     }

@@ -65,7 +65,7 @@ static void m1_read_probe(Cpu *c, int site) {
     }
     c->x[1] = count;   // the original ldr w1, [x8, #8]
     int changed = m1_item_note(item, count, max);
-    int kind = (int)(c->x[27] & 7);
+    int kind = (site == 'A') ? (int)(c->x[27] & 7) : -1;   // only site A carries the strip kind; B's w27 is unrelated
     if (kind < 8) {
         m1_equipped[kind].item = item, m1_equipped[kind].count = count, m1_equipped[kind].max = max;
         m1_kind_last = kind;
