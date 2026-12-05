@@ -217,6 +217,19 @@ the other plugins are built in ([docs/mods.md](docs/mods.md#code-plugins-exefs-s
 when you merge: the converter only leaves out the Switch-only plugins from ZGW's own export (UltraCam, WiiXLaunch),
 because the port cannot run those and has its own resolution, frame-rate and upscaling options instead.
 
+### ZGW tools
+
+Both helpers are also published as zips on the
+[latest release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest):
+
+| Tool | Source | Download |
+|---|---|---|
+| ZGW converter | [`tools/zgw`](tools/zgw/README.md) | [ZGW-Converter.zip][converter-zip] |
+| Compendium Patcher | [`tools/compendium-patcher`](tools/compendium-patcher/README.md) | [ZGW-Compendium-Patcher.zip][patcher-zip] |
+
+[converter-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip
+[patcher-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Compendium-Patcher.zip
+
 ## Performance
 
 Three scenarios, from the in-game profiler's own cost of one frame of the cave test scene on an RTX 4090 at native
