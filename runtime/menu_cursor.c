@@ -690,6 +690,14 @@ static void m1_census(uint64_t sm, uint64_t strip, const Focus *f) {
     uint64_t bm = sm ? rd64(sm + SM_BOX_MGR) : 0;
     char fnm[48] = "";
     if (f->screen) layout_name(f->screen, fnm, sizeof fnm);
+    if (sm && ok_at(bm, BM_CONTROLS + 16) && rd64(bm + BM_CONTROLS)) {
+        uint64_t c0 = rd64(bm + BM_CONTROLS);
+        rt_log("m1 ctl: q40=%#llx q48=%#llx q50=%#llx q58=%#llx q60=%#llx q68=%#llx q70=%#llx q78=%#llx",
+               (unsigned long long)rd64(c0 + 0x40), (unsigned long long)rd64(c0 + 0x48),
+               (unsigned long long)rd64(c0 + 0x50), (unsigned long long)rd64(c0 + 0x58),
+               (unsigned long long)rd64(c0 + 0x60), (unsigned long long)rd64(c0 + 0x68),
+               (unsigned long long)rd64(c0 + 0x70), (unsigned long long)rd64(c0 + 0x78));
+    }
     rt_log("m1 census: sm=%#llx n=%d bm=%#llx ctl0=%#llx ctl1=%#llx focus=%#llx/%#llx (%s) strip=%#llx open: %s",
            (unsigned long long)sm, (int)n, (unsigned long long)bm,
            (unsigned long long)(ok_at(bm, BM_CONTROLS + 16) ? rd64(bm + BM_CONTROLS) : 0),

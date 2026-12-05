@@ -64,7 +64,7 @@ Not in scope: upstream `dev` chasing, M6, M8, ♯47, U4, SHARC/ReSTIR, the full 
 
 - Never write `D:\TOTK RECOMP` (`Test-Path 'D:\TOTK RECOMP'` — if it exists, treat it as read-only); `D:\` root is not
   writable — zips/work go under `D:\totk-*-work` or `D:\TotK-Setup-*`.
-- Test on `D:\TOTK RECOMP Gemini` (1.2.1) and `F:\TOTK RECOMP 1.4.3`; never rebuild those in place.
+- Test on `D:\TOTK RECOMP Test` (1.2.1) and `F:\TOTK RECOMP 1.4.3`; never rebuild those in place.
 - Push only to `sloppy`; never force-push `main`. Docs live in `C:\Users\Ryan\Downloads\gemini thoughts`.
 - Locked: the one-line base (0.5.2-rc2 merge); `VERSION` = 1.3; every feature off by default; one commit per item.
 - No secrets/keys/credentials in this file, commands or the kickoff.
@@ -113,13 +113,13 @@ Get-Content 'C:\Users\Ryan\Downloads\gemini thoughts\PLAN-ADDITIONS.md'
 # verification
 & 'D:\TotK-Setup-merged\python\python.exe' tests\settings_doc_check.py
 & 'D:\TotK-Setup-merged\python\python.exe' tools\menu_map.py --check docs\settings-menu.md
-Get-Content 'D:\TOTK RECOMP Gemini\totk-install.json' | Select-String release
+Get-Content 'D:\TOTK RECOMP Test\totk-install.json' | Select-String release
 
 # run / test (1.2.1)
-& 'D:\TotK-Setup-merged\python\python.exe' recomp\gen.py --exefs 'D:\TOTK RECOMP Gemini\exefs' --out 'D:\totk-052-work\gen-m1-v121' --patches recomp\patches-v121.txt
+& 'D:\TotK-Setup-merged\python\python.exe' recomp\gen.py --exefs 'D:\TOTK RECOMP Test\exefs' --out 'D:\totk-052-work\gen-m1-v121' --patches recomp\patches-v121.txt
 & 'D:\TotK-Setup-merged\python\python.exe' tools\make_custom_setup.py --base 'D:\TotK-Setup-0.5.2-rc2\TotK-Setup-0.5.2-rc2-windows' --out 'D:\TotK-Setup-<name>' --gen 'D:\totk-052-work\gen-m1-v121' --version-tag v121 --work 'D:\totk-<name>-work'
-cd 'D:\TotK-Setup-<name>'; & '.\python\python.exe' -m installer --dest 'D:\TOTK RECOMP Gemini'
-cd 'D:\TOTK RECOMP Gemini'; $env:TOTK_M1_WEAR='1'; $env:TOTK_M1_DURABILITY_LOG='1'; Start-Process .\totk.exe
+cd 'D:\TotK-Setup-<name>'; & '.\python\python.exe' -m installer --dest 'D:\TOTK RECOMP Test'
+cd 'D:\TOTK RECOMP Test'; $env:TOTK_M1_WEAR='1'; $env:TOTK_M1_DURABILITY_LOG='1'; Start-Process .\totk.exe
 ```
 
 ## Kickoff message
