@@ -51,7 +51,7 @@ speed up, `Esc` or `F1` closes.
 | System | Controls · Sound · General · Advanced |
 | Extras | Amiibo · Mods · Cheats · Quality of life |
 
-14 tabs, 190 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
+14 tabs, 192 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
 ## Screen
@@ -253,6 +253,7 @@ mods, so both depend on what is installed rather than on the source.
 | Frame queue | `frame_queue` | on/off | 0 |
 | Console mode | `operation_mode` | choice | docked |
 | Keep running out of focus | `assume_focus` | on/off | 1 |
+| Link coordinates | `coords` | on/off | off |
 | Game Lang | `lang` | choice | en-US |
 | Menu language | `menu_lang` | choice | en |
 | Discord Rich Presence | `discord_rpc` | on/off | 0 |
@@ -320,6 +321,7 @@ _This tab's rows are built at run time (a list of mods or cheats), so there are 
 | Row | ini key | Control | Default |
 |---|---|---|---|
 | Ultrahand part unlimited | `ultrahand_parts` | on/off | 1 |
+| Durability numbers | `durability_numbers` | on/off | on |
 
 ---
 

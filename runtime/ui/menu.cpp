@@ -1343,6 +1343,7 @@ static void tab_general(float scale) {
     opt_choice("TOTK_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
     opt_toggle("TOTK_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
     row_play_time();
+    opt_toggle("TOTK_COORDS", UI_MENU_COORDS, UI_MENU_COORDS_DESC);
 
     opt_group_text("Language");
     row_game_lang();
@@ -2845,6 +2846,34 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
 }
 
+// ---- Link coordinates (TOTK_COORDS): the live player position in the top left, refreshed five times a second
+extern "C" int frame_step_player_pos(float xyz[3]);
+
+static bool coords_live(void) {
+    const char *v = cfg_get("TOTK_COORDS");
+    return v && strcmp(v, "0");
+}
+
+static void coords_draw(float scale) {
+    if (!coords_live()) return;
+    static float xyz[3];
+    static uint64_t last;
+    uint64_t now = plat_now_ns();
+    if (now - last > 200000000ull) {   // five times a second is enough to read
+        last = now;
+        if (!frame_step_player_pos(xyz)) return;
+    }
+    char text[64];
+    snprintf(text, sizeof text, "%.1f  %.1f  %.1f", xyz[0], xyz[1], xyz[2]);
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    ImFont *font = ImGui::GetFont();
+    float size = ImGui::GetFontSize(), pad = 4 * scale;
+    ImVec2 p(12 * scale, 12 * scale);
+    ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
+    dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 150), 3 * scale);
+    dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 235), text);
+}
+
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
     cheats_frame(frame);   // the data cheats and the buttons of the cheats that need them held
@@ -2864,7 +2893,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             g_tab_request = 0;
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !toast_live()) {
+        } else if (!g_perf_mode && !toast_live() && !coords_live()) {
             return 0;
         }
     }
@@ -2922,6 +2951,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     perf_draw(t, scale);
     toast_draw(t, scale);
     m1_durability_draw(t, scale);
+    coords_draw(scale);
     ImGui::Render();
     if (open) g_save_pending = opt_save_tick(0) | folders_wait;
     g_cost_ns += plat_now_ns() - t0;

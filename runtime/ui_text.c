@@ -356,6 +356,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DURABILITY_NUMBERS_DESC] = "While the D-pad quick-select is open, shows the selected item's remaining uses "
                                         "under its name. Off leaves the strip as it is.",
 
+    [UI_MENU_COORDS] = "Link coordinates",
+    [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second. Off hides it.",
+
     [UI_MENU_PLAY_TIME] = "Play time",
     [UI_MENU_PLAY_TIME_DESC] = "Time in the game over all runs, counted while the game window has the focus and the game "
                                "draws frames. Kept in playtime.txt in the profile folder, next to the saves.",
