@@ -354,8 +354,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                   "way can stop for good.",
 
     [UI_MENU_DURABILITY_NUMBERS] = "Durability numbers",
-    [UI_MENU_DURABILITY_NUMBERS_DESC] = "While the D-pad quick-select is open, shows the selected item's remaining uses "
-                                        "under its name. Off leaves the strip as it is.",
+    [UI_MENU_DURABILITY_NUMBERS_DESC] = "While the weapon, bow or shield quick-select is open, shows the hovered item's "
+                                        "remaining uses above the selection frame, hidden while the strip slides. Game "
+                                        "version 1.2.1 only for now; nothing shows with infinite durability on. Off "
+                                        "leaves the strip as it is.",
 
     [UI_MENU_COORDS] = "Link coordinates",
     [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second. Off hides it.",

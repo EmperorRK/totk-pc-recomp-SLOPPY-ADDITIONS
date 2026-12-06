@@ -728,68 +728,145 @@ static void m1_census(uint64_t sm, uint64_t strip, const Focus *f) {
     m1_pane_dump(root, 0, lw, lh, &budget);
 }
 
-// The D-pad strip's selected slot and its name pane, as 0..1 picture coordinates. The selected slot is the strip's
-// focused node (its index in the strip's node list), else its first shown, usable node; the name pane is the layout's
-// item-name pane, whose lower edge the overlay draws the remaining uses under.
-int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y) {
+// The D-pad strip's hovered slot: its kind, how many slots right of the equipped item the cursor sits (negative: left)
+// and the slot's top edge, as 0..1 picture coordinates (the overlay draws the item's remaining uses above it). Render
+// thread only. 0 while the strip slides, so the number hides as the cursor leaves a slot and shows once it rests on the
+// next.
+//
+// The strip carries no item data the runtime can read, so the slot is counted from the equipped item's, which
+// runtime/m1_wear.c turns into a GameData index (m1_durability_hover). The strip opens with its cursor on the equipped
+// item at the layout's centre (pane_box's origin), and the cursor stays at the centre while the carousel slides its
+// slots under it. So the slot settled at the centre in the first frames after the strip opens is the equipped item's;
+// from then on one pane is followed, with its offset from the equipped item, and the cursor's offset is that plus the
+// pane's distance from the centre in slot widths. Before the followed pane slides far enough to be recycled for another
+// item, the follow passes to the pane nearest the centre. The opening is given up when the right stick moved before the
+// equipped slot was found, or when the followed pane hides or jumps.
+//
+// The kind comes from the D-pad direction held while the strip opens: right weapons (0), right while aiming (ZR) bows
+// (3), left shields (4). Up opens the materials (or, aiming, the arrow's fuse) and down nothing with a durability.
+enum { STRIP_LOCK_FRAMES = 30, STRIP_SETTLED = 3 };
+#define STRIP_CENTRE 0.01f          // of the layout width: a pane this close to the centre is the cursor's
+#define STRIP_JUMP 0.2f             // a pane that moves this far in a frame was recycled
+#define STRIP_LOCK 0.0025f          // within this of the centre (and moving no faster) for STRIP_HOLD_NS: locked
+#define STRIP_LEAVE 0.0035f         // past this from the centre while locked: sliding again (hysteresis over ease-out)
+#define STRIP_HOLD_NS 50000000ull   // 50 ms (> one 30 Hz game tick): stops fast scrolling from briefly locking
+#define STRIP_PITCH 0.0885f         // slot width on 1.2.1, of the layout width, when the open strip shows a single slot
+static int strip_kind_held(void) {
+    uint64_t b = input_buttons_last();
+    int aiming = !!(b & (1ull << B_ZR));
+    if (b & (1ull << B_RIGHT)) return aiming ? 3 : 0;
+    if ((b & (1ull << B_LEFT)) && !aiming) return 4;
+    return -1;
+}
+int menu_cursor_strip_hover(int *kind, int *offset, float *x, float *y) {
+    static struct {
+        int frames, settled, dead, kind, off, locked, locked_off, holding, hold_off, log_seen, log_n, log_locked;
+        uint64_t node, cand, hold_ns;
+        float x, pitch;
+    } st;
     main_range();
     uint64_t sm = screen_mgr();
     Focus f = focus_now();
     uint64_t scr = sm ? open_screen(sm, "ShortCut_00") : 0;
     m1_census(sm, scr, &f);
-    if (!scr) return 0;
+    if (!scr) {
+        memset(&st, 0, sizeof st);   // closed: the next opening looks again
+        return 0;
+    }
+    if (st.dead) return 0;
     float lw, lh;
     layout_size(scr, &lw, &lh);
     static uint64_t node[MAX_NODES], btn[MAX_NODES];
-    // The strip's own focus: the active control's node, not the screen focus chain (which reports 0 on 1.2.1).
-    uint64_t foc_node = f.control ? rd64(f.control + CTL_ACTIVE) : 0;
-    // The strip is a carousel: the visible slots are `Pa_SlideItem_00` panes whose x grows with the slide, and the
-    // game keeps the selected item at the layout's centre (x ~ 0.5). Pick the shown slot whose pane is closest to
-    // the centre, so the tag follows the selection as the strip scrolls.
-    int nn = nodes_of(scr, node, btn), best = -1;
-    float bestd = 1e9f;
-    *sel = -1;
-    for (int j = 0; j < nn; j++) {
-        if (foc_node && node[j] == foc_node) *sel = j;
-        if (f.node && node[j] == f.node) *sel = j;
-        uint64_t rp = btn[j] ? root_pane(btn[j]) : 0;
-        if (!rp || !pane_shown(rp)) continue;
-        float pcx = 0, pcy = 0, phw = 0, phh = 0;
-        pane_box(rp, &pcx, &pcy, &phw, &phh);
-        float d = fabsf(pcx / lw - 0.5f);
-        if (d < bestd) bestd = d, best = j;
+    static float px[MAX_NODES];
+    int nn = nodes_of(scr, node, btn);
+    for (int j = 0; j < nn; j++) {   // each shown slot's centre, of the layout width from its centre; 1e9: hidden
+        uint64_t rp = root_pane(btn[j]);
+        float cx, cy, hw, hh;
+        px[j] = 1e9f;
+        if (rp && pane_shown(rp)) pane_box(rp, &cx, &cy, &hw, &hh), px[j] = cx / lw;
     }
-    if (*sel < 0) *sel = best < 0 ? 0 : best;
-    uint64_t lyt = rd64(scr + SCR_LAYOUT), root = ok_at(lyt, LYT_ROOT + 8) ? rd64(lyt + LYT_ROOT) : 0;
-    static const char *const names[] = {"N_ItemName_00", "ItemName_00", "N_ItemName", "Name_00", "N_Name_00"};
-    uint64_t np = 0;
-    for (size_t j = 0; root && j < sizeof names / sizeof *names; j++)
-        if ((np = pane_find(root, names[j], 0))) break;
-    // The tag goes above the selected slot's pane, so it follows the selection as the strip scrolls.
-    uint64_t sp = btn[*sel] ? root_pane(btn[*sel]) : 0;
-    if (sp && !pane_shown(sp)) sp = 0;
-    float cx = 0, cy = 0, hw = 0, hh = 0;
-    if (sp) pane_box(sp, &cx, &cy, &hw, &hh);
-    else if (np) pane_box(np, &cx, &cy, &hw, &hh);
-    if (m1_log_on()) {
-        static int lines;
-        static uint64_t last;
-        uint64_t key = f.node ^ ((uint64_t)(uint32_t)*sel << 48);
-        if (key != last && lines < 400) {
-            last = key, lines++;
-            rt_log("m1 strip: sel=%d focus=%#llx name=%#llx x=%.3f y=%.3f", *sel,
-                   (unsigned long long)f.node, (unsigned long long)np, cx / lw + 0.5f, 0.5f - (cy - hh) / lh);
-            for (int j = 0; j < nn && lines < 400; j++) {
-                uint64_t rp = btn[j] ? root_pane(btn[j]) : 0;
-                float px = 0, py = 0, pw = 0, ph = 0;
-                if (rp) pane_box(rp, &px, &py, &pw, &ph);
-                rt_log("m1 node: j=%d node=%#llx btn=%#llx rp=%#llx shown=%d x=%.3f y=%.3f w=%.3f h=%.3f",
-                       j, (unsigned long long)node[j], (unsigned long long)btn[j], (unsigned long long)rp,
-                       rp ? pane_shown(rp) : -1, px / lw + 0.5f, 0.5f - py / lh, pw / lw, ph / lh);
-            }
+    if (!st.node) {   // finding the equipped item's slot
+        if (++st.frames > STRIP_LOCK_FRAMES ||
+            input_buttons_last() & (1ull << B_SR_LEFT | 1ull << B_SR_RIGHT)) {   // the cursor may have left it
+            st.dead = 1;
+            if (m1_log_on()) rt_log("m1 strip: no settled centre slot before the cursor moved; no tag this opening");
+            return 0;
+        }
+        if (st.frames == 1 || st.kind < 0) st.kind = strip_kind_held();
+        int best = -1;
+        for (int j = 0; j < nn; j++)
+            if (px[j] < 1e8f && (best < 0 || fabsf(px[j]) < fabsf(px[best]))) best = j;
+        if (best < 0 || fabsf(px[best]) > STRIP_CENTRE) { st.settled = 0; return 0; }
+        st.settled = node[best] == st.cand ? st.settled + 1 : 1;
+        st.cand = node[best];
+        if (st.settled < STRIP_SETTLED || st.kind < 0) return 0;
+        st.node = st.cand, st.x = px[best], st.off = 0, st.pitch = 0;
+        st.locked = fabsf(px[best]) <= STRIP_LOCK, st.locked_off = 0, st.holding = 0, st.hold_ns = 0;
+        for (int j = 0; j < nn; j++) {   // the slot width: the nearest neighbour's distance
+            float d = fabsf(px[j] - px[best]);
+            if (j != best && px[j] < 1e8f && d > 0.02f && (!st.pitch || d < st.pitch)) st.pitch = d;
+        }
+        if (st.pitch < 0.04f || st.pitch > 0.2f) st.pitch = STRIP_PITCH;
+        if (m1_log_on())
+            rt_log("m1 strip: equipped slot j=%d kind=%d after %d frames, slot width %.4f", best, st.kind, st.frames,
+                   st.pitch);
+    }
+    int j = 0;
+    while (j < nn && node[j] != st.node) j++;
+    if (j >= nn || px[j] > 1e8f || fabsf(px[j] - st.x) > STRIP_JUMP) {
+        st.dead = 1;
+        if (m1_log_on()) rt_log("m1 strip: the followed slot left the strip (%s); no tag until it reopens",
+                                j >= nn ? "gone" : px[j] > 1e8f ? "hidden" : "jumped");
+        return 0;
+    }
+    float dx = px[j] - st.x;
+    st.x = px[j];
+    if (fabsf(st.x) > 1.5f * st.pitch) {   // hand the follow to the pane nearest the centre before this one is recycled
+        int k = -1;
+        for (int i = 0; i < nn; i++)
+            if (i != j && px[i] < 1e8f && (k < 0 || fabsf(px[i]) < fabsf(px[k]))) k = i;
+        float steps = k >= 0 ? (px[k] - st.x) / st.pitch : 0;
+        int d = (int)lroundf(steps);
+        if (k >= 0 && d && fabsf(steps - (float)d) < 0.25f) {
+            st.node = node[k], st.off += d, st.x = px[k], j = k;
+            if (m1_log_on()) rt_log("m1 strip: follow passes to slot j=%d, offset %d", k, st.off);
         }
     }
-    *name_x = cx / lw + 0.5f;
-    *name_y = 0.5f - (cy - hh) / lh;   // the name pane's lower edge
+    int n = st.off - (int)lroundf(st.x / st.pitch);   // the cursor's slot, counted from the equipped item's
+    float hx = st.x + (float)(n - st.off) * st.pitch;   // its centre, about 0
+    // Hysteresis between locked and sliding: the carousel eases out slowly, so once a slot has sat within STRIP_LOCK
+    // of the centre for STRIP_HOLD_NS it stays locked through the ease-out tail until it moves away (past STRIP_LEAVE,
+    // by more than STRIP_LOCK in one frame, or to another slot).
+    uint64_t now = plat_now_ns();
+    if (st.locked) {
+        if (n != st.locked_off || fabsf(hx) > STRIP_LEAVE || fabsf(dx) > STRIP_LOCK)
+            st.locked = 0, st.holding = 0;
+    } else if (fabsf(hx) <= STRIP_LOCK && fabsf(dx) <= STRIP_LOCK) {
+        if (!st.holding || n != st.hold_off) st.holding = 1, st.hold_off = n, st.hold_ns = now;
+        else if (now - st.hold_ns >= STRIP_HOLD_NS) st.locked = 1, st.locked_off = n, st.holding = 0;
+    } else {
+        st.holding = 0;
+    }
+    if (m1_log_on() && (!st.log_seen || n != st.log_n || st.locked != st.log_locked)) {
+        st.log_seen = 1, st.log_n = n, st.log_locked = st.locked;
+        rt_log("m1 strip: cursor offset %d %s (followed x=%.4f, hovered x=%.4f, dx=%.4f)", n,
+               st.locked ? "at rest" : "sliding", st.x, hx, dx);
+    }
+    if (!st.locked) return 0;   // sliding: no tag
+    float cx, cy, hw, hh;
+    pane_box(root_pane(btn[j]), &cx, &cy, &hw, &hh);   // every slot sits on one row: the followed one gives its height
+    cx = hx * lw;
+    *kind = st.kind;
+    *offset = n;
+    *x = hx + 0.5f;
+    // The slot's pane is about twice as tall as the icon drawn in it: on 1.2.1 at 4K the pane is centred at 0.491 of the
+    // height with a half height of 0.135, and the icon's top edge is drawn at 0.42. Half the pane's half height above
+    // its centre is the icon's top (layout y is up, picture y down).
+    float top = cy + hh * 0.5f;
+    *y = 0.5f - top / lh;
+    // A screen drawn away from its centred layout space (screen_xf, as pane_hit maps the pointer); plain on 1.2.1
+    Xf t = screen_xf(scr);
+    float nx, ny;
+    if (t.ok && !xf_plain(&t, lw, lh) && to_ndc(&t, cx, top, &nx, &ny)) *x = (nx + 1) * 0.5f, *y = (1 - ny) * 0.5f;
     return 1;
 }

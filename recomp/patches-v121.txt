@@ -1251,12 +1251,18 @@ site native_durability main 836440 b9400901 b9401901 b9000901   # the same, its 
 site native_durability main 1b73a14 1b09a148 1b09a3e8   # msub w8, w10, w9, w8 -> msub w8, wzr, w9, w8: no wear is taken
 
 # M1 durability probe (PLAN-ADDITIONS.md, Phase 3 M1): the wear site calls runtime/m1_wear.c at page+0xf40, logs the
-# registers and runs the original msub. A hidden research switch (TOTK_M1_WEAR=1), off by default; it goes away with the
-# probe. The native durability set above patches the same site; the two cannot be on together (the probe is a test run).
+# registers and runs the original msub. A hidden research switch (TOTK_M1_WEAR=1), off by default, kept for the M10
+# surf-drain hunt. The native durability set above patches the same sites and wins while it is on (first in the file).
 set m1_wear TOTK_M1_WEAR 0
 site m1_wear main 1b73a14 1b09a148 94aee14b   # msub w8, w10, w9, w8 -> bl page+0xf40
 site m1_wear main 835f58 b9400901 94fbd7f6   # ldr w1, [x8, #8] -> bl page+0xf30 (M1 read probe)
 site m1_wear main 836440 b9400901 94fbd6b8   # the same -> bl page+0xf20
+
+# Durability numbers (the QOL row, TOTK_DURABILITY_NUMBERS): only the two quick-select reads of m1_wear, which run the
+# original load in runtime/m1_wear.c and keep each strip kind's equipped count and pouch handle for the overlay. No wear site.
+set durability_numbers TOTK_DURABILITY_NUMBERS 0
+site durability_numbers main 835f58 b9400901 94fbd7f6   # ldr w1, [x8, #8] -> bl page+0xf30
+site durability_numbers main 836440 b9400901 94fbd6b8   # the same -> bl page+0xf20
 set native_arrows TOTK_CHEAT_ARROWS 0
 site native_arrows main 15d66c0 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: an arrow use asks to take 0 arrows
 set native_zonai TOTK_CHEAT_ZONAI 0

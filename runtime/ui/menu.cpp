@@ -1871,17 +1871,20 @@ extern "C" void rt_patch_switch(int set, int on);
 static void tab_qol(float scale) {
     (void)scale;
     opt_toggle("TOTK_ULTRAHAND_PARTS", UI_MENU_QOL_ULTRAHAND, UI_MENU_QOL_ULTRAHAND_DESC);
-    // Durability numbers (TOTK_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS) get their row back when M1 passes its
-    // gate: until then the strip query has no slot on 1.2.1 and the count comes only from the hidden m1_wear probe.
+    opt_toggle("TOTK_DURABILITY_NUMBERS", UI_MENU_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS_DESC);
     // A setting alone does not move a patch set: only cheats.c, mods.c and frame_rate.c call rt_patch_switch, because
-    // they own their switches. This row owns this one, so it applies the change itself - the site reads its byte every
-    // execution, so the limit changes on the next attach with no restart.
-    const int set = rt_patch_set("ultrahand");
-    static int applied = -1;
-    const int want = cfg_bool("TOTK_ULTRAHAND_PARTS") ? 1 : 0;
-    if (set >= 0 && applied != want) {
-        rt_patch_switch(set, want);
-        applied = want;
+    // they own their switches. These rows own theirs, so they apply the change themselves - a site reads its byte every
+    // execution, so the Ultrahand limit changes on the next attach and the durability reads on the next frame, with no
+    // restart. A table without the set (1.1.0, 1.4.3 for durability_numbers) returns -1 and the row does nothing.
+    static const struct { const char *set, *key; } owned[] = {
+        {"ultrahand", "TOTK_ULTRAHAND_PARTS"}, {"durability_numbers", "TOTK_DURABILITY_NUMBERS"}};
+    static int applied[sizeof owned / sizeof *owned] = {-1, -1};
+    for (size_t i = 0; i < sizeof owned / sizeof *owned; i++) {
+        const int set = rt_patch_set(owned[i].set), want = cfg_bool(owned[i].key) ? 1 : 0;
+        if (set >= 0 && applied[i] != want) {
+            rt_patch_switch(set, want);
+            applied[i] = want;
+        }
     }
 }
 
@@ -2824,36 +2827,64 @@ static void toast_draw(const MenuTarget *t, float scale) {
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, (int)(240 * a)), text);
 }
 
-// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the selected item's remaining uses, drawn just
-// above the selected slot of the open D-pad strip. Off (the key set to 0) draws nothing and the strip stays stock.
-extern "C" int m1_durability_count(int index, uint32_t *count);
-extern "C" int m1_durability_kind(void);
+// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the remaining uses of the weapon, bow or shield
+// the D-pad strip's cursor rests on, drawn just above the cursor's frame. Hidden while the strip slides and shown again
+// once the cursor rests on the next item (menu_cursor.c menu_cursor_strip_hover). The count comes from the
+// `durability_numbers` patch set's read hook (runtime/m1_wear.c m1_durability_hover), which the same key switches: the
+// equipped item's live from its actor, any other item's from GameData. Off draws nothing and the strip stays stock. With
+// infinite durability on (TOTK_CHEAT_DURABILITY) the cheat owns the hook's site, so nothing is drawn either.
+// TOTK_M1_SHOT_DIR (test runs): a picture of the screen, overlay included, each time the tag shows a new number or
+// hides, as m1-<n>.png in that folder (at most 24).
 extern "C" int m1_durability_equipped(int kind, uint32_t *count);
-extern "C" int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y);
+extern "C" int m1_durability_hover(int kind, int offset, uint32_t *count);
+extern "C" int menu_cursor_strip_hover(int *kind, int *offset, float *x, float *y);
 
 static bool m1_durability_live(void) {
-    const char *on = cfg_get("TOTK_DURABILITY_NUMBERS");   // raw read: draws only when set to 1 (a test run)
-    return on && !strcmp(on, "1");
+    return cfg_bool("TOTK_DURABILITY_NUMBERS") && !cfg_bool("TOTK_CHEAT_DURABILITY");
+}
+
+// The tag's state changed (shown with another number, or hidden): log it and, in a test run, take a picture a few
+// frames later, once the strip has drawn the state too.
+static void m1_durability_note(int kind, int offset, long long count) {
+    static long long last = -2;
+    static int last_kind = -9, last_off = 0, pending, shots;
+    if (count != last || kind != last_kind || offset != last_off) {
+        last = count, last_kind = kind, last_off = offset;
+        const char *dlg = cfg_get("TOTK_M1_DURABILITY_LOG");
+        if (dlg && !strcmp(dlg, "1")) rt_log("m1 draw: kind=%d offset=%d count=%lld", kind, offset, count);
+        pending = 4;
+    }
+    const char *dir = cfg_get("TOTK_M1_SHOT_DIR");
+    if (!dir || !*dir || !pending || --pending || shots >= 24 || g_prof_shot_req) return;
+    snprintf(g_prof_shot_path, sizeof g_prof_shot_path, "%s/m1-%02d.png", dir, ++shots);
+    g_prof_shot_req = 1;
+    rt_log("m1 shot: %s (kind=%d offset=%d count=%lld)", g_prof_shot_path, last_kind, last_off, last);
 }
 
 static void m1_durability_draw(const MenuTarget *t, float scale) {
     if (!m1_durability_live()) return;
-    int sel = 0;
+    int kind = -1, offset = 0;
     float nx, ny;
-    if (!menu_cursor_shortcut_selected(&sel, &nx, &ny)) return;
     uint32_t count = 0;
-    int m1k = m1_durability_kind();
-    if (!m1_durability_equipped(m1k, &count)) return;
-    const char *dlg = cfg_get("TOTK_M1_DURABILITY_LOG");
-    if (dlg && !strcmp(dlg, "1"))
-        rt_log("m1 draw: sel=%d count=%u nx=%.3f ny=%.3f", sel, count, nx, ny);
+    // The equipped item's count is the actor's own, live; any other item's is the GameData copy the hook reads, which
+    // arrives a frame after the first ask. Closed or sliding stops the game thread's lookups.
+    int have = 0;
+    if (!menu_cursor_strip_hover(&kind, &offset, &nx, &ny)) m1_durability_hover(-1, 0, &count);
+    else have = offset ? m1_durability_hover(kind, offset, &count) : m1_durability_equipped(kind, &count);
+    if (!have) {
+        m1_durability_note(-1, 0, -1);
+        return;
+    }
+    m1_durability_note(kind, offset, count);
     char text[32];
     snprintf(text, sizeof text, "%u", count);
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImFont *font = ImGui::GetFont();
     float size = ImGui::GetFontSize(), pad = 4 * scale;
     ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
-    float x = nx * t->width, y = ny * t->height - sz.y - 6 * scale;   // above the selected slot's top edge
+    // ny is the icon's top; the cursor's yellow frame reaches about 1 % of the picture height above it, and the box ends
+    // a little above that
+    float x = nx * t->width, y = ny * t->height - 0.022f * t->height - (sz.y + 2 * pad);
     ImVec2 p(x - sz.x / 2 - pad, y);
     dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 175), 3 * scale);
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
