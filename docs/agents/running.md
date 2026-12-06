@@ -32,9 +32,10 @@ results without flooding its context. Setting names and file formats live in [se
   slow boot eats presses and a run left on a title dialog shows nothing. Its timed line stops those presses when the
   world clock starts; a script without a timed line would carry them into the world. `TOTK_INPUT_RECORD` turns a person's play into
   a script; ask the user to record the repro rather than guessing the button sequence.
-- `--env TOTK_TEST_AMIIBO=<dump.bin>` taps that amiibo whenever the game searches for one and the reader is empty;
-  auto-remove (on by default) takes it off again, so each amiibo scan the script starts gets the same figure
-  (runtime/amiibo.c `test_amiibo_tap`).
+- `--env TOTK_TEST_AMIIBO=<dump.bin>` taps that amiibo when the game searches for one and the reader is empty, at most
+  `TOTK_TEST_AMIIBO_TAPS` times (default 1); auto-remove (on by default) takes it off again after 2.5 s. Set the count
+  to the scans the script makes: after a refused scan the game searches again on its own, and an unlimited tap would
+  scan every 2.5 s (runtime/amiibo.c `test_amiibo_tap`).
 - `--shot` saves the last frame and builds pipelines synchronously: use it for pictures, never for timing.
 - `--quiet` waits until no other `totk.exe` or `ninja.exe` runs. Every timing you report comes from a `--quiet` run.
 - The log goes to `<dir>\logs\<tag>.log`; the tool prints `<log>: rc=<code>`.

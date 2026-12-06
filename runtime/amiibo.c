@@ -266,17 +266,23 @@ void amiibo_remove_tag(void) {
 }
 
 // TOTK_TEST_AMIIBO=<dump file> (test runs): while the game searches for a tag and none is on the reader, this file is
-// tapped, as a player picking it on the Amiibo tab would. Auto-remove takes it off again after its delay, so every scan
-// the game starts gets the same amiibo, which is what a test of the daily limit needs. Read with cfg_get, as
-// TOTK_TEST_PAD is: a test variable has no row in the settings table. A file that does not load is tried once.
+// tapped, as a player picking it on the Amiibo tab would, at most TOTK_TEST_AMIIBO_TAPS times (default 1). The count
+// matters: after a refused scan the game stays in amiibo mode and searches again as soon as auto-remove takes the tag
+// off, so a tap on every search would scan again every 2.5 s without a player. Read with cfg_get, as TOTK_TEST_PAD is:
+// a test variable has no row in the settings table. A file that does not load is tried once.
 static void test_amiibo_tap(void) {
+    static int taps;
     static bool failed;
     const char *path = cfg_get("TOTK_TEST_AMIIBO");
     if (failed || !path || !*path) return;
+    const char *n = cfg_get("TOTK_TEST_AMIIBO_TAPS");
+    if (taps >= (n && *n ? atoi(n) : 1)) return;
     plat_mutex_lock(&g_amiibo_lock);
     bool want = g_detecting && !g_tag_present;
     plat_mutex_unlock(&g_amiibo_lock);
-    if (want && !amiibo_scan_and_tap(path)) failed = true;
+    if (!want) return;
+    if (amiibo_scan_and_tap(path)) taps++;
+    else failed = true;
 }
 
 void amiibo_tick(void) {
