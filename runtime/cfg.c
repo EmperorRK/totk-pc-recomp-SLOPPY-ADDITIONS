@@ -1137,8 +1137,6 @@ static const CfgMeta metas[] = {
     {"SSGI_QUALITY", "off", "off|low|medium|high", LIVE},
     {"SSGI_BOUNCE", "100", "0..200", LIVE},
     {"SSRT_DEBUG", "0", "0..3", LIVE},
-    {"HUD_WIDTH", "display"},
-    {"INPUT", "display"},
     {"HWRT", "off", "off|rtao|shadows|both", RESTART},
     {"HWRT_STRENGTH", "100", "0..150", LIVE},
     {"HWRT_SOFTNESS", "35", "0..100", LIVE},
