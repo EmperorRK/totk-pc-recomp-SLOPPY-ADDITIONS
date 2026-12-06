@@ -4,6 +4,8 @@ This tab sits in the **Camera** group of the left rail; **F1** opens the menu.
 
 [← previous tab](color.md) · [All tabs](../settings-menu.md) · [next tab →](free-camera.md)
 
+![Camera tab](../images/tabs/camera.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Field of view | [`fov`](../../totk.ini.example#L306) | slider | 100 | Field of view, in percent of the game's own: 70 to 140, 100 (the default) leaves the camera as it is. |

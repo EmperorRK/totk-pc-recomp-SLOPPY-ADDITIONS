@@ -4,6 +4,8 @@ This tab sits in the **Extras** group of the left rail; **F1** opens the menu.
 
 [← previous tab](cheats.md) · [All tabs](../settings-menu.md)
 
+![Quality of life tab](../images/tabs/quality-of-life.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Ultrahand part unlimited | [`ultrahand_parts`](../../totk.ini.example#L872) | on/off | 1 | Ultrahand part unlimited: keeps taking parts past 21 (the cap is 128). |

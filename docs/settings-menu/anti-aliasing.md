@@ -4,6 +4,8 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 
 [← previous tab](lighting.md) · [All tabs](../settings-menu.md) · [next tab →](color.md)
 
+![Anti-aliasing tab](../images/tabs/anti-aliasing.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Game anti-aliasing (FXAA) | [`fxaa`](../../totk.ini.example#L472) | on/off | 1 | The game's own FXAA after the post effects; with DLAA on it is not needed. |

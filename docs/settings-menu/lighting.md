@@ -4,6 +4,8 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 
 [← previous tab](screen.md) · [All tabs](../settings-menu.md) · [next tab →](anti-aliasing.md)
 
+![Lighting tab](../images/tabs/lighting.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Shadow Resolution | [`shadow_res`](../../totk.ini.example#L382) | choice | game | Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. |

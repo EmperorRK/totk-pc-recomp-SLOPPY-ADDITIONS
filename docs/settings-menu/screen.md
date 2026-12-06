@@ -4,6 +4,8 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 
 [All tabs](../settings-menu.md) · [next tab →](lighting.md)
 
+![Screen tab](../images/tabs/screen.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Fullscreen | [`fullscreen`](../../totk.ini.example#L237) | on/off | 0 | Window client area in screen pixels (640x360 to 7680x4320), and borderless fullscreen. |

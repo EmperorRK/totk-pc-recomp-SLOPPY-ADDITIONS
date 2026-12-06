@@ -4,6 +4,8 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 
 [← previous tab](anti-aliasing.md) · [All tabs](../settings-menu.md) · [next tab →](camera.md)
 
+![Color tab](../images/tabs/color.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Bypass grade (A/B) | [`color_bypass`](../../totk.ini.example#L324) | on/off | 0 | legacy: migrated to color_sdr_gamma |

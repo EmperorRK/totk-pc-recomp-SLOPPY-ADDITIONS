@@ -4,6 +4,8 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 
 [← previous tab](sound.md) · [All tabs](../settings-menu.md) · [next tab →](advanced.md)
 
+![General tab](../images/tabs/general.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Fps Limit | [`fps_limit`](../../totk.ini.example#L17) | choice | 60 | Frame rate limit: 30, 40, 45, 60, 90, 120, 144, any whole rate from 30 to 240, or display (the refresh rate of the window's monitor, at most 240). |

@@ -4,6 +4,8 @@ This tab sits in the **Camera** group of the left rail; **F1** opens the menu.
 
 [← previous tab](camera.md) · [All tabs](../settings-menu.md) · [next tab →](controls.md)
 
+![Free camera tab](../images/tabs/free-camera.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Roll / Dutch angle | [`freecam_roll`](../../totk.ini.example#L699) | slider |  | -180 to 180 deg Dutch angle (Q/E or D-pad L/R live) |

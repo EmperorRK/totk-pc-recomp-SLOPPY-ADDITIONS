@@ -4,6 +4,8 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 
 [← previous tab](free-camera.md) · [All tabs](../settings-menu.md) · [next tab →](sound.md)
 
+![Controls tab](../images/tabs/controls.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Button layout | [`pad_layout`](../../totk.ini.example#L610) | choice | auto | Which gamepad button is Switch A: nintendo (by position: east A, south B, west Y, north X), xbox (south A, east B, west X, north Y, as an Xbox pad labels them; cross A on a PlayStation pad) or auto (nintendo for a pad with Nintendo labels, xbox for the others). |

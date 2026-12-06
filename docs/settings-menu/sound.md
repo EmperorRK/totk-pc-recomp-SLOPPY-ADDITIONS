@@ -4,6 +4,8 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 
 [← previous tab](controls.md) · [All tabs](../settings-menu.md) · [next tab →](general.md)
 
+![Sound tab](../images/tabs/sound.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Volume | [`volume`](../../totk.ini.example#L562) | slider | 100 | Volume in percent (0 to 100), on top of the game's own. |

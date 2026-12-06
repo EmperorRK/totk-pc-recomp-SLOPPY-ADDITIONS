@@ -268,9 +268,9 @@ def render_overview(labels, tab_rows, tab_dir_name):
     a('The port\'s settings live in an in-game menu (**F1**). This page is that menu written out: the same tabs, the same')
     a('rows in the same order, and the ini key each row writes. It is generated from the source that builds the menu —')
     a('`runtime/ui/menu.cpp` for the order, `runtime/ui_text.c` for the labels, `totk.ini.example` for the recorded')
-    a('defaults — by `tools/menu_map.py`. The only pictures of it are [`images/menu-lighting.png`](images/menu-lighting.png)')
-    a('and [`images/menu-cheats.png`](images/menu-cheats.png): the overlay alone, shot with `menu_test` before the game')
-    a('drew its first frame, so no game picture is in them.')
+    a('defaults — by `tools/menu_map.py`. Each tab page below carries a menu-only screenshot (`images/tabs/<tab>.png`)')
+    a('shot with `menu_test` on black before the game drew its first frame, so no game picture is in it; the README also')
+    a('uses [`images/menu-lighting.png`](images/menu-lighting.png) and [`images/menu-cheats.png`](images/menu-cheats.png).')
     a('')
     a('A row changes nothing until the menu closes; some rows only take effect after a restart, which the row itself says.')
     a('Every key is documented, in `totk.ini.example` for player settings and in [`settings.md`](settings.md) for the')
@@ -337,7 +337,7 @@ def render_overview(labels, tab_rows, tab_dir_name):
     return '\n'.join(L).rstrip() + '\n'
 
 
-def render_tab(tab_id, items, labels, defs, anchors, ini, prev_slug, next_slug, overview_name):
+def render_tab(tab_id, tab_slug, items, labels, defs, anchors, ini, prev_slug, next_slug, overview_name):
     name = menu_label(labels, tab_id)
     short = tab_id.replace('UI_MENU_TAB_', '').lower()
     group = next((g for g, members in RAIL if short.upper() in members), 'Other')
@@ -355,6 +355,10 @@ def render_tab(tab_id, items, labels, defs, anchors, ini, prev_slug, next_slug, 
     a('')
     a(' · '.join(nav))
     a('')
+    shot = DOCS / 'images' / 'tabs' / (tab_slug + '.png')
+    if shot.is_file():
+        a('![%s tab](../images/tabs/%s.png)' % (name, tab_slug))
+        a('')
     if not items:
         a('_This tab\'s rows are built at run time (a list of mods or cheats), so there are none in the source._')
     else:
@@ -399,7 +403,7 @@ def build_pages(overview=OVERVIEW):
     unlinked = set()
     for i, (tab_id, items) in enumerate(tab_rows):
         page = tab_dir / (slugs[i] + '.md')
-        pages[page] = render_tab(tab_id, items, labels, defs, anchors, ini,
+        pages[page] = render_tab(tab_id, slugs[i], items, labels, defs, anchors, ini,
                                  slugs[i - 1] if i else None,
                                  slugs[i + 1] if i + 1 < len(slugs) else None,
                                  overview.name)
