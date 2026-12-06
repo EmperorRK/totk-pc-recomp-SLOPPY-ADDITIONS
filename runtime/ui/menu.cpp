@@ -1868,21 +1868,33 @@ static void tab_advanced(float scale) {
 extern "C" int rt_patch_set(const char *name);
 extern "C" void rt_patch_switch(int set, int on);
 
+// A setting alone does not move a patch set: only cheats.c, mods.c and frame_rate.c call rt_patch_switch, because they
+// own their switches. The QOL rows own theirs, so this applies them, every frame the settings changed (cfg_version), so a
+// row, totk.ini, the menu test hook and "Reset all settings" all move the set without the QOL tab open. A site reads its
+// byte every execution, so the Ultrahand limit changes on the next attach and the durability reads on the next frame,
+// with no restart. A table without the set (1.1.0, 1.4.3 for durability_numbers) returns -1 and nothing moves.
+static void qol_apply(void) {
+    static unsigned seen;
+    static int first = 1;
+    unsigned v = cfg_version();
+    if (!first && v == seen) return;
+    first = 0, seen = v;
+    static const struct { const char *set, *key; } owned[] = {
+        {"ultrahand", "TOTK_ULTRAHAND_PARTS"}, {"durability_numbers", "TOTK_DURABILITY_NUMBERS"}};
+    static int applied[sizeof owned / sizeof *owned] = {-1, -1};
+    for (size_t i = 0; i < sizeof owned / sizeof *owned; i++) {
+        const int set = rt_patch_set(owned[i].set), want = cfg_bool(owned[i].key) ? 1 : 0;
+        if (set >= 0 && applied[i] != want) {
+            rt_patch_switch(set, want);
+            applied[i] = want;
+        }
+    }
+}
+
 static void tab_qol(float scale) {
     (void)scale;
     opt_toggle("TOTK_ULTRAHAND_PARTS", UI_MENU_QOL_ULTRAHAND, UI_MENU_QOL_ULTRAHAND_DESC);
-    // Durability numbers (TOTK_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS) get their row back when M1 passes its
-    // gate: until then the strip query has no slot on 1.2.1 and the count comes only from the hidden m1_wear probe.
-    // A setting alone does not move a patch set: only cheats.c, mods.c and frame_rate.c call rt_patch_switch, because
-    // they own their switches. This row owns this one, so it applies the change itself - the site reads its byte every
-    // execution, so the limit changes on the next attach with no restart.
-    const int set = rt_patch_set("ultrahand");
-    static int applied = -1;
-    const int want = cfg_bool("TOTK_ULTRAHAND_PARTS") ? 1 : 0;
-    if (set >= 0 && applied != want) {
-        rt_patch_switch(set, want);
-        applied = want;
-    }
+    opt_toggle("TOTK_DURABILITY_NUMBERS", UI_MENU_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS_DESC);
 }
 
 static const UiTextId kTabNames[TAB_COUNT] = {
@@ -2824,29 +2836,73 @@ static void toast_draw(const MenuTarget *t, float scale) {
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, (int)(240 * a)), text);
 }
 
-// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the selected item's remaining uses, drawn under
-// the item name line of the open D-pad strip. Off (the key set to 0) draws nothing and the strip stays stock.
-extern "C" int m1_durability_count(int index, uint32_t *count);
-extern "C" int menu_cursor_shortcut_selected(int *sel, float *name_x, float *name_y);
+// ---- the quick-select durability numbers (TOTK_DURABILITY_NUMBERS): the remaining uses of the weapon, bow or shield
+// the D-pad strip's cursor rests on, drawn just above the cursor's frame. Hidden while the strip slides and shown again
+// once the cursor rests on the next item (menu_cursor.c menu_cursor_strip_hover). The count comes from the
+// `durability_numbers` patch set's read hook (runtime/m1_wear.c m1_durability_hover), which the same key switches: the
+// equipped item's live from its actor, any other item's from GameData. Off draws nothing and the strip stays stock. With
+// infinite durability on (TOTK_CHEAT_DURABILITY) the cheat owns the hook's site, so nothing is drawn either. Game
+// version 1.2.1 only: no other version's table has the `durability_numbers` set.
+extern "C" int m1_durability_equipped(int kind, uint32_t *count);
+extern "C" int m1_durability_hover(int kind, int offset, uint32_t *count);
+extern "C" int menu_cursor_strip_hover(int *kind, int *offset, float *x, float *y);
+
+static bool m1_durability_live(void) {
+    return rt_game_version == 121 && cfg_bool("TOTK_DURABILITY_NUMBERS") && !cfg_bool("TOTK_CHEAT_DURABILITY");
+}
+
+// Whether the overlay frames must run for the tag: the weapon, bow and shield strips stay open only while D-pad left or
+// right is held, so with the menu closed the frames run from the press until 300 ms after the release (the strip's
+// closing) and the game's frame path is left alone the rest of the time.
+static bool m1_durability_frames(void) {
+    if (!m1_durability_live()) return false;
+    static uint64_t held;
+    uint64_t now = plat_now_ns();
+    if (input_buttons_last() & (1ull << B_LEFT | 1ull << B_RIGHT)) held = now;
+    return held && now - held < 300000000ull;
+}
+
+// The tag's state changed (shown with another number, or hidden): logged under TOTK_M1_DURABILITY_LOG=1 (read once)
+static void m1_durability_note(int kind, int offset, long long count) {
+    static long long last = -2;
+    static int last_kind = -9, last_off = 0, log = -1;
+    if (count == last && kind == last_kind && offset == last_off) return;
+    last = count, last_kind = kind, last_off = offset;
+    if (log < 0) {
+        const char *dlg = cfg_get("TOTK_M1_DURABILITY_LOG");
+        log = dlg && !strcmp(dlg, "1");
+    }
+    if (log) rt_log("m1 draw: kind=%d offset=%d count=%lld", kind, offset, count);
+}
 
 static void m1_durability_draw(const MenuTarget *t, float scale) {
-    const char *on = cfg_get("TOTK_DURABILITY_NUMBERS");   // raw read: draws only when set to 1 (a test run)
-    if (!on || strcmp(on, "1")) return;
-    int sel = 0;
+    uint32_t unused;
+    if (!m1_durability_live()) {   // switched off with the strip open: the game thread's lookups stop too
+        m1_durability_hover(-1, 0, &unused);
+        return;
+    }
+    int kind = -1, offset = 0;
     float nx, ny;
-    if (!menu_cursor_shortcut_selected(&sel, &nx, &ny)) return;
     uint32_t count = 0;
-    if (!m1_durability_count(sel, &count)) return;
-    const char *dlg = cfg_get("TOTK_M1_DURABILITY_LOG");
-    if (dlg && !strcmp(dlg, "1"))
-        rt_log("m1 draw: sel=%d count=%u nx=%.3f ny=%.3f", sel, count, nx, ny);
+    // The equipped item's count is the actor's own, live; any other item's is the GameData copy the hook reads, which
+    // arrives a frame after the first ask. Closed or sliding stops the game thread's lookups.
+    int have = 0;
+    if (!menu_cursor_strip_hover(&kind, &offset, &nx, &ny)) m1_durability_hover(-1, 0, &count);
+    else have = offset ? m1_durability_hover(kind, offset, &count) : m1_durability_equipped(kind, &count);
+    if (!have) {
+        m1_durability_note(-1, 0, -1);
+        return;
+    }
+    m1_durability_note(kind, offset, count);
     char text[32];
     snprintf(text, sizeof text, "%u", count);
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImFont *font = ImGui::GetFont();
     float size = ImGui::GetFontSize(), pad = 4 * scale;
     ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
-    float x = nx * t->width, y = ny * t->height + 26 * scale;   // below the name line
+    // ny is the icon's top; the cursor's yellow frame reaches about 1 % of the picture height above it, and the box ends
+    // a little above that
+    float x = nx * t->width, y = ny * t->height - 0.022f * t->height - (sz.y + 2 * pad);
     ImVec2 p(x - sz.x / 2 - pad, y);
     dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 175), 3 * scale);
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
@@ -2889,6 +2945,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (g_perf_save.exchange(0)) cfg_save();
     perf_tick(plat_now_ns(), t);
     amiibo_tick();
+    qol_apply();
     bool open = g_open.load(std::memory_order_relaxed);
     if (!open) {
         // closed: the last change goes to totk.ini now, and the folders it needs start being made
@@ -2899,7 +2956,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             g_tab_request = 0;
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !toast_live() && !coords_live()) {
+        } else if (!g_perf_mode && !toast_live() && !coords_live() && !m1_durability_frames()) {
             return 0;
         }
     }

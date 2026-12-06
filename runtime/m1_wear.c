@@ -1,10 +1,22 @@
-// M1 durability probe (PLAN-ADDITIONS.md, Phase 3 M1): the wear site main+0x1B73A14 (the game's `msub w8, w10, w9, w8`)
-// becomes a call here while the hidden `m1_wear` patch set is on. The probe runs the original msub and logs the
-// registers, to find the item pointer and the count/max fields for the quick-select durability numbers. Off by default
-// (TOTK_M1_WEAR=1 in a test run); it is research, not a user switch, and goes away with the probe.
+// Durability numbers (M1, PLAN-ADDITIONS.md Phase 3) and the wear probe behind them.
+//
+// The game copies the equipped weapon's, bow's and shield's remaining uses from their actors into GameData with
+// `ldr w1, [x8, #8]` at 1.2.1 main+0x835F58 (site A); main+0x836440 (site B) is the same load elsewhere. Both patch
+// sets below turn those loads into calls here (page+0xf30 / page+0xf20), which run the load. Site A also keeps, per
+// strip kind (its w27: 0 weapon, 3 bow, 4 shield), the equipped count and what the hovered-item lookup below needs; site
+// B's hook only runs the load (it carries no kind), and stays in the table so the two sets keep one shape:
+//   - `durability_numbers` (TOTK_DURABILITY_NUMBERS, the QOL row): the two read hooks only;
+//   - `m1_wear` (TOTK_M1_WEAR=1, hidden research switch): the same hooks plus the wear site main+0x1B73A14 (the game's
+//     `msub w8, w10, w9, w8`), whose calls are logged to find the shield-surf drain (M10).
+// The native durability cheat patches the same three sites earlier in the table and wins while it is on.
+// TOTK_M1_DURABILITY_LOG=1 logs the reads (on change) and the strip geometry (menu_cursor.c).
 #include <stdint.h>
+#include <string.h>
 
+#include "cfg.h"
 #include "host.h"
+#include "layout.h"
+#include "platform/platform.h"
 
 #if __has_include("patches.h")
 #include "patches.h"
@@ -16,49 +28,159 @@
 #define HOST_M1_READ_A (RT_PATCH_PAGE + 0xf30)
 #define HOST_M1_READ_B (RT_PATCH_PAGE + 0xf20)
 
-// ---- the last distinct items the read probes saw, for the quick-select overlay
-#define M1_ITEM_MAX 4
-static struct { uint64_t item; uint32_t count, max; } m1_item[M1_ITEM_MAX];
-static int m1_nitem;
-static void m1_item_note(uint64_t item, uint32_t count, uint32_t max) {
-    if (!item) return;
-    int slot = -1;
-    for (int i = 0; i < m1_nitem; i++)
-        if (m1_item[i].item == item) { slot = i; break; }
-    if (slot < 0) slot = m1_nitem < M1_ITEM_MAX ? m1_nitem++ : 0;
-    m1_item[slot].item = item, m1_item[slot].count = count, m1_item[slot].max = max;
+// TOTK_M1_DURABILITY_LOG, read once: the lookup runs at every pad read while the strip is open
+static int m1_log(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *d = cfg_get("TOTK_M1_DURABILITY_LOG");
+        v = d && !strcmp(d, "1");
+    }
+    return v;
 }
-int m1_durability_items(uint64_t *items, uint32_t *counts, uint32_t *maxes, int max) {
-    int n = 0;
-    for (int i = 0; i < m1_nitem && n < max; i++)
-        items[n] = m1_item[i].item, counts[n] = m1_item[i].count, maxes[n] = m1_item[i].max, n++;
-    return n;
-}
-int m1_durability_count(int index, uint32_t *count) {
-    if (index < 0 || index >= m1_nitem) return 0;
-    *count = m1_item[index].count;
+
+// ---- the equipped item of each strip kind (w27 of site A: 0 weapon, 3 bow, 4 shield): its actor and count, written by
+// site A on the game thread and read by the render thread, so each field is one atomic word
+static struct { uint64_t item; uint32_t count, max; } m1_equipped[8];
+int m1_durability_equipped(int kind, uint32_t *count) {
+    if (kind < 0 || kind >= 8 || !__atomic_load_n(&m1_equipped[kind].item, __ATOMIC_ACQUIRE)) return 0;
+    *count = __atomic_load_n(&m1_equipped[kind].count, __ATOMIC_RELAXED);
     return 1;
 }
 
-// The inventory/quick-select read of the durability: `ldr w1, [x8, #8]` at main+0x835F58 and main+0x836440. The item
-// is x8; the count is +8 and the max +0x18 (the same fields the native durability cheat uses). Logging the pointer when
-// the quick-select opens is what finds the four slots without needing a wear.
-static void m1_read_probe(Cpu *c) {
+// ---- the remaining uses of the item the strip's cursor is on (ui/menu.cpp m1_durability_draw)
+//
+// GameData keeps each kind's pouch as one struct array (hash 0x4290322e) under the kind's pouch struct, whose int field
+// 0x90b81999 is the equipped item's index into it; every element carries the item's remaining uses in field 0x0355c603.
+// Site A is where the game copies the equipped actor's count into that field: it looks the equipped index up with
+// 0x9300a8 into [x29 - 4], takes the element with 0x942fe8 (x0 GameData, x1 the element handle out, x2 the pouch struct
+// handle in x24, w3 the array hash, w4 the index; false past either end) and writes it with 0x80eb0c. The game's pouch
+// sort (1.2.1 main+0x1A744CC) rewrites the array in the order the inventory and the strip show it, so the item `offset`
+// slots right of the equipped one on the strip is element equipped + offset. Site A runs only when the game syncs the
+// equipped items (on load and when one changes), so it keeps GameData, the pouch handle and the equipped index per kind,
+// and the lookup runs at each game pad read (ov_input.c npad_states, m1_durability_guest) instead: the render thread
+// asks for an offset with m1_durability_hover, and the next pad read reads that element with the game's own getter
+// 0x882864 (x0 GameData, x1 the int out, x2 the element handle, w3 the field hash) and leaves the answer. Several
+// threads read the pad; one of them at a time does the lookup (m1_lock), and only while the question is unanswered.
+// GameData and the pouch handle sit in the game's GameData singleton (site A's x24 comes from main+0x4630020), so they
+// outlive the frame site A ran in; the equipped index is copied, not pointed at.
+#define M1_GD_ELEMENT 0x942fe8
+#define M1_GD_GET_INT 0x882864
+#define M1_POUCH_ITEMS 0x4290322eu
+#define M1_ITEM_LIFE 0x0355c603u
+static volatile int32_t m1_ask = -1;                      // (kind << 16) | (offset & 0xffff), -1: none
+static volatile uint64_t m1_answer;                       // (ask << 32) | uses, valid while ask matches; 0: none
+#define M1_NO_USES 0xffffffffu                            // an answer's uses: the slot has none (past an end, no field)
+static struct { uint64_t gmd, pouch; int32_t equip; } m1_pouch[8];   // from site A, each field an atomic word
+static PlatMutex m1_lock = PLAT_MUTEX_INIT;               // the pad-reading thread doing the lookup
+
+int m1_durability_hover(int kind, int offset, uint32_t *count) {
+    if (kind < 0) {   // the strip closed or slides: stop asking, and drop the answer so a reopening never shows it
+        __atomic_store_n(&m1_ask, -1, __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_answer, 0, __ATOMIC_RELEASE);
+        return 0;
+    }
+    if (kind >= 8 || offset < -32768 || offset > 32767) return 0;
+    int32_t ask = kind << 16 | (offset & 0xffff);
+    __atomic_store_n(&m1_ask, ask, __ATOMIC_RELAXED);
+    uint64_t a = __atomic_load_n(&m1_answer, __ATOMIC_ACQUIRE);
+    if (!a || (int32_t)(a >> 32) != ask || (uint32_t)a == M1_NO_USES) return 0;
+    *count = (uint32_t)a;
+    return 1;
+}
+
+// Element `index` of the pouch at handle `pouch`: its remaining uses; -1 or -2 when the index is past either end, -3
+// when the element has no uses field. The calls run on a scratch frame below the guest's sp (the 16-byte element
+// handle at +0x100, the int at +0x140) and every register is put back, so the pad read carries on as if nothing ran.
+static int64_t m1_pouch_life(Cpu *c, uint64_t gmd, uint64_t pouch, int32_t index) {
+    if (index < 0) return -1;
+    Cpu keep = *c;
+    uint64_t sp = (c->sp - 0x400) & ~15ull, handle = sp + 0x100, out = sp + 0x140;
+    c->sp = sp;
+    memset((void *)(uintptr_t)handle, 0, 0x10);
+    *(volatile int32_t *)(uintptr_t)out = 0;
+    int64_t life = -1;
+    if (!(rt_call(c, MOD_MAIN_BASE + M1_GD_ELEMENT, 5, gmd, handle, pouch, (uint64_t)M1_POUCH_ITEMS, (uint64_t)(uint32_t)index) & 1))
+        life = -2;   // past the array's end
+    else if (!(rt_call(c, MOD_MAIN_BASE + M1_GD_GET_INT, 4, gmd, out, handle, (uint64_t)M1_ITEM_LIFE) & 1))
+        life = -3;   // the element has no uses field
+    else
+        life = *(volatile int32_t *)(uintptr_t)out;
+    *c = keep;
+    return life;
+}
+
+// Once per game pad read, with the reading thread's Cpu: the lookup the render thread asked for, if any.
+void m1_durability_guest(Cpu *c) {
+    int32_t ask = __atomic_load_n(&m1_ask, __ATOMIC_RELAXED);
+    if (ask < 0 || rt_game_version != 121) return;
+    uint64_t done = __atomic_load_n(&m1_answer, __ATOMIC_ACQUIRE);
+    if (done && (int32_t)(done >> 32) == ask) return;   // answered; a new ask or an equip change clears it
+    if (!plat_mutex_trylock(&m1_lock)) return;          // another pad read is looking it up
+    int kind = ask >> 16;
+    int32_t offset = (int16_t)(ask & 0xffff), equip = __atomic_load_n(&m1_pouch[kind].equip, __ATOMIC_ACQUIRE);
+    uint64_t gmd = __atomic_load_n(&m1_pouch[kind].gmd, __ATOMIC_RELAXED);
+    uint64_t pouch = __atomic_load_n(&m1_pouch[kind].pouch, __ATOMIC_RELAXED);
+    if (!gmd || equip < 0 || !mem_guest_readable(gmd, 0x200) || !mem_guest_readable(pouch, 16)) {
+        plat_mutex_unlock(&m1_lock);
+        return;
+    }
+    int64_t life = m1_pouch_life(c, gmd, pouch, equip + offset);
+    static int32_t last_ask = -1;
+    static int64_t last_life = -99;
+    if ((ask != last_ask || life != last_life) && m1_log())
+        last_ask = ask, last_life = life,
+        rt_log("m1 hover: kind=%d equipped index %d, offset %d -> index %d uses %lld", kind, equip, offset,
+               equip + offset, (long long)life);
+    // Only for the question still asked and the item it was counted from: the render thread may have moved on, or site
+    // A changed the equipped item (and cleared the answer), during the lookup. A slot without uses is answered too, so
+    // the pad reads stop asking the game while the cursor rests on it.
+    if (__atomic_load_n(&m1_ask, __ATOMIC_RELAXED) == ask &&
+        __atomic_load_n(&m1_pouch[kind].equip, __ATOMIC_ACQUIRE) == equip)
+        __atomic_store_n(&m1_answer, (uint64_t)(uint32_t)ask << 32 | (life >= 0 ? (uint32_t)life : M1_NO_USES),
+                         __ATOMIC_RELEASE);
+    plat_mutex_unlock(&m1_lock);
+}
+
+// The item is x8; the count is +8 and the max +0x18 (the same fields the native durability cheat uses).
+static void m1_read_probe(Cpu *c, int site) {
     uint64_t item = c->x[8];
     uint32_t count = 0, max = 0;
     if (item && !(item & 3) && mem_guest_readable(item, 0x20)) {
         count = *(volatile uint32_t *)(uintptr_t)(item + 8);
         max = *(volatile uint32_t *)(uintptr_t)(item + 0x18);
     }
+    int kind = (site == 'A') ? (int)(c->x[27] & 7) : -1;   // only site A carries the strip kind; B's w27 is unrelated
+    int changed = 0;
+    if (kind >= 0) {
+        changed = m1_equipped[kind].item != item || m1_equipped[kind].count != count;
+        __atomic_store_n(&m1_equipped[kind].count, count, __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_equipped[kind].max, max, __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_equipped[kind].item, item, __ATOMIC_RELEASE);
+        uint64_t fp = c->x[29] - 4;
+        int32_t equip = mem_guest_readable(fp, 4) ? *(volatile int32_t *)(uintptr_t)fp : -1;
+        int32_t was = __atomic_load_n(&m1_pouch[kind].equip, __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_pouch[kind].gmd, c->x[28], __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_pouch[kind].pouch, c->x[24], __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_pouch[kind].equip, equip, __ATOMIC_RELEASE);
+        if (equip != was) {   // the offsets now count from another item: an answer for the old one is wrong
+            __atomic_store_n(&m1_answer, 0, __ATOMIC_RELEASE);
+            if (m1_log()) rt_log("m1 equip: kind=%d index %d -> %d, uses %u", kind, was, equip, count);
+        }
+    }
     c->x[1] = count;   // the original ldr w1, [x8, #8]
-    m1_item_note(item, count, max);
-    static int n;
-    int k = __atomic_add_fetch(&n, 1, __ATOMIC_RELAXED);
-    if (k <= 400 || !(k & (k - 1)))
-        rt_log("m1 read #%d: item=%#llx count=%u max=%u; x19=%#llx x20=%#llx x26=%#llx", k,
-               (unsigned long long)item, count, max, (unsigned long long)c->x[19], (unsigned long long)c->x[20],
-               (unsigned long long)c->x[26]);
+    if (!m1_log()) return;
+    static int logged;
+    // Logged when site A's item or count changes (the reads repeat every frame), a few thousand lines at most.
+    // Site A's loop keeps the slot kind in w27 (0, 3, 4) and the actor in x20, the component in x23.
+    if (changed && logged < 3000)
+        logged++, rt_log("m1 read %c: item=%#llx count=%u max=%u; x19=%#llx x20=%#llx x21=%#llx x23=%#llx "
+                         "x25=%#llx x26=%#llx x27=%#llx x28=%#llx", site, (unsigned long long)item, count, max,
+                         (unsigned long long)c->x[19], (unsigned long long)c->x[20], (unsigned long long)c->x[21],
+                         (unsigned long long)c->x[23], (unsigned long long)c->x[25], (unsigned long long)c->x[26],
+                         (unsigned long long)c->x[27], (unsigned long long)c->x[28]);
 }
+static void m1_read_probe_a(Cpu *c) { m1_read_probe(c, 'A'); }
+static void m1_read_probe_b(Cpu *c) { m1_read_probe(c, 'B'); }
 
 static void m1_wear_probe(Cpu *c) {
     uint32_t w8 = (uint32_t)c->x[8], w9 = (uint32_t)c->x[9], w10 = (uint32_t)c->x[10];
@@ -78,8 +200,15 @@ static void m1_wear_probe(Cpu *c) {
 
 __attribute__((constructor)) static void m1_wear_register(void) {
     rt_register_host(HOST_M1_WEAR, m1_wear_probe);
-    rt_register_host(HOST_M1_READ_A, m1_read_probe);
-    rt_register_host(HOST_M1_READ_B, m1_read_probe);
+    rt_register_host(HOST_M1_READ_A, m1_read_probe_a);
+    rt_register_host(HOST_M1_READ_B, m1_read_probe_b);
 }
+
+#else
+
+// A build without a patch page has no read hooks: no numbers
+int m1_durability_equipped(int kind, uint32_t *count) { (void)kind, (void)count; return 0; }
+int m1_durability_hover(int kind, int offset, uint32_t *count) { (void)kind, (void)offset, (void)count; return 0; }
+void m1_durability_guest(Cpu *c) { (void)c; }
 
 #endif

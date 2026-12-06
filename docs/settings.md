@@ -125,13 +125,13 @@ Leaves out every dispatch of the compute shaders it names: up to 16 ids, separat
 | `test_pad` | `<lx>,<ly>,<rx>,<ry>` attaches a virtual gamepad whose sticks rest at these raw SDL axis values (-32768 to 32767). | The game sees a controller with that drift or deflection; a malformed value is logged and ignored. | Caution |
 | `test_pad_rumble_ms` | `<n>` gives the `test_pad` gamepad rumble, and each rumble write to it takes n ms, as a slow Bluetooth write does. | Only with `test_pad`; checks that a slow rumble write does not hold up the game thread. | Caution |
 | `test_prepare_shaders` | `1` translates every recorded shader on all usable CPUs during start. | Start takes longer and fills the shader cache folder; the CPU is fully used while it runs. | Caution |
-| `durability_numbers` (default `0`) | `1` draws the selected item's remaining uses under its name in the D-pad quick-select (M1, in development; not in the menu yet). [More](#durability_numbers) | A test switch: with the probe off it does nothing; with it on, the probe logs every wear and quick-select read. | Safe |
+| `durability_numbers` (default `0`) | `1` draws the hovered weapon's, bow's or shield's remaining uses above the quick-select cursor frame while that strip is open, hidden while the strip slides (QOL tab). [More](#durability_numbers) | Off: the stock strip and the game's own loads. | Safe |
 
 #### `durability_numbers`
 
-`1` draws the selected item's remaining uses under its name in the D-pad quick-select (M1, in development; not in the menu yet). The count comes from the hidden `m1_wear` probe set (`TOTK_M1_WEAR=1`), and on 1.2.1 the quick-select screen is not found yet, so it draws nothing there.
+`1` draws the hovered weapon's, bow's or shield's remaining uses above the quick-select cursor frame while that strip is open, hidden while the strip slides (QOL tab). It switches the `durability_numbers` patch set: the durability read hook (1.2.1 main+0x835F58) keeps the equipped item's live count and pouch handle, and hovered offsets are read from GameData on the game thread (`runtime/m1_wear.c`). 1.2.1 only; on 1.1.0 and 1.4.3 it does nothing. Nothing is drawn while `cheat_durability` is on (the cheat owns the same sites).
 
-**Effect of changing it.** A test switch: with the probe off it does nothing; with it on, the probe logs every wear and quick-select read.
+**Effect of changing it.** Off: the stock strip and the game's own loads.
 
 ## Input
 
