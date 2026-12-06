@@ -52,11 +52,11 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 | Clarity threshold | [`color_clarity_thresh`](../../totk.ini.example#L355) | slider |  | 0 to 20 % |
 | SDR output depth | [`color_output_depth`](../../totk.ini.example#L327) | choice |  | auto (10-bit SDR when available), 8bit, 10bit |
 | Output dither | [`color_dither`](../../totk.ini.example#L328) | choice |  | off, ordered, triangular |
-| HDR output | [`hdr`](../../totk.ini.example#L525) | on/off | 0 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
-| Peak brightness | [`hdr_peak_nits`](../../totk.ini.example#L526) | slider | 1000 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
-| Game brightness | [`hdr_game_nits`](../../totk.ini.example#L527) | slider | 203 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
-| HUD and menu brightness | [`hdr_ui_nits`](../../totk.ini.example#L528) | slider | 203 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
-| Highlight hue correction | [`hdr_hue`](../../totk.ini.example#L531) | slider | 70 | Highlight hue correction in percent (0 to 100): bright colours such as fire turn towards white as in the game's SDR picture, matching the light they cast; 0 keeps them fully saturated. |
+| HDR output | [`hdr`](../../totk.ini.example#L526) | on/off | 0 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| Peak brightness | [`hdr_peak_nits`](../../totk.ini.example#L527) | slider | 1000 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| Game brightness | [`hdr_game_nits`](../../totk.ini.example#L528) | slider | 203 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| HUD and menu brightness | [`hdr_ui_nits`](../../totk.ini.example#L529) | slider | 203 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| Highlight hue correction | [`hdr_hue`](../../totk.ini.example#L532) | slider | 70 | Highlight hue correction in percent (0 to 100): bright colours such as fire turn towards white as in the game's SDR picture, matching the light they cast; 0 keeps them fully saturated. |
 
 ---
 

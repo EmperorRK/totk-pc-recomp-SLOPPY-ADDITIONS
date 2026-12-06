@@ -34,7 +34,8 @@
 // 0xBC800000 or more dies while the material shader archive loads (lifted main+0x110c094 reads address 0x30 through a
 // null buffer). That happens at the game's own HeapDef sizes and at grown ones alike. Grown HeapDef heaps with the heap
 // held at this size boot and ran 15 minutes (notes: heap probe cases C..N, 2026-12-06), so the pool is capped
-// (cap_pool) instead of growing with the resolution, grass and texture extras past it. TOTK_APP_POOL is not capped.
+// (cap_pool) instead of growing with the resolution, grass and texture extras past it. TOTK_APP_POOL is not capped,
+// and 1.1.0 and 1.4.3, which have not been measured, keep the pool as it was.
 #define GAME_HEAP_CEILING 0xBC000000ull
 // What the game leaves outside its heap: pool - image - heap was 0x4355C000 at pools 0x105300000 and 0x108B00000.
 #define GAME_POOL_KEEP 0x4355C000ull
@@ -423,8 +424,9 @@ static uint64_t image_bytes(void) {
 // pool read (mem_info) or heap request, when every module is loaded and image_bytes is final. The space the grown HeapDef
 // heaps need then comes out of the heap's unnamed rest ("Reserved") instead of a larger heap. Called with lock held.
 static void cap_pool(void) {
-    if (pool_capped || pool_explicit || !ldr_count()) return;
+    if (pool_capped || !ldr_count()) return;
     pool_capped = 1;
+    if (pool_explicit || rt_game_version != 121) return;
     uint64_t most = image_bytes() + GAME_HEAP_CEILING + GAME_POOL_KEEP;
     if (L.pool <= most) return;
     rt_log("memory: application pool %#llx held at %#llx, so the game's heap stays within %llu MiB (the largest it boots "
@@ -837,9 +839,6 @@ int mem_info(uint32_t id, uint64_t *out) {
     default: return 0;
     }
     *out = v;
-    static int logged;   // the memory figures the game sizes its heap from, the first few asks
-    if ((id == 5 || id == 6 || id == 7 || id == 21 || id == 22) && __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED) < 24)
-        rt_log("memory: GetInfo %u -> %#llx (%llu MiB)", id, (unsigned long long)v, (unsigned long long)(v >> 20));
     return 1;
 }
 

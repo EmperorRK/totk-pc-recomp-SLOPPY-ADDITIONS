@@ -137,7 +137,7 @@ them on the **Screen** tab and the **Lighting**, **Anti-aliasing**, **Color**, *
 [menu.md](menu.md) lists what every tab holds, row by row. Grouped summary of what this fork adds:
 
 A fixed `shadow_res`, `grass_range` and texture heap extra are paid for out of one heap budget of **990208 KiB** of
-growth at 3840x2160, enough for a 2048 shadow map at 4K. The game's whole heap cannot pass 3008 MiB (past it the game
+growth on game 1.2.1 at 3840x2160, enough for a 2048 shadow map at 4K (916480 KiB on 1.4.3, not measured yet). The game's whole heap cannot pass 3008 MiB (past it the game
 dies while it loads, with no message of its own), so the port holds the heap there and the growth past about 913714 KiB
 comes out of the heap's spare rest; the budget keeps the part that ran 15 minutes. The shadow map is fitted first and
 the grass range takes what is left beside it, so a pair that does not fit keeps the sharper shadow and shortens the grass rather than

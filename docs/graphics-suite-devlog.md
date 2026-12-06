@@ -494,7 +494,8 @@ unnamed rest (`Reserved`). How much of the rest a boot can spare, 1.2.1 at 3840x
 | 192 MiB | shadow 3072 (growth 1,110,322 KiB) | FATAL at `main+0xd2fb54`, writing `0x430` |
 
 The game keeps allocating from that rest while it plays, so `HEAP_GROWTH_MAX_KIB` became 990,208 KiB (about 73 MiB of
-the rest, the 15-minute run), not the 110 MiB that only booted. The texture extra is held under the same budget.
+the rest, the 15-minute run), not the 110 MiB that only booted. The texture extra is held under the same budget. Game 1.1.0 and 1.4.3 are not measured: they keep the pool
+growing and the old 916,480 KiB.
 
 **The grass ceiling at 4K.** With the game's own shadow map, `grass_range = 214` survives: grass map 133.75 m, the `草`
 heap grows 9,318 → 42,672 KiB, growth 916,042 KiB, 3,278 frames, 0 validation errors. Above that the boot fails; the
