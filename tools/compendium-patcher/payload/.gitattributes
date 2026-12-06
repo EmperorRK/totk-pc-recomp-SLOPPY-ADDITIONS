@@ -1,0 +1,2 @@
+# The payload is compared byte for byte (make_payload.py --check): keep its line endings as committed.
+* -text

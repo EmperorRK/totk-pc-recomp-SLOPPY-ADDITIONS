@@ -1,118 +1,116 @@
 # Compendium Patcher for ZGW
 
-Rebuild the **ZGW desktop companion app** (the showcase, compendium and Complete Map) from an
-older portable exe. The old exe supplies the Electron runtime; the current `app.asar` is packed
-into a new portable exe.
-
-This is a helper for the companion app, not for TotK Recomp itself. The ZGW mod converter lives
-next door in [`../zgw`](../zgw/README.md).
+Turns **your own copy** of the ZGW companion app (`Zelda-Gone-Wild-1.0.8-portable-x64.exe`) into its **map edition**:
+a map page that follows Link live while you play TotK Recomp, tracks the ZGW chests in your save, and switches
+between Sky, Surface and Depths.
 
 **Download:** [ZGW-Compendium-Patcher.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Compendium-Patcher.zip)
-from the latest release holds this folder. The companion app itself is a separate download and is not in this
-repository.
+from the latest release. This is a helper for the ZGW companion app, not for TotK Recomp itself; the ZGW mod
+converter is next door in [`../zgw`](../zgw/README.md).
 
-> [!IMPORTANT]
-> **The map edition of the companion app is not published.** The patcher needs that edition's `app.asar`, and this
-> fork does not ship it: it is a modified build of the ZGW authors' app, which may not be shared without their
-> permission, and most of what it adds is map images of the game. Without that file the patcher has nothing to pack, so
-> for most players there is nothing to do here: the stock ZGW companion app works as it always has. The patcher is for
-> whoever already has the map edition's build.
+## Quick start: two clicks
 
-**Why rebuild it:** TotK Recomp's **Link coordinates** toggle (menu, General tab, off by default) was made for live
-view support in the updated companion app map editions. The updated app's Live tab reads that overlay as well as the
-curved minimap ring, prefers the overlay in Auto mode, and switches the map between Sky, Surface and Depths as the
-player changes layer. Older portable exes don't have those map features; this tool packs the current app into one.
+You need **Windows 10 or 11**, **[7-Zip](https://www.7-zip.org/)** (if it is missing, the patcher opens its page) and
+**`Zelda-Gone-Wild-1.0.8-portable-x64.exe`**, the ZGW companion app as ZGW publishes it, unchanged.
 
-**Works with:** the ZGW 1.0.7 and 1.0.8 portables. Both ship the same Electron 44.11.5 runtime; 1.0.8 changes only
-the version labels and a cache tag, with no new app content, so either one makes the same companion app. The
-current companion app's home page lists app and mod versions 1.0.7 / 1.0.8.
+1. Unzip `ZGW-Compendium-Patcher.zip` anywhere and double-click **`Compendium-Patcher.cmd`**.
+2. Pick **`Zelda-Gone-Wild-1.0.8-portable-x64.exe`** in the window that opens (it looks in Downloads first).
 
-## Quick start (double-click)
+A question about **Zelda Dungeon map pictures** follows: **No** is fine (see below for Yes). The patcher then needs
+under a minute. It installs **ZGW Complete Map**, puts a shortcut on the desktop and in the Start menu, and starts
+it. Press Enter to close the patcher's window.
 
-You need, before you start:
+**Live view:** in TotK Recomp, turn on **Link coordinates** (settings menu, General tab). In ZGW Complete Map, open
+**Map**, then **Live** on the left, and pick the TotK Recomp window. The map follows Link and switches layer with him.
 
-- **The old ZGW portable exe**, 1.0.7 or 1.0.8 (for example `Zelda-Gone-Wild-1.0.8-portable-x64.exe`).
-- **The current companion app's `app.asar`** (in the companion app build, `dist-out\win-unpacked\resources\app.asar`).
-- **[7-Zip](https://www.7-zip.org/)**, installed normally.
-- **Node.js with electron-builder**: the companion app's `build-tools` folder has it.
+## Optional: sharper map pictures from Zelda Dungeon
 
-Then:
+Without them, the map uses the ZGW app's own map pictures. Zelda Dungeon's are sharper. **They are not part of this
+patcher and never will be:** you download them yourself, from Zelda Dungeon's own page, and they go only into your
+own copy of the app.
 
-1. Unzip `ZGW-Compendium-Patcher.zip` anywhere and double-click **`Compendium-Patcher.cmd`**. A console window opens.
-2. **Step 1 of 2:** a file picker opens. Pick the old ZGW portable exe.
-3. **Step 2 of 2:** a second picker opens. Pick the `app.asar`.
-4. If electron-builder is not on your PATH, a folder picker asks for the companion app's `build-tools` folder (the
-   one with `node_modules\.bin\electron-builder.cmd` inside).
-5. Wait: unpacking and packing take a few minutes. When it is done, Explorer opens the `out\` folder with the new exe
-   selected, named like `Zelda-Gone-Wild-1.0.8-plus-map-features-portable-x64.exe`. Run that exe instead of the old one.
-6. Press **Enter** to close the console window.
+1. When the patcher asks *"Add them now?"*, answer **Yes**. Zelda Dungeon's GitHub page,
+   [github.com/zeldadungeon/maps](https://github.com/zeldadungeon/maps), opens in your browser.
+2. On that page, click the green **Code** button, then **Download ZIP** (`maps-develop.zip`, about 400 MB).
+3. Pick that zip in the patcher's window. Adding the pictures takes a minute or two more.
 
-If something is missing, the window says what in red and stays open until you press Enter. Cancelling a picker stops
-the patcher without changing anything. The rest of this page is for running it from a command line.
+To add them later, run the patcher again: it rebuilds the app from your 1.0.8 exe, with the pictures this time.
 
-## What it does
+## What this patcher contains, and what it does not
 
-1. Unpacks the old portable exe (NSIS → `app-64.7z`).
-2. Keeps its Electron runtime and removes the old `resources\app.asar`.
-3. Reads the version and icon from the new `app.asar`.
-4. Packs the new `app.asar` with electron-builder into a fresh portable exe named after the old
-   exe plus `-plus-map-features`.
-5. Verifies the packaged `app.asar` hash against the input.
+| Part | Where it comes from | Shipped here? |
+|---|---|---|
+| The ZGW companion app: its code, gallery, wiki, ZGW chest list and map pictures | **your** `Zelda-Gone-Wild-1.0.8-portable-x64.exe` | **No** |
+| The map edition's changes to 13 of the app's files | [`payload/base.json`](payload/base.json): only the changed text, with the SHA256 of each original file and of the result | Yes |
+| The map edition's own code: the map page and the live tracker | [`payload/files/`](payload/files) | Yes |
+| [Leaflet](https://leafletjs.com) 1.9.4, the map library | `payload/files/dist/map-app/vendor/` | Yes (BSD-2-Clause, [licence](payload/LICENSE-Leaflet.txt)) |
+| Zelda Dungeon's map pictures and icons | **you** download them from [github.com/zeldadungeon/maps](https://github.com/zeldadungeon/maps) | **No, never** |
+| Marker data for shrines, koroks, quests, outfits and the Hyrule Compendium | not available | No |
 
-The result is a complete new portable exe, not a delta patch. The app payload comes from
-`app.asar`; the old exe is only the runtime and packaging base.
+In short: the patcher carries only the map edition's own code and its edits. Everything made by ZGW or by Zelda
+Dungeon comes from the copies you download from them, stays on your PC, and is never uploaded, hosted or downloaded by
+this project. The patcher downloads nothing by itself. This project is not affiliated with ZGW or Zelda Dungeon;
+their work belongs to them.
 
-## Requirements
+**Why no shrines, koroks or quests?** The map edition's full marker lists were built from Zelda Dungeon's markers and
+data taken from the game's files. Neither may be shipped here, so the map shows the ZGW chests only. Building those
+lists on your own PC from your own files is a possible later addition.
 
-- Windows PowerShell 5.1 or later.
-- [7-Zip](https://www.7-zip.org/) (`7z.exe`) installed or on `PATH`.
-- Node.js with electron-builder installed. Pass its folder with `-BuildTools`, or have
-  `electron-builder.cmd` on `PATH`. For the companion app build tree, that is the
-  `zgw-complete-map\build-tools` folder.
-- The current companion app's `app.asar`.
+## What the patcher does
 
-## Usage
+1. Unpacks the exe you picked with 7-Zip into `%TEMP%\zgw-compendium-patcher`.
+2. Checks that its app is exactly the ZGW 1.0.8 one (by the SHA256 of the app archive's index); any other version or
+   a changed exe is refused, so the edits always meet the text they were made for.
+3. Applies the edits, checks each result against its SHA256, adds the map edition's own files (and the Zelda
+   Dungeon pictures, if you picked them) and rebuilds the app archive (`resources\app.asar`).
+4. Writes the new archive's hash into the app's exe. The app checks that hash at start and refuses an archive that
+   does not match it, so this step is what lets the changed app run.
+5. Installs the result to `%LOCALAPPDATA%\Programs\ZGW Complete Map` and adds the shortcuts.
+
+Your original exe is only read, never changed. Your TotK saves are only read by the app, as before.
+
+## Updating and removing
+
+- **Run the patcher again** to reinstall, for example to add the map pictures or after a new patcher release. It
+  replaces only the folder it made before (it holds a `zgw-complete-map.install` file); close the app first.
+- **To remove it,** delete `%LOCALAPPDATA%\Programs\ZGW Complete Map` and the two shortcuts. The app's settings are
+  in `%APPDATA%\Zelda Gone Wild - Complete Map`.
+
+## Troubleshooting
+
+| Message | What to do |
+|---|---|
+| *This is not the original ZGW 1.0.8 portable exe* | Download `Zelda-Gone-Wild-1.0.8-portable-x64.exe` again from ZGW and pick that file. Other versions (1.0.7 included) are not supported yet. |
+| *7-Zip is needed to unpack the exe* | Install 7-Zip from the page that opened, then run the patcher again. |
+| *The zip holds no public\totk\tiles* | Pick the zip from [github.com/zeldadungeon/maps](https://github.com/zeldadungeon/maps) (Code, Download ZIP), not another one. |
+| *ZGW Complete Map is running* | Close the app, then run the patcher again. |
+| *... exists and was not made by this patcher* | Something else is in the install folder: move it, or pass `-InstallDir` with another folder. |
+
+Every message stays on screen until you press Enter. With `-KeepWork` the unpacked files stay in
+`%TEMP%\zgw-compendium-patcher` for a closer look.
+
+## Command line
 
 ```powershell
-.\Compendium-Patcher.ps1 `
-  -OldExe "C:\path\Zelda-Gone-Wild-1.0.8-portable-x64.exe" `
-  -AppAsar "C:\path\zgw-complete-map\dist-out\win-unpacked\resources\app.asar" `
-  -BuildTools "C:\path\zgw-complete-map\build-tools" `
-  -OutDir ".\out"
+.\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\Zelda-Gone-Wild-1.0.8-portable-x64.exe" `
+  [-MapPictures "$env:USERPROFILE\Downloads\maps-develop.zip"] [-NoMapPictures] [-InstallDir DIR] `
+  [-NoShortcuts] [-NoStart] [-KeepWork]
 ```
 
-Or through the command wrapper:
+| Option | Meaning |
+|---|---|
+| `-OldExe` | The ZGW 1.0.8 portable exe. Without it the patcher asks in a file picker and waits for Enter at the end. |
+| `-MapPictures` | The Zelda Dungeon zip you downloaded; its TotK map pictures and icons go into the app. |
+| `-NoMapPictures` | Do not ask about the Zelda Dungeon map pictures. |
+| `-InstallDir` | Install folder; default `%LOCALAPPDATA%\Programs\ZGW Complete Map`. |
+| `-NoShortcuts`, `-NoStart` | Skip the shortcuts; do not start the app at the end. |
+| `-KeepWork` | Keep the unpacked files. |
 
-```bat
-Compendium-Patcher.cmd -OldExe "C:\path\old.exe" -AppAsar "C:\path\app.asar" -BuildTools "C:\path\build-tools"
-```
+## For the map edition's developer
 
-The output keeps the old exe's base name and appends the suffix, so a
-`Zelda-Gone-Wild-1.0.8-portable-x64.exe` input becomes
-`Zelda-Gone-Wild-1.0.8-plus-map-features-portable-x64.exe`. It defaults to `out\` next to this script.
-
-## Options
-
-| Option | Default | Meaning |
-|---|---|---|
-| `-OldExe` | required | ZGW portable exe, 1.0.7 or 1.0.8 |
-| `-AppAsar` | required | Current companion `app.asar` |
-| `-OutDir` | `out\` | Where the finished portable exe goes |
-| `-WorkDir` | `%TEMP%\zgw-compendium-patcher` | Scratch location |
-| `-BuildTools` | search `PATH` | Folder with `node_modules\.bin\electron-builder.cmd` |
-| `-ProductName` | `Zelda Gone Wild - Complete Map` | Product name in the new exe |
-| `-AppId` | `com.zgw.completemap` | Windows application id |
-| `-NameSuffix` | `-plus-map-features` | Added to the old exe's base name for the output file |
-| `-Icon` | `dist\favicon.ico` in `app.asar` | Icon for the new exe |
-| `-ElectronVersion` | `44.11.5` | Electron version of the old runtime |
-| `-KeepWork` | off | Keep the extracted runtime and generated config |
-
-## Notes
-
-- The old exe must be an electron-builder portable build that contains `app-64.7z`.
-- Use an `app.asar` built for the same Electron line as the old runtime. The 1.0.7 and 1.0.8 ZGW
-  portables and the 1.0.11 companion app all use Electron 44.11.5.
-- If the runtime is older than the app, the patcher warns only when the packed `app.asar`
-  differs; check the app after changing Electron versions.
-- No game data is read or written by this tool. The finished exe contains the companion app
-  only.
+`payload/` is generated by [`make_payload.py`](make_payload.py) from the stock 1.0.8 `app.asar` and the map edition's
+build; its docstring has the commands. Work on the edition in a folder outside this repository and pass it with
+`--edition-dir`: the full changed files hold ZGW's code, so only the edits are committed. `make_payload.py` refuses
+to classify an edition file it does not know, and never copies Zelda Dungeon's files or data built from game files.
+`--check` confirms the committed payload still rebuilds the edition exactly. [`lib/Asar.ps1`](lib/Asar.ps1) reads
+and writes the app archive and updates the hash in the exe.

@@ -18,6 +18,14 @@ Two controls the players asked for:
   writes `totk.ini` first, then relaunches with the same command line, as the prompts' Restart now does; it asks for
   confirmation, and progress since the last save is lost.
 
+## Unreleased
+
+- **ZGW companion app map edition in two clicks:** the Compendium Patcher now turns your own
+  `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into the map edition (live position, ZGW chest progress, Sky / Surface /
+  Depths) and installs it with shortcuts. It ships only the edition's own code and edits; Zelda Dungeon's sharper map
+  pictures are an optional step you download yourself. No Node.js, build tools or `app.asar` needed any more
+  ([guide](tools/compendium-patcher/README.md)).
+
 ## 1.3.4 — 2026-12-06
 
 Amiibo update: the two amiibo additions below, in code, on game 1.2.1 and 1.4.3. Both are off by default and live, on

@@ -1,360 +1,338 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Compendium Patcher for ZGW - rebuild the ZGW companion app from an older portable exe.
+  Compendium Patcher for ZGW - turn your own ZGW 1.0.8 portable exe into the companion app's map edition.
 
 .DESCRIPTION
-  Run with no arguments (double-click Compendium-Patcher.cmd), it asks for each file in a
-  file picker, checks for 7-Zip and electron-builder before it starts, opens the output folder
-  when it is done and keeps its window open, so an error stays readable.
+  Double-click Compendium-Patcher.cmd and pick Zelda-Gone-Wild-1.0.8-portable-x64.exe: the patcher unpacks that
+  exe, applies the map edition's edits (payload\base.json) and own files (payload\files) to the app inside it,
+  rebuilds the app archive, updates the archive hash the exe checks at start, installs the result and adds
+  "ZGW Complete Map" shortcuts to the desktop and the Start menu.
 
-  The older portable exe supplies the Electron runtime. Its old app.asar is removed, and the
-  current ZGW companion app.asar is packed into a new portable exe with electron-builder.
-  The result is a complete new portable build, not a delta patch.
+  Nothing from the ZGW app, Zelda Dungeon or the game ships with the patcher: the app comes from the exe you pick.
+  The map shows the ZGW chests, your progress on them and the live position on the app's own map pictures.
+
+  Optionally it adds Zelda Dungeon's sharper map pictures from a zip you download yourself from Zelda Dungeon's
+  GitHub page (https://github.com/zeldadungeon/maps, Code > Download ZIP). The patcher never downloads them: they
+  go from Zelda Dungeon to you, and into your own copy of the app.
+
+  Run with no arguments it asks for the exe in a file picker and keeps its window open at the end, so a message
+  stays readable.
 
 .PARAMETER OldExe
-  The ZGW portable exe, 1.0.7 or 1.0.8, e.g. Zelda-Gone-Wild-1.0.8-portable-x64.exe.
-  Both ship Electron 44.11.5 and give the same result.
+  The ZGW 1.0.8 portable exe, Zelda-Gone-Wild-1.0.8-portable-x64.exe, unchanged.
 
-.PARAMETER AppAsar
-  The current companion app's app.asar, e.g.
-  zgw-complete-map\dist-out\win-unpacked\resources\app.asar.
+.PARAMETER MapPictures
+  The zip of https://github.com/zeldadungeon/maps you downloaded (maps-develop.zip). Its Tears of the Kingdom map
+  pictures and icons go into the app. Without it, and with -NoMapPictures, the app keeps its own map pictures.
 
-.PARAMETER OutDir
-  Directory for the finished portable exe. Defaults to out\ next to this script.
+.PARAMETER NoMapPictures
+  Do not ask about the Zelda Dungeon map pictures.
 
-.PARAMETER WorkDir
-  Scratch directory. A unique run folder is created inside it. Defaults to %TEMP%.
+.PARAMETER InstallDir
+  Where the map edition goes. Defaults to %LOCALAPPDATA%\Programs\ZGW Complete Map. A folder this patcher made
+  before is replaced; any other non-empty folder is refused.
 
-.PARAMETER BuildTools
-  Folder containing electron-builder's node_modules\.bin\electron-builder.cmd, or the
-  electron-builder.cmd itself. Defaults to searching PATH.
+.PARAMETER NoShortcuts
+  Skip the desktop and Start menu shortcuts.
 
-.PARAMETER ProductName
-  Product name written into the new exe.
-
-.PARAMETER AppId
-  Windows application id written into the new exe.
-
-.PARAMETER NameSuffix
-  Text appended to the old exe's base name for the finished file.
-  Defaults to -plus-map-features.
-
-.PARAMETER Icon
-  .ico for the new exe. Defaults to dist\favicon.ico read from AppAsar.
-
-.PARAMETER ElectronVersion
-  Electron version used by the old runtime. Defaults to 44.11.5.
+.PARAMETER NoStart
+  Do not start the map edition when it is installed.
 
 .PARAMETER KeepWork
-  Keep the extracted runtime and generated electron-builder config for inspection.
+  Keep the unpacked files in %TEMP%\zgw-compendium-patcher for inspection.
 
 .EXAMPLE
-  .\Compendium-Patcher.ps1 `
-    -OldExe "C:\Users\Ryan\Downloads\Zelda-Gone-Wild-1.0.8-portable-x64.exe" `
-    -AppAsar "C:\Users\Ryan\.gemini\antigravity\scratch\zgw-complete-map\dist-out\win-unpacked\resources\app.asar" `
-    -BuildTools "C:\Users\Ryan\.gemini\antigravity\scratch\zgw-complete-map\build-tools"
+  .\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\Zelda-Gone-Wild-1.0.8-portable-x64.exe"
 #>
 [CmdletBinding()]
 param(
     [string] $OldExe,
-    [string] $AppAsar,
-
-    [string] $OutDir,
-    [string] $WorkDir,
-    [string] $BuildTools,
-    [string] $ProductName = "Zelda Gone Wild - Complete Map",
-    [string] $AppId = "com.zgw.completemap",
-    [string] $NameSuffix = "-plus-map-features",
-    [string] $Icon,
-    [string] $ElectronVersion = "44.11.5",
+    [string] $MapPictures,
+    [switch] $NoMapPictures,
+    [string] $InstallDir,
+    [switch] $NoShortcuts,
+    [switch] $NoStart,
     [switch] $KeepWork
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = 'Stop'
 $ScriptRoot = $PSScriptRoot
-
-# Started without the two files (a double-click on the .cmd): ask for them in pickers and keep
-# the window open at the end, because the console closes as soon as the script returns.
-$Interactive = -not $OldExe -and -not $AppAsar
+$Interactive = -not $OldExe
+$ProductName = 'ZGW Complete Map'
+$StockExeName = 'Zelda Gone Wild.exe'
+# The file that marks an install folder as this patcher's, so a reinstall may replace it.
+$InstallMarker = 'zgw-complete-map.install'
 
 function Wait-ForClose {
     if ($Interactive) {
-        Write-Host ""
-        Read-Host "Press Enter to close this window" | Out-Null
+        Write-Host ''
+        Read-Host 'Press Enter to close this window' | Out-Null
     }
 }
 
 trap {
-    Write-Host ""
+    Write-Host ''
     Write-Host "The patcher stopped: $($_.Exception.Message)" -ForegroundColor Red
     Wait-ForClose
     exit 1
 }
 
-function Select-File {
-    param([string] $Title, [string] $Filter)
+. (Join-Path $ScriptRoot 'lib\Asar.ps1')
+
+function Select-StockExe {
     Add-Type -AssemblyName System.Windows.Forms
     $dialog = New-Object System.Windows.Forms.OpenFileDialog
-    $dialog.Title = $Title
-    $dialog.Filter = $Filter
-    if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { throw "No file picked: $Title" }
+    $dialog.Title = 'Pick your Zelda-Gone-Wild-1.0.8-portable-x64.exe'
+    $dialog.Filter = 'ZGW portable exe (*.exe)|*.exe'
+    $downloads = Join-Path $env:USERPROFILE 'Downloads'
+    if (Test-Path -LiteralPath $downloads) { $dialog.InitialDirectory = $downloads }
+    $guess = Join-Path $downloads 'Zelda-Gone-Wild-1.0.8-portable-x64.exe'
+    if (Test-Path -LiteralPath $guess) { $dialog.FileName = 'Zelda-Gone-Wild-1.0.8-portable-x64.exe' }
+    if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { throw 'No exe picked, so nothing was changed.' }
     return $dialog.FileName
 }
 
-function Select-Folder {
-    param([string] $Description)
+function Request-MapPictures {
+    # Asks whether to add Zelda Dungeon's map pictures; returns the zip the player picked, or $null.
     Add-Type -AssemblyName System.Windows.Forms
-    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-    $dialog.Description = $Description
-    if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { throw "No folder picked: $Description" }
-    return $dialog.SelectedPath
+    $text = "The map works without this step, on the ZGW app's own map pictures.`n`n" +
+        "Zelda Dungeon's map pictures are sharper. They are not part of this patcher: you download them yourself " +
+        "from Zelda Dungeon's GitHub page (a zip of about 400 MB), and they go only into your own copy of the app.`n`n" +
+        "Add them now?`n`n" +
+        "Yes: the page opens in your browser. Click the green Code button, then Download ZIP, and pick that zip " +
+        "in the window that follows.`n" +
+        "No: install without them. You can run the patcher again later to add them."
+    $answer = [System.Windows.Forms.MessageBox]::Show($text, 'Optional: Zelda Dungeon map pictures',
+        [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
+    if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return $null }
+    $downloads = Join-Path $env:USERPROFILE 'Downloads'
+    $existing = Get-ChildItem -LiteralPath $downloads -Filter 'maps-*.zip' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $existing) { Start-Process 'https://github.com/zeldadungeon/maps' }
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Title = 'Pick the Zelda Dungeon zip you downloaded (maps-develop.zip)'
+    $dialog.Filter = 'Zip (*.zip)|*.zip'
+    if (Test-Path -LiteralPath $downloads) { $dialog.InitialDirectory = $downloads }
+    if ($existing) { $dialog.FileName = $existing.Name }
+    if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) {
+        Write-Host '  No zip picked: installing without the Zelda Dungeon map pictures.'
+        return $null
+    }
+    return $dialog.FileName
 }
 
-if (-not $OutDir) { $OutDir = Join-Path $ScriptRoot "out" }
-elseif (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path (Get-Location) $OutDir }
-if (-not $WorkDir) { $WorkDir = Join-Path $env:TEMP "zgw-compendium-patcher" }
-
-function Read-AsarEntry {
-    param(
-        [Parameter(Mandatory = $true)][string] $Path,
-        [Parameter(Mandatory = $true)][string] $EntryPath
-    )
-    $fs = [IO.File]::OpenRead($Path)
-    try {
-        $reader = New-Object IO.BinaryReader($fs)
-        $null = $reader.ReadUInt32()
-        $headerSize = $reader.ReadUInt32()
-        $null = $reader.ReadUInt32()
-        $jsonSize = $reader.ReadUInt32()
-        $header = [Text.Encoding]::UTF8.GetString($reader.ReadBytes([int] $jsonSize)) | ConvertFrom-Json
-        $node = $header
-        foreach ($segment in $EntryPath.Split("/")) {
-            if (-not $segment) { continue }
-            $property = $node.files.PSObject.Properties[$segment]
-            if (-not $property) { throw "The app.asar has no $EntryPath entry (missing $segment)." }
-            $node = $property.Value
+function Add-MapPictures {
+    # Unpacks the Tears of the Kingdom tiles and icons from the player's Zelda Dungeon zip and returns the archive
+    # entries for them, plus tiles/manifest.json: per layer and zoom, a bit per tile that exists (bit y * 2^zoom + x),
+    # which the map uses to skip tiles over empty space.
+    param([string] $SevenZip, [string] $Zip, [string] $OutDir)
+    & $SevenZip x $Zip "-o$OutDir" '-ir!*\public\totk\tiles\*' '-ir!*\public\totk\icons\*' -y | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "7-Zip could not unpack $Zip (exit $LASTEXITCODE)." }
+    $totk = Get-ChildItem -LiteralPath $OutDir -Recurse -Directory -Filter 'totk' |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'tiles') } | Select-Object -First 1
+    if (-not $totk) { throw "$Zip holds no public\totk\tiles: pick the zip of https://github.com/zeldadungeon/maps." }
+    $entries = New-Object System.Collections.Generic.List[hashtable]
+    $layers = [ordered]@{}
+    $count = 0
+    foreach ($layer in @('surface', 'sky', 'depths')) {
+        $layerDir = Join-Path $totk.FullName "tiles\$layer"
+        if (-not (Test-Path -LiteralPath $layerDir)) { throw "The zip has no $layer map pictures." }
+        $zooms = [ordered]@{}
+        foreach ($zDir in (Get-ChildItem -LiteralPath $layerDir -Directory | Where-Object { $_.Name -match '^\d+$' } | Sort-Object { [int] $_.Name })) {
+            $z = [int] $zDir.Name
+            $dim = 1 -shl $z
+            $bits = New-Object byte[] ([Math]::Ceiling($dim * $dim / 8))
+            foreach ($tile in (Get-ChildItem -LiteralPath $zDir.FullName -File -Filter '*.jpg')) {
+                if ($tile.BaseName -notmatch '^(\d+)_(\d+)$') { continue }
+                $x = [int] $Matches[1]; $y = [int] $Matches[2]
+                if ($x -ge $dim -or $y -ge $dim) { continue }
+                $i = $y * $dim + $x
+                $bits[$i -shr 3] = $bits[$i -shr 3] -bor (1 -shl ($i -band 7))
+                $entries.Add(@{ Path = "/dist/map-app/tiles/$layer/$z/$($tile.Name)"; FilePath = $tile.FullName })
+                $count++
+            }
+            $zooms["$z"] = [Convert]::ToBase64String($bits)
         }
-        if ($node.unpacked) { throw "The app.asar entry $EntryPath is unpacked; this tool expects a packed file." }
-        $fs.Position = 8 + [int64] $headerSize + [int64] $node.offset
-        return ,$reader.ReadBytes([int] $node.size)
+        $layers[$layer] = $zooms
     }
-    finally {
-        $fs.Dispose()
+    if ($count -lt 1000) { throw "The zip holds only $count map pictures: pick the zip of https://github.com/zeldadungeon/maps." }
+    $layerJson = ($layers.Keys | ForEach-Object {
+        $l = $_
+        '"' + $l + '":{' + (($layers[$l].Keys | ForEach-Object { '"' + $_ + '":"' + $layers[$l][$_] + '"' }) -join ',') + '}'
+    }) -join ','
+    $manifest = '{"mapSizePixels":36096,"mapSizeCoords":12032,"tileSize":564,"minZoom":0,"maxNativeZoom":6,"layers":{' + $layerJson + '}}'
+    $entries.Add(@{ Path = '/dist/map-app/tiles/manifest.json'; Bytes = [Text.Encoding]::UTF8.GetBytes($manifest) })
+    $iconDir = Join-Path $totk.FullName 'icons'
+    if (Test-Path -LiteralPath $iconDir) {
+        foreach ($icon in (Get-ChildItem -LiteralPath $iconDir -File)) {
+            $entries.Add(@{ Path = "/dist/map-app/icons/zd/$($icon.Name)"; FilePath = $icon.FullName })
+        }
     }
+    Write-Host "  $count Zelda Dungeon map pictures added."
+    return ,$entries
 }
 
 function Find-SevenZip {
     $command = Get-Command 7z.exe -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
-    foreach ($candidate in @("C:\Program Files\7-Zip\7z.exe", "C:\Program Files (x86)\7-Zip\7z.exe")) {
-        if (Test-Path -LiteralPath $candidate) { return $candidate }
+    foreach ($candidate in @("$env:ProgramFiles\7-Zip\7z.exe", "${env:ProgramFiles(x86)}\7-Zip\7z.exe")) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate)) { return $candidate }
     }
-    throw "7-Zip (7z.exe) is required to unpack the old portable exe. Install 7-Zip or put 7z.exe on PATH."
+    if ($Interactive) { Start-Process 'https://www.7-zip.org/' }
+    throw '7-Zip is needed to unpack the exe. Install it from https://www.7-zip.org/ (the page just opened), then run the patcher again.'
 }
 
-function Find-ElectronBuilder {
-    param([string] $BuildTools)
-    $candidates = New-Object System.Collections.Generic.List[string]
-    if ($BuildTools) {
-        if (Test-Path -LiteralPath $BuildTools -PathType Leaf) {
-            $candidates.Add((Resolve-Path -LiteralPath $BuildTools).Path)
-        }
-        else {
-            $candidates.Add((Join-Path $BuildTools "node_modules\.bin\electron-builder.cmd"))
-            $candidates.Add((Join-Path $BuildTools "electron-builder.cmd"))
-            $candidates.Add((Join-Path $BuildTools "node_modules\.bin\electron-builder"))
-        }
-    }
-    foreach ($name in @("electron-builder.cmd", "electron-builder")) {
-        $command = Get-Command $name -ErrorAction SilentlyContinue
-        if ($command) { $candidates.Add($command.Source) }
-    }
-    foreach ($candidate in $candidates) {
-        if ($candidate -and (Test-Path -LiteralPath $candidate)) {
-            return (Resolve-Path -LiteralPath $candidate).Path
-        }
-    }
-    throw "electron-builder was not found. Pass -BuildTools with the folder that contains node_modules\.bin\electron-builder.cmd (for example the zgw-complete-map build-tools folder)."
+function Invoke-SevenZip {
+    param([string] $SevenZip, [string] $Archive, [string] $OutDir)
+    & $SevenZip x $Archive "-o$OutDir" -y | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "7-Zip could not unpack $Archive (exit $LASTEXITCODE)." }
 }
 
+function Read-Json {
+    param([string] $Path)
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $serializer.MaxJsonLength = [int]::MaxValue
+    return $serializer.DeserializeObject([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8))
+}
+
+function Invoke-Edits {
+    # Applies [start, end, text] edits (byte offsets into the stock file, text as UTF-8) in order.
+    param([byte[]] $Stock, $Edits)
+    $out = New-Object IO.MemoryStream
+    $at = 0
+    foreach ($op in $Edits) {
+        $start = [int] $op[0]; $end = [int] $op[1]
+        if ($start -lt $at -or $end -lt $start -or $end -gt $Stock.Length) { throw 'The payload holds an edit outside the stock file.' }
+        $out.Write($Stock, $at, $start - $at)
+        $text = [Text.Encoding]::UTF8.GetBytes([string] $op[2])
+        $out.Write($text, 0, $text.Length)
+        $at = $end
+    }
+    $out.Write($Stock, $at, $Stock.Length - $at)
+    return ,$out.ToArray()
+}
+
+function New-Shortcut {
+    param([string] $Path, [string] $Target)
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($Path)
+    $link.TargetPath = $Target
+    $link.WorkingDirectory = Split-Path -Parent $Target
+    $link.Description = 'ZGW companion app, map edition'
+    $link.Save()
+}
+
+# --- 1. The stock exe -----------------------------------------------------------------------------------------------
+Write-Host 'ZGW Compendium Patcher' -ForegroundColor Cyan
+Write-Host 'Turns your own ZGW 1.0.8 portable exe into the map edition of the companion app.'
+Write-Host ''
 if ($Interactive) {
-    Write-Host "ZGW Compendium Patcher" -ForegroundColor Cyan
-    Write-Host "Step 1 of 2: pick your old ZGW portable exe (1.0.7 or 1.0.8)."
-    $OldExe = Select-File -Title "Step 1 of 2: the old ZGW portable exe (1.0.7 or 1.0.8)" -Filter "Portable exe (*.exe)|*.exe"
-    Write-Host "  $OldExe"
-    Write-Host "Step 2 of 2: pick the current companion app's app.asar."
-    $AppAsar = Select-File -Title "Step 2 of 2: the current companion app's app.asar" -Filter "Electron app (app.asar)|*.asar"
-    Write-Host "  $AppAsar"
+    Write-Host 'Pick Zelda-Gone-Wild-1.0.8-portable-x64.exe in the window that opens.'
+    $OldExe = Select-StockExe
 }
-if (-not $OldExe -or -not $AppAsar) { throw "Pass both -OldExe and -AppAsar, or start the patcher with no arguments to pick them." }
-
-foreach ($required in @($OldExe, $AppAsar)) {
-    if (-not (Test-Path -LiteralPath $required)) { throw "Required file not found: $required" }
-}
+if (-not (Test-Path -LiteralPath $OldExe -PathType Leaf)) { throw "File not found: $OldExe" }
 $OldExe = (Resolve-Path -LiteralPath $OldExe).Path
-$AppAsar = (Resolve-Path -LiteralPath $AppAsar).Path
-if ($Icon) {
-    if (-not (Test-Path -LiteralPath $Icon)) { throw "Icon not found: $Icon" }
-    $Icon = (Resolve-Path -LiteralPath $Icon).Path
+Write-Host "  $OldExe"
+if (-not $InstallDir) { $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\$ProductName" }
+if ($Interactive -and -not $NoMapPictures -and -not $MapPictures) { $MapPictures = Request-MapPictures }
+if ($MapPictures) {
+    if (-not (Test-Path -LiteralPath $MapPictures -PathType Leaf)) { throw "File not found: $MapPictures" }
+    $MapPictures = (Resolve-Path -LiteralPath $MapPictures).Path
+    Write-Host "  Zelda Dungeon map pictures from $MapPictures"
 }
 
-if (-not $NameSuffix) { throw "-NameSuffix cannot be empty." }
-if (-not $NameSuffix.StartsWith("-")) { $NameSuffix = "-$NameSuffix" }
-$oldBaseName = [IO.Path]::GetFileNameWithoutExtension($OldExe)
-if ($oldBaseName -match "(?i)-portable-x64$") {
-    $artifactName = ($oldBaseName -replace "(?i)-portable-x64$", "") + $NameSuffix + "-portable-x64.exe"
-}
-else {
-    $artifactName = $oldBaseName + $NameSuffix + ".exe"
-}
-if ([string]::Equals($artifactName, [IO.Path]::GetFileName($OldExe), [StringComparison]::OrdinalIgnoreCase)) {
-    throw "The output name would be the same as the input exe. Choose a different -NameSuffix."
-}
-
+$payloadDir = Join-Path $ScriptRoot 'payload'
+$base = Read-Json (Join-Path $payloadDir 'base.json')
 $sevenZip = Find-SevenZip
-if ($Interactive -and -not $BuildTools -and
-    -not (Get-Command electron-builder.cmd -ErrorAction SilentlyContinue) -and
-    -not (Get-Command electron-builder -ErrorAction SilentlyContinue)) {
-    Write-Host "electron-builder is not on PATH: pick the folder that holds node_modules\.bin\electron-builder.cmd"
-    Write-Host "(for the companion app build tree, its build-tools folder)."
-    $BuildTools = Select-Folder -Description "The folder that holds node_modules\.bin\electron-builder.cmd (the companion app's build-tools folder)"
-}
-$builder = Find-ElectronBuilder -BuildTools $BuildTools
 
-New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
-$runName = "run-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + ([guid]::NewGuid().ToString("N").Substring(0, 6))
-$runDir = Join-Path $WorkDir $runName
+$workRoot = Join-Path $env:TEMP 'zgw-compendium-patcher'
+$runDir = Join-Path $workRoot ('run-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $success = $false
-
 try {
-    if (-not $Interactive) { Write-Host "ZGW Compendium Patcher" -ForegroundColor Cyan }
-    Write-Host "Reading $AppAsar ..." -ForegroundColor Cyan
-    $packageBytes = Read-AsarEntry -Path $AppAsar -EntryPath "package.json"
-    $package = [Text.Encoding]::UTF8.GetString($packageBytes) | ConvertFrom-Json
-    $version = [string] $package.version
-    if (-not $version) { throw "The app.asar package.json has no version." }
+    # --- 2. Unpack it -------------------------------------------------------------------------------------------
+    Write-Host 'Unpacking the exe (about a minute) ...' -ForegroundColor Cyan
+    Invoke-SevenZip -SevenZip $sevenZip -Archive $OldExe -OutDir (Join-Path $runDir 'sfx')
+    $appArchive = Get-ChildItem -LiteralPath (Join-Path $runDir 'sfx') -Recurse -File -Filter 'app-64.7z' | Select-Object -First 1
+    if (-not $appArchive) { throw 'The exe holds no app-64.7z: it is not the ZGW portable exe.' }
+    $appDir = Join-Path $runDir 'app'
+    Invoke-SevenZip -SevenZip $sevenZip -Archive $appArchive.FullName -OutDir $appDir
+    $exePath = Join-Path $appDir $StockExeName
+    $asarPath = Join-Path $appDir 'resources\app.asar'
+    if (-not (Test-Path -LiteralPath $exePath) -or -not (Test-Path -LiteralPath $asarPath)) {
+        throw "The exe does not hold '$StockExeName' and resources\app.asar: it is not the ZGW portable exe."
+    }
 
-    $iconPath = $Icon
-    if (-not $iconPath) {
-        foreach ($candidate in @("dist/favicon.ico", "favicon.ico")) {
-            try {
-                $iconBytes = Read-AsarEntry -Path $AppAsar -EntryPath $candidate
-                if ($iconBytes -and $iconBytes.Length -gt 6) {
-                    $iconPath = Join-Path $runDir "app.ico"
-                    [IO.File]::WriteAllBytes($iconPath, $iconBytes)
-                    break
-                }
-            }
-            catch { }
+    # --- 3. Check it is the stock 1.0.8 app ---------------------------------------------------------------------
+    $stock = Read-AsarIndex -Path $asarPath
+    if ($stock.HeaderSha256 -ne $base['stockHeaderSha256']) {
+        throw "This is not the original ZGW $($base['stockVersion']) portable exe (its app differs). Download Zelda-Gone-Wild-$($base['stockVersion'])-portable-x64.exe again and pick that one."
+    }
+
+    # --- 4. Apply the map edition -------------------------------------------------------------------------------
+    Write-Host 'Applying the map edition ...' -ForegroundColor Cyan
+    $remove = @{}
+    foreach ($p in $base['remove']) { $remove[$p] = $true }
+    $patch = $base['patch']
+    $entries = New-Object System.Collections.Generic.List[hashtable]
+    foreach ($p in $stock.Files.Keys) {
+        if ($remove.ContainsKey($p)) { continue }
+        if ($patch.ContainsKey($p)) {
+            $old = Read-AsarFile -Index $stock -FilePath $p
+            if ((Get-Sha256Hex -Bytes $old) -ne $patch[$p]['stock']) { throw "The app's $p is not the 1.0.8 one." }
+            $new = Invoke-Edits -Stock $old -Edits $patch[$p]['edits']
+            if ((Get-Sha256Hex -Bytes $new) -ne $patch[$p]['result']) { throw "Patching $p gave an unexpected result." }
+            $entries.Add(@{ Path = $p; Bytes = $new })
+        }
+        else {
+            $entries.Add(@{ Path = $p; FromIndex = $stock; FromPath = $p })
         }
     }
-
-    Write-Host "Unpacking $OldExe ..." -ForegroundColor Cyan
-    $sfxDir = Join-Path $runDir "sfx"
-    & $sevenZip x $OldExe "-o$sfxDir" -y | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "7-Zip could not unpack the old portable exe (exit $LASTEXITCODE)." }
-
-    $appArchive = Get-ChildItem -LiteralPath $sfxDir -Recurse -File -Filter "app-64.7z" |
-        Sort-Object Length -Descending | Select-Object -First 1
-    if (-not $appArchive) {
-        throw "No app-64.7z payload found inside the old exe. Is it an electron-builder portable build?"
+    foreach ($p in $base['own']) {
+        $local = Join-Path (Join-Path $payloadDir 'files') ($p.TrimStart('/') -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $local)) { throw "The patcher is missing payload\files$p; unzip it again." }
+        $entries.Add(@{ Path = $p; Bytes = [IO.File]::ReadAllBytes($local) })
     }
-
-    $runtimeDir = Join-Path $runDir "electron-old"
-    & $sevenZip x $appArchive.FullName "-o$runtimeDir" -y | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "7-Zip could not unpack the app-64.7z payload (exit $LASTEXITCODE)." }
-
-    # The old runtime carries its own app.asar; the new payload replaces it.
-    $oldAsar = Join-Path $runtimeDir "resources\app.asar"
-    if (Test-Path -LiteralPath $oldAsar) { Remove-Item -LiteralPath $oldAsar -Force }
-    $oldAsarUnpacked = Join-Path $runtimeDir "resources\app.asar.unpacked"
-    if (Test-Path -LiteralPath $oldAsarUnpacked) { Remove-Item -LiteralPath $oldAsarUnpacked -Recurse -Force }
-
-    # electron-builder expects the stock runtime's electron.exe name.
-    $rootExes = @(Get-ChildItem -LiteralPath $runtimeDir -File -Filter "*.exe" |
-        Where-Object { $_.Length -gt 100MB })
-    if ($rootExes.Count -ne 1) {
-        throw "Expected exactly one Electron executable in the old payload, found $($rootExes.Count)."
+    if ($MapPictures) {
+        Write-Host 'Adding the Zelda Dungeon map pictures (a few minutes) ...' -ForegroundColor Cyan
+        foreach ($e in (Add-MapPictures -SevenZip $sevenZip -Zip $MapPictures -OutDir (Join-Path $runDir 'zd'))) { $entries.Add($e) }
     }
-    Rename-Item -LiteralPath $rootExes[0].FullName -NewName "electron.exe"
+    $newAsar = Join-Path $runDir 'app.asar'
+    $newHeader = Write-Asar -OutPath $newAsar -Entries $entries
+    Move-Item -LiteralPath $newAsar -Destination $asarPath -Force
+    Set-ExeAsarIntegrity -ExePath $exePath -OldHex $stock.HeaderSha256 -NewHex $newHeader
 
-    $projectDir = Join-Path $runDir "project"
-    New-Item -ItemType Directory -Force -Path $projectDir | Out-Null
-    Copy-Item -LiteralPath $AppAsar -Destination (Join-Path $projectDir "app.asar") -Force
-
-    $win = [ordered]@{
-        target = @(@{ target = "portable"; arch = @("x64") })
+    # --- 5. Install -----------------------------------------------------------------------------------------------
+    Write-Host "Installing to $InstallDir ..." -ForegroundColor Cyan
+    if (Test-Path -LiteralPath $InstallDir) {
+        $isOurs = Test-Path -LiteralPath (Join-Path $InstallDir $InstallMarker)
+        $isEmpty = -not (Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1)
+        if (-not $isOurs -and -not $isEmpty) { throw "$InstallDir exists and was not made by this patcher; pick another -InstallDir." }
+        $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($InstallDir, [StringComparison]::OrdinalIgnoreCase) }
+        if ($running) { throw "$ProductName is running; close it and run the patcher again." }
+        Remove-Item -LiteralPath $InstallDir -Recurse -Force
     }
-    if ($iconPath) { $win["icon"] = $iconPath }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $InstallDir) | Out-Null
+    Move-Item -LiteralPath $appDir -Destination $InstallDir
+    Set-Content -LiteralPath (Join-Path $InstallDir $InstallMarker) -Encoding UTF8 -Value @(
+        "Made by the ZGW Compendium Patcher from $([IO.Path]::GetFileName($OldExe)) on $(Get-Date -Format 'yyyy-MM-dd HH:mm').",
+        'Run the patcher again to reinstall; delete this folder and the shortcuts to remove it.')
+    $installedExe = Join-Path $InstallDir $StockExeName
 
-    $config = [ordered]@{
-        directories = @{ output = (Join-Path $runDir "out") }
-        electronVersion = $ElectronVersion
-        electronDist = $runtimeDir
-        npmRebuild = $false
-        asar = $true
-        win = $win
-        portable = @{
-            artifactName = $artifactName
-        }
-        productName = $ProductName
-        copyright = "Copyright © 2026 ZGW"
-        appId = $AppId
+    if (-not $NoShortcuts) {
+        New-Shortcut -Path (Join-Path ([Environment]::GetFolderPath('Desktop')) "$ProductName.lnk") -Target $installedExe
+        New-Shortcut -Path (Join-Path ([Environment]::GetFolderPath('Programs')) "$ProductName.lnk") -Target $installedExe
     }
-    $configPath = Join-Path $runDir "electron-builder-from-old.json"
-    $config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $configPath -Encoding UTF8
-
-    Write-Host "Packing $version from the old runtime ..." -ForegroundColor Cyan
-    Push-Location (Split-Path -Parent $builder)
-    try {
-        & $builder --win portable --x64 --projectDir $projectDir --config $configPath
-        if ($LASTEXITCODE -ne 0) { throw "electron-builder failed (exit $LASTEXITCODE)." }
-    }
-    finally { Pop-Location }
-
-    $builtExe = Get-ChildItem -LiteralPath (Join-Path $runDir "out") -File -Filter "*.exe" |
-        Where-Object { $_.Length -gt 100MB } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $builtExe) { throw "electron-builder finished without producing a portable exe." }
-
-    $builtAsar = Join-Path $runDir "out\win-unpacked\resources\app.asar"
-    if (Test-Path -LiteralPath $builtAsar) {
-        $sourceHash = (Get-FileHash -LiteralPath $AppAsar -Algorithm SHA256).Hash
-        $builtHash = (Get-FileHash -LiteralPath $builtAsar -Algorithm SHA256).Hash
-        if ($sourceHash -ne $builtHash) { throw "Packaged app.asar does not match the input app.asar." }
-    }
-
-    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-    $destination = Join-Path $OutDir $builtExe.Name
-    Copy-Item -LiteralPath $builtExe.FullName -Destination $destination -Force
-    $sha256 = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
-    $builtVersion = [string] (Get-Item -LiteralPath $destination).VersionInfo.FileVersion
-    if ($builtVersion -and $builtVersion -ne $version) {
-        Write-Warning "Built executable reports version $builtVersion, expected $version."
-    }
-
     $success = $true
-    Write-Host ""
-    Write-Host "Built $destination" -ForegroundColor Green
-    [pscustomobject]@{
-        File = $destination
-        Name = $artifactName
-        Version = $version
-        SizeMB = [math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 2)
-        SHA256 = $sha256
-        OldExe = $OldExe
-        Runtime = "Electron $ElectronVersion (from the old exe)"
-        AppAsar = $AppAsar
-    } | Format-List
-    if ($Interactive) { Start-Process explorer.exe -ArgumentList "/select,`"$destination`"" }
+
+    Write-Host ''
+    Write-Host "Done: $ProductName is installed." -ForegroundColor Green
+    if (-not $NoShortcuts) { Write-Host "Start it from the '$ProductName' shortcut on your desktop or in the Start menu." }
+    else { Write-Host "Start it with $installedExe" }
+    if (-not $NoStart) { Start-Process -FilePath $installedExe -WorkingDirectory $InstallDir }
 }
 finally {
-    if ($success -and -not $KeepWork) {
-        Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    else {
-        Write-Host "Work files kept at: $runDir" -ForegroundColor Yellow
-    }
+    if ($success -and -not $KeepWork) { Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue }
+    elseif (Test-Path -LiteralPath $runDir) { Write-Host "Work files kept at: $runDir" -ForegroundColor Yellow }
 }
 Wait-ForClose
