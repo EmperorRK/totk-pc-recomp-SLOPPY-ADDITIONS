@@ -164,6 +164,8 @@ static int grass_allowed = 400;
 // (shadow map 2048, growth 987442 KiB), not at the 110 MiB that only booted. The shadow map, the grass range and the
 // texture extra are all held under it.
 #define HEAP_GROWTH_MAX_KIB 990208u
+// 1.1.0 and 1.4.3 keep the pool growing with the heaps (memory.c cap_pool), so their wall is still the 916480 above.
+#define HEAP_GROWTH_MAX_KIB_UNCAPPED 916480u
 
 
 // TOTK_HEAP_BUDGET=<KiB> replaces the measured ceiling, so the wall can be probed without a rebuild (a value below
@@ -177,10 +179,11 @@ static uint64_t heap_budget_kib(void) {
         done = 1;
         const char *e = getenv("TOTK_HEAP_BUDGET");
         double d = e ? strtod(e, NULL) : 0.0;
-        v = d > 0 ? (uint64_t)d : HEAP_GROWTH_MAX_KIB;
-        if (v != HEAP_GROWTH_MAX_KIB)
+        uint64_t dflt = rt_game_version == 121 ? HEAP_GROWTH_MAX_KIB : HEAP_GROWTH_MAX_KIB_UNCAPPED;
+        v = d > 0 ? (uint64_t)d : dflt;
+        if (v != dflt)
             rt_log("resolution: heap budget %llu KiB (TOTK_HEAP_BUDGET), the measured default is %u KiB",
-                   (unsigned long long)v, HEAP_GROWTH_MAX_KIB);
+                   (unsigned long long)v, (unsigned)dflt);
     }
     return v;
 }
