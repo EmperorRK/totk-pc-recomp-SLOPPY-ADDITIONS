@@ -29,7 +29,8 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 
 1. Download **[SLOPPY-ADDITIONS-1.3.3.1-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3.3.1/SLOPPY-ADDITIONS-1.3.3.1-windows.zip)**
    from the [v1.3.3.1 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.3.1) and unpack it.
-2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*.
+2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*. If an
+   antivirus program reports a trojan, see [Antivirus warnings](#antivirus-warnings).
 3. Pick your game files (**1.2.1 or 1.4.3**: the same setup detects which), the language and an install folder, and
    press *Start*. The setup builds the game once. With an NVIDIA RTX GPU it also downloads NVIDIA DLSS, unless you untick
    *Download NVIDIA DLSS*; turn DLSS on in the menu (F1). With *Download AMD FSR 4* ticked (the default with an AMD GPU)
@@ -40,6 +41,29 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 **Updating:** run a newer setup on the same folder; saves and settings are kept. An update that changes the base rebuilds
 `totk.exe` and the shaders, which takes a few minutes. Saves live in the install folder's `profile\save`: back it up
 before changing an install's build. The setup itself is described in [docs/installer.md](docs/installer.md).
+
+### Antivirus warnings
+
+Some antivirus programs report `totk.exe`, `TotK-Setup.exe` or a file in `bin\` as a trojan or a hacking tool. These
+reports are false positives. They happen for these reasons:
+
+- **`totk.exe` is compiled on your PC** during setup, from your own game files. Every player's copy is a new, unsigned
+  file that no antivirus has seen before, and machine-learning detections (names ending in `!ml` or `-gen`, or
+  *Wacatac*) treat such files as suspicious.
+- **The game does things malware also does:** it reads the keyboard, restarts itself to get a fresh memory layout, and
+  pauses its own threads to interrupt them.
+- **`bin\hactool.exe` decrypts Switch game files**, so some antivirus programs list it as a hacking tool or an unwanted
+  program.
+- **The setup downloads two libraries** when their boxes are ticked: NVIDIA DLSS from NVIDIA's GitHub and AMD FSR from
+  AMD's GitHub. It checks each file against a fixed SHA-256 and uses nothing else from the internet.
+
+To check a download, compare `Get-FileHash <zip>` in PowerShell with the SHA-256 the release page shows next to the
+zip. Everything in the zip is built from this repository or copied from pinned official downloads
+([tools/make_release.py](tools/make_release.py) lists each one with its SHA-256).
+
+If your antivirus flags a file, [open an issue](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues)
+with the detection name and the file's path, so it can be reported to the antivirus vendor as a false positive. Keep
+your antivirus on.
 
 ## Status
 

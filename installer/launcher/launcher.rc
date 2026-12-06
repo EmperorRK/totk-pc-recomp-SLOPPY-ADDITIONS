@@ -1,3 +1,9 @@
-/* The icon of TotK-Setup.exe: runtime/totk.ico, the icon of totk.exe. tools/make_release.py compiles this file with
-   llvm-windres -I runtime and links it with launcher.c. */
+/* The icon of TotK-Setup.exe (runtime/totk.ico, the icon of totk.exe) and its version information
+   (runtime/versioninfo.inc). tools/make_release.py build_launcher compiles this file with llvm-windres -I runtime -I
+   <its work folder, which holds totk_version.h> and links it with launcher.c. */
 1 ICON "totk.ico"
+
+#define TOTK_FILE_DESCRIPTION "TotK Recomp setup"
+#define TOTK_INTERNAL_NAME "TotK-Setup"
+#define TOTK_ORIGINAL_FILENAME "TotK-Setup.exe"
+#include "versioninfo.inc"

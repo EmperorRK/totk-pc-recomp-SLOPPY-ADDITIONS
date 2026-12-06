@@ -523,12 +523,15 @@ def launcher_header(path):
     path.write_text('\n'.join(lines) + '\n', encoding='ascii')
 
 
-def build_launcher(out, llvm):
+def build_launcher(out, llvm, release=None):
+    """TotK-Setup.exe in out, built with llvm; release is the version its VERSIONINFO carries (default version()).
+    tools/make_custom_setup.py builds the fork's launcher with this too."""
     work = MAIN_ROOT / 'build' / 'release-check' / 'launcher'
     launcher_header(work / 'launcher_text.h')
+    (work / build_game.VERSION_HEADER).write_text(build_game.version_header(release or version()), encoding='ascii')
     env = clean_env(llvm / 'bin')
     res = work / 'launcher_rc.o'
-    run([llvm / 'bin' / 'llvm-windres.exe', '-I', ROOT / 'runtime', '-O', 'coff',
+    run([llvm / 'bin' / 'llvm-windres.exe', '-I', ROOT / 'runtime', '-I', work, '-O', 'coff',
          ROOT / 'installer' / 'launcher' / 'launcher.rc', '-o', res], env=env)
     run([llvm / 'bin' / 'clang.exe', '-O2', '-mwindows', '-Wall', '-Wl,-s', '-I', work,
          ROOT / 'installer' / 'launcher' / 'launcher.c', res, '-o', out / 'TotK-Setup.exe'], env=env)

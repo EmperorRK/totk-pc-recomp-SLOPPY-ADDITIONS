@@ -469,6 +469,22 @@ def port_version():
     return path.read_text(encoding='utf-8').strip() if path.is_file() else 'unknown'
 
 
+VERSION_HEADER = 'totk_version.h'
+
+
+def version_header(version):
+    """totk_version.h, read by runtime/versioninfo.inc (the VERSIONINFO of totk.exe and TotK-Setup.exe): the leading
+    dotted numbers of version as the four numbers of FILEVERSION (missing ones 0) and version as text. Antivirus
+    heuristics count an exe without version information against it, and every player's totk.exe is a new unsigned file."""
+    m = re.match(r'\d+(?:\.\d+){0,3}', version)
+    numbers = [int(n) & 0xFFFF for n in m.group().split('.')] if m else []
+    numbers += [0] * (4 - len(numbers))
+    text = ''.join(c if ' ' <= c <= '~' and c not in '"\\' else '_' for c in version)
+    return ('/* Written by tools/build_game.py version_header; included by runtime/versioninfo.inc. */\n'
+            f'#define TOTK_VERSION_NUMBERS {",".join(map(str, numbers))}\n'
+            f'#define TOTK_VERSION_TEXT "{text}"\n')
+
+
 def cc_line():
     """The cc binding of build.ninja. A compiler cache (sccache) may front clang: every lift rewrites the generated
     chunks with the same contents, so the cached objects save the compile step on the next build."""
@@ -545,7 +561,7 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=(), runtime_lib=Non
         '  description = CC $in',
         '',
         'rule rc',
-        f'  command = {tool_arg(WINDRES)} -I {cmd_path(RUNTIME)} -O coff $in -o $out',
+        f'  command = {tool_arg(WINDRES)} -I {cmd_path(RUNTIME)} -I {cmd_path(out)} -O coff $in -o $out',
         '  description = RC $in',
         '',
         'rule link',
@@ -577,7 +593,8 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=(), runtime_lib=Non
         o = runtime_object(out, src)
         if src.suffix == '.rc':   # windres writes no depfile: the files totk.rc embeds are listed by hand
             lines.append(f'build {ninja_path(o)}: rc {ninja_path(src)} | {ninja_path(RUNTIME / "totk.manifest")} '
-                         f'{ninja_path(RUNTIME / "totk.ico")}')
+                         f'{ninja_path(RUNTIME / "totk.ico")} {ninja_path(RUNTIME / "versioninfo.inc")} '
+                         f'{ninja_path(out / VERSION_HEADER)}')
         else:
             stamp_dep = (' | ' if not pgo else ' ') + ninja_path(stamp) if stamp else ''
             rule = 'cc_ffx' if src.is_relative_to(ffx / 'sdk') else 'cc_rt'
@@ -1264,6 +1281,7 @@ def main():
                  f'INSTALL_SIDE source beside {runtime_lib.name}')
     stamp = install_stamp(out, runtime_lib) if runtime_lib else None
     text, objs, exe = ninja_file(gen, out, mods, jobs, skip, pairs or {}, runtime_lib, args.make_runtime_lib, stamp)
+    write_if_changed(out / VERSION_HEADER, version_header(port_version()))   # runtime/totk.rc reads it
     write_if_changed(out / 'build.ninja', text)
 
     env = dict(os.environ)

@@ -4,7 +4,7 @@
         --gen "<test install>\\build-cache\\work\\gen" --zip D:\\TotK-Setup-0.5.1-Custom-windows.zip
 
 Clones the immutable toolchain and binary dependencies read-only from --base (python/, llvm/, bin/,
-runtime/deps/, data/, licenses/, THIRD_PARTY_NOTICES.md, TotK-Setup.exe), builds both libtotkrt.a
+runtime/deps/, data/, licenses/, THIRD_PARTY_NOTICES.md), builds TotK-Setup.exe and both libtotkrt.a
 (x86-64-v3) and libtotkrt-v2.a (x86-64-v2) from the current repo's runtime/, syncs runtime headers,
 install-side sources, recomp/, tools/, installer/, totk.ini.example, stamps VERSION as
 <semver>-custom+<short_sha>, and runs check_content + clean-env bundle & GUI selftests.
@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Immutable toolchain/binary items cloned read-only from the stock --base setup folder.
 IMMUTABLE_DIRS = ('python', 'llvm', 'bin', 'data', 'licenses')
-IMMUTABLE_FILES = ('THIRD_PARTY_NOTICES.md', 'TotK-Setup.exe')
+IMMUTABLE_FILES = ('THIRD_PARTY_NOTICES.md',)
 
 # Repo scripts/data matching tools/make_release.py (all installer steps & runtime helpers).
 TOOLS_FILES = [
@@ -187,6 +187,13 @@ def check_folder(out):
     print(f'check_content: {nfiles} files, 0 hits')
 
 
+def build_launcher(out):
+    """TotK-Setup.exe from installer/launcher, built with the folder's llvm/ by tools/make_release.py build_launcher,
+    so it carries this release's version information (the stock base's launcher has none)."""
+    import make_release   # noqa: PLC0415 - only this step needs it
+    make_release.build_launcher(out, out / 'llvm', custom_version())
+
+
 def check_bundle(out, work_dir):
     """Verify layout completeness (v3 & v2), installer host check, and GUI selftest using only <out>/python."""
     env = clean_env(out / 'python')
@@ -308,6 +315,7 @@ def main():
         clone_base(args.base, out)
         check_pgo_headers(out)
         sync_sources(out)
+        build_launcher(out)
         build_runtime(out, args.gen.resolve(), work, args.version_tag)
         check_folder(out)
         check_bundle(out, work)

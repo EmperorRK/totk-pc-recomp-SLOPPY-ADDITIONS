@@ -327,7 +327,9 @@ repository's root; the copy in the repository alone does nothing.
 - A game file whose data fails its hash checks or ends early stops the setup with `check.input_damaged`, which names
   the file and asks to copy it again (`extract.DamagedFile`). A failed merge checks the base Program NCA alone to tell
   which file is damaged.
-- Unsigned exe: SmartScreen warns on first start.
+- Unsigned exe: SmartScreen warns on first start, and antivirus heuristics may flag the `totk.exe` the setup builds
+  (README, "Antivirus warnings"). Both exes carry version information (`runtime/versioninfo.inc`, version from
+  `tools/build_game.py` `version_header`), since an exe without it scores as more suspicious.
 - NSZ and XCZ input (game files compressed by the nsz tool: NCAs stored as NCZ, their sections decrypted and
   compressed with zstd): the check step tells them by their content, not their name (an NSP or XCI holding NCZ files),
   so the file dialog has one filter for all four. It unpacks each into `<temp>/unpacked/<base|update>.nsp`
