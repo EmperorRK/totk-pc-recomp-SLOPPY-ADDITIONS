@@ -49,6 +49,11 @@ bool amiibo_mount(void);
 void amiibo_unmount(void);
 bool amiibo_is_mounted(void);
 
+// ov_system.c hears when the tag leaves the reader (lifted, or the auto-remove timeout), so the game gets the
+// deactivate event it waits for. present: 0 the tag left. Called outside the amiibo lock, on any thread.
+typedef void (*AmiiboTagEvent)(int present);
+void amiibo_set_tag_event(AmiiboTagEvent fn);
+
 // State query
 AmiiboDeviceState amiibo_get_device_state(void);
 // The state the menu shows: searching also within a second after a stop, since the game restarts detection many times

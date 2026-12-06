@@ -364,11 +364,24 @@ static void ov_nfp_attach_activate(Cpu *c) {
     ret_x(c, 0);
 }
 
+// The game's deactivate event, signalled when the tag leaves the reader (lifted in the menu, or the auto-remove
+// timeout in amiibo_tick). Without it the game keeps the tag it has mounted and mounts it again at every tap.
+static volatile uint64_t nfp_deactivate_ev;
+static void nfp_tag_event(int present) {
+    uint64_t ev = nfp_deactivate_ev;
+    if (!present && ev) {
+        kern_signal_system_event(ev);
+        rt_log("nfp: tag left the reader, deactivate event signalled");
+    }
+}
+
 // Result AttachDeactivateEvent(os::SystemEventType *event, const DeviceHandle &)
 static void ov_nfp_attach_deactivate(Cpu *c) {
     uint64_t ev = arg_x(c, 0);
     if (ev) {
         kern_bind_system_event(c, ev, 0);
+        nfp_deactivate_ev = ev;
+        amiibo_set_tag_event(nfp_tag_event);
     }
     ret_x(c, 0);
 }
