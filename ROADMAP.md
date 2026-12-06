@@ -4,18 +4,18 @@ What the fork plans to add, grouped by area, with where each item stands. It is 
 change shape or be dropped once the game's code has been studied. Every new feature arrives **off by default**, as
 everything in the fork does. What has already shipped is in the [changelog](CHANGELOG.md).
 
-**Status:** **Testing**: built, being checked in the game. **In progress**: research or code under way.
+**Status:** **Done**: merged into `main`, ships with the next release. **Testing**: built, being checked in the game. **In progress**: research or code under way.
 **Planned**: designed, not started. **Later**: wanted, but waits on something else.
 
 ## Next release (1.4)
 
-The 1.4 release ships once the first three gameplay items pass their in-game checks.
+The 1.4 release ships once shield surfing and Descend pass their in-game checks.
 
 | Feature | What it does | Status |
 |---|---|---|
-| **Durability numbers** | Shows the remaining durability of the weapon, bow or shield under the cursor in the D-pad quick-select strip. | Testing |
-| **Cel-shading toggle fix** | The cel-shading switch stopped changing the picture in 1.3.2, because the 0.5.2 merge dropped the line that applies it. | Testing |
-| **DLSS models M and L** | Two more DLSS model choices in the menu: M, the steadiest, and L, for Ultra Performance. | Testing |
+| **Durability numbers** | Shows the remaining durability of the weapon, bow or shield under the cursor in the D-pad quick-select strip. | Done |
+| **Cel-shading toggle fix** | The cel-shading switch stopped changing the picture in 1.3.2, because the 0.5.2 merge dropped the line that applies it. | Done |
+| **DLSS models M and L** | Two more DLSS model choices in the menu: M, the steadiest, and L, for Ultra Performance. | Done |
 | **Shield surfing without wear or friction** | Surf on a shield without it wearing down, and with less drag. | In progress |
 | **Descend** | The reverse of Ascend: aim down, travel down through the ground, preview the exit, and drop out or go back. Modelled on the Ultimate Ascend mod. | In progress |
 
