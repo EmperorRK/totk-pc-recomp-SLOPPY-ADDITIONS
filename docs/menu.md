@@ -34,7 +34,7 @@ row in General.
 | 1 | **Screen** | ~28 | window, resolution, scaling, upscaling and the profiler rows |
 | 2 | **Lighting** | 17 | shadows, ambient occlusion, SSR, SSGI, hardware ray tracing, cel shading |
 | 3 | **Anti-aliasing** | 6 | FXAA, SMAA, MSAA, the supersampling filter, and what MSAA costs |
-| 4 | **Colour** | ~45 | the colour grading, LUT and HDR output (see below) |
+| 4 | **Color** | ~45 | the colour grading, LUT and HDR output (see below) |
 | 5 | **Camera** | 3 | the game's own camera: field of view and the 16:9 width |
 | 6 | **Free camera** | ~19 | the free camera and the film tools: lens, flight, slow motion, spline path, depth of field |
 | 7 | **Controls** | 20 | pad, motion, rumble, mouse, gameplay |
@@ -73,7 +73,7 @@ rate: at 3840x2160 it was measured at **8.5 ms of a 20.7 ms frame**, 56 % of eve
 with supersampled shading took the same scene from 52.3 to 33.6 fps. Sections: **Anti-aliasing** (game FXAA, SMAA,
 hardware MSAA and its shading mode) and **Supersampling** (the downscale filter).
 
-## Colour
+## Color
 
 The scene-stage colour grading and the output stage, in eight sections. The grade rows follow the output: with HDR
 off the tab shows the SDR grade, with HDR on (`hdr = 1`) the HDR grade, so a label such as "Contrast" or "Gamma"
@@ -81,7 +81,7 @@ appears once and acts on the output in use. The SDR and HDR values are separate 
 `color_hdr_*`), kept while the other output is shown.
 
 **Status:** Scene grade (whether the grade pass runs) and Active profile / output, Bypass grade (A/B), Reset profile to
-game default. **Presets:** Colour profile, a User preset row when `color-presets/` holds any, Save user preset, Copy SDR
+game default. **Presets:** Color profile, a User preset row when `color-presets/` holds any, Save user preset, Copy SDR
 grading to HDR. **Tonemap:** in SDR, Tonemap curve (game / filmic / AgX) and Use game's built-in colour grade; in both,
 Exposure, Temperature and Tint. **Tone:** in SDR, Black point, White point, Contrast, Contrast pivot, Shadows,
 Highlights, S-curve, Gamma, Brightness; in HDR, Contrast, Contrast pivot and Gamma. **Color:** Saturation, Vibrance,
@@ -171,7 +171,7 @@ needs the game re-lifted ([cheats.md](cheats.md)).
 
 The split above was made because three tabs carried most of the rows and two carried almost none. What remains:
 
-- **Section headers in Screen, Lighting, Anti-aliasing, Colour, Free camera and General are English only.** They use
+- **Section headers in Screen, Lighting, Anti-aliasing, Color, Free camera and General are English only.** They use
   `opt_group_text` with a literal, the way the Camera tab always has. Every translated string in the menu now lives in
   `runtime/ui_text.c` across twelve language tables (`pt` and `zh-Hant` are keyboard-string overrides of those), and a
   new one costs twelve entries.

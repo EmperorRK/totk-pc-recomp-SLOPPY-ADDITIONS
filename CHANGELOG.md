@@ -1,0 +1,46 @@
+# Changelog
+
+The fork's releases, newest first. Each is a tag on `main` with a setup on the
+[releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
+[TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 release-candidate line
+(v1.3 to v1.3.2).
+
+## 1.3.2 — 2026-12-05
+
+The upstream **0.5.2** merged onto the 1.3 line (its six group performance switches and the reworked exec/draw path),
+with the quick wins of 1.3.1. The ray-tracing known issue is unchanged.
+
+## 1.3.1 — 2026-12-05
+
+Quick wins on the 1.3 base:
+
+- the **Link coordinates** overlay (General tab, off by default);
+- a **texture LOD bias** selector (Advanced → Render fixes, nine steps from -1 to +1, clamped to the GPU's limit,
+  0 by default);
+- a toast when a non-16:9 output falls back to 16:9 with bars for want of its HUD layout;
+- the selector list now opens in the right-hand pane.
+
+The ray-tracing known issue is unchanged.
+
+## 1.3 — 2026-12-04
+
+The **0.5.2 merge**: upstream 0.5.2 (release-candidate base) plus every fork feature on one branch, one setup for
+1.2.1 and 1.4.3.
+
+- The **1.4.3 native cheats** (the first eight).
+- The **second 1.2.1 cheat tranche**: time stop, no fall damage, stealth, and the damage, glider and pickup selectors.
+- The **selector list** on every multi-value settings row.
+
+Ray tracing is left in a partially broken state ([README, Known limitations](README.md#known-limitations)).
+
+## 1.2 — 2026-12-04
+
+The first native cheats (the eight), the Cheats tab's translated rows, and the RT 10B alpha-cutout work; upstream 0.5.1.
+
+## 1.1 — 2026-12-03
+
+Adaptive VSync, `refresh_cap`, the guarded texture heap, the present-mode enumeration fix; upstream 0.5.1.
+
+## 1.0 — 2026-12-03
+
+The first release of the fork: the graphics suite, the free camera, the profiler, the rebuilt menu; upstream 0.5.1.
