@@ -25,6 +25,12 @@ Two controls the players asked for:
   Depths) and installs it with shortcuts. It ships only the edition's own code and edits; Zelda Dungeon's sharper map
   pictures are an optional step you download yourself. No Node.js, build tools or `app.asar` needed any more
   ([guide](tools/compendium-patcher/README.md)).
+- **Frame rate limit slider:** the General tab's frame rate limit is a slider from 30 to 240 fps, with the monitor's
+  rate at its top end (`fps_limit = display`); any whole rate in between can be picked, not only the old list.
+- **Disabled mods' cheats stay off:** a cheat of a mod that is switched off no longer turns on from its
+  `cheat_<id> = 1` line in `totk.ini`; it turns on again with its mod.
+- **Amiibo lifted off the reader:** lifting the amiibo in the menu, or the auto-remove after a scan, now tells the game
+  the figure left the reader, as the console's reader does.
 
 ## 1.3.4 — 2026-12-06
 

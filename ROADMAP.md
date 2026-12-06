@@ -58,7 +58,7 @@ Several of these port changes that moistman7 proposed to the upstream project (p
 
 | Feature | What it does | Status |
 |---|---|---|
-| **Any frame rate limit** | The frame rate limit becomes a 30–240 slider, with the monitor's rate at one end (#1660). | Planned |
+| **Any frame rate limit** | The frame rate limit becomes a 30–240 slider, with the monitor's rate at one end (#1660). | Testing |
 | **Contact shadows while cooking** | Contact shadows could darken rooms and caves around the cooking pot. The fix (from upstream) shipped in 1.3.4; it is being checked while cooking indoors and in a cave. | Testing |
 | **Grass reach on 1.4.3** | The grass range setting acts on 1.4.3 as fully as it does on 1.2.1 (#1697). | Planned |
 | **Fog and sky grading** | Colour grading that can treat fog and sky separately from the scene. | Planned |
@@ -79,8 +79,8 @@ Implementing working hardware ray tracing is in the plans. The experimental trac
 
 | Problem | What happens | Status |
 |---|---|---|
-| **Disabled mods' cheats** | A cheat of a mod that is switched off can still turn on from `totk.ini`. | Planned |
-| **Amiibo removal** | The amiibo emulation never tells the game the figure was lifted off the reader, so the game reads it again and again until auto-remove takes it off. | Planned |
+| **Disabled mods' cheats** | A cheat of a mod that is switched off can still turn on from `totk.ini`. | Testing |
+| **Amiibo removal** | The amiibo emulation never told the game the figure was lifted off the reader. | Testing |
 | **8x MSAA stipple** | 8x MSAA with supersampled shading leaves a dot pattern on hair and cut-out edges. | Planned |
 | **Picture checks** | Blocky character shadows, speckles in the global illumination, dark shapes in the daytime sky, and SSR/SSGI never checked on water and metal in daylight. | Planned |
 
