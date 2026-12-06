@@ -76,6 +76,9 @@ static const char *const g_glider_sets[] = {NULL, "native_glider_1_5", "native_g
 static const char *const g_pickup_values[] = {"0", "2", "4", "8"};
 static const char *const g_pickup_names[] = {"Off", "2x", "4x", "8x"};
 static const char *const g_pickup_sets[] = {NULL, "native_pickup_2", "native_pickup_4", "native_pickup_8"};
+static const char *const g_amiibo_drop_values[] = {"0", "1", "2"};
+static const char *const g_amiibo_drop_names[] = {"Normal", "Guaranteed", "Fabrics only"};
+static const char *const g_amiibo_drop_sets[] = {NULL, "native_amiibo_rare_1", "native_amiibo_rare_2"};
 
 typedef struct {
     const char *name;        // the effect as the log names it
@@ -85,9 +88,10 @@ typedef struct {
     const char *const *sets; // one per value; Off has none
     int n;
     const char *where;       // the 1.2.1 offsets every variant's set patches
-    const char *mod_match;   // a mod's cheats of the same effect (a trailing '*' is a prefix)
+    const char *mod_match;   // a mod's cheats of the same effect (a trailing '*' is a prefix), NULL for none
     int index[8];            // rt_patch_set of each set; index[0] is not used
     int on;                  // the selected value's index
+    const char *where143;    // the 1.4.3 offsets, when its table has the sets
 } NativeCheatChoice;
 
 static NativeCheatChoice g_choices[] = {
@@ -97,8 +101,13 @@ static NativeCheatChoice g_choices[] = {
      "main+0x1D6EDEC, 0x1D6EDF0 and 0x1D6EE0C", "glider speed*"},
     {"item pickup multiplier", "TOTK_CHEAT_PICKUP", g_pickup_values, g_pickup_names, g_pickup_sets, 4,
      "main+0x162A408", "item pickup multiplier*"},
+    {.name = "amiibo rare drops", .key = "TOTK_CHEAT_AMIIBO_DROPS", .values = g_amiibo_drop_values,
+     .names = g_amiibo_drop_names, .sets = g_amiibo_drop_sets, .n = 3,
+     .where = "main+0x194DA64, 0x194E17C and 0x1950B60", .where143 = "main+0x1F88F14, 0x1F898B4 and 0x1F8B954"},
 };
 enum { NCHOICES = (int)(sizeof g_choices / sizeof *g_choices) };
+
+static const char *choice_where(const NativeCheatChoice *c) { return RT_V143 && c->where143 ? c->where143 : c->where; }
 
 static int choice_index(const NativeCheatChoice *c, const char *v) {
     for (int i = 0; i < c->n; i++)
@@ -113,10 +122,10 @@ static void choice_switch_to(NativeCheatChoice *c, int idx, int loud) {
     c->on = idx;
     if (loud) {
         if (idx == 0)
-            rt_log("native cheats: %s off (the game's own code at %s runs again)", c->name, c->where);
+            rt_log("native cheats: %s off (the game's own code at %s runs again)", c->name, choice_where(c));
         else
             rt_log("native cheats: %s %s on (patch set %s replaces the game's code at %s)", c->name, c->names[idx],
-                   c->sets[idx], c->where);
+                   c->sets[idx], choice_where(c));
     }
 }
 
@@ -151,6 +160,7 @@ static void cheat_core(const char *name, char *out, size_t cap) {
 }
 
 static int name_matches(const char *core, const char *want) {
+    if (!want) return 0;
     size_t n = strlen(want);
     if (n && want[n - 1] == '*') return strncmp(core, want, n - 1) == 0;
     return strcmp(core, want) == 0;
@@ -251,7 +261,7 @@ const char *native_cheats_choice_key(int i) { return i >= 0 && i < NCHOICES ? g_
 
 const char *native_cheats_choice_name(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].name : NULL; }
 
-const char *native_cheats_choice_where(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].where : NULL; }
+const char *native_cheats_choice_where(int i) { return i >= 0 && i < NCHOICES ? choice_where(&g_choices[i]) : NULL; }
 
 int native_cheats_choice_n(int i) { return i >= 0 && i < NCHOICES ? g_choices[i].n : 0; }
 

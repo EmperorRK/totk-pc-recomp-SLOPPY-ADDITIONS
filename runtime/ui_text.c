@@ -876,6 +876,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_DAMAGE] = "Damage multiplier", [UI_MENU_NATIVE_DAMAGE_DESC] = "Multiplies the damage your weapons deal: 2x, 4x, 10x or 30x. Only one multiplier is active at a time.",
     [UI_MENU_NATIVE_GLIDER] = "Glider speed", [UI_MENU_NATIVE_GLIDER_DESC] = "Multiplies the paraglider's forward speed: 1.5x, 2x or 3x.",
     [UI_MENU_NATIVE_PICKUP] = "Item pickup multiplier", [UI_MENU_NATIVE_PICKUP_DESC] = "Picks up several of an item at once: 2x, 4x or 8x.",
+    [UI_MENU_NATIVE_AMIIBO_DROPS] = "Amiibo rare drops", [UI_MENU_NATIVE_AMIIBO_DROPS_DESC] = "Guaranteed: every amiibo scan gives its rare drop (a paraglider fabric, armour or a weapon). Fabrics only: the rare drop is always a paraglider fabric you do not have yet; when you have its fabric, the amiibo gives its usual large drop instead.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {

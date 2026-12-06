@@ -8,7 +8,7 @@ This tab sits in the **Extras** group of the left rail; **F1** opens the menu.
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Ultrahand part unlimited | [`ultrahand_parts`](../../totk.ini.example#L875) | on/off | 1 | Ultrahand part unlimited: keeps taking parts past 21 (the cap is 128). |
+| Ultrahand part unlimited | [`ultrahand_parts`](../../totk.ini.example#L879) | on/off | 1 | Ultrahand part unlimited: keeps taking parts past 21 (the cap is 128). |
 | Durability numbers | [`durability_numbers`](../settings.md#durability_numbers) | on/off | 0 | Durability numbers: while the weapon, bow or shield quick-select is open, the hovered item's remaining uses are drawn above the selection frame (hidden while the strip slides). |
 
 ---
