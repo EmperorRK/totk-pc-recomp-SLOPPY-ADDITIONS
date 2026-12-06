@@ -6,12 +6,13 @@ thing as text instead, read from the source that builds it:
 
   runtime/ui/menu.cpp   the tab rail (kTabNames) and each tab's rows, in the order they appear
   runtime/ui_text.c     the English label of every row (the first table in the file)
-  totk.ini.example      the documented default of each key, where it records one
+  totk.ini.example      the documented default and comment of each key, where it records one
   docs/settings.md      the full explanation each ini key links to
 
-The overview lists the tabs and the window; docs/settings-menu/<slug>.md holds one tab's rows in menu order. Each ini
-key links to its `####` block in settings.md when it has one, and otherwise to the section its table row sits under,
-because GitHub cannot anchor a table row.
+The overview lists the tabs and the window; docs/settings-menu/<slug>.md holds one tab's rows in menu order. A row
+shows the first sentence of its key's comment in totk.ini.example and links the key to its `####` block in settings.md
+when it has one, to the section its settings.md table row sits under (GitHub cannot anchor a table row), or else to
+the key's line in totk.ini.example.
 
 Usage: python tools/menu_map.py --write docs/settings-menu.md
        python tools/menu_map.py --check     exit 1 when the committed pages are out of date
@@ -43,6 +44,8 @@ CONTROL = {
     'opt_toggle': 'on/off', 'opt_choice': 'choice', 'opt_choice_list': 'choice', 'opt_combo': 'choice',
     'opt_slider': 'slider', 'opt_text_row': 'action', 'opt_input': 'text', 'opt_color': 'colour',
 }
+INI_ENTRY = re.compile(r'^\s*#?\s*([a-z][a-z0-9_]*)\s*=\s*(.*)$')
+INI_CONTINUATION = re.compile(r'^\s*#\s+#')  # the wrapped second half of an inline comment under its key line
 ROWS = r'(opt_[a-z_]+)\s*\(\s*"(TOTK_[A-Z0-9_]+)"\s*,\s*(UI_MENU_[A-Z0-9_]+)'
 GROUP = r'opt_group\(\s*(UI_MENU_[A-Z0-9_]+)\s*\)'
 HELPER_CALL = r'\b(row_[a-z0-9_]+)\(\)'
@@ -83,6 +86,64 @@ def defaults():
         m = re.match(r'\s*#?\s*([a-z0-9_]+)\s*=\s*([^#\n]+?)\s*$', line)
         if m:
             out.setdefault(m.group(1), m.group(2))
+    return out
+
+
+def ini_entries():
+    """key -> (line number of its `# key =` line, first sentence of its description).
+
+    The description is the comment block directly above the key, back to the previous blank line or key line, with its
+    wrapped lines joined. A key that documents itself with an inline comment after its value uses that when the block
+    above is empty or is only a group heading, and a key with no comment of its own inherits the shared comment of the
+    run of keys it sits in. `|` is left for the table renderer to escape.
+    """
+    out = {}
+    if not INI.exists():
+        return out
+    lines = INI.read_text(encoding='utf-8').splitlines()
+    last = ''
+    for i, line in enumerate(lines):
+        if not line.strip():
+            last = ''
+            continue
+        m = INI_ENTRY.match(line)
+        if not m:
+            continue
+        block = []
+        glued = ''
+        for above in reversed(lines[:i]):
+            stripped = above.strip()
+            if not stripped:
+                break
+            if INI_ENTRY.match(above):
+                # A comment glued straight after a value (an ini line that lost its newline) opens the block below.
+                tail = re.search(r'=\s*\S*#\s*(.*)$', above)
+                if tail:
+                    glued = tail.group(1)
+                break
+            if INI_CONTINUATION.match(above) or not stripped.startswith('#'):
+                break
+            block.append(re.sub(r'^#\s*', '', stripped))
+        if glued:
+            block.append(glued)
+        text = ' '.join(reversed(block)).strip()
+        inline = m.group(2).split('#', 1)[1].strip() if '#' in m.group(2) else ''
+        if not text:
+            text = inline
+        elif text.endswith(':') and '. ' not in text:
+            # A heading over a group of keys ("Hardware ray tracing:") names the group; the key's own line has its detail.
+            text = inline or text
+        if not text:
+            # A key under a shared comment ("Optimisations, ...") is described by the key before it.
+            text = last
+        cut = text.find('. ')
+        while cut >= 0 and text[:cut].lower().endswith(('e.g', 'i.e', 'etc', 'vs')):
+            cut = text.find('. ', cut + 2)  # the period is part of an abbreviation, not the sentence's end
+        if cut >= 0:
+            text = text[:cut + 1]
+        if text:
+            last = text
+        out.setdefault(m.group(1), (i + 1, text))
     return out
 
 
@@ -266,8 +327,9 @@ def render_overview(labels, tab_rows, tab_dir_name):
       % (len(tab_rows), total))
     a('mods, so both depend on what is installed rather than on the source.')
     a('')
-    a('Each tab has a page of its own, with its rows in menu order; there each ini key links to its explanation in')
-    a('[`settings.md`](settings.md) where one is written.')
+    a('Each tab has a page of its own, with its rows in menu order and the first sentence of each key\'s comment in')
+    a('`totk.ini.example`; there each ini key links to its full explanation in [`settings.md`](settings.md) where one is')
+    a('written, or else to its line in `totk.ini.example`.')
     a('')
     a('---')
     a('')
@@ -275,7 +337,7 @@ def render_overview(labels, tab_rows, tab_dir_name):
     return '\n'.join(L).rstrip() + '\n'
 
 
-def render_tab(tab_id, items, labels, defs, anchors, prev_slug, next_slug, overview_name):
+def render_tab(tab_id, items, labels, defs, anchors, ini, prev_slug, next_slug, overview_name):
     name = menu_label(labels, tab_id)
     short = tab_id.replace('UI_MENU_TAB_', '').lower()
     group = next((g for g, members in RAIL if short.upper() in members), 'Other')
@@ -296,17 +358,24 @@ def render_tab(tab_id, items, labels, defs, anchors, prev_slug, next_slug, overv
     if not items:
         a('_This tab\'s rows are built at run time (a list of mods or cheats), so there are none in the source._')
     else:
-        a('| Row | ini key | Control | Default |')
-        a('|---|---|---|---|')
+        a('| Row | ini key | Control | Default | What it does |')
+        a('|---|---|---|---|---|')
         for it in items:
             if it[0] == 'group':
-                a('| **%s** | | | |' % menu_label(labels, it[1]))
+                a('| **%s** | | | | |' % menu_label(labels, it[1]))
                 continue
             _, key, lbl, ctl = it
             short_key = key.replace('TOTK_', '').lower()
             anchor = anchors.get(short_key)
-            cell = '[`%s`](../settings.md#%s)' % (short_key, anchor) if anchor else '`%s`' % short_key
-            a('| %s | %s | %s | %s |' % (menu_label(labels, lbl), cell, ctl, defs.get(short_key, '')))
+            if anchor:
+                cell = '[`%s`](../settings.md#%s)' % (short_key, anchor)
+            elif short_key in ini:
+                cell = '[`%s`](../../totk.ini.example#L%d)' % (short_key, ini[short_key][0])
+            else:
+                cell = '`%s`' % short_key
+            what = ini[short_key][1].replace('|', '\\|') if short_key in ini else ''
+            a('| %s | %s | %s | %s | %s |'
+              % (menu_label(labels, lbl), cell, ctl, defs.get(short_key, ''), what))
     a('')
     a('---')
     a('')
@@ -321,6 +390,7 @@ def build_pages(overview=OVERVIEW):
     defs = defaults()
     tab_rows = tabs(src)
     anchors = settings_anchors()
+    ini = ini_entries()
     tab_dir = overview.parent / overview.stem
     slugs = [slug(menu_label(labels, tab_id)) for tab_id, _ in tab_rows]
     if len(set(slugs)) != len(slugs):
@@ -329,14 +399,14 @@ def build_pages(overview=OVERVIEW):
     unlinked = set()
     for i, (tab_id, items) in enumerate(tab_rows):
         page = tab_dir / (slugs[i] + '.md')
-        pages[page] = render_tab(tab_id, items, labels, defs, anchors,
+        pages[page] = render_tab(tab_id, items, labels, defs, anchors, ini,
                                  slugs[i - 1] if i else None,
                                  slugs[i + 1] if i + 1 < len(slugs) else None,
                                  overview.name)
         for it in items:
             if it[0] == 'row':
                 key = it[1].replace('TOTK_', '').lower()
-                if key not in anchors:
+                if key not in anchors and key not in ini:
                     unlinked.add(key)
     return pages, unlinked
 
@@ -348,7 +418,7 @@ def main():
     else:
         pages, unlinked = build_pages()
     if unlinked:
-        print('warning: %d menu keys have no entry in docs/settings.md, so their rows stay unlinked: %s'
+        print('warning: %d menu keys are in neither docs/settings.md nor totk.ini.example, so their rows stay unlinked: %s'
               % (len(unlinked), ', '.join(sorted(unlinked))))
     if '--check' in sys.argv:
         stale = []

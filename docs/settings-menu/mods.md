@@ -4,9 +4,9 @@ This tab sits in the **Extras** group of the left rail; **F1** opens the menu.
 
 [← previous tab](amiibo.md) · [All tabs](../settings-menu.md) · [next tab →](cheats.md)
 
-| Row | ini key | Control | Default |
-|---|---|---|---|
-| **Installed mods** | | | |
+| Row | ini key | Control | Default | What it does |
+|---|---|---|---|---|
+| **Installed mods** | | | | |
 
 ---
 

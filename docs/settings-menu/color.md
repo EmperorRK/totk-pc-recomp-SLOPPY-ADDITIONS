@@ -4,59 +4,59 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 
 [← previous tab](anti-aliasing.md) · [All tabs](../settings-menu.md) · [next tab →](camera.md)
 
-| Row | ini key | Control | Default |
-|---|---|---|---|
-| Bypass grade (A/B) | `color_bypass` | on/off | 0 |
-| Color profile | `color_preset` | choice | default |
-| Tonemap curve | `color_curve` | choice |  |
-| Use game's built-in color grade | `color_game_grade` | on/off |  |
-| Exposure (scene) | `color_sdr_exposure` | slider |  |
-| Temperature (scene) | `color_sdr_scene_temp` | slider |  |
-| Tint (scene) | `color_sdr_scene_tint` | slider |  |
-| Exposure (scene) | `color_hdr_exposure` | slider |  |
-| Temperature (scene) | `color_hdr_temp` | slider |  |
-| Tint (scene) | `color_hdr_tint` | slider |  |
-| Black point | `color_sdr_black` | slider |  |
-| White point | `color_sdr_white` | slider |  |
-| Contrast | `color_sdr_contrast` | slider |  |
-| Contrast pivot | `color_sdr_pivot` | slider |  |
-| Shadows | `color_sdr_shadows` | slider |  |
-| Highlights | `color_sdr_highlights` | slider |  |
-| S-curve | `color_sdr_scurve` | slider |  |
-| Gamma | `color_sdr_gamma` | slider |  |
-| Brightness | `color_sdr_brightness` | slider |  |
-| Contrast | `color_hdr_contrast` | slider |  |
-| Contrast pivot | `color_hdr_pivot` | slider |  |
-| Gamma | `color_hdr_gamma` | slider |  |
-| Saturation | `color_sdr_saturation` | slider |  |
-| Vibrance | `color_sdr_vibrance` | slider |  |
-| Hue shift | `color_sdr_hue` | slider |  |
-| Temperature (trim) | `color_sdr_temp` | slider |  |
-| Tint (trim) | `color_sdr_tint` | slider |  |
-| Red gain | `color_sdr_gain_r` | slider |  |
-| Green gain | `color_sdr_gain_g` | slider |  |
-| Blue gain | `color_sdr_gain_b` | slider |  |
-| Monochrome | `color_sdr_mono` | on/off |  |
-| Saturation | `color_hdr_saturation` | slider |  |
-| Vibrance | `color_hdr_vibrance` | slider |  |
-| Hue shift | `color_hdr_hue` | slider |  |
-| Red gain | `color_hdr_gain_r` | slider |  |
-| Green gain | `color_hdr_gain_g` | slider |  |
-| Blue gain | `color_hdr_gain_b` | slider |  |
-| Monochrome | `color_hdr_mono` | on/off |  |
-| 3D LUT (.cube) | `color_lut` | choice |  |
-| LUT strength | `color_lut_strength` | slider |  |
-| LUT interpolation | `color_lut_interp` | choice |  |
-| Clarity | `color_clarity` | slider |  |
-| Clarity radius | `color_clarity_radius` | slider |  |
-| Clarity threshold | `color_clarity_thresh` | slider |  |
-| SDR output depth | `color_output_depth` | choice |  |
-| Output dither | `color_dither` | choice |  |
-| HDR output | `hdr` | on/off | 0 |
-| Peak brightness | `hdr_peak_nits` | slider | 1000 |
-| Game brightness | `hdr_game_nits` | slider | 203 |
-| HUD and menu brightness | `hdr_ui_nits` | slider | 203 |
-| Highlight hue correction | `hdr_hue` | slider | 70 |
+| Row | ini key | Control | Default | What it does |
+|---|---|---|---|---|
+| Bypass grade (A/B) | [`color_bypass`](../../totk.ini.example#L324) | on/off | 0 | legacy: migrated to color_sdr_gamma |
+| Color profile | [`color_preset`](../../totk.ini.example#L323) | choice | default | legacy: migrated to color_sdr_gamma |
+| Tonemap curve | [`color_curve`](../../totk.ini.example#L325) | choice |  | game, filmic, agx |
+| Use game's built-in color grade | [`color_game_grade`](../../totk.ini.example#L326) | on/off |  | 1 = apply the game's built-in saturation grade, 0 = bypass |
+| Exposure (scene) | [`color_sdr_exposure`](../../totk.ini.example#L329) | slider |  | -2.0 to 2.0 EV (scene-linear) |
+| Temperature (scene) | [`color_sdr_scene_temp`](../../totk.ini.example#L330) | slider |  | -50 to 50 (scene-linear white balance) |
+| Tint (scene) | [`color_sdr_scene_tint`](../../totk.ini.example#L331) | slider |  | -50 to 50 (scene-linear green/magenta tint) |
+| Exposure (scene) | [`color_hdr_exposure`](../../totk.ini.example#L356) | slider |  | HDR profile parity (-2.0 to 2.0 EV) |
+| Temperature (scene) | [`color_hdr_temp`](../../totk.ini.example#L357) | slider |  | -50 to 50 |
+| Tint (scene) | [`color_hdr_tint`](../../totk.ini.example#L358) | slider |  | -50 to 50 |
+| Black point | [`color_sdr_black`](../../totk.ini.example#L332) | slider |  | -10 to 20 % |
+| White point | [`color_sdr_white`](../../totk.ini.example#L333) | slider |  | 80 to 110 % |
+| Contrast | [`color_sdr_contrast`](../../totk.ini.example#L334) | slider |  | 50 to 200 % |
+| Contrast pivot | [`color_sdr_pivot`](../../totk.ini.example#L335) | slider |  | 0.30 to 0.70 |
+| Shadows | [`color_sdr_shadows`](../../totk.ini.example#L336) | slider |  | -50 to 50 % |
+| Highlights | [`color_sdr_highlights`](../../totk.ini.example#L337) | slider |  | -50 to 50 % |
+| S-curve | [`color_sdr_scurve`](../../totk.ini.example#L338) | slider |  | 0 to 100 % |
+| Gamma | [`color_sdr_gamma`](../../totk.ini.example#L339) | slider |  | 0.50 to 2.00 |
+| Brightness | [`color_sdr_brightness`](../../totk.ini.example#L340) | slider |  | -30 to 30 % |
+| Contrast | [`color_hdr_contrast`](../../totk.ini.example#L359) | slider |  | 50 to 200 % |
+| Contrast pivot | [`color_hdr_pivot`](../../totk.ini.example#L360) | slider |  | 0.30 to 0.70 |
+| Gamma | [`color_hdr_gamma`](../../totk.ini.example#L361) | slider |  | 0.50 to 2.00 |
+| Saturation | [`color_sdr_saturation`](../../totk.ini.example#L343) | slider |  | 0 to 200 % |
+| Vibrance | [`color_sdr_vibrance`](../../totk.ini.example#L344) | slider |  | -100 to 100 % |
+| Hue shift | [`color_sdr_hue`](../../totk.ini.example#L345) | slider |  | -30 to 30 deg |
+| Temperature (trim) | [`color_sdr_temp`](../../totk.ini.example#L341) | slider |  | -50 to 50 |
+| Tint (trim) | [`color_sdr_tint`](../../totk.ini.example#L342) | slider |  | -50 to 50 |
+| Red gain | [`color_sdr_gain_r`](../../totk.ini.example#L346) | slider |  | 0.80 to 1.20 |
+| Green gain | [`color_sdr_gain_g`](../../totk.ini.example#L347) | slider |  | 0.80 to 1.20 |
+| Blue gain | [`color_sdr_gain_b`](../../totk.ini.example#L348) | slider |  | 0.80 to 1.20 |
+| Monochrome | [`color_sdr_mono`](../../totk.ini.example#L349) | on/off |  | 0 or 1 |
+| Saturation | [`color_hdr_saturation`](../../totk.ini.example#L362) | slider |  | 0 to 200 % |
+| Vibrance | [`color_hdr_vibrance`](../../totk.ini.example#L363) | slider |  | -100 to 100 % |
+| Hue shift | [`color_hdr_hue`](../../totk.ini.example#L364) | slider |  | -30 to 30 deg |
+| Red gain | [`color_hdr_gain_r`](../../totk.ini.example#L365) | slider |  | 0.80 to 1.20 |
+| Green gain | [`color_hdr_gain_g`](../../totk.ini.example#L366) | slider |  | 0.80 to 1.20 |
+| Blue gain | [`color_hdr_gain_b`](../../totk.ini.example#L367) | slider |  | 0.80 to 1.20 |
+| Monochrome | [`color_hdr_mono`](../../totk.ini.example#L368) | on/off |  | 0 or 1 |
+| 3D LUT (.cube) | [`color_lut`](../../totk.ini.example#L350) | choice |  | filename inside color-luts/ (.cube 33^3 or 65^3) |
+| LUT strength | [`color_lut_strength`](../../totk.ini.example#L351) | slider |  | 0 to 100 % |
+| LUT interpolation | [`color_lut_interp`](../../totk.ini.example#L352) | choice |  | tetrahedral or trilinear |
+| Clarity | [`color_clarity`](../../totk.ini.example#L353) | slider |  | 0 to 100 % |
+| Clarity radius | [`color_clarity_radius`](../../totk.ini.example#L354) | slider |  | 1.0 to 8.0 px |
+| Clarity threshold | [`color_clarity_thresh`](../../totk.ini.example#L355) | slider |  | 0 to 20 % |
+| SDR output depth | [`color_output_depth`](../../totk.ini.example#L327) | choice |  | auto (10-bit SDR when available), 8bit, 10bit |
+| Output dither | [`color_dither`](../../totk.ini.example#L328) | choice |  | off, ordered, triangular |
+| HDR output | [`hdr`](../../totk.ini.example#L525) | on/off | 0 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| Peak brightness | [`hdr_peak_nits`](../../totk.ini.example#L526) | slider | 1000 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| Game brightness | [`hdr_game_nits`](../../totk.ini.example#L527) | slider | 203 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| HUD and menu brightness | [`hdr_ui_nits`](../../totk.ini.example#L528) | slider | 203 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
+| Highlight hue correction | [`hdr_hue`](../../totk.ini.example#L531) | slider | 70 | Highlight hue correction in percent (0 to 100): bright colours such as fire turn towards white as in the game's SDR picture, matching the light they cast; 0 keeps them fully saturated. |
 
 ---
 

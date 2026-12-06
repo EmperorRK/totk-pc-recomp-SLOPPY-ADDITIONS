@@ -4,28 +4,28 @@ This tab sits in the **Camera** group of the left rail; **F1** opens the menu.
 
 [← previous tab](camera.md) · [All tabs](../settings-menu.md) · [next tab →](controls.md)
 
-| Row | ini key | Control | Default |
-|---|---|---|---|
-| Roll / Dutch angle | `freecam_roll` | slider |  |
-| Live FOV override | `freecam_fov` | slider |  |
-| Hide game HUD | `freecam_hide_hud` | choice |  |
-| Orbit mode | `freecam_orbit` | on/off |  |
-| Smoothing / inertia | `freecam_smooth` | slider |  |
-| Move speed scale | `freecam_move_speed` | slider |  |
-| Turn speed scale | `freecam_turn_speed` | slider |  |
-| Invert pitch | `freecam_invert_y` | on/off |  |
-| Slow-motion speed | `freecam_time_scale` | slider |  |
-| Slow-motion scope | `freecam_time_scope` | choice |  |
-| Spline duration | `freecam_path_duration` | slider |  |
-| Loop spline path | `freecam_path_loop` | on/off |  |
-| Ease in / out | `freecam_path_ease` | on/off |  |
-| Photo-Mode Depth of Field | `dof_enable` | choice |  |
-| Focus mode | `dof_focus_mode` | choice |  |
-| Focus distance | `dof_focus_dist` | slider |  |
-| Aperture (f-stop) | `dof_aperture` | slider |  |
-| Max blur radius | `dof_max_blur` | slider |  |
-| Near-field blur | `dof_near_blur` | slider |  |
-| Bokeh highlight gain | `dof_bokeh_gain` | slider |  |
+| Row | ini key | Control | Default | What it does |
+|---|---|---|---|---|
+| Roll / Dutch angle | [`freecam_roll`](../../totk.ini.example#L698) | slider |  | -180 to 180 deg Dutch angle (Q/E or D-pad L/R live) |
+| Live FOV override | [`freecam_fov`](../../totk.ini.example#L699) | slider |  | 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live) |
+| Hide game HUD | [`freecam_hide_hud`](../../totk.ini.example#L705) | choice |  | off, freecam, always (F1 menu stays visible) |
+| Orbit mode | [`freecam_orbit`](../../totk.ini.example#L704) | on/off |  | 0 or 1 (orbit around Link / anchor) |
+| Smoothing / inertia | [`freecam_smooth`](../../totk.ini.example#L700) | slider |  | 0 to 95 % exponential smoothing / inertia |
+| Move speed scale | [`freecam_move_speed`](../../totk.ini.example#L701) | slider |  | 10 to 500 % flight speed multiplier |
+| Turn speed scale | [`freecam_turn_speed`](../../totk.ini.example#L702) | slider |  | 10 to 300 % rotation speed multiplier |
+| Invert pitch | [`freecam_invert_y`](../../totk.ini.example#L703) | on/off |  | 0 or 1 |
+| Slow-motion speed | [`freecam_time_scale`](../../totk.ini.example#L706) | slider |  | 15 to 200 % safe slow-mo (clamped >= 1/240 s for Havok safety) |
+| Slow-motion scope | [`freecam_time_scope`](../../totk.ini.example#L707) | choice |  | freecam, always |
+| Spline duration | [`freecam_path_duration`](../../totk.ini.example#L708) | slider |  | 2 to 120 s Catmull-Rom spline duration (freecam-paths/*.path) |
+| Loop spline path | [`freecam_path_loop`](../../totk.ini.example#L709) | on/off |  | 0 or 1 |
+| Ease in / out | [`freecam_path_ease`](../../totk.ini.example#L710) | on/off |  | 0 or 1 |
+| Photo-Mode Depth of Field | [`dof_enable`](../../totk.ini.example#L711) | choice |  | off, freecam, always (pre-tonemap HDR Bokeh Depth of Field) |
+| Focus mode | [`dof_focus_mode`](../../totk.ini.example#L712) | choice |  | auto (center auto-focus), manual |
+| Focus distance | [`dof_focus_dist`](../../totk.ini.example#L713) | slider |  | 0.5 to 200 m |
+| Aperture (f-stop) | [`dof_aperture`](../../totk.ini.example#L714) | slider |  | 1.4 to 16.0 (f-stop) |
+| Max blur radius | [`dof_max_blur`](../../totk.ini.example#L715) | slider |  | 4 to 32 px |
+| Near-field blur | [`dof_near_blur`](../../totk.ini.example#L716) | slider |  | 0 to 100 % |
+| Bokeh highlight gain | [`dof_bokeh_gain`](../../totk.ini.example#L717) | slider |  | 0 to 100 % |
 
 ---
 

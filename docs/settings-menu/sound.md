@@ -4,14 +4,14 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 
 [← previous tab](controls.md) · [All tabs](../settings-menu.md) · [next tab →](general.md)
 
-| Row | ini key | Control | Default |
-|---|---|---|---|
-| Volume | `volume` | slider | 100 |
-| Music volume | `volume_music` | slider | 100 |
-| SFX volume | `volume_sfx` | slider | 100 |
-| Voice volume | `volume_voice` | slider | 100 |
-| Speakers | `audio_channels` | choice | stereo |
-| Audio Device | `audio_device` | choice | default |
+| Row | ini key | Control | Default | What it does |
+|---|---|---|---|---|
+| Volume | [`volume`](../../totk.ini.example#L561) | slider | 100 | Volume in percent (0 to 100), on top of the game's own. |
+| Music volume | [`volume_music`](../../totk.ini.example#L565) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| SFX volume | [`volume_sfx`](../../totk.ini.example#L566) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| Voice volume | [`volume_voice`](../../totk.ini.example#L567) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| Speakers | [`audio_channels`](../../totk.ini.example#L570) | choice | stereo | Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). |
+| Audio Device | [`audio_device`](../../totk.ini.example#L574) | choice | default | Output device: its name as the Sound tab of the menu lists it (SDL's name, e.g. Speakers (Realtek(R) Audio)), or empty / default for the system default device, which follows the Windows default. |
 
 ---
 

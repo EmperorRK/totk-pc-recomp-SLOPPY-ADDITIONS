@@ -56,8 +56,9 @@ speed up, `Esc` or `F1` closes.
 14 tabs, 193 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
-Each tab has a page of its own, with its rows in menu order; there each ini key links to its explanation in
-[`settings.md`](settings.md) where one is written.
+Each tab has a page of its own, with its rows in menu order and the first sentence of each key's comment in
+`totk.ini.example`; there each ini key links to its full explanation in [`settings.md`](settings.md) where one is
+written, or else to its line in `totk.ini.example`.
 
 ---
 
