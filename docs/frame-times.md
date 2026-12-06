@@ -4,6 +4,11 @@ Three scenarios, because those are the choices a player actually makes: **the or
 **hardware ray tracing** on top of it, and **the other techniques** (screen-space reflections and GI, XeGTAO, SMAA, colour
 grading) with ray tracing off.
 
+> [!NOTE]
+> The ray tracing figures below come from the earlier 0.5.1 measurement. Hardware ray tracing is partly broken in the
+> 1.3 line and a working implementation is in the [plans](../ROADMAP.md#ray-tracing); it is kept here only because its
+> 1.59 ms was part of that profiled frame.
+
 The costs are the in-game profiler's breakdown of **one frame** of the cave test scene on an RTX 4090 at native 3840×2160.
 They add up to that frame's measured GPU total of 20.70 ms, so the profile is internally consistent:
 

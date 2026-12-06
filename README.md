@@ -48,7 +48,7 @@ before changing an install's build. The setup itself is described in [docs/insta
 | **Current release** | [v1.3.3.1](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.3.1): upstream 0.5.2 plus hovered durability numbers (1.2.1), DLSS models M and L, the colour grade, Hide HUD, scene effects, MSAA and cel-shading toggle working again after the 0.5.2 merge, and a larger heap budget on 1.2.1; one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
-| **Experimental** | The graphics suite and hardware ray tracing: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Ray tracing is partly broken in the 1.3 line. |
+| **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is partly broken in the 1.3 line; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
 | **On by default** | The port's own fixes and the Ultrahand part limit. Durability numbers, the graphics suite, ray tracing and every cheat start **off**: nothing that changes the picture or gives an advantage is on unless you turn it on. |
 
 ## What this fork adds
@@ -67,7 +67,7 @@ game's picture changes. All of it is off by default; the [Performance](#performa
 - **Resolution and shadows:** output resolution, render scale, dynamic resolution, shadow map size and reach, grass
   range, each guarded so a combination that would exhaust the game's memory is clamped instead of crashing.
 - **HDR and 10-bit output,** with the menu and HUD kept at their own brightness.
-- **Ray tracing (experimental):** `VK_KHR_ray_query` sun shadows and RTAO. **Partly broken in 1.3; leave it off.**
+- **Ray tracing (planned):** experimental `VK_KHR_ray_query` sun shadows and RTAO exist in the build, but ray tracing is partly broken in 1.3 and implementing it properly is in the plans ([Roadmap](ROADMAP.md#ray-tracing)). **Leave it off for now.**
 
 Every option, its cost and its caveats: [docs/graphics-suite.md](docs/graphics-suite.md).
 
@@ -178,22 +178,21 @@ GPU time of one frame of the cave test scene on an RTX 4090 at native 3840×2160
 | Scenario | GPU ms at 4K | What it adds |
 |---|---:|---|
 | **The port alone**, every fork option off | **5.30** | — |
-| **+ Ray tracing** | **6.89** | +1.59 ms |
 | **+ SSR/SSGI, XeGTAO, SMAA and colour grading** | **10.51** | +5.21 ms |
 
-Ray tracing is the cheapest option; the screen-space techniques together cost more than three times as much. MSAA is
-left out on purpose: 4x costs 8.52 ms, more than everything else combined. These are GPU times only; the profiled frame
-was 20.7 ms of GPU work inside a 39.5 ms frame.
+MSAA is left out on purpose: 4x costs 8.52 ms, more than the screen-space techniques combined. These are GPU times only;
+the profiled frame was 20.7 ms of GPU work inside a 39.5 ms frame.
 
-`python tools/perf_estimate.py --table` prints the same scenarios for 14 cards at any resolution (1440p costs about
-0.44× the 4K figure, 1080p 0.25×). How the numbers were measured and how to replace them with your own:
+`python tools/perf_estimate.py --table` prints estimates for 14 cards at any resolution (1440p costs about 0.44× the 4K
+figure, 1080p 0.25×). How the numbers were measured and how to replace them with your own:
 [docs/frame-times.md](docs/frame-times.md).
 
 ## Known limitations
 
-- **Ray tracing is partly broken in the 1.3 line.** The 0.5.2 merge rebased the tracer and the motion-vector work
-  stopped half-way, so with `hwrt` on you may see wrong or missing shadows, light leaking, artefacts or a lost device in
-  some scenes. It is off by default; leave it off unless you are testing.
+- **Ray tracing is not ready yet (planned).** Implementing working hardware ray tracing is in the
+  [plans](ROADMAP.md#ray-tracing), but in the 1.3 line the 0.5.2 merge left the experimental tracer partly broken and
+  the motion-vector work stopped half-way, so with `hwrt` on you may see wrong or missing shadows, light leaking,
+  artefacts or a lost device in some scenes. It is off by default; leave it off unless you are testing.
 - **The graphics suite costs frame time.** Turn on what you use, one option at a time.
 - **The game's memory is a hard limit.** A high `output_res` with high `shadow_res`/`shadow_scale` and a large
   `grass_range` can exhaust the memory the game boots with. The fork clamps those combinations so they degrade instead

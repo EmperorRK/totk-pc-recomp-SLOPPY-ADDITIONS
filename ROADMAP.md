@@ -57,8 +57,8 @@ Several of these port changes that moistman7 proposed to the upstream project (p
 
 ## Ray tracing
 
-Ray tracing is partly broken in the 1.3 line ([Known limitations](README.md#known-limitations)). The work restarts with
-a repair, not new features:
+Implementing working hardware ray tracing is in the plans. The experimental tracer is partly broken in the 1.3 line
+([Known limitations](README.md#known-limitations)), so the work restarts with a repair rather than new features:
 
 1. **Repair:** measure the tracer again on the 0.5.2 base and fix what the merge broke.
 2. **Finish the started work:** the motion vectors and the denoiser that the merge stopped half-way.
