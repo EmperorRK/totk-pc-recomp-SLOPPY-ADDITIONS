@@ -2840,12 +2840,12 @@ static void toast_draw(const MenuTarget *t, float scale) {
 // the D-pad strip's cursor rests on, drawn just above the cursor's frame. Hidden while the strip slides and shown again
 // once the cursor rests on the next item (menu_cursor.c menu_cursor_strip_hover). The count comes from the
 // `durability_numbers` patch set's read hook (runtime/m1_wear.c m1_durability_hover), which the same key switches: the
-// equipped item's live from its actor, any other item's from GameData. Off draws nothing and the strip stays stock. With
+// equipped item's from its actor, any other item's from GameData. Off draws nothing and the strip stays stock. With
 // infinite durability on (TOTK_CHEAT_DURABILITY) the cheat owns the hook's site, so nothing is drawn either. Game
 // version 1.2.1 only: no other version's table has the `durability_numbers` set.
-extern "C" int m1_durability_equipped(int kind, uint32_t *count);
 extern "C" int m1_durability_hover(int kind, int offset, uint32_t *count);
 extern "C" int menu_cursor_strip_hover(int *kind, int *offset, float *x, float *y);
+extern "C" int gfx_picture_rect(float out[4]);   // gfx.h: where the picture sits in the swapchain, as fractions
 
 static bool m1_durability_live(void) {
     return rt_game_version == 121 && cfg_bool("TOTK_DURABILITY_NUMBERS") && !cfg_bool("TOTK_CHEAT_DURABILITY");
@@ -2853,13 +2853,23 @@ static bool m1_durability_live(void) {
 
 // Whether the overlay frames must run for the tag: the weapon, bow and shield strips stay open only while D-pad left or
 // right is held, so with the menu closed the frames run from the press until 300 ms after the release (the strip's
-// closing) and the game's frame path is left alone the rest of the time.
+// closing) and the game's frame path is left alone the rest of the time. When they stop (or the numbers are switched
+// off) the hovered-item question is dropped here, since m1_durability_draw no longer runs to drop it.
 static bool m1_durability_frames(void) {
-    if (!m1_durability_live()) return false;
     static uint64_t held;
-    uint64_t now = plat_now_ns();
-    if (input_buttons_last() & (1ull << B_LEFT | 1ull << B_RIGHT)) held = now;
-    return held && now - held < 300000000ull;
+    static bool was;
+    bool on = false;
+    if (m1_durability_live()) {
+        uint64_t now = plat_now_ns();
+        if (input_buttons_last() & (1ull << B_LEFT | 1ull << B_RIGHT)) held = now;
+        on = held && now - held < 300000000ull;
+    }
+    if (was && !on) {
+        uint32_t unused;
+        m1_durability_hover(-1, 0, &unused);
+    }
+    was = on;
+    return on;
 }
 
 // The tag's state changed (shown with another number, or hidden): logged under TOTK_M1_DURABILITY_LOG=1 (read once)
@@ -2884,11 +2894,10 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
     int kind = -1, offset = 0;
     float nx, ny;
     uint32_t count = 0;
-    // The equipped item's count is the actor's own, live; any other item's is the GameData copy the hook reads, which
-    // arrives a frame after the first ask. Closed or sliding stops the game thread's lookups.
+    // The answer arrives from the game thread's next pad read after the first ask. Closed or sliding stops the lookups.
     int have = 0;
     if (!menu_cursor_strip_hover(&kind, &offset, &nx, &ny)) m1_durability_hover(-1, 0, &count);
-    else have = offset ? m1_durability_hover(kind, offset, &count) : m1_durability_equipped(kind, &count);
+    else have = m1_durability_hover(kind, offset, &count);
     if (!have) {
         m1_durability_note(-1, 0, -1);
         return;
@@ -2900,9 +2909,13 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
     ImFont *font = ImGui::GetFont();
     float size = ImGui::GetFontSize(), pad = 4 * scale;
     ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
+    // nx, ny are picture coordinates; the picture may sit letterboxed or pillarboxed in the target (gfx_picture_rect).
     // ny is the icon's top; the cursor's yellow frame reaches about 1 % of the picture height above it, and the box ends
     // a little above that
-    float x = nx * t->width, y = ny * t->height - 0.022f * t->height - (sz.y + 2 * pad);
+    float r[4] = {0, 0, 1, 1};
+    if (!gfx_picture_rect(r) || r[2] <= 0 || r[3] <= 0) r[0] = r[1] = 0, r[2] = r[3] = 1;
+    float ph = r[3] * t->height;
+    float x = (r[0] + nx * r[2]) * t->width, y = (r[1] + ny * r[3]) * t->height - 0.022f * ph - (sz.y + 2 * pad);
     ImVec2 p(x - sz.x / 2 - pad, y);
     dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 175), 3 * scale);
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 240), text);
