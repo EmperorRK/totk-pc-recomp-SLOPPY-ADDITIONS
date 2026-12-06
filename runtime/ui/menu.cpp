@@ -1892,9 +1892,12 @@ static void qol_apply(void) {
 }
 
 static void tab_qol(float scale) {
-    (void)scale;
+    // opt_begin / opt_end make the rows column and the description pane beside it, as on every other tab: without them
+    // the first row sat next to the tab list and the second wrapped under it, across the tab names
+    opt_begin("##qol", scale);
     opt_toggle("TOTK_ULTRAHAND_PARTS", UI_MENU_QOL_ULTRAHAND, UI_MENU_QOL_ULTRAHAND_DESC);
     opt_toggle("TOTK_DURABILITY_NUMBERS", UI_MENU_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS_DESC);
+    opt_end();
 }
 
 static const UiTextId kTabNames[TAB_COUNT] = {
