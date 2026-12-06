@@ -435,9 +435,10 @@
 # the game runs take effect at once.
 # fsr_sharpness = 80
 # The DLSS model: default (NVIDIA's advice per mode: K for dlaa, quality and balanced, M for performance, L for
-# ultra_performance), k (K in every mode) or j (the other transformer model: slightly less ghosting behind moving
-# characters, a little more flicker). Any other model by its letter, a to m: on slower RTX cards the older model e is
-# cheaper. Changes while the game runs take effect at once (DLSS starts a new history).
+# ultra_performance), k (K in every mode), j (the other transformer model: slightly less ghosting behind moving
+# characters, a little more flicker), m (M in every mode: the steadiest picture, slower) or l (L in every mode, made
+# for ultra_performance). M and L need nvngx_dlss.dll 310.x or newer. Any other model by its letter, a to m: on
+# slower RTX cards the older model e is cheaper. Changes while the game runs take effect at once (DLSS starts a new history).
 # dlss_preset = default
 # Per-object motion vectors for DLSS: characters, animals and moving objects get their own motion instead of the
 # camera's, so DLSS keeps their history instead of smearing or rejecting it. Costs some CPU time each frame (about 1-2 ms
