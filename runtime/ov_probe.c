@@ -255,7 +255,7 @@ static void set_live(const char *name, const char *value) {
 static void probe_oe(void) {
     char *keep_lang = cfg_get("TOTK_LANG") ? strdup(cfg_get("TOTK_LANG")) : NULL;
     char *keep_locale = cfg_get("TOTK_LOCALE") ? strdup(cfg_get("TOTK_LOCALE")) : NULL;
-    const char *br = RT_V143 ? "pt-BR" : "en-US";   // the only Portuguese text, Brazil's, is in 1.4.3 only
+    const char *br = RT_V143 ? "pt-BR" : "en-GB";   // the only Portuguese text, Brazil's, is in 1.4.3 only
     const struct { const char *lang, *locale, *want; } cases[] = {
         {NULL, "en-US", "en-US"}, {NULL, "be-BY", "en-US"}, {NULL, "xx", "en-US"},     {NULL, "ja-JP", "ja"},
         {NULL, "fr-CA", "fr-CA"}, {NULL, "es-MX", "es-419"}, {NULL, "es_ES", "es"},     {NULL, "zh-Hant-TW", "zh-Hant"},
@@ -1111,6 +1111,28 @@ static void probe_menu_text(void) {
     CHECK(menu_text(UI_MENU_TITLE) == ui_text_in("ja", UI_MENU_TITLE), "menu_text ignores MENU_LANG=ja");
     cfg_set("TOTK_MENU_LANG", "de-DE");
     CHECK(menu_text(UI_MENU_TITLE) == ui_text_in("de", UI_MENU_TITLE), "menu_text ignores MENU_LANG=de-DE");
+    static const struct { const char *locale, *want; } portuguese_locales[] = {
+        {"pt-BR", "pt-BR"},
+        {"pt-Latn-BR", "pt-BR"},
+        {"PT_latn_br", "pt-BR"},
+        {"pt_BR.UTF-8", "pt-BR"},
+        {"pt-BR-u-ca-gregory", "pt-BR"},
+        {"pt-BR-x-pt", "pt-BR"},
+        {"pt-Latn", "pt"},
+        {"pt-PT-u-rg-brzzzz", "pt"},
+        {"pt-u-rg-BR", "pt"},
+        {"pt-x-BR", "pt"},
+        {"pt_BRazil", "pt"},
+        {"pt_Latn_PT.UTF-8", "pt"},
+    };
+    for (size_t i = 0; i < sizeof portuguese_locales / sizeof *portuguese_locales; i++) {
+        const char *locale = portuguese_locales[i].locale, *want = portuguese_locales[i].want;
+        CHECK(!strcmp(ui_text_lang(locale), want), "catalog for %s is not %s", locale, want);
+        set_live("TOTK_MENU_LANG", locale);
+        CHECK(!strcmp(menu_text(UI_MENU_TITLE), ui_text_in(want, UI_MENU_TITLE)),
+              "menu text for MENU_LANG=%s is not %s", locale, want);
+    }
+    set_live("TOTK_MENU_LANG", "");
     // Traditional Chinese (zh-TW, zh-HK) reads the Simplified Chinese menu
     cfg_set("TOTK_MENU_LANG", "zh-TW");
     CHECK(menu_text(UI_MENU_TITLE) == ui_text_in("zh-Hans", UI_MENU_TITLE), "zh-TW does not get the zh-Hans menu");
