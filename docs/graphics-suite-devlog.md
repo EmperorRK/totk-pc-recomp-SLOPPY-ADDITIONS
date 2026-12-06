@@ -478,6 +478,24 @@ the pair under `HEAP_GROWTH_MAX_KIB` (916480 KiB) — see [menu.md](menu.md). Me
 
 So the wall lies between **916,786 and 917,810 KiB**, and the guard's 916,480 is deliberately just under it.
 
+**The wall was the whole heap (2026-12-06).** Logging every `SetHeapSize` showed the game asks for pool - image -
+0x4355C000, and the port grew the pool with the growth. With the growth held at the default and only the pool raised
+(`TOTK_APP_POOL`), a heap of 0xBC000000 (3008 MiB) boots and 0xBC800000 dies at the same `main+0x110c094` null read,
+while the material shader archive loads. Grown heaps with the pool held boot and ran 15 minutes. `runtime/memory.c`
+(`cap_pool`) now holds the pool at image + 0xBC000000 + 0x4355C000, and growth past the cap comes out of the heap's
+unnamed rest (`Reserved`). How much of the rest a boot can spare, 1.2.1 at 3840x2160:
+
+| taken from the rest | settings | result |
+|---|---|---|
+| 64 MiB | `TOTK_TEX_HEAP_EXTRA_MB=64` | boots |
+| 72 MiB | shadow 2048 (growth 987,442 KiB) | boots, 15 minutes idle, 0 validation errors |
+| 110 MiB | grass 400 % (growth 1,025,530 KiB) | boots |
+| 128 MiB | `TOTK_TEX_HEAP_EXTRA_MB=128` | FATAL at `main+0x1188650`, writing 0 |
+| 192 MiB | shadow 3072 (growth 1,110,322 KiB) | FATAL at `main+0xd2fb54`, writing `0x430` |
+
+The game keeps allocating from that rest while it plays, so `HEAP_GROWTH_MAX_KIB` became 990,208 KiB (about 73 MiB of
+the rest, the 15-minute run), not the 110 MiB that only booted. The texture extra is held under the same budget.
+
 **The grass ceiling at 4K.** With the game's own shadow map, `grass_range = 214` survives: grass map 133.75 m, the `草`
 heap grows 9,318 → 42,672 KiB, growth 916,042 KiB, 3,278 frames, 0 validation errors. Above that the boot fails; the
 guard trims a larger request and logs what it gave up.

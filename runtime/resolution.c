@@ -154,9 +154,16 @@ static int grass_allowed = 400;
 //     201728 + 916480 growth + grass 27954    -> FATAL access violation at main+0x110c094, before present exists
 //     201728 + 959488 growth + grass 27954    -> same
 //     201728 + 916480 growth + grass 139770   -> same
-// so 916480 KiB of growth is the largest total seen to work, and 944434 the smallest seen to fail. The shadow map and
-// the grass range are both held under it.
-#define HEAP_GROWTH_MAX_KIB 916480u
+// That wall was the game's whole heap, not the growth: the pool grew with the growth, the game sized its heap from the
+// pool, and a heap past 0xBC000000 dies at the same place at any growth (memory.c GAME_HEAP_CEILING). memory.c now holds
+// the pool there, so growth past about 913714 KiB comes out of the heap's unnamed rest instead. Measured on 1.2.1 at
+// 3840x2160 with that cap, by how much of the rest the growth takes:
+//     64 MiB (texture extra 64 MB), 72 MiB (shadow map 2048), 110 MiB (grass range 400 %)  -> boot
+//     128 MiB (texture extra 128 MB) -> FATAL at main+0x1188650; 192 MiB (shadow map 3072)  -> FATAL at main+0xd2fb54
+// The game also allocates from that rest while it plays, so the budget stops at the 72 MiB that ran 15 minutes
+// (shadow map 2048, growth 987442 KiB), not at the 110 MiB that only booted. The shadow map, the grass range and the
+// texture extra are all held under it.
+#define HEAP_GROWTH_MAX_KIB 990208u
 
 
 // TOTK_HEAP_BUDGET=<KiB> replaces the measured ceiling, so the wall can be probed without a rebuild (a value below
