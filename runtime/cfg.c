@@ -1172,7 +1172,7 @@ static const CfgMeta metas[] = {
     {"ULTRAHAND_PARTS", "1", "0|1", LIVE},
     {"DURABILITY_NUMBERS", "0", "0|1", LIVE},
     {"COORDS", "0", "0|1", LIVE},
-    {"LOD_BIAS", "0", "-1|1", LIVE},
+    {"LOD_BIAS", "0", "-1..1", LIVE},
     {"CHEAT_HEALTH", "0", "0|1", LIVE},
     {"CHEAT_DURABILITY", "0", "0|1", LIVE},
     {"CHEAT_STAMINA", "0", "0|1", LIVE},
