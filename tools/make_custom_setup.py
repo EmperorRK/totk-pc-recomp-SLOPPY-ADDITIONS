@@ -166,9 +166,12 @@ def sync_sources(out):
     shutil.copy2(ROOT / 'totk.ini.example', out / 'totk.ini.example')
     shutil.copy2(ROOT / 'THIRD_PARTY_NOTICES.md', out / 'THIRD_PARTY_NOTICES.md')
     tkmerge_dir = ROOT / 'build' / 'tkmerge'
+    missing = [name for name in ('totk_tkmerge.exe', 'totk_tkmerge.id') if not (tkmerge_dir / name).is_file()]
+    if missing:
+        sys.exit(f'missing {", ".join(missing)} in {tkmerge_dir}: run `python tools/build_tkmerge.py` first (it reads '
+                 'refs/TkSharp, which tools/fetch_refs.sh clones)')
     for name in ('totk_tkmerge.exe', 'totk_tkmerge.id'):
-        if (tkmerge_dir / name).is_file():
-            shutil.copy2(tkmerge_dir / name, out / 'bin' / name)
+        shutil.copy2(tkmerge_dir / name, out / 'bin' / name)
     ver = custom_version()
     (out / 'VERSION').write_text(ver + '\n', encoding='utf-8')
     print(f'VERSION: {ver}')

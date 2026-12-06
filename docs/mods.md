@@ -26,7 +26,8 @@ packs, gameplay and text changes from GameBanana and similar sites, TKMM's merge
 
    An archive laid out for a Switch SD card or an emulator works as it is. Inside the mod's folder the port also finds
    `atmosphere\contents\0100F2C0115B6000\romfs`, `contents\0100F2C0115B6000\romfs` and `0100F2C0115B6000\romfs`, the
-   same places for `exefs` and `cheats`, and `atmosphere\exefs_patches\<name>\` for code patches.
+   same places for `exefs` and `cheats`, and `atmosphere\exefs_patches\<name>\` for code patches. A TKMM `.tkcl`
+   archive is the exception: put the file itself in `mods`, not a folder (see [TKMM archives](#tkmm-archives-tkcl)).
 3. Start the game. A mod that patches the game's code makes the game rebuild itself first (see Code patches below).
 4. Open the Mods tab to check the mod. Each row says how many game files the mod replaces and adds, how many cheats it
    brings, and why a part of it is not used.
@@ -58,16 +59,55 @@ again. `mods_without_code = 1` under `[mods]` holds the switch on for every mod.
 
 ### Mods that change the same files
 
-Two mods that edit the same game file do not combine: the higher one wins the whole file. Merge such mods with
+Two mods that edit the same game file do not combine: the higher one wins the whole file. Merge such folders with
 [TKMM](https://github.com/TKMM-Team/Tkmm) (TotK Mod Manager) and set its export location to an empty folder inside
 `mods`, for example `mods\TKMM`. The exported folder then counts as one mod here. Mods packaged for TKMM only
-(`.tkcl` files) go the same way.
+(`.tkcl` files) need no export: put the archive in `mods` and the port merges it itself (see below).
 
 The port merges the resource size table on its own: at every start with mods on, it combines the tables the mods ship
 and raises the entries for files a mod made larger or added, the files inside a mod's packs (`Pack\**\*.pack.zs`)
 included. A separate RESTBL mod is not needed. The table tells the game how much memory each file needs: a file that
 outgrew its entry crashes the game when it loads, which can be long after the start, when the game first needs it. The
 log line `RomFS: resource size table: ...` says how many entries were raised and names the first files inside packs.
+
+## TKMM archives (.tkcl)
+
+A mod packaged as a TKMM `.tkcl` archive goes into `mods` as the file itself:
+
+```
+mods\
+  ZGW-1.0.8.tkcl
+```
+
+The Mods tab lists it like a folder mod, with the same switch and the same place in the order. On the first start
+after it is added, or after the set or order of enabled archives changes, the setup merges the enabled archives in
+the background and shows the progress and an estimate; the game starts after it. The merge takes about a minute for a
+large archive (ZGW: about 45 s for 2.7 GB) and uses at most a few GB of memory and disk. The result is kept in
+`build-cache\mods-merged\` and reused, so later starts do not merge again.
+
+The merge follows the Mods tab order: when two archives change the same game file, the same bytes of game data or the
+same instruction of game code, the higher one wins; archives the list does not name go below the listed ones, by file
+name. It writes the merged game files to `build-cache\mods-merged\romfs\` (read as one more mod at start) and each
+archive's code to `build-cache\mods-merged\extracted\<archive>\`: its exefs plugins, ExeFS patches and cheats, with
+the same rules and rows as a folder mod's. Switch-only plugins are left out (UltraCam and WiiXLaunch); ZGW's plugin is
+kept. An archive with code patches or a plugin therefore needs the first-start rebuild described under Code patches;
+an archive with only game files starts without one. Models an archive made for another game update are converted for
+the installed update during the merge, as TKMM does.
+
+TKMM's merge also raises the game's shop-parameter limit to 512, which mods that add many armour pieces need; this
+merge writes the same patch, so ZGW's added armour list works as it does with a TKMM export. The patch is built into
+`totk.exe` by the rebuild.
+
+Notes:
+
+- `mods_merge = off` under `[mods]` stops the setup from merging and makes the game ignore a result merged earlier;
+  the archives then stay off and the Mods tab says they are not merged.
+- A `.tkcl` file name cannot hold `|`: the order list uses it as the separator. Rename the file.
+- Do not keep both an unpacked folder and the archive it came from (`mods\ZGW` and `ZGW.tkcl`): every file would load
+  twice. Keep one.
+- Deleting `build-cache\mods-merged\` is safe; the next start merges again.
+- The setup's merger (`bin\totk_tkmerge.exe`) is built from
+  [TkSharp](https://github.com/TKMM-Team/TkSharp), TKMM's library (MIT licence; see `THIRD_PARTY_NOTICES.md`).
 
 ## Code patches (ExeFS)
 
@@ -195,7 +235,8 @@ keeps its textures at a quarter of the size.
 | Its plugin ... cannot run in the port: ... | The rebuild refused the mod's code plugin; the reason follows (see Code plugins). | The whole mod stays off. **Use <mod> without its code** under its row uses the rest of it. |
 | Its plugin stays off this time: it started differently from the build. | The plugin redirected other instructions at this start than in the rebuild, for example after the mod was updated in place. | Nothing: the next start runs the rebuild. |
 | This mod patches the game code (exefs) in a way the port cannot apply. | The patch changes code in a form the port cannot build, or bytes the port cannot change at start. The reason follows on the row. | The whole mod stays off. **Use <mod> without its code** under its row leaves that patch file out and uses the rest of the mod. |
-| The folder name contains \|. | The mod list uses `\|` between names. | Rename the folder. |
+| This .tkcl mod archive has not been merged yet (or the mod list changed). | The setup has not merged the archive yet: its first start, a changed set or order of enabled archives, or `mods_merge = off`. | The setup merges it on the next start; with `mods_merge = off`, set it to `auto` under `[mods]` in `totk.ini`. |
+| The folder name contains \|. | The mod list uses `\|` between names. | Rename the folder (or the `.tkcl` file). |
 
 A mod never stops the game from starting. Whatever the port cannot use is left out and shown on the Mods tab.
 
