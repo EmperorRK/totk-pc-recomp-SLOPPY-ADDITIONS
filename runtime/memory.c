@@ -29,6 +29,15 @@
 #define ALIAS_ALIGN (4 * GiB)
 #define ALIAS_PAGES (ALIAS_SIZE / PAGE)
 #define DEFAULT_POOL 0xCD500000ull       // retail application pool
+// The largest heap the game boots with. It sizes its heap from the pool (GetInfo 6/21): pool - memory in use -
+// GAME_POOL_KEEP. On 1.2.1 at 3840x2160 with ZGW, a SetHeapSize of 0xBC000000 (3008 MiB) loads the world and runs, and
+// 0xBC800000 or more dies while the material shader archive loads (lifted main+0x110c094 reads address 0x30 through a
+// null buffer). That happens at the game's own HeapDef sizes and at grown ones alike. Grown HeapDef heaps with the heap
+// held at this size boot and ran 15 minutes (notes: heap probe cases C..N, 2026-12-06), so the pool is capped
+// (cap_pool) instead of growing with the resolution, grass and texture extras past it. TOTK_APP_POOL is not capped.
+#define GAME_HEAP_CEILING 0xBC000000ull
+// What the game leaves outside its heap: pool - image - heap was 0x4355C000 at pools 0x105300000 and 0x108B00000.
+#define GAME_POOL_KEEP 0x4355C000ull
 #define SYSTEM_RESOURCE_BUDGET (32ull << 20)
 #define MAX_STACK_MAPS 4096
 #define REEXEC_LIMIT 20
@@ -53,6 +62,7 @@ static uint64_t mods_lo, mods_hi;   // fixed module window
 static uint64_t low_size = LOW_BASE;
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static uint64_t heap_size, alias_bytes;
+static int pool_explicit, pool_capped;   // TOTK_APP_POOL set; cap_pool has run
 static uint8_t *alias_pages;        // 1 per mapped 4 KiB page of the alias region
 typedef struct { uint64_t dst, src, size; } StackMap;
 static StackMap stack_maps[MAX_STACK_MAPS];
@@ -381,6 +391,7 @@ void mem_init(void) {
                      : DEFAULT_POOL + res_heap_extra_bytes() + res_tex_heap_extra_bytes() + res_grass_heap_extra_bytes(),
     };
     if (!L.pool) rt_fatal("memory: TOTK_APP_POOL is 0");
+    pool_explicit = pool != NULL;
     if (heap_lazy && !(lazy_map = calloc(L.heap.size / LAZY_CHUNK + 1, 1)))
         rt_fatal("memory: cannot allocate the heap chunk map");
 }
@@ -408,12 +419,27 @@ static uint64_t image_bytes(void) {
     return align_up(n, PAGE);
 }
 
+// Lowers the pool, once, so the heap the game asks for stays within GAME_HEAP_CEILING. It runs on the game's first
+// pool read (mem_info) or heap request, when every module is loaded and image_bytes is final. The space the grown HeapDef
+// heaps need then comes out of the heap's unnamed rest ("Reserved") instead of a larger heap. Called with lock held.
+static void cap_pool(void) {
+    if (pool_capped || pool_explicit || !ldr_count()) return;
+    pool_capped = 1;
+    uint64_t most = image_bytes() + GAME_HEAP_CEILING + GAME_POOL_KEEP;
+    if (L.pool <= most) return;
+    rt_log("memory: application pool %#llx held at %#llx, so the game's heap stays within %llu MiB (the largest it boots "
+           "with); the grown heaps take %llu MiB of its rest", (unsigned long long)L.pool, (unsigned long long)most,
+           (unsigned long long)(GAME_HEAP_CEILING >> 20), (unsigned long long)((L.pool - most) >> 20));
+    L.pool = most;
+}
+
 static int overlaps(uint64_t a, uint64_t n, uint64_t b, uint64_t m) { return a < b + m && b < a + n; }
 static int inside(uint64_t a, uint64_t n, RtRange r) { return a >= r.base && n <= r.size && a - r.base <= r.size - n; }
 
 // ---- 0x01 SetHeapSize
 uint32_t mem_set_heap_size(uint64_t size, uint64_t *addr) {
     plat_mutex_lock(&lock);
+    cap_pool();
     // Every request is logged: the game sizes its heap from the pool (GetInfo 6/7) and a refusal aborts its startup, so
     // the heap-growth wall (resolution.c HEAP_GROWTH_MAX_KIB) is read off these lines.
     rt_log("memory: SetHeapSize %#llx (%llu MiB): heap region %#llx, pool %#llx, image %#llx, alias in use %#llx%s",
@@ -788,7 +814,14 @@ int mem_info(uint32_t id, uint64_t *out) {
     case 3: v = L.alias.size; break;
     case 4: v = L.heap.base; break;
     case 5: v = L.heap.size; break;
-    case 6: case 21: v = L.pool; break;
+    case 6: case 21:
+        if (!pool_capped) {
+            plat_mutex_lock(&lock);
+            cap_pool();
+            plat_mutex_unlock(&lock);
+        }
+        v = L.pool;
+        break;
     case 7: case 22:
         plat_mutex_lock_shared(&lock);
         v = image_bytes() + heap_size + alias_bytes;
