@@ -287,6 +287,9 @@ def inspect_and_estimate(helper: Path, dest: Path) -> MergePreview | None:
     payload = json.loads(r.stdout)
     game_ver = int(payload.get('game_version') or 0)
     nso_bid = str(payload.get('nso_build_id') or '')
+    # The merge always writes TkSharp's default shop-parameter patch (TkPatch.CreateWithDefaults, 512) with the
+    # highest-priority mod; a build id TkSharp does not list gets none.
+    default_patch = bool(payload.get('default_patch'))
 
     mods: list[ModInspectInfo] = []
     all_filtered: list[FilteredPlugin] = []
@@ -359,6 +362,7 @@ def inspect_and_estimate(helper: Path, dest: Path) -> MergePreview | None:
         low_s, high_s = max(2.0, est_mid * 0.75), est_mid * 1.30
 
     # Estimate follow-up code rebuild (Lift + Compile) from totk-install.json when plugins/patches exist
+    has_code = has_code or default_patch
     est_rebuild_s = 0.0
     if has_code:
         try:
