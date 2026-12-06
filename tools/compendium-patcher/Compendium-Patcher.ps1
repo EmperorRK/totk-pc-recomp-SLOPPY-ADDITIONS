@@ -4,6 +4,10 @@
   Compendium Patcher for ZGW - rebuild the ZGW companion app from an older portable exe.
 
 .DESCRIPTION
+  Run with no arguments (double-click Compendium-Patcher.cmd), it asks for each file in a
+  file picker, checks for 7-Zip and electron-builder before it starts, opens the output folder
+  when it is done and keeps its window open, so an error stays readable.
+
   The older portable exe supplies the Electron runtime. Its old app.asar is removed, and the
   current ZGW companion app.asar is packed into a new portable exe with electron-builder.
   The result is a complete new portable build, not a delta patch.
@@ -53,10 +57,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
     [string] $OldExe,
-
-    [Parameter(Mandatory = $true)]
     [string] $AppAsar,
 
     [string] $OutDir,
@@ -72,6 +73,43 @@ param(
 
 $ErrorActionPreference = "Stop"
 $ScriptRoot = $PSScriptRoot
+
+# Started without the two files (a double-click on the .cmd): ask for them in pickers and keep
+# the window open at the end, because the console closes as soon as the script returns.
+$Interactive = -not $OldExe -and -not $AppAsar
+
+function Wait-ForClose {
+    if ($Interactive) {
+        Write-Host ""
+        Read-Host "Press Enter to close this window" | Out-Null
+    }
+}
+
+trap {
+    Write-Host ""
+    Write-Host "The patcher stopped: $($_.Exception.Message)" -ForegroundColor Red
+    Wait-ForClose
+    exit 1
+}
+
+function Select-File {
+    param([string] $Title, [string] $Filter)
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Title = $Title
+    $dialog.Filter = $Filter
+    if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { throw "No file picked: $Title" }
+    return $dialog.FileName
+}
+
+function Select-Folder {
+    param([string] $Description)
+    Add-Type -AssemblyName System.Windows.Forms
+    $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dialog.Description = $Description
+    if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { throw "No folder picked: $Description" }
+    return $dialog.SelectedPath
+}
 
 if (-not $OutDir) { $OutDir = Join-Path $ScriptRoot "out" }
 elseif (-not [IO.Path]::IsPathRooted($OutDir)) { $OutDir = Join-Path (Get-Location) $OutDir }
@@ -140,6 +178,17 @@ function Find-ElectronBuilder {
     throw "electron-builder was not found. Pass -BuildTools with the folder that contains node_modules\.bin\electron-builder.cmd (for example the zgw-complete-map build-tools folder)."
 }
 
+if ($Interactive) {
+    Write-Host "ZGW Compendium Patcher" -ForegroundColor Cyan
+    Write-Host "Step 1 of 2: pick your old ZGW portable exe (1.0.7 or 1.0.8)."
+    $OldExe = Select-File -Title "Step 1 of 2: the old ZGW portable exe (1.0.7 or 1.0.8)" -Filter "Portable exe (*.exe)|*.exe"
+    Write-Host "  $OldExe"
+    Write-Host "Step 2 of 2: pick the current companion app's app.asar."
+    $AppAsar = Select-File -Title "Step 2 of 2: the current companion app's app.asar" -Filter "Electron app (app.asar)|*.asar"
+    Write-Host "  $AppAsar"
+}
+if (-not $OldExe -or -not $AppAsar) { throw "Pass both -OldExe and -AppAsar, or start the patcher with no arguments to pick them." }
+
 foreach ($required in @($OldExe, $AppAsar)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Required file not found: $required" }
 }
@@ -164,6 +213,13 @@ if ([string]::Equals($artifactName, [IO.Path]::GetFileName($OldExe), [StringComp
 }
 
 $sevenZip = Find-SevenZip
+if ($Interactive -and -not $BuildTools -and
+    -not (Get-Command electron-builder.cmd -ErrorAction SilentlyContinue) -and
+    -not (Get-Command electron-builder -ErrorAction SilentlyContinue)) {
+    Write-Host "electron-builder is not on PATH: pick the folder that holds node_modules\.bin\electron-builder.cmd"
+    Write-Host "(for the companion app build tree, its build-tools folder)."
+    $BuildTools = Select-Folder -Description "The folder that holds node_modules\.bin\electron-builder.cmd (the companion app's build-tools folder)"
+}
 $builder = Find-ElectronBuilder -BuildTools $BuildTools
 
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
@@ -173,7 +229,7 @@ New-Item -ItemType Directory -Force -Path $runDir | Out-Null
 $success = $false
 
 try {
-    Write-Host "ZGW Compendium Patcher" -ForegroundColor Cyan
+    if (-not $Interactive) { Write-Host "ZGW Compendium Patcher" -ForegroundColor Cyan }
     Write-Host "Reading $AppAsar ..." -ForegroundColor Cyan
     $packageBytes = Read-AsarEntry -Path $AppAsar -EntryPath "package.json"
     $package = [Text.Encoding]::UTF8.GetString($packageBytes) | ConvertFrom-Json
@@ -291,6 +347,7 @@ try {
         Runtime = "Electron $ElectronVersion (from the old exe)"
         AppAsar = $AppAsar
     } | Format-List
+    if ($Interactive) { Start-Process explorer.exe -ArgumentList "/select,`"$destination`"" }
 }
 finally {
     if ($success -and -not $KeepWork) {
@@ -300,3 +357,4 @@ finally {
         Write-Host "Work files kept at: $runDir" -ForegroundColor Yellow
     }
 }
+Wait-ForClose

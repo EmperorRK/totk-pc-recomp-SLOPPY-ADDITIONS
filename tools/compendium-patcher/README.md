@@ -20,6 +20,29 @@ player changes layer. Older portable exes don't have those map features; this to
 the version labels and a cache tag, with no new app content, so either one makes the same companion app. The
 current companion app's home page lists app and mod versions 1.0.7 / 1.0.8.
 
+## Quick start (double-click)
+
+You need, before you start:
+
+- **The old ZGW portable exe**, 1.0.7 or 1.0.8 (for example `Zelda-Gone-Wild-1.0.8-portable-x64.exe`).
+- **The current companion app's `app.asar`** (in the companion app build, `dist-out\win-unpacked\resources\app.asar`).
+- **[7-Zip](https://www.7-zip.org/)**, installed normally.
+- **Node.js with electron-builder**: the companion app's `build-tools` folder has it.
+
+Then:
+
+1. Unzip `ZGW-Compendium-Patcher.zip` anywhere and double-click **`Compendium-Patcher.cmd`**. A console window opens.
+2. **Step 1 of 2:** a file picker opens. Pick the old ZGW portable exe.
+3. **Step 2 of 2:** a second picker opens. Pick the `app.asar`.
+4. If electron-builder is not on your PATH, a folder picker asks for the companion app's `build-tools` folder (the
+   one with `node_modules\.bin\electron-builder.cmd` inside).
+5. Wait: unpacking and packing take a few minutes. When it is done, Explorer opens the `out\` folder with the new exe
+   selected, named like `Zelda-Gone-Wild-1.0.8-plus-map-features-portable-x64.exe`. Run that exe instead of the old one.
+6. Press **Enter** to close the console window.
+
+If something is missing, the window says what in red and stays open until you press Enter. Cancelling a picker stops
+the patcher without changing anything. The rest of this page is for running it from a command line.
+
 ## What it does
 
 1. Unpacks the old portable exe (NSIS → `app-64.7z`).

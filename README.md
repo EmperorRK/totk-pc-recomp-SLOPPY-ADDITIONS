@@ -181,7 +181,8 @@ Tested on game **1.2.1** (103 hooks, played) and **1.4.3** (142 hooks, booted).
   tab, off by default) was made for live view support in the updated companion app map editions, letting the map
   follow the player from the overlay. The app is a separate download; the [Compendium Patcher][patcher-zip]
   ([readme](tools/compendium-patcher/README.md)) rebuilds its exe with those map features from the ZGW 1.0.7 or
-  1.0.8 portable.
+  1.0.8 portable: double-click `Compendium-Patcher.cmd`, pick the old exe and the app's `app.asar` when asked, and it
+  opens the folder with the new exe ([quick start](tools/compendium-patcher/README.md#quick-start-double-click)).
 - Which port builds it works on, and what the build-file patch changes: [docs/zgw.md](docs/zgw.md).
 
 [converter-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip
