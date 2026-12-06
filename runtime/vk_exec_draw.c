@@ -5669,6 +5669,9 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     }
     if (!vs || (has_fs && !fs)) return 0;
     if (vk_dlaa_skip_draw(ex, fs)) return 0;   // the game's FXAA off, or its scaling replaced by DLSS (vk_dlaa.c)
+    // Cel shading off (TOTK_CEL_SHADING=0): a cel-shaded fragment shader is swapped for its smooth companion here, after
+    // the shader memo and before the pipeline memo, so the toggle takes effect on the next draw (vk_cel.c vk_cel_select)
+    if (has_fs && fs) fs = vk_cel_select(fs);
     if (ex->pass_merged && merge_guard(ex, vs, fs)) {   // barrier_merge: the full barrier the merged Barrier skipped
         vk_exec_pass_end(ex);
         vk_exec_pass_begin(ex);
