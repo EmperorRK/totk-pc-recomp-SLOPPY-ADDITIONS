@@ -1357,3 +1357,12 @@ site native_battery main 782568 bd004668 bd004662   # the same, its other branch
 # effect, with the timer kept as there. (The 1.4.3 cheat file branches at main+0x1F87E08 instead, past the timer too.)
 set native_amiibo TOTK_CHEAT_AMIIBO 0
 site native_amiibo main 1f87e4c 3707fe00 d503201f   # tbnz w0, #0, 0x1f87e0c -> nop: the flag does not refuse
+# Amiibo rare drops (M14), the 1.2.1 sets' sites in 1.4.3: the roll main+0x1F88E04 (GreatHit block main+0x1F891A0),
+# the drop picker main+0x1F89888 and the eligibility check main+0x1F8B888, whose non-fabric exit keeps its result in
+# w20 here. Page +176 holds the tier as on 1.2.1.
+set native_amiibo_rare_1 TOTK_CHEAT_AMIIBO_DROPS_1 0
+site native_amiibo_rare_1 main 1f88f14 5400146c 140000a3   # b.gt 0x1f891a0 -> b: every roll is a GreatHit
+set native_amiibo_rare_2 TOTK_CHEAT_AMIIBO_DROPS_2 0
+site native_amiibo_rare_2 main 1f88f14 5400146c 140000a3   # the same
+site native_amiibo_rare_2 main 1f898b4 aa0303f3 @page:x8 3902c103 aa0303f3   # strb w3, [page, #176]; mov x19, x3
+site native_amiibo_rare_2 main 1f8b954 2a1f03f4 @page:x8 3942c108 0a480514   # mov w20, wzr -> w20 = (tier == 3)

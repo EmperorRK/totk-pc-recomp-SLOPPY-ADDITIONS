@@ -296,6 +296,23 @@ game-data flag of an amiibo already used today; only the flag's refusal is remov
 The 1.4.3 cheat file patches main+0x1F87E08 instead, the branch on the timer's answer, which skips the timer as well;
 the port keeps the timer so both versions behave as the 1.2.1 cheat does.
 
+`cheat_amiibo_drops` (a selector: `0` Normal, `1` Guaranteed, `2` Fabrics only; also on the Amiibo tab) has no cheat
+file behind it. It does in code what the data mods "No Loot Boxes" and "Guaranteed Amiibo Fabrics" do to
+`AmiiboSetting` in `ResidentCommon.pack`, so it works beside mods that replace that pack (ZGW does). The drop resolution
+has four tiers per amiibo (`DropActorInfoListSet`: 0 Normal, 1 SmallHit, 2 BigHit, 3 GreatHit); every paraglider
+fabric (`Obj_SubstituteCloth_*`, pouch category `Parasail`) is in GreatHit, beside armour and weapons for 18 of the
+figures.
+
+| step | 1.2.1 | 1.4.3 | patch |
+|---|---|---|---|
+| the GreatHit roll (rate vs 0..99) | main+0x194DA64 in main+0x194D938 | main+0x1F88F14 in main+0x1F88E04 | `b.gt` → `b` to the block that sets bit 3 of `[x19+0x7e0]` (values 1 and 2) |
+| the drop picker's entry (tier in w3) | main+0x194E17C in main+0x194E154 | main+0x1F898B4 in main+0x1F89888 | store the tier at patch page +176 (value 2) |
+| the fabric check's non-fabric exit | main+0x1950B60 in main+0x1950AC4 | main+0x1F8B954 in main+0x1F8B888 | `mov wN, wzr` → `wN = (tier == 3)`: not eligible in GreatHit (value 2) |
+
+The picker retries up to 1000 times and then calls itself with the next lower tier, so an amiibo whose fabric is owned
+(or one without a fabric) gives its BigHit drop under value 2. Each value is one set (`native_amiibo_rare_1`, `_2`); the
+roll's site is in both, and native_cheats.c switches only the selected set on.
+
 The 1.4.3 build has no M5 sets yet, so those rows are greyed out there and the switches stay off. All 13 sets are
 verified by `recomp/patches.py` at lift time (the original word must match) and carry the runtime's `where` line.
 

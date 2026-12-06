@@ -832,6 +832,10 @@
 # Unlimited amiibo: an amiibo can be scanned again the same day; the scan cooldown still applies (1.2.1 main+0x194C8EC,
 # 1.4.3 main+0x1F87E4C). Also on the Amiibo tab.
 # cheat_amiibo = 0
+# Amiibo rare drops: 0 the game's roll (20 %, more after misses), 1 every scan gives its rare drop, 2 the rare drop is
+# always a paraglider fabric not owned yet (an owned fabric's amiibo gives its large drop instead). 1.2.1
+# main+0x194DA64, 0x194E17C, 0x1950B60; 1.4.3 main+0x1F88F14, 0x1F898B4, 0x1F8B954. Also on the Amiibo tab.
+# cheat_amiibo_drops = 0
 # Glider speed: 0 off, 1.5, 2 or 3 times the paraglider's forward speed (1.2.1 main+0x1D6EDEC, main+0x1D6EDF0,
 # main+0x1D6EE0C).
 # cheat_glider = 0

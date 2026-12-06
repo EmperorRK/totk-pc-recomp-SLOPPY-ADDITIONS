@@ -1315,6 +1315,20 @@ site native_stealth main 699360 1e200d00 1e2703e0   # the same, its other place
 # branch to state 2, as the cheat does, so the flag never refuses; the timer still applies.
 set native_amiibo TOTK_CHEAT_AMIIBO 0
 site native_amiibo main 194c8ec 36000280 14000014   # tbz w0, #0, 0x194c93c -> b 0x194c93c: always the scan
+# Amiibo rare drops (M14): one setting, cheat_amiibo_drops, with a set per value (runtime/native_cheats.c switches the
+# selected one). The drop-count roll (main+0x194D938) compares the GreatHit rate (AmiiboSetting's GreatHitRate1st, 20 %,
+# raised by the pity count) with a 0..99 roll; on a hit it sets bit 3 of [x19+0x7e0] at main+0x194DC54, resets the pity
+# count and skips the BigHit roll. Value 1 (Guaranteed) takes that branch on every scan. Value 2 (Fabrics only) also
+# limits the GreatHit pick to paraglider fabrics: the drop picker (main+0x194E154, tier in w3; its fallback calls itself
+# with tier 2, 1, 0 when nothing is eligible) stores the tier at page +176, and the eligibility check
+# (main+0x1950AC4, "Parasail" pouch category) returns "not eligible" on its non-fabric exit when that tier is 3. An
+# amiibo whose fabric is owned already falls back to its BigHit drop. x8 is dead at both stores' sites.
+set native_amiibo_rare_1 TOTK_CHEAT_AMIIBO_DROPS_1 0
+site native_amiibo_rare_1 main 194da64 54000f8c 1400007c   # b.gt 0x194dc54 -> b: every roll is a GreatHit
+set native_amiibo_rare_2 TOTK_CHEAT_AMIIBO_DROPS_2 0
+site native_amiibo_rare_2 main 194da64 54000f8c 1400007c   # the same
+site native_amiibo_rare_2 main 194e17c aa0303f4 @page:x8 3902c103 aa0303f4   # strb w3, [page, #176]; mov x20, x3
+site native_amiibo_rare_2 main 1950b60 2a1f03f6 @page:x8 3942c108 0a480516   # mov w22, wzr -> w22 = (tier == 3)
 set native_damage_2 TOTK_CHEAT_DAMAGE_2 0
 site native_damage_2 main 9fa138 1e2e1008 1e201008   # the damage scale -> 2.0
 site native_damage_2 main 9fa174 bd400000 1e201000   # the same, its other branch

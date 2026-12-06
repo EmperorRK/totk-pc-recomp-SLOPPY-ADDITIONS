@@ -94,6 +94,7 @@ static const char *const known[] = {
     "BLOCK_VIEWS_3D",
     "CEL_SHADING",
     "CHEAT_AMIIBO",
+    "CHEAT_AMIIBO_DROPS",
     "CHEAT_ARROWS",
     "CHEAT_BATTERY",
     "CHEAT_DAMAGE",
@@ -834,7 +835,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"RT_STATIC_CACHE", "display"},
     // The port's own switches are the [cheats] section totk.ini.example documents for them; without a row here cfg_save
     // writes them under whatever section it happens to be in (they landed in [diagnostics] before this).
-    {"CHEAT_AMIIBO", "cheats"}, {"CHEAT_ARROWS", "cheats"}, {"CHEAT_BATTERY", "cheats"}, {"CHEAT_DAMAGE", "cheats"},
+    {"CHEAT_AMIIBO", "cheats"}, {"CHEAT_AMIIBO_DROPS", "cheats"}, {"CHEAT_ARROWS", "cheats"}, {"CHEAT_BATTERY", "cheats"}, {"CHEAT_DAMAGE", "cheats"},
     {"CHEAT_DURABILITY", "cheats"}, {"CHEAT_FALL_DAMAGE", "cheats"}, {"CHEAT_FOOD", "cheats"},
     {"CHEAT_FREE_SHOPPING", "cheats"}, {"CHEAT_GLIDER", "cheats"}, {"CHEAT_HEALTH", "cheats"},
     {"CHEAT_PICKUP", "cheats"}, {"CHEAT_STAMINA", "cheats"}, {"CHEAT_STEALTH", "cheats"},
@@ -1187,6 +1188,7 @@ static const CfgMeta metas[] = {
     {"CHEAT_PICKUP", "0", "0|2|4|8", LIVE},
     {"CHEAT_STEALTH", "0", "0|1", LIVE},
     {"CHEAT_AMIIBO", "0", "0|1", LIVE},
+    {"CHEAT_AMIIBO_DROPS", "0", "0|1|2", LIVE},
     {"CHEAT_TIMESTOP", "0", "0|1", LIVE},
     {"MENU_SPLIT", "0.58", "0.30..0.80", LIVE},
     {"TEX_HEAP_EXTRA_MB", "0", "0..4096", RESTART},

@@ -313,7 +313,28 @@ void tab_amiibo(float scale) {
             opt_save_soon();
         }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", menu_text(UI_MENU_NATIVE_AMIIBO_DESC));
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", menu_text(UI_MENU_NATIVE_AMIIBO_DESC));
+    }
+    // Rare drops: the Cheats tab's selector of the same name. Picking a value sets the setting; native_cheats_frame
+    // switches the value's patch set at the next frame, as for the Cheats tab's row.
+    for (int i = 0, n = native_cheats_choice_count(); i < n; i++) {
+        if (strcmp(native_cheats_choice_key(i), "TOTK_CHEAT_AMIIBO_DROPS")) continue;
+        int sel = native_cheats_choice_selected(i);
+        ImGui::BeginDisabled(!native_cheats_choice_live(i));
+        ImGui::TextUnformatted(menu_text(UI_MENU_NATIVE_AMIIBO_DROPS));
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::BeginCombo("##amiibo_drops", native_cheats_choice_label(i, sel))) {
+            for (int j = 0, nv = native_cheats_choice_n(i); j < nv; j++)
+                if (ImGui::Selectable(native_cheats_choice_label(i, j), j == sel) && j != sel) {
+                    cfg_set(native_cheats_choice_key(i), native_cheats_choice_value(i, j));
+                    opt_save_soon();
+                }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", menu_text(UI_MENU_NATIVE_AMIIBO_DROPS_DESC));
     }
 
     ImGui::Spacing();

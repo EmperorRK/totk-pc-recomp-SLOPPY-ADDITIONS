@@ -41,6 +41,7 @@ static void native_choice_texts(int i, UiTextId *label, UiTextId *desc) {
     case 0: *label = UI_MENU_NATIVE_DAMAGE, *desc = UI_MENU_NATIVE_DAMAGE_DESC; break;
     case 1: *label = UI_MENU_NATIVE_GLIDER, *desc = UI_MENU_NATIVE_GLIDER_DESC; break;
     case 2: *label = UI_MENU_NATIVE_PICKUP, *desc = UI_MENU_NATIVE_PICKUP_DESC; break;
+    case 3: *label = UI_MENU_NATIVE_AMIIBO_DROPS, *desc = UI_MENU_NATIVE_AMIIBO_DROPS_DESC; break;
     default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
     }
 }
