@@ -158,6 +158,7 @@ static uint64_t screen_mgr(void) {
     uint64_t off = RT_V143 ? SCREEN_MGR_V143 : rt_game_version == 121 ? SCREEN_MGR_V121 : 0;
     if (!off) return 0;
     main_range();
+    if (!ok_at(MOD_MAIN_BASE + off, 8)) return 0;   // no game loaded (a probe run): main's image is not mapped
     uint64_t sm = rd64(MOD_MAIN_BASE + off);
     return game_object(sm, SM_BOX_MGR + 8) ? sm : 0;
 }

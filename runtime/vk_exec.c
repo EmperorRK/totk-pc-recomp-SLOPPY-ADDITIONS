@@ -26,8 +26,13 @@
 #include "platform/platform.h"
 #include "tex.h"
 #include "vk.h"
+#include "vk_color_grade.h"
 #include "vk_dlaa.h"
 #include "vk_exec.h"
+#include "vk_hwrt.h"
+#include "vk_msaa.h"
+#include "vk_prof.h"
+#include "vk_scene.h"
 
 #define WEAK __attribute__((weak))
 #define CALL_DEPTH 8
@@ -421,6 +426,7 @@ static void resolve_rt_as(VkExec *ex, int peek) {
     for (int i = 0; i < 8; i++) {
         VkExecTarget *t = &ex->color[i];
         resolve_target(i < n ? r->color[i] : NULL, &r->cview[i], i < n && r->has_cview[i], 0, t, peek ? ex : NULL);
+        if (i == 0 && !peek) vk_color_alias_rt(t);   // the colour grade's scene stand-in (vk_color_grade.c)
         ex->pass_color[i] = t->image ? t->format : VK_FORMAT_UNDEFINED;
         ex->pipe.color_fmt[i] = t->image ? t->nvn_format : 0;
         if (!t->image) continue;
@@ -456,6 +462,7 @@ static void resolve_rt_as(VkExec *ex, int peek) {
     ex->pass_ncolor = (uint32_t)n;
     ex->pass_samples = samples ? samples : 1;
     ex->pipe.samples = (uint8_t)ex->pass_samples;
+    ex->pipe.sample_shading = 0;   // MSAA's per-sample shading is set per draw (vk_msaa.c)
     if (memcmp(fmt0, ex->pipe.color_fmt, sizeof fmt0) || ds0[0] != ex->pipe.depth_fmt || ds0[1] != ex->pipe.samples)
         ex->pipe_gen++;   // the pipeline's target formats changed
     if (memcmp(fmt0, ex->pipe.color_fmt, sizeof fmt0)) ex->ans_ok &= (uint8_t)~2u;   // VkExec.ans_ok
@@ -466,6 +473,8 @@ static void resolve_rt(VkExec *ex) { resolve_rt_as(ex, 0); }
 // The attachment view of a target. A registered texture's view lives as long as its image (vk_exec_target_view); any
 // other image's view is made for this command buffer and freed at its fence.
 static VkImageView view_of(VkExec *ex, const VkExecTarget *t) {
+    VkImageView av = vk_color_alias_view(t->image);   // the colour grade's stand-in has a view of its own
+    if (av) return av;
     if (t->img && t->img->image == t->image)
         return vk_exec_target_view(t->img, t->format, t->view_type, t->aspect, t->level, t->base_layer, t->layers, t->blocks);
     ViewEnt *v = ex->views;
@@ -755,17 +764,52 @@ static VkImageView null_attach_view(uint32_t w, uint32_t h, uint32_t layers, uin
     return a.view;
 }
 
+// The GPU profiler's label for a pass (TOTK_PROF, vk_prof.c): the scene stage it belongs to, from its targets.
+static VkProfScope prof_pass_scope(const VkExec *ex) {
+    if (vk_scene_after_tonemap(NULL, NULL)) return PROF_GAME_HUD;
+    VkScenePassKind k = vk_scene_classify_pass(ex);
+    if (k == SCENE_PASS_GBUF) return PROF_GAME_GBUF;
+    if (k == SCENE_PASS_SHADOW) return PROF_GAME_SHADOW;
+    if (k == SCENE_PASS_LIGHTING) return PROF_GAME_LIGHT;
+    if (k == SCENE_PASS_COMPOSITE) return PROF_GAME_COMP;
+    if (!ex->pass_noatt && ex->depth.image && ex->depth.format == VK_FORMAT_D32_SFLOAT) {
+        if (ex->pass_ncolor >= 6 && ex->color[0].format == VK_FORMAT_R8G8B8A8_UNORM &&
+            ex->color[1].format == VK_FORMAT_R8G8B8A8_SRGB && ex->color[3].format == VK_FORMAT_R8G8B8A8_UNORM &&
+            ex->color[5].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
+            return PROF_GAME_GBUF;
+        if (ex->pass_ncolor == 1 && ex->color[0].format == VK_FORMAT_R32_SFLOAT)
+            return PROF_GAME_DEPTH;
+        if (ex->pass_ncolor == 2 && ex->pass_w >= 640 &&
+            ex->color[0].format == VK_FORMAT_R8G8B8A8_SRGB && ex->color[1].format == VK_FORMAT_R8G8B8A8_UNORM)
+            return PROF_GAME_DECAL;
+        if (ex->pass_ncolor == 1 && ex->pass_w >= 640 && ex->color[0].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
+            return PROF_GAME_FWD;
+        if (ex->pass_ncolor == 1 && ex->pass_w >= 640 && ex->color[0].format == VK_FORMAT_R16G16B16A16_SFLOAT)
+            return PROF_GAME_TONEMAP;
+    }
+    if (!ex->pass_noatt && !ex->depth.image && ex->pass_ncolor >= 1 &&
+        ex->color[0].format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) {
+        if (ex->pass_w <= 640 && ex->pass_w >= 20) return PROF_GAME_BLOOM;
+        if (ex->pass_w <= 64) return PROF_GAME_PREPASS;
+    }
+    if (!ex->pass_noatt && ex->pass_w <= 256 && ex->pass_h <= 256) return PROF_GAME_PREPASS;
+    return PROF_GAME_OTHER;
+}
+
 void vk_exec_pass_begin(VkExec *ex) {
     if (ex->in_pass) return;
     resolve_rt(ex);
+    vk_msaa_pre_pass(ex);   // resolves dirty MSAA companions this pass cannot attach (vk_msaa.c)
     vk_contact_pass_begin(ex);
+    vk_scene_pass_begin(ex);   // the scene effects planned at this pass: AO, SSRT, DoF (vk_scene.c)
     vk_dlaa_pass(ex);   // DLAA runs before the bloom chain's first pass (vk_dlaa.c)
-    // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout
+    // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout (skipped when MSAA companions attach instead)
+    int msaa_on = vk_msaa_will_attach(ex);
     VkImage want[9];
     VkImageAspectFlags wasp[9];
     int nwant = 0;
     uint32_t fbl = 0;
-    for (uint32_t i = 0; i < 9; i++) {
+    for (uint32_t i = 0; !msaa_on && i < 9; i++) {
         const VkExecTarget *t = i < 8 ? &ex->color[i] : &ex->depth;
         if ((i < 8 && i >= ex->pass_ncolor) || !t->image || !t->img || !t->img->fb_learned) continue;
         fbl |= 1u << i;
@@ -773,6 +817,8 @@ void vk_exec_pass_begin(VkExec *ex) {
         want[nwant] = t->image, wasp[nwant++] = i < 8 ? VK_IMAGE_ASPECT_COLOR_BIT : t->img->aspect;
     }
     barrier_to(ex, want, wasp, nwant);   // passes, clears, copies and dispatches see each other's results
+    ex->hwrt_pass_cap = (uint8_t)vk_hwrt_pass_prepare(ex);   // hardware ray tracing captures this pass's geometry
+    ex->hwrt_xfb_active = 0;
     ex->fbl_mask = fbl;
     ex->fb_dirty = 0;
     ex->pass_serial++;
@@ -808,6 +854,7 @@ void vk_exec_pass_begin(VkExec *ex) {
         if (d->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) da = a;
         if (d->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) sa = a;
     }
+    vk_msaa_attach(ex, ca, &da);   // MSAA companions replace the 1x targets while MSAA is on
     // The start mark goes between the barrier and vkCmdBeginRendering, its end right after vkCmdEndRendering
     // (vk_exec_pass_end): outside the pass, and without breaking it.
     VkPassMark *m = ex->mark = vk_pass_mark_begin(ex->cb, VK_MARK_PASS, ex->fence);
@@ -822,6 +869,8 @@ void vk_exec_pass_begin(VkExec *ex) {
         vk_exec_draw_shaders(ex, &m->first[0], &m->first[1]);
         ex->mark_draws0 = ex->fr.draws;
     }
+    ex->prof_span = vk_prof_begin(ex->cb, prof_pass_scope(ex));
+    ex->prof_draws0 = ex->fr.draws;
     VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {ex->pass_w, ex->pass_h}},
                           .layerCount = ex->pass_layers, .colorAttachmentCount = ex->pass_ncolor,
                           .pColorAttachments = ca,
@@ -835,10 +884,16 @@ void vk_exec_pass_begin(VkExec *ex) {
 
 void vk_exec_pass_end(VkExec *ex) {
     if (!ex->in_pass) return;
+    vk_hwrt_pass_end(ex);
     vk_exec_oq_pass_end(ex);
     vkCmdEndRendering(ex->cb);
     ex->recorded++;
     ex->in_pass = 0;
+    if (ex->prof_span.slot >= 0) {
+        uint64_t pd = ex->fr.draws, pd0 = ex->prof_draws0;
+        vk_prof_end(ex->cb, &ex->prof_span, (uint32_t)(pd >= pd0 ? pd - pd0 : pd));
+        ex->prof_span.slot = -1;
+    }
     if (ex->mark) {
         // frame_add empties the context's counters at the end of a submission: then only the draws since it count
         uint64_t d = ex->fr.draws, d0 = ex->mark_draws0;
@@ -848,13 +903,18 @@ void vk_exec_pass_end(VkExec *ex) {
         ex->mark = NULL;
     }
     for (int i = 0; i < ex->pass_ncolor && i < 8; i++)   // stand-ins of 3D BC targets go to their textures
-        if (ex->color[i].image && ex->color[i].img && ex->color[i].img->image != ex->color[i].image)
+        if (ex->color[i].image && ex->color[i].img && ex->color[i].img->image != ex->color[i].image &&
+            !vk_color_is_alias(ex->color[i].image))
             bc_copy_back(ex, &ex->color[i]);
     if (vk_dump_armed) vk_dump_pass_end(ex);
     uint64_t stamp = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
     for (int i = 0; i < 8; i++)
         if (ex->color[i].image) vk_texture_gpu_written(ex->color[i].tex), tfr_note(&ex->color[i], stamp);
     if (ex->depth.image) vk_texture_gpu_written(ex->depth.tex), tfr_note(&ex->depth, stamp);
+    if (ex->color_grade_pending) {   // the pre-HUD colour grade runs once the scene's last pass ends (vk_exec_draw.c)
+        ex->color_grade_pending = 0;
+        vk_color_grade_exec(ex);
+    }
 }
 
 VkCommandBuffer vk_exec_inline_begin(int *reopen) {
@@ -943,6 +1003,8 @@ static void clear_color(VkExec *ex, const p_clear_color *c) {
     const VkExecTarget *t = &ex->color[i];
     VkClearColorValue cv;
     memcpy(cv.float32, c->rgba, sizeof cv.float32);   // integer targets: the payload's bits as the front end stored them
+    if (vk_color_is_alias(t->image)) cv.float32[3] = 1.0f;   // the grade's stand-in keeps an opaque alpha
+    vk_msaa_capture_clear_color(t, &cv);   // MSAA companions get the same clear
     if (whole_target(ex, t)) {
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, 1, t->base_layer, t->layers};
@@ -971,6 +1033,7 @@ static void clear_ds(VkExec *ex, const p_clear_ds *c) {
     if (!asp) return;
     float d = c->depth < 0.0f ? 0.0f : c->depth > 1.0f ? 1.0f : c->depth;
     VkClearDepthStencilValue v = {d, (uint32_t)c->stencil & 0xff};
+    vk_msaa_capture_clear_ds(t, &v);   // MSAA companions get the same clear
     if (whole_target(ex, t)) {
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {asp, t->level, 1, t->base_layer, t->layers};
@@ -1173,7 +1236,19 @@ static void run_job(VkExec *ex) {
     if (j.kind == VK_JOB_DLSS) chunks_wait(j.chunk);
     while (__atomic_load_n(&job_turn, __ATOMIC_ACQUIRE) != turn) plat_yield();
     vk_exec_pass_end(ex);
-    if (j.kind != VK_JOB_CONTACT) {
+    if (j.kind == VK_JOB_SCENE_FX) {   // the scene effects (vk_scene.c): their targets resolved as for contact shadows
+        const VkTexImage *si = vk_texture_get(j.scene.tex), *di = vk_texture_get(j.depth.tex);
+        const VkTexImage *ui = j.sun.img ? vk_texture_get(j.sun.tex) : NULL;
+        const VkTexImage *ai = j.albedo.img ? vk_texture_get(j.albedo.tex) : NULL;
+        const VkTexImage *ni = j.normal.img ? vk_texture_get(j.normal.tex) : NULL;
+        j.sun.img = ui, j.sun.image = ui ? ui->image : VK_NULL_HANDLE;
+        j.albedo.img = ai, j.albedo.image = ai ? ai->image : VK_NULL_HANDLE;
+        j.normal.img = ni, j.normal.image = ni ? ni->image : VK_NULL_HANDLE;
+        if (si && di) {
+            j.scene.img = si, j.scene.image = si->image, j.depth.img = di, j.depth.image = di->image;
+            vk_scene_exec(ex, &j);
+        }
+    } else if (j.kind != VK_JOB_CONTACT) {
         vk_dlaa_exec(ex, &j);
     } else {
         // The scan resolved the scene, its depth and the lighting target without creating entries (vk_texture_revive):
@@ -1719,6 +1794,7 @@ static void scan_job(const VkExec *s, VkExecJob *j, const op_hdr *h) {
 static void scan_contact(const VkExec *s, int pass, const op_hdr *h) {
     VkExecJob j;
     if (vk_contact_plan(s, pass, &j)) scan_job(s, &j, h);
+    if (vk_scene_plan(s, pass, &j)) scan_job(s, &j, h);   // vk_scene_pass_begin's effects, in the same order
 }
 
 // What vk_exec_pass_begin asks of contact shadows and DLSS. DLSS's plan, too, gives the same answer for a pass asked
@@ -1917,7 +1993,8 @@ static int chunked_on(void) {
             rt_log("vk: replay in up to %d chunks per submission of at least %d draws each, %d recording thread%s%s",
                    SC.chunks, SC.min_draws, SC.workers, SC.workers > 1 ? "s" : "", SC.check ? ", state checked" : "");
     }
-    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed;
+    // Hardware ray tracing's capture, MSAA and the GPU profiler keep per-pass state across draws: sequential replay
+    return SC.workers > 0 && SC.chunks > 1 && !vk_dump_armed && !vk_hwrt_xfb_enabled() && !vk_msaa_wanted() && !vk_prof_active();
 }
 
 int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t fence) {
@@ -1934,6 +2011,8 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     ex->fence = fence;
     ex->recorded = 0;
     ex->in_pass = 0;
+    ex->hwrt_pass_cap = 0;
+    ex->hwrt_xfb_active = 0;
     ex->mark = NULL;
     ex->mark_passes = ex->mark_dispatches = 0;
     ex->dirty = VK_EXEC_DIRTY_ALL;
