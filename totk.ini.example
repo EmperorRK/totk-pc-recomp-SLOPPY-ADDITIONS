@@ -654,6 +654,11 @@
 # Esc). 1: a gold arrowhead with a dark edge and a turquoise gem, drawn by the port at the window's DPI, instead of
 # the system arrow. 0 (the default) keeps the system arrow. Changes while the game runs.
 # pointer_image = 0
+# The key that frees the mouse cursor while the game keeps the keyboard and the gamepad, without opening the settings
+# menu: press it again, or click in the window, to capture the mouse again. While it is set, the key presses no button.
+# A key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons, ...), f9 by default, or none. The Controls
+# tab's Cursor key row sets it by pressing the key. Changes while the game runs.
+# cursor_key = f9
 # Quick save and quick load, 1.4.3 only. 1: quicksave_key saves the game at once and quickload_key loads that save
 # (F6 and F7 by default, as in Half-Life), with no menu on the screen. Quick save makes one of the game's own
 # autosaves and keeps a copy of it in the profile's quicksave folder; quick load loads that copy through the game's

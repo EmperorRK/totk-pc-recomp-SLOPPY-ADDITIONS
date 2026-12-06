@@ -1468,6 +1468,15 @@ static void row_walk_key(void) {
                     -1, key_taken("TOTK_WALK_KEY", note, sizeof note));
 }
 
+// The cursor key (input.c input_cursor_key, input_win.c and input_sdl.c): F9 by default, any key or mouse button,
+// taken by the bindings' capture window (binds_key_row); Delete leaves it without a key. While it is set it presses no
+// binding: it frees the cursor without opening the menu and captures it again.
+static void row_cursor_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_CURSOR_KEY", UI_MENU_CURSOR_KEY, UI_MENU_CURSOR_KEY_DESC,
+                  key_taken("TOTK_CURSOR_KEY", note, sizeof note));
+}
+
 // Quick save's two keys (quicksave.c), F6 and F7 by default as Half-Life has them: any key or mouse button, taken by
 // the bindings' capture window (binds_key_row); Delete leaves that one without a key. A key the bindings also use says
 // which action it presses: while quick save is on it no longer does.
@@ -1540,10 +1549,11 @@ static const char *prompts_note(bool *restart) {
     }
 }
 
-// The confirmation of "Restart now", over the menu; Cancel has the cursor first. Restart writes totk.ini, then closes
-// the game as Quit does and starts it again (gfx_window_request_restart). It waits while the game writes a save, and
-// the game stays when totk.ini cannot be written, as the new prompts would not come back. From the Cheats tab
-// (restart_rebuild) Restart also lets the next start rebuild for cheats whose last rebuild failed (cheats_rebuild_allow).
+// The confirmation of "Restart now", over the menu; Cancel has the cursor first. The bottom row offers it on every
+// tab, the prompts note and the cheats rebuild open it too. Restart writes totk.ini, then closes the game as Quit does
+// and starts it again (gfx_window_request_restart). It waits while the game writes a save, and the game stays when
+// totk.ini cannot be written, as a changed setting would not come back. From the Cheats tab (restart_rebuild) Restart
+// also lets the next start rebuild for cheats whose last rebuild failed (cheats_rebuild_allow).
 static bool restart_rebuild;
 static void restart_confirm(void) {
     g_modal = false;
@@ -1647,6 +1657,7 @@ static void tab_controls(float scale) {
     opt_toggle("TOTK_MAP_CLICK", UI_MENU_MAP_CLICK, UI_MENU_MAP_CLICK_DESC);
     opt_toggle("TOTK_DIALOGUE_CLICK", UI_MENU_DIALOGUE_CLICK, UI_MENU_DIALOGUE_CLICK_DESC);
     opt_toggle("TOTK_POINTER_IMAGE", UI_MENU_POINTER_IMAGE, UI_MENU_POINTER_IMAGE_DESC);
+    row_cursor_key();
     opt_toggle("TOTK_QUICKSAVE", UI_MENU_QUICKSAVE, UI_MENU_QUICKSAVE_DESC);
     row_quicksave_keys();
     row_walk_key();
@@ -1671,8 +1682,7 @@ static void tab_controls(float scale) {
     binds_rows(scale);
     opt_end();
     binds_after_page();
-    if (ask) ImGui::OpenPopup("##restart_confirm");   // at the level BeginPopupModal looks it up
-    restart_confirm();
+    if (ask) ImGui::OpenPopup("##restart_confirm");   // drawn by layout_menu, at the level BeginPopupModal looks it up
 }
 
 // The Menu tab's two rows (the menu language and Discord Rich Presence) moved into General, next to the game's own
@@ -2055,11 +2065,10 @@ static void tab_mods(float scale) {
         restart_rebuild = true;
         ImGui::OpenPopup("##restart_confirm");
     }
-    restart_confirm();
 }
 
-// ---- the window: title, tabs (L / R or Q / E switch), the page, and the bottom row with "Continue" and "Quit game".
-// B on the gamepad and Esc close it.
+// ---- the window: title, tabs (L / R or Q / E switch), the page, and the bottom row with "Continue", "Restart now"
+// and "Quit game". B on the gamepad and Esc close it.
 static void layout_menu(uint32_t w, uint32_t h, float scale) {
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ImVec2((float)w, (float)h), IM_COL32(0, 0, 0, 120));
     float ww = fminf(w * 0.88f, 1400 * scale), wh = fminf(h * 0.86f, 820 * scale);
@@ -2155,7 +2164,6 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
                 restart_rebuild = true;
                 ImGui::OpenPopup("##restart_confirm");
             }
-            restart_confirm();
             break;
         case TAB_ADVANCED: tab_advanced(scale); break;
         case TAB_QOL: tab_qol(scale); break;
@@ -2163,18 +2171,20 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     }
     opt_reserve_right(0.0f);   // the rail is this window's, not the page's; nothing else keeps that column free
 
-    // bottom row: the save status on the left, the two buttons on the right
+    // bottom row: the save status on the left, the three buttons on the right
     ImGui::Spacing();
     float y = ImGui::GetCursorPosY();
     if (!cfg_last_save_ok()) {   // stays until a save succeeds; the settings hold for the session
         ImGui::SetCursorPosY(y + st.FramePadding.y);
         ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "%s", menu_text(UI_MENU_SAVE_FAILED));
     }
-    const char *cont = menu_text(UI_MENU_CONTINUE), *quit = menu_text(UI_MENU_QUIT);
-    float bw = fmaxf(ImGui::CalcTextSize(cont).x, ImGui::CalcTextSize(quit).x) + st.FramePadding.x * 4;
+    const char *cont = menu_text(UI_MENU_CONTINUE), *quit = menu_text(UI_MENU_QUIT), *restart = menu_text(UI_MENU_RESTART);
+    float bw = fmaxf(ImGui::CalcTextSize(cont).x, ImGui::CalcTextSize(quit).x);
+    bw = fmaxf(bw, ImGui::CalcTextSize(restart).x) + st.FramePadding.x * 4;
     float right = ImGui::GetWindowWidth() - st.WindowPadding.x;
-    // Continue is the action people mean and sits on the edge; Quit is muted, moved a gap away from it and asks first.
-    // Side by side in the same style, a mistimed press closed the game.
+    // Continue is the action people mean and sits on the edge; Quit and Restart are muted, ask first, and sit a gap
+    // away. Side by side in the same style, a mistimed press closed the game. Restart is the button a setting's
+    // "after restart" note leads to, so it is here on every tab.
     ImGui::SetCursorPos(ImVec2(right - bw, y));
     ImGui::PushStyleColor(ImGuiCol_Button, st.Colors[ImGuiCol_TabSelected]);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, st.Colors[ImGuiCol_TabHovered]);
@@ -2187,6 +2197,16 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     ImGui::SetCursorPos(ImVec2(right - bw * 2 - st.ItemSpacing.x * 7, y));
     if (ImGui::Button(quit, ImVec2(bw, 0))) ImGui::OpenPopup("##quit_confirm");
     ImGui::PopStyleColor(4);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.10f, 0.10f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.32f, 0.15f, 0.13f, 1));
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.40f, 0.18f, 0.15f, 1));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.88f, 0.62f, 0.56f, 1));
+    ImGui::SetCursorPos(ImVec2(right - bw * 3 - st.ItemSpacing.x * 8, y));
+    if (ImGui::Button(restart, ImVec2(bw, 0))) ImGui::OpenPopup("##restart_confirm");
+    ImGui::PopStyleColor(4);
+    // The bottom row's Restart now and the tabs' own (the prompts note, the cheats rebuild) open one popup; it is
+    // drawn here for every tab, so the button works wherever the player is.
+    restart_confirm();
     if (ImGui::BeginPopupModal("##quit_confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted("Close the game? Progress since the last save is lost.");
         ImGui::Spacing();
@@ -2202,7 +2222,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         ImGui::EndPopup();
     }
     bool was_modal = g_modal || binds_modal();
-    if (g_tab != TAB_ADVANCED && g_tab != TAB_CONTROLS) g_modal = false;
+    if (g_tab != TAB_ADVANCED && g_tab != TAB_CONTROLS && !ImGui::IsPopupOpen("##restart_confirm")) g_modal = false;
     if (!was_modal && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
         set_open(0);
     ImGui::End();

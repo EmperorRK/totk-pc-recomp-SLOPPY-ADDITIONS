@@ -1077,6 +1077,11 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
                 else if (!click_held[i]) click_held[i] = 1, click_talk[i] = menu_cursor_dialogue();
                 if (click_talk[i]) down[key] = 0, b |= 1ull << click_btn[i];
             }
+            // The cursor key belongs to the window while it is set (input_win.c, input_sdl.c): it frees or captures
+            // the cursor and reaches no binding. A mouse button as the key is zeroed too, so the click that frees the
+            // cursor cannot also press its button.
+            int cursor_key = input_cursor_key();
+            if (cursor_key) down[cursor_key] = 0;
             // The quick save and quick load keys are quicksave's while it is on (quicksave.c): they reach no binding
             // then, and do nothing while the settings menu or a text entry is open
             if (quicksave_on()) quicksave_keys(down, !g_menu && !g_block);
@@ -1162,6 +1167,22 @@ int input_cursor_allowed(void) {
     const char *in = cfg_get("TOTK_INPUT");
     return g_block != 1 && g_menu != 1 && (gameplay_tweaks_capture_needed() || mouse_sens_get() > 0) &&
            !(in && !strcmp(in, "none")) && !menu_cursor_pointer();
+}
+
+// TOTK_CURSOR_KEY (live): the key that frees the cursor without opening the settings menu and captures it again on
+// its next press; a key name of input_map.c, f9 by default, none for no key. The window back ends toggle the capture
+// on it (input_win.c, input_sdl.c) and poll_merged keeps it from pressing its binding. Under lock.
+int input_cursor_key(void) {
+    static unsigned seen;
+    static int read, key;
+    unsigned v = cfg_version();
+    if (read && v == seen) return key;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_CURSOR_KEY");
+    key = !*s || !strcasecmp(s, "none") ? KEY_NONE : input_key_id(s);
+    if (key == KEY_NONE && *s && strcasecmp(s, "none"))
+        rt_log("input: TOTK_CURSOR_KEY=%s is not a key name (docs/controls.md)", s);
+    return key;
 }
 
 void input_block(int on) {

@@ -90,8 +90,9 @@ static volatile LONG mouse_wheel;           // wheel turned while captured or ov
 static volatile LONG cur_captured;         // cursor hidden and confined to the client area
 static volatile LONG capture_generation;   // a capture transition the input poll must see even after focus returns
 static volatile LONG cur_active;           // WM_ACTIVATEAPP: the window's application is active
-// Bits: CUR_REL, Esc or activation by a click on the title bar or border: until a client click; CUR_ESC, set with CUR_REL
-// by Esc (not when it was already set): closing the menu gives the capture back. One word, changed by one CAS.
+// Bits: CUR_REL, Esc, a click on the title bar or border or TOTK_CURSOR_KEY: until a client click (or, for the cursor
+// key, its next press); CUR_ESC, set with CUR_REL by Esc (not when it was already set): closing the menu gives the
+// capture back. One word, changed by one CAS.
 enum { CUR_REL = 1, CUR_ESC = 2 };
 static volatile LONG cur_rel;
 static void cur_rel_update(LONG (*f)(LONG)) {
@@ -99,6 +100,7 @@ static void cur_rel_update(LONG (*f)(LONG)) {
     do { o = cur_rel; n = f(o); } while (n != o && InterlockedCompareExchange(&cur_rel, n, o) != o);
 }
 static LONG rel_esc(LONG o) { return o & CUR_REL ? o : CUR_REL | CUR_ESC; }
+static LONG rel_key(LONG o) { return o & CUR_REL ? 0 : CUR_REL; }   // TOTK_CURSOR_KEY: free the cursor, or capture it
 static LONG rel_title(LONG o) { (void)o; return CUR_REL; }
 static LONG rel_clear(LONG o) { (void)o; return 0; }
 static LONG rel_menu_closed(LONG o) { return o & CUR_ESC ? 0 : o; }
@@ -219,10 +221,27 @@ int input_window_msg(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *res) {
         break;
     case WM_KEYDOWN:   // Esc is unbound in the game layout: it releases the cursor and opens the menu (menu_window_msg)
         if (w == VK_ESCAPE && !(cur_rel & CUR_REL)) { cur_rel_update(rel_esc); cursor_update(h); }
+        else if (!(l & (1 << 30)) && !menu_is_open()) {   // bit 30: auto-repeat
+            int ck = input_cursor_key(), vk = ck != KEY_NONE ? key_vk(ck) : 0;
+            if (vk && (WPARAM)vk == w) {   // TOTK_CURSOR_KEY: free the cursor, or capture it again
+                cur_rel_update(rel_key);
+                cursor_update(h);
+                *res = 0;
+                return 1;   // the key is the window's while it is set: it presses no binding
+            }
+        }
         break;
-    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:   // client area only; poll_merged drops the click
-        if (cur_rel & CUR_REL) { cur_rel_update(rel_clear); cursor_update(h); }
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_XBUTTONDOWN: {   // client area only
+        int button = m == WM_LBUTTONDOWN ? VK_LBUTTON : m == WM_RBUTTONDOWN ? VK_RBUTTON
+                     : m == WM_MBUTTONDOWN ? VK_MBUTTON : HIWORD(w) == XBUTTON1 ? VK_XBUTTON1 : VK_XBUTTON2;
+        int ck = input_cursor_key(), vk = ck != KEY_NONE ? key_vk(ck) : 0;
+        if (cur_rel & CUR_REL) { cur_rel_update(rel_clear); cursor_update(h); }   // poll_merged drops the click
+        else if (!menu_is_open() && vk && vk == button) {   // a mouse button as TOTK_CURSOR_KEY
+            cur_rel_update(rel_key);
+            cursor_update(h);
+        }
         break;
+    }
     case WM_MOUSEACTIVATE:   // sent before WM_ACTIVATEAPP: a title bar or border click must not capture
         if (LOWORD(l) != HTCLIENT) cur_rel_update(rel_title);
         break;

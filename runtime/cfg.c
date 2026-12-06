@@ -168,6 +168,7 @@ static const char *const known[] = {
     "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
+    "CURSOR_KEY",
     "DEMOTE",
     "DESC_TEMPLATE",
     "DESWIZZLE",
@@ -653,6 +654,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MAP_CLICK", "input"},
     {"DIALOGUE_CLICK", "input"},
     {"POINTER_IMAGE", "input"},
+    {"CURSOR_KEY", "input"},
     {"QUICKSAVE", "input"},
     {"QUICKSAVE_KEY", "input"},
     {"QUICKLOAD_KEY", "input"},
@@ -968,6 +970,8 @@ static const CfgMeta metas[] = {
     {"MAP_CLICK", "0", "0|1", LIVE},   // input.c: the left mouse button is A on the Purah Pad's map
     {"DIALOGUE_CLICK", "0", "0|1", LIVE},   // menu_cursor.c: in a dialogue box left click is B, right click A
     {"POINTER_IMAGE", "0", "0|1", LIVE},    // input_win.c / input_sdl.c: the game window's own pointer (cursor_art.c)
+    // input_win.c / input_sdl.c: frees the cursor and captures it again without the settings menu; a key name or none
+    {"CURSOR_KEY", "f9", NULL, LIVE},
     {"QUICKSAVE", "0", "0|1", LIVE},        // quicksave.c: one key saves (an autosave), another loads it
     // Half-Life's keys; a key name or none
     {"QUICKSAVE_KEY", "f6", NULL, LIVE},

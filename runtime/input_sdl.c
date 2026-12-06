@@ -6,7 +6,8 @@
 //
 // The capture follows the Win32 back end's rules (input_win.c): captured while the window has the focus, the mouse
 // camera is on and no text entry or menu is open; Esc releases it until a click in the window (and closing the menu
-// opened by that Esc gives it back); losing the focus releases it until the window has the focus again.
+// opened by that Esc gives it back); TOTK_CURSOR_KEY releases it until its next press or a click; losing the focus
+// releases it until the window has the focus again.
 #include <math.h>
 #include <string.h>
 
@@ -20,6 +21,7 @@
 #include "input_wsys.h"
 #include "gameplay_tweaks.h"
 #include "platform/platform.h"
+#include "ui/menu.h"
 
 static SDL_Window *win;
 static volatile uint8_t key_held[KEY_COUNT];
@@ -261,6 +263,11 @@ void input_sdl_event(const SDL_Event *e) {
         if (e->key.scancode == SDL_SCANCODE_F8) plat_xchg32(&f8_held, down);
         int k = key_of_sc(e->key.scancode);
         if (k) key_held[k] = (uint8_t)down;
+        // TOTK_CURSOR_KEY: free the cursor without the menu, and capture it again on the next press; it presses no
+        // binding (input.c poll_merged)
+        int ck = input_cursor_key();
+        if (down && !e->key.repeat && k && k == ck && !menu_is_open())
+            plat_xchg32(&cur_rel, (cur_rel & CUR_REL) ? 0 : CUR_REL);
         break;
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -269,6 +276,8 @@ void input_sdl_event(const SDL_Event *e) {
         int k = mouse_key(e->button.button);
         if (k) key_held[k] = (uint8_t)down;
         if (down && (cur_rel & CUR_REL)) plat_xchg32(&cur_rel, 0);   // a click in the window captures again
+        else if (down && !menu_is_open() && k && k == input_cursor_key())
+            plat_xchg32(&cur_rel, CUR_REL);   // TOTK_CURSOR_KEY as a mouse button
         if (!captured) pointer_store(e->button.x, e->button.y);   // a click can come without a motion first
         break;
     }

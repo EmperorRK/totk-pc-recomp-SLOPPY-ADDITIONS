@@ -3,7 +3,20 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.4).
+(v1.3 to v1.3.4.1).
+
+## 1.3.4.1 — 2026-12-06
+
+Two controls the players asked for:
+
+- **Cursor key:** F9 by default (`cursor_key` in `totk.ini`, `none` turns it off; the *Cursor key* row of the Controls
+  tab remaps it) frees the mouse cursor without opening the settings menu, so the game window keeps the keyboard and
+  the gamepad and the mouse can move to another window; its next press, or a click in the game window, captures it
+  again. The mouse camera and the mouse buttons stop while the cursor is free, and the key presses no binding.
+- **Restart now in the menu:** the settings menu's bottom row has a Restart now button on every tab, next to Quit game,
+  so a controller can restart the game after a setting marked *after restart* without closing the window by hand. It
+  writes `totk.ini` first, then relaunches with the same command line, as the prompts' Restart now does; it asks for
+  confirmation, and progress since the last save is lost.
 
 ## 1.3.4 — 2026-12-06
 

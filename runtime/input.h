@@ -160,6 +160,7 @@ int input_flight_key(void);
 // releases the cursor around an F11 window change, (0) captures it again once the client area has its new size.
 void input_cursor_suspend(int on);
 int input_cursor_released(void);   // Esc or a non-client activation released the cursor (probe)
+int input_cursor_key(void);        // TOTK_CURSOR_KEY as a KEY_* (0 none): frees the cursor and captures it again
 
 // Rumble: SDL_RumbleGamepad on the open gamepad, low (heavy, left) and high (light, right) motor 0..65535 for ms
 // milliseconds. 1 if a gamepad with rumble took it. Callable from any thread.

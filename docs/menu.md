@@ -19,7 +19,9 @@ Rows carry a note under the title when it matters:
 | `default` | The row has not been changed from its default. |
 | `set by environment variable` | A `TOTK_*` environment variable is overriding `totk.ini`, so the row is greyed out and cannot be changed here. This also happens under scripted runs, which set many of them. |
 
-`Continue` and `Quit game` sit at the bottom of the tab the menu opens on. The game keeps running behind the menu.
+`Continue`, `Restart now` and `Quit game` sit at the bottom of every tab. `Restart now` closes the game and starts it
+again with the same command line, for the rows marked `after restart`; like `Quit game` it asks first, and progress
+since the last save is lost. The game keeps running behind the menu.
 
 ## The tabs
 
@@ -37,7 +39,7 @@ row in General.
 | 4 | **Color** | ~45 | the colour grading, LUT and HDR output (see below) |
 | 5 | **Camera** | 3 | the game's own camera: field of view and the 16:9 width |
 | 6 | **Free camera** | ~19 | the free camera and the film tools: lens, flight, slow motion, spline path, depth of field |
-| 7 | **Controls** | 20 | pad, motion, rumble, mouse, gameplay |
+| 7 | **Controls** | 21 | pad, motion, rumble, mouse, gameplay |
 | 8 | **Sound** | 6 | volumes, speakers, output device |
 | 9 | **General** | 10 | frame rate limit, frame generation, queue, console mode, play time, both languages, Discord |
 | 10 | **Advanced** | 35 | scheduling, shaders, textures, render fixes, Vulkan, diagnostics |
