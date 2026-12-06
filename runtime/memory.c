@@ -414,6 +414,13 @@ static int inside(uint64_t a, uint64_t n, RtRange r) { return a >= r.base && n <
 // ---- 0x01 SetHeapSize
 uint32_t mem_set_heap_size(uint64_t size, uint64_t *addr) {
     plat_mutex_lock(&lock);
+    // Every request is logged: the game sizes its heap from the pool (GetInfo 6/7) and a refusal aborts its startup, so
+    // the heap-growth wall (resolution.c HEAP_GROWTH_MAX_KIB) is read off these lines.
+    rt_log("memory: SetHeapSize %#llx (%llu MiB): heap region %#llx, pool %#llx, image %#llx, alias in use %#llx%s",
+           (unsigned long long)size, (unsigned long long)(size >> 20), (unsigned long long)L.heap.size,
+           (unsigned long long)L.pool, (unsigned long long)image_bytes(), (unsigned long long)alias_bytes,
+           size > L.heap.size ? " - refused, past the heap region"
+           : size + image_bytes() > L.pool ? " - refused, past the pool" : size % 0x200000 ? " - refused, unaligned" : "");
     if (size > L.heap.size || size % 0x200000 || size + image_bytes() > L.pool) {
         plat_mutex_unlock(&lock);
         return R_INVALID_STATE;
@@ -797,6 +804,9 @@ int mem_info(uint32_t id, uint64_t *out) {
     default: return 0;
     }
     *out = v;
+    static int logged;   // the memory figures the game sizes its heap from, the first few asks
+    if ((id == 5 || id == 6 || id == 7 || id == 21 || id == 22) && __atomic_fetch_add(&logged, 1, __ATOMIC_RELAXED) < 24)
+        rt_log("memory: GetInfo %u -> %#llx (%llu MiB)", id, (unsigned long long)v, (unsigned long long)(v >> 20));
     return 1;
 }
 
