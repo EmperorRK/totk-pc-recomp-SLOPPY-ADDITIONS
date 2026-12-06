@@ -26,7 +26,8 @@
 // The resource size table: with a player mod enabled, the game's table is rebuilt at start with the tables the mods
 // ship merged in and the entries of the mods' files raised to what they need (restbl_overlay), the members of their
 // packs too (restbl_packs), and served from <profile>/mods/ in place of the game's or a mod's table. TOTK_RESTBL_CACHE=1
-// serves the table of the last start instead when every input of the build is the same (restbl_cache_key).
+// serves the table of the last start instead when every input of the build is the same (restbl_cache_key); it is the
+// default while a merged .tkcl RomFS is served (mods_merged_romfs), whose tens of thousands of files make the build slow.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -777,7 +778,8 @@ static int restbl_packs(Restbl *out, const Restbl *base, int *packs, int *lines)
     return raised;
 }
 
-// ---- the merged table across starts (TOTK_RESTBL_CACHE=1, off by default). Building it opens every mod file and
+// ---- the merged table across starts (TOTK_RESTBL_CACHE=1; off by default, on while build-cache/mods-merged is served:
+// a new merge replaces its files, so their identities change and the key misses). Building it opens every mod file and
 // unpacks the mods' packs. A start whose inputs are the same as the last one's serves the table that start wrote.
 // The key is a SHA-256 over every input restbl_overlay reads:
 // - the running totk.exe's path and identity: a new build may merge differently, and it carries the port version, the

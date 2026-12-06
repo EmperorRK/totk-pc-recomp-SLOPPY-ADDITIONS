@@ -307,7 +307,6 @@ public static class Program
 
             foreach (var (name, _, cls) in openPackages) {
                 ct.ThrowIfCancellationRequested();
-                string modExtDir = Path.Combine(outDir, "extracted", name);
                 int subIdx = 1;
                 var seenSubHashes = new HashSet<ulong>();
                 TkPatch? mainPatch = null;
@@ -326,7 +325,7 @@ public static class Program
                             }
                             ulong h = XxHash3.HashToUInt64(bytes);
                             if (!seenSubHashes.Add(h)) continue;
-                            string dst = ProgressModWriter.ToLongPath(Path.Combine(modExtDir, "exefs", $"subsdk{subIdx++}"));
+                            string dst = ProgressModWriter.Inside(outDir, "extracted", name, "exefs", $"subsdk{subIdx++}");
                             Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
                             File.WriteAllBytes(dst, bytes);
                             keptPlugins++;
@@ -335,7 +334,7 @@ public static class Program
                         foreach (var exeFile in cl.ExeFiles) {
                             if (exeFile.Equals("main", StringComparison.OrdinalIgnoreCase)) continue;
                             using var s = cl.Source.OpenRead($"exefs/{exeFile}");
-                            string dst = ProgressModWriter.ToLongPath(Path.Combine(modExtDir, "exefs", exeFile));
+                            string dst = ProgressModWriter.Inside(outDir, "extracted", name, "exefs", exeFile);
                             Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
                             using var fs = File.Create(dst);
                             s.CopyTo(fs);
@@ -351,7 +350,7 @@ public static class Program
                     }
 
                     foreach (var cheat in cl.CheatFiles) {
-                        string dst = ProgressModWriter.ToLongPath(Path.Combine(modExtDir, "cheats", $"{cheat.Name}.txt"));
+                        string dst = ProgressModWriter.Inside(outDir, "extracted", name, "cheats", $"{cheat.Name}.txt");
                         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
                         using var fs = File.Create(dst);
                         using var swTxt = new StreamWriter(fs);
@@ -368,7 +367,7 @@ public static class Program
                 }
 
                 if (mainPatch is { Entries.Count: > 0 }) {
-                    string dst = ProgressModWriter.ToLongPath(Path.Combine(modExtDir, "exefs", $"{rom.NsoBinaryId.ToUpperInvariant()}.ips"));
+                    string dst = ProgressModWriter.Inside(outDir, "extracted", name, "exefs", $"{rom.NsoBinaryId.ToUpperInvariant()}.ips");
                     Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
                     using var fs = File.Create(dst);
                     mainPatch.WriteIps(fs);
