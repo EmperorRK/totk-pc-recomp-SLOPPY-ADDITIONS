@@ -1,5 +1,9 @@
 # ZGW on TotK Recomp
 
+> [!TIP]
+> **Just want to install ZGW?** Follow the simple 4-step [Quick start](../tools/zgw/README.md#quick-start-the-easy-way)
+> — this page is the technical reference.
+
 ## It is one mod among several
 
 The two build-file changes are generic: one answers `GetInfo 18` and `LookupSymbol` for a plugin, the other accepts the

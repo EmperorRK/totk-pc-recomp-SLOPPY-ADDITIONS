@@ -1,20 +1,51 @@
 # ZGW on TotK Recomp
 
-How to run **ZGW** on **TotK Recomp** on Windows, starting from TKMM.
-Tested on game updates **1.2.1** and **1.4.3**, on stock TotK Recomp 0.5.1 and on the SLOPPY ADDITIONS fork. This is an
-unofficial workaround, not part of TotK Recomp or ZGW.
+Run **ZGW** (and the rest of your TKMM mod list) on **TotK Recomp** on Windows. You do **not** need to copy or paste
+files by hand — the converter window does everything for you.
 
-> **Which builds work.** Stock 0.5.1 and SLOPPY ADDITIONS **1.0 to 1.3.2**: both game updates **1.2.1** and **1.4.3**.
-> On the 0.5.1 line (1.0-1.2) the patch below adds the plugin support. The SLOPPY ADDITIONS **1.3 line** (1.3, 1.3.1,
-> 1.3.2: the 0.5.2 rebase) already carries ZGW support for game **1.2.1**, but only the older 1.2.1-era plugin checker,
-> which refuses the **1.4.3** plugin; this tool recognises that file and upgrades it, so 1.4.3 works there too. Stock
-> upstream 0.5.2 and newer are not supported.
+## Quick start (the easy way)
 
-**Download:** [ZGW-Converter.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip)
-from the latest release holds this folder. Unpack it anywhere and double-click `ZGW-GUI.cmd`.
+1. **Merge your mods in TKMM as usual.**
+   Make sure TKMM is set to the same game version your TotK Recomp uses (**1.2.1** or **1.4.3**), then press **Merge**
+   in TKMM. You can leave TKMM exporting to your normal emulator folder or any empty folder — you don't need to move or
+   copy anything yourself.
+2. **Download and open the converter.**
+   Download [ZGW-Converter.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip),
+   unzip it anywhere, and double-click **`ZGW-GUI.cmd`**.
+3. **Pick the two folders and press Install ZGW.**
+   - **1. Your TKMM merge result:** usually filled in automatically. If not, click **Browse...** and pick the folder
+     TKMM merged into. A green status line under the box confirms it found your merge.
+   - **2. Your TotK Recomp folder:** click **Find game folder** (or **Browse...**) and pick the folder that contains
+     `totk.exe`.
+   - Click **Install ZGW** and confirm.
+4. **Start the game and let it rebuild.**
+   Launch `totk.exe` (or tick *Start the game when it's done*). A rebuild window will run for a few minutes — that is
+   normal. Once the game opens, press **F1 → Mods** to confirm **ZGW** is **On**, then restart the game once more so
+   the UI fixes apply.
 
-**In short:** merge ZGW in TKMM → [point the window at the merge and your game](#the-easy-way-the-window) → Install →
-start `totk.exe` and let it rebuild → [check the Mods tab](#6-check-the-mods-tab).
+![The ZGW for TotK Recomp window: the TKMM merge folder, the TotK Recomp folder, the Install, Remove and Check buttons, and the log](images/window.png)
+
+- **To update ZGW later:** merge again in TKMM, reopen `ZGW-GUI.cmd` (it remembers both folders), and press
+  **Install ZGW**.
+- **To check if everything is set up right:** press **Check this install** — it checks your game folder without
+  changing anything.
+- **To undo it:** press **Remove ZGW**. Your saves and other mods are never touched.
+
+> [!NOTE]
+> **That's all you need.** Everything below is technical background, command-line options, and troubleshooting. If the
+> four steps above worked, you can stop reading here.
+
+---
+
+## Which builds work
+
+Tested on game updates **1.2.1** and **1.4.3**, on stock TotK Recomp **0.5.1** and on the **SLOPPY ADDITIONS** fork
+(**1.0 to 1.3.x**). This is an unofficial workaround, not part of upstream TotK Recomp or ZGW.
+
+- On the 0.5.1 line (stock 0.5.1 and SLOPPY ADDITIONS 1.0–1.2), the converter adds ZGW plugin support.
+- On the SLOPPY ADDITIONS **1.3 line** (the 0.5.2 rebase), game **1.2.1** support is already included; for **1.4.3**
+  this tool upgrades the older 1.2.1-era plugin checker in place so 1.4.3 works too.
+- **Stock upstream 0.5.2 and newer are not supported.**
 
 ## Why this is needed
 
@@ -44,24 +75,16 @@ and upscaling options instead. WiiXLaunch is left out too: it is a Switch-only l
 
 ## You need
 
-- TotK Recomp **0.5.1**, or any SLOPPY ADDITIONS **1.x-custom** build (1.0 to 1.3.2), on Windows, installed and
+- TotK Recomp **0.5.1**, or any SLOPPY ADDITIONS **1.x-custom** build (1.0 to 1.3.x), on Windows, installed and
   working. **Not stock upstream 0.5.2 or newer.** The patch script checks the version and won't touch any other.
   Other mods can stay: ZGW installs as its own `mods\ZGW` folder beside them.
 - **TKMM** with ZGW in a profile.
 - Your game update. The ZGW export carries a code patch (`.ips`) for the update it was made for; TotK Recomp loads
   only the one matching your installed update.
 
-## The easy way: the window
+## What the window does behind the scenes
 
-Double-click **`ZGW-GUI.cmd`**. A window opens with two folders to fill in:
-
-![The ZGW for TotK Recomp window: the TKMM merge folder, the TotK Recomp folder, the Install, Remove and Check buttons, and the log](images/window.png)
-
-1. **Your TKMM merge result** — the folder TKMM merged into (it holds `RomfsLiteEX` or `romfs`, and `exefs`). It is filled in from TKMM's last merge folder when that can be found; otherwise press **Browse...**.
-2. **Your TotK Recomp folder** — the folder with `totk.exe` in it. **Find game folder** looks for installs in the usual places.
-3. Press **Install ZGW** and confirm.
-
-The window does the two build steps below for you: it merges the `RomfsLiteEX` parts into `mods\ZGW\romfs`, copies `exefs` without UltraCam and WiiXLaunch, copies `cheats` if the export has them, patches the two build files (the files the install had are kept as `.orig`), and clears `build-cache\plugins.status` and `build-cache\rebuild.skip` when the code the build reads actually changed. It builds the new mod folder next to the old one and swaps it in only when the copy is complete, so a failure leaves the copy you already had alone.
+When you press **Install ZGW** in `ZGW-GUI.cmd`, the window runs the command-line steps below for you: it merges the `RomfsLiteEX` parts into `mods\ZGW\romfs`, copies `exefs` without UltraCam and WiiXLaunch, copies `cheats` if the export has them, patches the two build files (the files the install had are kept as `.orig`), and clears `build-cache\plugins.status` and `build-cache\rebuild.skip` when the code the build reads actually changed. It builds the new mod folder next to the old one and swaps it in only when the copy is complete, so a failure leaves the copy you already had alone.
 
 **Check this install** answers "can this install run ZGW right now?" without changing anything: the TotK Recomp release, the game update, whether the build files are the patched ones, what `mods\ZGW` holds and which game update it was merged for, the plugin verdict from `build-cache\plugins.status` (and its hook count), and the next step. It works after the install and at any later time; the same report is what the install prints when it finishes.
 
