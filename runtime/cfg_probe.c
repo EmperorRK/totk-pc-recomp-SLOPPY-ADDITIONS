@@ -490,6 +490,25 @@ int probe_cfg(void) {
               input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_BACK] = 1}, PAD_LAYOUT_XBOX) == 1ull << B_MINUS,
           "bind: pad:touchpad adds the touchpad click, pad:default keeps the button");
     input_map_reset();
+    CHECK(input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_CAPTURE] = 1}, PAD_LAYOUT_NINTENDO) == 0 &&
+              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_CAPTURE] = 1}, PAD_LAYOUT_XBOX) == 0,
+          "pad layout: the capture button is unbound by default");
+    CHECK(input_map_bind("MINUS", "pad:default, pad:capture") &&
+              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_CAPTURE] = 1}, PAD_LAYOUT_NINTENDO) == 1ull << B_MINUS &&
+              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_BACK] = 1}, PAD_LAYOUT_NINTENDO) == 1ull << B_MINUS,
+          "bind: pad:capture adds the capture button, pad:default keeps the button");
+    CHECK(input_pad_combo("TEST", "capture") == (1u << PAD_CAPTURE) &&
+              input_pad_combo("TEST", "guide") == (1u << PAD_GUIDE) &&
+              input_pad_combo("TEST", "home") == (1u << PAD_GUIDE) &&
+              input_pad_combo("TEST", "capture+l") == ((1u << PAD_CAPTURE) | (1u << PAD_L)),
+          "combo: capture and guide/home parse to their pad bits");
+    CHECK(EQ(cfg_meta("TOTK_FREECAM_PAD")->def, "capture") &&
+              EQ(cfg_meta("TOTK_SCREENSHOT_PAD")->def, "guide") &&
+              EQ(cfg_meta("TOTK_SCREENSHOT_KEY")->def, "none") &&
+              EQ(cfg_meta("TOTK_COLOR_BYPASS_KEY")->def, "none") &&
+              EQ(cfg_meta("TOTK_COLOR_BYPASS_PAD")->def, "none"),
+          "defaults: freecam_pad=capture, screenshot_pad=guide, screenshot_key/color_bypass_*=none");
+    input_map_reset();
     // Bind lines for stick directions and default parts; the remapping rows' edits (input_map.c)
     memset(dn, 0, sizeof dn);
     dn[KEY_I] = 1;

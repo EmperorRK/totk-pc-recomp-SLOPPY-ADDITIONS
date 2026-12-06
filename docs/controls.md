@@ -105,16 +105,18 @@ At a game resolution of another shape than 16:9 the game loads `romfs-patches-<s
 | F11 | | borderless fullscreen on or off, saved to `totk.ini` |
 | F9 (`cursor_key`) | | with `mouse_sens` above 0: release the cursor from the mouse camera, or capture it again, without the settings menu |
 | F6, F7 | | with `quicksave = 1`: quick save and quick load, as in Half-Life, with no menu; `quicksave_key` and `quickload_key` choose other keys ([Quick save](#quick-save)) |
+| `screenshot_key` (`none` by default) | Home / Guide (`screenshot_pad`) | save the next presented frame as a PNG in `screenshots/` ([Screenshots](#screenshots)) |
+| `color_bypass_key` (`none` by default) | `color_bypass_pad` (`none` by default) | toggle **Bypass grade (A/B)** live without opening the menu (configured on the **Keybinds** tab) |
 
 The Minus+Plus combo never reaches the game. In the menu the arrow keys, the D-pad or the left stick move, Enter or A selects, Q and E or L and R switch tabs, Esc or B goes back (Switch button names, as in the table above).
 
 ## Remapping
 
-The *Controls* tab of the settings menu lists, under the button layout, every Switch button, the eight stick directions the keys drive (movement and camera) and the shake key, each with two key cells and a controller cell. Select a cell, press A or Enter, then press the new key, mouse button or controller button; Esc or five seconds without a press cancel, and a controller button cancels a key cell. Delete, Backspace or X clears the selected cell. A key another action has moves to the new one (the description names the action it left); a controller button swaps with the one it replaces. A remapped controller button is physical: from then on the face buttons (A B X Y) stay where they are in both layouts, until the buttons are put back as the layout in use has them or *Reset all buttons* is chosen. F1, F8, F10, F11 and Esc cannot be bound (the menu, the flight recorder and the window keep them). Punctuation keys are named by their place on a US keyboard; the menu shows the character the keyboard layout in use puts there.
+The *Keybinds* tab of the settings menu lists all port hotkeys at the top, followed by every Switch button, the eight stick directions the keys drive (movement and camera) and the shake key, each with two key cells and a controller cell. Select a cell, press A or Enter, then press the new key, mouse button or controller button; Esc or five seconds without a press cancel, and a controller button cancels a key cell. Delete, Backspace or X clears the selected cell. A key another action has moves to the new one (the description names the action it left); a controller button swaps with the one it replaces. A remapped controller button is physical: from then on the face buttons (A B X Y) stay where they are in both layouts, until the buttons are put back as the layout in use has them or *Reset all buttons* is chosen. F1, F8, F10, F11 and Esc cannot be bound (the menu, the flight recorder and the window keep them). Punctuation keys are named by their place on a US keyboard; the menu shows the character the keyboard layout in use puts there.
 
 The tab writes `totk.ini` lines, one per Switch button or stick direction: `bind_<button> = <entry>, <entry>, ...`. The button is `A B X Y L R ZL ZR PLUS MINUS LEFT UP RIGHT DOWN LCLICK RCLICK`, or a stick direction `LSTICK_LEFT LSTICK_UP LSTICK_RIGHT LSTICK_DOWN` (movement, W A S D by default) and `RSTICK_...` (camera, the arrow keys), or `SHAKE` (keys only, G by default). An entry is `pad:<name>` or `key:<name>`:
 
-- pad names: `south east west north l r zl zr start back lstick rstick dpad_left dpad_up dpad_right dpad_down lpaddle1 rpaddle1 lpaddle2 rpaddle2 touchpad` (`zl`, `zr` are the triggers; the paddles are the back buttons of an Xbox Elite, DualSense Edge or Steam Controller, upper pair 1, lower pair 2; `touchpad` is the touchpad click of a DualSense or DualShock 4; no Switch button has the paddles or the touchpad by default)
+- pad names: `south east west north l r zl zr start back lstick rstick dpad_left dpad_up dpad_right dpad_down lpaddle1 rpaddle1 lpaddle2 rpaddle2 touchpad capture` (`zl`, `zr` are the triggers; the paddles are the back buttons of an Xbox Elite, DualSense Edge or Steam Controller, upper pair 1, lower pair 2; `touchpad` is the touchpad click of a DualSense or DualShock 4; `capture` is SDL's `MISC1` button — the Capture button of a Switch Pro Controller, Share on an Xbox Series pad, or the mute button of a DualSense; no Switch button has the paddles, touchpad or capture by default)
 - key names: `a` to `z`, `0` to `9`, `f2` to `f7`, `f9`, `f12`, `num0` to `num9`, `space tab enter backspace lshift rshift lctrl rctrl lalt capslock insert delete home end pageup pagedown up down left right`, `num_add num_sub num_mul num_div num_decimal`, `minus equals lbracket rbracket semicolon apostrophe comma period slash backslash grave`, `mouse_l mouse_r mouse_m mouse_x1 mouse_x2`
 - `key:default` and `pad:default` keep that part's defaults (`pad:default` is each layout's own button).
 - `none` leaves the button unbound.
@@ -133,9 +135,11 @@ bind_Y = pad:north, key:mouse_l
 ## Free camera
 
 On game 1.4.3, a chosen gamepad combo or a key steps the free camera through three stages: move, lock, and off again.
-It is off by default: turn on *Free camera* on the Controls tab (`freecam_patch = 1`) and restart. Then pick the
-combo or the key, neither set by default, with `freecam_pad` and `freecam_key` in `totk.ini` or on the Controls tab
-(for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, and F2; `none` turns one off). An input script can press the combo as a
+It is off by default: turn on *Free camera* on the Controls tab (`freecam_patch = 1`) and restart. `freecam_pad`
+defaults to `capture` (a Switch Pro Controller's Capture button, Share on an Xbox Series pad, or the DualSense's mute
+button — unbound in the game, so toggling the camera never triggers a Switch action), and `freecam_key` defaults to
+`none`. Both can be changed in `totk.ini` or on the Controls tab (for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, and
+F2; `none` turns one off). An input script can press the combo as a
 gamepad would; the keys bound to its buttons do not. While the free camera moves, the world goes on but the game gets
 no input, so Link stands where he was.
 
@@ -290,6 +294,21 @@ Both start only in play: a save loaded, the HUD (`PlayerStatus_00`) open, no men
 The keys are `quicksave_key` and `quickload_key` (`TOTK_QUICKSAVE_KEY`, `TOTK_QUICKLOAD_KEY`, live). The *Quick save key* and *Quick load key* rows under the switch take any key or mouse button the way a binding's cell does: select the cell, press the key (Esc cancels); Delete, Backspace or X leaves that one without a key (`none`). In `totk.ini` the value is a key name of the [Remapping](#remapping) list, in any case, or `none`. A name the list does not have is logged (`quicksave: quickload_key: unknown key '...', f7 is used`) and the default is used; the same key for both saves and leaves loading without a key. With the setting on the log names the keys in use (`quicksave: f6 saves, f7 loads`). A key a binding also uses presses only quick save or quick load while the setting is on: the row says which button it took (*also A*).
 
 `QUICKSAVE` and `QUICKLOAD` lines in an input script ([Scripted input](#scripted-input)) start it as the keys do.
+
+## Screenshots
+
+A press of the screenshot gamepad button (`screenshot_pad`, default `guide` — the Home / Guide button) or key
+(`screenshot_key`, default `none`) saves the next presented frame into `screenshots/<date>_<time>.png` next to
+`totk.exe` (`runtime/screenshot.c`, `runtime/gfx_present.c`). The image is taken from the swapchain, so it matches what
+appears in the window, with HDR tonemapped to sRGB; with frame generation active it saves the game's own frame rather
+than the generated one. A brief toast at the top of the screen confirms the save or reports a write failure.
+
+Both settings live under **Port hotkeys** on the **Keybinds** tab and change live. `screenshot_pad` takes any single button
+or `+`-joined combo of pad names plus `guide`/`home` (for example `guide`, `capture`, `l+r`, or `none`); unlike the
+free camera combo, the buttons keep their own game function. `screenshot_key` takes any key or mouse button from the
+[Remapping](#remapping) list or `none`; while it is set it presses no Switch binding. Screenshots work in play and in
+the free camera, and are ignored while the settings menu or a text entry is open. Note that Steam Input or OS overlays
+may intercept the Home / Guide button or hide Capture/Share unless Steam Input is disabled for the game.
 
 ## Gameplay tweaks
 

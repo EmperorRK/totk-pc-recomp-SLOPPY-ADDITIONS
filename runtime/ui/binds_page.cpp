@@ -22,8 +22,9 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static_assert(UI_BIND_SHAKE - UI_BIND_A == ACTION_COUNT - 1 && B_SHAKE == ACTION_COUNT - 1, "UI_BIND_* follow the actions");
 static_assert(UI_BIND_DESC_MINUS - UI_BIND_DESC_A == B_MINUS, "UI_BIND_DESC_* follow the actions");
 static_assert(UI_KEY_PAGEDOWN - UI_KEY_SPACE == KEY_PAGEDOWN - KEY_SPACE, "UI_KEY_* follow the key ids");
-static_assert(UI_PAD_TOUCHPAD - UI_PAD_SOUTH == PAD_TOUCHPAD - PAD_SOUTH && PAD_TOUCHPAD == PAD_COUNT - 1,
+static_assert(UI_PAD_CAPTURE - UI_PAD_SOUTH == PAD_CAPTURE - PAD_SOUTH && PAD_CAPTURE == PAD_COUNT - 1,
               "UI_PAD_* follow the pad ids");
+static_assert(UI_PAD_GUIDE - UI_PAD_SOUTH == PAD_GUIDE - PAD_SOUTH, "UI_PAD_GUIDE follows PAD_GUIDE");
 
 enum { CAPTURE_SECONDS = 5 };
 // The capture window stays this long after the press: the press and its click reach ImGui a frame or two later and must

@@ -30,6 +30,8 @@
 #include "scene_grade_spv.h"
 #include "sdr_encode_spv.h"
 #include "sdr_tonemap_spv.h"
+#include "ui/menu.h"
+#include "ui_text.h"
 #include "vk_exec.h"
 #include "vk_prof.h"
 #include "vk_smaa.h"
@@ -1264,6 +1266,13 @@ int vk_color_preset_delete(const char *name) {
     char path[256];
     snprintf(path, sizeof path, "color-presets/%s", name);
     return remove(path) == 0;
+}
+
+void vk_color_bypass_toggle(void) {
+    int next = !cfg_bool("TOTK_COLOR_BYPASS");
+    cfg_set("TOTK_COLOR_BYPASS", next ? "1" : "0");
+    rt_log("color: bypass %s", next ? "on (vanilla)" : "off (graded)");
+    menu_toast(next ? UI_CG_BYPASS_ON : UI_CG_BYPASS_OFF, 1500);
 }
 
 void vk_color_grade_release(void) {

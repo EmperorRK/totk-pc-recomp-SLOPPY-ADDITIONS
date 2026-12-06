@@ -8,12 +8,12 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Game anti-aliasing (FXAA) | [`fxaa`](../../totk.ini.example#L476) | on/off | 1 | The game's own FXAA after the post effects; with DLAA on it is not needed. |
-| Anti-aliasing (SMAA) | [`smaa`](../../totk.ini.example#L485) | choice |  | off, low, medium, high, ultra (runs before HUD) |
-| Hardware MSAA | [`msaa`](../../totk.ini.example#L487) | choice |  | off, 2x, 4x, 8x (clamped to GPU max samples) |
-| Hardware MSAA | [`msaa`](../../totk.ini.example#L487) | choice |  | off, 2x, 4x, 8x (clamped to GPU max samples) |
-| MSAA shading mode | [`msaa_shading`](../../totk.ini.example#L488) | choice |  | standard (fast geometric MSAA) or supersample (per-sample SSAA shading) |
-| Downscale filter (SSAA) | [`downscaler`](../../totk.ini.example#L490) | choice |  | bilinear, catmull_rom, lanczos3 (active when game res > window size) |
+| Game anti-aliasing (FXAA) | [`fxaa`](../../totk.ini.example#L481) | on/off | 1 | The game's own FXAA after the post effects; with DLAA on it is not needed. |
+| Anti-aliasing (SMAA) | [`smaa`](../../totk.ini.example#L490) | choice |  | off, low, medium, high, ultra (runs before HUD) |
+| Hardware MSAA | [`msaa`](../../totk.ini.example#L492) | choice |  | off, 2x, 4x, 8x (clamped to GPU max samples) |
+| Hardware MSAA | [`msaa`](../../totk.ini.example#L492) | choice |  | off, 2x, 4x, 8x (clamped to GPU max samples) |
+| MSAA shading mode | [`msaa_shading`](../../totk.ini.example#L493) | choice |  | standard (fast geometric MSAA) or supersample (per-sample SSAA shading) |
+| Downscale filter (SSAA) | [`downscaler`](../../totk.ini.example#L495) | choice |  | bilinear, catmull_rom, lanczos3 (active when game res > window size) |
 
 ---
 

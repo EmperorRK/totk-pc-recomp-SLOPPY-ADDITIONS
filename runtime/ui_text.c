@@ -53,10 +53,16 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GROUP_GRAPHICS] = "Graphics", [UI_MENU_GROUP_CAMERA] = "Camera", [UI_MENU_GROUP_SYSTEM] = "System", [UI_MENU_GROUP_EXTRAS] = "Extras",
     [UI_MENU_TAB_LIGHTING] = "Lighting", [UI_MENU_TAB_AA] = "Anti-aliasing", [UI_MENU_TAB_FREECAM] = "Free camera", [UI_MENU_TAB_GENERAL] = "General",
     [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_MODS] = "Mods", [UI_MENU_TAB_SOUND] = "Sound",
-    [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
+    [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_KEYBINDS] = "Keybinds", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
     [UI_MENU_GO_COLOR] = "Color grading & HDR...", [UI_MENU_GO_COLOR_DESC] = "Opens the Color tab for scene color grading, tonemapping, LUTs and HDR settings.",
     [UI_MENU_GO_CAMERA] = "Free camera...", [UI_MENU_GO_CAMERA_DESC] = "Opens the Camera tab for free camera controls, splines, HUD hiding and photo mode.",
+    [UI_MENU_GO_KEYBINDS] = "Keybinds...", [UI_MENU_GO_KEYBINDS_DESC] = "Opens the Keybinds tab for port hotkeys (screenshots, free camera, color bypass, quick save, cursor, walk) and Switch button remapping.",
+    [UI_MENU_GROUP_HOTKEYS] = "Port hotkeys", [UI_MENU_GROUP_FIXED_SHORTCUTS] = "Fixed shortcuts",
+    [UI_MENU_HOTKEYS_RESET] = "Reset hotkeys to defaults", [UI_MENU_HOTKEYS_RESET_DESC] = "Restores every port hotkey (screenshots, free camera, color bypass, quick save, cursor release and walk) to its default without changing Switch button remapping.",
     [UI_MENU_CG_BYPASS] = "Bypass grade (A/B)", [UI_MENU_CG_BYPASS_DESC] = "Temporarily switches off all custom tonemapping and grading so you can compare against vanilla live. HUD is never graded.",
+    [UI_MENU_CG_BYPASS_KEY] = "Bypass grade key", [UI_MENU_CG_BYPASS_KEY_DESC] = "Press this key or mouse button in play or free camera to toggle Bypass grade (A/B) without opening the menu. Delete clears it.",
+    [UI_MENU_CG_BYPASS_PAD] = "Bypass grade button", [UI_MENU_CG_BYPASS_PAD_DESC] = "Gamepad button or combo that toggles Bypass grade (A/B) live without opening the menu. totk.ini accepts any combo (color_bypass_pad).",
+    [UI_CG_BYPASS_ON] = "Color grade: bypassed (vanilla)", [UI_CG_BYPASS_OFF] = "Color grade: active",
     [UI_MENU_CG_RESET] = "Reset profile to game default", [UI_MENU_CG_RESET_DESC] = "Resets the active SDR or HDR color grading controls back to vanilla defaults.",
     [UI_MENU_CG_COPY_HDR] = "Copy SDR grading to HDR", [UI_MENU_CG_COPY_HDR_DESC] = "Copies compatible tone and color settings from the SDR profile into the HDR profile.",
     [UI_MENU_CG_PRESET_DEFAULT] = "Game default", [UI_MENU_CG_PRESET_NEUTRAL] = "Neutral", [UI_MENU_CG_PRESET_PUNCHY] = "Punchy", [UI_MENU_CG_PRESET_FILMIC] = "Filmic", [UI_MENU_CG_PRESET_CUSTOM] = "Custom",
@@ -511,6 +517,19 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_QS_NONE] = "There is no quick save yet (the quick save key makes one)",
     [UI_QS_FAILED] = "Quick save failed: see totk.log",
     [UI_QS_LOAD_FAILED] = "Quick load failed: see totk.log",
+    [UI_MENU_GROUP_SCREENSHOT] = "Screenshots",
+    [UI_MENU_SCREENSHOT_PAD] = "Screenshot button",
+    [UI_MENU_SCREENSHOT_PAD_DESC] = "Gamepad buttons pressed together that save the next presented frame into the "
+        "screenshots folder next to totk.exe. Home by default; the capture button (a Switch Pro Controller's Capture, "
+        "Share on an Xbox Series pad, the DualSense's mute button) suits a Pro Controller, and any buttons by position "
+        "joined with + work (capture, l+r); none turns it off. Unlike the free camera's combo, the buttons keep their "
+        "own function.",
+    [UI_MENU_SCREENSHOT_KEY] = "Screenshot key",
+    [UI_MENU_SCREENSHOT_KEY_DESC] = "A key or mouse button that saves the next presented frame, as the button row "
+        "does: a key name of the bindings, or none (the default). While it is set it presses no binding. Select the "
+        "cell and press the key; Delete leaves it without one. totk.ini takes any key name (screenshot_key).",
+    [UI_SCREENSHOT_SAVED] = "Screenshot saved",
+    [UI_SCREENSHOT_FAILED] = "Could not save the screenshot: see totk.log",
     [UI_MENU_MOUSE_SENS] = "Mouse camera sensitivity",
     [UI_MENU_MOUSE_SENS_DESC] = "How fast the mouse turns the camera.",
     [UI_MENU_WALK_KEY] = "Walk key",
@@ -615,7 +634,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PAD_DPAD_DOWN] = "D-pad down", [UI_PAD_ZL] = "Left trigger", [UI_PAD_ZR] = "Right trigger",
     [UI_PAD_LPADDLE1] = "Left back button", [UI_PAD_RPADDLE1] = "Right back button",
     [UI_PAD_LPADDLE2] = "Left back button 2", [UI_PAD_RPADDLE2] = "Right back button 2",
-    [UI_PAD_TOUCHPAD] = "Touchpad click",
+    [UI_PAD_TOUCHPAD] = "Touchpad click", [UI_PAD_CAPTURE] = "Capture button", [UI_PAD_GUIDE] = "Home / Guide",
     [UI_PAD_CROSS] = "Cross", [UI_PAD_CIRCLE] = "Circle", [UI_PAD_SQUARE] = "Square", [UI_PAD_TRIANGLE] = "Triangle",
 
     [UI_MENU_AMIIBO_DIR] = "Amiibo folder",

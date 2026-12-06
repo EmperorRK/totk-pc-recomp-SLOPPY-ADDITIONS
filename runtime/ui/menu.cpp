@@ -438,7 +438,7 @@ extern "C" void menu_vk_release(void) {
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
 // The tab bar scrolls when the tabs do not fit, so the settings tabs come before the content ones: with thirteen tabs a
 // 1920 wide window already scrolls, and Advanced is the one that must not be hidden behind the arrow.
-enum { TAB_SCREEN, TAB_LIGHTING, TAB_AA, TAB_COLOR, TAB_CAMERA, TAB_FREECAM, TAB_CONTROLS, TAB_SOUND,
+enum { TAB_SCREEN, TAB_LIGHTING, TAB_AA, TAB_COLOR, TAB_CAMERA, TAB_FREECAM, TAB_CONTROLS, TAB_KEYBINDS, TAB_SOUND,
        TAB_GENERAL, TAB_ADVANCED, TAB_AMIIBO, TAB_MODS, TAB_CHEATS, TAB_QOL, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
@@ -860,7 +860,7 @@ static void __attribute__((unused)) rows_color(void) {
 }
 
 static void go_to(int tab, const char *key);
-static void rows_freecam(void);
+static void hotkey_summary(const char *pad_setting, const char *key_setting, char *out, size_t cap);
 
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
@@ -1043,6 +1043,11 @@ static void tab_color(float scale) {
     opt_text_row("##cg_st_out", "Active profile / output", hdr ? "HDR" : "SDR", out_st,
                  "SDR and HDR keep separate grading profiles. Output depth reflects the live swapchain format.", false);
     opt_toggle("TOTK_COLOR_BYPASS", UI_MENU_CG_BYPASS, UI_MENU_CG_BYPASS_DESC);
+    char bypass_hk[128];
+    hotkey_summary("TOTK_COLOR_BYPASS_PAD", "TOTK_COLOR_BYPASS_KEY", bypass_hk, sizeof bypass_hk);
+    if (opt_text_row("##go_color_bypass_key", "Bypass grade hotkey", bypass_hk, "Configure on Keybinds tab",
+                     "Opens the Keybinds tab to bind a keyboard key or gamepad combo for live Bypass grade (A/B).", true))
+        go_to(TAB_KEYBINDS, "TOTK_COLOR_BYPASS_PAD");
     if (opt_button("##cg_reset", UI_MENU_CG_RESET, UI_MENU_CG_RESET_DESC)) {
         vk_color_reset_defaults(hdr ? 1 : 0);
         opt_save_soon();
@@ -1238,7 +1243,14 @@ static void tab_freecam(float scale) {
             cfg_set("TOTK_FREECAM_FOV", "0");
         }
     }
-    rows_freecam();
+    int fc_supported = rt_game_version == 121 || rt_game_version == 143;
+    if (!fc_supported) opt_disable_next(UI_MENU_FREECAM_PAD_V143);
+    opt_toggle("TOTK_FREECAM_PATCH", UI_MENU_FREECAM, UI_MENU_FREECAM_DESC);
+    char freecam_hk[128];
+    hotkey_summary("TOTK_FREECAM_PAD", "TOTK_FREECAM_KEY", freecam_hk, sizeof freecam_hk);
+    if (opt_text_row("##go_freecam_key", "Free camera hotkey", freecam_hk, "Configure on Keybinds tab",
+                     "Opens the Keybinds tab to bind the gamepad combo or key that cycles Free camera (Off, Free Fly, Lock View).", true))
+        go_to(TAB_KEYBINDS, "TOTK_FREECAM_PAD");
 
     // 2. Lens & Framing
     opt_group_text("Lens & Framing");
@@ -1314,7 +1326,6 @@ static void tab_freecam(float scale) {
     opt_slider("TOTK_DOF_BOKEH_GAIN", UI_MENU_DOF_BOKEH, 0, 100, UI_MENU_DOF_BOKEH_DESC, 5, "%.0f %%");
 
     opt_end();
-    binds_after_page();
 }
 
 // Play time across runs (playtime.c), read only. Hidden while it is not counted (no profile directory).
@@ -1438,19 +1449,119 @@ static int key_action(const InputMap *m, int key) {
     return -1;
 }
 
-// "also <action>" when the bindings also use the key the setting names, else NULL; note holds the text
+// "also <action>" when another port hotkey or Switch binding also uses the key the setting names, else NULL; note holds
+// the text.
 static const char *key_taken(const char *setting, char *note, size_t size) {
     const char *cur = cfg_value(setting);
+    int key = !*cur || !strcasecmp(cur, "none") ? KEY_NONE : input_key_id(cur);
+    if (key == KEY_NONE) return nullptr;
+    static const struct { const char *setting, *label; } kHotkeys[] = {
+        {"TOTK_SCREENSHOT_KEY", "Screenshot"},
+        {"TOTK_FREECAM_KEY", "Free camera"},
+        {"TOTK_COLOR_BYPASS_KEY", "Bypass grade"},
+        {"TOTK_QUICKSAVE_KEY", "Quick save"},
+        {"TOTK_QUICKLOAD_KEY", "Quick load"},
+        {"TOTK_CURSOR_KEY", "Cursor"},
+        {"TOTK_WALK_KEY", "Walk"},
+    };
+    for (const auto &hk : kHotkeys) {
+        if (!strcmp(hk.setting, setting)) continue;
+        const char *other = cfg_value(hk.setting);
+        int ok = !*other || !strcasecmp(other, "none") ? KEY_NONE : input_key_id(other);
+        if (ok == key) {
+            snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), hk.label);
+            return note;
+        }
+    }
     InputMap m;
     input_map_snapshot(&m);
-    for (int k = KEY_A; k < KEY_COUNT; k++) {
-        if (!input_key_name(k) || strcasecmp(input_key_name(k), cur)) continue;
-        int a = key_action(&m, k);
-        if (a < 0 || !input_action_name(a)) return nullptr;
-        snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), input_action_name(a));
-        return note;
+    int a = key_action(&m, key);
+    if (a < 0 || !input_action_name(a)) return nullptr;
+    snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), input_action_name(a));
+    return note;
+}
+
+// Parse a gamepad combo string without logging (for conflict detection and summary formatting).
+static uint32_t parse_pad_mask_quiet(const char *s) {
+    if (!s || !*s || !strcasecmp(s, "none")) return 0;
+    uint32_t mask = 0;
+    char name[32];
+    size_t n = 0;
+    for (const char *c = s;; c++) {
+        if (*c && *c != '+' && *c != ' ') {
+            if (n < sizeof name - 1) name[n++] = *c;
+            continue;
+        }
+        if (n) {
+            name[n] = 0;
+            int p = !strcasecmp(name, "guide") || !strcasecmp(name, "home") ? PAD_GUIDE : input_pad_id(name);
+            if (p == PAD_NONE) return 0;
+            mask |= 1u << p;
+            n = 0;
+        }
+        if (!*c) break;
+    }
+    return mask;
+}
+
+// "also <hotkey>" when another port hotkey uses the same gamepad combo, else NULL.
+static const char *pad_taken(const char *setting, char *note, size_t size) {
+    uint32_t mask = parse_pad_mask_quiet(cfg_value(setting));
+    if (!mask) return nullptr;
+    static const struct { const char *setting, *label; } kPadHotkeys[] = {
+        {"TOTK_SCREENSHOT_PAD", "Screenshot"},
+        {"TOTK_FREECAM_PAD", "Free camera"},
+        {"TOTK_COLOR_BYPASS_PAD", "Bypass grade"},
+    };
+    for (const auto &hk : kPadHotkeys) {
+        if (!strcmp(hk.setting, setting)) continue;
+        if (parse_pad_mask_quiet(cfg_value(hk.setting)) == mask) {
+            snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), hk.label);
+            return note;
+        }
     }
     return nullptr;
+}
+
+// Format a gamepad combo string (e.g. "capture", "zl+zr+lstick", "guide") using the active pad's button labels.
+static void format_pad_combo(const char *s, char *out, size_t cap) {
+    out[0] = 0;
+    if (!s || !*s || !strcasecmp(s, "none")) return;
+    size_t len = 0;
+    char name[32];
+    size_t n = 0;
+    for (const char *c = s;; c++) {
+        if (*c && *c != '+' && *c != ' ') {
+            if (n < sizeof name - 1) name[n++] = *c;
+            continue;
+        }
+        if (n) {
+            name[n] = 0;
+            int p = !strcasecmp(name, "guide") || !strcasecmp(name, "home") ? PAD_GUIDE : input_pad_id(name);
+            const char *lbl = p != PAD_NONE ? binds_pad_label(p) : name;
+            len += (size_t)snprintf(out + len, len < cap ? cap - len : 0, "%s%s", len ? " + " : "", lbl);
+            n = 0;
+        }
+        if (!*c) break;
+    }
+}
+
+// Compact live summary for jump rows on Color / Free camera tabs ("Capture button / F2", "Off", etc.).
+static void hotkey_summary(const char *pad_setting, const char *key_setting, char *out, size_t cap) {
+    char pbuf[80] = "", kbuf[32] = "";
+    if (pad_setting) format_pad_combo(cfg_value(pad_setting), pbuf, sizeof pbuf);
+    if (key_setting) {
+        const char *k = cfg_value(key_setting);
+        if (k && *k && strcasecmp(k, "none")) {
+            snprintf(kbuf, sizeof kbuf, "%s", k);
+            for (char *p = kbuf; *p; p++)
+                if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 'a' + 'A');
+        }
+    }
+    if (pbuf[0] && kbuf[0]) snprintf(out, cap, "%s / %s", pbuf, kbuf);
+    else if (pbuf[0]) snprintf(out, cap, "%s", pbuf);
+    else if (kbuf[0]) snprintf(out, cap, "%s", kbuf);
+    else snprintf(out, cap, "%s", menu_text(UI_MENU_OFF));
 }
 
 // The walk key as the handful of keys a player is likely to pick. "none" rather than an empty value closes it: an
@@ -1474,47 +1585,37 @@ static void row_cursor_key(void) {
                   key_taken("TOTK_CURSOR_KEY", note, sizeof note));
 }
 
-// Quick save's two keys (quicksave.c), F6 and F7 by default as Half-Life has them: any key or mouse button, taken by
-// the bindings' capture window (binds_key_row); Delete leaves that one without a key. A key the bindings also use says
-// which action it presses: while quick save is on it no longer does.
-static void row_quicksave_keys(void) {
-    static char note[2][64];
+static void row_quicksave_key(void) {
+    static char note[64];
     binds_key_row("TOTK_QUICKSAVE_KEY", UI_MENU_QUICKSAVE_KEY, UI_MENU_QUICKSAVE_KEY_DESC,
-                  key_taken("TOTK_QUICKSAVE_KEY", note[0], sizeof note[0]));
-    binds_key_row("TOTK_QUICKLOAD_KEY", UI_MENU_QUICKLOAD_KEY, UI_MENU_QUICKSAVE_KEY_DESC,
-                  key_taken("TOTK_QUICKLOAD_KEY", note[1], sizeof note[1]));
+                  key_taken("TOTK_QUICKSAVE_KEY", note, sizeof note));
 }
 
-// The free camera (freecam.c). Its switch is the patch set of the hook, read at start, so it is off by default and the
-// row says "after restart". Then the combo: the trigger and shoulder pairs with a stick click, named as the open pad
-// labels its buttons, or none; totk.ini takes any combo of button positions, shown as written. The key is any key or
-// mouse button, taken by the bindings' capture window (binds_key_row) as quick save's are; Delete leaves it without
-// one. A key the bindings also use says which action it presses. On other game versions the switch and the combo are
-// greyed, and while the hook does not run (the switch off, or on but not yet restarted) the combo is greyed; the key
-// row, which opt_disable_next does not grey, says why in its note.
-static void rows_freecam(void) {
+static void row_quickload_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_QUICKLOAD_KEY", UI_MENU_QUICKLOAD_KEY, UI_MENU_QUICKSAVE_KEY_DESC,
+                  key_taken("TOTK_QUICKLOAD_KEY", note, sizeof note));
+}
+
+static void row_screenshot_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_SCREENSHOT_KEY", UI_MENU_SCREENSHOT_KEY, UI_MENU_SCREENSHOT_KEY_DESC,
+                  key_taken("TOTK_SCREENSHOT_KEY", note, sizeof note));
+}
+
+static void row_freecam_key(void) {
     int supported = rt_game_version == 121 || rt_game_version == 143;
     UiTextId why = !supported ? UI_MENU_FREECAM_PAD_V143 : UI_MENU_FREECAM_OFF_NOTE;
-    if (!supported) opt_disable_next(UI_MENU_FREECAM_PAD_V143);
-    opt_toggle("TOTK_FREECAM_PATCH", UI_MENU_FREECAM, UI_MENU_FREECAM_DESC);
-    static const char *const combos[] = {"zl+zr+lstick", "zl+zr+rstick", "l+r+lstick", "l+r+rstick", "none"};
-    static const int pads[][3] = {{PAD_ZL, PAD_ZR, PAD_LSTICK}, {PAD_ZL, PAD_ZR, PAD_RSTICK},
-                                  {PAD_L, PAD_R, PAD_LSTICK}, {PAD_L, PAD_R, PAD_RSTICK}};
-    enum { N = sizeof combos / sizeof *combos };
-    static char shown[N - 1][128];
-    const char *names[N];
-    for (int i = 0; i < N - 1; i++) {
-        snprintf(shown[i], sizeof shown[i], "%s + %s + %s", binds_pad_label(pads[i][0]), binds_pad_label(pads[i][1]),
-                 binds_pad_label(pads[i][2]));
-        names[i] = shown[i];
-    }
-    names[N - 1] = menu_text(UI_MENU_OFF);
-    if (!freecam_available()) opt_disable_next(why);
-    opt_choice_list("TOTK_FREECAM_PAD", UI_MENU_FREECAM_PAD, combos, names, N, UI_MENU_FREECAM_PAD_DESC);
     static char note[64];
     binds_key_row("TOTK_FREECAM_KEY", UI_MENU_FREECAM_KEY, UI_MENU_FREECAM_KEY_DESC,
                   freecam_available() ? key_taken("TOTK_FREECAM_KEY", note, sizeof note)
                                       : menu_text(why));
+}
+
+static void row_color_bypass_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_COLOR_BYPASS_KEY", UI_MENU_CG_BYPASS_KEY, UI_MENU_CG_BYPASS_KEY_DESC,
+                  key_taken("TOTK_COLOR_BYPASS_KEY", note, sizeof note));
 }
 
 // The note under the prompts. The settings name a folder of prompts (input_prompts_folder: the prompts and the pad
@@ -1654,11 +1755,10 @@ static void tab_controls(float scale) {
     opt_toggle("TOTK_MAP_CLICK", UI_MENU_MAP_CLICK, UI_MENU_MAP_CLICK_DESC);
     opt_toggle("TOTK_DIALOGUE_CLICK", UI_MENU_DIALOGUE_CLICK, UI_MENU_DIALOGUE_CLICK_DESC);
     opt_toggle("TOTK_POINTER_IMAGE", UI_MENU_POINTER_IMAGE, UI_MENU_POINTER_IMAGE_DESC);
-    row_cursor_key();
     opt_toggle("TOTK_QUICKSAVE", UI_MENU_QUICKSAVE, UI_MENU_QUICKSAVE_DESC);
-    row_quicksave_keys();
-    row_walk_key();
     opt_slider("TOTK_WALK_SCALE", UI_MENU_WALK_SCALE, 0.2f, 0.9f, UI_MENU_WALK_SCALE_DESC, 0.01f, "%.2f");
+    if (opt_button("##go_keybinds", UI_MENU_GO_KEYBINDS, UI_MENU_GO_KEYBINDS_DESC))
+        go_to(TAB_KEYBINDS, "TOTK_SCREENSHOT_PAD");
     if (opt_button("##go_camera", UI_MENU_GO_CAMERA, UI_MENU_GO_CAMERA_DESC))
         go_to(TAB_FREECAM, "TOTK_FREECAM_PATCH");
     rows_gameplay_tweaks();
@@ -1676,10 +1776,90 @@ static void tab_controls(float scale) {
     opt_slider("TOTK_RSTICK_DEADZONE", UI_MENU_RSTICK_DEADZONE, 0, 50, UI_MENU_STICK_DEADZONE_DESC, 1, "%.0f %%",
                pad ? stick_note[1] : nullptr, "TOTK_STICK_DEADZONE");
     opt_slider("TOTK_STICK_SENS", UI_MENU_STICK_SENS, 0.1f, 3, UI_MENU_STICK_SENS_DESC, 0.05f, "%.2f");
+    opt_end();
+    if (ask) ImGui::OpenPopup("##restart_confirm");   // drawn by layout_menu, at the level BeginPopupModal looks it up
+}
+
+// Keybinds: all port hotkeys (screenshots, free camera, color bypass, quick save/load, cursor release, walk), fixed
+// window shortcuts reference, and per-action Switch button/stick remapping (binds_page.cpp).
+static void tab_keybinds(float scale) {
+    opt_begin("##keybinds", scale);
+    opt_group(UI_MENU_GROUP_HOTKEYS);
+    {
+        static const char *const combos[] = {"guide", "capture", "l+r", "none"};
+        static char lr[48], note[64];
+        snprintf(lr, sizeof lr, "%s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R));
+        const char *names[4] = {binds_pad_label(PAD_GUIDE), binds_pad_label(PAD_CAPTURE), lr, menu_text(UI_MENU_OFF)};
+        opt_choice_list("TOTK_SCREENSHOT_PAD", UI_MENU_SCREENSHOT_PAD, combos, names, 4, UI_MENU_SCREENSHOT_PAD_DESC,
+                        -1, pad_taken("TOTK_SCREENSHOT_PAD", note, sizeof note));
+    }
+    row_screenshot_key();
+    {
+        int supported = rt_game_version == 121 || rt_game_version == 143;
+        UiTextId why = !supported ? UI_MENU_FREECAM_PAD_V143 : UI_MENU_FREECAM_OFF_NOTE;
+        static const char *const combos[] = {"zl+zr+lstick", "zl+zr+rstick", "l+r+lstick", "l+r+rstick", "capture", "none"};
+        static const int pads[][3] = {{PAD_ZL, PAD_ZR, PAD_LSTICK}, {PAD_ZL, PAD_ZR, PAD_RSTICK},
+                                      {PAD_L, PAD_R, PAD_LSTICK}, {PAD_L, PAD_R, PAD_RSTICK},
+                                      {PAD_CAPTURE, PAD_NONE, PAD_NONE}};
+        enum { N = sizeof combos / sizeof *combos };
+        static char shown[N - 1][128], note[64];
+        const char *names[N];
+        for (int i = 0; i < N - 1; i++) {
+            if (pads[i][1] == PAD_NONE) snprintf(shown[i], sizeof shown[i], "%s", binds_pad_label(pads[i][0]));
+            else snprintf(shown[i], sizeof shown[i], "%s + %s + %s", binds_pad_label(pads[i][0]),
+                          binds_pad_label(pads[i][1]), binds_pad_label(pads[i][2]));
+            names[i] = shown[i];
+        }
+        names[N - 1] = menu_text(UI_MENU_OFF);
+        if (!freecam_available()) opt_disable_next(why);
+        opt_choice_list("TOTK_FREECAM_PAD", UI_MENU_FREECAM_PAD, combos, names, N, UI_MENU_FREECAM_PAD_DESC,
+                        -1, freecam_available() ? pad_taken("TOTK_FREECAM_PAD", note, sizeof note) : nullptr);
+    }
+    row_freecam_key();
+    {
+        static const char *const combos[] = {"none", "capture", "l+r+dpad_down", "zl+zr+dpad_down"};
+        static char lr[96], zlzr[96], note[64];
+        snprintf(lr, sizeof lr, "%s + %s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R),
+                 binds_pad_label(PAD_DPAD_DOWN));
+        snprintf(zlzr, sizeof zlzr, "%s + %s + %s", binds_pad_label(PAD_ZL), binds_pad_label(PAD_ZR),
+                 binds_pad_label(PAD_DPAD_DOWN));
+        const char *names[4] = {menu_text(UI_MENU_OFF), binds_pad_label(PAD_CAPTURE), lr, zlzr};
+        opt_choice_list("TOTK_COLOR_BYPASS_PAD", UI_MENU_CG_BYPASS_PAD, combos, names, 4, UI_MENU_CG_BYPASS_PAD_DESC,
+                        -1, pad_taken("TOTK_COLOR_BYPASS_PAD", note, sizeof note));
+    }
+    row_color_bypass_key();
+    row_quicksave_key();
+    row_quickload_key();
+    row_cursor_key();
+    row_walk_key();
+    if (opt_button("##hotkeys_reset", UI_MENU_HOTKEYS_RESET, UI_MENU_HOTKEYS_RESET_DESC)) {
+        static const char *const kReset[] = {
+            "SCREENSHOT_PAD", "SCREENSHOT_KEY", "FREECAM_PAD", "FREECAM_KEY", "COLOR_BYPASS_PAD",
+            "COLOR_BYPASS_KEY", "QUICKSAVE_KEY", "QUICKLOAD_KEY", "CURSOR_KEY", "WALK_KEY",
+        };
+        int n = cfg_reset(kReset, (int)(sizeof kReset / sizeof *kReset));
+        opt_save_soon();
+        rt_log("menu: reset %d port hotkeys", n);
+    }
+
+    opt_group(UI_MENU_GROUP_FIXED_SHORTCUTS);
+    {
+        char menu_pad[64], ov_pad[64];
+        snprintf(menu_pad, sizeof menu_pad, "%s + %s", binds_pad_label(PAD_BACK), binds_pad_label(PAD_START));
+        snprintf(ov_pad, sizeof ov_pad, "%s + %s", binds_pad_label(PAD_LSTICK), binds_pad_label(PAD_RSTICK));
+        opt_text_row("##fixed_menu", "Settings menu", "F1 / Esc", menu_pad,
+                     "Opens or closes this settings overlay. Fixed shortcut; cannot be bound to a Switch button.", false);
+        opt_text_row("##fixed_overlay", "Performance overlay", "F10", ov_pad,
+                     "Cycles the performance overlay (Off, FPS, Full, Pipeline). Fixed shortcut.", false);
+        opt_text_row("##fixed_fullscreen", "Fullscreen", "F11", nullptr,
+                     "Toggles borderless fullscreen and saves to totk.ini. Fixed shortcut.", false);
+        opt_text_row("##fixed_flight", "Flight recorder", "F8", nullptr,
+                     "Dumps the flight recorder ring buffer when enabled on the Advanced tab. Fixed shortcut.", false);
+    }
+
     binds_rows(scale);
     opt_end();
     binds_after_page();
-    if (ask) ImGui::OpenPopup("##restart_confirm");   // drawn by layout_menu, at the level BeginPopupModal looks it up
 }
 
 // The Menu tab's two rows (the menu language and Discord Rich Presence) moved into General, next to the game's own
@@ -1908,9 +2088,9 @@ static void tab_qol(float scale) {
 }
 
 static const UiTextId kTabNames[TAB_COUNT] = {
-    UI_MENU_TAB_SCREEN,   UI_MENU_TAB_LIGHTING, UI_MENU_TAB_AA,      UI_MENU_TAB_COLOR,   UI_MENU_TAB_CAMERA,
-    UI_MENU_TAB_FREECAM,  UI_MENU_TAB_CONTROLS, UI_MENU_TAB_SOUND,   UI_MENU_TAB_GENERAL, UI_MENU_TAB_ADVANCED,
-    UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS, UI_MENU_TAB_QOL};
+    UI_MENU_TAB_SCREEN,   UI_MENU_TAB_LIGHTING, UI_MENU_TAB_AA,       UI_MENU_TAB_COLOR,   UI_MENU_TAB_CAMERA,
+    UI_MENU_TAB_FREECAM,  UI_MENU_TAB_CONTROLS, UI_MENU_TAB_KEYBINDS, UI_MENU_TAB_SOUND,   UI_MENU_TAB_GENERAL,
+    UI_MENU_TAB_ADVANCED, UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS,  UI_MENU_TAB_QOL};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
@@ -2155,6 +2335,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         case TAB_MODS: tab_mods(scale); break;
         case TAB_SOUND: tab_sound(scale); break;
         case TAB_CONTROLS: tab_controls(scale); break;
+        case TAB_KEYBINDS: tab_keybinds(scale); break;
         case TAB_AMIIBO: tab_amiibo(scale); break;
         case TAB_GENERAL: tab_general(scale); break;
         case TAB_CHEATS:

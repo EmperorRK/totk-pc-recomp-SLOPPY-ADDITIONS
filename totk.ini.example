@@ -326,6 +326,11 @@
 # color_gamma = 1.0                  # legacy: migrated to color_sdr_gamma
 # color_preset = default
 # color_bypass = 0
+# Key or mouse button that toggles color_bypass live (A/B compare against vanilla without opening the menu): a key name
+# of the bind_ lines below, or none; while it is set it presses no button. Set on the Keybinds tab by pressing the key.
+# color_bypass_key = none
+# Gamepad button or + combo that toggles color_bypass live (buttons by position plus guide, as freecam_pad), or none.
+# color_bypass_pad = none
 # color_curve = game                 # game, filmic, agx
 # color_game_grade = 1               # 1 = apply the game's built-in saturation grade, 0 = bypass
 # color_output_depth = auto          # auto (10-bit SDR when available), 8bit, 10bit
@@ -660,7 +665,7 @@
 # pointer_image = 0
 # The key that frees the mouse cursor while the game keeps the keyboard and the gamepad, without opening the settings
 # menu: press it again, or click in the window, to capture the mouse again. While it is set, the key presses no button.
-# A key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons, ...), f9 by default, or none. The Controls
+# A key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons, ...), f9 by default, or none. The Keybinds
 # tab's Cursor key row sets it by pressing the key. Changes while the game runs.
 # cursor_key = f9
 # Quick save and quick load, 1.4.3 only. 1: quicksave_key saves the game at once and quickload_key loads that save
@@ -673,10 +678,19 @@
 # While it is on, the two keys do nothing else. 0 (the default) leaves both keys alone. Changes while the game runs.
 # quicksave = 0
 # The keys of quick save and quick load: a key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons,
-# ...) or none; the Controls tab sets them by pressing the key. An unknown name is logged and the default is used.
+# ...) or none; the Keybinds tab sets them by pressing the key. An unknown name is logged and the default is used.
 # Changes while the game runs.
 # quicksave_key = f6
 # quickload_key = f7
+# The screenshot button and key: a press of either saves the next presented picture into the screenshots folder next to
+# totk.exe as a PNG (the window's picture, HDR tonemapped). The combo is buttons by position joined with +, as
+# freecam_pad's, plus guide (Home): guide by default. capture is a Switch Pro Controller's Capture button (Share on an
+# Xbox Series pad, the DualSense's mute button). none turns the combo off. The buttons keep their own function, unlike
+# the free camera's combo. Changes while the game runs.
+# screenshot_pad = guide
+# A key or mouse button that takes the same picture: a key name of the bind_ lines below, or none; while it is set it
+# presses no button. The Keybinds tab sets it by pressing the key. Changes while the game runs.
+# screenshot_key = none
 # Mouse camera sensitivity (0 to 10; 0 = no mouse camera and no cursor capture). With mouse_mode = direct, 1 turns the
 # camera 0.08 degrees per count, the same in every camera mode (about 14.3 cm a turn at 800 DPI).
 # mouse_sens = 1
@@ -686,7 +700,7 @@
 # The keyboard's sticks are all or nothing, so the game only sees a full tilt from them; while this key is held the
 # keyboard-driven stick values shrink and the keyboard can walk instead of run. Key names as in the bind_ lines below,
 # none turns it off. 0.2 to 0.9, the default holds for anything else. Only the keyboard is scaled: the mouse camera and
-# the gamepad are unchanged. The Controls tab sets both. The default stops just above half because a keyboard sample of
+# the gamepad are unchanged. The Keybinds tab sets the key and the Controls tab sets the scale. The default stops just above half because a keyboard sample of
 # 32767 times 0.5 is one short of the 16384 the game's stick-direction bits need, and below that the keyboard stick
 # reads as a partial tilt only.
 # walk_key = lshift
@@ -698,12 +712,14 @@
 # bind_ lines. While it moves the game gets no input and the view flies: the left stick along
 # the view and sideways, the triggers straight up and down, the right stick turns; each press of L halves the speed, of
 # R doubles it. Locked, the view stays and Link walks where the left stick points on screen (docs/controls.md, "Free
-# camera"). none turns the combo off. Default: none;
-# freecam_pad = zl+zr+lstick
+# camera"). none turns the combo off. Default: capture, a Switch Pro Controller's Capture button (Share on an Xbox
+# Series pad, the DualSense's mute button; no Switch action uses it, so the game never sees it). Other combos:
+# zl+zr+lstick, zl+zr+rstick, l+r+lstick, l+r+rstick.
+# freecam_pad = capture
 # A key that does the same, by its name in the bind_ lines; on the keyboard the keys bound to the sticks fly and turn,
 # the keys of ZR and ZL go up and down, those of R and L change the speed, and the mouse turns. none turns it off.
-# Default: none.
-# freecam_key = f2
+# Default: none (for example f2).
+# freecam_key = none
 # UltraCam-style Free Camera & Photo-Mode Bokeh DoF (Camera tab in F1 menu, live):
 # freecam_roll = 0                  # -180 to 180 deg Dutch angle (Q/E or D-pad L/R live)
 # freecam_fov = 0                   # 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live)
