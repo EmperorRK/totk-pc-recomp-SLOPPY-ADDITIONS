@@ -494,6 +494,8 @@ static const char *const known[] = {
     "SWKBD_ANSWER",
     "SWKBD_TEST",
     "SYNC_AHEAD",
+    "TEST_AMIIBO",
+    "TEST_AMIIBO_TAPS",
     "TEST_OOM",
     "TEST_PAD",
     "TEST_PAD_RUMBLE_MS",
