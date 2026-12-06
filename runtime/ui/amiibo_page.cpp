@@ -19,6 +19,7 @@ extern "C" {
 #include "amiibo.h"
 #include "cfg.h"
 #include "folder_pick.h"
+#include "native_cheats.h"
 #include "platform/platform.h"
 #include "ui_text.h"
 }
@@ -299,6 +300,20 @@ void tab_amiibo(float scale) {
         if (ImGui::SliderFloat("##amiibo_hold", &delay, 1.0f, 6.0f, menu_text(UI_MENU_AMIIBO_SECONDS))) {
             amiibo_set_auto_remove_delay_s(delay);
         }
+    }
+
+    // Unlimited amiibo: the Cheats tab's native switch of the same name (native_cheats.c), shown here too because this
+    // is where a player scans. Greyed out on a game version whose build does not carry the patch set.
+    for (int i = 0, n = native_cheats_count(); i < n; i++) {
+        if (strcmp(native_cheats_key(i), "TOTK_CHEAT_AMIIBO")) continue;
+        bool unlimited = native_cheats_on(i) != 0;
+        ImGui::BeginDisabled(!native_cheats_live(i));
+        if (ImGui::Checkbox(menu_text(UI_MENU_NATIVE_AMIIBO), &unlimited)) {
+            native_cheats_set(i, unlimited);
+            opt_save_soon();
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", menu_text(UI_MENU_NATIVE_AMIIBO_DESC));
     }
 
     ImGui::Spacing();

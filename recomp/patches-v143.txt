@@ -1350,3 +1350,10 @@ site native_stamina main 31d398 1f080800 1e204040   # fmadd s0, s0, s8, s2 -> fm
 set native_battery TOTK_CHEAT_BATTERY 0
 site native_battery main 78251c bd004668 bd004662   # str s8, [x19, #0x44] -> str s2: store the full charge
 site native_battery main 782568 bd004668 bd004662   # the same, its other branch
+# Unlimited amiibo (M14): 1.4.3's scan handler (main+0x1F87DD0) asks the 1.2.1 handler's two questions in the same
+# order, the cooldown timer (main+0x1F8886C, the clock at +0xa58) and then the game-data flag of an amiibo already used
+# today (main+0x1F88A50), and reaches state 3 at main+0x1F87E50 only when the flag says no; otherwise it stores state 4
+# and shows the message. The tbnz on the flag's answer becomes a nop, so the flag never refuses: the 1.2.1 switch's
+# effect, with the timer kept as there. (The 1.4.3 cheat file branches at main+0x1F87E08 instead, past the timer too.)
+set native_amiibo TOTK_CHEAT_AMIIBO 0
+site native_amiibo main 1f87e4c 3707fe00 d503201f   # tbnz w0, #0, 0x1f87e0c -> nop: the flag does not refuse

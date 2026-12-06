@@ -30,6 +30,7 @@ static void native_texts(int i, UiTextId *label, UiTextId *desc) {
     case 8: *label = UI_MENU_NATIVE_TIMESTOP, *desc = UI_MENU_NATIVE_TIMESTOP_DESC; break;
     case 9: *label = UI_MENU_NATIVE_FALL, *desc = UI_MENU_NATIVE_FALL_DESC; break;
     case 10: *label = UI_MENU_NATIVE_STEALTH, *desc = UI_MENU_NATIVE_STEALTH_DESC; break;
+    case 11: *label = UI_MENU_NATIVE_AMIIBO, *desc = UI_MENU_NATIVE_AMIIBO_DESC; break;
     default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
     }
 }

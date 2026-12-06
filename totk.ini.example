@@ -829,6 +829,9 @@
 # cheat_fall_damage = 0
 # Stealth: enemies do not notice you (1.2.1 main+0x695E28, main+0x699360).
 # cheat_stealth = 0
+# Unlimited amiibo: an amiibo can be scanned again the same day; the scan cooldown still applies (1.2.1 main+0x194C8EC,
+# 1.4.3 main+0x1F87E4C). Also on the Amiibo tab.
+# cheat_amiibo = 0
 # Glider speed: 0 off, 1.5, 2 or 3 times the paraglider's forward speed (1.2.1 main+0x1D6EDEC, main+0x1D6EDF0,
 # main+0x1D6EE0C).
 # cheat_glider = 0
