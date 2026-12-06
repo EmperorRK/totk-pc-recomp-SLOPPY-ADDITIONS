@@ -143,7 +143,7 @@ How the game runs and which language it runs in. **Running:** Frame rate limit, 
 mode (docked / handheld), Keep running out of focus, Play time, Link coordinates (live player position overlay, made
 for live view support in the updated ZGW companion app map editions) and Coordinates feed (the same position written
 to a file for the companion app, with nothing drawn). **Language:** Game language, Menu language.
-**Presence:** Discord Rich Presence. **Build:** the port version and the game update - what a bug report asks for first,
+**Presence:** Discord Rich Presence. **Build:** the port version and the game update — what a bug report asks for first,
 and where it moved when the title line became the tab strip.
 
 ## Advanced
