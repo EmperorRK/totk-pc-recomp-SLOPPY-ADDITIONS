@@ -52,11 +52,9 @@ public sealed class ProgressModWriter : ITkModWriter
             return Stream.Null;
         }
 
-        string combined = string.IsNullOrEmpty(_relativeRootFolder)
-            ? Path.Combine(_outputRoot, norm.Replace('/', Path.DirectorySeparatorChar))
-            : Path.Combine(_outputRoot, _relativeRootFolder, norm.Replace('/', Path.DirectorySeparatorChar));
-
-        string target = ToLongPath(combined);
+        string target = string.IsNullOrEmpty(_relativeRootFolder)
+            ? Inside(_outputRoot, norm)
+            : Inside(_outputRoot, _relativeRootFolder, norm);
         if (Path.GetDirectoryName(target) is { } dir && !_createdDirs.ContainsKey(dir)) {
             Directory.CreateDirectory(dir);
             _createdDirs.TryAdd(dir, 0);
@@ -100,6 +98,25 @@ public sealed class ProgressModWriter : ITkModWriter
             _jsonOut.WriteLine(Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));
             _jsonOut.Flush();
         }
+    }
+
+    /// <summary>
+    /// root joined with parts, as a long path, when the result stays inside root. The parts come from the archives
+    /// (file names in a changelog, ExeFS and cheat names): one holding "..", a drive or a rooted path would write
+    /// outside the merge output, so it stops the merge instead.
+    /// </summary>
+    public static string Inside(string root, params string[] parts)
+    {
+        string full = Path.GetFullPath(root);
+        string baseDir = Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
+        var all = new string[parts.Length + 1];
+        all[0] = full;
+        for (int i = 0; i < parts.Length; i++) all[i + 1] = parts[i].Replace('/', Path.DirectorySeparatorChar);
+        string joined = Path.GetFullPath(Path.Combine(all));
+        StringComparison cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!joined.StartsWith(baseDir, cmp))
+            throw new InvalidDataException($"archive path leaves the merge output: {string.Join('/', parts)}");
+        return ToLongPath(joined);
     }
 
     public static string ToLongPath(string path)

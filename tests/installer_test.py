@@ -515,6 +515,21 @@ class LiftKeyTest(unittest.TestCase):
         (self.dest / 'mods' / 'Cheats' / 'romfs' / 'a.txt').write_text('a RomFS file')
         self.assertEqual(self.key(), before)
 
+    def test_merged_archive_output_keeps_the_key(self):
+        # The keys are computed before any step runs, so a merge that runs in this setup writes
+        # build-cache/mods-merged/extracted after the lift key was made: the files it writes must not change the key at
+        # the next start, or a dropped-in .tkcl lifts twice. MergeMods' key stands for them.
+        self.ctx.keys['merge_mods'] = 'm1'
+        with mock.patch.object(steps, 'runtime_key', return_value='rt'):
+            before = self.key()
+            merged = self.dest / 'build-cache' / 'mods-merged'
+            (merged / 'extracted' / 'ZGW.tkcl' / 'exefs').mkdir(parents=True)
+            (merged / 'extracted' / 'ZGW.tkcl' / 'exefs' / '277178B7DBA1B6D4.ips').write_text('PATCHEOF')
+            (merged / 'merge.stamp').write_text('mods_key=00000000\n')
+            self.assertEqual(self.key(), before)
+            self.ctx.keys['merge_mods'] = 'm2'
+            self.assertNotEqual(self.key(), before)
+
 
 class PluginsStaleTest(unittest.TestCase):
     """A plugin the game found stale (build-cache/plugins.stale, runtime/mods.c mods_plugin_off) plans the lift and the

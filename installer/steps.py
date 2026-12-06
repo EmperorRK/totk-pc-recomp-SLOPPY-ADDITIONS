@@ -1389,10 +1389,11 @@ CHEAT_PLACES = ('cheats', 'atmosphere/contents/0100F2C0115B6000/cheats', 'conten
                 '0100F2C0115B6000/cheats')
 
 
-def _mod_roots(ctx):
-    """<dest>/mods plus <dest>/build-cache/mods-merged/extracted when a current merged cache exists."""
+def _mod_roots(ctx, merged=True):
+    """<dest>/mods plus, with merged, <dest>/build-cache/mods-merged/extracted when a merged cache exists (MergeMods
+    removes it once no archive is left to merge)."""
     roots = [ctx.dest / 'mods']
-    if merge.stamp_path(ctx.dest).is_file() and merge.extracted_root(ctx.dest).is_dir():
+    if merged and merge.stamp_path(ctx.dest).is_file() and merge.extracted_root(ctx.dest).is_dir():
         roots.append(merge.extracted_root(ctx.dest))
     return [r for r in roots if r.is_dir()]
 
@@ -1406,12 +1407,12 @@ def _mod_rel_posix(f, mods):
         return f.relative_to(ext).as_posix()
 
 
-def cheat_files(ctx):
+def cheat_files(ctx, merged=True):
     """The Atmosphere cheat files of the mods folder (<dest>/mods/<mod>/cheats/*.txt and the Atmosphere places, as
     tools/cheats.py finds them), for the lift key. All of them: the ones the build reads go by the build id of the
     installed main, and the keys are computed before Extract runs (runner plan), when a fresh install has no main and an
-    update may still have another version's."""
-    return sorted(f for root in _mod_roots(ctx) for mod in root.iterdir() if mod.is_dir() for where in CHEAT_PLACES
+    update may still have another version's. merged: the merged archives' extracted folders too."""
+    return sorted(f for root in _mod_roots(ctx, merged) for mod in root.iterdir() if mod.is_dir() for where in CHEAT_PLACES
                   for f in ((mod / where).glob('*.txt') if (mod / where).is_dir() else ()))
 
 
@@ -1419,11 +1420,12 @@ EXEFS_PLACES = ('exefs', 'atmosphere/contents/0100F2C0115B6000/exefs', 'contents
                 '0100F2C0115B6000/exefs')
 
 
-def exefs_files(ctx):
+def exefs_files(ctx, merged=True):
     """The ExeFS patch files of the mods folder (.ips and .pchtxt in each mod's exefs places and its
-    atmosphere/exefs_patches/<name>/, as tools/exefs_patches.py finds them), for the lift key."""
+    atmosphere/exefs_patches/<name>/, as tools/exefs_patches.py finds them), for the lift key. merged: the merged
+    archives' extracted folders too."""
     out = []
-    for root in _mod_roots(ctx):
+    for root in _mod_roots(ctx, merged):
         for mod in (m for m in root.iterdir() if m.is_dir()):
             folders = [mod / w for w in EXEFS_PLACES if (mod / w).is_dir()]
             patches = mod / 'atmosphere' / 'exefs_patches'
@@ -1432,10 +1434,11 @@ def exefs_files(ctx):
     return sorted(out)
 
 
-def plugin_files(ctx):
+def plugin_files(ctx, merged=True):
     """The exlaunch plugins of the mods folder (each mod's exefs/subsdk*, in the first ExeFS place, as
-    tools/exefs_plugins.py finds them), by mod name, for the lift key and the plugin stage."""
-    dirs = sorted((m for root in _mod_roots(ctx) for m in root.iterdir() if m.is_dir()), key=lambda m: m.name)
+    tools/exefs_plugins.py finds them), by mod name, for the lift key and the plugin stage. merged: the merged archives'
+    extracted folders too."""
+    dirs = sorted((m for root in _mod_roots(ctx, merged) for m in root.iterdir() if m.is_dir()), key=lambda m: m.name)
     out = []
     for mod in dirs:
         exefs = next((mod / w for w in EXEFS_PLACES if (mod / w).is_dir()), None)
@@ -1505,15 +1508,19 @@ class Lift(Step):
         # A mod plugin is built by running its init on a totk.exe of this build (tools/exefs_plugins.py), so the
         # runtime is in the key too when there is one, and this file, which runs that stage: a plugin stage that failed
         # (warn.plugins_skipped, the game built without the plugins) runs again once a release changes it.
+        # The merged .tkcl archives' patches, cheats and plugins (build-cache/mods-merged/extracted) go in through
+        # MergeMods' key, not as files: the keys are computed before any step runs (runner plan), so a merge that runs
+        # now has not yet written the files, and listing them would change this key at the next start and lift again.
+        # MergeMods' key (the extract, the helper and every archive's name and size) decides what it writes.
         mods = ctx.dest / 'mods'
-        files = cheat_files(ctx) + exefs_files(ctx) + plugin_files(ctx)
+        files = cheat_files(ctx, False) + exefs_files(ctx, False) + plugin_files(ctx, False)
         merge_key = ctx.keys.get('merge_mods', 'none')
-        has_merged_code = bool(plugin_files(ctx)) or merge_key != 'none'
-        extra = [ctx.layout.tools / 'exefs_plugins.py', Path(__file__), runtime_key(ctx)] if has_merged_code else []
-        merge_extra = [merge_key] if merge_key != 'none' else []
+        has_merged_code = merge_key != 'none'
+        extra = ([ctx.layout.tools / 'exefs_plugins.py', Path(__file__), runtime_key(ctx)]
+                 if plugin_files(ctx, False) or has_merged_code else [])
         return fingerprint('lift-5', ctx.keys['extract'], ctx.layout.recomp, ctx.layout.patches(game_version(ctx)),
-                           ctx.layout.tools / 'cheats.py', ctx.layout.tools / 'exefs_patches.py', *extra, *merge_extra,
-                           *files, *(_mod_rel_posix(f, mods) for f in files))
+                           ctx.layout.tools / 'cheats.py', ctx.layout.tools / 'exefs_patches.py', *extra,
+                           *([merge_key] if has_merged_code else []), *files, *(f.relative_to(mods).as_posix() for f in files))
 
     def current(self, ctx, record):
         gen = ctx.temp / 'gen'
