@@ -117,22 +117,48 @@ function Select-StockExe {
 function Request-MapPictures {
     # Asks whether to add Zelda Dungeon's map pictures (and optionally full markers); returns the zip path, or $null.
     Add-Type -AssemblyName System.Windows.Forms
+    $zdUrl = 'https://github.com/zeldadungeon/maps'
     $text = "The map works without this step, on the ZGW app's own map pictures (ZGW chests and live view).`n`n" +
-        "With Zelda Dungeon's zip (about 400 MB, downloaded yourself from github.com/zeldadungeon/maps), you get " +
-        "sharper map pictures - and, if you also pick your TotK Recomp folder, every shrine, korok, cave, quest, " +
-        "outfit, Hyrule Compendium point and save tracking.`n`n" +
-        "Add the Zelda Dungeon zip now?`n`n" +
-        "Yes: the page opens in your browser (unless maps-*.zip is already in Downloads). Click the green Code " +
-        "button, then Download ZIP, and pick that zip in the window that follows.`n" +
-        "No: install the base map without it. You can run the patcher again later to add it."
+        "With Zelda Dungeon's free map zip (about 400 MB), you get sharper map pictures - and, if you also pick " +
+        "your TotK Recomp folder, every shrine, korok, cave, quest, outfit, Hyrule Compendium point and save tracking.`n`n" +
+        "Where to get the zip:`n" +
+        "  $zdUrl`n" +
+        "  Click the green '<> Code' button, then 'Download ZIP' (saves maps-develop.zip).`n`n" +
+        "Add the Zelda Dungeon zip now?`n" +
+        "  Yes: opens that page in your browser (if not already in Downloads), then lets you pick the zip.`n" +
+        "  No: install the base map without it. You can run the patcher again later to add it."
     $answer = [System.Windows.Forms.MessageBox]::Show($text, 'Optional: Zelda Dungeon map & markers',
         [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Question)
     if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return $null }
+
     $downloads = Join-Path $env:USERPROFILE 'Downloads'
-    $existing = Get-ChildItem -LiteralPath $downloads -Filter 'maps-*.zip' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $existing) { Start-Process 'https://github.com/zeldadungeon/maps' }
+    $existing = Get-ChildItem -LiteralPath $downloads -Filter 'maps-*.zip' -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+
+    Write-Host ''
+    Write-Host 'Where to get the Zelda Dungeon zip:' -ForegroundColor Yellow
+    Write-Host "  1. Open $zdUrl"
+    Write-Host "  2. Click the green '<> Code' button, then 'Download ZIP' (saves maps-develop.zip, ~400 MB)."
+    Write-Host '  3. Pick that downloaded zip in the file picker.'
+
+    if (-not $existing) {
+        Start-Process $zdUrl
+        $waitText = "Your browser just opened:`n  $zdUrl`n`n" +
+            "1. Click the green '<> Code' button.`n" +
+            "2. Click 'Download ZIP' and wait for maps-develop.zip (~400 MB) to finish downloading.`n" +
+            "3. Click OK here to pick the downloaded zip (or Cancel to skip)."
+        $ready = [System.Windows.Forms.MessageBox]::Show($waitText, 'Download Zelda Dungeon map zip',
+            [System.Windows.Forms.MessageBoxButtons]::OKCancel, [System.Windows.Forms.MessageBoxIcon]::Information)
+        if ($ready -ne [System.Windows.Forms.DialogResult]::OK) {
+            Write-Host '  Skipped Zelda Dungeon zip: installing the base map.'
+            return $null
+        }
+        $existing = Get-ChildItem -LiteralPath $downloads -Filter 'maps-*.zip' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    }
+
     $dialog = New-Object System.Windows.Forms.OpenFileDialog
-    $dialog.Title = 'Pick the Zelda Dungeon zip you downloaded (maps-develop.zip)'
+    $dialog.Title = 'Pick maps-develop.zip (downloaded from github.com/zeldadungeon/maps)'
     $dialog.Filter = 'Zip (*.zip)|*.zip'
     if (Test-Path -LiteralPath $downloads) { $dialog.InitialDirectory = $downloads }
     if ($existing) { $dialog.FileName = $existing.Name }
