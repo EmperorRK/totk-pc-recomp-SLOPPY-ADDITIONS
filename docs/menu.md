@@ -3,8 +3,8 @@
 `F1` opens the port's own settings menu. It is an overlay drawn over the game, not part of TotK, so it works on the
 loading screen as well as in play.
 
-The layout is always the same: a tab bar across the top (`L`/`R` or `Q`/`E` change tab), the tab's rows down the
-left, and a paragraph explaining the focused row in the right-hand pane. **The right pane is the documentation** —
+The layout is always the same: the tab rail down the left (`L`/`R` or `Q`/`E` change tab), the tab's rows in the
+middle, and a paragraph explaining the focused row in the right-hand pane. **The right pane is the documentation** —
 most rows have three or four sentences there, so focusing a row is usually faster than looking it up.
 
 A row with more than two values is a **selector**: `A` (Enter) or a click opens the list of every value, the D-pad or
@@ -23,8 +23,8 @@ Rows carry a note under the title when it matters:
 
 ## The tabs
 
-Thirteen tabs, in this order, grouped Graphics, Camera, System and Extras. They are a rail down the left edge, stacked
-one per line, so every tab is visible at any window width — with thirteen of them across the top the bar either
+Fourteen tabs, in this order, grouped Graphics, Camera, System and Extras. They are a rail down the left edge, stacked
+one per line, so every tab is visible at any window width — with that many of them across the top the bar either
 scrolled or pushed the last few out of sight. The window is therefore three columns: the rail, the rows of the current
 tab, and the description of the focused row, left to right. The port and game version is not on the title line; it is a
 row in General.
@@ -34,7 +34,7 @@ row in General.
 | 1 | **Screen** | ~28 | window, resolution, scaling, upscaling and the profiler rows |
 | 2 | **Lighting** | 17 | shadows, ambient occlusion, SSR, SSGI, hardware ray tracing, cel shading |
 | 3 | **Anti-aliasing** | 6 | FXAA, SMAA, MSAA, the supersampling filter, and what MSAA costs |
-| 4 | **Colour** | 51 | the colour grading, LUT and HDR output (see below) |
+| 4 | **Colour** | ~45 | the colour grading, LUT and HDR output (see below) |
 | 5 | **Camera** | 3 | the game's own camera: field of view and the 16:9 width |
 | 6 | **Free camera** | ~19 | the free camera and the film tools: lens, flight, slow motion, spline path, depth of field |
 | 7 | **Controls** | 20 | pad, motion, rumble, mouse, gameplay |
@@ -44,6 +44,7 @@ row in General.
 | 11 | **Amiibo** | page | the amiibo browser and scanning |
 | 12 | **Mods** | list | the installed mod list and the rebuild |
 | 13 | **Cheats** | list | the port's own switches, then the cheats from enabled mods |
+| 14 | **Quality of life** | 1 | gameplay patches: the Ultrahand part limit (see below) |
 
 ## Screen
 
@@ -74,17 +75,20 @@ hardware MSAA and its shading mode) and **Supersampling** (the downscale filter)
 
 ## Colour
 
-The scene-stage colour grading and the output stage. **51 rows with no section headers**: the SDR block and the HDR
-block repeat the same controls, so several labels ("Contrast", "Gamma", "Saturation") appear twice and only their
-position in the list says which output path they act on.
+The scene-stage colour grading and the output stage, in eight sections. The grade rows follow the output: with HDR
+off the tab shows the SDR grade, with HDR on (`hdr = 1`) the HDR grade, so a label such as "Contrast" or "Gamma"
+appears once and acts on the output in use. The SDR and HDR values are separate ini keys (`color_sdr_*`,
+`color_hdr_*`), kept while the other output is shown.
 
-**Profile:** Bypass grade (A/B), Reset profile to game default, Colour profile, Save user preset, Copy SDR grading to
-HDR. **Curve:** Tonemap curve (game / filmic / AgX), Use game's built-in colour grade. **SDR grade:** Exposure,
-Temperature, Tint, Black point, White point, Contrast, Contrast pivot, Shadows, Highlights, S-curve, Gamma, Brightness,
-Saturation, Vibrance, Hue shift, Temperature and Tint trim, Red / Green / Blue gain, Monochrome. **HDR grade:** the same
-list again for HDR output. **LUT:** the `.cube` file, strength, interpolation, reload (re-reads `color-luts/`).
-**Clarity:** clarity, radius, threshold. **Output:** SDR output depth (8 / 10-bit), dither. **HDR output:** enable, peak
-brightness, game brightness, HUD and menu brightness, highlight hue correction.
+**Status:** Scene grade (whether the grade pass runs) and Active profile / output, Bypass grade (A/B), Reset profile to
+game default. **Presets:** Colour profile, a User preset row when `color-presets/` holds any, Save user preset, Copy SDR
+grading to HDR. **Tonemap:** in SDR, Tonemap curve (game / filmic / AgX) and Use game's built-in colour grade; in both,
+Exposure, Temperature and Tint. **Tone:** in SDR, Black point, White point, Contrast, Contrast pivot, Shadows,
+Highlights, S-curve, Gamma, Brightness; in HDR, Contrast, Contrast pivot and Gamma. **Color:** Saturation, Vibrance,
+Hue shift, Temperature and Tint trim, Red / Green / Blue gain, Monochrome. **3D LUT (.cube):** the `.cube` file,
+strength, interpolation, LUT info, reload (re-reads `color-luts/`); SDR only. **Clarity:** clarity, radius, threshold;
+SDR only. **Output & HDR:** SDR output depth (8 / 10-bit), dither, HDR output, peak brightness, game brightness, HUD and
+menu brightness, highlight hue correction.
 
 ## Camera
 
@@ -167,14 +171,10 @@ needs the game re-lifted ([cheats.md](cheats.md)).
 
 The split above was made because three tabs carried most of the rows and two carried almost none. What remains:
 
-- **Colour still has no section headers** and repeats its controls for SDR and HDR. `UI_MENU_HDR_GROUP` already exists
-  and is unused, so an `HDR` header costs nothing; an `SDR` one would need a new string.
-- **Section headers in Screen, Lighting, Anti-aliasing, Free camera and General are English only.** They use
+- **Section headers in Screen, Lighting, Anti-aliasing, Colour, Free camera and General are English only.** They use
   `opt_group_text` with a literal, the way the Camera tab always has. Every translated string in the menu now lives in
   `runtime/ui_text.c` across twelve language tables (`pt` and `zh-Hant` are keyboard-string overrides of those), and a
   new one costs twelve entries.
-- **The tab bar scrolls at 1920 wide.** The last three tabs sit behind the arrow. Shorter labels (`AA`, `Freecam`) or a
-  filter box would both help; search would help more than either.
 
 ## Quality of life
 

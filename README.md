@@ -23,9 +23,9 @@ is unaffected. The fork's additions are described in [What this fork adds](#what
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
 **Jump to:** [Build](#which-build-to-use) · [Status](#status) · [Port vs fork](#the-original-port-vs-this-fork) ·
-[Features](#what-this-fork-adds) · [Files](#what-is-where) · [ZGW](#zgw) · [Performance](#performance) ·
-[Settings](#settings) · [Ray tracing](#ray-tracing) · [Limitations](#known-limitations) ·
-[Installing](#installing) · [History](#version-history) · [Credits](#credits)
+[Features](#what-this-fork-adds) · [Menu](#the-settings-menu) · [Files](#what-is-where) · [ZGW](#zgw) ·
+[Performance](#performance) · [Settings](#settings) · [Ray tracing](#ray-tracing) · [Limitations](#known-limitations) ·
+[Installing](#installing) · [Problems](#reporting-a-problem) · [History](#version-history) · [Credits](#credits)
 
 ## Which build to use
 
@@ -135,13 +135,37 @@ card instead of trusting the table.
 
 ### The settings menu
 
-`F1` opens the fork's menu: **14 tabs** in a left rail (Graphics, Camera, System, Extras), the rows of the selected tab,
-and a paragraph explaining the focused row in the right-hand pane. The right pane is the documentation: most rows have
-three or four sentences there, so focusing a row is usually faster than looking it up.
+`F1` opens the fork's menu, over the game or the loading screen; the game keeps running behind it.
 
-More than two values on a row is a **selector**: `A`/Enter or a click opens the full list in the right-hand pane, the
-D-pad or arrow keys move, `A` picks; left and right on the row itself still step. Two-value rows keep the plain flip. Every row, tab by tab and in
-order, with the ini key it writes, is in **[docs/settings-menu.md](docs/settings-menu.md)**, generated from the source.
+![The settings menu on its Lighting tab: the tab rail on the left, the tab's rows in the middle, and the focused row's description on the right](docs/images/menu-lighting.png)
+
+*The menu alone, shot before the game drew its first frame (Lighting tab, 1920×1080 window).*
+
+The window has three columns:
+
+1. **The tab rail** (left) — **14 tabs** in four groups: *Graphics* (Screen, Lighting, Anti-aliasing, Color),
+   *Camera* (Camera, Free camera), *System* (Controls, Sound, General, Advanced) and *Extras* (Amiibo, Mods, Cheats,
+   Quality of life). `L`/`R` or `Q`/`E` change tab; a click works too.
+2. **The rows** (middle) — the tab's settings under yellow section headers. The focused row has the gold frame. The
+   arrows and the stick move between rows; left and right step the value, and holding them speeds up.
+3. **The description** (right) — what the focused row does, what it costs and when it takes effect. Most rows have
+   three or four sentences here, so focusing a row is usually faster than looking it up.
+
+Each row carries small notes under its name and value:
+
+| Note | Meaning |
+|---|---|
+| `default` | the row still has its default value |
+| `after restart` | read once at start; the change applies the next time the game starts |
+| `set by environment variable` | a `TOTK_*` variable overrides `totk.ini`, so the row is greyed out |
+| `not in this build` | the switch has no site on this game update (the second cheat tranche on 1.4.3) |
+
+A row with more than two values is a **selector**: `A`/Enter or a click opens the full list in the right-hand pane, the D-pad or arrow keys move, `A` picks. Two-value rows keep the plain on/off flip.
+`Continue` (or `Esc`/`F1`) closes the menu; changes are saved to `totk.ini` when it closes.
+
+Every row, tab by tab and in order, with the ini key it writes, is in
+**[docs/settings-menu.md](docs/settings-menu.md)**, generated from the source; what each tab is for is in
+[docs/menu.md](docs/menu.md).
 
 ### Native cheats
 
@@ -157,6 +181,16 @@ by switching it off or restarting.
 
 All of it is off by default, each row has a plain-language description, and the mod cheats that duplicate a live native
 switch are hidden ([docs/cheats-native.md](docs/cheats-native.md)).
+
+<details>
+<summary>The Cheats tab on game 1.4.3</summary>
+
+![The Cheats tab on 1.4.3: the first eight native switches, then the second tranche greyed out as not in this build](docs/images/menu-cheats.png)
+
+The first eight switches are live; *Time stop* and *No fall damage*, the start of the second tranche, are greyed out
+with `not in this build` because their sites are the 1.2.1 ones.
+
+</details>
 
 ### Quality of life and performance
 
@@ -252,9 +286,10 @@ how to replace its estimates with your own profiler numbers.
 
 ## Settings
 
-`F1` opens the in-game menu. Every row of it — tab by tab, in order, with the ini key it writes — is written out in
-**[docs/settings-menu.md](docs/settings-menu.md)**, generated from the source so there are no screenshots of the game's
-interface in this repository. Every key, including the ones the menu does not show, is in
+`F1` opens the in-game menu ([how to read it](#the-settings-menu)). Every row of it — tab by tab, in order, with the
+ini key it writes — is written out in **[docs/settings-menu.md](docs/settings-menu.md)**, generated from the source. The
+two menu pictures in this repository show the port's overlay alone, with no game picture behind it. Every key,
+including the ones the menu does not show, is in
 [`totk.ini.example`](totk.ini.example) and [docs/settings.md](docs/settings.md); what each tab holds is in
 [docs/menu.md](docs/menu.md).
 
@@ -305,9 +340,20 @@ free during setup (20 GiB after). The release assets are Windows; the port also 
 To update, run a newer setup on the same folder; saves and settings are kept. An update that changes the base rebuilds
 `totk.exe` and the shaders, which takes a few minutes. Controls: [docs/controls.md](docs/controls.md).
 
+## Reporting a problem
+
+Open an [issue](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues) with the port version and game
+update (General tab of the menu), your GPU and driver (*Copy system info* on the Advanced tab), the log
+(`logs\totk.log` next to `totk.exe`; after a crash, copy it before starting the game again) and the steps to
+reproduce. Say which of the fork's options were on: most visual bugs come from one of them, so turn them off one at a
+time first. Problems that also happen on the [upstream port](https://github.com/valentderah/totk-pc-recomp) with every
+fork option off belong there. Details: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Version history
 
-- **1.3.2** (2026-12-05) - the upstream **0.5.2** merged onto the 1.3 line (its six group performance switches and the reworked exec/draw path), with the quick wins below; the RT known issue is unchanged.`n`n**1.3.1** (2026-12-05) — quick wins on the 1.3 base: the **Link coordinates** overlay (General tab, off by
+- **1.3.2** (2026-12-05) — the upstream **0.5.2** merged onto the 1.3 line (its six group performance switches and the
+  reworked exec/draw path), with the quick wins of 1.3.1; the RT known issue is unchanged.
+- **1.3.1** (2026-12-05) — quick wins on the 1.3 base: the **Link coordinates** overlay (General tab, off by
   default), a **texture LOD bias** selector (Advanced → Render fixes, nine steps from -1 to +1, clamped to the GPU's
   limit, 0 by default), a toast when a non-16:9 output falls back to 16:9 with bars for want of its HUD layout, and
   the selector list now opens in the right-hand pane. The RT known issue is unchanged.
@@ -327,7 +373,8 @@ release-candidate line (v1.3, v1.3.2).
 
 ## Credits
 
-TotK Recomp builds on the projects below. What was taken from each, with its license, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The code is under the [MIT License](LICENSE). TotK Recomp builds on the projects below. What was taken from each, with
+its license, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 - [LAS Recomp](https://github.com/peiikai/LASRecomp)
 - [MacNativeGames](https://github.com/ly05010419/MacNativeGames)

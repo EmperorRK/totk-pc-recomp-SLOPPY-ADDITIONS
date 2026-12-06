@@ -3,8 +3,9 @@
 The port's settings live in an in-game menu (**F1**). This page is that menu written out: the same tabs, the same
 rows in the same order, and the ini key each row writes. It is generated from the source that builds the menu —
 `runtime/ui/menu.cpp` for the order, `runtime/ui_text.c` for the labels, `totk.ini.example` for the recorded
-defaults — by `tools/menu_map.py`. **No screenshots**: the menu is part of the running game, and a picture of it
-would be a picture of the game's interface.
+defaults — by `tools/menu_map.py`. The only pictures of it are [`images/menu-lighting.png`](images/menu-lighting.png)
+and [`images/menu-cheats.png`](images/menu-cheats.png): the overlay alone, shot with `menu_test` before the game
+drew its first frame, so no game picture is in them.
 
 A row changes nothing until the menu closes; some rows only take effect after a restart, which the row itself says.
 Every key is documented in [`settings.md`](settings.md), including the ones this menu does not show.
