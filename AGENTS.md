@@ -36,7 +36,7 @@ This repository is public. Game data lives outside it and every derived file sta
 
 ## Pull requests
 
-Preparing a pull request: target `dev`; the checks by changed area, the proof and the performance runs it carries are in [CONTRIBUTING.md](CONTRIBUTING.md), "Pull requests". Reviewing one: [docs/pr-review-kit/](docs/pr-review-kit/).
+Preparing a pull request: target `main` (this fork has no `dev` branch; releases are tags on `main`); the checks by changed area, the proof and the performance runs it carries are in [CONTRIBUTING.md](CONTRIBUTING.md), "Pull requests". Reviewing one: [docs/pr-review-kit/](docs/pr-review-kit/).
 
 ## Writing
 

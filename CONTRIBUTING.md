@@ -25,13 +25,13 @@ GPL projects (yuzu, suyu, OpenSmash-Ultimate, Unicorn inside the game binary) ca
 
 ## Reporting bugs
 
-Use the issue form. Include the port version and game update from the title line of the settings menu (F1), your GPU and driver (Copy system info in the menu's Advanced tab copies them), the log (`logs\totk.log` next to `totk.exe`; after a crash, copy it before you start the game again), and the steps to reproduce. Screenshots are fine; recordings of long gameplay are not needed.
+Use the issue form. Include the port version and game update from the General tab of the settings menu (F1), your GPU and driver (Copy system info in the menu's Advanced tab copies them), the log (`logs\totk.log` next to `totk.exe`; after a crash, copy it before you start the game again), and the steps to reproduce. Screenshots are fine; recordings of long gameplay are not needed.
 
 ## Pull requests
 
 ### Branch
 
-Open pull requests against `dev`. Branch from the current `dev` and rebase on it before you open the pull request. `main` receives `dev` at a release; a pull request against `main` is retargeted to `dev` before review.
+Open pull requests against `main`. Branch from the current `main` and rebase on it before you open the pull request. This fork has no `dev` branch: accepted work goes into `main`, and a release is a tag on `main` (`v1.3.3`), so keep `main` in a state that builds and boots.
 
 ### Before you start
 
@@ -105,7 +105,11 @@ Commit messages are plain English sentences, without `feat:`, `fix:` or other pr
 
 The maintainers review every pull request against [docs/pr-review-kit/](docs/pr-review-kit/): read it to see what gets a pull request rejected, which bug classes are already fixed and which invariants a change must keep. A good pull request that misses the project's conventions is fixed up while merging rather than sent back. Part of a pull request can be taken; the reason for what was left out or rejected is posted on the pull request.
 
-Accepted work merges into `dev` and reaches players through test builds. `main` moves only at a release.
+Accepted work merges into `main` and reaches players with the next tagged release; [CHANGELOG.md](CHANGELOG.md) lists what each one shipped.
+
+## Releases
+
+A release is a tag on `main` (`v<VERSION>`) with the setup zip from `tools/make_custom_setup.py`. Write its [CHANGELOG.md](CHANGELOG.md) entry first, under `## <version> — <date>`, and start the GitHub release notes from it: `python tools/release_notes.py <version> > notes.md`, then `gh release create v<version> --notes-file notes.md` (or `gh release edit`). Add known issues to the changelog entry, not only to the release page, so the two never disagree. Publishing the release runs `.github/workflows/release-tools.yml`, which attaches the ZGW tool zips.
 
 ## Coding agents
 

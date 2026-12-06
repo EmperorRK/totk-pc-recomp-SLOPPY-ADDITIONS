@@ -1,6 +1,6 @@
 # PR review kit
 
-Rules and background for a tester or reviewer who takes community PRs into `dev`. One goal: no PR breaks the
+Rules and background for a tester or reviewer who takes community PRs into `main` (this fork has no `dev` branch). One goal: no PR breaks the
 game's behaviour or costs frames on weak hardware.
 
 ## The short version
@@ -12,7 +12,7 @@ game's behaviour or costs frames on weak hardware.
 3. The developer's machine is fast; players run weak machines. "Neutral here" says nothing about them, in either
    direction.
 4. A player without the problem sees no change: the new path sits behind a switch and the old path stays as it was.
-5. Nothing goes into `main` without the project owner's explicit yes. Accepted work lives in `dev` first.
+5. Nothing goes into `main` without the project owner's explicit yes.
 
 ## Files
 

@@ -80,9 +80,9 @@ with them, and let the owner decide.
 
 ## 6. Merging, branches, commits
 
-- Each PR or wave of PRs gets its own branch `task/<tag>` from a fresh `dev` and its own build dir. It merges into
-  `dev`.
-- Once the review is done, the symptom is gone on one paired shot and the probes pass, merge into `dev` and hand the
+- Each PR or wave of PRs gets its own branch `task/<tag>` from a fresh `main` and its own build dir. It merges into
+  `main`.
+- Once the review is done, the symptom is gone on one paired shot and the probes pass, merge into `main` and hand the
   build to players: they test in game faster and wider than our routes. The wider checks (other routes, validation,
   fps cost) follow as a separate diff. Speed never skips the review of the diff itself.
 - `main` only with the owner's explicit yes. Push only when told to.

@@ -48,6 +48,6 @@
 - [ ] Taken, partly taken or rejected, with the reason written down and posted to the PR.
 - [ ] What missed the project's scheme brought to it while merging.
 - [ ] Bugs found outside the PR reported, not fixed on the spot.
-- [ ] Merged into `dev` from `task/<tag>`. `main` only with the owner's yes.
+- [ ] Merged into `main` from `task/<tag>`, with the owner's yes.
 - [ ] `python tools/check_content.py --staged` before the commit.
 - [ ] Commit message: a plain English sentence, no `feat:`/`fix:`.
