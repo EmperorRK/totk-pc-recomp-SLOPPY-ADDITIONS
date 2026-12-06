@@ -307,7 +307,8 @@ To update, run a newer setup on the same folder; saves and settings are kept. An
 
 ## Version history
 
-- **1.3.2** (2026-12-05) - the upstream **0.5.2** merged onto the 1.3 line (its six group performance switches and the reworked exec/draw path), with the quick wins below; the RT known issue is unchanged.`n`n**1.3.1** (2026-12-05) — quick wins on the 1.3 base: the **Link coordinates** overlay (General tab, off by
+- **1.3.2** (2026-12-05) - the upstream **0.5.2** merged onto the 1.3 line (its six group performance switches and the reworked exec/draw path), with the quick wins below; the RT known issue is unchanged.
+- **1.3.1** (2026-12-05) — quick wins on the 1.3 base: the **Link coordinates** overlay (General tab, off by
   default), a **texture LOD bias** selector (Advanced → Render fixes, nine steps from -1 to +1, clamped to the GPU's
   limit, 0 by default), a toast when a non-16:9 output falls back to 16:9 with bars for want of its HUD layout, and
   the selector list now opens in the right-hand pane. The RT known issue is unchanged.
