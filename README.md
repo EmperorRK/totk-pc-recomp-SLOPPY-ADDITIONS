@@ -107,8 +107,8 @@ A row with more than two values is a **selector**: `A`/Enter or a click opens th
 D-pad or arrow keys move, `A` picks. `Continue` (or `Esc`/`F1`) closes the menu, and changes are saved to `totk.ini`
 when it closes.
 
-More: what each tab is for in [docs/menu.md](docs/menu.md); every row with the ini key it writes in
-[docs/settings-menu.md](docs/settings-menu.md), generated from the source. The menu pictures in this repository show
+More: what each tab is for in [docs/menu.md](docs/menu.md); every row with the ini key it writes, one page per tab,
+in [docs/settings-menu.md](docs/settings-menu.md), generated from the source. The menu pictures in this repository show
 the port's overlay alone, with no game picture behind it.
 
 ### Native cheats

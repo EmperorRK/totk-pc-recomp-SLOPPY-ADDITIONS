@@ -10,7 +10,8 @@ and how to install it.
 | [installer.md](installer.md) | The setup: what it asks for, what it builds from your files, updating an install |
 | [controls.md](controls.md) | Gamepad, keyboard and mouse bindings, the free camera's keys, remapping |
 | [menu.md](menu.md) | The F1 settings menu: its layout, each tab and what it is for |
-| [settings-menu.md](settings-menu.md) | Every menu row in order, with the `totk.ini` key it writes (generated from the source) |
+| [settings-menu.md](settings-menu.md) | The F1 menu's window and tab list, one page per tab (generated from the source) |
+| [settings-menu/](settings-menu/) | One page per tab: its rows in order, each ini key linked to its explanation in `settings.md` where one is written (generated) |
 | [mods.md](mods.md) | Installing RomFS, ExeFS and TKMM mods, code plugins and HD texture packs |
 | [cheats.md](cheats.md) | Atmosphère cheat files, and how they sit beside the port's own switches |
 | [zgw.md](zgw.md) | Running the ZGW mod: which builds work and what the build-file patch changes (the step-by-step guide is [tools/zgw/README.md](../tools/zgw/README.md)) |

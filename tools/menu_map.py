@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the in-game settings menu as text: docs/settings-menu.md.
+"""Render the in-game settings menu as text: docs/settings-menu.md and one page per tab.
 
 The menu is a live Dear ImGui UI, so a picture of it would be a screenshot of the game's interface. This writes the same
 thing as text instead, read from the source that builds it:
@@ -7,18 +7,29 @@ thing as text instead, read from the source that builds it:
   runtime/ui/menu.cpp   the tab rail (kTabNames) and each tab's rows, in the order they appear
   runtime/ui_text.c     the English label of every row (the first table in the file)
   totk.ini.example      the documented default of each key, where it records one
+  docs/settings.md      the full explanation each ini key links to
+
+The overview lists the tabs and the window; docs/settings-menu/<slug>.md holds one tab's rows in menu order. Each ini
+key links to its `####` block in settings.md when it has one, and otherwise to the section its table row sits under,
+because GitHub cannot anchor a table row.
 
 Usage: python tools/menu_map.py --write docs/settings-menu.md
-       python tools/menu_map.py --check     exit 1 when the committed page is out of date
+       python tools/menu_map.py --check     exit 1 when the committed pages are out of date
 """
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / 'docs'
 MENU = ROOT / 'runtime/ui/menu.cpp'
 TEXT = ROOT / 'runtime/ui_text.c'
 INI = ROOT / 'totk.ini.example'
+SETTINGS = DOCS / 'settings.md'
+OVERVIEW = DOCS / 'settings-menu.md'
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_links import slugs as markdown_anchors  # the anchor rule the link checker uses
 
 # The rail's own grouping; a tab in no group is listed under "Other".
 RAIL = [
@@ -136,15 +147,58 @@ def tabs(src):
     return out
 
 
-def render():
-    src = MENU.read_text(encoding='utf-8')
-    labels = english_labels()
-    defs = defaults()
-    tab_rows = tabs(src)
+def slug(text):
+    """GitHub's anchor for a heading, by the same rule as slugs() in tools/check_links.py."""
+    s = text.strip().lower()
+    return re.sub(r'[^\w\- ]', '', s).replace(' ', '-')
 
-    def label(tid):
-        return labels.get(tid, tid.replace('UI_MENU_', '').replace('_', ' ').title())
 
+def menu_label(labels, tid):
+    return labels.get(tid, tid.replace('UI_MENU_', '').replace('_', ' ').title())
+
+
+def settings_anchors():
+    """Menu key -> the anchor of its explanation in settings.md.
+
+    A key with a `####` block of its own links there; the rest link to the `##`/`###` section their table row sits
+    under. The `bind_<button>` row and block stand for each `bind_*` key its text names.
+    """
+    text = SETTINGS.read_text(encoding='utf-8')
+    valid = markdown_anchors(SETTINGS)
+    rows, details, row_text = {}, {}, {}
+    heading = None
+    fenced = False
+    for line in text.splitlines():
+        if line.startswith('```'):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        h = re.match(r'^(#{2,3}) +(.+?) *#*$', line)
+        if h:
+            heading = slug(h.group(2))
+            continue
+        d = re.match(r'^#### +`([^`]+)` *$', line)
+        if d:
+            details[d.group(1)] = slug(d.group(1))
+            continue
+        r = re.match(r'^\| `([a-z0-9_<>]+)`(?: \(default [^)]*\))? \|(.*)$', line)
+        if r and heading:
+            name, rest = r.groups()
+            row_text[name] = rest
+            concrete = [name] if '<' not in name else re.findall(r'`(bind_[a-z_]+)`', rest)
+            for key in concrete:
+                rows.setdefault(key, heading)
+    for name, anchor in list(details.items()):
+        if '<' in name:
+            for key in re.findall(r'`(bind_[a-z_]+)`', row_text.get(name, '')):
+                details.setdefault(key, anchor)
+    anchors = dict(rows)
+    anchors.update(details)
+    return {key: anchor for key, anchor in anchors.items() if anchor in valid}
+
+
+def render_overview(labels, tab_rows, tab_dir_name):
     total = sum(1 for _, items in tab_rows for it in items if it[0] == 'row')
     L = []
     a = L.append
@@ -158,7 +212,8 @@ def render():
     a('drew its first frame, so no game picture is in them.')
     a('')
     a('A row changes nothing until the menu closes; some rows only take effect after a restart, which the row itself says.')
-    a('Every key is documented in [`settings.md`](settings.md), including the ones this menu does not show.')
+    a('Every key is documented, in `totk.ini.example` for player settings and in [`settings.md`](settings.md) for the')
+    a('rest, including the ones this menu does not show.')
     a('')
     a('## The window')
     a('')
@@ -199,55 +254,128 @@ def render():
     a('|---|---|')
     known = {t for t, _ in tab_rows}
     for group, members in RAIL:
-        names = [label('UI_MENU_TAB_' + t) for t in members if 'UI_MENU_TAB_' + t in known]
+        names = [menu_label(labels, 'UI_MENU_TAB_' + t) for t in members if 'UI_MENU_TAB_' + t in known]
         if names:
-            a('| %s | %s |' % (group, ' · '.join(names)))
-    rest = [label(t) for t, _ in tab_rows if not any('UI_MENU_TAB_' + m == t for _, ms in RAIL for m in ms)]
+            a('| %s | %s |' % (group, ' · '.join(
+                '[%s](%s/%s.md)' % (name, tab_dir_name, slug(name)) for name in names)))
+    rest = [menu_label(labels, t) for t, _ in tab_rows if not any('UI_MENU_TAB_' + m == t for _, ms in RAIL for m in ms)]
     if rest:
-        a('| Other | %s |' % ' · '.join(rest))
+        a('| Other | %s |' % ' · '.join('[%s](%s/%s.md)' % (name, tab_dir_name, slug(name)) for name in rest))
     a('')
-    a('%d tabs, %d setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed' % (len(tab_rows), total))
+    a('%d tabs, %d setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed'
+      % (len(tab_rows), total))
     a('mods, so both depend on what is installed rather than on the source.')
     a('')
-    for tab_id, items in tab_rows:
-        a('## %s' % label(tab_id))
-        a('')
-        if not items:
-            a('_This tab\'s rows are built at run time (a list of mods or cheats), so there are none in the source._')
-            a('')
-            continue
+    a('Each tab has a page of its own, with its rows in menu order; there each ini key links to its explanation in')
+    a('[`settings.md`](settings.md) where one is written.')
+    a('')
+    a('---')
+    a('')
+    a('Regenerate with `python tools/menu_map.py --write docs/settings-menu.md`; `--check` fails when a page is stale.')
+    return '\n'.join(L).rstrip() + '\n'
+
+
+def render_tab(tab_id, items, labels, defs, anchors, prev_slug, next_slug, overview_name):
+    name = menu_label(labels, tab_id)
+    short = tab_id.replace('UI_MENU_TAB_', '').lower()
+    group = next((g for g, members in RAIL if short.upper() in members), 'Other')
+    nav = []
+    if prev_slug:
+        nav.append('[← previous tab](%s.md)' % prev_slug)
+    nav.append('[All tabs](../%s)' % overview_name)
+    if next_slug:
+        nav.append('[next tab →](%s.md)' % next_slug)
+    L = []
+    a = L.append
+    a('# %s tab' % name)
+    a('')
+    a('This tab sits in the **%s** group of the left rail; **F1** opens the menu.' % group)
+    a('')
+    a(' · '.join(nav))
+    a('')
+    if not items:
+        a('_This tab\'s rows are built at run time (a list of mods or cheats), so there are none in the source._')
+    else:
         a('| Row | ini key | Control | Default |')
         a('|---|---|---|---|')
         for it in items:
             if it[0] == 'group':
-                a('| **%s** | | | |' % label(it[1]))
+                a('| **%s** | | | |' % menu_label(labels, it[1]))
                 continue
             _, key, lbl, ctl = it
-            short = key.replace('TOTK_', '').lower()
-            a('| %s | `%s` | %s | %s |' % (label(lbl), short, ctl, defs.get(short, '')))
-        a('')
+            short_key = key.replace('TOTK_', '').lower()
+            anchor = anchors.get(short_key)
+            cell = '[`%s`](../settings.md#%s)' % (short_key, anchor) if anchor else '`%s`' % short_key
+            a('| %s | %s | %s | %s |' % (menu_label(labels, lbl), cell, ctl, defs.get(short_key, '')))
+    a('')
     a('---')
     a('')
-    a('Regenerate with `python tools/menu_map.py --write docs/settings-menu.md`; `--check` fails if this page is stale.')
+    a('Regenerate with `python tools/menu_map.py --write docs/settings-menu.md`; `--check` fails when a page is stale.')
     return '\n'.join(L).rstrip() + '\n'
 
 
+def build_pages(overview=OVERVIEW):
+    """{path: page text} for the overview and every tab, and the menu keys settings.md does not describe."""
+    src = MENU.read_text(encoding='utf-8')
+    labels = english_labels()
+    defs = defaults()
+    tab_rows = tabs(src)
+    anchors = settings_anchors()
+    tab_dir = overview.parent / overview.stem
+    slugs = [slug(menu_label(labels, tab_id)) for tab_id, _ in tab_rows]
+    if len(set(slugs)) != len(slugs):
+        raise SystemExit('two tabs share a page name: %s' % ', '.join(slugs))
+    pages = {overview: render_overview(labels, tab_rows, tab_dir.name)}
+    unlinked = set()
+    for i, (tab_id, items) in enumerate(tab_rows):
+        page = tab_dir / (slugs[i] + '.md')
+        pages[page] = render_tab(tab_id, items, labels, defs, anchors,
+                                 slugs[i - 1] if i else None,
+                                 slugs[i + 1] if i + 1 < len(slugs) else None,
+                                 overview.name)
+        for it in items:
+            if it[0] == 'row':
+                key = it[1].replace('TOTK_', '').lower()
+                if key not in anchors:
+                    unlinked.add(key)
+    return pages, unlinked
+
+
 def main():
-    page = render()
+    if '--write' in sys.argv:
+        overview = Path(sys.argv[sys.argv.index('--write') + 1])
+        pages, unlinked = build_pages(overview)
+    else:
+        pages, unlinked = build_pages()
+    if unlinked:
+        print('warning: %d menu keys have no entry in docs/settings.md, so their rows stay unlinked: %s'
+              % (len(unlinked), ', '.join(sorted(unlinked))))
     if '--check' in sys.argv:
-        out = ROOT / 'docs/settings-menu.md'
-        current = out.read_text(encoding='utf-8') if out.exists() else ''
-        if current.strip() != page.strip():
-            print('docs/settings-menu.md is out of date: run python tools/menu_map.py --write docs/settings-menu.md')
+        stale = []
+        for path, text in sorted(pages.items(), key=lambda item: str(item[0])):
+            current = path.read_text(encoding='utf-8') if path.exists() else ''
+            if current.strip() != text.strip():
+                stale.append(path)
+        tab_dir = OVERVIEW.parent / OVERVIEW.stem
+        expected = {path for path in pages if path.parent == tab_dir}
+        if tab_dir.exists():
+            for path in sorted(tab_dir.iterdir()):
+                if path.is_file() and path not in expected:
+                    stale.append(path)
+        for path in stale:
+            print('%s is out of date or not generated: run python tools/menu_map.py --write docs/settings-menu.md'
+                  % path.relative_to(ROOT).as_posix())
+        if stale:
             return 1
-        print('docs/settings-menu.md matches the sources')
+        print('the settings menu pages match the sources')
         return 0
     if '--write' in sys.argv:
-        target = Path(sys.argv[sys.argv.index('--write') + 1])
-        target.write_text(page, encoding='utf-8')
-        print('wrote %s (%d lines)' % (target, page.count('\n')))
+        for path, text in sorted(pages.items(), key=lambda item: str(item[0])):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode('utf-8'))
+            print('wrote %s (%d lines)' % (path, text.count('\n')))
         return 0
-    sys.stdout.write(page)
+    sys.stdout.write(pages[OVERVIEW])
     return 0
 
 
