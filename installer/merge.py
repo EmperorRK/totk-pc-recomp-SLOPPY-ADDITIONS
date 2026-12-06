@@ -143,6 +143,8 @@ def discover_tkcl_mods(dest: Path) -> list[TkclInput]:
     for entry in mods_dir.iterdir():
         if not entry.is_file() or entry.suffix.lower() != '.tkcl':
             continue
+        if '|' in entry.name:   # runtime/mods.c marks it MOD_BAD_NAME and leaves it out of the merge key
+            continue
         if entry.name in disabled:
             continue
         try:
@@ -383,6 +385,11 @@ def inspect_and_estimate(helper: Path, dest: Path) -> MergePreview | None:
     warnings: list[str] = []
     if (dest / 'mods' / 'ZGW').is_dir() and any('zgw' in m.name.lower() for m in mods):
         warnings.append('Both mods\\ZGW folder and a ZGW .tkcl archive are enabled; disable one to avoid double loading.')
+    if (dest / 'mods').is_dir():
+        bad = sorted(e.name for e in (dest / 'mods').iterdir()
+                     if e.is_file() and e.suffix.lower() == '.tkcl' and '|' in e.name)
+        if bad:
+            warnings.append(f'{bad[0]} has "|" in its name, which the mod order list uses; rename the file to merge it.')
 
     return MergePreview(
         mods=mods,

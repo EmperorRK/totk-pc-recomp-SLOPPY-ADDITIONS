@@ -341,6 +341,7 @@ static const char *const known[] = {
     "MIRROR_GAP",
     "MODS_DIR",
     "MODS_DISABLED",
+    "MODS_MERGE",
     "MODS_NO_CODE",
     "MODS_ORDER",
     "MODS_REBUILD",
@@ -619,6 +620,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MODS_DIR", "mods"},
     {"MODS_ORDER", "mods"},
     {"MODS_DISABLED", "mods"},
+    {"MODS_MERGE", "mods"},
     {"MODS_NO_CODE", "mods"},
     {"MODS_REBUILD", "mods"},
     {"MODS_WITHOUT_CODE", "mods"},
@@ -928,6 +930,7 @@ static const CfgMeta metas[] = {
     {"REALTIME", "1", "0|1", RESTART},
     {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
+    {"MODS_MERGE", "auto", "auto|off", RESTART},   // off: the game ignores build-cache/mods-merged (mods.c)
     {"MODS_WITHOUT_CODE", "0", "0|1", RESTART},   // 1: a mod is used without the code module it cannot run (mods.c)
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"CLIMB_FIX", "1", "0|1", RESTART},

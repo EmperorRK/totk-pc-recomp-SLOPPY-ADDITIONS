@@ -753,6 +753,10 @@
 # mods_order =
 # Mods switched off, names separated by |.
 # mods_disabled =
+# auto: the setup merges the enabled .tkcl mod archives into build-cache/mods-merged at start (a minute or two) and
+# the game loads the merged result. off: the setup makes no merge and the game ignores a cache from an earlier run, so
+# the Mods tab shows each .tkcl as not merged and its files do not load. Read at start. Default: auto.
+# mods_merge = auto
 # Mods used without their code part, names separated by |: the Mods tab's switch "Use <mod> without its code". Such a
 # mod's code modules (exefs/subsdk*, a replaced exefs/main) and the ExeFS patch files the port cannot apply are left out
 # and the rest of it is used, where otherwise the whole mod stays off. Read at start.
