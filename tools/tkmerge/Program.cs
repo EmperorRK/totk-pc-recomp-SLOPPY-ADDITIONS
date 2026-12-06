@@ -125,6 +125,9 @@ public static class Program
                 using var rom = new RecompTkRom(romfsDir, checksums, lookup);
                 w.WriteNumber("game_version", rom.GameVersion);
                 w.WriteString("nso_build_id", rom.NsoBinaryId);
+                // The merge writes TkSharp's default patch (the 512 shop-parameter limit, see TkPatch) for any mod set,
+                // so its presence is known before the merge runs and the preview can count the code rebuild it forces.
+                w.WriteBoolean("default_patch", TkPatch.CreateWithDefaults(rom.NsoBinaryId).Entries.Count > 0);
             }
 
             w.WriteStartArray("mods");
@@ -233,10 +236,16 @@ public static class Program
         var totalSw = Stopwatch.StartNew();
         var initSw = Stopwatch.StartNew();
 
-        // Bound worker concurrency so TkMerger.MergeAsync stays smooth without saturating all cores/handles.
-        int maxWorkers = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+        // TkMerger.MergeAsync starts one Task.Run per output file, and its zstd wrappers take locks, so blocked workers
+        // make the thread pool add threads; NativeAOT's pool went past 400 of them, each holding its file's buffers
+        // (17 GB peak for ZGW against 4.5 GB with 18 threads). SetMaxThreads refuses a value below the processor count
+        // and then changes nothing, so the cap is the processor count, the lowest it accepts.
+        int maxWorkers = Environment.ProcessorCount;
+        ThreadPool.GetMaxThreads(out _, out int maxIo);
         ThreadPool.SetMinThreads(1, 1);
-        ThreadPool.SetMaxThreads(maxWorkers, maxWorkers);
+        if (!ThreadPool.SetMaxThreads(maxWorkers, Math.Max(maxWorkers, Math.Min(maxIo, 64)))) {
+            Console.Error.WriteLine($"tkmerge: the thread pool refused a cap of {maxWorkers} workers");
+        }
 
         var jsonOut = Console.Out;
 
@@ -289,11 +298,19 @@ public static class Program
             var filteredPlugins = new List<(string Mod, string File, string Kind)>();
             int keptPlugins = 0, keptIps = 0, keptCheats = 0;
 
+            // TkSharp's TkMerger always applies its own default patch (TkPatch.CreateWithDefaults, the 512
+            // shop-parameter limit) on top of the mods' patches, so TKMM output always carries it and ZGW's added
+            // armour entries need it. Attribute it to the highest-priority mod: the runtime enables an archive's patch
+            // sets from its own extracted\exefs folder, so a ZGW-only set still produces the same <build id>.ips.
+            string topMod = openPackages[0].Name;
+            var defaultPatch = TkPatch.CreateWithDefaults(rom.NsoBinaryId, shopParamLimit: 512);
+
             foreach (var (name, _, cls) in openPackages) {
                 ct.ThrowIfCancellationRequested();
                 string modExtDir = Path.Combine(outDir, "extracted", name);
                 int subIdx = 1;
                 var seenSubHashes = new HashSet<ulong>();
+                TkPatch? mainPatch = null;
 
                 foreach (var cl in cls) {
                     if (cl.Source is not null) {
@@ -327,11 +344,10 @@ public static class Program
 
                     foreach (var patch in cl.PatchFiles) {
                         if (!string.Equals(patch.NsoBinaryId, rom.NsoBinaryId, StringComparison.OrdinalIgnoreCase)) continue;
-                        string dst = ProgressModWriter.ToLongPath(Path.Combine(modExtDir, "exefs", $"{patch.NsoBinaryId}.ips"));
-                        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                        using var fs = File.Create(dst);
-                        patch.WriteIps(fs);
-                        keptIps++;
+                        mainPatch ??= new TkPatch(rom.NsoBinaryId);
+                        foreach (var (address, value) in patch.Entries) {
+                            mainPatch.Entries[address] = value;
+                        }
                     }
 
                     foreach (var cheat in cl.CheatFiles) {
@@ -342,6 +358,21 @@ public static class Program
                         cheat.WriteText(swTxt);
                         keptCheats++;
                     }
+                }
+
+                if (string.Equals(name, topMod, StringComparison.OrdinalIgnoreCase) && defaultPatch.Entries.Count > 0) {
+                    mainPatch ??= new TkPatch(rom.NsoBinaryId);
+                    foreach (var (address, value) in defaultPatch.Entries) {
+                        mainPatch.Entries.TryAdd(address, value);   // a mod's own value for a site wins
+                    }
+                }
+
+                if (mainPatch is { Entries.Count: > 0 }) {
+                    string dst = ProgressModWriter.ToLongPath(Path.Combine(modExtDir, "exefs", $"{rom.NsoBinaryId.ToUpperInvariant()}.ips"));
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                    using var fs = File.Create(dst);
+                    mainPatch.WriteIps(fs);
+                    keptIps++;
                 }
             }
             exefsSw.Stop();
@@ -373,6 +404,13 @@ public static class Program
                 w.WriteNumber("exefs_s", Math.Round(exefsSw.Elapsed.TotalSeconds, 2));
                 w.WriteNumber("total_s", Math.Round(totalSw.Elapsed.TotalSeconds, 2));
                 w.WriteNumber("peak_working_set_mb", Math.Round(proc.PeakWorkingSet64 / (1024.0 * 1024.0), 1));
+                var gci = GC.GetGCMemoryInfo(GCKind.Any);
+                w.WriteNumber("peak_private_mb", Math.Round(proc.PeakPagedMemorySize64 / (1024.0 * 1024.0), 1));
+                w.WriteNumber("gc_heap_mb", Math.Round(gci.HeapSizeBytes / (1024.0 * 1024.0), 1));
+                w.WriteNumber("gc_committed_mb", Math.Round(gci.TotalCommittedBytes / (1024.0 * 1024.0), 1));
+                w.WriteNumber("gc_limit_mb", Math.Round(gci.TotalAvailableMemoryBytes / (1024.0 * 1024.0), 1));
+                w.WriteNumber("gc_gen2", GC.CollectionCount(2));
+                w.WriteNumber("gc_gen0", GC.CollectionCount(0));
                 w.WriteEndObject();
             }
             jsonOut.WriteLine(Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));

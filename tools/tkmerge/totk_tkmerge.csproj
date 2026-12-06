@@ -8,6 +8,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>true</InvariantGlobalization>
     <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- NativeAOT on Windows defaults to the Windows thread pool, which ignores ThreadPool.SetMaxThreads and grew past
+         400 threads during a ZGW merge (17 GB peak). The .NET pool keeps the cap Program.RunMergeAsync sets. -->
+    <UseWindowsThreadPool>false</UseWindowsThreadPool>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <TkSharpDir Condition="'$(TkSharpDir)' == ''">..\..\refs\TkSharp</TkSharpDir>
   </PropertyGroup>
