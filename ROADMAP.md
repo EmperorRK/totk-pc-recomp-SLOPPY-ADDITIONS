@@ -9,10 +9,11 @@ everything in the fork does. What has already shipped is in the [changelog](CHAN
 
 ## Next release (1.4)
 
-The 1.4 release ships once shield surfing and Descend pass their in-game checks.
+The 1.4 release ships once infinite amiibo uses, shield surfing and Descend pass their in-game checks.
 
 | Feature | What it does | Status |
 |---|---|---|
+| **Infinite amiibo uses** | Scan an amiibo again the same day: a Quality-of-life switch that takes over the "Inf. Amiibo Usage" cheat, with its state shown on the Amiibo tab. | Planned |
 | **Shield surfing without wear or friction** | Surf on a shield without it wearing down, and with less drag. | In progress |
 | **Descend** | The reverse of Ascend: aim down, travel down through the ground, preview the exit, and drop out or go back. Modelled on the Ultimate Ascend mod. | In progress |
 
