@@ -32,7 +32,12 @@ The rows go on the Quality-of-life tab; a separate World tab comes once there ar
 | **Free Autobuild** | Autobuild without spending zonaite. | Later |
 | **Zonai device limit** | Raise the number of Zonai devices out at once, if the real limit can be found. | Later |
 | **Weather control** | Choose the weather. | Later: after time control |
-| **Better inventory** | Rotate and zoom Link in the inventory screen. | Later |
+| **Durability numbers on 1.4.3** | The hovered weapon's, bow's or shield's remaining uses on the quick select, on game 1.4.3 too (1.2.1 has them since 1.3.3). | Planned |
+| **Better inventory** | In the inventory screen: turn Link with the right stick, zoom to the head, torso or legs for an armour piece, preview armour on Link before equipping it, and cycle camera poses. Rotation and zoom come first; preview and poses after them. Our own code, so it works beside ZGW. | Later |
+| **Ascend upgrades** | The other half of the Ultimate Ascend mod: a larger Ascend search range and ascending through the Depths ceiling. | Later: after Descend |
+| **More rooms in a house** | Raise the dream-home room limit above 15. | Later: needs a save test |
+| **Custom map pins** | More map pins, with a colour per label. | Later: needs the same save test |
+| **Spawning actors** | Spawn a chosen actor near Link. | Later |
 
 ## Tools for players and testers
 
@@ -42,6 +47,10 @@ The rows go on the Quality-of-life tab; a separate World tab comes once there ar
 | **Benchmark suite** | Fixed scenes that report their frame times as a file, so cards and settings can be compared. | Planned |
 | **Camera smoothing** | A smoother mode for the game's own camera, if the existing one isn't enough. | Planned |
 | **High frame rate notes** | Document the frame rate the game's physics can take (240 fps is measured). | Planned |
+| **Cinematic sequencer** | Keyframes that hold the free camera, the time of day and the weather, played back as one shot, saved and loaded as files, with a jump to a keyframe's spot. | Later: after time and weather control |
+| **Menu search** | A search box over all settings, so a row can be found without knowing its tab. | Planned |
+| **Clearer menu rows** | Switches that look like switches, a mark on changed values instead of on defaults, sliders for number ranges and lists for long choices. | Planned |
+| **VRR check** | Prove that variable refresh engages in borderless fullscreen, and add an explicit setting for it if it does not. | Planned |
 
 ## Graphics
 
@@ -66,14 +75,27 @@ Implementing working hardware ray tracing is in the plans. The experimental trac
 2. **Finish the started work:** the motion vectors and the denoiser that the merge stopped half-way.
 3. **Decide what comes next** once 1 and 2 are done.
 
+## Fixes waiting
+
+| Problem | What happens | Status |
+|---|---|---|
+| **Disabled mods' cheats** | A cheat of a mod that is switched off can still turn on from `totk.ini`. | Planned |
+| **Amiibo removal** | The amiibo emulation never tells the game the figure was lifted off the reader, so the game reads it again and again until auto-remove takes it off. | Planned |
+| **8x MSAA stipple** | 8x MSAA with supersampled shading leaves a dot pattern on hair and cut-out edges. | Planned |
+| **Picture checks** | Blocky character shadows, speckles in the global illumination, dark shapes in the daytime sky, and SSR/SSGI never checked on water and metal in daylight. | Planned |
+
+## Releases
+
+| Item | What it does | Status |
+|---|---|---|
+| **Signed setup** | Code-sign `TotK-Setup.exe` (an open-source certificate), so antivirus programs and Windows SmartScreen warn less. | Later |
+| **Upstream code-generator speed-ups** | Take the upstream project's change to the generated game code: it addresses the CPU state more compactly (hot code 3.5-7% smaller) and turns TBL/TBX vector lookups into one x86 instruction. Needs a full regeneration and the differential tests, so it comes as its own sync, together with grass reach on 1.4.3. | Planned |
+
 ## Not planned
 
 | Idea | Why not |
 |---|---|
-| Custom map pins | Withdrawn. |
-| More rooms in a house | The mod that does it is a compiled Switch code mod, not a patch the port can take over; on hold. |
 | A larger game memory pool (above 2 GiB) | Blocked for now. |
-| Spawning any actor | No safe way to do it yet; parked. |
 | PlayStation button prompts on an Xbox layout | Not a bug in this fork: its Xbox layout already shows the right symbols. |
 | SSAO, and moistman7's RTAO/RTGI | The fork's own XeGTAO, RTAO and GI cover them. |
 
