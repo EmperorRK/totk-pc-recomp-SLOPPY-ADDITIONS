@@ -1,4 +1,5 @@
 """Unit tests for installer/merge.py (discovery, FNV-1a stamp key, calibration) and guilogic.Model live ETA."""
+import os
 import sys
 import tempfile
 import unittest
@@ -26,6 +27,17 @@ class MergeDiscoveryTest(unittest.TestCase):
             found = merge.discover_tkcl_mods(dest)
             self.assertEqual([m.name for m in found], ['c.tkcl', 'b.tkcl'])
             self.assertEqual([m.size for m in found], [7, 5])
+
+    @unittest.skipIf(os.name == 'nt', 'a Windows file name cannot hold "|"')
+    def test_pipe_in_name_is_skipped(self):
+        # runtime/mods.c marks a .tkcl whose name holds '|' as MOD_BAD_NAME and leaves it out of the merge key.
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td)
+            (dest / 'mods').mkdir()
+            (dest / 'mods' / 'bad|name.tkcl').write_bytes(b'123')
+            (dest / 'mods' / 'good.tkcl').write_bytes(b'1234')
+            found = merge.discover_tkcl_mods(dest)
+            self.assertEqual([m.name for m in found], ['good.tkcl'])
 
     def test_mods_key_matches_c_fnv(self):
         inputs = [merge.TkclInput('ZGW-1.0.8.tkcl', Path('ZGW-1.0.8.tkcl'), 2680077376, 0)]

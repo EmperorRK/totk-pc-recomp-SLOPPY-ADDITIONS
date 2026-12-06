@@ -565,6 +565,10 @@ static void resolve_merged_archives(void) {
 
     char base[2048], want[9], got[9], mromfs[2048];
     snprintf(want, sizeof want, "%08X", h);
+    // mods_merge = off: the setup is told not to merge, the game must not use a cache left by an earlier run, and a
+    // missing merge is nothing a rebuild can fix, so the archives are left waiting without counting as pending.
+    int merge_off = !strcmp(cfg_get("TOTK_MODS_MERGE"), "off");
+    if (merge_off) return;
     int valid = exe_folder(base, sizeof base) && read_merge_stamp_key(base, got) && !strcmp(want, got) &&
                 snprintf(mromfs, sizeof mromfs, "%s/build-cache/mods-merged/romfs", base) < (int)sizeof mromfs &&
                 plat_dir_exists(mromfs);
@@ -610,7 +614,7 @@ void mods_peek_romfs(void (*cb)(const char *name, const char *romfs, void *ctx),
         plat_fs_list(folder, peek_cb, &pk);
     }
     char base[2048], mromfs[2048], got[9];
-    if (exe_folder(base, sizeof base) && read_merge_stamp_key(base, got) &&
+    if (strcmp(cfg_get("TOTK_MODS_MERGE"), "off") && exe_folder(base, sizeof base) && read_merge_stamp_key(base, got) &&
         snprintf(mromfs, sizeof mromfs, "%s/build-cache/mods-merged/romfs", base) < (int)sizeof mromfs &&
         plat_dir_exists(mromfs)) {
         cb("mods-merged", mromfs, ctx);
