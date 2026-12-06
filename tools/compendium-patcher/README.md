@@ -16,6 +16,10 @@ repository.
 between Sky, Surface and Depths as the player changes layer. Older portable exes don't have those map features; this
 tool packs the current app into one.
 
+**Works with:** the ZGW 1.0.7 and 1.0.8 portables. Both ship the same Electron 44.11.5 runtime; 1.0.8 changes only
+the version labels and a cache tag, with no new app content, so either one makes the same companion app. The
+current companion app's home page lists app and mod versions 1.0.7 / 1.0.8.
+
 ## What it does
 
 1. Unpacks the old portable exe (NSIS → `app-64.7z`).
@@ -41,7 +45,7 @@ The result is a complete new portable exe, not a delta patch. The app payload co
 
 ```powershell
 .\Compendium-Patcher.ps1 `
-  -OldExe "C:\path\Zelda-Gone-Wild-1.0.7-portable-x64.exe" `
+  -OldExe "C:\path\Zelda-Gone-Wild-1.0.8-portable-x64.exe" `
   -AppAsar "C:\path\zgw-complete-map\dist-out\win-unpacked\resources\app.asar" `
   -BuildTools "C:\path\zgw-complete-map\build-tools" `
   -OutDir ".\out"
@@ -54,14 +58,14 @@ Compendium-Patcher.cmd -OldExe "C:\path\old.exe" -AppAsar "C:\path\app.asar" -Bu
 ```
 
 The output keeps the old exe's base name and appends the suffix, so a
-`Zelda-Gone-Wild-1.0.7-portable-x64.exe` input becomes
-`Zelda-Gone-Wild-1.0.7-plus-map-features-portable-x64.exe`. It defaults to `out\` next to this script.
+`Zelda-Gone-Wild-1.0.8-portable-x64.exe` input becomes
+`Zelda-Gone-Wild-1.0.8-plus-map-features-portable-x64.exe`. It defaults to `out\` next to this script.
 
 ## Options
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-OldExe` | required | Older ZGW portable exe |
+| `-OldExe` | required | ZGW portable exe, 1.0.7 or 1.0.8 |
 | `-AppAsar` | required | Current companion `app.asar` |
 | `-OutDir` | `out\` | Where the finished portable exe goes |
 | `-WorkDir` | `%TEMP%\zgw-compendium-patcher` | Scratch location |
@@ -76,8 +80,8 @@ The output keeps the old exe's base name and appends the suffix, so a
 ## Notes
 
 - The old exe must be an electron-builder portable build that contains `app-64.7z`.
-- Use an `app.asar` built for the same Electron line as the old runtime. The 1.0.7 and 1.0.11
-  portables both use Electron 44.11.5.
+- Use an `app.asar` built for the same Electron line as the old runtime. The 1.0.7 and 1.0.8 ZGW
+  portables and the 1.0.11 companion app all use Electron 44.11.5.
 - If the runtime is older than the app, the patcher warns only when the packed `app.asar`
   differs; check the app after changing Electron versions.
 - No game data is read or written by this tool. The finished exe contains the companion app

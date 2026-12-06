@@ -9,7 +9,8 @@
   The result is a complete new portable build, not a delta patch.
 
 .PARAMETER OldExe
-  The older ZGW portable exe, e.g. Zelda-Gone-Wild-1.0.7-portable-x64.exe.
+  The ZGW portable exe, 1.0.7 or 1.0.8, e.g. Zelda-Gone-Wild-1.0.8-portable-x64.exe.
+  Both ship Electron 44.11.5 and give the same result.
 
 .PARAMETER AppAsar
   The current companion app's app.asar, e.g.
@@ -46,7 +47,7 @@
 
 .EXAMPLE
   .\Compendium-Patcher.ps1 `
-    -OldExe "C:\Users\Ryan\Downloads\Zelda-Gone-Wild-1.0.7-portable-x64.exe" `
+    -OldExe "C:\Users\Ryan\Downloads\Zelda-Gone-Wild-1.0.8-portable-x64.exe" `
     -AppAsar "C:\Users\Ryan\.gemini\antigravity\scratch\zgw-complete-map\dist-out\win-unpacked\resources\app.asar" `
     -BuildTools "C:\Users\Ryan\.gemini\antigravity\scratch\zgw-complete-map\build-tools"
 #>
