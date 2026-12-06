@@ -53,7 +53,7 @@ speed up, `Esc` or `F1` closes.
 | System | [Controls](settings-menu/controls.md) · [Sound](settings-menu/sound.md) · [General](settings-menu/general.md) · [Advanced](settings-menu/advanced.md) |
 | Extras | [Amiibo](settings-menu/amiibo.md) · [Mods](settings-menu/mods.md) · [Cheats](settings-menu/cheats.md) · [Quality of life](settings-menu/quality-of-life.md) |
 
-14 tabs, 194 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
+14 tabs, 195 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
 Each tab has a page of its own, with its rows in menu order and the first sentence of each key's comment in

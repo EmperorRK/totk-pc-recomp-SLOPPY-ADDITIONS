@@ -249,6 +249,10 @@
 
 # Live player position (x, y, z) in the top left corner, refreshed five times a second; made for live view support in the updated ZGW companion app map editions. Off by default.
 # coords = off
+# Writes the live player position (x, y, z) five times a second to live-position.json in the port's local app data
+# folder (%LOCALAPPDATA%\TotK Recomp on Windows), for the updated ZGW companion app map editions' Live tab; nothing is
+# drawn on screen. Use with coords = off for a clean picture. Off by default.
+# coords_feed = 0
 
 # Global texture LOD bias added to every sampler: -1 sharpens .. 1 blurs; 0 is the game's own.
 # lod_bias = 0

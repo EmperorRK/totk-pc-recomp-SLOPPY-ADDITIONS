@@ -8,12 +8,12 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Volume | [`volume`](../../totk.ini.example#L562) | slider | 100 | Volume in percent (0 to 100), on top of the game's own. |
-| Music volume | [`volume_music`](../../totk.ini.example#L566) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
-| SFX volume | [`volume_sfx`](../../totk.ini.example#L567) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
-| Voice volume | [`volume_voice`](../../totk.ini.example#L568) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
-| Speakers | [`audio_channels`](../../totk.ini.example#L571) | choice | stereo | Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). |
-| Audio Device | [`audio_device`](../../totk.ini.example#L575) | choice | default | Output device: its name as the Sound tab of the menu lists it (SDL's name, e.g. Speakers (Realtek(R) Audio)), or empty / default for the system default device, which follows the Windows default. |
+| Volume | [`volume`](../../totk.ini.example#L566) | slider | 100 | Volume in percent (0 to 100), on top of the game's own. |
+| Music volume | [`volume_music`](../../totk.ini.example#L570) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| SFX volume | [`volume_sfx`](../../totk.ini.example#L571) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| Voice volume | [`volume_voice`](../../totk.ini.example#L572) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| Speakers | [`audio_channels`](../../totk.ini.example#L575) | choice | stereo | Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). |
+| Audio Device | [`audio_device`](../../totk.ini.example#L579) | choice | default | Output device: its name as the Sound tab of the menu lists it (SDL's name, e.g. Speakers (Realtek(R) Audio)), or empty / default for the system default device, which follows the Windows default. |
 
 ---
 
