@@ -54,6 +54,7 @@ static NativeCheat g_cheats[] = {
     {"no fall damage", "TOTK_CHEAT_FALL_DAMAGE", "native_fall_damage", "main+0x9E442C", NULL,
      "ignore fall damage*"},
     {"stealth", "TOTK_CHEAT_STEALTH", "native_stealth", "main+0x695E28 and 0x699360", NULL, "stealth mode"},
+    {"unlimited amiibo", "TOTK_CHEAT_AMIIBO", "native_amiibo", "main+0x194C8EC", "main+0x1F87E4C", "inf. amiibo usage"},
 };
 enum { NCHEATS = (int)(sizeof g_cheats / sizeof *g_cheats) };
 static unsigned seen;   // cfg_version of the last frame this table was read

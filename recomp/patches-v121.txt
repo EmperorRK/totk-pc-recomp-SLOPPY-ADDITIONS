@@ -1308,6 +1308,13 @@ site native_fall_damage main 9e442c 35ffed88 17ffff6c   # cbnz -> b: always take
 set native_stealth TOTK_CHEAT_STEALTH 0
 site native_stealth main 695e28 4ea81d00 1e2703e0   # the noise factor -> 0.0
 site native_stealth main 699360 1e200d00 1e2703e0   # the same, its other place
+# Unlimited amiibo (M14, cheat 43 of the 1.2.1 cheat file). The scan handler (main+0x194C8BC) asks two questions: the
+# cooldown timer (main+0x194D3A4, the clock at +0xa58) and then the game-data flag of an amiibo already used today
+# (main+0x194D474). Only when the timer allows it and the flag says no does it reach state 2 at main+0x194C93C, the scan
+# that drops items; otherwise it stores state 3 and shows the message. The tbz on the flag's answer becomes a plain
+# branch to state 2, as the cheat does, so the flag never refuses; the timer still applies.
+set native_amiibo TOTK_CHEAT_AMIIBO 0
+site native_amiibo main 194c8ec 36000280 14000014   # tbz w0, #0, 0x194c93c -> b 0x194c93c: always the scan
 set native_damage_2 TOTK_CHEAT_DAMAGE_2 0
 site native_damage_2 main 9fa138 1e2e1008 1e201008   # the damage scale -> 2.0
 site native_damage_2 main 9fa174 bd400000 1e201000   # the same, its other branch

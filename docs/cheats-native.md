@@ -282,6 +282,20 @@ the hidden `TOTK_CHEAT_<EFFECT>_<VALUE>` keys exist only for the generated code.
 | `cheat_fall_damage` | `native_fall_damage` | main+0x9E442C, `35ffed88` → `17ffff6c` (`cbnz` → `b`: always skip the damage) |
 | `cheat_stealth` | `native_stealth` | main+0x695E28 and 0x699360, the noise factor → `1e2703e0` (0.0) |
 
+## Unlimited amiibo (M14)
+
+`cheat_amiibo` (set `native_amiibo`, also a row on the Amiibo tab) is cheat 43 of the 1.2.1 file, "Inf. Amiibo Usage";
+while it is live the mod's row is hidden as for the others. The scan handler asks the cooldown timer first and then the
+game-data flag of an amiibo already used today; only the flag's refusal is removed, on both versions:
+
+| version | handler | site | original → replacement |
+|---|---|---|---|
+| 1.2.1 | main+0x194C8BC | main+0x194C8EC | `36000280` (`tbz w0, #0, 0x194c93c`) → `14000014` (`b 0x194c93c`, state 2: the scan) |
+| 1.4.3 | main+0x1F87DD0 | main+0x1F87E4C | `3707fe00` (`tbnz w0, #0, 0x1f87e0c`) → `d503201f` (`nop`: fall through to state 3, the scan) |
+
+The 1.4.3 cheat file patches main+0x1F87E08 instead, the branch on the timer's answer, which skips the timer as well;
+the port keeps the timer so both versions behave as the 1.2.1 cheat does.
+
 The 1.4.3 build has no M5 sets yet, so those rows are greyed out there and the switches stay off. All 13 sets are
 verified by `recomp/patches.py` at lift time (the original word must match) and carry the runtime's `where` line.
 

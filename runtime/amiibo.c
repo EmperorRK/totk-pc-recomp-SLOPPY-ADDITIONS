@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "amiibo.h"
+#include "cfg.h"
 #include "host.h"
 #include "platform/platform.h"
 
@@ -264,7 +265,22 @@ void amiibo_remove_tag(void) {
     plat_mutex_unlock(&g_amiibo_lock);
 }
 
+// TOTK_TEST_AMIIBO=<dump file> (test runs): while the game searches for a tag and none is on the reader, this file is
+// tapped, as a player picking it on the Amiibo tab would. Auto-remove takes it off again after its delay, so every scan
+// the game starts gets the same amiibo, which is what a test of the daily limit needs. Read with cfg_get, as
+// TOTK_TEST_PAD is: a test variable has no row in the settings table. A file that does not load is tried once.
+static void test_amiibo_tap(void) {
+    static bool failed;
+    const char *path = cfg_get("TOTK_TEST_AMIIBO");
+    if (failed || !path || !*path) return;
+    plat_mutex_lock(&g_amiibo_lock);
+    bool want = g_detecting && !g_tag_present;
+    plat_mutex_unlock(&g_amiibo_lock);
+    if (want && !amiibo_scan_and_tap(path)) failed = true;
+}
+
 void amiibo_tick(void) {
+    test_amiibo_tap();
     plat_mutex_lock(&g_amiibo_lock);
     if (g_timer_active && g_tag_present) {
         uint64_t now = plat_now_ns();
