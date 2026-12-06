@@ -74,6 +74,10 @@ void opt_text_str(const char *text, bool warn = false);
 // the "default" mark from the fallback's default, and a step onto the fallback's value unsets key again.
 bool opt_slider(const char *key, UiTextId label, float lo, float hi, UiTextId desc, float step = 1,
                 const char *fmt = "%g", const char *note = nullptr, const char *fallback = nullptr);
+// The same slider with its top end named instead of numbered: at hi the key stores word (e.g. "display") and the row
+// shows word_text (e.g. "Monitor rate (240 Hz)"); below it cur is the value shown (negative reads the key).
+bool opt_slider_word(const char *key, UiTextId label, float lo, float hi, float cur, UiTextId desc, float step = 1,
+                     const char *fmt = "%g", const char *word = "display", const char *word_text = nullptr);
 
 // Binding rows (remapping on the Controls tab): a label and three cells, each selectable on its own (left / right move between them).
 // opt_bind_header: the column titles above them. opt_bind_row: key is the setting's name without TOTK_ (BIND_A; the
