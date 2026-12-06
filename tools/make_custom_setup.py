@@ -164,6 +164,11 @@ def sync_sources(out):
     copy_tree(ROOT / 'installer', out / 'installer',
               lambda r: '__pycache__' in r or r.startswith('launcher/'))
     shutil.copy2(ROOT / 'totk.ini.example', out / 'totk.ini.example')
+    shutil.copy2(ROOT / 'THIRD_PARTY_NOTICES.md', out / 'THIRD_PARTY_NOTICES.md')
+    tkmerge_dir = ROOT / 'build' / 'tkmerge'
+    for name in ('totk_tkmerge.exe', 'totk_tkmerge.id'):
+        if (tkmerge_dir / name).is_file():
+            shutil.copy2(tkmerge_dir / name, out / 'bin' / name)
     ver = custom_version()
     (out / 'VERSION').write_text(ver + '\n', encoding='utf-8')
     print(f'VERSION: {ver}')

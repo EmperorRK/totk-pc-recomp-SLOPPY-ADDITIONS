@@ -51,6 +51,10 @@
 static ModInfo *mods;
 static int nmods;
 static char dir[2048];
+static char merged_romfs_path[2048];
+static int merged_owner_idx = -1;
+static int merged_pending_count;
+static uint32_t merged_pending_key;
 static char start_order[MAX_MODS][256];   // names in the scan's order and their switches, for mods_changed
 static int start_enabled[MAX_MODS], start_no_code[MAX_MODS];
 #define MAX_CONFLICTS 1024
@@ -170,6 +174,7 @@ static const char *problem_name(ModProblem p) {
                "uses the rest of it)";
     case MOD_EXEFS_OTHER: return "its ExeFS patches are for another game version";
     case MOD_BAD_NAME: return "its folder name holds '|', which the order list uses; rename the folder";
+    case MOD_MERGE_LATER: return "archive waits for a mod merge; the whole mod stays off until merged";
     default: return "ok";
     }
 }
@@ -288,7 +293,8 @@ static void plugin_file(ModInfo *m, const char *leaf) {
     char path[4300], rel[600];
     snprintf(path, sizeof path, "%s/%s", m->exefs, leaf);
     size_t root = strlen(dir) + 1 + strlen(m->name) + 1;   // m->exefs is <dir>/<mod>/<exefs place>
-    snprintf(rel, sizeof rel, "%s/%s/%s", m->name, strlen(m->exefs) > root ? m->exefs + root : "exefs", leaf);
+    const char *sub = (m->kind & MOD_ARCHIVE) ? "exefs" : (strlen(m->exefs) > root ? m->exefs + root : "exefs");
+    snprintf(rel, sizeof rel, "%s/%s/%s", m->name, sub, leaf);
     uint64_t n = 0;
     char *data = (char *)plat_file_read(path, &n);
     if (!data) {
@@ -418,13 +424,13 @@ static int exefs_check(ModInfo *m, const char *path) {
     return w.unsupported || at.unsupported;
 }
 
-// One mod folder of the scan.
+// One mod folder or .tkcl archive of the scan.
 static int scan_cb(const char *name, int kind, uint64_t size, void *ctx) {
-    (void)size;
     const char *disabled = ctx;
-    if (kind != PLAT_FS_DIR) return 1;
+    int is_tkcl = (kind == PLAT_FS_FILE && ends_with_ci(name, ".tkcl"));
+    if (kind != PLAT_FS_DIR && !is_tkcl) return 1;
     if (nmods == MAX_MODS) {
-        rt_log("mods: more than %d folders in %s; the rest are left out", MAX_MODS, dir);
+        rt_log("mods: more than %d entries in %s; the rest are left out", MAX_MODS, dir);
         return 0;
     }
     ModInfo *m = &mods[nmods];
@@ -434,6 +440,16 @@ static int scan_cb(const char *name, int kind, uint64_t size, void *ctx) {
     if (snprintf(m->name, sizeof m->name, "%s", name) >= (int)sizeof m->name ||
         snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path) {
         rt_log("mods: %s: name too long, left out", name);
+        return 1;
+    }
+    m->no_code = listed(cfg_get("TOTK_MODS_NO_CODE"), m->name);
+    m->without_code = m->no_code || cfg_bool("TOTK_MODS_WITHOUT_CODE");
+    m->enabled = !listed(disabled, m->name);
+    if (is_tkcl) {
+        m->kind = MOD_ARCHIVE;
+        m->archive_size = size;
+        m->problem = strchr(m->name, '|') ? MOD_BAD_NAME : MOD_MERGE_LATER;
+        nmods++;
         return 1;
     }
     find_root(path, "romfs", m->romfs, sizeof m->romfs);
@@ -448,8 +464,6 @@ static int scan_cb(const char *name, int kind, uint64_t size, void *ctx) {
     // its code (its switch, or mods_without_code = 1 for every mod), the code modules (m->code) and the ExeFS patch
     // files the port cannot apply are left out and the rest of the mod is used, when it has a rest. Each plugin of a
     // mod is built or refused on its own (tools/exefs_plugins.py), so a built plugin is such a rest too.
-    m->no_code = listed(cfg_get("TOTK_MODS_NO_CODE"), m->name);
-    m->without_code = m->no_code || cfg_bool("TOTK_MODS_WITHOUT_CODE");
     int usable = m->nsets || m->ndata || m->kind & (MOD_ROMFS | MOD_CHEATS);
     int code_off = m->code[0] && (!m->without_code || !(m->kind & (MOD_ROMFS | MOD_EXEFS | MOD_CHEATS) || m->nplugins));
     m->problem = strchr(m->name, '|')                             ? MOD_BAD_NAME
@@ -459,7 +473,6 @@ static int scan_cb(const char *name, int kind, uint64_t size, void *ctx) {
                : usable                                           ? MOD_OK
                : m->kind & MOD_EXEFS                              ? MOD_EXEFS_OTHER
                                                                   : MOD_EMPTY;
-    m->enabled = !listed(disabled, m->name);
     nmods++;
     return 1;
 }
@@ -495,11 +508,113 @@ static int peek_cb(const char *name, int kind, uint64_t size, void *ctx) {
     return 1;
 }
 
+// The folder holding totk.exe (no trailing slash), into out. 0 when unknown.
+static int exe_folder(char *out, size_t cap) {
+    if (!plat_exe_path(out, cap)) return 0;
+    char *cut = strrchr(out, '/'), *back = strrchr(out, '\\');
+    if (back > cut) cut = back;
+    if (!cut) return 0;
+    *cut = 0;
+    return 1;
+}
+
+// Read mods_key=<8 hex> from <base>/build-cache/mods-merged/merge.stamp into out (9 bytes). 1 when found.
+static int read_merge_stamp_key(const char *base, char out[9]) {
+    char p[2100];
+    if (snprintf(p, sizeof p, "%s/build-cache/mods-merged/merge.stamp", base) >= (int)sizeof p) return 0;
+    uint64_t n = 0;
+    char *txt = (char *)plat_file_read(p, &n);
+    if (!txt) return 0;
+    int ok = 0;
+    for (const char *line = txt; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        if (len >= 17 && !memcmp(line, "mods_key=", 9)) {
+            memcpy(out, line + 9, 8);
+            out[8] = 0;
+            ok = 1;
+            break;
+        }
+        line = end ? end + 1 : line + len;
+    }
+    free(txt);
+    return ok;
+}
+
+// Resolve all MOD_ARCHIVE (.tkcl) entries in TOTK_MODS_ORDER against build-cache/mods-merged/merge.stamp.
+static void resolve_merged_archives(void) {
+    merged_romfs_path[0] = 0;
+    merged_owner_idx = -1;
+    merged_pending_count = 0;
+    merged_pending_key = 0;
+
+    uint32_t h = 0x811C9DC5u;
+    int enabled_archives = 0;
+    for (int i = 0; i < nmods; i++) {
+        ModInfo *m = &mods[i];
+        if (!(m->kind & MOD_ARCHIVE) || !m->enabled || m->problem == MOD_BAD_NAME) continue;
+        enabled_archives++;
+        char sizebuf[32];
+        int sn = snprintf(sizebuf, sizeof sizebuf, "%llu", (unsigned long long)m->archive_size);
+        for (const char *p = m->name; *p; p++) h = (h ^ (uint8_t)*p) * 0x01000193u;
+        h = (h ^ 0u) * 0x01000193u;
+        for (int j = 0; j < sn; j++) h = (h ^ (uint8_t)sizebuf[j]) * 0x01000193u;
+        h = (h ^ 0u) * 0x01000193u;
+    }
+    if (!enabled_archives) return;
+
+    char base[2048], want[9], got[9], mromfs[2048];
+    snprintf(want, sizeof want, "%08X", h);
+    int valid = exe_folder(base, sizeof base) && read_merge_stamp_key(base, got) && !strcmp(want, got) &&
+                snprintf(mromfs, sizeof mromfs, "%s/build-cache/mods-merged/romfs", base) < (int)sizeof mromfs &&
+                plat_dir_exists(mromfs);
+    if (!valid) {
+        merged_pending_count = enabled_archives;
+        merged_pending_key = h;
+        return;
+    }
+
+    snprintf(merged_romfs_path, sizeof merged_romfs_path, "%s", mromfs);
+    for (int i = 0; i < nmods; i++) {
+        ModInfo *m = &mods[i];
+        if (!(m->kind & MOD_ARCHIVE) || !m->enabled || m->problem == MOD_BAD_NAME) continue;
+        m->kind |= MOD_ROMFS;
+        char ext_mod[2048], ext_exefs[2048], ext_cheats[2048];
+        int has_ext = snprintf(ext_mod, sizeof ext_mod, "%s/build-cache/mods-merged/extracted/%s", base, m->name) <
+                          (int)sizeof ext_mod && plat_dir_exists(ext_mod);
+        if (has_ext) {
+            if (snprintf(ext_exefs, sizeof ext_exefs, "%s/exefs", ext_mod) < (int)sizeof ext_exefs &&
+                plat_dir_exists(ext_exefs))
+                snprintf(m->exefs, sizeof m->exefs, "%s", ext_exefs);
+            if (snprintf(ext_cheats, sizeof ext_cheats, "%s/cheats", ext_mod) < (int)sizeof ext_cheats &&
+                plat_dir_exists(ext_cheats))
+                snprintf(m->cheats, sizeof m->cheats, "%s", ext_cheats);
+        }
+        if (m->exefs[0]) plat_fs_list(m->exefs, exefs_cb, m);
+        if (m->cheats[0]) plat_fs_list(m->cheats, cheats_cb, &m->kind);
+        int unsupported = has_ext ? exefs_check(m, ext_mod) : 0;
+        int usable = m->nsets || m->ndata || (m->kind & (MOD_ROMFS | MOD_CHEATS));
+        int code_off = m->code[0] && (!m->without_code || !(m->kind & (MOD_ROMFS | MOD_EXEFS | MOD_CHEATS) || m->nplugins));
+        m->problem = code_off                                         ? MOD_PLUGIN
+                   : unsupported && (!m->without_code || !usable)     ? MOD_EXEFS_UNSUPPORTED
+                   : m->pending                                       ? MOD_EXEFS_LATER
+                   : MOD_OK;
+        if (m->problem == MOD_OK && merged_owner_idx < 0) merged_owner_idx = i;
+    }
+}
+
 void mods_peek_romfs(void (*cb)(const char *name, const char *romfs, void *ctx), void *ctx) {
     char folder[2048];
-    if (!mods_folder(folder, sizeof folder) || !plat_dir_exists(folder)) return;
-    Peek pk = {folder, cfg_get("TOTK_MODS_DISABLED"), cb, ctx};
-    plat_fs_list(folder, peek_cb, &pk);
+    if (mods_folder(folder, sizeof folder) && plat_dir_exists(folder)) {
+        Peek pk = {folder, cfg_get("TOTK_MODS_DISABLED"), cb, ctx};
+        plat_fs_list(folder, peek_cb, &pk);
+    }
+    char base[2048], mromfs[2048], got[9];
+    if (exe_folder(base, sizeof base) && read_merge_stamp_key(base, got) &&
+        snprintf(mromfs, sizeof mromfs, "%s/build-cache/mods-merged/romfs", base) < (int)sizeof mromfs &&
+        plat_dir_exists(mromfs)) {
+        cb("mods-merged", mromfs, ctx);
+    }
 }
 
 static int scanned;
@@ -518,6 +633,7 @@ void mods_scan(void) {
     order_list = cfg_get("TOTK_MODS_ORDER");
     qsort(mods, nmods, sizeof *mods, by_order);
     order_list = NULL;
+    resolve_merged_archives();
     for (int i = 0; i < nmods; i++) {
         snprintf(start_order[i], sizeof start_order[i], "%s", mods[i].name);
         start_enabled[i] = mods[i].enabled;
@@ -683,6 +799,10 @@ void mods_rescan(void) {
     mods = NULL;
     nmods = 0;
     nconflicts = 0;
+    merged_romfs_path[0] = 0;
+    merged_owner_idx = -1;
+    merged_pending_count = 0;
+    merged_pending_key = 0;
     scanned = 0;
 }
 
@@ -921,6 +1041,15 @@ int mods_exefs_pending(uint32_t *key) {
     }
     return n;
 }
+
+int mods_merge_pending(uint32_t *key) {
+    if (!merged_pending_count) return 0;
+    *key = (*key ^ merged_pending_key) * 0x01000193u;
+    return merged_pending_count;
+}
+
+const char *mods_merged_romfs(void) { return merged_romfs_path; }
+int mods_merged_owner_index(void) { return merged_owner_idx; }
 
 const char *mods_dir(void) { return dir; }
 int mods_count(void) { return nmods; }

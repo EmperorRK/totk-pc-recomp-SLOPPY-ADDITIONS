@@ -47,7 +47,7 @@ if os.name == 'nt':
 else:
     winreg = None
 
-from . import ini, screens
+from . import ini, merge, screens
 from . import layout as layouts
 from .layout import EXE, SUPPORTED, version_tag
 from .runner import InstallError, Step
@@ -1246,6 +1246,139 @@ class Extract(Step):
             watch.stop()
 
 
+# ---- 3b. merge_mods (native .tkcl merger via totk_tkmerge)
+
+
+class MergeMods(Step):
+    id = 'merge_mods'
+
+    def key(self, ctx):
+        inputs = merge.discover_tkcl_mods(ctx.dest)
+        if not inputs:
+            return 'none'
+        return fingerprint('merge-mods-1', ctx.keys['extract'], merge.tkmerge_id(ctx.layout.tkmerge),
+                           merge.mods_key(inputs))
+
+    def current(self, ctx, record):
+        inputs = merge.discover_tkcl_mods(ctx.dest)
+        return merge.merge_is_current(ctx.dest, inputs, merge.tkmerge_id(ctx.layout.tkmerge))
+
+    def run(self, ctx):
+        rep, dest = ctx.reporter, ctx.dest
+        inputs = merge.discover_tkcl_mods(dest)
+        target = merge.merged_root(dest)
+        if not inputs:
+            if target.exists():
+                retrying(lambda: remove(target), rep, f'remove {target}')
+            return {'merged': 0}
+
+        helper = ctx.layout.tkmerge
+        if not helper or not helper.is_file():
+            raise InstallError('merge.helper_missing', path=str(helper or 'totk_tkmerge'))
+
+        rep.progress('merge_mods', 'inspect', force=True)
+        try:
+            preview = merge.inspect_and_estimate(helper, dest)
+        except Exception as e:
+            raise InstallError('merge.inspect_failed', detail=str(e)) from None
+
+        if preview and not preview.space_ok:
+            raise InstallError('check.disk_space', path=str(dest),
+                               need_gb=f'{preview.need_bytes / 1e9:.1f}',
+                               free_gb=f'{preview.free_bytes / 1e9:.1f}')
+
+        est_mid = ((preview.est_merge_low_s + preview.est_merge_high_s) / 2.0) if preview else None
+        cache_dir = dest / 'build-cache'
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        staging = cache_dir / merge.STAGING_DIR
+        old = cache_dir / merge.OLD_DIR
+        if staging.exists():
+            retrying(lambda: remove(staging), rep, f'remove {staging}')
+        if old.exists():
+            retrying(lambda: remove(old), rep, f'remove {old}')
+
+        cmd = [str(helper), 'merge', '--romfs', str(dest), '--out', str(staging), '--json-progress']
+        for m in inputs:
+            cmd += ['--mod', f'{m.name}={m.path}']
+        rep.log(f'merge_mods: running {" ".join(cmd)}')
+
+        kw = ({'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True})
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
+                                errors='replace', **kw)
+        result_payload = None
+        stderr_lines = []
+
+        def read_stderr():
+            assert proc.stderr is not None
+            for ln in proc.stderr:
+                stderr_lines.append(ln.rstrip())
+
+        err_t = threading.Thread(target=read_stderr, daemon=True)
+        err_t.start()
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                line = line.strip()
+                if not line.startswith('{'):
+                    if line:
+                        rep.log(f'merge_mods: {line}')
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                et = ev.get('type')
+                if et == 'progress':
+                    rep.progress('merge_mods', ev.get('phase') or 'merge',
+                                 done=ev.get('done_items'), total=ev.get('total_items'), unit='files',
+                                 bytes_done=ev.get('done_bytes'), bytes_total=ev.get('total_bytes'), est_s=est_mid)
+                elif et == 'warning' and ev.get('code') == 'plugin_filtered':
+                    rep.warning('warn.merge_plugin_filtered', mod=ev.get('mod', ''), file=ev.get('file', ''),
+                                kind=ev.get('reason', ''))
+                elif et == 'done':
+                    result_payload = ev
+            code = proc.wait()
+        except KeyboardInterrupt:
+            kill_tree(proc)
+            err_t.join(timeout=2)
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+            raise
+        err_t.join(timeout=5)
+        if code != 0 or result_payload is None:
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+            detail = '\n'.join(stderr_lines[-8:]) or f'exit code {code}'
+            raise InstallError('merge.failed', code=code, detail=detail)
+
+        rep.progress('merge_mods', 'commit', force=True)
+        helper_id = merge.tkmerge_id(helper)
+        merge.write_stamp(staging, inputs, helper_id, result_payload)
+
+        if target.exists():
+            retrying(lambda: os.replace(target, old), rep, f'rotate {target}')
+        try:
+            retrying(lambda: os.replace(staging, target), rep, f'commit {target}')
+        except OSError:
+            if old.exists() and not target.exists():
+                try:
+                    os.replace(old, target)
+                except OSError:
+                    pass
+            raise
+        if old.exists():
+            retrying(lambda: remove(old), rep, f'cleanup {old}')
+
+        merge.update_calibration(dest, int(result_payload.get('written_bytes') or 0),
+                                 float(result_payload.get('merge_s') or 0.0))
+        return {
+            'mods_key': merge.mods_key(inputs),
+            'mods': [m.name for m in inputs],
+            'files': int(result_payload.get('written_files') or 0),
+            'bytes': int(result_payload.get('written_bytes') or 0),
+        }
+
+
 # ---- 4. lift
 
 EMITTED = re.compile(r'^emitted (\d+)/(\d+) chunks')
@@ -1256,15 +1389,29 @@ CHEAT_PLACES = ('cheats', 'atmosphere/contents/0100F2C0115B6000/cheats', 'conten
                 '0100F2C0115B6000/cheats')
 
 
+def _mod_roots(ctx):
+    """<dest>/mods plus <dest>/build-cache/mods-merged/extracted when a current merged cache exists."""
+    roots = [ctx.dest / 'mods']
+    if merge.stamp_path(ctx.dest).is_file() and merge.extracted_root(ctx.dest).is_dir():
+        roots.append(merge.extracted_root(ctx.dest))
+    return [r for r in roots if r.is_dir()]
+
+
+def _mod_rel_posix(f, mods):
+    """'<mod folder>/<path in mod>' whether f lives under mods/ or build-cache/mods-merged/extracted/."""
+    try:
+        return f.relative_to(mods).as_posix()
+    except ValueError:
+        ext = mods.parent / 'build-cache' / merge.MERGED_DIR / 'extracted'
+        return f.relative_to(ext).as_posix()
+
+
 def cheat_files(ctx):
     """The Atmosphere cheat files of the mods folder (<dest>/mods/<mod>/cheats/*.txt and the Atmosphere places, as
     tools/cheats.py finds them), for the lift key. All of them: the ones the build reads go by the build id of the
     installed main, and the keys are computed before Extract runs (runner plan), when a fresh install has no main and an
     update may still have another version's."""
-    mods = ctx.dest / 'mods'
-    if not mods.is_dir():
-        return []
-    return sorted(f for mod in mods.iterdir() if mod.is_dir() for where in CHEAT_PLACES
+    return sorted(f for root in _mod_roots(ctx) for mod in root.iterdir() if mod.is_dir() for where in CHEAT_PLACES
                   for f in ((mod / where).glob('*.txt') if (mod / where).is_dir() else ()))
 
 
@@ -1275,26 +1422,22 @@ EXEFS_PLACES = ('exefs', 'atmosphere/contents/0100F2C0115B6000/exefs', 'contents
 def exefs_files(ctx):
     """The ExeFS patch files of the mods folder (.ips and .pchtxt in each mod's exefs places and its
     atmosphere/exefs_patches/<name>/, as tools/exefs_patches.py finds them), for the lift key."""
-    mods = ctx.dest / 'mods'
-    if not mods.is_dir():
-        return []
     out = []
-    for mod in (m for m in mods.iterdir() if m.is_dir()):
-        folders = [mod / w for w in EXEFS_PLACES if (mod / w).is_dir()]
-        patches = mod / 'atmosphere' / 'exefs_patches'
-        folders += [d for d in patches.iterdir() if d.is_dir()] if patches.is_dir() else []
-        out += [f for d in folders for f in d.iterdir() if f.is_file() and f.suffix.lower() in ('.ips', '.pchtxt')]
+    for root in _mod_roots(ctx):
+        for mod in (m for m in root.iterdir() if m.is_dir()):
+            folders = [mod / w for w in EXEFS_PLACES if (mod / w).is_dir()]
+            patches = mod / 'atmosphere' / 'exefs_patches'
+            folders += [d for d in patches.iterdir() if d.is_dir()] if patches.is_dir() else []
+            out += [f for d in folders for f in d.iterdir() if f.is_file() and f.suffix.lower() in ('.ips', '.pchtxt')]
     return sorted(out)
 
 
 def plugin_files(ctx):
     """The exlaunch plugins of the mods folder (each mod's exefs/subsdk*, in the first ExeFS place, as
     tools/exefs_plugins.py finds them), by mod name, for the lift key and the plugin stage."""
-    mods = ctx.dest / 'mods'
-    if not mods.is_dir():
-        return []
+    dirs = sorted((m for root in _mod_roots(ctx) for m in root.iterdir() if m.is_dir()), key=lambda m: m.name)
     out = []
-    for mod in sorted((m for m in mods.iterdir() if m.is_dir()), key=lambda m: m.name):
+    for mod in dirs:
         exefs = next((mod / w for w in EXEFS_PLACES if (mod / w).is_dir()), None)
         if exefs:
             out += sorted((f for f in exefs.iterdir() if f.is_file() and f.name.lower().startswith('subsdk')),
@@ -1327,7 +1470,7 @@ def built_plugins(status, files, mods):
              if len(line.split('\t')) >= 3 and line.split('\t')[2] == 'plugin'}
 
     def key(f):
-        rel = f.relative_to(mods).as_posix()
+        rel = _mod_rel_posix(f, mods)
         h = 0x811C9DC5
         for b in rel.encode():
             h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
@@ -1362,11 +1505,15 @@ class Lift(Step):
         # A mod plugin is built by running its init on a totk.exe of this build (tools/exefs_plugins.py), so the
         # runtime is in the key too when there is one, and this file, which runs that stage: a plugin stage that failed
         # (warn.plugins_skipped, the game built without the plugins) runs again once a release changes it.
+        mods = ctx.dest / 'mods'
         files = cheat_files(ctx) + exefs_files(ctx) + plugin_files(ctx)
-        extra = [ctx.layout.tools / 'exefs_plugins.py', Path(__file__), runtime_key(ctx)] if plugin_files(ctx) else []
+        merge_key = ctx.keys.get('merge_mods', 'none')
+        has_merged_code = bool(plugin_files(ctx)) or merge_key != 'none'
+        extra = [ctx.layout.tools / 'exefs_plugins.py', Path(__file__), runtime_key(ctx)] if has_merged_code else []
+        merge_extra = [merge_key] if merge_key != 'none' else []
         return fingerprint('lift-5', ctx.keys['extract'], ctx.layout.recomp, ctx.layout.patches(game_version(ctx)),
-                           ctx.layout.tools / 'cheats.py', ctx.layout.tools / 'exefs_patches.py', *extra, *files,
-                           *(f.relative_to(ctx.dest / 'mods').as_posix() for f in files))
+                           ctx.layout.tools / 'cheats.py', ctx.layout.tools / 'exefs_patches.py', *extra, *merge_extra,
+                           *files, *(_mod_rel_posix(f, mods) for f in files))
 
     def current(self, ctx, record):
         gen = ctx.temp / 'gen'
@@ -2133,5 +2280,5 @@ def romfs_problem(romfs, expected):
 
 
 def all_steps():
-    return [Check(), Kit(), Fonts(), Extract(), Lift(), Compile(), Prepare(), PcPrompts(), Shapes(), Dlss(), Fsr(),
-            Cleanup()]
+    return [Check(), Kit(), Fonts(), Extract(), MergeMods(), Lift(), Compile(), Prepare(), PcPrompts(), Shapes(), Dlss(),
+            Fsr(), Cleanup()]

@@ -90,7 +90,7 @@ class Reporter:
     def step(self, step, state, **fields):
         return self.emit('step', step=step, state=state, **fields)
 
-    def progress(self, step, phase, done=None, total=None, unit=None, force=False):
+    def progress(self, step, phase, done=None, total=None, unit=None, force=False, **extra):
         """A progress event, at most one per PROGRESS_EVERY per phase unless it is the first or the last."""
         now = time.monotonic()
         key = (step, phase)
@@ -106,6 +106,9 @@ class Reporter:
             fields['total'] = total
         if unit:
             fields['unit'] = unit
+        for k, v in extra.items():
+            if v is not None:
+                fields[k] = v
         return self.emit('progress', **fields)
 
     def warning(self, id, **params):

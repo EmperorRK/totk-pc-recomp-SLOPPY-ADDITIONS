@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <TkSharpDir Condition="'$(TkSharpDir)' == ''">..\..\refs\TkSharp</TkSharpDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RdXmlFile Include="rd.xml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(TkSharpDir)\TkSharp.Core\TkSharp.Core.csproj" />
+    <ProjectReference Include="$(TkSharpDir)\TkSharp.Merging\TkSharp.Merging.csproj" />
+    <ProjectReference Include="$(TkSharpDir)\TkSharp.Data.Embedded\TkSharp.Data.Embedded.csproj" />
+    <ProjectReference Include="$(TkSharpDir)\TkSharp\TkSharp.csproj" />
+  </ItemGroup>
+
+</Project>

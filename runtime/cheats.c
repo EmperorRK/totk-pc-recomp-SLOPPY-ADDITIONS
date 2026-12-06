@@ -536,7 +536,7 @@ static void rebuild_if_needed(const char *dir) {
         key = (key ^ fnv(c->info.key, strlen(c->info.key))) * 0x01000193u;
         key = (key ^ c->content) * 0x01000193u;
     }
-    int patches = mods_exefs_pending(&key) + ldr_plugins_gone(&key);
+    int patches = mods_exefs_pending(&key) + mods_merge_pending(&key) + ldr_plugins_gone(&key);
     if (!need && !patches) return;
     char cmd_path[PLAT_PATH_MAX + 64], skip_path[PLAT_PATH_MAX + 64], skip[16] = "", want[16];
     snprintf(cmd_path, sizeof cmd_path, "%sbuild-cache" SEP "rebuild.txt", dir);
@@ -685,7 +685,7 @@ int cheats_rebuild_pending(void) {
     char path[PLAT_PATH_MAX + 64];
     snprintf(path, sizeof path, "%sbuild-cache" SEP "rebuild.txt", g_dir);
     uint32_t key = 0;
-    int need = mods_exefs_pending(&key) + ldr_plugins_gone(&key);
+    int need = mods_exefs_pending(&key) + mods_merge_pending(&key) + ldr_plugins_gone(&key);
     for (int i = 0; i < g_n && !need; i++) need = g_cheats[i].info.kind == CHEAT_REBUILD;
     return need && g_dir[0] && plat_file_exists(path);
 }
