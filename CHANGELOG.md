@@ -3,7 +3,36 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.3.1).
+(v1.3 to v1.3.4).
+
+## 1.3.4 — 2026-12-06
+
+Amiibo update: the two amiibo additions below, in code, on game 1.2.1 and 1.4.3. Both are off by default and live, on
+the Amiibo tab and on the Cheats tab. They need no mod cheat and no data mod, so they work beside ZGW.
+
+- **Unlimited amiibo:** scan the same amiibo again the same day; the game no longer answers "This amiibo can't be used
+  again today". The short wait between two scans stays. It replaces the "Inf. Amiibo Usage" mod cheat: while it is on,
+  that cheat's row is hidden and turned off.
+- **Amiibo rare drops:** a selector for what a scan's chest holds. *Normal* keeps the game's roll. *Guaranteed* gives
+  the rare drop every time (a paraglider fabric, armour or a weapon, depending on the amiibo). *Fabrics only* gives the
+  amiibo's paraglider fabric while you don't own it yet, and its next-best rare drop once you do.
+
+Also in this release:
+
+- **Quality-of-life tab layout:** the tab gets the rows column and description pane the other tabs have.
+- **Portuguese:** a Portuguese Windows gets the game's Brazilian Portuguese text, and the menu takes upstream's
+  Portuguese locale work.
+- **Alt-Tab fix:** the click that brings the window back no longer reaches the game after the cursor is captured again.
+- **Setup robustness:** an extraction copied from another system (other line endings or file times) is kept instead of extracted again, the extraction
+  key carries over for installs that record no version, and the kit step retries a blocked file swap.
+- **Contact shadow fixes:** the sun visibility survives a later G-buffer pass and is used only within the frame that
+  drew it, and frames without it are skipped.
+- **Version information:** `totk.exe` and `TotK-Setup.exe` carry Windows version information, and the README explains
+  antivirus warnings on these new unsigned files.
+- **Link coordinates:** the tooltip notes that the switch was made for live view in the updated ZGW companion app map
+  editions.
+
+The ray-tracing known issue is unchanged.
 
 ## 1.3.3.1 — 2026-12-06
 

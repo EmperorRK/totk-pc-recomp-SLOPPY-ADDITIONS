@@ -9,11 +9,12 @@ everything in the fork does. What has already shipped is in the [changelog](CHAN
 
 ## Next release (1.4)
 
-The 1.4 release ships once infinite amiibo uses, shield surfing and Descend pass their in-game checks.
+The 1.4 release ships once shield surfing and Descend pass their in-game checks. Infinite amiibo uses shipped early, in
+1.3.4, together with a rare-drop selector.
 
 | Feature | What it does | Status |
 |---|---|---|
-| **Infinite amiibo uses** | Scan an amiibo again the same day: a Quality-of-life switch that takes over the "Inf. Amiibo Usage" cheat, with its state shown on the Amiibo tab. | Planned |
+| **Infinite amiibo uses** | Scan an amiibo again the same day: a switch that takes over the "Inf. Amiibo Usage" cheat, on the Amiibo and Cheats tabs, with a rare-drop selector beside it. | Done: shipped in 1.3.4 |
 | **Shield surfing without wear or friction** | Surf on a shield without it wearing down, and with less drag. | In progress |
 | **Descend** | The reverse of Ascend: aim down, travel down through the ground, preview the exit, and drop out or go back. Modelled on the Ultimate Ascend mod. | In progress |
 
@@ -31,6 +32,7 @@ The rows go on the Quality-of-life tab; a separate World tab comes once there ar
 | **Free Autobuild** | Autobuild without spending zonaite. | Later |
 | **Zonai device limit** | Raise the number of Zonai devices out at once, if the real limit can be found. | Later |
 | **Weather control** | Choose the weather. | Later: after time control |
+| **Better inventory** | Rotate and zoom Link in the inventory screen. | Later |
 
 ## Tools for players and testers
 
