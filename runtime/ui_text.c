@@ -361,7 +361,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                         "leaves the strip as it is.",
 
     [UI_MENU_COORDS] = "Link coordinates",
-    [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second. Off hides it.",
+    [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second; made for live view support in the updated ZGW companion app map editions. Off hides it.",
 
     [UI_MENU_LOD_BIAS] = "Texture LOD bias",
     [UI_MENU_LOD_BIAS_DESC] = "Mip bias added on top of the game's own for every texture sampler: negative values pick a sharper (higher-detail) mip, so ground, walls and distant surfaces stay crisp but can shimmer; positive values soften them. Clamped to the GPU's maximum bias. 0 leaves the game's own bias.",
