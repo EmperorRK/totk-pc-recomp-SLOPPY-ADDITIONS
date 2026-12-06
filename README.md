@@ -228,7 +228,7 @@ Testers: [docs/tester-guide.md](docs/tester-guide.md). Contributors: [CONTRIBUTI
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | the code taken from other projects, with its licence |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | how to report bugs and prepare pull requests |
 | `config.example.toml` | for building from source: copy to `config.local.toml` and set your game and key paths ([docs/building.md](docs/building.md)) |
-| `recomplauncher.json` | the manifest [RecompLauncher](https://recomplauncher.com) reads from a release; inherited from upstream, so its `repo` field names the upstream project ([docs/installer.md](docs/installer.md)) |
+| `recomplauncher.json` | the manifest [RecompLauncher](https://recomplauncher.com) reads from a release; named for this fork (`name` and `repo`) ([docs/installer.md](docs/installer.md)) |
 | `VERSION` | the fork's version, stamped into the setup |
 | `AGENTS.md`, `CLAUDE.md` | instructions for AI coding agents working on the repo |
 
