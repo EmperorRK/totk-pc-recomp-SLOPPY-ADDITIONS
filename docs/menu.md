@@ -25,7 +25,7 @@ since the last save is lost. The game keeps running behind the menu.
 
 ## The tabs
 
-Fourteen tabs, in this order, grouped Graphics, Camera, System and Extras. They are a rail down the left edge, stacked
+Fifteen tabs, in this order, grouped Graphics, Camera, System and Extras. They are a rail down the left edge, stacked
 one per line, so every tab is visible at any window width — with that many of them across the top the bar either
 scrolled or pushed the last few out of sight. The window is therefore three columns: the rail, the rows of the current
 tab, and the description of the focused row, left to right. The port and game version is not on the title line; it is a
@@ -39,14 +39,15 @@ row in General.
 | 4 | **Color** | ~45 | the colour grading, LUT and HDR output (see below) |
 | 5 | **Camera** | 3 | the game's own camera: field of view and the 16:9 width |
 | 6 | **Free camera** | ~19 | the free camera and the film tools: lens, flight, slow motion, spline path, depth of field |
-| 7 | **Controls** | 21 | pad, motion, rumble, mouse, gameplay |
-| 8 | **Sound** | 6 | volumes, speakers, output device |
-| 9 | **General** | 11 | frame rate limit, frame generation, queue, console mode, play time, both languages, Discord |
-| 10 | **Advanced** | 35 | scheduling, shaders, textures, render fixes, Vulkan, diagnostics |
-| 11 | **Amiibo** | page | the amiibo browser and scanning |
-| 12 | **Mods** | list | the installed mod list and the rebuild |
-| 13 | **Cheats** | list | the port's own switches, then the cheats from enabled mods |
-| 14 | **Quality of life** | 1 | gameplay patches: the Ultrahand part limit (see below) |
+| 7 | **Controls** | ~21 | pad, motion, rumble, mouse, gameplay, analog sticks |
+| 8 | **Keybinds** | page | port hotkeys (screenshots, free camera, color bypass, quick save, cursor, walk), fixed shortcuts, Switch button remapping |
+| 9 | **Sound** | 6 | volumes, speakers, output device |
+| 10 | **General** | 11 | frame rate limit, frame generation, queue, console mode, play time, both languages, Discord |
+| 11 | **Advanced** | 35 | scheduling, shaders, textures, render fixes, Vulkan, diagnostics |
+| 12 | **Amiibo** | page | the amiibo browser and scanning |
+| 13 | **Mods** | list | the installed mod list and the rebuild |
+| 14 | **Cheats** | list | the port's own switches, then the cheats from enabled mods |
+| 15 | **Quality of life** | 1 | gameplay patches: the Ultrahand part limit (see below) |
 
 ## Screen
 
@@ -125,13 +126,24 @@ bokeh highlight gain.
 
 ## Controls
 
-Input, devices and the gameplay conveniences, plus the jump to the free camera. **20 rows**, one section header
-(`Analog sticks`). Per-action rebinding lives on its own page (`runtime/ui/binds_page.cpp`).
+Input, devices and gameplay conveniences, plus jumps to **Keybinds** and **Free camera**.
 
 **Pad:** Button layout, Button prompts, Restart now. **Motion:** motion controls, gyro bias calibration, calibrate gyro,
 gyro drift learning at rest. **Vibration:** strength, curve, trigger vibration (Xbox). **Mouse:** mouse camera,
 sensitivity, mouse in the game's menus, left click on the map, clicks in dialogue, game pointer. **Gameplay:** quick
-save and load, walk scale. **Sticks:** left and right dead zone, stick camera speed.
+save and load, walk scale, gameplay tweaks. **Sticks:** left and right dead zone, stick camera speed.
+
+## Keybinds
+
+All remappable bindings and port hotkeys in one place (`runtime/ui/binds_page.cpp`, `tab_keybinds` in `runtime/ui/menu.cpp`):
+
+- **Port hotkeys:** Screenshot button & key, Free camera button & key, Bypass grade (A/B) button & key, Quick save &
+  quick load keys, Cursor release key, Walk key, plus *Reset hotkeys to defaults*. Cross-hotkey and Switch-binding
+  conflicts are flagged under the row.
+- **Fixed shortcuts:** Read-only reference for Settings menu (`F1`/`Esc`, `Minus+Plus`), Performance overlay (`F10`,
+  `L3+R3`), Fullscreen (`F11`), and Flight recorder (`F8`).
+- **Switch bindings:** Per-action remapping for all Switch buttons, stick directions and shake (two key cells and one
+  controller cell per row), plus *Reset all buttons*.
 
 ## Sound
 

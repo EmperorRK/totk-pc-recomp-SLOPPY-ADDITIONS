@@ -692,7 +692,9 @@ VkSampler vk_sampler_by_id(int id);                 // VK_NULL_HANDLE for an emp
 VkSampler vk_sampler_for(const samp_par *s);        // cached by content
 int vk_sampler_params(int id, samp_par *out);       // parameters of a sampler slot; 0 for an empty slot
 
-// 8-bit RGBA PNG with stored deflate blocks (boot.c); stops with rt_fatal when the file cannot be written.
+// 8-bit RGBA PNG with stored deflate blocks (boot.c); rt_write_png_try returns 1 on success, rt_write_png stops with
+// rt_fatal when the file cannot be written.
+int rt_write_png_try(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 
 // ---- submission, synchronisation, completion (vk_sync.c, vk_backend.c)

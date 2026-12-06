@@ -36,7 +36,7 @@ from check_links import slugs as markdown_anchors  # the anchor rule the link ch
 RAIL = [
     ('Graphics', ['SCREEN', 'LIGHTING', 'AA', 'COLOR']),
     ('Camera', ['CAMERA', 'FREECAM']),
-    ('System', ['CONTROLS', 'SOUND', 'GENERAL', 'ADVANCED']),
+    ('System', ['CONTROLS', 'KEYBINDS', 'SOUND', 'GENERAL', 'ADVANCED']),
     ('Extras', ['AMIIBO', 'MODS', 'CHEATS', 'QOL']),
 ]
 

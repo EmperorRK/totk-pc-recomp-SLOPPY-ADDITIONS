@@ -188,17 +188,17 @@ static void png_chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n
     fwrite(tail, 1, 4, f);
 }
 
-void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+int rt_write_png_try(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
     uint64_t row = 1 + 4ull * w, raw_n = row * h;
     uint8_t *raw = malloc(raw_n);
-    if (!raw) rt_fatal("boot: out of memory for the shot");
+    if (!raw) return 0;
     for (uint32_t y = 0; y < h; y++) {
         raw[y * row] = 0;   // filter: none
         memcpy(raw + y * row + 1, rgba + 4ull * w * y, 4ull * w);
     }
     uint64_t blocks = (raw_n + 65534) / 65535;
     uint8_t *z = malloc(2 + raw_n + 5 * blocks + 4);
-    if (!z) rt_fatal("boot: out of memory for the shot");
+    if (!z) { free(raw); return 0; }
     uint64_t zn = 0;
     z[zn++] = 0x78, z[zn++] = 0x01;
     uint32_t a = 1, b = 0;
@@ -213,7 +213,7 @@ void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h)
     uint32_t ad = b << 16 | a;
     z[zn++] = (uint8_t)(ad >> 24), z[zn++] = (uint8_t)(ad >> 16), z[zn++] = (uint8_t)(ad >> 8), z[zn++] = (uint8_t)ad;
     FILE *f = fopen(path, "wb");
-    if (!f) rt_fatal("boot: cannot write %s", path);
+    if (!f) { free(z); free(raw); return 0; }
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
     uint8_t ihdr[13] = {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w,
                         (uint8_t)(h >> 24), (uint8_t)(h >> 16), (uint8_t)(h >> 8), (uint8_t)h, 8, 6, 0, 0, 0};
@@ -221,9 +221,15 @@ void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h)
     png_chunk(f, "IHDR", ihdr, 13);
     png_chunk(f, "IDAT", z, (uint32_t)zn);
     png_chunk(f, "IEND", NULL, 0);
-    if (fclose(f)) rt_fatal("boot: cannot write %s", path);
+    int ok = !ferror(f);
+    if (fclose(f)) ok = 0;
     free(z);
     free(raw);
+    return ok;
+}
+
+void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+    if (!rt_write_png_try(path, rgba, w, h)) rt_fatal("boot: cannot write %s", path);
 }
 
 static void save_shot(const tex_t *t, const char *path) {

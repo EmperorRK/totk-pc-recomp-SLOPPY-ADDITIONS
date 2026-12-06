@@ -38,15 +38,19 @@ enum {
 // Gamepad inputs by position (Nintendo layout, as SDL names them), platform-neutral like the key ids. ZL and ZR are the
 // analog triggers; input_win.c translates SDL buttons and axes to these (one place). The paddles are the back buttons
 // of an Xbox Elite, DualSense Edge or Steam Controller (SDL's LEFT_PADDLE1 and so on), the touchpad is the click of a
-// DualSense or DualShock 4 touchpad (SDL's TOUCHPAD); no Switch button has them by default, a bind line or the
-// remapping rows add them. A pad without one never reports it held.
+// DualSense or DualShock 4 touchpad (SDL's TOUCHPAD), and the capture button is SDL's MISC1: the Capture button of a
+// Switch Pro Controller, Share on an Xbox Series pad, the mute button of a DualSense. No Switch button has them by
+// default, a bind line or the remapping rows add them. A pad without one never reports it held.
 enum {
     PAD_NONE = 0,
     PAD_SOUTH, PAD_EAST, PAD_WEST, PAD_NORTH, PAD_LSTICK, PAD_RSTICK, PAD_L, PAD_R, PAD_START, PAD_BACK,
     PAD_DPAD_LEFT, PAD_DPAD_UP, PAD_DPAD_RIGHT, PAD_DPAD_DOWN, PAD_ZL, PAD_ZR,
-    PAD_LPADDLE1, PAD_RPADDLE1, PAD_LPADDLE2, PAD_RPADDLE2, PAD_TOUCHPAD,
+    PAD_LPADDLE1, PAD_RPADDLE1, PAD_LPADDLE2, PAD_RPADDLE2, PAD_TOUCHPAD, PAD_CAPTURE,
     PAD_COUNT
 };
+// Home / Guide is not bindable to a Switch button (Steam and the OS often intercept it), so it sits past PAD_COUNT and
+// is accepted only by gamepad combos (TOTK_FREECAM_PAD, TOTK_SCREENSHOT_PAD) and menu button labels (UI_PAD_GUIDE).
+enum { PAD_GUIDE = PAD_COUNT };
 
 // Gamepad layouts (TOTK_PAD_LAYOUT): which face button is Switch A. Nintendo: by position, east A, south B, west Y,
 // north X. Xbox: south A, east B, west X, north Y, as an Xbox pad labels them (cross A, circle B on a PlayStation pad).

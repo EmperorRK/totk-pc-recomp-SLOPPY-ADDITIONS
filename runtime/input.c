@@ -22,6 +22,7 @@
 #include "vk.h"
 #include "platform/platform.h"
 #include "gameplay_tweaks.h"
+#include "screenshot.h"
 
 enum { STICK_MAX = 32767, STICK_DIR = 16384, TRIGGER_ON = 16384, RESCAN_MS = 1000 };
 
@@ -71,7 +72,7 @@ static const SDL_GamepadButton pad_sdl[PAD_COUNT] = {
     [PAD_DPAD_RIGHT] = SDL_GAMEPAD_BUTTON_DPAD_RIGHT, [PAD_DPAD_DOWN] = SDL_GAMEPAD_BUTTON_DPAD_DOWN,
     [PAD_LPADDLE1] = SDL_GAMEPAD_BUTTON_LEFT_PADDLE1, [PAD_RPADDLE1] = SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1,
     [PAD_LPADDLE2] = SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, [PAD_RPADDLE2] = SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2,
-    [PAD_TOUCHPAD] = SDL_GAMEPAD_BUTTON_TOUCHPAD,
+    [PAD_TOUCHPAD] = SDL_GAMEPAD_BUTTON_TOUCHPAD, [PAD_CAPTURE] = SDL_GAMEPAD_BUTTON_MISC1,
 };
 
 // TOTK_INPUT_SCRIPT=<file>: lines "<frame> <button> [hold]", "<frame> LSTICK|RSTICK <x> <y> [hold]", "<frame> MOUSE
@@ -849,7 +850,6 @@ static int pad_physical(uint8_t pd[PAD_COUNT]) {
 // sticks; 0 without a connected gamepad.
 // Under lock: the last pad_read's inputs by position, [PAD_GUIDE] the Home / Guide button (no Switch button), and its
 // left and right trigger axes, 0..32767: what the gamepad combos and the free camera read
-#define PAD_GUIDE PAD_COUNT
 static uint8_t pad_seen[PAD_COUNT + 1];
 static int16_t trigger_seen[2];
 
@@ -884,7 +884,7 @@ uint32_t input_pad_combo(const char *env, const char *s) {
             int p = !strcasecmp(name, "guide") || !strcasecmp(name, "home") ? PAD_GUIDE : input_pad_id(name);
             if (p == PAD_NONE) {
                 rt_log("input: %s=%s: %s is not a gamepad button (south east west north lstick rstick "
-                       "l r zl zr start back guide dpad_*, paddles)", env, s, name);
+                       "l r zl zr start back guide dpad_*, paddles, touchpad, capture)", env, s, name);
                 return 0;
             }
             mask |= 1u << p;
@@ -895,8 +895,8 @@ uint32_t input_pad_combo(const char *env, const char *s) {
     return mask;
 }
 
-// TOTK_FREECAM_PAD (live): the combo that switches the free camera (freecam.c), for example zl+zr+lstick (LT+RT+L3);
-// none, the default (the settings table), for no combo. Under lock.
+// TOTK_FREECAM_PAD (live): the combo that switches the free camera (freecam.c), "capture" by default (or e.g.
+// zl+zr+lstick); none for no combo. Under lock.
 static uint32_t freecam_pad_mask(void) {
     static unsigned seen;
     static int read;
@@ -921,6 +921,61 @@ static int freecam_key(void) {
     key = !*s || !strcasecmp(s, "none") ? KEY_NONE : input_key_id(s);
     if (key == KEY_NONE && *s && strcasecmp(s, "none"))
         rt_log("input: TOTK_FREECAM_KEY=%s is not a key name (docs/controls.md)", s);
+    return key;
+}
+
+// TOTK_SCREENSHOT_PAD (live): the combo that takes a screenshot, buttons by position joined with '+' as the free
+// camera's combo is (guide/home counts), "guide" by default; none, no combo. Under lock.
+static uint32_t screenshot_pad_mask(void) {
+    static unsigned seen;
+    static int read;
+    static uint32_t mask;
+    unsigned v = cfg_version();
+    if (read && v == seen) return mask;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_SCREENSHOT_PAD");
+    mask = *s && strcasecmp(s, "none") ? input_pad_combo("TOTK_SCREENSHOT_PAD", s) : 0;
+    return mask;
+}
+
+// TOTK_SCREENSHOT_KEY (live): a key that takes a screenshot, a key name of input_map.c or none, the default. Under lock.
+static int screenshot_key(void) {
+    static unsigned seen;
+    static int read, key;
+    unsigned v = cfg_version();
+    if (read && v == seen) return key;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_SCREENSHOT_KEY");
+    key = !*s || !strcasecmp(s, "none") ? KEY_NONE : input_key_id(s);
+    if (key == KEY_NONE && *s && strcasecmp(s, "none"))
+        rt_log("input: TOTK_SCREENSHOT_KEY=%s is not a key name (docs/controls.md)", s);
+    return key;
+}
+
+// TOTK_COLOR_BYPASS_PAD (live): gamepad combo that toggles color_bypass (A/B compare), none by default. Under lock.
+static uint32_t color_bypass_pad_mask(void) {
+    static unsigned seen;
+    static int read;
+    static uint32_t mask;
+    unsigned v = cfg_version();
+    if (read && v == seen) return mask;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_COLOR_BYPASS_PAD");
+    mask = *s && strcasecmp(s, "none") ? input_pad_combo("TOTK_COLOR_BYPASS_PAD", s) : 0;
+    return mask;
+}
+
+// TOTK_COLOR_BYPASS_KEY (live): key or mouse button that toggles color_bypass (A/B compare), none by default. Under lock.
+static int color_bypass_key(void) {
+    static unsigned seen;
+    static int read, key;
+    unsigned v = cfg_version();
+    if (read && v == seen) return key;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_COLOR_BYPASS_KEY");
+    key = !*s || !strcasecmp(s, "none") ? KEY_NONE : input_key_id(s);
+    if (key == KEY_NONE && *s && strcasecmp(s, "none"))
+        rt_log("input: TOTK_COLOR_BYPASS_KEY=%s is not a key name (docs/controls.md)", s);
     return key;
 }
 
@@ -1001,6 +1056,46 @@ static void freecam_gate(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
     *b &= ~input_map_pad_buttons(sub, pad_layout_get());
 }
 
+// The screenshot key and combo (screenshot.c): a press of either asks for the next presented frame, in play and in the
+// free camera. The key reaches no binding while it is set (cleared in the foreground keyboard poll); the combo is the
+// gamepad's as the free camera's is (Home counts) and the buttons keep their own function, unlike the free camera's.
+// act: no menu or text entry is open. Under lock.
+static void input_screenshot_gate(int key_down, int act) {
+    static int key_held, combo_held;
+    key_down = act && key_down;
+    if (key_down && !key_held) screenshot_request();
+    key_held = key_down;
+    uint32_t mask = screenshot_pad_mask(), raw = 0;
+    for (int p = PAD_SOUTH; mask && p <= PAD_GUIDE; p++) {
+        if (!(mask >> p & 1)) continue;
+        if (pad_seen[p]) raw |= 1u << p;   // Home has no Switch button; the input script cannot press any of them
+    }
+    int combo = act && mask && raw == mask;
+    if (combo && !combo_held) screenshot_request();
+    combo_held = combo;
+}
+
+// Color grade A/B bypass toggle (vk_color_grade.c): returns 1 on a fresh press of TOTK_COLOR_BYPASS_KEY or
+// TOTK_COLOR_BYPASS_PAD while act is set (no menu or text entry open). Called under lock; caller invokes
+// vk_color_bypass_toggle() after unlocking.
+void vk_color_bypass_toggle(void);
+static int input_color_bypass_gate(int key_down, int act) {
+    static int key_held, combo_held;
+    int fire = 0;
+    key_down = act && key_down;
+    if (key_down && !key_held) fire = 1;
+    key_held = key_down;
+    uint32_t mask = color_bypass_pad_mask(), raw = 0;
+    for (int p = PAD_SOUTH; mask && p <= PAD_GUIDE; p++) {
+        if (!(mask >> p & 1)) continue;
+        if (pad_seen[p]) raw |= 1u << p;
+    }
+    int combo = act && mask && raw == mask;
+    if (combo && !combo_held) fire = 1;
+    combo_held = combo;
+    return fire;
+}
+
 int input_pad_stick_percent(double pct[2]) {
     int ok = 0;
     pct[0] = pct[1] = 0;
@@ -1021,13 +1116,14 @@ static uint64_t g_buttons_last;   // the merged buttons of the last poll (input_
 static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
     uint64_t b = 0;
     int32_t sl[2] = {0, 0}, sr[2] = {0, 0};
+    int color_bypass = 0;
     plat_mutex_lock(&lock);
     if (!state) start();
     if (state > 0) {
         binds_refresh();
         if (state == 1) pad_read(&b, sl, sr);
         int pad_used = b || abs(sl[0]) > PAD_USED || abs(sl[1]) > PAD_USED || abs(sr[0]) > PAD_USED ||
-                       abs(sr[1]) > PAD_USED, kbm_used = 0;
+                       abs(sr[1]) > PAD_USED, kbm_used = 0, shot_key_down = 0, bypass_key_down = 0;
         if (ikb_foreground()) {
             uint8_t down[KEY_COUNT] = {0};
             // Mouse buttons count only while the cursor is captured, and a button already held when the capture began
@@ -1085,6 +1181,12 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
             // The quick save and quick load keys are quicksave's while it is on (quicksave.c): they reach no binding
             // then, and do nothing while the settings menu or a text entry is open
             if (quicksave_on()) quicksave_keys(down, !g_menu && !g_block);
+            // The screenshot key reaches no binding while it is set; checked with the gamepad combo below
+            int shot_key = screenshot_key();
+            if (shot_key != KEY_NONE) { shot_key_down = down[shot_key]; down[shot_key] = 0; }
+            // The color bypass key reaches no binding while it is set; checked with the gamepad combo below
+            int bypass_key = color_bypass_key();
+            if (bypass_key != KEY_NONE) { bypass_key_down = down[bypass_key]; down[bypass_key] = 0; }
             if (cap && !g_menu && !g_block) gameplay_tweaks_prepare_keys(down, b);
             else gameplay_tweaks_reset();
             b |= input_map_buttons(down);
@@ -1117,6 +1219,11 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
             if (travel - travel_seen >= MOUSE_USED) kbm_used = 1;
             travel_seen = travel;
         }
+        // The screenshot key and combo: a press of either saves the next presented frame (screenshot.c). In play and
+        // in the free camera; not while the settings menu or a text entry is open
+        input_screenshot_gate(shot_key_down, !g_menu && !g_block);
+        // Color grade A/B bypass toggle: live in play and in free camera; not while menu or text entry is open
+        color_bypass = input_color_bypass_gate(bypass_key_down, !g_menu && !g_block);
         // A press or a full-way stick on the pad wins over keys held in the same poll: the player picked it up
         if (pad_used) __atomic_store_n(&g_kbm_last, 0, __ATOMIC_RELAXED);
         else if (kbm_used) __atomic_store_n(&g_kbm_last, 1, __ATOMIC_RELAXED);
@@ -1145,6 +1252,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     plat_mutex_unlock(&lock);
     if (toggle) menu_toggle();
     if (overlay) menu_perf_cycle();
+    if (color_bypass) vk_color_bypass_toggle();
     stick_bits(&b, sl[0], sl[1], B_SL_LEFT);
     stick_bits(&b, sr[0], sr[1], B_SR_LEFT);
     __atomic_store_n(&g_buttons_last, b, __ATOMIC_RELAXED);

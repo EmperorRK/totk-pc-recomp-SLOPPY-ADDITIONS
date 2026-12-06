@@ -26,6 +26,7 @@
 #include "input.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
+#include "screenshot.h"
 #include "ui/menu.h"
 #include "vk.h"
 #include "vk_scene.h"
@@ -881,11 +882,11 @@ int vk_present_captured(const uint8_t **px, int *w, int *h, VkFormat *fmt) {
     return ok;
 }
 
-// The captured swapchain image as a PNG (the menu's test hook), RGBA with opaque alpha.
-static void save_capture(const char *path) {
+// The captured swapchain image as a PNG (the menu's test hook and the screenshot key), RGBA with opaque alpha.
+static int save_capture(const char *path) {
     size_t n = (size_t)g_cap_w * (size_t)g_cap_h * 4;
     uint8_t *px = malloc(n);
-    if (!px) return;
+    if (!px) return 0;
     int bgra = g_sc_fmt == VK_FORMAT_B8G8R8A8_UNORM || g_sc_fmt == VK_FORMAT_B8G8R8A8_SRGB;
     if (g_sc_hdr) vk_hdr_to_srgb8(g_cap_ptr, px, n / 4, g_sc_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32);
     else if (g_sc_fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || g_sc_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32)
@@ -896,9 +897,10 @@ static void save_capture(const char *path) {
         px[i + 2] = g_cap_ptr[i + (bgra ? 0 : 2)];
         px[i + 3] = 255;
     }
-    rt_write_png(path, px, (uint32_t)g_cap_w, (uint32_t)g_cap_h);
+    int ok = rt_write_png_try(path, px, (uint32_t)g_cap_w, (uint32_t)g_cap_h);
     free(px);
-    rt_log("gfx: menu test shot %s (%dx%d)", path, g_cap_w, g_cap_h);
+    if (ok) rt_log("gfx: shot %s (%dx%d)", path, g_cap_w, g_cap_h);
+    return ok;
 }
 
 // The rectangle {x, y, w, h} of a dw x dh swapchain image the cw x ch picture goes into: the whole image with
@@ -981,6 +983,10 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     if (cy + ch > h) ch = h - cy;
     window_settings_live();
     // The menu overlay: laid out before recording (its first frame starts the ImGui back end and uploads the font)
+    // The screenshot key and combo (screenshot.c): of a frame-generation pair, the game's own frame is saved, not the
+    // generated one before it.
+    char shot_path[512];
+    int shot = pair != 1 && screenshot_pending(shot_path, sizeof shot_path);
     const char *menu_shot = NULL;
     MenuTarget mt = {c->instance, c->phys, c->device, c->gfx_family, c->gfx_queue,
                      g_sc_hdr ? VK_FORMAT_R8G8B8A8_UNORM : g_sc_fmt, g_sc_ext.width,
@@ -993,7 +999,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
                   menu_overlay_frame(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), &mt, &menu_shot);
         g_overlay_on = overlay;
     }
-    int cap = (g_capture || menu_shot) && ensure_capture_buffer();
+    int cap = (g_capture || menu_shot || shot) && ensure_capture_buffer();
     int thumb = pair != 1 && g_th_n && ensure_thumbs();   // the flight recorder keeps the game's frames
 
     VkCommandBuffer cb = g_cb[slot];
@@ -1131,13 +1137,16 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
         rt_log("gfx: present submit failed (%d)", (int)r);
     }
     g_frame++;
-    if (cap) {
+    if (cap && r == VK_SUCCESS) {
         vkWaitForFences(c->device, 1, &g_fence[slot], VK_TRUE, 5000000000ull);
         vmaInvalidateAllocation(c->vma, g_cap_alloc, 0, VK_WHOLE_SIZE);
         g_cap_w = (int)g_sc_ext.width;
         g_cap_h = (int)g_sc_ext.height;
         g_cap_valid = 1;
         if (menu_shot) save_capture(menu_shot);
+        if (shot) screenshot_saved(save_capture(shot_path), shot_path);
+    } else if (shot) {
+        screenshot_saved(0, shot_path);
     }
 out:
     plat_rmutex_unlock(&g_pl);

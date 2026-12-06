@@ -56,5 +56,6 @@ int  vk_color_preset_delete(const char *name);
 void vk_color_copy_sdr_to_hdr(void);
 void vk_color_reset_defaults(int hdr_profile);
 void vk_color_apply_builtin_preset(const char *name, int hdr_profile);
+void vk_color_bypass_toggle(void);
 
 void vk_color_grade_release(void);
