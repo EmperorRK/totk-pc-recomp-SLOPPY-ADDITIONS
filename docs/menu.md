@@ -185,5 +185,6 @@ own instruction runs again the moment the switch goes off.
 | row | what it does |
 |---|---|
 | Ultrahand part limit | raises Ultrahand's cap from 21 parts to 128. The cap is enforced by five separate gates in the game (attach gate, bond-list cap, safety valve, bind-point reject, overflow walk), all patched together; measured sites are in `recomp/patches-v121.txt`. Off is vanilla. A build past roughly 40 parts is untested |
+| Durability numbers | while the weapon (right), bow (right while aiming) or shield (left) quick-select is open, draws the hovered item's remaining uses above the selection frame, hidden while the strip slides and shown again once the cursor locks on the next item. The equipped item's count comes live from the durability read hook, and any other hovered item's from GameData by its offset from the equipped slot. 1.2.1 only for now; nothing is drawn while infinite durability is on. Off (the default) is the stock strip |
 
 Shield surfing and Descend will live here too, as they are built.

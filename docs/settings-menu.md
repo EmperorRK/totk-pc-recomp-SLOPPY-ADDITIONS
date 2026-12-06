@@ -52,7 +52,7 @@ speed up, `Esc` or `F1` closes.
 | System | Controls · Sound · General · Advanced |
 | Extras | Amiibo · Mods · Cheats · Quality of life |
 
-14 tabs, 192 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
+14 tabs, 193 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
 ## Screen
@@ -323,6 +323,7 @@ _This tab's rows are built at run time (a list of mods or cheats), so there are 
 | Row | ini key | Control | Default |
 |---|---|---|---|
 | Ultrahand part unlimited | `ultrahand_parts` | on/off | 1 |
+| Durability numbers | `durability_numbers` | on/off | 0 |
 
 ---
 
