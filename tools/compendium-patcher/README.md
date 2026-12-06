@@ -11,6 +11,13 @@ next door in [`../zgw`](../zgw/README.md).
 from the latest release holds this folder. The companion app itself is a separate download and is not in this
 repository.
 
+> [!IMPORTANT]
+> **The map edition of the companion app is not published.** The patcher needs that edition's `app.asar`, and this
+> fork does not ship it: it is a modified build of the ZGW authors' app, which may not be shared without their
+> permission, and most of what it adds is map images of the game. Without that file the patcher has nothing to pack, so
+> for most players there is nothing to do here: the stock ZGW companion app works as it always has. The patcher is for
+> whoever already has the map edition's build.
+
 **Why rebuild it:** TotK Recomp's **Link coordinates** toggle (menu, General tab, off by default) was made for live
 view support in the updated companion app map editions. The updated app's Live tab reads that overlay as well as the
 curved minimap ring, prefers the overlay in Auto mode, and switches the map between Sky, Surface and Depths as the
