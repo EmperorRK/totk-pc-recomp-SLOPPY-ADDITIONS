@@ -8,7 +8,7 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Fps Limit | [`fps_limit`](../../totk.ini.example#L17) | choice | 60 | Frame rate limit: 30, 40, 45, 60, 90, 120, 144, any whole rate from 30 to 240, or display (the refresh rate of the window's monitor, at most 240). |
+| Fps Limit | [`fps_limit`](../../totk.ini.example#L17) | slider | 60 | Frame rate limit: 30, 40, 45, 60, 90, 120, 144, any whole rate from 30 to 240, or display (the refresh rate of the window's monitor, at most 240). |
 | Frame generation | [`frame_gen`](../settings.md#frame_gen) | choice | off | Frame generation: off, or fsr3 (AMD FSR 3 frame interpolation). |
 | Frame queue | [`frame_queue`](../../totk.ini.example#L22) | on/off | 0 | Frame queue: the game starts a frame while the previous one waits for its display time, so a frame that runs long still makes its turn. |
 | Console mode | [`operation_mode`](../../totk.ini.example#L543) | choice | docked | System mode reported to the game: docked or handheld. |

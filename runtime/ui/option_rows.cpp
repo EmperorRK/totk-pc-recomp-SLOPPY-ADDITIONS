@@ -470,6 +470,37 @@ bool opt_slider(const char *key, UiTextId label, float lo, float hi, UiTextId de
     return true;
 }
 
+// A slider whose top end is a word rather than a number (the frame rate limit's "display"): at hi the key stores word
+// and the row shows word_text; below it, cur is the value to show (negative reads the key).
+bool opt_slider_word(const char *key, UiTextId label, float lo, float hi, float cur, UiTextId desc, float step,
+                     const char *fmt, const char *word, const char *word_text) {
+    const char *set = cfg_get(key);
+    bool at_word = word && *word && set && !strcasecmp(set, word);
+    double v = at_word ? hi : cur >= 0 ? cur : cfg_double(key);
+    const CfgMeta *m = cfg_meta(key);
+    double def = m && m->def[0] ? strtod(m->def, NULL) : lo;
+    char shown[48];
+    if (at_word) snprintf(shown, sizeof shown, "%s", word_text && *word_text ? word_text : word);
+    else snprintf(shown, sizeof shown, fmt, v);
+    RowView rv = {shown, !at_word && fabs(v - def) < step * 0.01, true, nullptr};
+    int s = row(key, label, desc, rv);
+    if (!s) return false;
+    int steps = g_held && (hi - lo) > 40 * step ? 10 : 1;   // held: ten steps at a time over a long range
+    double n = round(v / step) * step + (s == 2 ? step : s * step * steps);
+    if (s == 2 && n > hi + step * 0.01) n = lo;   // A / click past the top goes round; left / right stop at the ends
+    n = n < lo ? lo : n > hi ? hi : n;
+    if (n >= hi - step * 0.01) {   // the word end
+        if (at_word) return false;
+        apply(key, word);
+        return true;
+    }
+    if (!at_word && fabs(n - v) < step * 0.01) return false;
+    char out[32];
+    snprintf(out, sizeof out, "%d", (int)lround(n));
+    apply(key, out);
+    return true;
+}
+
 // ---- binding rows (the remapping rows of the Controls tab): a label and three cells, each its own nav item
 
 // Text centred (left-aligned when centred is false) in [x0, x1] on a row from y to y + h, at the font size or smaller so
