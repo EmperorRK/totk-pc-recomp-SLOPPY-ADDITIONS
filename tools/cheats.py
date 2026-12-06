@@ -93,11 +93,22 @@ def parse(text, mod):
 TITLE = '0100F2C0115B6000'
 
 
+def _mod_dirs(mods):
+    """Direct mod folders in mods plus per-archive extracted folders from build-cache/mods-merged/extracted."""
+    mods = Path(mods)
+    roots = [mods]
+    merged = mods.parent / 'build-cache' / 'mods-merged'
+    if (merged / 'merge.stamp').is_file() and (merged / 'extracted').is_dir():
+        roots.append(merged / 'extracted')
+    dirs = [d for root in roots if root.is_dir() for d in root.iterdir() if d.is_dir()]
+    return sorted(dirs, key=lambda d: d.name)
+
+
 def cheat_files(mods, bid):
     """[(mod folder name, cheat file)] of the folders of mods, by name: <mod>/cheats/<bid>.txt or its Atmosphere places
     (runtime/mods.c find_root), the file name in any case."""
     out = []
-    for mod in sorted((d for d in mods.iterdir() if d.is_dir()), key=lambda d: d.name) if mods.is_dir() else []:
+    for mod in _mod_dirs(mods):
         for where in ('cheats', f'atmosphere/contents/{TITLE}/cheats', f'contents/{TITLE}/cheats', f'{TITLE}/cheats'):
             folder = mod / where
             if folder.is_dir():

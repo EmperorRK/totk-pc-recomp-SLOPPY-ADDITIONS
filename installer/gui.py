@@ -37,6 +37,7 @@ except ImportError:
 
 from . import ini
 from . import layout as layouts
+from . import merge
 from . import recent
 from . import screens
 from .guilogic import (DONE, FAILED, PENDING, RUNNING, SKIPPED, UI_LANGUAGE_LABELS, UI_LANGUAGES, Catalog, Form, Model,
@@ -250,14 +251,19 @@ class App:
         self.body = ttk.Frame(root, padding=PAD)
         self.body.pack(fill='both', expand=True)
         self.scroll_areas = {}
-        self.frames = {'form': self.build_form(), 'run': self.build_run(), 'finish': self.build_finish()}
+        self.frames = {'form': self.build_form(), 'preview': self.build_preview(), 'run': self.build_run(),
+                       'finish': self.build_finish()}
+        self.merge_preview = None
         self.vars['lang'].set(self.lang_label(self.lang_code))
         self.vars['dest'].trace_add('write', lambda *_: self.refresh_form())
         self.show('form')
         if rebuild:
             self.bind_text(self.title, 'text', 'ui.rebuild_title')
             self.vars['dest'].set(str(rebuild))
-            root.after(POLL_MS, self.start)
+            if merge.pending_merge(Path(rebuild), self.layout.tkmerge):
+                self.open_merge_preview(Path(rebuild))
+            else:
+                root.after(POLL_MS, self.start)
         else:
             # recorded sources fill only empty fields; dest goes last, its trace runs refresh_form (update hint and
             # recorded language). In update mode filled files are harmless: Extract.current hashes one only when its
@@ -496,6 +502,8 @@ class App:
             # holder follows it.
             bar_holder.pack_propagate(False)
             bar_holder.configure(height=dpi.px(22))
+        self.eta_label = ttk.Label(content, style='Muted.TLabel', wraplength=WRAP, justify='left')
+        self.eta_label.pack(anchor='w', pady=(0, dpi.px(4)))
         self.space_label = ttk.Label(content, wraplength=WRAP, justify='left')
         self.space_label.pack(anchor='w')
         self.warn_label = ttk.Label(content, wraplength=WRAP, justify='left', foreground='#9a6700')
@@ -508,6 +516,92 @@ class App:
         self.log.pack(side='left', fill='both', expand=True)
         self.log_open = False
         return f
+
+    def build_preview(self):
+        f = ttk.Frame(self.body)
+        bar = ttk.Frame(f)
+        bar.pack(side='bottom', fill='x', pady=(dpi.px(12), 0))
+        self.preview_start_btn = self.button(bar, 'ui.merge_start', self.start, style='Main.TButton')
+        self.preview_start_btn.pack(side='right')
+        self.preview_cancel_btn = self.button(bar, 'ui.cancel', self.cancel_preview)
+        self.preview_cancel_btn.pack(side='right', padx=(0, dpi.px(8)))
+        content = self.scroll_content(f, 'preview')
+        self.preview_title = self.label(content, 'ui.merge_preview_title', style='Section.TLabel')
+        self.preview_title.pack(anchor='w')
+        self.preview_status = ttk.Label(content, wraplength=WRAP, justify='left')
+        self.preview_status.pack(anchor='w', pady=(dpi.px(6), dpi.px(4)))
+        self.preview_mods = ttk.Label(content, wraplength=WRAP, justify='left', font=(self.mono_font, 9))
+        self.preview_mods.pack(anchor='w', pady=(dpi.px(4), dpi.px(6)))
+        self.preview_time = ttk.Label(content, style='Status.TLabel', wraplength=WRAP, justify='left')
+        self.preview_time.pack(anchor='w', pady=(dpi.px(2), dpi.px(2)))
+        self.preview_space = ttk.Label(content, wraplength=WRAP, justify='left')
+        self.preview_space.pack(anchor='w', pady=(dpi.px(2), dpi.px(4)))
+        self.preview_warn = ttk.Label(content, wraplength=WRAP, justify='left', foreground='#9a6700')
+        self.preview_warn.pack(anchor='w', pady=(dpi.px(2), 0))
+        return f
+
+    def open_merge_preview(self, dest):
+        self.merge_preview = None
+        self.preview_status.configure(text=self.cat('ui.merge_inspecting'))
+        self.preview_mods.configure(text='')
+        self.preview_time.configure(text='')
+        self.preview_space.configure(text='')
+        self.preview_warn.configure(text='')
+        self.preview_start_btn.configure(state='disabled')
+        self.show('preview')
+
+        def worker():
+            try:
+                prev = merge.inspect_and_estimate(self.layout.tkmerge, dest)
+                err = None
+            except Exception as e:
+                prev, err = None, str(e)
+            self.root.after(0, lambda: self.apply_merge_preview(prev, err))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def apply_merge_preview(self, prev, err):
+        if err or prev is None:
+            self.preview_status.configure(text=self.cat('ui.merge_inspect_error', detail=err or 'helper unavailable'))
+            self.preview_start_btn.configure(state='normal')
+            self.fit()
+            return
+        self.merge_preview = prev
+        self.preview_status.configure(text=self.cat('ui.merge_preview_summary',
+                                                    count=len(prev.mods),
+                                                    entries=f'{prev.total_entries:,}'))
+        mod_lines = []
+        for m in prev.mods:
+            ver = f' v{m.version}' if m.version else ''
+            mod_lines.append(f'• {m.title}{ver} ({m.name}) — {m.changelog_entries:,} entries, {m.uncompressed_bytes / 1e9:.2f} GB')
+        self.preview_mods.configure(text='\n'.join(mod_lines))
+
+        lo = merge.format_duration(prev.est_merge_low_s)
+        hi = merge.format_duration(prev.est_merge_high_s)
+        time_lines = [self.cat('ui.merge_time_preview', low=lo, high=hi)]
+        if prev.needs_code_rebuild and prev.est_rebuild_s > 0:
+            time_lines.append(self.cat('ui.merge_rebuild_preview', time=merge.format_duration(prev.est_rebuild_s)))
+        self.preview_time.configure(text='\n'.join(time_lines))
+
+        self.preview_space.configure(text=self.cat('ui.merge_space_preview',
+                                                   need=f'{prev.need_bytes / 1e9:.1f}',
+                                                   free=f'{prev.free_bytes / 1e9:.1f}'))
+        warns = list(prev.warnings)
+        for fp in prev.filtered_plugins:
+            warns.append(self.cat('warn.merge_plugin_filtered', mod=fp.mod, file=fp.file, kind=fp.kind))
+        if not prev.space_ok:
+            warns.append(self.cat('check.disk_space', path=self.vars['dest'].get(),
+                                  need_gb=f'{prev.need_bytes / 1e9:.1f}', free_gb=f'{prev.free_bytes / 1e9:.1f}'))
+        self.preview_warn.configure(text='\n'.join(warns))
+        self.preview_start_btn.configure(state='normal' if prev.space_ok else 'disabled')
+        self.fit()
+
+    def cancel_preview(self):
+        self.model = Model()
+        self.model.dest = self.vars['dest'].get().strip()
+        self.model.result = 'cancelled'
+        self.refresh_finish()
+        self.show('finish')
 
     def build_finish(self):
         f = ttk.Frame(self.body)
@@ -700,6 +794,7 @@ class App:
         else:
             text = ''
         self.phase_label.configure(text=text)
+        self.eta_label.configure(text=m.eta_text(self.cat))
         frac = m.fraction()
         if frac is None:
             if str(self.bar.cget('mode')) != 'indeterminate':

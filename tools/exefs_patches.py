@@ -71,11 +71,22 @@ EXEFS_PLACES = ('exefs', f'atmosphere/contents/{TITLE}/exefs', f'contents/{TITLE
 RUN_MAX = 256   # bytes per line of the data file (runtime/mods.c reads lines of at most 1024 characters)
 
 
+def _mod_dirs(mods):
+    """Direct mod folders in mods plus per-archive extracted folders from build-cache/mods-merged/extracted."""
+    mods = Path(mods)
+    roots = [mods]
+    merged = mods.parent / 'build-cache' / 'mods-merged'
+    if (merged / 'merge.stamp').is_file() and (merged / 'extracted').is_dir():
+        roots.append(merged / 'extracted')
+    dirs = [d for root in roots if root.is_dir() for d in root.iterdir() if d.is_dir()]
+    return sorted(dirs, key=lambda d: d.name)
+
+
 def patch_files(mods):
     """[(mod folder name, path in the mod, file)] of the folders of mods, by name: the .ips and .pchtxt files of the
     first exefs place that exists (runtime/mods.c find_root) and of atmosphere/exefs_patches/<name>/."""
     out = []
-    for mod in sorted((d for d in mods.iterdir() if d.is_dir()), key=lambda d: d.name) if mods.is_dir() else []:
+    for mod in _mod_dirs(mods):
         folders = []
         exefs = next((mod / w for w in EXEFS_PLACES if (mod / w).is_dir()), None)
         if exefs:

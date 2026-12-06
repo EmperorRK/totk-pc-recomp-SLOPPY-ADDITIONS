@@ -29,8 +29,8 @@ UI_LANGUAGES = ('en', 'ru', 'pt-BR', 'zh-Hans', 'de', 'fr', 'es', 'it', 'nl', 'j
 UI_LANGUAGE_LABELS = {'en': 'English', 'ru': 'Русский', 'pt-BR': 'Português (Brasil)', 'zh-Hans': '简体中文',
                       'de': 'Deutsch', 'fr': 'Français', 'es': 'Español', 'it': 'Italiano', 'nl': 'Nederlands',
                       'ja': '日本語', 'ko': '한국어', 'vi': 'Tiếng Việt'}
-STEP_ORDER = ('check', 'kit', 'fonts', 'extract', 'lift', 'compile', 'prepare', 'pc_prompts', 'shapes', 'dlss',
-              'fsr', 'cleanup')
+STEP_ORDER = ('check', 'kit', 'fonts', 'extract', 'merge_mods', 'lift', 'compile', 'prepare', 'pc_prompts', 'shapes',
+              'dlss', 'fsr', 'cleanup')
 # message parameter -> catalog id prefix of the names that replace its raw values
 PARAM_NAMES = {'lang': 'lang.', 'known': 'lang.', 'step': 'step.', 'input': 'param.input.'}
 LANG_PT_BR = 0x0416   # Portuguese (Brazil), the whole LANGID: Portugal's Portuguese stays English
@@ -258,6 +258,13 @@ class Model:
         self.phase = None
         self.done = self.total = None
         self.unit = None
+        self.bytes_done = self.bytes_total = None
+        self.est_s = None
+        self._phase_key = None
+        self._phase_t0 = None
+        self._samples = []           # [(t, work_fraction)] over sliding 10s window
+        self._ewma_rate = None
+        self._last_eta = None
         self.space = None            # the space event
         self.warnings = []           # (id, params)
         self.error = None            # (id, params, step)
@@ -285,17 +292,30 @@ class Model:
             if state == 'started':
                 self.states[s], self.current = RUNNING, s
                 self.phase = self.done = self.total = self.unit = None
+                self.bytes_done = self.bytes_total = self.est_s = None
+                self._reset_eta()
             elif state == 'done':
                 self.states[s] = DONE
                 self.current = None if self.current == s else self.current
+                self._reset_eta()
             elif state == 'skipped':
                 self.states[s] = SKIPPED
         elif kind == 'progress':
             if e.get('step') in self.states and self.states[e['step']] == PENDING:
                 self.states[e['step']] = RUNNING
             self.current = e.get('step', self.current)
-            self.phase = e.get('phase')
+            phase = e.get('phase')
+            pkey = (self.current, phase)
+            if pkey != self._phase_key:
+                self._reset_eta()
+                self._phase_key = pkey
+                self._phase_t0 = float(e.get('t') if e.get('t') is not None else time.monotonic())
+            self.phase = phase
             self.done, self.total, self.unit = e.get('done'), e.get('total'), e.get('unit')
+            self.bytes_done, self.bytes_total = e.get('bytes_done'), e.get('bytes_total')
+            if e.get('est_s') is not None:
+                self.est_s = float(e['est_s'])
+            self._record_eta_sample(float(e.get('t') if e.get('t') is not None else time.monotonic()))
         elif kind == 'space':
             self.space = e
         elif kind == 'warning':
@@ -309,11 +329,77 @@ class Model:
             self.seconds = e.get('seconds')
             self.current = None
 
+    def _reset_eta(self):
+        self._phase_key = None
+        self._phase_t0 = None
+        self._samples = []
+        self._ewma_rate = None
+        self._last_eta = None
+
+    def _record_eta_sample(self, t):
+        frac = self.fraction()
+        if frac is None:
+            return
+        self._samples.append((t, frac))
+        cutoff = t - 10.0
+        while len(self._samples) > 2 and self._samples[0][0] < cutoff:
+            self._samples.pop(0)
+        if len(self._samples) >= 2:
+            dt = self._samples[-1][0] - self._samples[0][0]
+            df = self._samples[-1][1] - self._samples[0][1]
+            if dt >= 0.5 and df > 0.0:
+                inst_rate = df / dt
+                self._ewma_rate = inst_rate if self._ewma_rate is None else (0.35 * inst_rate + 0.65 * self._ewma_rate)
+
     def fraction(self):
-        """0..1 of the current phase, or None when its size is unknown."""
+        """0..1 of the current phase (byte-weighted when available, else item count), or None when unknown."""
+        if self.bytes_total:
+            return max(0.0, min(1.0, (self.bytes_done or 0) / self.bytes_total))
         if self.total:
             return max(0.0, min(1.0, (self.done or 0) / self.total))
         return None
+
+    def eta_seconds(self):
+        """Smoothed remaining seconds for the active phase: -1.0 while estimating, None when unavailable/done."""
+        frac = self.fraction()
+        if frac is None or frac >= 0.999 or self._phase_t0 is None or not self._samples:
+            return None
+        elapsed = max(0.0, self._samples[-1][0] - self._phase_t0)
+        if elapsed < 2.5 and frac < 0.03:
+            return -1.0
+        rem_frac = max(0.0, 1.0 - frac)
+        meas_rem = (rem_frac / self._ewma_rate) if (self._ewma_rate and self._ewma_rate > 1e-6) else None
+        prior_rem = (self.est_s * rem_frac) if (self.est_s and self.est_s > 0) else None
+        if meas_rem is not None and prior_rem is not None:
+            # Blend prior estimate early (<20%) smoothly into measured EWMA rate
+            w = min(1.0, frac / 0.20)
+            eta = w * meas_rem + (1.0 - w) * prior_rem
+        elif meas_rem is not None:
+            eta = meas_rem
+        elif prior_rem is not None:
+            eta = prior_rem
+        else:
+            return -1.0
+        # Damp sudden upward spikes so the countdown stays steady
+        if self._last_eta is not None and eta > self._last_eta:
+            eta = self._last_eta + 0.35 * (eta - self._last_eta)
+        self._last_eta = max(1.0, min(36000.0, eta))
+        return self._last_eta
+
+    def eta_text(self, cat):
+        """Formatted remaining-time string for the active phase, or '' when unavailable."""
+        eta = self.eta_seconds()
+        if eta is None:
+            return ''
+        if eta < 0:
+            return cat('ui.eta_estimating')
+        s = max(1, int(round(eta)))
+        if s < 60:
+            dur = f'{s}s'
+        else:
+            m, rem = divmod(s, 60)
+            dur = f'{m}m' if (rem == 0 or m >= 10) else f'{m}m {rem:02d}s'
+        return cat('ui.eta_remaining', time=dur)
 
     def finish(self, exit_code):
         """The process ended. A missing end event (the process died) counts as failed, or cancelled on exit code 3."""

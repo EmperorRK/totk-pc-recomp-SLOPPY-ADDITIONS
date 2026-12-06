@@ -11,7 +11,7 @@
 #pragma once
 #include <stdint.h>
 
-enum { MOD_ROMFS = 1, MOD_EXEFS = 2, MOD_SUBSDK = 4, MOD_CHEATS = 8 };   // ModInfo.kind bits
+enum { MOD_ROMFS = 1, MOD_EXEFS = 2, MOD_SUBSDK = 4, MOD_CHEATS = 8, MOD_ARCHIVE = 16 };   // ModInfo.kind bits
 typedef enum {
     MOD_OK,
     MOD_EMPTY,          // no RomFS file, no ExeFS patch, no cheat file
@@ -25,6 +25,7 @@ typedef enum {
                              // unless it is used without its code (ModInfo.without_code) and has a usable rest
     MOD_EXEFS_OTHER,    // only ExeFS patches, all for another game version
     MOD_BAD_NAME,       // its folder name holds '|', the separator of the order keys
+    MOD_MERGE_LATER,    // .tkcl archive whose merged cache (build-cache/mods-merged) is missing or out of date
 } ModProblem;
 
 typedef struct {
@@ -60,6 +61,7 @@ typedef struct {
     char plugin_file[64];                   // the first plugin's file name
     char plugin_note[256];                  // why the build refused a plugin ("" none)
     char plugin_off[256];                   // why its plugin stays off this run: its start differed from the build
+    uint64_t archive_size;                  // MOD_ARCHIVE (.tkcl): file size in bytes, for merge.stamp key check
 } ModInfo;
 
 // What two mods both change, the higher one winning: files (romfs.c), bytes of main's data and code sites
@@ -112,6 +114,12 @@ void mods_rescan(void);
 // The ExeFS patch files of the enabled mods that the build lacks, their FNV-1a mixed into *key (cheats.c starts the
 // rebuild for them).
 int mods_exefs_pending(uint32_t *key);
+// Enabled .tkcl archives whose merged cache (build-cache/mods-merged) is missing or stale; mixes their key into *key.
+int mods_merge_pending(uint32_t *key);
+// Path to <exe_dir>/build-cache/mods-merged/romfs when valid for the current enabled .tkcl mods, else "".
+const char *mods_merged_romfs(void);
+// Scan index of the topmost enabled MOD_ARCHIVE mod with MOD_OK (owner for merged romfs overlays), or -1.
+int mods_merged_owner_index(void);
 // From plugin_init.c plugins_start: the plugin patch set `set` stays off this run (why), its mod's row says so,
 // build-cache/plugins.stale marks its file for the rebuild at the next start, and the code conflicts are counted anew.
 void mods_plugin_off(int set, const char *why);

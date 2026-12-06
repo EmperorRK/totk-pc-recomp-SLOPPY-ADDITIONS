@@ -391,6 +391,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "Cheats: %d. Switch them on the Cheats tab.",
     [UI_MENU_MODS_CHEATS_FILE] = "Cheats for this game version are read at start from cheats\\%s in this mod.",
     [UI_MENU_MODS_BAD_NAME] = "The folder name contains |, which the mod list uses between names. Rename the folder.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u of its files carry another game version in their names. The game reads them only "
                                    "where something asks for those names. If the mod does nothing, look for a version "
                                    "of it made for your game version.",
@@ -1112,6 +1113,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "Читов: %d. Они включаются на вкладке «Читы».",
     [UI_MENU_MODS_CHEATS_FILE] = "Читы для этой версии игры читаются при запуске из cheats\\%s в этом моде.",
     [UI_MENU_MODS_BAD_NAME] = "В имени папки есть символ |, которым список модов разделяет имена. Переименуйте папку.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "Файлов с другой версией игры в имени: %u. Игра читает их, только когда что-то "
                                    "запрашивает эти имена. Если мод не работает, поищите его версию для вашей версии "
                                    "игры.",
@@ -1628,6 +1630,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "Cheats: %d. Ligue-os na aba Cheats.",
     [UI_MENU_MODS_CHEATS_FILE] = "Os cheats desta versão do jogo são lidos ao iniciar de cheats\\%s neste mod.",
     [UI_MENU_MODS_BAD_NAME] = "O nome da pasta contém |, que a lista de mods usa entre os nomes. Renomeie a pasta.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u dos seus arquivos trazem outra versão do jogo no nome. O jogo só os lê quando algo "
                                    "pede esses nomes. Se o mod não fizer nada, procure uma versão dele feita para a sua "
                                    "versão do jogo.",
@@ -2382,6 +2385,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "金手指：%d 个。在“金手指”标签页中开关。",
     [UI_MENU_MODS_CHEATS_FILE] = "此游戏版本的金手指在启动时从此模组的 cheats\\%s 读取。",
     [UI_MENU_MODS_BAD_NAME] = "文件夹名称含有 |，模组列表用它分隔名称。请重命名该文件夹。",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "它有 %u 个文件的文件名带有其他游戏版本号。只有在有内容请求这些文件名时，游戏才会读取它们。"
                                    "如果模组不起作用，请寻找适用于你的游戏版本的此模组。",
     [UI_MENU_MODS_UNUSED] = "未使用",
@@ -3442,6 +3446,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "gelesen.",
     [UI_MENU_MODS_BAD_NAME] = "Der Ordnername enthält |, das die Mod-Liste als Trennzeichen verwendet. Benenne den "
                               "Ordner um.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u seiner Dateien sind für eine andere Spielversion gemacht und werden "
                                    "ausgelassen. Suche eine Version dieses Mods für deine Spielversion.",
     [UI_MENU_MODS_UNUSED] = "nicht verwendet",
@@ -4408,6 +4413,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "dans ce mod.",
     [UI_MENU_MODS_BAD_NAME] = "Le nom du dossier contient |, que la liste des mods utilise entre les noms. Renommez "
                               "le dossier.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u de ses fichiers sont faits pour une autre version du jeu et sont ignorés. "
                                    "Cherchez une version de ce mod faite pour votre version du jeu.",
     [UI_MENU_MODS_UNUSED] = "non utilisé",
@@ -5390,6 +5396,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "mod.",
     [UI_MENU_MODS_BAD_NAME] = "El nombre de la carpeta contiene |, que la lista de mods usa entre nombres. Cambia el "
                               "nombre de la carpeta.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u de sus archivos son para otra versión del juego y se omiten. Busca una versión "
                                    "de este mod para tu versión del juego.",
     [UI_MENU_MODS_UNUSED] = "sin usar",
@@ -6355,6 +6362,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                  "questa mod.",
     [UI_MENU_MODS_BAD_NAME] = "Il nome della cartella contiene |, che l'elenco delle mod usa tra i nomi. Rinomina la "
                               "cartella.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u dei suoi file sono fatti per un'altra versione del gioco e vengono esclusi. "
                                    "Cerca una versione di questa mod fatta per la tua versione del gioco.",
     [UI_MENU_MODS_UNUSED] = "non usato",
@@ -7322,6 +7330,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "Cheats: %d. Zet ze aan op het tabblad Cheats.",
     [UI_MENU_MODS_CHEATS_FILE] = "Cheats voor deze spelversie worden bij de start gelezen uit cheats\\%s in deze mod.",
     [UI_MENU_MODS_BAD_NAME] = "De mapnaam bevat |, dat de modlijst tussen namen gebruikt. Hernoem de map.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u van zijn bestanden zijn gemaakt voor een andere spelversie en worden "
                                    "weggelaten. Zoek een versie van deze mod voor jouw spelversie.",
     [UI_MENU_MODS_UNUSED] = "niet gebruikt",
@@ -8224,6 +8233,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "チート: %d 個。「チート」タブで切り替えます。",
     [UI_MENU_MODS_CHEATS_FILE] = "このゲームバージョン用のチートは、起動時にこの Mod の cheats\\%s から読み込まれます。",
     [UI_MENU_MODS_BAD_NAME] = "フォルダー名に | が含まれています。Mod リストは名前の区切りに | を使います。フォルダー名を変えてください。",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u 個のファイルは別のゲームバージョン用のため除外されます。お使いのゲームバージョン用のこの Mod を探してください。",
     [UI_MENU_MODS_UNUSED] = "未使用",
     [UI_MENU_MODS_FPS60] = "60 FPS パッチ",
@@ -9036,6 +9046,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "치트: %d개. '치트' 탭에서 전환합니다.",
     [UI_MENU_MODS_CHEATS_FILE] = "이 게임 버전용 치트는 시작 시 이 모드의 cheats\\%s에서 읽습니다.",
     [UI_MENU_MODS_BAD_NAME] = "폴더 이름에 |가 있습니다. 모드 목록은 이름 구분에 |를 사용합니다. 폴더 이름을 바꾸세요.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "파일 %u개는 다른 게임 버전용이라 제외됩니다. 사용 중인 게임 버전용 이 모드를 찾으세요.",
     [UI_MENU_MODS_UNUSED] = "사용 안 함",
     [UI_MENU_MODS_FPS60] = "60 FPS 패치",
@@ -9829,6 +9840,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_CHEATS] = "Cheat: %d. Bật chúng ở tab Cheat.",
     [UI_MENU_MODS_CHEATS_FILE] = "Cheat cho phiên bản game này được đọc khi khởi động từ cheats\\%s trong mod này.",
     [UI_MENU_MODS_BAD_NAME] = "Tên thư mục chứa ký tự |, mà danh sách mod dùng để ngăn cách các tên. Hãy đổi tên thư mục.",
+    [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive has not been merged yet (or the mod list changed). The setup merges it automatically on the next start; until then it stays off.",
     [UI_MENU_MODS_OTHER_VERSION] = "%u tệp của nó mang phiên bản game khác trong tên. Game chỉ đọc chúng khi có gì đó yêu cầu "
                                    "đúng các tên ấy. Nếu mod không có tác dụng, hãy tìm bản của nó dành cho phiên bản game "
                                    "của bạn.",

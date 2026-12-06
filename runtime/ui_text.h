@@ -183,7 +183,7 @@ typedef enum {
     UI_MENU_MODS_ROW_DESC,       // printf: files it replaces, files it adds (as of this start)
     UI_MENU_MODS_OVERRIDDEN,     // printf: files a higher mod serves instead, that mod's name (the conflict table)
     UI_MENU_MODS_MOVE_HINT,
-    UI_MENU_MODS_EMPTY, UI_MENU_MODS_SUBSDK, UI_MENU_MODS_EXEFS_LATER, UI_MENU_MODS_BAD_NAME,
+    UI_MENU_MODS_EMPTY, UI_MENU_MODS_SUBSDK, UI_MENU_MODS_EXEFS_LATER, UI_MENU_MODS_BAD_NAME, UI_MENU_MODS_MERGE_LATER,
     UI_MENU_MODS_EXEFS_UNSUPPORTED,  // printf: the file and why
     UI_MENU_MODS_EXEFS_OTHER,
     UI_MENU_MODS_EXEFS_ON,           // printf: its ExeFS patch files in use

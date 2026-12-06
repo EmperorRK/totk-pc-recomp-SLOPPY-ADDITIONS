@@ -85,6 +85,7 @@ class Layout:
     sysroot: Path | None = None       # Linux release: what the game links against, instead of the host's
     runtime_lib_v2: Path | None = None   # libtotkrt-v2.a: the runtime for CPUs without AVX2 (build_game.py --cpu v2)
     pgo_dir: Path | None = None       # pgo-<v>.profdata (tools/pgo.py); None: no profiles
+    tkmerge: Path | None = None       # totk_tkmerge[.exe] (native .tkcl merger); optional when absent
 
     @property
     def clang(self):
@@ -152,6 +153,7 @@ def release_layout(root):
         runtime_lib_v2=root / 'runtime' / 'libtotkrt-v2.a',
         ninja=root / 'bin' / ('ninja' + EXE), hactool=root / 'bin' / ('hactool' + EXE),
         xlate=root / 'bin' / ('totk_xlate' + EXE),
+        tkmerge=root / 'bin' / ('totk_tkmerge' + EXE),
         dlls=(root / 'bin' / 'SDL3.dll', root / 'bin' / 'libopus-0.dll') if WIN else (root / 'bin' / 'libSDL3.so.0',),
         shader_list=root / 'data' / 'shader_list.tsv', ini_example=root / 'totk.ini.example',
         pgo_dir=root / 'data',   # a Linux release built with make_release_linux.py --no-pgo carries none
@@ -180,6 +182,7 @@ def dev_layout(root):
         runtime_lib_v2=root / 'build' / 'install-rtlib' / 'libtotkrt-v2.a',
         ninja=UCRT / ('ninja' + EXE), hactool=root / 'toolchain' / 'hactool' / ('hactool' + EXE),
         xlate=root / 'build' / 'xlate' / ('totk_xlate' + EXE),
+        tkmerge=root / 'build' / 'tkmerge' / ('totk_tkmerge' + EXE),
         dlls=tuple(sorted((deps / 'bin').glob('*.dll'))),
         shader_list=None, ini_example=root / 'totk.ini.example', temp=root / 'build' / 'install-temp',
         pgo_dir=root / 'build' / 'pgo')
@@ -201,6 +204,7 @@ def dev_layout_posix(root):
         runtime_lib_v2=root / 'build' / 'install-rtlib' / 'libtotkrt-v2.a',
         ninja=Path(ninja) if ninja else root / 'toolchain' / 'ninja-missing',
         hactool=root / 'toolchain' / 'hactool' / 'hactool', xlate=root / 'build' / 'xlate' / 'totk_xlate',
+        tkmerge=root / 'build' / 'tkmerge' / 'totk_tkmerge',
         shader_list=None, ini_example=root / 'totk.ini.example', temp=root / 'build' / 'install-temp')
 
 

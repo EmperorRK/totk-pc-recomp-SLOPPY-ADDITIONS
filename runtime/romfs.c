@@ -502,8 +502,16 @@ static void overlay_contest(void) {
 static void mods_overlay_init(void) {
     mods_scan();
     int n = mods_count();
+    const char *merged = mods_merged_romfs();
+    int owner = mods_merged_owner_index();
     for (int k = 0; k < n; k++) {
         const ModInfo *m = mods_at(k);
+        if (m->kind & MOD_ARCHIVE) {
+            // All enabled .tkcl archives are merged into build-cache/mods-merged/romfs; walk it once under the topmost
+            // enabled archive so layout_overlay, overlay_clash and conflict stats keep a valid ModInfo owner.
+            if (k == owner && merged[0]) mod_walk(k, 2 + (n - k), merged, "");
+            continue;
+        }
         // a mod with ExeFS patches waits for the rebuild that applies them: half of a mod is worse than none
         if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK) mod_walk(k, 2 + (n - k), m->romfs, "");
     }
@@ -906,7 +914,7 @@ static void restbl_overlay(void) {
     Overlay *served_now = NULL;
     for (size_t k = 0; k < noverlay; k++)
         if (overlays[k].index == gi) served_now = &overlays[k];
-    int cached = rt_knob("RESTBL_CACHE", "0") && restbl_cache_key(gi, cache_key);
+    int cached = rt_knob("RESTBL_CACHE", mods_merged_romfs()[0] ? "1" : "0") && restbl_cache_key(gi, cache_key);
     if (cached && restbl_cache_use(cache_key, served_now, keeps, t0)) return;
     Entry ge = entry(gi);
     void *gz = ge.size < (64u << 20) ? malloc((size_t)ge.size) : NULL;

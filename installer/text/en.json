@@ -11,7 +11,6 @@
  "step.dlss": "Downloading NVIDIA DLSS",
  "step.fsr": "Downloading AMD FSR 4",
  "step.cleanup": "Cleaning up",
-
  "phase.check.host": "Checking the processor and the graphics card",
  "phase.check.verify": "Checking the files already installed",
  "phase.check.verify_romfs": "Checking the installed game data",
@@ -44,13 +43,11 @@
  "phase.fsr.download": "Downloading the FSR 4 libraries from AMD's FSR SDK",
  "phase.cleanup.ini": "Writing totk.ini",
  "phase.cleanup.temp": "Removing temporary files",
-
  "cli.usage": "Invalid command line: {detail}",
  "internal": "Unexpected error ({exception}): {detail}",
  "state.unreadable": "{path} cannot be read. Choose another folder or delete that file.",
  "state.newer_format": "{path} was written by a newer installer. Use that installer or another folder.",
  "state.output_changed": "Installed files of step '{step}' changed since they were made; that step runs again.",
-
  "check.release_incomplete": "The installer folder is incomplete; missing: {paths}. Unpack the release again.",
  "check.dest_not_folder": "The install location {path} is a file, not a folder.",
  "check.dest_not_empty": "The install folder {path} is not empty and holds no earlier installation. Choose an empty folder.",
@@ -94,7 +91,6 @@
  "check.firmware_missing": "The firmware folder {path} does not exist. Choose the firmware's Contents/registered folder.",
  "check.firmware_empty": "The firmware folder {path} holds no NCA files. Choose the firmware's Contents/registered folder.",
  "check.fonts_keys_needed": "The shared fonts for this language are not installed yet; choose prod.keys so the setup can extract them from the firmware.",
-
  "extract.exefs_mismatch": "The extracted game code does not match version {version} ({modules}).",
  "extract.romfs_merge_failed": "Applying the update to the game data failed: {detail}. Details: {log}",
  "extract.romfs_mismatch": "The extracted game data does not match version {version} (size {size}, checksum {sha256}...).",
@@ -115,7 +111,6 @@
  "cleanup.romfs_unreadable": "The game data in {path} is missing or cannot be read after the install. Restart Windows, then run the installer again on the same folder: it extracts the game data again and keeps the rest.",
  "prepare.pack_failed": "Packing the shader cache failed (exit code {code}). Details: {log}",
  "cleanup.ini_failed": "totk.ini cannot be written: {detail}",
-
  "warn.lang_needs_fonts": "Text in {lang} needs the Switch system fonts, and none were given. The game will not start in this language until they are added. Choose the firmware folder (Contents/registered), or see \"Switch system fonts\" in docs/installer.md.",
  "warn.npdm_differs": "main.npdm differs from the reference {version} dump; only the code modules are used.",
  "warn.cheats_skipped": "The cheats of the mods folder that change the game's code could not be built; the game installs without them. Details: {log}",
@@ -128,7 +123,6 @@
  "warn.dlss_download_failed": "NVIDIA DLSS could not be downloaded from {url}: {detail}. The game runs without it; the next setup run tries again.",
  "warn.fsr_kept": "An FSR library is already in the install folder ({path}); the setup keeps the libraries there.",
  "warn.fsr_download_failed": "AMD FSR 4 could not be downloaded from {url}: {detail}. The game runs without it; the next setup run tries again.",
-
  "ui.title": "TotK Setup",
  "ui.rebuild_title": "Rebuilding the game for your mods",
  "ui.start_game": "Start the game",
@@ -212,10 +206,8 @@
  "param.input.base": "base game",
  "param.input.update": "update",
  "param.input.keys": "keys",
-
  "launcher.title": "TotK Setup",
  "launcher.python_missing": "The setup files are incomplete: the python folder next to TotK-Setup.exe is missing. Unpack the whole archive again and start TotK-Setup.exe from the unpacked folder.",
-
  "lang.ja": "Japanese",
  "lang.en-US": "English (US)",
  "lang.en-GB": "English (UK)",
@@ -231,5 +223,24 @@
  "lang.ru": "Russian",
  "lang.ko": "Korean",
  "lang.zh-Hans": "Chinese (Simplified)",
- "lang.zh-Hant": "Chinese (Traditional)"
+ "lang.zh-Hant": "Chinese (Traditional)",
+ "step.merge_mods": "Merging .tkcl mods",
+ "phase.merge_mods.inspect": "Inspecting mod archives",
+ "phase.merge_mods.merge": "Merging mod files",
+ "phase.merge_mods.commit": "Finalizing merged mods",
+ "merge.helper_missing": "The mod merger helper ({path}) is missing. Rebuild or reinstall TotK Setup to merge .tkcl mods.",
+ "merge.inspect_failed": "Could not inspect the .tkcl mod archives: {detail}",
+ "merge.failed": "Merging the .tkcl mods failed (exit code {code}): {detail}",
+ "warn.merge_plugin_filtered": "Skipped Switch-only plugin {file} ({kind}) in {mod}; TotK Recomp uses its own built-in options.",
+ "ui.amount_files": "{done} / {total} files",
+ "ui.eta_estimating": "Estimating remaining time...",
+ "ui.eta_remaining": "About {time} remaining",
+ "ui.merge_start": "Merge & Launch",
+ "ui.merge_preview_title": "Mod merge preview",
+ "ui.merge_inspecting": "Inspecting .tkcl mod archives...",
+ "ui.merge_inspect_error": "Could not preview mods ({detail}). You can still start the merge.",
+ "ui.merge_preview_summary": "{count} mod archive(s) ready to merge ({entries} entries):",
+ "ui.merge_time_preview": "Estimated merge time: about {low} - {high}",
+ "ui.merge_rebuild_preview": "Estimated code rebuild after merge: about {time}",
+ "ui.merge_space_preview": "Disk space needed: about {need} GB (free: {free} GB)"
 }

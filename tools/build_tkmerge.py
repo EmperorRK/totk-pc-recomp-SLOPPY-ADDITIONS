@@ -1,0 +1,100 @@
+"""Build the native .tkcl mod merger helper: build/tkmerge/totk_tkmerge[.exe] (TKMM-Team/TkSharp, MIT, NativeAOT).
+
+Reads the pinned TkSharp checkout in refs/TkSharp (tools/fetch_refs.sh), publishes tools/tkmerge/totk_tkmerge.csproj
+with .NET 10 NativeAOT (win-x64 on Windows, linux-x64 on Linux), and writes totk_tkmerge.id beside the executable:
+a SHA-256 identity over this script, tools/tkmerge/*, and the pinned TkSharp commit.
+
+    python tools/build_tkmerge.py [--out DIR] [--id-only]
+"""
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TKMERGE = ROOT / "tools" / "tkmerge"
+TKSHARP = ROOT / "refs" / "TkSharp"
+BUILD = ROOT / "build" / "tkmerge"
+WIN = os.name == "nt"
+EXE = "totk_tkmerge.exe" if WIN else "totk_tkmerge"
+RID = "win-x64" if WIN else "linux-x64"
+VSWHERE_DIR = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer"
+
+
+def tksharp_pin() -> str:
+    """The TkSharp commit pinned in tools/fetch_refs.sh."""
+    for line in (ROOT / "tools" / "fetch_refs.sh").read_text(encoding="utf-8").splitlines():
+        f = line.split()
+        if len(f) >= 4 and f[:2] == ["fetch", "TkSharp"]:
+            return f[3]
+    sys.exit("tools/fetch_refs.sh pins no TkSharp commit")
+
+
+def compute_id(pin: str) -> str:
+    h = hashlib.sha256()
+    h.update(f"tksharp:{pin}\n".encode())
+    h.update(Path(__file__).read_bytes())
+    for p in sorted(TKMERGE.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(TKMERGE)
+        if rel.parts[0] in ("bin", "obj"):
+            continue
+        h.update(rel.as_posix().encode() + b"\0")
+        h.update(p.read_bytes())
+    return h.hexdigest()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", type=Path, default=BUILD, help="output directory (default: build/tkmerge)")
+    ap.add_argument("--id-only", action="store_true", help="only write totk_tkmerge.id next to an existing binary")
+    args = ap.parse_args()
+
+    pin = tksharp_pin()
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    ident = compute_id(pin)
+
+    if args.id_only:
+        (out / "totk_tkmerge.id").write_text(ident + "\n", encoding="utf-8", newline="\n")
+        print(f"totk_tkmerge.id: {ident[:16]}")
+        return 0
+
+    if not (TKSHARP / "TkSharp.Core" / "TkSharp.Core.csproj").is_file():
+        sys.exit(f"missing {TKSHARP}: run tools/fetch_refs.sh first")
+
+    env = os.environ.copy()
+    if WIN and VSWHERE_DIR.is_dir():
+        env["PATH"] = str(VSWHERE_DIR) + os.pathsep + env.get("PATH", "")
+
+    pub = out / "pub"
+    t0 = time.monotonic()
+    cmd = [
+        "dotnet", "publish", str(TKMERGE / "totk_tkmerge.csproj"),
+        "-c", "Release",
+        "-r", RID,
+        "-p:PublishAot=true",
+        "-p:InvariantGlobalization=true",
+        f"-p:TkSharpDir={TKSHARP}",
+        "-o", str(pub),
+    ]
+    print("+", " ".join(cmd), flush=True)
+    subprocess.run(cmd, env=env, check=True)
+
+    built = pub / EXE
+    if not built.is_file():
+        sys.exit(f"dotnet publish did not produce {built}")
+    shutil.copy2(built, out / EXE)
+    (out / "totk_tkmerge.id").write_text(ident + "\n", encoding="utf-8", newline="\n")
+    dt = time.monotonic() - t0
+    print(f"totk_tkmerge: {out / EXE} ({(out / EXE).stat().st_size / (1 << 20):.1f} MiB), id {ident[:16]}, {dt:.1f} s")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
