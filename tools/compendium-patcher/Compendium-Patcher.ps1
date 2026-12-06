@@ -248,7 +248,6 @@ $sevenZip = Find-SevenZip
 $workRoot = Join-Path $env:TEMP 'zgw-compendium-patcher'
 $runDir = Join-Path $workRoot ('run-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force -Path $runDir | Out-Null
-$success = $false
 try {
     # --- 2. Unpack it -------------------------------------------------------------------------------------------
     Write-Host 'Unpacking the exe (about a minute) ...' -ForegroundColor Cyan
@@ -323,7 +322,6 @@ try {
         New-Shortcut -Path (Join-Path ([Environment]::GetFolderPath('Desktop')) "$ProductName.lnk") -Target $installedExe
         New-Shortcut -Path (Join-Path ([Environment]::GetFolderPath('Programs')) "$ProductName.lnk") -Target $installedExe
     }
-    $success = $true
 
     Write-Host ''
     Write-Host "Done: $ProductName is installed." -ForegroundColor Green
@@ -332,7 +330,8 @@ try {
     if (-not $NoStart) { Start-Process -FilePath $installedExe -WorkingDirectory $InstallDir }
 }
 finally {
-    if ($success -and -not $KeepWork) { Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue }
+    # The unpacked app is about 500 MB: remove it whether or not the run worked, unless -KeepWork asks to keep it.
+    if (-not $KeepWork) { Remove-Item -LiteralPath $runDir -Recurse -Force -ErrorAction SilentlyContinue }
     elseif (Test-Path -LiteralPath $runDir) { Write-Host "Work files kept at: $runDir" -ForegroundColor Yellow }
 }
 Wait-ForClose
