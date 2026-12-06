@@ -24,6 +24,7 @@ static float g_auto_remove_delay_s = 2.5f;
 
 static uint64_t g_tap_timestamp_ns = 0;
 static bool g_timer_active = false;
+static AmiiboTagEvent g_tag_event;   // ov_system.c's deactivate signal; called after the lock is dropped
 
 static bool amiibo_validate_dump(const uint8_t *data, uint64_t size) {
     if (size != AMIIBO_DUMP_SIZE) {
@@ -254,15 +255,20 @@ bool amiibo_scan_and_tap(const char *path) {
     return true;
 }
 
+void amiibo_set_tag_event(AmiiboTagEvent fn) { g_tag_event = fn; }
+
 void amiibo_remove_tag(void) {
+    bool lost = false;
     plat_mutex_lock(&g_amiibo_lock);
     if (g_tag_present || g_mounted) {
         g_tag_present = false;
         g_mounted = false;
         g_timer_active = false;
+        lost = true;
         rt_log("amiibo: tag removed from reader");
     }
     plat_mutex_unlock(&g_amiibo_lock);
+    if (lost && g_tag_event) g_tag_event(0);
 }
 
 // TOTK_TEST_AMIIBO=<dump file> (test runs): while the game searches for a tag and none is on the reader, this file is
@@ -287,6 +293,7 @@ static void test_amiibo_tap(void) {
 
 void amiibo_tick(void) {
     test_amiibo_tap();
+    bool lost = false;
     plat_mutex_lock(&g_amiibo_lock);
     if (g_timer_active && g_tag_present) {
         uint64_t now = plat_now_ns();
@@ -296,10 +303,12 @@ void amiibo_tick(void) {
             g_tag_present = false;
             g_mounted = false;
             g_timer_active = false;
+            lost = true;
             rt_log("amiibo: auto-removed tag after %.1fs timeout", (double)g_auto_remove_delay_s);
         }
     }
     plat_mutex_unlock(&g_amiibo_lock);
+    if (lost && g_tag_event) g_tag_event(0);
 }
 
 void amiibo_set_auto_remove(bool enable) {
