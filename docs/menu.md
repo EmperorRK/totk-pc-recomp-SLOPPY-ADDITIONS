@@ -41,7 +41,7 @@ row in General.
 | 6 | **Free camera** | ~19 | the free camera and the film tools: lens, flight, slow motion, spline path, depth of field |
 | 7 | **Controls** | 21 | pad, motion, rumble, mouse, gameplay |
 | 8 | **Sound** | 6 | volumes, speakers, output device |
-| 9 | **General** | 10 | frame rate limit, frame generation, queue, console mode, play time, both languages, Discord |
+| 9 | **General** | 11 | frame rate limit, frame generation, queue, console mode, play time, both languages, Discord |
 | 10 | **Advanced** | 35 | scheduling, shaders, textures, render fixes, Vulkan, diagnostics |
 | 11 | **Amiibo** | page | the amiibo browser and scanning |
 | 12 | **Mods** | list | the installed mod list and the rebuild |
@@ -141,8 +141,9 @@ save and load, walk scale. **Sticks:** left and right dead zone, stick camera sp
 
 How the game runs and which language it runs in. **Running:** Frame rate limit, Frame generation, Frame queue, Console
 mode (docked / handheld), Keep running out of focus, Play time, Link coordinates (live player position overlay, made
-for live view support in the updated ZGW companion app map editions). **Language:** Game language, Menu language.
-**Presence:** Discord Rich Presence. **Build:** the port version and the game update — what a bug report asks for first,
+for live view support in the updated ZGW companion app map editions) and Coordinates feed (the same position written
+to a file for the companion app, with nothing drawn). **Language:** Game language, Menu language.
+**Presence:** Discord Rich Presence. **Build:** the port version and the game update - what a bug report asks for first,
 and where it moved when the title line became the tab strip.
 
 ## Advanced

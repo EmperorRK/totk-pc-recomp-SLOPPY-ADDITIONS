@@ -362,6 +362,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
 
     [UI_MENU_COORDS] = "Link coordinates",
     [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second; made for live view support in the updated ZGW companion app map editions. Off hides it.",
+    [UI_MENU_COORDS_FEED] = "Coordinates feed",
+    [UI_MENU_COORDS_FEED_DESC] = "Writes the live player position (x, y, z) five times a second to live-position.json in the port's local app data folder (TotK Recomp under LocalAppData on Windows), for the updated ZGW companion app map editions' Live tab. Nothing is drawn on screen; leave Link coordinates off for a clean picture. Changes while the game runs.",
 
     [UI_MENU_LOD_BIAS] = "Texture LOD bias",
     [UI_MENU_LOD_BIAS_DESC] = "Mip bias added on top of the game's own for every texture sampler: negative values pick a sharper (higher-detail) mip, so ground, walls and distant surfaces stay crisp but can shimmer; positive values soften them. Clamped to the GPU's maximum bias. 0 leaves the game's own bias.",

@@ -1349,6 +1349,7 @@ static void tab_general(float scale) {
     opt_toggle("TOTK_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
     row_play_time();
     opt_toggle("TOTK_COORDS", UI_MENU_COORDS, UI_MENU_COORDS_DESC);
+    opt_toggle("TOTK_COORDS_FEED", UI_MENU_COORDS_FEED, UI_MENU_COORDS_FEED_DESC);
 
     opt_group_text("Language");
     row_game_lang();
@@ -2953,6 +2954,57 @@ static bool coords_live(void) {
     return v && strcmp(v, "0");
 }
 
+// ---- the live position feed (TOTK_COORDS_FEED): the same position, written for the ZGW companion app's Live tab
+// five times a second, so the picture can stay clean with Link coordinates off. The app reads the file and needs no
+// screen capture. JSON, one line, replaced whole each time (plat_file_write_atomic); t is the port's monotonic clock.
+static const char *coords_feed_path(void) {
+    static char path[1024];
+    static int built;
+    if (built) return path;
+#ifdef _WIN32
+    const char *base = plat_getenv("LOCALAPPDATA");
+    if (!base || !*base) base = ".";
+    snprintf(path, sizeof path, "%s\\TotK Recomp\\live-position.json", base);
+#else
+    const char *base = plat_getenv("XDG_RUNTIME_DIR");
+    if (!base || !*base) base = "/tmp";
+    snprintf(path, sizeof path, "%s/totk-recomp-live-position.json", base);
+#endif
+    built = 1;
+    return path;
+}
+
+static void coords_feed_tick(void) {
+    if (!cfg_bool("TOTK_COORDS_FEED")) return;
+    static uint64_t last;
+    uint64_t now = plat_now_ns();
+    if (now - last < 200000000ull) return;   // five times a second, as the overlay
+    last = now;
+    float xyz[3];
+    if (!frame_step_player_pos(xyz)) return;   // no save loaded yet
+    char text[192];
+    int n = snprintf(text, sizeof text, "{\"version\":1,\"t\":%llu,\"x\":%.1f,\"y\":%.1f,\"z\":%.1f}\n",
+                     (unsigned long long)plat_now_ms(), xyz[0], xyz[1], xyz[2]);
+    if (n <= 0 || n >= (int)sizeof text) return;
+    const char *path = coords_feed_path();
+    static int dir_made, told;
+    if (!dir_made) {   // %LOCALAPPDATA%\TotK Recomp: the file's own folder, made once
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s", path);
+        char *cut = strrchr(dir, '/');
+#ifdef _WIN32
+        char *bs = strrchr(dir, '\\');
+        if (!cut || (bs && bs > cut)) cut = bs;
+#endif
+        if (cut) *cut = 0, plat_file_mkdir_p(dir);
+        dir_made = 1;
+    }
+    if (!plat_file_write_atomic(path, text, (size_t)n) && !told) {
+        told = 1;
+        rt_log("coords: cannot write the live position feed %s", path);
+    }
+}
+
 static void coords_draw(float scale) {
     if (!coords_live()) return;
     static float xyz[3];
@@ -2975,6 +3027,7 @@ static void coords_draw(float scale) {
 
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
+    coords_feed_tick();   // runs with every present, whether or not anything is drawn
     cheats_frame(frame);   // the data cheats and the buttons of the cheats that need them held
     native_cheats_frame();   // the port's own switches: a setting changed outside the menu, followed
     if (!g_test.parsed) test_parse();

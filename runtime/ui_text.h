@@ -172,6 +172,7 @@ typedef enum {
     UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC,
     UI_MENU_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS_DESC,
     UI_MENU_COORDS, UI_MENU_COORDS_DESC,
+    UI_MENU_COORDS_FEED, UI_MENU_COORDS_FEED_DESC,
     UI_MENU_PLAY_TIME, UI_MENU_PLAY_TIME_DESC,
     UI_MENU_PLAY_TIME_HM,        // hours and minutes: "%llu h %02u min" (unsigned long long hours, unsigned minutes)
     UI_MENU_PLAY_TIME_SESSION,   // note under the total: "this run: %s" (the hours and minutes above)
