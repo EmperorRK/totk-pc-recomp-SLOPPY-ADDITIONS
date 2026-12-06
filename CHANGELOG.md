@@ -3,7 +3,24 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.3).
+(v1.3 to v1.3.3.1).
+
+## 1.3.3.1 — 2026-12-06
+
+Repair release: puts back what the 0.5.2 merge dropped, and gives 1.2.1 more room for graphics settings.
+
+- **Colour and render features work again:** the 0.5.2 merge took upstream's draw path and left the fork's features
+  unconnected, so their settings did nothing. The colour grade (Color tab), Hide HUD, the scene effects (GTAO, SSR,
+  SSGI, depth of field), MSAA and the hardware ray-tracing hooks are connected again.
+- **Larger heap budget on game 1.2.1:** settings that grow the game's memory (shadow map 2048, a long grass range) were
+  cut back at about 917 MB because more crashed while loading the material shaders. The cause was the size of the game's
+  own heap; the port now holds it at the largest size that boots (3008 MiB), and the growth budget rises to 990208 KiB.
+  Default settings are unchanged; 1.1.0 and 1.4.3 keep the old budget.
+- **Settings table fixes:** removed two stray rows the merge added (`hud_width`, `input`), gave `lod_bias` its -1..1
+  range, and `--probe-cfg` passes again.
+- **Probe fix:** `--probe-vkexec` no longer crashes reading the quick-select menu when no game is loaded.
+
+The ray-tracing known issue is unchanged.
 
 ## 1.3.3 — 2026-12-06
 
