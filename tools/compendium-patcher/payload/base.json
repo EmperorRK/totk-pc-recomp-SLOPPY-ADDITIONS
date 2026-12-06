@@ -2201,6 +2201,9 @@
   "/dist/map-app/assets/complete-map.js",
   "/dist/map-app/assets/complete-map.css",
   "/dist/map-app/vendor/leaflet.js",
-  "/dist/map-app/vendor/leaflet.css"
+  "/dist/map-app/vendor/leaflet.css",
+  "/dist/map-app/icons/zd/bubbulfrog.svg",
+  "/dist/map-app/icons/zd/locationpin.svg",
+  "/dist/map-app/icons/zd/schemastone.svg"
  ]
 }

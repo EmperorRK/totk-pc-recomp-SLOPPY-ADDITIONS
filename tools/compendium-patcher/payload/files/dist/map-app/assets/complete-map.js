@@ -1981,8 +1981,8 @@
       : "the ZGW app's own map pictures (the Compendium Patcher can add sharper ones from Zelda Dungeon)";
     return `<div class="cm-empty" style="text-align:left;line-height:1.45;margin-bottom:10px;">
       <strong>Base map.</strong> This map shows the ZGW chests, your progress on them and the live position, on
-      ${pictures}. The other markers (shrines, koroks, quests, outfits, the Hyrule Compendium) need marker data
-      that is not available yet.
+      ${pictures}. To add shrines, koroks, quests, outfits and the Hyrule Compendium, run the Compendium Patcher
+      again with Zelda Dungeon's zip and your TotK Recomp folder.
     </div>`;
   }
 

@@ -42,6 +42,9 @@ OWN_FILES = [
     '/dist/map-app/assets/complete-map.css',
     '/dist/map-app/vendor/leaflet.js',       # Leaflet, BSD-2-Clause (THIRD_PARTY_NOTICES.md)
     '/dist/map-app/vendor/leaflet.css',
+    '/dist/map-app/icons/zd/bubbulfrog.svg', # original geometric marker icons not in Zelda Dungeon's icon set
+    '/dist/map-app/icons/zd/locationpin.svg',
+    '/dist/map-app/icons/zd/schemastone.svg',
 ]
 # Never shipped: Zelda Dungeon's tiles, icons and markers (no licence), and data built from them and from game files.
 EXCLUDED = ('/dist/map-app/tiles/', '/dist/map-app/icons/zd/', '/dist/map-app/data/map-markers.json',

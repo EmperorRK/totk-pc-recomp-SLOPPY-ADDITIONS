@@ -183,9 +183,10 @@ path is tested on game **1.2.1** (103 hooks, played) and **1.4.3** (142 hooks, b
 - **The ZGW companion app** (showcase, compendium and Complete Map): the menu's **Link coordinates** toggle (General
   tab, off by default) was made for live view support in the updated companion app map editions, letting the map
   follow the player from the overlay. The [Compendium Patcher][patcher-zip] turns **your own**
-  `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into that map edition in two clicks: double-click
-  `Compendium-Patcher.cmd`, pick the exe. It ships only the map edition's own code and edits, never ZGW's app or
-  Zelda Dungeon's map pictures; those you can add yourself from Zelda Dungeon's page
+  `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into that map edition in two clicks (base map + live view + ZGW chests),
+  and can optionally build the full map (sharper Zelda Dungeon map pictures plus shrines, koroks, 253 quests, 135
+  outfits, Hyrule Compendium and save tracking) locally from a Zelda Dungeon zip you download yourself and your own
+  TotK Recomp folder. It ships only code and edits — never ZGW's app, Zelda Dungeon's files, or game data
   ([what is shipped and what is not](tools/compendium-patcher/README.md#what-this-patcher-contains-and-what-it-does-not)).
 - Which port builds it works on, and what the build-file patch changes: [docs/zgw.md](docs/zgw.md).
 
