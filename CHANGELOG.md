@@ -13,7 +13,7 @@ Quality-of-life, DLSS and cel-shading update on the 0.5.2 base:
   shield's remaining uses above the D-pad quick-select selection frame, hides while the strip slides, reads live
   equipped state from GameData, and follows the game picture on letterboxed screens.
 - **Cel shading toggle fix:** restored the per-draw shader swap (`vk_cel_select`) in `runtime/vk_exec_draw.c` that the
-  0.5.2 merge dropped in v1.3.2, so turning Cel shading off in Screen settings changes the picture again.
+  0.5.2 merge dropped in v1.3.2, so turning Cel shading off on the Lighting tab changes the picture again.
 - **DLSS models M and L:** added `m` (steadiest, slower) and `l` (Ultra Performance) to `dlss_preset` and the
   12-language menu selector.
 - **Documentation:** reworked the README, added `CHANGELOG.md`, `ROADMAP.md`, `docs/README.md`, `docs/frame-times.md`,
