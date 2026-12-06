@@ -109,7 +109,7 @@ Accepted work merges into `main` and reaches players with the next tagged releas
 
 ## Releases
 
-A release is a tag on `main` (`v<VERSION>`) with the setup zip from `tools/make_custom_setup.py`. Write its [CHANGELOG.md](CHANGELOG.md) entry first, under `## <version> — <date>`, and start the GitHub release notes from it: `python tools/release_notes.py <version> > notes.md`, then `gh release create v<version> --notes-file notes.md` (or `gh release edit`). Add known issues to the changelog entry, not only to the release page, so the two never disagree. Publishing the release runs `.github/workflows/release-tools.yml`, which attaches the ZGW tool zips.
+A release is a tag on `main` (`v<VERSION>`) with the setup zip from `tools/make_custom_setup.py`. Build the native `.tkcl` merger helper first: `python tools/build_tkmerge.py` reads `refs/TkSharp` (`tools/fetch_refs.sh`) and writes `build/tkmerge/totk_tkmerge.exe` and its `.id`, which the packer copies into the setup's `bin/` and stops without. Write its [CHANGELOG.md](CHANGELOG.md) entry first, under `## <version> — <date>`, and start the GitHub release notes from it: `python tools/release_notes.py <version> > notes.md`, then `gh release create v<version> --notes-file notes.md` (or `gh release edit`). Add known issues to the changelog entry, not only to the release page, so the two never disagree. Publishing the release runs `.github/workflows/release-tools.yml`, which attaches the ZGW tool zips.
 
 ## Coding agents
 

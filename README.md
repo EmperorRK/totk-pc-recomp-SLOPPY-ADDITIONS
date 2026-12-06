@@ -166,10 +166,13 @@ with `not in this build` because their sites are the 1.2.1 ones.
 
 ### ZGW mod support
 
-The large **ZGW** mod runs on the port through a converter in this repo. It merges TKMM's export, leaves out the
-Switch-only plugins (UltraCam, WiiXLaunch) and patches the port's two build files so ZGW's code plugin is accepted.
-Tested on game **1.2.1** (103 hooks, played) and **1.4.3** (142 hooks, booted).
+The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
+itself: the port reads TKMM's archive format, leaves out the Switch-only plugins (UltraCam, WiiXLaunch) and builds
+ZGW's code plugin in. The converter in this repo still installs a TKMM export as its own `mods\ZGW` folder, and that
+path is tested on game **1.2.1** (103 hooks, played) and **1.4.3** (142 hooks, booted).
 
+- **Install (archive):** put `ZGW-1.0.8.tkcl` in `mods\` and start the game. The setup merges it (about a minute for
+  2.7 GB) and starts the game again; see [docs/mods.md#tkmm-archives-tkcl](docs/mods.md#tkmm-archives-tkcl).
 - **Install (no manual copying):** merge your mods in TKMM as usual, unzip the [converter zip][converter-zip],
   double-click `ZGW-GUI.cmd`, pick your TKMM merge folder and your TotK Recomp folder, and press *Install ZGW*. Simple
   4-step guide with pictures: [tools/zgw/README.md](tools/zgw/README.md).
