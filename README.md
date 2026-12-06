@@ -12,7 +12,7 @@ camera, a profiler and quality-of-life fixes on top.
 >
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
-**[Download v1.3.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.2)** ·
+**[Download v1.3.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.3)** ·
 [Install](#installing) · [Features](#what-this-fork-adds) · [Limitations](#known-limitations) ·
 [All documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) ·
 [Report a problem](#reporting-a-problem)
@@ -27,8 +27,8 @@ Vulkan 1.3 (`VK_EXT_external_memory_host` recommended: without it the game copie
 about 36 GiB free during setup (20 GiB after). The release is for Windows; the port also builds on Linux from source
 ([docs/building.md](docs/building.md)).
 
-1. Download **[SLOPPY-ADDITIONS-1.3.2-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3.2/SLOPPY-ADDITIONS-1.3.2-windows.zip)**
-   from the [v1.3.2 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.2) and unpack it.
+1. Download **[SLOPPY-ADDITIONS-1.3.3-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3.3/SLOPPY-ADDITIONS-1.3.3-windows.zip)**
+   from the [v1.3.3 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.3) and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*.
 3. Pick your game files (**1.2.1 or 1.4.3**: the same setup detects which), the language and an install folder, and
    press *Start*. The setup builds the game once. With an NVIDIA RTX GPU it also downloads NVIDIA DLSS, unless you untick
@@ -45,11 +45,11 @@ before changing an install's build. The setup itself is described in [docs/insta
 
 | | |
 |---|---|
-| **Current release** | [v1.3.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.2): upstream 0.5.2 plus every fork feature, one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
+| **Current release** | [v1.3.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.3): upstream 0.5.2 plus hovered durability numbers (1.2.1), DLSS models M and L, and the restored cel-shading toggle; one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite and hardware ray tracing: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Ray tracing is partly broken in the 1.3 line. |
-| **On by default** | The port's own fixes and the Quality-of-life rows. The graphics suite, ray tracing and every cheat start **off**: nothing that changes the picture or gives an advantage is on unless you turn it on. |
+| **On by default** | The port's own fixes and the Ultrahand part limit. Durability numbers, the graphics suite, ray tracing and every cheat start **off**: nothing that changes the picture or gives an advantage is on unless you turn it on. |
 
 ## What this fork adds
 
@@ -61,8 +61,9 @@ game's picture changes. All of it is off by default; the [Performance](#performa
 - **Colour grading:** Game / Filmic / AgX curves, 10-bit SDR output with dither, `.cube` 3D LUTs and clarity.
 - **Ambient occlusion:** full-resolution XeGTAO with a depth-aware denoise.
 - **Screen-space reflections and GI:** Hi-Z reflections and multi-bounce GI at half resolution with an A-Trous denoiser.
-- **Anti-aliasing:** SMAA 1x before the HUD, a Catmull-Rom / Lanczos-3 SSAA downscaler, and true Vulkan MSAA 2x/4x/8x.
+- **Anti-aliasing and upscaling:** SMAA 1x before the HUD, a Catmull-Rom / Lanczos-3 SSAA downscaler, true Vulkan MSAA 2x/4x/8x, and DLSS models M and L in the DLSS preset selector.
   The upstream DLSS / FSR / DLAA upscalers still run the display path.
+- **Cel shading toggle:** live switch on the Screen tab to swap cel-shaded character/gear shaders for smooth PBR shading.
 - **Resolution and shadows:** output resolution, render scale, dynamic resolution, shadow map size and reach, grass
   range, each guarded so a combination that would exhaust the game's memory is clamped instead of crashing.
 - **HDR and 10-bit output,** with the menu and HUD kept at their own brightness.
@@ -134,7 +135,7 @@ with `not in this build` because their sites are the 1.2.1 ones.
 
 ### Quality of life and the port's fixes
 
-- **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128.
+- **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128 (on by default), and **Durability numbers** (1.2.1, off by default: shows the hovered weapon's, bow's or shield's remaining uses above the D-pad quick-select frame, hidden while sliding).
 - **The port's high-frame-rate fixes,** on by default and each one switchable: climbing, the two Shrine launchers'
   timing, lightning chances per frame, the audio drain, the physics bounce, the real-time clock and the cloth clock,
   plus stutter-free frame pacing.

@@ -13,9 +13,6 @@ The 1.4 release ships once shield surfing and Descend pass their in-game checks.
 
 | Feature | What it does | Status |
 |---|---|---|
-| **Durability numbers** | Shows the remaining durability of the weapon, bow or shield under the cursor in the D-pad quick-select strip. | Done |
-| **Cel-shading toggle fix** | The cel-shading switch stopped changing the picture in 1.3.2, because the 0.5.2 merge dropped the line that applies it. | Done |
-| **DLSS models M and L** | Two more DLSS model choices in the menu: M, the steadiest, and L, for Ultra Performance. | Done |
 | **Shield surfing without wear or friction** | Surf on a shield without it wearing down, and with less drag. | In progress |
 | **Descend** | The reverse of Ascend: aim down, travel down through the ground, preview the exit, and drop out or go back. Modelled on the Ultimate Ascend mod. | In progress |
 

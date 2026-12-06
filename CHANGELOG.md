@@ -2,8 +2,24 @@
 
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
-[TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 release-candidate line
-(v1.3 to v1.3.2).
+[TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
+(v1.3 to v1.3.3).
+
+## 1.3.3 — 2026-12-06
+
+Quality-of-life, DLSS and cel-shading update on the 0.5.2 base:
+
+- **Durability numbers** (Quality-of-life tab, off by default, game 1.2.1): shows the hovered weapon's, bow's or
+  shield's remaining uses above the D-pad quick-select selection frame, hides while the strip slides, reads live
+  equipped state from GameData, and follows the game picture on letterboxed screens.
+- **Cel shading toggle fix:** restored the per-draw shader swap (`vk_cel_select`) in `runtime/vk_exec_draw.c` that the
+  0.5.2 merge dropped in v1.3.2, so turning Cel shading off in Screen settings changes the picture again.
+- **DLSS models M and L:** added `m` (steadiest, slower) and `l` (Ultra Performance) to `dlss_preset` and the
+  12-language menu selector.
+- **Documentation:** reworked the README, added `CHANGELOG.md`, `ROADMAP.md`, `docs/README.md`, `docs/frame-times.md`,
+  and updated the ZGW tool guides.
+
+The ray-tracing known issue is unchanged.
 
 ## 1.3.2 — 2026-12-05
 
