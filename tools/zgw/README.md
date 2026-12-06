@@ -4,11 +4,17 @@ How to run **ZGW** on **TotK Recomp** on Windows, starting from TKMM.
 Tested on game updates **1.2.1** and **1.4.3**, on stock TotK Recomp 0.5.1 and on the SLOPPY ADDITIONS fork. This is an
 unofficial workaround, not part of TotK Recomp or ZGW.
 
-> **Which builds work.** Stock 0.5.1 and SLOPPY ADDITIONS **1.0-1.3**: both game updates **1.2.1** and **1.4.3**. On the
-> 0.5.1 line (1.0-1.2) the patch below adds the plugin support. SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) already
-> carries ZGW support for game **1.2.1**, but only the older 1.2.1-era plugin checker, which refuses the **1.4.3** plugin;
-> this tool recognises that file and upgrades it, so 1.4.3 works there too. Stock upstream 0.5.2 and newer are not
-> supported.
+> **Which builds work.** Stock 0.5.1 and SLOPPY ADDITIONS **1.0 to 1.3.2**: both game updates **1.2.1** and **1.4.3**.
+> On the 0.5.1 line (1.0-1.2) the patch below adds the plugin support. The SLOPPY ADDITIONS **1.3 line** (1.3, 1.3.1,
+> 1.3.2: the 0.5.2 rebase) already carries ZGW support for game **1.2.1**, but only the older 1.2.1-era plugin checker,
+> which refuses the **1.4.3** plugin; this tool recognises that file and upgrades it, so 1.4.3 works there too. Stock
+> upstream 0.5.2 and newer are not supported.
+
+**Download:** [ZGW-Converter.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip)
+from the latest release holds this folder. Unpack it anywhere and double-click `ZGW-GUI.cmd`.
+
+**In short:** merge ZGW in TKMM → [point the window at the merge and your game](#the-easy-way-the-window) → Install →
+start `totk.exe` and let it rebuild → [check the Mods tab](#6-check-the-mods-tab).
 
 ## Why this is needed
 
@@ -38,8 +44,9 @@ and upscaling options instead. WiiXLaunch is left out too: it is a Switch-only l
 
 ## You need
 
-- TotK Recomp **0.5.1**, or any SLOPPY ADDITIONS **1.x-custom** build, on Windows, installed and working, with no other mods yet. **Or SLOPPY ADDITIONS 1.3.** **Not stock upstream 0.5.2 or newer.** The patch script checks the version
-  and won't touch any other.
+- TotK Recomp **0.5.1**, or any SLOPPY ADDITIONS **1.x-custom** build (1.0 to 1.3.2), on Windows, installed and
+  working. **Not stock upstream 0.5.2 or newer.** The patch script checks the version and won't touch any other.
+  Other mods can stay: ZGW installs as its own `mods\ZGW` folder beside them.
 - **TKMM** with ZGW in a profile.
 - Your game update. The ZGW export carries a code patch (`.ips`) for the update it was made for; TotK Recomp loads
   only the one matching your installed update.
@@ -47,6 +54,8 @@ and upscaling options instead. WiiXLaunch is left out too: it is a Switch-only l
 ## The easy way: the window
 
 Double-click **`ZGW-GUI.cmd`**. A window opens with two folders to fill in:
+
+![The ZGW for TotK Recomp window: the TKMM merge folder, the TotK Recomp folder, the Install, Remove and Check buttons, and the log](images/window.png)
 
 1. **Your TKMM merge result** — the folder TKMM merged into (it holds `RomfsLiteEX` or `romfs`, and `exefs`). It is filled in from TKMM's last merge folder when that can be found; otherwise press **Browse...**.
 2. **Your TotK Recomp folder** — the folder with `totk.exe` in it. **Find game folder** looks for installs in the usual places.
@@ -163,7 +172,13 @@ minute means it skipped the plugin (see *Troubleshooting*). The game then starts
 ### 6. Check the Mods tab
 
 Open the menu (F1) and go to **Mods**. ZGW should be on with no warning under it, and **Use ZGW without its code**
-should be **off**. `build-cache\plugins.status` in the game folder should read `plugin ... plugin0, <N> hooks` (**103** on game 1.2.1, **142** on 1.4.3).
+should be **off**. With ZGW selected, the right-hand pane says how many game files it replaces and adds and how many
+hooks its plugin runs. `build-cache\plugins.status` in the game folder should read `plugin ... plugin0, <N> hooks`
+(**103** on game 1.2.1, **142** on 1.4.3).
+
+![The Mods tab with ZGW on: the pane says it replaces 12,500 game files, adds 24,691, and its plugin runs 142 hooks into the game code](images/mods-tab.png)
+
+*A working install on game 1.4.3 (SLOPPY ADDITIONS 1.3.2): ZGW on, its plugin running 142 hooks.*
 
 Restart the game once more. ZGW replaces the game's UI layout file, and the port reapplies its own 60 fps fixes to it
 in the background for the next start.
@@ -214,9 +229,9 @@ the game without the plugin. **Remove ZGW** in the window does both in one step.
 ## Known limits
 
 - **Tested on game updates 1.2.1 and 1.4.3.** ZGW names game updates 1.0.0 to 1.4.3; the ones in between haven't been tried with the port.
-- **Game 1.4.3 on a 1.3-built install is verified in the plugin check only.** The 1.3 line's older checker is replaced
-  by the one that accepts the 1.4.3 plugin, and that replacement has been run against a recorded 1.4.3 plugin run
-  (accepted, 142 hooks); a full boot of game 1.4.3 on a 1.3-built install has not been played through yet.
+- **Game 1.4.3 on a 1.3-line install boots with the plugin in, but has had little play.** With the upgraded checker the
+  1.4.3 plugin is accepted (142 hooks) and the game booted with ZGW's 37,191 files mounted on a 1.3 install; a 1.3.2
+  install records the same verdict. A long play-through on that combination has not been done yet.
 - **ZGW's SD card settings don't load.** ZGW reads `ZGW\TOTK\Config\Heap.ini` from inside a hook on the system's SD card
   mount, which never runs in the port, so it uses its built-in heap sizes.
 - **Not every feature has been played through.** If one breaks or crashes, `logs\totk.log` from that run names the code

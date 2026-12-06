@@ -7,6 +7,15 @@ into a new portable exe.
 This is a helper for the companion app, not for TotK Recomp itself. The ZGW mod converter lives
 next door in [`../zgw`](../zgw/README.md).
 
+**Download:** [ZGW-Compendium-Patcher.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Compendium-Patcher.zip)
+from the latest release holds this folder. The companion app itself is a separate download and is not in this
+repository.
+
+**Why rebuild it:** the updated app's Live tab can follow the player from TotK Recomp's **Link coordinates** overlay
+(menu, General tab) as well as from the curved minimap ring, prefers the overlay in Auto mode, and switches the map
+between Sky, Surface and Depths as the player changes layer. Older portable exes don't have those map features; this
+tool packs the current app into one.
+
 ## What it does
 
 1. Unpacks the old portable exe (NSIS → `app-64.7z`).
