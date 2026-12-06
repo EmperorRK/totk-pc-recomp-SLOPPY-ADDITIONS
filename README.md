@@ -14,7 +14,8 @@ camera, a profiler and quality-of-life fixes on top.
 
 **[Download v1.3.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.2)** ·
 [Install](#installing) · [Features](#what-this-fork-adds) · [Limitations](#known-limitations) ·
-[All documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Report a problem](#reporting-a-problem)
+[All documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) ·
+[Report a problem](#reporting-a-problem)
 
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
@@ -222,6 +223,7 @@ Testers: [docs/tester-guide.md](docs/tester-guide.md). Contributors: [CONTRIBUTI
 | [`tests/`](tests) | the checks a change has to pass |
 | [`totk.ini.example`](totk.ini.example) | every player setting with its default; copy lines into `totk.ini` next to `totk.exe` |
 | [`CHANGELOG.md`](CHANGELOG.md) | the fork's releases |
+| [`ROADMAP.md`](ROADMAP.md) | what the fork plans to add next, by area and status |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | the code taken from other projects, with its licence |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | how to report bugs and prepare pull requests |
 | `config.example.toml` | for building from source: copy to `config.local.toml` and set your game and key paths ([docs/building.md](docs/building.md)) |

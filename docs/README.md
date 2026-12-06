@@ -19,6 +19,8 @@ and how to install it.
 
 Every player setting with its default is in [`totk.ini.example`](../totk.ini.example).
 
+What is coming next: [ROADMAP.md](../ROADMAP.md). What has shipped: [CHANGELOG.md](../CHANGELOG.md).
+
 ## Testing and reporting
 
 | Document | What it covers |
