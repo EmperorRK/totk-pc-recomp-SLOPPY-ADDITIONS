@@ -59,7 +59,7 @@ Several of these port changes that moistman7 proposed to the upstream project (p
 | Feature | What it does | Status |
 |---|---|---|
 | **Any frame rate limit** | The frame rate limit becomes a 30–240 slider, with the monitor's rate at one end (#1660). | Planned |
-| **Contact shadows while cooking** | Contact shadows can look wrong while cooking indoors or in a cave; to be reproduced, then fixed. | Planned |
+| **Contact shadows while cooking** | Contact shadows could darken rooms and caves around the cooking pot. The fix (from upstream) shipped in 1.3.4; it is being checked while cooking indoors and in a cave. | Testing |
 | **Grass reach on 1.4.3** | The grass range setting acts on 1.4.3 as fully as it does on 1.2.1 (#1697). | Planned |
 | **Fog and sky grading** | Colour grading that can treat fog and sky separately from the scene. | Planned |
 | **Better HDR** | A cleaner SDR fallback, dithering and more precise skies in HDR (#1642). | Planned |
