@@ -157,19 +157,23 @@ public sealed class RecompTkRom : ITkRom
 
     private static (string RomfsBin, string? IndexBin, string? IndexJson) ResolvePaths(string dir)
     {
-        // Accept either <install> (containing romfs/romfs.bin + romfs-index.bin) or <install>/romfs directly
+        // The index.json beside romfs.bin is written with that image, so it is the authoritative one: romfs-index.bin
+        // beside the exe is rebuilt after a game update in the Compile step, which runs after MergeMods, so it can still
+        // describe the previous version when the merge reads it. The bin is used only where no index.json exists.
         var romfsSub = Path.Combine(dir, "romfs", "romfs.bin");
         if (File.Exists(romfsSub)) {
             var idxBin = Path.Combine(dir, "romfs-index.bin");
             var idxJson = Path.Combine(dir, "romfs", "index.json");
-            return (romfsSub, File.Exists(idxBin) ? idxBin : null, File.Exists(idxJson) ? idxJson : null);
+            bool json = File.Exists(idxJson);
+            return (romfsSub, json ? null : File.Exists(idxBin) ? idxBin : null, json ? idxJson : null);
         }
 
         var directBin = Path.Combine(dir, "romfs.bin");
         if (File.Exists(directBin)) {
             var parentIdxBin = Path.Combine(Path.GetDirectoryName(dir) ?? dir, "romfs-index.bin");
             var idxJson = Path.Combine(dir, "index.json");
-            return (directBin, File.Exists(parentIdxBin) ? parentIdxBin : null, File.Exists(idxJson) ? idxJson : null);
+            bool json = File.Exists(idxJson);
+            return (directBin, json ? null : File.Exists(parentIdxBin) ? parentIdxBin : null, json ? idxJson : null);
         }
 
         throw new FileNotFoundException($"Could not find romfs.bin under '{dir}'.");
