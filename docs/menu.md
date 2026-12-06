@@ -138,7 +138,8 @@ save and load, walk scale. **Sticks:** left and right dead zone, stick camera sp
 ## General
 
 How the game runs and which language it runs in. **Running:** Frame rate limit, Frame generation, Frame queue, Console
-mode (docked / handheld), Keep running out of focus, Play time, Link coordinates. **Language:** Game language, Menu language.
+mode (docked / handheld), Keep running out of focus, Play time, Link coordinates (live player position overlay, made
+for live view support in the updated ZGW companion app map editions). **Language:** Game language, Menu language.
 **Presence:** Discord Rich Presence. **Build:** the port version and the game update — what a bug report asks for first,
 and where it moved when the title line became the tab strip.
 

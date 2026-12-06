@@ -247,7 +247,7 @@
 # Which tables the Pipeline Profiler overlay displays when perf_overlay = pipeline: options, calls, or both.
 # profiler_view = both
 
-# Live player position (x, y, z) in the top left corner, refreshed five times a second. Off by default.
+# Live player position (x, y, z) in the top left corner, refreshed five times a second; made for live view support in the updated ZGW companion app map editions. Off by default.
 # coords = off
 
 # Global texture LOD bias added to every sampler: -1 sharpens .. 1 blurs; 0 is the game's own.

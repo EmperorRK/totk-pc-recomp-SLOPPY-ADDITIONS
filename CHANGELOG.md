@@ -47,7 +47,8 @@ with the quick wins of 1.3.1. The ray-tracing known issue is unchanged.
 
 Quick wins on the 1.3 base:
 
-- the **Link coordinates** overlay (General tab, off by default);
+- the **Link coordinates** overlay (General tab, off by default; made for live view support in the updated ZGW
+  companion app map editions);
 - a **texture LOD bias** selector (Advanced → Render fixes, nine steps from -1 to +1, clamped to the GPU's limit,
   0 by default);
 - a toast when a non-16:9 output falls back to 16:9 with bars for want of its HUD layout;

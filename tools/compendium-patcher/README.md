@@ -11,10 +11,10 @@ next door in [`../zgw`](../zgw/README.md).
 from the latest release holds this folder. The companion app itself is a separate download and is not in this
 repository.
 
-**Why rebuild it:** the updated app's Live tab can follow the player from TotK Recomp's **Link coordinates** overlay
-(menu, General tab) as well as from the curved minimap ring, prefers the overlay in Auto mode, and switches the map
-between Sky, Surface and Depths as the player changes layer. Older portable exes don't have those map features; this
-tool packs the current app into one.
+**Why rebuild it:** TotK Recomp's **Link coordinates** toggle (menu, General tab, off by default) was made for live
+view support in the updated companion app map editions. The updated app's Live tab reads that overlay as well as the
+curved minimap ring, prefers the overlay in Auto mode, and switches the map between Sky, Surface and Depths as the
+player changes layer. Older portable exes don't have those map features; this tool packs the current app into one.
 
 **Works with:** the ZGW 1.0.7 and 1.0.8 portables. Both ship the same Electron 44.11.5 runtime; 1.0.8 changes only
 the version labels and a cache tag, with no new app content, so either one makes the same companion app. The

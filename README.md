@@ -152,8 +152,9 @@ Tested on game **1.2.1** (103 hooks, played) and **1.4.3** (142 hooks, booted).
   merge is for and warns when it doesn't match the install.
 - **Your other mods stay:** ZGW installs as its own `mods\ZGW` folder, and each code plugin is judged on its own
   ([docs/mods.md](docs/mods.md#code-plugins-exefs-subsdk)).
-- **The ZGW companion app** (showcase, compendium and Complete Map) can follow the player from the menu's **Link
-  coordinates** overlay. The app is a separate download; the [Compendium Patcher][patcher-zip]
+- **The ZGW companion app** (showcase, compendium and Complete Map): the menu's **Link coordinates** toggle (General
+  tab, off by default) was made for live view support in the updated companion app map editions, letting the map
+  follow the player from the overlay. The app is a separate download; the [Compendium Patcher][patcher-zip]
   ([readme](tools/compendium-patcher/README.md)) rebuilds its exe with those map features from the ZGW 1.0.7 or
   1.0.8 portable.
 - Which port builds it works on, and what the build-file patch changes: [docs/zgw.md](docs/zgw.md).
