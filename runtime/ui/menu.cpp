@@ -2957,13 +2957,12 @@ static const char *coords_feed_path(void) {
     static char path[1024];
     static int built;
     if (built) return path;
+    char base[768];   // plat_getenv gives 0 for an unset, empty or too long variable
 #ifdef _WIN32
-    const char *base = plat_getenv("LOCALAPPDATA");
-    if (!base || !*base) base = ".";
+    if (!plat_getenv("LOCALAPPDATA", base, sizeof base)) snprintf(base, sizeof base, ".");
     snprintf(path, sizeof path, "%s\\TotK Recomp\\live-position.json", base);
 #else
-    const char *base = plat_getenv("XDG_RUNTIME_DIR");
-    if (!base || !*base) base = "/tmp";
+    if (!plat_getenv("XDG_RUNTIME_DIR", base, sizeof base)) snprintf(base, sizeof base, "/tmp");
     snprintf(path, sizeof path, "%s/totk-recomp-live-position.json", base);
 #endif
     built = 1;
