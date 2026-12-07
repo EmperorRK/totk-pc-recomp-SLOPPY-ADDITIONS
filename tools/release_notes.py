@@ -29,10 +29,17 @@ def main(argv):
     if body is None:
         print(f'release_notes: CHANGELOG.md has no "## {version}" section', file=sys.stderr)
         return 1
-    print(f'# SLOPPY ADDITIONS {version}\n\n{body}\n\nInstall or update: run the setup in '
-          f'SLOPPY-ADDITIONS-{version}-windows.zip ([README]({REPO}#installing)); saves, settings and mods are kept. '
-          f'Already set up? When the release page offers SLOPPY-ADDITIONS-{version}-update-windows.zip, unpack it '
-          f'into your existing setup folder and download only what changed. '
+    # The footer says which of the two downloads to take; README.md "Updating" has the same steps in full.
+    print(f'# SLOPPY ADDITIONS {version}\n\n{body}\n\n'
+          f'## Which download?\n\n'
+          f'- **Already playing an earlier release:** take `SLOPPY-ADDITIONS-{version}-update-windows.zip`, unpack it '
+          f'into your **setup folder** (the one with `TotK-Setup.exe`, not the one with `totk.exe`), start '
+          f'`TotK-Setup.exe` from there and press *Start*. If the setup says the folder holds other tools, use the '
+          f'full download instead; your install has not been touched at that point.\n'
+          f'- **New install, or the quick update was refused:** take `SLOPPY-ADDITIONS-{version}-windows.zip`, unpack '
+          f'it into a new folder and run its `TotK-Setup.exe` ([README]({REPO}#installing)); pick your existing '
+          f'install folder to update it.\n\n'
+          f'Saves, settings and mods are kept either way ([updating]({REPO}#updating)). '
           f'All releases: [CHANGELOG.md]({REPO}/blob/main/CHANGELOG.md).')
     return 0
 

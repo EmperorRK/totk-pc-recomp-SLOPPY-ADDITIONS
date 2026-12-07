@@ -13,7 +13,7 @@ camera, a profiler and quality-of-life fixes on top.
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
 **[Download v1.3.5.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.2)** ·
-[Install](#installing) · [Features](#what-this-fork-adds) · [Limitations](#known-limitations) ·
+[Install](#installing) · [Update](#updating) · [Features](#what-this-fork-adds) · [Limitations](#known-limitations) ·
 [All documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) ·
 [Suggest a feature](#suggesting-a-feature) · [Report a problem](#reporting-a-problem)
 
@@ -38,14 +38,30 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 4. Play `totk.exe` from the install folder. `F1` opens the settings menu; the controls are in
    [docs/controls.md](docs/controls.md).
 
-**Updating:** run a newer setup on the same folder; saves and settings are kept. Every release also has a small
-**SLOPPY-ADDITIONS-<version>-update-windows.zip**: unpack it into the folder of your current setup (the one with
-`TotK-Setup.exe`, `python`, `llvm` and `bin`) and start `TotK-Setup.exe` from there. It carries only the files that
-change between releases, so it is a fraction of the full download, and the setup keeps unchanged tools and build
-objects in place. An update that changes the base game or the toolchain pins still needs the full download. The setup
-window asks GitHub once at start whether a newer release exists and, if so, links to its release page (no account and
-no data sent; offline it stays quiet). Saves live in the install folder's `profile\save`: back it up before changing an
-install's build. The setup is described in [docs/installer.md](docs/installer.md).
+### Updating
+
+Two folders matter here: the **setup folder** is where you unpacked the download (it holds `TotK-Setup.exe`, `python`,
+`llvm` and `bin`); the **install folder** is the one you picked in the setup (it holds `totk.exe`). Saves, settings and
+mods stay in the install folder and are kept by both ways of updating. Back up `profile\save` in the install folder
+first anyway.
+
+**Quick update (small download, recommended):**
+
+1. Download **SLOPPY-ADDITIONS-<version>-update-windows.zip** from the [latest release][latest-release].
+2. Unpack it into your **setup folder**, replacing the files there. Not into the install folder.
+3. Start `TotK-Setup.exe` from the setup folder, check that the install folder is the one you play from, and press
+   *Start*. A release that only changes the port's code finishes in seconds.
+
+The setup first checks that the setup folder holds the tools this release was built with. If it doesn't (your setup is
+too old, or you deleted the setup folder), it says so before touching your install. Use the full update then.
+
+**Full update (always works):** download **SLOPPY-ADDITIONS-<version>-windows.zip**, unpack it into a new folder,
+start its `TotK-Setup.exe` and pick your existing install folder.
+
+The setup window asks GitHub once at start whether a newer release exists and, if so, links to its release page (no
+account and no data sent; offline it stays quiet). The setup is described in [docs/installer.md](docs/installer.md).
+
+[latest-release]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest
 
 ### Antivirus warnings
 
