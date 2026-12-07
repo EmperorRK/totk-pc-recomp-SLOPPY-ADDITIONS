@@ -1081,7 +1081,9 @@ def selftest(layout, shots=None):
         root.destroy()
 
     root.after(200, run_all)
-    root.after(60000, root.destroy)   # never leaves a window open
+    # never leaves a window open; the walk takes about 45 s alone and longer on a loaded machine or CI runner, so the
+    # guard is generous instead of cutting a slow run short (the process exits earlier on success)
+    root.after(300_000, root.destroy)
     root.mainloop()
     return 0 if len(steps) == len(UI_LANGUAGES) and all(steps) and mixed == [False] else 1
 
