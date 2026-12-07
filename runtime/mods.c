@@ -726,8 +726,9 @@ static int hex_digit(char c) {
                                   : -1;
 }
 
-// One line: "<file hash>\t<content hash>\t<offset in main>\t<bytes>[\tbase]", all hex. 0 when malformed.
-typedef struct { char key[9], content[9]; uint64_t off; uint8_t bytes[256]; int n, base; } DataRun;
+// One line: "<file hash>\t<content hash>\t<offset in main>\t<bytes>[\tbase|\ttext]", all hex. 0 when malformed. text:
+// a patch file's words in main's zero gaps between functions, below code_end (tools/exefs_patches.py far_convert).
+typedef struct { char key[9], content[9]; uint64_t off; uint8_t bytes[256]; int n, base, text; } DataRun;
 static int parse_run(const char *line, size_t len, DataRun *r) {
     char copy[1100], *f[6];
     if (len >= sizeof copy) return 0;
@@ -752,8 +753,9 @@ static int parse_run(const char *line, size_t len, DataRun *r) {
         if (hi < 0 || lo < 0) return 0;
         r->bytes[i] = (uint8_t)(hi << 4 | lo);
     }
-    r->base = nf == 5;
-    return nf == 4 || (!strcmp(f[4], "base") && r->n == 8);
+    r->base = nf == 5 && !strcmp(f[4], "base");
+    r->text = nf == 5 && !strcmp(f[4], "text");
+    return nf == 4 || (r->base && r->n == 8) || r->text;
 }
 
 // Stores n bytes into the loaded main at a: a read-only page (.rodata, loader.c seal) is writable for its part of the
@@ -772,6 +774,26 @@ static int store_main(uint64_t a, const uint8_t *from, int n) {
         from += k;
         n -= k;
     }
+    return 1;
+}
+
+static int (*span_store)(uint64_t addr, const uint8_t *bytes, int n);
+static int record_store(uint64_t addr, const uint8_t *bytes, int n);
+
+// 1 when store writes the loaded main (store_main, or record_store in front of it), not a test buffer.
+static int stores_main(int (*store)(uint64_t, const uint8_t *, int)) {
+    return store == store_main || (store == record_store && !span_store);
+}
+
+// 1 when the n bytes of the loaded main at a are readable and all zero.
+static int zeros_main(uint64_t a, int n) {
+    uint64_t end;
+    for (uint64_t p = a & ~0xFFFull; p < a + (uint64_t)n; p += 0x1000) {
+        int prot = plat_mem_state(p, p + 0x1000, &end);
+        if (prot != PLAT_PROT_READ && prot != PLAT_PROT_RW) return 0;
+    }
+    for (int i = 0; i < n; i++)
+        if (((const uint8_t *)(uintptr_t)a)[i]) return 0;
     return 1;
 }
 
@@ -799,9 +821,11 @@ long mods_exefs_data(const ModInfo *m, uint64_t base, uint64_t size, uint64_t co
             char kind[16], over[256], note[256];
             // a line whose file the status does not list as built (another content) or that leaves main's data: the
             // two build-cache files and this build disagree
+            // a text line may lie below code_end, in main's code and its padding, but only over zeros: the gaps between
+            // functions, where no lifted code reads; anything else there is the game's own instructions
             if (!parse_run(line, len, &r) || !status_line(r.key, r.content, kind, over, note) ||
-                (strcmp(kind, "code") && strcmp(kind, "data")) || r.off < code_end || r.off > size ||
-                (uint64_t)r.n > size - r.off) {
+                (strcmp(kind, "code") && strcmp(kind, "data")) || (!r.text && r.off < code_end) || r.off > size ||
+                (uint64_t)r.n > size - r.off || (r.text && stores_main(store) && !zeros_main(base + r.off, r.n))) {
                 rt_log("mods: %s: a line of build-cache/exefs.data does not fit this build: %.*s", m->name, (int)len,
                        line);
                 return -1;
@@ -957,7 +981,6 @@ static void code_conflicts(void) {
 typedef struct { uint64_t addr; int n, id, pos; } DataSpan;
 static DataSpan *spans;
 static int nspans, cap_spans, span_id, span_pos;
-static int (*span_store)(uint64_t addr, const uint8_t *bytes, int n);
 
 static int record_store(uint64_t addr, const uint8_t *bytes, int n) {
     if (!(span_store ? span_store : store_main)(addr, bytes, n)) return 0;

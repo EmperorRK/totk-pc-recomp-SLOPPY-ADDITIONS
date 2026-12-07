@@ -34,11 +34,12 @@ def _read_encoded(img, off, enc, pc_base):
 
 
 class Module:
-    def __init__(self, name, path, base, simd='c', plugin=False, image=None, rets=(), seeds=()):
+    def __init__(self, name, path, base, simd='c', plugin=False, image=None, rets=(), seeds=(), code_end=None):
         """image, rets, seeds: a plugin's lift (recomp/patches.py `plugin`): its .text is taken from image (the plugin's
         image after its init, holding the hook stubs and trampolines the file has as zeros), the words at the image
         offsets rets become `ret` (an inline-hook stub's b to its trampoline), and the image offsets seeds are function
-        starts too."""
+        starts too. code_end: an image offset past .text, up to .rodata's start: the lift covers the zero padding after
+        .text up to there too, where a patch file's new code lies (recomp/patches.py `code`, gen.py open_module)."""
         self.name = name
         self.nso = Nso(str(path))
         self.base = base
@@ -57,7 +58,11 @@ class Module:
         self.extra_seeds = [base + o for o in seeds]
         self.lo = base + n.text[0]
         self.hi = self.lo + n.text[1]
-        self.words = np.frombuffer(self.image, dtype='<u4', count=n.text[1] // 4, offset=n.text[0])
+        if code_end is not None:
+            if not n.text[0] + n.text[1] <= code_end <= n.rodata[0] or code_end % 4:
+                raise ValueError(f'{name}: code end {code_end:#x} lies outside the padding after .text')
+            self.hi = base + code_end
+        self.words = np.frombuffer(self.image, dtype='<u4', count=(self.hi - self.lo) // 4, offset=n.text[0])
         self.lifter = Lifter(base, simd)
         self._cache = OrderedDict()
 
@@ -101,7 +106,7 @@ class Module:
             img[a - self.base:a - self.base + 4] = w.to_bytes(4, 'little')
         o.image = bytes(img)
         n = self.nso
-        o.words = np.frombuffer(o.image, dtype='<u4', count=n.text[1] // 4, offset=n.text[0])
+        o.words = np.frombuffer(o.image, dtype='<u4', count=(self.hi - self.lo) // 4, offset=n.text[0])
         o._cache = OrderedDict()
         if getattr(self, '_reads', None) is not None:
             o.record_reads(self._reads)
