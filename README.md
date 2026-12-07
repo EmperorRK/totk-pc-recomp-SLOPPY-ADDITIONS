@@ -38,9 +38,14 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 4. Play `totk.exe` from the install folder. `F1` opens the settings menu; the controls are in
    [docs/controls.md](docs/controls.md).
 
-**Updating:** run a newer setup on the same folder; saves and settings are kept. An update that changes the base rebuilds
-`totk.exe` and the shaders, which takes a few minutes. Saves live in the install folder's `profile\save`: back it up
-before changing an install's build. The setup itself is described in [docs/installer.md](docs/installer.md).
+**Updating:** run a newer setup on the same folder; saves and settings are kept. Every release also has a small
+**SLOPPY-ADDITIONS-<version>-update-windows.zip**: unpack it into the folder of your current setup (the one with
+`TotK-Setup.exe`, `python`, `llvm` and `bin`) and start `TotK-Setup.exe` from there. It carries only the files that
+change between releases, so it is a fraction of the full download, and the setup keeps unchanged tools and build
+objects in place. An update that changes the base game or the toolchain pins still needs the full download. The setup
+window asks GitHub once at start whether a newer release exists and, if so, links to its release page (no account and
+no data sent; offline it stays quiet). Saves live in the install folder's `profile\save`: back it up before changing an
+install's build. The setup is described in [docs/installer.md](docs/installer.md).
 
 ### Antivirus warnings
 

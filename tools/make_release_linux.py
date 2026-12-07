@@ -40,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
 import make_release as mr  # noqa: E402
+import runtime_abi  # noqa: E402
 
 ROOT = mr.ROOT
 MAIN_ROOT = mr.MAIN_ROOT
@@ -227,6 +228,9 @@ def runtime_lib(out, llvm, sysroot, pgo):
             shutil.copy2(p, rt / p.relative_to(ROOT / 'runtime'))
     for name in build_game.INSTALL_SIDE:
         shutil.copy2(ROOT / 'runtime' / name, rt / name)
+    # the installer's narrow runtime digests (tools/runtime_abi.py): a runtime change outside shader preparation or
+    # the plugin service run keeps the prepared shaders and the plugin lift across updates
+    runtime_abi.write_abi_files(ROOT / 'runtime', rt)
     from PIL import Image   # Tk loads no .ico off Windows: the window and the AppImage take a PNG
     with Image.open(ROOT / 'runtime' / 'totk.ico') as ico:
         ico.size = max(ico.ico.sizes())

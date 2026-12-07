@@ -5,6 +5,23 @@ The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
 (v1.3 to v1.3.5).
 
+## Unreleased
+
+- **Fast incremental updates:** a newer setup keeps the extraction, the prepared shaders, the RomFS patch folders and a
+  mod plugin's lift when the release did not change their inputs, and syncs the build kit in place (unchanged files keep
+  their timestamps, so Ninja recompiles nothing). A runtime-only update now relinks `totk.exe` in seconds instead of
+  rebuilding everything; only a game version change or a lifter, patch table, shader translator or shader/pipeline
+  change rebuilds its part. The 17 GB RomFS image is hashed again only when its timestamp changed or `--verify` is
+  given. The first update from a release made before these keys (1.3.5 or earlier) reruns the affected steps once,
+  because their records cannot be checked against the new inputs; updates from this release on are incremental.
+- **Small update download:** each release can ship `SLOPPY-ADDITIONS-<version>-update-windows.zip` with only the files
+  that change between releases; unpack it into an existing setup folder and start `TotK-Setup.exe`. The setup checks
+  the pinned `python`, `llvm`, `runtime/deps` and `bin` files against its manifest and names them if the folder holds
+  another toolchain.
+- **Newer release check:** the setup window asks GitHub once at start whether a newer release exists and links to its
+  release page. The request carries no account or player data; offline, or when GitHub cannot be reached, the window
+  stays as it was.
+
 ## 1.3.5 — 2026-12-07
 
 Mods, map and controls update, on game 1.2.1 and 1.4.3:

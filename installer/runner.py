@@ -10,7 +10,8 @@ Update mode is the same rule with a newer release: the extraction's key depends 
 release that changes the lifter or the runtime keeps romfs/ and exefs/ and rebuilds from lift on. Before keeping the
 output of a step recorded by another release (or with --verify), or whose cheap check could not confirm it
 (Step.unconfirmed: a RomFS copied to another file system with another timestamp), the check step calls Step.verify
-(expensive: the full RomFS hash); a mismatch makes the step run again.
+(expensive: the full RomFS hash); a mismatch makes the step run again. A step whose cheap check already covers the
+change may keep its output across releases (Step.verify_on_release_change).
 
 A failed or cancelled run leaves the finished steps recorded; the next run starts at the first step that is not.
 """
@@ -49,6 +50,11 @@ class Step:
     def verify(self, ctx, record):
         """True when the recorded output passes the full check (hashes); called before keeping another release's
         output, or output that unconfirmed() could not confirm."""
+        return True
+
+    def verify_on_release_change(self, ctx, record):
+        """True when keeping the output recorded by another release needs verify(). A step whose cheap check already
+        tests its output against everything that decides whether it is still right returns False."""
         return True
 
     def run(self, ctx):
@@ -104,7 +110,8 @@ class Context:
             rec = self.record(s.id)
             if self.runs[s.id] or self.reasons[s.id] != 'current' or s.always:
                 continue
-            if not (self.verify or rec.get('release') != self.layout.release or s.unconfirmed(self, rec)):
+            if not (self.verify or s.unconfirmed(self, rec)
+                    or (rec.get('release') != self.layout.release and s.verify_on_release_change(self, rec))):
                 continue
             if not s.verify(self, rec):
                 failed.append(s.id)

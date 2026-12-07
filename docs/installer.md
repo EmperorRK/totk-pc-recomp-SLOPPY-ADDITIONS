@@ -44,16 +44,37 @@ The install folder (`main.c` `portable_paths()` reads this layout; it stays port
 ## Updating the port
 
 The player runs a newer installer on the same folder. It reads `totk-install.json`, keeps `romfs/`, `exefs/`,
-`shared-fonts/`, `profile/` and `totk.ini` after checking their hashes, replaces `build-kit/` with its own files,
-rebuilds `totk.exe` and re-prepares the shaders. The setup is an installer and updater: nothing after the install needs
-its folder. An install made by a setup before the build kit kept its temp folder in that setup's folder
-(`<setup>/temp/<install name>-<hash>`, the setup `build-cache/rebuild.txt` named); the first newer setup moves it into
-`build-cache/work` when both are on one disk (on another it starts empty) and writes the new `rebuild.txt`. Until then
-the old `rebuild.txt` keeps using the old setup folder. A newer release that changes nothing game-derived skips the
-rebuild. The window starts with the last install folder and the base, update, keys and firmware paths it ran with (paths
-only, never the keys file's contents), kept in `%LOCALAPPDATA%\TotK Recomp\setup.json`
-(`$XDG_STATE_HOME/totk-recomp/setup.json` elsewhere). Entries that no longer exist stay empty. A reinstall or a switch
-to another game version starts filled in.
+`shared-fonts/`, `profile/` and `totk.ini` (the ExeFS and RomFS checked against the expected hashes; the 17 GB RomFS
+image is hashed again only when its timestamp changed or `--verify` is given), updates `build-kit/` in place and
+rebuilds only what the release changed. A runtime-only release (menu, controls, graphics settings, bugfixes) relinks
+`totk.exe` from the kept objects and keeps the prepared shaders, the RomFS patch folders and a plugin lift: seconds, not
+minutes. A release that changes the lifter or a patch table lifts and compiles only the affected chunks; a game version
+change or a shader-translator change still builds from the new extraction. The setup is an installer and updater:
+nothing after the install needs its folder. An install made by a setup before the build kit kept its temp folder in
+that setup's folder (`<setup>/temp/<install name>-<hash>`, the setup `build-cache/rebuild.txt` named); the first newer
+setup moves it into `build-cache/work` when both are on one disk (on another it starts empty) and writes the new
+`rebuild.txt`. Until then the old `rebuild.txt` keeps using the old setup folder. A newer release that changes nothing
+game-derived skips the rebuild. The window starts with the last install folder and the base, update, keys and firmware
+paths it ran with (paths only, never the keys file's contents), kept in
+`%LOCALAPPDATA%\TotK Recomp\setup.json` (`$XDG_STATE_HOME/totk-recomp/setup.json` elsewhere). Entries that no longer
+exist stay empty. A reinstall or a switch to another game version starts filled in.
+
+**Update download:** `tools/make_release.py --update-zip` (and `tools/make_custom_setup.py --update-zip`) writes a
+small zip beside the full setup: the files that change between releases (`runtime/` without `deps/`, the installer,
+`recomp/`, `tools/`, the translator, the shader list and the launcher) at the zip's root, plus `update-manifest.json`.
+Unpacking it into the setup folder of an earlier full setup (the folder with `TotK-Setup.exe`, `python/`, `llvm/` and
+`bin/`) and starting `TotK-Setup.exe` updates the install without downloading the toolchain again. The manifest names
+the pinned `python/`, `llvm/`, `runtime/deps/` and `bin/` files the update expects, with their size and SHA-256; the
+check step hashes them and refuses the update, naming the files, when the folder holds another toolchain. A change to
+the toolchain pins therefore needs the full download. The update keeps the earlier setup's execution profile
+(`data/pgo-*.profdata`); a release that retrains it is best installed from the full download. Windows only.
+
+**Newer release check:** when the window starts it asks GitHub's releases API once for the latest tag
+(`installer/updatecheck.py`, `api.github.com/repos/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest`, no
+account and no player data) and, when the tag is newer than the release string in `VERSION`, shows a link under the
+intro and on the finish screen that opens the release page. The request runs in the background with a four-second
+timeout; offline, rate-limited or broken answers are ignored and the setup runs exactly as before. `--selftest` and the
+tests do not ask.
 
 Given an update file other than the recorded one (1.1.0, then 1.2.1, then 1.4.3), the installer extracts and builds again from it
 and keeps `profile/`. Saves carry over both ways between 1.2.1 and 1.4.3: 1.4.3 converts a 1.2.1 save on load, and 1.2.1
@@ -68,6 +89,9 @@ loads the saves 1.4.3 wrote.
 2. **Kit** (Windows): copy the release folder without `TotK-Setup.exe` into `build-kit/` in the install folder
    (`installer/steps.py` `Kit`, `installer/layout.py` `KIT_ITEMS`); every step after it runs its tools from there, so
    the commands the build records (the compiler's path in the Ninja file) are the ones the game's rebuild runs later.
+   A newer setup's kit reuses the files that did not change from the old kit, through `release-files.json` (every kit
+   file's size and SHA-256), keeping their timestamps; only changed files are copied. Ninja compares timestamps, so a
+   fresh copy of unchanged inputs would recompile every lifted chunk.
    A newer setup replaces the kit; the kit's own rebuild keeps it. The steps' keys fingerprint file contents, not
    paths (`runtime_key` leaves out the lines of `clang --version` that name its folder), so a rebuild from the kit
    or from a moved install folder keeps every step the setup recorded.
@@ -86,24 +110,31 @@ loads the saves 1.4.3 wrote.
    hashes and the game version's patch page) and link
    them with the prebuilt runtime library for the host's level (`libtotkrt.a` or `libtotkrt-v2.a`) into `totk.exe`
    (`build_game.py --runtime-lib`; about 3 min on 24 cores).
-7. **Prepare** (only when the runtime, the translator or the game version changed, not for a new lift) the RomFS
-   patches and the shaders (`tools/make_romfs_patches.py`, `tools/prepare_shaders.py`,
-   `totk.exe --prepare-shaders`) in the install folder, then fold the shader cache's loose files (four per shader, about
-   117,000) into `shader-cache/shader-cache.pack` (`tools/pack_shader_cache.py`). totk.exe reads the pack first and
-   writes the translations it makes in play as loose files; running the tool again with the game closed folds those in.
-   The patches are written five times: `romfs-patches`, `romfs-patches-xbox` and `romfs-patches-xbox-label`
-   (`--prompts`: Xbox button prompts for `prompts = xbox`, the first for `pad_layout = nintendo`, the second for `xbox`
-   and `auto`), `romfs-patches-playstation` and `romfs-patches-playstation-xbox` (PlayStation prompts for
-   `prompts = playstation`, the same split). The prompt folders are optional: when one cannot be made, the setup warns
-   and finishes.
+7. **Write the game data patches** (step `romfs_patches`): `tools/make_romfs_patches.py` writes the 60 fps/RomFS
+   patches into `romfs-patches`, and the same patches with the other prompts styles into `romfs-patches-xbox`,
+   `romfs-patches-xbox-label`, `romfs-patches-playstation` and `romfs-patches-playstation-xbox` (`--prompts`: Xbox
+   button prompts for `prompts = xbox`, the first for `pad_layout = nintendo`, the second for `xbox` and `auto`;
+   PlayStation prompts likewise). All are written on every install, so the menu choices work without another run of
+   the setup. The prompt folders are optional: when one cannot be made, the setup warns and finishes. The step is
+   keyed by the extraction and the patch generator only, so a runtime change that does not touch the generator keeps
+   the folders.
    **PC prompts** (step `pc_prompts`): `romfs-patches-pc`, the keyboard and mouse prompts for `prompts = pc`, drawn
    from the `bind_` lines of `totk.ini` (`--binds`). Its key holds those lines, so a setup run after a change of the
    bindings draws only these again. Optional like the Xbox prompts. All six 16:9 folders are always written, so a
    switch of the prompts style at 16:9 needs no setup run.
+8. **Prepare the shaders** (step `prepare_shaders`, when the extraction, the translator, the shader list or the shader
+   part of the runtime changed, not for a new lift): `tools/prepare_shaders.py` reads the shaders from the extracted
+   RomFS/ExeFS and runs `totk.exe --prepare-shaders`, which translates each variant into the shader cache, writes
+   `shader-prepared.bin` and builds its stage library once; then `tools/pack_shader_cache.py` folds the cache's loose
+   files (four per shader, about 117,000) into `shader-cache/shader-cache.pack`. totk.exe reads the pack first and
+   writes the translations it makes in play as loose files; running the tool again with the game closed folds those in.
+   The step's runtime key is `tools/runtime_abi.py`'s shader digest of the shader and pipeline sources, not the whole
+   runtime, so a menu, input or gameplay change keeps the prepared shaders; a release built before that digest existed
+   falls back to the full runtime key.
    When the graphics driver crashes while building the shaders, `prepare_shaders.py` runs that part again without the
    variants it was building ([building.md](building.md), step 6), and the setup finishes with a warning that names how
    many were left out.
-8. **Shapes**: the UI laid out for each screen shape this player needs, `romfs-patches-<w>x<h>`
+9. **Shapes**: the UI laid out for each screen shape this player needs, `romfs-patches-<w>x<h>`
    (`--aspect`), and with Xbox or PC prompts in `totk.ini` that layout with those prompts too,
    `romfs-patches-<style>-<w>x<h>` (`--prompts <style> --aspect --reuse romfs-patches-<style>`, which hard-links every
    file but the UI archive; for `pc` with the same `--binds` as the PC prompts step, whose key the step follows). The shapes are those of every connected display (Windows: `EnumDisplayDevices`; Linux:
@@ -120,13 +151,13 @@ loads the saves 1.4.3 wrote.
    missing 16:9 prompts folder too). Those runs use `--background`: below-normal priority, and a folder that has a
    manifest is never written into. Every `make_romfs_patches.py` run writes `<folder>.part-<pid>` and renames it into
    place when complete; the clean-up step removes the `.part` folders of stopped runs once they are an hour old.
-9. **DLSS** (the window's tick box, on by default, or `--dlss`; Windows with an NVIDIA RTX GPU): download
+10. **DLSS** (the window's tick box, on by default, or `--dlss`; Windows with an NVIDIA RTX GPU): download
    `nvngx_dlss.dll` from NVIDIA's own DLSS SDK repository (github.com/NVIDIA/DLSS, a pinned tag, NVIDIA RTX SDK
    license) into the install folder and check its size and SHA-256 (`steps.py`, `Dlss`). The release does not ship
    the library; NGX loads it from the folder of totk.exe for `dlaa` and the DLSS modes. A DLSS library already in the
    folder (a newer one the player put there) is kept. Without an RTX GPU the step only logs and does nothing; a failed
    download warns, the game runs without DLSS, and the next run of the setup tries again.
-10. **FSR** (the window's tick box, on by default when Windows lists an AMD display adapter, `screens.py`
+11. **FSR** (the window's tick box, on by default when Windows lists an AMD display adapter, `screens.py`
    `windows_adapter_names`; or `--fsr`; Windows): download
    `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` from AMD's FSR SDK repository
    (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK, tag `v2.4.0`, `Kits/FidelityFX/signedbin/`, AMD FSR SDK
@@ -134,7 +165,7 @@ loads the saves 1.4.3 wrote.
    downloaded and matched. `scene_upscaler = fsr4` loads them from the folder of totk.exe and runs FSR 4 where they
    offer it for the GPU. Libraries already in the folder are kept; a failed download warns, the game runs without FSR
    4, and the next run tries again.
-11. **Clean up** the temp folder, except the generated C and the objects (about 1.3 GB), and write
+12. **Clean up** the temp folder, except the generated C and the objects (about 1.3 GB), and write
    `build-cache/rebuild.txt` in the install folder.
 
 A cancelled or failed setup resumes from the last finished step (`totk-install.json`).
@@ -185,7 +216,9 @@ python -m installer --base FILE --update FILE --keys FILE --lang CODE --dest DIR
 - Exit codes: 0 done, 1 failed, 2 bad command line, 3 cancelled. The window cancels with Ctrl+Break to the
   installer's process group.
 - Each step records a key over its inputs (runner.py). A step with the recorded key and intact output is skipped, so
-  resume and update are one rule; output kept from another release is re-hashed first.
+  resume and update are one rule; output kept from another release is re-hashed first, except the extraction: its cheap
+  check (the ExeFS and index hashes and the image's size) is already the full check, and the 17 GB image is hashed only
+  when its timestamp changed or `--verify` is given.
 - Peak space on the install disk is about 36 GiB, not 22: the extraction copies both Program NCAs (16.3 GiB) next to
   the merged RomFS (15.9 GiB) before it deletes them. The check computes the exact figure.
 - Window (`python -m installer.gui`, `installer/gui.py` draws, `installer/guilogic.py` decides): form (game files and
@@ -226,6 +259,8 @@ data/                 shader_list.tsv (MacNativeGames, MIT); pgo-<ver>.profdata 
                       update's code and the runtime libraries compile with (pgo.md)
 THIRD_PARTY_NOTICES.md
 totk.ini.example, VERSION  the default ini; the release string (the repository's VERSION plus the commit)
+release-files.json  every kit file's size and SHA-256 (tools/release_manifest.py): the kit step reuses unchanged
+                    files with their timestamps across updates
 ```
 
 - SDL3 comes from the upstream release, not MSYS2: MSYS2's DLL imports the LGPL libiconv.
