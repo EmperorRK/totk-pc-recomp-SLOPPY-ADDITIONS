@@ -49,7 +49,7 @@ $script:ZgwPatchFiles = @(
         Rel  = 'runtime\plugin_init.c'
         Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452'
         Old  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
-        New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
+        New  = '576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e'
     },
     [pscustomobject]@{
         Rel  = 'tools\exefs_plugins.py'

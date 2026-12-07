@@ -3,10 +3,6 @@
 Run **ZGW** (and the rest of your TKMM mod list) on **TotK Recomp** on Windows. You do **not** need to copy or paste
 files by hand — the converter window does everything for you.
 
-> [!WARNING]
-> **ZGW's mimics are broken on game 1.4.3.** Until it is confirmed fixed, play ZGW on game **1.2.1** (merge for 1.2.1
-> in TKMM). The bug has been there since port version 1.3.3.1 and is still present in the newest release.
-
 ## Quick start (the easy way)
 
 1. **Merge your mods in TKMM as usual.**

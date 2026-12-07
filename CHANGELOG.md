@@ -3,7 +3,19 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.5.2).
+(v1.3 to v1.3.5.3).
+
+## 1.3.5.3 — 2026-12-07
+
+Hotfix release, on game 1.2.1 and 1.4.3:
+
+- **ZGW's chest mimics work on game 1.4.3 again:** ZGW's code plugin writes some of its hooks through a second mapping
+  of the game's code and reads them back before that mapping is closed. The port copied those writes back only when the
+  mapping closed, so on 1.4.3 four hooks (among them the one that registers the mimics' AI) were seen as not installed
+  and left out. The cache maintenance instructions the plugin runs after each write (`DC CVAU`, `DC CVAC`, `DC CIVAC`,
+  `IC IVAU`) now copy the writes back at once while a plugin starts (`recomp/lifter.py`, `runtime/plugin_init.c`
+  `cache_sync`): ZGW installs 146 hooks on 1.4.3 instead of 142. The ZGW tool's copy of `plugin_init.c` carries the fix
+  too, and the 1.4.3 mimic warnings are gone from the README and the ZGW docs.
 
 ## 1.3.5.2 — 2026-12-07
 
