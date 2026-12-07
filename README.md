@@ -90,7 +90,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | [v1.3.5.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.3): ZGW's chest mimics open on game 1.4.3 (the plugin's hooks that register them now install), but their ambush still crashes the game there, so that fix is not live yet; plus everything in v1.3.5.2: fixes the GPU device-lost crash when opening the inventory with DLSS and SDR 10-bit / colour grading (caches 16F scene alias and SMAA targets by resolution and defers image/view frees past in-flight recordings), and everything in v1.3.5.1 and v1.3.5: faster incremental updates (a runtime-only release relinks `totk.exe` in seconds; small `-update-windows.zip` download; newer-release check), upstream 0.5.2, native .tkcl mod merging in the setup, a Keybinds tab with screenshot and colour-bypass hotkeys, the coordinates feed for the companion map, a 30–240 fps frame rate slider, a cursor release key (F9), Restart now in the settings menu, unlimited amiibo scans and a rare-drop selector (Normal, Guaranteed, Fabrics only), hovered durability numbers (1.2.1), DLSS models M and L, the colour grade, Hide HUD, scene effects, MSAA and cel-shading toggle, and a larger heap budget on 1.2.1; one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
+| **Current release** | [v1.3.5.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.3): ZGW's mimics are **still not working on game 1.4.3**: the chest opens, but the ambush crashes the game (being traced; play ZGW on 1.2.1); plus everything in v1.3.5.2: fixes the GPU device-lost crash when opening the inventory with DLSS and SDR 10-bit / colour grading (caches 16F scene alias and SMAA targets by resolution and defers image/view frees past in-flight recordings), and everything in v1.3.5.1 and v1.3.5: faster incremental updates (a runtime-only release relinks `totk.exe` in seconds; small `-update-windows.zip` download; newer-release check), upstream 0.5.2, native .tkcl mod merging in the setup, a Keybinds tab with screenshot and colour-bypass hotkeys, the coordinates feed for the companion map, a 30–240 fps frame rate slider, a cursor release key (F9), Restart now in the settings menu, unlimited amiibo scans and a rare-drop selector (Normal, Guaranteed, Fabrics only), hovered durability numbers (1.2.1), DLSS models M and L, the colour grade, Hide HUD, scene effects, MSAA and cel-shading toggle, and a larger heap budget on 1.2.1; one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is partly broken in the 1.3 line; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -188,7 +188,7 @@ with `not in this build` because their sites are the 1.2.1 ones.
 ### ZGW mod support
 
 > [!WARNING]
-> **The 1.4.3 fix for ZGW's mimics is not live yet.** Since v1.3.5.3 the mimic chests open on game 1.4.3, but the
+> **ZGW's mimics are still not working on game 1.4.3.** Since v1.3.5.3 the mimic chests open on game 1.4.3, but the
 > mimic's ambush then crashes the game. Until that is fixed, play ZGW on the game's **1.2.1** update.
 
 The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
@@ -255,8 +255,8 @@ figure, 1080p 0.25×). How the numbers were measured and how to replace them wit
   of crashing, but the limit is real.
 - **The second cheat tranche is 1.2.1-only.** On 1.4.3 its six rows are greyed out; the first eight work on both.
 - **ZGW is per game update.** A merge made for one update will not load on another; `tools/zgw` detects and warns.
-- **ZGW's mimics still break on game 1.4.3.** The chest opens, then the mimic's ambush crashes the game; the fix is
-  not live yet. Play ZGW on game **1.2.1** until it is.
+- **ZGW's mimics still break on game 1.4.3.** The chest opens, then the mimic's ambush crashes the game; they are
+  not working yet. Play ZGW on game **1.2.1** until it is.
 
 ## Suggesting a feature
 
