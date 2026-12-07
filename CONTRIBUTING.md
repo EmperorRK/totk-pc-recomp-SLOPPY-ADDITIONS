@@ -124,4 +124,5 @@ Point your agent at [AGENTS.md](AGENTS.md) (Claude Code reaches it through `CLAU
 ## Code and docs
 
 - Code, comments, commit messages and documentation are in English.
+- ZGW is the mod's only name, in prose, code, file names and release notes; its long form is never used.
 - Comments say what the code does and why. Cite our code by file and function, upstream code by project, file and function.

@@ -41,3 +41,5 @@ Preparing a pull request: target `main` (this fork has no `dev` branch; releases
 ## Writing
 
 Code, comments, docs and commit messages are in English. Commit messages are plain sentences without type prefixes.
+
+- ZGW is the mod's only name. Write ZGW in prose, code, comments, file names, release assets and release notes; the long form never appears. An upstream file is named by ZGW and its version (`ZGW-1.0.8-portable-x64.exe`) or described, not quoted under that name.
