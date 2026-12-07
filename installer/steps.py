@@ -564,7 +564,7 @@ def update_base_problem(ctx):
     total = sum(int(w.get('size', 0)) for w in expect.values() if isinstance(w, dict))
     for rel, want in expect.items():
         path = PurePosixPath(rel)
-        if not isinstance(want, dict) or not rel or path.is_absolute() or '..' in path.parts \
+        if not isinstance(want, dict) or not rel or path.is_absolute() or '..' in path.parts or '\\' in rel \
                 or (path.parts and path.parts[0].endswith(':')):
             wrong.append(str(rel))
             continue
@@ -2379,15 +2379,16 @@ class Cleanup(Step):
             remove(stale)
         for name in ('check', 'unpacked', 'shader_list.tsv', 'shared-fonts'):   # gen/ and build/ stay for the next rebuild
             remove(ctx.temp / name)
+        romfs_problem(dest / 'romfs', expected_update(ctx))
+        write_rebuild_command(ctx)
         manifest = getattr(ctx, 'update_manifest', None)
         if manifest is not None:
-            # The update download's toolchain assertion held for this run; a later setup is checked on its own.
+            # The update download's toolchain assertion held for this run, and the output is checked and recorded; a
+            # later setup is checked on its own.
             try:
                 Path(manifest).unlink(missing_ok=True)
             except OSError as e:
                 rep.log(f'cleanup: the update manifest stays: {e}')
-        romfs_problem(dest / 'romfs', expected_update(ctx))
-        write_rebuild_command(ctx)
         return {}
 
 

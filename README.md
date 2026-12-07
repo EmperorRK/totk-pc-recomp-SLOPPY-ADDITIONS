@@ -42,9 +42,10 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 **SLOPPY-ADDITIONS-<version>-update-windows.zip**: unpack it into the folder of your current setup (the one with
 `TotK-Setup.exe`, `python`, `llvm` and `bin`) and start `TotK-Setup.exe` from there. It carries only the files that
 change between releases, so it is a fraction of the full download, and the setup keeps unchanged tools and build
-objects in place. An update that changes the base game or the toolchain pins still needs the full download. Saves live
-in the install folder's `profile\save`: back it up before changing an install's build. The setup is described in
-[docs/installer.md](docs/installer.md).
+objects in place. An update that changes the base game or the toolchain pins still needs the full download. The setup
+window asks GitHub once at start whether a newer release exists and, if so, links to its release page (no account and
+no data sent; offline it stays quiet). Saves live in the install folder's `profile\save`: back it up before changing an
+install's build. The setup is described in [docs/installer.md](docs/installer.md).
 
 ### Antivirus warnings
 

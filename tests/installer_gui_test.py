@@ -607,6 +607,14 @@ class SmallScreenTest(unittest.TestCase):
         self.root.update()
         self.assert_start_visible()
 
+    def test_the_update_line_appears_only_when_a_newer_release_is_found(self):
+        self.assertEqual(self.app.update_line.winfo_manager(), '')   # no check ran in the tests
+        self.app.show_update({'version': '9.9.9', 'url': 'https://example.invalid/release'})
+        self.root.update()
+        self.assertEqual(self.app.update_line.winfo_manager(), 'pack')
+        self.assertIn('9.9.9', self.app.update_line.cget('text'))
+        self.assert_start_visible()
+
     def test_expanded_details_are_reachable_without_moving_start(self):
         self.app.toggle_details()
         self.root.update()

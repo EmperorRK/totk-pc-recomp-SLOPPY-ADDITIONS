@@ -137,6 +137,7 @@
  "ui.rebuild_title": "Spiel für deine Mods neu bauen",
  "ui.start_game": "Spiel starten",
  "ui.version": "Version {version}",
+ "ui.update_available": "Eine neuere Version ist verfügbar ({version}). Öffne die Release-Seite, um sie zu erhalten.",
  "ui.intro": "Erstellt aus deinen eigenen Spieldateien einen spielbaren Ordner von Tears of the Kingdom. Das dauert eine Weile und läuft einmal.",
  "ui.notice": "Der Ordner, den dieses Setup erstellt, enthält das Spiel. Er ist nur für deinen eigenen Gebrauch; teile ihn nicht und lade ihn nicht hoch.",
  "ui.keys_private": "Die Schlüsseldatei wird an Ort und Stelle gelesen. Ihr Inhalt wird nie angezeigt, kopiert oder gespeichert.",

@@ -137,6 +137,7 @@
  "ui.rebuild_title": "Spel opnieuw bouwen voor je mods",
  "ui.start_game": "Spel starten",
  "ui.version": "versie {version}",
+ "ui.update_available": "Er is een nieuwere versie beschikbaar ({version}). Open de releasepagina om hem te downloaden.",
  "ui.intro": "Bouwt een speelbare map van Tears of the Kingdom uit je eigen spelbestanden. Dit duurt even en gebeurt één keer.",
  "ui.notice": "De map die deze installatie bouwt bevat het spel. Die is alleen voor eigen gebruik; deel of upload hem niet.",
  "ui.keys_private": "Het sleutelbestand wordt ter plaatse gelezen. De inhoud wordt nooit getoond, gekopieerd of opgeslagen.",

@@ -18,6 +18,9 @@ The fork's releases, newest first. Each is a tag on `main` with a setup on the
   that change between releases; unpack it into an existing setup folder and start `TotK-Setup.exe`. The setup checks
   the pinned `python`, `llvm`, `runtime/deps` and `bin` files against its manifest and names them if the folder holds
   another toolchain.
+- **Newer release check:** the setup window asks GitHub once at start whether a newer release exists and links to its
+  release page. The request carries no account or player data; offline, or when GitHub cannot be reached, the window
+  stays as it was.
 
 ## 1.3.5 — 2026-12-07
 

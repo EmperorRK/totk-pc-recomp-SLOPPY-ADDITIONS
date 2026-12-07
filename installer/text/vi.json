@@ -137,6 +137,7 @@
  "ui.rebuild_title": "Biên dịch lại trò chơi cho các mod của bạn",
  "ui.start_game": "Khởi động trò chơi",
  "ui.version": "phiên bản {version}",
+ "ui.update_available": "Đã có phiên bản mới hơn ({version}). Mở trang phát hành để tải về.",
  "ui.intro": "Tạo một thư mục Tears of the Kingdom có thể chơi được từ chính các tệp trò chơi của bạn. Quá trình này mất khá nhiều thời gian và chỉ chạy một lần.",
  "ui.notice": "Thư mục do trình cài đặt này tạo ra có chứa trò chơi. Thư mục này chỉ dành cho mục đích sử dụng cá nhân; không chia sẻ hoặc tải lên.",
  "ui.keys_private": "Tệp khóa được đọc tại chỗ. Nội dung của tệp không bao giờ được hiển thị, sao chép hoặc lưu trữ.",

@@ -2,8 +2,9 @@
 
 A front end over the CLI (docs/installer.md): it collects the game files, the keys file path, the optional firmware
 folder, the game language and the install folder, runs `python -m installer ...` as a subprocess and shows its JSON
-events. Decisions live in guilogic.py; this file only draws. The window text is in
-installer/text/<lang>.json under "ui.*" and "launcher.*" ids. On Windows the window follows the
+events. At start it also asks GitHub once, in the background, whether a newer release exists and links to its release
+page (updatecheck.py; --selftest and the tests ask nothing). Decisions live in guilogic.py; this file only draws. The
+window text is in installer/text/<lang>.json under "ui.*" and "launcher.*" ids. On Windows the window follows the
 display's DPI (installer/dpi.py): fonts and paddings grow with the scale, so Windows does not stretch it.
 
     --selftest [--shots DIR]   build every screen in every language and close by itself (PNG per screen with --shots)
@@ -40,11 +41,14 @@ from . import layout as layouts
 from . import merge
 from . import recent
 from . import screens
+from . import updatecheck
 from .guilogic import (DONE, FAILED, PENDING, RUNNING, SKIPPED, UI_LANGUAGE_LABELS, UI_LANGUAGES, Catalog, Form, Model,
                        Process, amount, default_game_language, describe_event, fsr_default, parse_line,
                        windows_ui_language)
 
 POLL_MS = 100
+UPDATE_POLL_MS = 250   # how often the window looks for the background update check's answer
+UPDATE_POLLS = 40      # about 10 s; a request that has not answered by then is dropped
 GLYPH = {PENDING: '\u25cb', RUNNING: '\u25b6', DONE: '\u2714', SKIPPED: '\u2013', FAILED: '\u2716'}
 COLOR = {PENDING: '#808080', RUNNING: '#1a5fb4', DONE: '#26a269', SKIPPED: '#808080', FAILED: '#c01c28'}
 HEADING = '#303030'  # section titles, the details link and the update line: dark grey, no accent colour
@@ -185,9 +189,10 @@ class ScrollArea(ttk.Frame):
 
 
 class App:
-    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None):
+    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None, check_updates=False):
         self.root, self.layout = root, layout
         self.rebuild = rebuild           # the install folder of --rebuild, or None
+        self.check_updates = check_updates   # the real window asks GitHub once; --selftest and the tests do not
         self.cat = Catalog(ui_lang)
         self.model = Model()
         self.process = None
@@ -254,9 +259,14 @@ class App:
         self.frames = {'form': self.build_form(), 'preview': self.build_preview(), 'run': self.build_run(),
                        'finish': self.build_finish()}
         self.merge_preview = None
+        self.update_info = None          # the newer release the background check found, or None
+        self.update_done = not check_updates
+        self.update_polls = 0
         self.vars['lang'].set(self.lang_label(self.lang_code))
         self.vars['dest'].trace_add('write', lambda *_: self.refresh_form())
         self.show('form')
+        if check_updates:
+            self.start_update_check()
         if rebuild:
             self.bind_text(self.title, 'text', 'ui.rebuild_title')
             self.vars['dest'].set(str(rebuild))
@@ -410,6 +420,12 @@ class App:
         content = self.scroll_content(f, 'form')
         self.form_intro = self.label(content, 'ui.intro', wraplength=WRAP, justify='left')
         self.form_intro.pack(anchor='w', pady=(0, dpi.px(4)))
+        # A newer release's line: filled by the background check at start, and clicked to open the release page. It is
+        # packed only when there is one, under the intro, so an up-to-date window keeps its height.
+        self.update_line = ttk.Label(content, style='Link.TLabel', cursor='hand2', takefocus=True, wraplength=WRAP,
+                                     justify='left')
+        for seq in ('<Button-1>', '<Return>', '<space>'):
+            self.update_line.bind(seq, self.open_release)
         grid = ttk.Frame(content)
         grid.pack(fill='x')
         grid.columnconfigure(1, weight=1)
@@ -623,6 +639,11 @@ class App:
         self.finish_steps.pack(fill='x', pady=(0, dpi.px(8)))
         self.finish_notice = self.notice(content)
         self.finish_notice.pack(fill='x', pady=(dpi.px(8), 0))
+        # The same line as the form's, shown after the install too: the check has answered by then on any network.
+        self.finish_update = ttk.Label(content, style='Link.TLabel', cursor='hand2', takefocus=True, wraplength=WRAP,
+                                       justify='left')
+        for seq in ('<Button-1>', '<Return>', '<space>'):
+            self.finish_update.bind(seq, self.open_release)
         return f
 
     # ---- form -----------------------------------------------------------------------------------------------------
@@ -885,6 +906,43 @@ class App:
             self.open_button.state(['disabled' if not Path(m.dest or '.').is_dir() else '!disabled'])
         self.fit()   # an error text can be longer than the screen it replaces
 
+    # ---- newer release --------------------------------------------------------------------------------------------
+
+    def start_update_check(self):
+        """Ask GitHub once in the background; the event loop shows the answer, and the window never waits for it."""
+        def work():
+            try:
+                self.update_info = updatecheck.available(self.layout.release)
+            except Exception:   # no answer must never disturb the setup
+                self.update_info = None
+            self.update_done = True
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(UPDATE_POLL_MS, self.poll_update)
+
+    def poll_update(self):
+        if self.closing:
+            return
+        self.update_polls += 1
+        if not self.update_done and self.update_polls < UPDATE_POLLS:
+            self.root.after(UPDATE_POLL_MS, self.poll_update)
+            return
+        if self.update_done and self.update_info:
+            self.show_update(self.update_info)
+
+    def show_update(self, info):
+        for widget in (self.update_line, self.finish_update):
+            self.bind_text(widget, 'text', 'ui.update_available', version=info['version'])
+        self.update_line.pack(anchor='w', after=self.form_intro, pady=(dpi.px(2), 0))
+        self.finish_update.pack(anchor='w', after=self.finish_text, pady=(0, dpi.px(8)))
+        self.fit()
+
+    def open_release(self, _event=None):
+        """The update line: open the newer release's page, whose assets hold the setup and the update download."""
+        if self.update_info and self.update_info.get('url'):
+            import webbrowser
+            webbrowser.open(self.update_info['url'])
+        return 'break'
+
     def start_game(self):
         """Starts the game of the install folder and closes the window."""
         dest = Path(self.vars['dest'].get().strip())
@@ -1043,7 +1101,7 @@ def main(argv=None):
     root = tk.Tk()
     # resolved now: the game starts the build kit's rebuild with the install folder as '.' and the working folder
     rebuild = args.rebuild.resolve() if args.rebuild else None
-    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild)
+    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild, check_updates=True)
     root.mainloop()
     return 0
 

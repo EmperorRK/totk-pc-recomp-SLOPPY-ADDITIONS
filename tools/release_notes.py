@@ -31,8 +31,8 @@ def main(argv):
         return 1
     print(f'# SLOPPY ADDITIONS {version}\n\n{body}\n\nInstall or update: run the setup in '
           f'SLOPPY-ADDITIONS-{version}-windows.zip ([README]({REPO}#installing)); saves, settings and mods are kept. '
-          f'Already set up? SLOPPY-ADDITIONS-{version}-update-windows.zip unpacks into your existing setup folder and '
-          f'downloads only what changed. '
+          f'Already set up? When the release page offers SLOPPY-ADDITIONS-{version}-update-windows.zip, unpack it '
+          f'into your existing setup folder and download only what changed. '
           f'All releases: [CHANGELOG.md]({REPO}/blob/main/CHANGELOG.md).')
     return 0
 

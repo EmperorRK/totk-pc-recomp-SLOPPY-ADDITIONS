@@ -137,6 +137,7 @@
  "ui.rebuild_title": "Reconstruyendo el juego para tus mods",
  "ui.start_game": "Iniciar el juego",
  "ui.version": "versión {version}",
+ "ui.update_available": "Hay una versión más reciente disponible ({version}). Abre la página de la versión para obtenerla.",
  "ui.intro": "Crea una carpeta jugable de Tears of the Kingdom a partir de tus propios archivos del juego. Tarda un rato y se ejecuta una sola vez.",
  "ui.notice": "La carpeta que crea este instalador contiene el juego. Es solo para tu uso personal; no la compartas ni la subas.",
  "ui.keys_private": "El archivo de claves se lee en su sitio. Su contenido nunca se muestra, copia ni guarda.",

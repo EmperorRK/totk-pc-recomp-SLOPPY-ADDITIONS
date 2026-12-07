@@ -22,7 +22,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer import ini, runner, screens, state, steps  # noqa: E402
+from installer import ini, runner, screens, state, steps, updatecheck  # noqa: E402
 from installer.events import Reporter  # noqa: E402
 from installer import layout as layouts  # noqa: E402
 from installer.layout import Layout  # noqa: E402
@@ -319,6 +319,52 @@ class TempFolderTest(unittest.TestCase):
         self.assertEqual(layouts.temp_for(layout, dest), dest / layouts.TEMP_IN_DEST)
 
 
+class UpdateCheckTest(unittest.TestCase):
+    """installer/updatecheck.py: the version comparison and the GitHub answer, without the network."""
+
+    RELEASE = {'tag_name': 'v1.3.6', 'html_url': 'https://example.invalid/release/v1.3.6'}
+
+    def opener(self, payload):
+        def open_(request, timeout=None):
+            self.request = request
+            body = io.BytesIO(json.dumps(payload).encode('utf-8'))
+            body.__enter__ = lambda: body
+            body.__exit__ = lambda *_a: False
+            return body
+        return open_
+
+    def test_versions_compare_by_number(self):
+        self.assertEqual(updatecheck.version_tuple('v1.3.6'), (1, 3, 6))
+        self.assertEqual(updatecheck.version_tuple('1.3.5-custom+b2bd0848'), (1, 3, 5))
+        self.assertEqual(updatecheck.version_tuple(''), ())
+        self.assertTrue(updatecheck.newer('1.3.5-custom+b2bd0848', '1.3.6'))
+        self.assertTrue(updatecheck.newer('1.3.9', 'v1.3.10'))
+        self.assertFalse(updatecheck.newer('1.3.6', 'v1.3.6'))
+        self.assertFalse(updatecheck.newer('1.4.0', 'v1.3.9'))
+        self.assertFalse(updatecheck.newer('', 'v1.3.6'))
+
+    def test_the_latest_release_is_read_from_the_github_answer(self):
+        release = updatecheck.latest_release(opener=self.opener(self.RELEASE))
+        self.assertEqual(release, {'version': '1.3.6', 'tag': 'v1.3.6',
+                                   'url': 'https://example.invalid/release/v1.3.6'})
+        self.assertIn('application/vnd.github+json', self.request.get_header('Accept'))
+        self.assertIn('TotK-Setup', self.request.get_header('User-agent'))
+
+    def test_a_newer_release_is_returned_and_an_equal_or_older_one_is_not(self):
+        found = updatecheck.available('1.3.5-custom+b2bd0848', opener=self.opener(self.RELEASE))
+        self.assertEqual(found['version'], '1.3.6')
+        self.assertIsNone(updatecheck.available('1.3.6', opener=self.opener(self.RELEASE)))
+        self.assertIsNone(updatecheck.available('1.4.0', opener=self.opener(self.RELEASE)))
+
+    def test_a_failed_or_unreadable_answer_is_ignored(self):
+        def broken(request, timeout=None):
+            raise OSError('no network')
+        self.assertIsNone(updatecheck.available('1.3.5', opener=broken))
+        self.assertIsNone(updatecheck.available('1.3.5', opener=self.opener(['not a release'])))
+        self.assertIsNone(updatecheck.available('1.3.5', opener=self.opener({})))   # no tag, never newer
+        self.assertFalse(updatecheck.newer('1.3.5', ''))
+
+
 class ReleaseFilesTest(unittest.TestCase):
     def test_release_ships_every_tool_the_steps_run(self):
         sys.path.insert(0, str(ROOT / 'tools'))
@@ -497,6 +543,11 @@ class UpdateDownloadTest(unittest.TestCase):
         (self.root / 'python').mkdir()
         (self.root / 'python' / 'python.exe').write_bytes(b'python')
         self.manifest({'../python/python.exe': self.entry('python/python.exe')})
+        self.assertEqual(steps.update_base_problem(self.ctx)[0], 'check.update_base_mismatch')
+
+    def test_a_backslash_path_is_refused_too(self):
+        # Windows would read '..\\x' as a traversal even though PurePosixPath sees one part.
+        self.manifest({'..\\secret': {'size': 1, 'sha256': '0' * 64}})
         self.assertEqual(steps.update_base_problem(self.ctx)[0], 'check.update_base_mismatch')
 
 

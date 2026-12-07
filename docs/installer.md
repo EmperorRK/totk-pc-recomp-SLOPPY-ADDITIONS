@@ -69,6 +69,13 @@ check step hashes them and refuses the update, naming the files, when the folder
 the toolchain pins therefore needs the full download. The update keeps the earlier setup's execution profile
 (`data/pgo-*.profdata`); a release that retrains it is best installed from the full download. Windows only.
 
+**Newer release check:** when the window starts it asks GitHub's releases API once for the latest tag
+(`installer/updatecheck.py`, `api.github.com/repos/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest`, no
+account and no player data) and, when the tag is newer than the release string in `VERSION`, shows a link under the
+intro and on the finish screen that opens the release page. The request runs in the background with a four-second
+timeout; offline, rate-limited or broken answers are ignored and the setup runs exactly as before. `--selftest` and the
+tests do not ask.
+
 Given an update file other than the recorded one (1.1.0, then 1.2.1, then 1.4.3), the installer extracts and builds again from it
 and keeps `profile/`. Saves carry over both ways between 1.2.1 and 1.4.3: 1.4.3 converts a 1.2.1 save on load, and 1.2.1
 loads the saves 1.4.3 wrote.
