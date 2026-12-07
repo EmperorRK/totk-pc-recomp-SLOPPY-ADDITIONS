@@ -3,9 +3,11 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.5).
+(v1.3 to v1.3.5.1).
 
-## Unreleased
+## 1.3.5.1 — 2026-12-07
+
+Faster updates, on game 1.2.1 and 1.4.3:
 
 - **Fast incremental updates:** a newer setup keeps the extraction, the prepared shaders, the RomFS patch folders and a
   mod plugin's lift when the release did not change their inputs, and syncs the build kit in place (unchanged files keep
