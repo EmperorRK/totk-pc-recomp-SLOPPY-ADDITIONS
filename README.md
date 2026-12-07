@@ -171,6 +171,10 @@ with `not in this build` because their sites are the 1.2.1 ones.
 
 ### ZGW mod support
 
+> [!WARNING]
+> **ZGW's mimics are broken on game 1.4.3.** The bug has been there since port version 1.3.3.1 and is still present in
+> the newest release, so until it is confirmed fixed, play ZGW on the game's **1.2.1** update.
+
 The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
 itself: the port reads TKMM's archive format, leaves out the Switch-only plugins (UltraCam, WiiXLaunch) and builds
 ZGW's code plugin in. The converter in this repo still installs a TKMM export as its own `mods\ZGW` folder, and that
@@ -235,6 +239,8 @@ figure, 1080p 0.25×). How the numbers were measured and how to replace them wit
   of crashing, but the limit is real.
 - **The second cheat tranche is 1.2.1-only.** On 1.4.3 its six rows are greyed out; the first eight work on both.
 - **ZGW is per game update.** A merge made for one update will not load on another; `tools/zgw` detects and warns.
+- **ZGW's mimics are broken on game 1.4.3.** Reported since port version 1.3.3.1 and still unfixed in the newest release;
+  until it is confirmed resolved, play ZGW on game **1.2.1**.
 
 ## Reporting a problem
 

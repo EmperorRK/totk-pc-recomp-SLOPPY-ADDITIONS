@@ -17,6 +17,10 @@ relocation forms a plugin's own code uses. Neither is specific to ZGW, and neith
   that reason, and the same rule applies to any other mod's plugin.
 ## Which builds work
 
+> [!WARNING]
+> **ZGW's mimics are broken on game 1.4.3.** The bug has been there since port version 1.3.3.1 and is still present in
+> the newest release, so until it is confirmed fixed, play ZGW on game **1.2.1**.
+
 | Port build | Game 1.2.1 | Game 1.4.3 |
 |---|---|---|
 | stock **0.5.1+889da4e7** | works, with this patch | works, with this patch |
