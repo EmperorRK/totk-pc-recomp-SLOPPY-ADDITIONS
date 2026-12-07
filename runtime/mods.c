@@ -777,15 +777,7 @@ static int store_main(uint64_t a, const uint8_t *from, int n) {
     return 1;
 }
 
-static int (*span_store)(uint64_t addr, const uint8_t *bytes, int n);
-static int record_store(uint64_t addr, const uint8_t *bytes, int n);
-
-// 1 when store writes the loaded main (store_main, or record_store in front of it), not a test buffer.
-static int stores_main(int (*store)(uint64_t, const uint8_t *, int)) {
-    return store == store_main || (store == record_store && !span_store);
-}
-
-// 1 when the n bytes of the loaded main at a are readable and all zero.
+// 1 when the n bytes at a (in the loaded main, or the probe's buffer standing in for it) are readable and all zero.
 static int zeros_main(uint64_t a, int n) {
     uint64_t end;
     for (uint64_t p = a & ~0xFFFull; p < a + (uint64_t)n; p += 0x1000) {
@@ -825,7 +817,7 @@ long mods_exefs_data(const ModInfo *m, uint64_t base, uint64_t size, uint64_t co
             // functions, where no lifted code reads; anything else there is the game's own instructions
             if (!parse_run(line, len, &r) || !status_line(r.key, r.content, kind, over, note) ||
                 (strcmp(kind, "code") && strcmp(kind, "data")) || (!r.text && r.off < code_end) || r.off > size ||
-                (uint64_t)r.n > size - r.off || (r.text && stores_main(store) && !zeros_main(base + r.off, r.n))) {
+                (uint64_t)r.n > size - r.off || (r.text && !zeros_main(base + r.off, r.n))) {
                 rt_log("mods: %s: a line of build-cache/exefs.data does not fit this build: %.*s", m->name, (int)len,
                        line);
                 return -1;
@@ -981,6 +973,7 @@ static void code_conflicts(void) {
 typedef struct { uint64_t addr; int n, id, pos; } DataSpan;
 static DataSpan *spans;
 static int nspans, cap_spans, span_id, span_pos;
+static int (*span_store)(uint64_t addr, const uint8_t *bytes, int n);
 
 static int record_store(uint64_t addr, const uint8_t *bytes, int n) {
     if (!(span_store ? span_store : store_main)(addr, bytes, n)) return 0;

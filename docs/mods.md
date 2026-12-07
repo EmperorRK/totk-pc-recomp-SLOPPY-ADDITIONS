@@ -138,6 +138,14 @@ A patch file may also change the game's data (constants and tables in its `.roda
 stored into the loaded game at start, before it runs. When two mods write the same bytes, the higher one wins,
 as with files.
 
+A patch file may add new code of its own (a "code cave"): instructions written into the unused zero bytes between
+the game's functions or after its code, reached by a branch the file writes over one of the game's instructions. The
+rebuild compiles that new code into `totk.exe` with the rest of the game, so it runs only while the mod is on. Its
+words are also stored into the loaded game at start, as data, because the new code may read constants placed
+beside it. Ultimate Ascend (Descend) is such a mod: about 14,000 instructions in the gaps, reached from 48 patched
+instructions. A file is refused when its new code runs on into the game's own instructions or branches outside the
+game's code.
+
 ## Code plugins (exefs subsdk)
 
 Some mods ship their own Switch code as an exlaunch plugin: a file `exefs\subsdk<N>` (The Second Quest's MSFix, Full

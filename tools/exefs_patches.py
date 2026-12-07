@@ -4,7 +4,11 @@ the game's main.
 Lifted code cannot be byte-patched when the game runs, so a patch file's writes into main's code become `site` lines
 (recomp/patches.py), one patch set per file, which the runtime switches on while its mod is on (runtime/mods.c). The
 writes go through the same rules as the mods' code cheats (tools/cheats.py convert): an instruction replaced in place,
-a branch into a code cave the file writes into main's zero padding inlined at the branch. Writes into main's data
+a branch into a code cave the file writes into main's zero padding inlined at the branch. Caves those rules refuse
+(branches, pc-relative words, more than 64 words, caves chained across the game's functions) become new code of the
+lift (far_convert): `code` lines that run the cave words in place of the zeros while the set is on, `entry` lines for
+the function starts they need, and the cave words as `text` data lines, which the runtime stores over the zeros so the
+new code's literal loads read them. Writes into main's data
 (.rodata, .data, .bss) need no lifting: the runtime stores them into the loaded module before the game runs, as
 emulators and Atmosphere apply a patch file to the module before its dynamic linker runs (data_runs).
 
@@ -40,10 +44,11 @@ when the data file does not hold them all.
 
 --data gets one line per run of data bytes of the code and data files, tab separated (runtime/mods.c reads it):
 
-  <file hash> <content hash> <offset in main, hex> <bytes, hex> [base]
+  <file hash> <content hash> <offset in main, hex> <bytes, hex> [base|text]
 
 `base` marks a DT_RELR word: 8 bytes, little-endian, the word before relocation; the runtime adds main's base, as the
-dynamic linker does. Without --data a data write makes its file unsupported.
+dynamic linker does. `text` marks a file's words in main's zero gaps (far_convert): below main's data, stored only
+over zero bytes. Without --data a data write, or a cave the inline rules refuse, makes its file unsupported.
 
 The lifted code reads some of main's .text and .rodata at lift time instead of at run time: the jump tables
 (recomp/jumptables.py), whose targets become labels of the generated C. A data write over such bytes would not reach
@@ -248,8 +253,8 @@ def far_convert(main, words):
     - cave words: {offset: word} of every word the file writes into main's zero gaps, code and the data its literal loads
       read: the runtime stores them into the loaded main too (runtime/mods.c mods_exefs_data, `text` lines), since the
       lifted code reads a literal from guest memory.
-    ValueError for code that runs off a cave into the game's bytes, a zero word reached as code, or a site the rules
-    refuse."""
+    ValueError for code that runs off a cave into bytes the file does not write, a branch out of main's code, or a
+    site the rules refuse."""
     changed = {a: w for a, w in words.items() if w != main.word(a)}
     caves = {a: w for a, w in changed.items() if main.word(a) == 0}
     hooks = {a: w for a, w in changed.items() if a not in caves}
@@ -274,8 +279,6 @@ def far_convert(main, words):
             if a not in caves:
                 raise ValueError(f'the new code runs from a cave into main+{a:X}, which the file does not write')
             w = caves[a]
-            if w == 0:
-                raise ValueError(f'the new code reaches a zero word at main+{a:X}')
             code[a] = w
             if len(code) > FAR_MAX:
                 raise ValueError(f'more than {FAR_MAX} words of new code')
@@ -468,7 +471,7 @@ def classify(m, md, bid, path, raw):
         return 'unsupported', str(e), {}, [], 0, None
 
 
-DATA_HEADER = '# file hash, content hash, offset in main, bytes[, base] (tools/exefs_patches.py)'
+DATA_HEADER = '# file hash, content hash, offset in main, bytes[, base|text] (tools/exefs_patches.py)'
 
 
 def build(args):

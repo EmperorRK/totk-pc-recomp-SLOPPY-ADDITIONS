@@ -62,22 +62,26 @@ static void probe_data(const char *root) {
     remove_tree(root);
     plat_file_mkdir_p(root);
     const char *bid = *mods_main_build_id() ? mods_main_build_id() : "0";
-    char n_ips[160], p_ips[160], q_ips[160], x_ips[160], y_ips[160];
+    char n_ips[160], p_ips[160], q_ips[160], x_ips[160], y_ips[160], w_ips[160], z_ips[160];
     snprintf(n_ips, sizeof n_ips, "N/exefs/%s.ips", bid);
     snprintf(p_ips, sizeof p_ips, "P/exefs/%s.ips", bid);
     snprintf(q_ips, sizeof q_ips, "Q/exefs/%s.ips", bid);
     snprintf(x_ips, sizeof x_ips, "X/exefs/%s.ips", bid);
     snprintf(y_ips, sizeof y_ips, "Y/exefs/%s.ips", bid);
-    const char *files[] = {n_ips, p_ips, q_ips, x_ips, y_ips};
+    snprintf(w_ips, sizeof w_ips, "W/exefs/%s.ips", bid);
+    snprintf(z_ips, sizeof z_ips, "Z/exefs/%s.ips", bid);
+    const char *files[] = {n_ips, p_ips, q_ips, x_ips, y_ips, w_ips, z_ips};
     for (size_t i = 0; i < sizeof files / sizeof *files; i++) put(root, files[i]);
     uint32_t kn = fnv(n_ips, strlen(n_ips)), kp = fnv(p_ips, strlen(p_ips)), kq = fnv(q_ips, strlen(q_ips));
-    uint32_t kx = fnv(x_ips, strlen(x_ips)), ky = fnv(y_ips, strlen(y_ips));
+    uint32_t kx = fnv(x_ips, strlen(x_ips)), ky = fnv(y_ips, strlen(y_ips)), kw = fnv(w_ips, strlen(w_ips));
+    uint32_t kz = fnv(z_ips, strlen(z_ips));
     uint32_t c = fnv("probe", 5);
-    char status[512], data[768];
+    char status[1024], data[1024];
     snprintf(status, sizeof status,
              "%08X\t%08X\tdata\t-\tdata 11\n%08X\t%08X\tdata\t-\tdata 1\n%08X\t%08X\tdata\t-\tdata 4\n"
-             "%08X\t%08X\tdata\t-\tdata 1\n%08X\t%08X\tdata\t-\tdata 1\n",
-             kn, c, kp, c, kq, c, kx, c, ky, c);
+             "%08X\t%08X\tdata\t-\tdata 1\n%08X\t%08X\tdata\t-\tdata 1\n"
+             "%08X\t%08X\tdata\t-\tdata 4\n%08X\t%08X\tdata\t-\tdata 4\n",
+             kn, c, kp, c, kq, c, kx, c, ky, c, kw, c, kz, c);
     snprintf(data, sizeof data,
              "# file hash, content hash, offset in main, bytes[, base]\n"
              "%08X\t%08X\t10\t414243\n"                   // N: three bytes of data
@@ -86,8 +90,10 @@ static void probe_data(const char *root) {
              "%08X\t%08X\t4\t77\n"                         // P: below main's data
              "%08X\t%08X\t30\t66\n"                        // Q: 1 of the 4 bytes its status counts
              "%08X\t%08X\t28\tBB\n"                        // X: the byte Y writes too
-             "%08X\t%08X\t28\tAA\n",                       // Y, above X in the order: its byte stays
-             kn, c, kn, c, c, kp, c, kq, c, kx, c, ky, c);
+             "%08X\t%08X\t28\tAA\n"                        // Y, above X in the order: its byte stays
+             "%08X\t%08X\t0\t11223344\ttext\n"              // W: new code in a zero gap below main's data
+             "%08X\t%08X\t4\tC0035FD6\ttext\n",             // Z: the same, beside W's
+             kn, c, kn, c, c, kp, c, kq, c, kx, c, ky, c, kw, c, kz, c);
     mods_probe_cache(status, data);
     cfg_set("TOTK_MODS_DIR", root);
     cfg_set("TOTK_MODS_ORDER", "Y");   // Y on top, the rest by name: Y N P Q X
@@ -95,8 +101,9 @@ static void probe_data(const char *root) {
     mods_rescan();
     mods_scan();
     ModInfo *n = by_name("N"), *p = by_name("P"), *q = by_name("Q");
-    CHECK(n && p && q && by_name("X") && by_name("Y"), "second scan: five mods");
-    if (n && p && q) {
+    ModInfo *w = by_name("W"), *z = by_name("Z");
+    CHECK(n && p && q && by_name("X") && by_name("Y") && w && z, "second scan: seven mods");
+    if (n && p && q && w && z) {
         CHECK(n->kind == MOD_EXEFS && n->problem == MOD_OK && n->ndata == 1 && !n->nsets,
               "an ExeFS patch file with data writes only makes a usable mod");
         uint8_t img[0x40];
@@ -114,6 +121,15 @@ static void probe_data(const char *root) {
               "a data file holding fewer bytes than the status counts keeps all out");
         for (size_t i = 0; i < sizeof img; i++) untouched &= img[i] == 0x5A;
         CHECK(untouched, "nothing stored when a line does not fit or bytes are missing");
+        // text lines (tools/exefs_patches.py far_convert's code caves) lie below main's data, but only over zero
+        // bytes: anything else there is the game's code
+        memset(img, 0, sizeof img);
+        CHECK(mods_exefs_data(z, base, sizeof img, 8, store_buffer) == 4 && !memcmp(img + 4, "\xC0\x03\x5F\xD6", 4),
+              "a text line is stored below main's data, over zero bytes");
+        memset(img, 0, sizeof img);
+        img[3] = 0x14;
+        CHECK(mods_exefs_data(w, base, sizeof img, 8, store_buffer) == -1 && !img[0] && img[3] == 0x14,
+              "a text line over bytes that are not zero keeps all out");
         // every enabled mod as at start: X and Y write the same byte, and Y, the higher one, wins as its RomFS files
         // would; P and Q stay out as above
         memset(img, 0, sizeof img);
