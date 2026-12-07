@@ -3,7 +3,19 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.5.1).
+(v1.3 to v1.3.5.2).
+
+## 1.3.5.2 — 2026-12-07
+
+Hotfix release, on game 1.2.1 and 1.4.3:
+
+- **Fix inventory crash with DLSS and SDR 10-bit / colour grading:** opening the inventory with DLSS upscaling on runs
+  both a scene-resolution tonemap pass and a full-resolution inventory tonemap pass in the same submission. Previously
+  the 16F SDR scene alias (`vk_color_grade.c`) destroyed and reallocated its images immediately on size change via
+  `vkDeviceWaitIdle`, freeing an image still referenced by the command buffer being recorded and causing an invalid GPU
+  memory fault (`VK_ERROR_DEVICE_LOST`). The 16F alias and SMAA intermediate targets now cache up to four resolution
+  slots and defer eviction via `vk_defer_image` / `vk_defer_view` (along with LUT reload, SDR 10-bit output resize, and
+  Hi-Z resize in `vk_scene.c`).
 
 ## 1.3.5.1 — 2026-12-07
 
