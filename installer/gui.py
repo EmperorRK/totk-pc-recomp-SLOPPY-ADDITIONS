@@ -272,7 +272,9 @@ class App:
         if rebuild:
             self.bind_text(self.title, 'text', 'ui.self_update_title' if self_update else 'ui.rebuild_title')
             self.vars['dest'].set(str(rebuild))
-            if merge.pending_merge(Path(rebuild), self.layout.tkmerge):
+            # The preview is for archives that still need their one full merge; a new mod list or order of prepared
+            # archives merges only the shared files, which takes seconds, so the rebuild starts at once.
+            if merge.unprepared(Path(rebuild), self.layout.tkmerge):
                 self.open_merge_preview(Path(rebuild))
             else:
                 root.after(POLL_MS, self.start)

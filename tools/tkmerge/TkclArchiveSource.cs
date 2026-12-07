@@ -82,9 +82,20 @@ public sealed class TkclPackage : IDisposable
         TkMod mod = TkBinaryReader.ReadTkMod(ctx, fs, provider);
         long zipOffset = fs.Position;
 
-        // Read central directory once to build fast normalized lookup tables
-        using var sub = new SubReadStream(fs, zipOffset);
-        using var zip = new ZipArchive(sub, ZipArchiveMode.Read, leaveOpen: true);
+        // Read central directory once to build fast normalized lookup tables. TKMM writes the zip's offsets from the
+        // end of the header (ZGW's archive); TkSharp's TkProject.Package writes them from the start of the file, as it
+        // compiles the zip into the stream that already holds the header. A zip read from the header's end that does
+        // not open is read again from the file's start.
+        ZipArchive zip;
+        try {
+            zip = new ZipArchive(new SubReadStream(fs, zipOffset), ZipArchiveMode.Read, leaveOpen: true);
+            _ = zip.Entries;
+        }
+        catch (InvalidDataException) {
+            zipOffset = 0;
+            zip = new ZipArchive(new SubReadStream(fs, 0), ZipArchiveMode.Read, leaveOpen: true);
+        }
+        using var zipOwner = zip;
 
         var entries = new Dictionary<string, ZipEntryMeta>(zip.Entries.Count, StringComparer.OrdinalIgnoreCase);
         var exactLookup = new Dictionary<string, string>(zip.Entries.Count, StringComparer.OrdinalIgnoreCase);

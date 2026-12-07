@@ -860,7 +860,7 @@ class LiftKeyTest(unittest.TestCase):
         self.dest = Path(tmp.name)
         layout = SimpleNamespace(recomp=self.dest / 'no-recomp', tools=self.dest / 'no-tools',
                                  runtime=self.dest / 'runtime', runtime_lib=self.dest / 'lib',
-                                 patches=lambda version: self.dest / 'no-patches')
+                                 patches=lambda version: self.dest / 'no-patches', tkmerge=None)
         self.ctx = SimpleNamespace(dest=self.dest, layout=layout, keys={'extract': 'x'}, state={'version': '1.4.3'})
 
     def key(self):
@@ -925,16 +925,23 @@ class LiftKeyTest(unittest.TestCase):
     def test_merged_archive_output_keeps_the_key(self):
         # The keys are computed before any step runs, so a merge that runs in this setup writes
         # build-cache/mods-merged/extracted after the lift key was made: the files it writes must not change the key at
-        # the next start, or a dropped-in .tkcl lifts twice. MergeMods' key stands for them.
-        self.ctx.keys['merge_mods'] = 'm1'
+        # the next start, or a dropped-in .tkcl lifts twice. merge.archives_key (the archives present) stands for them,
+        # so switching an archive off or moving it lifts nothing, and a changed archive lifts.
+        mods = self.dest / 'mods'
+        mods.mkdir(exist_ok=True)
+        (mods / 'ZGW.tkcl').write_bytes(b'archive 1')
+        (mods / 'Other.tkcl').write_bytes(b'archive 2')
+        ini = self.dest / 'totk.ini'
         with mock.patch.object(steps, 'runtime_key', return_value='rt'):
             before = self.key()
             merged = self.dest / 'build-cache' / 'mods-merged'
             (merged / 'extracted' / 'ZGW.tkcl' / 'exefs').mkdir(parents=True)
             (merged / 'extracted' / 'ZGW.tkcl' / 'exefs' / '277178B7DBA1B6D4.ips').write_text('PATCHEOF')
-            (merged / 'merge.stamp').write_text('mods_key=00000000\n')
+            (merged / 'merge.stamp').write_text('format=2\nmods_key=00000000\n')
             self.assertEqual(self.key(), before)
-            self.ctx.keys['merge_mods'] = 'm2'
+            ini.write_text('[mods]\nmods_order = Other.tkcl|ZGW.tkcl\nmods_disabled = ZGW.tkcl\n', encoding='utf-8')
+            self.assertEqual(self.key(), before)
+            (mods / 'ZGW.tkcl').write_bytes(b'archive 1, a new version')
             self.assertNotEqual(self.key(), before)
 
     def test_a_plugin_lifts_on_the_plugin_abi_not_the_whole_runtime(self):
@@ -1326,6 +1333,21 @@ class IniTest(unittest.TestCase):
             text = path.read_text()
             self.assertIn('vk_present = fifo', text)
             self.assertEqual(ini.get_language(text), 'ja')
+
+
+class SharedFilesTest(unittest.TestCase):
+    """installer/merge.py shared_files: which files of the prepared .tkcl archives are merged again."""
+
+    def test_only_different_copies_are_shared(self):
+        top = {'Pack/A.pack.zs': '10:aa', 'Sound/same.bwav': '5:ss', 'Only/top.byml': '3:tt',
+               'System/Resource/ResourceSizeTable.Product.121.rsizetable.zs': '9:r1'}
+        mid = {'Pack/A.pack.zs': '12:bb', 'Sound/same.bwav': '5:ss',
+               'System/Resource/ResourceSizeTable.Product.121.rsizetable.zs': '9:r2'}
+        low = {'Only/low.byml': '4:ll'}
+        shared, involved = steps.merge.shared_files([top, mid, low])
+        # the same bytes in two archives are no conflict; each archive's size table goes to the game (restbl_overlay)
+        self.assertEqual(shared, ['Pack/A.pack.zs'])
+        self.assertEqual(involved, {0, 1})
 
 
 class ExtractMergeTest(unittest.TestCase):

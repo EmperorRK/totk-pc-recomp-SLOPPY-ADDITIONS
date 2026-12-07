@@ -18,6 +18,8 @@ public sealed class ProgressModWriter : ITkModWriter
     private readonly long _totalBytes;
     private readonly object _emitLock = new();
     private readonly ConcurrentDictionary<string, byte> _createdDirs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentBag<string> _writtenRomfs = [];
+    private readonly HashSet<string>? _only;
 
     private string _relativeRootFolder = string.Empty;
     private long _doneItems;
@@ -28,8 +30,16 @@ public sealed class ProgressModWriter : ITkModWriter
     public long WrittenFiles => Interlocked.Read(ref _doneItems);
     public long WrittenBytes => Interlocked.Read(ref _doneBytes);
 
-    public ProgressModWriter(string outputRoot, TextWriter jsonOut, bool jsonProgress, long totalItems, long totalBytes)
+    /// <summary>The RomFS paths written so far ("romfs/..." with forward slashes), for the prepare index.</summary>
+    public IReadOnlyCollection<string> WrittenRomfs => _writtenRomfs;
+
+    /// <param name="only">With a set (resolve mode), only these "romfs/..." paths are written; every other output of
+    /// the merge is dropped, so a file the merge rebuilds from a subset of a mod's changes never replaces the mod's own
+    /// complete copy.</param>
+    public ProgressModWriter(string outputRoot, TextWriter jsonOut, bool jsonProgress, long totalItems, long totalBytes,
+        HashSet<string>? only = null)
     {
+        _only = only;
         _outputRoot = Path.GetFullPath(outputRoot);
         _jsonOut = jsonOut;
         _jsonProgress = jsonProgress;
@@ -50,6 +60,12 @@ public sealed class ProgressModWriter : ITkModWriter
         if (norm.StartsWith("exefs/", StringComparison.OrdinalIgnoreCase)
             || norm.StartsWith("cheats/", StringComparison.OrdinalIgnoreCase)) {
             return Stream.Null;
+        }
+        if (_only is not null && !_only.Contains(norm)) {
+            return Stream.Null;
+        }
+        if (norm.StartsWith("romfs/", StringComparison.OrdinalIgnoreCase)) {
+            _writtenRomfs.Add(norm);
         }
 
         string target = string.IsNullOrEmpty(_relativeRootFolder)

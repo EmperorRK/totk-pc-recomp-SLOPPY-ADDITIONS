@@ -518,30 +518,55 @@ static int exe_folder(char *out, size_t cap) {
     return 1;
 }
 
-// Read mods_key=<8 hex> from <base>/build-cache/mods-merged/merge.stamp into out (9 bytes). 1 when found.
-static int read_merge_stamp_key(const char *base, char out[9]) {
+// The merge stamp (build-cache/mods-merged/merge.stamp, installer/merge.py write_stamp), read whole: 1 when it is of
+// format 2 and names a mods_key (8 hex into key). Format 1 (one merged tree of every archive) predates the prepared
+// archives and is not used: the setup writes format 2 at the next merge.
+static char *read_merge_stamp(const char *base, char key[9]) {
     char p[2100];
-    if (snprintf(p, sizeof p, "%s/build-cache/mods-merged/merge.stamp", base) >= (int)sizeof p) return 0;
+    if (snprintf(p, sizeof p, "%s/build-cache/mods-merged/merge.stamp", base) >= (int)sizeof p) return NULL;
     uint64_t n = 0;
     char *txt = (char *)plat_file_read(p, &n);
-    if (!txt) return 0;
-    int ok = 0;
+    if (!txt) return NULL;
+    int format2 = 0, has_key = 0;
     for (const char *line = txt; *line;) {
         const char *end = strchr(line, '\n');
         size_t len = end ? (size_t)(end - line) : strlen(line);
+        if (len == 8 && !memcmp(line, "format=2", 8)) format2 = 1;
         if (len >= 17 && !memcmp(line, "mods_key=", 9)) {
-            memcpy(out, line + 9, 8);
-            out[8] = 0;
-            ok = 1;
-            break;
+            memcpy(key, line + 9, 8);
+            key[8] = 0;
+            has_key = 1;
         }
         line = end ? end + 1 : line + len;
     }
+    if (format2 && has_key) return txt;
     free(txt);
-    return ok;
+    return NULL;
 }
 
-// Resolve all MOD_ARCHIVE (.tkcl) entries in TOTK_MODS_ORDER against build-cache/mods-merged/merge.stamp.
+// The prepared folder of archive name from the stamp's prepared=<name>\t<id> lines: <base>/build-cache/mods-prepared/
+// <id>/romfs into out. 1 when the stamp names it and the folder exists.
+static int stamp_prepared_romfs(const char *stamp, const char *base, const char *name, char *out, size_t cap) {
+    size_t nlen = strlen(name);
+    for (const char *line = stamp; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        if (len > 9 + nlen + 1 && !memcmp(line, "prepared=", 9) && !memcmp(line + 9, name, nlen) && line[9 + nlen] == '\t') {
+            const char *id = line + 9 + nlen + 1;
+            int idlen = (int)(len - (size_t)(id - line));
+            int ok = idlen > 0 && idlen < 64 &&
+                     snprintf(out, cap, "%s/build-cache/mods-prepared/%.*s/romfs", base, idlen, id) < (int)cap;
+            return ok && plat_dir_exists(out);
+        }
+        line = end ? end + 1 : line + len;
+    }
+    return 0;
+}
+
+// Resolve all MOD_ARCHIVE (.tkcl) entries in TOTK_MODS_ORDER against build-cache/mods-merged/merge.stamp. Each enabled
+// archive serves its prepared folder (build-cache/mods-prepared/<id>/romfs: the archive merged alone onto the game) at
+// its own place in the order; the files two of them write differently are served from build-cache/mods-merged/romfs,
+// merged from all of them (romfs.c mods_overlay_init puts that folder above the top archive).
 static void resolve_merged_archives(void) {
     merged_romfs_path[0] = 0;
     merged_owner_idx = -1;
@@ -569,10 +594,20 @@ static void resolve_merged_archives(void) {
     // missing merge is nothing a rebuild can fix, so the archives are left waiting without counting as pending.
     int merge_off = !strcmp(cfg_value("TOTK_MODS_MERGE"), "off");
     if (merge_off) return;
-    int valid = exe_folder(base, sizeof base) && read_merge_stamp_key(base, got) && !strcmp(want, got) &&
+    char *stamp = exe_folder(base, sizeof base) ? read_merge_stamp(base, got) : NULL;
+    int valid = stamp && !strcmp(want, got) &&
                 snprintf(mromfs, sizeof mromfs, "%s/build-cache/mods-merged/romfs", base) < (int)sizeof mromfs &&
                 plat_dir_exists(mromfs);
+    // every enabled archive needs its prepared folder; one that is gone waits for the merge with the others
+    for (int i = 0; valid && i < nmods; i++) {
+        ModInfo *m = &mods[i];
+        if (!(m->kind & MOD_ARCHIVE) || !m->enabled || m->problem == MOD_BAD_NAME) continue;
+        valid = stamp_prepared_romfs(stamp, base, m->name, m->romfs, sizeof m->romfs);
+    }
+    free(stamp);
     if (!valid) {
+        for (int i = 0; i < nmods; i++)
+            if (mods[i].kind & MOD_ARCHIVE) mods[i].romfs[0] = 0;
         merged_pending_count = enabled_archives;
         merged_pending_key = h;
         return;
@@ -614,11 +649,27 @@ void mods_peek_romfs(void (*cb)(const char *name, const char *romfs, void *ctx),
         plat_fs_list(folder, peek_cb, &pk);
     }
     char base[2048], mromfs[2048], got[9];
-    if (strcmp(cfg_value("TOTK_MODS_MERGE"), "off") && exe_folder(base, sizeof base) && read_merge_stamp_key(base, got) &&
-        snprintf(mromfs, sizeof mromfs, "%s/build-cache/mods-merged/romfs", base) < (int)sizeof mromfs &&
-        plat_dir_exists(mromfs)) {
-        cb("mods-merged", mromfs, ctx);
+    char *stamp = strcmp(cfg_value("TOTK_MODS_MERGE"), "off") && exe_folder(base, sizeof base)
+                      ? read_merge_stamp(base, got) : NULL;
+    if (!stamp) return;
+    // the archives' prepared folders (prepared=<name>\t<id>), then the shared files merged from them
+    for (const char *line = stamp; *line;) {
+        const char *end = strchr(line, '\n');
+        size_t len = end ? (size_t)(end - line) : strlen(line);
+        const char *tab = len > 9 && !memcmp(line, "prepared=", 9) ? memchr(line, '\t', len) : NULL;
+        char name[256];
+        if (tab && tab - line - 9 < (int)sizeof name) {
+            snprintf(name, sizeof name, "%.*s", (int)(tab - line - 9), line + 9);
+            if (!listed(cfg_get("TOTK_MODS_DISABLED"), name) &&
+                stamp_prepared_romfs(stamp, base, name, mromfs, sizeof mromfs))
+                cb(name, mromfs, ctx);
+        }
+        line = end ? end + 1 : line + len;
     }
+    free(stamp);
+    if (snprintf(mromfs, sizeof mromfs, "%s/build-cache/mods-merged/romfs", base) < (int)sizeof mromfs &&
+        plat_dir_exists(mromfs))
+        cb("mods-merged", mromfs, ctx);
 }
 
 static int scanned;
