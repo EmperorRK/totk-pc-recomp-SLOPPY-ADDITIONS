@@ -453,11 +453,14 @@ def classify(m, md, bid, path, raw):
         far = None
         try:
             sites = convert(m, word_writes(m, code)) if code else {}
-        except ValueError as e:
-            if 'code cave' not in str(e) or md is None:
+        except ValueError:
+            words = word_writes(m, code)
+            if md is None or not any(w != 0 and m.word(a) == 0 for a, w in words.items()):
                 raise
-            # a cave the inline rules refuse: its code is lifted as new code of the set (far_convert)
-            sites, codes, entries, caves = far_convert(m, word_writes(m, code))
+            # caves the inline rules refuse (a branch or pc-relative word in one, more than 64 words, a cave that
+            # jumps over the game's code into the next gap, as Ultimate Ascend's 1.4.x files do): their code is
+            # lifted as new code of the set (far_convert), whose own errors then explain a refusal
+            sites, codes, entries, caves = far_convert(m, words)
             far = (codes, entries, text_runs(caves))
         runs, dropped = data_runs(md, data) if data else ([], 0)
         return 'code' if sites else 'data' if runs else 'empty', '', sites, runs, dropped, far
