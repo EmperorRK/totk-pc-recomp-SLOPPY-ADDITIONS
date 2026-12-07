@@ -96,7 +96,7 @@ static void probe_data(const char *root) {
              kn, c, kn, c, c, kp, c, kq, c, kx, c, ky, c, kw, c, kz, c);
     mods_probe_cache(status, data);
     cfg_set("TOTK_MODS_DIR", root);
-    cfg_set("TOTK_MODS_ORDER", "Y");   // Y on top, the rest by name: Y N P Q X
+    cfg_set("TOTK_MODS_ORDER", "Y");   // Y on top, the rest by name: Y N P Q W X Z
     cfg_set("TOTK_MODS_DISABLED", "");
     mods_rescan();
     mods_scan();
@@ -133,7 +133,8 @@ static void probe_data(const char *root) {
         // every enabled mod as at start: X and Y write the same byte, and Y, the higher one, wins as its RomFS files
         // would; P and Q stay out as above
         memset(img, 0, sizeof img);
-        CHECK(EQ(mods_at(0)->name, "Y") && EQ(mods_at(4)->name, "X"), "mods_order puts Y on top and X at the bottom");
+        CHECK(EQ(mods_at(0)->name, "Y") && EQ(mods_at(5)->name, "X") && EQ(mods_at(6)->name, "Z"),
+              "mods_order puts Y on top and the rest by name below it");
         mods_exefs_apply(base, sizeof img, 8, store_buffer);
         CHECK(img[0x28] == 0xAA, "two mods write the same byte: the top mod's byte stays");
         CHECK(!memcmp(img + 0x10, "ABC", 3) && !img[0x30], "the other mods' data as each one stores it alone");
