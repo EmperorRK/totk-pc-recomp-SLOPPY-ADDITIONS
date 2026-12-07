@@ -1525,6 +1525,7 @@ static const char *pad_taken(const char *setting, char *note, size_t size) {
 
 // Format a gamepad combo string (e.g. "capture", "zl+zr+lstick", "guide") using the active pad's button labels.
 static void format_pad_combo(const char *s, char *out, size_t cap) {
+    if (!cap) return;
     out[0] = 0;
     if (!s || !*s || !strcasecmp(s, "none")) return;
     size_t len = 0;
@@ -1539,7 +1540,11 @@ static void format_pad_combo(const char *s, char *out, size_t cap) {
             name[n] = 0;
             int p = !strcasecmp(name, "guide") || !strcasecmp(name, "home") ? PAD_GUIDE : input_pad_id(name);
             const char *lbl = p != PAD_NONE ? binds_pad_label(p) : name;
-            len += (size_t)snprintf(out + len, len < cap ? cap - len : 0, "%s%s", len ? " + " : "", lbl);
+            if (len < cap) {
+                int w = snprintf(out + len, cap - len, "%s%s", len ? " + " : "", lbl);
+                if (w < 0 || (size_t)w >= cap - len) { len = cap - 1; break; }
+                len += (size_t)w;
+            }
             n = 0;
         }
         if (!*c) break;
@@ -1787,7 +1792,7 @@ static void tab_keybinds(float scale) {
     opt_group(UI_MENU_GROUP_HOTKEYS);
     {
         static const char *const combos[] = {"guide", "capture", "l+r", "none"};
-        static char lr[48], note[64];
+        static char lr[128], note[64];
         snprintf(lr, sizeof lr, "%s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R));
         const char *names[4] = {binds_pad_label(PAD_GUIDE), binds_pad_label(PAD_CAPTURE), lr, menu_text(UI_MENU_OFF)};
         opt_choice_list("TOTK_SCREENSHOT_PAD", UI_MENU_SCREENSHOT_PAD, combos, names, 4, UI_MENU_SCREENSHOT_PAD_DESC,
@@ -1818,7 +1823,7 @@ static void tab_keybinds(float scale) {
     row_freecam_key();
     {
         static const char *const combos[] = {"none", "capture", "l+r+dpad_down", "zl+zr+dpad_down"};
-        static char lr[96], zlzr[96], note[64];
+        static char lr[128], zlzr[128], note[64];
         snprintf(lr, sizeof lr, "%s + %s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R),
                  binds_pad_label(PAD_DPAD_DOWN));
         snprintf(zlzr, sizeof zlzr, "%s + %s + %s", binds_pad_label(PAD_ZL), binds_pad_label(PAD_ZR),
@@ -1844,17 +1849,14 @@ static void tab_keybinds(float scale) {
 
     opt_group(UI_MENU_GROUP_FIXED_SHORTCUTS);
     {
-        char menu_pad[64], ov_pad[64];
-        snprintf(menu_pad, sizeof menu_pad, "%s + %s", binds_pad_label(PAD_BACK), binds_pad_label(PAD_START));
-        snprintf(ov_pad, sizeof ov_pad, "%s + %s", binds_pad_label(PAD_LSTICK), binds_pad_label(PAD_RSTICK));
-        opt_text_row("##fixed_menu", "Settings menu", "F1 / Esc", menu_pad,
-                     "Opens or closes this settings overlay. Fixed shortcut; cannot be bound to a Switch button.", false);
-        opt_text_row("##fixed_overlay", "Performance overlay", "F10", ov_pad,
-                     "Cycles the performance overlay (Off, FPS, Full, Pipeline). Fixed shortcut.", false);
+        opt_text_row("##fixed_menu", "Settings menu", "F1 / Esc", "Minus + Plus",
+                     "Opens or closes this settings overlay. Keyboard keys are fixed; the gamepad chord follows your Minus and Plus bindings.", false);
+        opt_text_row("##fixed_overlay", "Performance overlay", "F10", "L3 + R3",
+                     "Cycles the performance overlay (Off, FPS, Full, Pipeline). F10 is fixed; the gamepad chord follows your L3 and R3 bindings.", false);
         opt_text_row("##fixed_fullscreen", "Fullscreen", "F11", nullptr,
-                     "Toggles borderless fullscreen and saves to totk.ini. Fixed shortcut.", false);
+                     "Toggles borderless fullscreen and saves to totk.ini. Fixed keyboard shortcut.", false);
         opt_text_row("##fixed_flight", "Flight recorder", "F8", nullptr,
-                     "Dumps the flight recorder ring buffer when enabled on the Advanced tab. Fixed shortcut.", false);
+                     "Dumps the flight recorder ring buffer when enabled on the Advanced tab. Fixed keyboard shortcut.", false);
     }
 
     binds_rows(scale);
@@ -2293,6 +2295,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     const float rail_space = ImGui::GetContentRegionAvail().y - bottom - RAIL_GROUPS * ImGui::GetTextLineHeight() -
                              (TAB_COUNT - 1) * 2 * scale;
     const float rail_btn_h = fmaxf(22 * scale, rail_space / TAB_COUNT);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2(st.FramePadding.x, fmaxf(1.0f, (rail_btn_h - ImGui::GetTextLineHeight()) * 0.5f)));
     int gi = 0;
     for (int k = 0; k < TAB_COUNT; k++) {
         if (gi < RAIL_GROUPS && k == kRailGroups[gi].tab) {
@@ -2313,7 +2317,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         ImGui::PopID();
         ImGui::PopStyleColor(3);
     }
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     ImGui::SetCursorPos(ImVec2(page_at.x + rail_w + st.ItemSpacing.x * 3, page_at.y));   // the page starts past the rail
     opt_reserve_right(0.0f);
     if (g_focus_page == g_tab) {

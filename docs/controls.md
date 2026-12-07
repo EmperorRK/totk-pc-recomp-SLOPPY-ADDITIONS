@@ -135,10 +135,10 @@ bind_Y = pad:north, key:mouse_l
 ## Free camera
 
 On game 1.4.3, a chosen gamepad combo or a key steps the free camera through three stages: move, lock, and off again.
-It is off by default: turn on *Free camera* on the Controls tab (`freecam_patch = 1`) and restart. `freecam_pad`
+It is off by default: turn on *Free camera* on the Free camera tab (`freecam_patch = 1`) and restart. `freecam_pad`
 defaults to `capture` (a Switch Pro Controller's Capture button, Share on an Xbox Series pad, or the DualSense's mute
 button — unbound in the game, so toggling the camera never triggers a Switch action), and `freecam_key` defaults to
-`none`. Both can be changed in `totk.ini` or on the Controls tab (for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, and
+`none`. Both can be changed in `totk.ini` or on the Keybinds tab (for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, and
 F2; `none` turns one off). An input script can press the combo as a
 gamepad would; the keys bound to its buttons do not. While the free camera moves, the world goes on but the game gets
 no input, so Link stands where he was.

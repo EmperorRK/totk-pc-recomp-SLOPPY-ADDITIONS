@@ -44,9 +44,9 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 | Dynamic alpha to coverage | [`vk_dyn_a2c`](../../totk.ini.example#L211) | choice | 1 | Dynamic alpha to coverage, 0 or 1. |
 | Pin subgroup size | [`vk_subgroup_pin`](../../totk.ini.example#L213) | on/off | 1 | Pin the shader subgroup size to 32 when the GPU allows it. |
 | **Diagnostics** | | | | |
-| Flight recorder | [`flight`](../../totk.ini.example#L889) | on/off | 0 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
-| Freeze threshold (ms) | [`flight_spike_ms`](../../totk.ini.example#L890) | slider | 100 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
-| GPU pass marks | [`pass_crumbs`](../../totk.ini.example#L894) | choice | 1 | GPU pass marks: after a GPU crash (device lost) the log names the render pass or dispatch the GPU had started and the last one it finished. |
+| Flight recorder | [`flight`](../../totk.ini.example#L890) | on/off | 0 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
+| Freeze threshold (ms) | [`flight_spike_ms`](../../totk.ini.example#L891) | slider | 100 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
+| GPU pass marks | [`pass_crumbs`](../../totk.ini.example#L895) | choice | 1 | GPU pass marks: after a GPU crash (device lost) the log names the render pass or dispatch the GPU had started and the last one it finished. |
 
 ---
 
