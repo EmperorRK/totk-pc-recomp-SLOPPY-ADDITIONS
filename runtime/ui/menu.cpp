@@ -2976,7 +2976,9 @@ static void coords_feed_tick(void) {
     if (now - last < 200000000ull) return;   // five times a second, as the overlay
     last = now;
     float xyz[3];
-    if (!frame_step_player_pos(xyz)) return;   // no save loaded yet
+    // No save loaded yet, or one still loading: the Player actor then stands at 0, 0, 0, a point inside the map that
+    // the companion app would show as Link's place (frame_rate.c world_clock waits for the load the same way)
+    if (!frame_step_player_pos(xyz) || fabsf(xyz[0]) + fabsf(xyz[2]) < 1.0f) return;
     char text[192];
     int n = snprintf(text, sizeof text, "{\"version\":1,\"t\":%llu,\"x\":%.1f,\"y\":%.1f,\"z\":%.1f}\n",
                      (unsigned long long)plat_now_ms(), xyz[0], xyz[1], xyz[2]);
