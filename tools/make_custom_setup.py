@@ -23,8 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
 import check_content  # noqa: E402
 import pgo  # noqa: E402
+import release_manifest  # noqa: E402
+import runtime_abi  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from installer.layout import KIT_ITEMS  # noqa: E402
 
 # Immutable toolchain/binary items cloned read-only from the stock --base setup folder.
 IMMUTABLE_DIRS = ('python', 'llvm', 'bin', 'data', 'licenses')
@@ -34,8 +38,8 @@ IMMUTABLE_FILES = ('THIRD_PARTY_NOTICES.md',)
 TOOLS_FILES = [
     'build_game.py', 'build_shaders.py', 'button_icons.py', 'check_content.py', 'check_isa.py',
     'extract.py', 'hostmem.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py',
-    'prepare_shaders.py', 'romfs_index.py', 'shader_census.py', 'shader_list.py',
-    'ultrawide_layout.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py',
+    'prepare_shaders.py', 'release_manifest.py', 'romfs_index.py', 'runtime_abi.py', 'shader_census.py',
+    'shader_list.py', 'ultrawide_layout.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py',
 ]
 TOOLS_DIRS = ['vendor/macnativegames', 'data']
 RUNTIME_SUFFIXES = {'.h', '.inc', '.ico'}
@@ -149,6 +153,9 @@ def build_runtime(out, gen, work_dir, version_tag='v121'):
             shutil.copy2(p, rt / rel)
     for name in sorted(build_game.INSTALL_SIDE):
         shutil.copy2(ROOT / 'runtime' / name, rt / name)
+    # the installer's narrow runtime digests (tools/runtime_abi.py): a runtime change outside shader preparation or
+    # the plugin service run keeps the prepared shaders and the plugin lift across updates
+    runtime_abi.write_abi_files(ROOT / 'runtime', rt)
 
 
 def sync_sources(out):
@@ -303,6 +310,8 @@ def main():
                     help='temporary build/check directory (default: build/custom-setup-work)')
     ap.add_argument('--version-tag', default='v121', help='game version tag matching --gen (default: v121)')
     ap.add_argument('--zip', type=Path, help='optional output .zip archive path')
+    ap.add_argument('--update-zip', type=Path,
+                    help='optional small update download path (unpacked over an existing setup folder)')
     ap.add_argument('--prove-only', action='store_true', help='skip assembly and run --prove on existing --out')
     ap.add_argument('--prove', choices=('none', 'v3', 'v2', 'both'), default='none',
                     help='run clean-env compile+link+4-probe verification for v3, v2, or both')
@@ -325,11 +334,15 @@ def main():
         sync_sources(out)
         build_launcher(out)
         build_runtime(out, args.gen.resolve(), work, args.version_tag)
+        release_manifest.write_manifest(out, KIT_ITEMS, (out / 'VERSION').read_text(encoding='utf-8').strip())
         check_folder(out)
         check_bundle(out, work)
         sizes(out)
         if args.zip:
             write_zip(out, args.zip.resolve())
+        if args.update_zip:
+            import make_release   # noqa: PLC0415 - only this step needs it
+            make_release.write_update_zip(out, args.update_zip.resolve())
 
     if args.prove != 'none':
         if not args.exefs or not args.romfs:

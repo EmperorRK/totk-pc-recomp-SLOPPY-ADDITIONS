@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 from unittest import mock
@@ -46,6 +47,9 @@ class Fake(runner.Step):
 
     def unconfirmed(self, ctx, record):
         return self.id in ctx.options.unconfirmed
+
+    def verify_on_release_change(self, ctx, record):
+        return self.id not in ctx.options.no_release_verify
 
     def verify(self, ctx, record):
         ctx.options.verified.append(self.id)
@@ -85,13 +89,15 @@ class Bed:
         self.dest, self.temp = base / 'dest', base / 'temp'
         self.temp.mkdir()
 
-    def run(self, release='1.0', inputs=None, fail=None, verify_ok=None, verify=False, unconfirmed=()):
+    def run(self, release='1.0', inputs=None, fail=None, verify_ok=None, verify=False, unconfirmed=(),
+            no_release_verify=()):
         layout = Layout(root=Path('.'), dev=True, release=release, python=Path('python'), tools=Path('tools'),
                         recomp=Path('recomp'), llvm=Path('llvm'),
                         deps=Path('deps'), runtime=Path('rt'), runtime_lib=Path('lib'), ninja=Path('ninja'),
                         hactool=Path('hactool'), xlate=Path('xlate'))
         options = SimpleNamespace(inputs=inputs or {}, fail=dict(fail or {}), verify_ok=verify_ok or {}, ran=[],
-                                  verified=[], forced=[], unconfirmed=set(unconfirmed))
+                                  verified=[], forced=[], unconfirmed=set(unconfirmed),
+                                  no_release_verify=set(no_release_verify))
         out = io.StringIO()
         ctx = runner.Context(layout, self.dest, self.temp, Reporter(out=out), options, state=state.load(self.dest),
                              verify=verify)
@@ -182,6 +188,14 @@ class RunnerTest(unittest.TestCase):
         r = self.bed.run(release='1.1')
         self.assertEqual(r.ran, ['check', 'cleanup'])
         self.assertEqual(r.verified, ['extract', 'compile', 'prepare'])
+
+    def test_a_step_whose_cheap_check_is_enough_skips_the_full_check_across_releases(self):
+        # Extract.current() tests the ExeFS modules, the RomFS index and the image's size: a release change alone
+        # does not need the 17 GB RomFS hashed again.
+        self.bed.run(release='1.0')
+        r = self.bed.run(release='1.1', no_release_verify={'extract'})
+        self.assertEqual(r.ran, ['check', 'cleanup'])
+        self.assertEqual(r.verified, ['compile', 'prepare'])
 
     def test_update_with_changed_kept_files_extracts_again(self):
         self.bed.run(release='1.0')
@@ -316,6 +330,175 @@ class ReleaseFilesTest(unittest.TestCase):
         self.assertIn('cheats.py', used)
         self.assertEqual(used - set(make_release.TOOLS_FILES), set())
 
+    def test_both_setup_builders_ship_the_incremental_helpers(self):
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import make_custom_setup
+        import make_release
+        self.assertEqual(set(make_release.TOOLS_FILES), set(make_custom_setup.TOOLS_FILES))
+        self.assertIn('runtime_abi.py', make_release.TOOLS_FILES)
+        self.assertIn('release_manifest.py', make_release.TOOLS_FILES)
+
+
+class RuntimeAbiTest(unittest.TestCase):
+    """The narrow runtime digests: a menu or control change keeps the prepared shaders and the plugin lift; a change to
+    the shader or plugin service-run sources reruns them."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.rt = Path(tmp.name) / 'runtime'
+        self.rt.mkdir()
+        for name in ('gfx_shader.c', 'boot.c', 'vk_pipeline.c', 'plugin_init.c', 'cfg.c', 'ui/menu.cpp', 'input.c'):
+            (self.rt / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.rt / name).write_text(name)
+
+    def abi(self, kind):
+        return steps.runtime_abi.compute_abi(self.rt, kind)
+
+    def test_a_menu_change_keeps_both_digests(self):
+        shader, plugin = self.abi('shader'), self.abi('plugin')
+        (self.rt / 'ui' / 'menu.cpp').write_text('a menu change')
+        (self.rt / 'input.c').write_text('a control change')
+        self.assertEqual((self.abi('shader'), self.abi('plugin')), (shader, plugin))
+
+    def test_a_pipeline_change_moves_the_shader_digest_only(self):
+        shader, plugin = self.abi('shader'), self.abi('plugin')
+        (self.rt / 'vk_pipeline.c').write_text('another pipeline key')
+        self.assertNotEqual(self.abi('shader'), shader)
+        self.assertEqual(self.abi('plugin'), plugin)
+
+    def test_a_service_run_change_moves_the_plugin_digest_only(self):
+        shader, plugin = self.abi('shader'), self.abi('plugin')
+        (self.rt / 'plugin_init.c').write_text('another record')
+        self.assertNotEqual(self.abi('plugin'), plugin)
+        self.assertEqual(self.abi('shader'), shader)
+
+    def test_line_endings_do_not_change_the_digest(self):
+        (self.rt / 'gfx_shader.c').write_bytes(b'gfx_shader.c\n')
+        shader = self.abi('shader')
+        (self.rt / 'gfx_shader.c').write_bytes(b'gfx_shader.c\r\n')
+        self.assertEqual(self.abi('shader'), shader)
+
+    def test_a_stamped_release_uses_its_file_and_a_legacy_one_falls_back(self):
+        written = steps.runtime_abi.write_abi_files(self.rt, self.rt)
+        self.assertEqual(steps.runtime_abi.read_or_compute_abi(self.rt, 'shader'), written['shader'])
+        (self.rt / 'vk_pipeline.c').write_text('changed after the build')
+        self.assertEqual(steps.runtime_abi.read_or_compute_abi(self.rt, 'shader'), written['shader'])
+        legacy = Path(self.rt.parent) / 'legacy-runtime'
+        legacy.mkdir()
+        self.assertIsNone(steps.runtime_abi.read_or_compute_abi(legacy, 'plugin'))
+
+
+class ReleaseManifestTest(unittest.TestCase):
+    """release-files.json: every kit file's size and SHA-256, written by the release builders and read by the kit step."""
+
+    def test_lists_every_kit_file_but_itself(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'runtime').mkdir()
+            (root / 'runtime' / 'a.h').write_text('a')
+            (root / 'VERSION').write_text('1.0\n')
+            record = steps.release_manifest.write_manifest(root, ('runtime', 'VERSION'), '1.0+abc')
+            self.assertEqual(sorted(record['files']), ['VERSION', 'runtime/a.h'])
+            self.assertEqual(record['files']['runtime/a.h']['size'], 1)
+            self.assertEqual(record['files']['runtime/a.h']['sha256'], hashlib.sha256(b'a').hexdigest())
+            self.assertEqual(steps.release_manifest.load(root), record)
+            (root / 'runtime' / 'a.h').write_text('b')
+            newer = steps.release_manifest.write_manifest(root, ('runtime', 'VERSION'), '1.0+abc')
+            self.assertNotEqual(newer['files']['runtime/a.h']['sha256'], record['files']['runtime/a.h']['sha256'])
+
+    def test_a_missing_or_broken_file_gives_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.assertIsNone(steps.release_manifest.load(root))
+            (root / steps.release_manifest.NAME).write_text('{not json')
+            self.assertIsNone(steps.release_manifest.load(root))
+            (root / steps.release_manifest.NAME).write_text('{"format": 99, "files": {}}')
+            self.assertIsNone(steps.release_manifest.load(root))
+
+
+class UpdateZipTest(unittest.TestCase):
+    """The small update download: the setup code and runtime at the zip's root, and a manifest naming the pinned
+    toolchain files the earlier setup folder must already hold."""
+
+    def test_entries_and_manifest(self):
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import make_release
+        with tempfile.TemporaryDirectory() as d:
+            root, out = Path(d) / 'TotK-Setup', Path(d) / 'update.zip'
+            files = {'VERSION': '1.1+def\n', 'TotK-Setup.exe': 'launcher', 'installer/gui.py': '# gui',
+                     'recomp/gen.py': '# gen', 'tools/build_game.py': '# build', 'runtime/libtotkrt.a': 'lib',
+                     'runtime/deps/include/vulkan/vulkan.h': '# vulkan', 'data/shader_list.tsv': '# shader list',
+                     'bin/totk_xlate.exe': 'xlate', 'bin/totk_xlate.id': 'id', 'bin/hactool.exe': 'hactool',
+                     'bin/ninja.exe': 'ninja', 'bin/SDL3.dll': 'sdl', 'bin/libopus-0.dll': 'opus',
+                     'python/python.exe': 'python', 'llvm/bin/clang.exe': 'clang'}
+            for rel, text in files.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(text)
+            make_release.release_manifest.write_manifest(root, make_release.KIT_ITEMS, '1.1+def')
+            make_release.write_update_zip(root, out)
+            with zipfile.ZipFile(out) as z:
+                names = set(z.namelist())
+                update = json.loads(z.read('update-manifest.json'))
+            self.assertIn('installer/gui.py', names)
+            self.assertIn('runtime/libtotkrt.a', names)
+            self.assertIn('bin/totk_xlate.exe', names)
+            self.assertIn('data/shader_list.tsv', names)
+            self.assertNotIn('python/python.exe', names)
+            self.assertNotIn('llvm/bin/clang.exe', names)
+            self.assertNotIn('runtime/deps/include/vulkan/vulkan.h', names)
+            self.assertEqual(update['version'], '1.1+def')
+            self.assertEqual(sorted(update['expect']),
+                             ['bin/SDL3.dll', 'bin/hactool.exe', 'bin/libopus-0.dll', 'bin/ninja.exe',
+                              'llvm/bin/clang.exe', 'python/python.exe',
+                              'runtime/deps/include/vulkan/vulkan.h'])
+
+
+class UpdateDownloadTest(unittest.TestCase):
+    """An update download unpacked over the setup folder: the files it kept from the earlier full setup are checked
+    against its manifest before anything else runs."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.ctx = SimpleNamespace(layout=SimpleNamespace(root=self.root), reporter=Reporter(out=io.StringIO()))
+        self.addCleanup(self.ctx.reporter.close)
+
+    def manifest(self, expect):
+        (self.root / steps.UPDATE_MANIFEST).write_text(
+            json.dumps({'format': 1, 'version': '1.1+def', 'expect': expect}), encoding='utf-8')
+
+    def entry(self, rel):
+        p = self.root / rel
+        return {'size': p.stat().st_size, 'sha256': steps.file_sha256(p)}
+
+    def test_a_full_setup_has_no_manifest(self):
+        self.assertIsNone(steps.update_base_problem(self.ctx))
+
+    def test_the_tools_of_the_earlier_setup_must_match(self):
+        (self.root / 'python').mkdir()
+        (self.root / 'python' / 'python.exe').write_bytes(b'python')
+        self.manifest({'python/python.exe': self.entry('python/python.exe')})
+        self.assertIsNone(steps.update_base_problem(self.ctx))
+        self.assertEqual(self.ctx.update_manifest, self.root / steps.UPDATE_MANIFEST)   # Cleanup deletes it
+        (self.root / 'python' / 'python.exe').write_bytes(b'other!')
+        problem = steps.update_base_problem(self.ctx)
+        self.assertEqual(problem[0], 'check.update_base_mismatch')
+        self.assertIn('python/python.exe', problem[1]['paths'])
+        self.assertEqual(problem[1]['version'], '1.1+def')
+
+    def test_an_empty_folder_is_told_to_use_the_full_download(self):
+        self.manifest({'python/python.exe': {'size': 6, 'sha256': '0' * 64}})
+        problem = steps.update_base_problem(self.ctx)
+        self.assertEqual(problem, ('check.update_needs_base', {'version': '1.1+def'}))
+
+    def test_a_path_outside_the_folder_is_refused(self):
+        (self.root / 'python').mkdir()
+        (self.root / 'python' / 'python.exe').write_bytes(b'python')
+        self.manifest({'../python/python.exe': self.entry('python/python.exe')})
+        self.assertEqual(steps.update_base_problem(self.ctx)[0], 'check.update_base_mismatch')
+
 
 class RenamedVersionTest(unittest.TestCase):
     """An install the setup before 0.3.1 recorded as 1.1.1 is the 1.1.0 update (#332)."""
@@ -421,6 +604,14 @@ class ExtractCacheTest(unittest.TestCase):
         with self.assertRaises(OSError):
             step.verify(self.ctx, self.record)
 
+    def test_a_release_change_does_not_hash_the_romfs_again(self):
+        # current() already checked the ExeFS modules and the index against the expected hashes and the image's size.
+        step = steps.Extract()
+        self.assertTrue(step.current(self.ctx, self.record))
+        self.assertFalse(step.verify_on_release_change(self.ctx, self.record))
+        self.set_mtime(self.record['romfs_mtime_ns'] - 3_899_545)
+        self.assertTrue(step.unconfirmed(self.ctx, self.record))   # a copy still gets the full hash
+
     def set_mtime(self, mtime_ns):        os.utime(self.image, ns=(mtime_ns, mtime_ns))
 
     def test_copied_romfs_with_another_timestamp_is_kept_after_the_full_hash(self):
@@ -453,6 +644,7 @@ class LiftKeyTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dest = Path(tmp.name)
         layout = SimpleNamespace(recomp=self.dest / 'no-recomp', tools=self.dest / 'no-tools',
+                                 runtime=self.dest / 'runtime', runtime_lib=self.dest / 'lib',
                                  patches=lambda version: self.dest / 'no-patches')
         self.ctx = SimpleNamespace(dest=self.dest, layout=layout, keys={'extract': 'x'}, state={'version': '1.4.3'})
 
@@ -529,6 +721,85 @@ class LiftKeyTest(unittest.TestCase):
             self.assertEqual(self.key(), before)
             self.ctx.keys['merge_mods'] = 'm2'
             self.assertNotEqual(self.key(), before)
+
+    def test_a_plugin_lifts_on_the_plugin_abi_not_the_whole_runtime(self):
+        # The service run (runtime/plugin_init.c) is what a plugin's record comes from: only the runtime files that
+        # can change its output are in the key, so a menu or graphics change keeps the plugin lift.
+        runtime = self.ctx.layout.runtime
+        runtime.mkdir()
+        for name in ('gfx_shader.c', 'boot.c', 'plugin_init.c', 'cfg.c'):
+            (runtime / name).write_text(name)
+        plugin = self.dest / 'mods' / 'ZGW' / 'exefs'
+        plugin.mkdir(parents=True)
+        (plugin / 'subsdk9').write_bytes(b'plugin')
+        with mock.patch.object(steps, 'runtime_key', side_effect=AssertionError('the full runtime key is not used')):
+            before = self.key()
+            (runtime / 'ui').mkdir()
+            (runtime / 'ui' / 'menu.cpp').write_text('a menu change')
+            self.assertEqual(self.key(), before)
+            (runtime / 'plugin_init.c').write_text('a service-run change')
+            self.assertNotEqual(self.key(), before)
+
+
+class PrepareKeysTest(unittest.TestCase):
+    """The two steps `prepare` became: the RomFS patch folders follow the extraction and the patch generator; the
+    prepared shaders follow the extraction, the translator, the shader list and the shader ABI of the runtime."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.runtime, self.tools = base / 'runtime', base / 'tools'
+        self.runtime.mkdir()
+        self.tools.mkdir()
+        for name in ('gfx_shader.c', 'boot.c', 'vk_pipeline.c'):
+            (self.runtime / name).write_text(name)
+        for name in (*steps.ROMFS_PATCH_TOOLS, 'prepare_shaders.py', 'shader_census.py', 'pack_shader_cache.py'):
+            (self.tools / name).write_text(name)
+        self.xlate = base / 'totk_xlate.exe'
+        self.xlate.write_bytes(b'translator')
+        self.list = base / 'shader_list.tsv'
+        self.list.write_text('#\n')
+        layout = SimpleNamespace(tools=self.tools, runtime=self.runtime, xlate=self.xlate, deps=None,
+                                 shader_list=self.list)
+        self.ctx = SimpleNamespace(layout=layout, keys={'extract': 'x'}, dest=base / 'dest',
+                                   state={'version': '1.4.3'}, reporter=Reporter(out=io.StringIO()))
+        self.addCleanup(self.ctx.reporter.close)
+
+    def shaders(self):
+        return steps.PrepareShaders().key(self.ctx)
+
+    def patches(self):
+        return steps.RomfsPatches().key(self.ctx)
+
+    def test_a_menu_change_keeps_both(self):
+        shaders, patches = self.shaders(), self.patches()
+        (self.runtime / 'ui').mkdir()
+        (self.runtime / 'ui' / 'menu.cpp').write_text('a menu change')
+        (self.runtime / 'input.c').write_text('a control change')
+        self.assertEqual((self.shaders(), self.patches()), (shaders, patches))
+
+    def test_a_shader_runtime_change_reprepares_the_shaders_only(self):
+        shaders, patches = self.shaders(), self.patches()
+        (self.runtime / 'vk_pipeline.c').write_text('another pipeline')
+        self.assertNotEqual(self.shaders(), shaders)
+        self.assertEqual(self.patches(), patches)
+
+    def test_a_patch_generator_change_writes_the_patches_only(self):
+        shaders, patches = self.shaders(), self.patches()
+        (self.tools / 'make_romfs_patches.py').write_text('another generator')
+        self.assertNotEqual(self.patches(), patches)
+        self.assertEqual(self.shaders(), shaders)
+
+    def test_a_translator_change_reprepares_the_shaders(self):
+        shaders = self.shaders()
+        self.xlate.write_bytes(b'another translator')
+        self.assertNotEqual(self.shaders(), shaders)
+
+    def test_a_shader_list_change_reprepares_the_shaders(self):
+        shaders = self.shaders()
+        self.list.write_text('# a row\n')
+        self.assertNotEqual(self.shaders(), shaders)
 
 
 class PluginsStaleTest(unittest.TestCase):
@@ -1119,6 +1390,30 @@ class KitTest(unittest.TestCase):
         self.assertEqual(ctx.layout.release, '1.1+def')
         self.assertFalse((self.dest / 'build-kit' / 'tools' / 'old-only').exists())
 
+    def test_unchanged_files_keep_their_timestamps_and_changed_ones_are_copied(self):
+        # Ninja compares timestamps: a rewritten object's inputs would recompile lifted C that did not change. The
+        # new release's unchanged file gets a fresh timestamp, as an unzip gives it, and must keep the kit's old one.
+        self.install()
+        kit_file = self.dest / 'build-kit' / 'tools' / 'f.txt'
+        before = kit_file.stat().st_mtime_ns
+        self.layout = fake_release(Path(self.tmp.name) / 'TotK-Setup-2', '1.1+def')
+        source = self.layout.root / 'tools' / 'f.txt'
+        os.utime(source, ns=(before + 1_000_000_000, before + 1_000_000_000))
+        self.install()
+        self.assertEqual((self.dest / 'build-kit' / 'tools' / 'f.txt').stat().st_mtime_ns, before)
+        self.assertEqual((self.dest / 'build-kit' / 'VERSION').read_text(), '1.1+def\n')
+
+    def test_the_release_file_list_carries_over_and_speeds_the_next_copy(self):
+        steps.release_manifest.write_manifest(self.layout.root, layouts.KIT_ITEMS, self.layout.release)
+        self.install()
+        self.assertTrue((self.dest / 'build-kit' / steps.release_manifest.NAME).is_file())
+        # A newer release with a manifest: a file it lists with the same hash is reused, not compared byte by byte.
+        self.layout = fake_release(Path(self.tmp.name) / 'TotK-Setup-2', '1.1+def')
+        steps.release_manifest.write_manifest(self.layout.root, layouts.KIT_ITEMS, self.layout.release)
+        with mock.patch.object(steps.filecmp, 'cmp', side_effect=AssertionError('no content comparison')):
+            self.install()
+        self.assertEqual((self.dest / 'build-kit' / 'VERSION').read_text(), '1.1+def\n')
+
     def hold_while_copying(self, release_after):
         """A scanner: every file the kit copy writes stays open without FILE_SHARE_DELETE until release_after seconds
         have passed (None: for the whole test)."""
@@ -1290,7 +1585,7 @@ class MissingLibraryTest(unittest.TestCase):
 
     def test_loader_error_in_the_prepare_log(self):
         with tempfile.TemporaryDirectory() as d:
-            log = Path(d) / 'prepare-prepare_shaders.log'
+            log = Path(d) / 'prepare_shaders-prepare_shaders.log'
             log.write_text('/home/p/TotK/totk: error while loading shared libraries: libXss.so.1: cannot open shared '
                            'object file: No such file or directory\ntotk.exe --prepare-shaders: rc=127\n'
                            '/home/p/TotK/totk: error while loading shared libraries: libXss.so.1: cannot open shared '
@@ -1339,7 +1634,8 @@ class ShapesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dest = Path(self.tmp.name)
-        self.ctx = SimpleNamespace(dest=self.dest, keys={'prepare': 'p'}, layout=SimpleNamespace(tools=ROOT / 'tools'),
+        self.ctx = SimpleNamespace(dest=self.dest, keys={'romfs_patches': 'p'},
+                                   layout=SimpleNamespace(tools=ROOT / 'tools'),
                                    reporter=Reporter(out=io.StringIO()))
         self.saved = steps.run_tool, steps.game_version, screens.displays
         steps.game_version = lambda ctx: '1.4.3'
@@ -1624,8 +1920,8 @@ class FontsTest(unittest.TestCase):
 
     def test_all_steps_order(self):
         self.assertEqual([s.id for s in steps.all_steps()],
-                         ['check', 'kit', 'fonts', 'extract', 'merge_mods', 'lift', 'compile', 'prepare', 'pc_prompts',
-                          'shapes', 'dlss', 'fsr', 'cleanup'])
+                         ['check', 'kit', 'fonts', 'extract', 'merge_mods', 'lift', 'compile', 'romfs_patches',
+                          'prepare_shaders', 'pc_prompts', 'shapes', 'dlss', 'fsr', 'cleanup'])
 
     def test_extracts_into_the_install_folder(self):
         self.fake_tool()

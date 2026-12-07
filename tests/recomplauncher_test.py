@@ -151,7 +151,7 @@ class CheckDestTest(unittest.TestCase):
     """A first install takes a folder that holds only totk.ini (the launcher's settings) and refuses any other file."""
 
     def check(self, dest):
-        ctx = SimpleNamespace(layout=SimpleNamespace(missing=lambda cpu: []), reporter=None, dest=dest,
+        ctx = SimpleNamespace(layout=SimpleNamespace(root=dest, missing=lambda cpu: []), reporter=None, dest=dest,
                               temp=dest / 'build-cache' / 'work', mode='install', state={},
                               options=SimpleNamespace(lang='xx', firmware=None))
         with self.assertRaises(steps.InstallError) as e:

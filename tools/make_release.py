@@ -2,6 +2,8 @@
 
     .venv-py314\\Scripts\\python tools\\make_release.py --out build/release/TotK-Setup [--zip build/release/TotK-Setup.zip]
     .venv-py314\\Scripts\\python tools\\make_release.py --out build/release/TotK-Setup --prove
+    .venv-py314\\Scripts\\python tools\\make_release.py --out build/release/TotK-Setup --zip build/release/TotK-Setup.zip
+        --update-zip build/release/SLOPPY-ADDITIONS-1.3.6-update-windows.zip
 
 Needs Python 3.14 (tarfile reads the MSYS2 .zst packages), uv on PATH and network access on the first run. Downloads are
 cached in toolchain/release-dl/ and checked against the sha256 in PINS; a mismatch stops the build. The folder holds:
@@ -18,8 +20,15 @@ cached in toolchain/release-dl/ and checked against the sha256 in PINS; a mismat
     data/pgo-<v>.profdata  build/pgo's execution profile of an update (tools/pgo.py) and its .json record: the
                install compiles that update's code and the runtime libraries with it
     VERSION    the repository's VERSION plus the commit, 0.1.0+973c626; the installer's release string
+    release-files.json   every kit file's size and SHA-256 (tools/release_manifest.py): the setup's kit step reuses
+               unchanged files with their timestamps, so an update copies a few files instead of 700 MB
     TotK-Setup.exe  installer/launcher/launcher.c built with llvm/ (-mwindows): starts python/pythonw.exe -m installer.gui
                Everything else is the build kit the setup copies into the install folder (installer/layout.py KIT_ITEMS)
+
+--update-zip writes the small update download: the files that change between releases (runtime/ without deps/, the
+installer, recomp/, tools/, the translator, the shader list, the launcher) at the zip's root, plus update-manifest.json
+naming the pinned python/, llvm/, runtime/deps/ and bin files it expects an existing setup folder to hold. Unpacked over
+that folder, the setup updates the install without downloading the toolchain again.
 
 --prove compiles the generated C and links build/release-check/totk.exe with nothing but the folder's python/, llvm/,
 runtime/ and bin/ (PATH holds the Windows system directory and those), then runs the four probes there.
@@ -57,11 +66,14 @@ import build_game  # noqa: E402
 import build_xlate  # noqa: E402
 import check_content  # noqa: E402
 import pgo  # noqa: E402
+import release_manifest  # noqa: E402
+import runtime_abi  # noqa: E402
 import shader_list  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from installer.guilogic import UI_LANGUAGES  # noqa: E402
+from installer.layout import KIT_ITEMS  # noqa: E402
 MAIN_ROOT = (ROOT / 'build').resolve().parent   # build/, generated/, toolchain/ and refs/ are junctions in a worktree
 DL = MAIN_ROOT / 'toolchain' / 'release-dl'
 WORK = MAIN_ROOT / 'toolchain' / 'release-work'   # unpacked downloads
@@ -118,8 +130,8 @@ LLVM_SKIP_SUFFIXES = {'.idl', '.tlb'}
 # tools/ files the installer steps run (and what they import), copied from the repo.
 TOOLS_FILES = ['build_game.py', 'build_shaders.py', 'button_icons.py', 'check_content.py', 'check_isa.py', 'extract.py',
                'hostmem.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py', 'prepare_shaders.py',
-               'romfs_index.py', 'shader_census.py', 'shader_list.py', 'ultrawide_layout.py', 'cheats.py',
-               'exefs_patches.py', 'exefs_plugins.py']
+               'release_manifest.py', 'romfs_index.py', 'runtime_abi.py', 'shader_census.py', 'shader_list.py',
+               'ultrawide_layout.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py']
 TOOLS_DIRS = ['vendor/macnativegames', 'data']   # data/: expected hashes
 RUNTIME_SUFFIXES = {'.h', '.inc', '.ico'}   # .ico: the installer window icon
 
@@ -443,6 +455,9 @@ def runtime_lib(out, llvm, pgo):
             shutil.copy2(p, rt / p.relative_to(ROOT / 'runtime'))
     for name in sorted(build_game.INSTALL_SIDE):   # compiled at install, so left out of libtotkrt.a
         shutil.copy2(ROOT / 'runtime' / name, rt / name)
+    # the installer's narrow runtime digests (tools/runtime_abi.py): a runtime change outside shader preparation or
+    # the plugin service run keeps the prepared shaders and the plugin lift across updates
+    runtime_abi.write_abi_files(ROOT / 'runtime', rt)
 
 
 def build_sources(out, pgo):
@@ -590,6 +605,63 @@ def write_zip(out, path):
     print(f'{path}: {mib(path.stat().st_size)}')
 
 
+# The files an update download leaves out because they are hundreds of megabytes and identical between releases: the
+# setup folder it is unpacked over must already hold this release's copies, so update-manifest.json names each of their
+# sizes and SHA-256 and the setup refuses the update when one differs (installer/steps.py update_base_problem).
+UPDATE_EXPECT = ('python/', 'llvm/', 'runtime/deps/', 'bin/hactool.exe', 'bin/ninja.exe', 'bin/SDL3.dll',
+                 'bin/libopus-0.dll')
+
+
+def update_entries(out):
+    """The files a small update download carries: everything that changes with a release, except the pinned toolchain
+    and dependency trees above. They sit at the zip's root, so the zip is unpacked into an existing setup folder."""
+    root = Path(out)
+    for name in ('VERSION', 'totk.ini.example', 'THIRD_PARTY_NOTICES.md', 'TotK-Setup.exe', 'recomplauncher.json',
+                 'recomplauncher.cmd', release_manifest.NAME):
+        if (root / name).is_file():
+            yield root / name
+    for name in ('installer', 'recomp', 'tools'):
+        base = root / name
+        if base.is_dir():
+            for p in sorted(base.rglob('*')):
+                if p.is_file() and '__pycache__' not in p.parts:
+                    yield p
+    base = root / 'runtime'
+    if base.is_dir():
+        for p in sorted(base.rglob('*')):
+            if p.is_file() and 'deps' not in p.relative_to(base).parts:
+                yield p
+    for rel in ('data/shader_list.tsv', 'bin/totk_xlate.exe', 'bin/totk_xlate.id', 'bin/totk_tkmerge.exe',
+                'bin/totk_tkmerge.id'):
+        if (root / rel).is_file():
+            yield root / rel
+
+
+def write_update_zip(out, path):
+    """Write the small update download (docs/installer.md "Updating"): the files that change between releases and the
+    update manifest, without the pinned toolchain trees the earlier setup already has."""
+    out, path = Path(out), Path(path)
+    manifest = release_manifest.load(out)
+    if manifest is None:
+        sys.exit(f'{out}: no {release_manifest.NAME}; run the assembly before writing the update zip')
+    files = list(update_entries(out))
+    expect = {rel: info for rel, info in manifest['files'].items()
+              if any(rel == item or rel.startswith(item) for item in UPDATE_EXPECT)}
+    update = {'format': 1, 'version': manifest['version'], 'expect': expect}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        for p in files:
+            info = zipfile.ZipInfo(p.relative_to(out).as_posix(), (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            z.writestr(info, p.read_bytes(), compresslevel=6)
+        info = zipfile.ZipInfo('update-manifest.json', (1980, 1, 1, 0, 0, 0))
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o644 << 16
+        z.writestr(info, json.dumps(update, indent=1, sort_keys=True) + '\n', compresslevel=6)
+    print(f'{path}: {mib(path.stat().st_size)}, {len(files) + 1} files (update download)')
+
+
 def prove(out, cpu='v3'):
     """Compile the generated C and link totk.exe with the folder's tools only, then run the probes next to it."""
     out = out.resolve()
@@ -625,6 +697,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--out', type=Path, required=True, help='release folder (replaced)')
     ap.add_argument('--zip', type=Path, help='also write the folder as this zip')
+    ap.add_argument('--update-zip', type=Path,
+                    help='also write the small update download (unpacked over an existing setup folder)')
     ap.add_argument('--prove', action='store_true', help='only run the compile-and-probe check on an existing folder')
     ap.add_argument('--cpu', choices=('v2', 'v3'), default='v3',
                     help='--prove: build and run the check for this CPU level (default v3)')
@@ -647,11 +721,14 @@ def main():
     write_recomplauncher(out)
     build_launcher(out, llvm)
     collect_licenses(out)
+    release_manifest.write_manifest(out, KIT_ITEMS, (out / 'VERSION').read_text(encoding='utf-8').strip())
     check_folder(out)
     check_bundle(out)
     sizes(out)
     if args.zip:
         write_zip(out, args.zip.resolve())
+    if args.update_zip:
+        write_update_zip(out, args.update_zip.resolve())
 
 
 if __name__ == '__main__':

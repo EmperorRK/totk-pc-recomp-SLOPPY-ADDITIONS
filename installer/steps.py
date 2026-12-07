@@ -1,11 +1,11 @@
-"""The twelve setup steps of docs/installer.md: check, kit, fonts, extract, lift, compile, prepare, pc_prompts,
-shapes, dlss, fsr, cleanup.
+"""The setup steps of docs/installer.md, in order: check, kit, fonts, extract, merge_mods, lift, compile,
+romfs_patches, prepare_shaders, pc_prompts, shapes, dlss, fsr, cleanup.
 
 Extraction runs in this process through tools/extract.py (the package's sibling tools/, which ships with it); fonts
-runs the vendored extract_shared_fonts.py on the firmware folder; lift, compile and prepare run the bundled Python on
-recomp/gen.py, tools/build_game.py, tools/make_romfs_patches.py and tools/prepare_shaders.py, whose output goes to
-<temp>/logs/<step>-<tool>.log and is read for progress. No Win32 call here: the host check is a small C program built
-with the bundled clang (hostcheck.c).
+runs the vendored extract_shared_fonts.py on the firmware folder; lift, compile, the RomFS patches and the shader
+preparation run the bundled Python on recomp/gen.py, tools/build_game.py, tools/make_romfs_patches.py and
+tools/prepare_shaders.py, whose output goes to <temp>/logs/<step>-<tool>.log and is read for progress. No Win32 call
+here: the host check is a small C program built with the bundled clang (hostcheck.c).
 
 Install folder: exefs/, romfs/ (romfs.bin, index.json), profile/, shared-fonts/ (Chinese and Korean text), totk.exe
 and its DLLs, nvngx_dlss.dll (with --dlss), amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll (with
@@ -28,6 +28,7 @@ rebuild.txt, the command that starts this setup in its rebuild mode on the insta
 one argument per line, relative to the install folder for the build kit; totk.exe runs it at start when an enabled mod
 has code cheats the build lacks (runtime/cheats.c).
 """
+import filecmp
 import hashlib
 import http.client
 import json
@@ -40,7 +41,7 @@ import sys
 import threading
 import time
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 if os.name == 'nt':
     import winreg
@@ -55,6 +56,8 @@ from .runner import InstallError, Step
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'tools'))
 import extract  # noqa: E402
 import ncz  # noqa: E402
+import release_manifest  # noqa: E402
+import runtime_abi  # noqa: E402
 import shader_list  # noqa: E402
 from extract_exefs import (common_tickets, container_entries, load_keys, nca_ctr_key, nca_inventory,  # noqa: E402
                            program_nca)
@@ -534,6 +537,57 @@ def base_misuse(records):
     return None
 
 
+UPDATE_MANIFEST = 'update-manifest.json'
+
+
+def update_base_problem(ctx):
+    """An update download (tools/make_release.py write_update_zip) is unpacked over the setup folder of an earlier full
+    setup and carries update-manifest.json: the files it expects that folder to hold (python/, llvm/, runtime/deps/ and
+    the pinned bin files), each with its size and SHA-256. Returns None when this is a full setup or the files match,
+    else the message id and its parameters.
+
+    The update zip leaves those files out because they are hundreds of megabytes and identical between releases; a
+    mismatch means the update would run the new setup code on a toolchain it was not built with, so it is refused
+    rather than risking a broken build."""
+    root = ctx.layout.root
+    manifest = root / UPDATE_MANIFEST
+    if not manifest.is_file():
+        return None
+    try:
+        record = json.loads(manifest.read_text(encoding='utf-8'))
+        expect, version = record['expect'], str(record.get('version', ''))
+        if not isinstance(expect, dict) or not expect:
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return 'check.update_base_mismatch', {'version': '', 'paths': UPDATE_MANIFEST}
+    missing, wrong, done = [], [], 0
+    total = sum(int(w.get('size', 0)) for w in expect.values() if isinstance(w, dict))
+    for rel, want in expect.items():
+        path = PurePosixPath(rel)
+        if not isinstance(want, dict) or not rel or path.is_absolute() or '..' in path.parts \
+                or (path.parts and path.parts[0].endswith(':')):
+            wrong.append(str(rel))
+            continue
+        try:
+            st = (root / path).stat()
+        except OSError:
+            missing.append(rel)
+            continue
+        if st.st_size != want.get('size'):
+            wrong.append(rel)
+            continue
+        done += st.st_size
+        if file_sha256(root / path) != want.get('sha256'):
+            wrong.append(rel)
+        ctx.reporter.progress('check', 'update_files', min(done, total), total, 'bytes')
+    if not missing and not wrong:
+        ctx.update_manifest = manifest   # Cleanup deletes it: it guards this one update, not later runs
+        return None
+    if len(missing) == len(expect):
+        return 'check.update_needs_base', {'version': version}
+    return 'check.update_base_mismatch', {'version': version, 'paths': ', '.join((missing + wrong)[:3])}
+
+
 class Check(Step):
     id = 'check'
     always = True
@@ -550,6 +604,9 @@ class Check(Step):
 
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
+        problem = update_base_problem(ctx)
+        if problem:
+            raise InstallError(*problem)
         missing = layout.missing(getattr(ctx, 'cpu', 'v3'))
         if missing:
             raise InstallError('check.release_incomplete', paths=missing[:5])
@@ -584,7 +641,7 @@ class Check(Step):
                     raise InstallError('check.keys_unreadable') from None
                 if 'header_key' not in key_values:
                     raise InstallError('check.keys_no_header_key')
-        if (sys.platform == 'linux' and ctx.will_run('prepare')
+        if (sys.platform == 'linux' and ctx.will_run('prepare_shaders')
                 and not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))):
             # totk --prepare-shaders opens a window and needs a present-capable queue family; without a display it
             # fails after lift and compile (~15 min), so stop here
@@ -854,7 +911,7 @@ class Check(Step):
             dest_need += FONTS_NEED
         if ctx.will_run('kit') and layouts.uses_kit(ctx.layout):
             dest_need += KIT_NEED
-        if ctx.will_run('prepare') or ctx.will_run('extract'):
+        if ctx.will_run('romfs_patches') or ctx.will_run('prepare_shaders') or ctx.will_run('extract'):
             dest_need += DEST_EXTRA
         if ctx.will_run('lift') or ctx.will_run('compile'):
             temp_need += TEMP_NEED
@@ -902,18 +959,56 @@ class Check(Step):
             ctx.reporter.log(f'check: update {found} (recorded {game_version(ctx)})')
             ctx.state['version'] = found
             ctx.keys = {}
-            ctx.plan(ctx.forced | {'extract', 'lift', 'compile', 'prepare'})
+            ctx.plan(ctx.forced | {'extract', 'lift', 'compile', 'romfs_patches', 'prepare_shaders'})
         ctx.state['version'] = found
 
 
 # ---- 1b. build kit
+
+def same_file(src, old):
+    """Whether old holds src's bytes, by size and content. The timestamps cannot decide: an update zip stamps every
+    file with the same time, and a changed file can keep its size."""
+    try:
+        a, b = src.stat(), old.stat()
+        return a.st_size == b.st_size and filecmp.cmp(src, old, shallow=False)
+    except OSError:
+        return False
+
+
+def reuse_file(old, dst):
+    """Put old in dst with its bytes and timestamp, not a fresh copy: a hard link on a file system that has them, else a
+    copy2 that keeps the timestamp. Ninja compares timestamps, so rewritten files would recompile the lifted C."""
+    try:
+        os.link(old, dst)
+    except OSError:
+        shutil.copy2(old, dst)
+
+
+def unchanged_kit_files(files, root, kit, manifest, old_manifest):
+    """The set of files rel (relative to root) whose old kit file can be reused: the two release manifests name the
+    same size and SHA-256 for it; without one of them, the files themselves are compared."""
+    reusable = set()
+    for f in files:
+        rel = f.relative_to(root).as_posix()
+        want, have = (manifest or {}).get(rel), (old_manifest or {}).get(rel)
+        if want and have and want.get('size') == have.get('size') and want.get('sha256') == have.get('sha256'):
+            reusable.add(rel)
+        elif (manifest is None or old_manifest is None) and same_file(f, kit / rel):
+            reusable.add(rel)
+    return reusable
+
 
 class Kit(Step):
     """The build kit (installer/layout.py, Windows release): the release folder without TotK-Setup.exe, copied into
     <install>/build-kit. Every step after this one runs its tools from there (settle), and the game's rebuild for its
     mods starts the setup window from there, so the setup folder can go once the install is done and the install
     folder can move. A newer setup replaces the kit; the kit's own rebuild keeps it. The steps' keys fingerprint file
-    contents, not paths, so the kit, a copy of the setup's files, keeps every step the setup recorded."""
+    contents, not paths, so the kit, a copy of the setup's files, keeps every step the setup recorded.
+
+    An update reuses the files that did not change from the old kit: release-files.json names every file's size and
+    SHA-256, and an unchanged file is hard-linked (or copied with its old timestamp) instead of rewritten, so Ninja
+    sees the same mtimes and recompiles nothing. Without the old kit's list (an install made before it existed) the
+    files themselves are compared."""
 
     id = 'kit'
 
@@ -949,13 +1044,26 @@ class Kit(Step):
                 files += [f for f in sorted(src.rglob('*')) if f.is_file() and '__pycache__' not in f.parts]
             elif src.is_file():
                 files.append(src)
+        # The release's own file list: the kit keeps it, so the next setup can reuse the files this one leaves in place
+        listed = layout.root / release_manifest.NAME
+        if listed.is_file():
+            files.append(listed)
+        new_record = release_manifest.load(layout.root)
+        old_record = release_manifest.load(kit)
+        manifest = new_record['files'] if new_record else None
+        old_manifest = old_record['files'] if old_record else None
+        reusable = unchanged_kit_files(files, layout.root, kit, manifest, old_manifest)
         total, done = size_of(files), 0
         rep.progress('kit', 'copy', 0, total, 'bytes', force=True)
         try:
             for f in files:
-                dst = new / f.relative_to(layout.root)
+                rel = f.relative_to(layout.root)
+                dst = new / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(f, dst)
+                if rel.as_posix() in reusable:
+                    reuse_file(kit / rel, dst)   # the old file's timestamp: an unchanged object stays unchanged
+                else:
+                    shutil.copy2(f, dst)
                 done += f.stat().st_size
                 rep.progress('kit', 'copy', done, total, 'bytes')
         except OSError as e:
@@ -1154,6 +1262,12 @@ class Extract(Step):
             return (ctx.dest / 'romfs' / 'romfs.bin').stat().st_mtime_ns != record.get('romfs_mtime_ns')
         except OSError:
             return True   # verify() then reports the missing image as a failed check
+
+    def verify_on_release_change(self, ctx, record):
+        # current() already checked the ExeFS modules and the RomFS index.json against the expected hashes, and the
+        # image's size; unconfirmed() asks for the full hash when the timestamp differs (a copy to another file
+        # system). A release change alone does not need the 17 GB image hashed again on every update.
+        return False
 
     def verify(self, ctx, record):
         image = ctx.dest / 'romfs' / 'romfs.bin'
@@ -1505,9 +1619,11 @@ class Lift(Step):
     def key(self, ctx):
         # fingerprint takes a file's name and content only; the paths under mods/ go in too, because tools/cheats.py
         # and tools/exefs_patches.py name each patch set after its mod folder, so a renamed folder needs a lift
-        # A mod plugin is built by running its init on a totk.exe of this build (tools/exefs_plugins.py), so the
-        # runtime is in the key too when there is one, and this file, which runs that stage: a plugin stage that failed
-        # (warn.plugins_skipped, the game built without the plugins) runs again once a release changes it.
+        # A mod plugin is built by running its init on a totk.exe of this build (tools/exefs_plugins.py), so the part of
+        # the runtime that runs that service run is in the key too when there is one, and this file, which runs that
+        # stage: a plugin stage that failed (warn.plugins_skipped, the game built without the plugins) runs again once a
+        # release changes it. Only the plugin ABI digest, not the whole runtime: a menu or graphics change rebuilds the
+        # exe but does not change what an init does, so the lift (and its two passes) stays.
         # The merged .tkcl archives' patches, cheats and plugins (build-cache/mods-merged/extracted) go in through
         # MergeMods' key, not as files: the keys are computed before any step runs (runner plan), so a merge that runs
         # now has not yet written the files, and listing them would change this key at the next start and lift again.
@@ -1516,7 +1632,7 @@ class Lift(Step):
         files = cheat_files(ctx, False) + exefs_files(ctx, False) + plugin_files(ctx, False)
         merge_key = ctx.keys.get('merge_mods', 'none')
         has_merged_code = merge_key != 'none'
-        extra = ([ctx.layout.tools / 'exefs_plugins.py', Path(__file__), runtime_key(ctx)]
+        extra = ([ctx.layout.tools / 'exefs_plugins.py', Path(__file__), abi_key(ctx, 'plugin')]
                  if plugin_files(ctx, False) or has_merged_code else [])
         return fingerprint('lift-5', ctx.keys['extract'], ctx.layout.recomp, ctx.layout.patches(game_version(ctx)),
                            ctx.layout.tools / 'cheats.py', ctx.layout.tools / 'exefs_patches.py', *extra,
@@ -1670,6 +1786,14 @@ def runtime_key(ctx):
                        layout.sysroot or 'host', *tools, clang, *[d.name for d in layout.dlls])
 
 
+def abi_key(ctx, kind):
+    """A narrow runtime digest ('shader' or 'plugin', tools/runtime_abi.py), or runtime_key() when the release carries
+    no such digest (one built before the digest files existed, or a folder that is not a release): a runtime change then
+    reruns the step, which is only slower, never wrong."""
+    digest = runtime_abi.read_or_compute_abi(ctx.layout.runtime, kind)
+    return digest or runtime_key(ctx)
+
+
 def build_args(ctx, gen):
     """tools/build_game.py's arguments for a totk.exe of the lifted C in gen, built in <temp>/build."""
     layout, dest = ctx.layout, ctx.dest
@@ -1738,7 +1862,58 @@ class Compile(Step):
         return {'exe_sha256': file_sha256(dest / exe.name), 'cpu': cpu}
 
 
-# ---- 6. prepare
+# ---- 6a. RomFS patches
+
+ROMFS_PATCH_TOOLS = ('make_romfs_patches.py', 'ultrawide_layout.py', 'button_icons.py')
+
+
+class RomfsPatches(Step):
+    """The game data patches the game runs with: romfs-patches for the Nintendo prompts, and romfs-patches-xbox /
+    -xbox-label / -playstation / -playstation-xbox for the other prompt layouts (tools/make_romfs_patches.py
+    --prompts; runtime/input_map.c input_prompts_folder picks one). All are written on every install, so the menu
+    choices work without another run of the setup. Optional folders: when one fails, the game keeps the Switch prompts
+    with that layout and the menu says the files are missing, so the setup warns once and goes on. The keyboard and
+    mouse prompts are the PcPrompts step's.
+
+    Its own step, keyed by the extraction and the generator only: the prepared shaders do not depend on these folders,
+    and a runtime change that leaves the generator alone keeps them (they are 147 s of the 158 s `prepare` used to
+    take)."""
+
+    id = 'romfs_patches'
+
+    def key(self, ctx):
+        layout = ctx.layout
+        tools = [layout.tools / n for n in ROMFS_PATCH_TOOLS]
+        return fingerprint('romfs-patches-1', ctx.keys['extract'], *tools)
+
+    def current(self, ctx, record):
+        return (ctx.dest / 'romfs-patches' / 'manifest.tsv').is_file()
+
+    def run(self, ctx):
+        layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
+        rep.progress('romfs_patches', 'write', force=True)
+        remove(dest / 'romfs-patches')
+        code, log = run_tool(ctx, 'romfs_patches', layout.tools / 'make_romfs_patches.py',
+                             ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
+                              dest / 'romfs-patches'])
+        if code:
+            raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
+        failed = None
+        for style in screens.PAD_PROMPTS:
+            out = dest / f'romfs-patches-{style}'
+            remove(out)
+            code, log = run_tool(ctx, f'romfs_patches-{style}', layout.tools / 'make_romfs_patches.py',
+                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
+                                  '--prompts', style])
+            if code:
+                remove(out)
+                failed = failed or (code, log)
+        if failed:
+            rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
+        return {}
+
+
+# ---- 6b. prepare the shaders
 
 TRANSLATED = re.compile(r'gfx_shader: prepare: (\d+) of (\d+) pairs')
 # runtime/vk_pipeline.c lb_warm_prepared: variants the driver crashed on in an earlier run (tools/prepare_shaders.py
@@ -1746,25 +1921,31 @@ TRANSLATED = re.compile(r'gfx_shader: prepare: (\d+) of (\d+) pairs')
 SKIPPED = re.compile(r'prepare-shaders: (\d+) variants skipped: the graphics driver crashed')
 
 
-ASPECT_SIZES = screens.ASPECT_SIZES
+class PrepareShaders(Step):
+    """The shader translations and the driver's stage libraries: tools/prepare_shaders.py reads the shaders from the
+    extracted RomFS/ExeFS, writes the seed records, and runs `totk.exe --prepare-shaders`, which translates each
+    variant into the shader cache, writes shader-prepared.bin and builds its stage library once; then
+    tools/pack_shader_cache.py folds the loose cache files into shader-cache.pack.
 
+    Its key is the extraction, the translator, the shader list and the shader ABI digest (tools/runtime_abi.py): a
+    runtime change outside shader translation and pipeline creation keeps the prepared shaders, while a change inside
+    them (or a game version or translator update) rebuilds them. A release built before the digest existed falls back
+    to the full runtime key and behaves as before."""
 
-class Prepare(Step):
-    id = 'prepare'
+    id = 'prepare_shaders'
 
     def key(self, ctx):
         layout = ctx.layout
         xlate_id = layout.xlate.with_suffix('.id')
-        tools = [layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'make_romfs_patches.py',
-                                            'pack_shader_cache.py', 'ultrawide_layout.py', 'button_icons.py')]
+        tools = [layout.tools / n for n in ('prepare_shaders.py', 'shader_census.py', 'pack_shader_cache.py')]
         # not the compile key: a rebuild for the mods' code cheats keeps the prepared shaders
-        return fingerprint('prepare-2', ctx.keys['extract'], runtime_key(ctx), layout.xlate, xlate_id,
-                           shader_list_text(layout), *tools)
+        return fingerprint('prepare-shaders-1', ctx.keys['extract'], abi_key(ctx, 'shader'),
+                           layout.deps or 'system', layout.xlate, xlate_id, shader_list_text(layout), *tools)
 
     def current(self, ctx, record):
         dest = ctx.dest
         xlate = dest / ctx.layout.xlate.name
-        return ((dest / 'shader-prepared.bin').is_file() and (dest / 'romfs-patches' / 'manifest.tsv').is_file()
+        return ((dest / 'shader-prepared.bin').is_file()
                 and xlate.is_file() and file_sha256(xlate) == record.get('xlate_sha256'))
 
     def run(self, ctx):
@@ -1789,33 +1970,6 @@ class Prepare(Step):
         else:
             remove(xlate.with_suffix('.id'))
 
-        rep.progress('prepare', 'romfs_patches', force=True)
-        remove(dest / 'romfs-patches')
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'make_romfs_patches.py',
-                             ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
-                              dest / 'romfs-patches'])
-        if code:
-            raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
-        # The same with Xbox and PlayStation button icons in the prompts, for prompts = xbox and playstation
-        # (make_romfs_patches.py --prompts): romfs-patches-xbox for the Nintendo pad layout, romfs-patches-xbox-label
-        # for xbox and auto, and romfs-patches-playstation / -playstation-xbox likewise (runtime/input_map.c
-        # input_prompts_folder). All are written on every install, so the menu choices work without another run of
-        # the setup. Optional: when one fails, the game keeps the Switch prompts with that layout and the menu says the
-        # files are missing, so the setup warns once and goes on. The keyboard and mouse prompts are the PcPrompts
-        # step's: they follow totk.ini's bindings.
-        failed = None
-        for style in screens.PAD_PROMPTS:
-            out = dest / f'romfs-patches-{style}'
-            remove(out)
-            code, log = run_tool(ctx, f'prepare-{style}', layout.tools / 'make_romfs_patches.py',
-                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
-                                  '--prompts', style])
-            if code:
-                remove(out)
-                failed = failed or (code, log)
-        if failed:
-            rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
-
         shader_list = layout.shader_list
         if not shader_list:
             shader_list = ctx.temp / 'shader_list.tsv'
@@ -1826,16 +1980,16 @@ class Prepare(Step):
         def parse(line):
             m = TRANSLATED.search(line)
             if m:
-                rep.progress('prepare', 'translate', int(m.group(1)), int(m.group(2)), 'shaders')
+                rep.progress('prepare_shaders', 'translate', int(m.group(1)), int(m.group(2)), 'shaders')
             elif SKIPPED.search(line):
                 skipped[0] = int(SKIPPED.search(line).group(1))
             elif 'listed variants' in line:
-                rep.progress('prepare', 'translate', force=True)
+                rep.progress('prepare_shaders', 'translate', force=True)
             elif 'gfx_shader: prepare:' in line and 'translated' in line and 'programs' in line:
-                rep.progress('prepare', 'libraries', force=True)
+                rep.progress('prepare_shaders', 'libraries', force=True)
 
-        rep.progress('prepare', 'seed', force=True)
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'prepare_shaders.py',
+        rep.progress('prepare_shaders', 'seed', force=True)
+        code, log = run_tool(ctx, 'prepare_shaders', layout.tools / 'prepare_shaders.py',
                              [dest, '--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--exefs',
                               dest / 'exefs', '--list', shader_list], parse)
         if code or not (dest / 'shader-prepared.bin').is_file():
@@ -1849,8 +2003,8 @@ class Prepare(Step):
             rep.warning('warn.shaders_skipped', count=skipped[0], log=str(log))
 
         # One shader-cache.pack instead of four files per shader (~117,000): totk.exe reads the pack first.
-        rep.progress('prepare', 'pack', force=True)
-        code, log = run_tool(ctx, 'prepare', layout.tools / 'pack_shader_cache.py', [dest / 'shader-cache'])
+        rep.progress('prepare_shaders', 'pack', force=True)
+        code, log = run_tool(ctx, 'prepare_shaders', layout.tools / 'pack_shader_cache.py', [dest / 'shader-cache'])
         if code:
             raise InstallError('prepare.pack_failed', code=code, log=str(log))
         return {'xlate_sha256': file_sha256(xlate)}
@@ -1977,8 +2131,8 @@ class Shapes(Step):
         # setup before hud_width wrote, so an existing install does not prepare its shaped folders again
         hud = hud_width(ctx.dest)
         if not any(shape_hud(size, hud) for size in sizes):
-            return fingerprint('shapes-2', ctx.keys.get('prepare', ''), prompts, style or 'nintendo', *sizes)
-        return fingerprint('shapes-3', ctx.keys.get('prepare', ''), prompts, style or 'nintendo', hud, *sizes)
+            return fingerprint('shapes-2', ctx.keys.get('romfs_patches', ''), prompts, style or 'nintendo', *sizes)
+        return fingerprint('shapes-3', ctx.keys.get('romfs_patches', ''), prompts, style or 'nintendo', hud, *sizes)
 
     def current(self, ctx, record):
         return not record.get('failed') and all((ctx.dest / name / 'manifest.tsv').is_file()
@@ -2225,6 +2379,13 @@ class Cleanup(Step):
             remove(stale)
         for name in ('check', 'unpacked', 'shader_list.tsv', 'shared-fonts'):   # gen/ and build/ stay for the next rebuild
             remove(ctx.temp / name)
+        manifest = getattr(ctx, 'update_manifest', None)
+        if manifest is not None:
+            # The update download's toolchain assertion held for this run; a later setup is checked on its own.
+            try:
+                Path(manifest).unlink(missing_ok=True)
+            except OSError as e:
+                rep.log(f'cleanup: the update manifest stays: {e}')
         romfs_problem(dest / 'romfs', expected_update(ctx))
         write_rebuild_command(ctx)
         return {}
@@ -2287,5 +2448,5 @@ def romfs_problem(romfs, expected):
 
 
 def all_steps():
-    return [Check(), Kit(), Fonts(), Extract(), MergeMods(), Lift(), Compile(), Prepare(), PcPrompts(), Shapes(), Dlss(),
-            Fsr(), Cleanup()]
+    return [Check(), Kit(), Fonts(), Extract(), MergeMods(), Lift(), Compile(), RomfsPatches(), PrepareShaders(),
+            PcPrompts(), Shapes(), Dlss(), Fsr(), Cleanup()]

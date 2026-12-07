@@ -907,7 +907,8 @@ class App:
 # ---- self test ---------------------------------------------------------------------------------------------------
 
 SAMPLE_START = {'type': 'start', 'release': 'selftest', 'mode': 'install', 'dest': 'Z:/selftest/TotK', 'log': 'D:\\log.txt',
-                'steps': ['check', 'fonts', 'extract', 'lift', 'compile', 'prepare', 'pc_prompts', 'shapes', 'dlss', 'fsr', 'cleanup']}
+                'steps': ['check', 'fonts', 'extract', 'lift', 'compile', 'romfs_patches', 'prepare_shaders',
+                          'pc_prompts', 'shapes', 'dlss', 'fsr', 'cleanup']}
 SAMPLE_RUN = [
     SAMPLE_START,
     {'type': 'plan', 'run': ['check', 'fonts', 'extract'], 'skip': {}},
@@ -924,7 +925,9 @@ SAMPLE_RUN = [
 
 
 SAMPLE_OK = [SAMPLE_START, {'type': 'plan', 'run': ['check', 'extract'], 'skip': {'fonts': 'current', 'lift': 'current',
-                                                                       'compile': 'current', 'prepare': 'current',
+                                                                       'compile': 'current',
+                                                                       'romfs_patches': 'current',
+                                                                       'prepare_shaders': 'current',
                                                                        'cleanup': 'not_needed'}},
              {'type': 'step', 'step': 'check', 'state': 'started'},
              {'type': 'step', 'step': 'check', 'state': 'done', 'seconds': 1.0},
@@ -933,7 +936,8 @@ SAMPLE_OK = [SAMPLE_START, {'type': 'plan', 'run': ['check', 'extract'], 'skip':
              {'type': 'step', 'step': 'fonts', 'state': 'skipped', 'reason': 'current'},
              {'type': 'step', 'step': 'lift', 'state': 'skipped', 'reason': 'current'},
              {'type': 'step', 'step': 'compile', 'state': 'skipped', 'reason': 'current'},
-             {'type': 'step', 'step': 'prepare', 'state': 'skipped', 'reason': 'current'},
+             {'type': 'step', 'step': 'romfs_patches', 'state': 'skipped', 'reason': 'current'},
+             {'type': 'step', 'step': 'prepare_shaders', 'state': 'skipped', 'reason': 'current'},
              {'type': 'step', 'step': 'cleanup', 'state': 'done', 'seconds': 0.1},
              {'type': 'end', 'result': 'ok', 'seconds': 3}]
 
