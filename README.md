@@ -12,7 +12,7 @@ camera, a profiler and quality-of-life fixes on top.
 >
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
-**[Download v1.3.5.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.2)** ·
+**[Download v1.3.5.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.3)** ·
 [Install](#installing) · [Update](#updating) · [Features](#what-this-fork-adds) · [Limitations](#known-limitations) ·
 [All documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) ·
 [Suggest a feature](#suggesting-a-feature) · [Report a problem](#reporting-a-problem)
@@ -27,8 +27,8 @@ Vulkan 1.3 (`VK_EXT_external_memory_host` recommended: without it the game copie
 about 36 GiB free during setup (20 GiB after). The release is for Windows; the port also builds on Linux from source
 ([docs/building.md](docs/building.md)).
 
-1. Download **[SLOPPY-ADDITIONS-1.3.5.2-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3.5.2/SLOPPY-ADDITIONS-1.3.5.2-windows.zip)**
-   from the [v1.3.5.2 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.2) and unpack it.
+1. Download **[SLOPPY-ADDITIONS-1.3.5.3-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3.5.3/SLOPPY-ADDITIONS-1.3.5.3-windows.zip)**
+   from the [v1.3.5.3 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.3) and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*. If an
    antivirus program reports a trojan, see [Antivirus warnings](#antivirus-warnings).
 3. Pick your game files (**1.2.1 or 1.4.3**: the same setup detects which), the language and an install folder, and
@@ -90,7 +90,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | [v1.3.5.2](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.2): fixes the GPU device-lost crash when opening the inventory with DLSS and SDR 10-bit / colour grading (caches 16F scene alias and SMAA targets by resolution and defers image/view frees past in-flight recordings), plus everything in v1.3.5.1 and v1.3.5: faster incremental updates (a runtime-only release relinks `totk.exe` in seconds; small `-update-windows.zip` download; newer-release check), upstream 0.5.2, native .tkcl mod merging in the setup, a Keybinds tab with screenshot and colour-bypass hotkeys, the coordinates feed for the companion map, a 30–240 fps frame rate slider, a cursor release key (F9), Restart now in the settings menu, unlimited amiibo scans and a rare-drop selector (Normal, Guaranteed, Fabrics only), hovered durability numbers (1.2.1), DLSS models M and L, the colour grade, Hide HUD, scene effects, MSAA and cel-shading toggle, and a larger heap budget on 1.2.1; one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
+| **Current release** | [v1.3.5.3](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.3): fixes ZGW's chest mimics on game 1.4.3 (the plugin's hooks that register them now install), plus everything in v1.3.5.2: fixes the GPU device-lost crash when opening the inventory with DLSS and SDR 10-bit / colour grading (caches 16F scene alias and SMAA targets by resolution and defers image/view frees past in-flight recordings), and everything in v1.3.5.1 and v1.3.5: faster incremental updates (a runtime-only release relinks `totk.exe` in seconds; small `-update-windows.zip` download; newer-release check), upstream 0.5.2, native .tkcl mod merging in the setup, a Keybinds tab with screenshot and colour-bypass hotkeys, the coordinates feed for the companion map, a 30–240 fps frame rate slider, a cursor release key (F9), Restart now in the settings menu, unlimited amiibo scans and a rare-drop selector (Normal, Guaranteed, Fabrics only), hovered durability numbers (1.2.1), DLSS models M and L, the colour grade, Hide HUD, scene effects, MSAA and cel-shading toggle, and a larger heap budget on 1.2.1; one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is partly broken in the 1.3 line; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -187,10 +187,6 @@ with `not in this build` because their sites are the 1.2.1 ones.
 
 ### ZGW mod support
 
-> [!WARNING]
-> **ZGW's mimics are broken on game 1.4.3.** The bug has been there since port version 1.3.3.1 and is still present in
-> the newest release, so until it is confirmed fixed, play ZGW on the game's **1.2.1** update.
-
 The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
 itself: the port reads TKMM's archive format, leaves out the Switch-only plugins (UltraCam, WiiXLaunch) and builds
 ZGW's code plugin in. The converter in this repo still installs a TKMM export as its own `mods\ZGW` folder, and that
@@ -255,8 +251,6 @@ figure, 1080p 0.25×). How the numbers were measured and how to replace them wit
   of crashing, but the limit is real.
 - **The second cheat tranche is 1.2.1-only.** On 1.4.3 its six rows are greyed out; the first eight work on both.
 - **ZGW is per game update.** A merge made for one update will not load on another; `tools/zgw` detects and warns.
-- **ZGW's mimics are broken on game 1.4.3.** Reported since port version 1.3.3.1 and still unfixed in the newest release;
-  until it is confirmed resolved, play ZGW on game **1.2.1**.
 
 ## Suggesting a feature
 
