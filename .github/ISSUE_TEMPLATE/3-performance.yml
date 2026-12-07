@@ -15,13 +15,13 @@ body:
     attributes:
       label: Existing issues
       options:
-        - label: I read the pinned issues and [searched open and closed issues](https://github.com/valentderah/totk-pc-recomp/issues?q=is%3Aissue) for this problem.
+        - label: I read the pinned issues and [searched open and closed issues](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue) for this problem.
           required: true
   - type: input
     id: version
     attributes:
       label: Version
-      description: The title line of the settings menu (F1), for example "TotK Recomp 0.1.0, game 1.4.3".
+      description: Port version and game update (General tab of the settings menu, F1), for example "1.3.5.1, game 1.2.1".
     validations:
       required: true
   - type: input

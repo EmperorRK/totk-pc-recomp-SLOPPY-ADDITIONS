@@ -27,6 +27,10 @@ GPL projects (yuzu, suyu, OpenSmash-Ultimate, Unicorn inside the game binary) ca
 
 Use the issue form. Include the port version and game update from the General tab of the settings menu (F1), your GPU and driver (Copy system info in the menu's Advanced tab copies them), the log (`logs\totk.log` next to `totk.exe`; after a crash, copy it before you start the game again), and the steps to reproduce. Screenshots are fine; recordings of long gameplay are not needed.
 
+## Suggesting features
+
+Ideas and feature requests are welcome: use the [Feature request](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/new?template=5-feature.yml) issue form. Check [ROADMAP.md](ROADMAP.md) and [open feature requests](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue+label%3Aenhancement) first to see whether the idea is already tracked.
+
 ## Pull requests
 
 ### Branch

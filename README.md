@@ -15,7 +15,7 @@ camera, a profiler and quality-of-life fixes on top.
 **[Download v1.3.5.1](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.1)** ·
 [Install](#installing) · [Features](#what-this-fork-adds) · [Limitations](#known-limitations) ·
 [All documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) ·
-[Report a problem](#reporting-a-problem)
+[Suggest a feature](#suggesting-a-feature) · [Report a problem](#reporting-a-problem)
 
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
@@ -241,6 +241,14 @@ figure, 1080p 0.25×). How the numbers were measured and how to replace them wit
 - **ZGW is per game update.** A merge made for one update will not load on another; `tools/zgw` detects and warns.
 - **ZGW's mimics are broken on game 1.4.3.** Reported since port version 1.3.3.1 and still unfixed in the newest release;
   until it is confirmed resolved, play ZGW on game **1.2.1**.
+
+## Suggesting a feature
+
+Have an idea for a graphics option, native cheat, quality-of-life tweak, camera tool or mod workflow?
+[Open a feature request](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/new?template=5-feature.yml)
+on the issue tracker — suggestions are welcome. Check the [Roadmap](ROADMAP.md) first to see what is already planned
+or in progress, and search [existing feature requests](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue+label%3Aenhancement)
+so you can add to or upvote an existing thread.
 
 ## Reporting a problem
 

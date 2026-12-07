@@ -2,7 +2,9 @@
 
 What the fork plans to add, grouped by area, with where each item stands. It is a plan, not a promise: an item can move,
 change shape or be dropped once the game's code has been studied. Every new feature arrives **off by default**, as
-everything in the fork does. What has already shipped is in the [changelog](CHANGELOG.md).
+everything in the fork does. What has already shipped is in the [changelog](CHANGELOG.md). Feature ideas and requests
+are welcome — [open a feature request](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/new?template=5-feature.yml)
+if something you want is not listed below.
 
 **Status:** **Done**: merged into `main`, ships with the next release. **Testing**: built, being checked in the game. **In progress**: research or code under way.
 **Planned**: designed, not started. **Later**: wanted, but waits on something else.
@@ -99,4 +101,4 @@ Implementing working hardware ray tracing is in the plans. The experimental trac
 | PlayStation button prompts on an Xbox layout | Not a bug in this fork: its Xbox layout already shows the right symbols. |
 | SSAO, and moistman7's RTAO/RTGI | The fork's own XeGTAO, RTAO and GI cover them. |
 
-Ideas and requests are welcome as [issues](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues).
+Ideas and requests are welcome — [suggest a feature](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/new?template=5-feature.yml) or browse [existing requests](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue+label%3Aenhancement).
