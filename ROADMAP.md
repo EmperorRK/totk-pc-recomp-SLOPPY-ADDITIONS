@@ -9,10 +9,10 @@ if something you want is not listed below.
 **Status:** **Done**: merged into `main`, ships with the next release. **Testing**: built, being checked in the game. **In progress**: research or code under way.
 **Planned**: designed, not started. **Later**: wanted, but waits on something else.
 
-## Next release (1.4)
+## Next up
 
-The 1.4 release ships once shield surfing and Descend pass their in-game checks. Infinite amiibo uses shipped early, in
-1.3.4, together with a rare-drop selector.
+Shield surfing and Descend, each released once it passes its in-game checks. Infinite amiibo uses shipped in 1.3.4,
+together with a rare-drop selector.
 
 | Feature | What it does | Status |
 |---|---|---|
