@@ -23,8 +23,8 @@ Mods, map and controls update, on game 1.2.1 and 1.4.3:
 - **Coordinates feed** (General tab, off by default): writes Link's position to
   `%LOCALAPPDATA%\TotK Recomp\live-position.json` five times a second and draws nothing, so the companion map can
   follow Link without the Link coordinates overlay on screen. Nothing is written while a save loads.
-- **ZGW companion map edition in two clicks:** the Compendium Patcher turns your own
-  `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into the map edition (live position, ZGW chest progress, Sky / Surface /
+- **ZGW companion map edition in two clicks:** the Compendium Patcher turns your own ZGW 1.0.8 portable exe into
+  the map edition (live position, ZGW chest progress, Sky / Surface /
   Depths) and installs it with shortcuts, with no Node.js, build tools or `app.asar` needed. The optional step builds
   the full markers, quests, outfits and compendium on your PC from your own game files and a Zelda Dungeon download.
   The map edition follows Link from the coordinates feed without capturing the game window
