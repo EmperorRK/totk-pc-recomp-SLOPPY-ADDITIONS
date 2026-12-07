@@ -985,7 +985,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     // The menu overlay: laid out before recording (its first frame starts the ImGui back end and uploads the font)
     // The screenshot key and combo (screenshot.c): of a frame-generation pair, the game's own frame is saved, not the
     // generated one before it.
-    char shot_path[512];
+    char shot_path[PLAT_PATH_MAX + 64];
     int shot = pair != 1 && screenshot_pending(shot_path, sizeof shot_path);
     const char *menu_shot = NULL;
     MenuTarget mt = {c->instance, c->phys, c->device, c->gfx_family, c->gfx_queue,

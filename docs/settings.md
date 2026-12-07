@@ -150,7 +150,7 @@ Leaves out every dispatch of the compute shaders it names: up to 16 ids, separat
 
 Remaps one Switch button or stick direction to `pad:<name>` or `key:<name>` entries; covers `bind_a`, `bind_b`, `bind_x`, `bind_y`, `bind_l`, `bind_r`, `bind_zl`, `bind_zr`, `bind_plus`, `bind_minus`, `bind_left`, `bind_up`, `bind_right`, `bind_down`, `bind_lclick`, `bind_rclick`, `bind_lstick_left`, `bind_lstick_up`, `bind_lstick_right`, `bind_lstick_down`, `bind_rstick_left`, `bind_rstick_up`, `bind_rstick_right`, `bind_rstick_down` and `bind_shake`.
 
-**Effect of changing it.** A line replaces every default of that button; button prompts in the game still show the default layout. The Controls tab of the menu writes these lines; `docs/controls.md` lists the entry names.
+**Effect of changing it.** A line replaces every default of that button; button prompts in the game still show the default layout. The Keybinds tab of the menu writes these lines; `docs/controls.md` lists the entry names.
 
 #### `quicksave`
 

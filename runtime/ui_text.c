@@ -517,7 +517,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_QS_NONE] = "There is no quick save yet (the quick save key makes one)",
     [UI_QS_FAILED] = "Quick save failed: see totk.log",
     [UI_QS_LOAD_FAILED] = "Quick load failed: see totk.log",
-    [UI_MENU_GROUP_SCREENSHOT] = "Screenshots",
     [UI_MENU_SCREENSHOT_PAD] = "Screenshot button",
     [UI_MENU_SCREENSHOT_PAD_DESC] = "Gamepad buttons pressed together that save the next presented frame into the "
         "screenshots folder next to totk.exe. Home by default; the capture button (a Switch Pro Controller's Capture, "
