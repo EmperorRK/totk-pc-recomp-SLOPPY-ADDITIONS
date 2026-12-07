@@ -28,6 +28,7 @@
 #include "platform/platform.h"
 #include "screenshot.h"
 #include "ui/menu.h"
+#include "update.h"
 #include "vk.h"
 #include "vk_scene.h"
 #include "vk_color_grade.h"
@@ -106,6 +107,9 @@ void gfx_window_closed(void) {
     playtime_save();
     input_record_save();
     prof_write();   // plat_exit runs no atexit handlers
+    // Install now (update.c): the staged setup waits for this process to end, installs the release and starts the
+    // game itself, so no restart of this build
+    if (update_on_exit()) restart = 0;
     if (restart) {
         plat_setenv("TOTK_REEXEC", NULL);   // the new process counts its own address-space retries (memory.c)
         if (!plat_restart()) rt_log("gfx: the restart could not start the game again");

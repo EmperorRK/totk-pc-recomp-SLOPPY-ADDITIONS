@@ -11,6 +11,8 @@ display's DPI (installer/dpi.py): fonts and paddings grow with the scale, so Win
     --lang en|ru|pt-BR|zh-Hans|de|fr|es|it|nl|ja|ko window language (default: the Windows display language)
     --rebuild DIR              rebuild the install folder DIR for its mods (totk.exe starts this, build-cache/rebuild.txt):
                                the run starts at once with that folder, and the game starts again when it succeeds
+    --self-update              with --rebuild: the run installs this release, which the game's Updates rows downloaded
+                               and staged (installer/selfupdate.py); only the title differs
 """
 import argparse
 import json
@@ -189,7 +191,7 @@ class ScrollArea(ttk.Frame):
 
 
 class App:
-    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None, check_updates=False):
+    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None, check_updates=False, self_update=False):
         self.root, self.layout = root, layout
         self.rebuild = rebuild           # the install folder of --rebuild, or None
         self.check_updates = check_updates   # the real window asks GitHub once; --selftest and the tests do not
@@ -268,7 +270,7 @@ class App:
         if check_updates:
             self.start_update_check()
         if rebuild:
-            self.bind_text(self.title, 'text', 'ui.rebuild_title')
+            self.bind_text(self.title, 'text', 'ui.self_update_title' if self_update else 'ui.rebuild_title')
             self.vars['dest'].set(str(rebuild))
             if merge.pending_merge(Path(rebuild), self.layout.tkmerge):
                 self.open_merge_preview(Path(rebuild))
@@ -1095,6 +1097,7 @@ def main(argv=None):
     ap.add_argument('--lang', choices=UI_LANGUAGES)
     ap.add_argument('--root', type=Path)
     ap.add_argument('--rebuild', type=Path)
+    ap.add_argument('--self-update', action='store_true')
     args = ap.parse_args(argv)
     layout = layouts.find(args.root)
     if args.selftest:
@@ -1103,7 +1106,8 @@ def main(argv=None):
     root = tk.Tk()
     # resolved now: the game starts the build kit's rebuild with the install folder as '.' and the working folder
     rebuild = args.rebuild.resolve() if args.rebuild else None
-    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild, check_updates=True)
+    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild, check_updates=True,
+        self_update=bool(rebuild and args.self_update))
     root.mainloop()
     return 0
 

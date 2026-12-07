@@ -135,6 +135,7 @@
  "warn.fsr_download_failed": "Không thể tải xuống AMD FSR 4 từ {url}: {detail}. Trò chơi vẫn chạy mà không có nó; lần chạy trình cài đặt sau sẽ thử lại.",
  "ui.title": "Cài đặt TotK",
  "ui.rebuild_title": "Biên dịch lại trò chơi cho các mod của bạn",
+ "ui.self_update_title": "Đang cài đặt bản cập nhật đã tải trong game",
  "ui.start_game": "Khởi động trò chơi",
  "ui.version": "phiên bản {version}",
  "ui.update_available": "Đã có phiên bản mới hơn ({version}). Mở trang phát hành để tải về.",

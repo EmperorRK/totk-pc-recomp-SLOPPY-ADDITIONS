@@ -135,6 +135,7 @@
  "warn.fsr_download_failed": "AMD FSR 4 could not be downloaded from {url}: {detail}. The game runs without it; the next setup run tries again.",
  "ui.title": "TotK Setup",
  "ui.rebuild_title": "Rebuilding the game for your mods",
+ "ui.self_update_title": "Installing the update you downloaded in the game",
  "ui.start_game": "Start the game",
  "ui.version": "version {version}",
  "ui.update_available": "A newer release is available ({version}). Open the release page to get it.",

@@ -24,6 +24,7 @@
 #include "mods.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
+#include "update.h"
 #include "vk.h"
 #include "gameplay_tweaks.h"
 
@@ -397,6 +398,7 @@ void rt_boot(void) {
     frame_step_init();
     gameplay_tweaks_init();
     res_init();
+    update_boot();   // auto_update: a staged release installs now (the game exits for it), else the next is fetched
     cheats_init();   // after the patch sets: a cheat's set follows its setting
     native_cheats_init();   // the port's own switches: their patch sets, and the log line for each
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);

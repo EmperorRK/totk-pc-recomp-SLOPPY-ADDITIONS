@@ -55,6 +55,12 @@ first anyway.
 The setup first checks that the setup folder holds the tools this release was built with. If it doesn't (your setup is
 too old, or you deleted the setup folder), it says so before touching your install. Use the full update then.
 
+**From the game (quick update, done for you):** in the settings menu (`F1`), *General*, *Updates*, press *Check for
+updates*, then *Download update* and, when it is ready, *Install now*. The game closes, the setup window installs the
+update from your install's own copy of the setup tools (`build-kit`) and starts the game again. Turn on *Automatic
+updates* to have every start check and download in the background; the start after a download installs it. A release
+that needs the full download says so and opens its page.
+
 **Full update (always works):** download **SLOPPY-ADDITIONS-<version>-windows.zip**, unpack it into a new folder,
 start its `TotK-Setup.exe` and pick your existing install folder.
 

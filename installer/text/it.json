@@ -135,6 +135,7 @@
  "warn.fsr_download_failed": "Impossibile scaricare AMD FSR 4 da {url}: {detail}. Il gioco funziona senza; la prossima esecuzione dell'installazione riproverà.",
  "ui.title": "Installazione di TotK",
  "ui.rebuild_title": "Ricostruzione del gioco per le tue mod",
+ "ui.self_update_title": "Installazione dell'aggiornamento scaricato nel gioco",
  "ui.start_game": "Avvia il gioco",
  "ui.version": "versione {version}",
  "ui.update_available": "È disponibile una versione più recente ({version}). Apri la pagina della versione per ottenerla.",

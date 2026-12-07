@@ -34,12 +34,20 @@ def newer(local, remote):
     return bool(local and remote) and remote > local
 
 
-def latest_release(timeout=TIMEOUT, opener=urllib.request.urlopen):
-    """The latest release's version, tag and release page from the GitHub API."""
+def latest_answer(timeout=TIMEOUT, opener=urllib.request.urlopen):
+    """The GitHub API's record of the latest release, as it answered (a dict; its assets list the downloads)."""
     request = urllib.request.Request(LATEST_URL, headers={'Accept': 'application/vnd.github+json',
                                                           'User-Agent': 'TotK-Setup'})
     with opener(request, timeout=timeout) as response:
         release = json.loads(response.read(1 << 20).decode('utf-8'))
+    if not isinstance(release, dict):
+        raise ValueError('the release answer is not an object')
+    return release
+
+
+def latest_release(timeout=TIMEOUT, opener=urllib.request.urlopen):
+    """The latest release's version, tag and release page from the GitHub API."""
+    release = latest_answer(timeout, opener)
     tag = str(release.get('tag_name') or '')
     return {'version': tag.lstrip('vV'), 'tag': tag, 'url': release.get('html_url') or RELEASES_URL}
 

@@ -38,6 +38,7 @@ static int g_font_bad;
 extern "C" {
 #include "amiibo.h"
 #include "cheats.h"
+#include "update.h"
 #include "cfg.h"
 #include "fs.h"
 #include "input.h"
@@ -1341,6 +1342,60 @@ static void row_play_time(void) {
     opt_text_row("##play_time", menu_text(UI_MENU_PLAY_TIME), value, note, menu_text(UI_MENU_PLAY_TIME_DESC), false);
 }
 
+// Updates (update.c, installer/selfupdate.py), under tab_general's Automatic updates row: what the last check found
+// and the action that fits it: Check for updates, Download update, Open the release page (a release with no small
+// update for this install) or Install now, which asks first (restart_confirm with restart_update). The buttons wait
+// while a check or download runs. An install without the setup's build kit gets the line that says why instead.
+static bool restart_update;
+static bool rows_updates(bool switched_on) {
+    if (!update_supported()) {
+        opt_text(UI_MENU_UPDATE_UNSUPPORTED);
+        return false;
+    }
+    UpdateStatus st;
+    update_status(&st);
+    if (switched_on && !st.running && st.state != UPDATE_READY)
+        update_run("prepare");   // Automatic updates switched on: the first download need not wait for the next start
+    const char *version = st.latest[0] ? st.latest : st.local;
+    char value[128] = "", note[352] = "";
+    switch (st.state) {
+    case UPDATE_NONE: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_NEVER)); break;
+    case UPDATE_CHECKING: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_CHECKING)); break;
+    case UPDATE_CURRENT: snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_CURRENT), version); break;
+    case UPDATE_AVAILABLE:
+        snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_AVAILABLE), version);
+        if (st.full_only) snprintf(note, sizeof note, "%s", menu_text(UI_MENU_UPDATE_FULL_ONLY));
+        break;
+    case UPDATE_DOWNLOADING:
+        snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_DOWNLOADING), version,
+                 st.size ? (int)(st.done * 100 / st.size) : 0);
+        break;
+    case UPDATE_STAGING: snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_STAGING), version); break;
+    case UPDATE_READY: snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_READY), version); break;
+    case UPDATE_INSTALLING: snprintf(value, sizeof value, menu_text(UI_MENU_UPDATE_INSTALLING), version); break;
+    case UPDATE_ERROR:
+    case UPDATE_UNSUPPORTED: snprintf(value, sizeof value, "%s", menu_text(UI_MENU_UPDATE_FAILED)); break;
+    }
+    if (st.state == UPDATE_ERROR || st.state == UPDATE_UNSUPPORTED || (st.full_only && st.error[0]))
+        snprintf(note, sizeof note, "%s", st.error);
+    opt_text_row("##update_status", menu_text(UI_MENU_UPDATE_STATUS), value, note[0] ? note : nullptr,
+                 menu_text(UI_MENU_UPDATE_STATUS_DESC), false);
+    if (st.running) opt_disable_next(UI_MENU_UPDATE_BUSY);
+    if (opt_button("##update_check", UI_MENU_UPDATE_CHECK, UI_MENU_UPDATE_CHECK_DESC) && !st.running)
+        update_run("check");
+    bool ask = false;
+    if (st.state == UPDATE_AVAILABLE && st.full_only && st.url[0]) {
+        if (opt_button("##update_page", UI_MENU_UPDATE_PAGE, UI_MENU_UPDATE_PAGE_DESC)) plat_open_url(st.url);
+    } else if (st.state == UPDATE_AVAILABLE) {
+        if (st.running) opt_disable_next(UI_MENU_UPDATE_BUSY);
+        if (opt_button("##update_download", UI_MENU_UPDATE_DOWNLOAD, UI_MENU_UPDATE_DOWNLOAD_DESC) && !st.running)
+            update_run("prepare");
+    } else if (st.state == UPDATE_READY) {
+        ask = opt_button("##update_install", UI_MENU_UPDATE_INSTALL, UI_MENU_UPDATE_INSTALL_DESC);
+    }
+    return ask;
+}
+
 // General: how the game runs, the game's own language and the menu language. The Game and Menu tabs were two and six
 // rows and each held half of "the things that are neither picture nor input".
 static void tab_general(float scale) {
@@ -1370,6 +1425,12 @@ static void tab_general(float scale) {
     opt_group_text("Presence");
     opt_toggle("TOTK_DISCORD_RPC", UI_MENU_DISCORD_RPC, UI_MENU_DISCORD_RPC_DESC);
 
+    opt_group(UI_MENU_GROUP_UPDATES);
+    if (!update_supported()) opt_disable_next(UI_MENU_UPDATE_NO_KIT);
+    bool on = opt_toggle("TOTK_AUTO_UPDATE", UI_MENU_AUTO_UPDATE, UI_MENU_AUTO_UPDATE_DESC) &&
+              cfg_bool("TOTK_AUTO_UPDATE");
+    bool install = rows_updates(on);
+
     // Moved here from the title line, which now belongs to the tab strip: a bug report needs the port version and the
     // game update first, and this is where someone looks when asked for them.
     opt_group_text("Build");
@@ -1381,6 +1442,10 @@ static void tab_general(float scale) {
                  "the GPU driver, Vulkan and engine details for a bug report.", false);
 
     opt_end();
+    if (install) {
+        restart_update = true;
+        ImGui::OpenPopup("##restart_confirm");   // drawn by layout_menu, at the level BeginPopupModal looks it up
+    }
 }
 
 // The output device row: System default (TOTK_AUDIO_DEVICE unset) and the playback devices SDL lists, by name. The list
@@ -1654,7 +1719,8 @@ static const char *prompts_note(bool *restart) {
 
 // The confirmation of "Restart now", over the menu; Cancel has the cursor first. The bottom row offers it on every
 // tab, the prompts note and the cheats rebuild open it too. Restart writes totk.ini, then closes the game as Quit does
-// and starts it again (gfx_window_request_restart). It waits while the game writes a save, and the game stays when
+// and starts it again (gfx_window_request_restart). From the General tab's Install now (restart_update) it asks to
+// install the staged update instead: the game closes and the setup starts it again (update_install_arm). It waits while the game writes a save, and the game stays when
 // totk.ini cannot be written, as a changed setting would not come back. From the Cheats tab (restart_rebuild) Restart
 // also lets the next start rebuild for cheats whose last rebuild failed (cheats_rebuild_allow).
 static bool restart_rebuild;
@@ -1665,13 +1731,14 @@ static void restart_confirm(void) {
                                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize))
         return;
     g_modal = true;
-    ImGui::TextUnformatted(menu_text(UI_MENU_RESTART_CONFIRM));
+    ImGui::TextUnformatted(menu_text(restart_update ? UI_MENU_UPDATE_CONFIRM : UI_MENU_RESTART_CONFIRM));
     bool saving = fs_save_busy() != 0;
     if (saving || !cfg_last_save_ok())
         ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "%s",
                            menu_text(saving ? UI_MENU_RESTART_SAVING : UI_MENU_SAVE_FAILED));
     ImGui::Spacing();
-    const char *yes = menu_text(UI_MENU_RESTART_YES), *no = menu_text(UI_MENU_RESET_NO);
+    const char *yes = menu_text(restart_update ? UI_MENU_UPDATE_YES : UI_MENU_RESTART_YES);
+    const char *no = menu_text(UI_MENU_RESET_NO);
     const ImGuiStyle &st = ImGui::GetStyle();
     float bw = fmaxf(ImGui::CalcTextSize(yes).x, ImGui::CalcTextSize(no).x) + st.FramePadding.x * 4;
     bool close = ImGui::Button(no, ImVec2(bw, 0));
@@ -1679,8 +1746,12 @@ static void restart_confirm(void) {
     ImGui::SameLine();
     ImGui::BeginDisabled(saving);
     if (ImGui::Button(yes, ImVec2(bw, 0)) && cfg_save()) {
-        if (restart_rebuild) cheats_rebuild_allow();
-        gfx_window_request_restart();
+        if (restart_update) {
+            if (update_install_arm()) gfx_window_request_close();   // gfx_window_closed starts the install
+        } else {
+            if (restart_rebuild) cheats_rebuild_allow();
+            gfx_window_request_restart();
+        }
     }
     ImGui::EndDisabled();
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
@@ -1688,7 +1759,8 @@ static void restart_confirm(void) {
     if (close) {
         ImGui::CloseCurrentPopup();
         restart_rebuild = false;
-        opt_focus_key("##restart");   // back on the row it came from
+        opt_focus_key(restart_update ? "##update_install" : "##restart");   // back on the row it came from
+        restart_update = false;
     }
     ImGui::EndPopup();
 }
@@ -3210,6 +3282,7 @@ static void coords_draw(float scale) {
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
     coords_feed_tick();   // runs with every present, whether or not anything is drawn
+    update_tick();   // the toast when a background update download is ready
     cheats_frame(frame);   // the data cheats and the buttons of the cheats that need them held
     native_cheats_frame();   // the port's own switches: a setting changed outside the menu, followed
     if (!g_test.parsed) test_parse();

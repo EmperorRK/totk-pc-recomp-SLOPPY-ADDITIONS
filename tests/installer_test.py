@@ -22,7 +22,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer import ini, runner, screens, state, steps, updatecheck  # noqa: E402
+from installer import ini, runner, screens, selfupdate, state, steps, updatecheck  # noqa: E402
 from installer.events import Reporter  # noqa: E402
 from installer import layout as layouts  # noqa: E402
 from installer.layout import Layout  # noqa: E402
@@ -549,6 +549,170 @@ class UpdateDownloadTest(unittest.TestCase):
         # Windows would read '..\\x' as a traversal even though PurePosixPath sees one part.
         self.manifest({'..\\secret': {'size': 1, 'sha256': '0' * 64}})
         self.assertEqual(steps.update_base_problem(self.ctx)[0], 'check.update_base_mismatch')
+
+
+class SelfUpdateTest(unittest.TestCase):
+    """installer/selfupdate.py, the game's in-game update: the release answer, the download's checks, the staged setup
+    beside the build kit, and the hand-over to the staged setup's window. No network: the opener serves fixed bytes."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = Path(tmp.name) / 'install'
+        self.kit = self.dest / layouts.KIT
+        python = layouts.release_python(self.kit)
+        python.parent.mkdir(parents=True)
+        python.write_bytes(b'python')
+        (self.kit / 'VERSION').write_text('1.3.5-custom+abc\n', encoding='utf-8')
+        (self.kit / 'llvm' / 'bin').mkdir(parents=True)
+        (self.kit / 'llvm' / 'bin' / 'clang.exe').write_bytes(b'clang-21')
+        (self.kit / 'tools').mkdir()
+        (self.kit / 'tools' / 'gen.py').write_text('old\n', encoding='utf-8')
+        self.zip_bytes = self.update_zip()
+        self.digest = 'sha256:' + hashlib.sha256(self.zip_bytes).hexdigest()
+
+    def update_zip(self, extra=(), clang_size=8):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as z:
+            z.writestr('VERSION', '1.3.6\n')
+            z.writestr('tools/gen.py', 'new\n')
+            z.writestr('update-manifest.json', json.dumps(
+                {'format': 1, 'version': '1.3.6', 'expect': {'llvm/bin/clang.exe': {'size': clang_size,
+                                                                                    'sha256': '0' * 64}}}))
+            for name, data in extra:
+                z.writestr(name, data)
+        return buf.getvalue()
+
+    def answer(self, digest=None, assets=None):
+        return {'tag_name': 'v1.3.6', 'html_url': 'https://github.com/o/r/releases/tag/v1.3.6',
+                'assets': assets if assets is not None else [
+                    {'name': 'SLOPPY-ADDITIONS-1.3.6-windows.zip', 'size': 900 << 20,
+                     'browser_download_url': 'https://github.com/o/r/releases/download/v1.3.6/full.zip'},
+                    {'name': 'SLOPPY-ADDITIONS-1.3.6-update-windows.zip', 'size': len(self.zip_bytes),
+                     'digest': digest or self.digest,
+                     'browser_download_url': 'https://github.com/o/r/releases/download/v1.3.6/update.zip'}]}
+
+    def opener(self, answer, payload=None):
+        def open_(request, timeout=None):
+            url = request.full_url
+            body = io.BytesIO(json.dumps(answer).encode('utf-8') if 'api.github.com' in url
+                              else (payload if payload is not None else self.zip_bytes))
+            body.__enter__ = lambda: body
+            body.__exit__ = lambda *_a: False
+            return body
+        return open_
+
+    def status(self):
+        return selfupdate.read_status(self.dest)
+
+    def test_the_small_download_and_its_digest_are_picked_from_the_assets(self):
+        asset = selfupdate.update_asset(self.answer())
+        self.assertEqual(asset['name'], 'SLOPPY-ADDITIONS-1.3.6-update-windows.zip')
+        self.assertEqual(asset['sha256'], self.digest[7:])
+        plain = self.answer(assets=[{'name': 'x-update-windows.zip', 'size': 10,
+                                     'browser_download_url': 'http://example.invalid/x.zip'}])
+        self.assertIsNone(selfupdate.update_asset(plain))   # not https
+        self.assertIsNone(selfupdate.update_asset(self.answer(assets=[])))
+
+    def test_member_names_may_not_leave_the_folder(self):
+        for name in ('../x', '/x', 'C:/x', 'a\\b', 'a/../../b', ''):
+            self.assertIsNone(selfupdate.safe_member(name), name)
+        self.assertEqual(selfupdate.safe_member('tools/gen.py'), PurePosixPath('tools/gen.py'))
+
+    def test_an_equal_release_is_current(self):
+        (self.kit / 'VERSION').write_text('1.3.6\n', encoding='utf-8')
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))
+        self.assertEqual(self.status()['state'], 'current')
+        self.assertFalse((self.dest / selfupdate.FOLDER / selfupdate.STAGE).exists())
+
+    def test_prepare_stages_the_download_over_a_linked_copy_of_the_kit(self):
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))
+        st = self.status()
+        self.assertEqual((st['state'], st['local'], st['latest'], st['full_only']), ('ready', '1.3.5-custom+abc',
+                                                                                    '1.3.6', 0))
+        stage = self.dest / selfupdate.FOLDER / selfupdate.STAGE
+        self.assertEqual((stage / 'VERSION').read_text(encoding='utf-8').strip(), '1.3.6')
+        self.assertEqual((stage / 'tools' / 'gen.py').read_text(encoding='utf-8'), 'new\n')
+        self.assertTrue(layouts.is_release(stage))
+        # the replaced file was unlinked first: the kit keeps its own copy
+        self.assertEqual((self.kit / 'tools' / 'gen.py').read_text(encoding='utf-8'), 'old\n')
+        self.assertEqual((self.kit / 'VERSION').read_text(encoding='utf-8').strip(), '1.3.5-custom+abc')
+        self.assertEqual(selfupdate.staged_version(self.dest), '1.3.6')
+        self.assertEqual([p.name for p in (self.dest / selfupdate.FOLDER).glob('*.zip*')], [])
+
+    def test_a_download_that_does_not_match_its_digest_is_refused(self):
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer(digest='sha256:' + '1' * 64)))
+        st = self.status()
+        self.assertEqual(st['state'], 'error')
+        self.assertIn('SHA-256', st['error'])
+        self.assertFalse((self.dest / selfupdate.FOLDER / selfupdate.STAGE).exists())
+
+    def test_a_download_that_leaves_its_folder_is_refused(self):
+        self.zip_bytes = self.update_zip(extra=[('../evil.txt', 'x')])
+        self.digest = 'sha256:' + hashlib.sha256(self.zip_bytes).hexdigest()
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))
+        self.assertEqual(self.status()['state'], 'error')
+        self.assertFalse((self.dest / selfupdate.FOLDER / 'evil.txt').exists())
+        self.assertFalse((self.dest / 'build-cache' / 'evil.txt').exists())
+
+    def test_a_kit_with_another_toolchain_is_sent_to_the_full_setup(self):
+        self.zip_bytes = self.update_zip(clang_size=999)
+        self.digest = 'sha256:' + hashlib.sha256(self.zip_bytes).hexdigest()
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))
+        st = self.status()
+        self.assertEqual((st['state'], st['full_only']), ('available', 1))
+        self.assertIn('llvm/bin/clang.exe', st['error'])
+        self.assertFalse((self.dest / selfupdate.FOLDER / selfupdate.STAGE).exists())
+
+    def test_a_release_without_the_small_download_needs_the_full_setup(self):
+        answer = self.answer(assets=[])
+        selfupdate.prepare(self.kit, self.dest, self.opener(answer))
+        st = self.status()
+        self.assertEqual((st['state'], st['full_only'], st['url']), ('available', 1, answer['html_url']))
+
+    def test_no_answer_is_an_error_the_rows_show(self):
+        def broken(request, timeout=None):
+            raise OSError('no network')
+        selfupdate.prepare(self.kit, self.dest, broken)
+        st = self.status()
+        self.assertEqual(st['state'], 'error')
+        self.assertIn('no network', st['error'])
+
+    def test_apply_starts_the_staged_window_once_the_game_is_gone(self):
+        self.zip_bytes = self.update_zip(extra=[('installer/gui.py', "ap.add_argument('--self-update')")])
+        self.digest = 'sha256:' + hashlib.sha256(self.zip_bytes).hexdigest()
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))
+        started = []
+        code = selfupdate.apply(self.dest, 1234, popen=lambda cmd, **kw: started.append((cmd, kw)),
+                                wait=lambda pid: pid == 1234)
+        self.assertEqual(code, 0)
+        cmd, kw = started[0]
+        stage = (self.dest / selfupdate.FOLDER / selfupdate.STAGE).resolve()
+        self.assertEqual(cmd[1:3], ['-c', steps.REBUILD_BOOT])
+        self.assertEqual(cmd[3:], [str(stage), '--root', str(stage), '--rebuild', str(self.dest.resolve()),
+                                   '--self-update'])
+        self.assertEqual(kw['cwd'], str(self.dest.resolve()))
+        self.assertEqual(self.status()['state'], 'installing')
+
+    def test_a_staged_window_without_the_title_flag_gets_none(self):
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))   # no installer/gui.py in this zip
+        stage = self.dest / selfupdate.FOLDER / selfupdate.STAGE
+        self.assertEqual(selfupdate.window_command(stage, self.dest)[-2:], ['--rebuild', str(self.dest)])
+
+    def test_apply_waits_when_the_game_does_not_exit(self):
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))
+        started = []
+        code = selfupdate.apply(self.dest, 1234, popen=lambda cmd, **kw: started.append(cmd), wait=lambda pid: False)
+        self.assertEqual((code, started), (1, []))
+        self.assertEqual(self.status()['state'], 'ready')
+
+    def test_apply_refuses_a_staged_setup_that_is_not_newer(self):
+        selfupdate.prepare(self.kit, self.dest, self.opener(self.answer()))
+        (self.kit / 'VERSION').write_text('1.3.6\n', encoding='utf-8')   # the install already runs it
+        started = []
+        code = selfupdate.apply(self.dest, 1, popen=lambda cmd, **kw: started.append(cmd), wait=lambda pid: True)
+        self.assertEqual((code, started), (1, []))
+        self.assertEqual(self.status()['state'], 'error')
 
 
 class RenamedVersionTest(unittest.TestCase):

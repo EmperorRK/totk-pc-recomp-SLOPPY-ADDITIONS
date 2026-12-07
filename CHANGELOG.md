@@ -3,7 +3,16 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.5.3).
+(v1.3 to v1.3.5.4).
+
+## 1.3.5.4 — 2026-12-07
+
+- **Update from inside the game:** the settings menu's General tab has an Updates group: *Check for updates* asks
+  GitHub for a newer release, *Download update* fetches its small update in the background (checked against the
+  size and SHA-256 GitHub lists) and stages it next to the game, and *Install now* closes the game, installs it with the
+  setup window and starts the game again. *Automatic updates* (`auto_update`, off by default) checks and downloads at
+  every start and installs at the start after; a toast says when a download is ready. A release without a small update
+  for this install opens its release page instead. Needs an install made by the setup (its `build-kit` folder).
 
 ## 1.3.5.3 — 2026-12-07
 

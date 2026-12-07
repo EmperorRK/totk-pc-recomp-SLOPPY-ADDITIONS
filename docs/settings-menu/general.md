@@ -18,6 +18,8 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 | Game Lang | [`lang`](../../totk.ini.example#L546) | choice | en-US | Language: a Windows locale such as de-DE, or a Switch code (en-US, ja, zh-Hant, ...). |
 | Menu language | [`menu_lang`](../../totk.ini.example#L551) | choice | en | Language of the settings menu and the overlay: en, ru, pt-BR, zh-Hans, de, fr, es, it, nl, ja, ko or vi. |
 | Discord Rich Presence | [`discord_rpc`](../../totk.ini.example#L557) | on/off | 0 | Rich Presence: "Playing TotK Recomp" with the play time in your Discord status while the game runs, through the local IPC of a running Discord client. |
+| **Updates** | | | | |
+| Automatic updates | [`auto_update`](../../totk.ini.example#L570) | on/off | 0 | 1: each start asks GitHub for a newer release of this port and downloads its small update in the background; the start after that installs it (the setup window rebuilds the game, then starts it again). |
 
 ---
 

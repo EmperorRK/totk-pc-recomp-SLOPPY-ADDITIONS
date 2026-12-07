@@ -562,6 +562,13 @@
 # The key of the application's uploaded art asset shown as the status's large image.
 # discord_image = totk_512x512
 
+[updates]
+# 1: each start asks GitHub for a newer release of this port and downloads its small update in the background; the
+# start after that installs it (the setup window rebuilds the game, then starts it again). Saves, settings and mods are
+# kept. Needs an install made by the setup (its build-kit folder). The General tab of the settings menu (F1) switches
+# it and has Check for updates and Install now. 0: nothing is checked unless you press Check for updates.
+# auto_update = 0
+
 [audio]
 # none mixes without opening an audio device.
 # audio = default

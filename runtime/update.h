@@ -1,0 +1,42 @@
+// In-game updates (update.c): the General tab's Updates rows and the automatic update at start.
+#pragma once
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// build-cache/update/status.json's "state" (installer/selfupdate.py). UPDATE_NONE: no file yet (never checked).
+typedef enum {
+    UPDATE_NONE,
+    UPDATE_CHECKING,
+    UPDATE_CURRENT,
+    UPDATE_AVAILABLE,
+    UPDATE_DOWNLOADING,
+    UPDATE_STAGING,
+    UPDATE_READY,
+    UPDATE_INSTALLING,
+    UPDATE_ERROR,
+    UPDATE_UNSUPPORTED,
+} UpdateState;
+
+typedef struct {
+    UpdateState state;
+    int running;     // a command is at work (checking, downloading, staging) and wrote within the last minute
+    int full_only;   // the newer release needs the full setup (no small download, or the kit cannot take it)
+    uint64_t done, size;   // downloading: bytes so far and in all
+    uint64_t written;      // when the command wrote it, unix seconds
+    char local[64], latest[64], url[512], error[320];
+} UpdateStatus;
+
+int update_supported(void);                 // 1 when the install has the setup's build kit with installer/selfupdate.py
+void update_status(UpdateStatus *out);      // the last status.json, read again at most twice a second
+int update_run(const char *command);        // "check" or "prepare" in the background; 1 when it started
+int update_install_arm(void);               // the next window close installs the staged release (update_on_exit); 1 ok
+int update_on_exit(void);                   // gfx_window_closed: 1 when the install was started (no restart then)
+void update_boot(void);                     // rt_boot: auto_update's install of a staged release, else its check
+void update_tick(void);                     // every present: the toast when a background download is ready
+
+#ifdef __cplusplus
+}
+#endif

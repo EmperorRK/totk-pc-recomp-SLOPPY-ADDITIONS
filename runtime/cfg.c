@@ -59,6 +59,7 @@ static const char *const known[] = {
     "AUDIO_OFF",
     "AUDIO_PREFILL_MS",
     "AUTOBUILD_GUARD",
+    "AUTO_UPDATE",
     "BACKGROUND_WINDOW",
     "BARRIER_MERGE",
     "BIND_A",
@@ -614,6 +615,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"DEVICE_PROFILE", "display"},
     {"ASSUME_FOCUS", "display"},
     {"DISCORD_RPC", "discord"},
+    {"AUTO_UPDATE", "updates"},
     {"DISCORD_APP_ID", "discord"},
     {"DISCORD_IMAGE", "discord"},
     {"CONSOLE", "diagnostics"},
@@ -1021,6 +1023,9 @@ static const CfgMeta metas[] = {
     {"DISCORD_RPC", "0", "0|1", LIVE},
     {"DISCORD_APP_ID", "1567232599846293504", NULL, LIVE},
     {"DISCORD_IMAGE", "totk_512x512", NULL, LIVE},
+    // In-game updates (update.c): off by default, as it downloads from GitHub and rebuilds the game; a start reads it.
+    // The General tab switches it, and switching it on starts a download at once.
+    {"AUTO_UPDATE", "0", "0|1", LIVE},
     // loadwin.c: 1 keeps the console window of a game run and shows no loading window
     {"CONSOLE", "0", "0|1", RESTART},
     // Advanced: scheduling

@@ -76,6 +76,31 @@ intro and on the finish screen that opens the release page. The request runs in 
 timeout; offline, rate-limited or broken answers are ignored and the setup runs exactly as before. `--selftest` and the
 tests do not ask.
 
+**Updating from the game:** the settings menu's General tab has an Updates group (`runtime/update.c`) that does the
+quick update for the player, with the build kit as the earlier setup folder. The game runs
+`installer/selfupdate.py` with the kit's Python (the one `build-cache/rebuild.txt` names) as a detached process and
+reads what it writes to `build-cache/update/status.json`; it never waits for it.
+
+- `check` asks the releases API as above and compares the tag with the kit's `VERSION`.
+- `prepare` also downloads the release's `-update-windows.zip`, refuses it unless its size and SHA-256 match what
+  GitHub lists for the asset, and stages it in `build-cache/update/setup`: the kit's files hard-linked (copied on a file
+  system without hard links), with the zip unpacked over them. A member replaces its file by unlinking it first, so the
+  kit's own copy is never written through the link, and a member name that would leave the folder fails the download.
+  When the kit lacks a file the zip's `update-manifest.json` expects, at its size, the release is offered as a full
+  download instead (the menu opens the release page).
+- `apply`, which "Install now" and the automatic update start from the staged setup itself, waits until the game's
+  process has exited and starts the staged setup's window in its rebuild mode on the install folder
+  (`installer/gui.py --rebuild DIR --self-update`). From there it is an ordinary update by a setup folder: the check
+  step hashes the toolchain the manifest names, the kit step copies the staged setup into `build-kit/`, and the window
+  starts the game again when the run succeeds. The kit cannot run the update itself, as the kit step replaces the
+  folder its Python runs from.
+
+`auto_update = 1` (off by default) runs `prepare` in the background at every start that is not a scripted run, and
+the start after a download installs it before the window opens, as the rebuild for mods does.
+`build-cache/update/apply.skip` holds the version a start tried to install, so a failed or cancelled install is not
+started again at every start; Install now tries again. The next check deletes a staged setup the install already
+runs. A source build and the Linux AppImage have no build kit, and the rows say so.
+
 Given an update file other than the recorded one (1.1.0, then 1.2.1, then 1.4.3), the installer extracts and builds again from it
 and keeps `profile/`. Saves carry over both ways between 1.2.1 and 1.4.3: 1.4.3 converts a 1.2.1 save on load, and 1.2.1
 loads the saves 1.4.3 wrote.

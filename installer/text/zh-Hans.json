@@ -135,6 +135,7 @@
  "warn.fsr_download_failed": "无法从 {url} 下载 AMD FSR 4：{detail}。游戏无需它也能运行；下次运行安装程序时会重试。",
  "ui.title": "TotK 安装程序",
  "ui.rebuild_title": "正在为你的模组重新构建游戏",
+ "ui.self_update_title": "正在安装在游戏中下载的更新",
  "ui.start_game": "启动游戏",
  "ui.version": "版本 {version}",
  "ui.update_available": "有新版本（{version}）可用。打开发布页面获取。",

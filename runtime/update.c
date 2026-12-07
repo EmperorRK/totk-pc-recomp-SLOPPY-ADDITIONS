@@ -1,0 +1,330 @@
+// In-game updates: the General tab's Updates rows (ui/menu.cpp rows_updates) and the automatic update at start.
+//
+// The work is installer/selfupdate.py's, run with the setup's Python that build-cache/rebuild.txt names, as the
+// rebuild for mods (cheats.c rebuild_if_needed) and the layout generator (romfs.c prepare_tools) run it: line 1 the
+// Python (pythonw on Windows, so no console opens), line 4 the setup's folder, both relative to the install folder for
+// the build kit (installer/layout.py). "check" asks GitHub for the latest release; "prepare" also downloads its small
+// update zip and stages it in build-cache/update/setup, a copy of the build kit with the zip unpacked over it; "apply"
+// waits until this process has exited and starts that staged setup's window in its rebuild mode, which installs the
+// release and starts the game again. Each writes what it is doing to build-cache/update/status.json, which
+// update_status reads; the game never waits for one. The commands are detached child processes (plat_spawn), so a
+// download goes on when the game closes.
+//
+// auto_update = 1 (off by default: it downloads from the internet and rebuilds the game): every start that is not a
+// scripted run first reads status.json. A release an earlier start staged that is newer than this build is installed
+// now: the game exits for it before the window opens, as for a mods rebuild. Otherwise "prepare" runs in the
+// background, and a toast says when its release is ready for the next start. build-cache/update/apply.skip holds the
+// version a start already tried to install, so a failed or cancelled install does not start again at every start;
+// Install now in the menu clears it and tries again.
+//
+// A source build or the Linux AppImage has no build kit: selfupdate.py answers "unsupported" and the rows say so.
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cfg.h"
+#include "host.h"
+#include "platform/platform.h"
+#include "ui_text.h"
+#include "update.h"
+
+#define UPDATE_DIR "build-cache/update"
+#define STAGE UPDATE_DIR "/setup"
+// installer/steps.py REBUILD_BOOT with installer.selfupdate: puts the release folder (the argument after -c, made
+// absolute) on sys.path and runs the module with the rest, which needs no ._pth entry for the package.
+#define BOOT "import os, runpy, sys; sys.path.insert(0, os.path.abspath(sys.argv.pop(1))); " \
+             "runpy.run_module('installer.selfupdate', run_name='__main__', alter_sys=True)"
+#define STALE_SECONDS 60   // a command that has not written its status this long has died (killed, power off)
+
+static PlatMutex g_lock = PLAT_MUTEX_INIT;
+static UpdateStatus g_status;
+static uint64_t g_next_read_ms;
+static int g_install;            // update_install_arm: the window's close starts "apply"
+static int g_watch;              // a "prepare" this process started: update_tick toasts when it is ready
+static uint64_t g_watch_next_ms, g_watch_since;
+
+// The install folder, with a trailing separator.
+static int install_dir(char *out, size_t cap) {
+    if (!plat_exe_path(out, cap)) return 0;
+    char *cut = plat_last_sep(out);
+    if (!cut) return 0;
+    cut[1] = 0;
+    return 1;
+}
+
+// The Python and the release folder of build-cache/rebuild.txt, absolute, when the folder holds
+// installer/selfupdate.py. The folder stays as written (relative for the build kit): the commands start in dir.
+static int kit_tools(const char *dir, char *python, size_t pcap, char *root, size_t rcap) {
+    char path[PLAT_PATH_MAX + 64];
+    snprintf(path, sizeof path, "%sbuild-cache/rebuild.txt", dir);
+    uint64_t n = 0;
+    char *text = (char *)plat_file_read(path, &n);
+    if (!text) return 0;
+    char *lines[5] = {0};
+    int k = 0;
+    for (char *p = text; k < 5 && p < text + n;) {
+        char *e = memchr(p, '\n', (size_t)(text + n - p));
+        if (!e) e = text + n;
+        if (e > p && e[-1] == '\r') e[-1] = 0;
+        *e = 0;
+        lines[k++] = p;
+        p = e + 1;
+    }
+    int ok = k >= 4 && !strcmp(lines[1], "-c");
+    if (ok) {
+        const char *at0 = plat_path_absolute(lines[0]) ? "" : dir;
+        ok = snprintf(python, pcap, "%s%s", at0, lines[0]) < (int)pcap && snprintf(root, rcap, "%s", lines[3]) < (int)rcap;
+    }
+    free(text);
+    if (!ok || !plat_file_exists(python)) return 0;
+    const char *at = plat_path_absolute(root) ? "" : dir;
+    snprintf(path, sizeof path, "%s%s/installer/selfupdate.py", at, root);
+    return plat_file_exists(path);
+}
+
+int update_supported(void) {
+    static int known = -1;
+    if (known < 0) {
+        char dir[PLAT_PATH_MAX], python[PLAT_PATH_MAX + 64], root[PLAT_PATH_MAX];
+        known = install_dir(dir, sizeof dir) && kit_tools(dir, python, sizeof python, root, sizeof root);
+    }
+    return known;
+}
+
+// ---- status.json
+// selfupdate.py writes it with json.dumps(ensure_ascii=True): one object of strings and numbers, "key": value.
+
+static const char *json_value(const char *text, const char *key) {
+    char pat[48];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(text, pat);
+    if (!p) return NULL;
+    p += strlen(pat);
+    while (*p == ' ') p++;
+    if (*p++ != ':') return NULL;
+    while (*p == ' ') p++;
+    return p;
+}
+
+static void json_str(const char *text, const char *key, char *out, size_t cap) {
+    out[0] = 0;
+    const char *p = json_value(text, key);
+    if (!p || *p++ != '"' || !cap) return;
+    size_t n = 0;
+    for (; *p && *p != '"'; p++) {
+        char c = *p;
+        if (c == '\\' && p[1]) {
+            c = *++p;
+            if (c == 'u') {   // non-ASCII text: shown as '?', the rest of the line stays readable
+                for (int i = 0; i < 4 && p[1]; i++) p++;
+                c = '?';
+            } else if (c == 'n' || c == 't' || c == 'r') {
+                c = ' ';
+            }
+        }
+        if (n + 1 < cap) out[n++] = c;
+    }
+    out[n] = 0;
+}
+
+static uint64_t json_num(const char *text, const char *key) {
+    const char *p = json_value(text, key);
+    return p ? strtoull(p, NULL, 10) : 0;
+}
+
+static UpdateState state_of(const char *s) {
+    static const char *const names[] = {"", "checking", "current", "available", "downloading", "staging", "ready",
+                                        "installing", "error", "unsupported"};
+    for (int i = 1; i < (int)(sizeof names / sizeof *names); i++)
+        if (!strcmp(s, names[i])) return (UpdateState)i;
+    return UPDATE_NONE;
+}
+
+// The numbers of a version ("v1.3.6", "1.3.5.2-custom+b2bd0848"): installer/updatecheck.py version_tuple.
+static int version_parts(const char *s, long out[8]) {
+    while (*s && (*s < '0' || *s > '9')) s++;
+    int n = 0;
+    while (n < 8 && *s >= '0' && *s <= '9') {
+        out[n++] = strtol(s, (char **)&s, 10);
+        if (*s != '.' || s[1] < '0' || s[1] > '9') break;
+        s++;
+    }
+    return n;
+}
+
+static int version_newer(const char *remote, const char *local) {
+    long a[8], b[8];
+    int na = version_parts(remote, a), nb = version_parts(local, b);
+    if (!na || !nb) return 0;
+    for (int i = 0; i < na || i < nb; i++) {
+        long x = i < na ? a[i] : -1, y = i < nb ? b[i] : -1;   // (1, 3, 6) > (1, 3): a longer tuple is newer
+        if (x != y) return x > y;
+    }
+    return 0;
+}
+
+static void read_status(UpdateStatus *st) {
+    memset(st, 0, sizeof *st);
+    char dir[PLAT_PATH_MAX], path[PLAT_PATH_MAX + 64];
+    if (!install_dir(dir, sizeof dir)) return;
+    snprintf(path, sizeof path, "%s" UPDATE_DIR "/status.json", dir);
+    uint64_t n = 0;
+    char *raw = (char *)plat_file_read(path, &n);
+    if (!raw) return;
+    char *text = (char *)malloc(n + 1);
+    if (text) {
+        memcpy(text, raw, n);
+        text[n] = 0;
+        char state[24];
+        json_str(text, "state", state, sizeof state);
+        st->state = state_of(state);
+        json_str(text, "local", st->local, sizeof st->local);
+        json_str(text, "latest", st->latest, sizeof st->latest);
+        json_str(text, "url", st->url, sizeof st->url);
+        json_str(text, "error", st->error, sizeof st->error);
+        st->done = json_num(text, "done");
+        st->size = json_num(text, "size");
+        st->full_only = json_num(text, "full_only") != 0;
+        uint64_t written = st->written = json_num(text, "time"), now = plat_unix_time_ns() / 1000000000ull;
+        int busy = st->state == UPDATE_CHECKING || st->state == UPDATE_DOWNLOADING || st->state == UPDATE_STAGING;
+        st->running = busy && written + STALE_SECONDS >= now;
+        if (busy && !st->running) {   // the command died: the rows offer the check again
+            st->state = UPDATE_ERROR;
+            snprintf(st->error, sizeof st->error, "the last check or download stopped before it finished");
+        }
+        if (strncmp(st->url, "https://", 8)) st->url[0] = 0;   // only a web page is ever opened
+        // The file outlives the install it describes until the next check: once this build is that release, it is
+        // current; "installing" seen from a running game that is still older is an install that failed or was
+        // cancelled, and its staged setup is still there to try again.
+        int waiting = st->state == UPDATE_AVAILABLE || st->state == UPDATE_READY || st->state == UPDATE_INSTALLING;
+        if (waiting && !version_newer(st->latest, rt_port_version)) {
+            st->state = UPDATE_CURRENT;
+            st->full_only = 0;
+            st->error[0] = 0;
+        } else if (st->state == UPDATE_INSTALLING) {
+            st->state = UPDATE_READY;
+        }
+        free(text);
+    }
+    free(raw);
+}
+
+void update_status(UpdateStatus *out) {
+    plat_mutex_lock(&g_lock);
+    uint64_t now = plat_now_ms();
+    if (now >= g_next_read_ms) {
+        read_status(&g_status);
+        g_next_read_ms = now + 500;
+    }
+    *out = g_status;
+    plat_mutex_unlock(&g_lock);
+}
+
+// ---- commands
+
+static int spawn_command(const char *command, int pid) {
+    char dir[PLAT_PATH_MAX], python[PLAT_PATH_MAX + 64], root[PLAT_PATH_MAX], pid_text[16];
+    if (!install_dir(dir, sizeof dir)) return 0;
+    if (pid) {   // apply runs from the staged setup: the kit step replaces the kit's folder, Python and all
+        snprintf(root, sizeof root, "%s", STAGE);
+        snprintf(python, sizeof python, "%s" STAGE "/python/pythonw.exe", dir);
+        if (!plat_file_exists(python)) snprintf(python, sizeof python, "%s" STAGE "/python/python.exe", dir);
+        if (!plat_file_exists(python)) return 0;
+    } else if (!kit_tools(dir, python, sizeof python, root, sizeof root)) {
+        return 0;
+    }
+    snprintf(pid_text, sizeof pid_text, "%d", pid);
+    const char *argv[] = {python, "-c", BOOT, root, command, "--dest", ".", pid ? "--pid" : NULL, pid_text, NULL};
+    int ok = plat_spawn(argv, dir);
+    rt_log("update: %s %s", command, ok ? "started" : "did not start");
+    if (ok) {
+        plat_mutex_lock(&g_lock);
+        g_next_read_ms = 0;   // the rows show the command's first status at once
+        plat_mutex_unlock(&g_lock);
+    }
+    return ok;
+}
+
+int update_run(const char *command) {
+    if (!update_supported()) return 0;
+    int ok = spawn_command(command, 0);
+    if (ok && !strcmp(command, "prepare")) {
+        g_watch = 1;
+        g_watch_next_ms = plat_now_ms() + 2000;
+        g_watch_since = plat_unix_time_ns() / 1000000000ull;
+    }
+    return ok;
+}
+
+static void skip_path(char *out, size_t cap) {
+    char dir[PLAT_PATH_MAX];
+    if (install_dir(dir, sizeof dir)) snprintf(out, cap, "%s" UPDATE_DIR "/apply.skip", dir);
+    else out[0] = 0;
+}
+
+int update_install_arm(void) {
+    UpdateStatus st;
+    update_status(&st);
+    if (st.state != UPDATE_READY) return 0;
+    char path[PLAT_PATH_MAX + 64];
+    skip_path(path, sizeof path);
+    if (path[0]) plat_fs_unlink(path);   // asked for in the menu: tried again whatever a start tried before
+    g_install = 1;
+    rt_log("update: %s installs when the game closes", st.latest);
+    return 1;
+}
+
+int update_on_exit(void) {
+    if (!g_install) return 0;
+    g_install = 0;
+    return spawn_command("apply", (int)plat_process_id());
+}
+
+void update_boot(void) {
+    const RtConfig *rc = rt_config();
+    if (!cfg_bool("TOTK_AUTO_UPDATE") || rc->seconds || rc->boot || rc->shot) return;
+    if (!update_supported()) {
+        rt_log("update: auto_update is on, but this install has no setup build kit to update with");
+        return;
+    }
+    UpdateStatus st;
+    update_status(&st);
+    if (st.state == UPDATE_READY && version_newer(st.latest, rt_port_version)) {
+        char path[PLAT_PATH_MAX + 64], skip[64] = "";
+        skip_path(path, sizeof path);
+        uint64_t n = 0;
+        char *old = path[0] ? (char *)plat_file_read(path, &n) : NULL;
+        if (old) snprintf(skip, sizeof skip, "%.*s", (int)(n < sizeof skip ? n : sizeof skip - 1), old);
+        free(old);
+        if (strcmp(skip, st.latest) != 0 && path[0] && plat_file_write(path, st.latest, strlen(st.latest))) {
+            rt_log("update: installing %s, staged by an earlier start; the setup starts the game again", st.latest);
+            if (spawn_command("apply", (int)plat_process_id())) {
+                prof_write();   // plat_exit runs no atexit handlers
+                plat_exit(0);
+            }
+            plat_fs_unlink(path);   // it never started: the next start tries again
+            rt_log("update: the install did not start; the game starts with the code it has");
+            return;
+        }
+        rt_log("update: %s is staged, but its last install failed or was cancelled; Install now in the menu tries "
+               "again", st.latest);
+        return;
+    }
+    if (!st.running) update_run("prepare");
+}
+
+void update_tick(void) {
+    if (!g_watch) return;
+    uint64_t now = plat_now_ms();
+    if (now < g_watch_next_ms) return;
+    g_watch_next_ms = now + 2000;
+    UpdateStatus st;
+    update_status(&st);
+    // the file of an earlier command until this one writes its own (one that found the lock taken writes none: the
+    // other's answer counts then, and it is no older than a minute)
+    if (st.written + STALE_SECONDS < g_watch_since) return;
+    if (st.running || st.state == UPDATE_CHECKING || st.state == UPDATE_NONE) return;
+    g_watch = 0;
+    if (st.state == UPDATE_READY) menu_toast(UI_MENU_UPDATE_READY_TOAST, 6000);
+}
