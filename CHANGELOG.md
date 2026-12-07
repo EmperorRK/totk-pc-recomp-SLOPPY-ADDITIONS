@@ -3,7 +3,40 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.4.1).
+(v1.3 to v1.3.5).
+
+## 1.3.5 — 2026-12-07
+
+Mods, map and controls update, on game 1.2.1 and 1.4.3:
+
+- **Native mod merging:** a TKMM `.tkcl` mod archive dropped into `mods` is merged by the setup itself (a minute or
+  two at start), with no TKMM run. The setup shows the archives, the expected merge time and the disk space before it
+  starts, and the time left while it runs. `mods_merge = off` in `totk.ini` turns it off.
+- **Keybinds tab:** every port hotkey and the Switch button remapping in one tab under *System*, with conflict
+  warnings, a reset to defaults and a list of the fixed shortcuts. New on it:
+  - **Capture button:** the Switch Pro Controller's Capture button (Share on an Xbox Series pad, the DualSense's mute
+    button) works as `capture`, and toggles the free camera by default.
+  - **Screenshot key:** saves the next frame as a PNG in `screenshots` next to `totk.exe` (`screenshot_pad`,
+    `screenshot_key`).
+  - **Colour grade bypass key:** switches the colour grade off and on while playing, to compare
+    (`color_bypass_key`, `color_bypass_pad`).
+- **Coordinates feed** (General tab, off by default): writes Link's position to
+  `%LOCALAPPDATA%\TotK Recomp\live-position.json` five times a second and draws nothing, so the companion map can
+  follow Link without the Link coordinates overlay on screen. Nothing is written while a save loads.
+- **ZGW companion map edition in two clicks:** the Compendium Patcher turns your own
+  `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into the map edition (live position, ZGW chest progress, Sky / Surface /
+  Depths) and installs it with shortcuts, with no Node.js, build tools or `app.asar` needed. The optional step builds
+  the full markers, quests, outfits and compendium on your PC from your own game files and a Zelda Dungeon download.
+  The map edition follows Link from the coordinates feed without capturing the game window
+  ([guide](tools/compendium-patcher/README.md)).
+- **Frame rate limit slider:** the General tab's frame rate limit is a slider from 30 to 240 fps, with the monitor's
+  rate at its top end (`fps_limit = display`); any whole rate in between can be picked.
+- **Disabled mods' cheats stay off:** a cheat of a mod that is switched off no longer turns on from its
+  `cheat_<id> = 1` line in `totk.ini`; it turns on again with its mod.
+- **Amiibo lifted off the reader:** lifting the amiibo in the menu, or the auto-remove after a scan, now tells the game
+  the figure left the reader, as the console's reader does.
+
+The ray-tracing known issue is unchanged.
 
 ## 1.3.4.1 — 2026-12-06
 
@@ -17,28 +50,6 @@ Two controls the players asked for:
   so a controller can restart the game after a setting marked *after restart* without closing the window by hand. It
   writes `totk.ini` first, then relaunches with the same command line, as the prompts' Restart now does; it asks for
   confirmation, and progress since the last save is lost.
-
-## Unreleased
-
-- **Keybinds tab, Capture button, screenshot and color bypass hotkeys:** Switch Pro Controller's Capture button
-  (Xbox Series Share / DualSense mute, SDL `MISC1`) is now supported as `capture` and is the default free camera
-  toggle (`freecam_pad = capture`, unbound in the game so it never fires a Switch action). Added live screenshot
-  capture (`screenshot_pad = guide` / `screenshot_key = none`, saving tonemapped PNGs into `screenshots/` next to
-  `totk.exe` with a toast) and a live Color grade A/B bypass toggle (`color_bypass_key` / `color_bypass_pad`). All
-  port hotkeys, fixed shortcut references and Switch button remapping now live on a dedicated **Keybinds** tab under
-  *System* with cross-hotkey conflict warnings.
-- The Compendium Patcher's map edition follows Link from the Coordinates feed without capturing the game window.
-- **ZGW companion app map edition in two clicks:** the Compendium Patcher now turns your own
-  `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into the map edition (live position, ZGW chest progress, Sky / Surface /
-  Depths) and installs it with shortcuts. It ships only the edition's own code and edits; Zelda Dungeon's sharper map
-  pictures are an optional step you download yourself. No Node.js, build tools or `app.asar` needed any more
-  ([guide](tools/compendium-patcher/README.md)).
-- **Frame rate limit slider:** the General tab's frame rate limit is a slider from 30 to 240 fps, with the monitor's
-  rate at its top end (`fps_limit = display`); any whole rate in between can be picked, not only the old list.
-- **Disabled mods' cheats stay off:** a cheat of a mod that is switched off no longer turns on from its
-  `cheat_<id> = 1` line in `totk.ini`; it turns on again with its mod.
-- **Amiibo lifted off the reader:** lifting the amiibo in the menu, or the auto-remove after a scan, now tells the game
-  the figure left the reader, as the console's reader does.
 
 ## 1.3.4 — 2026-12-06
 
