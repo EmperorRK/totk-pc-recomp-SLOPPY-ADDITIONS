@@ -40,6 +40,16 @@ static int smaa_quality(void) {
 
 int vk_smaa_wanted(void) { return smaa_quality() > 0; }
 
+#define SMAA_CACHE 4
+
+typedef struct {
+    VkImage edge_img, weight_img;
+    VmaAllocation edge_alloc, weight_alloc;
+    VkImageView edge_view, weight_view;
+    uint32_t w, h;
+    uint64_t last_use;
+} SmaaSlot;
+
 static struct {
     PlatMutex lock;
     int tried, ok, logged;
@@ -48,8 +58,9 @@ static struct {
     VkPipelineLayout edge_layout, weight_layout, blend_layout;
     VkPipeline edge_pipe, weight_pipe, blend_pipe;
     VkSampler lin_samp, near_samp;
+    SmaaSlot slots[SMAA_CACHE];
+    uint64_t tick;
     VkImage edge_img, weight_img;
-    VmaAllocation edge_alloc, weight_alloc;
     VkImageView edge_view, weight_view;
     uint32_t w, h;
 } M = {.lock = PLAT_MUTEX_INIT};
@@ -130,20 +141,48 @@ static int init_smaa(VkCtx *c) {
     return M.ok = 1;
 }
 
+static void destroy_smaa_slot(VkCtx *c, SmaaSlot *s) {
+    if (s->edge_view) vkDestroyImageView(c->device, s->edge_view, NULL);
+    if (s->weight_view) vkDestroyImageView(c->device, s->weight_view, NULL);
+    if (s->edge_img) vmaDestroyImage(c->vma, s->edge_img, s->edge_alloc);
+    if (s->weight_img) vmaDestroyImage(c->vma, s->weight_img, s->weight_alloc);
+    memset(s, 0, sizeof *s);
+}
+
+static void defer_smaa_slot(SmaaSlot *s) {
+    vk_defer_view(s->edge_view);
+    vk_defer_view(s->weight_view);
+    vk_defer_image(s->edge_img, s->edge_alloc);
+    vk_defer_image(s->weight_img, s->weight_alloc);
+    memset(s, 0, sizeof *s);
+}
+
 static void free_imgs(VkCtx *c) {
-    if (M.edge_view) vkDestroyImageView(c->device, M.edge_view, NULL), M.edge_view = VK_NULL_HANDLE;
-    if (M.weight_view) vkDestroyImageView(c->device, M.weight_view, NULL), M.weight_view = VK_NULL_HANDLE;
-    if (M.edge_img) vmaDestroyImage(c->vma, M.edge_img, M.edge_alloc), M.edge_img = VK_NULL_HANDLE;
-    if (M.weight_img) vmaDestroyImage(c->vma, M.weight_img, M.weight_alloc), M.weight_img = VK_NULL_HANDLE;
+    for (int i = 0; i < SMAA_CACHE; i++) destroy_smaa_slot(c, &M.slots[i]);
+    M.edge_view = M.weight_view = VK_NULL_HANDLE;
+    M.edge_img = M.weight_img = VK_NULL_HANDLE;
     M.w = M.h = 0;
 }
 
 static int ensure_imgs(VkCtx *c, uint32_t w, uint32_t h) {
-    if (M.edge_img && M.w == w && M.h == h) return 1;
-    vk_queue_lock();
-    vkDeviceWaitIdle(c->device);
-    vk_queue_unlock();
-    free_imgs(c);
+    for (int i = 0; i < SMAA_CACHE; i++) {
+        if (M.slots[i].edge_img && M.slots[i].w == w && M.slots[i].h == h) {
+            M.slots[i].last_use = ++M.tick;
+            M.edge_img = M.slots[i].edge_img;
+            M.weight_img = M.slots[i].weight_img;
+            M.edge_view = M.slots[i].edge_view;
+            M.weight_view = M.slots[i].weight_view;
+            M.w = w;
+            M.h = h;
+            return 1;
+        }
+    }
+    int pick = -1;
+    for (int i = 0; i < SMAA_CACHE; i++) {
+        if (!M.slots[i].edge_img) { pick = i; break; }
+        if (pick < 0 || M.slots[i].last_use < M.slots[pick].last_use) pick = i;
+    }
+    SmaaSlot ns = {0};
     VkImageCreateInfo ei = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                             .format = VK_FORMAT_R8G8_UNORM, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -151,25 +190,35 @@ static int ensure_imgs(VkCtx *c, uint32_t w, uint32_t h) {
     VkImageCreateInfo wi = ei;
     wi.format = VK_FORMAT_R8G8B8A8_UNORM;
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    if (vmaCreateImage(c->vma, &ei, &ai, &M.edge_img, &M.edge_alloc, NULL) != VK_SUCCESS ||
-        vmaCreateImage(c->vma, &wi, &ai, &M.weight_img, &M.weight_alloc, NULL) != VK_SUCCESS) {
-        free_imgs(c);
+    if (vmaCreateImage(c->vma, &ei, &ai, &ns.edge_img, &ns.edge_alloc, NULL) != VK_SUCCESS ||
+        vmaCreateImage(c->vma, &wi, &ai, &ns.weight_img, &ns.weight_alloc, NULL) != VK_SUCCESS) {
+        destroy_smaa_slot(c, &ns);
         return 0;
     }
-    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = M.edge_img,
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = ns.edge_img,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R8G8_UNORM,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-    if (vkCreateImageView(c->device, &vi, NULL, &M.edge_view) != VK_SUCCESS) { free_imgs(c); return 0; }
-    vi.image = M.weight_img;
+    if (vkCreateImageView(c->device, &vi, NULL, &ns.edge_view) != VK_SUCCESS) { destroy_smaa_slot(c, &ns); return 0; }
+    vi.image = ns.weight_img;
     vi.format = VK_FORMAT_R8G8B8A8_UNORM;
-    if (vkCreateImageView(c->device, &vi, NULL, &M.weight_view) != VK_SUCCESS) { free_imgs(c); return 0; }
+    if (vkCreateImageView(c->device, &vi, NULL, &ns.weight_view) != VK_SUCCESS) { destroy_smaa_slot(c, &ns); return 0; }
     VkCommandBuffer cb = vk_upload_begin();
-    img_barrier(cb, M.edge_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+    img_barrier(cb, ns.edge_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
-    img_barrier(cb, M.weight_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+    img_barrier(cb, ns.weight_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
     vk_upload_end();
-    M.w = w, M.h = h;
+    if (M.slots[pick].edge_img) defer_smaa_slot(&M.slots[pick]);
+    ns.w = w;
+    ns.h = h;
+    ns.last_use = ++M.tick;
+    M.slots[pick] = ns;
+    M.edge_img = ns.edge_img;
+    M.weight_img = ns.weight_img;
+    M.edge_view = ns.edge_view;
+    M.weight_view = ns.weight_view;
+    M.w = w;
+    M.h = h;
     return 1;
 }
 

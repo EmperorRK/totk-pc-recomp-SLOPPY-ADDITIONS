@@ -41,6 +41,7 @@
 #endif
 
 #define SLOTS 8
+#define ALIAS_CACHE 4
 #define NVN_FMT_RGBA16F 0x71
 
 // ---- Live parameter snapshot (double-buffered, atomic read on hot path)
@@ -312,6 +313,16 @@ typedef struct {
     float lut_inv[4];
 } GradeUBO;
 
+typedef struct {
+    VkImage a_img, c_img;
+    VmaAllocation a_alloc, c_alloc;
+    VkImageView a_view, c_view;
+    struct { VkImageViewType vt; uint32_t swz; VkImageView view; } a_swz[32];
+    int a_swz_n;
+    uint32_t w, h;
+    uint64_t last_use;
+} AliasSlot;
+
 static struct {
     PlatMutex lock;
     int tried, ok;
@@ -321,12 +332,14 @@ static struct {
     VkPipeline grade_pipe;
     VkSampler lin_samp;
 
-    // 16F alias A (replaces tonemap target) and scratch C (read input of Stage 2)
+    // 16F alias A (replaces tonemap target) and scratch C (read input of Stage 2), cached by resolution so
+    // mixed-size tonemap passes in one submission (e.g. DLSS world + 1080p inventory) do not reallocate or
+    // destroy images still referenced by the command buffer being recorded.
+    AliasSlot alias[ALIAS_CACHE];
+    int alias_cur;
+    uint64_t alias_tick;
     VkImage a_img, c_img;
-    VmaAllocation a_alloc, c_alloc;
     VkImageView a_view, c_view;
-    struct { VkImageViewType vt; uint32_t swz; VkImageView view; } a_swz[32];
-    int a_swz_n;
     uint32_t aw, ah;
     const VkTexImage *tm_src;
     int alias_write, alias_read;
@@ -359,7 +372,7 @@ static struct {
     uint32_t s10_w, s10_h;
     VkImageView s10_src_view[SLOTS];
     uint32_t s10_frame;
-} G = {.lock = PLAT_MUTEX_INIT};
+} G = {.lock = PLAT_MUTEX_INIT, .alias_cur = -1};
 
 static volatile int32_t g_sdr10_active;
 
@@ -476,17 +489,49 @@ static int upload_3d_lut(VkCtx *c, int N, const float *rgb, VkImage *out_img, Vm
     return 1;
 }
 
+static void destroy_alias_slot(VkCtx *c, AliasSlot *s) {
+    if (s->a_img) vk_hdr_image_gone(s->a_img);
+    for (int i = 0; i < s->a_swz_n; i++)
+        if (s->a_swz[i].view) vkDestroyImageView(c->device, s->a_swz[i].view, NULL);
+    if (s->a_view) vkDestroyImageView(c->device, s->a_view, NULL);
+    if (s->c_view) vkDestroyImageView(c->device, s->c_view, NULL);
+    if (s->a_img) vmaDestroyImage(c->vma, s->a_img, s->a_alloc);
+    if (s->c_img) vmaDestroyImage(c->vma, s->c_img, s->c_alloc);
+    memset(s, 0, sizeof *s);
+}
+
+// Defer destruction past the submission being recorded and any present reading it (vk_memory.c vk_defer_image).
+static void defer_alias_slot(AliasSlot *s) {
+    if (s->a_img) vk_hdr_image_gone(s->a_img);
+    for (int i = 0; i < s->a_swz_n; i++)
+        if (s->a_swz[i].view) vk_defer_view(s->a_swz[i].view);
+    vk_defer_view(s->a_view);
+    vk_defer_view(s->c_view);
+    vk_defer_image(s->a_img, s->a_alloc);
+    vk_defer_image(s->c_img, s->c_alloc);
+    memset(s, 0, sizeof *s);
+}
+
+static void sync_alias_cur(void) {
+    if (G.alias_cur >= 0 && G.alias_cur < ALIAS_CACHE && G.alias[G.alias_cur].a_img) {
+        const AliasSlot *s = &G.alias[G.alias_cur];
+        G.a_img = s->a_img;
+        G.c_img = s->c_img;
+        G.a_view = s->a_view;
+        G.c_view = s->c_view;
+        G.aw = s->w;
+        G.ah = s->h;
+    } else {
+        G.a_img = G.c_img = VK_NULL_HANDLE;
+        G.a_view = G.c_view = VK_NULL_HANDLE;
+        G.aw = G.ah = 0;
+    }
+}
+
 static void free_alias(VkCtx *c) {
-    for (int i = 0; i < G.a_swz_n; i++)
-        if (G.a_swz[i].view) vkDestroyImageView(c->device, G.a_swz[i].view, NULL);
-    G.a_swz_n = 0;
-    if (G.a_view) vkDestroyImageView(c->device, G.a_view, NULL);
-    if (G.c_view) vkDestroyImageView(c->device, G.c_view, NULL);
-    if (G.a_img) vmaDestroyImage(c->vma, G.a_img, G.a_alloc);
-    if (G.c_img) vmaDestroyImage(c->vma, G.c_img, G.c_alloc);
-    G.a_view = G.c_view = VK_NULL_HANDLE;
-    G.a_img = G.c_img = VK_NULL_HANDLE;
-    G.aw = G.ah = 0;
+    for (int i = 0; i < ALIAS_CACHE; i++) destroy_alias_slot(c, &G.alias[i]);
+    G.alias_cur = -1;
+    sync_alias_cur();
 }
 
 static int init_grade(VkCtx *c) {
@@ -555,11 +600,20 @@ static int init_grade(VkCtx *c) {
 }
 
 static int ensure_alias(VkCtx *c, uint32_t w, uint32_t h) {
-    if (G.a_img && G.aw == w && G.ah == h) return 1;
-    vk_queue_lock();
-    vkDeviceWaitIdle(c->device);
-    vk_queue_unlock();
-    free_alias(c);
+    for (int i = 0; i < ALIAS_CACHE; i++) {
+        if (G.alias[i].a_img && G.alias[i].w == w && G.alias[i].h == h) {
+            G.alias[i].last_use = ++G.alias_tick;
+            G.alias_cur = i;
+            sync_alias_cur();
+            return 1;
+        }
+    }
+    int pick = -1;
+    for (int i = 0; i < ALIAS_CACHE; i++) {
+        if (!G.alias[i].a_img) { pick = i; break; }
+        if (pick < 0 || G.alias[i].last_use < G.alias[pick].last_use) pick = i;
+    }
+    AliasSlot ns = {0};
     VkImageCreateInfo ai = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                             .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -570,27 +624,34 @@ static int ensure_alias(VkCtx *c, uint32_t w, uint32_t h) {
     VkImageCreateInfo ci = ai;
     ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo vai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    if (vmaCreateImage(c->vma, &ai, &vai, &G.a_img, &G.a_alloc, NULL) != VK_SUCCESS ||
-        vmaCreateImage(c->vma, &ci, &vai, &G.c_img, &G.c_alloc, NULL) != VK_SUCCESS) {
-        free_alias(c);
+    if (vmaCreateImage(c->vma, &ai, &vai, &ns.a_img, &ns.a_alloc, NULL) != VK_SUCCESS ||
+        vmaCreateImage(c->vma, &ci, &vai, &ns.c_img, &ns.c_alloc, NULL) != VK_SUCCESS) {
+        destroy_alias_slot(c, &ns);
         return 0;
     }
-    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = G.a_img,
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = ns.a_img,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16B16A16_SFLOAT,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-    if (vkCreateImageView(c->device, &vi, NULL, &G.a_view) != VK_SUCCESS) { free_alias(c); return 0; }
-    vi.image = G.c_img;
-    if (vkCreateImageView(c->device, &vi, NULL, &G.c_view) != VK_SUCCESS) { free_alias(c); return 0; }
+    if (vkCreateImageView(c->device, &vi, NULL, &ns.a_view) != VK_SUCCESS) { destroy_alias_slot(c, &ns); return 0; }
+    vi.image = ns.c_img;
+    if (vkCreateImageView(c->device, &vi, NULL, &ns.c_view) != VK_SUCCESS) { destroy_alias_slot(c, &ns); return 0; }
 
     // Transition A and C once to GENERAL so attachments & barriers always start in a defined layout
     VkCommandBuffer cb = vk_upload_begin();
-    img_barrier(cb, G.a_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+    img_barrier(cb, ns.a_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
-    img_barrier(cb, G.c_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+    img_barrier(cb, ns.c_img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
                 VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
     vk_upload_end();
-    G.aw = w, G.ah = h;
-    rt_log("vk_color: allocated 16F scene alias A + scratch C (%ux%u, RGBA16F)", w, h);
+
+    if (G.alias[pick].a_img) defer_alias_slot(&G.alias[pick]);
+    ns.w = w;
+    ns.h = h;
+    ns.last_use = ++G.alias_tick;
+    G.alias[pick] = ns;
+    G.alias_cur = pick;
+    sync_alias_cur();
+    rt_log("vk_color: allocated 16F scene alias A + scratch C (%ux%u, RGBA16F, slot %d)", w, h, pick);
     return 1;
 }
 
@@ -604,11 +665,11 @@ static void maybe_load_lut(VkCtx *c, const ColorSnap *s) {
     G.lut_err[0] = 0;
 
     if (G.lut_view || G.lut_img) {
-        vk_queue_lock();
-        vkDeviceWaitIdle(c->device);
-        vk_queue_unlock();
-        if (G.lut_view) vkDestroyImageView(c->device, G.lut_view, NULL), G.lut_view = VK_NULL_HANDLE;
-        if (G.lut_img) vmaDestroyImage(c->vma, G.lut_img, G.lut_alloc), G.lut_img = VK_NULL_HANDLE;
+        vk_defer_view(G.lut_view);
+        vk_defer_image(G.lut_img, G.lut_alloc);
+        G.lut_view = VK_NULL_HANDLE;
+        G.lut_img = VK_NULL_HANDLE;
+        G.lut_alloc = NULL;
         G.lut_size = 0;
     }
     if (!s->lut_name[0]) return;
@@ -719,10 +780,20 @@ void vk_color_alias_rt(VkExecTarget *t) {
 }
 
 VkImageView vk_color_alias_view(VkImage img) {
-    return (img && img == G.a_img) ? G.a_view : VK_NULL_HANDLE;
+    if (!img) return VK_NULL_HANDLE;
+    if (img == G.a_img) return G.a_view;
+    for (int i = 0; i < ALIAS_CACHE; i++)
+        if (G.alias[i].a_img == img) return G.alias[i].a_view;
+    return VK_NULL_HANDLE;
 }
 
-int vk_color_is_alias(VkImage img) { return img && img == G.a_img; }
+int vk_color_is_alias(VkImage img) {
+    if (!img) return 0;
+    if (img == G.a_img) return 1;
+    for (int i = 0; i < ALIAS_CACHE; i++)
+        if (G.alias[i].a_img == img) return 1;
+    return 0;
+}
 
 int vk_color_alias_reading(void) { return __atomic_load_n(&G.alias_read, __ATOMIC_ACQUIRE); }
 
@@ -756,20 +827,21 @@ VkImageView vk_color_alias_sample_view(VkImageViewType vt, const uint8_t sw[4]) 
         return G.a_view;
     uint32_t key = (uint32_t)sw[0] | ((uint32_t)sw[1] << 8) | ((uint32_t)sw[2] << 16) | ((uint32_t)sw[3] << 24);
     plat_mutex_lock(&G.lock);
-    if (!G.a_img) { plat_mutex_unlock(&G.lock); return VK_NULL_HANDLE; }
-    for (int i = 0; i < G.a_swz_n; i++) {
-        if (G.a_swz[i].vt == vt && G.a_swz[i].swz == key) {
-            VkImageView hit = G.a_swz[i].view;
+    AliasSlot *s = (G.alias_cur >= 0 && G.alias_cur < ALIAS_CACHE) ? &G.alias[G.alias_cur] : NULL;
+    if (!s || !s->a_img) { plat_mutex_unlock(&G.lock); return VK_NULL_HANDLE; }
+    for (int i = 0; i < s->a_swz_n; i++) {
+        if (s->a_swz[i].vt == vt && s->a_swz[i].swz == key) {
+            VkImageView hit = s->a_swz[i].view;
             plat_mutex_unlock(&G.lock);
             return hit;
         }
     }
-    VkImageView out = G.a_view;
-    if (G.a_swz_n < (int)(sizeof G.a_swz / sizeof *G.a_swz)) {
+    VkImageView out = s->a_view;
+    if (s->a_swz_n < (int)(sizeof s->a_swz / sizeof *s->a_swz)) {
         VkCtx *c = vk_ctx();
         VkImageViewCreateInfo vi = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .image = G.a_img,
+            .image = s->a_img,
             .viewType = vt,
             .format = VK_FORMAT_R16G16B16A16_SFLOAT,
             .components = {alias_swz_vk(sw[0]), alias_swz_vk(sw[1]), alias_swz_vk(sw[2]), alias_swz_vk(sw[3])},
@@ -777,10 +849,10 @@ VkImageView vk_color_alias_sample_view(VkImageViewType vt, const uint8_t sw[4]) 
         };
         VkImageView nv = VK_NULL_HANDLE;
         if (c && vkCreateImageView(c->device, &vi, NULL, &nv) == VK_SUCCESS) {
-            G.a_swz[G.a_swz_n].vt = vt;
-            G.a_swz[G.a_swz_n].swz = key;
-            G.a_swz[G.a_swz_n].view = nv;
-            G.a_swz_n++;
+            s->a_swz[s->a_swz_n].vt = vt;
+            s->a_swz[s->a_swz_n].swz = key;
+            s->a_swz[s->a_swz_n].view = nv;
+            s->a_swz_n++;
             out = nv;
         }
     }
@@ -999,26 +1071,27 @@ static int init_s10(VkCtx *c) {
 
 static int ensure_s10_img(VkCtx *c, uint32_t w, uint32_t h) {
     if (G.s10_img && G.s10_w == w && G.s10_h == h) return 1;
-    vk_queue_lock();
-    vkDeviceWaitIdle(c->device);
-    vk_queue_unlock();
-    if (G.s10_view) vkDestroyImageView(c->device, G.s10_view, NULL);
-    if (G.s10_img) vmaDestroyImage(c->vma, G.s10_img, G.s10_alloc);
-    G.s10_view = VK_NULL_HANDLE, G.s10_img = VK_NULL_HANDLE, G.s10_w = G.s10_h = 0;
+    VkImage img = VK_NULL_HANDLE;
+    VmaAllocation alloc = NULL;
+    VkImageView view = VK_NULL_HANDLE;
     VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                             .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    if (vmaCreateImage(c->vma, &ii, &ai, &G.s10_img, &G.s10_alloc, NULL) != VK_SUCCESS) return 0;
-    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = G.s10_img,
+    if (vmaCreateImage(c->vma, &ii, &ai, &img, &alloc, NULL) != VK_SUCCESS) return 0;
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R16G16B16A16_SFLOAT,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-    if (vkCreateImageView(c->device, &vi, NULL, &G.s10_view) != VK_SUCCESS) {
-        vmaDestroyImage(c->vma, G.s10_img, G.s10_alloc);
-        G.s10_img = VK_NULL_HANDLE;
+    if (vkCreateImageView(c->device, &vi, NULL, &view) != VK_SUCCESS) {
+        vmaDestroyImage(c->vma, img, alloc);
         return 0;
     }
+    vk_defer_view(G.s10_view);
+    vk_defer_image(G.s10_img, G.s10_alloc);
+    G.s10_img = img;
+    G.s10_alloc = alloc;
+    G.s10_view = view;
     G.s10_w = w, G.s10_h = h;
     return 1;
 }
@@ -1038,7 +1111,8 @@ VkImage vk_color_sdr10_encode(VkCommandBuffer cb, unsigned slot, VkImage src, Vk
     if (!G.s10_tried) init_s10(c);
     if (!G.s10_ok || !ensure_s10_img(c, (uint32_t)crop[2], (uint32_t)crop[3])) return VK_NULL_HANDLE;
     slot %= SLOTS;
-    if (G.s10_src_view[slot]) vkDestroyImageView(c->device, G.s10_src_view[slot], NULL);
+    if (G.s10_src_view[slot]) vk_defer_view(G.s10_src_view[slot]);
+    G.s10_src_view[slot] = VK_NULL_HANDLE;
     VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = src,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
@@ -1299,4 +1373,5 @@ void vk_color_grade_release(void) {
     if (G.s10_dsl) vkDestroyDescriptorSetLayout(c->device, G.s10_dsl, NULL);
     memset(&G, 0, sizeof G);
     G.lock = (PlatMutex)PLAT_MUTEX_INIT;
+    G.alias_cur = -1;
 }

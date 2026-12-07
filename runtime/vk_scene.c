@@ -125,43 +125,60 @@ static void free_hiz(VkCtx *c) {
     S.hiz_w = S.hiz_h = S.hiz_levels = 0;
 }
 
+static void defer_hiz(void) {
+    vk_defer_view(S.hiz_full);
+    for (int i = 0; i < HIZ_MAX_LEVELS; i++) {
+        vk_defer_view(S.hiz_mip[i]);
+        S.hiz_mip[i] = VK_NULL_HANDLE;
+    }
+    vk_defer_image(S.hiz_img, S.hiz_alloc);
+    S.hiz_full = VK_NULL_HANDLE;
+    S.hiz_img = VK_NULL_HANDLE;
+    S.hiz_alloc = NULL;
+    S.hiz_w = S.hiz_h = S.hiz_levels = 0;
+}
+
 static int ensure_hiz(VkCtx *c, uint32_t w, uint32_t h) {
     uint32_t hw = w > 1 ? w / 2 : 1, hh = h > 1 ? h / 2 : 1;
     if (S.hiz_img && S.hiz_w == hw && S.hiz_h == hh) return 1;
-    vk_queue_lock();
-    vkDeviceWaitIdle(c->device);
-    vk_queue_unlock();
-    free_hiz(c);
     uint32_t lv = 1, tw = hw, th = hh;
     while (lv < HIZ_MAX_LEVELS && (tw > 1 || th > 1)) {
         tw = tw > 1 ? tw / 2 : 1;
         th = th > 1 ? th / 2 : 1;
         lv++;
     }
+    VkImage img = VK_NULL_HANDLE;
+    VmaAllocation alloc = NULL;
+    VkImageView full = VK_NULL_HANDLE;
+    VkImageView mips[HIZ_MAX_LEVELS] = {0};
     VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                             .format = VK_FORMAT_R32_SFLOAT, .extent = {hw, hh, 1}, .mipLevels = lv, .arrayLayers = 1,
                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    if (vmaCreateImage(c->vma, &ii, &ai, &S.hiz_img, &S.hiz_alloc, NULL) != VK_SUCCESS) {
-        S.hiz_img = VK_NULL_HANDLE;
-        return 0;
-    }
-    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = S.hiz_img,
+    if (vmaCreateImage(c->vma, &ii, &ai, &img, &alloc, NULL) != VK_SUCCESS) return 0;
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img,
                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R32_SFLOAT,
                                 .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, lv, 0, 1}};
-    if (vkCreateImageView(c->device, &vi, NULL, &S.hiz_full) != VK_SUCCESS) {
-        free_hiz(c);
+    if (vkCreateImageView(c->device, &vi, NULL, &full) != VK_SUCCESS) {
+        vmaDestroyImage(c->vma, img, alloc);
         return 0;
     }
     for (uint32_t i = 0; i < lv; i++) {
         vi.subresourceRange.baseMipLevel = i;
         vi.subresourceRange.levelCount = 1;
-        if (vkCreateImageView(c->device, &vi, NULL, &S.hiz_mip[i]) != VK_SUCCESS) {
-            free_hiz(c);
+        if (vkCreateImageView(c->device, &vi, NULL, &mips[i]) != VK_SUCCESS) {
+            for (uint32_t j = 0; j < i; j++) vkDestroyImageView(c->device, mips[j], NULL);
+            vkDestroyImageView(c->device, full, NULL);
+            vmaDestroyImage(c->vma, img, alloc);
             return 0;
         }
     }
+    if (S.hiz_img || S.hiz_full) defer_hiz();
+    S.hiz_img = img;
+    S.hiz_alloc = alloc;
+    S.hiz_full = full;
+    for (uint32_t i = 0; i < lv; i++) S.hiz_mip[i] = mips[i];
     S.hiz_w = hw, S.hiz_h = hh, S.hiz_levels = lv;
     return 1;
 }
