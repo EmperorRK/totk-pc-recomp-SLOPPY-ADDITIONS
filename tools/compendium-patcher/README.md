@@ -25,8 +25,10 @@ A question about **Zelda Dungeon map pictures & full markers** follows:
 The patcher installs **ZGW Complete Map**, puts a shortcut on the desktop and in the Start menu, and starts it. Press
 Enter to close the patcher's window.
 
-**Live view:** in TotK Recomp, turn on **Link coordinates** (settings menu, General tab). In ZGW Complete Map, open
-**Map**, then **Live** on the left, and pick the TotK Recomp window. The map follows Link and switches layer with him.
+**Live view:** in TotK Recomp, turn on **Coordinates feed** (F1 → General) and open **Map** in ZGW Complete Map: the
+Live tab follows Link from TotK Recomp's Coordinates feed without a window capture and switches layer with him. It
+still falls back to reading the screen (**Link coordinates** overlay or minimap ring) when you pick the game window
+under **Live**.
 
 ## Optional: sharper Zelda Dungeon map + full markers, quests, outfits & compendium
 

@@ -27,6 +27,7 @@ Two controls the players asked for:
   `totk.exe` with a toast) and a live Color grade A/B bypass toggle (`color_bypass_key` / `color_bypass_pad`). All
   port hotkeys, fixed shortcut references and Switch button remapping now live on a dedicated **Keybinds** tab under
   *System* with cross-hotkey conflict warnings.
+- The Compendium Patcher's map edition follows Link from the Coordinates feed without capturing the game window.
 - **ZGW companion app map edition in two clicks:** the Compendium Patcher now turns your own
   `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into the map edition (live position, ZGW chest progress, Sky / Surface /
   Depths) and installs it with shortcuts. It ships only the edition's own code and edits; Zelda Dungeon's sharper map

@@ -222,7 +222,7 @@
   let liveRawText = "";
   let livePreviewUrl = "";
   let liveVideoSize = null;
-  let liveReadKind = ""; // "overlay" | "minimap" | ""
+  let liveReadKind = ""; // "feed" | "overlay" | "minimap" | ""
   let liveHint = "";
   let livePlayer = null; // { x, y, z, hud, layer, heading, ts }
   let liveTrail = []; // [{ x, z, layer }]
@@ -1788,11 +1788,13 @@
     const hudStr = livePlayer?.hud
       ? `${livePlayer.hud[0]}, ${livePlayer.hud[1]}, ${livePlayer.hud[2]}`
       : "Waiting for coordinates…";
-    const readLabel = liveReadKind === "overlay"
-      ? "Link overlay (top-left)"
-      : liveReadKind === "minimap"
-        ? "Minimap ring"
-        : "searching…";
+    const readLabel = liveReadKind === "feed"
+      ? "Recomp feed"
+      : liveReadKind === "overlay"
+        ? "Link overlay (top-left)"
+        : liveReadKind === "minimap"
+          ? "Minimap ring"
+          : "searching…";
 
     let html = `
       <div class="cm-prog-card">
@@ -1808,7 +1810,7 @@
           <div style="font-size:12px;color:#7dd3fc;font-variant-numeric:tabular-nums;margin-bottom:4px;">
             HUD Coords: <strong id="liveHudCoords">${escHtml(hudStr)}${livePlayer ? ` · ${layerLabel(livePlayer.layer)}` : ""}</strong>
           </div>
-          <div id="liveOcrRawWrap" style="font-size:10.5px;color:var(--muted);margin-bottom:6px;${liveRawText ? "" : "display:none;"}">OCR saw: <code id="liveOcrRaw">${escHtml(liveRawText)}</code></div>
+          <div id="liveOcrRawWrap" style="font-size:10.5px;color:var(--muted);margin-bottom:6px;${liveRawText ? "" : "display:none;"}">Read saw: <code id="liveOcrRaw">${escHtml(liveRawText)}</code></div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">
             ${livePlayer ? `<button class="cm-btn sm primary" data-action="jump-live">Center on Player</button>` : ""}
             ${liveTrail.length ? `<button class="cm-btn sm" data-action="live-clear-trail">Clear Trail (${liveTrail.length})</button>` : ""}
@@ -1816,8 +1818,9 @@
         ` : `
           <div style="font-size:11.5px;color:var(--muted);line-height:1.45;">
             Select your <strong>TotK Recomp</strong>, <strong>Ryujinx / Ryubing</strong>, or monitor window below. With the Recomp's
-            <strong>Link coordinates</strong> overlay on (F1 → General) the app reads that crisp top-left line; otherwise it reads the
-            curved minimap ring. Either way it moves the LIVE marker in real time (~3×/sec).
+            <strong>Coordinates feed</strong> on (F1 → General) the app reads Link's position straight from the port with nothing
+            drawn; otherwise it reads the crisp top-left <strong>Link coordinates</strong> overlay or the curved minimap ring.
+            Either way it moves the LIVE marker in real time (~5×/sec with the feed).
           </div>
         `}
         ${liveError ? `<div style="margin-top:6px;font-size:11px;color:var(--red);">${escHtml(liveError)}</div>` : ""}
@@ -1832,8 +1835,10 @@
           <button class="cm-btn sm ${userState.liveMode === "minimap" ? "primary" : ""}" data-action="live-mode" data-mode="minimap">Minimap ring</button>
         </div>
         <div style="font-size:10.5px;color:var(--muted);line-height:1.45;">
-          <strong>Auto</strong> prefers the Recomp's top-left <strong>Link coordinates</strong> overlay when it is visible and falls back to
-          the minimap ring. Turn it on in TotK Recomp: <strong>F1 → General → Link coordinates</strong>. Link overlay mode requires it.
+          <strong>Auto</strong> prefers the Recomp <strong>Coordinates feed</strong>, then the top-left <strong>Link coordinates</strong>
+          overlay, then the minimap ring. For a clean picture turn the feed on in TotK Recomp
+          (<strong>F1 → General → Coordinates feed</strong>) and leave <strong>Link coordinates</strong> off. The feed is used
+          whenever it is fresh, whichever mode is selected; Link overlay mode still requires that overlay.
         </div>
       </div>
 
@@ -2927,7 +2932,7 @@
       const readEl = document.getElementById("liveReadKind");
       const hintEl = document.getElementById("liveHint");
       if (readEl) {
-        readEl.textContent = liveReadKind === "overlay" ? "Link overlay (top-left)" : liveReadKind === "minimap" ? "Minimap ring" : "searching…";
+        readEl.textContent = liveReadKind === "feed" ? "Recomp feed" : liveReadKind === "overlay" ? "Link overlay (top-left)" : liveReadKind === "minimap" ? "Minimap ring" : "searching…";
       }
       if (hintEl) {
         hintEl.textContent = liveHint || "";

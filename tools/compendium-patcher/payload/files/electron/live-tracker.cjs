@@ -1,6 +1,9 @@
 "use strict";
 
 const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const readline = require("node:readline");
 
 // Persistent hidden PowerShell worker using Windows 10/11 built-in WinRT OCR.
@@ -69,6 +72,57 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 `;
 
 const RECOMMENDED_RE = /\b(totk|tears of the kingdom|zelda|ryujinx|ryubing|yuzu|suyu|eden|citron|torzu|sudachi)\b/i;
+
+// TotK Recomp's `coords_feed` setting (F1 -> General -> Coordinates feed) writes Link's live world position
+// to %LOCALAPPDATA%\TotK Recomp\live-position.json five times a second, atomically (write then rename), with
+// {"version":1,"t":<port monotonic ms>,"x":<game x>,"y":<game y>,"z":<game z>}. It draws nothing, so the
+// Link coordinates overlay can stay off for a clean picture. The same x/y/z and y-up convention as that
+// overlay: the map takes x and z straight, and elevation y picks the layer.
+const LIVE_FEED_VERSION = 1;
+const LIVE_FEED_MAX_AGE_MS = 2500;
+
+function liveFeedPath() {
+  const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+  return path.join(localAppData, "TotK Recomp", "live-position.json");
+}
+
+// The feed as the parsers' result shape, or null when the file is missing, stale (the port stopped writing it),
+// half-written (caught by the JSON read) or outside the game's world bounds. `now` is injectable for tests.
+function readLiveFeed(now = Date.now()) {
+  const file = liveFeedPath();
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile() || now - stat.mtimeMs > LIVE_FEED_MAX_AGE_MS) return null;
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!data || data.version !== LIVE_FEED_VERSION) return null;
+  const x = data.x;
+  const y = data.y;
+  const z = data.z;
+  const t = data.t;
+  if (![x, y, z, t].every((v) => typeof v === "number" && Number.isFinite(v))) return null;
+  // The world bounds the overlay parser enforces: x east/west, y elevation, z north/south.
+  if (Math.abs(x) > 5200 || Math.abs(z) > 4200 || y < -2600 || y > 3500) return null;
+  // A loading save reports the world origin: no real spot of the map sits there.
+  if (Math.abs(x) + Math.abs(z) < 1) return null;
+  return {
+    ok: true,
+    x,
+    y,
+    z,
+    hud: [Math.trunc(x), Math.trunc(-z), Math.trunc(y)],
+    raw: "live-position.json",
+    source: "feed",
+  };
+}
 
 function normalizeOcrLine(raw) {
   let s = String(raw || "")
@@ -349,6 +403,8 @@ function createLiveTracker() {
   }
 
   async function ocrCoords(pngBase64, hints) {
+    const feed = readLiveFeed();
+    if (feed) return feed;
     if (typeof pngBase64 !== "string" || pngBase64.length < 32 || pngBase64.length > 2 * 1024 * 1024) {
       return { ok: false, error: "invalid image" };
     }
@@ -389,9 +445,10 @@ function createLiveTracker() {
     selectSource,
     getSelectedSourceId,
     ocrCoords,
+    readFeed: () => readLiveFeed(),
     stopWorker,
     parseTotkCoords,
   };
 }
 
-module.exports = { createLiveTracker, parseTotkCoords, parseOverlayCoords };
+module.exports = { createLiveTracker, parseTotkCoords, parseOverlayCoords, readLiveFeed };
