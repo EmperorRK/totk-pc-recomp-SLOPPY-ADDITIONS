@@ -20,6 +20,13 @@ Two controls the players asked for:
 
 ## Unreleased
 
+- **Keybinds tab, Capture button, screenshot and color bypass hotkeys:** Switch Pro Controller's Capture button
+  (Xbox Series Share / DualSense mute, SDL `MISC1`) is now supported as `capture` and is the default free camera
+  toggle (`freecam_pad = capture`, unbound in the game so it never fires a Switch action). Added live screenshot
+  capture (`screenshot_pad = guide` / `screenshot_key = none`, saving tonemapped PNGs into `screenshots/` next to
+  `totk.exe` with a toast) and a live Color grade A/B bypass toggle (`color_bypass_key` / `color_bypass_pad`). All
+  port hotkeys, fixed shortcut references and Switch button remapping now live on a dedicated **Keybinds** tab under
+  *System* with cross-hotkey conflict warnings.
 - **ZGW companion app map edition in two clicks:** the Compendium Patcher now turns your own
   `Zelda-Gone-Wild-1.0.8-portable-x64.exe` into the map edition (live position, ZGW chest progress, Sky / Surface /
   Depths) and installs it with shortcuts. It ships only the edition's own code and edits; Zelda Dungeon's sharper map
