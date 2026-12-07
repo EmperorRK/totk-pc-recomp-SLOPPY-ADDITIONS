@@ -49,7 +49,8 @@ enum {
     PAD_COUNT
 };
 // Home / Guide is not bindable to a Switch button (Steam and the OS often intercept it), so it sits past PAD_COUNT and
-// is accepted only by gamepad combos (TOTK_FREECAM_PAD, TOTK_SCREENSHOT_PAD) and menu button labels (UI_PAD_GUIDE).
+// is accepted only by gamepad combos (TOTK_FREECAM_PAD, TOTK_SCREENSHOT_PAD, TOTK_COLOR_BYPASS_PAD) and menu button
+// labels (UI_PAD_GUIDE).
 enum { PAD_GUIDE = PAD_COUNT };
 
 // Gamepad layouts (TOTK_PAD_LAYOUT): which face button is Switch A. Nintendo: by position, east A, south B, west Y,

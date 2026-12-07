@@ -1,4 +1,4 @@
-// The remapping rows of the Controls tab (binds_page.h): edits a copy of the input tables (input_map.h), writes the TOTK_BIND_* lines that
+// The remapping rows of the Keybinds tab (binds_page.h): edits a copy of the input tables (input_map.h), writes the TOTK_BIND_* lines that
 // give the copy, and input_win.c applies them at its next poll; totk.ini follows a moment later (opt_save_soon). The
 // gamepad cells show and change the table of the button layout in use (TOTK_PAD_LAYOUT).
 #include <stdio.h>

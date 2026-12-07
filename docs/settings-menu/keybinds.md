@@ -4,6 +4,8 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 
 [← previous tab](controls.md) · [All tabs](../settings-menu.md) · [next tab →](sound.md)
 
+![Keybinds tab](../images/tabs/keybinds.png)
+
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | **Port hotkeys** | | | | |

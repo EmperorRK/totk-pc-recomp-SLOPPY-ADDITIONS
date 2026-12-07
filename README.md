@@ -111,8 +111,8 @@ baseline and CSV export, so you can measure the options on your own card.
 `F1` opens the menu over the game or the loading screen; the game keeps running behind it. The picture at the top of
 this page shows it on the Lighting tab. The window has three columns:
 
-1. **The tab rail** (left): **14 tabs** in four groups. *Graphics* (Screen, Lighting, Anti-aliasing, Color), *Camera*
-   (Camera, Free camera), *System* (Controls, Sound, General, Advanced) and *Extras* (Amiibo, Mods, Cheats,
+1. **The tab rail** (left): **15 tabs** in four groups. *Graphics* (Screen, Lighting, Anti-aliasing, Color), *Camera*
+   (Camera, Free camera), *System* (Controls, Keybinds, Sound, General, Advanced) and *Extras* (Amiibo, Mods, Cheats,
    Quality of life). `L`/`R` or `Q`/`E` change tab; a click works too.
 2. **The rows** (middle): the tab's settings under yellow section headers. The focused row has the gold frame. The
    arrows and the stick move between rows; left and right step the value, and holding them speeds up.
