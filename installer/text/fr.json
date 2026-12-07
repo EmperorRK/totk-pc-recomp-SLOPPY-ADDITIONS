@@ -239,6 +239,8 @@
  "step.merge_mods": "Merging .tkcl mods",
  "phase.merge_mods.inspect": "Inspecting mod archives",
  "phase.merge_mods.merge": "Merging mod files",
+ "phase.merge_mods.prepare": "Préparation des nouvelles archives de mods (une fois par archive)",
+ "phase.merge_mods.shared": "Fusion des fichiers modifiés par plusieurs mods",
  "phase.merge_mods.commit": "Finalizing merged mods",
  "merge.helper_missing": "The mod merger helper ({path}) is missing. Rebuild or reinstall TotK Setup to merge .tkcl mods.",
  "merge.inspect_failed": "Could not inspect the .tkcl mod archives: {detail}",

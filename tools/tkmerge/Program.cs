@@ -19,6 +19,8 @@ public static class Program
             Console.Error.WriteLine("Usage:");
             Console.Error.WriteLine("  totk_tkmerge inspect --romfs <install_or_romfs_dir> --mod <path> [--mod <path>...]");
             Console.Error.WriteLine("  totk_tkmerge merge --romfs <install_or_romfs_dir> --out <dir> --mod <name>=<path> [...] [--json-progress]");
+            Console.Error.WriteLine("        [--index <file>]  list every RomFS file written, with its size and hash (preparing one mod)");
+            Console.Error.WriteLine("        [--only <file>]   merge and write only the RomFS paths listed in <file> (the shared files)");
             Console.Error.WriteLine("  totk_tkmerge bench --work <dir>");
             return 1;
         }
@@ -214,12 +216,16 @@ public static class Program
     {
         string? romfsDir = null;
         string? outDir = null;
+        string? indexFile = null;
+        string? onlyFile = null;
         bool jsonProgress = false;
         var modSpecs = new List<(string Name, string Path)>();
 
         for (int i = 0; i < args.Length; i++) {
             if (args[i] == "--romfs" && i + 1 < args.Length) romfsDir = args[++i];
             else if (args[i] == "--out" && i + 1 < args.Length) outDir = args[++i];
+            else if (args[i] == "--index" && i + 1 < args.Length) indexFile = args[++i];
+            else if (args[i] == "--only" && i + 1 < args.Length) onlyFile = args[++i];
             else if (args[i] == "--json-progress") jsonProgress = true;
             else if (args[i] == "--mod" && i + 1 < args.Length) {
                 string raw = args[++i];
@@ -269,6 +275,22 @@ public static class Program
             }
             initSw.Stop();
 
+            // With --only, the merge rebuilds only the shared files: each changelog keeps the entries that write one of
+            // the listed paths (ChangelogOutputs), and the writer drops every other file the merge produces.
+            HashSet<string>? only = null;
+            if (onlyFile is not null) {
+                only = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var line in File.ReadAllLines(onlyFile)) {
+                    string p = line.Trim().Replace('\\', '/');
+                    if (p.Length > 0) only.Add(p.StartsWith("romfs/", StringComparison.OrdinalIgnoreCase) ? p : "romfs/" + p);
+                }
+                for (int i = 0; i < openPackages.Count; i++) {
+                    var (name, pkg, cls) = openPackages[i];
+                    openPackages[i] = (name, pkg, cls.Select(cl => OnlyFor(cl, only, rom)).ToList());
+                }
+                totalItems = openPackages.Sum(p => p.Changelogs.Sum(c => c.ChangelogFiles.Count + c.MalsFiles.Count));
+            }
+
             // TOTK_MODS_ORDER is highest-priority FIRST; TkMerger applies LAST-wins, so reverse!
             var orderedChangelogs = new List<TkChangelog>();
             for (int i = openPackages.Count - 1; i >= 0; i--) {
@@ -276,7 +298,7 @@ public static class Program
             }
 
             Directory.CreateDirectory(ProgressModWriter.ToLongPath(outDir));
-            var writer = new ProgressModWriter(outDir, jsonOut, jsonProgress, totalItems, totalBytes);
+            var writer = new ProgressModWriter(outDir, jsonOut, jsonProgress, totalItems, totalBytes, only);
             writer.EmitProgress("merge", 0, totalItems, 0, totalBytes, "");
 
             // Suppress noisy Console.WriteLine calls inside BfresLibrary/dependencies so stdout stays pure JSON/NDJSON.
@@ -305,7 +327,9 @@ public static class Program
             string topMod = openPackages[0].Name;
             var defaultPatch = TkPatch.CreateWithDefaults(rom.NsoBinaryId, shopParamLimit: 512);
 
-            foreach (var (name, _, cls) in openPackages) {
+            // The shared-files merge (--only) writes RomFS files only: each mod's code parts were extracted when it was
+            // prepared, and the setup copies them from there.
+            foreach (var (name, _, cls) in only is null ? openPackages : []) {
                 ct.ThrowIfCancellationRequested();
                 int subIdx = 1;
                 var seenSubHashes = new HashSet<ulong>();
@@ -375,6 +399,7 @@ public static class Program
                 }
             }
             exefsSw.Stop();
+            if (indexFile is not null) WriteIndex(indexFile, outDir, writer.WrittenRomfs);
             totalSw.Stop();
 
             using var proc = Process.GetCurrentProcess();
@@ -435,6 +460,61 @@ public static class Program
         }
         jsonOut.WriteLine(Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));
         jsonOut.Flush();
+    }
+
+    /// <summary>
+    /// The RomFS paths (relative to romfs/, forward slashes) a changelog entry writes in a merge: its own file, or, for
+    /// a file kept inside packs, each pack that holds it. These are the paths TkMerger.CopyToOutput and
+    /// TkPackFileCollector.Write give to the writer.
+    /// </summary>
+    internal static IEnumerable<string> ChangelogOutputs(TkChangelogEntry e, ITkRom rom)
+    {
+        if (e.ArchiveCanonicals.Count == 0) {
+            yield return rom.CanonicalToRelativePath(e.Canonical, e.Attributes).Replace('\\', '/');
+            yield break;
+        }
+        foreach (var archive in e.ArchiveCanonicals) {
+            yield return rom.CanonicalToRelativePath(archive, e.Attributes).Replace('\\', '/');
+        }
+    }
+
+    /// <summary>
+    /// A copy of cl holding only the entries that write one of the paths in only, and its Mals files (the writer drops
+    /// the Mals archive when it is not listed). Code parts (patches, cheats, plugins, ExeFS files) are left out. The
+    /// resource size override entry stays: TkMerger reads the mod's size table through it.
+    /// </summary>
+    private static TkChangelog OnlyFor(TkChangelog cl, HashSet<string> only, ITkRom rom)
+    {
+        var copy = new TkChangelog { BuilderVersion = cl.BuilderVersion, GameVersion = cl.GameVersion, Source = cl.Source };
+        foreach (var e in cl.ChangelogFiles) {
+            if (e.Canonical == TkSharp.Merging.ResourceSizeTable.TkResourceSizeOverride.CANONICAL
+                || ChangelogOutputs(e, rom).Any(p => only.Contains("romfs/" + p))) {
+                copy.ChangelogFiles.Add(e);
+            }
+        }
+        copy.MalsFiles.AddRange(cl.MalsFiles);
+        return copy;
+    }
+
+    /// <summary>
+    /// The prepare index: one line per RomFS file the merge wrote, "path\tsize\thash" (path relative to romfs/, forward
+    /// slashes; hash: XXH3-64 of the file, hex). The setup compares the indexes of the enabled mods: a path two mods
+    /// write with different contents is a shared file, merged again with --only.
+    /// </summary>
+    private static void WriteIndex(string indexFile, string outDir, IReadOnlyCollection<string> written)
+    {
+        var paths = written.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+        var lines = new string[paths.Length];
+        Parallel.For(0, paths.Length, i => {
+            string full = ProgressModWriter.Inside(outDir, paths[i]);
+            using var fs = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+            var hash = new XxHash3();
+            hash.Append(fs);
+            lines[i] = $"{paths[i]["romfs/".Length..]}\t{fs.Length}\t{hash.GetCurrentHashAsUInt64():x16}";
+        });
+        string tmp = indexFile + ".tmp";
+        File.WriteAllText(tmp, string.Join('\n', lines) + "\n", new UTF8Encoding(false));
+        File.Move(tmp, indexFile, overwrite: true);
     }
 
     private static List<TkChangelog> CollectDefaultChangelogs(TkMod mod)

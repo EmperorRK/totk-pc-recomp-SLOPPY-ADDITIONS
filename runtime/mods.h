@@ -25,7 +25,8 @@ typedef enum {
                              // unless it is used without its code (ModInfo.without_code) and has a usable rest
     MOD_EXEFS_OTHER,    // only ExeFS patches, all for another game version
     MOD_BAD_NAME,       // its folder name holds '|', the separator of the order keys
-    MOD_MERGE_LATER,    // .tkcl archive whose merged cache (build-cache/mods-merged) is missing or out of date
+    MOD_MERGE_LATER,    // .tkcl archive not prepared yet, or the merge of the enabled archives (build-cache/mods-merged)
+                        // is missing or for another mod list or order
 } ModProblem;
 
 typedef struct {
@@ -42,6 +43,8 @@ typedef struct {
     uint32_t unsupported;  // its ExeFS patch files the port cannot apply (the first one's reason in note)
     ModProblem problem;
     uint32_t replaced, added, overridden;   // romfs.c: files served (replacing / added), files a higher mod serves
+    uint32_t merged;                        // .tkcl archive: files it shares with another enabled archive, served
+                                            // merged from both (build-cache/mods-merged/romfs)
     uint32_t other_version;                 // files named for another game version: RomFS *.Product.<n>.* the RomFS
                                             // lacks (served under their own names; another version's size table is
                                             // not) and ExeFS patches for another build (not used)
@@ -116,9 +119,10 @@ void mods_rescan(void);
 int mods_exefs_pending(uint32_t *key);
 // Enabled .tkcl archives whose merged cache (build-cache/mods-merged) is missing or stale; mixes their key into *key.
 int mods_merge_pending(uint32_t *key);
-// Path to <exe_dir>/build-cache/mods-merged/romfs when valid for the current enabled .tkcl mods, else "".
+// Path to <exe_dir>/build-cache/mods-merged/romfs (the files two enabled .tkcl archives write differently, merged)
+// when the merge is valid for the current enabled archives, else "". Each archive's own files are in its ModInfo.romfs.
 const char *mods_merged_romfs(void);
-// Scan index of the topmost enabled MOD_ARCHIVE mod with MOD_OK (owner for merged romfs overlays), or -1.
+// Scan index of the topmost enabled MOD_ARCHIVE mod with MOD_OK (owner of the shared files' overlays), or -1.
 int mods_merged_owner_index(void);
 // From plugin_init.c plugins_start: the plugin patch set `set` stays off this run (why), its mod's row says so,
 // build-cache/plugins.stale marks its file for the rebuild at the next start, and the code conflicts are counted anew.

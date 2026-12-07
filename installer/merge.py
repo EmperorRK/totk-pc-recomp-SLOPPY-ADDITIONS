@@ -3,14 +3,25 @@
 Wraps tools/tkmerge (totk_tkmerge[.exe], MIT TKMM-Team/TkSharp) behind a clean Python API used by
 installer/steps.py (MergeMods step) and installer/gui.py (pre-merge preview screen + live EWMA ETA).
 
-All merged output stays inside <dest>/build-cache/mods-merged/ so user files in <dest>/mods/ are never mutated:
-    build-cache/mods-merged/
+Each archive is prepared once: merged alone onto the game into its own folder, which stays until the archive changes
+or leaves the mods folder. Switching archives on or off or reordering them then merges again only the files two
+enabled archives both write with different contents (the shared files); the game serves every other file from the
+folder of the archive that wrote it. All output stays inside <dest>/build-cache/, so user files in <dest>/mods/ are
+never changed:
+    build-cache/mods-prepared/<id>/  one archive alone (id: prepare_id)
+        prepare.stamp               written last; the folder counts only with it
+        index.tsv                   every RomFS file written: path, size, XXH3-64 (totk_tkmerge merge --index)
+        romfs/                      the archive merged alone onto the game
+        extracted/<mod_name>/       its filtered exefs/ (UltraCam/WiiXLaunch stripped) and cheats/
+    build-cache/mods-merged/        the enabled archives together
         merge.stamp                 key=value commit marker read by both installer and runtime/mods.c
-        romfs/                      unified semantically merged RomFS across enabled .tkcl mods
-        extracted/<mod_name>/       per-mod filtered exefs/ (UltraCam/WiiXLaunch stripped) and cheats/
+        romfs/                      the shared files only, merged from every enabled archive that writes them
+        extracted/<mod_name>/       the code parts of every archive present, enabled or not (copied from its prepared
+                                    folder), so switching an archive on or off needs no new lift
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -26,6 +37,13 @@ STAGING_DIR = 'mods-merged.staging'
 OLD_DIR = 'mods-merged.old'
 STAMP_NAME = 'merge.stamp'
 BENCH_NAME = 'merge-bench.json'
+PREPARED_DIR = 'mods-prepared'
+PREPARE_STAMP = 'prepare.stamp'
+INDEX_NAME = 'index.tsv'
+STAMP_FORMAT = '2'
+# The game's resource size table: every prepared archive writes one, and the game merges all the tables it is given
+# (runtime/romfs.c restbl_overlay), so it is never a shared file.
+RESTBL_PREFIX = 'System/Resource/ResourceSizeTable.'
 
 
 @dataclass(frozen=True)
@@ -132,6 +150,16 @@ def read_ini_mods(dest: Path) -> tuple[list[str], set[str], str]:
 
 def discover_tkcl_mods(dest: Path) -> list[TkclInput]:
     """Enabled .tkcl files directly in <dest>/mods/, sorted in TOTK_MODS_ORDER (topmost = highest priority)."""
+    return _scan_tkcl(dest, with_disabled=False)
+
+
+def discover_all_tkcl(dest: Path) -> list[TkclInput]:
+    """Every .tkcl file directly in <dest>/mods/, switched off ones too, in the same order: each one is prepared, so
+    switching it on later needs no merge of its own."""
+    return _scan_tkcl(dest, with_disabled=True)
+
+
+def _scan_tkcl(dest: Path, with_disabled: bool) -> list[TkclInput]:
     mods_dir = dest / 'mods'
     if not mods_dir.is_dir():
         return []
@@ -145,7 +173,7 @@ def discover_tkcl_mods(dest: Path) -> list[TkclInput]:
             continue
         if '|' in entry.name:   # runtime/mods.c marks it MOD_BAD_NAME and leaves it out of the merge key
             continue
-        if entry.name in disabled:
+        if entry.name in disabled and not with_disabled:
             continue
         try:
             st = entry.stat()
@@ -203,25 +231,108 @@ def read_stamp(dest: Path) -> dict[str, str] | None:
     return out
 
 
-def merge_is_current(dest: Path, inputs: list[TkclInput], helper_id: str = '') -> bool:
-    if not inputs:
-        return not merged_root(dest).exists()
+def game_key(dest: Path) -> str:
+    """The game RomFS a prepared archive was merged onto: size and write time of <dest>/romfs/romfs.bin (the setup
+    writes it once per extract). '' when it is missing."""
+    try:
+        st = (dest / 'romfs' / 'romfs.bin').stat()
+    except OSError:
+        return ''
+    return f'{st.st_size}:{st.st_mtime_ns}'
+
+
+def prepare_id(inp: TkclInput, helper_id: str) -> str:
+    """The folder name of an archive's prepared merge: changes with the archive file (name, size, write time) and the
+    helper build, and with nothing else, so the folder is reused across mod lists and orders. The game it was merged
+    onto is in its stamp (is_prepared): the keys that take this id are made before Extract runs (runner plan)."""
+    raw = f'{inp.name}\0{inp.size}\0{inp.mtime_ns}\0{helper_id}'.encode('utf-8')
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def prepared_root(dest: Path) -> Path:
+    return dest / 'build-cache' / PREPARED_DIR
+
+
+def prepared_dir(dest: Path, pid: str) -> Path:
+    return prepared_root(dest) / pid
+
+
+def is_prepared(dest: Path, pid: str) -> bool:
+    """True when the archive's prepared folder is complete (its stamp is written last) and was merged onto this game."""
+    try:
+        text = (prepared_dir(dest, pid) / PREPARE_STAMP).read_text(encoding='utf-8')
+    except OSError:
+        return False
+    return f'game={game_key(dest)}' in text.splitlines()
+
+
+def archives_key(inputs: list[TkclInput], helper_id: str) -> str:
+    """What build-cache/mods-merged/extracted holds: the prepared archives present, enabled or not, by name. The lift
+    reads those code parts, so its key takes this one; the mod list and order are left out, and switching an archive on
+    or off lifts nothing."""
+    parts = sorted(f'{m.name}\0{prepare_id(m, helper_id)}' for m in inputs)
+    return hashlib.sha256('\0\0'.join(parts).encode('utf-8')).hexdigest()[:16]
+
+
+def read_index(path: Path) -> dict[str, str]:
+    """A prepare index (index.tsv): RomFS path -> '<size>:<hash>'."""
+    out: dict[str, str] = {}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        parts = line.split('\t')
+        if len(parts) == 3:
+            out[parts[0]] = f'{parts[1]}:{parts[2]}'
+    return out
+
+
+def shared_files(indexes: list[dict[str, str]]) -> tuple[list[str], set[int]]:
+    """The shared files of the enabled archives (indexes in the mod order) and the archives that write them: a path
+    two archives write with different contents. Two archives that wrote the same bytes merged the same change (each
+    file is the game's file with that archive's changes), so either copy is the merge of both. The resource size table
+    is never shared (RESTBL_PREFIX)."""
+    seen: dict[str, list[tuple[int, str]]] = {}
+    for i, idx in enumerate(indexes):
+        for path, ident in idx.items():
+            if not path.startswith(RESTBL_PREFIX):
+                seen.setdefault(path, []).append((i, ident))
+    shared, involved = [], set()
+    for path, writers in seen.items():
+        if len({ident for _, ident in writers}) > 1:
+            shared.append(path)
+            involved.update(i for i, _ in writers)
+    return sorted(shared), involved
+
+
+def merge_is_current(dest: Path, inputs: list[TkclInput], helper_id: str = '',
+                     all_inputs: list[TkclInput] | None = None) -> bool:
+    """True when build-cache/mods-merged was made for these enabled archives in this order (mods_key), for the archives
+    present (archives_key), and each of them is still prepared."""
+    if all_inputs is None:
+        all_inputs = discover_all_tkcl(dest)
+    if not all_inputs:
+        return not merged_root(dest).exists() and not prepared_root(dest).exists()
     st = read_stamp(dest)
-    if not st:
+    if not st or st.get('format') != STAMP_FORMAT:
         return False
-    if st.get('mods_key') != mods_key(inputs):
+    if st.get('mods_key') != mods_key(inputs) or st.get('archives_key') != archives_key(all_inputs, helper_id):
         return False
-    if helper_id and st.get('tkmerge_id') and st.get('tkmerge_id') != helper_id:
+    if helper_id and st.get('tkmerge_id') != helper_id:
         return False
-    return (merged_root(dest) / 'romfs').is_dir()
+    return (merged_root(dest) / 'romfs').is_dir() and all(is_prepared(dest, prepare_id(m, helper_id)) for m in all_inputs)
+
+
+def unprepared(dest: Path, helper_exe: Path | None = None) -> list[TkclInput]:
+    """The archives present that have no prepared merge yet: the slow part of a merge (one full merge each)."""
+    helper_id = tkmerge_id(helper_exe)
+    return [m for m in discover_all_tkcl(dest) if not is_prepared(dest, prepare_id(m, helper_id))]
 
 
 def pending_merge(dest: Path, helper_exe: Path | None = None) -> bool:
-    """True when <dest>/mods/ has enabled .tkcl mods whose merged cache is missing or out of date."""
-    inputs = discover_tkcl_mods(dest)
-    if not inputs:
+    """True when the .tkcl archives of <dest>/mods/ need a merge: one is not prepared yet, or the enabled ones or their
+    order changed since build-cache/mods-merged was written."""
+    inputs, all_inputs = discover_tkcl_mods(dest), discover_all_tkcl(dest)
+    if not all_inputs:
         return False
-    return not merge_is_current(dest, inputs, tkmerge_id(helper_exe))
+    return not merge_is_current(dest, inputs, tkmerge_id(helper_exe), all_inputs)
 
 
 def _load_bench(dest: Path) -> dict | None:
@@ -273,8 +384,9 @@ def format_duration(seconds: float) -> str:
 
 
 def inspect_and_estimate(helper: Path, dest: Path) -> MergePreview | None:
-    """Run fast header-only `totk_tkmerge inspect` (<2s) and compute disk + time preview."""
-    inputs = discover_tkcl_mods(dest)
+    """Run fast header-only `totk_tkmerge inspect` (<2s) and compute disk + time preview for the archives that are not
+    prepared yet (unprepared): each needs one full merge, the shared-files merge after it takes seconds."""
+    inputs = unprepared(dest, helper)
     if not inputs or not helper or not helper.is_file():
         return None
 
@@ -430,20 +542,24 @@ def update_calibration(dest: Path, written_bytes: int, merge_s: float) -> None:
     })
 
 
-def write_stamp(staging: Path, inputs: list[TkclInput], helper_id: str, result: dict) -> None:
-    """Write merge.stamp LAST inside staging before atomic swap. Plain key=value lines for C + Python."""
+def write_stamp(staging: Path, inputs: list[TkclInput], helper_id: str, archives: str, prepared: dict[str, str],
+                shared: int, unresolved: list[str], filtered: list[dict]) -> None:
+    """Write merge.stamp LAST inside staging before the atomic swap. Plain key=value lines for C + Python.
+    prepared=<name><TAB><id> names the prepared folder of each enabled archive, in the mod order: the game serves each
+    archive's files from build-cache/mods-prepared/<id>/romfs and the shared files from romfs/ here (runtime/mods.c)."""
+    tab = '\t'
     lines = [
-        'format=1',
+        f'format={STAMP_FORMAT}',
         f'mods_key={mods_key(inputs)}',
+        f'archives_key={archives}',
         f'tkmerge_id={helper_id}',
-        f'game_version={result.get("game_version", 0)}',
-        f'nso_build_id={result.get("nso_build_id", "")}',
-        f'written_files={result.get("written_files", 0)}',
-        f'written_bytes={result.get("written_bytes", 0)}',
-        f'total_s={result.get("total_s", 0)}',
+        f'shared_files={shared}',
     ]
     for m in inputs:
-        lines.append(f'mod={m.name}\t{m.size}')
-    for fp in result.get('filtered_plugins') or []:
-        lines.append(f'filtered={fp.get("mod", "")}\t{fp.get("file", "")}\t{fp.get("kind", "")}')
+        lines.append(f'mod={m.name}{tab}{m.size}')
+        lines.append(f'prepared={m.name}{tab}{prepared[m.name]}')
+    for path in unresolved:
+        lines.append(f'unresolved={path}')
+    for fp in filtered:
+        lines.append(f'filtered={fp.get("mod", "")}{tab}{fp.get("file", "")}{tab}{fp.get("kind", "")}')
     (staging / STAMP_NAME).write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')

@@ -58,8 +58,13 @@ _Static_assert(sizeof(Entry) == 24, "index entry layout");
 
 typedef struct { uint32_t volume, pad; uint64_t file_id, size, write_time, create_time; } Identity;   // no padding
 // prio: which overlay serves a path two of them give (the higher); romfs-patches 0, the TOTK_ROMFS_MODS manifest 1, a
-// player mod 2 + its distance from the bottom of the order. mod: its index in mods_at + 1, 0 for any other overlay.
+// player mod MOD_PRIO. mod: its index in mods_at + 1, 0 for any other overlay.
 typedef struct { uint64_t index, size; char *path, *name; Identity id; int prio, mod; } Overlay;
+// A player mod's prio: even, higher up the order higher. The odd prio just above a .tkcl archive's is the files two
+// enabled archives write differently, merged (build-cache/mods-merged/romfs): they beat every archive's own copy and
+// lose to a folder mod placed above the top archive. Prio 1 (the manifest) is odd too but never a player mod's.
+#define MOD_PRIO(n, k) (2 + 2 * ((n) - (k)))
+#define SHARED_PRIO(prio) ((prio) > 1 && ((prio) & 1))
 
 static uint8_t *index_bytes;
 static size_t index_size;
@@ -480,7 +485,9 @@ static void overlay_contest(void) {
     for (size_t k = 0; k < noverlay; k++) {
         Overlay *o = &overlays[k], *w = kept ? &overlays[kept - 1] : NULL;
         if (w && w->index == o->index && (o->index != ADDED || !strcmp(w->name, o->name))) {
-            if (o->mod) {
+            if (o->mod && SHARED_PRIO(w->prio)) {
+                mods_at(o->mod - 1)->merged++;   // served merged with the other archives that write it: no conflict
+            } else if (o->mod) {
                 ModInfo *m = mods_at(o->mod - 1);
                 m->overridden++;
                 if (w->mod) mods_conflict(mods_at(w->mod - 1)->id, m->id, MOD_PART_FILES, 1);
@@ -491,7 +498,7 @@ static void overlay_contest(void) {
             free(o->name);
             continue;
         }
-        if (o->mod) {
+        if (o->mod && !SHARED_PRIO(o->prio)) {   // a shared file counts as merged on each archive that writes it
             if (o->index == ADDED) mods_at(o->mod - 1)->added++;
             else mods_at(o->mod - 1)->replaced++;
         }
@@ -507,14 +514,12 @@ static void mods_overlay_init(void) {
     int owner = mods_merged_owner_index();
     for (int k = 0; k < n; k++) {
         const ModInfo *m = mods_at(k);
-        if (m->kind & MOD_ARCHIVE) {
-            // All enabled .tkcl archives are merged into build-cache/mods-merged/romfs; walk it once under the topmost
-            // enabled archive so layout_overlay, overlay_clash and conflict stats keep a valid ModInfo owner.
-            if (k == owner && merged[0]) mod_walk(k, 2 + (n - k), merged, "");
-            continue;
-        }
-        // a mod with ExeFS patches waits for the rebuild that applies them: half of a mod is worse than none
-        if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK) mod_walk(k, 2 + (n - k), m->romfs, "");
+        // a mod with ExeFS patches waits for the rebuild that applies them: half of a mod is worse than none. An
+        // enabled .tkcl archive's RomFS root is its prepared folder (mods.c resolve_merged_archives).
+        if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK) mod_walk(k, MOD_PRIO(n, k), m->romfs, "");
+        // The files two enabled archives write differently, merged from all of them (build-cache/mods-merged/romfs),
+        // walked under the topmost archive so layout_overlay, overlay_clash and the counts keep a ModInfo owner.
+        if (k == owner && merged[0]) mod_walk(k, MOD_PRIO(n, k) + 1, merged, "");
     }
 }
 
@@ -522,8 +527,9 @@ static void mods_overlay_log(void) {
     for (int k = 0; k < mods_count(); k++) {
         const ModInfo *m = mods_at(k);
         if (!m->enabled || !(m->kind & MOD_ROMFS) || m->problem != MOD_OK) continue;
-        rt_log("mods: %s: %u files served (%u replaced, %u added), %u overridden, %u for another game version",
-               m->name, m->replaced + m->added, m->replaced, m->added, m->overridden, m->other_version);
+        rt_log("mods: %s: %u files served (%u replaced, %u added), %u merged with other archives, %u overridden, %u for "
+               "another game version", m->name, m->replaced + m->added, m->replaced, m->added, m->merged, m->overridden,
+               m->other_version);
     }
     mods_conflicts_log(MOD_PART_FILES);
 }

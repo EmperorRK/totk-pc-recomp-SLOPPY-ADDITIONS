@@ -1364,58 +1364,140 @@ class Extract(Step):
 
 
 class MergeMods(Step):
+    """The .tkcl archives of <dest>/mods (installer/merge.py has the folder layout). Each archive present, switched on or
+    off, is prepared once: merged alone onto the game into build-cache/mods-prepared/<id>, kept until the archive file
+    changes. Then the files two enabled archives write with different contents are merged again from every enabled
+    archive that writes them (totk_tkmerge merge --only), into build-cache/mods-merged/romfs; the game serves every
+    other file from the prepared folder of its archive. A new mod list or order therefore costs only that second merge,
+    seconds where a full merge takes most of a minute."""
     id = 'merge_mods'
 
     def key(self, ctx):
-        inputs = merge.discover_tkcl_mods(ctx.dest)
-        if not inputs:
+        all_inputs = merge.discover_all_tkcl(ctx.dest)
+        if not all_inputs:
             return 'none'
-        return fingerprint('merge-mods-1', ctx.keys['extract'], merge.tkmerge_id(ctx.layout.tkmerge),
-                           merge.mods_key(inputs))
+        helper_id = merge.tkmerge_id(ctx.layout.tkmerge)
+        return fingerprint('merge-mods-2', ctx.keys['extract'], helper_id,
+                           merge.mods_key(merge.discover_tkcl_mods(ctx.dest)),
+                           merge.archives_key(all_inputs, helper_id))
 
     def current(self, ctx, record):
-        inputs = merge.discover_tkcl_mods(ctx.dest)
-        return merge.merge_is_current(ctx.dest, inputs, merge.tkmerge_id(ctx.layout.tkmerge))
+        return merge.merge_is_current(ctx.dest, merge.discover_tkcl_mods(ctx.dest), merge.tkmerge_id(ctx.layout.tkmerge))
 
     def run(self, ctx):
         rep, dest = ctx.reporter, ctx.dest
+        all_inputs = merge.discover_all_tkcl(dest)
         inputs = merge.discover_tkcl_mods(dest)
         target = merge.merged_root(dest)
-        if not inputs:
-            if target.exists():
-                retrying(lambda: remove(target), rep, f'remove {target}')
+        if not all_inputs:
+            for gone in (target, merge.prepared_root(dest)):
+                if gone.exists():
+                    retrying(lambda: remove(gone), rep, f'remove {gone}')
             return {'merged': 0}
 
         helper = ctx.layout.tkmerge
         if not helper or not helper.is_file():
             raise InstallError('merge.helper_missing', path=str(helper or 'totk_tkmerge'))
+        helper_id, game = merge.tkmerge_id(helper), merge.game_key(dest)
+        ids = {m.name: merge.prepare_id(m, helper_id) for m in all_inputs}
 
-        rep.progress('merge_mods', 'inspect', force=True)
-        try:
-            preview = merge.inspect_and_estimate(helper, dest)
-        except Exception as e:
-            raise InstallError('merge.inspect_failed', detail=str(e)) from None
+        # 1. prepare the archives that have no prepared folder yet: one full merge of each, alone
+        todo = [m for m in all_inputs if not merge.is_prepared(dest, ids[m.name])]
+        filtered: list[dict] = []
+        if todo:
+            rep.progress('merge_mods', 'inspect', force=True)
+            try:
+                preview = merge.inspect_and_estimate(helper, dest)
+            except Exception as e:
+                raise InstallError('merge.inspect_failed', detail=str(e)) from None
+            if preview and not preview.space_ok:
+                raise InstallError('check.disk_space', path=str(dest),
+                                   need_gb=f'{preview.need_bytes / 1e9:.1f}',
+                                   free_gb=f'{preview.free_bytes / 1e9:.1f}')
+            est_mid = ((preview.est_merge_low_s + preview.est_merge_high_s) / 2.0) if preview else None
+            for m in todo:
+                folder = merge.prepared_dir(dest, ids[m.name])
+                staging = folder.with_name(folder.name + '.staging')
+                if staging.exists():
+                    retrying(lambda: remove(staging), rep, f'remove {staging}')
+                if folder.exists():
+                    retrying(lambda: remove(folder), rep, f'remove {folder}')
+                cmd = [str(helper), 'merge', '--romfs', str(dest), '--out', str(staging), '--json-progress',
+                       '--mod', f'{m.name}={m.path}', '--index', str(staging / merge.INDEX_NAME)]
+                result = self.helper_run(ctx, cmd, staging, 'prepare', est_mid if len(todo) == 1 else None)
+                filtered += result.get('filtered_plugins') or []
+                (staging / merge.PREPARE_STAMP).write_text(
+                    f'archive={m.name}\nsize={m.size}\ntkmerge_id={helper_id}\ngame={game}\n', encoding='utf-8',
+                    newline='\n')
+                retrying(lambda: os.replace(staging, folder), rep, f'commit {folder}')
+                merge.update_calibration(dest, int(result.get('written_bytes') or 0), float(result.get('merge_s') or 0.0))
 
-        if preview and not preview.space_ok:
-            raise InstallError('check.disk_space', path=str(dest),
-                               need_gb=f'{preview.need_bytes / 1e9:.1f}',
-                               free_gb=f'{preview.free_bytes / 1e9:.1f}')
-
-        est_mid = ((preview.est_merge_low_s + preview.est_merge_high_s) / 2.0) if preview else None
+        # 2. the shared files of the enabled archives, merged again from every enabled archive that writes them
         cache_dir = dest / 'build-cache'
-        cache_dir.mkdir(parents=True, exist_ok=True)
         staging = cache_dir / merge.STAGING_DIR
         old = cache_dir / merge.OLD_DIR
-        if staging.exists():
-            retrying(lambda: remove(staging), rep, f'remove {staging}')
+        for gone in (staging, old):
+            if gone.exists():
+                retrying(lambda: remove(gone), rep, f'remove {gone}')
+        (staging / 'romfs').mkdir(parents=True)
+        indexes = [merge.read_index(merge.prepared_dir(dest, ids[m.name]) / merge.INDEX_NAME) for m in inputs]
+        shared, involved = merge.shared_files(indexes)
+        unresolved: list[str] = []
+        if shared:
+            only = staging / 'only.txt'
+            only.write_text('\n'.join(shared) + '\n', encoding='utf-8', newline='\n')
+            cmd = [str(helper), 'merge', '--romfs', str(dest), '--out', str(staging), '--json-progress', '--only', str(only)]
+            for i, m in enumerate(inputs):
+                if i in involved:
+                    cmd += ['--mod', f'{m.name}={m.path}']
+            self.helper_run(ctx, cmd, staging, 'shared', None)
+            only.unlink()
+            # A shared file the merge did not write stays served by the higher archive's prepared copy, as before this
+            # merge existed; the stamp lists it and the setup log names it.
+            unresolved = [p for p in shared if not (staging / 'romfs' / p).is_file()]
+            for p in unresolved:
+                rep.log(f'merge_mods: shared file not merged, the higher mod serves it: {p}')
+
+        # 3. the code parts of every archive present, so the lift has them whether the archive is on or off
+        for m in all_inputs:
+            src = merge.prepared_dir(dest, ids[m.name]) / 'extracted' / m.name
+            if src.is_dir():
+                shutil.copytree(src, staging / 'extracted' / m.name)
+
+        rep.progress('merge_mods', 'commit', force=True)
+        merge.write_stamp(staging, inputs, helper_id, merge.archives_key(all_inputs, helper_id), ids, len(shared),
+                          unresolved, filtered)
+        if target.exists():
+            retrying(lambda: os.replace(target, old), rep, f'rotate {target}')
+        try:
+            retrying(lambda: os.replace(staging, target), rep, f'commit {target}')
+        except OSError:
+            if old.exists() and not target.exists():
+                try:
+                    os.replace(old, target)
+                except OSError:
+                    pass
+            raise
         if old.exists():
-            retrying(lambda: remove(old), rep, f'remove {old}')
+            retrying(lambda: remove(old), rep, f'cleanup {old}')
 
-        cmd = [str(helper), 'merge', '--romfs', str(dest), '--out', str(staging), '--json-progress']
-        for m in inputs:
-            cmd += ['--mod', f'{m.name}={m.path}']
+        # prepared folders of archives that left the mods folder or changed
+        keep = set(ids.values())
+        for d in (merge.prepared_root(dest).iterdir() if merge.prepared_root(dest).is_dir() else ()):
+            if d.is_dir() and d.name not in keep:
+                retrying(lambda: remove(d), rep, f'remove {d}')
+        return {
+            'mods_key': merge.mods_key(inputs),
+            'mods': [m.name for m in inputs],
+            'prepared': [m.name for m in todo],
+            'shared': len(shared),
+            'unresolved': len(unresolved),
+        }
+
+    def helper_run(self, ctx, cmd, staging, phase, est_s):
+        """Run one totk_tkmerge merge, reporting its progress under phase; its 'done' event, or InstallError."""
+        rep = ctx.reporter
         rep.log(f'merge_mods: running {" ".join(cmd)}')
-
         kw = ({'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {'start_new_session': True})
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8',
                                 errors='replace', **kw)
@@ -1443,9 +1525,9 @@ class MergeMods(Step):
                     continue
                 et = ev.get('type')
                 if et == 'progress':
-                    rep.progress('merge_mods', ev.get('phase') or 'merge',
+                    rep.progress('merge_mods', phase,
                                  done=ev.get('done_items'), total=ev.get('total_items'), unit='files',
-                                 bytes_done=ev.get('done_bytes'), bytes_total=ev.get('total_bytes'), est_s=est_mid)
+                                 bytes_done=ev.get('done_bytes'), bytes_total=ev.get('total_bytes'), est_s=est_s)
                 elif et == 'warning' and ev.get('code') == 'plugin_filtered':
                     rep.warning('warn.merge_plugin_filtered', mod=ev.get('mod', ''), file=ev.get('file', ''),
                                 kind=ev.get('reason', ''))
@@ -1464,33 +1546,7 @@ class MergeMods(Step):
                 shutil.rmtree(staging, ignore_errors=True)
             detail = '\n'.join(stderr_lines[-8:]) or f'exit code {code}'
             raise InstallError('merge.failed', code=code, detail=detail)
-
-        rep.progress('merge_mods', 'commit', force=True)
-        helper_id = merge.tkmerge_id(helper)
-        merge.write_stamp(staging, inputs, helper_id, result_payload)
-
-        if target.exists():
-            retrying(lambda: os.replace(target, old), rep, f'rotate {target}')
-        try:
-            retrying(lambda: os.replace(staging, target), rep, f'commit {target}')
-        except OSError:
-            if old.exists() and not target.exists():
-                try:
-                    os.replace(old, target)
-                except OSError:
-                    pass
-            raise
-        if old.exists():
-            retrying(lambda: remove(old), rep, f'cleanup {old}')
-
-        merge.update_calibration(dest, int(result_payload.get('written_bytes') or 0),
-                                 float(result_payload.get('merge_s') or 0.0))
-        return {
-            'mods_key': merge.mods_key(inputs),
-            'mods': [m.name for m in inputs],
-            'files': int(result_payload.get('written_files') or 0),
-            'bytes': int(result_payload.get('written_bytes') or 0),
-        }
+        return result_payload
 
 
 # ---- 4. lift
@@ -1624,13 +1680,16 @@ class Lift(Step):
         # stage: a plugin stage that failed (warn.plugins_skipped, the game built without the plugins) runs again once a
         # release changes it. Only the plugin ABI digest, not the whole runtime: a menu or graphics change rebuilds the
         # exe but does not change what an init does, so the lift (and its two passes) stays.
-        # The merged .tkcl archives' patches, cheats and plugins (build-cache/mods-merged/extracted) go in through
-        # MergeMods' key, not as files: the keys are computed before any step runs (runner plan), so a merge that runs
-        # now has not yet written the files, and listing them would change this key at the next start and lift again.
-        # MergeMods' key (the extract, the helper and every archive's name and size) decides what it writes.
+        # The .tkcl archives' patches, cheats and plugins (build-cache/mods-merged/extracted) go in through
+        # merge.archives_key, not as files: the keys are computed before any step runs (runner plan), so a merge that
+        # runs now has not yet written the files, and listing them would change this key at the next start and lift
+        # again. extracted holds the code parts of every archive present, switched on or off, each from its prepared
+        # merge, so archives_key (the archives present and their prepared folders) decides what it holds, and a new mod
+        # list or order lifts nothing.
         mods = ctx.dest / 'mods'
         files = cheat_files(ctx, False) + exefs_files(ctx, False) + plugin_files(ctx, False)
-        merge_key = ctx.keys.get('merge_mods', 'none')
+        archives = merge.discover_all_tkcl(ctx.dest)
+        merge_key = merge.archives_key(archives, merge.tkmerge_id(ctx.layout.tkmerge)) if archives else 'none'
         has_merged_code = merge_key != 'none'
         extra = ([ctx.layout.tools / 'exefs_plugins.py', Path(__file__), abi_key(ctx, 'plugin')]
                  if plugin_files(ctx, False) or has_merged_code else [])
