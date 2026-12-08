@@ -6,6 +6,10 @@
 The changelog is written first and the release notes come from it, so the two cannot say different things. The section
 is the text under "## <version> — <date>" up to the next "## " heading; the output adds a title line and a link to the
 whole changelog. Exits 1 when CHANGELOG.md has no section for that version.
+
+A hotfix's own section is often a single fix, so a release page alone would hide what its line added. When CHANGELOG.md
+has a "## Highlights of the <line> line" section and the version is a later release of that line (1.3.5.4 for the
+1.3.5 line), the notes repeat those highlights after the release's own changes.
 """
 import re
 import sys
@@ -20,15 +24,32 @@ def section(text, version):
     return m.group(1).strip() if m else None
 
 
+def highlights(text, version):
+    """Return (line, body) of the "Highlights of the <line> line" section that covers a later release of that line."""
+    m = re.search(r'^## Highlights of the (\S+) line[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    if not m or not version.startswith(m.group(1) + '.'):
+        return None
+    # The section's first paragraph explains the section to changelog readers; the release page needs only the list.
+    body = m.group(2).strip()
+    paragraphs = body.split('\n\n', 1)
+    return m.group(1), (paragraphs[1] if len(paragraphs) > 1 and not paragraphs[0].startswith('- ') else body)
+
+
 def main(argv):
     if len(argv) != 1:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     version = argv[0].lstrip('v')
-    body = section((ROOT / 'CHANGELOG.md').read_text(encoding='utf-8'), version)
+    # The changelog has non-ASCII text (dashes, arrows); a Windows console or a redirect would otherwise use cp1252.
+    sys.stdout.reconfigure(encoding='utf-8')
+    text = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
+    body = section(text, version)
     if body is None:
         print(f'release_notes: CHANGELOG.md has no "## {version}" section', file=sys.stderr)
         return 1
+    line = highlights(text, version)
+    if line:
+        body += f'\n\n## Everything new in the {line[0]} line\n\n{line[1]}'
     # The footer says which of the two downloads to take; README.md "Updating" has the same steps in full.
     print(f'# SLOPPY ADDITIONS {version}\n\n{body}\n\n'
           f'## Which download?\n\n'
