@@ -4,7 +4,7 @@
     python tools/compendium-patcher/make_payload.py --stock-asar ... --edition-asar ... --edition-dir DIR --copy-own
     python tools/compendium-patcher/make_payload.py --stock-asar ... --edition-asar ... --edition-dir DIR --check
 
-The stock app.asar comes from the player's own Zelda-Gone-Wild-1.0.8-portable-x64.exe (7-Zip: $PLUGINSDIR\\app-64.7z,
+The stock app.asar comes from the player's own ZGW 1.0.8 portable exe (7-Zip: $PLUGINSDIR\\app-64.7z,
 then resources\\app.asar); the edition app.asar is the map edition's build. The payload holds only:
 
 - payload/base.json: for each stock file the edition changes, the edits as (start, end, new text) on the stock text,

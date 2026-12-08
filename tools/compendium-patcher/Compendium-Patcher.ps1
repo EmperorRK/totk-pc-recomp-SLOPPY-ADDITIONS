@@ -4,7 +4,7 @@
   Compendium Patcher for ZGW - turn your own ZGW 1.0.8 portable exe into the companion app's map edition.
 
 .DESCRIPTION
-  Double-click Compendium-Patcher.cmd and pick Zelda-Gone-Wild-1.0.8-portable-x64.exe: the patcher unpacks that
+  Double-click Compendium-Patcher.cmd and pick the ZGW 1.0.8 portable exe: the patcher unpacks that
   exe, applies the map edition's edits (payload\base.json) and own files (payload\files) to the app inside it,
   rebuilds the app archive, updates the archive hash the exe checks at start, installs the result and adds
   "ZGW Complete Map" shortcuts to the desktop and the Start menu.
@@ -23,7 +23,7 @@
   Run with no arguments it asks in file pickers and keeps its window open at the end, so a message stays readable.
 
 .PARAMETER OldExe
-  The ZGW 1.0.8 portable exe, Zelda-Gone-Wild-1.0.8-portable-x64.exe, unchanged.
+  The ZGW 1.0.8 portable exe as ZGW publishes it, unchanged.
 
 .PARAMETER MapPictures
   The zip of https://github.com/zeldadungeon/maps you downloaded (maps-develop.zip). Its Tears of the Kingdom map
@@ -57,10 +57,10 @@
   Keep the unpacked files in %TEMP%\zgw-compendium-patcher for inspection.
 
 .EXAMPLE
-  .\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\Zelda-Gone-Wild-1.0.8-portable-x64.exe"
+  .\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\ZGW-1.0.8-portable-x64.exe"
 
 .EXAMPLE
-  .\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\Zelda-Gone-Wild-1.0.8-portable-x64.exe" `
+  .\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\ZGW-1.0.8-portable-x64.exe" `
     -MapPictures "$env:USERPROFILE\Downloads\maps-develop.zip" -GameDir "D:\Games\TotK"
 #>
 [CmdletBinding()]
@@ -81,7 +81,8 @@ $ErrorActionPreference = 'Stop'
 $ScriptRoot = $PSScriptRoot
 $Interactive = -not $OldExe
 $ProductName = 'ZGW Complete Map'
-$StockExeName = 'Zelda Gone Wild.exe'
+# The app's own exe inside the portable exe, found after unpacking: the one exe beside resources\app.asar.
+$StockExeName = $null
 # The file that marks an install folder as this patcher's, so a reinstall may replace it.
 $InstallMarker = 'zgw-complete-map.install'
 
@@ -104,12 +105,14 @@ trap {
 function Select-StockExe {
     Add-Type -AssemblyName System.Windows.Forms
     $dialog = New-Object System.Windows.Forms.OpenFileDialog
-    $dialog.Title = 'Pick your Zelda-Gone-Wild-1.0.8-portable-x64.exe'
+    $dialog.Title = 'Pick your ZGW 1.0.8 portable exe'
     $dialog.Filter = 'ZGW portable exe (*.exe)|*.exe'
     $downloads = Join-Path $env:USERPROFILE 'Downloads'
     if (Test-Path -LiteralPath $downloads) { $dialog.InitialDirectory = $downloads }
-    $guess = Join-Path $downloads 'Zelda-Gone-Wild-1.0.8-portable-x64.exe'
-    if (Test-Path -LiteralPath $guess) { $dialog.FileName = 'Zelda-Gone-Wild-1.0.8-portable-x64.exe' }
+    # ZGW names its download <name>-<version>-portable-x64.exe: preselect the newest 1.0.8 one in Downloads.
+    $guess = Get-ChildItem -LiteralPath $downloads -Filter '*-1.0.8-portable-x64.exe' -File -ErrorAction SilentlyContinue |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($guess) { $dialog.FileName = $guess.Name }
     if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { throw 'No exe picked, so nothing was changed.' }
     return $dialog.FileName
 }
@@ -407,7 +410,7 @@ Write-Host 'ZGW Compendium Patcher' -ForegroundColor Cyan
 Write-Host 'Turns your own ZGW 1.0.8 portable exe into the map edition of the companion app.'
 Write-Host ''
 if ($Interactive) {
-    Write-Host 'Pick Zelda-Gone-Wild-1.0.8-portable-x64.exe in the window that opens.'
+    Write-Host 'Pick the ZGW 1.0.8 portable exe in the window that opens.'
     $OldExe = Select-StockExe
 }
 if (-not (Test-Path -LiteralPath $OldExe -PathType Leaf)) { throw "File not found: $OldExe" }
@@ -445,7 +448,10 @@ try {
     if (-not $appArchive) { throw 'The exe holds no app-64.7z: it is not the ZGW portable exe.' }
     $appDir = Join-Path $runDir 'app'
     Invoke-SevenZip -SevenZip $sevenZip -Archive $appArchive.FullName -OutDir $appDir
-    $exePath = Join-Path $appDir $StockExeName
+    $appExes = @(Get-ChildItem -LiteralPath $appDir -Filter '*.exe' -File -ErrorAction SilentlyContinue)
+    if ($appExes.Count -ne 1) { throw 'The exe does not hold exactly one app exe: it is not the ZGW portable exe.' }
+    $StockExeName = $appExes[0].Name
+    $exePath = $appExes[0].FullName
     $asarPath = Join-Path $appDir 'resources\app.asar'
     if (-not (Test-Path -LiteralPath $exePath) -or -not (Test-Path -LiteralPath $asarPath)) {
         throw "The exe does not hold '$StockExeName' and resources\app.asar: it is not the ZGW portable exe."
@@ -454,7 +460,7 @@ try {
     # --- 3. Check it is the stock 1.0.8 app ---------------------------------------------------------------------
     $stock = Read-AsarIndex -Path $asarPath
     if ($stock.HeaderSha256 -ne $base['stockHeaderSha256']) {
-        throw "This is not the original ZGW $($base['stockVersion']) portable exe (its app differs). Download Zelda-Gone-Wild-$($base['stockVersion'])-portable-x64.exe again and pick that one."
+        throw "This is not the original ZGW $($base['stockVersion']) portable exe (its app differs). Download the ZGW $($base['stockVersion']) portable exe again and pick that one."
     }
 
     # --- 4. Apply the map edition -------------------------------------------------------------------------------

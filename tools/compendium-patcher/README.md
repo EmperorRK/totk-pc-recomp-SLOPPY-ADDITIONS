@@ -1,6 +1,6 @@
 # Compendium Patcher for ZGW
 
-Turns **your own copy** of the ZGW companion app (`Zelda-Gone-Wild-1.0.8-portable-x64.exe`) into its **map edition**:
+Turns **your own copy** of the ZGW companion app (its 1.0.8 portable exe) into its **map edition**:
 a map page that follows Link live while you play TotK Recomp, tracks your progress from your TotK save, and switches
 between Sky, Surface and Depths.
 
@@ -11,10 +11,10 @@ converter is next door in [`../zgw`](../zgw/README.md).
 ## Quick start: two clicks
 
 You need **Windows 10 or 11**, **[7-Zip](https://www.7-zip.org/)** (if it is missing, the patcher opens its page) and
-**`Zelda-Gone-Wild-1.0.8-portable-x64.exe`**, the ZGW companion app as ZGW publishes it, unchanged.
+**the ZGW 1.0.8 portable exe**, the ZGW companion app as ZGW publishes it, unchanged.
 
 1. Unzip `ZGW-Compendium-Patcher.zip` anywhere and double-click **`Compendium-Patcher.cmd`**.
-2. Pick **`Zelda-Gone-Wild-1.0.8-portable-x64.exe`** in the window that opens (it looks in Downloads first).
+2. Pick **the ZGW 1.0.8 portable exe** in the window that opens (it looks in Downloads first).
 
 A question about **Zelda Dungeon map pictures & full markers** follows:
 - **Answer No** for the fast 2-click base install (~3 seconds): ZGW's own map pictures, the 159 ZGW chests, save
@@ -57,7 +57,7 @@ patcher again.
 
 | Part | Where it comes from | Shipped here? |
 |---|---|---|
-| The ZGW companion app: its code, gallery, wiki, ZGW chest list and stock map pictures | **your** `Zelda-Gone-Wild-1.0.8-portable-x64.exe` | **No** |
+| The ZGW companion app: its code, gallery, wiki, ZGW chest list and stock map pictures | **your** ZGW 1.0.8 portable exe | **No** |
 | The map edition's changes to 13 of the app's files | [`payload/base.json`](payload/base.json): only the changed text, with the SHA256 of each original file and of the result | Yes |
 | The map edition's own code: the map page, live tracker and 3 geometric SVG icons | [`payload/files/`](payload/files) | Yes |
 | [Leaflet](https://leafletjs.com) 1.9.4, the map library | `payload/files/dist/map-app/vendor/` | Yes (BSD-2-Clause, [licence](payload/LICENSE-Leaflet.txt)) |
@@ -97,7 +97,7 @@ Your original exe, your TotK Recomp install, and your saves are only read, never
 
 | Message | What to do |
 |---|---|
-| *This is not the original ZGW 1.0.8 portable exe* | Download `Zelda-Gone-Wild-1.0.8-portable-x64.exe` again from ZGW and pick that file. Other versions (1.0.7 included) are not supported yet. |
+| *This is not the original ZGW 1.0.8 portable exe* | Download the ZGW 1.0.8 portable exe again from ZGW and pick that file. Other versions (1.0.7 included) are not supported yet. |
 | *7-Zip is needed to unpack the exe* | Install 7-Zip from the page that opened, then run the patcher again. |
 | *The zip holds no public\totk\tiles* | Pick the zip from [github.com/zeldadungeon/maps](https://github.com/zeldadungeon/maps) (Code, Download ZIP), not another one. |
 | *... has no romfs\romfs.bin and romfs\index.json* | Pick `totk.exe` inside your installed TotK Recomp game folder (not the setup zip folder). |
@@ -111,7 +111,7 @@ Every message stays on screen until you press Enter. With `-KeepWork` the unpack
 ## Command line
 
 ```powershell
-.\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\Zelda-Gone-Wild-1.0.8-portable-x64.exe" `
+.\Compendium-Patcher.ps1 -OldExe "$env:USERPROFILE\Downloads\ZGW-1.0.8-portable-x64.exe" `
   [-MapPictures "$env:USERPROFILE\Downloads\maps-develop.zip"] [-NoMapPictures] `
   [-GameDir "D:\Games\TotK"] [-NoMarkers] [-Lang USen] `
   [-InstallDir DIR] [-NoShortcuts] [-NoStart] [-KeepWork]
