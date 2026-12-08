@@ -7,9 +7,9 @@ The changelog is written first and the release notes come from it, so the two ca
 is the text under "## <version> — <date>" up to the next "## " heading; the output adds a title line and a link to the
 whole changelog. Exits 1 when CHANGELOG.md has no section for that version.
 
-A hotfix's own section is often a single fix, so a release page alone would hide what its line added. When CHANGELOG.md
-has a "## Highlights of the <line> line" section and the version is a later release of that line (1.3.5.4 for the
-1.3.5 line), the notes repeat those highlights after the release's own changes.
+A release's own section is often a single fix, so a release page alone would hide what the port can do. When
+CHANGELOG.md has a "## Features in <base> and later" section and the version is <base> or newer, the notes repeat that
+feature list after the release's own changes.
 """
 import re
 import sys
@@ -24,10 +24,14 @@ def section(text, version):
     return m.group(1).strip() if m else None
 
 
+def version_key(version):
+    return tuple(int(part) for part in version.split('.'))
+
+
 def highlights(text, version):
-    """Return (line, body) of the "Highlights of the <line> line" section that covers a later release of that line."""
-    m = re.search(r'^## Highlights of the (\S+) line[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
-    if not m or not version.startswith(m.group(1) + '.'):
+    """Return (base, body) of the "Features in <base> and later" section when the version is base or newer."""
+    m = re.search(r'^## Features in (\S+) and later[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    if not m or version_key(version) < version_key(m.group(1)):
         return None
     # The section's first paragraph explains the section to changelog readers; the release page needs only the list.
     body = m.group(2).strip()
@@ -49,7 +53,7 @@ def main(argv):
         return 1
     line = highlights(text, version)
     if line:
-        body += f'\n\n## Everything new in the {line[0]} line\n\n{line[1]}'
+        body += f'\n\n## Everything this release includes\n\n{line[1]}'
     # The footer says which of the two downloads to take; README.md "Updating" has the same steps in full.
     print(f'# SLOPPY ADDITIONS {version}\n\n{body}\n\n'
           f'## Which download?\n\n'

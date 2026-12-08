@@ -17,7 +17,7 @@ camera, a profiler and quality-of-life fixes on top.
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
 **[Download the latest release][latest-release]** ·
-[What's new](#whats-new-in-the-135-line) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
+[What's in 1.3.5.5](#whats-in-1355) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
 [Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
 [Report a problem](#reporting-a-problem)
@@ -25,25 +25,30 @@ camera, a profiler and quality-of-life fixes on top.
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
 
-## What's new in the 1.3.5 line
+## What's in 1.3.5.5
 
-<!-- Keep in step with "Highlights of the 1.3.5 line" in CHANGELOG.md, which the release notes repeat. -->
+<!-- Every feature the current release includes, as of 1.3.5.5. Keep in step with "Features in 1.3.5.5 and later" in
+     CHANGELOG.md, which the release notes repeat. A later release adds or changes bullets here. -->
 
-- **Update from inside the game** (1.3.5.4): *F1 › General › Updates* checks, downloads and installs a new release
-  and starts the game again; *Automatic updates* does it at every start (off by default). [How](#updating)
-- **Mods merged by the setup** (1.3.5): drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it
-  itself, with no TKMM run. [How](docs/mods.md#tkmm-archives-tkcl)
-- **Keybinds tab** (1.3.5): every hotkey and the Switch button remapping in one place, with conflict warnings, plus a
-  **screenshot key**, a **colour grade bypass key** and the controller's **Capture** button. [Controls](docs/controls.md)
-- **Frame rate slider** (1.3.5): any limit from 30 to 240 fps, or the monitor's rate.
-- **Fast small updates** (1.3.5.1): a small `-update-windows.zip`, and a code-only release relinks `totk.exe` in
-  seconds instead of rebuilding.
-- **ZGW companion map in two clicks** (1.3.5): the [Compendium Patcher](tools/compendium-patcher/README.md) turns your
-  own ZGW app into a map edition that follows Link live.
-- **Latest hotfix, 1.3.5.5:** ZGW's code runs on game 1.2.1 again. Every fix is in the [changelog](CHANGELOG.md).
+- **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
+  reflections and GI, SMAA / SSAA / MSAA, DLSS models M and L, a cel shading toggle, and memory-guarded resolution,
+  shadow and grass options. All off by default. [More](#graphics-suite)
+- **Free camera and photo mode:** orbit, roll, live field of view, slow motion, keyframe paths and depth of field.
+  [More](#free-camera-and-photo-mode)
+- **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default. [Cheats](#native-cheats) ·
+  [Amiibo](#amiibo)
+- **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
+  bypass key, the controller's Capture button, the F9 cursor key and a 30–240 fps slider. [More](#controls-and-hotkeys)
+- **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
+  the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
+  seconds. [More](#updating)
+- **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
+  ZGW runs on game 1.2.1 and 1.4.3 (its mimic chests only on 1.2.1), and its companion map follows Link live. [More](#zgw-mod-support)
+- **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
+  port's high-frame-rate fixes. [More](#quality-of-life-and-the-ports-fixes)
 
-Also recent: unlimited amiibo and a rare-drop selector (1.3.4), the F9 cursor key and *Restart now* (1.3.4.1),
-durability numbers and DLSS models M and L (1.3.3). The [table below](#features-at-a-glance) lists every feature.
+Each one, with where it is in the menu and its default: [Features at a glance](#features-at-a-glance). Every release's
+fixes: [CHANGELOG.md](CHANGELOG.md).
 
 ## Installing
 
@@ -126,7 +131,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's new](#whats-new-in-the-135-line); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.5.5](#whats-in-1355); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is partly broken in the 1.3 line; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -136,33 +141,33 @@ your antivirus on.
 
 ### Features at a glance
 
-Everything the fork adds on top of the port. `1.x` means it has been there since before the 1.3 line. *Where* is the place in the settings menu (`F1`); *Since* is the first
-release that has it. *Default* says whether it is on before you touch it.
+Everything the fork adds on top of the port, as of 1.3.5.5. *Where* is the place in the settings menu (`F1`); *Default*
+says whether it is on before you touch it.
 
-| Feature | Where | Since | Game update | Default |
-|---|---|---|---|---|
-| [Update from inside the game](#updating), automatic updates | General › Updates | 1.3.5.4 | both | manual |
-| [Small update download](#updating), seconds-long relink | the setup | 1.3.5.1 | both | — |
-| [Mod archives (`.tkcl`) merged by the setup](docs/mods.md#tkmm-archives-tkcl) | `mods\` folder | 1.3.5 | both | on |
-| [Keybinds tab](#controls-and-hotkeys): remapping, screenshot key, colour bypass key, Capture button | Keybinds | 1.3.5 | both | — |
-| Frame rate limit slider, 30–240 fps or the monitor's rate | General | 1.3.5 | both | 60 |
-| [Coordinates feed](#zgw-mod-support) for the companion map | General | 1.3.5 | both | off |
-| [Cursor key](#controls-and-hotkeys) (F9) and *Restart now* | Keybinds, bottom row | 1.3.4.1 | both | on |
-| [Unlimited amiibo, rare-drop selector](#amiibo) | Amiibo, Cheats | 1.3.4 | both | off |
-| [Durability numbers](#quality-of-life-and-the-ports-fixes) | Quality of life | 1.3.3 | 1.2.1 | off |
-| [DLSS models M and L](#graphics-suite) | Screen | 1.3.3 | both | — |
-| [Colour grading](#graphics-suite): curves, 10-bit SDR, `.cube` LUTs | Color | 1.x | both | off |
-| [Ambient occlusion, reflections and GI](#graphics-suite) | Lighting | 1.x | both | off |
-| [SMAA, SSAA, MSAA 2x/4x/8x](#graphics-suite) | Anti-aliasing | 1.x | both | off |
-| [Cel shading toggle](#graphics-suite) | Lighting | 1.x | both | on (the game's look) |
-| [Resolution, shadow and grass range options](#graphics-suite), memory-guarded | Screen, Lighting | 1.x | both | the game's own |
-| [Free camera and photo mode](#free-camera-and-photo-mode) | Free camera; Capture button | 1.x | both | off |
-| [Pipeline profiler](#pipeline-profiler) | `F10` (4th mode) | 1.x | both | off |
-| [14 native cheats](#native-cheats) | Cheats | 1.x | 8 on both, 6 on 1.2.1 | off |
-| [Ultrahand part limit 128](#quality-of-life-and-the-ports-fixes) | Quality of life | 1.x | both | on |
-| [High-frame-rate fixes](#quality-of-life-and-the-ports-fixes) | `totk.ini` | port | both | on |
-| [ZGW mod support](#zgw-mod-support), converter and Compendium Patcher | Mods | 1.x | both (mimics: 1.2.1) | — |
-| Ray tracing (experimental, partly broken) | Lighting | 1.x | both | off, leave off |
+| Feature | Where | Game update | Default |
+|---|---|---|---|
+| [Update from inside the game](#updating), automatic updates | General › Updates | both | manual |
+| [Small update download](#updating), seconds-long relink | the setup | both | — |
+| [Mod archives (`.tkcl`) merged by the setup](docs/mods.md#tkmm-archives-tkcl) | `mods\` folder | both | on |
+| [Keybinds tab](#controls-and-hotkeys): remapping, screenshot key, colour bypass key, Capture button | Keybinds | both | — |
+| Frame rate limit slider, 30–240 fps or the monitor's rate | General | both | 60 |
+| [Coordinates feed](#zgw-mod-support) for the companion map | General | both | off |
+| [Cursor key](#controls-and-hotkeys) (F9) and *Restart now* | Keybinds, bottom row | both | on |
+| [Unlimited amiibo, rare-drop selector](#amiibo) | Amiibo, Cheats | both | off |
+| [Durability numbers](#quality-of-life-and-the-ports-fixes) | Quality of life | 1.2.1 | off |
+| [DLSS models M and L](#graphics-suite) | Screen | both | — |
+| [Colour grading](#graphics-suite): curves, 10-bit SDR, `.cube` LUTs | Color | both | off |
+| [Ambient occlusion, reflections and GI](#graphics-suite) | Lighting | both | off |
+| [SMAA, SSAA, MSAA 2x/4x/8x](#graphics-suite) | Anti-aliasing | both | off |
+| [Cel shading toggle](#graphics-suite) | Lighting | both | on (the game's look) |
+| [Resolution, shadow and grass range options](#graphics-suite), memory-guarded | Screen, Lighting | both | the game's own |
+| [Free camera and photo mode](#free-camera-and-photo-mode) | Free camera; Capture button | both | off |
+| [Pipeline profiler](#pipeline-profiler) | `F10` (4th mode) | both | off |
+| [14 native cheats](#native-cheats) | Cheats | 8 on both, 6 on 1.2.1 | off |
+| [Ultrahand part limit 128](#quality-of-life-and-the-ports-fixes) | Quality of life | both | on |
+| [High-frame-rate fixes](#quality-of-life-and-the-ports-fixes) | `totk.ini` | both | on |
+| [ZGW mod support](#zgw-mod-support), converter and Compendium Patcher | Mods | both (mimics: 1.2.1) | — |
+| Ray tracing (experimental, partly broken) | Lighting | both | off, leave off |
 
 <details>
 <summary>Screenshots of every settings tab</summary>
@@ -262,7 +267,7 @@ with `not in this build` because their sites are the 1.2.1 ones.
 
 ### Controls and hotkeys
 
-*New in 1.3.4.1 and 1.3.5.* The **Keybinds** tab (*System*) holds every port hotkey and the Switch button remapping,
+The **Keybinds** tab (*System*) holds every port hotkey and the Switch button remapping,
 warns about conflicts, resets to defaults and lists the fixed shortcuts.
 
 - **Screenshot key:** saves the next frame as a PNG in `screenshots` next to `totk.exe`.
@@ -277,7 +282,7 @@ Every binding: [docs/controls.md](docs/controls.md).
 
 ### Amiibo
 
-*New in 1.3.4.* Both are off by default and need no mod cheat or data mod, so they work beside ZGW, on 1.2.1 and 1.4.3.
+Both are off by default and need no mod cheat or data mod, so they work beside ZGW, on 1.2.1 and 1.4.3.
 
 - **Unlimited amiibo:** scan the same amiibo again the same day.
 - **Rare drops:** *Normal* keeps the game's roll, *Guaranteed* gives the rare drop every time, *Fabrics only* gives the
