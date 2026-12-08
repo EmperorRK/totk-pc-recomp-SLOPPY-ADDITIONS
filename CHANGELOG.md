@@ -5,22 +5,26 @@ The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
 (v1.3 to v1.3.5.5).
 
-## Highlights of the 1.3.5 line
+## Features in 1.3.5.5 and later
 
-What the 1.3.5 releases add, in one place; each release below lists its own changes. The release notes of every 1.3.5.x
-release repeat this section (`tools/release_notes.py`), and the README's "What's new" box says the same.
+Every feature the current release includes, as of 1.3.5.5; each release below lists only its own changes. The release
+notes of 1.3.5.5 and every later release repeat this section (`tools/release_notes.py`), and the README's "What's in"
+box says the same. A later release adds or changes bullets here.
 
-- **Update from inside the game** (1.3.5.4): *F1 › General › Updates* checks, downloads and installs a new release and
-  starts the game again; *Automatic updates* does it at every start (off by default).
-- **Mods merged by the setup** (1.3.5): a TKMM `.tkcl` archive such as ZGW dropped into `mods\` is merged by the setup
-  itself, with no TKMM run.
-- **Keybinds tab** (1.3.5): every hotkey and the Switch button remapping in one place, with conflict warnings, plus a
-  screenshot key, a colour grade bypass key and the controller's Capture button.
-- **Frame rate slider** (1.3.5): any limit from 30 to 240 fps, or the monitor's rate.
-- **Fast small updates** (1.3.5.1): a small `-update-windows.zip`, and a code-only release relinks `totk.exe` in seconds.
-- **ZGW companion map in two clicks** (1.3.5): the Compendium Patcher turns your own ZGW app into a map edition that
-  follows Link live, from the new coordinates feed.
-- **Fixes:** the inventory crash with DLSS and colour grading (1.3.5.2); ZGW on game 1.2.1 (1.3.5.5).
+- **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
+  reflections and GI, SMAA / SSAA / MSAA, DLSS models M and L, a cel shading toggle, and memory-guarded resolution,
+  shadow and grass options. All off by default.
+- **Free camera and photo mode:** orbit, roll, live field of view, slow motion, keyframe paths and depth of field.
+- **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default.
+- **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
+  bypass key, the controller's Capture button, the F9 cursor key and a 30–240 fps slider.
+- **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
+  the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
+  seconds.
+- **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
+  ZGW runs on game 1.2.1 and 1.4.3 (its mimic chests only on 1.2.1), and its companion map follows Link live.
+- **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
+  port's high-frame-rate fixes.
 
 ## 1.3.5.5 — 2026-12-08
 
