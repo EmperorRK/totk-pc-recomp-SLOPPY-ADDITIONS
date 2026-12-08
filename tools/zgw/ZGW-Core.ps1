@@ -48,18 +48,20 @@ $script:ZgwPatchFiles = @(
     [pscustomobject]@{
         Rel  = 'runtime\plugin_init.c'
         Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452'
-        # The file releases 1.3.5.3 and 1.3.5.4 ship (their cache-sync change, taken back in 1.3.5.5, stops ZGW's
-        # code on game 1.2.1): the tool puts the 1.3.5 file back.
-        Old  = @('576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e')
-        New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
+        # The files of releases 1.3.5.3 and 1.3.5.4 (their cache-sync change stops ZGW's code on game 1.2.1) and of
+        # 1.3.5 to 1.3.5.5: the tool puts the current file back, whose cache sync runs on game 1.4.3 only.
+        Old  = @('576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e',
+                 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534')
+        New  = 'd2d42a45a9b13c1ca72a34a4c67b60198e36059b7b7b71bff3e8d5776e6487d0'
     },
     [pscustomobject]@{
         Rel  = 'tools\exefs_plugins.py'
         Orig = '9a6f9df202ab7df77cc61f2a953b32eabaac895e1d6cf98955aad3456d60cc9c'
-        # Older ZGW files; New is the checker releases 1.3.5 to 1.3.5.5 ship.
+        # Older ZGW files and the checker of releases 1.3.5 to 1.3.5.5; New adds the 1.4.3 mimic ambush getter fix.
         Old  = @('b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59',
-                 '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3')
-        New  = 'cce336d28c7d279ee6b11046411801a2070a778c8dd557c4a5064d0e76496e30'
+                 '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3',
+                 'cce336d28c7d279ee6b11046411801a2070a778c8dd557c4a5064d0e76496e30')
+        New  = 'b139809d6a769346160eb9bfa0cde3d58fbfdf8119bd9afd0485fa6808554775'
     }
 )
 

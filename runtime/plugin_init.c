@@ -34,8 +34,9 @@
 //   - GetInfo 65001 (svc.c) gives it the current process handle; MapProcessMemory maps main's .text and its own pages
 //     at the picked address. Guest addresses are host addresses and the modules are not file-backed, so an alias is a
 //     copy: its pages hold the source's bytes when mapped, and the words written through it are written into the
-//     source when it is unmapped and when the init returns. That is how the stubs reach the plugin's image and the
-//     hook branches reach main's .text.
+//     source when it is unmapped and when the init returns, and on game 1.4.3 also when cache maintenance (DC
+//     CVAU/CVAC/CIVAC, IC IVAU) targets the alias or source. That is how the stubs reach the plugin's image, how the
+//     hook branches reach main's .text, and how ZGW's 1.4.3 hooks read back their writes before the unmap.
 //   - nn::oe::GetDisplayVersion is answered with this build's game version, so the plugin picks its table for the
 //     installed game without the applet services.
 //   - GetInfo 6, 16 and 17, the total memory and the system resource size and use, are constants (memory.c
@@ -190,6 +191,20 @@ static void flush(Alias *al) {
         if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_READ)) rt_fatal("plugin-init: cannot seal %#llx", (unsigned long long)page);
     }
     memcpy(al->snap, now, al->size);   // flushed: a later flush writes only what changes after this one
+}
+
+void (*rt_plugin_cache_sync)(uint64_t addr);
+
+// Flushes any live MapProcessMemory alias covering addr (either the RW alias or its RX source). Horizon's
+// svcMapProcessMemory shares physical pages between dst and src; our copy-backed alias only copies on unmap unless
+// cache maintenance (DC CVAU/CVAC/CIVAC, IC IVAU) triggers a flush while the alias is still mapped.
+static void cache_sync(uint64_t addr) {
+    for (int i = 0; i < naliases; i++) {
+        Alias *al = &aliases[i];
+        if (!al->live) continue;
+        if ((addr >= al->dst && addr < al->dst + al->size) || (addr >= al->src && addr < al->src + al->size))
+            flush(al);
+    }
 }
 
 static uint32_t process_memory(int unmap, uint64_t dst, uint32_t process, uint64_t src, uint64_t size) {
@@ -474,6 +489,10 @@ static void environment(void) {
     ldr_plugin_import = plugin_import;
     rt_process_memory = process_memory;
     rt_plugin_svc = plugin_svc;
+    // Game 1.4.3 only: ZGW's 1.4.3 hooks (among them the mimics' AINB node registration) read their branch back
+    // through main's .text before the unmap and roll back when they do not see it. On 1.2.1 an early flush lets ZGW's
+    // nop over a bl reach main before ZGW hooks the same word, and the plugin checker refuses the plugin.
+    rt_plugin_cache_sync = RT_V143 ? cache_sync : NULL;
 
     const RtGuestLayout *g = mem_layout();
     uint64_t main_base = rt_layout[0].base;
@@ -689,6 +708,7 @@ int plugins_start(Cpu *c, const RtLoaded *sdk) {
     if (!nrun) {   // every plugin's mod off or gone: the game sees its address space as without plugins
         mem_query_hook = NULL;
         rt_process_memory = NULL;
+        rt_plugin_cache_sync = NULL;
         return 0;
     }
     uint64_t t0 = plat_now_ms();
@@ -726,6 +746,7 @@ int plugins_start(Cpu *c, const RtLoaded *sdk) {
     pre = NULL;
     mem_query_hook = NULL;    // the game's own QueryMemory sees its address space as without plugins
     rt_process_memory = NULL; // a callback that maps process memory stops with a named fatal (svc.c)
+    rt_plugin_cache_sync = NULL;
     int on = 0;
     for (int i = 0; i < RT_PLUGIN_COUNT; i++) {
         if (!run[i]) continue;
