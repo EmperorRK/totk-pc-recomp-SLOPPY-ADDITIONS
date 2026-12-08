@@ -5,9 +5,30 @@ The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
 (v1.3 to v1.3.5.5).
 
+## Highlights of the 1.3.5 line
+
+What the 1.3.5 releases add, in one place; each release below lists its own changes. The release notes of every 1.3.5.x
+release repeat this section (`tools/release_notes.py`), and the README's "What's new" box says the same.
+
+- **Update from inside the game** (1.3.5.4): *F1 › General › Updates* checks, downloads and installs a new release and
+  starts the game again; *Automatic updates* does it at every start (off by default).
+- **Mods merged by the setup** (1.3.5): a TKMM `.tkcl` archive such as ZGW dropped into `mods\` is merged by the setup
+  itself, with no TKMM run.
+- **Keybinds tab** (1.3.5): every hotkey and the Switch button remapping in one place, with conflict warnings, plus a
+  screenshot key, a colour grade bypass key and the controller's Capture button.
+- **Frame rate slider** (1.3.5): any limit from 30 to 240 fps, or the monitor's rate.
+- **Fast small updates** (1.3.5.1): a small `-update-windows.zip`, and a code-only release relinks `totk.exe` in seconds.
+- **ZGW companion map in two clicks** (1.3.5): the Compendium Patcher turns your own ZGW app into a map edition that
+  follows Link live, from the new coordinates feed.
+- **Fixes:** the inventory crash with DLSS and colour grading (1.3.5.2); ZGW on game 1.2.1 (1.3.5.5).
+
 ## 1.3.5.5 — 2026-12-08
 
-Hotfix release, on game 1.2.1 and 1.4.3:
+**In short:** ZGW works on game 1.2.1 again after v1.3.5.3 and v1.3.5.4 broke it. ZGW's mimic chests on 1.4.3 stay
+closed. Hotfix, on game 1.2.1 and 1.4.3.
+
+<details>
+<summary>Technical detail</summary>
 
 - **ZGW's code runs on game 1.2.1 again:** v1.3.5.3 and v1.3.5.4 refused ZGW's plugin on 1.2.1 ("the trampoline
   plugin0+0x4710 starts with 0xd503201f, not the original 0x97ba159e relocated"), so the Mods tab showed ZGW as *On,
@@ -17,7 +38,11 @@ Hotfix release, on game 1.2.1 and 1.4.3:
 - **ZGW Converter:** it recognises the build files of releases 1.3.5 to 1.3.5.5 instead of calling them unsupported,
   and on a v1.3.5.3 or v1.3.5.4 install it puts the 1.3.5 plugin start back, which fixes ZGW on 1.2.1 there too.
 
+</details>
+
 ## 1.3.5.4 — 2026-12-07
+
+**In short:** update the port from the settings menu, or let it update itself at start. On game 1.2.1 and 1.4.3.
 
 - **Update from inside the game:** the settings menu's General tab has an Updates group: *Check for updates* asks
   GitHub for a newer release, *Download update* fetches its small update in the background (checked against the
@@ -28,7 +53,11 @@ Hotfix release, on game 1.2.1 and 1.4.3:
 
 ## 1.3.5.3 — 2026-12-07
 
-Hotfix release, on game 1.2.1 and 1.4.3:
+**In short:** an attempt to open ZGW's mimic chests on game 1.4.3. It broke ZGW on 1.2.1 and was taken out again in
+1.3.5.5; skip this release. Hotfix, on game 1.2.1 and 1.4.3.
+
+<details>
+<summary>Technical detail</summary>
 
 - **ZGW's chest mimics work on game 1.4.3 again:** ZGW's code plugin writes some of its hooks through a second mapping
   of the game's code and reads them back before that mapping is closed. The port copied those writes back only when the
@@ -38,9 +67,15 @@ Hotfix release, on game 1.2.1 and 1.4.3:
   `cache_sync`): ZGW installs 146 hooks on 1.4.3 instead of 142. The ZGW tool's copy of `plugin_init.c` carries the fix
   too, and the 1.4.3 mimic warnings are gone from the README and the ZGW docs.
 
+</details>
+
 ## 1.3.5.2 — 2026-12-07
 
-Hotfix release, on game 1.2.1 and 1.4.3:
+**In short:** opening the inventory no longer crashes the game with DLSS and colour grading or 10-bit SDR on.
+Hotfix, on game 1.2.1 and 1.4.3.
+
+<details>
+<summary>Technical detail</summary>
 
 - **Fix inventory crash with DLSS and SDR 10-bit / colour grading:** opening the inventory with DLSS upscaling on runs
   both a scene-resolution tonemap pass and a full-resolution inventory tonemap pass in the same submission. Previously
@@ -49,6 +84,8 @@ Hotfix release, on game 1.2.1 and 1.4.3:
   memory fault (`VK_ERROR_DEVICE_LOST`). The 16F alias and SMAA intermediate targets now cache up to four resolution
   slots and defer eviction via `vk_defer_image` / `vk_defer_view` (along with LUT reload, SDR 10-bit output resize, and
   Hi-Z resize in `vk_scene.c`).
+
+</details>
 
 ## 1.3.5.1 — 2026-12-07
 

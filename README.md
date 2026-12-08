@@ -12,13 +12,38 @@ camera, a profiler and quality-of-life fixes on top.
 >
 > The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
 
-**[Download v1.3.5.5](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.5)** ·
-[Install](#installing) · [Update](#updating) · [Features](#what-this-fork-adds) · [Limitations](#known-limitations) ·
-[All documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) ·
-[Suggest a feature](#suggesting-a-feature) · [Report a problem](#reporting-a-problem)
+[![Latest release](https://img.shields.io/github/v/release/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=latest%20release)][latest-release]
+[![Release date](https://img.shields.io/github/release-date/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=released)][latest-release]
+[![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
+
+**[Download the latest release][latest-release]** ·
+[What's new](#whats-new-in-the-135-line) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
+[Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
+[Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
+[Report a problem](#reporting-a-problem)
 
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
+
+## What's new in the 1.3.5 line
+
+<!-- Keep in step with "Highlights of the 1.3.5 line" in CHANGELOG.md, which the release notes repeat. -->
+
+- **Update from inside the game** (1.3.5.4): *F1 › General › Updates* checks, downloads and installs a new release
+  and starts the game again; *Automatic updates* does it at every start (off by default). [How](#updating)
+- **Mods merged by the setup** (1.3.5): drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it
+  itself, with no TKMM run. [How](docs/mods.md#tkmm-archives-tkcl)
+- **Keybinds tab** (1.3.5): every hotkey and the Switch button remapping in one place, with conflict warnings, plus a
+  **screenshot key**, a **colour grade bypass key** and the controller's **Capture** button. [Controls](docs/controls.md)
+- **Frame rate slider** (1.3.5): any limit from 30 to 240 fps, or the monitor's rate.
+- **Fast small updates** (1.3.5.1): a small `-update-windows.zip`, and a code-only release relinks `totk.exe` in
+  seconds instead of rebuilding.
+- **ZGW companion map in two clicks** (1.3.5): the [Compendium Patcher](tools/compendium-patcher/README.md) turns your
+  own ZGW app into a map edition that follows Link live.
+- **Latest hotfix, 1.3.5.5:** ZGW's code runs on game 1.2.1 again. Every fix is in the [changelog](CHANGELOG.md).
+
+Also recent: unlimited amiibo and a rare-drop selector (1.3.4), the F9 cursor key and *Restart now* (1.3.4.1),
+durability numbers and DLSS models M and L (1.3.3). The [table below](#features-at-a-glance) lists every feature.
 
 ## Installing
 
@@ -27,8 +52,8 @@ Vulkan 1.3 (`VK_EXT_external_memory_host` recommended: without it the game copie
 about 36 GiB free during setup (20 GiB after). The release is for Windows; the port also builds on Linux from source
 ([docs/building.md](docs/building.md)).
 
-1. Download **[SLOPPY-ADDITIONS-1.3.5.5-windows.zip](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/download/v1.3.5.5/SLOPPY-ADDITIONS-1.3.5.5-windows.zip)**
-   from the [v1.3.5.5 release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.5) and unpack it.
+1. Download **SLOPPY-ADDITIONS-<version>-windows.zip** (the full download, not the `-update-` one) from the
+   [latest release][latest-release] and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*. If an
    antivirus program reports a trojan, see [Antivirus warnings](#antivirus-warnings).
 3. Pick your game files (**1.2.1 or 1.4.3**: the same setup detects which), the language and an install folder, and
@@ -71,6 +96,9 @@ account and no data sent; offline it stays quiet). The setup is described in [do
 
 ### Antivirus warnings
 
+<details>
+<summary>Why some antivirus programs flag the game or the setup, and how to check a download</summary>
+
 Some antivirus programs report `totk.exe`, `TotK-Setup.exe` or a file in `bin\` as a trojan or a hacking tool. These
 reports are false positives. They happen for these reasons:
 
@@ -92,17 +120,65 @@ If your antivirus flags a file, [open an issue](https://github.com/EmperorRK/tot
 with the detection name and the file's path, so it can be reported to the antivirus vendor as a false positive. Keep
 your antivirus on.
 
+</details>
+
 ## Status
 
 | | |
 |---|---|
-| **Current release** | [v1.3.5.5](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.3.5.5): ZGW's code runs on game 1.2.1 again (v1.3.5.3 and v1.3.5.4 refused it; the cache-sync change for the 1.4.3 mimics is taken out, so the mimics stay closed on 1.4.3), and the ZGW Converter is up to date; plus everything in v1.3.5.4: update from inside the game (an Updates group on the settings menu's General tab: check, download and install a new release, plus an *Automatic updates* toggle, off by default). Plus everything in v1.3.5.2: fixes the GPU device-lost crash when opening the inventory with DLSS and SDR 10-bit / colour grading (caches 16F scene alias and SMAA targets by resolution and defers image/view frees past in-flight recordings), and everything in v1.3.5.1 and v1.3.5: faster incremental updates (a runtime-only release relinks `totk.exe` in seconds; small `-update-windows.zip` download; newer-release check), upstream 0.5.2, native .tkcl mod merging in the setup, a Keybinds tab with screenshot and colour-bypass hotkeys, the coordinates feed for the companion map, a 30–240 fps frame rate slider, a cursor release key (F9), Restart now in the settings menu, unlimited amiibo scans and a rare-drop selector (Normal, Guaranteed, Fabrics only), hovered durability numbers (1.2.1), DLSS models M and L, the colour grade, Hide HUD, scene effects, MSAA and cel-shading toggle, and a larger heap budget on 1.2.1; one setup for game 1.2.1 and 1.4.3. Releases are tags on `main`. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's new](#whats-new-in-the-135-line); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is partly broken in the 1.3 line; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
 | **On by default** | The port's own fixes and the Ultrahand part limit. Durability numbers, the graphics suite, ray tracing and every cheat start **off**: nothing that changes the picture or gives an advantage is on unless you turn it on. |
 
 ## What this fork adds
+
+### Features at a glance
+
+Everything the fork adds on top of the port. `1.x` means it has been there since before the 1.3 line. *Where* is the place in the settings menu (`F1`); *Since* is the first
+release that has it. *Default* says whether it is on before you touch it.
+
+| Feature | Where | Since | Game update | Default |
+|---|---|---|---|---|
+| [Update from inside the game](#updating), automatic updates | General › Updates | 1.3.5.4 | both | manual |
+| [Small update download](#updating), seconds-long relink | the setup | 1.3.5.1 | both | — |
+| [Mod archives (`.tkcl`) merged by the setup](docs/mods.md#tkmm-archives-tkcl) | `mods\` folder | 1.3.5 | both | on |
+| [Keybinds tab](#controls-and-hotkeys): remapping, screenshot key, colour bypass key, Capture button | Keybinds | 1.3.5 | both | — |
+| Frame rate limit slider, 30–240 fps or the monitor's rate | General | 1.3.5 | both | 60 |
+| [Coordinates feed](#zgw-mod-support) for the companion map | General | 1.3.5 | both | off |
+| [Cursor key](#controls-and-hotkeys) (F9) and *Restart now* | Keybinds, bottom row | 1.3.4.1 | both | on |
+| [Unlimited amiibo, rare-drop selector](#amiibo) | Amiibo, Cheats | 1.3.4 | both | off |
+| [Durability numbers](#quality-of-life-and-the-ports-fixes) | Quality of life | 1.3.3 | 1.2.1 | off |
+| [DLSS models M and L](#graphics-suite) | Screen | 1.3.3 | both | — |
+| [Colour grading](#graphics-suite): curves, 10-bit SDR, `.cube` LUTs | Color | 1.x | both | off |
+| [Ambient occlusion, reflections and GI](#graphics-suite) | Lighting | 1.x | both | off |
+| [SMAA, SSAA, MSAA 2x/4x/8x](#graphics-suite) | Anti-aliasing | 1.x | both | off |
+| [Cel shading toggle](#graphics-suite) | Lighting | 1.x | both | on (the game's look) |
+| [Resolution, shadow and grass range options](#graphics-suite), memory-guarded | Screen, Lighting | 1.x | both | the game's own |
+| [Free camera and photo mode](#free-camera-and-photo-mode) | Free camera; Capture button | 1.x | both | off |
+| [Pipeline profiler](#pipeline-profiler) | `F10` (4th mode) | 1.x | both | off |
+| [14 native cheats](#native-cheats) | Cheats | 1.x | 8 on both, 6 on 1.2.1 | off |
+| [Ultrahand part limit 128](#quality-of-life-and-the-ports-fixes) | Quality of life | 1.x | both | on |
+| [High-frame-rate fixes](#quality-of-life-and-the-ports-fixes) | `totk.ini` | port | both | on |
+| [ZGW mod support](#zgw-mod-support), converter and Compendium Patcher | Mods | 1.x | both (mimics: 1.2.1) | — |
+| Ray tracing (experimental, partly broken) | Lighting | 1.x | both | off, leave off |
+
+<details>
+<summary>Screenshots of every settings tab</summary>
+
+| | |
+|---|---|
+| ![Screen tab](docs/images/tabs/screen.png) Screen | ![Lighting tab](docs/images/tabs/lighting.png) Lighting |
+| ![Anti-aliasing tab](docs/images/tabs/anti-aliasing.png) Anti-aliasing | ![Color tab](docs/images/tabs/color.png) Color |
+| ![Camera tab](docs/images/tabs/camera.png) Camera | ![Free camera tab](docs/images/tabs/free-camera.png) Free camera |
+| ![Controls tab](docs/images/tabs/controls.png) Controls | ![Keybinds tab](docs/images/tabs/keybinds.png) Keybinds |
+| ![Sound tab](docs/images/tabs/sound.png) Sound | ![General tab](docs/images/tabs/general.png) General |
+| ![Advanced tab](docs/images/tabs/advanced.png) Advanced | ![Amiibo tab](docs/images/tabs/amiibo.png) Amiibo |
+| ![Mods tab](docs/images/tabs/mods.png) Mods | ![Cheats tab](docs/images/tabs/cheats.png) Cheats |
+| ![Quality-of-life tab](docs/images/tabs/quality-of-life.png) Quality of life | |
+
+</details>
 
 ### Graphics suite
 
@@ -183,6 +259,29 @@ The first eight switches are live; *Time stop* and *No fall damage*, the start o
 with `not in this build` because their sites are the 1.2.1 ones.
 
 </details>
+
+### Controls and hotkeys
+
+*New in 1.3.4.1 and 1.3.5.* The **Keybinds** tab (*System*) holds every port hotkey and the Switch button remapping,
+warns about conflicts, resets to defaults and lists the fixed shortcuts.
+
+- **Screenshot key:** saves the next frame as a PNG in `screenshots` next to `totk.exe`.
+- **Colour grade bypass key:** switches the colour grade off and on while playing, to compare.
+- **Capture button:** the Pro Controller's Capture button (Share on an Xbox Series pad, mute on a DualSense) toggles
+  the free camera by default.
+- **Cursor key (F9):** frees the mouse cursor without opening the menu, so the mouse can go to another window.
+- **Restart now:** a button on every tab's bottom row, for settings marked *after restart*.
+- **Frame rate limit:** a slider on the General tab from 30 to 240 fps, with the monitor's rate at the top.
+
+Every binding: [docs/controls.md](docs/controls.md).
+
+### Amiibo
+
+*New in 1.3.4.* Both are off by default and need no mod cheat or data mod, so they work beside ZGW, on 1.2.1 and 1.4.3.
+
+- **Unlimited amiibo:** scan the same amiibo again the same day.
+- **Rare drops:** *Normal* keeps the game's roll, *Guaranteed* gives the rare drop every time, *Fabrics only* gives the
+  amiibo's paraglider fabric until you own it.
 
 ### Quality of life and the port's fixes
 
