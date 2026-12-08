@@ -26,6 +26,11 @@ box says the same. A later release adds or changes bullets here.
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes.
 
+## Unreleased
+
+- **Compendium Patcher:** asks for "the ZGW 1.0.8 portable exe" and finds it in Downloads by its version, and finds
+  the app's own exe inside it after unpacking, so neither the patcher nor its README spells out ZGW's long name.
+
 ## 1.3.5.5 — 2026-12-08
 
 **In short:** ZGW works on game 1.2.1 again after v1.3.5.3 and v1.3.5.4 broke it. ZGW's mimic chests on 1.4.3 stay
