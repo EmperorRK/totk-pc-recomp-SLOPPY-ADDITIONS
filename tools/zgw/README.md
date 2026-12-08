@@ -3,6 +3,10 @@
 Run **ZGW** (and the rest of your TKMM mod list) on **TotK Recomp** on Windows. You do **not** need to copy or paste
 files by hand — the converter window does everything for you.
 
+> [!WARNING]
+> **ZGW's mimics are broken on game 1.4.3.** Until it is confirmed fixed, play ZGW on game **1.2.1** (merge for 1.2.1
+> in TKMM). The bug has been there since port version 1.3.3.1 and is still present in the newest release.
+
 ## Quick start (the easy way)
 
 1. **Merge your mods in TKMM as usual.**
@@ -40,11 +44,12 @@ files by hand — the converter window does everything for you.
 ## Which builds work
 
 Tested on game updates **1.2.1** and **1.4.3**, on stock TotK Recomp **0.5.1** and on the **SLOPPY ADDITIONS** fork
-(**1.0 to 1.3.x**). This is an unofficial workaround, not part of upstream TotK Recomp or ZGW.
+(**1.0 to 1.3.5.5**). This is an unofficial workaround, not part of upstream TotK Recomp or ZGW.
 
 - On the 0.5.1 line (stock 0.5.1 and SLOPPY ADDITIONS 1.0–1.2), the converter adds ZGW plugin support.
-- On the SLOPPY ADDITIONS **1.3 line** (the 0.5.2 rebase), game **1.2.1** support is already included; for **1.4.3**
-  this tool upgrades the older 1.2.1-era plugin checker in place so 1.4.3 works too.
+- On the SLOPPY ADDITIONS **1.3 line** (the 0.5.2 rebase), ZGW support is already included. Releases **1.3.5.3** and
+  **1.3.5.4** refuse ZGW's code on game 1.2.1 (the mod shows *On, not used*): this tool puts the 1.3.5 file back, and
+  release **1.3.5.5** ships it again. On older 1.3 releases it upgrades the 1.2.1-era plugin checker so 1.4.3 works too.
 - **Stock upstream 0.5.2 and newer are not supported.**
 
 ## Why this is needed

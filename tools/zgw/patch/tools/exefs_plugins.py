@@ -1024,11 +1024,17 @@ def plugin_lines(rec, hooks, name, record_dir, module):
 
 
 def plugin_files(mods):
-    """[(mod folder name, path in the mod, file)] of the exlaunch plugins of the mods folder, by mod name: the subsdk*
-    files of each mod's first ExeFS place (tools/exefs_patches.py EXEFS_PLACES, runtime/mods.c find_root). A replaced
-    main is no plugin."""
+    """[(mod folder name, path in the mod, file)] of the exlaunch plugins of the mods folder (and merged archive
+    extracts), by mod name: the subsdk* files of each mod's first ExeFS place (tools/exefs_patches.py EXEFS_PLACES,
+    runtime/mods.c find_root). A replaced main is no plugin."""
+    mods = Path(mods)
+    roots = [mods]
+    merged = mods.parent / 'build-cache' / 'mods-merged'
+    if (merged / 'merge.stamp').is_file() and (merged / 'extracted').is_dir():
+        roots.append(merged / 'extracted')
+    dirs = sorted((d for root in roots if root.is_dir() for d in root.iterdir() if d.is_dir()), key=lambda d: d.name)
     out = []
-    for mod in sorted((d for d in Path(mods).iterdir() if d.is_dir()), key=lambda d: d.name) if Path(mods).is_dir() else []:
+    for mod in dirs:
         exefs = next((mod / w for w in EXEFS_PLACES if (mod / w).is_dir()), None)
         if exefs:
             for f in sorted(exefs.iterdir(), key=lambda f: f.name.lower()):

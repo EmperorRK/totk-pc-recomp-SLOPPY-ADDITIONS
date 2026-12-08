@@ -194,8 +194,9 @@ with `not in this build` because their sites are the 1.2.1 ones.
 ### ZGW mod support
 
 > [!WARNING]
-> **ZGW's mimics are still not working on game 1.4.3.** Since v1.3.5.3 the mimic chests open on game 1.4.3, but the
-> mimic's ambush then crashes the game. Until that is fixed, play ZGW on the game's **1.2.1** update.
+> **ZGW's mimics are still not working on game 1.4.3**: the mimic chests stay closed. Until that is fixed, play ZGW on
+> the game's **1.2.1** update. **v1.3.5.3 and v1.3.5.4 refuse ZGW's code on game 1.2.1** (the Mods tab shows ZGW as
+> *On, not used*): update to v1.3.5.5, or run the [ZGW Converter](tools/zgw/README.md) on the install.
 
 The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
 itself: the port reads TKMM's archive format, leaves out the Switch-only plugins (UltraCam, WiiXLaunch) and builds
@@ -261,8 +262,8 @@ figure, 1080p 0.25×). How the numbers were measured and how to replace them wit
   of crashing, but the limit is real.
 - **The second cheat tranche is 1.2.1-only.** On 1.4.3 its six rows are greyed out; the first eight work on both.
 - **ZGW is per game update.** A merge made for one update will not load on another; `tools/zgw` detects and warns.
-- **ZGW's mimics still break on game 1.4.3.** The chest opens, then the mimic's ambush crashes the game; they are
-  not working yet. Play ZGW on game **1.2.1** until it is.
+- **ZGW's mimics do not work on game 1.4.3.** The mimic chests stay closed. Play ZGW on game **1.2.1** until they
+  do.
 
 ## Suggesting a feature
 

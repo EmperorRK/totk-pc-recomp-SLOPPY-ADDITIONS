@@ -3,7 +3,19 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.5.4).
+(v1.3 to v1.3.5.5).
+
+## 1.3.5.5 — 2026-12-08
+
+Hotfix release, on game 1.2.1 and 1.4.3:
+
+- **ZGW's code runs on game 1.2.1 again:** v1.3.5.3 and v1.3.5.4 refused ZGW's plugin on 1.2.1 ("the trampoline
+  plugin0+0x4710 starts with 0xd503201f, not the original 0x97ba159e relocated"), so the Mods tab showed ZGW as *On,
+  not used*. v1.3.5.3's cache-sync change for the 1.4.3 mimics is taken out (`recomp/lifter.py`, `runtime/cpu.h`,
+  `runtime/plugin_init.c`): ZGW runs as in v1.3.5, 103 hooks on 1.2.1 and 142 on 1.4.3. The 1.4.3 mimics stay
+  closed again; they did not work with the change either (the ambush crashed the game).
+- **ZGW Converter:** it recognises the build files of releases 1.3.5 to 1.3.5.5 instead of calling them unsupported,
+  and on a v1.3.5.3 or v1.3.5.4 install it puts the 1.3.5 plugin start back, which fixes ZGW on 1.2.1 there too.
 
 ## 1.3.5.4 — 2026-12-07
 

@@ -467,7 +467,9 @@ try {
     Test-ZgwCase 'the patch spec carries the older ZGW file, so it can be upgraded' {
         $spec = Get-ZgwPatchSpec -ScriptRoot $scriptRoot
         $row = @($spec | Where-Object { $_.Rel -eq 'tools\exefs_plugins.py' })[0]
-        Assert-Equal 'b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59' $row.Old 'old checker hash'
+        Assert-Equal $true (@($row.Old) -contains 'b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59') 'old checker hash'
+        $pi = @($spec | Where-Object { $_.Rel -eq 'runtime\plugin_init.c' })[0]
+        Assert-Equal $true (@($pi.Old) -contains '576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e') 'the 1.3.5.3 file is put back'
     }
     Test-ZgwCase 'build files: original, older ZGW patch, patched and unknown are told apart' {
         $probe = Join-Path $tempRoot 'probe.bin'

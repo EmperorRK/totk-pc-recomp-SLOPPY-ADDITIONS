@@ -331,10 +331,6 @@ class Lifter:
         if op0 == 1:  # SYS
             if not L and op1 == 3 and crn == 7 and crm == 4 and op2 == 1:  # DC ZVA
                 return Insn('op', f'memset((void*)(uintptr_t)({X(rt)} & ~63ull), 0, 64);')
-            if not L and op1 == 3 and crn == 7 and op2 == 1 and crm in (5, 10, 11, 14):
-                # IC IVAU (5), DC CVAC (10), DC CVAU (11), DC CIVAC (14): no-op in normal execution; during plugin
-                # init, flushes live MapProcessMemory aliases so RX reads see RW-alias writes before unmap.
-                return Insn('op', f'rt_cache_sync({X(rt)});')
             return Insn('op', '/* cache maintenance */')
         key = (op0, op1, crn, crm, op2)
         if L:  # MRS

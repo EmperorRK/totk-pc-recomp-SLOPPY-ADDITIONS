@@ -48,14 +48,18 @@ $script:ZgwPatchFiles = @(
     [pscustomobject]@{
         Rel  = 'runtime\plugin_init.c'
         Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452'
-        Old  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
-        New  = '576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e'
+        # The file releases 1.3.5.3 and 1.3.5.4 ship (their cache-sync change, taken back in 1.3.5.5, stops ZGW's
+        # code on game 1.2.1): the tool puts the 1.3.5 file back.
+        Old  = @('576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e')
+        New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
     },
     [pscustomobject]@{
         Rel  = 'tools\exefs_plugins.py'
         Orig = '9a6f9df202ab7df77cc61f2a953b32eabaac895e1d6cf98955aad3456d60cc9c'
-        Old  = 'b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59'
-        New  = '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3'
+        # Older ZGW files; New is the checker releases 1.3.5 to 1.3.5.5 ship.
+        Old  = @('b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59',
+                 '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3')
+        New  = 'cce336d28c7d279ee6b11046411801a2070a778c8dd557c4a5064d0e76496e30'
     }
 )
 
@@ -794,7 +798,7 @@ function Test-ZgwPatchState {
             $hash = ''
             try { $hash = Get-ZgwFileSha256 $target } catch { $hash = '' }
             if ($hash -eq $file.New) { $state = 'Patched' }
-            elseif ($file.Old -and $hash -eq $file.Old) { $state = 'Outdated' }
+            elseif ($file.Old -and @($file.Old) -contains $hash) { $state = 'Outdated' }
             elseif ($hash -eq $file.Orig) { $state = 'Original' }
             elseif ($hash) { $state = 'Other' }
         }
@@ -805,7 +809,7 @@ function Test-ZgwPatchState {
         if (Test-Path -LiteralPath $backup -PathType Leaf) {
             try {
                 $backupHash = Get-ZgwFileSha256 $backup
-                if ($backupHash -eq $file.Orig -or ($file.Old -and $backupHash -eq $file.Old)) { $backupState = 'Original' }
+                if ($backupHash -eq $file.Orig -or ($file.Old -and @($file.Old) -contains $backupHash)) { $backupState = 'Original' }
                 else { $backupState = 'Other' }
             } catch { $backupState = 'Unreadable' }
         }
@@ -839,13 +843,13 @@ function Test-ZgwPatchState {
             $reason = 'TotK Recomp''s build files are missing (build-kit\runtime\plugin_init.c or build-kit\tools\exefs_plugins.py). Reinstall TotK Recomp first.'
         }
         'Unsupported' {
-            $reason = 'These build files are not the original TotK Recomp ' + $script:ZgwSupportedText + ' files, not the older ZGW patch, and not this patch''s files, so the patch was not applied. On TotK Recomp 0.5.2 or newer that is expected: 0.5.2 changed these files, and ZGW support covers the 0.5.1 line only. See the README (After a TotK Recomp update).'
+            $reason = 'These build files are not the original TotK Recomp ' + $script:ZgwSupportedText + ' files, not the older ZGW patch, and not this patch''s files, so the patch was not applied. Install a current SLOPPY ADDITIONS release (or reinstall TotK Recomp) and run this tool again. See the README (After a TotK Recomp update).'
         }
         'Mixed' {
             $reason = 'Only some of TotK Recomp''s build files are patched. Run the patch again, or reinstall TotK Recomp.'
         }
         'Outdated' {
-            $reason = 'TotK Recomp''s build files carry the older ZGW patch (the plugin checker b5971a3e, which the 1.3 line ships). It runs ZGW on game 1.2.1 but refuses the 1.4.3 plugin, so this tool upgrades it.'
+            $reason = 'TotK Recomp''s build files are older ones: an older ZGW patch (the plugin checker b5971a3e refuses the 1.4.3 plugin), or the plugin start of releases 1.3.5.3 and 1.3.5.4 (its cache-sync change makes the 1.2.1 plugin refused). This tool replaces them with the files that run ZGW on both game updates.'
         }
     }
 
@@ -1588,7 +1592,7 @@ function Get-ZgwInstallState {
                 $checks.Add([pscustomobject]@{ Name = 'Build files'; State = 'ok'; Text = 'patched with this tool''s files' })
             }
             'Outdated' {
-                $checks.Add([pscustomobject]@{ Name = 'Build files'; State = 'todo'; Text = 'the older ZGW patch (the 1.2.1-era plugin checker): it refuses the 1.4.3 plugin' })
+                $checks.Add([pscustomobject]@{ Name = 'Build files'; State = 'todo'; Text = 'older build files (an older ZGW patch, or the 1.3.5.3 / 1.3.5.4 plugin start): this tool replaces them' })
             }
             'Original' {
                 $checks.Add([pscustomobject]@{ Name = 'Build files'; State = 'todo'; Text = 'the release''s own files: the patch has not been applied' })
@@ -1709,7 +1713,7 @@ function Get-ZgwInstallState {
     } elseif ($state.Verdict.Kind -eq 'unsupported') {
         if ($state.Patch.Overall -eq 'Outdated') {
             $nextKind = 'todo'
-            $next = 'These build files carry the older ZGW patch, which refuses this plugin. Upgrade them, then start the game: ' + (Get-ZgwPatchCommand $state.Path)
+            $next = 'These build files are older ones that refuse this plugin. Replace them, then start the game: ' + (Get-ZgwPatchCommand $state.Path)
         } else {
             $nextKind = 'fail'
             $next = 'TotK Recomp refused ZGW''s plugin: ' + $state.Verdict.Reason + ' Do not switch on "Use ZGW without its code": ZGW''s romfs crashes the game without its code.'
@@ -1719,7 +1723,7 @@ function Get-ZgwInstallState {
         $next = 'Start totk.exe once so the game re-checks the mod''s plugin files; then check again.'
     } elseif ($state.Patch.Overall -eq 'Outdated') {
         $nextKind = 'ok'
-        $next = 'Nothing to do: ZGW is installed and TotK Recomp accepted its plugin. (The build files carry the older ZGW patch, which is fine on game 1.2.1; on game 1.4.3 upgrade them first, or the plugin is refused.)'
+        $next = 'Nothing to do: ZGW is installed and TotK Recomp accepted its plugin. (The build files are older ones that still accept this plugin; replace them before you switch game updates, or the plugin may be refused.)'
     } else {
         $nextKind = 'ok'
         $detail = ($state.Verdict.Modules -join ', ')
