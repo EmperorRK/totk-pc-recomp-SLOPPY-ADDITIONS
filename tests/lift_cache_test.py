@@ -7,6 +7,7 @@ included. No game files.
 
 Run with .venv (lz4 and numpy, as recomp/): python tests/lift_cache_test.py
 """
+import hashlib
 import json
 import os
 import shutil
@@ -208,6 +209,64 @@ class LiftCache(unittest.TestCase):
         self.assert_like_fresh(patch_file(MOV_W8_200) + code(MOV_W8_200))
         self.assertEqual(self.gen(patch_file(MOV_W8_200))['chunks_reused'], 2)
         self.assertNotIn('fw1_', self.chunk(2).read_text())
+
+    def test_trampoline_is_in_the_key(self):
+        """A `trampoline` line (recomp/patches.py) has gen.py emit the fixed body of an LR-rebase trampoline
+        (recomp/gen.py Emitter.trampoline_fn): read the continuation from the slot, call the callback, resume the
+        dispatch there — not the tail call an ordinary lift makes, whose C return unwinds to the caller. The line is
+        in the key: without it only the trampoline's chunk lifts again, and words that are no trampoline at the
+        line's offset stop the lift."""
+        B = layout.FIRST_BASE
+
+        def text(slot):
+            """A module whose .text starts as a real one does (a word, then the MOD0 offset at 0x1040 of .rodata)
+            and holds the trampoline at 0x8 (adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b 0x20) with the
+            callback (mov w8, #0x200; ret) at 0x20."""
+            return struct.pack('<2I', RET, 0x1040) + struct.pack(
+                '<8I', patches.adrp(B + 8, B + slot, 16), 0x91000000 | (slot & 0xFFF) << 10 | 16 << 5 | 16,
+                patches.TRAMP_LDAR, 0x14000003, RET, RET, MOV_W8_200, RET)
+
+        def patch(slot, tramp=True):
+            # The plugin image is the module's memory image: its .text (here at offset 0, as the NSO's is) with the
+            # trampoline in it (recomp/gen.py open_module reads image[t0:t1] and hashes it against the plugin line).
+            txt = text(slot)
+            blob = nso(txt, JT_RO, JT_DATA)
+            (self.d / 'exefs' / 'main').write_bytes(blob)
+            image = self.d / 'plugin0.img'
+            image.write_bytes(txt)
+            return (f'set p TEST_P 0\n'
+                    f'plugin p main {hashlib.sha256(txt).hexdigest()} '
+                    f'{json.dumps(image.as_posix())}\n'
+                    f'seed main 8 20\n' + (f'trampoline main 8 {slot:x} 20\n' if tramp else ''))
+
+        self.gen(patch(0x2100))
+        t = self.chunk(0).read_text()
+        self.assertIn(f'void f_{B + 8:x}(Cpu *c) {{', t)
+        self.assertIn(f'c->x[16] = {B + 0x2100:#x}ull;', t)
+        self.assertIn('uint64_t cont = lda64(c->x[16]);', t)
+        self.assertIn(f'    f_{B + 0x20:x}(c);', t)
+        self.assertNotIn(f'musttail)) return f_{B + 0x20:x}', t)
+        self.assertIn('c->pc = cont;', t)
+        self.assertIn('musttail)) return rt_dispatch(c);', t)
+        self.assertEqual(self.gen(patch(0x2100))['chunks_reused'], 2)
+        self.assert_like_fresh(patch(0x2100))
+
+        # Without the line the trampoline lifts as any function, a tail call of the callback; only its chunk lifts
+        # again, for the line.
+        self.assertEqual(self.gen(patch(0x2100, tramp=False))['chunks_reused'], 1)
+        t = self.chunk(0).read_text()
+        self.assertIn(f'musttail)) return f_{B + 0x20:x}(c);', t)
+        self.assertNotIn('uint64_t cont', t)
+        self.assert_like_fresh(patch(0x2100, tramp=False))
+
+        # Words that are no trampoline at the line's offset stop the lift.
+        p = self.d / 'patches.txt'
+        p.write_text(patch(0x2100) + 'trampoline main 0 2100 20\n')
+        r = subprocess.run([sys.executable, str(ROOT / 'recomp' / 'gen.py'), '--exefs', str(self.d / 'exefs'),
+                            '--out', str(self.d / 'gen'), '--modules', 'main', '--jobs', '1', '--patches', str(p)],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('no trampoline', r.stderr)
 
     def test_hooks_are_in_the_key(self):
         """No hook line: FN_ENTER in every function. The first hook line takes it out of every other function, so

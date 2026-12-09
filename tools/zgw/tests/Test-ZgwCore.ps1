@@ -86,6 +86,8 @@ function New-TestGame {
     Set-TestFile (Join-Path $Root 'build-kit\VERSION') $Version
     Set-TestFile (Join-Path $Root 'build-kit\runtime\plugin_init.c') $PluginContent
     Set-TestFile (Join-Path $Root 'build-kit\tools\exefs_plugins.py') $PluginsContent
+    Set-TestFile (Join-Path $Root 'build-kit\recomp\patches.py') 'ORIGINAL-PATCHES'
+    Set-TestFile (Join-Path $Root 'build-kit\recomp\gen.py') 'ORIGINAL-GEN'
     Set-TestFile (Join-Path $Root 'build-cache\plugins.status') 'stale'
     # rebuild.skip is the port's "the last rebuild failed" marker: only the tests that check it ask for it.
     if ($Blocked) { Set-TestFile (Join-Path $Root 'build-cache\rebuild.skip') 'stale' }
@@ -133,7 +135,7 @@ function New-TestMod {
 # The build files as this tool leaves them: copying the tool's own patch copies gives the exact hashes it checks for.
 function Copy-TestPatchFiles {
     param([string]$Game, [string]$ScriptRoot)
-    foreach ($rel in @('runtime\plugin_init.c', 'tools\exefs_plugins.py')) {
+    foreach ($rel in @('runtime\plugin_init.c', 'tools\exefs_plugins.py', 'recomp\patches.py', 'recomp\gen.py')) {
         Copy-Item -LiteralPath (Join-Path (Join-Path $ScriptRoot 'patch') $rel) -Destination (Join-Path (Join-Path $Game 'build-kit') $rel) -Force
     }
 }

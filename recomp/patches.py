@@ -16,6 +16,7 @@ path may be a JSON double-quoted string to preserve spaces, `#` and escaped char
   stub <module> <offset>
   seed <module> <offset> [<offset> ...]
   orig <set> <module> <offset> <function module> <function offset>
+  trampoline <module> <offset> <slot> <callback>
   code <set> <module> <offset> <old> <new>
   entry <module> <offset> [<offset> ...]
 
@@ -74,6 +75,11 @@ run's record; the design follows #845 by itaskaev2):
     the original code and not the hook again. The per-site patches further in stay, as on the console, where the
     trampoline branches back into the function as every plugin left it: another plugin's hook inside the replaced
     function keeps running (#1643).
+  - `trampoline`: a trampoline in the plugin's own .text that re-bases LR from a runtime slot before entering its
+    callback (`adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b <callback>`; the four words are checked), ZGW's
+    callback trampoline. The slot holds the continuation the callback returns to. gen.py emits a fixed body for it
+    (Emitter.trampoline_fn) instead of lifting the words: a tail call of the callback would let its `ret` unwind to
+    the hook site's caller instead of back to the continuation.
   - `code`: one word the init writes into a game module's .text that is new code there rather than one of the hook
     shapes above (SageWheel's `adrp x17; add x17, x17, #lo; br x17` far jumps into the plugin). gen.py lifts the
     function holding it a second time with all of the set's code words in place of the module's (fw<set>_<address>,
@@ -124,8 +130,8 @@ def adrp(pc, target, rd):
 class Table:
     """sets: [(name, env, default)]; sites: {module: {offset: [(set index, [word | ('page', reg)], original)]}} (the
     alternatives of a site in file order); page; ordered: the indices of the ordered sets. What the generated C takes
-    from here (for_module, picks_for, spins_for, hooks_for) is in the lift cache's key (recomp/gen.py chunk_key); a new
-    kind of line the Emitter reads must go there too."""
+    from here (for_module, picks_for, spins_for, hooks_for, trampolines_for) is in the lift cache's key
+    (recomp/gen.py chunk_key); a new kind of line the Emitter reads must go there too."""
 
     def __init__(self, sets=(), sites=None, page=0, spins=None, hooks=None, ordered=(), plugins=None, entries=None):
         self.sets = list(sets)
@@ -137,8 +143,8 @@ class Table:
         self.ordered = set(ordered)
         # {module: {'set', 'sha256', 'image', 'expect': [(module, offset, old, new)] (old and new None for `* *`),
         #  'stubs': {offset},
-        #  'seeds': {offset}, 'origs': {trampoline offset: (function module, function offset)}}}; empty without
-        # plugin lines
+        #  'seeds': {offset}, 'origs': {trampoline offset: (function module, function offset)},
+        #  'tramps': {trampoline offset: (slot offset, callback offset)}}}; empty without plugin lines
         self.plugins = plugins or {}
         self.codes = {}            # {module: {offset: [(set index, new word, old word)]}}: `code` lines
         self.bases = {}            # {module: base} of the layout load() read
@@ -164,6 +170,14 @@ class Table:
         if not p:
             return {}
         return {bases[name] + t: bases[fm] + fo for t, (fm, fo) in p['origs'].items()}
+
+    def trampolines_for(self, name, base):
+        """{absolute address of module name's trampoline: (absolute slot address, absolute callback address)}
+        (`trampoline`)."""
+        p = self.plugins.get(name)
+        if not p:
+            return {}
+        return {base + o: (base + s, base + c) for o, (s, c) in p['tramps'].items()}
 
     def picks(self):
         """The contested sites, by module name and offset: [(module, offset, [ordered set index in file order])]; the
@@ -286,8 +300,8 @@ def load(path, mods):
             if f[2] in plugins:
                 raise PatchError(f'{where}: module {f[2]} has two plugin lines')
             plugins[f[2]] = {'set': index[f[1]], 'sha256': f[3], 'image': f[4], 'expect': [], 'stubs': set(),
-                             'seeds': set(), 'origs': {}}
-        elif f[0] in ('expect', 'stub', 'seed', 'orig'):
+                             'seeds': set(), 'origs': {}, 'tramps': {}}
+        elif f[0] in ('expect', 'stub', 'seed', 'orig', 'trampoline'):
             plugin_line(f, where, index, bases, plugins)
         elif f[0] == 'code' and len(f) == 6:
             if f[1] not in index or f[2] not in bases:
@@ -321,7 +335,8 @@ def load(path, mods):
 
 
 def plugin_line(f, where, index, bases, plugins):
-    """An expect, stub, seed or orig line into the plugin entry it belongs to (its `plugin` line comes first)."""
+    """An expect, stub, seed, orig or trampoline line into the plugin entry it belongs to (its `plugin` line comes
+    first)."""
     def plugin(name):
         if name not in plugins:
             raise PatchError(f'{where}: {name} has no plugin line before this one')
@@ -346,6 +361,8 @@ def plugin_line(f, where, index, bases, plugins):
         if f[1] not in index or p['set'] != index[f[1]] or f[4] not in bases:
             raise PatchError(f'{where}: orig of set {f[1]} for {f[2]}, which another set owns, or module {f[4]}')
         p['origs'][int(f[3], 16)] = (f[4], int(f[5], 16))
+    elif f[0] == 'trampoline' and len(f) == 5:
+        plugin(f[1])['tramps'][int(f[2], 16)] = (int(f[3], 16), int(f[4], 16))
     else:
         raise PatchError(f'{where}: cannot parse {" ".join(f)!r}')
 
@@ -369,6 +386,15 @@ def check(table, mod, name):
         a = mod.base + b
         if not mod.in_text(a) or branch_target(mod.word(a), a) != mod.base + head:
             raise PatchError(f'{name}+{b:#x}: not a direct branch to the spin wait head {name}+{head:#x}')
+    for o, (s, t) in (table.plugins.get(name) or {}).get('tramps', {}).items():
+        a = mod.base + o
+        if not mod.in_text(a) or not mod.in_text(a + 12):
+            raise PatchError(f'{name}+{o:#x}: trampoline outside .text')
+        w = [mod.word(a + 4 * i) for i in range(4)]
+        if (adrp_add(a, w[0], w[1]) != mod.base + s or w[2] != TRAMP_LDAR or w[3] >> 26 != 5
+                or branch_target(w[3], a + 12) != mod.base + t):
+            raise PatchError(f'{name}+{o:#x}: the words are no trampoline re-basing LR from {mod.base + s:#x} '
+                             f'into {mod.base + t:#x}')
 
 
 def branch_target(w, a):
@@ -387,6 +413,19 @@ MASK64 = (1 << 64) - 1
 
 def _sx(v, bits):
     return v - (1 << bits) if v >> (bits - 1) & 1 else v
+
+
+# The acquire load ZGW's callback trampoline reads its slot with (ldar x30, [x16]; recomp/lifter.py ldst_excl lifts
+# it as lda64). tools/exefs_plugins.py trampoline_sites matches the trampoline's four words on it.
+TRAMP_LDAR = 0xC8DFFE1E
+
+
+def adrp_add(pc, w, w2):
+    """The address `adrp x16, page; add x16, x16, #lo` at pc builds (w the adrp word, w2 the add word), or None when
+    the words are no such pair. check() verifies a `trampoline` line's slot against it."""
+    if w & 0x9F00001F != 0x90000010 or w2 & 0xFFC003FF != 0x91000210:
+        return None
+    return (pc & ~0xFFF) + (_sx((w >> 5 & 0x7FFFF) << 2 | w >> 29 & 3, 21) << 12) + (w2 >> 10 & 0xFFF)
 
 
 def region_targets(words, resets=()):

@@ -28,11 +28,16 @@ box says the same. A later release adds or changes bullets here.
 
 ## Unreleased
 
-- **ZGW's mimics on game 1.4.3 (to confirm in game):** the mimic ambush crashed at plugin0+0x6d290, a ZGW getter
-  that reads the 1.4.3 AS component as an older nested wrapper. On 1.4.3 the getter now returns the component's actor
-  (`tools/exefs_plugins.py` `as_getter_sites`, after akashroshan135's analysis in issue #26), and the cache sync that
-  lets the mimics' AI hook install comes back for 1.4.3 only (`runtime/plugin_init.c` `environment`): 146 hooks on
-  1.4.3, 1.2.1 unchanged.
+- **ZGW's mimics on game 1.4.3 (to confirm in game):** the mimic ambush crashed twice over. First at plugin0+0x6d290,
+  a ZGW getter that reads the 1.4.3 AS component as an older nested wrapper: on 1.4.3 the getter now returns the
+  component's actor (`tools/exefs_plugins.py` `as_getter_sites`). Then in ZGW's callback trampoline
+  (plugin0+0x7a110), which re-bases LR from a runtime slot before entering its callback: the lift's tail call made
+  the callback's return unwind to the hook site's caller instead of back to the continuation. The trampoline is now
+  emitted as a fixed body that calls the callback and resumes at the slot's continuation (`recomp/patches.py`
+  `trampoline`, `recomp/gen.py` `trampoline_fn`), on both game versions. Both fixes follow
+  [akashroshan135's ZGW adapter](https://github.com/akashroshan135/zgw-adapter-for-totk-recomp) and his analysis in
+  issue #26; the code is ours. The cache sync that lets the mimics' AI hook install comes back for 1.4.3 only
+  (`runtime/plugin_init.c` `environment`): 146 hooks on 1.4.3, 1.2.1 unchanged.
 - **Compendium Patcher:** asks for "the ZGW 1.0.8 portable exe" and finds it in Downloads by its version, and finds
   the app's own exe inside it after unpacking, so neither the patcher nor its README spells out ZGW's long name.
 

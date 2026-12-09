@@ -993,10 +993,37 @@ def as_getter_sites(rec, name, module):
     return lines
 
 
+# [ZGW] ZGW's plugin enters one of its callbacks through a small trampoline that re-bases LR first:
+# adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b <callback> (plugin0+0x7a110 in ZGW 1.0.8 and 1.1.0, the only
+# ldar x30,[x16] in its .text; the fork lifts that load as lda64, recomp/lifter.py ldst_excl). The slot, in the
+# plugin's .bss, holds the continuation the callback returns to. An ordinary lift tail-calls the callback and its
+# `ret` unwinds to main's caller instead (recomp/gen.py Emitter.trampoline_fn), so plugin_lines marks every match
+# with a `trampoline` line. The idea and the signature come from akashroshan135's ZGW adapter
+# (EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS issue #26); the code below is our own.
+def trampoline_sites(rec, name, module):
+    """`trampoline` lines for the LR-rebase trampolines of module's .text (recomp/gen.py Emitter.trampoline_fn),
+    one per match; none when the plugin has no such trampoline. A match is the four words above, with the slot in
+    the plugin's data or bss (the continuation its init writes there) and the `b` into the plugin's .text."""
+    mods = {m['name']: m for m in rec['modules']}
+    img, p = rec['images'][module], mods[module]
+    lines = []
+    for o in range(0, p['text_end'] - 12, 4):
+        w = struct.unpack_from('<4I', img, o)
+        if w[2] != patches.TRAMP_LDAR or w[3] >> 26 != 5:
+            continue
+        slot = patches.adrp_add(p['base'] + o, w[0], w[1])
+        if slot is None or not p['text_end'] <= slot - p['base'] < len(img):
+            continue
+        target = patches.branch_target(w[3], p['base'] + o + 12) - p['base']
+        lines.append(f'trampoline {module} {o:x} {slot - p["base"]:x} {target:x}'
+                     '   # ZGW: re-bases LR before its callback')
+    return lines
+
+
 def plugin_lines(rec, hooks, name, record_dir, module):
     """The patch lines of the accepted plugin module (recomp/patches.py) for set name: the plugin line, the expected
-    writes (the words at its hooks' sites), the hook sites and code words, the orig lines, the stubs, the seeds and
-    the entries."""
+    writes (the words at its hooks' sites), the hook sites and code words, the orig lines, the trampolines, the
+    stubs, the seeds and the entries."""
     lines = []
     mods = {m['name']: m for m in rec['modules']}
     p = mods[module]
@@ -1068,6 +1095,7 @@ def plugin_lines(rec, hooks, name, record_dir, module):
     for head, edges in sorted(yield_spins(img, p['text_end']).items()):
         lines.append(f'spin {module} {head:x} ' + ' '.join(f'{b:x}' for b in edges) + '   # a loop with a yield')
     lines += as_getter_sites(rec, name, module)
+    lines += trampoline_sites(rec, name, module)
     return lines
 
 

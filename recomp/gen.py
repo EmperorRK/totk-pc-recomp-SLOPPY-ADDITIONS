@@ -302,7 +302,7 @@ class Emitter:
 
     def __init__(self, mod, starts, patched=None, reg_locals=regs.LOCALS, callee_saved=True, spins=None,
                  v_locals=vlocals.LOCALS, v_trust=False, hooks=None, fn_enter_all=False, picks=None, origs=None,
-                 codes=None):
+                 codes=None, tramps=None):
         self.mod = mod
         self.starts = starts
         self.patched = patched or {}   # {address: [(set index, [replacement words])]} (recomp/patches.py)
@@ -313,6 +313,9 @@ class Emitter:
         # index in file order]}, code_copies)
         self.codes = codes or {}
         self.copies = code_copies(self.codes, starts)
+        # recomp/patches.py `trampoline`: {trampoline address: (slot address, callback address)}, the LR-rebasing
+        # trampolines function() emits a fixed body for (trampoline_fn)
+        self.tramps = tramps or {}
         self.copying = None            # the set whose copy function() lifts now, else None
         self.orig_copy = False         # function() lifts orig_name(entry), whose code copies are the orig ones
         self._overlays = {}
@@ -542,6 +545,8 @@ class Emitter:
     def function(self, entry, end):
         """(lines of C, referenced function starts) for the guest function [entry, end)."""
         mod, starts = self.mod, self.starts
+        if self.copying is None and entry in self.tramps:
+            return self.trampoline_fn(entry)
         insns = [mod.lift(a) for a in range(entry, end, 4)]
         if self.copying is not None:
             insns = self.constant_branches(insns, entry, end)
@@ -744,6 +749,37 @@ class Emitter:
         self.stats['instructions'] += len(insns)
         return out, refs
 
+    def trampoline_fn(self, entry):
+        """C of an LR-rebase trampoline (recomp/patches.py `trampoline`): ZGW's
+        `adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b <callback>` (the four words tools/exefs_plugins.py
+        trampoline_sites matches) re-bases LR from a runtime slot before tail-entering its callback, so the
+        callback's `ret` must go to the slot's continuation and not to where the hook site's branch came from. An
+        ordinary lift tail-calls the callback (jump above), and the callback's C `return` then unwinds to main's
+        caller instead of resuming at the continuation, so the frame completes wrongly (the 1.4.3 mimic ambush
+        crash, EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS issue #26). Instead: read the continuation into a local,
+        put it in x30 as the guest does, call the callback (not tail — its C `return` comes back here) and resume
+        the dispatch at the continuation. The idea and the signature come from akashroshan135's ZGW adapter
+        (issue #26); the words below are our own."""
+        slot, target = self.tramps[entry]
+        self.stats['trampolines'] += 1
+        self.stats['functions'] += 1
+        refs = set()
+        if target in self.starts:
+            refs.add(target)
+            call = f'    {fname(target)}(c);'
+        else:
+            self.stats['external_calls'] += 1
+            call = f'    c->pc = {hx(target)}; rt_dispatch(c);'
+        enter = [f'    FN_ENTER({hx(entry)});'] if self.hooks is None or entry in self.hooks else []
+        return ([f'void {fname(entry)}(Cpu *c) {{', *enter,
+                 f'    c->x[16] = {hx(slot)};',                 # adrp x16, slot page; add x16, x16, #lo
+                 f'    uint64_t cont = lda64(c->x[16]);',       # ldar x30, [x16]: the continuation the init left
+                 f'    c->x[30] = cont;',
+                 call,
+                 f'    c->pc = cont;',
+                 f'    {MUSTTAIL} rt_dispatch(c);',
+                 '}'], refs)
+
 
 def chunk_text(name, number, emitter, fns):
     """C text of one chunk. fns: [(entry, end)]."""
@@ -839,7 +875,8 @@ def _emitter(name):
                                            hooks=_W['patches'].hooks_for(name, base),
                                            picks=_W['patches'].picks_for(name, base),
                                            origs=_W['patches'].origs_for(name, base),
-                                           codes=_W['patches'].codes_for(name, base), **_W['opts'])
+                                           codes=_W['patches'].codes_for(name, base),
+                                           tramps=_W['patches'].trampolines_for(name, base), **_W['opts'])
     return e
 
 
@@ -977,7 +1014,7 @@ def code_copies(codes, starts):
 
 
 def chunk_key(mod_key, number, fns, patched, site_addrs, spins, spin_addrs, hook_addrs, picks=None, origs=None,
-              codes=None):
+              codes=None, tramps=None):
     """Key of one chunk: its module, number (in its header) and functions, and the patch sites (set index and
     replacement words, @page resolved, so the patch page is in them), the pick index and values of its contested
     sites, spin waits and hooked functions inside its address range; hook_addrs None (FN_ENTER in every function) keys
@@ -996,6 +1033,9 @@ def chunk_key(mod_key, number, fns, patched, site_addrs, spins, spin_addrs, hook
     written = [[a, list(map(list, codes[a]))] for a in in_span(sorted(codes or ()), lo, hi)]
     if written:   # none: the key it had before `code` lines
         parts.append(written)
+    tp = [[a, list(tramps[a])] for a in in_span(sorted(tramps or ()), lo, hi)]
+    if tp:   # none: the key it had before `trampoline` lines
+        parts.append(tp)
     return _key(*parts)
 
 
@@ -1177,6 +1217,7 @@ def main():
             mkey = _key(mkey, table.plugin_inputs(name), _sha256(Path(table.plugins[name]['image']).read_bytes()))
         patched, spins, picks = table.for_module(name, base), table.spins_for(name, base), table.picks_for(name, base)
         codes = table.codes_for(name, base)
+        tramps = table.trampolines_for(name, base)
         origs = table.origs_for(name, base)
         bad = sorted(origs - set(abs_starts.tolist()))
         if bad:
@@ -1191,7 +1232,7 @@ def main():
         for number, (i0, i1) in enumerate(chunks):
             fns = list(zip(abs_starts[i0:i1].tolist(), ends[i0:i1].tolist()))
             key = chunk_key(mkey, number, fns, patched, site_addrs, spins, spin_addrs, hook_addrs, picks, origs,
-                            codes)
+                            codes, tramps)
             tasks.append((int(est[i0:i1].sum()), (name, number, str(moddir / f'{name}_{number:04d}.c'), fns, key)))
         paths[name] = (str(path), base)
         starts_abs[name] = abs_starts

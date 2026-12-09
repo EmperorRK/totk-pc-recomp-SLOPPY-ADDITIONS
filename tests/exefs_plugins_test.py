@@ -645,6 +645,24 @@ class Lines(unittest.TestCase):
         self.assertIn(f'entry main {SITE_OFF + 12:x}', out)
         self.assertFalse(any(x.startswith(('site', 'orig', 'stub')) for x in out), out)
 
+    def test_trampoline_line(self):
+        # ZGW's LR-rebase trampoline: adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b <callback>
+        rec = record()
+        out = self.lines(rec)
+        self.assertFalse(any(x.startswith('trampoline') for x in out), out)
+        img = bytearray(rec['images']['plugin0'])
+        slot, at = PLUGIN + 0xD500, 0x8000
+        struct.pack_into('<4I', img, at,
+                         patches.adrp(PLUGIN + at, slot, 16),
+                         0x91000000 | (slot & 0xFFF) << 10 | 16 << 5 | 16,
+                         patches.TRAMP_LDAR,
+                         b(PLUGIN + at + 12, PLUGIN + CB_OFF))
+        rec['images']['plugin0'] = bytes(img)
+        out = self.lines(rec)
+        tramp = [x for x in out if x.startswith('trampoline')]
+        self.assertEqual(len(tramp), 1, out)
+        self.assertEqual(tramp[0].split()[:5], ['trampoline', 'plugin0', '8000', 'd500', '66f0'])
+
     def test_image_path_roundtrips_through_the_patch_table(self):
         rec = record()
         mods = [(m['name'], m['base'], m['size']) for m in rec['modules']]
