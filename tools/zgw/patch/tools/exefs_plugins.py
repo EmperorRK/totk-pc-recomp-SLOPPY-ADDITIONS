@@ -946,10 +946,84 @@ def entries(rec, hooks, module):
     return sorted(out), sorted(v - base for v in veneers | tramps if base <= v < base + p['text_end'])
 
 
+# [ZGW] ZGW's plugin has a small getter that walks an event wrapper: cbz x0; ldr x0, [x0, #8]; cbz; ldr x0, [x0, #8];
+# cbz; ldr x0, [x0, #0x1f8]; ret (plugin+0x6d290 in ZGW 1.1.0). The mimic ambush's AINB node calls it on game 1.4.3
+# with a game::component::AS, whose owning actor is at +0x18 and whose +8 is its debug name: the second load reads
+# text and the third faults (access violation at plugin0+0x6d290 from plugin0+0x7b158). AINB nodes call the same
+# getter with the old nested layout. So on 1.4.3 the getter's first load is replaced: when [x0] is the AS vtable
+# (main+0x3678648 of 1.4.3) it returns [x0+0x18], otherwise it goes on as before. The idea and the vtable come from
+# akashroshan135's ZGW adapter (EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS issue #26); the words below are our own.
+AS_GETTER = (0xb40000c0, 0xf9400400, 0xb4000080, 0xf9400400, 0xb4000040, 0xf940fc00, 0xd65f03c0)
+AS_VTABLE = {143: 0x3678648}   # game version -> main offset of game::component::AS's vtable
+
+
+def as_getter_sites(rec, name, module):
+    """`site` lines that teach ZGW's event getter (AS_GETTER) the 1.4.3 AS component, one per match in module's
+    .text; none on a game version without an AS_VTABLE entry. Registers x9-x12 are the getter's own scratch (the
+    AAPCS lets a callee change them), and no word writes the flags."""
+    vtable = AS_VTABLE.get(rec.get('game_version'))
+    if vtable is None:
+        return []
+    mods = {m['name']: m for m in rec['modules']}
+    img, p = rec['images'][module], mods[module]
+    sig = struct.pack('<7I', *AS_GETTER)
+    lines, at = [], img.find(sig, 0, p['text_end'])
+    while at >= 0:
+        if at % 4 == 0:
+            site = at + 4                       # the first ldr x0, [x0, #8]: x0 is not null there
+            pc, vt = p['base'] + site, mods['main']['base'] + vtable
+            words = [
+                0xf9400009,                     # ldr x9, [x0]            the object's vtable
+                patches.adrp(pc, vt, 10),       # adrp x10, AS vtable
+                0x91000000 | (vt & 0xfff) << 10 | 10 << 5 | 10,   # add x10, x10, #lo12
+                0xca0a0129,                     # eor x9, x9, x10         0 for an AS component
+                0xcb0903eb,                     # neg x11, x9
+                0xaa09016b,                     # orr x11, x11, x9
+                0x937ffd6b,                     # asr x11, x11, #63       x11 = 0 for AS, all ones otherwise
+                0xf9400c0c,                     # ldr x12, [x0, #0x18]    the AS component's actor
+                0xf9400400,                     # ldr x0, [x0, #8]        the getter's own load
+                0x8a0b0000,                     # and x0, x0, x11
+                0x8a2b018c,                     # bic x12, x12, x11
+                0xaa0c0000,                     # orr x0, x0, x12         AS: the actor, otherwise [x0+8]
+                0xb4000000 | 5 << 5 | 11,       # cbz x11, the getter's ret (site + 0x14)
+            ]
+            lines.append(f'site {name} {module} {site:x} {AS_GETTER[1]:08x} ' + ' '.join(f'{w:08x}' for w in words)
+                         + '   # ZGW getter: 1.4.3 AS component')
+        at = img.find(sig, at + 4, p['text_end'])
+    return lines
+
+
+# [ZGW] ZGW's plugin enters one of its callbacks through a small trampoline that re-bases LR first:
+# adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b <callback> (plugin0+0x7a110 in ZGW 1.0.8 and 1.1.0, the only
+# ldar x30,[x16] in its .text; the fork lifts that load as lda64, recomp/lifter.py ldst_excl). The slot, in the
+# plugin's .bss, holds the continuation the callback returns to. An ordinary lift tail-calls the callback and its
+# `ret` unwinds to main's caller instead (recomp/gen.py Emitter.trampoline_fn), so plugin_lines marks every match
+# with a `trampoline` line. The idea and the signature come from akashroshan135's ZGW adapter
+# (EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS issue #26); the code below is our own.
+def trampoline_sites(rec, name, module):
+    """`trampoline` lines for the LR-rebase trampolines of module's .text (recomp/gen.py Emitter.trampoline_fn),
+    one per match; none when the plugin has no such trampoline. A match is the four words above, with the slot in
+    the plugin's data or bss (the continuation its init writes there) and the `b` into the plugin's .text."""
+    mods = {m['name']: m for m in rec['modules']}
+    img, p = rec['images'][module], mods[module]
+    lines = []
+    for o in range(0, p['text_end'] - 12, 4):
+        w = struct.unpack_from('<4I', img, o)
+        if w[2] != patches.TRAMP_LDAR or w[3] >> 26 != 5:
+            continue
+        slot = patches.adrp_add(p['base'] + o, w[0], w[1])
+        if slot is None or not p['text_end'] <= slot - p['base'] < len(img):
+            continue
+        target = patches.branch_target(w[3], p['base'] + o + 12) - p['base']
+        lines.append(f'trampoline {module} {o:x} {slot - p["base"]:x} {target:x}'
+                     '   # ZGW: re-bases LR before its callback')
+    return lines
+
+
 def plugin_lines(rec, hooks, name, record_dir, module):
     """The patch lines of the accepted plugin module (recomp/patches.py) for set name: the plugin line, the expected
-    writes (the words at its hooks' sites), the hook sites and code words, the orig lines, the stubs, the seeds and
-    the entries."""
+    writes (the words at its hooks' sites), the hook sites and code words, the orig lines, the trampolines, the
+    stubs, the seeds and the entries."""
     lines = []
     mods = {m['name']: m for m in rec['modules']}
     p = mods[module]
@@ -1020,6 +1094,8 @@ def plugin_lines(rec, hooks, name, record_dir, module):
         lines.append('entry main ' + ' '.join(f'{o:x}' for o in back))
     for head, edges in sorted(yield_spins(img, p['text_end']).items()):
         lines.append(f'spin {module} {head:x} ' + ' '.join(f'{b:x}' for b in edges) + '   # a loop with a yield')
+    lines += as_getter_sites(rec, name, module)
+    lines += trampoline_sites(rec, name, module)
     return lines
 
 

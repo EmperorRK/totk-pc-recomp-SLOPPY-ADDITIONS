@@ -17,7 +17,7 @@ camera, a profiler and quality-of-life fixes on top.
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
 **[Download the latest release][latest-release]** ·
-[What's in 1.3.5.5](#whats-in-1355) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
+[What's in 1.3.5.6](#whats-in-1356) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
 [Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
 [Report a problem](#reporting-a-problem)
@@ -25,9 +25,9 @@ camera, a profiler and quality-of-life fixes on top.
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
 
-## What's in 1.3.5.5
+## What's in 1.3.5.6
 
-<!-- Every feature the current release includes, as of 1.3.5.5. Keep in step with "Features in 1.3.5.5 and later" in
+<!-- Every feature the current release includes, as of 1.3.5.6. Keep in step with "Features in 1.3.5.6 and later" in
      CHANGELOG.md, which the release notes repeat. A later release adds or changes bullets here. -->
 
 - **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
@@ -43,7 +43,7 @@ This is a fork, not the upstream project. It builds on
   the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
   seconds. [More](#updating)
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
-  ZGW runs on game 1.2.1 and 1.4.3 (its mimic chests only on 1.2.1), and its companion map follows Link live. [More](#zgw-mod-support)
+  ZGW runs on game 1.2.1 and 1.4.3, mimics included, and its companion map follows Link live. [More](#zgw-mod-support)
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes. [More](#quality-of-life-and-the-ports-fixes)
 
@@ -131,7 +131,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.5.5](#whats-in-1355); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.5.6](#whats-in-1356); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is partly broken in the 1.3 line; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -166,7 +166,7 @@ says whether it is on before you touch it.
 | [14 native cheats](#native-cheats) | Cheats | 8 on both, 6 on 1.2.1 | off |
 | [Ultrahand part limit 128](#quality-of-life-and-the-ports-fixes) | Quality of life | both | on |
 | [High-frame-rate fixes](#quality-of-life-and-the-ports-fixes) | `totk.ini` | both | on |
-| [ZGW mod support](#zgw-mod-support), converter and Compendium Patcher | Mods | both (mimics: 1.2.1) | — |
+| [ZGW mod support](#zgw-mod-support), converter and Compendium Patcher | Mods | both | — |
 | Ray tracing (experimental, partly broken) | Lighting | both | off, leave off |
 
 <details>
@@ -297,15 +297,10 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
 
 ### ZGW mod support
 
-> [!WARNING]
-> **ZGW's mimics are still not working on game 1.4.3**: the mimic chests stay closed. Until that is fixed, play ZGW on
-> the game's **1.2.1** update. **v1.3.5.3 and v1.3.5.4 refuse ZGW's code on game 1.2.1** (the Mods tab shows ZGW as
-> *On, not used*): update to v1.3.5.5, or run the [ZGW Converter](tools/zgw/README.md) on the install.
-
 The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
 itself: the port reads TKMM's archive format, leaves out the Switch-only plugins (UltraCam, WiiXLaunch) and builds
 ZGW's code plugin in. The converter in this repo still installs a TKMM export as its own `mods\ZGW` folder, and that
-path is tested on game **1.2.1** (103 hooks, played) and **1.4.3** (142 hooks, booted).
+path is tested on game **1.2.1** (103 hooks, played) and **1.4.3** (146 hooks, played).
 
 - **Install (archive):** put `ZGW-1.0.8.tkcl` in `mods\` and start the game. The setup merges it (about a minute for
   2.7 GB) and starts the game again; see [docs/mods.md#tkmm-archives-tkcl](docs/mods.md#tkmm-archives-tkcl).
@@ -366,8 +361,8 @@ figure, 1080p 0.25×). How the numbers were measured and how to replace them wit
   of crashing, but the limit is real.
 - **The second cheat tranche is 1.2.1-only.** On 1.4.3 its six rows are greyed out; the first eight work on both.
 - **ZGW is per game update.** A merge made for one update will not load on another; `tools/zgw` detects and warns.
-- **ZGW's mimics do not work on game 1.4.3.** The mimic chests stay closed. Play ZGW on game **1.2.1** until they
-  do.
+- **ZGW's mimics work on game 1.4.3 since v1.3.5.6** (the ambush crash, and before that the closed chests, are fixed;
+  1.2.1 unchanged).
 
 ## Suggesting a feature
 

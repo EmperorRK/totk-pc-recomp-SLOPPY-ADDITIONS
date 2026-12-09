@@ -7,17 +7,17 @@
 #   - find the TKMM merge result inside whatever folder the user picked;
 #   - build <game>\mods\<name> from it (RomfsLiteEX parts merged, UltraCam and
 #     WiiXLaunch plugins left out), swapping it in only when the copy is complete;
-#   - patch TotK Recomp's two build files (hash-checked, originals kept as .orig)
+#   - patch TotK Recomp's build files (hash-checked, originals kept as .orig)
 #     and clear the build-cache files that would stop a rebuild;
 #   - remove the mod and restore the build files again.
 #
 # Everything is plain PowerShell 5.1 so ZGW-GUI.cmd can run it with Windows PowerShell.
 
 $script:ZgwTitleId = '0100F2C0115B6000'
-# TotK Recomp 0.5.2 and newer are NOT supported: 0.5.2 changed the two build files this patch replaces, so ZGW support covers the 0.5.1 line only (stock 0.5.1+889da4e7 and the SLOPPY ADDITIONS 1.x-custom builds made from it).
+# TotK Recomp 0.5.2 and newer are NOT supported: 0.5.2 changed the build files this patch replaces, so ZGW support covers the 0.5.1 line only (stock 0.5.1+889da4e7 and the SLOPPY ADDITIONS 1.x-custom builds made from it).
 #
 # The TotK Recomp releases this tool patches: stock 0.5.1, and the SLOPPY ADDITIONS fork (0.5.1 plus its own patches,
-# whose release string is 1.2-custom+<commit>). Both ship the same two build files, so both are patched the same way.
+# whose release string is 1.2-custom+<commit>). Both ship the same build files, so both are patched the same way.
 $script:ZgwSupportedRelease = '0.5.1+889da4e7'
 $script:ZgwSupportedPattern = '^\d+(\.\d+)+-custom(\+[0-9A-Fa-f]{7,})?$'
 $script:ZgwSupportedText = '0.5.1+889da4e7, or any SLOPPY ADDITIONS 1.x-custom build'
@@ -39,7 +39,7 @@ $script:ZgwProductVersions = @{
     '140' = '1.4.3'; '143' = '1.4.3'
 }
 
-# True for a TotK Recomp release whose two build files this tool can patch.
+# True for a TotK Recomp release whose build files this tool can patch.
 function Test-ZgwRelease([string]$Version) {
     if (-not $Version) { return $false }
     return ($Version -eq $script:ZgwSupportedRelease) -or ($Version -match $script:ZgwSupportedPattern)
@@ -48,18 +48,38 @@ $script:ZgwPatchFiles = @(
     [pscustomobject]@{
         Rel  = 'runtime\plugin_init.c'
         Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452'
-        # The file releases 1.3.5.3 and 1.3.5.4 ship (their cache-sync change, taken back in 1.3.5.5, stops ZGW's
-        # code on game 1.2.1): the tool puts the 1.3.5 file back.
-        Old  = @('576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e')
-        New  = 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534'
+        # The files of releases 1.3.5.3 and 1.3.5.4 (their cache-sync change stops ZGW's code on game 1.2.1) and of
+        # 1.3.5 to 1.3.5.5: the tool puts the current file back, whose cache sync runs on game 1.4.3 only.
+        Old  = @('576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e',
+                 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534')
+        New  = 'd2d42a45a9b13c1ca72a34a4c67b60198e36059b7b7b71bff3e8d5776e6487d0'
     },
     [pscustomobject]@{
         Rel  = 'tools\exefs_plugins.py'
         Orig = '9a6f9df202ab7df77cc61f2a953b32eabaac895e1d6cf98955aad3456d60cc9c'
-        # Older ZGW files; New is the checker releases 1.3.5 to 1.3.5.5 ship.
+        # Older ZGW files, the checker of releases 1.3.5 to 1.3.5.5, and the getter-fix checker; New adds the 1.4.3
+        # mimic ambush trampoline line (tools/exefs_plugins.py trampoline_sites) on top of the getter fix.
         Old  = @('b5971a3e759754b783482a2a647bd999544600e99777e3ea0c3adb92dea06e59',
-                 '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3')
-        New  = 'cce336d28c7d279ee6b11046411801a2070a778c8dd557c4a5064d0e76496e30'
+                 '0d665cacaf4d86d6e507d18c96308bcd2586932df3100dc9a9438d51e1452df3',
+                 'cce336d28c7d279ee6b11046411801a2070a778c8dd557c4a5064d0e76496e30',
+                 'b139809d6a769346160eb9bfa0cde3d58fbfdf8119bd9afd0485fa6808554775')
+        New  = '38c363e7c987a5b1df26296e2c1ce0571d27ffc6216a7994a49e4f91bca6b46a'
+    },
+    [pscustomobject]@{
+        Rel  = 'recomp\patches.py'
+        Orig = '1068a69b626ea4c70355352d25169613e72094d7a4ed03f464b8a72d3044f819'
+        # The patch table release 1.3.5.5 ships; New reads the trampoline line the checker emits, the 1.4.3 mimic
+        # ambush fix (recomp/patches.py trampoline).
+        Old  = @('2eda5b14128eab5610afbe125ae9e3ccd80e6a4a06e8599fdd50e684e80392d2')
+        New  = '3dde875fbbc8507244be4bbfc59b9d8c39aaafdc351064ea13fa7280df3a96f6'
+    },
+    [pscustomobject]@{
+        Rel  = 'recomp\gen.py'
+        Orig = 'd7a36272116aff09130a8a9ad6280089f135f2889f2560fec5a407f80fcf5be1'
+        # The generator release 1.3.5.5 ships; New emits the fixed body of ZGW's LR-rebase trampoline
+        # (recomp/gen.py Emitter.trampoline_fn) for that line, the 1.4.3 mimic ambush fix.
+        Old  = @('d88750663563d3865191a82ea05eafef658c488dfc4136198f2c4d6973404790')
+        New  = '016efb7b2459a318317ee9b3b9576139ceca14b003b2cf8fd95c1dee7f50eb46'
     }
 )
 
@@ -780,13 +800,14 @@ function Get-ZgwPatchSpec {
     return $spec
 }
 
-# The two build files are recognised in four states:
+# The build files are recognised in four states:
 #   Original  the untouched release file                                    -> keep it as .orig, then patch
 #   Outdated  the file an older ZGW tool wrote, which the 1.3 line ships     -> keep it if no .orig yet, upgrade it
 #   Patched   the file this tool writes                                     -> nothing to do
 #   Other     anything else                                                 -> stop without changing a file
-# An Outdated file is the 1.2.1-era plugin checker (b5971a3e...). It runs ZGW on game 1.2.1 but refuses the 1.4.3
-# plugin, so the tool upgrades it instead of calling it "already patched".
+# An Outdated file is a file an older ZGW tool wrote (the 1.2.1-era plugin checker b5971a3e..., the 1.3.5-line checker,
+# the getter-fix checker). Those versions run ZGW on game 1.2.1 or refuse the 1.4.3 plugin or the trampoline line, so
+# the tool upgrades them instead of calling them "already patched".
 function Test-ZgwPatchState {
     param([string]$Game, $Spec)
 
