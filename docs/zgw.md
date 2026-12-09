@@ -17,10 +17,6 @@ relocation forms a plugin's own code uses. Neither is specific to ZGW, and neith
   that reason, and the same rule applies to any other mod's plugin.
 ## Which builds work
 
-> [!WARNING]
-> **ZGW's mimics are broken on game 1.4.3.** The bug has been there since port version 1.3.3.1 and is still present in
-> the newest release, so until it is confirmed fixed, play ZGW on game **1.2.1**.
-
 | Port build | Game 1.2.1 | Game 1.4.3 |
 |---|---|---|
 | stock **0.5.1+889da4e7** | works, with this patch | works, with this patch |
@@ -28,10 +24,12 @@ relocation forms a plugin's own code uses. Neither is specific to ZGW, and neith
 | SLOPPY ADDITIONS **1.3** (the 0.5.2 rebase) | **works, played** - 1.3 ships the older ZGW checker, which handles 1.2.1 | **works once the tool upgrades its checker** - 1.3's checker predates the 1.4.3 relocation forms, so `tools/zgw` recognises it as an older ZGW patch and replaces it with the checker this branch carries (verified by re-checking a recorded 1.4.3 run; a played install is still to confirm) |
 | SLOPPY ADDITIONS **1.3.5.3, 1.3.5.4** | **refused** (*On, not used*): their cache-sync change makes the 1.2.1 plugin fail the checker; `tools/zgw` puts the 1.3.5 file back, and 1.3.5.5 takes the change out | runs (146 hooks): the mimic chest opens, but its ambush crashes the game |
 | SLOPPY ADDITIONS **1.3.5.5** | works, as 1.3.5 (103 hooks) | works, as 1.3.5 (142 hooks; the mimics stay closed) |
+| SLOPPY ADDITIONS **1.3.5.6** | works, as 1.3.5.5 (103 hooks) | **works, mimics included** (146 hooks; the ambush crash is fixed) |
 | stock upstream **0.5.2** and newer | not supported | not supported |
 
 The plugin verdict to look for in `build-cache\plugins.status` is `plugin - plugin0, <N> hooks` (**103** on game 1.2.1,
-**142** on 1.4.3). `1-Build-ZGW-Mod.ps1`, `2-Patch-Recomp.ps1` and the window tell four build-file states apart - the
+**142** on 1.4.3 before 1.3.5.6, **146** on 1.3.5.6 and later, where the mimics' AI hook installs). `1-Build-ZGW-Mod.ps1`,
+`2-Patch-Recomp.ps1` and the window tell four build-file states apart - the
 release's own file, an older ZGW patch (the 1.3 line's `b5971a3e…` checker), this tool's file, and anything else - and
 upgrade the older patch in place instead of mistaking it for the current one. The file the install had is kept as `.orig`.
 
@@ -94,7 +92,7 @@ line in `tools/exefs_plugins.py` to refuse the plugin instead.
 | Game update | Plugin verdict | `plugins.status` |
 |---|---|---|
 | 1.2.1 | accepted | `plugin - plugin0, 103 hooks` |
-| 1.4.3 | accepted | `plugin - plugin0, 142 hooks` |
+| 1.4.3 | accepted | `plugin - plugin0, 142 hooks` (1.3.5.6 and later: **146 hooks**, with the mimics' AI hook) |
 
 With the plugin in, the mod's romfs mounts as well: `RomFS ready: 304243 files, 37191 overlays, 24691 added`.
 

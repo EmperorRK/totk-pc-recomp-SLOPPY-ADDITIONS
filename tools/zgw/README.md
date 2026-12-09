@@ -3,10 +3,6 @@
 Run **ZGW** (and the rest of your TKMM mod list) on **TotK Recomp** on Windows. You do **not** need to copy or paste
 files by hand — the converter window does everything for you.
 
-> [!WARNING]
-> **ZGW's mimics are broken on game 1.4.3.** Until it is confirmed fixed, play ZGW on game **1.2.1** (merge for 1.2.1
-> in TKMM). The bug has been there since port version 1.3.3.1 and is still present in the newest release.
-
 ## Quick start (the easy way)
 
 1. **Merge your mods in TKMM as usual.**
@@ -44,7 +40,7 @@ files by hand — the converter window does everything for you.
 ## Which builds work
 
 Tested on game updates **1.2.1** and **1.4.3**, on stock TotK Recomp **0.5.1** and on the **SLOPPY ADDITIONS** fork
-(**1.0 to 1.3.5.5**). This is an unofficial workaround, not part of upstream TotK Recomp or ZGW.
+(**1.0 to 1.3.5.6**). This is an unofficial workaround, not part of upstream TotK Recomp or ZGW.
 
 - On the 0.5.1 line (stock 0.5.1 and SLOPPY ADDITIONS 1.0–1.2), the converter adds ZGW plugin support.
 - On the SLOPPY ADDITIONS **1.3 line** (the 0.5.2 rebase), ZGW support is already included. Releases **1.3.5.3** and
@@ -62,7 +58,7 @@ TotK Recomp normally refuses ZGW in two places:
    system's module loader (`nn::ro::LookupSymbol`), a request for the program ID (`GetInfo 18`), and its own way of
    relocating a function call. It also hooks the system library's file functions for RomfsLiteEX, which can't work in
    the port (its file functions run natively), so those hooks have to be skipped. The patch in this folder changes
-   the port's plugin check and loader to handle all of that. With it, the port accepts the plugin: **103 hooks** on game 1.2.1, **142 hooks** on 1.4.3.
+   the port's plugin check and loader to handle all of that. With it, the port accepts the plugin: **103 hooks** on game 1.2.1, **142 hooks** on 1.4.3 (**146** on 1.3.5.6 and later, the mimics' AI hook included).
 
 UltraCam, if your TKMM profile has it, is left out: TotK Recomp can't run it and has its own resolution, frame-rate
 and upscaling options instead. WiiXLaunch is left out too: it is a Switch-only loader the port cannot run.
@@ -202,7 +198,8 @@ minute means it skipped the plugin (see *Troubleshooting*). The game then starts
 Open the menu (F1) and go to **Mods**. ZGW should be on with no warning under it, and **Use ZGW without its code**
 should be **off**. With ZGW selected, the right-hand pane says how many game files it replaces and adds and how many
 hooks its plugin runs. `build-cache\plugins.status` in the game folder should read `plugin ... plugin0, <N> hooks`
-(**103** on game 1.2.1, **142** on 1.4.3).
+(**103** on game 1.2.1, **142** on 1.4.3 on releases before 1.3.5.6, **146** on 1.3.5.6 and later, where the mimics'
+AI hook installs).
 
 ![The Mods tab with ZGW on: the pane says it replaces 12,500 game files, adds 24,691, and its plugin runs 142 hooks into the game code](images/mods-tab.png)
 
@@ -224,7 +221,7 @@ in the background for the next start.
 | `-Check` says **TODO Plugin no verdict yet** | Nothing is wrong: the build has not recorded a verdict since the mod or the build files changed. Start `totk.exe` once; it rebuilds and writes `build-cache\plugins.status`, then check again. |
 | `-Check` says **FAIL Mod folder ... but this install runs ...** | `mods\ZGW` was merged for the other game update. Merge ZGW again in TKMM with that install's update selected, then install that merge. |
 | The log says `no rebuild: the last rebuild for them failed or was cancelled` | Delete `build-cache\rebuild.skip` and start again (`2-Patch-Recomp.ps1` does this; `-Check` names it first). |
-| The Mods tab says ZGW's plugin "cannot run in the port" | `build-cache\plugins.status` gives the reason. The patch covers ZGW on 1.2.1 (**103 hooks**) and on 1.4.3 (**142 hooks**): the 1.4.3 plugin relocates `adrp` and conditional branches its own way and reaches more of the kernel, and both are handled. A future ZGW or game update can still hit a new reason, which the status file names. |
+| The Mods tab says ZGW's plugin "cannot run in the port" | `build-cache\plugins.status` gives the reason. The patch covers ZGW on 1.2.1 (**103 hooks**) and on 1.4.3 (**142 hooks**, **146** on 1.3.5.6 and later, the mimics' AI hook included): the 1.4.3 plugin relocates `adrp` and conditional branches its own way and reaches more of the kernel, and both are handled. A future ZGW or game update can still hit a new reason, which the status file names. |
 | ZGW is on but "used without its code" | Switch **Use ZGW without its code** off on the Mods tab, delete `build-cache\plugins.status`, and restart. |
 | Crash while loading, especially at high resolution | Go back to 1080p and default shadows. |
 | Outfits or armor are invisible | ZGW's `Shader` folder is missing from `mods\ZGW\romfs`. Run step 2 again from a full TKMM export. |
@@ -259,7 +256,8 @@ the game without the plugin. **Remove ZGW** in the window does both in one step.
 - **Tested on game updates 1.2.1 and 1.4.3.** ZGW names game updates 1.0.0 to 1.4.3; the ones in between haven't been tried with the port.
 - **Game 1.4.3 on a 1.3-line install boots with the plugin in, but has had little play.** With the upgraded checker the
   1.4.3 plugin is accepted (142 hooks) and the game booted with ZGW's 37,191 files mounted on a 1.3 install; a 1.3.2
-  install records the same verdict. A long play-through on that combination has not been done yet.
+  install records the same verdict. SLOPPY ADDITIONS **1.3.5.6** plays the 1.4.3 mimics through (the ambush crash is
+  fixed, 146 hooks); a long play-through on a 1.3 install with the upgraded checker has not been done yet.
 - **ZGW's SD card settings don't load.** ZGW reads `ZGW\TOTK\Config\Heap.ini` from inside a hook on the system's SD card
   mount, which never runs in the port, so it uses its built-in heap sizes.
 - **Not every feature has been played through.** If one breaks or crashes, `logs\totk.log` from that run names the code

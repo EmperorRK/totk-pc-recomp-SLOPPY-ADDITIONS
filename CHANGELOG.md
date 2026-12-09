@@ -3,12 +3,12 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.5.5).
+(v1.3 to v1.3.5.6).
 
-## Features in 1.3.5.5 and later
+## Features in 1.3.5.6 and later
 
-Every feature the current release includes, as of 1.3.5.5; each release below lists only its own changes. The release
-notes of 1.3.5.5 and every later release repeat this section (`tools/release_notes.py`), and the README's "What's in"
+Every feature the current release includes, as of 1.3.5.6; each release below lists only its own changes. The release
+notes of 1.3.5.6 and every later release repeat this section (`tools/release_notes.py`), and the README's "What's in"
 box says the same. A later release adds or changes bullets here.
 
 - **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
@@ -22,13 +22,19 @@ box says the same. A later release adds or changes bullets here.
   the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
   seconds.
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
-  ZGW runs on game 1.2.1 and 1.4.3 (its mimic chests only on 1.2.1), and its companion map follows Link live.
+  ZGW runs on game 1.2.1 and 1.4.3, mimics included, and its companion map follows Link live.
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes.
 
-## Unreleased
+## 1.3.5.6 — 2026-12-09
 
-- **ZGW's mimics on game 1.4.3 (to confirm in game):** the mimic ambush crashed twice over. First at plugin0+0x6d290,
+**In short:** ZGW's mimic chests work on game 1.4.3: the ambush that crashed the game since v1.3.5.3 is fixed, and the
+port's own ZGW fixes are credited to the analysis behind them. Hotfix, on game 1.2.1 and 1.4.3.
+
+<details>
+<summary>Technical detail</summary>
+
+- **ZGW's mimics on game 1.4.3 (confirmed in game):** the mimic ambush crashed twice over. First at plugin0+0x6d290,
   a ZGW getter that reads the 1.4.3 AS component as an older nested wrapper: on 1.4.3 the getter now returns the
   component's actor (`tools/exefs_plugins.py` `as_getter_sites`). Then in ZGW's callback trampoline
   (plugin0+0x7a110), which re-bases LR from a runtime slot before entering its callback: the lift's tail call made
@@ -40,6 +46,8 @@ box says the same. A later release adds or changes bullets here.
   (`runtime/plugin_init.c` `environment`): 146 hooks on 1.4.3, 1.2.1 unchanged.
 - **Compendium Patcher:** asks for "the ZGW 1.0.8 portable exe" and finds it in Downloads by its version, and finds
   the app's own exe inside it after unpacking, so neither the patcher nor its README spells out ZGW's long name.
+
+</details>
 
 ## 1.3.5.5 — 2026-12-08
 
