@@ -33,6 +33,14 @@ box says the same. A later release adds or changes bullets here.
 - **Quality of life:** Ultrahand part limit 128, durability numbers, a pipeline profiler and the port's high-frame-rate
   fixes.
 
+## 1.3.6.4 — 2026-12-10
+
+**In short:** the release download carries `recomplauncher.json` again, so RecompLauncher can find, set up and start
+the game. Nothing changes in the game itself. On game 1.2.1 and 1.4.3.
+
+- **RecompLauncher:** 1.3.6.3's download was built without the launcher's `recomplauncher.json` and
+  `recomplauncher.cmd`, so RecompLauncher could not read it. Both are back in the full and the update download.
+
 ## 1.3.6.3 — 2026-12-10
 
 **In short:** Descend is built in: while aiming Ascend, click the left stick to go down through the roof, floor or
