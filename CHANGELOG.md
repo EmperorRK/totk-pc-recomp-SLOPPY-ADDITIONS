@@ -18,6 +18,8 @@ box says the same. A later release adds or changes bullets here.
 - **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default.
 - **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
   bypass key, the controller's Capture button, the F9 cursor key and a 30–240 fps slider.
+- **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
+  camera combo too), and the HUD hides on its own while the free camera is on (on by default).
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
   the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
   seconds.

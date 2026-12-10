@@ -138,10 +138,16 @@ On game 1.4.3, a chosen gamepad combo or a key steps the free camera through thr
 It is off by default: turn on *Free camera* on the Free camera tab (`freecam_patch = 1`) and restart. `freecam_pad`
 defaults to `capture` (a Switch Pro Controller's Capture button, Share on an Xbox Series pad, or the DualSense's mute
 button — unbound in the game, so toggling the camera never triggers a Switch action), and `freecam_key` defaults to
-`none`. Both can be changed in `totk.ini` or on the Keybinds tab (for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, and
-F2; `none` turns one off). An input script can press the combo as a
+`none`. Both can be changed in `totk.ini` or on the Keybinds tab (for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, the
+Home button, and F2; `none` turns one off). An input script can press the combo as a
 gamepad would; the keys bound to its buttons do not. While the free camera moves, the world goes on but the game gets
 no input, so Link stands where he was.
+
+The game HUD (hearts, minimap, icons, text) hides on its own while the free camera is on and comes back when it
+leaves (`hud_toggle_auto = 1`, the default; the Free camera tab's *Hide HUD with free camera* row). A separate
+rebindable toggle hides or shows it at any time, for a clean screenshot with the free camera off: `hud_toggle_key`
+(F12 by default) or `hud_toggle_pad` (a gamepad button or combo, Home included; `none` by default), both on the
+Keybinds tab and live. The F1 settings menu stays visible either way.
 
 Locked, the view stays where the flight left it and the game gets its input back. Link walks where the left stick
 points on screen, as the game steers him by the camera it draws. The right stick and the mouse turn the game camera,
