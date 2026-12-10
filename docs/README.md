@@ -8,7 +8,7 @@ and how to install it.
 | Document | What it covers |
 |---|---|
 | [Features at a glance](../README.md#features-at-a-glance) | Every feature the fork adds: where it is in the menu, the game updates it works on, its default |
-| [What's in 1.3.6.2](../README.md#whats-in-1362) | Every feature the current release includes, in one list; [CHANGELOG.md](../CHANGELOG.md) has each release's changes |
+| [What's in 1.3.6.3](../README.md#whats-in-1363) | Every feature the current release includes, in one list; [CHANGELOG.md](../CHANGELOG.md) has each release's changes |
 | [installer.md](installer.md) | The setup: what it asks for, what it builds from your files, updating an install |
 | [controls.md](controls.md) | Gamepad, keyboard and mouse bindings, the free camera's keys, remapping |
 | [menu.md](menu.md) | The F1 settings menu: its layout, each tab and what it is for |

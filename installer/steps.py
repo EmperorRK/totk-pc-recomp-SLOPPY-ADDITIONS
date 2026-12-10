@@ -1723,9 +1723,12 @@ class Lift(Step):
         plain = layout.patches(game_version(ctx))
         # (tool, patch file it writes, its outputs for the runtime: the status first, then the data file, the files it
         # reads, the warning when it fails)
+        # The ExeFS stage runs without mods too: it adds the built-in Descend (recomp/descend), whose patch set and data
+        # writes take the mods' path (tools/exefs_patches.py descend_lines).
+        descend = sorted((layout.recomp / 'descend').glob('*.pchtxt'))
         stages = [('cheats.py', 'patches-cheats.txt', [cheats_status(ctx)], cheat_files(ctx), 'warn.cheats_skipped'),
-                  ('exefs_patches.py', 'patches-exefs.txt', [exefs_status(ctx), exefs_data(ctx)], exefs_files(ctx),
-                   'warn.exefs_skipped')]
+                  ('exefs_patches.py', 'patches-exefs.txt', [exefs_status(ctx), exefs_data(ctx)],
+                   exefs_files(ctx) + descend, 'warn.exefs_skipped')]
         patches, skipped = plain, {}
 
         def drop(outputs):   # no status: the runtime treats every such file as not built

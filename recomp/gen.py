@@ -75,6 +75,7 @@ from check_content import GENERATED_MARKER  # noqa: E402
 from layout import layout, plugin_files, write as write_layout  # noqa: E402
 from lifter import Insn, hx  # noqa: E402
 from module import Module  # noqa: E402
+from nso import Nso  # noqa: E402
 
 TERMINATORS = ('b', 'br', 'ret', 'trap')
 MUSTTAIL = '__attribute__((musttail)) return'
@@ -124,13 +125,24 @@ def fn_head(name, static=False):
     return f'{"static " if static else ""}void {name}(Cpu *c_) {{ Cpu *const c = rt_cpu_rebase(c_);'
 
 
+def code_end(name, path, table):
+    """None, or .rodata's start when the patch table puts `code` words or `entry` starts into the zero padding after
+    the module's .text (a patch file's new code, tools/exefs_patches.py far_convert): the lift then covers that padding.
+    Without such lines the module lifts as it always did."""
+    offs = list(table.codes.get(name, {})) + list(table.entries.get(name, ()))
+    if not offs:
+        return None
+    n = Nso(str(path))
+    return n.rodata[0] if max(offs) >= n.text[0] + n.text[1] else None
+
+
 def open_module(name, path, base, table, plugin=False):
     """Module name for lifting: a plugin with a `plugin` line of the patch table (recomp/patches.py) is lifted from its
     image after the init, its inline-hook stubs returning where they would branch to their trampolines. A game module's
     `entry` lines are function starts of its lift."""
     p = table.plugins.get(name)
     if not p:
-        mod = Module(name, path, base, 'c', plugin=plugin)
+        mod = Module(name, path, base, 'c', plugin=plugin, code_end=code_end(name, path, table))
         mod.entries = sorted(base + o for o in table.entries.get(name, ()))
         return mod
     image = Path(p['image']).read_bytes()
@@ -317,7 +329,7 @@ def entry_starts(mod, starts, entries, br):
     cases outside its function through rt_dispatch, which only enters function starts; with every case a start, the
     table's br dispatches to them (the all-label fallback). An unresolved computed br there gets a warning: its targets
     are not known, so a case past the entry would stop the game with a named fatal."""
-    out, pc0 = set(), mod.lo
+    out, pc0, done = set(), mod.lo, set()
     for e in entries:
         if not mod.in_text(e):
             raise SystemExit(f'{mod.name}: the entry {e:#x} is outside its .text')
@@ -325,8 +337,11 @@ def entry_starts(mod, starts, entries, br):
         lo = pc0 + int(starts[k]) * 4
         hi = pc0 + int(starts[k + 1]) * 4 if k + 1 < len(starts) else mod.hi
         out.add(e)
-        if e == lo:
+        # each function's tables once: a patch file's new code puts thousands of entries into the padding after a few
+        # hundred functions (tools/exefs_patches.py far_convert)
+        if e == lo or lo in done:
             continue
+        done.add(lo)
         for i in br[(br >= (lo - pc0) >> 2) & (br < (hi - pc0) >> 2)].tolist():
             jt = jumptables.resolve(mod, pc0 + 4 * i, lo, hi)
             if jt:

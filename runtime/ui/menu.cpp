@@ -2175,15 +2175,16 @@ static void tab_advanced(float scale) {
 
 // ---- Quality of life: tweaks that change how the game plays rather than how it looks. Each is a code patch set from the
 // version's patch table, so a switch costs one byte load at its site and takes effect at once (no restart, no memory
-// write of ours). The page grows as the others land: shield surfing and Descend go here too.
+// write of ours). The page grows as the others land: shield surfing goes here too.
 extern "C" int rt_patch_set(const char *name);
 extern "C" void rt_patch_switch(int set, int on);
+extern "C" int mods_descend_usable(void);
 
 // A setting alone does not move a patch set: only cheats.c, mods.c and frame_rate.c call rt_patch_switch, because they
 // own their switches. The QOL rows own theirs, so this applies them, every frame the settings changed (cfg_version), so a
 // row, totk.ini, the menu test hook and "Reset all settings" all move the set without the QOL tab open. A site reads its
 // byte every execution, so the Ultrahand limit changes on the next attach and the durability reads on the next frame,
-// with no restart. A table without the set (1.1.0, 1.4.3 for durability_numbers) returns -1 and nothing moves.
+// with no restart. A table without the set (1.1.0 for durability_numbers) returns -1 and nothing moves.
 static void qol_apply(void) {
     static unsigned seen;
     static int first = 1;
@@ -2191,10 +2192,15 @@ static void qol_apply(void) {
     if (!first && v == seen) return;
     first = 0, seen = v;
     static const struct { const char *set, *key; } owned[] = {
-        {"ultrahand", "TOTK_ULTRAHAND_PARTS"}, {"durability_numbers", "TOTK_DURABILITY_NUMBERS"}};
-    static int applied[sizeof owned / sizeof *owned] = {-1, -1};
+        {"ultrahand", "TOTK_ULTRAHAND_PARTS"},
+        {"durability_numbers", "TOTK_DURABILITY_NUMBERS"},
+        {"descend", "TOTK_DESCEND"}};
+    static int applied[sizeof owned / sizeof *owned] = {-1, -1, -1};
     for (size_t i = 0; i < sizeof owned / sizeof *owned; i++) {
-        const int set = rt_patch_set(owned[i].set), want = cfg_bool(owned[i].key) ? 1 : 0;
+        // the built-in Descend runs only where mods.c could store its data and no enabled mod replaces it
+        // (mods.c descend_apply); otherwise its set stays off whatever the row says
+        const bool usable = strcmp(owned[i].set, "descend") || mods_descend_usable();
+        const int set = rt_patch_set(owned[i].set), want = usable && cfg_bool(owned[i].key) ? 1 : 0;
         if (set >= 0 && applied[i] != want) {
             rt_patch_switch(set, want);
             applied[i] = want;
@@ -2208,6 +2214,7 @@ static void tab_qol(float scale) {
     opt_begin("##qol", scale);
     opt_toggle("TOTK_ULTRAHAND_PARTS", UI_MENU_QOL_ULTRAHAND, UI_MENU_QOL_ULTRAHAND_DESC);
     opt_toggle("TOTK_DURABILITY_NUMBERS", UI_MENU_DURABILITY_NUMBERS, UI_MENU_DURABILITY_NUMBERS_DESC);
+    opt_toggle("TOTK_DESCEND", UI_MENU_QOL_DESCEND, UI_MENU_QOL_DESCEND_DESC);
     opt_end();
 }
 
@@ -3170,13 +3177,14 @@ static void toast_draw(const MenuTarget *t, float scale) {
 // `durability_numbers` patch set's read hook (runtime/m1_wear.c m1_durability_hover), which the same key switches: the
 // equipped item's from its actor, any other item's from GameData. Off draws nothing and the strip stays stock. With
 // infinite durability on (TOTK_CHEAT_DURABILITY) the cheat owns the hook's site, so nothing is drawn either. Game
-// version 1.2.1 only: no other version's table has the `durability_numbers` set.
+// versions 1.2.1 and 1.4.3: 1.1.0's table has no `durability_numbers` set.
 extern "C" int m1_durability_hover(int kind, int offset, uint32_t *count);
 extern "C" int menu_cursor_strip_hover(int *kind, int *offset, float *x, float *y);
 extern "C" int gfx_picture_rect(float out[4]);   // gfx.h: where the picture sits in the swapchain, as fractions
 
 static bool m1_durability_live(void) {
-    return rt_game_version == 121 && cfg_bool("TOTK_DURABILITY_NUMBERS") && !cfg_bool("TOTK_CHEAT_DURABILITY");
+    return (rt_game_version == 121 || rt_game_version == 143) && cfg_bool("TOTK_DURABILITY_NUMBERS") &&
+           !cfg_bool("TOTK_CHEAT_DURABILITY");
 }
 
 // Whether the overlay frames must run for the tag: the weapon, bow and shield strips stay open only while D-pad left or

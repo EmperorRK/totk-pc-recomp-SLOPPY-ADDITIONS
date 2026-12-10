@@ -942,7 +942,12 @@
 # gates, not one number. On by default; off is vanilla, where a 22nd part is refused. Builds past ~40 untested.
 # ultrahand_parts = 1
 # Durability numbers: while the weapon, bow or shield quick-select is open, the hovered item's remaining uses are
-# drawn above the selection frame (hidden while the strip slides). 1.2.1 only for now (the reads it hooks are measured
-# there); nothing is drawn while cheat_durability is on. Off by default; off leaves the strip stock. Changes while the
+# drawn above the selection frame (hidden while the strip slides). Game versions 1.2.1 and 1.4.3; nothing is drawn
+# while cheat_durability is on. Off by default; off leaves the strip stock. Changes while the
 # game runs take effect at once.
 # durability_numbers = 0
+# Descend: while aiming Ascend, a click of the left stick aims down instead, through the roof, floor or ground under
+# Link to the open space below it (Depths over a route down to the Depths). Game versions 1.2.1 and 1.4.3. On by
+# default; off is vanilla Ascend. Based on Ultimate Ascend (MIT; recomp/descend). Changes while the game runs take effect at once. With Ultimate Ascend installed as a
+# mod, the mod's copy runs and this switch does nothing.
+# descend = 1

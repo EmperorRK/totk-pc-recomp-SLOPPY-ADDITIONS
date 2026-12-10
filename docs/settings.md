@@ -137,12 +137,19 @@ Leaves out every draw whose fragment shader it names, in the form `skip_cs` take
 | `test_pad_stall` | `<ms>,<s>` makes one update of the `test_pad` gamepad take ms milliseconds every s seconds, as SDL's device detection does when a controller connects or drops. | Only with `test_pad`; checks that no frame waits for a slow SDL gamepad call. | Caution |
 | `test_prepare_shaders` | `1` translates every recorded shader on all usable CPUs during start. | Start takes longer and fills the shader cache folder; the CPU is fully used while it runs. | Caution |
 | `durability_numbers` (default `0`) | `1` draws the hovered weapon's, bow's or shield's remaining uses above the quick-select cursor frame while that strip is open, hidden while the strip slides (QOL tab). [More](#durability_numbers) | Off: the stock strip and the game's own loads. | Safe |
+| `descend` (default `1`) | The built-in Descend (QOL tab): while aiming Ascend, a click of the left stick aims down through the roof, floor or ground under Link, and A takes him to the open space below. From Ultimate Ascend (MIT). [More](#descend) | `0` is vanilla Ascend. | Safe |
 
 #### `durability_numbers`
 
-`1` draws the hovered weapon's, bow's or shield's remaining uses above the quick-select cursor frame while that strip is open, hidden while the strip slides (QOL tab). It switches the `durability_numbers` patch set: the durability read hook (1.2.1 main+0x835F58) keeps the equipped item's live count and pouch handle, and hovered offsets are read from GameData on the game thread (`runtime/m1_wear.c`). 1.2.1 only; on 1.1.0 and 1.4.3 it does nothing. Nothing is drawn while `cheat_durability` is on (the cheat owns the same sites).
+`1` draws the hovered weapon's, bow's or shield's remaining uses above the quick-select cursor frame while that strip is open, hidden while the strip slides (QOL tab). It switches the `durability_numbers` patch set: the durability read hook (main+0x835F58 on 1.2.1, main+0x2829F4 on 1.4.3) keeps the equipped item's live count and pouch handle, and hovered offsets are read from GameData on the game thread (`runtime/m1_wear.c`). Game versions 1.2.1 and 1.4.3; on 1.1.0 it does nothing. Nothing is drawn while `cheat_durability` is on (the cheat owns the same sites).
 
 **Effect of changing it.** Off: the stock strip and the game's own loads.
+
+#### `descend`
+
+The built-in Descend, on game versions 1.2.1 and 1.4.3 (QOL tab). While aiming Ascend, a click of the left stick switches the aim down: a green marker shows where Link comes out under the roof, floor or ground he stands on, the A prompt reads Descend (Depths, with a dimmer marker, over a route down to the Depths), and A goes there through the same preview as Ascend, where B returns. It is based on Ultimate Ascend (MIT): its patch files for 1.2.1 and 1.4.3 in `recomp/descend/` become the patch set `descend` of every build (`tools/exefs_patches.py` descend_lines), with the mod's new code lifted into the game, and the runtime stores the mod's words in main's zero gaps at start whether the setting is on or not (`runtime/mods.c` descend_apply), since only the set's code reads them. One word differs from the release: the Descend prompt takes the message id -3 instead of -1. The game redraws a prompt's text only on a new id and can hold -1 already, so the release's prompt could keep the layout's default text (Japanese "[長押し]"). `recomp/descend/README.md` names it. The switch takes effect at once (`runtime/ui/menu.cpp` qol_apply); the mod starts itself at its first input poll after the set goes on. With Ultimate Ascend installed as a mod that patches the same sites, the mod's copy runs while it is on and this setting does nothing.
+
+**Effect of changing it.** `0` is vanilla Ascend: no left-stick switch and no Descend prompt.
 
 ## Input
 

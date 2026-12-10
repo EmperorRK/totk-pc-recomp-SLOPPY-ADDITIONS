@@ -1420,3 +1420,57 @@ set spurchime TOTK_HORSE_SPUR_CHIME_FIX 1
 site spurchime main 215028c f9400d00 f9400d00 bd405000 1e203920 1e260009 37f800c9
 #   ldr x0, [x8, #0x18] (Recover); ldr s0, [x0, #0x50] (speed); fsub s0, s9, s0; fmov w9, s0;
 #   tbnz w9, #31, 0x21502a4 (frame < speed: skip Play)
+
+# ---- The rest of the 1.2.1 native cheats and the durability numbers on 1.4.3 (2026-12-10). Each original word was read
+# from the 1.4.3 main (build 277178B7DBA1B6D4) and matches. Time stop, stealth and the damage multipliers are the
+# 1.4.3 cheat file's own sites and words. The cheat file has no fall damage or pickup cheat, and its glider cheat
+# rewrites a constant while A is held instead of the 1.2.1 code sites, so those three were found by their code: the
+# pickup site by the same two hashes around the same load (0x22344481 and 0xe1754905), the glider sites by the same
+# twelve instructions around the clamp, and the fall damage site by the fall state byte (+0x56d), stored and compared
+# with 1 the same way. 1.4.3 tests the old state with b.ne and the new one with cbz, where 1.2.1 branches into a cbnz
+# that skips the damage: the cbz that enters the damage block becomes a nop, the same effect.
+set native_timestop TOTK_CHEAT_TIMESTOP 0
+site native_timestop main 68c15c bd403e69 d503201f   # the clock's delta read -> nop: time stands still
+set native_fall_damage TOTK_CHEAT_FALL_DAMAGE 0
+site native_fall_damage main 313f20 34000e68 d503201f   # cbz w8, 0x3140ec (the damage block) -> nop
+set native_stealth TOTK_CHEAT_STEALTH 0
+site native_stealth main 4c4d14 1e204100 1e2703e0   # the noise factor -> 0.0
+site native_stealth main 4cb9bc 1e200c20 1e2703e0   # the same, its other place
+set native_damage_2 TOTK_CHEAT_DAMAGE_2 0
+site native_damage_2 main 335c40 1e2e1008 1e201008   # the damage scale -> 2.0
+site native_damage_2 main 335ca0 bd400008 1e201008   # the same, its other branch
+set native_damage_4 TOTK_CHEAT_DAMAGE_4 0
+site native_damage_4 main 335c40 1e2e1008 1e221008
+site native_damage_4 main 335ca0 bd400008 1e221008
+set native_damage_10 TOTK_CHEAT_DAMAGE_10 0
+site native_damage_10 main 335c40 1e2e1008 1e249008
+site native_damage_10 main 335ca0 bd400008 1e249008
+set native_damage_30 TOTK_CHEAT_DAMAGE_30 0
+site native_damage_30 main 335c40 1e2e1008 1e27d008
+site native_damage_30 main 335ca0 bd400008 1e27d008
+set native_glider_1_5 TOTK_CHEAT_GLIDER_1_5 0
+site native_glider_1_5 main 23f9fa0 37080128 d503201f   # the game's own value select -> nop
+site native_glider_1_5 main 23f9fa4 396c1aa8 1e2f1002   # the glider's step -> 1.5
+site native_glider_1_5 main 23f9fc0 1e20cc20 1e220820
+set native_glider_2 TOTK_CHEAT_GLIDER_2 0
+site native_glider_2 main 23f9fa0 37080128 d503201f
+site native_glider_2 main 23f9fa4 396c1aa8 1e201002   # -> 2.0
+site native_glider_2 main 23f9fc0 1e20cc20 1e220820
+set native_glider_3 TOTK_CHEAT_GLIDER_3 0
+site native_glider_3 main 23f9fa0 37080128 d503201f
+site native_glider_3 main 23f9fa4 396c1aa8 1e211002   # -> 3.0
+site native_glider_3 main 23f9fc0 1e20cc20 1e220820
+set native_pickup_2 TOTK_CHEAT_PICKUP_2 0
+site native_pickup_2 main 209e6fc 52800021 52800041   # the pickup count -> 2
+set native_pickup_4 TOTK_CHEAT_PICKUP_4 0
+site native_pickup_4 main 209e6fc 52800021 52800081   # -> 4
+set native_pickup_8 TOTK_CHEAT_PICKUP_8 0
+site native_pickup_8 main 209e6fc 52800021 52800101   # -> 8
+
+# Durability numbers (the QOL row, TOTK_DURABILITY_NUMBERS): the two quick-select reads, as on 1.2.1. Site A
+# (main+0x2829F4) is the loop that copies each equipped item's remaining uses into GameData, with GameData in x25, the
+# pouch handle in x20 and the strip kind in w28 (runtime/m1_wear.c m1_v143); site B (main+0x282E58) the same load
+# elsewhere. The native durability set above patches both sites and wins while it is on (first in the file).
+set durability_numbers TOTK_DURABILITY_NUMBERS 0
+site durability_numbers main 2829f4 b9400901 94e1754f   # ldr w1, [x8, #8] -> bl page+0xf30
+site durability_numbers main 282e58 b9400901 94e17432   # the same -> bl page+0xf20

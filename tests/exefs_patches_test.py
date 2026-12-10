@@ -2,7 +2,8 @@
 as emulators apply a patch file before the dynamic linker (plain bytes, DT_RELR words rebased, writes into words an
 explicit-addend relocation fills dropped), the writes it refuses (outside the image, into the linker's tables or a
 lazily bound pointer), the status and data files, and the check after the lift against the bytes recomp/gen.py lists in
-folded.txt, with gen.py run on a module with one jump table. No game files.
+folded.txt, with gen.py run on a module with one jump table; code caves the inline rules refuse, lifted as new code
+(far_convert) and run through gen.py. No game files.
 
 Run with .venv (lz4 and numpy, as recomp/): python tests/exefs_patches_test.py
 """
@@ -21,6 +22,7 @@ BUILD_ID = bytes.fromhex('0123456789abcdef') + bytes(24)
 BID_NAME = '0123456789ABCDEF'   # an IPS file name may leave the build id's trailing zeros out
 MOV_W8_100, MOV_W8_200, RET = 0x52802008, 0x52804008, 0xD65F03C0
 R_RELATIVE, R_GLOB_DAT, R_JUMP_SLOT = 1027, 1025, 1026
+MAIN_BASE = 0x7000000000   # main's base in the layout (recomp/layout.py FIRST_BASE), in the names of lifted functions
 
 
 def nso(text, ro, data, bss=0x1000):
@@ -84,6 +86,34 @@ JT_RO = bytes.fromhex(
 JT_DATA = struct.pack('<7Q', 7, 0x1060, 8, 24, 0, 0, 0)   # DT_RELA, DT_RELASZ, DT_NULL; the word the RELATIVE fills
 
 
+MOV_W8_300 = 0x52806008
+BL_8_TO_10, B_14_TO_38, BL_38_TO_40, LDR_W0_44_TO_4C = 0x94000002, 0x14000009, 0x94000002, 0x18000040
+
+
+def words(*ws):
+    return b''.join(struct.pack('<I', w) for w in ws)
+
+
+def cave_module():
+    """.text of 0x40 bytes: fn at 0x8 (mov w8, #0x100; ret), zeros at 0x10..0x2F, fn2 at 0x30 (the same), zeros at
+    0x38..0x3F; the padding after .text up to .rodata at 0x1000 is zero too. .rodata: MOD0 at 0x1100 and a RELATIVE
+    relocation to fn at 0x1200 (the lifter's function seed); .data: .dynamic."""
+    text = struct.pack('<16I', 0x14000002, 0x1100, MOV_W8_100, RET, 0, 0, 0, 0, 0, 0, 0, 0, MOV_W8_100, RET, 0, 0)
+    ro = bytearray(0x300)
+    put(ro, 0x100, b'MOD0' + struct.pack('<6i', 0x2000 - 0x1100, 0, 0, -0x1100, -0x1100, 0))
+    put(ro, 0x200, struct.pack('<QQq', 0x2100, R_RELATIVE, 0x8))
+    data = bytearray(0x200)
+    put(data, 0, b''.join(struct.pack('<QQ', t, v) for t, v in ((7, 0x1200), (8, 24), (0, 0))))
+    return nso(text, bytes(ro), bytes(data))
+
+
+# Code caves in the style of Ultimate Ascend: fn's first word calls a cave at 0x10, which jumps over fn2 into the gap at
+# 0x38 (as its 1.4.x files do), which calls code in the padding after .text at 0x40; that code loads a literal at 0x4C,
+# a cave word that is data, never run.
+FAR_WRITES = {0x8: words(BL_8_TO_10), 0x10: words(MOV_W8_200, B_14_TO_38),
+              0x38: words(BL_38_TO_40, RET, MOV_W8_300, LDR_W0_44_TO_4C, RET), 0x4C: words(0xCAFEF00D)}
+
+
 def ips32(writes):
     """An IPS32 file of {image offset: bytes} (offsets count the NSO header, as emulators read them)."""
     body = b''.join((off + ep.NSO_HEADER).to_bytes(4, 'big') + len(d).to_bytes(2, 'big') + d
@@ -106,7 +136,7 @@ class Classify(unittest.TestCase):
 
     def run_file(self, writes, md=True):
         return ep.classify(self.m, self.md if md else None, self.m.nso.build_id, Path(f'{BID_NAME}.ips'),
-                           ips32(writes))
+                           ips32(writes))[:5]
 
     def test_relocated_words(self):
         self.assertEqual(self.md.rela, {0x2100: R_RELATIVE, 0x2108: R_GLOB_DAT, 0x2110: R_JUMP_SLOT})
@@ -161,9 +191,57 @@ class Classify(unittest.TestCase):
     def test_pchtxt(self):
         text = (f'@nsobid-{BID_NAME}\n@flag offset_shift 0x100\n@enabled\n'
                 f'00001000 AABB\n00002200 "XY"\n@disabled\n00002204 CC\n')
-        kind, _, _, runs, _ = ep.classify(self.m, self.md, self.m.nso.build_id, Path('x.pchtxt'), text.encode())
+        kind, _, _, runs, _, _ = ep.classify(self.m, self.md, self.m.nso.build_id, Path('x.pchtxt'), text.encode())
         self.assertEqual(kind, 'data')
         self.assertEqual(runs, [(0x1000, b'\xAA\xBB', False), (0x2200, b'XY', False)])
+
+
+class Far(unittest.TestCase):
+    """Code caves the inline rules refuse, as new code of the lift (far_convert)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        path = Path(cls.tmp.name) / 'main'
+        path.write_bytes(cave_module())
+        cls.m = ep.Main(path)
+        cls.md = ep.MainData(cls.m)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_file(self, writes, md=True):
+        return ep.classify(self.m, self.md if md else None, self.m.nso.build_id, Path(f'{BID_NAME}.ips'),
+                           ips32(writes))
+
+    def test_caves_become_new_code(self):
+        kind, note, sites, runs, dropped, far = self.run_file(FAR_WRITES)
+        self.assertEqual((kind, note, runs, dropped), ('code', '', [], 0))
+        self.assertEqual(sites, {0x8: [BL_8_TO_10]})
+        codes, entries, gaps = far
+        # the literal at 0x4C is no code; every word the file writes over zeros is stored, the literal too
+        self.assertEqual(sorted(codes), [0x10, 0x14, 0x38, 0x3C, 0x40, 0x44, 0x48])
+        self.assertEqual(entries, {0x10, 0x38, 0x40})
+        self.assertEqual(gaps, [(0x10, words(MOV_W8_200, B_14_TO_38), 'text'),
+                                (0x38, words(BL_38_TO_40, RET, MOV_W8_300, LDR_W0_44_TO_4C, RET, 0xCAFEF00D), 'text')])
+
+    def test_needs_a_data_file(self):
+        kind, note, *_ = self.run_file(FAR_WRITES, md=False)
+        self.assertEqual(kind, 'unsupported')
+        self.assertNotIn('new code', note)
+
+    def test_refused(self):
+        for writes, why in (
+                # the cave at 0x28 runs on into fn2, which the file does not write
+                ({0x8: words(0x94000008), 0x28: words(MOV_W8_200, MOV_W8_300)}, 'runs from a cave into main+30'),
+                # a branch to .rodata
+                ({0x8: words(BL_8_TO_10), 0x10: words(0x140003FC)}, 'outside main\'s code'),
+                # the hook turns fn's ret into a call
+                ({0xC: words(0x94000001), 0x10: words(MOV_W8_200, B_14_TO_38), 0x38: words(RET)}, 'a ret')):
+            kind, note, sites, runs, _, far = self.run_file(writes)
+            self.assertEqual((kind, sites, runs, far), ('unsupported', {}, [], None), note)
+            self.assertIn(why, note)
 
 
 class Tool(unittest.TestCase):
@@ -252,6 +330,60 @@ class Tool(unittest.TestCase):
         self.tool('--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--folded', folded)
         status = {f[0]: f[2] for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
         self.assertEqual((status[self.key('Table')], status[self.key('Beside')]), ('unsupported', 'data'))
+
+    def test_new_code_through_the_lift(self):
+        """A file whose caves are new code: `code` and `entry` lines in the patch table, `text` data lines, and gen.py
+        lifts the new code (into the padding after .text too) as functions of the set."""
+        (self.d / 'exefs' / 'main').write_bytes(cave_module())
+        self.mod_file('Far', FAR_WRITES)
+        status, data = self.build()
+        far = self.key('Far')
+        self.assertEqual(status[far][2], 'code')
+        out = (self.d / 'out.txt').read_text()
+        name = f'mod_{far.lower()}'
+        for a, w in ((0x10, MOV_W8_200), (0x40, MOV_W8_300), (0x48, RET)):
+            self.assertIn(f'code {name} main {a:x} 00000000 {w:08x}', out)
+        self.assertNotIn(f'code {name} main 4c ', out)
+        self.assertIn('entry main 10 38 40', out)
+        self.assertEqual([(f[2], f[4:]) for f in data], [('10', ['text']), ('38', ['text'])])
+        r = subprocess.run([sys.executable, str(ROOT / 'recomp' / 'gen.py'), '--exefs', str(self.d / 'exefs'),
+                            '--out', str(self.d / 'gen'), '--modules', 'main', '--jobs', '1',
+                            '--patches', str(self.d / 'out.txt')], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = ''.join(p.read_text() for p in (self.d / 'gen' / 'main').rglob('*.c'))
+        for a in (0x10, 0x38, 0x40):
+            self.assertRegex(c, f'fw\\d+_{MAIN_BASE + a:x}', f'no function of the set at main+{a:x}')
+
+    def test_builtin_descend(self):
+        """The built-in Descend (--descend): the file for main's build becomes the set `descend`, on by default and not
+        ordered, under the file hash of "descend" in the status and data files; a file for another build is left out,
+        and a mod that patches its sites lists it as the port's set it replaces."""
+        (self.d / 'exefs' / 'main').write_bytes(cave_module())
+        folder = self.d / 'descend'
+        folder.mkdir()
+        lines = ''.join(f'{a:08X} {b.hex().upper()}\n' for a, b in sorted(FAR_WRITES.items()))
+        (folder / '121.pchtxt').write_text(f'@nsobid-{BID_NAME}\n@flag offset_shift 0x100\n@enabled\n{lines}@stop\n')
+        (folder / '143.pchtxt').write_text('@nsobid-0123456789ABCDEF\n@enabled\n00000010 00000000\n@stop\n')
+        self.mod_file('Far', FAR_WRITES)
+        self.tool('--mods', self.d / 'mods', '--patches', self.d / 'patches.txt', '--out', self.d / 'out.txt',
+                  '--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--descend', folder)
+        out = (self.d / 'out.txt').read_text()
+        self.assertIn('set descend TOTK_DESCEND 1   #', out)
+        self.assertIn(f'code descend main 10 00000000 {MOV_W8_200:08x}', out)
+        status = {f[0]: f for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
+        self.assertEqual(ep.DESCEND_KEY, '3FD9F805')   # runtime/mods.c DESCEND_KEY
+        self.assertEqual(status[ep.DESCEND_KEY][2:4], ['code', '-'])
+        self.assertTrue(status[ep.DESCEND_KEY][4].startswith('data '))
+        self.assertEqual(status[self.key('Far')][3], 'descend')
+        keys = {line.split('\t')[0] for line in (self.d / 'exefs.data').read_text().splitlines()
+                if not line.startswith('#')}
+        self.assertEqual(keys, {ep.DESCEND_KEY, self.key('Far')})
+        # an empty folder leaves it out
+        empty = self.d / 'none'
+        empty.mkdir()
+        self.tool('--mods', self.d / 'mods', '--patches', self.d / 'patches.txt', '--out', self.d / 'out.txt',
+                  '--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--descend', empty)
+        self.assertNotIn('descend', (self.d / 'out.txt').read_text().replace('# no sets', ''))
 
 
 if __name__ == '__main__':

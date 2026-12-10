@@ -4,7 +4,11 @@ the game's main.
 Lifted code cannot be byte-patched when the game runs, so a patch file's writes into main's code become `site` lines
 (recomp/patches.py), one patch set per file, which the runtime switches on while its mod is on (runtime/mods.c). The
 writes go through the same rules as the mods' code cheats (tools/cheats.py convert): an instruction replaced in place,
-a branch into a code cave the file writes into main's zero padding inlined at the branch. Writes into main's data
+a branch into a code cave the file writes into main's zero padding inlined at the branch. Caves those rules refuse
+(branches, pc-relative words, more than 64 words, caves chained across the game's functions) become new code of the
+lift (far_convert): `code` lines that run the cave words in place of the zeros while the set is on, `entry` lines for
+the function starts they need, and the cave words as `text` data lines, which the runtime stores over the zeros so the
+new code's literal loads read them. Writes into main's data
 (.rodata, .data, .bss) need no lifting: the runtime stores them into the loaded module before the game runs, as
 emulators and Atmosphere apply a patch file to the module before its dynamic linker runs (data_runs).
 
@@ -40,10 +44,11 @@ when the data file does not hold them all.
 
 --data gets one line per run of data bytes of the code and data files, tab separated (runtime/mods.c reads it):
 
-  <file hash> <content hash> <offset in main, hex> <bytes, hex> [base]
+  <file hash> <content hash> <offset in main, hex> <bytes, hex> [base|text]
 
 `base` marks a DT_RELR word: 8 bytes, little-endian, the word before relocation; the runtime adds main's base, as the
-dynamic linker does. Without --data a data write makes its file unsupported.
+dynamic linker does. `text` marks a file's words in main's zero gaps (far_convert): below main's data, stored only
+over zero bytes. Without --data a data write, or a cave the inline rules refuse, makes its file unsupported.
 
 The lifted code reads some of main's .text and .rodata at lift time instead of at run time: the jump tables
 (recomp/jumptables.py), whose targets become labels of the generated C. A data write over such bytes would not reach
@@ -69,6 +74,11 @@ from nso import (DT_JMPREL, DT_NULL, DT_PLTRELSZ, DT_RELA, DT_RELASZ, DT_RELR, D
 NSO_HEADER = 0x100
 EXEFS_PLACES = ('exefs', f'atmosphere/contents/{TITLE}/exefs', f'contents/{TITLE}/exefs', f'{TITLE}/exefs')
 RUN_MAX = 256   # bytes per line of the data file (runtime/mods.c reads lines of at most 1024 characters)
+# The built-in Descend (descend_lines): its patch files, its set and the file hash of its status and data lines, FNV-1a
+# 32 of "descend" (runtime/mods.c DESCEND_KEY), which no "<mod>/<path>" name of a mod's file gives in practice.
+DESCEND_DIR = Path(__file__).resolve().parent.parent / 'recomp' / 'descend'
+DESCEND_SET = 'descend'
+DESCEND_KEY = fnv(b'descend')
 
 
 def _mod_dirs(mods):
@@ -197,6 +207,118 @@ def word_writes(main, writes):
     return words
 
 
+# ---- code caves the inline rules refuse: new code of the lift
+
+FAR_MAX = 65536   # words of new code per file
+
+
+def branch_target(w, off):
+    """(kind, target) of a direct branch word at off: b, bl, bcond (b.cond, cbz/cbnz, tbz/tbnz); None for any other."""
+    def sx(v, n):
+        return v - (1 << n) if v >> (n - 1) & 1 else v
+    if w & 0x7C000000 == 0x14000000:
+        return ('bl' if w >> 31 else 'b', off + sx(w & 0x3FFFFFF, 26) * 4)
+    if w & 0xFF000010 == 0x54000000 or w & 0x7E000000 == 0x34000000:
+        return ('bcond', off + sx((w >> 5) & 0x7FFFF, 19) * 4)
+    if w & 0x7E000000 == 0x36000000:
+        return ('bcond', off + sx((w >> 5) & 0x3FFF, 14) * 4)
+    return None
+
+
+def code_pointers(words, a):
+    """Addresses an adr at a, or an adrp at a with the add of the same register right after it, makes: the code a
+    cave passes as a callback."""
+    w = words[a]
+    rd = w & 0x1F
+    imm = ((w >> 5) & 0x7FFFF) << 2 | (w >> 29) & 3
+    imm = imm - (1 << 21) if imm >> 20 & 1 else imm
+    if w & 0x9F000000 == 0x10000000:
+        return [a + imm]
+    nxt = words.get(a + 4)
+    if w & 0x9F000000 == 0x90000000 and nxt is not None and nxt & 0xFF800000 == 0x91000000 and \
+            nxt & 0x1F == rd and (nxt >> 5) & 0x1F == rd:
+        return [(a & ~0xFFF) + (imm << 12) + (((nxt >> 10) & 0xFFF) << ((nxt >> 22) & 1) * 12)]
+    return []
+
+
+def far_convert(main, words):
+    """A patch file whose code caves the inline rules refuse (tools/cheats.py convert: a cave with a branch, a
+    pc-relative instruction or more than 64 words), as new code of the lift: Ultimate Ascend's 17000 words in the zero
+    gaps between main's functions and in the padding after .text, reached from 48 branches over the game's code.
+
+    Returns (sites, codes, entries, cave words):
+    - sites: the file's words over main's own (nonzero) words, each a site of one word as it is (a b or bl into a cave,
+      or an ordinary instruction), with the per-site rules of convert;
+    - codes: {offset: word} of every cave word reached as code from those words (fall-through and direct branches,
+      callbacks made with adr or adrp + add), `code` lines of the set: the lift runs them in place of the zeros while the
+      set is on (recomp/patches.py `code`);
+    - entries: the function starts the new code needs (recomp/patches.py `entry`): where a run of cave code starts and
+      every target a branch of it reaches outside its own run, in a cave or in the game's code (the return after a hook
+      lands inside a game function, which then ends there and runs on into it by a tail jump);
+    - cave words: {offset: word} of every word the file writes into main's zero gaps, code and the data its literal loads
+      read: the runtime stores them into the loaded main too (runtime/mods.c mods_exefs_data, `text` lines), since the
+      lifted code reads a literal from guest memory.
+    ValueError for code that runs off a cave into bytes the file does not write, a branch out of main's code, or a
+    site the rules refuse."""
+    changed = {a: w for a, w in words.items() if w != main.word(a)}
+    caves = {a: w for a, w in changed.items() if main.word(a) == 0}
+    hooks = {a: w for a, w in changed.items() if a not in caves}
+    sites = {}
+    for a, w in sorted(hooks.items()):
+        if not main.in_text(a):
+            raise ValueError(f'main+{a:X} is past the end of the code')
+        orig = main.word(a)
+        kind = main.lift(orig, a).kind
+        if kind not in ('op', 'bl', 'b', 'bcond'):
+            raise ValueError(f'main+{a:X} is a {kind}, which a patch cannot replace')
+        if main.lift(w, a).kind not in ('op', 'bl', 'b', 'bcond', 'ret'):
+            raise ValueError(f'main+{a:X} gets a {main.lift(w, a).kind}')
+        if main.effect(w, a)[1] != main.effect(orig, a)[1]:
+            raise ValueError(f'main+{a:X}: the patch changes the CPU flags differently from the game')
+        sites[a] = [w]
+    work = [b[1] for a, w in hooks.items() for b in [branch_target(w, a)] if b and b[1] in caves]
+    code, pointers = {}, set()
+    while work:
+        a = work.pop()
+        while a not in code:
+            if a not in caves:
+                raise ValueError(f'the new code runs from a cave into main+{a:X}, which the file does not write')
+            w = caves[a]
+            code[a] = w
+            if len(code) > FAR_MAX:
+                raise ValueError(f'more than {FAR_MAX} words of new code')
+            for t in code_pointers(caves, a):
+                if t in caves:
+                    pointers.add(t)
+                    work.append(t)
+            b = branch_target(w, a)
+            if b:
+                if b[1] in caves:
+                    work.append(b[1])
+                if b[0] == 'b':
+                    break
+            elif w & 0xFFFFFC1F in (0xD65F0000, 0xD61F0000) or w == 0xD69F03E0:   # ret, br, eret
+                break
+            a += 4
+    starts = {a for a in code if a - 4 not in code}
+    run = {}
+    for a in sorted(code):
+        run[a] = a if a in starts else run[a - 4]
+    entries = starts | pointers
+    for a, w in code.items():
+        b = branch_target(w, a)
+        if b and not (b[1] in code and run[b[1]] == run[a] and b[0] != 'bl'):
+            entries.add(b[1])
+    for a, w in hooks.items():
+        b = branch_target(w, a)
+        if b:
+            entries.add(b[1])
+    for t in entries:
+        if not main.in_code(t):
+            raise ValueError(f'the new code branches to main+{t:X}, outside main\'s code')
+    return sites, code, entries, caves
+
+
 # ---- writes into data
 
 def relocated(n):
@@ -287,7 +409,25 @@ def data_runs(md, writes):
 
 def data_line(key, content, run):
     off, data, rebase = run
-    return f'{key}\t{content}\t{off:x}\t{data.hex()}' + ('\tbase' if rebase else '')
+    return f'{key}\t{content}\t{off:x}\t{data.hex()}' + ('\ttext' if rebase == 'text' else '\tbase' if rebase else '')
+
+
+def text_runs(caves):
+    """Runs of a file's words in main's zero gaps (far_convert), marked `text`: the runtime stores them into the loaded
+    main over its zeros, so the new code's literal loads read what the file wrote."""
+    runs = []
+    for a in sorted(caves):
+        b = caves[a].to_bytes(4, 'little')
+        last = runs[-1] if runs else None
+        if last and last[0] + len(last[1]) == a and len(last[1]) < RUN_MAX:
+            runs[-1] = (last[0], last[1] + b, 'text')
+        else:
+            runs.append((a, b, 'text'))
+    return runs
+
+
+def chunks(items, n):
+    return [items[i:i + n] for i in range(0, len(items), n)]
 
 
 def builtin_sites(text):
@@ -301,8 +441,10 @@ def builtin_sites(text):
 
 
 def classify(m, md, bid, path, raw):
-    """(kind, note, sites, runs, dropped) of one patch file: path gives its name and suffix, raw its bytes, bid main's
-    build id; md None: no data file, so a write into main's data makes the file unsupported."""
+    """(kind, note, sites, runs, dropped, far) of one patch file: path gives its name and suffix, raw its bytes, bid
+    main's build id; md None: no data file, so a write into main's data makes the file unsupported (and a cave the
+    inline rules refuse too, since its words go into the data file). far: None, or (codes, entries, text runs) of a
+    file whose caves are new code (far_convert)."""
     try:
         if path.suffix.lower() == '.ips':
             for_main = same_build(path.stem, bid)
@@ -311,19 +453,64 @@ def classify(m, md, bid, path, raw):
             pid, writes = parse_pchtxt(raw.decode('utf-8-sig', errors='replace'))
             for_main = pid is not None and same_build(pid, bid)
         if not for_main:
-            return 'other', '', {}, [], 0
+            return 'other', '', {}, [], 0, None
         code = {o: b for o, b in writes.items() if m.in_code(o - o % 4)}
         data = {o: b for o, b in writes.items() if o not in code}
         if data and md is None:
             raise ValueError(f'it writes main\'s data at main+{min(data):X} (only code patches are supported)')
-        sites = convert(m, word_writes(m, code)) if code else {}
+        far = None
+        try:
+            sites = convert(m, word_writes(m, code)) if code else {}
+        except ValueError:
+            words = word_writes(m, code)
+            if md is None or not any(w != 0 and m.word(a) == 0 for a, w in words.items()):
+                raise
+            # caves the inline rules refuse (a branch or pc-relative word in one, more than 64 words, a cave that
+            # jumps over the game's code into the next gap, as Ultimate Ascend's 1.4.x files do): their code is
+            # lifted as new code of the set (far_convert), whose own errors then explain a refusal
+            sites, codes, entries, caves = far_convert(m, words)
+            far = (codes, entries, text_runs(caves))
         runs, dropped = data_runs(md, data) if data else ([], 0)
-        return 'code' if sites else 'data' if runs else 'empty', '', sites, runs, dropped
+        return 'code' if sites else 'data' if runs else 'empty', '', sites, runs, dropped, far
     except ValueError as e:
-        return 'unsupported', str(e), {}, [], 0
+        return 'unsupported', str(e), {}, [], 0, None
 
 
-DATA_HEADER = '# file hash, content hash, offset in main, bytes[, base] (tools/exefs_patches.py)'
+DATA_HEADER = '# file hash, content hash, offset in main, bytes[, base|text] (tools/exefs_patches.py)'
+
+
+def descend_files(folder):
+    """The built-in Descend patch files (recomp/descend/*.pchtxt), by name; none when the folder is missing."""
+    return sorted(folder.glob('*.pchtxt')) if folder and folder.is_dir() else []
+
+
+def descend_lines(m, md, bid, folder):
+    """(patch table lines, data lines, status line) of the built-in Descend: the recomp/descend file for main's build
+    (Ultimate Ascend's, with the prompt fix its README names) as the patch set `descend`, switch TOTK_DESCEND, on by
+    default and not `ordered`, since no mod position ranks it. Its file hash is DESCEND_KEY whatever the file's name,
+    so the runtime finds its data lines without knowing the game version (runtime/mods.c descend_apply). None when no
+    file is for this build; a file the rules refuse stops the build, as the port's own patch table would."""
+    for f in descend_files(folder):
+        raw = f.read_bytes()
+        kind, note, file_sites, runs, _, far = classify(m, md, bid, f, raw)
+        if kind == 'other':
+            continue
+        if kind != 'code':
+            raise SystemExit(f'exefs: built-in Descend {f.name}: {kind} {note}'.rstrip())
+        lines = [f'set {DESCEND_SET} TOTK_DESCEND 1   # built-in Descend: Ultimate Ascend {f.name} (recomp/descend)']
+        lines += [f'site {DESCEND_SET} main {a:x} {m.word(a):08x} {" ".join(f"{w:08x}" for w in repl)}'
+                  for a, repl in sorted(file_sites.items())]
+        if far:
+            codes, entries, gaps = far
+            lines += [f'code {DESCEND_SET} main {a:x} 00000000 {w:08x}' for a, w in sorted(codes.items())]
+            lines += [f'entry main {" ".join(f"{a:x}" for a in chunk)}' for chunk in chunks(sorted(entries), 32)]
+            runs = gaps + runs
+        content = fnv(raw)
+        data = [data_line(DESCEND_KEY, content, r) for r in runs]
+        status = f'{DESCEND_KEY}\t{content}\tcode\t-\tdata {sum(len(r[1]) for r in runs)}'
+        print(f'exefs: built-in Descend {f.name} ({len(file_sites)} sites, {len(data)} data runs)')
+        return lines, data, status
+    return None
 
 
 def build(args):
@@ -331,13 +518,21 @@ def build(args):
     md = MainData(m) if args.data else None
     bid = m.nso.build_id
     text = args.patches.read_text(encoding='utf-8')
+    descend = descend_lines(m, md, bid, args.descend) if md is not None else None
+    if descend:
+        # before the mods' sets: builtin_sites lists it, so a mod that patches its sites (Ultimate Ascend installed as
+        # a mod) switches it off while that mod is on, and the mod's own copy runs
+        text += '\n# The built-in Descend (recomp/descend, tools/exefs_patches.py)\n' + '\n'.join(descend[0]) + '\n'
     builtin = builtin_sites(text)
     files = patch_files(args.mods)
     sets, sites, status, data_lines, kinds = [], [], [], [], {}
+    if descend:
+        data_lines += descend[1]
+        status.append(descend[2])
     for mod, rel, f in files:
         raw = f.read_bytes()
         key, content = fnv(f'{mod}/{rel}'.encode()), fnv(raw)
-        kind, note, file_sites, runs, dropped = classify(m, md, bid, f, raw)
+        kind, note, file_sites, runs, dropped, far = classify(m, md, bid, f, raw)
         over = []
         if file_sites:
             name = f'mod_{key.lower()}'
@@ -346,6 +541,11 @@ def build(args):
             for a, repl in sorted(file_sites.items()):
                 sites.append(f'site {name} main {a:x} {m.word(a):08x} {" ".join(f"{w:08x}" for w in repl)}')
                 over += [s for s in builtin.get(a, []) if s not in over]
+            if far:
+                codes, entries, gaps = far
+                sites += [f'code {name} main {a:x} 00000000 {w:08x}' for a, w in sorted(codes.items())]
+                sites += [f'entry main {" ".join(f"{a:x}" for a in chunk)}' for chunk in chunks(sorted(entries), 32)]
+                runs = gaps + runs
         data_lines += [data_line(key, content, r) for r in runs]
         data_bytes = sum(len(r[1]) for r in runs)
         kinds[kind] = kinds.get(kind, 0) + 1
@@ -354,6 +554,8 @@ def build(args):
         parts = [note] if note else []
         if file_sites:
             parts.append(f'{len(file_sites)} sites' + (f', over {", ".join(over)}' if over else ''))
+        if far:
+            parts.append(f'{len(far[0])} words of new code, {len(far[1])} function starts')
         if runs:
             parts.append(f'{data_bytes} bytes of main\'s data')
         if dropped:
@@ -438,6 +640,8 @@ def main():
     ap.add_argument('--data', type=Path, help='the data writes of the mods\' patch files (runtime/mods.c reads them)')
     ap.add_argument('--folded', type=Path, help='after the lift: <gen>/main/folded.txt; checks --status and --data '
                                                 'against it instead of building')
+    ap.add_argument('--descend', type=Path, default=DESCEND_DIR,
+                    help='the built-in Descend\'s patch files (default recomp/descend; an empty folder leaves it out)')
     args = ap.parse_args()
     sys.stdout.reconfigure(errors='replace')
     if args.folded:

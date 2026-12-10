@@ -60,10 +60,21 @@ static struct { uint64_t item; uint32_t count; } m1_equipped[8];
 // weapon breaks or is thrown, the index site A last saw is stale. Several threads read the pad; one of them at a time
 // does the lookup (m1_lock), and only while the question is unanswered. GameData and the pouch handle sit in the game's
 // GameData singleton (site A's x24 comes from main+0x4630020), so they outlive the frame site A ran in.
-#define M1_GD_ELEMENT 0x942fe8
-#define M1_GD_GET_INT 0x882864
-#define M1_GD_STRUCT_INT 0x9300a8
-#define M1_GD_STRUCT_OFF 0x128    // 0x9300a8 takes GameData + 0x128 (site A's function keeps it at [sp])
+//
+// 1.4.3 has the same code with other addresses and registers (site A main+0x2829F4, site B main+0x282E58): GameData in
+// x25, the pouch handle in x20, the strip kind in w28, the equipped index at [x29 - 4] as on 1.2.1; the element getter
+// is main+0x282ED8, the struct int getter main+0x283020 (GameData + 0x128 at [sp + 8]) and the int getter
+// main+0x19F9D4. The getters were matched by their callers: each version calls them with the same field hashes the
+// same number of times (0x0355c603 and 0x90b81999 from the int getter, 0x4290322e from the element getter).
+static const struct M1Game {
+    uint64_t element, get_int, struct_int;
+    int gmd_reg, pouch_reg, kind_reg;
+} m1_v121 = {0x942fe8, 0x882864, 0x9300a8, 28, 24, 27},
+  m1_v143 = {0x282ed8, 0x19f9d4, 0x283020, 25, 20, 28};
+static const struct M1Game *m1_game(void) {
+    return rt_game_version == 121 ? &m1_v121 : rt_game_version == 143 ? &m1_v143 : 0;
+}
+#define M1_GD_STRUCT_OFF 0x128    // the struct int getter takes GameData + 0x128 (site A's function keeps it on the stack)
 #define M1_GD_SPAN 0xc30          // the GameData bytes the getters read (0x942fe8 reads up to +0xc2c)
 #define M1_POUCH_ITEMS 0x4290322eu
 #define M1_POUCH_EQUIPPED 0x90b81999u
@@ -96,7 +107,8 @@ int m1_durability_hover(int kind, int offset, uint32_t *count) {
 // the array's end, -3 when the element has no uses field. The calls run on a scratch frame below the guest's sp (the
 // 16-byte element handle at +0x100, the ints at +0x140 and +0x144) and every register is put back, so the pad read
 // carries on as if nothing ran.
-static int64_t m1_pouch_life(Cpu *c, uint64_t gmd, uint64_t pouch, int32_t offset, int32_t *equip) {
+static int64_t m1_pouch_life(Cpu *c, const struct M1Game *g, uint64_t gmd, uint64_t pouch, int32_t offset,
+                             int32_t *equip) {
     Cpu keep = *c;
     uint64_t sp = (c->sp - 0x400) & ~15ull, handle = sp + 0x100, out = sp + 0x140, eq = sp + 0x144;
     c->sp = sp;
@@ -105,14 +117,14 @@ static int64_t m1_pouch_life(Cpu *c, uint64_t gmd, uint64_t pouch, int32_t offse
     *(volatile int32_t *)(uintptr_t)eq = -1;
     int64_t life = -1;
     *equip = -1;
-    if (rt_call(c, MOD_MAIN_BASE + M1_GD_STRUCT_INT, 4, gmd + M1_GD_STRUCT_OFF, eq, pouch, (uint64_t)M1_POUCH_EQUIPPED) & 1)
+    if (rt_call(c, MOD_MAIN_BASE + g->struct_int, 4, gmd + M1_GD_STRUCT_OFF, eq, pouch, (uint64_t)M1_POUCH_EQUIPPED) & 1)
         *equip = *(volatile int32_t *)(uintptr_t)eq;
     int32_t index = *equip < 0 ? -1 : *equip + offset;
     if (index < 0)
         life = -1;   // nothing equipped, or before the array's start
-    else if (!(rt_call(c, MOD_MAIN_BASE + M1_GD_ELEMENT, 5, gmd, handle, pouch, (uint64_t)M1_POUCH_ITEMS, (uint64_t)(uint32_t)index) & 1))
+    else if (!(rt_call(c, MOD_MAIN_BASE + g->element, 5, gmd, handle, pouch, (uint64_t)M1_POUCH_ITEMS, (uint64_t)(uint32_t)index) & 1))
         life = -2;   // past the array's end
-    else if (!(rt_call(c, MOD_MAIN_BASE + M1_GD_GET_INT, 4, gmd, out, handle, (uint64_t)M1_ITEM_LIFE) & 1))
+    else if (!(rt_call(c, MOD_MAIN_BASE + g->get_int, 4, gmd, out, handle, (uint64_t)M1_ITEM_LIFE) & 1))
         life = -3;   // the element has no uses field
     else
         life = *(volatile int32_t *)(uintptr_t)out;
@@ -123,7 +135,8 @@ static int64_t m1_pouch_life(Cpu *c, uint64_t gmd, uint64_t pouch, int32_t offse
 // Once per game pad read, with the reading thread's Cpu: the lookup the render thread asked for, if any.
 void m1_durability_guest(Cpu *c) {
     int32_t ask = __atomic_load_n(&m1_ask, __ATOMIC_RELAXED);
-    if (ask < 0 || rt_game_version != 121) return;
+    const struct M1Game *g = m1_game();
+    if (ask < 0 || !g) return;
     uint64_t done = __atomic_load_n(&m1_answer, __ATOMIC_ACQUIRE);
     if ((done & M1_ANSWERED) && (int32_t)(done >> 32 & 0x7fffffff) == ask) return;   // answered; a new ask or an equip change clears it
     if (!plat_mutex_trylock(&m1_lock)) return;          // another pad read is looking it up
@@ -136,7 +149,7 @@ void m1_durability_guest(Cpu *c) {
         return;
     }
     int32_t equip;
-    int64_t life = m1_pouch_life(c, gmd, pouch, offset, &equip);
+    int64_t life = m1_pouch_life(c, g, gmd, pouch, offset, &equip);
     // The equipped item itself: the actor's count from site A is newer than its GameData copy while it is still the
     // item site A saw (same index); otherwise, as after it broke, GameData's answer stands.
     if (offset == 0 && equip >= 0 && equip == seen && __atomic_load_n(&m1_equipped[kind].item, __ATOMIC_ACQUIRE))
@@ -166,7 +179,8 @@ static void m1_read_probe(Cpu *c, int site) {
         count = *(volatile uint32_t *)(uintptr_t)(item + 8);
         max = *(volatile uint32_t *)(uintptr_t)(item + 0x18);   // logged only
     }
-    int kind = (site == 'A') ? (int)(c->x[27] & 7) : -1;   // only site A carries the strip kind; B's w27 is unrelated
+    const struct M1Game *g = m1_game();
+    int kind = (site == 'A' && g) ? (int)(c->x[g->kind_reg] & 7) : -1;   // only site A carries the strip kind
     int changed = 0;
     if (kind >= 0) {
         changed = m1_equipped[kind].item != item || m1_equipped[kind].count != count;
@@ -175,8 +189,8 @@ static void m1_read_probe(Cpu *c, int site) {
         uint64_t fp = c->x[29] - 4;
         int32_t equip = mem_guest_readable(fp, 4) ? *(volatile int32_t *)(uintptr_t)fp : -1;
         int32_t was = __atomic_load_n(&m1_pouch[kind].equip, __ATOMIC_RELAXED);
-        __atomic_store_n(&m1_pouch[kind].gmd, c->x[28], __ATOMIC_RELAXED);
-        __atomic_store_n(&m1_pouch[kind].pouch, c->x[24], __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_pouch[kind].gmd, c->x[g->gmd_reg], __ATOMIC_RELAXED);
+        __atomic_store_n(&m1_pouch[kind].pouch, c->x[g->pouch_reg], __ATOMIC_RELAXED);
         __atomic_store_n(&m1_pouch[kind].equip, equip, __ATOMIC_RELEASE);
         if (equip != was) {   // the offsets now count from another item: an answer for the old one is wrong
             __atomic_store_n(&m1_answer, 0, __ATOMIC_RELEASE);
