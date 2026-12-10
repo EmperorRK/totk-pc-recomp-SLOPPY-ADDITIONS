@@ -21,6 +21,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "audio_cat.h"
+#include "sound_mutes.h"
 
 #if __has_include("patches.h")
 #include "patches.h"
@@ -240,6 +241,9 @@ static void decode(Cpu *c, uint64_t dict, uint64_t dict_size, uint64_t ddict, ui
     // by the RomFS read, which gives the bank's category.
     if (r >= 16 && !memcmp((const void *)(uintptr_t)dst, "BARS", 4) && audio_cat_active())
         audio_cat_scan_bars(dst, (uint64_t)r, audio_cat_lookup(src));
+    // The sound-link table, for the sound mutes (sound_mutes.c); it is decoded once, at boot.
+    else if (r >= 0x60 && !memcmp((const void *)(uintptr_t)dst, "XLNK", 4))
+        sound_mutes_on_load(dst, (uint64_t)r);
 }
 
 static void host_multiframe(Cpu *c) { decode(c, c->x[5], c->x[6], c->x[7], GUEST_MULTIFRAME, 8); }

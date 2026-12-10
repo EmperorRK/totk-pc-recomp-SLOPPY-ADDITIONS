@@ -29,6 +29,7 @@
 #include "audio_effects.h"
 #include "audio_reverb.h"
 #include "audio_cat.h"
+#include "sound_mutes.h"
 #include "audren.h"
 #include "host.h"
 #include "ipc.h"
@@ -1000,6 +1001,7 @@ void audio_mixer_render(AudioRenderer *r, double seconds) {
     float (*vs)[MAX_FRAME]=m->voice_scratch,*filtered=m->filter_scratch;
     const int by_category = audio_cat_active();   // the defaults (all 100) skip the category lookups
     if (by_category) category_report();
+    sound_mutes_apply();   // a sound mute switched since the last frame (sound_mutes.c): one version compare otherwise
     for (int i = 0; i < r->param.voice_count; i++) {
         ServerVoice *v = &r->voices[i];
         if (!v->in.in_use || v->state != SV_STARTED || !v->in.sample_rate || !v->valid[v->index]) continue;

@@ -598,6 +598,16 @@
 # volume_music = 100
 # volume_sfx = 100
 # volume_voice = 100
+# Sound mutes, each 1 = muted, live (the next cue follows the switch). They edit the game's sound-link table in
+# memory (runtime/sound_mutes.c), so only the named cue goes. The item pickup chime (weapons, items and small keys;
+# rupees, ore and Zonai charges keep their sounds, and so does Link putting the item away):
+# mute_pickup_chime = 0
+# The cue when you press A to talk to someone (the click when you choose a reply stays):
+# mute_talk_cue = 0
+# The cue of every other A-button action: open, examine, take, sit, pray and the rest (a door's own sound stays):
+# mute_action_cue = 0
+# The refusal sound when an item cannot be picked up because its pouch is full:
+# mute_pouch_full_cue = 0
 # Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). The
 # game is told the same channel count and mixes for it. Takes effect at the next start.
 # audio_channels = stereo
