@@ -300,6 +300,9 @@ static const char *const known[] = {
     "HEAP_LAZY",
     "HIGHFPS_FIX",
     "HOST_CHECKPOINT",
+    "HUD_TOGGLE_AUTO",
+    "HUD_TOGGLE_KEY",
+    "HUD_TOGGLE_PAD",
     "HUD_WIDTH",
     "HWRT",
     "HWRT_DEBUG",
@@ -677,6 +680,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"FREECAM_PATCH", "input"},
     {"FREECAM_PAD", "input"},
     {"FREECAM_KEY", "input"},
+    {"HUD_TOGGLE_AUTO", "input"},
+    {"HUD_TOGGLE_KEY", "input"},
+    {"HUD_TOGGLE_PAD", "input"},
     {"INPUT_RECORD", "input"},
     {"BIND_A", "input"},
     {"BIND_B", "input"},
@@ -1000,6 +1006,11 @@ static const CfgMeta metas[] = {
     {"FREECAM_PATCH", "0", "0|1", RESTART},
     {"FREECAM_PAD", "capture", NULL, LIVE},
     {"FREECAM_KEY", "none", NULL, LIVE},
+    // input.c / freecam.c: the manual HUD hide — the key and gamepad combo that hide or show the game HUD for
+    // screenshots, and the auto-follow that hides it while the free camera is on (on by default)
+    {"HUD_TOGGLE_AUTO", "1", "0|1", LIVE},
+    {"HUD_TOGGLE_KEY", "f12", NULL, LIVE},
+    {"HUD_TOGGLE_PAD", "none", NULL, LIVE},
     // Gameplay Tweaks
     {"GAMEPLAY_TWEAKS_ENABLED", "0", "0|1", LIVE},
     {"GAMEPLAY_ULTRAHAND_ROTATE", "1", "0|1", LIVE},

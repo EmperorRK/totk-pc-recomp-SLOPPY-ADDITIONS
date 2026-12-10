@@ -555,6 +555,19 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "stays while Link plays on, and it comes back. While it flies: W A S D fly along the view and sideways, the "
         "keys bound to ZR and ZL (X and Z by default) up and down, the mouse and the arrow keys turn, and the keys "
         "bound to L and R (Q and R) halve or double the speed. Game versions 1.2.1 and 1.4.3.",
+    [UI_MENU_HUD_TOGGLE_AUTO] = "Hide HUD with free camera",
+    [UI_MENU_HUD_TOGGLE_AUTO_DESC] = "On by default: the game HUD (hearts, minimap, icons) hides while the free "
+        "camera is on and comes back when it leaves, for clean shots without touching a key. Off leaves the HUD "
+        "alone; the manual toggle below still works either way. The freecam_hide_hud setting (off, freecam, always) "
+        "overrides this when it is not off.",
+    [UI_MENU_HUD_TOGGLE_KEY] = "Hide / show HUD key",
+    [UI_MENU_HUD_TOGGLE_KEY_DESC] = "A key or mouse button that hides or shows the game HUD (hearts, minimap, "
+        "icons) for a clean screenshot, in play and in the free camera, with or without the free camera itself. "
+        "F12 by default; while it is set it presses no other button. The F1 menu stays visible.",
+    [UI_MENU_HUD_TOGGLE_PAD] = "Hide / show HUD button",
+    [UI_MENU_HUD_TOGGLE_PAD_DESC] = "Gamepad button or combo that hides or shows the game HUD, as the key above "
+        "does; buttons by position joined with +, Home (guide) included. none by default, so only the key toggles. "
+        "Changes while the game runs.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mouse wheel controls for Ultrahand rotation and distance, item and weapon switching, and smooth map zoom.",

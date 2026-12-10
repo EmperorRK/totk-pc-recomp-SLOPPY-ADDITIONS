@@ -55,6 +55,9 @@ static int speed_clicks;
 static int wheel_notches;
 static double mouse_deg[2];
 static unsigned generation;   // modulo 3: FREECAM_OFF, FREECAM_MOVE, FREECAM_LOCK
+// Manual HUD hide, flipped by TOTK_HUD_TOGGLE_KEY / TOTK_HUD_TOGGLE_PAD (input.c); separate from the freecam's own
+// hide (freecam_hide_hud) and the auto-follow below, so a screenshot hotkey works with the free camera off too.
+static volatile int hud_hidden;
 
 // Live config snapshot
 typedef struct {
@@ -66,6 +69,7 @@ typedef struct {
     double cfg_roll_deg;  // -180..180
     double cfg_fov_deg;   // 0 = game default, else 15..120
     int hide_hud;         // 0=off, 1=freecam, 2=always
+    int hide_hud_auto;    // 1 (default): the HUD follows the free camera, hidden while it is on
     double path_dur;      // 2..120 s
     int path_loop;
     int path_ease;
@@ -96,6 +100,7 @@ static FcCfg read_fc_cfg(void) {
             s->cfg_fov_deg = fv <= 0.5 ? 0.0 : clampd(fv, FOV_MIN_DEG, FOV_MAX_DEG);
             const char *hh = cfg_value("TOTK_FREECAM_HIDE_HUD");
             s->hide_hud = !strcmp(hh, "always") ? 2 : !strcmp(hh, "freecam") ? 1 : 0;
+            s->hide_hud_auto = cfg_bool("TOTK_HUD_TOGGLE_AUTO");
             s->path_dur = clampd(cfg_double("TOTK_FREECAM_PATH_DURATION"), 2.0, 120.0);
             s->path_loop = cfg_bool("TOTK_FREECAM_PATH_LOOP");
             s->path_ease = cfg_bool("TOTK_FREECAM_PATH_EASE");
@@ -109,12 +114,27 @@ static FcCfg read_fc_cfg(void) {
 
 int freecam_state(void) { return (int)(__atomic_load_n(&generation, __ATOMIC_ACQUIRE) % 3); }
 
+// 1 when the game HUD should be suppressed: the always mode, the manual toggle's own state (the HUD toggle key and
+// combo), or the freecam mode with the free camera on. The auto-follow default (hud_toggle_auto = 1) acts as
+// freecam mode for the freecam's own hide only while it is left at off, so an explicit freecam_hide_hud setting
+// keeps meaning exactly what it said.
 int freecam_hide_hud_active(void) {
     FcCfg s = read_fc_cfg();
     if (s.hide_hud == 2) return 1;
-    if (s.hide_hud == 1) return freecam_state() != FREECAM_OFF;
-    return 0;
+    if (__atomic_load_n(&hud_hidden, __ATOMIC_ACQUIRE)) return 1;
+    if (s.hide_hud == 0 && !s.hide_hud_auto) return 0;
+    return freecam_state() != FREECAM_OFF;
 }
+
+// The manual HUD hide flip (TOTK_HUD_TOGGLE_KEY / TOTK_HUD_TOGGLE_PAD). Independent of the free camera: it hides the
+// HUD for a clean screenshot with the free camera off and shows it again on the next press.
+void freecam_hud_toggle(void) {
+    int now = !__atomic_load_n(&hud_hidden, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&hud_hidden, now, __ATOMIC_RELEASE);
+    rt_log("hud: %s", now ? "hidden" : "shown");
+}
+
+int freecam_hud_hidden(void) { return __atomic_load_n(&hud_hidden, __ATOMIC_ACQUIRE); }
 
 void freecam_pad(const FreecamPad *p) {
     plat_mutex_lock(&pad_lock);

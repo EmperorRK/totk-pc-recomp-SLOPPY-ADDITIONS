@@ -979,6 +979,33 @@ static int color_bypass_key(void) {
     return key;
 }
 
+// TOTK_HUD_TOGGLE_PAD (live): gamepad combo that flips the manual HUD hide, none by default. Under lock.
+static uint32_t hud_toggle_pad_mask(void) {
+    static unsigned seen;
+    static int read;
+    static uint32_t mask;
+    unsigned v = cfg_version();
+    if (read && v == seen) return mask;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_HUD_TOGGLE_PAD");
+    mask = *s && strcasecmp(s, "none") ? input_pad_combo("TOTK_HUD_TOGGLE_PAD", s) : 0;
+    return mask;
+}
+
+// TOTK_HUD_TOGGLE_KEY (live): key that flips the manual HUD hide, f12 by default; none for no key. Under lock.
+static int hud_toggle_key(void) {
+    static unsigned seen;
+    static int read, key;
+    unsigned v = cfg_version();
+    if (read && v == seen) return key;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_HUD_TOGGLE_KEY");
+    key = !*s || !strcasecmp(s, "none") ? KEY_NONE : input_key_id(s);
+    if (key == KEY_NONE && *s && strcasecmp(s, "none"))
+        rt_log("input: TOTK_HUD_TOGGLE_KEY=%s is not a key name (docs/controls.md)", s);
+    return key;
+}
+
 static float trigger_unit(int16_t v) {   // 0..1 past a 5 % dead zone
     float t = v / 32767.0f;
     return t < 0.05f ? 0 : (t - 0.05f) / 0.95f;
@@ -1096,6 +1123,27 @@ static int input_color_bypass_gate(int key_down, int act) {
     return fire;
 }
 
+// The manual HUD hide toggle (freecam.c freecam_hud_toggle): a fresh press of TOTK_HUD_TOGGLE_KEY or
+// TOTK_HUD_TOGGLE_PAD hides or shows the game HUD for clean screenshots, in play and in the free camera, with or
+// without the free camera's own auto-follow. Not while the menu or a text entry is open. Under lock; the caller
+// invokes freecam_hud_toggle() after unlocking.
+static int input_hud_toggle_gate(int key_down, int act) {
+    static int key_held, combo_held;
+    int fire = 0;
+    key_down = act && key_down;
+    if (key_down && !key_held) fire = 1;
+    key_held = key_down;
+    uint32_t mask = hud_toggle_pad_mask(), raw = 0;
+    for (int p = PAD_SOUTH; mask && p <= PAD_GUIDE; p++) {
+        if (!(mask >> p & 1)) continue;
+        if (pad_seen[p]) raw |= 1u << p;
+    }
+    int combo = act && mask && raw == mask;
+    if (combo && !combo_held) fire = 1;
+    combo_held = combo;
+    return fire;
+}
+
 int input_pad_stick_percent(double pct[2]) {
     int ok = 0;
     pct[0] = pct[1] = 0;
@@ -1117,13 +1165,14 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     uint64_t b = 0;
     int32_t sl[2] = {0, 0}, sr[2] = {0, 0};
     int color_bypass = 0;
+    int hud_toggle = 0;
     plat_mutex_lock(&lock);
     if (!state) start();
     if (state > 0) {
         binds_refresh();
         if (state == 1) pad_read(&b, sl, sr);
         int pad_used = b || abs(sl[0]) > PAD_USED || abs(sl[1]) > PAD_USED || abs(sr[0]) > PAD_USED ||
-                       abs(sr[1]) > PAD_USED, kbm_used = 0, shot_key_down = 0, bypass_key_down = 0;
+                       abs(sr[1]) > PAD_USED, kbm_used = 0, shot_key_down = 0, bypass_key_down = 0, hud_key_down = 0;
         if (ikb_foreground()) {
             uint8_t down[KEY_COUNT] = {0};
             // Mouse buttons count only while the cursor is captured, and a button already held when the capture began
@@ -1187,6 +1236,9 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
             // The color bypass key reaches no binding while it is set; checked with the gamepad combo below
             int bypass_key = color_bypass_key();
             if (bypass_key != KEY_NONE) { bypass_key_down = down[bypass_key]; down[bypass_key] = 0; }
+            // The HUD toggle key reaches no binding while it is set; checked with the gamepad combo below
+            int hud_key = hud_toggle_key();
+            if (hud_key != KEY_NONE) { hud_key_down = down[hud_key]; down[hud_key] = 0; }
             if (cap && !g_menu && !g_block) gameplay_tweaks_prepare_keys(down, b);
             else gameplay_tweaks_reset();
             b |= input_map_buttons(down);
@@ -1224,6 +1276,8 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
         input_screenshot_gate(shot_key_down, !g_menu && !g_block);
         // Color grade A/B bypass toggle: live in play and in free camera; not while menu or text entry is open
         color_bypass = input_color_bypass_gate(bypass_key_down, !g_menu && !g_block);
+        // The manual HUD hide toggle: live in play and in free camera; not while menu or text entry is open
+        hud_toggle = input_hud_toggle_gate(hud_key_down, !g_menu && !g_block);
         // A press or a full-way stick on the pad wins over keys held in the same poll: the player picked it up
         if (pad_used) __atomic_store_n(&g_kbm_last, 0, __ATOMIC_RELAXED);
         else if (kbm_used) __atomic_store_n(&g_kbm_last, 1, __ATOMIC_RELAXED);
@@ -1253,6 +1307,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     if (toggle) menu_toggle();
     if (overlay) menu_perf_cycle();
     if (color_bypass) vk_color_bypass_toggle();
+    if (hud_toggle) freecam_hud_toggle();
     stick_bits(&b, sl[0], sl[1], B_SL_LEFT);
     stick_bits(&b, sr[0], sr[1], B_SR_LEFT);
     __atomic_store_n(&g_buttons_last, b, __ATOMIC_RELAXED);

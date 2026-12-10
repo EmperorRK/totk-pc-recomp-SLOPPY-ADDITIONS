@@ -1263,6 +1263,7 @@ static void tab_freecam(float scale) {
     opt_slider("TOTK_FREECAM_FOV", UI_MENU_CAM_FOV, 0, 120, UI_MENU_CAM_FOV_DESC, 1, "%.0f deg");
     static const UiTextId scopes[] = {UI_MENU_CAM_SCOPE_OFF, UI_MENU_CAM_SCOPE_FC, UI_MENU_CAM_SCOPE_ALWAYS};
     opt_choice("TOTK_FREECAM_HIDE_HUD", UI_MENU_CAM_HIDE_HUD, scopes, 3, UI_MENU_CAM_HIDE_HUD_DESC);
+    opt_toggle("TOTK_HUD_TOGGLE_AUTO", UI_MENU_HUD_TOGGLE_AUTO, UI_MENU_HUD_TOGGLE_AUTO_DESC);
 
     // 3. Flight & Feel
     opt_group_text("Flight & Feel");
@@ -1577,6 +1578,7 @@ static const char *pad_taken(const char *setting, char *note, size_t size) {
         {"TOTK_SCREENSHOT_PAD", "Screenshot"},
         {"TOTK_FREECAM_PAD", "Free camera"},
         {"TOTK_COLOR_BYPASS_PAD", "Bypass grade"},
+        {"TOTK_HUD_TOGGLE_PAD", "Hide / show HUD"},
     };
     for (const auto &hk : kPadHotkeys) {
         if (!strcmp(hk.setting, setting)) continue;
@@ -1686,6 +1688,12 @@ static void row_color_bypass_key(void) {
     static char note[64];
     binds_key_row("TOTK_COLOR_BYPASS_KEY", UI_MENU_CG_BYPASS_KEY, UI_MENU_CG_BYPASS_KEY_DESC,
                   key_taken("TOTK_COLOR_BYPASS_KEY", note, sizeof note));
+}
+
+static void row_hud_toggle_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_HUD_TOGGLE_KEY", UI_MENU_HUD_TOGGLE_KEY, UI_MENU_HUD_TOGGLE_KEY_DESC,
+                  key_taken("TOTK_HUD_TOGGLE_KEY", note, sizeof note));
 }
 
 // The note under the prompts. The settings name a folder of prompts (input_prompts_folder: the prompts and the pad
@@ -1874,8 +1882,8 @@ static void tab_keybinds(float scale) {
     {
         int supported = rt_game_version == 121 || rt_game_version == 143;
         UiTextId why = !supported ? UI_MENU_FREECAM_PAD_V143 : UI_MENU_FREECAM_OFF_NOTE;
-        static const char *const combos[] = {"zl+zr+lstick", "zl+zr+rstick", "l+r+lstick", "l+r+rstick", "capture", "none"};
-        static const int pads[][3] = {{PAD_ZL, PAD_ZR, PAD_LSTICK}, {PAD_ZL, PAD_ZR, PAD_RSTICK},
+        static const char *const combos[] = {"guide", "zl+zr+lstick", "zl+zr+rstick", "l+r+lstick", "l+r+rstick", "capture", "none"};
+        static const int pads[][3] = {{PAD_GUIDE, PAD_NONE, PAD_NONE}, {PAD_ZL, PAD_ZR, PAD_LSTICK}, {PAD_ZL, PAD_ZR, PAD_RSTICK},
                                       {PAD_L, PAD_R, PAD_LSTICK}, {PAD_L, PAD_R, PAD_RSTICK},
                                       {PAD_CAPTURE, PAD_NONE, PAD_NONE}};
         enum { N = sizeof combos / sizeof *combos };
@@ -1893,6 +1901,15 @@ static void tab_keybinds(float scale) {
                         -1, freecam_available() ? pad_taken("TOTK_FREECAM_PAD", note, sizeof note) : nullptr);
     }
     row_freecam_key();
+    {
+        static const char *const combos[] = {"none", "guide", "capture", "l+r"};
+        static char lr[128], note[64];
+        snprintf(lr, sizeof lr, "%s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R));
+        const char *names[4] = {menu_text(UI_MENU_OFF), binds_pad_label(PAD_GUIDE), binds_pad_label(PAD_CAPTURE), lr};
+        opt_choice_list("TOTK_HUD_TOGGLE_PAD", UI_MENU_HUD_TOGGLE_PAD, combos, names, 4, UI_MENU_HUD_TOGGLE_PAD_DESC,
+                        -1, pad_taken("TOTK_HUD_TOGGLE_PAD", note, sizeof note));
+    }
+    row_hud_toggle_key();
     {
         static const char *const combos[] = {"none", "capture", "l+r+dpad_down", "zl+zr+dpad_down"};
         static char lr[128], zlzr[128], note[64];
@@ -1913,6 +1930,7 @@ static void tab_keybinds(float scale) {
         static const char *const kReset[] = {
             "SCREENSHOT_PAD", "SCREENSHOT_KEY", "FREECAM_PAD", "FREECAM_KEY", "COLOR_BYPASS_PAD",
             "COLOR_BYPASS_KEY", "QUICKSAVE_KEY", "QUICKLOAD_KEY", "CURSOR_KEY", "WALK_KEY",
+            "HUD_TOGGLE_KEY", "HUD_TOGGLE_PAD",
         };
         int n = cfg_reset(kReset, (int)(sizeof kReset / sizeof *kReset));
         opt_save_soon();

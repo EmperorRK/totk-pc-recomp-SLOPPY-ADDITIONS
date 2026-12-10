@@ -122,6 +122,8 @@ void freecam_wheel(int notches);        // mouse wheel zooms live FOV while in F
 void freecam_reset_pose(void);          // reset roll/FOV and snap back to game camera on next frame
 void freecam_reset_roll(void);          // zero Dutch roll angle
 int  freecam_hide_hud_active(void);     // 1 when game HUD draws after tonemap should be suppressed
+void freecam_hud_toggle(void);          // flip the manual HUD hide (TOTK_HUD_TOGGLE_KEY / TOTK_HUD_TOGGLE_PAD)
+int  freecam_hud_hidden(void);          // the manual HUD hide's state (the menu's status row)
 void freecam_get_telemetry(FreecamTelemetry *out);
 // Keyframe spline paths (freecam-paths/*.path, up to 64 keys)
 int  freecam_path_add_key(void);

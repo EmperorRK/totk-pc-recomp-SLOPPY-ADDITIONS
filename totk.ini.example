@@ -721,12 +721,22 @@
 # R doubles it. Locked, the view stays and Link walks where the left stick points on screen (docs/controls.md, "Free
 # camera"). none turns the combo off. Default: capture, a Switch Pro Controller's Capture button (Share on an Xbox
 # Series pad, the DualSense's mute button; no Switch action uses it, so the game never sees it). Other combos:
-# zl+zr+lstick, zl+zr+rstick, l+r+lstick, l+r+rstick.
+# guide (the Home button), zl+zr+lstick, zl+zr+rstick, l+r+lstick, l+r+rstick.
 # freecam_pad = capture
 # A key that does the same, by its name in the bind_ lines; on the keyboard the keys bound to the sticks fly and turn,
 # the keys of ZR and ZL go up and down, those of R and L change the speed, and the mouse turns. none turns it off.
 # Default: none (for example f2).
 # freecam_key = none
+# Hide / show the game HUD (hearts, minimap, icons, text) for clean screenshots: a press of the key or the gamepad
+# combo below flips it, in play and in the free camera, with or without the free camera itself. The F1 menu stays
+# visible. The key is a key name of the bind_ lines (f2-f7 f9 f12, letters, mouse buttons, ...); f12 by default. The
+# combo is buttons by position joined with +, Home (guide) included; none by default. While the key is set it presses
+# no other button. Both change while the game runs; the Keybinds tab sets them.
+# hud_toggle_key = f12
+# hud_toggle_pad = none
+# Hide the game HUD automatically while the free camera is on, and show it again when it leaves, so a clean shot needs
+# no key at all. On by default. hud_hide_hud below overrides it when it is not off. Changes while the game runs.
+# hud_toggle_auto = 1
 # UltraCam-style Free Camera & Photo-Mode Bokeh DoF (Camera tab in F1 menu, live):
 # freecam_roll = 0                  # -180 to 180 deg Dutch angle (Q/E or D-pad L/R live)
 # freecam_fov = 0                   # 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live)
