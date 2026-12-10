@@ -203,6 +203,10 @@
     { "id": "logs", "label": "Logs", "help": "totk.log, which goes with a bug report.", "open": "logs" },
     { "id": "mods", "label": "Open Mods Folder", "help": "One folder per mod.", "open": "mods" }
   ],
+  "looks": {
+    "allowed": false,
+    "reason": "The game has its own colour grading, LUTs and anti-aliasing in F1 › Graphics, and ReShade's Vulkan layer is untested with its renderer."
+  },
   "system": {
     "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
     "linux": { "glibc": "2.34", "graphics": { "vulkan": "1.3" } }

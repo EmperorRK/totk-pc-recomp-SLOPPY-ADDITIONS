@@ -37,7 +37,7 @@ box says the same. A later release adds or changes bullets here.
   them (it installs every release itself): *F1 › General › Updates* says so, and *Automatic updates* is greyed out
   there. Its setup asks for `prod.keys` for this game only, for the XCI, NSP, XCZ and NSZ files that need it, checks
   the base game's and the update's title IDs, and finishes at once with "Already built" when a new release has nothing
-  to rebuild.
+  to rebuild. Its Looks filters stay off for this game, which has its own colour grading.
 
 ## 1.3.6.2 — 2026-12-10
 
