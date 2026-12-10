@@ -22,6 +22,8 @@ static GuestFn hook, activity_hook, begin_hook, angles_hook, hand_hook, load_hoo
 const char *cfg_get(const char *key) { (void)key; return mode ? "direct" : "stick"; }
 const char *cfg_value(const char *key) { return cfg_get(key); }
 double cfg_double(const char *key) { (void)key; return 1; }
+// mouse_direct.c direct_mode reads the setting again only when the version moves: it moves with `mode`
+unsigned cfg_version(void) { return (unsigned)mode; }
 int rt_patch_set(const char *s) { return strcmp(s,"mouse_direct") ? -1 : 0; }   // no fov / aspect set: 16:9, 50 deg
 int rt_patch_enabled(int s) { (void)s; return patched; }
 int ikb_captured(void) { return captured; }
@@ -918,84 +920,6 @@ void freecam_mouse(double x,double y) { (void)x;(void)y;abort(); }
 void screenshot_request(void) { abort(); }
 void vk_color_bypass_toggle(void) { abort(); }
 static const char *script_path, *record_path;
-// These dependencies belong to pad, gyro and free-camera paths. The merge fixture uses state=2 (keyboard only);
-// keep them fail-fast so accidentally entering a different path cannot turn this into a passing mock test.
-bool SDL_GamepadConnected(SDL_Gamepad *g) { (void)g; abort(); }
-Sint16 SDL_GetGamepadAxis(SDL_Gamepad *g, SDL_GamepadAxis a) { (void)g;(void)a;abort(); }
-bool SDL_GetGamepadButton(SDL_Gamepad *g, SDL_GamepadButton b) { (void)g;(void)b;abort(); }
-const char *SDL_GetGamepadName(SDL_Gamepad *g) { (void)g;abort(); }
-const char *SDL_GetGamepadSerial(SDL_Gamepad *g) { (void)g;abort(); }
-Uint16 SDL_GetGamepadVendor(SDL_Gamepad *g) { (void)g;abort(); }
-Uint16 SDL_GetGamepadProduct(SDL_Gamepad *g) { (void)g;abort(); }
-SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad *g) { (void)g;abort(); }
-SDL_JoystickID *SDL_GetGamepads(int *count) { (void)count;abort(); }
-SDL_Gamepad *SDL_OpenGamepad(SDL_JoystickID id) { (void)id;abort(); }
-void SDL_CloseGamepad(SDL_Gamepad *g) { (void)g;abort(); }
-void SDL_UpdateGamepads(void) { abort(); }
-SDL_GUID SDL_GetGamepadGUIDForID(SDL_JoystickID id) { (void)id;abort(); }
-void SDL_GetJoystickGUIDInfo(SDL_GUID g, Uint16 *v, Uint16 *p, Uint16 *ver, Uint16 *crc) {
-    (void)g;(void)v;(void)p;(void)ver;(void)crc;abort();
-}
-SDL_GamepadButtonLabel SDL_GetGamepadButtonLabel(SDL_Gamepad *g, SDL_GamepadButton b) {
-    (void)g;(void)b;abort();
-}
-SDL_PropertiesID SDL_GetGamepadProperties(SDL_Gamepad *g) { (void)g;abort(); }
-bool SDL_GetBooleanProperty(SDL_PropertiesID p, const char *name, bool fallback) {
-    (void)p;(void)name;(void)fallback;abort();
-}
-bool SDL_GamepadHasSensor(SDL_Gamepad *g, SDL_SensorType t) { (void)g;(void)t;abort(); }
-bool SDL_SetGamepadSensorEnabled(SDL_Gamepad *g, SDL_SensorType t, bool on) { (void)g;(void)t;(void)on;abort(); }
-bool SDL_GetGamepadSensorData(SDL_Gamepad *g, SDL_SensorType t, float *data, int n) {
-    (void)g;(void)t;(void)data;(void)n;abort();
-}
-float SDL_GetGamepadSensorDataRate(SDL_Gamepad *g, SDL_SensorType t) { (void)g;(void)t;abort(); }
-void SDL_SetEventEnabled(Uint32 type, bool on) { (void)type;(void)on;abort(); }
-bool SDL_SetHint(const char *name, const char *value) { (void)name;(void)value;abort(); }
-bool SDL_SetHintWithPriority(const char *name, const char *value, SDL_HintPriority priority) {
-    (void)name;(void)value;(void)priority;abort();
-}
-bool SDL_Init(SDL_InitFlags flags) { (void)flags;abort(); }
-const char *SDL_GetError(void) { abort(); }
-void SDL_free(void *p) { (void)p;abort(); }
-SDL_JoystickID SDL_AttachVirtualJoystick(const SDL_VirtualJoystickDesc *d) { (void)d;abort(); }
-SDL_Joystick *SDL_OpenJoystick(SDL_JoystickID id) { (void)id;abort(); }
-bool SDL_SetJoystickVirtualAxis(SDL_Joystick *j, int axis, Sint16 value) { (void)j;(void)axis;(void)value;abort(); }
-bool SDL_RumbleGamepad(SDL_Gamepad *g, Uint16 low, Uint16 high, Uint32 ms) { (void)g;(void)low;(void)high;(void)ms;abort(); }
-bool SDL_RumbleGamepadTriggers(SDL_Gamepad *g, Uint16 low, Uint16 high, Uint32 ms) {
-    (void)g;(void)low;(void)high;(void)ms;abort();
-}
-double input_stick_percent(int32_t x, int32_t y) { (void)x;(void)y;abort(); }
-float input_pad_deadzone(int stick) { (void)stick;abort(); }
-void input_pad_stick(int32_t x,int32_t y,float dead,int32_t out[2]) { (void)x;(void)y;(void)dead;(void)out;abort(); }
-int input_pad_background_pick(const char *setting,int steam) { (void)setting;(void)steam;abort(); }
-int input_pad_layout_pick(const char *setting,int east) { (void)setting;(void)east;return PAD_LAYOUT_XBOX; }
-uint64_t input_map_pad_buttons(const uint8_t d[PAD_COUNT],int layout) { (void)d;(void)layout;abort(); }
-int input_key_id(const char *name) { (void)name;abort(); }
-const char *input_key_name(int key) { (void)key;abort(); }
-const char *cfg_value(const char *key) { return !strcmp(key,"TOTK_WALK_SCALE") ? "0.51" : "none"; }
-const CfgMeta *cfg_meta(const char *key) { (void)key;abort(); }
-MotionFusion *motion_global(void) { abort(); }
-int motion_calib_poll(MotionFusion *m,uint64_t ns) { (void)m;(void)ns;abort(); }
-void motion_bias_reset(MotionFusion *m) { (void)m;abort(); }
-void motion_bias_load(MotionFusion *m) { (void)m;abort(); }
-void motion_restart(MotionFusion *m) { (void)m;abort(); }
-void motion_feed(MotionFusion *m,const double a[3],const double g[3],uint64_t ns) {
-    (void)m;(void)a;(void)g;(void)ns;abort();
-}
-void motion_calibrate_start(MotionFusion *m,const char *pad,uint64_t ns) { (void)m;(void)pad;(void)ns;abort(); }
-uint64_t kern_now_ns(void) { abort(); }
-void plat_wait_ns(uint64_t ns) { (void)ns;abort(); }
-void plat_thread_priority(int priority) { (void)priority;abort(); }
-void menu_cursor_poll(uint64_t *b) { (void)b;abort(); }
-int ikb_escape(void) { abort(); }
-int menu_cursor_strip(void) { return 0; }
-int menu_cursor_camera(void) { return 0; }
-int menu_cursor_menu(void) { return 0; }
-int freecam_available(void) { return 0; }
-void freecam_cycle(void) { abort(); }
-void freecam_pad(const FreecamPad *p) { (void)p;abort(); }
-void freecam_speed_click(int faster) { (void)faster;abort(); }
-void freecam_mouse(double x,double y) { (void)x;(void)y;abort(); }
 static int capture_test;
 static uint64_t test_tick;
 static int64_t test_world=-1;
