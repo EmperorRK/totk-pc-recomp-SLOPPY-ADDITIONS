@@ -79,6 +79,16 @@ bool opt_slider(const char *key, UiTextId label, float lo, float hi, UiTextId de
 bool opt_slider_word(const char *key, UiTextId label, float lo, float hi, float cur, UiTextId desc, float step = 1,
                      const char *fmt = "%g", const char *word = "display", const char *word_text = nullptr);
 
+// A whole number typed in for key (id: the row's own name, unique on the page; the key may have another row too). A,
+// Enter or a click starts typing: the digit keys write the number, Backspace deletes, Enter / A sets it (clamped to
+// lo..hi), Esc / B or moving off the row cancels. Left and right step it by one (held: ten at a time), so a controller
+// alone can set it. cur: the value shown, below lo for none ("-"). fmt formats it ("%d fps").
+bool opt_number_entry(const char *id, const char *key, UiTextId label, UiTextId desc, int lo, int hi, int cur,
+                      const char *fmt = "%d");
+// True while a number entry is being typed in, or on the frame Esc / B cancelled one: the menu then keeps Esc and B
+// from closing it.
+bool opt_entry_active(void);
+
 // Binding rows (remapping on the Controls tab): a label and three cells, each selectable on its own (left / right move between them).
 // opt_bind_header: the column titles above them. opt_bind_row: key is the setting's name without TOTK_ (BIND_A; the
 // description names it when the environment sets it); a disabled cell shows its text greyed and takes no cursor; note

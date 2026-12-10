@@ -330,12 +330,21 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS_DESC] = "Sharpening of the 3D scene after AMD FSR 3.1 or FSR 4; 0 turns it off.",
 
     [UI_MENU_FPS_LIMIT] = "Frame rate limit",
-    [UI_MENU_FPS_LIMIT_DESC] = "The most frames per second the game draws, from 30 to 240; the top of the slider is the "
-                               "monitor's rate. Above 60 is experimental and needs Game speed follows the clock.",
+    [UI_MENU_FPS_LIMIT_DESC] = "The most frames per second the game draws: one of the usual rates or the monitor's rate. "
+                               "Exact frame rate below takes any rate from 30 to 240. Above 60 is experimental and "
+                               "needs Game speed follows the clock.",
     [UI_MENU_FPS_30] = "30 FPS", [UI_MENU_FPS_40] = "40 FPS", [UI_MENU_FPS_45] = "45 FPS",
     [UI_MENU_FPS_60] = "60 FPS", [UI_MENU_FPS_90] = "90 FPS", [UI_MENU_FPS_120] = "120 FPS", [UI_MENU_FPS_144] = "144 FPS",
     // the monitor's refresh rate; printf format with the rate in Hz when it is known
     [UI_MENU_FPS_DISPLAY] = "Monitor rate", [UI_MENU_FPS_DISPLAY_HZ] = "Monitor rate (%.0f Hz)",
+    // a typed limit that is not in the list; printf format with the rate
+    [UI_MENU_FPS_CUSTOM] = "Custom (%d FPS)",
+    [UI_MENU_FPS_EXACT] = "Exact frame rate",
+    [UI_MENU_FPS_EXACT_DESC] = "Type the frame rate limit you want, from 30 to 240: press A or Enter (or click), type the "
+                               "number with the number keys and press Enter; Esc cancels. Left and right change it by "
+                               "one. It sets the same limit as Frame rate limit above, which then shows it as Custom.",
+    // under a number being typed in (option_rows.cpp opt_number_entry)
+    [UI_MENU_ENTRY_HINT] = "type a number, Enter sets it",
     [UI_MENU_FRAME_QUEUE] = "Frame queue",
     [UI_MENU_FRAME_QUEUE_DESC] = "The game starts a frame while the previous one waits for its turn on screen: far fewer "
                                  "dropped frames at the limit, up to one frame more input delay. Applies at once.",

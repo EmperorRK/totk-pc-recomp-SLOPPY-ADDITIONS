@@ -793,20 +793,46 @@ static void row_game_lang(void) {
     opt_choice_list("TOTK_LANG", UI_MENU_GAME_LANG, vals, names, n + 1, UI_MENU_GAME_LANG_DESC, cur);
 }
 
-// The frame limit (frame_rate.c): a 30..240 slider with the monitor's rate at the top end, stored as "display"; unset,
-// the older fps60 = 0 still means 30.
+// The frame limit (frame_rate.c limit_parse): a selector of the usual rates and the monitor's rate (stored as
+// "display"), and under it the exact rate typed in, 30 to 240. A typed rate that is not in the list shows in the
+// selector as "Custom (75 FPS)". Unset, the older fps60 = 0 still means 30.
 static void row_fps_limit() {
-    static char top[64];
+    static const char *const rates[] = {"30", "40", "45", "60", "90", "120", "144"};
+    static const UiTextId rate_names[] = {UI_MENU_FPS_30, UI_MENU_FPS_40, UI_MENU_FPS_45, UI_MENU_FPS_60,
+                                          UI_MENU_FPS_90, UI_MENU_FPS_120, UI_MENU_FPS_144};
+    static char top[64], custom[48], custom_val[8];
     double hz = gfx_window_refresh_hz();
     if (hz > 0) snprintf(top, sizeof top, menu_text(UI_MENU_FPS_DISPLAY_HZ), hz);
     else snprintf(top, sizeof top, "%s", menu_text(UI_MENU_FPS_DISPLAY));
+    // the limit in effect as frame_rate.c reads it: 0 for display, above 240 is 240, anything else not 30..240 is 60
     const char *set = cfg_get("TOTK_FPS_LIMIT"), *old = cfg_get("TOTK_FPS60");
-    float cur;
-    if (set && !strcasecmp(set, "display")) cur = 241;
-    else if ((!set || !*set) && old && !strcmp(old, "0")) cur = 30;
-    else cur = (float)cfg_double("TOTK_FPS_LIMIT");
-    opt_slider_word("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, 30, 241, cur, UI_MENU_FPS_LIMIT_DESC, 1, "%.0f fps", "display",
-                    top);
+    int now;
+    if (set && !strcasecmp(set, "display")) now = 0;
+    else if ((!set || !*set) && old && !strcmp(old, "0")) now = 30;
+    else {
+        now = (int)lround(cfg_double("TOTK_FPS_LIMIT"));
+        if (now > 240) now = 240;
+        if (now < 30) now = 60;
+    }
+    const char *vals[9], *names[9];
+    int n = 0, cur = -1;
+    for (int i = 0; i < 7; i++, n++) {
+        vals[n] = rates[i], names[n] = menu_text(rate_names[i]);
+        if (now == atoi(rates[i])) cur = n;
+    }
+    vals[n] = "display", names[n] = top;
+    if (!now) cur = n;
+    n++;
+    if (cur < 0) {   // a typed rate: its own entry, so the selector names what is in effect
+        snprintf(custom_val, sizeof custom_val, "%d", now);
+        snprintf(custom, sizeof custom, menu_text(UI_MENU_FPS_CUSTOM), now);
+        vals[n] = custom_val, names[n] = custom, cur = n++;
+    }
+    opt_choice_list("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, vals, names, n, UI_MENU_FPS_LIMIT_DESC, cur);
+    // the monitor's rate shows as its number, so typing or stepping starts from it
+    int exact = now ? now : hz > 0 ? (int)fmin(lround(hz), 240) : -1;
+    opt_number_entry("##fps_limit_exact", "TOTK_FPS_LIMIT", UI_MENU_FPS_EXACT, UI_MENU_FPS_EXACT_DESC, 30, 240, exact,
+                     "%d FPS");
 }
 
 // The menu's name of a TOTK_VK_PRESENT mode (gfx_window_present_mode); NULL for another.
@@ -2494,7 +2520,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         if (ImGui::Button(cont, ImVec2(150 * scale, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    bool was_modal = g_modal || binds_modal();
+    bool was_modal = g_modal || binds_modal() || opt_entry_active();   // Esc / B cancels a typed number first
     if (g_tab != TAB_ADVANCED && g_tab != TAB_CONTROLS && !ImGui::IsPopupOpen("##restart_confirm")) g_modal = false;
     if (!was_modal && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
         set_open(0);
