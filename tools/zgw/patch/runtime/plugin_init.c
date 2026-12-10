@@ -176,34 +176,46 @@ static const RtLoaded *module_holding(uint64_t a, uint64_t n) {
     return NULL;
 }
 
-// Writes the words changed through an alias into its source. The source's read-only pages (sealed .text and .rodata)
-// are made writable for the copy and sealed again.
+// Writes the words changed through an alias in the page at off into its source. A sealed page (.text and .rodata) is
+// made writable for the copy and sealed again. The page's snapshot then holds the new bytes, so a later call writes
+// only what changes after this one; each page's snapshot stands alone, so flushing one page loses nothing of another.
+static void publish_page(const RtLoaded *m, Alias *al, uint64_t off) {
+    const uint8_t *now = (const uint8_t *)(uintptr_t)al->dst;
+    if (!memcmp(now + off, al->snap + off, PAGE)) return;
+    uint64_t page = al->src + off;
+    int sealed = page - m->base < m->data_off;
+    if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_RW)) rt_fatal("plugin-init: cannot unseal %#llx", (unsigned long long)page);
+    for (uint64_t w = 0; w < PAGE; w += 4)
+        if (memcmp(now + off + w, al->snap + off + w, 4)) memcpy((void *)(uintptr_t)(page + w), now + off + w, 4);
+    if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_READ)) rt_fatal("plugin-init: cannot seal %#llx", (unsigned long long)page);
+    memcpy(al->snap + off, now + off, PAGE);
+}
+
+// Writes every word changed through an alias into its source (publish_page over all its pages).
 static void flush(Alias *al) {
     const RtLoaded *m = module_holding(al->src, al->size);
-    const uint8_t *now = (const uint8_t *)(uintptr_t)al->dst;
-    for (uint64_t off = 0; off < al->size; off += PAGE) {
-        if (!memcmp(now + off, al->snap + off, PAGE)) continue;
-        uint64_t page = al->src + off;
-        int sealed = page - m->base < m->data_off;
-        if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_RW)) rt_fatal("plugin-init: cannot unseal %#llx", (unsigned long long)page);
-        for (uint64_t w = 0; w < PAGE; w += 4)
-            if (memcmp(now + off + w, al->snap + off + w, 4)) memcpy((void *)(uintptr_t)(page + w), now + off + w, 4);
-        if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_READ)) rt_fatal("plugin-init: cannot seal %#llx", (unsigned long long)page);
-    }
-    memcpy(al->snap, now, al->size);   // flushed: a later flush writes only what changes after this one
+    for (uint64_t off = 0; off < al->size; off += PAGE) publish_page(m, al, off);
 }
 
 void (*rt_plugin_cache_sync)(uint64_t addr);
 
-// Flushes any live MapProcessMemory alias covering addr (either the RW alias or its RX source). Horizon's
-// svcMapProcessMemory shares physical pages between dst and src; our copy-backed alias only copies on unmap unless
-// cache maintenance (DC CVAU/CVAC/CIVAC, IC IVAU) triggers a flush while the alias is still mapped.
+// Flushes the one page of any live MapProcessMemory alias that addr falls in (either the RW alias or its RX source).
+// Horizon's svcMapProcessMemory shares physical pages between dst and src; our copy-backed alias only copies on unmap
+// unless cache maintenance (DC CVAU/CVAC/CIVAC, IC IVAU) publishes the addressed page while the alias is still mapped.
+// One page per instruction: ZGW maps main's .text as one 43.7 MiB alias and cleans it line by line, so a whole-alias
+// flush per instruction cost about 3 ms each and some 15 s of plugin start on 1.4.3 (issue #32).
 static void cache_sync(uint64_t addr) {
     for (int i = 0; i < naliases; i++) {
         Alias *al = &aliases[i];
         if (!al->live) continue;
-        if ((addr >= al->dst && addr < al->dst + al->size) || (addr >= al->src && addr < al->src + al->size))
-            flush(al);
+        uint64_t off;
+        if (addr >= al->dst && addr < al->dst + al->size) off = addr - al->dst;
+        else if (addr >= al->src && addr < al->src + al->size) off = addr - al->src;
+        else continue;
+        off &= ~(uint64_t)(PAGE - 1);
+        const RtLoaded *m = module_holding(al->src + off, PAGE);
+        if (m) publish_page(m, al, off);
+        else flush(al);
     }
 }
 

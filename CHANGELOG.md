@@ -33,6 +33,18 @@ box says the same. A later release adds or changes bullets here.
 - **Quality of life:** Ultrahand part limit 128, durability numbers, a pipeline profiler and the port's high-frame-rate
   fixes.
 
+## Unreleased
+
+- **Sound mutes** (Sound tab, each off by default and live): the item pickup chime, the cue when you talk to someone,
+  the cue of the other A-button actions (open, examine, take, sit, ...) and the refusal when a pouch is full. Only the
+  named cue goes: Link putting an item away, the reply click and a door's own sound stay. On game 1.2.1 and 1.4.3.
+- **First person** (Free camera tab, off by default): the game's camera moves to Link's head and keeps its own controls,
+  so the stick and the mouse look around and Link walks where you look. Aiming, the Purah Pad scope, abilities, menus,
+  dialogue and cutscenes keep the normal camera. On game 1.2.1 and 1.4.3.
+- **ZGW starts about 15 s sooner on game 1.4.3:** during plugin start each cache instruction now publishes only the
+  page it names instead of ZGW's whole 43.7 MiB code alias (issue #32, found and fixed by akashroshan135). The ZGW
+  Converter puts the new file in place too.
+
 ## 1.3.6.4 — 2026-12-10
 
 **In short:** the release download carries `recomplauncher.json` again, so RecompLauncher can find, set up and start

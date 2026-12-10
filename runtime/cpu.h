@@ -59,8 +59,9 @@ void rt_svc(Cpu *c, uint32_t imm, uint64_t pc);
 void rt_brk(Cpu *c, uint32_t imm, uint64_t pc) __attribute__((noreturn));
 void rt_udf(Cpu *c, uint64_t pc) __attribute__((noreturn));
 uint64_t rt_ticks(void);
-// Cache maintenance (DC CVAU/CVAC/CIVAC, IC IVAU): no-op outside plugin init; during plugin init, flushes any live
-// MapProcessMemory alias covering addr so reads through the RX source observe writes through the RW alias before unmap.
+// Cache maintenance (DC CVAU/CVAC/CIVAC, IC IVAU): no-op outside plugin init; during plugin init, flushes the one page
+// of any live MapProcessMemory alias that addr falls in, so reads through the RX source observe writes through the RW
+// alias before unmap.
 extern void (*rt_plugin_cache_sync)(uint64_t addr);
 static inline void rt_cache_sync(uint64_t addr) {
     if (__builtin_expect(rt_plugin_cache_sync != NULL, 0)) rt_plugin_cache_sync(addr);
