@@ -17,7 +17,7 @@ camera, a profiler and quality-of-life fixes on top.
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
 **[Download the latest release][latest-release]** ·
-[What's in 1.3.5.6](#whats-in-1356) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
+[What's in 1.3.6](#whats-in-136) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
 [Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
 [Report a problem](#reporting-a-problem)
@@ -25,9 +25,9 @@ camera, a profiler and quality-of-life fixes on top.
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
 
-## What's in 1.3.5.6
+## What's in 1.3.6
 
-<!-- Every feature the current release includes, as of 1.3.5.6. Keep in step with "Features in 1.3.5.6 and later" in
+<!-- Every feature the current release includes, as of 1.3.6. Keep in step with "Features in 1.3.6 and later" in
      CHANGELOG.md, which the release notes repeat. A later release adds or changes bullets here. -->
 
 - **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
@@ -39,6 +39,9 @@ This is a fork, not the upstream project. It builds on
   [Amiibo](#amiibo)
 - **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
   bypass key, the controller's Capture button, the F9 cursor key and a 30–240 fps slider. [More](#controls-and-hotkeys)
+- **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
+  camera combo too), and the HUD hides on its own while the free camera is on (on by default).
+  [More](#controls-and-hotkeys)
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
   the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
   seconds. [More](#updating)
@@ -131,7 +134,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.5.6](#whats-in-1356); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.6](#whats-in-136); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is broken right now and should not be enabled; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -141,7 +144,7 @@ your antivirus on.
 
 ### Features at a glance
 
-Everything the fork adds on top of the port, as of 1.3.5.5. *Where* is the place in the settings menu (`F1`); *Default*
+Everything the fork adds on top of the port, as of 1.3.6. *Where* is the place in the settings menu (`F1`); *Default*
 says whether it is on before you touch it.
 
 | Feature | Where | Game update | Default |
@@ -150,6 +153,7 @@ says whether it is on before you touch it.
 | [Small update download](#updating), seconds-long relink | the setup | both | — |
 | [Mod archives (`.tkcl`) merged by the setup](docs/mods.md#tkmm-archives-tkcl) | `mods\` folder | both | on |
 | [Keybinds tab](#controls-and-hotkeys): remapping, screenshot key, colour bypass key, Capture button | Keybinds | both | — |
+| [Hide / show the HUD](#controls-and-hotkeys), hides with the free camera | Keybinds, Free camera | both | on (F12) |
 | Frame rate limit slider, 30–240 fps or the monitor's rate | General | both | 60 |
 | [Coordinates feed](#zgw-mod-support) for the companion map | General | both | off |
 | [Cursor key](#controls-and-hotkeys) (F9) and *Restart now* | Keybinds, bottom row | both | on |
@@ -271,6 +275,9 @@ The **Keybinds** tab (*System*) holds every port hotkey and the Switch button re
 warns about conflicts, resets to defaults and lists the fixed shortcuts.
 
 - **Screenshot key:** saves the next frame as a PNG in `screenshots` next to `totk.exe`.
+- **Hide / show HUD key (F12):** hides or shows hearts, the minimap, icons and text for a clean screenshot, with or
+  without the free camera; a gamepad button or combo can do the same, Home included. The HUD also hides on its own
+  while the free camera is on (on by default).
 - **Colour grade bypass key:** switches the colour grade off and on while playing, to compare.
 - **Capture button:** the Pro Controller's Capture button (Share on an Xbox Series pad, mute on a DualSense) toggles
   the free camera by default.

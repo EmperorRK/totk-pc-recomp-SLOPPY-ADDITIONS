@@ -3,12 +3,12 @@
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.5.6).
+(v1.3 to v1.3.6).
 
-## Features in 1.3.5.6 and later
+## Features in 1.3.6 and later
 
-Every feature the current release includes, as of 1.3.5.6; each release below lists only its own changes. The release
-notes of 1.3.5.6 and every later release repeat this section (`tools/release_notes.py`), and the README's "What's in"
+Every feature the current release includes, as of 1.3.6; each release below lists only its own changes. The release
+notes of 1.3.6 and every later release repeat this section (`tools/release_notes.py`), and the README's "What's in"
 box says the same. A later release adds or changes bullets here.
 
 - **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
@@ -24,9 +24,23 @@ box says the same. A later release adds or changes bullets here.
   the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
   seconds.
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
-  ZGW runs on game 1.2.1 and 1.4.3, mimics included, and its companion map follows Link live.
+  ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live.
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes.
+
+## 1.3.6 — 2026-12-10
+
+**In short:** hide or show the game HUD on a key or gamepad button, and it hides on its own while the free camera is
+on, so a clean screenshot needs no key at all. On game 1.2.1 and 1.4.3.
+
+- **HUD toggle:** the Keybinds tab's *Hide / show HUD key* (F12 by default) or *Hide / show HUD button* (a gamepad
+  button or combo, the Home button included, off by default) hides or shows hearts, the minimap, icons and text at
+  any time, in play and in the free camera, with or without the free camera itself; the F1 menu stays visible. Both
+  change while the game runs.
+- **HUD follows the free camera:** the HUD hides while the free camera is on and comes back when it leaves
+  (`hud_toggle_auto = 1`, the default; the Free camera tab's *Hide HUD with free camera* row turns it off, and the
+  `freecam_hide_hud` setting still overrides it when it is not off). The free camera's combo can now be the Home
+  button (`freecam_pad = guide`), so the Capture button stays free for screenshots.
 
 ## 1.3.5.6 — 2026-12-09
 
