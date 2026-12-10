@@ -2184,7 +2184,7 @@ extern "C" int mods_descend_usable(void);
 // own their switches. The QOL rows own theirs, so this applies them, every frame the settings changed (cfg_version), so a
 // row, totk.ini, the menu test hook and "Reset all settings" all move the set without the QOL tab open. A site reads its
 // byte every execution, so the Ultrahand limit changes on the next attach and the durability reads on the next frame,
-// with no restart. A table without the set (1.1.0, 1.4.3 for durability_numbers) returns -1 and nothing moves.
+// with no restart. A table without the set (1.1.0 for durability_numbers) returns -1 and nothing moves.
 static void qol_apply(void) {
     static unsigned seen;
     static int first = 1;
@@ -3177,13 +3177,14 @@ static void toast_draw(const MenuTarget *t, float scale) {
 // `durability_numbers` patch set's read hook (runtime/m1_wear.c m1_durability_hover), which the same key switches: the
 // equipped item's from its actor, any other item's from GameData. Off draws nothing and the strip stays stock. With
 // infinite durability on (TOTK_CHEAT_DURABILITY) the cheat owns the hook's site, so nothing is drawn either. Game
-// version 1.2.1 only: no other version's table has the `durability_numbers` set.
+// versions 1.2.1 and 1.4.3: 1.1.0's table has no `durability_numbers` set.
 extern "C" int m1_durability_hover(int kind, int offset, uint32_t *count);
 extern "C" int menu_cursor_strip_hover(int *kind, int *offset, float *x, float *y);
 extern "C" int gfx_picture_rect(float out[4]);   // gfx.h: where the picture sits in the swapchain, as fractions
 
 static bool m1_durability_live(void) {
-    return rt_game_version == 121 && cfg_bool("TOTK_DURABILITY_NUMBERS") && !cfg_bool("TOTK_CHEAT_DURABILITY");
+    return (rt_game_version == 121 || rt_game_version == 143) && cfg_bool("TOTK_DURABILITY_NUMBERS") &&
+           !cfg_bool("TOTK_CHEAT_DURABILITY");
 }
 
 // Whether the overlay frames must run for the tag: the weapon, bow and shield strips stay open only while D-pad left or

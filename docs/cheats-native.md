@@ -14,8 +14,8 @@ first four were confirmed in game by the player and the rest by scripted toggles
 section rather than hidden on a row that does nothing.
 
 **Game versions: 1.2.1 and 1.4.3.** The sites in the tables below are main offsets in 1.2.1, classified from
-`9B4E43650501A4D4.txt`. The same eight switches also carry 1.4.3 sites in `recomp/patches-v143.txt`, listed under
-[The 1.4.3 sites](#the-143-sites); 1.1.0 still has no `native_*` sets, so every native switch is greyed out there with
+`9B4E43650501A4D4.txt`. Every switch also carries 1.4.3 sites in `recomp/patches-v143.txt`, listed under
+[The 1.4.3 sites](#the-143-sites) and [The second tranche on 1.4.3](#the-second-tranche-on-143); 1.1.0 still has no `native_*` sets, so every native switch is greyed out there with
 "not in this build".
 
 ## The file: 84 bracket lines
@@ -313,8 +313,27 @@ The picker retries up to 1000 times and then calls itself with the next lower ti
 (or one without a fabric) gives its BigHit drop under value 2. Each value is one set (`native_amiibo_rare_1`, `_2`); the
 roll's site is in both, and native_cheats.c switches only the selected set on.
 
-The 1.4.3 build has no M5 sets yet, so those rows are greyed out there and the switches stay off. All 13 sets are
-verified by `recomp/patches.py` at lift time (the original word must match) and carry the runtime's `where` line.
+All 13 sets are verified by `recomp/patches.py` at lift time (the original word must match) and carry the runtime's
+`where` line.
+
+### The second tranche on 1.4.3
+
+The same 13 sets in `recomp/patches-v143.txt` (2026-12-10), every original word read from the 1.4.3 main and matching.
+Time stop, stealth and the damage multipliers are the 1.4.3 cheat file's own sites and words. That file has no fall
+damage or pickup cheat, and its glider cheat rewrites a constant while A is held instead, so those three were found by
+their code:
+
+| setting | 1.4.3 sites | found by |
+|---|---|---|
+| `cheat_timestop` | main+0x68C15C, `bd403e69` → `d503201f` | cheat 54 of the 1.4.3 file |
+| `cheat_stealth` | main+0x4C4D14 (`1e204100`) and 0x4CB9BC (`1e200c20`) → `1e2703e0` | cheat 6 |
+| `cheat_damage` | main+0x335C40 (`1e2e1008`) and 0x335CA0 (`bd400008`) → `fmov s8, #2/4/10/30` | cheats 13 to 16 |
+| `cheat_glider` | main+0x23F9FA0, 0x23F9FA4 and 0x23F9FC0, the 1.2.1 words | the same twelve instructions around the glider's clamp |
+| `cheat_pickup` | main+0x209E6FC, `52800021` → `mov w1, #2/4/8` | the same load between the hashes 0x22344481 and 0xe1754905 |
+| `cheat_fall_damage` | main+0x313F20, `34000e68` (`cbz w8, 0x3140ec`) → `d503201f` | the fall state byte +0x56d, stored and compared with 1 as on 1.2.1 |
+
+On 1.4.3 the fall check tests the old state with `b.ne` and the new one with `cbz` into the damage block, where 1.2.1
+branches into a `cbnz` that skips it; the `cbz` becomes a `nop`, the same effect.
 
 
 

@@ -36,6 +36,8 @@ box says the same. A later release adds or changes bullets here.
 - **Descend, built in:** while aiming Ascend, click the left stick to aim down through the roof, floor or ground
   under Link, and A takes him to the open space below (or down to the Depths). On by default on game 1.2.1 and 1.4.3,
   switchable on the Quality of life tab. Based on Ultimate Ascend (MIT).
+- **Game 1.4.3 catches up with 1.2.1:** durability numbers, and the native cheats that were 1.2.1 only (time stop, no
+  fall damage, stealth, and the damage multiplier, glider speed and item pickup selectors), now work on 1.4.3 too.
 - **Mods with new code of their own** (code caves, such as Ultimate Ascend's) run: the setup compiles their new code
   into the game.
 - **RecompLauncher:** the game and the setup window no longer check for or install updates when RecompLauncher starts

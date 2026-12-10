@@ -52,7 +52,7 @@ This is a fork, not the upstream project. It builds on
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live. [More](#zgw-mod-support)
 - **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
   a controller connects or drops, and the original TotK Recomp's other fixes up to its 0.5.3 release candidate.
-- **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
+- **Quality of life:** Ultrahand part limit 128, durability numbers, a pipeline profiler and the
   port's high-frame-rate fixes. [More](#quality-of-life-and-the-ports-fixes)
 
 Each one, with where it is in the menu and its default: [Features at a glance](#features-at-a-glance). Every release's
@@ -164,7 +164,7 @@ says whether it is on before you touch it.
 | [Coordinates feed](#zgw-mod-support) for the companion map | General | both | off |
 | [Cursor key](#controls-and-hotkeys) (F9) and *Restart now* | Keybinds, bottom row | both | on |
 | [Unlimited amiibo, rare-drop selector](#amiibo) | Amiibo, Cheats | both | off |
-| [Durability numbers](#quality-of-life-and-the-ports-fixes) | Quality of life | 1.2.1 | off |
+| [Durability numbers](#quality-of-life-and-the-ports-fixes) | Quality of life | both | off |
 | [DLSS models M and L](#graphics-suite) | Screen | both | — |
 | [Colour grading](#graphics-suite): curves, 10-bit SDR, `.cube` LUTs | Color | both | off |
 | [Ambient occlusion, reflections and GI](#graphics-suite) | Lighting | both | off |
@@ -173,7 +173,7 @@ says whether it is on before you touch it.
 | [Resolution, shadow and grass range options](#graphics-suite), memory-guarded | Screen, Lighting | both | the game's own |
 | [Free camera and photo mode](#free-camera-and-photo-mode) | Free camera; Capture button | both | off |
 | [Pipeline profiler](#pipeline-profiler) | `F10` (4th mode) | both | off |
-| [14 native cheats](#native-cheats) | Cheats | 8 on both, 6 on 1.2.1 | off |
+| [14 native cheats](#native-cheats) | Cheats | both | off |
 | [Ultrahand part limit 128](#quality-of-life-and-the-ports-fixes) | Quality of life | both | on |
 | [High-frame-rate fixes](#quality-of-life-and-the-ports-fixes) | `totk.ini` | both | on |
 | [ZGW mod support](#zgw-mod-support), converter and Compendium Patcher | Mods | both | — |
@@ -258,9 +258,9 @@ the port's overlay alone, with no game picture behind it.
 Fourteen switches built into the port rather than read from a cheat file. Each one replaces one game instruction while
 it is on, takes effect at once, and is undone by switching it off or restarting.
 
-- **On 1.2.1 and 1.4.3:** infinite health, stamina, durability, arrows, Zonai devices, food, free shopping and battery.
-- **On 1.2.1 only:** time stop, no fall damage, stealth, and the **damage multiplier** (2/4/10/30x), **glider speed**
-  (1.5/2/3x) and **item pickup multiplier** (2/4/8x) selectors. On 1.4.3 these rows are greyed out.
+All of them on game 1.2.1 and 1.4.3: infinite health, stamina, durability, arrows, Zonai devices, food, free shopping
+and battery, time stop, no fall damage, stealth, and the **damage multiplier** (2/4/10/30x), **glider speed**
+(1.5/2/3x) and **item pickup multiplier** (2/4/8x) selectors.
 
 All are off by default. A mod cheat that does the same thing as a live native switch is hidden on the Cheats tab, so one
 effect has one row. Details: [docs/cheats-native.md](docs/cheats-native.md); mod cheat files: [docs/cheats.md](docs/cheats.md).
@@ -308,7 +308,7 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
   down. A green marker shows where Link comes out under the roof, floor or ground he stands on, and A takes him there
   through Ascend's own preview, or down to the Depths where a route leads there. The Quality of life tab switches it.
   Based on [Ultimate Ascend](https://gamebanana.com/mods/734679) (MIT).
-- **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128 (on by default), and **Durability numbers** (1.2.1, off by default: shows the hovered weapon's, bow's or shield's remaining uses above the D-pad quick-select frame, hidden while sliding).
+- **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128 (on by default), and **Durability numbers** (off by default: shows the hovered weapon's, bow's or shield's remaining uses above the D-pad quick-select frame, hidden while sliding).
 - **The port's high-frame-rate fixes,** on by default and each one switchable: climbing, the two Shrine launchers'
   timing, lightning chances per frame, the audio drain, the physics bounce, the real-time clock and the cloth clock,
   plus stutter-free frame pacing.

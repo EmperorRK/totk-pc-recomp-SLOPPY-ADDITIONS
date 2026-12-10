@@ -50,10 +50,11 @@ static NativeCheat g_cheats[] = {
      "free shopping"},
     {"infinite battery", "TOTK_CHEAT_BATTERY", "native_battery", "main+0xB96074 and main+0xB960EC",
      "main+0x78251C and main+0x782568", "inf. battery"},
-    {"time stop", "TOTK_CHEAT_TIMESTOP", "native_timestop", "main+0xB3920C", NULL, "time stop"},
-    {"no fall damage", "TOTK_CHEAT_FALL_DAMAGE", "native_fall_damage", "main+0x9E442C", NULL,
+    {"time stop", "TOTK_CHEAT_TIMESTOP", "native_timestop", "main+0xB3920C", "main+0x68C15C", "time stop"},
+    {"no fall damage", "TOTK_CHEAT_FALL_DAMAGE", "native_fall_damage", "main+0x9E442C", "main+0x313F20",
      "ignore fall damage*"},
-    {"stealth", "TOTK_CHEAT_STEALTH", "native_stealth", "main+0x695E28 and 0x699360", NULL, "stealth mode"},
+    {"stealth", "TOTK_CHEAT_STEALTH", "native_stealth", "main+0x695E28 and 0x699360",
+     "main+0x4C4D14 and 0x4CB9BC", "stealth mode"},
     {"unlimited amiibo", "TOTK_CHEAT_AMIIBO", "native_amiibo", "main+0x194C8EC", "main+0x1F87E4C", "inf. amiibo usage"},
 };
 enum { NCHEATS = (int)(sizeof g_cheats / sizeof *g_cheats) };
@@ -96,11 +97,14 @@ typedef struct {
 
 static NativeCheatChoice g_choices[] = {
     {"damage multiplier", "TOTK_CHEAT_DAMAGE", g_damage_values, g_damage_names, g_damage_sets, 5,
-     "main+0x9FA138 and 0x9FA174", "damage multiplier*"},
+     "main+0x9FA138 and 0x9FA174", "damage multiplier*",
+     .where143 = "main+0x335C40 and 0x335CA0"},
     {"glider speed", "TOTK_CHEAT_GLIDER", g_glider_values, g_glider_names, g_glider_sets, 4,
-     "main+0x1D6EDEC, 0x1D6EDF0 and 0x1D6EE0C", "glider speed*"},
+     "main+0x1D6EDEC, 0x1D6EDF0 and 0x1D6EE0C", "glider speed*",
+     .where143 = "main+0x23F9FA0, 0x23F9FA4 and 0x23F9FC0"},
     {"item pickup multiplier", "TOTK_CHEAT_PICKUP", g_pickup_values, g_pickup_names, g_pickup_sets, 4,
-     "main+0x162A408", "item pickup multiplier*"},
+     "main+0x162A408", "item pickup multiplier*",
+     .where143 = "main+0x209E6FC"},
     {.name = "amiibo rare drops", .key = "TOTK_CHEAT_AMIIBO_DROPS", .values = g_amiibo_drop_values,
      .names = g_amiibo_drop_names, .sets = g_amiibo_drop_sets, .n = 3,
      .where = "main+0x194DA64, 0x194E17C and 0x1950B60", .where143 = "main+0x1F88F14, 0x1F898B4 and 0x1F8B954"},
