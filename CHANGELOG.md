@@ -31,6 +31,14 @@ box says the same. A later release adds or changes bullets here.
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes.
 
+## Unreleased
+
+- **RecompLauncher:** the game and the setup window no longer check for or install updates when RecompLauncher starts
+  them (it installs every release itself): *F1 › General › Updates* says so, and *Automatic updates* is greyed out
+  there. Its setup asks for `prod.keys` for this game only, for the XCI, NSP, XCZ and NSZ files that need it, checks
+  the base game's and the update's title IDs, and finishes at once with "Already built" when a new release has nothing
+  to rebuild.
+
 ## 1.3.6.2 — 2026-12-10
 
 **In short:** the port is caught up with the preview of the original TotK Recomp's next update (valentderah's 0.5.3,

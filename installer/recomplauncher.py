@@ -6,6 +6,9 @@ and runs this module once per release, with no window and nothing to answer (doc
 runs the command-line setup (installer/cli.py) on <release>/game and turns its JSON events into the launcher's protocol:
 
     progress <0..1> <text>      overall share done and what runs now, at most one line per PROGRESS_EVERY
+    progress 1 Already built    the last line of a run whose plan held only the steps that always run: the game in the
+                                folder is current for this release, copy and options (the launcher reruns the step after
+                                every release it installs and does not wait for a build then)
     wrong-input <id> <reason>   a game file, the keys or the firmware folder the setup refused; <id> is the input's id
                                 in recomplauncher.json (INPUT_IDS)
     any other line              warnings and the error, in English; the launcher shows the last ten lines on a failure
@@ -28,6 +31,7 @@ from pathlib import Path
 from . import ini
 from .events import load_catalog, render
 from .guilogic import default_game_language, windows_ui_language
+from .steps import all_steps
 
 GAME_DIR = 'game'   # the install folder inside the release folder; recomplauncher.json names the same one
 PROGRESS_EVERY = 1.0   # seconds between two progress lines of one phase
@@ -36,6 +40,10 @@ PROGRESS_EVERY = 1.0   # seconds between two progress lines of one phase
 # dominate. A step the plan skips counts as done.
 WEIGHTS = {'check': 2, 'kit': 1, 'fonts': 1, 'extract': 20, 'lift': 12, 'compile': 30, 'romfs_patches': 24,
            'prepare_shaders': 4, 'pc_prompts': 2, 'shapes': 2, 'dlss': 1, 'fsr': 1, 'cleanup': 1}
+
+# The steps every run makes (the check and the clean-up): a plan of these alone built nothing
+ALWAYS_STEPS = frozenset(s.id for s in all_steps() if s.always)
+ALREADY_BUILT = 'progress 1 Already built'   # the launcher's words for a current build, in its guide; not translated
 
 # The setup's input names (the `input` parameter of its check errors) -> the input ids in recomplauncher.json
 INPUT_IDS = {'base': 'game', 'update': 'update', 'keys': 'keys'}
@@ -90,6 +98,7 @@ class Translator:
         self.share = 0.0         # the share of the running step done, 0..1
         self.text = ''
         self.last = None         # (time, text) of the last progress line
+        self.built = False       # the plan ran only ALWAYS_STEPS: nothing to build
 
     def fraction(self):
         if self.total <= 0:
@@ -113,6 +122,7 @@ class Translator:
             self.total = sum(self.weights.values())
         elif kind == 'plan':
             run = set(e.get('run', []))
+            self.built = not (run - ALWAYS_STEPS)
             self.weights = {s: w for s, w in self.weights.items() if s in run}
             self.total = sum(self.weights.values())
         elif kind == 'step':
@@ -140,7 +150,9 @@ class Translator:
             if which:
                 self.write(f'wrong-input {which} {text}')
         elif kind == 'end':
-            if e.get('result') == 'ok':
+            if e.get('result') == 'ok' and self.built:
+                self.write(ALREADY_BUILT)
+            elif e.get('result') == 'ok':
                 self.done, self.step, self.text = self.total, None, render(self.catalog, 'ui.result_ok')
                 self.progress(force=True)
 

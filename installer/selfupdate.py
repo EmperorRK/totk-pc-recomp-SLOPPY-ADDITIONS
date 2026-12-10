@@ -305,7 +305,9 @@ def local_release(root):
 
 def supported(layout):
     """Why this setup cannot update the install in place, or None. A source build updates with git; the Linux
-    release is one AppImage file, replaced as a whole."""
+    release is one AppImage file, replaced as a whole. Under RecompLauncher the launcher installs every release."""
+    if updatecheck.launcher_managed():
+        return 'RecompLauncher keeps the game up to date'
     if layout.dev:
         return 'a source build: update it with git'
     if not layouts.uses_kit(layout):
