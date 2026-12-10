@@ -14,12 +14,15 @@ Each file differs from the release in one word. The release's `PATCH_SHA256SUMS.
 
 | File | Release SHA-256 | Line | Release | Here |
 |---|---|---|---|---|
-| `121.pchtxt` | `514db74af95cbb75f2b14b9e780103cc8f3f42927d9ac63bfc8f262cc5425eb4` | `00135AD8` | `E10321AA` (`mvn x1, x1`) | `01008092` (`mov x1, #-1`) |
-| `143.pchtxt` | `3cba80d50d95b0f5eb53920c40164a06de9c458e459cfac3ea3bcf50575d8ef3` | `00E3B258` | `E10321AA` (`mvn x1, x1`) | `01008092` (`mov x1, #-1`) |
+| `121.pchtxt` | `514db74af95cbb75f2b14b9e780103cc8f3f42927d9ac63bfc8f262cc5425eb4` | `00135AD8` | `E10321AA` (`mvn x1, x1`) | `210C00D1` (`sub x1, x1, #3`) |
+| `143.pchtxt` | `3cba80d50d95b0f5eb53920c40164a06de9c458e459cfac3ea3bcf50575d8ef3` | `00E3B258` | `E10321AA` (`mvn x1, x1`) | `210C00D1` (`sub x1, x1, #3`) |
 
-The word is the last step of the mod's prompt hook (`onPromptMessage` in its source), which sets the message id of
-the A prompt's text. The release gives the Descend text the id -1, the one the game's own `setMessage` leaves for raw
-text, and the Depths text -2 (`kRawStringId - (mode == 2)`), so that the prompt redraws when the aim moves from one
-to the other. The game takes -2 for a message number and draws some other message in place of "Depths": on 1.2.1 the
-Japanese "[長押し]". Here both take -1. The cost: an aim that moves straight from a Descend target to a Depths target,
-without Ascend in between, keeps the "Descend" text until the prompt redraws.
+The word is the last step of the mod's prompt hook (`onPromptMessage` in its source), which replaces the A prompt's
+message with its own text and gives it a message id. The game draws a prompt's text only when that id differs from
+the id it drew last: the action prompt's setupCommandArg (main+0x1AEEE28 on 1.2.1) compares it with the id the
+prompt object keeps at +0x1F8 and skips the redraw when they match, and updateImpl_ (main+0x1AEF1C8) calls
+setupCommandArg again only on a new id. The release gives the Descend text -1 and the Depths text -2
+(`kRawStringId - (mode == 2)`, the instruction before this one sets x1 to 1 in mode 2). The prompt object can hold -1
+already, so the Descend text is never drawn and the pane keeps its layout default, the Japanese "[長押し]": seen on a
+save loaded with Link on a roof, aiming down before any other A prompt showed. Here the Descend text takes -3 and the
+Depths text keeps -2 (x1 - 3), ids no game message has.
