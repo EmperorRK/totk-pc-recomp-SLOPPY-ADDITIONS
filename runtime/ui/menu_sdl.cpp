@@ -35,8 +35,14 @@ static ImGuiKey key_of(SDL_Scancode sc) {
     case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return ImGuiKey_LeftCtrl;
     case SDL_SCANCODE_Q: return ImGuiKey_Q;   // previous tab
     case SDL_SCANCODE_E: return ImGuiKey_E;   // next tab
-    default: return ImGuiKey_None;
+    default: break;
     }
+    // the digits, for a typed number (option_rows.cpp opt_number_entry); SDL orders 1..9 before 0
+    if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) return (ImGuiKey)(ImGuiKey_1 + (sc - SDL_SCANCODE_1));
+    if (sc == SDL_SCANCODE_0) return ImGuiKey_0;
+    if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) return (ImGuiKey)(ImGuiKey_Keypad1 + (sc - SDL_SCANCODE_KP_1));
+    if (sc == SDL_SCANCODE_KP_0) return ImGuiKey_Keypad0;
+    return ImGuiKey_None;
 }
 
 extern "C" void menu_sdl_event(const SDL_Event *e) {

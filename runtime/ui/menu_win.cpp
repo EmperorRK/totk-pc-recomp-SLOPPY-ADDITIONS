@@ -36,8 +36,12 @@ static ImGuiKey key_of(WPARAM vk) {
     case VK_CONTROL: return ImGuiKey_LeftCtrl;
     case 'Q': return ImGuiKey_Q;   // previous tab
     case 'E': return ImGuiKey_E;   // next tab
-    default: return ImGuiKey_None;
+    default: break;
     }
+    // the digits, for a typed number (option_rows.cpp opt_number_entry)
+    if (vk >= '0' && vk <= '9') return (ImGuiKey)(ImGuiKey_0 + (vk - '0'));
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return (ImGuiKey)(ImGuiKey_Keypad0 + (vk - VK_NUMPAD0));
+    return ImGuiKey_None;
 }
 
 extern "C" int menu_window_msg(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *res) {

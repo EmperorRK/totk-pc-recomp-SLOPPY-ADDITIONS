@@ -501,6 +501,72 @@ bool opt_slider_word(const char *key, UiTextId label, float lo, float hi, float 
     return true;
 }
 
+// ---- typed numbers (the frame rate limit's exact value): the digits are read as keys (menu_win.cpp and menu_sdl.cpp
+// map 0-9 and the keypad), as the menu gets no character messages
+static char g_entry_id[64];   // the row being typed in; "" none
+static char g_entry_buf[8];
+static int g_entry_cancel_frame = -1;
+
+bool opt_entry_active(void) { return g_entry_id[0] || g_entry_cancel_frame == ImGui::GetFrameCount(); }
+
+bool opt_number_entry(const char *id, const char *key, UiTextId label, UiTextId desc, int lo, int hi, int cur,
+                      const char *fmt) {
+    bool editing = g_entry_id[0] && !strcmp(g_entry_id, id);
+    if (cfg_from_env(key)) {
+        opt_disable_next(UI_MENU_SET_BY_ENV);
+        if (editing) g_entry_id[0] = 0, editing = false;
+    }
+    char shown[32];
+    if (editing) snprintf(shown, sizeof shown, "%s_", g_entry_buf);
+    else if (cur < lo) snprintf(shown, sizeof shown, "-");
+    else snprintf(shown, sizeof shown, fmt, cur);
+    RowView rv = {shown, false, !editing, editing ? menu_text(UI_MENU_ENTRY_HINT) : nullptr};
+    int s = row(id, label, desc, rv);
+    if (!editing) {
+        if (s == 2) {   // start typing; this frame's Enter / A only opened it
+            snprintf(g_entry_id, sizeof g_entry_id, "%s", id);
+            g_entry_buf[0] = 0;
+            return false;
+        }
+        if (s != -1 && s != 1) return false;
+        int base = cur < lo ? lo : cur;
+        int n = base + s * (g_held ? 10 : 1);
+        n = n < lo ? lo : n > hi ? hi : n;
+        if (n == cur) return false;
+        char out[16];
+        snprintf(out, sizeof out, "%d", n);
+        apply(key, out);
+        return true;
+    }
+    // typing: the cursor moved to another row (or a click elsewhere) cancels
+    if (!ImGui::IsItemFocused() && !ImGui::IsItemHovered()) {
+        g_entry_id[0] = 0;
+        return false;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+        g_entry_id[0] = 0;
+        g_entry_cancel_frame = ImGui::GetFrameCount();
+        return false;
+    }
+    size_t len = strlen(g_entry_buf);
+    for (int d = 0; d < 10; d++)
+        if ((ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_0 + d)) || ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_Keypad0 + d))) &&
+            len < 4) {
+            g_entry_buf[len++] = (char)('0' + d);
+            g_entry_buf[len] = 0;
+        }
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && len) g_entry_buf[--len] = 0;
+    if (s != 2 && !ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) return false;   // A, Enter or a click sets it
+    g_entry_id[0] = 0;
+    if (!len) return false;   // nothing typed: the value stays
+    int n = atoi(g_entry_buf);
+    n = n < lo ? lo : n > hi ? hi : n;
+    char out[16];
+    snprintf(out, sizeof out, "%d", n);
+    apply(key, out);
+    return true;
+}
+
 // ---- binding rows (the remapping rows of the Controls tab): a label and three cells, each its own nav item
 
 // Text centred (left-aligned when centred is false) in [x0, x1] on a row from y to y + h, at the font size or smaller so

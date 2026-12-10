@@ -306,7 +306,7 @@ figures.
 | step | 1.2.1 | 1.4.3 | patch |
 |---|---|---|---|
 | the GreatHit roll (rate vs 0..99) | main+0x194DA64 in main+0x194D938 | main+0x1F88F14 in main+0x1F88E04 | `b.gt` → `b` to the block that sets bit 3 of `[x19+0x7e0]` (values 1 and 2) |
-| the drop picker's entry (tier in w3) | main+0x194E17C in main+0x194E154 | main+0x1F898B4 in main+0x1F89888 | store the tier at patch page +176 (value 2) |
+| the drop picker's entry (tier in w3) | main+0x194E17C in main+0x194E154 | main+0x1F898B4 in main+0x1F89888 | store the tier at patch page +96 (value 2) |
 | the fabric check's non-fabric exit | main+0x1950B60 in main+0x1950AC4 | main+0x1F8B954 in main+0x1F8B888 | `mov wN, wzr` → `wN = (tier == 3)`: not eligible in GreatHit (value 2) |
 
 The picker retries up to 1000 times and then calls itself with the next lower tier, so an amiibo whose fabric is owned
