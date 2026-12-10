@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
+import build_tkmerge  # noqa: E402
 import check_content  # noqa: E402
 import pgo  # noqa: E402
 import release_manifest  # noqa: E402
@@ -177,6 +178,14 @@ def sync_sources(out):
     if missing:
         sys.exit(f'missing {", ".join(missing)} in {tkmerge_dir}: run `python tools/build_tkmerge.py` first (it reads '
                  'refs/TkSharp, which tools/fetch_refs.sh clones)')
+    # The installer passes the flags the current tools/tkmerge source defines (merge --index); a helper built from older
+    # source ignores them and the mod merge step fails one step later. The .id is build_tkmerge.compute_id over that
+    # source, so a mismatch means the binary is stale.
+    built_id = (tkmerge_dir / 'totk_tkmerge.id').read_text(encoding='utf-8').strip()
+    want_id = build_tkmerge.compute_id(build_tkmerge.tksharp_pin())
+    if built_id != want_id:
+        sys.exit(f'{tkmerge_dir / "totk_tkmerge.exe"} is stale (id {built_id[:16]}, the source is {want_id[:16]}): '
+                 'run `python tools/build_tkmerge.py` again')
     for name in ('totk_tkmerge.exe', 'totk_tkmerge.id'):
         shutil.copy2(tkmerge_dir / name, out / 'bin' / name)
     ver = custom_version()

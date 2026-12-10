@@ -28,6 +28,24 @@ box says the same. A later release adds or changes bullets here.
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes.
 
+## 1.3.6.1 — 2026-12-10
+
+**In short:** the setup merges `.tkcl` mods such as ZGW again, and the frame rate limit row shows its number instead
+of 0. Hotfix, on game 1.2.1 and 1.4.3.
+
+<details>
+<summary>Technical detail</summary>
+
+- **`.tkcl` mods (issue #29):** the 1.3.6 downloads carried a `bin/totk_tkmerge.exe` built before the helper learnt
+  `merge --index`, so it never wrote `index.tsv` and the setup stopped in the mod merge step with a
+  `FileNotFoundError`. The helper is rebuilt from the current source, and `tools/make_custom_setup.py` now refuses to
+  pack a helper whose `.id` does not match `tools/tkmerge`. The new helper's id re-prepares each archive once.
+- **Frame rate limit row (issue #28):** the *Frame rate limit* slider printed its value with an integer format, which
+  showed 0 on Windows; the limit itself always followed the slider (`runtime/ui/menu.cpp` `row_fps_limit`). Each
+  press still moves it by 1 fps, holding the button by 10.
+
+</details>
+
 ## 1.3.6 — 2026-12-10
 
 **In short:** hide or show the game HUD on a key or gamepad button, and it hides on its own while the free camera is

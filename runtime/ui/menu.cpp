@@ -805,7 +805,7 @@ static void row_fps_limit() {
     if (set && !strcasecmp(set, "display")) cur = 241;
     else if ((!set || !*set) && old && !strcmp(old, "0")) cur = 30;
     else cur = (float)cfg_double("TOTK_FPS_LIMIT");
-    opt_slider_word("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, 30, 241, cur, UI_MENU_FPS_LIMIT_DESC, 1, "%d fps", "display",
+    opt_slider_word("TOTK_FPS_LIMIT", UI_MENU_FPS_LIMIT, 30, 241, cur, UI_MENU_FPS_LIMIT_DESC, 1, "%.0f fps", "display",
                     top);
 }
 
