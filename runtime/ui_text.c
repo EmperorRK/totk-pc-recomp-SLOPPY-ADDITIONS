@@ -437,16 +437,18 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VOLUME_VOICE] = "Voice volume", [UI_MENU_VOLUME_VOICE_DESC] = "Volume of character voices.",
     [UI_MENU_MUTE_PICKUP_CHIME] = "Mute pickup chime",
     [UI_MENU_MUTE_PICKUP_CHIME_DESC] = "Silences the chime when Link picks up an item, a weapon or a small key. The sound of "
-                                       "Link putting it away stays, and rupees, ore and Zonai charges keep their sounds.",
+                                       "Link putting it away stays, and rupees, ore and Zonai charges keep their sounds. "
+                                       "Applies after a restart.",
     [UI_MENU_MUTE_TALK_CUE] = "Mute talk cue",
     [UI_MENU_MUTE_TALK_CUE_DESC] = "Silences the cue when you press A to talk to someone. The click when you choose a "
-                                   "reply stays.",
+                                   "reply stays. Applies after a restart.",
     [UI_MENU_MUTE_ACTION_CUE] = "Mute action cue",
     [UI_MENU_MUTE_ACTION_CUE_DESC] = "Silences the cue when you press A to open, examine, take, sit, pray and the other "
-                                     "A-button actions except talking. A door's or chest's own sound stays.",
+                                     "A-button actions except talking. A door's or chest's own sound stays. Applies "
+                                     "after a restart.",
     [UI_MENU_MUTE_POUCH_FULL_CUE] = "Mute pouch-full cue",
     [UI_MENU_MUTE_POUCH_FULL_CUE_DESC] = "Silences the refusal sound when an item cannot be picked up because that "
-                                         "pouch is full. The message still shows.",
+                                         "pouch is full. The message still shows. Applies after a restart.",
     [UI_MENU_AUDIO_CHANNELS] = "Speakers",
     [UI_MENU_AUDIO_CHANNELS_DESC] = "Stereo or 5.1 surround output. Automatic picks 5.1 when the Windows speaker setup "
                                     "has six or more channels. Applies after a restart.",

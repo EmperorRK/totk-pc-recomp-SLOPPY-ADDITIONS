@@ -9,9 +9,9 @@ This tab sits in the **Camera** group of the left rail; **F1** opens the menu.
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | Free camera | [`freecam_patch`](../settings.md#freecam_patch) | on/off | 0 | Free camera (game 1.2.1 and 1.4.3): 1 puts its hook in the game's camera update; 0, the default, runs the game's camera code as shipped and the combo and key below do nothing. |
-| First person | [`first_person`](../../totk.ini.example#L751) | on/off | 0 | abilities, menus, dialogue and cutscenes keep the game's own camera. |
-| First-person eye height | [`first_person_height`](../../totk.ini.example#L752) | slider | 10 | abilities, menus, dialogue and cutscenes keep the game's own camera. |
-| First-person eye forward | [`first_person_forward`](../../totk.ini.example#L753) | slider | 15 | abilities, menus, dialogue and cutscenes keep the game's own camera. |
+| First person | [`first_person`](../../totk.ini.example#L749) | on/off | 0 | First person (1 = on, live; game 1.2.1 and 1.4.3): the game's camera moves to Link's head and keeps its own controls, so the stick and the mouse look around and Link walks where you look. |
+| First-person eye height | [`first_person_height`](../../totk.ini.example#L751) | slider | 10 | First-person eye height: cm above the point the game's camera circles on Link (-100 to 100). |
+| First-person eye forward | [`first_person_forward`](../../totk.ini.example#L753) | slider | 15 | First-person eye forward: cm ahead of that point, toward where the camera looks (-100 to 100). |
 | Roll / Dutch angle | [`freecam_roll`](../../totk.ini.example#L777) | slider |  | -180 to 180 deg Dutch angle (Q/E or D-pad L/R live) |
 | Live FOV override | [`freecam_fov`](../../totk.ini.example#L778) | slider |  | 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live) |
 | Hide game HUD | [`freecam_hide_hud`](../../totk.ini.example#L784) | choice |  | off, freecam, always (F1 menu stays visible) |

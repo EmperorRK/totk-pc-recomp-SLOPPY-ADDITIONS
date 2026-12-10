@@ -1,6 +1,6 @@
 // Four sound mutes (Sound tab): the item pickup chime, the cue when Link starts talking to someone, the cue of the
 // other A-button actions (open a door, examine, sit, take, ...), and the cue when an item cannot be picked up because
-// the pouch is full. Each one is its own switch, off by default and live.
+// the pouch is full. Each one is its own switch, off by default; a change takes effect at the next start.
 //
 // The game decides these cues in its sound-link table (SLink2/slink2.Product.*.bslnk.zs, an XLNK file), not in code:
 //   - UI_GlobalSound: PickUp_Default, PickUp_KeySmall and PickUp_Weapon play SYS_ItemGet_Common (the pickup chime;
@@ -11,15 +11,14 @@
 //   - UI_Pouch_00: the action window's text-in plays Sys_Do_Invalid, the refusal when the pouch is full.
 // The NPC reply click (Sys_Talk_Next), a door's own sound and Link putting an item away are other entries and stay.
 //
-// When the game decompresses that table (ov_zstd.c decode), sound_mutes_on_load finds these calls in the decoded
-// bytes, in guest memory, and remembers one 32-bit field per call:
-//   - a call inside a switch: its condition (an offset into the condition table) can point at a condition that never
+// The game unpacks that table with zstd's streaming decoder, which the port does not intercept, so the mutes are
+// written into the file: at start romfs.c (slink_overlay) passes the game's file to sound_mutes_build, which unpacks
+// it with the pack dictionary, patches one 32-bit field per muted call and packs it again, and romfs.c serves the
+// result in its place. The field:
+//   - a call inside a switch: its condition (an offset into the condition table) points at a condition that never
 //     holds, an integer "equals" whose value no command or flag takes, so the switch skips it;
-//   - a call on its own: its Volume parameter (a direct-value index) can point at a direct value of 0.0. All of these
+//   - a call on its own: its Volume parameter (a direct-value index) points at a direct value of 0.0. All of these
 //     calls have a Volume and a parameter set of their own (checked here: a shared set is left alone).
-// sound_mutes_apply writes the original or the muted value of each field as the settings say. The game reads these
-// fields each time it plays the cue, so a switch takes effect on the next cue. Before each write the field must still
-// hold one of the two values; if not, the game changed the table and the mutes stop (logged).
 //
 // File layout (the 64-bit XLNK layout, version 0x21 and later), as tools/slink_probe.py reads it for checking:
 //   0x30 number of direct values, 0x20 local-property names (the direct values follow them and the enum names),
@@ -34,39 +33,17 @@
 //   kind 0 = an index into the direct values.
 #include "sound_mutes.h"
 
-#include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef SOUND_MUTES_NO_RUNTIME
+#include <zstd.h>
+
 #include "cfg.h"
 #include "host.h"
-#else
-void rt_log(const char *fmt, ...);
-int cfg_bool(const char *name);
-unsigned cfg_version(void);
 #endif
 
 #define NONE32 0xFFFFFFFFu
-#define MAX_SITES 64
-
-typedef struct {
-    uint32_t *field;          // in the decoded table (guest memory)
-    uint32_t orig, muted;
-    uint8_t mute;             // SOUND_MUTE_*
-} Site;
-
-static Site sites[MAX_SITES];
-static int nsites;
-static _Atomic int loaded;    // 1 once a table was scanned; -1 when the game changed a field
-static _Atomic unsigned applied_version = ~0u;
-static unsigned char applied_on[SOUND_MUTE_COUNT];
-
-static const char *const setting[SOUND_MUTE_COUNT] = {
-    [SOUND_MUTE_PICKUP] = "TOTK_MUTE_PICKUP_CHIME",
-    [SOUND_MUTE_TALK] = "TOTK_MUTE_TALK_CUE",
-    [SOUND_MUTE_ACTION] = "TOTK_MUTE_ACTION_CUE",
-    [SOUND_MUTE_POUCH_FULL] = "TOTK_MUTE_POUCH_FULL_CUE",
-};
 
 typedef struct {
     const uint8_t *d;
@@ -231,16 +208,14 @@ static int set_is_own(const Buf *b, const Layout *L, uint32_t set) {
     return uses == 1;
 }
 
-static void add_site(uint8_t *base, uint64_t field_at, uint32_t muted, int mute) {
-    if (nsites >= MAX_SITES) return;
-    Site *s = &sites[nsites++];
-    s->field = (uint32_t *)(base + field_at);
-    memcpy(&s->orig, base + field_at, 4);
-    s->muted = muted;
-    s->mute = (uint8_t)mute;
+// One muted call: its field at data+field_at takes `muted` when that mute is on; counted either way.
+static void add_site(uint8_t *data, uint64_t field_at, uint32_t muted, int mute, const unsigned char *on, int *counts) {
+    counts[mute]++;
+    if (on[mute]) memcpy(data + field_at, &muted, 4);
 }
 
-int sound_mutes_scan(uint8_t *data, size_t size, int counts[SOUND_MUTE_COUNT]) {
+int sound_mutes_patch(uint8_t *data, size_t size, const unsigned char on[SOUND_MUTE_COUNT],
+                      int counts[SOUND_MUTE_COUNT]) {
     Buf b = {data, size};
     Layout L;
     for (int i = 0; i < SOUND_MUTE_COUNT; i++) counts[i] = 0;
@@ -250,7 +225,6 @@ int sound_mutes_scan(uint8_t *data, size_t size, int counts[SOUND_MUTE_COUNT]) {
     if (docmd < 0 && pickup < 0) return 0;   // another XLNK file (the effect links)
     uint32_t never = never_condition(&b, &L), zero = zero_direct(&b, &L);
     static Call calls[4096];
-    int first = nsites;
 
     if (pickup >= 0 && zero != NONE32) {
         int n = user_calls(&b, &L, (uint64_t)pickup, calls, 4096);
@@ -258,7 +232,7 @@ int sound_mutes_scan(uint8_t *data, size_t size, int counts[SOUND_MUTE_COUNT]) {
             const char *a = call_asset(&b, &L, &calls[i]);
             if (!calls[i].key || strncmp(calls[i].key, "PickUp_", 7) || !a || strcmp(a, "SYS_ItemGet_Common")) continue;
             uint64_t w = param_word(&b, &L, calls[i].set, L.volume_bit);
-            if (w && set_is_own(&b, &L, calls[i].set)) add_site(data, w, zero, SOUND_MUTE_PICKUP);
+            if (w && set_is_own(&b, &L, calls[i].set)) add_site(data, w, zero, SOUND_MUTE_PICKUP, on, counts);
         }
     }
     if (docmd >= 0 && never != NONE32) {
@@ -268,7 +242,7 @@ int sound_mutes_scan(uint8_t *data, size_t size, int counts[SOUND_MUTE_COUNT]) {
             if (!k || strncmp(k, "anim_Decide_play_", 17) || !a) continue;
             if (strcmp(a, "Sys_Do_Start") && strcmp(a, "SYS_ItemGet_Common")) continue;   // the Autobuild cases
             int mute = !strcmp(k, "anim_Decide_play_02") ? SOUND_MUTE_TALK : SOUND_MUTE_ACTION;
-            add_site(data, calls[i].at + 0x28, never, mute);
+            add_site(data, calls[i].at + 0x28, never, mute, on, counts);
         }
     }
     if (pouch >= 0 && zero != NONE32) {
@@ -277,46 +251,80 @@ int sound_mutes_scan(uint8_t *data, size_t size, int counts[SOUND_MUTE_COUNT]) {
             const char *a = call_asset(&b, &L, &calls[i]);
             if (!a || strcmp(a, "Sys_Do_Invalid") || calls[i].cond != NONE32) continue;
             uint64_t w = param_word(&b, &L, calls[i].set, L.volume_bit);
-            if (w && set_is_own(&b, &L, calls[i].set)) add_site(data, w, zero, SOUND_MUTE_POUCH_FULL);
+            if (w && set_is_own(&b, &L, calls[i].set)) add_site(data, w, zero, SOUND_MUTE_POUCH_FULL, on, counts);
         }
     }
-    for (int i = first; i < nsites; i++) counts[sites[i].mute]++;
-    return nsites > first;
+    int found = 0;
+    for (int m = 0; m < SOUND_MUTE_COUNT; m++) found += counts[m];
+    return found;
 }
 
-void sound_mutes_apply(void) {
-    if (atomic_load_explicit(&loaded, memory_order_acquire) != 1) return;
-    unsigned ver = cfg_version();
-    if (atomic_exchange_explicit(&applied_version, ver, memory_order_acq_rel) == ver) return;
+#ifndef SOUND_MUTES_NO_RUNTIME
+#define MAX_RAW (64u << 20)
+
+static const char *const setting[SOUND_MUTE_COUNT] = {
+    [SOUND_MUTE_PICKUP] = "TOTK_MUTE_PICKUP_CHIME",
+    [SOUND_MUTE_TALK] = "TOTK_MUTE_TALK_CUE",
+    [SOUND_MUTE_ACTION] = "TOTK_MUTE_ACTION_CUE",
+    [SOUND_MUTE_POUCH_FULL] = "TOTK_MUTE_POUCH_FULL_CUE",
+};
+
+int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
     unsigned char on[SOUND_MUTE_COUNT];
-    for (int m = 0; m < SOUND_MUTE_COUNT; m++) on[m] = (unsigned char)(cfg_bool(setting[m]) != 0);
-    for (int i = 0; i < nsites; i++) {
-        Site *s = &sites[i];
-        uint32_t cur = __atomic_load_n(s->field, __ATOMIC_RELAXED);
-        if (cur != s->orig && cur != s->muted) {
-            atomic_store_explicit(&loaded, -1, memory_order_release);
-            rt_log("sound mutes: the game changed the sound-link table (field %d holds %#x, expected %#x or %#x); "
-                   "the mutes stay as they are", i, cur, s->orig, s->muted);
-            return;
-        }
-        __atomic_store_n(s->field, on[s->mute] ? s->muted : s->orig, __ATOMIC_RELAXED);
+    int any = 0;
+    for (int m = 0; m < SOUND_MUTE_COUNT; m++) any |= on[m] = (unsigned char)(cfg_bool(setting[m]) != 0);
+    *out = NULL;
+    if (!any || !in) return any;   // in == NULL: only asks whether a mute is on
+    int ok = 0, counts[SOUND_MUTE_COUNT];
+    uint8_t *dics = NULL, *raw = NULL;
+    ZSTD_DDict *dd = NULL;
+    ZSTD_CDict *cd = NULL;
+    void *z = NULL;
+    // The dictionaries: Pack/ZsDic.pack.zs is a SARC compressed without one; the table uses zs.zsdic.
+    unsigned long long dn = ZSTD_getFrameContentSize(zsdic, zsdic_n);
+    size_t dic_at, dic_n;
+    if (dn == ZSTD_CONTENTSIZE_UNKNOWN || dn == ZSTD_CONTENTSIZE_ERROR || dn > MAX_RAW || !(dics = malloc((size_t)dn)) ||
+        ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn ||
+        !sarc_member(dics, (size_t)dn, "zs.zsdic", &dic_at, &dic_n)) {
+        rt_log("sound mutes: no zs.zsdic in Pack/ZsDic.pack.zs; every sound stays");
+        goto done;
     }
-    if (memcmp(on, applied_on, sizeof on)) {
-        memcpy(applied_on, on, sizeof on);
-        rt_log("sound mutes: pickup chime %s, talk cue %s, action cue %s, pouch-full cue %s", on[0] ? "muted" : "on",
-               on[1] ? "muted" : "on", on[2] ? "muted" : "on", on[3] ? "muted" : "on");
+    unsigned long long rn = ZSTD_getFrameContentSize(in, n);
+    unsigned id = ZSTD_getDictID_fromFrame(in, n);
+    dd = ZSTD_createDDict(dics + dic_at, dic_n);
+    if (!dd || id != ZSTD_getDictID_fromDDict(dd) || rn == ZSTD_CONTENTSIZE_UNKNOWN ||
+        rn == ZSTD_CONTENTSIZE_ERROR || rn > MAX_RAW || !(raw = malloc((size_t)rn))) {
+        rt_log("sound mutes: the sound-link table is not a zs.zsdic frame with a size; every sound stays");
+        goto done;
     }
-}
-
-void sound_mutes_on_load(uint64_t dst, uint64_t size) {
-    if (atomic_load_explicit(&loaded, memory_order_acquire)) return;   // one table per run
-    int counts[SOUND_MUTE_COUNT];
-    if (!sound_mutes_scan((uint8_t *)(uintptr_t)dst, (size_t)size, counts)) return;
-    rt_log("sound mutes: sound-link table at %#llx (%llu bytes): %d pickup, %d talk, %d action, %d pouch-full calls",
-           (unsigned long long)dst, (unsigned long long)size, counts[0], counts[1], counts[2], counts[3]);
+    ZSTD_DCtx *dctx = ZSTD_createDCtx();
+    size_t got = dctx ? ZSTD_decompress_usingDDict(dctx, raw, (size_t)rn, in, n, dd) : 0;
+    ZSTD_freeDCtx(dctx);
+    if (ZSTD_isError(got) || got != rn || !sound_mutes_patch(raw, (size_t)rn, on, counts)) {
+        rt_log("sound mutes: no muted cue found in the sound-link table; every sound stays");
+        goto done;
+    }
     for (int m = 0; m < SOUND_MUTE_COUNT; m++)
-        if (!counts[m]) rt_log("sound mutes: %s finds nothing to mute in this game version's table", setting[m]);
-    applied_version = ~0u;
-    atomic_store_explicit(&loaded, 1, memory_order_release);
-    sound_mutes_apply();
+        if (on[m] && !counts[m]) rt_log("sound mutes: %s finds nothing to mute in this game version's table", setting[m]);
+    cd = ZSTD_createCDict(dics + dic_at, dic_n, 9);
+    size_t cap = ZSTD_compressBound((size_t)rn), zn = 0;
+    ZSTD_CCtx *cctx = cd ? ZSTD_createCCtx() : NULL;
+    if (cctx && (z = malloc(cap))) zn = ZSTD_compress_usingCDict(cctx, z, cap, raw, (size_t)rn, cd);
+    ZSTD_freeCCtx(cctx);
+    if (!z || !zn || ZSTD_isError(zn)) goto done;
+    *out = z;
+    *out_n = zn;
+    z = NULL;
+    ok = 1;
+    rt_log("sound mutes: pickup chime %s (%d calls), talk cue %s (%d), action cue %s (%d), pouch-full cue %s (%d)",
+           on[0] ? "muted" : "on", counts[0], on[1] ? "muted" : "on", counts[1], on[2] ? "muted" : "on", counts[2],
+           on[3] ? "muted" : "on", counts[3]);
+done:
+    free(z);
+    free(raw);
+    free(dics);
+    ZSTD_freeDDict(dd);
+    ZSTD_freeCDict(cd);
+    return ok;
 }
+#endif

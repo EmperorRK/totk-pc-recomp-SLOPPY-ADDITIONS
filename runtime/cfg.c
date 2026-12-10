@@ -997,10 +997,10 @@ static const CfgMeta metas[] = {
     {"VOLUME_MUSIC", "100", "0..100", LIVE},
     {"VOLUME_SFX", "100", "0..100", LIVE},
     {"VOLUME_VOICE", "100", "0..100", LIVE},
-    {"MUTE_PICKUP_CHIME", "0", "0|1", LIVE},     // sound_mutes.c, written by the mixer on its next frame
-    {"MUTE_TALK_CUE", "0", "0|1", LIVE},
-    {"MUTE_ACTION_CUE", "0", "0|1", LIVE},
-    {"MUTE_POUCH_FULL_CUE", "0", "0|1", LIVE},
+    {"MUTE_PICKUP_CHIME", "0", "0|1", RESTART},   // sound_mutes.c, written into the sound-link table romfs.c serves
+    {"MUTE_TALK_CUE", "0", "0|1", RESTART},
+    {"MUTE_ACTION_CUE", "0", "0|1", RESTART},
+    {"MUTE_POUCH_FULL_CUE", "0", "0|1", RESTART},
     {"AUDIO_CHANNELS", "stereo", "auto|stereo|5.1", RESTART},
     {"AUDIO_DEVICE", "", NULL, LIVE},   // audio_mixer.c output_worker: a device name, empty for the system default
     {"MOTION", "1", "0|1", LIVE},

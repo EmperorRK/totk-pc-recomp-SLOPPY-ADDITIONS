@@ -34,8 +34,8 @@ static int u32_at(const uint8_t *p, size_t n, size_t off, uint32_t *v) {
     return 1;
 }
 
-// SARC member `name` of the archive p[0..n): its start and size; 0 when it is not there.
-static int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size) {
+// SARC member `name` of the archive p[0..n): its start and size; 0 when it is not there. Also sound_mutes.c's.
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size) {
     uint32_t data;
     uint16_t head, count, bom;
     if (n < 0x14 || memcmp(p, "SARC", 4)) return 0;

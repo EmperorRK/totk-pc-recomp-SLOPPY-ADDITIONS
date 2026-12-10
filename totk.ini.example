@@ -153,8 +153,7 @@
 # A new texture created over a live texture's memory starts with that content instead of empty.
 # tex_alias = 1
 # Host zstd decoder in place of the game's (0 = the game's), and a check that decodes every call both ways and logs
-# the differences (1 = on; slow). On 1.2.1 the game's decoder always decodes; zstd_native = 1 there only lets the port
-# see the decoded sound-link table, which the sound mutes (mute_*) need.
+# the differences (1 = on; slow).
 # zstd_native = 1
 # zstd_check = 0
 
@@ -599,17 +598,17 @@
 # volume_music = 100
 # volume_sfx = 100
 # volume_voice = 100
-# Sound mutes, each 1 = muted, live (the next cue follows the switch). They edit the game's sound-link table in
-# memory (runtime/sound_mutes.c), so only the named cue goes. The item pickup chime (weapons, items and small keys;
-# rupees, ore and Zonai charges keep their sounds, and so does Link putting the item away):
+# Mute the item pickup chime (1 = muted): weapons, items and small keys. Rupees, ore and Zonai charges keep their
+# sounds, and so does Link putting the item away. Each mute_* takes effect at the next start: the port then serves the
+# game's sound-link table with the muted calls silenced (runtime/sound_mutes.c), so only the named cue goes.
 # mute_pickup_chime = 0
-# The cue when you press A to talk to someone (the click when you choose a reply stays):
+# Mute the cue when you press A to talk to someone (1 = muted). The click when you choose a reply stays.
 # mute_talk_cue = 0
-# The cue of every other A-button action: open, examine, take, sit, pray and the rest (a door's own sound stays):
+# Mute the cue of every other A-button action (1 = muted): open, examine, take, sit, pray and the rest. A door's own
+# sound stays.
 # mute_action_cue = 0
-# The refusal sound when an item cannot be picked up because its pouch is full:
+# Mute the refusal sound when an item cannot be picked up because its pouch is full (1 = muted).
 # mute_pouch_full_cue = 0
-# On game 1.2.1 the mutes need zstd_native = 1 (the default).
 # Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). The
 # game is told the same channel count and mixes for it. Takes effect at the next start.
 # audio_channels = stereo
@@ -744,12 +743,13 @@
 # as shipped and the combo and key below do nothing. Read at start.
 # freecam_patch = 0
 # First person (1 = on, live; game 1.2.1 and 1.4.3): the game's camera moves to Link's head and keeps its own controls,
-# so the stick and the mouse look around and Link walks where you look. It uses the free camera's hook, so it needs
-# freecam_patch = 1 (turning first person on in the menu sets it; restart once). Aiming, the Purah Pad scope,
-# abilities, menus, dialogue and cutscenes keep the game's own camera. The eye sits first_person_height cm above the
-# point the game's camera circles on Link and first_person_forward cm ahead of it (-100 to 100 each).
+# so the stick and the mouse look around and Link walks where you look. It uses the free camera's hook, so it
+# needs the free camera patch on (freecam_patch = 1; turning first person on in the menu sets it, then restart once).
+# Aiming, the Purah Pad scope, abilities, menus, dialogue and cutscenes keep the game's own camera.
 # first_person = 0
+# First-person eye height: cm above the point the game's camera circles on Link (-100 to 100).
 # first_person_height = 10
+# First-person eye forward: cm ahead of that point, toward where the camera looks (-100 to 100).
 # first_person_forward = 15
 # The gamepad combo that steps it through move, lock and off, buttons by position joined with +, the pad: names of the
 # bind_ lines. While it moves the game gets no input and the view flies: the left stick along
