@@ -28,10 +28,16 @@ box says the same. A later release adds or changes bullets here.
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live.
 - **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
   a controller connects or drops, and the original TotK Recomp's other fixes up to its 0.5.3 release candidate.
-- **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
-  port's high-frame-rate fixes.
+- **Descend, built in:** while aiming Ascend, click the left stick to aim down through the roof, floor or ground
+  under Link and come out below it (on by default, Quality of life tab).
+- **Quality of life:** Ultrahand part limit 128, durability numbers, a pipeline profiler and the port's high-frame-rate
+  fixes.
 
-## Unreleased
+## 1.3.6.3 — 2026-12-10
+
+**In short:** Descend is built in: while aiming Ascend, click the left stick to go down through the roof, floor or
+ground under Link. Game 1.4.3 gets the durability numbers and every native cheat 1.2.1 has, and the port works with
+RecompLauncher. On game 1.2.1 and 1.4.3.
 
 - **Descend, built in:** while aiming Ascend, click the left stick to aim down through the roof, floor or ground
   under Link, and A takes him to the open space below (or down to the Depths). On by default on game 1.2.1 and 1.4.3,
