@@ -38,7 +38,8 @@ This is a fork, not the upstream project. It builds on
 - **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default. [Cheats](#native-cheats) ·
   [Amiibo](#amiibo)
 - **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
-  bypass key, the controller's Capture button, the F9 cursor key and a 30–240 fps slider. [More](#controls-and-hotkeys)
+  bypass key, the controller's Capture button, the F9 cursor key, and a frame rate limit picked from the usual rates
+  or typed in exactly (30–240 fps). [More](#controls-and-hotkeys)
 - **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
   [More](#controls-and-hotkeys)
@@ -134,7 +135,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.6](#whats-in-136); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.6](#whats-in-136); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is broken right now and should not be enabled; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -154,7 +155,7 @@ says whether it is on before you touch it.
 | [Mod archives (`.tkcl`) merged by the setup](docs/mods.md#tkmm-archives-tkcl) | `mods\` folder | both | on |
 | [Keybinds tab](#controls-and-hotkeys): remapping, screenshot key, colour bypass key, Capture button | Keybinds | both | — |
 | [Hide / show the HUD](#controls-and-hotkeys), hides with the free camera | Keybinds, Free camera | both | on (F12) |
-| Frame rate limit slider, 30–240 fps or the monitor's rate | General | both | 60 |
+| Frame rate limit: the usual rates, the monitor's rate or an exact typed rate (30–240 fps) | General | both | 60 |
 | [Coordinates feed](#zgw-mod-support) for the companion map | General | both | off |
 | [Cursor key](#controls-and-hotkeys) (F9) and *Restart now* | Keybinds, bottom row | both | on |
 | [Unlimited amiibo, rare-drop selector](#amiibo) | Amiibo, Cheats | both | off |
@@ -283,7 +284,8 @@ warns about conflicts, resets to defaults and lists the fixed shortcuts.
   the free camera by default.
 - **Cursor key (F9):** frees the mouse cursor without opening the menu, so the mouse can go to another window.
 - **Restart now:** a button on every tab's bottom row, for settings marked *after restart*.
-- **Frame rate limit:** a slider on the General tab from 30 to 240 fps, with the monitor's rate at the top.
+- **Frame rate limit:** a list on the General tab with the usual rates and the monitor's rate, and an *Exact frame
+  rate* box under it that takes any rate from 30 to 240 fps.
 
 Every binding: [docs/controls.md](docs/controls.md).
 

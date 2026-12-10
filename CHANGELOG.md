@@ -2,8 +2,8 @@
 
 The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [releases page](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases). The upstream bases are
-[TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2) and its 0.5.2 line
-(v1.3 to v1.3.6).
+[TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2), its 0.5.2 line (v1.3 to v1.3.6.1)
+and its 0.5.3 preview (v1.3.6.2 on).
 
 ## Features in 1.3.6 and later
 
@@ -17,7 +17,8 @@ box says the same. A later release adds or changes bullets here.
 - **Free camera and photo mode:** orbit, roll, live field of view, slow motion, keyframe paths and depth of field.
 - **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default.
 - **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
-  bypass key, the controller's Capture button, the F9 cursor key and a 30–240 fps slider.
+  bypass key, the controller's Capture button, the F9 cursor key, and a frame rate limit picked from the usual rates
+  or typed in exactly (30–240 fps).
 - **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
@@ -27,6 +28,36 @@ box says the same. A later release adds or changes bullets here.
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live.
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes.
+
+## 1.3.6.2 — 2026-12-10
+
+**In short:** the port is caught up with the preview of the original TotK Recomp's next update (valentderah's 0.5.3,
+release candidate 2 and the fixes after it): faster game code, steadier frame pacing, no more stalls when a controller
+connects or drops, and many smaller fixes. The frame rate limit becomes a list of the usual rates with a box to type
+an exact rate. On game 1.2.1 and 1.4.3.
+
+- **Upstream 0.5.3 preview:** the lifted game code runs fewer instructions per frame (calls go straight to their
+  target, lighter floating-point checks), the render thread prepares each frame with less work (replay groups and
+  incremental draw preparation are on by default), frames are shown once the GPU has finished them, so a frame limit
+  spaces them evenly, and a 60 or 30 fps limit follows a 59.94 Hz monitor exactly. Controllers are read on their own
+  thread, so plugging one in or losing it no longer freezes the game for up to 0.8 s. Frame generation no longer
+  shimmers, crash reports are complete, the pipeline cache is written at exit and every 30 minutes instead of every
+  30 seconds, and large ASTC textures decode in bands. The community fixes of that update come along: amiibo taps
+  mount once, the horse spur chime plays once at any frame rate on 1.4.3, Xbox-style prompts lose a duplicate
+  letter, and the window's focus click no longer attacks.
+- **Frame rate limit:** *F1 › General › Frame rate limit* picks 30, 40, 45, 60, 90, 120 or 144 FPS or the monitor's
+  rate from a list, and *Exact frame rate* under it takes any rate from 30 to 240: press A or Enter, type the number
+  and press Enter (left and right step it by one). A typed rate that is not in the list shows as *Custom*.
+
+<details>
+<summary>Technical detail</summary>
+
+- Upstream `dev` at 54b60ad5 is merged into the fork. The fork's ZGW trampolines and upstream's PLT binding both live
+  in `recomp/gen.py`; the amiibo rare-drop tier moves from patch page +176 to +96, as 1.4.3's grass range now writes
+  +168..187; upstream's auto-clear nfp events replace the fork's own deactivate signal. The Unicorn differential tests
+  pass on both game versions.
+
+</details>
 
 ## 1.3.6.1 — 2026-12-10
 
