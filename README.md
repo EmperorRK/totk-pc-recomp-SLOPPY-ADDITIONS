@@ -43,7 +43,7 @@ This is a fork, not the upstream project. It builds on
   the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
   seconds. [More](#updating)
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
-  ZGW runs on game 1.2.1 and 1.4.3, mimics included, and its companion map follows Link live. [More](#zgw-mod-support)
+  ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live. [More](#zgw-mod-support)
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes. [More](#quality-of-life-and-the-ports-fixes)
 
@@ -134,7 +134,7 @@ your antivirus on.
 | **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.5.6](#whats-in-1356); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on upstream 0.5.2, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
-| **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is partly broken in the 1.3 line; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
+| **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is broken right now and should not be enabled; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
 | **On by default** | The port's own fixes and the Ultrahand part limit. Durability numbers, the graphics suite, ray tracing and every cheat start **off**: nothing that changes the picture or gives an advantage is on unless you turn it on. |
 
 ## What this fork adds
@@ -199,7 +199,7 @@ game's picture changes. All of it is off by default; the [Performance](#performa
 - **Resolution and shadows:** output resolution, render scale, dynamic resolution, shadow map size and reach, grass
   range, each guarded so a combination that would exhaust the game's memory is clamped instead of crashing.
 - **HDR and 10-bit output,** with the menu and HUD kept at their own brightness.
-- **Ray tracing (planned):** experimental `VK_KHR_ray_query` sun shadows and RTAO exist in the build, but ray tracing is partly broken in 1.3 and implementing it properly is in the plans ([Roadmap](ROADMAP.md#ray-tracing)). **Leave it off for now.**
+- **Ray tracing (planned):** experimental `VK_KHR_ray_query` sun shadows and RTAO exist in the build, but ray tracing is broken and should not be enabled; Implementing it properly is in the plans ([Roadmap](ROADMAP.md#ray-tracing)). **Leave it off for now.**
 
 Every option, its cost and its caveats: [docs/graphics-suite.md](docs/graphics-suite.md).
 
