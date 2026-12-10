@@ -26,6 +26,8 @@ box says the same. A later release adds or changes bullets here.
   seconds.
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live.
+- **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
+  a controller connects or drops, and the original TotK Recomp's other fixes up to its 0.5.3 release candidate.
 - **Quality of life:** Ultrahand part limit 128, durability numbers (game 1.2.1), a pipeline profiler and the
   port's high-frame-rate fixes.
 
