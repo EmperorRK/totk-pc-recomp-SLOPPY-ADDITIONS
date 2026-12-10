@@ -47,6 +47,16 @@ class ManifestTest(unittest.TestCase):
         self.assertNotIn('recomplauncher.cmd', apprun)
         self.assertIn('if [ "$1" = "--launcher-prepare" ]', apprun)
 
+    def test_both_windows_builders_ship_the_manifest(self):
+        # The fork's releases come from make_custom_setup.py. Release 1.3.6.3 was built without the manifest because only
+        # make_release.py wrote it, and RecompLauncher reads recomplauncher.json from the release download alone.
+        for name in ('make_release.py', 'make_custom_setup.py'):
+            src = (ROOT / 'tools' / name).read_text(encoding='utf-8')
+            body = src[src.index('def main('):]
+            with self.subTest(builder=name):
+                self.assertIn('write_recomplauncher(out)', body)
+                self.assertLess(body.index('write_recomplauncher(out)'), body.index('write_manifest('))
+
     def test_keys_are_asked_for_by_the_encrypted_formats(self):
         # The launcher's guide (SETUP-INPUTS.md, "Keys, only for XCI/NSP"): prod.keys is a key input of this game, not
         # the old shared switch.prod-keys, and the formats that need it name it in requires.

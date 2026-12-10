@@ -218,6 +218,14 @@ def build_launcher(out):
     make_release.build_launcher(out, out / 'llvm', custom_version())
 
 
+def write_recomplauncher(out):
+    """recomplauncher.json and recomplauncher.cmd at the top of the folder, written by tools/make_release.py
+    write_recomplauncher. RecompLauncher reads the manifest only from a release download, so a release built here
+    without it cannot be added to the launcher's catalog or set up by it."""
+    import make_release   # noqa: PLC0415 - only this step needs it
+    make_release.write_recomplauncher(out)
+
+
 def check_bundle(out, work_dir):
     """Verify layout completeness (v3 & v2), installer host check, and GUI selftest using only <out>/python."""
     env = clean_env(out / 'python')
@@ -342,6 +350,7 @@ def main():
         check_pgo_headers(out)
         sync_sources(out)
         build_launcher(out)
+        write_recomplauncher(out)
         build_runtime(out, args.gen.resolve(), work, args.version_tag)
         release_manifest.write_manifest(out, KIT_ITEMS, (out / 'VERSION').read_text(encoding='utf-8').strip())
         check_folder(out)
