@@ -1028,6 +1028,21 @@ static void descend_apply(uint64_t base, uint64_t size, uint64_t code_end,
     descend_state = 0;
     int set = rt_patch_set("descend");
     if (set < 0) return;
+    // An enabled mod that patches its sites (Ultimate Ascend installed as a mod) runs its own copy: its text lines go
+    // over the same zero gaps, which must still be zeros for them (mods_exefs_data), so the built-in stores nothing.
+    for (int i = 0; i < nmods; i++) {
+        const ModInfo *m = &mods[i];
+        if (!start_enabled[i] || m->problem != MOD_OK) continue;
+        char over[256];
+        snprintf(over, sizeof over, "%s", m->overrides);
+        for (char *s = strtok(over, ","); s; s = strtok(NULL, ","))
+            if (!strcmp(s, "descend")) {
+                rt_patch_switch(set, 0);
+                descend_state = 3;
+                rt_log("mods: %s replaces the built-in Descend; it stays off", m->name);
+                return;
+            }
+    }
     // its status line gives the content hash and the bytes its data lines hold
     char content[9] = "", note[256] = "";
     for (const char *line = exefs_status(), *next; *line; line = next) {
