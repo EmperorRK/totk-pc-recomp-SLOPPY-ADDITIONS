@@ -162,7 +162,7 @@ def build_runtime(out, gen, work_dir, version_tag='v121'):
 def sync_sources(out):
     """Copy recomp/, tools/, installer/, totk.ini.example, and stamp custom VERSION."""
     copy_tree(ROOT / 'recomp', out / 'recomp',
-              lambda r: not r.endswith(('.py', '.txt')) or '__pycache__' in r)
+              lambda r: not r.endswith(('.py', '.txt', '.pchtxt')) or '__pycache__' in r)
     (out / 'tools').mkdir(exist_ok=True)
     for f in TOOLS_FILES:
         shutil.copy2(ROOT / 'tools' / f, out / 'tools' / f)

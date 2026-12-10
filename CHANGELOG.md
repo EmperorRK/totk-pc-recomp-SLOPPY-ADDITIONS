@@ -33,6 +33,13 @@ box says the same. A later release adds or changes bullets here.
 
 ## Unreleased
 
+- **Descend, built in:** while aiming Ascend, click the left stick to aim down through the roof, floor or ground
+  under Link, and A takes him to the open space below (or down to the Depths). On by default on game 1.2.1 and 1.4.3,
+  switchable on the Quality of life tab. It is Ultimate Ascend 0.16.0 by Clay Mullis, with Ascend Through Depth
+  Ceiling by LordCameron (both MIT), built into the game; its Depths prompt no longer shows another message in its
+  place.
+- **Mods with new code of their own** (code caves, such as Ultimate Ascend's) run: the setup compiles their new code
+  into the game.
 - **RecompLauncher:** the game and the setup window no longer check for or install updates when RecompLauncher starts
   them (it installs every release itself): *F1 › General › Updates* says so, and *Automatic updates* is greyed out
   there. Its setup asks for `prod.keys` for this game only, for the XCI, NSP, XCZ and NSZ files that need it, checks

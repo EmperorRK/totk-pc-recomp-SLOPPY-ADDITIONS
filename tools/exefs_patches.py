@@ -74,6 +74,11 @@ from nso import (DT_JMPREL, DT_NULL, DT_PLTRELSZ, DT_RELA, DT_RELASZ, DT_RELR, D
 NSO_HEADER = 0x100
 EXEFS_PLACES = ('exefs', f'atmosphere/contents/{TITLE}/exefs', f'contents/{TITLE}/exefs', f'{TITLE}/exefs')
 RUN_MAX = 256   # bytes per line of the data file (runtime/mods.c reads lines of at most 1024 characters)
+# The built-in Descend (descend_lines): its patch files, its set and the file hash of its status and data lines, FNV-1a
+# 32 of "descend" (runtime/mods.c DESCEND_KEY), which no "<mod>/<path>" name of a mod's file gives in practice.
+DESCEND_DIR = Path(__file__).resolve().parent.parent / 'recomp' / 'descend'
+DESCEND_SET = 'descend'
+DESCEND_KEY = fnv(b'descend')
 
 
 def _mod_dirs(mods):
@@ -474,14 +479,56 @@ def classify(m, md, bid, path, raw):
 DATA_HEADER = '# file hash, content hash, offset in main, bytes[, base|text] (tools/exefs_patches.py)'
 
 
+def descend_files(folder):
+    """The built-in Descend patch files (recomp/descend/*.pchtxt), by name; none when the folder is missing."""
+    return sorted(folder.glob('*.pchtxt')) if folder and folder.is_dir() else []
+
+
+def descend_lines(m, md, bid, folder):
+    """(patch table lines, data lines, status line) of the built-in Descend: the recomp/descend file for main's build
+    (Ultimate Ascend's, with the prompt fix its README names) as the patch set `descend`, switch TOTK_DESCEND, on by
+    default and not `ordered`, since no mod position ranks it. Its file hash is DESCEND_KEY whatever the file's name,
+    so the runtime finds its data lines without knowing the game version (runtime/mods.c descend_apply). None when no
+    file is for this build; a file the rules refuse stops the build, as the port's own patch table would."""
+    for f in descend_files(folder):
+        raw = f.read_bytes()
+        kind, note, file_sites, runs, _, far = classify(m, md, bid, f, raw)
+        if kind == 'other':
+            continue
+        if kind != 'code':
+            raise SystemExit(f'exefs: built-in Descend {f.name}: {kind} {note}'.rstrip())
+        lines = [f'set {DESCEND_SET} TOTK_DESCEND 1   # built-in Descend: Ultimate Ascend {f.name} (recomp/descend)']
+        lines += [f'site {DESCEND_SET} main {a:x} {m.word(a):08x} {" ".join(f"{w:08x}" for w in repl)}'
+                  for a, repl in sorted(file_sites.items())]
+        if far:
+            codes, entries, gaps = far
+            lines += [f'code {DESCEND_SET} main {a:x} 00000000 {w:08x}' for a, w in sorted(codes.items())]
+            lines += [f'entry main {" ".join(f"{a:x}" for a in chunk)}' for chunk in chunks(sorted(entries), 32)]
+            runs = gaps + runs
+        content = fnv(raw)
+        data = [data_line(DESCEND_KEY, content, r) for r in runs]
+        status = f'{DESCEND_KEY}\t{content}\tcode\t-\tdata {sum(len(r[1]) for r in runs)}'
+        print(f'exefs: built-in Descend {f.name} ({len(file_sites)} sites, {len(data)} data runs)')
+        return lines, data, status
+    return None
+
+
 def build(args):
     m = Main(args.exefs / 'main')
     md = MainData(m) if args.data else None
     bid = m.nso.build_id
     text = args.patches.read_text(encoding='utf-8')
+    descend = descend_lines(m, md, bid, args.descend) if md is not None else None
+    if descend:
+        # before the mods' sets: builtin_sites lists it, so a mod that patches its sites (Ultimate Ascend installed as
+        # a mod) switches it off while that mod is on, and the mod's own copy runs
+        text += '\n# The built-in Descend (recomp/descend, tools/exefs_patches.py)\n' + '\n'.join(descend[0]) + '\n'
     builtin = builtin_sites(text)
     files = patch_files(args.mods)
     sets, sites, status, data_lines, kinds = [], [], [], [], {}
+    if descend:
+        data_lines += descend[1]
+        status.append(descend[2])
     for mod, rel, f in files:
         raw = f.read_bytes()
         key, content = fnv(f'{mod}/{rel}'.encode()), fnv(raw)
@@ -593,6 +640,8 @@ def main():
     ap.add_argument('--data', type=Path, help='the data writes of the mods\' patch files (runtime/mods.c reads them)')
     ap.add_argument('--folded', type=Path, help='after the lift: <gen>/main/folded.txt; checks --status and --data '
                                                 'against it instead of building')
+    ap.add_argument('--descend', type=Path, default=DESCEND_DIR,
+                    help='the built-in Descend\'s patch files (default recomp/descend; an empty folder leaves it out)')
     args = ap.parse_args()
     sys.stdout.reconfigure(errors='replace')
     if args.folded:

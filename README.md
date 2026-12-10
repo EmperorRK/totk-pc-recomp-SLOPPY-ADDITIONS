@@ -154,6 +154,7 @@ says whether it is on before you touch it.
 
 | Feature | Where | Game update | Default |
 |---|---|---|---|
+| [Descend](#quality-of-life-and-the-ports-fixes): Ascend downward through roofs, floors and ground (Ultimate Ascend, built in) | Quality of life | both | on |
 | [Update from inside the game](#updating), automatic updates | General › Updates | both | manual |
 | [Small update download](#updating), seconds-long relink | the setup | both | — |
 | [Mod archives (`.tkcl`) merged by the setup](docs/mods.md#tkmm-archives-tkcl) | `mods\` folder | both | on |
@@ -303,6 +304,11 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
 
 ### Quality of life and the port's fixes
 
+- **Descend,** built in and on by default (game 1.2.1 and 1.4.3): while aiming Ascend, click the left stick to aim
+  down. A green marker shows where Link comes out under the roof, floor or ground he stands on, and A takes him there
+  through Ascend's own preview, or down to the Depths where a route leads there. It is
+  [Ultimate Ascend](https://gamebanana.com/mods/734679) by Clay Mullis, which includes Ascend Through Depth Ceiling by
+  LordCameron, compiled into the game with one prompt fix (`recomp/descend/`); the Quality of life tab switches it.
 - **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128 (on by default), and **Durability numbers** (1.2.1, off by default: shows the hovered weapon's, bow's or shield's remaining uses above the D-pad quick-select frame, hidden while sliding).
 - **The port's high-frame-rate fixes,** on by default and each one switchable: climbing, the two Shrine launchers'
   timing, lightning chances per frame, the audio drain, the physics bounce, the real-time clock and the cloth clock,
@@ -430,3 +436,5 @@ its licence, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - [Ryujinx](https://github.com/Ryujinx/Ryujinx)
 - [deko3d](https://github.com/devkitPro/deko3d)
 - [hactool](https://github.com/SciresM/hactool)
+- [Ultimate Ascend](https://gamebanana.com/mods/734679) by Clay Mullis, with Ascend Through Depth Ceiling by
+  LordCameron: the built-in Descend

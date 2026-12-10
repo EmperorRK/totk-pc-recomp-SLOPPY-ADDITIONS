@@ -376,6 +376,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                         "remaining uses above the selection frame, hidden while the strip slides. Game "
                                         "version 1.2.1 only for now; nothing shows with infinite durability on. Off "
                                         "leaves the strip as it is.",
+    [UI_MENU_QOL_DESCEND] = "Descend",
+    [UI_MENU_QOL_DESCEND_DESC] = "While aiming Ascend, click the left stick to aim down instead: under a roof, a "
+                                 "floor or the ground, a green marker shows where Link comes out, and A goes there "
+                                 "(Depths over a route down to the Depths). From Ultimate Ascend by Clay Mullis, with "
+                                 "Ascend Through Depth Ceiling by LordCameron (MIT). Game versions 1.2.1 and 1.4.3. Off "
+                                 "is vanilla Ascend.",
 
     [UI_MENU_COORDS] = "Link coordinates",
     [UI_MENU_COORDS_DESC] = "The live player position (x, y, z) in the top left corner, refreshed five times a second; made for live view support in the updated ZGW companion app map editions. Off hides it.",

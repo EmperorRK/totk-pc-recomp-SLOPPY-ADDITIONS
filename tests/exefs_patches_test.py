@@ -354,6 +354,37 @@ class Tool(unittest.TestCase):
         for a in (0x10, 0x38, 0x40):
             self.assertRegex(c, f'fw\\d+_{MAIN_BASE + a:x}', f'no function of the set at main+{a:x}')
 
+    def test_builtin_descend(self):
+        """The built-in Descend (--descend): the file for main's build becomes the set `descend`, on by default and not
+        ordered, under the file hash of "descend" in the status and data files; a file for another build is left out,
+        and a mod that patches its sites lists it as the port's set it replaces."""
+        (self.d / 'exefs' / 'main').write_bytes(cave_module())
+        folder = self.d / 'descend'
+        folder.mkdir()
+        lines = ''.join(f'{a:08X} {b.hex().upper()}\n' for a, b in sorted(FAR_WRITES.items()))
+        (folder / '121.pchtxt').write_text(f'@nsobid-{BID_NAME}\n@flag offset_shift 0x100\n@enabled\n{lines}@stop\n')
+        (folder / '143.pchtxt').write_text('@nsobid-0123456789ABCDEF\n@enabled\n00000010 00000000\n@stop\n')
+        self.mod_file('Far', FAR_WRITES)
+        self.tool('--mods', self.d / 'mods', '--patches', self.d / 'patches.txt', '--out', self.d / 'out.txt',
+                  '--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--descend', folder)
+        out = (self.d / 'out.txt').read_text()
+        self.assertIn('set descend TOTK_DESCEND 1   #', out)
+        self.assertIn(f'code descend main 10 00000000 {MOV_W8_200:08x}', out)
+        status = {f[0]: f for f in (line.split('\t') for line in (self.d / 'exefs.status').read_text().splitlines())}
+        self.assertEqual(ep.DESCEND_KEY, '3FD9F805')   # runtime/mods.c DESCEND_KEY
+        self.assertEqual(status[ep.DESCEND_KEY][2:4], ['code', '-'])
+        self.assertTrue(status[ep.DESCEND_KEY][4].startswith('data '))
+        self.assertEqual(status[self.key('Far')][3], 'descend')
+        keys = {line.split('\t')[0] for line in (self.d / 'exefs.data').read_text().splitlines()
+                if not line.startswith('#')}
+        self.assertEqual(keys, {ep.DESCEND_KEY, self.key('Far')})
+        # an empty folder leaves it out
+        empty = self.d / 'none'
+        empty.mkdir()
+        self.tool('--mods', self.d / 'mods', '--patches', self.d / 'patches.txt', '--out', self.d / 'out.txt',
+                  '--status', self.d / 'exefs.status', '--data', self.d / 'exefs.data', '--descend', empty)
+        self.assertNotIn('descend', (self.d / 'out.txt').read_text().replace('# no sets', ''))
+
 
 if __name__ == '__main__':
     unittest.main()

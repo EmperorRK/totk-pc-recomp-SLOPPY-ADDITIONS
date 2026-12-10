@@ -98,6 +98,9 @@ int mods_changed(void);            // 1 when the order or a switch differs from 
 // ranked by the order (rt_patch_rank: the top mod's code runs where several patch one site), the port's own sets they
 // replace off, and their data writes stored into main (mods_exefs_data); the data and code conflicts recorded.
 void mods_exefs_switch(void);
+// 1 when the built-in Descend (patch set `descend`) may run: built for this game version, its data stored, and no
+// enabled mod replacing it. The QOL tab switches it only then (runtime/ui/menu.cpp qol_apply).
+int mods_descend_usable(void);
 // What mods_exefs_switch does with main's image at base (size bytes, code below code_end; size 0: no data stored), for
 // every enabled mod from the bottom one up, so that the top mod's data writes win where two mods write the same bytes.
 // store as for mods_exefs_data.

@@ -1013,8 +1013,60 @@ static void data_conflicts(void) {
     if (any) mods_conflicts_log(MOD_PART_DATA);
 }
 
+// ---- The built-in Descend (recomp/descend; tools/exefs_patches.py descend_lines): the patch set `descend`, which the
+// QOL tab switches (runtime/ui/menu.cpp qol_apply), and data lines under the file hash DESCEND_KEY: Ultimate Ascend's
+// words in main's zero gaps, its new code and the constants that code reads. They are stored whether the setting is on
+// or not: only the set's own code reads those gaps, so the game runs as before with the set off, and switching it on in
+// play needs nothing more (the mod starts itself at its first hook, its input poll). The set stays off for good when
+// the data cannot all be stored, or while an enabled mod patches its sites (Ultimate Ascend installed as a mod: its own
+// copy runs).
+#define DESCEND_KEY "3FD9F805"   // FNV-1a 32 of "descend"
+static int descend_state;        // 0 not built, 1 usable, 2 data not stored, 3 replaced by a mod
+
+static void descend_apply(uint64_t base, uint64_t size, uint64_t code_end,
+                          int (*store)(uint64_t addr, const uint8_t *bytes, int n)) {
+    descend_state = 0;
+    int set = rt_patch_set("descend");
+    if (set < 0) return;
+    // its status line gives the content hash and the bytes its data lines hold
+    char content[9] = "", note[256] = "";
+    for (const char *line = exefs_status(), *next; *line; line = next) {
+        const char *nl = strchr(line, '\n');
+        size_t len = nl ? (size_t)(nl - line) : strlen(line);
+        next = nl ? nl + 1 : line + len;
+        if (len > 18 && !memcmp(line, DESCEND_KEY "\t", 9)) {
+            snprintf(content, sizeof content, "%.8s", line + 9);
+            break;
+        }
+    }
+    char kind[16], over[256];
+    ModInfo d;
+    memset(&d, 0, sizeof d);
+    snprintf(d.name, sizeof d.name, "Descend (built in)");
+    d.nsets = 1;
+    d.sets[0] = (uint32_t)strtoul(DESCEND_KEY, NULL, 16);
+    const char *bytes = content[0] && status_line(DESCEND_KEY, content, kind, over, note) &&
+                                !strcmp(kind, "code") && !strncmp(note, "data ", 5)
+                            ? note + 5 : NULL;
+    d.data_bytes = bytes ? (uint32_t)strtoul(bytes, NULL, 10) : 0;
+    long stored = bytes && size ? mods_exefs_data(&d, base, size, code_end, store) : -1;
+    if (stored < 0) {
+        rt_patch_switch(set, 0);
+        descend_state = 2;
+        rt_log("mods: the built-in Descend stays off: its data writes could not all be stored");
+        return;
+    }
+    descend_state = 1;
+    rt_log("mods: the built-in Descend: %ld bytes of main's data stored, %s", stored,
+           rt_patch_enabled(set) ? "on" : "off (descend = 0)");
+}
+
+int mods_descend_usable(void) { return descend_state == 1; }
+
 void mods_exefs_apply(uint64_t base, uint64_t size, uint64_t code_end,
                       int (*store)(uint64_t addr, const uint8_t *bytes, int n)) {
+    // The built-in Descend first: its data is the bottom layer, below every mod's.
+    descend_apply(base, size, code_end, store);
     // bottom first: the top mod's data writes land last and win, as its RomFS files do. Patch sets are switches
     // (rt_patch_switch); the mod's position ranks them, so where two mods patch one code site the higher one's runs
     // (rt_patch_picks after the loop).
@@ -1036,6 +1088,7 @@ void mods_exefs_apply(uint64_t base, uint64_t size, uint64_t code_end,
         for (char *s = strtok(over, ","); s; s = strtok(NULL, ",")) {
             int set = rt_patch_set(s);
             if (set >= 0) rt_patch_switch(set, 0);
+            if (!strcmp(s, "descend") && descend_state == 1) descend_state = 3;   // the QOL switch leaves it off too
             rt_log("mods: %s replaces the port's patch set %s; it stays off", m->name, s);
         }
         rt_log("mods: %s: %d ExeFS patch files on, %ld bytes of main's data stored", m->name, m->nsets + m->ndata,

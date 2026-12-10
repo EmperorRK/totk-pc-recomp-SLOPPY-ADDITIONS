@@ -146,6 +146,9 @@ beside it. Ultimate Ascend (Descend) is such a mod: about 14,000 instructions in
 instructions. A file is refused when its new code runs on into the game's own instructions or branches outside the
 game's code.
 
+The port ships Ultimate Ascend built in as Descend (the `descend` setting, [settings.md](settings.md#descend)), so it
+needs no mod. Installed as a mod as well, the mod's own copy runs while it is on and the built-in one stays off.
+
 ## Code plugins (exefs subsdk)
 
 Some mods ship their own Switch code as an exlaunch plugin: a file `exefs\subsdk<N>` (The Second Quest's MSFix, Full
