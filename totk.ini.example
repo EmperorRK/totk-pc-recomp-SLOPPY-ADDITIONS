@@ -947,8 +947,7 @@
 # game runs take effect at once.
 # durability_numbers = 0
 # Descend: while aiming Ascend, a click of the left stick aims down instead, through the roof, floor or ground under
-# Link to the open space below it (Depths over a route down to the Depths). Built in from Ultimate Ascend by Clay
-# Mullis, with Ascend Through Depth Ceiling by LordCameron (MIT; recomp/descend). Game versions 1.2.1 and 1.4.3. On by
-# default; off is vanilla Ascend. Changes while the game runs take effect at once. With Ultimate Ascend installed as a
+# Link to the open space below it (Depths over a route down to the Depths). Game versions 1.2.1 and 1.4.3. On by
+# default; off is vanilla Ascend. Based on Ultimate Ascend (MIT; recomp/descend). Changes while the game runs take effect at once. With Ultimate Ascend installed as a
 # mod, the mod's copy runs and this switch does nothing.
 # descend = 1
