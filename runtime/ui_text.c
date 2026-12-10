@@ -736,6 +736,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Install",
     [UI_MENU_UPDATE_READY_TOAST] = "Update downloaded: it installs at the next start",
     [UI_MENU_UPDATE_NO_KIT] = "needs an install made by the setup",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher keeps the game up to date: it installs every new release itself.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher updates the game",
 
     [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
     [UI_MENU_GROUP_SCHED] = "Scheduling", [UI_MENU_GROUP_SHADERS] = "Shaders and pipelines",
@@ -1715,6 +1717,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Установить",
     [UI_MENU_UPDATE_READY_TOAST] = "Обновление скачано: оно установится при следующем запуске",
     [UI_MENU_UPDATE_NO_KIT] = "нужна установка через установщик",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher сам обновляет игру: он устанавливает каждый новый выпуск.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "игру обновляет RecompLauncher",
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
@@ -2503,6 +2507,8 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Instalar",
     [UI_MENU_UPDATE_READY_TOAST] = "Atualização baixada: será instalada no próximo início",
     [UI_MENU_UPDATE_NO_KIT] = "precisa de uma instalação feita pelo instalador",
+    [UI_MENU_UPDATE_LAUNCHER] = "O RecompLauncher mantém o jogo atualizado: ele instala cada nova versão.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "o RecompLauncher atualiza o jogo",
 };
 
 // Simplified Chinese: this row covers the software keyboard and the whole menu, so the menu and the overlay read Chinese
@@ -3334,6 +3340,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "安装",
     [UI_MENU_UPDATE_READY_TOAST] = "更新已下载：将在下次启动时安装",
     [UI_MENU_UPDATE_NO_KIT] = "需要由安装程序生成的安装",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher 会让游戏保持最新：每个新版本都由它安装。",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "由 RecompLauncher 更新游戏",
 };
 
 // German
@@ -4332,6 +4340,8 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Installieren",
     [UI_MENU_UPDATE_READY_TOAST] = "Update heruntergeladen: Es wird beim nächsten Start installiert",
     [UI_MENU_UPDATE_NO_KIT] = "braucht eine Installation durch das Setup",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher hält das Spiel aktuell: Er installiert jede neue Version selbst.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher aktualisiert das Spiel",
 };
 
 // French
@@ -5353,6 +5363,8 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Installer",
     [UI_MENU_UPDATE_READY_TOAST] = "Mise à jour téléchargée : elle s'installera au prochain démarrage",
     [UI_MENU_UPDATE_NO_KIT] = "nécessite une installation faite par l'installateur",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher tient le jeu à jour : il installe lui-même chaque nouvelle version.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher met le jeu à jour",
 };
 
 // Spanish
@@ -6357,6 +6369,8 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Instalar",
     [UI_MENU_UPDATE_READY_TOAST] = "Actualización descargada: se instalará en el próximo inicio",
     [UI_MENU_UPDATE_NO_KIT] = "necesita una instalación hecha por el instalador",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher mantiene el juego actualizado: instala cada nueva versión.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher actualiza el juego",
 };
 
 // Italian
@@ -7363,6 +7377,8 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Installa",
     [UI_MENU_UPDATE_READY_TOAST] = "Aggiornamento scaricato: verrà installato al prossimo avvio",
     [UI_MENU_UPDATE_NO_KIT] = "serve un'installazione fatta dal programma di installazione",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher mantiene il gioco aggiornato: installa ogni nuova versione.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher aggiorna il gioco",
 };
 
 // Dutch
@@ -8353,6 +8369,8 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Installeren",
     [UI_MENU_UPDATE_READY_TOAST] = "Update gedownload: hij wordt bij de volgende start geïnstalleerd",
     [UI_MENU_UPDATE_NO_KIT] = "vereist een installatie door de setup",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher houdt het spel bijgewerkt: het installeert elke nieuwe versie zelf.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher werkt het spel bij",
 };
 
 // Japanese
@@ -9194,6 +9212,8 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "インストール",
     [UI_MENU_UPDATE_READY_TOAST] = "アップデートをダウンロードしました。次回の起動時にインストールされます",
     [UI_MENU_UPDATE_NO_KIT] = "セットアップで作成したインストールが必要です",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher がゲームを最新の状態に保ちます。新しいリリースはすべて RecompLauncher がインストールします。",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher が更新します",
 };
 
 // Korean
@@ -10036,6 +10056,8 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "설치",
     [UI_MENU_UPDATE_READY_TOAST] = "업데이트를 내려받았습니다. 다음 시작 때 설치됩니다",
     [UI_MENU_UPDATE_NO_KIT] = "설치 프로그램으로 만든 설치가 필요함",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher가 게임을 최신 상태로 유지합니다. 새 릴리스는 모두 RecompLauncher가 설치합니다.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher가 게임을 업데이트함",
 };
 
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
@@ -10756,6 +10778,8 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_YES] = "Cài",
     [UI_MENU_UPDATE_READY_TOAST] = "Đã tải bản cập nhật: sẽ được cài ở lần khởi động tới",
     [UI_MENU_UPDATE_NO_KIT] = "cần bản cài do trình cài đặt tạo",
+    [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher giữ game luôn mới nhất: nó tự cài mọi bản phát hành mới.",
+    [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher cập nhật game",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}

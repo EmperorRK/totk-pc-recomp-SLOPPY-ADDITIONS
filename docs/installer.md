@@ -359,9 +359,18 @@ repository's root; the copy in the repository alone does nothing.
   `installer/recomplauncher.py`, which runs the command-line setup on `game/` inside the release folder and prints
   `progress <share> <text>` lines, the warnings and the error, and `wrong-input <input> <reason>` for a file the check
   refuses. The ticked options add `--dlss` and `--fsr` (NVIDIA or AMD GPUs on Windows, with their licenses shown).
+  `prod.keys` is a key input of this game that the game and update formats name in `requires` (the launcher's
+  SETUP-INPUTS.md, "Keys, only for XCI/NSP"), not the older shared `switch.prod-keys`; the base game and the update
+  are checked by their title IDs (`check.ids`), which the launcher reads from an NSP's ticket or an XCI's file name.
 - **Updates**: a new release unpacks over the folder and runs the setup again. `game/` is not a release file, so it
   stays; the setup's keys skip what is current, as an update from the window does. Without the game files picked again
-  it works unless the new release has to extract again.
+  it works unless the new release has to extract again. A run whose plan holds only the check and the clean-up prints
+  `progress 1 Already built` last, the launcher's sign that nothing had to be built.
+- **No self-update**: the launcher sets `RECOMPLAUNCHER=1` for the game and its setup step and installs every release
+  itself, so the fork's own updates stay off under it: `installer/updatecheck.py` `launcher_managed` keeps the setup
+  window from asking GitHub and makes `installer/selfupdate.py` refuse every command, and `runtime/update.c`
+  `update_supported` answers 0, so `auto_update` does nothing and the menu's Updates rows say the launcher keeps the
+  game current.
 - **Language**: the launcher's Language setting writes `lang` into `game/totk.ini`; each setup run passes that language
   on, so the setup keeps it. Before the first install the system's language is used, as in the window. A first install
   accepts a `game/` that holds only `totk.ini` (the check's empty-folder rule).

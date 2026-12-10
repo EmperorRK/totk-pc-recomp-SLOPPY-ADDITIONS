@@ -18,6 +18,10 @@
 // Install now in the menu clears it and tries again.
 //
 // A source build or the Linux AppImage has no build kit: selfupdate.py answers "unsupported" and the rows say so.
+//
+// Under RecompLauncher (RECOMPLAUNCHER=1, which it sets for the game and its setup step) none of this runs: the launcher
+// installs every release itself and tracks the version it installed, so an update from the game would replace files
+// under it. update_supported answers 0, update_boot does nothing and the rows say the launcher keeps the game current.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,11 +87,17 @@ static int kit_tools(const char *dir, char *python, size_t pcap, char *root, siz
     return plat_file_exists(path);
 }
 
+int update_launcher_managed(void) {
+    const char *v = getenv("RECOMPLAUNCHER");
+    return v && !strcmp(v, "1");
+}
+
 int update_supported(void) {
     static int known = -1;
     if (known < 0) {
         char dir[PLAT_PATH_MAX], python[PLAT_PATH_MAX + 64], root[PLAT_PATH_MAX];
-        known = install_dir(dir, sizeof dir) && kit_tools(dir, python, sizeof python, root, sizeof root);
+        known = !update_launcher_managed() && install_dir(dir, sizeof dir) &&
+                kit_tools(dir, python, sizeof python, root, sizeof root);
     }
     return known;
 }
@@ -284,6 +294,10 @@ int update_on_exit(void) {
 void update_boot(void) {
     const RtConfig *rc = rt_config();
     if (!cfg_bool("TOTK_AUTO_UPDATE") || rc->seconds || rc->boot || rc->shot) return;
+    if (update_launcher_managed()) {
+        rt_log("update: auto_update is on, but RecompLauncher installs the releases of this game; left to it");
+        return;
+    }
     if (!update_supported()) {
         rt_log("update: auto_update is on, but this install has no setup build kit to update with");
         return;

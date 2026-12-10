@@ -14,7 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer import recomplauncher as rl, steps  # noqa: E402
+from installer import recomplauncher as rl, selfupdate, steps, updatecheck  # noqa: E402
 from installer.events import load_catalog  # noqa: E402
 
 MANIFEST = json.loads((ROOT / 'recomplauncher.json').read_text(encoding='utf-8'))
@@ -46,6 +46,22 @@ class ManifestTest(unittest.TestCase):
         self.assertNotIn('write_recomplauncher', release[start:release.index('\ndef ', start)])
         self.assertNotIn('recomplauncher.cmd', apprun)
         self.assertIn('if [ "$1" = "--launcher-prepare" ]', apprun)
+
+    def test_keys_are_asked_for_by_the_encrypted_formats(self):
+        # The launcher's guide (SETUP-INPUTS.md, "Keys, only for XCI/NSP"): prod.keys is a key input of this game, not
+        # the old shared switch.prod-keys, and the formats that need it name it in requires.
+        inputs = {i['id']: i for i in MANIFEST['inputs']}
+        self.assertNotIn('shared', inputs['keys'])
+        self.assertEqual(inputs['keys']['formats'], [{'type': 'file', 'extensions': ['keys']}])
+        for id_ in ('game', 'update'):
+            for fmt in inputs[id_]['formats']:
+                with self.subTest(input=id_, extensions=fmt['extensions']):
+                    self.assertEqual(fmt['requires'], ['keys'])
+
+    def test_title_ids_are_the_setups(self):
+        inputs = {i['id']: i for i in MANIFEST['inputs']}
+        self.assertEqual(inputs['game']['check']['ids'], ['0100F2C0115B6000'])
+        self.assertEqual(inputs['update']['check']['ids'], [steps.UPDATE_TITLE_ID])
 
     def test_input_ids_are_the_ones_errors_name(self):
         ids = {i['id'] for i in MANIFEST['inputs']}
@@ -111,6 +127,21 @@ class TranslatorTest(unittest.TestCase):
         self.assertAlmostEqual(shares[2], (rl.WEIGHTS['check'] + rl.WEIGHTS['compile'] / 2) / total, places=3)
         self.assertEqual(lines[-1], 'progress 1.000 ' + load_catalog()['ui.result_ok'])
 
+    def test_a_run_with_nothing_to_build_says_already_built(self):
+        # The launcher reruns the setup step after every release it installs; the guide's line tells it the game is
+        # current without waiting for a build.
+        lines = self.run_events([
+            {'type': 'start', 'steps': ['check', 'extract', 'compile', 'cleanup']},
+            {'type': 'plan', 'run': ['check', 'cleanup']},
+            {'type': 'step', 'step': 'check', 'state': 'started'},
+            {'type': 'step', 'step': 'check', 'state': 'done'},
+            {'type': 'step', 'step': 'cleanup', 'state': 'started'},
+            {'type': 'step', 'step': 'cleanup', 'state': 'done'},
+            {'type': 'end', 'result': 'ok'},
+        ])
+        self.assertEqual(lines[-1], 'progress 1 Already built')
+        self.assertEqual(rl.ALWAYS_STEPS, {'check', 'cleanup'})
+
     def test_refused_input_gives_wrong_input(self):
         cases = [({'id': 'check.keys_wrong', 'params': {'input': 'update'}}, 'update'),
                  ({'id': 'check.not_game_file', 'params': {'input': 'base'}}, 'game'),
@@ -123,6 +154,32 @@ class TranslatorTest(unittest.TestCase):
                 wrong = [line for line in lines if line.startswith('wrong-input ')]
                 self.assertEqual([w.split()[1] for w in wrong], [which] if which else [])
                 self.assertNotIn('{', lines[0])
+
+
+class SelfUpdateTest(unittest.TestCase):
+    """Under RecompLauncher (RECOMPLAUNCHER=1) the game and the setup window leave updates to the launcher."""
+
+    def test_launcher_managed(self):
+        self.assertTrue(updatecheck.launcher_managed({'RECOMPLAUNCHER': '1'}))
+        self.assertFalse(updatecheck.launcher_managed({}))
+        self.assertFalse(updatecheck.launcher_managed({'RECOMPLAUNCHER': '0'}))
+
+    def test_in_game_update_refuses_under_the_launcher(self):
+        layout = SimpleNamespace(dev=False)
+        with mock.patch.dict('os.environ', {'RECOMPLAUNCHER': '1'}),                 mock.patch.object(selfupdate.layouts, 'uses_kit', return_value=True):
+            self.assertIn('RecompLauncher', selfupdate.supported(layout))
+        with mock.patch.dict('os.environ', {}, clear=True),                 mock.patch.object(selfupdate.layouts, 'uses_kit', return_value=True):
+            self.assertIsNone(selfupdate.supported(layout))
+
+    def test_game_and_setup_window_check_the_variable(self):
+        update_c = (ROOT / 'runtime' / 'update.c').read_text(encoding='utf-8')
+        menu = (ROOT / 'runtime' / 'ui' / 'menu.cpp').read_text(encoding='utf-8')
+        gui = (ROOT / 'installer' / 'gui.py').read_text(encoding='utf-8')
+        self.assertIn('getenv("RECOMPLAUNCHER")', update_c)
+        self.assertIn('known = !update_launcher_managed()', update_c)
+        self.assertIn('update_launcher_managed()', update_c[update_c.index('void update_boot('):])
+        self.assertIn('if (update_launcher_managed()) {', menu)
+        self.assertIn('check_updates=not updatecheck.launcher_managed()', gui)
 
 
 class LanguageTest(unittest.TestCase):

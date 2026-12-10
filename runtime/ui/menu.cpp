@@ -1372,9 +1372,14 @@ static void row_play_time(void) {
 // Updates (update.c, installer/selfupdate.py), under tab_general's Automatic updates row: what the last check found
 // and the action that fits it: Check for updates, Download update, Open the release page (a release with no small
 // update for this install) or Install now, which asks first (restart_confirm with restart_update). The buttons wait
-// while a check or download runs. An install without the setup's build kit gets the line that says why instead.
+// while a check or download runs. An install without the setup's build kit gets the line that says why instead, and a
+// game RecompLauncher started the line that the launcher keeps it up to date.
 static bool restart_update;
 static bool rows_updates(bool switched_on) {
+    if (update_launcher_managed()) {
+        opt_text(UI_MENU_UPDATE_LAUNCHER);
+        return false;
+    }
     if (!update_supported()) {
         opt_text(UI_MENU_UPDATE_UNSUPPORTED);
         return false;
@@ -1453,7 +1458,8 @@ static void tab_general(float scale) {
     opt_toggle("TOTK_DISCORD_RPC", UI_MENU_DISCORD_RPC, UI_MENU_DISCORD_RPC_DESC);
 
     opt_group(UI_MENU_GROUP_UPDATES);
-    if (!update_supported()) opt_disable_next(UI_MENU_UPDATE_NO_KIT);
+    if (update_launcher_managed()) opt_disable_next(UI_MENU_UPDATE_LAUNCHER_SHORT);
+    else if (!update_supported()) opt_disable_next(UI_MENU_UPDATE_NO_KIT);
     bool on = opt_toggle("TOTK_AUTO_UPDATE", UI_MENU_AUTO_UPDATE, UI_MENU_AUTO_UPDATE_DESC) &&
               cfg_bool("TOTK_AUTO_UPDATE");
     bool install = rows_updates(on);

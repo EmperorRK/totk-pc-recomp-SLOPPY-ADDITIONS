@@ -29,7 +29,9 @@ typedef struct {
     char local[64], latest[64], url[512], error[320];
 } UpdateStatus;
 
+int update_launcher_managed(void);          // 1 under RecompLauncher (RECOMPLAUNCHER=1): it installs every release
 int update_supported(void);                 // 1 when the install has the setup's build kit with installer/selfupdate.py
+                                            // and RecompLauncher did not start the game
 void update_status(UpdateStatus *out);      // the last status.json, read again at most twice a second
 int update_run(const char *command);        // "check" or "prepare" in the background; 1 when it started
 int update_install_arm(void);               // the next window close installs the staged release (update_on_exit); 1 ok

@@ -8,10 +8,14 @@ The repository is the fork's, as recomplauncher.json and the README name it. The
 tag (`v1.3.6`); `html_url` opens its release page, whose assets include the small update download. Only the numeric
 version is compared, so `1.3.5-custom+b2bd0848` is the same release as tag `v1.3.5`.
 
+Under RecompLauncher (RECOMPLAUNCHER=1) nothing here is asked: the launcher installs every release itself and keeps
+track of the version it installed, so the setup window and the game leave updates to it (launcher_managed).
+
 Standard library only (the release's Python carries no HTTP library beyond urllib).
 """
 import http.client
 import json
+import os
 import re
 import urllib.request
 
@@ -20,6 +24,12 @@ LATEST_URL = 'https://api.github.com/repos/' + REPO + '/releases/latest'
 RELEASES_URL = 'https://github.com/' + REPO + '/releases/latest'
 TIMEOUT = 4.0
 VERSION = re.compile(r'\d+(?:\.\d+)*')
+
+
+def launcher_managed(environ=os.environ):
+    """Whether RecompLauncher started this program: it sets RECOMPLAUNCHER=1 for the game and its setup step and
+    installs every release of this fork itself, so an update from here would replace files under it."""
+    return environ.get('RECOMPLAUNCHER') == '1'
 
 
 def version_tuple(text):

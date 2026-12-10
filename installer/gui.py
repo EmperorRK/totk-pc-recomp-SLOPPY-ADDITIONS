@@ -1108,7 +1108,9 @@ def main(argv=None):
     root = tk.Tk()
     # resolved now: the game starts the build kit's rebuild with the install folder as '.' and the working folder
     rebuild = args.rebuild.resolve() if args.rebuild else None
-    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild, check_updates=True,
+    # under RecompLauncher the launcher brings every release, so the window does not ask GitHub for a newer one
+    App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild,
+        check_updates=not updatecheck.launcher_managed(),
         self_update=bool(rebuild and args.self_update))
     root.mainloop()
     return 0
