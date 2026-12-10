@@ -259,6 +259,14 @@ static void observe(Cpu *c, uint64_t guest, int n) {
     memcpy(a, c->x, sizeof a);
     uint64_t r = rt_call(c, guest, n, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
     c->x[0] = r;
+    static int logged;   // the first large decodes, to see which files come this way
+    if (r >= (1u << 20) && logged < 12 && !ZSTD_isError((size_t)r)) {
+        logged++;
+        const uint8_t *b = (const uint8_t *)(uintptr_t)a[1];
+        rt_log("zstd (1.2.1): %llu bytes decoded to %#llx, %c%c%c%c", (unsigned long long)r, (unsigned long long)a[1],
+               b[0] >= 32 && b[0] < 127 ? b[0] : '.', b[1] >= 32 && b[1] < 127 ? b[1] : '.',
+               b[2] >= 32 && b[2] < 127 ? b[2] : '.', b[3] >= 32 && b[3] < 127 ? b[3] : '.');
+    }
     if (!ZSTD_isError((size_t)r) && r >= 0x60 && a[1] && a[1] + r <= RT_ADDRESS_LIMIT &&
         !memcmp((const void *)(uintptr_t)a[1], "XLNK", 4))
         sound_mutes_on_load(a[1], r);
