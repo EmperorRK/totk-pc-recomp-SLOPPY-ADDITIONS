@@ -567,6 +567,15 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE_DESC] = "The tilt the keyboard's sticks get while the walk key is held. Half is a walk, the "
                                 "full tilt a run.",
     [UI_MENU_FREECAM] = "Free camera",
+    [UI_MENU_FIRST_PERSON] = "First person",
+    [UI_MENU_FIRST_PERSON_DESC] = "Moves the game's camera to Link's head. The stick and the mouse look around as usual "
+                                  "and Link walks where you look. Aiming, the Purah Pad scope, abilities, menus, "
+                                  "dialogue and cutscenes keep the normal camera. Needs the Free camera hook above, "
+                                  "which this switch turns on (restart once).",
+    [UI_MENU_FIRST_PERSON_HEIGHT] = "First-person eye height",
+    [UI_MENU_FIRST_PERSON_HEIGHT_DESC] = "Centimetres above the point the camera circles on Link.",
+    [UI_MENU_FIRST_PERSON_FORWARD] = "First-person eye forward",
+    [UI_MENU_FIRST_PERSON_FORWARD_DESC] = "Centimetres ahead of that point, in the direction you look.",
     [UI_MENU_FREECAM_DESC] = "Lets a combo or a key below detach the view from Link and fly it. Off by default: "
         "with it off the game's camera code runs as shipped. Takes effect after a restart. "
         "Game versions 1.2.1 and 1.4.3.",

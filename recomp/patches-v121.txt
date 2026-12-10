@@ -1359,3 +1359,15 @@ set native_pickup_4 TOTK_CHEAT_PICKUP_4 0
 site native_pickup_4 main 162a408 52800021 52800081   # -> 4
 set native_pickup_8 TOTK_CHEAT_PICKUP_8 0
 site native_pickup_8 main 162a408 52800021 52800101   # -> 8
+
+# The game's zstd decode calls (BSD zstd, statically linked into main) through the host (runtime/ov_zstd.c): every call
+# of ZSTD_decompressMultiFrame (main+0x7bd0b0) and of its wrapper ZSTD_decompress_usingDDict (main+0x7bd0a0) goes to a
+# host function on the patch page (+0xff0 and +0xfe0). On 1.2.1 the host runs the game's own decoder unchanged and only
+# looks at what it decoded: the sound-link table, for the sound mutes (runtime/sound_mutes.c). Sits at the end of the
+# table so earlier sets keep their numbers.
+set zstd     TOTK_ZSTD_NATIVE    1
+site zstd   main a68e64 97f55093 94f30c63   # bl ZSTD_decompressMultiFrame -> page+0xff0
+site zstd   main c24c8c 97ee6109 94ec1cd9   # bl ZSTD_decompressMultiFrame -> page+0xff0
+site zstd   main 1386580 97d0dacc 94ce969c  # bl ZSTD_decompressMultiFrame -> page+0xff0
+site zstd   main 21cd664 9797be93 94957a63  # bl ZSTD_decompressMultiFrame -> page+0xff0
+site zstd   main 2681e04 9784eca7 9482a877  # bl ZSTD_decompress_usingDDict -> page+0xfe0

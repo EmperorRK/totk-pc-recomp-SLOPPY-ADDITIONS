@@ -153,7 +153,8 @@
 # A new texture created over a live texture's memory starts with that content instead of empty.
 # tex_alias = 1
 # Host zstd decoder in place of the game's (0 = the game's), and a check that decodes every call both ways and logs
-# the differences (1 = on; slow).
+# the differences (1 = on; slow). On 1.2.1 the game's decoder always decodes; zstd_native = 1 there only lets the port
+# see the decoded sound-link table, which the sound mutes (mute_*) need.
 # zstd_native = 1
 # zstd_check = 0
 
@@ -608,6 +609,7 @@
 # mute_action_cue = 0
 # The refusal sound when an item cannot be picked up because its pouch is full:
 # mute_pouch_full_cue = 0
+# On game 1.2.1 the mutes need zstd_native = 1 (the default).
 # Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). The
 # game is told the same channel count and mixes for it. Takes effect at the next start.
 # audio_channels = stereo
@@ -741,6 +743,14 @@
 # Free camera (game 1.2.1 and 1.4.3): 1 puts its hook in the game's camera update; 0, the default, runs the game's camera code
 # as shipped and the combo and key below do nothing. Read at start.
 # freecam_patch = 0
+# First person (1 = on, live; game 1.2.1 and 1.4.3): the game's camera moves to Link's head and keeps its own controls,
+# so the stick and the mouse look around and Link walks where you look. It uses the free camera's hook, so it needs
+# freecam_patch = 1 (turning first person on in the menu sets it; restart once). Aiming, the Purah Pad scope,
+# abilities, menus, dialogue and cutscenes keep the game's own camera. The eye sits first_person_height cm above the
+# point the game's camera circles on Link and first_person_forward cm ahead of it (-100 to 100 each).
+# first_person = 0
+# first_person_height = 10
+# first_person_forward = 15
 # The gamepad combo that steps it through move, lock and off, buttons by position joined with +, the pad: names of the
 # bind_ lines. While it moves the game gets no input and the view flies: the left stick along
 # the view and sideways, the triggers straight up and down, the right stick turns; each press of L halves the speed, of

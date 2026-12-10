@@ -30,8 +30,12 @@
 
 #ifdef RT_PATCH_PAGE
 
-#define GUEST_MULTIFRAME 0x700003a1f0ull   // 1.4.3 main: ZSTD_decompressMultiFrame (only 1.4.3 has the patch sites)
+#define GUEST_MULTIFRAME 0x700003a1f0ull   // 1.4.3 main: ZSTD_decompressMultiFrame
 #define GUEST_USING_DDICT 0x700003a1e0ull  // ZSTD_decompress_usingDDict
+// 1.2.1 has the same two functions (recomp/patches-v121.txt, set zstd). There the host does not decode: it runs the
+// game's decoder as before and only looks at the result, for the sound-link table of the sound mutes (sound_mutes.c).
+#define GUEST121_MULTIFRAME 0x70007bd0b0ull
+#define GUEST121_USING_DDICT 0x70007bd0a0ull
 #define HOST_MULTIFRAME (RT_PATCH_PAGE + 0xff0)
 #define HOST_USING_DDICT (RT_PATCH_PAGE + 0xfe0)
 #define AWAY_BYTES (64u << 10)
@@ -249,7 +253,25 @@ static void decode(Cpu *c, uint64_t dict, uint64_t dict_size, uint64_t ddict, ui
 static void host_multiframe(Cpu *c) { decode(c, c->x[5], c->x[6], c->x[7], GUEST_MULTIFRAME, 8); }
 static void host_using_ddict(Cpu *c) { decode(c, 0, 0, c->x[5], GUEST_USING_DDICT, 6); }
 
+// 1.2.1: the game's decoder, then a look at the decoded bytes.
+static void observe(Cpu *c, uint64_t guest, int n) {
+    uint64_t a[8];
+    memcpy(a, c->x, sizeof a);
+    uint64_t r = rt_call(c, guest, n, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+    c->x[0] = r;
+    if (!ZSTD_isError((size_t)r) && r >= 0x60 && a[1] && a[1] + r <= RT_ADDRESS_LIMIT &&
+        !memcmp((const void *)(uintptr_t)a[1], "XLNK", 4))
+        sound_mutes_on_load(a[1], r);
+}
+static void host121_multiframe(Cpu *c) { observe(c, GUEST121_MULTIFRAME, 8); }
+static void host121_using_ddict(Cpu *c) { observe(c, GUEST121_USING_DDICT, 6); }
+
 __attribute__((constructor)) static void zstd_register(void) {
+    if (rt_game_version == 121) {
+        rt_register_host(HOST_MULTIFRAME, host121_multiframe);
+        rt_register_host(HOST_USING_DDICT, host121_using_ddict);
+        return;
+    }
     rt_register_host(HOST_MULTIFRAME, host_multiframe);
     rt_register_host(HOST_USING_DDICT, host_using_ddict);
 }

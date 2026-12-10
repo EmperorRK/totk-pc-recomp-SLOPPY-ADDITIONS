@@ -1273,6 +1273,13 @@ static void tab_freecam(float scale) {
     int fc_supported = rt_game_version == 121 || rt_game_version == 143;
     if (!fc_supported) opt_disable_next(UI_MENU_FREECAM_PAD_V143);
     opt_toggle("TOTK_FREECAM_PATCH", UI_MENU_FREECAM, UI_MENU_FREECAM_DESC);
+    if (!fc_supported) opt_disable_next(UI_MENU_FREECAM_PAD_V143);
+    opt_toggle("TOTK_FIRST_PERSON", UI_MENU_FIRST_PERSON, UI_MENU_FIRST_PERSON_DESC);
+    if (cfg_bool("TOTK_FIRST_PERSON") && !cfg_bool("TOTK_FREECAM_PATCH")) cfg_set("TOTK_FREECAM_PATCH", "1");
+    opt_slider("TOTK_FIRST_PERSON_HEIGHT", UI_MENU_FIRST_PERSON_HEIGHT, -100, 100, UI_MENU_FIRST_PERSON_HEIGHT_DESC, 1,
+               "%.0f cm");
+    opt_slider("TOTK_FIRST_PERSON_FORWARD", UI_MENU_FIRST_PERSON_FORWARD, -100, 100, UI_MENU_FIRST_PERSON_FORWARD_DESC,
+               1, "%.0f cm");
     char freecam_hk[128];
     hotkey_summary("TOTK_FREECAM_PAD", "TOTK_FREECAM_KEY", freecam_hk, sizeof freecam_hk);
     if (opt_text_row("##go_freecam_key", "Free camera hotkey", freecam_hk, "Configure on Keybinds tab",
