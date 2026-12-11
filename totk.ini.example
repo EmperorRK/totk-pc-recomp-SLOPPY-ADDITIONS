@@ -768,7 +768,7 @@
 # no key at all. On by default. hud_hide_hud below overrides it when it is not off. Changes while the game runs.
 # hud_toggle_auto = 1
 # UltraCam-style Free Camera & Photo-Mode Bokeh DoF (Camera tab in F1 menu, live):
-# freecam_roll = 0                  # -180 to 180 deg Dutch angle (Q/E or D-pad L/R live)
+# freecam_roll = 0                  # -180 to 180 deg Dutch angle (D-pad L/R live, keys 1/3)
 # freecam_fov = 0                   # 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live)
 # freecam_smooth = 35               # 0 to 95 % exponential smoothing / inertia
 # freecam_move_speed = 100          # 10 to 500 % flight speed multiplier

@@ -35,9 +35,16 @@ static ImGuiKey key_of(SDL_Scancode sc) {
     case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_RCTRL: return ImGuiKey_LeftCtrl;
     case SDL_SCANCODE_Q: return ImGuiKey_Q;   // previous tab
     case SDL_SCANCODE_E: return ImGuiKey_E;   // next tab
+    // the rest of what a typed entry takes (option_rows.cpp entry_char): a decimal point, a minus and the x of a size
+    case SDL_SCANCODE_PERIOD: return ImGuiKey_Period;
+    case SDL_SCANCODE_KP_PERIOD: return ImGuiKey_KeypadDecimal;
+    case SDL_SCANCODE_MINUS: return ImGuiKey_Minus;
+    case SDL_SCANCODE_KP_MINUS: return ImGuiKey_KeypadSubtract;
+    case SDL_SCANCODE_X: return ImGuiKey_X;
+    case SDL_SCANCODE_KP_MULTIPLY: return ImGuiKey_KeypadMultiply;
     default: break;
     }
-    // the digits, for a typed number (option_rows.cpp opt_number_entry); SDL orders 1..9 before 0
+    // the digits, for a typed entry (option_rows.cpp entry_char); SDL orders 1..9 before 0
     if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_9) return (ImGuiKey)(ImGuiKey_1 + (sc - SDL_SCANCODE_1));
     if (sc == SDL_SCANCODE_0) return ImGuiKey_0;
     if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) return (ImGuiKey)(ImGuiKey_Keypad1 + (sc - SDL_SCANCODE_KP_1));

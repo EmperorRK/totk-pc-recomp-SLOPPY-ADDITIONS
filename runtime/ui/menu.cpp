@@ -528,6 +528,21 @@ static void list_gpus(VkInstance inst) {
     g_gpu_n = (int)n;
 }
 
+// A size typed as <width>x<height> (opt_typed_row) for key: set when both fit lo..hi, rounded down to even numbers
+// (the game resolution keeps them even, resolution.c decide); otherwise a toast says nothing changed.
+static void set_typed_size(const char *key, const char *typed, int lo_w, int lo_h, int hi_w, int hi_h) {
+    int w = 0, h = 0;
+    char tail;
+    if (sscanf(typed, "%dx%d%c", &w, &h, &tail) != 2 || w < lo_w || h < lo_h || w > hi_w || h > hi_h) {
+        menu_toast(UI_MENU_ENTRY_BAD, 3000);
+        return;
+    }
+    char v[24];
+    snprintf(v, sizeof v, "%dx%d", w & ~1, h & ~1);
+    cfg_set(key, v);
+    opt_save_soon();
+}
+
 // Window sizes: the common 16:9 sizes that fit the monitor, the 1920x1080 default and the current size.
 static const int kSizes[][2] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800},
                                 {3840, 2160}};
@@ -537,7 +552,7 @@ static void row_window_size(void) {
     // The window size is not used while the game fills the screen, so say that rather than leaving a row that looks live
     // and does nothing when it is stepped.
     if (!strcmp(cfg_value("TOTK_FULLSCREEN"), "1"))
-        opt_disable_next_text("Fullscreen is on, so the window size is not used; turn Fullscreen off to pick one.");
+        opt_disable_next(UI_MENU_WINDOW_SIZE_FULLSCREEN);
     int sz[MAX_SIZES][2], n = 0, mw = 0, mh = 0, cw = 0, ch = 0;
     int have = gfx_window_monitor_size(&mw, &mh);
     int cur_ok = sscanf(cfg_value("TOTK_WINDOW_SIZE"), "%dx%d", &cw, &ch) == 2;
@@ -564,6 +579,12 @@ static void row_window_size(void) {
         pn[i] = shown[i];
     }
     opt_choice_list("TOTK_WINDOW_SIZE", UI_MENU_WINDOW_SIZE, pv, pn, n, UI_MENU_WINDOW_SIZE_DESC);
+    // any other size typed in; gfx_present.c takes 640x360 to 7680x4320
+    if (!strcmp(cfg_value("TOTK_FULLSCREEN"), "1")) opt_disable_next(UI_MENU_WINDOW_SIZE_FULLSCREEN);
+    char typed[24];
+    if (opt_typed_row("##window_size_typed", UI_MENU_WINDOW_SIZE_TYPED, UI_MENU_WINDOW_SIZE_TYPED_DESC,
+                      cfg_value("TOTK_WINDOW_SIZE"), "x", typed, sizeof typed))
+        set_typed_size("TOTK_WINDOW_SIZE", typed, 640, 360, 7680, 4320);
 }
 
 // ---- the folders the next start needs (romfs.c romfs_folders_missing): a game resolution of another shape needs its
@@ -667,6 +688,11 @@ static void row_output_res(void) {
                                                    : menu_text(UI_MENU_OUTPUT_RES_NO_LAYOUT);
     opt_choice_list("TOTK_OUTPUT_RES", UI_MENU_OUTPUT_RES, vals, names, N, UI_MENU_OUTPUT_RES_DESC, -1, note);
     folders_retry("##shape_prepare", need);
+    // any other size typed in, in the range resolution.c decide takes
+    char typed[24];
+    if (opt_typed_row("##output_res_typed", UI_MENU_OUTPUT_RES_TYPED, UI_MENU_OUTPUT_RES_TYPED_DESC,
+                      cfg_value("TOTK_OUTPUT_RES"), "x", typed, sizeof typed))
+        set_typed_size("TOTK_OUTPUT_RES", typed, 1280, 720, 7680, 4320);
 }
 
 // Offer only caps narrower than the canonical layout, using the same tolerance as romfs.c hud_suffix and Shapes.
@@ -731,6 +757,11 @@ static void row_render_scale(void) {
         names[i] = shown[i];
     }
     opt_choice_list("TOTK_RENDER_SCALE", UI_MENU_RENDER_SCALE, vals, names, N, UI_MENU_RENDER_SCALE_DESC);
+    // any percentage resolution.c decide takes (25..400), typed or stepped; "game" shows and steps from the game's
+    // own 83 % (5/6), so a step from it moves to 82 or 84 % rather than to the bottom of the range
+    const char *rs = cfg_value("TOTK_RENDER_SCALE");
+    opt_number_entry("##render_scale_exact", "TOTK_RENDER_SCALE", UI_MENU_RENDER_SCALE_EXACT,
+                     UI_MENU_RENDER_SCALE_EXACT_DESC, 25, 400, strcmp(rs, "game") ? atoi(rs) : 83, "%d %%");
 }
 
 static void row_shadow_res(void) {
@@ -905,12 +936,12 @@ static void tab_screen(float scale) {
     opt_choice("TOTK_PROFILER_VIEW", UI_MENU_PROFILER_VIEW, pview, 3, UI_MENU_PROFILER_VIEW_DESC);
     if (!strcmp(cfg_value("TOTK_PERF_OVERLAY"), "pipeline")) {
         if (opt_text_row("##prof_pin", menu_text(UI_MENU_PROF_PIN),
-                         vk_prof_has_baseline() ? "Pinned (click to clear)" : "Not pinned",
-                         "Ctrl+F10 in game", menu_text(UI_MENU_PROF_PIN_DESC), true)) {
+                         menu_text(vk_prof_has_baseline() ? UI_MENU_PROF_PINNED : UI_MENU_PROF_NOT_PINNED), "Ctrl+F10",
+                         menu_text(UI_MENU_PROF_PIN_DESC), false) == 2) {
             menu_prof_pin_baseline();
         }
-        if (opt_text_row("##prof_csv", menu_text(UI_MENU_PROF_EXPORT), "Export now",
-                         "Alt+F10 in game", menu_text(UI_MENU_PROF_EXPORT_DESC), true)) {
+        if (opt_text_row("##prof_csv", menu_text(UI_MENU_PROF_EXPORT), menu_text(UI_MENU_PROF_EXPORT_NOW), "Alt+F10",
+                         menu_text(UI_MENU_PROF_EXPORT_DESC), false) == 2) {
             menu_prof_export_csv();
         }
     }
@@ -965,14 +996,14 @@ static void tab_screen(float scale) {
 static void tab_lighting(float scale) {
     opt_begin("##lighting", scale);
 
-    opt_group_text("Shadows");
+    opt_group(UI_MENU_GRP_SHADOWS);
     row_shadow_res();
     row_shadow_scale();
     row_shadow_range();
     opt_slider("TOTK_PCSS", UI_MENU_PCSS, 0, 200, UI_MENU_PCSS_DESC, 10, "%.0f %%");
     opt_slider("TOTK_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, 0, 100, UI_MENU_CONTACT_SHADOWS_DESC, 10, "%.0f %%");
 
-    opt_group_text("Ambient occlusion");
+    opt_group(UI_MENU_GRP_AO);
     static const UiTextId gtao_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
     opt_choice("TOTK_GTAO_QUALITY", UI_MENU_GTAO_Q, gtao_q, 5, UI_MENU_GTAO_Q_DESC);
     if (strcmp(cfg_value("TOTK_GTAO_QUALITY"), "off")) {
@@ -980,18 +1011,18 @@ static void tab_lighting(float scale) {
         opt_slider("TOTK_GTAO_RADIUS", UI_MENU_GTAO_RAD, 0.2f, 4.0f, UI_MENU_GTAO_RAD_DESC, 0.1f, "%.1f m");
     }
 
-    opt_group_text("Screen-space reflections");
+    opt_group(UI_MENU_GRP_SSR);
     static const UiTextId rt_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH};
     opt_choice("TOTK_SSR_QUALITY", UI_MENU_SSR_Q, rt_q, 4, UI_MENU_SSR_Q_DESC);
     if (strcmp(cfg_value("TOTK_SSR_QUALITY"), "off"))
         opt_slider("TOTK_SSR_STRENGTH", UI_MENU_SSR_STR, 0, 100, UI_MENU_SSR_STR_DESC, 5, "%.0f %%");
 
-    opt_group_text("Screen-space GI");
+    opt_group(UI_MENU_GRP_SSGI);
     opt_choice("TOTK_SSGI_QUALITY", UI_MENU_SSGI_Q, rt_q, 4, UI_MENU_SSGI_Q_DESC);
     if (strcmp(cfg_value("TOTK_SSGI_QUALITY"), "off"))
         opt_slider("TOTK_SSGI_BOUNCE", UI_MENU_SSGI_BOUNCE, 0, 200, UI_MENU_SSGI_BOUNCE_DESC, 10, "%.0f %%");
 
-    opt_group_text("Hardware ray tracing");
+    opt_group(UI_MENU_GRP_HWRT);
     if (vk_hwrt_supported()) {
         static const UiTextId hwrt_m[] = {UI_MENU_HWRT_OFF, UI_MENU_HWRT_RTAO, UI_MENU_HWRT_SHADOWS, UI_MENU_HWRT_BOTH};
         opt_choice("TOTK_HWRT", UI_MENU_HWRT, hwrt_m, 4, UI_MENU_HWRT_DESC);
@@ -1008,7 +1039,7 @@ static void tab_lighting(float scale) {
         ImGui::EndDisabled();
     }
 
-    opt_group_text("Style");
+    opt_group(UI_MENU_GRP_STYLE);
     opt_toggle("TOTK_CEL_SHADING", UI_MENU_CEL_SHADING, UI_MENU_CEL_SHADING_DESC);
 
     opt_end();
@@ -1019,14 +1050,10 @@ static void tab_lighting(float scale) {
 static void tab_aa(float scale) {
     opt_begin("##aa", scale);
 
-    opt_text_row("##aa_cost", "MSAA costs the most", "8.5 ms at 4x, 56 % of the custom frame", "RTX 4090, 3840x2160",
-                 "MSAA multiplies the sample count of every G-buffer pass rather than filtering the finished image, so "
-                 "it costs far more than the options here: measured at 3840x2160 it took 8.5 ms of a 20.7 ms frame, "
-                 "56 % of everything the custom stack adds, and 8x with supersampled shading dropped the same scene "
-                 "from 52.3 to 33.6 fps. SMAA and FXAA are single post-process passes and cost a fraction of that. "
-                 "4x standard is the clean setting; 8x stipples hair and alpha-tested edges.", false);
+    opt_text_row("##aa_cost", menu_text(UI_MENU_AA_COST), menu_text(UI_MENU_AA_COST_VALUE), "RTX 4090, 3840 × 2160",
+                 menu_text(UI_MENU_AA_COST_DESC), false);
 
-    opt_group_text("Anti-aliasing");
+    opt_group(UI_MENU_GRP_AA);
     opt_toggle("TOTK_FXAA", UI_MENU_FXAA, UI_MENU_FXAA_DESC);
     static const UiTextId smaa_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
     opt_choice("TOTK_SMAA", UI_MENU_SMAA, smaa_q, 5, UI_MENU_SMAA_DESC);
@@ -1045,11 +1072,24 @@ static void tab_aa(float scale) {
         }
     }
 
-    opt_group_text("Supersampling");
+    opt_group(UI_MENU_GRP_SUPERSAMPLING);
     static const UiTextId down[] = {UI_MENU_DOWN_BILINEAR, UI_MENU_DOWN_CATMULL, UI_MENU_DOWN_LANCZOS};
     opt_choice("TOTK_DOWNSCALER", UI_MENU_DOWNSCALER, down, 3, UI_MENU_DOWNSCALER_DESC);
 
     opt_end();
+}
+
+// The first name pattern (with one %02d) makes from 1 to 99 that none of the n listed files has, so a save never
+// replaces a file an earlier session saved (the list is the folder's files, name_size bytes apart from names); "" when
+// all 99 are taken.
+static void next_free_name(const char *pattern, const char *names, size_t name_size, int n, char *out, size_t cap) {
+    for (int k = 1; k <= 99; k++) {
+        snprintf(out, cap, pattern, k);
+        int i = 0;
+        while (i < n && strcasecmp(names + i * name_size, out)) i++;
+        if (i == n) return;
+    }
+    out[0] = 0;
 }
 
 static void tab_color(float scale) {
@@ -1059,23 +1099,22 @@ static void tab_color(float scale) {
     bool tm_ok = vk_color_tonemap_matched() != 0;
 
     // 8.1 Header / Status
-    opt_group_text("Status");
-    const char *grade_st = !tm_ok ? "Waiting for scene (or tonemap not matched)"
-                         : hdr    ? "Active (HDR tonemap pass)"
-                         : vk_color_alias_ready() ? "Active (two-stage 16F scene pass)"
-                                                  : "Active (16F alias ready on next scene)";
+    opt_group(UI_MENU_GRP_CG_STATUS);
+    const char *grade_st = menu_text(!tm_ok                           ? UI_MENU_CG_ST_WAITING
+                                     : hdr || vk_color_alias_ready() ? UI_MENU_CG_ST_ON
+                                                                     : UI_MENU_CG_ST_NEXT);
     const char *out_st = hdr_live ? "10-bit HDR10 (PQ)"
                        : vk_color_sdr10_active() ? "10-bit SDR (A2B10G10R10)"
                                                  : "8-bit SDR";
-    opt_text_row("##cg_st_grade", "Scene grade", grade_st, "HUD: Not graded",
-                 "Color grading runs strictly on the 3D scene before HUD compositing. Menus and HUD are never tinted.", false);
-    opt_text_row("##cg_st_out", "Active profile / output", hdr ? "HDR" : "SDR", out_st,
-                 "SDR and HDR keep separate grading profiles. Output depth reflects the live swapchain format.", false);
+    opt_text_row("##cg_st_grade", menu_text(UI_MENU_CG_ST_GRADE), grade_st, menu_text(UI_MENU_CG_ST_HUD),
+                 menu_text(UI_MENU_CG_ST_GRADE_DESC), false);
+    opt_text_row("##cg_st_out", menu_text(UI_MENU_CG_ST_OUT), hdr ? "HDR" : "SDR", out_st,
+                 menu_text(UI_MENU_CG_ST_OUT_DESC), false);
     opt_toggle("TOTK_COLOR_BYPASS", UI_MENU_CG_BYPASS, UI_MENU_CG_BYPASS_DESC);
     char bypass_hk[128];
     hotkey_summary("TOTK_COLOR_BYPASS_PAD", "TOTK_COLOR_BYPASS_KEY", bypass_hk, sizeof bypass_hk);
-    if (opt_text_row("##go_color_bypass_key", "Bypass grade hotkey", bypass_hk, "Configure on Keybinds tab",
-                     "Opens the Keybinds tab to bind a keyboard key or gamepad combo for live Bypass grade (A/B).", true))
+    if (opt_text_row("##go_color_bypass_key", menu_text(UI_MENU_CG_BYPASS_HOTKEY), bypass_hk,
+                     menu_text(UI_MENU_KEYBINDS_NOTE), menu_text(UI_MENU_CG_BYPASS_HOTKEY_DESC), false) == 2)
         go_to(TAB_KEYBINDS, "TOTK_COLOR_BYPASS_PAD");
     if (opt_button("##cg_reset", UI_MENU_CG_RESET, UI_MENU_CG_RESET_DESC)) {
         vk_color_reset_defaults(hdr ? 1 : 0);
@@ -1083,34 +1122,33 @@ static void tab_color(float scale) {
     }
 
     // 8.8 Presets (built-in + user color-presets/)
-    opt_group_text("Presets");
+    opt_group(UI_MENU_GRP_CG_PRESETS);
     static const UiTextId pnames[] = {UI_MENU_CG_PRESET_DEFAULT, UI_MENU_CG_PRESET_NEUTRAL,
                                       UI_MENU_CG_PRESET_PUNCHY, UI_MENU_CG_PRESET_FILMIC, UI_MENU_CG_PRESET_CUSTOM};
     if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, pnames, 5, UI_MENU_COLOR_PRESET_DESC)) {
         const char *pv = cfg_value("TOTK_COLOR_PRESET");
         if (strcmp(pv, "custom") != 0) vk_color_apply_builtin_preset(pv, hdr ? 1 : 0);
     }
-    static char preset_files[32][128];
-    static int preset_count = -1;
-    if (preset_count < 0) preset_count = vk_color_preset_list(preset_files, 32);
-    static int preset_sel = 0;
+    enum { MAX_PRESETS = 64 };
+    static char preset_files[MAX_PRESETS][128];
+    static int preset_count = -1, preset_sel = 0;
+    if (preset_count < 0) preset_count = vk_color_preset_list(preset_files, MAX_PRESETS);
     if (preset_count > 0) {
-        if (preset_sel >= preset_count) preset_sel = 0;
-        int act = opt_text_row("##cg_user_preset", "User preset (color-presets/)", preset_files[preset_sel],
-                               "Left/Right: pick, A/Click: load",
-                               "Loads a user preset .ini file from color-presets/ next to totk.ini.", false);
-        if (act == -1) preset_sel = (preset_sel + preset_count - 1) % preset_count;
-        else if (act == 1) preset_sel = (preset_sel + 1) % preset_count;
-        else if (act == 2) { vk_color_preset_load(preset_files[preset_sel]); opt_save_soon(); }
+        const char *pn[MAX_PRESETS];
+        for (int i = 0; i < preset_count; i++) pn[i] = preset_files[i];
+        if (opt_pick_text("##cg_user_preset", menu_text(UI_MENU_CG_USER_PRESET), pn, preset_count, &preset_sel,
+                          menu_text(UI_MENU_CG_USER_PRESET_DESC)) &&
+            vk_color_preset_load(preset_files[preset_sel]))
+            opt_save_soon();
     }
-    static int save_idx = 1;
     char save_name[64];
-    snprintf(save_name, sizeof save_name, "user_%02d.ini", save_idx);
-    if (opt_button("##cg_save_preset", UI_MENU_CG_SAVE_PRESET, UI_MENU_CG_SAVE_PRESET_DESC, save_name)) {
-        if (vk_color_preset_save(save_name)) {
-            save_idx++;
-            preset_count = vk_color_preset_list(preset_files, 32);
-        }
+    next_free_name("user_%02d.ini", preset_files[0], sizeof preset_files[0], preset_count, save_name, sizeof save_name);
+    if (save_name[0] &&
+        opt_button("##cg_save_preset", UI_MENU_CG_SAVE_PRESET, UI_MENU_CG_SAVE_PRESET_DESC, save_name) &&
+        vk_color_preset_save(save_name)) {
+        preset_count = vk_color_preset_list(preset_files, MAX_PRESETS);
+        for (int i = 0; i < preset_count; i++)
+            if (!strcasecmp(preset_files[i], save_name)) preset_sel = i;   // the picker shows the file just saved
     }
     if (opt_button("##cg_copy_hdr", UI_MENU_CG_COPY_HDR, UI_MENU_CG_COPY_HDR_DESC)) {
         vk_color_copy_sdr_to_hdr();
@@ -1120,7 +1158,7 @@ static void tab_color(float scale) {
     bool any_changed = false;
 
     // 8.2 Tonemap (SDR only)
-    opt_group_text("Tonemap");
+    opt_group(UI_MENU_GRP_CG_TONEMAP);
     if (!hdr) {
         static const UiTextId curves[] = {UI_MENU_CG_CURVE_GAME, UI_MENU_CG_CURVE_FILMIC, UI_MENU_CG_CURVE_AGX};
         any_changed |= opt_choice("TOTK_COLOR_CURVE", UI_MENU_CG_CURVE, curves, 3, UI_MENU_CG_CURVE_DESC);
@@ -1129,14 +1167,14 @@ static void tab_color(float scale) {
         any_changed |= opt_slider("TOTK_COLOR_SDR_SCENE_TEMP", UI_MENU_CG_SCENE_TEMP, -50, 50, UI_MENU_CG_SCENE_TEMP_DESC, 1, "%+.0f");
         any_changed |= opt_slider("TOTK_COLOR_SDR_SCENE_TINT", UI_MENU_CG_SCENE_TINT, -50, 50, UI_MENU_CG_SCENE_TINT_DESC, 1, "%+.0f");
     } else {
-        opt_text_str("HDR mode uses the RenoDX + Neutwo tonemap path. Scene exposure and white balance below apply before display mapping.");
+        opt_text(UI_MENU_CG_HDR_NOTE);
         any_changed |= opt_slider("TOTK_COLOR_HDR_EXPOSURE", UI_MENU_CG_EXPOSURE, -2.0f, 2.0f, UI_MENU_CG_EXPOSURE_DESC, 0.05f, "%+.2f EV");
         any_changed |= opt_slider("TOTK_COLOR_HDR_TEMP", UI_MENU_CG_SCENE_TEMP, -50, 50, UI_MENU_CG_SCENE_TEMP_DESC, 1, "%+.0f");
         any_changed |= opt_slider("TOTK_COLOR_HDR_TINT", UI_MENU_CG_SCENE_TINT, -50, 50, UI_MENU_CG_SCENE_TINT_DESC, 1, "%+.0f");
     }
 
     // 8.3 Tone
-    opt_group_text("Tone");
+    opt_group(UI_MENU_GRP_CG_TONE);
     if (!hdr) {
         any_changed |= opt_slider("TOTK_COLOR_SDR_BLACK", UI_MENU_CG_BLACK, -10, 20, UI_MENU_CG_BLACK_DESC, 1, "%+.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_SDR_WHITE", UI_MENU_CG_WHITE, 80, 110, UI_MENU_CG_WHITE_DESC, 1, "%.0f %%");
@@ -1154,7 +1192,7 @@ static void tab_color(float scale) {
     }
 
     // 8.4 Colour
-    opt_group_text("Color");
+    opt_group(UI_MENU_GRP_CG_COLOR);
     if (!hdr) {
         any_changed |= opt_slider("TOTK_COLOR_SDR_SATURATION", UI_MENU_COLOR_SATURATION, 0, 200, UI_MENU_COLOR_SATURATION_DESC, 2, "%.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_SDR_VIBRANCE", UI_MENU_CG_VIBRANCE, -100, 100, UI_MENU_CG_VIBRANCE_DESC, 2, "%+.0f");
@@ -1176,13 +1214,13 @@ static void tab_color(float scale) {
     }
 
     // 8.5 3D LUT (SDR only in v1)
-    opt_group_text("3D LUT (.cube)");
+    opt_group(UI_MENU_GRP_CG_LUT);
     if (!hdr) {
         static char lut_files[64][128];
         static int lut_count = -1;
         if (lut_count < 0) lut_count = vk_color_lut_list(lut_files, 64);
         const char *vals[65], *names[65];
-        vals[0] = "none"; names[0] = "None";
+        vals[0] = "none", names[0] = menu_text(UI_MENU_CG_LUT_NONE);
         for (int i = 0; i < lut_count; i++) vals[i + 1] = lut_files[i], names[i + 1] = lut_files[i];
         any_changed |= opt_choice_list("TOTK_COLOR_LUT", UI_MENU_CG_LUT, vals, names, lut_count + 1, UI_MENU_CG_LUT_DESC);
         any_changed |= opt_slider("TOTK_COLOR_LUT_STRENGTH", UI_MENU_CG_LUT_STRENGTH, 0, 100, UI_MENU_CG_LUT_STRENGTH_DESC, 2, "%.0f %%");
@@ -1191,34 +1229,35 @@ static void tab_color(float scale) {
         int lsz = 0; float dmin[3] = {0}, dmax[3] = {1}; char lerr[128] = "";
         char linfo[160];
         if (vk_color_lut_info(&lsz, dmin, dmax, lerr, sizeof lerr))
-            snprintf(linfo, sizeof linfo, "%d^3 (domain %.2f..%.2f)", lsz, dmin[0], dmax[0]);
+            snprintf(linfo, sizeof linfo, menu_text(UI_MENU_CG_LUT_INFO_VALUE), lsz, dmin[0], dmax[0]);
         else if (lerr[0])
-            snprintf(linfo, sizeof linfo, "Error: %s", lerr);
+            snprintf(linfo, sizeof linfo, menu_text(UI_MENU_CG_LUT_ERROR), lerr);
         else
-            snprintf(linfo, sizeof linfo, "None loaded (place .cube files in color-luts/)");
-        opt_text_row("##cg_lut_info", "LUT info", linfo, nullptr, "Loaded 3D LUT grid size and input domain.", false);
+            snprintf(linfo, sizeof linfo, "%s", menu_text(UI_MENU_CG_LUT_NONE_LOADED));
+        opt_text_row("##cg_lut_info", menu_text(UI_MENU_CG_LUT_INFO), linfo, nullptr, menu_text(UI_MENU_CG_LUT_INFO_DESC),
+                     false);
         if (opt_button("##cg_lut_reload", UI_MENU_CG_LUT_RELOAD, UI_MENU_CG_LUT_RELOAD_DESC)) {
             lut_count = vk_color_lut_list(lut_files, 64);
             vk_color_lut_reload();
         }
     } else {
-        opt_text_str("3D .cube LUT applies to SDR in v1.");
+        opt_text(UI_MENU_CG_LUT_SDR_ONLY);
     }
 
     // 8.6 Clarity (SDR only in v1)
-    opt_group_text("Clarity");
+    opt_group(UI_MENU_GRP_CG_CLARITY);
     if (!hdr) {
         any_changed |= opt_slider("TOTK_COLOR_CLARITY", UI_MENU_CG_CLARITY, 0, 100, UI_MENU_CG_CLARITY_DESC, 2, "%.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_CLARITY_RADIUS", UI_MENU_CG_CLARITY_RAD, 1, 8, UI_MENU_CG_CLARITY_RAD_DESC, 1, "%.0f px");
         any_changed |= opt_slider("TOTK_COLOR_CLARITY_THRESH", UI_MENU_CG_CLARITY_TH, 0, 20, UI_MENU_CG_CLARITY_TH_DESC, 1, "%.0f %%");
     } else {
-        opt_text_str("Clarity applies to SDR in v1.");
+        opt_text(UI_MENU_CG_CLARITY_SDR_ONLY);
     }
 
     if (any_changed) cfg_set("TOTK_COLOR_PRESET", "custom");
 
     // 8.7 Output & HDR
-    opt_group_text("Output & HDR");
+    opt_group(UI_MENU_GRP_CG_OUTPUT);
     static const UiTextId depths[] = {UI_MENU_CG_DEPTH_AUTO, UI_MENU_CG_DEPTH_8, UI_MENU_CG_DEPTH_10};
     opt_choice("TOTK_COLOR_OUTPUT_DEPTH", UI_MENU_CG_DEPTH, depths, 3, UI_MENU_CG_DEPTH_DESC);
     static const UiTextId dithers[] = {UI_MENU_CG_DITHER_OFF, UI_MENU_CG_DITHER_ORD, UI_MENU_CG_DITHER_TRI};
@@ -1236,12 +1275,11 @@ static void tab_color(float scale) {
 static void tab_camera(float scale) {
     opt_begin("##camera", scale);
 
-    opt_group_text("Game camera");
+    opt_group(UI_MENU_GRP_GAME_CAMERA);
     opt_slider("TOTK_FOV", UI_MENU_FOV, 70, 140, UI_MENU_FOV_DESC, 5, "%.0f %%");
     opt_toggle("TOTK_VERT_PLUS", UI_MENU_VERT_PLUS, UI_MENU_VERT_PLUS_DESC);
-    if (opt_text_row("##go_freecam", "Free camera", "Its own tab", "Off, Free Fly, Lock View",
-                     "The free camera, its lens and flight settings, slow motion, the spline path recorder and "
-                     "photo-mode depth of field are on the Free camera tab.", true))
+    if (opt_text_row("##go_freecam", menu_text(UI_MENU_TAB_FREECAM), menu_text(UI_MENU_GO_FREECAM_VALUE), nullptr,
+                     menu_text(UI_MENU_GO_FREECAM_DESC), false) == 2)
         go_to(TAB_FREECAM, "TOTK_FREECAM_PATCH");
 
     opt_end();
@@ -1251,19 +1289,18 @@ static void tab_freecam(float scale) {
     opt_begin("##camera", scale);
 
     // 1. Live Status & Controls
-    opt_group_text("Free Camera Status");
+    opt_group(UI_MENU_GRP_FC_STATUS);
     FreecamTelemetry tm = {};
     freecam_get_telemetry(&tm);
-    static const char *const st_names[] = {"Off", "Free Fly", "Lock View"};
-    char st_val[96], st_sub[128];
-    snprintf(st_val, sizeof st_val, "%s%s", st_names[tm.state % 3], tm.orbit ? " (Orbit)" : "");
+    static const UiTextId st_names[] = {UI_MENU_FC_ST_OFF, UI_MENU_FC_ST_FLY, UI_MENU_FC_ST_LOCK};
+    char st_val[96], st_sub[160];
+    snprintf(st_val, sizeof st_val, "%s%s", menu_text(st_names[tm.state % 3]), tm.orbit ? menu_text(UI_MENU_FC_ST_ORBIT) : "");
     if (tm.started)
         snprintf(st_sub, sizeof st_sub, "Pos (%.1f, %.1f, %.1f)  Y/P/R %.0f/%.0f/%.0f deg  FOV %.0f  %.1f m/s",
                  tm.pos[0], tm.pos[1], tm.pos[2], tm.yaw_deg, tm.pitch_deg, tm.roll_deg, tm.fov_deg, tm.speed);
     else
-        snprintf(st_sub, sizeof st_sub, "Controls: L-Stick move, R-Stick/Mouse look, ZL/ZR up/down, L/R speed, Q/E roll, Wheel FOV");
-    opt_text_row("##cam_status", "Camera state", st_val, st_sub,
-                 "Live Free Camera state and pose telemetry. Works on game 1.2.1 and 1.4.3.", false);
+        snprintf(st_sub, sizeof st_sub, "%s", menu_text(UI_MENU_FC_CONTROLS));
+    opt_text_row("##cam_status", menu_text(UI_MENU_FC_STATE), st_val, st_sub, menu_text(UI_MENU_FC_STATE_DESC), false);
     if (freecam_available()) {
         if (opt_button("##cam_cycle", UI_MENU_CAM_MODE, UI_MENU_CAM_MODE_DESC)) freecam_cycle();
         if (opt_button("##cam_reset_pose", UI_MENU_CAM_RESET_POSE, UI_MENU_CAM_RESET_POSE_DESC)) {
@@ -1277,12 +1314,12 @@ static void tab_freecam(float scale) {
     opt_toggle("TOTK_FREECAM_PATCH", UI_MENU_FREECAM, UI_MENU_FREECAM_DESC);
     char freecam_hk[128];
     hotkey_summary("TOTK_FREECAM_PAD", "TOTK_FREECAM_KEY", freecam_hk, sizeof freecam_hk);
-    if (opt_text_row("##go_freecam_key", "Free camera hotkey", freecam_hk, "Configure on Keybinds tab",
-                     "Opens the Keybinds tab to bind the gamepad combo or key that cycles Free camera (Off, Free Fly, Lock View).", true))
+    if (opt_text_row("##go_freecam_key", menu_text(UI_MENU_FC_HOTKEY), freecam_hk, menu_text(UI_MENU_KEYBINDS_NOTE),
+                     menu_text(UI_MENU_FC_HOTKEY_DESC), false) == 2)
         go_to(TAB_KEYBINDS, "TOTK_FREECAM_PAD");
 
     // 2. Lens & Framing
-    opt_group_text("Lens & Framing");
+    opt_group(UI_MENU_GRP_FC_LENS);
     opt_slider("TOTK_FREECAM_ROLL", UI_MENU_CAM_ROLL, -180, 180, UI_MENU_CAM_ROLL_DESC, 1, "%.0f deg");
     if (opt_button("##cam_reset_roll", UI_MENU_CAM_RESET_ROLL, UI_MENU_CAM_RESET_ROLL_DESC)) {
         freecam_reset_roll();
@@ -1294,7 +1331,7 @@ static void tab_freecam(float scale) {
     opt_toggle("TOTK_HUD_TOGGLE_AUTO", UI_MENU_HUD_TOGGLE_AUTO, UI_MENU_HUD_TOGGLE_AUTO_DESC);
 
     // 3. Flight & Feel
-    opt_group_text("Flight & Feel");
+    opt_group(UI_MENU_GRP_FC_FLIGHT);
     opt_toggle("TOTK_FREECAM_ORBIT", UI_MENU_CAM_ORBIT, UI_MENU_CAM_ORBIT_DESC);
     opt_slider("TOTK_FREECAM_SMOOTH", UI_MENU_CAM_SMOOTH, 0, 95, UI_MENU_CAM_SMOOTH_DESC, 5, "%.0f %%");
     opt_slider("TOTK_FREECAM_MOVE_SPEED", UI_MENU_CAM_MOVE_SPD, 10, 500, UI_MENU_CAM_MOVE_SPD_DESC, 10, "%.0f %%");
@@ -1302,20 +1339,20 @@ static void tab_freecam(float scale) {
     opt_toggle("TOTK_FREECAM_INVERT_Y", UI_MENU_CAM_INVERT_Y, UI_MENU_CAM_INVERT_Y_DESC);
 
     // 4. Time Scale (Safe Slow-Mo)
-    opt_group_text("Time Scale");
+    opt_group(UI_MENU_GRP_FC_TIME);
     opt_slider("TOTK_FREECAM_TIME_SCALE", UI_MENU_CAM_TIME_SCALE, 15, 200, UI_MENU_CAM_TIME_SCALE_DESC, 5, "%.0f %%");
     static const UiTextId tscopes[] = {UI_MENU_CAM_SCOPE_FC, UI_MENU_CAM_SCOPE_ALWAYS};
     opt_choice("TOTK_FREECAM_TIME_SCOPE", UI_MENU_CAM_TIME_SCOPE, tscopes, 2, UI_MENU_CAM_TIME_SCOPE_DESC);
 
     // 5. Keyframe Spline Paths (freecam-paths/*.path)
-    opt_group_text("Keyframe Spline Paths");
+    opt_group(UI_MENU_GRP_FC_PATHS);
     char pstat[96];
     if (tm.path_playing)
-        snprintf(pstat, sizeof pstat, "Playing (%d keys, %.0f%%)", tm.path_keys, tm.path_t * 100.0f);
+        snprintf(pstat, sizeof pstat, menu_text(UI_MENU_FC_PATH_PLAYING), tm.path_keys, tm.path_t * 100.0f);
     else
-        snprintf(pstat, sizeof pstat, "%d / 64 keyframes", tm.path_keys);
-    opt_text_row("##cam_path_stat", "Path status", pstat, "Place or save .path files in freecam-paths/",
-                 "Smooth Catmull-Rom spline camera path across recorded keyframes.", false);
+        snprintf(pstat, sizeof pstat, menu_text(UI_MENU_FC_PATH_KEYS), tm.path_keys);
+    opt_text_row("##cam_path_stat", menu_text(UI_MENU_FC_PATH), pstat, menu_text(UI_MENU_FC_PATH_NOTE),
+                 menu_text(UI_MENU_FC_PATH_DESC), false);
     if (opt_button("##cam_path_add", UI_MENU_CAM_PATH_ADD, UI_MENU_CAM_PATH_ADD_DESC)) freecam_path_add_key();
     if (opt_button("##cam_path_del", UI_MENU_CAM_PATH_DEL, UI_MENU_CAM_PATH_DEL_DESC)) freecam_path_del_last();
     if (opt_button("##cam_path_clr", UI_MENU_CAM_PATH_CLR, UI_MENU_CAM_PATH_CLR_DESC)) freecam_path_clear();
@@ -1324,28 +1361,29 @@ static void tab_freecam(float scale) {
     opt_slider("TOTK_FREECAM_PATH_DURATION", UI_MENU_CAM_PATH_DUR, 2, 120, UI_MENU_CAM_PATH_DUR_DESC, 1, "%.0f s");
     opt_toggle("TOTK_FREECAM_PATH_LOOP", UI_MENU_CAM_PATH_LOOP, UI_MENU_CAM_PATH_LOOP_DESC);
     opt_toggle("TOTK_FREECAM_PATH_EASE", UI_MENU_CAM_PATH_EASE, UI_MENU_CAM_PATH_EASE_DESC);
-    static int save_idx = 1;
-    char next_path[32];
-    snprintf(next_path, sizeof next_path, "path_%02d.path", save_idx);
-    if (opt_text_row("##cam_path_save", menu_text(UI_MENU_CAM_PATH_SAVE), next_path, nullptr,
-                     menu_text(UI_MENU_CAM_PATH_SAVE_DESC), true)) {
-        if (freecam_path_save(next_path) > 0 && save_idx < 99) save_idx++;
-    }
-    static char path_files[32][64];
+    enum { MAX_PATHS = 64 };
+    static char path_files[MAX_PATHS][64];
     static int path_count = -1, path_sel = 0;
-    if (path_count < 0) path_count = freecam_path_list(path_files, 32);
+    if (path_count < 0) path_count = freecam_path_list(path_files, MAX_PATHS);
+    char next_path[32];
+    next_free_name("path_%02d.path", path_files[0], sizeof path_files[0], path_count, next_path, sizeof next_path);
+    if (next_path[0] &&
+        opt_button("##cam_path_save", UI_MENU_CAM_PATH_SAVE, UI_MENU_CAM_PATH_SAVE_DESC, next_path) &&
+        freecam_path_save(next_path) > 0) {
+        path_count = freecam_path_list(path_files, MAX_PATHS);
+        for (int i = 0; i < path_count; i++)
+            if (!strcasecmp(path_files[i], next_path)) path_sel = i;   // the picker shows the file just saved
+    }
     if (path_count > 0) {
-        if (path_sel >= path_count) path_sel = 0;
-        if (opt_text_row("##cam_path_load", "Load saved path", path_files[path_sel],
-                         "Click to load; refreshes list", "Loads a saved .path file from freecam-paths/.", true)) {
+        const char *pn[MAX_PATHS];
+        for (int i = 0; i < path_count; i++) pn[i] = path_files[i];
+        if (opt_pick_text("##cam_path_load", menu_text(UI_MENU_FC_PATH_LOAD), pn, path_count, &path_sel,
+                          menu_text(UI_MENU_FC_PATH_LOAD_DESC)))
             freecam_path_load(path_files[path_sel]);
-            path_count = freecam_path_list(path_files, 32);
-            if (path_count > 0) path_sel = (path_sel + 1) % path_count;
-        }
     }
 
     // 6. Photo-Mode Bokeh Depth of Field
-    opt_group_text("Photo-Mode Depth of Field");
+    opt_group(UI_MENU_GRP_FC_DOF);
     opt_choice("TOTK_DOF_ENABLE", UI_MENU_DOF_ENABLE, scopes, 3, UI_MENU_DOF_ENABLE_DESC);
     static const UiTextId dof_modes[] = {UI_MENU_DOF_AUTO, UI_MENU_DOF_MANUAL};
     opt_choice("TOTK_DOF_FOCUS_MODE", UI_MENU_DOF_MODE, dof_modes, 2, UI_MENU_DOF_MODE_DESC);
@@ -1446,7 +1484,7 @@ static bool rows_updates(bool switched_on) {
 static void tab_general(float scale) {
     opt_begin("##general", scale);
 
-    opt_group_text("Running");
+    opt_group(UI_MENU_GRP_RUNNING);
     row_fps_limit();
     static const UiTextId frame_gen[] = {UI_MENU_FRAME_GEN_OFF, UI_MENU_FRAME_GEN_FSR3};
     opt_choice("TOTK_FRAME_GEN", UI_MENU_FRAME_GEN, frame_gen, 2, UI_MENU_FRAME_GEN_DESC);
@@ -1458,7 +1496,7 @@ static void tab_general(float scale) {
     opt_toggle("TOTK_COORDS", UI_MENU_COORDS, UI_MENU_COORDS_DESC);
     opt_toggle("TOTK_COORDS_FEED", UI_MENU_COORDS_FEED, UI_MENU_COORDS_FEED_DESC);
 
-    opt_group_text("Language");
+    opt_group(UI_MENU_GRP_LANGUAGE);
     row_game_lang();
     static const UiTextId langs[] = {UI_MENU_MENU_LANG_AUTO, UI_MENU_LANGNAME_EN, UI_MENU_LANGNAME_RU,
                                      UI_MENU_LANGNAME_PT_BR, UI_MENU_LANGNAME_ZH_HANS, UI_MENU_LANGNAME_DE,
@@ -1467,7 +1505,7 @@ static void tab_general(float scale) {
                                      UI_MENU_LANGNAME_VI};
     opt_choice("TOTK_MENU_LANG", UI_MENU_MENU_LANG, langs, sizeof langs / sizeof *langs, UI_MENU_MENU_LANG_DESC);
 
-    opt_group_text("Presence");
+    opt_group(UI_MENU_GRP_PRESENCE);
     opt_toggle("TOTK_DISCORD_RPC", UI_MENU_DISCORD_RPC, UI_MENU_DISCORD_RPC_DESC);
 
     opt_group(UI_MENU_GROUP_UPDATES);
@@ -1479,13 +1517,12 @@ static void tab_general(float scale) {
 
     // Moved here from the title line, which now belongs to the tab strip: a bug report needs the port version and the
     // game update first, and this is where someone looks when asked for them.
-    opt_group_text("Build");
+    opt_group(UI_MENU_GRP_BUILD);
     char game[16], version[96];
     snprintf(game, sizeof game, "%d.%d.%d", rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10);
     snprintf(version, sizeof version, menu_text(UI_MENU_VERSION), rt_port_version, game);
-    opt_text_row("##version", "Version", version, "Copy system info has the rest",
-                 "The port build and the game update in use. Advanced, Diagnostics, Copy system info puts these with "
-                 "the GPU driver, Vulkan and engine details for a bug report.", false);
+    opt_text_row("##version", menu_text(UI_MENU_VERSION_LABEL), version, menu_text(UI_MENU_VERSION_NOTE),
+                 menu_text(UI_MENU_VERSION_DESC), false);
 
     opt_end();
     if (install) {
@@ -1571,21 +1608,21 @@ static const char *key_taken(const char *setting, char *note, size_t size) {
     const char *cur = cfg_value(setting);
     int key = !*cur || !strcasecmp(cur, "none") ? KEY_NONE : input_key_id(cur);
     if (key == KEY_NONE) return nullptr;
-    static const struct { const char *setting, *label; } kHotkeys[] = {
-        {"TOTK_SCREENSHOT_KEY", "Screenshot"},
-        {"TOTK_FREECAM_KEY", "Free camera"},
-        {"TOTK_COLOR_BYPASS_KEY", "Bypass grade"},
-        {"TOTK_QUICKSAVE_KEY", "Quick save"},
-        {"TOTK_QUICKLOAD_KEY", "Quick load"},
-        {"TOTK_CURSOR_KEY", "Cursor"},
-        {"TOTK_WALK_KEY", "Walk"},
+    static const struct { const char *setting; UiTextId label; } kHotkeys[] = {
+        {"TOTK_SCREENSHOT_KEY", UI_MENU_SCREENSHOT_KEY},
+        {"TOTK_FREECAM_KEY", UI_MENU_FREECAM_KEY},
+        {"TOTK_COLOR_BYPASS_KEY", UI_MENU_CG_BYPASS_KEY},
+        {"TOTK_QUICKSAVE_KEY", UI_MENU_QUICKSAVE_KEY},
+        {"TOTK_QUICKLOAD_KEY", UI_MENU_QUICKLOAD_KEY},
+        {"TOTK_CURSOR_KEY", UI_MENU_CURSOR_KEY},
+        {"TOTK_WALK_KEY", UI_MENU_WALK_KEY},
     };
     for (const auto &hk : kHotkeys) {
         if (!strcmp(hk.setting, setting)) continue;
         const char *other = cfg_value(hk.setting);
         int ok = !*other || !strcasecmp(other, "none") ? KEY_NONE : input_key_id(other);
         if (ok == key) {
-            snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), hk.label);
+            snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), menu_text(hk.label));
             return note;
         }
     }
@@ -1624,16 +1661,16 @@ static uint32_t parse_pad_mask_quiet(const char *s) {
 static const char *pad_taken(const char *setting, char *note, size_t size) {
     uint32_t mask = parse_pad_mask_quiet(cfg_value(setting));
     if (!mask) return nullptr;
-    static const struct { const char *setting, *label; } kPadHotkeys[] = {
-        {"TOTK_SCREENSHOT_PAD", "Screenshot"},
-        {"TOTK_FREECAM_PAD", "Free camera"},
-        {"TOTK_COLOR_BYPASS_PAD", "Bypass grade"},
-        {"TOTK_HUD_TOGGLE_PAD", "Hide / show HUD"},
+    static const struct { const char *setting; UiTextId label; } kPadHotkeys[] = {
+        {"TOTK_SCREENSHOT_PAD", UI_MENU_SCREENSHOT_PAD},
+        {"TOTK_FREECAM_PAD", UI_MENU_FREECAM_PAD},
+        {"TOTK_COLOR_BYPASS_PAD", UI_MENU_CG_BYPASS_PAD},
+        {"TOTK_HUD_TOGGLE_PAD", UI_MENU_HUD_TOGGLE_PAD},
     };
     for (const auto &hk : kPadHotkeys) {
         if (!strcmp(hk.setting, setting)) continue;
         if (parse_pad_mask_quiet(cfg_value(hk.setting)) == mask) {
-            snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), hk.label);
+            snprintf(note, size, menu_text(UI_MENU_WALK_KEY_TAKEN), menu_text(hk.label));
             return note;
         }
     }
@@ -1989,14 +2026,14 @@ static void tab_keybinds(float scale) {
 
     opt_group(UI_MENU_GROUP_FIXED_SHORTCUTS);
     {
-        opt_text_row("##fixed_menu", "Settings menu", "F1 / Esc", "Minus + Plus",
-                     "Opens or closes this settings overlay. Keyboard keys are fixed; the gamepad chord follows your Minus and Plus bindings.", false);
-        opt_text_row("##fixed_overlay", "Performance overlay", "F10", "L3 + R3",
-                     "Cycles the performance overlay (Off, FPS, Full, Pipeline). F10 is fixed; the gamepad chord follows your L3 and R3 bindings.", false);
-        opt_text_row("##fixed_fullscreen", "Fullscreen", "F11", nullptr,
-                     "Toggles borderless fullscreen and saves to totk.ini. Fixed keyboard shortcut.", false);
-        opt_text_row("##fixed_flight", "Flight recorder", "F8", nullptr,
-                     "Dumps the flight recorder ring buffer when enabled on the Advanced tab. Fixed keyboard shortcut.", false);
+        opt_text_row("##fixed_menu", menu_text(UI_MENU_FIXED_MENU), "F1 / Esc", "Minus + Plus",
+                     menu_text(UI_MENU_FIXED_MENU_DESC), false);
+        opt_text_row("##fixed_overlay", menu_text(UI_MENU_PERF_OVERLAY), "F10", "L3 + R3",
+                     menu_text(UI_MENU_FIXED_OVERLAY_DESC), false);
+        opt_text_row("##fixed_fullscreen", menu_text(UI_MENU_FULLSCREEN), "F11", nullptr,
+                     menu_text(UI_MENU_FIXED_FULLSCREEN_DESC), false);
+        opt_text_row("##fixed_flight", menu_text(UI_MENU_FLIGHT), "F8", nullptr, menu_text(UI_MENU_FIXED_FLIGHT_DESC),
+                     false);
     }
 
     binds_rows(scale);
@@ -2409,7 +2446,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     // the whole width to keep thirteen tabs on two rows, and a version is something you look up, not something you read
     // every time the menu opens.
 
-    int step = g_modal || binds_modal()                                                                  ? 0
+    int step = g_modal || binds_modal() || opt_entry_active() || opt_list_open()                         ? 0
              : ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) ? 1
              : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false) ? -1
                                                                                                          : 0;
@@ -2539,7 +2576,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     // drawn here for every tab, so the button works wherever the player is.
     restart_confirm();
     if (ImGui::BeginPopupModal("##quit_confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Close the game? Progress since the last save is lost.");
+        ImGui::TextUnformatted(menu_text(UI_MENU_QUIT_CONFIRM));
         ImGui::Spacing();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.10f, 0.10f, 1));
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.88f, 0.62f, 0.56f, 1));
@@ -2552,7 +2589,8 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         if (ImGui::Button(cont, ImVec2(150 * scale, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    bool was_modal = g_modal || binds_modal() || opt_entry_active();   // Esc / B cancels a typed number first
+    // Esc / B cancels a typed entry or closes an open list first
+    bool was_modal = g_modal || binds_modal() || opt_entry_active() || opt_list_open();
     if (g_tab != TAB_ADVANCED && g_tab != TAB_CONTROLS && !ImGui::IsPopupOpen("##restart_confirm")) g_modal = false;
     if (!was_modal && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
         set_open(0);

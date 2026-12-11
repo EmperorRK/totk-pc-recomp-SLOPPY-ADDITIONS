@@ -1,6 +1,7 @@
 // UltraCam-style Free Camera for TotK 1.2.1 and 1.4.3 (Milestone 2).
 // Features (without unsafe 0x world freeze — Havok stays >= 1/240 s in frame_rate.c):
-//   - 6-DoF flight + Roll / Dutch angle (Q/E, D-pad L/R, or Camera tab slider) via Rodrigues rotation of +Y
+//   - 6-DoF flight + Roll / Dutch angle (D-pad left / right, keys 1 / 3 by default, or the Free camera tab slider)
+//     via Rodrigues rotation of +Y
 //   - Live vertical FOV zoom (cam+0x13c, Mouse Wheel, D-pad U/D, or Camera tab slider, saved & restored on exit)
 //   - Exponential smoothing / inertia, configurable move/turn speed multipliers, invert Y
 //   - Orbit mode around live Player actor (frame_step_player_pos) or anchor with distance/pan controls
@@ -37,7 +38,7 @@
 #define SPEED_MIN 0.25       // 8 m/s halved five times
 #define SPEED_MAX 512.0      // 8 m/s doubled six times
 #define TURN_DEG_S 110.0     // right stick turn rate at full deflection
-#define ROLL_DEG_S 65.0      // Q/E and D-pad L/R roll rate
+#define ROLL_DEG_S 65.0      // D-pad left / right roll rate
 #define FOV_DEG_S 38.0       // D-pad U/D FOV zoom rate
 #define FOV_MIN_DEG 15.0
 #define FOV_MAX_DEG 120.0
@@ -456,7 +457,7 @@ static struct {
     int orbit_active;
     double orbit_dist;
     double orbit_pan[3];
-    // Last-seen config values so UI slider edits take effect live without fighting Q/E or wheel
+    // Last-seen config values so UI slider edits take effect live without fighting the D-pad or the wheel
     double seen_cfg_roll, seen_cfg_fov;
     int seen_cfg_init;
     // Game camera baseline

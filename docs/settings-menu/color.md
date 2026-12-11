@@ -8,8 +8,11 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
+| **Status** | | | | |
 | Bypass grade (A/B) | [`color_bypass`](../../totk.ini.example#L342) | on/off | 0 | legacy: migrated to color_sdr_gamma |
+| **Presets** | | | | |
 | Color profile | [`color_preset`](../../totk.ini.example#L341) | choice | default | legacy: migrated to color_sdr_gamma |
+| **Tone curve** | | | | |
 | Tonemap curve | [`color_curve`](../../totk.ini.example#L348) | choice |  | game, filmic, agx |
 | Use game's built-in color grade | [`color_game_grade`](../../totk.ini.example#L349) | on/off |  | 1 = apply the game's built-in saturation grade, 0 = bypass |
 | Exposure (scene) | [`color_sdr_exposure`](../../totk.ini.example#L352) | slider |  | -2.0 to 2.0 EV (scene-linear) |
@@ -18,6 +21,7 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 | Exposure (scene) | [`color_hdr_exposure`](../../totk.ini.example#L379) | slider |  | HDR profile parity (-2.0 to 2.0 EV) |
 | Temperature (scene) | [`color_hdr_temp`](../../totk.ini.example#L380) | slider |  | -50 to 50 |
 | Tint (scene) | [`color_hdr_tint`](../../totk.ini.example#L381) | slider |  | -50 to 50 |
+| **Tone** | | | | |
 | Black point | [`color_sdr_black`](../../totk.ini.example#L355) | slider |  | -10 to 20 % |
 | White point | [`color_sdr_white`](../../totk.ini.example#L356) | slider |  | 80 to 110 % |
 | Contrast | [`color_sdr_contrast`](../../totk.ini.example#L357) | slider |  | 50 to 200 % |
@@ -30,6 +34,7 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 | Contrast | [`color_hdr_contrast`](../../totk.ini.example#L382) | slider |  | 50 to 200 % |
 | Contrast pivot | [`color_hdr_pivot`](../../totk.ini.example#L383) | slider |  | 0.30 to 0.70 |
 | Gamma | [`color_hdr_gamma`](../../totk.ini.example#L384) | slider |  | 0.50 to 2.00 |
+| **Color** | | | | |
 | Saturation | [`color_sdr_saturation`](../../totk.ini.example#L366) | slider |  | 0 to 200 % |
 | Vibrance | [`color_sdr_vibrance`](../../totk.ini.example#L367) | slider |  | -100 to 100 % |
 | Hue shift | [`color_sdr_hue`](../../totk.ini.example#L368) | slider |  | -30 to 30 deg |
@@ -46,12 +51,15 @@ This tab sits in the **Graphics** group of the left rail; **F1** opens the menu.
 | Green gain | [`color_hdr_gain_g`](../../totk.ini.example#L389) | slider |  | 0.80 to 1.20 |
 | Blue gain | [`color_hdr_gain_b`](../../totk.ini.example#L390) | slider |  | 0.80 to 1.20 |
 | Monochrome | [`color_hdr_mono`](../../totk.ini.example#L391) | on/off |  | 0 or 1 |
+| **3D LUT (.cube)** | | | | |
 | 3D LUT (.cube) | [`color_lut`](../../totk.ini.example#L373) | choice |  | filename inside color-luts/ (.cube 33^3 or 65^3) |
 | LUT strength | [`color_lut_strength`](../../totk.ini.example#L374) | slider |  | 0 to 100 % |
 | LUT interpolation | [`color_lut_interp`](../../totk.ini.example#L375) | choice |  | tetrahedral or trilinear |
+| **Clarity** | | | | |
 | Clarity | [`color_clarity`](../../totk.ini.example#L376) | slider |  | 0 to 100 % |
 | Clarity radius | [`color_clarity_radius`](../../totk.ini.example#L377) | slider |  | 1.0 to 8.0 px |
 | Clarity threshold | [`color_clarity_thresh`](../../totk.ini.example#L378) | slider |  | 0 to 20 % |
+| **Output and HDR** | | | | |
 | SDR output depth | [`color_output_depth`](../../totk.ini.example#L350) | choice |  | auto (10-bit SDR when available), 8bit, 10bit |
 | Output dither | [`color_dither`](../../totk.ini.example#L351) | choice |  | off, ordered, triangular |
 | HDR output | [`hdr`](../../totk.ini.example#L551) | on/off | 0 | HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with colour management; without it the picture stays SDR). |
