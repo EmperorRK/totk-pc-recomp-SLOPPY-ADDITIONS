@@ -33,6 +33,9 @@ void opt_focus_key(const char *key);
 // The next row is greyed out like one the environment fixes, with note under its label and in its description.
 void opt_disable_next(UiTextId note);
 void opt_disable_next_text(const char *note);   // note must outlive the frame
+// The next row's description pane shows text in place of its desc: a text longer than the pane's own buffer (the
+// release notes of the Updates rows). text must outlive the frame; the mouse wheel scrolls the pane.
+void opt_long_desc_next(const char *text);
 
 // Page text that is not a row: a group heading in the accent colour, a wrapped paragraph (warn: the warning colour).
 void opt_group(UiTextId title);

@@ -22,8 +22,8 @@ box says the same. A later release adds or changes bullets here.
 - **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
-  the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
-  seconds.
+  the game again, or does it at every start with *Automatic updates*; it downloads only the files that changed and
+  lists *What's new* in every release since yours.
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live.
 - **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
@@ -45,6 +45,66 @@ box says the same. A later release adds or changes bullets here.
   map, a 400 % grass range and a texture heap extra up to 4096 MiB (HD texture packs) fit at 4K, where the extra was
   cut to almost nothing before. The texture heap extra grows the memory pool by twice its size, which the game needs.
   Without ZGW the same holds. Tested at 3840x2160 and 1920x1080 on game 1.2.1.
+
+## 1.3.7.2 — 2026-12-11
+
+**In short:** RecompLauncher's Easy Setup no longer installs the small update download, and a game dump whose
+`main.npdm` a dumper or converter re-signed starts again instead of being refused.
+
+- **One Windows download only:** releases no longer attach the small `-update-windows.zip`; the 1.3.7.1 release lost
+  it too. RecompLauncher picks a download by the words in its name, and both said "windows". Installs of 1.3.7 and
+  earlier take the full download once, as their in-game update asks.
+- **A clear message instead of a missing path:** the update download carries no RecompLauncher files any more, and the
+  launcher's setup step in a folder without the setup's Python names the full download and stops with its own code.
+- **Re-signed dumps start:** nxdumptool's NPDM ACID option, NSZ/XCI converters and repackers rewrite `main.npdm` while
+  the game code stays the same. The game reads only its main-thread values, so it now accepts such a file and notes it
+  in `totk.log`. The code modules are still checked byte for byte.
+
+<details><summary>Technical detail</summary>
+
+`tools/make_release.py` `update_entries` leaves out `recomplauncher.json` and `recomplauncher.cmd` (an install the
+launcher manages never updates itself, and a setup folder the zip goes over keeps its own copies), and
+`RECOMPLAUNCHER_CMD` checks `python\python.exe` first: missing, it prints two lines naming
+`SLOPPY-ADDITIONS-<version>-windows.zip` and exits with 4 (`RECOMPLAUNCHER_MISSING_PYTHON`), a code the setup never
+uses. Before, cmd printed "The system cannot find the path specified." and exited with 3, the setup's "cancelled".
+Tests: `tests/installer_test.py` `UpdateZipTest`, `tests/recomplauncher_test.py`
+`test_the_setup_step_names_the_full_download_when_python_is_missing`.
+
+`runtime/boot.c` `check_npdm` reads `main.npdm` with the new `runtime/loader.c` `ldr_read_checked`, which reports
+whether the SHA-256 matches `tools/data/expected-<version>.json` instead of stopping the start, and logs one line on a
+mismatch. The META checks stay: the magic, and priority 44, core 0 and a 1 MiB stack as `runtime/kernel.c` builds the
+main thread. `main`, `rtld`, `sdk` and `subsdk*` still load through `ldr_read_verified`.
+
+</details>
+
+## 1.3.7.1 — 2026-12-11
+
+**In short:** one download per release, an in-game update that fetches only the files that changed, and a *What's
+new* list of every release you skipped.
+
+- **One download:** each release has one Windows zip, `SLOPPY-ADDITIONS-<version>-windows.zip`, for installing and
+  updating. The in-game update reads it in pieces and downloads only the files that differ from your install: 1.3.6.4
+  to 1.3.7 would have been 21.5 MB instead of the 47 MB small update download. A server that does not serve pieces gets
+  the whole zip downloaded and checked. Installs of 1.3.7 and earlier take the full download
+  once: their in-game update knew only the small update download, which releases no longer carry.
+- **What's new:** *F1 › General › Updates › What's new* lists the changes of every release since yours, newest first,
+  taken from the release pages without their shared feature list and technical detail. A opens the release page. The
+  first start after an in-game update says where to find it.
+
+<details><summary>Technical detail</summary>
+
+`installer/selfupdate.py` `prepare` reads the full download's zip directory and `release-files.json` with HTTP range
+requests (`RangeFile`), hashes the build kit's files of the listed size, and fetches only the members whose SHA-256
+differs, a run of neighbouring members per request; each is checked against its CRC and listed SHA-256, and files the
+release dropped leave the staged copy. Without range support it downloads the whole zip and checks its GitHub digest; a
+release with only the old small download is staged from that as before. `check` writes `build-cache/update/notes.txt`
+from the release list (`installer/updatecheck.py` `release_list`, `notes_since`, `release_changes`), and the first
+check after an in-game update writes the installed release's notes when the kit that staged it predates them.
+`runtime/update.c` `update_notes` reads the file for the new *What's new* row (`option_rows.cpp`
+`opt_long_desc_next` shows it whole in the description pane), and `update_boot` runs that check and a toast at the
+first start after an in-game update. `tools/release_notes.py` ends the notes with one "Install or update" section.
+
+</details>
 
 ## 1.3.7 — 2026-12-11
 

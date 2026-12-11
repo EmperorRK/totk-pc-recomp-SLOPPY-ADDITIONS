@@ -59,8 +59,15 @@ paths it ran with (paths only, never the keys file's contents), kept in
 `%LOCALAPPDATA%\TotK Recomp\setup.json` (`$XDG_STATE_HOME/totk-recomp/setup.json` elsewhere). Entries that no longer
 exist stay empty. A reinstall or a switch to another game version starts filled in.
 
-**Update download:** `tools/make_release.py --update-zip` (and `tools/make_custom_setup.py --update-zip`) writes a
-small zip beside the full setup: the files that change between releases (`runtime/` without `deps/`, the installer,
+**One download:** a release ships one Windows zip, the whole setup folder under one top folder, with
+`release-files.json` (`tools/release_manifest.py`) naming every build kit file's size and SHA-256. It installs, and it
+updates an install picked in its window. The in-game update fetches only the parts of it that differ (below).
+
+**Update download (releases up to 1.3.7; later releases do not attach it):** RecompLauncher picks a release's download by
+the words in its file name, and with this zip beside the full one it installed the update download (1.3.7.1), so a
+release carries the full zip alone. The zip carries no `recomplauncher.json` or `recomplauncher.cmd`, and the
+`recomplauncher.cmd` of a full release stops with exit code 4 and names the full download when `python\` is missing.
+`tools/make_release.py --update-zip` (and `tools/make_custom_setup.py --update-zip`) still writes it, a small zip: the files that change between releases (`runtime/` without `deps/`, the installer,
 `recomp/`, `tools/`, the translator, the shader list and the launcher) at the zip's root, plus `update-manifest.json`.
 Unpacking it into the setup folder of an earlier full setup (the folder with `TotK-Setup.exe`, `python/`, `llvm/` and
 `bin/`) and starting `TotK-Setup.exe` updates the install without downloading the toolchain again. The manifest names
@@ -81,13 +88,23 @@ quick update for the player, with the build kit as the earlier setup folder. The
 `installer/selfupdate.py` with the kit's Python (the one `build-cache/rebuild.txt` names) as a detached process and
 reads what it writes to `build-cache/update/status.json`; it never waits for it.
 
-- `check` asks the releases API as above and compares the tag with the kit's `VERSION`.
-- `prepare` also downloads the release's `-update-windows.zip`, refuses it unless its size and SHA-256 match what
-  GitHub lists for the asset, and stages it in `build-cache/update/setup`: the kit's files hard-linked (copied on a file
-  system without hard links), with the zip unpacked over them. A member replaces its file by unlinking it first, so the
-  kit's own copy is never written through the link, and a member name that would leave the folder fails the download.
-  When the kit lacks a file the zip's `update-manifest.json` expects, at its size, the release is offered as a full
-  download instead (the menu opens the release page).
+- `check` asks the releases API as above and compares the tag with the kit's `VERSION`. When a newer release
+  exists it also reads the release list (`releases?per_page=30`) and writes `build-cache/update/notes.txt`: the own
+  section of every published release after the installed one up to the latest, newest first, as plain text
+  (`updatecheck.release_changes` drops the shared feature list, the download advice and the `<details>` technical
+  blocks). The Updates group's *What's new* row shows it in the description pane, and A opens the release page. The
+  first start after an in-game update checks once more, *Automatic updates* or not: that check writes the installed
+  release's notes when the kit that staged it wrote none, and a toast points to the row.
+- `prepare` stages the newer release in `build-cache/update/setup`: the kit's files hard-linked (copied on a file
+  system without hard links), with every file of the release that differs written over them. It reads the full
+  download's directory and `release-files.json` with HTTP range requests (`selfupdate.RangeFile`), hashes the kit's
+  files of the same size, and fetches only the members whose SHA-256 differs, a run of neighbouring members in one
+  request; files the release no longer has leave the staged copy. Each member is checked against its CRC and its
+  listed SHA-256. A server that answers a range request with the whole file gets the whole zip downloaded and checked
+  against the SHA-256 GitHub lists for it first. A release with only the old `-update-windows.zip` is staged from that,
+  checked the same way, and offered as a full download when the kit lacks a file its `update-manifest.json` expects.
+  A member replaces its file by unlinking it first, so the kit's own copy is never written through the link, and a
+  member name that would leave the folder fails the download.
 - `apply`, which "Install now" and the automatic update start from the staged setup itself, waits until the game's
   process has exited and starts the staged setup's window in its rebuild mode on the install folder
   (`installer/gui.py --rebuild DIR --self-update`). From there it is an ordinary update by a setup folder: the check
