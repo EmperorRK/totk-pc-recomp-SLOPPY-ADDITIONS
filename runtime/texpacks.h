@@ -30,6 +30,8 @@ typedef enum { TEXPACKS_IDLE, TEXPACKS_PICKING, TEXPACKS_UNPACKING, TEXPACKS_DON
 void texpacks_import_start(const char *type_name);
 // The import's state; text (may be NULL) gets the folder made (DONE), why it failed (FAILED) or the archive's name
 // (UNPACKING); seconds (may be NULL) how long the unpacking has run.
+// The same import of the archive at path, without the dialog (the test hook TOTK_TEXPACK_IMPORT, runtime/ui/menu.cpp).
+void texpacks_import_file(const char *path);
 TexPacksState texpacks_import_state(char *text, size_t cap, uint64_t *seconds);
 
 #ifdef __cplusplus

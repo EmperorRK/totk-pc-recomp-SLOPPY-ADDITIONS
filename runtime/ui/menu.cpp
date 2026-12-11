@@ -2388,6 +2388,14 @@ static void tab_mods(float scale) {
 // downloaded archive into the mods folder, and the memory settings a pack leans on. Switches apply at the next start.
 static void tab_texpacks(float scale) {
     opt_begin("##texpacks", scale);
+    // Test hook: TOTK_TEXPACK_IMPORT=<archive> imports it once, the first time this page is drawn (TOTK_MENU_TEST), as
+    // if it had been chosen in the dialog. The environment only.
+    static bool test_import;
+    if (!test_import) {
+        test_import = true;
+        const char *t = getenv("TOTK_TEXPACK_IMPORT");
+        if (t && *t) texpacks_import_file(t);
+    }
     char line[1024], desc[1024], state[512];
     int n = texpacks_count();
     opt_group(UI_MENU_TP_HD_GROUP);

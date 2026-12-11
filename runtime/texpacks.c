@@ -187,6 +187,13 @@ static void picked(const char *path, void *ctx) {
     }
 }
 
+void texpacks_import_file(const char *path) {
+    plat_mutex_lock(&lock);
+    int busy = state == TEXPACKS_PICKING || state == TEXPACKS_UNPACKING;
+    plat_mutex_unlock(&lock);
+    if (!busy) picked(path, NULL);
+}
+
 void texpacks_import_start(const char *type_name) {
     plat_mutex_lock(&lock);
     int busy = state == TEXPACKS_PICKING || state == TEXPACKS_UNPACKING;
