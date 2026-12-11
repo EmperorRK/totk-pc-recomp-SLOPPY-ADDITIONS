@@ -365,6 +365,7 @@
 # color_sdr_tint = 0                 # -50 to 50
 # color_sdr_saturation = 100         # 0 to 200 %
 # color_sdr_vibrance = 0             # -100 to 100 %
+# color_sdr_chroma = 100             # 0 to 200 %: OkLab chroma, same hue and lightness, eased into the gamut
 # color_sdr_hue = 0                  # -30 to 30 deg
 # color_sdr_gain_r = 1.00            # 0.80 to 1.20
 # color_sdr_gain_g = 1.00            # 0.80 to 1.20
@@ -384,6 +385,7 @@
 # color_hdr_gamma = 1.00             # 0.50 to 2.00
 # color_hdr_saturation = 100         # 0 to 200 %
 # color_hdr_vibrance = 0             # -100 to 100 %
+# color_hdr_chroma = 100             # 0 to 200 %: OkLab chroma, same hue and lightness
 # color_hdr_hue = 0                  # -30 to 30 deg
 # color_hdr_gain_r = 1.00            # 0.80 to 1.20
 # color_hdr_gain_g = 1.00            # 0.80 to 1.20

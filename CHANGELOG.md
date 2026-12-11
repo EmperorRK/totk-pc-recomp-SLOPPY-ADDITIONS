@@ -36,6 +36,24 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+- **Chroma slider on the Color tab, for SDR and HDR:** makes every colour more or less intense by the same amount while
+  its hue and brightness stay put (OkLab). Saturation blends towards grey in RGB, which drifts blue towards purple and
+  changes how bright saturated colours look; Chroma doesn't. Colours raised past what the screen can show are eased
+  back to its edge at the same hue instead of being clipped. 100 % (the default) changes nothing.
+
+<details><summary>Technical detail</summary>
+
+`color_sdr_chroma` and `color_hdr_chroma` (0–200 %) run after Saturation and Vibrance: `runtime/shaders/scene_grade.comp`
+step 7 decodes to linear sRGB for it, `runtime/shaders/hdr_tonemap.frag` runs it in linear BT.709 before the display
+mapping. `oklab_chroma` scales OkLab a and b by the factor; above 100 % the new chroma is eased, past the larger of the
+old chroma and 80 % of the gamut edge's (bisection along the hue at that lightness), towards the edge along 1 - e^-x,
+so the clamp after it no longer moves the hue (SDR: channels 0..1; HDR: non-negative). The factor reaches the shaders
+in the grade UBO's free `lut_inv.w` and the support buffer's `cg[3].y` (`runtime/vk_color_grade.c`).
+
+</details>
+
 ## 1.3.7.2 — 2026-12-11
 
 **In short:** RecompLauncher's Easy Setup no longer installs the small update download, and a game dump whose
