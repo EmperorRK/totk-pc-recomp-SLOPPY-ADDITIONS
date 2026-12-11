@@ -36,6 +36,23 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+- **Faster start with mods:** the resource size table merged from your mods is kept and served again at the next start
+  when no mod file, the mod list, the game files or the game changed. With ZGW the game code starts about 3 s sooner
+  (4.8 s instead of 7.9 s from launch); the first start after a mod change still merges. `restbl_cache = 0` turns it
+  off.
+
+<details><summary>Technical detail</summary>
+
+`runtime/romfs.c` `restbl_overlay` reads `TOTK_RESTBL_CACHE` with a default of 1 instead of 1 only while
+`build-cache/mods-merged` is served. The key (`restbl_cache_key`) is unchanged: each input's path and identity (volume,
+file id, size, write and creation time), the mod order, the RomFS image and `totk.exe`. Measured on 1.3.7.1 with ZGW as
+a folder mod, 4 alternating starts per case: off 7852 ms to the game code (7628–8085), on 4778 ms (4652–4949) after
+the first start, which misses.
+
+</details>
+
 ## 1.3.7.2 — 2026-12-11
 
 **In short:** RecompLauncher's Easy Setup no longer installs the small update download, and a game dump whose
