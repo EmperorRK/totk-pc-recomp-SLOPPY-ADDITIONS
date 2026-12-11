@@ -19,7 +19,7 @@ camera, a profiler and quality-of-life fixes on top.
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
 **[Download the latest release][latest-release]** ·
-[What's in 1.3.7.1](#whats-in-1371) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
+[What's in 1.3.7.2](#whats-in-1372) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
 [Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
 [Report a problem](#reporting-a-problem)
@@ -27,7 +27,7 @@ camera, a profiler and quality-of-life fixes on top.
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
 
-## What's in 1.3.7.1
+## What's in 1.3.7.2
 
 <!-- Every feature the current release includes, as of 1.3.6. Keep in step with "Features in 1.3.6 and later" in
      CHANGELOG.md, which the release notes repeat. A later release adds or changes bullets here. -->
@@ -136,7 +136,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.7.1](#whats-in-1371); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.7.2](#whats-in-1372); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is broken right now and should not be enabled; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |

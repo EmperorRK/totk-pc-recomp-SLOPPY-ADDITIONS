@@ -36,7 +36,7 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
-## Unreleased
+## 1.3.7.2 — 2026-12-11
 
 **In short:** RecompLauncher's Easy Setup no longer installs the small update download, and a game dump whose
 `main.npdm` a dumper or converter re-signed starts again instead of being refused.
