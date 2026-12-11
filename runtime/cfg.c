@@ -347,6 +347,7 @@ static const char *const known[] = {
     "MENU_SPLIT",
     "MENU_TEST",
     "MENU_TEST_DIR",
+    "MENU_TEST_FOCUS",
     "MENU_TEST_SET",
     "MINIMAL_LAYOUT",
     "MIRROR_GAP",
