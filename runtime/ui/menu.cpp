@@ -434,6 +434,8 @@ extern "C" void menu_vk_release(void) {
 // TOTK_MENU_TEST=<frame>[:<frames per page>]: at that presented frame the menu opens on its first tab; each tab stays
 // <frames per page> frames (default 30) and its last frame's swapchain image goes to TOTK_MENU_TEST_DIR (default: the
 // working directory) as menu-test-<frame>-<page>.png; after the last tab the menu closes.
+// TOTK_MENU_TEST_FOCUS=<row id> (such as ##update_notes or TOTK_AUTO_UPDATE): on each tab that has that row, the cursor
+// goes to it, so the page scrolls to it and the description pane shows its text.
 // TOTK_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TOTK_ prefix
 // optional) at that presented frame; changes live settings with no input, menu open or not. totk.ini is written only by
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
@@ -1412,6 +1414,17 @@ static bool rows_updates(bool switched_on) {
         snprintf(note, sizeof note, "%s", st.error);
     opt_text_row("##update_status", menu_text(UI_MENU_UPDATE_STATUS), value, note[0] ? note : nullptr,
                  menu_text(UI_MENU_UPDATE_STATUS_DESC), false);
+    // What's new: the changes of every release since the installed one (update.c update_notes), shown whole in the
+    // description pane; A opens the release page, which has them with their links and technical detail.
+    char top[64];
+    if (const char *notes = update_notes(top, sizeof top)) {
+        static char text[72 * 1024];
+        snprintf(text, sizeof text, "%s\n\n%s", menu_text(UI_MENU_UPDATE_NOTES_DESC), notes);
+        opt_long_desc_next(text);
+        if (opt_text_row("##update_notes", menu_text(UI_MENU_UPDATE_NOTES), top, nullptr,
+                         menu_text(UI_MENU_UPDATE_NOTES_DESC), false) == 2 && st.url[0])
+            plat_open_url(st.url);
+    }
     if (st.running) opt_disable_next(UI_MENU_UPDATE_BUSY);
     if (opt_button("##update_check", UI_MENU_UPDATE_CHECK, UI_MENU_UPDATE_CHECK_DESC) && !st.running)
         update_run("check");
@@ -3363,6 +3376,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             g_test.opened = frame;
             g_test.page = 0;
             g_tab_request = 0;
+            if (const char *row = cfg_get("TOTK_MENU_TEST_FOCUS")) opt_focus_key(row);
             set_open(1);
             open = true;
         } else if (!g_perf_mode && !toast_live() && !coords_live() && !m1_durability_frames()) {
@@ -3441,6 +3455,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             set_open(0);   // the next frame lays out nothing
         } else {
             g_tab_request = g_test.page;
+            if (const char *row = cfg_get("TOTK_MENU_TEST_FOCUS")) opt_focus_key(row);
         }
     }
     return ImGui::GetDrawData()->TotalVtxCount > 0;

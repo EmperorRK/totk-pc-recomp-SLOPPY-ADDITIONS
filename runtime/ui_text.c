@@ -764,6 +764,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "needs an install made by the setup",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher keeps the game up to date: it installs every new release itself.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher updates the game",
+    [UI_MENU_UPDATE_NOTES] = "What's new",
+    [UI_MENU_UPDATE_NOTES_DESC] = "The changes of every release since the one you had, newest first. A or a click opens the latest release's page on GitHub; the mouse wheel scrolls this text.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Game updated: What's new under Updates (F1, General) lists the changes",
 
     [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
     [UI_MENU_GROUP_SCHED] = "Scheduling", [UI_MENU_GROUP_SHADERS] = "Shaders and pipelines",
@@ -1745,6 +1748,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "нужна установка через установщик",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher сам обновляет игру: он устанавливает каждый новый выпуск.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "игру обновляет RecompLauncher",
+    [UI_MENU_UPDATE_NOTES] = "Что нового",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Изменения всех выпусков после вашего, сначала самые новые. A или щелчок открывает страницу последнего выпуска на GitHub; колесо мыши прокручивает этот текст.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Игра обновлена: «Что нового» в группе «Обновления» (F1, Общие) перечисляет изменения",
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
@@ -2535,6 +2541,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "precisa de uma instalação feita pelo instalador",
     [UI_MENU_UPDATE_LAUNCHER] = "O RecompLauncher mantém o jogo atualizado: ele instala cada nova versão.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "o RecompLauncher atualiza o jogo",
+    [UI_MENU_UPDATE_NOTES] = "Novidades",
+    [UI_MENU_UPDATE_NOTES_DESC] = "As mudanças de todas as versões desde a que você tinha, da mais nova para a mais antiga. A ou um clique abre a página da versão mais recente no GitHub; a roda do mouse rola este texto.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Jogo atualizado: Novidades, em Atualizações (F1, Geral), lista as mudanças",
 };
 
 // Simplified Chinese: this row covers the software keyboard and the whole menu, so the menu and the overlay read Chinese
@@ -3368,6 +3377,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "需要由安装程序生成的安装",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher 会让游戏保持最新：每个新版本都由它安装。",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "由 RecompLauncher 更新游戏",
+    [UI_MENU_UPDATE_NOTES] = "更新内容",
+    [UI_MENU_UPDATE_NOTES_DESC] = "自您原来的版本以来每个版本的更改，最新的在前。按 A 或单击打开 GitHub 上最新版本的页面；鼠标滚轮可滚动此文本。",
+    [UI_MENU_UPDATE_DONE_TOAST] = "游戏已更新：F1“常规”中“更新”下的“更新内容”列出了更改",
 };
 
 // German
@@ -4368,6 +4380,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "braucht eine Installation durch das Setup",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher hält das Spiel aktuell: Er installiert jede neue Version selbst.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher aktualisiert das Spiel",
+    [UI_MENU_UPDATE_NOTES] = "Neuigkeiten",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Die Änderungen aller Versionen seit deiner bisherigen, die neueste zuerst. A oder ein Klick öffnet die Seite der neuesten Version auf GitHub; das Mausrad scrollt diesen Text.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Spiel aktualisiert: Neuigkeiten unter Updates (F1, Allgemein) zeigt die Änderungen",
 };
 
 // French
@@ -5391,6 +5406,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "nécessite une installation faite par l'installateur",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher tient le jeu à jour : il installe lui-même chaque nouvelle version.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher met le jeu à jour",
+    [UI_MENU_UPDATE_NOTES] = "Nouveautés",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Les changements de chaque version depuis celle que vous aviez, la plus récente d'abord. A ou un clic ouvre la page de la dernière version sur GitHub ; la molette fait défiler ce texte.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Jeu mis à jour : Nouveautés, dans Mises à jour (F1, Général), liste les changements",
 };
 
 // Spanish
@@ -6397,6 +6415,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "necesita una instalación hecha por el instalador",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher mantiene el juego actualizado: instala cada nueva versión.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher actualiza el juego",
+    [UI_MENU_UPDATE_NOTES] = "Novedades",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Los cambios de cada versión desde la que tenías, la más reciente primero. A o un clic abre la página de la última versión en GitHub; la rueda del ratón desplaza este texto.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Juego actualizado: Novedades, en Actualizaciones (F1, General), muestra los cambios",
 };
 
 // Italian
@@ -7405,6 +7426,9 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "serve un'installazione fatta dal programma di installazione",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher mantiene il gioco aggiornato: installa ogni nuova versione.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher aggiorna il gioco",
+    [UI_MENU_UPDATE_NOTES] = "Novità",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Le modifiche di ogni versione da quella che avevi, la più recente per prima. A o un clic apre la pagina dell'ultima versione su GitHub; la rotellina del mouse scorre questo testo.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Gioco aggiornato: Novità, in Aggiornamenti (F1, Generale), elenca le modifiche",
 };
 
 // Dutch
@@ -8397,6 +8421,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "vereist een installatie door de setup",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher houdt het spel bijgewerkt: het installeert elke nieuwe versie zelf.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher werkt het spel bij",
+    [UI_MENU_UPDATE_NOTES] = "Wat is er nieuw",
+    [UI_MENU_UPDATE_NOTES_DESC] = "De wijzigingen van elke versie sinds de versie die je had, de nieuwste eerst. A of een klik opent de pagina van de nieuwste versie op GitHub; het muiswiel scrolt deze tekst.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Spel bijgewerkt: Wat is er nieuw onder Updates (F1, Algemeen) toont de wijzigingen",
 };
 
 // Japanese
@@ -9240,6 +9267,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "セットアップで作成したインストールが必要です",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher がゲームを最新の状態に保ちます。新しいリリースはすべて RecompLauncher がインストールします。",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher が更新します",
+    [UI_MENU_UPDATE_NOTES] = "新機能",
+    [UI_MENU_UPDATE_NOTES_DESC] = "以前のバージョン以降のすべてのリリースの変更点（新しい順）。A またはクリックで GitHub の最新リリースのページを開きます。マウスホイールでこのテキストをスクロールできます。",
+    [UI_MENU_UPDATE_DONE_TOAST] = "ゲームを更新しました：F1「一般」の「アップデート」にある「新機能」で変更点を確認できます",
 };
 
 // Korean
@@ -10084,6 +10114,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "설치 프로그램으로 만든 설치가 필요함",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher가 게임을 최신 상태로 유지합니다. 새 릴리스는 모두 RecompLauncher가 설치합니다.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher가 게임을 업데이트함",
+    [UI_MENU_UPDATE_NOTES] = "새로운 기능",
+    [UI_MENU_UPDATE_NOTES_DESC] = "이전 버전 이후 모든 릴리스의 변경 사항이며 최신순입니다. A 또는 클릭하면 GitHub의 최신 릴리스 페이지가 열립니다. 마우스 휠로 이 텍스트를 스크롤합니다.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "게임이 업데이트됨: F1 일반의 업데이트에 있는 새로운 기능에서 변경 사항을 볼 수 있습니다",
 };
 
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
@@ -10806,6 +10839,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "cần bản cài do trình cài đặt tạo",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher giữ game luôn mới nhất: nó tự cài mọi bản phát hành mới.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher cập nhật game",
+    [UI_MENU_UPDATE_NOTES] = "Có gì mới",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Thay đổi của mọi bản phát hành kể từ bản bạn có, mới nhất trước. A hoặc nhấp chuột mở trang của bản mới nhất trên GitHub; con lăn chuột cuộn văn bản này.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Đã cập nhật game: Có gì mới trong mục Cập nhật (F1, Chung) liệt kê các thay đổi",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}

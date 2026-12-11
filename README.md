@@ -19,7 +19,7 @@ camera, a profiler and quality-of-life fixes on top.
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
 **[Download the latest release][latest-release]** ·
-[What's in 1.3.7](#whats-in-137) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
+[What's in 1.3.7.1](#whats-in-1371) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
 [Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
 [Report a problem](#reporting-a-problem)
@@ -27,7 +27,7 @@ camera, a profiler and quality-of-life fixes on top.
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
 
-## What's in 1.3.7
+## What's in 1.3.7.1
 
 <!-- Every feature the current release includes, as of 1.3.6. Keep in step with "Features in 1.3.6 and later" in
      CHANGELOG.md, which the release notes repeat. A later release adds or changes bullets here. -->
@@ -46,8 +46,8 @@ This is a fork, not the upstream project. It builds on
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
   [More](#controls-and-hotkeys)
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
-  the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
-  seconds. [More](#updating)
+  the game again, or does it at every start with *Automatic updates*; it downloads only the files that changed and
+  lists *What's new* in every release since yours. [More](#updating)
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live. [More](#zgw-mod-support)
 - **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
@@ -70,8 +70,7 @@ Vulkan 1.3 (`VK_EXT_external_memory_host` recommended: without it the game copie
 about 36 GiB free during setup (20 GiB after). The release is for Windows; the port also builds on Linux from source
 ([docs/building.md](docs/building.md)).
 
-1. Download **SLOPPY-ADDITIONS-<version>-windows.zip** (the full download, not the `-update-` one) from the
-   [latest release][latest-release] and unpack it.
+1. Download **SLOPPY-ADDITIONS-<version>-windows.zip** from the [latest release][latest-release] and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*. If an
    antivirus program reports a trojan, see [Antivirus warnings](#antivirus-warnings).
 3. Pick your game files (**1.2.1 or 1.4.3**: the same setup detects which), the language and an install folder, and
@@ -83,29 +82,22 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 
 ### Updating
 
-Two folders matter here: the **setup folder** is where you unpacked the download (it holds `TotK-Setup.exe`, `python`,
-`llvm` and `bin`); the **install folder** is the one you picked in the setup (it holds `totk.exe`). Saves, settings and
-mods stay in the install folder and are kept by both ways of updating. Back up `profile\save` in the install folder
-first anyway.
+Every release has one download, **SLOPPY-ADDITIONS-<version>-windows.zip**, for installing and updating. Saves,
+settings and mods stay in the install folder (the one with `totk.exe`) and are kept either way. Back up
+`profile\save` in the install folder first anyway.
 
-**Quick update (small download, recommended):**
+**From the game (recommended):** in the settings menu (`F1`), *General*, *Updates*, press *Check for updates*, then
+*Download update* and, when it is ready, *Install now*. The game fetches only the files of the new release that differ
+from your install's own copy of the setup tools (`build-kit`): usually a few tens of MB, not the whole download. The
+game closes, the setup window installs the update and starts the game again. Turn on *Automatic updates* to have every
+start check and download in the background; the start after a download installs it. *What's new* under *Updates*
+lists the changes of every release since yours, newest first, and the first start after an update points to it.
 
-1. Download **SLOPPY-ADDITIONS-<version>-update-windows.zip** from the [latest release][latest-release].
-2. Unpack it into your **setup folder**, replacing the files there. Not into the install folder.
-3. Start `TotK-Setup.exe` from the setup folder, check that the install folder is the one you play from, and press
-   *Start*. A release that only changes the port's code finishes in seconds.
+**With the download:** unpack **SLOPPY-ADDITIONS-<version>-windows.zip** into a new folder, start its
+`TotK-Setup.exe` and pick your existing install folder. Unpacking it over the folder of an earlier download works too.
 
-The setup first checks that the setup folder holds the tools this release was built with. If it doesn't (your setup is
-too old, or you deleted the setup folder), it says so before touching your install. Use the full update then.
-
-**From the game (quick update, done for you):** in the settings menu (`F1`), *General*, *Updates*, press *Check for
-updates*, then *Download update* and, when it is ready, *Install now*. The game closes, the setup window installs the
-update from your install's own copy of the setup tools (`build-kit`) and starts the game again. Turn on *Automatic
-updates* to have every start check and download in the background; the start after a download installs it. A release
-that needs the full download says so and opens its page.
-
-**Full update (always works):** download **SLOPPY-ADDITIONS-<version>-windows.zip**, unpack it into a new folder,
-start its `TotK-Setup.exe` and pick your existing install folder.
+Releases up to 1.3.7 also have a small `-update-windows.zip`, which their in-game update downloads; the next few
+releases still carry it so those installs can update from the game. You never need to download it yourself.
 
 The setup window asks GitHub once at start whether a newer release exists and, if so, links to its release page (no
 account and no data sent; offline it stays quiet). The setup is described in [docs/installer.md](docs/installer.md).
@@ -144,7 +136,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.7](#whats-in-137); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.7.1](#whats-in-1371); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is broken right now and should not be enabled; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -161,7 +153,7 @@ says whether it is on before you touch it.
 |---|---|---|---|
 | [Descend](#quality-of-life-and-the-ports-fixes): Ascend downward through roofs, floors and ground (built in) | Quality of life | both | on |
 | [Update from inside the game](#updating), automatic updates | General › Updates | both | manual |
-| [Small update download](#updating), seconds-long relink | the setup | both | — |
+| [Changed-files-only updates](#updating), *What's new* list, seconds-long relink | General › Updates | both | — |
 | [Mod archives (`.tkcl`) merged by the setup](docs/mods.md#tkmm-archives-tkcl) | `mods\` folder | both | on |
 | [Keybinds tab](#controls-and-hotkeys): remapping, screenshot key, colour bypass key, Capture button | Keybinds | both | — |
 | [Hide / show the HUD](#controls-and-hotkeys), hides with the free camera | Keybinds, Free camera | both | on (F12) |

@@ -54,17 +54,17 @@ def main(argv):
     line = highlights(text, version)
     if line:
         body += f'\n\n## Everything this release includes\n\n{line[1]}'
-    # The footer says which of the two downloads to take; README.md "Updating" has the same steps in full.
+    # The footer names the one download and the two ways to update; README.md "Updating" has the same steps in full.
+    # installer/updatecheck.py release_changes cuts the in-game notes at this heading, so a new name goes there too.
     print(f'# SLOPPY ADDITIONS {version}\n\n{body}\n\n'
-          f'## Which download?\n\n'
-          f'- **Already playing an earlier release:** take `SLOPPY-ADDITIONS-{version}-update-windows.zip`, unpack it '
-          f'into your **setup folder** (the one with `TotK-Setup.exe`, not the one with `totk.exe`), start '
-          f'`TotK-Setup.exe` from there and press *Start*. If the setup says the folder holds other tools, use the '
-          f'full download instead; your install has not been touched at that point.\n'
-          f'- **New install, or the quick update was refused:** take `SLOPPY-ADDITIONS-{version}-windows.zip`, unpack '
-          f'it into a new folder and run its `TotK-Setup.exe` ([README]({REPO}#installing)); pick your existing '
-          f'install folder to update it.\n\n'
-          f'Saves, settings and mods are kept either way ([updating]({REPO}#updating)). '
+          f'## Install or update\n\n'
+          f'Download `SLOPPY-ADDITIONS-{version}-windows.zip`. It installs and updates.\n\n'
+          f'- **From the game (already playing):** *F1 › General › Updates* downloads only the files that changed '
+          f'and installs them; *What\'s new* there lists the changes of every release you skipped.\n'
+          f'- **With the download:** unpack it into a new folder, run its `TotK-Setup.exe` '
+          f'([README]({REPO}#installing)) and pick your existing install folder to update it, or a new one.\n\n'
+          f'The `-update-windows.zip` beside it is only for the in-game update of 1.3.7 and earlier; you never need to '
+          f'download it yourself. Saves, settings and mods are kept ([updating]({REPO}#updating)). '
           f'All releases: [CHANGELOG.md]({REPO}/blob/main/CHANGELOG.md).')
     return 0
 
