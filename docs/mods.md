@@ -224,8 +224,8 @@ Rename mod folders before you set them up in the menu, not after.
 
 Texture packs made for the emulators replace the game's textures with larger ones, so the heap the world's textures
 stream into must grow. Such a pack grows it in its own `System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs`, sized for
-the emulators' 8 GB memory option. The port reads that file at start: the texture heap and the game's memory pool grow
-by the pack's amount, and the game gets the port's own heap table with that growth (the log says
+the emulators' 8 GB memory option. The port reads that file at start: the texture heap grows by the pack's amount and
+the game's memory pool by twice that, and the game gets the port's own heap table with that growth (the log says
 `resolution: mod <name> ships a HeapDef with TextureHeap ...`). Nothing needs to be set. For a pack without such a file
 that still loops the panic Blood Moon, set `tex_heap_extra_mb` under `[mods]` in `totk.ini` (0 to 4096 MiB).
 
