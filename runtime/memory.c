@@ -24,18 +24,19 @@
 #define STACK_OFF 0x10000000ull
 #define STACK_SIZE 0x10000000ull
 #define HEAP_OFF (STACK_OFF + STACK_SIZE + 0x10000000ull)
-#define HEAP_CAP (4 * GiB)    // without TOTK_TEX_HEAP_EXTRA_MB, which raises it by its own size (mem_init)
+#define HEAP_CAP (4 * GiB)    // without the texture heap extra, which raises it by tex_pool_bytes (mem_init)
 #define ALIAS_SIZE (64 * GiB)
 #define ALIAS_ALIGN (4 * GiB)
 #define ALIAS_PAGES (ALIAS_SIZE / PAGE)
 #define DEFAULT_POOL 0xCD500000ull       // retail application pool
-// The largest heap the game boots with while ZGW may pick its larger heap layout. It sizes its heap from the pool
-// (GetInfo 6/21): pool - memory in use - GAME_POOL_KEEP. On 1.2.1 at 3840x2160 with ZGW, a SetHeapSize of 0xBC000000
-// (3008 MiB) loads the world and runs, and 0xBC800000 or more dies while the material shader archive loads (lifted
-// main+0x110c094 reads address 0x30 through a null buffer). Past about 3000 MiB ZGW switches its HeapDef layout to
-// mode 1, which grows heaps for the resolution on top of the port's growth (plugin_init.c zgw_heap_tab); held at mode
-// 0, ZGW ran with heaps of 3016 to 4032 MiB. So the pool is capped (cap_pool) only on 1.2.1 when no ZGW build the port
-// holds is on. TOTK_APP_POOL is not capped, and 1.1.0 and 1.4.3, which have not been measured, keep the pool as it was.
+// The largest heap the game boots with while a plugin may pick a larger heap layout. The game sizes its heap from the
+// pool (GetInfo 6/21): pool - memory in use - GAME_POOL_KEEP. On 1.2.1 at 3840x2160 with ZGW, a SetHeapSize of
+// 0xBC000000 (3008 MiB) loads the world and runs, and 0xBC800000 or more dies while the material shader archive loads
+// (lifted main+0x110c094 reads address 0x30 through a null buffer): past about 3000 MiB ZGW switches its HeapDef layout
+// to mode 1, which grows heaps for the resolution on top of the port's growth (plugin_init.c zgw_heap_tab). Held at
+// mode 0, and without ZGW, heaps of 3016 to 5236 MiB ran (2026-12-11). So the pool is capped (cap_pool) only on 1.2.1
+// in a build with a plugin the port does not hold (plugins_heap_known). TOTK_APP_POOL is not capped, and 1.1.0 and
+// 1.4.3 keep the pool as it was.
 #define GAME_HEAP_CEILING 0xBC000000ull
 // What the game leaves outside its heap: pool - image - heap was 0x4355C000 at pools 0x105300000 and 0x108B00000.
 #define GAME_POOL_KEEP 0x4355C000ull
@@ -58,12 +59,20 @@ enum { ATTR_PERMISSION_LOCKED = 16 };
 
 static RtGuestLayout L;
 static uint64_t mods_lo, mods_hi;   // fixed module window
-// The stack and heap block: LOW_BASE, plus the texture heap extra (tex_heap_extra_mb or a mod's HeapDef,
-// res_tex_heap_extra_bytes) rounded up to a GiB, so only a player who grows the texture heap reserves more (mem_init).
+// The stack and heap block: LOW_BASE, plus the texture heap extra's room (tex_heap_extra_mb or a mod's HeapDef,
+// tex_pool_bytes) rounded up to a GiB, so only a player who grows the texture heap reserves more (mem_init).
 static uint64_t low_size = LOW_BASE;
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static uint64_t heap_size, alias_bytes;
 static int pool_explicit, pool_capped;   // TOTK_APP_POOL set; cap_pool has run
+
+// What the texture heap extra (resolution.c res_tex_heap_extra_bytes) adds to the pool and the heap region: twice the
+// extra. The HeapDef grows TextureHeap and its parent ゲームグラフィックス by it, and with the pool grown once the game
+// ran out of its heap's unnamed rest while it made its heaps (lifted main+0x1188650 writes through a null block):
+// on 1.2.1 at 3840x2160, shadow map 3072, grass range 400 %, an extra of 800 MB ran and 1024 MB died; at 1920x1080 1024
+// ran and 2048 died. With the pool grown by one and a half times the extra, both 1024 at 4K and 2048 at 1080p ran.
+// In a build with a plugin the port does not hold (plugins_heap_known) the extra counts once, as before.
+static uint64_t tex_pool_bytes(void) { return res_tex_heap_extra_bytes() * (plugins_heap_known() ? 2 : 1); }
 static uint8_t *alias_pages;        // 1 per mapped 4 KiB page of the alias region
 typedef struct { uint64_t dst, src, size; } StackMap;
 static StackMap stack_maps[MAX_STACK_MAPS];
@@ -360,7 +369,7 @@ void mem_init(void) {
 
     // Stack and heap block, then the alias region above it, both searched below the module window.
     uint64_t low = 0, alias = 0;
-    low_size = LOW_BASE + align_up(res_tex_heap_extra_bytes(), GiB);
+    low_size = LOW_BASE + align_up(tex_pool_bytes(), GiB);
     for (uint64_t at = LOW_SEARCH_FROM; at + low_size <= mods_lo && !low; at += GiB)
         if (reserve_at(at, low_size, 1)) low = at;
     if (!low) {
@@ -384,12 +393,12 @@ void mem_init(void) {
     L = (RtGuestLayout){
         .aslr = {low, RT_ADDRESS_LIMIT - low},
         .stack = {low + STACK_OFF, STACK_SIZE},
-        .heap = {low + HEAP_OFF, HEAP_CAP + res_tex_heap_extra_bytes() + res_grass_heap_extra_bytes()},
+        .heap = {low + HEAP_OFF, HEAP_CAP + tex_pool_bytes() + res_grass_heap_extra_bytes()},
         .alias = {alias, ALIAS_SIZE},
         .kernel = {RT_KERNEL_BASE, RT_KERNEL_SIZE},
         .hostfn = {RT_HOSTFN_BASE, RT_HOSTFN_SIZE},
         .pool = pool ? strtoull(pool, NULL, 0)
-                     : DEFAULT_POOL + res_heap_extra_bytes() + res_tex_heap_extra_bytes() + res_grass_heap_extra_bytes(),
+                     : DEFAULT_POOL + res_heap_extra_bytes() + tex_pool_bytes() + res_grass_heap_extra_bytes(),
     };
     if (!L.pool) rt_fatal("memory: TOTK_APP_POOL is 0");
     pool_explicit = pool != NULL;
@@ -427,9 +436,9 @@ static void cap_pool(void) {
     if (pool_capped || !ldr_count()) return;
     pool_capped = 1;
     if (pool_explicit || rt_game_version != 121) return;
-    if (plugins_heap_mode_held()) {
-        rt_log("memory: application pool %#llx not capped: ZGW's heap layout stays at mode 0 (plugin_init.c "
-               "zgw_heap_tab)", (unsigned long long)L.pool);
+    if (plugins_heap_known()) {
+        rt_log("memory: application pool %#llx not capped: no plugin in this build can switch the game's heap layout "
+               "(plugin_init.c zgw_heap_tab)", (unsigned long long)L.pool);
         return;
     }
     uint64_t most = image_bytes() + GAME_HEAP_CEILING + GAME_POOL_KEEP;
