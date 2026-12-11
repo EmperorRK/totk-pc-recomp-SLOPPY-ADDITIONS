@@ -17,12 +17,13 @@ camera, a profiler and quality-of-life fixes on top.
 [![Latest release](https://img.shields.io/github/v/release/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=latest%20release)][latest-release]
 [![Release date](https://img.shields.io/github/release-date/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=released)][latest-release]
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/SwQAXwrNHd)
 
 **[Download the latest release][latest-release]** ·
 [What's in 1.3.7.2](#whats-in-1372) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
 [Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
-[Report a problem](#reporting-a-problem)
+[Report a problem](#reporting-a-problem) · [Discord](https://discord.gg/SwQAXwrNHd)
 
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
@@ -395,6 +396,9 @@ on the issue tracker — suggestions are welcome. Check the [Roadmap](ROADMAP.md
 or in progress, and search [existing feature requests](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue+label%3Aenhancement)
 so you can add to or upvote an existing thread.
 
+You can also post ideas in the `#feature-suggestions` forum on the [Discord server](https://discord.gg/SwQAXwrNHd), where every release and
+commit is announced too.
+
 ## Reporting a problem
 
 Open an [issue](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues) with:
@@ -406,6 +410,7 @@ Open an [issue](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/iss
 
 Most visual bugs come from one of the fork's options, so turn them off one at a time first. A problem that also happens
 on the [upstream port](https://github.com/valentderah/totk-pc-recomp) with every fork option off belongs there.
+For setup questions, ask in `#recomp-help` on the [Discord server](https://discord.gg/SwQAXwrNHd).
 Testers: [docs/tester-guide.md](docs/tester-guide.md). Contributors: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What is where
