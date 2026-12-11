@@ -158,7 +158,7 @@ static struct {
     uint64_t cas_addr;
     double cas_inv[16];
     int cas_ok;
-    uint32_t cas_layer;
+    uint32_t cas_layer, cas_logged;
     uint32_t cas_draws[4], cas_tris[4], cas_refused, cas_full;
     float cas_extent[4];
 
@@ -646,6 +646,19 @@ static int cascade_inverse(VkExec *ex, const double **inv) {
     for (int i = 0; i < 16; i++)
         if (fabs(pv[i] - vp[i]) > 1e-3 * scale + 1e-3 * fabs(vp[i])) return 0;
     if (!inv4(vp, H.cas_inv)) return 0;
+    // Diagnostic: once per layer every 600 frames, what the block holds - its view-projection rows, and whether its view
+    // is the main camera's (then it is not the cascade's light camera, and the inverse would misplace the triangles).
+    if (H.cas_layer < 4 && (H.frame_idx % 600u) == 20u && !(H.cas_logged & (1u << H.cas_layer))) {
+        H.cas_logged |= 1u << H.cas_layer;
+        const VkSceneCam *mc = vk_scene_camera();
+        double dv = 0.0;
+        for (int i = 0; mc && i < 12; i++) dv = fmax(dv, fabs((double)mc->view[i] - (double)u[i]));
+        rt_log("vk_hwrt: cascade %u block %#llx: max |view - main camera view| %.4g; vp r0 %.4g %.4g %.4g %.4g r1 %.4g %.4g "
+               "%.4g %.4g r2 %.4g %.4g %.4g %.4g r3 %.4g %.4g %.4g %.4g", H.cas_layer, (unsigned long long)b->addr, dv,
+               vp[0], vp[1], vp[2], vp[3], vp[4], vp[5], vp[6], vp[7], vp[8], vp[9], vp[10], vp[11], vp[12], vp[13],
+               vp[14], vp[15]);
+    }
+    if ((H.frame_idx % 600u) == 21u) H.cas_logged = 0;
     // Half-width of an orthographic cascade, logged so the layers can be told apart: 1 / |row 0 of the view-projection|.
     double rx = sqrt(vp[0] * vp[0] + vp[1] * vp[1] + vp[2] * vp[2]);
     if (H.cas_layer < 4 && rx > 0.0) H.cas_extent[H.cas_layer] = (float)(1.0 / rx);
