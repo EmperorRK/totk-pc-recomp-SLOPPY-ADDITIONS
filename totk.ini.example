@@ -602,13 +602,16 @@
 # sounds, and so does Link putting the item away. Each mute_* takes effect at the next start: the port then serves the
 # game's sound-link table with the muted calls silenced (runtime/sound_mutes.c), so only the named cue goes.
 # mute_pickup_chime = 0
-# Mute the cue when you press A to talk to someone (1 = muted). The click when you choose a reply stays.
+# Mute the cue when you press A to talk to someone (1 = muted). The dialogue clicks have mute_dialogue_cue.
 # mute_talk_cue = 0
 # Mute the cue of every other A-button action (1 = muted): open, examine, take, sit, pray and the rest. A door's own
 # sound stays.
 # mute_action_cue = 0
-# Mute the refusal sound when an item cannot be picked up because its pouch is full (1 = muted).
+# Mute the refusal sound when an item cannot be picked up because its pouch is full (1 = muted), the weapon, bow
+# and shield pouches included.
 # mute_pouch_full_cue = 0
+# Mute the dialogue clicks (1 = muted): A to go on to the next line of a conversation, and choosing a reply.
+# mute_dialogue_cue = 0
 # Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). The
 # game is told the same channel count and mixes for it. Takes effect at the next start.
 # audio_channels = stereo

@@ -1001,6 +1001,7 @@ static const CfgMeta metas[] = {
     {"MUTE_TALK_CUE", "0", "0|1", RESTART},
     {"MUTE_ACTION_CUE", "0", "0|1", RESTART},
     {"MUTE_POUCH_FULL_CUE", "0", "0|1", RESTART},
+    {"MUTE_DIALOGUE_CUE", "0", "0|1", RESTART},
     {"AUDIO_CHANNELS", "stereo", "auto|stereo|5.1", RESTART},
     {"AUDIO_DEVICE", "", NULL, LIVE},   // audio_mixer.c output_worker: a device name, empty for the system default
     {"MOTION", "1", "0|1", LIVE},

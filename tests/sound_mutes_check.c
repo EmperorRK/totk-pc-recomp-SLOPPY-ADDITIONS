@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
     memcpy(orig, d, (size_t)n);
     // Off: nothing may change. All on: exactly one 4-byte field per found call changes, and a second pass over the
     // patched table finds the same calls.
-    unsigned char off[SOUND_MUTE_COUNT] = {0}, all[SOUND_MUTE_COUNT] = {1, 1, 1, 1};
+    unsigned char off[SOUND_MUTE_COUNT] = {0}, all[SOUND_MUTE_COUNT] = {1, 1, 1, 1, 1};
     int counts[SOUND_MUTE_COUNT], again[SOUND_MUTE_COUNT];
     int ok = sound_mutes_patch(d, (size_t)n, off, counts) && !memcmp(orig, d, (size_t)n);
     sound_mutes_patch(d, (size_t)n, all, counts);
@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
     }
     sound_mutes_patch(d, (size_t)n, off, again);
     if (changed != total || memcmp(counts, again, sizeof counts)) ok = 0;
-    printf("pickup %d, talk %d, action %d, pouch-full %d; %ld fields change with all on\n", counts[0], counts[1],
-           counts[2], counts[3], changed);
+    printf("pickup %d, talk %d, action %d, pouch-full %d, dialogue %d; %ld fields change with all on\n", counts[0],
+           counts[1], counts[2], counts[3], counts[4], changed);
     return ok ? 0 : 1;
 }

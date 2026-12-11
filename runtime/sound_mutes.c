@@ -1,6 +1,6 @@
-// Four sound mutes (Sound tab): the item pickup chime, the cue when Link starts talking to someone, the cue of the
-// other A-button actions (open a door, examine, sit, take, ...), and the cue when an item cannot be picked up because
-// the pouch is full. Each one is its own switch, off by default; a change takes effect at the next start.
+// Five sound mutes (Sound tab): the item pickup chime, the cue when Link starts talking to someone, the cue of the
+// other A-button actions (open a door, examine, sit, take, ...), the cue when an item cannot be picked up because the
+// pouch is full, and the dialogue clicks (the next line, choosing a reply). Each one is its own switch, off by default; a change takes effect at the next start.
 //
 // The game decides these cues in its sound-link table (SLink2/slink2.Product.*.bslnk.zs, an XLNK file), not in code:
 //   - UI_GlobalSound: PickUp_Default, PickUp_KeySmall and PickUp_Weapon play SYS_ItemGet_Common (the pickup chime;
@@ -8,8 +8,11 @@
 //   - UI_DoCommand_00: anim_Decide_play is a switch on the A-button command (the DoCommand_00 message number); its
 //     case 2 (Talk) plays Sys_Do_Start, and the other cases (Open, Examine, Take, Sit, ...) play Sys_Do_Start or
 //     SYS_ItemGet_Common. The Autobuild cases play their own sounds and are left alone;
-//   - UI_Pouch_00: the action window's text-in plays Sys_Do_Invalid, the refusal when the pouch is full.
-// The NPC reply click (Sys_Talk_Next), a door's own sound and Link putting an item away are other entries and stay.
+//   - UI_Pouch_00: the action window's text-in plays Sys_Do_Invalid, the refusal when the pouch is full; UI_SimpleInfo_00
+//     plays it with the small message for a full weapon, bow or shield pouch;
+//   - UI_MessageDialog_00 (the dialogue mute): A to go on plays Sys_Talk_Next, and choosing a reply is a switch on an
+//     enum whose Normal and Cancel cases play Sys_Do_Start and Sys_Talk_End.
+// A door's own sound and Link putting an item away are other entries and stay.
 //
 // The game unpacks that table with zstd's streaming decoder, which the port does not intercept, so the mutes are
 // written into the file: at start romfs.c (slink_overlay) passes the game's file to sound_mutes_build, which unpacks
@@ -188,6 +191,25 @@ static uint32_t never_condition(const Buf *b, const Layout *L) {
     return NONE32;
 }
 
+// A local enum "equals" condition with the value `name` (an NPC activity no UI switch takes): an enum case pointed at
+// it never plays. Local enum values are compared by their CRC32 at +8, which differs from every UI value.
+static uint32_t never_enum_condition(const Buf *b, const Layout *L, const char *name) {
+    static Call calls[4096];
+    for (uint32_t u = 0; u < L->nusers; u++) {
+        uint64_t at = rd64(b, L->user_offsets + u * 8ull);
+        if (!in(b, at, 0x38)) continue;
+        int n = user_calls(b, L, at, calls, 4096);
+        for (int i = 0; i < n; i++) {
+            uint64_t c = L->conds + calls[i].cond;
+            if (calls[i].cond == NONE32 || !in(b, c, 0x18)) continue;
+            if ((rd32(b, c) & 0xFF) || b->d[c + 4] || b->d[c + 5] || b->d[c + 7]) continue;
+            const char *s = name_at(b, L->names, rd64(b, c + 0x10));
+            if (s && !strcmp(s, name) && rd32(b, c + 8) == crc32_str(name)) return calls[i].cond;
+        }
+    }
+    return NONE32;
+}
+
 static uint32_t zero_direct(const Buf *b, const Layout *L) {
     for (uint32_t i = 0; i < L->ndirect; i++)
         if (rd32(b, L->directs + i * 4ull) == 0) return i;
@@ -212,6 +234,22 @@ static int set_is_own(const Buf *b, const Layout *L, uint32_t set) {
 static void add_site(uint8_t *data, uint64_t field_at, uint32_t muted, int mute, const unsigned char *on, int *counts) {
     counts[mute]++;
     if (on[mute]) memcpy(data + field_at, &muted, 4);
+}
+
+// The calls of `user` (key `key`, or any key with no condition when key is NULL) that play `asset`: their Volume set
+// to the direct value 0.0 when the mute is on. Only a parameter set of their own is changed.
+static void silence(const Buf *b, const Layout *L, uint8_t *data, int64_t user, const char *key, const char *asset,
+                    uint32_t zero, int mute, const unsigned char *on, int *counts) {
+    static Call calls[4096];
+    if (user < 0 || zero == NONE32) return;
+    int n = user_calls(b, L, (uint64_t)user, calls, 4096);
+    for (int i = 0; i < n; i++) {
+        const char *a = call_asset(b, L, &calls[i]);
+        if (!a || strcmp(a, asset)) continue;
+        if (key ? !calls[i].key || strcmp(calls[i].key, key) : calls[i].cond != NONE32) continue;
+        uint64_t w = param_word(b, L, calls[i].set, L->volume_bit);
+        if (w && set_is_own(b, L, calls[i].set)) add_site(data, w, zero, mute, on, counts);
+    }
 }
 
 int sound_mutes_patch(uint8_t *data, size_t size, const unsigned char on[SOUND_MUTE_COUNT],
@@ -245,13 +283,25 @@ int sound_mutes_patch(uint8_t *data, size_t size, const unsigned char on[SOUND_M
             add_site(data, calls[i].at + 0x28, never, mute, on, counts);
         }
     }
-    if (pouch >= 0 && zero != NONE32) {
-        int n = user_calls(&b, &L, (uint64_t)pouch, calls, 4096);
+    if (pouch >= 0) silence(&b, &L, data, pouch, NULL, "Sys_Do_Invalid", zero, SOUND_MUTE_POUCH_FULL, on, counts);
+    // The small "cannot carry more" message (a full weapon, bow or shield pouch).
+    silence(&b, &L, data, user_at(&b, &L, "UI_SimpleInfo_00"), "open", "Sys_Do_Invalid", zero, SOUND_MUTE_POUCH_FULL,
+            on, counts);
+    // The dialogue box: A to go on to the next text, and choosing a reply (an ordinary one or the cancel one).
+    int64_t dialog = user_at(&b, &L, "UI_MessageDialog_00");
+    silence(&b, &L, data, dialog, "anim_Pa_ABtn_00-DecideOut_play", "Sys_Talk_Next", zero, SOUND_MUTE_DIALOGUE, on,
+            counts);
+    // Choosing a reply is a switch on an enum (Normal, Cancel) whose cases have no Volume: they take a never-matching
+    // enum condition instead.
+    uint32_t never_enum = dialog >= 0 ? never_enum_condition(&b, &L, "Act_Karate") : NONE32;
+    if (never_enum != NONE32) {
+        int n = user_calls(&b, &L, (uint64_t)dialog, calls, 4096);
         for (int i = 0; i < n; i++) {
-            const char *a = call_asset(&b, &L, &calls[i]);
-            if (!a || strcmp(a, "Sys_Do_Invalid") || calls[i].cond != NONE32) continue;
-            uint64_t w = param_word(&b, &L, calls[i].set, L.volume_bit);
-            if (w && set_is_own(&b, &L, calls[i].set)) add_site(data, w, zero, SOUND_MUTE_POUCH_FULL, on, counts);
+            const char *k = calls[i].key, *a = call_asset(&b, &L, &calls[i]);
+            if (!k || !a || calls[i].cond == NONE32) continue;
+            if ((!strcmp(k, "button_decide_Normal") && !strcmp(a, "Sys_Do_Start")) ||
+                (!strcmp(k, "button_decide_Cancel") && !strcmp(a, "Sys_Talk_End")))
+                add_site(data, calls[i].at + 0x28, never_enum, SOUND_MUTE_DIALOGUE, on, counts);
         }
     }
     int found = 0;
@@ -267,6 +317,7 @@ static const char *const setting[SOUND_MUTE_COUNT] = {
     [SOUND_MUTE_TALK] = "TOTK_MUTE_TALK_CUE",
     [SOUND_MUTE_ACTION] = "TOTK_MUTE_ACTION_CUE",
     [SOUND_MUTE_POUCH_FULL] = "TOTK_MUTE_POUCH_FULL_CUE",
+    [SOUND_MUTE_DIALOGUE] = "TOTK_MUTE_DIALOGUE_CUE",
 };
 
 int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
@@ -316,9 +367,9 @@ int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_
     *out_n = zn;
     z = NULL;
     ok = 1;
-    rt_log("sound mutes: pickup chime %s (%d calls), talk cue %s (%d), action cue %s (%d), pouch-full cue %s (%d)",
-           on[0] ? "muted" : "on", counts[0], on[1] ? "muted" : "on", counts[1], on[2] ? "muted" : "on", counts[2],
-           on[3] ? "muted" : "on", counts[3]);
+    rt_log("sound mutes: pickup chime %s (%d calls), talk cue %s (%d), action cue %s (%d), pouch-full cue %s (%d), "
+           "dialogue cues %s (%d)", on[0] ? "muted" : "on", counts[0], on[1] ? "muted" : "on", counts[1],
+           on[2] ? "muted" : "on", counts[2], on[3] ? "muted" : "on", counts[3], on[4] ? "muted" : "on", counts[4]);
 done:
     free(z);
     free(raw);
