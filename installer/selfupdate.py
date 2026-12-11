@@ -627,7 +627,8 @@ def prepare(root, dest, opener=urllib.request.urlopen):
     if status.fields['state'] != 'available':
         return status
     latest = status.fields['latest']
-    if staged_version(dest) == latest or updatecheck.version_tuple(staged_version(dest)) ==             updatecheck.version_tuple(latest):
+    if staged_version(dest) == latest or updatecheck.version_tuple(staged_version(dest)) == \
+            updatecheck.version_tuple(latest):
         status.set(state='ready')
         return status
     if full is None and small is None:   # nothing this update can use: the release page has the setup

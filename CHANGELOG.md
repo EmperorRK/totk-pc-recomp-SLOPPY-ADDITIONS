@@ -22,8 +22,8 @@ box says the same. A later release adds or changes bullets here.
 - **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
-  the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
-  seconds.
+  the game again, or does it at every start with *Automatic updates*; it downloads only the files that changed and
+  lists *What's new* in every release since yours.
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live.
 - **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
@@ -36,7 +36,7 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
-## Unreleased
+## 1.3.7.1 — 2026-12-11
 
 **In short:** one download per release, an in-game update that fetches only the files that changed, and a *What's
 new* list of every release you skipped.
