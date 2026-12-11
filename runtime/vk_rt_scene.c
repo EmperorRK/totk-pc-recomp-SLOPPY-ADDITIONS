@@ -19,7 +19,11 @@ typedef struct {
     uint32_t mat_id;     // the draw's RtDrawMeta record
     uint32_t stride;     // bytes per XFB vertex record (16 without UV0, 32 with)
     uint32_t uv_off;     // byte offset of the UV0 vec4 in that record (0xffffffff: none)
-    uint32_t pad0, pad1;
+    uint32_t byte_off;   // where the slice's first record starts in the XFB buffer
+    uint32_t pad1;
+    // RT_DRAW_OWN_XFORM: rows of the 4x4 that takes this draw's clip position to camera-relative world space
+    // (p = (M * clip).xyz / (M * clip).w). Written at upload from the double-precision inverse kept in RS.xform.
+    float m[16];
 } RtDrawSlice;
 
 typedef struct {
@@ -42,6 +46,10 @@ static struct {
     uint32_t baked_total;
     uint32_t n_slices;
     RtDrawSlice slices[RT_MAX_DRAW_SLICES];
+    // The clip-to-world inverse of each RT_DRAW_OWN_XFORM slice, in double: the camera position is folded in only at
+    // upload, when the camera the compactor's other slices use is known, so world coordinates of several kilometres
+    // never pass through a float before the subtraction.
+    double xform[RT_MAX_DRAW_SLICES][16];
 
     PFN_vkCmdPushDescriptorSetKHR push;
     VkDescriptorSetLayout dsl_bake;
@@ -303,26 +311,45 @@ void vk_rt_scene_frame_begin(void) {
     RS.n_slices = 0;
 }
 
-void vk_rt_scene_record_draw(uint32_t tri_start, uint32_t tri_end, uint32_t flags, uint32_t mat_id, uint32_t stride,
-                             uint32_t uv_off) {
-    if (tri_end <= tri_start) return;
-    if (RS.n_slices >= RT_MAX_DRAW_SLICES) return;
-    // Merge adjacent slices with identical layout, flags & mat_id to keep binary search tiny
+int vk_rt_scene_record_draw(uint32_t tri_start, uint32_t tri_end, uint32_t byte_off, uint32_t flags, uint32_t mat_id,
+                            uint32_t stride, uint32_t uv_off, const double *clip_to_world) {
+    if (tri_end <= tri_start) return 0;
+    if (RS.n_slices >= RT_MAX_DRAW_SLICES) return 0;
+    if (clip_to_world) flags |= RT_DRAW_OWN_XFORM;
+    else flags &= ~RT_DRAW_OWN_XFORM;
+    // Merge adjacent slices with identical layout, flags, mat_id and transform to keep the binary search tiny
     if (RS.n_slices > 0) {
         RtDrawSlice *prev = &RS.slices[RS.n_slices - 1];
-        if (prev->tri_end == tri_start && prev->flags == flags && prev->mat_id == mat_id && prev->stride == stride &&
-            prev->uv_off == uv_off) {
+        if (prev->tri_end == tri_start &&
+            prev->byte_off + (prev->tri_end - prev->tri_start) * 3u * prev->stride == byte_off &&
+            prev->flags == flags && prev->mat_id == mat_id && prev->stride == stride &&
+            prev->uv_off == uv_off &&
+            (!clip_to_world || !memcmp(RS.xform[RS.n_slices - 1], clip_to_world, sizeof RS.xform[0]))) {
             prev->tri_end = tri_end;
-            return;
+            return 1;
         }
     }
-    RS.slices[RS.n_slices++] = (RtDrawSlice){tri_start, tri_end, flags, mat_id, stride, uv_off, 0, 0};
+    RS.slices[RS.n_slices] = (RtDrawSlice){tri_start, tri_end, flags, mat_id, stride, uv_off, byte_off, 0, {0}};
+    if (clip_to_world) memcpy(RS.xform[RS.n_slices], clip_to_world, sizeof RS.xform[0]);
+    RS.n_slices++;
+    return 1;
 }
 
-void vk_rt_scene_upload_slices(VkCtx *c, VkBuffer *buf_out, VkDeviceSize *off_out, VkDeviceSize *size_out, uint32_t *count_out) {
+// Folds the camera into an RT_DRAW_OWN_XFORM slice: rows 0..2 of the clip-to-world inverse less cam times row 3, so
+// that (M * clip).xyz / (M * clip).w is the world position minus cam, the space every other slice's triangles are in.
+static void fold_camera(RtDrawSlice *s, const double *inv, const float cam[3]) {
+    for (int r = 0; r < 3; r++)
+        for (int k = 0; k < 4; k++) s->m[r * 4 + k] = (float)(inv[r * 4 + k] - (double)cam[r] * inv[12 + k]);
+    for (int k = 0; k < 4; k++) s->m[12 + k] = (float)inv[12 + k];
+}
+
+void vk_rt_scene_upload_slices(VkCtx *c, const VkSceneCam *cam, VkBuffer *buf_out, VkDeviceSize *off_out,
+                               VkDeviceSize *size_out, uint32_t *count_out) {
     uint32_t ring = (uint32_t)(RS.frame % RT_RING_SLOTS);
     VkDeviceSize off = (VkDeviceSize)ring * RS.slice_stride;
     uint32_t cnt = RS.n_slices;
+    for (uint32_t i = 0; i < cnt; i++)
+        if (RS.slices[i].flags & RT_DRAW_OWN_XFORM) fold_camera(&RS.slices[i], RS.xform[i], cam->cam_world);
     VkDeviceSize bytes = cnt > 0 ? (VkDeviceSize)cnt * sizeof(RtDrawSlice) : sizeof(RtDrawSlice);
     if (cnt > 0) {
         memcpy(RS.slice_ptr + off, RS.slices, (size_t)bytes);

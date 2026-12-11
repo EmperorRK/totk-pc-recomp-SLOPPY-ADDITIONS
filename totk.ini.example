@@ -524,6 +524,11 @@
 #                                    # (20..150, live). Lower keeps the shadows of what is near and stops thin geometry far
 #                                    # away - masts, fences, banner poles - from ruling long bars across the field at a low
 #                                    # sun, which the game's own shadow map never shades. 120 was the fixed figure before.
+# hwrt_casters = 1                   # 1=also take the ray-traced scene from the sun's shadow-map passes, which draw every
+#                                    # caster the game shades with, including those behind or above the camera that the
+#                                    # camera's own passes leave out; 0=camera passes only, for an A/B (live)
+# hwrt_cascades = 15                 # which shadow-map cascades hwrt_casters takes, bit n = cascade n (0..15, live); the
+#                                    # cascades overlap, so a nearer one adds detail and a farther one reach
 # hwrt_debug = 0                     # 0=composite, 1=sun, 2=AO, 3=both, 8=BLAS heatmap, 9=cutout vs solid, 10=motion
 #                                    # vectors, 12=reprojection offset, 13=history validity, 14=frame count, 15=A/B,
 #                                    # 16=A/B with broken reprojection, 17=GI probe, 18=flat grey, 19=GI term alone,

@@ -46,6 +46,8 @@ typedef struct {
     int alpha_test;   // 0|1 alpha cutout live toggle (TOTK_RT_ALPHA_TEST, default on)
     float alpha_cut;  // 0..1 cutoff (TOTK_RT_ALPHA_CUT percent, default 50)
     float shadow_dist; // metres along the sun direction a primary shadow ray looks for a caster (default 60)
+    int casters;      // 0|1 capture the sun's shadow cascade passes too (live)
+    unsigned cascades; // bit n: capture cascade layer n (live, default all four)
 } HwrtSnap;
 
 static struct {
@@ -118,6 +120,13 @@ static HwrtSnap read_snap(void) {
             // cast a bar across the whole field at a low sun - geometry the game's own shadow map never shades, which is
             // why the picture disagreed with the rest of the art. 60 m keeps every nearby caster.
             s->shadow_dist = clampf((float)cfg_double("TOTK_HWRT_SHADOW_DIST"), 20.0f, 150.0f);
+            // The G-buffer passes hold only what the camera's own culling kept, so a caster behind the camera or above
+            // the frame was missing from the BLAS and its shadow with it. The sun's shadow map draws exactly the
+            // casters the game itself shades with, wherever they are relative to the camera.
+            const char *cv = cfg_value("TOTK_HWRT_CASTERS");
+            s->casters = cv && *cv ? (atoi(cv) != 0) : 1;
+            const char *lv = cfg_value("TOTK_HWRT_CASCADES");
+            s->cascades = lv && *lv ? (unsigned)atoi(lv) & 15u : 15u;
             __atomic_store_n(&P.cur, !P.cur, __ATOMIC_RELEASE);
             __atomic_store_n(&P.seen, v, __ATOMIC_RELEASE);
         }
@@ -137,10 +146,21 @@ static struct {
     int tried, ok, logged_init, logged_world, logged_cells;
     int frame_started;
     VkDeviceSize xfb_cursor;
+    // Triangles streamed this frame. Records are 48 or 96 bytes a triangle depending on the draw, so the byte cursor
+    // does not count them: the compactor numbers triangles by this and finds each one's bytes through its slice.
+    uint32_t tri_cursor;
     uint32_t frame_draws;
     uint32_t frame_idx;
     uint64_t draws_seen, draws_alpha_state, draws_scan_kill, draws_flagged;
     uint64_t draws_alpha_tex, draws_alpha_view, draws_alpha_slot;
+    // Shadow-cascade capture (RT_DRAW_OWN_XFORM): the camera block the pass's draws were last seen with and its inverse,
+    // and per frame: draws and triangles taken per cascade layer, draws refused for want of a usable camera block.
+    uint64_t cas_addr;
+    double cas_inv[16];
+    int cas_ok;
+    uint32_t cas_layer;
+    uint32_t cas_draws[4], cas_tris[4], cas_refused, cas_full;
+    float cas_extent[4];
 
     PFN_vkCmdPushDescriptorSetKHR push;
     PFN_vkCmdBindTransformFeedbackBuffersEXT cmd_bind_xfb;
@@ -567,9 +587,84 @@ void vk_hwrt_frame_reset(void) {
     H.frame_started = 0;
 }
 
+// Inverts a row-major 4x4 in double. 0 when it is singular.
+static int inv4(const double m[16], double o[16]) {
+    double a[16];
+    a[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+    a[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+    a[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+    a[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+    a[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+    a[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+    a[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+    a[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+    a[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+    a[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+    a[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+    a[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+    a[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+    a[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+    a[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+    a[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+    double det = m[0] * a[0] + m[1] * a[4] + m[2] * a[8] + m[3] * a[12];
+    if (!(fabs(det) > 1e-30) || !isfinite(det)) return 0;
+    for (int i = 0; i < 16; i++) o[i] = a[i] / det;
+    return 1;
+}
+
+// The clip-to-world inverse of the camera block the draw's vertex stage reads (c4: rows 0..2 the 3x4 view, 3..6 the
+// 4x4 view-projection, 7..10 the projection, all row-major; the layout vk_scene.c reads for the main camera). In a
+// shadow cascade pass the block is the cascade's light camera, so the inverse takes the cascade's clip positions,
+// which transform feedback streams, back to world space. The block is taken as of the submission
+// (vk_usnap_bytes) and refused unless its view-projection is the product of its projection and view: a block of
+// another layout, or one rewritten since, is not used. Memoised by address for the draws of one pass.
+static int cascade_inverse(VkExec *ex, const double **inv) {
+    const p_bind_buf *b = &ex->ubo[0][1];   // vertex stage, c4
+    if (!b->addr || (b->size && b->size < 11 * 16)) return 0;
+    if (b->addr == H.cas_addr) {
+        *inv = H.cas_inv;
+        return H.cas_ok;
+    }
+    H.cas_addr = b->addr;
+    H.cas_ok = 0;
+    const float *u = (const float *)vk_usnap_bytes(b->addr, 11 * 16);
+    if (!u) {
+        if (!mem_guest_readable(b->addr, 11 * 16)) return 0;
+        u = (const float *)(uintptr_t)b->addr;
+    }
+    double vp[16], pv[16], scale = 0.0;
+    for (int i = 0; i < 44; i++)
+        if (!isfinite(u[i])) return 0;
+    for (int i = 0; i < 16; i++) vp[i] = u[12 + i], scale = fmax(scale, fabs(vp[i]));
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 4; k++) {
+            double acc = (double)u[28 + r * 4 + 3] * (k == 3 ? 1.0 : 0.0);
+            for (int j = 0; j < 3; j++) acc += (double)u[28 + r * 4 + j] * (double)u[j * 4 + k];
+            pv[r * 4 + k] = acc;
+        }
+    if (!(scale > 0.0)) return 0;
+    for (int i = 0; i < 16; i++)
+        if (fabs(pv[i] - vp[i]) > 1e-3 * scale + 1e-3 * fabs(vp[i])) return 0;
+    if (!inv4(vp, H.cas_inv)) return 0;
+    // Half-width of an orthographic cascade, logged so the layers can be told apart: 1 / |row 0 of the view-projection|.
+    double rx = sqrt(vp[0] * vp[0] + vp[1] * vp[1] + vp[2] * vp[2]);
+    if (H.cas_layer < 4 && rx > 0.0) H.cas_extent[H.cas_layer] = (float)(1.0 / rx);
+    *inv = H.cas_inv;
+    return H.cas_ok = 1;
+}
+
 int vk_hwrt_pass_prepare(VkExec *ex) {
     if (!vk_hwrt_xfb_enabled() || !ex || ex->chunked) return 0;
-    if (vk_scene_classify_pass(ex) != SCENE_PASS_GBUF) return 0;
+    VkScenePassKind kind = vk_scene_classify_pass(ex);
+    int cap = kind == SCENE_PASS_GBUF ? 1 : 0;
+    if (kind == SCENE_PASS_SHADOW) {
+        HwrtSnap s = read_snap();
+        uint32_t layer = ex->depth.base_layer;
+        if (s.casters && layer < 4 && (s.cascades & (1u << layer))) cap = 2;
+        H.cas_addr = 0;
+        H.cas_layer = layer;
+    }
+    if (!cap) return 0;
     VkCtx *c = vk_ctx();
     if (!c) return 0;
     if (!H.tried) {
@@ -597,11 +692,15 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
         vk_prof_end(ex->cb, &p_clr, 0);
         ex->recorded += 4;
         H.xfb_cursor = 0;
+        H.tri_cursor = 0;
         H.frame_draws = 0;
         H.frame_started = 1;
+        memset(H.cas_draws, 0, sizeof H.cas_draws);
+        memset(H.cas_tris, 0, sizeof H.cas_tris);
+        H.cas_refused = H.cas_full = 0;
         vk_rt_scene_frame_begin();
     }
-    return 1;
+    return cap;
 }
 
 void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t vs_ubo_mask,
@@ -609,6 +708,11 @@ void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances
     if (!ex || !ex->hwrt_pass_cap || !H.ok) return;
     uint64_t tris = tri_upper_bound(prim, count, instances);
     if (!tris) return;
+    const double *xform = NULL;
+    if (ex->hwrt_pass_cap == 2 && !cascade_inverse(ex, &xform)) {
+        H.cas_refused++;
+        return;
+    }
     // Cap any single giant instanced draw slice so one foliage batch never exhausts the whole frame budget
     if (tris > 131072ull) tris = 131072ull;
     uint32_t stride = rt && rt->stride ? rt->stride : 16u;
@@ -661,13 +765,20 @@ void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances
             }
         }
     }
-    vk_rt_scene_record_draw((uint32_t)(off / stride), (uint32_t)((off + bytes) / stride), flags, H.frame_draws, stride,
-                            uv_off);
+    // A cascade draw whose slice cannot be recorded is not captured at all: without its transform the compactor would
+    // read its light-space positions as camera clip positions.
+    if (!vk_rt_scene_record_draw(H.tri_cursor, H.tri_cursor + ntris, (uint32_t)off, flags, H.frame_draws, stride,
+                                 uv_off, xform)) {
+        if (xform) H.cas_full++;
+        return;
+    }
+    if (xform && H.cas_layer < 4) H.cas_draws[H.cas_layer]++, H.cas_tris[H.cas_layer] += ntris;
     if (rec_owns(ex->cb)) rec_drain();
     H.cmd_bind_xfb(ex->cb, 0, 1, &H.xfb_buf, &off, &bytes);
     H.cmd_begin_xfb(ex->cb, 0, 0, NULL, NULL);
     ex->hwrt_xfb_active = 1;
     H.xfb_cursor += bytes;
+    H.tri_cursor += ntris;
     H.frame_draws++;
     ex->recorded += 2;
 }
@@ -703,7 +814,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     if (!H.ok || !H.frame_started) return;
     H.frame_started = 0;
 
-    uint32_t raw_tris = (uint32_t)(H.xfb_cursor / 48ull);
+    uint32_t raw_tris = H.tri_cursor;
     if (raw_tris > HWRT_MAX_XFB_TRIS) raw_tris = HWRT_MAX_XFB_TRIS;
     if (!raw_tris) return;
     uint32_t build_tris = raw_tris > HWRT_MAX_BLAS_TRIS ? HWRT_MAX_BLAS_TRIS : raw_tris;
@@ -771,7 +882,7 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
     VkBuffer sl_buf = VK_NULL_HANDLE;
     VkDeviceSize sl_off = 0, sl_sz = 0;
     uint32_t n_slices = 0;
-    vk_rt_scene_upload_slices(c, &sl_buf, &sl_off, &sl_sz, &n_slices);
+    vk_rt_scene_upload_slices(c, cam, &sl_buf, &sl_off, &sl_sz, &n_slices);
 
     VkProfSpan p_comp = vk_prof_begin(cb, PROF_RT_COMPACT);
     mem_barrier(cb,
@@ -876,6 +987,14 @@ void vk_hwrt_exec(VkExec *ex, const VkExecJob *j) {
                        (unsigned long long)H.draws_flagged);
         }
     }
+
+    if ((H.frame_idx % 600u) == 30u)
+        rt_log("vk_hwrt: casters %s: cascade draws %u/%u/%u/%u, tris %u/%u/%u/%u, half-width %.0f/%.0f/%.0f/%.0f m, "
+               "refused %u, table full %u; slices %u; xfb %u of %u tris",
+               s.casters ? "on" : "off", H.cas_draws[0], H.cas_draws[1], H.cas_draws[2], H.cas_draws[3],
+               H.cas_tris[0], H.cas_tris[1], H.cas_tris[2], H.cas_tris[3], (double)H.cas_extent[0],
+               (double)H.cas_extent[1], (double)H.cas_extent[2], (double)H.cas_extent[3], H.cas_refused, H.cas_full,
+               n_slices, raw_tris, HWRT_MAX_XFB_TRIS);
 
     // 4. Pass 2: Hardware rayQueryEXT trace in camera-centered world space against multi-instance TLAS
     mem_barrier(cb, ASB, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
