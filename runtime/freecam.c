@@ -73,9 +73,6 @@ typedef struct {
     double path_dur;      // 2..120 s
     int path_loop;
     int path_ease;
-    int fp;               // TOTK_FIRST_PERSON
-    double fp_height;     // metres above the game camera's target (Link's pivot)
-    double fp_forward;    // metres ahead of it, along the view's heading
 } FcCfg;
 
 static struct {
@@ -107,9 +104,6 @@ static FcCfg read_fc_cfg(void) {
             s->path_dur = clampd(cfg_double("TOTK_FREECAM_PATH_DURATION"), 2.0, 120.0);
             s->path_loop = cfg_bool("TOTK_FREECAM_PATH_LOOP");
             s->path_ease = cfg_bool("TOTK_FREECAM_PATH_EASE");
-            s->fp = cfg_bool("TOTK_FIRST_PERSON");
-            s->fp_height = clampd(cfg_double("TOTK_FIRST_PERSON_HEIGHT"), -100.0, 100.0) / 100.0;
-            s->fp_forward = clampd(cfg_double("TOTK_FIRST_PERSON_FORWARD"), -100.0, 100.0) / 100.0;
             __atomic_store_n(&C.cur, !C.cur, __ATOMIC_RELEASE);
             __atomic_store_n(&C.seen, v, __ATOMIC_RELEASE);
         }
@@ -757,48 +751,12 @@ static void drive(uint64_t cam, int idx) {
     plat_mutex_unlock(&P.lock);
 }
 
-// First person (TOTK_FIRST_PERSON): while the free camera is off, the game's own camera (its orbit around Link, turned by
-// the stick and the mouse as usual) is moved to Link's head. The eye goes to the camera's target (the pivot the game
-// keeps on Link for standing, crouching, climbing, swimming, gliding and riding) plus TOTK_FIRST_PERSON_HEIGHT up and
-// TOTK_FIRST_PERSON_FORWARD ahead, and looks along the game's own view direction. Only the camera component's one-shot
-// overrides are written (eye +0x180, target +0x198), each frame, so the game's camera state, the camera-relative
-// movement and the game's fade of a character the camera is inside (CameraAlpha) all work on the moved eye. The game's
-// camera comes back on its own wherever first person would fight it: aiming, the Purah Pad scope, abilities, menus and
-// wheels, dialogue, cutscenes and anything unclassified (mouse_direct.c input_camera_context).
-static int fp_context(void) {
-    int ctx = input_camera_context();
-    return ctx == INPUT_CAM_FREE_ROAM || ctx == INPUT_CAM_LOCK_ON || ctx == INPUT_CAM_VEHICLE;
-}
-
-static void fp_drive(uint64_t cam, const FcCfg *cfg) {
-    if (!mem_guest_readable(cam + OFF_EYE, SPAN)) return;
-    double eye[3], target[3];
-    read3(cam + OFF_EYE, eye);
-    read3(cam + OFF_TARGET, target);
-    if (at_default(eye, target)) return;
-    double d[3] = {target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]};
-    double len = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (len < 0.3 || len > 40.0) return;   // not an orbit around Link (a component of another view)
-    for (int k = 0; k < 3; k++) d[k] /= len;
-    double hl = sqrt(d[0] * d[0] + d[2] * d[2]);
-    double h[2] = {hl > 1e-6 ? d[0] / hl : 0.0, hl > 1e-6 ? d[2] / hl : 0.0};
-    double fp_eye[3] = {target[0] + h[0] * cfg->fp_forward, target[1] + cfg->fp_height, target[2] + h[1] * cfg->fp_forward};
-    double fp_target[3];
-    for (int k = 0; k < 3; k++) fp_target[k] = fp_eye[k] + d[k] * TARGET_M;
-    write3(cam + OFF_EYE_OVERRIDE, fp_eye);
-    write3(cam + OFF_TARGET_OVERRIDE, fp_target);
-}
-
 static void freecam_hook(Cpu *c) {
     uint64_t cam = c->x[19];
     memcpy(&c->x[8], (const void *)(uintptr_t)(cam + OFF_LINK), sizeof c->x[8]);
     unsigned gen = __atomic_load_n(&generation, __ATOMIC_ACQUIRE);
     int state = (int)(gen % 3), active = state != FREECAM_OFF;
-    if (!active && !fc.n) {
-        FcCfg cfg = read_fc_cfg();
-        if (cfg.fp && fp_context()) fp_drive(cam, &cfg);
-        return;
-    }
+    if (!active && !fc.n) return;
     if ((gen + 2) / 3 != fc.flight) {
         fc.flight = (gen + 2) / 3;
         fc.started = 0, fc.anchored = 0, fc.speed = SPEED_START;

@@ -745,15 +745,6 @@
 # Free camera (game 1.2.1 and 1.4.3): 1 puts its hook in the game's camera update; 0, the default, runs the game's camera code
 # as shipped and the combo and key below do nothing. Read at start.
 # freecam_patch = 0
-# First person (1 = on, live; game 1.2.1 and 1.4.3): the game's camera moves to Link's head and keeps its own controls,
-# so the stick and the mouse look around and Link walks where you look. It uses the free camera's hook, so it
-# needs the free camera patch on (freecam_patch = 1; turning first person on in the menu sets it, then restart once).
-# Aiming, the Purah Pad scope, abilities, menus, dialogue and cutscenes keep the game's own camera.
-# first_person = 0
-# First-person eye height: cm above the point the game's camera circles on Link (-100 to 100).
-# first_person_height = 10
-# First-person eye forward: cm ahead of that point, toward where the camera looks (-100 to 100).
-# first_person_forward = 15
 # The gamepad combo that steps it through move, lock and off, buttons by position joined with +, the pad: names of the
 # bind_ lines. While it moves the game gets no input and the view flies: the left stick along
 # the view and sideways, the triggers straight up and down, the right stick turns; each press of L halves the speed, of

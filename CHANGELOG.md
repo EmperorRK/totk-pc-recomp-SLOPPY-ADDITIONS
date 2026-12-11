@@ -41,9 +41,6 @@ box says the same. A later release adds or changes bullets here.
   named cue goes: Link putting an item away and a door's own sound stay. On game 1.2.1 and 1.4.3.
 - **Hide item sparkle** (Quality of life tab, off by default, applied at the next start): the glint on items lying on
   the ground goes; the items stay and can be picked up. On game 1.2.1 and 1.4.3.
-- **First person** (Free camera tab, off by default): the game's camera moves to Link's head and keeps its own controls,
-  so the stick and the mouse look around and Link walks where you look. Aiming, the Purah Pad scope, abilities, menus,
-  dialogue and cutscenes keep the normal camera. On game 1.2.1 and 1.4.3.
 - **ZGW starts about 15 s sooner on game 1.4.3:** during plugin start each cache instruction now publishes only the
   page it names instead of ZGW's whole 43.7 MiB code alias (issue #32, found and fixed by akashroshan135). The ZGW
   Converter puts the new file in place too.

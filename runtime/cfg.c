@@ -224,9 +224,6 @@ static const char *const known[] = {
     "FG_SHOT_DIR",
     "FG_TEST",
     "FG_TIMES",
-    "FIRST_PERSON",
-    "FIRST_PERSON_FORWARD",
-    "FIRST_PERSON_HEIGHT",
     "FIXED_RES_PATCH",
     "FIX_C0",
     "FIX_ZERO",
@@ -703,9 +700,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"WALK_KEY", "input"},
     {"WALK_SCALE", "input"},
     {"FREECAM_PATCH", "input"},
-    {"FIRST_PERSON", "input"},
-    {"FIRST_PERSON_HEIGHT", "input"},
-    {"FIRST_PERSON_FORWARD", "input"},
     {"FREECAM_PAD", "input"},
     {"FREECAM_KEY", "input"},
     {"HUD_TOGGLE_AUTO", "input"},
@@ -1047,9 +1041,6 @@ static const CfgMeta metas[] = {
     {"WALK_SCALE", "0.51", "0.2..0.9", LIVE},
     // freecam.c: the patch set of its hook (off: the game's camera code as shipped), then the combo and key that step it
     {"FREECAM_PATCH", "0", "0|1", RESTART},
-    {"FIRST_PERSON", "0", "0|1", LIVE},             // freecam.c fp_drive; needs freecam_patch (the camera hook)
-    {"FIRST_PERSON_HEIGHT", "10", "-100..100", LIVE},  // centimetres above the camera's target on Link
-    {"FIRST_PERSON_FORWARD", "15", "-100..100", LIVE}, // centimetres ahead of it
     {"FREECAM_PAD", "capture", NULL, LIVE},
     {"FREECAM_KEY", "none", NULL, LIVE},
     // input.c / freecam.c: the manual HUD hide — the key and gamepad combo that hide or show the game HUD for
