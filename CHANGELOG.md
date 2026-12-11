@@ -36,6 +36,24 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+**In short:** a game dump whose `main.npdm` a dumper or converter re-signed starts again; before, the setup warned and
+the game then refused to start.
+
+- **Re-signed dumps start:** nxdumptool's NPDM ACID option, NSZ/XCI converters and repackers rewrite `main.npdm` while
+  the game code stays the same. The game reads only its main-thread values, so it now accepts such a file and notes it
+  in `totk.log`. The code modules are still checked byte for byte.
+
+<details><summary>Technical detail</summary>
+
+`runtime/boot.c` `check_npdm` reads `main.npdm` with the new `runtime/loader.c` `ldr_read_checked`, which reports
+whether the SHA-256 matches `tools/data/expected-<version>.json` instead of stopping the start, and logs one line on a
+mismatch. The META checks stay: the magic, and priority 44, core 0 and a 1 MiB stack as `runtime/kernel.c` builds the
+main thread. `main`, `rtld`, `sdk` and `subsdk*` still load through `ldr_read_verified`.
+
+</details>
+
 ## 1.3.7.1 — 2026-12-11
 
 **In short:** one download per release, an in-game update that fetches only the files that changed, and a *What's
