@@ -36,6 +36,35 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+**In short:** one download per release, an in-game update that fetches only the files that changed, and a *What's
+new* list of every release you skipped.
+
+- **One download:** each release has one Windows zip, `SLOPPY-ADDITIONS-<version>-windows.zip`, for installing and
+  updating. The in-game update reads it in pieces and downloads only the files that differ from your install: 1.3.6.4
+  to 1.3.7 would have been 21.5 MB instead of the 47 MB small update download. A server that does not serve pieces gets
+  the whole zip downloaded and checked. The small `-update-windows.zip` stays on the next few releases, only so
+  installs of 1.3.7 and earlier can update from the game.
+- **What's new:** *F1 › General › Updates › What's new* lists the changes of every release since yours, newest first,
+  taken from the release pages without their shared feature list and technical detail. A opens the release page. The
+  first start after an in-game update says where to find it.
+
+<details><summary>Technical detail</summary>
+
+`installer/selfupdate.py` `prepare` reads the full download's zip directory and `release-files.json` with HTTP range
+requests (`RangeFile`), hashes the build kit's files of the listed size, and fetches only the members whose SHA-256
+differs, a run of neighbouring members per request; each is checked against its CRC and listed SHA-256, and files the
+release dropped leave the staged copy. Without range support it downloads the whole zip and checks its GitHub digest; a
+release with only the old small download is staged from that as before. `check` writes `build-cache/update/notes.txt`
+from the release list (`installer/updatecheck.py` `release_list`, `notes_since`, `release_changes`), and the first
+check after an in-game update writes the installed release's notes when the kit that staged it predates them.
+`runtime/update.c` `update_notes` reads the file for the new *What's new* row (`option_rows.cpp`
+`opt_long_desc_next` shows it whole in the description pane), and `update_boot` runs that check and a toast at the
+first start after an in-game update. `tools/release_notes.py` ends the notes with one "Install or update" section.
+
+</details>
+
 ## 1.3.7 — 2026-12-11
 
 **In short:** five sound mutes and a switch that hides the sparkle on items on the ground, each off by default and

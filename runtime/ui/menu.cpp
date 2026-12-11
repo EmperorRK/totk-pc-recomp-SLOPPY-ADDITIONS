@@ -1412,6 +1412,17 @@ static bool rows_updates(bool switched_on) {
         snprintf(note, sizeof note, "%s", st.error);
     opt_text_row("##update_status", menu_text(UI_MENU_UPDATE_STATUS), value, note[0] ? note : nullptr,
                  menu_text(UI_MENU_UPDATE_STATUS_DESC), false);
+    // What's new: the changes of every release since the installed one (update.c update_notes), shown whole in the
+    // description pane; A opens the release page, which has them with their links and technical detail.
+    char top[64];
+    if (const char *notes = update_notes(top, sizeof top)) {
+        static char text[72 * 1024];
+        snprintf(text, sizeof text, "%s\n\n%s", menu_text(UI_MENU_UPDATE_NOTES_DESC), notes);
+        opt_long_desc_next(text);
+        if (opt_text_row("##update_notes", menu_text(UI_MENU_UPDATE_NOTES), top, nullptr,
+                         menu_text(UI_MENU_UPDATE_NOTES_DESC), false) == 2 && st.url[0])
+            plat_open_url(st.url);
+    }
     if (st.running) opt_disable_next(UI_MENU_UPDATE_BUSY);
     if (opt_button("##update_check", UI_MENU_UPDATE_CHECK, UI_MENU_UPDATE_CHECK_DESC) && !st.running)
         update_run("check");

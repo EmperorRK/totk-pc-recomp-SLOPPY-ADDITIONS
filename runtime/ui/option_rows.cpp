@@ -40,11 +40,14 @@ static bool g_disable_next;              // opt_disable_next: the next row is gr
 static const char *g_disable_note;
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
-struct Desc { char text[UI_DESC_BYTES]; };
+// ext: a long text shown in place of text (opt_long_desc_next); it outlives the frame, text stays its short form.
+struct Desc { char text[UI_DESC_BYTES]; const char *ext; };
 static Desc g_hover, g_focus, g_first, g_shown;
+static const char *g_long_next;   // opt_long_desc_next: the next row's long description
 
 // disabled: the note of a row opt_disable_next greyed out, else NULL.
 static void desc_set(Desc &d, const char *desc, const char *key, const CfgMeta *m, const char *disabled) {
+    d.ext = NULL;
     int n = snprintf(d.text, sizeof d.text, "%s", desc);
     if (n < 0 || n >= (int)sizeof d.text) return;
     if (disabled)
@@ -56,6 +59,8 @@ static void desc_set(Desc &d, const char *desc, const char *key, const CfgMeta *
 }
 
 void opt_focus_first(void) { g_focus_req = true; }
+
+void opt_long_desc_next(const char *text) { g_long_next = text && *text ? text : NULL; }
 
 void opt_focus_key(const char *key) { snprintf(g_focus_key, sizeof g_focus_key, "%s", key); }
 
@@ -157,7 +162,7 @@ void opt_end(void) {
     ImGui::BeginChild("##desc", ImVec2(avail.x - gap, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, g_sel_open ? 0 : ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PushTextWrapPos(0);
-    if (g_sel_open) select_draw(); else { ImGui::TextUnformatted(g_shown.text); }
+    if (g_sel_open) select_draw(); else { ImGui::TextUnformatted(g_shown.ext ? g_shown.ext : g_shown.text); }
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
     ImGui::PopID();
@@ -177,7 +182,9 @@ struct RowView {
 static int row_text(const char *key, const char *label, const char *desc, const RowView &v, bool movable) {
     const CfgMeta *m = cfg_meta(key);
     const char *disabled = g_disable_next ? g_disable_note : NULL;
+    const char *ext = g_long_next;
     g_disable_next = false;
+    g_long_next = NULL;
     bool off = disabled || cfg_from_env(key) != 0;
     ImGui::PushID(key);
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -218,9 +225,9 @@ static int row_text(const char *key, const char *label, const char *desc, const 
                 step = 4;
         }
     }
-    if (foc) desc_set(g_focus, desc, key, m, disabled);
-    if (hov) desc_set(g_hover, desc, key, m, disabled);
-    if (!g_first.text[0]) desc_set(g_first, desc, key, m, disabled);
+    if (foc) desc_set(g_focus, desc, key, m, disabled), g_focus.ext = ext;
+    if (hov) desc_set(g_hover, desc, key, m, disabled), g_hover.ext = ext;
+    if (!g_first.text[0]) desc_set(g_first, desc, key, m, disabled), g_first.ext = ext;
 
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImFont *font = ImGui::GetFont();

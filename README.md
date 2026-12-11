@@ -70,8 +70,7 @@ Vulkan 1.3 (`VK_EXT_external_memory_host` recommended: without it the game copie
 about 36 GiB free during setup (20 GiB after). The release is for Windows; the port also builds on Linux from source
 ([docs/building.md](docs/building.md)).
 
-1. Download **SLOPPY-ADDITIONS-<version>-windows.zip** (the full download, not the `-update-` one) from the
-   [latest release][latest-release] and unpack it.
+1. Download **SLOPPY-ADDITIONS-<version>-windows.zip** from the [latest release][latest-release] and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*. If an
    antivirus program reports a trojan, see [Antivirus warnings](#antivirus-warnings).
 3. Pick your game files (**1.2.1 or 1.4.3**: the same setup detects which), the language and an install folder, and
@@ -83,29 +82,22 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 
 ### Updating
 
-Two folders matter here: the **setup folder** is where you unpacked the download (it holds `TotK-Setup.exe`, `python`,
-`llvm` and `bin`); the **install folder** is the one you picked in the setup (it holds `totk.exe`). Saves, settings and
-mods stay in the install folder and are kept by both ways of updating. Back up `profile\save` in the install folder
-first anyway.
+Every release has one download, **SLOPPY-ADDITIONS-<version>-windows.zip**, for installing and updating. Saves,
+settings and mods stay in the install folder (the one with `totk.exe`) and are kept either way. Back up
+`profile\save` in the install folder first anyway.
 
-**Quick update (small download, recommended):**
+**From the game (recommended):** in the settings menu (`F1`), *General*, *Updates*, press *Check for updates*, then
+*Download update* and, when it is ready, *Install now*. The game fetches only the files of the new release that differ
+from your install's own copy of the setup tools (`build-kit`): usually a few tens of MB, not the whole download. The
+game closes, the setup window installs the update and starts the game again. Turn on *Automatic updates* to have every
+start check and download in the background; the start after a download installs it. *What's new* under *Updates*
+lists the changes of every release since yours, newest first, and the first start after an update points to it.
 
-1. Download **SLOPPY-ADDITIONS-<version>-update-windows.zip** from the [latest release][latest-release].
-2. Unpack it into your **setup folder**, replacing the files there. Not into the install folder.
-3. Start `TotK-Setup.exe` from the setup folder, check that the install folder is the one you play from, and press
-   *Start*. A release that only changes the port's code finishes in seconds.
+**With the download:** unpack **SLOPPY-ADDITIONS-<version>-windows.zip** into a new folder, start its
+`TotK-Setup.exe` and pick your existing install folder. Unpacking it over the folder of an earlier download works too.
 
-The setup first checks that the setup folder holds the tools this release was built with. If it doesn't (your setup is
-too old, or you deleted the setup folder), it says so before touching your install. Use the full update then.
-
-**From the game (quick update, done for you):** in the settings menu (`F1`), *General*, *Updates*, press *Check for
-updates*, then *Download update* and, when it is ready, *Install now*. The game closes, the setup window installs the
-update from your install's own copy of the setup tools (`build-kit`) and starts the game again. Turn on *Automatic
-updates* to have every start check and download in the background; the start after a download installs it. A release
-that needs the full download says so and opens its page.
-
-**Full update (always works):** download **SLOPPY-ADDITIONS-<version>-windows.zip**, unpack it into a new folder,
-start its `TotK-Setup.exe` and pick your existing install folder.
+Releases up to 1.3.7 also have a small `-update-windows.zip`, which their in-game update downloads; the next few
+releases still carry it so those installs can update from the game. You never need to download it yourself.
 
 The setup window asks GitHub once at start whether a newer release exists and, if so, links to its release page (no
 account and no data sent; offline it stays quiet). The setup is described in [docs/installer.md](docs/installer.md).

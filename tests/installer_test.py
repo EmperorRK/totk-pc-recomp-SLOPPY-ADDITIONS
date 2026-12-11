@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -584,10 +585,10 @@ class SelfUpdateTest(unittest.TestCase):
         return buf.getvalue()
 
     def answer(self, digest=None, assets=None):
+        # a release up to 1.3.7 as its in-game update reads it: the small download only (FullDownloadTest has the
+        # releases after it)
         return {'tag_name': 'v1.3.6', 'html_url': 'https://github.com/o/r/releases/tag/v1.3.6',
                 'assets': assets if assets is not None else [
-                    {'name': 'SLOPPY-ADDITIONS-1.3.6-windows.zip', 'size': 900 << 20,
-                     'browser_download_url': 'https://github.com/o/r/releases/download/v1.3.6/full.zip'},
                     {'name': 'SLOPPY-ADDITIONS-1.3.6-update-windows.zip', 'size': len(self.zip_bytes),
                      'digest': digest or self.digest,
                      'browser_download_url': 'https://github.com/o/r/releases/download/v1.3.6/update.zip'}]}
@@ -713,6 +714,176 @@ class SelfUpdateTest(unittest.TestCase):
         code = selfupdate.apply(self.dest, 1, popen=lambda cmd, **kw: started.append(cmd), wait=lambda pid: True)
         self.assertEqual((code, started), (1, []))
         self.assertEqual(self.status()['state'], 'error')
+
+
+class FakeResponse(io.BytesIO):
+    """An HTTP answer as urllib.request.urlopen returns it: status, headers, the address it came from."""
+
+    def __init__(self, data, status=200, headers=None, url=''):
+        super().__init__(data)
+        self.status, self.headers, self.url = status, headers or {}, url
+
+    def getcode(self):
+        return self.status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        return False
+
+
+class FullDownloadTest(unittest.TestCase):
+    """installer/selfupdate.py after 1.3.7: the release's one full download, of which only the zip's directory and the
+    members that differ from the build kit are fetched in byte ranges, the whole zip when the server serves no ranges,
+    and the release notes of every release since the installed one."""
+
+    URL = 'https://github.com/o/r/releases/download/v1.3.8/SLOPPY-ADDITIONS-1.3.8-windows.zip'
+    SIGNED = 'https://release-assets.example.invalid/signed/full.zip'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dest = Path(tmp.name) / 'install'
+        self.kit = self.dest / layouts.KIT
+        self.python = layouts.release_python(self.kit).relative_to(self.kit).as_posix()
+        noise = random.Random(1)   # incompressible, so the unchanged toolchain is most of the zip as in a release
+        self.old = {self.python: noise.randbytes(100_000), 'llvm/bin/clang.exe': noise.randbytes(400_000),
+                    'tools/gen.py': b'old\n', 'tools/dropped.py': b'gone in 1.3.8\n', 'VERSION': b'1.3.7-custom+abc\n'}
+        for rel, data in self.old.items():
+            (self.kit / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.kit / rel).write_bytes(data)
+        self.new = {self.python: self.old[self.python], 'llvm/bin/clang.exe': self.old['llvm/bin/clang.exe'],
+                    'tools/gen.py': b'new\n', 'tools/added.py': b'new in 1.3.8\n', 'VERSION': b'1.3.8-custom+def\n',
+                    'TotK-Setup.exe': b'launcher'}
+        self.zip_bytes = self.full_zip(self.new)
+        self.ranges = []
+        self.releases = [
+            {'tag_name': 'v1.3.8', 'published_at': '2026-12-12T10:00:00Z',
+             'body': '# SLOPPY ADDITIONS 1.3.8\n\n**In short:** one download.\n\n- **One zip:** the update\n'
+                     '  fetches what changed.\n\n<details><summary>Technical detail</summary>\n\nRangeFile\n'
+                     '</details>\n\n## Everything this release includes\n\n- the feature list\n'},
+            {'tag_name': 'v1.3.7.9', 'prerelease': True, 'body': 'a pre-release'},
+            {'tag_name': 'v1.3.7.5', 'published_at': '2026-12-11T10:00:00Z',
+             'body': '# SLOPPY ADDITIONS 1.3.7.5\n\n- *F1 › General* [lists](https://x.invalid) it.\n'},
+            {'tag_name': 'v1.3.7', 'body': 'the installed release'}]
+
+    def full_zip(self, files, bad_listing=False):
+        buf = io.BytesIO()
+        listed = {rel: {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+                  for rel, data in files.items() if rel != 'TotK-Setup.exe'}
+        if bad_listing:
+            listed['tools/gen.py']['sha256'] = '0' * 64
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+            for rel, data in sorted(files.items()):
+                z.writestr('setup/' + rel, data)
+            z.writestr('setup/release-files.json', json.dumps({'format': 1, 'version': '1.3.8', 'files': listed}))
+        return buf.getvalue()
+
+    def answer(self):
+        return {'tag_name': 'v1.3.8', 'html_url': 'https://github.com/o/r/releases/tag/v1.3.8',
+                'assets': [{'name': 'SLOPPY-ADDITIONS-1.3.8-windows.zip', 'size': len(self.zip_bytes),
+                            'digest': 'sha256:' + hashlib.sha256(self.zip_bytes).hexdigest(),
+                            'browser_download_url': self.URL}]}
+
+    def opener(self, ranges=True):
+        def open_(request, timeout=None):
+            url = request.full_url
+            if 'api.github.com' in url:
+                return FakeResponse(json.dumps(self.releases if 'per_page' in url else self.answer()).encode())
+            self.assertIn(url, (self.URL, self.SIGNED))
+            wanted = request.get_header('Range')
+            if not wanted or not ranges:
+                return FakeResponse(self.zip_bytes, url=self.SIGNED)
+            start, end = (int(x) for x in wanted[len('bytes='):].split('-'))
+            self.ranges.append((start, end + 1))
+            return FakeResponse(self.zip_bytes[start:end + 1], 206,
+                                {'Content-Range': f'bytes {start}-{end}/{len(self.zip_bytes)}'}, url=self.SIGNED)
+        return open_
+
+    def stage(self):
+        return self.dest / selfupdate.FOLDER / selfupdate.STAGE
+
+    def member_span(self, rel):
+        with zipfile.ZipFile(io.BytesIO(self.zip_bytes)) as z:
+            info = z.getinfo('setup/' + rel)
+            return info.header_offset, info.header_offset + 30 + len(info.filename) + info.compress_size
+
+    def test_only_the_files_that_differ_are_fetched(self):
+        st = selfupdate.prepare(self.kit, self.dest, self.opener())
+        self.assertEqual((st.fields['state'], st.fields['latest'], st.fields['error']), ('ready', '1.3.8', ''))
+        stage = self.stage()
+        for rel, data in self.new.items():
+            self.assertEqual((stage / rel).read_bytes(), data, rel)
+        self.assertFalse((stage / 'tools' / 'dropped.py').exists())   # the new release no longer has it
+        self.assertTrue((stage / 'release-files.json').is_file())
+        # the kit keeps its own files: every written file was unlinked first
+        for rel, data in self.old.items():
+            self.assertEqual((self.kit / rel).read_bytes(), data, rel)
+        fetched = sum(b - a for a, b in self.ranges)
+        self.assertLess(fetched, len(self.zip_bytes) // 2)
+        for rel in (self.python, 'llvm/bin/clang.exe'):   # unchanged: never fetched
+            lo, hi = self.member_span(rel)
+            self.assertFalse(any(a < hi and lo < b for a, b in self.ranges), rel)
+        self.assertEqual(selfupdate.staged_version(self.dest), '1.3.8-custom+def')
+
+    def test_a_server_without_ranges_gets_the_whole_zip_downloaded(self):
+        st = selfupdate.prepare(self.kit, self.dest, self.opener(ranges=False))
+        self.assertEqual(st.fields['state'], 'ready')
+        self.assertEqual((self.stage() / 'tools' / 'gen.py').read_bytes(), b'new\n')
+        self.assertEqual([p.name for p in (self.dest / selfupdate.FOLDER).glob('*.zip*')], [])
+
+    def test_a_member_that_does_not_match_its_listing_is_refused(self):
+        self.zip_bytes = self.full_zip(self.new, bad_listing=True)
+        st = selfupdate.prepare(self.kit, self.dest, self.opener())
+        self.assertEqual(st.fields['state'], 'error')
+        self.assertIn('tools/gen.py', st.fields['error'])
+        self.assertFalse(self.stage().exists())
+
+    def test_a_member_that_leaves_the_folder_is_refused(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as z:
+            z.writestr('setup/VERSION', '1.3.8\n')
+            z.writestr('setup/../../evil.txt', 'x')
+        self.zip_bytes = buf.getvalue()
+        st = selfupdate.prepare(self.kit, self.dest, self.opener())
+        self.assertEqual(st.fields['state'], 'error')
+        self.assertFalse((self.dest / 'evil.txt').exists())
+
+    def test_the_notes_hold_every_release_since_the_installed_one(self):
+        selfupdate.check(self.kit, self.dest, self.opener())
+        notes = (self.dest / selfupdate.FOLDER / selfupdate.NOTES).read_text(encoding='utf-8')
+        self.assertTrue(notes.startswith('== 1.3.8 (2026-12-12)\nIn short: one download.\n\n'
+                                         '- One zip: the update fetches what changed.\n'), notes)
+        self.assertIn('== 1.3.7.5 (2026-12-11)\n- F1 > General lists it.', notes)
+        for gone in ('Technical detail', 'RangeFile', 'feature list', 'pre-release', 'installed release', '**',
+                     'https://'):
+            self.assertNotIn(gone, notes)
+        self.assertLess(notes.index('1.3.8'), notes.index('1.3.7.5'))
+
+    def test_the_first_check_after_an_update_writes_the_installed_release_notes(self):
+        # the kit that staged 1.3.8 wrote no notes; the start after the install checks once more
+        selfupdate.Status(self.dest, '1.3.7-custom+abc').set(state='installing', latest='1.3.8')
+        (self.kit / 'VERSION').write_bytes(b'1.3.8-custom+def\n')
+        st, _, _ = selfupdate.check(self.kit, self.dest, self.opener())
+        self.assertEqual(st.fields['state'], 'current')
+        notes = (self.dest / selfupdate.FOLDER / selfupdate.NOTES).read_text(encoding='utf-8')
+        self.assertTrue(notes.startswith('== 1.3.8 '))
+        self.assertIn('1.3.7.5', notes)
+
+    def test_a_current_install_gets_no_notes_and_keeps_old_ones(self):
+        (self.kit / 'VERSION').write_bytes(b'1.3.8\n')
+        path = self.dest / selfupdate.FOLDER / selfupdate.NOTES
+        path.parent.mkdir(parents=True)
+        path.write_text('== 1.3.8\nkept\n', encoding='utf-8')
+        selfupdate.check(self.kit, self.dest, self.opener())
+        self.assertEqual(path.read_text(encoding='utf-8'), '== 1.3.8\nkept\n')
+
+    def test_no_release_list_leaves_the_update_without_notes(self):
+        self.releases = {'message': 'rate limited'}
+        st = selfupdate.prepare(self.kit, self.dest, self.opener())
+        self.assertEqual(st.fields['state'], 'ready')
+        self.assertFalse((self.dest / selfupdate.FOLDER / selfupdate.NOTES).exists())
 
 
 class RenamedVersionTest(unittest.TestCase):
