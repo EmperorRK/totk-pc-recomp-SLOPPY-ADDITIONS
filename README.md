@@ -93,6 +93,8 @@ game closes, the setup window installs the update and starts the game again. Tur
 start check and download in the background; the start after a download installs it. *What's new* under *Updates*
 lists the changes of every release since yours, newest first, and the first start after an update points to it.
 
+<img src="docs/images/tabs/general.png" width="560" alt="The General tab's Updates group: Automatic updates focused, with its description">
+
 **With the download:** unpack **SLOPPY-ADDITIONS-<version>-windows.zip** into a new folder, start its
 `TotK-Setup.exe` and pick your existing install folder. Unpacking it over the folder of an earlier download works too.
 
@@ -204,19 +206,26 @@ game's picture changes. All of it is off by default; the [Performance](#performa
 - **Screen-space reflections and GI:** Hi-Z reflections and multi-bounce GI at half resolution with an A-Trous denoiser.
 - **Anti-aliasing and upscaling:** SMAA 1x before the HUD, a Catmull-Rom / Lanczos-3 SSAA downscaler, true Vulkan MSAA 2x/4x/8x, and DLSS models M and L in the DLSS preset selector.
   The upstream DLSS / FSR / DLAA upscalers still run the display path.
-- **Cel shading toggle:** live switch on the Screen tab to swap cel-shaded character/gear shaders for smooth PBR shading.
+- **Cel shading toggle:** live switch on the Lighting tab to swap cel-shaded character/gear shaders for smooth PBR shading.
 - **Resolution and shadows:** output resolution, render scale, dynamic resolution, shadow map size and reach, grass
   range, each guarded so a combination that would exhaust the game's memory is clamped instead of crashing.
 - **HDR and 10-bit output,** with the menu and HUD kept at their own brightness.
-- **Ray tracing (planned):** experimental `VK_KHR_ray_query` sun shadows and RTAO exist in the build, but ray tracing is broken and should not be enabled; Implementing it properly is in the plans ([Roadmap](ROADMAP.md#ray-tracing)). **Leave it off for now.**
+- **Ray tracing (planned):** experimental `VK_KHR_ray_query` sun shadows and RTAO exist in the build, but ray tracing is broken and should not be enabled; implementing it properly is in the plans ([Roadmap](ROADMAP.md#ray-tracing)). **Leave it off for now.**
 
 Every option, its cost and its caveats: [docs/graphics-suite.md](docs/graphics-suite.md).
+
+<p>
+<img src="docs/images/tabs/lighting.png" width="420" alt="The Lighting tab: shadow map size, shadow resolution and range, soft and contact shadows, XeGTAO and SSR rows">
+<img src="docs/images/tabs/anti-aliasing.png" width="420" alt="The Anti-aliasing tab: FXAA, SMAA, hardware MSAA and the SSAA downscale filter, with MSAA's measured cost">
+</p>
 
 ### Free camera and photo mode
 
 Orbit, Dutch roll, live field of view, hide-HUD, slow motion that keeps the game's physics sane, a keyframe path
 recorder and bokeh depth of field. The game keeps running while you use it. Controls:
 [docs/controls.md](docs/controls.md#free-camera).
+
+<img src="docs/images/tabs/free-camera.png" width="640" alt="The Free camera tab: camera state, the Capture button hotkey, roll, live field of view and the HUD rows">
 
 ### Pipeline profiler
 
@@ -293,6 +302,8 @@ warns about conflicts, resets to defaults and lists the fixed shortcuts.
 
 Every binding: [docs/controls.md](docs/controls.md).
 
+<img src="docs/images/tabs/keybinds.png" width="640" alt="The Keybinds tab: screenshot button and key, free camera combo, the F12 hide / show HUD key, bypass grade and quick save keys">
+
 ### Amiibo
 
 Both are off by default and need no mod cheat or data mod, so they work beside ZGW, on 1.2.1 and 1.4.3.
@@ -300,6 +311,8 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
 - **Unlimited amiibo:** scan the same amiibo again the same day.
 - **Rare drops:** *Normal* keeps the game's roll, *Guaranteed* gives the rare drop every time, *Fabrics only* gives the
   amiibo's paraglider fabric until you own it.
+
+<img src="docs/images/tabs/amiibo.png" width="640" alt="The Amiibo tab: the amiibo folder, the NFC reader with Tap and Lift, auto-lift time and Unlimited amiibo">
 
 ### Quality of life and the port's fixes
 
@@ -317,6 +330,11 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
 - **The port's high-frame-rate fixes,** on by default and each one switchable: climbing, the two Shrine launchers'
   timing, lightning chances per frame, the audio drain, the physics bounce, the real-time clock and the cloth clock,
   plus stutter-free frame pacing.
+
+<p>
+<img src="docs/images/tabs/quality-of-life.png" width="420" alt="The Quality of life tab: Ultrahand part unlimited, Durability numbers, Descend (focused, with its description) and Hide item sparkle">
+<img src="docs/images/tabs/sound.png" width="420" alt="The Sound tab: the volume sliders and the five mutes, Mute pickup chime focused with its description">
+</p>
 
 ### ZGW mod support
 

@@ -38,7 +38,13 @@ box says the same. A later release adds or changes bullets here.
 
 ## Unreleased
 
-**In short:** a first install is about two minutes shorter: the button-prompt files are made side by side.
+- **Larger heaps on game 1.2.1, with ZGW too:** the 3008 MiB heap limit and the small growth budget were ZGW's doing:
+  past about 3000 MiB of heap ZGW switches the game to a larger heap layout, which does not fit beside the port's own
+  growth, and the game crashed while it loaded. The port now keeps ZGW 1.0.8 at its first layout (ZGW would read that
+  setting from its Heap.ini, which it cannot reach in the port), and the heap grows with the settings: a 4096 shadow
+  map, a 400 % grass range and a texture heap extra up to 4096 MiB (HD texture packs) fit at 4K, where the extra was
+  cut to almost nothing before. The texture heap extra grows the memory pool by twice its size, which the game needs.
+  Without ZGW the same holds. Tested at 3840x2160 and 1920x1080 on game 1.2.1.
 
 - **Faster setup:** the step that writes the game data patches for the Nintendo, Xbox and PlayStation prompts took
   about two and a half minutes; it now takes about half a minute. The files are the same byte for byte. The keyboard
