@@ -38,14 +38,17 @@ box says the same. A later release adds or changes bullets here.
 
 ## Unreleased
 
-**In short:** RecompLauncher's Easy Setup works again: it had installed the small update download of 1.3.7.1, which
-cannot set up a game, and stopped with "The system cannot find the path specified."
+**In short:** RecompLauncher's Easy Setup no longer installs the small update download, and a game dump whose
+`main.npdm` a dumper or converter re-signed starts again instead of being refused.
 
 - **One Windows download only:** releases no longer attach the small `-update-windows.zip`; the 1.3.7.1 release lost
   it too. RecompLauncher picks a download by the words in its name, and both said "windows". Installs of 1.3.7 and
   earlier take the full download once, as their in-game update asks.
 - **A clear message instead of a missing path:** the update download carries no RecompLauncher files any more, and the
   launcher's setup step in a folder without the setup's Python names the full download and stops with its own code.
+- **Re-signed dumps start:** nxdumptool's NPDM ACID option, NSZ/XCI converters and repackers rewrite `main.npdm` while
+  the game code stays the same. The game reads only its main-thread values, so it now accepts such a file and notes it
+  in `totk.log`. The code modules are still checked byte for byte.
 
 <details><summary>Technical detail</summary>
 
@@ -56,6 +59,11 @@ launcher manages never updates itself, and a setup folder the zip goes over keep
 uses. Before, cmd printed "The system cannot find the path specified." and exited with 3, the setup's "cancelled".
 Tests: `tests/installer_test.py` `UpdateZipTest`, `tests/recomplauncher_test.py`
 `test_the_setup_step_names_the_full_download_when_python_is_missing`.
+
+`runtime/boot.c` `check_npdm` reads `main.npdm` with the new `runtime/loader.c` `ldr_read_checked`, which reports
+whether the SHA-256 matches `tools/data/expected-<version>.json` instead of stopping the start, and logs one line on a
+mismatch. The META checks stay: the magic, and priority 44, core 0 and a 1 MiB stack as `runtime/kernel.c` builds the
+main thread. `main`, `rtld`, `sdk` and `subsdk*` still load through `ldr_read_verified`.
 
 </details>
 

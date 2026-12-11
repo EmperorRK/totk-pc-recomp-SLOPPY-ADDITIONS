@@ -60,9 +60,16 @@ static const char *caller(const Cpu *c, char *buf, int n) { return ldr_describe(
 
 // main.npdm META: the main thread's priority (+0xE), core (+0xF) and stack size (+0x1C). kernel.c builds the main
 // thread with the 1.2.1 values; a different npdm means a different game build.
+// Only those META values are read, so main.npdm need not be the reference dump's file: dumpers (nxdumptool's NPDM
+// ACID option), NSZ/XCI converters and repackers re-sign it while the code modules stay byte for byte the same. The
+// code modules themselves are SHA-256 checked when they load (loader.c ldr_read_verified).
 static void check_npdm(void) {
     size_t n;
-    uint8_t *npdm = ldr_read_verified(rt_config()->exefs, "main.npdm", &n);
+    int same = 0;
+    uint8_t *npdm = ldr_read_checked(rt_config()->exefs, "main.npdm", &n, &same);
+    if (!same)
+        rt_log("boot: main.npdm differs from the reference dump (a re-signed dump); accepted, only its META values "
+               "are used");
     if (n < 0x80 || memcmp(npdm, "META", 4)) rt_fatal("boot: main.npdm has no META header");
     uint32_t stack;
     memcpy(&stack, npdm + 0x1C, 4);
