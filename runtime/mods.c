@@ -453,6 +453,7 @@ static int scan_cb(const char *name, int kind, uint64_t size, void *ctx) {
         return 1;
     }
     find_root(path, "romfs", m->romfs, sizeof m->romfs);
+    if (!m->romfs[0]) find_root(path, "RomFS", m->romfs, sizeof m->romfs);   // HDPacks' spelling, where case counts
     if (!m->romfs[0]) find_root(path, "romfslite", m->romfs, sizeof m->romfs);
     find_root(path, "exefs", m->exefs, sizeof m->exefs);
     find_root(path, "cheats", m->cheats, sizeof m->cheats);

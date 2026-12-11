@@ -9,14 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "host.h"
 #include "mods.h"
 #include "platform/platform.h"
 #include "texpacks.h"
 #include "folder_pick.h"
-
-uint64_t res_heapdef_file_tex_grow_kib(const char *romfs);   // resolution.c
 
 // ---- the packs among the mods read at start
 static TexPack packs[64];
@@ -95,7 +94,7 @@ typedef struct { const char *dir; int depth; Find *f; } FindCtx;
 static int find_cb(const char *name, int kind, uint64_t size, void *ctx) {
     (void)size;
     FindCtx *c = ctx;
-    if (kind != PLAT_FS_DIR || !strcmp(name, "romfs")) return 1;
+    if (kind != PLAT_FS_DIR || !strcasecmp(name, "romfs")) return 1;
     char p[4096];
     if (snprintf(p, sizeof p, "%s/%s", c->dir, name) < (int)sizeof p) find_root(p, c->depth + 1, c->f);
     return 1;
@@ -103,7 +102,9 @@ static int find_cb(const char *name, int kind, uint64_t size, void *ctx) {
 static void find_root(const char *dir, int depth, Find *f) {
     if (depth > 4 || (f->best >= 0 && depth >= f->best)) return;
     char r[4096];
-    if (snprintf(r, sizeof r, "%s/romfs", dir) < (int)sizeof r && plat_fs_kind(r) == PLAT_FS_DIR) {
+    // "romfs" or "RomFS" (HDPacks' spelling), for file systems that tell case apart
+    if ((snprintf(r, sizeof r, "%s/romfs", dir) < (int)sizeof r && plat_fs_kind(r) == PLAT_FS_DIR) ||
+        (snprintf(r, sizeof r, "%s/RomFS", dir) < (int)sizeof r && plat_fs_kind(r) == PLAT_FS_DIR)) {
         snprintf(f->found, sizeof f->found, "%s", dir);
         f->best = depth;
         return;

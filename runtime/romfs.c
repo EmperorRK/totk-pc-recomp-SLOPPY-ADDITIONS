@@ -21,7 +21,8 @@
 // Player mods (mods.c): the files under each enabled mod's RomFS root are overlays too, checked by identity only (no
 // hash, no manifest). A path several overlays give is served by one: a player mod higher in the order beats a lower
 // one, any player mod beats the TOTK_ROMFS_MODS manifest, which beats romfs-patches (overlay_contest). A mod path that
-// matches a RomFS path only without case is served under the RomFS spelling.
+// matches a RomFS path only without case is served under the RomFS spelling. An HD texture pack ranks below every
+// other player mod whatever the order says, and gives up each texture another mod ships any file of (texpack_yield).
 //
 // The resource size table: with a player mod enabled, the game's table is rebuilt at start with the tables the mods
 // ship merged in and the entries of the mods' files raised to what they need (restbl_overlay), the members of their
@@ -507,20 +508,120 @@ static void overlay_contest(void) {
     noverlay = kept;
 }
 
+// ---- HD texture packs under the other mods
+// A texture pack (a mod whose own HeapDef grows TextureHeap, texpacks.h) upscales the game's own textures. A mod that
+// ships a texture of its own made its models for that texture, so the mod's wins: packs rank below every other player
+// mod (mod_prio), and a pack gives up every file of a texture another mod ships any file of. A texture is one name
+// under TexToGo/ with all its parts: <name>.txtg and <name>.<n>.txtg. Per file is not enough. ZGW ships some armor
+// textures as <name>.0.txtg to <name>.15.txtg only, and the 4K HDPacks pack ships <name>.txtg only: no file name
+// clashes, the game reads ZGW's parts beside the pack's 4K base and draws the armor magenta. Measured with ZGW 1.0.8
+// and HDPacks' 4K pack v1.0 on 1.2.1: with the pack on top, the weapon strip hangs on "Please wait..." (and 2 of 4
+// starts never reached the world); with ZGW on top but per file, the armor is magenta.
+static unsigned char *texpack_of;   // per mods_at index: 1 = a texture pack
+static int ntexpack_of;
+
+static int is_texpack(int k) { return k >= 0 && k < ntexpack_of && texpack_of[k]; }
+
+// A player mod's prio (MOD_PRIO), every other mod above every texture pack.
+static int mod_prio(int n, int k) { return MOD_PRIO(n, k) + (is_texpack(k) ? 0 : 2 * n); }
+
+// The texture name of a TexToGo file into out (its path without ".txtg" and a ".<n>" part number); 0 when rel is
+// no TexToGo texture.
+static int texture_stem(const char *rel, char *out, size_t cap) {
+    size_t n = strlen(rel);
+    if (strncasecmp(rel, "TexToGo/", 8) || n < 13 || strcasecmp(rel + n - 5, ".txtg") || n - 5 >= cap) return 0;
+    memcpy(out, rel, n - 5);
+    out[n - 5] = 0;
+    char *dot = strrchr(out, '.');
+    if (dot && dot > out + 8 && dot[1]) {
+        const char *d = dot + 1;
+        while (*d >= '0' && *d <= '9') d++;
+        if (!*d) *dot = 0;
+    }
+    return 1;
+}
+
+typedef struct { char *stem; int mod; } Stem;
+static int stem_order(const void *a, const void *b) { return strcasecmp(((const Stem *)a)->stem, ((const Stem *)b)->stem); }
+
+// Drops each texture pack's TexToGo files of a texture another mod ships any file of (the comment above), counted as
+// overridden on the pack and as a file conflict with the mod that keeps the texture.
+static void texpack_yield(size_t first) {
+    int any = 0;
+    for (int k = 0; k < ntexpack_of; k++) any |= texpack_of[k];
+    if (!any) return;
+    Stem *own = NULL;
+    size_t nown = 0, cap = 0;
+    char s[512];
+    for (size_t k = first; k < noverlay; k++) {
+        const Overlay *o = &overlays[k];
+        if (!o->mod || is_texpack(o->mod - 1) || !texture_stem(o->name, s, sizeof s)) continue;
+        if (nown == cap) {
+            cap = cap ? cap * 2 : 256;
+            own = realloc(own, cap * sizeof *own);
+            need(own != NULL, "texture name list");
+        }
+        own[nown] = (Stem){strdup(s), o->mod};
+        need(own[nown++].stem != NULL, "texture name");
+    }
+    if (nown) qsort(own, nown, sizeof *own, stem_order);
+    uint32_t *gave = calloc((size_t)mods_count() + 1, sizeof *gave);
+    need(gave != NULL, "texture pack counts");
+    size_t kept = first;
+    for (size_t k = first; k < noverlay; k++) {
+        Overlay *o = &overlays[k];
+        Stem key = {s, 0}, *hit = NULL;
+        if (nown && o->mod && is_texpack(o->mod - 1) && texture_stem(o->name, s, sizeof s))
+            hit = bsearch(&key, own, nown, sizeof *own, stem_order);
+        if (!hit) {
+            overlays[kept++] = *o;
+            continue;
+        }
+        ModInfo *m = mods_at(o->mod - 1);
+        m->overridden++;
+        gave[o->mod - 1]++;
+        mods_conflict(mods_at(hit->mod - 1)->id, m->id, MOD_PART_FILES, 1);
+        free(o->path);
+        free(o->name);
+    }
+    noverlay = kept;
+    for (int k = 0; k < mods_count(); k++)
+        if (gave[k])
+            rt_log("mods: %s: a texture pack: %u texture files left to the mods that ship those textures", mods_at(k)->name,
+                   gave[k]);
+    free(gave);
+    for (size_t k = 0; k < nown; k++) free(own[k].stem);
+    free(own);
+}
+
 static void mods_overlay_init(void) {
     mods_scan();
     int n = mods_count();
     const char *merged = mods_merged_romfs();
     int owner = mods_merged_owner_index();
+    free(texpack_of);
+    texpack_of = calloc((size_t)n + 1, 1);
+    need(texpack_of != NULL, "texture pack flags");
+    ntexpack_of = n;
+    for (int k = 0; k < n; k++) {
+        const ModInfo *m = mods_at(k);
+        if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK && res_heapdef_file_tex_grow_kib(m->romfs)) {
+            texpack_of[k] = 1;
+            rt_log("mods: %s: a texture pack: ranks below the other mods, and leaves them the textures they ship",
+                   m->name);
+        }
+    }
+    size_t first = noverlay;
     for (int k = 0; k < n; k++) {
         const ModInfo *m = mods_at(k);
         // a mod with ExeFS patches waits for the rebuild that applies them: half of a mod is worse than none. An
         // enabled .tkcl archive's RomFS root is its prepared folder (mods.c resolve_merged_archives).
-        if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK) mod_walk(k, MOD_PRIO(n, k), m->romfs, "");
+        if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK) mod_walk(k, mod_prio(n, k), m->romfs, "");
         // The files two enabled archives write differently, merged from all of them (build-cache/mods-merged/romfs),
         // walked under the topmost archive so layout_overlay, overlay_clash and the counts keep a ModInfo owner.
-        if (k == owner && merged[0]) mod_walk(k, MOD_PRIO(n, k) + 1, merged, "");
+        if (k == owner && merged[0]) mod_walk(k, mod_prio(n, k) + 1, merged, "");
     }
+    texpack_yield(first);
 }
 
 static void mods_overlay_log(void) {
