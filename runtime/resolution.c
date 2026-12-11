@@ -565,6 +565,21 @@ static void mod_heapdef(const char *name, const char *romfs, void *ctx) {
            grow > 0 ? ": the port grows the texture heap and the pool by the difference" : "");
 }
 
+// How much the HeapDef table under the RomFS root romfs grows TextureHeap over the game's own, in KiB; 0 when it has
+// none, cannot be read or does not grow it. For the menu's Texture packs tab (texpacks.c), which lists every mod, the
+// switched-off ones too.
+uint64_t res_heapdef_file_tex_grow_kib(const char *romfs) {
+    char path[2300], why[300];
+    if (snprintf(path, sizeof path, "%s/%s", romfs, HEAPDEF_REL) >= (int)sizeof path) return 0;
+    uint64_t n = 0;
+    uint8_t *in = plat_file_read(path, &n);
+    if (!in) return 0;
+    snprintf(why, sizeof why, "the Texture packs tab does not count it");
+    int32_t th = heapdef_tex_kib(in, (size_t)n, why);
+    free(in);
+    return th > (int32_t)TEX_HEAP_KIB ? (uint64_t)(th - (int32_t)TEX_HEAP_KIB) : 0;
+}
+
 static uint64_t mod_tex_heap_kib(void) {
     if (!MT.done) MT.done = 1, mods_peek_romfs(mod_heapdef, NULL);
     return MT.kib;

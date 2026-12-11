@@ -16,6 +16,7 @@ struct PickReq {
     std::string start;
     FolderPickDone done;
     void *ctx;
+    std::string name, patterns;   // file_pick: the type list's name and "zip;7z"; empty for a folder
 };
 
 static std::wstring wide(const std::string &utf8) {
@@ -54,7 +55,21 @@ static void pick_main(void *arg) {
     if (SUCCEEDED(hr)) {
         FILEOPENDIALOGOPTIONS opt = 0;
         d->GetOptions(&opt);
-        d->SetOptions(opt | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        if (r->patterns.empty()) {
+            d->SetOptions(opt | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        } else {
+            d->SetOptions(opt | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST);
+            std::string spec;   // "*.zip;*.7z"
+            for (size_t at = 0; at <= r->patterns.size();) {
+                size_t end = r->patterns.find(';', at);
+                if (end == std::string::npos) end = r->patterns.size();
+                if (end > at) spec += (spec.empty() ? "*." : ";*.") + r->patterns.substr(at, end - at);
+                at = end + 1;
+            }
+            std::wstring wn = wide(r->name), ws = wide(spec);
+            COMDLG_FILTERSPEC types[] = {{wn.c_str(), ws.c_str()}};
+            d->SetFileTypes(1, types);
+        }
         set_start(d, r->start);
         hr = d->Show(gfx_window_handle());
         IShellItem *item = NULL;
@@ -77,6 +92,15 @@ static void pick_main(void *arg) {
 extern "C" void folder_pick(const char *start, FolderPickDone done, void *ctx) {
     PickReq *r = new PickReq{start ? start : "", done, ctx};
     if (!plat_thread_spawn(pick_main, r, "folder dialog", 0)) {
+        rt_log("folder_pick: cannot start the dialog thread");
+        done(NULL, ctx);
+        delete r;
+    }
+}
+
+extern "C" void file_pick(const char *start, const char *name, const char *patterns, FolderPickDone done, void *ctx) {
+    PickReq *r = new PickReq{start ? start : "", done, ctx, name ? name : "", patterns && *patterns ? patterns : "*"};
+    if (!plat_thread_spawn(pick_main, r, "file dialog", 0)) {
         rt_log("folder_pick: cannot start the dialog thread");
         done(NULL, ctx);
         delete r;

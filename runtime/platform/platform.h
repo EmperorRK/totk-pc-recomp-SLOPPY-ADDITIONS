@@ -497,6 +497,10 @@ int plat_restart(void);
 // Starts argv[0] with the arguments argv[1..] (NULL-terminated, UTF-8) in folder cwd, detached from this process: no
 // console, no handle of this one. 1 when it started (the setup window that rebuilds the game, runtime/cheats.c).
 int plat_spawn(const char *const *argv, const char *cwd);
+// Unpacks the archive (zip, 7z, rar, tar; the formats libarchive reads) into the folder dest, which exists, and waits
+// until that is done: Windows' own tar.exe (System32, libarchive), bsdtar elsewhere. No console window. 1 when the
+// unpacker ran and reported success; else 0 and why in err (for the log and the menu).
+int plat_unpack(const char *archive, const char *dest, char *err, size_t cap);
 // In a process plat_restart started: waits, at most timeout_ms, until the process that started it has exited. 1 after
 // the wait, -1 on timeout, 0 when there is nothing to wait for (not started by plat_restart, or that process is gone).
 int plat_restart_wait(uint32_t timeout_ms);

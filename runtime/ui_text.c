@@ -453,6 +453,34 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HIDE_ITEM_SPARKLE] = "Hide item sparkle",
     [UI_MENU_HIDE_ITEM_SPARKLE_DESC] = "Removes the sparkle on items lying on the ground. The items stay where they are "
                                        "and can still be picked up. Applies after a restart.",
+    [UI_MENU_TAB_TEXPACKS] = "Texture packs",
+    [UI_MENU_TP_HD_GROUP] = "4K Texture Pack (HDPacks)",
+    [UI_MENU_TP_HD_ON] = "Installed as \"%s\" and on: the texture heap grows by %llu MB.",
+    [UI_MENU_TP_HD_OFF] = "Installed as \"%s\", switched off. Switch it on below.",
+    [UI_MENU_TP_HD_MISSING] = "Not installed. Get it on Nexus Mods (a free account is needed there), then import the "
+                              "file you downloaded here.",
+    [UI_MENU_TP_GET] = "Get it on Nexus Mods",
+    [UI_MENU_TP_GET_DESC] = "Opens the pack's download page in your browser. Download its main file (the full 4K "
+                            "texture pack, about 6.5 GB), then choose Import a downloaded pack. The pack is made by "
+                            "HDPacks; the port does not download or ship it.",
+    [UI_MENU_TP_IMPORT] = "Import a downloaded pack",
+    [UI_MENU_TP_IMPORT_DESC] = "Choose the pack's archive (.zip, .7z or .rar). It is unpacked into the mods folder as a "
+                               "mod of its own, which takes a few minutes and about as much disk space as the archive. "
+                               "Your other mods stay as they are. The pack loads at the next start.",
+    [UI_MENU_TP_TYPE] = "Texture pack archive",
+    [UI_MENU_TP_PICKING] = "Choosing a file...",
+    [UI_MENU_TP_UNPACKING] = "Unpacking %s... %llu s",
+    [UI_MENU_TP_DONE] = "Imported as \"%s\": restart the game to load it",
+    [UI_MENU_TP_FAILED] = "Import failed: %s",
+    [UI_MENU_TP_INSTALLED_GROUP] = "Installed texture packs",
+    [UI_MENU_TP_NONE] = "No texture pack in the mods folder. A texture pack here is a mod with its own heap table that "
+                        "grows the texture heap, as packs made for the emulators' 8 GB memory option have.",
+    [UI_MENU_TP_PACK_DESC] = "Its own heap table grows the texture heap by %llu MB. The port grows the game's memory by "
+                             "twice that, which the PC commits while the game runs (RAM plus the page file). Switching "
+                             "it applies at the next start. The Mods tab has its load order and conflicts.",
+    [UI_MENU_TP_MEMORY_GROUP] = "Memory",
+    [UI_MENU_TP_MEMORY_NOTE] = "A 4K pack takes about 7 GB more PC memory and much more video memory. Texture "
+                               "compression keeps its textures at a quarter of the video memory.",
     [UI_MENU_MUTE_DIALOGUE_CUE] = "Mute dialogue clicks",
     [UI_MENU_MUTE_DIALOGUE_CUE_DESC] = "Silences the click when you press A to go on to the next line of a conversation "
                                        "and the sound when you choose a reply. Applies after a restart.",
@@ -1615,6 +1643,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "билинейное (FSR только увеличивает)",
     [UI_MENU_TAB_CHEATS] = "Читы",
     [UI_MENU_TAB_QOL] = "Удобства",
+    [UI_MENU_TAB_TEXPACKS] = "Пакеты текстур",
     [UI_MENU_QOL_ULTRAHAND] = "Ультрахенд без предела деталей",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ультрахенд продолжает принимать детали сверх 21 — предела больше нет (128 деталей). Выкл. — как в игре, 22-я деталь отклоняется. Сборки больше ~40 не проверялись.",
     [UI_MENU_CHEATS_NONE] = "Для этой версии игры читов нет. Читы мода — это файл читов Atmosphere в его папке cheats "
@@ -2401,6 +2430,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS_DESC] = "Aumento de nitidez da cena 3D após o AMD FSR 3.1 ou FSR 4; 0 desliga.",
     [UI_MENU_TAB_CHEATS] = "Cheats",
     [UI_MENU_TAB_QOL] = "Qualidade de vida",
+    [UI_MENU_TAB_TEXPACKS] = "Texturas",
     [UI_MENU_QOL_ULTRAHAND] = "Peças do Ultrahand ilimitadas",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "O Ultrahand continua aceitando peças além de 21; o limite acabou (128 peças). Desligado é o original, onde a 22ª peça é recusada. Acima de ~40 não foi testado.",
     [UI_MENU_CHEATS_NONE] = "Nenhum cheat para esta versão do jogo. Os cheats de um mod são um arquivo de cheats do "
@@ -3255,6 +3285,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS_DESC] = "AMD FSR 3.1 或 FSR 4 之后 3D 场景的锐化强度；0 为关闭。",
     [UI_MENU_TAB_CHEATS] = "金手指",
     [UI_MENU_TAB_QOL] = "便利性",
+    [UI_MENU_TAB_TEXPACKS] = "纹理包",
     [UI_MENU_QOL_ULTRAHAND] = "究极手部件无上限",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "究极手可以继续连接超过 21 个部件，上限已移除（128 个）。关闭为原版，第 22 个会被拒绝。超过约 40 个未测试。",
     [UI_MENU_CHEATS_NONE] = "此游戏版本没有金手指。模组的金手指是它的 cheats 文件夹中以游戏构建命名的 Atmosphere "
@@ -4234,6 +4265,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR vergrößert nur)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
     [UI_MENU_TAB_QOL] = "Komfort",
+    [UI_MENU_TAB_TEXPACKS] = "Texturpakete",
     [UI_MENU_QOL_ULTRAHAND] = "Ultrahand-Bauteile unbegrenzt",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand nimmt weiter Teile über 21 hinaus an; die Grenze ist weg (128 Teile). Aus ist das Original, in dem das 22. Teil abgelehnt wird. Über ~40 ist ungetestet.",
     [UI_MENU_CHEATS_NONE] = "Keine Cheats für diese Spielversion. Die Cheats eines Mods sind eine "
@@ -5256,6 +5288,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "bilinéaire (FSR ne fait qu'agrandir)",
     [UI_MENU_TAB_CHEATS] = "Triches",
     [UI_MENU_TAB_QOL] = "Confort",
+    [UI_MENU_TAB_TEXPACKS] = "Packs de textures",
     [UI_MENU_QOL_ULTRAHAND] = "Pièces Ultrahand illimitées",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "L'Ultrahand accepte des pièces au-delà de 21 ; la limite a disparu (128 pièces). Désactivé = l'original, où la 22e pièce est refusée. Au-delà de ~40 non testé.",
     [UI_MENU_CHEATS_NONE] = "Aucun code de triche pour cette version du jeu. Les codes d'un mod sont un fichier de "
@@ -6263,6 +6296,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "bilineal (FSR solo amplía)",
     [UI_MENU_TAB_CHEATS] = "Trucos",
     [UI_MENU_TAB_QOL] = "Calidad de vida",
+    [UI_MENU_TAB_TEXPACKS] = "Packs de texturas",
     [UI_MENU_QOL_ULTRAHAND] = "Piezas de Ultrahand ilimitadas",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "El Ultrahand sigue aceptando piezas más allá de 21; el límite desapareció (128 piezas). Desactivado es el original, donde se rechaza la pieza 22. Más de ~40 sin probar.",
     [UI_MENU_CHEATS_NONE] = "No hay trucos para esta versión del juego. Los trucos de un mod son un archivo de trucos "
@@ -7272,6 +7306,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "bilineare (FSR solo ingrandisce)",
     [UI_MENU_TAB_CHEATS] = "Trucchi",
     [UI_MENU_TAB_QOL] = "Qualità della vita",
+    [UI_MENU_TAB_TEXPACKS] = "Pacchetti texture",
     [UI_MENU_QOL_ULTRAHAND] = "Parti Ultrahand illimitate",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "L'Ultrahand continua ad accettare parti oltre 21; il limite non c'è più (128 parti). Disattivato è l'originale, dove la 22ª parte viene rifiutata. Oltre ~40 non testato.",
     [UI_MENU_CHEATS_NONE] = "Nessun trucco per questa versione del gioco. I trucchi di una mod sono un file di "
@@ -8262,6 +8297,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "bilineair (FSR vergroot alleen)",
     [UI_MENU_TAB_CHEATS] = "Cheats",
     [UI_MENU_TAB_QOL] = "Gebruiksgemak",
+    [UI_MENU_TAB_TEXPACKS] = "Texturepakketten",
     [UI_MENU_QOL_ULTRAHAND] = "Ultrahand-onderdelen onbeperkt",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand blijft onderdelen aannemen voorbij 21; de limiet is weg (128 onderdelen). Uit is het origineel, waarin het 22e onderdeel wordt geweigerd. Boven ~40 ongetest.",
     [UI_MENU_CHEATS_NONE] = "Geen cheats voor deze spelversie. De cheats van een mod zijn een Atmosphère-cheatbestand "
@@ -9123,6 +9159,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "バイリニア (FSR は拡大のみ)",
     [UI_MENU_TAB_CHEATS] = "チート",
     [UI_MENU_TAB_QOL] = "快適性",
+    [UI_MENU_TAB_TEXPACKS] = "テクスチャパック",
     [UI_MENU_QOL_ULTRAHAND] = "ウルトラハンドのパーツ無制限",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "ウルトラハンドは 21 個を超えてもパーツを受け付けます（上限は 128 個）。オフで元の動作に戻り、22 個目は拒否されます。約 40 個超は未検証。",
     [UI_MENU_CHEATS_NONE] = "このゲームバージョン用のチートはありません。Mod のチートは、その cheats フォルダーにある、ゲームのビルド名を付けた Atmosphère のチートファイルです: "
@@ -9967,6 +10004,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "바이리니어 (FSR은 확대 전용)",
     [UI_MENU_TAB_CHEATS] = "치트",
     [UI_MENU_TAB_QOL] = "편의성",
+    [UI_MENU_TAB_TEXPACKS] = "텍스처 팩",
     [UI_MENU_QOL_ULTRAHAND] = "울트라핸드 부품 무제한",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "울트라핸드는 21개를 넘겨도 부품을 계속 받습니다(한도 128개). 끄면 원래대로 22번째가 거부됩니다. 약 40개 초과는 미검증.",
     [UI_MENU_CHEATS_NONE] = "이 게임 버전용 치트가 없습니다. 모드의 치트는 그 cheats 폴더에 있는, 게임 빌드 이름을 붙인 Atmosphère 치트 파일입니다: "
@@ -10681,6 +10719,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_DOWN] = "bilinear (FSR only enlarges)",
     [UI_MENU_TAB_CHEATS] = "Cheat",
     [UI_MENU_TAB_QOL] = "Tiện lợi",
+    [UI_MENU_TAB_TEXPACKS] = "Gói kết cấu",
     [UI_MENU_QOL_ULTRAHAND] = "Bộ phận Ultrahand không giới hạn",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand tiếp tục nhận bộ phận quá 21; giới hạn đã bị bỏ (128 bộ phận). Tắt là nguyên bản, bộ phận thứ 22 bị từ chối. Trên ~40 chưa kiểm chứng.",
     [UI_MENU_CHEATS_NONE] = "Không có cheat cho phiên bản game này. Cheat của mod là tệp cheat Atmosphere trong thư mục "
