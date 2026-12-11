@@ -2,10 +2,21 @@ ZGW on TotK Recomp: the port changes, as a diff. Apply from the install folder (
 from patch\ over build-kit\ instead. Both do the same thing; the files under patch\ are what the tool installs.
 
 diff --git a/runtime/plugin_init.c b/runtime/plugin_init.c
-index 0994ed9..8fb7c61 100644
 --- a/runtime/plugin_init.c
 +++ b/runtime/plugin_init.c
-@@ -90,6 +90,8 @@ enum { PERM_R = 1, PERM_RW = 3, PERM_RX = 5 };
+@@ -34,8 +34,9 @@
+ //   - GetInfo 65001 (svc.c) gives it the current process handle; MapProcessMemory maps main's .text and its own pages
+ //     at the picked address. Guest addresses are host addresses and the modules are not file-backed, so an alias is a
+ //     copy: its pages hold the source's bytes when mapped, and the words written through it are written into the
+-//     source when it is unmapped and when the init returns. That is how the stubs reach the plugin's image and the
+-//     hook branches reach main's .text.
++//     source when it is unmapped and when the init returns, and on game 1.4.3 also when cache maintenance (DC
++//     CVAU/CVAC/CIVAC, IC IVAU) targets the alias or source. That is how the stubs reach the plugin's image, how the
++//     hook branches reach main's .text, and how ZGW's 1.4.3 hooks read back their writes before the unmap.
+ //   - nn::oe::GetDisplayVersion is answered with this build's game version, so the plugin picks its table for the
+ //     installed game without the applet services.
+ //   - GetInfo 6, 16 and 17, the total memory and the system resource size and use, are constants (memory.c
+@@ -90,6 +91,8 @@
  #define R_INVALID_HANDLE 0xe401u
  #define R_LIMIT_REACHED 0x10801u
  #define SYM_DISPLAY_VERSION "_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE"
@@ -14,7 +25,7 @@ index 0994ed9..8fb7c61 100644
  
  typedef struct {
      uint64_t dst, src, size;
-@@ -103,7 +105,7 @@ static uint64_t pool_base;
+@@ -103,7 +106,7 @@
  static int running;   // a plugin's init runs: svcs and imports are counted
  static int play;      // plugins_start: a refused SVC fails the plugin instead of ending the process
  static char failed[256];   // play: why the running init was refused
@@ -23,7 +34,67 @@ index 0994ed9..8fb7c61 100644
  static struct { const char *name; uint64_t calls; } imports[MAX_IMPORTS];
  static int nimports;
  static uint8_t **pre;   // per loaded module: its image before the plugins' inits
-@@ -258,7 +260,8 @@ static int plugin_svc(Cpu *c, uint32_t imm, uint64_t pc) {
+@@ -173,21 +176,47 @@
+     return NULL;
+ }
+ 
+-// Writes the words changed through an alias into its source. The source's read-only pages (sealed .text and .rodata)
+-// are made writable for the copy and sealed again.
++// Writes the words changed through an alias in the page at off into its source. A sealed page (.text and .rodata) is
++// made writable for the copy and sealed again. The page's snapshot then holds the new bytes, so a later call writes
++// only what changes after this one; each page's snapshot stands alone, so flushing one page loses nothing of another.
++static void publish_page(const RtLoaded *m, Alias *al, uint64_t off) {
++    const uint8_t *now = (const uint8_t *)(uintptr_t)al->dst;
++    if (!memcmp(now + off, al->snap + off, PAGE)) return;
++    uint64_t page = al->src + off;
++    int sealed = page - m->base < m->data_off;
++    if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_RW)) rt_fatal("plugin-init: cannot unseal %#llx", (unsigned long long)page);
++    for (uint64_t w = 0; w < PAGE; w += 4)
++        if (memcmp(now + off + w, al->snap + off + w, 4)) memcpy((void *)(uintptr_t)(page + w), now + off + w, 4);
++    if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_READ)) rt_fatal("plugin-init: cannot seal %#llx", (unsigned long long)page);
++    memcpy(al->snap + off, now + off, PAGE);
++}
++
++// Writes every word changed through an alias into its source (publish_page over all its pages).
+ static void flush(Alias *al) {
+     const RtLoaded *m = module_holding(al->src, al->size);
+-    const uint8_t *now = (const uint8_t *)(uintptr_t)al->dst;
+-    for (uint64_t off = 0; off < al->size; off += PAGE) {
+-        if (!memcmp(now + off, al->snap + off, PAGE)) continue;
+-        uint64_t page = al->src + off;
+-        int sealed = page - m->base < m->data_off;
+-        if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_RW)) rt_fatal("plugin-init: cannot unseal %#llx", (unsigned long long)page);
+-        for (uint64_t w = 0; w < PAGE; w += 4)
+-            if (memcmp(now + off + w, al->snap + off + w, 4)) memcpy((void *)(uintptr_t)(page + w), now + off + w, 4);
+-        if (sealed && !plat_mem_protect(page, PAGE, PLAT_PROT_READ)) rt_fatal("plugin-init: cannot seal %#llx", (unsigned long long)page);
++    for (uint64_t off = 0; off < al->size; off += PAGE) publish_page(m, al, off);
++}
++
++void (*rt_plugin_cache_sync)(uint64_t addr);
++
++// Flushes the one page of any live MapProcessMemory alias that addr falls in (either the RW alias or its RX source).
++// Horizon's svcMapProcessMemory shares physical pages between dst and src; our copy-backed alias only copies on unmap
++// unless cache maintenance (DC CVAU/CVAC/CIVAC, IC IVAU) publishes the addressed page while the alias is still mapped.
++// One page per instruction: ZGW maps main's .text as one 43.7 MiB alias and cleans it line by line, so a whole-alias
++// flush per instruction cost about 3 ms each and some 15 s of plugin start on 1.4.3 (issue #32).
++static void cache_sync(uint64_t addr) {
++    for (int i = 0; i < naliases; i++) {
++        Alias *al = &aliases[i];
++        if (!al->live) continue;
++        uint64_t off;
++        if (addr >= al->dst && addr < al->dst + al->size) off = addr - al->dst;
++        else if (addr >= al->src && addr < al->src + al->size) off = addr - al->src;
++        else continue;
++        off &= ~(uint64_t)(PAGE - 1);
++        const RtLoaded *m = module_holding(al->src + off, PAGE);
++        if (m) publish_page(m, al, off);
++        else flush(al);
+     }
+-    memcpy(al->snap, now, al->size);   // flushed: a later flush writes only what changes after this one
+ }
+ 
+ static uint32_t process_memory(int unmap, uint64_t dst, uint32_t process, uint64_t src, uint64_t size) {
+@@ -258,7 +287,8 @@
      case 0x01: case 0x06: case 0x1E: case 0x27: case 0x74: case 0x75: return 0;
      case 0x29: {
          uint32_t id = (uint32_t)c->x[1];
@@ -33,7 +104,7 @@ index 0994ed9..8fb7c61 100644
              info_count[id]++;
              return 0;
          }
-@@ -300,6 +303,19 @@ static void plugin_import(Cpu *c) {
+@@ -300,6 +330,19 @@
          memcpy((void *)(uintptr_t)c->x[0], v, sizeof v);
          return;
      }
@@ -53,7 +124,7 @@ index 0994ed9..8fb7c61 100644
      uint64_t outer = import_lr;   // an import that calls back into the plugin, which imports again
      import_lr = c->x[30];
      rt_original(c);
-@@ -422,7 +438,7 @@ static void write_record(const char *refused) {
+@@ -422,7 +465,7 @@
          if (svc_count[i]) fprintf(f, "%s\"%#x\": %llu", first ? "" : ", ", i, (unsigned long long)svc_count[i]), first = 0;
      fputs("},\n\"get_info\": {", f);
      first = 1;
@@ -62,7 +133,18 @@ index 0994ed9..8fb7c61 100644
          if (info_count[i]) fprintf(f, "%s\"%d\": %llu", first ? "" : ", ", i, (unsigned long long)info_count[i]), first = 0;
      if (info_65001) fprintf(f, "%s\"65001\": %llu", first ? "" : ", ", (unsigned long long)info_65001);
      fputs("},\n\"imports\": {", f);
-@@ -614,8 +630,18 @@ static void check_writes(int plugin, int first_alias, char *why, size_t cap) {
+@@ -458,6 +501,10 @@
+     ldr_plugin_import = plugin_import;
+     rt_process_memory = process_memory;
+     rt_plugin_svc = plugin_svc;
++    // Game 1.4.3 only: ZGW's 1.4.3 hooks (among them the mimics' AINB node registration) read their branch back
++    // through main's .text before the unmap and roll back when they do not see it. On 1.2.1 an early flush lets ZGW's
++    // nop over a bl reach main before ZGW hooks the same word, and the plugin checker refuses the plugin.
++    rt_plugin_cache_sync = RT_V143 ? cache_sync : NULL;
+ 
+     const RtGuestLayout *g = mem_layout();
+     uint64_t main_base = rt_layout[0].base;
+@@ -614,8 +661,18 @@
          const RtLoaded *m = ldr_module(i);
          if (!pre[i]) continue;
          uint8_t *now = (uint8_t *)(uintptr_t)m->base;
@@ -81,6 +163,22 @@ index 0994ed9..8fb7c61 100644
              for (uint64_t w = off; w < off + PAGE; w += 4) {
                  uint32_t a, b;
                  memcpy(&a, pre[i] + w, 4);
+@@ -663,6 +720,7 @@
+     if (!nrun) {   // every plugin's mod off or gone: the game sees its address space as without plugins
+         mem_query_hook = NULL;
+         rt_process_memory = NULL;
++        rt_plugin_cache_sync = NULL;
+         return 0;
+     }
+     uint64_t t0 = plat_now_ms();
+@@ -700,6 +758,7 @@
+     pre = NULL;
+     mem_query_hook = NULL;    // the game's own QueryMemory sees its address space as without plugins
+     rt_process_memory = NULL; // a callback that maps process memory stops with a named fatal (svc.c)
++    rt_plugin_cache_sync = NULL;
+     int on = 0;
+     for (int i = 0; i < RT_PLUGIN_COUNT; i++) {
+         if (!run[i]) continue;
 diff --git a/tools/exefs_plugins.py b/tools/exefs_plugins.py
 index 1c7f831..c7dd0e2 100644
 --- a/tools/exefs_plugins.py

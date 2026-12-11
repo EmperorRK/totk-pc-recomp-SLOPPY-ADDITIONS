@@ -48,11 +48,14 @@ $script:ZgwPatchFiles = @(
     [pscustomobject]@{
         Rel  = 'runtime\plugin_init.c'
         Orig = 'c397268c9127f7d0192d126e272e04fce56dc5f6b1c528f038c31b01e313b452'
-        # The files of releases 1.3.5.3 and 1.3.5.4 (their cache-sync change stops ZGW's code on game 1.2.1) and of
-        # 1.3.5 to 1.3.5.5: the tool puts the current file back, whose cache sync runs on game 1.4.3 only.
+        # The files of releases 1.3.5.3 and 1.3.5.4 (their cache-sync change stops ZGW's code on game 1.2.1), of
+        # 1.3.5 to 1.3.5.5, and of 1.3.5.6 to 1.3.6.4 (a cache sync that flushed the whole alias per instruction, about
+        # 15 s of plugin start on 1.4.3, issue #32): the tool puts the current file back, whose cache sync runs on game
+        # 1.4.3 only and flushes one page per instruction.
         Old  = @('576147c38637c22c61ceb99c6e3cd17ac824998799294cb5f61d2ed1c34f188e',
-                 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534')
-        New  = 'd2d42a45a9b13c1ca72a34a4c67b60198e36059b7b7b71bff3e8d5776e6487d0'
+                 'b10d0f928fa4413e7f0efefb639a371968b4852f56060ddf09f2d6b24e249534',
+                 'd2d42a45a9b13c1ca72a34a4c67b60198e36059b7b7b71bff3e8d5776e6487d0')
+        New  = '1573fb61d1b9ebf76f3b069cb6f2578359e8d3f59394af67748e11d63d9b131e'
     },
     [pscustomobject]@{
         Rel  = 'tools\exefs_plugins.py'

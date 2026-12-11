@@ -19,7 +19,7 @@ camera, a profiler and quality-of-life fixes on top.
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
 **[Download the latest release][latest-release]** ·
-[What's in 1.3.6.4](#whats-in-1364) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
+[What's in 1.3.7](#whats-in-137) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
 [Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
 [Report a problem](#reporting-a-problem)
@@ -27,7 +27,7 @@ camera, a profiler and quality-of-life fixes on top.
 This is a fork, not the upstream project. It builds on
 [valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
 
-## What's in 1.3.6.4
+## What's in 1.3.7
 
 <!-- Every feature the current release includes, as of 1.3.6. Keep in step with "Features in 1.3.6 and later" in
      CHANGELOG.md, which the release notes repeat. A later release adds or changes bullets here. -->
@@ -56,6 +56,9 @@ This is a fork, not the upstream project. It builds on
   under Link and come out below it (on by default, Quality of life tab). [More](#quality-of-life-and-the-ports-fixes)
 - **Quality of life:** Ultrahand part limit 128, durability numbers, a pipeline profiler and the
   port's high-frame-rate fixes. [More](#quality-of-life-and-the-ports-fixes)
+- **Sound mutes and a hidden item sparkle:** five separate switches silence the pickup chime, the talk cue, the other
+  A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
+  the ground (Quality of life tab). All off by default. [More](#quality-of-life-and-the-ports-fixes)
 
 Each one, with where it is in the menu and its default: [Features at a glance](#features-at-a-glance). Every release's
 fixes: [CHANGELOG.md](CHANGELOG.md).
@@ -141,7 +144,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.6.4](#whats-in-1364); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
+| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.3.7](#whats-in-137); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
 | **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is broken right now and should not be enabled; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
@@ -167,6 +170,8 @@ says whether it is on before you touch it.
 | [Cursor key](#controls-and-hotkeys) (F9) and *Restart now* | Keybinds, bottom row | both | on |
 | [Unlimited amiibo, rare-drop selector](#amiibo) | Amiibo, Cheats | both | off |
 | [Durability numbers](#quality-of-life-and-the-ports-fixes) | Quality of life | both | off |
+| [Sound mutes](#quality-of-life-and-the-ports-fixes): pickup chime, talk cue, A-button cues, pouch full, dialogue clicks | Sound | both | off |
+| [Hide item sparkle](#quality-of-life-and-the-ports-fixes) | Quality of life | both | off |
 | [DLSS models M and L](#graphics-suite) | Screen | both | — |
 | [Colour grading](#graphics-suite): curves, 10-bit SDR, `.cube` LUTs | Color | both | off |
 | [Ambient occlusion, reflections and GI](#graphics-suite) | Lighting | both | off |
@@ -311,6 +316,12 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
   through Ascend's own preview, or down to the Depths where a route leads there. The Quality of life tab switches it.
   Based on [Ultimate Ascend](https://gamebanana.com/mods/734679) (MIT).
 - **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128 (on by default), and **Durability numbers** (off by default: shows the hovered weapon's, bow's or shield's remaining uses above the D-pad quick-select frame, hidden while sliding).
+- **Sound mutes** (Sound tab, five switches, each off by default and applied at the next start): the item pickup
+  chime; the cue when you press A to talk; the cue of the other A-button actions (open, examine, take, sit, ...); the
+  refusal when a pouch is full, weapons, bows and shields included; and the dialogue clicks (the next line, choosing a
+  reply). Only the named cue goes: Link putting an item away and a door's own sound stay.
+- **Hide item sparkle** (Quality of life tab, off by default, applied at the next start): the glint on items lying on
+  the ground goes; the items stay and can be picked up.
 - **The port's high-frame-rate fixes,** on by default and each one switchable: climbing, the two Shrine launchers'
   timing, lightning chances per frame, the audio drain, the physics bounce, the real-time clock and the cloth clock,
   plus stutter-free frame pacing.
