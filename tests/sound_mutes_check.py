@@ -4,7 +4,9 @@ The tables come from the player's game (SLink2/slink2.Product.*.bslnk.zs with th
 `tkvsc export --decompress`) and stay under build/; none is in the repository. Each must give every mute at least one
 call; tools/slink_probe.py shows the same calls by name.
 
-Usage: sound_mutes_check.py FILE.bslnk [FILE.bslnk ...]
+The effect-link tables (ELink2/elink2.Product.*.belnk.zs, decoded the same way) check the item sparkle switch.
+
+Usage: sound_mutes_check.py FILE.bslnk|FILE.belnk [...]
 """
 import os
 import subprocess

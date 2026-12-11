@@ -1,6 +1,8 @@
 // Five sound mutes (Sound tab): the item pickup chime, the cue when Link starts talking to someone, the cue of the
 // other A-button actions (open a door, examine, sit, take, ...), the cue when an item cannot be picked up because the
-// pouch is full, and the dialogue clicks (the next line, choosing a reply). Each one is its own switch, off by default; a change takes effect at the next start.
+// pouch is full, and the dialogue clicks (the next line, choosing a reply). Each one is its own switch, off by default;
+// a change takes effect at the next start. The same file holds the item sparkle switch (TOTK_HIDE_ITEM_SPARKLE, item_sparkle_patch below), an edit of the
+// effect-link table (ELink2/elink2.Product.*.belnk.zs) served the same way.
 //
 // The game decides these cues in its sound-link table (SLink2/slink2.Product.*.bslnk.zs, an XLNK file), not in code:
 //   - UI_GlobalSound: PickUp_Default, PickUp_KeySmall and PickUp_Weapon play SYS_ItemGet_Common (the pickup chime;
@@ -118,7 +120,7 @@ static int read_layout(const Buf *b, Layout *L) {
         if (s && !strcmp(s, "Volume")) L->volume_bit = (int)i;
         if (s && !strcmp(s, "RuntimeAssetName")) L->asset_name_bit = (int)i;
     }
-    return L->volume_bit >= 0 && L->asset_name_bit >= 0;
+    return L->asset_name_bit >= 0;   // the effect-link table has no Volume; the sound mutes check it themselves
 }
 
 static int64_t user_at(const Buf *b, const Layout *L, const char *name) {
@@ -264,7 +266,7 @@ int sound_mutes_patch(uint8_t *data, size_t size, const unsigned char on[SOUND_M
     Buf b = {data, size};
     Layout L;
     for (int i = 0; i < SOUND_MUTE_COUNT; i++) counts[i] = 0;
-    if (!read_layout(&b, &L)) return 0;
+    if (!read_layout(&b, &L) || L.volume_bit < 0) return 0;
     int64_t pickup = user_at(&b, &L, "UI_GlobalSound"), docmd = user_at(&b, &L, "UI_DoCommand_00"),
             pouch = user_at(&b, &L, "UI_Pouch_00");
     if (docmd < 0 && pickup < 0) return 0;   // another XLNK file (the effect links)
@@ -316,6 +318,51 @@ int sound_mutes_patch(uint8_t *data, size_t size, const unsigned char on[SOUND_M
     return found;
 }
 
+// The item sparkle (the glint on items lying on the ground) is the effect-link user ReactionHit's keys ItemKirakira,
+// ItemKirakira_1E, ItemKirakira_NoPenetrate and ItemKirakira_Plus; the game looks them up by name. Each key's name
+// offset moves 4 bytes on, to the same string without "Item" (Kirakira, Kirakira_1E, ...), so the game's lookups find
+// nothing and it draws no sparkle. A user's keys are found by binary search over its sorted index (two bytes per call
+// after the user params), so the renamed keys must keep that order: checked over the whole index, else undone.
+static const char *const sparkle_keys[] = {"ItemKirakira", "ItemKirakira_1E", "ItemKirakira_NoPenetrate",
+                                           "ItemKirakira_Plus"};
+
+int item_sparkle_patch(uint8_t *data, size_t size) {
+    Buf b = {data, size};
+    Layout L;
+    static Call calls[4096];
+    if (!read_layout(&b, &L)) return 0;
+    int64_t user = user_at(&b, &L, "ReactionHit");
+    int n = user >= 0 ? user_calls(&b, &L, (uint64_t)user, calls, 4096) : -1;
+    if (n <= 0) return 0;
+    uint64_t saved[4], where[4];
+    int moved = 0;
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < 4; k++)
+            if (calls[i].key && !strcmp(calls[i].key, sparkle_keys[k]) && moved < 4) {
+                uint64_t pos = rd64(&b, calls[i].at);
+                where[moved] = calls[i].at;
+                saved[moved++] = pos;
+                pos += 4;
+                memcpy(data + calls[i].at, &pos, 8);
+            }
+    // The sorted index: the renamed keys must still be in rising byte order with all the others (equal neighbours are
+    // allowed: ReactionHit has two ReactionFire calls).
+    uint64_t idx = (uint64_t)user + 0x38 + rd16(&b, (uint64_t)user + 4) * 8ull + L.nuser_params * 4ull;
+    const char *prev = NULL;
+    int sorted = moved > 0 && in(&b, idx, (uint64_t)n * 2);
+    for (int j = 0; sorted && j < n; j++) {
+        uint16_t c = rd16(&b, idx + j * 2ull);
+        const char *k = c < n ? name_at(&b, L.names, rd64(&b, calls[c].at)) : NULL;
+        if (!k || (prev && strcmp(prev, k) > 0)) sorted = 0;
+        prev = k;
+    }
+    if (!sorted) {
+        for (int m = 0; m < moved; m++) memcpy(data + where[m], &saved[m], 8);
+        return 0;
+    }
+    return moved;
+}
+
 #ifndef SOUND_MUTES_NO_RUNTIME
 #define MAX_RAW (64u << 20)
 
@@ -327,24 +374,22 @@ static const char *const setting[SOUND_MUTE_COUNT] = {
     [SOUND_MUTE_DIALOGUE] = "TOTK_MUTE_DIALOGUE_CUE",
 };
 
-int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
-    unsigned char on[SOUND_MUTE_COUNT];
-    int any = 0;
-    for (int m = 0; m < SOUND_MUTE_COUNT; m++) any |= on[m] = (unsigned char)(cfg_bool(setting[m]) != 0);
-    *out = NULL;
-    if (!any || !in) return any;   // in == NULL: only asks whether a mute is on
-    int ok = 0, counts[SOUND_MUTE_COUNT];
+// Unpacks the game's table in[0..n) with the zs.zsdic dictionary of Pack/ZsDic.pack.zs, runs patch on it and packs it
+// again with the same dictionary into *out (malloc'd). 1 when *out holds it; `what` names the change in the log.
+static int repack(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
+                  size_t *out_n, int (*patch)(uint8_t *raw, size_t size, void *ctx), void *ctx) {
+    int ok = 0;
     uint8_t *dics = NULL, *raw = NULL;
     ZSTD_DDict *dd = NULL;
     ZSTD_CDict *cd = NULL;
     void *z = NULL;
-    // The dictionaries: Pack/ZsDic.pack.zs is a SARC compressed without one; the table uses zs.zsdic.
+    // The dictionaries: Pack/ZsDic.pack.zs is a SARC compressed without one; the link tables use zs.zsdic.
     unsigned long long dn = ZSTD_getFrameContentSize(zsdic, zsdic_n);
     size_t dic_at, dic_n;
     if (dn == ZSTD_CONTENTSIZE_UNKNOWN || dn == ZSTD_CONTENTSIZE_ERROR || dn > MAX_RAW || !(dics = malloc((size_t)dn)) ||
         ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn ||
         !sarc_member(dics, (size_t)dn, "zs.zsdic", &dic_at, &dic_n)) {
-        rt_log("sound mutes: no zs.zsdic in Pack/ZsDic.pack.zs; every sound stays");
+        rt_log("%s: no zs.zsdic in Pack/ZsDic.pack.zs; the game's table stays", what);
         goto done;
     }
     unsigned long long rn = ZSTD_getFrameContentSize(in, n);
@@ -352,18 +397,13 @@ int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_
     dd = ZSTD_createDDict(dics + dic_at, dic_n);
     if (!dd || id != ZSTD_getDictID_fromDDict(dd) || rn == ZSTD_CONTENTSIZE_UNKNOWN ||
         rn == ZSTD_CONTENTSIZE_ERROR || rn > MAX_RAW || !(raw = malloc((size_t)rn))) {
-        rt_log("sound mutes: the sound-link table is not a zs.zsdic frame with a size; every sound stays");
+        rt_log("%s: the link table is not a zs.zsdic frame with a size; the game's table stays", what);
         goto done;
     }
     ZSTD_DCtx *dctx = ZSTD_createDCtx();
     size_t got = dctx ? ZSTD_decompress_usingDDict(dctx, raw, (size_t)rn, in, n, dd) : 0;
     ZSTD_freeDCtx(dctx);
-    if (ZSTD_isError(got) || got != rn || !sound_mutes_patch(raw, (size_t)rn, on, counts)) {
-        rt_log("sound mutes: no muted cue found in the sound-link table; every sound stays");
-        goto done;
-    }
-    for (int m = 0; m < SOUND_MUTE_COUNT; m++)
-        if (on[m] && !counts[m]) rt_log("sound mutes: %s finds nothing to mute in this game version's table", setting[m]);
+    if (ZSTD_isError(got) || got != rn || !patch(raw, (size_t)rn, ctx)) goto done;   // patch logged why
     cd = ZSTD_createCDict(dics + dic_at, dic_n, 9);
     size_t cap = ZSTD_compressBound((size_t)rn), zn = 0;
     ZSTD_CCtx *cctx = cd ? ZSTD_createCCtx() : NULL;
@@ -374,9 +414,6 @@ int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_
     *out_n = zn;
     z = NULL;
     ok = 1;
-    rt_log("sound mutes: pickup chime %s (%d calls), talk cue %s (%d), action cue %s (%d), pouch-full cue %s (%d), "
-           "dialogue cues %s (%d)", on[0] ? "muted" : "on", counts[0], on[1] ? "muted" : "on", counts[1],
-           on[2] ? "muted" : "on", counts[2], on[3] ? "muted" : "on", counts[3], on[4] ? "muted" : "on", counts[4]);
 done:
     free(z);
     free(raw);
@@ -384,5 +421,49 @@ done:
     ZSTD_freeDDict(dd);
     ZSTD_freeCDict(cd);
     return ok;
+}
+
+typedef struct {
+    unsigned char on[SOUND_MUTE_COUNT];
+} MuteCtx;
+
+static int mute_patch(uint8_t *raw, size_t size, void *ctx) {
+    MuteCtx *m = ctx;
+    int counts[SOUND_MUTE_COUNT];
+    if (!sound_mutes_patch(raw, size, m->on, counts)) {
+        rt_log("sound mutes: no muted cue found in the sound-link table; every sound stays");
+        return 0;
+    }
+    for (int i = 0; i < SOUND_MUTE_COUNT; i++)
+        if (m->on[i] && !counts[i]) rt_log("sound mutes: %s finds nothing to mute in this game version's table", setting[i]);
+    const unsigned char *on = m->on;
+    rt_log("sound mutes: pickup chime %s (%d calls), talk cue %s (%d), action cue %s (%d), pouch-full cue %s (%d), "
+           "dialogue cues %s (%d)", on[0] ? "muted" : "on", counts[0], on[1] ? "muted" : "on", counts[1],
+           on[2] ? "muted" : "on", counts[2], on[3] ? "muted" : "on", counts[3], on[4] ? "muted" : "on", counts[4]);
+    return 1;
+}
+
+int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
+    MuteCtx m;
+    int any = 0;
+    for (int i = 0; i < SOUND_MUTE_COUNT; i++) any |= m.on[i] = (unsigned char)(cfg_bool(setting[i]) != 0);
+    *out = NULL;
+    if (!any || !in) return any;   // in == NULL: only asks whether a mute is on
+    return repack("sound mutes", in, n, zsdic, zsdic_n, out, out_n, mute_patch, &m);
+}
+
+static int sparkle_patch(uint8_t *raw, size_t size, void *ctx) {
+    (void)ctx;
+    int moved = item_sparkle_patch(raw, size);
+    rt_log(moved ? "item sparkle: hidden (%d effect keys of ReactionHit renamed)"
+                 : "item sparkle: the effect-link table has no ItemKirakira keys to rename; the sparkle stays", moved);
+    return moved > 0;
+}
+
+int item_sparkle_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
+    *out = NULL;
+    if (!cfg_bool("TOTK_HIDE_ITEM_SPARKLE")) return 0;
+    if (!in) return 1;
+    return repack("item sparkle", in, n, zsdic, zsdic_n, out, out_n, sparkle_patch, NULL);
 }
 #endif

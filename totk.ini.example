@@ -974,3 +974,7 @@
 # default; off is vanilla Ascend. Based on Ultimate Ascend (MIT; recomp/descend). Changes while the game runs take effect at once. With Ultimate Ascend installed as a
 # mod, the mod's copy runs and this switch does nothing.
 # descend = 1
+# Hide item sparkle: the glint on items lying on the ground goes (1 = hidden); the items stay and can still be picked
+# up. Game versions 1.2.1 and 1.4.3. Takes effect at the next start: the port then serves the game's effect-link table
+# with the sparkle's effect keys renamed (runtime/sound_mutes.c), so the game finds no sparkle to draw.
+# hide_item_sparkle = 0

@@ -1090,31 +1090,41 @@ static void camera_overlay(void) {
     if (ok && serve_generated(CAMPACK, base, out, out_n, "camera", "camera speed", keeps)) cam_pack_served();
 }
 
-// The sound-link table with the sound mutes applied (sound_mutes.c). The game unpacks this table with zstd's streaming
-// decoder, which the port does not see, so the mutes change the file itself and take effect at the next start. The base
-// is an overlay that replaces it (ZGW's table), else the RomFS original; one name per game version.
-static void slink_overlay(void) {
-    static const char *const names[] = {"SLink2/slink2.Product.110.bslnk.zs", "SLink2/slink2.Product.140.bslnk.zs",
-                                        "SLink2/slink2.Product.100.bslnk.zs"};
-    static const char keeps[] = "the game keeps every sound";
+// A link table (an XLNK file packed with zs.zsdic) rebuilt by `build` (sound_mutes.c) from the served one: an overlay
+// that replaces it (ZGW's table), else the RomFS original. The game unpacks these tables with zstd's streaming
+// decoder, which the port does not see, so the change goes into the file and takes effect at the next start. The
+// names are one per game version; build(NULL, ...) says whether its switch is on.
+static void link_overlay(const char *const *names, size_t nnames,
+                         int (*build)(const void *, size_t, const void *, size_t, void **, size_t *), const char *sub,
+                         const char *what, const char *keeps) {
     const char *rel = NULL;
-    for (size_t i = 0; i < sizeof names / sizeof *names && !rel; i++) {
+    for (size_t i = 0; i < nnames && !rel; i++) {
         uint64_t k = lower(names[i]);
         if (k < file_count && !strcmp(entry_name(entry(k)), names[i])) rel = names[i];
     }
-    if (!rel) return;
-    Overlay *base, *dic_base;
-    size_t n, dn;
     void *probe = NULL;
     size_t probe_n = 0;
-    if (!sound_mutes_build(NULL, 0, NULL, 0, &probe, &probe_n)) return;   // every mute off: the game's own file
+    if (!rel || !build(NULL, 0, NULL, 0, &probe, &probe_n)) return;   // switched off: the game's own file
+    Overlay *base, *dic_base;
+    size_t n, dn, out_n = 0;
     void *in = read_served(rel, &base, &n, keeps), *out = NULL;
     void *dic = in ? read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps) : NULL;
-    size_t out_n = 0;
-    int ok = in && dic && sound_mutes_build(in, n, dic, dn, &out, &out_n);
+    int ok = in && dic && build(in, n, dic, dn, &out, &out_n);
     free(in);
     free(dic);
-    if (ok) serve_generated(rel, base, out, out_n, "sound", "sound mutes", keeps);
+    if (ok) serve_generated(rel, base, out, out_n, sub, what, keeps);
+}
+
+static void slink_overlay(void) {
+    static const char *const names[] = {"SLink2/slink2.Product.110.bslnk.zs", "SLink2/slink2.Product.140.bslnk.zs",
+                                        "SLink2/slink2.Product.100.bslnk.zs"};
+    link_overlay(names, 3, sound_mutes_build, "sound", "sound mutes", "the game keeps every sound");
+}
+
+static void elink_overlay(void) {
+    static const char *const names[] = {"ELink2/elink2.Product.110.belnk.zs", "ELink2/elink2.Product.140.belnk.zs",
+                                        "ELink2/elink2.Product.100.belnk.zs"};
+    link_overlay(names, 3, item_sparkle_build, "effect", "item sparkle hidden", "the items keep their sparkle");
 }
 
 // The button prompts' folders (input_prompts_folder) and whether each had a manifest next to romfs-index.bin at start;
@@ -1350,6 +1360,7 @@ static void overlay_init(void) {
     heapdef_overlay();
     camera_overlay();
     slink_overlay();
+    elink_overlay();
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     for (size_t k = 1; k < noverlay; k++)   // overlay_contest left one per file; the generated ones replace in place

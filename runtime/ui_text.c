@@ -450,6 +450,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MUTE_POUCH_FULL_CUE_DESC] = "Silences the refusal sound when an item cannot be picked up because that "
                                          "pouch is full, also the weapon, bow and shield pouches. The message still "
                                          "shows. Applies after a restart.",
+    [UI_MENU_HIDE_ITEM_SPARKLE] = "Hide item sparkle",
+    [UI_MENU_HIDE_ITEM_SPARKLE_DESC] = "Removes the sparkle on items lying on the ground. The items stay where they are "
+                                       "and can still be picked up. Applies after a restart.",
     [UI_MENU_MUTE_DIALOGUE_CUE] = "Mute dialogue clicks",
     [UI_MENU_MUTE_DIALOGUE_CUE_DESC] = "Silences the click when you press A to go on to the next line of a conversation "
                                        "and the sound when you choose a reply. Applies after a restart.",

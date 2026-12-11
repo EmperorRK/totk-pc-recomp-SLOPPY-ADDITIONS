@@ -24,6 +24,11 @@ int sound_mutes_patch(uint8_t *data, size_t size, const unsigned char on[SOUND_M
 // of Pack/ZsDic.pack.zs, in *out (malloc'd). Returns 1 when *out holds it. With in == NULL it only says whether any
 // mute is on.
 int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
+// The item sparkle switch (TOTK_HIDE_ITEM_SPARKLE), on the decoded effect-link table: renames its sparkle keys and
+// returns how many (0 = not found or the rename would break the key order, nothing changed).
+int item_sparkle_patch(uint8_t *data, size_t size);
+// The game's packed effect-link table with the sparkle hidden, as sound_mutes_build; NULL in: is the switch on.
+int item_sparkle_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 
 #ifdef __cplusplus
 }
