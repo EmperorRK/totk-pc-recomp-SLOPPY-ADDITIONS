@@ -82,6 +82,8 @@ typedef struct {
     int volume_bit, asset_name_bit;
     uint64_t asset_param_names;   // the defines' entries for the asset parameters (24 bytes each)
     uint64_t pool;
+    uint64_t enums;               // the enum value names: one name-table offset (u64) per value
+    uint32_t nenum;
 } Layout;
 
 static int read_layout(const Buf *b, Layout *L) {
@@ -105,6 +107,8 @@ static int read_layout(const Buf *b, Layout *L) {
     L->asset_param_names = defs + (uint64_t)L->nuser_params * 24;
     L->params = align8(pdt + rd32(b, pdt));
     L->directs = local_names + (uint64_t)(nlocal + nenum) * 8;
+    L->enums = local_names + (uint64_t)nlocal * 8;
+    L->nenum = nenum;
     if (!in(b, L->directs, (uint64_t)L->ndirect * 4) || !in(b, L->pool, 1)) return 0;
     L->volume_bit = L->asset_name_bit = -1;
     for (uint32_t i = 0; i < L->nasset_params; i++) {
@@ -191,8 +195,9 @@ static uint32_t never_condition(const Buf *b, const Layout *L) {
     return NONE32;
 }
 
-// A local enum "equals" condition with the value `name` (an NPC activity no UI switch takes): an enum case pointed at
-// it never plays. Local enum values are compared by their CRC32 at +8, which differs from every UI value.
+// An enum "equals" condition with the value `name` (a ground material no UI switch takes): an enum case pointed at it
+// never plays. The value at +8 is an index into the file's enum names (the count at 0x2C), which the game reads as one, so
+// only a condition whose index names `name` is taken; some enum conditions hold a hash there instead.
 static uint32_t never_enum_condition(const Buf *b, const Layout *L, const char *name) {
     static Call calls[4096];
     for (uint32_t u = 0; u < L->nusers; u++) {
@@ -204,7 +209,9 @@ static uint32_t never_enum_condition(const Buf *b, const Layout *L, const char *
             if (calls[i].cond == NONE32 || !in(b, c, 0x18)) continue;
             if ((rd32(b, c) & 0xFF) || b->d[c + 4] || b->d[c + 5] || b->d[c + 7]) continue;
             const char *s = name_at(b, L->names, rd64(b, c + 0x10));
-            if (s && !strcmp(s, name) && rd32(b, c + 8) == crc32_str(name)) return calls[i].cond;
+            uint32_t v = rd32(b, c + 8);
+            const char *e = v < L->nenum ? name_at(b, L->names, rd64(b, L->enums + v * 8ull)) : NULL;
+            if (s && e && !strcmp(s, name) && !strcmp(e, name)) return calls[i].cond;
         }
     }
     return NONE32;
@@ -293,7 +300,7 @@ int sound_mutes_patch(uint8_t *data, size_t size, const unsigned char on[SOUND_M
             counts);
     // Choosing a reply is a switch on an enum (Normal, Cancel) whose cases have no Volume: they take a never-matching
     // enum condition instead.
-    uint32_t never_enum = dialog >= 0 ? never_enum_condition(&b, &L, "Act_Karate") : NONE32;
+    uint32_t never_enum = dialog >= 0 ? never_enum_condition(&b, &L, "Bog") : NONE32;
     if (never_enum != NONE32) {
         int n = user_calls(&b, &L, (uint64_t)dialog, calls, 4096);
         for (int i = 0; i < n; i++) {
