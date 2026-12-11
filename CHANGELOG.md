@@ -32,8 +32,14 @@ box says the same. A later release adds or changes bullets here.
   under Link and come out below it (on by default, Quality of life tab).
 - **Quality of life:** Ultrahand part limit 128, durability numbers, a pipeline profiler and the port's high-frame-rate
   fixes.
+- **Sound mutes and a hidden item sparkle:** five separate switches silence the pickup chime, the talk cue, the other
+  A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
+  the ground (Quality of life tab). All off by default.
 
-## Unreleased
+## 1.3.7 — 2026-12-11
+
+**In short:** five sound mutes and a switch that hides the sparkle on items on the ground, each off by default and
+applied at the next start, and ZGW starts about 15 s sooner on game 1.4.3. On game 1.2.1 and 1.4.3.
 
 - **Sound mutes** (Sound tab, each off by default, applied at the next start): the item pickup chime, the cue when you
   talk to someone, the cue of the other A-button actions (open, examine, take, sit, ...), the refusal when a pouch is
