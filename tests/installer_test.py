@@ -885,6 +885,12 @@ class FullDownloadTest(unittest.TestCase):
         self.assertEqual(st.fields['state'], 'ready')
         self.assertFalse((self.dest / selfupdate.FOLDER / selfupdate.NOTES).exists())
 
+    def test_emphasis_split_by_the_changelog_wrap_loses_its_marks(self):
+        body = ('# SLOPPY ADDITIONS 1.3.8\n\n**In short:** a *What\'s\nnew* list and *F1 › General*.\n\n'
+                '- **Item:** wrapped *over\n  two* lines.\n\n## Install or update\n\nshared')
+        self.assertEqual(updatecheck.release_changes(body),
+                         "In short: a What's new list and F1 > General.\n\n- Item: wrapped over two lines.")
+
 
 class RenamedVersionTest(unittest.TestCase):
     """An install the setup before 0.3.1 recorded as 1.1.1 is the 1.1.0 update (#332)."""

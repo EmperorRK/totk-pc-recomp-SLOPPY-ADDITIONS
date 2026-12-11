@@ -93,7 +93,7 @@ def release_changes(body):
     text = _DETAILS.sub('', text)
     text = _LINK.sub(r'\1', text)
     text = text.replace('**', '').replace('`', '').replace('&gt;', '>').replace('&lt;', '<').replace('&amp;', '&')
-    text = _EMPHASIS.sub(r'\1', text).replace('›', '>')   # "F1 › General": the menu font may lack the arrow
+    text = text.replace('›', '>')   # "F1 › General": the menu font may lack the arrow
     out = []
     for line in text.split('\n'):
         line = line.strip()
@@ -108,7 +108,9 @@ def release_changes(body):
             out[-1] += ' ' + line   # a wrapped line continues the paragraph or list item above it
         else:
             out.append('- ' + line[2:] if line.startswith('* ') else line)
-    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
+    # Emphasis last: the changelog's wrap can split a *...* pair over two lines, which are one line only now.
+    text = _EMPHASIS.sub(r'\1', '\n'.join(out))
+    return re.sub(r'\n{3,}', '\n\n', text).strip()
 
 
 def notes_since(releases, local, latest):
