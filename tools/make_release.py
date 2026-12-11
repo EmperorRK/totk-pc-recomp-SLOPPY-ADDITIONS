@@ -481,8 +481,17 @@ def build_sources(out, pgo):
 
 
 # RecompLauncher runs this for recomplauncher.json's "prepare": the setup without its window (installer/recomplauncher.py)
+# A folder without python\ is not a full release (the small update download, unpacked on its own): cmd would only say
+# "The system cannot find the path specified." and exit with 3, the setup's own "cancelled". The lines it prints
+# instead are plain English, the setup's error lines for the launcher, and 4 is a code the setup itself never uses.
+RECOMPLAUNCHER_MISSING_PYTHON = 4
 RECOMPLAUNCHER_CMD = '''@echo off
 rem RecompLauncher's setup step (recomplauncher.json, "prepare"): the setup without its window, on game\\ in this folder.
+if not exist "%~dp0python\\python.exe" (
+  echo This folder is not the full release: python\\python.exe is missing, so it is the update download or a broken copy.
+  echo Install SLOPPY-ADDITIONS-{version}-windows.zip from the release page instead.
+  exit /b {missing}
+)
 "%~dp0python\\python.exe" -m installer.recomplauncher %*
 exit /b %errorlevel%
 '''
@@ -495,7 +504,9 @@ def write_recomplauncher(out):
     recomplauncher.cmd in the unpacked AppImage would be the program RecompLauncher picks for the setup step, which it
     then runs under Proton instead of AppRun."""
     shutil.copy2(ROOT / 'recomplauncher.json', out / 'recomplauncher.json')
-    (out / 'recomplauncher.cmd').write_text(RECOMPLAUNCHER_CMD, encoding='ascii', newline='\r\n')
+    release = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()   # the asset's name holds VERSION, no commit
+    text = RECOMPLAUNCHER_CMD.replace('{version}', release).replace('{missing}', str(RECOMPLAUNCHER_MISSING_PYTHON))
+    (out / 'recomplauncher.cmd').write_text(text, encoding='ascii', newline='\r\n')
 
 
 def version():
@@ -614,10 +625,12 @@ UPDATE_EXPECT = ('python/', 'llvm/', 'runtime/deps/', 'bin/hactool.exe', 'bin/ni
 
 def update_entries(out):
     """The files a small update download carries: everything that changes with a release, except the pinned toolchain
-    and dependency trees above. They sit at the zip's root, so the zip is unpacked into an existing setup folder."""
+    and dependency trees above. They sit at the zip's root, so the zip is unpacked into an existing setup folder.
+    recomplauncher.json and recomplauncher.cmd stay out: with them RecompLauncher takes this zip for a whole release and
+    runs a setup step whose python\\ is not there. An install the launcher manages never updates itself
+    (updatecheck.launcher_managed), and a setup folder this zip goes over keeps the two files it already has."""
     root = Path(out)
-    for name in ('VERSION', 'totk.ini.example', 'THIRD_PARTY_NOTICES.md', 'TotK-Setup.exe', 'recomplauncher.json',
-                 'recomplauncher.cmd', release_manifest.NAME):
+    for name in ('VERSION', 'totk.ini.example', 'THIRD_PARTY_NOTICES.md', 'TotK-Setup.exe', release_manifest.NAME):
         if (root / name).is_file():
             yield root / name
     for name in ('installer', 'recomp', 'tools'):

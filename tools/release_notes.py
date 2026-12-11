@@ -63,8 +63,8 @@ def main(argv):
           f'and installs them; *What\'s new* there lists the changes of every release you skipped.\n'
           f'- **With the download:** unpack it into a new folder, run its `TotK-Setup.exe` '
           f'([README]({REPO}#installing)) and pick your existing install folder to update it, or a new one.\n\n'
-          f'The `-update-windows.zip` beside it is only for the in-game update of 1.3.7 and earlier; you never need to '
-          f'download it yourself. Saves, settings and mods are kept ([updating]({REPO}#updating)). '
+          f'On 1.3.7 or earlier the in-game update asks for the full setup: use the download once. '
+          f'Saves, settings and mods are kept ([updating]({REPO}#updating)). '
           f'All releases: [CHANGELOG.md]({REPO}/blob/main/CHANGELOG.md).')
     return 0
 
