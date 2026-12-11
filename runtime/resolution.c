@@ -562,7 +562,8 @@ static void mod_heapdef(const char *name, const char *romfs, void *ctx) {
     if (grow > (int64_t)(4096u << 10)) grow = 4096u << 10;
     if (grow > 0 && (uint64_t)grow > MT.kib) MT.kib = (uint64_t)grow;
     rt_log("resolution: mod %s ships a HeapDef with TextureHeap %d KiB (the game's %u KiB)%s", name, th, TEX_HEAP_KIB,
-           grow > 0 ? ": the port grows the texture heap and the pool by the difference" : "");
+           grow > 0 ? ": the port grows the texture heap by the difference (the pool by up to twice that, memory.c "
+           "tex_pool_bytes)" : "");
 }
 
 // How much the HeapDef table under the RomFS root romfs grows TextureHeap over the game's own, in KiB; 0 when it has
