@@ -36,6 +36,24 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+**In short:** a first install is about two minutes shorter: the button-prompt files are made side by side.
+
+- **Faster setup:** the step that writes the game data patches for the Nintendo, Xbox and PlayStation prompts took
+  about two and a half minutes; it now takes about half a minute. The files are the same byte for byte. The keyboard
+  prompts, the screen shapes and the folders the game makes itself after a settings change are faster too.
+
+<details><summary>Technical detail</summary>
+
+- `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
+  runs). zstd releases the GIL, and each file is still one single-threaded level 19 frame, so the output is unchanged.
+- `installer/steps.py` `RomfsPatches` runs its five `make_romfs_patches.py` runs at once through the new
+  `run_tools_parallel`, which stops every tool still running when the setup is cancelled. On the 1.2.1 RomFS: 163 s
+  one after another before, 22 s now, every manifest identical; about 2.8 GB of memory at the peak.
+
+</details>
+
 ## 1.3.7.2 — 2026-12-11
 
 **In short:** RecompLauncher's Easy Setup no longer installs the small update download, and a game dump whose

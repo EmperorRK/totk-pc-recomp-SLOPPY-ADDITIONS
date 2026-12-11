@@ -346,6 +346,8 @@ def run_tool(ctx, step, script, args, parse=None, cwd=None):
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=cwd or ctx.layout.root,
                                 env=env, text=True, encoding='utf-8', errors='replace', bufsize=1,
                                 start_new_session=os.name != 'nt')
+        with RUNNING_LOCK:
+            RUNNING.add(proc)
         try:
             for line in proc.stdout:
                 out.write(line)
@@ -355,8 +357,49 @@ def run_tool(ctx, step, script, args, parse=None, cwd=None):
         except BaseException:
             kill_tree(proc)
             raise
+        finally:
+            with RUNNING_LOCK:
+                RUNNING.discard(proc)
     ctx.reporter.log(f'{Path(script).name}: exit code {code}; output in {log}')
     return code, log
+
+
+# The tool processes run_tool has running, so run_tools_parallel can stop the ones its threads started.
+RUNNING, RUNNING_LOCK = set(), threading.Lock()
+
+
+def run_tools_parallel(ctx, jobs):
+    """run_tool for each (step, script, args) of jobs at once, each on a thread of its own. Returns their (exit code,
+    log path) in jobs' order. A cancel (KeyboardInterrupt in this thread) or another failure here stops every tool
+    still running before it is raised: on Linux run_tool starts each in a session of its own, which Ctrl+C or the
+    window's cancel does not reach."""
+    results = [None] * len(jobs)
+    errors = []
+
+    def work(i, job):
+        try:
+            results[i] = run_tool(ctx, *job)
+        except BaseException as e:   # raised again in the calling thread
+            errors.append(e)
+
+    threads = [threading.Thread(target=work, args=(i, job), daemon=True) for i, job in enumerate(jobs)]
+    try:
+        for t in threads:
+            t.start()
+        for t in threads:
+            while t.is_alive():
+                t.join(0.2)   # a short wait, so a KeyboardInterrupt reaches this thread
+    except BaseException:
+        with RUNNING_LOCK:
+            running = list(RUNNING)
+        for proc in running:
+            kill_tree(proc)
+        for t in threads:
+            t.join(10)
+        raise
+    if errors:
+        raise errors[0]
+    return results
 
 
 def free_bytes(path):
@@ -1954,21 +1997,22 @@ class RomfsPatches(Step):
     def run(self, ctx):
         layout, rep, dest = ctx.layout, ctx.reporter, ctx.dest
         rep.progress('romfs_patches', 'write', force=True)
-        remove(dest / 'romfs-patches')
-        code, log = run_tool(ctx, 'romfs_patches', layout.tools / 'make_romfs_patches.py',
-                             ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out',
-                              dest / 'romfs-patches'])
+        # The five folders are independent and each run is mostly level 19 compression, so they run side by side:
+        # about the time of the slowest (47 s) instead of the sum (147 s).
+        common = ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs']
+        jobs = [('romfs_patches', layout.tools / 'make_romfs_patches.py', common + ['--out', dest / 'romfs-patches'])]
+        for style in screens.PAD_PROMPTS:
+            jobs.append((f'romfs_patches-{style}', layout.tools / 'make_romfs_patches.py',
+                         common + ['--out', dest / f'romfs-patches-{style}', '--prompts', style]))
+        for _, _, args in jobs:
+            remove(args[args.index('--out') + 1])
+        (code, log), *styles = run_tools_parallel(ctx, jobs)
         if code:
             raise InstallError('prepare.romfs_patches_failed', code=code, log=str(log))
         failed = None
-        for style in screens.PAD_PROMPTS:
-            out = dest / f'romfs-patches-{style}'
-            remove(out)
-            code, log = run_tool(ctx, f'romfs_patches-{style}', layout.tools / 'make_romfs_patches.py',
-                                 ['--version', version_tag(game_version(ctx)), '--romfs', dest / 'romfs', '--out', out,
-                                  '--prompts', style])
+        for style, (code, log) in zip(screens.PAD_PROMPTS, styles):
             if code:
-                remove(out)
+                remove(dest / f'romfs-patches-{style}')
                 failed = failed or (code, log)
         if failed:
             rep.warning('warn.xbox_prompts_failed', code=failed[0], log=str(failed[1]))
