@@ -29,13 +29,13 @@
 #define ALIAS_ALIGN (4 * GiB)
 #define ALIAS_PAGES (ALIAS_SIZE / PAGE)
 #define DEFAULT_POOL 0xCD500000ull       // retail application pool
-// The largest heap the game boots with. It sizes its heap from the pool (GetInfo 6/21): pool - memory in use -
-// GAME_POOL_KEEP. On 1.2.1 at 3840x2160 with ZGW, a SetHeapSize of 0xBC000000 (3008 MiB) loads the world and runs, and
-// 0xBC800000 or more dies while the material shader archive loads (lifted main+0x110c094 reads address 0x30 through a
-// null buffer). That happens at the game's own HeapDef sizes and at grown ones alike. Grown HeapDef heaps with the heap
-// held at this size boot and ran 15 minutes (notes: heap probe cases C..N, 2026-12-06), so the pool is capped
-// (cap_pool) instead of growing with the resolution, grass and texture extras past it. TOTK_APP_POOL is not capped,
-// and 1.1.0 and 1.4.3, which have not been measured, keep the pool as it was.
+// The largest heap the game boots with while ZGW may pick its larger heap layout. It sizes its heap from the pool
+// (GetInfo 6/21): pool - memory in use - GAME_POOL_KEEP. On 1.2.1 at 3840x2160 with ZGW, a SetHeapSize of 0xBC000000
+// (3008 MiB) loads the world and runs, and 0xBC800000 or more dies while the material shader archive loads (lifted
+// main+0x110c094 reads address 0x30 through a null buffer). Past about 3000 MiB ZGW switches its HeapDef layout to
+// mode 1, which grows heaps for the resolution on top of the port's growth (plugin_init.c zgw_heap_tab); held at mode
+// 0, ZGW ran with heaps of 3016 to 4032 MiB. So the pool is capped (cap_pool) only on 1.2.1 when no ZGW build the port
+// holds is on. TOTK_APP_POOL is not capped, and 1.1.0 and 1.4.3, which have not been measured, keep the pool as it was.
 #define GAME_HEAP_CEILING 0xBC000000ull
 // What the game leaves outside its heap: pool - image - heap was 0x4355C000 at pools 0x105300000 and 0x108B00000.
 #define GAME_POOL_KEEP 0x4355C000ull
@@ -427,6 +427,11 @@ static void cap_pool(void) {
     if (pool_capped || !ldr_count()) return;
     pool_capped = 1;
     if (pool_explicit || rt_game_version != 121) return;
+    if (plugins_heap_mode_held()) {
+        rt_log("memory: application pool %#llx not capped: ZGW's heap layout stays at mode 0 (plugin_init.c "
+               "zgw_heap_tab)", (unsigned long long)L.pool);
+        return;
+    }
     uint64_t most = image_bytes() + GAME_HEAP_CEILING + GAME_POOL_KEEP;
     if (L.pool <= most) return;
     rt_log("memory: application pool %#llx held at %#llx, so the game's heap stays within %llu MiB (the largest it boots "

@@ -428,6 +428,8 @@ uint64_t plugins_import_caller(void);                      // plugin_init.c: the
 int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: from the module-init callback, before
                                                            // the game's constructors; 1 when it ran sdk's DT_INIT
                                                            // (a plugin's init ran after it)
+int plugins_heap_mode_held(void);                          // plugin_init.c: a ZGW build whose heap layout mode the
+                                                           // port holds at 0 is on this run (memory.c cap_pool)
 // Modes of totk.exe. main.c has run mem_init and parsed the paths; each mode calls ldr_load itself if it needs the
 // modules, registers its host functions, then seals (hostfn_seal, or implicitly at the first rt_call). Return the
 // process exit code.

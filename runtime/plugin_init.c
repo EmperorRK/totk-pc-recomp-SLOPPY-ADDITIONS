@@ -698,6 +698,61 @@ static void check_writes(int plugin, int first_alias, char *why, size_t cap) {
 }
 #endif
 
+// [ZGW] The ZGW builds whose heap layout mode the port holds at 0. ZGW's GameCompatibility feature hooks the game just
+// before it reads its HeapDef and picks a layout from the size of the game's RootHeap plus NinVirtualAddressHeap:
+// mode 0 up to 2999 MiB, mode 1 up to 3999 MiB and so on, limited by MaxAllowedResolutionHeap (default 1), a setting
+// it reads from sd:/ZGW/TOTK/Config/Heap.ini. Mode 1 grows heaps for the resolution, as resolution.c already does, and
+// both growths together leave the material shader archive without memory: on 1.2.1 at 3840x2160 every heap past
+// 3008 MiB died in mode 1 (3016, 3520 and 4032 MiB) and ran in mode 0. ZGW reads Heap.ini only from its MountSdCard
+// hook, which is left out here (the sdk's nn::fs runs on the host, check_writes), so the limit is always its default.
+// Writing 0 there after the init (hold_zgw_heap_mode) keeps ZGW at mode 0, and memory.c cap_pool leaves the heap
+// uncapped (plugins_heap_mode_held). A ZGW build not listed here keeps the 3008 MiB cap on 1.2.1.
+#if RT_PLUGIN_COUNT
+static const struct { const char *sha256; uint64_t limit_off; const char *name; } zgw_heap_tab[] = {
+    {"2910c0c6b180d9e477e6a939993362a8a5025a43e9d62a988f1182755022c8e0", 0xc505c, "ZGW 1.0.8"},
+};
+#define NZGW ((int)(sizeof zgw_heap_tab / sizeof *zgw_heap_tab))
+
+static int zgw_entry(int plugin) {
+    for (int k = 0; k < NZGW; k++)
+        if (!strcmp(plugin_tab[plugin].sha256, zgw_heap_tab[k].sha256)) return k;
+    return -1;
+}
+
+// After plugin i's init ran and it stayed on: its MaxAllowedResolutionHeap goes to 0. The word holds ZGW's default, 1
+// (0 in its Ounce preset); anything else means the table entry is wrong for this build, and nothing is written.
+static void hold_zgw_heap_mode(int plugin) {
+    int k = zgw_entry(plugin);
+    if (k < 0) return;
+    const RtLoaded *m = loaded(plugin_tab[plugin].module);
+    uint64_t off = zgw_heap_tab[k].limit_off;
+    if (off < m->data_off || off + 4 > m->size) {
+        rt_log("plugins: %s: the heap mode limit at +%#llx is outside its data; not held", zgw_heap_tab[k].name,
+               (unsigned long long)off);
+        return;
+    }
+    uint32_t was, zero = 0;
+    memcpy(&was, (const void *)(uintptr_t)(m->base + off), 4);
+    if (was > 1) {
+        rt_log("plugins: %s: the heap mode limit at +%#llx holds %u, not 0 or 1; not held, and the heap may reach ZGW's "
+               "mode 1", zgw_heap_tab[k].name, (unsigned long long)off, was);
+        return;
+    }
+    memcpy((void *)(uintptr_t)(m->base + off), &zero, 4);
+    rt_log("plugins: %s: heap layout mode held at 0 (was a limit of %u); the port grows the heaps for the resolution",
+           zgw_heap_tab[k].name, was);
+}
+#endif
+
+int plugins_heap_mode_held(void) {
+#if RT_PLUGIN_COUNT
+    if (!play) return 0;
+    for (int i = 0; i < RT_PLUGIN_COUNT; i++)
+        if (rt_patch_enabled(plugin_tab[i].set) && loaded(plugin_tab[i].module) && zgw_entry(i) >= 0) return 1;
+#endif
+    return 0;
+}
+
 int plugins_start(Cpu *c, const RtLoaded *sdk) {
 #if RT_PLUGIN_COUNT
     if (!play) return 0;
@@ -771,6 +826,7 @@ int plugins_start(Cpu *c, const RtLoaded *sdk) {
         for (int k = 0; k < NWRITES; k++) hooks += write_tab[k].plugin == i;
         rt_log("plugins: %s: init ran, %d hooks on (set %s)", plugin_tab[i].module, hooks,
                rt_patch_name(plugin_tab[i].set));
+        hold_zgw_heap_mode(i);
         on++;
     }
     int live = 0;
