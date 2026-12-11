@@ -25,7 +25,7 @@ since the last save is lost. The game keeps running behind the menu.
 
 ## The tabs
 
-Fifteen tabs, in this order, grouped Graphics, Camera, System and Extras. They are a rail down the left edge, stacked
+Sixteen tabs, in this order, grouped Graphics, Camera, System and Extras. They are a rail down the left edge, stacked
 one per line, so every tab is visible at any window width — with that many of them across the top the bar either
 scrolled or pushed the last few out of sight. The window is therefore three columns: the rail, the rows of the current
 tab, and the description of the focused row, left to right. The port and game version is not on the title line; it is a
@@ -46,8 +46,9 @@ row in General.
 | 11 | **Advanced** | 35 | scheduling, shaders, textures, render fixes, Vulkan, diagnostics |
 | 12 | **Amiibo** | page | the amiibo browser and scanning |
 | 13 | **Mods** | list | the installed mod list and the rebuild |
-| 14 | **Cheats** | list | the port's own switches, then the cheats from enabled mods |
-| 15 | **Quality of life** | 1 | gameplay patches: the Ultrahand part limit (see below) |
+| 14 | **Texture packs** | list | the HD texture packs in the mods folder, the 4K pack's download page and its import |
+| 15 | **Cheats** | list | the port's own switches, then the cheats from enabled mods |
+| 16 | **Quality of life** | 1 | gameplay patches: the Ultrahand part limit (see below) |
 
 ## Screen
 
@@ -175,10 +176,13 @@ in six sections**, the best-organised tab in the menu:
 - **Diagnostics:** Flight recorder and freeze threshold, GPU pass marks, Open log folder, Copy system info, Reset all
   settings to defaults.
 
-## Amiibo, Mods, Cheats
+## Amiibo, Mods, Texture packs, Cheats
 
 **Amiibo** is a page rather than a settings tab (`runtime/ui/amiibo_page.cpp`); its files live in `amiibo/`. **Mods** is
-the installed list with *Rebuild the game now* and *Open mods folder* ([mods.md](mods.md)). **Cheats** opens with the
+the installed list with *Rebuild the game now* and *Open mods folder* ([mods.md](mods.md)). **Texture packs** shows
+whether the HDPacks 4K texture pack is installed, opens its Nexus Mods download page, imports the downloaded archive
+into the mods folder, lists every texture pack with its switch and memory cost, and repeats the texture compression
+choice ([mods.md](mods.md#hd-texture-packs)). **Cheats** opens with the
 port's own switches — one code patch set each, greyed out when this game version's build has no sites for it
 ([cheats-native.md](cheats-native.md)) — then lists the cheats in enabled mods with a rebuild prompt when a code cheat
 needs the game re-lifted ([cheats.md](cheats.md)).

@@ -2424,9 +2424,13 @@ static void tab_texpacks(float scale) {
     case TEXPACKS_FAILED: snprintf(line, sizeof line, menu_text(UI_MENU_TP_FAILED), state); break;
     default: break;
     }
-    if (opt_button("##tp_import", UI_MENU_TP_IMPORT, UI_MENU_TP_IMPORT_DESC, line))
+    // the row's value stays short (the value column is narrow); the whole state goes on the line under it
+    char value[32] = "";
+    if (st == TEXPACKS_PICKING) snprintf(value, sizeof value, "...");
+    if (st == TEXPACKS_UNPACKING) snprintf(value, sizeof value, "%llu s", (unsigned long long)secs);
+    if (opt_button("##tp_import", UI_MENU_TP_IMPORT, UI_MENU_TP_IMPORT_DESC, value))
         texpacks_import_start(menu_text(UI_MENU_TP_TYPE));
-    if (st == TEXPACKS_FAILED || st == TEXPACKS_DONE) opt_text_str(line, st == TEXPACKS_FAILED);
+    if (line[0]) opt_text_str(line, st == TEXPACKS_FAILED);
 
     opt_group(UI_MENU_TP_INSTALLED_GROUP);
     if (!n) opt_text(UI_MENU_TP_NONE);

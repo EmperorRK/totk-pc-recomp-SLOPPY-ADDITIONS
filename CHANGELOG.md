@@ -45,6 +45,10 @@ box says the same. A later release adds or changes bullets here.
   map, a 400 % grass range and a texture heap extra up to 4096 MiB (HD texture packs) fit at 4K, where the extra was
   cut to almost nothing before. The texture heap extra grows the memory pool by twice its size, which the game needs.
   Without ZGW the same holds. Tested at 3840x2160 and 1920x1080 on game 1.2.1.
+- **Texture packs tab:** shows whether the HDPacks 4K texture pack is installed, opens its Nexus Mods download page
+  (a free account is needed there; the port neither downloads nor ships the pack), imports the downloaded `.zip`,
+  `.7z` or `.rar` into the mods folder with Windows' own unpacker, and lists every texture pack with its switch and
+  memory cost. Applied at the next start.
 
 ## 1.3.7 — 2026-12-11
 

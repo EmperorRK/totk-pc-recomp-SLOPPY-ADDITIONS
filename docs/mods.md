@@ -222,6 +222,14 @@ Rename mod folders before you set them up in the menu, not after.
 
 ## HD texture packs
 
+The **Texture packs** tab of the menu (F1) does the steps below for you. *Get it on Nexus Mods* opens the HDPacks 4K
+pack's download page (a free Nexus Mods account is needed to download it; the port neither downloads nor ships the
+pack). *Import a downloaded pack* takes the archive you downloaded (`.zip`, `.7z` or `.rar`) and unpacks it into the
+mods folder as a mod of its own, named after the archive: the folder in it that holds `romfs` becomes the mod. Windows'
+own `tar.exe` unpacks it (Windows 10 1803 or later; on Linux, `bsdtar`), so it takes a few minutes and about as much
+free space as the archive. Your other mods are not touched. The pack loads at the next start. The tab then lists every
+texture pack (a mod whose own heap table grows the texture heap) with its switch and what it costs in memory.
+
 Texture packs made for the emulators replace the game's textures with larger ones, so the heap the world's textures
 stream into must grow. Such a pack grows it in its own `System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs`, sized for
 the emulators' 8 GB memory option. The port reads that file at start: the texture heap grows by the pack's amount and
