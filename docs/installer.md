@@ -63,8 +63,11 @@ exist stay empty. A reinstall or a switch to another game version starts filled 
 `release-files.json` (`tools/release_manifest.py`) naming every build kit file's size and SHA-256. It installs, and it
 updates an install picked in its window. The in-game update fetches only the parts of it that differ (below).
 
-**Update download (releases up to 1.3.7, kept for their in-game update):** `tools/make_release.py --update-zip` (and
-`tools/make_custom_setup.py --update-zip`) writes a small zip beside the full setup: the files that change between releases (`runtime/` without `deps/`, the installer,
+**Update download (releases up to 1.3.7; later releases do not attach it):** RecompLauncher picks a release's download by
+the words in its file name, and with this zip beside the full one it installed the update download (1.3.7.1), so a
+release carries the full zip alone. The zip carries no `recomplauncher.json` or `recomplauncher.cmd`, and the
+`recomplauncher.cmd` of a full release stops with exit code 4 and names the full download when `python\` is missing.
+`tools/make_release.py --update-zip` (and `tools/make_custom_setup.py --update-zip`) still writes it, a small zip: the files that change between releases (`runtime/` without `deps/`, the installer,
 `recomp/`, `tools/`, the translator, the shader list and the launcher) at the zip's root, plus `update-manifest.json`.
 Unpacking it into the setup folder of an earlier full setup (the folder with `TotK-Setup.exe`, `python/`, `llvm/` and
 `bin/`) and starting `TotK-Setup.exe` updates the install without downloading the toolchain again. The manifest names

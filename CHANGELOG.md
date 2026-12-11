@@ -36,6 +36,29 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+**In short:** RecompLauncher's Easy Setup works again: it had installed the small update download of 1.3.7.1, which
+cannot set up a game, and stopped with "The system cannot find the path specified."
+
+- **One Windows download only:** releases no longer attach the small `-update-windows.zip`; the 1.3.7.1 release lost
+  it too. RecompLauncher picks a download by the words in its name, and both said "windows". Installs of 1.3.7 and
+  earlier take the full download once, as their in-game update asks.
+- **A clear message instead of a missing path:** the update download carries no RecompLauncher files any more, and the
+  launcher's setup step in a folder without the setup's Python names the full download and stops with its own code.
+
+<details><summary>Technical detail</summary>
+
+`tools/make_release.py` `update_entries` leaves out `recomplauncher.json` and `recomplauncher.cmd` (an install the
+launcher manages never updates itself, and a setup folder the zip goes over keeps its own copies), and
+`RECOMPLAUNCHER_CMD` checks `python\python.exe` first: missing, it prints two lines naming
+`SLOPPY-ADDITIONS-<version>-windows.zip` and exits with 4 (`RECOMPLAUNCHER_MISSING_PYTHON`), a code the setup never
+uses. Before, cmd printed "The system cannot find the path specified." and exited with 3, the setup's "cancelled".
+Tests: `tests/installer_test.py` `UpdateZipTest`, `tests/recomplauncher_test.py`
+`test_the_setup_step_names_the_full_download_when_python_is_missing`.
+
+</details>
+
 ## 1.3.7.1 — 2026-12-11
 
 **In short:** one download per release, an in-game update that fetches only the files that changed, and a *What's
@@ -44,8 +67,8 @@ new* list of every release you skipped.
 - **One download:** each release has one Windows zip, `SLOPPY-ADDITIONS-<version>-windows.zip`, for installing and
   updating. The in-game update reads it in pieces and downloads only the files that differ from your install: 1.3.6.4
   to 1.3.7 would have been 21.5 MB instead of the 47 MB small update download. A server that does not serve pieces gets
-  the whole zip downloaded and checked. The small `-update-windows.zip` stays on the next few releases, only so
-  installs of 1.3.7 and earlier can update from the game.
+  the whole zip downloaded and checked. Installs of 1.3.7 and earlier take the full download
+  once: their in-game update knew only the small update download, which releases no longer carry.
 - **What's new:** *F1 › General › Updates › What's new* lists the changes of every release since yours, newest first,
   taken from the release pages without their shared feature list and technical detail. A opens the release page. The
   first start after an in-game update says where to find it.

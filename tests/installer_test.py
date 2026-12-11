@@ -478,7 +478,8 @@ class UpdateZipTest(unittest.TestCase):
                      'runtime/deps/include/vulkan/vulkan.h': '# vulkan', 'data/shader_list.tsv': '# shader list',
                      'bin/totk_xlate.exe': 'xlate', 'bin/totk_xlate.id': 'id', 'bin/hactool.exe': 'hactool',
                      'bin/ninja.exe': 'ninja', 'bin/SDL3.dll': 'sdl', 'bin/libopus-0.dll': 'opus',
-                     'python/python.exe': 'python', 'llvm/bin/clang.exe': 'clang'}
+                     'python/python.exe': 'python', 'llvm/bin/clang.exe': 'clang',
+                     'recomplauncher.json': '{}', 'recomplauncher.cmd': '@echo off'}
             for rel, text in files.items():
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text(text)
@@ -494,6 +495,7 @@ class UpdateZipTest(unittest.TestCase):
             self.assertNotIn('python/python.exe', names)
             self.assertNotIn('llvm/bin/clang.exe', names)
             self.assertNotIn('runtime/deps/include/vulkan/vulkan.h', names)
+            # RecompLauncher took a zip with these for a whole release and ran a setup step without python            self.assertEqual([n for n in names if n.startswith('recomplauncher')], [])
             self.assertEqual(update['version'], '1.1+def')
             self.assertEqual(sorted(update['expect']),
                              ['bin/SDL3.dll', 'bin/hactool.exe', 'bin/libopus-0.dll', 'bin/ninja.exe',

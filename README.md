@@ -96,8 +96,8 @@ lists the changes of every release since yours, newest first, and the first star
 **With the download:** unpack **SLOPPY-ADDITIONS-<version>-windows.zip** into a new folder, start its
 `TotK-Setup.exe` and pick your existing install folder. Unpacking it over the folder of an earlier download works too.
 
-Releases up to 1.3.7 also have a small `-update-windows.zip`, which their in-game update downloads; the next few
-releases still carry it so those installs can update from the game. You never need to download it yourself.
+On 1.3.7 or earlier, the in-game update knew only the small `-update-windows.zip` that releases up to 1.3.7 carried,
+so it asks for the full setup once: use the download. After that the game updates itself.
 
 The setup window asks GitHub once at start whether a newer release exists and, if so, links to its release page (no
 account and no data sent; offline it stays quiet). The setup is described in [docs/installer.md](docs/installer.md).
