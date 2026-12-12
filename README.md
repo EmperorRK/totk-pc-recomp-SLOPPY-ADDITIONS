@@ -7,6 +7,7 @@ graphics controls, mod merging and gameplay options. [How it works](docs/archite
 [![Latest release](https://img.shields.io/github/v/release/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=latest%20release)][latest-release]
 [![Release date](https://img.shields.io/github/release-date/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=released)][latest-release]
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/SwQAXwrNHd)
 
 **[Download for Windows][latest-release]** · [Linux (experimental)](#linux-experimental) · [Install](#installing) · [Update](#updating)
 
@@ -49,7 +50,7 @@ Windows is the supported platform. Each release also has an experimental, untest
 
 **[All 15 tabs in pictures](docs/settings-gallery.md)** · [Features at a glance](#features-at-a-glance) ·
 [Controls](#controls-and-hotkeys) · [Mods and ZGW](#zgw-mod-support) · [Limitations](#known-limitations) ·
-[Docs](docs/README.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) · [Report a problem](#reporting-a-problem)
+[Docs](docs/README.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) · [Report a problem](#reporting-a-problem) · [Discord](https://discord.gg/SwQAXwrNHd)
 
 ## Installing
 
@@ -400,6 +401,9 @@ on the issue tracker — suggestions are welcome. Check the [Roadmap](ROADMAP.md
 or in progress, and search [existing feature requests](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue+label%3Aenhancement)
 so you can add to or upvote an existing thread.
 
+You can also post ideas in the `#feature-suggestions` forum on the [Discord server](https://discord.gg/SwQAXwrNHd), where every release and
+commit is announced too.
+
 ## Reporting a problem
 
 Open an [issue](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues) with:
@@ -411,6 +415,7 @@ Open an [issue](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/iss
 
 Most visual bugs come from one of the fork's options, so turn them off one at a time first. A problem that also happens
 on the [upstream port](https://github.com/valentderah/totk-pc-recomp) with every fork option off belongs there.
+For setup questions, ask in `#recomp-help` on the [Discord server](https://discord.gg/SwQAXwrNHd).
 Testers: [docs/tester-guide.md](docs/tester-guide.md). Contributors: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What is where
