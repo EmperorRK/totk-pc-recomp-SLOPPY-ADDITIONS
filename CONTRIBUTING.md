@@ -119,6 +119,14 @@ A release is a tag on `main` (`v<VERSION>`) with the setup zip from `tools/make_
 For each release, match `VERSION` to the newest dated changelog entry and the README's “What's in” heading and links.
 Update “Current features” for the release notes, the README highlights and the feature table when behaviour changes.
 Refresh affected [gallery](docs/settings-gallery.md) captures with `menu_test` over black and review for private data.
+Each release also carries an experimental Linux AppImage, `SLOPPY-ADDITIONS-<version>-linux-x86_64.AppImage`, built on
+Linux (WSL Ubuntu works) from the same commit: `.venv/bin/python tools/make_release_linux.py --out build/release/linux
+--appimage build/release/SLOPPY-ADDITIONS-<version>-linux-x86_64.AppImage`. It needs `generated/v121` (or `v143`),
+`build/pgo`, `refs/MacNativeGames` and `refs/TkSharp`, make, pkg-config, readelf and the .NET 10 SDK; it downloads
+its own LLVM, sysroot and Python ([docs/installer.md](docs/installer.md), "Linux release"). Attach it beside the
+Windows zip. It is untested: the release notes and the README's "Linux (experimental)" section list what does not
+work there, so update that list when a Linux gap closes or a new Windows-only feature lands.
+
 Run `python tools/menu_map.py --check docs/settings-menu.md` and `python tools/check_release_docs.py` before publishing.
 Publishing the release runs `.github/workflows/release-tools.yml`, which attaches the ZGW tool zips.
 

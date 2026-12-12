@@ -66,7 +66,10 @@ def main(argv):
           f'([README]({REPO}#installing)) and pick your existing install folder to update it, or a new one.\n\n'
           f'On 1.3.7 or earlier the in-game update asks for the full setup: use the download once. '
           f'Saves, settings and mods are kept ([updating]({REPO}#updating)). '
-          f'All releases: [CHANGELOG.md]({REPO}/blob/main/CHANGELOG.md).')
+          f'All releases: [CHANGELOG.md]({REPO}/blob/main/CHANGELOG.md).\n\n'
+          f'**Linux (experimental, untested):** `SLOPPY-ADDITIONS-{version}-linux-x86_64.AppImage`. In-game updates, '
+          f'FSR 4, the DLSS download and AMD GPU readings do not work there; to update, run the new AppImage on your '
+          f'install folder. Details and requirements: [Linux (experimental)]({REPO}#linux-experimental).')
     return 0
 
 
