@@ -67,6 +67,22 @@ box says the same. A later release adds or changes bullets here.
   so casters the camera culls still cast RT shadows. The extra geometry is not cost-measured yet; leave `hwrt = off`
   unless you are testing RT.
 
+- **Clearer descriptions:** the rows whose text was out of date or full of jargon say what they do in every menu
+  language: the colour presets, HDR, FXAA, the shadow map size and resolution, the presentation modes, the 60 fps
+  patch and the frame rate limit, the Advanced tab's speed-ups, the GPU memory and ASTC modes and the rumble curve.
+  The lighting, anti-aliasing, colour and free camera rows were rewritten in English, and the headings and status rows
+  the menu still wrote in English only now come from the text catalog, ready for translation.
+- **Type a value in:** every slider takes a typed value (Enter, a click on the value or a digit typed on the row), and
+  new rows take any window size, any game resolution from 1280x720 to 7680x4320 and any 3D render scale from 25 to
+  400 %.
+- **Saved colour presets and camera paths:** a list picks the file to load, and saving takes the next free name, so a
+  save after a restart no longer replaces `user_01.ini` or `path_01.path`.
+- **Free camera roll:** D-pad left and right roll the view, and so do the keys bound to them (1 and 3); Q and E no
+  longer do, since Q is also the speed halving key.
+- **Menu fixes:** a list of more than 32 entries shows all of them, Esc in an open list closes only the list, the tabs
+  do not switch while a value is being typed, and the jump and action rows no longer show reorder arrows or act on
+  left and right.
+
 <details><summary>Technical detail</summary>
 
 - `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
