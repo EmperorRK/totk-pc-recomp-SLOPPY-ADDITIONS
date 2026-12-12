@@ -8,7 +8,7 @@ The same model as the Windows release (tools/make_release.py, whose download cac
 folder carries the setup and a toolchain, never game code; the player's machine builds the game. Everything that runs on
 the player's machine is built against the Steam Runtime 3 "sniper" SDK sysroot (glibc 2.31), so the AppImage and the
 game it builds run on SteamOS and on any distribution at least as new. Needs network access on the first run, make,
-the .NET 10 SDK and Python 3.12+ with Pillow (.venv). The folder holds:
+the .NET 10 SDK, refs/TkSharp (tools/fetch_refs.sh) and Python 3.12+ with Pillow (.venv). The folder holds:
 
     python/    python-build-standalone 3.14 (with tkinter) + the packages of tools/requirements-installer.txt; a .pth
                file puts the folder, tools/ and recomp/ on sys.path
@@ -17,7 +17,8 @@ the .NET 10 SDK and Python 3.12+ with Pillow (.venv). The folder holds:
     runtime/   libtotkrt.a and libtotkrt-v2.a (build_game.py --make-runtime-lib --sysroot, x86-64-v3 and v2), the
                runtime headers, the INSTALL_SIDE sources of build_game.py (compiled per install), totk.png (the window icon),
                deps/ (Vulkan headers 1.4.363, VMA, zstd built static; SDL3, Opus and libvpx come from the sysroot)
-    bin/       totk_xlate (+ .id), hactool, ninja, libSDL3.so.0 (the sysroot's; the game finds it beside itself)
+    bin/       totk_xlate (+ .id), totk_tkmerge (+ .id, the .tkcl mod merger), hactool, ninja, libSDL3.so.0 (the
+               sysroot's; the game finds it beside itself)
     recomp/, tools/, data/, installer/, licenses/, THIRD_PARTY_NOTICES.md, totk.ini.example, VERSION
     AppRun, totk-setup.desktop, totk-setup.png   the AppImage entry: python/bin/python3 -m installer.gui
 
@@ -39,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
+import make_custom_setup  # noqa: E402
 import make_release as mr  # noqa: E402
 import runtime_abi  # noqa: E402
 
@@ -62,8 +64,9 @@ PINS = {
     'python-linux': ('https://github.com/astral-sh/python-build-standalone/releases/download/20261026/'
                      'cpython-3.14.10%2B20261026-x86_64-unknown-linux-gnu-install_only.tar.gz',
                      '1b38024924eb7f4cf0cab45d7b871d1f1991354190fccd2625ac7529a43786e2'),
+    # GitHub re-packed this tag's archive in December 2026: the same files as the core-9-0-4 tag, another hash
     'tcl-linux-src': ('https://github.com/tcltk/tcl/archive/refs/tags/core-9-0-4.tar.gz',
-                      '8c01bac92a9a8ce271b63d3aa28f09cde2c6762d6719ca671cdc8aee25391234'),
+                      'fa2eb37e131e52bc8421d069f6ba755c81955b6bb8c42a2576369f0100c75c10'),
     'tk-linux-src': ('https://github.com/tcltk/tk/archive/refs/tags/core-9-0-4.tar.gz',
                      'ab9bd89fcff2e1248b7a9c097035f817fa0725285028c95686fdb92db65bc148'),
     'ninja-linux': ('https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip',
@@ -201,6 +204,12 @@ def build_bin(out, llvm, sysroot):
     run([sys.executable, ROOT / 'tools' / 'build_xlate.py', '--out', xl, '--llvm', llvm, '--sysroot', sysroot])
     shutil.copy2(xl / 'totk_xlate', b / 'totk_xlate')
     shutil.copy2(xl / 'totk_xlate.id', b / 'totk_xlate.id')
+    # the .tkcl mod merger the setup's merge step runs (installer/merge.py), linked against the sysroot like the
+    # translator; without it the setup skips TKMM mods
+    tm = WORK / 'tkmerge-linux'
+    run([sys.executable, ROOT / 'tools' / 'build_tkmerge.py', '--out', tm, '--llvm', llvm, '--sysroot', sysroot])
+    for name in ('totk_tkmerge', 'totk_tkmerge.id'):
+        shutil.copy2(tm / name, b / name)
     sdl = (sysroot / 'usr' / 'lib' / 'x86_64-linux-gnu' / 'libSDL3.so.0').resolve()
     shutil.copy2(sdl, b / 'libSDL3.so.0')
 
@@ -332,7 +341,9 @@ def build_sysroot(out, sysroot, files):
 def build_tk_xft(out, llvm, sysroot):
     """Replace standalone Python's no-Xft Tcl/Tk with the same version using system TrueType fonts (#227)."""
     prefix = WORK / 'tcltk-xft'
-    env = dict(os.environ, CC=sysroot_cc(llvm, sysroot),
+    # CPP too: Tk's configure looks for the X11 headers with "$CPP conftest.c" and sets no CPP of its own, so on a
+    # host where it is unset (Ubuntu) it finds none and builds without Xft
+    env = dict(os.environ, CC=sysroot_cc(llvm, sysroot), CPP=f'{sysroot_cc(llvm, sysroot)} -E',
                PKG_CONFIG_SYSROOT_DIR=str(sysroot),
                PKG_CONFIG_LIBDIR=os.pathsep.join(str(sysroot / p) for p in
                    ('usr/lib/x86_64-linux-gnu/pkgconfig', 'usr/share/pkgconfig')),
@@ -619,6 +630,8 @@ def main():
     build_sysroot(out, sysroot, used_sysroot_files(out, llvm, sysroot, rtlib))
     build_python(out, llvm, sysroot)
     mr.build_sources(out, pgo)   # data/pgo-<v>.profdata; with --no-pgo none, and the setup compiles at -O1
+    # the fork's version stamp, the one the Windows setup carries (tools/make_custom_setup.py custom_version)
+    (out / 'VERSION').write_text(make_custom_setup.custom_version() + '\n', encoding='utf-8')
     collect_licenses(out, sysroot)
     build_entry(out)
     mr.check_folder(out)

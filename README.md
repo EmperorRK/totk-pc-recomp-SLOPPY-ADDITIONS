@@ -8,7 +8,7 @@ graphics controls, mod merging and gameplay options. [How it works](docs/archite
 [![Release date](https://img.shields.io/github/release-date/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=released)][latest-release]
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
-**[Download for Windows][latest-release]** · [Install](#installing) · [Update](#updating) · [Linux source build](docs/building.md#linux-in-progress)
+**[Download for Windows][latest-release]** · [Linux (experimental)](#linux-experimental) · [Install](#installing) · [Update](#updating)
 
 > [!IMPORTANT]
 > **No game files are included.** Use your own legally obtained base game and update dumped from your console.
@@ -16,8 +16,8 @@ graphics controls, mod merging and gameplay options. [How it works](docs/archite
 > **1.5.0** is unsupported ([request #52](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/52)).
 > The program built on your machine contains game data. Keep it private. We don't provide dumping instructions.
 
-The downloadable setup requires Windows. Linux builds from source are in progress. Steam Deck play is unverified. There is no packaged
-[Steam Deck or SteamOS release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/17).
+Windows is the supported platform. Each release also has an experimental, untested Linux AppImage: see
+[Linux (experimental)](#linux-experimental) for what does not work there.
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -52,8 +52,7 @@ The downloadable setup requires Windows. Linux builds from source are in progres
 
 **Requirements:** Windows 10 or later, an x86-64 CPU with SSE4.2 (AVX2/FMA machines get a faster build), a GPU with
 Vulkan 1.3 (`VK_EXT_external_memory_host` recommended: without it the game copies its memory pools and runs slower), and
-about 36 GiB free during setup (20 GiB after). The release is for Windows; the port also builds on Linux from source
-([docs/building.md](docs/building.md)).
+about 36 GiB free during setup (20 GiB after). For Linux see [Linux (experimental)](#linux-experimental).
 
 1. Download `SLOPPY-ADDITIONS-<version>-windows.zip` from the [latest release][latest-release] and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*. If an
@@ -64,6 +63,35 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
    it downloads AMD's FSR SDK libraries; in the menu, pick *AMD FSR 4* as the *3D scene upscaler*.
 4. Play `totk.exe` from the install folder. `F1` opens the settings menu; the controls are in
    [docs/controls.md](docs/controls.md).
+
+### Linux (experimental)
+
+> [!WARNING]
+> **The Linux download is untested.** It is built from the same code as the Windows release, but nobody on this fork
+> has played it yet. Report what breaks in [issue #17](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/17)
+> with `logs/totk.log` from the install folder.
+
+**Requirements:** x86-64 Linux 6.7 or later (SteamOS 3.8 qualifies), glibc 2.34 or later, a Vulkan 1.3 driver (Mesa
+RADV or NVIDIA) and the same disk space as on Windows.
+
+1. Download `SLOPPY-ADDITIONS-<version>-linux-x86_64.AppImage` from the [latest release][latest-release].
+2. Make it executable (`chmod +x`, or *Properties › Allow executing*) and start it from a desktop session. On a Steam
+   Deck, use Desktop Mode.
+3. Pick the game files and an install folder as on Windows. The setup builds the game there; start `totk` in that folder.
+
+**What does not work on Linux:**
+
+- **In-game updates.** *F1 › General › Updates* says updates are not supported. To update, download the new AppImage
+  and run it on your existing install folder. Saves, settings and mods are kept.
+- **FSR 4.** AMD ships its FSR 4 library for Windows only, so the upscaler turns itself off. FSR 3 is unaffected.
+- **DLSS download.** The setup does not fetch NVIDIA DLSS on Linux. DLSS works only if you place
+  `libnvidia-ngx-dlss.so.<version>` beside `totk` yourself.
+- **AMD GPU readings** (temperature, clocks) in the performance overlay. NVIDIA readings and frame times work.
+- **The loading window** the game shows while it starts is Windows only; on Linux the game window opens when it is ready.
+- **Unverified:** the Steam Deck itself, HDR, long play sessions, and the fork's newer features (graphics suite, free
+  camera, frame generation) on Linux drivers.
+
+Building from source instead: [docs/building.md](docs/building.md#linux-in-progress).
 
 ### Updating
 

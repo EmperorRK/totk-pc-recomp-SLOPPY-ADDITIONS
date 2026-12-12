@@ -4,7 +4,11 @@ Reads the pinned TkSharp checkout in refs/TkSharp (tools/fetch_refs.sh), publish
 with .NET 10 NativeAOT (win-x64 on Windows, linux-x64 on Linux), and writes totk_tkmerge.id beside the executable:
 a SHA-256 identity over this script, tools/tkmerge/*, and the pinned TkSharp commit.
 
-    python tools/build_tkmerge.py [--out DIR] [--id-only]
+    python tools/build_tkmerge.py [--out DIR] [--id-only] [--llvm DIR --sysroot DIR]
+
+--llvm and --sysroot (Linux) link with that LLVM's clang and lld against the sysroot's glibc instead of the host's, as
+tools/build_xlate.py does: tools/make_release_linux.py passes the Steam Runtime sniper SDK so the helper runs on SteamOS
+and on every distribution its other binaries run on.
 """
 import argparse
 import hashlib
@@ -53,6 +57,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=BUILD, help="output directory (default: build/tkmerge)")
     ap.add_argument("--id-only", action="store_true", help="only write totk_tkmerge.id next to an existing binary")
+    ap.add_argument("--llvm", type=Path, help="Linux: an LLVM directory whose bin/clang and lld link the helper")
+    ap.add_argument("--sysroot", type=Path, help="Linux: link against this sysroot's glibc instead of the host's")
     args = ap.parse_args()
 
     pin = tksharp_pin()
@@ -83,6 +89,11 @@ def main() -> int:
         f"-p:TkSharpDir={TKSHARP}",
         "-o", str(pub),
     ]
+    if args.llvm:
+        env["PATH"] = str(args.llvm.resolve() / "bin") + os.pathsep + env.get("PATH", "")
+        cmd += ["-p:CppCompilerAndLinker=clang", "-p:LinkerFlavor=lld"]
+    if args.sysroot:
+        cmd.append(f"-p:SysRoot={args.sysroot.resolve()}")
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, env=env, check=True)
 
