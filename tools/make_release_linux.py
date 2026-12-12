@@ -8,7 +8,7 @@ The same model as the Windows release (tools/make_release.py, whose download cac
 folder carries the setup and a toolchain, never game code; the player's machine builds the game. Everything that runs on
 the player's machine is built against the Steam Runtime 3 "sniper" SDK sysroot (glibc 2.31), so the AppImage and the
 game it builds run on SteamOS and on any distribution at least as new. Needs network access on the first run, make,
-the .NET 10 SDK and Python 3.12+ with Pillow (.venv). The folder holds:
+the .NET 10 SDK, refs/TkSharp (tools/fetch_refs.sh) and Python 3.12+ with Pillow (.venv). The folder holds:
 
     python/    python-build-standalone 3.14 (with tkinter) + the packages of tools/requirements-installer.txt; a .pth
                file puts the folder, tools/ and recomp/ on sys.path
@@ -17,7 +17,8 @@ the .NET 10 SDK and Python 3.12+ with Pillow (.venv). The folder holds:
     runtime/   libtotkrt.a and libtotkrt-v2.a (build_game.py --make-runtime-lib --sysroot, x86-64-v3 and v2), the
                runtime headers, the INSTALL_SIDE sources of build_game.py (compiled per install), totk.png (the window icon),
                deps/ (Vulkan headers 1.4.363, VMA, zstd built static; SDL3, Opus and libvpx come from the sysroot)
-    bin/       totk_xlate (+ .id), hactool, ninja, libSDL3.so.0 (the sysroot's; the game finds it beside itself)
+    bin/       totk_xlate (+ .id), totk_tkmerge (+ .id, the .tkcl mod merger), hactool, ninja, libSDL3.so.0 (the
+               sysroot's; the game finds it beside itself)
     recomp/, tools/, data/, installer/, licenses/, THIRD_PARTY_NOTICES.md, totk.ini.example, VERSION
     AppRun, totk-setup.desktop, totk-setup.png   the AppImage entry: python/bin/python3 -m installer.gui
 
@@ -39,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
+import make_custom_setup  # noqa: E402
 import make_release as mr  # noqa: E402
 import runtime_abi  # noqa: E402
 
@@ -201,6 +203,12 @@ def build_bin(out, llvm, sysroot):
     run([sys.executable, ROOT / 'tools' / 'build_xlate.py', '--out', xl, '--llvm', llvm, '--sysroot', sysroot])
     shutil.copy2(xl / 'totk_xlate', b / 'totk_xlate')
     shutil.copy2(xl / 'totk_xlate.id', b / 'totk_xlate.id')
+    # the .tkcl mod merger the setup's merge step runs (installer/merge.py), linked against the sysroot like the
+    # translator; without it the setup skips TKMM mods
+    tm = WORK / 'tkmerge-linux'
+    run([sys.executable, ROOT / 'tools' / 'build_tkmerge.py', '--out', tm, '--llvm', llvm, '--sysroot', sysroot])
+    for name in ('totk_tkmerge', 'totk_tkmerge.id'):
+        shutil.copy2(tm / name, b / name)
     sdl = (sysroot / 'usr' / 'lib' / 'x86_64-linux-gnu' / 'libSDL3.so.0').resolve()
     shutil.copy2(sdl, b / 'libSDL3.so.0')
 
@@ -619,6 +627,9 @@ def main():
     build_sysroot(out, sysroot, used_sysroot_files(out, llvm, sysroot, rtlib))
     build_python(out, llvm, sysroot)
     mr.build_sources(out, pgo)   # data/pgo-<v>.profdata; with --no-pgo none, and the setup compiles at -O1
+    # the fork's version stamp, the one the Windows setup carries (tools/make_custom_setup.py custom_version)
+    (out / 'VERSION').write_text(make_custom_setup.custom_version() + '
+', encoding='utf-8')
     collect_licenses(out, sysroot)
     build_entry(out)
     mr.check_folder(out)
