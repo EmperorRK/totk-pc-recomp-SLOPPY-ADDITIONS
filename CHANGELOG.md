@@ -41,10 +41,17 @@ The latest setup includes the features below. Each dated entry records what chan
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
-## Unreleased
+## 1.4.2 — 2026-12-12
 
-**In short:** fixes taken from upstream TotK Recomp's open pull requests and its dev branch: the Colgera fight on
-1.2.1, three rendering glitches, audio and save safety, and gamepad bindings.
+**In short:** Version 1.4.2 brings in fixes from upstream TotK Recomp (the Colgera fight on 1.2.1, three rendering
+glitches, audio and save safety, gamepad bindings), makes the setup faster, and adds a first, experimental Linux
+download.
+
+- **Experimental Linux AppImage:** every release from now on also has `SLOPPY-ADDITIONS-<version>-linux-x86_64.AppImage`.
+  It has passed its build and setup-window checks but has not been played on Linux yet; the README's "Linux
+  (experimental)" section lists what does not work there.
+- **Faster setup:** finding the game's functions took about 109 s on game 1.4.3 and now takes about 3 s, with the same
+  generated code byte for byte.
 
 - **Colgera finishes its fight above 30 fps on 1.2.1:** the boss turned at half speed at 60 fps, circled too wide and
   never started its second-phase tornado attack. It now turns at the 1.4.3 rate (`ai_turn_fix`, on by default).
