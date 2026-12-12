@@ -55,6 +55,11 @@ box says the same. A later release adds or changes bullets here.
   (4.8 s instead of 7.9 s from launch); the first start after a mod change still merges. `restbl_cache = 0` turns it
   off.
 
+- **Chroma slider on the Color tab, for SDR and HDR:** makes every colour more or less intense by the same amount while
+  its hue and brightness stay put (OkLab). Saturation blends towards grey in RGB, which drifts blue towards purple and
+  changes how bright saturated colours look; Chroma doesn't. Colours raised past what the screen can show are eased
+  back to its edge at the same hue instead of being clipped. 100 % (the default) changes nothing.
+
 <details><summary>Technical detail</summary>
 
 - `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
@@ -68,6 +73,13 @@ box says the same. A later release adds or changes bullets here.
 file id, size, write and creation time), the mod order, the RomFS image and `totk.exe`. Measured on 1.3.7.1 with ZGW as
 a folder mod, 4 alternating starts per case: off 7852 ms to the game code (7628–8085), on 4778 ms (4652–4949) after
 the first start, which misses.
+
+`color_sdr_chroma` and `color_hdr_chroma` (0–200 %) run after Saturation and Vibrance: `runtime/shaders/scene_grade.comp`
+step 7 decodes to linear sRGB for it, `runtime/shaders/hdr_tonemap.frag` runs it in linear BT.709 before the display
+mapping. `oklab_chroma` scales OkLab a and b by the factor; above 100 % the new chroma is eased, past the larger of the
+old chroma and 80 % of the gamut edge's (bisection along the hue at that lightness), towards the edge along 1 - e^-x,
+so the clamp after it no longer moves the hue (SDR: channels 0..1; HDR: non-negative). The factor reaches the shaders
+in the grade UBO's free `lut_inv.w` and the support buffer's `cg[3].y` (`runtime/vk_color_grade.c`).
 
 </details>
 

@@ -1158,6 +1158,7 @@ static void tab_color(float scale) {
     if (!hdr) {
         any_changed |= opt_slider("TOTK_COLOR_SDR_SATURATION", UI_MENU_COLOR_SATURATION, 0, 200, UI_MENU_COLOR_SATURATION_DESC, 2, "%.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_SDR_VIBRANCE", UI_MENU_CG_VIBRANCE, -100, 100, UI_MENU_CG_VIBRANCE_DESC, 2, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_SDR_CHROMA", UI_MENU_CG_CHROMA, 0, 200, UI_MENU_CG_CHROMA_DESC, 2, "%.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_SDR_HUE", UI_MENU_CG_HUE, -30, 30, UI_MENU_CG_HUE_DESC, 1, "%+.0f deg");
         any_changed |= opt_slider("TOTK_COLOR_SDR_TEMP", UI_MENU_CG_TEMP, -50, 50, UI_MENU_CG_TEMP_DESC, 1, "%+.0f");
         any_changed |= opt_slider("TOTK_COLOR_SDR_TINT", UI_MENU_CG_TINT, -50, 50, UI_MENU_CG_TINT_DESC, 1, "%+.0f");
@@ -1168,6 +1169,7 @@ static void tab_color(float scale) {
     } else {
         any_changed |= opt_slider("TOTK_COLOR_HDR_SATURATION", UI_MENU_COLOR_SATURATION, 0, 200, UI_MENU_COLOR_SATURATION_DESC, 2, "%.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_HDR_VIBRANCE", UI_MENU_CG_VIBRANCE, -100, 100, UI_MENU_CG_VIBRANCE_DESC, 2, "%+.0f");
+        any_changed |= opt_slider("TOTK_COLOR_HDR_CHROMA", UI_MENU_CG_CHROMA, 0, 200, UI_MENU_CG_CHROMA_DESC, 2, "%.0f %%");
         any_changed |= opt_slider("TOTK_COLOR_HDR_HUE", UI_MENU_CG_HUE, -30, 30, UI_MENU_CG_HUE_DESC, 1, "%+.0f deg");
         any_changed |= opt_slider("TOTK_COLOR_HDR_GAIN_R", UI_MENU_CG_GAIN_R, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
         any_changed |= opt_slider("TOTK_COLOR_HDR_GAIN_G", UI_MENU_CG_GAIN_G, 0.80f, 1.20f, UI_MENU_CG_GAIN_DESC, 0.01f, "%.2f");
