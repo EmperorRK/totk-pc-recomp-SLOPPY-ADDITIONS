@@ -397,9 +397,9 @@
 # Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
 # leaf shadows look blocky and jump) or a fixed 256, 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with
 # it. 256 is coarser than the game's own and is for integrated GPUs short of memory bandwidth. Read at start.
-# A fixed map and grass_range below spend one heap between them. The budget is 990208 KiB of growth at 3840x2160 on
-# game 1.2.1, enough for 2048 at 4K: the game's heap stays at 3008 MiB, the most it boots with, and the growth comes out
-# of its spare rest. On 1.4.3 it is 916480 KiB. The shadow map is fitted first and the grass range takes what is left,
+# A fixed map and grass_range below spend one heap between them. On game 1.2.1 the budget holds the largest map and
+# grass range at 3840x2160; with a plugin other than a ZGW build the port knows it is 990208 KiB of growth, enough for
+# 2048 at 4K. On 1.4.3 it is 916480 KiB. The shadow map is fitted first and the grass range takes what is left,
 # so a pair that does not fit keeps the sharper shadow and shortens the grass. A size that had to be cut is logged at
 # start.
 # shadow_res = game
@@ -848,7 +848,8 @@
 # emulators with 8 GB of DRAM grow it in their own HeapDef table (System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs):
 # the port reads that growth at start and applies it itself (about 3339 MiB for the HDPacks 4K pack), so such a pack
 # needs nothing here. Set it for a pack that ships textures without a HeapDef. Without the room the game keeps starting
-# its panic Blood Moon. The memory pool grows by the same amount; the larger of this and a mod's growth counts.
+# its panic Blood Moon. The memory pool grows by twice the amount (once on 1.2.1 with a plugin other than a ZGW build the
+# port knows), and the PC commits that memory; the larger of this and a mod's growth counts.
 # Read at start. Default: 0. Such a pack also needs much more video memory: astc_bc = 1 ([performance]) keeps its
 # textures at a quarter of it.
 # tex_heap_extra_mb = 0

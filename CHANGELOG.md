@@ -38,12 +38,30 @@ box says the same. A later release adds or changes bullets here.
 
 ## Unreleased
 
+- **Larger heaps on game 1.2.1, with ZGW too:** the 3008 MiB heap limit and the small growth budget were ZGW's doing:
+  past about 3000 MiB of heap ZGW switches the game to a larger heap layout, which does not fit beside the port's own
+  growth, and the game crashed while it loaded. The port now keeps ZGW 1.0.8 at its first layout (ZGW would read that
+  setting from its Heap.ini, which it cannot reach in the port), and the heap grows with the settings: a 4096 shadow
+  map, a 400 % grass range and a texture heap extra up to 4096 MiB (HD texture packs) fit at 4K, where the extra was
+  cut to almost nothing before. The texture heap extra grows the memory pool by twice its size, which the game needs.
+  Without ZGW the same holds. Tested at 3840x2160 and 1920x1080 on game 1.2.1.
+
+- **Faster setup:** the step that writes the game data patches for the Nintendo, Xbox and PlayStation prompts took
+  about two and a half minutes; it now takes about half a minute. The files are the same byte for byte. The keyboard
+  prompts, the screen shapes and the folders the game makes itself after a settings change are faster too.
+
 - **Faster start with mods:** the resource size table merged from your mods is kept and served again at the next start
   when no mod file, the mod list, the game files or the game changed. With ZGW the game code starts about 3 s sooner
   (4.8 s instead of 7.9 s from launch); the first start after a mod change still merges. `restbl_cache = 0` turns it
   off.
 
 <details><summary>Technical detail</summary>
+
+- `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
+  runs). zstd releases the GIL, and each file is still one single-threaded level 19 frame, so the output is unchanged.
+- `installer/steps.py` `RomfsPatches` runs its five `make_romfs_patches.py` runs at once through the new
+  `run_tools_parallel`, which stops every tool still running when the setup is cancelled. On the 1.2.1 RomFS: 163 s
+  one after another before, 22 s now, every manifest identical; about 2.8 GB of memory at the peak.
 
 `runtime/romfs.c` `restbl_overlay` reads `TOTK_RESTBL_CACHE` with a default of 1 instead of 1 only while
 `build-cache/mods-merged` is served. The key (`restbl_cache_key`) is unchanged: each input's path and identity (volume,
