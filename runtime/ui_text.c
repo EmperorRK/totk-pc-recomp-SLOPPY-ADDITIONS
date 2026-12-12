@@ -1925,6 +1925,35 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_CHEATS] = "Читы",
     [UI_MENU_TAB_QOL] = "Удобства",
     [UI_MENU_TAB_TEXPACKS] = "Пакеты текстур",
+    [UI_MENU_TP_HD_GROUP] = "Пакет текстур 4K (HDPacks)",
+    [UI_MENU_TP_HD_ON] = "Пакет «%s» включён. Память для текстур увеличена на %llu МиБ.",
+    [UI_MENU_TP_HD_OFF] = "Пакет «%s» выключен. Включите его ниже.",
+    [UI_MENU_TP_HD_MISSING] = "Полный пакет v1.0 не найден. Скачайте его с Nexus Mods с бесплатной учётной записью и "
+                              "импортируйте здесь.",
+    [UI_MENU_TP_GET] = "Открыть Nexus Mods",
+    [UI_MENU_TP_GET_DESC] = "Скачайте основной файл HDPacks (около 6,5 ГБ) в браузере и выберите импорт. Пакет не "
+                            "входит в поставку игры.",
+    [UI_MENU_TP_IMPORT] = "Импортировать пакет",
+    [UI_MENU_TP_IMPORT_DESC] = "Выберите архив .zip, .7z или .rar. Для полного пакета 4K нужно около 8,1 ГиБ. Он "
+                               "появится в папке модов отдельно и загрузится после перезапуска.",
+    [UI_MENU_TP_TYPE] = "Архив текстур",
+    [UI_MENU_TP_PICKING] = "Выбор файла…",
+    [UI_MENU_TP_UNPACKING] = "Распаковка %s… %llu с",
+    [UI_MENU_TP_DONE] = "Пакет «%s» импортирован. Перезапустите игру.",
+    [UI_MENU_TP_FAILED] = "Ошибка импорта — %s",
+    [UI_MENU_TP_INSTALLED_GROUP] = "Установленные пакеты",
+    [UI_MENU_TP_NONE] = "Пакетов нет. Нужны текстуры TexToGo и таблица, увеличивающая память для текстур.",
+    [UI_MENU_TP_PACK_DESC] = "Пакет добавляет %llu МиБ для текстур. Игра может занять вдвое больше дополнительной "
+                             "памяти. Другие моды имеют приоритет. Изменения вступят в силу после перезапуска. "
+                             "Порядок и конфликты показаны в модах.",
+    [UI_MENU_TP_OVERRIDDEN] = "При запуске другие моды заменили файлов — %u. Подробности на вкладке модов.",
+    [UI_MENU_TP_MEMORY_GROUP] = "Память",
+    [UI_MENU_TP_HEAP] = "Дополнительная память для текстур",
+    [UI_MENU_TP_HEAP_DESC] = "При 0 используется наибольшая прибавка среди включённых пакетов. Большее значение "
+                             "резервирует больше места. Игра может занять до двух таких объёмов дополнительной "
+                             "памяти.",
+    [UI_MENU_TP_MEMORY_NOTE] = "Пакет 4K требует около 7 ГБ дополнительной ОЗУ и больше видеопамяти. Сжатие уменьшает "
+                               "расход видеопамяти на текстуры в четыре раза.",
     [UI_MENU_QOL_ULTRAHAND] = "Ультрахенд без предела деталей",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ультрахенд продолжает принимать детали сверх 21 — предела больше нет (128 деталей). Выкл. — как в игре, 22-я деталь отклоняется. Сборки больше ~40 не проверялись.",
     [UI_MENU_CHEATS_NONE] = "Для этой версии игры читов нет. Читы мода — это файл читов Atmosphere в его папке cheats "
@@ -2755,6 +2784,34 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_CHEATS] = "Cheats",
     [UI_MENU_TAB_QOL] = "Qualidade de vida",
     [UI_MENU_TAB_TEXPACKS] = "Texturas",
+    [UI_MENU_TP_HD_GROUP] = "Pacote de texturas 4K (HDPacks)",
+    [UI_MENU_TP_HD_ON] = "“%s” está ativo e amplia a memória de texturas em %llu MiB.",
+    [UI_MENU_TP_HD_OFF] = "“%s” está desativado. Ative abaixo.",
+    [UI_MENU_TP_HD_MISSING] = "Pacote completo v1.0 ausente. Baixe com uma conta grátis no Nexus Mods e importe aqui.",
+    [UI_MENU_TP_GET] = "Abrir Nexus Mods",
+    [UI_MENU_TP_GET_DESC] = "Baixe o arquivo principal da HDPacks (cerca de 6,5 GB) no navegador e selecione a opção "
+                            "de importar. O pacote é distribuído separadamente.",
+    [UI_MENU_TP_IMPORT] = "Importar pacote baixado",
+    [UI_MENU_TP_IMPORT_DESC] = "Escolha um arquivo .zip, .7z ou .rar. Reserve cerca de 8,1 GiB para o pacote 4K. Ele "
+                               "será extraído como um mod separado e carregado ao reiniciar o jogo.",
+    [UI_MENU_TP_TYPE] = "Arquivo de texturas",
+    [UI_MENU_TP_PICKING] = "Escolhendo arquivo…",
+    [UI_MENU_TP_UNPACKING] = "Extraindo %s… %llu s",
+    [UI_MENU_TP_DONE] = "“%s” foi importado. Reinicie o jogo.",
+    [UI_MENU_TP_FAILED] = "Falha na importação de %s",
+    [UI_MENU_TP_INSTALLED_GROUP] = "Pacotes instalados",
+    [UI_MENU_TP_NONE] = "Nenhum pacote encontrado. São necessárias texturas TexToGo e uma tabela que amplie a memória "
+                        "de texturas.",
+    [UI_MENU_TP_PACK_DESC] = "O pacote reserva mais %llu MiB para texturas. O jogo pode usar até o dobro disso em "
+                             "memória adicional. Outros mods têm prioridade. A alteração vale ao reiniciar. Veja a "
+                             "ordem e os conflitos em Mods.",
+    [UI_MENU_TP_OVERRIDDEN] = "Outros mods tiveram prioridade em %u arquivos ao iniciar. Veja Mods.",
+    [UI_MENU_TP_MEMORY_GROUP] = "Memória",
+    [UI_MENU_TP_HEAP] = "Memória extra para texturas",
+    [UI_MENU_TP_HEAP_DESC] = "Com 0, vale o maior aumento solicitado pelos pacotes ativos. Aumente para reservar mais "
+                             "espaço. O jogo pode usar até o dobro desse valor em memória adicional.",
+    [UI_MENU_TP_MEMORY_NOTE] = "Um pacote 4K requer cerca de 7 GB de RAM adicional e mais memória de vídeo. A "
+                               "compressão reduz o uso de memória de vídeo das texturas para um quarto.",
     [UI_MENU_QOL_ULTRAHAND] = "Peças do Ultrahand ilimitadas",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "O Ultrahand continua aceitando peças além de 21; o limite acabou (128 peças). Desligado é o original, onde a 22ª peça é recusada. Acima de ~40 não foi testado.",
     [UI_MENU_CHEATS_NONE] = "Nenhum cheat para esta versão do jogo. Os cheats de um mod são um arquivo de cheats do "
@@ -3618,6 +3675,27 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_CHEATS] = "金手指",
     [UI_MENU_TAB_QOL] = "便利性",
     [UI_MENU_TAB_TEXPACKS] = "纹理包",
+    [UI_MENU_TP_HD_GROUP] = "4K 纹理包（HDPacks）",
+    [UI_MENU_TP_HD_ON] = "已启用“%s”，纹理堆增加 %llu MiB。",
+    [UI_MENU_TP_HD_OFF] = "已安装“%s”，可在下方启用。",
+    [UI_MENU_TP_HD_MISSING] = "未找到完整的 v1.0 纹理包。请使用免费账号从 Nexus Mods 下载后在此导入。",
+    [UI_MENU_TP_GET] = "前往 Nexus Mods",
+    [UI_MENU_TP_GET_DESC] = "在浏览器中下载 HDPacks 的主文件（约 6.5 GB），然后选择导入。游戏不附带此纹理包。",
+    [UI_MENU_TP_IMPORT] = "导入已下载的纹理包",
+    [UI_MENU_TP_IMPORT_DESC] = "选择 .zip、.7z 或 .rar 压缩包。完整 4K 包需要约 8.1 GiB 可用空间。它将解压为独立模组，重启游戏后加载。",
+    [UI_MENU_TP_TYPE] = "纹理压缩包",
+    [UI_MENU_TP_PICKING] = "正在选择文件…",
+    [UI_MENU_TP_UNPACKING] = "正在解压 %s… %llu 秒",
+    [UI_MENU_TP_DONE] = "已导入“%s”。请重启游戏。",
+    [UI_MENU_TP_FAILED] = "导入失败，%s",
+    [UI_MENU_TP_INSTALLED_GROUP] = "已安装的纹理包",
+    [UI_MENU_TP_NONE] = "未找到纹理包。纹理包需包含 TexToGo 纹理和可增大纹理堆的配置表。",
+    [UI_MENU_TP_PACK_DESC] = "此包将纹理堆增加 %llu MiB。游戏额外占用的内存最多可达该值的两倍。其他模组的纹理优先。重启后生效。请在模组页面查看顺序和冲突。",
+    [UI_MENU_TP_OVERRIDDEN] = "启动时有 %u 个文件优先采用了其他模组的版本。详见模组页面。",
+    [UI_MENU_TP_MEMORY_GROUP] = "内存",
+    [UI_MENU_TP_HEAP] = "额外纹理堆空间",
+    [UI_MENU_TP_HEAP_DESC] = "设为 0 时采用已启用纹理包要求的最大增量。调高可预留更多空间。游戏额外占用的内存最多可达设定值的两倍。",
+    [UI_MENU_TP_MEMORY_NOTE] = "4K 包需要约 7 GB 额外内存和更多显存。压缩可将纹理显存占用降至四分之一。",
     [UI_MENU_QOL_ULTRAHAND] = "究极手部件无上限",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "究极手可以继续连接超过 21 个部件，上限已移除（128 个）。关闭为原版，第 22 个会被拒绝。超过约 40 个未测试。",
     [UI_MENU_CHEATS_NONE] = "此游戏版本没有金手指。模组的金手指是它的 cheats 文件夹中以游戏构建命名的 Atmosphere "
@@ -11340,6 +11418,34 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_CHEATS] = "Cheat",
     [UI_MENU_TAB_QOL] = "Tiện lợi",
     [UI_MENU_TAB_TEXPACKS] = "Gói kết cấu",
+    [UI_MENU_TP_HD_GROUP] = "Gói kết cấu 4K (HDPacks)",
+    [UI_MENU_TP_HD_ON] = "Đã bật “%s”. Bộ nhớ kết cấu tăng thêm %llu MiB.",
+    [UI_MENU_TP_HD_OFF] = "Đã cài “%s”. Hãy bật ở bên dưới.",
+    [UI_MENU_TP_HD_MISSING] = "Chưa có gói v1.0 đầy đủ. Hãy tải từ Nexus Mods bằng tài khoản miễn phí rồi nhập tại "
+                              "đây.",
+    [UI_MENU_TP_GET] = "Mở Nexus Mods",
+    [UI_MENU_TP_GET_DESC] = "Tải tệp chính của HDPacks (khoảng 6,5 GB) trong trình duyệt rồi chọn nhập. Gói này được "
+                            "phân phối riêng.",
+    [UI_MENU_TP_IMPORT] = "Nhập gói đã tải",
+    [UI_MENU_TP_IMPORT_DESC] = "Chọn tệp .zip, .7z hoặc .rar. Gói 4K đầy đủ cần khoảng 8,1 GiB trống. Gói được giải "
+                               "nén thành một bản mod riêng và tải khi khởi động lại.",
+    [UI_MENU_TP_TYPE] = "Tệp nén kết cấu",
+    [UI_MENU_TP_PICKING] = "Đang chọn tệp…",
+    [UI_MENU_TP_UNPACKING] = "Đang giải nén %s… %llu giây",
+    [UI_MENU_TP_DONE] = "Đã nhập “%s”. Hãy khởi động lại trò chơi.",
+    [UI_MENU_TP_FAILED] = "Không nhập được gói do %s",
+    [UI_MENU_TP_INSTALLED_GROUP] = "Gói đã cài",
+    [UI_MENU_TP_NONE] = "Không tìm thấy gói nào. Gói cần có kết cấu TexToGo và bảng tăng bộ nhớ kết cấu.",
+    [UI_MENU_TP_PACK_DESC] = "Gói tăng bộ nhớ kết cấu thêm %llu MiB. Trò chơi có thể dùng thêm tới gấp đôi mức đó. "
+                             "Các mod khác được ưu tiên. Thay đổi có hiệu lực khi khởi động lại. Xem thứ tự và xung "
+                             "đột ở thẻ Mod.",
+    [UI_MENU_TP_OVERRIDDEN] = "Các mod khác được ưu tiên cho %u tệp khi khởi động. Xem thẻ Mod.",
+    [UI_MENU_TP_MEMORY_GROUP] = "Bộ nhớ",
+    [UI_MENU_TP_HEAP] = "Bộ nhớ kết cấu bổ sung",
+    [UI_MENU_TP_HEAP_DESC] = "Giá trị 0 dùng mức tăng lớn nhất mà các gói đang bật yêu cầu. Tăng giá trị để dành thêm "
+                             "chỗ. Trò chơi có thể dùng thêm tới gấp đôi lượng bộ nhớ này.",
+    [UI_MENU_TP_MEMORY_NOTE] = "Gói 4K cần thêm khoảng 7 GB RAM và nhiều bộ nhớ video hơn. Nén giúp giảm bộ nhớ video "
+                               "dùng cho kết cấu xuống còn một phần tư.",
     [UI_MENU_QOL_ULTRAHAND] = "Bộ phận Ultrahand không giới hạn",
     [UI_MENU_QOL_ULTRAHAND_DESC] = "Ultrahand tiếp tục nhận bộ phận quá 21; giới hạn đã bị bỏ (128 bộ phận). Tắt là nguyên bản, bộ phận thứ 22 bị từ chối. Trên ~40 chưa kiểm chứng.",
     [UI_MENU_CHEATS_NONE] = "Không có cheat cho phiên bản game này. Cheat của mod là tệp cheat Atmosphere trong thư mục "
