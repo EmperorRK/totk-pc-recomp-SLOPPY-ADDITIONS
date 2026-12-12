@@ -39,6 +39,28 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+**In short:** fixes taken from upstream TotK Recomp's open pull requests and its dev branch: the Colgera fight on
+1.2.1, three rendering glitches, audio and save safety, and gamepad bindings.
+
+- **Colgera finishes its fight above 30 fps on 1.2.1:** the boss turned at half speed at 60 fps, circled too wide and
+  never started its second-phase tornado attack. It now turns at the 1.4.3 rate (`ai_turn_fix`, on by default).
+- **Rendering:** the shrine monk's last line no longer shows a glow of shuffled blocks; black rectangles no longer
+  flicker on shrine floors; Hyrule Castle's floor tiles and dirt no longer swap in small squares; contact shadows stay
+  out of caves and wells the sun cannot reach; an out-of-range colour setting no longer turns the picture black.
+- **Audio:** a silent looping sound can no longer stop all game audio; music, effects and voice keep their own volume
+  when streams share a buffer; a new audio device that fails to start keeps the old one playing; master volume goes
+  up to 200%.
+- **Saves:** quicksave keeps the previous copy until the new one is complete; a damaged folder listing can no longer
+  publish an incomplete save; manually named folders in `save-backup` are never rotated away; a second game started on
+  the same profile is refused; profile and save folders may be symlinks or junctions.
+- **Input:** reassigning a button in Controls moves it off every other action that shared it; a motion controller
+  Steam Input hides is retried after a failed open; `gyro_roll_free` keeps aim level on a rolled handheld.
+- **Smaller fixes:** cheat files with old Mac line endings load every entry; the settings menu reopens on the row you
+  left; the Controls page notices when its prompt files are ready; the build kit is restored when an upgrade is
+  cancelled; RecompLauncher asks for `prod.keys` per game; AMD-only GPU markers stay off on NVIDIA.
+
 ## 1.4.1 — 2026-12-12
 
 **In short:** Version 1.4.1 fixes two things: a value typed into a settings row after clicking it is kept when you
