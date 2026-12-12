@@ -531,10 +531,13 @@
 #                                    # camera's own passes leave out; 0=camera passes only, for an A/B (live)
 # hwrt_cascades = 15                 # which shadow-map cascades hwrt_casters takes, bit n = cascade n (0..15, live); the
 #                                    # cascades overlap, so a nearer one adds detail and a farther one reach
+# hwrt_sunlight = 1                  # 1=the ray-traced sun shadows go into the game's own sunlight term before the lighting
+#                                    # composite, as min(shadow map, rays): they take away direct sunlight only and leave
+#                                    # ambient light, fog and glow alone; 0=the older darkening of the finished colour (live)
 # hwrt_debug = 0                     # 0=composite, 1=sun, 2=AO, 3=both, 8=BLAS heatmap, 9=cutout vs solid, 10=motion
 #                                    # vectors, 12=reprojection offset, 13=history validity, 14=frame count, 15=A/B,
 #                                    # 16=A/B with broken reprojection, 17=GI probe, 18=flat grey, 19=GI term alone,
-#                                    # 20=checkerboard A/B (0..20 live)
+#                                    # 20=checkerboard A/B, 21=no direct sun (checks hwrt_sunlight's term; 0..21 live)
 # Hardware RT temporal accumulation (10C): carries the ray-traced signal across frames instead of filtering
 # each frame on its own. OFF by default. It removes 40-98 % of the signal noise in the measured regions, but
 # ghosting under camera motion is not verified yet, so it is opt-in: compare it against the raw signal before

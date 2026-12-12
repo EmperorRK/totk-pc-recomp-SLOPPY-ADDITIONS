@@ -14,7 +14,7 @@ layout(binding = 5) uniform sampler2D u_mv;                     // Phase 10C: fu
 layout(push_constant) uniform HwrtDenoisePC {
     vec4 size;   // x: full_w, y: full_h, z: half_w, w: half_h
     vec4 opt;    // x: mode_bits (1=RTAO, 2=Shadows, 3=both), y: strength (0..1.5), z: zfar, w: debug (0..3)
-    vec4 flags;  // x: has_sun (0/1), y: has_albedo (0/1), z: 0, w: 0
+    vec4 flags;  // x: has_sun (0/1), y: has_albedo (0/1), z: shadows already in the sunlight term (0/1), w: 0
 } pc;
 
 // Jimenez multi-bounce AO approximation so hardware RTAO keeps rich coloured bounce in crevices
@@ -156,8 +156,9 @@ void main() {
     vec3 scene = imageLoad(u_scene, px).rgb;
     vec3 out_col = scene;
 
-    // 1. Hardware RT Sun Shadows (modulate only direct sunlit surfaces using TotK's lighting sun mask)
-    if ((mode & 2) != 0) {
+    // 1. Hardware RT Sun Shadows (modulate only direct sunlit surfaces using TotK's lighting sun mask). Skipped when
+    //    hwrt_sunlight put them into the game's sun term before the composite (vk_hwrt.c sunlight_apply).
+    if ((mode & 2) != 0 && pc.flags.z < 0.5) {
         vec2 uv = (vec2(px) + 0.5) / pc.size.xy;
         float sun_mask = pc.flags.x > 0.5 ? textureLod(u_sun, uv, 0.0).a : 1.0;
         float sh_k = 1.0 - clamp((1.0 - sun_vis) * strength * 0.58 * sun_mask, 0.0, 0.78);

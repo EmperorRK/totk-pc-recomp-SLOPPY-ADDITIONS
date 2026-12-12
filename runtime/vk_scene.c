@@ -38,6 +38,7 @@ static struct {
     VkSceneCam cam;
     uint64_t c4;
     int pending;
+    int cam_done;   // this frame's camera snapshot is taken (fill_job): a second job in the frame must not shift prev_*
     int after_tonemap;
     uint32_t tm_w, tm_h;
 
@@ -275,6 +276,8 @@ VkScenePassKind vk_scene_classify_pass(const VkExec *ex) {
     return SCENE_PASS_OTHER;
 }
 
+static int fill_job(VkExecJob *j);
+
 int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
     if (pass) {
         const VkExecTarget *sc, *dp, *al, *nm, *oid;
@@ -301,6 +304,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             if (nm) S.normal = *nm;
             if (oid) S.obj_id = *oid;
             S.sun = (VkExecTarget){0};
+            S.cam_done = 0;
             return 0;
         }
         // Catch standalone full-res R32F linearize pass right after 6-slot G-buffer pass 0037
@@ -317,11 +321,26 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
         }
         if (is_composite(ex)) {
             S.pending = (S.c4 != 0 && S.depth.image != VK_NULL_HANDLE && vk_scene_any_fx_active());
+            // Hardware RT shadows in the sunlight term (hwrt_sunlight): traced now, between the half-res lighting pass and
+            // the composite that reads its sun visibility; pc[12] marks this job (vk_scene_exec). The effects after the
+            // composite still run from the pending job.
+            if (S.pending && S.sun.image && vk_hwrt_sunlight_wanted() && fill_job(j)) {
+                j->pc[12] = 1.0f;
+                return 1;
+            }
             return 0;
         }
     }
     if (!S.pending) return 0;
     S.pending = 0;
+    int ok = fill_job(j);
+    S.cam_done = 0;   // the frame's last job: the next one takes a new camera even if no G-buffer pass is recognised
+    return ok;
+}
+
+// A scene-effects job from the camera block of the frame (S.c4). The world-space camera (S.cam) moves on once per frame,
+// at the first job, so its previous-frame copy stays last frame's when the frame has two jobs.
+static int fill_job(VkExecJob *j) {
     const float *u = (const float *)(uintptr_t)S.c4;
     if (!u || !mem_guest_readable(S.c4, 0x940)) return 0;
     float lx = -u[44 * 4 + 0], ly = -u[44 * 4 + 1], lz = -u[44 * 4 + 2];
@@ -332,38 +351,41 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
     float sv[3] = {lx / ll, ly / ll, lz / ll};
 
     // Update world-space camera snapshot (c4 rows 0..2 = View 3x4, rows 3..6 = VP 4x4, rows 7..10 = Proj 4x4)
-    if (S.cam.valid) {
-        memcpy(S.cam.prev_vp, S.cam.vp, sizeof S.cam.prev_vp);
-        memcpy(S.cam.prev_cam_world, S.cam.cam_world, sizeof S.cam.prev_cam_world);
-        S.cam.prev_valid = 1;
-    }
-    memcpy(S.cam.view, u + 0, 12 * sizeof(float));
-    memcpy(S.cam.vp,   u + 12, 16 * sizeof(float));
-    memcpy(S.cam.proj, u + 28, 16 * sizeof(float));
-    // Exact camera world position: cam_world = -R^T * t
-    S.cam.cam_world[0] = -(u[0] * u[3] + u[4] * u[7] + u[8]  * u[11]);
-    S.cam.cam_world[1] = -(u[1] * u[3] + u[5] * u[7] + u[9]  * u[11]);
-    S.cam.cam_world[2] = -(u[2] * u[3] + u[6] * u[7] + u[10] * u[11]);
-    // World forward = R^T * (0, 0, -1) = -row2(R)
-    S.cam.cam_fwd[0] = -u[8];
-    S.cam.cam_fwd[1] = -u[9];
-    S.cam.cam_fwd[2] = -u[10];
-    // World-space sun direction = R^T * sun_view
-    S.cam.sun_view[0] = sv[0]; S.cam.sun_view[1] = sv[1]; S.cam.sun_view[2] = sv[2];
-    float swx = u[0] * sv[0] + u[4] * sv[1] + u[8]  * sv[2];
-    float swy = u[1] * sv[0] + u[5] * sv[1] + u[9]  * sv[2];
-    float swz = u[2] * sv[0] + u[6] * sv[1] + u[10] * sv[2];
-    float swl = sqrtf(swx * swx + swy * swy + swz * swz);
-    if (swl > 1e-6f) swx /= swl, swy /= swl, swz /= swl;
-    S.cam.sun_world[0] = swx; S.cam.sun_world[1] = swy; S.cam.sun_world[2] = swz;
-    S.cam.px = px; S.cam.py = py; S.cam.znear = znear > 0.001f ? znear : 0.1f; S.cam.zfar = zfar;
-    S.cam.valid = 1;
-    if (!S.logged_cam && fabsf(S.cam.cam_world[0]) + fabsf(S.cam.cam_world[2]) > 1.0f) {
-        S.logged_cam = 1;
-        rt_log("vk_scene: world camera locked (pos=%.1f %.1f %.1f, fwd=%.2f %.2f %.2f, sun_w=%.2f %.2f %.2f)",
-               S.cam.cam_world[0], S.cam.cam_world[1], S.cam.cam_world[2],
-               S.cam.cam_fwd[0], S.cam.cam_fwd[1], S.cam.cam_fwd[2],
-               S.cam.sun_world[0], S.cam.sun_world[1], S.cam.sun_world[2]);
+    if (!S.cam_done) {
+        S.cam_done = 1;
+        if (S.cam.valid) {
+            memcpy(S.cam.prev_vp, S.cam.vp, sizeof S.cam.prev_vp);
+            memcpy(S.cam.prev_cam_world, S.cam.cam_world, sizeof S.cam.prev_cam_world);
+            S.cam.prev_valid = 1;
+        }
+        memcpy(S.cam.view, u + 0, 12 * sizeof(float));
+        memcpy(S.cam.vp,   u + 12, 16 * sizeof(float));
+        memcpy(S.cam.proj, u + 28, 16 * sizeof(float));
+        // Exact camera world position: cam_world = -R^T * t
+        S.cam.cam_world[0] = -(u[0] * u[3] + u[4] * u[7] + u[8]  * u[11]);
+        S.cam.cam_world[1] = -(u[1] * u[3] + u[5] * u[7] + u[9]  * u[11]);
+        S.cam.cam_world[2] = -(u[2] * u[3] + u[6] * u[7] + u[10] * u[11]);
+        // World forward = R^T * (0, 0, -1) = -row2(R)
+        S.cam.cam_fwd[0] = -u[8];
+        S.cam.cam_fwd[1] = -u[9];
+        S.cam.cam_fwd[2] = -u[10];
+        // World-space sun direction = R^T * sun_view
+        S.cam.sun_view[0] = sv[0]; S.cam.sun_view[1] = sv[1]; S.cam.sun_view[2] = sv[2];
+        float swx = u[0] * sv[0] + u[4] * sv[1] + u[8]  * sv[2];
+        float swy = u[1] * sv[0] + u[5] * sv[1] + u[9]  * sv[2];
+        float swz = u[2] * sv[0] + u[6] * sv[1] + u[10] * sv[2];
+        float swl = sqrtf(swx * swx + swy * swy + swz * swz);
+        if (swl > 1e-6f) swx /= swl, swy /= swl, swz /= swl;
+        S.cam.sun_world[0] = swx; S.cam.sun_world[1] = swy; S.cam.sun_world[2] = swz;
+        S.cam.px = px; S.cam.py = py; S.cam.znear = znear > 0.001f ? znear : 0.1f; S.cam.zfar = zfar;
+        S.cam.valid = 1;
+        if (!S.logged_cam && fabsf(S.cam.cam_world[0]) + fabsf(S.cam.cam_world[2]) > 1.0f) {
+            S.logged_cam = 1;
+            rt_log("vk_scene: world camera locked (pos=%.1f %.1f %.1f, fwd=%.2f %.2f %.2f, sun_w=%.2f %.2f %.2f)",
+                   S.cam.cam_world[0], S.cam.cam_world[1], S.cam.cam_world[2],
+                   S.cam.cam_fwd[0], S.cam.cam_fwd[1], S.cam.cam_fwd[2],
+                   S.cam.sun_world[0], S.cam.sun_world[1], S.cam.sun_world[2]);
+        }
     }
 
     float w = (float)S.scene.width, h = (float)S.scene.height;
@@ -437,6 +459,11 @@ static void build_hiz(VkExec *ex, const VkExecTarget *depth) {
 void vk_scene_exec(VkExec *ex, const VkExecJob *j) {
     if (!j || j->kind != VK_JOB_SCENE_FX) return;
     vk_exec_barrier(ex);
+    if (j->pc[12] > 0.5f) {   // before the lighting composite: only the RT shadows' trace into the sunlight term
+        vk_hwrt_sunlight(ex, j);
+        vk_exec_draw_new_cb(ex);
+        return;
+    }
     int need_hiz = vk_gtao_wanted() || vk_ssrt_wanted();
     if (need_hiz) build_hiz(ex, &j->depth);
     // Scene-stage compute passes (in order, pre-tonemap linear HDR):
