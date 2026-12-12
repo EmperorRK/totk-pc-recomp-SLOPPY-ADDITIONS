@@ -341,7 +341,9 @@ def build_sysroot(out, sysroot, files):
 def build_tk_xft(out, llvm, sysroot):
     """Replace standalone Python's no-Xft Tcl/Tk with the same version using system TrueType fonts (#227)."""
     prefix = WORK / 'tcltk-xft'
-    env = dict(os.environ, CC=sysroot_cc(llvm, sysroot),
+    # CPP too: Tk's configure looks for the X11 headers with "$CPP conftest.c" and sets no CPP of its own, so on a
+    # host where it is unset (Ubuntu) it finds none and builds without Xft
+    env = dict(os.environ, CC=sysroot_cc(llvm, sysroot), CPP=f'{sysroot_cc(llvm, sysroot)} -E',
                PKG_CONFIG_SYSROOT_DIR=str(sysroot),
                PKG_CONFIG_LIBDIR=os.pathsep.join(str(sysroot / p) for p in
                    ('usr/lib/x86_64-linux-gnu/pkgconfig', 'usr/share/pkgconfig')),
