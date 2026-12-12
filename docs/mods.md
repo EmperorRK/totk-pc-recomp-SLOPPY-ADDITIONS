@@ -222,20 +222,27 @@ Rename mod folders before you set them up in the menu, not after.
 
 ## HD texture packs
 
-The **Texture packs** tab of the menu (F1) does the steps below for you. *Get it on Nexus Mods* opens the HDPacks 4K
-pack's download page (a free Nexus Mods account is needed to download it; the port neither downloads nor ships the
-pack). *Import a downloaded pack* takes the archive you downloaded (`.zip`, `.7z` or `.rar`) and unpacks it into the
-mods folder as a mod of its own, named after the archive: the folder in it that holds `romfs` becomes the mod. Windows'
-own `tar.exe` unpacks it (Windows 10 1803 or later; on Linux, `bsdtar`), so it takes a few minutes and about as much
-free space as the archive. Your other mods are not touched. The pack loads at the next start. The tab then lists every
-texture pack (a mod whose own heap table grows the texture heap) with its switch and what it costs in memory.
+1. Open **F1 → Texture packs → Get it on Nexus Mods**. Sign in with a free account and download the full HDPacks
+   4K archive. The port links to the official page. It does not download or bundle the textures.
+2. Choose **Import a downloaded pack** and select a ZIP, 7z or RAR. Allow 8.1 GiB free for HDPacks v1.0. Windows
+   uses its own tar.exe and Linux uses bsdtar. The importer looks for one RomFS with TexToGo textures and a heap
+   table that grows TextureHeap. Only that RomFS is installed. A name already in use gets a numbered suffix.
+3. Restart to load the pack. The tab recognises HDPacks 4K v1.0 by the texture count, total size and heap growth.
+   Other packs have their own switches below it. To disable one, turn it off and restart. To remove an imported
+   pack, close the game and move its folder out of the mods folder. Keep the original archive.
+
+**Conflicts.** Other mods take priority over packs, even if a pack appears higher in Mods. When another mod supplies
+any part of a texture, the pack yields the whole texture. Among packs, the higher one wins. The tab reports files
+overridden at startup. See Mods for the other mod's name. With ZGW and the 4K pack on 1.2.1, some starts have stalled
+before the title screen and some armour has appeared magenta. If that happens, disable the pack and restart. If the
+menu is unavailable, move the pack folder out of mods with the game closed.
 
 Texture packs made for the emulators replace the game's textures with larger ones, so the heap the world's textures
 stream into must grow. Such a pack grows it in its own `System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs`, sized for
 the emulators' 8 GB memory option. The port reads that file at start: the texture heap grows by the pack's amount and
 the game's memory pool by twice that, and the game gets the port's own heap table with that growth (the log says
 `resolution: mod <name> ships a HeapDef with TextureHeap ...`). Nothing needs to be set. For a pack without such a file
-that still loops the panic Blood Moon, set `tex_heap_extra_mb` under `[mods]` in `totk.ini` (0 to 4096 MiB).
+that still loops the panic Blood Moon, set **Extra texture heap** on the tab or `tex_heap_extra_mb` under `[mods]` in `totk.ini` (0 to 4096 MiB).
 
 Tested: **HDPacks.com Tears of the Kingdom 4K Texture Pack v1.0** (`4kTextures`, 10,407 textures, 6.5 GB) on game 1.4.3
 and 1.2.1, RTX 4080 SUPER: it loads into the game from a save and runs at the same frame rate, with about 3.3 GB more of

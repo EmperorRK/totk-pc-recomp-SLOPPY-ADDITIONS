@@ -12,19 +12,14 @@ extern "C" {
 // Where the HDPacks 4K texture pack for TotK is downloaded: its Nexus Mods files page (a free account is needed there).
 #define TEXPACKS_HD_URL "https://www.nexusmods.com/legendofzeldatearsofthekingdom/mods/161?tab=files"
 
-typedef struct {
-    int mod;             // its index in mods_at
-    uint64_t grow_kib;   // how much its HeapDef grows TextureHeap over the game's own
-} TexPack;
-
-// The texture packs among the mods read at start, found once (the first call reads their HeapDef tables).
-int texpacks_count(void);
-const TexPack *texpacks_at(int i);
+// A pack supplies both a growing texture heap and TexToGo files. Check the inventory once during the mod scan.
+uint64_t texpacks_inspect(const char *romfs, int *hdpack_4k);
+int texpacks_staging(const char *name);
 
 typedef enum { TEXPACKS_IDLE, TEXPACKS_PICKING, TEXPACKS_UNPACKING, TEXPACKS_DONE, TEXPACKS_FAILED } TexPacksState;
 
 // Opens the file dialog for a pack's archive (zip, 7z or rar) and unpacks the chosen one into the mods folder on a
-// thread of its own: the folder that holds the pack's romfs becomes mods/<archive name>. Nothing happens while an import
+// thread of its own: only its RomFS is installed under mods/<archive name>. Nothing happens while an import
 // runs. The new mod is read at the next start, like every change to the mods folder. type_name: the archives' name in
 // the dialog's type list (the menu's text).
 void texpacks_import_start(const char *type_name);

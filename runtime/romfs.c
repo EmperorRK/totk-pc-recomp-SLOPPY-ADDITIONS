@@ -26,9 +26,9 @@
 //
 // The resource size table: with a player mod enabled, the game's table is rebuilt at start with the tables the mods
 // ship merged in and the entries of the mods' files raised to what they need (restbl_overlay), the members of their
-// packs too (restbl_packs), and served from <profile>/mods/ in place of the game's or a mod's table. TOTK_RESTBL_CACHE=1
-// serves the table of the last start instead when every input of the build is the same (restbl_cache_key); it is the
-// default while a merged .tkcl RomFS is served (mods_merged_romfs), whose tens of thousands of files make the build slow.
+// packs too (restbl_packs), and served from <profile>/mods/ in place of the game's or a mod's table. The table of the
+// last start is served instead when every input of the build is the same (restbl_cache_key); TOTK_RESTBL_CACHE=0 builds
+// it at every start.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -517,10 +517,7 @@ static void overlay_contest(void) {
 // clashes, the game reads ZGW's parts beside the pack's 4K base and draws the armor magenta. Measured with ZGW 1.0.8
 // and HDPacks' 4K pack v1.0 on 1.2.1: with the pack on top, the weapon strip hangs on "Please wait..." (and 2 of 4
 // starts never reached the world); with ZGW on top but per file, the armor is magenta.
-static unsigned char *texpack_of;   // per mods_at index: 1 = a texture pack
-static int ntexpack_of;
-
-static int is_texpack(int k) { return k >= 0 && k < ntexpack_of && texpack_of[k]; }
+static int is_texpack(int k) { return mods_at(k)->texture_grow_kib != 0; }
 
 // A player mod's prio (MOD_PRIO), every other mod above every texture pack.
 static int mod_prio(int n, int k) { return MOD_PRIO(n, k) + (is_texpack(k) ? 0 : 2 * n); }
@@ -541,39 +538,52 @@ static int texture_stem(const char *rel, char *out, size_t cap) {
     return 1;
 }
 
-typedef struct { char *stem; int mod; } Stem;
+typedef struct { char *stem; int mod, prio; } Stem;
 static int stem_order(const void *a, const void *b) { return strcasecmp(((const Stem *)a)->stem, ((const Stem *)b)->stem); }
+
+static int stem_priority(const void *a, const void *b) {
+    int c = stem_order(a, b);
+    return c ? c : ((const Stem *)b)->prio - ((const Stem *)a)->prio;
+}
 
 // Drops each texture pack's TexToGo files of a texture another mod ships any file of (the comment above), counted as
 // overridden on the pack and as a file conflict with the mod that keeps the texture.
 static void texpack_yield(size_t first) {
     int any = 0;
-    for (int k = 0; k < ntexpack_of; k++) any |= texpack_of[k];
+    for (int k = 0; k < mods_count(); k++) any |= is_texpack(k) && mods_at(k)->enabled;
     if (!any) return;
     Stem *own = NULL;
     size_t nown = 0, cap = 0;
     char s[512];
     for (size_t k = first; k < noverlay; k++) {
         const Overlay *o = &overlays[k];
-        if (!o->mod || is_texpack(o->mod - 1) || !texture_stem(o->name, s, sizeof s)) continue;
+        if (!o->mod || !texture_stem(o->name, s, sizeof s)) continue;
         if (nown == cap) {
             cap = cap ? cap * 2 : 256;
             own = realloc(own, cap * sizeof *own);
             need(own != NULL, "texture name list");
         }
-        own[nown] = (Stem){strdup(s), o->mod};
+        own[nown] = (Stem){strdup(s), o->mod, o->prio};
         need(own[nown++].stem != NULL, "texture name");
     }
-    if (nown) qsort(own, nown, sizeof *own, stem_order);
+    // Keep exactly one winner per texture. bsearch on equal stems could return any owner, and two packs
+    // must not supply different pieces of the same texture either.
+    if (nown) qsort(own, nown, sizeof *own, stem_priority);
+    size_t unique = 0;
+    for (size_t i = 0; i < nown; i++) {
+        if (unique && !stem_order(&own[unique - 1], &own[i])) free(own[i].stem);
+        else own[unique++] = own[i];
+    }
+    nown = unique;
     uint32_t *gave = calloc((size_t)mods_count() + 1, sizeof *gave);
     need(gave != NULL, "texture pack counts");
     size_t kept = first;
     for (size_t k = first; k < noverlay; k++) {
         Overlay *o = &overlays[k];
-        Stem key = {s, 0}, *hit = NULL;
+        Stem key = {s, 0, 0}, *hit = NULL;
         if (nown && o->mod && is_texpack(o->mod - 1) && texture_stem(o->name, s, sizeof s))
             hit = bsearch(&key, own, nown, sizeof *own, stem_order);
-        if (!hit) {
+        if (!hit || hit->mod == o->mod) {
             overlays[kept++] = *o;
             continue;
         }
@@ -599,18 +609,6 @@ static void mods_overlay_init(void) {
     int n = mods_count();
     const char *merged = mods_merged_romfs();
     int owner = mods_merged_owner_index();
-    free(texpack_of);
-    texpack_of = calloc((size_t)n + 1, 1);
-    need(texpack_of != NULL, "texture pack flags");
-    ntexpack_of = n;
-    for (int k = 0; k < n; k++) {
-        const ModInfo *m = mods_at(k);
-        if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK && res_heapdef_file_tex_grow_kib(m->romfs)) {
-            texpack_of[k] = 1;
-            rt_log("mods: %s: a texture pack: ranks below the other mods, and leaves them the textures they ship",
-                   m->name);
-        }
-    }
     size_t first = noverlay;
     for (int k = 0; k < n; k++) {
         const ModInfo *m = mods_at(k);
@@ -885,9 +883,10 @@ static int restbl_packs(Restbl *out, const Restbl *base, int *packs, int *lines)
     return raised;
 }
 
-// ---- the merged table across starts (TOTK_RESTBL_CACHE=1; off by default, on while build-cache/mods-merged is served:
-// a new merge replaces its files, so their identities change and the key misses). Building it opens every mod file and
-// unpacks the mods' packs. A start whose inputs are the same as the last one's serves the table that start wrote.
+// ---- the merged table across starts (TOTK_RESTBL_CACHE, on by default: with ZGW as a folder mod a start serves the
+// game code about 3 s sooner, 4.8 s instead of 7.9 s). Building it opens every mod file and unpacks the mods' packs. A
+// start whose inputs are the same as the last one's serves the table that start wrote. A new .tkcl merge replaces the
+// files of build-cache/mods-merged, so their identities change and the key misses.
 // The key is a SHA-256 over every input restbl_overlay reads:
 // - the running totk.exe's path and identity: a new build may merge differently, and it carries the port version, the
 //   game version and the RomFS index's SHA-256 (romfs_config.h);
@@ -1023,7 +1022,7 @@ static void restbl_overlay(void) {
     Overlay *served_now = NULL;
     for (size_t k = 0; k < noverlay; k++)
         if (overlays[k].index == gi) served_now = &overlays[k];
-    int cached = rt_knob("RESTBL_CACHE", mods_merged_romfs()[0] ? "1" : "0") && restbl_cache_key(gi, cache_key);
+    int cached = rt_knob("RESTBL_CACHE", "1") && restbl_cache_key(gi, cache_key);
     if (cached && restbl_cache_use(cache_key, served_now, keeps, t0)) return;
     Entry ge = entry(gi);
     void *gz = ge.size < (64u << 20) ? malloc((size_t)ge.size) : NULL;

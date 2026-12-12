@@ -57,6 +57,23 @@ class ManifestTest(unittest.TestCase):
                 self.assertIn('write_recomplauncher(out)', body)
                 self.assertLess(body.index('write_recomplauncher(out)'), body.index('write_manifest('))
 
+    @unittest.skipUnless(sys.platform == 'win32', 'recomplauncher.cmd runs under cmd.exe')
+    def test_the_setup_step_names_the_full_download_when_python_is_missing(self):
+        # Release 1.3.7.1: RecompLauncher installed the small update download, which has no python\; cmd said only "The
+        # system cannot find the path specified." and exited with 3, the setup's "cancelled".
+        import subprocess
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import make_release
+        version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+        with tempfile.TemporaryDirectory() as d:
+            make_release.write_recomplauncher(Path(d))
+            r = subprocess.run(['cmd', '/c', str(Path(d) / 'recomplauncher.cmd'), '--launcher-prepare'],
+                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, make_release.RECOMPLAUNCHER_MISSING_PYTHON)
+        self.assertNotIn(r.returncode, (0, 1, 2, 3))   # the setup's own codes (installer/recomplauncher.py)
+        self.assertIn(f'Install SLOPPY-ADDITIONS-{version}-windows.zip', r.stdout)
+        self.assertNotIn('cannot find the path', r.stdout + r.stderr)
+
     def test_keys_are_asked_for_by_the_encrypted_formats(self):
         # The launcher's guide (SETUP-INPUTS.md, "Keys, only for XCI/NSP"): prod.keys is a key input of this game, not
         # the old shared switch.prod-keys, and the formats that need it name it in requires.

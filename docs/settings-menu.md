@@ -34,6 +34,7 @@ rest, including the ones this menu does not show.
 |  | Extras             |                                                              |
 |  |  Amiibo            |                                                              |
 |  |  Mods              |                                                              |
+|  |  Texture packs     |                                                              |
 |  |  Cheats            |                                                              |
 |  |  Quality of life   |                                     [ Quit game ] [ Continue ]|
 |  +--------------------+                                                             |
@@ -51,9 +52,9 @@ speed up, `Esc` or `F1` closes.
 | Graphics | [Screen](settings-menu/screen.md) · [Lighting](settings-menu/lighting.md) · [Anti-aliasing](settings-menu/anti-aliasing.md) · [Color](settings-menu/color.md) |
 | Camera | [Camera](settings-menu/camera.md) · [Free camera](settings-menu/free-camera.md) |
 | System | [Controls](settings-menu/controls.md) · [Keybinds](settings-menu/keybinds.md) · [Sound](settings-menu/sound.md) · [General](settings-menu/general.md) · [Advanced](settings-menu/advanced.md) |
-| Extras | [Amiibo](settings-menu/amiibo.md) · [Mods](settings-menu/mods.md) · [Cheats](settings-menu/cheats.md) · [Quality of life](settings-menu/quality-of-life.md) |
+| Extras | [Amiibo](settings-menu/amiibo.md) · [Mods](settings-menu/mods.md) · [Texture packs](settings-menu/texture-packs.md) · [Cheats](settings-menu/cheats.md) · [Quality of life](settings-menu/quality-of-life.md) |
 
-15 tabs, 214 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
+16 tabs, 218 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
 Each tab has a page of its own, with its rows in menu order and the first sentence of each key's comment in

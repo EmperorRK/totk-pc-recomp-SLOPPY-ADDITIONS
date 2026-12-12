@@ -33,6 +33,9 @@ void opt_focus_key(const char *key);
 // The next row is greyed out like one the environment fixes, with note under its label and in its description.
 void opt_disable_next(UiTextId note);
 void opt_disable_next_text(const char *note);   // note must outlive the frame
+// The next row's description pane shows text in place of its desc: a text longer than the pane's own buffer (the
+// release notes of the Updates rows). text must outlive the frame; the mouse wheel scrolls the pane.
+void opt_long_desc_next(const char *text);
 
 // Page text that is not a row: a group heading in the accent colour, a wrapped paragraph (warn: the warning colour).
 void opt_group(UiTextId title);
@@ -69,6 +72,8 @@ bool opt_toggle_text(const char *id, const char *label, const char *desc, bool o
 void opt_group_text(const char *title);
 void opt_text_str(const char *text, bool warn = false);
 // lo..hi in steps of step (left and right held for a second go ten times as fast); fmt formats the value ("%.0f %%").
+// The keyboard can type a value in: Enter, a click on the value or a digit typed while the row is selected (a
+// controller's A steps it, as before).
 // note: a short line under the value in place of the "default" mark (NULL: none). fallback: the setting that applies
 // while key is unset; the row shows its value then, and a change sets key. A key with no table default of its own takes
 // the "default" mark from the fallback's default, and a step onto the fallback's value unsets key again.
@@ -85,9 +90,21 @@ bool opt_slider_word(const char *key, UiTextId label, float lo, float hi, float 
 // alone can set it. cur: the value shown, below lo for none ("-"). fmt formats it ("%d fps").
 bool opt_number_entry(const char *id, const char *key, UiTextId label, UiTextId desc, int lo, int hi, int cur,
                       const char *fmt = "%d");
-// True while a number entry is being typed in, or on the frame Esc / B cancelled one: the menu then keeps Esc and B
-// from closing it.
+// A row the keyboard types text into (a size such as 2560x1080): the digits and accept's extra characters ('.', '-',
+// 'x'). A, Enter or a click starts typing; Enter / A / a click sets it. value: shown while not typing. True on the
+// frame the text was set, which is then in out; the caller checks and applies it.
+bool opt_typed_row(const char *id, UiTextId label, UiTextId desc, const char *value, const char *accept, char *out,
+                   size_t cap);
+// True while an entry is being typed in, or on the frame Esc / B cancelled one: the menu then keeps Esc and B from
+// closing it, and Q / E and the shoulders from switching tabs.
 bool opt_entry_active(void);
+// True while a row's list is open in the description pane.
+bool opt_list_open(void);
+// A choice over the caller's own list that is not a setting (the saved color presets and camera paths): *cur is the
+// index shown. A / a click opens the list in the description pane; left and right move the selection without acting.
+// True when *cur was chosen from the list (the entry already shown included): the caller acts on it (loads the file).
+bool opt_pick_text(const char *id, const char *label, const char *const *names, int n, int *cur, const char *desc,
+                   const char *note = nullptr);
 
 // Binding rows (remapping on the Controls tab): a label and three cells, each selectable on its own (left / right move between them).
 // opt_bind_header: the column titles above them. opt_bind_row: key is the setting's name without TOTK_ (BIND_A; the

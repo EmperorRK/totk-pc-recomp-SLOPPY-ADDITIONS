@@ -55,7 +55,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_MODS] = "Mods", [UI_MENU_TAB_SOUND] = "Sound",
     [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_KEYBINDS] = "Keybinds", [UI_MENU_TAB_AMIIBO] = "Amiibo", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
     [UI_MENU_GO_COLOR] = "Color grading & HDR...", [UI_MENU_GO_COLOR_DESC] = "Opens the Color tab for scene color grading, tonemapping, LUTs and HDR settings.",
-    [UI_MENU_GO_CAMERA] = "Free camera...", [UI_MENU_GO_CAMERA_DESC] = "Opens the Camera tab for free camera controls, splines, HUD hiding and photo mode.",
+    [UI_MENU_GO_CAMERA] = "Free camera...",
+    [UI_MENU_GO_CAMERA_DESC] = "Opens the Free camera tab: the free camera, camera paths, hiding the HUD and depth of "
+                               "field.",
     [UI_MENU_GO_KEYBINDS] = "Keybinds...", [UI_MENU_GO_KEYBINDS_DESC] = "Opens the Keybinds tab for port hotkeys (screenshots, free camera, color bypass, quick save, cursor, walk) and Switch button remapping.",
     [UI_MENU_GROUP_HOTKEYS] = "Port hotkeys", [UI_MENU_GROUP_FIXED_SHORTCUTS] = "Fixed shortcuts",
     [UI_MENU_HOTKEYS_RESET] = "Reset hotkeys to defaults", [UI_MENU_HOTKEYS_RESET_DESC] = "Restores every port hotkey (screenshots, free camera, color bypass, quick save, cursor release and walk) to its default without changing Switch button remapping.",
@@ -66,9 +68,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CG_RESET] = "Reset profile to game default", [UI_MENU_CG_RESET_DESC] = "Resets the active SDR or HDR color grading controls back to vanilla defaults.",
     [UI_MENU_CG_COPY_HDR] = "Copy SDR grading to HDR", [UI_MENU_CG_COPY_HDR_DESC] = "Copies compatible tone and color settings from the SDR profile into the HDR profile.",
     [UI_MENU_CG_PRESET_DEFAULT] = "Game default", [UI_MENU_CG_PRESET_NEUTRAL] = "Neutral", [UI_MENU_CG_PRESET_PUNCHY] = "Punchy", [UI_MENU_CG_PRESET_FILMIC] = "Filmic", [UI_MENU_CG_PRESET_CUSTOM] = "Custom",
-    [UI_MENU_CG_CURVE] = "Tonemap curve", [UI_MENU_CG_CURVE_DESC] = "Scene tonemap curve applied before display grading (SDR only). Game: vanilla 1 - e^-x. Filmic: Hable toe/shoulder. AgX: soft highlight desaturation.",
+    [UI_MENU_CG_CURVE] = "Tonemap curve",
+    [UI_MENU_CG_CURVE_DESC] = "The curve that maps the scene's brightness to the screen (SDR). Game: the game's own. "
+                              "Filmic: a film-like curve with gentler shadows and highlights. AgX: highlights fade "
+                              "toward white instead of turning oversaturated.",
     [UI_MENU_CG_CURVE_GAME] = "Game", [UI_MENU_CG_CURVE_FILMIC] = "Filmic", [UI_MENU_CG_CURVE_AGX] = "AgX",
-    [UI_MENU_CG_GAME_GRADE] = "Use game's built-in color grade", [UI_MENU_CG_GAME_GRADE_DESC] = "Applies TotK's per-biome saturation grade matrix (c3[0]). Turn off for a neutral base before grading or LUTs.",
+    [UI_MENU_CG_GAME_GRADE] = "Use game's built-in color grade",
+    [UI_MENU_CG_GAME_GRADE_DESC] = "The game's own color grade, which sets the saturation by region. Turn it off for "
+                                   "a neutral base before your own grading or a LUT.",
     [UI_MENU_CG_EXPOSURE] = "Exposure (scene)", [UI_MENU_CG_EXPOSURE_DESC] = "Linear scene exposure adjustment in EV before the tonemap curve (-2.0 to +2.0 EV).",
     [UI_MENU_CG_SCENE_TEMP] = "Temperature (scene)", [UI_MENU_CG_SCENE_TEMP_DESC] = "Linear scene white-balance temperature before tonemapping (negative = cooler, positive = warmer).",
     [UI_MENU_CG_SCENE_TINT] = "Tint (scene)", [UI_MENU_CG_SCENE_TINT_DESC] = "Linear scene white-balance green/magenta tint before tonemapping.",
@@ -79,38 +86,59 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CG_HIGHLIGHTS] = "Highlights", [UI_MENU_CG_HIGHLIGHTS_DESC] = "Smoothly recovers or boosts bright tones without crushing shadows.",
     [UI_MENU_CG_SCURVE] = "S-curve", [UI_MENU_CG_SCURVE_DESC] = "Applies a smooth filmic S-curve contrast roll-off in display space.",
     [UI_MENU_CG_VIBRANCE] = "Vibrance", [UI_MENU_CG_VIBRANCE_DESC] = "Selectively boosts or reduces muted colors while protecting already saturated hues.",
+    [UI_MENU_CG_CHROMA] = "Chroma", [UI_MENU_CG_CHROMA_DESC] = "Makes every color more or less intense by the same amount, keeping its hue and brightness (OkLab). Colors pushed past what the screen can show are eased back to its edge without changing hue. 100 % leaves them as they are.",
     [UI_MENU_CG_HUE] = "Hue shift", [UI_MENU_CG_HUE_DESC] = "Rotates scene hues around the neutral axis (-30 to +30 degrees).",
     [UI_MENU_CG_TEMP] = "Temperature (trim)", [UI_MENU_CG_TEMP_DESC] = "Fine warm/cool white-balance trim in display space.",
     [UI_MENU_CG_TINT] = "Tint (trim)", [UI_MENU_CG_TINT_DESC] = "Fine green/magenta tint trim in display space.",
     [UI_MENU_CG_GAIN_R] = "Red gain", [UI_MENU_CG_GAIN_G] = "Green gain", [UI_MENU_CG_GAIN_B] = "Blue gain",
     [UI_MENU_CG_GAIN_DESC] = "Per-channel RGB multiplier (0.80 to 1.20) for fine color balancing.",
     [UI_MENU_CG_MONO] = "Monochrome", [UI_MENU_CG_MONO_DESC] = "Converts the 3D scene to black and white while keeping HUD elements in color.",
-    [UI_MENU_CG_LUT] = "3D LUT (.cube)", [UI_MENU_CG_LUT_DESC] = "Selects a 33^3 or 65^3 display-referred .cube 3D LUT from the color-luts/ folder next to totk.ini (SDR only).",
+    [UI_MENU_CG_LUT] = "3D LUT (.cube)",
+    [UI_MENU_CG_LUT_DESC] = "A color lookup table (a 3D .cube file) from the color-luts folder next to totk.ini, "
+                            "applied to the 3D scene in SDR. Tables of 2 to 65 points a side are read.",
     [UI_MENU_CG_LUT_STRENGTH] = "LUT strength", [UI_MENU_CG_LUT_STRENGTH_DESC] = "Blends between the un-LUTted graded scene (0%) and full LUT output (100%).",
     [UI_MENU_CG_LUT_INTERP] = "LUT interpolation", [UI_MENU_CG_LUT_INTERP_DESC] = "Tetrahedral interpolation is more accurate along diagonal gradients; trilinear is slightly faster.",
     [UI_MENU_CG_LUT_TETRA] = "Tetrahedral", [UI_MENU_CG_LUT_TRILIN] = "Trilinear",
     [UI_MENU_CG_LUT_RELOAD] = "Reload LUT & folder", [UI_MENU_CG_LUT_RELOAD_DESC] = "Re-scans color-luts/ and reloads the active .cube file from disk immediately.",
-    [UI_MENU_CG_CLARITY] = "Clarity", [UI_MENU_CG_CLARITY_DESC] = "Local luminance micro-contrast applied before HUD (SDR only). 0 = off.",
+    [UI_MENU_CG_CLARITY] = "Clarity",
+    [UI_MENU_CG_CLARITY_DESC] = "Local contrast: makes fine detail and textures stand out, before the HUD is drawn. "
+                                "SDR only; 0 is off.",
     [UI_MENU_CG_CLARITY_RAD] = "Clarity radius", [UI_MENU_CG_CLARITY_RAD_DESC] = "Sampling radius in pixels for Clarity local contrast (1 to 8).",
     [UI_MENU_CG_CLARITY_TH] = "Clarity threshold", [UI_MENU_CG_CLARITY_TH_DESC] = "Protects smooth gradients and skies from noise amplification (0% to 20%).",
-    [UI_MENU_CG_DEPTH] = "SDR output depth", [UI_MENU_CG_DEPTH_DESC] = "Selects 10-bit SDR swapchain (A2B10G10R10) when supported to eliminate banding, with automatic 8-bit fallback.",
+    [UI_MENU_CG_DEPTH] = "SDR output depth",
+    [UI_MENU_CG_DEPTH_DESC] = "The color depth the picture is sent to the screen in (SDR). 10-bit removes banding in "
+                              "skies and fog where the display takes it; Automatic uses 10-bit when it can, else "
+                              "8-bit.",
     [UI_MENU_CG_DEPTH_AUTO] = "Automatic (10-bit if available)", [UI_MENU_CG_DEPTH_8] = "8-bit", [UI_MENU_CG_DEPTH_10] = "10-bit",
-    [UI_MENU_CG_DITHER] = "Output dither", [UI_MENU_CG_DITHER_DESC] = "Applies subtle dithering on the 10-bit SDR float present path to smooth residual quantization.",
+    [UI_MENU_CG_DITHER] = "Output dither",
+    [UI_MENU_CG_DITHER_DESC] = "Adds faint noise that hides the last banding in smooth gradients. Ordered is a fixed "
+                               "pattern; Triangular is random noise.",
     [UI_MENU_CG_DITHER_OFF] = "Off", [UI_MENU_CG_DITHER_ORD] = "Ordered (Bayer)", [UI_MENU_CG_DITHER_TRI] = "Triangular",
-    [UI_MENU_CG_SAVE_PRESET] = "Save user preset", [UI_MENU_CG_SAVE_PRESET_DESC] = "Saves current SDR and HDR color grading settings into color-presets/ as a .ini file.",
+    [UI_MENU_CG_SAVE_PRESET] = "Save user preset",
+    [UI_MENU_CG_SAVE_PRESET_DESC] = "Saves the SDR and HDR grading settings as a new file in the color-presets folder "
+                                    "next to totk.ini, under the name shown. Saved preset below loads it back.",
     [UI_MENU_CAM_MODE] = "Cycle camera mode", [UI_MENU_CAM_MODE_DESC] = "Cycles Free Camera between Off, Free Fly (camera steals input), and Lock View (camera stays put while you play).",
     [UI_MENU_CAM_RESET_POSE] = "Reset camera pose", [UI_MENU_CAM_RESET_POSE_DESC] = "Snaps Free Camera back to the current game camera and resets Roll and FOV overrides.",
-    [UI_MENU_CAM_ROLL] = "Roll / Dutch angle", [UI_MENU_CAM_ROLL_DESC] = "Tilts the camera horizon (-180 to +180 deg). Also controlled live with Q / E or D-pad Left / Right while flying.",
+    [UI_MENU_CAM_ROLL] = "Roll / Dutch angle",
+    [UI_MENU_CAM_ROLL_DESC] = "Tilts the horizon, from -180 to +180 degrees. While flying, D-pad left and right (and "
+                              "the keys bound to them, 1 and 3) roll the camera too.",
     [UI_MENU_CAM_RESET_ROLL] = "Reset roll to 0 deg", [UI_MENU_CAM_RESET_ROLL_DESC] = "Levels the Free Camera horizon back to 0 degrees.",
-    [UI_MENU_CAM_FOV] = "Live FOV override", [UI_MENU_CAM_FOV_DESC] = "Overrides vertical field of view in degrees (0 = game default, 15 to 120 deg). Also zooms live with Mouse Wheel or D-pad Up / Down.",
-    [UI_MENU_CAM_HIDE_HUD] = "Hide game HUD", [UI_MENU_CAM_HIDE_HUD_DESC] = "Hides hearts, minimap, icons, and text after tonemapping for clean photo-mode shots. The F1 menu stays visible.",
+    [UI_MENU_CAM_FOV] = "Live FOV override",
+    [UI_MENU_CAM_FOV_DESC] = "The free camera's vertical field of view, 15 to 120 degrees; 0 keeps the game's. While "
+                             "flying, D-pad up and down (keys 2 and 4) and the mouse wheel zoom too.",
+    [UI_MENU_CAM_HIDE_HUD] = "Hide game HUD",
+    [UI_MENU_CAM_HIDE_HUD_DESC] = "Hides hearts, the map, icons and text for clean shots; this menu stays visible. In "
+                                  "Free Camera: while the free camera is on. Always: all the time. Off: Hide HUD with "
+                                  "free camera below decides.",
     [UI_MENU_CAM_SCOPE_OFF] = "Off", [UI_MENU_CAM_SCOPE_FC] = "In Free Camera", [UI_MENU_CAM_SCOPE_ALWAYS] = "Always",
     [UI_MENU_CAM_ORBIT] = "Orbit mode", [UI_MENU_CAM_ORBIT_DESC] = "Orbits around Link (or camera anchor). Right stick/mouse orbits; Left stick Y zooms distance; Left stick X and triggers pan.",
     [UI_MENU_CAM_SMOOTH] = "Smoothing / inertia", [UI_MENU_CAM_SMOOTH_DESC] = "Exponential camera damping (0% instant, up to 95% silky cinematic inertia).",
     [UI_MENU_CAM_MOVE_SPD] = "Move speed scale", [UI_MENU_CAM_MOVE_SPD_DESC] = "Multiplier on Free Camera flight speed (L / R shoulders still halve / double base speed live).",
     [UI_MENU_CAM_TURN_SPD] = "Turn speed scale", [UI_MENU_CAM_TURN_SPD_DESC] = "Multiplier on stick and mouse camera rotation speed.",
     [UI_MENU_CAM_INVERT_Y] = "Invert pitch", [UI_MENU_CAM_INVERT_Y_DESC] = "Inverts vertical look in Free Camera.",
-    [UI_MENU_CAM_TIME_SCALE] = "Slow-motion speed", [UI_MENU_CAM_TIME_SCALE_DESC] = "Scales game world speed from 15% (slow-mo) to 200% (fast). Automatically caps display rate so Havok physics always stays >= 1/240 s.",
+    [UI_MENU_CAM_TIME_SCALE] = "Slow-motion speed",
+    [UI_MENU_CAM_TIME_SCALE_DESC] = "Slows the game world down to 15 % or speeds it up to 200 %. While it is slowed, "
+                                    "the frame rate is capped so each physics step stays at least 1/240 s.",
     [UI_MENU_CAM_TIME_SCOPE] = "Slow-motion scope", [UI_MENU_CAM_TIME_SCOPE_DESC] = "Applies Slow-motion only while Free Camera is active, or Always during normal play.",
     [UI_MENU_CAM_PATH_ADD] = "Add spline keyframe", [UI_MENU_CAM_PATH_ADD_DESC] = "Records the current Free Camera position, yaw, pitch, roll, and FOV as a Catmull-Rom spline keyframe (max 64).",
     [UI_MENU_CAM_PATH_DEL] = "Remove last keyframe", [UI_MENU_CAM_PATH_DEL_DESC] = "Deletes the most recently added keyframe from the current spline path.",
@@ -119,8 +147,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CAM_PATH_DUR] = "Spline duration", [UI_MENU_CAM_PATH_DUR_DESC] = "Total playback duration of the camera path in seconds.",
     [UI_MENU_CAM_PATH_LOOP] = "Loop spline path", [UI_MENU_CAM_PATH_LOOP_DESC] = "Restarts spline playback from the beginning when it reaches the final keyframe.",
     [UI_MENU_CAM_PATH_EASE] = "Ease in / out", [UI_MENU_CAM_PATH_EASE_DESC] = "Applies smooth cubic acceleration at the start and deceleration at the end of the camera path.",
-    [UI_MENU_CAM_PATH_SAVE] = "Save path to file", [UI_MENU_CAM_PATH_SAVE_DESC] = "Saves the current keyframes into freecam-paths/ as a .path file.",
-    [UI_MENU_DOF_ENABLE] = "Photo-Mode Depth of Field", [UI_MENU_DOF_ENABLE_DESC] = "Pre-tonemap HDR Bokeh Depth of Field using TotK's linear depth buffer. Highlights bloom into circular bokeh discs.",
+    [UI_MENU_CAM_PATH_SAVE] = "Save path to file",
+    [UI_MENU_CAM_PATH_SAVE_DESC] = "Saves the keyframes as a new file in the freecam-paths folder next to totk.ini, "
+                                   "under the name shown. Saved path below loads it back.",
+    [UI_MENU_DOF_ENABLE] = "Photo-Mode Depth of Field",
+    [UI_MENU_DOF_ENABLE_DESC] = "Blurs what is in front of and behind the focus point, like a camera lens; bright "
+                                "spots become round bokeh. In Free Camera: while the free camera is on. Always: all "
+                                "the time.",
     [UI_MENU_DOF_MODE] = "Focus mode", [UI_MENU_DOF_MODE_DESC] = "Center Auto-Focus tracks whatever is in the center of the frame; Manual uses the fixed Focus Distance slider.",
     [UI_MENU_DOF_AUTO] = "Center Auto-Focus", [UI_MENU_DOF_MANUAL] = "Manual Distance",
     [UI_MENU_DOF_DIST] = "Focus distance", [UI_MENU_DOF_DIST_DESC] = "Distance to the sharp focal plane in meters (used in Manual focus mode).",
@@ -128,28 +161,65 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DOF_BLUR] = "Max blur radius", [UI_MENU_DOF_BLUR_DESC] = "Maximum bokeh disc radius in pixels (scaled automatically to render resolution).",
     [UI_MENU_DOF_NEAR] = "Near-field blur", [UI_MENU_DOF_NEAR_DESC] = "Controls blur strength for foreground objects closer than the focal plane.",
     [UI_MENU_DOF_BOKEH] = "Bokeh highlight gain", [UI_MENU_DOF_BOKEH_DESC] = "Emphasizes bright HDR highlights into glowing circular lens bokeh discs.",
-    [UI_MENU_GTAO_Q] = "Ambient occlusion (XeGTAO)", [UI_MENU_GTAO_Q_DESC] = "Full-resolution ground-truth horizon-based ambient occlusion with multi-bounce color preservation and depth-aware bilateral denoising. Applies live.",
+    [UI_MENU_GTAO_Q] = "Ambient occlusion (XeGTAO)",
+    [UI_MENU_GTAO_Q_DESC] = "Darkens creases, corners and the ground where things meet it (ambient occlusion, "
+                            "XeGTAO), worked out at full resolution. Higher quality takes more samples: smoother "
+                            "shading for more GPU time. Applies at once.",
     [UI_MENU_GTAO_OFF] = "Off", [UI_MENU_GTAO_LOW] = "Low", [UI_MENU_GTAO_MED] = "Medium", [UI_MENU_GTAO_HIGH] = "High", [UI_MENU_GTAO_ULTRA] = "Ultra",
-    [UI_MENU_GTAO_STR] = "GTAO strength", [UI_MENU_GTAO_STR_DESC] = "Controls how deeply XeGTAO darkens crevices and contact areas (100% is calibrated default).",
-    [UI_MENU_GTAO_RAD] = "GTAO world radius", [UI_MENU_GTAO_RAD_DESC] = "World-space horizon search radius in meters (0.2 to 3.0 m).",
-    [UI_MENU_SMAA] = "Anti-aliasing (SMAA)", [UI_MENU_SMAA_DESC] = "Pre-HUD 3-pass morphological anti-aliasing with analytical subpixel weights and diagonal search (High/Ultra). Smooths 3D edges without blurring HUD or text. Applies live.",
-    [UI_MENU_MSAA] = "Hardware MSAA", [UI_MENU_MSAA_DESC] = "True hardware Vulkan multisample anti-aliasing (2x/4x/8x) across TotK's G-buffer and forward 3D passes, with depth-cluster resolve and exact subpixel silhouette blending. Applies live (native/SSAA rendering).",
-    [UI_MENU_MSAA_BLOCKED] = "Disabled while DLSS / FSR temporal upscaling is active (temporal upscalers require 1x jittered G-buffer inputs).",
+    [UI_MENU_GTAO_STR] = "GTAO strength",
+    [UI_MENU_GTAO_STR_DESC] = "How dark the ambient occlusion makes creases and contact areas; 100 % is the tuned "
+                              "default.",
+    [UI_MENU_GTAO_RAD] = "GTAO world radius",
+    [UI_MENU_GTAO_RAD_DESC] = "How far around each point, in meters, the ambient occlusion looks for surfaces that "
+                              "block light: 0.2 to 4.0 m. Larger darkens wider areas.",
+    [UI_MENU_SMAA] = "Anti-aliasing (SMAA)",
+    [UI_MENU_SMAA_DESC] = "Smooths jagged edges of the 3D scene with SMAA before the HUD is drawn, so text and icons "
+                          "stay sharp. High and Ultra also find diagonal edges. Applies at once.",
+    [UI_MENU_MSAA] = "Hardware MSAA",
+    [UI_MENU_MSAA_DESC] = "Hardware multisample anti-aliasing (2x, 4x, 8x): draws the 3D scene with several samples a "
+                          "pixel, for clean geometry edges. The most expensive option on this tab (see the row at the "
+                          "top). Works at native resolution or with supersampling, not while DLSS or FSR upscales. "
+                          "Applies at once.",
+    [UI_MENU_MSAA_BLOCKED] = "Off while DLSS or FSR upscales the 3D scene: they need it drawn with one sample a pixel.",
     [UI_MENU_MSAA_2X] = "2x", [UI_MENU_MSAA_4X] = "4x", [UI_MENU_MSAA_8X] = "8x",
-    [UI_MENU_MSAA_SHADING] = "MSAA shading mode", [UI_MENU_MSAA_SHADING_DESC] = "Standard evaluates 1 fragment per pixel with N-x geometric coverage. Supersample evaluates all N samples per pixel (SSAA) to also smooth foliage, hair, and specular shimmer.",
+    [UI_MENU_MSAA_SHADING] = "MSAA shading mode",
+    [UI_MENU_MSAA_SHADING_DESC] = "Standard shades each pixel once and smooths only geometry edges. Supersample "
+                                  "shades every sample, which also calms foliage, hair and shimmering highlights, at "
+                                  "a much higher cost.",
     [UI_MENU_MSAA_STD] = "Standard", [UI_MENU_MSAA_SS] = "Supersample (SSAA)",
-    [UI_MENU_DOWNSCALER] = "Downscale filter (SSAA)", [UI_MENU_DOWNSCALER_DESC] = "Filter used when the game renders above window size (e.g. 125% / 150% / 200% Render Scale). Lanczos-3 with anti-ringing gives sharp supersampled AA. Applies live.",
+    [UI_MENU_DOWNSCALER] = "Downscale filter (SSAA)",
+    [UI_MENU_DOWNSCALER_DESC] = "The filter that shrinks the picture when the 3D scene is drawn larger than the "
+                                "window (a 3D render scale above 100 %). Lanczos is the sharpest, Bilinear the "
+                                "softest. Applies at once.",
     [UI_MENU_DOWN_BILINEAR] = "Bilinear", [UI_MENU_DOWN_CATMULL] = "Catmull-Rom", [UI_MENU_DOWN_LANCZOS] = "Lanczos-3",
-    [UI_MENU_SSR_Q] = "Screen-space reflections (SSR)", [UI_MENU_SSR_Q_DESC] = "Pre-HUD HDR hierarchical Hi-Z screen-space reflections with Fresnel grazing boost, smoothness flatness gating, and edge-aware A-Trous denoising. Applies live.",
-    [UI_MENU_SSR_STR] = "SSR strength", [UI_MENU_SSR_STR_DESC] = "Controls reflection intensity on glossy floors, water, wet stone, and metallic surfaces.",
-    [UI_MENU_SSGI_Q] = "Screen-space GI (SSGI)", [UI_MENU_SSGI_Q_DESC] = "Pre-HUD HDR multi-bounce indirect global illumination traced through the shared Hi-Z depth pyramid with edge-aware A-Trous denoising. Applies live.",
-    [UI_MENU_SSGI_BOUNCE] = "SSGI bounce intensity", [UI_MENU_SSGI_BOUNCE_DESC] = "Controls how strongly bounced indirect color light illuminates shaded rock, walls, and characters.",
-    [UI_MENU_HWRT] = "Hardware ray tracing (Exp.)", [UI_MENU_HWRT_DESC] = "Experimental Tier 2 hardware ray tracing (VK_KHR_ray_query + dynamic BLAS/TLAS via transform feedback): true 3D RTAO and/or soft-penumbra RT sun shadows with off-screen occluders. Requires restart.",
-    [UI_MENU_HWRT_UNAVAIL] = "Unavailable on this GPU (needs VK_KHR_ray_query, acceleration_structure, transform_feedback).",
+    [UI_MENU_SSR_Q] = "Screen-space reflections (SSR)",
+    [UI_MENU_SSR_Q_DESC] = "Reflections in water, glossy floors and wet stone of what is on screen (screen-space "
+                           "reflections), drawn before the HUD. Only what the camera sees can be reflected. Higher "
+                           "quality is smoother and takes more GPU time. Applies at once.",
+    [UI_MENU_SSR_STR] = "SSR strength",
+    [UI_MENU_SSR_STR_DESC] = "How strong the screen-space reflections are on water, glossy floors, wet stone and "
+                             "metal.",
+    [UI_MENU_SSGI_Q] = "Screen-space GI (SSGI)",
+    [UI_MENU_SSGI_Q_DESC] = "Light bouncing off nearby surfaces into shaded areas, worked out from what is on screen "
+                            "(screen-space global illumination). Higher quality is smoother and takes more GPU time. "
+                            "Applies at once.",
+    [UI_MENU_SSGI_BOUNCE] = "SSGI bounce intensity",
+    [UI_MENU_SSGI_BOUNCE_DESC] = "How much bounced, colored light brightens shaded rock, walls and characters.",
+    [UI_MENU_HWRT] = "Hardware ray tracing (Exp.)",
+    [UI_MENU_HWRT_DESC] = "Experimental. Uses the GPU's ray tracing for ambient occlusion, sun shadows or both; "
+                          "unlike the screen-space effects these also see objects off screen, and the shadows get "
+                          "soft edges. Needs a GPU with Vulkan ray queries.",
+    [UI_MENU_HWRT_UNAVAIL] = "Not available on this GPU: it needs Vulkan ray queries (VK_KHR_ray_query), acceleration "
+                             "structures and transform feedback.",
     [UI_MENU_HWRT_OFF] = "Off", [UI_MENU_HWRT_RTAO] = "RTAO", [UI_MENU_HWRT_SHADOWS] = "RT Shadows", [UI_MENU_HWRT_BOTH] = "RTAO + Shadows",
-    [UI_MENU_HWRT_STR] = "Hardware RT strength", [UI_MENU_HWRT_STR_DESC] = "Scales the intensity of hardware-ray-traced sun shadows and RTAO. Applies live once enabled.",
-    [UI_MENU_HWRT_SOFT] = "RT shadow softness", [UI_MENU_HWRT_SOFT_DESC] = "Controls the sun cone angle for hardware-ray-traced shadow penumbras (0% = crisp, 100% = soft). Applies live.",
-    [UI_MENU_RT_CACHE] = "RT world static cache", [UI_MENU_RT_CACHE_DESC] = "Keeps a persistent world-space cache of 64 m static terrain/architecture BLAS cells around the camera so behind-camera cliffs and walls still cast RT shadows, reflections and GI.",
+    [UI_MENU_HWRT_STR] = "Hardware RT strength",
+    [UI_MENU_HWRT_STR_DESC] = "How strong the ray-traced shadows and ambient occlusion are. Applies at once.",
+    [UI_MENU_HWRT_SOFT] = "RT shadow softness",
+    [UI_MENU_HWRT_SOFT_DESC] = "How soft the edges of ray-traced sun shadows are: 0 % sharp, 100 % soft. Applies at "
+                               "once.",
+    [UI_MENU_RT_CACHE] = "RT world static cache",
+    [UI_MENU_RT_CACHE_DESC] = "Keeps the still terrain and buildings around the camera (in 64 m cells) ready for ray "
+                              "tracing, so cliffs and walls behind the camera still cast ray-traced shadows.",
     [UI_MENU_CONTINUE] = "Continue", [UI_MENU_QUIT] = "Quit game",
     [UI_MENU_ON] = "On", [UI_MENU_OFF] = "Off", [UI_MENU_AUTO] = "Automatic", [UI_MENU_DEFAULT_MARK] = "default",
     [UI_MENU_AFTER_RESTART] = "after restart", [UI_MENU_SET_BY_ENV] = "set by environment variable",
@@ -159,11 +229,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FULLSCREEN] = "Fullscreen", [UI_MENU_FULLSCREEN_DESC] = "Fills the screen with the game; F11 toggles it.",
     [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Size of the game window when not fullscreen.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Custom",
-    [UI_MENU_PRESENT] = "Presentation", [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen.",
+    [UI_MENU_PRESENT] = "Presentation",
+    [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen. Mailbox: no tearing and little delay; a newer "
+                             "frame replaces one still waiting. VSync: no tearing, each frame waits for the screen's "
+                             "refresh, with more delay. Adaptive: like VSync, but a late frame is shown at once and "
+                             "may tear. Immediate: no waiting, the least delay, with tearing.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Immediate",
     [UI_MENU_PRESENT_ADAPTIVE] = "Adaptive",
     [UI_MENU_PRESENT_IN_USE] = "in use: %s",
-    [UI_MENU_GPU] = "Graphics card", [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game.",
+    [UI_MENU_GPU] = "Graphics card",
+    [UI_MENU_GPU_DESC] = "The Vulkan device that draws the game. Automatic picks a graphics card over integrated "
+                         "graphics.",
     [UI_MENU_GPU_AUTO] = "Automatic",
     [UI_MENU_PERF_OVERLAY] = "Performance overlay",
     [UI_MENU_PERF_OVERLAY_DESC] = "Frame rate in the top right corner. Full adds frame times, GPU/CPU load and waits. "
@@ -220,24 +296,27 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "Keep the 16:9 width",
     [UI_MENU_VERT_PLUS_DESC] = "On screens narrower than 16:9 (Steam Deck, 16:10, 4:3) the camera shows the same width of the world as at 16:9, and more above and below. No effect at 16:9 or wider.",
     [UI_MENU_SHADOW_RES] = "Shadow map size",
-    [UI_MENU_SHADOW_RES_DESC] = "Size of the sun's shadow map. The game's own size changes with the view, down to about 400 "
-                                "near the ground, so leaf shadows look blocky and jump; a fixed size keeps them still and "
-                                "sharper. Above 1024 the shadows cost more GPU time and video memory; 256 is coarser than the "
-                                "game's own and is for integrated GPUs short of memory bandwidth.",
+    [UI_MENU_SHADOW_RES_DESC] = "The size the game draws the sun's shadow map at. The game's own size changes with "
+                                "the view, down to about 400 near the ground, so leaf shadows look blocky and jump; a "
+                                "fixed size keeps them still and sharper. Above 1024 the shadows cost more GPU time "
+                                "and video memory; 256 is coarser than the game's own and is for integrated GPUs "
+                                "short of memory bandwidth. Shadow resolution below multiplies this size.",
     [UI_MENU_SHADOW_RES_GAME] = "Game (changes)",
     [UI_MENU_ANISO] = "Texture filtering",
     [UI_MENU_ANISO_DESC] = "Anisotropic filtering of surface textures: ground, roads and walls seen at a shallow angle stay sharp into the distance instead of blurring. Game: the level the game asks for, as on the Switch.",
     [UI_MENU_ANISO_GAME] = "Game",
     [UI_MENU_LOD_STEADY] = "Steady detail under load",
     [UI_MENU_LOD_STEADY_DESC] = "Skips the game's setup for lowering model and texture detail when the frame rate drops, as the emulator mod Disable LOD Quality Reduction does. Game versions 1.1.0, 1.2.1 and 1.4.3. Leave it off on weak PCs: there this drop keeps the frame rate up.",
-    [UI_MENU_SHARPNESS] = "FSR sharpness",
-    [UI_MENU_SHARPNESS_DESC] = "Sharpening after FSR scaling; 0 turns it off.",
+    [UI_MENU_SHARPNESS] = "FSR 1 sharpness",
+    [UI_MENU_SHARPNESS_DESC] = "Sharpening after AMD FSR 1 scales the picture to the window (Scaling to the window "
+                               "above); 0 turns it off. The 3D scene upscalers have their own sharpness below.",
     [UI_MENU_COLOR] = "Color",
     [UI_MENU_COLOR_PRESET] = "Color profile",
-    [UI_MENU_COLOR_PRESET_DESC] = "Sets the four values below. Vivid: more contrast and saturation, shadows opened a "
-                                  "little (made for OLED screens). Clarity: a little more contrast, saturation and "
-                                  "brightness. Moving a value makes the profile Custom. The HUD changes with the picture; "
-                                  "this menu does not.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Sets the grading sliders below for the profile in use (SDR, or HDR while HDR "
+                                  "output is on). Game default: the game's own look. Neutral: the game's color grade "
+                                  "off, a clean base for your own grading. Punchy: more contrast and color. Filmic: a "
+                                  "softer film curve that keeps the highlights. Moving a slider makes the profile "
+                                  "Custom. Only the 3D scene changes; the HUD and this menu do not.",
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every color; 0 leaves it.",
@@ -251,7 +330,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
                          "Wayland compositor with color management; without it the picture stays SDR. Applies after a "
-                         "restart. The color profile above is for SDR and is not used in HDR.",
+                         "restart. HDR keeps a grading profile of its own: while this is on, the sliders above change "
+                         "the HDR profile and leave the SDR one as it is.",
     [UI_MENU_HDR_PEAK] = "Peak brightness",
     [UI_MENU_HDR_PEAK_DESC] = "Your display's peak in nits; the brightest highlights stop there.",
     [UI_MENU_HDR_GAME] = "Game brightness",
@@ -263,8 +343,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "Bright colors such as fire and sparks turn towards white as in the game's own SDR picture, "
                              "matching the light they cast; 0 keeps them fully saturated.",
     [UI_MENU_SHADOW_SCALE] = "Shadow resolution",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Draws the sun's shadow maps this many times larger on each side than the game's 960x960: "
-                                  "sharper shadow edges and leaf shadows. Takes effect at the next start.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Draws the sun's shadow maps this many times larger on each side than the game asks "
+                                  "for (960 × 960, or Shadow map size above): sharper shadow edges and leaf shadows, "
+                                  "at more GPU time and video memory. It multiplies Shadow map size: 1024 at 2x draws "
+                                  "2048. Takes effect at the next start.",
     [UI_MENU_PCSS] = "Soft shadows",
     [UI_MENU_PCSS_DESC] = "Sun shadows sharp where an object meets the ground and softer the further the shadow falls "
                           "(PCSS). 0 keeps the game's filter. Takes effect at the next start.",
@@ -302,7 +384,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_DLAA] = "Native", [UI_MENU_DLSS_QUALITY] = "Quality", [UI_MENU_DLSS_BALANCED] = "Balanced",
     [UI_MENU_DLSS_PERFORMANCE] = "Performance", [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
-    [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little; with DLAA on it is not needed.",
+    [UI_MENU_FXAA_DESC] = "The game's own FXAA edge smoothing. It blurs fine detail a little. With DLSS in Native "
+                          "mode it is not needed; with AMD FSR 3.1 or FSR 4 the port leaves it out whatever this says.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -330,9 +413,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS_DESC] = "Sharpening of the 3D scene after AMD FSR 3.1 or FSR 4; 0 turns it off.",
 
     [UI_MENU_FPS_LIMIT] = "Frame rate limit",
-    [UI_MENU_FPS_LIMIT_DESC] = "The most frames per second the game draws: one of the usual rates or the monitor's rate. "
-                               "Exact frame rate below takes any rate from 30 to 240. Above 60 is experimental and "
-                               "needs Game speed follows the clock.",
+    [UI_MENU_FPS_LIMIT_DESC] = "The most frames per second the game draws: one of the usual rates or the monitor's "
+                               "rate. Exact frame rate below takes any rate from 30 to 240. Above 60 is experimental "
+                               "and needs Game speed follows the clock (Mods tab, on by default).",
     [UI_MENU_FPS_30] = "30 FPS", [UI_MENU_FPS_40] = "40 FPS", [UI_MENU_FPS_45] = "45 FPS",
     [UI_MENU_FPS_60] = "60 FPS", [UI_MENU_FPS_90] = "90 FPS", [UI_MENU_FPS_120] = "120 FPS", [UI_MENU_FPS_144] = "144 FPS",
     // the monitor's refresh rate; printf format with the rate in Hz when it is known
@@ -423,7 +506,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_UNUSED] = "not used",
     [UI_MENU_MODS_FPS60] = "60 FPS patch",
     [UI_MENU_MODS_FPS60_DESC] = "The port's own patch for 60 frames per second. Set it with Frame rate limit on the "
-                                "Game tab.",
+                                "General tab.",
     [UI_MENU_MODS_RES] = "Resolution patch",
     [UI_MENU_MODS_RES_DESC] = "The port's own patch for resolutions above 1080p. Set it with Game resolution on the "
                               "Screen tab.",
@@ -457,7 +540,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TP_HD_GROUP] = "4K Texture Pack (HDPacks)",
     [UI_MENU_TP_HD_ON] = "Installed as \"%s\" and on: the texture heap grows by %llu MB.",
     [UI_MENU_TP_HD_OFF] = "Installed as \"%s\", switched off. Switch it on below.",
-    [UI_MENU_TP_HD_MISSING] = "Not installed. Get it on Nexus Mods (a free account is needed there), then import the "
+    [UI_MENU_TP_HD_MISSING] = "Full v1.0 pack not detected. Get it on Nexus Mods with a free account, then import the "
                               "file you downloaded here.",
     [UI_MENU_TP_GET] = "Get it on Nexus Mods",
     [UI_MENU_TP_GET_DESC] = "Opens the pack's download page in your browser. Download its main file (the full 4K "
@@ -465,7 +548,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                             "HDPacks; the port does not download or ship it.",
     [UI_MENU_TP_IMPORT] = "Import a downloaded pack",
     [UI_MENU_TP_IMPORT_DESC] = "Choose the pack's archive (.zip, .7z or .rar). It is unpacked into the mods folder as a "
-                               "mod of its own, which takes a few minutes and about as much disk space as the archive. "
+                               "mod of its own. Allow about 8.1 GiB of free space for the full 4K pack. "
                                "Your other mods stay as they are. The pack loads at the next start.",
     [UI_MENU_TP_TYPE] = "Texture pack archive",
     [UI_MENU_TP_PICKING] = "Choosing a file...",
@@ -473,12 +556,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TP_DONE] = "Imported as \"%s\": restart the game to load it",
     [UI_MENU_TP_FAILED] = "Import failed: %s",
     [UI_MENU_TP_INSTALLED_GROUP] = "Installed texture packs",
-    [UI_MENU_TP_NONE] = "No texture pack in the mods folder. A texture pack here is a mod with its own heap table that "
+    [UI_MENU_TP_NONE] = "No pack found. A texture pack contains TexToGo textures and a heap table that "
                         "grows the texture heap, as packs made for the emulators' 8 GB memory option have.",
     [UI_MENU_TP_PACK_DESC] = "Its own heap table grows the texture heap by %llu MB. The port grows the game's memory by "
-                             "twice that, which the PC commits while the game runs (RAM plus the page file). Switching "
+                             "up to twice that. Other mods keep any textures they replace. Switching "
                              "it applies at the next start. The Mods tab has its load order and conflicts.",
+    [UI_MENU_TP_OVERRIDDEN] = "Other mods took priority over %u files at startup. See Mods for details.",
     [UI_MENU_TP_MEMORY_GROUP] = "Memory",
+    [UI_MENU_TP_HEAP] = "Extra texture heap",
+    [UI_MENU_TP_HEAP_DESC] = "0 uses the largest increase requested by an enabled pack. Set a higher value to reserve "
+                             "more space for textures. The game can commit up to twice this amount in extra memory. "
+                             "Return to 0 when you no longer need it.",
     [UI_MENU_TP_MEMORY_NOTE] = "A 4K pack takes about 7 GB more PC memory and much more video memory. Texture "
                                "compression keeps its textures at a quarter of the video memory.",
     [UI_MENU_MUTE_DIALOGUE_CUE] = "Mute dialogue clicks",
@@ -512,7 +600,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Vibration strength",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "How strong the controller vibrates.",
     [UI_MENU_RUMBLE_CURVE] = "Vibration curve",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Lower values make weak vibration stronger.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Shapes the vibration: below 1 makes weak vibration stronger, so light effects are "
+                                  "felt; 1 follows the game as it is; above 1 keeps weak vibration faint.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Trigger vibration (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Vibrates the triggers of an Xbox controller too.",
     [UI_MENU_PAD_LAYOUT] = "Button layout",
@@ -617,14 +706,16 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_PAD_V143] = "Game versions 1.2.1 and 1.4.3 only",
     [UI_MENU_FREECAM_KEY] = "Free camera key",
     [UI_MENU_FREECAM_KEY_DESC] = "A key that steps the view through the same stages: it leaves Link and flies, it "
-        "stays while Link plays on, and it comes back. While it flies: W A S D fly along the view and sideways, the "
-        "keys bound to ZR and ZL (X and Z by default) up and down, the mouse and the arrow keys turn, and the keys "
-        "bound to L and R (Q and R) halve or double the speed. Game versions 1.2.1 and 1.4.3.",
+                                 "stays while Link plays on, and it comes back. While it flies: W A S D fly along the "
+                                 "view and sideways, the keys bound to ZR and ZL (X and Z by default) up and down, "
+                                 "the mouse and the arrow keys turn, and the keys bound to L and R (Q and R) halve or "
+                                 "double the speed. Game versions 1.2.1 and 1.4.3. The keys bound to D-pad left and "
+                                 "right (1 and 3) roll the view; those bound to D-pad up and down (2 and 4) and the "
+                                 "mouse wheel zoom.",
     [UI_MENU_HUD_TOGGLE_AUTO] = "Hide HUD with free camera",
-    [UI_MENU_HUD_TOGGLE_AUTO_DESC] = "On by default: the game HUD (hearts, minimap, icons) hides while the free "
-        "camera is on and comes back when it leaves, for clean shots without touching a key. Off leaves the HUD "
-        "alone; the manual toggle below still works either way. The freecam_hide_hud setting (off, freecam, always) "
-        "overrides this when it is not off.",
+    [UI_MENU_HUD_TOGGLE_AUTO_DESC] = "On: the HUD hides while the free camera is on and comes back when it leaves. "
+                                     "Off leaves the HUD alone. The hide / show HUD hotkey works either way, and Hide "
+                                     "game HUD above overrides this when it is not Off.",
     [UI_MENU_HUD_TOGGLE_KEY] = "Hide / show HUD key",
     [UI_MENU_HUD_TOGGLE_KEY_DESC] = "A key or mouse button that hides or shows the game HUD (hearts, minimap, "
         "icons) for a clean screenshot, in play and in the free camera, with or without the free camera itself. "
@@ -792,6 +883,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "needs an install made by the setup",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher keeps the game up to date: it installs every new release itself.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher updates the game",
+    [UI_MENU_UPDATE_NOTES] = "What's new",
+    [UI_MENU_UPDATE_NOTES_DESC] = "The changes of every release since the one you had, newest first. A or a click opens the latest release's page on GitHub; the mouse wheel scrolls this text.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Game updated: What's new under Updates (F1, General) lists the changes",
 
     [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
     [UI_MENU_GROUP_SCHED] = "Scheduling", [UI_MENU_GROUP_SHADERS] = "Shaders and pipelines",
@@ -828,10 +922,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PREWARM_XLATE_DESC] = "Threads that translate known shaders at start; Automatic takes half the CPU threads, at most 16.",
     [UI_MENU_GPL] = "Graphics pipeline library",
     [UI_MENU_GPL_DESC] = "Uses the Vulkan pipeline library extension; turn off if your driver misbehaves with it.",
-    [UI_MENU_ASTC] = "ASTC texture decoding", [UI_MENU_ASTC_DESC] = "Where compressed ASTC textures are decoded.",
+    [UI_MENU_ASTC] = "ASTC texture decoding",
+    [UI_MENU_ASTC_DESC] = "Where the game's compressed ASTC textures are decoded. Automatic: by the GPU itself when "
+                          "it reads ASTC, else by a GPU shader. GPU shader: always the shader. Native: like "
+                          "Automatic, and the log says when the GPU cannot. CPU: on the processor, the slowest.",
     [UI_MENU_ASTC_AUTO] = "Automatic", [UI_MENU_ASTC_GPU] = "GPU shader", [UI_MENU_ASTC_NATIVE] = "Native",
     [UI_MENU_ASTC_CPU] = "CPU",
-    [UI_MENU_MEMORY] = "GPU memory mode", [UI_MENU_MEMORY_DESC] = "How game memory is shared with the GPU.",
+    [UI_MENU_MEMORY] = "GPU memory mode",
+    [UI_MENU_MEMORY_DESC] = "How the GPU reaches the game's memory. Automatic: Mirror with a graphics card, Import "
+                            "with integrated graphics. Import: the GPU reads the game's memory directly. Mirror: the "
+                            "GPU works on copies in video memory, much faster on a graphics card. Verify: Mirror that "
+                            "also checks the copies against the game's memory, for testing.",
     [UI_MENU_MEMORY_AUTO] = "Automatic", [UI_MENU_MEMORY_IMPORT] = "Import", [UI_MENU_MEMORY_MIRROR] = "Mirror",
     [UI_MENU_MEMORY_VERIFY] = "Verify",
     [UI_MENU_TEX_ALIAS] = "Texture aliasing", [UI_MENU_TEX_ALIAS_DESC] = "A new texture created over a live texture's memory starts with that content instead of empty.",
@@ -843,26 +944,37 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Zero new GPU memory",
     [UI_MENU_FIX_ZERO_DESC] = "New GPU memory pools start zero-filled, as Switch memory does.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Particles after DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "With DLAA, dust and other particles are drawn over the picture DLSS has "
-                                        "already smoothed, as the game draws them without DLSS: small particles in "
-                                        "fog (shrines) no longer vanish or leave trails. The fog and the clouds still "
-                                        "go through DLSS, so distant edges against the sky stay clean. Off: DLSS also "
-                                        "processes the particles, as before. DLAA mode only; the upscaling DLSS modes "
-                                        "always process them. Applies at once.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "In the Native upscaling mode (DLAA), dust and other particles are drawn over "
+                                        "the picture DLSS has already smoothed, as the game draws them without DLSS: "
+                                        "small particles in fog (shrines) no longer vanish or leave trails. The fog "
+                                        "and the clouds still go through DLSS, so distant edges against the sky stay "
+                                        "clean. Off: DLSS also processes the particles. Native mode only; the other "
+                                        "modes always process them. Applies at once.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Fixed DLSS exposure",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS takes the brightness of the game's picture as it is instead of "
                                          "estimating the exposure from each frame: in dark scenes (the Depths) large "
                                          "fogged areas no longer turn darker or lighter for a frame while the camera "
                                          "moves. Off: DLSS estimates the exposure itself, as before. Applies at once.",
     [UI_MENU_BIND_SKIP] = "Skip repeated binds",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimisation: skips bindings that did not change.",
-    [UI_MENU_SHADER_MEMO] = "Shader memo", [UI_MENU_SHADER_MEMO_DESC] = "Optimisation: remembers shader lookups.",
-    [UI_MENU_PIPE_MEMO] = "Pipeline memo", [UI_MENU_PIPE_MEMO_DESC] = "Optimisation: reuses the previous draw's pipeline when its state repeats.",
-    [UI_MENU_TEX_MEMO] = "Texture binding memo", [UI_MENU_TEX_MEMO_DESC] = "Optimisation: remembers texture descriptors between draws.",
+    [UI_MENU_BIND_SKIP_DESC] = "Saves CPU time per draw: resource bindings that did not change are not built again. "
+                               "Turn it off only to test whether it causes a graphics problem.",
+    [UI_MENU_SHADER_MEMO] = "Shader memo",
+    [UI_MENU_SHADER_MEMO_DESC] = "Saves CPU time per draw: the shaders a draw uses are remembered until the game "
+                                 "changes them. Turn it off only to test whether it causes a graphics problem.",
+    [UI_MENU_PIPE_MEMO] = "Pipeline memo",
+    [UI_MENU_PIPE_MEMO_DESC] = "Saves CPU time per draw: the previous draw's pipeline is reused while its state "
+                               "repeats. Turn it off only to test whether it causes a graphics problem.",
+    [UI_MENU_TEX_MEMO] = "Texture binding memo",
+    [UI_MENU_TEX_MEMO_DESC] = "Saves CPU time per draw: texture bindings are remembered between draws. Turn it off "
+                              "only to test whether it causes a graphics problem.",
     [UI_MENU_DESC_TEMPLATE] = "Descriptor templates",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimisation: updates descriptors in bulk.",
-    [UI_MENU_PUSH_SKIP] = "Skip repeated push constants",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimisation: skips push constants that did not change.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Saves CPU time per draw: resource bindings reach the driver in a layout prepared "
+                                   "ahead (Vulkan descriptor templates). Turn it off only to test whether it causes a "
+                                   "graphics problem.",
+    [UI_MENU_PUSH_SKIP] = "Skip repeated push descriptors",
+    [UI_MENU_PUSH_SKIP_DESC] = "Saves CPU time per draw: a draw does not push its resource bindings (push "
+                               "descriptors) again when they did not change. Turn it off only to test whether it "
+                               "causes a graphics problem.",
     [UI_MENU_SPLIT_DRAWS] = "Early GPU submission",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Submits GPU work in parts every N draws between passes so the GPU starts earlier; 0 turns it off.",
     [UI_MENU_VK_VALIDATION] = "Validation layer",
@@ -874,8 +986,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_A2C_DESC] = "Forces dynamic alpha to coverage on or off. Default: off on AMD's driver for RDNA 2 and "
                                 "older, which draws characters black with it, and on Intel's Windows driver for "
                                 "integrated GPUs, which draws colored noise on foliage; on elsewhere.",
-    [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fixes the shader subgroup size.",
-    [UI_MENU_TRACE] = "Performance log", [UI_MENU_TRACE_DESC] = "Writes frame timings to a file.",
+    [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Runs the shaders 32 lanes wide, the width of the Switch's GPU, where the driver "
+                                     "allows it. Off runs them at your GPU's own width. Leave it on unless you are "
+                                     "testing.",
+    [UI_MENU_TRACE] = "Performance log",
+    [UI_MENU_TRACE_DESC] = "Adds frame timing lines (CPU, GPU and waiting time) to totk.log in the log folder, for "
+                           "performance reports.",
     [UI_MENU_FLIGHT] = "Flight recorder",
     [UI_MENU_FLIGHT_DESC] = "Keeps a short history and saves it when a frame freezes.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Freeze threshold (ms)",
@@ -1022,6 +1139,123 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_GLIDER] = "Glider speed", [UI_MENU_NATIVE_GLIDER_DESC] = "Multiplies the paraglider's forward speed: 1.5x, 2x or 3x.",
     [UI_MENU_NATIVE_PICKUP] = "Item pickup multiplier", [UI_MENU_NATIVE_PICKUP_DESC] = "Picks up several of an item at once: 2x, 4x or 8x.",
     [UI_MENU_NATIVE_AMIIBO_DROPS] = "Amiibo rare drops", [UI_MENU_NATIVE_AMIIBO_DROPS_DESC] = "Guaranteed: every amiibo scan gives its rare drop (a paraglider fabric, armour or a weapon). Fabrics only: the rare drop is always a paraglider fabric you do not have yet; when you have its fabric, the amiibo gives its usual large drop instead.",
+    [UI_MENU_GRP_SHADOWS] = "Shadows",
+    [UI_MENU_GRP_AO] = "Ambient occlusion",
+    [UI_MENU_GRP_SSR] = "Screen-space reflections",
+    [UI_MENU_GRP_SSGI] = "Screen-space global illumination",
+    [UI_MENU_GRP_HWRT] = "Hardware ray tracing",
+    [UI_MENU_GRP_STYLE] = "Style",
+    [UI_MENU_GRP_AA] = "Anti-aliasing",
+    [UI_MENU_GRP_SUPERSAMPLING] = "Supersampling",
+    [UI_MENU_GRP_CG_STATUS] = "Status",
+    [UI_MENU_GRP_CG_PRESETS] = "Presets",
+    [UI_MENU_GRP_CG_TONEMAP] = "Tone curve",
+    [UI_MENU_GRP_CG_TONE] = "Tone",
+    [UI_MENU_GRP_CG_COLOR] = "Color",
+    [UI_MENU_GRP_CG_LUT] = "3D LUT (.cube)",
+    [UI_MENU_GRP_CG_CLARITY] = "Clarity",
+    [UI_MENU_GRP_CG_OUTPUT] = "Output and HDR",
+    [UI_MENU_GRP_GAME_CAMERA] = "Game camera",
+    [UI_MENU_GRP_FC_STATUS] = "Free camera",
+    [UI_MENU_GRP_FC_LENS] = "Lens and framing",
+    [UI_MENU_GRP_FC_FLIGHT] = "Flight",
+    [UI_MENU_GRP_FC_TIME] = "Time scale",
+    [UI_MENU_GRP_FC_PATHS] = "Camera paths",
+    [UI_MENU_GRP_FC_DOF] = "Depth of field",
+    [UI_MENU_GRP_RUNNING] = "Running",
+    [UI_MENU_GRP_LANGUAGE] = "Language",
+    [UI_MENU_GRP_PRESENCE] = "Presence",
+    [UI_MENU_GRP_BUILD] = "Build",
+    [UI_MENU_KEYBINDS_NOTE] = "Set on the Keybinds tab",
+    [UI_MENU_WINDOW_SIZE_FULLSCREEN] = "Fullscreen is on, so the window size is not used; turn Fullscreen off to pick "
+                                       "one.",
+    [UI_MENU_WINDOW_SIZE_TYPED] = "Custom window size",
+    [UI_MENU_WINDOW_SIZE_TYPED_DESC] = "Type any window size as width x height, such as 2560x1080, and press Enter: "
+                                       "from 640x360 to 7680x4320.",
+    [UI_MENU_OUTPUT_RES_TYPED] = "Custom game resolution",
+    [UI_MENU_OUTPUT_RES_TYPED_DESC] = "Type any game resolution as width x height, such as 3440x1440, and press "
+                                      "Enter: from 1280x720 to 7680x4320 (odd numbers are rounded down to even ones). "
+                                      "Any shape from 4:3 to 32:9 gets a HUD layout of its own. Applies after a "
+                                      "restart.",
+    [UI_MENU_RENDER_SCALE_EXACT] = "Exact 3D render scale",
+    [UI_MENU_RENDER_SCALE_EXACT_DESC] = "Any 3D render scale from 25 to 400 %: type it with the keyboard, or step it "
+                                        "with left and right. Applies after a restart.",
+    [UI_MENU_ENTRY_BAD] = "Not a size in range: nothing was changed.",
+    [UI_MENU_PROF_PINNED] = "Pinned (A clears it)",
+    [UI_MENU_PROF_NOT_PINNED] = "Not pinned",
+    [UI_MENU_PROF_EXPORT_NOW] = "Export now",
+    [UI_MENU_AA_COST] = "MSAA costs the most",
+    [UI_MENU_AA_COST_VALUE] = "4x: 8.5 ms, 56 % of the added effects",
+    [UI_MENU_AA_COST_DESC] = "MSAA draws every pass of the 3D scene with several samples a pixel instead of smoothing "
+                             "the finished picture, so it costs far more than the other options here. Measured at "
+                             "3840 × 2160 on an RTX 4090, 4x took 8.5 ms of a 20.7 ms frame, 56 % of all the effects "
+                             "the port adds, and 8x with Supersample shading dropped the same scene from 52.3 to 33.6 "
+                             "fps. SMAA and FXAA are one pass each over the finished picture and cost a fraction of "
+                             "that. 4x Standard is the clean setting; 8x leaves dots on hair and leaf edges.",
+    [UI_MENU_CG_ST_GRADE] = "Scene grade",
+    [UI_MENU_CG_ST_GRADE_DESC] = "Color grading changes only the 3D scene, before the HUD is drawn over it. The HUD "
+                                 "and this menu keep their colors.",
+    [UI_MENU_CG_ST_WAITING] = "Waiting for the 3D scene",
+    [UI_MENU_CG_ST_ON] = "On",
+    [UI_MENU_CG_ST_NEXT] = "On from the next scene",
+    [UI_MENU_CG_ST_HUD] = "HUD not graded",
+    [UI_MENU_CG_ST_OUT] = "Profile and output",
+    [UI_MENU_CG_ST_OUT_DESC] = "SDR and HDR keep grading profiles of their own: the sliders change the one shown "
+                               "here. Under it, the format the picture goes to the screen in now.",
+    [UI_MENU_CG_BYPASS_HOTKEY] = "Bypass grade hotkey",
+    [UI_MENU_CG_BYPASS_HOTKEY_DESC] = "Opens the Keybinds tab, where a key or a gamepad button turns the grade off "
+                                      "and on while you play, to compare.",
+    [UI_MENU_CG_USER_PRESET] = "Saved preset",
+    [UI_MENU_CG_USER_PRESET_DESC] = "Loads a preset saved with Save user preset, or put in the color-presets folder "
+                                    "next to totk.ini. A opens the list; pick one to load it.",
+    [UI_MENU_CG_HDR_NOTE] = "In HDR the picture goes through the HDR tone mapper (RenoDX with Neutwo); the exposure "
+                            "and white balance below apply before it.",
+    [UI_MENU_CG_LUT_NONE] = "None",
+    [UI_MENU_CG_LUT_INFO] = "Loaded LUT",
+    [UI_MENU_CG_LUT_INFO_DESC] = "The grid size and input range of the LUT in use.",
+    [UI_MENU_CG_LUT_INFO_VALUE] = "%d points a side (range %.2f to %.2f)",
+    [UI_MENU_CG_LUT_NONE_LOADED] = "None (put .cube files in the color-luts folder)",
+    [UI_MENU_CG_LUT_ERROR] = "Error: %s",
+    [UI_MENU_CG_LUT_SDR_ONLY] = "3D LUTs apply in SDR only.",
+    [UI_MENU_CG_CLARITY_SDR_ONLY] = "Clarity applies in SDR only.",
+    [UI_MENU_GO_FREECAM_VALUE] = "Its own tab",
+    [UI_MENU_GO_FREECAM_DESC] = "The free camera, its lens and flight settings, slow motion, camera paths and depth "
+                                "of field are on the Free camera tab. A opens it.",
+    [UI_MENU_FC_ST_OFF] = "Off",
+    [UI_MENU_FC_ST_FLY] = "Free fly",
+    [UI_MENU_FC_ST_LOCK] = "Lock view",
+    [UI_MENU_FC_ST_ORBIT] = " (orbit)",
+    [UI_MENU_FC_STATE] = "Camera state",
+    [UI_MENU_FC_STATE_DESC] = "While flying, this row shows position, yaw, pitch, roll, field of view and speed. "
+                              "Move with the left stick or WASD and look with the right stick or mouse. ZR raises "
+                              "the camera and ZL lowers it. L halves the speed and R doubles it. Use the D-pad "
+                              "to roll left or right and zoom in or out. Available on game versions 1.2.1 and 1.4.3.",
+    [UI_MENU_FC_CONTROLS] = "Move with the left stick or WASD. Look with the right stick or mouse.",
+    [UI_MENU_FC_HOTKEY] = "Free camera hotkey",
+    [UI_MENU_FC_HOTKEY_DESC] = "Opens the Keybinds tab, where a gamepad combo or a key steps the free camera through "
+                               "Off, Free fly and Lock view.",
+    [UI_MENU_FC_PATH] = "Camera path",
+    [UI_MENU_FC_PATH_DESC] = "A smooth curve through the keyframes you add; Play path flies the camera along it.",
+    [UI_MENU_FC_PATH_PLAYING] = "Playing (%d keyframes, %.0f%%)",
+    [UI_MENU_FC_PATH_KEYS] = "%d of 64 keyframes",
+    [UI_MENU_FC_PATH_NOTE] = "Saved in the freecam-paths folder",
+    [UI_MENU_FC_PATH_LOAD] = "Saved path",
+    [UI_MENU_FC_PATH_LOAD_DESC] = "Loads a camera path saved with Save path to file, replacing the keyframes. A opens "
+                                  "the list; pick one to load it.",
+    [UI_MENU_VERSION_LABEL] = "Version",
+    [UI_MENU_VERSION_NOTE] = "Copy system info has the rest",
+    [UI_MENU_VERSION_DESC] = "The port build and the game update in use. Copy system info (Advanced tab, Diagnostics) "
+                             "puts them with the GPU, driver and Vulkan details for a bug report.",
+    [UI_MENU_FIXED_MENU] = "Settings menu",
+    [UI_MENU_FIXED_MENU_DESC] = "Opens and closes this menu. The keys are fixed; the gamepad combo follows the "
+                                "buttons bound to Minus and Plus.",
+    [UI_MENU_FIXED_OVERLAY_DESC] = "Steps the performance overlay through Off, FPS, Full and Pipeline. F10 is fixed; "
+                                   "the gamepad combo follows the buttons bound to L3 and R3.",
+    [UI_MENU_FIXED_FULLSCREEN_DESC] = "Switches borderless fullscreen on and off and saves it in totk.ini. A fixed "
+                                      "key.",
+    [UI_MENU_FIXED_FLIGHT_DESC] = "Writes the flight recorder's last frames to the log folder, while the flight "
+                                  "recorder is on (Advanced tab). A fixed key.",
+    [UI_MENU_QUIT_CONFIRM] = "Close the game? Progress since the last save is lost.",
 };
 
 static const char *const text_ru[UI_TEXT_COUNT] = {
@@ -1042,12 +1276,19 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FULLSCREEN] = "Полный экран", [UI_MENU_FULLSCREEN_DESC] = "Игра на весь экран; F11 переключает режим.",
     [UI_MENU_WINDOW_SIZE] = "Размер окна", [UI_MENU_WINDOW_SIZE_DESC] = "Размер окна игры вне полноэкранного режима.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Другой",
-    [UI_MENU_PRESENT] = "Вывод кадров", [UI_MENU_PRESENT_DESC] = "Как готовые кадры попадают на экран.",
+    [UI_MENU_PRESENT] = "Вывод кадров",
+    [UI_MENU_PRESENT_DESC] = "Как готовые кадры попадают на экран. Mailbox: без разрывов и с малой задержкой; новый "
+                             "кадр заменяет ещё ждущий. Вертикальная синхронизация: без разрывов, каждый кадр ждёт "
+                             "обновления экрана, задержка больше. Адаптивный: как вертикальная синхронизация, но "
+                             "опоздавший кадр показывается сразу и может разорваться. Без ожидания: наименьшая "
+                             "задержка, с разрывами.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "Вертикальная синхронизация",
     [UI_MENU_PRESENT_IMMEDIATE] = "Без ожидания",
     [UI_MENU_PRESENT_ADAPTIVE] = "Адаптивный",
     [UI_MENU_PRESENT_IN_USE] = "сейчас: %s",
-    [UI_MENU_GPU] = "Видеокарта", [UI_MENU_GPU_DESC] = "Устройство Vulkan, которое рисует игру.",
+    [UI_MENU_GPU] = "Видеокарта",
+    [UI_MENU_GPU_DESC] = "Устройство Vulkan, которое рисует игру. «Автоматически» выбирает видеокарту, а не "
+                         "встроенную графику.",
     [UI_MENU_GPU_AUTO] = "Автоматически",
     [UI_MENU_PERF_OVERLAY] = "Индикатор производительности",
     [UI_MENU_PERF_OVERLAY_DESC] = "Частота кадров в правом верхнем углу. «Полный» добавляет время кадров с графиком, "
@@ -1090,24 +1331,30 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "Ширина обзора как в 16:9",
     [UI_MENU_VERT_PLUS_DESC] = "На экранах уже 16:9 (Steam Deck, 16:10, 4:3) камера показывает мир той же ширины, что и в 16:9, и больше сверху и снизу. На 16:9 и шире ничего не меняет.",
     [UI_MENU_SHADOW_RES] = "Размер карты теней",
-    [UI_MENU_SHADOW_RES_DESC] = "Размер карты теней от солнца. Собственный размер игры меняется вместе с видом, у земли до "
-                                "примерно 400, поэтому тени листвы выглядят квадратными и дёргаются; постоянный размер делает "
-                                "их ровными и чётче. Выше 1024 тени требуют больше времени GPU и видеопамяти; 256 грубее "
-                                "собственного размера игры и предназначен для встроенных GPU с нехваткой пропускной способности памяти.",
+    [UI_MENU_SHADOW_RES_DESC] = "Размер, в котором игра рисует карту теней от солнца. Собственный размер игры "
+                                "меняется вместе с видом, у земли — примерно до 400, поэтому тени листвы выглядят "
+                                "угловатыми и дёргаются; фиксированный размер делает их спокойнее и чётче. Выше 1024 "
+                                "тени требуют больше времени GPU и видеопамяти; 256 грубее, чем у игры, и подходит "
+                                "встроенным GPU с узкой пропускной способностью памяти. «Разрешение теней» ниже "
+                                "умножает этот размер.",
     [UI_MENU_SHADOW_RES_GAME] = "Как в игре (меняется)",
     [UI_MENU_ANISO] = "Фильтрация текстур",
     [UI_MENU_ANISO_DESC] = "Анизотропная фильтрация текстур поверхностей: земля, дороги и стены под острым углом остаются чёткими вдали, а не размываются. Игра: уровень, который запрашивает игра, как на Switch.",
     [UI_MENU_ANISO_GAME] = "Игра",
     [UI_MENU_LOD_STEADY] = "Стабильная детализация под нагрузкой",
     [UI_MENU_LOD_STEADY_DESC] = "Пропускает настройку игры, снижающую детализацию моделей и текстур при падении частоты кадров, как эмуляторный мод Disable LOD Quality Reduction. Только для версий игры 1.1.0, 1.2.1 и 1.4.3. На слабых ПК не включайте: там это снижение и держит частоту кадров.",
-    [UI_MENU_SHARPNESS] = "Резкость FSR",
-    [UI_MENU_SHARPNESS_DESC] = "Повышение резкости после масштабирования FSR; 0 выключает его.",
+    [UI_MENU_SHARPNESS] = "Резкость FSR 1",
+    [UI_MENU_SHARPNESS_DESC] = "Повышение резкости после того, как AMD FSR 1 масштабирует картинку до окна "
+                               "(«Масштабирование до окна» выше); 0 выключает его. У апскейлеров 3D-сцены своя "
+                               "резкость ниже.",
     [UI_MENU_COLOR] = "Цвет",
     [UI_MENU_COLOR_PRESET] = "Цветовой профиль",
-    [UI_MENU_COLOR_PRESET_DESC] = "Задаёт четыре значения ниже. «Яркий»: больше контраста и насыщенности, тени немного "
-                                  "светлее (для OLED-экранов). «Чёткость»: немного больше контраста, насыщенности и "
-                                  "яркости. Изменение любого значения делает профиль «Своим». Интерфейс игры меняется "
-                                  "вместе с картинкой, это меню — нет.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Задаёт ползунки цветокоррекции ниже для текущего профиля (SDR или HDR, пока "
+                                  "включён вывод HDR). Как в игре: собственный вид игры. Нейтральный: цветокоррекция "
+                                  "игры выключена — чистая основа для своей настройки. Сочный: больше контраста и "
+                                  "цвета. Плёночный: мягкая кривая, как у плёнки, сохраняющая блики. Сдвиг любого "
+                                  "ползунка делает профиль пользовательским. Меняется только 3D-сцена; интерфейс и "
+                                  "это меню остаются как есть.",
     [UI_MENU_COLOR_DEFAULT] = "Как в игре", [UI_MENU_COLOR_VIVID] = "Яркий (OLED)", [UI_MENU_COLOR_CLARITY] = "Чёткость",
     [UI_MENU_COLOR_CUSTOM] = "Свой",
     [UI_MENU_COLOR_BRIGHTNESS] = "Яркость", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Прибавляется к каждому цвету; 0 — без изменений.",
@@ -1120,9 +1367,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA_DESC] = "Ниже 1 осветляет тёмные и средние тона, выше 1 затемняет их; 1 — без изменений.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Вывод HDR",
-    [UI_MENU_HDR_DESC] = "Яркие блики на HDR-дисплее. Нужен включённый HDR в Windows («Использовать HDR») или "
-                         "Wayland-композитор с управлением цветом; без него картинка остаётся SDR. Применяется после "
-                         "перезапуска. Цветовой профиль выше — для SDR и в HDR не используется.",
+    [UI_MENU_HDR_DESC] = "Яркие блики на HDR-дисплее. Нужен HDR, включённый в Windows («Использовать HDR») или в "
+                         "композиторе Wayland с управлением цветом; без этого картинка остаётся SDR. Применяется "
+                         "после перезапуска. У HDR свой профиль цветокоррекции: пока это включено, ползунки выше "
+                         "меняют профиль HDR, а профиль SDR остаётся как есть.",
     [UI_MENU_HDR_PEAK] = "Пиковая яркость",
     [UI_MENU_HDR_PEAK_DESC] = "Пик вашего дисплея в нитах; самые яркие блики останавливаются на нём.",
     [UI_MENU_HDR_GAME] = "Яркость игры",
@@ -1134,8 +1382,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "Яркие цвета (огонь, искры) уходят к белому, как в SDR-картинке игры, и совпадают со светом, "
                              "который они дают; 0 оставляет их полностью насыщенными.",
     [UI_MENU_SHADOW_SCALE] = "Разрешение теней",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Карты теней от солнца рисуются во столько раз больше по каждой стороне, чем 960x960 "
-                                  "самой игры: края теней и тени листвы чётче. Действует после перезапуска.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Рисует карты теней от солнца во столько раз крупнее по каждой стороне, чем просит "
+                                  "игра (960 × 960 или «Размер карты теней» выше): чётче края теней и тени листвы, "
+                                  "ценой времени GPU и видеопамяти. Умножает «Размер карты теней»: 1024 при 2x "
+                                  "рисуется как 2048. Действует со следующего запуска.",
     [UI_MENU_PCSS] = "Мягкие тени",
     [UI_MENU_PCSS_DESC] = "Тени от солнца резкие там, где предмет касается земли, и мягче, чем дальше падает тень "
                           "(PCSS). 0 оставляет фильтр игры. Действует после перезапуска.",
@@ -1174,7 +1424,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_DLAA] = "Родное", [UI_MENU_DLSS_QUALITY] = "Качество", [UI_MENU_DLSS_BALANCED] = "Баланс",
     [UI_MENU_DLSS_PERFORMANCE] = "Производительность", [UI_MENU_DLSS_ULTRA] = "Макс. производительность",
     [UI_MENU_FXAA] = "Сглаживание игры (FXAA)",
-    [UI_MENU_FXAA_DESC] = "Собственное сглаживание FXAA. Слегка размывает мелкие детали; с DLAA оно не нужно.",
+    [UI_MENU_FXAA_DESC] = "Собственное сглаживание краёв FXAA из игры. Оно немного размывает мелкие детали. С DLSS в "
+                          "режиме «Родное» оно не нужно; с AMD FSR 3.1 или FSR 4 порт отключает его независимо от "
+                          "этого переключателя.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -1203,8 +1455,10 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FSR_SHARPNESS_DESC] = "Повышение резкости 3D-сцены после AMD FSR 3.1 или FSR 4; 0 выключает его.",
 
     [UI_MENU_FPS_LIMIT] = "Ограничение частоты кадров",
-    [UI_MENU_FPS_LIMIT_DESC] = "Наибольшее число кадров в секунду. Выше 60 — экспериментальный режим, нужна «Скорость "
-                               "игры по часам».",
+    [UI_MENU_FPS_LIMIT_DESC] = "Наибольшее число кадров в секунду, которое рисует игра: одна из обычных частот или "
+                               "частота монитора. «Точная частота кадров» ниже принимает любое значение от 30 до 240. "
+                               "Выше 60 — экспериментально и требует «Скорость игры по часам» (вкладка «Моды», "
+                               "включено по умолчанию).",
     [UI_MENU_FPS_30] = "30 FPS", [UI_MENU_FPS_40] = "40 FPS", [UI_MENU_FPS_45] = "45 FPS",
     [UI_MENU_FPS_60] = "60 FPS", [UI_MENU_FPS_90] = "90 FPS", [UI_MENU_FPS_120] = "120 FPS", [UI_MENU_FPS_144] = "144 FPS",
     [UI_MENU_FPS_DISPLAY] = "Как у монитора", [UI_MENU_FPS_DISPLAY_HZ] = "Как у монитора (%.0f Гц)",
@@ -1265,8 +1519,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                    "игры.",
     [UI_MENU_MODS_UNUSED] = "не используется",
     [UI_MENU_MODS_FPS60] = "Патч 60 FPS",
-    [UI_MENU_MODS_FPS60_DESC] = "Собственный патч порта для 60 кадров в секунду. Настраивается «Ограничением частоты "
-                                "кадров» на вкладке «Игра».",
+    [UI_MENU_MODS_FPS60_DESC] = "Собственный патч порта для 60 кадров в секунду. Настраивается через «Ограничение "
+                                "частоты кадров» на вкладке «Общие».",
     [UI_MENU_MODS_RES] = "Патч разрешения",
     [UI_MENU_MODS_RES_DESC] = "Собственный патч порта для разрешений выше 1080p. Настраивается «Разрешением игры» на "
                               "вкладке «Экран».",
@@ -1305,7 +1559,8 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Сила вибрации",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Насколько сильно вибрирует контроллер.",
     [UI_MENU_RUMBLE_CURVE] = "Кривая вибрации",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Чем ниже значение, тем сильнее слабая вибрация.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Форма вибрации: меньше 1 усиливает слабую вибрацию, чтобы лёгкие эффекты "
+                                  "ощущались; 1 — как в игре; больше 1 оставляет слабую вибрацию едва заметной.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Вибрация триггеров (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Вибрация и в триггерах контроллера Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Раскладка кнопок",
@@ -1396,9 +1651,12 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_PAD_V143] = "Только для версии игры 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Клавиша свободной камеры",
     [UI_MENU_FREECAM_KEY_DESC] = "Клавиша, которая переключает те же режимы: камера отделяется от Линка и летает, "
-        "остаётся на месте, пока Линком снова можно управлять, и возвращается. Пока она летает: W A S D ведут камеру "
-        "вдоль взгляда и вбок, клавиши ZR и ZL (по умолчанию X и Z) — вверх и вниз, мышь и стрелки поворачивают, а "
-        "клавиши L и R (Q и R) уменьшают или увеличивают скорость вдвое. Версия игры 1.2.1 / 1.4.3.",
+                                 "остаётся на месте, пока Линком снова можно управлять, и возвращается. Пока она "
+                                 "летает: W A S D ведут камеру вдоль взгляда и вбок, клавиши ZR и ZL (по умолчанию X "
+                                 "и Z) — вверх и вниз, мышь и стрелки поворачивают, а клавиши L и R (Q и R) уменьшают "
+                                 "или увеличивают скорость вдвое. Версия игры 1.2.1 / 1.4.3. Клавиши крестовины влево "
+                                 "и вправо (1 и 3) наклоняют вид, клавиши крестовины вверх и вниз (2 и 4) и колесо "
+                                 "мыши меняют приближение.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Геймплей",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Настройки геймплея",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Управление колесом мыши: вращение и дистанция предметов в Ультраруке, выбор оружия и предметов, плавный зум карты.",
@@ -1555,10 +1813,17 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_PREWARM_XLATE_DESC] = "Потоки, которые при запуске переводят известные шейдеры; «Автоматически» — половина потоков процессора, не больше 16.",
     [UI_MENU_GPL] = "Библиотека графических конвейеров",
     [UI_MENU_GPL_DESC] = "Использует расширение Vulkan для библиотек конвейеров; выключите, если драйвер с ним сбоит.",
-    [UI_MENU_ASTC] = "Распаковка текстур ASTC", [UI_MENU_ASTC_DESC] = "Где распаковываются сжатые текстуры ASTC.",
+    [UI_MENU_ASTC] = "Распаковка текстур ASTC",
+    [UI_MENU_ASTC_DESC] = "Где распаковываются сжатые текстуры ASTC игры. Автоматически: самим GPU, если он читает "
+                          "ASTC, иначе шейдером на GPU. Шейдер GPU: всегда шейдером. Нативно: как «Автоматически», но "
+                          "журнал сообщает, если GPU не может. ЦП: на процессоре, медленнее всего.",
     [UI_MENU_ASTC_AUTO] = "Автоматически", [UI_MENU_ASTC_GPU] = "Шейдер GPU", [UI_MENU_ASTC_NATIVE] = "Аппаратно",
     [UI_MENU_ASTC_CPU] = "Процессор",
-    [UI_MENU_MEMORY] = "Режим памяти GPU", [UI_MENU_MEMORY_DESC] = "Как память игры передаётся видеокарте.",
+    [UI_MENU_MEMORY] = "Режим памяти GPU",
+    [UI_MENU_MEMORY_DESC] = "Как GPU получает доступ к памяти игры. Автоматически: «Зеркало» на видеокарте, «Импорт» "
+                            "на встроенной графике. Импорт: GPU читает память игры напрямую. Зеркало: GPU работает с "
+                            "копиями в видеопамяти, на видеокарте это гораздо быстрее. Проверка: «Зеркало», которое "
+                            "ещё сверяет копии с памятью игры, для тестов.",
     [UI_MENU_MEMORY_AUTO] = "Автоматически", [UI_MENU_MEMORY_IMPORT] = "Импорт", [UI_MENU_MEMORY_MIRROR] = "Зеркало",
     [UI_MENU_MEMORY_VERIFY] = "Проверка",
     [UI_MENU_TEX_ALIAS] = "Наследование содержимого текстур", [UI_MENU_TEX_ALIAS_DESC] = "Новая текстура поверх памяти живой текстуры получает её содержимое, а не пустую.",
@@ -1570,26 +1835,38 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Обнулять новую память GPU",
     [UI_MENU_FIX_ZERO_DESC] = "Новые пулы памяти GPU заполняются нулями, как память Switch.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Частицы после DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "С DLAA пыль и другие частицы рисуются поверх картинки, уже сглаженной DLSS, "
-                                        "как игра рисует их без DLSS: мелкие частицы в тумане (святилища) больше не "
-                                        "пропадают и не оставляют шлейфов. Туман и облака по-прежнему проходят через "
-                                        "DLSS, поэтому далёкие края на фоне неба остаются чистыми. Выкл.: DLSS "
-                                        "обрабатывает и частицы, как раньше. Только в режиме DLAA; режимы DLSS с "
-                                        "повышением разрешения обрабатывают их всегда. Применяется сразу.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "В режиме апскейлера «Родное» (DLAA) пыль и другие частицы рисуются поверх "
+                                        "картинки, уже сглаженной DLSS, как игра рисует их без DLSS: мелкие частицы в "
+                                        "тумане (святилища) больше не исчезают и не оставляют следов. Туман и облака "
+                                        "по-прежнему проходят через DLSS, поэтому дальние края на фоне неба остаются "
+                                        "чистыми. Выкл.: DLSS обрабатывает и частицы. Только режим «Родное»; другие "
+                                        "режимы всегда их обрабатывают. Применяется сразу.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Фиксированная экспозиция DLSS",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS берёт яркость картинки игры как есть, а не оценивает экспозицию по "
                                          "каждому кадру: в тёмных сценах (Глубины) большие участки в тумане больше не "
                                          "темнеют и не светлеют на кадр при движении камеры. Выкл.: DLSS сам "
                                          "оценивает экспозицию, как раньше. Применяется сразу.",
     [UI_MENU_BIND_SKIP] = "Пропуск повторных привязок",
-    [UI_MENU_BIND_SKIP_DESC] = "Оптимизация: пропускает неизменившиеся привязки.",
-    [UI_MENU_SHADER_MEMO] = "Память шейдеров", [UI_MENU_SHADER_MEMO_DESC] = "Оптимизация: запоминает поиск шейдеров.",
-    [UI_MENU_PIPE_MEMO] = "Память конвейера", [UI_MENU_PIPE_MEMO_DESC] = "Оптимизация: повторяет конвейер прошлой отрисовки, если её состояние не изменилось.",
-    [UI_MENU_TEX_MEMO] = "Память привязок текстур", [UI_MENU_TEX_MEMO_DESC] = "Оптимизация: запоминает дескрипторы текстур между отрисовками.",
+    [UI_MENU_BIND_SKIP_DESC] = "Экономит время ЦП на каждой отрисовке: неизменившиеся привязки ресурсов не собираются "
+                               "заново. Выключайте только чтобы проверить, не вызывает ли оно проблем с графикой.",
+    [UI_MENU_SHADER_MEMO] = "Память шейдеров",
+    [UI_MENU_SHADER_MEMO_DESC] = "Экономит время ЦП на каждой отрисовке: шейдеры отрисовки запоминаются, пока игра их "
+                                 "не сменит. Выключайте только чтобы проверить, не вызывает ли оно проблем с графикой.",
+    [UI_MENU_PIPE_MEMO] = "Память конвейера",
+    [UI_MENU_PIPE_MEMO_DESC] = "Экономит время ЦП на каждой отрисовке: конвейер предыдущей отрисовки используется "
+                               "снова, пока его состояние повторяется. Выключайте только чтобы проверить, не вызывает "
+                               "ли оно проблем с графикой.",
+    [UI_MENU_TEX_MEMO] = "Память привязок текстур",
+    [UI_MENU_TEX_MEMO_DESC] = "Экономит время ЦП на каждой отрисовке: привязки текстур запоминаются между "
+                              "отрисовками. Выключайте только чтобы проверить, не вызывает ли оно проблем с графикой.",
     [UI_MENU_DESC_TEMPLATE] = "Шаблоны дескрипторов",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Оптимизация: обновляет дескрипторы пачками.",
-    [UI_MENU_PUSH_SKIP] = "Пропуск повторных push-констант",
-    [UI_MENU_PUSH_SKIP_DESC] = "Оптимизация: пропускает неизменившиеся push-константы.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Экономит время ЦП на каждой отрисовке: привязки ресурсов передаются драйверу в "
+                                   "заранее подготовленном виде (шаблоны дескрипторов Vulkan). Выключайте только "
+                                   "чтобы проверить, не вызывает ли оно проблем с графикой.",
+    [UI_MENU_PUSH_SKIP] = "Пропуск повторных push-дескрипторов",
+    [UI_MENU_PUSH_SKIP_DESC] = "Экономит время ЦП на каждой отрисовке: отрисовка не отправляет заново привязки "
+                               "ресурсов (push-дескрипторы), если они не изменились. Выключайте только чтобы "
+                               "проверить, не вызывает ли оно проблем с графикой.",
     [UI_MENU_SPLIT_DRAWS] = "Ранняя отправка работы GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Отправляет работу GPU частями через каждые N отрисовок между проходами, чтобы GPU начинал раньше; 0 — выключено.",
     [UI_MENU_VK_VALIDATION] = "Слой проверки",
@@ -1603,8 +1880,12 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
                                 "драйвере Intel для Windows на встроенных GPU, где с ним цветной шум на листве; "
                                 "включён на остальных.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Фиксировать размер подгруппы",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Фиксирует размер подгруппы шейдера.",
-    [UI_MENU_TRACE] = "Журнал производительности", [UI_MENU_TRACE_DESC] = "Пишет время кадров в файл.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Запускает шейдеры шириной 32 потока, как у GPU Switch, где это позволяет "
+                                     "драйвер. Выкл.: шейдеры идут с собственной шириной вашего GPU. Оставьте "
+                                     "включённым, если не тестируете.",
+    [UI_MENU_TRACE] = "Журнал производительности",
+    [UI_MENU_TRACE_DESC] = "Добавляет строки с таймингами кадров (ЦП, GPU и время ожидания) в totk.log в папке "
+                           "журналов — для отчётов о производительности.",
     [UI_MENU_FLIGHT] = "Запись последних кадров (для отчёта о фризе)",
     [UI_MENU_FLIGHT_DESC] = "Хранит короткую историю и сохраняет её, когда кадр подвисает.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Порог подвисания (мс)",
@@ -1774,6 +2055,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "нужна установка через установщик",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher сам обновляет игру: он устанавливает каждый новый выпуск.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "игру обновляет RecompLauncher",
+    [UI_MENU_UPDATE_NOTES] = "Что нового",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Изменения всех выпусков после вашего, сначала самые новые. A или щелчок открывает страницу последнего выпуска на GitHub; колесо мыши прокручивает этот текст.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Игра обновлена: «Что нового» в группе «Обновления» (F1, Общие) перечисляет изменения",
 };
 
 static const char *const text_pt_br[UI_TEXT_COUNT] = {
@@ -1817,8 +2101,8 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                    "versão do jogo.",
     [UI_MENU_MODS_UNUSED] = "não usado",
     [UI_MENU_MODS_FPS60] = "Patch de 60 FPS",
-    [UI_MENU_MODS_FPS60_DESC] = "O patch do próprio port para 60 quadros por segundo. Ajuste em Limite de quadros na aba "
-                                "Jogo.",
+    [UI_MENU_MODS_FPS60_DESC] = "O patch do próprio port para 60 quadros por segundo. Ajuste-o com Limite de quadros "
+                                "na aba Geral.",
     [UI_MENU_MODS_RES] = "Patch de resolução",
     [UI_MENU_MODS_RES_DESC] = "O patch do próprio port para resoluções acima de 1080p. Ajuste em Resolução do jogo na aba "
                               "Tela.",
@@ -1836,11 +2120,17 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE] = "Tamanho da janela",
     [UI_MENU_WINDOW_SIZE_DESC] = "Tamanho da janela do jogo fora da tela cheia.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Personalizado",
-    [UI_MENU_PRESENT] = "Apresentação", [UI_MENU_PRESENT_DESC] = "Como os quadros prontos chegam à tela.",
+    [UI_MENU_PRESENT] = "Apresentação",
+    [UI_MENU_PRESENT_DESC] = "Como os quadros prontos chegam à tela. Mailbox: sem cortes na imagem e pouco atraso; um "
+                             "quadro mais novo substitui o que ainda espera. VSync: sem cortes, cada quadro espera a "
+                             "atualização da tela, com mais atraso. Adaptativo: como o VSync, mas um quadro atrasado "
+                             "aparece na hora e pode cortar. Imediato: sem espera, o menor atraso, com cortes.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Imediato",
     [UI_MENU_PRESENT_ADAPTIVE] = "Adaptativo",
     [UI_MENU_PRESENT_IN_USE] = "em uso: %s",
-    [UI_MENU_GPU] = "Placa de vídeo", [UI_MENU_GPU_DESC] = "O dispositivo Vulkan que desenha o jogo.",
+    [UI_MENU_GPU] = "Placa de vídeo",
+    [UI_MENU_GPU_DESC] = "O dispositivo Vulkan que desenha o jogo. Automático prefere uma placa de vídeo aos gráficos "
+                         "integrados.",
     [UI_MENU_GPU_AUTO] = "Automática",
     [UI_MENU_PERF_OVERLAY] = "Indicador de desempenho",
     [UI_MENU_PERF_OVERLAY_DESC] = "Taxa de quadros no canto superior direito. Completo adiciona os tempos de quadro com "
@@ -1879,12 +2169,14 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_MOVIE_ASPECT_DESC] = "Quando a resolução do jogo não é 16:9: manter o formato dos vídeos das cenas com "
                                   "barras pretas ou esticá-los sobre a imagem toda. Vale a partir do próximo vídeo.",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "Barras pretas", [UI_MENU_MOVIE_ASPECT_STRETCH] = "Esticar",
-    [UI_MENU_SHARPNESS] = "Nitidez do FSR",
-    [UI_MENU_SHARPNESS_DESC] = "Aumento de nitidez após a ampliação do FSR; 0 desliga.",
+    [UI_MENU_SHARPNESS] = "Nitidez do FSR 1",
+    [UI_MENU_SHARPNESS_DESC] = "Nitidez depois que o AMD FSR 1 ajusta a imagem à janela (Escala para a janela acima); "
+                               "0 desliga. Os upscalers da cena 3D têm a própria nitidez abaixo.",
 
     [UI_MENU_FPS_LIMIT] = "Limite de quadros",
-    [UI_MENU_FPS_LIMIT_DESC] = "O máximo de quadros por segundo que o jogo desenha. Acima de 60 é experimental e "
-                               "precisa de Velocidade do jogo pelo relógio.",
+    [UI_MENU_FPS_LIMIT_DESC] = "O máximo de quadros por segundo que o jogo desenha: uma das taxas comuns ou a do "
+                               "monitor. Taxa exata abaixo aceita qualquer valor de 30 a 240. Acima de 60 é "
+                               "experimental e requer Velocidade do jogo pelo relógio (aba Mods, ligada por padrão).",
     [UI_MENU_FPS_30] = "30 FPS", [UI_MENU_FPS_40] = "40 FPS", [UI_MENU_FPS_45] = "45 FPS",
     [UI_MENU_FPS_60] = "60 FPS", [UI_MENU_FPS_90] = "90 FPS", [UI_MENU_FPS_120] = "120 FPS", [UI_MENU_FPS_144] = "144 FPS",
     [UI_MENU_ASSUME_FOCUS] = "Continuar rodando fora de foco",
@@ -1946,7 +2238,8 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Intensidade da vibração",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Quão forte o controle vibra.",
     [UI_MENU_RUMBLE_CURVE] = "Curva da vibração",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Valores menores deixam a vibração fraca mais forte.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Molda a vibração: abaixo de 1 deixa a vibração fraca mais forte, para sentir "
+                                  "efeitos leves; 1 segue o jogo como é; acima de 1 mantém a vibração fraca suave.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibração dos gatilhos (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Também vibra os gatilhos de um controle de Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Layout dos botões",
@@ -2100,11 +2393,17 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_GPL] = "Biblioteca de pipelines gráficos",
     [UI_MENU_GPL_DESC] = "Usa a extensão de biblioteca de pipelines do Vulkan; desligue se o seu driver tiver problemas com ela.",
     [UI_MENU_ASTC] = "Decodificação de texturas ASTC",
-    [UI_MENU_ASTC_DESC] = "Onde as texturas comprimidas em ASTC são decodificadas.",
+    [UI_MENU_ASTC_DESC] = "Onde as texturas ASTC comprimidas do jogo são decodificadas. Automático: pela própria GPU "
+                          "quando ela lê ASTC, senão por um shader na GPU. Shader na GPU: sempre o shader. Nativo: "
+                          "como o Automático, e o log avisa quando a GPU não consegue. CPU: no processador, o mais "
+                          "lento.",
     [UI_MENU_ASTC_AUTO] = "Automático", [UI_MENU_ASTC_GPU] = "Shader da GPU", [UI_MENU_ASTC_NATIVE] = "Nativo",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "Modo de memória da GPU",
-    [UI_MENU_MEMORY_DESC] = "Como a memória do jogo é compartilhada com a GPU.",
+    [UI_MENU_MEMORY_DESC] = "Como a GPU acessa a memória do jogo. Automático: Espelho com placa de vídeo, Importar "
+                            "com gráficos integrados. Importar: a GPU lê a memória do jogo diretamente. Espelho: a "
+                            "GPU trabalha com cópias na memória de vídeo, bem mais rápido numa placa de vídeo. "
+                            "Verificar: Espelho que também confere as cópias com a memória do jogo, para testes.",
     [UI_MENU_MEMORY_AUTO] = "Automático", [UI_MENU_MEMORY_IMPORT] = "Importar", [UI_MENU_MEMORY_MIRROR] = "Espelhar",
     [UI_MENU_MEMORY_VERIFY] = "Verificar",
     [UI_MENU_TEX_ALIAS] = "Aliasing de texturas", [UI_MENU_TEX_ALIAS_DESC] = "Uma textura nova criada sobre a memória de uma textura viva começa com esse conteúdo em vez de vazia.",
@@ -2116,13 +2415,13 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Zerar memória nova da GPU",
     [UI_MENU_FIX_ZERO_DESC] = "Novos pools de memória da GPU começam zerados, como a memória do Switch.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Partículas após o DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Com DLAA, a poeira e outras partículas são desenhadas sobre a imagem já "
-                                        "suavizada pelo DLSS, como o jogo as desenha sem DLSS: partículas pequenas na "
-                                        "névoa (santuários) não somem mais nem deixam rastros. A névoa e as nuvens "
-                                        "continuam passando pelo DLSS, então as bordas distantes contra o céu ficam "
-                                        "limpas. Desligado: o DLSS também processa as partículas, como antes. Só no "
-                                        "modo DLAA; os modos de DLSS que aumentam a resolução sempre as processam. "
-                                        "Aplica-se na hora.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "No modo de upscaling Nativo (DLAA), poeira e outras partículas são "
+                                        "desenhadas sobre a imagem que o DLSS já suavizou, como o jogo as desenha sem "
+                                        "DLSS: partículas pequenas na neblina (santuários) não somem nem deixam "
+                                        "rastros. A neblina e as nuvens ainda passam pelo DLSS, então bordas "
+                                        "distantes contra o céu ficam limpas. Desligado: o DLSS também processa as "
+                                        "partículas. Só no modo Nativo; os outros modos sempre as processam. Vale na "
+                                        "hora.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Exposição fixa do DLSS",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "O DLSS usa o brilho da imagem do jogo como ele é, em vez de estimar a "
                                          "exposição a cada quadro: em cenas escuras (as Profundezas), grandes áreas com "
@@ -2130,14 +2429,25 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                          "move. Desligado: o DLSS estima a exposição sozinho, como antes. Aplica-se na "
                                          "hora.",
     [UI_MENU_BIND_SKIP] = "Pular bindings repetidos",
-    [UI_MENU_BIND_SKIP_DESC] = "Otimização: pula bindings que não mudaram.",
-    [UI_MENU_SHADER_MEMO] = "Memória de shaders", [UI_MENU_SHADER_MEMO_DESC] = "Otimização: lembra as buscas de shaders.",
-    [UI_MENU_PIPE_MEMO] = "Memória de pipeline", [UI_MENU_PIPE_MEMO_DESC] = "Otimização: reaproveita o pipeline do desenho anterior quando o estado se repete.",
-    [UI_MENU_TEX_MEMO] = "Memória de bindings de textura", [UI_MENU_TEX_MEMO_DESC] = "Otimização: lembra os descritores de textura entre desenhos.",
+    [UI_MENU_BIND_SKIP_DESC] = "Poupa tempo de CPU por desenho: vínculos de recursos que não mudaram não são montados "
+                               "de novo. Desligue só para testar se causa um problema gráfico.",
+    [UI_MENU_SHADER_MEMO] = "Memória de shaders",
+    [UI_MENU_SHADER_MEMO_DESC] = "Poupa tempo de CPU por desenho: os shaders que um desenho usa ficam guardados até o "
+                                 "jogo trocá-los. Desligue só para testar se causa um problema gráfico.",
+    [UI_MENU_PIPE_MEMO] = "Memória de pipeline",
+    [UI_MENU_PIPE_MEMO_DESC] = "Poupa tempo de CPU por desenho: o pipeline do desenho anterior é reaproveitado "
+                               "enquanto o estado se repete. Desligue só para testar se causa um problema gráfico.",
+    [UI_MENU_TEX_MEMO] = "Memória de bindings de textura",
+    [UI_MENU_TEX_MEMO_DESC] = "Poupa tempo de CPU por desenho: os vínculos de texturas ficam guardados entre "
+                              "desenhos. Desligue só para testar se causa um problema gráfico.",
     [UI_MENU_DESC_TEMPLATE] = "Templates de descritores",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Otimização: atualiza os descritores em lote.",
-    [UI_MENU_PUSH_SKIP] = "Pular push constants repetidas",
-    [UI_MENU_PUSH_SKIP_DESC] = "Otimização: pula push constants que não mudaram.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Poupa tempo de CPU por desenho: os vínculos de recursos chegam ao driver num "
+                                   "formato preparado antes (templates de descritores do Vulkan). Desligue só para "
+                                   "testar se causa um problema gráfico.",
+    [UI_MENU_PUSH_SKIP] = "Pular push descriptors repetidos",
+    [UI_MENU_PUSH_SKIP_DESC] = "Poupa tempo de CPU por desenho: um desenho não envia de novo seus vínculos de "
+                               "recursos (push descriptors) quando eles não mudaram. Desligue só para testar se causa "
+                               "um problema gráfico.",
     [UI_MENU_SPLIT_DRAWS] = "Envio antecipado à GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Envia o trabalho da GPU em partes a cada N desenhos entre passes, para a GPU começar mais cedo; 0 desliga.",
     [UI_MENU_VK_VALIDATION] = "Camada de validação",
@@ -2151,8 +2461,12 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                 "Intel para Windows em GPUs integradas, que desenha ruído colorido na folhagem; "
                                 "ligado nos demais.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Fixar tamanho do subgrupo",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fixa o tamanho do subgrupo dos shaders.",
-    [UI_MENU_TRACE] = "Registro de desempenho", [UI_MENU_TRACE_DESC] = "Grava os tempos de quadro num arquivo.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Executa os shaders com 32 vias de largura, a largura da GPU do Switch, onde o "
+                                     "driver permitir. Desligado: usa a largura própria da sua GPU. Deixe ligado, a "
+                                     "não ser para testes.",
+    [UI_MENU_TRACE] = "Registro de desempenho",
+    [UI_MENU_TRACE_DESC] = "Adiciona linhas com os tempos dos quadros (CPU, GPU e espera) ao totk.log na pasta de "
+                           "logs, para relatórios de desempenho.",
     [UI_MENU_FLIGHT] = "Caixa-preta",
     [UI_MENU_FLIGHT_DESC] = "Guarda um histórico curto e o salva quando um quadro trava.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Limite de travamento (ms)",
@@ -2194,11 +2508,12 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "Manter a largura de 16:9",
     [UI_MENU_VERT_PLUS_DESC] = "Em telas mais estreitas que 16:9 (Steam Deck, 16:10, 4:3), a câmera mostra a mesma largura do mundo que em 16:9, e mais acima e abaixo. Sem efeito em 16:9 ou mais largo.",
     [UI_MENU_SHADOW_RES] = "Tamanho do mapa de sombras",
-    [UI_MENU_SHADOW_RES_DESC] = "Tamanho do mapa de sombras do sol. O tamanho do jogo muda com a vista, até cerca de "
-                                "400 perto do chão, então as sombras das folhas ficam quadriculadas e pulam; um "
-                                "tamanho fixo as deixa paradas e mais nítidas. Acima de 1024 as sombras custam mais "
-                                "tempo de GPU e memória de vídeo; 256 é mais grosseiro que o do jogo e serve para GPUs "
-                                "integradas com pouca largura de banda de memória.",
+    [UI_MENU_SHADOW_RES_DESC] = "O tamanho em que o jogo desenha o mapa de sombras do sol. O tamanho do próprio jogo "
+                                "muda com a vista, até cerca de 400 perto do chão, então sombras de folhas ficam "
+                                "quadriculadas e pulam; um tamanho fixo as deixa paradas e mais nítidas. Acima de "
+                                "1024 as sombras custam mais tempo de GPU e memória de vídeo; 256 é mais grosseiro "
+                                "que o do jogo e serve para GPUs integradas com pouca largura de banda de memória. "
+                                "Resolução das sombras abaixo multiplica este tamanho.",
     [UI_MENU_SHADOW_RES_GAME] = "Do jogo (varia)",
     [UI_MENU_ANISO] = "Filtragem de texturas",
     [UI_MENU_ANISO_DESC] = "Filtragem anisotrópica das texturas de superfície: chão, estradas e paredes vistos em "
@@ -2211,10 +2526,12 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                 "versões 1.1.0, 1.2.1 e 1.4.3 do jogo. Deixe desligado em PCs fracos: lá essa redução mantém a taxa de quadros.",
     [UI_MENU_COLOR] = "Cor",
     [UI_MENU_COLOR_PRESET] = "Perfil de cor",
-    [UI_MENU_COLOR_PRESET_DESC] = "Define os quatro valores abaixo. Vívido: mais contraste e saturação, sombras um "
-                                  "pouco mais abertas (feito para telas OLED). Clareza: um pouco mais de contraste, "
-                                  "saturação e brilho. Mexer em um valor torna o perfil Personalizado. O HUD muda com "
-                                  "a imagem; este menu não.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Define os controles de gradação abaixo para o perfil em uso (SDR, ou HDR enquanto "
+                                  "a saída HDR estiver ligada). Padrão do jogo: o visual do próprio jogo. Neutro: a "
+                                  "gradação de cor do jogo desligada, uma base limpa para a sua. Vibrante: mais "
+                                  "contraste e cor. Fílmico: uma curva suave de filme que preserva os realces. Mexer "
+                                  "em um controle torna o perfil Personalizado. Só a cena 3D muda; o HUD e este menu "
+                                  "não.",
     [UI_MENU_COLOR_DEFAULT] = "Do jogo",
     [UI_MENU_COLOR_VIVID] = "Vívido (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Clareza",
@@ -2231,9 +2548,10 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
                                  "nada.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Saída HDR",
-    [UI_MENU_HDR_DESC] = "Realces brilhantes em uma tela HDR. Precisa do HDR ligado no Windows (\"Usar HDR\") ou num "
-                         "compositor Wayland com gerenciamento de cor; sem isso a imagem continua SDR. Vale após "
-                         "reiniciar. O perfil de cor acima é para SDR e não é usado em HDR.",
+    [UI_MENU_HDR_DESC] = "Realces brilhantes em uma tela HDR. Requer o HDR ligado no Windows (\"Usar HDR\") ou em um "
+                         "compositor Wayland com gerenciamento de cor; sem isso a imagem fica em SDR. Vale após "
+                         "reiniciar. O HDR tem seu próprio perfil de gradação: com isto ligado, os controles acima "
+                         "mudam o perfil HDR e deixam o SDR como está.",
     [UI_MENU_HDR_PEAK] = "Brilho máximo",
     [UI_MENU_HDR_PEAK_DESC] = "O pico da sua tela em nits; os realces mais claros param aí.",
     [UI_MENU_HDR_GAME] = "Brilho do jogo",
@@ -2321,9 +2639,12 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_PAD_V143] = "Só na versão 1.2.1 / 1.4.3 do jogo",
     [UI_MENU_FREECAM_KEY] = "Tecla da câmera livre",
     [UI_MENU_FREECAM_KEY_DESC] = "Uma tecla que passa a câmera pelas mesmas etapas: ela se solta do Link e voa, fica "
-        "parada enquanto o Link volta a ser controlado, e volta. Enquanto ela voa: W A S D voam na direção da visão e "
-        "para os lados, as teclas de ZR e ZL (X e Z por padrão) sobem e descem, o mouse e as setas giram, e as teclas "
-        "de L e R (Q e R) reduzem a velocidade à metade ou a dobram. Versão do jogo 1.2.1 / 1.4.3.",
+                                 "parada enquanto o Link volta a ser controlado, e volta. Enquanto ela voa: W A S D "
+                                 "voam na direção da visão e para os lados, as teclas de ZR e ZL (X e Z por padrão) "
+                                 "sobem e descem, o mouse e as setas giram, e as teclas de L e R (Q e R) reduzem a "
+                                 "velocidade à metade ou a dobram. Versão do jogo 1.2.1 / 1.4.3. As teclas do "
+                                 "direcional esquerda e direita (1 e 3) inclinam a vista; as do direcional cima e "
+                                 "baixo (2 e 4) e a roda do mouse dão zoom.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ajustes de jogabilidade",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustes de jogabilidade",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Controles com a roda do mouse para rotação e distância na Ultramão, seleção de armas e itens, e zoom suave no mapa.",
@@ -2356,9 +2677,11 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "Cores fortes como fogo e faíscas vão para o branco como na imagem SDR do próprio jogo e "
                              "combinam com a luz que emitem; 0 as mantém totalmente saturadas.",
     [UI_MENU_SHADOW_SCALE] = "Resolução das sombras",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Desenha os mapas de sombra do sol essa quantidade de vezes maiores em cada lado "
-                                  "que os 960x960 do jogo: bordas de sombra e sombras de folhas mais nítidas. Vale no "
-                                  "próximo início.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Desenha os mapas de sombras do sol esta quantidade de vezes maiores em cada lado "
+                                  "do que o jogo pede (960 × 960, ou Tamanho do mapa de sombras acima): bordas de "
+                                  "sombra e sombras de folhas mais nítidas, com mais tempo de GPU e memória de vídeo. "
+                                  "Multiplica o Tamanho do mapa de sombras: 1024 em 2x desenha 2048. Vale a partir da "
+                                  "próxima inicialização.",
     [UI_MENU_SHADOW_RANGE] = "Alcance das cascatas de sombra",
     [UI_MENU_SHADOW_RANGE_DESC] = "Afasta os degraus em que as sombras ficam mais suaves (20, 40, 80 e 160 m no "
                                   "jogo). Espalha o mapa de sombras por mais terreno: aumente a Resolução das sombras "
@@ -2400,8 +2723,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_CHARS_OFF] = "Desligado", [UI_MENU_DLSS_CHARS_LIGHT] = "Leve", [UI_MENU_DLSS_CHARS_MEDIUM] = "Médio",
     [UI_MENU_DLSS_CHARS_FULL] = "Total",
     [UI_MENU_FXAA] = "Antisserrilhado do jogo (FXAA)",
-    [UI_MENU_FXAA_DESC] = "A suavização de bordas FXAA do próprio jogo. Borra um pouco os detalhes finos; com o DLAA "
-                          "ligado não é necessária.",
+    [UI_MENU_FXAA_DESC] = "A suavização de bordas FXAA do próprio jogo. Ela borra um pouco os detalhes finos. Com o "
+                          "DLSS no modo Nativo ela não é necessária; com o AMD FSR 3.1 ou FSR 4 o port a deixa de "
+                          "fora, seja qual for esta opção.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -2565,6 +2889,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "precisa de uma instalação feita pelo instalador",
     [UI_MENU_UPDATE_LAUNCHER] = "O RecompLauncher mantém o jogo atualizado: ele instala cada nova versão.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "o RecompLauncher atualiza o jogo",
+    [UI_MENU_UPDATE_NOTES] = "Novidades",
+    [UI_MENU_UPDATE_NOTES_DESC] = "As mudanças de todas as versões desde a que você tinha, da mais nova para a mais antiga. A ou um clique abre a página da versão mais recente no GitHub; a roda do mouse rola este texto.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Jogo atualizado: Novidades, em Atualizações (F1, Geral), lista as mudanças",
 };
 
 // Simplified Chinese: this row covers the software keyboard and the whole menu, so the menu and the overlay read Chinese
@@ -2607,7 +2934,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                                    "如果模组不起作用，请寻找适用于你的游戏版本的此模组。",
     [UI_MENU_MODS_UNUSED] = "未使用",
     [UI_MENU_MODS_FPS60] = "60 FPS 补丁",
-    [UI_MENU_MODS_FPS60_DESC] = "移植版自带的 60 帧补丁。在“游戏”页的帧率上限中设置。",
+    [UI_MENU_MODS_FPS60_DESC] = "移植版自带的 60 帧补丁。请在“常规”选项卡的“帧率上限”中设置。",
     [UI_MENU_MODS_RES] = "分辨率补丁",
     [UI_MENU_MODS_RES_DESC] = "移植版自带的 1080p 以上分辨率补丁。在“显示”页的游戏分辨率中设置。",
     [UI_MENU_MODS_QUICKMENU] = "快捷菜单修复",
@@ -2628,14 +2955,14 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "非全屏时游戏窗口的大小。",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "自定义",
     [UI_MENU_PRESENT] = "呈现模式",
-    [UI_MENU_PRESENT_DESC] = "渲染完成的帧如何显示到屏幕上。",
+    [UI_MENU_PRESENT_DESC] = "完成的帧如何送到屏幕。Mailbox：无画面撕裂、延迟低；新帧会替换仍在等待的帧。垂直同步：无撕裂，每帧等待屏幕刷新，延迟更高。自适应：与垂直同步相同，但迟到的帧立即显示，可能撕裂。立即：不等待，延迟最低，会有撕裂。",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "垂直同步",
     [UI_MENU_PRESENT_IMMEDIATE] = "立即",
     [UI_MENU_PRESENT_ADAPTIVE] = "自适应",
     [UI_MENU_PRESENT_IN_USE] = "使用中：%s",
     [UI_MENU_GPU] = "显卡",
-    [UI_MENU_GPU_DESC] = "用于渲染游戏的 Vulkan 设备。",
+    [UI_MENU_GPU_DESC] = "绘制游戏的 Vulkan 设备。“自动”会优先选择独立显卡而非集成显卡。",
     [UI_MENU_GPU_AUTO] = "自动",
     [UI_MENU_PERF_OVERLAY] = "性能浮层",
     [UI_MENU_PERF_OVERLAY_DESC] = "在右上角显示帧率。“完整”还会显示带图表的帧时间、CPU、"
@@ -2686,13 +3013,13 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                           "支持游戏版本 1.1.0、1.2.1 和 1.4.3。",
     [UI_MENU_VERT_PLUS] = "保持 16:9 宽度",
     [UI_MENU_VERT_PLUS_DESC] = "在比 16:9 更窄的屏幕上（Steam Deck、16:10、4:3），镜头显示与 16:9 相同宽度的世界，上下显示更多。16:9 或更宽的屏幕没有变化。",
-    [UI_MENU_SHARPNESS] = "FSR 锐度",
-    [UI_MENU_SHARPNESS_DESC] = "FSR 缩放后的锐化强度；0 为关闭。",
+    [UI_MENU_SHARPNESS] = "FSR 1 锐度",
+    [UI_MENU_SHARPNESS_DESC] = "AMD FSR 1 将画面缩放到窗口后的锐化（上方的“缩放到窗口”）；0 为关闭。3D 场景超分在下方有各自的锐度。",
     [UI_MENU_COLOR] = "色彩",
     [UI_MENU_COLOR_PRESET] = "色彩配置",
-    [UI_MENU_COLOR_PRESET_DESC] = "同时设置下面四项。鲜艳：对比度和饱和度更高，暗部略微提亮（为 OLED 屏幕调校）。"
-                                  "清晰：对比度、饱和度和亮度都略高。改动任一项后，配置变为自定义。"
-                                  "HUD 随画面一起变化，本菜单不随之变化。",
+    [UI_MENU_COLOR_PRESET_DESC] = "为当前使用的配置（SDR，或开启 HDR 输出时的 "
+                                  "HDR）设置下方的调色滑块。游戏默认：游戏自身的画面。中性：关闭游戏自带的调色，作为自行调色的干净基础。鲜明：更高的对比度和色彩。电影感：保留高光的柔和胶片曲线。移动任一滑块，配置即变为自定义。只改变 "
+                                  "3D 场景；HUD 和本菜单不受影响。",
     [UI_MENU_COLOR_DEFAULT] = "游戏原样", [UI_MENU_COLOR_VIVID] = "鲜艳（OLED）",
     [UI_MENU_COLOR_CLARITY] = "清晰", [UI_MENU_COLOR_CUSTOM] = "自定义",
     [UI_MENU_COLOR_BRIGHTNESS] = "亮度",
@@ -2705,8 +3032,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA] = "伽马",
     [UI_MENU_COLOR_GAMMA_DESC] = "小于 1 提亮暗部与中间调，大于 1 压暗；1 表示不调整。",
     [UI_MENU_FPS_LIMIT] = "帧率上限",
-    [UI_MENU_FPS_LIMIT_DESC] = "游戏每秒绘制的最高帧数。高于 60 帧为实验性功能，"
-                               "需要开启“游戏速度跟随时钟”。",
+    [UI_MENU_FPS_LIMIT_DESC] = "游戏每秒最多绘制的帧数：常用帧率之一或显示器刷新率。下方的“精确帧率”可填 30 到 240 之间的任意值。60 "
+                               "以上为实验性功能，需要开启“游戏速度跟随时钟”（模组选项卡，默认开启）。",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -2772,7 +3099,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "振动强度",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "手柄振动的强弱。",
     [UI_MENU_RUMBLE_CURVE] = "振动曲线",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "数值越低，弱振动越强。",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "调整振动曲线：小于 1 会增强弱振动，让轻微效果也能感觉到；1 与游戏一致；大于 1 让弱振动保持轻微。",
     [UI_MENU_RUMBLE_TRIGGERS] = "扳机振动（Xbox）",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Xbox 手柄的扳机也会振动。",
     [UI_MENU_PAD_LAYOUT] = "按键布局",
@@ -2988,13 +3315,15 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_GPL] = "图形管线库",
     [UI_MENU_GPL_DESC] = "使用 Vulkan 管线库扩展；驱动对此有问题时请关闭。",
     [UI_MENU_ASTC] = "ASTC 纹理解码",
-    [UI_MENU_ASTC_DESC] = "压缩的 ASTC 纹理在哪里解码。",
+    [UI_MENU_ASTC_DESC] = "游戏的 ASTC 压缩纹理在哪里解码。自动：GPU 能读取 ASTC 时由 GPU 自身解码，否则用 GPU 着色器。GPU 着色器：始终用着色器。原生：与自动相同，GPU "
+                          "不支持时会写入日志。CPU：在处理器上解码，最慢。",
     [UI_MENU_ASTC_AUTO] = "自动",
     [UI_MENU_ASTC_GPU] = "GPU 着色器",
     [UI_MENU_ASTC_NATIVE] = "原生",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "GPU 内存模式",
-    [UI_MENU_MEMORY_DESC] = "游戏内存如何与 GPU 共享。",
+    [UI_MENU_MEMORY_DESC] = "GPU 访问游戏内存的方式。自动：独立显卡用“镜像”，集成显卡用“导入”。导入：GPU 直接读取游戏内存。镜像：GPU "
+                            "使用显存中的副本，在独立显卡上快得多。校验：在镜像的基础上还会把副本与游戏内存比对，用于测试。",
     [UI_MENU_MEMORY_AUTO] = "自动",
     [UI_MENU_MEMORY_IMPORT] = "导入",
     [UI_MENU_MEMORY_MIRROR] = "镜像",
@@ -3018,24 +3347,24 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "清零新的 GPU 内存",
     [UI_MENU_FIX_ZERO_DESC] = "新的 GPU 内存池初始内容为零，与 Switch 内存一致。",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "DLAA 之后绘制粒子",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "开启 DLAA 时，灰尘和其他粒子绘制在 DLSS 已平滑的画面之上，与游戏不用 DLSS "
-                                        "时的绘制方式相同：雾中的细小粒子（神庙中）不再消失，也不再留下拖影。雾和云仍由 DLSS 处理，因此远处与天空相接的边缘保持干净。关闭：DLSS "
-                                        "也处理这些粒子，与以前相同。仅用于 DLAA 模式；提升分辨率的 DLSS 模式始终处理它们。立即生效。",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "在原生超分模式（DLAA）下，灰尘等粒子会绘制在 DLSS 已平滑的画面之上，与游戏不使用 DLSS "
+                                        "时的绘制方式相同：雾中的小粒子（神庙）不再消失或拖尾。雾和云仍经过 DLSS，因此远处天空前的边缘保持干净。关闭：DLSS "
+                                        "也处理粒子。仅原生模式；其他模式始终处理粒子。立即生效。",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "固定 DLSS 曝光",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS 直接使用游戏画面的亮度，而不是逐帧自行估算曝光：在暗场景（地底）中，"
                                          "镜头移动时大片雾中区域不再忽暗忽亮一帧。关闭：DLSS 自行估算曝光，与以前相同。立即生效。",
     [UI_MENU_BIND_SKIP] = "跳过重复绑定",
-    [UI_MENU_BIND_SKIP_DESC] = "优化：跳过没有变化的绑定。",
+    [UI_MENU_BIND_SKIP_DESC] = "节省每次绘制的 CPU 时间：未变化的资源绑定不再重新构建。 仅在排查它是否导致画面问题时关闭。",
     [UI_MENU_SHADER_MEMO] = "着色器查找缓存",
-    [UI_MENU_SHADER_MEMO_DESC] = "优化：记住着色器的查找结果。",
+    [UI_MENU_SHADER_MEMO_DESC] = "节省每次绘制的 CPU 时间：记住绘制所用的着色器，直到游戏更换它们。 仅在排查它是否导致画面问题时关闭。",
     [UI_MENU_PIPE_MEMO] = "管线缓存",
-    [UI_MENU_PIPE_MEMO_DESC] = "优化：状态重复时复用上一次绘制的管线。",
+    [UI_MENU_PIPE_MEMO_DESC] = "节省每次绘制的 CPU 时间：状态重复时沿用上一次绘制的管线。 仅在排查它是否导致画面问题时关闭。",
     [UI_MENU_TEX_MEMO] = "纹理绑定缓存",
-    [UI_MENU_TEX_MEMO_DESC] = "优化：在多次绘制之间记住纹理描述符。",
+    [UI_MENU_TEX_MEMO_DESC] = "节省每次绘制的 CPU 时间：在多次绘制之间记住纹理绑定。 仅在排查它是否导致画面问题时关闭。",
     [UI_MENU_DESC_TEMPLATE] = "描述符模板",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "优化：批量更新描述符。",
-    [UI_MENU_PUSH_SKIP] = "跳过重复推送常量",
-    [UI_MENU_PUSH_SKIP_DESC] = "优化：跳过没有变化的推送常量。",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "节省每次绘制的 CPU 时间：资源绑定以预先准备好的布局交给驱动（Vulkan 描述符模板）。 仅在排查它是否导致画面问题时关闭。",
+    [UI_MENU_PUSH_SKIP] = "跳过重复的推送描述符",
+    [UI_MENU_PUSH_SKIP_DESC] = "节省每次绘制的 CPU 时间：资源绑定（推送描述符）未变化时，绘制不再重新推送。 仅在排查它是否导致画面问题时关闭。",
     [UI_MENU_SPLIT_DRAWS] = "提前提交 GPU 工作",
     [UI_MENU_SPLIT_DRAWS_DESC] = "在渲染通道之间每隔 N 次绘制分批提交 GPU 工作，让 GPU 更早开始；"
                                  "0 为关闭。",
@@ -3049,9 +3378,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                                 "开启会导致人物变黑；Intel 集成显卡的 Windows 驱动上也为关闭，开启会使植被出现彩色噪点；"
                                 "其他显卡上为开启。",
     [UI_MENU_VK_SUBGROUP_PIN] = "固定子群大小",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "固定着色器的子群大小。",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "在驱动允许时，以 32 通道宽度（Switch GPU 的宽度）运行着色器。关闭则使用你的 GPU 自身的宽度。除测试外请保持开启。",
     [UI_MENU_TRACE] = "性能日志",
-    [UI_MENU_TRACE_DESC] = "把每帧耗时写入文件。",
+    [UI_MENU_TRACE_DESC] = "把帧耗时（CPU、GPU 和等待时间）写入日志文件夹中的 totk.log，用于性能报告。",
     [UI_MENU_FLIGHT] = "飞行记录仪",
     [UI_MENU_FLIGHT_DESC] = "保留一小段历史记录，在画面卡住时保存。",
     [UI_MENU_FLIGHT_SPIKE_MS] = "卡顿阈值（ms）",
@@ -3113,8 +3442,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_OV_SCALE_NONE] = "无（1:1）",
     [UI_MENU_OV_SCALE_BILINEAR] = "双线性",
     [UI_MENU_SHADOW_RES] = "阴影贴图尺寸",
-    [UI_MENU_SHADOW_RES_DESC] = "太阳阴影贴图的尺寸。游戏自身的尺寸随视角变化，靠近地面时降到约 400，因此树叶阴影显得块状并且跳动；固定尺寸能让阴影稳定、更清晰。高于 1024 时阴影会占用更多 "
-                                "GPU 时间和显存；256 比游戏自身的尺寸更粗糙，适合显存带宽不足的集成显卡。",
+    [UI_MENU_SHADOW_RES_DESC] = "游戏绘制太阳阴影贴图的尺寸。游戏自身的尺寸随视角变化，贴近地面时低至约 400，因此树叶阴影显得块状且跳动；固定尺寸让阴影稳定且更清晰。高于 1024 时阴影会占用更多 "
+                                "GPU 时间和显存；256 比游戏原尺寸更粗糙，适合内存带宽不足的集成显卡。下方的“阴影分辨率”会再乘以这个尺寸。",
     [UI_MENU_SHADOW_RES_GAME] = "游戏默认（会变化）",
     [UI_MENU_ANISO] = "纹理过滤",
     [UI_MENU_ANISO_DESC] = "表面纹理的各向异性过滤：以小角度看到的地面、道路和墙壁在远处依然清晰，而不会模糊。游戏：使用游戏请求的级别，与 Switch 上相同。",
@@ -3124,8 +3453,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                                 "Reduction 的作用相同。仅适用于游戏版本 1.1.0、1.2.1 和 1.4.3。低配电脑请勿开启：在那里正是这种降低维持了帧率。",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR 输出",
-    [UI_MENU_HDR_DESC] = "在 HDR 显示器上呈现明亮的高光。需要在 Windows 中开启 HDR（“使用 HDR”），或使用带色彩管理的 Wayland 合成器；否则画面保持 "
-                         "SDR。重启后生效。上方的色彩配置用于 SDR，在 HDR 下不使用。",
+    [UI_MENU_HDR_DESC] = "在 HDR 显示器上呈现明亮的高光。需要在 Windows 中开启 HDR（“使用 HDR”）或使用带色彩管理的 Wayland 合成器；否则画面保持 SDR。重启后生效。HDR "
+                         "有自己的调色配置：开启时，上方滑块修改的是 HDR 配置，SDR 配置保持不变。",
     [UI_MENU_HDR_PEAK] = "峰值亮度",
     [UI_MENU_HDR_PEAK_DESC] = "显示器的峰值亮度（尼特）；最亮的高光止于此。",
     [UI_MENU_HDR_GAME] = "游戏亮度",
@@ -3196,7 +3525,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_PAD_DESC] = "同时按下的手柄按键，让镜头依次切换三个阶段：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间游戏不接收输入：左摇杆沿视线方向和左右移动，扳机键上升和下降，右摇杆转动视角，每按一次 L 或 R 速度减半或加倍。镜头固定时，林克朝左摇杆在屏幕上指向的方向移动。游戏版本 1.2.1 / 1.4.3。",
     [UI_MENU_FREECAM_PAD_V143] = "仅限游戏版本 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "自由镜头键",
-    [UI_MENU_FREECAM_KEY_DESC] = "让镜头依次切换相同阶段的按键：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间：W A S D 沿视线方向和左右移动，ZR 和 ZL 对应的按键（默认 X 和 Z）上升和下降，鼠标和方向键转动视角，L 和 R 对应的按键（默认 Q 和 R）让速度减半或加倍。游戏版本 1.2.1 / 1.4.3。",
+    [UI_MENU_FREECAM_KEY_DESC] = "让镜头依次切换相同阶段的按键：脱离林克自由飞行、停在原处而林克恢复操作、回到林克。飞行期间：W A S D 沿视线方向和左右移动，ZR 和 ZL 对应的按键（默认 X "
+                                 "和 Z）上升和下降，鼠标和方向键转动视角，L 和 R 对应的按键（默认 Q 和 R）让速度减半或加倍。游戏版本 1.2.1 / 1.4.3。 "
+                                 "方向键左、右对应的按键（1 和 3）让画面倾斜；方向键上、下对应的按键（2 和 4）和鼠标滚轮用于缩放。",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "游戏操作微调",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "启用操作微调",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "使用鼠标滚轮控制究极手物体旋转与距离、武器与道具切换以及地图平滑缩放。",
@@ -3228,7 +3559,8 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE] = "高光色调校正",
     [UI_MENU_HDR_HUE_DESC] = "火焰、火花等明亮色彩像游戏自身的 SDR 画面一样趋向白色，与它们发出的光一致；0 保持完全饱和。",
     [UI_MENU_SHADOW_SCALE] = "阴影分辨率",
-    [UI_MENU_SHADOW_SCALE_DESC] = "将太阳阴影贴图的每条边绘制为游戏 960x960 的若干倍：阴影边缘和树叶阴影更清晰。下次启动时生效。",
+    [UI_MENU_SHADOW_SCALE_DESC] = "将太阳阴影贴图的每条边绘制为游戏所需尺寸（960 × 960，或上方的“阴影贴图尺寸”）的这么多倍：阴影边缘和树叶阴影更清晰，但占用更多 GPU "
+                                  "时间和显存。它与“阴影贴图尺寸”相乘：1024 配 2x 即绘制 2048。下次启动时生效。",
     [UI_MENU_SHADOW_RANGE] = "阴影级联范围",
     [UI_MENU_SHADOW_RANGE_DESC] = "把阴影变柔和的分界（游戏中为 20、40、80 和 160 米）推得更远。阴影贴图会覆盖更大的地面，请同时提高阴影分辨率。下次启动时生效。",
     [UI_MENU_GRASS_RANGE] = "草地范围",
@@ -3258,7 +3590,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_CHARS_OFF] = "关", [UI_MENU_DLSS_CHARS_LIGHT] = "弱", [UI_MENU_DLSS_CHARS_MEDIUM] = "中",
     [UI_MENU_DLSS_CHARS_FULL] = "强",
     [UI_MENU_FXAA] = "游戏抗锯齿（FXAA）",
-    [UI_MENU_FXAA_DESC] = "游戏自身的 FXAA 边缘平滑。会让细节略微模糊；开启 DLAA 时不需要。",
+    [UI_MENU_FXAA_DESC] = "游戏自带的 FXAA 边缘平滑。它会让细节略微变模糊。DLSS 处于原生模式时不需要它；使用 AMD FSR 3.1 或 FSR 4 时，无论此项如何设置，移植版都会跳过它。",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -3399,6 +3731,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "需要由安装程序生成的安装",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher 会让游戏保持最新：每个新版本都由它安装。",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "由 RecompLauncher 更新游戏",
+    [UI_MENU_UPDATE_NOTES] = "更新内容",
+    [UI_MENU_UPDATE_NOTES_DESC] = "自您原来的版本以来每个版本的更改，最新的在前。按 A 或单击打开 GitHub 上最新版本的页面；鼠标滚轮可滚动此文本。",
+    [UI_MENU_UPDATE_DONE_TOAST] = "游戏已更新：F1“常规”中“更新”下的“更新内容”列出了更改",
 };
 
 // German
@@ -3432,14 +3767,19 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "Größe des Spielfensters außerhalb des Vollbilds.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Eigene",
     [UI_MENU_PRESENT] = "Bildausgabe",
-    [UI_MENU_PRESENT_DESC] = "Wie fertige Bilder auf den Bildschirm gelangen.",
+    [UI_MENU_PRESENT_DESC] = "Wie fertige Bilder auf den Bildschirm kommen. Mailbox: kein Zerreißen und wenig "
+                             "Verzögerung; ein neueres Bild ersetzt ein noch wartendes. VSync: kein Zerreißen, jedes "
+                             "Bild wartet auf die Bildwiederholung, mit mehr Verzögerung. Adaptiv: wie VSync, doch "
+                             "ein verspätetes Bild erscheint sofort und kann zerreißen. Sofort: kein Warten, die "
+                             "geringste Verzögerung, mit Zerreißen.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Sofort",
     [UI_MENU_PRESENT_ADAPTIVE] = "Adaptiv",
     [UI_MENU_PRESENT_IN_USE] = "aktiv: %s",
     [UI_MENU_GPU] = "Grafikkarte",
-    [UI_MENU_GPU_DESC] = "Das Vulkan-Gerät, das das Spiel zeichnet.",
+    [UI_MENU_GPU_DESC] = "Das Vulkan-Gerät, das das Spiel zeichnet. Automatisch nimmt eine Grafikkarte vor "
+                         "integrierter Grafik.",
     [UI_MENU_GPU_AUTO] = "Automatisch",
     [UI_MENU_PERF_OVERLAY] = "Leistungsanzeige",
     [UI_MENU_PERF_OVERLAY_DESC] = "Bildrate oben rechts. Voll zeigt zusätzlich Bildzeiten mit Grafik, CPU-, GPU- und "
@@ -3493,10 +3833,12 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "16:9-Breite behalten",
     [UI_MENU_VERT_PLUS_DESC] = "Auf Bildschirmen, die schmaler als 16:9 sind (Steam Deck, 16:10, 4:3), zeigt die Kamera dieselbe Breite der Welt wie bei 16:9 und mehr darüber und darunter. Bei 16:9 oder breiter ohne Wirkung.",
     [UI_MENU_SHADOW_RES] = "Größe der Schattenkarte",
-    [UI_MENU_SHADOW_RES_DESC] = "Größe der Schattenkarte der Sonne. Die Größe des Spiels ändert sich mit der Ansicht, "
-                                "bis etwa 400 nahe am Boden, daher wirken Blätterschatten klotzig und springen; eine "
-                                "feste Größe hält sie ruhig und schärfer. Über 1024 kosten die Schatten mehr GPU-Zeit "
-                                "und Videospeicher.",
+    [UI_MENU_SHADOW_RES_DESC] = "Die Größe, in der das Spiel die Schattenkarte der Sonne zeichnet. Die eigene Größe "
+                                "des Spiels ändert sich mit der Ansicht, nahe am Boden bis etwa 400, daher wirken "
+                                "Blattschatten klotzig und springen; eine feste Größe hält sie ruhig und schärfer. "
+                                "Über 1024 kosten die Schatten mehr GPU-Zeit und Videospeicher; 256 ist gröber als "
+                                "die des Spiels und für integrierte GPUs mit knapper Speicherbandbreite. Die "
+                                "Schattenauflösung darunter vervielfacht diese Größe.",
     [UI_MENU_SHADOW_RES_GAME] = "Spiel (wechselnd)",
     [UI_MENU_ANISO] = "Texturfilterung",
     [UI_MENU_ANISO_DESC] = "Anisotrope Filterung der Oberflächentexturen: Boden, Wege und Wände bleiben im flachen "
@@ -3508,14 +3850,18 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                 "Bildrate fällt, wie es der Emulator-Mod Disable LOD Quality Reduction tut. "
                                 "Spielversionen 1.1.0, 1.2.1 und 1.4.3. Auf schwachen PCs ausgeschaltet lassen: Dort hält "
                                 "diese Absenkung die Bildrate oben.",
-    [UI_MENU_SHARPNESS] = "FSR-Schärfe",
-    [UI_MENU_SHARPNESS_DESC] = "Nachschärfen nach der FSR-Skalierung; 0 schaltet es aus.",
+    [UI_MENU_SHARPNESS] = "FSR-1-Schärfe",
+    [UI_MENU_SHARPNESS_DESC] = "Nachschärfen, nachdem AMD FSR 1 das Bild auf das Fenster skaliert (Skalierung aufs "
+                               "Fenster oben); 0 schaltet es aus. Die 3D-Szenen-Upscaler haben unten eine eigene "
+                               "Schärfe.",
     [UI_MENU_COLOR] = "Farbe",
     [UI_MENU_COLOR_PRESET] = "Farbprofil",
-    [UI_MENU_COLOR_PRESET_DESC] = "Setzt die vier Werte darunter. Lebendig: mehr Kontrast und Sättigung, Schatten "
-                                  "etwas aufgehellt (für OLED-Bildschirme). Klarheit: etwas mehr Kontrast, Sättigung "
-                                  "und Helligkeit. Wird ein Wert verändert, wird das Profil zu Eigenes. Das HUD "
-                                  "ändert sich mit dem Bild, dieses Menü nicht.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Setzt die Farbregler unten für das aktive Profil (SDR, oder HDR, solange die "
+                                  "HDR-Ausgabe an ist). Spielstandard: der eigene Look des Spiels. Neutral: die "
+                                  "Farbkorrektur des Spiels aus, eine saubere Grundlage für die eigene. Kräftig: mehr "
+                                  "Kontrast und Farbe. Filmisch: eine weichere Filmkurve, die die Lichter erhält. Wer "
+                                  "einen Regler bewegt, macht das Profil benutzerdefiniert. Nur die 3D-Szene ändert "
+                                  "sich; HUD und dieses Menü nicht.",
     [UI_MENU_COLOR_DEFAULT] = "Original",
     [UI_MENU_COLOR_VIVID] = "Lebendig (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Klarheit",
@@ -3532,10 +3878,10 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "unverändert.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR-Ausgabe",
-    [UI_MENU_HDR_DESC] = "Helle Lichter auf einem HDR-Bildschirm. Erfordert eingeschaltetes HDR in Windows („HDR "
-                         "verwenden“) oder einen Wayland-Compositor mit Farbverwaltung; ohne bleibt das Bild SDR. "
-                         "Wirkt nach einem Neustart. Das Farbprofil oben gilt für SDR und wird bei HDR nicht "
-                         "verwendet.",
+    [UI_MENU_HDR_DESC] = "Helle Lichter auf einem HDR-Display. Braucht HDR in Windows (\"HDR verwenden\") oder einen "
+                         "Wayland-Compositor mit Farbmanagement; sonst bleibt das Bild SDR. Gilt nach einem Neustart. "
+                         "HDR hat ein eigenes Farbprofil: Solange dies an ist, ändern die Regler oben das HDR-Profil "
+                         "und lassen das SDR-Profil, wie es ist.",
     [UI_MENU_HDR_PEAK] = "Spitzenhelligkeit",
     [UI_MENU_HDR_PEAK_DESC] = "Die Spitzenhelligkeit deines Bildschirms in Nits; die hellsten Lichter enden dort.",
     [UI_MENU_HDR_GAME] = "Spielhelligkeit",
@@ -3547,8 +3893,11 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "Helle Farben wie Feuer und Funken gehen wie im eigenen SDR-Bild des Spiels ins Weiße "
                              "über, passend zum Licht, das sie werfen; 0 lässt sie voll gesättigt.",
     [UI_MENU_SHADOW_SCALE] = "Schattenauflösung",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Zeichnet die Schattenkarten der Sonne je Seite so viel größer als die 960x960 des "
-                                  "Spiels: schärfere Schattenkanten und Blätterschatten. Wirkt beim nächsten Start.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Zeichnet die Schattenkarten der Sonne auf jeder Seite so viel größer, als das "
+                                  "Spiel verlangt (960 × 960 oder die Größe der Schattenkarte oben): schärfere "
+                                  "Schattenkanten und Blattschatten, für mehr GPU-Zeit und Videospeicher. "
+                                  "Vervielfacht die Größe der Schattenkarte: 1024 bei 2x zeichnet 2048. Gilt ab dem "
+                                  "nächsten Start.",
     [UI_MENU_PCSS] = "Weiche Schatten",
     [UI_MENU_PCSS_DESC] = "Sonnenschatten scharf, wo ein Objekt den Boden berührt, und weicher, je weiter der "
                           "Schatten fällt (PCSS). 0 behält den Filter des Spiels. Wirkt beim nächsten Start.",
@@ -3596,8 +3945,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Leistung",
     [UI_MENU_DLSS_ULTRA] = "Ultra-Leistung",
     [UI_MENU_FXAA] = "Kantenglättung des Spiels (FXAA)",
-    [UI_MENU_FXAA_DESC] = "Die FXAA-Kantenglättung des Spiels. Sie verwischt feine Details etwas; mit DLAA wird sie "
-                          "nicht gebraucht.",
+    [UI_MENU_FXAA_DESC] = "Die eigene FXAA-Kantenglättung des Spiels. Sie macht feine Details etwas unscharf. Mit "
+                          "DLSS im Modus Nativ ist sie unnötig; mit AMD FSR 3.1 oder FSR 4 lässt der Port sie weg, "
+                          "egal was hier steht.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -3627,8 +3977,10 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: Die FSR-Bibliotheken von AMD fehlen",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: nur unter Windows",
     [UI_MENU_FPS_LIMIT] = "Bildratenbegrenzung",
-    [UI_MENU_FPS_LIMIT_DESC] = "Die höchste Bildrate, die das Spiel zeichnet. Über 60 ist experimentell und erfordert "
-                               "„Spieltempo folgt der Uhr“.",
+    [UI_MENU_FPS_LIMIT_DESC] = "Die meisten Bilder pro Sekunde, die das Spiel zeichnet: eine der üblichen Raten oder "
+                               "die des Monitors. Die genaue Bildrate darunter nimmt jeden Wert von 30 bis 240. Über "
+                               "60 ist experimentell und braucht \"Spieltempo folgt der Uhr\" (Tab Mods, standardmäßig "
+                               "an).",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -3707,8 +4059,8 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                    "ausgelassen. Suche eine Version dieses Mods für deine Spielversion.",
     [UI_MENU_MODS_UNUSED] = "nicht verwendet",
     [UI_MENU_MODS_FPS60] = "60-FPS-Patch",
-    [UI_MENU_MODS_FPS60_DESC] = "Der eigene Patch des Ports für 60 Bilder pro Sekunde. Einstellbar über die "
-                                "Bildratenbegrenzung im Tab Spiel.",
+    [UI_MENU_MODS_FPS60_DESC] = "Der eigene Patch des Ports für 60 Bilder pro Sekunde. Einstellbar mit dem "
+                                "Bildratenlimit im Tab Allgemein.",
     [UI_MENU_MODS_RES] = "Auflösungspatch",
     [UI_MENU_MODS_RES_DESC] = "Der eigene Patch des Ports für Auflösungen über 1080p. Einstellbar über die "
                               "Spielauflösung im Tab Bild.",
@@ -3755,7 +4107,8 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Vibrationsstärke",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Wie stark der Controller vibriert.",
     [UI_MENU_RUMBLE_CURVE] = "Vibrationskurve",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Niedrigere Werte verstärken schwache Vibration.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Formt die Vibration: unter 1 verstärkt schwache Vibration, damit leichte Effekte "
+                                  "spürbar sind; 1 folgt dem Spiel unverändert; über 1 hält schwache Vibration zart.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Trigger-Vibration (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Lässt auch die Trigger eines Xbox-Controllers vibrieren.",
     [UI_MENU_PAD_LAYOUT] = "Tastenbelegung",
@@ -3891,7 +4244,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                  "fliegt: W A S D fliegen entlang der Blickrichtung und seitwärts, die auf ZR und ZL "
                                  "gelegten Tasten (standardmäßig X und Z) nach oben und unten, Maus und Pfeiltasten "
                                  "drehen, und die auf L und R gelegten Tasten (Q und R) halbieren oder verdoppeln das "
-                                 "Tempo. Spielversion 1.2.1 / 1.4.3.",
+                                 "Tempo. Spielversion 1.2.1 / 1.4.3. Die auf Steuerkreuz links und rechts gelegten "
+                                 "Tasten (1 und 3) neigen die Ansicht; die auf Steuerkreuz oben und unten (2 und 4) "
+                                 "und das Mausrad zoomen.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay-Anpassungen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay-Anpassungen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mausrad-Steuerung für Drehung und Abstand der Ultrahand, Wechsel von "
@@ -4127,13 +4482,20 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_GPL_DESC] = "Verwendet die Vulkan-Erweiterung für Pipeline-Bibliotheken; ausschalten, wenn dein Treiber "
                          "damit Probleme macht.",
     [UI_MENU_ASTC] = "ASTC-Texturdekodierung",
-    [UI_MENU_ASTC_DESC] = "Wo komprimierte ASTC-Texturen dekodiert werden.",
+    [UI_MENU_ASTC_DESC] = "Wo die komprimierten ASTC-Texturen des Spiels entpackt werden. Automatisch: von der GPU "
+                          "selbst, wenn sie ASTC liest, sonst von einem GPU-Shader. GPU-Shader: immer der Shader. "
+                          "Nativ: wie Automatisch, und das Log meldet, wenn die GPU es nicht kann. CPU: auf dem "
+                          "Prozessor, am langsamsten.",
     [UI_MENU_ASTC_AUTO] = "Automatisch",
     [UI_MENU_ASTC_GPU] = "GPU-Shader",
     [UI_MENU_ASTC_NATIVE] = "Nativ",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "GPU-Speichermodus",
-    [UI_MENU_MEMORY_DESC] = "Wie der Spielspeicher mit der GPU geteilt wird.",
+    [UI_MENU_MEMORY_DESC] = "Wie die GPU an den Speicher des Spiels kommt. Automatisch: Spiegeln mit einer "
+                            "Grafikkarte, Importieren mit integrierter Grafik. Importieren: die GPU liest den "
+                            "Speicher des Spiels direkt. Spiegeln: die GPU arbeitet mit Kopien im Videospeicher, auf "
+                            "einer Grafikkarte viel schneller. Prüfen: Spiegeln, das die Kopien zusätzlich mit dem "
+                            "Spielspeicher vergleicht, zum Testen.",
     [UI_MENU_MEMORY_AUTO] = "Automatisch",
     [UI_MENU_MEMORY_IMPORT] = "Import",
     [UI_MENU_MEMORY_MIRROR] = "Spiegel",
@@ -4157,13 +4519,13 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Neuen GPU-Speicher nullen",
     [UI_MENU_FIX_ZERO_DESC] = "Neue GPU-Speicherpools beginnen mit Nullen gefüllt, wie Switch-Speicher.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Partikel nach DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Mit DLAA werden Staub und andere Partikel über das bereits von DLSS "
-                                        "geglättete Bild gezeichnet, so wie das Spiel sie ohne DLSS zeichnet: Kleine "
-                                        "Partikel im Nebel (Schreine) verschwinden nicht mehr und ziehen keine Spuren "
-                                        "mehr. Nebel und Wolken gehen weiterhin durch DLSS, sodass ferne Kanten vor "
-                                        "dem Himmel sauber bleiben. Aus: DLSS verarbeitet auch die Partikel, wie "
-                                        "bisher. Nur im DLAA-Modus; die hochskalierenden DLSS-Modi verarbeiten sie "
-                                        "immer. Wirkt sofort.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Im Skalierungsmodus Nativ (DLAA) werden Staub und andere Partikel über das "
+                                        "bereits von DLSS geglättete Bild gezeichnet, wie das Spiel sie ohne DLSS "
+                                        "zeichnet: Kleine Partikel im Nebel (Schreine) verschwinden nicht mehr und "
+                                        "ziehen keine Spuren. Nebel und Wolken laufen weiter durch DLSS, sodass ferne "
+                                        "Kanten vor dem Himmel sauber bleiben. Aus: DLSS verarbeitet auch die "
+                                        "Partikel. Nur im Modus Nativ; die anderen Modi verarbeiten sie immer. Gilt "
+                                        "sofort.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Feste DLSS-Belichtung",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS nimmt die Helligkeit des Spielbilds, wie sie ist, statt die Belichtung "
                                          "aus jedem Bild zu schätzen: In dunklen Szenen (Untergrund) werden große "
@@ -4171,18 +4533,27 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                          "die Kamera bewegt. Aus: DLSS schätzt die Belichtung selbst, wie bisher. "
                                          "Wirkt sofort.",
     [UI_MENU_BIND_SKIP] = "Wiederholte Bindungen überspringen",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimierung: überspringt unveränderte Bindungen.",
+    [UI_MENU_BIND_SKIP_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: unveränderte Ressourcenbindungen werden nicht neu "
+                               "gebaut. Nur ausschalten, um zu prüfen, ob es einen Grafikfehler verursacht.",
     [UI_MENU_SHADER_MEMO] = "Shader-Merker",
-    [UI_MENU_SHADER_MEMO_DESC] = "Optimierung: merkt sich Shader-Abfragen.",
+    [UI_MENU_SHADER_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: die Shader eines Aufrufs bleiben gemerkt, bis das "
+                                 "Spiel sie wechselt. Nur ausschalten, um zu prüfen, ob es einen Grafikfehler "
+                                 "verursacht.",
     [UI_MENU_PIPE_MEMO] = "Pipeline-Merker",
-    [UI_MENU_PIPE_MEMO_DESC] = "Optimierung: verwendet die Pipeline des vorigen Draws erneut, wenn sich sein Zustand "
-                               "wiederholt.",
+    [UI_MENU_PIPE_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: die Pipeline des vorigen Aufrufs wird "
+                               "weiterverwendet, solange ihr Zustand gleich bleibt. Nur ausschalten, um zu prüfen, ob "
+                               "es einen Grafikfehler verursacht.",
     [UI_MENU_TEX_MEMO] = "Texturbindungs-Merker",
-    [UI_MENU_TEX_MEMO_DESC] = "Optimierung: merkt sich Texturdeskriptoren zwischen Draws.",
+    [UI_MENU_TEX_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: Texturbindungen bleiben zwischen Aufrufen gemerkt. "
+                              "Nur ausschalten, um zu prüfen, ob es einen Grafikfehler verursacht.",
     [UI_MENU_DESC_TEMPLATE] = "Deskriptor-Vorlagen",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimierung: aktualisiert Deskriptoren gebündelt.",
-    [UI_MENU_PUSH_SKIP] = "Wiederholte Push-Konstanten überspringen",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimierung: überspringt unveränderte Push-Konstanten.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: Ressourcenbindungen gehen in einem "
+                                   "vorbereiteten Aufbau an den Treiber (Vulkan-Deskriptorvorlagen). Nur ausschalten, "
+                                   "um zu prüfen, ob es einen Grafikfehler verursacht.",
+    [UI_MENU_PUSH_SKIP] = "Wiederholte Push-Deskriptoren überspringen",
+    [UI_MENU_PUSH_SKIP_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: ein Aufruf schickt seine Ressourcenbindungen "
+                               "(Push-Deskriptoren) nicht erneut, wenn sie gleich geblieben sind. Nur ausschalten, um "
+                               "zu prüfen, ob es einen Grafikfehler verursacht.",
     [UI_MENU_SPLIT_DRAWS] = "Frühe GPU-Übergabe",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Übergibt GPU-Arbeit zwischen Durchgängen alle N Draws in Teilen, damit die GPU "
                                  "früher beginnt; 0 schaltet es aus.",
@@ -4195,9 +4566,12 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_A2C_DESC] = "Erzwingt dynamisches Alpha-to-Coverage an oder aus. Standard: aus beim AMD-Treiber "
                                 "für RDNA 2 und älter, der Figuren damit schwarz zeichnet, sonst an.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Subgroup-Größe festlegen",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Legt die Subgroup-Größe der Shader fest.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Lässt die Shader 32 Lanes breit laufen, so breit wie die GPU der Switch, wo der "
+                                     "Treiber es erlaubt. Aus: die eigene Breite deiner GPU. Außer zum Testen "
+                                     "anlassen.",
     [UI_MENU_TRACE] = "Leistungsprotokoll",
-    [UI_MENU_TRACE_DESC] = "Schreibt Bildzeiten in eine Datei.",
+    [UI_MENU_TRACE_DESC] = "Schreibt Zeilen mit Bildzeiten (CPU, GPU und Wartezeit) in totk.log im Log-Ordner, für "
+                           "Leistungsberichte.",
     [UI_MENU_FLIGHT] = "Flugschreiber",
     [UI_MENU_FLIGHT_DESC] = "Hält einen kurzen Verlauf und speichert ihn, wenn ein Bild hängt.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Hänger-Schwelle (ms)",
@@ -4400,6 +4774,9 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "braucht eine Installation durch das Setup",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher hält das Spiel aktuell: Er installiert jede neue Version selbst.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher aktualisiert das Spiel",
+    [UI_MENU_UPDATE_NOTES] = "Neuigkeiten",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Die Änderungen aller Versionen seit deiner bisherigen, die neueste zuerst. A oder ein Klick öffnet die Seite der neuesten Version auf GitHub; das Mausrad scrollt diesen Text.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Spiel aktualisiert: Neuigkeiten unter Updates (F1, Allgemein) zeigt die Änderungen",
 };
 
 // French
@@ -4433,14 +4810,19 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "Taille de la fenêtre du jeu hors plein écran.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Personnalisée",
     [UI_MENU_PRESENT] = "Présentation",
-    [UI_MENU_PRESENT_DESC] = "Comment les images terminées arrivent à l'écran.",
+    [UI_MENU_PRESENT_DESC] = "Comment les images terminées arrivent à l'écran. Mailbox : pas de déchirement et peu de "
+                             "latence ; une image plus récente remplace celle qui attend encore. VSync : pas de "
+                             "déchirement, chaque image attend le rafraîchissement de l'écran, avec plus de latence. "
+                             "Adaptatif : comme VSync, mais une image en retard s'affiche aussitôt et peut se "
+                             "déchirer. Immédiat : aucune attente, la latence la plus faible, avec déchirement.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Immédiat",
     [UI_MENU_PRESENT_ADAPTIVE] = "Adaptatif",
     [UI_MENU_PRESENT_IN_USE] = "utilisé : %s",
     [UI_MENU_GPU] = "Carte graphique",
-    [UI_MENU_GPU_DESC] = "Le périphérique Vulkan qui dessine le jeu.",
+    [UI_MENU_GPU_DESC] = "Le périphérique Vulkan qui dessine le jeu. Automatique préfère une carte graphique à la "
+                         "puce intégrée.",
     [UI_MENU_GPU_AUTO] = "Automatique",
     [UI_MENU_PERF_OVERLAY] = "Affichage des performances",
     [UI_MENU_PERF_OVERLAY_DESC] = "Images par seconde en haut à droite. Complet ajoute les temps d'image avec un "
@@ -4495,10 +4877,12 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "Garder la largeur 16:9",
     [UI_MENU_VERT_PLUS_DESC] = "Sur les écrans plus étroits que 16:9 (Steam Deck, 16:10, 4:3), la caméra montre la même largeur du monde qu'en 16:9, et davantage au-dessus et en dessous. Sans effet en 16:9 ou plus large.",
     [UI_MENU_SHADOW_RES] = "Taille de la carte d'ombres",
-    [UI_MENU_SHADOW_RES_DESC] = "Taille de la carte d'ombres du soleil. La taille du jeu change avec la vue, jusqu'à "
-                                "environ 400 près du sol, si bien que les ombres des feuilles paraissent pixelisées "
-                                "et sautent ; une taille fixe les garde stables et plus nettes. Au-delà de 1024, les "
-                                "ombres coûtent plus de temps GPU et de mémoire vidéo.",
+    [UI_MENU_SHADOW_RES_DESC] = "La taille à laquelle le jeu dessine la carte d'ombres du soleil. La taille du jeu "
+                                "change avec la vue, jusqu'à environ 400 près du sol, d'où des ombres de feuillage "
+                                "pixelisées qui sautillent ; une taille fixe les garde stables et plus nettes. "
+                                "Au-dessus de 1024, les ombres coûtent plus de temps GPU et de mémoire vidéo ; 256 "
+                                "est plus grossier que le jeu et sert aux GPU intégrés à faible bande passante "
+                                "mémoire. La résolution des ombres ci-dessous multiplie cette taille.",
     [UI_MENU_SHADOW_RES_GAME] = "Jeu (variable)",
     [UI_MENU_ANISO] = "Filtrage des textures",
     [UI_MENU_ANISO_DESC] = "Filtrage anisotrope des textures : le sol, les routes et les murs vus sous un angle "
@@ -4510,14 +4894,18 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                 "la fréquence d'images baisse, comme le fait le mod d'émulateur Disable LOD Quality "
                                 "Reduction. Versions 1.1.0, 1.2.1 et 1.4.3 du jeu. Laissez-le désactivé sur les PC peu "
                                 "puissants : cette baisse y maintient la fréquence d'images.",
-    [UI_MENU_SHARPNESS] = "Netteté FSR",
-    [UI_MENU_SHARPNESS_DESC] = "Accentuation après la mise à l'échelle FSR ; 0 la désactive.",
+    [UI_MENU_SHARPNESS] = "Netteté FSR 1",
+    [UI_MENU_SHARPNESS_DESC] = "Accentuation après qu'AMD FSR 1 a mis l'image à l'échelle de la fenêtre (mise à "
+                               "l'échelle ci-dessus) ; 0 la désactive. Les upscalers de la scène 3D ont leur propre "
+                               "netteté plus bas.",
     [UI_MENU_COLOR] = "Couleur",
     [UI_MENU_COLOR_PRESET] = "Profil de couleur",
-    [UI_MENU_COLOR_PRESET_DESC] = "Règle les quatre valeurs ci-dessous. Vif : plus de contraste et de saturation, "
-                                  "ombres un peu éclaircies (pour les écrans OLED). Clarté : un peu plus de "
-                                  "contraste, de saturation et de luminosité. Modifier une valeur passe le profil en "
-                                  "Personnalisé. Le HUD change avec l'image ; ce menu, non.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Règle les curseurs d'étalonnage ci-dessous pour le profil en cours (SDR, ou HDR "
+                                  "tant que la sortie HDR est activée). Par défaut du jeu : le rendu du jeu. Neutre : "
+                                  "l'étalonnage du jeu désactivé, une base propre pour le vôtre. Éclatant : plus de "
+                                  "contraste et de couleur. Cinéma : une courbe de film plus douce qui préserve les "
+                                  "hautes lumières. Bouger un curseur rend le profil Personnalisé. Seule la scène 3D "
+                                  "change ; l'interface et ce menu non.",
     [UI_MENU_COLOR_DEFAULT] = "Celui du jeu",
     [UI_MENU_COLOR_VIVID] = "Vif (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Clarté",
@@ -4534,10 +4922,11 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "assombrit ; 1 les laisse inchangés.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Sortie HDR",
-    [UI_MENU_HDR_DESC] = "Hautes lumières éclatantes sur un écran HDR. Demande le HDR activé dans Windows (« Utiliser "
-                         "le HDR ») ou un compositeur Wayland avec gestion des couleurs ; sinon l'image reste en SDR. "
-                         "S'applique après un redémarrage. Le profil de couleur ci-dessus est pour le SDR et n'est "
-                         "pas utilisé en HDR.",
+    [UI_MENU_HDR_DESC] = "Des hautes lumières éclatantes sur un écran HDR. Nécessite le HDR activé dans Windows (« "
+                         "Utiliser le HDR ») ou un compositeur Wayland avec gestion des couleurs ; sinon l'image "
+                         "reste en SDR. S'applique après un redémarrage. Le HDR a son propre profil d'étalonnage : "
+                         "tant que ceci est activé, les curseurs ci-dessus modifient le profil HDR et laissent le "
+                         "profil SDR tel quel.",
     [UI_MENU_HDR_PEAK] = "Luminosité maximale",
     [UI_MENU_HDR_PEAK_DESC] = "Le pic de votre écran en nits ; les hautes lumières les plus vives s'arrêtent là.",
     [UI_MENU_HDR_GAME] = "Luminosité du jeu",
@@ -4550,8 +4939,10 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                              "l'image SDR du jeu, en accord avec la lumière qu'elles projettent ; 0 les garde "
                              "entièrement saturées.",
     [UI_MENU_SHADOW_SCALE] = "Résolution des ombres",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Dessine les cartes d'ombres du soleil ce nombre de fois plus grandes de chaque "
-                                  "côté que les 960x960 du jeu : bords d'ombres et ombres des feuilles plus nets. "
+    [UI_MENU_SHADOW_SCALE_DESC] = "Dessine les cartes d'ombres du soleil autant de fois plus grandes de chaque côté "
+                                  "que ce que demande le jeu (960 × 960, ou la taille de la carte d'ombres ci-dessus) "
+                                  ": bords d'ombre et ombres de feuillage plus nets, au prix de temps GPU et de "
+                                  "mémoire vidéo. Multiplie la taille de la carte d'ombres : 1024 en 2x dessine 2048. "
                                   "Prend effet au prochain démarrage.",
     [UI_MENU_PCSS] = "Ombres douces",
     [UI_MENU_PCSS_DESC] = "Ombres du soleil nettes là où un objet touche le sol et plus douces à mesure que l'ombre "
@@ -4601,8 +4992,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Performance",
     [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Anticrénelage du jeu (FXAA)",
-    [UI_MENU_FXAA_DESC] = "Le lissage des bords FXAA du jeu. Il floute un peu les détails fins ; avec DLAA, il n'est "
-                          "pas nécessaire.",
+    [UI_MENU_FXAA_DESC] = "Le lissage des contours FXAA du jeu. Il floute un peu les fins détails. Avec DLSS en mode "
+                          "Natif, il est inutile ; avec AMD FSR 3.1 ou FSR 4, le portage l'omet quel que soit ce "
+                          "réglage.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -4632,8 +5024,10 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4 : les bibliothèques FSR d'AMD sont absentes",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4 : Windows uniquement",
     [UI_MENU_FPS_LIMIT] = "Limite d'images par seconde",
-    [UI_MENU_FPS_LIMIT_DESC] = "Le nombre maximal d'images par seconde que dessine le jeu. Au-delà de 60, c'est "
-                               "expérimental et demande « Vitesse du jeu selon l'horloge ».",
+    [UI_MENU_FPS_LIMIT_DESC] = "Le nombre maximal d'images par seconde que dessine le jeu : une des fréquences "
+                               "habituelles ou celle du moniteur. La fréquence exacte ci-dessous accepte toute valeur "
+                               "de 30 à 240. Au-dessus de 60, c'est expérimental et il faut « Vitesse du jeu selon "
+                               "l'horloge » (onglet Mods, activé par défaut).",
     [UI_MENU_FPS_30] = "30 IPS",
     [UI_MENU_FPS_40] = "40 IPS",
     [UI_MENU_FPS_45] = "45 IPS",
@@ -4712,8 +5106,8 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                    "Cherchez une version de ce mod faite pour votre version du jeu.",
     [UI_MENU_MODS_UNUSED] = "non utilisé",
     [UI_MENU_MODS_FPS60] = "Correctif 60 IPS",
-    [UI_MENU_MODS_FPS60_DESC] = "Le correctif du portage pour 60 images par seconde. Réglez-le avec la limite "
-                                "d'images par seconde dans l'onglet Jeu.",
+    [UI_MENU_MODS_FPS60_DESC] = "Le patch du portage pour 60 images par seconde. Réglez-le avec la limite d'images "
+                                "par seconde dans l'onglet Général.",
     [UI_MENU_MODS_RES] = "Correctif de résolution",
     [UI_MENU_MODS_RES_DESC] = "Le correctif du portage pour les résolutions au-delà de 1080p. Réglez-le avec la "
                               "résolution du jeu dans l'onglet Écran.",
@@ -4761,7 +5155,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Intensité des vibrations",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "La force des vibrations de la manette.",
     [UI_MENU_RUMBLE_CURVE] = "Courbe des vibrations",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Des valeurs plus basses renforcent les vibrations faibles.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Façonne la vibration : en dessous de 1, les vibrations faibles sont renforcées "
+                                  "pour sentir les effets légers ; 1 suit le jeu tel quel ; au-dessus de 1, les "
+                                  "vibrations faibles restent discrètes.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibration des gâchettes (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Fait aussi vibrer les gâchettes d'une manette Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Disposition des boutons",
@@ -4900,7 +5296,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                  "W A S D font voler le long de la vue et sur les côtés, les touches attribuées à ZR "
                                  "et ZL (X et Z par défaut) vers le haut et le bas, la souris et les flèches "
                                  "tournent, et les touches attribuées à L et R (Q et R) divisent par deux ou doublent "
-                                 "la vitesse. Version 1.2.1 / 1.4.3 du jeu.",
+                                 "la vitesse. Version 1.2.1 / 1.4.3 du jeu. Les touches attribuées à la croix gauche "
+                                 "et droite (1 et 3) inclinent la vue ; celles de la croix haut et bas (2 et 4) et la "
+                                 "molette zooment.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ajustements de jeu",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustements de jeu",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Commandes à la molette de la souris pour la rotation et la distance de "
@@ -5144,13 +5542,20 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_GPL_DESC] = "Utilise l'extension Vulkan de bibliothèque de pipelines ; désactivez-la si votre pilote "
                          "fonctionne mal avec.",
     [UI_MENU_ASTC] = "Décodage des textures ASTC",
-    [UI_MENU_ASTC_DESC] = "Où les textures compressées ASTC sont décodées.",
+    [UI_MENU_ASTC_DESC] = "Où les textures ASTC compressées du jeu sont décodées. Automatique : par le GPU lui-même "
+                          "s'il lit l'ASTC, sinon par un shader GPU. Shader GPU : toujours le shader. Natif : comme "
+                          "Automatique, et le journal signale quand le GPU ne peut pas. CPU : sur le processeur, le "
+                          "plus lent.",
     [UI_MENU_ASTC_AUTO] = "Automatique",
     [UI_MENU_ASTC_GPU] = "Shader GPU",
     [UI_MENU_ASTC_NATIVE] = "Natif",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "Mode mémoire GPU",
-    [UI_MENU_MEMORY_DESC] = "Comment la mémoire du jeu est partagée avec le GPU.",
+    [UI_MENU_MEMORY_DESC] = "Comment le GPU accède à la mémoire du jeu. Automatique : Miroir avec une carte "
+                            "graphique, Import avec une puce graphique intégrée. Import : le GPU lit directement la "
+                            "mémoire du jeu. Miroir : le GPU travaille sur des copies en mémoire vidéo, bien plus "
+                            "rapide sur une carte graphique. Vérifier : Miroir qui compare aussi les copies à la "
+                            "mémoire du jeu, pour les tests.",
     [UI_MENU_MEMORY_AUTO] = "Automatique",
     [UI_MENU_MEMORY_IMPORT] = "Importation",
     [UI_MENU_MEMORY_MIRROR] = "Miroir",
@@ -5177,14 +5582,13 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO_DESC] = "Les nouveaux pools de mémoire GPU commencent remplis de zéros, comme la mémoire de la "
                               "Switch.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Particules après DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Avec DLAA, la poussière et les autres particules sont dessinées par-dessus "
-                                        "l'image déjà lissée par DLSS, comme le jeu les dessine sans DLSS : les "
-                                        "petites particules dans le brouillard (sanctuaires) ne disparaissent plus et "
-                                        "ne laissent plus de traînées. Le brouillard et les nuages passent toujours "
-                                        "par DLSS, donc les bords lointains sur le ciel restent nets. Désactivé : "
-                                        "DLSS traite aussi les particules, comme avant. Mode DLAA uniquement ; les "
-                                        "modes DLSS avec mise à l'échelle les traitent toujours. S'applique "
-                                        "immédiatement.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "En mode Natif (DLAA), la poussière et les autres particules sont dessinées "
+                                        "par-dessus l'image déjà lissée par DLSS, comme le jeu les dessine sans DLSS "
+                                        ": les petites particules dans le brouillard (sanctuaires) ne disparaissent "
+                                        "plus et ne laissent plus de traînées. Le brouillard et les nuages passent "
+                                        "toujours par DLSS, donc les bords lointains sur le ciel restent nets. "
+                                        "Désactivé : DLSS traite aussi les particules. Mode Natif seulement ; les "
+                                        "autres modes les traitent toujours. S'applique aussitôt.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Exposition DLSS fixe",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS prend la luminosité de l'image du jeu telle quelle au lieu d'estimer "
                                          "l'exposition à chaque image : dans les scènes sombres (les Profondeurs), "
@@ -5192,17 +5596,28 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                          "plus pendant une image quand la caméra bouge. Désactivé : DLSS estime "
                                          "lui-même l'exposition, comme avant. S'applique immédiatement.",
     [UI_MENU_BIND_SKIP] = "Ignorer les liaisons répétées",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimisation : ignore les liaisons qui n'ont pas changé.",
+    [UI_MENU_BIND_SKIP_DESC] = "Économise du temps CPU à chaque dessin : les liaisons de ressources inchangées ne "
+                               "sont pas reconstruites. Ne le désactivez que pour vérifier s'il cause un problème "
+                               "graphique.",
     [UI_MENU_SHADER_MEMO] = "Mémo des shaders",
-    [UI_MENU_SHADER_MEMO_DESC] = "Optimisation : mémorise les recherches de shaders.",
+    [UI_MENU_SHADER_MEMO_DESC] = "Économise du temps CPU à chaque dessin : les shaders d'un dessin sont mémorisés "
+                                 "jusqu'à ce que le jeu les change. Ne le désactivez que pour vérifier s'il cause un "
+                                 "problème graphique.",
     [UI_MENU_PIPE_MEMO] = "Mémo des pipelines",
-    [UI_MENU_PIPE_MEMO_DESC] = "Optimisation : réutilise le pipeline du draw précédent quand son état se répète.",
+    [UI_MENU_PIPE_MEMO_DESC] = "Économise du temps CPU à chaque dessin : le pipeline du dessin précédent est "
+                               "réutilisé tant que son état se répète. Ne le désactivez que pour vérifier s'il cause "
+                               "un problème graphique.",
     [UI_MENU_TEX_MEMO] = "Mémo des liaisons de textures",
-    [UI_MENU_TEX_MEMO_DESC] = "Optimisation : mémorise les descripteurs de textures entre les draws.",
+    [UI_MENU_TEX_MEMO_DESC] = "Économise du temps CPU à chaque dessin : les liaisons de textures sont mémorisées d'un "
+                              "dessin à l'autre. Ne le désactivez que pour vérifier s'il cause un problème graphique.",
     [UI_MENU_DESC_TEMPLATE] = "Modèles de descripteurs",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimisation : met à jour les descripteurs en bloc.",
-    [UI_MENU_PUSH_SKIP] = "Ignorer les push constants répétées",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimisation : ignore les push constants qui n'ont pas changé.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Économise du temps CPU à chaque dessin : les liaisons de ressources arrivent au "
+                                   "pilote dans une forme préparée à l'avance (modèles de descripteurs Vulkan). Ne le "
+                                   "désactivez que pour vérifier s'il cause un problème graphique.",
+    [UI_MENU_PUSH_SKIP] = "Ignorer les push descriptors répétés",
+    [UI_MENU_PUSH_SKIP_DESC] = "Économise du temps CPU à chaque dessin : un dessin ne renvoie pas ses liaisons de "
+                               "ressources (push descriptors) quand elles n'ont pas changé. Ne le désactivez que pour "
+                               "vérifier s'il cause un problème graphique.",
     [UI_MENU_SPLIT_DRAWS] = "Envoi anticipé au GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Envoie le travail GPU par parties tous les N draws entre les passes pour que le GPU "
                                  "commence plus tôt ; 0 le désactive.",
@@ -5217,9 +5632,12 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                 "avec le pilote AMD pour RDNA 2 et antérieurs, qui dessine alors les personnages en "
                                 "noir, activé ailleurs.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Fixer la taille des sous-groupes",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fixe la taille des sous-groupes des shaders.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Exécute les shaders sur 32 voies, la largeur du GPU de la Switch, quand le "
+                                     "pilote le permet. Désactivé : la largeur propre à votre GPU. Laissez activé "
+                                     "sauf pour des tests.",
     [UI_MENU_TRACE] = "Journal des performances",
-    [UI_MENU_TRACE_DESC] = "Écrit les temps d'image dans un fichier.",
+    [UI_MENU_TRACE_DESC] = "Ajoute des lignes de temps par image (CPU, GPU et attente) à totk.log dans le dossier des "
+                           "journaux, pour les rapports de performance.",
     [UI_MENU_FLIGHT] = "Enregistreur de vol",
     [UI_MENU_FLIGHT_DESC] = "Garde un court historique et l'enregistre quand une image se fige.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Seuil de blocage (ms)",
@@ -5424,6 +5842,9 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "nécessite une installation faite par l'installateur",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher tient le jeu à jour : il installe lui-même chaque nouvelle version.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher met le jeu à jour",
+    [UI_MENU_UPDATE_NOTES] = "Nouveautés",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Les changements de chaque version depuis celle que vous aviez, la plus récente d'abord. A ou un clic ouvre la page de la dernière version sur GitHub ; la molette fait défiler ce texte.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Jeu mis à jour : Nouveautés, dans Mises à jour (F1, Général), liste les changements",
 };
 
 // Spanish
@@ -5457,14 +5878,19 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "Tamaño de la ventana del juego fuera de la pantalla completa.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Personalizado",
     [UI_MENU_PRESENT] = "Presentación",
-    [UI_MENU_PRESENT_DESC] = "Cómo llegan a la pantalla los fotogramas terminados.",
+    [UI_MENU_PRESENT_DESC] = "Cómo llegan a la pantalla los fotogramas terminados. Mailbox: sin desgarro y con poco "
+                             "retraso; un fotograma más nuevo reemplaza al que aún espera. VSync: sin desgarro, cada "
+                             "fotograma espera el refresco de la pantalla, con más retraso. Adaptativo: como VSync, "
+                             "pero un fotograma tardío se muestra al instante y puede desgarrarse. Inmediato: sin "
+                             "espera, el menor retraso, con desgarro.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Inmediato",
     [UI_MENU_PRESENT_ADAPTIVE] = "Adaptativo",
     [UI_MENU_PRESENT_IN_USE] = "en uso: %s",
     [UI_MENU_GPU] = "Tarjeta gráfica",
-    [UI_MENU_GPU_DESC] = "El dispositivo Vulkan que dibuja el juego.",
+    [UI_MENU_GPU_DESC] = "El dispositivo Vulkan que dibuja el juego. Automático prefiere una tarjeta gráfica a los "
+                         "gráficos integrados.",
     [UI_MENU_GPU_AUTO] = "Automática",
     [UI_MENU_PERF_OVERLAY] = "Indicador de rendimiento",
     [UI_MENU_PERF_OVERLAY_DESC] = "Fotogramas por segundo en la esquina superior derecha. Completo añade tiempos de "
@@ -5518,10 +5944,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "Mantener el ancho de 16:9",
     [UI_MENU_VERT_PLUS_DESC] = "En pantallas más estrechas que 16:9 (Steam Deck, 16:10, 4:3), la cámara muestra el mismo ancho del mundo que en 16:9, y más por arriba y por abajo. Sin efecto en 16:9 o más ancho.",
     [UI_MENU_SHADOW_RES] = "Tamaño del mapa de sombras",
-    [UI_MENU_SHADOW_RES_DESC] = "Tamaño del mapa de sombras del sol. El tamaño del juego cambia con la vista, hasta "
-                                "unos 400 cerca del suelo, por lo que las sombras de las hojas se ven pixeladas y "
-                                "saltan; un tamaño fijo las mantiene quietas y más nítidas. Por encima de 1024 las "
-                                "sombras cuestan más tiempo de GPU y memoria de vídeo.",
+    [UI_MENU_SHADOW_RES_DESC] = "El tamaño con el que el juego dibuja el mapa de sombras del sol. El tamaño propio "
+                                "del juego cambia con la vista, hasta unos 400 cerca del suelo, así que las sombras "
+                                "de las hojas se ven pixeladas y saltan; un tamaño fijo las mantiene quietas y más "
+                                "nítidas. Por encima de 1024 las sombras cuestan más tiempo de GPU y memoria de "
+                                "vídeo; 256 es más basto que el del juego y es para GPU integradas con poco ancho de "
+                                "banda de memoria. La resolución de sombras de abajo multiplica este tamaño.",
     [UI_MENU_SHADOW_RES_GAME] = "Juego (variable)",
     [UI_MENU_ANISO] = "Filtrado de texturas",
     [UI_MENU_ANISO_DESC] = "Filtrado anisótropo de las texturas: el suelo, los caminos y las paredes vistos en ángulo "
@@ -5533,14 +5961,18 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                 "los fotogramas por segundo, como hace el mod de emulador Disable LOD Quality "
                                 "Reduction. Versiones 1.1.0, 1.2.1 y 1.4.3 del juego. Déjalo desactivado en PC poco "
                                 "potentes: ahí esa reducción mantiene los fotogramas por segundo.",
-    [UI_MENU_SHARPNESS] = "Nitidez de FSR",
-    [UI_MENU_SHARPNESS_DESC] = "Enfoque tras el escalado FSR; 0 lo desactiva.",
+    [UI_MENU_SHARPNESS] = "Nitidez de FSR 1",
+    [UI_MENU_SHARPNESS_DESC] = "Enfoque después de que AMD FSR 1 escala la imagen a la ventana (escalado a la "
+                               "ventana, arriba); 0 lo desactiva. Los escaladores de escena 3D tienen su propia "
+                               "nitidez más abajo.",
     [UI_MENU_COLOR] = "Color",
     [UI_MENU_COLOR_PRESET] = "Perfil de color",
-    [UI_MENU_COLOR_PRESET_DESC] = "Fija los cuatro valores de abajo. Vivo: más contraste y saturación, sombras algo "
-                                  "más abiertas (pensado para pantallas OLED). Claridad: algo más de contraste, "
-                                  "saturación y brillo. Cambiar un valor pasa el perfil a Personalizado. El HUD "
-                                  "cambia con la imagen; este menú no.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Ajusta los controles de gradación de abajo para el perfil en uso (SDR, o HDR "
+                                  "mientras la salida HDR está activada). Predeterminado del juego: el aspecto propio "
+                                  "del juego. Neutro: la gradación de color del juego desactivada, una base limpia "
+                                  "para la tuya. Intenso: más contraste y color. Cinematográfico: una curva de "
+                                  "película más suave que conserva las luces. Mover un control hace el perfil "
+                                  "Personalizado. Solo cambia la escena 3D; la interfaz y este menú no.",
     [UI_MENU_COLOR_DEFAULT] = "El del juego",
     [UI_MENU_COLOR_VIVID] = "Vivo (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Claridad",
@@ -5558,8 +5990,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Salida HDR",
     [UI_MENU_HDR_DESC] = "Luces brillantes en una pantalla HDR. Requiere el HDR activado en Windows («Usar HDR») o un "
-                         "compositor Wayland con gestión del color; sin él la imagen sigue en SDR. Se aplica tras "
-                         "reiniciar. El perfil de color de arriba es para SDR y no se usa en HDR.",
+                         "compositor Wayland con gestión de color; sin eso la imagen sigue en SDR. Se aplica tras "
+                         "reiniciar. El HDR tiene su propio perfil de gradación: mientras esto está activado, los "
+                         "controles de arriba cambian el perfil HDR y dejan el SDR como está.",
     [UI_MENU_HDR_PEAK] = "Brillo máximo",
     [UI_MENU_HDR_PEAK_DESC] = "El pico de tu pantalla en nits; las luces más brillantes se detienen ahí.",
     [UI_MENU_HDR_GAME] = "Brillo del juego",
@@ -5572,9 +6005,11 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                              "propia imagen SDR del juego, coincidiendo con la luz que emiten; 0 los mantiene "
                              "totalmente saturados.",
     [UI_MENU_SHADOW_SCALE] = "Resolución de sombras",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Dibuja los mapas de sombras del sol tantas veces más grandes por lado que los "
-                                  "960x960 del juego: bordes de sombra y sombras de hojas más nítidos. Se aplica en "
-                                  "el próximo inicio.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Dibuja los mapas de sombras del sol tantas veces más grandes en cada lado como "
+                                  "pide el juego (960 × 960, o el tamaño del mapa de sombras de arriba): bordes de "
+                                  "sombra y sombras de hojas más nítidos, a cambio de tiempo de GPU y memoria de "
+                                  "vídeo. Multiplica el tamaño del mapa de sombras: 1024 a 2x dibuja 2048. Surte "
+                                  "efecto en el próximo inicio.",
     [UI_MENU_PCSS] = "Sombras suaves",
     [UI_MENU_PCSS_DESC] = "Sombras del sol nítidas donde un objeto toca el suelo y más suaves cuanto más lejos cae la "
                           "sombra (PCSS). 0 mantiene el filtro del juego. Se aplica en el próximo inicio.",
@@ -5621,8 +6056,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Rendimiento",
     [UI_MENU_DLSS_ULTRA] = "Ultrarrendimiento",
     [UI_MENU_FXAA] = "Antialiasing del juego (FXAA)",
-    [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos; con "
-                          "DLAA no hace falta.",
+    [UI_MENU_FXAA_DESC] = "El suavizado de bordes FXAA del propio juego. Difumina un poco los detalles finos. Con "
+                          "DLSS en modo Nativo no hace falta; con AMD FSR 3.1 o FSR 4 el port lo omite diga lo que "
+                          "diga esta opción.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -5652,8 +6088,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: faltan las bibliotecas FSR de AMD",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: solo en Windows",
     [UI_MENU_FPS_LIMIT] = "Límite de fotogramas",
-    [UI_MENU_FPS_LIMIT_DESC] = "El máximo de fotogramas por segundo que dibuja el juego. Por encima de 60 es "
-                               "experimental y requiere «Velocidad del juego según el reloj».",
+    [UI_MENU_FPS_LIMIT_DESC] = "El máximo de fotogramas por segundo que dibuja el juego: una de las tasas habituales "
+                               "o la del monitor. La tasa exacta de abajo admite cualquier valor de 30 a 240. Por "
+                               "encima de 60 es experimental y requiere Velocidad del juego según el reloj (pestaña "
+                               "Mods, activada por defecto).",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -5734,7 +6172,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_UNUSED] = "sin usar",
     [UI_MENU_MODS_FPS60] = "Parche de 60 FPS",
     [UI_MENU_MODS_FPS60_DESC] = "El parche propio del port para 60 fotogramas por segundo. Se ajusta con el límite de "
-                                "fotogramas en la pestaña Juego.",
+                                "fotogramas en la pestaña General.",
     [UI_MENU_MODS_RES] = "Parche de resolución",
     [UI_MENU_MODS_RES_DESC] = "El parche propio del port para resoluciones por encima de 1080p. Se ajusta con la "
                               "resolución del juego en la pestaña Pantalla.",
@@ -5779,7 +6217,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Intensidad de la vibración",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Con qué fuerza vibra el mando.",
     [UI_MENU_RUMBLE_CURVE] = "Curva de vibración",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Los valores bajos refuerzan la vibración débil.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Da forma a la vibración: por debajo de 1 refuerza la vibración débil para notar "
+                                  "los efectos leves; 1 sigue al juego tal cual; por encima de 1 deja la vibración "
+                                  "débil suave.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibración de gatillos (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Hace vibrar también los gatillos de un mando Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Distribución de botones",
@@ -5912,8 +6352,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                  "queda quieta mientras sigues jugando con Link, y vuelve. Mientras vuela: W A S D "
                                  "vuelan en la dirección de la vista y de lado, las teclas asignadas a ZR y ZL (X y Z "
                                  "de forma predeterminada) arriba y abajo, el ratón y las flechas giran, y las teclas "
-                                 "asignadas a L y R (Q y R) dividen a la mitad o duplican la velocidad. Versión 1.2.1 / 1.4.3 "
-                                 "del juego.",
+                                 "asignadas a L y R (Q y R) dividen a la mitad o duplican la velocidad. Versión 1.2.1 "
+                                 "/ 1.4.3 del juego. Las teclas asignadas a la cruceta izquierda y derecha (1 y 3) "
+                                 "inclinan la vista; las de la cruceta arriba y abajo (2 y 4) y la rueda del ratón "
+                                 "hacen zoom.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Jugabilidad",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ajustes de jugabilidad",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Controles con la rueda del ratón para el giro y la distancia de la "
@@ -6155,13 +6597,19 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GPL_DESC] = "Usa la extensión de bibliotecas de pipelines de Vulkan; desactívala si tu controlador falla "
                          "con ella.",
     [UI_MENU_ASTC] = "Descodificación de texturas ASTC",
-    [UI_MENU_ASTC_DESC] = "Dónde se descodifican las texturas comprimidas ASTC.",
+    [UI_MENU_ASTC_DESC] = "Dónde se decodifican las texturas ASTC comprimidas del juego. Automático: la propia GPU si "
+                          "lee ASTC; si no, un shader en la GPU. Shader de GPU: siempre el shader. Nativo: como "
+                          "Automático, y el registro avisa si la GPU no puede. CPU: en el procesador, lo más lento.",
     [UI_MENU_ASTC_AUTO] = "Automático",
     [UI_MENU_ASTC_GPU] = "Shader de GPU",
     [UI_MENU_ASTC_NATIVE] = "Nativo",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "Modo de memoria GPU",
-    [UI_MENU_MEMORY_DESC] = "Cómo se comparte la memoria del juego con la GPU.",
+    [UI_MENU_MEMORY_DESC] = "Cómo accede la GPU a la memoria del juego. Automático: Espejo con tarjeta gráfica, "
+                            "Importar con gráficos integrados. Importar: la GPU lee la memoria del juego "
+                            "directamente. Espejo: la GPU trabaja con copias en la memoria de vídeo, mucho más rápido "
+                            "en una tarjeta gráfica. Verificar: Espejo que además compara las copias con la memoria "
+                            "del juego, para pruebas.",
     [UI_MENU_MEMORY_AUTO] = "Automático",
     [UI_MENU_MEMORY_IMPORT] = "Importar",
     [UI_MENU_MEMORY_MIRROR] = "Espejo",
@@ -6187,13 +6635,13 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Poner a cero la memoria GPU nueva",
     [UI_MENU_FIX_ZERO_DESC] = "Los nuevos bloques de memoria GPU empiezan llenos de ceros, como la memoria de Switch.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Partículas tras DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Con DLAA, el polvo y otras partículas se dibujan sobre la imagen que DLSS ya "
-                                        "ha suavizado, como las dibuja el juego sin DLSS: las partículas pequeñas en "
-                                        "la niebla (santuarios) ya no desaparecen ni dejan estelas. La niebla y las "
-                                        "nubes siguen pasando por DLSS, así que los bordes lejanos contra el cielo "
-                                        "quedan limpios. No: DLSS también procesa las partículas, como antes. Solo en "
-                                        "el modo DLAA; los modos DLSS con escalado siempre los procesan. Se aplica al "
-                                        "momento.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "En el modo de escalado Nativo (DLAA), el polvo y otras partículas se dibujan "
+                                        "sobre la imagen que DLSS ya suavizó, como el juego las dibuja sin DLSS: las "
+                                        "partículas pequeñas en la niebla (santuarios) ya no desaparecen ni dejan "
+                                        "estelas. La niebla y las nubes siguen pasando por DLSS, así que los bordes "
+                                        "lejanos contra el cielo quedan limpios. Desactivado: DLSS también procesa "
+                                        "las partículas. Solo en modo Nativo; los demás modos siempre las procesan. "
+                                        "Se aplica al momento.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Exposición fija de DLSS",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS toma el brillo de la imagen del juego tal cual en lugar de estimar la "
                                          "exposición en cada fotograma: en escenas oscuras (el Subsuelo) las grandes "
@@ -6201,17 +6649,27 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                          "mientras se mueve la cámara. No: DLSS estima la exposición por sí mismo, "
                                          "como antes. Se aplica al momento.",
     [UI_MENU_BIND_SKIP] = "Omitir enlaces repetidos",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimización: omite los enlaces que no cambiaron.",
+    [UI_MENU_BIND_SKIP_DESC] = "Ahorra tiempo de CPU por dibujado: los enlaces de recursos que no cambiaron no se "
+                               "vuelven a construir. Desactívalo solo para comprobar si causa un problema gráfico.",
     [UI_MENU_SHADER_MEMO] = "Memoria de shaders",
-    [UI_MENU_SHADER_MEMO_DESC] = "Optimización: recuerda las búsquedas de shaders.",
+    [UI_MENU_SHADER_MEMO_DESC] = "Ahorra tiempo de CPU por dibujado: los shaders que usa un dibujado se recuerdan "
+                                 "hasta que el juego los cambia. Desactívalo solo para comprobar si causa un problema "
+                                 "gráfico.",
     [UI_MENU_PIPE_MEMO] = "Memoria de pipelines",
-    [UI_MENU_PIPE_MEMO_DESC] = "Optimización: reutiliza el pipeline del draw anterior cuando su estado se repite.",
+    [UI_MENU_PIPE_MEMO_DESC] = "Ahorra tiempo de CPU por dibujado: se reutiliza la pipeline del dibujado anterior "
+                               "mientras su estado se repite. Desactívalo solo para comprobar si causa un problema "
+                               "gráfico.",
     [UI_MENU_TEX_MEMO] = "Memoria de enlaces de texturas",
-    [UI_MENU_TEX_MEMO_DESC] = "Optimización: recuerda los descriptores de texturas entre draws.",
+    [UI_MENU_TEX_MEMO_DESC] = "Ahorra tiempo de CPU por dibujado: los enlaces de texturas se recuerdan entre "
+                              "dibujados. Desactívalo solo para comprobar si causa un problema gráfico.",
     [UI_MENU_DESC_TEMPLATE] = "Plantillas de descriptores",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimización: actualiza los descriptores en bloque.",
-    [UI_MENU_PUSH_SKIP] = "Omitir push constants repetidas",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimización: omite las push constants que no cambiaron.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Ahorra tiempo de CPU por dibujado: los enlaces de recursos llegan al controlador "
+                                   "en un formato preparado de antemano (plantillas de descriptores de Vulkan). "
+                                   "Desactívalo solo para comprobar si causa un problema gráfico.",
+    [UI_MENU_PUSH_SKIP] = "Omitir push descriptors repetidos",
+    [UI_MENU_PUSH_SKIP_DESC] = "Ahorra tiempo de CPU por dibujado: un dibujado no vuelve a enviar sus enlaces de "
+                               "recursos (push descriptors) si no cambiaron. Desactívalo solo para comprobar si causa "
+                               "un problema gráfico.",
     [UI_MENU_SPLIT_DRAWS] = "Envío anticipado a la GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Envía el trabajo de GPU por partes cada N draws entre pasadas para que la GPU "
                                  "empiece antes; 0 lo desactiva.",
@@ -6226,9 +6684,12 @@ static const char *const text_es[UI_TEXT_COUNT] = {
                                 "desactivado con el controlador de AMD para RDNA 2 y anteriores, que con él dibuja a "
                                 "los personajes en negro; activado en los demás.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Fijar tamaño de subgrupo",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fija el tamaño de subgrupo de los shaders.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Ejecuta los shaders con 32 carriles de ancho, el de la GPU de Switch, donde el "
+                                     "controlador lo permite. Desactivado: el ancho propio de tu GPU. Déjalo activado "
+                                     "salvo para pruebas.",
     [UI_MENU_TRACE] = "Registro de rendimiento",
-    [UI_MENU_TRACE_DESC] = "Escribe los tiempos de fotograma en un archivo.",
+    [UI_MENU_TRACE_DESC] = "Añade líneas con los tiempos de cada fotograma (CPU, GPU y espera) a totk.log en la "
+                           "carpeta de registros, para informes de rendimiento.",
     [UI_MENU_FLIGHT] = "Caja negra",
     [UI_MENU_FLIGHT_DESC] = "Guarda un historial corto y lo escribe cuando un fotograma se congela.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Umbral de congelación (ms)",
@@ -6431,6 +6892,9 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "necesita una instalación hecha por el instalador",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher mantiene el juego actualizado: instala cada nueva versión.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher actualiza el juego",
+    [UI_MENU_UPDATE_NOTES] = "Novedades",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Los cambios de cada versión desde la que tenías, la más reciente primero. A o un clic abre la página de la última versión en GitHub; la rueda del ratón desplaza este texto.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Juego actualizado: Novedades, en Actualizaciones (F1, General), muestra los cambios",
 };
 
 // Italian
@@ -6464,14 +6928,19 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "Dimensione della finestra del gioco quando non è a schermo intero.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Personalizzata",
     [UI_MENU_PRESENT] = "Presentazione",
-    [UI_MENU_PRESENT_DESC] = "Come i fotogrammi completati arrivano sullo schermo.",
+    [UI_MENU_PRESENT_DESC] = "Come i fotogrammi pronti arrivano allo schermo. Mailbox: niente tearing e poco ritardo; "
+                             "un fotogramma più recente sostituisce quello ancora in attesa. VSync: niente tearing, "
+                             "ogni fotogramma attende l'aggiornamento dello schermo, con più ritardo. Adattivo: come "
+                             "VSync, ma un fotogramma in ritardo appare subito e può avere tearing. Immediata: "
+                             "nessuna attesa, il ritardo minimo, con tearing.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Immediata",
     [UI_MENU_PRESENT_ADAPTIVE] = "Adattivo",
     [UI_MENU_PRESENT_IN_USE] = "in uso: %s",
     [UI_MENU_GPU] = "Scheda grafica",
-    [UI_MENU_GPU_DESC] = "Il dispositivo Vulkan che disegna il gioco.",
+    [UI_MENU_GPU_DESC] = "Il dispositivo Vulkan che disegna il gioco. Automatica preferisce una scheda video alla "
+                         "grafica integrata.",
     [UI_MENU_GPU_AUTO] = "Automatica",
     [UI_MENU_PERF_OVERLAY] = "Indicatore prestazioni",
     [UI_MENU_PERF_OVERLAY_DESC] = "Fotogrammi al secondo nell'angolo in alto a destra. Completo aggiunge i tempi dei "
@@ -6526,10 +6995,12 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "Mantieni la larghezza 16:9",
     [UI_MENU_VERT_PLUS_DESC] = "Sugli schermi più stretti di 16:9 (Steam Deck, 16:10, 4:3) la telecamera mostra la stessa larghezza del mondo che in 16:9, e di più sopra e sotto. Nessun effetto a 16:9 o più largo.",
     [UI_MENU_SHADOW_RES] = "Dimensione della mappa delle ombre",
-    [UI_MENU_SHADOW_RES_DESC] = "Dimensione della mappa delle ombre del sole. Quella del gioco cambia con la visuale, "
-                                "fino a circa 400 vicino al suolo, quindi le ombre delle foglie sembrano squadrate e "
-                                "saltano; una dimensione fissa le mantiene ferme e più nitide. Sopra 1024 le ombre "
-                                "costano più tempo GPU e memoria video.",
+    [UI_MENU_SHADOW_RES_DESC] = "La dimensione a cui il gioco disegna la mappa delle ombre del sole. Quella del gioco "
+                                "cambia con la visuale, fino a circa 400 vicino al suolo, perciò le ombre delle "
+                                "foglie sembrano a blocchi e saltano; una dimensione fissa le tiene ferme e più "
+                                "nitide. Oltre 1024 le ombre costano più tempo GPU e memoria video; 256 è più "
+                                "grossolana di quella del gioco ed è per GPU integrate con poca banda di memoria. La "
+                                "risoluzione delle ombre qui sotto moltiplica questa dimensione.",
     [UI_MENU_SHADOW_RES_GAME] = "Gioco (variabile)",
     [UI_MENU_ANISO] = "Filtro delle texture",
     [UI_MENU_ANISO_DESC] = "Filtro anisotropico delle texture: terreno, strade e muri visti di sbieco restano nitidi "
@@ -6540,14 +7011,18 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                 "fotogrammi al secondo calano, come fa la mod per emulatore Disable LOD Quality "
                                 "Reduction. Versioni del gioco 1.1.0, 1.2.1 e 1.4.3. Lasciala disattivata sui PC poco "
                                 "potenti: lì questa riduzione mantiene alti i fotogrammi al secondo.",
-    [UI_MENU_SHARPNESS] = "Nitidezza FSR",
-    [UI_MENU_SHARPNESS_DESC] = "Nitidezza dopo il ridimensionamento FSR; 0 la disattiva.",
+    [UI_MENU_SHARPNESS] = "Nitidezza FSR 1",
+    [UI_MENU_SHARPNESS_DESC] = "Nitidezza applicata dopo che AMD FSR 1 scala l'immagine alla finestra (scalatura alla "
+                               "finestra qui sopra); 0 la disattiva. Gli upscaler della scena 3D hanno una nitidezza "
+                               "propria più sotto.",
     [UI_MENU_COLOR] = "Colore",
     [UI_MENU_COLOR_PRESET] = "Profilo colore",
-    [UI_MENU_COLOR_PRESET_DESC] = "Imposta i quattro valori qui sotto. Vivido: più contrasto e saturazione, ombre un "
-                                  "po' più aperte (pensato per schermi OLED). Nitidezza: un po' più di contrasto, "
-                                  "saturazione e luminosità. Cambiare un valore porta il profilo a Personalizzato. "
-                                  "L'HUD cambia con l'immagine; questo menu no.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Imposta i cursori di gradazione qui sotto per il profilo in uso (SDR, oppure HDR "
+                                  "mentre l'uscita HDR è attiva). Predefinito del gioco: l'aspetto del gioco. Neutro: "
+                                  "la gradazione del gioco disattivata, una base pulita per la tua. Vivace: più "
+                                  "contrasto e colore. Cinematografico: una curva da pellicola più morbida che "
+                                  "conserva le luci. Spostare un cursore rende il profilo Personalizzato. Cambia solo "
+                                  "la scena 3D; l'HUD e questo menu no.",
     [UI_MENU_COLOR_DEFAULT] = "Quello del gioco",
     [UI_MENU_COLOR_VIVID] = "Vivido (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Chiarezza",
@@ -6563,9 +7038,10 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA_DESC] = "Sotto 1 schiarisce i toni scuri e medi, sopra 1 li scurisce; 1 li lascia invariati.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Uscita HDR",
-    [UI_MENU_HDR_DESC] = "Luci brillanti su uno schermo HDR. Richiede l'HDR attivo in Windows («Usa HDR») o un "
-                         "compositor Wayland con gestione del colore; senza, l'immagine resta SDR. Si applica dopo il "
-                         "riavvio. Il profilo colore sopra è per l'SDR e non si usa in HDR.",
+    [UI_MENU_HDR_DESC] = "Luci brillanti su uno schermo HDR. Serve l'HDR attivo in Windows (\"Usa HDR\") o un "
+                         "compositor Wayland con gestione del colore; altrimenti l'immagine resta SDR. Si applica "
+                         "dopo un riavvio. L'HDR ha un proprio profilo di gradazione: finché questo è attivo, i "
+                         "cursori qui sopra cambiano il profilo HDR e lasciano com'è quello SDR.",
     [UI_MENU_HDR_PEAK] = "Luminosità di picco",
     [UI_MENU_HDR_PEAK_DESC] = "Il picco del tuo schermo in nit; le luci più brillanti si fermano lì.",
     [UI_MENU_HDR_GAME] = "Luminosità del gioco",
@@ -6577,9 +7053,11 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "I colori brillanti come fuoco e scintille tendono al bianco come nell'immagine SDR del "
                              "gioco, in accordo con la luce che emettono; 0 li mantiene completamente saturi.",
     [UI_MENU_SHADOW_SCALE] = "Risoluzione delle ombre",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Disegna le mappe delle ombre del sole tante volte più grandi per lato rispetto ai "
-                                  "960x960 del gioco: bordi delle ombre e ombre delle foglie più nitidi. Ha effetto "
-                                  "al prossimo avvio.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Disegna le mappe delle ombre del sole tante volte più grandi per lato di quanto "
+                                  "chiede il gioco (960 × 960, o la dimensione della mappa delle ombre qui sopra): "
+                                  "bordi d'ombra e ombre delle foglie più nitidi, al prezzo di tempo GPU e memoria "
+                                  "video. Moltiplica la dimensione della mappa delle ombre: 1024 a 2x disegna 2048. "
+                                  "Ha effetto dal prossimo avvio.",
     [UI_MENU_PCSS] = "Ombre morbide",
     [UI_MENU_PCSS_DESC] = "Ombre del sole nitide dove un oggetto tocca il suolo e più morbide quanto più lontano cade "
                           "l'ombra (PCSS). 0 mantiene il filtro del gioco. Ha effetto al prossimo avvio.",
@@ -6626,8 +7104,8 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Prestazioni",
     [UI_MENU_DLSS_ULTRA] = "Ultra prestazioni",
     [UI_MENU_FXAA] = "Antialiasing del gioco (FXAA)",
-    [UI_MENU_FXAA_DESC] = "Lo smussamento dei bordi FXAA del gioco. Sfoca un po' i dettagli fini; con DLAA attivo non "
-                          "serve.",
+    [UI_MENU_FXAA_DESC] = "L'antialiasing FXAA del gioco. Sfoca un po' i dettagli fini. Con DLSS in modalità Nativa "
+                          "non serve; con AMD FSR 3.1 o FSR 4 il port lo esclude, qualunque sia questa impostazione.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -6657,8 +7135,10 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: mancano le librerie FSR di AMD",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: solo su Windows",
     [UI_MENU_FPS_LIMIT] = "Limite fotogrammi",
-    [UI_MENU_FPS_LIMIT_DESC] = "Il massimo di fotogrammi al secondo che il gioco disegna. Sopra 60 è sperimentale e "
-                               "richiede «Velocità del gioco secondo l'orologio».",
+    [UI_MENU_FPS_LIMIT_DESC] = "Il massimo di fotogrammi al secondo che il gioco disegna: una delle frequenze comuni "
+                               "o quella del monitor. La frequenza esatta qui sotto accetta qualsiasi valore da 30 a "
+                               "240. Oltre 60 è sperimentale e richiede Velocità del gioco secondo l'orologio (scheda "
+                               "Mod, attiva per impostazione predefinita).",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -6737,8 +7217,8 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                    "Cerca una versione di questa mod fatta per la tua versione del gioco.",
     [UI_MENU_MODS_UNUSED] = "non usato",
     [UI_MENU_MODS_FPS60] = "Patch 60 FPS",
-    [UI_MENU_MODS_FPS60_DESC] = "La patch del port per 60 fotogrammi al secondo. Si imposta con il limite fotogrammi "
-                                "nella scheda Gioco.",
+    [UI_MENU_MODS_FPS60_DESC] = "La patch del port per 60 fotogrammi al secondo. Si imposta con il limite di "
+                                "fotogrammi nella scheda Generale.",
     [UI_MENU_MODS_RES] = "Patch risoluzione",
     [UI_MENU_MODS_RES_DESC] = "La patch del port per risoluzioni sopra 1080p. Si imposta con la risoluzione del gioco "
                               "nella scheda Schermo.",
@@ -6785,7 +7265,8 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Intensità della vibrazione",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Quanto forte vibra il controller.",
     [UI_MENU_RUMBLE_CURVE] = "Curva della vibrazione",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Valori più bassi rendono più forte la vibrazione debole.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Modella la vibrazione: sotto 1 rafforza quella debole, così si sentono gli effetti "
+                                  "leggeri; 1 segue il gioco così com'è; sopra 1 mantiene lieve quella debole.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Vibrazione dei grilletti (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Fa vibrare anche i grilletti di un controller Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Disposizione dei pulsanti",
@@ -6922,7 +7403,8 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                  "fanno volare lungo la visuale e di lato, i tasti assegnati a ZR e ZL (X e Z per "
                                  "impostazione predefinita) in su e in giù, il mouse e i tasti freccia la girano, e i "
                                  "tasti assegnati a L e R (Q e R) dimezzano o raddoppiano la velocità. Versione del "
-                                 "gioco 1.2.1 / 1.4.3.",
+                                 "gioco 1.2.1 / 1.4.3. I tasti assegnati alla croce sinistra e destra (1 e 3) "
+                                 "inclinano la visuale; quelli della croce su e giù (2 e 4) e la rotella zoomano.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Ritocchi di gioco",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Ritocchi di gioco",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Comandi con la rotellina del mouse per rotazione e distanza "
@@ -7167,13 +7649,20 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_GPL_DESC] = "Usa l'estensione Vulkan per le librerie di pipeline; disattivala se il driver non funziona "
                          "bene con essa.",
     [UI_MENU_ASTC] = "Decodifica texture ASTC",
-    [UI_MENU_ASTC_DESC] = "Dove vengono decodificate le texture compresse ASTC.",
+    [UI_MENU_ASTC_DESC] = "Dove vengono decodificate le texture ASTC compresse del gioco. Automatica: dalla GPU "
+                          "stessa se legge l'ASTC, altrimenti da uno shader GPU. Shader GPU: sempre lo shader. "
+                          "Nativa: come Automatica, e il log avvisa quando la GPU non può. CPU: sul processore, il "
+                          "più lento.",
     [UI_MENU_ASTC_AUTO] = "Automatica",
     [UI_MENU_ASTC_GPU] = "Shader GPU",
     [UI_MENU_ASTC_NATIVE] = "Nativa",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "Modalità memoria GPU",
-    [UI_MENU_MEMORY_DESC] = "Come la memoria del gioco viene condivisa con la GPU.",
+    [UI_MENU_MEMORY_DESC] = "Come la GPU accede alla memoria del gioco. Automatica: Specchio con una scheda video, "
+                            "Importa con la grafica integrata. Importa: la GPU legge direttamente la memoria del "
+                            "gioco. Specchio: la GPU lavora su copie in memoria video, molto più veloce su una scheda "
+                            "video. Verifica: Specchio che confronta anche le copie con la memoria del gioco, per i "
+                            "test.",
     [UI_MENU_MEMORY_AUTO] = "Automatica",
     [UI_MENU_MEMORY_IMPORT] = "Importa",
     [UI_MENU_MEMORY_MIRROR] = "Specchio",
@@ -7198,12 +7687,13 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Azzera la nuova memoria GPU",
     [UI_MENU_FIX_ZERO_DESC] = "I nuovi pool di memoria GPU partono riempiti di zeri, come la memoria di Switch.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Particelle dopo DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Con DLAA, polvere e altre particelle vengono disegnate sopra l'immagine già "
-                                        "levigata da DLSS, come le disegna il gioco senza DLSS: le piccole particelle "
-                                        "nella nebbia (sacrari) non spariscono più né lasciano scie. Nebbia e nuvole "
-                                        "passano ancora per DLSS, così i bordi lontani contro il cielo restano "
-                                        "puliti. No: DLSS elabora anche le particelle, come prima. Solo in modalità "
-                                        "DLAA; le modalità DLSS con upscaling le elaborano sempre. Si applica subito.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Nella modalità di upscaling Nativa (DLAA), polvere e altre particelle sono "
+                                        "disegnate sopra l'immagine già levigata da DLSS, come il gioco le disegna "
+                                        "senza DLSS: le piccole particelle nella nebbia (sacrari) non spariscono più "
+                                        "e non lasciano scie. Nebbia e nuvole passano ancora per DLSS, così i bordi "
+                                        "lontani contro il cielo restano puliti. Disattivato: DLSS elabora anche le "
+                                        "particelle. Solo modalità Nativa; le altre modalità le elaborano sempre. Si "
+                                        "applica subito.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Esposizione DLSS fissa",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS prende la luminosità dell'immagine del gioco così com'è invece di "
                                          "stimare l'esposizione da ogni fotogramma: nelle scene buie (il Sottosuolo) "
@@ -7211,17 +7701,25 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                          "fotogramma mentre la telecamera si muove. No: DLSS stima l'esposizione da "
                                          "sé, come prima. Si applica subito.",
     [UI_MENU_BIND_SKIP] = "Salta i binding ripetuti",
-    [UI_MENU_BIND_SKIP_DESC] = "Ottimizzazione: salta i binding che non sono cambiati.",
+    [UI_MENU_BIND_SKIP_DESC] = "Risparmia tempo CPU per disegno: i collegamenti delle risorse non cambiati non "
+                               "vengono ricostruiti. Disattivalo solo per verificare se causa un problema grafico.",
     [UI_MENU_SHADER_MEMO] = "Memo degli shader",
-    [UI_MENU_SHADER_MEMO_DESC] = "Ottimizzazione: ricorda le ricerche degli shader.",
+    [UI_MENU_SHADER_MEMO_DESC] = "Risparmia tempo CPU per disegno: gli shader di un disegno sono ricordati finché il "
+                                 "gioco non li cambia. Disattivalo solo per verificare se causa un problema grafico.",
     [UI_MENU_PIPE_MEMO] = "Memo delle pipeline",
-    [UI_MENU_PIPE_MEMO_DESC] = "Ottimizzazione: riusa la pipeline del draw precedente quando il suo stato si ripete.",
+    [UI_MENU_PIPE_MEMO_DESC] = "Risparmia tempo CPU per disegno: la pipeline del disegno precedente è riusata finché "
+                               "il suo stato si ripete. Disattivalo solo per verificare se causa un problema grafico.",
     [UI_MENU_TEX_MEMO] = "Memo dei binding delle texture",
-    [UI_MENU_TEX_MEMO_DESC] = "Ottimizzazione: ricorda i descrittori delle texture tra i draw.",
+    [UI_MENU_TEX_MEMO_DESC] = "Risparmia tempo CPU per disegno: i collegamenti delle texture sono ricordati tra un "
+                              "disegno e l'altro. Disattivalo solo per verificare se causa un problema grafico.",
     [UI_MENU_DESC_TEMPLATE] = "Modelli di descrittori",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Ottimizzazione: aggiorna i descrittori in blocco.",
-    [UI_MENU_PUSH_SKIP] = "Salta le push constant ripetute",
-    [UI_MENU_PUSH_SKIP_DESC] = "Ottimizzazione: salta le push constant che non sono cambiate.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Risparmia tempo CPU per disegno: i collegamenti delle risorse arrivano al driver "
+                                   "in una forma preparata in anticipo (modelli di descrittori Vulkan). Disattivalo "
+                                   "solo per verificare se causa un problema grafico.",
+    [UI_MENU_PUSH_SKIP] = "Salta i push descriptor ripetuti",
+    [UI_MENU_PUSH_SKIP_DESC] = "Risparmia tempo CPU per disegno: un disegno non rinvia i collegamenti delle risorse "
+                               "(push descriptor) se non sono cambiati. Disattivalo solo per verificare se causa un "
+                               "problema grafico.",
     [UI_MENU_SPLIT_DRAWS] = "Invio anticipato alla GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Invia il lavoro GPU a parti ogni N draw tra le passate perché la GPU inizi prima; 0 "
                                  "lo disattiva.",
@@ -7236,9 +7734,12 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                 "driver AMD per RDNA 2 e precedenti, che con esso disegna i personaggi neri, attivo "
                                 "altrove.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Fissa la dimensione dei subgroup",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Fissa la dimensione dei subgroup degli shader.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Esegue gli shader larghi 32 corsie, la larghezza della GPU di Switch, dove il "
+                                     "driver lo consente. Disattivato: la larghezza propria della tua GPU. Lascialo "
+                                     "attivo salvo per i test.",
     [UI_MENU_TRACE] = "Registro prestazioni",
-    [UI_MENU_TRACE_DESC] = "Scrive i tempi dei fotogrammi in un file.",
+    [UI_MENU_TRACE_DESC] = "Aggiunge righe con i tempi dei fotogrammi (CPU, GPU e attesa) a totk.log nella cartella "
+                           "dei log, per i rapporti sulle prestazioni.",
     [UI_MENU_FLIGHT] = "Scatola nera",
     [UI_MENU_FLIGHT_DESC] = "Mantiene una breve cronologia e la salva quando un fotogramma si blocca.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Soglia di blocco (ms)",
@@ -7440,6 +7941,9 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "serve un'installazione fatta dal programma di installazione",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher mantiene il gioco aggiornato: installa ogni nuova versione.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher aggiorna il gioco",
+    [UI_MENU_UPDATE_NOTES] = "Novità",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Le modifiche di ogni versione da quella che avevi, la più recente per prima. A o un clic apre la pagina dell'ultima versione su GitHub; la rotellina del mouse scorre questo testo.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Gioco aggiornato: Novità, in Aggiornamenti (F1, Generale), elenca le modifiche",
 };
 
 // Dutch
@@ -7473,14 +7977,19 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "Grootte van het spelvenster buiten volledig scherm.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Aangepast",
     [UI_MENU_PRESENT] = "Weergave",
-    [UI_MENU_PRESENT_DESC] = "Hoe voltooide beelden het scherm bereiken.",
+    [UI_MENU_PRESENT_DESC] = "Hoe klare beelden op het scherm komen. Mailbox: geen scheuren en weinig vertraging; een "
+                             "nieuwer beeld vervangt een dat nog wacht. VSync: geen scheuren, elk beeld wacht op de "
+                             "verversing van het scherm, met meer vertraging. Adaptief: zoals VSync, maar een laat "
+                             "beeld verschijnt meteen en kan scheuren. Direct: geen wachten, de minste vertraging, "
+                             "met scheuren.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox",
     [UI_MENU_PRESENT_VSYNC] = "VSync",
     [UI_MENU_PRESENT_IMMEDIATE] = "Direct",
     [UI_MENU_PRESENT_ADAPTIVE] = "Adaptief",
     [UI_MENU_PRESENT_IN_USE] = "in gebruik: %s",
     [UI_MENU_GPU] = "Videokaart",
-    [UI_MENU_GPU_DESC] = "Het Vulkan-apparaat dat het spel tekent.",
+    [UI_MENU_GPU_DESC] = "Het Vulkan-apparaat dat het spel tekent. Automatisch kiest een videokaart boven "
+                         "geïntegreerde graphics.",
     [UI_MENU_GPU_AUTO] = "Automatisch",
     [UI_MENU_PERF_OVERLAY] = "Prestatieweergave",
     [UI_MENU_PERF_OVERLAY_DESC] = "Beelden per seconde rechtsboven. Volledig voegt beeldtijden met een grafiek toe, "
@@ -7535,10 +8044,12 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "16:9-breedte behouden",
     [UI_MENU_VERT_PLUS_DESC] = "Op schermen die smaller zijn dan 16:9 (Steam Deck, 16:10, 4:3) toont de camera dezelfde breedte van de wereld als bij 16:9, en meer erboven en eronder. Geen effect bij 16:9 of breder.",
     [UI_MENU_SHADOW_RES] = "Grootte van de schaduwkaart",
-    [UI_MENU_SHADOW_RES_DESC] = "Grootte van de schaduwkaart van de zon. De grootte van het spel verandert met het "
-                                "zicht, tot ongeveer 400 dicht bij de grond, waardoor bladschaduwen blokkerig ogen en "
-                                "verspringen; een vaste grootte houdt ze stil en scherper. Boven 1024 kosten de "
-                                "schaduwen meer GPU-tijd en videogeheugen.",
+    [UI_MENU_SHADOW_RES_DESC] = "De grootte waarin het spel de schaduwkaart van de zon tekent. De eigen grootte van "
+                                "het spel verandert met het beeld, vlak bij de grond tot ongeveer 400, dus "
+                                "bladschaduwen ogen blokkerig en verspringen; een vaste grootte houdt ze stil en "
+                                "scherper. Boven 1024 kosten de schaduwen meer GPU-tijd en videogeheugen; 256 is "
+                                "grover dan die van het spel en is voor geïntegreerde GPU's met weinig "
+                                "geheugenbandbreedte. De schaduwresolutie hieronder vermenigvuldigt deze grootte.",
     [UI_MENU_SHADOW_RES_GAME] = "Spel (wisselend)",
     [UI_MENU_ANISO] = "Textuurfiltering",
     [UI_MENU_ANISO_DESC] = "Anisotrope filtering van oppervlaktetexturen: grond, wegen en muren onder een schuine "
@@ -7550,14 +8061,18 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                 "beeldsnelheid daalt, zoals de emulatormod Disable LOD Quality Reduction doet. "
                                 "Spelversies 1.1.0, 1.2.1 en 1.4.3. Laat het uit op zwakke pc's: daar houdt deze verlaging "
                                 "de beeldsnelheid op peil.",
-    [UI_MENU_SHARPNESS] = "FSR-scherpte",
-    [UI_MENU_SHARPNESS_DESC] = "Verscherpen na FSR-schaling; 0 zet het uit.",
+    [UI_MENU_SHARPNESS] = "FSR 1-scherpte",
+    [UI_MENU_SHARPNESS_DESC] = "Verscherpen nadat AMD FSR 1 het beeld naar het venster schaalt (schalen naar het "
+                               "venster hierboven); 0 zet het uit. De upscalers van de 3D-scène hebben hieronder een "
+                               "eigen scherpte.",
     [UI_MENU_COLOR] = "Kleur",
     [UI_MENU_COLOR_PRESET] = "Kleurprofiel",
-    [UI_MENU_COLOR_PRESET_DESC] = "Stelt de vier waarden hieronder in. Levendig: meer contrast en verzadiging, "
-                                  "schaduwen iets lichter (voor OLED-schermen). Helderheid: iets meer contrast, "
-                                  "verzadiging en helderheid. Een waarde wijzigen maakt het profiel Aangepast. De HUD "
-                                  "verandert mee met het beeld; dit menu niet.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Zet de kleurregelaars hieronder voor het profiel in gebruik (SDR, of HDR zolang "
+                                  "HDR-uitvoer aan staat). Standaard van het spel: het eigen uiterlijk van het spel. "
+                                  "Neutraal: de kleurcorrectie van het spel uit, een schone basis voor je eigen. "
+                                  "Krachtig: meer contrast en kleur. Filmisch: een zachtere filmcurve die de hoge "
+                                  "lichten behoudt. Een regelaar verschuiven maakt het profiel Aangepast. Alleen de "
+                                  "3D-scène verandert; de HUD en dit menu niet.",
     [UI_MENU_COLOR_DEFAULT] = "Van het spel",
     [UI_MENU_COLOR_VIVID] = "Levendig (OLED)",
     [UI_MENU_COLOR_CLARITY] = "Helder",
@@ -7574,9 +8089,10 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                  "ongewijzigd.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR-uitvoer",
-    [UI_MENU_HDR_DESC] = "Felle hooglichten op een HDR-scherm. Vereist HDR aan in Windows (\"HDR gebruiken\") of een "
-                         "Wayland-compositor met kleurbeheer; anders blijft het beeld SDR. Werkt na een herstart. Het "
-                         "kleurprofiel hierboven is voor SDR en wordt in HDR niet gebruikt.",
+    [UI_MENU_HDR_DESC] = "Heldere hoge lichten op een HDR-scherm. Vereist HDR aan in Windows (\"HDR gebruiken\") of een "
+                         "Wayland-compositor met kleurbeheer; anders blijft het beeld SDR. Geldt na een herstart. HDR "
+                         "heeft een eigen kleurprofiel: zolang dit aan staat, wijzigen de regelaars hierboven het "
+                         "HDR-profiel en blijft het SDR-profiel zoals het is.",
     [UI_MENU_HDR_PEAK] = "Piekhelderheid",
     [UI_MENU_HDR_PEAK_DESC] = "De piek van je scherm in nits; de felste hooglichten stoppen daar.",
     [UI_MENU_HDR_GAME] = "Spelhelderheid",
@@ -7588,9 +8104,11 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "Felle kleuren zoals vuur en vonken neigen naar wit, zoals in het eigen SDR-beeld van "
                              "het spel, passend bij het licht dat ze verspreiden; 0 houdt ze volledig verzadigd.",
     [UI_MENU_SHADOW_SCALE] = "Schaduwresolutie",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Tekent de schaduwkaarten van de zon per zijde zoveel keer groter dan de 960x960 "
-                                  "van het spel: scherpere schaduwranden en bladschaduwen. Werkt bij de volgende "
-                                  "start.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Tekent de schaduwkaarten van de zon zoveel keer groter per zijde dan het spel "
+                                  "vraagt (960 × 960, of de grootte van de schaduwkaart hierboven): scherpere "
+                                  "schaduwranden en bladschaduwen, voor meer GPU-tijd en videogeheugen. "
+                                  "Vermenigvuldigt de grootte van de schaduwkaart: 1024 bij 2x tekent 2048. Werkt "
+                                  "vanaf de volgende start.",
     [UI_MENU_PCSS] = "Zachte schaduwen",
     [UI_MENU_PCSS_DESC] = "Zonneschaduwen scherp waar een voorwerp de grond raakt en zachter naarmate de schaduw "
                           "verder valt (PCSS). 0 houdt het filter van het spel. Werkt bij de volgende start.",
@@ -7637,8 +8155,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "Prestaties",
     [UI_MENU_DLSS_ULTRA] = "Ultraprestaties",
     [UI_MENU_FXAA] = "Anti-aliasing van het spel (FXAA)",
-    [UI_MENU_FXAA_DESC] = "De eigen FXAA-randverzachting van het spel. Ze maakt fijne details iets vager; met DLAA is "
-                          "ze niet nodig.",
+    [UI_MENU_FXAA_DESC] = "De eigen FXAA-randverzachting van het spel. Die maakt fijne details iets waziger. Met DLSS "
+                          "in de modus Native is ze niet nodig; met AMD FSR 3.1 of FSR 4 laat de port haar weg, wat "
+                          "hier ook staat.",
     [UI_MENU_CEL_SHADING] = "Cel-shading",
     [UI_MENU_CEL_SHADING_DESC] = "De gestileerde cel-/toon-shading van het spel op personages, uitrusting en vijanden. "
                                  "Uit schakelt live over op vloeiende belichting zonder gloed of schaduwen te breken.",
@@ -7667,8 +8186,10 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: de FSR-bibliotheken van AMD ontbreken",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: alleen op Windows",
     [UI_MENU_FPS_LIMIT] = "Beeldsnelheidslimiet",
-    [UI_MENU_FPS_LIMIT_DESC] = "Het hoogste aantal beelden per seconde dat het spel tekent. Boven 60 is experimenteel "
-                               "en vereist \"Spelsnelheid volgt de klok\".",
+    [UI_MENU_FPS_LIMIT_DESC] = "Het hoogste aantal beelden per seconde dat het spel tekent: een van de gangbare "
+                               "waarden of die van de monitor. De exacte beeldsnelheid hieronder neemt elke waarde "
+                               "van 30 tot 240. Boven 60 is experimenteel en vereist Spelsnelheid volgt de klok "
+                               "(tabblad Mods, standaard aan).",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -7743,8 +8264,8 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                    "weggelaten. Zoek een versie van deze mod voor jouw spelversie.",
     [UI_MENU_MODS_UNUSED] = "niet gebruikt",
     [UI_MENU_MODS_FPS60] = "60 FPS-patch",
-    [UI_MENU_MODS_FPS60_DESC] = "De eigen patch van de port voor 60 beelden per seconde. Stel hem in met de "
-                                "beeldsnelheidslimiet op het tabblad Spel.",
+    [UI_MENU_MODS_FPS60_DESC] = "De eigen patch van de port voor 60 beelden per seconde. Stel die in met de "
+                                "beeldsnelheidslimiet op het tabblad Algemeen.",
     [UI_MENU_MODS_RES] = "Resolutiepatch",
     [UI_MENU_MODS_RES_DESC] = "De eigen patch van de port voor resoluties boven 1080p. Stel hem in met de "
                               "spelresolutie op het tabblad Scherm.",
@@ -7790,7 +8311,8 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Trilsterkte",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Hoe sterk de controller trilt.",
     [UI_MENU_RUMBLE_CURVE] = "Trilcurve",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Lagere waarden maken zwak trillen sterker.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Vormt de trilling: onder 1 maakt zwakke trilling sterker, zodat lichte effecten "
+                                  "voelbaar zijn; 1 volgt het spel zoals het is; boven 1 houdt zwakke trilling zacht.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Triggertrilling (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Laat ook de triggers van een Xbox-controller trillen.",
     [UI_MENU_PAD_LAYOUT] = "Knopindeling",
@@ -7922,7 +8444,8 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                  "S D vliegen langs de kijkrichting en zijwaarts, de toetsen gekoppeld aan ZR en ZL "
                                  "(standaard X en Z) omhoog en omlaag, de muis en de pijltoetsen draaien, en de "
                                  "toetsen gekoppeld aan L en R (Q en R) halveren of verdubbelen de snelheid. "
-                                 "Spelversie 1.2.1 / 1.4.3.",
+                                 "Spelversie 1.2.1 / 1.4.3. De toetsen gekoppeld aan D-pad links en rechts (1 en 3) "
+                                 "kantelen het beeld; die van D-pad omhoog en omlaag (2 en 4) en het muiswiel zoomen.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Spelaanpassingen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Spelaanpassingen",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Muiswielbesturing voor draaien en afstand bij Ultrahand, wisselen van "
@@ -8157,13 +8680,20 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_GPL_DESC] = "Gebruikt de Vulkan-extensie voor pipelinebibliotheken; zet hem uit als je stuurprogramma er "
                          "problemen mee heeft.",
     [UI_MENU_ASTC] = "ASTC-textuurdecodering",
-    [UI_MENU_ASTC_DESC] = "Waar gecomprimeerde ASTC-texturen worden gedecodeerd.",
+    [UI_MENU_ASTC_DESC] = "Waar de gecomprimeerde ASTC-texturen van het spel worden gedecodeerd. Automatisch: door de "
+                          "GPU zelf als die ASTC leest, anders door een GPU-shader. GPU-shader: altijd de shader. "
+                          "Native: zoals Automatisch, en het log meldt wanneer de GPU het niet kan. CPU: op de "
+                          "processor, het traagst.",
     [UI_MENU_ASTC_AUTO] = "Automatisch",
     [UI_MENU_ASTC_GPU] = "GPU-shader",
     [UI_MENU_ASTC_NATIVE] = "Native",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "GPU-geheugenmodus",
-    [UI_MENU_MEMORY_DESC] = "Hoe het spelgeheugen met de GPU wordt gedeeld.",
+    [UI_MENU_MEMORY_DESC] = "Hoe de GPU bij het geheugen van het spel komt. Automatisch: Spiegelen met een "
+                            "videokaart, Importeren met geïntegreerde graphics. Importeren: de GPU leest het geheugen "
+                            "van het spel direct. Spiegelen: de GPU werkt met kopieën in videogeheugen, veel sneller "
+                            "op een videokaart. Controleren: Spiegelen dat de kopieën ook met het spelgeheugen "
+                            "vergelijkt, om te testen.",
     [UI_MENU_MEMORY_AUTO] = "Automatisch",
     [UI_MENU_MEMORY_IMPORT] = "Importeren",
     [UI_MENU_MEMORY_MIRROR] = "Spiegelen",
@@ -8188,13 +8718,12 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Nieuw GPU-geheugen op nul zetten",
     [UI_MENU_FIX_ZERO_DESC] = "Nieuwe GPU-geheugenpools beginnen gevuld met nullen, zoals Switch-geheugen.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Deeltjes na DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Met DLAA worden stof en andere deeltjes over het beeld getekend dat DLSS al "
-                                        "heeft gladgestreken, zoals het spel ze zonder DLSS tekent: kleine deeltjes "
-                                        "in mist (heiligdommen) verdwijnen niet meer en laten geen sporen meer "
-                                        "achter. Mist en wolken gaan nog steeds door DLSS, zodat verre randen tegen "
-                                        "de lucht schoon blijven. Uit: DLSS verwerkt ook de deeltjes, zoals voorheen. "
-                                        "Alleen in DLAA-modus; de upscalingmodi van DLSS verwerken ze altijd. Werkt "
-                                        "meteen.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "In de upscalingmodus Native (DLAA) worden stof en andere deeltjes over het "
+                                        "beeld getekend dat DLSS al heeft gladgestreken, zoals het spel ze zonder "
+                                        "DLSS tekent: kleine deeltjes in mist (schrijnen) verdwijnen niet meer en "
+                                        "laten geen sporen. Mist en wolken gaan nog door DLSS, zodat verre randen "
+                                        "tegen de lucht schoon blijven. Uit: DLSS verwerkt ook de deeltjes. Alleen de "
+                                        "modus Native; de andere modi verwerken ze altijd. Geldt meteen.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Vaste DLSS-belichting",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS neemt de helderheid van het spelbeeld zoals ze is, in plaats van de "
                                          "belichting per beeld te schatten: in donkere scènes (de Diepten) worden "
@@ -8202,18 +8731,28 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                          "de camera beweegt. Uit: DLSS schat de belichting zelf, zoals voorheen. "
                                          "Werkt meteen.",
     [UI_MENU_BIND_SKIP] = "Herhaalde bindingen overslaan",
-    [UI_MENU_BIND_SKIP_DESC] = "Optimalisatie: slaat ongewijzigde bindingen over.",
+    [UI_MENU_BIND_SKIP_DESC] = "Bespaart CPU-tijd per tekenopdracht: ongewijzigde resourcekoppelingen worden niet "
+                               "opnieuw opgebouwd. Zet het alleen uit om te testen of het een grafisch probleem "
+                               "veroorzaakt.",
     [UI_MENU_SHADER_MEMO] = "Shadergeheugen",
-    [UI_MENU_SHADER_MEMO_DESC] = "Optimalisatie: onthoudt shaderopzoekingen.",
+    [UI_MENU_SHADER_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: de shaders van een opdracht worden onthouden "
+                                 "tot het spel ze wisselt. Zet het alleen uit om te testen of het een grafisch "
+                                 "probleem veroorzaakt.",
     [UI_MENU_PIPE_MEMO] = "Pipelinegeheugen",
-    [UI_MENU_PIPE_MEMO_DESC] = "Optimalisatie: hergebruikt de pipeline van de vorige draw als de toestand zich "
-                               "herhaalt.",
+    [UI_MENU_PIPE_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: de pipeline van de vorige opdracht wordt "
+                               "hergebruikt zolang de toestand gelijk blijft. Zet het alleen uit om te testen of het "
+                               "een grafisch probleem veroorzaakt.",
     [UI_MENU_TEX_MEMO] = "Geheugen textuurbindingen",
-    [UI_MENU_TEX_MEMO_DESC] = "Optimalisatie: onthoudt textuurdescriptors tussen draws.",
+    [UI_MENU_TEX_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: textuurkoppelingen worden tussen opdrachten "
+                              "onthouden. Zet het alleen uit om te testen of het een grafisch probleem veroorzaakt.",
     [UI_MENU_DESC_TEMPLATE] = "Descriptorsjablonen",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Optimalisatie: werkt descriptors in bulk bij.",
-    [UI_MENU_PUSH_SKIP] = "Herhaalde push constants overslaan",
-    [UI_MENU_PUSH_SKIP_DESC] = "Optimalisatie: slaat ongewijzigde push constants over.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Bespaart CPU-tijd per tekenopdracht: resourcekoppelingen gaan in een vooraf "
+                                   "klaargezette vorm naar het stuurprogramma (Vulkan-descriptorsjablonen). Zet het "
+                                   "alleen uit om te testen of het een grafisch probleem veroorzaakt.",
+    [UI_MENU_PUSH_SKIP] = "Herhaalde push descriptors overslaan",
+    [UI_MENU_PUSH_SKIP_DESC] = "Bespaart CPU-tijd per tekenopdracht: een opdracht stuurt haar resourcekoppelingen "
+                               "(push descriptors) niet opnieuw als ze niet veranderd zijn. Zet het alleen uit om te "
+                               "testen of het een grafisch probleem veroorzaakt.",
     [UI_MENU_SPLIT_DRAWS] = "Vroege GPU-indiening",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Dient GPU-werk tussen passen in delen in, elke N draws, zodat de GPU eerder begint; "
                                  "0 zet het uit.",
@@ -8227,9 +8766,12 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
                                 "AMD-stuurprogramma voor RDNA 2 en ouder, dat personages er zwart mee tekent, elders "
                                 "aan.",
     [UI_MENU_VK_SUBGROUP_PIN] = "Subgroepgrootte vastzetten",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Zet de subgroepgrootte van de shaders vast.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Laat de shaders 32 lanes breed draaien, de breedte van de GPU van de Switch, "
+                                     "waar het stuurprogramma dat toelaat. Uit: de eigen breedte van je GPU. Laat "
+                                     "aan, behalve om te testen.",
     [UI_MENU_TRACE] = "Prestatielogboek",
-    [UI_MENU_TRACE_DESC] = "Schrijft beeldtijden naar een bestand.",
+    [UI_MENU_TRACE_DESC] = "Voegt regels met beeldtijden (CPU, GPU en wachttijd) toe aan totk.log in de logmap, voor "
+                           "prestatierapporten.",
     [UI_MENU_FLIGHT] = "Zwarte doos",
     [UI_MENU_FLIGHT_DESC] = "Houdt een korte geschiedenis bij en slaat die op als een beeld vastloopt.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Drempel voor vastlopers (ms)",
@@ -8433,6 +8975,9 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "vereist een installatie door de setup",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher houdt het spel bijgewerkt: het installeert elke nieuwe versie zelf.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher werkt het spel bij",
+    [UI_MENU_UPDATE_NOTES] = "Wat is er nieuw",
+    [UI_MENU_UPDATE_NOTES_DESC] = "De wijzigingen van elke versie sinds de versie die je had, de nieuwste eerst. A of een klik opent de pagina van de nieuwste versie op GitHub; het muiswiel scrolt deze tekst.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Spel bijgewerkt: Wat is er nieuw onder Updates (F1, Algemeen) toont de wijzigingen",
 };
 
 // Japanese
@@ -8466,14 +9011,16 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "フルスクリーンでないときのゲームウィンドウの大きさです。",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "カスタム",
     [UI_MENU_PRESENT] = "表示方式",
-    [UI_MENU_PRESENT_DESC] = "完成したフレームを画面に出す方法です。",
+    [UI_MENU_PRESENT_DESC] = "完成したフレームを画面に送る方法です。メールボックス: ティアリングがなく遅延も小さく、待機中のフレームは新しいフレームに置き換わります。垂直同期: "
+                             "ティアリングはなく、各フレームが画面の更新を待つため遅延が大きくなります。アダプティブ: "
+                             "垂直同期と同じですが、遅れたフレームはすぐに表示され、ティアリングすることがあります。即時: 待たないので遅延は最小ですが、ティアリングします。",
     [UI_MENU_PRESENT_MAILBOX] = "メールボックス",
     [UI_MENU_PRESENT_VSYNC] = "垂直同期",
     [UI_MENU_PRESENT_IMMEDIATE] = "即時",
     [UI_MENU_PRESENT_ADAPTIVE] = "アダプティブ",
     [UI_MENU_PRESENT_IN_USE] = "使用中: %s",
     [UI_MENU_GPU] = "グラフィックカード",
-    [UI_MENU_GPU_DESC] = "ゲームを描画する Vulkan デバイスです。",
+    [UI_MENU_GPU_DESC] = "ゲームを描画する Vulkan デバイスです。自動では内蔵グラフィックよりグラフィックボードを選びます。",
     [UI_MENU_GPU_AUTO] = "自動",
     [UI_MENU_PERF_OVERLAY] = "パフォーマンス表示",
     [UI_MENU_PERF_OVERLAY_DESC] = "右上にフレームレートを表示します。「詳細」では、グラフ付きのフレーム時間、CPU・GPU・メモリの負荷、温度、描画スレッドの待ち時間も表示します。F10 "
@@ -8515,8 +9062,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "16:9 の横幅を保つ",
     [UI_MENU_VERT_PLUS_DESC] = "16:9 より横幅の狭い画面（Steam Deck、16:10、4:3）で、カメラが 16:9 と同じ横幅の世界を映し、上下はより広く映します。16:9 以上の横長の画面では変わりません。",
     [UI_MENU_SHADOW_RES] = "シャドウマップのサイズ",
-    [UI_MENU_SHADOW_RES_DESC] = "太陽のシャドウマップの大きさです。ゲーム本来のサイズは視点によって変わり、地面近くでは約 400 まで下がるため、葉の影がブロック状になって跳ねます。固定サイ"
-                                "ズにすると影が安定し、くっきりします。1024 を超えると GPU 時間とビデオメモリが増えます。",
+    [UI_MENU_SHADOW_RES_DESC] = "ゲームが太陽のシャドウマップを描くサイズです。ゲーム本来のサイズは視点によって変わり、地面の近くでは約 400 "
+                                "まで下がるため、葉の影がブロック状になって揺れます。固定サイズにすると影が安定し、くっきりします。1024 を超えると GPU 時間とビデオメモリを多く使います。256 "
+                                "はゲーム本来より粗く、メモリ帯域の少ない内蔵 GPU 向けです。下の「影の解像度」はこのサイズに掛け合わされます。",
     [UI_MENU_SHADOW_RES_GAME] = "ゲーム (可変)",
     [UI_MENU_ANISO] = "テクスチャフィルタリング",
     [UI_MENU_ANISO_DESC] = "表面テクスチャの異方性フィルタリングです。浅い角度で見た地面、道、壁がぼやけずに遠くまでくっきりします。「ゲーム」は Switch と同じく、ゲームが求めるレベルです。",
@@ -8525,12 +9073,14 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_LOD_STEADY_DESC] = "フレームレートが下がったときにモデルとテクスチャの詳細度を下げるゲームの仕組みを飛ばします。エミュレーター用 Mod の Disable LOD Quality "
                                 "Reduction と同じ動作です。ゲームのバージョン 1.1.0、1.2.1、1.4.3。性能の低い PC ではオフのままにしてください: "
                                 "そこではこの低下がフレームレートを保っています。",
-    [UI_MENU_SHARPNESS] = "FSR シャープネス",
-    [UI_MENU_SHARPNESS_DESC] = "FSR で拡大した後のシャープ化です。0 でオフになります。",
+    [UI_MENU_SHARPNESS] = "FSR 1 シャープネス",
+    [UI_MENU_SHARPNESS_DESC] = "AMD FSR 1 が映像をウィンドウに合わせて拡大した後のシャープ化です (上の「ウィンドウへの拡大縮小」)。0 でオフ。3D "
+                               "シーンのアップスケーラーには下に専用のシャープネスがあります。",
     [UI_MENU_COLOR] = "色",
     [UI_MENU_COLOR_PRESET] = "カラープロファイル",
-    [UI_MENU_COLOR_PRESET_DESC] = "下の 4 つの値をまとめて設定します。ビビッド: コントラストと彩度を上げ、暗部を少し明るくします (OLED 画面向け)。クリア: "
-                                  "コントラスト、彩度、明るさを少し上げます。値を動かすとプロファイルは「カスタム」になります。HUD は映像と一緒に変わりますが、このメニューは変わりません。",
+    [UI_MENU_COLOR_PRESET_DESC] = "使用中のプロファイル (SDR、または HDR 出力がオンの間は HDR) について、下のカラーグレーディングのスライダーを設定します。ゲーム既定: "
+                                  "ゲーム本来の見た目。ニュートラル: ゲームのカラーグレードをオフにし、自分で調整するための素の状態。パンチ: コントラストと色を強めます。フィルム調: "
+                                  "ハイライトを残す柔らかなフィルムカーブ。スライダーを動かすとプロファイルはカスタムになります。変わるのは 3D シーンだけで、HUD とこのメニューは変わりません。",
     [UI_MENU_COLOR_DEFAULT] = "ゲーム標準",
     [UI_MENU_COLOR_VIVID] = "ビビッド (OLED)",
     [UI_MENU_COLOR_CLARITY] = "クリア",
@@ -8545,8 +9095,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA_DESC] = "1 未満で暗部と中間調を明るく、1 を超えると暗くします。1 で変更なし。",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR 出力",
-    [UI_MENU_HDR_DESC] = "HDR ディスプレイで明るいハイライトを表示します。Windows で HDR をオン (「HDR を使用する」) にするか、カラーマネジメント対応の Wayland "
-                         "コンポジターが必要です。ない場合は SDR のままです。再起動後に反映されます。上のカラープロファイルは SDR 用で、HDR では使われません。",
+    [UI_MENU_HDR_DESC] = "HDR ディスプレイで明るいハイライトを表示します。Windows で HDR (「HDR を使用する」) をオンにするか、カラー管理のある Wayland "
+                         "コンポジターが必要です。ない場合、映像は SDR のままです。再起動後に反映されます。HDR には専用のグレーディングプロファイルがあり、これがオンの間、上のスライダーは HDR "
+                         "のプロファイルを変え、SDR のプロファイルはそのままです。",
     [UI_MENU_HDR_PEAK] = "ピーク輝度",
     [UI_MENU_HDR_PEAK_DESC] = "ディスプレイのピーク輝度 (nit) です。最も明るいハイライトはここで止まります。",
     [UI_MENU_HDR_GAME] = "ゲームの明るさ",
@@ -8556,7 +9107,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE] = "ハイライトの色相補正",
     [UI_MENU_HDR_HUE_DESC] = "炎や火花などの明るい色を、ゲーム本来の SDR 映像と同じく白に近づけ、それらが放つ光と合わせます。0 では彩度を完全に保ちます。",
     [UI_MENU_SHADOW_SCALE] = "影の解像度",
-    [UI_MENU_SHADOW_SCALE_DESC] = "太陽のシャドウマップを、ゲーム標準の 960x960 より各辺でこの倍率だけ大きく描きます。影の輪郭と葉の影がくっきりします。次回の起動時に反映されます。",
+    [UI_MENU_SHADOW_SCALE_DESC] = "太陽のシャドウマップを、ゲームが求めるサイズ (960 × 960、または上の「シャドウマップのサイズ」) "
+                                  "の各辺この倍率で大きく描きます。影の輪郭と葉の影がくっきりしますが、GPU 時間とビデオメモリを多く使います。「シャドウマップのサイズ」に掛け合わされ、1024 で "
+                                  "2x なら 2048 で描きます。次回の起動から反映されます。",
     [UI_MENU_PCSS] = "ソフトシャドウ",
     [UI_MENU_PCSS_DESC] = "物体が地面に接する部分では太陽の影をくっきりと、影が遠くに落ちるほど柔らかくします (PCSS)。0 でゲームのフィルターのままです。次回の起動時に反映されます。",
     [UI_MENU_CONTACT_SHADOWS] = "接触影",
@@ -8592,7 +9145,8 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "パフォーマンス",
     [UI_MENU_DLSS_ULTRA] = "ウルトラパフォーマンス",
     [UI_MENU_FXAA] = "ゲームのアンチエイリアス (FXAA)",
-    [UI_MENU_FXAA_DESC] = "ゲーム標準の FXAA による輪郭の平滑化です。細部が少しぼやけます。DLAA がオンなら不要です。",
+    [UI_MENU_FXAA_DESC] = "ゲーム本来の FXAA によるエッジのなめらか化です。細部が少しぼやけます。DLSS がネイティブモードのときは不要で、AMD FSR 3.1 や FSR 4 "
+                          "のときはこの設定に関係なく移植版が省きます。",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -8619,7 +9173,8 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: AMD の FSR ライブラリがありません",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: Windows のみ",
     [UI_MENU_FPS_LIMIT] = "フレームレート上限",
-    [UI_MENU_FPS_LIMIT_DESC] = "ゲームが描く 1 秒あたりの最大フレーム数です。60 を超える設定は実験的で、「ゲーム速度を時計に合わせる」が必要です。",
+    [UI_MENU_FPS_LIMIT_DESC] = "ゲームが描く 1 秒あたりの最大フレーム数です。よく使うレートかモニターのレートから選びます。下の「正確なフレームレート」には 30 から 240 "
+                               "の任意の値を入力できます。60 を超える値は実験的で、「ゲーム速度を時計に合わせる」(Mod タブ、既定でオン) が必要です。",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -8679,7 +9234,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OTHER_VERSION] = "%u 個のファイルは別のゲームバージョン用のため除外されます。お使いのゲームバージョン用のこの Mod を探してください。",
     [UI_MENU_MODS_UNUSED] = "未使用",
     [UI_MENU_MODS_FPS60] = "60 FPS パッチ",
-    [UI_MENU_MODS_FPS60_DESC] = "60 fps 用の移植版独自のパッチです。「ゲーム」タブのフレームレート上限で設定します。",
+    [UI_MENU_MODS_FPS60_DESC] = "移植版独自の 60 フレーム/秒パッチです。「一般」タブのフレームレート上限で設定します。",
     [UI_MENU_MODS_RES] = "解像度パッチ",
     [UI_MENU_MODS_RES_DESC] = "1080p を超える解像度用の移植版独自のパッチです。「画面」タブのゲーム解像度で設定します。",
     [UI_MENU_MODS_QUICKMENU] = "クイックメニューの修正",
@@ -8718,7 +9273,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "振動の強さ",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "コントローラーの振動の強さです。",
     [UI_MENU_RUMBLE_CURVE] = "振動カーブ",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "値を下げると弱い振動が強くなります。",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "振動の効き方を調整します。1 未満は弱い振動を強めて軽い効果も感じられるようにし、1 はゲームのまま、1 を超えると弱い振動はかすかなままです。",
     [UI_MENU_RUMBLE_TRIGGERS] = "トリガーの振動 (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Xbox コントローラーのトリガーも振動させます。",
     [UI_MENU_PAD_LAYOUT] = "ボタン配置",
@@ -8817,7 +9372,8 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_KEY] = "フリーカメラのキー",
     [UI_MENU_FREECAM_KEY_DESC] = "視点を同じ段階で切り替えるキーです: リンクから離れて飛ぶ、リンクがプレイを続ける間とどまる、元に戻る。飛んでいる間: W A S D で視線の方向と横に飛び、ZR "
                                  "と ZL に割り当てたキー (既定では X と Z) で上下、マウスと矢印キーで向きを変え、L と R に割り当てたキー (Q と R) で速度を半分または 2 "
-                                 "倍にします。ゲームのバージョン 1.2.1 / 1.4.3。",
+                                 "倍にします。ゲームのバージョン 1.2.1 / 1.4.3。 十字ボタンの左右に割り当てたキー (1 と 3) で視点を傾け、上下に割り当てたキー (2 と 4) "
+                                 "とマウスホイールでズームします。",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "ゲームプレイの調整",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "ゲームプレイの調整",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "マウスホイールによる、ウルトラハンドの回転と距離、アイテムと武器の切り替え、マップの滑らかなズームの操作です。",
@@ -9034,13 +9590,16 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_GPL] = "グラフィックスパイプラインライブラリ",
     [UI_MENU_GPL_DESC] = "Vulkan のパイプラインライブラリ拡張を使います。ドライバーとの相性が悪い場合はオフにしてください。",
     [UI_MENU_ASTC] = "ASTC テクスチャのデコード",
-    [UI_MENU_ASTC_DESC] = "圧縮された ASTC テクスチャをどこでデコードするかです。",
+    [UI_MENU_ASTC_DESC] = "ゲームの ASTC 圧縮テクスチャをどこでデコードするかです。自動: GPU が ASTC を読めれば GPU 自身、読めなければ GPU シェーダー。GPU シェーダー: "
+                          "常にシェーダー。ネイティブ: 自動と同じで、GPU が対応していなければログに記録します。CPU: プロセッサーでデコードし、最も遅くなります。",
     [UI_MENU_ASTC_AUTO] = "自動",
     [UI_MENU_ASTC_GPU] = "GPU シェーダー",
     [UI_MENU_ASTC_NATIVE] = "ネイティブ",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "GPU メモリモード",
-    [UI_MENU_MEMORY_DESC] = "ゲームのメモリを GPU とどう共有するかです。",
+    [UI_MENU_MEMORY_DESC] = "GPU がゲームのメモリにアクセスする方法です。自動: グラフィックボードではミラー、内蔵グラフィックではインポート。インポート: GPU "
+                            "がゲームのメモリを直接読みます。ミラー: GPU がビデオメモリ上のコピーで処理し、グラフィックボードでははるかに高速です。検証: "
+                            "ミラーに加えてコピーをゲームのメモリと照合します。テスト用です。",
     [UI_MENU_MEMORY_AUTO] = "自動",
     [UI_MENU_MEMORY_IMPORT] = "インポート",
     [UI_MENU_MEMORY_MIRROR] = "ミラー",
@@ -9059,26 +9618,28 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "新しい GPU メモリをゼロで埋める",
     [UI_MENU_FIX_ZERO_DESC] = "Switch のメモリと同じく、新しい GPU メモリプールをゼロで埋めた状態から始めます。",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "DLAA の後にパーティクル",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "DLAA 使用時、ちりやその他のパーティクルを、DLSS が滑らかにした後の映像の上に描きます。DLSS なしでゲームが描くのと同じです: "
-                                        "霧の中の小さなパーティクル (祠) が消えたり残像を残したりしなくなります。霧と雲は引き続き DLSS "
-                                        "を通るため、空を背にした遠くの輪郭はきれいなままです。オフ: これまでどおり DLSS がパーティクルも処理します。DLAA "
-                                        "モードのみ。アップスケーリングする DLSS モードでは常に処理されます。すぐに反映されます。",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "アップスケーリングのネイティブモード (DLAA) で、ほこりなどのパーティクルを DLSS がなめらかにした後の映像の上に、DLSS "
+                                        "なしのときと同じように描きます。霧の中の小さなパーティクル (祠) が消えたり尾を引いたりしなくなります。霧と雲は引き続き DLSS "
+                                        "を通るので、空を背にした遠くの輪郭はきれいなままです。オフ: パーティクルも DLSS "
+                                        "が処理します。ネイティブモードのみで、他のモードは常に処理します。すぐに反映されます。",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "DLSS の露出を固定",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS が各フレームから露出を推定せず、ゲームの映像の明るさをそのまま使います: 暗い場面 (地底) "
                                          "で、カメラを動かしている間に霧のかかった広い範囲が 1 フレームだけ暗くなったり明るくなったりしなくなります。オフ: これまでどおり DLSS "
                                          "が自分で露出を推定します。すぐに反映されます。",
     [UI_MENU_BIND_SKIP] = "同じバインドを省略",
-    [UI_MENU_BIND_SKIP_DESC] = "最適化: 変わっていないバインドを省略します。",
+    [UI_MENU_BIND_SKIP_DESC] = "描画ごとの CPU 時間を減らします: 変わっていないリソースのバインドを作り直しません。 表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_SHADER_MEMO] = "シェーダーのメモ化",
-    [UI_MENU_SHADER_MEMO_DESC] = "最適化: シェーダーの検索結果を覚えておきます。",
+    [UI_MENU_SHADER_MEMO_DESC] = "描画ごとの CPU 時間を減らします: 描画が使うシェーダーを、ゲームが変えるまで覚えておきます。 表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_PIPE_MEMO] = "パイプラインのメモ化",
-    [UI_MENU_PIPE_MEMO_DESC] = "最適化: 状態が同じなら、直前の描画のパイプラインを再利用します。",
+    [UI_MENU_PIPE_MEMO_DESC] = "描画ごとの CPU 時間を減らします: 状態が同じ間は前の描画のパイプラインを使い回します。 表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_TEX_MEMO] = "テクスチャバインドのメモ化",
-    [UI_MENU_TEX_MEMO_DESC] = "最適化: 描画間でテクスチャディスクリプターを覚えておきます。",
+    [UI_MENU_TEX_MEMO_DESC] = "描画ごとの CPU 時間を減らします: テクスチャのバインドを描画をまたいで覚えておきます。 表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_DESC_TEMPLATE] = "ディスクリプターテンプレート",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "最適化: ディスクリプターをまとめて更新します。",
-    [UI_MENU_PUSH_SKIP] = "同じプッシュ定数を省略",
-    [UI_MENU_PUSH_SKIP_DESC] = "最適化: 変わっていないプッシュ定数を省略します。",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "描画ごとの CPU 時間を減らします: リソースのバインドを前もって用意した形でドライバーに渡します (Vulkan のディスクリプターテンプレート)。 "
+                                   "表示の不具合の原因か調べるときだけオフにしてください。",
+    [UI_MENU_PUSH_SKIP] = "繰り返しのプッシュディスクリプターを省く",
+    [UI_MENU_PUSH_SKIP_DESC] = "描画ごとの CPU 時間を減らします: 変わっていなければ、描画はリソースのバインド (プッシュディスクリプター) を送り直しません。 "
+                               "表示の不具合の原因か調べるときだけオフにしてください。",
     [UI_MENU_SPLIT_DRAWS] = "GPU への早期送信",
     [UI_MENU_SPLIT_DRAWS_DESC] = "パスの間で N 回の描画ごとに GPU の作業を分けて送り、GPU が早く始められるようにします。0 でオフ。",
     [UI_MENU_VK_VALIDATION] = "検証レイヤー",
@@ -9090,9 +9651,10 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_A2C_DESC] = "動的 Alpha to Coverage を強制的にオンまたはオフにします。既定: RDNA 2 以前向けの AMD ドライバーではオフ "
                                 "(オンだとキャラクターが黒く描かれるため)、それ以外ではオン。",
     [UI_MENU_VK_SUBGROUP_PIN] = "サブグループサイズを固定",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "シェーダーのサブグループサイズを固定します。",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "ドライバーが許す場合、シェーダーを Switch の GPU と同じ 32 レーン幅で実行します。オフにすると GPU "
+                                     "本来の幅で実行します。テスト以外ではオンのままにしてください。",
     [UI_MENU_TRACE] = "パフォーマンスログ",
-    [UI_MENU_TRACE_DESC] = "フレーム時間をファイルに書き出します。",
+    [UI_MENU_TRACE_DESC] = "フレームの時間 (CPU、GPU、待ち時間) の行をログフォルダーの totk.log に追加します。パフォーマンスの報告用です。",
     [UI_MENU_FLIGHT] = "フライトレコーダー",
     [UI_MENU_FLIGHT_DESC] = "短い履歴を保持し、フレームが固まったときに保存します。",
     [UI_MENU_FLIGHT_SPIKE_MS] = "フリーズのしきい値 (ms)",
@@ -9277,6 +9839,9 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "セットアップで作成したインストールが必要です",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher がゲームを最新の状態に保ちます。新しいリリースはすべて RecompLauncher がインストールします。",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher が更新します",
+    [UI_MENU_UPDATE_NOTES] = "新機能",
+    [UI_MENU_UPDATE_NOTES_DESC] = "以前のバージョン以降のすべてのリリースの変更点（新しい順）。A またはクリックで GitHub の最新リリースのページを開きます。マウスホイールでこのテキストをスクロールできます。",
+    [UI_MENU_UPDATE_DONE_TOAST] = "ゲームを更新しました：F1「一般」の「アップデート」にある「新機能」で変更点を確認できます",
 };
 
 // Korean
@@ -9310,14 +9875,16 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_WINDOW_SIZE_DESC] = "전체 화면이 아닐 때 게임 창의 크기입니다.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "사용자 지정",
     [UI_MENU_PRESENT] = "표시 방식",
-    [UI_MENU_PRESENT_DESC] = "완성된 프레임을 화면에 내보내는 방식입니다.",
+    [UI_MENU_PRESENT_DESC] = "완성된 프레임을 화면에 보내는 방식입니다. 메일박스: 화면 찢김이 없고 지연이 적으며, 아직 기다리는 프레임은 새 프레임으로 바뀝니다. 수직 동기화: 찢김이 "
+                             "없고 각 프레임이 화면 새로 고침을 기다려 지연이 더 큽니다. 적응형: 수직 동기화와 같지만 늦은 프레임은 바로 표시되어 찢길 수 있습니다. 즉시: 기다리지 "
+                             "않아 지연이 가장 적지만 찢김이 있습니다.",
     [UI_MENU_PRESENT_MAILBOX] = "메일박스",
     [UI_MENU_PRESENT_VSYNC] = "수직 동기화",
     [UI_MENU_PRESENT_IMMEDIATE] = "즉시",
     [UI_MENU_PRESENT_ADAPTIVE] = "적응형",
     [UI_MENU_PRESENT_IN_USE] = "사용 중: %s",
     [UI_MENU_GPU] = "그래픽 카드",
-    [UI_MENU_GPU_DESC] = "게임을 그리는 Vulkan 장치입니다.",
+    [UI_MENU_GPU_DESC] = "게임을 그리는 Vulkan 장치입니다. 자동은 내장 그래픽보다 그래픽 카드를 고릅니다.",
     [UI_MENU_GPU_AUTO] = "자동",
     [UI_MENU_PERF_OVERLAY] = "성능 표시",
     [UI_MENU_PERF_OVERLAY_DESC] = "오른쪽 위에 프레임 속도를 표시합니다. '상세'는 그래프가 있는 프레임 시간, CPU·GPU·메모리 부하, 온도, 렌더링 스레드 대기 시간도 보여 "
@@ -9359,8 +9926,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "16:9 너비 유지",
     [UI_MENU_VERT_PLUS_DESC] = "16:9보다 좁은 화면(Steam Deck, 16:10, 4:3)에서 카메라가 16:9와 같은 너비의 세계를 보여 주고 위아래는 더 많이 보여 줍니다. 16:9 이상 넓은 화면에서는 효과가 없습니다.",
     [UI_MENU_SHADOW_RES] = "그림자 맵 크기",
-    [UI_MENU_SHADOW_RES_DESC] = "태양 그림자 맵의 크기입니다. 게임 원래 크기는 시점에 따라 바뀌며 지면 가까이에서는 약 400까지 내려가서 나뭇잎 그림자가 각지고 튀게 됩니다. 고정 "
-                                "크기로 하면 그림자가 안정되고 선명해집니다. 1024를 넘으면 GPU 시간과 비디오 메모리가 늘어납니다.",
+    [UI_MENU_SHADOW_RES_DESC] = "게임이 태양의 그림자 맵을 그리는 크기입니다. 게임 본래의 크기는 시점에 따라 바뀌어 땅 가까이에서는 약 400까지 내려가므로 나뭇잎 그림자가 각지고 "
+                                "튑니다. 고정 크기는 그림자를 안정적이고 선명하게 합니다. 1024를 넘으면 GPU 시간과 비디오 메모리를 더 씁니다. 256은 게임 본래보다 거칠며 "
+                                "메모리 대역폭이 부족한 내장 GPU용입니다. 아래의 그림자 해상도가 이 크기에 곱해집니다.",
     [UI_MENU_SHADOW_RES_GAME] = "게임 (가변)",
     [UI_MENU_ANISO] = "텍스처 필터링",
     [UI_MENU_ANISO_DESC] = "표면 텍스처의 비등방성 필터링입니다. 비스듬히 보이는 땅, 길, 벽이 흐려지지 않고 먼 곳까지 선명하게 유지됩니다. '게임'은 Switch처럼 게임이 요청하는 "
@@ -9369,12 +9937,14 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_LOD_STEADY] = "부하 시에도 세부 유지",
     [UI_MENU_LOD_STEADY_DESC] = "프레임 속도가 떨어질 때 모델과 텍스처의 세부를 낮추는 게임 설정을 건너뜁니다. 에뮬레이터 모드 Disable LOD Quality Reduction과 "
                                 "같은 효과입니다. 게임 버전 1.1.0, 1.2.1, 1.4.3 전용입니다. 성능이 낮은 PC에서는 끄세요. 그런 PC에서는 이 저하가 프레임 속도를 유지해 줍니다.",
-    [UI_MENU_SHARPNESS] = "FSR 선명도",
-    [UI_MENU_SHARPNESS_DESC] = "FSR로 확대한 뒤의 선명화입니다. 0이면 꺼집니다.",
+    [UI_MENU_SHARPNESS] = "FSR 1 선명도",
+    [UI_MENU_SHARPNESS_DESC] = "AMD FSR 1이 화면을 창 크기로 맞춘 뒤의 선명하게 하기입니다(위의 창 크기 맞춤). 0이면 끕니다. 3D 장면 업스케일러는 아래에 별도의 선명도가 "
+                               "있습니다.",
     [UI_MENU_COLOR] = "색상",
     [UI_MENU_COLOR_PRESET] = "색상 프로필",
-    [UI_MENU_COLOR_PRESET_DESC] = "아래 네 값을 한 번에 설정합니다. 비비드: 대비와 채도를 높이고 어두운 부분을 조금 밝게 합니다(OLED 화면용). 클리어: 대비, 채도, 밝기를 "
-                                  "조금 높입니다. 값을 움직이면 프로필이 '사용자 지정'으로 바뀝니다. HUD는 영상과 함께 바뀌지만 이 메뉴는 바뀌지 않습니다.",
+    [UI_MENU_COLOR_PRESET_DESC] = "사용 중인 프로필(SDR, 또는 HDR 출력이 켜져 있는 동안은 HDR)의 아래 색 보정 슬라이더를 설정합니다. 게임 기본: 게임 본래의 모습. "
+                                  "중립: 게임의 색 보정을 끄고 직접 보정하기 위한 깨끗한 바탕. 강렬: 대비와 색을 높입니다. 필름: 하이라이트를 살리는 부드러운 필름 곡선. "
+                                  "슬라이더를 움직이면 프로필이 사용자 지정이 됩니다. 3D 장면만 바뀌고 HUD와 이 메뉴는 바뀌지 않습니다.",
     [UI_MENU_COLOR_DEFAULT] = "게임 기본",
     [UI_MENU_COLOR_VIVID] = "비비드 (OLED)",
     [UI_MENU_COLOR_CLARITY] = "클리어",
@@ -9389,8 +9959,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA_DESC] = "1 미만이면 어두운 부분과 중간 톤이 밝아지고, 1 초과면 어두워집니다. 1이면 변화 없음.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR 출력",
-    [UI_MENU_HDR_DESC] = "HDR 디스플레이에서 밝은 하이라이트를 표시합니다. Windows에서 HDR을 켜거나('HDR 사용') 색 관리를 지원하는 Wayland 컴포지터가 필요하며, "
-                         "없으면 SDR로 유지됩니다. 재시작 후 적용됩니다. 위의 색상 프로필은 SDR용이며 HDR에서는 사용되지 않습니다.",
+    [UI_MENU_HDR_DESC] = "HDR 디스플레이에서 밝은 하이라이트를 보여 줍니다. Windows에서 HDR(\"HDR 사용\")을 켜거나 색 관리가 되는 Wayland 컴포지터가 필요하며, 없으면 "
+                         "화면은 SDR로 남습니다. 다시 시작한 뒤 적용됩니다. HDR에는 별도의 색 보정 프로필이 있어, 이것이 켜져 있는 동안 위의 슬라이더는 HDR 프로필을 바꾸고 "
+                         "SDR 프로필은 그대로 둡니다.",
     [UI_MENU_HDR_PEAK] = "최대 밝기",
     [UI_MENU_HDR_PEAK_DESC] = "디스플레이의 최대 밝기(니트)입니다. 가장 밝은 하이라이트는 여기서 멈춥니다.",
     [UI_MENU_HDR_GAME] = "게임 밝기",
@@ -9400,8 +9971,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE] = "하이라이트 색조 보정",
     [UI_MENU_HDR_HUE_DESC] = "불이나 불똥 같은 밝은 색을 게임 원래 SDR 영상처럼 흰색 쪽으로 바꿔, 그 색이 비추는 빛과 맞춥니다. 0이면 채도를 그대로 유지합니다.",
     [UI_MENU_SHADOW_SCALE] = "그림자 해상도",
-    [UI_MENU_SHADOW_SCALE_DESC] = "태양 그림자 맵을 게임 기본 960x960보다 각 변에서 이 배율만큼 크게 그립니다. 그림자 윤곽과 나뭇잎 그림자가 선명해집니다. 다음 실행 시 "
-                                  "적용됩니다.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "태양의 그림자 맵을 게임이 요구하는 크기(960 × 960, 또는 위의 그림자 맵 크기)보다 각 변을 이 배수만큼 크게 그립니다. 그림자 가장자리와 "
+                                  "나뭇잎 그림자가 선명해지지만 GPU 시간과 비디오 메모리를 더 씁니다. 그림자 맵 크기에 곱해지므로 1024에 2x면 2048로 그립니다. 다음 "
+                                  "시작부터 적용됩니다.",
     [UI_MENU_PCSS] = "부드러운 그림자",
     [UI_MENU_PCSS_DESC] = "물체가 땅에 닿는 곳에서는 태양 그림자를 선명하게, 그림자가 멀리 드리울수록 부드럽게 합니다(PCSS). 0이면 게임의 필터를 유지합니다. 다음 실행 시 "
                           "적용됩니다.",
@@ -9438,7 +10010,8 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_PERFORMANCE] = "성능",
     [UI_MENU_DLSS_ULTRA] = "울트라 성능",
     [UI_MENU_FXAA] = "게임 안티에일리어싱 (FXAA)",
-    [UI_MENU_FXAA_DESC] = "게임 기본 FXAA 윤곽 부드럽게 하기입니다. 세부가 약간 흐려집니다. DLAA가 켜져 있으면 필요 없습니다.",
+    [UI_MENU_FXAA_DESC] = "게임 자체의 FXAA 가장자리 부드럽게 하기입니다. 세부 묘사가 조금 흐려집니다. DLSS가 네이티브 모드일 때는 필요 없고, AMD FSR 3.1이나 FSR "
+                          "4에서는 이 설정과 관계없이 포트가 이것을 뺍니다.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -9465,7 +10038,8 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL] = "FSR 4: AMD FSR 라이브러리가 없음",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: Windows 전용",
     [UI_MENU_FPS_LIMIT] = "프레임 속도 제한",
-    [UI_MENU_FPS_LIMIT_DESC] = "게임이 초당 그리는 최대 프레임 수입니다. 60을 넘는 설정은 실험적이며 '게임 속도를 시계에 맞추기'가 필요합니다.",
+    [UI_MENU_FPS_LIMIT_DESC] = "게임이 초당 그리는 최대 프레임 수로, 흔히 쓰는 값이나 모니터 주사율 중에서 고릅니다. 아래의 정확한 프레임 속도에는 30에서 240 사이의 어떤 "
+                               "값이든 넣을 수 있습니다. 60을 넘는 값은 실험적이며 게임 속도를 시계에 맞추기(모드 탭, 기본값 켬)가 필요합니다.",
     [UI_MENU_FPS_30] = "30 FPS",
     [UI_MENU_FPS_40] = "40 FPS",
     [UI_MENU_FPS_45] = "45 FPS",
@@ -9526,7 +10100,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_OTHER_VERSION] = "파일 %u개는 다른 게임 버전용이라 제외됩니다. 사용 중인 게임 버전용 이 모드를 찾으세요.",
     [UI_MENU_MODS_UNUSED] = "사용 안 함",
     [UI_MENU_MODS_FPS60] = "60 FPS 패치",
-    [UI_MENU_MODS_FPS60_DESC] = "60 fps용 포트 자체 패치입니다. '게임' 탭의 프레임 속도 제한으로 설정합니다.",
+    [UI_MENU_MODS_FPS60_DESC] = "포트 자체의 초당 60프레임 패치입니다. 일반 탭의 프레임 속도 제한에서 설정합니다.",
     [UI_MENU_MODS_RES] = "해상도 패치",
     [UI_MENU_MODS_RES_DESC] = "1080p를 넘는 해상도용 포트 자체 패치입니다. '화면' 탭의 게임 해상도로 설정합니다.",
     [UI_MENU_MODS_QUICKMENU] = "빠른 메뉴 수정",
@@ -9564,7 +10138,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "진동 세기",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "컨트롤러 진동의 세기입니다.",
     [UI_MENU_RUMBLE_CURVE] = "진동 곡선",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "값을 낮추면 약한 진동이 강해집니다.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "진동의 모양을 정합니다. 1보다 작으면 약한 진동을 강하게 해 가벼운 효과도 느껴지고, 1은 게임 그대로, 1보다 크면 약한 진동을 약하게 둡니다.",
     [UI_MENU_RUMBLE_TRIGGERS] = "트리거 진동 (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Xbox 컨트롤러의 트리거도 진동시킵니다.",
     [UI_MENU_PAD_LAYOUT] = "버튼 배치",
@@ -9662,7 +10236,8 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_FREECAM_KEY] = "자유 카메라 키",
     [UI_MENU_FREECAM_KEY_DESC] = "시점을 같은 단계로 바꾸는 키입니다: 링크에게서 떨어져 날아다니고, 링크가 계속 플레이하는 동안 머물고, 다시 돌아옵니다. 날아다니는 동안: W A "
                                  "S D는 시선 방향과 옆으로, ZR과 ZL에 지정된 키(기본값 X와 Z)는 위아래로 움직이고, 마우스와 화살표 키는 회전하며, L과 R에 지정된 "
-                                 "키(Q와 R)는 속도를 절반 또는 두 배로 합니다. 게임 버전 1.2.1 / 1.4.3.",
+                                 "키(Q와 R)는 속도를 절반 또는 두 배로 합니다. 게임 버전 1.2.1 / 1.4.3. 방향 버튼 왼쪽과 오른쪽에 지정된 키(1과 3)는 시점을 "
+                                 "기울이고, 위아래에 지정된 키(2와 4)와 마우스 휠은 확대/축소합니다.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "게임플레이 조정",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "게임플레이 조정",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "울트라핸드 회전과 거리, 아이템과 무기 전환, 부드러운 지도 확대를 마우스 휠로 조작합니다.",
@@ -9879,13 +10454,15 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_GPL] = "그래픽 파이프라인 라이브러리",
     [UI_MENU_GPL_DESC] = "Vulkan 파이프라인 라이브러리 확장을 사용합니다. 드라이버와 맞지 않으면 끄세요.",
     [UI_MENU_ASTC] = "ASTC 텍스처 디코딩",
-    [UI_MENU_ASTC_DESC] = "압축된 ASTC 텍스처를 어디서 디코딩할지입니다.",
+    [UI_MENU_ASTC_DESC] = "게임의 ASTC 압축 텍스처를 어디서 디코딩할지입니다. 자동: GPU가 ASTC를 읽을 수 있으면 GPU 자체가, 아니면 GPU 셰이더가 합니다. GPU 셰이더: "
+                          "항상 셰이더. 네이티브: 자동과 같고, GPU가 못 하면 로그에 남깁니다. CPU: 프로세서에서 하며 가장 느립니다.",
     [UI_MENU_ASTC_AUTO] = "자동",
     [UI_MENU_ASTC_GPU] = "GPU 셰이더",
     [UI_MENU_ASTC_NATIVE] = "네이티브",
     [UI_MENU_ASTC_CPU] = "CPU",
     [UI_MENU_MEMORY] = "GPU 메모리 모드",
-    [UI_MENU_MEMORY_DESC] = "게임 메모리를 GPU와 어떻게 공유할지입니다.",
+    [UI_MENU_MEMORY_DESC] = "GPU가 게임 메모리에 접근하는 방식입니다. 자동: 그래픽 카드는 미러, 내장 그래픽은 가져오기. 가져오기: GPU가 게임 메모리를 직접 읽습니다. 미러: "
+                            "GPU가 비디오 메모리의 사본으로 작업하며 그래픽 카드에서 훨씬 빠릅니다. 검증: 미러에 더해 사본을 게임 메모리와 대조합니다. 시험용입니다.",
     [UI_MENU_MEMORY_AUTO] = "자동",
     [UI_MENU_MEMORY_IMPORT] = "가져오기",
     [UI_MENU_MEMORY_MIRROR] = "미러",
@@ -9905,25 +10482,25 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "새 GPU 메모리를 0으로 채우기",
     [UI_MENU_FIX_ZERO_DESC] = "Switch 메모리처럼 새 GPU 메모리 풀을 0으로 채운 상태에서 시작합니다.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "DLAA 후 파티클",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "DLAA 사용 시 먼지 등 파티클을 DLSS가 이미 부드럽게 한 영상 위에 그립니다. DLSS 없이 게임이 그리는 방식과 같습니다. 안개 "
-                                        "속의 작은 파티클(사당)이 더 이상 사라지거나 잔상을 남기지 않습니다. 안개와 구름은 계속 DLSS를 거치므로 하늘을 배경으로 한 먼 "
-                                        "윤곽이 깨끗하게 유지됩니다. 끄기: 예전처럼 DLSS가 파티클도 처리합니다. DLAA 모드 전용이며, 업스케일링 DLSS 모드는 항상 이 "
-                                        "효과를 처리합니다. 즉시 적용됩니다.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "업스케일링 네이티브 모드(DLAA)에서 먼지 같은 입자를, DLSS 없이 그릴 때처럼 DLSS가 이미 부드럽게 만든 화면 위에 그립니다. "
+                                        "안개 속 작은 입자(사당)가 더 이상 사라지거나 잔상을 남기지 않습니다. 안개와 구름은 여전히 DLSS를 거치므로 하늘을 배경으로 한 먼 "
+                                        "가장자리는 깨끗합니다. 끔: DLSS가 입자도 처리합니다. 네이티브 모드 전용이며, 다른 모드는 항상 입자를 처리합니다. 바로 적용됩니다.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "DLSS 노출 고정",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS가 프레임마다 노출을 추정하지 않고 게임 영상의 밝기를 그대로 사용합니다. 어두운 장면(지저)에서 안개 낀 넓은 영역이 카메라가 "
                                          "움직일 때 한 프레임 동안 어두워지거나 밝아지지 않습니다. 끄기: 예전처럼 DLSS가 노출을 직접 추정합니다. 즉시 적용됩니다.",
     [UI_MENU_BIND_SKIP] = "같은 바인딩 건너뛰기",
-    [UI_MENU_BIND_SKIP_DESC] = "최적화: 바뀌지 않은 바인딩을 건너뜁니다.",
+    [UI_MENU_BIND_SKIP_DESC] = "그리기마다 CPU 시간을 줄입니다: 바뀌지 않은 리소스 바인딩을 다시 만들지 않습니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_SHADER_MEMO] = "셰이더 메모이제이션",
-    [UI_MENU_SHADER_MEMO_DESC] = "최적화: 셰이더 조회 결과를 기억합니다.",
+    [UI_MENU_SHADER_MEMO_DESC] = "그리기마다 CPU 시간을 줄입니다: 그리기에 쓰는 셰이더를 게임이 바꿀 때까지 기억합니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_PIPE_MEMO] = "파이프라인 메모이제이션",
-    [UI_MENU_PIPE_MEMO_DESC] = "최적화: 상태가 같으면 직전 그리기의 파이프라인을 재사용합니다.",
+    [UI_MENU_PIPE_MEMO_DESC] = "그리기마다 CPU 시간을 줄입니다: 상태가 반복되는 동안 이전 그리기의 파이프라인을 다시 씁니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_TEX_MEMO] = "텍스처 바인딩 메모이제이션",
-    [UI_MENU_TEX_MEMO_DESC] = "최적화: 그리기 사이에 텍스처 디스크립터를 기억합니다.",
+    [UI_MENU_TEX_MEMO_DESC] = "그리기마다 CPU 시간을 줄입니다: 텍스처 바인딩을 그리기 사이에 기억합니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_DESC_TEMPLATE] = "디스크립터 템플릿",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "최적화: 디스크립터를 한 번에 갱신합니다.",
-    [UI_MENU_PUSH_SKIP] = "같은 푸시 상수 건너뛰기",
-    [UI_MENU_PUSH_SKIP_DESC] = "최적화: 바뀌지 않은 푸시 상수를 건너뜁니다.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "그리기마다 CPU 시간을 줄입니다: 리소스 바인딩을 미리 준비한 형태로 드라이버에 넘깁니다(Vulkan 디스크립터 템플릿). 그래픽 문제의 "
+                                   "원인인지 시험할 때만 끄세요.",
+    [UI_MENU_PUSH_SKIP] = "반복된 푸시 디스크립터 건너뛰기",
+    [UI_MENU_PUSH_SKIP_DESC] = "그리기마다 CPU 시간을 줄입니다: 리소스 바인딩(푸시 디스크립터)이 바뀌지 않았으면 다시 보내지 않습니다. 그래픽 문제의 원인인지 시험할 때만 끄세요.",
     [UI_MENU_SPLIT_DRAWS] = "GPU에 일찍 제출",
     [UI_MENU_SPLIT_DRAWS_DESC] = "패스 사이에서 그리기 N번마다 GPU 작업을 나눠 보내 GPU가 더 일찍 시작하게 합니다. 0이면 끕니다.",
     [UI_MENU_VK_VALIDATION] = "검증 레이어",
@@ -9935,9 +10512,10 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_A2C_DESC] = "동적 Alpha to Coverage를 강제로 켜거나 끕니다. 기본값: RDNA 2 이전용 AMD 드라이버에서는 끔(켜면 캐릭터가 검게 그려짐), 그 "
                                 "외에는 켬.",
     [UI_MENU_VK_SUBGROUP_PIN] = "서브그룹 크기 고정",
-    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "셰이더 서브그룹 크기를 고정합니다.",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "드라이버가 허용하면 셰이더를 Switch GPU와 같은 32레인 너비로 실행합니다. 끄면 GPU 고유의 너비로 실행합니다. 시험할 때가 아니면 "
+                                     "켜 두세요.",
     [UI_MENU_TRACE] = "성능 로그",
-    [UI_MENU_TRACE_DESC] = "프레임 시간을 파일에 기록합니다.",
+    [UI_MENU_TRACE_DESC] = "프레임 시간(CPU, GPU, 대기 시간) 줄을 로그 폴더의 totk.log에 추가합니다. 성능 보고용입니다.",
     [UI_MENU_FLIGHT] = "플라이트 레코더",
     [UI_MENU_FLIGHT_DESC] = "짧은 기록을 유지하다가 프레임이 멈추면 저장합니다.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "멈춤 기준 (ms)",
@@ -10122,6 +10700,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "설치 프로그램으로 만든 설치가 필요함",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher가 게임을 최신 상태로 유지합니다. 새 릴리스는 모두 RecompLauncher가 설치합니다.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher가 게임을 업데이트함",
+    [UI_MENU_UPDATE_NOTES] = "새로운 기능",
+    [UI_MENU_UPDATE_NOTES_DESC] = "이전 버전 이후 모든 릴리스의 변경 사항이며 최신순입니다. A 또는 클릭하면 GitHub의 최신 릴리스 페이지가 열립니다. 마우스 휠로 이 텍스트를 스크롤합니다.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "게임이 업데이트됨: F1 일반의 업데이트에 있는 새로운 기능에서 변경 사항을 볼 수 있습니다",
 };
 
 // Vietnamese: the software keyboard and the whole menu, so the menu and the overlay read Vietnamese when the menu
@@ -10143,11 +10724,16 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_FULLSCREEN] = "Toàn màn hình", [UI_MENU_FULLSCREEN_DESC] = "Game chiếm toàn màn hình; F11 để bật hoặc tắt.",
     [UI_MENU_WINDOW_SIZE] = "Kích thước cửa sổ", [UI_MENU_WINDOW_SIZE_DESC] = "Kích thước cửa sổ game khi không ở toàn màn hình.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Tùy chỉnh",
-    [UI_MENU_PRESENT] = "Chế độ hiển thị", [UI_MENU_PRESENT_DESC] = "Cách các khung hình hoàn chỉnh được đưa lên màn hình.",
+    [UI_MENU_PRESENT] = "Chế độ hiển thị",
+    [UI_MENU_PRESENT_DESC] = "Cách các khung hình hoàn tất đến màn hình. Mailbox: không xé hình và ít trễ; khung mới "
+                             "hơn thay khung còn đang chờ. VSync: không xé hình, mỗi khung chờ màn hình làm mới, trễ "
+                             "nhiều hơn. Thích ứng: như VSync, nhưng khung đến muộn được hiện ngay và có thể xé hình. "
+                             "Tức thì: không chờ, trễ ít nhất, có xé hình.",
     [UI_MENU_PRESENT_MAILBOX] = "Mailbox", [UI_MENU_PRESENT_VSYNC] = "VSync", [UI_MENU_PRESENT_IMMEDIATE] = "Tức thì",
     [UI_MENU_PRESENT_ADAPTIVE] = "Thích ứng",
     [UI_MENU_PRESENT_IN_USE] = "đang dùng: %s",
-    [UI_MENU_GPU] = "Card đồ họa", [UI_MENU_GPU_DESC] = "Thiết bị Vulkan dùng để vẽ game.",
+    [UI_MENU_GPU] = "Card đồ họa",
+    [UI_MENU_GPU_DESC] = "Thiết bị Vulkan vẽ game. Tự động ưu tiên card đồ họa rời hơn đồ họa tích hợp.",
     [UI_MENU_GPU_AUTO] = "Tự động",
     [UI_MENU_PERF_OVERLAY] = "Giám sát hiệu năng",
     [UI_MENU_PERF_OVERLAY_DESC] = "Hiện tốc độ khung hình ở góc trên bên phải. Chế độ Đầy đủ thêm thời gian mỗi khung hình kèm "
@@ -10189,23 +10775,27 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_VERT_PLUS] = "Giữ bề ngang 16:9",
     [UI_MENU_VERT_PLUS_DESC] = "Trên màn hình hẹp hơn 16:9 (Steam Deck, 16:10, 4:3), camera cho thấy thế giới rộng ngang như ở 16:9, và nhiều hơn ở phía trên và dưới. Không có tác dụng ở 16:9 hoặc rộng hơn.",
     [UI_MENU_SHADOW_RES] = "Kích thước bản đồ bóng",
-    [UI_MENU_SHADOW_RES_DESC] = "Kích thước bản đồ bóng của mặt trời. Kích thước của game đổi theo tầm nhìn, xuống còn khoảng "
-                                "400 khi gần mặt đất, nên bóng lá trông bị vỡ ô và nhảy; kích thước cố định giữ chúng đứng "
-                                "yên và sắc nét hơn. Trên 1024 bóng tốn thêm thời gian GPU và bộ nhớ video; 256 thô hơn của "
-                                "game và dành cho GPU tích hợp thiếu băng thông bộ nhớ.",
+    [UI_MENU_SHADOW_RES_DESC] = "Kích thước game dùng để vẽ bản đồ bóng của mặt trời. Kích thước gốc của game thay "
+                                "đổi theo góc nhìn, gần mặt đất xuống còn khoảng 400, nên bóng lá trông vỡ khối và "
+                                "nhảy; kích thước cố định giữ chúng yên và nét hơn. Trên 1024 bóng tốn thêm thời gian "
+                                "GPU và bộ nhớ video; 256 thô hơn của game và dành cho GPU tích hợp thiếu băng thông "
+                                "bộ nhớ. Độ phân giải bóng bên dưới nhân với kích thước này.",
     [UI_MENU_SHADOW_RES_GAME] = "Theo game (thay đổi)",
     [UI_MENU_ANISO] = "Lọc họa tiết",
     [UI_MENU_ANISO_DESC] = "Lọc dị hướng cho họa tiết bề mặt: nền đất, đường và tường nhìn ở góc thấp vẫn sắc nét ở xa thay vì bị nhòe. Theo game: mức game yêu cầu, như trên Switch.",
     [UI_MENU_ANISO_GAME] = "Theo game",
     [UI_MENU_LOD_STEADY] = "Giữ chi tiết ổn định khi tải nặng",
     [UI_MENU_LOD_STEADY_DESC] = "Bỏ qua cơ chế của game hạ chi tiết mô hình và họa tiết khi tốc độ khung hình tụt, giống mod giả lập Disable LOD Quality Reduction. Game phiên bản 1.1.0, 1.2.1 và 1.4.3. Nên tắt trên PC yếu: ở đó việc hạ này giữ tốc độ khung hình.",
-    [UI_MENU_SHARPNESS] = "Độ sắc nét FSR",
-    [UI_MENU_SHARPNESS_DESC] = "Làm nét sau khi FSR phóng to; 0 là tắt.",
+    [UI_MENU_SHARPNESS] = "Độ sắc nét FSR 1",
+    [UI_MENU_SHARPNESS_DESC] = "Làm nét sau khi AMD FSR 1 co giãn hình theo cửa sổ (Co giãn theo cửa sổ ở trên); 0 là "
+                               "tắt. Các bộ phóng to cảnh 3D có độ sắc nét riêng ở bên dưới.",
     [UI_MENU_COLOR] = "Màu sắc",
     [UI_MENU_COLOR_PRESET] = "Hồ sơ màu",
-    [UI_MENU_COLOR_PRESET_DESC] = "Đặt bốn giá trị bên dưới. Sống động: tương phản và độ bão hòa cao hơn, vùng tối được mở "
-                                  "nhẹ (dành cho màn hình OLED). Rõ nét: tăng nhẹ tương phản, độ bão hòa và độ sáng. Kéo "
-                                  "một giá trị sẽ chuyển hồ sơ sang Tùy chỉnh. HUD đổi theo hình ảnh; menu này thì không.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Đặt các thanh chỉnh màu bên dưới cho hồ sơ đang dùng (SDR, hoặc HDR khi bật xuất "
+                                  "HDR). Mặc định của game: vẻ ngoài gốc của game. Trung tính: tắt chỉnh màu của "
+                                  "game, làm nền sạch để tự chỉnh. Rực rỡ: tăng tương phản và màu. Điện ảnh: đường "
+                                  "cong phim mềm hơn, giữ vùng sáng. Di chuyển một thanh sẽ chuyển hồ sơ sang Tùy "
+                                  "chỉnh. Chỉ cảnh 3D thay đổi; HUD và menu này thì không.",
     [UI_MENU_COLOR_DEFAULT] = "Của game", [UI_MENU_COLOR_VIVID] = "Sống động (OLED)", [UI_MENU_COLOR_CLARITY] = "Rõ nét",
     [UI_MENU_COLOR_CUSTOM] = "Tùy chỉnh",
     [UI_MENU_COLOR_BRIGHTNESS] = "Độ sáng", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Cộng vào mọi màu; 0 là giữ nguyên.",
@@ -10217,9 +10807,10 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_GAMMA_DESC] = "Dưới 1 làm sáng vùng tối và vùng giữa, trên 1 làm tối chúng; 1 là giữ nguyên.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "Xuất HDR",
-    [UI_MENU_HDR_DESC] = "Vùng sáng chói trên màn hình HDR. Cần bật HDR trong Windows (\"Use HDR\") hoặc trong compositor "
-                         "Wayland có quản lý màu; nếu không hình ảnh vẫn là SDR. Áp dụng sau khi khởi động lại. Hồ sơ màu "
-                         "ở trên dành cho SDR và không được dùng trong HDR.",
+    [UI_MENU_HDR_DESC] = "Vùng sáng rực trên màn hình HDR. Cần bật HDR trong Windows (\"Use HDR\") hoặc dùng trình tổng "
+                         "hợp Wayland có quản lý màu; nếu không, hình vẫn là SDR. Áp dụng sau khi khởi động lại. HDR "
+                         "có hồ sơ chỉnh màu riêng: khi bật mục này, các thanh ở trên thay đổi hồ sơ HDR và giữ "
+                         "nguyên hồ sơ SDR.",
     [UI_MENU_HDR_PEAK] = "Độ sáng đỉnh",
     [UI_MENU_HDR_PEAK_DESC] = "Độ sáng đỉnh của màn hình bạn tính bằng nit; các vùng sáng nhất dừng ở đó.",
     [UI_MENU_HDR_GAME] = "Độ sáng game",
@@ -10231,8 +10822,10 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_HUE_DESC] = "Màu sáng như lửa và tia lửa chuyển dần sang trắng như trong hình SDR của game, khớp với ánh sáng "
                              "chúng phát ra; 0 giữ chúng bão hòa hoàn toàn.",
     [UI_MENU_SHADOW_SCALE] = "Độ phân giải bóng",
-    [UI_MENU_SHADOW_SCALE_DESC] = "Vẽ bản đồ bóng mặt trời lớn hơn mức 960x960 của game theo số lần này ở mỗi cạnh: cạnh bóng "
-                                  "và bóng lá sắc nét hơn. Có hiệu lực từ lần khởi động kế tiếp.",
+    [UI_MENU_SHADOW_SCALE_DESC] = "Vẽ bản đồ bóng của mặt trời lớn hơn mỗi cạnh chừng ấy lần so với kích thước game "
+                                  "yêu cầu (960 × 960, hoặc Kích thước bản đồ bóng ở trên): cạnh bóng và bóng lá nét "
+                                  "hơn, đổi lại tốn thời gian GPU và bộ nhớ video. Nó nhân với Kích thước bản đồ "
+                                  "bóng: 1024 ở 2x sẽ vẽ 2048. Có hiệu lực từ lần khởi động sau.",
     [UI_MENU_PCSS] = "Bóng mềm",
     [UI_MENU_PCSS_DESC] = "Bóng mặt trời sắc nét ở chỗ vật thể chạm đất và mềm dần theo độ xa của bóng (PCSS). 0 giữ bộ lọc "
                           "của game. Có hiệu lực từ lần khởi động kế tiếp.",
@@ -10270,7 +10863,8 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_DLSS_DLAA] = "Gốc", [UI_MENU_DLSS_QUALITY] = "Chất lượng", [UI_MENU_DLSS_BALANCED] = "Cân bằng",
     [UI_MENU_DLSS_PERFORMANCE] = "Hiệu năng", [UI_MENU_DLSS_ULTRA] = "Siêu hiệu năng",
     [UI_MENU_FXAA] = "Khử răng cưa của game (FXAA)",
-    [UI_MENU_FXAA_DESC] = "FXAA làm mịn cạnh của chính game. Nó làm nhòe chi tiết nhỏ một chút; khi bật DLAA thì không cần.",
+    [UI_MENU_FXAA_DESC] = "Làm mượt cạnh FXAA của chính game. Nó làm mờ chi tiết nhỏ một chút. Khi DLSS ở chế độ Gốc "
+                          "thì không cần; với AMD FSR 3.1 hoặc FSR 4, bản port luôn bỏ qua nó bất kể mục này.",
     [UI_MENU_CEL_SHADING] = "Cel shading",
     [UI_MENU_CEL_SHADING_DESC] = "The game's stylized cel/toon shading on characters, armor, weapons and enemies. "
                                  "Off switches to smooth lighting live without breaking emissions or shadows.",
@@ -10299,8 +10893,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_OS] = "FSR 4: chỉ trên Windows",
 
     [UI_MENU_FPS_LIMIT] = "Giới hạn tốc độ khung hình",
-    [UI_MENU_FPS_LIMIT_DESC] = "Số khung hình tối đa mỗi giây game vẽ. Trên 60 là thử nghiệm và cần bật Tốc độ game theo "
-                               "đồng hồ.",
+    [UI_MENU_FPS_LIMIT_DESC] = "Số khung hình mỗi giây tối đa game vẽ: một mức thông dụng hoặc tần số của màn hình. "
+                               "Tốc độ khung hình chính xác bên dưới nhận bất kỳ giá trị nào từ 30 đến 240. Trên 60 "
+                               "là thử nghiệm và cần Tốc độ game theo đồng hồ (thẻ Mod, mặc định bật).",
     [UI_MENU_FPS_30] = "30 FPS", [UI_MENU_FPS_40] = "40 FPS", [UI_MENU_FPS_45] = "45 FPS",
     [UI_MENU_FPS_60] = "60 FPS", [UI_MENU_FPS_90] = "90 FPS", [UI_MENU_FPS_120] = "120 FPS", [UI_MENU_FPS_144] = "144 FPS",
     [UI_MENU_FPS_DISPLAY] = "Theo màn hình", [UI_MENU_FPS_DISPLAY_HZ] = "Theo màn hình (%.0f Hz)",
@@ -10358,8 +10953,8 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
                                    "của bạn.",
     [UI_MENU_MODS_UNUSED] = "không dùng",
     [UI_MENU_MODS_FPS60] = "Bản vá 60 FPS",
-    [UI_MENU_MODS_FPS60_DESC] = "Bản vá riêng của bản port cho 60 khung hình mỗi giây. Đặt cùng Giới hạn tốc độ khung hình ở "
-                                "tab Trò chơi.",
+    [UI_MENU_MODS_FPS60_DESC] = "Bản vá 60 khung hình/giây của chính bản port. Đặt nó bằng Giới hạn khung hình trong "
+                                "thẻ Chung.",
     [UI_MENU_MODS_RES] = "Bản vá độ phân giải",
     [UI_MENU_MODS_RES_DESC] = "Bản vá riêng của bản port cho độ phân giải trên 1080p. Đặt cùng Độ phân giải game ở tab Màn hình.",
     [UI_MENU_MODS_QUICKMENU] = "Sửa menu nhanh",
@@ -10396,7 +10991,8 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_RUMBLE_STRENGTH] = "Cường độ rung",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Tay cầm rung mạnh đến mức nào.",
     [UI_MENU_RUMBLE_CURVE] = "Đường cong rung",
-    [UI_MENU_RUMBLE_CURVE_DESC] = "Giá trị thấp hơn làm rung yếu mạnh lên.",
+    [UI_MENU_RUMBLE_CURVE_DESC] = "Điều chỉnh độ rung: dưới 1 làm rung yếu mạnh hơn để cảm nhận được hiệu ứng nhẹ; 1 "
+                                  "giữ nguyên như game; trên 1 giữ rung yếu ở mức nhẹ.",
     [UI_MENU_RUMBLE_TRIGGERS] = "Rung cò (Xbox)",
     [UI_MENU_RUMBLE_TRIGGERS_DESC] = "Rung cả các cò của tay cầm Xbox.",
     [UI_MENU_PAD_LAYOUT] = "Bố cục nút",
@@ -10481,10 +11077,13 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
         "đôi tốc độ. Khi khóa, Link đi theo hướng cần trái chỉ trên màn hình. Game phiên bản 1.2.1 / 1.4.3.",
     [UI_MENU_FREECAM_PAD_V143] = "Chỉ game phiên bản 1.2.1 / 1.4.3",
     [UI_MENU_FREECAM_KEY] = "Phím camera tự do",
-    [UI_MENU_FREECAM_KEY_DESC] = "Một phím chuyển góc nhìn qua cùng các giai đoạn: rời Link và bay, đứng yên trong khi Link "
-        "chơi tiếp, và quay lại. Khi đang bay: W A S D bay theo hướng nhìn và sang ngang, các phím gán cho ZR và ZL (mặc định "
-        "X và Z) lên và xuống, chuột và phím mũi tên xoay, và các phím gán cho L và R (Q và R) giảm một nửa hoặc tăng gấp đôi "
-        "tốc độ. Game phiên bản 1.2.1 / 1.4.3.",
+    [UI_MENU_FREECAM_KEY_DESC] = "Một phím chuyển góc nhìn qua cùng các giai đoạn: rời Link và bay, đứng yên trong "
+                                 "khi Link chơi tiếp, và quay lại. Khi đang bay: W A S D bay theo hướng nhìn và sang "
+                                 "ngang, các phím gán cho ZR và ZL (mặc định X và Z) lên và xuống, chuột và phím mũi "
+                                 "tên xoay, và các phím gán cho L và R (Q và R) giảm một nửa hoặc tăng gấp đôi tốc "
+                                 "độ. Game phiên bản 1.2.1 / 1.4.3. Các phím gán cho D-pad trái và phải (1 và 3) "
+                                 "nghiêng góc nhìn; các phím gán cho D-pad lên và xuống (2 và 4) cùng con lăn chuột "
+                                 "để phóng to thu nhỏ.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Tinh chỉnh lối chơi",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Tinh chỉnh lối chơi",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Điều khiển bằng con lăn chuột cho xoay và khoảng cách của Ultrahand, đổi vật phẩm và vũ khí, và thu phóng bản đồ mượt.",
@@ -10636,10 +11235,17 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_PREWARM_XLATE_DESC] = "Số luồng dịch các bộ đổ bóng đã biết khi khởi động; Tự động lấy một nửa số luồng CPU, tối đa 16.",
     [UI_MENU_GPL] = "Thư viện đường ống đồ họa",
     [UI_MENU_GPL_DESC] = "Dùng phần mở rộng thư viện đường ống của Vulkan; hãy tắt nếu trình điều khiển của bạn hoạt động sai với nó.",
-    [UI_MENU_ASTC] = "Giải mã họa tiết ASTC", [UI_MENU_ASTC_DESC] = "Nơi giải mã họa tiết ASTC đã nén.",
+    [UI_MENU_ASTC] = "Giải mã họa tiết ASTC",
+    [UI_MENU_ASTC_DESC] = "Nơi giải mã các texture ASTC nén của game. Tự động: chính GPU nếu nó đọc được ASTC, nếu "
+                          "không thì shader trên GPU. Shader GPU: luôn dùng shader. Gốc: như Tự động, và log ghi lại "
+                          "khi GPU không làm được. CPU: trên bộ xử lý, chậm nhất.",
     [UI_MENU_ASTC_AUTO] = "Tự động", [UI_MENU_ASTC_GPU] = "Bộ đổ bóng GPU", [UI_MENU_ASTC_NATIVE] = "Gốc",
     [UI_MENU_ASTC_CPU] = "CPU",
-    [UI_MENU_MEMORY] = "Chế độ bộ nhớ GPU", [UI_MENU_MEMORY_DESC] = "Cách bộ nhớ game được chia sẻ với GPU.",
+    [UI_MENU_MEMORY] = "Chế độ bộ nhớ GPU",
+    [UI_MENU_MEMORY_DESC] = "Cách GPU truy cập bộ nhớ của game. Tự động: Phản chiếu với card đồ họa rời, Nhập với đồ "
+                            "họa tích hợp. Nhập: GPU đọc trực tiếp bộ nhớ game. Phản chiếu: GPU làm việc trên bản sao "
+                            "trong bộ nhớ video, nhanh hơn nhiều trên card rời. Kiểm tra: Phản chiếu kèm đối chiếu "
+                            "bản sao với bộ nhớ game, để thử nghiệm.",
     [UI_MENU_MEMORY_AUTO] = "Tự động", [UI_MENU_MEMORY_IMPORT] = "Nhập", [UI_MENU_MEMORY_MIRROR] = "Phản chiếu",
     [UI_MENU_MEMORY_VERIFY] = "Kiểm tra",
     [UI_MENU_TEX_ALIAS] = "Chồng họa tiết", [UI_MENU_TEX_ALIAS_DESC] = "Một họa tiết mới tạo đè lên bộ nhớ của họa tiết đang dùng sẽ bắt đầu với nội dung đó thay vì trống.",
@@ -10651,25 +11257,35 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_FIX_ZERO] = "Xóa sạch bộ nhớ GPU mới",
     [UI_MENU_FIX_ZERO_DESC] = "Các vùng nhớ GPU mới bắt đầu với toàn số không, như bộ nhớ Switch.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Hạt sau DLAA",
-    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Với DLAA, bụi và các hạt khác được vẽ đè lên hình DLSS đã làm mịn, như game "
-                                        "vẽ chúng khi không có DLSS: các hạt nhỏ trong sương mù (đền thờ) không còn "
-                                        "biến mất hay để lại vệt. Sương mù và mây vẫn đi qua DLSS, nên các cạnh ở xa "
-                                        "trên nền trời vẫn sạch. Tắt: DLSS cũng xử lý các hạt này, như trước. Chỉ ở "
-                                        "chế độ DLAA; các chế độ phóng to DLSS luôn xử lý chúng. Áp dụng ngay.",
+    [UI_MENU_DLAA_EFFECTS_AFTER_DESC] = "Ở chế độ phóng to Gốc (DLAA), bụi và các hạt khác được vẽ lên trên hình mà "
+                                        "DLSS đã làm mượt, giống như game vẽ khi không có DLSS: hạt nhỏ trong sương "
+                                        "mù (đền thờ) không còn biến mất hay để vệt. Sương mù và mây vẫn đi qua DLSS, "
+                                        "nên các cạnh xa trên nền trời vẫn sạch. Tắt: DLSS xử lý cả các hạt. Chỉ ở "
+                                        "chế độ Gốc; các chế độ khác luôn xử lý chúng. Áp dụng ngay.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Phơi sáng DLSS cố định",
     [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS lấy độ sáng của hình game như nó vốn có thay vì ước lượng phơi sáng từ từng "
                                          "khung hình: trong cảnh tối (Depths) các vùng sương lớn không còn tối hoặc sáng đi "
                                          "một khung hình khi camera di chuyển. Tắt: DLSS tự ước lượng phơi sáng, như trước. "
                                          "Áp dụng ngay.",
     [UI_MENU_BIND_SKIP] = "Bỏ qua liên kết lặp lại",
-    [UI_MENU_BIND_SKIP_DESC] = "Tối ưu hóa: bỏ qua các liên kết không đổi.",
-    [UI_MENU_SHADER_MEMO] = "Ghi nhớ bộ đổ bóng", [UI_MENU_SHADER_MEMO_DESC] = "Tối ưu hóa: ghi nhớ các lần tra cứu bộ đổ bóng.",
-    [UI_MENU_PIPE_MEMO] = "Ghi nhớ đường ống", [UI_MENU_PIPE_MEMO_DESC] = "Tối ưu hóa: dùng lại đường ống của lệnh vẽ trước khi trạng thái lặp lại.",
-    [UI_MENU_TEX_MEMO] = "Ghi nhớ liên kết họa tiết", [UI_MENU_TEX_MEMO_DESC] = "Tối ưu hóa: ghi nhớ bộ mô tả họa tiết giữa các lệnh vẽ.",
+    [UI_MENU_BIND_SKIP_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: các liên kết tài nguyên không đổi sẽ không dựng "
+                               "lại. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
+    [UI_MENU_SHADER_MEMO] = "Ghi nhớ bộ đổ bóng",
+    [UI_MENU_SHADER_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: shader của lần vẽ được ghi nhớ cho tới khi game "
+                                 "đổi chúng. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
+    [UI_MENU_PIPE_MEMO] = "Ghi nhớ đường ống",
+    [UI_MENU_PIPE_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: pipeline của lần vẽ trước được dùng lại khi trạng "
+                               "thái lặp lại. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
+    [UI_MENU_TEX_MEMO] = "Ghi nhớ liên kết họa tiết",
+    [UI_MENU_TEX_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: liên kết texture được ghi nhớ giữa các lần vẽ. Chỉ "
+                              "tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_DESC_TEMPLATE] = "Mẫu bộ mô tả",
-    [UI_MENU_DESC_TEMPLATE_DESC] = "Tối ưu hóa: cập nhật bộ mô tả hàng loạt.",
-    [UI_MENU_PUSH_SKIP] = "Bỏ qua hằng số đẩy lặp lại",
-    [UI_MENU_PUSH_SKIP_DESC] = "Tối ưu hóa: bỏ qua các hằng số đẩy không đổi.",
+    [UI_MENU_DESC_TEMPLATE_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: liên kết tài nguyên được đưa cho driver theo "
+                                   "bố cục chuẩn bị trước (Vulkan descriptor template). Chỉ tắt để thử xem nó có gây "
+                                   "lỗi hình ảnh không.",
+    [UI_MENU_PUSH_SKIP] = "Bỏ qua push descriptor lặp lại",
+    [UI_MENU_PUSH_SKIP_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: lần vẽ không gửi lại liên kết tài nguyên (push "
+                               "descriptor) nếu chúng không đổi. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_SPLIT_DRAWS] = "Gửi GPU sớm",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Gửi công việc GPU theo từng phần sau mỗi N lệnh vẽ giữa các lượt vẽ để GPU bắt đầu sớm hơn; 0 là tắt.",
     [UI_MENU_VK_VALIDATION] = "Lớp kiểm tra",
@@ -10679,8 +11295,12 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_VK_DYN_VERTEX_DESC] = "Buộc bật hoặc tắt đầu vào đỉnh động; mặc định phụ thuộc GPU.",
     [UI_MENU_VK_DYN_A2C] = "Alpha sang độ phủ động",
     [UI_MENU_VK_DYN_A2C_DESC] = "Buộc bật hoặc tắt alpha sang độ phủ động. Mặc định: tắt trên trình điều khiển của AMD cho RDNA 2 trở xuống, nơi nhân vật bị vẽ đen khi bật, và trên trình điều khiển Windows của Intel cho GPU tích hợp, nơi tán lá bị nhiễu màu; bật ở các nơi khác.",
-    [UI_MENU_VK_SUBGROUP_PIN] = "Ghim kích thước nhóm con", [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Cố định kích thước nhóm con của bộ đổ bóng.",
-    [UI_MENU_TRACE] = "Nhật ký hiệu năng", [UI_MENU_TRACE_DESC] = "Ghi thời gian khung hình ra tệp.",
+    [UI_MENU_VK_SUBGROUP_PIN] = "Ghim kích thước nhóm con",
+    [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Chạy shader rộng 32 làn, bằng độ rộng GPU của Switch, khi driver cho phép. Tắt: "
+                                     "chạy theo độ rộng riêng của GPU. Hãy để bật trừ khi đang thử nghiệm.",
+    [UI_MENU_TRACE] = "Nhật ký hiệu năng",
+    [UI_MENU_TRACE_DESC] = "Thêm các dòng thời gian khung hình (CPU, GPU và thời gian chờ) vào totk.log trong thư mục "
+                           "log, để báo cáo hiệu năng.",
     [UI_MENU_FLIGHT] = "Hộp đen",
     [UI_MENU_FLIGHT_DESC] = "Giữ một lịch sử ngắn và lưu lại khi một khung hình bị đứng.",
     [UI_MENU_FLIGHT_SPIKE_MS] = "Ngưỡng đứng hình (ms)",
@@ -10845,6 +11465,9 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NO_KIT] = "cần bản cài do trình cài đặt tạo",
     [UI_MENU_UPDATE_LAUNCHER] = "RecompLauncher giữ game luôn mới nhất: nó tự cài mọi bản phát hành mới.",
     [UI_MENU_UPDATE_LAUNCHER_SHORT] = "RecompLauncher cập nhật game",
+    [UI_MENU_UPDATE_NOTES] = "Có gì mới",
+    [UI_MENU_UPDATE_NOTES_DESC] = "Thay đổi của mọi bản phát hành kể từ bản bạn có, mới nhất trước. A hoặc nhấp chuột mở trang của bản mới nhất trên GitHub; con lăn chuột cuộn văn bản này.",
+    [UI_MENU_UPDATE_DONE_TOAST] = "Đã cập nhật game: Có gì mới trong mục Cập nhật (F1, Chung) liệt kê các thay đổi",
 };
 
 #define SWKBD_ONLY(name, ...) static const char *const name[UI_TEXT_COUNT] = {SWKBD(__VA_ARGS__)}

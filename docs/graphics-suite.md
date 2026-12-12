@@ -42,8 +42,11 @@ Runs **before the HUD**, so the interface keeps its own colours while the 3D sce
 
 - Tonemap shader swap with **Game**, **Filmic** and **AgX** curves, in linear light through a **16F scene alias and
   scratch** at full resolution.
-- Pre-HUD compute grade: exposure, contrast, saturation, vibrance, hue, temp/tint, gains, black/white points, pivot,
-  S-curve, shadows/highlights, mono and scene-linear white balance.
+- Pre-HUD compute grade: exposure, contrast, saturation, vibrance, chroma, hue, temp/tint, gains, black/white points,
+  pivot, S-curve, shadows/highlights, mono and scene-linear white balance.
+- **Chroma** scales every colour's OkLab chroma by the same factor at the same hue and lightness, so blue stays blue
+  and saturated colours keep their brightness, unlike Saturation, which blends towards grey in RGB. Raised chroma is
+  eased into what the screen can show instead of being clipped there, which would move the hue.
 - **10-bit SDR output** with ordered (Bayer 4×4) or triangular-PDF dither, **`.cube` 3D LUTs** (33³ or 65³,
   tetrahedral or trilinear), **clarity**, and HDR output graded the same way.
 - **On:** the **Color** tab; the keys start `color_`, with `color_sdr_*` and `color_hdr_*` for the two grades.
@@ -153,8 +156,8 @@ the HeapDef, so the range itself is the only lever there is.
 | Group | Keys |
 |---|---|
 | Cel shading | `cel_shading` |
-| Colour, SDR | `color_sdr_exposure` `_contrast` `_saturation` `_vibrance` `_hue` `_temp` `_tint` `_scene_temp` `_scene_tint` `_gain_r/g/b` `_brightness` `_black` `_white` `_pivot` `_gamma` `_scurve` `_shadows` `_highlights` `_mono` |
-| Colour, HDR | `color_hdr_exposure` `_contrast` `_saturation` `_hue` `_temp` `_tint` `_gain_r/g/b` `_pivot` `_gamma` `_vibrance` `_mono` |
+| Colour, SDR | `color_sdr_exposure` `_contrast` `_saturation` `_vibrance` `_chroma` `_hue` `_temp` `_tint` `_scene_temp` `_scene_tint` `_gain_r/g/b` `_brightness` `_black` `_white` `_pivot` `_gamma` `_scurve` `_shadows` `_highlights` `_mono` |
+| Colour, HDR | `color_hdr_exposure` `_contrast` `_saturation` `_hue` `_temp` `_tint` `_gain_r/g/b` `_pivot` `_gamma` `_vibrance` `_chroma` `_mono` |
 | Colour, shared | `color_curve` `color_preset` `color_bypass` `color_game_grade` `color_output_depth` `color_dither` `color_lut` `color_lut_interp` `color_lut_strength` `color_clarity` `color_clarity_radius` `color_clarity_thresh` |
 | Free camera | `freecam_patch` `freecam_pad` `freecam_key` `freecam_move_speed` `freecam_turn_speed` `freecam_roll` `freecam_orbit` `freecam_invert_y` `freecam_smooth` `freecam_time_scale` `freecam_time_scope` `freecam_hide_hud` `freecam_fov` `freecam_path_duration` `freecam_path_ease` `freecam_path_loop` |
 | Photo DoF | `dof_enable` `dof_focus_dist` `dof_focus_mode` `dof_aperture` `dof_max_blur` `dof_bokeh_gain` `dof_near_blur` |

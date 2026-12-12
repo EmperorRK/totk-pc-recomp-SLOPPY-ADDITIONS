@@ -131,6 +131,22 @@ uint8_t *ldr_read_verified(const char *dir, const char *file, size_t *len) {
     return read_path_verified(path, want, len, "extract the game first: tools/extract.py");
 }
 
+uint8_t *ldr_read_checked(const char *dir, const char *file, size_t *len, int *matches) {
+    const char *want = NULL;
+    for (int i = 0; i < rt_exefs_sha256_count; i++)
+        if (!strcmp(rt_exefs_sha256[i].file, file)) want = rt_exefs_sha256[i].sha256;
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", dir, file);
+    uint8_t *p = read_file(path, len);
+    if (!p) rt_fatal("loader: cannot read %s (extract the game first: tools/extract.py)", path);
+    uint8_t d[32];
+    char hex[65];
+    rt_sha256(p, *len, d);
+    hex32(d, hex);
+    *matches = want && !strcmp(hex, want);
+    return p;
+}
+
 // ---- NSO
 static size_t lz4_decompress(const uint8_t *src, size_t srclen, uint8_t *dst, size_t dstlen) {
     const uint8_t *s = src, *se = src + srclen;

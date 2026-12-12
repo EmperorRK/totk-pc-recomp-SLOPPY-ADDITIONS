@@ -36,9 +36,16 @@ static ImGuiKey key_of(WPARAM vk) {
     case VK_CONTROL: return ImGuiKey_LeftCtrl;
     case 'Q': return ImGuiKey_Q;   // previous tab
     case 'E': return ImGuiKey_E;   // next tab
+    // the rest of what a typed entry takes (option_rows.cpp entry_char): a decimal point, a minus and the x of a size
+    case VK_OEM_PERIOD: return ImGuiKey_Period;
+    case VK_DECIMAL: return ImGuiKey_KeypadDecimal;
+    case VK_OEM_MINUS: return ImGuiKey_Minus;
+    case VK_SUBTRACT: return ImGuiKey_KeypadSubtract;
+    case 'X': return ImGuiKey_X;
+    case VK_MULTIPLY: return ImGuiKey_KeypadMultiply;
     default: break;
     }
-    // the digits, for a typed number (option_rows.cpp opt_number_entry)
+    // the digits, for a typed entry (option_rows.cpp entry_char)
     if (vk >= '0' && vk <= '9') return (ImGuiKey)(ImGuiKey_0 + (vk - '0'));
     if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return (ImGuiKey)(ImGuiKey_Keypad0 + (vk - VK_NUMPAD0));
     return ImGuiKey_None;

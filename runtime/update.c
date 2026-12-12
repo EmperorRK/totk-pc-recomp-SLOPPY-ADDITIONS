@@ -17,6 +17,12 @@
 // version a start already tried to install, so a failed or cancelled install does not start again at every start;
 // Install now in the menu clears it and tries again.
 //
+// What's new: the check writes build-cache/update/notes.txt with the changes of every release since the installed one
+// (selfupdate.py write_notes), and the Updates rows show it (update_notes). The first start after an in-game update
+// (status.json still names the release it staged, update_status's installed) runs a check at once, auto_update or
+// not, so a kit whose old selfupdate.py wrote no notes gets them now and the file says "current" again; a toast a few
+// seconds into the start says where to read them.
+//
 // A source build or the Linux AppImage has no build kit: selfupdate.py answers "unsupported" and the rows say so.
 //
 // Under RecompLauncher (RECOMPLAUNCHER=1, which it sets for the game and its setup step) none of this runs: the launcher
@@ -47,6 +53,8 @@ static uint64_t g_next_read_ms;
 static int g_install;            // update_install_arm: the window's close starts "apply"
 static int g_watch;              // a "prepare" this process started: update_tick toasts when it is ready
 static uint64_t g_watch_next_ms, g_watch_since;
+static int g_updated;            // update_boot: this is the first start after an in-game update; update_tick toasts
+static uint64_t g_updated_at_ms;
 
 // The install folder, with a trailing separator.
 static int install_dir(char *out, size_t cap) {
@@ -174,6 +182,11 @@ static int version_newer(const char *remote, const char *local) {
     return 0;
 }
 
+static int version_same(const char *a, const char *b) {
+    long x[8], y[8];
+    return version_parts(a, x) && version_parts(b, y) && !version_newer(a, b) && !version_newer(b, a);
+}
+
 static void read_status(UpdateStatus *st) {
     memset(st, 0, sizeof *st);
     char dir[PLAT_PATH_MAX], path[PLAT_PATH_MAX + 64];
@@ -208,6 +221,8 @@ static void read_status(UpdateStatus *st) {
         // current; "installing" seen from a running game that is still older is an install that failed or was
         // cancelled, and its staged setup is still there to try again.
         int waiting = st->state == UPDATE_AVAILABLE || st->state == UPDATE_READY || st->state == UPDATE_INSTALLING;
+        st->installed = (st->state == UPDATE_READY || st->state == UPDATE_INSTALLING) && version_same(st->latest,
+                                                                                                    rt_port_version);
         if (waiting && !version_newer(st->latest, rt_port_version)) {
             st->state = UPDATE_CURRENT;
             st->full_only = 0;
@@ -293,17 +308,25 @@ int update_on_exit(void) {
 
 void update_boot(void) {
     const RtConfig *rc = rt_config();
-    if (!cfg_bool("TOTK_AUTO_UPDATE") || rc->seconds || rc->boot || rc->shot) return;
+    if (rc->seconds || rc->boot || rc->shot) return;
+    int on = cfg_bool("TOTK_AUTO_UPDATE");
     if (update_launcher_managed()) {
-        rt_log("update: auto_update is on, but RecompLauncher installs the releases of this game; left to it");
+        if (on) rt_log("update: auto_update is on, but RecompLauncher installs the releases of this game; left to it");
         return;
     }
     if (!update_supported()) {
-        rt_log("update: auto_update is on, but this install has no setup build kit to update with");
+        if (on) rt_log("update: auto_update is on, but this install has no setup build kit to update with");
         return;
     }
     UpdateStatus st;
     update_status(&st);
+    if (st.installed) {   // the first start after an in-game update: its notes, and the file current again
+        rt_log("update: %s was installed from the game; checking for its notes", st.latest);
+        g_updated = 1;
+        update_run(on ? "prepare" : "check");
+        return;
+    }
+    if (!on) return;
     if (st.state == UPDATE_READY && version_newer(st.latest, rt_port_version)) {
         char path[PLAT_PATH_MAX + 64], skip[64] = "";
         skip_path(path, sizeof path);
@@ -329,8 +352,15 @@ void update_boot(void) {
 }
 
 void update_tick(void) {
-    if (!g_watch) return;
     uint64_t now = plat_now_ms();
+    if (g_updated) {   // a few seconds in, so the toast is not lost while the first frames are still loading
+        if (!g_updated_at_ms) g_updated_at_ms = now + 5000;
+        else if (now >= g_updated_at_ms) {
+            g_updated = 0;
+            menu_toast(UI_MENU_UPDATE_DONE_TOAST, 10000);
+        }
+    }
+    if (!g_watch) return;
     if (now < g_watch_next_ms) return;
     g_watch_next_ms = now + 2000;
     UpdateStatus st;
@@ -341,4 +371,44 @@ void update_tick(void) {
     if (st.running || st.state == UPDATE_CHECKING || st.state == UPDATE_NONE) return;
     g_watch = 0;
     if (st.state == UPDATE_READY) menu_toast(UI_MENU_UPDATE_READY_TOAST, 6000);
+}
+
+// ---- release notes
+
+#define NOTES_CAP (64 * 1024)   // selfupdate.py NOTES_MAX is 48 KiB; the rest is room for one long last entry
+static char g_notes[NOTES_CAP + 1];
+static char g_notes_top[64];
+static uint64_t g_notes_next_ms;
+static int g_notes_ok;
+
+const char *update_notes(char *top, size_t cap) {
+    uint64_t now = plat_now_ms();
+    if (now >= g_notes_next_ms) {
+        g_notes_next_ms = now + 1000;
+        g_notes_ok = 0;
+        char dir[PLAT_PATH_MAX], path[PLAT_PATH_MAX + 64];
+        uint64_t n = 0;
+        char *text = NULL;
+        if (install_dir(dir, sizeof dir)) {
+            snprintf(path, sizeof path, "%s" UPDATE_DIR "/notes.txt", dir);
+            text = (char *)plat_file_read(path, &n);
+        }
+        if (text && n > 3 && !memcmp(text, "== ", 3)) {
+            if (n > NOTES_CAP) {   // cut at a line end, so no UTF-8 character is split
+                n = NOTES_CAP;
+                while (n && text[n - 1] != '\n') n--;
+            }
+            memcpy(g_notes, text, n);
+            g_notes[n] = 0;
+            size_t k = 0;   // "== 1.3.8 (2026-12-12)": the newest release's number
+            for (const char *p = g_notes + 3; *p && !strchr(" \r\n", *p) && k + 1 < sizeof g_notes_top; p++)
+                g_notes_top[k++] = *p;
+            g_notes_top[k] = 0;
+            g_notes_ok = k && !version_newer(rt_port_version, g_notes_top);
+        }
+        free(text);
+    }
+    if (!g_notes_ok) return NULL;
+    if (top && cap) snprintf(top, cap, "%s", g_notes_top);
+    return g_notes;
 }

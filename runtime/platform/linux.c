@@ -2220,7 +2220,11 @@ int plat_unpack(const char *archive, const char *dest, char *err, size_t cap) {
         return 0;
     }
     int st = 0;
-    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    while (waitpid(pid, &st, 0) < 0) {
+        if (errno == EINTR) continue;
+        snprintf(err, cap, "cannot wait for bsdtar (%s)", strerror(errno));
+        return 0;
+    }
     if (WIFEXITED(st) && WEXITSTATUS(st) == 0) return 1;
     snprintf(err, cap, "bsdtar could not unpack it (status %d)", st);
     return 0;

@@ -1114,17 +1114,13 @@ static void freecam_gate(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
         float lt = trigger_unit(trigger_seen[0]), rt = trigger_unit(trigger_seen[1]);
         if (*b >> B_ZL & 1) lt = 1;
         if (*b >> B_ZR & 1) rt = 1;
+        // D-pad left / right roll and up / down zoom. b already holds the keyboard's binds (1 to 4 by default), so the
+        // keyboard needs no keys of its own: Q and E roll used to, and Q is also L, the speed halving below.
         float roll = 0.0f, fov = 0.0f;
         if (*b >> B_LEFT & 1) roll -= 1.0f;
         if (*b >> B_RIGHT & 1) roll += 1.0f;
         if (*b >> B_UP & 1) fov -= 1.0f;
         if (*b >> B_DOWN & 1) fov += 1.0f;
-        if (ikb_foreground()) {
-            if (ikb_down(KEY_Q)) roll -= 1.0f;
-            if (ikb_down(KEY_E)) roll += 1.0f;
-        }
-        if (roll < -1.0f) roll = -1.0f;
-        if (roll > 1.0f) roll = 1.0f;
         FreecamPad fp = {sl[0] / (float)STICK_MAX, sl[1] / (float)STICK_MAX, sr[0] / (float)STICK_MAX,
                          sr[1] / (float)STICK_MAX, lt, rt, roll, fov};
         freecam_pad(&fp);

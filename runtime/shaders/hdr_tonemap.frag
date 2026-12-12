@@ -29,7 +29,7 @@ layout(location = 0) out vec4 color;
 layout(set = 0, binding = 0, std140) uniform SupportBuffer {
     vec4 pad[92];
     vec4 hdr;     // byte 1472 (vk_exec_draw.c support_fill): game white / HUD white, peak / game white, hue correction
-    vec4 cg[4];   // bytes 1488..1551: HDR colour grading parity (Milestone 1 Phase 1.5)
+    vec4 cg[4];   // bytes 1488..1551: HDR colour grading parity (Milestone 1 Phase 1.5); cg[3].y = OkLab chroma
 } support_buffer;
 layout(set = 0, binding = 1) uniform sampler2D fp_t_tcb_8;
 layout(set = 0, binding = 2) uniform sampler2D fp_t_tcb_A;
@@ -290,6 +290,64 @@ vec3 saturation_grade(vec3 c, vec4 w, vec4 g) {
     return vec3(m) + (c - vec3(m)) * grade;
 }
 
+// OkLab (Björn Ottosson, https://bottosson.github.io/posts/oklab/, reference code in the public domain): linear sRGB
+// to lightness L and the opponent axes a, b, and back. Chroma is the length of (a, b), hue its angle.
+float oklab_cbrt(float x) { return sign(x) * pow(abs(x), 1.0 / 3.0); }
+
+vec3 lin_to_oklab(vec3 c) {
+    float l = oklab_cbrt(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b);
+    float m = oklab_cbrt(0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b);
+    float s = oklab_cbrt(0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b);
+    return vec3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+}
+
+vec3 oklab_to_lin(vec3 lab) {
+    float l = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+    float m = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+    float s = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+    l = l * l * l; m = m * m * m; s = s * s * s;
+    return vec3(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+}
+
+// Whether every channel of linear c is in 0..top (a little slack for rounding).
+bool oklab_in_gamut(vec3 c, float top) {
+    return all(greaterThanEqual(c, vec3(-1e-4))) && all(lessThanEqual(c, vec3(top * (1.0 + 1e-4))));
+}
+
+// The Chroma setting: scales the OkLab chroma of linear c by k, at the same lightness and hue, so every colour gets
+// more or less intense by the same factor. Raised chroma is eased into the gamut (channels 0..top) instead of crossing
+// it, because the clamp after it would move the hue: past the larger of the old chroma and 80 % of the gamut edge's
+// chroma at this lightness and hue (found by bisection), the new chroma approaches the edge along 1 - e^-x. A colour
+// already outside the gamut, or whose grey is, keeps its chroma when k raises it. k 1 returns c unchanged.
+vec3 oklab_chroma(vec3 c, float k, float top) {
+    vec3 lab = lin_to_oklab(c);
+    float chroma = length(lab.yz);
+    if (chroma < 1e-6) return c;
+    vec2 hue = lab.yz / chroma;
+    float want = chroma * k;
+    if (k > 1.0) {
+        if (!oklab_in_gamut(c, top) || !oklab_in_gamut(oklab_to_lin(vec3(lab.x, 0.0, 0.0)), top)) {
+            want = chroma;
+        } else {
+            float hi = want * 1.5 + 1e-4;   // in the gamut there: the colour is far from the edge, no easing
+            if (!oklab_in_gamut(oklab_to_lin(vec3(lab.x, hue * hi)), top)) {
+                float lo = chroma;
+                for (int i = 0; i < 16; i++) {
+                    float mid = 0.5 * (lo + hi);
+                    if (oklab_in_gamut(oklab_to_lin(vec3(lab.x, hue * mid)), top)) lo = mid; else hi = mid;
+                }
+                float knee = max(chroma, 0.8 * lo), room = lo - knee;
+                if (want > knee) want = room > 1e-6 ? knee + room * (1.0 - exp(-(want - knee) / room)) : knee;
+            }
+        }
+    }
+    return oklab_to_lin(vec3(lab.x, hue * want));
+}
+
 vec3 per_channel_neutwo_bt2020(vec3 c709, float peak) {
     vec3 c = max(to_bt2020(c709), vec3(0.0));
     c = vec3(neutwo(c.r, peak), neutwo(c.g, peak), neutwo(c.b, peak));
@@ -338,7 +396,8 @@ void main() {
     float grade_scale = max_channel_neutwo_scale(c);
     c = saturation_grade(c * grade_scale, w, g) / grade_scale;
 
-    // HDR colour grading parity (linear contrast around 0.18 pivot, gamma, saturation/vibrance/hue, RGB gain, mono)
+    // HDR colour grading parity (linear contrast around 0.18 pivot, gamma, saturation/vibrance/OkLab chroma/hue, RGB
+    // gain, mono)
     if (cg_on) {
         float cont = support_buffer.cg[1].x;
         if (cont != 1.0 && cont > 0.0) {
@@ -355,6 +414,10 @@ void main() {
             float cur_s = mx > 1e-4 ? (mx - mn) / mx : 0.0;
             c = max(mix(vec3(l), c, max(0.0, sat + vib * (1.0 - cur_s))), vec3(0.0));
         }
+        // In linear BT.709 before the display mapping: the gamut here is only the non-negative clamp below (Neutwo
+        // brings bright values down later), so raised chroma is eased only into non-negative channels.
+        float chroma = support_buffer.cg[3].y;
+        if (chroma != 1.0) c = max(oklab_chroma(max(c, vec3(0.0)), chroma, 3.0e38), vec3(0.0));
         if (support_buffer.cg[2].x != 0.0) c = hdr_rotate_hue(c, support_buffer.cg[2].x);
         c *= support_buffer.cg[2].yzw;
         if (support_buffer.cg[3].w > 0.5) c = vec3(dot(c, vec3(0.2126, 0.7152, 0.0722)));

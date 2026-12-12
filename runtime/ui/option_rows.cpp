@@ -40,11 +40,14 @@ static bool g_disable_next;              // opt_disable_next: the next row is gr
 static const char *g_disable_note;
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
-struct Desc { char text[UI_DESC_BYTES]; };
+// ext: a long text shown in place of text (opt_long_desc_next); it outlives the frame, text stays its short form.
+struct Desc { char text[UI_DESC_BYTES]; const char *ext; };
 static Desc g_hover, g_focus, g_first, g_shown;
+static const char *g_long_next;   // opt_long_desc_next: the next row's long description
 
 // disabled: the note of a row opt_disable_next greyed out, else NULL.
 static void desc_set(Desc &d, const char *desc, const char *key, const CfgMeta *m, const char *disabled) {
+    d.ext = NULL;
     int n = snprintf(d.text, sizeof d.text, "%s", desc);
     if (n < 0 || n >= (int)sizeof d.text) return;
     if (disabled)
@@ -56,6 +59,8 @@ static void desc_set(Desc &d, const char *desc, const char *key, const CfgMeta *
 }
 
 void opt_focus_first(void) { g_focus_req = true; }
+
+void opt_long_desc_next(const char *text) { g_long_next = text && *text ? text : NULL; }
 
 void opt_focus_key(const char *key) { snprintf(g_focus_key, sizeof g_focus_key, "%s", key); }
 
@@ -94,29 +99,50 @@ void opt_begin(const char *id, float scale) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 3.5f * scale));
 }
 
-// The pull-down list lives in the description pane on the right, not over the rows.
-static struct { char key[64]; const char *values[32], *names[32]; int n, cur; } g_sel;
+// The pull-down list lives in the description pane on the right, not over the rows. It stays open over later frames,
+// so it keeps copies of the names and values: callers build them in arrays on their stack (the window and game sizes).
+// pick: the list is an opt_pick_text one, whose choice goes to the caller's index instead of a setting.
+enum { SEL_MAX = 128 };
+static struct {
+    char key[64];
+    char values[SEL_MAX][160], names[SEL_MAX][96];
+    int n, cur;
+    bool pick;
+} g_sel;
 static bool g_sel_open;
+static int g_sel_close_frame = -1;   // the frame Esc / B closed the list
+static char g_picked_id[64];   // opt_pick_text: the row whose list was chosen from; g_picked the index chosen
+static int g_picked;
 static void apply(const char *key, const char *value);
-static void select_open(const char *key, const char *const *values, const char *const *names, int n, int cur) {
+static void select_open(const char *key, const char *const *values, const char *const *names, int n, int cur,
+                        bool pick = false) {
     snprintf(g_sel.key, sizeof g_sel.key, "%s", key);
-    int k = n < 32 ? n : 32;
-    for (int i = 0; i < k; i++) g_sel.values[i] = values[i], g_sel.names[i] = names[i];
-    g_sel.n = k, g_sel.cur = cur;
+    int k = n < SEL_MAX ? n : SEL_MAX;
+    for (int i = 0; i < k; i++) {
+        snprintf(g_sel.values[i], sizeof g_sel.values[i], "%s", values ? values[i] : "");
+        snprintf(g_sel.names[i], sizeof g_sel.names[i], "%s", names[i]);
+    }
+    g_sel.n = k, g_sel.cur = cur, g_sel.pick = pick;
     g_sel_open = true;
 }
 static void select_draw(void) {
     ImGui::TextUnformatted(menu_text(UI_MENU_CHOOSE));
     for (int i = 0; i < g_sel.n; i++) {
+        ImGui::PushID(i);   // two entries may show the same name
         if (ImGui::Selectable(g_sel.names[i], i == g_sel.cur)) {
-            apply(g_sel.key, g_sel.values[i]);
+            if (g_sel.pick) snprintf(g_picked_id, sizeof g_picked_id, "%s", g_sel.key), g_picked = i;
+            else apply(g_sel.key, g_sel.values[i]);
             g_sel_open = false;
         }
         if (i == g_sel.cur) ImGui::SetItemDefaultFocus();
+        ImGui::PopID();
     }
     if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-        g_sel_open = false;
+        g_sel_open = false, g_sel_close_frame = ImGui::GetFrameCount();
 }
+
+// The frame Esc / B closed the list counts as open, so that press closes only the list and not the whole menu.
+bool opt_list_open(void) { return g_sel_open || g_sel_close_frame == ImGui::GetFrameCount(); }
 
 void opt_end(void) {
     ImGui::PopStyleVar();
@@ -157,7 +183,7 @@ void opt_end(void) {
     ImGui::BeginChild("##desc", ImVec2(avail.x - gap, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, g_sel_open ? 0 : ImGuiWindowFlags_NoNav);
     ImGui::PopStyleVar();
     ImGui::PushTextWrapPos(0);
-    if (g_sel_open) select_draw(); else { ImGui::TextUnformatted(g_shown.text); }
+    if (g_sel_open) select_draw(); else { ImGui::TextUnformatted(g_shown.ext ? g_shown.ext : g_shown.text); }
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
     ImGui::PopID();
@@ -177,7 +203,9 @@ struct RowView {
 static int row_text(const char *key, const char *label, const char *desc, const RowView &v, bool movable) {
     const CfgMeta *m = cfg_meta(key);
     const char *disabled = g_disable_next ? g_disable_note : NULL;
+    const char *ext = g_long_next;
     g_disable_next = false;
+    g_long_next = NULL;
     bool off = disabled || cfg_from_env(key) != 0;
     ImGui::PushID(key);
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -218,9 +246,9 @@ static int row_text(const char *key, const char *label, const char *desc, const 
                 step = 4;
         }
     }
-    if (foc) desc_set(g_focus, desc, key, m, disabled);
-    if (hov) desc_set(g_hover, desc, key, m, disabled);
-    if (!g_first.text[0]) desc_set(g_first, desc, key, m, disabled);
+    if (foc) desc_set(g_focus, desc, key, m, disabled), g_focus.ext = ext;
+    if (hov) desc_set(g_hover, desc, key, m, disabled), g_hover.ext = ext;
+    if (!g_first.text[0]) desc_set(g_first, desc, key, m, disabled), g_first.ext = ext;
 
     ImDrawList *dl = ImGui::GetWindowDrawList();
     ImFont *font = ImGui::GetFont();
@@ -390,9 +418,7 @@ static bool choice_impl(const char *key, const char *label, const char *desc, co
             break;
         }
     RowView v = {cur >= 0 ? names[cur] : now, cur == def, true, note};
-    ImVec2 rp = ImGui::GetCursorScreenPos();
     int step = row_text(key, label, desc, v, false);
-    bool changed = false;
     if (n > 2) {
         if (step == 2) select_open(key, values, names, n, cur);   // the list opens in the description pane
         if (step == -1 || step == 1) {   // the arrows still step, so a short list needs no popup
@@ -443,6 +469,114 @@ bool opt_choice(const char *key, UiTextId label, const UiTextId *names, int n, U
     return opt_choice_list(key, label, values, shown, n, desc, -1, note);
 }
 
+// ---- typed entries: a number (or a size such as 2560x1080) typed in on a row. The keys arrive as ImGui keys
+// (menu_win.cpp and menu_sdl.cpp map the digits, the keypad, '.', '-' and 'x'), as the menu gets no character messages.
+enum { ENTRY_SET = 5 };        // entry_row: the typed text was set
+static char g_entry_id[64];   // the row being typed in; "" none
+static char g_entry_buf[16];
+static int g_entry_cancel_frame = -1;
+
+bool opt_entry_active(void) { return g_entry_id[0] || g_entry_cancel_frame == ImGui::GetFrameCount(); }
+
+// The character a key pressed this frame types: a digit, or one of accept's extra characters ('.', '-', 'x'); 0 none.
+static char entry_char(const char *accept) {
+    for (int d = 0; d < 10; d++)
+        if (ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_0 + d)) || ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_Keypad0 + d)))
+            return (char)('0' + d);
+    static const struct { ImGuiKey key; char c; } extra[] = {
+        {ImGuiKey_Period, '.'}, {ImGuiKey_KeypadDecimal, '.'}, {ImGuiKey_Minus, '-'},
+        {ImGuiKey_KeypadSubtract, '-'}, {ImGuiKey_X, 'x'}, {ImGuiKey_KeypadMultiply, 'x'}};
+    for (const auto &e : extra)
+        if (strchr(accept, e.c) && ImGui::IsKeyPressed(e.key)) return e.c;
+    return 0;
+}
+
+// A row that can be typed in. Not typing, it is row_text with idle and returns its step (-1 / +1 / 2), except that the
+// keyboard starts typing: Enter or a click on the row (a controller's A too when pad_types; otherwise A keeps its step,
+// as a controller has no keys to type with), or a character typed while the row is selected, which becomes the first
+// one. Typing, the row shows the text so far: Backspace deletes, Enter / A / a click sets it (ENTRY_SET, the text in
+// out), Esc / B or moving off the row cancels.
+static int entry_row(const char *id, const char *label, const char *desc, const RowView &idle, const char *accept,
+                     bool pad_types, char *out, size_t cap) {
+    bool off = g_disable_next || cfg_from_env(id);
+    bool editing = g_entry_id[0] && !strcmp(g_entry_id, id);
+    if (editing && off) g_entry_id[0] = 0, editing = false;
+    if (!editing) {
+        int s = row_text(id, label, desc, idle, false);
+        char c = !off && !g_sel_open && ImGui::IsItemFocused() ? entry_char(accept) : 0;
+        bool start = c || (s == 2 && (pad_types || !ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false)));
+        if (!start) return s;
+        snprintf(g_entry_id, sizeof g_entry_id, "%s", id);   // this frame's Enter / click only opened it
+        g_entry_buf[0] = c, g_entry_buf[1] = 0;
+        return 0;
+    }
+    char shown[sizeof g_entry_buf + 2];
+    snprintf(shown, sizeof shown, "%s_", g_entry_buf);
+    RowView rv = {shown, false, false, menu_text(UI_MENU_ENTRY_HINT)};
+    int s = row_text(id, label, desc, rv, false);
+    if (!ImGui::IsItemFocused() && !ImGui::IsItemHovered()) {   // the cursor moved on, or a click elsewhere
+        g_entry_id[0] = 0;
+        return 0;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+        g_entry_id[0] = 0;
+        g_entry_cancel_frame = ImGui::GetFrameCount();
+        return 0;
+    }
+    size_t len = strlen(g_entry_buf);
+    char c = entry_char(accept);
+    if (c && len + 1 < sizeof g_entry_buf - 4) g_entry_buf[len++] = c, g_entry_buf[len] = 0;
+    if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && len) g_entry_buf[--len] = 0;
+    if (s != 2 && !ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) return 0;   // A, Enter or a click sets it
+    g_entry_id[0] = 0;
+    if (!len) return 0;   // nothing typed: the value stays
+    snprintf(out, cap, "%s", g_entry_buf);
+    return ENTRY_SET;
+}
+
+bool opt_number_entry(const char *id, const char *key, UiTextId label, UiTextId desc, int lo, int hi, int cur,
+                      const char *fmt) {
+    if (cfg_from_env(key)) opt_disable_next(UI_MENU_SET_BY_ENV);
+    char shown[32], typed[16];
+    if (cur < lo) snprintf(shown, sizeof shown, "-");
+    else snprintf(shown, sizeof shown, fmt, cur);
+    RowView rv = {shown, false, true, nullptr};
+    int s = entry_row(id, menu_text(label), menu_text(desc), rv, "", true, typed, sizeof typed);
+    int n;
+    if (s == ENTRY_SET) n = atoi(typed);
+    else if (s == -1 || s == 1) n = (cur < lo ? lo : cur) + s * (g_held ? 10 : 1);
+    else return false;
+    n = n < lo ? lo : n > hi ? hi : n;
+    if (n == cur) return false;
+    char out[16];
+    snprintf(out, sizeof out, "%d", n);
+    apply(key, out);
+    return true;
+}
+
+bool opt_typed_row(const char *id, UiTextId label, UiTextId desc, const char *value, const char *accept, char *out,
+                   size_t cap) {
+    RowView rv = {value ? value : "", false, false, nullptr};
+    return entry_row(id, menu_text(label), menu_text(desc), rv, accept, true, out, cap) == ENTRY_SET;
+}
+
+bool opt_pick_text(const char *id, const char *label, const char *const *names, int n, int *cur, const char *desc,
+                   const char *note) {
+    if (g_picked_id[0] && !strcmp(g_picked_id, id)) {   // chosen from the list the last frame drew
+        g_picked_id[0] = 0;
+        *cur = g_picked;
+        return true;   // the shown entry chosen again counts too: the caller loads it again
+    }
+    if (n <= 0) return false;
+    if (*cur < 0 || *cur >= n) *cur = 0;
+    RowView rv = {names[*cur], false, n > 1, note};
+    int s = row_text(id, label, desc, rv, false);
+    if (s == 2) select_open(id, nullptr, names, n, *cur, true);
+    // left and right only move the selection: loading a camera path replaces the keyframes, so a step must not
+    if ((s == -1 && *cur > 0) || (s == 1 && *cur + 1 < n)) *cur += s;
+    return false;
+}
+
 bool opt_slider(const char *key, UiTextId label, float lo, float hi, UiTextId desc, float step, const char *fmt,
                 const char *note, const char *fallback) {
     const char *set = cfg_get(key);
@@ -455,16 +589,28 @@ bool opt_slider(const char *key, UiTextId label, float lo, float hi, UiTextId de
     char shown[48];
     snprintf(shown, sizeof shown, fmt, v);
     RowView rv = {shown, fabs(v - def) < step * 0.01, true, note};
-    int s = row(key, label, desc, rv);
+    // Enter, a click on the value or a typed digit types a value in; a controller's A still steps it (no keys to type with)
+    char typed[24];
+    int s = entry_row(key, menu_text(label), menu_text(desc), rv, lo < 0 ? ".-" : ".", false, typed, sizeof typed);
     if (!s) return false;
-    int steps = g_held && (hi - lo) > 40 * step ? 10 : 1;   // held: ten steps at a time over a long range
-    double n = round(v / step) * step + (s == 2 ? step : s * step * steps);
-    if (s == 2 && n > hi + step * 0.01) n = lo;   // A / click past the top goes round; left / right stop at the ends
-    n = n < lo ? lo : n > hi ? hi : n;
-    if (fabs(n - v) < step * 0.01) return false;
+    double n;
+    if (s == ENTRY_SET) {
+        char *end;
+        n = strtod(typed, &end);
+        if (end == typed) return false;
+        n = n < lo ? lo : n > hi ? hi : n;   // a typed value keeps its own figure, finer than the step if need be
+        if (step >= 1) n = round(n);         // but a whole-number setting stays whole
+    } else {
+        int steps = g_held && (hi - lo) > 40 * step ? 10 : 1;   // held: ten steps at a time over a long range
+        n = round(v / step) * step + (s == 2 ? step : s * step * steps);
+        if (s == 2 && n > hi + step * 0.01) n = lo;   // A past the top goes round; left / right stop at the ends
+        n = n < lo ? lo : n > hi ? hi : n;
+        if (step < 1) n = round(n / step) * step;
+    }
+    if (fabs(n - v) < 1e-6) return false;
     char out[32];
     if (step >= 1) snprintf(out, sizeof out, "%d", (int)lround(n));
-    else snprintf(out, sizeof out, "%g", round(n / step) * step);
+    else snprintf(out, sizeof out, "%.4g", n);
     // Landing on the fallback's value unsets the key (its line leaves totk.ini), so the row follows the fallback again.
     apply(key, fallback && fabs(n - cfg_double(fallback)) < step * 0.01 ? "" : out);
     return true;
@@ -497,72 +643,6 @@ bool opt_slider_word(const char *key, UiTextId label, float lo, float hi, float 
     if (!at_word && fabs(n - v) < step * 0.01) return false;
     char out[32];
     snprintf(out, sizeof out, "%d", (int)lround(n));
-    apply(key, out);
-    return true;
-}
-
-// ---- typed numbers (the frame rate limit's exact value): the digits are read as keys (menu_win.cpp and menu_sdl.cpp
-// map 0-9 and the keypad), as the menu gets no character messages
-static char g_entry_id[64];   // the row being typed in; "" none
-static char g_entry_buf[8];
-static int g_entry_cancel_frame = -1;
-
-bool opt_entry_active(void) { return g_entry_id[0] || g_entry_cancel_frame == ImGui::GetFrameCount(); }
-
-bool opt_number_entry(const char *id, const char *key, UiTextId label, UiTextId desc, int lo, int hi, int cur,
-                      const char *fmt) {
-    bool editing = g_entry_id[0] && !strcmp(g_entry_id, id);
-    if (cfg_from_env(key)) {
-        opt_disable_next(UI_MENU_SET_BY_ENV);
-        if (editing) g_entry_id[0] = 0, editing = false;
-    }
-    char shown[32];
-    if (editing) snprintf(shown, sizeof shown, "%s_", g_entry_buf);
-    else if (cur < lo) snprintf(shown, sizeof shown, "-");
-    else snprintf(shown, sizeof shown, fmt, cur);
-    RowView rv = {shown, false, !editing, editing ? menu_text(UI_MENU_ENTRY_HINT) : nullptr};
-    int s = row(id, label, desc, rv);
-    if (!editing) {
-        if (s == 2) {   // start typing; this frame's Enter / A only opened it
-            snprintf(g_entry_id, sizeof g_entry_id, "%s", id);
-            g_entry_buf[0] = 0;
-            return false;
-        }
-        if (s != -1 && s != 1) return false;
-        int base = cur < lo ? lo : cur;
-        int n = base + s * (g_held ? 10 : 1);
-        n = n < lo ? lo : n > hi ? hi : n;
-        if (n == cur) return false;
-        char out[16];
-        snprintf(out, sizeof out, "%d", n);
-        apply(key, out);
-        return true;
-    }
-    // typing: the cursor moved to another row (or a click elsewhere) cancels
-    if (!ImGui::IsItemFocused() && !ImGui::IsItemHovered()) {
-        g_entry_id[0] = 0;
-        return false;
-    }
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
-        g_entry_id[0] = 0;
-        g_entry_cancel_frame = ImGui::GetFrameCount();
-        return false;
-    }
-    size_t len = strlen(g_entry_buf);
-    for (int d = 0; d < 10; d++)
-        if ((ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_0 + d)) || ImGui::IsKeyPressed((ImGuiKey)(ImGuiKey_Keypad0 + d))) &&
-            len < 4) {
-            g_entry_buf[len++] = (char)('0' + d);
-            g_entry_buf[len] = 0;
-        }
-    if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && len) g_entry_buf[--len] = 0;
-    if (s != 2 && !ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) return false;   // A, Enter or a click sets it
-    g_entry_id[0] = 0;
-    if (!len) return false;   // nothing typed: the value stays
-    int n = atoi(g_entry_buf);
-    n = n < lo ? lo : n > hi ? hi : n;
-    char out[16];
-    snprintf(out, sizeof out, "%d", n);
     apply(key, out);
     return true;
 }

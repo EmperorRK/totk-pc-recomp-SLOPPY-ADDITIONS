@@ -153,9 +153,9 @@ Locked, the view stays where the flight left it and the game gets its input back
 points on screen, as the game steers him by the camera it draws. The right stick and the mouse turn the game camera,
 which still follows Link unseen.
 
-How the camera behaves is tuned on the **Camera** tab: roll and live FOV, orbit mode, smoothing, the move and turn
-speed scales, slow motion, a spline path recorder that saves to `freecam-paths/`, and photo-mode depth of field. See
-[menu.md](menu.md#camera) for the rows and what each one does.
+The **Free camera** tab controls roll, live FOV, orbit mode, smoothing, movement and turn speeds, slow motion and
+photo-mode depth of field. Its path recorder saves camera paths to `freecam-paths/`. See
+[menu.md](menu.md#free-camera) for the rows and what each one does.
 
 | Gamepad | Keyboard and mouse (default bindings) | Free camera |
 |---|---|---|
@@ -163,11 +163,13 @@ speed scales, slow motion, a spline path recorder that saves to `freecam-paths/`
 | ZR / ZL (RT / LT) | X / Z | straight up / down; a trigger by how far it is pressed |
 | Right stick | mouse, arrow keys | turn (yaw and pitch; pitch stops 5 degrees short of straight up or down) |
 | R / L (RB / LB) | R / Q | each press doubles / halves the speed, 0.25 to 512 m/s |
+| D-pad left / right | 1 / 3 | roll the camera left / right |
+| D-pad up / down | 2 / 4 or mouse wheel | narrow / widen the field of view |
 
-The keys are the ones bound to the left and right stick and to ZR, ZL, R and L (`bind_` lines), so remapped keys follow.
+The camera uses your current stick, trigger, shoulder button and D-pad bindings (`bind_` lines).
 The mouse turns the free camera at the game camera's rate (0.08 degrees a count at `mouse_sens = 1`) and the game's
 mouse camera gets none of it meanwhile. Each switch starts at the game camera's position and view at 8 m/s; the speed
-follows the clock, so it is the same at any frame rate and game speed. The horizon stays level.
+follows the clock, so it is the same at any frame rate and game speed. The horizon stays level until you roll the camera.
 
 How it works (`runtime/freecam.c`): the camera component update (main+0x628460) copies each component's eye, target
 and up into its sead camera. The site `freecam` (`recomp/patches-v143.txt`, main+0x6286d4) runs before that copy and

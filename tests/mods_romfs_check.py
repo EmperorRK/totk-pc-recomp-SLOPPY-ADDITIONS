@@ -7,8 +7,9 @@ build/extracted/<version>/romfs/index.json unless --romfs says otherwise), runs 
 --probe-fs compares the bytes it reads through the RomFS with every overlay file, so a wrong winner fails it too.
 A second folder checks the merged resource size table the start writes to the profile (runtime/romfs.c
 restbl_overlay): a grown file's entry, an added file's, a shipped table's and another version's table's. Then the
-table kept across starts (restbl_cache = 1, runtime/romfs.c restbl_cache_key): served again when nothing changed, built
-again after a changed mod file, an added or removed mod, another order, a new totk.exe, a damaged key or table.
+table kept across starts (restbl_cache, on by default; runtime/romfs.c restbl_cache_key): served again when nothing
+changed, built again after a changed mod file, an added or removed mod, another order, a new totk.exe, a damaged key
+or table.
 Needs the extracted RomFS of the version.
 """
 import argparse
@@ -47,9 +48,13 @@ def put(root, mod, rel, data, part='romfs', times=64):
 
 
 def run(exe, mods, order, disabled='', cache='0'):
-    """--probe-fs with a profile of its own beside mods (the merged resource size table is written there)."""
+    """--probe-fs with a profile of its own beside mods (the merged resource size table is written there). cache None
+    leaves TOTK_RESTBL_CACHE unset, so the default applies."""
     env = dict(os.environ, TOTK_MODS_DIR=str(mods), TOTK_MODS_ORDER=order, TOTK_MODS_DISABLED=disabled,
-               TOTK_RESTBL_CACHE=cache, TOTK_BACKGROUND_WINDOW='1', TOTK_ASSUME_FOCUS='1')
+               TOTK_BACKGROUND_WINDOW='1', TOTK_ASSUME_FOCUS='1')
+    env.pop('TOTK_RESTBL_CACHE', None)
+    if cache is not None:
+        env['TOTK_RESTBL_CACHE'] = cache
     profile = Path(mods).parent / 'profile'
     r = subprocess.run([str(exe), '--profile', str(profile), '--probe-fs'], env=env, capture_output=True, timeout=600)
     log = (r.stdout + r.stderr).decode('utf-8', 'replace')
@@ -191,7 +196,9 @@ def restbl_cache_case(exe, mods, table, grown, check):
     key_before = keyf.read_bytes()
     code, log = run(exe, mods, order)
     check(code == 0 and HIT not in log and BUILT not in log and keyf.read_bytes() == key_before,
-          'restbl_cache = 0 (the default): the table is built, the key is neither read nor written', log)
+          'restbl_cache = 0: the table is built, the key is neither read nor written', log)
+    code, log = run(exe, mods, order, cache=None)
+    check(code == 0 and HIT in log, 'restbl_cache unset (the default, 1): served from the last start', log)
 
 
 def main():
@@ -230,11 +237,11 @@ def main():
 
         code, log = run(args.exe, mods, f'Top|Low|{UNI}|Case')
         check(code == 0, 'probe-fs passes with five mods (served bytes equal the winners\' files)', log)
-        for line in ('mods: Top: 2 files served (1 replaced, 1 added), 0 overridden',
-                     'mods: Low: 1 files served (1 replaced, 0 added), 2 overridden, 1 for another game version',
-                     'mods: Case: 1 files served (0 replaced, 1 added), 1 overridden, 1 for another game version',
-                     f'mods: {UNI}: 0 files served (0 replaced, 0 added), 1 overridden',
-                     'mods: Lite: 1 files served (0 replaced, 1 added), 0 overridden',
+        for line in ('mods: Top: 2 files served (1 replaced, 1 added), 0 merged with other archives, 0 overridden',
+                     'mods: Low: 1 files served (1 replaced, 0 added), 0 merged with other archives, 2 overridden, 1 for another game version',
+                     'mods: Case: 1 files served (0 replaced, 1 added), 0 merged with other archives, 1 overridden, 1 for another game version',
+                     f'mods: {UNI}: 0 files served (0 replaced, 0 added), 0 merged with other archives, 1 overridden',
+                     'mods: Lite: 1 files served (0 replaced, 1 added), 0 merged with other archives, 0 overridden',
                      # the conflict table (runtime/mods.c mods_conflicts_log), each way
                      'mods: Top: overrides Low at 2 files', 'mods: Low: 2 files overridden by Top',
                      'mods: Top: overrides Case at 1 files', f'mods: {UNI}: 1 files overridden by Low'):
@@ -243,7 +250,7 @@ def main():
 
         code, log = run(args.exe, mods, f'Top|Low|{UNI}|Case', disabled='Top')
         check(code == 0, 'probe-fs passes with Top switched off', log)
-        check('mods: Low: 3 files served (2 replaced, 1 added), 0 overridden' in log, 'Low serves P1 and the added file', log)
+        check('mods: Low: 3 files served (2 replaced, 1 added), 0 merged with other archives, 0 overridden' in log, 'Low serves P1 and the added file', log)
         check('mods: Top: ' not in log.replace('mods: Top: off', ''), 'a switched-off mod serves nothing', log)
 
         restbl_case(args.exe, args.version, args.romfs, check, tmp)

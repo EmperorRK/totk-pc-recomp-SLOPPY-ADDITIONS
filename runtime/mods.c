@@ -43,6 +43,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "mods.h"
+#include "texpacks.h"
 #include "platform/platform.h"
 
 #define TITLE "0100F2C0115B6000"
@@ -429,6 +430,7 @@ static int scan_cb(const char *name, int kind, uint64_t size, void *ctx) {
     const char *disabled = ctx;
     int is_tkcl = (kind == PLAT_FS_FILE && ends_with_ci(name, ".tkcl"));
     if (kind != PLAT_FS_DIR && !is_tkcl) return 1;
+    if (texpacks_staging(name)) return 1;
     if (nmods == MAX_MODS) {
         rt_log("mods: more than %d entries in %s; the rest are left out", MAX_MODS, dir);
         return 0;
@@ -500,10 +502,11 @@ typedef struct {
 static int peek_cb(const char *name, int kind, uint64_t size, void *ctx) {
     (void)size;
     const Peek *pk = ctx;
-    if (kind != PLAT_FS_DIR || listed(pk->disabled, name)) return 1;
+    if (kind != PLAT_FS_DIR || texpacks_staging(name) || listed(pk->disabled, name)) return 1;
     char path[2100], romfs[2048];
     if (snprintf(path, sizeof path, "%s/%s", pk->folder, name) >= (int)sizeof path) return 1;
     find_root(path, "romfs", romfs, sizeof romfs);
+    if (!romfs[0]) find_root(path, "RomFS", romfs, sizeof romfs);
     if (!romfs[0]) find_root(path, "romfslite", romfs, sizeof romfs);
     if (romfs[0]) pk->cb(name, romfs, pk->ctx);
     return 1;
@@ -691,6 +694,8 @@ void mods_scan(void) {
     order_list = NULL;
     resolve_merged_archives();
     for (int i = 0; i < nmods; i++) {
+        if (mods[i].romfs[0])
+            mods[i].texture_grow_kib = texpacks_inspect(mods[i].romfs, &mods[i].hdpack_4k);
         snprintf(start_order[i], sizeof start_order[i], "%s", mods[i].name);
         start_enabled[i] = mods[i].enabled;
         start_no_code[i] = mods[i].no_code;

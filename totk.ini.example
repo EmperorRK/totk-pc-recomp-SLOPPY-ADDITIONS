@@ -365,6 +365,7 @@
 # color_sdr_tint = 0                 # -50 to 50
 # color_sdr_saturation = 100         # 0 to 200 %
 # color_sdr_vibrance = 0             # -100 to 100 %
+# color_sdr_chroma = 100             # 0 to 200 %: OkLab chroma, same hue and lightness, eased into the gamut
 # color_sdr_hue = 0                  # -30 to 30 deg
 # color_sdr_gain_r = 1.00            # 0.80 to 1.20
 # color_sdr_gain_g = 1.00            # 0.80 to 1.20
@@ -384,6 +385,7 @@
 # color_hdr_gamma = 1.00             # 0.50 to 2.00
 # color_hdr_saturation = 100         # 0 to 200 %
 # color_hdr_vibrance = 0             # -100 to 100 %
+# color_hdr_chroma = 100             # 0 to 200 %: OkLab chroma, same hue and lightness
 # color_hdr_hue = 0                  # -30 to 30 deg
 # color_hdr_gain_r = 1.00            # 0.80 to 1.20
 # color_hdr_gain_g = 1.00            # 0.80 to 1.20
@@ -524,6 +526,11 @@
 #                                    # (20..150, live). Lower keeps the shadows of what is near and stops thin geometry far
 #                                    # away - masts, fences, banner poles - from ruling long bars across the field at a low
 #                                    # sun, which the game's own shadow map never shades. 120 was the fixed figure before.
+# hwrt_casters = 1                   # 1=also take the ray-traced scene from the sun's shadow-map passes, which draw every
+#                                    # caster the game shades with, including those behind or above the camera that the
+#                                    # camera's own passes leave out; 0=camera passes only, for an A/B (live)
+# hwrt_cascades = 15                 # which shadow-map cascades hwrt_casters takes, bit n = cascade n (0..15, live); the
+#                                    # cascades overlap, so a nearer one adds detail and a farther one reach
 # hwrt_debug = 0                     # 0=composite, 1=sun, 2=AO, 3=both, 8=BLAS heatmap, 9=cutout vs solid, 10=motion
 #                                    # vectors, 12=reprojection offset, 13=history validity, 14=frame count, 15=A/B,
 #                                    # 16=A/B with broken reprojection, 17=GI probe, 18=flat grey, 19=GI term alone,
@@ -768,7 +775,7 @@
 # no key at all. On by default. hud_hide_hud below overrides it when it is not off. Changes while the game runs.
 # hud_toggle_auto = 1
 # UltraCam-style Free Camera & Photo-Mode Bokeh DoF (Camera tab in F1 menu, live):
-# freecam_roll = 0                  # -180 to 180 deg Dutch angle (Q/E or D-pad L/R live)
+# freecam_roll = 0                  # -180 to 180 deg Dutch angle (D-pad L/R live, keys 1/3)
 # freecam_fov = 0                   # 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live)
 # freecam_smooth = 35               # 0 to 95 % exponential smoothing / inertia
 # freecam_move_speed = 100          # 10 to 500 % flight speed multiplier
@@ -841,9 +848,9 @@
 # 1: the resource size table merged from the mods' files at start is kept in <profile>/mods/ and served again at the
 # next start when no mod file, shipped table, the mod list or order, the game files or totk.exe changed (a file counts
 # as changed when its size, write time or file id did). It saves the merge at start. A tool that rewrites a mod file
-# with the same size and write time is not seen: set 0 while editing mod files that way. Read at start. Default: 0, and
-# 1 while .tkcl archives merged into build-cache/mods-merged are served (a new merge writes new files).
-# restbl_cache = 0
+# with the same size and write time is not seen: set 0 while editing mod files that way. 0 merges the table at every
+# start (about 3 s with ZGW). Read at start. Default: 1.
+# restbl_cache = 1
 # Extra room in MiB (0 to 4096) for the heap the world's textures stream into, for HD texture packs. Packs made for
 # emulators with 8 GB of DRAM grow it in their own HeapDef table (System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs):
 # the port reads that growth at start and applies it itself (about 3339 MiB for the HDPacks 4K pack), so such a pack

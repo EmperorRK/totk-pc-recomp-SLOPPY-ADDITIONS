@@ -14,6 +14,9 @@ box says the same. A later release adds or changes bullets here.
 - **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
   reflections and GI, SMAA / SSAA / MSAA, DLSS models M and L, a cel shading toggle, and memory-guarded resolution,
   shadow and grass options. All off by default.
+- **Chroma** adjusts colour intensity separately for SDR and HDR while preserving hue and brightness.
+- **Larger heaps on game 1.2.1** leave more room for textures, distant grass and higher-resolution shadows, with or
+  without ZGW.
 - **Free camera and photo mode:** orbit, roll, live field of view, slow motion, keyframe paths and depth of field.
 - **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default.
 - **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
@@ -22,8 +25,8 @@ box says the same. A later release adds or changes bullets here.
 - **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
-  the game again, or does it at every start with *Automatic updates*; small update downloads relink `totk.exe` in
-  seconds.
+  the game again, or does it at every start with *Automatic updates*; it downloads only the files that changed and
+  lists *What's new* in every release since yours.
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
   ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live.
 - **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
@@ -38,6 +41,15 @@ box says the same. A later release adds or changes bullets here.
 
 ## Unreleased
 
+- **Texture packs** in the F1 menu opens the HDPacks download page and imports a local ZIP, 7z or RAR archive.
+  Other mods keep their textures, including textures split into several files. The tab shows how many files were
+  overridden. Switch a pack off and restart to play without it.
+
+## 1.4 — 2026-12-12
+
+**In short:** Version 1.4 speeds up setup and repeat starts with ZGW, expands heaps on game 1.2.1, adds SDR and HDR
+Chroma controls, fixes missing geometry in experimental ray tracing and lets you type precise values in the settings menu.
+
 - **Larger heaps on game 1.2.1, with ZGW too:** the 3008 MiB heap limit and the small growth budget were ZGW's doing:
   past about 3000 MiB of heap ZGW switches the game to a larger heap layout, which does not fit beside the port's own
   growth, and the game crashed while it loaded. The port now keeps ZGW 1.0.8 at its first layout (ZGW would read that
@@ -45,10 +57,136 @@ box says the same. A later release adds or changes bullets here.
   map, a 400 % grass range and a texture heap extra up to 4096 MiB (HD texture packs) fit at 4K, where the extra was
   cut to almost nothing before. The texture heap extra grows the memory pool by twice its size, which the game needs.
   Without ZGW the same holds. Tested at 3840x2160 and 1920x1080 on game 1.2.1.
-- **Texture packs tab:** shows whether the HDPacks 4K texture pack is installed, opens its Nexus Mods download page
-  (a free account is needed there; the port neither downloads nor ships the pack), imports the downloaded `.zip`,
-  `.7z` or `.rar` into the mods folder with Windows' own unpacker, and lists every texture pack with its switch and
-  memory cost. Applied at the next start.
+
+- **Faster setup:** the step that writes the game data patches for the Nintendo, Xbox and PlayStation prompts took
+  about two and a half minutes; it now takes about half a minute. The files are the same byte for byte. The keyboard
+  prompts, the screen shapes and the folders the game makes itself after a settings change are faster too.
+
+- **Faster start with mods:** the resource size table merged from your mods is kept and served again at the next start
+  when no mod file, the mod list, the game files or the game changed. With ZGW the game code starts about 3 s sooner
+  (4.8 s instead of 7.9 s from launch); the first start after a mod change still merges. `restbl_cache = 0` turns it
+  off.
+
+- **Chroma slider on the Color tab, for SDR and HDR:** makes every colour more or less intense by the same amount while
+  its hue and brightness stay put (OkLab). Saturation blends towards grey in RGB, which drifts blue towards purple and
+  changes how bright saturated colours look; Chroma doesn't. Colours raised past what the screen can show are eased
+  back to its edge at the same hue instead of being clipped. 100 % (the default) changes nothing.
+
+- **Hardware RT fixed and extended (experimental, off by default):** ray-traced triangles read another draw's flags,
+  material and record stride, because slices were recorded in vertex units but looked up by triangle index; each
+  triangle now finds its own draw, and static geometry reaches the ray-traced scene again (the docs reported none
+  since aa9d71a). The sun's shadow-cascade passes are captured into the RT scene too (`hwrt_casters`, `hwrt_cascades`),
+  so casters the camera culls still cast RT shadows. The extra geometry is not cost-measured yet; leave `hwrt = off`
+  unless you are testing RT.
+
+- **Clearer descriptions:** the rows whose text was out of date or full of jargon say what they do in every menu
+  language: the colour presets, HDR, FXAA, the shadow map size and resolution, the presentation modes, the 60 fps
+  patch and the frame rate limit, the Advanced tab's speed-ups, the GPU memory and ASTC modes and the rumble curve.
+  The lighting, anti-aliasing, colour and free camera rows were rewritten in English, and the headings and status rows
+  the menu still wrote in English only now come from the text catalog, ready for translation.
+- **Type a value in:** every slider takes a typed value (Enter, a click on the value or a digit typed on the row), and
+  new rows take any window size, any game resolution from 1280x720 to 7680x4320 and any 3D render scale from 25 to
+  400 %.
+- **Saved colour presets and camera paths:** a list picks the file to load, and saving takes the next free name, so a
+  save after a restart no longer replaces `user_01.ini` or `path_01.path`.
+- **Free camera roll:** D-pad left and right roll the view, and so do the keys bound to them (1 and 3); Q and E no
+  longer do, since Q is also the speed halving key.
+- **Menu fixes:** a list of more than 32 entries shows all of them, Esc in an open list closes only the list, the tabs
+  do not switch while a value is being typed, and the jump and action rows no longer show reorder arrows or act on
+  left and right.
+
+<details><summary>Technical detail</summary>
+
+- `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
+  runs). zstd releases the GIL, and each file is still one single-threaded level 19 frame, so the output is unchanged.
+- `installer/steps.py` `RomfsPatches` runs its five `make_romfs_patches.py` runs at once through the new
+  `run_tools_parallel`, which stops every tool still running when the setup is cancelled. On the 1.2.1 RomFS: 163 s
+  one after another before, 22 s now, every manifest identical; about 2.8 GB of memory at the peak.
+
+`runtime/romfs.c` `restbl_overlay` reads `TOTK_RESTBL_CACHE` with a default of 1 instead of 1 only while
+`build-cache/mods-merged` is served. The key (`restbl_cache_key`) is unchanged: each input's path and identity (volume,
+file id, size, write and creation time), the mod order, the RomFS image and `totk.exe`. Measured on 1.3.7.1 with ZGW as
+a folder mod, 4 alternating starts per case: off 7852 ms to the game code (7628–8085), on 4778 ms (4652–4949) after
+the first start, which misses.
+
+`color_sdr_chroma` and `color_hdr_chroma` (0–200 %) run after Saturation and Vibrance: `runtime/shaders/scene_grade.comp`
+step 7 decodes to linear sRGB for it, `runtime/shaders/hdr_tonemap.frag` runs it in linear BT.709 before the display
+mapping. `oklab_chroma` scales OkLab a and b by the factor; above 100 % the new chroma is eased, past the larger of the
+old chroma and 80 % of the gamut edge's (bisection along the hue at that lightness), towards the edge along 1 - e^-x,
+so the clamp after it no longer moves the hue (SDR: channels 0..1; HDR: non-negative). The factor reaches the shaders
+in the grade UBO's free `lut_inv.w` and the support buffer's `cg[3].y` (`runtime/vk_color_grade.c`).
+
+`runtime/vk_hwrt.c` `vk_hwrt_draw_begin` and `runtime/shaders/hwrt_compact.comp` `find_slice`: `tri_cursor` numbers
+triangles and each slice stores the `byte_off` of its first record, so a triangle reads its own draw's flags, material
+and stride. `vk_hwrt_pass_prepare` captures the sun's shadow-cascade passes as well (`hwrt_casters`, default 1;
+`hwrt_cascades` bitmask, default 15): `cascade_inverse` reads each draw's vertex-stage c4 block as of the submit
+(`vk_usnap_bytes`), checks VP == P*V and inverts VP in double, `vk_rt_scene_upload_slices` folds the camera in, and
+OWN_XFORM slices place their draws with p = (M*clip).xyz/(M*clip).w. `RT_MAX_DRAW_SLICES` grows 4096 -> 16384.
+Checked on 1.2.1 with ZGW: a start to the world with RT off plus `--selftest` (0 failures), and a start to the world
+with `hwrt = both` under the Vulkan validation layer (0 validation errors; static triangles reach the BLAS; the
+cascade capture reports refused 0, table full 0).
+
+</details>
+
+## 1.3.7.2 — 2026-12-11
+
+**In short:** RecompLauncher's Easy Setup no longer installs the small update download, and a game dump whose
+`main.npdm` a dumper or converter re-signed starts again instead of being refused.
+
+- **One Windows download only:** releases no longer attach the small `-update-windows.zip`; the 1.3.7.1 release lost
+  it too. RecompLauncher picks a download by the words in its name, and both said "windows". Installs of 1.3.7 and
+  earlier take the full download once, as their in-game update asks.
+- **A clear message instead of a missing path:** the update download carries no RecompLauncher files any more, and the
+  launcher's setup step in a folder without the setup's Python names the full download and stops with its own code.
+- **Re-signed dumps start:** nxdumptool's NPDM ACID option, NSZ/XCI converters and repackers rewrite `main.npdm` while
+  the game code stays the same. The game reads only its main-thread values, so it now accepts such a file and notes it
+  in `totk.log`. The code modules are still checked byte for byte.
+
+<details><summary>Technical detail</summary>
+
+`tools/make_release.py` `update_entries` leaves out `recomplauncher.json` and `recomplauncher.cmd` (an install the
+launcher manages never updates itself, and a setup folder the zip goes over keeps its own copies), and
+`RECOMPLAUNCHER_CMD` checks `python\python.exe` first: missing, it prints two lines naming
+`SLOPPY-ADDITIONS-<version>-windows.zip` and exits with 4 (`RECOMPLAUNCHER_MISSING_PYTHON`), a code the setup never
+uses. Before, cmd printed "The system cannot find the path specified." and exited with 3, the setup's "cancelled".
+Tests: `tests/installer_test.py` `UpdateZipTest`, `tests/recomplauncher_test.py`
+`test_the_setup_step_names_the_full_download_when_python_is_missing`.
+
+`runtime/boot.c` `check_npdm` reads `main.npdm` with the new `runtime/loader.c` `ldr_read_checked`, which reports
+whether the SHA-256 matches `tools/data/expected-<version>.json` instead of stopping the start, and logs one line on a
+mismatch. The META checks stay: the magic, and priority 44, core 0 and a 1 MiB stack as `runtime/kernel.c` builds the
+main thread. `main`, `rtld`, `sdk` and `subsdk*` still load through `ldr_read_verified`.
+
+</details>
+
+## 1.3.7.1 — 2026-12-11
+
+**In short:** one download per release, an in-game update that fetches only the files that changed, and a *What's
+new* list of every release you skipped.
+
+- **One download:** each release has one Windows zip, `SLOPPY-ADDITIONS-<version>-windows.zip`, for installing and
+  updating. The in-game update reads it in pieces and downloads only the files that differ from your install: 1.3.6.4
+  to 1.3.7 would have been 21.5 MB instead of the 47 MB small update download. A server that does not serve pieces gets
+  the whole zip downloaded and checked. Installs of 1.3.7 and earlier take the full download
+  once: their in-game update knew only the small update download, which releases no longer carry.
+- **What's new:** *F1 › General › Updates › What's new* lists the changes of every release since yours, newest first,
+  taken from the release pages without their shared feature list and technical detail. A opens the release page. The
+  first start after an in-game update says where to find it.
+
+<details><summary>Technical detail</summary>
+
+`installer/selfupdate.py` `prepare` reads the full download's zip directory and `release-files.json` with HTTP range
+requests (`RangeFile`), hashes the build kit's files of the listed size, and fetches only the members whose SHA-256
+differs, a run of neighbouring members per request; each is checked against its CRC and listed SHA-256, and files the
+release dropped leave the staged copy. Without range support it downloads the whole zip and checks its GitHub digest; a
+release with only the old small download is staged from that as before. `check` writes `build-cache/update/notes.txt`
+from the release list (`installer/updatecheck.py` `release_list`, `notes_since`, `release_changes`), and the first
+check after an in-game update writes the installed release's notes when the kit that staged it predates them.
+`runtime/update.c` `update_notes` reads the file for the new *What's new* row (`option_rows.cpp`
+`opt_long_desc_next` shows it whole in the description pane), and `update_boot` runs that check and a toast at the
+first start after an in-game update. `tools/release_notes.py` ends the notes with one "Install or update" section.
+
+</details>
 
 ## 1.3.7 — 2026-12-11
 
