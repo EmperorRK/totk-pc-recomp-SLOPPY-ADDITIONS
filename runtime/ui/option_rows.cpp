@@ -527,7 +527,11 @@ static int entry_row(const char *id, const char *label, const char *desc, const 
     char c = entry_char(accept);
     if (c && len + 1 < sizeof g_entry_buf - 4) g_entry_buf[len++] = c, g_entry_buf[len] = 0;
     if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && len) g_entry_buf[--len] = 0;
-    if (s != 2 && !ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) return 0;   // A, Enter or a click sets it
+    // A, Enter or a click sets it. Enter is read here, not left to ImGui's nav activation (s == 2): ImGui only activates
+    // while its nav cursor shows, and a mouse click on the row hides it, so Enter after a click did nothing. Win32 sends
+    // the keypad's Enter as VK_RETURN too (menu_win.cpp key_of), so ImGuiKey_Enter covers both there.
+    bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    if (s != 2 && !enter) return 0;
     g_entry_id[0] = 0;
     if (!len) return 0;   // nothing typed: the value stays
     snprintf(out, cap, "%s", g_entry_buf);

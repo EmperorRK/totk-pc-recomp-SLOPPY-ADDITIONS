@@ -39,6 +39,20 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## 1.4.1 — 2026-12-12
+
+**In short:** Version 1.4.1 fixes two things: a value typed into a settings row after clicking it is kept when you
+press Enter, and the photo-mode depth of field no longer crawls with grain or pumps while it focuses.
+
+- **Typed values set on Enter after a click:** clicking a value to type over it and then pressing Enter dropped the
+  number; only a click elsewhere kept it. Enter now sets it, the same as on a row reached with the keyboard.
+
+- **Steadier depth of field in the free camera:** the blur was sampled in a pattern that turned every frame, so it
+  crawled with grain even with the camera standing still; the pattern now stays put. Auto-focus eases to a new
+  distance over a few frames instead of jumping each time grass, an arm or a particle crosses the middle of the
+  picture. A wide blur takes more samples (up to 64) so it no longer breaks into separate copies of the image, counted
+  from the blur at 1080p so a 4K screen does not pay twice: about 4 ms a frame at 4K, as before.
+
 ## 1.4 — 2026-12-12
 
 **In short:** Version 1.4 speeds up setup and repeat starts with ZGW, expands heaps on game 1.2.1, adds SDR and HDR

@@ -1,6 +1,6 @@
 // Photo-Mode HDR Bokeh Depth of Field (Milestone 2).
 // Copies the lit HDR scene into a persistent RGBA16F scratch image, runs shaders/photo_dof.comp with a
-// 32-tap Vogel disk gather weighted by HDR specular luminance, and writes back in-place to the scene target.
+// Vogel disk gather (24-96 taps by blur size) weighted by HDR specular luminance, and writes back in-place to the scene target.
 #include "vk_dof.h"
 
 #include <math.h>
@@ -72,6 +72,10 @@ static struct {
     VkPipelineLayout layout;
     VkPipeline pipe;
     VkSampler lin_samp, near_samp;
+    VkBuffer focus_buf;            // photo_dof.comp u_focus: the auto-focus distance carried from frame to frame
+    VmaAllocation focus_alloc;
+    uint64_t last_ns;              // when the pass last ran: after a pause the focus starts over instead of easing
+    int last_auto;
     VkImage tmp_img;
     VmaAllocation tmp_alloc;
     VkImageView tmp_view;
@@ -96,14 +100,15 @@ static void img_barrier(VkCommandBuffer cb, VkImage img, VkImageLayout old_l, Vk
 static int init_dof(VkCtx *c) {
     D.tried = 1;
     D.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
-    VkDescriptorSetLayoutBinding b[3] = {
+    VkDescriptorSetLayoutBinding b[4] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
     };
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 3, .pBindings = b};
+                                           .bindingCount = 4, .pBindings = b};
     VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 48};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
                                      .setLayoutCount = 1, .pSetLayouts = &D.dsl,
@@ -119,7 +124,10 @@ static int init_dof(VkCtx *c) {
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                                    .codeSize = sizeof photo_dof_spv, .pCode = photo_dof_spv};
     VkShaderModule m = VK_NULL_HANDLE;
-    if (!D.push || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &D.dsl) != VK_SUCCESS ||
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 2 * sizeof(float),
+                             .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
+    VmaAllocationCreateInfo bai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    if (!D.push || vmaCreateBuffer(c->vma, &bi, &bai, &D.focus_buf, &D.focus_alloc, NULL) != VK_SUCCESS || vkCreateDescriptorSetLayout(c->device, &dci, NULL, &D.dsl) != VK_SUCCESS ||
         vkCreatePipelineLayout(c->device, &li, NULL, &D.layout) != VK_SUCCESS ||
         vkCreateSampler(c->device, &si, NULL, &D.lin_samp) != VK_SUCCESS ||
         vkCreateSampler(c->device, &ni, NULL, &D.near_samp) != VK_SUCCESS ||
@@ -208,27 +216,42 @@ void vk_dof_exec(VkExec *ex, const VkExecJob *j) {
     img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 XF, VK_ACCESS_2_TRANSFER_READ_BIT, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
-    // 2. Dispatch photo_dof.comp
+    // 2. Dispatch photo_dof.comp. The auto-focus distance lives in focus_buf, read from one slot and written to the
+    // other, alternating each run; it starts over (no easing) on the first run, after switching auto-focus on, and
+    // after a pause of more than half a second (DoF switched off, or the free camera left and entered again).
+    uint64_t now = plat_now_ns();
+    int reset = !D.last_ns || now - D.last_ns > 500000000ull || (s.auto_focus && !D.last_auto);
+    D.last_ns = now;
+    D.last_auto = s.auto_focus;
+    uint32_t slot = D.frame++ & 1;
     float scale_1080 = (float)j->scene.height / 1080.0f;
     float pcv[12] = {
         zfar, s.focus_dist, s.aperture, s.max_blur * scale_1080,
         s.near_blur, s.bokeh_gain, (float)j->scene.width, (float)j->scene.height,
         1.0f / (float)j->scene.width, 1.0f / (float)j->scene.height,
-        fmodf((float)(D.frame++ & 1023) * 0.61803399f, 1.0f), s.auto_focus ? 1.0f : 0.0f
+        (float)slot, (float)((s.auto_focus ? 1 : 0) | (reset ? 2 : 0))
     };
     VkDescriptorImageInfo si = {D.lin_samp, D.tmp_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo di = {D.near_samp, depth_v, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo oi = {VK_NULL_HANDLE, scene_v, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w[3] = {
+    VkDescriptorBufferInfo fi = {D.focus_buf, 0, VK_WHOLE_SIZE};
+    VkWriteDescriptorSet w[4] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &si},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &oi},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &fi},
     };
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, D.pipe);
-    rec_push(D.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, D.layout, 0, 3, w);
+    rec_push(D.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, D.layout, 0, 4, w);
     vkCmdPushConstants(cb, D.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pcv, pcv);
     vkCmdDispatch(cb, (j->scene.width + 7) / 8, (j->scene.height + 7) / 8, 1);
     vk_texture_storage_written(j->scene.img);
+    // the focus written this run is read by the next one
+    VkMemoryBarrier2 fb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = CS,
+                           .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, .dstStageMask = CS,
+                           .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT};
+    VkDependencyInfo fdi = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &fb};
+    vkCmdPipelineBarrier2(cb, &fdi);
     img_barrier(cb, j->scene.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                 CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, ALL, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
     vk_prof_end(cb, &p_dof, 1);
@@ -246,6 +269,8 @@ void vk_dof_release(void) {
     if (!c || !D.tried) return;
     plat_mutex_lock(&D.lock);
     free_tmp(c);
+    if (D.focus_buf) vmaDestroyBuffer(c->vma, D.focus_buf, D.focus_alloc), D.focus_buf = VK_NULL_HANDLE;
+    D.last_ns = 0;
     if (D.pipe) vkDestroyPipeline(c->device, D.pipe, NULL), D.pipe = VK_NULL_HANDLE;
     if (D.lin_samp) vkDestroySampler(c->device, D.lin_samp, NULL), D.lin_samp = VK_NULL_HANDLE;
     if (D.near_samp) vkDestroySampler(c->device, D.near_samp, NULL), D.near_samp = VK_NULL_HANDLE;

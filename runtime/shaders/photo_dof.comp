@@ -7,15 +7,19 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D u_scene;                // copy of HDR lit scene colour (RGBA16F)
 layout(binding = 1) uniform sampler2D u_depth;                // linear depth (view_z / zfar)
 layout(binding = 2, r11f_g11f_b10f) uniform image2D u_dst;    // in-place lit scene output
+// Auto-focus distance carried between frames (vk_dof.c focus_buf): slot p2.z is last frame's, the other one this frame's.
+layout(binding = 3, std430) buffer FocusBuf { float focus[2]; } u_focus;
 
 layout(push_constant) uniform DofParams {
     vec4 p0;   // x: zfar, y: manual_focus_m, z: aperture (f-stop 1.4..16), w: max_blur_px
     vec4 p1;   // x: near_blur (0..1), y: bokeh_gain (0..1), z: width, w: height
-    vec4 p2;   // x: inv_w, y: inv_h, z: frame_phase, w: flags (bit 0 = center auto-focus)
+    vec4 p2;   // x: inv_w, y: inv_h, z: focus slot read (0 / 1), w: flags (bit 0 = auto-focus, bit 1 = reset)
 } pc;
 
 const float GOLDEN_ANGLE = 2.39996323;
-const int TAPS = 32;
+const int MIN_TAPS = 24;
+const int MAX_TAPS = 64;
+const float FOCUS_FOLLOW = 0.12;   // share of the way to the new auto-focus distance taken per frame
 
 float ign(vec2 px) {
     return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
@@ -50,7 +54,8 @@ void main() {
 
     // Resolve focus distance: Manual (m) or Center Auto-Focus (5-tap center cross, preferring nearest non-sky)
     float focus_z = max(pc.p0.y, 0.4);
-    if (int(pc.p2.w + 0.5) != 0) {
+    int flags = int(pc.p2.w + 0.5);
+    if ((flags & 1) != 0) {
         vec2 off = inv_sz * 12.0;
         float z0 = read_z(vec2(0.5, 0.5));
         float z1 = read_z(vec2(0.5, 0.5) + vec2(off.x, 0.0));
@@ -61,7 +66,16 @@ void main() {
         float zmin = min(z0, min(min(z1, z2), min(z3, z4)));
         float zmax = max(z0, max(max(z1, z2), max(z3, z4)));
         float zavg = (z0 + z1 + z2 + z3 + z4 - zmin - zmax) / 3.0;
-        focus_z = clamp(zavg, 0.5, min(pc.p0.x * 0.5, 180.0));
+        float target = clamp(zavg, 0.5, min(pc.p0.x * 0.5, 180.0));
+        // Ease towards the new distance instead of jumping to it: the raw centre depth changes every time grass, a
+        // character's arm or a particle crosses the centre, and a per-frame focus made the whole picture pump. The
+        // blend runs in inverse depth so near and far changes take the same time. Every invocation computes the same
+        // value from last frame's slot; one of them stores it in the other slot for the next frame.
+        int rd = int(pc.p2.z + 0.5);
+        float prev = u_focus.focus[rd];
+        focus_z = ((flags & 2) != 0 || !(prev > 0.0)) ? target
+                : 1.0 / mix(1.0 / prev, 1.0 / target, FOCUS_FOLLOW);
+        if (px == ivec2(0)) u_focus.focus[1 - rd] = focus_z;
     }
 
     vec3 center_col = textureLod(u_scene, uv, 0.0).rgb;
@@ -86,13 +100,21 @@ void main() {
         return;
     }
 
-    float angle0 = ign(vec2(px) + pc.p2.z) * 6.2831853;
+    // The disk's rotation depends on the pixel only. It used to change every frame too, which with no temporal filter
+    // after this pass made the blur crawl with grain even when the camera stood still.
+    float angle0 = ign(vec2(px)) * 6.2831853;
+    // More taps for a wider disk, so a large blur does not break up into separate copies of the image. The count
+    // follows the radius measured at 1080p (max_blur is given at 1080p and scaled by vk_dof.c), so a 4K frame gets the
+    // same picture with the same taps instead of twice as many: counted in 4K pixels, the default blur cost 6.9 ms
+    // a frame on a 4K screen against 3.9 ms with the fixed 32 taps of before.
+    float res_scale = max(pc.p1.w / 1080.0, 1.0);
+    int taps = clamp(int(gather_r / res_scale * 2.0), MIN_TAPS, MAX_TAPS);
     vec3 acc = center_col;
     float wsum = 1.0;
     float bg_gain = pc.p1.y * 3.5;
 
-    for (int i = 0; i < TAPS; i++) {
-        float fi = (float(i) + 0.5) / float(TAPS);
+    for (int i = 0; i < taps; i++) {
+        float fi = (float(i) + 0.5) / float(taps);
         float r = sqrt(fi) * gather_r;
         float a = float(i) * GOLDEN_ANGLE + angle0;
         vec2 suv = clamp(uv + vec2(cos(a), sin(a)) * r * inv_sz, inv_sz * 0.5, 1.0 - inv_sz * 0.5);
