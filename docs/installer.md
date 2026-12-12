@@ -157,9 +157,10 @@ loads the saves 1.4.3 wrote.
    `romfs-patches-xbox-label`, `romfs-patches-playstation` and `romfs-patches-playstation-xbox` (`--prompts`: Xbox
    button prompts for `prompts = xbox`, the first for `pad_layout = nintendo`, the second for `xbox` and `auto`;
    PlayStation prompts likewise). All are written on every install, so the menu choices work without another run of
-   the setup. The prompt folders are optional: when one cannot be made, the setup warns and finishes. The step is
-   keyed by the extraction and the patch generator only, so a runtime change that does not touch the generator keeps
-   the folders.
+   the setup. The five runs go side by side (`steps.py` `run_tools_parallel`), and each compresses its files on up to
+   four threads: about 22 s instead of 163 s on 1.2.1. The prompt folders are optional: when one cannot be made, the
+   setup warns and finishes. The step is keyed by the extraction and the patch generator only, so a runtime change
+   that does not touch the generator keeps the folders.
    **PC prompts** (step `pc_prompts`): `romfs-patches-pc`, the keyboard and mouse prompts for `prompts = pc`, drawn
    from the `bind_` lines of `totk.ini` (`--binds`). Its key holds those lines, so a setup run after a change of the
    bindings draws only these again. Optional like the Xbox prompts. All six 16:9 folders are always written, so a

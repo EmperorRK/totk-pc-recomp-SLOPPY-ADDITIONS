@@ -53,13 +53,13 @@ typedef struct {
     float sdr_exp, sdr_stemp, sdr_stint;
     float sdr_black, sdr_white, sdr_contrast, sdr_pivot;
     float sdr_shadows, sdr_highlights, sdr_scurve, sdr_gamma, sdr_bright;
-    float sdr_sat, sdr_vib, sdr_hue_rad, sdr_temp, sdr_tint;
+    float sdr_sat, sdr_vib, sdr_chroma, sdr_hue_rad, sdr_temp, sdr_tint;
     float sdr_gr, sdr_gg, sdr_gb;
     int sdr_mono;
     // HDR profile
     float hdr_exp, hdr_temp, hdr_tint;
     float hdr_contrast, hdr_pivot, hdr_gamma;
-    float hdr_sat, hdr_vib, hdr_hue_rad, hdr_gr, hdr_gg, hdr_gb;
+    float hdr_sat, hdr_vib, hdr_chroma, hdr_hue_rad, hdr_gr, hdr_gg, hdr_gb;
     int hdr_mono;
     // LUT & Clarity (SDR v1)
     char lut_name[128];
@@ -124,6 +124,7 @@ static ColorSnap read_snap(void) {
             s->sdr_bright = clampf((float)cfg_double("TOTK_COLOR_SDR_BRIGHTNESS"), -30.0f, 30.0f) / 100.0f;
             s->sdr_sat = clampf((float)cfg_double("TOTK_COLOR_SDR_SATURATION"), 0.0f, 200.0f) / 100.0f;
             s->sdr_vib = clampf((float)cfg_double("TOTK_COLOR_SDR_VIBRANCE"), -100.0f, 100.0f) / 100.0f;
+            s->sdr_chroma = clampf((float)cfg_double("TOTK_COLOR_SDR_CHROMA"), 0.0f, 200.0f) / 100.0f;
             s->sdr_hue_rad = clampf((float)cfg_double("TOTK_COLOR_SDR_HUE"), -30.0f, 30.0f) * (float)(M_PI / 180.0);
             s->sdr_temp = clampf((float)cfg_double("TOTK_COLOR_SDR_TEMP"), -50.0f, 50.0f) / 100.0f;
             s->sdr_tint = clampf((float)cfg_double("TOTK_COLOR_SDR_TINT"), -50.0f, 50.0f) / 100.0f;
@@ -151,6 +152,7 @@ static ColorSnap read_snap(void) {
             s->hdr_gamma = clampf((float)cfg_double("TOTK_COLOR_HDR_GAMMA"), 0.50f, 2.00f);
             s->hdr_sat = clampf((float)cfg_double("TOTK_COLOR_HDR_SATURATION"), 0.0f, 200.0f) / 100.0f;
             s->hdr_vib = clampf((float)cfg_double("TOTK_COLOR_HDR_VIBRANCE"), -100.0f, 100.0f) / 100.0f;
+            s->hdr_chroma = clampf((float)cfg_double("TOTK_COLOR_HDR_CHROMA"), 0.0f, 200.0f) / 100.0f;
             s->hdr_hue_rad = clampf((float)cfg_double("TOTK_COLOR_HDR_HUE"), -30.0f, 30.0f) * (float)(M_PI / 180.0);
             s->hdr_gr = clampf((float)cfg_double("TOTK_COLOR_HDR_GAIN_R"), 0.80f, 1.20f);
             s->hdr_gg = clampf((float)cfg_double("TOTK_COLOR_HDR_GAIN_G"), 0.80f, 1.20f);
@@ -174,7 +176,7 @@ static ColorSnap read_snap(void) {
                 s->sdr_black != 0.0f || s->sdr_white != 1.0f || s->sdr_contrast != 1.0f ||
                 s->sdr_shadows != 0.0f || s->sdr_highlights != 0.0f || s->sdr_scurve != 0.0f ||
                 s->sdr_gamma != 1.0f || s->sdr_bright != 0.0f || s->sdr_sat != 1.0f ||
-                s->sdr_vib != 0.0f || s->sdr_hue_rad != 0.0f || s->sdr_temp != 0.0f ||
+                s->sdr_vib != 0.0f || s->sdr_chroma != 1.0f || s->sdr_hue_rad != 0.0f || s->sdr_temp != 0.0f ||
                 s->sdr_tint != 0.0f || s->sdr_gr != 1.0f || s->sdr_gg != 1.0f || s->sdr_gb != 1.0f ||
                 s->sdr_mono != 0 || (s->lut_name[0] != 0 && s->lut_strength > 0.0f) ||
                 s->clarity_strength > 0.0f);
@@ -211,7 +213,7 @@ void vk_color_support(float out[16]) {
         out[10] = s.hdr_gg;
         out[11] = s.hdr_gb;
         out[12] = 0.0f;
-        out[13] = 1.0f;
+        out[13] = s.hdr_chroma;   // cg[3].y: OkLab chroma scale (hdr_tonemap.frag oklab_chroma)
         out[14] = s.hdr_gamma;
         out[15] = s.hdr_mono ? 1.0f : 0.0f;
     } else {
@@ -973,6 +975,7 @@ void vk_color_grade_exec(VkExec *ex) {
         u.lut_inv[k] = span > 1e-5f ? 1.0f / span : 1.0f;
     }
     u.lut_dom[3] = s.clarity_thresh;
+    u.lut_inv[3] = s.sdr_chroma;   // OkLab chroma scale (scene_grade.comp step 7)
     memcpy(G.ubo_ptr + slot * 256, &u, sizeof u);
     vmaFlushAllocation(c->vma, G.ubo_alloc, slot * 256, sizeof u);
 
@@ -1196,7 +1199,7 @@ static const char *const k_sdr_keys[] = {
     "COLOR_CURVE", "COLOR_GAME_GRADE", "COLOR_SDR_EXPOSURE", "COLOR_SDR_SCENE_TEMP", "COLOR_SDR_SCENE_TINT",
     "COLOR_SDR_BLACK", "COLOR_SDR_WHITE", "COLOR_SDR_CONTRAST", "COLOR_SDR_PIVOT",
     "COLOR_SDR_SHADOWS", "COLOR_SDR_HIGHLIGHTS", "COLOR_SDR_SCURVE", "COLOR_SDR_GAMMA", "COLOR_SDR_BRIGHTNESS",
-    "COLOR_SDR_SATURATION", "COLOR_SDR_VIBRANCE", "COLOR_SDR_HUE", "COLOR_SDR_TEMP", "COLOR_SDR_TINT",
+    "COLOR_SDR_SATURATION", "COLOR_SDR_VIBRANCE", "COLOR_SDR_CHROMA", "COLOR_SDR_HUE", "COLOR_SDR_TEMP", "COLOR_SDR_TINT",
     "COLOR_SDR_GAIN_R", "COLOR_SDR_GAIN_G", "COLOR_SDR_GAIN_B", "COLOR_SDR_MONO",
     "COLOR_LUT", "COLOR_LUT_STRENGTH", "COLOR_LUT_INTERP",
     "COLOR_CLARITY", "COLOR_CLARITY_RADIUS", "COLOR_CLARITY_THRESH",
@@ -1206,7 +1209,7 @@ static const char *const k_sdr_keys[] = {
 static const char *const k_hdr_keys[] = {
     "COLOR_HDR_EXPOSURE", "COLOR_HDR_TEMP", "COLOR_HDR_TINT",
     "COLOR_HDR_CONTRAST", "COLOR_HDR_PIVOT", "COLOR_HDR_GAMMA",
-    "COLOR_HDR_SATURATION", "COLOR_HDR_VIBRANCE", "COLOR_HDR_HUE",
+    "COLOR_HDR_SATURATION", "COLOR_HDR_VIBRANCE", "COLOR_HDR_CHROMA", "COLOR_HDR_HUE",
     "COLOR_HDR_GAIN_R", "COLOR_HDR_GAIN_G", "COLOR_HDR_GAIN_B", "COLOR_HDR_MONO",
 };
 
@@ -1273,6 +1276,7 @@ void vk_color_copy_sdr_to_hdr(void) {
     cfg_set("TOTK_COLOR_HDR_GAMMA", cfg_value("TOTK_COLOR_SDR_GAMMA"));
     cfg_set("TOTK_COLOR_HDR_SATURATION", cfg_value("TOTK_COLOR_SDR_SATURATION"));
     cfg_set("TOTK_COLOR_HDR_VIBRANCE", cfg_value("TOTK_COLOR_SDR_VIBRANCE"));
+    cfg_set("TOTK_COLOR_HDR_CHROMA", cfg_value("TOTK_COLOR_SDR_CHROMA"));
     cfg_set("TOTK_COLOR_HDR_HUE", cfg_value("TOTK_COLOR_SDR_HUE"));
     cfg_set("TOTK_COLOR_HDR_GAIN_R", cfg_value("TOTK_COLOR_SDR_GAIN_R"));
     cfg_set("TOTK_COLOR_HDR_GAIN_G", cfg_value("TOTK_COLOR_SDR_GAIN_G"));

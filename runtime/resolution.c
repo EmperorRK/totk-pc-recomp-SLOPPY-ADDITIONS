@@ -166,6 +166,14 @@ static int grass_allowed = 400;
 #define HEAP_GROWTH_MAX_KIB 990208u
 // 1.1.0 and 1.4.3 keep the pool growing with the heaps (memory.c cap_pool), so their wall is still the 916480 above.
 #define HEAP_GROWTH_MAX_KIB_UNCAPPED 916480u
+// Every wall above was measured with ZGW 1.0.8 on, and was ZGW's: past about 3000 MiB of heap it switches the game to
+// its larger heap layout, which does not fit beside the port's growth (plugin_init.c zgw_heap_tab). With ZGW held at
+// its first layout, or without it, the pool grows with the heaps and they ran on 1.2.1 at 3840x2160 (2026-12-11):
+// shadow map 4096 and grass range 400 % (growth 1394170 KiB + grass 139770 KiB, heap 3478 MiB) with ZGW and without,
+// and texture heap extras up to the size below (each MB counted twice, as memory.c tex_pool_bytes grows the pool).
+// So a 1.2.1 build without a plugin the port does not hold (plugins_heap_known) takes this budget: 4K at the largest
+// shadow map and grass range plus the largest TOTK_TEX_HEAP_EXTRA_MB.
+#define HEAP_GROWTH_MAX_KIB_HELD 9922560u
 
 
 // TOTK_HEAP_BUDGET=<KiB> replaces the measured ceiling, so the wall can be probed without a rebuild (a value below
@@ -179,7 +187,8 @@ static uint64_t heap_budget_kib(void) {
         done = 1;
         const char *e = getenv("TOTK_HEAP_BUDGET");
         double d = e ? strtod(e, NULL) : 0.0;
-        uint64_t dflt = rt_game_version == 121 ? HEAP_GROWTH_MAX_KIB : HEAP_GROWTH_MAX_KIB_UNCAPPED;
+        uint64_t dflt = rt_game_version != 121 ? HEAP_GROWTH_MAX_KIB_UNCAPPED
+                      : plugins_heap_known() ? HEAP_GROWTH_MAX_KIB_HELD : HEAP_GROWTH_MAX_KIB;
         v = d > 0 ? (uint64_t)d : dflt;
         if (v != dflt)
             rt_log("resolution: heap budget %llu KiB (TOTK_HEAP_BUDGET), the measured default is %u KiB",

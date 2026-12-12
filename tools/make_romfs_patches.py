@@ -87,6 +87,7 @@ import re
 import shutil
 import struct
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -634,27 +635,44 @@ def publish(part, out, sizes, keep_existing):
     return False
 
 
+def write_output(path, contents):
+    """Write one overlay file into part: linked from --reuse when it matches, else compressed at level 19 and checked.
+    Returns (data, whether it was reused)."""
+    raw = originals[path]
+    dictionary = dictionaries.get(zstd.get_frame_info(raw).dictionary_id)
+    target = part / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = reusable(path, contents, dictionary)
+    if data is not None:
+        try:   # a hard link takes no room; a volume without them gets a copy
+            os.link(args.reuse / path, target)
+        except OSError:
+            target.write_bytes(data)
+        return data, True
+    data = zstd.compress(contents, level=19, zstd_dict=dictionary)
+    assert zstd.decompress(data, zstd_dict=dictionary) == contents
+    assert zstd.get_frame_info(data).dictionary_id == zstd.get_frame_info(raw).dictionary_id
+    target.write_bytes(data)
+    return data, False
+
+
+# The level 19 compression is most of a run and zstd releases the GIL while it works, so the files are compressed on
+# threads: each file is still one single-threaded frame, so the output is byte for byte the same as one at a time.
+# Each level 19 compressor holds about 100 MB, and the setup runs the prompt styles side by side (installer/steps.py
+# RomfsPatches), so a run takes at most four threads. A --background run is the game's, which keeps its cores: two.
+WORKERS = max(1, min(len(outputs), os.cpu_count() or 1, 2 if args.background else 4))
+
 lines, reused, sizes = [], [], {}
 try:
-    for path, contents in outputs.items():
-        raw = originals[path]
-        dictionary = dictionaries.get(zstd.get_frame_info(raw).dictionary_id)
-        target = part / path
-        target.parent.mkdir(parents=True, exist_ok=True)
-        data = reusable(path, contents, dictionary)
-        if data is not None:
-            try:   # a hard link takes no room; a volume without them gets a copy
-                os.link(args.reuse / path, target)
-            except OSError:
-                target.write_bytes(data)
-            reused.append(path)
-        else:
-            data = zstd.compress(contents, level=19, zstd_dict=dictionary)
-            assert zstd.decompress(data, zstd_dict=dictionary) == contents
-            assert zstd.get_frame_info(data).dictionary_id == zstd.get_frame_info(raw).dictionary_id
-            target.write_bytes(data)
-        sizes[path] = len(data)
-        lines.append('\t'.join([path, str(len(data)), hashlib.sha256(data).hexdigest(), hashlib.sha256(raw).hexdigest()]))
+    with ThreadPoolExecutor(WORKERS) as pool:
+        results = {path: pool.submit(write_output, path, contents) for path, contents in outputs.items()}
+        for path, future in results.items():   # in outputs' order, so the manifest is the same as before
+            data, was_reused = future.result()
+            if was_reused:
+                reused.append(path)
+            sizes[path] = len(data)
+            lines.append('\t'.join([path, str(len(data)), hashlib.sha256(data).hexdigest(),
+                                    hashlib.sha256(originals[path]).hexdigest()]))
     (part / 'manifest.tsv').write_text('# path\tsize\tsha256\toriginal_sha256 (tools/make_romfs_patches.py)\n'
                                        + ''.join(line + '\n' for line in lines))
     published = publish(part, args.out, sizes, args.background)
