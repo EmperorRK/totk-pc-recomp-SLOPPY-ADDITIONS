@@ -37,7 +37,7 @@ RAIL = [
     ('Graphics', ['SCREEN', 'LIGHTING', 'AA', 'COLOR']),
     ('Camera', ['CAMERA', 'FREECAM']),
     ('System', ['CONTROLS', 'KEYBINDS', 'SOUND', 'GENERAL', 'ADVANCED']),
-    ('Extras', ['AMIIBO', 'MODS', 'CHEATS', 'QOL']),
+    ('Extras', ['AMIIBO', 'MODS', 'TEXPACKS', 'CHEATS', 'QOL']),
 ]
 
 CONTROL = {
@@ -299,6 +299,7 @@ def render_overview(labels, tab_rows, tab_dir_name):
     a('|  | Extras             |                                                              |')
     a('|  |  Amiibo            |                                                              |')
     a('|  |  Mods              |                                                              |')
+    a('|  |  Texture packs     |                                                              |')
     a('|  |  Cheats            |                                                              |')
     a('|  |  Quality of life   |                                     [ Quit game ] [ Continue ]|')
     a('|  +--------------------+                                                             |')

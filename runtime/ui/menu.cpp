@@ -44,6 +44,7 @@ extern "C" {
 #include "input.h"
 #include "input_map.h"
 #include "mods.h"
+#include "texpacks.h"
 #include "native_cheats.h"
 #include "perfmon.h"
 #include "platform/platform.h"
@@ -442,7 +443,7 @@ extern "C" void menu_vk_release(void) {
 // The tab bar scrolls when the tabs do not fit, so the settings tabs come before the content ones: with thirteen tabs a
 // 1920 wide window already scrolls, and Advanced is the one that must not be hidden behind the arrow.
 enum { TAB_SCREEN, TAB_LIGHTING, TAB_AA, TAB_COLOR, TAB_CAMERA, TAB_FREECAM, TAB_CONTROLS, TAB_KEYBINDS, TAB_SOUND,
-       TAB_GENERAL, TAB_ADVANCED, TAB_AMIIBO, TAB_MODS, TAB_CHEATS, TAB_QOL, TAB_COUNT };
+       TAB_GENERAL, TAB_ADVANCED, TAB_AMIIBO, TAB_MODS, TAB_TEXPACKS, TAB_CHEATS, TAB_QOL, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -2279,7 +2280,8 @@ static void tab_qol(float scale) {
 static const UiTextId kTabNames[TAB_COUNT] = {
     UI_MENU_TAB_SCREEN,   UI_MENU_TAB_LIGHTING, UI_MENU_TAB_AA,       UI_MENU_TAB_COLOR,   UI_MENU_TAB_CAMERA,
     UI_MENU_TAB_FREECAM,  UI_MENU_TAB_CONTROLS, UI_MENU_TAB_KEYBINDS, UI_MENU_TAB_SOUND,   UI_MENU_TAB_GENERAL,
-    UI_MENU_TAB_ADVANCED, UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MODS,     UI_MENU_TAB_CHEATS,  UI_MENU_TAB_QOL};
+    UI_MENU_TAB_ADVANCED, UI_MENU_TAB_AMIIBO,   UI_MENU_TAB_MODS,     UI_MENU_TAB_TEXPACKS, UI_MENU_TAB_CHEATS,
+    UI_MENU_TAB_QOL};
 static int g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
@@ -2434,6 +2436,90 @@ static void tab_mods(float scale) {
     }
 }
 
+// ---- Texture packs: the HD texture packs among the mods (texpacks.c), where to get the 4K pack and the import of its
+// downloaded archive into the mods folder, and the memory settings a pack leans on. Switches apply at the next start.
+static void tab_texpacks(float scale) {
+    opt_begin("##texpacks", scale);
+    // Test hook: TOTK_TEXPACK_IMPORT=<archive> imports it once, the first time this page is drawn (TOTK_MENU_TEST), as
+    // if it had been chosen in the dialog. The environment only.
+    static bool test_import;
+    if (!test_import) {
+        test_import = true;
+        const char *t = getenv("TOTK_TEXPACK_IMPORT");
+        if (t && *t) texpacks_import_file(t);
+    }
+    char line[1024], desc[1024], state[512];
+    const ModInfo *hd = nullptr;
+    int n = 0;
+    for (int i = 0; i < mods_count(); i++) {
+        const ModInfo *m = mods_at(i);
+        if (!m->texture_grow_kib) continue;
+        n++;
+        if (m->hdpack_4k && (!hd || m->enabled)) hd = m;
+    }
+    opt_group(UI_MENU_TP_HD_GROUP);
+    if (!hd) {
+        opt_text(UI_MENU_TP_HD_MISSING);
+    } else {
+        snprintf(line, sizeof line, menu_text(hd->enabled ? UI_MENU_TP_HD_ON : UI_MENU_TP_HD_OFF), hd->name,
+                 (unsigned long long)(hd->texture_grow_kib >> 10));
+        opt_text_str(line);
+    }
+    if (opt_button("##tp_get", UI_MENU_TP_GET, UI_MENU_TP_GET_DESC)) plat_open_url(TEXPACKS_HD_URL);
+    uint64_t secs = 0;
+    TexPacksState st = texpacks_import_state(state, sizeof state, &secs);
+    line[0] = 0;
+    switch (st) {
+    case TEXPACKS_PICKING: snprintf(line, sizeof line, "%s", menu_text(UI_MENU_TP_PICKING)); break;
+    case TEXPACKS_UNPACKING:
+        snprintf(line, sizeof line, menu_text(UI_MENU_TP_UNPACKING), state, (unsigned long long)secs);
+        break;
+    case TEXPACKS_DONE: snprintf(line, sizeof line, menu_text(UI_MENU_TP_DONE), state); break;
+    case TEXPACKS_FAILED: snprintf(line, sizeof line, menu_text(UI_MENU_TP_FAILED), state); break;
+    default: break;
+    }
+    // the row's value stays short (the value column is narrow); the whole state goes on the line under it
+    char value[32] = "";
+    if (st == TEXPACKS_PICKING) snprintf(value, sizeof value, "...");
+    if (st == TEXPACKS_UNPACKING) snprintf(value, sizeof value, "%llu s", (unsigned long long)secs);
+    if (opt_button("##tp_import", UI_MENU_TP_IMPORT, UI_MENU_TP_IMPORT_DESC, value))
+        texpacks_import_start(menu_text(UI_MENU_TP_TYPE));
+    if (line[0]) opt_text_str(line, st == TEXPACKS_FAILED);
+
+    opt_group(UI_MENU_TP_INSTALLED_GROUP);
+    if (!n) opt_text(UI_MENU_TP_NONE);
+    for (int i = 0; i < mods_count(); i++) {
+        const ModInfo *m = mods_at(i);
+        if (!m->texture_grow_kib) continue;
+        char id[32];
+        snprintf(id, sizeof id, "##tp%d", m->id);
+        snprintf(desc, sizeof desc, menu_text(UI_MENU_TP_PACK_DESC), (unsigned long long)(m->texture_grow_kib >> 10));
+        if (opt_toggle_text(id, m->name, desc, m->enabled)) {
+            mods_set_enabled(i, !m->enabled);
+            opt_save_soon();
+        }
+        if (m->overridden) {
+            snprintf(line, sizeof line, menu_text(UI_MENU_TP_OVERRIDDEN), m->overridden);
+            opt_text_str(line, true);
+        }
+    }
+    if (mods_changed()) opt_text(UI_MENU_AFTER_RESTART);
+    static uint64_t open_failed;   // plat_now_ns until which the button says it failed
+    if (opt_button("##tp_open", UI_MENU_MODS_OPEN, UI_MENU_MODS_OPEN_DESC,
+                   plat_now_ns() < open_failed ? menu_text(UI_MENU_ACTION_FAILED) : "")) {
+        bool ok = mods_dir()[0] != 0;
+        if (ok) plat_file_mkdir_p(mods_dir());
+        if (!ok || !plat_open_folder(mods_dir())) open_failed = plat_now_ns() + 3000000000ull;
+    }
+
+    opt_group(UI_MENU_TP_MEMORY_GROUP);
+    opt_text(UI_MENU_TP_MEMORY_NOTE);
+    opt_slider("TOTK_TEX_HEAP_EXTRA_MB", UI_MENU_TP_HEAP, 0, 4096, UI_MENU_TP_HEAP_DESC, 128, "%.0f MiB");
+    static const UiTextId astc_bc[] = {UI_MENU_AUTO, UI_MENU_OFF, UI_MENU_ON};   // unset, 0, 1
+    opt_choice("TOTK_ASTC_BC", UI_MENU_ASTC_BC, astc_bc, 3, UI_MENU_ASTC_BC_DESC);
+    opt_end();
+}
+
 // ---- the window: title, tabs (L / R or Q / E switch), the page, and the bottom row with "Continue", "Restart now"
 // and "Quit game". B on the gamepad and Esc close it.
 static void layout_menu(uint32_t w, uint32_t h, float scale) {
@@ -2461,7 +2547,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
 
     const ImGuiStyle &st = ImGui::GetStyle();
     float bottom = ImGui::GetFrameHeight() + st.ItemSpacing.y * 2;
-    // The tabs are a rail down the left edge, stacked, so every one of the thirteen stays visible whatever the window
+    // The tabs are a rail down the left edge, stacked, so every tab stays visible whatever the window
     // width, and it comes before the rows in reading order. It is drawn first and the cursor moved past it afterwards,
     // which keeps the rows and the description direct children of the window: behind another child level the D-pad
     // reached the rail's buttons before the rows.
@@ -2473,7 +2559,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     rail_w = fminf(fmaxf(rail_w + ImGui::GetStyle().FramePadding.x * 2 + 10 * scale, 120 * scale), 250 * scale);
     const ImVec2 page_at = ImGui::GetCursorPos();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x, 2 * scale));
-    // Four groups, so the rail is not one flat list of thirteen: a label sits above the first tab of each. The buttons
+    // Four groups, so the rail is not one flat list: a label sits above the first tab of each. The buttons
     // are sized from what is left above Continue and Quit, so the rail can never grow into them.
     static const struct { int tab; UiTextId label; } kRailGroups[] = {
         {TAB_SCREEN, UI_MENU_GROUP_GRAPHICS}, {TAB_CAMERA, UI_MENU_GROUP_CAMERA},
@@ -2524,6 +2610,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         case TAB_CAMERA: tab_camera(scale); break;
         case TAB_FREECAM: tab_freecam(scale); break;
         case TAB_MODS: tab_mods(scale); break;
+        case TAB_TEXPACKS: tab_texpacks(scale); break;
         case TAB_SOUND: tab_sound(scale); break;
         case TAB_CONTROLS: tab_controls(scale); break;
         case TAB_KEYBINDS: tab_keybinds(scale); break;

@@ -334,6 +334,8 @@ int res_heapdef_tex_grown(const void *in, size_t n);       // the HeapDef table 
                                                            // shipped size (an HD texture pack's)
 int res_heapdef_plain(const void *in, size_t n);           // a readable HeapDef table whose TextureHeap is not
                                                            // grown (a content mod's)
+uint64_t res_heapdef_file_tex_grow_kib(const char *romfs);   // the HeapDef under the RomFS root romfs grows
+                                                           // TextureHeap by this (KiB); 0 = none (a texture pack's grows)
 int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n);   // the HeapDef table (.byml.zs) with
                                                            // the grown heaps, malloc'd; 0 = cannot (logged)
 void res_heapdef_served(void);                             // romfs.c serves the grown table
@@ -432,6 +434,7 @@ uint64_t plugins_import_caller(void);                      // plugin_init.c: the
 int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: from the module-init callback, before
                                                            // the game's constructors; 1 when it ran sdk's DT_INIT
                                                            // (a plugin's init ran after it)
+int plugins_has_zgw_heap(void);                           // a known ZGW heap policy is compiled in, before mod selection
 int plugins_heap_known(void);                              // plugin_init.c: every plugin in the build is a ZGW
                                                            // build whose heap layout mode the port holds at 0 (or
                                                            // there is none); static, callable before mem_init

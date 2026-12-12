@@ -2093,6 +2093,53 @@ int plat_spawn(const char *const *argv, const char *cwd) {
     return ok;
 }
 
+int plat_unpack(const char *archive, const char *dest, char *err, size_t cap) {
+    enum { CMD = 32768 };
+    wchar_t *cmd = calloc(CMD, sizeof *cmd), *arg = malloc(WPATH * sizeof *arg), tar[MAX_PATH + 16];
+    int ok = 0;
+    UINT n = GetSystemDirectoryW(tar, MAX_PATH);
+    if (!cmd || !arg || !n || n >= MAX_PATH) {
+        snprintf(err, cap, "no system folder");
+        goto out;
+    }
+    wcscat(tar, L"\\tar.exe");
+    if (GetFileAttributesW(tar) == INVALID_FILE_ATTRIBUTES) {
+        snprintf(err, cap, "Windows has no tar.exe (Windows 10 1803 or later has one)");
+        goto out;
+    }
+    size_t at = quote_arg(tar, cmd, CMD, 0);
+    const char *rest[] = {"-xf", archive, "-C", dest};
+    for (int i = 0; i < 4; i++) {
+        if (!widen(rest[i], arg, WPATH)) {
+            snprintf(err, cap, "a path too long");
+            goto out;
+        }
+        at = quote_arg(arg, cmd, CMD, at);
+    }
+    if (at >= CMD) {
+        snprintf(err, cap, "a path too long");
+        goto out;
+    }
+    cmd[at - 1] = 0;
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(tar, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        snprintf(err, cap, "tar.exe did not start (error %lu)", (unsigned long)GetLastError());
+        goto out;
+    }
+    CloseHandle(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    ok = code == 0;
+    if (!ok) snprintf(err, cap, "tar.exe could not unpack it (exit code %lu)", (unsigned long)code);
+out:
+    free(cmd);
+    free(arg);
+    return ok;
+}
+
 int plat_restart_wait(uint32_t timeout_ms) {
     char v[48];
     if (!plat_getenv(RESTART_WAIT, v, sizeof v)) return 0;

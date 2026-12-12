@@ -201,6 +201,52 @@ def restbl_cache_case(exe, mods, table, grown, check):
     check(code == 0 and HIT in log, 'restbl_cache unset (the default, 1): served from the last start', log)
 
 
+def texture_heap_table(kib):
+    """Minimal little-endian BYML containing Heaps.TextureHeap.Size, independent of any game dump."""
+    keys = b'Heaps\0Size\0TextureHeap\0'
+    table = struct.pack('<5I', 0x3c2, 20, 26, 31, 20 + len(keys)) + keys
+    table += bytes(-len(table) % 4)
+    root = 16 + len(table)
+    raw = struct.pack('<2sHIII', b'YB', 2, 16, 0, root) + table
+    for field, value in [(0xc1000000, root + 12), (0xc1000002, root + 24), (0xd1000001, kib)]:
+        raw += struct.pack('<3I', 0x1c1, field, value)
+    return zstandard.ZstdCompressor().compress(raw)
+
+
+def texture_pack_case(exe, version, check, tmp):
+    mods = Path(tmp) / 'textures' / 'mods'
+    heap = 'System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs'
+    for pack in ('High', 'Low'):
+        put(mods, pack, heap, texture_heap_table(600000), part='RomFS', times=1)
+    put(mods, 'High', 'TexToGo/Probe.Armor.txtg', b'base', part='RomFS')
+    put(mods, 'High', 'TexToGo/Probe.Boots.0.txtg', b'upper', part='RomFS')
+    put(mods, 'Low', 'TexToGo/Probe.Boots.txtg', b'lower', part='RomFS')
+    put(mods, 'Low', 'TexToGo/Probe.Armor.3.txtg', b'lower', part='RomFS')
+    put(mods, 'Outfit', 'TexToGo/Probe.Armor.0.txtg', b'outfit')
+    put(mods, 'Second', 'TexToGo/Probe.Armor.1.txtg', b'other')
+    put(mods, '.texpack-import-123', 'TexToGo/Probe.Boots.2.txtg', b'incomplete')
+    order = 'High|Low|Outfit|Second'
+    code, log = run(exe, mods, order)
+    check(code == 0 and 'mods: Outfit: overrides High at 1 files' in log and
+          'mods: Outfit: overrides Low at 1 files' in log,
+          'the highest ordinary mod owns the whole texture even below the packs', log)
+    check('mods: High: overrides Low at 2 files' in log and '.texpack-import-123' not in log,
+          'the higher pack owns the split boots and heap table, interrupted imports stay hidden', log)
+    code, log = run(exe, mods, order, disabled='High|Outfit')
+    check(code == 0 and 'mods: Second: overrides Low at 1 files' in log and
+          'mods: Low: 2 files served' in log, 'disabling winners restores the next texture owners', log)
+    if version == 'v121':
+        # The largest input request would put the end of the texture pool past a 32-bit byte offset.
+        put(mods, 'Low', heap, texture_heap_table(506880 + 4096 * 1024), part='RomFS', times=1)
+        code, log = run(exe, mods, order, disabled='High')
+        check(code == 0 and ('limited from 4194304 to 3145728 KiB' in log or
+                             'limited from 4194304 to 3670016 KiB' in log),
+              'a pack cannot grow the pool past the texture loader offset range', log)
+    code, log = run(exe, mods, order, disabled='High|Low')
+    check(code == 0 and 'ships a HeapDef' not in log and 'texture files left' not in log and
+          'mods: Outfit: 1 files served' in log, 'disabled packs leave other mods and heap sizing alone', log)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--exe', type=Path, required=True)
@@ -253,6 +299,7 @@ def main():
         check('mods: Low: 3 files served (2 replaced, 1 added), 0 merged with other archives, 0 overridden' in log, 'Low serves P1 and the added file', log)
         check('mods: Top: ' not in log.replace('mods: Top: off', ''), 'a switched-off mod serves nothing', log)
 
+        texture_pack_case(args.exe, args.version, check, tmp)
         restbl_case(args.exe, args.version, args.romfs, check, tmp)
     print('mods_romfs_check:', 'FAIL' if fails else 'ok')
     return 1 if fails else 0

@@ -1,6 +1,7 @@
 // The SDL front end of folder_pick.h: SDL_ShowOpenFolderDialog (the desktop portal, else zenity), started on the window
 // thread, which runs SDL's event loop that delivers the portal's answer.
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,6 +15,8 @@ typedef struct {
     char start[PATH_MAX];                // absolute, or empty: the dialog's own default
     FolderPickDone done;
     void *ctx;
+    char name[128], patterns[128];       // file_pick: the filter; patterns empty for a folder
+    SDL_DialogFileFilter filter;
 } PickReq;
 
 static void SDLCALL on_pick(void *userdata, const char *const *list, int filter) {
@@ -26,7 +29,12 @@ static void SDLCALL on_pick(void *userdata, const char *const *list, int filter)
 
 static void show(void *arg) {
     PickReq *r = arg;
-    SDL_ShowOpenFolderDialog(on_pick, r, gfx_window_sdl(), r->start[0] ? r->start : NULL, false);
+    if (r->patterns[0]) {
+        r->filter = (SDL_DialogFileFilter){r->name, r->patterns};
+        SDL_ShowOpenFileDialog(on_pick, r, gfx_window_sdl(), &r->filter, 1, r->start[0] ? r->start : NULL, false);
+    } else {
+        SDL_ShowOpenFolderDialog(on_pick, r, gfx_window_sdl(), r->start[0] ? r->start : NULL, false);
+    }
 }
 
 void folder_pick(const char *start, FolderPickDone done, void *ctx) {
@@ -37,6 +45,20 @@ void folder_pick(const char *start, FolderPickDone done, void *ctx) {
     }
     r->done = done;
     r->ctx = ctx;
+    if (start && *start && !realpath(start, r->start)) r->start[0] = 0;
+    gfx_window_sdl_run(show, r);
+}
+
+void file_pick(const char *start, const char *name, const char *patterns, FolderPickDone done, void *ctx) {
+    PickReq *r = calloc(1, sizeof *r);
+    if (!r) {
+        done(NULL, ctx);
+        return;
+    }
+    r->done = done;
+    r->ctx = ctx;
+    snprintf(r->name, sizeof r->name, "%s", name ? name : "");
+    snprintf(r->patterns, sizeof r->patterns, "%s", patterns && *patterns ? patterns : "*");
     if (start && *start && !realpath(start, r->start)) r->start[0] = 0;
     gfx_window_sdl_run(show, r);
 }

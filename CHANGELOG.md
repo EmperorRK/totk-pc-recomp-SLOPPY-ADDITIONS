@@ -39,6 +39,14 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+- **Texture packs** in the F1 menu opens the HDPacks download page and imports a local ZIP, 7z or RAR archive.
+  Other mods keep their textures, including textures split into several files. The tab shows how many files were
+  overridden. Switch a pack off and restart to play without it.
+- **ZGW and HDPacks** can run together with Extra texture heap left at 0. On 1.2.1 the port keeps texture offsets
+  within 32 bits. On 1.4.3 it recognises the ZGW heap settings and reserves space for the pack and its parent heap.
+
 ## 1.4 — 2026-12-12
 
 **In short:** Version 1.4 speeds up setup and repeat starts with ZGW, expands heaps on game 1.2.1, adds SDR and HDR

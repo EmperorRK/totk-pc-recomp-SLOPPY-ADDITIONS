@@ -2,7 +2,7 @@
 
 This tab sits in the **Extras** group of the left rail; **F1** opens the menu.
 
-[← previous tab](amiibo.md) · [All tabs](../settings-menu.md) · [next tab →](cheats.md)
+[← previous tab](amiibo.md) · [All tabs](../settings-menu.md) · [next tab →](texture-packs.md)
 
 ![Mods tab](../images/tabs/mods.png)
 

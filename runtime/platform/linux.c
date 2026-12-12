@@ -2210,6 +2210,26 @@ int plat_spawn(const char *const *argv, const char *cwd) {
     return ok;   // the worker waits for the child independently of the caller
 }
 
+int plat_unpack(const char *archive, const char *dest, char *err, size_t cap) {
+    // bsdtar reads zip, 7z and rar; GNU tar reads none of them
+    char *argv[] = {"bsdtar", "-xf", (char *)archive, "-C", (char *)dest, NULL};
+    pid_t pid;
+    int e = posix_spawnp(&pid, "bsdtar", NULL, NULL, argv, environ);
+    if (e) {
+        snprintf(err, cap, "bsdtar did not start (%s); install libarchive's bsdtar", strerror(e));
+        return 0;
+    }
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0) {
+        if (errno == EINTR) continue;
+        snprintf(err, cap, "cannot wait for bsdtar (%s)", strerror(errno));
+        return 0;
+    }
+    if (WIFEXITED(st) && WEXITSTATUS(st) == 0) return 1;
+    snprintf(err, cap, "bsdtar could not unpack it (status %d)", st);
+    return 0;
+}
+
 int plat_restart_wait(uint32_t timeout_ms) {
     const char *v = getenv(RESTART_WAIT);
     if (!v) return 0;

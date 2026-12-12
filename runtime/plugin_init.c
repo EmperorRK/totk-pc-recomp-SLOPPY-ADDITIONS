@@ -710,7 +710,10 @@ static void check_writes(int plugin, int first_alias, char *why, size_t cap) {
 // (plugins_heap_known).
 #if RT_PLUGIN_COUNT
 static const struct { const char *sha256; uint64_t limit_off; const char *name; } zgw_heap_tab[] = {
+    // The same plugin installs different hooks on each game update. These are the post-init text hashes
+    // recorded by tools/exefs_plugins.py plugin_lines, in game version order (1.2.1, 1.4.3).
     {"2910c0c6b180d9e477e6a939993362a8a5025a43e9d62a988f1182755022c8e0", 0xc505c, "ZGW 1.0.8"},
+    {"deed9c76b2458ae3d7d37d195c128ddb4629a8c6cfdddfefb543026e40ba37b9", 0xc505c, "ZGW 1.0.8"},
 };
 #define NZGW ((int)(sizeof zgw_heap_tab / sizeof *zgw_heap_tab))
 
@@ -744,6 +747,15 @@ static void hold_zgw_heap_mode(int plugin) {
            zgw_heap_tab[k].name, was);
 }
 #endif
+
+// Memory sizing runs before the patch sets are switched on. Reserve for the largest scale the build can apply.
+int plugins_has_zgw_heap(void) {
+#if RT_PLUGIN_COUNT
+    for (int i = 0; i < RT_PLUGIN_COUNT; i++)
+        if (zgw_entry(i) >= 0) return 1;
+#endif
+    return 0;
+}
 
 int plugins_heap_known(void) {
 #if RT_PLUGIN_COUNT

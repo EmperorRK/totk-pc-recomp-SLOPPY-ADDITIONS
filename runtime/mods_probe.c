@@ -428,6 +428,7 @@ int probe_mods(void) {
     // an IPS file for this game's main (any file counts as one when main cannot be read), in Atmosphere's layout
     char ips[160];
     snprintf(ips, sizeof ips, "M/atmosphere/exefs_patches/x/%s.ips", *mods_main_build_id() ? mods_main_build_id() : "0");
+    put(root, ".texpack-import-123/romfs/TexToGo/pending.txtg");
     put(root, ips);
 
     cfg_set("TOTK_MODS_DIR", root);

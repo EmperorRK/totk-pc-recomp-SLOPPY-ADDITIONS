@@ -361,7 +361,12 @@ static void decide(void) {
     {
         unsigned asked_mb = (unsigned)cfg_int("TOTK_TEX_HEAP_EXTRA_MB");
         uint64_t base = res_heap_extra_kib() + res_grass_heap_extra_kib();
-        uint64_t room = heap_budget_kib() > base ? heap_budget_kib() - base : 0;
+        // The known 1.4.3 ZGW layout also gets twice the texture growth in memory.c tex_pool_bytes.
+        // Leave the separate shadow and grass limits alone.
+        uint64_t budget = heap_budget_kib();
+        if (RT_V143 && plugins_has_zgw_heap() && plugins_heap_known() && !getenv("TOTK_HEAP_BUDGET"))
+            budget = HEAP_GROWTH_MAX_KIB_HELD;
+        uint64_t room = budget > base ? budget - base : 0;
         uint64_t fit_kib = room / 2;
         tex_cap_kib = 0;
         if (asked_mb && fit_kib < (uint64_t)asked_mb * 1024) {
@@ -371,7 +376,7 @@ static void decide(void) {
         if (tex_cap_kib)
             rt_log("resolution: TOTK_TEX_HEAP_EXTRA_MB=%u would grow TextureHeap and its parent by %llu KiB together, "
                    "past the %u KiB of heap growth that boots; the texture heap grows by %llu KiB instead (about %llu MB)",
-                   asked_mb, (unsigned long long)((uint64_t)asked_mb * 2048), (unsigned)heap_budget_kib(),
+                   asked_mb, (unsigned long long)((uint64_t)asked_mb * 2048), (unsigned)budget,
                    (unsigned long long)tex_cap_kib, (unsigned long long)(tex_cap_kib / 1024));
     }
 }
@@ -452,6 +457,19 @@ static uint64_t tex_heap_extra_kib(void) {
     uint64_t c = cfg_tex_heap_kib(), m = mod_tex_heap_kib();
     uint64_t kib = c > m ? c : m;
     if (tex_cap_kib && kib > tex_cap_kib) kib = tex_cap_kib;   // see decide()
+    // On 1.1.0 and 1.2.1 the texture loader stores byte offsets in a word (pooloff in recomp/patches-v121.txt).
+    // Keep the entire pool below 4 GiB. The shipped 495 MiB plus 3584 MiB leaves room for pool overhead.
+    // ZGW scales the resulting heap by 1.13 even in layout mode 0. With 3072 MiB extra that leaves about
+    // 65 MiB before the boundary. Size for that scale even before the enabled patch sets are known.
+    if (!RT_V143 && kib > 3072u * 1024) {
+        uint64_t limit = (plugins_has_zgw_heap() ? 3072u : 3584u) * 1024;
+        if (kib > limit) {
+            static int logged;
+            if (!logged++) rt_log("resolution: texture heap growth limited from %llu to %llu KiB for 32-bit pool offsets",
+                                  (unsigned long long)kib, (unsigned long long)limit);
+            kib = limit;
+        }
+    }
     return kib;
 }
 
@@ -562,7 +580,23 @@ static void mod_heapdef(const char *name, const char *romfs, void *ctx) {
     if (grow > (int64_t)(4096u << 10)) grow = 4096u << 10;
     if (grow > 0 && (uint64_t)grow > MT.kib) MT.kib = (uint64_t)grow;
     rt_log("resolution: mod %s ships a HeapDef with TextureHeap %d KiB (the game's %u KiB)%s", name, th, TEX_HEAP_KIB,
-           grow > 0 ? ": the port grows the texture heap and the pool by the difference" : "");
+           grow > 0 ? ": the port grows the texture heap by the difference (the pool by up to twice that, memory.c "
+           "tex_pool_bytes)" : "");
+}
+
+// How much the HeapDef table under the RomFS root romfs grows TextureHeap over the game's own, in KiB; 0 when it has
+// none, cannot be read or does not grow it. For the menu's Texture packs tab (texpacks.c), which lists every mod, the
+// switched-off ones too.
+uint64_t res_heapdef_file_tex_grow_kib(const char *romfs) {
+    char path[2300], why[300];
+    if (snprintf(path, sizeof path, "%s/%s", romfs, HEAPDEF_REL) >= (int)sizeof path) return 0;
+    uint64_t n = 0;
+    uint8_t *in = plat_file_read(path, &n);
+    if (!in) return 0;
+    snprintf(why, sizeof why, "the Texture packs tab does not count it");
+    int32_t th = heapdef_tex_kib(in, (size_t)n, why);
+    free(in);
+    return th > (int32_t)TEX_HEAP_KIB ? (uint64_t)(th - (int32_t)TEX_HEAP_KIB) : 0;
 }
 
 static uint64_t mod_tex_heap_kib(void) {
