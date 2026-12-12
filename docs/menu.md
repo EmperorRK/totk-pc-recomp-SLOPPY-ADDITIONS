@@ -7,9 +7,12 @@ The layout is always the same: the tab rail down the left (`L`/`R` or `Q`/`E` ch
 middle, and a paragraph explaining the focused row in the right-hand pane. **The right pane is the documentation** —
 most rows have three or four sentences there, so focusing a row is usually faster than looking it up.
 
-A row with more than two values is a **selector**: `A` (Enter) or a click opens the list of every value, the D-pad or
-the arrow keys move through it, and `A` picks the value under the cursor. Left and right on the row itself still step
-through the values, so a short list needs no list at all. Two-value rows keep the plain flip.
+On a **selector** with more than two choices, press `A` or `Enter` or click the row to open the list. Move with the
+D-pad or arrow keys, then press `A` or `Enter` to choose. Press `Esc` to close the list and stay in the menu. You can
+also step through the choices with left and right on the row itself.
+
+To set a **slider** precisely, focus the row and start typing, or click the value. Press `Enter` to apply the number
+or `Esc` to keep the old value. The Screen tab also accepts a custom window size, game resolution and 3D render scale.
 
 Rows carry a note under the title when it matters:
 
@@ -108,7 +111,7 @@ steps **Off → Free Fly → Lock View**. Free Fly takes the game's input so Lin
 View leaves the camera where it was and gives the input back. Then *Reset camera pose*, which also clears the roll and
 FOV overrides.
 
-**Lens and framing.** Roll / Dutch angle (−180° to +180°, live on `Q`/`E` or D-pad left/right), reset roll, Live FOV
+**Lens and framing.** Roll / Dutch angle (−180° to +180°, D-pad left/right or `1`/`3` by default), reset roll, Live FOV
 override (15° to 120°, live on the mouse wheel or D-pad up/down), and Hide game HUD — dropped after tonemapping, so the
 menu stays visible.
 
