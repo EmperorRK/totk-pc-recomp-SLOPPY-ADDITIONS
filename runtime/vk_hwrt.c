@@ -55,6 +55,7 @@ typedef struct {
     int casters;      // 0|1 capture the sun's shadow cascade passes too (live)
     unsigned cascades; // bit n: capture cascade layer n (live, default all four)
     int sunlight;     // 0|1 the shadows act on the game's sunlight term before the composite (live, default 1)
+    int cutout_near;  // cm: a sun ray ignores alpha-tested hits nearer than this (0..400, live, default 150)
 } HwrtSnap;
 
 static struct {
@@ -138,6 +139,13 @@ static HwrtSnap read_snap(void) {
             // touch; inside the sunlight term the rays take away direct sunlight only, as the game's shadow maps do.
             const char *sv = cfg_value("TOTK_HWRT_SUNLIGHT");
             s->sunlight = sv && *sv ? (atoi(sv) != 0) : 1;
+            // Grass blades are alpha-tested and dense, so a sun ray leaving a blade or the ground between blades hits
+            // the next blade within a metre: the field read about half shadowed. The game's shadow map leaves grass
+            // out. A near cutout hit is skipped; a bush or a tree near the surface still shades it through the shadow
+            // map, because the sunlight term keeps the smaller of the two.
+            const char *nv = cfg_value("TOTK_HWRT_CUTOUT_NEAR");
+            int near_cm = nv && *nv ? atoi(nv) : 150;
+            s->cutout_near = near_cm < 0 ? 0 : near_cm > 400 ? 400 : near_cm;
             __atomic_store_n(&P.cur, !P.cur, __ATOMIC_RELEASE);
             __atomic_store_n(&P.seen, v, __ATOMIC_RELEASE);
         }
@@ -1082,7 +1090,8 @@ static int trace_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *sp) {
         s.alpha_cut, s.alpha_test ? 1.0f : 0.0f,
         // alpha.z packs the GI switches: bit 0 the probe, bit 1 the hit albedo image exists. Both are read per frame; the
         // albedo bit is what makes the probe fall back to the primary pixel instead of sampling a depth view as colour.
-        (float)(((cfg_double("TOTK_HWRT_GI") > 0.5) ? 1 : 0) | (alb_view ? 2 : 0)),
+        // Bits 2 and up carry the sun rays' near cutout skip in centimetres (at most 400, so the float stays exact).
+        (float)(((cfg_double("TOTK_HWRT_GI") > 0.5) ? 1 : 0) | (alb_view ? 2 : 0) | (s.cutout_near << 2)),
         (float)((H.frame_idx & 3u) * RT_MAT_META_MAX)};
     H.frame_idx++;
     vkCmdPushConstants(cb, H.l_trace, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof tr_pc, tr_pc);
