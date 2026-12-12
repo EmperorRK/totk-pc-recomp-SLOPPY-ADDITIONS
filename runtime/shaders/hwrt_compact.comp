@@ -1,7 +1,7 @@
 #version 450
 // Phase 10B Hardware Ray Tracing — Pass 1: XFB Clip-Space to Camera-Centered World-Space Compactor.
 // Reads raw clip-space triangle records captured via per-draw disjoint VK_EXT_transform_feedback slices across ALL
-// TotK G-buffer passes (pass 0037/0038 + 0045..0098), classifies static/dynamic/alpha via DrawSlice SSBO binary search,
+// TotK G-buffer passes (pass 0037/0038 + 0045..0098) and the sun's shadow cascade passes, classifies static/dynamic/alpha via DrawSlice SSBO binary search,
 // unprojects into camera-centered world space (w_rel = R^T * p_view == p_world - cam_world, zero precision loss across
 // all of Hyrule), and emits packed float3 verts, per-triangle metadata and per-vertex texture/lighting data:
 //
@@ -22,7 +22,11 @@ struct DrawSlice {
     uint mat_id;  // the draw's RtDrawMeta record
     uint stride;  // bytes per XFB vertex record
     uint uv_off;  // byte offset of the UV0 vec4 in the record, 0xffffffff when the stream has none
-    uint pad0, pad1;
+    uint byte_off; // where the slice's first record starts in the XFB buffer
+    uint pad1;
+    // flags bit 3 (OWN_XFORM): the rows of the 4x4 taking this draw's clip position to camera-relative world space,
+    // p = (M * clip).xyz / (M * clip).w (a shadow cascade draw, whose clip space is the light's, not the camera's)
+    vec4 m0, m1, m2, m3;
 };
 
 layout(std430, binding = 0) readonly buffer Xfb {
@@ -109,12 +113,8 @@ vec2 octahedral(vec3 n) {
     return e * 0.5 + 0.5;
 }
 
-void find_slice(uint src_tri, uint n_slices, out uint flags, out uint mat_id, out uint stride, out uint uv_off) {
-    flags = 0u;
-    mat_id = 0u;
-    stride = 16u;
-    uv_off = 0xffffffffu;
-    if (n_slices == 0u) return;
+// The slice holding triangle src_tri; 0xffffffff when none does (every captured draw records one, so that is a gap).
+uint find_slice(uint src_tri, uint n_slices) {
     uint lo = 0u, hi = n_slices;
     while (lo < hi) {
         uint mid = (lo + hi) >> 1u;
@@ -123,13 +123,16 @@ void find_slice(uint src_tri, uint n_slices, out uint flags, out uint mat_id, ou
         } else if (src_tri >= slices.s[mid].tri_end) {
             lo = mid + 1u;
         } else {
-            flags = slices.s[mid].flags;
-            mat_id = slices.s[mid].mat_id;
-            stride = slices.s[mid].stride;
-            uv_off = slices.s[mid].uv_off;
-            return;
+            return mid;
         }
     }
+    return 0xffffffffu;
+}
+
+vec3 own_xform(uint si, vec4 c, out float w) {
+    vec4 h = vec4(dot(slices.s[si].m0, c), dot(slices.s[si].m1, c), dot(slices.s[si].m2, c), dot(slices.s[si].m3, c));
+    w = h.w;
+    return h.xyz / h.w;
 }
 
 void main() {
@@ -148,12 +151,17 @@ void main() {
         ? min(uint(floor(float(tid) * (float(raw_tris) / float(build_tris)))), raw_tris - 1u)
         : tid;
 
-    uint flags, mat_id, stride, uv_off;
-    find_slice(src_tri, uint(pc.cfg.w + 0.5), flags, mat_id, stride, uv_off);
-    stride = max(stride, 16u);
+    uint si = find_slice(src_tri, uint(pc.cfg.w + 0.5));
+    if (si == 0xffffffffu) {
+        mark_inactive(tid);
+        return;
+    }
+    uint flags = slices.s[si].flags, mat_id = slices.s[si].mat_id, uv_off = slices.s[si].uv_off;
+    uint stride = max(slices.s[si].stride, 16u);
 
     uint sw = stride / 4u;                     // words per vertex record
-    uint base = src_tri * 3u * sw;
+    uint tri_base = slices.s[si].byte_off / 4u + (src_tri - slices.s[si].tri_start) * 3u * sw;
+    uint base = tri_base;
     vec4 c0 = vec4(f_at(base + 0u), f_at(base + 1u), f_at(base + 2u), f_at(base + 3u));
     base += sw;
     vec4 c1 = vec4(f_at(base + 0u), f_at(base + 1u), f_at(base + 2u), f_at(base + 3u));
@@ -164,23 +172,39 @@ void main() {
     float max_dist = pc.cfg.y;
     float max_edge = pc.cfg.z;
 
-    // Reject zeroed gap slots, behind-camera, near-plane UI/overlay, skybox, or far-out vertices
-    if (!(c0.w > 0.12 && c1.w > 0.12 && c2.w > 0.12) ||
-        !(c0.w < zfar * 0.98 && c1.w < zfar * 0.98 && c2.w < zfar * 0.98) ||
-        !(c0.w < max_dist || c1.w < max_dist || c2.w < max_dist)) {
-        mark_inactive(tid);
-        return;
+    vec3 p0, p1, p2;
+    if ((flags & 8u) != 0u) {
+        // A cascade draw: its own inverse. Zeroed gap records (w = 0) and triangles wholly beyond max_dist of the camera
+        // are dropped; the camera-space tests below do not apply to a light's clip space.
+        float w0, w1, w2;
+        p0 = own_xform(si, c0, w0);
+        p1 = own_xform(si, c1, w1);
+        p2 = own_xform(si, c2, w2);
+        if (!(abs(c0.w) > 1e-6 && abs(c1.w) > 1e-6 && abs(c2.w) > 1e-6) ||
+            !(abs(w0) > 1e-12 && abs(w1) > 1e-12 && abs(w2) > 1e-12) ||
+            !(length(p0) < max_dist || length(p1) < max_dist || length(p2) < max_dist)) {
+            mark_inactive(tid);
+            return;
+        }
+    } else {
+        // Reject zeroed gap slots, behind-camera, near-plane UI/overlay, skybox, or far-out vertices
+        if (!(c0.w > 0.12 && c1.w > 0.12 && c2.w > 0.12) ||
+            !(c0.w < zfar * 0.98 && c1.w < zfar * 0.98 && c2.w < zfar * 0.98) ||
+            !(c0.w < max_dist || c1.w < max_dist || c2.w < max_dist)) {
+            mark_inactive(tid);
+            return;
+        }
+
+        float inv_px = 1.0 / pc.proj.x;
+        float inv_py = 1.0 / pc.proj.y;
+        vec3 v0 = vec3(c0.x * inv_px, c0.y * inv_py, -c0.w);
+        vec3 v1 = vec3(c1.x * inv_px, c1.y * inv_py, -c1.w);
+        vec3 v2 = vec3(c2.x * inv_px, c2.y * inv_py, -c2.w);
+
+        p0 = view_to_world_rel(v0);
+        p1 = view_to_world_rel(v1);
+        p2 = view_to_world_rel(v2);
     }
-
-    float inv_px = 1.0 / pc.proj.x;
-    float inv_py = 1.0 / pc.proj.y;
-    vec3 v0 = vec3(c0.x * inv_px, c0.y * inv_py, -c0.w);
-    vec3 v1 = vec3(c1.x * inv_px, c1.y * inv_py, -c1.w);
-    vec3 v2 = vec3(c2.x * inv_px, c2.y * inv_py, -c2.w);
-
-    vec3 p0 = view_to_world_rel(v0);
-    vec3 p1 = view_to_world_rel(v1);
-    vec3 p2 = view_to_world_rel(v2);
 
     if (any(isnan(p0)) || any(isinf(p0)) || any(isnan(p1)) || any(isinf(p1)) || any(isnan(p2)) || any(isinf(p2))) {
         mark_inactive(tid);
@@ -203,7 +227,7 @@ void main() {
     vec2 uv0 = vec2(0.0), uv1 = vec2(0.0), uv2 = vec2(0.0);
     if (uv_off != 0xffffffffu) {
         uint uo = uv_off / 4u;
-        uint b0 = src_tri * 3u * sw, b1 = b0 + sw, b2 = b1 + sw;
+        uint b0 = tri_base, b1 = b0 + sw, b2 = b1 + sw;
         uv0 = vec2(f_at(b0 + uo), f_at(b0 + uo + 1u));
         uv1 = vec2(f_at(b1 + uo), f_at(b1 + uo + 1u));
         uv2 = vec2(f_at(b2 + uo), f_at(b2 + uo + 1u));

@@ -60,6 +60,13 @@ box says the same. A later release adds or changes bullets here.
   changes how bright saturated colours look; Chroma doesn't. Colours raised past what the screen can show are eased
   back to its edge at the same hue instead of being clipped. 100 % (the default) changes nothing.
 
+- **Hardware RT fixed and extended (experimental, off by default):** ray-traced triangles read another draw's flags,
+  material and record stride, because slices were recorded in vertex units but looked up by triangle index; each
+  triangle now finds its own draw, and static geometry reaches the ray-traced scene again (the docs reported none
+  since aa9d71a). The sun's shadow-cascade passes are captured into the RT scene too (`hwrt_casters`, `hwrt_cascades`),
+  so casters the camera culls still cast RT shadows. The extra geometry is not cost-measured yet; leave `hwrt = off`
+  unless you are testing RT.
+
 <details><summary>Technical detail</summary>
 
 - `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
@@ -80,6 +87,16 @@ mapping. `oklab_chroma` scales OkLab a and b by the factor; above 100 % the new 
 old chroma and 80 % of the gamut edge's (bisection along the hue at that lightness), towards the edge along 1 - e^-x,
 so the clamp after it no longer moves the hue (SDR: channels 0..1; HDR: non-negative). The factor reaches the shaders
 in the grade UBO's free `lut_inv.w` and the support buffer's `cg[3].y` (`runtime/vk_color_grade.c`).
+
+`runtime/vk_hwrt.c` `vk_hwrt_draw_begin` and `runtime/shaders/hwrt_compact.comp` `find_slice`: `tri_cursor` numbers
+triangles and each slice stores the `byte_off` of its first record, so a triangle reads its own draw's flags, material
+and stride. `vk_hwrt_pass_prepare` captures the sun's shadow-cascade passes as well (`hwrt_casters`, default 1;
+`hwrt_cascades` bitmask, default 15): `cascade_inverse` reads each draw's vertex-stage c4 block as of the submit
+(`vk_usnap_bytes`), checks VP == P*V and inverts VP in double, `vk_rt_scene_upload_slices` folds the camera in, and
+OWN_XFORM slices place their draws with p = (M*clip).xyz/(M*clip).w. `RT_MAX_DRAW_SLICES` grows 4096 -> 16384.
+Checked on 1.2.1 with ZGW: a start to the world with RT off plus `--selftest` (0 failures), and a start to the world
+with `hwrt = both` under the Vulkan validation layer (0 validation errors; static triangles reach the BLAS; the
+cascade capture reports refused 0, table full 0).
 
 </details>
 
