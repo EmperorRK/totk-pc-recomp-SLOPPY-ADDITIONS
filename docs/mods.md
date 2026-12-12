@@ -234,8 +234,11 @@ Rename mod folders before you set them up in the menu, not after.
 **Conflicts.** Other mods take priority over packs, even if a pack appears higher in Mods. When another mod supplies
 any part of a texture, the pack yields the whole texture. Among packs, the higher one wins. The tab reports files
 overridden at startup. See Mods for the other mod's name. With ZGW and the 4K pack on 1.2.1, some starts have stalled
-before the title screen and some armour has appeared magenta. If that happens, disable the pack and restart. If the
-menu is unavailable, move the pack folder out of mods with the game closed.
+before the title screen. Armour can also appear magenta while the weapon selector stays on “Please wait…”.
+Disable the pack and restart to recover. If the menu is unavailable, close the game and move the pack folder out of
+mods. To try the combination again, set **Extra texture heap** to **4096 MiB** and restart. This setting helped in
+limited tests and reserved about 1.5 GiB more memory than the pack's own setting. Return it to **0** when you disable
+the pack, since a manual value stays in effect even without a pack.
 
 Texture packs made for the emulators replace the game's textures with larger ones, so the heap the world's textures
 stream into must grow. Such a pack grows it in its own `System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs`, sized for
