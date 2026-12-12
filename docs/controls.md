@@ -403,3 +403,18 @@ seconds, to check that no frame waits for it.
 ## RenderDoc capture (blocked)
 
 `TOTK_RDOC=<frame>[,...]` (`runtime/rdoc_win.c`; `TOTK_RDOC_DIR`, `TOTK_RDOC_DLL`) loads RenderDoc before `vkCreateInstance`. RenderDoc hides `VK_EXT_external_memory_host`, which guest pool imports need (`runtime/vk_memory.c`); without it the back end gives CPU-visible pools shadow storage, as on any GPU without the extension (`vk_no_host_import`). Captures on that path are untested.
+
+## Descend with remapped controls
+
+Enable **F1 → Quality of life → Descend** and aim Ascend. Press the control assigned to **Left stick click**
+(default L3 or Left Ctrl). With a valid downward destination, press A to travel.
+
+If Link crouches instead, search `logs/totk.log` for `replaces the built-in Descend`. A mod that changes the
+same code takes priority at startup. In [issue #53](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/53)
+the recording contained `LCLICK` events and the log named Master Cycle Zero. Disable the named mod in **F1 → Mods**,
+restart and test again. The Quality of life switch cannot override a conflicting mod.
+
+If the log shows no conflict, check **F1 → Keybinds**. A custom gamepad binding replaces the default unless it
+includes `pad:default`. For example, `bind_lclick = key:default, pad:lpaddle1` keeps Left Ctrl and assigns
+the action to the first left paddle. Try Left Ctrl while aiming, then compare the assigned button with the
+default binding. If it still fails, include your game update, bindings and active mods in a [bug report](../README.md#reporting-a-problem).

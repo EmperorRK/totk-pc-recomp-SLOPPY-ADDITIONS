@@ -1,70 +1,52 @@
 # TotK Recomp — SLOPPY ADDITIONS
 
-**TotK Recomp** statically recompiles *The Legend of Zelda: Tears of the Kingdom* (Nintendo Switch, 2023) into a native
-x86-64 program for Windows and Linux, with a Vulkan renderer ([how it works](docs/architecture.md)). **SLOPPY ADDITIONS**
-is a fork of it that keeps that port as it is and adds a graphics suite, a rebuilt settings menu, native cheats, a free
-camera, a profiler and quality-of-life fixes on top.
-
-![The fork's settings menu on its Lighting tab: the tab rail on the left, the tab's rows in the middle, and the focused row's description on the right](docs/images/menu-lighting.png)
-
-> [!IMPORTANT]
-> **No game files are included.** You need your own legally obtained copy of *Tears of the Kingdom*, dumped from your own console: the base game and the 1.1.0, 1.2.1 or 1.4.3 update. Instructions for obtaining those files will not be provided.
->
-> The game is built from your files on your machine, so the result contains the game. It is for your own use. Do not share it.
-
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+Play *Tears of the Kingdom* as a native x86-64 program with Vulkan. This fork of
+[valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) adds a free camera, photo mode,
+graphics controls, mod merging and gameplay options. [How it works](docs/architecture.md)
 
 [![Latest release](https://img.shields.io/github/v/release/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=latest%20release)][latest-release]
 [![Release date](https://img.shields.io/github/release-date/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=released)][latest-release]
 [![Downloads](https://img.shields.io/github/downloads/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/total)][latest-release]
 
-**[Download the latest release][latest-release]** ·
-[What's in 1.4.1](#whats-in-141) · [Features at a glance](#features-at-a-glance) · [Install](#installing) ·
-[Update](#updating) · [Limitations](#known-limitations) · [All documentation](docs/README.md) ·
-[Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) ·
-[Report a problem](#reporting-a-problem)
+**[Download for Windows][latest-release]** · [Install](#installing) · [Update](#updating) · [Linux source build](docs/building.md#linux-in-progress)
 
-This is a fork, not the upstream project. It builds on
-[valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) and is not merged into it.
+> [!IMPORTANT]
+> **No game files are included.** Use your own legally obtained base game and update dumped from your console.
+> **1.2.1** is the most tested. **1.4.3** also works. Setup accepts **1.1.0**, which is untested here.
+> **1.5.0** is unsupported ([request #52](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/52)).
+> The program built on your machine contains game data. Keep it private. We don't provide dumping instructions.
+
+The downloadable setup requires Windows. Linux builds from source are in progress. Steam Deck play is unverified. There is no packaged
+[Steam Deck or SteamOS release](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/17).
+
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 ## What's in 1.4.1
 
-<!-- Every feature the current release includes, as of 1.3.6. Keep in step with "Features in 1.3.6 and later" in
-     CHANGELOG.md, which the release notes repeat. A later release adds or changes bullets here. -->
+**New in 1.4 and 1.4.1** · [Full changelog](CHANGELOG.md) · [Compatibility requests](ROADMAP.md#compatibility-requests)
 
-- **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
-  reflections and GI, SMAA / SSAA / MSAA, DLSS models M and L, a cel shading toggle, and memory-guarded resolution,
-  shadow and grass options. All off by default. [More](#graphics-suite)
-- **Chroma** adjusts colour intensity separately for SDR and HDR while preserving hue and brightness.
-- **Larger heaps on game 1.2.1** leave more room for textures, distant grass and higher-resolution shadows, with or
-  without ZGW.
-- **Free camera and photo mode:** orbit, roll, live field of view, slow motion, keyframe paths and depth of field.
-  [More](#free-camera-and-photo-mode)
-- **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default. [Cheats](#native-cheats) ·
-  [Amiibo](#amiibo)
-- **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
-  bypass key, the controller's Capture button, the F9 cursor key, and a frame rate limit picked from the usual rates
-  or typed in exactly (30–240 fps). [More](#controls-and-hotkeys)
-- **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
-  camera combo too), and the HUD hides on its own while the free camera is on (on by default).
-  [More](#controls-and-hotkeys)
-- **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
-  the game again, or does it at every start with *Automatic updates*; it downloads only the files that changed and
-  lists *What's new* in every release since yours. [More](#updating)
-- **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
-  ZGW runs on game 1.2.1 and 1.4.3, and its companion map follows Link live. [More](#zgw-mod-support)
-- **On the upstream 0.5.3 preview:** faster game code, frames paced once the GPU has finished them, no stalls when
-  a controller connects or drops, and the original TotK Recomp's other fixes up to its 0.5.3 release candidate.
-- **Descend, built in:** while aiming Ascend, click the left stick to aim down through the roof, floor or ground
-  under Link and come out below it (on by default, Quality of life tab). [More](#quality-of-life-and-the-ports-fixes)
-- **Quality of life:** Ultrahand part limit 128, durability numbers, a pipeline profiler and the
-  port's high-frame-rate fixes. [More](#quality-of-life-and-the-ports-fixes)
-- **Sound mutes and a hidden item sparkle:** five separate switches silence the pickup chime, the talk cue, the other
-  A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
-  the ground (Quality of life tab). All off by default. [More](#quality-of-life-and-the-ports-fixes)
+- **Enter exact values.** Click a slider, type a number and press Enter. The Screen tab accepts custom game
+  resolutions from 1280×720 to 7680×4320 and render scales from 25% to 400%.
+- **Fine-tune colour.** Adjust SDR and HDR Chroma separately while keeping hue and brightness steady.
+  Save colour presets and pick them from a list.
+- **Shoot smoother camera moves.** Record and save keyframe paths. Photo mode now keeps blur steady on still
+  shots and eases autofocus past objects that briefly cross the centre.
+- **Spend less time waiting.** In recorded tests the controller prompt step fell from about 150 to 30 seconds.
+  With unchanged ZGW mods the game code started in 4.8 seconds, down from 7.9.
+- **Fit larger texture packs on game 1.2.1.** More memory is available for textures, distant grass and shadows,
+  with or without ZGW.
 
-Each one, with where it is in the menu and its default: [Features at a glance](#features-at-a-glance). Every release's
-fixes: [CHANGELOG.md](CHANGELOG.md).
+> [!WARNING]
+> Leave **hardware ray tracing off**. The geometry fix in 1.4 addresses missing objects.
+> [Shadow flickering](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/37) remains an open report.
+
+| [Display and scaling](docs/settings-gallery.md#screen) | [Colour and presets](docs/settings-gallery.md#color) | [Photo mode](docs/settings-gallery.md#free-camera) |
+|---|---|---|
+| [![Custom game resolution](docs/images/tabs/screen.png)](docs/settings-gallery.md#screen) | [![SDR Chroma](docs/images/tabs/color.png)](docs/settings-gallery.md#color) | [![Depth of field](docs/images/focus/depth.png)](docs/settings-gallery.md#free-camera) |
+
+**[All 15 tabs in pictures](docs/settings-gallery.md)** · [Features at a glance](#features-at-a-glance) ·
+[Controls](#controls-and-hotkeys) · [Mods and ZGW](#zgw-mod-support) · [Limitations](#known-limitations) ·
+[Docs](docs/README.md) · [Roadmap](ROADMAP.md) · [Suggest a feature](#suggesting-a-feature) · [Report a problem](#reporting-a-problem)
 
 ## Installing
 
@@ -73,10 +55,10 @@ Vulkan 1.3 (`VK_EXT_external_memory_host` recommended: without it the game copie
 about 36 GiB free during setup (20 GiB after). The release is for Windows; the port also builds on Linux from source
 ([docs/building.md](docs/building.md)).
 
-1. Download **SLOPPY-ADDITIONS-<version>-windows.zip** from the [latest release][latest-release] and unpack it.
+1. Download `SLOPPY-ADDITIONS-<version>-windows.zip` from the [latest release][latest-release] and unpack it.
 2. Start `TotK-Setup.exe`. If SmartScreen warns about an unsigned app, choose *More info*, then *Run anyway*. If an
    antivirus program reports a trojan, see [Antivirus warnings](#antivirus-warnings).
-3. Pick your game files (**1.2.1 or 1.4.3**: the same setup detects which), the language and an install folder, and
+3. Pick your game files (**1.2.1** or **1.4.3** recommended, **1.1.0** untested), the language and an install folder, and
    press *Start*. The setup builds the game once. With an NVIDIA RTX GPU it also downloads NVIDIA DLSS, unless you untick
    *Download NVIDIA DLSS*; turn DLSS on in the menu (F1). With *Download AMD FSR 4* ticked (the default with an AMD GPU)
    it downloads AMD's FSR SDK libraries; in the menu, pick *AMD FSR 4* as the *3D scene upscaler*.
@@ -85,7 +67,7 @@ about 36 GiB free during setup (20 GiB after). The release is for Windows; the p
 
 ### Updating
 
-Every release has one download, **SLOPPY-ADDITIONS-<version>-windows.zip**, for installing and updating. Saves,
+Every release has one download, `SLOPPY-ADDITIONS-<version>-windows.zip`, for installing and updating. Saves,
 settings and mods stay in the install folder (the one with `totk.exe`) and are kept either way. Back up
 `profile\save` in the install folder first anyway.
 
@@ -98,7 +80,7 @@ lists the changes of every release since yours, newest first, and the first star
 
 <img src="docs/images/tabs/general.png" width="560" alt="The General tab's Updates group: Automatic updates focused, with its description">
 
-**With the download:** unpack **SLOPPY-ADDITIONS-<version>-windows.zip** into a new folder, start its
+**With the download:** unpack `SLOPPY-ADDITIONS-<version>-windows.zip` into a new folder, start its
 `TotK-Setup.exe` and pick your existing install folder. Unpacking it over the folder of an earlier download works too.
 
 On 1.3.7 or earlier, the in-game update knew only the small `-update-windows.zip` that releases up to 1.3.7 carried,
@@ -141,21 +123,22 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | The [latest release][latest-release] (version and date in the badges at the top). What it adds: [What's in 1.4.1](#whats-in-141); every release: [CHANGELOG.md](CHANGELOG.md). Releases are tags on `main`, on the upstream 0.5.3 preview, with one setup for game 1.2.1 and 1.4.3. |
-| **Game updates** | **1.2.1** is the most played and tested; **1.4.3** has had the full build and native-cheat run; **1.1.0** is untested but probably works, because the fork follows the upstream port. |
+| **Current release** | [What's in 1.4.1](#whats-in-141) · [Download][latest-release] · [Release history](CHANGELOG.md) |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
-| **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Hardware ray tracing is broken right now and should not be enabled; a working implementation is in the [plans](ROADMAP.md#ray-tracing). |
-| **On by default** | The port's own fixes and the Ultrahand part limit. Durability numbers, the graphics suite, ray tracing and every cheat start **off**: nothing that changes the picture or gives an advantage is on unless you turn it on. |
+| **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Leave hardware ray tracing off. |
+| **On by default** | The port's fixes, Descend and the higher Ultrahand part limit. Durability numbers, ray tracing and cheats start off. |
 
 ## What this fork adds
 
 ### Features at a glance
 
-Everything the fork adds on top of the port, as of 1.3.6. *Where* is the place in the settings menu (`F1`); *Default*
-says whether it is on before you touch it.
+Press **F1** to open settings. “Both” means game updates **1.2.1** and **1.4.3**. Defaults apply to a fresh install.
 
 | Feature | Where | Game update | Default |
 |---|---|---|---|
+| [Custom resolution and exact render scale](docs/settings-gallery.md#screen) | Screen | both | 1920×1080, game scale |
+| [SDR and HDR Chroma](docs/settings-gallery.md#color) | Color | both | 100% |
+| [Camera paths and depth of field](docs/settings-gallery.md#free-camera) | Free camera | both | blur off |
 | [Descend](#quality-of-life-and-the-ports-fixes): Ascend downward through roofs, floors and ground (built in) | Quality of life | both | on |
 | [Update from inside the game](#updating), automatic updates | General › Updates | both | manual |
 | [Changed-files-only updates](#updating), *What's new* list, seconds-long relink | General › Updates | both | — |
@@ -183,23 +166,12 @@ says whether it is on before you touch it.
 | [ZGW mod support](#zgw-mod-support), converter and Compendium Patcher | Mods | both | — |
 | Ray tracing (experimental, partly broken) | Lighting | both | off, leave off |
 
-<details>
-<summary>Screenshots of every settings tab</summary>
-
-| | |
-|---|---|
-| ![Screen tab](docs/images/tabs/screen.png) Screen | ![Lighting tab](docs/images/tabs/lighting.png) Lighting |
-| ![Anti-aliasing tab](docs/images/tabs/anti-aliasing.png) Anti-aliasing | ![Color tab](docs/images/tabs/color.png) Color |
-| ![Camera tab](docs/images/tabs/camera.png) Camera | ![Free camera tab](docs/images/tabs/free-camera.png) Free camera |
-| ![Controls tab](docs/images/tabs/controls.png) Controls | ![Keybinds tab](docs/images/tabs/keybinds.png) Keybinds |
-| ![Sound tab](docs/images/tabs/sound.png) Sound | ![General tab](docs/images/tabs/general.png) General |
-| ![Advanced tab](docs/images/tabs/advanced.png) Advanced | ![Amiibo tab](docs/images/tabs/amiibo.png) Amiibo |
-| ![Mods tab](docs/images/tabs/mods.png) Mods | ![Cheats tab](docs/images/tabs/cheats.png) Cheats |
-| ![Quality-of-life tab](docs/images/tabs/quality-of-life.png) Quality of life | |
-
-</details>
+[Browse every tab with screenshots](docs/settings-gallery.md) · [Look up a setting by name](docs/settings-menu.md)
 
 ### Graphics suite
+
+<details>
+<summary>Graphics options and costs</summary>
 
 The fork's passes sit at the scene stage, before the HUD is drawn, so the interface keeps its own colour and only the
 game's picture changes. All of it is off by default; the [Performance](#performance) section lists what it costs.
@@ -213,7 +185,7 @@ game's picture changes. All of it is off by default; the [Performance](#performa
 - **Resolution and shadows:** output resolution, render scale, dynamic resolution, shadow map size and reach, grass
   range, each guarded so a combination that would exhaust the game's memory is clamped instead of crashing.
 - **HDR and 10-bit output,** with the menu and HUD kept at their own brightness.
-- **Ray tracing (planned):** experimental `VK_KHR_ray_query` sun shadows and RTAO exist in the build, but ray tracing is broken and should not be enabled; implementing it properly is in the plans ([Roadmap](ROADMAP.md#ray-tracing)). **Leave it off for now.**
+- **Experimental ray tracing** can cause flickering shadows. Leave it off. [Roadmap](ROADMAP.md#ray-tracing)
 
 Every option, its cost and its caveats: [docs/graphics-suite.md](docs/graphics-suite.md).
 
@@ -221,6 +193,8 @@ Every option, its cost and its caveats: [docs/graphics-suite.md](docs/graphics-s
 <img src="docs/images/tabs/lighting.png" width="420" alt="The Lighting tab: shadow map size, shadow resolution and range, soft and contact shadows, XeGTAO and SSR rows">
 <img src="docs/images/tabs/anti-aliasing.png" width="420" alt="The Anti-aliasing tab: FXAA, SMAA, hardware MSAA and the SSAA downscale filter, with MSAA's measured cost">
 </p>
+
+</details>
 
 ### Free camera and photo mode
 
@@ -237,8 +211,10 @@ baseline and CSV export, so you can measure the options on your own card.
 
 ### The settings menu
 
-`F1` opens the menu over the game or the loading screen; the game keeps running behind it. The picture at the top of
-this page shows it on the Lighting tab. The window has three columns:
+<details>
+<summary>Menu navigation and row labels</summary>
+
+`F1` opens the menu over the game or the loading screen; the game keeps running behind it. Click a slider value, type a number and press Enter to keep it. The window has three columns:
 
 1. **The tab rail** (left): **15 tabs** in four groups. *Graphics* (Screen, Lighting, Anti-aliasing, Color), *Camera*
    (Camera, Free camera), *System* (Controls, Keybinds, Sound, General, Advanced) and *Extras* (Amiibo, Mods, Cheats,
@@ -254,7 +230,7 @@ Small notes under a row's name and value:
 | `default` | the row still has its default value |
 | `after restart` | read once at start; the change applies the next time the game starts |
 | `set by environment variable` | a `TOTK_*` variable overrides `totk.ini`, so the row is greyed out |
-| `not in this build` | the switch has no site on this game update (the second cheat tranche on 1.4.3) |
+| `not in this build` | the switch has no site on this game update (for example, native cheats on 1.1.0) |
 
 A row with more than two values is a **selector**: `A`/Enter or a click opens the full list in the right-hand pane, the
 D-pad or arrow keys move, `A` picks. `Continue` (or `Esc`/`F1`) closes the menu, and changes are saved to `totk.ini`
@@ -264,7 +240,12 @@ More: what each tab is for in [docs/menu.md](docs/menu.md); every row with the i
 in [docs/settings-menu.md](docs/settings-menu.md), generated from the source. The menu pictures in this repository show
 the port's overlay alone, with no game picture behind it.
 
+</details>
+
 ### Native cheats
+
+<details>
+<summary>Cheat effects and game compatibility</summary>
 
 Fourteen switches built into the port rather than read from a cheat file. Each one replaces one game instruction while
 it is on, takes effect at once, and is undone by switching it off or restarting.
@@ -276,13 +257,7 @@ and battery, time stop, no fall damage, stealth, and the **damage multiplier** (
 All are off by default. A mod cheat that does the same thing as a live native switch is hidden on the Cheats tab, so one
 effect has one row. Details: [docs/cheats-native.md](docs/cheats-native.md); mod cheat files: [docs/cheats.md](docs/cheats.md).
 
-<details>
-<summary>The Cheats tab on game 1.4.3</summary>
-
-![The Cheats tab on 1.4.3: the first eight native switches, then the second tranche greyed out as not in this build](docs/images/menu-cheats.png)
-
-The first eight switches are live; *Time stop* and *No fall damage*, the start of the second tranche, are greyed out
-with `not in this build` because their sites are the 1.2.1 ones.
+![Native cheats on game 1.2.1](docs/images/tabs/cheats.png)
 
 </details>
 
@@ -319,11 +294,11 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
 
 ### Quality of life and the port's fixes
 
-- **Descend,** built in and on by default (game 1.2.1 and 1.4.3): while aiming Ascend, click the left stick to aim
+- **Descend,** built in and on by default (game 1.2.1 and 1.4.3): while aiming Ascend, press [Left stick click](docs/controls.md#descend-with-remapped-controls) to aim
   down. A green marker shows where Link comes out under the roof, floor or ground he stands on, and A takes him there
   through Ascend's own preview, or down to the Depths where a route leads there. The Quality of life tab switches it.
   Based on [Ultimate Ascend](https://gamebanana.com/mods/734679) (MIT).
-- **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128 (on by default), and **Durability numbers** (off by default: shows the hovered weapon's, bow's or shield's remaining uses above the D-pad quick-select frame, hidden while sliding).
+- **Quality-of-life tab:** the Ultrahand part limit raised from 21 to 128 (on by default), and **Durability numbers** (off by default and hidden with infinite durability enabled: shows the hovered weapon's, bow's or shield's remaining uses above the D-pad quick-select frame, hidden while sliding).
 - **Sound mutes** (Sound tab, five switches, each off by default and applied at the next start): the item pickup
   chime; the cue when you press A to talk; the cue of the other A-button actions (open, examine, take, sit, ...); the
   refusal when a pouch is full, weapons, bows and shields included; and the dialogue clicks (the next line, choosing a
@@ -341,32 +316,8 @@ Both are off by default and need no mod cheat or data mod, so they work beside Z
 
 ### ZGW mod support
 
-The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
-itself: the port reads TKMM's archive format, leaves out the Switch-only plugins (UltraCam, WiiXLaunch) and builds
-ZGW's code plugin in. The converter in this repo still installs a TKMM export as its own `mods\ZGW` folder, and that
-path is tested on game **1.2.1** (103 hooks, played) and **1.4.3** (146 hooks, played).
-
-- **Install (archive):** put `ZGW-1.0.8.tkcl` in `mods\` and start the game. The setup merges it (about a minute for
-  2.7 GB) and starts the game again; see [docs/mods.md#tkmm-archives-tkcl](docs/mods.md#tkmm-archives-tkcl).
-- **Install (no manual copying):** merge your mods in TKMM as usual, unzip the [converter zip][converter-zip],
-  double-click `ZGW-GUI.cmd`, pick your TKMM merge folder and your TotK Recomp folder, and press *Install ZGW*. Simple
-  4-step guide with pictures: [tools/zgw/README.md](tools/zgw/README.md).
-- **A merge is made for one game update:** a 1.2.1 merge will not load on 1.4.3. The converter tells you which update a
-  merge is for and warns when it doesn't match the install.
-- **Your other mods stay:** ZGW installs as its own `mods\ZGW` folder, and each code plugin is judged on its own
-  ([docs/mods.md](docs/mods.md#code-plugins-exefs-subsdk)).
-- **The ZGW companion app** (showcase, compendium and Complete Map): the menu's **Link coordinates** toggle (General
-  tab, off by default) was made for live view support in the updated companion app map editions, letting the map
-  follow the player from the overlay. The [Compendium Patcher][patcher-zip] turns **your own**
-  ZGW 1.0.8 portable exe into that map edition in two clicks (base map + live view + ZGW chests),
-  and can optionally build the full map (sharper Zelda Dungeon map pictures plus shrines, koroks, 253 quests, 135
-  outfits, Hyrule Compendium and save tracking) locally from a Zelda Dungeon zip you download yourself and your own
-  TotK Recomp folder. It ships only code and edits — never ZGW's app, Zelda Dungeon's files, or game data
-  ([what is shipped and what is not](tools/compendium-patcher/README.md#what-this-patcher-contains-and-what-it-does-not)).
-- Which port builds it works on, and what the build-file patch changes: [docs/zgw.md](docs/zgw.md).
-
-[converter-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip
-[patcher-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Compendium-Patcher.zip
+Put `ZGW-1.0.8.tkcl` in `mods\` and start the game. Use a merge for your game update.
+[Install ZGW, convert a TKMM export or set up the live map](docs/zgw.md#player-guide).
 
 ### From upstream
 
@@ -378,6 +329,9 @@ emulation, the audio and input behaviour or the mod formats. The
 [upstream project](https://github.com/valentderah/totk-pc-recomp) has the detail.
 
 ## Performance
+
+<details>
+<summary>Measurements and test conditions</summary>
 
 GPU time of one frame of the cave test scene on an RTX 4090 at native 3840×2160, from the in-game profiler:
 
@@ -393,17 +347,16 @@ the profiled frame was 20.7 ms of GPU work inside a 39.5 ms frame.
 figure, 1080p 0.25×). How the numbers were measured and how to replace them with your own:
 [docs/frame-times.md](docs/frame-times.md).
 
+</details>
+
 ## Known limitations
 
-- **Ray tracing is not ready yet (planned).** Implementing working hardware ray tracing is in the
-  [plans](ROADMAP.md#ray-tracing), but in the 1.3 line the 0.5.2 merge left the experimental tracer partly broken and
-  the motion-vector work stopped half-way, so with `hwrt` on you may see wrong or missing shadows, light leaking,
-  artefacts or a lost device in some scenes. It is off by default; leave it off unless you are testing.
+- **Hardware ray tracing** can produce unstable shadows and light leaks. Leave it off. [Roadmap](ROADMAP.md#ray-tracing)
 - **The graphics suite costs frame time.** Turn on what you use, one option at a time.
 - **The game's memory is a hard limit.** A high `output_res` with high `shadow_res`/`shadow_scale` and a large
   `grass_range` can exhaust the memory the game boots with. The fork clamps those combinations so they degrade instead
   of crashing, but the limit is real.
-- **The second cheat tranche is 1.2.1-only.** On 1.4.3 its six rows are greyed out; the first eight work on both.
+- **Native cheats** work on 1.2.1 and 1.4.3. Game 1.1.0 lacks the required patches.
 - **ZGW is per game update.** A merge made for one update will not load on another; `tools/zgw` detects and warns.
 - **ZGW's mimics work on game 1.4.3 since v1.3.5.6** (the ambush crash, and before that the closed chests, are fixed;
   1.2.1 unchanged).

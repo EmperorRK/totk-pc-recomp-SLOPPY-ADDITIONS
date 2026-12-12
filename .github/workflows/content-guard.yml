@@ -14,3 +14,16 @@ jobs:
           python-version: "3.12"
       - run: python tools/check_content.py
       - run: python tools/check_links.py
+      - run: python tools/menu_map.py --check docs/settings-menu.md
+      - run: python tools/check_release_docs.py
+      - run: python tests/menu_reset_bindings_test.py --out build/menu-reset
+      - run: python tests/input_binding_roundtrip_test.py --cc clang --out build/input-bindings
+
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python tests/installer_test.py

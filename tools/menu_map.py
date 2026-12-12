@@ -78,12 +78,15 @@ def english_labels():
 
 
 def defaults():
-    """key -> default from totk.ini.example, where the example records one (keys there are lower case, no TOTK_)."""
+    """Read defaults from the example file and the settings reference."""
     out = {}
-    if not INI.exists():
-        return out
     for line in INI.read_text(encoding='utf-8').splitlines():
-        m = re.match(r'\s*#?\s*([a-z0-9_]+)\s*=\s*([^#\n]+?)\s*$', line)
+        m = INI_ENTRY.match(line)
+        if m:
+            out.setdefault(m.group(1), m.group(2).partition('#')[0].strip())
+    # Advanced options can have their only documented default in the settings reference.
+    for line in SETTINGS.read_text(encoding='utf-8').splitlines():
+        m = re.match(r'^\| `([a-z0-9_]+)` \(default `([^`]+)`\)', line)
         if m:
             out.setdefault(m.group(1), m.group(2))
     return out
@@ -267,14 +270,15 @@ def render_overview(labels, tab_rows, tab_dir_name):
     a('')
     a('The port\'s settings live in an in-game menu (**F1**). This page is that menu written out: the same tabs, the same')
     a('rows in the same order, and the ini key each row writes. It is generated from the source that builds the menu —')
-    a('`runtime/ui/menu.cpp` for the order, `runtime/ui_text.c` for the labels, `totk.ini.example` for the recorded')
+    a('`runtime/ui/menu.cpp` for the order, `runtime/ui_text.c` for the labels, `totk.ini.example` and `settings.md` for the recorded')
     a('defaults — by `tools/menu_map.py`. Each tab page below carries a menu-only screenshot (`images/tabs/<tab>.png`)')
-    a('shot with `menu_test` on black before the game drew its first frame, so no game picture is in it; the README also')
-    a('uses [`images/menu-lighting.png`](images/menu-lighting.png) and [`images/menu-cheats.png`](images/menu-cheats.png).')
+    a('shot with `menu_test` on black before the first game frame.')
     a('')
     a('A row changes nothing until the menu closes; some rows only take effect after a restart, which the row itself says.')
     a('Every key is documented, in `totk.ini.example` for player settings and in [`settings.md`](settings.md) for the')
     a('rest, including the ones this menu does not show.')
+    a('')
+    a('See the [settings gallery](settings-gallery.md) for examples of exact values, camera paths and presets.')
     a('')
     a('## The window')
     a('')
@@ -293,6 +297,7 @@ def render_overview(labels, tab_rows, tab_dir_name):
     a('|  |  Free camera       |  |  Resolution patch             1920x1080 |  |           |  |')
     a('|  | System             |  |  ...                                    |  |           |  |')
     a('|  |  Controls          |  +-----------------------------------------+  +-----------+  |')
+    a('|  |  Keybinds          |                                                              |')
     a('|  |  Sound             |                                                              |')
     a('|  |  General           |                                                              |')
     a('|  |  Advanced          |                                                              |')
@@ -377,7 +382,7 @@ def render_tab(tab_id, tab_slug, items, labels, defs, anchors, ini, prev_slug, n
                 cell = '[`%s`](../../totk.ini.example#L%d)' % (short_key, ini[short_key][0])
             else:
                 cell = '`%s`' % short_key
-            what = ini[short_key][1].replace('|', '\\|') if short_key in ini else ''
+            what = ini[short_key][1].replace('|', '\\|') if short_key in ini else 'See the linked settings reference.'
             a('| %s | %s | %s | %s | %s |'
               % (menu_label(labels, lbl), cell, ctl, defs.get(short_key, ''), what))
     a('')
