@@ -21,10 +21,13 @@ Windows is the supported platform. Each release also has an experimental, untest
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-## What's in 1.4.1
+## What's in 1.4.2
 
-**New in 1.4 and 1.4.1** · [Full changelog](CHANGELOG.md) · [Compatibility requests](ROADMAP.md#compatibility-requests)
+**New in 1.4 to 1.4.2** · [Full changelog](CHANGELOG.md) · [Compatibility requests](ROADMAP.md#compatibility-requests)
 
+- **Beat Colgera at 60 fps on game 1.2.1.** The boss now turns at the right rate and starts its second phase; shrine
+  floors, Hyrule Castle's floor and the monks' glow draw correctly; saves and audio are safer; volume goes to 200%.
+- **Try the experimental Linux AppImage.** Untested on real Linux so far; see [Linux (experimental)](#linux-experimental).
 - **Enter exact values.** Click a slider, type a number and press Enter. The Screen tab accepts custom game
   resolutions from 1280×720 to 7680×4320 and render scales from 25% to 400%.
 - **Fine-tune colour.** Adjust SDR and HDR Chroma separately while keeping hue and brightness steady.
@@ -151,7 +154,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | [What's in 1.4.1](#whats-in-141) · [Download][latest-release] · [Release history](CHANGELOG.md) |
+| **Current release** | [What's in 1.4.2](#whats-in-142) · [Download][latest-release] · [Release history](CHANGELOG.md) |
 | **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. Leave hardware ray tracing off. |
 | **On by default** | The port's fixes, Descend and the higher Ultrahand part limit. Durability numbers, ray tracing and cheats start off. |

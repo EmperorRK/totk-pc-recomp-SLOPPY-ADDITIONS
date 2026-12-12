@@ -9,7 +9,7 @@ and how to install it.
 |---|---|
 | [Features at a glance](../README.md#features-at-a-glance) | Every feature the fork adds: where it is in the menu, the game updates it works on, its default |
 | [Settings gallery](settings-gallery.md) | All 15 F1 tabs, with close-ups of precise values, colour presets and photo mode |
-| [What's in 1.4.1](../README.md#whats-in-141) | Recent highlights. [CHANGELOG.md](../CHANGELOG.md) has each release's changes |
+| [What's in 1.4.2](../README.md#whats-in-142) | Recent highlights. [CHANGELOG.md](../CHANGELOG.md) has each release's changes |
 | [installer.md](installer.md) | The setup: what it asks for, what it builds from your files, updating an install |
 | [controls.md](controls.md) | Gamepad, keyboard and mouse bindings, the free camera's keys, remapping |
 | [menu.md](menu.md) | The F1 settings menu: its layout, each tab and what it is for |
