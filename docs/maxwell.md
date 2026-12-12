@@ -440,6 +440,14 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     all-material copy path for comparison; mode 0 disables snapshots. `TOTK_FEEDBACK_DEBUG=1` logs decisions and
     copy counters. Other GPUs/scenes still need coverage. See [shrine feedback snapshots](shrine-feedback.md) for
     the reuse heuristic, validation history and limitations.
+    Within one draw: the G-buffer decals of Hyrule Castle's floors blend in the shader
+    (read the albedo and normal at the pixel, write them back with blending off), and a decal mesh's pieces overlap
+    inside one indexed draw. A barrier between draws does not order a later piece after an earlier one, and on an RTX
+    5070 floor tiles and dirt swapped in 16x16 px squares that changed every frame. `vk_exec_draw.c` `feedback_split`
+    records such a draw as runs of pieces (triangles joined through shared vertex indices), with a colour-only
+    by-region barrier before each run whose bounds meet an earlier piece's. **Fixed with the feedback-loop layout.**
+    Without it (`TOTK_FEEDBACK` restarts the pass instead) nothing is split, and the pieces of one draw stay
+    unordered: **open** on such GPUs. With `hwrt` on the draw is not split either (the scene capture keeps transform feedback active around it).
 11. **Border colours.** `vk_texture.c` `make_sampler`: custom colour only with `customBorderColorWithoutFormat`, else transparent
     black; integer formats use the float path. Confirm the RX 9070 reports the feature (grass map needs 0.5).
     **OK if supported.**
