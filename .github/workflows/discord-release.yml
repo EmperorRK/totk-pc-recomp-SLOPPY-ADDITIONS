@@ -1,0 +1,70 @@
+name: Discord release post
+
+# Posts a published release to the Discord #announcements channel with its notes: the "In short" line and the
+# changes of this release, up to the "Everything this release includes" section. GitHub's own Discord feed shows only
+# the release title. Needs the repo secrets DISCORD_RELEASE_WEBHOOK (the channel webhook URL) and, to ping,
+# DISCORD_RELEASE_ROLE (the Release Pings role id).
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to post
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          ROLE: ${{ secrets.DISCORD_RELEASE_ROLE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$WEBHOOK" ]; then echo "DISCORD_RELEASE_WEBHOOK is not set, nothing posted"; exit 0; fi
+          gh release view "$TAG" -R "$REPO" --json name,body,url > release.json
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+
+          rel = json.load(open("release.json"))
+          body = rel["body"].replace("\r\n", "\n")
+          # Keep this release's changes; the cumulative feature list after it is too long for a post.
+          body = re.split(r"^## Everything this release includes", body, flags=re.M)[0]
+          # The title becomes the embed title; drop the leading "# ..." heading.
+          body = re.sub(r"\A\s*# .*\n", "", body).strip()
+          # Release notes are wrapped at 120 columns; join wrapped lines back into paragraphs and bullets.
+          body = re.sub(r"\n(?!\n|- |\* |#|\d+\. )[ \t]*", " ", body)
+          body = re.sub(r"^#{2,} (.*)$", r"**\1**", body, flags=re.M)
+          body = re.sub(r"^- ", "• ", body, flags=re.M)
+          limit = 3800
+          if len(body) > limit:
+              body = body[:limit].rsplit("\n", 1)[0] + "\n…"
+          body += f"\n\n**Download:** {rel['url']}\nAlready on an earlier version? *F1 › General › Updates* offers it in game."
+
+          role = os.environ.get("ROLE", "").strip()
+          msg = {
+              "username": "SLOPPY ADDITIONS",
+              "content": f"<@&{role}>" if role else "",
+              "allowed_mentions": {"roles": [role] if role else []},
+              "embeds": [{
+                  "title": f"📦 {rel['name'] or os.environ['TAG']} is out",
+                  "url": rel["url"],
+                  "description": body,
+                  "color": 0x5865F2,
+              }],
+          }
+          req = urllib.request.Request(os.environ["WEBHOOK"], data=json.dumps(msg).encode(),
+                                       headers={"Content-Type": "application/json", "User-Agent": "release-post"})
+          urllib.request.urlopen(req).read()
+          print("posted", os.environ["TAG"])
+          PY
