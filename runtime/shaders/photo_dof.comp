@@ -18,7 +18,7 @@ layout(push_constant) uniform DofParams {
 
 const float GOLDEN_ANGLE = 2.39996323;
 const int MIN_TAPS = 24;
-const int MAX_TAPS = 96;
+const int MAX_TAPS = 64;
 const float FOCUS_FOLLOW = 0.12;   // share of the way to the new auto-focus distance taken per frame
 
 float ign(vec2 px) {
@@ -103,8 +103,12 @@ void main() {
     // The disk's rotation depends on the pixel only. It used to change every frame too, which with no temporal filter
     // after this pass made the blur crawl with grain even when the camera stood still.
     float angle0 = ign(vec2(px)) * 6.2831853;
-    // More taps for a wider disk, so a large blur does not break up into separate copies of the image.
-    int taps = clamp(int(gather_r * 2.0), MIN_TAPS, MAX_TAPS);
+    // More taps for a wider disk, so a large blur does not break up into separate copies of the image. The count
+    // follows the radius measured at 1080p (max_blur is given at 1080p and scaled by vk_dof.c), so a 4K frame gets the
+    // same picture with the same taps instead of twice as many: counted in 4K pixels, the default blur cost 6.9 ms
+    // a frame on a 4K screen against 3.9 ms with the fixed 32 taps of before.
+    float res_scale = max(pc.p1.w / 1080.0, 1.0);
+    int taps = clamp(int(gather_r / res_scale * 2.0), MIN_TAPS, MAX_TAPS);
     vec3 acc = center_col;
     float wsum = 1.0;
     float bg_gain = pc.p1.y * 3.5;
