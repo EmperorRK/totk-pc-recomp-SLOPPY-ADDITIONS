@@ -8,7 +8,7 @@ is the text under "## <version> — <date>" up to the next "## " heading; the ou
 whole changelog. Exits 1 when CHANGELOG.md has no section for that version.
 
 A release's own section is often a single fix, so a release page alone would hide what the port can do. When
-CHANGELOG.md has a "## Features in <base> and later" section and the version is <base> or newer, the notes repeat that
+CHANGELOG.md has a "## Current features" section and the version is 1.3.6 or newer, the notes repeat that
 feature list after the release's own changes.
 """
 import re
@@ -20,7 +20,7 @@ REPO = 'https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS'
 
 
 def section(text, version):
-    m = re.search(rf'^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    m = re.search(rf'^## {re.escape(version)}(?=\s|$)[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
     return m.group(1).strip() if m else None
 
 
@@ -29,14 +29,15 @@ def version_key(version):
 
 
 def highlights(text, version):
-    """Return (base, body) of the "Features in <base> and later" section when the version is base or newer."""
-    m = re.search(r'^## Features in (\S+) and later[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
-    if not m or version_key(version) < version_key(m.group(1)):
+    """Return (base, body) of the "Current features" section for releases that include the feature list."""
+    base = '1.3.6'
+    m = re.search(r'^## Current features\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    if not m or version_key(version) < version_key(base):
         return None
     # The section's first paragraph explains the section to changelog readers; the release page needs only the list.
-    body = m.group(2).strip()
+    body = m.group(1).strip()
     paragraphs = body.split('\n\n', 1)
-    return m.group(1), (paragraphs[1] if len(paragraphs) > 1 and not paragraphs[0].startswith('- ') else body)
+    return base, (paragraphs[1] if len(paragraphs) > 1 and not paragraphs[0].startswith('- ') else body)
 
 
 def main(argv):

@@ -25,7 +25,7 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 | ASTC texture decoding | [`astc`](../../totk.ini.example#L142) | choice | auto | Textures and memory. |
 | GPU memory mode | [`memory`](../../totk.ini.example#L152) | choice | auto | Game memory shared with the GPU: auto (mirror on a discrete GPU, import on an integrated one), import (host memory imported into Vulkan), mirror (pools used as buffers get a copy in video memory) or verify (mirror plus a check of every copy; slow). |
 | Texture aliasing | [`tex_alias`](../../totk.ini.example#L154) | on/off | 1 | A new texture created over a live texture's memory starts with that content instead of empty. |
-| Texture memory limit | [`tex_vram_pressure`](../settings.md#tex_vram_pressure) | slider |  |  |
+| Texture memory limit | [`tex_vram_pressure`](../settings.md#tex_vram_pressure) | slider | 90 | See the linked settings reference. |
 | Compress ASTC to BC3 | [`astc_bc`](../../totk.ini.example#L145) | choice | 1 | With astc = gpu: re-encode the decoded ASTC textures to BC3, a quarter of the video memory, textures slightly blockier, 0 or 1. |
 | **Render fixes** | | | | |
 | LOD guard | [`lod_guard`](../../totk.ini.example#L173) | on/off | 1 | Render fixes. |
