@@ -14,6 +14,9 @@ box says the same. A later release adds or changes bullets here.
 - **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
   reflections and GI, SMAA / SSAA / MSAA, DLSS models M and L, a cel shading toggle, and memory-guarded resolution,
   shadow and grass options. All off by default.
+- **Chroma** adjusts colour intensity separately for SDR and HDR while preserving hue and brightness.
+- **Larger heaps on game 1.2.1** leave more room for textures, distant grass and higher-resolution shadows, with or
+  without ZGW.
 - **Free camera and photo mode:** orbit, roll, live field of view, slow motion, keyframe paths and depth of field.
 - **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default.
 - **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
@@ -36,7 +39,10 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
-## Unreleased
+## 1.4 — 2026-12-12
+
+**In short:** Version 1.4 speeds up setup and repeat starts with ZGW, expands heaps on game 1.2.1, adds SDR and HDR
+Chroma controls, fixes missing geometry in experimental ray tracing and lets you type precise values in the settings menu.
 
 - **Larger heaps on game 1.2.1, with ZGW too:** the 3008 MiB heap limit and the small growth budget were ZGW's doing:
   past about 3000 MiB of heap ZGW switches the game to a larger heap layout, which does not fit beside the port's own
