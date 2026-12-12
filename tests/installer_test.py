@@ -2537,6 +2537,62 @@ class EventsTest(unittest.TestCase):
 
 
 @unittest.skipUnless(steps.os.name == 'nt', 'DLSS is Windows-only')
+class RunToolsParallelTest(unittest.TestCase):
+    """steps.run_tools_parallel: RomfsPatches runs its five make_romfs_patches.py runs side by side with it."""
+
+    def test_results_in_job_order(self):
+        def run_tool(ctx, step, script, args, parse=None, cwd=None):
+            threading.Event().wait(args[0])   # the first job finishes last
+            return int(step), Path(step)
+
+        with mock.patch.object(steps, 'run_tool', run_tool):
+            got = steps.run_tools_parallel(None, [('3', 's', [0.3]), ('0', 's', [0.0]), ('1', 's', [0.1])])
+        self.assertEqual(got, [(3, Path('3')), (0, Path('0')), (1, Path('1'))])
+
+    def test_error_in_a_job_is_raised(self):
+        def run_tool(ctx, step, script, args, parse=None, cwd=None):
+            if step == 'bad':
+                raise OSError('no python')
+            return 0, Path(step)
+
+        with mock.patch.object(steps, 'run_tool', run_tool):
+            with self.assertRaises(OSError):
+                steps.run_tools_parallel(None, [('good', 's', []), ('bad', 's', [])])
+
+    def test_cancel_stops_every_running_tool(self):
+        # Real child processes, registered the way run_tool registers them; a KeyboardInterrupt in the calling
+        # thread (the window's cancel) must stop all of them, not only one.
+        procs = []
+
+        def run_tool(ctx, step, script, args, parse=None, cwd=None):
+            proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],
+                                    start_new_session=os.name != 'nt')
+            procs.append(proc)
+            with steps.RUNNING_LOCK:
+                steps.RUNNING.add(proc)
+            try:
+                return proc.wait(), Path(step)
+            finally:
+                with steps.RUNNING_LOCK:
+                    steps.RUNNING.discard(proc)
+
+        import _thread
+        timer = threading.Timer(1.0, _thread.interrupt_main)
+        with mock.patch.object(steps, 'run_tool', run_tool):
+            timer.start()
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    steps.run_tools_parallel(None, [('a', 's', []), ('b', 's', []), ('c', 's', [])])
+            finally:
+                timer.cancel()
+                for p in procs:
+                    if p.poll() is None:
+                        p.kill()
+        self.assertEqual(len(procs), 3)
+        for p in procs:
+            self.assertIsNotNone(p.wait(10), 'a tool was left running')
+
+
 class DlssTest(unittest.TestCase):
     """The DLSS step: off without --dlss, needs an RTX GPU, keeps a player's library, verifies the download."""
 

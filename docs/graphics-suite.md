@@ -42,8 +42,11 @@ Runs **before the HUD**, so the interface keeps its own colours while the 3D sce
 
 - Tonemap shader swap with **Game**, **Filmic** and **AgX** curves, in linear light through a **16F scene alias and
   scratch** at full resolution.
-- Pre-HUD compute grade: exposure, contrast, saturation, vibrance, hue, temp/tint, gains, black/white points, pivot,
-  S-curve, shadows/highlights, mono and scene-linear white balance.
+- Pre-HUD compute grade: exposure, contrast, saturation, vibrance, chroma, hue, temp/tint, gains, black/white points,
+  pivot, S-curve, shadows/highlights, mono and scene-linear white balance.
+- **Chroma** scales every colour's OkLab chroma by the same factor at the same hue and lightness, so blue stays blue
+  and saturated colours keep their brightness, unlike Saturation, which blends towards grey in RGB. Raised chroma is
+  eased into what the screen can show instead of being clipped there, which would move the hue.
 - **10-bit SDR output** with ordered (Bayer 4×4) or triangular-PDF dither, **`.cube` 3D LUTs** (33³ or 65³,
   tetrahedral or trilinear), **clarity**, and HDR output graded the same way.
 - **On:** the **Color** tab; the keys start `color_`, with `color_sdr_*` and `color_hdr_*` for the two grades.
@@ -136,10 +139,14 @@ Every key is documented in [`totk.ini.example`](../totk.ini.example) and [settin
 them on the **Screen** tab and the **Lighting**, **Anti-aliasing**, **Color**, **Camera** and **Free camera** tabs, and
 [menu.md](menu.md) lists what every tab holds, row by row. Grouped summary of what this fork adds:
 
-A fixed `shadow_res`, `grass_range` and texture heap extra are paid for out of one heap budget of **990208 KiB** of
-growth on game 1.2.1 at 3840x2160, enough for a 2048 shadow map at 4K (916480 KiB on 1.4.3, not measured yet). The game's whole heap cannot pass 3008 MiB (past it the game
-dies while it loads, with no message of its own), so the port holds the heap there and the growth past about 913714 KiB
-comes out of the heap's spare rest; the budget keeps the part that ran 15 minutes. The shadow map is fitted first and
+A fixed `shadow_res`, `grass_range` and texture heap extra are paid for out of one heap budget. On game 1.2.1 it is
+**9922560 KiB** of growth: a 4096 shadow map and a 400 % grass range at 3840x2160 plus a texture heap extra of 4096 MiB
+all fit, and the game's heap grows with them (11670 MiB at that size). The texture heap extra counts twice, as the
+memory pool grows by twice its size. The memory the heap takes is committed on the PC, about 1 GB per GB of heap. The
+older, smaller limits stay where a plugin other than a ZGW build the port knows is built in: the heap is then held at
+3008 MiB and the budget is 990208 KiB, enough for a 2048 shadow map at 4K, because past about 3000 MiB of heap ZGW
+switches the game to a larger heap layout that does not fit beside the port's growth. On 1.4.3 the budget is 916480 KiB
+(not measured past that yet). The shadow map is fitted first and
 the grass range takes what is left beside it, so a pair that does not fit keeps the sharper shadow and shortens the grass rather than
 failing. Either cut is logged at start with the size that was asked for. The grass heap `草` declares no parent heap in
 the HeapDef, so the range itself is the only lever there is.
@@ -149,8 +156,8 @@ the HeapDef, so the range itself is the only lever there is.
 | Group | Keys |
 |---|---|
 | Cel shading | `cel_shading` |
-| Colour, SDR | `color_sdr_exposure` `_contrast` `_saturation` `_vibrance` `_hue` `_temp` `_tint` `_scene_temp` `_scene_tint` `_gain_r/g/b` `_brightness` `_black` `_white` `_pivot` `_gamma` `_scurve` `_shadows` `_highlights` `_mono` |
-| Colour, HDR | `color_hdr_exposure` `_contrast` `_saturation` `_hue` `_temp` `_tint` `_gain_r/g/b` `_pivot` `_gamma` `_vibrance` `_mono` |
+| Colour, SDR | `color_sdr_exposure` `_contrast` `_saturation` `_vibrance` `_chroma` `_hue` `_temp` `_tint` `_scene_temp` `_scene_tint` `_gain_r/g/b` `_brightness` `_black` `_white` `_pivot` `_gamma` `_scurve` `_shadows` `_highlights` `_mono` |
+| Colour, HDR | `color_hdr_exposure` `_contrast` `_saturation` `_hue` `_temp` `_tint` `_gain_r/g/b` `_pivot` `_gamma` `_vibrance` `_chroma` `_mono` |
 | Colour, shared | `color_curve` `color_preset` `color_bypass` `color_game_grade` `color_output_depth` `color_dither` `color_lut` `color_lut_interp` `color_lut_strength` `color_clarity` `color_clarity_radius` `color_clarity_thresh` |
 | Free camera | `freecam_patch` `freecam_pad` `freecam_key` `freecam_move_speed` `freecam_turn_speed` `freecam_roll` `freecam_orbit` `freecam_invert_y` `freecam_smooth` `freecam_time_scale` `freecam_time_scope` `freecam_hide_hud` `freecam_fov` `freecam_path_duration` `freecam_path_ease` `freecam_path_loop` |
 | Photo DoF | `dof_enable` `dof_focus_dist` `dof_focus_mode` `dof_aperture` `dof_max_blur` `dof_bokeh_gain` `dof_near_blur` |

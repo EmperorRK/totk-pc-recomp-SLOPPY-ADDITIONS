@@ -25,9 +25,9 @@
 //
 // The resource size table: with a player mod enabled, the game's table is rebuilt at start with the tables the mods
 // ship merged in and the entries of the mods' files raised to what they need (restbl_overlay), the members of their
-// packs too (restbl_packs), and served from <profile>/mods/ in place of the game's or a mod's table. TOTK_RESTBL_CACHE=1
-// serves the table of the last start instead when every input of the build is the same (restbl_cache_key); it is the
-// default while a merged .tkcl RomFS is served (mods_merged_romfs), whose tens of thousands of files make the build slow.
+// packs too (restbl_packs), and served from <profile>/mods/ in place of the game's or a mod's table. The table of the
+// last start is served instead when every input of the build is the same (restbl_cache_key); TOTK_RESTBL_CACHE=0 builds
+// it at every start.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -784,9 +784,10 @@ static int restbl_packs(Restbl *out, const Restbl *base, int *packs, int *lines)
     return raised;
 }
 
-// ---- the merged table across starts (TOTK_RESTBL_CACHE=1; off by default, on while build-cache/mods-merged is served:
-// a new merge replaces its files, so their identities change and the key misses). Building it opens every mod file and
-// unpacks the mods' packs. A start whose inputs are the same as the last one's serves the table that start wrote.
+// ---- the merged table across starts (TOTK_RESTBL_CACHE, on by default: with ZGW as a folder mod a start serves the
+// game code about 3 s sooner, 4.8 s instead of 7.9 s). Building it opens every mod file and unpacks the mods' packs. A
+// start whose inputs are the same as the last one's serves the table that start wrote. A new .tkcl merge replaces the
+// files of build-cache/mods-merged, so their identities change and the key misses.
 // The key is a SHA-256 over every input restbl_overlay reads:
 // - the running totk.exe's path and identity: a new build may merge differently, and it carries the port version, the
 //   game version and the RomFS index's SHA-256 (romfs_config.h);
@@ -922,7 +923,7 @@ static void restbl_overlay(void) {
     Overlay *served_now = NULL;
     for (size_t k = 0; k < noverlay; k++)
         if (overlays[k].index == gi) served_now = &overlays[k];
-    int cached = rt_knob("RESTBL_CACHE", mods_merged_romfs()[0] ? "1" : "0") && restbl_cache_key(gi, cache_key);
+    int cached = rt_knob("RESTBL_CACHE", "1") && restbl_cache_key(gi, cache_key);
     if (cached && restbl_cache_use(cache_key, served_now, keeps, t0)) return;
     Entry ge = entry(gi);
     void *gz = ge.size < (64u << 20) ? malloc((size_t)ge.size) : NULL;
