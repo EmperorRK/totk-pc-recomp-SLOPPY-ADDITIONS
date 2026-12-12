@@ -50,6 +50,11 @@ box says the same. A later release adds or changes bullets here.
   about two and a half minutes; it now takes about half a minute. The files are the same byte for byte. The keyboard
   prompts, the screen shapes and the folders the game makes itself after a settings change are faster too.
 
+- **Faster start with mods:** the resource size table merged from your mods is kept and served again at the next start
+  when no mod file, the mod list, the game files or the game changed. With ZGW the game code starts about 3 s sooner
+  (4.8 s instead of 7.9 s from launch); the first start after a mod change still merges. `restbl_cache = 0` turns it
+  off.
+
 <details><summary>Technical detail</summary>
 
 - `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
@@ -57,6 +62,12 @@ box says the same. A later release adds or changes bullets here.
 - `installer/steps.py` `RomfsPatches` runs its five `make_romfs_patches.py` runs at once through the new
   `run_tools_parallel`, which stops every tool still running when the setup is cancelled. On the 1.2.1 RomFS: 163 s
   one after another before, 22 s now, every manifest identical; about 2.8 GB of memory at the peak.
+
+`runtime/romfs.c` `restbl_overlay` reads `TOTK_RESTBL_CACHE` with a default of 1 instead of 1 only while
+`build-cache/mods-merged` is served. The key (`restbl_cache_key`) is unchanged: each input's path and identity (volume,
+file id, size, write and creation time), the mod order, the RomFS image and `totk.exe`. Measured on 1.3.7.1 with ZGW as
+a folder mod, 4 alternating starts per case: off 7852 ms to the game code (7628–8085), on 4778 ms (4652–4949) after
+the first start, which misses.
 
 </details>
 
