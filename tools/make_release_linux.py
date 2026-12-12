@@ -628,8 +628,7 @@ def main():
     build_python(out, llvm, sysroot)
     mr.build_sources(out, pgo)   # data/pgo-<v>.profdata; with --no-pgo none, and the setup compiles at -O1
     # the fork's version stamp, the one the Windows setup carries (tools/make_custom_setup.py custom_version)
-    (out / 'VERSION').write_text(make_custom_setup.custom_version() + '
-', encoding='utf-8')
+    (out / 'VERSION').write_text(make_custom_setup.custom_version() + '\n', encoding='utf-8')
     collect_licenses(out, sysroot)
     build_entry(out)
     mr.check_folder(out)
