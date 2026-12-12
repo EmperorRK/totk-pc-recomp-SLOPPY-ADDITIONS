@@ -352,6 +352,20 @@ def entry_starts(mod, starts, entries, br):
     return out
 
 
+def checked_starts(name, base, abs_starts, extra, table):
+    """Index the module once for seed validation, hooks and PLT stubs.
+
+    An orig trampoline is a valid dispatch target for a seed but has no lifted body of its own.
+    """
+    starts = set(abs_starts.tolist())
+    offsets = set((table.plugins.get(name) or {}).get('seeds', ())) | table.entries.get(name, set())
+    requested = {base + o for o in offsets}
+    missing = sorted(requested.difference(starts, extra))
+    if missing:
+        raise SystemExit(f'{name}: the seeds {", ".join(hex(a) for a in missing)} are no function starts')
+    return starts
+
+
 def estimate_sizes(mod, starts):
     """Estimated bytes of C per function (for chunking only; the manifest records the real sizes)."""
     w = mod.words
@@ -1354,11 +1368,7 @@ def main():
             n = len(starts) if not args.limit else min(args.limit, len(starts))
             ends = np.append(abs_starts[1:], mod.hi)
             chunks = partition(est[:n], args.chunk_fns, args.chunk_bytes, args.big_fn)
-        # a seed that is an `orig` trampoline counts as found: dispatch takes its address to the function's copy
-        missing = sorted(base + o for o in set((table.plugins.get(name) or {}).get('seeds', ())) |
-                         table.entries.get(name, set()) if base + o not in set(abs_starts.tolist()) | set(extra))
-        if missing:
-            raise SystemExit(f'{name}: the seeds {", ".join(hex(a) for a in missing)} are no function starts')
+        start_set = checked_starts(name, base, abs_starts, extra, table)
         mkey = module_key(gen_key, name, path, base, abs_starts)
         if table.plugin_inputs(name):
             mkey = _key(mkey, table.plugin_inputs(name), _sha256(Path(table.plugins[name]['image']).read_bytes()))
@@ -1366,12 +1376,12 @@ def main():
         codes = table.codes_for(name, base)
         tramps = table.trampolines_for(name, base)
         origs = table.origs_for(name, base)
-        bad = sorted(origs - set(abs_starts.tolist()))
+        bad = sorted(origs - start_set)
         if bad:
             raise SystemExit(f'{args.patches}: orig {", ".join(hex(a) for a in bad)} is no function start of {name}')
         site_addrs, spin_addrs = sorted(patched), sorted(spins)
         hooks = None if args.fn_enter_all else table.hooks_for(name, base)
-        stray = sorted(set(hooks or ()) - set(abs_starts.tolist()))
+        stray = sorted(set(hooks or ()) - start_set)
         if stray:
             raise SystemExit(f'{args.patches}: hook {", ".join(f"{name}+{a - base:#x}" for a in stray)} is no function '
                              f'start of {name}')
@@ -1384,7 +1394,7 @@ def main():
         if args.plt_direct:
             defs[name] = symbol_defs(mod)
             if name not in files:   # a plugin's imports bind to host observers (runtime/loader.c resolve)
-                stubs[name] = plt_stubs(mod, set(abs_starts.tolist()))
+                stubs[name] = plt_stubs(mod, start_set)
                 slots[name] = jump_slots(mod)
         paths[name] = (str(path), base)
         starts_abs[name] = abs_starts
@@ -1393,7 +1403,7 @@ def main():
                       'moddir': moddir}
         print(f'{name}: {dstats["functions"]} functions ({dstats["seeds"]} seeds, {dstats["rounds"]} rounds), '
               f'{len(chunks)} chunks, discovery {time.perf_counter() - t:.1f}s', file=sys.stderr, flush=True)
-        del mod
+        del mod, start_set
 
     plt = {}
     if args.plt_direct:

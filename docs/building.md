@@ -243,6 +243,10 @@ Before a commit:
 - `python tools/check_content.py --staged`: nothing game-derived is staged. CI runs the same check;
   `git config core.hooksPath .githooks` runs it before each local commit.
 - `build\<ver>\totk.exe --selftest`: layout, dispatch table and host-function registry, without game files.
+- `python tools\feature_check.py --py314 .venv-py314\Scripts\python.exe [--base main]`: about one second, no
+  compiler or game. It lists the runtime files whose change makes the installer prepare shaders or lift plugins again
+  (by the rules of `tools/runtime_abi.py`), then runs the settings coverage, menu page, shader header and installer
+  cache key checks. Run it before `tools/make_custom_setup.py` to see which slow steps a feature will cost.
 
 A change to the button prompts (`tools/make_romfs_patches.py --prompts`, `tools/button_icons.py`) passes
 `.venv-py314\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game

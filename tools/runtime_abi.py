@@ -16,6 +16,7 @@ input, audio, cheats and the rest of the gameplay runtime, which is what ordinar
 Standard library only.
 """
 import hashlib
+import re
 from pathlib import Path
 
 # Runtime sources that can change what `totk.exe --prepare-shaders` writes (translated game shaders, the driver cache,
@@ -61,6 +62,26 @@ ABI_SPECS = {
 }
 
 
+# Only literal menu values can be ignored. Keep the IDs, keyboard strings, language selection and any
+# expression we don't recognize. A translated sentence can span several adjacent C string literals.
+_STRING = rb'"(?:[^"\\\n]|\\.)*"'
+_MENU_VALUE = re.compile(rb'(\[UI_MENU_[A-Z0-9_]+\]\s*=\s*)' + _STRING +
+                         rb'(?:\s*' + _STRING + rb')*(?=\s*[,}])')
+
+
+def abi_source(kind, rel, data):
+    """Source bytes relevant to this subsystem, or None for a file it never uses."""
+    data = data.replace(b'\r\n', b'\n')
+    if kind == 'plugin' and rel == 'ui_text.c':
+        # boot.c rt_boot_plugin_init exits before the menu opens. The full runtime still builds the new text.
+        return _MENU_VALUE.sub(rb'\1""', data)
+    if kind == 'shader' and rel == 'shaders/photo_dof.comp':
+        # vk_dof.c vk_dof_exec creates this embedded pass on a live scene. vk_pipeline.c
+        # vk_pipeline_prepare_shaders only translates and warms the game's seed programs.
+        return None
+    return data
+
+
 def _files(rt, patterns):
     """The runtime files the patterns name, by relative posix path, sorted. A pattern ending in /** walks its folder."""
     found = {}
@@ -91,7 +112,9 @@ def compute_abi(runtime_dir, kind):
     h.update(tag.encode() + b'\0')
     for path in _files(rt, patterns):
         rel = path.relative_to(rt).as_posix()
-        data = path.read_bytes().replace(b'\r\n', b'\n')
+        data = abi_source(kind, rel, path.read_bytes())
+        if data is None:
+            continue
         h.update(rel.encode() + b'\0' + hashlib.sha256(data).digest())
         h.update(b'\1')
     return h.hexdigest()

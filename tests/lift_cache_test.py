@@ -18,11 +18,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tests'))
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'recomp'))
+import gen  # noqa: E402
 import layout  # noqa: E402
 import patches  # noqa: E402
 from check_content import GENERATED_MARKER  # noqa: E402
@@ -62,6 +64,26 @@ def patch_file(*replacements, first=None, spin=False, hooks=(), ordered=False, c
     if hooks:
         lines.append('hook main ' + ' '.join(f'{o:x}' for o in hooks))
     return '\n'.join(lines) + '\n'
+
+
+class CheckedStarts(unittest.TestCase):
+    def test_many_entries_share_one_index_and_only_dispatch_accepts_orig(self):
+        base = 0x10000
+        offsets = set(range(0, 0x6000, 4))
+        starts = Mock()
+        starts.tolist.return_value = [base + o for o in offsets]
+        table = patches.Table(plugins={'p': {'seeds': {0, 0x6000}}}, entries={'p': offsets})
+        index = gen.checked_starts('p', base, starts, {base + 0x6000: base}, table)
+        starts.tolist.assert_called_once_with()
+        self.assertEqual(index, set(starts.tolist.return_value))
+
+    def test_bad_seeds_and_entries_are_reported_once_in_address_order(self):
+        table = patches.Table(plugins={'p': {'seeds': {12, 4}}}, entries={'p': {0, 8, 12}})
+        starts = Mock()
+        starts.tolist.return_value = [0x1000]
+        with self.assertRaises(SystemExit) as error:
+            gen.checked_starts('p', 0x1000, starts, {}, table)
+        self.assertEqual(str(error.exception), 'p: the seeds 0x1004, 0x1008, 0x100c are no function starts')
 
 
 class LiftCache(unittest.TestCase):
