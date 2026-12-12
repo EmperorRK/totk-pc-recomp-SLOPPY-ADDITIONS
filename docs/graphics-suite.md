@@ -91,9 +91,19 @@ per-frame **BLAS + TLAS**, a world-space **64 m static spatial-cell BLAS cache**
 alpha-tested cutouts, and temporal accumulation.
 
 - `hwrt = rtao | shadows | both`; the mode needs a restart. The strength, softness and shadow reach are live.
+- **Sun shadows in the game's sunlight term:** the ray-traced sun visibility is traced before the game's lighting
+  composite and written into the sun visibility the game keeps from its shadow maps, as the smaller of the two. It
+  takes away direct sunlight only: ambient light, fog and glowing surfaces keep their look, and where the rays have no
+  answer (the sky, past the shadow reach) the game's own shadow stays. `hwrt_sunlight = 0` goes back to darkening the
+  finished colour.
+- **Casters:** the ray-traced scene also takes the geometry the sun's shadow-map passes draw (`hwrt_casters`, with
+  `hwrt_cascades` choosing the cascades), so objects outside the camera's view still cast shadows into it.
 - **On:** the **Lighting** tab (Hardware ray tracing); keys `hwrt`, `hwrt_strength`, `hwrt_softness`, `hwrt_debug`,
   `rt_static_cache`, `rt_alpha_test`, `rt_alpha_cut`, `rt_mv`, plus the ini-only `hwrt_shadow_dist` (20..150 m,
-  default **60**) and `hwrt_temporal` / `hwrt_gi`.
+  default **60**), `hwrt_casters`, `hwrt_cascades`, `hwrt_sunlight` and `hwrt_temporal` / `hwrt_gi`. `hwrt_debug = 21`
+  turns direct sunlight off everywhere, to check the sunlight term.
+- **Grass:** alpha-tested grass blades shadow each other in the ray-traced sun term, so grass fields look darker than
+  with the shadow map alone, which leaves grass out.
 - **Cost:** 1.59 ms, 10 % of the custom cost: the cheapest custom module per frame.
 - **Caveats:** experimental, and partly broken in the 1.3 line, so leave it off unless you are testing. The RT
   geometry is a coarse proxy: as of `aa9d71a` the static classification yields **zero** static triangles. Debug

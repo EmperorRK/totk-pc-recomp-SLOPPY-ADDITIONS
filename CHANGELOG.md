@@ -39,6 +39,15 @@ box says the same. A later release adds or changes bullets here.
   A-button cues, the pouch-full refusal and the dialogue clicks (Sound tab), and one hides the glint on items lying on
   the ground (Quality of life tab). All off by default.
 
+## Unreleased
+
+- **Ray-traced sun shadows light the scene like the game's own:** with experimental hardware ray tracing on, the
+  ray-traced sun shadows now go into the sunlight the game adds to each surface, instead of darkening the finished
+  picture. Shadows take away direct sunlight only, so ambient light, fog and glowing surfaces keep their look, and
+  step edges and other small details get contact shadows the game's shadow map misses. Where the rays have no answer,
+  such as the sky and far away, the game's own shadow stays. `hwrt_sunlight = 0` brings back the old look. Grass fields
+  look darker than before, because the grass blades shadow each other.
+
 ## 1.4 — 2026-12-12
 
 **In short:** Version 1.4 speeds up setup and repeat starts with ZGW, expands heaps on game 1.2.1, adds SDR and HDR
