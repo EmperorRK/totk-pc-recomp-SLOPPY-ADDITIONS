@@ -1193,10 +1193,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FC_ST_LOCK] = "Lock view",
     [UI_MENU_FC_ST_ORBIT] = " (orbit)",
     [UI_MENU_FC_STATE] = "Camera state",
-    [UI_MENU_FC_STATE_DESC] = "What the free camera is doing now; while it flies, its position, yaw, pitch and roll, "
-                              "field of view and speed. Game versions 1.2.1 and 1.4.3.",
-    [UI_MENU_FC_CONTROLS] = "Move: left stick, W A S D. Look: right stick, mouse. Up / down: ZR / ZL. Speed: L / R. "
-                            "Roll, zoom: D-pad.",
+    [UI_MENU_FC_STATE_DESC] = "While flying, this row shows position, yaw, pitch, roll, field of view and speed. "
+                              "Move with the left stick or WASD and look with the right stick or mouse. ZR raises "
+                              "the camera and ZL lowers it. L halves the speed and R doubles it. Use the D-pad "
+                              "to roll left or right and zoom in or out. Available on game versions 1.2.1 and 1.4.3.",
+    [UI_MENU_FC_CONTROLS] = "Move with the left stick or WASD. Look with the right stick or mouse.",
     [UI_MENU_FC_HOTKEY] = "Free camera hotkey",
     [UI_MENU_FC_HOTKEY_DESC] = "Opens the Keybinds tab, where a gamepad combo or a key steps the free camera through "
                                "Off, Free fly and Lock view.",
