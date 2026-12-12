@@ -38,12 +38,41 @@ box says the same. A later release adds or changes bullets here.
 
 ## Unreleased
 
+- **Larger heaps on game 1.2.1, with ZGW too:** the 3008 MiB heap limit and the small growth budget were ZGW's doing:
+  past about 3000 MiB of heap ZGW switches the game to a larger heap layout, which does not fit beside the port's own
+  growth, and the game crashed while it loaded. The port now keeps ZGW 1.0.8 at its first layout (ZGW would read that
+  setting from its Heap.ini, which it cannot reach in the port), and the heap grows with the settings: a 4096 shadow
+  map, a 400 % grass range and a texture heap extra up to 4096 MiB (HD texture packs) fit at 4K, where the extra was
+  cut to almost nothing before. The texture heap extra grows the memory pool by twice its size, which the game needs.
+  Without ZGW the same holds. Tested at 3840x2160 and 1920x1080 on game 1.2.1.
+
+- **Faster setup:** the step that writes the game data patches for the Nintendo, Xbox and PlayStation prompts took
+  about two and a half minutes; it now takes about half a minute. The files are the same byte for byte. The keyboard
+  prompts, the screen shapes and the folders the game makes itself after a settings change are faster too.
+
+- **Faster start with mods:** the resource size table merged from your mods is kept and served again at the next start
+  when no mod file, the mod list, the game files or the game changed. With ZGW the game code starts about 3 s sooner
+  (4.8 s instead of 7.9 s from launch); the first start after a mod change still merges. `restbl_cache = 0` turns it
+  off.
+
 - **Chroma slider on the Color tab, for SDR and HDR:** makes every colour more or less intense by the same amount while
   its hue and brightness stay put (OkLab). Saturation blends towards grey in RGB, which drifts blue towards purple and
   changes how bright saturated colours look; Chroma doesn't. Colours raised past what the screen can show are eased
   back to its edge at the same hue instead of being clipped. 100 % (the default) changes nothing.
 
 <details><summary>Technical detail</summary>
+
+- `tools/make_romfs_patches.py` compresses its files on threads (at most four; two for the game's `--background`
+  runs). zstd releases the GIL, and each file is still one single-threaded level 19 frame, so the output is unchanged.
+- `installer/steps.py` `RomfsPatches` runs its five `make_romfs_patches.py` runs at once through the new
+  `run_tools_parallel`, which stops every tool still running when the setup is cancelled. On the 1.2.1 RomFS: 163 s
+  one after another before, 22 s now, every manifest identical; about 2.8 GB of memory at the peak.
+
+`runtime/romfs.c` `restbl_overlay` reads `TOTK_RESTBL_CACHE` with a default of 1 instead of 1 only while
+`build-cache/mods-merged` is served. The key (`restbl_cache_key`) is unchanged: each input's path and identity (volume,
+file id, size, write and creation time), the mod order, the RomFS image and `totk.exe`. Measured on 1.3.7.1 with ZGW as
+a folder mod, 4 alternating starts per case: off 7852 ms to the game code (7628–8085), on 4778 ms (4652–4949) after
+the first start, which misses.
 
 `color_sdr_chroma` and `color_hdr_chroma` (0–200 %) run after Saturation and Vibrance: `runtime/shaders/scene_grade.comp`
 step 7 decodes to linear sRGB for it, `runtime/shaders/hdr_tonemap.frag` runs it in linear BT.709 before the display
