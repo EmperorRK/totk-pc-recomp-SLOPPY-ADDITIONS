@@ -514,7 +514,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU_DESC] = "The port's fix for the black background of the weapon, shield and material menus "
                                     "at 60 FPS.",
 
-    [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Master volume of the game.",
+    [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Master volume of the game. Above 100%, loud sounds may distort.",
     [UI_MENU_VOLUME_MUSIC] = "Music volume", [UI_MENU_VOLUME_MUSIC_DESC] = "Volume of background music.",
     [UI_MENU_VOLUME_SFX] = "SFX volume", [UI_MENU_VOLUME_SFX_DESC] = "Volume of sound effects.",
     [UI_MENU_VOLUME_VOICE] = "Voice volume", [UI_MENU_VOLUME_VOICE_DESC] = "Volume of character voices.",
@@ -564,6 +564,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Learns the drift left in the gyro whenever the controller lies still on a "
                                     "table, and subtracts it. For a bow aim that slowly slides even after "
                                     "calibration. A controller held in the hand is not learned from. Experimental.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Upright aim on a tilted handheld",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Tilting the screen up or down aims up or down even when the device is rolled, with "
+                                    "one grip held lower. Turning still turns the aim sideways. For handhelds; a "
+                                    "controller held level aims the same either way.",
     [UI_MENU_RUMBLE_STRENGTH] = "Vibration strength",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "How strong the controller vibrates.",
     [UI_MENU_RUMBLE_CURVE] = "Vibration curve",
@@ -1494,7 +1498,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU] = "Исправление быстрого меню",
     [UI_MENU_MODS_QUICKMENU_DESC] = "Исправление порта: чёрный фон меню оружия, щитов и материалов при 60 FPS.",
 
-    [UI_MENU_VOLUME] = "Громкость", [UI_MENU_VOLUME_DESC] = "Общая громкость игры.",
+    [UI_MENU_VOLUME] = "Громкость", [UI_MENU_VOLUME_DESC] = "Общая громкость игры. При громкости выше 100% громкие звуки могут искажаться.",
     [UI_MENU_VOLUME_MUSIC] = "Громкость музыки", [UI_MENU_VOLUME_MUSIC_DESC] = "Громкость фоновой музыки.",
     [UI_MENU_VOLUME_SFX] = "Громкость эффектов", [UI_MENU_VOLUME_SFX_DESC] = "Громкость звуковых эффектов.",
     [UI_MENU_VOLUME_VOICE] = "Громкость голосов", [UI_MENU_VOLUME_VOICE_DESC] = "Громкость голосов персонажей.",
@@ -1523,6 +1527,11 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Измеряет остаточный дрейф гироскопа, пока контроллер лежит на столе, и вычитает "
                                     "его. Для прицела лука, который медленно уплывает даже после калибровки. В руке "
                                     "контроллер не измеряется. Экспериментально.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Ровный прицел при наклоне консоли",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Наклон экрана вверх или вниз двигает прицел только вверх или вниз, даже если "
+                                    "устройство повёрнуто вбок и одна рукоять ниже другой. Поворот по-прежнему ведёт "
+                                    "прицел в сторону. Для портативных устройств; ровно удерживаемый контроллер целится "
+                                    "так же.",
     [UI_MENU_RUMBLE_STRENGTH] = "Сила вибрации",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Насколько сильно вибрирует контроллер.",
     [UI_MENU_RUMBLE_CURVE] = "Кривая вибрации",
@@ -2172,7 +2181,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_OPERATION_MODE_DESC] = "Se o jogo acha que está no modo TV ou no modo portátil.",
     [UI_MENU_MODE_DOCKED] = "Modo TV", [UI_MENU_MODE_HANDHELD] = "Modo portátil",
 
-    [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Volume geral do jogo.",
+    [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Volume geral do jogo. Acima de 100%, sons altos podem ficar distorcidos.",
     [UI_MENU_VOLUME_MUSIC] = "Volume da música", [UI_MENU_VOLUME_MUSIC_DESC] = "Volume da música de fundo.",
     [UI_MENU_VOLUME_SFX] = "Volume dos efeitos", [UI_MENU_VOLUME_SFX_DESC] = "Volume dos efeitos sonoros.",
     [UI_MENU_VOLUME_VOICE] = "Volume das vozes", [UI_MENU_VOLUME_VOICE_DESC] = "Volume das vozes dos personagens.",
@@ -2201,6 +2210,10 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Mede o desvio que resta no giroscópio sempre que o controle fica parado sobre a "
                                     "mesa e o subtrai. Para a mira do arco que desliza devagar mesmo após a "
                                     "calibração. Na mão, o controle não é medido. Experimental.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Mira reta com o portátil inclinado",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Inclinar a tela para cima ou para baixo move a mira só para cima ou para baixo, mesmo "
+                                    "com o aparelho girado e uma empunhadura mais baixa. Girar o corpo ainda move a mira "
+                                    "para os lados. Para portáteis; um controle segurado reto mira do mesmo jeito.",
     [UI_MENU_RUMBLE_STRENGTH] = "Intensidade da vibração",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Quão forte o controle vibra.",
     [UI_MENU_RUMBLE_CURVE] = "Curva da vibração",
@@ -3034,7 +3047,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
                                   "窗口失去焦点即暂停，如同在 Switch 上按 Home 键；"
                                   "这样被打断的读取可能会永久卡住。",
     [UI_MENU_VOLUME] = "音量",
-    [UI_MENU_VOLUME_DESC] = "游戏的主音量。",
+    [UI_MENU_VOLUME_DESC] = "游戏的主音量。超过 100% 时，较响的声音可能会失真。",
     [UI_MENU_VOLUME_MUSIC] = "音乐音量",
     [UI_MENU_VOLUME_MUSIC_DESC] = "背景音乐的音量。",
     [UI_MENU_VOLUME_SFX] = "音效音量",
@@ -3061,6 +3074,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "静止时学习陀螺仪漂移",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "手柄平放在桌上不动时测量陀螺仪的剩余漂移并将其减去。适用于校准后弓箭准星仍缓慢漂"
                                     "移的情况。手持时不会测量。实验性功能。",
+    [UI_MENU_GYRO_ROLL_FREE] = "掌机倾斜时保持准星端正",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "即使设备向一侧倾斜（一侧握把较低），上下倾斜屏幕也只会让准星上下移动。左右转动仍"
+                                    "会左右移动准星。适用于掌机；水平握持的手柄效果不变。",
     [UI_MENU_RUMBLE_STRENGTH] = "振动强度",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "手柄振动的强弱。",
     [UI_MENU_RUMBLE_CURVE] = "振动曲线",
@@ -4032,7 +4048,7 @@ static const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU_DESC] = "Die Korrektur des Ports für den schwarzen Hintergrund der Waffen-, Schild- und "
                                     "Materialmenüs bei 60 FPS.",
     [UI_MENU_VOLUME] = "Lautstärke",
-    [UI_MENU_VOLUME_DESC] = "Gesamtlautstärke des Spiels.",
+    [UI_MENU_VOLUME_DESC] = "Gesamtlautstärke des Spiels. Über 100 % können laute Töne verzerren.",
     [UI_MENU_VOLUME_MUSIC] = "Musiklautstärke",
     [UI_MENU_VOLUME_MUSIC_DESC] = "Lautstärke der Hintergrundmusik.",
     [UI_MENU_VOLUME_SFX] = "Effektlautstärke",
@@ -4068,6 +4084,11 @@ static const char *const text_de[UI_TEXT_COUNT] = {
                                     "einem Tisch liegt, und zieht sie ab. Für Bogenzielen, das auch nach der "
                                     "Kalibrierung langsam wegdriftet. Von einem Controller in der Hand wird nicht "
                                     "gelernt. Experimentell.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Gerades Zielen bei geneigtem Handheld",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Das Kippen des Bildschirms nach oben oder unten bewegt das Ziel nur nach oben oder "
+                                    "unten, auch wenn das Gerät seitlich geneigt ist und ein Griff tiefer liegt. Drehen "
+                                    "bewegt das Ziel weiterhin zur Seite. Für Handhelds; ein gerade gehaltener Controller "
+                                    "zielt gleich.",
     [UI_MENU_RUMBLE_STRENGTH] = "Vibrationsstärke",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Wie stark der Controller vibriert.",
     [UI_MENU_RUMBLE_CURVE] = "Vibrationskurve",
@@ -5078,7 +5099,7 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU_DESC] = "La correction du portage pour le fond noir des menus d'armes, de boucliers et de "
                                     "matériaux à 60 IPS.",
     [UI_MENU_VOLUME] = "Volume",
-    [UI_MENU_VOLUME_DESC] = "Volume général du jeu.",
+    [UI_MENU_VOLUME_DESC] = "Volume général du jeu. Au-delà de 100 %, les sons forts peuvent être déformés.",
     [UI_MENU_VOLUME_MUSIC] = "Volume de la musique",
     [UI_MENU_VOLUME_MUSIC_DESC] = "Volume de la musique de fond.",
     [UI_MENU_VOLUME_SFX] = "Volume des effets",
@@ -5115,6 +5136,11 @@ static const char *const text_fr[UI_TEXT_COUNT] = {
                                     "immobile sur une table, et la soustrait. Pour une visée à l'arc qui glisse "
                                     "lentement même après le calibrage. Une manette tenue en main n'est pas prise en "
                                     "compte. Expérimental.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Visée droite sur une console inclinée",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Incliner l'écran vers le haut ou le bas déplace la visée uniquement vers le haut ou "
+                                    "le bas, même si l'appareil penche sur le côté avec une poignée plus basse. Tourner "
+                                    "déplace toujours la visée sur le côté. Pour les consoles portables ; une manette "
+                                    "tenue droite vise de la même façon.",
     [UI_MENU_RUMBLE_STRENGTH] = "Intensité des vibrations",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "La force des vibrations de la manette.",
     [UI_MENU_RUMBLE_CURVE] = "Courbe des vibrations",
@@ -6142,7 +6168,7 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU_DESC] = "La corrección del port para el fondo negro de los menús de armas, escudos y "
                                     "materiales a 60 FPS.",
     [UI_MENU_VOLUME] = "Volumen",
-    [UI_MENU_VOLUME_DESC] = "Volumen general del juego.",
+    [UI_MENU_VOLUME_DESC] = "Volumen general del juego. Por encima del 100 %, los sonidos fuertes pueden distorsionarse.",
     [UI_MENU_VOLUME_MUSIC] = "Volumen de música",
     [UI_MENU_VOLUME_MUSIC_DESC] = "Volumen de la música de fondo.",
     [UI_MENU_VOLUME_SFX] = "Volumen de efectos",
@@ -6176,6 +6202,10 @@ static const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Aprende la deriva que queda en el giroscopio cada vez que el mando está quieto "
                                     "sobre una mesa, y la resta. Para una mira del arco que se desliza lentamente "
                                     "incluso tras calibrar. No aprende de un mando sostenido en la mano. Experimental.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Mira recta con la portátil inclinada",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Inclinar la pantalla hacia arriba o abajo mueve la mira solo hacia arriba o abajo, "
+                                    "aunque el dispositivo esté girado con una empuñadura más baja. Girar sigue moviendo "
+                                    "la mira hacia los lados. Para portátiles; un mando sostenido recto apunta igual.",
     [UI_MENU_RUMBLE_STRENGTH] = "Intensidad de la vibración",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Con qué fuerza vibra el mando.",
     [UI_MENU_RUMBLE_CURVE] = "Curva de vibración",
@@ -7187,7 +7217,7 @@ static const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU_DESC] = "La correzione del port per lo sfondo nero dei menu di armi, scudi e materiali a "
                                     "60 FPS.",
     [UI_MENU_VOLUME] = "Volume",
-    [UI_MENU_VOLUME_DESC] = "Volume generale del gioco.",
+    [UI_MENU_VOLUME_DESC] = "Volume generale del gioco. Oltre il 100%, i suoni forti potrebbero risultare distorti.",
     [UI_MENU_VOLUME_MUSIC] = "Volume musica",
     [UI_MENU_VOLUME_MUSIC_DESC] = "Volume della musica di sottofondo.",
     [UI_MENU_VOLUME_SFX] = "Volume effetti",
@@ -7223,6 +7253,11 @@ static const char *const text_it[UI_TEXT_COUNT] = {
                                     "su un tavolo, e la sottrae. Per una mira con l'arco che scivola lentamente anche "
                                     "dopo la calibrazione. Un controller tenuto in mano non viene usato per "
                                     "l'apprendimento. Sperimentale.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Mira dritta con la console inclinata",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Inclinare lo schermo in alto o in basso sposta la mira solo in alto o in basso, anche "
+                                    "se il dispositivo è ruotato con un'impugnatura più bassa. Girarsi sposta ancora la "
+                                    "mira di lato. Per le console portatili; un controller tenuto dritto mira allo stesso "
+                                    "modo.",
     [UI_MENU_RUMBLE_STRENGTH] = "Intensità della vibrazione",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Quanto forte vibra il controller.",
     [UI_MENU_RUMBLE_CURVE] = "Curva della vibrazione",
@@ -8233,7 +8268,7 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU_DESC] = "De correctie van de port voor de zwarte achtergrond van de wapen-, schild- en "
                                     "materiaalmenu's bij 60 FPS.",
     [UI_MENU_VOLUME] = "Volume",
-    [UI_MENU_VOLUME_DESC] = "Hoofdvolume van het spel.",
+    [UI_MENU_VOLUME_DESC] = "Hoofdvolume van het spel. Boven 100% kunnen harde geluiden vervormen.",
     [UI_MENU_VOLUME_MUSIC] = "Muziekvolume",
     [UI_MENU_VOLUME_MUSIC_DESC] = "Volume van de achtergrondmuziek.",
     [UI_MENU_VOLUME_SFX] = "Effectenvolume",
@@ -8268,6 +8303,10 @@ static const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Leert de drift die in de gyro overblijft wanneer de controller stil op een tafel "
                                     "ligt, en trekt die af. Voor een boogrichting die zelfs na kalibratie langzaam "
                                     "wegglijdt. Van een controller in de hand wordt niet geleerd. Experimenteel.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Recht richten op een gekantelde handheld",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Het scherm omhoog of omlaag kantelen richt alleen omhoog of omlaag, ook als het "
+                                    "apparaat scheef wordt gehouden met één handgreep lager. Draaien beweegt het richtpunt "
+                                    "nog steeds opzij. Voor handhelds; een recht gehouden controller richt hetzelfde.",
     [UI_MENU_RUMBLE_STRENGTH] = "Trilsterkte",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Hoe sterk de controller trilt.",
     [UI_MENU_RUMBLE_CURVE] = "Trilcurve",
@@ -9199,7 +9238,7 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU] = "クイックメニューの修正",
     [UI_MENU_MODS_QUICKMENU_DESC] = "60 FPS で武器、盾、素材のメニューの背景が黒くなる問題に対する移植版の修正です。",
     [UI_MENU_VOLUME] = "音量",
-    [UI_MENU_VOLUME_DESC] = "ゲーム全体の音量です。",
+    [UI_MENU_VOLUME_DESC] = "ゲーム全体の音量です。100% を超えると大きな音がひずむことがあります。",
     [UI_MENU_VOLUME_MUSIC] = "音楽の音量",
     [UI_MENU_VOLUME_MUSIC_DESC] = "BGM の音量です。",
     [UI_MENU_VOLUME_SFX] = "効果音の音量",
@@ -9229,6 +9268,10 @@ static const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "静止時のジャイロドリフト学習",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "コントローラーが机の上に静かに置かれているたびに、ジャイロに残ったドリフトを学習して差し引きます。キャリブレーション後も"
                                     "弓の狙いがゆっくりずれる場合に使います。手に持っているコントローラーからは学習しません。実験的な機能です。",
+    [UI_MENU_GYRO_ROLL_FREE] = "本体を傾けても照準をまっすぐに",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "本体を左右に傾けて（片方のグリップを低くして）持っていても、画面を上下に傾けると"
+                                    "照準は上下にだけ動きます。体の向きを変えると照準は今まで通り左右に動きます。携帯"
+                                    "機向けです。水平に持ったコントローラーでは変わりません。",
     [UI_MENU_RUMBLE_STRENGTH] = "振動の強さ",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "コントローラーの振動の強さです。",
     [UI_MENU_RUMBLE_CURVE] = "振動カーブ",
@@ -10064,7 +10107,7 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU] = "빠른 메뉴 수정",
     [UI_MENU_MODS_QUICKMENU_DESC] = "60 FPS에서 무기, 방패, 소재 메뉴의 배경이 검게 되는 문제에 대한 포트의 수정입니다.",
     [UI_MENU_VOLUME] = "음량",
-    [UI_MENU_VOLUME_DESC] = "게임 전체 음량입니다.",
+    [UI_MENU_VOLUME_DESC] = "게임 전체 음량입니다. 100%를 넘으면 큰 소리가 왜곡될 수 있습니다.",
     [UI_MENU_VOLUME_MUSIC] = "음악 음량",
     [UI_MENU_VOLUME_MUSIC_DESC] = "배경 음악의 음량입니다.",
     [UI_MENU_VOLUME_SFX] = "효과음 음량",
@@ -10093,6 +10136,9 @@ static const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS] = "정지 시 자이로 드리프트 학습",
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "컨트롤러가 책상 위에 가만히 놓여 있을 때마다 자이로에 남은 드리프트를 학습해 뺍니다. 보정 후에도 활 조준이 천천히 흘러갈 때 쓰세요. 손에 "
                                     "든 컨트롤러로는 학습하지 않습니다. 실험적 기능입니다.",
+    [UI_MENU_GYRO_ROLL_FREE] = "기기를 기울여도 조준을 똑바로",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "기기를 옆으로 기울여 한쪽 그립이 낮아도 화면을 위아래로 기울이면 조준이 위아래로만 움직입니다. 몸을 돌리면 조준은 그대로 좌우로 움직입니다. 휴대용 "
+                                    "기기용이며, 수평으로 잡은 컨트롤러는 차이가 없습니다.",
     [UI_MENU_RUMBLE_STRENGTH] = "진동 세기",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "컨트롤러 진동의 세기입니다.",
     [UI_MENU_RUMBLE_CURVE] = "진동 곡선",
@@ -10917,7 +10963,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_QUICKMENU] = "Sửa menu nhanh",
     [UI_MENU_MODS_QUICKMENU_DESC] = "Bản sửa của bản port cho nền đen của các menu vũ khí, khiên và nguyên liệu ở 60 FPS.",
 
-    [UI_MENU_VOLUME] = "Âm lượng", [UI_MENU_VOLUME_DESC] = "Âm lượng tổng của game.",
+    [UI_MENU_VOLUME] = "Âm lượng", [UI_MENU_VOLUME_DESC] = "Âm lượng tổng của game. Trên 100%, âm thanh lớn có thể bị méo.",
     [UI_MENU_VOLUME_MUSIC] = "Âm lượng nhạc", [UI_MENU_VOLUME_MUSIC_DESC] = "Âm lượng nhạc nền.",
     [UI_MENU_VOLUME_SFX] = "Âm lượng hiệu ứng", [UI_MENU_VOLUME_SFX_DESC] = "Âm lượng hiệu ứng âm thanh.",
     [UI_MENU_VOLUME_VOICE] = "Âm lượng giọng nói", [UI_MENU_VOLUME_VOICE_DESC] = "Âm lượng giọng nói nhân vật.",
@@ -10945,6 +10991,10 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Học độ trôi còn lại trong con quay mỗi khi tay cầm nằm yên trên bàn, rồi trừ nó đi. Dành "
                                     "cho cú ngắm cung từ từ trượt dù đã hiệu chỉnh. Tay cầm đang cầm trên tay thì không được "
                                     "học. Thử nghiệm.",
+    [UI_MENU_GYRO_ROLL_FREE] = "Ngắm thẳng khi máy cầm tay bị nghiêng",
+    [UI_MENU_GYRO_ROLL_FREE_DESC] = "Nghiêng màn hình lên hoặc xuống chỉ di chuyển tâm ngắm lên hoặc xuống, kể cả khi máy "
+                                    "bị xoay nghiêng với một bên tay cầm thấp hơn. Xoay người vẫn đưa tâm ngắm sang ngang. "
+                                    "Dành cho máy cầm tay; tay cầm giữ thẳng thì ngắm như cũ.",
     [UI_MENU_RUMBLE_STRENGTH] = "Cường độ rung",
     [UI_MENU_RUMBLE_STRENGTH_DESC] = "Tay cầm rung mạnh đến mức nào.",
     [UI_MENU_RUMBLE_CURVE] = "Đường cong rung",

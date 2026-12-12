@@ -40,6 +40,7 @@ static const char *const known[] = {
     "ABILITY_GUARD",
     "AB_ORDER",
     "ADDR_REPORT",
+    "AI_TURN_FIX",
     "AMIIBO_DIR",
     "ANISO",
     "ANV_VS_BARRIER",
@@ -220,6 +221,8 @@ static const char *const known[] = {
     "DYN_DELTA",
     "EXEFS",
     "FEEDBACK",
+    "FEEDBACK_DEBUG",
+    "FEEDBACK_R32_COPY",
     "FG_DEBUG",
     "FG_OBJECTS",
     "FG_SHOT",
@@ -296,6 +299,7 @@ static const char *const known[] = {
     "GYRO_BIAS_Y",
     "GYRO_BIAS_Z",
     "GYRO_CALIBRATION",
+    "GYRO_ROLL_FREE",
     "HDR",
     "HDR_GAME_NITS",
     "HDR_HUE",
@@ -403,6 +407,7 @@ static const char *const known[] = {
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
     "PASS_CRUMBS",
+    "PASS_TIMES",
     "PATCH_OUTPUT",
     "PATCH_SCENE",
     "PCORE",
@@ -593,6 +598,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FRAME_GEN", "frame rate"},
     {"REALTIME", "frame rate"},
     {"CLOTH_REALTIME", "frame rate"},
+    {"AI_TURN_FIX", "frame rate"},
     {"HIGHFPS_FIX", "frame rate"},
     {"CLIMB_FIX", "frame rate"},
     {"AUDIO_DRAIN_FIX", "frame rate"},
@@ -675,6 +681,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MOTION", "input"},
     {"GYRO_CALIBRATION", "input"},
     {"GYRO_AUTO_BIAS", "input"},
+    {"GYRO_ROLL_FREE", "input"},
     {"RUMBLE_STRENGTH", "input"},
     {"RUMBLE_CURVE", "input"},
     {"RUMBLE_TRIGGERS", "input"},
@@ -796,6 +803,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"TRACE", "diagnostics"},
     {"FLIGHT", "diagnostics"},
     {"PASS_CRUMBS", "diagnostics"},
+    {"PASS_TIMES", "diagnostics"},
     {"ADDR_REPORT", "diagnostics"},
     {"FLIGHT_SPIKE_MS", "diagnostics"},
     {"WB_FENCE_LIMIT", "diagnostics"},
@@ -989,6 +997,7 @@ static const CfgMeta metas[] = {
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
     {"MODS_MERGE", "auto", "auto|off", RESTART},   // off: the game ignores build-cache/mods-merged (mods.c)
     {"MODS_WITHOUT_CODE", "0", "0|1", RESTART},   // 1: a mod is used without the code module it cannot run (mods.c)
+    {"AI_TURN_FIX", "1", "0|1", RESTART},   // romfs.c: 1.2.1 Colgera turn rate
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"CLIMB_FIX", "1", "0|1", RESTART},
     {"AUDIO_DRAIN_FIX", "1", "0|1", RESTART},
@@ -999,7 +1008,7 @@ static const CfgMeta metas[] = {
     {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
     {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (ov_system.c)
     // Sound, Controls, Menu
-    {"VOLUME", "100", "0..100", LIVE},
+    {"VOLUME", "100", "0..200", LIVE},
     {"VOLUME_MUSIC", "100", "0..100", LIVE},
     {"VOLUME_SFX", "100", "0..100", LIVE},
     {"VOLUME_VOICE", "100", "0..100", LIVE},
@@ -1013,6 +1022,7 @@ static const CfgMeta metas[] = {
     {"MOTION", "1", "0|1", LIVE},
     {"GYRO_CALIBRATION", "1", "0|1", LIVE},
     {"GYRO_AUTO_BIAS", "0", "0|1", LIVE},
+    {"GYRO_ROLL_FREE", "0", "0|1", LIVE},
     {"RUMBLE_STRENGTH", "130", "0..300", LIVE},
     {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},
     // Written by the Calibrate gyro row (motion_fusion.c save_bias), not by hand; read by input.c pad_bias_select when a
@@ -1152,6 +1162,8 @@ static const CfgMeta metas[] = {
     {"TEXCHK_PUSH", "1", "0|1|check|ab", RESTART},
     {"VB_USED", "1", "0|1", RESTART},
     {"DESC_TEMPLATE", "1", "0|1", RESTART},
+    {"FEEDBACK_R32_COPY", "1", "0|1|2", RESTART},
+    {"FEEDBACK_DEBUG", "0", "0|1", RESTART},
     {"PUSH_SKIP", "1", "0|1", RESTART},
     {"SPLIT_DRAWS", "64", "0..1000", RESTART},
     {"SPLIT_US", "1000", "0..20000", RESTART},
@@ -1168,7 +1180,8 @@ static const CfgMeta metas[] = {
     {"WB_MERGE", "1", "0|1", RESTART},
     {"WB_EXACT", "1", "0|1", RESTART},
     {"WB_EAGER", "1", "0|1|check", RESTART},   // vk_texture.c: part of sync_ahead; 0 and check for comparing
-    {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: VK_AMD_buffer_marker only
+    {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: AMD GPUs only
+    {"PASS_TIMES", "", NULL, RESTART},   // vk_pass_times.c: w<lo>-<hi>, GPU time per pass over those world seconds
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults
     {"PLUGIN_TRACE", "0", "0|1", RESTART},   // plugin_init.c: the first call of each mod plugin hook entry
     {"INPUT_RECORD", "", NULL, RESTART},

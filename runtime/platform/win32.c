@@ -564,6 +564,29 @@ void plat_file_mkdir_p(const char *path) {
     CreateDirectoryW(tmp, NULL);
 }
 
+PlatProfileLock *plat_profile_lock(const char *dir, int *busy) {
+    *busy = 0;
+    if (!dir || !*dir) return NULL;
+    char path[WPATH];
+    wchar_t w[WPATH];
+    int n = snprintf(path, sizeof path, "%s/.totk.lock", dir);
+    if (n < 0 || n >= (int)sizeof path || !widen(path, w, WPATH)) return NULL;
+    plat_file_mkdir_p(dir);
+    HANDLE h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                           OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return NULL;
+    // Near INT64_MAX, beyond both EOF and the ranges of ordinary buffered reads of this empty file, so copying or
+    // hashing a live profile still works. No delete sharing:
+    // every contender must open this same file, including through a directory junction or an alternate path spelling.
+    OVERLAPPED at = {.Offset = 0xfffffffeu, .OffsetHigh = 0x7fffffffu};
+    if (!LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at)) {
+        *busy = GetLastError() == ERROR_LOCK_VIOLATION;
+        CloseHandle(h);
+        return NULL;
+    }
+    return (PlatProfileLock *)h;
+}
+
 uint8_t *plat_file_read(const char *path, uint64_t *size) {
     wchar_t w[WPATH];
     if (!widen(path, w, WPATH)) return NULL;
@@ -1235,6 +1258,7 @@ static int fs_err(DWORD e) {
     case ERROR_FILE_EXISTS: case ERROR_ALREADY_EXISTS: return PLAT_FS_EXISTS;
     case ERROR_DIR_NOT_EMPTY: return PLAT_FS_NOT_EMPTY;
     case ERROR_ACCESS_DENIED: case ERROR_SHARING_VIOLATION: return PLAT_FS_BUSY;
+    case ERROR_NOT_SAME_DEVICE: return PLAT_FS_XDEV;
     default: return PLAT_FS_ERROR;
     }
 }
@@ -1261,6 +1285,21 @@ int plat_fs_kind(const char *path) {
     if (h == INVALID_HANDLE_VALUE) return PLAT_FS_LINK;
     FindClose(h);
     return fs_kind_of(&fd);
+}
+
+int plat_fs_is_dir(const char *path) {
+    wchar_t w[WPATH];
+    if (!widen(path, w, WPATH)) return 0;
+    DWORD a = GetFileAttributesW(w);
+    if (a == INVALID_FILE_ATTRIBUTES) return 0;
+    if (!(a & FILE_ATTRIBUTE_REPARSE_POINT)) return (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    BY_HANDLE_FILE_INFORMATION bi;
+    int is_dir = GetFileInformationByHandle(h, &bi) && (bi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    CloseHandle(h);
+    return is_dir;
 }
 
 int plat_fs_mkdir(const char *path) {
@@ -1439,15 +1478,25 @@ int plat_fs_list(const char *dir, int (*cb)(const char *name, int kind, uint64_t
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pat, &fd);
     if (h == INVALID_HANDLE_VALUE) return fs_err(GetLastError());
-    do {
-        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
-        char name[1024];
-        if (!WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL)) continue;
-        int kind = fs_kind_of(&fd);
-        if (!cb(name, kind, (uint64_t)fd.nFileSizeHigh << 32 | fd.nFileSizeLow, ctx)) break;
-    } while (FindNextFileW(h, &fd));
+    int result = PLAT_FS_OK;
+    for (;;) {
+        if (wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L"..")) {
+            char name[1024];
+            if (!WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL)) {
+                result = PLAT_FS_ERROR;
+                break;
+            }
+            int kind = fs_kind_of(&fd);
+            if (!cb(name, kind, (uint64_t)fd.nFileSizeHigh << 32 | fd.nFileSizeLow, ctx)) break;
+        }
+        if (!FindNextFileW(h, &fd)) {
+            DWORD error = GetLastError();
+            if (error != ERROR_NO_MORE_FILES) result = fs_err(error);
+            break;
+        }
+    }
     FindClose(h);
-    return PLAT_FS_OK;
+    return result;
 }
 
 static PlatFile *fs_open(const char *path, DWORD access, DWORD share, DWORD how, int *err) {

@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/random.h>
@@ -733,6 +734,26 @@ uint8_t *plat_file_read(const char *path, uint64_t *size) {
     return buf;
 }
 
+PlatProfileLock *plat_profile_lock(const char *dir, int *busy) {
+    *busy = 0;
+    if (!dir || !*dir) return NULL;
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof path, "%s/.totk.lock", dir);
+    if (n < 0 || n >= (int)sizeof path) return NULL;
+    plat_file_mkdir_p(dir);
+    int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return NULL;
+    int result;
+    do result = flock(fd, LOCK_EX | LOCK_NB);
+    while (result < 0 && errno == EINTR);
+    if (result < 0) {
+        *busy = errno == EWOULDBLOCK || errno == EAGAIN;
+        close(fd);
+        return NULL;
+    }
+    return (PlatProfileLock *)(intptr_t)(fd + 1);
+}
+
 int plat_file_write(const char *path, const void *data, size_t n) {
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (fd < 0) return 0;
@@ -1118,6 +1139,7 @@ static int fs_err(int e) {
     case EEXIST: return PLAT_FS_EXISTS;
     case ENOTEMPTY: return PLAT_FS_NOT_EMPTY;
     case EBUSY: case ETXTBSY: return PLAT_FS_BUSY;
+    case EXDEV: return PLAT_FS_XDEV;
     default: return PLAT_FS_ERROR;
     }
 }
@@ -1126,6 +1148,11 @@ int plat_fs_kind(const char *path) {
     struct stat st;
     if (lstat(path, &st)) return PLAT_FS_MISSING;
     return S_ISLNK(st.st_mode) ? PLAT_FS_LINK : S_ISDIR(st.st_mode) ? PLAT_FS_DIR : PLAT_FS_FILE;
+}
+
+int plat_fs_is_dir(const char *path) {
+    struct stat st;
+    return !stat(path, &st) && S_ISDIR(st.st_mode);
 }
 
 int plat_fs_mkdir(const char *path) { return mkdir(path, 0755) ? fs_err(errno) : PLAT_FS_OK; }
@@ -1192,15 +1219,26 @@ int plat_fs_mtime(const char *path, int64_t *posix_seconds) {
 int plat_fs_list(const char *dir, int (*cb)(const char *name, int kind, uint64_t size, void *ctx), void *ctx) {
     DIR *d = opendir(dir);
     if (!d) return fs_err(errno);
-    for (struct dirent *e; (e = readdir(d));) {
+    int result = PLAT_FS_OK;
+    for (;;) {
+        // A callback may use errno too: only readdir's own error distinguishes failure from the end.
+        errno = 0;
+        struct dirent *e = readdir(d);
+        if (!e) {
+            if (errno) result = fs_err(errno);
+            break;
+        }
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         struct stat st;
-        if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW)) continue;
+        if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW)) {
+            result = fs_err(errno);
+            break;
+        }
         int kind = S_ISLNK(st.st_mode) ? PLAT_FS_LINK : S_ISDIR(st.st_mode) ? PLAT_FS_DIR : PLAT_FS_FILE;
         if (!cb(e->d_name, kind, kind == PLAT_FS_FILE ? (uint64_t)st.st_size : 0, ctx)) break;
     }
     closedir(d);
-    return PLAT_FS_OK;
+    return result;
 }
 
 PlatFile *plat_fs_open(const char *path, int write, int *err) {

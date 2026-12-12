@@ -32,6 +32,10 @@
 # cloth_realtime = 1
 # Fix for physics that bounce at high frame rates.
 # highfps_fix = 1
+
+# Correct Colgera's turn rate above 30 FPS on game 1.2.1 (already corrected in 1.4.3).
+# Needs current installer-generated RomFS overlays. Restart after changing. 0 uses the original actor packs.
+# ai_turn_fix = 1
 # Climbing walls and ladders at full speed above 60 fps; 30 and 60 fps are unchanged. Needs realtime = 1.
 # climb_fix = 1
 # The game's audio thread takes every queued sound command list each 5 ms instead of one, so the queue does not stay
@@ -82,6 +86,11 @@
 # generation run in chunks too.
 # Read at start.
 # replay_workers = 0
+
+# Shrine floor depth snapshots during sequential replay. 0 disables them, 1 reuses eligible snapshots (default),
+# and 2 copies before every eligible draw. Chunked replay uses the standard feedback handling.
+# feedback_r32_copy = 1
+# feedback_debug = 0
 # EXPERIMENTAL, THE GAME CRASHES WITH 1. 1 lifts the virtual core gate: guest threads run without the console's limit
 # of one thread per core, and the game keeps per-core data without locks. With 1, 1.2.1 and 1.4.3 crash or hang,
 # usually at start (#212). Keep 0 to play.
@@ -597,7 +606,7 @@
 # audio = default
 # Audio the output queues before it starts, in ms (0 to 500).
 # audio_prefill_ms = 20
-# Volume in percent (0 to 100), on top of the game's own. Changes while the game runs take effect at once.
+# Master volume (0 to 200 percent), applied live. Above 100% boosts quiet audio but loud sounds may distort.
 # volume = 100
 # Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. Live like volume. Below
 # 100 the port tells the three apart by the sound files the game loads; a value moved during play reaches sounds
@@ -642,6 +651,12 @@
 # without a calibration. The log says "gyro drift at rest learned" once it has settled. A controller held in the hand
 # is not learned from, and there is no dead zone, so slow aiming is untouched. Off, nothing is learned or subtracted.
 # gyro_auto_bias = 0
+# Upright aim on a tilted handheld (1 = on, off by default): the game splits motion aiming into up/down and sideways by
+# gravity, so on a handheld held rolled (one grip lower) tilting the screen up or down also moves the aim sideways. On,
+# a tilt of the screen aims up or down only, whatever the roll, and turning about the vertical still turns the aim
+# sideways at its full rate. A controller held level aims the same either way. Changes while the game runs take
+# effect at once.
+# gyro_roll_free = 0
 # The measured bias in rad/s and the controller it was measured from, written by the game when calibration finishes;
 # they are not meant to be typed. The bias applies only while gyro_bias_pad names the connected controller (its name,
 # plus a hash of its serial number when it reports one), so another controller starts with no bias. One controller's

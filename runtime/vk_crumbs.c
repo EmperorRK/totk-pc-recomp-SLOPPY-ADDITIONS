@@ -49,6 +49,7 @@ static void buffer_init(VkCtx *c) {
 void vk_crumbs_init(VkCtx *c) {
     if (c->has_buffer_marker) buffer_init(c);
     pass_marks_init(c);
+    vk_pass_times_init(c);
 }
 
 void vk_crumbs_release(void) {
@@ -56,6 +57,7 @@ void vk_crumbs_release(void) {
     if (buf && c) vmaDestroyBuffer(c->vma, buf, alloc);
     buf = VK_NULL_HANDLE, alloc = NULL, words = NULL, write_marker = NULL;
     vk_pass_marks_on = pm_amd = 0, set_checkpoint = NULL;
+    vk_pass_times_release();
 }
 
 void vk_crumb(VkCommandBuffer cb, int kind, uint64_t n) {
@@ -93,7 +95,8 @@ void vk_crumbs_report(void) {
 static VkPassMark ring[VK_PASS_MARKS];
 static uint32_t seq;                        // marks made (atomic: the recording threads of a chunked replay)
 
-// TOTK_PASS_CRUMBS: unset, buffer marks where VK_AMD_buffer_marker exists; 1, also NVIDIA checkpoints; 0, neither.
+// TOTK_PASS_CRUMBS: unset, buffer marks on an AMD GPU; 1, buffer marks on any vendor and NVIDIA checkpoints; 0,
+// neither. AMD's driver is where the marks cost nothing and answer a hang report; elsewhere they stay off unless asked.
 int vk_pass_marks_want_nv(void) {
     const char *e = cfg_get("TOTK_PASS_CRUMBS");
     return e && *e && strcmp(e, "0") != 0;
@@ -102,17 +105,21 @@ int vk_pass_marks_want_nv(void) {
 static void pass_marks_init(VkCtx *c) {
     const char *e = cfg_get("TOTK_PASS_CRUMBS");
     int off = e && !strcmp(e, "0");
+    int asked = e && *e && strcmp(e, "0") != 0;
     set_checkpoint = c->has_nv_checkpoints
                          ? (PFN_vkCmdSetCheckpointNV)vkGetDeviceProcAddr(c->device, "vkCmdSetCheckpointNV") : NULL;
-    pm_amd = !off && write_marker && words;
+    pm_amd = !off && (vk_caps.amd || asked) && write_marker && words;
     vk_pass_marks_on = pm_amd || set_checkpoint;
     if (vk_pass_marks_on)
         rt_log("vk: pass marks on (%s%s%s; TOTK_PASS_CRUMBS=0 turns them off%s)", pm_amd ? "VK_AMD_buffer_marker" : "",
                pm_amd && set_checkpoint ? " and " : "", set_checkpoint ? "VK_NV_device_diagnostic_checkpoints" : "",
                set_checkpoint ? "" : ", =1 adds NVIDIA checkpoints where the driver has them");
+    else if (off)
+        rt_log("vk: pass marks off (TOTK_PASS_CRUMBS=0)");
+    else if (write_marker && words)
+        rt_log("vk: pass marks off (not an AMD GPU; TOTK_PASS_CRUMBS=1 turns them on)");
     else
-        rt_log("vk: pass marks off (%s)", off ? "TOTK_PASS_CRUMBS=0"
-                                              : "no VK_AMD_buffer_marker; TOTK_PASS_CRUMBS=1 asks for NVIDIA checkpoints");
+        rt_log("vk: pass marks off (no VK_AMD_buffer_marker; TOTK_PASS_CRUMBS=1 asks for NVIDIA checkpoints)");
 }
 
 void vk_pass_mark_cmd(VkCommandBuffer cb, uint32_t id, int end) {
@@ -120,10 +127,11 @@ void vk_pass_mark_cmd(VkCommandBuffer cb, uint32_t id, int end) {
         write_marker(cb, end ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, buf,
                      end ? 12 : 8, id);
     if (set_checkpoint) set_checkpoint(cb, (const void *)(uintptr_t)((uint64_t)id << 1 | (end != 0)));
+    vk_pass_times_cmd(cb, id, end);
 }
 
 VkPassMark *vk_pass_mark_begin(VkCommandBuffer cb, int kind, uint64_t fence) {
-    if (!vk_pass_marks_on || !cb) return NULL;
+    if (!(vk_pass_marks_on || __atomic_load_n(&vk_pass_times_on, __ATOMIC_RELAXED)) || !cb) return NULL;
     uint32_t id = __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED);   // the recording threads of a chunked replay
     if (!id) id = __atomic_add_fetch(&seq, 1, __ATOMIC_RELAXED);   // 0 means no mark
     VkPassMark *m = &ring[id & (VK_PASS_MARKS - 1)];
@@ -133,7 +141,9 @@ VkPassMark *vk_pass_mark_begin(VkCommandBuffer cb, int kind, uint64_t fence) {
 }
 
 void vk_pass_mark_end(VkCommandBuffer cb, const VkPassMark *m) {
-    if (m && cb) rec_pass_mark(cb, m->id, 1);
+    if (!m || !cb) return;
+    rec_pass_mark(cb, m->id, 1);
+    vk_pass_times_end(m);
 }
 
 int vk_pass_marks_read(uint32_t *started, uint32_t *finished) {

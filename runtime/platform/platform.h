@@ -300,6 +300,11 @@ int plat_dir_exists(const char *path);                    // 1 for a directory
 // path made absolute against the working directory (not resolved further); 0 when it does not fit cap.
 int plat_full_path(const char *path, char *out, size_t cap);
 void plat_file_mkdir_p(const char *path);                 // creates every missing directory of path, itself included
+// Creates dir if needed and exclusively locks its persistent .totk.lock file. Hold the returned OS handle until
+// process exit; it is not inherited by child processes. NULL on failure; *busy is 1 only for lock contention.
+// Never delete the file: its existence does not mean a process is running, and deleting it defeats exclusion.
+typedef struct PlatProfileLock PlatProfileLock;
+PlatProfileLock *plat_profile_lock(const char *dir, int *busy);
 // Whole file into a malloc'd buffer with a NUL after the last byte; NULL when missing, empty or over 1 GiB.
 uint8_t *plat_file_read(const char *path, uint64_t *size);
 int plat_file_write(const char *path, const void *data, size_t n);   // create or truncate; 1 when all n bytes landed
@@ -347,10 +352,11 @@ const void *plat_file_map(PlatFile *f);                   // a read-only view of
 
 // ---- the host file system under the game's save data (fs_host.c). Calls that can fail return PLAT_FS_OK (0) or the
 // reason; other processes may open the same files meanwhile.
-enum { PLAT_FS_OK, PLAT_FS_NOT_FOUND, PLAT_FS_EXISTS, PLAT_FS_NOT_EMPTY, PLAT_FS_BUSY, PLAT_FS_ERROR };
+enum { PLAT_FS_OK, PLAT_FS_NOT_FOUND, PLAT_FS_EXISTS, PLAT_FS_NOT_EMPTY, PLAT_FS_BUSY, PLAT_FS_XDEV, PLAT_FS_ERROR };
 enum { PLAT_FS_MISSING = -1, PLAT_FS_FILE, PLAT_FS_DIR, PLAT_FS_LINK };   // plat_fs_kind; LINK: a symbolic link or
                                                                          // reparse point, never followed
 int plat_fs_kind(const char *path);
+int plat_fs_is_dir(const char *path);                     // follows links: 1 when path resolves to a directory
 int plat_fs_os_error(void);   // the OS error code (GetLastError, errno) of this thread's last failed plat_fs_* call
 int plat_fs_mkdir(const char *path);                      // PLAT_FS_EXISTS when something is there
 int plat_fs_rmdir(const char *path);                      // an empty directory (a read-only one too), or a link to one
@@ -364,7 +370,8 @@ void plat_fs_sync_dir(const char *path);                  // a directory's entri
 // it, else the programs holding a file under it ("explorer.exe 1234, ..."), else an empty string. Windows refuses to
 // rename a directory with any file open under it; elsewhere out is always empty.
 void plat_fs_busy_reason(const char *dir, char *out, size_t cap);
-// cb(name, kind, size, ctx) for each entry of dir but "." and ".."; cb returns 0 to stop. The listing's error.
+// cb(name, kind, size, ctx) for each entry of dir but "." and ".."; cb returns 0 to stop successfully.
+// Returns the listing's error; entries already delivered before a failure are only a partial listing.
 int plat_fs_list(const char *dir, int (*cb)(const char *name, int kind, uint64_t size, void *ctx), void *ctx);
 // The free bytes this process may use and the total bytes of the volume holding path. 0 on failure.
 int plat_fs_space(const char *path, uint64_t *free_bytes, uint64_t *total_bytes);

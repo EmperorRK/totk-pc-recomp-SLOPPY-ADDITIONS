@@ -75,7 +75,7 @@ typedef struct Mixer {
 
 static _Atomic float device_volume = 1.0f;
 
-// TOTK_VOLUME: the player's volume in percent (0..100) on top of the game's own; a live setting (the
+// TOTK_VOLUME: the player's volume in percent (0..200) on top of the game's own; a live setting (the
 // menu), parsed again when cfg_version changes. Render thread only.
 static float host_volume(void) {
     static float v = 1.0f;
@@ -84,7 +84,7 @@ static float host_volume(void) {
     if (ver == seen) return v;
     seen = ver;
     double pct = cfg_double("TOTK_VOLUME");
-    v = (float)((pct < 0 ? 0 : pct > 100 ? 100 : pct) / 100);
+    v = (float)((pct < 0 ? 0 : pct > 200 ? 200 : pct) / 100);
     return v;
 }
 
@@ -378,17 +378,42 @@ static void output_switch(Mixer *m, SDL_AudioDeviceID id) {
         m->failed_id = id;   // not tried again until the setting or the device list leads elsewhere
         return;
     }
-    SDL_DestroyAudioStream(m->stream);   // closes the old device; returns once its callback has finished
+    SDL_AudioStream *old = m->stream;
+    // Pause waits for the old device's callback. Keep its stream for rollback, without allowing two callbacks
+    // to consume the single-consumer ring when the new device starts.
+    if (!SDL_PauseAudioStreamDevice(old)) {
+        rt_log("audio: pausing the previous output failed (%s): the output stays where it was", SDL_GetError());
+        SDL_DestroyAudioStream(s);
+        m->failed_id = id;
+        return;
+    }
+    int ready = m->ready, period = m->period, target = __atomic_load_n(&m->target, __ATOMIC_RELAXED);
+    uint64_t stall = __atomic_load_n(&m->stall_ns, __ATOMIC_RELAXED);
+    uint64_t pulled = atomic_load_explicit(&m->pulled_ns, memory_order_acquire);
     m->stream = s;
-    m->open_id = id;
-    m->failed_id = 0;
     // No callback runs until the resume: its prefill starts over, and the render thread paces by its timer (pulled_ns
     // 0) until the new device asks for audio. The ring and the game go on; ring_pull trims what piled up meanwhile.
     m->ready = 0;
     atomic_store_explicit(&m->pulled_ns, 0, memory_order_release);
     SDL_AudioSpec dev = {0};
     output_timing(m, &dev);
-    if (!SDL_ResumeAudioStreamDevice(s)) rt_log("audio: starting the output failed (%s)", SDL_GetError());
+    if (!SDL_ResumeAudioStreamDevice(s)) {
+        rt_log("audio: starting output device %u failed (%s): restoring the previous output", id, SDL_GetError());
+        SDL_DestroyAudioStream(s);
+        m->stream = old;
+        m->ready = ready;
+        m->period = period;
+        __atomic_store_n(&m->target, target, __ATOMIC_RELAXED);
+        __atomic_store_n(&m->stall_ns, stall, __ATOMIC_RELAXED);
+        atomic_store_explicit(&m->pulled_ns, pulled, memory_order_release);
+        m->failed_id = id;
+        if (!SDL_ResumeAudioStreamDevice(old))
+            rt_log("audio: restoring the previous output failed (%s): mixing without sound", SDL_GetError());
+        return;
+    }
+    SDL_DestroyAudioStream(old);
+    m->open_id = id;
+    m->failed_id = 0;
     output_log(m, "switched to", &dev);
 }
 
@@ -743,7 +768,10 @@ static float sample_at(Walk *w, int ch) {
 static void walk_skip_empty(Walk *w) {   /* the same as skip_empty in audio_renderer.c: no samples, played on arrival */
     while (!w->ended && w->valid[w->index] && audio_buffer_empty(&w->v->buffers[w->index])) {
         const AudrenWaveBuffer *b = &w->v->buffers[w->index];
-        if (b->loop && b->loop_count < 0) break;
+        if (b->loop && b->loop_count < 0) {
+            w->ended = 1;   // silence for the rest of this walk, without reading or releasing the empty buffer
+            break;
+        }
         w->valid[w->index] = 0; w->offset = 0; w->loops = 0; w->index = (w->index + 1) & 3;
         if (b->end_of_stream) w->ended = 1;
     }

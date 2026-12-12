@@ -30,7 +30,7 @@
       "help": "The game's Chinese and Korean text needs the Switch system fonts; the setup takes them from the firmware. Skip it for every other language.",
       "role": "other",
       "optional": true,
-      "formats": [{ "type": "folder" }]
+      "formats": [{ "type": "folder", "requires": ["keys"] }]
     }
   ],
   "prepare": {

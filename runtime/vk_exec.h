@@ -64,6 +64,7 @@ typedef struct {
     uint64_t fb_draws, fb_barriers, fb_restarts, fb_layouts;   // feedback loops: draws sampling a written target of
                                                                // their pass, in-pass barriers, pass restarts, layout
                                                                // transitions
+    uint64_t fb_splits;                       // draws recorded as runs of connected triangles (vk_exec_draw.c feedback_split)
 } VkExecFrame;
 
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
@@ -86,6 +87,7 @@ typedef struct VkExecJob {
     VkExecTarget albedo, normal;         // scene_fx: G-buffer albedo (slot 1) & packed normal/smoothness (slot 3)
     VkExecTarget obj_id, hw_depth;       // scene_fx: G-buffer object class IDs (slot 0) & hardware D32F depth
     VkExecTarget sky_cube;               // scene_fx: TotK live 6-layer sky/environment cubemap
+    VkExecTarget encl;                   // contact: the game's enclosure cube (vk_contact.c is_enclosure; no img: none)
     float pc[16];                        // the march's push constants
 } VkExecJob;
 

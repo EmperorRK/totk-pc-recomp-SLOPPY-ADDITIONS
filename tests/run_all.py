@@ -16,11 +16,13 @@ No third-party imports: this runs before any venv is trusted.
 """
 
 import argparse
+from contextlib import nullcontext
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from pathlib import Path
@@ -52,34 +54,48 @@ TESTS = {
     'flags_check':              ('.venv', 'cc', [], 'compiles the CPU flag helpers with clang'),
     'fpform_check':             ('.venv', 'cc', [], 'compiles the FP helpers in both forms with clang'),
     'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
+    'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),
     'check_isa_test':           ('.venv', None, [], ''),
     'build_command_test':       ('.venv', 'ninja', [], 'checks command arguments through Ninja'),
     'compile_budget_test':      ('.venv', None, [], ''),
     'extract_skip_base_romfs_test': ('.venv-py314', None, [], ''),
     'perf_summary_test':        ('.venv', None, [], ''),
+    'playtime_parse_test': ('.venv', 'cc', [], 'compiles the production playtime parser'),
     'pack_shader_cache_test':   ('.venv', None, [], ''),
     'spin_waits_test':          ('.venv', None, [], ''),
     'prof_report_test':         ('.venv', None, [], ''),
     'worktree_test':            ('.venv', None, [], ''),
+    'quicksave_preservation_test': ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles quicksave publication and recovery with injected faults'),
     'run_game_test':            ('.venv', None, [], ''),
     'installer_test':           ('.venv-py314', None, [], ''),
+    'hostcheck_test':           ('.venv-py314', None, [], ''),
     'ncz_test':                 ('.venv-py314', None, [], ''),
+    'zstd_ranges_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks host decoding against protected synthetic memory'),
     'romfs_prompts_test':       ('.venv-py314', None, [], ''),
+    'prompt_completion_test': ('.venv', 'cc', ['--out', '<out>'], 'compiles production prompt scheduling and completion checks'),
     'hud_layout_test':          ('.venv-py314', None, [], ''),
     'release_linux_apprun_test': ('system', None, [], ''),
     'exefs_patches_test':       ('.venv', None, [], ''),
+    'directory_enumeration_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks production directory enumeration and commit failures'),
     'exefs_plugins_test':       ('.venv', None, [], ''),
     'lift_cache_test':          ('.venv', None, [], ''),
     'ab_summary_test':          ('.venv', None, [], ''),
     'settings_doc_check':       ('.venv', None, [], ''),
     'mouse_direct_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles its checks with clang'),
+    'color_float_check':        ('system', 'cc', ['--cc', '<cc>'], 'compiles color settings conversion with clang'),
+    'input_motion_source_test': ('.venv', 'cc', [], 'compiles the production motion-source selector'),
     'cheats_vm_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles runtime/cheats.c into a harness with clang'),
     'cursor_art_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the cursor with zero and pattern stack initialization'),
+    'pad_remap_test': ('.venv', 'cc', ['--cc', '<cc>'], 'checks shared gamepad bindings and persistence'),
     'romfs_shapes_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production overlay selection helpers'),
     'frame_world_check':        ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production world-clock player walk'),
     'ipc_probe_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the IPC probe helpers with forced kernel failures'),
+    'fs_flush_failure_test': ('.venv', 'cc', [], 'compiles guest file operations with injected flush failures'),
     'sync_ahead_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production sync-ahead wait selection'),
+    'audio_category_check':     ('.venv', 'cc', ['--cc', '<cc>'], 'checks reused stream and PCM buffer categories'),
+    'audio_switch_test': ('.venv', 'cc', ['--cc', '<cc>'], 'checks audio-output switching with controlled SDL failures'),
     'loadwin_pace':             ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the loading window into a harness'),
+    'save_symlink_test':        ('.venv', 'cc', ['--cc', '<cc>'], 'compiles plat_fs and save-tx helpers with clang'),
     'pgo_test':                 ('.venv', None, [], ''),
     'patches_v110_check':       ('.venv', 'cc', [], 'compiles synthetic patch contracts for comparison with Unicorn'),
     'patches_v110_highfps_check': ('.venv', 'cc', [], 'compiles synthetic high-fps contracts for comparison with Unicorn'),
@@ -230,8 +246,16 @@ def run_one(name, all_ok, timeout, verbose):
         env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
     t0 = time.time()
     try:
-        r = subprocess.run(argv, cwd=str(ROOT), env=env, capture_output=True,
-                           text=True, encoding='utf-8', errors='replace', timeout=timeout)
+        # Harnesses that retain their generated source require a fresh output directory. Own it here so a
+        # repeated test run neither reuses stale artifacts nor accumulates directories under build/.
+        scratch = None
+        if '<out>' in args:
+            (ROOT / 'build').mkdir(exist_ok=True)
+            scratch = tempfile.TemporaryDirectory(prefix='test-', dir=ROOT / 'build')
+        with scratch if scratch is not None else nullcontext() as folder:
+            command = [a.replace('<out>', str(Path(folder) / 'run')) for a in argv] if folder else argv
+            r = subprocess.run(command, cwd=str(ROOT), env=env, capture_output=True,
+                               text=True, encoding='utf-8', errors='replace', timeout=timeout)
     except subprocess.TimeoutExpired:
         return 'FAIL', time.time() - t0, f'timed out after {timeout}s', ''
     dt = time.time() - t0
