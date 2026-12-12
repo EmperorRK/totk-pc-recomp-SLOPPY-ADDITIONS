@@ -434,6 +434,7 @@ uint64_t plugins_import_caller(void);                      // plugin_init.c: the
 int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: from the module-init callback, before
                                                            // the game's constructors; 1 when it ran sdk's DT_INIT
                                                            // (a plugin's init ran after it)
+int plugins_has_zgw_heap(void);                           // a known ZGW heap policy is compiled in, before mod selection
 int plugins_heap_known(void);                              // plugin_init.c: every plugin in the build is a ZGW
                                                            // build whose heap layout mode the port holds at 0 (or
                                                            // there is none); static, callable before mem_init

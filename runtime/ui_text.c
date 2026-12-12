@@ -538,7 +538,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                        "and can still be picked up. Applies after a restart.",
     [UI_MENU_TAB_TEXPACKS] = "Texture packs",
     [UI_MENU_TP_HD_GROUP] = "4K Texture Pack (HDPacks)",
-    [UI_MENU_TP_HD_ON] = "Installed as \"%s\" and on: the texture heap grows by %llu MB.",
+    [UI_MENU_TP_HD_ON] = "Installed as \"%s\" and on. Requests %llu MiB for textures.",
     [UI_MENU_TP_HD_OFF] = "Installed as \"%s\", switched off. Switch it on below.",
     [UI_MENU_TP_HD_MISSING] = "Full v1.0 pack not detected. Get it on Nexus Mods with a free account, then import the "
                               "file you downloaded here.",
@@ -558,7 +558,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_TP_INSTALLED_GROUP] = "Installed texture packs",
     [UI_MENU_TP_NONE] = "No pack found. A texture pack contains TexToGo textures and a heap table that "
                         "grows the texture heap, as packs made for the emulators' 8 GB memory option have.",
-    [UI_MENU_TP_PACK_DESC] = "Its own heap table grows the texture heap by %llu MB. The port grows the game's memory by "
+    [UI_MENU_TP_PACK_DESC] = "Its heap table requests %llu MiB more for textures. The port grows the game's memory by "
                              "up to twice that. Other mods keep any textures they replace. Switching "
                              "it applies at the next start. The Mods tab has its load order and conflicts.",
     [UI_MENU_TP_OVERRIDDEN] = "Other mods took priority over %u files at startup. See Mods for details.",
@@ -1926,7 +1926,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_QOL] = "Удобства",
     [UI_MENU_TAB_TEXPACKS] = "Пакеты текстур",
     [UI_MENU_TP_HD_GROUP] = "Пакет текстур 4K (HDPacks)",
-    [UI_MENU_TP_HD_ON] = "Пакет «%s» включён. Память для текстур увеличена на %llu МиБ.",
+    [UI_MENU_TP_HD_ON] = "Пакет «%s» включён. Запрошено дополнительно для текстур %llu МиБ.",
     [UI_MENU_TP_HD_OFF] = "Пакет «%s» выключен. Включите его ниже.",
     [UI_MENU_TP_HD_MISSING] = "Полный пакет v1.0 не найден. Скачайте его с Nexus Mods с бесплатной учётной записью и "
                               "импортируйте здесь.",
@@ -1943,7 +1943,7 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_TP_FAILED] = "Ошибка импорта — %s",
     [UI_MENU_TP_INSTALLED_GROUP] = "Установленные пакеты",
     [UI_MENU_TP_NONE] = "Пакетов нет. Нужны текстуры TexToGo и таблица, увеличивающая память для текстур.",
-    [UI_MENU_TP_PACK_DESC] = "Пакет добавляет %llu МиБ для текстур. Игра может занять вдвое больше дополнительной "
+    [UI_MENU_TP_PACK_DESC] = "Пакет запрашивает ещё %llu МиБ для текстур. Игра может занять вдвое больше дополнительной "
                              "памяти. Другие моды имеют приоритет. Изменения вступят в силу после перезапуска. "
                              "Порядок и конфликты показаны в модах.",
     [UI_MENU_TP_OVERRIDDEN] = "При запуске другие моды заменили файлов — %u. Подробности на вкладке модов.",
@@ -2785,7 +2785,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_QOL] = "Qualidade de vida",
     [UI_MENU_TAB_TEXPACKS] = "Texturas",
     [UI_MENU_TP_HD_GROUP] = "Pacote de texturas 4K (HDPacks)",
-    [UI_MENU_TP_HD_ON] = "“%s” está ativo e amplia a memória de texturas em %llu MiB.",
+    [UI_MENU_TP_HD_ON] = "“%s” está ativo e solicita mais %llu MiB.",
     [UI_MENU_TP_HD_OFF] = "“%s” está desativado. Ative abaixo.",
     [UI_MENU_TP_HD_MISSING] = "Pacote completo v1.0 ausente. Baixe com uma conta grátis no Nexus Mods e importe aqui.",
     [UI_MENU_TP_GET] = "Abrir Nexus Mods",
@@ -2802,7 +2802,7 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_TP_INSTALLED_GROUP] = "Pacotes instalados",
     [UI_MENU_TP_NONE] = "Nenhum pacote encontrado. São necessárias texturas TexToGo e uma tabela que amplie a memória "
                         "de texturas.",
-    [UI_MENU_TP_PACK_DESC] = "O pacote reserva mais %llu MiB para texturas. O jogo pode usar até o dobro disso em "
+    [UI_MENU_TP_PACK_DESC] = "O pacote solicita mais %llu MiB para texturas. O jogo pode usar até o dobro disso em "
                              "memória adicional. Outros mods têm prioridade. A alteração vale ao reiniciar. Veja a "
                              "ordem e os conflitos em Mods.",
     [UI_MENU_TP_OVERRIDDEN] = "Outros mods tiveram prioridade em %u arquivos ao iniciar. Veja Mods.",
@@ -3676,7 +3676,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_QOL] = "便利性",
     [UI_MENU_TAB_TEXPACKS] = "纹理包",
     [UI_MENU_TP_HD_GROUP] = "4K 纹理包（HDPacks）",
-    [UI_MENU_TP_HD_ON] = "已启用“%s”，纹理堆增加 %llu MiB。",
+    [UI_MENU_TP_HD_ON] = "已启用“%s”，申请增加 %llu MiB 纹理堆空间。",
     [UI_MENU_TP_HD_OFF] = "已安装“%s”，可在下方启用。",
     [UI_MENU_TP_HD_MISSING] = "未找到完整的 v1.0 纹理包。请使用免费账号从 Nexus Mods 下载后在此导入。",
     [UI_MENU_TP_GET] = "前往 Nexus Mods",
@@ -3690,7 +3690,7 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_TP_FAILED] = "导入失败，%s",
     [UI_MENU_TP_INSTALLED_GROUP] = "已安装的纹理包",
     [UI_MENU_TP_NONE] = "未找到纹理包。纹理包需包含 TexToGo 纹理和可增大纹理堆的配置表。",
-    [UI_MENU_TP_PACK_DESC] = "此包将纹理堆增加 %llu MiB。游戏额外占用的内存最多可达该值的两倍。其他模组的纹理优先。重启后生效。请在模组页面查看顺序和冲突。",
+    [UI_MENU_TP_PACK_DESC] = "此包申请增加 %llu MiB 纹理堆空间。游戏额外占用的内存最多可达该值的两倍。其他模组的纹理优先。重启后生效。请在模组页面查看顺序和冲突。",
     [UI_MENU_TP_OVERRIDDEN] = "启动时有 %u 个文件优先采用了其他模组的版本。详见模组页面。",
     [UI_MENU_TP_MEMORY_GROUP] = "内存",
     [UI_MENU_TP_HEAP] = "额外纹理堆空间",
@@ -11419,7 +11419,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_TAB_QOL] = "Tiện lợi",
     [UI_MENU_TAB_TEXPACKS] = "Gói kết cấu",
     [UI_MENU_TP_HD_GROUP] = "Gói kết cấu 4K (HDPacks)",
-    [UI_MENU_TP_HD_ON] = "Đã bật “%s”. Bộ nhớ kết cấu tăng thêm %llu MiB.",
+    [UI_MENU_TP_HD_ON] = "Đã bật “%s”. Yêu cầu thêm %llu MiB cho kết cấu.",
     [UI_MENU_TP_HD_OFF] = "Đã cài “%s”. Hãy bật ở bên dưới.",
     [UI_MENU_TP_HD_MISSING] = "Chưa có gói v1.0 đầy đủ. Hãy tải từ Nexus Mods bằng tài khoản miễn phí rồi nhập tại "
                               "đây.",
@@ -11436,7 +11436,7 @@ static const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_TP_FAILED] = "Không nhập được gói do %s",
     [UI_MENU_TP_INSTALLED_GROUP] = "Gói đã cài",
     [UI_MENU_TP_NONE] = "Không tìm thấy gói nào. Gói cần có kết cấu TexToGo và bảng tăng bộ nhớ kết cấu.",
-    [UI_MENU_TP_PACK_DESC] = "Gói tăng bộ nhớ kết cấu thêm %llu MiB. Trò chơi có thể dùng thêm tới gấp đôi mức đó. "
+    [UI_MENU_TP_PACK_DESC] = "Gói yêu cầu thêm bộ nhớ kết cấu ở mức %llu MiB. Trò chơi có thể dùng thêm tới gấp đôi mức đó. "
                              "Các mod khác được ưu tiên. Thay đổi có hiệu lực khi khởi động lại. Xem thứ tự và xung "
                              "đột ở thẻ Mod.",
     [UI_MENU_TP_OVERRIDDEN] = "Các mod khác được ưu tiên cho %u tệp khi khởi động. Xem thẻ Mod.",
