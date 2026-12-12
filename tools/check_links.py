@@ -46,6 +46,7 @@ def main(argv):
         text = FENCE.sub('', f.read_text(encoding='utf-8', errors='replace'))
         text = re.sub(r'`[^`\n]*`', '', text)   # code spans are not links
         links = re.findall(r'\]\(([^)\s]+)\)', text) + re.findall(r'^\[[^\]]+\]: +(\S+)', text, re.M)
+        links += re.findall(r'<img\b[^>]*?\bsrc="([^"]+)"', text, re.I)
         for link in links:
             if re.match(r'^[a-z][a-z0-9+.-]*:', link, re.I) or link.startswith('//'):
                 continue

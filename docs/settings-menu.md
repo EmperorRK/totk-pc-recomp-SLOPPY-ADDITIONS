@@ -2,14 +2,15 @@
 
 The port's settings live in an in-game menu (**F1**). This page is that menu written out: the same tabs, the same
 rows in the same order, and the ini key each row writes. It is generated from the source that builds the menu —
-`runtime/ui/menu.cpp` for the order, `runtime/ui_text.c` for the labels, `totk.ini.example` for the recorded
+`runtime/ui/menu.cpp` for the order, `runtime/ui_text.c` for the labels, `totk.ini.example` and `settings.md` for the recorded
 defaults — by `tools/menu_map.py`. Each tab page below carries a menu-only screenshot (`images/tabs/<tab>.png`)
-shot with `menu_test` on black before the game drew its first frame, so no game picture is in it; the README also
-uses [`images/menu-lighting.png`](images/menu-lighting.png) and [`images/menu-cheats.png`](images/menu-cheats.png).
+shot with `menu_test` on black before the first game frame.
 
 A row changes nothing until the menu closes; some rows only take effect after a restart, which the row itself says.
 Every key is documented, in `totk.ini.example` for player settings and in [`settings.md`](settings.md) for the
 rest, including the ones this menu does not show.
+
+See the [settings gallery](settings-gallery.md) for examples of exact values, camera paths and presets.
 
 ## The window
 
@@ -28,6 +29,7 @@ rest, including the ones this menu does not show.
 |  |  Free camera       |  |  Resolution patch             1920x1080 |  |           |  |
 |  | System             |  |  ...                                    |  |           |  |
 |  |  Controls          |  +-----------------------------------------+  +-----------+  |
+|  |  Keybinds          |                                                              |
 |  |  Sound             |                                                              |
 |  |  General           |                                                              |
 |  |  Advanced          |                                                              |
@@ -53,7 +55,7 @@ speed up, `Esc` or `F1` closes.
 | System | [Controls](settings-menu/controls.md) · [Keybinds](settings-menu/keybinds.md) · [Sound](settings-menu/sound.md) · [General](settings-menu/general.md) · [Advanced](settings-menu/advanced.md) |
 | Extras | [Amiibo](settings-menu/amiibo.md) · [Mods](settings-menu/mods.md) · [Cheats](settings-menu/cheats.md) · [Quality of life](settings-menu/quality-of-life.md) |
 
-15 tabs, 216 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
+15 tabs, 217 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
 Each tab has a page of its own, with its rows in menu order and the first sentence of each key's comment in

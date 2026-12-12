@@ -2,7 +2,36 @@
 
 > [!TIP]
 > **Just want to install ZGW?** Follow the simple 4-step [Quick start](../tools/zgw/README.md#quick-start-the-easy-way)
-> — this page is the technical reference.
+> or use the archive instructions below.
+
+## Player guide
+
+The large **ZGW** mod runs on the port. Its `.tkcl` archive can go straight into `mods\`, where the setup merges it
+itself: the port reads TKMM's archive format, leaves out the Switch-only plugins (UltraCam, WiiXLaunch) and builds
+ZGW's code plugin in. The converter in this repo still installs a TKMM export as its own `mods\ZGW` folder, and that
+path is tested on game **1.2.1** (103 hooks, played) and **1.4.3** (146 hooks, played).
+
+- **Install (archive):** put `ZGW-1.0.8.tkcl` in `mods\` and start the game. The setup merges it (about a minute for
+  2.7 GB) and starts the game again; see [mods.md#tkmm-archives-tkcl](mods.md#tkmm-archives-tkcl).
+- **Install (no manual copying):** merge your mods in TKMM as usual, unzip the [converter zip][converter-zip],
+  double-click `ZGW-GUI.cmd`, pick your TKMM merge folder and your TotK Recomp folder, and press *Install ZGW*. Simple
+  4-step guide with pictures: [tools/zgw/README.md](../tools/zgw/README.md).
+- **A merge is made for one game update:** a 1.2.1 merge will not load on 1.4.3. The converter tells you which update a
+  merge is for and warns when it doesn't match the install.
+- **Your other mods stay:** ZGW installs as its own `mods\ZGW` folder, and each code plugin is judged on its own
+  ([mods.md](mods.md#code-plugins-exefs-subsdk)).
+- **The ZGW companion app** (showcase, compendium and Complete Map): the menu's **Link coordinates** toggle (General
+  tab, off by default) was made for live view support in the updated companion app map editions, letting the map
+  follow the player from the overlay. The [Compendium Patcher][patcher-zip] turns **your own**
+  ZGW 1.0.8 portable exe into that map edition in two clicks (base map + live view + ZGW chests),
+  and can optionally build the full map (sharper Zelda Dungeon map pictures plus shrines, koroks, 253 quests, 135
+  outfits, Hyrule Compendium and save tracking) locally from a Zelda Dungeon zip you download yourself and your own
+  TotK Recomp folder. It ships only code and edits — never ZGW's app, Zelda Dungeon's files, or game data
+  ([what is shipped and what is not](../tools/compendium-patcher/README.md#what-this-patcher-contains-and-what-it-does-not)).
+- Which port builds it works on, and what the build-file patch changes: [supported builds](#which-builds-work).
+
+[converter-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Converter.zip
+[patcher-zip]: https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/latest/download/ZGW-Compendium-Patcher.zip
 
 ## It is one mod among several
 

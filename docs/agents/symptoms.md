@@ -6,6 +6,12 @@ already fixed here, and where: [pr-review-kit/04-knowledge.md](../pr-review-kit/
 GPU semantics behind the graphics rows: [maxwell.md](../maxwell.md). The method around this table:
 [debugging.md](debugging.md).
 
+## Input and mods
+
+| Symptom | Usual causes | First check |
+|---|---|---|
+| Link crouches when aiming Ascend, Descend unavailable | an enabled mod overrides Descend or Left stick click is remapped | Search the log for `replaces the built-in Descend` (`runtime/mods.c`, `descend_apply`). If absent, compare `LCLICK` events and [bindings](../controls.md#descend-with-remapped-controls). |
+
 ## Graphics
 
 | Symptom | Usual causes | First check |

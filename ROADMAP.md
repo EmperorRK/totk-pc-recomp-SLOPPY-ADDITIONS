@@ -1,8 +1,7 @@
 # Roadmap
 
 What the fork plans to add, grouped by area, with where each item stands. It is a plan, not a promise: an item can move,
-change shape or be dropped once the game's code has been studied. Every new feature arrives **off by default**, as
-everything in the fork does. What has already shipped is in the [changelog](CHANGELOG.md). Feature ideas and requests
+change shape or be dropped once the game's code has been studied. The [feature table](README.md#features-at-a-glance) lists defaults. What has already shipped is in the [changelog](CHANGELOG.md). Feature ideas and requests
 are welcome — [open a feature request](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/new?template=5-feature.yml)
 if something you want is not listed below.
 
@@ -11,14 +10,13 @@ if something you want is not listed below.
 
 ## Next up
 
-Shield surfing and Descend, each released once it passes its in-game checks. Infinite amiibo uses shipped in 1.3.4,
-together with a rare-drop selector.
+Shield surfing is in progress. Descend and repeat amiibo scans are available now.
 
 | Feature | What it does | Status |
 |---|---|---|
 | **Infinite amiibo uses** | Scan an amiibo again the same day: a switch that takes over the "Inf. Amiibo Usage" cheat, on the Amiibo and Cheats tabs, with a rare-drop selector beside it. | Done: shipped in 1.3.4 |
 | **Shield surfing without wear or friction** | Surf on a shield without it wearing down, and with less drag. | In progress |
-| **Descend** | The reverse of Ascend: aim down, travel down through the ground, preview the exit, and drop out or go back. Modelled on the Ultimate Ascend mod. | In progress |
+| **Descend** | The reverse of Ascend: aim down, travel down through the ground, preview the exit, and drop out or go back. [Check for conflicting mods](docs/controls.md#descend-with-remapped-controls). | Done on 1.2.1 and 1.4.3 |
 
 ## Gameplay and the world
 
@@ -34,7 +32,7 @@ The rows go on the Quality-of-life tab; a separate World tab comes once there ar
 | **Free Autobuild** | Autobuild without spending zonaite. | Later |
 | **Zonai device limit** | Raise the number of Zonai devices out at once, if the real limit can be found. | Later |
 | **Weather control** | Choose the weather. | Later: after time control |
-| **Durability numbers on 1.4.3** | The hovered weapon's, bow's or shield's remaining uses on the quick select, on game 1.4.3 too (1.2.1 has them since 1.3.3). | Planned |
+| **Durability numbers on 1.4.3** | The hovered weapon's, bow's or shield's remaining uses on the quick select, on game 1.4.3 too (1.2.1 has them since 1.3.3). | Done |
 | **Better inventory** | In the inventory screen: turn Link with the right stick, zoom to the head, torso or legs for an armour piece, preview armour on Link before equipping it, and cycle camera poses. Rotation and zoom come first; preview and poses after them. Our own code, so it works beside ZGW. | Later |
 | **Ascend upgrades** | The other half of the Ultimate Ascend mod: a larger Ascend search range and ascending through the Depths ceiling. | Later: after Descend |
 | **More rooms in a house** | Raise the dream-home room limit above 15. | Later: needs a save test |
@@ -70,10 +68,10 @@ Several of these port changes that moistman7 proposed to the upstream project (p
 
 ## Ray tracing
 
-Implementing working hardware ray tracing is in the plans. The experimental tracer is partly broken in the 1.3 line
-([Known limitations](README.md#known-limitations)), so the work restarts with a repair rather than new features:
+Version 1.4 fixed missing geometry. Hardware ray tracing remains experimental.
+[Leave it off for everyday play](README.md#known-limitations).
 
-1. **Repair:** measure the tracer again on the 0.5.2 base and fix what the merge broke.
+1. **Check shadow stability.** Retest the [flickering report](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/37) on the current renderer.
 2. **Finish the started work:** the motion vectors and the denoiser that the merge stopped half-way.
 3. **Decide what comes next** once 1 and 2 are done.
 
@@ -85,6 +83,13 @@ Implementing working hardware ray tracing is in the plans. The experimental trac
 | **Amiibo removal** | The amiibo emulation never told the game the figure was lifted off the reader. | Done: shipped in 1.3.5 |
 | **8x MSAA stipple** | 8x MSAA with supersampled shading leaves a dot pattern on hair and cut-out edges. | Planned |
 | **Picture checks** | Blocky character shadows, speckles in the global illumination, dark shapes in the daytime sky, and SSR/SSGI never checked on water and metal in daylight. | Planned |
+
+## Compatibility requests
+
+The Windows setup supports game updates 1.2.1 and 1.4.3 and accepts untested 1.1.0 dumps.
+[Game 1.5.0](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/52) and a packaged
+[Steam Deck or SteamOS build](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/17)
+are open requests without a release date. [Linux build instructions](docs/building.md#linux-in-progress) are available for source builds.
 
 ## Releases
 

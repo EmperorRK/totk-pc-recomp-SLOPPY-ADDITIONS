@@ -5,12 +5,14 @@ The fork's releases, newest first. Each is a tag on `main` with a setup on the
 [TotK Recomp 0.5.1](https://github.com/valentderah/totk-pc-recomp) (v1.0–v1.2), its 0.5.2 line (v1.3 to v1.3.6.1)
 and its 0.5.3 preview (v1.3.6.2 on).
 
-## Features in 1.3.6 and later
+## Current features
 
-Every feature the current release includes, as of 1.3.6; each release below lists only its own changes. The release
-notes of 1.3.6 and every later release repeat this section (`tools/release_notes.py`), and the README's "What's in"
-box says the same. A later release adds or changes bullets here.
+The latest setup includes the features below. Each dated entry records what changed in that release.
 
+- **Precise settings** let you type slider values and press Enter. Choose a custom window size, game resolution
+  (1280×720 to 7680×4320) or render scale (25–400%).
+- **Saved presets and camera paths** let you revisit a colour grade or replay a camera move.
+- **Faster setup and repeat starts** shorten prompt generation and reuse the merged resource table for unchanged mods.
 - **Graphics suite:** colour grading with 10-bit SDR and `.cube` LUTs, XeGTAO ambient occlusion, screen-space
   reflections and GI, SMAA / SSAA / MSAA, DLSS models M and L, a cel shading toggle, and memory-guarded resolution,
   shadow and grass options. All off by default.
@@ -20,8 +22,8 @@ box says the same. A later release adds or changes bullets here.
 - **Free camera and photo mode:** orbit, roll, live field of view, slow motion, keyframe paths and depth of field.
 - **14 native cheats, unlimited amiibo and a rare-drop selector,** all off by default.
 - **Keybinds tab:** every hotkey and the Switch button remapping in one place, a screenshot key, a colour grade
-  bypass key, the controller's Capture button, the F9 cursor key, and a frame rate limit picked from the usual rates
-  or typed in exactly (30–240 fps).
+  bypass key, the controller's Capture button and the F9 cursor key.
+- **General tab** offers common frame rate limits and exact values from 30 to 240 fps.
 - **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
 - **Update from inside the game:** *F1 › General › Updates* checks, downloads and installs a new release and starts
