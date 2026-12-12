@@ -44,6 +44,7 @@ static char *join(const char *a, const char *b) {
     char *p = malloc(n); need(p != NULL, "join"); snprintf(p, n, "%s/%s", a, b); return p;
 }
 static int plat_fs_kind(const char *path) { return find(path) ? PLAT_FS_DIR : PLAT_FS_MISSING; }
+static int plat_fs_is_dir(const char *path) { return plat_fs_kind(path) == PLAT_FS_DIR; }
 static int exists(const char *path) { return find(path) != NULL; }
 static int remove_tree(const char *path) { Node *n = find(path); if (n) memset(n, 0, sizeof *n); return 0; }
 static int copy_tree(const char *src, const char *dst, const char *base, int durable,

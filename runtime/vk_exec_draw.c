@@ -7758,7 +7758,9 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
             int locked = 0;
             VkDescriptorImageInfo o;
             memset(&o, 0, sizeof o);
-            tex_info(ex, &r[i], h, 0, r[i].separate, &o, &locked);
+            // Stage -1: the RT alpha test reads the texture outside the draw, so a fragment-read feedback snapshot
+            // (tex_info's NVN_STAGE_FS path) must not redirect or copy it.
+            tex_info(ex, &r[i], h, 0, r[i].separate, -1, &o, &locked);
             if (locked) vk_texture_unlock();
             av = o.imageView;
             break;
