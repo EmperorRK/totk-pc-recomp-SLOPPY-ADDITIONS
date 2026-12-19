@@ -87,7 +87,7 @@
         h('span', { class: 'dim' }, 'Status'), busy ? h('span', { class: 'pill warn' }, 'The game is running: changes wait until you close it')
           : h('span', { class: 'pill ok' }, 'The game is closed')),
       h('div', { class: 'row' },
-        h('button', { disabled: busy, onclick: stageFile }, 'Install from a file…'),
+        h('button', { onclick: stageFile }, 'Install from a file…'),   // unpacks into staging; Install itself waits
         h('button', { onclick: () => post('/api/mods/open-folder') }, 'Open the mods folder'),
         save),
       h('p', { class: 'dim' }, 'A mod higher in the list wins whatever two mods both change. ' +
@@ -178,6 +178,7 @@
             exists ? h('button', { disabled: m.running, onclick: go(true) }, 'Replace the installed one') : null)
           : x.verdict === 'untested' ? h('p', { class: 'dim' }, 'The companion installs only mods it recognises. If you trust this one, copy it into the mods folder yourself; F1 › Mods shows what the game makes of it.') : null);
       }),
+      m.running && cands.some(x => x.verdict === 'ok') ? h('p', { class: 'warn' }, 'Close the game to install: the game holds the mods folder while it runs.') : null,
       msg, h('div', { class: 'row' }, h('button', { onclick: close }, 'Dismiss')));
   }
 
@@ -237,7 +238,7 @@
           h('td', null, h('span', { class: 'mono' }, f.file), f.description ? h('div', { class: 'dim' }, f.description) : null),
           h('td', null, f.version || ''), h('td', null, f.size ? fmtSize(f.size) : ''),
           h('td', null, !f.clean ? h('span', { class: 'warn' }, 'not scanned clean') : !f.kind_ok ? h('span', { class: 'dim' }, 'not an archive')
-            : h('button', { disabled: m.running, onclick: async e => {
+            : h('button', { onclick: async e => {   // downloads and unpacks into staging only: allowed while the game runs
               e.target.disabled = true;
               const line = h('span', { class: 'dim' }, 'Downloading…');
               msg.replaceChildren(line);
