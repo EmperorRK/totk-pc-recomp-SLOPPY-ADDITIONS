@@ -421,6 +421,7 @@ static const char *const known[] = {
     "INV_CAM_DEMO",
     "INV_CAM_HOVER_DELAY",
     "INV_CAM_TRANSITION_MS",
+    "KEEP_PLAYER_VISIBLE",
     "KSPIN_US",
     "KWORK",
     "LANG",
@@ -776,6 +777,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FOG", "display"},
     {"FOV", "display"},
     {"VERT_PLUS", "display"},
+    {"KEEP_PLAYER_VISIBLE", "display"},
     {"ANISO", "display"},
     {"LOD_STEADY", "display"},
     {"COLOR_PRESET", "display"},
@@ -1226,6 +1228,7 @@ static const CfgMeta metas[] = {
     {"FOG", "100", "0..400", LIVE},
     {"FOV", "100", "70..140", LIVE},
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
+    {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART},   // player_fade.c: the player pack romfs.c serves at start
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
     {"COLOR_PRESET", "default", "default|neutral|punchy|filmic|vivid|clarity|custom", LIVE},

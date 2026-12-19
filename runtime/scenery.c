@@ -800,9 +800,10 @@ static int sky_biomes_apply(uint8_t **raw, size_t *rn, const Dicts *d) {
     return 1;
 }
 
-// Unpacks a pack, patches it and packs it again the way it came: with the same dictionary, or none.
-static int repack(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
-                  size_t *out_n, PackCtx *ctx) {
+// Unpacks a pack, patch(&raw, &rn, dictionaries, ctx) changes it (it may put a new buffer in raw) and packs it again
+// the way it came: with the same dictionary, or none. what starts each log line.
+static int repack_with(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
+                       size_t *out_n, int (*patch)(uint8_t **raw, size_t *rn, const Dicts *d, void *ctx), void *ctx) {
     int ok = 0, used = -1;   // the dictionary the frame decompressed with; -1 none
     uint8_t *dics = NULL, *raw = NULL;
     void *z = NULL;
@@ -811,18 +812,15 @@ static int repack(const char *what, const void *in, size_t n, const void *zsdic,
     unsigned long long dn = ZSTD_getFrameContentSize(zsdic, zsdic_n);
     if (dn == ZSTD_CONTENTSIZE_UNKNOWN || dn == ZSTD_CONTENTSIZE_ERROR || dn > MAX_RAW || !(dics = malloc((size_t)dn)) ||
         ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn || !restbl_sarc_each(dics, (size_t)dn, dict_add, &d)) {
-        rt_log("scenery: %s: cannot read Pack/ZsDic.pack.zs", what);
+        rt_log("%s: cannot read Pack/ZsDic.pack.zs", what);
         goto done;
     }
     if (!(raw = unpack(in, n, &d, &rn, &used))) {
-        rt_log("scenery: %s: cannot unpack it (a zstd frame with a size, dictionary %u)", what,
-               ZSTD_getDictID_fromFrame(in, n));
+        rt_log("%s: cannot unpack it (a zstd frame with a size, dictionary %u)", what, ZSTD_getDictID_fromFrame(in, n));
         goto done;
     }
-    rt_log("scenery: %s", what);
-    int patched = pack_patch(raw, rn, ctx);
-    if (ctx->sky && sky_biomes_apply(&raw, &rn, &d)) patched = 1;
-    if (!patched) goto done;
+    rt_log("%s", what);
+    if (!patch(&raw, &rn, &d, ctx)) goto done;
     size_t cap = ZSTD_compressBound(rn), zn = 0;
     ZSTD_CCtx *cctx = ZSTD_createCCtx();
     if (cctx && (z = malloc(cap)))
@@ -839,6 +837,40 @@ done:
     free(raw);
     free(dics);
     return ok;
+}
+
+// The scenery patch of a pack: the PackCtx edits, and sky biomes when it is Bootup.
+static int scenery_patch(uint8_t **raw, size_t *rn, const Dicts *d, void *ctx) {
+    PackCtx *c = ctx;
+    int patched = pack_patch(*raw, *rn, c);
+    if (c->sky && sky_biomes_apply(raw, rn, d)) patched = 1;
+    return patched;
+}
+
+static int repack(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
+                  size_t *out_n, PackCtx *ctx) {
+    char tag[160];
+    snprintf(tag, sizeof tag, "scenery: %s", what);
+    return repack_with(tag, in, n, zsdic, zsdic_n, out, out_n, scenery_patch, ctx);
+}
+
+// pack_zs_rewrite's patch: the caller's, on the SARC archive in place.
+typedef struct {
+    int (*patch)(uint8_t *raw, size_t size, void *ctx);
+    void *ctx;
+} Rewrite;
+
+static int rewrite_patch(uint8_t **raw, size_t *rn, const Dicts *d, void *ctx) {
+    (void)d;
+    Rewrite *r = ctx;
+    return r->patch(*raw, *rn, r->ctx);
+}
+
+int pack_zs_rewrite(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
+                    size_t *out_n, int (*patch)(uint8_t *raw, size_t size, void *ctx), void *ctx) {
+    Rewrite r = {patch, ctx};
+    *out = NULL;
+    return repack_with(what, in, n, zsdic, zsdic_n, out, out_n, rewrite_patch, &r);
 }
 
 // sky: the pack is Bootup, where sky biomes applies too.

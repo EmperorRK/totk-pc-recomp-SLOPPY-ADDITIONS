@@ -67,6 +67,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Keep your character visible near the camera (Camera & photo tab):** the game fades the character out when the
+  camera comes close, against a wall or in a tight space. With this on the character stays drawn; the Purah Pad camera,
+  the scope and first person still hide it. Takes effect after a restart and works on 1.2.1 and 1.4.3, with ZGW too.
 - **Sky biomes (Lighting tab, Clouds):** a new switch gives each sky island the climate of the land below it, with
   that land's weather and light, as the Hebra and Gerudo skies already have. Off by default; restart to apply. With it
   off, most sky islands share one sky climate.

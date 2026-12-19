@@ -49,6 +49,7 @@
 #include "restbl.h"
 #include "dialogue_hint.h"
 #include "hud_elements.h"
+#include "player_fade.h"
 #include "scenery.h"
 #include "sha256.h"
 
@@ -1865,6 +1866,10 @@ static void overlay_init(void) {
     layout_edit_overlay();
     static const char *const shop[] = {"Pack/Actor/Npc_AncientAssistant003.pack.zs"};
     packed_overlay(shop, 1, house_shop_build, "house", "Dream Home room stock", "the shop keeps its stock");
+    // After scenery_overlay (above): both change the player's pack, this one on top of the gear-light copy
+    static const char *const player[] = {"Pack/Actor/Player.pack.zs"};
+    packed_overlay(player, 1, player_fade_build, "camera", "player stays visible near the camera",
+                   "the player fades near the camera as in the game");
     draw_distance_overlay(actor_grown);
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);

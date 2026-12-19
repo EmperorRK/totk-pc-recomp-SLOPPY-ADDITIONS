@@ -1979,6 +1979,7 @@ static void tab_camera(float scale) {
     opt_group(UI_MENU_GRP_GAME_CAMERA);
     opt_slider("TOTK_FOV", UI_MENU_FOV, 70, 140, UI_MENU_FOV_DESC, 5, "%.0f %%");
     opt_toggle("TOTK_VERT_PLUS", UI_MENU_VERT_PLUS, UI_MENU_VERT_PLUS_DESC);
+    opt_toggle("TOTK_KEEP_PLAYER_VISIBLE", UI_MENU_KEEP_PLAYER_VISIBLE, UI_MENU_KEEP_PLAYER_VISIBLE_DESC);
 
     if (first_person_available()) {
         opt_group(UI_MENU_GRP_FIRST_PERSON);

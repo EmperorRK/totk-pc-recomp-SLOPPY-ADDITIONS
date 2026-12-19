@@ -373,6 +373,11 @@
 # vertical view at every shape, so a narrower shape shows less at the sides. No effect at 16:9 or wider. Multiplies
 # with fov. Changes while the game runs take effect at once.
 # vert_plus = 0
+# Keep your character visible near the camera: 0 (the game fades the character out when the camera comes close) or
+# 1 (it stays visible; the camera may show the inside of the model). The port serves the player's actor pack with the
+# fade capsule of its ActiveCameraAlphaParam set to 0 (runtime/player_fade.c), so a change applies after a restart. The
+# Purah Pad camera, the scope and first person hide the character another way and still do.
+# keep_player_visible = 0
 # Anisotropic filtering of surface textures: game (the level the game asks for, as on the Switch) or 2, 4, 8, 16. Keeps
 # ground, roads and walls seen at a shallow angle sharp into the distance. Only filtered, mipmapped textures that tile
 # are raised; shadow maps, data maps and screen-sized buffers keep the game's setting. Read at start.

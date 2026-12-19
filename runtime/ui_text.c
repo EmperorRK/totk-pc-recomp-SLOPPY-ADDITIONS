@@ -326,6 +326,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FOV_DESC] = "How much of the world the camera shows, in percent of the game's own. Game versions 1.1.0, 1.2.1 and 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Keep the 16:9 width",
     [UI_MENU_VERT_PLUS_DESC] = "On screens narrower than 16:9 (Steam Deck, 16:10, 4:3) the camera shows the same width of the world as at 16:9, and more above and below. No effect at 16:9 or wider.",
+    [UI_MENU_KEEP_PLAYER_VISIBLE] = "Keep your character visible near the camera",
+    [UI_MENU_KEEP_PLAYER_VISIBLE_DESC] = "The game fades your character out when the camera comes close, against a wall or "
+        "in a tight space. With this on the character stays visible, and the camera may show the inside of the model. "
+        "The Purah Pad camera, the scope and first person still hide the character. Applies after a restart.",
     [UI_MENU_SHADOW_RES] = "Shadow map size",
     [UI_MENU_SHADOW_RES_DESC] = "The size the game draws the sun's shadow map at. The game's own size changes with "
                                 "the view, down to about 400 near the ground, so leaf shadows look blocky and jump; a "

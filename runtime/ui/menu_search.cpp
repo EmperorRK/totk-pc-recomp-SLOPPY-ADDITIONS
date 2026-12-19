@@ -184,6 +184,7 @@ const char *search_aliases(const char *key) {
         {"TOTK_CEL_SHADING", "cel shading toon outlines"},
         {"TOTK_EYE_LIGHT", "eye highlights catchlight shine glint iris dead eyes"},
         {"TOTK_FOV", "field of view fov zoom"},
+        {"TOTK_KEEP_PLAYER_VISIBLE", "player link zelda fade transparent see-through camera close wall visible"},
         {"TOTK_FIRST_PERSON", "first person fpv pov"},
         {"FIRST_PERSON_KEY#0", "first person fpv pov key hotkey toggle"},
         {"TOTK_FREECAM_PATCH", "photo mode free camera freecam screenshot drone"},

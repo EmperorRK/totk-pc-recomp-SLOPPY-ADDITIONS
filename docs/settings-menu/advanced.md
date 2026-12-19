@@ -9,7 +9,7 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | **Problem reports** | | | | |
-| Problem recorder | [`problem_rec`](../../totk.ini.example#L1288) | on/off | 0 | Problem recorder: keeps the last 20 seconds of the picture (854x480, 15 frames a second) in memory, so a problem report (Ctrl+F8, or F1 > Advanced > Save problem report) holds a video of what went wrong. |
+| Problem recorder | [`problem_rec`](../../totk.ini.example#L1293) | on/off | 0 | Problem recorder: keeps the last 20 seconds of the picture (854x480, 15 frames a second) in memory, so a problem report (Ctrl+F8, or F1 > Advanced > Save problem report) holds a video of what went wrong. |
 | **Scheduling** | | | | |
 | Virtual core preemption | [`async_preempt`](../../totk.ini.example#L70) | choice | 1 | Scheduling. |
 | Quick core hand-over | [`host_checkpoint`](../../totk.ini.example#L75) | on/off | 1 | With async_preempt on, a thread asked to give its virtual core to a better one gives it up as soon as it returns from a port function (graphics, memory, files) to game code, instead of at its next system call or interrupt; an interrupt that lands inside a port function is refused. |
@@ -46,9 +46,9 @@ This tab sits in the **System** group of the left rail; **F1** opens the menu.
 | Dynamic alpha to coverage | [`vk_dyn_a2c`](../../totk.ini.example#L245) | choice | 1 | Dynamic alpha to coverage, 0 or 1. |
 | Pin subgroup size | [`vk_subgroup_pin`](../../totk.ini.example#L250) | on/off | 1 | Pin the shader subgroup size to 32 when the GPU allows it. |
 | **Diagnostics** | | | | |
-| Flight recorder | [`flight`](../../totk.ini.example#L1283) | on/off | 0 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
-| Freeze threshold (ms) | [`flight_spike_ms`](../../totk.ini.example#L1284) | slider | 100 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
-| GPU pass marks | [`pass_crumbs`](../../totk.ini.example#L1292) | choice | 1 | GPU pass marks: after a GPU crash (device lost) the log names the render pass or dispatch the GPU had started and the last one it finished. |
+| Flight recorder | [`flight`](../../totk.ini.example#L1288) | on/off | 0 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
+| Freeze threshold (ms) | [`flight_spike_ms`](../../totk.ini.example#L1289) | slider | 100 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
+| GPU pass marks | [`pass_crumbs`](../../totk.ini.example#L1297) | choice | 1 | GPU pass marks: after a GPU crash (device lost) the log names the render pass or dispatch the GPU had started and the last one it finished. |
 
 ---
 

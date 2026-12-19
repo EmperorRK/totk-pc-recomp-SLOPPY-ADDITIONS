@@ -56,7 +56,7 @@ speed up, `Esc` or `F1` closes.
 | Content | [Mods](settings-menu/mods.md) · [Texture packs](settings-menu/texture-packs.md) · [Cheats](settings-menu/cheats.md) · [Amiibo](settings-menu/amiibo.md) |
 | System | [Sound](settings-menu/sound.md) · [General](settings-menu/general.md) · [Advanced](settings-menu/advanced.md) |
 
-16 tabs, 321 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
+16 tabs, 322 setting rows. The Cheats tab shows the cheats of the installed cheat file and the Mods tab the installed
 mods, so both depend on what is installed rather than on the source.
 
 Each tab has a page of its own, with its rows in menu order and the first sentence of each key's comment in
