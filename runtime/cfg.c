@@ -1236,7 +1236,7 @@ static const CfgMeta metas[] = {
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"CLIMB_FIX", "1", "0|1", RESTART},
     {"AUDIO_DRAIN_FIX", "1", "0|1", RESTART},
-    {"SHUTTER_FIX", "1", "0|1", RESTART},
+    {"SHUTTER_FIX", "1", "0|1", RESTART},   // patch set shutter; romfs.c: the 1.2.1 Tenbez map mark
     {"LIGHTNING_FIX", "1", "0|1", RESTART},
     {"HORSE_SPUR_CHIME_FIX", "1", "0|1", RESTART},
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},

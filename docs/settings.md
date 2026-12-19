@@ -668,7 +668,7 @@ These names are code patch sets built into the generated game code (`recomp/patc
 | `patch_output` (default `0`) | Patch set that makes the game use the configured output size for its swapchain and display configuration. | The resolution code switches this set whenever the output differs from the base size; a manual value is replaced. | Unknown |
 | `patch_scene` (default `0`) | Patch set that makes the game use the configured scene render size. | The resolution code switches this set from the render size setting; a manual value is replaced. | Unknown |
 | `report_guard` (default `1`) | Patch set on 1.4.3 only: in the model scene's report loop (main+0xa22d8, main+0xa2310) an object whose report handle is negative or whose row index is 0x8000 or more gets coverage 0 for that frame and its handle reset, the path the game takes after every read, instead of reading past the report rows. [More](#report_guard) | `0` runs the game's code as shipped: a bad row index reads far past the rows and crashes, the class Weeping of the Empire met while using Ultrahand and aiming. | Risky |
-| `shutter_fix` (default `1`) | Patch set on 1.4.3 only (set `shutter`, main+0x25e55d0): the speed the AI node QueryBlackboardGetF32FromActorForOunce returns is scaled by 1 + 0.065 x (1 - frame ratio)^2 when the actor's shouldUseOunceSpeed flag is set, which only the two launchers of Tenbez Shrine (Dungeon034) set (#1215). [More](#shutter_fix) | `0` runs the game's code: above about 45 fps the ball leaves the launcher too slowly and stays on the rim of the other launcher or falls into the pit. | Safe |
+| `shutter_fix` (default `1`) | Patch set `shutter` on 1.2.1 and 1.4.3: the speed of the two launchers of Tenbez Shrine (Dungeon034) is scaled by 1 + 0.065 x (1 - frame ratio)^2 (#1215). On 1.4.3 they are the actors with the shouldUseOunceSpeed flag (main+0x25e55d0). On 1.2.1 the RomFS overlay marks their Speed and QueryBlackboardGetF32FromActor scales that value (main+0x1f9ad68). [More](#shutter_fix) | `0` runs the game's code: above about 45 fps the ball leaves the launcher too slowly and stays on the rim of the other launcher or falls into the pit. | Safe |
 
 #### `ability_guard`
 
@@ -702,7 +702,10 @@ Patch set on 1.4.3 only: in the model scene's report loop (main+0xa22d8, main+0x
 
 #### `shutter_fix`
 
-Patch set on 1.4.3 only (set `shutter`, main+0x25e55d0): the speed the AI node QueryBlackboardGetF32FromActorForOunce returns is scaled by 1 + 0.065 x (1 - frame ratio)^2 when the actor's shouldUseOunceSpeed flag is set, which only the two launchers of Tenbez Shrine (Dungeon034) set (#1215). Every other actor gets its value unchanged; 1.0 at 30 fps and below.
+Patch set `shutter` on 1.2.1 and 1.4.3. The speed of the two launchers of Tenbez Shrine (Dungeon034) is scaled by 1 + 0.065 x (1 - frame ratio)^2 (#1215). The factor is 1.0 at 30 fps and below. Every other actor gets its value unchanged.
+
+- 1.4.3 (main+0x25e55d0): the AI node QueryBlackboardGetF32FromActorForOunce scales its value when the actor's shouldUseOunceSpeed flag is set. Only the two launchers set it.
+- 1.2.1 (main+0x1f9ad68): the game has neither that node nor the flag. The RomFS overlay sets the two launchers' Speed to 1.0000001 (bits 0x3f800001) in Banc/SmallDungeon/Dungeon034_Static.bcett.byml.zs, without changing the file's size. QueryBlackboardGetF32FromActor scales exactly that value. `0` also leaves the overlay's map out. Needs overlays made by the current installer or `tools/make_romfs_patches.py`; with an older overlay the code is on but no actor carries the mark, so nothing changes.
 
 **Effect of changing it.** `0` runs the game's code: above about 45 fps the ball leaves the launcher too slowly and stays on the rim of the other launcher or falls into the pit. Measured: on dev at 60 fps the ball stuck from the first shots; with the set at 60 and 120 fps it went back and forth as at 30.
 

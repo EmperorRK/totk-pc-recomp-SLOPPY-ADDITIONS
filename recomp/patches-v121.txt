@@ -1625,3 +1625,24 @@ site full_set_bonus main 14ed0c8 2a1503e0 94c8fb6a   # mov w0, w21 -> bl page+0x
 # modded ones too, surfs without that friction term. Appended last so every set above keeps its number.
 set native_shield_surf TOTK_CHEAT_SHIELD_SURF 0
 site native_shield_surf main 1d81a68 bc1e83a0 b81e83bf   # stur s0, [x29, #-0x18] -> stur wzr, [x29, #-0x18]
+# Tenbez Shrine launchers (issue #1215), as the shutter set of patches-v143.txt: the two DgnObj_BoxShutter_4x4x4 that
+# throw the stone ball advance by Speed * frame ratio per frame (AI/ShutterFence.root.ainb: QueryBlackboardGetF32FromActor
+# for Speed, times QueryGenericGetTotalStepRate), so above about 45 fps the ball leaves too slowly and stays on the other
+# launcher's rim or falls into the pit. 1.2.1 has no ForOunce node or shouldUseOunceSpeed flag to tell the launchers
+# apart, so the RomFS overlay marks them (tools/make_romfs_patches.py MAP_FIXES): in Dungeon034_Static their Speed is
+# 0x3f800001, one step above the default 1.0. The site is where QueryBlackboardGetF32FromActor's evaluation
+# (main+0x1f9ad24, vtable slot 17 of the node; 1.4.3 rewrote it as main+0x25e5380) loads the value. When the value is
+# exactly that mark it is multiplied by 1 + 0.065 * (1 - ratio)^2, as on 1.4.3, ratio being time object +0x38 clamped to
+# 0..1 (loaded as the lightning set does: GOT slot main+0x462e038, then +0xc8). The choice uses no flags (a patch takes
+# one flag-using word): eor with the mark, clz and lsr #5 give 1 for the mark and 0 otherwise, neg makes that a mask,
+# and and/bic/orr keep the scaled bits or the loaded ones, so every other value comes back bit for bit (infinities and
+# NaNs too). x9-x12 and s1-s4 are free: after the site the function restores its registers and tail-calls the output
+# setter (main+0x110b6d0), which reads x0 and s0 only. Its own switch, shutter_fix (TOTK_SHUTTER_FIX), which also
+# leaves out the overlay's map; 0 runs the game's instruction.
+set shutter  TOTK_SHUTTER_FIX    1
+site shutter main 1f9ad68 bd400100 bd400100 1e26000c 5280002a 72a7f00a 4a0a0189 5ac01129 53057d29 4b0903e9 900134aa f9401d4a f940014a f940654a bd403941 1e2e1002 1e213841 2f00e404 1e246821 1e227821 1e210821 5283d70b 72a7b0ab 1e270164 1e240821 1f010001 1e26002b 0a09016b 0a29018c 2a0c016b 1e270160
+#   ldr s0, [x8]; fmov w12, s0; mov w10, #0x3f800001; eor w9, w12, w10; clz w9, w9; lsr w9, w9, #5; neg w9, w9;
+#   adrp x10, main+0x462e000; ldr x10, [x10, #0x38]; ldr x10, [x10]; ldr x10, [x10, #0xc8]; ldr s1, [x10, #0x38] (ratio);
+#   fmov s2, #1.0; fsub s1, s2, s1; movi d4, #0; fmaxnm s1, s1, s4; fminnm s1, s1, s2; fmul s1, s1, s1;
+#   mov w11, #0x3d851eb8 (0.065); fmov s4, w11; fmul s1, s1, s4; fmadd s1, s0, s1, s0;
+#   fmov w11, s1; and w11, w11, w9; bic w12, w12, w9; orr w11, w11, w12; fmov s0, w11
