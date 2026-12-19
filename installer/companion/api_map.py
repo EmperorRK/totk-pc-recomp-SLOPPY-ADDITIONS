@@ -249,6 +249,112 @@ PLACES_FORMAT = 10  # 3: every place of map_places.scan with its save track; 4: 
 OVERLAY = ('Mals/', 'Banc/')
 
 
+def overlay_dirs(folder):
+    """The Mals and Banc folders directly in folder, by their RomFS names. Linux file systems tell case apart, and
+    unpacked or hand-copied mods there can carry mals/ or BANC/; the game's RomFS names are Mals/ and Banc/."""
+    found = {}
+    try:
+        children = list(Path(folder).iterdir())
+    except OSError:
+        return found
+    for child in children:
+        for top in OVERLAY:
+            if child.name.lower() == top[:-1].lower() and child.is_dir() and top not in found:
+                found[top] = child
+    return found
+
+
+def player_path(text):
+    """A path as the player typed, pasted or picked it: quotes and a file:// prefix dropped, ~ expanded, and off
+    Windows a Wine or Proton drive path (Z:\\home\\me\\mods, C:\\users\\...) turned into the Linux path it
+    names: Z: is the root, other drives the Wine prefix's drive_<letter> folder ($WINEPREFIX, else ~/.wine)."""
+    text = str(text).strip().strip('"\'')
+    if text.startswith('file://'):
+        from urllib.parse import unquote
+        text = unquote(text[len('file://'):])
+        if os.name == 'nt' and re.match(r'^/[A-Za-z]:', text):
+            text = text[1:]
+    m = re.match(r'^([A-Za-z]):[\\/](.*)$', text)
+    if m and os.name != 'nt':
+        rest = m.group(2).replace('\\', '/')
+        drive = m.group(1).lower()
+        if drive == 'z':
+            text = '/' + rest
+        else:
+            prefix = Path(os.environ.get('WINEPREFIX') or Path.home() / '.wine')
+            text = str(prefix / f'drive_{drive}' / rest)
+    return Path(os.path.expanduser(text))
+
+
+# ZGW as TKMM packs it: one .tkcl file, with no loose romfs folder anywhere. The setup merges each .tkcl alone onto
+# the game into build-cache/mods-prepared/<id>/romfs (installer/merge.py, installer/steps.py MergeMods), which holds
+# ZGW's Banc map units and its messages merged onto the game's: the same overlay a loose ZGW romfs folder gives.
+ZGW_NAMES = ('zgw', 'zelda gone wild', 'zelda-gone-wild', 'zelda_gone_wild')
+
+
+def prepared_romfs(tkcl, install=None):
+    """The prepared merge of a .tkcl archive: the newest build-cache/mods-prepared/<id> whose prepare.stamp names this
+    archive at its current size, in the given install or the one whose mods folder holds the archive."""
+    tkcl = Path(tkcl)
+    roots = []
+    if tkcl.parent.name.lower() == 'mods':
+        roots.append(tkcl.parent.parent)
+    if install:
+        roots.append(Path(install))
+    size = str(tkcl.stat().st_size)
+    best = None
+    for root in roots:
+        for stamp in (root / 'build-cache' / 'mods-prepared').glob('*/prepare.stamp'):
+            try:
+                fields = dict(line.split('=', 1) for line in stamp.read_text(encoding='utf-8').splitlines() if '=' in line)
+            except (OSError, ValueError):
+                continue
+            if fields.get('archive') != tkcl.name or fields.get('size') != size:
+                continue
+            when = stamp.stat().st_mtime_ns
+            if best is None or when > best[0]:
+                best = (when, stamp.parent / 'romfs', fields.get('locale', 'USen'))
+    if best is None:
+        raise ValueError(f'TotK Recomp has not merged {tkcl.name} yet. Put it in the mods folder of your TotK Recomp '
+                         'install, run TotK Recomp Setup once so it merges the mod, then choose it again.')
+    romfs, locale = best[1], best[2]
+    mals = overlay_dirs(romfs).get('Mals/')
+    if not mals or not any(f.name.startswith('USen.Product.') for f in mals.iterdir()):
+        raise ValueError(f'The merged {tkcl.name} has no English messages (it was merged for {locale}). The map reads '
+                         'ZGW in English: set the game language to English, run TotK Recomp Setup once, then choose '
+                         'it again.')
+    return romfs
+
+
+def zgw_overlay(choice, install=None):
+    """The folder whose Mals/ and Banc/ hold ZGW's files, from what the player chose: the ZGW romfs folder itself,
+    the mod folder around it (romfs, RomFS or romfslite, as the game finds a folder mod), a ZGW .tkcl, or a folder
+    holding one (the install's mods folder). Raises ValueError with what to choose instead."""
+    from .. import merge
+    path = player_path(choice)
+    if path.is_file():
+        if path.suffix.lower() == '.tkcl':
+            return prepared_romfs(path, install)
+        raise ValueError('Choose the ZGW mod\'s romfs folder or its .tkcl file.')
+    if not path.is_dir():
+        raise ValueError(f'{path} does not exist.')
+    if overlay_dirs(path):
+        return path
+    inner = merge.resolve_folder_romfs(path)
+    if inner is None:
+        inner = next((c for c in sorted(path.iterdir()) if c.is_dir() and c.name.lower() in ('romfs', 'romfslite')), None)
+    if inner is not None and overlay_dirs(inner):
+        return inner
+    archives = sorted(c for c in path.iterdir() if c.is_file() and c.suffix.lower() == '.tkcl'
+                      and any(n in c.stem.lower() for n in ZGW_NAMES))
+    if len(archives) == 1:
+        return prepared_romfs(archives[0], install)
+    if len(archives) > 1:
+        raise ValueError('This folder has several ZGW .tkcl files. Choose the one you play with.')
+    raise ValueError('This folder has no ZGW map files (Mals/ and Banc/). Choose the romfs folder inside the ZGW '
+                     'mod, or its .tkcl file if TKMM packed it.')
+
+
 class Layered(formats.Romfs):
     """The vanilla RomFS with a mod's loose Mals and Banc files over it; only these two folders are looked at."""
 
@@ -257,15 +363,13 @@ class Layered(formats.Romfs):
         self.mod = Path(mod)
         self.base = dict(self.files)
         self.modded = {}
-        for top in OVERLAY:
-            base = self.mod / top
-            if base.is_dir():
-                for path in sorted(base.rglob('*')):
-                    if path.is_file():
-                        rel = path.relative_to(self.mod).as_posix()
-                        st = path.stat()
-                        self.modded[rel] = path
-                        self.files[rel] = ('mod', st.st_size, st.st_mtime_ns)
+        for top, base in overlay_dirs(self.mod).items():
+            for path in sorted(base.rglob('*')):
+                if path.is_file():
+                    rel = top + path.relative_to(base).as_posix()
+                    st = path.stat()
+                    self.modded[rel] = path
+                    self.files[rel] = ('mod', st.st_size, st.st_mtime_ns)
         if not any(p.startswith('Mals/USen.Product.') for p in self.modded):
             raise ValueError('This folder has no English ZGW messages (Mals/USen.Product.*.sarc.zs). '
                              'Choose the romfs folder inside the ZGW mod.')
@@ -575,7 +679,7 @@ def open_map(app, query, body):
         request = app.data['map_request'] = object()
     config = app.state / 'map-source.json'
     stored = paths.read_json(config) or {}
-    chosen = body.get('folder')
+    chosen = str(player_path(body['folder'])) if body.get('folder') else None
     folder = chosen or stored.get('folder')
     if not folder and app.install:
         folder = app.install / 'romfs'
@@ -586,10 +690,15 @@ def open_map(app, query, body):
         return 422, {'error': 'Choose the ZGW romfs folder first.'}
     if not folder or not (Path(folder) / 'index.json').is_file() or not (Path(folder) / 'romfs.bin').is_file():
         return 422, {'error': 'Choose the vanilla romfs folder containing index.json and romfs.bin.'}
-    if zgw and not Path(zgw).is_dir():
-        return 422, {'error': 'The ZGW folder is missing. Choose it again or open the vanilla map.', 'vanilla': True}
+    overlay = None
+    if zgw:
+        # The stored choice is what the player picked (a folder or a .tkcl), so a re-merged .tkcl is found again.
+        try:
+            overlay = zgw_overlay(zgw, app.install)
+        except (OSError, ValueError) as e:
+            return 422, {'error': f'Cannot load ZGW from {zgw}. {e}', 'vanilla': True}
     try:
-        candidate = Atlas(Path(folder), Path(zgw) if zgw else None)
+        candidate = Atlas(Path(folder), overlay)
     except Mismatch as e:
         return 422, {'error': str(e), 'vanilla': True}
     except (OSError, ValueError, KeyError, IndexError, TypeError, RuntimeError, struct.error, OverflowError, AttributeError) as e:
@@ -600,7 +709,7 @@ def open_map(app, query, body):
         if request is not app.data['map_request']:
             return 409, {'error': 'A newer map was requested.'}
         if chosen or body.get('zgw') or (source in ('vanilla', 'zgw') and body.get('remember', True)):
-            used = str(Path(zgw).resolve()) if zgw else None
+            used = str(player_path(zgw).resolve()) if zgw else None
             stored = {'folder': str(candidate.folder.resolve()), 'zgw': used,
                       'zgw_folder': used or stored.get('zgw_folder')}
             paths.write_json(config, stored)

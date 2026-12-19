@@ -600,7 +600,7 @@ class MapTest(unittest.TestCase):
     def test_source_choice_is_explicit_and_failures_keep_the_map(self):
         app = self.isolated()
         zgw = self.root / 'chosen-mod'
-        zgw.mkdir()
+        (zgw / 'Mals').mkdir(parents=True)   # a folder with ZGW map files
         built = []
 
         class Fake:
@@ -621,7 +621,7 @@ class MapTest(unittest.TestCase):
             self.assertEqual(api_map.open_map(app, {}, {})[1]['source'], 'ZGW')     # the stored choice is honoured
             working = app.data['atlas']
             bad = self.root / 'bad-mod'
-            bad.mkdir()
+            (bad / 'Mals').mkdir(parents=True)
             status, reply = api_map.open_map(app, {}, {'zgw': str(bad)})
             self.assertEqual((status, reply['vanilla']), (422, True))
             self.assertIs(app.data['atlas'], working)                                # the working map stays
@@ -633,7 +633,7 @@ class MapTest(unittest.TestCase):
             self.assertIsNone(paths.read_json(config)['zgw'])
             self.assertEqual(api_map.open_map(app, {}, {})[1]['source'], 'vanilla')
             self.assertEqual(api_map.open_map(app, {}, {'source': 'zgw'})[1]['source'], 'ZGW')
-            zgw.rmdir()
+            __import__('shutil').rmtree(zgw)
             self.assertEqual(api_map.open_map(app, {}, {})[1]['vanilla'], True)     # a vanished folder: no search
 
     @unittest.skipUnless(os.environ.get('COMPANION_TEST_ROMFS') and os.environ.get('COMPANION_TEST_ZGW'),
@@ -666,7 +666,7 @@ class MapTest(unittest.TestCase):
     def test_rapid_switches_keep_the_newest_or_the_working_map(self):
         app = self.isolated()
         zgw = self.root / 'chosen-mod'
-        zgw.mkdir()
+        (zgw / 'Mals').mkdir(parents=True)
         gate, entered = threading.Event(), threading.Event()
 
         class Fake:
@@ -687,7 +687,7 @@ class MapTest(unittest.TestCase):
             return thread, replies
 
         slow = self.root / 'slow-mod'
-        slow.mkdir()
+        (slow / 'Mals').mkdir(parents=True)
         with patch.object(api_map, 'Atlas', Fake):
             api_map.open_map(app, {}, {'folder': str(self.folder)})
             # A slow ZGW load answered after a newer vanilla choice is dropped; vanilla stays shown and stored.
@@ -702,7 +702,7 @@ class MapTest(unittest.TestCase):
             working = app.data['atlas']
             gate.clear(), entered.clear()
             bad = self.root / 'bad-mod'
-            bad.mkdir()
+            (bad / 'Mals').mkdir(parents=True)
             thread, replies = late(slow)
             self.assertEqual(api_map.open_map(app, {}, {'zgw': str(bad)})[0], 422)
             gate.set()
@@ -945,6 +945,149 @@ print(json.dumps({'replies': replies, 'seen': seen}))
         offsets = api_map.map_tiles.offsets(10, 1)
         self.assertEqual(offsets[9 * 10 + 5], 4 * 512 + 0 * 256 + 0 * 64 + 1 * 32 + 1 * 16)
         self.assertEqual(len(set(api_map.map_tiles.offsets(250, 16))), 250 * 250)
+
+
+class ZgwSourceTest(unittest.TestCase):
+    """What a player can choose for "Add ZGW": the romfs folder, the mod folder around it, a TKMM .tkcl (read from
+    the setup's prepared merge) or the mods folder holding one, with Linux spellings of folders and paths."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def write(self, path, data=b'x'):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def prepared(self, install, archive, locale='USen', name='a1b2'):
+        """A prepared merge as installer/steps.py MergeMods leaves it."""
+        folder = install / 'build-cache' / 'mods-prepared' / name
+        self.write(folder / 'romfs' / 'Mals' / f'{locale}.Product.121.sarc.zs')
+        self.write(folder / 'romfs' / 'Banc' / 'MainField' / 'x.bcett.byml.zs')
+        (folder / 'prepare.stamp').write_text(f'archive={archive.name}\nsize={archive.stat().st_size}\n'
+                                             f'tkmerge_id=1\ngame=1\nlocale={locale}\n', encoding='utf-8')
+        return folder / 'romfs'
+
+    def test_romfs_folder_and_the_mod_folder_around_it(self):
+        romfs = self.write(self.root / 'ZGW' / 'romfs' / 'Mals' / 'USen.Product.121.sarc.zs').parents[1]
+        self.assertEqual(api_map.zgw_overlay(romfs), romfs)
+        self.assertEqual(api_map.zgw_overlay(self.root / 'ZGW'), romfs)
+
+    def test_case_of_folder_names(self):
+        # Linux tells case apart: a hand-copied mod can have ROMFS/, mals/ or BANC/.
+        romfs = self.write(self.root / 'ZGW' / 'ROMFS' / 'mals' / 'USen.Product.121.sarc').parents[1]
+        self.write(romfs / 'BANC' / 'b.byml', b'm-b')
+        self.write(romfs / 'mals' / 'USen.Product.121.sarc', b'm-mals')
+        self.assertEqual(api_map.zgw_overlay(self.root / 'ZGW'), romfs)
+        self.assertEqual(set(api_map.overlay_dirs(romfs)), {'Mals/', 'Banc/'})
+        base = MapTest.tiny_romfs(SimpleNamespace(root=self.root), {'Mals/USen.Product.121.sarc': b'v', 'Banc/a.byml': b'v-a'})
+        with api_map.Layered(base, romfs) as rf:
+            self.assertEqual(rf.read('Mals/USen.Product.121.sarc'), b'm-mals')
+            self.assertEqual(rf.read('Banc/b.byml'), b'm-b')
+            self.assertEqual(rf.read('Banc/a.byml'), b'v-a')
+
+    def test_player_paths(self):
+        home = Path.home()
+        self.assertEqual(api_map.player_path('~/mods/ZGW'), home / 'mods' / 'ZGW')
+        self.assertEqual(api_map.player_path('  "~/mods/ZGW"  '), home / 'mods' / 'ZGW')
+        if os.name != 'nt':
+            self.assertEqual(api_map.player_path(r'Z:\home\me\mods\ZGW'), Path('/home/me/mods/ZGW'))
+            self.assertEqual(api_map.player_path('file:///home/me/My%20Mods'), Path('/home/me/My Mods'))
+            with patch.dict(os.environ, {'WINEPREFIX': '/p'}):
+                self.assertEqual(api_map.player_path(r'C:\users\me\ZGW'), Path('/p/drive_c/users/me/ZGW'))
+        else:
+            self.assertEqual(api_map.player_path(r'Z:\mods\ZGW'), Path(r'Z:\mods\ZGW'))   # a real drive here
+            self.assertEqual(api_map.player_path('file:///C:/My%20Mods'), Path('C:/My Mods'))
+
+    @unittest.skipIf(os.name == 'nt', 'Wine drive paths are only translated off Windows')
+    def test_wine_path_reaches_the_folder(self):
+        romfs = self.write(self.root / 'ZGW' / 'romfs' / 'Mals' / 'USen.Product.121.sarc.zs').parents[1]
+        wine = 'Z:' + str(self.root / 'ZGW').replace('/', '\\')
+        self.assertEqual(api_map.zgw_overlay(wine), romfs)
+
+    def test_tkcl_reads_the_prepared_merge(self):
+        install = self.root / 'TotK Recomp'
+        tkcl = self.write(install / 'mods' / 'ZGW-1.0.8.tkcl', b'tkcl')
+        romfs = self.prepared(install, tkcl)
+        self.assertEqual(api_map.zgw_overlay(tkcl), romfs)               # found by the mods folder it sits in
+        self.assertEqual(api_map.zgw_overlay(install / 'mods'), romfs)   # the mods folder holding it
+        elsewhere = self.write(self.root / 'Downloads' / tkcl.name, b'tkcl')
+        self.assertEqual(api_map.zgw_overlay(elsewhere, install), romfs)  # a copy elsewhere: the companion's install
+        with self.assertRaisesRegex(ValueError, 'has not merged'):
+            api_map.zgw_overlay(elsewhere)
+        newer = self.write(install / 'mods' / 'ZGW-1.0.8.tkcl', b'tkcl, updated')   # a new size: merged again first
+        with self.assertRaisesRegex(ValueError, 'run TotK Recomp Setup once'):
+            api_map.zgw_overlay(newer)
+        fresh = self.prepared(install, newer, name='c3d4')
+        self.assertEqual(api_map.zgw_overlay(newer), fresh)
+
+    def test_tkcl_merged_for_another_language(self):
+        install = self.root / 'game'
+        tkcl = self.write(install / 'mods' / 'ZGW.tkcl')
+        self.prepared(install, tkcl, locale='EUde')
+        with self.assertRaisesRegex(ValueError, 'merged for EUde'):
+            api_map.zgw_overlay(tkcl)
+
+    def test_choices_that_hold_no_zgw(self):
+        empty = self.root / 'empty'
+        empty.mkdir()
+        with self.assertRaisesRegex(ValueError, 'no ZGW map files'):
+            api_map.zgw_overlay(empty)
+        with self.assertRaisesRegex(ValueError, 'does not exist'):
+            api_map.zgw_overlay(self.root / 'missing')
+        with self.assertRaisesRegex(ValueError, 'romfs folder or its .tkcl'):
+            api_map.zgw_overlay(self.write(self.root / 'notes.txt'))
+        self.write(self.root / 'two' / 'ZGW-a.tkcl')
+        self.write(self.root / 'two' / 'zgw-b.TKCL')
+        with self.assertRaisesRegex(ValueError, 'several ZGW'):
+            api_map.zgw_overlay(self.root / 'two')
+
+    def test_open_map_keeps_the_tkcl_as_the_choice(self):
+        install = self.root / 'game'
+        for name in ('index.json', 'romfs.bin'):
+            self.write(install / 'romfs' / name, b'')
+        tkcl = self.write(install / 'mods' / 'ZGW.tkcl', b'one')
+        romfs = self.prepared(install, tkcl)
+        app = server.App(self.root / 'state', install=install)
+        seen = []
+
+        class Fake:
+            def __init__(self, folder, mod=None):
+                seen.append(mod)
+                self.folder = folder
+                self.view = {'source': 'ZGW' if mod else 'vanilla'}
+
+        with patch.object(api_map, 'Atlas', Fake):
+            self.assertEqual(api_map.open_map(app, {}, {'zgw': str(tkcl)})[0], 200)
+            self.assertEqual(seen, [romfs])
+            stored = paths.read_json(self.root / 'state' / 'map-source.json')
+            self.assertEqual(stored['zgw'], str(tkcl.resolve()))       # the archive, so a new merge is found again
+            tkcl.write_bytes(b'updated')
+            status, reply = api_map.open_map(app, {}, {})
+            self.assertEqual((status, reply['vanilla']), (422, True))
+            self.assertIn('run TotK Recomp Setup once', reply['error'])
+
+
+class PickTest(unittest.TestCase):
+    def test_a_picker_that_cannot_open_says_why(self):
+        from installer.companion import api_manager
+        failed = SimpleNamespace(returncode=1, stdout='', stderr='Traceback ...\n_tkinter.TclError: no display name '
+                                 'and no $DISPLAY environment variable\n')
+        with patch.object(api_manager.subprocess, 'run', return_value=failed):
+            status, reply = api_manager._pick(None, {}, {'kind': 'zgwtkcl'})
+        self.assertEqual((status, reply['path']), (200, None))
+        self.assertIn('no $DISPLAY', reply['error'])
+        with patch.object(api_manager.subprocess, 'run', side_effect=FileNotFoundError('python3')):
+            self.assertIn('could not open', api_manager._pick(None, {}, {'kind': 'zgw'})[1]['error'])
+        cancelled = SimpleNamespace(returncode=0, stdout='', stderr='')
+        with patch.object(api_manager.subprocess, 'run', return_value=cancelled):
+            self.assertEqual(api_manager._pick(None, {}, {'kind': 'zgw'})[1], {'path': None})
+        chose = SimpleNamespace(returncode=0, stdout='/home/me/mods/ZGW.tkcl\n', stderr='')
+        with patch.object(api_manager.subprocess, 'run', return_value=chose) as run:
+            self.assertEqual(api_manager._pick(None, {}, {'kind': 'zgwtkcl'})[1]['path'], '/home/me/mods/ZGW.tkcl')
+            self.assertEqual(run.call_args[0][0][-1], 'zgwtkcl')
 
 
 if __name__ == '__main__':

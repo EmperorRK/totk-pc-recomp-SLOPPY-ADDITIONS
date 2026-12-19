@@ -141,11 +141,19 @@ Companion.page('map', {
       return el;
     };
     const status = h('span', { role: 'status' });
+    // The picker's window, or the path typed in when no window can open (the companion says why: a Linux desktop
+    // without Tk or a display). Null when cancelled.
+    const pickPath = async (kind, what) => {
+      const r = await post('/api/pick', { kind });
+      if (!r.error) return r.path;
+      const typed = window.prompt(r.error + ' Type or paste the path of ' + what + ' instead:');
+      return typed && typed.trim() ? typed.trim() : null;
+    };
     const curtainText = h('div', null, 'Reading the map…');
     const curtain = h('div', { class: 'cm-loading' }, h('div', { class: 'cm-loading-box' }, h('img', { src: 'icon.svg', alt: '' }), curtainText));
     const choose = h('button', { onclick: async () => {
       try {
-        const { path } = await post('/api/pick', { kind: 'romfs' });
+        const path = await pickPath('romfs', 'the romfs folder of your TotK Recomp install');
         if (path && !stale()) open({ folder: path });
       } catch (e) { status.textContent = e.message; }
     } }, 'Choose RomFS…');
@@ -201,15 +209,17 @@ Companion.page('map', {
         source.value = data.source === 'ZGW' ? 'zgw' : 'vanilla';   // the shown map stays until the new one loads
         keepId = st.selected ? st.selected.id : null;
         keepTab = st.tab;
-        if (value === 'pick') {
+        if (value === 'pick' || value === 'picktkcl') {
           try {
-            const { path } = await post('/api/pick', { kind: 'zgw' });
+            const path = value === 'pick' ? await pickPath('zgw', 'the romfs folder inside the ZGW mod')
+              : await pickPath('zgwtkcl', 'the ZGW .tkcl file');
             if (path && !stale()) open({ zgw: path });
           } catch (e) { status.textContent = e.message; }
         } else open({ source: value });
       } }, h('option', { value: 'vanilla' }, 'Vanilla map data'),
         data.zgw_folder ? h('option', { value: 'zgw' }, 'Vanilla + ZGW') : null,
-        h('option', { value: 'pick' }, 'Add ZGW from its romfs folder…'));
+        h('option', { value: 'pick' }, 'Add ZGW from its romfs folder…'),
+        h('option', { value: 'picktkcl' }, 'Add ZGW from its .tkcl file (TKMM)…'));
       source.value = data.source === 'ZGW' ? 'zgw' : 'vanilla';
       // Regions whose map art changes with a regional quest. The game picks per save from the save's flags
       // (data.story_flags, read with the chosen save); the player can also show the whole map before or after.
@@ -233,7 +243,7 @@ Companion.page('map', {
       // The old ZGW-based map's progress and preferences come in only from a file the player picks.
       const importButton = h('button', { onclick: async () => {
         try {
-          const { path } = await post('/api/pick', { kind: 'mapstate' });
+          const path = await pickPath('mapstate', "the old map's map-progress.json");
           if (!path || stale()) return;
           const r = await post('/api/map/legacy', { path });
           if (stale()) return;
@@ -1121,10 +1131,11 @@ Companion.page('map', {
       function syncTab() {
         return [h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Save'), progress, slot, saveNote,
             st.position ? h('button', { class: 'small', onclick: jumpToSave }, 'Show where this slot was saved') : ''),
-          h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Map'), source, story, h('small', { class: 'dim' }, status.textContent),
+          h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Map'), source, story, h('small', { class: 'dim' }, status),
             // Where each choice points, so ZGW markers are not looked for under the old map's import below.
             data.source === 'ZGW' ? null : h('p', { class: 'dim' }, 'For ZGW markers, choose Add ZGW from its romfs folder… above and pick ' +
-              'the romfs folder inside the ZGW mod, usually mods/ZGW/romfs in your TotK Recomp folder.'),
+              'the romfs folder inside the ZGW mod, usually mods/ZGW/romfs in your TotK Recomp folder. If TKMM packed ZGW as a ' +
+              '.tkcl file, choose Add ZGW from its .tkcl file (TKMM)… and pick that file in your mods folder.'),
             h('div', { class: 'row' }, choose, vanillaButton),
             h('small', { class: 'dim' }, 'Choose RomFS… is only for the vanilla game data: the romfs folder of a TotK Recomp install, ' +
               'which holds index.json and romfs.bin.')),

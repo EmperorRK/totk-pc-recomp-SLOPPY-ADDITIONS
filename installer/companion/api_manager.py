@@ -21,6 +21,9 @@ elif kind == 'romfs':
     p = filedialog.askdirectory(title='Choose the vanilla romfs folder with index.json and romfs.bin')
 elif kind == 'zgw':
     p = filedialog.askdirectory(title='Choose the romfs folder inside the ZGW mod')
+elif kind == 'zgwtkcl':
+    p = filedialog.askopenfilename(title='Choose the ZGW .tkcl file (as TKMM packs it)',
+                                   filetypes=[('TKMM mod', '*.tkcl *.TKCL'), ('All files', '*')])
 elif kind == 'mapstate':
     p = filedialog.askopenfilename(title="Choose the old map's map-progress.json",
                                    filetypes=[('Old map state', '*.json'), ('All files', '*.*')])
@@ -61,13 +64,29 @@ def _guard(fn):
 
 @route('POST', '/api/pick')
 def _pick(app, query, body):
-    kind = (body or {}).get('kind') if (body or {}).get('kind') in ('folder', 'mod', 'romfs', 'zgw', 'mapstate', 'zgwapp') else 'zip'
+    kind = (body or {}).get('kind') if (body or {}).get('kind') in PICK_KINDS else 'zip'
     py = Path(sys.executable)
     if py.name.lower() == 'pythonw.exe':
         py = py.with_name('python.exe') if py.with_name('python.exe').is_file() else py
-    r = subprocess.run([str(py), '-c', PICK, kind], capture_output=True, text=True, timeout=600,
-                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    try:
+        r = subprocess.run([str(py), '-c', PICK, kind], capture_output=True, text=True, timeout=600,
+                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 200, {'path': None, 'error': picker_error(str(e))}
+    if r.returncode != 0:
+        # No window could open (no Tk, no display: a Linux desktop without X11 or XWayland). Saying so lets the page
+        # ask for the path as text instead of doing nothing.
+        return 200, {'path': None, 'error': picker_error(r.stderr)}
     return 200, {'path': r.stdout.strip() or None}
+
+
+PICK_KINDS = ('folder', 'mod', 'romfs', 'zgw', 'zgwtkcl', 'mapstate', 'zgwapp')
+
+
+def picker_error(stderr):
+    """The picker's failure in one line: the last line of its error output, which names the cause."""
+    lines = [line.strip() for line in (stderr or '').splitlines() if line.strip()]
+    return 'The file picker could not open' + (f' ({lines[-1][:200]})' if lines else '') + '.'
 
 
 @route('POST', '/api/saves/snapshot')

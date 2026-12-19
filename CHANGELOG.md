@@ -67,6 +67,11 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Compendium map reads ZGW from TKMM and on Linux:** **Add ZGW from its .tkcl file (TKMM)…** takes a ZGW packed
+  by TKMM, read from the copy TotK Recomp Setup merges, so players without a loose ZGW romfs folder get ZGW's chests
+  and names. Picking the mod folder instead of the romfs folder inside it works too, folder names match in any case,
+  and a failed choice now shows why next to the map data list instead of doing nothing. When no file window can open,
+  the page asks for the path as text, with `~` and Wine paths understood.
 - **Sky biomes (Lighting tab, Clouds):** a new switch gives each sky island the climate of the land below it, with
   that land's weather and light, as the Hebra and Gerudo skies already have. Off by default; restart to apply. With it
   off, most sky islands share one sky climate.
