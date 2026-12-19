@@ -160,7 +160,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   vectors against the picture, `TOTK_DLAA_TIMES` times the passes on the GPU. `fxaa` switches the game's own FXAA pass.
 - AMD FSR (`scene_upscaler = fsr3` or `fsr4`). The same frame, jitter and motion vectors (with the per-object pass)
   go to AMD's FSR instead of DLSS: `vk_dlaa.c` `evaluate` calls `fsr_evaluate` where it would call NGX, and everything
-  around it is shared, including the texture bias (AMD's log2(scene / output) - 1), `fsr_sharpness` (FSR's own RCAS in
+  around it is shared, including the texture bias (log2(scene / output) - 1, which AMD's and NVIDIA's guides both ask for, on the repeating linear-mipmapped material samplers), `fsr_sharpness` (FSR's own RCAS in
   place of the FXAA's sharpening), the skip of the game's FXAA and of its copy of the scene onto itself, and the dynamic
   resolution held at 100 %. The camera's planes and field of view come from the scene camera block (`vk_fg.cpp`
   `vk_fg_camera`). FSR 3.1 (`vk_fsr3.cpp`) is compiled from the FidelityFX SDK 1.1.4 sources and runs on any GPU. FSR 4

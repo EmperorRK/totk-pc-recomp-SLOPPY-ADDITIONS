@@ -3205,14 +3205,18 @@ void vk_sampler_register(int id, const samp_par *s) {
     unlock();
 }
 
-// DLSS or FSR 3.1 upscaling (vk_sampler_dlss_bias): the scene's material textures, the filtered mipmapped ones that repeat, are
-// sampled for the output's resolution; clamped ones (post effects, LUTs, the UI) keep the game's bias.
+// DLSS or FSR upscaling (vk_sampler_dlss_bias): the scene's material textures, the filtered mipmapped ones that repeat, are
+// sampled for the output's resolution; clamped ones (post effects, LUTs, the UI), nearest ones (data maps) and depth-compare
+// ones keep the game's bias. Both linear mipmapped filters count, as for TOTK_ANISO (sampler_for): the game's terrain and
+// cliffs sample with LINEAR_MIPMAP_NEAREST, and with trilinear alone 6 of the 62 samplers of the Hateno hill view took
+// the bias, the terrain none of them (issue 264: a bias of +3.4 left the cliffs unchanged; with both filters 23 take it).
 static float dlss_bias;
 
 static int dlss_biased(const samp_par *k) {
     int rep_s = k->ws == NVN_WRAP_MODE_REPEAT || k->ws == NVN_WRAP_MODE_MIRRORED_REPEAT;
     int rep_t = k->wt == NVN_WRAP_MODE_REPEAT || k->wt == NVN_WRAP_MODE_MIRRORED_REPEAT;
-    return !k->cmp_mode && k->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR && (rep_s || rep_t);
+    int mip = k->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR || k->minf == NVN_MIN_FILTER_LINEAR_MIPMAP_NEAREST;
+    return !k->cmp_mode && mip && (rep_s || rep_t);
 }
 
 void vk_sampler_dlss_bias(float b) {

@@ -2074,9 +2074,12 @@ void vk_dlaa_pass_prep(VkExec *ex) {
 }
 
 // TOTK_DLSS, read at each present (the menu switches it live): the scene size of the mode (resolution.c) and the
-// texture bias that goes with it while the upscaler runs. DLSS takes NVIDIA's log2(scene / output); FSR 3.1 and FSR 4
-// take AMD's log2(scene / output) - 1 (FidelityFX FSR 3 upscaler docs, "Mipmap biasing"), so -1 also in place. The
-// bias follows the mode and the upscaler going on or off; the engine is fixed for the run.
+// texture bias that goes with it while the upscaler runs: log2(scene / output) - 1 for every engine, as NVIDIA's DLSS
+// guide (section 3.5, "Mip-Map Bias") and AMD's FidelityFX FSR 3 upscaler docs ("Mipmap biasing") both ask, so -1 also
+// in place. DLSS took log2(scene / output) alone until issue 264: Quality at 2560x1440 came out visibly softer than
+// DLAA on the cliffs and mountains of the Hateno hill save, and with the -1 it is as sharp. The bias reaches the material
+// samplers only (vk_texture.c dlss_biased), not the global texture_lod_bias. It follows the mode and the upscaler going
+// on or off; the engine is fixed for the run.
 static void dlss_mode(void) {
     static char mode[32];
     static unsigned seen;   // the cfg_version read, + 1 (0: never); the present thread alone
@@ -2091,8 +2094,7 @@ static void dlss_mode(void) {
         }
     }
     float b = 0.0f;
-    int e = vk_upscaler_engine();
-    if (dl_active()) b = res_dlss_lod_bias() - (e == UPSCALER_FSR3 || e == UPSCALER_FSR4 ? 1.0f : 0.0f);
+    if (dl_active()) b = res_dlss_lod_bias() - 1.0f;
     if (b != bias) bias = b, vk_sampler_dlss_bias(b);
 }
 

@@ -931,8 +931,9 @@ void res_init(void) {
            scene_on ? "" : " (the game's own 5/6 of the output)", (unsigned long long)res_heap_extra_kib());
 }
 
-// DLSS upscaling: textures are sampled for the output's resolution, not the scene's (NVIDIA's DLSS guide: a mip bias
-// of log2(render / output)), so their detail survives the scaling. 0 without a DLSS mode.
+// DLSS upscaling: textures are sampled for the output's resolution, not the scene's, so their detail survives the
+// scaling: log2(render / output), 0 without a DLSS mode. vk_dlaa.c dlss_mode subtracts 1 more, as NVIDIA's DLSS guide
+// (section 3.5) and AMD's FSR docs ask.
 float res_dlss_lod_bias(void) {
     decide();
     return R.dlss_k ? (float)log2(R.dlss_k) : 0.0f;
