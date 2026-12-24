@@ -35,6 +35,7 @@ void main() {
         // the grain of its eight rays needs on smooth skin
         const float gs[4] = float[4](1.0, 0.7, 0.3, 0.0), go[4] = float[4](1.0, 0.9, 0.7, 0.45);
         vec2 acc = vec2(0.0), wsum = vec2(0.0);
+        float known = 0.0;
         for (int dy = -3; dy <= 3; dy++)
             for (int dx = -3; dx <= 3; dx++) {
                 ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), lim);
@@ -44,11 +45,14 @@ void main() {
                 vec2 w = vec2(gs[abs(dx)] * gs[abs(dy)], go[abs(dx)] * go[abs(dy)]) * exp(-dz * dz);
                 acc += s.rg * w;
                 wsum += w;
+                known += s.a * w.x;
             }
         res.rg = acc / max(wsum, vec2(1e-4));
         float sun = mix(1.0, res.r, pc.q.x);
-        // Without an answer from the shadow map the game's own shadow stays, the darker of the two
-        if (raw.a < 0.5) sun = min(sun, light.a);
+        // Without an answer from the shadow map the game's own shadow stays, the darker of the two. Where the map ends
+        // it answers for some pixels and not for their neighbours: the share that has an answer blends the two shadows,
+        // where a choice per pixel would show as a pattern of dots
+        sun = mix(min(sun, light.a), sun, known / max(wsum.x, 1e-4));
         light.a = pc.q.z > 0.5 ? 0.0 : mix(light.a, sun, raw.b);
     }
     imageStore(u_char, p, vec4(res, 1.0));

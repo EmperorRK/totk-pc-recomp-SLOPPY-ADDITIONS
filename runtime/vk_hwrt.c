@@ -2095,15 +2095,17 @@ typedef char char_ubo_size_check[(sizeof(CharUbo) == 400u) ? 1 : -1];
 #define CHAR_UBO_STRIDE 512u   // over every device's alignment of a uniform block's offset (256 at most)
 enum { CHAR_RAW, CHAR_COPY, CHAR_RES, CHAR_IMGS };   // the trace's output, the lighting target's copy, the filtered signal
 
-// Close shadows on skin (hwrt_char_trace.comp SKIN). TOTK_CHAR_SKIN: 0 to 3, or "cycle" for each in turn, a second long.
+// Close shadows on skin (hwrt_char_trace.comp SKIN). TOTK_CHAR_SKIN: 0 to 3, "cycle" for each in turn, a
+// second long, or "ab" for 0 against 2 in the blocks of an A/B run (perf.c rt_ab).
 static float char_skin(void) {
     static int v = -1;
     if (v < 0) {
         const char *e = cfg_get("TOTK_CHAR_SKIN");
-        v = !e || !*e ? 2 : !strcmp(e, "cycle") ? 4 : atoi(e) & 3;
-        rt_log("vk_hwrt: close shadows on skin: %d (4: each in turn)", v);
+        v = !e || !*e ? 2 : !strcmp(e, "cycle") ? 4 : !strcmp(e, "ab") ? 5 : atoi(e) & 3;
+        rt_log("vk_hwrt: close shadows on skin: %d (4: each in turn, 5: A/B)", v);
     }
     if (v < 4) return (float)v;
+    if (v == 5) return rt_ab() ? 2.0f : 0.0f;
     int64_t w = frame_step_world_us();
     return w < 0 ? 0.0f : (float)(w / 1000000 % 4);
 }

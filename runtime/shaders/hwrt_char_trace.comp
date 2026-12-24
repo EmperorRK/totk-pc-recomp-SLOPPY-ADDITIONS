@@ -118,7 +118,9 @@ float map_at(vec3 P) {
         float w = dot(fr.sm[c * 4 + 3], v);
         if (abs(w) < 1e-6) continue;
         vec3 s = vec3(dot(fr.sm[c * 4], v), dot(fr.sm[c * 4 + 1], v), dot(fr.sm[c * 4 + 2], v)) / w;
-        if (any(lessThan(s.xy, vec2(0.02))) || any(greaterThan(s.xy, vec2(0.98))) || s.z <= 0.0 || s.z >= 1.0) continue;
+        // Up to the last texel: a body close to the camera stands at the very edge of the finest cascade, and no other
+        // cascade holds that place
+        if (any(lessThan(s.xy, vec2(0.0005))) || any(greaterThan(s.xy, vec2(0.9995))) || s.z <= 0.0 || s.z >= 1.0) continue;
         return s.z - 0.002 <= textureLod(u_shadow, vec3(s.xy, float(c)), 0.0).r ? 1.0 : 0.0;
     }
     return -1.0;
