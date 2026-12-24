@@ -2095,6 +2095,19 @@ typedef char char_ubo_size_check[(sizeof(CharUbo) == 400u) ? 1 : -1];
 #define CHAR_UBO_STRIDE 512u   // over every device's alignment of a uniform block's offset (256 at most)
 enum { CHAR_RAW, CHAR_COPY, CHAR_RES, CHAR_IMGS };   // the trace's output, the lighting target's copy, the filtered signal
 
+// Close shadows on skin (hwrt_char_trace.comp SKIN). TOTK_CHAR_SKIN: 0 to 3, or "cycle" for each in turn, a second long.
+static float char_skin(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = cfg_get("TOTK_CHAR_SKIN");
+        v = !e || !*e ? 2 : !strcmp(e, "cycle") ? 4 : atoi(e) & 3;
+        rt_log("vk_hwrt: close shadows on skin: %d (4: each in turn)", v);
+    }
+    if (v < 4) return (float)v;
+    int64_t w = frame_step_world_us();
+    return w < 0 ? 0.0f : (float)(w / 1000000 % 4);
+}
+
 static void char_free(VkCtx *c) {
     for (int i = 0; i < CHAR_IMGS; i++) {
         if (H.ch_view[i]) vkDestroyImageView(c->device, H.ch_view[i], NULL), H.ch_view[i] = VK_NULL_HANDLE;
@@ -2225,7 +2238,7 @@ static void char_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *s, int li
                  .size = {(float)W, (float)Hh, s->shadow_dist, 1.6f},
                  .alpha = {s->alpha_cut, s->alpha_test ? 1.0f : 0.0f, H.tr_cells ? 1.0f : 0.0f, H.tr_rec_base},
                  .flags = {light ? 1.0f : 0.0f, occ ? 1.0f : 0.0f, shadow ? 1.0f : 0.0f, normal ? 1.0f : 0.0f},
-                 .fade = {18.0f, 28.0f, s->cover_casts ? 1.0f : 0.0f}};
+                 .fade = {18.0f, 28.0f, s->cover_casts ? 1.0f : 0.0f, char_skin()}};
     memcpy(u.vrow, cam->view, sizeof u.vrow);
     memcpy(u.sm, j->fr.shadow_m, sizeof u.sm);
     const uint32_t off = (H.frame_idx % CHAR_UBO_RING) * CHAR_UBO_STRIDE;
