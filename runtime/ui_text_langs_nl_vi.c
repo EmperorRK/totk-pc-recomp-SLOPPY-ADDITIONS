@@ -198,7 +198,7 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "Grasbereik",
     [UI_MENU_GRASS_RANGE_DESC] = "Hoe ver rond de camera gras groeit (in het spel: 62,5 m). Hoger houdt het gras in "
                                  "weiden verder weg zichtbaar in plaats van het pas vlak voor je te laten opgroeien; "
-                                 "lager tekent er minder van. In spelversie 1.4.3 schuift het ook de plek op waar "
+                                 "lager tekent er minder van. Het schuift ook de plek op waar "
                                  "grassprieten verschijnen: ze reiken de wortel van de waarde verder (twee keer zo ver "
                                  "bij 400 %), en hoge waarden tekenen meer ver gras, wat CPU- en GPU-tijd kost. Werkt "
                                  "bij de volgende start.",
@@ -3485,8 +3485,8 @@ const char *const text_vi[UI_TEXT_COUNT] = {
                                   "lần khởi động kế tiếp.",
     [UI_MENU_GRASS_RANGE] = "Tầm cỏ",
     [UI_MENU_GRASS_RANGE_DESC] = "Cỏ mọc xa đến đâu quanh camera (của game: 62,5 m). Cao hơn thì cỏ ở đồng cỏ xa vẫn "
-                                 "còn thay vì chỉ mọc ngay trước mặt bạn; thấp hơn thì vẽ ít cỏ hơn. Ở phiên bản game "
-                                 "1.4.3, nó còn đẩy xa chỗ các ngọn cỏ hiện ra: ngọn cỏ vươn xa gấp căn bậc hai của "
+                                 "còn thay vì chỉ mọc ngay trước mặt bạn; thấp hơn thì vẽ ít cỏ hơn. "
+                                 "Nó còn đẩy xa chỗ các ngọn cỏ hiện ra: ngọn cỏ vươn xa gấp căn bậc hai của "
                                  "giá trị (gấp đôi ở 400 %), và giá trị cao vẽ nhiều cỏ ở xa hơn, tốn thêm thời gian "
                                  "CPU và GPU. Có hiệu lực từ lần khởi động kế tiếp.",
     [UI_MENU_DLSS_PRESET] = "DLSS model",

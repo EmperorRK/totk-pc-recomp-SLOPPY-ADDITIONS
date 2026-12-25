@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the
+  distant grass behind them, as it already did on 1.4.3: at 400 % blades show up to twice as far away. High values cost
+  CPU and GPU time. The default (100 %) draws what it did before.
 - **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
   default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
   also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot

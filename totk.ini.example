@@ -550,7 +550,7 @@
 # How far around the camera grass grows, in percent of the game's (its near grass map covers 62.5 m), 50 to 400.
 # Higher keeps the grass in meadows further out instead of growing it in a short way in front of you, and draws more of
 # it; the grass map's textures grow with it, so its detail per metre stays the game's, and the grass heap grows by about
-# 9 MiB times (percent / 100)^2 - 1. Lower draws less grass. On game version 1.4.3 it also moves where grass blades
+# 9 MiB times (percent / 100)^2 - 1. Lower draws less grass. It also moves where grass blades
 # pop in: blades reach sqrt(percent / 100) times as far (twice as far at 400), and high values draw more far grass,
 # which costs CPU and GPU time. Read at start.
 # The grass heap is paid for out of the same budget as a fixed shadow map above, and the grass heap 草 declares no parent

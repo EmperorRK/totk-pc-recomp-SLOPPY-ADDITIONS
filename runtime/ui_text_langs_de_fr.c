@@ -182,7 +182,7 @@ const char *const text_de[UI_TEXT_COUNT] = {
                                   "160 m), weiter weg. Verteilt die Schattenkarte auf mehr Boden: Schattenauflösung "
                                   "mit erhöhen. Wirkt beim nächsten Start.",
     [UI_MENU_GRASS_RANGE] = "Grasreichweite",
-    [UI_MENU_GRASS_RANGE_DESC] = "Wie weit um die Kamera herum Gras wächst (im Spiel 62,5 m). Höher hält das Gras auf Wiesen weiter draußen, statt es erst direkt vor Ihnen wachsen zu lassen; niedriger zeichnet weniger davon. In Spielversion 1.4.3 verschiebt es auch die Stelle, an der Grashalme auftauchen: Sie reichen um die Wurzel des Werts weiter (bei 400 % doppelt so weit), und hohe Werte zeichnen mehr fernes Gras, was CPU- und GPU-Zeit kostet. Wirkt beim nächsten Start.",
+    [UI_MENU_GRASS_RANGE_DESC] = "Wie weit um die Kamera herum Gras wächst (im Spiel 62,5 m). Höher hält das Gras auf Wiesen weiter draußen, statt es erst direkt vor Ihnen wachsen zu lassen; niedriger zeichnet weniger davon. Es verschiebt auch die Stelle, an der Grashalme auftauchen: Sie reichen um die Wurzel des Werts weiter (bei 400 % doppelt so weit), und hohe Werte zeichnen mehr fernes Gras, was CPU- und GPU-Zeit kostet. Wirkt beim nächsten Start.",
     [UI_MENU_DLSS_PRESET] = "DLSS-Modell",
     [UI_MENU_DLSS_PRESET_DESC] = "Welches DLSS-Modell läuft. Automatisch folgt der Empfehlung von NVIDIA je Modus: K "
                                  "für DLAA, Qualität und Ausgewogen, M für Leistung, L für Ultra-Leistung. J: etwas "
@@ -3492,7 +3492,7 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "Portée de l'herbe",
     [UI_MENU_GRASS_RANGE_DESC] = "Jusqu'où l'herbe pousse autour de la caméra (dans le jeu : 62,5 m). Plus haut garde "
                                  "l'herbe des prairies plus loin au lieu de la faire pousser juste devant vous ; plus "
-                                 "bas en dessine moins. Dans la version 1.4.3 du jeu, il recule aussi l'endroit où les "
+                                 "bas en dessine moins. Il recule aussi l'endroit où les "
                                  "brins d'herbe apparaissent : ils portent la racine carrée du réglage plus loin (deux "
                                  "fois plus loin à 400 %), et les valeurs élevées dessinent plus d'herbe lointaine, ce "
                                  "qui coûte du temps CPU et GPU. Prend effet au prochain démarrage.",

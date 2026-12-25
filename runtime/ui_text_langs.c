@@ -156,8 +156,8 @@ const char *const text_ru[UI_TEXT_COUNT] = {
                                   "разрешение теней. Действует после перезапуска.",
     [UI_MENU_GRASS_RANGE] = "Дальность травы",
     [UI_MENU_GRASS_RANGE_DESC] = "Как далеко вокруг камеры растёт трава (в игре 62,5 м). Выше: трава на лугах видна "
-                                 "дальше и не вырастает прямо перед вами; ниже: травы меньше. В версии игры 1.4.3 "
-                                 "настройка также отодвигает место, где появляются травинки: они видны на корень из "
+                                 "дальше и не вырастает прямо перед вами; ниже: травы меньше. "
+                                 "Настройка также отодвигает место, где появляются травинки: они видны на корень из "
                                  "значения дальше (вдвое дальше при 400 %), а высокие значения рисуют больше дальней "
                                  "травы и нагружают процессор и видеокарту. Действует после перезапуска.",
     [UI_MENU_DLSS_PRESET] = "Модель DLSS",
@@ -3781,7 +3781,7 @@ const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "Alcance da grama",
     [UI_MENU_GRASS_RANGE_DESC] = "Até onde a grama cresce ao redor da câmera (62,5 m no jogo). Mais alto mantém a "
                                  "grama dos campos mais longe em vez de ela surgir logo à sua frente; mais baixo "
-                                 "desenha menos grama. Na versão 1.4.3 do jogo também afasta o ponto onde as folhas de "
+                                 "desenha menos grama. Também afasta o ponto onde as folhas de "
                                  "grama surgem: elas vão a raiz quadrada do valor mais longe (o dobro a 400 %), e "
                                  "valores altos desenham mais grama distante, o que custa tempo de CPU e de GPU. Vale "
                                  "no próximo início.",

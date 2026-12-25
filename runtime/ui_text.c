@@ -784,7 +784,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "Grass range",
     [UI_MENU_GRASS_RANGE_DESC] = "How far around the camera grass grows (the game's: 62.5 m). Higher keeps the grass "
                                  "in meadows further out instead of growing it in just in front of you; lower draws "
-                                 "less of it. On game version 1.4.3 it also moves where grass blades pop in: blades "
+                                 "less of it. It also moves where grass blades pop in: blades "
                                  "reach the square root of the setting as far (twice as far at 400 %), and high values "
                                  "draw more far grass, which costs CPU and GPU time. Takes effect at the next start.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
