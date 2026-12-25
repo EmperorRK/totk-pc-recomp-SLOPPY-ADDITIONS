@@ -112,7 +112,7 @@ MUTANTS = [
 
 
 def flags(folder):
-    return [*platform_layer.flags(folder), '-DRT_CPU_LEVEL=3', '-Wall', '-Wextra', '-Werror', '-O1', '-ffunction-sections']
+    return [*platform_layer.flags(folder), '-DRT_CPU_LEVEL=3', '-Wall', '-Wextra', '-Werror', '-Wno-unused-command-line-argument', '-O1', '-ffunction-sections']
 
 
 def compile_one(cc, args, source, out):
@@ -161,6 +161,8 @@ def main():
         folder = Path(temp)
         options = flags(folder)
         others = [ROOT / 'tests/settings_test.c', RUNTIME / 'input_map.c', folder / 'stub.c']
+        # The layer's stand-in for cfg_bool makes room for the real one
+        (folder / 'stub.c').write_text((folder / 'stub.c').read_text(encoding='utf-8').replace('int cfg_bool(', 'int no_cfg_bool('), encoding='utf-8')
         layer = platform_layer.sources()
         # The layer has its own test and its own warnings
         jobs = [pool.submit(compile_one, args.cc, options, p, folder / (p.stem + '.o')) for p in others]

@@ -255,7 +255,7 @@ Before a commit:
 
 A change to the button prompts (`tools/make_romfs_patches.py --prompts`, `tools/button_icons.py`) passes
 `.venv-py314\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game
-files); a change to the settings passes `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
+files); a change to the settings passes `python tests\settings_test.py --cc clang --mutants`, `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
 when a setting is described neither in `totk.ini.example` nor in [settings.md](settings.md).
 HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
 Set `HUD_TEST_ROMFS` to a verified extracted RomFS directory to include a real-archive comparison against the
