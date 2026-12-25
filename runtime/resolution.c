@@ -259,7 +259,7 @@ static double dlss_share(const char *m) {
 // Without it the camera would widen while the 16:9 HUD stretched across the picture, so the game draws the largest
 // 16:9 size that fits inside the asked one and the camera aspect patch stays off (res_init); gfx_present.c shows the
 // picture with bars (present setting aspect). Not when TOTK_ROMFS_PATCHES names the overlay itself or the game version
-// has no camera aspect patch. TOTK_OUTPUT_RES is restart-only (cfg.c, RESTART), so this one decision holds all run.
+// has no camera aspect patch. TOTK_OUTPUT_RES is restart-only (cfg_table.c, RESTART), so this one decision holds all run.
 static void shape_fallback(void) {
     const char *own = cfg_get("TOTK_ROMFS_PATCHES");
     unsigned out[2] = {R.ow, R.oh};

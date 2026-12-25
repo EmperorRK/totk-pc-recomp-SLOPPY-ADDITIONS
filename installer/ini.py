@@ -75,7 +75,7 @@ def get_language(text):
             value = m.group(3)
             if len(value) >= 2 and value[0] == value[-1] == '"':
                 value = value[1:-1]
-            if value:   # cfg.c add ignores empty values, including an empty quoted string
+            if value:   # cfg.c cfg_load ignores empty values, including an empty quoted string
                 return value
     return None
 

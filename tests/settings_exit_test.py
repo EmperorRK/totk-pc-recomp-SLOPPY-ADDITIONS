@@ -34,7 +34,7 @@ def main():
     exe = out / "settings_exit_test.exe"
     subprocess.run([
         args.cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-I", str(source / "runtime"),
-        "-I", str(out), str(Path(__file__).with_suffix(".c")), str(source / "runtime/cfg.c"),
+        "-I", str(out), str(Path(__file__).with_suffix(".c")), *(str(source / f"runtime/{name}.c") for name in ("cfg", "cfg_ini", "cfg_device", "cfg_table")),
         str(source / "runtime/input_map.c"), "-lm", "-o", str(exe),
     ], check=True)
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("TOTK_")}

@@ -84,8 +84,8 @@ def main():
     if out.exists():
         parser.error('--out must name a new directory')
     source = (root / 'runtime/cfg.c').read_text(encoding='utf-8')
-    start = source.index('static double default_number(')
-    end = source.index('int cfg_bool(', start)
+    start = source.index('static double as_double(')
+    end = source.index('static int as_bool(', start)
     out.mkdir(parents=True)
     driver = out / 'numeric_settings.c'
     driver.write_text(STUBS + source[start:end] + CASES, encoding='utf-8')
