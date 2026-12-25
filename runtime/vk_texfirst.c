@@ -131,7 +131,7 @@ int vkf_start(const VktTex *x, const VktTex *before, int n) {
         img[k++] = o->image;
     }
     begin(cb, x);
-    if (k) vkt_wait(cb, VKT_ANY, VKT_COPY_WRITE);
+    if (k) vkt_wait(cb, VKT_ANY, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
     for (int i = 0; i < k; i++) {
         vkCmdCopyBufferToImage(cb, w[i].buf, img[i], VK_IMAGE_LAYOUT_GENERAL, w[i].n, w[i].g);
         free(w[i].g);

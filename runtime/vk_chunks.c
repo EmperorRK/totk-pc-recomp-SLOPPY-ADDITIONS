@@ -613,7 +613,9 @@ int chunks_record(VkExec *ex, const uint64_t *handles, int n, uint64_t since) {
 
     plat_mutex_lock(&W.m);
     W.handles = handles, W.n = n, W.fence = ex->fence;
-    W.turn = 0, W.prep_next = 0, W.prep_left = 2;
+    W.turn = 0;
+    STORE(W.prep_left, 2);       // before a job is to be had: a thread late from the last submission may take it at once
+    STORE(W.prep_next, 0);
     if (!++W.serial) W.serial = 1;
     STORE(W.take, (uint64_t)W.serial << 32);
     plat_cond_broadcast(&W.go);
@@ -634,6 +636,7 @@ int chunks_record(VkExec *ex, const uint64_t *handles, int n, uint64_t since) {
     for (int i = 0; i <= threads; i++) exec_counted(&recorders[i].ex);
     if (set.check) check_state(S.chunk[S.n - 1].by, &S.ex);
     state_to(ex, &S.ex);
+    ex->rt_resolved = 0;         // the scan looked up no images
     vk_exec_draw_new_cb(ex);     // its last draw had other bindings
     return 1;
 }

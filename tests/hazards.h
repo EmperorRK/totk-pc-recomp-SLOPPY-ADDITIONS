@@ -33,10 +33,12 @@ static int hz_seen(const HzUse *u, uint64_t stage, uint64_t access) {
     return 0;
 }
 
-static inline void hz_barrier(const VkMemoryBarrier2 *b) {
+// For what touches [lo, hi) only.
+static inline void hz_barrier_on(const VkMemoryBarrier2 *b, uint64_t lo, uint64_t hi) {
     int left = 0;
     for (int i = 0; i < hz_n; i++) {
         HzUse *u = &hz[i];
+        if (u->lo >= hi || lo >= u->hi) { hz[left++] = *u; continue; }
         int first = hz_stage(b->srcStageMask, u->by.stages) && (!(u->flags & HZ_WRITE) || hz_covers(b->srcAccessMask, u->by.access)), on = first;
         for (int k = 0; k < u->nsees && !on; k++) on = hz_stage(b->srcStageMask, u->sees[k].stages);
         if (on) u->sees[u->nsees < 4 ? u->nsees++ : 3] = (HzScope){b->dstStageMask, b->dstAccessMask};
@@ -44,6 +46,7 @@ static inline void hz_barrier(const VkMemoryBarrier2 *b) {
     }
     hz_n = left;
 }
+static inline void hz_barrier(const VkMemoryBarrier2 *b) { hz_barrier_on(b, 0, UINT64_MAX); }
 
 static inline void hz_use(const void *at, uint64_t size, uint64_t stage, uint64_t access, int flags) {
     uint64_t lo = (uintptr_t)at, hi = lo + size;
@@ -58,6 +61,15 @@ static inline void hz_use(const void *at, uint64_t size, uint64_t stage, uint64_
     if (known) return;
     if (hz_n == hz_room) hz = realloc(hz, sizeof *hz * (size_t)(hz_room = hz_room ? hz_room * 2 : 256));
     hz[hz_n++] = (HzUse){lo, hi, {stage, access}, {{0}}, flags, 0};
+}
+
+// An image barrier that changes the layout: that writes the image, between the two halves of the barrier.
+#define HZ_LAYOUT (1ull << 62)          // a stage of its own
+static inline void hz_layout(const VkImageMemoryBarrier2 *b, const void *at, uint64_t size) {
+    uint64_t lo = (uintptr_t)at;
+    hz_barrier_on(&(VkMemoryBarrier2){.srcStageMask = b->srcStageMask, .srcAccessMask = b->srcAccessMask, .dstStageMask = HZ_LAYOUT, .dstAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT}, lo, lo + size);
+    hz_use(at, size, HZ_LAYOUT, VK_ACCESS_2_MEMORY_WRITE_BIT, HZ_WRITE);
+    hz_barrier_on(&(VkMemoryBarrier2){.srcStageMask = HZ_LAYOUT, .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT, .dstStageMask = b->dstStageMask, .dstAccessMask = b->dstAccessMask}, lo, lo + size);
 }
 
 // The CPU may read from here on, and the next submission begins, behind a barrier of its own.

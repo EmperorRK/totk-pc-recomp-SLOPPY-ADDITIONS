@@ -604,6 +604,7 @@ void vk_texture_gpu_written(const tex_t *t) {
         refresh(e, 0);   // what the draw leaves alone
         uint32_t op = vk_exec_replay_pos();
         if (!e->pub.gpu_owned) e->drawn = op == NOW ? (Moment){0, 0} : (Moment){submit, op};
+        else if (e->drawn.submit == submit && op < e->drawn.op) e->drawn.op = op;   // the threads record chunks in any order
         e->pub.gpu_owned = 1;
         e->newest = ++writes;
         vkb_drawn(&e->back, e->pub.mirrored);

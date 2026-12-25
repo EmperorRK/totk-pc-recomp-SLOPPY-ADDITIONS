@@ -54,19 +54,20 @@ int vk_mvprev_kept(int i) { return i == 4 || i == 2; }
 uint64_t vk_mvprev_step(int stage, int i, uint64_t size) { return step_on && stage == 0 && i == 4 ? (size + 255) & ~255ull : 0; }
 
 // ---- buffers
-typedef struct { uint8_t *map; uint64_t size, sum, until; } Buf;
+typedef struct { uint8_t *map; uint64_t size, sum, until, back; } Buf;    // back: when it was given back
 static Buf bufs[64];
-static int nbufs, live;
+static int nbufs, live, closing, outgrown;
+static uint64_t submission;
 VkResult vmaCreateBuffer(VmaAllocator v, const VkBufferCreateInfo *b, const VmaAllocationCreateInfo *a, VkBuffer *o, VmaAllocation *al, VmaAllocationInfo *i) {
     (void)v, (void)a;
     if (no_memory) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     CHECK(nbufs < 64 && b->size >= 4 << 20);
     Buf *n = &bufs[nbufs++];
-    *n = (Buf){malloc(b->size), b->size, 0, 0}, live++;
+    *n = (Buf){malloc(b->size), b->size, 0, 0, submission}, live++;
     *o = (VkBuffer)n, *al = (VmaAllocation)n, i->pMappedData = n->map;
     return VK_SUCCESS;
 }
-void vmaDestroyBuffer(VmaAllocator v, VkBuffer b, VmaAllocation a) { (void)v; Buf *n = (Buf *)b; CHECK(a == (VmaAllocation)b && n->map && !n->until); free(n->map), n->map = NULL, live--; }
+void vmaDestroyBuffer(VmaAllocator v, VkBuffer b, VmaAllocation a) { (void)v; Buf *n = (Buf *)b; CHECK(a == (VmaAllocation)b && n->map && !n->until && (closing || submission - n->back > 600)); outgrown += !closing; free(n->map), n->map = NULL, live--; }
 VkResult vmaFlushAllocation(VmaAllocator v, VmaAllocation a, VkDeviceSize at, VkDeviceSize n) { (void)v; CHECK(!at && n && n <= ((Buf *)a)->size); return VK_SUCCESS; }
 static uint64_t sum_of(const Buf *b) { uint64_t h = 0; for (uint64_t i = 0; i < (2 << 20); i += 8) h = (h ^ *(uint64_t *)(b->map + i)) * 0x9e3779b97f4a7c15ull; return h; }
 
@@ -77,7 +78,6 @@ void vk_completion_add_free(uint64_t value, void (*fn)(void *), void *arg) { CHE
 // ---- the model
 typedef struct { uint8_t have[GRAINS], marked[GRAINS]; uint32_t since[GRAINS]; uint8_t gpu[SIZE], cpu[SIZE]; int on, ours; Buf *buf; uint64_t value; } Copy;
 static Copy copies[2], *now = &copies[0], *last = &copies[1];
-static uint64_t submission;
 static uint64_t writing[GRAINS];        // the newest submission by which the GPU writes it
 static uint64_t lights[4];
 static int nlights, begun, edits;
@@ -132,6 +132,7 @@ static void want(uint64_t addr, uint64_t size, int read) {
 }
 static uint64_t some(uint32_t *s, uint32_t size) { uint64_t at = next(s, 4) ? next(s, 0x20000) + (next(s, 3) * 0x1e0000u) : next(s, SIZE - size); return BASE + (at + size > SIZE ? SIZE - size : at); }
 
+static int everything;                  // every submission binds all there is
 static void bindings(void) {
     nlist = (int)(rnd(10) ? 60 + rnd(300) : rnd(5));
     memset(now->have, 0, GRAINS), memset(now->marked, 0, GRAINS);
@@ -153,7 +154,7 @@ static void bindings(void) {
         uint64_t step = vk_mvprev_step(b.stage, b.index, b.size);
         if (step) want(b.addr + step, n, read), want(b.addr - step, n, read);
     }
-    if (submission % 400 == 399) {      // all there is
+    if (submission % 400 == 399 || everything) {
         nlist = SIZE / 65536, memset(now->have, 0, GRAINS), memset(now->marked, 0, GRAINS);
         for (int i = 0; i < nlist; i++) list[i] = (p_bind_buf){0, 5, BASE + (uint64_t)i * 65536, 65536}, want(list[i].addr, 65536, 0);
     }
@@ -248,7 +249,7 @@ static void complete(uint64_t to) {
     }
     ntodo = left;
     for (int i = 0; i < nbufs; i++)
-        if (bufs[i].until && bufs[i].until <= done) CHECK(bufs[i].map && sum_of(&bufs[i]) == bufs[i].sum), bufs[i].until = 0;   // as it was
+        if (bufs[i].until && bufs[i].until <= done) CHECK(bufs[i].map && sum_of(&bufs[i]) == bufs[i].sum), bufs[i].until = 0, bufs[i].back = submission;   // as it was
 }
 
 static uint64_t with_prev, busy, shared;
@@ -340,8 +341,15 @@ int main(void) {
     for (int i = 0; i < SUBMISSIONS; i++) submit();
     if (knob) CHECK(found > 5000 && missed > 5000 && quick > 1000 && with_prev > 100 && busy > 1000 && edits > 50 && shared > 100);
     CHECK(live < 12 && nbufs < 40);
+    // Submissions that all bind more than the first buffers hold: those go, but not before 600 such submissions.
+    everything = 1;
+    for (int i = 0; i < 700 * (knob == 2 ? 3 : 1); i++) submit(), complete(submission);
+    for (int i = 0; i < nbufs; i++) CHECK(!bufs[i].map || bufs[i].size > 6 << 20 || (last->on && last->buf == &bufs[i]));
+    CHECK(!knob || outgrown);
+    everything = 0;
     while (knob && !last->on) submit();         // one is left for the next frame
     complete(submission);
+    closing = 1;
     vk_usnap_exit_log(), vk_usnap_shutdown();
     CHECK(!live);
     printf("setting %d: %llu found, %llu not, %llu for the CPU, %llu pieces the GPU still wrote, %d buffers\nusnap_test: ok\n", knob, (unsigned long long)found, (unsigned long long)missed,

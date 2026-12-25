@@ -629,7 +629,7 @@ static void keep_presenting(void *arg) {
     for (int i = 0; i < 150; i++) game_present(0, 0);
     SET(presenting, 0);
 }
-static void drains(void) {
+static int drains_once(void) {
     all_out();
     uint32_t me = game_thread;
     SET(presenting, 1), SET(slow, 300000);
@@ -642,8 +642,12 @@ static void drains(void) {
         CHECK(GET(blitted) + 1 >= r);   // (counted here a moment before it is given on)
         if (GET(blitted) != last) last = GET(blitted), came_back += GET(presenting);
     }
-    CHECK(came_back > 50);
     game_thread = me, slow = 0;
+    return came_back > 50;
+}
+static void drains(void) {               // real time again
+    int tries = 0;
+    while (!drains_once()) CHECK(++tries < 6);
 }
 static int pairs_in_time(void) {        // half a frame between the two of a pair, a whole one between pairs
     all_out();

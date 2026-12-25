@@ -300,7 +300,8 @@ void vkCmdPipelineBarrier2(VkCommandBuffer cb, const VkDependencyInfo *d) {
         const VkImageMemoryBarrier2 *m = &d->pImageMemoryBarriers[i];
         Event *e = put(cb, E_LAYOUT);
         e->a[0] = (uint32_t)(uintptr_t)m->image, e->a[1] = m->oldLayout, e->a[2] = m->newLayout;
-        CHECK(m->dstStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT && m->srcQueueFamilyIndex == m->dstQueueFamilyIndex);
+        CHECK(m->dstStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT && m->dstAccessMask == (VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT));
+        CHECK(m->srcQueueFamilyIndex == m->dstQueueFamilyIndex);
         if (m->oldLayout) CHECK(m->srcStageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT && m->srcAccessMask == VK_ACCESS_2_MEMORY_WRITE_BIT);
         CHECK(m->subresourceRange.layerCount == VK_REMAINING_ARRAY_LAYERS || m->subresourceRange.layerCount == IMAGE(m->image)->slices);
         CHECK((m->subresourceRange.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT) == !IMAGE(m->image)->depth);
@@ -1170,11 +1171,13 @@ static void gpu(void) {
     int kept[9] = {0};
     for (int q = 0; q < nqueue; q++) {
         Commands *c = OF(queue[q]);
+        int behind = 0;   // the command buffer waits for those before it, however they end
         for (int k = 0; k < c->n; k++) {
             const Event *e = &c->e[k];
             if (trace) note(e);
             if (e->kind == E_BARRIER) {
                 CHECK(!in);
+                behind |= e->a[0] == 3;
                 if (k && k + 1 < c->n && e[-1].kind == E_BARRIER && e[1].kind != E_LAYOUT) CHECK(e[-1].a[0] + e[-1].a[1] + e->a[0] + e->a[1] < 12);   // twice for nothing
                 int becomes = e->a[1] == 3 ? DONE : COPY_SEES;
                 if (e->a[0] == 3 && becomes < wrote_gfx) wrote_gfx = becomes;
@@ -1187,6 +1190,7 @@ static void gpu(void) {
                 i->layout = (int)e->a[2];
                 continue;
             }
+            if (e->kind == E_BEGIN || e->kind == E_CLEAR || e->kind == E_COPY) CHECK(behind);
             if (e->kind != E_TARGET && !in) CHECK(e->kind == E_COPY ? wrote_gfx != PENDING && wrote_copy != PENDING : e->kind == E_MIRROR || (!wrote_gfx && !wrote_copy));
             switch (e->kind) {
             case E_BEGIN:
