@@ -16,11 +16,41 @@ static int failed, checked;
 
 // ---- calls as the guest makes them
 static Cpu *cpu;
+static const char *const symbols[] = {   // every call below; they get their addresses before the first one runs
+    "_ZN2nn2fs10CreateFileEPKcl",
+    "_ZN2nn2fs10DeleteFileEPKc",
+    "_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE",
+    "_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc",
+    "_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE",
+    "_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci",
+    "_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl",
+    "_ZN2nn2fs14CloseDirectoryENS0_15DirectoryHandleE",
+    "_ZN2nn2fs15CreateDirectoryEPKc",
+    "_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE",
+    "_ZN2nn2fs24InitializeForApplicationEv",
+    "_ZN2nn2fs6CommitEPKc",
+    "_ZN2nn2fs7UnmountEPKc",
+    "_ZN2nn2fs8MountRomEPKcPvm",
+    "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci",
+    "_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm",
+    "_ZN2nn2fs9CloseFileENS0_10FileHandleE",
+    "_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE",
+};
+enum { SYMBOLS = sizeof symbols / sizeof *symbols };
+static uint64_t address[SYMBOLS];
+static void get_addresses(void) {
+    for (int i = 0; i < SYMBOLS; i++) {
+        GuestFn fn = hostfn_override(symbols[i]);
+        if (!fn) rt_fatal("probe-fs: nobody answers %s", symbols[i]);
+        address[i] = hostfn_register(symbols[i], fn);
+    }
+}
 static uint64_t call(const char *symbol, const uint64_t a[6]) {
-    GuestFn fn = hostfn_override(symbol);
-    if (!fn) rt_fatal("probe-fs: nobody answers %s", symbol);
+    int i = 0;
+    while (i < SYMBOLS && strcmp(symbols[i], symbol)) i++;
+    if (i == SYMBOLS) rt_fatal("probe-fs: %s is not in the list of calls", symbol);
     for (int r = 0; r < 19; r++) cpu->x[r] = 0xdead0000u + (unsigned)r;   // a caller cannot count on them, nor may the call
-    return rt_call(cpu, hostfn_register(symbol, fn), 6, a[0], a[1], a[2], a[3], a[4], a[5]);
+    return rt_call(cpu, address[i], 6, a[0], a[1], a[2], a[3], a[4], a[5]);
 }
 #define A(p) ((uint64_t)(uintptr_t)(p))
 #define FS(symbol, ...) call("_ZN2nn2fs" symbol, (const uint64_t[6]){__VA_ARGS__})
@@ -181,6 +211,7 @@ int probe_fs(void) {
     rt_fpcr_threshold(cpu);
     cpu->sp = A(stack) + STACK, cpu->excl_addr = ~0ull;
     for (int r = 19; r < 30; r++) cpu->x[r] = 0x1900u + (unsigned)r;
+    get_addresses();
     FS("24InitializeForApplicationEv", 0);
     CHECK(!(uint32_t)FS("8MountRomEPKcPvm", A("rom"), 0, 0), "MountRom");
     game_files();
