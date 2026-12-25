@@ -1,6 +1,7 @@
 """Builds and runs the tests of the texture layer's modules (runtime/vk_sampler.c, vk_tex*.c) of the replay's
-counters (vk_samples.c, vk_report.c), of the recorder thread (vk_rec.c, vk_callq.c) and of the back end (vk_backend.c,
-vk_presenter.c, vk_replayq.c, vk_shown.c), all at the same time.
+counters (vk_samples.c, vk_report.c), of the recorder thread (vk_rec.c, vk_callq.c) of the back end (vk_backend.c,
+vk_presenter.c, vk_replayq.c, vk_shown.c) and of the replay itself (vk_exec.c, vk_chunks.c, vk_passes.c, vk_target.c,
+vk_standin.c, vk_drawn.c), all at the same time.
 
     python tests/texture_tests.py --cc <clang> --deps <folder with include/vulkan and include/vma> [names]
 
@@ -31,6 +32,10 @@ TESTS = {
     'replayq': (['vk_replayq.c'], [[]]),
     # without and with the replay thread, and showing pictures only once they are drawn
     'backend': (['vk_backend.c', 'vk_presenter.c', 'vk_replayq.c', 'vk_shown.c'], [['0', '0'], ['1', '0'], ['0', '1'], ['1', '1']]),
+    'standin': (['vk_standin.c', 'vk_drawn.c'], [[]]),
+    # in one stream, in chunks on the thread that submits, and in chunks on three and four threads
+    'exec': (['vk_exec.c', 'vk_chunks.c', 'vk_passes.c', 'vk_target.c', 'vk_standin.c', 'vk_drawn.c', 'nvn_tex.c', 'vk_formats.c'],
+             [['0', '1200'], ['1', '1200'], ['3', '1200'], ['4', '1200']]),
 }
 
 

@@ -46,7 +46,7 @@ Source shorthands:
 | 1.11 | **Per-target write masks**: `RtColorMask[i]`, or entry 0 for all when `RtColorMaskShared`. `SET_SINGLE_CT_WRITE_CONTROL` (0x0f90). A colour target with format 0 is disabled. | Per-attachment `colorWriteMask`. | RYU-SU `UpdateRtColorMask`, `IsRtEnabled` ("Colors are disabled by writing 0 to the format"). | OGD 0x0f90 |
 | 1.12 | **sRGB render target views**: NVN encodes on write when the view format is sRGB over a linear texture. Maxwell also has a global `SET_SRGB_WRITE` (0x15b8). | Format of the attachment view decides; needs `MUTABLE_FORMAT`. | NXN Mario: attaching the base texture stored linear values, picture darker. Ours: RT views take the view format (`view_format`). | OGD 0x15b8; NXN |
 | 1.13 | **Compressed and 3D targets**: agl's GPU BC4 encoder renders blocks through an `RGBA16UI` view, one plane of a 32×32×32 BC4 3D texture per pass. [More](#m-1-13) | Needs `BLOCK_TEXEL_VIEW_COMPATIBLE` + `EXTENDED_USAGE`, `2D_ARRAY_COMPATIBLE`. | NXN shadow textures (`bcrt_attach`). yuzu: wrong block depth on 3D slices gave Gloom textures on terrain (YZ-2305, PR 10433). | NXN |
-| 1.14 | **Draw with no render target** (fragment shader only writes an SSBO, 1×1 viewport) runs normally. | Needs an attachment-less pass with explicit render area. | NXN `bare_dims`: cave ambient light came back. Ours: area of viewport 0 (`vk_exec.c` `resolve_rt`). | NXN |
+| 1.14 | **Draw with no render target** (fragment shader only writes an SSBO, 1×1 viewport) runs normally. | Needs an attachment-less pass with explicit render area. | NXN `bare_dims`: cave ambient light came back. Ours: area of viewport 0 (`vk_passes.c` `vk_exec_noatt_dims`). | NXN |
 | 1.15 | **Window origin**: NVN default lower-left (GL); TotK switches to upper-left. Y flip and scissor flip follow. | Vulkan upper-left; negative viewport height to flip. | Ryujinx flips scissor against screen height when Y-negate is on (RYU-SU `UpdateScissorState`). | NXN |
 | 1.16 | **Multiple viewports / scissors** (16), selected by `ViewportIndex` output. | Needs `multiViewport` and `shaderOutputViewportIndex`. | Ours: one viewport, one scissor; differing scissors logged (`nvn_cmd.c`). | OGD 0x192c |
 | 1.17 | **Fragment output saturation** per target: `SET_PS_SATURATE` (0x13a8) clamps output n to 0..1 or -1..1 in fixed function. NVN does not expose it (GLSLC emits `.SAT` in code). | None. | Not emulated by Ryujinx; listed so a clamp difference is not chased in the wrong place. | OGD 0x13a8 |
@@ -277,7 +277,7 @@ Source shorthands:
 | 4.5 | **GPU-written index buffers** (8-bit indices written earlier in the same submission). | No `uint8` index type without `VK_EXT_index_type_uint8`; CPU widening reads stale bytes. | NXN widens on the GPU (`wide_run`). Ours: CPU widening at record time; device-local byte indices skipped (check 9). | NXN |
 | 4.6 | **Compute shared memory**: 48 KiB per block on GM20B. | AMD 64 KiB. | Ours: `QueryComputeSharedMemorySize` from job (`Program.cs`). | OGD `clb1c0.h` |
 | 4.7 | **Virtual memory pools** map physical pool pages; the same bytes reachable at two GPU addresses. | Two `VkBuffer`s over one allocation need alias-aware barriers. | MNG `MTL4VisibilityOptionResourceAlias`. | MNG `docs/how-it-works.md:67-71` |
-| 4.8 | **Command list calls**: a `CallCommands` / `CallList` is not a GPU subroutine. [More](#m-4-8) | n/a | Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec.c` `walk`, `nvn_recording.c` `take_over`). | DK3D `dk_cmdbuf.cpp:327`, `dk_queue.cpp:280-298` |
+| 4.8 | **Command list calls**: a `CallCommands` / `CallList` is not a GPU subroutine. [More](#m-4-8) | n/a | Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec_int.h` `ops_next`, `nvn_recording.c` `take_over`). | DK3D `dk_cmdbuf.cpp:327`, `dk_queue.cpp:280-298` |
 
 <a id="m-4-1"></a>
 #### 4.1 One memory
@@ -300,7 +300,7 @@ Source shorthands:
 
 **Maxwell / Tegra.** **Command list calls**: a `CallCommands` / `CallList` is not a GPU subroutine. DK3D `dkCmdBufCallList` stores a `Call` control entry (`dk_cmdbuf.cpp:327-338`); `dkQueueSubmitCommands` walks the entries on the CPU and recurses into the called list at submit (`dk_queue.cpp:287-296`), emitting gpfifo entries that point at the command words, which the GPU fetches later (prefetch can be switched off per entry, `:176`). So list structure is fixed at submit, command words are read when fetched.
 **Vulkan / AMD discrete.** n/a
-**Emulators / ports.** Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec.c` `walk`, `nvn_recording.c` `take_over`). Equivalent for control flow; deferred bind handles are the data read late (2.4).
+**Emulators / ports.** Ours: `OP_CALL` is walked at replay, `CallCommands` inlines the recording at record time (`vk_exec_int.h` `ops_next`, `nvn_recording.c` `take_over`). Equivalent for control flow; deferred bind handles are the data read late (2.4).
 **Source.** DK3D `dk_cmdbuf.cpp:327`, `dk_queue.cpp:280-298`
 
 ## 5. Fixed function
@@ -386,9 +386,9 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 2. **Unwritten vertex outputs.** `spirv_add_outputs` (`vk_pipeline.c`) adds outputs initialised to (0, 0, 0, 1) for
    FS inputs the VS lacks. Our translator never links stages, so Ryujinx's `InitializeVertexOutputs` would initialise
    no user output; our change to the translator initialises the unlinked outputs. **Fixed.**
-3. **Masked clears.** `vk_exec.c` skips colour clears with a partial channel mask (`W_CLEAR_MASK`); `clear_ds` skips stencil
-   clears with a partial mask (`W_STENCIL_MASK`). TotK issues such clears (NXN). Check the log for
-   `colour clear with channel mask` and `stencil clear with mask`. DK3D (1.3) confirms what the replay must do: colour clear = scissor 0 + channel mask, stencil clear = `value & mask` merged under the front write mask; so a draw with `colorWriteMask` / `stencilWriteMask` set to the clear mask is the exact equivalent. **Missing.**
+3. **Masked clears.** `vk_passes.c` `passes_clear_color` skips colour clears with a partial channel mask; `passes_clear_depth` skips stencil
+   clears with a partial mask. TotK issues such clears (NXN). Check the log for
+   `a clear of some channels only` and `a clear of some stencil bits only`. DK3D (1.3) confirms what the replay must do: colour clear = scissor 0 + channel mask, stencil clear = `value & mask` merged under the front write mask; so a draw with `colorWriteMask` / `stencilWriteMask` set to the clear mask is the exact equivalent. **Missing.**
 4. **D24 → D32F.** `vk_formats.c` maps D24S8 to `D32_SFLOAT_S8_UINT`; `vk_exec_draw.c` `record_fixed` passes NVN units
    unscaled. Depth EQUAL passes and decal offsets can z-fight. Look at: per-pass depth-test op histogram, EQUAL passes
    against D24 targets. **N/A for TotK**: a census of the field and fight saves (2026-10-22) saw depth targets

@@ -30,7 +30,7 @@ typedef struct VkExecJob VkExecJob;
 // snapshots after the DLSS point (cam_unjitter).
 void vk_dlaa_pass_prep(VkExec *ex);
 // The decision, in replay order on the replay thread or a chunked replay's scan: 1 with the record due before this pass
-// (j), which vk_dlaa_exec makes (vk_exec.c run_job on the chunk that holds the op).
+// (j), which vk_dlaa_exec makes (vk_chunks.c chunks_run_planned on the chunk that holds the op).
 int vk_dlaa_plan(const VkExec *ex, VkExecJob *j);
 void vk_dlaa_exec(VkExec *ex, const VkExecJob *j);
 // This frame's motion vectors for an effect at the scene's end (vk_mblur.c), of a w x h scene: R16G16F, render pixels

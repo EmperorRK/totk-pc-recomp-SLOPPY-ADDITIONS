@@ -607,7 +607,7 @@ static VkCommandBuffer prologue(VkCtx *c, uint64_t fence, int direct) {
     return cb;
 }
 
-// A chunk of a chunked replay (vk_exec.c chunks_submit), while the submission's own part is open on the recorder. The
+// A chunk of a chunked replay (vk_chunks.c submit), while the submission's own part is open on the recorder. The
 // recorder begins, records, ends and submits the parts it owns (vk_rec.c rec_end_cb), so the prologue stays off it:
 // the recorder is made idle first, as the part pool allows one thread at a time, and the prologue is recorded, ended
 // and submitted here without taking the recorder's part away.

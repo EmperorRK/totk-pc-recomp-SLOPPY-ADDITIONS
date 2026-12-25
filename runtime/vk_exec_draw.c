@@ -1,5 +1,5 @@
-// Draws, binds and dispatches of the Vulkan op-stream replay: the strong
-// vk_exec_op_draw behind vk_exec.c's weak hook. The bind ops fill the VkExec slots; a draw opens the pass, resolves the
+// Draws, binds and dispatches of the Vulkan op-stream replay
+// (vk_exec_op_draw). The bind ops fill the VkExec slots; a draw opens the pass, resolves the
 // bound program to translated shaders (the translator's answers come from the bound state), asks vk_pipeline.c for the
 // pipeline, pushes (or allocates) set 0 as VkPipeInfo.bindings says and records the dynamic state, vertex and index
 // buffers and the draw. A dispatch ends the pass and does the same for the compute shader.
@@ -257,7 +257,7 @@ void vk_exec_drawcut_begin(void) {
 
 // Chunks of one submission note their scene draws for DLSS's motion one at a time: the list, its memos and the
 // last-frame block tables (vk_mvprev.c, vk_mvsurvey.c) are shared; vk_mvobj_execute reads the list once the chunks
-// before DLSS's evaluation are recorded (vk_exec.c run_job).
+// before DLSS's evaluation are recorded (vk_chunks.c chunks_run_planned).
 static PlatMutex mo_lock = PLAT_MUTEX_INIT;
 
 // ---- descriptors
@@ -471,7 +471,7 @@ static void feedback_snap_written(void) {
     if (feedback_debug()) fb_stat.stale++;
 }
 
-// A clear of colour attachment slot of the open pass (vk_exec.c clear_attachment) changes what a snapshot of it holds.
+// A clear of colour attachment slot of the open pass (vk_passes.c clear) changes what a snapshot of it holds.
 void vk_exec_feedback_cleared(const VkExec *ex, uint32_t slot) {
     if (!ex->chunked && feedback_pass_snap.copy && slot < 8 && ex->color[slot].image == feedback_pass_snap.image &&
         feedback_snap_writes())
@@ -1437,7 +1437,7 @@ static void bind_cloth(VkExec *ex) {
 //   buffer or g-buffer with a colour target the frame before did not use: half-resolution effect buffers in fights).
 //   Passes with none (volumes, LUTs, shadow layers seen for the first time) still wait. A recent depth buffer
 //   alone does not qualify new colour targets or, with pipe_icon_wait, square D32 passes with two or more
-//   colour targets (including item captures, see vk_exec.c vk_exec_targets_recent).
+//   colour targets (including item captures, see vk_passes.c vk_exec_targets_recent).
 // fullscreen (2, default): as any, and full-screen draws into such passes are skipped instead of waiting from their
 //   budget. A full-screen pass whose stage libraries are cold in the driver cache took 86 ms on average (up to 194 ms)
 //   in a fight on an RX 9070: three frames in a row each spent the 50 ms budget, and some of the draws were skipped

@@ -327,7 +327,7 @@ static void signal_event(VkExec *ex, const p_signal_event *p) {
 // ---- the ops
 // Copies and clears of textures are not subject to conditions; clears of targets, draws and dispatches are (VkExec.render_disabled).
 void vk_exec_op_xfer(VkExec *ex, uint32_t op, const void *payload) {
-    if (op != OP_RENDER_ENABLE && op != OP_SIGNAL_EVENT) vk_fx_flush(ex);   // the scan stops at the same ops (vk_exec.c scan)
+    if (op != OP_RENDER_ENABLE && op != OP_SIGNAL_EVENT) vk_fx_flush(ex);   // the scan stops at the same ops (vk_chunks.c scan_op)
     switch (op) {
     case OP_COPY_B2B: {
         const p_copy_b2b *p = payload;

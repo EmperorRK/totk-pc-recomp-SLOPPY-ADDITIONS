@@ -70,7 +70,7 @@ void nvn_submit_prepare_ns(uint64_t *ns, uint64_t *calls);       // time in nvn_
 int gfx_replay_async(void);
 uint64_t gfx_replayed_submits(void);
 void gfx_replay_wait_value(uint64_t v);
-void gfx_replay_job_stats(uint64_t out[3]);
+void gfx_replay_job_stats(uint64_t out[2]);
 
 // ---- finished recordings and texture pins (nvn_recording.c, nvn_pins.c)
 int nvn_handle_live(uint64_t handle);            // 1 until the game adds its control memory again

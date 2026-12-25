@@ -11,7 +11,7 @@
 //   that submission's write-back, the mirror holds them until then.
 // - A GPU write within the submission (UpdateUniformBuffer, a storage buffer a shader writes, a buffer copy or fill,
 //   an image-to-buffer copy: vk_usnap_drop) drops the copies it touches from then on, so later draws read the result.
-//   A chunked replay (vk_exec.c) records the ops out of order: its scan drops at the position of the op
+//   A chunked replay (vk_chunks.c) records the ops out of order: its scan drops at the position of the op
 //   (vk_usnap_drop_at, scan_writes for the shaders' stores), and a chunk finds a copy only at a position before that.
 // - The arena goes back to a free list once the submission's fence is done (completion thread).
 // - With the per-object motion, a scene submission's arena (vk_usnap_scene: the replay drew into the scene depth) is
@@ -580,7 +580,7 @@ static uint64_t merge_keys(void) {
 // (0 off, 1 on, 3 check), the submit's bind list build_fast read (NULL: it walked the stream), and per bind its address
 // and the region the direct index gives it (-1 none). The list is in the order the replay walks the stream: both walk
 // the submission's command buffers in order and enter calls where they stand (nvn_recording.c prepare,
-// vk_exec.c walk). The replay takes a bind's region only when its address equals the one listed at its position, so a
+// vk_exec_int.h ops_next). The replay takes a bind's region only when its address equals the one listed at its position, so a
 // list that went out of step costs lookups, not answers.
 static struct {
     int mode, cur;

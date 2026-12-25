@@ -63,7 +63,7 @@ int vkx_shadow_scale(void) {
 
 // The game's shadow maps: square DEPTH16 arrays, 960 and 4 layers for the sun (smaller under load: 872 to 480), 1440 and
 // 720 and 2 layers for what stands still. They keep these sizes at any output resolution, so TOTK_SHADOW_SCALE enlarges the
-// images behind the game's back: passes and copies multiply its rectangles (vk_exec.c, vk_exec_xfer.c), and shaders read
+// images behind the game's back: passes and copies multiply its rectangles (vk_passes.c, vk_exec_xfer.c), and shaders read
 // with coordinates from 0 to 1. Not where the texels must fit the storage.
 static int shadow_scale(const tex_t *t, const TexVkFormat *f, const VkxHost *h) {
     const nvn_texdesc *d = &t->d;
@@ -191,7 +191,7 @@ static int device_can(const VkImageCreateInfo *ci) {
 // - 3D (off everywhere): the 32x32x32 BC4 volume the game makes at the logo got a GPU write just past its memory, which
 //   lost the device when nothing else followed there (issue 5);
 // - 2D (off for that driver): drawing through a view of blocks scrambled them into horizontal stripes, seen when a
-//   Lightroot uncovers the map (issues 340 and 661). Such draws go to a stand-in that is copied over (vk_exec.c bc_target).
+//   Lightroot uncovers the map (issues 340 and 661). Such draws go to a stand-in that is copied over (vk_target.c target_of).
 static void block_knobs(VkxHost *h) {
     static int v2 = -1, v3;
     if (v2 < 0) {

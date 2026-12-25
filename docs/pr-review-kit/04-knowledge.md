@@ -33,7 +33,7 @@ If a PR touches this code, confirm the fix still holds.
 | gloom damage on clean ground in the Depths with `sync_ahead` | the game read a one-request pixel buffer before the GPU of the frame in flight wrote it | `vk_memory.c` `vk_mem_shadow_read`, from `nvn_pool.c` `nvn_pool_invalidate` |
 | cloud and fog volumes empty for the session | a one-shot draw skipped instead of waiting for its pipeline | `vk_exec_draw.c` `prepare_draw` |
 | tile rectangles | storage buffers bound by Ryujinx first-use order, not the c0 slot | `vk_exec_draw.c` `ssbo_slot` |
-| black dialog background and loading map | 3D targets rejected, the grading LUT never written | `vk_exec.c` `resolve_target` |
+| black dialog background and loading map | 3D targets rejected, the grading LUT never written | `vk_target.c` `target_of` |
 | streaks on cliffs | primitive restart ignored | `vk_exec_draw.c` `restart_for` |
 | streaky map screen | the newest texture picked at shared storage | `vk_texture.c` `vk_texture_by_id` |
 | dark 16x16 blocks on the ground, sage spirit not drawn | G-buffer feedback loop | `vk_exec_draw.c`, `TOTK_FEEDBACK` |

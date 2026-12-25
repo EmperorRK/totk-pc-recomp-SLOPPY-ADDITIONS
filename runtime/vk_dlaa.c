@@ -1992,7 +1992,7 @@ int vk_dlaa_scene_motion(VkExec *ex, uint32_t w, uint32_t h, VkImageView *mv) {
 // A chunked replay (replay_workers) keeps the three in that order. Point 1 is the record planned at the scene's end
 // (VK_JOB_DLSS), made on the chunk that holds its op once the chunks before it are recorded. Point 2's rule runs in the
 // scan (vk_dlaa_hud_plan), which is ahead of that record and so takes the planned prepare for a done one; the copy is a
-// record of its own (VK_JOB_FG_HUD), made after point 1's (vk_exec.c run_job takes the records in the scan's order),
+// record of its own (VK_JOB_FG_HUD), made after point 1's (vk_chunks.c chunks_run_planned takes the records in the scan's order),
 // and it does nothing where the prepare failed. Point 3 is recorded by the submitting thread after the last chunk. The
 // rule's state (hud, hud_wait, fin, hud_t, win) is the submitting thread's alone, scan or sequential replay, so a
 // frame may mix chunked submissions and others; what a record leaves for a later point (fg_mv_ok, fg_pic's image) is

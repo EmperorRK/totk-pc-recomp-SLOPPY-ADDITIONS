@@ -919,9 +919,6 @@ static const char *const known[] = {
     "SPEED_WALK",
     "SPIN",
     "SPIN_HANDOFF_US",
-    "SPLIT_ALT",
-    "SPLIT_ALT_DRAWS",
-    "SPLIT_ALT_US",
     "SPLIT_DRAWS",
     "SPLIT_US",
     "SSGI_BOUNCE",
@@ -2065,7 +2062,7 @@ static const CfgMeta metas[] = {
     {"REPLAY_CHUNK_DRAWS", "128", "1..100000", RESTART},
     {"REPLAY_STATE_CHECK", "0", "0|1", RESTART},
     {"REPLAY_SKEW_US", "0", "0..100000", RESTART},
-    // vk_exec.c: 1 keeps a submission with fewer than 10 draws per inline uniform update in one stream; ab is on in
+    // vk_chunks.c: 1 keeps a submission with fewer than 10 draws per inline uniform update in one stream; ab is on in
     // the B blocks of TOTK_AB.
     {"SKIP_DENSE_UB_CHUNKS", "1", "0|1|ab", RESTART},
     {"DEPTH_NEAR", "1", "0|1|ab", RESTART},   // vk_frame.c vk_depth_near: the near plane in the effects' depth

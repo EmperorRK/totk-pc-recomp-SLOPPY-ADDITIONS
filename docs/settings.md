@@ -101,9 +101,6 @@ Leaves out every draw whose fragment shader it names, in the form `skip_cs` take
 | `profile_frames` | `<lo>-<hi>` samples only while presents lo to hi-1 are pending; `w<lo>-<hi>` uses world-clock seconds. | Limits the profile to a window; has no effect without `profile`. | Safe |
 | `profile_main` | `1` samples only the guest main thread. | Narrows the profile; has no effect without `profile`. | Safe |
 | `profile_render` | `1` samples only the render thread and keeps its call chains. | Narrows the profile and makes it larger; has no effect without `profile`. | Caution |
-| `split_alt` (default `0`) | A measurement aid: `ab` replaces the replay split's draws and microseconds with `split_alt_draws` and `split_alt_us` in the `ab` blocks, so two split settings compare in one run. | Changes where the replay command buffer is split in the switched blocks. | Safe |
-| `split_alt_draws` (default `0`) | Draws per replay part in the `split_alt` blocks (`0`: none). | | Safe |
-| `split_alt_us` (default `0`) | Least microseconds of replay per part in the `split_alt` blocks. | | Safe |
 
 ## Capture and frame dumps
 
