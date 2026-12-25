@@ -19,6 +19,17 @@ from installer.core.engine import Engine, Failed, Part  # noqa: E402
 TEXT = json.loads((ROOT / 'installer/core/text/en.json').read_text(encoding='utf-8'))
 
 
+class Given(Part):
+    def __init__(self, name):
+        self.name = name
+
+    def key(self):
+        return ''
+
+    def make(self, job):
+        pass
+
+
 class BuildTest(unittest.TestCase):
     def test_language(self):
         example = (ROOT / 'totk.ini.example').read_text(encoding='utf-8')
@@ -68,6 +79,23 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(new['tools/same.py'], old['tools/same.py'])
             self.assertEqual((new['tools/other.py'], (game / 'build-kit/tools/other.py').read_text()), (10 ** 18, 'b'))
             self.assertEqual(sorted(p.name for p in game.iterdir()), ['build-cache', 'build-kit'])
+
+    def test_a_patch_folder_of_the_player_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            skin = folder / 'mods/ZGW/romfs/TexToGo/ZeldaV3_RaulSkin_Alb.0.txtg'
+            skin.parent.mkdir(parents=True)
+            skin.write_bytes(b'x')
+            own = folder / modparts.Zgw.target / 'own.txt'
+            own.parent.mkdir(parents=True)
+            own.write_text('mine')
+            part = modparts.Zgw(buildparts.Kit(ROOT), '1.2.1', 'en-US', folder)
+            self.assertEqual(Engine(folder, [Given('data'), part]).run(), {})
+            self.assertEqual([p.name for p in own.parent.iterdir()], ['own.txt'])
+            (own.parent / part.MARK).write_text('')     # Setup's own goes when the mod does
+            skin.unlink()
+            self.assertEqual(Engine(folder, [Given('data'), part]).run(), {})
+            self.assertFalse(own.parent.exists())
 
     def test_downloads(self):
         with tempfile.TemporaryDirectory() as tmp:

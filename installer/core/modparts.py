@@ -198,18 +198,22 @@ class _ModPatch(_Build):
     """Files made from a mod of the player that the game reads above it: mod-patches/<name>/, with patch.txt naming the mod and
     the files they were made from."""
     needs, after, optional, heavy = ('data',), ('kit', 'mods', 'settings'), True, True
+    MARK = ''           # a file in the folders Setup made: one without it is the player's own and stays as it is
 
     def __init__(self, kit, version, language, folder):
         super().__init__(kit, version, language)
         self.folder = Path(folder)
 
-    @staticmethod
-    def finish(work, target, romfs, sources, *lines):
+    def theirs(self, target):
+        return target.exists() and not (target / self.MARK).is_file()
+
+    def finish(self, work, target, romfs, sources, *lines):
         """patch.txt goes in last and the folder at once: half a patch is never read."""
         text = ['# Made by Setup from your own copy of the mod.', *lines]
         for path in sorted(sources):
             file = romfs / path
             text.append(f'source={path}\t{file.stat().st_size}\t{digest_file(file)}')
+        (work / self.MARK).write_text('', encoding='utf-8')
         (work / 'patch.txt').write_text('\n'.join(text) + '\n', encoding='utf-8')
         _move_in(work, target)
 
@@ -222,7 +226,7 @@ def digest_file(path):
 
 class Zgw(_ModPatch):
     """ZGW's Zelda for play without cel shading."""
-    name, target = 'zgw', PATCHES + '/zgw-clean-skin'
+    name, target, MARK = 'zgw', PATCHES + '/zgw-clean-skin', '.zgw-clean-skin'
     TOOLS = ('zgw_skin.py', 'zgw_eyes.py', 'zgw_face.py', 'zgw_matmaps.py', 'zgw_outfit_maps.py', 'imgops.py', 'txtg.py',
              'matl_index.py')
 
@@ -249,10 +253,10 @@ class Zgw(_ModPatch):
 
     @property
     def outputs(self):
-        return (self.target + '/patch.txt',) if self.mod() else ()
+        return (self.target + '/patch.txt',) if self.mod() and not self.theirs(self.folder / self.target) else ()
 
     def ready(self, folder):
-        return bool(self.mod()) or not (folder / self.target).exists()
+        return bool(self.mod()) or not (folder / self.target / self.MARK).is_file()
 
     def key(self):
         mod = self.mod()
@@ -270,6 +274,9 @@ class Zgw(_ModPatch):
 
     def make(self, job):
         target, mod = job.folder / self.target, self.mod()
+        if self.theirs(target):
+            job.log(f'{target} is a folder of yours: left as it is')
+            return
         if not mod:
             _clear(target)
             return
@@ -277,9 +284,9 @@ class Zgw(_ModPatch):
         work = job.folder / WORK / 'zgw'
         _clear(work)
         work.mkdir(parents=True)
-        before = ('--previous', target) if target.is_dir() else ()
+        # --previous also without an older folder: only with it the tool notes what the next run can use again
         code, last = self.kit.tool(job, 'tools/zgw_skin.py', '--zgw', romfs.parent, '--out', work, '--size', self.size(),
-                                   '--jobs', max(min(os.cpu_count() or 4, 16) // 2, 1), *before)
+                                   '--jobs', max(min(os.cpu_count() or 4, 16) // 2, 1), '--previous', target)
         if code:
             raise Failed('zgw', '\n'.join(last[-3:]))
         made = [p.relative_to(work / 'romfs').as_posix() for p in (work / 'romfs').rglob('*') if p.is_file()]
@@ -289,7 +296,7 @@ class Zgw(_ModPatch):
 
 class Ground(_ModPatch):
     """The ground texture of a 4K pack without the pack's reddish lines."""
-    name, FILE = 'ground', 'TexToGo/MaterialAlb.txtg'
+    name, FILE, MARK = 'ground', 'TexToGo/MaterialAlb.txtg', '.ground-bands'
     CHECKED = 'build-cache/ground.json'         # what was made or left alone, by mod
 
     def packs(self):
@@ -310,6 +317,9 @@ class Ground(_ModPatch):
         packs, checked, now = self.packs(), read_json(job.folder / self.CHECKED), {}
         for name, romfs in packs.items():
             target, file = job.folder / self.place(name), romfs / self.FILE
+            if self.theirs(target):
+                job.log(f'{target} is a folder of yours: left as it is')
+                continue
             seen = [digest_file(file), digest(self.kit / 'tools/ground_bands.py')]
             old = checked.get(name, {})
             if old.get('from') == seen and (target / 'patch.txt').is_file() == old.get('made'):
@@ -331,7 +341,7 @@ class Ground(_ModPatch):
             now[name] = {'from': seen, 'made': code == 0}
             write_json(job.folder / self.CHECKED, {**checked, **now})
         for old in (job.folder / PATCHES).glob('ground-bands-*'):
-            if old not in {job.folder / self.place(name) for name in packs}:
+            if not self.theirs(old) and old not in {job.folder / self.place(name) for name in packs}:
                 _clear(old)
         if packs or checked:
             write_json(job.folder / self.CHECKED, now)
