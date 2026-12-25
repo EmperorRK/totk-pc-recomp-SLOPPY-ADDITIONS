@@ -108,6 +108,9 @@ The latest setup includes the features below. Each dated entry records what chan
   Windows would not delete what an earlier update left behind. Read-only files are now deleted, anything else that
   is stuck is left aside while the update goes on, and `logs/update-fail.log` names the file and Windows' reason.
 - **The game's own ambient occlusion can be turned down or off** (Lighting tab, Ambient occlusion, `game_ao`), so XeGTAO or the ray-traced occlusion can take its place (issue #435).
+- **Smoother shadows on faces and legs:** *Detailed character shadows* no longer draws the nose's shadow as jagged
+  pieces, bands down the shins or a crisp shadow with a haze beside it. The chin's shadow reaches the neck, and on skin
+  the game's own coarse shadow no longer shows beside the ray-traced one.
 
 ## 1.9.0 — 2026-12-25
 
