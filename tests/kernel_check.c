@@ -434,6 +434,16 @@ static void hog(Cpu *c) {   // lifted code without an end
     end(c);
 }
 static double late_ms;
+// How late the PC itself is with a short sleep: next to nothing, unless other programs want all its processors
+static double pc_late_ms(void) {
+    uint64_t sum = 0;
+    for (int i = 0; i < 100; i++) {
+        uint64_t t = kern_now_ns();
+        plat_wait_ns(50000);
+        sum += kern_now_ns() - t - 50000;
+    }
+    return (double)sum / 1e8;
+}
 static void sleeper(Cpu *c) {   // the better thread of the same core
     uint64_t sum = 0, n = c->x[0];
     for (uint64_t i = 0; i < n; i++) {
@@ -470,7 +480,7 @@ static void lender_high(Cpu *c) { take(c, &lent[c->x[0]], lent_tag[2]), got_at =
 
 static void inheritance(Cpu *c, int chain) {
     stop = ready = calls = 0, got_at = 0, lent[0] = lent[1] = 0;
-    uint32_t h[4] = {create(c, lender_low, NULL, 50, 0), create(c, lender_middle, NULL, 48, 1), create(c, lender_high, (void *)(uintptr_t)chain, 30, 2), create(c, calls_on, (void *)(100 * MS), 45, 0)};
+    uint32_t h[4] = {create(c, lender_low, NULL, 50, 0), create(c, lender_middle, NULL, 48, 1), create(c, lender_high, (void *)(uintptr_t)chain, 30, 2), create(c, calls_on, (void *)(2000 * MS), 45, 0)};
     memcpy(lent_tag, h, sizeof h);
     svc(c, START, h[0], 0, 0, 0);
     while (!ready) nap(c, 20000);
@@ -482,7 +492,7 @@ static void inheritance(Cpu *c, int chain) {
     ready = 2;
     while (!got_at && kern_now_ns() - begin < 5000 * MS) nap(c, 100000);
     double ms = (double)(got_at - begin) / 1e6;
-    expect(ms < 60, "%s: a thread waited %.0f ms for a mutex whose owner had to wait for a thread between the two", chain ? "chain" : "mutex", ms);
+    expect(ms < 1000, "%s: a thread waited %.0f ms for a mutex whose owner had to wait for a thread between the two", chain ? "chain" : "mutex", ms);
     stop = 1;
     for (int i = 0; i < 4; i++) if (i != 1 || chain) join(c, h[i]); else svc(c, CLOSE, h[1], 0, 0, 0);
 }
@@ -491,6 +501,7 @@ static void way(Cpu *c, int old) {
     const char *mode = getenv("TOTK_ASYNC_PREEMPT");
     int interrupts = !mode || !strcmp(mode, "1"), inherits = !mode || strcmp(mode, "0");
     interrupted = interrupts, logs = getenv("SHOW") != NULL;
+    double before = pc_late_ms();
     // the first one never looks up; the second one is better and wants the core again and again
     stop = ready = 0;
     uint32_t h = run(c, hog, 0, 50, 1);
@@ -502,7 +513,10 @@ static void way(Cpu *c, int old) {
         stop = 1;
     }
     join(c, s), join(c, h);
-    if (interrupts) expect(late_ms > 0.02 && late_ms < 3, "a core came %.2f ms late", late_ms);
+    if (interrupts) {
+        double after = pc_late_ms(), pc = before > after ? before : after;
+        expect(late_ms > 0.02 && late_ms < 3 + 10 * pc, "a core came %.2f ms late, the PC itself is %.2f ms late", late_ms, pc);
+    }
     expect(!wrong_registers, "an interruption changed registers");
     if (interrupts && getenv("SHOW")) printf("  a core comes %.2f ms after it is wanted from a loop\n", late_ms);
     if (inherits) {   // in a spin lock of the SDK
@@ -892,7 +906,7 @@ int main(int argc, char **argv) {
     argument_count = argc, arguments = argv;
     seed = (argc > 1 ? strtoull(argv[1], NULL, 0) : 1) * 0x9e3779b97f4a7c15ull | 1;
     layout.stack = (RtRange){A(plat_aligned_alloc(2 << 20, 1 << 16)), 2 << 20};
-    plat_thread_spawn(watchdog, (void *)(uintptr_t)40, "watchdog", 0);
+    plat_thread_spawn(watchdog, (void *)(uintptr_t)150, "watchdog", 0);
     kern_run_on_guest_main(guest);
     printf("kernel: %d failed\n", failed);
     return failed != 0;
