@@ -44,6 +44,7 @@ static int g_font_bad;
 #include "menu_palette.h"   // the menu's custom colour palette (a C header, its own guards)
 #include "ui/amiibo_page.h"
 #include "ui/autobuild_page.h"
+#include "ui/outfits_page.h"
 #include "ui/actor_page.h"
 #include "ui/armor_effects_ui.h"
 #include "ui/game_hud.h"
@@ -95,6 +96,8 @@ extern "C" {
 #include "sysinfo.h"
 #include "ui/menu.h"
 #include "ui_text.h"
+#include "vk_itemtype.h"
+#include "vk_itempick.h"
 #include "vk_matlayer.h"
 #include "vk_prof.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
@@ -839,7 +842,7 @@ extern "C" void menu_vk_release(void) {
 // (ui/menu_dock.inc kDock), not the function's.
 enum { TAB_DISPLAY, TAB_PERFORMANCE, TAB_IMAGE, TAB_LIGHTING, TAB_MATERIALS, TAB_COLOR, TAB_LOOKS, TAB_SHADERS,
        TAB_GAMEPLAY, TAB_ONLINE, TAB_PLAYERS, TAB_TRADE, TAB_CONNECTION, TAB_QOL, TAB_INVENTORY, TAB_CONTROLS, TAB_KEYBINDS, TAB_CAMERA,
-       TAB_MODS, TAB_TEXPACKS, TAB_AUTOBUILD, TAB_AMIIBO, TAB_ACTORS, TAB_CHEATS,
+       TAB_MODS, TAB_TEXPACKS, TAB_AUTOBUILD, TAB_AMIIBO, TAB_ACTORS, TAB_OUTFITS, TAB_CHEATS,
        TAB_GENERAL, TAB_COMPANION, TAB_SOUND, TAB_ADVANCED, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 64 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
@@ -964,6 +967,7 @@ static void test_apply_sets(uint64_t frame) {
                        s.look[1], s.own[1] ? " own" : "", s.look[2], s.own[2] ? " own" : "", s.look[3], s.own[3] ? " own" : "");
             else rt_log("armor dye: test: nothing read yet");
         }
+        else if (!strcmp(t.key, "TOTK_OUTFIT_TEST")) outfits_test(t.value);   // the Outfits page without the menu (ui/outfits_page.cpp)
         else if (!strcmp(t.key, "TOTK_SCREENSHOT_TEST")) screenshot_request();   // a press of the screenshot button
         else if (!strcmp(t.key, "TOTK_CAM_VIEW_TEST")) {   // the saved views' two menu buttons: save:N, go:N (N 1..5)
             const char *n = strchr(t.value, ':');
@@ -1784,6 +1788,7 @@ static void tab_lighting(float scale) {
         opt_slider("TOTK_GTAO_STRENGTH", UI_MENU_GTAO_STR, 0, 200, UI_MENU_GTAO_STR_DESC, 10, "%.0f %%");
         opt_slider("TOTK_GTAO_RADIUS", UI_MENU_GTAO_RAD, 0.2f, 4.0f, UI_MENU_GTAO_RAD_DESC, 0.1f, "%.1f m");
     }
+    opt_slider("TOTK_GAME_AO", UI_MENU_GAME_AO, 0, 100, UI_MENU_GAME_AO_DESC, 10, "%.0f %%");
 
     opt_group(UI_MENU_GRP_SSR);
     static const UiTextId rt_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH};
@@ -1826,6 +1831,8 @@ static void tab_lighting(float scale) {
         opt_choice("TOTK_WATER_TINT_COLOR", UI_MENU_WATER_TINT_COLOR, wt_col, 6, UI_MENU_WATER_TINT_COLOR_DESC);
     }
     opt_slider("TOTK_WATER_CAUSTICS", UI_MENU_WATER_CAUSTICS, 0, 100, UI_MENU_WATER_CAUSTICS_DESC, 10, "%.0f %%");
+    opt_slider("TOTK_WATER_FOAM", UI_MENU_WATER_FOAM, 0, 100, UI_MENU_WATER_FOAM_DESC, 10, "%.0f %%");
+    opt_slider("TOTK_WATER_GLOW", UI_MENU_WATER_GLOW, 0, 100, UI_MENU_WATER_GLOW_DESC, 10, "%.0f %%");
     opt_slider("TOTK_WATER_RAIN", UI_MENU_WATER_RAIN, 0, 100, UI_MENU_WATER_RAIN_DESC, 10, "%.0f %%");
 
     // vk_wlight.c: the lights the player sets down. The "new light" rows are what the next one placed gets
@@ -2023,7 +2030,71 @@ static const char *matl_kind_text(int kind) {
     }
 }
 
-// Materials: live per-material PBR response tuning backed by the 32x3 RGBA32F LUT in vk_matlayer.c and saved to
+// The Materials page's gloss per type of item (vk_itemtype.h), in percent, saved with the materials.
+static void matl_item_rows(void) {
+    static const struct { int type; UiTextId name, desc; } R[] = {
+        {VK_ITEM_ARMOR, UI_MENU_MATL_TYPE_ARMOR, UI_MENU_MATL_TYPE_ARMOR_DESC},
+        {VK_ITEM_WEAPON, UI_MENU_MATL_TYPE_WEAPON, UI_MENU_MATL_TYPE_WEAPON_DESC},
+        {VK_ITEM_ENEMY, UI_MENU_MATL_TYPE_ENEMY, UI_MENU_MATL_TYPE_ENEMY_DESC},
+        {VK_ITEM_PEOPLE, UI_MENU_MATL_TYPE_PEOPLE, UI_MENU_MATL_TYPE_PEOPLE_DESC},
+        {VK_ITEM_ITEM, UI_MENU_MATL_TYPE_ITEM, UI_MENU_MATL_TYPE_ITEM_DESC},
+        {VK_ITEM_STONE, UI_MENU_MATL_TYPE_STONE, UI_MENU_MATL_TYPE_STONE_DESC},
+        {VK_ITEM_TERRAIN, UI_MENU_MATL_TYPE_TERRAIN, UI_MENU_MATL_TYPE_TERRAIN_DESC},
+        {VK_ITEM_WOOD, UI_MENU_MATL_TYPE_WOOD, UI_MENU_MATL_TYPE_WOOD_DESC},
+        {VK_ITEM_METAL, UI_MENU_MATL_TYPE_METAL, UI_MENU_MATL_TYPE_METAL_DESC},
+        {VK_ITEM_CLOTH, UI_MENU_MATL_TYPE_CLOTH, UI_MENU_MATL_TYPE_CLOTH_DESC},
+        {VK_ITEM_PLANT, UI_MENU_MATL_TYPE_PLANT, UI_MENU_MATL_TYPE_PLANT_DESC},
+        {VK_ITEM_OBJECT, UI_MENU_MATL_TYPE_OBJECT, UI_MENU_MATL_TYPE_OBJECT_DESC},
+    };
+    opt_group_text(menu_text(UI_MENU_MATL_GRP_TYPES));
+    opt_text_str(menu_text(UI_MENU_MATL_TYPES_NOTE));
+    bool any = false;
+    for (const auto &r : R) {
+        float v = roundf(vk_itemtype_gloss(r.type) * 100.0f);
+        char id[32];
+        snprintf(id, sizeof id, "##matl_type_%s", vk_itemtype_key(r.type));
+        if (opt_slider_text(id, menu_text(r.name), &v, 0.0f, -100.0f, 100.0f, menu_text(r.desc), 5.0f, "%.0f %%")) {
+            vk_matlayer_type_set(r.type, v / 100.0f);
+            g_matl_save_at = plat_now_ns() + 400000000ull;
+        }
+        any |= v != 0.0f;
+    }
+    if (any && !strcmp(cfg_stored("TOTK_SSR_QUALITY"), "off"))
+        opt_text_str(menu_text(UI_MENU_MATL_TYPES_NO_SSR), true);
+    if (opt_text_row("##matl_type_reset", menu_text(UI_MENU_MATL_TYPES_RESET),
+                     menu_text(any ? UI_MENU_MATL_RESET : UI_MENU_MATL_AT_DEFAULT), nullptr,
+                     menu_text(UI_MENU_MATL_TYPES_RESET_DESC), false) == 2) {
+        for (const auto &r : R) vk_matlayer_type_set(r.type, 0.0f);
+        vk_matlayer_profile_save();
+        g_matl_save_at = 0;
+    }
+}
+
+// The Materials page's list of the surfaces picked with the gloss key (vk_itempick.h).
+static void matl_pick_rows(void) {
+    static VkItemPick list[VK_PICKS_MAX];
+    int n = vk_itempick_list(list, VK_PICKS_MAX);
+    opt_group_text(menu_text(UI_MENU_GLOSS_PICK_GRP));
+    opt_text_str(menu_text(UI_MENU_GLOSS_PICK_NOTE));
+    if (!n) return opt_text_str(menu_text(UI_MENU_GLOSS_PICK_EMPTY));
+    const char *levels[VK_PICK_LEVELS] = {menu_text(UI_MENU_GLOSS_PICK_REMOVE), menu_text(UI_MENU_GLOSS_PICK_SATIN),
+                                          menu_text(UI_MENU_GLOSS_PICK_POLISHED), menu_text(UI_MENU_GLOSS_PICK_WET)};
+    for (int i = 0; i < n; i++) {
+        char id[40], unnamed[32];
+        snprintf(id, sizeof id, "##matl_pick_%016llx", (unsigned long long)list[i].id);
+        snprintf(unnamed, sizeof unnamed, "%016llx", (unsigned long long)list[i].id);
+        int level = list[i].level;
+        if (opt_pick_text(id, list[i].name[0] ? list[i].name : unnamed, levels, VK_PICK_LEVELS, &level,
+                          menu_text(UI_MENU_GLOSS_PICK_ROW_DESC), nullptr))
+            vk_itempick_set(list[i].id, level);
+    }
+    if (!strcmp(cfg_stored("TOTK_SSR_QUALITY"), "off")) opt_text_str(menu_text(UI_MENU_MATL_TYPES_NO_SSR), true);
+    if (opt_text_row("##matl_pick_clear", menu_text(UI_MENU_GLOSS_PICK_CLEAR), menu_text(UI_MENU_GLOSS_PICK_REMOVE), nullptr,
+                     menu_text(UI_MENU_GLOSS_PICK_CLEAR_DESC), false) == 2)
+        vk_itempick_clear();
+}
+
+// Materials: live per-material PBR response tuning backed by the 32x4 RGBA32F LUT in vk_matlayer.c and saved to
 // materials.ini beside totk.ini. Covers all 17 outfit/skin material kinds plus Hair.
 static void tab_materials(float scale) {
     opt_begin("##materials", scale);
@@ -2037,6 +2108,9 @@ static void tab_materials(float scale) {
                         menu_text(UI_MENU_MATL_DEBUG_DESC), dbg)) {
         vk_matlayer_debug_set(!dbg);
     }
+
+    matl_item_rows();
+    matl_pick_rows();
 
     opt_group_text(menu_text(UI_MENU_MATL_GRP_MATERIAL));
     static int cur_idx = 0;   // 0..17 -> kind 1..18 (Cloth..Hair)
@@ -2549,6 +2623,10 @@ static void rows_freecam(void) {
         opt_button("##cam_pause", UI_MENU_PAUSE_NOW, UI_MENU_PAUSE_NOW_DESC,
                    menu_text(true_pause_active() ? UI_MENU_ON : UI_MENU_OFF)))
         true_pause_toggle();
+    if (true_pause_supported()) {
+        if (!freecam_available()) opt_disable_next(UI_MENU_FREECAM_OFF_NOTE);
+        opt_toggle("TOTK_FREECAM_PAUSE", UI_MENU_FREECAM_PAUSE, UI_MENU_FREECAM_PAUSE_DESC);
+    }
     int fc_supported = rt_game_version == 121 || rt_game_version == 143;
     if (!fc_supported) opt_disable_next(UI_MENU_FREECAM_PAD_V143);
     opt_toggle("TOTK_FREECAM_PATCH", UI_MENU_FREECAM, UI_MENU_FREECAM_DESC);
@@ -3228,6 +3306,7 @@ static const char *key_taken(const char *setting, char *note, size_t size) {
         {"TOTK_ANIM_KEY", UI_MENU_ANIM_KEY},
         {"TOTK_ZGW_POSE_KEY", UI_MENU_ZGW_POSE_KEY},
         {"TOTK_DOF_MEASURE_KEY", UI_MENU_DOF_MEASURE_KEY},
+        {"TOTK_GLOSS_PICK_KEY", UI_MENU_GLOSS_PICK_KEY},
         {"TOTK_WORLD_LIGHT_KEY", UI_MENU_WLIGHT_KEY},
         {"TOTK_EMITTER_KEY", UI_MENU_EMITTER_KEY},
         {"TOTK_ARMOR_NEXT_KEY", UI_MENU_ARMOR_NEXT_KEY},
@@ -3264,7 +3343,7 @@ static int port_key_taken(const char *setting) {
         "TOTK_EMITTER_KEY", "TOTK_ANIM_KEY", "TOTK_ZGW_POSE_KEY",
         "TOTK_COOP_CHAT_KEY", "TOTK_COOP_LOCAL_KEY", "TOTK_COOP_PRIVATE_KEY",
         "TOTK_COOP_TEAM_KEY",
-        "TOTK_SPAWN_AGAIN_KEY",
+        "TOTK_SPAWN_AGAIN_KEY", "TOTK_GLOSS_PICK_KEY",
     };
     const char *cur = cfg_value(setting);
     int key = !*cur || !strcasecmp(cur, "none") ? KEY_NONE : input_key_id(cur);
@@ -3333,6 +3412,7 @@ static const char *pad_taken(const char *setting, char *note, size_t size) {
         {"TOTK_ANIM_PAD", UI_MENU_ANIM_PAD},
         {"TOTK_ZGW_POSE_PAD", UI_MENU_ZGW_POSE_PAD},
         {"TOTK_DOF_MEASURE_PAD", UI_MENU_DOF_MEASURE_PAD},
+        {"TOTK_GLOSS_PICK_PAD", UI_MENU_GLOSS_PICK_PAD},
         {"TOTK_WORLD_LIGHT_PAD", UI_MENU_WLIGHT_PAD},
         {"TOTK_EMITTER_PAD", UI_MENU_EMITTER_PAD},
         {"TOTK_ARMOR_NEXT_PAD", UI_MENU_ARMOR_NEXT_PAD},
@@ -3582,6 +3662,12 @@ static void row_dof_measure_key(void) {
     static char note[64];
     binds_key_row("TOTK_DOF_MEASURE_KEY", UI_MENU_DOF_MEASURE_KEY, UI_MENU_DOF_MEASURE_KEY_DESC,
                   key_taken("TOTK_DOF_MEASURE_KEY", note, sizeof note));
+}
+
+static void row_gloss_pick_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_GLOSS_PICK_KEY", UI_MENU_GLOSS_PICK_KEY, UI_MENU_GLOSS_PICK_KEY_DESC,
+                  key_taken("TOTK_GLOSS_PICK_KEY", note, sizeof note));
 }
 
 static void row_world_light_key(void) {
@@ -4059,6 +4145,18 @@ static void tab_keybinds(float scale) {
     }
     row_dof_measure_key();
     {
+        static const char *const combos[] = {"none", "capture", "l+r+dpad_down", "zl+zr+dpad_down"};
+        static char lr[128], zlzr[128], note[64];
+        snprintf(lr, sizeof lr, "%s + %s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R),
+                 binds_pad_label(PAD_DPAD_DOWN));
+        snprintf(zlzr, sizeof zlzr, "%s + %s + %s", binds_pad_label(PAD_ZL), binds_pad_label(PAD_ZR),
+                 binds_pad_label(PAD_DPAD_DOWN));
+        const char *names[4] = {menu_text(UI_MENU_OFF), binds_pad_label(PAD_CAPTURE), lr, zlzr};
+        opt_choice_list("TOTK_GLOSS_PICK_PAD", UI_MENU_GLOSS_PICK_PAD, combos, names, 4, UI_MENU_GLOSS_PICK_PAD_DESC,
+                        -1, pad_taken("TOTK_GLOSS_PICK_PAD", note, sizeof note));
+    }
+    row_gloss_pick_key();
+    {
         static const char *const combos[] = {"none", "capture", "l+r+dpad_left", "zl+zr+dpad_left"};
         static char lr[128], zlzr[128], note[64];
         snprintf(lr, sizeof lr, "%s + %s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R),
@@ -4145,7 +4243,7 @@ static void tab_keybinds(float scale) {
             "FREECAM_FLIGHT_PLAY_PAD", "FREECAM_FLIGHT_PLAY_KEY",
             "COLOR_BYPASS_PAD", "EFFECTS_BYPASS_PAD", "EFFECTS_BYPASS_KEY",
             "COLOR_BYPASS_KEY", "QUICKSAVE_KEY", "QUICKLOAD_KEY", "CURSOR_KEY", "WALK_KEY",
-            "HUD_TOGGLE_KEY", "HUD_TOGGLE_PAD", "DOF_MEASURE_KEY", "DOF_MEASURE_PAD",
+            "HUD_TOGGLE_KEY", "HUD_TOGGLE_PAD", "DOF_MEASURE_KEY", "DOF_MEASURE_PAD", "GLOSS_PICK_KEY", "GLOSS_PICK_PAD",
             "WORLD_LIGHT_KEY", "WORLD_LIGHT_PAD", "ARMOR_NEXT_KEY", "ARMOR_BACK_KEY", "ARMOR_NEXT_PAD", "ARMOR_BACK_PAD",
             "FIRST_PERSON_KEY", "FIRST_PERSON_PAD", "RAGDOLL_KEY", "RAGDOLL_PAD", "HOOD_KEY", "HOOD_PAD", "ANIM_KEY", "ANIM_PAD",
             "ZGW_POSE_KEY", "ZGW_POSE_PAD",
@@ -4821,6 +4919,7 @@ static void rows_armor_sets(void) {
         cur != was)
         armor_sets_auto(pick, which[cur]);
     if (opt_button("##armor_save", UI_MENU_ARMOR_SAVE, UI_MENU_ARMOR_SAVE_DESC)) armor_sets_save(pick);
+    if (opt_button("##armor_code", UI_MENU_OUTFIT_CODE, UI_MENU_OUTFIT_SET_CODE_DESC)) outfit_share_set(pick);
     if (opt_button("##armor_clear", UI_MENU_ARMOR_CLEAR, UI_MENU_ARMOR_CLEAR_DESC)) armor_sets_clear(pick);
 }
 
@@ -5055,6 +5154,7 @@ static const UiTextId kTabNames[TAB_COUNT] = {
     UI_MENU_TAB_QOL,      UI_MENU_TAB_INVENTORY,   UI_MENU_TAB_CONTROLS,  UI_MENU_TAB_KEYBINDS,
     UI_MENU_TAB_CAMERA_PHOTO,
     UI_MENU_TAB_MODS,     UI_MENU_TAB_TEXPACKS,    UI_MENU_TAB_AUTOBUILD, UI_MENU_TAB_AMIIBO,    UI_MENU_TAB_ACTORS,
+    UI_MENU_TAB_OUTFITS,
     UI_MENU_TAB_CHEATS,
     UI_MENU_TAB_GENERAL,  UI_MENU_TAB_COMPANION,   UI_MENU_TAB_SOUND,     UI_MENU_TAB_ADVANCED};
 static int g_tab_request = -1;  // show this page (kDock) at the next layout; -1 none
@@ -5500,6 +5600,7 @@ static void draw_page(int tab, float scale) {
     case TAB_MODS: tab_mods(scale); break;
     case TAB_TEXPACKS: tab_texpacks(scale); break;
     case TAB_AUTOBUILD: tab_autobuild(scale); break;
+    case TAB_OUTFITS: tab_outfits(scale); break;
     case TAB_AMIIBO: tab_amiibo(scale); break;
     case TAB_ACTORS: tab_actors(scale); break;
     case TAB_CHEATS:
@@ -6516,18 +6617,19 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
 
 // Inventory+'s screens go into a draw list of their own, drawn over the foreground list: a clean photo keeps them and
 // leaves the other overlays out (menu_overlay_photo_draw). Emptied at the first use in a frame, as ImGui does with its own.
-static ImDrawList *g_inv_list;
-static int g_inv_list_frame = -1;
-static ImDrawList *inv_draw_list(void) {
-    if (!g_inv_list) g_inv_list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
-    if (g_inv_list_frame != ImGui::GetFrameCount()) {
-        g_inv_list_frame = ImGui::GetFrameCount();
-        g_inv_list->_ResetForNewFrame();
-        g_inv_list->PushTextureID(ImGui::GetIO().Fonts->TexID);
-        g_inv_list->PushClipRectFullScreen();
+struct PhotoList { ImDrawList *list; int frame; };
+static PhotoList g_inv_list = {nullptr, -1}, g_card_list = {nullptr, -1};   // card: an outfit card's caption, in its photo only
+static ImDrawList *photo_draw_list(PhotoList &l) {
+    if (!l.list) l.list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
+    if (l.frame != ImGui::GetFrameCount()) {
+        l.frame = ImGui::GetFrameCount();
+        l.list->_ResetForNewFrame();
+        l.list->PushTextureID(ImGui::GetIO().Fonts->TexID);
+        l.list->PushClipRectFullScreen();
     }
-    return g_inv_list;
+    return l.list;
 }
+static ImDrawList *inv_draw_list(void) { return photo_draw_list(g_inv_list); }
 
 // The pin keys and the pinned parts, beside the set rows' hint in the strip under the pouch grid.
 static void armor_pins_draw(const MenuTarget *t) {
@@ -7012,8 +7114,12 @@ static void coords_draw(float scale) {
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 235), text);
 }
 
+static const MenuTarget *g_target;
+const MenuTarget *menu_target(void) { return g_target; }
+
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
+    g_target = t;
     coords_feed_tick();   // runs with every present, whether or not anything is drawn
     update_tick();   // the toast when a background update download is ready
     cheats_frame(frame);   // the data cheats and the buttons of the cheats that need them held
@@ -7026,6 +7132,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     amiibo_tick();
     autobuild_tick();   // the Autobuild test hooks (TOTK_TEST_AUTOBUILD)
     actor_page_tick();
+    outfits_tick();   // an outfit card under way
     qol_apply();
     bool open = g_open.load(std::memory_order_relaxed);
     int coop_shown = coop_menu_overlay_begin();   // ui/coop_overlay.cpp: names, messages or a panel to draw
@@ -7041,7 +7148,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             open = true;
         } else if (!g_perf_mode && !coop_shown && !toast_live() && !coords_live() && !m1_durability_frames() && !armor_overlay_live() &&
                    !inv_armor_tab() && !inv_armor_pins() && !mods_overlay_live() && !guides_live() && !path_overlay_live() && !flight_overlay_live() && !map_chests_live() && !armor_effects_live() &&
-                   !game_hud_live()) {
+                   !game_hud_live() && !screenshot_card()) {
             layout_edit_stop();
             return 0;
         }
@@ -7139,8 +7246,9 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (!open && inv_armor_pins()) armor_pins_draw(t);
     if (!open) map_chests_draw(t);
     coords_draw(scale);
+    if (screenshot_card() && screenshot_taking()) outfit_card_draw(photo_draw_list(g_card_list), (int)t->width, (int)t->height);
     ImGui::Render();
-    if (g_inv_list_frame == ImGui::GetFrameCount()) ImGui::GetDrawData()->AddDrawList(g_inv_list);
+    if (g_inv_list.frame == ImGui::GetFrameCount()) ImGui::GetDrawData()->AddDrawList(g_inv_list.list);
     if (open && !layout_edit_on()) dock_hide(ImGui::GetDrawData());
     if (open) g_save_pending = opt_save_tick(0) | folders_wait | matl_save_tick(0);
     g_cost_ns += plat_now_ns() - t0;
@@ -7174,7 +7282,8 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
 }
 
 extern "C" int menu_overlay_photo(void) {
-    return g_ctx_ok && g_vk_ok && g_inv_list && g_inv_list_frame == ImGui::GetFrameCount() && g_inv_list->VtxBuffer.Size > 0;
+    const PhotoList &l = screenshot_card() ? g_card_list : g_inv_list;
+    return g_ctx_ok && g_vk_ok && l.list && l.frame == ImGui::GetFrameCount() && l.list->VtxBuffer.Size > 0;
 }
 
 // A second set of vertex buffers in this frame: the back end has four (vk_up), enough for two frames in flight.
@@ -7187,7 +7296,7 @@ extern "C" void menu_overlay_photo_draw(VkCommandBuffer cb) {
     d.DisplaySize = all->DisplaySize;
     d.FramebufferScale = all->FramebufferScale;
     d.OwnerViewport = all->OwnerViewport;
-    d.AddDrawList(g_inv_list);
+    d.AddDrawList(screenshot_card() ? g_card_list.list : g_inv_list.list);
     ImGui_ImplVulkan_RenderDrawData(&d, cb);
 }
 

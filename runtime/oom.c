@@ -3,7 +3,7 @@
 // Windows refuses commit beyond the current limit while it grows a system-managed page file, and on some drivers device
 // memory counts as process commit (vk_memory.c vk_mem_host_probe), so for a moment every allocation of the process can
 // fail and the same request succeeds a little later. The failure sites (memory.c commit, vk_memory.c vk_staging,
-// vk_texture.c create_tex, vk_exec_draw.c transient chunks, nvn_api_cmd.c realloc_wait) ask the Vulkan back end to give
+// vk_texture.c create_tex, vk_exec_draw.c transient chunks, nvn_blocks.c) ask the Vulkan back end to give
 // memory back (rt_oom_request: released textures and headroom blocks, at its next submit, where its locks are free) and
 // retry for up to OOM_WAIT_MS before they end the game.
 //

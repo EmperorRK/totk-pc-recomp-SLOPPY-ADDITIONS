@@ -243,8 +243,9 @@ def _copy_saves(src, dest):
         shutil.copy2(src / 'account.uid', dest / 'account.uid')
 
 
-def create(install, name, copy_saves=False, with_mods=True):
-    """A new profile beside the one in use, with its saves or none and its mod list or every mod off. Not selected."""
+def create(install, name, copy_saves=False, with_mods=True, stored=None):
+    """A new profile beside the one in use, with its saves or none and its mod list, every mod off, or the MOD_KEYS of
+    stored. Not selected."""
     install = Path(install)
     _no_override()
     with locked(install):
@@ -268,7 +269,7 @@ def create(install, name, copy_saves=False, with_mods=True):
             if stage.exists():
                 shutil.rmtree(stage, ignore_errors=True)
         entry = {'id': pid, 'name': name, 'dir': f'{FOLDER}/{pid}',
-                 'mods': mod_list(install) if with_mods else without_mods(install),
+                 'mods': stored or (mod_list(install) if with_mods else without_mods(install)),
                  'start': startset.values(_read_ini(install)[0])}
         _store(install, entries + [entry])
         return pid

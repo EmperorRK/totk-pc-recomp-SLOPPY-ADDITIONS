@@ -14,6 +14,9 @@ Switches and sites
       flags they write. br and ret cannot be patched, and only the last word may leave (bl, b, a conditional branch, ret).
       A word may also be
         @page:x<n>             adrp x<n>, <patch page>, for data the runtime shares with the patch
+        @load:<w|x><n>+<at>    two instructions that load w<n> or x<n> from <at> on the patch page: @page:x<n> and an ldr
+        @host:<at>             bl to <at> on the patch page, where the runtime has a host function. It writes X30, and the
+                               function may change what a called function may (X0-X18, the vector registers)
         @call:<module>+<at>    a call that leaves X30 alone and may change every other register, as an inline hook does
                                (recomp/flags.py says what happens to the flags). The site's own instruction may follow
                                it. On the patch page it calls a host function, void f_<address>(Cpu *c).
@@ -118,6 +121,25 @@ def adrp(pc, target, rd):
     if not -(1 << 20) <= pages < 1 << 20:
         raise PatchError(f'{pc:#x}: patch page {target:#x} out of ADRP range')
     return 0x90000000 | bits(pages, 0, 2) << 29 | bits(pages, 2, 19) << 5 | rd
+
+
+def branch_link(pc, target):
+    """The word `bl target` at pc."""
+    words = target - pc >> 2
+    if (target - pc) & 3 or not -(1 << 25) <= words < 1 << 25:
+        raise PatchError(f'{pc:#x}: {target:#x} is out of reach of a bl')
+    return 0x94000000 | bits(words, 0, 26)
+
+
+def page_load(text):
+    """[adrp, ldr] for the text after `@load:`, <w|x><register>+<offset on the patch page>, or None if it is not that."""
+    m = re.fullmatch(r'([wx])(\d+)\+([0-9a-f]+)', text)
+    if not m:
+        return None
+    wide, reg, at = m[1] == 'x', int(m[2]), int(m[3], 16)
+    if reg > 30 or at >= PAGE or at % (8 if wide else 4):
+        return None
+    return [('page', reg), (0xF9400000 | at >> 3 << 10 if wide else 0xB9400000 | at >> 2 << 10) | reg << 5 | reg]
 
 
 def adrp_add(pc, w, w2):
@@ -245,6 +267,8 @@ class Table:
                 return w
             if w[0] == 'page':
                 return adrp(a, self.page, w[1])
+            if w[0] == 'bl':
+                return branch_link(a, self.page + w[1])
             _, module, offset = w
             if module not in bases:
                 raise PatchError(f'{name}+{a - base:#x}: @call into {module}, which is not in the layout')
@@ -414,12 +438,26 @@ class _Reader:
             raise self.error(f'expected <module>+<offset>, not {text!r}')
         return self.module(module), self.number(offset)
 
-    def word(self, text):
-        if text.startswith('@page:x'):
-            return 'page', self.number(text[7:], 10)
-        if text.startswith('@call:'):
-            return 'call', *self.place(text[6:])
-        return self.number(text)
+    def words(self, texts):
+        out = []
+        for text in texts:
+            kind, colon, rest = text.partition(':')
+            if not colon:
+                out.append(self.number(text))
+            elif kind == '@page' and rest[:1] == 'x':
+                out.append(('page', self.number(rest[1:], 10)))
+            elif kind == '@call':
+                out.append(('call', *self.place(rest)))
+            elif kind == '@host':
+                at = self.number(rest)
+                if at >= 2 * PAGE or at % 16:   # the runtime places its functions 16 bytes apart (co-op has the next page)
+                    raise self.error(f'{text}: no place of a host function')
+                out.append(('bl', at))
+            elif kind == '@load' and page_load(rest):
+                out += page_load(rest)
+            else:
+                raise self.error(f'{text!r} is no word')
+        return out
 
     def choose(self, places, name, offset, choice):
         """Adds choice, (set, ..., original word), to those at a place."""
@@ -444,7 +482,7 @@ class _Reader:
 
     def site(self, set_name, module, offset, original, *words):
         self.choose(self.table.sites, self.module(module), self.number(offset),
-                    (self.set_named(set_name), [self.word(w) for w in words], self.number(original)))
+                    (self.set_named(set_name), self.words(words), self.number(original)))
 
     def code(self, set_name, module, offset, old, new):
         self.choose(self.table.codes, self.module(module), self.number(offset),

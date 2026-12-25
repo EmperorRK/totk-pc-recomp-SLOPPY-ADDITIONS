@@ -1,31 +1,31 @@
-# Adapted from nxnative dm/tools/patch_nso.py @ 6d34984 (MIT, Copyright (c) 2026 seedds): the spin wait search
-# ("Spin waits": spin_rw, spin_kind, spin_rmw, spin_lock, spin_store, spin_quick, spin_region, spin_region1).
-"""Find the spin waits of the ExeFS modules and print them as `spin` lines of a patch table (recomp/patches.py).
+"""Find the loops of the game in which one thread waits for another, for the `spin` lines of a patch table.
 
-Usage: spin_waits.py --exefs build/extracted/v143/exefs --patches recomp/patches-v143.txt [--modules main,subsdk0,sdk]
+    python tools/spin_waits.py --exefs build/extracted/v143/exefs --patches recomp/patches-v143.txt
+                               [--modules main,subsdk0,sdk]
 
-A guest loop that polls memory until another thread changes it fills only its own core on the Switch, where a better
-thread pinned there preempts it. Here it holds one of the three virtual cores (runtime/kernel.c) and a host core, and
-when the poll takes and releases a lock on every pass, two pollers hand the lock's cache line between their cores so
-that the thread whose item it is rarely wins its exclusive store (nxnative 6d34984: Breath of the Wild's job queue,
-main+0xef62dc, CPU frames of 30-210 ms every 1-10 s). The generator sends the back-edges of such loops through
-rt_spin_gate (runtime/kernel.c kern_spin_gate), which slows the poll down and hands the virtual core to a waiting
-thread once the loop has polled for a while.
+On the Switch a thread that waits in a loop has a core to itself or gets pushed off it. Here it would sit on one of the
+few cores the game has while the thread it waits for may need that very core. The generated code therefore passes
+rt_spin_gate (runtime/kernel.c) each time such a loop starts over, and after a while the gate lets another thread in.
 
-A loop counts only when it provably cannot leave by itself. From its head T every path back to T (the region R,
-within SPIN_WIN bytes after T) runs loads, register and flag arithmetic, direct branches and barriers; no call, SVC,
-system register or event wait; nothing live at T is written in R. Allowed besides: an exclusive add of a constant
-that every path back to T undoes on the same address, a spin lock taken and released on the same address on every
-path, a failed attempt on a lock the current thread may hold (Search.try_lock, whose clrex is allowed), a test
-loop on a word inside R, and at most SPIN_STORES stores of registers R never writes (fixed values to
-fixed addresses, so the passes repeat after a few). Sites of the patch table are kept out of regions.
+What makes a loop a wait: going round once changes nothing, so the next round does exactly the same, until it reads
+something from memory that another thread changed. This script follows every way round a loop, up to WINDOW bytes long,
+and keeps track of what each register holds in terms of what it held at the start. A way round is a "pass". A loop is a
+wait when its passes read memory and
 
-Runs on the development machine (capstone); the table it prints is checked in, so the installer's generator needs
-no disassembler.
+  - every register that some pass reads before writing it still holds its old value,
+  - every counter or lock the pass changed with an exclusive store is back at its old value (a lock taken and released,
+    one added and taken off again), and
+  - every plain store writes a value that is the same in each pass to an address that is the same in each pass.
+
+Calls, system calls, waits for an event and atomic instructions end a way without a pass. So does a loop inside the
+loop that is a wait itself; a way through any other inner loop is no pass either, as that loop does something. An exclusive store is taken to succeed, as one
+that fails only tries again. Loops that start over when another thread got in between two reads count as well: they
+wait for nobody, but threads that fight over one place also do better taking turns. Places the patch table changes are kept out, as the patched code would be something else.
+
+Needs capstone, so the result is kept in the patch tables, and the installer does not search.
 """
 import argparse
 import re
-import struct
 import sys
 from pathlib import Path
 
@@ -39,423 +39,480 @@ import patches  # noqa: E402
 from layout import layout  # noqa: E402
 from nso import Nso  # noqa: E402
 
-SPIN_WIN = 512   # bytes from a backward branch back to its target
-SPIN_TOPS = {0x16, 0x17, 0x54, 0x34, 0x35, 0xB4, 0xB5, 0x36, 0x37, 0xB6, 0xB7}   # b, b.cond, cbz/cbnz, tbz/tbnz
-SPIN_PATHS, SPIN_STEPS, SPIN_STORES = 256, 4096, 4   # complete paths back to T; search steps; stores in a region
-SPIN_LSE = ('ldadd', 'ldclr', 'ldeor', 'ldset', 'ldsmax', 'ldsmin', 'ldumax', 'ldumin')
-SPIN_BAD = {'bl', 'blr', 'br', 'ret', 'eret', 'svc', 'hvc', 'smc', 'brk', 'hlt', 'udf', 'mrs', 'msr', 'sys', 'sysl',
-            'wfe', 'wfi', 'sev', 'sevl', 'clrex', 'dc', 'ic', 'at', 'tlbi', 'drps', 'dcps1', 'dcps2', 'dcps3', 'blraa',
-            'blrab', 'blraaz', 'blrabz', 'braa', 'brab', 'braaz', 'brabz', 'retaa', 'retab', 'eretaa', 'eretab'}
-# Words that end every path through them by their encoding alone: bl; br / blr / ret; svc / brk; stores (immediate,
-# unscaled, pre / post-index, register offset, vector); stp / stnp; LSE atomics. Exclusive stores and pre / post-index
-# loads are left to the full check.
-SPIN_STOP = ((0xFC000000, 0x94000000), (0xFE000000, 0xD6000000), (0xFF000000, 0xD4000000), (0x3FC00000, 0x39000000),
-             (0x3FC00000, 0x3D000000), (0x3FC00000, 0x3D800000), (0x3FE00000, 0x38000000), (0x3FE00C00, 0x38200800),
-             (0x3FE00000, 0x3C000000), (0x3FE00000, 0x3C800000), (0x3A400000, 0x28000000), (0x3F200C00, 0x38200000))
+WINDOW = 512          # bytes from a loop's head to its last branch back
+MOST_PASSES = 256     # a loop with more ways round is left alone
+MOST_STEPS = 4096     # and so is one that takes more instructions to follow
+MOST_STORES = 4       # plain stores in one loop
+
+FLAGS = 'nzcv'
+COMPARES = {'cmp', 'cmn', 'tst', 'fcmp', 'fcmpe'}
+CONDITIONAL_COMPARES = {'ccmp', 'ccmn', 'fccmp', 'fccmpe'}
+EXCLUSIVE_LOADS, EXCLUSIVE_STORES = {'ldxr', 'ldaxr'}, {'stxr', 'stlxr'}
+PLAIN_STORES = {'str', 'strb', 'strh', 'stur', 'sturb', 'sturh'}
+KEEPS_OLD_BITS = {'movk', 'bfi', 'bfxil', 'bfm', 'bfc', 'ins', 'mov.b', 'mov.h', 'mov.s', 'mov.d'}
+ATOMIC = re.compile(r'(cas|swp|ld(add|clr|eor|set|[su](max|min)))')
+SYSTEM = {'mrs', 'msr', 'sys', 'sysl', 'wfe', 'wfi', 'sev', 'sevl', 'dc', 'ic', 'at', 'tlbi'}
 
 
-class SpinNo(Exception):
-    pass
+class TooMany(Exception):
+    """The loop has more ways round than this script follows."""
 
 
-def norm(n):
-    """w / x views as x<n>, vector views as v<n>, zero registers as None."""
-    n = {'fp': 'x29', 'lr': 'x30', 'wsp': 'sp'}.get(n, n)
-    if n in ('wzr', 'xzr'):
+class DeadEnd(Exception):
+    """This way does not lead round the loop."""
+
+
+# ---------------------------------------------------------------- branches, read from the instruction words
+
+def signed(word, low, bits):
+    value = word >> low & (1 << bits) - 1
+    return value - (value >> bits - 1 << bits)
+
+
+def branch(word):
+    """(distance in bytes, whether it may also go on to the next instruction) of a direct branch, else None."""
+    if word >> 26 == 0b000101:                              # b
+        return signed(word, 0, 26) * 4, False
+    if word >> 24 == 0x54 or word >> 25 & 0x3F == 0b011010:   # b.cond, cbz and cbnz
+        return signed(word, 5, 19) * 4, True
+    if word >> 25 & 0x3F == 0b011011:                       # tbz and tbnz
+        return signed(word, 5, 14) * 4, True
+    return None
+
+
+def surely_ends(word):
+    """Calls, returns, exceptions and stores of register pairs, which no pass can hold."""
+    return (word >> 26 == 0b100101 or word >> 25 == 0b1101011 or word >> 24 == 0xD4
+            or word & 0x3A400000 == 0x28000000)
+
+
+# ---------------------------------------------------------------- what registers hold
+
+class Value:
+    """What a register holds when it is no plain number: how it was made and of what. Kinds: 'start' (what a register
+    held at the head of the loop), 'loaded' (something from memory, different each time), 'plus' (a value and a number),
+    'compared' (the flags after comparing a value with a number); any other kind is an instruction's text, with what it
+    worked on."""
+
+    __slots__ = ('kind', 'parts', 'leaves')
+
+    def __init__(self, kind, parts):
+        self.kind, self.parts = kind, parts
+        # The registers whose first value it is made of, and None if it is made of something from memory.
+        self.leaves = (frozenset(parts) if kind == 'start' else frozenset((None,)) if kind == 'loaded'
+                       else frozenset().union(*(leaves(part) for part in parts)))
+
+
+def leaves(value):
+    return value.leaves if isinstance(value, Value) else frozenset()
+
+
+class Values:
+    """Makes the values of one loop. The same kind and parts give the same object, so `is` compares whole values."""
+
+    def __init__(self):
+        self.made = {}
+
+    def make(self, kind, *parts):
+        key = (kind, *parts)
+        if key not in self.made:
+            self.made[key] = Value(kind, parts)
+        return self.made[key]
+
+    def plus(self, value, number):
+        if isinstance(value, int):
+            return value + number
+        if value.kind == 'plus':
+            value, number = value.parts[0], value.parts[1] + number
+        return self.make('plus', value, number) if number else value
+
+
+class Way:
+    """The state after some steps from the head of the loop."""
+
+    def __init__(self, values):
+        self.values = values
+        self.registers = {}      # register -> value, for those written
+        self.known = {}          # value -> the number it must be, from the branches taken
+        self.changes = {}        # address of a counter or lock -> how far it is from its old value
+        self.watched = None      # (address, value) of the exclusive load a store may follow
+        self.stores = ()         # (instruction, address, value) of the plain stores
+        self.read = frozenset()  # registers read before they were written
+        self.trail = ()          # (address, state on arrival) of the instructions so far
+        self.loads = 0
+
+    def copy(self):
+        other = Way.__new__(Way)
+        other.__dict__.update(self.__dict__)
+        other.registers, other.known, other.changes = dict(self.registers), dict(self.known), dict(self.changes)
+        return other
+
+    def value(self, register):
+        if register is None:
+            return 0
+        if register not in self.registers:
+            self.read |= {register}
+            return self.values.make('start', register)
+        return self.number(self.registers[register])
+
+    def number(self, value):
+        """The number a value is known to be, or the value."""
+        if value in self.known:
+            return self.known[value]
+        if isinstance(value, Value) and value.kind == 'plus' and value.parts[0] in self.known:
+            return self.known[value.parts[0]] + value.parts[1]
+        return value
+
+    def now(self, register):
+        return self.registers.get(register, self.values.make('start', register))
+
+    def balanced(self):
+        """Whether every counter and lock is back at its old value."""
+        return all(change == 0 for change in self.changes.values())
+
+
+# ---------------------------------------------------------------- one instruction
+
+def plain_name(name):
+    """One name for all sizes of a register, and None for the zero register."""
+    if name in ('wzr', 'xzr'):
         return None
-    m = re.fullmatch(r'[wx](\d+)', n)
-    if m:
-        return 'x' + m.group(1)
-    m = re.fullmatch(r'[bhsdqv](\d+)', n)
-    return 'v' + m.group(1) if m else n
+    name = {'fp': 'x29', 'lr': 'x30', 'wsp': 'sp'}.get(name, name)
+    size, number = name[0], name[1:]
+    if number.isdigit():
+        return ('x' if size in 'wx' else 'v') + number
+    return name
 
+
+class Instruction:
+    """What following a way needs to know of an instruction, taken from capstone once."""
+
+    def __init__(self, ins):
+        self.at, self.name = ins.address, ins.mnemonic
+        self.operands = list(ins.operands)
+        name = lambda number: plain_name(ins.reg_name(number))
+        self.registers = [name(o.reg) if o.type == ARM64_OP_REG else None for o in self.operands]
+        self.widths = [ins.reg_name(o.reg)[0] if o.type == ARM64_OP_REG else '' for o in self.operands]
+        self.text = re.sub(r'\b([wxbhsdqv]\d+|sp|wsp|wzr|xzr|fp|lr)\b', 'r', f'{ins.mnemonic} {ins.op_str}')
+        self.memory = next((o.mem for o in self.operands if o.type == ARM64_OP_MEM), None)
+        self.base = name(self.memory.base) if self.memory and self.memory.base else None
+        self.index = name(self.memory.index) if self.memory and self.memory.index else None
+        self.moves_base = bool(ins.writeback)
+        self.shifted = any(o.shift.value for o in self.operands)
+        reads, writes = ins.regs_access()
+        self.reads = {name(r) for r in reads} - {None}
+        self.writes = {name(r) for r in writes} - {None}
+        self.is_load = self.memory is not None and self.name.startswith(('ld', 'prfm', 'prfum'))
+        # Capstone leaves some operands out of what is read or written, so the operands themselves count too.
+        used = set(self.registers) - {None}
+        first = set(self.registers[:1]) - {None}
+        if self.is_load:
+            self.writes |= used
+        elif self.name in COMPARES | CONDITIONAL_COMPARES:
+            self.reads |= used
+            self.writes = {FLAGS}
+        else:
+            self.reads |= used - first
+            self.writes |= first
+        if self.name in KEEPS_OLD_BITS:
+            self.reads |= first
+        self.fits = self.can_be_in_a_wait()
+
+    def can_be_in_a_wait(self):
+        name = self.name
+        if name in SYSTEM or ATOMIC.match(name):
+            return False
+        if name == 'stlr':
+            return self.registers[0] is None                 # only a lock being released
+        if name in PLAIN_STORES:
+            return not self.moves_base and not self.index and (self.widths[0] == 'w' or self.registers[0] is None)
+        return self.is_load or name in EXCLUSIVE_STORES or self.memory is None and not name.startswith('st')
+
+    def immediate(self, i):
+        return self.operands[i].imm if 0 <= i < len(self.operands) and self.operands[i].type == ARM64_OP_IMM else None
+
+
+def address_of(way, ins):
+    return way.values.plus(way.value(ins.base), ins.memory.disp)
+
+
+def condition(way, ins):
+    """(whether the branch at ins is taken, or None for either; the value it tests; the number that would make the
+    value equal, or None; whether it is taken when they are equal)"""
+    name = ins.name
+    if name.startswith('b.'):
+        flags = way.value(FLAGS)
+        if name in ('b.eq', 'b.ne') and isinstance(flags, Value) and flags.kind == 'compared':
+            tested, number, if_equal = way.number(flags.parts[0]), flags.parts[1], name == 'b.eq'
+        else:
+            return None, None, None, True
+    elif name in ('cbz', 'cbnz'):
+        tested, number, if_equal = way.value(ins.registers[0]), 0, name == 'cbz'
+    else:
+        tested = way.value(ins.registers[0])
+        if not isinstance(tested, int):
+            return None, None, None, True
+        return bool(tested >> ins.immediate(1) & 1) == (name == 'tbnz'), None, None, True
+    if isinstance(tested, int):
+        return (tested == number) == if_equal, None, None, True
+    return None, tested, number, if_equal
+
+
+def step(way, ins):
+    """Do an instruction that is no branch. Raises DeadEnd at an exclusive store of a kind no wait does."""
+    if ins.name == 'clrex':
+        way.watched = None
+    elif ins.name in EXCLUSIVE_STORES:
+        exclusive_store(way, ins)
+    elif ins.name == 'stlr':
+        address = address_of(way, ins)
+        way.changes[address] = release(way.changes.get(address))
+    elif ins.name in PLAIN_STORES:
+        way.stores += ((ins.at, address_of(way, ins), way.value(ins.registers[0])),)
+    elif ins.is_load:
+        load(way, ins)
+    else:
+        compute(way, ins)
+
+
+def load(way, ins):
+    way.loads += 1
+    fresh = {r: way.values.make('loaded', way.loads, r) for r in ins.writes}
+    if ins.name in EXCLUSIVE_LOADS:
+        way.watched = address_of(way, ins), fresh.get(ins.registers[0])
+    if ins.moves_base:
+        fresh[ins.base] = way.values.make(ins.text, *(way.value(r) for r in (ins.base, ins.index) if r))
+    else:
+        for r in (ins.base, ins.index):
+            way.value(r)   # noted as read
+    way.registers.update(fresh)
+
+
+def compute(way, ins):
+    name, registers, values = ins.name, ins.registers, way.values
+    number = ins.immediate(len(ins.operands) - 1)
+    if name == 'mov' and len(registers) == 2 and ins.widths[0] in 'wx' and ins.widths[1] in ('', 'w', 'x'):
+        result = {registers[0]: way.value(registers[1]) if number is None else number}
+    elif name in ('add', 'sub') and number is not None and not ins.shifted:
+        result = {registers[0]: values.plus(way.value(registers[1]), number if name == 'add' else -number)}
+    elif name == 'cmp' and number is not None and not ins.shifted:
+        result = {FLAGS: values.make('compared', way.value(registers[0]), number)}
+    else:
+        inputs = [way.value(r) for r in registers if r and r in ins.reads]
+        inputs += [way.value(r) for r in sorted(ins.reads - set(registers))]
+        result = {r: values.make(ins.text, r, *inputs) for r in ins.writes}
+    result.pop(None, None)
+    way.registers.update(result)
+
+
+def release(change):
+    """A lock's change once it is set to zero: none if the pass took it from zero, else unknown."""
+    return 0 if change == 'taken' else 'unknown'
+
+
+def exclusive_store(way, ins):
+    """Store to a counter or lock that was read before. Only three uses are understood: adding a number, taking a lock
+    that was found zero, and setting it back to zero."""
+    status, stored = ins.registers[0], way.value(ins.registers[1])
+    address = address_of(way, ins)
+    if not way.watched or way.watched[0] != address:
+        raise DeadEnd
+    found, way.watched = way.watched[1], None
+    change = way.changes.get(address, 0)
+    if isinstance(stored, Value) and stored.kind == 'plus' and stored.parts[0] is found and isinstance(change, int):
+        change += stored.parts[1]
+    elif stored == 0:
+        change = release(change)
+    elif way.number(found) == 0 and change == 0 and leaves(stored) - {None} and ins.registers[1]:
+        change = 'taken'
+    else:
+        raise DeadEnd
+    way.changes[address] = change
+    if status:
+        way.registers[status] = 0
+
+
+# ---------------------------------------------------------------- one loop
 
 class Search:
-    """The spin waits of one module image. touched: image offsets no region may contain (patch sites)."""
+    """The waits in one module. image: its bytes as loaded; end: where its code ends; patched: offsets the patch table
+    changes."""
 
-    def __init__(self, img, text_end, touched):
-        self.img, self.text_end, self.touched = img, text_end, touched
-        self.md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
-        self.md.detail = True
-        self.dec = {}
+    def __init__(self, image, end, patched=()):
+        self.words = memoryview(image)[:end & ~3].cast('I')
+        self.image, self.patched = image, set(patched)
+        self.decoder = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
+        self.decoder.detail = True
+        self.decoded = {}
 
-    def ins(self, a):
-        if a not in self.dec:
-            self.dec[a] = next(self.md.disasm(bytes(self.img[a:a + 4]), a), None) if 0 <= a < self.text_end else None
-        return self.dec[a]
+    def instruction(self, at):
+        if at not in self.decoded:
+            found = next(self.decoder.disasm(bytes(self.image[at:at + 4]), at), None)
+            self.decoded[at] = Instruction(found) if found else None
+        return self.decoded[at]
 
-    def word(self, a):
-        return struct.unpack_from('<I', self.img, a)[0]
+    def loops(self):
+        """{head: the branches back to it}"""
+        found = {}
+        for i, word in enumerate(self.words):
+            if word >> 24 & 0x7C in (0x14, 0x34) or word >> 24 == 0x54:   # any direct branch
+                there = branch(word)
+                if there and -WINDOW <= there[0] <= 0 and i * 4 + there[0] >= 0:
+                    found.setdefault(i * 4 + there[0], []).append(i * 4)
+        return found
 
-    def candidates(self):
-        """{loop head: [backward branches to it]}, branches at most SPIN_WIN bytes back."""
-        cand = {}
-        for o in range(0, self.text_end, 4):
-            w = self.word(o)
-            t = w >> 24
-            if t not in SPIN_TOPS:
+    def after(self, at, decode):
+        """Where an instruction can go on to. Without decode by its word alone, which is quick and rules out less."""
+        if at in self.patched:
+            return ()
+        word = self.words[at >> 2]
+        there = branch(word)
+        if there:
+            return (at + there[0], at + 4) if there[1] else (at + there[0],)
+        if surely_ends(word):
+            return ()
+        ins = self.instruction(at) if decode else None
+        return (at + 4,) if not decode or ins and ins.fits else ()
+
+    def on_the_way(self, head, last, decode):
+        """The instructions between head and last that lie on some way from head round to head."""
+        towards, todo = {}, [head]
+        seen = {head}
+        while todo:
+            at = todo.pop()
+            for to in self.after(at, decode):
+                if head <= to <= last:
+                    towards.setdefault(to, []).append(at)
+                    if to not in seen:
+                        seen.add(to)
+                        todo.append(to)
+        useful, todo = set(), [head]
+        while todo:
+            for at in towards.get(todo.pop(), ()):
+                if at not in useful:
+                    useful.add(at)
+                    todo.append(at)
+        return useful
+
+    def inner_wait(self, before, way, body):
+        """Whether the loop inside the loop that led from the state before back to the same place is a wait itself."""
+        if way.changes != before.changes or way.stores != before.stores:
+            return False
+        read, written = set(), set()
+        for at in body:
+            ins = self.instruction(at)
+            read |= ins.reads - written
+            written |= ins.writes
+        return all(way.now(r) == before.now(r) for r in read)
+
+    def passes(self, head, useful):
+        """Every way round the loop, as (address of the branch back, its state at the end)."""
+        found, steps, todo = [], 0, [(head, Way(Values()))]
+        busy = set()   # the instructions of inner loops that do something
+        while todo:
+            at, way = todo.pop()
+            earlier = next((i for i, (place, _) in enumerate(way.trail) if place == at), None)
+            if earlier is not None:
+                body = [place for place, _ in way.trail[earlier:]]
+                if not self.inner_wait(way.trail[earlier][1], way, body):
+                    busy.update(body)
                 continue
-            if t in (0x16, 0x17):
-                d = ((w & 0x3FFFFFF) - (1 << 26)) * 4
-            elif t & 0x7E == 0x36:
-                d = (((w >> 5) & 0x3FFF) - (1 << 14)) * 4 if w & 0x40000 else 4
-            elif t == 0x54:
-                d = (((w >> 5) & 0x7FFFF) - (1 << 19)) * 4 if w & 0x800000 and not w & 0x10 else 4
-            else:
-                d = (((w >> 5) & 0x7FFFF) - (1 << 19)) * 4 if w & 0x800000 else 4
-            if -SPIN_WIN <= d <= 0:
-                cand.setdefault(o + d, []).append(o)
-        return cand
+            steps += 1
+            if steps > MOST_STEPS:
+                raise TooMany
+            ins = self.instruction(at)
+            arrival = way.copy()
+            arrival.trail = ()
+            way.trail += ((at, arrival),)
+            for to, state in self.onward(at, ins, way):
+                if to == head:
+                    found.append((at, state))
+                    if len(found) > MOST_PASSES:
+                        raise TooMany
+                elif to in useful:
+                    todo.append((to, state))
+        return [(at, way) for at, way in found if busy.isdisjoint(place for place, _ in way.trail)]
 
-    @staticmethod
-    def rw(ins):
-        """(registers read, registers written). Capstone lists a compare's first operand as written and the flags as
-        read by cbz / tbz, and leaves out the destination of adds, so every register operand counts as well: operand 0
-        written and the others read, or for a load all of them written."""
-        m = ins.mnemonic
-        regs = [norm(ins.reg_name(o.reg)) for o in ins.operands if o.type == ARM64_OP_REG]
-        ops = set(regs) - {None}
-        if m in ('cbz', 'cbnz', 'tbz', 'tbnz'):
-            return ops, set()
-        if m.startswith('b.'):
-            return {'nzcv'}, set()
-        if m == 'b':
-            return set(), set()
-        if m in ('cmp', 'cmn', 'tst', 'fcmp', 'fcmpe'):
-            return ops, {'nzcv'}
-        if m in ('ccmp', 'ccmn', 'fccmp', 'fccmpe'):
-            return ops | {'nzcv'}, {'nzcv'}
-        r, w = ins.regs_access()
-        r = {norm(ins.reg_name(x)) for x in r} - {None}
-        w = {norm(ins.reg_name(x)) for x in w} - {None}
-        if m.startswith(('ld', 'prfm', 'prfum')):
-            return r, w | ops
-        return r | (set(regs[1:]) - {None}), w | (set(regs[:1]) - {None})
+    def onward(self, at, ins, way):
+        there = branch(self.words[at >> 2])
+        if not there:
+            try:
+                step(way, ins)
+            except DeadEnd:
+                return
+            yield at + 4, way
+        elif not there[1]:
+            yield at + there[0], way
+        else:
+            taken, tested, number, if_equal = condition(way, ins)
+            for choice, to in ((True, at + there[0]), (False, at + 4)):
+                if taken in (None, choice):
+                    state = way.copy()
+                    if tested is not None and choice == if_equal:
+                        state.known[tested] = number
+                    yield to, state
 
-    @staticmethod
-    def kind(ins):
-        """'br' direct branch, 'pc' adr / adrp, 'ok' a load or register / flag arithmetic, None anything else."""
-        if ins is None:
+    def wait(self, head, branches):
+        """The wait that starts at head -> {'head', 'back': the branches a pass takes back, 'code': its instructions,
+        'does': what it does beside reading}, or None."""
+        for decode in (False, True):
+            useful = self.on_the_way(head, max(branches), decode)
+            if head not in useful:
+                return None
+        try:
+            passes = self.passes(head, useful)
+        except TooMany:
             return None
-        m = ins.mnemonic
-        if m in ('b', 'cbz', 'cbnz', 'tbz', 'tbnz') or m.startswith('b.'):
-            return 'br'
-        if m in ('adr', 'adrp'):
-            return 'pc'
-        if m in SPIN_BAD or m.startswith(('st', 'cas', 'swp') + SPIN_LSE):
-            return None
-        mem = any(o.type == ARM64_OP_MEM for o in ins.operands)
-        if m.startswith(('ld', 'prfm', 'prfum')):
-            return 'ok' if mem else None   # no memory operand: a pc-relative literal load
-        return None if mem else 'ok'
-
-    def rmw(self, a):
-        """ld(a)xr wA,[xN]; add|sub wB,wA,#k; st(l)xr wS,wB,[xN]; cbnz wS,<the load> at a -> (xN, +-k, registers
-        written, the four instructions), or None."""
-        l = [self.ins(a + 4 * i) for i in range(4)]
-        if (None in l or l[0].mnemonic not in ('ldxr', 'ldaxr') or l[1].mnemonic not in ('add', 'sub')
-                or l[2].mnemonic not in ('stxr', 'stlxr') or l[3].mnemonic != 'cbnz'):
-            return None
-        r = lambda x, i: x.reg_name(x.operands[i].reg)
-        if len(l[1].operands) != 3 or l[1].operands[2].type != ARM64_OP_IMM or 'lsl' in l[1].op_str:
-            return None
-        base = l[0].operands[1].mem
-        if base.disp or base.index or l[2].operands[2].mem.base != base.base or l[2].operands[2].mem.disp:
-            return None
-        if r(l[1], 1) != r(l[0], 0) or r(l[2], 1) != r(l[1], 0) or r(l[3], 0) != r(l[2], 0) or l[3].operands[1].imm != a:
-            return None
-        k = l[1].operands[2].imm * (1 if l[1].mnemonic == 'add' else -1)
-        return norm(l[0].reg_name(base.base)), k, {norm(r(l[0], 0)), norm(r(l[1], 0)), norm(r(l[2], 0))} - {None}, l
-
-    def lock(self, a):
-        """An exclusive spin lock sequence or a test loop entered at a -> (kind, xN, its instructions, how many come
-        before a, how many from a on, registers read, registers written):
-          'acq'  ld(a)xr wA,[xN]; cbz wA,+16; clrex; b <the load>; st(l)xr wS,wK,[xN]; cbnz wS,<the load>
-          'rel'  clrex; ld(a)xr wA,[xN]; cmp wA,#k; b.ne <the clrex>; st(l)xr wS,wzr,[xN]; cbnz wS,<the load>
-                 (entered at the load), or stlr wzr,[xN]
-          'tst'  ldr|ldrb|ldrh wA,[xN{,#imm}]; cmp wA,#k; b.eq|b.ne <the load>"""
-        l = [self.ins(a + 4 * i) for i in range(6)]
-        if l[0] is None:
-            return None
-        r = lambda x, i: x.reg_name(x.operands[i].reg)
-        plain = lambda x, i: x.operands[i].type == ARM64_OP_MEM and not x.operands[i].mem.index and not x.operands[i].mem.disp
-        m0 = l[0].mnemonic
-        t = self.try_lock(a)
-        if t:
-            return t
-        if m0 in ('ldxr', 'ldaxr') and None not in l and r(l[0], 0).startswith('w') and plain(l[0], 1):
-            base = l[0].operands[1].mem.base
-            bn = norm(l[0].reg_name(base))
-            if (l[1].mnemonic == 'cbz' and r(l[1], 0) == r(l[0], 0) and l[1].operands[1].imm == a + 16
-                    and l[2].mnemonic == 'clrex' and l[3].mnemonic == 'b' and l[3].operands[0].imm == a
-                    and l[4].mnemonic in ('stxr', 'stlxr') and plain(l[4], 2) and l[4].operands[2].mem.base == base
-                    and r(l[4], 1) not in ('wzr', 'xzr')
-                    and l[5].mnemonic == 'cbnz' and r(l[5], 0) == r(l[4], 0) and l[5].operands[1].imm == a):
-                return 'acq', bn, l, 0, 6, {bn, norm(r(l[4], 1))}, {norm(r(l[0], 0)), norm(r(l[4], 0))}
-            p = self.ins(a - 4)
-            if (p is not None and p.mnemonic == 'clrex' and l[1].mnemonic == 'cmp' and r(l[1], 0) == r(l[0], 0)
-                    and l[1].operands[1].type == ARM64_OP_IMM and l[2].mnemonic == 'b.ne'
-                    and l[2].operands[0].imm == a - 4 and l[3].mnemonic in ('stxr', 'stlxr') and r(l[3], 1) == 'wzr'
-                    and plain(l[3], 2) and l[3].operands[2].mem.base == base and l[4].mnemonic == 'cbnz'
-                    and r(l[4], 0) == r(l[3], 0) and l[4].operands[1].imm == a):
-                return 'rel', bn, [p] + l[:5], 1, 5, {bn}, {norm(r(l[0], 0)), norm(r(l[3], 0)), 'nzcv'}
-        if m0 == 'stlr' and len(l[0].operands) == 2 and r(l[0], 0) in ('wzr', 'xzr') and plain(l[0], 1):
-            return 'rel', norm(l[0].reg_name(l[0].operands[1].mem.base)), l[:1], 0, 1, {norm(l[0].reg_name(l[0].operands[1].mem.base))}, set()
-        if (m0 in ('ldr', 'ldrb', 'ldrh') and None not in l[:3] and len(l[0].operands) == 2 and r(l[0], 0).startswith('w')
-                and l[0].operands[1].type == ARM64_OP_MEM and not l[0].operands[1].mem.index and not l[0].writeback
-                and l[1].mnemonic == 'cmp' and r(l[1], 0) == r(l[0], 0) and l[1].operands[1].type == ARM64_OP_IMM
-                and l[2].mnemonic in ('b.eq', 'b.ne') and l[2].operands[0].imm == a):
-            bn = norm(l[0].reg_name(l[0].operands[1].mem.base))
-            return 'tst', bn, l[:3], 0, 3, {bn}, {norm(r(l[0], 0)), 'nzcv'}
+        # A branch back that some pass takes with a counter or lock changed starts a round that differs.
+        uneven = {at for at, way in passes if not way.balanced()}
+        passes = [(at, way) for at, way in passes if at not in uneven]
+        while passes:
+            read = frozenset().union(*(way.read for _, way in passes))
+            changed = {r for _, way in passes for r in way.registers if way.now(r) is not way.values.make('start', r)}
+            # A pass whose stores differ from round to round makes progress. Without it the others may still be waits.
+            steady = [(at, way) for at, way in passes
+                      if not any(leaf is None or leaf in changed for _, address, value in way.stores
+                                 for leaf in leaves(address) | leaves(value))]
+            if len(steady) < len(passes):
+                passes = steady
+                continue
+            stores = {at for _, way in passes for at, _, _ in way.stores}
+            if not any(way.loads for _, way in passes):
+                return None
+            if len(stores) > MOST_STORES:
+                quiet = [(at, way) for at, way in passes if not way.stores]
+                passes = quiet
+                continue
+            if read & changed:
+                return None
+            does = [word for word, true in (('takes a lock or counter', any(way.changes for _, way in passes)),
+                                            ('stores', stores)) if true]
+            return {'head': head, 'back': sorted({at for at, _ in passes}), 'does': does,
+                    'code': sorted({place for _, way in passes for place, _ in way.trail})}
         return None
 
-    def try_lock(self, a):
-        """A failed attempt on a lock that may be held by the current thread (1.4.3's recursive spin lock, main+0xabe808;
-        1.2.1 builds the same lock without the clrex, main+0xfb8ea4), entered at a:
-          ld(a)xr xA,[xN]; cbnz xA,+20; st(l)xr wS,xK,[xN]; cbnz wS,<the load>; mov wF,#1; b +12; mov wF,wzr; clrex
-        -> ('try', ...) as for lock(), standing for the path where the lock is held: the load, wF = 0 and the clrex,
-        which only drops this core's exclusive reservation. The path that takes the lock stores and is no part of the
-        region; the caller tests wF and, when the owner is another thread, goes back to the load."""
-        l = [self.ins(a + 4 * i) for i in range(8)]
-        if None in l or l[0].mnemonic not in ('ldxr', 'ldaxr'):
-            return None
-        r = lambda x, i: x.reg_name(x.operands[i].reg)
-        plain = lambda x, i: x.operands[i].type == ARM64_OP_MEM and not x.operands[i].mem.index and not x.operands[i].mem.disp
-        if not plain(l[0], 1):
-            return None
-        base = l[0].operands[1].mem.base
-        bn = norm(l[0].reg_name(base))
-        imm = lambda x, i: x.operands[i].type == ARM64_OP_IMM and x.operands[i].imm
-        if not (l[1].mnemonic == 'cbnz' and r(l[1], 0) == r(l[0], 0) and l[1].operands[1].imm == a + 24
-                and l[2].mnemonic in ('stxr', 'stlxr') and plain(l[2], 2) and l[2].operands[2].mem.base == base
-                and r(l[2], 1) not in ('wzr', 'xzr') and l[2].operands[1].reg != l[0].operands[0].reg
-                and l[3].mnemonic == 'cbnz' and r(l[3], 0) == r(l[2], 0) and l[3].operands[1].imm == a
-                and l[4].mnemonic == 'mov' and imm(l[4], 1) == 1 and r(l[4], 0).startswith('w')
-                and l[5].mnemonic == 'b' and l[5].operands[0].imm == a + 32
-                and l[6].mnemonic == 'mov' and r(l[6], 0) == r(l[4], 0) and r(l[6], 1) == 'wzr'
-                and l[7].mnemonic == 'clrex'):
-            return None
-        return 'try', bn, l, 0, 8, {bn}, {norm(r(l[0], 0)), norm(r(l[2], 0)), norm(r(l[4], 0))}
-
-    @staticmethod
-    def store(ins):
-        """str / strb / strh / stur / sturb / sturh of a w register or zr to [xN{,#imm}] (no writeback, no register
-        offset) -> (value register or None for zr, base register), or None."""
-        if (ins is None or ins.mnemonic not in ('str', 'strb', 'strh', 'stur', 'sturb', 'sturh') or ins.writeback
-                or len(ins.operands) != 2):
-            return None
-        v, o = ins.operands
-        if v.type != ARM64_OP_REG or o.type != ARM64_OP_MEM or o.mem.index:
-            return None
-        vn = ins.reg_name(v.reg)
-        if not (vn.startswith('w') or vn == 'xzr'):
-            return None
-        return norm(vn), norm(ins.reg_name(o.mem.base))
-
-    def quick(self, T, hi):
-        """A back-edge to T can be reached from T without passing a word of SPIN_STOP (only such heads get the full
-        check, which decodes)."""
-        seen, todo = set(), [T]
-        while todo:
-            a = todo.pop()
-            if a in seen or not T <= a <= hi:
-                continue
-            seen.add(a)
-            w = self.word(a)
-            t = w >> 24
-            if 0x14 <= t <= 0x17:
-                succ = (a + (((w & 0x3FFFFFF) ^ 0x2000000) - 0x2000000) * 4,)
-            elif t == 0x54 or t & 0x7E == 0x34:
-                succ = (a + ((((w >> 5) & 0x7FFFF) ^ 0x40000) - 0x40000) * 4, a + 4)
-            elif t & 0x7E == 0x36:
-                succ = (a + ((((w >> 5) & 0x3FFF) ^ 0x2000) - 0x2000) * 4, a + 4)
-            elif any(w & m == v for m, v in SPIN_STOP) and not (
-                    w & 0xBFC00000 in (0xB9000000, 0x39000000, 0x79000000)
-                    or w & 0xBFE00C00 in (0xB8000000, 0x38000000, 0x78000000)):
-                continue   # str / strb / strh (immediate, unscaled) may store the same on every pass
-            else:
-                succ = (a + 4,)
-            if T in succ:
-                return True
-            todo.extend(succ)
-        return False
-
-    def region(self, T, bes):
-        """The spin wait with head T (bes: the backward branches to T) -> dict, or None. A store whose value or
-        address a pass changes is no part of a region: the paths through it are dropped and the region is found again
-        without them. The region without stores is taken instead when the wider one does not cover its back-edges."""
-        ban, g = set(), None
-        for _ in range(8):
-            g = self.region1(T, bes, ban, True)
-            if not isinstance(g, set):
-                break
-            ban |= g
-        old = self.region1(T, bes, set(), False)
-        return g if isinstance(g, dict) and (not old or old['valid'] <= g['valid']) else old
-
-    def region1(self, T, bes, ban, stores):
-        hi = max(bes)
-        if not self.quick(T, hi):
-            return None
-        nodes, back, bad, inner = {}, set(), set(), set()
-        todo = [T]
-        while todo:
-            a = todo.pop()
-            if a in nodes or a in bad:
-                continue
-            if a in ban:
-                bad.add(a)
-                continue
-            rmw = self.rmw(a) if a + 12 <= hi and self.word(a) & 0x3FE00000 == 0x08400000 else None   # ldxr / ldaxr
-            lk = None if rmw else self.lock(a)
-            if lk and lk[0] == 'tst' and a == T:
-                lk = None   # the region's own test loop
-            if rmw:
-                n = {'kind': 'rmw', 'base': rmw[0], 'k': rmw[1], 'ins': rmw[3], 'uses': {rmw[0]}, 'defs': rmw[2],
-                     'succ': [a + 16]}
-            elif lk:
-                n = {'kind': lk[0], 'base': lk[1], 'k': {'acq': 1, 'rel': -1, 'tst': 0, 'try': 0}[lk[0]], 'ins': lk[2],
-                     'pre': lk[3], 'uses': lk[5], 'defs': lk[6], 'succ': [a + 4 * lk[4]]}
-            elif stores and self.store(self.ins(a)):
-                x = self.ins(a)
-                st = self.store(x)
-                n = {'kind': 'stc', 'st': st, 'ins': [x], 'uses': {st[1]} | ({st[0]} - {None}), 'defs': set(),
-                     'succ': [a + 4]}
-            else:
-                x = self.ins(a)
-                k = self.kind(x)
-                if k is None:
-                    bad.add(a)
-                    continue
-                if k == 'br':
-                    t = x.operands[-1].imm
-                    succ = [t] if x.mnemonic == 'b' else [t, a + 4]
-                else:
-                    succ = [a + 4]
-                n = {'kind': k, 'ins': [x], 'succ': succ}
-            pre = n.get('pre', 0)
-            if any(a + 4 * (i - pre) in self.touched for i in range(len(n['ins']))):
-                bad.add(a)
-                continue
-            nodes[a] = n
-            if n['kind'] == 'rmw':
-                inner |= {a + 4, a + 8, a + 12}
-            if n['kind'] in ('acq', 'rel', 'tst', 'try'):
-                inner |= {a + 4 * (i - pre) for i in range(len(n['ins']))} - {a}
-            for s in n['succ']:
-                if s == T:
-                    back.add(a)
-                elif T < s <= hi:
-                    todo.append(s)
-        if not back or inner & set(nodes) or any(s in inner for n in nodes.values() for s in n['succ']):
-            return None
-
-        def prune(ends):
-            keep, more = set(ends), True
-            while more:
-                more = False
-                for a, n in nodes.items():
-                    if a not in keep and any(s in keep and s != T for s in n['succ']):
-                        keep.add(a)
-                        more = True
-            return keep
-
-        R = prune(back)
-        for a in R:
-            if 'uses' not in nodes[a]:
-                nodes[a]['uses'], nodes[a]['defs'] = self.rw(nodes[a]['ins'][0])
-        # Every path from T to a back-edge: no inner cycle, and the exclusive adds on each address (a register between
-        # two writes to it) sum to 0; a lock is taken at most once and released after it.
-        bad_back, cnt = set(), [0, 0]
-
-        def walk(a, onpath, ver, delta):
-            cnt[1] += 1
-            if cnt[1] > SPIN_STEPS:
-                raise SpinNo
-            n = nodes[a]
-            if n['kind'] in ('rmw', 'acq', 'rel'):
-                key = (n['kind'] != 'rmw', n['base'], ver.get(n['base'], 0))
-                delta = dict(delta)
-                delta[key] = delta.get(key, 0) + n['k']
-                if n['kind'] != 'rmw' and not 0 <= delta[key] <= 1:
-                    raise SpinNo
-            if n['defs']:
-                ver = dict(ver)
-                ver.update({r: ver.get(r, 0) + 1 for r in n['defs']})
-            for s in n['succ']:
-                if s == T:
-                    cnt[0] += 1
-                    if cnt[0] > SPIN_PATHS:
-                        raise SpinNo
-                    if any(delta.values()):
-                        bad_back.add(a)
-                elif s in R:
-                    if s in onpath:
-                        raise SpinNo
-                    walk(s, onpath | {s}, ver, delta)
-
-        try:
-            walk(T, {T}, {}, {})
-        except (SpinNo, RecursionError):
-            return None
-        valid = back - bad_back
-        if not valid:
-            return None
-        R = prune(valid)
-        # No state carried from one pass to the next: nothing live at T is written in R.
-        live, more = {a: set() for a in R}, True
-        while more:
-            more = False
-            for a in sorted(R, reverse=True):
-                n, out = nodes[a], set()
-                for s in n['succ']:
-                    if s == T:
-                        out |= live[T] if a in valid else set()
-                    elif s in R:
-                        out |= live[s]
-                new = n['uses'] | (out - n['defs'])
-                if new != live[a]:
-                    live[a] = new
-                    more = True
-        defs = set().union(*(nodes[a]['defs'] for a in R))
-        if any(nodes[a]['kind'] == 'stc' for a in R) and not any(
-                nodes[a]['kind'] in ('rmw', 'acq', 'rel', 'tst', 'try') or nodes[a]['ins'][0].mnemonic.startswith('ld')
-                for a in R):
-            return None   # stores and nothing polled
-        vary = {a for a in R if nodes[a]['kind'] == 'stc' and nodes[a]['uses'] & defs}
-        if vary:
-            return vary
-        if sum(nodes[a]['kind'] == 'stc' for a in R) > SPIN_STORES:
-            return None
-        if live[T] & defs:
-            return None
-        kinds = sorted({nodes[a]['kind'] for a in R} & {'rmw', 'acq', 'rel', 'tst', 'try', 'stc'})
-        return {'T': T, 'R': sorted(R), 'valid': valid, 'size': sum(len(nodes[a]['ins']) for a in R), 'kinds': kinds}
-
     def all(self):
-        return [g for g in (self.region(T, bes) for T, bes in sorted(self.candidates().items())) if g]
+        found = (self.wait(head, branches) for head, branches in sorted(self.loops().items()))
+        return [each for each in found if each]
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--exefs', type=Path, required=True)
-    ap.add_argument('--patches', type=Path, help='patch table whose sites stay out of regions')
+    ap = argparse.ArgumentParser(description='Find the loops in which the game waits for another thread.')
+    ap.add_argument('--exefs', type=Path, required=True, help="the folder with the game's modules")
+    ap.add_argument('--patches', type=Path, help='the patch table of this version, whose places are kept out')
     ap.add_argument('--modules', default='main,subsdk0,sdk')
     args = ap.parse_args()
-    sys.setrecursionlimit(20000)
-    mods = layout(args.exefs)
-    table = patches.load(args.patches, mods) if args.patches else patches.Table()
+    bases = layout(args.exefs)
+    table = patches.load(args.patches, bases) if args.patches else patches.Table()
     for name in args.modules.split(','):
-        n = Nso(str(args.exefs / name))
-        img = bytes(n.image)
-        touched = set(table.sites.get(name, {}))
-        found = Search(img, n.text[0] + n.text[1], touched).all()
-        print(f'# {name}: {len(found)} spin waits')
-        for g in found:
-            bes = ' '.join(f'{b:x}' for b in sorted(g['valid']))
-            what = ', '.join(g['kinds']) or 'loads'
-            print(f'spin {name} {g["T"]:x} {bes}   # {g["size"]} instructions; {what}')
-        print(f'{name}: {len(found)} spin waits', file=sys.stderr)
+        module = Nso(str(args.exefs / name))
+        waits = Search(bytes(module.image), sum(module.text[:2]), table.sites.get(name, {})).all()
+        print(f'# {name}: {len(waits)} spin waits')
+        for wait in waits:
+            back = ' '.join(f'{at:x}' for at in wait['back'])
+            print(f'spin {name} {wait["head"]:x} {back}   # {len(wait["code"])} instructions; '
+                  f'{", ".join(wait["does"]) or "only reads"}')
+        print(f'{name}: {len(waits)} spin waits', file=sys.stderr)
     return 0
 
 

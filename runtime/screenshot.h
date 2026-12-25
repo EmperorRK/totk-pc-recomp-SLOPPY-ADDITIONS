@@ -5,6 +5,8 @@
 #include <stddef.h>
 
 void screenshot_request(void);                     // from a press; one picture is saved, after the self-timer if set
+int screenshot_card_request(void);                 // an outfit card's picture (outfit_card.c): no timer, no HUD; 0 when one is under way
+int screenshot_card(void);                         // 1 while the picture asked for is an outfit card's
 int screenshot_pending(char *path, size_t cap);    // asked once per present: 1 to save this one, path is its PNG
 int screenshot_path(char *path, size_t cap, const char *mark);   // screenshots/<time><mark>.png, the folder made
 void screenshot_told(int ok, const char *path);    // logs a failure and tells the player; any thread

@@ -202,7 +202,7 @@ measure a new profile: [pgo.md](pgo.md).
 ## Linux (in progress)
 
 The runtime builds and runs on x86-64 Linux with a window, input and menu on SDL3 (`*_sdl.c`) in place of the Win32
-files (`*_win.c`); `runtime/platform/linux.c` implements `platform.h`. Status: the selftest and the probes pass; 1.2.1
+files (`*_win.c`); `runtime/platform/plat_*_linux.c` implement `platform.h`. Status: the selftest and the probes pass; 1.2.1
 plays at 60 fps on RADV (RX 7800 XT) and NVIDIA (RTX 3060); 1.4.3 builds, probes and plays on RADV (RX 6600, and the
 Vega 7 of a Ryzen 5 4600G at about 34 fps). Long play sessions and the Steam Deck itself are not verified yet.
 
@@ -273,10 +273,15 @@ real pack in memory and compares every copy with its source frame by frame.
 A change to `replace` lines, our own functions in place of lifted ones (`recomp/replace.py`, `runtime/replace*.c`,
 `tools/native_*.py`; [native-functions.md](native-functions.md)), passes `.venv\Scripts\python tests\replace_test.py
 --cc <clang>`, which lifts, builds and runs a made-up game (no game files; the clang needs the AArch64 target and lld).
-A change to the loading window (`runtime/loadwin.c`, `runtime/loadwin_win.c`) passes
-`python tests\loadwin_pace.py`, which runs its estimate and its hearts through every pair of emulated starts (warm, cold
-file cache, pipelines compiled anew, a slow guest start, a slow machine) and fails when the hearts go back, stand still
-or fill before the game window (Windows only).
+A change to the loading window (`runtime/loadwin.c`, `start_clock.c`, `hearts.c`, `loadwin_win.c`) passes
+`python tests\loadwin_pace.py --cc <clang>`, which runs its times and its hearts through every pair of made-up starts
+(warm, cold file cache, pipelines compiled anew, a slow game start, a slow machine) and fails when the hearts go back,
+stand still or fill before the game window, and `python tests\loadwin_window.py --cc <clang>`, which opens the window
+behind all others and clicks through it (Windows only). A change to the frame timing, the overlay's numbers or the flight
+recorder passes `python tests\perf_check.py --cc <clang> --deps <folder with include/vulkan> --mutants`, one to the
+sampling profiler `python tests\prof_check.py --cc <clang> --mutants`, one to the Discord status
+`python tests\discord_check.py --cc <clang> --mutants` (a pretended client; the real one is never asked). The last three
+take `--old <runtime folder>` to compare with an older version.
 A change to the mods' ExeFS patches
 (`tools/exefs_patches.py`, `runtime/mods.c`, the `folded.txt` of `recomp/gen.py`) passes
 `.venv\Scripts\python tests\exefs_patches_test.py`, which makes its own modules and runs `gen.py` on one with a jump

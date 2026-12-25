@@ -1,243 +1,277 @@
-#!/usr/bin/env python3
-"""FidelityFX frame interpolation, optical flow and FSR 3 upscaler shaders -> C headers (runtime/vk_fg.cpp,
-runtime/vk_fsr3.cpp).
+"""Compile the shaders of AMD's FidelityFX SDK into the headers that runtime/vk_fg.cpp (frame generation) and
+runtime/vk_fsr3.cpp (the FSR 3 upscaler) build in.
 
-Ported from Savage Wind (https://github.com/Revivedx/SavageWindRecomp, MIT), tools/ffx_shaders.py.
+    python tools/ffx_shaders.py [--effects fi,of | fu] [header] [glslangValidator]
 
-The SDK builds its shader "permutation" headers with FidelityFX_SC.exe (a Windows-only wrapper around glslang that
-also writes each shader's resource bindings). This does the same with glslangValidator and a small SPIR-V reader,
-for the permutations used here only: wave32, 32-bit floats, low-resolution motion vectors without jitter, and both
-depth directions (frame interpolation); SDR luma (optical flow); HDR input (the scene's linear light before the
-bloom), low-resolution motion vectors without jitter, depth not inverted, the reference (not LUT) Lanczos and Savage
-Wind's Catmull-Rom history reprojection, in 32-bit and 16-bit floats (FSR 3 upscaler; its accumulate pass twice,
-without and with sharpening, FFX_FSR3UPSCALER_PASS_ACCUMULATE / _SHARPEN). The backend (ffx_vk.cpp) takes each blob with its
-bindings by name, as FidelityFX_SC writes them. The header is committed (AMD shader builds, no game data), so building
-totk.exe needs no shader compiler; run this after changing the GLSL or this script:
+The SDK hands its Vulkan backend each compute shader as a "blob": the SPIR-V plus, for every kind of resource, the
+names, bindings, counts and sets the shader uses. AMD's own tool for that runs on Windows only and compiles hundreds of
+variants. This compiles the few we use and reads the resources back out of the SPIR-V.
 
-    python tools/ffx_shaders.py [--effects fi,of | fu] [<output header>] [<glslangValidator>]
-
---effects picks the header: fi,of (the default: frame interpolation and optical flow, spirv/ffx_shaders_vk.h) or fu
-(the FSR 3 upscaler, spirv/ffx_fsr3upscaler_vk.h), so that regenerating one does not rewrite the other's blobs. The
-other defaults are glslangValidator from MSYS2 UCRT64 (C:/msys64/ucrt64/bin) or PATH; the Vulkan SDK's works too.
+The effects are fi (frame interpolation) and of (optical flow), together in spirv/ffx_shaders_vk.h, and fu (the FSR 3
+upscaler) in spirv/ffx_fsr3upscaler_vk.h. The headers are committed; run this after changing AMD's GLSL or an option
+below. glslangValidator comes from MSYS2 UCRT64 or the PATH.
 """
-import os
+import argparse
 import struct
 import subprocess
 import sys
 import tempfile
+from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
-
-FI_PASSES = [  # FfxFrameInterpolationPass order
-    'reconstruct_and_dilate_pass', 'setup_pass', 'reconstruct_previous_depth_pass', 'game_motion_vector_field_pass',
-    'optical_flow_vector_field_pass', 'disocclusion_mask_pass', 'pass', 'compute_inpainting_pyramid_pass',
-    'inpainting_pass', 'compute_game_vector_field_inpainting_pyramid_pass', 'debug_view_pass']
-OF_PASSES = [  # FfxOpticalflowPass order
-    'prepare_luma_pass', 'compute_luminance_pyramid_pass', 'generate_scd_histogram_pass', 'compute_scd_divergence_pass',
-    'compute_optical_flow_advanced_pass_v5', 'filter_optical_flow_pass_v5', 'scale_optical_flow_advanced_pass_v5']
-
-FI_DEFS = ['-DFFX_FRAMEINTERPOLATION_OPTION_UPSAMPLE_SAMPLERS_USE_DATA_HALF=0',
-           '-DFFX_FRAMEINTERPOLATION_OPTION_ACCUMULATE_SAMPLERS_USE_DATA_HALF=0',
-           '-DFFX_FRAMEINTERPOLATION_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF=1',
-           '-DFFX_FRAMEINTERPOLATION_OPTION_POSTPROCESSLOCKSTATUS_SAMPLERS_USE_DATA_HALF=0',
-           '-DFFX_FRAMEINTERPOLATION_OPTION_UPSAMPLE_USE_LANCZOS_TYPE=2',
-           '-DFFX_FRAMEINTERPOLATION_OPTION_LOW_RES_MOTION_VECTORS=1',
-           '-DFFX_FRAMEINTERPOLATION_OPTION_JITTER_MOTION_VECTORS=0']
-OF_DEFS = ['-DFFX_OPTICALFLOW_OPTION_HDR_COLOR_INPUT=0']
-FU_PASSES = [  # FfxFsr3UpscalerPass order: (shader, sharpening); None: no shader (the deprecated TCR pass)
-    ('prepare_inputs_pass', 0), ('luma_pyramid_pass', 0), ('shading_change_pyramid_pass', 0), ('shading_change_pass', 0),
-    ('prepare_reactivity_pass', 0), ('luma_instability_pass', 0), ('accumulate_pass', 0), ('accumulate_pass', 1),
-    ('rcas_pass', 0), ('debug_view_pass', 0), ('autogen_reactive_pass', 0), None]
-FU_DEFS = ['-DFFX_FSR3UPSCALER_OPTION_UPSAMPLE_SAMPLERS_USE_DATA_HALF=0',
-           '-DFFX_FSR3UPSCALER_OPTION_ACCUMULATE_SAMPLERS_USE_DATA_HALF=0',
-           '-DFFX_FSR3UPSCALER_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF=1',
-           '-DFFX_FSR3UPSCALER_OPTION_POSTPROCESSLOCKSTATUS_SAMPLERS_USE_DATA_HALF=0',
-           '-DFFX_FSR3UPSCALER_OPTION_UPSAMPLE_USE_LANCZOS_TYPE=2',
-           '-DFFX_FSR3UPSCALER_OPTION_REPROJECT_USE_LANCZOS_TYPE=2',
-           '-DFFX_FSR3UPSCALER_OPTION_REPROJECT_CATMULL_ROM_5=1',
-           '-DFFX_FSR3UPSCALER_OPTION_HDR_COLOR_INPUT=1',
-           '-DFFX_FSR3UPSCALER_OPTION_LOW_RESOLUTION_MOTION_VECTORS=1',
-           '-DFFX_FSR3UPSCALER_OPTION_JITTERED_MOTION_VECTORS=0',
-           '-DFFX_FSR3UPSCALER_OPTION_INVERTED_DEPTH=0']
-
-# SPIR-V opcodes / enums used below
-OP_NAME, OP_ENTRY, OP_CONSTANT, OP_DECORATE, OP_MEMBER_DECORATE = 5, 15, 43, 71, 72
-OP_TYPE_IMAGE, OP_TYPE_SAMPLER, OP_TYPE_ARRAY, OP_TYPE_RUNTIME_ARRAY, OP_TYPE_STRUCT, OP_TYPE_POINTER, OP_VARIABLE = \
-    25, 26, 28, 29, 30, 32, 59
-DEC_BLOCK, DEC_BUFFER_BLOCK, DEC_NON_WRITABLE, DEC_BINDING, DEC_SET = 2, 3, 24, 33, 34
-SC_UNIFORM_CONSTANT, SC_UNIFORM, SC_STORAGE_BUFFER = 0, 2, 12
-KINDS = ['cb', 'srv_tex', 'uav_tex', 'srv_buf', 'uav_buf', 'sampler']
+FIDELITYFX = ROOT / 'runtime' / 'third_party' / 'FidelityFX'
+GPU_HEADERS = FIDELITYFX / 'sdk' / 'include' / 'FidelityFX' / 'gpu'
+GLSL = FIDELITYFX / 'sdk' / 'src' / 'backends' / 'vk' / 'shaders'
 
 
-def spirv_string(words):
-    b = struct.pack('<%dI' % len(words), *words)
-    return b[:b.index(0)].decode()
+class Effect(NamedTuple):
+    folder: str      # of its shaders, and of its own headers
+    prefix: str      # of its options' names
+    options: dict    # the same for all of its shaders
+    passes: list     # in the order of AMD's enum of passes: a shader, (shader, extra options), or None for an empty blob
 
 
-def reflect(spv):
-    """{kind: [(name, binding, count, set)]} for the resources the entry point uses"""
-    w = struct.unpack('<%dI' % (len(spv) // 4), spv)
-    names, deco, mdeco, types, consts, ptrs, vars_, iface = {}, {}, {}, {}, {}, {}, [], set()
-    i = 5
-    while i < len(w):
-        op, n = w[i] & 0xffff, w[i] >> 16
-        a = w[i + 1:i + n]
-        if op == OP_NAME:
-            names[a[0]] = spirv_string(a[1:])
-        elif op == OP_ENTRY:
-            s = spirv_string(a[2:])
-            iface.update(a[2 + (len(s) + 4) // 4:])
-        elif op == OP_DECORATE:
-            deco.setdefault(a[0], {})[a[1]] = a[2] if len(a) > 2 else True
-        elif op == OP_MEMBER_DECORATE:
-            mdeco.setdefault(a[0], {}).setdefault(a[1], set()).add(a[2])
-        elif op == OP_CONSTANT:
-            consts[a[1]] = a[2]
-        elif op in (OP_TYPE_IMAGE, OP_TYPE_SAMPLER, OP_TYPE_ARRAY, OP_TYPE_RUNTIME_ARRAY, OP_TYPE_STRUCT):
-            types[a[0]] = (op, a[1:])
-        elif op == OP_TYPE_POINTER:
-            ptrs[a[0]] = a[2]
-        elif op == OP_VARIABLE:
-            vars_.append((a[1], a[0], a[2]))
-        i += n
-    out = {k: [] for k in KINDS}
-    for v, ptype, sc in vars_:
-        d = deco.get(v, {})
-        if v not in iface or DEC_BINDING not in d:
-            continue
-        t, count = ptrs[ptype], 1
-        while types.get(t, (0,))[0] == OP_TYPE_ARRAY:
-            count *= consts[types[t][1][1]]
-            t = types[t][1][0]
-        op, args = types[t]
-        name = names.get(v) or names.get(t)
-        if op == OP_TYPE_STRUCT:
-            td = deco.get(t, {})
-            members = mdeco.get(t, {})
-            ro = len(members) == len(args) and all(DEC_NON_WRITABLE in m for m in members.values())
-            if sc == SC_UNIFORM and DEC_BLOCK in td:
-                kind = 'cb'
-            else:
-                kind = 'srv_buf' if ro else 'uav_buf'
-        elif op == OP_TYPE_IMAGE:
-            kind = 'uav_tex' if args[5] == 2 else 'srv_tex'
-        elif op == OP_TYPE_SAMPLER:
-            kind = 'sampler'
-        else:
-            raise SystemExit('unknown resource type for %s' % name)
-        out[kind].append((name, d[DEC_BINDING], count, d.get(DEC_SET, 0)))
-    for k in KINDS:
-        out[k].sort(key=lambda r: r[1])
-    return out
+FRAME_INTERPOLATION = Effect(
+    'frameinterpolation', 'FFX_FRAMEINTERPOLATION_OPTION_',
+    {'UPSAMPLE_SAMPLERS_USE_DATA_HALF': 0, 'ACCUMULATE_SAMPLERS_USE_DATA_HALF': 0,
+     'REPROJECT_SAMPLERS_USE_DATA_HALF': 1, 'POSTPROCESSLOCKSTATUS_SAMPLERS_USE_DATA_HALF': 0,
+     'UPSAMPLE_USE_LANCZOS_TYPE': 2,
+     'LOW_RES_MOTION_VECTORS': 1,       # they come at the render size, not the output size
+     'JITTER_MOTION_VECTORS': 0},
+    ['reconstruct_and_dilate_pass', 'setup_pass', 'reconstruct_previous_depth_pass', 'game_motion_vector_field_pass',
+     'optical_flow_vector_field_pass', 'disocclusion_mask_pass', 'pass', 'compute_inpainting_pyramid_pass',
+     'inpainting_pass', 'compute_game_vector_field_inpainting_pyramid_pass', 'debug_view_pass'])
+
+OPTICAL_FLOW = Effect(
+    'opticalflow', 'FFX_OPTICALFLOW_OPTION_',
+    {'HDR_COLOR_INPUT': 0},
+    ['prepare_luma_pass', 'compute_luminance_pyramid_pass', 'generate_scd_histogram_pass',
+     'compute_scd_divergence_pass', 'compute_optical_flow_advanced_pass_v5', 'filter_optical_flow_pass_v5',
+     'scale_optical_flow_advanced_pass_v5'])
+
+UPSCALER = Effect(
+    'fsr3upscaler', 'FFX_FSR3UPSCALER_OPTION_',
+    {'UPSAMPLE_SAMPLERS_USE_DATA_HALF': 0, 'ACCUMULATE_SAMPLERS_USE_DATA_HALF': 0,
+     'REPROJECT_SAMPLERS_USE_DATA_HALF': 1, 'POSTPROCESSLOCKSTATUS_SAMPLERS_USE_DATA_HALF': 0,
+     'UPSAMPLE_USE_LANCZOS_TYPE': 2,    # both computed, not read from a table
+     'REPROJECT_USE_LANCZOS_TYPE': 2,
+     'REPROJECT_CATMULL_ROM_5': 1,      # an option this copy of the SDK adds (README.md there)
+     'HDR_COLOR_INPUT': 1,              # the scene's linear light, before the bloom
+     'LOW_RESOLUTION_MOTION_VECTORS': 1, 'JITTERED_MOTION_VECTORS': 0,
+     'INVERTED_DEPTH': 0},
+    ['prepare_inputs_pass', 'luma_pyramid_pass', 'shading_change_pyramid_pass', 'shading_change_pass',
+     'prepare_reactivity_pass', 'luma_instability_pass', 'accumulate_pass',
+     ('accumulate_pass', {'APPLY_SHARPENING': 1}), 'rcas_pass', 'debug_view_pass', 'autogen_reactive_pass',
+     None])                             # the last is a pass AMD dropped but still counts
 
 
-def compile_glsl(glslang, src, incs, defs, half=0):
-    with tempfile.TemporaryDirectory() as td:
-        o = os.path.join(td, 'out.spv')
-        cmd = [glslang, '-V', '--target-env', 'vulkan1.2', '-S', 'comp', '-Os', '-DFFX_GLSL=1', '-DFFX_GPU=1',
-               '-DFFX_HALF=%d' % half] + defs + ['-I' + i for i in incs] + ['-o', o, src]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode:
-            raise SystemExit('%s\n%s%s' % (' '.join(cmd), r.stdout, r.stderr))
-        with open(o, 'rb') as f:
-            return f.read()
+# ---------------------------------------------------------------- what a module uses
+
+class Resource(NamedTuple):
+    name: str
+    bind: int
+    count: int
+    space: int
 
 
-def default_glslang():
-    """glslangValidator from MSYS2 UCRT64 (the toolchain tools/build_shaders.py uses), else PATH."""
-    msys = Path('C:/msys64/ucrt64/bin/glslangValidator.exe')
-    return str(msys) if msys.is_file() else 'glslangValidator'
+# FfxShaderBlob's order of kinds: constant buffers, sampled and storage images, read-only and writable buffers, samplers
+KINDS = ('cb', 'srv_tex', 'uav_tex', 'srv_buf', 'uav_buf', 'sampler')
+
+# The parts of the SPIR-V specification the reader below needs
+NAME, ENTRY_POINT, TYPE_IMAGE, TYPE_SAMPLER, TYPE_ARRAY, TYPE_STRUCT = 5, 15, 25, 26, 28, 30
+TYPE_POINTER, CONSTANT, VARIABLE, DECORATE, MEMBER_DECORATE = 32, 43, 59, 71, 72
+BLOCK, NON_WRITABLE, BINDING, DESCRIPTOR_SET = 2, 24, 33, 34
+UNIFORM = 2           # the storage class of constant buffers
+STORAGE_IMAGE = 2     # an image type's "Sampled" operand
+
+
+def text_and_rest(operands):
+    """The string an instruction's operands start with, and the operands after it."""
+    raw = struct.pack(f'<{len(operands)}I', *operands)
+    end = raw.index(0)
+    return raw[:end].decode(), operands[end // 4 + 1:]
+
+
+class Module:
+    """The declarations of one SPIR-V module."""
+
+    def __init__(self, data):
+        self.words = struct.unpack(f'<{len(data) // 4}I', data)
+        self.names, self.types, self.constants, self.pointees = {}, {}, {}, {}
+        self.marks = defaultdict(dict)          # id -> {decoration: its value}
+        self.member_marks = defaultdict(set)    # struct id -> {(member, decoration)}
+        self.variables, self.used = [], set()
+        at = 5
+        while at < len(self.words):
+            length, code = divmod(self.words[at], 1 << 16)
+            self.declare(code, self.words[at + 1:at + length])
+            at += length
+
+    def declare(self, code, args):
+        if code == NAME:
+            self.names[args[0]] = text_and_rest(args[1:])[0]
+        elif code == ENTRY_POINT:
+            self.used.update(text_and_rest(args[2:])[1])
+        elif code == DECORATE:
+            self.marks[args[0]][args[1]] = args[2] if len(args) > 2 else None
+        elif code == MEMBER_DECORATE:
+            self.member_marks[args[0]].add((args[1], args[2]))
+        elif code == CONSTANT:
+            self.constants[args[1]] = args[2]
+        elif code in (TYPE_IMAGE, TYPE_SAMPLER, TYPE_ARRAY, TYPE_STRUCT):
+            self.types[args[0]] = (code, args[1:])
+        elif code == TYPE_POINTER:
+            self.pointees[args[0]] = args[2]
+        elif code == VARIABLE:
+            self.variables.append((args[1], self.pointees[args[0]], args[2]))
+
+    def kind(self, type_id, storage):
+        code, args = self.types.get(type_id, (None, ()))
+        if code == TYPE_SAMPLER:
+            return 'sampler'
+        if code == TYPE_IMAGE:
+            return 'uav_tex' if args[5] == STORAGE_IMAGE else 'srv_tex'
+        if code != TYPE_STRUCT:
+            sys.exit(f'ffx_shaders: a resource of an unknown type (%{type_id})')
+        if storage == UNIFORM and BLOCK in self.marks[type_id]:
+            return 'cb'
+        read_only = all((member, NON_WRITABLE) in self.member_marks[type_id] for member in range(len(args)))
+        return 'srv_buf' if read_only else 'uav_buf'
+
+    def resources(self):
+        """{kind: [Resource]} of the bound variables the entry point names, by binding."""
+        found = {kind: [] for kind in KINDS}
+        for variable, type_id, storage in self.variables:
+            marks = self.marks[variable]
+            if variable not in self.used or BINDING not in marks:
+                continue
+            count = 1
+            while self.types.get(type_id, (None,))[0] == TYPE_ARRAY:
+                type_id, length = self.types[type_id][1]
+                count *= self.constants[length]
+            name = self.names.get(variable) or self.names.get(type_id)
+            found[self.kind(type_id, storage)].append(
+                Resource(name, marks[BINDING], count, marks.get(DESCRIPTOR_SET, 0)))
+        return {kind: sorted(each, key=lambda r: r.bind) for kind, each in found.items()}
+
+
+# ---------------------------------------------------------------- compiling
+
+class Blob(NamedTuple):
+    name: str
+    module: Module
+    resources: dict
+
+    @classmethod
+    def compile(cls, glslang, name, effect, shader, options, half=0):
+        defines = {'FFX_GLSL': 1, 'FFX_GPU': 1, 'FFX_HALF': half}
+        defines |= {effect.prefix + option: value for option, value in {**effect.options, **options}.items()}
+        source = GLSL / effect.folder / f'ffx_{effect.folder}_{shader}.glsl'
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'shader.spv'
+            command = [glslang, '-V', '--target-env', 'vulkan1.2', '-S', 'comp', '-Os',
+                       *(f'-D{define}={value}' for define, value in defines.items()),
+                       f'-I{GPU_HEADERS}', f'-I{GPU_HEADERS / effect.folder}', '-o', str(out), str(source)]
+            done = subprocess.run(command, capture_output=True, text=True)
+            if done.returncode:
+                sys.exit(f'{" ".join(command)}\n{done.stdout}{done.stderr}')
+            module = Module(out.read_bytes())
+        return cls(name, module, module.resources())
+
+    def arrays(self):
+        """The C arrays the blob points at."""
+        words = self.module.words
+        yield f'static const uint32_t {self.name}_spv[{len(words)}] = {{'
+        for i in range(0, len(words), 12):
+            yield '    ' + ','.join(f'{word:#x}' for word in words[i:i + 12]) + ','
+        yield '};'
+        for kind, each in self.resources.items():
+            if each:
+                names = ', '.join(f'"{r.name}"' for r in each)
+                yield f'static const char *{self.name}_{kind}_names[] = {{{names}}};'
+                for field in ('bind', 'count', 'space'):
+                    values = ', '.join(str(getattr(r, field)) for r in each)
+                    yield f'static const uint32_t {self.name}_{kind}_{field}[] = {{{values}}};'
+        yield ''
+
+    def initializer(self):
+        """The fields of an FfxShaderBlob. It has one kind more than we use, for ray tracing, last in both lists."""
+        fields = [f'(const uint8_t *){self.name}_spv', f'sizeof {self.name}_spv']
+        fields += [str(len(self.resources[kind])) for kind in KINDS] + ['0']
+        for kind in KINDS:
+            fields += [f'{self.name}_{kind}_{field}' if self.resources[kind] else '0'
+                       for field in ('names', 'bind', 'count', 'space')]
+        return f'    {{{", ".join(fields + ["0"] * 4)}}},'
+
+
+def table(comment, declaration, groups, indent):
+    """A table of blobs. More than one group makes it two-dimensional, with the groups' braces indented by indent."""
+    yield f'// {comment}'
+    yield f'static const FfxShaderBlob {declaration} = {{'
+    for group in groups:
+        rows = ['    {},' if blob is None else blob.initializer() for blob in group]
+        yield from rows if len(groups) == 1 else [f'{indent}{{', *rows, f'{indent}}},']
+    yield '};'
+
+
+def interpolation(glslang):
+    passes = FRAME_INTERPOLATION.passes
+    groups = [[Blob.compile(glslang, f'fi_{shader}_{inverted}', FRAME_INTERPOLATION, shader,
+                            {'INVERTED_DEPTH': inverted}) for shader in passes] for inverted in (0, 1)]
+    return groups, table('[inverted depth][FfxFrameInterpolationPass]', f'ffx_fi_blobs[2][{len(passes)}]', groups, '  ')
+
+
+def optical_flow(glslang):
+    passes = OPTICAL_FLOW.passes
+    groups = [[Blob.compile(glslang, f'of_{shader}', OPTICAL_FLOW, shader, {}) for shader in passes]]
+    return groups, table('[FfxOpticalflowPass]', f'ffx_of_blobs[{len(passes)}]', groups, '')
+
+
+def upscaler(glslang):
+    def blob(half, entry):
+        if entry is None:
+            return None
+        shader, extra = entry if isinstance(entry, tuple) else (entry, {})
+        options = {'APPLY_SHARPENING': 0, **extra}
+        return Blob.compile(glslang, f'fu{half}_{shader}_{options["APPLY_SHARPENING"]}', UPSCALER, shader, options, half)
+
+    passes = UPSCALER.passes
+    groups = [[blob(half, entry) for entry in passes] for half in (0, 1)]   # 32-bit floats, and 16-bit where AMD asks
+    return groups, table('[16-bit floats][FfxFsr3UpscalerPass] (an empty blob: no shader)',
+                         f'ffx_fu_blobs[2][{len(passes)}]', groups, ' ')
+
+
+EFFECTS = {'fi': interpolation, 'of': optical_flow, 'fu': upscaler}
 
 
 def main():
-    args = sys.argv[1:]
-    effects = {'fi', 'of'}
-    if '--effects' in args:
-        k = args.index('--effects')
-        effects = set(args[k + 1].split(','))
-        del args[k:k + 2]
-    sdk = str(ROOT / 'runtime' / 'third_party' / 'FidelityFX' / 'sdk')
-    spirv = ROOT / 'runtime' / 'third_party' / 'FidelityFX' / 'spirv'
-    out = args[0] if args else str(spirv / ('ffx_fsr3upscaler_vk.h' if effects == {'fu'} else 'ffx_shaders_vk.h'))
-    glslang = args[1] if len(args) > 1 else default_glslang()
-    gpu = os.path.join(sdk, 'include', 'FidelityFX', 'gpu')
-    shaders = os.path.join(sdk, 'src', 'backends', 'vk', 'shaders')
-    blobs = []  # (c name, spv, reflection)
-    for inv in (0, 1) if 'fi' in effects else ():
-        for p in FI_PASSES:
-            src = os.path.join(shaders, 'frameinterpolation', 'ffx_frameinterpolation_%s.glsl' % p)
-            spv = compile_glsl(glslang, src, [gpu, os.path.join(gpu, 'frameinterpolation')],
-                               FI_DEFS + ['-DFFX_FRAMEINTERPOLATION_OPTION_INVERTED_DEPTH=%d' % inv])
-            blobs.append(('fi_%s_%d' % (p, inv), spv, reflect(spv)))
-    for p in OF_PASSES if 'of' in effects else ():
-        src = os.path.join(shaders, 'opticalflow', 'ffx_opticalflow_%s.glsl' % p)
-        spv = compile_glsl(glslang, src, [gpu, os.path.join(gpu, 'opticalflow')], OF_DEFS)
-        blobs.append(('of_%s' % p, spv, reflect(spv)))
-    for half in (0, 1) if 'fu' in effects else ():  # (16-bit floats where the SDK asks and the device has them)
-        for e in FU_PASSES:
-            if e is None:
-                continue
-            p, sharpen = e
-            src = os.path.join(shaders, 'fsr3upscaler', 'ffx_fsr3upscaler_%s.glsl' % p)
-            spv = compile_glsl(glslang, src, [gpu, os.path.join(gpu, 'fsr3upscaler')],
-                               FU_DEFS + ['-DFFX_FSR3UPSCALER_OPTION_APPLY_SHARPENING=%d' % sharpen], half)
-            blobs.append(('fu%d_%s_%d' % (half, p, sharpen), spv, reflect(spv)))
-    L = ['// Generated by tools/ffx_shaders.py from the AMD FidelityFX SDK (MIT, see runtime/third_party/FidelityFX/LICENSE.txt).',
-         '// Do not edit.', '#pragma once', '#include <stdint.h>', '']
-    for cname, spv, refl in blobs:
-        words = struct.unpack('<%dI' % (len(spv) // 4), spv)
-        L.append('static const uint32_t %s_spv[%d] = {' % (cname, len(words)))
-        for j in range(0, len(words), 12):
-            L.append('    ' + ','.join('0x%x' % x for x in words[j:j + 12]) + ',')
-        L.append('};')
-        for k in KINDS:
-            r = refl[k]
-            if not r:
-                continue
-            L.append('static const char *%s_%s_names[] = {%s};' % (cname, k, ', '.join('"%s"' % x[0] for x in r)))
-            for f, idx in (('bind', 1), ('count', 2), ('space', 3)):
-                L.append('static const uint32_t %s_%s_%s[] = {%s};' % (cname, k, f, ', '.join(str(x[idx]) for x in r)))
-        L.append('')
+    ap = argparse.ArgumentParser(description="Compile AMD's FidelityFX shaders into headers.")
+    ap.add_argument('--effects', default='fi,of', help='fi, of and fu, with commas between (default fi,of)')
+    ap.add_argument('header', nargs='?', type=Path, help='write here instead of over the committed header')
+    ap.add_argument('glslang', nargs='?', help='the glslangValidator to use')
+    args = ap.parse_args()
+    wanted = set(args.effects.split(','))
+    if not wanted or wanted - EFFECTS.keys():
+        ap.error(f'--effects takes {", ".join(EFFECTS)}')
+    name = 'ffx_fsr3upscaler_vk.h' if wanted == {'fu'} else 'ffx_shaders_vk.h'
+    header = args.header or FIDELITYFX / 'spirv' / name
+    msys = Path(r'C:\msys64\ucrt64\bin\glslangValidator.exe')
+    glslang = args.glslang or (str(msys) if msys.is_file() else 'glslangValidator')
 
-    def blob(cname, refl):  # FfxShaderBlob's fields in order
-        f = ['(const uint8_t *)%s_spv' % cname, 'sizeof %s_spv' % cname]
-        f += [str(len(refl[k])) for k in KINDS[:5]] + [str(len(refl['sampler'])), '0']
-        for k in ['cb', 'srv_tex', 'uav_tex', 'srv_buf', 'uav_buf', 'sampler']:
-            if refl[k]:
-                f += ['%s_%s_names' % (cname, k)] + ['%s_%s_%s' % (cname, k, x) for x in ('bind', 'count', 'space')]
-            else:
-                f += ['0'] * 4
-        f += ['0'] * 4  # (ray tracing acceleration structures)
-        return '    {' + ', '.join(f) + '},'
-
-    if 'fi' in effects:
-        L.append('// [inverted depth][FfxFrameInterpolationPass]')
-        L.append('static const FfxShaderBlob ffx_fi_blobs[2][%d] = {' % len(FI_PASSES))
-        for inv in (0, 1):
-            L.append('  {')
-            L += [blob(c, r) for c, _, r in blobs if c.startswith('fi_') and c.endswith('_%d' % inv)]
-            L.append('  },')
-        L.append('};')
-    if 'of' in effects:
-        L.append('// [FfxOpticalflowPass]')
-        L.append('static const FfxShaderBlob ffx_of_blobs[%d] = {' % len(OF_PASSES))
-        L += [blob(c, r) for c, _, r in blobs if c.startswith('of_')]
-        L.append('};')
-    if 'fu' in effects:
-        L.append('// [16-bit floats][FfxFsr3UpscalerPass] (an empty blob: no shader)')
-        L.append('static const FfxShaderBlob ffx_fu_blobs[2][%d] = {' % len(FU_PASSES))
-        refl = {c: r for c, _, r in blobs}
-        for half in (0, 1):
-            L.append(' {')
-            L += ['    {},' if e is None else blob('fu%d_%s_%d' % ((half,) + e), refl['fu%d_%s_%d' % ((half,) + e)])
-                  for e in FU_PASSES]
-            L.append(' },')
-        L.append('};')
-    with open(out, 'w', newline='\n') as f:
-        f.write('\n'.join(L) + '\n')
-    total = sum(len(s) for _, s, _ in blobs)
-    print('%s: %d shaders, %d KB of SPIR-V' % (out, len(blobs), total // 1024))
+    built = [make(glslang) for effect, make in EFFECTS.items() if effect in wanted]
+    blobs = [blob for groups, _ in built for group in groups for blob in group if blob]
+    lines = ['// Generated by tools/ffx_shaders.py from the AMD FidelityFX SDK '
+             '(MIT, see runtime/third_party/FidelityFX/LICENSE.txt).',
+             '// Do not edit.', '#pragma once', '#include <stdint.h>', '']
+    for blob in blobs:
+        lines += blob.arrays()
+    for _, rows in built:
+        lines += rows
+    header.write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+    size = sum(len(blob.module.words) for blob in blobs) * 4
+    print(f'{header}: {len(blobs)} shaders, {size // 1024} KB of SPIR-V')
 
 
 if __name__ == '__main__':

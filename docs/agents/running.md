@@ -69,7 +69,7 @@ scene you expected. Title menus on a slow boot eat presses, and runs of one scri
 | You need | Use |
 |---|---|
 | pictures over a time span | `TOTK_SHOTS=w<lo>-<hi>:<step>` (world seconds) and `TOTK_SHOTS_DIR`; 480x270 by default |
-| the frames around a hitch or a one-frame glitch | `TOTK_FLIGHT=1`: keeps the last 600 frames with timings and thumbnails, dumps on F8, on a frame over `TOTK_FLIGHT_SPIKE_MS` or at `TOTK_FLIGHT_AT=<frame>`; `python tools/flight_view.py <dump dir>` lists the worst frames and writes a contact sheet |
+| the frames around a hitch or a one-frame glitch | `TOTK_FLIGHT=1`: keeps the last 600 frames with timings and thumbnails, dumps on F8, on a frame over `TOTK_FLIGHT_SPIKE_MS` or at `TOTK_FLIGHT_AT=<frame>`, and writes the frames without pictures to `<start>-crash` when the game crashes (empty when the run was killed); `python tools/flight_view.py <dump dir>` lists the worst frames and writes a contact sheet |
 | every render pass of one frame | `TOTK_DUMP=<frame>` (or `w<ms>`: the first frame at that world-clock time, which a scripted run reaches at another frame number each time; `TOTK_DUMP_LOG` takes the same form and then logs each frame's world time) and `TOTK_DUMP_DIR`: a PNG per pass target plus `passes.txt` (draws, bound textures with swizzles, storage buffers, copies, clears) and `images.txt`; `TOTK_DUMP_BUF` adds a guest buffer |
 | Vulkan misuse | `TOTK_VK_VALIDATION=1` (needs the Vulkan SDK), run into the world; compare the message kinds with a run without your change. The layer caps repeats, so counts are not totals |
 | which pass the GPU was in at a device lost | the `vk: pass marks` lines; on by default on AMD, `TOTK_PASS_CRUMBS=1` elsewhere |
@@ -100,6 +100,15 @@ its draw count or its targets, not by its number. RenderDoc cannot capture this 
 
 A single run proves little: runs of one script on one build spread by a third in their 1% lows. Compare medians of at
 least two whole runs per side, on a quiet machine.
+
+## Comparing a build with a baseline
+
+`python tools\scene_check.py` runs a fixed set of scenes from a JSON file and compares pictures, frame time and log with
+stored runs of an unchanged build (Windows only). `record` measures how much unchanged runs differ, `check` runs each
+scene once: exit 1 is a failure, exit 2 means pictures and log pass but the machine was not quiet enough to judge the
+frame time. The scene file and the store hold game content, so they stay outside the repository. The top of the script
+describes the scene file. A scene needs a view that is the same in every run, so a fight does not work: record refuses a
+baseline whose runs differ too much.
 
 ## Probes
 

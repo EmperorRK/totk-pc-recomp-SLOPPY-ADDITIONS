@@ -91,6 +91,15 @@ The latest setup includes the features below. Each dated entry records what chan
 
 - **Bigger dream home, fixed:** the shop still stopped at 15 rooms. With *Bigger dream home* on it now sells, previews and
   takes out rooms up to 128, and every room you take out appears. Your saves need no change.
+- **Several mods with custom sounds or effects work together:** the game keeps one file for all its sounds and one for all
+  its effects (`SLink2`, `ELink2`), so until now only the highest mod's copy counted. The setup now combines what each mod
+  changed; where two mods change the same value, the higher mod wins. ([details](docs/mods.md#mods-that-change-the-same-files))
+- **Shore foam and light through waves (new):** two more strengths in the Water group (*F1 › Graphics › Sky and weather*,
+  `water_foam`, `water_glow`), both off by default. Foam gathers where the water meets the shore and around rocks, posts and
+  legs, and waves glow when the sun stands behind them. With *Finer waves* on, water far away also sparkles less.
+  ([details](docs/graphics-suite.md#realistic-water))
+- **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
+  45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
 - **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
   default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
   also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot
@@ -103,9 +112,61 @@ The latest setup includes the features below. Each dated entry records what chan
   (`zgw_mimics`). *More* uses plain crates and barrels, so no real chest is lost.
 - **ZGW poses on a key:** a key or controller combo steps through ZGW's poses while you play, all of them or the
   favorites you keep on *F1 › Camera › Poses* (`zgw_pose_key`, `zgw_pose_pad`; none by default).
+- **Poses with a weapon out:** an animation picked on *F1 › Camera › Poses* now moves the whole body. With a weapon, bow or
+  shield in hand only the legs followed it and the upper body stood still; the same went for Link walking a camera path. A
+  held ZGW pose now ends when you draw a weapon.
+- **The game's own ambient occlusion can be turned down or off** (Lighting tab, Ambient occlusion, `game_ao`), so XeGTAO or the ray-traced occlusion can take its place (issue #435).
+- **Time stop always stops the clock:** the cheat left out the length of the clock's step instead of making it zero, which
+  relied on a leftover number being zero. It is now always zero.
+- **Outfit cards and codes** (Game › Outfits): make a portrait of Link that carries his outfit inside the picture, or
+  copy the outfit as a line of text. Others load it from the picture, a copied image or the text. Dyes and ZGW's skin,
+  hair, eye and nail colors go along if you want. A loaded outfit can be tried on in the inventory, put on or saved as an
+  armor set. Share cards in the Discord server's outfit forums, where a bot reads every card.
+- **No more square blocks on lava falls:** the foot of a lava fall flickered in small squares, with ray tracing on or off.
+  The game draws it as overlapping pieces that blend with each other, and each piece now waits for the one below it.
+- **Share your mods as a list:** *Share mods* on the companion's Play page saves a small file with a profile's mods, their
+  order and options. *Load a mod list* makes a profile from one, says what is missing and downloads what it can from
+  GameBanana. No mod files are shared.
+- **Start a profile from the desktop, Steam or Playnite:** *Shortcut* beside a profile makes a desktop shortcut that starts
+  the game with it. ([guide](docs/companion.md#start-a-profile-directly))
+- **The companion with a controller:** move, press and change pages from the couch.
+- **No more white patches on hair in the inventory with Cel shading off:** the hair of the character in the pause menu had
+  hard white spots and a thin white rim. It now has a soft shine, as in the game world.
+- **Pause with the free camera:** turn on *Pause the world with free camera* (*F1 › Camera › Free camera*,
+  `freecam_pause`, off by default) and the world stops as soon as the free camera flies, and goes on when you lock the
+  view or leave. A pause you made yourself stays.
+- **Gloss by type of item:** *F1 › Graphics › Cel shading* has a gloss slider for each kind of thing: armor and outfits, weapons,
+  enemies, people and animals, items, and the environment's stone, ground, wood, metal, cloth and plants, with one more for
+  other objects. 0 % leaves a type as the game has it, which is where all of them start. Higher makes it shinier, lower
+  duller, and it changes while you look. With screen-space reflections on, glossy stone also mirrors its surroundings.
+- **Make the surface you look at glossy:** set a *Gloss key* or *Gloss button* (*Controls › Keybinds*, none by default), point
+  the middle of the screen at a floor, a wall or a piece of an outfit and press it: satin, polished, wet, then back to
+  normal. The Cel shading page lists what you picked, and `glossy-surfaces.txt` keeps it.
+- **Companion, every armor piece says how to get it:** three cards under Outfits had no source. ZGW's Hylian Royal Hood
+  now says that Cece in Hateno Village makes it from the Hylian Hood, with a hint when you carry one. The Zora Armor links
+  to its quest, and the Lightning Helm names the Yiga training that has it as a prize.
+
+## 1.9.1 — 2026-12-25
+
+In short: Setup works on Linux again, and updates from inside the game no longer get stuck.
+
+Highlights:
+
+- **Linux:** Setup finishes again. 1.9.0 stopped at its last step with "link failed" on every Linux PC.
+- **In-game updates:** a leftover folder that Windows will not delete no longer blocks them.
+- **Clearer reports:** when an update does fail, `logs/update-fail.log` names the file and the reason.
+- **ZGW's Zelda with Cel shading off:** one navel in the right place instead of two marks.
+- **Checks:** a Linux package with this fault can no longer be built.
+
+- **Setup finishes on Linux again:** 1.9.0 stopped at its last step on every Linux PC with "link failed" and
+  "undefined symbol: plat_mem_read_stats". Run the 1.9.1 AppImage over the same folder; saves and settings stay.
+- **In-game updates no longer get stuck on a leftover folder:** the update stopped with "setup is in use" every time when
+  Windows would not delete what an earlier update left behind. Read-only files are now deleted, anything else that
+  is stuck is left aside while the update goes on, and `logs/update-fail.log` names the file and Windows' reason. An
+  update that is stuck now needs one full Setup of 1.9.1.
 - **Zelda's navel sits in its hollow with Cel shading off:** ZGW draws it as a grey dot over a pale patch, a little below
   the hollow in her body's shape, so smooth lighting showed two marks. The recomp no-cel-shading changes for ZGW's Zelda now
-  shade the hollow itself, on all 18 skin tones. Run Setup again to rebuild her skin. Her original model is the ZGW team's work.
+  shade the hollow itself, on all 18 skin tones. Her original model is the ZGW team's work.
 
 ## 1.9.0 — 2026-12-25
 

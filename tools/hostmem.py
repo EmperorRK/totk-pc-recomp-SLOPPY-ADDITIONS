@@ -1,52 +1,43 @@
-"""Memory the machine can still give to new processes, for sizing worker pools (stdlib only, Windows)."""
+"""How much memory new worker processes may take on this machine. Windows only so far; standard library only."""
 import ctypes
-import ctypes.wintypes as wt
+import struct
 import sys
 
-JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
-LIMIT_PROCESS_MEMORY = 0x100
-LIMIT_JOB_MEMORY = 0x200
+# Offsets into the 64-bit MEMORYSTATUSEX and JOBOBJECT_EXTENDED_LIMIT_INFORMATION: only one or two fields of each
+# matter here.
+STATUS_SIZE, STATUS_FREE_RAM = 64, 16
+JOB_INFO_CLASS, JOB_SIZE = 9, 144
+JOB_FLAGS, JOB_PROCESS_LIMIT, JOB_TOTAL_LIMIT, JOB_TOTAL_PEAK = 16, 112, 120, 136
+LIMITS_PROCESS, LIMITS_TOTAL = 0x100, 0x200
 
 
-class _MemStatus(ctypes.Structure):
-    _fields_ = [('dwLength', wt.DWORD), ('dwMemoryLoad', wt.DWORD)] + \
-               [(n, ctypes.c_ulonglong) for n in ('total', 'avail', 'tpf', 'apf', 'tv', 'av', 'aev')]
+def _u64(buffer, offset):
+    return struct.unpack_from('<Q', buffer, offset)[0]
 
 
-class _JobLimits(ctypes.Structure):
-    _fields_ = [('PerProcessUserTimeLimit', ctypes.c_longlong), ('PerJobUserTimeLimit', ctypes.c_longlong),
-                ('LimitFlags', wt.DWORD), ('MinimumWorkingSetSize', ctypes.c_size_t),
-                ('MaximumWorkingSetSize', ctypes.c_size_t), ('ActiveProcessLimit', wt.DWORD),
-                ('Affinity', ctypes.c_size_t), ('PriorityClass', wt.DWORD), ('SchedulingClass', wt.DWORD),
-                ('r_ops', ctypes.c_ulonglong), ('w_ops', ctypes.c_ulonglong), ('o_ops', ctypes.c_ulonglong),
-                ('r_bytes', ctypes.c_ulonglong), ('w_bytes', ctypes.c_ulonglong), ('o_bytes', ctypes.c_ulonglong),
-                ('ProcessMemoryLimit', ctypes.c_size_t), ('JobMemoryLimit', ctypes.c_size_t),
-                ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
+def _free_ram(kernel32):
+    status = ctypes.create_string_buffer(STATUS_SIZE)
+    struct.pack_into('<I', status, 0, STATUS_SIZE)
+    return _u64(status, STATUS_FREE_RAM) if kernel32.GlobalMemoryStatusEx(status) else None
 
 
-def _job_headroom():
-    """Bytes left under the memory limit of the job object this process runs in, or None without such a limit."""
-    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
-    k32.QueryInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD, ctypes.c_void_p]
-    info = _JobLimits()
-    # A null handle asks about the job of the calling process.
-    if not k32.QueryInformationJobObject(None, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
-                                         ctypes.sizeof(info), None):
+def _job_allowance(kernel32):
+    """What the job object around this process (a CI runner, a sandbox) still allows; None without a memory limit."""
+    info = ctypes.create_string_buffer(JOB_SIZE)
+    # No job handle: the job of the calling process.
+    if not kernel32.QueryInformationJobObject(None, JOB_INFO_CLASS, info, JOB_SIZE, None):
         return None
-    if info.LimitFlags & LIMIT_JOB_MEMORY:
-        return max(0, info.JobMemoryLimit - info.PeakJobMemoryUsed)
-    if info.LimitFlags & LIMIT_PROCESS_MEMORY:
-        return info.ProcessMemoryLimit
-    return None
+    flags = struct.unpack_from('<I', info, JOB_FLAGS)[0]
+    if flags & LIMITS_TOTAL:
+        return max(0, _u64(info, JOB_TOTAL_LIMIT) - _u64(info, JOB_TOTAL_PEAK))
+    return _u64(info, JOB_PROCESS_LIMIT) if flags & LIMITS_PROCESS else None
 
 
 def available_ram():
-    """Physical memory not in use right now, capped by the job memory limit if there is one. None off Windows."""
+    """Bytes of physical memory that are free now, or the smaller allowance of a job object. None when unknown."""
     if sys.platform != 'win32':
         return None
-    status = _MemStatus()
-    status.dwLength = ctypes.sizeof(status)
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-        return None
-    headroom = _job_headroom()
-    return status.avail if headroom is None else min(status.avail, headroom)
+    kernel32 = ctypes.WinDLL('kernel32')
+    free = _free_ram(kernel32)
+    allowed = _job_allowance(kernel32)
+    return free if free is None or allowed is None else min(free, allowed)

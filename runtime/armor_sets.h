@@ -94,6 +94,12 @@ void armor_sets_state(ArmorState *out);          // a copy, from any thread
 void armor_sets_refresh(void);                   // read the inventory again on the next game frame
 void armor_sets_pins(void);                      // put the pieces pinned in the inventory on (armor_preview.c)
 void armor_sets_pins_save(void);                 // save them, with the pieces worn next to them, as the first empty set
+// A shared outfit (ui/outfits_page.cpp). Wear: the pieces the inventory has go on, with the colors armor_dye_outfit takes.
+// Import: they become a set; its number, or the set that holds the same pieces already, -1 when all are used.
+void armor_sets_outfit(const char names[ARMOR_PARTS][ARMOR_ACTOR], const int dye[ARMOR_PARTS], const int look[4]);
+int armor_sets_import(const char names[ARMOR_PARTS][ARMOR_ACTOR], const char *name);
+// Which of the pieces the inventory has: 0 while that is not known yet (it is read on a later game frame).
+int armor_sets_owned(const char names[ARMOR_PARTS][ARMOR_ACTOR], int owned[ARMOR_PARTS]);
 int armor_hood_available(void);                  // this build can put the worn headgear's hood up and down
 void armor_hood_request(void);                   // input.c, TOTK_HOOD_KEY / _PAD: the hood the other way
 void armor_hood_put(int up);        // up or down by itself: nothing when it is that way already, or without a hood

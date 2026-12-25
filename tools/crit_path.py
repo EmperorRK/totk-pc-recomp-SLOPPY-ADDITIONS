@@ -1,119 +1,122 @@
-"""Critical path of each frame from a TOTK_CRIT recording (runtime/kernel.c crit_frame).
+"""What each frame really waited for, from a TOTK_CRIT recording (runtime/kernel.c crit_frame).
 
-Walks back from every present on the presenting thread to the previous one. While the thread runs, waits for a
-virtual core, sits in a host call or sleeps, the time goes to that thread and state. When it waits on a guest object,
-the wake that ended the wait names the waker: the time from that signal to the end of the wait is wake latency, and
-the walk goes on on the waker at the moment it signalled. A wait no guest thread ended (a timeout, a host signal)
-counts whole. The sums per frame add up to the frame interval.
+    python tools/crit_path.py <crit.bin> [--top N]
 
-Usage: crit_path.py <crit.bin> [--top N]
+From every present the tool walks back in time to the present before it, always along the thread that held things up.
+Time that thread spent running, waiting for a core, inside a host call or asleep is its own. Where it waited for
+another guest thread, the recording says who woke it and when: the stretch from that signal to the end of the wait is
+`wake latency`, and the walk goes on along the thread that gave the signal. A wait that no guest thread ended, by a
+timeout or a host signal, is charged as a whole to the thread that waited. All shares of a frame add up to its interval.
 """
 import argparse
 import bisect
 import struct
+import sys
 from collections import Counter, defaultdict
 
-import numpy as np
-
-STATES = ['off', 'run', 'core', 'host', 'sleep', 'sync', 'cv', 'lock', 'addr']
-S_RUN, S_CORE, S_HOST, S_SLEEP = 1, 2, 3, 4
-CRIT_STATE, CRIT_WAKE, CRIT_FRAME = 0, 1, 2
-EV = np.dtype([('ts', '<u8'), ('obj', '<u8'), ('a', '<u4'), ('b', '<u4'), ('kind', '<u2'), ('st', '<u2'),
-               ('pad', '<u4')])
-
-
-def load(path):
-    data = open(path, 'rb').read()
-    assert data[:4] == b'CRIT', path
-    nt, ne = struct.unpack_from('<II', data, 4)
-    threads = {}
-    for i in range(nt):
-        h, prio, flags, tid = struct.unpack_from('<IiII', data, 12 + 16 * i)
-        threads[h] = (prio, flags, tid)
-    ev = np.frombuffer(data, EV, ne, 12 + 16 * nt)
-    return threads, ev
+# The file: CRIT_HEADER, the thread rows, then the records of CritEv in runtime/kernel.c.
+CRIT_HEADER = struct.Struct('<4sII')
+THREAD_ROW = struct.Struct('<IiII')         # handle, priority, flags, host thread id
+EVENT = struct.Struct('<QQIIHHI')           # time, object, a, b, kind, state, padding
+STATE_CHANGE, WAKE = 0, 1                   # the third kind, 2, is a present
+STATES = ('off', 'run', 'core', 'host', 'sleep', 'sync', 'cv', 'lock', 'addr')
+WAITS = {STATES.index(s) for s in ('sync', 'cv', 'lock', 'addr')}   # ended by another thread, the rest are its own
+MAIN_THREAD, PRESENTS = 1, 2                # thread flags
+MAX_STEPS = 100_000                         # per frame; a damaged recording could chase its tail
 
 
-def label(h, threads):
-    prio, flags, _ = threads.get(h, (0, 0, 0))
-    role = 'main' if flags & 1 else 'present' if flags & 2 else ''
-    return f'{h:#x} p{prio}{" " + role if role else ""}' if h else 'host'
+class Recording:
+    def __init__(self, path):
+        with open(path, 'rb') as f:
+            data = f.read()
+        if len(data) < CRIT_HEADER.size or data[:4] != b'CRIT':
+            sys.exit(f'{path}: not a TOTK_CRIT recording')
+        _, threads, count = CRIT_HEADER.unpack_from(data)
+        at = CRIT_HEADER.size
+        self.threads = {}
+        for handle, priority, flags, _ in THREAD_ROW.iter_unpack(data[at:at + threads * THREAD_ROW.size]):
+            self.threads[handle] = (priority, flags)
+        at += threads * THREAD_ROW.size
+        self.changes = defaultdict(lambda: ([], []))   # thread: times it changed state, the states
+        self.wakes = defaultdict(lambda: ([], []))     # thread: times it was signalled, by whom
+        self.presents = []                             # (time, thread)
+        for time, _, a, b, kind, state, _ in EVENT.iter_unpack(data[at:at + count * EVENT.size]):
+            if kind == STATE_CHANGE:
+                self.changes[a][0].append(time)
+                self.changes[a][1].append(state)
+            elif kind == WAKE:
+                self.wakes[a][0].append(time)
+                self.wakes[a][1].append(b)
+            else:
+                self.presents.append((time, a))
+
+    def name(self, handle):
+        if not handle:
+            return 'host'
+        priority, flags = self.threads.get(handle, (0, 0))
+        role = ' main' if flags & MAIN_THREAD else ' present' if flags & PRESENTS else ''
+        return f'{handle:#x} p{priority}{role}'
+
+    def signal(self, thread, since, until):
+        """The last wake of `thread` in that time that a guest thread gave: (time, waker), or None."""
+        times, wakers = self.wakes[thread]
+        i = bisect.bisect_right(times, until) - 1
+        return (times[i], wakers[i]) if i >= 0 and times[i] >= since and wakers[i] else None
+
+    def walk(self, thread, start, end):
+        """Splits the time from start to end over (thread, what it did), walking back from `thread` at end."""
+        spent = Counter()
+        now = end
+        for _ in range(MAX_STEPS):
+            if now <= start:
+                break
+            times, states = self.changes[thread]
+            i = bisect.bisect_left(times, now) - 1
+            if i < 0:
+                spent[thread, 'unknown'] += now - start
+                break
+            state, since = states[i], max(times[i], start)
+            what = STATES[state] if state < len(STATES) else f's{state}'
+            if state in WAITS:
+                ended = times[i + 1] if i + 1 < len(times) else now
+                signal = self.signal(thread, times[i], ended)
+                if signal:
+                    given, waker = signal
+                    spent[thread, 'wake latency'] += max(0, now - max(given, start))
+                    thread, now = waker, min(now, given)
+                    continue
+                what = f'wait {what} (no guest waker)'
+            spent[thread, what] += now - since
+            now = since
+        return spent
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('crit')
-    ap.add_argument('--top', type=int, default=30)
+    ap.add_argument('--top', type=int, default=30, help='lines of the list (default 30)')
     a = ap.parse_args()
-    threads, ev = load(a.crit)
-    seg = defaultdict(lambda: ([], [], []))   # per thread: starts, states, wakers at the start
-    wakes = defaultdict(lambda: ([], []))     # per thread: signal times, wakers
-    frames = []
-    for e in ev:
-        k = int(e['kind'])
-        if k == CRIT_STATE:
-            s = seg[int(e['a'])]
-            s[0].append(int(e['ts']))
-            s[1].append(int(e['st']))
-            s[2].append(int(e['b']))
-        elif k == CRIT_WAKE:
-            w = wakes[int(e['a'])]
-            w[0].append(int(e['ts']))
-            w[1].append(int(e['b']))
-        else:
-            frames.append((int(e['ts']), int(e['a']), int(e['obj'])))
-    tot = Counter()
-    lens = []
-    for (t0, p0, _), (t1, p1, _) in zip(frames, frames[1:]):
-        x, t, steps = p1, t1, 0
-        acc = Counter()
-        while t > t0 and steps < 100000:
-            steps += 1
-            starts, states, _ = seg[x]
-            i = bisect.bisect_left(starts, t) - 1
-            if i < 0:
-                acc[(x, 'unknown')] += t - t0
-                break
-            st, lo = states[i], max(starts[i], t0)
-            if st in (S_RUN, S_CORE, S_HOST, S_SLEEP) or st >= len(STATES):
-                acc[(x, STATES[st] if st < len(STATES) else f's{st}')] += t - lo
-                t = lo
-                continue
-            if st == 0:
-                acc[(x, 'off')] += t - lo
-                t = lo
-                continue
-            # a wait from starts[i] to the next state change: the last signal for x inside it ended it
-            end = starts[i + 1] if i + 1 < len(starts) else t
-            ws, wk = wakes[x]
-            j = bisect.bisect_right(ws, end) - 1
-            if j >= 0 and ws[j] >= starts[i] and wk[j]:
-                w = ws[j]
-                if w <= t0:
-                    acc[(x, 'wake latency')] += t - t0
-                    break
-                acc[(x, 'wake latency')] += max(0, t - w)
-                x, t = wk[j], min(t, w)
-            else:
-                acc[(x, 'wait ' + STATES[st] + ' (no guest waker)')] += t - lo
-                t = lo
-        tot.update(acc)
-        lens.append(t1 - t0)
-    n = len(lens)
-    if not n:
-        raise SystemExit('fewer than two presents recorded')
-    frame_ms = sum(lens) / n / 1e6
-    print(f'{n} frames, mean interval {frame_ms:.2f} ms; critical path per frame (ms, share):')
-    for (h, kind), ns in tot.most_common(a.top):
-        print(f'  {ns / n / 1e6:7.3f}  {100 * ns / sum(lens):5.1f}%  {label(h, threads):24} {kind}')
-    by_kind = Counter()
-    for (h, kind), ns in tot.items():
-        by_kind[kind] += ns
-    print('by kind: ' + ', '.join(f'{k} {v / n / 1e6:.2f}' for k, v in by_kind.most_common()))
-    by_thread = Counter()
-    for (h, kind), ns in tot.items():
-        by_thread[h] += ns
-    print('by thread: ' + ', '.join(f'{label(h, threads)} {v / n / 1e6:.2f}' for h, v in by_thread.most_common(10)))
+    recording = Recording(a.crit)
+    total, elapsed = Counter(), 0
+    for (start, _), (end, thread) in zip(recording.presents, recording.presents[1:]):
+        total.update(recording.walk(thread, start, end))
+        elapsed += end - start
+    frames = len(recording.presents) - 1
+    if frames < 1:
+        sys.exit('fewer than two presents recorded')
+
+    def per_frame(ns):
+        return ns / frames / 1e6
+
+    print(f'{frames} frames, mean interval {per_frame(elapsed):.2f} ms; critical path per frame (ms, share):')
+    for (thread, what), ns in total.most_common(a.top):
+        print(f'  {per_frame(ns):7.3f}  {100 * ns / elapsed:5.1f}%  {recording.name(thread):24} {what}')
+    kinds, threads = Counter(), Counter()
+    for (thread, what), ns in total.items():
+        kinds[what] += ns
+        threads[thread] += ns
+    print('by kind: ' + ', '.join(f'{k} {per_frame(ns):.2f}' for k, ns in kinds.most_common()))
+    print('by thread: ' + ', '.join(f'{recording.name(t)} {per_frame(ns):.2f}' for t, ns in threads.most_common(10)))
 
 
 if __name__ == '__main__':

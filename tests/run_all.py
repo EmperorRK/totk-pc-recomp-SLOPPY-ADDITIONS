@@ -56,6 +56,10 @@ TESTS = {
     'vk_fault_report_test':     ('system', 'cc+vkheaders', ['--cc', '<cc>'], 'checks device loss with a mock driver'),
     'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
     'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),
+    'platform_test': ('system', 'cc', ['--cc', '<cc>'], 'runs the platform layer under many threads, and with planted faults'),
+    'playtime_read_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the playtime file with the platform layer'),
+    'probe_child_timeout_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks deadlines of probe children with real processes'),
+    'linux_spawn_reap_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks on Linux that ended children are reaped'),
     'check_isa_test':           ('.venv', None, [], ''),
     'build_command_test':       ('.venv', 'ninja', [], 'checks command arguments through Ninja'),
     'compile_budget_test':      ('.venv', None, [], ''),
@@ -104,7 +108,11 @@ TESTS = {
     'audio_category_check':     ('.venv', 'cc', ['--cc', '<cc>'], 'checks sound categories by name and in reused buffers'),
     'audio_switch_test': ('.venv', 'cc', ['--cc', '<cc>'], 'checks audio-output switching with controlled SDL failures'),
     'grass_writeback_check':    ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the grass map fence write-back with a simulated GPU'),
-    'loadwin_pace':             ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the loading window into a harness'),
+    'loadwin_pace':             ('.venv', 'cc', ['--cc', '<cc>'], "the loading window's clock and hearts over made-up starts"),
+    'prof_check':               ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'the sampling profiler on a process with known threads'),
+    'loadwin_window':           ('.venv', 'cc+gui', ['--cc', '<cc>'], 'opens the loading window and clicks through it'),
+    'perf_check':               ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>', '--mutants'], 'frame timing, overlay numbers and flight recorder'),
+    'discord_check':            ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'the Discord status against a pretended client'),
     'save_symlink_test':        ('.venv', 'cc', ['--cc', '<cc>'], 'compiles plat_fs and save-tx helpers with clang'),
     'pgo_test':                 ('.venv', None, [], ''),
     'patches_v110_check':       ('.venv', 'cc', [], 'compiles synthetic patch contracts for comparison with Unicorn'),
@@ -198,6 +206,15 @@ def find_cc():
     return Path(w) if w else None
 
 
+def find_deps():
+    """The folder with the build's headers (include/vulkan, include/vma): DEPS, the default of tools/build_game.py, or MSYS2."""
+    env = os.environ.get('DEPS')
+    for c in ([Path(env)] if env else []) + [ROOT / 'toolchain' / 'deps-mingw', MSYS_BIN.parent]:
+        if (c / 'include' / 'vulkan' / 'vulkan.h').is_file():
+            return c
+    return None
+
+
 def resolve(needs):
     """({placeholder: what the arg takes}, or the reasons the needs cannot be met here)."""
     if needs is None:
@@ -224,6 +241,10 @@ def resolve(needs):
             p = find_cc()
             if p is None: missing.append('no clang (MSYS2 UCRT64 on Windows)')
             else: vals['<cc>'] = str(p)
+        elif need == 'deps':
+            p = find_deps()
+            if p is None: missing.append('no folder with the Vulkan headers (set DEPS)')
+            else: vals['<deps>'] = str(p)
         elif need == 'vkheaders':
             if '<cc>' not in vals: continue
             probe = subprocess.run([vals['<cc>'], '-E', '-x', 'c', '-'], capture_output=True,
@@ -260,6 +281,13 @@ def run_one(name, all_ok, timeout, verbose):
     env = dict(os.environ)
     if MSYS_BIN.is_dir():                       # flags_check and excl_mt compile C
         env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
+    # Keep temporary test programs inside one subfolder of the system temp directory so an antivirus exclusion
+    # can cover all test harnesses without excluding the whole temp directory.
+    base_temp = Path(tempfile.gettempdir())
+    test_temp = base_temp if base_temp.name == 'totk-tests' else base_temp / 'totk-tests'
+    test_temp.mkdir(exist_ok=True)
+    for var in ('TEMP', 'TMP', 'TMPDIR'):
+        env[var] = str(test_temp)
     t0 = time.time()
     try:
         # Harnesses that retain their generated source require a fresh output directory. Own it here so a

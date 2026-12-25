@@ -1,6 +1,7 @@
 // The pass layer: recognition of TotK's render passes and the table of effect hooks (vk_pass.h).
 #include "vk_pass.h"
 #include "vk_post.h"
+#include "vk_itemtype.h"
 #include "vk_matlayer.h"
 #include "vk_color_grade.h"
 #include "vk_dlaa.h"
@@ -15,6 +16,7 @@
 #include "vk_rain_lens.h"
 #include "vk_scene.h"
 #include "vk_water.h"
+#include "vk_game_ao.h"
 #include "vk_wet.h"
 #include "vk_skycolor.h"
 
@@ -190,6 +192,9 @@ const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
     [VK_FX_HOOK_WATER] = {.name = "realistic water", .plan = vk_water_plan, .exec = vk_water_exec, .revive = 1},
     // A copy of the normals before the composite, for the wet surfaces among the scene effects after it
     [VK_FX_HOOK_WET] = {.name = "wet surfaces' normals", .plan = vk_wet_plan, .exec = vk_wet_keep, .revive = 1},
+    // The game's own ambient occlusion scaled in its lighting target before the composite reads it
+    [VK_FX_HOOK_GAME_AO] = {.name = "the game's ambient occlusion", .plan = vk_game_ao_plan, .exec = vk_game_ao_exec,
+                            .revive = 1},
     [VK_FX_HOOK_CONTACT] = {.name = "contact shadows", .plan = vk_contact_plan, .exec = vk_contact_exec, .at_flush = 1,
                             .revive = 1},
     [VK_FX_HOOK_SCENE] = {.name = "scene effects", .plan = vk_scene_plan, .exec = vk_scene_exec,
@@ -198,6 +203,8 @@ const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
                          .draw = dlaa_draw, .scan_draw = dlaa_scan_draw},
     [VK_FX_HOOK_CEL] = {.name = "cel shading", .draw = cel_draw},
     [VK_FX_HOOK_MATL] = {.name = "material layer", .draw = vk_matlayer_draw, .scan_draw = vk_matlayer_scan_draw},
+    // After the material layer: it changes the shader that row gave a marked draw, and marks only what has no mark
+    [VK_FX_HOOK_ITEMTYPE] = {.name = "gloss per type of item", .draw = vk_itemtype_draw},
     [VK_FX_HOOK_CHAR_SUN] = {.name = "character sun shadows", .draw = vk_hwrt_char_draw},
     [VK_FX_HOOK_TONEMAP] = {.name = "tonemap mark", .draw = vk_scene_tonemap_draw},
     // The game's tonemap draw renders into a stand-in, graded before the HUD once its pass ends (SDR only).

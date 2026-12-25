@@ -9,6 +9,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "outfit_card.h"
 #include "platform/platform.h"
 #include "screenshot.h"
 #include "ui/menu.h"
@@ -28,10 +29,19 @@ static int g_told, g_hud_presents;     // presenting thread: the last second ann
 
 void screenshot_request(void) { plat_cas32(&g_state, SHOT_ASKED, SHOT_IDLE); }   // a press while one is under way is not another
 
+static volatile int32_t g_card;   // set with ASKED by screenshot_card_request, cleared once the picture is written
+int screenshot_card_request(void) {
+    if (plat_cas32(&g_card, 1, 0) != 0) return 0;
+    if (plat_cas32(&g_state, SHOT_ASKED, SHOT_IDLE) == SHOT_IDLE) return 1;
+    plat_xchg32(&g_card, 0);
+    return 0;
+}
+int screenshot_card(void) { return __atomic_load_n(&g_card, __ATOMIC_ACQUIRE); }
+
 int screenshot_taking(void) { return __atomic_load_n(&g_taking, __ATOMIC_ACQUIRE) != 0; }
 int screenshot_hides_hud(void) { return __atomic_load_n(&g_state, __ATOMIC_ACQUIRE) == SHOT_HUD_OUT; }
-int screenshot_clean(void) { return cfg_bool("TOTK_SCREENSHOT_CLEAN"); }
-int screenshot_full_size(void) { return !strcmp(cfg_value("TOTK_SCREENSHOT_SIZE"), "game"); }
+int screenshot_clean(void) { return screenshot_card() || cfg_bool("TOTK_SCREENSHOT_CLEAN"); }
+int screenshot_full_size(void) { return !screenshot_card() && !strcmp(cfg_value("TOTK_SCREENSHOT_SIZE"), "game"); }
 
 int screenshot_crop(int w, int h, int out[4]) {
     static const struct { const char *name; int rw, rh; } shapes[] = {
@@ -79,7 +89,7 @@ static int shot_due(void) {
     if (state == SHOT_IDLE) return 0;
     uint64_t now = plat_now_ns();
     if (state == SHOT_ASKED) {
-        double wait = cfg_double("TOTK_SCREENSHOT_TIMER");
+        double wait = screenshot_card() ? 0 : cfg_double("TOTK_SCREENSHOT_TIMER");
         g_due = now + (uint64_t)((wait > 0 ? wait < 10 ? wait : 10 : 0) * 1e9);
         g_told = 0;
         plat_xchg32(&g_state, state = SHOT_COUNTING);
@@ -90,7 +100,7 @@ static int shot_due(void) {
             if (left != g_told) menu_toast_value(UI_SCREENSHOT_COUNTDOWN, g_told = left, 1000);
             return 0;
         }
-        if (cfg_bool("TOTK_SCREENSHOT_HIDE_HUD")) {
+        if (screenshot_card() || cfg_bool("TOTK_SCREENSHOT_HIDE_HUD")) {
             g_hud_presents = HUD_PRESENTS;
             plat_xchg32(&g_state, state = SHOT_HUD_OUT);
         }
@@ -114,13 +124,22 @@ int screenshot_path(char *path, size_t cap, const char *mark) {
 }
 
 int screenshot_pending(char *path, size_t cap) {
-    if (!shot_due() || !screenshot_path(path, cap, "")) return 0;
+    if (!shot_due()) return 0;
+    if (!(screenshot_card() ? outfit_card_path(path, cap) : screenshot_path(path, cap, ""))) {
+        plat_xchg32(&g_card, 0);
+        return 0;
+    }
     __atomic_store_n(&g_taking, 1, __ATOMIC_RELEASE);
     return 1;
 }
 
 void screenshot_saved(int ok, const char *path) {
     __atomic_store_n(&g_taking, 0, __ATOMIC_RELEASE);
+    if (screenshot_card()) {
+        outfit_card_saved(ok, path);
+        plat_xchg32(&g_card, 0);
+        return;
+    }
     screenshot_told(ok, path);
 }
 

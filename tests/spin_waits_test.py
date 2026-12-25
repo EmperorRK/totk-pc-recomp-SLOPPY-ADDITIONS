@@ -1,7 +1,6 @@
-# Adapted from nxnative dm/tools/tests/test_spin_waits.py @ 6d34984 (MIT, Copyright (c) 2026 seedds).
-"""tools/spin_waits.py on hand-assembled AArch64 loops, without game files.
+"""tools/spin_waits.py on small loops assembled for this test; no game files.
 
-Run: .venv/Scripts/python tests/spin_waits_test.py
+    python tests/spin_waits_test.py      (needs capstone)
 """
 import struct
 import sys
@@ -12,89 +11,125 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 
 from spin_waits import Search  # noqa: E402
 
-# A job queue poll (the shape of Breath of the Wild's main+0xef6354): take the queue's spin lock, look whether the wait
-# is over, release the lock, again.
-#   0x00 T:  cbz x20, X                 0x2c     str w12, [x20, #0x100]     0x50     ldr w13, [x21, #0x90]
-#   0x04     str w11, [x20, #0x100]     0x30     ldrb w14, [x21, #0x98]     0x54     sub w8, w13, w25
-#   0x08 L0: ldr w14, [x9]              0x34     cmp w0, #0                 0x58     add w15, w8, w25
-#   0x0c     cmp w14, #1                0x38     ccmp w14, #0, #4, ne       0x5c     str w15, [x21, #0x94]
-#   0x10     b.eq L0                    0x3c     ldr w25, [x21, #0x94]      0x60     cset w13, hs
-#   0x14 L1: ldaxr w14, [x9]            0x40     ccmp w25, #0, #0, ne       0x64     b U
-#   0x18     cbz w14, L2                0x44     cset w14, gt               0x68 C:  clrex
-#   0x1c     clrex                      0x48     cmp w14, #1                0x6c U:  ldxr w15, [x9] / cmp w15, #1 / b.ne C
-#   0x20     b L1                       0x4c     b.ne U                     0x78     stlxr w15, wzr, [x9] / cbnz w15, U
-#   0x24 L2: stxr w14, w10, [x9] / cbnz w14, L1                             0x80     cbz w14, T          0x84 X: ret
-# 0x50-0x64: the wait is over, take an item, store the new cursor, release and leave.
-POLL = [0xb4000434, 0xb901028b, 0xb940012e, 0x710005df, 0x54ffffc0, 0x885ffd2e, 0x3400006e, 0xd5033f5f, 0x17fffffd,
-        0x880e7d2a, 0x35ffff6e, 0xb901028c, 0x394262ae, 0x7100001f, 0x7a4019c4, 0xb94096b9, 0x7a401b20, 0x1a9fd7ee,
-        0x710005df, 0x54000101, 0xb94092ad, 0x4b1901a8, 0x0b19010f, 0xb90096af, 0x1a9f37ed, 0x14000002, 0xd5033f5f,
-        0x885f7d2f, 0x710005ff, 0x54ffffa1, 0x880ffd3f, 0x35ffff8f, 0x34fffc0e, 0xd65f03c0]
+RET = 0xD65F03C0
+
+# 0: ldr w8, [x0]; cbz w8, 0
+FLAG = [0xB9400008, 0x34FFFFE8, RET]
+
+# 0: ldr w8, [x0]; cbnz w8, 0                      until the lock looks free
+# 8: ldaxr w8, [x0]; cbz w8, 18; clrex; b 8        18: stxr w9, w20, [x0]; cbnz w9, 8       take it
+# 20: ldr w10, [x1]; cbz w10, 34; ldr w11, [x2]; add w11, w11, #1; str w11, [x2]             work, if there is any
+# 34: stlr wzr, [x0]; cbz w10, 0                   release it, and again if there was none
+LOCKED_LOOK = [0xB9400008, 0x35FFFFE8, 0x885FFC08, 0x34000068, 0xD5033F5F, 0x17FFFFFD, 0x88097C14, 0x35FFFF69,
+               0xB940002A, 0x3400008A, 0xB940004B, 0x1100056B, 0xB900004B, 0x889FFC1F, 0x34FFFE4A, RET]
+
+# 0: ldaxr w8, [x0]; add w8, w8, #1; stlxr w9, w8, [x0]; cbnz w9, 0; ldr w10, [x1]
+# 14: ldxr w8, [x0]; sub w8, w8, #1; stxr w9, w8, [x0]; cbnz w9, 14; cbz w10, 0
+VISITORS = [0x885FFC08, 0x11000508, 0x8809FC08, 0x35FFFFA9, 0xB940002A, 0x885F7C08, 0x51000508, 0x88097C08,
+            0x35FFFFA9, 0x34FFFEEA, RET]
+
+# 0: ldaxr x8, [x24]; cbnz x8, 18; stxr w9, x20, [x24]; cbnz w9, 0; mov w9, #1; b 20
+# 18: mov w9, wzr; clrex        20: cbnz w9, 2c; cmp x8, x20; b.ne 0
+TRY_LOCK = [0xC85FFF08, 0xB50000A8, 0xC8097F14, 0x35FFFFA9, 0x52800029, 0x14000003, 0x2A1F03E9, 0xD5033F5F,
+            0x35000069, 0xEB14011F, 0x54FFFEC1, RET]
 
 
-def region(words, T, bes):
-    img = struct.pack('<' + 'I' * len(words), *words) + bytes(64)
-    return Search(img, 4 * len(words), set()).region(T, bes)
+def search(words, patched=()):
+    return Search(struct.pack(f'<{len(words)}I', *words) + bytes(64), 4 * len(words), patched)
 
 
-def patched(**at):
-    w = list(POLL)
-    for off, word in at.items():
-        w[int(off[1:], 16) // 4] = word
-    return w
+def waits(words, patched=()):
+    """{head: the branches back} of the waits in a piece of code."""
+    return {w['head']: w['back'] for w in search(words, patched).all()}
 
 
-class SpinWaits(unittest.TestCase):
-    def test_lock_poll_is_a_wait(self):
-        g = region(POLL, 0, [0x80])
-        self.assertIsNotNone(g)
-        self.assertEqual(g['valid'], {0x80})
-        self.assertNotIn(0x5c, g['R'])   # the path that takes an item stores a new cursor: not part of the wait
-        self.assertTrue(set(g['kinds']) >= {'acq', 'rel', 'tst', 'stc'})
-
-    def test_found_by_the_scan(self):
-        self.assertIn(0, {g['T'] for g in Search(struct.pack('<' + 'I' * len(POLL), *POLL), 4 * len(POLL), set()).all()})
-
-    def test_patch_site_inside(self):   # a site of the patch table in the region keeps it out
-        img = struct.pack('<' + 'I' * len(POLL), *POLL) + bytes(64)
-        self.assertIsNone(Search(img, 4 * len(POLL), {0x3c}).region(0, [0x80]))
-
-    def test_store_of_a_changing_value(self):   # the wait path stores w14, which the pass writes
-        self.assertIsNone(region(patched(o2c=0xb901028e), 0, [0x80]))
-
-    def test_lock_not_released(self):   # the wait path skips the release (b.ne U -> b.ne to the back-edge)
-        self.assertIsNone(region(patched(o4c=0x540001a1), 0, [0x80]))
-
-    def test_nothing_polled(self):   # str xzr, [x8]; b back: stores of a constant and no load
-        self.assertIsNone(region([0xf900011f, 0x17ffffff], 0, [4]))
-
-    def test_plain_test_loop(self):   # ldr w8, [x0]; cbz w8, back
-        g = region([0xb9400008, 0x34ffffe8], 0, [4])
-        self.assertIsNotNone(g)
-        self.assertEqual(g['valid'], {4})
-
-    def test_counted_loop(self):   # ldr w8, [x0]; subs w1, w1, #1; b.ne back: a counter, it leaves by itself
-        self.assertIsNone(region([0xb9400008, 0x71000421, 0x54ffffc1], 0, [8]))
-
-    def test_recursive_lock_wait(self):   # wait while another thread owns the lock; the attempt's fail path has a clrex
-        g = region(RECURSIVE, 0, [0x28])
-        self.assertIsNotNone(g)
-        self.assertEqual(g['valid'], {0x28})
-        self.assertIn('try', g['kinds'])
-
-    def test_recursive_lock_other_shape(self):   # mov w9, #2 instead of #1: no try_lock, and a lone clrex keeps it out
-        w = list(RECURSIVE)
-        w[4] = 0x52800049
-        self.assertIsNone(region(w, 0, [0x28]))
+def changed(words, **at):
+    """The code with other words at some offsets, given as _14=word."""
+    words = list(words)
+    for offset, word in at.items():
+        words[int(offset[1:], 16) // 4] = word
+    return words
 
 
-# A recursive spin lock (Tears of the Kingdom 1.4.3 main+0xabe808; 1.2.1 builds it without the clrex, main+0xfb8ea4):
-#   0x00 T:  ldaxr x8, [x24]           0x14     b J                     0x24     cmp x8, x0      (owner: this thread?)
-#   0x04     cbnz x8, F                0x18 F:  mov w9, wzr             0x28     b.ne T
-#   0x08     stxr w9, x0, [x24]        0x1c     clrex                   0x2c X:  ret
-#   0x0c     cbnz w9, T                0x20 J:  cbnz w9, X  (taken)
-#   0x10     mov w9, #1
-RECURSIVE = [0xc85fff08, 0xb50000a8, 0xc8097f00, 0x35ffffa9, 0x52800029, 0x14000003, 0x2a1f03e9, 0xd5033f5f,
-             0x35000069, 0xeb00011f, 0x54fffec1, 0xd65f03c0]
+class IsAWait(unittest.TestCase):
+    def test_flag(self):
+        self.assertEqual(waits(FLAG), {0: [4]})
+
+    def test_lock_around_the_look(self):
+        found = {w['head']: w for w in search(LOCKED_LOOK).all()}
+        self.assertEqual({head: w['back'] for head, w in found.items()}, {0: [4, 0x38], 8: [0x14]})
+        self.assertNotIn(0x30, found[0]['code'])   # the way that does the work is no part of the wait
+        self.assertEqual(found[0]['does'], ['takes a lock or counter'])
+
+    def test_counter_raised_and_lowered(self):
+        self.assertEqual(waits(VISITORS), {0: [0x24]})
+
+    def test_failed_try_of_a_lock(self):   # the other way took the lock, sets w9 to 1 and leaves
+        self.assertEqual(waits(TRY_LOCK), {0: [0x28]})
+
+    def test_same_store_each_round(self):   # str w3, [x1]; ldr w8, [x0]; cbz w8, 0
+        self.assertEqual(waits([0xB9000023, 0xB9400008, 0x34FFFFC8, RET]), {0: [8]})
+
+    def test_register_moved_and_moved_back(self):   # add x1, x1, #8; ldr w8, [x1]; sub x1, x1, #8; cbz w8, 0
+        self.assertEqual(waits([0x91002021, 0xB9400028, 0xD1002021, 0x34FFFFA8, RET]), {0: [12]})
+
+
+class IsNone(unittest.TestCase):
+    def none(self, words, patched=()):
+        self.assertNotIn(0, waits(words, patched))
+
+    def test_counts_down(self):   # ldr w8, [x0]; subs w1, w1, #1; b.ne 0
+        self.none([0xB9400008, 0x71000421, 0x54FFFFC1, RET])
+
+    def test_walks_a_list(self):   # ldr x0, [x0]; cbnz x0, 0
+        self.none([0xF9400000, 0xB5FFFFE0, RET])
+
+    def test_reads_nothing(self):   # str xzr, [x8]; b 0
+        self.none([0xF900011F, 0x17FFFFFF])
+
+    def test_calls(self):   # ldr w8, [x0]; bl 104; cbz w8, 0
+        self.none([0xB9400008, 0x9400003F, 0x34FFFFC8, RET])
+
+    def test_stores_what_it_read(self):   # ldr w8, [x0]; str w8, [x1]; cbz w8, 0
+        self.none([0xB9400008, 0xB9000028, 0x34FFFFC8, RET])
+
+    def test_register_moved_too_far_back(self):   # as above with sub x1, x1, #4
+        self.none([0x91002021, 0xB9400028, 0xD1001021, 0x34FFFFA8, RET])
+
+    def test_counter_only_raised(self):   # the second change adds too
+        self.none(changed(VISITORS, _18=0x11000508))
+
+    def test_counters_of_two_places(self):   # the second change is at [x1]: ldxr w8, [x1] and stxr w9, w8, [x1]
+        self.none(changed(VISITORS, _14=0x885F7C28, _1c=0x88097C28))
+
+    def test_lock_kept(self):   # a nop for the release: only the first look is left as a way back
+        self.assertEqual(waits(changed(LOCKED_LOOK, _34=0xD503201F))[0], [4])
+
+    def test_inner_loop_that_counts(self):
+        # mov x3, #64; 4: ldr w4, [x1]; subs x3, x3, #1; b.ne 4; ldr w8, [x0]; cbz w8, 0
+        self.none([0xD2800803, 0xB9400024, 0xF1000463, 0x54FFFFC1, 0xB9400008, 0x34FFFF68, RET])
+
+    def test_inner_loop_that_stores(self):   # 0: ldr w8, [x0]; str w3, [x1]; cbz w8, 0; ldr w9, [x2]; cbz w9, 0
+        self.assertEqual(waits([0xB9400008, 0xB9000023, 0x34FFFFC8, 0xB9400049, 0x34FFFF89, RET]), {0: [8, 0x10]})
+        # The same with an instruction before the inner loop: only that one is a wait.
+        self.assertEqual(waits([0xD503201F, 0xB9400008, 0xB9000023, 0x34FFFFC8, 0xB9400049, 0x34FFFF69, RET]), {4: [12]})
+
+    def test_releases_a_lock_it_did_not_take(self):
+        # ldxr w8, [x0]; stxr w9, wzr, [x0]; cbnz w9, 0; ldr w10, [x1]; cbz w10, 0
+        self.none([0x885F7C08, 0x88097C1F, 0x35FFFFC9, 0xB940002A, 0x34FFFF8A, RET])
+
+    def test_takes_another_lock_than_it_looked_at(self):
+        # ldxr w8, [x0]; cbnz w8, 1c; stxr w9, w20, [x1]; cbnz w9, 0; stlr wzr, [x1]; ldr w10, [x2]; cbz w10, 0
+        self.none([0x885F7C08, 0x350000C8, 0x88097C34, 0x35FFFFA9, 0x889FFC3F, 0xB940004A, 0x34FFFF4A, RET])
+
+    def test_patched_place(self):
+        self.none(FLAG, {4})
+        self.assertNotIn(0x38, waits(LOCKED_LOOK, {0x20})[0])
+
+    def test_too_far_apart(self):   # 512 bytes back is the most
+        body = [0xD503201F] * 127
+        self.assertEqual(waits([0xB9400008, *body, 0x34FFF008, RET]), {0: [512]})
+        self.none([0xB9400008, *body, 0xD503201F, 0x34FFEFE8, RET])
 
 
 if __name__ == '__main__':
