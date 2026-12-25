@@ -98,6 +98,8 @@ The latest setup includes the features below. Each dated entry records what chan
   ([details](docs/graphics-suite.md#realistic-water))
 - **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
   45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
+- **SMAA with DLAA:** the SMAA cost note no longer says to keep DLAA off. The two work together: SMAA smooths the edges DLAA
+  leaves stepped while they move, for a slightly softer picture.
 - **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
   default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
   also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot
