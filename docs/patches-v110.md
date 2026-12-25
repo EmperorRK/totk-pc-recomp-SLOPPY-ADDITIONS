@@ -39,13 +39,17 @@ The camera sites were cross-checked by normalized instruction-window matching fr
 Run with Python's numpy, lz4, capstone and unicorn dependencies and a runtime-supported Clang:
 
 ```sh
-# CC selects the Clang used by the differential harness.
+# CC selects the Clang
 python tests/patches_v110_check.py
 python tests/patches_v110_check.py --cflags=-march=x86-64-v2
 python tests/patches_v110_check.py --exefs <local ExeFS directory>
 ```
 
-Without ExeFS, the test uses synthetic memory and the patch table only. It compares the complete integer/SIMD register state, SP and NZCV of the lifted C and Unicorn for all 17 additions, on and off, at 30/60/120 Hz, including pool offsets immediately below and above 2 GiB and at the end of the 32-bit range. Windows test mappings respect its 64 KiB allocation granularity. With ExeFS it additionally validates every original word and spin target. Extracted images and generated C are local build artifacts, never repository content.
+The test turns each patched instruction into a small function the way the game's code is generated, and runs it with its set on and off next to Unicorn on the words of the table: 73 sites, 300 cases each way. Registers, flags, the patch page, the game's frame time and the memory behind the pointers differ from case to case, and all registers, SP, NZCV and the whole memory are compared. A contract per set also says which registers and bytes the site may change and to what. Sites that call our own code or branch away (`mouse_direct`, `ability`, `audiodrain`, `optref` and others) are counted but not run.
+
+[patches.c](../runtime/patches.c), [frame_rate.c](../runtime/frame_rate.c) and [cfg.c](../runtime/cfg.c) then run together for ten ways to set the switches of the frame rate, and the sets they turn on are compared with the table's defaults.
+
+With `--exefs` (a 1.1.0 ExeFS) the test also checks the original words, the spin targets, the code and constants the sections below rely on, and their hashes. Extracted files and generated C are local build artifacts, never repository content.
 
 These checks establish instruction and code-generation contracts. World-scene visual acceptance, texture packs allocating a pool above 2 GiB, physical gyro and comparisons of shadow quality still require gameplay checks.
 
@@ -78,16 +82,7 @@ lists `LIGHTNING_FIX` (default 1, group "frame rate"), so the set needs no runti
 | +0xbddd50 | 64 bytes | dcc9217db839dc30a1fa036c73d06ba3c1fb555d24c1885b40f35437f15ffb45 |
 | +0xbdddd4 | 64 bytes | c4864d703ba6837ac786d4e4b2400de4f2f5455fa114654aca6f5bc9bcf65377 |
 
-```sh
-python tests/patches_v110_lightning_check.py
-python tests/patches_v110_lightning_check.py --cflags=-march=x86-64-v2
-python tests/patches_v110_lightning_check.py --exefs <local ExeFS directory>
-```
-
-Without `--exefs` the test checks the table and the lifted replacement against Unicorn for the three sites on and
-off at 30, 60, 120 and 240 fps steps, a NaN ratio and ratios on both sides of 1, with all GPRs, full SIMD, SP, NZCV
-and scratch memory compared; only x10, s3, s4 and the chance may change. With `--exefs` it also checks the three
-original words, the window hashes above, the rodata chances and the chain instructions at main+0xbee70c..0xbee7e0.
+The test under [Validation](#validation) runs the three sites at many frame times, with a NaN and with ratios on both sides of 1.
 Whether a storm shows the upstream rates (distant bolts per minute at 30/60/120 fps, near strikes, bit 3) needs a
 gameplay check with a build that counts the draws.
 
@@ -107,10 +102,4 @@ Each original window below occurs once in the 1.1.0 main (addresses and hashes, 
 | +0x213eee4 | 32 bytes | 17487c0fe195655e9a1bcaf49835208bd1ebca86eeef9a2ca0059752f503e378 |
 | +0x213f0d0 | 28 bytes | d07279a2abea53cffbd8861e95034cd1a5c85edf90f6094c5261ba55da203577 |
 
-```sh
-python tests/patches_v110_highfps_check.py
-python tests/patches_v110_highfps_check.py --cflags=-march=x86-64-v2
-python tests/patches_v110_highfps_check.py --exefs <local ExeFS directory>
-```
-
-The test lifts both sets and runs them against Unicorn on and off, at 30, 60, 120 and 240 Hz and slower steps, with zero and tiny deltas, adjacent ULPs around 0.5 and at each compare threshold, and all 16 NZCV values (3240 cases). It compares all general and full 128-bit SIMD registers, SP, NZCV and the whole scratch memory: only s0/s1 (climb), x1/s12 (gears) and the exact save slots may change. It also compiles [patches.c](../runtime/patches.c) with frame_step_init for the nine combinations of the three switches. With `--exefs` it checks every original word, the shipping constants, the d12 save, the vtable entry and the three compares with their branch targets. These are instruction and switch contracts; climbing and the shrine gears still need checks in the game.
+The test under [Validation](#validation) compares both sets with their formulas, including frame times next to 0.5 and gear speeds at the thresholds. These are instruction and switch contracts; climbing and the shrine gears still need checks in the game.

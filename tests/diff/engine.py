@@ -69,6 +69,7 @@ class Suite:
     prelude = ''             # C before the includes
     flags = True             # whether NZCV counts at the end
     pc = True                # and the PC
+    every = False            # whether each program needs a case that counts
 
     def __init__(self, images=()):
         self.images = list(images)      # (address, file)
@@ -181,7 +182,12 @@ class Bench:
         if counts:
             self.ours[:] = self.start
             self.ours[PC] = STILL
-            self.made = self.lib.native_run(k, ctypes.c_void_p(self.ours.ctypes.data))
+            try:
+                self.made, self.crash = self.lib.native_run(k, ctypes.c_void_p(self.ours.ctypes.data)), None
+            except OSError as e:     # Windows hands a bad access of the C on as an exception; elsewhere it is a crash
+                self.crash = str(e)
+                self.settle()
+                return False
             if self.ours[PC] == STILL:
                 self.ours[PC] = program.pc + program.size
             if not self.suite.pc:
@@ -196,6 +202,8 @@ class Bench:
 
     def differences(self, program):
         """The outcome of the last case in words."""
+        if self.crash:
+            return [self.crash]
         ours, theirs = [int(v) for v in self.ours], [int(v) for v in self.theirs]
         if ours[ENDED]:
             return [f'the C {ENDINGS[ours[ENDED]]}']
@@ -257,13 +265,7 @@ def _worker(suite, programs, options, number, first, progress, pipe):
                 state[SP] = BUF_MIDDLE
                 suite.prepare(program, state, pool)
                 bench.start[:] = state
-                try:
-                    same = bench.run(k, program)
-                except OSError as e:     # Windows hands a bad access of the C on as an exception; elsewhere it is a crash
-                    pipe.send(('failure', (program.label, [str(e)], [])))
-                    bench.settle()
-                    counted += 1
-                    break
+                same = bench.run(k, program)
                 progress[1] += 1
                 if same is None:
                     progress[2] += 1
@@ -379,7 +381,7 @@ def compare(suite, programs, args):
     cases, skipped, tested = (sum(s.progress[i] for s in shares) for i in (1, 2, 3))
     for why in report['stop'][:1]:
         print(why)
-    failures = report['failure']
+    failures = report['failure'] + [(label, ['no case counted'], []) for label in report['unused'] if suite.every]
     print(f'{suite.name}: {tested} of {len(programs)} programs tested, {cases - skipped} cases ({skipped} more did not count), '
           f'{len(failures)} programs differ ({time.time() - began:.0f} s)')
     if len(failures) > 1:
