@@ -980,7 +980,7 @@ class Generator(unittest.TestCase):
         self.assertIn('X("plugin0", 0x4100) X("plugin0", 0x4200)', h)
 
     def test_any_value_expect_line(self):
-        # `*` for both words: runtime/plugin_init.c check_writes matches the word by place only
+        # `*` for both words: runtime/plugin_init.c compare matches the word by place only
         t = self.table(f'site mod_x main {FN:x} aa0003f3 @call:plugin0+4000 aa0003f3',
                        ['stub plugin0 4000', 'expect mod_x main 3ad6eb8 * *'])
         self.assertIn(('main', 0x3ad6eb8, None, None), t.plugins['plugin0']['expect'])
@@ -1145,7 +1145,7 @@ class Generator(unittest.TestCase):
 
     @unittest.skipUnless(CC, 'no clang')
     def test_start_matches_the_record(self):
-        # runtime/plugin_writes.h plugin_write_find on this table's patches.h, as runtime/plugin_init.c check_writes
+        # runtime/plugin_writes.h plugin_write_find on this table's patches.h, as runtime/plugin_init.c compare
         # looks up each word an init changed: Self Recall's pool size at main+0x3ad6eb8, recorded by the service run as
         # 84800000 -> 7f1c0000 and written at a start with a grown texture heap as 87a00000 -> 823c0000
         site = f'site mod_x main {FN:x} aa0003f3 @call:plugin0+4000 aa0003f3'

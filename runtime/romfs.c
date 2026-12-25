@@ -78,7 +78,7 @@ typedef struct { uint64_t index, size; char *path, *name; Identity id; int prio,
 // A player mod's prio: a multiple of 64 plus 2, higher up the order higher. The odd prio just above a .tkcl archive's
 // is the files two enabled archives write differently, merged (build-cache/mods-merged/romfs): they beat every
 // archive's own copy and lose to a folder mod placed above the top archive. Prio 1 (the manifest) is odd too but never
-// a player mod's. Two above a mod's is its lowest mod patch (mods.c), and each further patch two more: they beat the
+// a player mod's. Two above a mod's is its lowest mod patch (mods_patches.c), and each further patch two more: they beat the
 // mod's own files and the merged ones and lose to the next mod up.
 #define MOD_STEP 64
 #define MOD_PRIO(n, k) (2 + MOD_STEP * ((n) - (k)))
@@ -709,13 +709,13 @@ static void mods_overlay_init(void) {
     for (int k = 0; k < n; k++) {
         const ModInfo *m = mods_at(k);
         // a mod with ExeFS patches waits for the rebuild that applies them: half of a mod is worse than none. An
-        // enabled .tkcl archive's RomFS root is its prepared folder (mods.c resolve_merged_archives).
+        // enabled .tkcl archive's RomFS root is its prepared folder (mods_merge.c mods_merge_resolve).
         if (m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK) mod_walk(k, mod_prio(n, k), m->romfs, "");
         // The files two enabled archives write differently, merged from all of them (build-cache/mods-merged/romfs),
         // walked under the topmost archive so layout_overlay, overlay_clash and the counts keep a ModInfo owner.
         if (k == owner && merged[0]) mod_walk(k, mod_prio(n, k) + 1, merged, "");
         // Its mod patches, served as the mod's own files one step above them (the mod's counts and conflicts take them);
-        // one made for cel shading off waits while cel shading was on at start (mods.c, ModPatch.idle).
+        // one made for cel shading off waits while cel shading was on at start (mods.h ModPatch.idle).
         for (int p = 0; m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK && p < m->patch_count; p++)
             if (m->patches[p].state == MOD_PATCH_ON && !m->patches[p].idle && !m->patches[p].code)
                 mod_walk(k, mod_prio(n, k) + 2 * (p + 1), m->patches[p].romfs, "");

@@ -381,6 +381,20 @@ int restbl_sarc_each(const uint8_t *p, size_t n, RestblMember *each, void *ctx) 
     return 1;
 }
 
+typedef struct { const char *name; const uint8_t *data; size_t size; } Sought;
+
+static void sought(const char *name, const uint8_t *data, size_t size, void *ctx) {
+    Sought *s = ctx;
+    if (!s->data && !strcmp(name, s->name)) s->data = data, s->size = size;
+}
+
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size) {
+    Sought s = {name, NULL, 0};
+    if (!restbl_sarc_each(p, n, sought, &s) || !s.data) return 0;
+    *at = (size_t)(s.data - p), *size = s.size;
+    return 1;
+}
+
 // The decompressed size a zstd frame p[0..n) records (Frame_Content_Size), or 4 times n when it records none, as
 // romfs.c content_size takes a loose file's.
 static uint64_t frame_content_size(const uint8_t *p, size_t n) {

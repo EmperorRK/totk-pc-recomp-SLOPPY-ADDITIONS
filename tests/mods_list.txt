@@ -1,0 +1,2828 @@
+==== plain mods
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Atmosphere: /game/mods/Atmosphere/atmosphere/contents/0100F2C0115B6000/romfs
+peek Contents: /game/mods/Contents/contents/0100F2C0115B6000/romfs
+peek Empty: /game/mods/Empty/romfs
+peek HD: /game/mods/HD/romfs
+peek Title: /game/mods/Title/0100F2C0115B6000/romfs
+peek Top: /game/mods/Top/romfs
+textures of the patches: 0 KiB
+log: mods: Title: on, romfs, ok
+log: mods: Top: on, romfs, ok
+log: mods: packed.ZIP: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: Atmosphere: on, romfs, ok
+log: mods: Cheats: on, cheats, ok
+log: mods: Contents: on, romfs, ok
+log: mods: Empty: on, no files, empty
+log: mods: HD: on, romfs, ok
+log: mods: Joining: on, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: Lite: off, romfs, ok
+log: mods: Metadata: on, no files, empty
+log: mods: No cheats: on, no files, empty
+log: mods: Split: off, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: packed.7z: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: waits.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 15 folders in /game/mods
+folder /game/mods
+15 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Title" id 12 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Title/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 39 hd 0 only 0
+1 "Top" id 13 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Top/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+2 "packed.ZIP" id 10 kind 0 on 1 problem 9 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+3 "Atmosphere" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Atmosphere/atmosphere/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 64 hd 0 only 0
+4 "Cheats" id 1 kind 8 on 1 problem 0 no code 0 0
+  roots "" "" "/game/mods/Cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Contents" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Contents/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 51 hd 0 only 0
+6 "Empty" id 3 kind 0 on 1 problem 1 no code 0 0
+  roots "/game/mods/Empty/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+7 "HD" id 4 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/HD/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 19 hd 1 only 1
+8 "Joining" id 5 kind 1 on 1 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+9 "Lite" id 6 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/Lite/romfslite" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 25 hd 0 only 0
+10 "Metadata" id 7 kind 0 on 1 problem 1 no code 0 0
+  roots "" "/game/mods/Metadata/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+11 "No cheats" id 8 kind 0 on 1 problem 1 no code 0 0
+  roots "" "" "/game/mods/No cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+12 "Split" id 11 kind 1 on 0 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+13 "packed.7z" id 9 kind 0 on 1 problem 9 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+14 "waits.tkcl" id 14 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 7 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 2 D476100D
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: Title 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Top 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: packed.ZIP 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Atmosphere 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Cheats 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Contents 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Empty 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: HD 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Joining 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Lite 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Metadata 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: No cheats 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Split 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: packed.7z 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: waits.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+setting TOTK_MODS_ORDER = Title|Top|packed.ZIP|Atmosphere|Cheats|Contents|Empty|HD|Joining|Lite|Metadata|No cheats|Split|packed.7z|waits.tkcl
+setting TOTK_MODS_DISABLED = Title|Lite|Split
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 0 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Title|Top|packed.ZIP|Atmosphere|Cheats|Contents|Empty|HD|Joining|Lite|Metadata|No cheats|Split|packed.7z|waits.tkcl
+setting TOTK_MODS_DISABLED = Lite|Split
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 1 0: changed 0, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Top|Title|packed.ZIP|Atmosphere|Cheats|Contents|Empty|HD|Joining|Lite|Metadata|No cheats|Split|packed.7z|waits.tkcl
+setting TOTK_MODS_DISABLED = Lite|Split
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+move 0 1 0: changed 1, cel 0, ZGW 7
+move 0 -1 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Title|Top|packed.ZIP|Atmosphere|Cheats|Contents|Empty|HD|Joining|Lite|Metadata|No cheats|Split|packed.7z|waits.tkcl
+setting TOTK_MODS_DISABLED = Lite|Split
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+move 1 -1 0: changed 0, cel 0, ZGW 7
+on 99 1 0: changed 0, cel 0, ZGW 7
+on -1 1 0: changed 0, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Title|Top|packed.ZIP|Atmosphere|Cheats|Contents|Empty|HD|Joining|Lite|Metadata|No cheats|Split|packed.7z|waits.tkcl
+setting TOTK_MODS_DISABLED = Lite|Split
+setting TOTK_MODS_NO_CODE = packed.ZIP
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+no_code 2 1 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Title|Top|packed.ZIP|Contents|Cheats|Atmosphere|Empty|HD|Joining|Lite|Metadata|No cheats|Split|packed.7z|waits.tkcl
+setting TOTK_MODS_DISABLED = Lite|Split
+setting TOTK_MODS_NO_CODE = packed.ZIP
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+move 3 2 0: changed 1, cel 0, ZGW 7
+move 0 99 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Title: on, romfs, ok
+log: mods: Top: on, romfs, ok
+log: mods: packed.ZIP: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: Contents: on, romfs, ok
+log: mods: Cheats: on, cheats, ok
+log: mods: Atmosphere: on, romfs, ok
+log: mods: Empty: on, no files, empty
+log: mods: HD: on, romfs, ok
+log: mods: Joining: on, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: Lite: off, romfs, ok
+log: mods: Metadata: on, no files, empty
+log: mods: No cheats: on, no files, empty
+log: mods: Split: off, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: packed.7z: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: waits.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 15 folders in /game/mods
+15 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Title" id 12 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Title/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 39 hd 0 only 0
+1 "Top" id 13 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Top/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+2 "packed.ZIP" id 10 kind 0 on 1 problem 9 no code 1 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+3 "Contents" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Contents/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 51 hd 0 only 0
+4 "Cheats" id 1 kind 8 on 1 problem 0 no code 0 0
+  roots "" "" "/game/mods/Cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Atmosphere" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Atmosphere/atmosphere/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 64 hd 0 only 0
+6 "Empty" id 3 kind 0 on 1 problem 1 no code 0 0
+  roots "/game/mods/Empty/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+7 "HD" id 4 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/HD/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 19 hd 1 only 1
+8 "Joining" id 5 kind 1 on 1 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+9 "Lite" id 6 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/Lite/romfslite" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 25 hd 0 only 0
+10 "Metadata" id 7 kind 0 on 1 problem 1 no code 0 0
+  roots "" "/game/mods/Metadata/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+11 "No cheats" id 8 kind 0 on 1 problem 1 no code 0 0
+  roots "" "" "/game/mods/No cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+12 "Split" id 11 kind 1 on 0 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+13 "packed.7z" id 9 kind 0 on 1 problem 9 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+14 "waits.tkcl" id 14 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 7 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 2 D476100D
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== a safe start
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Atmosphere: /game/mods/Atmosphere/atmosphere/contents/0100F2C0115B6000/romfs
+peek Contents: /game/mods/Contents/contents/0100F2C0115B6000/romfs
+peek Empty: /game/mods/Empty/romfs
+peek HD: /game/mods/HD/romfs
+peek Title: /game/mods/Title/0100F2C0115B6000/romfs
+peek Top: /game/mods/Top/romfs
+textures of the patches: 0 KiB
+log: mods: Title: on, romfs, ok
+log: mods: Top: on, romfs, ok
+log: mods: packed.ZIP: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: Atmosphere: on, romfs, ok
+log: mods: Cheats: on, cheats, ok
+log: mods: Contents: on, romfs, ok
+log: mods: Empty: on, no files, empty
+log: mods: HD: on, romfs, ok
+log: mods: Joining: on, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: Lite: off, romfs, ok
+log: mods: Metadata: on, no files, empty
+log: mods: No cheats: on, no files, empty
+log: mods: Split: off, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: packed.7z: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: waits.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 15 folders in /game/mods
+folder /game/mods
+15 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Title" id 12 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Title/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 39 hd 0 only 0
+1 "Top" id 13 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Top/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+2 "packed.ZIP" id 10 kind 0 on 1 problem 9 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+3 "Atmosphere" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Atmosphere/atmosphere/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 64 hd 0 only 0
+4 "Cheats" id 1 kind 8 on 1 problem 0 no code 0 0
+  roots "" "" "/game/mods/Cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Contents" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Contents/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 51 hd 0 only 0
+6 "Empty" id 3 kind 0 on 1 problem 1 no code 0 0
+  roots "/game/mods/Empty/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+7 "HD" id 4 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/HD/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 19 hd 1 only 1
+8 "Joining" id 5 kind 1 on 1 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+9 "Lite" id 6 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/Lite/romfslite" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 25 hd 0 only 0
+10 "Metadata" id 7 kind 0 on 1 problem 1 no code 0 0
+  roots "" "/game/mods/Metadata/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+11 "No cheats" id 8 kind 0 on 1 problem 1 no code 0 0
+  roots "" "" "/game/mods/No cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+12 "Split" id 11 kind 1 on 0 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+13 "packed.7z" id 9 kind 0 on 1 problem 9 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+14 "waits.tkcl" id 14 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 7 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 2 D476100D
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: Title 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Top 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: packed.ZIP 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Atmosphere 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Cheats 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Contents 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Empty 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: HD 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Joining 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Lite 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Metadata 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: No cheats 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Split 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: packed.7z 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: waits.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+on 0 0 0: changed 1, cel 0, ZGW 7
+on 0 1 0: changed 0, cel 0, ZGW 7
+move 0 1 0: changed 1, cel 0, ZGW 7
+move 0 -1 0: changed 1, cel 0, ZGW 7
+move 1 -1 0: changed 0, cel 0, ZGW 7
+on 99 1 0: changed 0, cel 0, ZGW 7
+on -1 1 0: changed 0, cel 0, ZGW 7
+no_code 2 1 0: changed 1, cel 0, ZGW 7
+move 3 2 0: changed 1, cel 0, ZGW 7
+move 0 99 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Title: on, romfs, ok
+log: mods: Top: on, romfs, ok
+log: mods: packed.ZIP: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: Atmosphere: on, romfs, ok
+log: mods: Cheats: on, cheats, ok
+log: mods: Contents: on, romfs, ok
+log: mods: Empty: on, no files, empty
+log: mods: HD: on, romfs, ok
+log: mods: Joining: on, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: Lite: off, romfs, ok
+log: mods: Metadata: on, no files, empty
+log: mods: No cheats: on, no files, empty
+log: mods: Split: off, romfs, TKMM's split export (RomfsLiteEX) waits for the setup, which joins its parts; the whole mod stays off
+log: mods: packed.7z: on, no files, a packed archive; unpack it into its own folder in the mods folder
+log: mods: waits.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 15 folders in /game/mods
+15 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Title" id 12 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Title/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 39 hd 0 only 0
+1 "Top" id 13 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Top/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+2 "packed.ZIP" id 10 kind 0 on 1 problem 9 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+3 "Atmosphere" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Atmosphere/atmosphere/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 64 hd 0 only 0
+4 "Cheats" id 1 kind 8 on 1 problem 0 no code 0 0
+  roots "" "" "/game/mods/Cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Contents" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Contents/contents/0100F2C0115B6000/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 51 hd 0 only 0
+6 "Empty" id 3 kind 0 on 1 problem 1 no code 0 0
+  roots "/game/mods/Empty/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+7 "HD" id 4 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/HD/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 19 hd 1 only 1
+8 "Joining" id 5 kind 1 on 1 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+9 "Lite" id 6 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/Lite/romfslite" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 25 hd 0 only 0
+10 "Metadata" id 7 kind 0 on 1 problem 1 no code 0 0
+  roots "" "/game/mods/Metadata/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+11 "No cheats" id 8 kind 0 on 1 problem 1 no code 0 0
+  roots "" "" "/game/mods/No cheats/cheats"
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+12 "Split" id 11 kind 1 on 0 problem 8 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+13 "packed.7z" id 9 kind 0 on 1 problem 9 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+14 "waits.tkcl" id 14 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 7 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 2 D476100D
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== code
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Bad but: /game/mods/Bad but/romfs
+peek Files: /game/mods/Files/romfs
+textures of the patches: 0 KiB
+log: mods: Short name: on, exefs, ok
+log: mods: Files: on, romfs exefs, ok
+log: mods: Two: on, exefs, ok
+log: mods: Gap: on, exefs, ok
+log: mods: Bad: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad alone: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: on, romfs exefs, ok: ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: used without its code: 1 ExeFS patch files the port cannot apply are left out (ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main); the rest of the mod is used
+log: mods: Cut off: on, exefs, ok
+log: mods: In code: on, exefs, ok
+log: mods: New: on, exefs, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: No gap: on, exefs, ok
+log: mods: Odd: on, exefs, ok
+log: mods: Off: off, exefs, ok
+log: mods: One gap: on, exefs, ok
+log: mods: Other: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other line: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other text: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Same byte twice: on, exefs, ok
+log: mods: Short id: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Words: on, exefs, ok
+log: mods: 20 folders in /game/mods
+folder /game/mods
+20 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Short name" id 17 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Short name/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 12 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set ECF4B441
+1 "Files" id 4 kind 3 on 1 problem 0 no code 0 0
+  roots "/game/mods/Files/romfs" "/game/mods/Files/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 5 overrides "camera"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+  set 8EAAD63D
+2 "Two" id 18 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 812723FC
+  set 526F6487
+3 "Gap" id 5 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set E585A4F7
+4 "Bad" id 0 kind 2 on 1 problem 4 no code 0 0
+  roots "" "/game/mods/Bad/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Bad alone" id 1 kind 2 on 1 problem 4 no code 1 1
+  roots "" "/game/mods/Bad alone/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+6 "Bad but" id 2 kind 3 on 1 problem 0 no code 1 1
+  roots "/game/mods/Bad but/romfs" "/game/mods/Bad but/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 24 hd 0 only 0
+7 "Cut off" id 3 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Cut off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data C56CC53F
+8 "In code" id 6 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/In code/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 1 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B565A18
+9 "New" id 7 kind 2 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 2 C0CD33C4 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+10 "No gap" id 8 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 7F49C08B
+11 "Odd" id 9 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Odd/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 48697FDF
+12 "Off" id 10 kind 2 on 0 problem 0 no code 0 0
+  roots "" "/game/mods/Off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set F46222B3
+13 "One gap" id 11 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 9174FCCF
+  set A6C63EC2
+14 "Other" id 12 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+15 "Other line" id 13 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other line/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+16 "Other text" id 14 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other text/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+17 "Same byte twice" id 15 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 2 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 4D397E17
+  data FCF3C3AA
+18 "Short id" id 16 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Short id/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+19 "Words" id 19 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Words/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B0C9001
+waiting: 2 48087F1F, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+log: mods: Words: 1 ExeFS patch files on, 8 bytes of main's data stored
+log: mods: Same byte twice: 2 ExeFS patch files on, 2 bytes of main's data stored
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+log: mods: One gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+log: mods: Odd: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+log: mods: No gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+log: mods: In code: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+log: mods: Cut off: its ExeFS patch files stay off: their data writes could not all be stored
+patch set mod_e585a4f7 is number 3
+patch set mod_e585a4f7 1
+log: mods: Gap: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_812723fc is number 2
+patch set mod_812723fc 1
+patch set mod_526f6487 is number 2
+patch set mod_526f6487 1
+log: mods: Two: 2 ExeFS patch files on, 0 bytes of main's data stored
+patch set mod_8eaad63d is number 1
+patch set mod_8eaad63d 1
+patch set camera 0
+log: mods: Files replaces the port's patch set camera; it stays off
+log: mods: Files: 1 ExeFS patch files on, 5 bytes of main's data stored
+patch set mod_ecf4b441 is number 0
+patch set mod_ecf4b441 1
+log: mods: Short name: 1 ExeFS patch files on, 12 bytes of main's data stored
+log: mods: Short name: overrides Files at 3 bytes of main's data
+log: mods: Files: 3 bytes of main's data overridden by Short name
+log: mods: code site main+0x100: Short name's patch runs; Files's stays off (higher in the list wins)
+log: mods: code site main+0x300: Short name's patch runs; Files, Two's stays off (higher in the list wins)
+log: mods: code site main+0x400: Files's patch runs; Gap's stays off (higher in the list wins)
+log: mods: Short name: overrides Files at 2 code sites
+log: mods: Files: 2 code sites overridden by Short name
+log: mods: Short name: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Short name
+log: mods: Files: overrides Gap at 1 code sites
+log: mods: Gap: 1 code sites overridden by Files
+image 7EC067BB ACB23857 E17B4132 21EF0999, sealed 1112, descend 2 0 ""
+conflict 17 over 4 in 1: 3
+conflict 17 over 4 in 2: 2
+conflict 17 over 18 in 2: 1
+conflict 4 over 5 in 2: 1
+outside the table: 0
+alone: Short name 12
+image E1E87C07 3CC71227 B1FD5AFB 3ED0F807, sealed 1112, descend 2 0 ""
+store 1010: 4 bytes 0081308F
+store 3000: 1 bytes 000001D8
+alone: Files 5
+image E1E87C07 2B39F4C1 3ED0F807 CBA9DF49, sealed 1112, descend 2 0 ""
+alone: Two 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 80: 4 bytes 00BA0361
+store 90: 4 bytes 00BA0361
+alone: Gap 8
+image 7EC067BB 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad alone 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad but 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+alone: Cut off -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+alone: In code -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: New 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+alone: No gap -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+alone: Odd -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Off 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+alone: One gap -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other line 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other text 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 3030: 1 bytes 000000DA
+store 3030: 1 bytes 000000DA
+alone: Same byte twice 2
+image E1E87C07 3ED0F807 3ED0F807 95162257, sealed 1112, descend 2 0 ""
+alone: Short id 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 2008: 8 bytes 4CEAB5DA
+alone: Words 8
+image E1E87C07 3ED0F807 6E4EDE3E 3ED0F807, sealed 1112, descend 2 0 ""
+patch set mod_8eaad63d 0
+log: mods: Files: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+log: mods: code site main+0x300: Short name's patch runs; Two's stays off (higher in the list wins)
+log: mods: Short name: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Short name
+patch set mod_812723fc 0
+log: mods: Two: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+log: mods: code site main+0x300: Short name's patch runs; Two's stays off (higher in the list wins)
+log: mods: Short name: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Short name
+conflict 17 over 4 in 1: 3
+conflict 17 over 18 in 2: 1
+outside the table: 0
+setting TOTK_MODS_ORDER = Short name|Files|Two|Gap|Bad|Bad alone|Bad but|Cut off|In code|New|No gap|Odd|Off|One gap|Other|Other line|Other text|Same byte twice|Short id|Words
+setting TOTK_MODS_DISABLED = Off
+setting TOTK_MODS_NO_CODE = Short name|Bad alone|Bad but
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+no_code 0 1 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Files|Short name|Two|Gap|Bad|Bad alone|Bad but|Cut off|In code|New|No gap|Odd|Off|One gap|Other|Other line|Other text|Same byte twice|Short id|Words
+setting TOTK_MODS_DISABLED = Off
+setting TOTK_MODS_NO_CODE = Short name|Bad alone|Bad but
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+move 0 1 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Files: on, romfs exefs, ok
+log: mods: Short name: on, exefs, ok
+log: mods: Two: on, exefs, ok
+log: mods: Gap: on, exefs, ok
+log: mods: Bad: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad alone: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: on, romfs exefs, ok: ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: used without its code: 1 ExeFS patch files the port cannot apply are left out (ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main); the rest of the mod is used
+log: mods: Cut off: on, exefs, ok
+log: mods: In code: on, exefs, ok
+log: mods: New: on, exefs, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: No gap: on, exefs, ok
+log: mods: Odd: on, exefs, ok
+log: mods: Off: off, exefs, ok
+log: mods: One gap: on, exefs, ok
+log: mods: Other: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other line: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other text: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Same byte twice: on, exefs, ok
+log: mods: Short id: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Words: on, exefs, ok
+log: mods: 20 folders in /game/mods
+20 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Files" id 4 kind 3 on 1 problem 0 no code 0 0
+  roots "/game/mods/Files/romfs" "/game/mods/Files/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 5 overrides "camera"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+  set 8EAAD63D
+1 "Short name" id 17 kind 2 on 1 problem 0 no code 1 1
+  roots "" "/game/mods/Short name/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 12 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set ECF4B441
+2 "Two" id 18 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 812723FC
+  set 526F6487
+3 "Gap" id 5 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set E585A4F7
+4 "Bad" id 0 kind 2 on 1 problem 4 no code 0 0
+  roots "" "/game/mods/Bad/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Bad alone" id 1 kind 2 on 1 problem 4 no code 1 1
+  roots "" "/game/mods/Bad alone/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+6 "Bad but" id 2 kind 3 on 1 problem 0 no code 1 1
+  roots "/game/mods/Bad but/romfs" "/game/mods/Bad but/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 24 hd 0 only 0
+7 "Cut off" id 3 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Cut off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data C56CC53F
+8 "In code" id 6 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/In code/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 1 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B565A18
+9 "New" id 7 kind 2 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 2 C0CD33C4 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+10 "No gap" id 8 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 7F49C08B
+11 "Odd" id 9 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Odd/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 48697FDF
+12 "Off" id 10 kind 2 on 0 problem 0 no code 0 0
+  roots "" "/game/mods/Off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set F46222B3
+13 "One gap" id 11 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 9174FCCF
+  set A6C63EC2
+14 "Other" id 12 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+15 "Other line" id 13 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other line/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+16 "Other text" id 14 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other text/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+17 "Same byte twice" id 15 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 2 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 4D397E17
+  data FCF3C3AA
+18 "Short id" id 16 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Short id/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+19 "Words" id 19 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Words/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B0C9001
+waiting: 2 48087F1F, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+store 2008: 8 bytes 4CEAB5DA
+log: mods: Words: 1 ExeFS patch files on, 8 bytes of main's data stored
+store 3030: 1 bytes 000000DA
+store 3030: 1 bytes 000000DA
+log: mods: Same byte twice: 2 ExeFS patch files on, 2 bytes of main's data stored
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+log: mods: One gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+log: mods: Odd: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+log: mods: No gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+log: mods: In code: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+log: mods: Cut off: its ExeFS patch files stay off: their data writes could not all be stored
+store 80: 4 bytes 00BA0361
+store 90: 4 bytes 00BA0361
+patch set mod_e585a4f7 is number 3
+patch set mod_e585a4f7 1
+log: mods: Gap: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_812723fc is number 2
+patch set mod_812723fc 1
+patch set mod_526f6487 is number 2
+patch set mod_526f6487 1
+log: mods: Two: 2 ExeFS patch files on, 0 bytes of main's data stored
+store 1FFC: 8 bytes E4E5F18B
+store 1011: 4 bytes 00AAC6E9
+patch set mod_ecf4b441 is number 1
+patch set mod_ecf4b441 1
+log: mods: Short name: 1 ExeFS patch files on, 12 bytes of main's data stored
+store 1010: 4 bytes 0081308F
+store 3000: 1 bytes 000001D8
+patch set mod_8eaad63d is number 0
+patch set mod_8eaad63d 1
+patch set camera 0
+log: mods: Files replaces the port's patch set camera; it stays off
+log: mods: Files: 1 ExeFS patch files on, 5 bytes of main's data stored
+log: mods: Files: overrides Short name at 3 bytes of main's data
+log: mods: Short name: 3 bytes of main's data overridden by Files
+log: mods: code site main+0x100: Files's patch runs; Short name's stays off (higher in the list wins)
+log: mods: code site main+0x300: Files's patch runs; Two, Short name's stays off (higher in the list wins)
+log: mods: code site main+0x400: Files's patch runs; Gap's stays off (higher in the list wins)
+log: mods: Files: overrides Short name at 2 code sites
+log: mods: Short name: 2 code sites overridden by Files
+log: mods: Files: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Files
+log: mods: Files: overrides Gap at 1 code sites
+log: mods: Gap: 1 code sites overridden by Files
+image 7EC067BB 233E3A16 E17B4132 21EF0999, sealed 1112, descend 2 0 ""
+conflict 4 over 17 in 1: 3
+conflict 4 over 17 in 2: 2
+conflict 4 over 18 in 2: 1
+conflict 4 over 5 in 2: 1
+outside the table: 0
+ended with 0
+==== code, without code
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Bad but: /game/mods/Bad but/romfs
+peek Files: /game/mods/Files/romfs
+textures of the patches: 0 KiB
+log: mods: Short name: on, exefs, ok
+log: mods: Files: on, romfs exefs, ok
+log: mods: Two: on, exefs, ok
+log: mods: Gap: on, exefs, ok
+log: mods: Bad: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad alone: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: on, romfs exefs, ok: ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: used without its code: 1 ExeFS patch files the port cannot apply are left out (ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main); the rest of the mod is used
+log: mods: Cut off: on, exefs, ok
+log: mods: In code: on, exefs, ok
+log: mods: New: on, exefs, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: No gap: on, exefs, ok
+log: mods: Odd: on, exefs, ok
+log: mods: Off: off, exefs, ok
+log: mods: One gap: on, exefs, ok
+log: mods: Other: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other line: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other text: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Same byte twice: on, exefs, ok
+log: mods: Short id: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Words: on, exefs, ok
+log: mods: 20 folders in /game/mods
+folder /game/mods
+20 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Short name" id 17 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/Short name/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 12 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set ECF4B441
+1 "Files" id 4 kind 3 on 1 problem 0 no code 0 1
+  roots "/game/mods/Files/romfs" "/game/mods/Files/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 5 overrides "camera"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+  set 8EAAD63D
+2 "Two" id 18 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 812723FC
+  set 526F6487
+3 "Gap" id 5 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set E585A4F7
+4 "Bad" id 0 kind 2 on 1 problem 4 no code 0 1
+  roots "" "/game/mods/Bad/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Bad alone" id 1 kind 2 on 1 problem 4 no code 1 1
+  roots "" "/game/mods/Bad alone/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+6 "Bad but" id 2 kind 3 on 1 problem 0 no code 1 1
+  roots "/game/mods/Bad but/romfs" "/game/mods/Bad but/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 24 hd 0 only 0
+7 "Cut off" id 3 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/Cut off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data C56CC53F
+8 "In code" id 6 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/In code/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 1 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B565A18
+9 "New" id 7 kind 2 on 1 problem 3 no code 0 1
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 2 C0CD33C4 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+10 "No gap" id 8 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 7F49C08B
+11 "Odd" id 9 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/Odd/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 48697FDF
+12 "Off" id 10 kind 2 on 0 problem 0 no code 0 1
+  roots "" "/game/mods/Off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set F46222B3
+13 "One gap" id 11 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 9174FCCF
+  set A6C63EC2
+14 "Other" id 12 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Other/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+15 "Other line" id 13 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Other line/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+16 "Other text" id 14 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Other text/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+17 "Same byte twice" id 15 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 2 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 4D397E17
+  data FCF3C3AA
+18 "Short id" id 16 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Short id/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+19 "Words" id 19 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/Words/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B0C9001
+waiting: 2 48087F1F, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+log: mods: Words: cannot write main+0x2008
+log: mods: Words: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Same byte twice: 2 ExeFS patch files on, 2 bytes of main's data stored
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+log: mods: One gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+log: mods: Odd: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+log: mods: No gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+log: mods: In code: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+log: mods: Cut off: its ExeFS patch files stay off: their data writes could not all be stored
+patch set mod_e585a4f7 is number 3
+patch set mod_e585a4f7 1
+log: mods: Gap: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_812723fc is number 2
+patch set mod_812723fc 1
+patch set mod_526f6487 is number 2
+patch set mod_526f6487 1
+log: mods: Two: 2 ExeFS patch files on, 0 bytes of main's data stored
+patch set mod_8eaad63d is number 1
+patch set mod_8eaad63d 1
+patch set camera 0
+log: mods: Files replaces the port's patch set camera; it stays off
+log: mods: Files: 1 ExeFS patch files on, 5 bytes of main's data stored
+log: mods: Short name: cannot write main+0x1ffc
+log: mods: Short name: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: code site main+0x300: Files's patch runs; Two's stays off (higher in the list wins)
+log: mods: code site main+0x400: Files's patch runs; Gap's stays off (higher in the list wins)
+log: mods: Files: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Files
+log: mods: Files: overrides Gap at 1 code sites
+log: mods: Gap: 1 code sites overridden by Files
+image 7EC067BB 2ACEC3B5 3ED0F807 21EF0999, sealed 1112, descend 2 0 ""
+conflict 4 over 18 in 2: 1
+conflict 4 over 5 in 2: 1
+outside the table: 0
+log: mods: Short name: cannot write main+0x1ffc
+alone: Short name -1
+image E1E87C07 3E65C6FB 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 1010: 4 bytes 0081308F
+store 3000: 1 bytes 000001D8
+alone: Files 5
+image E1E87C07 2B39F4C1 3ED0F807 CBA9DF49, sealed 1112, descend 2 0 ""
+alone: Two 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 80: 4 bytes 00BA0361
+store 90: 4 bytes 00BA0361
+alone: Gap 8
+image 7EC067BB 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad alone 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad but 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+alone: Cut off -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+alone: In code -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: New 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+alone: No gap -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+alone: Odd -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Off 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+alone: One gap -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other line 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other text 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 3030: 1 bytes 000000DA
+store 3030: 1 bytes 000000DA
+alone: Same byte twice 2
+image E1E87C07 3ED0F807 3ED0F807 95162257, sealed 1112, descend 2 0 ""
+alone: Short id 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 2008: 8 bytes 4CEAB5DA
+log: mods: Words: cannot write main+0x2008
+alone: Words -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+patch set mod_8eaad63d 0
+log: mods: Files: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+patch set mod_812723fc 0
+log: mods: Two: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+outside the table: 0
+setting TOTK_MODS_ORDER = Short name|Files|Two|Gap|Bad|Bad alone|Bad but|Cut off|In code|New|No gap|Odd|Off|One gap|Other|Other line|Other text|Same byte twice|Short id|Words
+setting TOTK_MODS_DISABLED = Off
+setting TOTK_MODS_NO_CODE = Short name|Bad alone|Bad but
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+no_code 0 1 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Files|Short name|Two|Gap|Bad|Bad alone|Bad but|Cut off|In code|New|No gap|Odd|Off|One gap|Other|Other line|Other text|Same byte twice|Short id|Words
+setting TOTK_MODS_DISABLED = Off
+setting TOTK_MODS_NO_CODE = Short name|Bad alone|Bad but
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+move 0 1 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Files: on, romfs exefs, ok
+log: mods: Short name: on, exefs, ok
+log: mods: Two: on, exefs, ok
+log: mods: Gap: on, exefs, ok
+log: mods: Bad: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad alone: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: on, romfs exefs, ok: ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: used without its code: 1 ExeFS patch files the port cannot apply are left out (ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main); the rest of the mod is used
+log: mods: Cut off: on, exefs, ok
+log: mods: In code: on, exefs, ok
+log: mods: New: on, exefs, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: No gap: on, exefs, ok
+log: mods: Odd: on, exefs, ok
+log: mods: Off: off, exefs, ok
+log: mods: One gap: on, exefs, ok
+log: mods: Other: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other line: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other text: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Same byte twice: on, exefs, ok
+log: mods: Short id: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Words: on, exefs, ok
+log: mods: 20 folders in /game/mods
+20 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Files" id 4 kind 3 on 1 problem 0 no code 0 1
+  roots "/game/mods/Files/romfs" "/game/mods/Files/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 5 overrides "camera"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+  set 8EAAD63D
+1 "Short name" id 17 kind 2 on 1 problem 0 no code 1 1
+  roots "" "/game/mods/Short name/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 12 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set ECF4B441
+2 "Two" id 18 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 812723FC
+  set 526F6487
+3 "Gap" id 5 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set E585A4F7
+4 "Bad" id 0 kind 2 on 1 problem 4 no code 0 1
+  roots "" "/game/mods/Bad/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Bad alone" id 1 kind 2 on 1 problem 4 no code 1 1
+  roots "" "/game/mods/Bad alone/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+6 "Bad but" id 2 kind 3 on 1 problem 0 no code 1 1
+  roots "/game/mods/Bad but/romfs" "/game/mods/Bad but/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 24 hd 0 only 0
+7 "Cut off" id 3 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/Cut off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data C56CC53F
+8 "In code" id 6 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/In code/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 1 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B565A18
+9 "New" id 7 kind 2 on 1 problem 3 no code 0 1
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 2 C0CD33C4 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+10 "No gap" id 8 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 7F49C08B
+11 "Odd" id 9 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/Odd/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 48697FDF
+12 "Off" id 10 kind 2 on 0 problem 0 no code 0 1
+  roots "" "/game/mods/Off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set F46222B3
+13 "One gap" id 11 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 9174FCCF
+  set A6C63EC2
+14 "Other" id 12 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Other/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+15 "Other line" id 13 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Other line/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+16 "Other text" id 14 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Other text/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+17 "Same byte twice" id 15 kind 2 on 1 problem 0 no code 0 1
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 2 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 4D397E17
+  data FCF3C3AA
+18 "Short id" id 16 kind 2 on 1 problem 5 no code 0 1
+  roots "" "/game/mods/Short id/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+19 "Words" id 19 kind 2 on 1 problem 0 no code 0 1
+  roots "" "/game/mods/Words/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B0C9001
+waiting: 2 48087F1F, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+store 2008: 8 bytes 4CEAB5DA
+log: mods: Words: cannot write main+0x2008
+log: mods: Words: its ExeFS patch files stay off: their data writes could not all be stored
+store 3030: 1 bytes 000000DA
+store 3030: 1 bytes 000000DA
+log: mods: Same byte twice: 2 ExeFS patch files on, 2 bytes of main's data stored
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+log: mods: One gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+log: mods: Odd: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+log: mods: No gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+log: mods: In code: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+log: mods: Cut off: its ExeFS patch files stay off: their data writes could not all be stored
+store 80: 4 bytes 00BA0361
+store 90: 4 bytes 00BA0361
+patch set mod_e585a4f7 is number 3
+patch set mod_e585a4f7 1
+log: mods: Gap: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_812723fc is number 2
+patch set mod_812723fc 1
+patch set mod_526f6487 is number 2
+patch set mod_526f6487 1
+log: mods: Two: 2 ExeFS patch files on, 0 bytes of main's data stored
+store 1FFC: 8 bytes E4E5F18B
+store 1011: 4 bytes 00AAC6E9
+patch set mod_ecf4b441 is number 1
+patch set mod_ecf4b441 1
+log: mods: Short name: 1 ExeFS patch files on, 12 bytes of main's data stored
+store 1010: 4 bytes 0081308F
+store 3000: 1 bytes 000001D8
+patch set mod_8eaad63d is number 0
+patch set mod_8eaad63d 1
+patch set camera 0
+log: mods: Files replaces the port's patch set camera; it stays off
+log: mods: Files: 1 ExeFS patch files on, 5 bytes of main's data stored
+log: mods: Files: overrides Short name at 3 bytes of main's data
+log: mods: Short name: 3 bytes of main's data overridden by Files
+log: mods: code site main+0x100: Files's patch runs; Short name's stays off (higher in the list wins)
+log: mods: code site main+0x300: Files's patch runs; Two, Short name's stays off (higher in the list wins)
+log: mods: code site main+0x400: Files's patch runs; Gap's stays off (higher in the list wins)
+log: mods: Files: overrides Short name at 2 code sites
+log: mods: Short name: 2 code sites overridden by Files
+log: mods: Files: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Files
+log: mods: Files: overrides Gap at 1 code sites
+log: mods: Gap: 1 code sites overridden by Files
+image 7EC067BB 233E3A16 B1FD5AFB 21EF0999, sealed 1112, descend 2 0 ""
+conflict 4 over 17 in 1: 3
+conflict 4 over 17 in 2: 2
+conflict 4 over 18 in 2: 1
+conflict 4 over 5 in 2: 1
+outside the table: 0
+ended with 0
+==== code, main unknown
+build , ZGW before the scan 7
+peek Bad but: /game/mods/Bad but/romfs
+peek Files: /game/mods/Files/romfs
+textures of the patches: 0 KiB
+log: mods: Short name: on, exefs, ok
+log: mods: Files: on, romfs exefs, ok
+log: mods: Two: on, exefs, ok
+log: mods: Gap: on, exefs, ok
+log: mods: Bad: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad alone: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: on, romfs exefs, ok: ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: used without its code: 1 ExeFS patch files the port cannot apply are left out (ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main); the rest of the mod is used
+log: mods: Cut off: on, exefs, ok
+log: mods: In code: on, exefs, ok
+log: mods: New: on, exefs, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: No gap: on, exefs, ok
+log: mods: Odd: on, exefs, ok
+log: mods: Off: off, exefs, ok
+log: mods: One gap: on, exefs, ok
+log: mods: Other: on, exefs, ok
+log: mods: Other line: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other text: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Same byte twice: on, exefs, ok
+log: mods: Short id: on, exefs, ok
+log: mods: Words: on, exefs, ok
+log: mods: 20 folders in /game/mods
+folder /game/mods
+20 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Short name" id 17 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Short name/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 12 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set ECF4B441
+1 "Files" id 4 kind 3 on 1 problem 0 no code 0 0
+  roots "/game/mods/Files/romfs" "/game/mods/Files/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 5 overrides "camera"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+  set 8EAAD63D
+2 "Two" id 18 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 812723FC
+  set 526F6487
+3 "Gap" id 5 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set E585A4F7
+4 "Bad" id 0 kind 2 on 1 problem 4 no code 0 0
+  roots "" "/game/mods/Bad/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Bad alone" id 1 kind 2 on 1 problem 4 no code 1 1
+  roots "" "/game/mods/Bad alone/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+6 "Bad but" id 2 kind 3 on 1 problem 0 no code 1 1
+  roots "/game/mods/Bad but/romfs" "/game/mods/Bad but/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 24 hd 0 only 0
+7 "Cut off" id 3 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Cut off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data C56CC53F
+8 "In code" id 6 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/In code/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 1 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B565A18
+9 "New" id 7 kind 2 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 2 C0CD33C4 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+10 "No gap" id 8 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 7F49C08B
+11 "Odd" id 9 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Odd/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 48697FDF
+12 "Off" id 10 kind 2 on 0 problem 0 no code 0 0
+  roots "" "/game/mods/Off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set F46222B3
+13 "One gap" id 11 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 9174FCCF
+  set A6C63EC2
+14 "Other" id 12 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Other/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 5DC58276
+15 "Other line" id 13 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other line/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+16 "Other text" id 14 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other text/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+17 "Same byte twice" id 15 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 2 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 4D397E17
+  data FCF3C3AA
+18 "Short id" id 16 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Short id/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set A0BB28DF
+19 "Words" id 19 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Words/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B0C9001
+waiting: 2 48087F1F, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+log: mods: Words: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_a0bb28df is number 18
+patch set mod_a0bb28df 1
+log: mods: Short id: 1 ExeFS patch files on, 0 bytes of main's data stored
+log: mods: Same byte twice: 2 ExeFS patch files on, 2 bytes of main's data stored
+patch set mod_5dc58276 is number 14
+patch set mod_5dc58276 1
+log: mods: Other: 1 ExeFS patch files on, 0 bytes of main's data stored
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+log: mods: One gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+log: mods: Odd: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+log: mods: No gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+log: mods: In code: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+log: mods: Cut off: its ExeFS patch files stay off: their data writes could not all be stored
+patch set mod_e585a4f7 is number 3
+patch set mod_e585a4f7 1
+log: mods: Gap: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_812723fc is number 2
+patch set mod_812723fc 1
+patch set mod_526f6487 is number 2
+patch set mod_526f6487 1
+log: mods: Two: 2 ExeFS patch files on, 0 bytes of main's data stored
+patch set mod_8eaad63d is number 1
+patch set mod_8eaad63d 1
+patch set camera 0
+log: mods: Files replaces the port's patch set camera; it stays off
+log: mods: Files: 1 ExeFS patch files on, 5 bytes of main's data stored
+patch set mod_ecf4b441 is number 0
+patch set mod_ecf4b441 1
+log: mods: Short name: 1 ExeFS patch files on, 12 bytes of main's data stored
+log: mods: Short name: overrides Files at 3 bytes of main's data
+log: mods: Files: 3 bytes of main's data overridden by Short name
+log: mods: code site main+0x100: Short name's patch runs; Files's stays off (higher in the list wins)
+log: mods: code site main+0x300: Short name's patch runs; Files, Two's stays off (higher in the list wins)
+log: mods: code site main+0x400: Files's patch runs; Gap's stays off (higher in the list wins)
+log: mods: Short name: overrides Files at 2 code sites
+log: mods: Files: 2 code sites overridden by Short name
+log: mods: Short name: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Short name
+log: mods: Files: overrides Gap at 1 code sites
+log: mods: Gap: 1 code sites overridden by Files
+image 7EC067BB ACB23857 E17B4132 21EF0999, sealed 1112, descend 2 0 ""
+conflict 17 over 4 in 1: 3
+conflict 17 over 4 in 2: 2
+conflict 17 over 18 in 2: 1
+conflict 4 over 5 in 2: 1
+outside the table: 0
+alone: Short name 12
+image E1E87C07 3CC71227 B1FD5AFB 3ED0F807, sealed 1112, descend 2 0 ""
+store 1010: 4 bytes 0081308F
+store 3000: 1 bytes 000001D8
+alone: Files 5
+image E1E87C07 2B39F4C1 3ED0F807 CBA9DF49, sealed 1112, descend 2 0 ""
+alone: Two 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 80: 4 bytes 00BA0361
+store 90: 4 bytes 00BA0361
+alone: Gap 8
+image 7EC067BB 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad alone 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Bad but 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+alone: Cut off -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+alone: In code -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: New 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+alone: No gap -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+alone: Odd -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Off 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+alone: One gap -1
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other line 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Other text 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 3030: 1 bytes 000000DA
+store 3030: 1 bytes 000000DA
+alone: Same byte twice 2
+image E1E87C07 3ED0F807 3ED0F807 95162257, sealed 1112, descend 2 0 ""
+alone: Short id 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+store 2008: 8 bytes 4CEAB5DA
+alone: Words 8
+image E1E87C07 3ED0F807 6E4EDE3E 3ED0F807, sealed 1112, descend 2 0 ""
+patch set mod_8eaad63d 0
+log: mods: Files: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+log: mods: code site main+0x300: Short name's patch runs; Two's stays off (higher in the list wins)
+log: mods: Short name: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Short name
+patch set mod_a0bb28df 0
+log: mods: Short id: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+log: mods: code site main+0x300: Short name's patch runs; Two's stays off (higher in the list wins)
+log: mods: Short name: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Short name
+patch set mod_812723fc 0
+log: mods: Two: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+log: mods: code site main+0x300: Short name's patch runs; Two's stays off (higher in the list wins)
+log: mods: Short name: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Short name
+conflict 17 over 4 in 1: 3
+conflict 17 over 18 in 2: 1
+outside the table: 0
+setting TOTK_MODS_ORDER = Short name|Files|Two|Gap|Bad|Bad alone|Bad but|Cut off|In code|New|No gap|Odd|Off|One gap|Other|Other line|Other text|Same byte twice|Short id|Words
+setting TOTK_MODS_DISABLED = Off
+setting TOTK_MODS_NO_CODE = Short name|Bad alone|Bad but
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+no_code 0 1 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Files|Short name|Two|Gap|Bad|Bad alone|Bad but|Cut off|In code|New|No gap|Odd|Off|One gap|Other|Other line|Other text|Same byte twice|Short id|Words
+setting TOTK_MODS_DISABLED = Off
+setting TOTK_MODS_NO_CODE = Short name|Bad alone|Bad but
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+move 0 1 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Files: on, romfs exefs, ok
+log: mods: Short name: on, exefs, ok
+log: mods: Two: on, exefs, ok
+log: mods: Gap: on, exefs, ok
+log: mods: Bad: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad alone: on, exefs, has an ExeFS patch file that the port cannot apply; the whole mod stays off (switched to "use without its code", the rest of it is used): ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: on, romfs exefs, ok: ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main
+log: mods: Bad but: used without its code: 1 ExeFS patch files the port cannot apply are left out (ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main); the rest of the mod is used
+log: mods: Cut off: on, exefs, ok
+log: mods: In code: on, exefs, ok
+log: mods: New: on, exefs, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: No gap: on, exefs, ok
+log: mods: Odd: on, exefs, ok
+log: mods: Off: off, exefs, ok
+log: mods: One gap: on, exefs, ok
+log: mods: Other: on, exefs, ok
+log: mods: Other line: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Other text: on, exefs, its ExeFS patches belong to another version of the game
+log: mods: Same byte twice: on, exefs, ok
+log: mods: Short id: on, exefs, ok
+log: mods: Words: on, exefs, ok
+log: mods: 20 folders in /game/mods
+20 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Files" id 4 kind 3 on 1 problem 0 no code 0 0
+  roots "/game/mods/Files/romfs" "/game/mods/Files/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 5 overrides "camera"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+  set 8EAAD63D
+1 "Short name" id 17 kind 2 on 1 problem 0 no code 1 1
+  roots "" "/game/mods/Short name/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 12 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set ECF4B441
+2 "Two" id 18 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 812723FC
+  set 526F6487
+3 "Gap" id 5 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set E585A4F7
+4 "Bad" id 0 kind 2 on 1 problem 4 no code 0 0
+  roots "" "/game/mods/Bad/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Bad alone" id 1 kind 2 on 1 problem 4 no code 1 1
+  roots "" "/game/mods/Bad alone/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+6 "Bad but" id 2 kind 3 on 1 problem 0 no code 1 1
+  roots "/game/mods/Bad but/romfs" "/game/mods/Bad but/exefs" ""
+  code "" unsupported 1 other 0 note "ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000.ips: it writes outside main" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 24 hd 0 only 0
+7 "Cut off" id 3 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Cut off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data C56CC53F
+8 "In code" id 6 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/In code/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 1 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B565A18
+9 "New" id 7 kind 2 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 2 C0CD33C4 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+10 "No gap" id 8 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 7F49C08B
+11 "Odd" id 9 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Odd/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 4 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 48697FDF
+12 "Off" id 10 kind 2 on 0 problem 0 no code 0 0
+  roots "" "/game/mods/Off/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set F46222B3
+13 "One gap" id 11 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 9174FCCF
+  set A6C63EC2
+14 "Other" id 12 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Other/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set 5DC58276
+15 "Other line" id 13 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other line/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+16 "Other text" id 14 kind 2 on 1 problem 5 no code 0 0
+  roots "" "/game/mods/Other text/exefs" ""
+  code "" unsupported 0 other 1 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+17 "Same byte twice" id 15 kind 2 on 1 problem 0 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 2 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 4D397E17
+  data FCF3C3AA
+18 "Short id" id 16 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Short id/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set A0BB28DF
+19 "Words" id 19 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Words/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 8 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  data 0B0C9001
+waiting: 2 48087F1F, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+store 2008: 8 bytes 4CEAB5DA
+log: mods: Words: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_a0bb28df is number 18
+patch set mod_a0bb28df 1
+log: mods: Short id: 1 ExeFS patch files on, 0 bytes of main's data stored
+store 3030: 1 bytes 000000DA
+store 3030: 1 bytes 000000DA
+log: mods: Same byte twice: 2 ExeFS patch files on, 2 bytes of main's data stored
+patch set mod_5dc58276 is number 14
+patch set mod_5dc58276 1
+log: mods: Other: 1 ExeFS patch files on, 0 bytes of main's data stored
+log: mods: One gap: a line of build-cache/exefs.data does not fit this build: A6C63EC2	D74C1988	180	c0035fd6	text
+log: mods: One gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Odd: a line of build-cache/exefs.data does not fit this build: 48697FDF	D74C1988	3020	010
+log: mods: Odd: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: No gap: a line of build-cache/exefs.data does not fit this build: 7F49C08B	D74C1988	10	c0035fd6	text
+log: mods: No gap: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: In code: a line of build-cache/exefs.data does not fit this build: 0B565A18	D74C1988	fff	01
+log: mods: In code: its ExeFS patch files stay off: their data writes could not all be stored
+log: mods: Cut off: build-cache/exefs.data holds 2 of the 4 bytes its ExeFS patch files write
+log: mods: Cut off: its ExeFS patch files stay off: their data writes could not all be stored
+store 80: 4 bytes 00BA0361
+store 90: 4 bytes 00BA0361
+patch set mod_e585a4f7 is number 3
+patch set mod_e585a4f7 1
+log: mods: Gap: 1 ExeFS patch files on, 8 bytes of main's data stored
+patch set mod_812723fc is number 2
+patch set mod_812723fc 1
+patch set mod_526f6487 is number 2
+patch set mod_526f6487 1
+log: mods: Two: 2 ExeFS patch files on, 0 bytes of main's data stored
+store 1FFC: 8 bytes E4E5F18B
+store 1011: 4 bytes 00AAC6E9
+patch set mod_ecf4b441 is number 1
+patch set mod_ecf4b441 1
+log: mods: Short name: 1 ExeFS patch files on, 12 bytes of main's data stored
+store 1010: 4 bytes 0081308F
+store 3000: 1 bytes 000001D8
+patch set mod_8eaad63d is number 0
+patch set mod_8eaad63d 1
+patch set camera 0
+log: mods: Files replaces the port's patch set camera; it stays off
+log: mods: Files: 1 ExeFS patch files on, 5 bytes of main's data stored
+log: mods: Files: overrides Short name at 3 bytes of main's data
+log: mods: Short name: 3 bytes of main's data overridden by Files
+log: mods: code site main+0x100: Files's patch runs; Short name's stays off (higher in the list wins)
+log: mods: code site main+0x300: Files's patch runs; Two, Short name's stays off (higher in the list wins)
+log: mods: code site main+0x400: Files's patch runs; Gap's stays off (higher in the list wins)
+log: mods: Files: overrides Short name at 2 code sites
+log: mods: Short name: 2 code sites overridden by Files
+log: mods: Files: overrides Two at 1 code sites
+log: mods: Two: 1 code sites overridden by Files
+log: mods: Files: overrides Gap at 1 code sites
+log: mods: Gap: 1 code sites overridden by Files
+image 7EC067BB 233E3A16 E17B4132 21EF0999, sealed 1112, descend 2 0 ""
+conflict 4 over 17 in 1: 3
+conflict 4 over 17 in 2: 2
+conflict 4 over 18 in 2: 1
+conflict 4 over 5 in 2: 1
+outside the table: 0
+ended with 0
+==== modules
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Main: /game/mods/Main/romfs
+peek Main used: /game/mods/Main used/romfs
+peek ZGW: /game/mods/ZGW/romfs
+textures of the patches: 0 KiB
+log: mods: patch zgw-auto-gear for ZGW: off (its default) (built in)
+log: mods: ZGW: on, romfs subsdk, ok
+log: mods: Main: on, romfs subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Main used: on, romfs subsdk, ok
+log: mods: Main used: used without its code: its code module (main) does not load; the rest of the mod is used
+log: mods: New: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Only main: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Rival: off, exefs, ok
+log: mods: Stale: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Two: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Two used: on, subsdk, ok
+log: mods: Two used: used without its code: its code module (subsdk9) does not load; the rest of the mod is used
+log: mods: 9 folders in /game/mods
+folder /game/mods
+9 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses /game/mods/ZGW/romfs/PoseWheel/zgw-pose-wheel.json
+0 "ZGW" id 8 kind 5 on 1 problem 0 no code 0 0
+  roots "/game/mods/ZGW/romfs" "/game/mods/ZGW/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "fps60,camera"
+  plugins 1 hooks 103 file "subsdk2" note "" off "" size 0 grow 20 hd 0 only 0
+  set 895F7E08
+  plugin 895F7E08 D74C1988
+  patch zgw-auto-gear "zgw-auto-gear" state 1 want 0
+1 "Main" id 0 kind 5 on 1 problem 2 no code 0 0
+  roots "/game/mods/Main/romfs" "/game/mods/Main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 21 hd 0 only 0
+2 "Main used" id 1 kind 5 on 1 problem 0 no code 1 1
+  roots "/game/mods/Main used/romfs" "/game/mods/Main used/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 26 hd 0 only 0
+3 "New" id 2 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 8B962114 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+4 "Only main" id 3 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Only main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Rival" id 4 kind 2 on 0 problem 0 no code 0 0
+  roots "" "/game/mods/Rival/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "descend"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set D4A738F4
+6 "Stale" id 5 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/Stale/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 BF4601E8 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+7 "Two" id 6 kind 4 on 1 problem 2 no code 0 0
+  roots "" "/game/mods/Two/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set B0396B3F
+  plugin B0396B3F D74C1988
+8 "Two used" id 7 kind 4 on 1 problem 0 no code 1 1
+  roots "" "/game/mods/Two used/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set 893BC818
+  plugin 893BC818 D74C1988
+waiting: 2 97527AA5, merge 0 00000002
+log: mods: the built-in Descend: 4 bytes of main's data stored, off (descend = 0)
+patch set mod_893bc818 is number 8
+patch set mod_893bc818 1
+log: mods: Two used: 1 ExeFS patch files on, 0 bytes of main's data stored
+patch set mod_895f7e08 is number 0
+patch set mod_895f7e08 1
+patch set fps60 0
+log: mods: ZGW replaces the port's patch set fps60; it stays off
+patch set camera 0
+log: mods: ZGW replaces the port's patch set camera; it stays off
+log: mods: ZGW: 1 ExeFS patch files on, 0 bytes of main's data stored
+image E1E87C07 DF16F9FB 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+outside the table: 0
+alone: ZGW 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: Main 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: Main used 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: New 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: Only main 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: Rival 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: Stale 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: Two 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+alone: Two used 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 1 1 ""
+patch set mod_895f7e08 0
+log: mods: ZGW: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+patch set mod_893bc818 0
+log: mods: Two used: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+outside the table: 0
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED = ZGW|Rival
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 0 0: changed 1, cel 0, ZGW 1
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED = ZGW
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 5 1 0: changed 1, cel 0, ZGW 1
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 1 0: changed 1, cel 0, ZGW 1
+---- the next start
+log: mods: patch zgw-auto-gear for ZGW: off (its default) (built in)
+log: mods: ZGW: on, romfs subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Main: on, romfs subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Main used: on, romfs subsdk, ok
+log: mods: Main used: used without its code: its code module (main) does not load; the rest of the mod is used
+log: mods: New: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Only main: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Rival: on, exefs, ok
+log: mods: Stale: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Two: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Two used: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: 9 folders in /game/mods
+9 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses /game/mods/ZGW/romfs/PoseWheel/zgw-pose-wheel.json
+0 "ZGW" id 8 kind 5 on 1 problem 3 no code 0 0
+  roots "/game/mods/ZGW/romfs" "/game/mods/ZGW/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 678BC374 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+  patch zgw-auto-gear "zgw-auto-gear" state 1 want 0
+1 "Main" id 0 kind 5 on 1 problem 2 no code 0 0
+  roots "/game/mods/Main/romfs" "/game/mods/Main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 21 hd 0 only 0
+2 "Main used" id 1 kind 5 on 1 problem 0 no code 1 1
+  roots "/game/mods/Main used/romfs" "/game/mods/Main used/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 26 hd 0 only 0
+3 "New" id 2 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 8B962114 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+4 "Only main" id 3 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Only main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Rival" id 4 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Rival/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "descend"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set D4A738F4
+6 "Stale" id 5 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/Stale/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 BF4601E8 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+7 "Two" id 6 kind 4 on 1 problem 2 no code 0 0
+  roots "" "/game/mods/Two/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set B0396B3F
+  plugin B0396B3F D74C1988
+8 "Two used" id 7 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Two used/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 1 DC51AFE0 data 0 overrides ""
+  plugins 0 hooks 0 file "subsdk9" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+waiting: 3 0F81852B, merge 0 00000002
+patch set descend 0
+log: mods: Rival replaces the built-in Descend; it stays off
+patch set mod_d4a738f4 is number 5
+patch set mod_d4a738f4 1
+patch set descend 0
+log: mods: Rival replaces the port's patch set descend; it stays off
+log: mods: Rival: 1 ExeFS patch files on, 0 bytes of main's data stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+outside the table: 0
+ended with 0
+==== Descend replaced
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Main: /game/mods/Main/romfs
+peek Main used: /game/mods/Main used/romfs
+peek ZGW: /game/mods/ZGW/romfs
+textures of the patches: 0 KiB
+log: mods: patch zgw-auto-gear for ZGW: off (its default) (built in)
+log: mods: ZGW: on, romfs subsdk, ok
+log: mods: Main: on, romfs subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Main used: on, romfs subsdk, ok
+log: mods: Main used: used without its code: its code module (main) does not load; the rest of the mod is used
+log: mods: New: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Only main: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Rival: on, exefs, ok
+log: mods: Stale: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Two: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Two used: on, subsdk, ok
+log: mods: Two used: used without its code: its code module (subsdk9) does not load; the rest of the mod is used
+log: mods: 9 folders in /game/mods
+folder /game/mods
+9 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses /game/mods/ZGW/romfs/PoseWheel/zgw-pose-wheel.json
+0 "ZGW" id 8 kind 5 on 1 problem 0 no code 0 0
+  roots "/game/mods/ZGW/romfs" "/game/mods/ZGW/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "fps60,camera"
+  plugins 1 hooks 103 file "subsdk2" note "" off "" size 0 grow 20 hd 0 only 0
+  set 895F7E08
+  plugin 895F7E08 D74C1988
+  patch zgw-auto-gear "zgw-auto-gear" state 1 want 0
+1 "Main" id 0 kind 5 on 1 problem 2 no code 0 0
+  roots "/game/mods/Main/romfs" "/game/mods/Main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 21 hd 0 only 0
+2 "Main used" id 1 kind 5 on 1 problem 0 no code 1 1
+  roots "/game/mods/Main used/romfs" "/game/mods/Main used/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 26 hd 0 only 0
+3 "New" id 2 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 8B962114 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+4 "Only main" id 3 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Only main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Rival" id 4 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Rival/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "descend"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set D4A738F4
+6 "Stale" id 5 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/Stale/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 BF4601E8 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+7 "Two" id 6 kind 4 on 1 problem 2 no code 0 0
+  roots "" "/game/mods/Two/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set B0396B3F
+  plugin B0396B3F D74C1988
+8 "Two used" id 7 kind 4 on 1 problem 0 no code 1 1
+  roots "" "/game/mods/Two used/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set 893BC818
+  plugin 893BC818 D74C1988
+waiting: 2 97527AA5, merge 0 00000002
+patch set descend 0
+log: mods: Rival replaces the built-in Descend; it stays off
+patch set mod_893bc818 is number 8
+patch set mod_893bc818 1
+log: mods: Two used: 1 ExeFS patch files on, 0 bytes of main's data stored
+patch set mod_d4a738f4 is number 5
+patch set mod_d4a738f4 1
+patch set descend 0
+log: mods: Rival replaces the port's patch set descend; it stays off
+log: mods: Rival: 1 ExeFS patch files on, 0 bytes of main's data stored
+patch set mod_895f7e08 is number 0
+patch set mod_895f7e08 1
+patch set fps60 0
+log: mods: ZGW replaces the port's patch set fps60; it stays off
+patch set camera 0
+log: mods: ZGW replaces the port's patch set camera; it stays off
+log: mods: ZGW: 1 ExeFS patch files on, 0 bytes of main's data stored
+log: mods: code site main+0x100: ZGW's patch runs; Rival's stays off (higher in the list wins)
+log: mods: ZGW: overrides Rival at 1 code sites
+log: mods: Rival: 1 code sites overridden by ZGW
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+conflict 8 over 4 in 2: 1
+outside the table: 0
+alone: ZGW 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: Main 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: Main used 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: New 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: Only main 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: Rival 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: Stale 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: Two 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+alone: Two used 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+patch set mod_895f7e08 0
+log: mods: ZGW: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+patch set mod_893bc818 0
+log: mods: Two used: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+outside the table: 0
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED = ZGW
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 0 0: changed 1, cel 0, ZGW 1
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED = ZGW
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 5 1 0: changed 1, cel 0, ZGW 1
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 1 0: changed 0, cel 0, ZGW 1
+---- the next start
+log: mods: patch zgw-auto-gear for ZGW: off (its default) (built in)
+log: mods: ZGW: on, romfs subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Main: on, romfs subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Main used: on, romfs subsdk, ok
+log: mods: Main used: used without its code: its code module (main) does not load; the rest of the mod is used
+log: mods: New: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Only main: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Rival: on, exefs, ok
+log: mods: Stale: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Two: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Two used: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: 9 folders in /game/mods
+9 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses /game/mods/ZGW/romfs/PoseWheel/zgw-pose-wheel.json
+0 "ZGW" id 8 kind 5 on 1 problem 3 no code 0 0
+  roots "/game/mods/ZGW/romfs" "/game/mods/ZGW/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 678BC374 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+  patch zgw-auto-gear "zgw-auto-gear" state 1 want 0
+1 "Main" id 0 kind 5 on 1 problem 2 no code 0 0
+  roots "/game/mods/Main/romfs" "/game/mods/Main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 21 hd 0 only 0
+2 "Main used" id 1 kind 5 on 1 problem 0 no code 1 1
+  roots "/game/mods/Main used/romfs" "/game/mods/Main used/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 26 hd 0 only 0
+3 "New" id 2 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 8B962114 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+4 "Only main" id 3 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Only main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Rival" id 4 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Rival/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "descend"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set D4A738F4
+6 "Stale" id 5 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/Stale/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 BF4601E8 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+7 "Two" id 6 kind 4 on 1 problem 2 no code 0 0
+  roots "" "/game/mods/Two/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set B0396B3F
+  plugin B0396B3F D74C1988
+8 "Two used" id 7 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Two used/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 1 DC51AFE0 data 0 overrides ""
+  plugins 0 hooks 0 file "subsdk9" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+waiting: 3 0F81852B, merge 0 00000002
+patch set descend 0
+log: mods: Rival replaces the built-in Descend; it stays off
+patch set mod_d4a738f4 is number 5
+patch set mod_d4a738f4 1
+patch set descend 0
+log: mods: Rival replaces the port's patch set descend; it stays off
+log: mods: Rival: 1 ExeFS patch files on, 0 bytes of main's data stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+outside the table: 0
+ended with 0
+==== Descend does not fit
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Main: /game/mods/Main/romfs
+peek Main used: /game/mods/Main used/romfs
+peek ZGW: /game/mods/ZGW/romfs
+textures of the patches: 0 KiB
+log: mods: patch zgw-auto-gear for ZGW: off (its default) (built in)
+log: mods: ZGW: on, romfs subsdk, ok
+log: mods: Main: on, romfs subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Main used: on, romfs subsdk, ok
+log: mods: Main used: used without its code: its code module (main) does not load; the rest of the mod is used
+log: mods: New: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Only main: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Rival: off, exefs, ok
+log: mods: Stale: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Two: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Two used: on, subsdk, ok
+log: mods: Two used: used without its code: its code module (subsdk9) does not load; the rest of the mod is used
+log: mods: 9 folders in /game/mods
+folder /game/mods
+9 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses /game/mods/ZGW/romfs/PoseWheel/zgw-pose-wheel.json
+0 "ZGW" id 8 kind 5 on 1 problem 0 no code 0 0
+  roots "/game/mods/ZGW/romfs" "/game/mods/ZGW/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "fps60,camera"
+  plugins 1 hooks 103 file "subsdk2" note "" off "" size 0 grow 20 hd 0 only 0
+  set 895F7E08
+  plugin 895F7E08 D74C1988
+  patch zgw-auto-gear "zgw-auto-gear" state 1 want 0
+1 "Main" id 0 kind 5 on 1 problem 2 no code 0 0
+  roots "/game/mods/Main/romfs" "/game/mods/Main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 21 hd 0 only 0
+2 "Main used" id 1 kind 5 on 1 problem 0 no code 1 1
+  roots "/game/mods/Main used/romfs" "/game/mods/Main used/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 26 hd 0 only 0
+3 "New" id 2 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 8B962114 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+4 "Only main" id 3 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Only main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Rival" id 4 kind 2 on 0 problem 0 no code 0 0
+  roots "" "/game/mods/Rival/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "descend"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set D4A738F4
+6 "Stale" id 5 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/Stale/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 BF4601E8 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+7 "Two" id 6 kind 4 on 1 problem 2 no code 0 0
+  roots "" "/game/mods/Two/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set B0396B3F
+  plugin B0396B3F D74C1988
+8 "Two used" id 7 kind 4 on 1 problem 0 no code 1 1
+  roots "" "/game/mods/Two used/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set 893BC818
+  plugin 893BC818 D74C1988
+waiting: 2 97527AA5, merge 0 00000002
+log: mods: Descend (built in): build-cache/exefs.data holds 3 of the 4 bytes its ExeFS patch files write
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+patch set mod_893bc818 is number 8
+patch set mod_893bc818 1
+log: mods: Two used: 1 ExeFS patch files on, 0 bytes of main's data stored
+patch set mod_895f7e08 is number 0
+patch set mod_895f7e08 1
+patch set fps60 0
+log: mods: ZGW replaces the port's patch set fps60; it stays off
+patch set camera 0
+log: mods: ZGW replaces the port's patch set camera; it stays off
+log: mods: ZGW: 1 ExeFS patch files on, 0 bytes of main's data stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: ZGW 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Main 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Main used 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: New 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Only main 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Rival 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Stale 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Two 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Two used 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+patch set mod_895f7e08 0
+log: mods: ZGW: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+patch set mod_893bc818 0
+log: mods: Two used: its plugin stays off this run (it wrote elsewhere); it waits for the rebuild at the next start
+outside the table: 0
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED = ZGW|Rival
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 0 0: changed 1, cel 0, ZGW 1
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED = ZGW
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 5 1 0: changed 1, cel 0, ZGW 1
+setting TOTK_MODS_ORDER = ZGW|Main|Main used|New|Only main|Rival|Stale|Two|Two used
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE = Main used|Only main|Two used
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 0 1 0: changed 1, cel 0, ZGW 1
+---- the next start
+log: mods: patch zgw-auto-gear for ZGW: off (its default) (built in)
+log: mods: ZGW: on, romfs subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Main: on, romfs subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Main used: on, romfs subsdk, ok
+log: mods: Main used: used without its code: its code module (main) does not load; the rest of the mod is used
+log: mods: New: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Only main: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Rival: on, exefs, ok
+log: mods: Stale: on, subsdk, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Two: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: Two used: on, subsdk, has a code module (subsdk or main) that the port cannot run; the whole mod stays off (switched to "use without its code", the rest of it is used)
+log: mods: 9 folders in /game/mods
+9 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses /game/mods/ZGW/romfs/PoseWheel/zgw-pose-wheel.json
+0 "ZGW" id 8 kind 5 on 1 problem 3 no code 0 0
+  roots "/game/mods/ZGW/romfs" "/game/mods/ZGW/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 678BC374 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+  patch zgw-auto-gear "zgw-auto-gear" state 1 want 0
+1 "Main" id 0 kind 5 on 1 problem 2 no code 0 0
+  roots "/game/mods/Main/romfs" "/game/mods/Main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 21 hd 0 only 0
+2 "Main used" id 1 kind 5 on 1 problem 0 no code 1 1
+  roots "/game/mods/Main used/romfs" "/game/mods/Main used/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 26 hd 0 only 0
+3 "New" id 2 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/New/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 8B962114 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+4 "Only main" id 3 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Only main/exefs" ""
+  code "main" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+5 "Rival" id 4 kind 2 on 1 problem 0 no code 0 0
+  roots "" "/game/mods/Rival/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides "descend"
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+  set D4A738F4
+6 "Stale" id 5 kind 4 on 1 problem 3 no code 0 0
+  roots "" "/game/mods/Stale/exefs" ""
+  code "" unsupported 0 other 0 note "" pending 1 BF4601E8 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 0 hd 0 only 0
+7 "Two" id 6 kind 4 on 1 problem 2 no code 0 0
+  roots "" "/game/mods/Two/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 1 hooks 2 file "subsdk1" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+  set B0396B3F
+  plugin B0396B3F D74C1988
+8 "Two used" id 7 kind 4 on 1 problem 2 no code 1 1
+  roots "" "/game/mods/Two used/exefs" ""
+  code "subsdk9" unsupported 0 other 0 note "" pending 1 DC51AFE0 data 0 overrides ""
+  plugins 0 hooks 0 file "subsdk9" note "the init called svc 0x40" off "" size 0 grow 0 hd 0 only 0
+waiting: 3 0F81852B, merge 0 00000002
+patch set descend 0
+log: mods: Rival replaces the built-in Descend; it stays off
+patch set mod_d4a738f4 is number 5
+patch set mod_d4a738f4 1
+patch set descend 0
+log: mods: Rival replaces the port's patch set descend; it stays off
+log: mods: Rival: 1 ExeFS patch files on, 0 bytes of main's data stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 3 0 "Rival"
+outside the table: 0
+ended with 0
+==== patches
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek ZGW: /game/mods/ZGW/romfs
+log: mods: patch a: its textures unpack to 604 KiB more than ZGW's; the texture heap grows by that
+textures of the patches: 1024 KiB
+log: mods: patch a for ZGW: on (1 source files)
+log: mods: patch b for ZGW: off (its default) (1 source files)
+log: mods: patch c: made for cel shading off, which is on at start; not used this run
+log: mods: patch c for ZGW: on (1 source files)
+log: mods: patch d: x.bin of ZGW is not the file it was made from
+log: mods: patch d for ZGW: made from other files; not used (1 source files)
+log: mods: patch e: its mod is not in the mods folder; not used
+log: mods: ZGW: on, romfs, ok
+log: mods: 1 folders in /game/mods
+folder /game/mods
+1 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses none
+0 "ZGW" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/ZGW/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+  patch b "b" state 1 want 0 /game/mod-patches/b/romfs
+  patch a "A" state 0 want 1 /game/mod-patches/a/romfs
+  patch c "c" state 0 want 1 /game/mod-patches/c/romfs
+  patch d "d" state 2 want 1 /game/mod-patches/d/romfs
+waiting: 0 00000001, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: ZGW 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+setting TOTK_MODS_ORDER = ZGW
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON = b
+patch 0 0 1: changed 1, cel 0, ZGW 1
+setting TOTK_MODS_ORDER = ZGW
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF = a
+setting TOTK_MOD_PATCHES_ON = b
+patch 0 1 0: changed 1, cel 0, ZGW 1
+patch 0 3 0: changed 1, cel 0, ZGW 1
+patch 0 9 0: changed 1, cel 0, ZGW 1
+cel 0 0 0: changed 1, cel 1, ZGW 1
+setting TOTK_MODS_ORDER = ZGW
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF = a
+setting TOTK_MOD_PATCHES_ON = b
+patch 0 2 1: changed 1, cel 1, ZGW 1
+---- the next start
+log: mods: patch a for ZGW: switched off (1 source files)
+log: mods: patch b for ZGW: on (1 source files)
+log: mods: patch c for ZGW: on (1 source files)
+log: mods: patch d: x.bin of ZGW is not the file it was made from
+log: mods: patch d for ZGW: made from other files; not used (1 source files)
+log: mods: patch e: its mod is not in the mods folder; not used
+log: mods: ZGW: on, romfs, ok
+log: mods: 1 folders in /game/mods
+1 mods, ZGW 1, changed 0, cel 0, merged "" for -1, poses none
+0 "ZGW" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/ZGW/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 20 hd 0 only 0
+  patch b "b" state 0 want 1 /game/mod-patches/b/romfs
+  patch a "A" state 1 want 0 /game/mod-patches/a/romfs
+  patch c "c" state 0 want 1 /game/mod-patches/c/romfs
+  patch d "d" state 2 want 1 /game/mod-patches/d/romfs
+waiting: 0 00000001, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== archives
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Loose: /game/mods/Loose/romfs
+peek One.tkcl: /game/build-cache/mods-prepared/1111111111111111/romfs
+peek Two.tkcl: /game/build-cache/mods-prepared/2222222222222222/romfs
+peek mods-merged: /game/build-cache/mods-merged/romfs
+textures of the patches: 0 KiB
+log: mods: Two.tkcl: on, romfs, ok
+log: mods: One.tkcl: on, romfs exefs subsdk cheats, its ExeFS patches have to be built into the game first; the whole mod stays off until then
+log: mods: Loose: on, romfs, ok
+log: mods: Off.tkcl: off,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 4 folders in /game/mods
+folder /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "/game/build-cache/mods-merged/romfs" for 0, poses none
+0 "Two.tkcl" id 3 kind 17 on 1 problem 0 no code 0 0
+  roots "/game/build-cache/mods-prepared/2222222222222222/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 12 grow 54 hd 0 only 0
+1 "One.tkcl" id 2 kind 31 on 1 problem 3 no code 0 0
+  roots "/game/build-cache/mods-prepared/1111111111111111/romfs" "/game/build-cache/mods-merged/extracted/One.tkcl/exefs" "/game/build-cache/mods-merged/extracted/One.tkcl/cheats"
+  code "" unsupported 0 other 0 note "" pending 1 49786DFD data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 11 grow 54 hd 0 only 0
+  set 6E867422
+  option Colour/A 1
+  option Colour/B 0
+  option Colour/C 0
+2 "Loose" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Loose/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+3 "Off.tkcl" id 1 kind 16 on 0 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 3 grow 0 hd 0 only 0
+waiting: 1 A49523B4, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: Two.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: One.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Loose 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Off.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+setting TOTK_MODS_OPTIONS = One.tkcl=CCCCCCCCCCCCCCCCCCCCCCCCCC
+option 1
+option 1 2 0: changed 1, cel 0, ZGW 7
+option 0
+option 1 2 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_OPTIONS =
+option 1
+option 1 -1 0: changed 1, cel 0, ZGW 7
+option 0
+option 0 0 0: changed 1, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Two.tkcl|One.tkcl|Loose|Off.tkcl
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 3 1 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Two.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: One.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: Loose: on, romfs, ok
+log: mods: Off.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 4 folders in /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Two.tkcl" id 3 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 12 grow 0 hd 0 only 0
+1 "One.tkcl" id 2 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 11 grow 0 hd 0 only 0
+2 "Loose" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Loose/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+3 "Off.tkcl" id 1 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 3 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 3 42018CD4
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== archives, other list
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Loose: /game/mods/Loose/romfs
+peek One.tkcl: /game/build-cache/mods-prepared/1111111111111111/romfs
+peek Two.tkcl: /game/build-cache/mods-prepared/2222222222222222/romfs
+peek mods-merged: /game/build-cache/mods-merged/romfs
+textures of the patches: 0 KiB
+log: mods: Two.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: One.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: Loose: on, romfs, ok
+log: mods: Off.tkcl: off,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 4 folders in /game/mods
+folder /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Two.tkcl" id 3 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 12 grow 0 hd 0 only 0
+1 "One.tkcl" id 2 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 11 grow 0 hd 0 only 0
+2 "Loose" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Loose/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+3 "Off.tkcl" id 1 kind 16 on 0 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 3 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 2 29295CFD
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: Two.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: One.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Loose 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Off.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+option 0
+option 1 2 0: changed 0, cel 0, ZGW 7
+option 0
+option 1 2 0: changed 0, cel 0, ZGW 7
+option 0
+option 1 -1 0: changed 0, cel 0, ZGW 7
+option 0
+option 0 0 0: changed 0, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Two.tkcl|One.tkcl|Loose|Off.tkcl
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 3 1 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Two.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: One.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: Loose: on, romfs, ok
+log: mods: Off.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 4 folders in /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Two.tkcl" id 3 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 12 grow 0 hd 0 only 0
+1 "One.tkcl" id 2 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 11 grow 0 hd 0 only 0
+2 "Loose" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Loose/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+3 "Off.tkcl" id 1 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 3 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 3 73842CB9
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== archives, one not prepared
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek Loose: /game/mods/Loose/romfs
+peek One.tkcl: /game/build-cache/mods-prepared/1111111111111111/romfs
+peek mods-merged: /game/build-cache/mods-merged/romfs
+textures of the patches: 0 KiB
+log: mods: Two.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: One.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: Loose: on, romfs, ok
+log: mods: Off.tkcl: off,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 4 folders in /game/mods
+folder /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Two.tkcl" id 3 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 12 grow 0 hd 0 only 0
+1 "One.tkcl" id 2 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 11 grow 0 hd 0 only 0
+2 "Loose" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Loose/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+3 "Off.tkcl" id 1 kind 16 on 0 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 3 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 2 29295CFD
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: Two.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: One.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Loose 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: Off.tkcl 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+option 0
+option 1 2 0: changed 0, cel 0, ZGW 7
+option 0
+option 1 2 0: changed 0, cel 0, ZGW 7
+option 0
+option 1 -1 0: changed 0, cel 0, ZGW 7
+option 0
+option 0 0 0: changed 0, cel 0, ZGW 7
+setting TOTK_MODS_ORDER = Two.tkcl|One.tkcl|Loose|Off.tkcl
+setting TOTK_MODS_DISABLED =
+setting TOTK_MODS_NO_CODE =
+setting TOTK_MOD_PATCHES_OFF =
+setting TOTK_MOD_PATCHES_ON =
+on 3 1 0: changed 1, cel 0, ZGW 7
+---- the next start
+log: mods: Two.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: One.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: Loose: on, romfs, ok
+log: mods: Off.tkcl: on,, archive waits for a mod merge; the whole mod stays off until merged
+log: mods: 4 folders in /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "Two.tkcl" id 3 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 12 grow 0 hd 0 only 0
+1 "One.tkcl" id 2 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 11 grow 0 hd 0 only 0
+2 "Loose" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/Loose/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 22 hd 0 only 0
+3 "Off.tkcl" id 1 kind 16 on 1 problem 7 no code 0 0
+  roots "" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 3 grow 0 hd 0 only 0
+waiting: 0 00000001, merge 3 73842CB9
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== loose mods to merge
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek A: /game/mods/A/romfs
+peek C: /game/mods/C/romfs
+peek D: /game/mods/D/romfs
+textures of the patches: 0 KiB
+log: mods: A, C, D: 2 pack, data or message files that another enabled mod or the game's text in EUes changes too; the setup merges them at this start, as a TKMM merge would (served apart, the higher mod's whole file hides the other's changes, and messages in another language than the game's are never read)
+log: mods: A: on, romfs, ok
+log: mods: B: off, romfs, ok
+log: mods: C: on, romfs, ok
+log: mods: D: on, romfs, ok
+log: mods: 4 folders in /game/mods
+folder /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "A" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/A/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+1 "B" id 1 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/B/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+2 "C" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/C/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+3 "D" id 3 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/D/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+waiting: 0 00000001, merge 3 68C3E17F
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: A 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: B 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: C 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: D 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+---- the next start
+log: mods: A, C, D: 2 pack, data or message files that another enabled mod or the game's text in EUes changes too; the setup merges them at this start, as a TKMM merge would (served apart, the higher mod's whole file hides the other's changes, and messages in another language than the game's are never read)
+log: mods: A: on, romfs, ok
+log: mods: B: off, romfs, ok
+log: mods: C: on, romfs, ok
+log: mods: D: on, romfs, ok
+log: mods: 4 folders in /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "A" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/A/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+1 "B" id 1 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/B/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+2 "C" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/C/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+3 "D" id 3 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/D/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+waiting: 0 00000001, merge 3 68C3E17F
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== no merging
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+peek A: /game/mods/A/romfs
+peek C: /game/mods/C/romfs
+peek D: /game/mods/D/romfs
+textures of the patches: 0 KiB
+log: mods: A: on, romfs, ok
+log: mods: B: off, romfs, ok
+log: mods: C: on, romfs, ok
+log: mods: D: on, romfs, ok
+log: mods: 4 folders in /game/mods
+folder /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "A" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/A/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+1 "B" id 1 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/B/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+2 "C" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/C/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+3 "D" id 3 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/D/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+waiting: 0 00000001, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+alone: A 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: B 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: C 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+alone: D 0
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+---- the next start
+log: mods: A: on, romfs, ok
+log: mods: B: off, romfs, ok
+log: mods: C: on, romfs, ok
+log: mods: D: on, romfs, ok
+log: mods: 4 folders in /game/mods
+4 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+0 "A" id 0 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/A/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+1 "B" id 1 kind 1 on 0 problem 0 no code 0 0
+  roots "/game/mods/B/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+2 "C" id 2 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/C/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+3 "D" id 3 kind 1 on 1 problem 0 no code 0 0
+  roots "/game/mods/D/romfs" "" ""
+  code "" unsupported 0 other 0 note "" pending 0 00000000 data 0 overrides ""
+  plugins 0 hooks 0 file "" note "" off "" size 0 grow 18 hd 0 only 0
+waiting: 0 00000001, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
+==== no mods folder
+build ab12cd34ab12cd34ab12cd34ab12cd34ab12cd34000000000000000000000000, ZGW before the scan 7
+textures of the patches: 0 KiB
+log: mods: no folder /game/mods
+folder /game/mods
+0 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+waiting: 0 00000001, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+outside the table: 0
+---- the next start
+log: mods: no folder /game/mods
+0 mods, ZGW 7, changed 0, cel 0, merged "" for -1, poses none
+waiting: 0 00000001, merge 0 00000002
+patch set descend 0
+log: mods: the built-in Descend stays off: its data writes could not all be stored
+image E1E87C07 3ED0F807 3ED0F807 3ED0F807, sealed 1112, descend 2 0 ""
+outside the table: 0
+ended with 0
