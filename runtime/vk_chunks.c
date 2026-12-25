@@ -78,6 +78,7 @@ static struct {
     Chunk *chunk;                        // set.chunks and one more, where the last one ends; they never move
     int n;
     int share, draws, open;              // draws a chunk gets; those of the last one; it may be inside a pass
+    int makes;                           // a target set needs an image, and nothing was drawn into it yet
     // The lists. Threads read what stands in front of a chunk while the scan adds to them, so they are made large enough
     // for the submission before it starts (count).
     VkExecUpd *upd;
@@ -396,8 +397,13 @@ static void hold(int why) {   // the chunks after the last one wait for it
     T.held[why]++;
 }
 
-static void targets(VkExec *s) {
-    if (passes_resolve(s, 1)) hold(HOLD_TEX);
+// The first draw or clear into a target makes its image where it has none (used). That can be in a later chunk than the op
+// that set the target, and a hold of that op's chunk would let two chunks behind it both come to make it.
+static void targets(VkExec *s, int used) {
+    if (!s->rt_resolved) S.makes = passes_resolve(s, 1);
+    if (!used || !S.makes) return;
+    S.makes = 0;
+    hold(HOLD_TEX);
 }
 
 static void stale(uint64_t addr, uint64_t size) {   // the op the scan is at makes the GPU write there
@@ -456,7 +462,7 @@ static int draws_nothing(uint32_t op, const void *payload) {   // vk_exec_draw.c
 static void scan_draw(VkExec *s, const op_hdr *h) {
     if (s->render_disabled || draws_nothing(h->op, nvn_op_payload(h))) return;
     if (s->pass_noatt) s->rt_resolved = 0;   // a pass without targets is as large as its draws need
-    targets(s);
+    targets(s, 1);
     scan_effects(s, 1, h);
     VkExecJob j;
     if (vk_dlaa_fg_on && vk_dlaa_hud_plan(s, &j)) plan(s, &j, VK_FX_HOOK_DLSS, h);   // the picture without the HUD
@@ -485,13 +491,13 @@ static void scan_op(VkExec *s, const op_hdr *h) {
     } else if (op == OP_SET_RT) {
         if (passes_set(s, payload)) {
             S.open = 0;
-            targets(s);   // now, not at the first draw: a clear, or a chunk that starts before it, wants them live
+            targets(s, 0);   // now, not at the first draw: a clear, or a chunk that starts before it, wants them live
             publish(0);
         }
     } else if (op == OP_CLEAR_COLOR || op == OP_CLEAR_DS) {
         if (!s->render_disabled) {
             S.open = 1;
-            targets(s);
+            targets(s, 1);
             scan_effects(s, 1, h);
         }
     } else if (kind & OPK_XFER) {
@@ -601,7 +607,7 @@ int chunks_record(VkExec *ex, const uint64_t *handles, int n, uint64_t since) {
     state_to(&S.ex, ex);
     S.ex.fence = ex->fence, S.ex.rt_resolved = 0, S.ex.pos = 0;
     S.now = (Place){0};
-    S.share = (share + 3) / 4, S.draws = S.open = 0;
+    S.share = (share + 3) / 4, S.draws = S.open = S.makes = 0;
     S.n = S.published = S.submitted = 0;
     S.nstale = S.stale_told = 0, S.holds = 0;
 

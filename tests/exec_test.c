@@ -142,7 +142,7 @@ typedef struct {
 } Image;
 static tex_t tex[TEXTURES];
 static VkTexImage rec[TEXTURES];
-static uint32_t made_at[TEXTURES];          // the op that made the image in this submission, if one did
+static uint32_t made_at[TEXTURES];          // the op of a chunk that made the image in this submission, if one did
 static Image images[1 << 16];
 static uint32_t nimages = 1;
 static PlatMutex lock = PLAT_MUTEX_INIT;    // the tables of the model
@@ -180,8 +180,6 @@ static void make_image_of(int t) {
     rec[t] = r;
 }
 
-static _Thread_local uint32_t op_now;       // the number of the op this thread plays
-static uint8_t missing[TEXTURES];           // at the start of the submission
 static int32_t is_there[TEXTURES];
 static uint32_t gpu_written;
 const VkTexImage *vk_texture_get(const tex_t *t) {
@@ -189,7 +187,9 @@ const VkTexImage *vk_texture_get(const tex_t *t) {
     CHECK(t >= tex && i < TEXTURES);
     if (i == 18) return NULL;
     plat_mutex_lock(&lock);
-    if (!is_there[i]) make_image_of(i), made_at[i] = op_now, SET(is_there[i], 1);
+    uint32_t pos = vk_exec_replay_pos();
+    if (!is_there[i]) make_image_of(i), made_at[i] = pos, SET(is_there[i], 1);
+    CHECK(pos == UINT32_MAX || made_at[i] == UINT32_MAX || made_at[i] <= pos);   // its first op made it, not a chunk ahead
     plat_mutex_unlock(&lock);
     return &rec[i];
 }
@@ -268,6 +268,7 @@ static VkImage going[256];
 static void image_gone(VkImage image) {
     CHECK(IMAGE(image)->alive);
     if (!recording_now) { IMAGE(image)->alive = 0; return; }
+    CHECK(old || IMAGE(image)->of >= 0);   // two chunks made one stand-in: the later one should have waited
     int i = ADD(ngoing, 1) - 1;
     CHECK(i < 256);
     going[i] = image;
@@ -1019,7 +1020,6 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     CHECK(vk_exec_recording_fence() == sub && vk_exec_replay_pos() == (ex->chunked ? pos_of[n] : UINT32_MAX));
     CHECK(vk_exec_part_mark() == (ex->chunked ? 0 : ex->part_start));
     if (!ex->chunked && parts != parts_seen) CHECK(ex->part_start > (parts > 1 ? last_mark : 0)), parts_seen = parts, last_mark = ex->part_start;
-    op_now = n;
     CHECK(!ex->chunked || GET(dlss_run) >= ops[n ? n - 1 : 0].dlss || !n);   // the chunks after one with DLSS wait for it
     if (op == OP_UPDATE_UB) {
         const p_update_ub *u = payload;
@@ -1124,7 +1124,6 @@ void vk_exec_op_xfer(VkExec *ex, uint32_t op, const void *payload) {
     }
     uint32_t n = number_of(op, payload);
     CHECK((int)n < nops && ops[n].op == op && ADD(ops[n].played, 1) == 1);
-    op_now = n;
     vk_exec_barrier(ex);
     Event *e = put(ex->cb, E_OP);
     e->a[0] = n, ex->recorded++;
@@ -1370,7 +1369,7 @@ static void one(void) {
             for (int l = 0; l < LEVELS; l++)
                 for (int s = 0; s < SLICES; s++) holds[i][l][s] = fresh(i, l, s);
         }
-        missing[i] = !is_there[i], made_at[i] = UINT32_MAX;
+        made_at[i] = UINT32_MAX;
     }
     if (!rnd(5)) alias_on = !alias_on;
     last_rt = G.rt;
