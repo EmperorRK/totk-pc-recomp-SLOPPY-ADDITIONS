@@ -38,9 +38,10 @@
 //
 // With rt_ambient the probes' sky light takes the game's ambient light's place instead of a share of it being taken
 // away: v shrinks by w, the setting's strength where the probes reach, and k * sky * w is added. The game keeps its own
-// ambient light past the grids, on characters, and where its mask marks an interior or a cave: a room is drawn without
-// the roof over the camera and a cave without the rock behind it, so the sky would come in there. The bounced light
-// of the sun and the lamps is added in those places all the same.
+// ambient light past the grids, on characters, and where its mask marks a house's interior: a room is drawn without the
+// roof over the camera, so the sky would come in there. A cave takes part (PROBE_CAVE): in one the game's environment
+// cube shows the cave, so a ray that leaves through rock the game did not draw brings back the cave's light, not the
+// sky's. The bounced light of the sun and the lamps is added in all these places.
 layout(binding = 0) uniform sampler2D u_rt;       // half-size signal: b = sky visibility (accumulated when the temporal pass ran)
 layout(binding = 1) uniform sampler2D u_depth;    // full-size R32F linear depth, 0 at the near plane and 1 at the far plane
 layout(binding = 2) uniform sampler2D u_lamps;    // quarter-size: the diffuse light of the game's own lights (pc.r.x)
@@ -187,7 +188,7 @@ void main() {
             w = pc.g.z;
             if (pc.g.y > 0.5) {
                 vec2 m = textureLod(u_interior, (vec2(hc) + 0.5) / vec2(hlim + 1), 0.0).gb;
-                w *= 1.0 - clamp(max(m.x, m.y), 0.0, 1.0);
+                w *= 1.0 - clamp(max(m.x, m.y * (1.0 - PROBE_CAVE)), 0.0, 1.0);
             }
         }
         // A character's bounce light comes with its ambient light (hwrt_char_ambient.comp)

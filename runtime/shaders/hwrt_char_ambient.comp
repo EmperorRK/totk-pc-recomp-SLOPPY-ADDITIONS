@@ -10,7 +10,7 @@
 // lamps and the fires on top. The character draws read it through a changed copy of their shader (vk_cel.c
 // vk_cel_with_ambient).
 //
-// Where the game marks an interior or a cave its own colour stays, for the reason hwrt_skylight.frag gives, and the
+// Where the game marks a house's interior its own colour stays, for the reason hwrt_skylight.frag gives, and the
 // bounced light is added there as well. Nowhere does a character get much darker than the game has it (KEEP).
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -61,7 +61,7 @@ void main() {
     vec3 sky;
     float cover;
     vec3 bounce = probe_light(P, N, normalize(-P), sky, cover);
-    float w = pc.q.x * (1.0 - max(m.x, m.y));
+    float w = pc.q.x * (1.0 - max(m.x, m.y * (1.0 - PROBE_CAVE)));
     vec3 add = sky * w + bounce * pc.q.y;
     // The smooth shading (cel_off.glsl) shapes the one colour it expects by the normal's height, which the probes'
     // light has already in it

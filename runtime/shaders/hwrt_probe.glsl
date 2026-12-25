@@ -45,6 +45,8 @@
 #define PROBE_LIGHTS 4
 // A probe more than this share of whose rays meet a back face sits inside something and gives no light
 #define PROBE_INSIDE 0.3
+// How much of the game's ambient light the probes replace where its mask marks a cave (1: as much as in the open)
+#define PROBE_CAVE 1.0
 
 layout(std140, set = PROBE_UBO_SET, binding = PROBE_UBO_BINDING) uniform ProbeFrame {
     vec4 origin[PROBE_CASCADES];   // xyz: the probe of cell `base`, relative to the camera (m); w: the spacing (m)

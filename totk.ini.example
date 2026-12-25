@@ -915,7 +915,7 @@
 # it. Each place gets the light of the part of the sky it sees, and the light of the game's lamps and fires and of the
 # placed lights bounces as the sun's does, more strongly than in life so it shows. Characters get the light of the place
 # they stand in, where the game gives everyone in the picture the same. The game keeps its own ambient light inside
-# houses and caves and past 96 m. The value is how much of the game's ambient light is replaced, in percent; 0 (default) turns it off.
+# houses and past 96 m. The value is how much of the game's ambient light is replaced, in percent; 0 (default) turns it off.
 # Turns on what it needs: rt_static_cache, and rtgi when that is 0. Needs hwrt on, any mode. Live.
 # rt_ambient = 0
 # Hardware RT temporal accumulation: blends each pixel's ray-traced shadow and occlusion with what the same

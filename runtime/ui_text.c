@@ -604,7 +604,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_RT_AMBIENT] = "Ray-traced ambient light",
     [UI_MENU_RT_AMBIENT_DESC] = "Replaces most of the game's soft light with ray-traced light: each place gets the sky "
                                 "it can see and the light around it, and lamps and fires light up their surroundings. "
-                                "Houses, caves and the far distance keep the game's own. Applies at once.",
+                                "Characters get it too. Houses and the far distance keep the game's own. Applies at once.",
     [UI_MENU_RT_CHARS] = "Detailed character shadows",
     [UI_MENU_RT_CHARS_DESC] = "Traces the shadows on characters up close and at full resolution: under the chin, between "
                               "arm and body, where clothes meet skin. Replaces the game's coarse shadow on them. "

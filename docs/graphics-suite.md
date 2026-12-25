@@ -710,17 +710,19 @@ is too coarse for.
   remembers how much of their light falls on each place (the lamp image plus the light volumes), and the player's placed
   lights are traced directly, up to four. What has left the picture fades over about half a minute. It turns on
   `rt_static_cache`, because the probes need what is behind the camera. The game keeps its own ambient light past 96 m
-  and where its mask marks a house or a cave. Lamps and fires bounce 2.5 times the light they throw (`LAMP_BOUNCE` in
+  and where its mask marks a house. Caves and the Depths take part: there the environment cube shows the cave, so a ray
+  that slips through rock the game did not draw brings back the cave's light (`PROBE_CAVE` in `hwrt_probe.glsl`). Checked
+  by day, by night, at dawn and dusk, in rain and a storm, in a cave and in the Depths. Lamps and fires bounce 2.5 times the light they throw (`LAMP_BOUNCE` in
   `hwrt_probe_trace.comp`), a choice for the look: the plain amount is hard to see.
   **Characters:** the game gives them one ambient colour for the whole picture, a blend from the top of the screen to
   the bottom, wherever they stand. `hwrt_char_ambient.comp` writes the light of each character pixel from the probes
   instead, at the scene's size, and the composite's character draws read it through a changed copy of their shader
   (`vk_cel_with_ambient`, own texture id `VK_MATL_AMB_ID`), with cel shading on or off. Their bounce light comes with
-  it, and they keep at least 85 % of the game's own brightness (`KEEP`), which holds them readable at night. The log line "characters' ambient light from the probes" counts the frames and draws and shows the game's own
-  two colours. `hwrt_debug = 30` shows the probes' sky light alone and
+  it, and they keep at least 85 % of the game's own brightness (`KEEP`), which holds them readable at night. The log line "characters' ambient
+  light from the probes" counts the frames and draws and shows the game's own two colours. `hwrt_debug = 30` shows the probes' sky light alone and
   `hwrt_ab = noambient` switches the setting in the B blocks of an A/B run.
   **Cost:** nothing measurable on top of the bounce light (Lookout Landing by night, 2560x1440, High, RTX 4090: five
-  views, GPU time within 0.3 ms either way); with `rtgi` at 0 it costs what the bounce light does. The probes hold
+  views, GPU time within 0.3 ms either way; from -0.2 to +0.5 ms in caves, the Depths and bad weather); with `rtgi` at 0 it costs what the bounce light does. The probes hold
   44 MiB.
 - **Detailed character shadows** (`hwrt_chars`, off by default, live; `hwrt_char_trace.comp`, `hwrt_char_filter.comp`,
   `char_frame` in `runtime/vk_hwrt.c`). The main trace works at half size and starts its rays 5 to 10 cm off a surface,
