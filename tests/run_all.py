@@ -52,6 +52,7 @@ def interp(venv):
 TESTS = {
     # ---- no game files, no build ----
     'flags_check':              ('.venv', 'cc', [], 'compiles the CPU flag helpers with clang'),
+    'nso_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the reader of NSO files on blocks and files made in the test'),
     'memx_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the inline compares and copies against the C library'),
     'patch_switch_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the patch switches against a model'),
     'fma_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the software fma against the CPU'),
