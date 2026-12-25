@@ -1303,6 +1303,11 @@
 # combo, as for the HUD toggle above. Live.
 # dof_measure_key = f5
 # dof_measure_pad = none
+# Make the surface in the middle of the picture glossy: each press goes from satin to polished to wet and back to the
+# game's look (the Cel shading page lists the picked surfaces, glossy-surfaces.txt keeps them): a key and a gamepad combo, as
+# above. Live.
+# gloss_pick_key = none
+# gloss_pick_pad = none
 # Set down a placed light above the character, or take away the one the character stands at (world_lights above): a
 # key and a gamepad combo, as for the HUD toggle above. Live.
 # world_light_key = f3

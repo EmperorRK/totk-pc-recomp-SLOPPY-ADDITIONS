@@ -9,7 +9,7 @@
 //     --probe-discord  the Rich Presence IPC exchange; skips without a Discord client; no game files
 //     --probe-playtime  the play time file, its ticks and saves (playtime.c); needs no game files
 //     --probe-dpi       the process DPI awareness (per-monitor v2) and the primary monitor's size; no game files
-//     --probe-gfx-abi   NVN object layouts against nvn.h's reserved sizes; needs no game files
+//     --probe-gfx-abi   NVN object layouts against nvn_types.h's reserved sizes; needs no game files
 //     --probe-nvn, --probe-nvn-tex, --probe-window, --probe-shader, --probe-vkmem, --probe-vkexec    graphics probes
 //     --probe-astc      the compute ASTC decoder against astc_decode_ldr; needs no game files
 //     --probe-movie     host VP9 movie::Decoder on one RomFS movie; skips without game data
@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "flight.h"
 #include "fs.h"
 #include "host.h"
 #include "layout.h"
@@ -574,6 +575,8 @@ static void crash_handler(const PlatCrash *x) {
                     (unsigned long long)crash_other.addr);
         rt_log_raw("\n", 1);
     }
+    const char *flight = flight_crash();
+    if (flight) rt_logf("  the last frames' times are in %s\n", flight);
     fflush(stderr);
     __atomic_store_n(&done, 1, __ATOMIC_RELEASE);
     lw_fatal(NULL);   // a crash before the game window: the loading window shows it until the player closes it

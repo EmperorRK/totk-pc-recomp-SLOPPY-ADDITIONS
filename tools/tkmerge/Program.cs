@@ -449,9 +449,23 @@ public static class Program
                 orderedChangelogs.AddRange(openPackages[i].Changelogs);
             }
 
+            // TkSharp has no merger for the sound-link and effect-link tables and would keep the highest mod's file.
+            var linkTables = LinkTables.Combine(orderedChangelogs, rom);
+
             Directory.CreateDirectory(ProgressModWriter.ToLongPath(outDir));
             var writer = new ProgressModWriter(outDir, jsonOut, jsonProgress, totalItems, totalBytes, only);
             writer.EmitProgress("merge", 0, totalItems, 0, totalBytes, "");
+
+            foreach (var table in linkTables) {
+                if (table.Error is not null) {
+                    Console.Error.WriteLine($"tkmerge: {table.Canonical}: {table.Error} The highest mod's file is used as it is.");
+                    if (jsonProgress) EmitWarning(jsonOut, "link_table_not_merged", table.HighestSource, table.Canonical, table.Error);
+                }
+                else {
+                    Console.Error.WriteLine($"tkmerge: {table.Canonical}: {table.Mods} mods combined, {table.Combined} entries changed "
+                        + $"by more than one of them, {table.Conflicts} values where the higher mod won");
+                }
+            }
 
             // Suppress noisy Console.WriteLine calls inside BfresLibrary/dependencies so stdout stays pure JSON/NDJSON.
             Console.SetOut(TextWriter.Null);

@@ -1,6 +1,6 @@
 """Check Linux generator-child reaping with real processes and synthetic marker files.
 
-python3 tests/linux_spawn_reap_check.py [--cc clang] [--deps /usr]
+python3 tests/linux_spawn_reap_check.py [--cc clang]
 No game, graphical window or external service is started.
 """
 import argparse
@@ -9,25 +9,19 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+import platform_layer
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cc', default='clang')
-    parser.add_argument('--deps', type=Path, default=Path('/usr'), help='SDL3 include/ prefix')
     args = parser.parse_args()
     if not sys.platform.startswith('linux'):
         print('SKIP: Linux child reaping uses /proc and waitpid')
         return
     with tempfile.TemporaryDirectory(prefix='totk-spawn-reap-') as temp:
         folder = Path(temp)
-        executable = folder / 'check'
-        command = [args.cc, '-O2', '-flto', '-march=x86-64-v3', '-ffunction-sections', '-fdata-sections',
-                   '-Wl,--gc-sections', '-I', str(ROOT / 'runtime'), '-I', str(ROOT / 'runtime/platform'),
-                   '-I', str(args.deps / 'include'), str(Path(__file__).with_suffix('.c')),
-                   '-lpthread', '-ldl', '-lm', '-o', str(executable)]
-        subprocess.run(command, check=True, timeout=120)
+        executable = platform_layer.build(args.cc, Path(__file__).with_suffix('.c'), folder, without=('thread',))
         data = folder / 'files'
         data.mkdir()
         subprocess.run([str(executable), str(data)], check=True, timeout=15)

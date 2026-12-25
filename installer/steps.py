@@ -2196,6 +2196,9 @@ class MergeMods(Step):
                 elif et == 'warning' and ev.get('code') == 'plugin_filtered':
                     rep.warning('warn.merge_plugin_filtered', mod=ev.get('mod', ''), file=ev.get('file', ''),
                                 kind=ev.get('reason', ''))
+                elif et == 'warning':
+                    # A sound or effect table that could not be combined (tools/tkmerge/LinkTables.cs): the merge goes on
+                    rep.log(f"merge_mods: {ev.get('code')}: {ev.get('file', '')} ({ev.get('mod', '')}): {ev.get('reason', '')}")
                 elif et == 'done':
                     result_payload = ev
             code = proc.wait()

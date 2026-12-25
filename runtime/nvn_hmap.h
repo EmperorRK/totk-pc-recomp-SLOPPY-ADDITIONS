@@ -1,12 +1,9 @@
-// Ported from MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn/nvn_hmap.h @ b75be8cf (MIT, Copyright (c) 2026
-// jhaizhou; origin d2r-mobile); Chinese duplicate comments dropped, code unchanged but for
-// nvn_hm_get's key compare (MX_EQ, memx.h).
+// A hash map from keys of one fixed length to pointers, for the lookups the front end and the replay make thousands of
+// times a frame: one hash, one or two key compares, no allocation outside growth.
 //
-// Open-addressing hash table from fixed-length byte keys -> pointers (linear probing + backward shift on deletion, no
-// tombstones). The replay hot path uses it instead of a boxed dictionary: keys are not boxed, no allocation, a lookup
-// does only one hash + memcmp.
-// No locking: callers protect it with their own locks. Ownership of values belongs to the caller (put / del return the
-// replaced / deleted old value).
+// Keys and values lie in two arrays; a free slot has a NULL value. A key sits at its home slot or in the unbroken run of
+// taken slots after it, so a search ends at the first free one, and taking an entry out closes the gap it leaves. There
+// is no lock: callers bring their own. Values belong to the caller; put and del hand back the one they displace.
 #pragma once
 #include <stdint.h>
 #include <stdlib.h>
@@ -14,66 +11,99 @@
 
 #include "memx.h"
 
-typedef struct { uint8_t *keys; void **vals; uint32_t klen, cap, n; } nvn_hmap;   // vals[i] == NULL means an empty slot
+typedef struct { uint8_t *keys; void **vals; uint32_t klen, cap, n; } nvn_hmap;   // cap: 0 or a power of two
 
-static inline uint64_t nvn_hm_hash(const void *k, uint32_t len) {
-    const uint8_t *p = k; uint64_t h = 0x9e3779b97f4a7c15ull ^ len;
-    for (; len >= 8; p += 8, len -= 8) { uint64_t w; memcpy(&w, p, 8); h = (h ^ w) * 0xff51afd7ed558ccdull; h ^= h >> 32; }
-    if (len) { uint64_t w = 0; memcpy(&w, p, len); h = (h ^ w) * 0xff51afd7ed558ccdull; }
-    h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ull; h ^= h >> 33;
-    return h;
+static inline void nvn_hm_init(nvn_hmap *m, uint32_t klen) { *m = (nvn_hmap){.klen = klen}; }
+
+// Spreads every bit of a word over the whole result (multiply, fold the high half back).
+static inline uint64_t nvn_hm_mix(uint64_t h) {
+    h *= 0x9fb21c651e98df25ull;
+    return h ^ h >> 32;
 }
-static inline void nvn_hm_init(nvn_hmap *m, uint32_t klen) { memset(m, 0, sizeof *m); m->klen = klen; }
-static inline void *nvn_hm_get(const nvn_hmap *m, const void *k) {
-    if (!m->n) return NULL;
-    for (uint32_t i = (uint32_t)nvn_hm_hash(k, m->klen) & (m->cap - 1);; i = (i + 1) & (m->cap - 1)) {
-        if (!m->vals[i]) return NULL;
-        if (MX_EQ(m->keys + (size_t)i * m->klen, k, m->klen)) return m->vals[i];
+static inline uint64_t nvn_hm_hash(const void *key, uint32_t len) {
+    const uint8_t *p = key;
+    uint64_t h = len * 0x9e3779b97f4a7c15ull, w;
+    uint32_t left = len;
+    for (; left > 8; left -= 8, p += 8) {
+        memcpy(&w, p, 8);
+        h = nvn_hm_mix(h ^ w);
     }
-}
-static inline void *nvn_hm_put(nvn_hmap *m, const void *k, void *v);
-static inline void nvn_hm_grow(nvn_hmap *m) {
-    nvn_hmap o = *m;
-    m->cap = o.cap ? o.cap * 2 : 64; m->n = 0;
-    m->keys = malloc((size_t)m->cap * m->klen); m->vals = calloc(m->cap, sizeof *m->vals);
-    if (!m->keys || !m->vals) abort();
-    for (uint32_t i = 0; i < o.cap; i++) if (o.vals[i]) nvn_hm_put(m, o.keys + (size_t)i * o.klen, o.vals[i]);
-    free(o.keys); free(o.vals);
-}
-// v must not be NULL; returns the old value for the same key (NULL if none)
-static inline void *nvn_hm_put(nvn_hmap *m, const void *k, void *v) {
-    if ((m->n + 1) * 4 > m->cap * 3) nvn_hm_grow(m);   // Load factor <= 3/4
-    for (uint32_t i = (uint32_t)nvn_hm_hash(k, m->klen) & (m->cap - 1);; i = (i + 1) & (m->cap - 1)) {
-        uint8_t *ki = m->keys + (size_t)i * m->klen;
-        if (!m->vals[i]) { memcpy(ki, k, m->klen); m->vals[i] = v; m->n++; return NULL; }
-        if (!memcmp(ki, k, m->klen)) { void *old = m->vals[i]; m->vals[i] = v; return old; }
+    if (len >= 8) memcpy(&w, p + left - 8, 8);   // the last 8 bytes, over again where the length is no multiple of 8
+    else {
+        w = 0;
+        memcpy(&w, p, left);
     }
+    return nvn_hm_mix(nvn_hm_mix(h ^ w));        // twice: one round takes a word's top bits to a few of the low ones only
 }
-// After deletion, shift back later entries on the same probe chain to fill the hole, so that a lookup can stop at the
-// first empty slot
-static inline void *nvn_hm_del(nvn_hmap *m, const void *k) {
-    if (!m->n) return NULL;
-    uint32_t mask = m->cap - 1, i = (uint32_t)nvn_hm_hash(k, m->klen) & mask;
-    for (;; i = (i + 1) & mask) {
-        if (!m->vals[i]) return NULL;
-        if (!memcmp(m->keys + (size_t)i * m->klen, k, m->klen)) break;
-    }
-    void *old = m->vals[i];
-    for (uint32_t j = i;;) {
-        m->vals[i] = NULL;
-        for (;;) {
-            j = (j + 1) & mask;
-            if (!m->vals[j]) { m->n--; return old; }
-            uint32_t h = (uint32_t)nvn_hm_hash(m->keys + (size_t)j * m->klen, m->klen) & mask;
-            if (i <= j ? (i < h && h <= j) : (i < h || h <= j)) continue;   // Ideal position is within (i, j]: cannot move forward
-            break;
+
+static inline uint32_t nvn_hm_home(const nvn_hmap *m, const void *key) {
+    return (uint32_t)nvn_hm_hash(key, m->klen) & (m->cap - 1);
+}
+static inline uint8_t *nvn_hm_key(const nvn_hmap *m, uint32_t slot) { return m->keys + (size_t)slot * m->klen; }
+// The slot of key, or the free slot where it would go. The map holds a free slot.
+static inline uint32_t nvn_hm_slot(const nvn_hmap *m, const void *key) {
+    uint32_t s = nvn_hm_home(m, key);
+    while (m->vals[s] && !MX_EQ(nvn_hm_key(m, s), key, m->klen)) s = (s + 1) & (m->cap - 1);
+    return s;
+}
+
+static inline void *nvn_hm_get(const nvn_hmap *m, const void *key) { return m->n ? m->vals[nvn_hm_slot(m, key)] : NULL; }
+
+// Sets key to val, which is not NULL; the value it had, or NULL.
+static inline void *nvn_hm_put(nvn_hmap *m, const void *key, void *val) {
+    if (m->n >= m->cap - m->cap / 4) {           // three quarters full, or never used
+        nvn_hmap big = {.klen = m->klen, .cap = m->cap ? 2 * m->cap : 64, .n = m->n};
+        big.keys = malloc((size_t)big.cap * big.klen);
+        big.vals = calloc(big.cap, sizeof *big.vals);
+        if (!big.keys || !big.vals) abort();
+        for (uint32_t i = 0; i < m->cap; i++) {
+            if (!m->vals[i]) continue;
+            uint32_t s = nvn_hm_home(&big, nvn_hm_key(m, i));
+            while (big.vals[s]) s = (s + 1) & (big.cap - 1);
+            memcpy(nvn_hm_key(&big, s), nvn_hm_key(m, i), m->klen);
+            big.vals[s] = m->vals[i];
         }
-        memcpy(m->keys + (size_t)i * m->klen, m->keys + (size_t)j * m->klen, m->klen); m->vals[i] = m->vals[j];
-        i = j;
+        free(m->keys);
+        free(m->vals);
+        *m = big;
     }
+    uint32_t s = nvn_hm_slot(m, key);
+    void *old = m->vals[s];
+    if (!old) {
+        memcpy(nvn_hm_key(m, s), key, m->klen);
+        m->n++;
+    }
+    m->vals[s] = val;
+    return old;
 }
-// Clear; when rel is non-null, call it once for each value (releasing ownership)
-static inline void nvn_hm_clear(nvn_hmap *m, void (*rel)(void *)) {
-    for (uint32_t i = 0; i < m->cap; i++) if (m->vals[i]) { if (rel) rel(m->vals[i]); m->vals[i] = NULL; }
-    m->n = 0;
+
+// Takes key out; the value it had, or NULL.
+static inline void *nvn_hm_del(nvn_hmap *m, const void *key) {
+    if (!m->n) return NULL;
+    uint32_t mask = m->cap - 1, gap = nvn_hm_slot(m, key);
+    void *old = m->vals[gap];
+    if (!old) return NULL;
+    m->vals[gap] = NULL;
+    m->n--;
+    // Every later entry of the run moves into the gap when it probed past it: its distance from home reaches that far.
+    for (uint32_t s = (gap + 1) & mask; m->vals[s]; s = (s + 1) & mask) {
+        uint32_t probed = (s - nvn_hm_home(m, nvn_hm_key(m, s))) & mask;
+        if (probed < ((s - gap) & mask)) continue;
+        memcpy(nvn_hm_key(m, gap), nvn_hm_key(m, s), m->klen);
+        m->vals[gap] = m->vals[s];
+        m->vals[s] = NULL;
+        gap = s;
+    }
+    return old;
+}
+
+// Empties the map and keeps its arrays; release, when given, gets every value.
+static inline void nvn_hm_clear(nvn_hmap *m, void (*release)(void *)) {
+    for (uint32_t i = 0; i < m->cap && m->n; i++) {
+        if (!m->vals[i]) continue;
+        void *v = m->vals[i];
+        m->vals[i] = NULL;
+        m->n--;
+        if (release) release(v);
+    }
 }

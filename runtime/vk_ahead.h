@@ -39,7 +39,7 @@ void vk_ahead_read(uint64_t addr, uint64_t size, int cls, uint64_t fence);
 void vk_ahead_gpu_write(uint64_t addr, uint64_t size, int kind, uint64_t fence);
 void vk_ahead_invalidate(uint64_t addr, uint64_t size);   // nvnMemoryPoolInvalidateMappedRange
 void vk_ahead_small(uint64_t addr, uint64_t gpu_fence);   // the fence write-back of a small target (vk_texture.c)
-// The game's per-frame wait (nvn_api_core.c nvnSyncWait at frame_wait_lr): entry checks the previous frame's read set;
+// The game's per-frame wait (nvn_sync.c nvnSyncWait at frame_wait_lr): entry checks the previous frame's read set;
 // lag before cpu_synced gives the value a one-frame-late wait would have waited for (lagged == asked: no lag), counted
 // whether or not the GPU had finished asked (behind: it had not, the late wait would have returned early on this
 // machine); done after it records this frame's read set. ok 0: the wait timed out.

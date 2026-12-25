@@ -525,6 +525,8 @@ static const char *const known[] = {
     "GAME_AO",
     "GARMENT_MOTION",
     "GLIDER_FLOAT",
+    "GLOSS_PICK_KEY",
+    "GLOSS_PICK_PAD",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
@@ -1288,6 +1290,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"ANIM_SPEED", "input"},
     {"DOF_MEASURE_KEY", "input"},
     {"DOF_MEASURE_PAD", "input"},
+    {"GLOSS_PICK_KEY", "input"},
+    {"GLOSS_PICK_PAD", "input"},
     {"WORLD_LIGHT_KEY", "input"},
     {"WORLD_LIGHT_PAD", "input"},
     {"EMITTER_KEY", "input"},
@@ -2016,6 +2020,9 @@ static const CfgMeta metas[] = {
     {"ZGW_MIMICS", "normal", "normal|fewer|more|off", RESTART},
     {"DOF_MEASURE_KEY", "f5", NULL, LIVE},
     {"DOF_MEASURE_PAD", "none", NULL, LIVE},
+    // input.c / vk_itempick.c: the key and gamepad combo that step the gloss of the surface in the middle of the picture
+    {"GLOSS_PICK_KEY", "none", NULL, LIVE},
+    {"GLOSS_PICK_PAD", "none", NULL, LIVE},
     // input.c / vk_wlight.c: the key and gamepad combo that set down or take away a placed light
     {"WORLD_LIGHT_KEY", "f3", NULL, LIVE},
     {"WORLD_LIGHT_PAD", "none", NULL, LIVE},

@@ -1,10 +1,10 @@
-"""Read a TOTK_FLIGHT dump (runtime/flight.c): the frames around the worst interval, the frames whose counts stand out,
-and a contact sheet of the thumbnails with frame number and interval on each.
+"""Shows a dump of the flight recorder (TOTK_FLIGHT, runtime/flight.c): which frames were slow, what they waited for,
+which counts were unusual, and the thumbnails around the moment on one sheet.
 
-    python tools/flight_view.py build/flight/<YYYYMMDD-HHMMSS>-f<frame> [--around FRAME] [--span 48] [--cols 12]
+    python tools/flight_view.py build/flight/<date>-<time>-f<frame> [--around FRAME] [--span 48] [--cols 12]
 
-The sheet goes to <dump>/contact.png (--out to change): --span frames each side of the trigger (or of --around),
-the worst frame boxed red, frames over 1.5x the median interval orange.
+The sheet is <dump>/contact.png unless --out names another file. It covers --span frames on each side of the frame
+that set off the dump, or of --around. Red frame: the slowest one. Orange: more than 1.5 times the median interval.
 """
 import argparse
 import re
@@ -12,124 +12,146 @@ import statistics
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
-
-BLOCKED = ['pace_ms', 'fence_ms', 'drain_ms', 'pipe_ms', 'xlate_ms', 'tex_ms', 'astc_ms']
-# Counts that are 0 in a steady frame: any non-zero value is listed.
-RARE = ['shaders_xlated', 'pipe_built', 'pipe_waited', 'oneshot_waited', 'pipe_bg_used', 'draws_skip_pipe',
-        'draws_skip_shader', 'tex_new', 'tex_alias', 'tex_up', 'tex_reup', 'wb_done', 'wb_skip']
-# Counts with a steady level: frames off the median by more than a quarter are listed.
-LEVEL = ['submits', 'passes', 'draws', 'draws_seen', 'clears', 'copies', 'dispatches']
-SHORT = {'interval_ms': 'ms', 'pace_ms': 'pace', 'fence_ms': 'fence', 'drain_ms': 'drain', 'pipe_ms': 'pipe',
-         'xlate_ms': 'xlate', 'tex_ms': 'tex', 'astc_ms': 'astc'}
+# Column of frames.tsv -> word in the listing, for the times a frame spent waiting.
+WAITS = {'pace_ms': 'pace', 'fence_ms': 'fence', 'drain_ms': 'drain', 'pipe_ms': 'pipe', 'xlate_ms': 'xlate',
+         'tex_ms': 'tex', 'astc_ms': 'astc'}
+# Zero in a frame where nothing new shows up, so any other value is worth a look.
+USUALLY_ZERO = ('shaders_xlated', 'pipe_built', 'pipe_waited', 'oneshot_waited', 'pipe_bg_used', 'draws_skip_pipe',
+                'draws_skip_shader', 'tex_new', 'tex_alias', 'tex_up', 'tex_reup', 'wb_done', 'wb_skip')
+# About the same in every frame of a scene, so a jump away from the median is worth a look.
+USUALLY_LEVEL = ('submits', 'passes', 'draws', 'draws_seen', 'clears', 'copies', 'dispatches')
+SLOW_FACTOR = 1.5
+LISTED = 10          # frames named per count
+SLOWEST = 12         # frames in the list of slow frames
+THUMB, CAPTION = (240, 135), 16
+GREY, ORANGE, RED = (220, 220, 220), (255, 170, 0), (255, 64, 64)
 
 
 def load(dump):
-    lines = (dump / 'frames.tsv').read_text(encoding='utf-8').splitlines()
-    head = lines[0] if lines and lines[0].startswith('#') else ''
-    rows = [ln.split('\t') for ln in lines if ln and not ln.startswith('#')]
-    cols = rows[0]
-    frames = []
-    for r in rows[1:]:
-        d = {c: float(v) for c, v in zip(cols, r)}
-        d['frame'] = int(d['frame'])
-        frames.append(d)
-    return head, cols, frames
+    """(title, frames): the comment line, and one {column: number} per recorded frame."""
+    title, columns, frames = '', None, []
+    for line in (dump / 'frames.tsv').read_text(encoding='utf-8').splitlines():
+        if line.startswith('#'):
+            title = title or line.lstrip('# ')
+        elif line and columns is None:
+            columns = line.split('\t')
+        elif line:
+            frame = dict(zip(columns, map(float, line.split('\t'))))
+            frame['frame'] = int(frame['frame'])
+            frames.append(frame)
+    return title, frames
 
 
-def describe(f, cols):
-    """One line per frame: interval, blocked times over 1 ms, then every non-zero rare count."""
-    parts = [f"f{f['frame']:<6} {f['interval_ms']:7.1f} ms"]
-    blocked = [f"{SHORT[c]} {f[c]:.1f}" for c in BLOCKED if f.get(c, 0) >= 1]
-    parts.append(('blocked: ' + ' '.join(blocked)) if blocked else '')
-    parts.append(f"draws {int(f['draws'])} passes {int(f['passes'])}")
-    rare = [f"{c} {int(f[c])}" for c in RARE if c in cols and f[c]]
-    parts.append(' '.join(rare))
-    return '  '.join(p for p in parts if p)
+def describe(f):
+    parts = [f'f{f["frame"]:<6} {f["interval_ms"]:7.1f} ms']
+    waits = [f'{word} {f[column]:.1f}' for column, word in WAITS.items() if f.get(column, 0) >= 1]
+    if waits:
+        parts.append('blocked: ' + ' '.join(waits))
+    parts.append(f'draws {f["draws"]:.0f} passes {f["passes"]:.0f}')
+    rare = [f'{name} {f[name]:.0f}' for name in USUALLY_ZERO if f.get(name)]
+    if rare:
+        parts.append(' '.join(rare))
+    return '  '.join(parts)
 
 
-def deviations(frames, cols):
-    out = []
-    for c in RARE:
-        if c not in cols:
+def unusual_counts(frames):
+    def named(hits, distance):
+        biggest = sorted(hits, key=lambda h: -distance(h[1]))[:LISTED]
+        return ' '.join(f'f{n}={v:.0f}' for n, v in biggest) + (' ...' if len(hits) > LISTED else '')
+
+    for name in USUALLY_ZERO:
+        hits = [(f['frame'], f[name]) for f in frames if f.get(name)]
+        if hits:
+            yield f'  {name:18} {len(hits):4} frames, total {sum(v for _, v in hits):6.0f}: {named(hits, abs)}'
+    for name in USUALLY_LEVEL:
+        if name not in frames[0]:
             continue
-        hits = [(f['frame'], int(f[c])) for f in frames if f[c]]
+        median = statistics.median(f[name] for f in frames)
+        allowed = max(2.0, median / 4)
+        hits = [(f['frame'], f[name]) for f in frames if abs(f[name] - median) > allowed]
         if hits:
-            total = sum(v for _, v in hits)
-            shown = ' '.join(f'f{fr}={v}' for fr, v in sorted(hits, key=lambda h: -h[1])[:10])
-            out.append(f'  {c:18} {len(hits):4} frames, total {total:6}: {shown}{" ..." if len(hits) > 10 else ""}')
-    for c in LEVEL:
-        vals = [f[c] for f in frames]
-        med = statistics.median(vals)
-        tol = max(2.0, 0.25 * med)
-        hits = [(f['frame'], int(f[c])) for f in frames if abs(f[c] - med) > tol]
-        if hits:
-            shown = ' '.join(f'f{fr}={v}' for fr, v in sorted(hits, key=lambda h: -abs(h[1] - med))[:10])
-            out.append(f'  {c:18} {len(hits):4} frames off median {med:g}: {shown}{" ..." if len(hits) > 10 else ""}')
-    return out
+            yield (f'  {name:18} {len(hits):4} frames off median {median:g}: '
+                   f'{named(hits, lambda v, m=median: abs(v - m))}')
 
 
-def sheet(dump, frames, centre, span, cols_n, out, worst, slow):
-    sel = [f for f in frames if abs(f['frame'] - centre) <= span]
-    tiles = [(f, dump / f"f{f['frame']:06d}.png") for f in sel]
-    tiles = [(f, p) for f, p in tiles if p.exists()]
-    if not tiles:
+def draw_sheet(dump, frames, columns, out, slowest, slow_ms):
+    """Writes the thumbnails of these frames in reading order. Returns how many there were."""
+    from PIL import Image, ImageDraw   # only the sheet needs Pillow
+    pictures = [(f, dump / f'f{f["frame"]:06d}.png') for f in frames]
+    pictures = [(f, p) for f, p in pictures if p.exists()]
+    if not pictures:
         return 0
-    tw, th, label = 240, 135, 16
-    rows = (len(tiles) + cols_n - 1) // cols_n
-    img = Image.new('RGB', (cols_n * tw, rows * (th + label)), (24, 24, 24))
-    draw = ImageDraw.Draw(img)
-    for i, (f, p) in enumerate(tiles):
-        x, y = (i % cols_n) * tw, (i // cols_n) * (th + label)
-        img.paste(Image.open(p).convert('RGB').resize((tw, th), Image.BILINEAR), (x, y + label))
-        colour = (255, 64, 64) if f['frame'] == worst else (255, 170, 0) if f['interval_ms'] > slow else (220, 220, 220)
-        draw.text((x + 3, y + 2), f"f{f['frame']}  {f['interval_ms']:.1f} ms", fill=colour)
-        if colour != (220, 220, 220):
-            draw.rectangle([x, y + label, x + tw - 1, y + label + th - 1], outline=colour, width=3)
-    img.save(out)
-    return len(tiles)
+    width, height = THUMB
+    rows = -(-len(pictures) // columns)
+    sheet = Image.new('RGB', (columns * width, rows * (height + CAPTION)), (24, 24, 24))
+    pen = ImageDraw.Draw(sheet)
+    for i, (f, path) in enumerate(pictures):
+        row, column = divmod(i, columns)
+        x, y = column * width, row * (height + CAPTION)
+        with Image.open(path) as picture:
+            sheet.paste(picture.convert('RGB').resize(THUMB, Image.BILINEAR), (x, y + CAPTION))
+        colour = RED if f['frame'] == slowest else ORANGE if f['interval_ms'] > slow_ms else GREY
+        pen.text((x + 3, y + 2), f'f{f["frame"]}  {f["interval_ms"]:.1f} ms', fill=colour)
+        if colour is not GREY:
+            pen.rectangle([x, y + CAPTION, x + width - 1, y + CAPTION + height - 1], outline=colour, width=3)
+    sheet.save(out)
+    return len(pictures)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('dump', type=Path)
-    ap.add_argument('--around', type=int, help='centre of the sheet and a second listing (default: the trigger)')
-    ap.add_argument('--span', type=int, default=48, help='frames each side on the contact sheet (default 48)')
-    ap.add_argument('--list', type=int, default=8, help='frames each side in the listing (default 8)')
-    ap.add_argument('--cols', type=int, default=12, help='contact sheet columns')
-    ap.add_argument('--out', type=Path, help='contact sheet path (default <dump>/contact.png)')
+    ap.add_argument('--around', type=int, help='frame to centre on (default: the one that set off the dump)')
+    ap.add_argument('--span', type=int, default=48, help='frames on each side on the sheet (default 48)')
+    ap.add_argument('--list', type=int, default=8, help='frames on each side in the listing (default 8)')
+    ap.add_argument('--cols', type=int, default=12, help='thumbnails per row')
+    ap.add_argument('--out', type=Path, help='sheet file (default <dump>/contact.png)')
     a = ap.parse_args()
-    if not (a.dump / 'frames.tsv').exists():
+    if not (a.dump / 'frames.tsv').is_file():
         sys.exit(f'{a.dump}: no frames.tsv')
-    head, cols, frames = load(a.dump)
+    title, frames = load(a.dump)
     if not frames:
         sys.exit(f'{a.dump}: no frames')
-    iv = sorted(f['interval_ms'] for f in frames[1:] or frames)
-    med = statistics.median(iv)
-    worst = max(frames[1:] or frames, key=lambda f: f['interval_ms'])
-    print(head.lstrip('# ') or a.dump.name)
-    print(f"frames {frames[0]['frame']}-{frames[-1]['frame']} ({len(frames)}), interval median {med:.1f} ms, "
-          f"p95 {iv[int(0.95 * (len(iv) - 1))]:.1f} ms, max {worst['interval_ms']:.1f} ms at f{worst['frame']}; "
-          f"thumbnails {sum(int(f.get('thumb', 0)) for f in frames)}")
-    m = re.search(r'at frame (\d+)', head)
-    centre = a.around if a.around is not None else int(m[1]) if m else worst['frame']
-    for c in dict.fromkeys([worst['frame'], centre]):
-        what = 'worst interval' if c == worst['frame'] else 'trigger' if a.around is None else '--around'
-        print(f'\nframes around f{c} ({what}):')
+
+    # The first recorded interval reaches back to before the recorder started.
+    measured = frames[1:] or frames
+    intervals = sorted(f['interval_ms'] for f in measured)
+    median = statistics.median(intervals)
+    slowest = max(measured, key=lambda f: f['interval_ms'])
+    print(title or a.dump.name)
+    print(f'frames {frames[0]["frame"]}-{frames[-1]["frame"]} ({len(frames)}), interval median {median:.1f} ms, '
+          f'p95 {intervals[int(0.95 * (len(intervals) - 1))]:.1f} ms, max {intervals[-1]:.1f} ms at f{slowest["frame"]}; '
+          f'thumbnails {sum(f.get("thumb", 0) for f in frames):.0f}')
+
+    trigger = re.search(r'at frame (\d+)', title)
+    if a.around is not None:
+        centre, why = a.around, '--around'
+    elif trigger:
+        centre, why = int(trigger[1]), 'trigger'
+    else:
+        centre, why = slowest['frame'], 'worst interval'
+    listings = {centre: why}
+    listings = {slowest['frame']: 'worst interval'} | {k: v for k, v in listings.items() if k != slowest['frame']}
+    for middle, what in listings.items():
+        print(f'\nframes around f{middle} ({what}):')
         for f in frames:
-            if abs(f['frame'] - c) <= a.list:
-                print(('> ' if f['frame'] == c else '  ') + describe(f, cols))
-    slow = 1.5 * med
-    spikes = [f for f in frames if f['interval_ms'] > slow]
-    print(f'\nslow frames (> {slow:.1f} ms): {len(spikes)}')
-    for f in sorted(spikes, key=lambda f: -f['interval_ms'])[:12]:
-        print('  ' + describe(f, cols))
-    dev = deviations(frames, cols)
-    print('\ncounts that stand out:' if dev else '\ncounts that stand out: none')
-    print('\n'.join(dev))
+            if abs(f['frame'] - middle) <= a.list:
+                print(('> ' if f['frame'] == middle else '  ') + describe(f))
+
+    slow_ms = SLOW_FACTOR * median
+    slow = sorted((f for f in frames if f['interval_ms'] > slow_ms), key=lambda f: -f['interval_ms'])
+    print(f'\nslow frames (> {slow_ms:.1f} ms): {len(slow)}')
+    for f in slow[:SLOWEST]:
+        print('  ' + describe(f))
+    unusual = list(unusual_counts(frames))
+    print('\ncounts that stand out:' + ('' if unusual else ' none'))
+    for line in unusual:
+        print(line)
+
     out = a.out or a.dump / 'contact.png'
-    n = sheet(a.dump, frames, centre, a.span, a.cols, out, worst['frame'], slow)
-    print(f'\ncontact sheet: {out} ({n} thumbnails)' if n else '\ncontact sheet: no thumbnails in range')
+    near = [f for f in frames if abs(f['frame'] - centre) <= a.span]
+    drawn = draw_sheet(a.dump, near, a.cols, out, slowest['frame'], slow_ms)
+    print(f'\ncontact sheet: {out} ({drawn} thumbnails)' if drawn else '\ncontact sheet: no thumbnails in range')
 
 
 if __name__ == '__main__':

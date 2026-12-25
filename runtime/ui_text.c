@@ -932,6 +932,35 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MATL_TYPES_RESET] = "Reset gloss by type",
     [UI_MENU_MATL_TYPES_RESET_DESC] = "Puts every type of item back to 0%, as the game has it. The materials below "
                                       "keep their settings.",
+    [UI_MENU_GLOSS_PICK_GRP] = "Glossy surfaces you picked",
+    [UI_MENU_GLOSS_PICK_NOTE] = "Point the middle of the screen at a floor, a wall or a piece of an outfit and press the "
+                                "gloss key: satin, polished, wet, then back to normal. Set the key on Controls, Keybinds.",
+    [UI_MENU_GLOSS_PICK_EMPTY] = "Nothing picked yet.",
+    [UI_MENU_GLOSS_PICK_ROW_DESC] = "How glossy this surface is, everywhere the game uses it. It counts instead of the "
+                                    "slider of its type above. Remove takes it off the list.",
+    [UI_MENU_GLOSS_PICK_REMOVE] = "Remove",
+    [UI_MENU_GLOSS_PICK_SATIN] = "Satin",
+    [UI_MENU_GLOSS_PICK_POLISHED] = "Polished",
+    [UI_MENU_GLOSS_PICK_WET] = "Wet",
+    [UI_MENU_GLOSS_PICK_CLEAR] = "Remove all picked surfaces",
+    [UI_MENU_GLOSS_PICK_CLEAR_DESC] = "Empties the list: every surface you picked goes back to the game's own look or the "
+                                      "slider of its type.",
+    [UI_MENU_GLOSS_PICK_UNNAMED] = "this surface",   // stands in the four notes below while its name is not known
+    [UI_MENU_GLOSS_PICK_KEY] = "Gloss key",
+    [UI_MENU_GLOSS_PICK_KEY_DESC] = "A key or mouse button that makes the surface in the middle of the screen glossy. Each "
+                                    "press goes one step on: satin, polished, wet, back to normal. The Cel shading page "
+                                    "lists what you picked.",
+    [UI_MENU_GLOSS_PICK_PAD] = "Gloss button",
+    [UI_MENU_GLOSS_PICK_PAD_DESC] = "Gamepad button or combo that makes the surface in the middle of the screen glossy, like "
+                                    "the key above; the buttons go by position, joined with +. None by default.",
+    // the gloss key's notes at the top of the picture, %s the surface
+    [UI_MENU_GLOSS_PICK_SATIN_ON] = "Satin: %s",
+    [UI_MENU_GLOSS_PICK_POLISHED_ON] = "Polished: %s",
+    [UI_MENU_GLOSS_PICK_WET_ON] = "Wet: %s",
+    [UI_MENU_GLOSS_PICK_OFF] = "Back to normal: %s",
+    [UI_MENU_GLOSS_PICK_NOTHING] = "This surface can't be made glossy",
+    [UI_MENU_GLOSS_PICK_BODY] = "Skin, hair and eyes have their own settings on the Cel shading page",
+    [UI_MENU_GLOSS_PICK_FULL] = "The list of glossy surfaces is full",
     [UI_MENU_MATL_GRP_MATERIAL] = "Material",
     [UI_MENU_MATL_KIND] = "Edit material",
     [UI_MENU_MATL_KIND_DESC] = "Pick a material kind to tune live. Left and right step through materials; click or "

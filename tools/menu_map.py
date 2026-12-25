@@ -1,24 +1,20 @@
-#!/usr/bin/env python3
-"""Render the in-game settings menu as text: docs/settings-menu.md and one page per tab.
+"""Writes the in-game settings menu down as pages: docs/settings-menu.md, and one below it for each tab.
 
-The menu is a live Dear ImGui UI, so a picture of it would be a screenshot of the game's interface. This writes the same
-thing as text instead, read from the source that builds it:
+    python tools/menu_map.py --write docs/settings-menu.md
+    python tools/menu_map.py --check      the exit code is 1 when the pages in the repository are old
 
-  runtime/ui/menu_dock.inc  the plan (kDock): the tabs, their pages, and the headings and rows of each page in order
-  runtime/ui/menu.cpp       the functions that draw the rows (tab_*), which give each row's label and control, with
-                            the pages it includes (ui/*_tab.inc)
-  runtime/ui_text.c     the English label of every row (the first table in the file)
-  totk.ini.example      the documented default and comment of each key, where it records one
-  docs/settings.md      the full explanation each ini key links to
+Nobody keeps these pages by hand, and no picture of the menu is needed. They come from what the menu is built from:
 
-The overview lists the tabs, their pages and the window; docs/settings-menu/<tab>.md holds one tab, with a section per
-page. A row shows the first sentence of its key's comment in totk.ini.example and links the key to its `####` block in
-settings.md when it has one, to the section its settings.md table row sits under (GitHub cannot anchor a table row), or
-else to the key's line in totk.ini.example.
+    runtime/ui/menu_dock.inc     the tabs, their pages, and the headings and rows of a page in order (kDock)
+    runtime/ui/menu.cpp, ui/*_tab.inc   the functions that draw the rows: label and kind of control
+    runtime/ui_text.c            the English labels, its first table
+    totk.ini.example             what a key does, in a sentence, and its default
+    docs/settings.md             the full explanation a key links to
 
-Usage: python tools/menu_map.py --write docs/settings-menu.md
-       python tools/menu_map.py --check     exit 1 when the committed pages are out of date
+A key links to its `####` block in settings.md, else to the section its table row is in (GitHub gives a table row no
+anchor), else to its line in totk.ini.example.
 """
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -35,25 +31,31 @@ OVERVIEW = DOCS / 'settings-menu.md'
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_links import slugs as markdown_anchors  # the anchor rule the link checker uses
 
-# A row function that is not named after its label id (UI_MENU_TAB_COLOR_HDR is drawn by tab_color).
 # Online co-op, which players are not offered yet (runtime/cfg.c cfg_online)
 HIDDEN_TABS = {'UI_MENU_TAB_ONLINE', 'UI_MENU_COOP_PAGE_PLAYERS', 'UI_MENU_COOP_PAGE_TRADING', 'UI_MENU_COOP_PAGE_CONNECTION'}
+# Tabs whose function is not called after the label id
 TAB_FUNC = {'online': 'coop_menu_tab', 'color_hdr': 'tab_color', 'camera_photo': 'tab_camera'}
 # A block of rows a page draws through a function of its own (rows_upscaling); its rows count as the page's.
 ROWS_CALL = re.compile(r'\b(rows_[a-z0-9_]+)\s*\([^;]*\);')
 
-CONTROL = {
-    'opt_toggle': 'on/off', 'opt_choice': 'choice', 'opt_choice_list': 'choice', 'opt_combo': 'choice',
-    'opt_slider': 'slider', 'opt_text_row': 'action', 'opt_input': 'text', 'opt_color': 'colour',
-    'binds_key_row': 'key',
-}
+# What the menu calls to draw a row, and what the player gets there. binds_key_row takes a key from the keyboard or mouse.
+CONTROL = dict(opt_toggle='on/off', opt_slider='slider', opt_input='text', opt_color='colour', opt_text_row='action',
+               opt_choice='choice', opt_choice_list='choice', opt_combo='choice', binds_key_row='key')
+
 INI_ENTRY = re.compile(r'^\s*#?\s*([a-z][a-z0-9_]*)\s*=\s*(.*)$')
 INI_CONTINUATION = re.compile(r'^\s*#\s+#')  # the wrapped second half of an inline comment under its key line
-# binds_key_row is the Keybinds tab's key row (a key captured from the keyboard or mouse), drawn like an opt_* row
 ROWS = r'(opt_[a-z_]+|binds_key_row)\s*\(\s*"(TOTK_[A-Z0-9_]+)"\s*,\s*(UI_MENU_[A-Z0-9_]+)'
-GROUP = r'opt_group\(\s*(UI_MENU_[A-Z0-9_]+)\s*\)'
-HELPER_CALL = r'\b(row_[a-z0-9_]+)\(\)'
-HELPER_DEF = r'static (?:void|const char \*)\s*(row_[a-z0-9_]+)\s*\('
+# The other things a page function calls: a heading, and a function that draws one row by hand
+HEADING = r'opt_group\(\s*(UI_MENU_[A-Z0-9_]+)\s*\)'
+HAND_MADE = r'\b(row_[a-z0-9_]+)\(\)'
+HAND_MADE_START = r'static (?:void|const char \*)\s*(row_[a-z0-9_]+)\s*\('
+# Hand-made rows that are not called after their setting
+HAND_MADE_NAMES = {
+    'row_window_size': 'Window size', 'row_output_res': 'Output resolution', 'row_gpu': 'Graphics card',
+    'row_render_scale': 'Render scale', 'row_hud_width': 'HUD width', 'row_present_mode': 'Presentation',
+    'row_resolution': 'Resolution', 'row_shadow_res': 'Shadow resolution', 'row_monitor': 'Monitor',
+    'row_scene_upscaler': '3D scene upscaler',
+}
 GFX_COSTS = ROOT / 'runtime/ui/gfx_costs.h'
 
 
@@ -74,28 +76,20 @@ def gfx_costs():
 
 
 def body(src, start):
-    """The text of the function whose '{' is the first one after `start`."""
-    i = src.find('{', start)
-    if i < 0:
-        return ''
-    depth = 0
-    for j in range(i, len(src)):
-        if src[j] == '{':
-            depth += 1
-        elif src[j] == '}':
-            depth -= 1
-            if depth == 0:
-                return src[i:j]
-    return src[i:]
+    """The function that begins at `start`, from its first brace up to the last."""
+    first = src.find('{', start)
+    deep = 0
+    for brace in re.finditer('[{}]', src[first:]) if first >= 0 else ():
+        deep += 1 if brace[0] == '{' else -1
+        if not deep:
+            return src[first:first + brace.start()]
+    return src[first:] if first >= 0 else ''
 
 
 def english_labels():
-    """[UI_MENU_X] = "Label" for the first table in ui_text.c, per id."""
-    src = TEXT.read_text(encoding='utf-8')
-    labels = {}
-    for m in re.finditer(r'\[(UI_MENU_[A-Z0-9_]+)\]\s*=\s*"((?:[^"\\]|\\.)*)"', src):
-        labels.setdefault(m.group(1), m.group(2).replace('\\"', '"'))
-    return labels
+    """{label id: English text}. The first table of ui_text.c is the English one, so the first text of an id counts."""
+    found = re.findall(r'\[(UI_MENU_[A-Z0-9_]+)\]\s*=\s*"((?:[^"\\]|\\.)*)"', TEXT.read_text(encoding='utf-8'))
+    return {name: text.replace('\\"', '"') for name, text in reversed(found)}
 
 
 def defaults():
@@ -171,46 +165,31 @@ def ini_entries():
     return out
 
 
-def helpers(src):
-    """row_* helper name -> (TOTK key, display name, control).
+def key_of(name, keys):
+    """The setting a hand-made row is for. Its function may look at others first (row_window_size asks for
+    TOTK_FULLSCREEN), so it is the first that shares a word with the function's name, else the one named most."""
+    words = set(name.split('_')[1:])
+    related = [key for key in keys if words & set(key.lower().split('_')[1:])]
+    return related[0] if related else max(keys, key=keys.count, default=None)
 
-    These rows are built by hand rather than by the opt_* helpers, and the ids they use are mixed with choice values and
-    notes, so the row is named after the function that builds it (`row_gpu` -> "GPU"), which is always right, instead of
-    guessing which id is its title.
-    """
-    named = {
-        'row_window_size': 'Window size', 'row_output_res': 'Output resolution', 'row_gpu': 'Graphics card',
-        'row_render_scale': 'Render scale', 'row_hud_width': 'HUD width', 'row_present_mode': 'Presentation',
-        'row_resolution': 'Resolution', 'row_shadow_res': 'Shadow resolution', 'row_monitor': 'Monitor',
-        'row_scene_upscaler': '3D scene upscaler',
-    }
+
+def hand_made_rows(src):
+    """{row_* function: (key, label id or name, control)}"""
     out = {}
-    for m in re.finditer(HELPER_DEF, src):
-        b = body(src, m.end())
-        # The key the row writes: the one whose name matches the builder's (row_hud_width writes TOTK_HUD_WIDTH), and
-        # otherwise the one the body mentions most, since a guard above the row often names another key first
-        # (row_window_size tests TOTK_FULLSCREEN before it offers TOTK_WINDOW_SIZE).
-        keys = re.findall(r'"(TOTK_[A-Z0-9_]+)"', b)
-        want = set(m.group(1).replace('row_', '').split('_'))
-        k = None
-        for cand in keys:
-            if want & set(cand.replace('TOTK_', '').lower().split('_')):
-                k = cand
-                break
-        if k is None:
-            for cand in keys:
-                if k is None or keys.count(cand) > keys.count(k):
-                    k = cand
-        ctl = 'slider' if 'opt_slider' in b else 'choice' if ('opt_choice' in b) else 'row'
-        name = named.get(m.group(1)) or m.group(1).replace('row_', '').replace('_', ' ').capitalize()
-        # A helper that draws its key through one opt_* or binds_key_row call with literal arguments (row_cursor_key)
-        # takes that call's label id and control, so the page shows the menu's own English label
-        lit = next((r for r in re.finditer(ROWS, b) if r.group(2) == k), None)
-        if lit and m.group(1) not in named:
-            name, ctl = lit.group(3), CONTROL.get(lit.group(1), 'row')
-        if k:
-            out[m.group(1)] = (k, name, ctl)
+    for start in re.finditer(HAND_MADE_START, src):
+        function, code = start[1], body(src, start.end())
+        key = key_of(function, re.findall(r'"(TOTK_[A-Z0-9_]+)"', code))
+        if not key:
+            continue
+        # Where one plain call draws the key, the call has the menu's own label and control.
+        call = next((c for c in re.finditer(ROWS, code) if c[2] == key), None)
+        if call and function not in HAND_MADE_NAMES:
+            out[function] = key, call[3], CONTROL.get(call[1], 'row')
+            continue
+        name = HAND_MADE_NAMES.get(function) or function.removeprefix('row_').replace('_', ' ').capitalize()
+        out[function] = key, name, 'slider' if 'opt_slider' in code else 'choice' if 'opt_choice' in code else 'row'
     return out
+
 
 def expand_rows(src, b, depth=0):
     """A page's body with each rows_* call replaced by that function's body, where the call stands."""
@@ -221,29 +200,23 @@ def expand_rows(src, b, depth=0):
 
 
 def tabs(src):
-    """[(tab label id, items)] in source order; an item is ('group', label id) or ('row', key, label id, control)."""
-    m = re.search(r'kTabNames\[TAB_COUNT\]\s*=\s*\{(.*?)\};', src, re.S)
-    order = re.findall(r'(UI_MENU_[A-Z0-9_]+)', m.group(1)) if m else []
-    helper = helpers(src)
-    out = []
-    for tab_id in order:
-        short = tab_id.replace('UI_MENU_TAB_', '').lower()
-        decl = re.search(r'(?:static|extern "C") void ' + TAB_FUNC.get(short, 'tab_' + short) + r'\s*\(', src)
-        items = []
-        if decl:
-            b = expand_rows(src, body(src, decl.end()))
-            found = []
-            for r in re.finditer(ROWS, b):
-                found.append((r.start(), ('row', r.group(2), r.group(3), CONTROL.get(r.group(1), 'row'))))
-            for g in re.finditer(GROUP, b):
-                found.append((g.start(), ('group', g.group(1))))
-            for h in re.finditer(HELPER_CALL, b):
-                if h.group(1) in helper:
-                    found.append((h.start(), ('row',) + helper[h.group(1)]))
-            for _, item in sorted(found, key=lambda x: x[0]):
-                items.append(item)
-        out.append((tab_id, items))
-    return out
+    """[(tab label id, items)] as the source has them; an item is ('group', label id) or ('row', key, label id, control)."""
+    names = re.search(r'kTabNames\[TAB_COUNT\]\s*=\s*\{(.*?)\};', src, re.S)
+    by_hand = hand_made_rows(src)
+    anything = re.compile(f'(?P<row>{ROWS})|(?P<group>{HEADING})|(?P<hand>{HAND_MADE})')
+
+    def items(tab):
+        short = tab.removeprefix('UI_MENU_TAB_').lower()
+        start = re.search(rf'(?:static|extern "C") void {TAB_FUNC.get(short, "tab_" + short)}\s*\(', src)
+        for call in anything.finditer(expand_rows(src, body(src, start.end()))) if start else ():
+            if call['row']:
+                yield 'row', call[3], call[4], CONTROL.get(call[2], 'row')
+            elif call['group']:
+                yield 'group', call[6]
+            elif call[8] in by_hand:
+                yield 'row', *by_hand[call[8]]
+
+    return [(tab, list(items(tab))) for tab in re.findall(r'UI_MENU_[A-Z0-9_]+', names[1] if names else '')]
 
 
 def dock_plan():
@@ -362,70 +335,75 @@ def settings_anchors():
     return {key: anchor for key, anchor in anchors.items() if anchor in valid}
 
 
-def render_overview(labels, tab_pages, tab_dir_name):
-    keys = {it[1] for _, pages in tab_pages for _, items, _ in pages for it in items if it[0] == 'row'}
-    L = []
-    a = L.append
-    a('# The settings menu, as text')
-    a('')
-    a('The port\'s settings live in an in-game menu (**F1**). This page is that menu written out: the same tabs and pages, the')
-    a('same rows in the same order, and the ini key each row writes. `tools/menu_map.py` generates it from the source that')
-    a('builds the menu: `runtime/ui/menu_dock.inc` for the pages, `runtime/ui/menu.cpp` for the rows, `runtime/ui_text.c` for')
-    a('the labels, `totk.ini.example` and `settings.md` for the recorded defaults.')
-    a('')
-    a('A change applies at once; some rows only take effect after a restart, which the row\'s description says. Every key is')
-    a('documented, in `totk.ini.example` for player settings and in [`settings.md`](settings.md) for the rest, including the')
-    a('ones this menu does not show.')
-    a('')
-    a('See the [settings gallery](settings-gallery.md) for examples of exact values, camera paths and presets.')
-    a('')
-    a('## The window')
-    a('')
-    a('```')
-    a('+--------------------------------------------------------------------------------------+')
-    a('| Q  Start  Graphics  Game  Controls  Camera  Mods  Companion  System  E   [ search ]  |')
-    a('+------------------------------------------+-------------------------------------------+')
-    a('| Screen           | Shadows               |                                           |')
-    a('| Frame rate       |   Shadow map size   < |                                           |')
-    a('| Image quality    |   Shadow resolution < |                                           |')
-    a('| Cel shading      |   Soft shadows    Off |                                           |')
-    a('| > Lighting       | Depth and bounce      |        the game, in view while            |')
-    a('| Ray tracing      |   Ambient occlusion   |        a setting changes                  |')
-    a('| Sky and weather  |     Strength          |                                           |')
-    a('| Effects          |-----------------------|                                           |')
-    a('| Color            | What the row under    |                                           |')
-    a('|                  | the cursor does.      |                                           |')
-    a('+------------------------------------------+-------------------------------------------+')
-    a('| PgUp PgDn page   X default   Y more   [ Back to the game ] [ Restart ] [ Quit game ] |')
-    a('+--------------------------------------------------------------------------------------+')
-    a('```')
-    a('')
-    a('The tabs are along the top, the tab\'s pages down the left, and the page\'s rows beside them with the description of the')
-    a('row under the cursor below. `Q`/`E` or `LB`/`RB` change tab, `PgUp`/`PgDn` or `LT`/`RT` change page, the arrows and the')
-    a('stick move between rows, left and right step a value (hold to speed up), and `Esc` or `F1` closes.')
-    a('')
-    a('## Tabs')
-    a('')
-    a('| Tab | Pages |')
-    a('|---|---|')
+OVERVIEW_TEXT = '''# The settings menu, as text
+
+The port's settings live in an in-game menu (**F1**). This page is that menu written out: the same tabs and pages, the
+same rows in the same order, and the ini key each row writes. `tools/menu_map.py` generates it from the source that
+builds the menu: `runtime/ui/menu_dock.inc` for the pages, `runtime/ui/menu.cpp` for the rows, `runtime/ui_text.c` for
+the labels, `totk.ini.example` and `settings.md` for the recorded defaults.
+
+A change applies at once; some rows only take effect after a restart, which the row's description says. Every key is
+documented, in `totk.ini.example` for player settings and in [`settings.md`](settings.md) for the rest, including the
+ones this menu does not show.
+
+See the [settings gallery](settings-gallery.md) for examples of exact values, camera paths and presets.
+
+## The window
+
+```
++--------------------------------------------------------------------------------------+
+| Q  Start  Graphics  Game  Controls  Camera  Mods  Companion  System  E   [ search ]  |
++------------------------------------------+-------------------------------------------+
+| Screen           | Shadows               |                                           |
+| Frame rate       |   Shadow map size   < |                                           |
+| Image quality    |   Shadow resolution < |                                           |
+| Cel shading      |   Soft shadows    Off |                                           |
+| > Lighting       | Depth and bounce      |        the game, in view while            |
+| Ray tracing      |   Ambient occlusion   |        a setting changes                  |
+| Sky and weather  |     Strength          |                                           |
+| Effects          |-----------------------|                                           |
+| Color            | What the row under    |                                           |
+|                  | the cursor does.      |                                           |
++------------------------------------------+-------------------------------------------+
+| PgUp PgDn page   X default   Y more   [ Back to the game ] [ Restart ] [ Quit game ] |
++--------------------------------------------------------------------------------------+
+```
+
+The tabs are along the top, the tab's pages down the left, and the page's rows beside them with the description of the
+row under the cursor below. `Q`/`E` or `LB`/`RB` change tab, `PgUp`/`PgDn` or `LT`/`RT` change page, the arrows and the
+stick move between rows, left and right step a value (hold to speed up), and `Esc` or `F1` closes.
+
+## Tabs
+
+| Tab | Pages |
+|---|---|
+{tabs}
+
+{count} Cheats shows the cheats of the installed cheat file and Installed mods the installed
+mods, so both depend on what is installed rather than on the source. Rows that only do something (a button, a list to
+load from) have no ini key and are not listed here.
+
+Each tab has a page of its own here, with its rows in menu order and the first sentence of each key's comment in
+`totk.ini.example`; there each ini key links to its full explanation in [`settings.md`](settings.md) where one is
+written, or else to its line in `totk.ini.example`.
+
+---
+
+Regenerate with `python tools/menu_map.py --write docs/settings-menu.md`; `--check` fails when a page is stale.
+'''
+
+
+def render_overview(labels, tab_pages, folder):
+    rows = []
     for tab, pages in tab_pages:
-        file = '%s/%s.md' % (tab_dir_name, slug(menu_label(labels, tab)))
-        a('| [%s](%s) | %s |' % (menu_label(labels, tab), file, ' · '.join(
-            '[%s](%s#%s)' % (menu_label(labels, p), file, slug(menu_label(labels, p))) for p, _, _ in pages)))
-    a('')
-    a('%d tabs, %d pages, %d settings. Cheats shows the cheats of the installed cheat file and Installed mods the installed'
-      % (len(tab_pages), sum(len(p) for _, p in tab_pages), len(keys)))
-    a('mods, so both depend on what is installed rather than on the source. Rows that only do something (a button, a list to')
-    a('load from) have no ini key and are not listed here.')
-    a('')
-    a('Each tab has a page of its own here, with its rows in menu order and the first sentence of each key\'s comment in')
-    a('`totk.ini.example`; there each ini key links to its full explanation in [`settings.md`](settings.md) where one is')
-    a('written, or else to its line in `totk.ini.example`.')
-    a('')
-    a('---')
-    a('')
-    a('Regenerate with `python tools/menu_map.py --write docs/settings-menu.md`; `--check` fails when a page is stale.')
-    return '\n'.join(L).rstrip() + '\n'
+        name = menu_label(labels, tab)
+        file = f'{folder}/{slug(name)}.md'
+        titles = [menu_label(labels, page) for page, _, _ in pages]
+        rows.append(f'| [{name}]({file}) | ' + ' · '.join(f'[{t}]({file}#{slug(t)})' for t in titles) + ' |')
+    pages = [page for _, of_tab in tab_pages for page in of_tab]
+    keys = {item[1] for _, items, _ in pages for item in items if item[0] == 'row'}
+    count = f'{len(tab_pages)} tabs, {len(pages)} pages, {len(keys)} settings.'
+    return OVERVIEW_TEXT.format(tabs='\n'.join(rows), count=count)
 
 
 def render_tab(tab, pages, labels, defs, anchors, ini, prev_slug, next_slug, overview_name, costs):
@@ -518,40 +496,31 @@ def build_pages(overview=OVERVIEW):
 
 
 def main():
-    if '--write' in sys.argv:
-        overview = Path(sys.argv[sys.argv.index('--write') + 1])
-        pages, unlinked = build_pages(overview)
-    else:
-        pages, unlinked = build_pages()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--write', type=Path, metavar='PAGE', help='write the overview here and the tabs in a folder of its name')
+    ap.add_argument('--check', nargs='?', const=OVERVIEW, type=Path, metavar='PAGE', help='compare the pages with the sources')
+    a = ap.parse_args()
+    overview = a.write or OVERVIEW
+    pages, unlinked = build_pages(overview)
     if unlinked:
-        print('warning: %d menu keys are in neither docs/settings.md nor totk.ini.example, so their rows stay unlinked: %s'
-              % (len(unlinked), ', '.join(sorted(unlinked))))
-    if '--check' in sys.argv:
-        stale = []
-        for path, text in sorted(pages.items(), key=lambda item: str(item[0])):
-            current = path.read_text(encoding='utf-8') if path.exists() else ''
-            if current.strip() != text.strip():
-                stale.append(path)
-        tab_dir = OVERVIEW.parent / OVERVIEW.stem
-        expected = {path for path in pages if path.parent == tab_dir}
-        if tab_dir.exists():
-            for path in sorted(tab_dir.iterdir()):
-                if path.is_file() and path not in expected:
-                    stale.append(path)
-        for path in stale:
-            print('%s is out of date or not generated: run python tools/menu_map.py --write docs/settings-menu.md'
-                  % path.relative_to(ROOT).as_posix())
-        if stale:
-            return 1
-        print('the settings menu pages match the sources')
-        return 0
-    if '--write' in sys.argv:
-        for path, text in sorted(pages.items(), key=lambda item: str(item[0])):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(text.encode('utf-8'))
-            print('wrote %s (%d lines)' % (path, text.count('\n')))
-        return 0
-    sys.stdout.write(pages[OVERVIEW])
+        print(f'warning: {len(unlinked)} menu keys are in neither docs/settings.md nor totk.ini.example, so their rows stay '
+              f'unlinked: {", ".join(sorted(unlinked))}')
+    if a.check:
+        have = {OVERVIEW, *(OVERVIEW.parent / OVERVIEW.stem).glob('*')}
+        old = [path for path in sorted(have | set(pages), key=str)
+               if path not in pages or not path.is_file() or path.read_text(encoding='utf-8').strip() != pages[path].strip()]
+        for path in old:
+            print(f'{path.relative_to(ROOT).as_posix()} is out of date or not generated: run python tools/menu_map.py '
+                  '--write docs/settings-menu.md')
+        if not old:
+            print('the settings menu pages match the sources')
+        return bool(old)
+    if not a.write:
+        sys.stdout.write(pages[overview])
+    for path, text in sorted(pages.items(), key=lambda page: str(page[0])) if a.write else ():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8', newline='\n')
+        print(f'wrote {path} ({len(text.splitlines())} lines)')
     return 0
 
 

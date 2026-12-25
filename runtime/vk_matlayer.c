@@ -19,6 +19,7 @@
 #include "vk.h"
 #include "vk_exec.h"
 #include "vk_hwrt.h"
+#include "vk_itempick.h"
 #include "vk_itemtype.h"
 #include "vk_pass.h"
 
@@ -272,6 +273,7 @@ static void add_map(uint64_t id, const char *path) {
 static void init(void *unused) {
     (void)unused;
     load_materials_ini();
+    vk_itempick_load();
     const char *dbg = cfg_get("TOTK_MATL_DEBUG");
     if (dbg && (*dbg == '1' || *dbg == 't' || *dbg == 'T' || *dbg == 'y' || *dbg == 'Y')) matl_debug = 1;
     matl_list_load(add);
@@ -451,6 +453,7 @@ static void sync_lut_locked(void) {
     if (LUT.state != 1 || !LUT.dirty) return;
     float data[4][32][4] = {0};
     for (int t = 0; t < VK_ITEM_MARKS; t++) data[3][t][0] = survey_min ? 0 : vk_itemtype_gloss(t);
+    for (int l = 1; l < VK_PICK_LEVELS; l++) data[3][VK_ITEM_MARKS + l - 1][0] = vk_itempick_value(l);
     for (int i = 0; i < 32; i++) {
         const VkMatlProfile *p = &LUT.p[i];
         data[0][i][0] = p->rough;      data[0][i][1] = p->metallic;   data[0][i][2] = p->f0;        data[0][i][3] = p->coat;
@@ -503,6 +506,7 @@ int vk_matlayer_own_view(int id, VkImageView *view, VkImage *image) {
         return ok;
     }
     if (id == VK_MATL_SUN_ID) return vk_hwrt_char_view(view, image);
+    if (id < VK_MATL_TYPE_ID) return vk_itemtype_own_view(VK_ITEM_TYPES + id - VK_MATL_PICK_ID, view, image);
     if (id < VK_MATL_MAP_ID) return vk_itemtype_own_view(id - VK_MATL_TYPE_ID, view, image);
     int k = id - VK_MATL_MAP_ID;
     if (k >= M.n) return 0;
