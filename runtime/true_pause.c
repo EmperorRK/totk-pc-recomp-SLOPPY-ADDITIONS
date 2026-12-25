@@ -23,13 +23,21 @@
 // The calls run on a game thread between two of the game's own calls, at the pad read, as the free camera's teleport
 // does. The pause ends by itself when Link's actor is gone or another one (a load, a death, a travel), so nothing stays
 // frozen that the player cannot reach.
+//
+// TOTK_FREECAM_PAUSE lets the free camera ask for the pause as well (camera_asks): the world stands still while the view
+// flies and goes on when the flight ends, also while the view is locked, as Link has the controls then. The player's own
+// pause and the camera's are two wishes and the world stands still for either, so leaving the camera never undoes a
+// pause the player made. What the player or a teleport ends stays ended until the free camera is opened again.
 #include <stdint.h>
 #include <string.h>
 
+#include "actor_path.h"
+#include "bench_flight.h"
 #include "cfg.h"
 #include "cpu.h"
 #include "garments.h"
 #include "host.h"
+#include "input.h"
 #include "layout.h"
 #include "platform/platform.h"
 #include "true_pause.h"
@@ -145,10 +153,28 @@ const char *true_pause_other(void) {
 static int want;           // atomic: the player asks for the pause
 static int held;           // atomic: the game was told to pause. Changed by the pad-reading thread under lock
 static uint64_t player;    // Link's actor when it began; under lock
+static int by_hand;        // it began because the player asked; under lock
+static unsigned skip;      // atomic: the flight (freecam_flight) that asks for no pause any more
+static int flying;         // atomic: camera_asks has seen this stretch of flying, which began with Link's actor below
+static uint64_t flying_player;   // under lock
 static PlatMutex lock = PLAT_MUTEX_INIT;
 
-void true_pause_toggle(void) { __atomic_xor_fetch(&want, 1, __ATOMIC_ACQ_REL); }
-void true_pause_end(void) { __atomic_store_n(&want, 0, __ATOMIC_RELEASE); }
+static void skip_flight(void) { __atomic_store_n(&skip, freecam_flight(), __ATOMIC_RELEASE); }
+
+void true_pause_toggle(void) {
+    int own = __atomic_load_n(&want, __ATOMIC_ACQUIRE);
+    if (!own && true_pause_active() && __atomic_load_n(&skip, __ATOMIC_ACQUIRE) != freecam_flight()) {
+        skip_flight();   // the camera's pause: the press ends it
+        return;
+    }
+    if (!__atomic_xor_fetch(&want, 1, __ATOMIC_ACQ_REL)) skip_flight();
+}
+
+void true_pause_end(void) {
+    skip_flight();
+    __atomic_store_n(&want, 0, __ATOMIC_RELEASE);
+}
+
 int true_pause_active(void) { return __atomic_load_n(&held, __ATOMIC_ACQUIRE); }
 
 static void call(Cpu *c, uint64_t fn, uint32_t hash) {
@@ -158,7 +184,29 @@ static void call(Cpu *c, uint64_t fn, uint32_t hash) {
     *c = keep;
 }
 
-static void begin(Cpu *c, const Game *g) {
+// 1 while the free camera wants the world to stand still. Under lock.
+static int camera_asks(void) {
+    // The benchmark flight measures a running world
+    if (freecam_state() != FREECAM_MOVE || !cfg_bool("TOTK_FREECAM_PAUSE") || bench_flight_active()) {
+        __atomic_store_n(&flying, 0, __ATOMIC_RELEASE);
+        return 0;
+    }
+    uint64_t now = frame_player_actor();
+    if (!flying) {
+        flying_player = now;
+        __atomic_store_n(&flying, 1, __ATOMIC_RELEASE);
+    }
+    if (__atomic_load_n(&skip, __ATOMIC_ACQUIRE) == freecam_flight()) return 0;
+    if (now != flying_player) {   // a load, a death or a travel under the flying camera: the new place has to settle
+        rt_log("pause: Link's actor changed: this flight pauses no more");
+        skip_flight();
+        return 0;
+    }
+    return !actor_path_running();   // an actor on a path needs a world that runs
+}
+
+// hand: the player asked. The camera's wish waits for the game's own pause to end, without a word.
+static void begin(Cpu *c, const Game *g, int hand) {
     Table t;
     uint32_t mask[4], own = name_hash("DebugPause");
     uint64_t entry;
@@ -166,39 +214,48 @@ static void begin(Cpu *c, const Game *g) {
     const char *other = NULL;
     player = frame_player_actor();
     if (!player || frame_step_world_us() < 0) {
+        if (!hand) return;
         rt_log("pause: refused: no save is loaded");
     } else if (!table_read(g, &t) || !(entry = type_find(&t, own)) || !read_mem(entry + 0x1c, &count, 4) || count) {
         rt_log("pause: refused: the game's pause table is not as expected (count %d)", count);
     } else if ((other = other_pause(&t))) {
+        if (!hand) return;
         rt_log("pause: refused: the game has its own pause (%s)", other);
     } else if (mask_build(&t, mask)) {
         memcpy((void *)(uintptr_t)(entry + 0x0c), mask, sizeof mask);
         call(c, g->request, own);
+        by_hand = hand;
         __atomic_store_n(&held, 1, __ATOMIC_RELEASE);
-        rt_log("pause: on (%08x %08x %08x %08x)", mask[0], mask[1], mask[2], mask[3]);
-        menu_toast(UI_PAUSE_ON, 1500);
+        rt_log("pause: on%s (%08x %08x %08x %08x)", hand ? "" : " with the free camera", mask[0], mask[1], mask[2], mask[3]);
+        if (hand) menu_toast(UI_PAUSE_ON, 1500);   // the free camera shows its own note as it starts
         return;
     }
+    skip_flight();
     __atomic_store_n(&want, 0, __ATOMIC_RELEASE);
     menu_toast(UI_PAUSE_NOT_NOW, 2000);
 }
 
 void true_pause_guest(Cpu *c) {
     int w = __atomic_load_n(&want, __ATOMIC_ACQUIRE);
-    if (!w && !true_pause_active()) return;
+    if (!w && !true_pause_active() && freecam_state() != FREECAM_MOVE) {
+        __atomic_store_n(&flying, 0, __ATOMIC_RELEASE);
+        return;
+    }
     const Game *g = game();
     if (!g || !plat_mutex_trylock(&lock)) return;
-    if (!held && w) begin(c, g);
+    int cam = camera_asks();
+    if (!held && (w || cam)) begin(c, g, w);
     else if (held) {
         Table t;
-        const char *why = !w ? "asked" : frame_player_actor() != player ? "Link's actor changed"
+        const char *why = !w && !cam ? "asked" : frame_player_actor() != player ? "Link's actor changed"
                         : table_read(g, &t) ? other_pause(&t) : NULL;
         if (why) {
             __atomic_store_n(&want, 0, __ATOMIC_RELEASE);
             call(c, g->release, name_hash("DebugPause"));
             __atomic_store_n(&held, 0, __ATOMIC_RELEASE);
             rt_log("pause: off (%s)", why);
-            menu_toast(UI_PAUSE_OFF, 1200);
+            // Leaving or locking the view says enough by itself
+            if (by_hand || freecam_state() == FREECAM_MOVE) menu_toast(UI_PAUSE_OFF, 1200);
         }
     }
     plat_mutex_unlock(&lock);

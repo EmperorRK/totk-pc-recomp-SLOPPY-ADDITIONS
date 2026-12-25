@@ -101,6 +101,15 @@ its draw count or its targets, not by its number. RenderDoc cannot capture this 
 A single run proves little: runs of one script on one build spread by a third in their 1% lows. Compare medians of at
 least two whole runs per side, on a quiet machine.
 
+## Comparing a build with a baseline
+
+`python tools\scene_check.py` runs a fixed set of scenes from a JSON file and compares pictures, frame time and log with
+stored runs of an unchanged build (Windows only). `record` measures how much unchanged runs differ, `check` runs each
+scene once: exit 1 is a failure, exit 2 means pictures and log pass but the machine was not quiet enough to judge the
+frame time. The scene file and the store hold game content, so they stay outside the repository. The top of the script
+describes the scene file. A scene needs a view that is the same in every run, so a fight does not work: record refuses a
+baseline whose runs differ too much.
+
 ## Probes
 
 Each probe is a mode of `totk.exe`, run from the build folder; the list with what each covers is at the top of

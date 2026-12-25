@@ -147,7 +147,10 @@ NVN_PROC(nvnWindowAcquireTexture) {
     vk_reflex_marker(0, frame);
     vk_antilag_input(frame);
     // The sync tells when the display is done with the image. It shows a copy, so that is now.
-    if (s) s->fenced = 3, s->fence = 0;
+    if (s) {
+        __atomic_store_n(&s->fence, 0, __ATOMIC_RELAXED);
+        __atomic_store_n(&s->fenced, 3, __ATOMIC_RELEASE);
+    }
     ret_x(c, NVN_WINDOW_ACQUIRE_TEXTURE_RESULT_SUCCESS);
 }
 

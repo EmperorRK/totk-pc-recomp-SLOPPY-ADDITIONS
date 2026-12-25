@@ -1,5 +1,6 @@
 """Unit tests for installer/merge.py (discovery, FNV-1a stamp key, calibration) and guilogic.Model live ETA."""
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -124,6 +125,23 @@ class MergeDiscoveryTest(unittest.TestCase):
             self.assertNotEqual(before, merge.folder_conflicts(dest, indexes)[2])
             (dest / 'totk.ini').write_text('[mods]\nmods_disabled = B\n')
             self.assertFalse(merge.folder_conflicts(dest, indexes)[0])
+
+    def test_sound_and_effect_tables_are_shared_files(self):
+        # Two folder mods with sounds or effects of their own each ship the game's whole table; the merge combines them.
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td)
+            paths = ['ELink2/elink2.Product.110.belnk.zs', 'SLink2/slink2.Product.110.bslnk.zs']
+            for name in ('A', 'B'):
+                for rel in paths:
+                    f = dest / 'mods' / name / 'romfs' / rel
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_bytes(name.encode())
+            self.assertEqual(merge.folder_conflicts(dest)[0], paths)
+
+    def test_mergeable_types_match_the_game(self):
+        source = (ROOT / 'runtime/mods_merge.c').read_text(encoding='utf-8')
+        table = source.split('merge_exts[] = {', 1)[1].split('};', 1)[0]
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"', table)), merge.MERGEABLE_EXTS)
 
     def test_calibration_ema(self):
         with tempfile.TemporaryDirectory() as td:

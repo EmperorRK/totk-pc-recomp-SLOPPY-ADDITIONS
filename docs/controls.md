@@ -234,6 +234,16 @@ stops Link, enemies, physics, weather, effects and sound where they are. The fre
 working, so you can fly around a moment and take its picture. Press it again and everything goes on from there. It is
 not there while the game pauses by itself (the inventory, a load, a film), and a teleport or a quick load ends it.
 
+*Pause the world with free camera*, on the same page (`freecam_pause`, off by default), does it for you: the world stops
+when the free camera starts to fly and goes on when you leave.
+
+- **Locked view:** the world runs, because Link has the controls. Fly on and it stops again.
+- **Your own pause wins:** if you paused before you opened the camera, the world stays paused after you leave.
+- **Letting it run in flight:** the pause key, button or row ends the pause until you next open the free camera. A
+  teleport, a quick save or load, or a place that loads does the same.
+- **In the inventory or another pause of the game:** the camera's pause waits and starts when the game goes on.
+- **Actors on a path:** the world runs while they travel, and stops again when the path ends.
+
 The game HUD (hearts, minimap, icons, text) hides on its own while the free camera is on and comes back when it
 leaves (`hud_toggle_auto = 1`, the default; the *Hide HUD with free camera* row on *Camera › Free camera*). A separate
 rebindable toggle hides or shows it at any time, for a clean screenshot with the free camera off: `hud_toggle_key`
@@ -269,6 +279,13 @@ With depth of field on (*Camera › Photos*), `dof_measure_key` (F5 by default) 
 measures the distance to whatever is in the centre of the frame and locks the focus there: it sets *Focus distance*
 and switches *Focus mode* to Manual, with a short note at the top of the picture. The *Measure focus
 distance* row does the same from the menu, and *Reset focus distance* returns the distance to 8 m.
+
+`gloss_pick_key` or `gloss_pick_pad` (both `none` by default, *Controls › Keybinds*) makes the surface in the middle of the
+picture glossy: a floor, a wall, a piece of an outfit. Each press goes one step on: satin, polished, wet, and back to the
+game's own look. A note names the surface. It changes everywhere the game uses the same texture and is kept in
+`glossy-surfaces.txt` beside `totk.ini`; *Graphics › Cel shading* lists the picked surfaces with their levels. On the
+ground the key steps the *ground* slider of that page, as all ground types are one surface to the game. Skin, hair, eyes, most
+grass and water stay as they are.
 
 Press **F3** to place a light above Link or at the free camera. Press it again there to remove the light.
 Under **Keybinds**, change **Place light key** (`world_light_key`) or assign **Place light button**
@@ -588,6 +605,8 @@ own games and for non-Steam shortcuts; the log then says `input: the gamepad pau
 <frame> CAMERA <x> <y> <z> <tx> <ty> <tz>  # the free camera at x y z, looking at tx ty tz, once
 @<ms> CAMERA <x> <y> <z> <tx> <ty> <tz>
 @<ms> SET <setting> <value>                 # a live setting, once: two states of one view in one run
+@<ms> GLOSS <type> <percent>                # the Cel shading page's gloss of a type of item (vk_itemtype.c KEYS), not saved
+@<ms> GLOSSPICK                               # what the gloss key does to the surface in the middle of the picture (vk_itempick.c), saved
 @<ms> SPAWN <actor> [weapon=<actor>] [shield=..] [bow=..] [fuse=..] [count=<n>]
 @<ms> SPAWN remove                         # the actor spawner (docs/spawner.md); remove takes its actors away
 @<ms> PAUSE                                # as the pause key: the world stops, or goes on
@@ -600,6 +619,8 @@ own games and for non-Steam shortcuts; the log then says `input: the gamepad pau
 @<ms> ANIM play|face <animation>           # the animation player (docs/poses.md): the body's animation, the expression
 @<ms> ANIM stop|pause|resume|key           # key: as anim_key
 @<ms> ANIM frame <n>                       # go to this frame and pause
+@<ms> ANIM pose [<animation>]              # hold it while the player stands still with empty hands; no name: let go
+@<ms> ANIM log <seconds>                   # log the clips of the player's list twice a second
 @<ms> FLIGHT                               # starts the benchmark flight, or stops it
 @<ms> SET <key>=<value>                    # changes a live setting, for tests; totk.ini is not written
 ```

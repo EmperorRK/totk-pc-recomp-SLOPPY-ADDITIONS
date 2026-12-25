@@ -107,7 +107,10 @@ def main():
     no_core_dumps()
     names = [n for n in platform_faults.FAULTS if not args.only or n in args.only.split(',')]
     bad = 0
-    with tempfile.TemporaryDirectory(prefix='totk-platform-', ignore_cleanup_errors=True) as tmp:
+    # One folder for the programs of all tests, which a virus scanner can be told to leave alone
+    parent = Path(tempfile.gettempdir()) / 'totk-tests'
+    parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='totk-platform-', dir=parent, ignore_cleanup_errors=True) as tmp:
         top = Path(tmp)
         out = top / 'base'
         objects = compile_all(args, LAYER, [*platform_layer.sources(LAYER), out / 'stub.c', *map(test_source, names)], out)

@@ -1,7 +1,8 @@
-"""Build the shader translator, build/xlate/totk_xlate(.exe): Ryujinx's shader translator plus our patches, as one
-native program that turns the game's Maxwell shaders into SPIR-V.
+"""Build the shader translator, build/xlate/totk_xlate(.exe): Ryujinx's shader translator plus our changes, as
+one native program that turns the game's Maxwell shaders into SPIR-V.
 
-The sources are tools/vendor/ryujinx, patched in a copy, and the program around them in tools/xlate. Needs the .NET 10
+The translator is tools/vendor/ryujinx. A copy of it gets our files, tools/xlate/totk, and the places that call them,
+tools/xlate/hooks.patch. tools/xlate/Program.cs is the program around it. Needs the .NET 10
 SDK and, on Windows, the MSVC build tools (docs/building.md). A program for Linux has to be built on Linux.
 
     python tools/build_xlate.py [--out DIR] [--id-only] [--llvm DIR] [--sysroot DIR]
@@ -24,7 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 VENDOR = ROOT / 'tools' / 'vendor' / 'ryujinx'
 OURS = ROOT / 'tools' / 'xlate'
 PROGRAM_SOURCES = ('Program.cs', 'totk_xlate.csproj')
-PATCH_COUNT = 17
+HOOKS = OURS / 'hooks.patch'
+ADDED = 'src/Ryujinx.Graphics.Shader/Totk'   # where our files go in the copy
 WINDOWS = os.name == 'nt'
 PROGRAM = 'totk_xlate.exe' if WINDOWS else 'totk_xlate'
 
@@ -32,13 +34,20 @@ PROGRAM = 'totk_xlate.exe' if WINDOWS else 'totk_xlate'
 # program answers: every player then translates all shaders again. Other edits here leave it alone.
 RECIPE = '3303dae259efd463c31fe2329f302bf82f86c6fde47d07b54aa58d682047fce4'
 
+# Sources that answer exactly as earlier ones did keep their identity, so nobody has to translate again: the hash of
+# the sources, and the identity they go by. Only for a change proven to give the same bytes for the game's shaders.
+SAME_ANSWERS = {
+    '53b4f869e1b7210e5d6737225ddf9cfc049c5b4d4d9fa5a3da7b16795c81bde5':
+        'fce84bf26aa7b62a2778a0dbc87320f3d60b86f05a223e82b7e3063e2b3b5b97',
+}
+
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def patches():
-    return sorted((OURS / 'patches').glob('*.patch'))
+def our_files():
+    return sorted((OURS / 'totk').glob('*.cs'))
 
 
 def is_build_output(parts):
@@ -54,12 +63,17 @@ def vendor_files():
             yield inside.as_posix(), path
 
 
-def identity():
-    """The hash over the build recipe, our program, the patches and the vendored sources."""
+def sources_hash():
+    """The hash over the build recipe, our program, our changes and the vendored sources."""
     entries = [('build_xlate.py', RECIPE)]
-    entries += [(p.name, sha256(p)) for p in [*(OURS / name for name in PROGRAM_SOURCES), *patches()]]
+    entries += [(p.name, sha256(p)) for p in [*(OURS / name for name in PROGRAM_SOURCES), HOOKS, *our_files()]]
     entries += [(f'vendor/{name}', sha256(path)) for name, path in vendor_files()]
     return hashlib.sha256(b''.join(f'{name}\0{digest}\n'.encode() for name, digest in entries)).hexdigest()
+
+
+def identity():
+    sources = sources_hash()
+    return SAME_ANSWERS.get(sources, sources)
 
 
 def write_identity(program):
@@ -99,24 +113,23 @@ def check_vendor():
     print(f'the vendored translator matches upstream ({len(here)} files)')
 
 
-def patched_sources(build):
-    """A copy of the vendored sources with our patches applied."""
+def changed_sources(build):
+    """A copy of the vendored sources with our files in it and the hooks that call them."""
     tree = build / 'ryujinx'
     shutil.rmtree(tree, ignore_errors=True)
     for name, path in vendor_files():
         target = tree / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)
-    todo = patches()
-    if len(todo) != PATCH_COUNT:
-        sys.exit(f'{len(todo)} patches in tools/xlate/patches, {PATCH_COUNT} expected')
-    for patch in todo:
-        # From the folder above the copy, so that Git does not take the copy for a part of our own repository.
-        done = subprocess.run(['git', 'apply', '--whitespace=nowarn', '--directory', tree.name, str(patch)],
-                              cwd=build, capture_output=True, text=True)
-        if done.returncode:
-            sys.exit(f'{patch.name} does not apply:\n{done.stdout}{done.stderr}')
-    print(f'{len(todo)} patches applied')
+    (tree / ADDED).mkdir()
+    for path in our_files():
+        shutil.copy2(path, tree / ADDED / path.name)
+    # Git must not look for a repository above the copy: inside one it skips the files of a patch without a word.
+    alone = os.environ | {'GIT_CEILING_DIRECTORIES': str(build)}
+    done = subprocess.run(['git', 'apply', '--whitespace=nowarn', str(HOOKS)],
+                          cwd=tree, env=alone, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f'{HOOKS.name} does not apply:\n{done.stdout}{done.stderr}')
     return tree
 
 
@@ -137,7 +150,7 @@ def build_program(build, llvm, sysroot):
         with_visual_studio(env)
     check_vendor()
     build.mkdir(parents=True, exist_ok=True)
-    tree = patched_sources(build)
+    tree = changed_sources(build)
     project, published = build / 'xlate', build / 'publish'
     for folder in (project, published):
         shutil.rmtree(folder, ignore_errors=True)

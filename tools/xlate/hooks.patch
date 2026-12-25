@@ -1,0 +1,442 @@
+diff --git a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Declarations.cs b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Declarations.cs
+index e1571fc..6bf1610 100644
+--- a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Declarations.cs
++++ b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Declarations.cs
+@@ -33,8 +33,10 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+         {
+             foreach (AstOperand local in function.Locals)
+             {
+-                SpvInstruction localPointerType = context.TypePointer(StorageClass.Function, context.GetType(local.VarType));
+-                SpvInstruction spvLocal = context.Variable(localPointerType, StorageClass.Function);
++                SpvInstruction localType = context.GetType(local.VarType);
++                SpvInstruction localPointerType = context.TypePointer(StorageClass.Function, localType);
++                SpvInstruction initial = context.HostCapabilities.ZeroLocals ? context.ConstantNull(localType) : null;
++                SpvInstruction spvLocal = context.Variable(localPointerType, StorageClass.Function, initial);
+ 
+                 context.AddLocalVariable(spvLocal);
+                 context.DeclareLocal(local, spvLocal);
+@@ -240,6 +242,12 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+                     AccessQualifier.ReadWrite,
+                     GetImageFormat(image.Format));
+ 
++                // TotK: some compute shaders write to images whose format they do not say.
++                if (image.Format == TextureFormat.Unknown && image.Flags.HasFlag(TextureUsageFlags.ImageStore))
++                {
++                    context.AddCapability(Capability.StorageImageWriteWithoutFormat);
++                }
++
+                 SpvInstruction imagePointerType = context.TypePointer(StorageClass.UniformConstant, imageType);
+                 SpvInstruction imageArrayPointerType = imagePointerType;
+ 
+@@ -465,10 +473,9 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+ 
+             context.Decorate(perVertexStructType, Decoration.Block);
+ 
+-            if (context.HostCapabilities.ReducedPrecision)
+-            {
+-                context.MemberDecorate(perVertexStructType, 0, Decoration.Invariant);
+-            }
++            // TotK: the same code gives the same position in every shader on the Switch, and the game draws things a second time
++            // where the depth is equal, so a position is always invariant.
++            context.MemberDecorate(perVertexStructType, 0, Decoration.Invariant);
+ 
+             context.MemberDecorate(perVertexStructType, 0, Decoration.BuiltIn, (LiteralInteger)BuiltIn.Position);
+             context.MemberDecorate(perVertexStructType, 1, Decoration.BuiltIn, (LiteralInteger)BuiltIn.PointSize);
+@@ -566,7 +573,7 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+                     context.Decorate(spvVar, Decoration.Patch);
+                 }
+ 
+-                if (context.HostCapabilities.ReducedPrecision && ioVariable == IoVariable.Position)
++                if (ioVariable == IoVariable.Position)
+                 {
+                     context.Decorate(spvVar, Decoration.Invariant);
+                 }
+diff --git a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+index 79383ec..64f608f 100644
+--- a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
++++ b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+@@ -1,5 +1,6 @@
+ using Ryujinx.Graphics.Shader.IntermediateRepresentation;
+ using Ryujinx.Graphics.Shader.StructuredIr;
++using Ryujinx.Graphics.Shader.Totk;
+ using Ryujinx.Graphics.Shader.Translation;
+ using System;
+ using System.Collections.Generic;
+@@ -853,7 +854,7 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+ 
+         private static OperationResult GenerateLoad(CodeGenContext context, AstOperation operation)
+         {
+-            return GenerateLoadOrStore(context, operation, isStore: false);
++            return SunShadow.Spread(context, operation, GenerateLoadOrStore(context, operation, isStore: false));
+         }
+ 
+         private static OperationResult GenerateLod(CodeGenContext context, AstOperation operation)
+@@ -1283,6 +1284,11 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             if (isShadow)
+             {
+                 dRef = Src(AggregateType.FP32);
++
++                if (isArray)
++                {
++                    dRef = SunShadow.RoundToMap(context, dRef);
++                }
+             }
+ 
+             SpvInstruction[] derivatives = null;
+@@ -1444,7 +1450,11 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             }
+             else if (isShadow)
+             {
+-                if (hasLodLevel)
++                if (hasLodLevel && SunShadow.IsCompare(isArray, coordsCount, operandsMask))
++                {
++                    result = SunShadow.SoftCompare(context, declaration.ImageType, image, pCoords, dRef, lod);
++                }
++                else if (hasLodLevel)
+                 {
+                     result = context.ImageSampleDrefExplicitLod(resultType, image, pCoords, dRef, operandsMask, operands);
+                 }
+diff --git a/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs b/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs
+index 77953df..ba949a5 100644
+--- a/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs
++++ b/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs
+@@ -184,6 +184,20 @@ namespace Ryujinx.Graphics.Shader
+             return false;
+         }
+ 
++        /// <summary>
++        /// TotK: asks whether variables start at 0. Mesa's compilers do as they like with one that is read on a way
++        /// through the program that did not write it.
++        /// </summary>
++        bool QueryZeroLocals() => false;
++
++        /// <summary>
++        /// TotK: asks whether a vertex shader also writes the position of the last frame (Totk/PreviousPosition.cs).
++        /// </summary>
++        bool QueryPreviousPosition() => false;
++
++        /// <summary>TotK: tells where that went and which constant buffers have a part in it.</summary>
++        void ReportPreviousPosition(int location, int banks) { }
++
+         /// <summary>
+         /// Queries host about the presence of the FrontFacing built-in variable bug.
+         /// </summary>
+diff --git a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitBitfield.cs b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitBitfield.cs
+index 97b08ae..c358f5f 100644
+--- a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitBitfield.cs
++++ b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitBitfield.cs
+@@ -1,5 +1,6 @@
+ using Ryujinx.Graphics.Shader.Decoders;
+ using Ryujinx.Graphics.Shader.IntermediateRepresentation;
++using Ryujinx.Graphics.Shader.Totk;
+ using Ryujinx.Graphics.Shader.Translation;
+ 
+ using static Ryujinx.Graphics.Shader.Instructions.InstEmitHelper;
+@@ -142,13 +143,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
+ 
+             Operand size = context.BitfieldExtractU32(srcB, Const(8), Const(8));
+ 
+-            Operand res = isSigned
+-                ? context.BitfieldExtractS32(srcA, position, size)
+-                : context.BitfieldExtractU32(srcA, position, size);
++            Operand res = BitFields.Extract(context, srcA, srcB, position, size, isSigned);
+ 
+             context.Copy(GetDest(rd), res);
+ 
+-            // TODO: CC, X, corner cases.
++            // TODO: CC, X.
+         }
+ 
+         private static void EmitBfi(EmitterContext context, Operand srcA, Operand srcB, Operand srcC, int rd)
+@@ -157,7 +156,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+ 
+             Operand size = context.BitfieldExtractU32(srcB, Const(8), Const(8));
+ 
+-            Operand res = context.BitfieldInsert(srcC, srcA, position, size);
++            Operand res = BitFields.Insert(context, srcC, srcA, srcB, position, size);
+ 
+             context.Copy(GetDest(rd), res);
+         }
+diff --git a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitShift.cs b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitShift.cs
+index 9c78999..5f6e306 100644
+--- a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitShift.cs
++++ b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitShift.cs
+@@ -1,5 +1,6 @@
+ using Ryujinx.Graphics.Shader.Decoders;
+ using Ryujinx.Graphics.Shader.IntermediateRepresentation;
++using Ryujinx.Graphics.Shader.Totk;
+ using Ryujinx.Graphics.Shader.Translation;
+ 
+ using static Ryujinx.Graphics.Shader.Instructions.InstEmitHelper;
+@@ -118,6 +119,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             bool isLongShift = maxShift is MaxShift.U64 or MaxShift.S64;
+             bool signedShift = maxShift == MaxShift.S64;
+             int maxShiftConst = isLongShift ? 64 : 32;
++            int? constantShift = BitFields.ConstantAmount(srcB, mask ? maxShiftConst - 1 : -1);
+ 
+             if (mask)
+             {
+@@ -159,6 +161,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
+                 }
+             }
+ 
++            res = BitFields.UnlessZero(context, constantShift, srcB, res, left ? srcC : srcA);
++
+             if (!mask)
+             {
+                 // Clamped shift value.
+diff --git a/src/Ryujinx.Graphics.Shader/StructuredIr/AstOptimizer.cs b/src/Ryujinx.Graphics.Shader/StructuredIr/AstOptimizer.cs
+index 3f2e499..2736603 100644
+--- a/src/Ryujinx.Graphics.Shader/StructuredIr/AstOptimizer.cs
++++ b/src/Ryujinx.Graphics.Shader/StructuredIr/AstOptimizer.cs
+@@ -1,4 +1,5 @@
+ using Ryujinx.Graphics.Shader.IntermediateRepresentation;
++using Ryujinx.Graphics.Shader.Totk;
+ using System.Collections.Generic;
+ using System.Linq;
+ 
+@@ -24,12 +25,16 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
+                     {
+                         bool isWorthPropagating = propVar.Uses.Count == 1 || IsWorthPropagating(assignment.Source);
+ 
++                        // TotK: what is bound to its place stays there, and a call takes its arguments from variables.
++                        isWorthPropagating &= !Effects.IsBoundToItsPlace(assignment.Source) &&
++                            !propVar.Uses.Any(use => use is AstOperation { Inst: Instruction.Call });
++
+                         if (propVar.Defs.Count == 1 && isWorthPropagating)
+                         {
+                             PropagateExpression(propVar, assignment.Source);
+                         }
+ 
+-                        if (propVar.Type == OperandType.LocalVariable && propVar.Uses.Count == 0)
++                        if (propVar.Type == OperandType.LocalVariable && propVar.Uses.Count == 0 && !Effects.ChangesMemory(assignment.Source))
+                         {
+                             visitor.Block.Remove(assignment);
+ 
+@@ -129,25 +134,8 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
+                         parent.Remove(block);
+                     }
+                 }
+-                else if (isIf && parent.Type == AstBlockType.Else && parent.Count == (hasElse ? 2 : 1))
+-                {
+-                    AstBlock parentOfParent = parent.Parent;
+-
+-                    parent.Remove(block);
+-
+-                    parentOfParent.AddAfter(parent, block);
+-
+-                    if (hasElse)
+-                    {
+-                        parent.Remove(nextBlock);
+-
+-                        parentOfParent.AddAfter(block, nextBlock);
+-                    }
+-
+-                    parentOfParent.Remove(parent);
+-
+-                    block.TurnIntoElseIf();
+-                }
++                // TotK: an if alone in an else stays there. As an "else if" the SPIR-V had one merge block for both, and
++                // SPIRV-Cross then lost the last else, with the memory writes in it.
+             }
+         }
+     }
+diff --git a/src/Ryujinx.Graphics.Shader/SupportBuffer.cs b/src/Ryujinx.Graphics.Shader/SupportBuffer.cs
+index fb624d6..1e0fd68 100644
+--- a/src/Ryujinx.Graphics.Shader/SupportBuffer.cs
++++ b/src/Ryujinx.Graphics.Shader/SupportBuffer.cs
+@@ -24,6 +24,13 @@ namespace Ryujinx.Graphics.Shader
+         RenderScale,
+         TfeOffset,
+         TfeVertexCount,
++
++        // TotK: ours (runtime/vk_exec_draw.c support_fill).
++        PointSize,
++        Pcss,
++        ShadowSpread,
++        PcssDepth,
++        PcssScale,
+     }
+ 
+     public struct SupportBuffer
+@@ -80,7 +87,12 @@ namespace Ryujinx.Graphics.Shader
+                 new StructureField(AggregateType.S32, "frag_scale_count"),
+                 new StructureField(AggregateType.Array | AggregateType.FP32, "render_scale", RenderScaleMaxCount),
+                 new StructureField(AggregateType.Vector4 | AggregateType.S32, "tfe_offset"),
+-                new StructureField(AggregateType.S32, "tfe_vertex_count")
++                new StructureField(AggregateType.S32, "tfe_vertex_count"),
++                new StructureField(AggregateType.FP32, "point_size"),
++                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "pcss"),
++                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "shadow_spread"),
++                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "pcss_depth"),
++                new StructureField(AggregateType.Vector4 | AggregateType.FP32, "pcss_scale")
+             ]);
+         }
+ 
+@@ -95,5 +107,11 @@ namespace Ryujinx.Graphics.Shader
+ 
+         public Vector4<int> TfeOffset;
+         public Vector4<int> TfeVertexCount;
++
++        public Vector4<float> PointSize;
++        public Vector4<float> Pcss;
++        public Vector4<float> ShadowSpread;
++        public Vector4<float> PcssDepth;
++        public Vector4<float> PcssScale;
+     }
+ }
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/AttributeUsage.cs b/src/Ryujinx.Graphics.Shader/Translation/AttributeUsage.cs
+index 5504ef4..7607262 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/AttributeUsage.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/AttributeUsage.cs
+@@ -19,6 +19,7 @@ namespace Ryujinx.Graphics.Shader.Translation
+         private readonly IGpuAccessor _gpuAccessor;
+ 
+         public UInt128 NextInputAttributesComponents { get; private set; }
++        public bool HasNextStage { get; private set; }
+         public UInt128 ThisInputAttributesComponents { get; private set; }
+ 
+         public AttributeUsage(IGpuAccessor gpuAccessor)
+@@ -48,6 +49,26 @@ namespace Ryujinx.Graphics.Shader.Translation
+             UsedOutputAttributes |= 1 << index;
+         }
+ 
++        /// <summary>
++        /// TotK: the components of the outputs that need a value before the shader starts. The runtime translates each stage
++        /// alone, so what the next one reads is not known: then it is all four of every output, since the Switch gives
++        /// (0, 0, 0, 1) for what was not written.
++        /// </summary>
++        public UInt128 ComponentsToInitialize()
++        {
++            UInt128 components = NextInputAttributesComponents;
++
++            for (int index = 0; index < 32 && !HasNextStage; index++)
++            {
++                if ((UsedOutputAttributes & (1 << index)) != 0)
++                {
++                    components |= (UInt128)0b1111 << (index * 4);
++                }
++            }
++
++            return components;
++        }
++
+         public void SetOutputUserAttributePerPatch(int index)
+         {
+             UsedOutputAttributesPerPatch.Add(index);
+@@ -55,6 +76,7 @@ namespace Ryujinx.Graphics.Shader.Translation
+ 
+         public void MergeFromtNextStage(bool gpPassthrough, bool nextUsesFixedFunctionAttributes, AttributeUsage nextStage)
+         {
++            HasNextStage = true;
+             NextInputAttributesComponents = nextStage.ThisInputAttributesComponents;
+             NextUsedInputAttributesPerPatch = nextStage.UsedInputAttributesPerPatch;
+             NextUsesFixedFuncAttributes = nextUsesFixedFunctionAttributes;
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+index 62dd9e2..3158c7b 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+@@ -85,7 +85,9 @@ namespace Ryujinx.Graphics.Shader.Translation
+             // OpenGL requires the point size to be always written on the shader if PROGRAM_POINT_SIZE is set.
+             if (TranslatorContext.Definitions.Stage == ShaderStage.Vertex)
+             {
+-                this.Store(StorageKind.Output, IoVariable.PointSize, null, ConstF(TranslatorContext.Definitions.PointSize));
++                // TotK: the game sets the size apart from the shader, so it comes from the runtime with each draw.
++                Operand pointSize = this.Load(StorageKind.ConstantBuffer, SupportBuffer.Binding, Const((int)SupportBufferField.PointSize));
++                this.Store(StorageKind.Output, IoVariable.PointSize, null, pointSize);
+             }
+ 
+             if (VertexAsCompute)
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/HostCapabilities.cs b/src/Ryujinx.Graphics.Shader/Translation/HostCapabilities.cs
+index bfd85c1..3e93566 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/HostCapabilities.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/HostCapabilities.cs
+@@ -12,6 +12,7 @@ namespace Ryujinx.Graphics.Shader.Translation
+         public readonly bool SupportsShaderNonUniformIndexing;
+         public readonly bool SupportsTextureShadowLod;
+         public readonly bool SupportsViewportMask;
++        public bool ZeroLocals { get; init; }
+ 
+         public HostCapabilities(
+             bool reducedPrecision,
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
+index 022532a..0385fc7 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
+@@ -384,7 +384,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     if (src.UseOps.Remove(node) && src.UseOps.Count == 0)
+                     {
+                         Debug.Assert(src.AsgOp != null);
+-                        nodes.Enqueue(src.AsgOp);
++
++                        // TotK: what changes memory stays in the program, so its own sources are still in use.
++                        if (!HasSideEffects(src.AsgOp))
++                        {
++                            nodes.Enqueue(src.AsgOp);
++                        }
+                     }
+                 }
+             }
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs b/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs
+index 2fc1534..de7a0b7 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs
+@@ -65,7 +65,7 @@ namespace Ryujinx.Graphics.Shader.Translation
+             _stage = stage;
+             _stagePrefix = GetShaderStagePrefix(stage);
+ 
+-            _cbSlotToBindingMap = new SetBindingPair[18];
++            _cbSlotToBindingMap = new SetBindingPair[32]; // TotK: 18 to 31 are for Totk/PreviousPosition.cs.
+             _sbSlotToBindingMap = new SetBindingPair[16];
+             _cbSlotToBindingMap.AsSpan().Fill(new(-1, -1));
+             _sbSlotToBindingMap.AsSpan().Fill(new(-1, -1));
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Translator.cs b/src/Ryujinx.Graphics.Shader/Translation/Translator.cs
+index 2a11106..aa41a68 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Translator.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Translator.cs
+@@ -209,7 +209,7 @@ namespace Ryujinx.Graphics.Shader.Translation
+                 InitializeVertexOutputs(context);
+             }
+ 
+-            UInt128 usedAttributes = context.TranslatorContext.AttributeUsage.NextInputAttributesComponents;
++            UInt128 usedAttributes = context.TranslatorContext.AttributeUsage.ComponentsToInitialize();
+             while (usedAttributes != UInt128.Zero)
+             {
+                 int index = (int)UInt128.TrailingZeroCount(usedAttributes);
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs b/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs
+index c7c5629..4282de3 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs
+@@ -4,6 +4,7 @@ using Ryujinx.Graphics.Shader.CodeGen.Spirv;
+ using Ryujinx.Graphics.Shader.Decoders;
+ using Ryujinx.Graphics.Shader.IntermediateRepresentation;
+ using Ryujinx.Graphics.Shader.StructuredIr;
++using Ryujinx.Graphics.Shader.Totk;
+ using Ryujinx.Graphics.Shader.Translation.Optimizations;
+ using Ryujinx.Graphics.Shader.Translation.Transforms;
+ using System;
+@@ -301,6 +302,12 @@ namespace Ryujinx.Graphics.Shader.Translation
+ 
+                     Optimizer.RunPass(context);
+                     TransformPasses.RunPass(context);
++
++                    if (i == 0 && Definitions.Stage == ShaderStage.Vertex && GpuAccessor.QueryPreviousPosition())
++                    {
++                        (int location, int banks) = PreviousPosition.Add(cfg.Blocks, resourceManager, AttributeUsage);
++                        GpuAccessor.ReportPreviousPosition(location, banks);
++                    }
+                 }
+ 
+                 funcs[i] = new Function(cfg.Blocks, $"fun{i}", false, inArgumentsCount, outArgumentsCount);
+@@ -366,7 +373,10 @@ namespace Ryujinx.Graphics.Shader.Translation
+                 GpuAccessor.QueryHostSupportsShaderFloat64(),
+                 GpuAccessor.QueryHostSupportsShaderNonUniformIndexing(),
+                 GpuAccessor.QueryHostSupportsTextureShadowLod(),
+-                GpuAccessor.QueryHostSupportsViewportMask());
++                GpuAccessor.QueryHostSupportsViewportMask())
++            {
++                ZeroLocals = GpuAccessor.QueryZeroLocals(),
++            };
+ 
+             CodeGenParameters parameters = new CodeGenParameters(attributeUsage, definitions, resourceManager.Properties, hostCapabilities, GpuAccessor, Options.TargetApi);
+ 

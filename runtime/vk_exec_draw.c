@@ -42,6 +42,7 @@
 #include "vk_msaa.h"
 #include "vk_pass.h"
 #include "vk_matlayer.h"
+#include "vk_itempick.h"
 #include "vk_color_grade.h"
 #include "memx.h"
 
@@ -7040,6 +7041,10 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
     } else {
         w0 = t0 ? t0 : wait_ms ? kern_now_ns() : 0;   // the clock is read only for draws that may wait
         p = vk_pipeline_graphics_async(&s, key_fs, &info, &pending, wait_ms);
+        if (pending && fd.fs_meanwhile) {   // the surface as it was, until the changed shader's pipeline is there
+            s.fs = fs = key_fs = fd.fs_meanwhile;
+            p = vk_pipeline_graphics_async(&s, key_fs, &info, &pending, wait_ms);
+        }
         if (t0) {
             uint64_t spent = kern_now_ns() - t0;
             D->wait_left_ns = spent < D->wait_left_ns ? D->wait_left_ns - spent : 0;
@@ -8072,12 +8077,42 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
     int alpha_state = ex->draw->B.st_valid && ex->draw->B.st.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
     // A draw that does not both test and write depth is no surface of its own: the sky dome around the camera, a
     // decal's box, a blended overlay. Captured, it stands between every pixel and the sun.
-    int solid = ex->draw->B.st.ds.dt && ex->draw->B.st.ds.dw;
-    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state, solid);
+    // Nor is a cave seen from outside (rt.hole): the game draws the whole cave and lets it through only where the ground
+    // is open. Captured, the hidden walls and the roof that sticks out of the hill shade the ground above. With the
+    // camera inside, the game draws the cave with other shaders, and those are captured.
+    int solid = ex->draw->B.st.ds.dt && ex->draw->B.st.ds.dw && !rt.hole;
+    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state, solid,
+                       ex->draw->B.st.poly.cull == NVN_FACE_NONE);
+}
+
+// The gloss key's frame (vk_itempick.h): a noted draw is recorded once more in front of itself, cut down to the pixel in
+// the middle of its view, inside an occlusion query. pick_open: 1 when the caller is to record that draw now and
+// call pick_close.
+static int pick_open(VkExec *ex) {
+    if (!ex->pick_note || ex->oq_open >= 0) {   // a query of the game's is open: Vulkan allows one of a type at a time
+        ex->pick_note = 0;
+        return 0;
+    }
+    VkViewport v = draw_viewport(ex);
+    VkRect2D r = {{(int32_t)(v.x + v.width / 2), (int32_t)(v.y + v.height / 2)}, {1, 1}};
+    if (r.offset.x < 0 || r.offset.y < 0) return ex->pick_note = 0;
+    vkCmdSetScissorWithCount(ex->cb, 1, &r);
+    vk_itempick_begin(ex->cb, ex->pick_note);
+    ex->recorded += 2;
+    return 1;
+}
+
+static void pick_close(VkExec *ex) {
+    vk_itempick_end(ex->cb, ex->pick_note);
+    VkRect2D r = vk_exec_scissor(ex);
+    vkCmdSetScissorWithCount(ex->cb, 1, &r);
+    ex->recorded += 3;
+    ex->pick_note = 0;
 }
 
 static void op_draw(VkExec *ex, const p_draw *d) {
     VkExecDraw *D = ex->draw;
+    ex->pick_note = 0;
     D->c0_binst = (uint32_t)d->base_instance;
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
     ex->fr.draws++;
@@ -8104,6 +8139,10 @@ static void op_draw(VkExec *ex, const p_draw *d) {
         free(ix);
         vkCmdDrawIndexed(ex->cb, n + 1, inst, 0, 0, (uint32_t)d->base_instance);
     } else {
+        if (pick_open(ex)) {
+            vkCmdDraw(ex->cb, n, inst, first, (uint32_t)d->base_instance);
+            pick_close(ex);
+        }
         hwrt_begin(ex, d->prim, n, inst);
         vkCmdDraw(ex->cb, n, inst, first, (uint32_t)d->base_instance);
         vk_hwrt_draw_end(ex);
@@ -8132,6 +8171,7 @@ static int restart_for(const VkExec *ex, int prim, int itype) {
 
 static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     VkExecDraw *D = ex->draw;
+    ex->pick_note = 0;
     D->c0_binst = (uint32_t)d->base_instance;
     static const uint32_t isize[3] = {1, 2, 4};
     if (d->itype < 0 || d->itype > 2) return warn_once(W_INDEX, "index type %d is unknown: draw skipped", d->itype);
@@ -8164,6 +8204,10 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         VK_MEM_BOUND(sp);
     }
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1;
+    if (pick_open(ex)) {
+        vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, inst, 0, d->base_vertex, (uint32_t)d->base_instance);
+        pick_close(ex);
+    }
     hwrt_begin(ex, d->prim, (uint32_t)d->count, inst);
     // feedback_split records the draw as ordered runs with barriers between them. Around a draw the ray tracing scene
     // captures, transform feedback is active; barriers and several draws are allowed inside it, and the runs append
@@ -8181,6 +8225,7 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
 // inside a pass; gl_BaseInstance of the Vulkan draw is the argument's. Byte indices need the count to be widened: skipped.
 static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     VkExecDraw *D = ex->draw;
+    ex->pick_note = 0;
     D->c0_binst = 0;
     if (d->itype != NVN_INDEX_TYPE_UNSIGNED_SHORT && d->itype != NVN_INDEX_TYPE_UNSIGNED_INT)
         return warn_once(W_INDEX, "indirect draw with index type %d: skipped", d->itype);
@@ -8196,6 +8241,10 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     VK_AHEAD_READ(ip, d->ind, sizeof(VkDrawIndexedIndirectCommand), VK_MUSE_IND);
     VK_AHEAD_READ(ib, d->ibuf, ib.avail < 0x10000 ? ib.avail : 0x10000, VK_MUSE_IB);   // the count is the GPU's: 64 KiB
     vkCmdBindIndexBuffer(ex->cb, ib.buffer, ib.offset, d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+    if (pick_open(ex)) {
+        vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, sizeof(VkDrawIndexedIndirectCommand));
+        pick_close(ex);
+    }
     hwrt_begin(ex, d->prim, 49152u, 1u);   // the count is the GPU's: the capture's upper bound
     vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, sizeof(VkDrawIndexedIndirectCommand));
     vk_hwrt_draw_end(ex);

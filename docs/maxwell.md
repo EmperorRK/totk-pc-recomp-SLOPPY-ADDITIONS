@@ -58,7 +58,7 @@ Source shorthands:
 
 **Maxwell / NVN.** **Unwritten vertex outputs read as (0, 0, 0, 1)** in the next stage, including the unwritten components of a partly written output (VS writes xyz, FS divides by w).
 **Vulkan / AMD.** FS input with no VS output: interface mismatch, value undefined; an unwritten component of a written output is undefined (AMD: whatever the register holds, often 0).
-**Emulators / ports.** Ryujinx initialises exactly the components the next stage reads, but only when stages are linked (`Translation/Translator.cs:212-227`, `NextInputAttributesComponents`); position starts (0,0,0,1) (`:259`). NXN Link's Awakening: sun shadow lookups divided by w = 0, scene dim, no shadows. Ours: missing outputs padded with (0, 0, 0, 1), unlinked outputs initialised by translator patch 0006 (section 7, check 2).
+**Emulators / ports.** Ryujinx initialises exactly the components the next stage reads, but only when stages are linked (`Translation/Translator.cs:212-227`, `NextInputAttributesComponents`); position starts (0,0,0,1) (`:259`). NXN Link's Awakening: sun shadow lookups divided by w = 0, scene dim, no shadows. Ours: missing outputs padded with (0, 0, 0, 1), unlinked outputs initialised by the translator (`AttributeUsage.ComponentsToInitialize` in `tools/xlate/hooks.patch`; section 7, check 2).
 **Source.** NXN
 
 <a id="m-1-3"></a>
@@ -247,7 +247,7 @@ Source shorthands:
 
 **Maxwell.** **BFE / BFI fields past bit 31** (as PTX `bfe` / `bfi`): a field that runs past bit 31 is cut there; one that starts past it extracts 0 (signed: bit 31 repeated) and inserts nothing. TotK 1.4.3's Depths terrain vertex shaders (42 variants) take the position from a register, `((2y + x) * 8) & 0xff` with 5-bit x and y, so up to 248.
 **Vulkan / AMD.** `OpBitField*Extract` / `OpBitFieldInsert` undefined when offset or offset + count exceeds 32; AMD's bitfield instructions take offset and width modulo 32.
-**Emulators / ports.** Ryujinx passes the fields through. UltraTears saw the Depths walls and ground missing on the Steam Deck and a Linux RX 570 (RADV). Ours: clamped where the field is not a constant inside the word (translator patch 0012). RX 9070 on Windows drew the Depths the same before and after.
+**Emulators / ports.** Ryujinx passes the fields through. UltraTears saw the Depths walls and ground missing on the Steam Deck and a Linux RX 570 (RADV). Ours: clamped where the field is not a constant inside the word (`tools/xlate/totk/BitFields.cs`). RX 9070 on Windows drew the Depths the same before and after.
 **Source.** PTX ISA `bfe`, `bfi`
 
 <a id="m-3-11"></a>
@@ -255,7 +255,7 @@ Source shorthands:
 
 **Maxwell.** **SHF by 0** gives the unshifted word (C for `SHF.L`, A for `SHF.R`).
 **Vulkan / AMD.** Ryujinx's funnel shifts the other word by 32: undefined in SPIR-V; AMD shifts take the low 5 bits and give A \| C.
-**Emulators / ports.** yuzu fixed Depths terrain gaps in its funnel shift (PR 10459). Ours: a select on a zero amount (translator patch 0013). In 1.4.3 every register SHF pairs its word with 0, so the result was right already.
+**Emulators / ports.** yuzu fixed Depths terrain gaps in its funnel shift (PR 10459). Ours: a select on a zero amount (`tools/xlate/totk/BitFields.cs` `UnlessZero`). In 1.4.3 every register SHF pairs its word with 0, so the result was right already.
 **Source.** —
 
 <a id="m-3-12"></a>
@@ -263,7 +263,7 @@ Source shorthands:
 
 **Maxwell.** **Registers read before any write** on a path (paths the structurizer adds included) have no defined value in the game's code; UltraTears reports 0 from the NVIDIA driver.
 **Vulkan / AMD.** An `OpVariable` without an initializer loads an undefined value; Mesa folds undefined values freely.
-**Emulators / ports.** Ours: on Mesa drivers (RADV, ANV, NVK; `vk_caps_driver`) every function-local variable starts at 0 (`OpConstantNull`, job flag `zero_locals`, translator patch 0016; `TOTK_ZERO_LOCALS` overrides). Elsewhere the load stays undefined: a zero start on every driver (the old patch 0014) made the whole picture shake by about 0.9 output pixels a frame with DLSS or DLAA on an RTX 4080 SUPER (#612). It also moved the SPIR-V hash of the game's FXAA shader out of `FXAA_FS` (`vk_dlaa.c` `vk_dlaa_skip_draw`), the likely cause of the shake; that path is not traced.
+**Emulators / ports.** Ours: on Mesa drivers (RADV, ANV, NVK; `vk_caps_driver`) every function-local variable starts at 0 (`OpConstantNull`, job flag `zero_locals`; `TOTK_ZERO_LOCALS` overrides). Elsewhere the load stays undefined: a zero start on every driver, as once tried, made the whole picture shake by about 0.9 output pixels a frame with DLSS or DLAA on an RTX 4080 SUPER (#612). It also moved the SPIR-V hash of the game's FXAA shader out of `FXAA_FS` (`vk_dlaa.c` `vk_dlaa_skip_draw`), the likely cause of the shake; that path is not traced.
 **Source.** —
 
 ## 4. Memory model
@@ -309,7 +309,7 @@ Source shorthands:
 |---|---|---|---|---|
 | 5.1 | **Provoking vertex: last** (GL convention, NVN default; `SET_PROVOKING_VERTEX` 0x1684, NVN 55 `SetProvokingVertexMode`). [More](#m-5-1) | **First vertex** unless `VK_EXT_provoking_vertex` with `provokingVertexMode = LAST_VERTEX`. | Ours: last-vertex mode where `provokingVertexLast` is available (`vk_pipeline.c` `create_graphics`; check 1). | OGD 0x1684; `runtime/nvn_cmd.c`; |
 | 5.2 | **Primitive restart**: any index value, compared against the raw index for any index size; [More](#m-5-2) | Restart only at all-ones of the index type; | Ryujinx enables it for draw-arrays only on GL (RYU-SU comment). | OGD 0x1644, 0x1648; DK3D `maxwell/gpu_3d_ibo.cpp:21-30` |
-| 5.3 | **Point size**: `SET_POINT_SIZE` (0x1518) when the shader does not write it; GLSLC clamps a written size to a driver constant. | Point size must be written by the shader. | Ryujinx writes the `PointSize` from graphics state at VS start (`Translation/EmitterContext.cs:84-88`); ours reads the `SetPointSize` state from the support buffer (translator patch 0008). | NXN |
+| 5.3 | **Point size**: `SET_POINT_SIZE` (0x1518) when the shader does not write it; GLSLC clamps a written size to a driver constant. | Point size must be written by the shader. | Ryujinx writes the `PointSize` from graphics state at VS start (`Translation/EmitterContext.cs:84-88`); ours reads the `SetPointSize` state from the support buffer (`tools/xlate/hooks.patch`). | NXN |
 | 5.4 | **Line width**, smooth lines (`SET_LINE_WIDTH_FLOAT` 0x13b0, `SET_ANTI_ALIASED_LINE`). | `wideLines`, `VK_EXT_line_rasterization`. | Ours: 1 px, logged. | OGD |
 | 5.5 | **Polygon offset units** are twice the API value in the register; NVN API takes GL units. | `depthBiasConstantFactor` in format-dependent r. | Ryujinx `units / 2f` from the register (RYU-SU). Ours takes NVN API units (right) but D32F instead of D24 (1.7). DK3D `constantFactor * 2.0f` (1.7). | OGD 0x15bc, 0x187c; DK3D `maxwell/gpu_3d_state.cpp:154` |
 | 5.6 | **Dual-source blending**: SRC1 factors read the shader's second output. [More](#m-5-6) | Needs fragment output `Location 0, Index 1`. | Ryujinx declares `Index` only when `DualSourceBlendEnable` (`Translation/Translator.cs:196`, `CodeGen/Spirv/Declarations.cs:608-617`). | — |
@@ -385,7 +385,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
    `create_graphics`; without the feature it logs that flat outputs come from the first vertex. **Fixed.**
 2. **Unwritten vertex outputs.** `spirv_add_outputs` (`vk_pipeline.c`) adds outputs initialised to (0, 0, 0, 1) for
    FS inputs the VS lacks. Our translator never links stages, so Ryujinx's `InitializeVertexOutputs` would initialise
-   no user output; translator patch 0006 initialises the unlinked outputs. **Fixed.**
+   no user output; our change to the translator initialises the unlinked outputs. **Fixed.**
 3. **Masked clears.** `vk_exec.c` skips colour clears with a partial channel mask (`W_CLEAR_MASK`); `clear_ds` skips stencil
    clears with a partial mask (`W_STENCIL_MASK`). TotK issues such clears (NXN). Check the log for
    `colour clear with channel mask` and `stencil clear with mask`. DK3D (1.3) confirms what the replay must do: colour clear = scissor 0 + channel mask, stencil clear = `value & mask` merged under the front write mask; so a draw with `colorWriteMask` / `stencilWriteMask` set to the clear mask is the exact equivalent. **Missing.**
@@ -471,7 +471,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     2026-12-24 an RTX 4090 and a Ryzen's integrated Radeon: 16 expressions, NaN from memory and made in the shader, all
     equal with FMin/FMax/FClamp and NMin/NMax/NClamp). Not tested on Intel.
 14. **Point size / line width.** Census: `SetLineWidth 4.5` ~1/frame (2 line draws into a 144x144 R8 target),
-    `SetPointSize 5` ~14/frame; 4 point VS rely on it. Point size: translator patch 0008 reads it from the support
+    `SetPointSize 5` ~14/frame; 4 point VS rely on it. Point size: the translator reads it from the support
     buffer, **fixed**. Line width: 1 px, non-default values logged (`nvn_cmd.c`), **mismatch, minor**.
 15. **Block height.** `nvn_tex.c` truncates like NVN (2.1). DK3D rounds up (`dk_image.cpp:446`); every other step matches. **OK.**
 16. **Depth mode and clamp.** `vk_pipeline.c` `create_graphics` (`negativeOneToOne` from `nvn_depth_minus_w`, `depthClampEnable`

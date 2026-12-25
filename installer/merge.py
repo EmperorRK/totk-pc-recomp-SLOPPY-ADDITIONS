@@ -68,6 +68,8 @@ def ptbr_pack_path(dest: Path) -> Path:
 MERGEABLE_EXTS = (
     '.pack.zs', '.sarc.zs', '.blarc.zs', '.bfarc.zs', '.byml.zs', '.bgyml.zs', '.msbt.zs', '.bfevfl.zs',
     '.pack', '.sarc', '.blarc', '.bfarc', '.byml', '.bgyml', '.msbt', '.bfevfl',
+    # The tables of every sound and effect (tools/tkmerge/LinkTables.cs)
+    '.bslnk.zs', '.belnk.zs', '.bslnk', '.belnk',
 )
 
 # Switch TOTK_LANG (installer/ini.py LANGUAGES) -> TotK Mals locale code (runtime/ui_text.c ui_text_game_langs).
@@ -205,7 +207,7 @@ def text_layer_path(rel_posix: str, target: str) -> str:
 
 
 def is_mergeable_path(rel_posix: str) -> bool:
-    """True when a RomFS-relative path is a TkSharp-mergeable container or data file (excluding RESTBL and TexToGo)."""
+    """True when a RomFS-relative path is a container or data file the merge combines (excluding RESTBL and TexToGo)."""
     low = rel_posix.lower()
     if low.startswith('textogo/') or rel_posix.startswith(RESTBL_PREFIX):
         return False

@@ -52,6 +52,7 @@
 #include "vk_scene.h"
 #include "vk_dlaa.h"
 #include "vk_fg.h"
+#include "vk_itempick.h"
 #include "vk_prof.h"
 
 #define WEAK __attribute__((weak))
@@ -353,6 +354,7 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     vk_prof_frame_end(vk_sync_issued(), frame);
     vk_color_alias_begin_frame();
     vk_scene_present();
+    vk_itempick_tick();
     vk_dlaa_frame();
     vk_mvsurvey_frame();
     vk_mvprev_frame();

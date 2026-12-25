@@ -285,6 +285,13 @@ def run_one(name, all_ok, timeout, verbose):
     env = dict(os.environ)
     if MSYS_BIN.is_dir():                       # flags_check and excl_mt compile C
         env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
+    # Keep temporary test programs inside one subfolder of the system temp directory so an antivirus exclusion
+    # can cover all test harnesses without excluding the whole temp directory.
+    base_temp = Path(tempfile.gettempdir())
+    test_temp = base_temp if base_temp.name == 'totk-tests' else base_temp / 'totk-tests'
+    test_temp.mkdir(exist_ok=True)
+    for var in ('TEMP', 'TMP', 'TMPDIR'):
+        env[var] = str(test_temp)
     t0 = time.time()
     try:
         # Harnesses that retain their generated source require a fresh output directory. Own it here so a

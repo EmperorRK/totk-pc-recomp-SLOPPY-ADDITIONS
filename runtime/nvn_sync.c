@@ -146,8 +146,8 @@ void nvn_inject_present(void) {
 // NVNsyncWaitResult nvnSyncWait(const NVNsync *sync, uint64_t timeout_ns)
 NVN_PROC(nvnSyncWait) {
     const sync_t *s = ARG_OBJ(sync_t);
-    uint64_t timeout = arg_x(c, 1), asked = s->fence;
-    if (!s->fenced) { ret_x(c, NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED); return; }   // nothing will ever signal it
+    if (!__atomic_load_n(&s->fenced, __ATOMIC_ACQUIRE)) { ret_x(c, NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED); return; }   // nothing will ever signal it
+    uint64_t timeout = arg_x(c, 1), asked = __atomic_load_n(&s->fence, __ATOMIC_RELAXED);
     const GfxBackend *gpu = gfx_backend();
     int frame_wait = timeout && c->x[30] == frame_wait_lr();   // without a timeout the game only asks
     int mode = frame_wait ? late_mode() : LATE_OFF;

@@ -78,16 +78,30 @@ void armor_effects_draw(const MenuTarget *t) {
     };
 
     if (v.cells && v.cell_alpha > 0) {
+        auto hidden = [&](float ix, float iy, float rx, float ry) {
+            for (int h = 0; h < v.hides; h++) {
+                const float *b = v.hide[h];
+                if (ix + rx > b[0] && ix - rx < b[2] && iy + ry > b[1] && iy - ry < b[3]) return true;
+            }
+            return false;
+        };
         dl->PushClipRect(ImVec2(x0 + v.clip[0] * pw, y0 + v.clip[1] * ph), ImVec2(x0 + v.clip[2] * pw, y0 + v.clip[3] * ph), true);
         for (int i = 0; i < v.cells; i++) {
             const ArmorEffectCell &c = v.cell[i];
+            const float a = c.alpha * v.cell_alpha;
+            if (a <= 0) continue;
             // The game's icon is in the cell's upper left corner. The others go down from there, then along the top
             // edge; the number is in the lower right corner.
             static const float place[][2] = {{-48, 48}, {-48, 14}, {-48, -20}, {-48, -54}, {-14, 48}, {20, 48}, {54, 48}};
             int at = c.shown;
-            for (int k = c.shown; k < c.n && at < (int)IM_ARRAYSIZE(place); k++)
-                if (icon(c.effect[k], x0 + (c.x + place[at][0] * c.ux) * pw, y0 + (c.y - place[at][1] * c.uy) * ph,
-                         62 * c.uy * ph, v.cell_alpha)) at++;
+            for (int k = c.shown; k < c.n && at < (int)IM_ARRAYSIZE(place); k++) {
+                uint32_t dark, light;
+                if (armor_effect_icon(c.effect[k], &dark, &light) < 0) continue;
+                const float ix = c.x + place[at][0] * c.ux, iy = c.y - place[at][1] * c.uy;
+                at++;
+                if (hidden(ix, iy, 28 * c.ux, 28 * c.uy)) continue;
+                icon(c.effect[k], x0 + ix * pw, y0 + iy * ph, 62 * c.uy * ph, a);
+            }
         }
         dl->PopClipRect();
     }

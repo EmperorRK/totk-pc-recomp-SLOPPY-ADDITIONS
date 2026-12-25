@@ -4,6 +4,8 @@
 // `anim_player` is at that hand-over (the comment of recomp/patches-v121.txt). For an actor on a path the list's entries
 // of the whole body (slot 0) give way to his walking and running clips. His mind, his physics and the state machine run
 // on, and the list is made afresh every step, so leaving it alone is all it takes to give him back.
+// With a weapon in hand slot 0 moves only his legs: his upper body has slots of its own (1 to 3), where the pose of the
+// weapon's arm lies over the clip of slot 0. There the walk takes that clip's place and the pose stays.
 //
 // The frame shown follows the metres he travelled, not a clock, so a foot on the ground stays where it is. Most clips say
 // how far one round of them goes: the bone Root moves that much forward from the first frame to the last. Bokoblins and
@@ -254,6 +256,13 @@ static void walk(Walker *w, uint64_t ctl) {
         if (e->slot == 0) {
             if (w->weight >= 1) continue;
             e->weight *= 1 - w->weight;
+        } else if (e->slot > 0 && e->slot <= 3 && w->weight >= 0.5f &&   // changes over halfway
+                   (e->clip == as.clip || e->clip == w->clip[WALK] || e->clip == w->clip[RUN])) {
+            // the walk's own clips too: the game may keep a slot's entries for another step
+            const int g = w->clip[RUN] >= 0 && (w->run >= 0.5f || w->clip[WALK] < 0) ? RUN : WALK;
+            e->clip = (uint16_t)w->clip[g];
+            e->frames = w->frames[g], e->ratio = w->phase, e->frame = w->phase * w->frames[g];
+            e->flags &= (uint16_t)~(F_DONE | F_SAME);
         }
         at[kept++] = at[i];
     }

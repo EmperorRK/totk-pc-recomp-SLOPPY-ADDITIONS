@@ -161,6 +161,7 @@ static FcCfg read_fc_cfg(void) {
 }
 
 int freecam_state(void) { return (int)(__atomic_load_n(&mode_word, __ATOMIC_ACQUIRE) & 3); }
+unsigned freecam_flight(void) { return __atomic_load_n(&mode_word, __ATOMIC_ACQUIRE) >> 2; }
 
 // 1 when the game HUD should be suppressed: the always mode, the manual toggle's own state (the HUD toggle key and
 // combo), or the freecam mode with the free camera on. The auto-follow default (hud_toggle_auto = 1) acts as

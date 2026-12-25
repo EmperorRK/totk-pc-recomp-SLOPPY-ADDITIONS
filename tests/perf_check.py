@@ -18,11 +18,12 @@ import tempfile
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import platform_layer
 
 ROOT = Path(__file__).resolve().parents[1]
 RT = ROOT / 'runtime'
 UNDER_TEST = ['perf.c', 'perf_ab.c', 'frame_stats.c', 'perfmon.c', 'gpu_sensors.c', 'flight.c', 'png_thumb.c']
-SHARED = [RT / 'deflate_fixed.c', RT / 'platform/common.c', RT / 'platform' / ('win32.c' if os.name == 'nt' else 'linux.c')]
+SHARED = [RT / 'deflate_fixed.c', *platform_layer.sources()]
 FAKED = ('plat_now_ns plat_thread_id plat_thread_perf_core plat_cpu_cores plat_process_affinity plat_process_memory '
          'plat_load_open plat_load_close plat_cpu_load plat_gpu_load plat_mem_info').split()
 SEEDS = [1, 2, 3, 4, 5, 6]
@@ -62,8 +63,7 @@ def objects(cc, deps, folder, runtime, files, flags=()):
 
 def link(cc, folder, objs):
     exe = folder / ('perf_check.exe' if os.name == 'nt' else 'perf_check')
-    libs = ['-lbcrypt', '-lpsapi', '-luser32', '-lwinmm', '-lole32', '-lshell32', '-luuid', '-Wl,--exclude-all-symbols'] \
-        if os.name == 'nt' else ['-lpthread', '-ldl', '-lm']
+    libs = [*platform_layer.LIBS, *(['-Wl,--exclude-all-symbols'] if os.name == 'nt' else [])]
     run = subprocess.run([cc, '-O1', '-flto', '-Wl,--gc-sections', *objs, '-o', str(exe), *libs], capture_output=True, text=True)
     if run.returncode:
         raise RuntimeError(run.stderr[:3000])

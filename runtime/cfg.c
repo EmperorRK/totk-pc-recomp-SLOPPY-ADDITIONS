@@ -475,6 +475,7 @@ static const char *const known[] = {
     "FREECAM_PATH_LOOP",
     "FREECAM_PATH_PLAY_KEY",
     "FREECAM_PATH_PLAY_PAD",
+    "FREECAM_PAUSE",
     "FREECAM_PHOTO_BUTTONS",
     "FREECAM_PLAYER_LOOK",
     "FREECAM_READOUT",
@@ -524,6 +525,8 @@ static const char *const known[] = {
     "GAME_AO",
     "GARMENT_MOTION",
     "GLIDER_FLOAT",
+    "GLOSS_PICK_KEY",
+    "GLOSS_PICK_PAD",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
@@ -1268,6 +1271,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FREECAM_FLIGHT_PLAY_PAD", "input"},
     {"FREECAM_FLIGHT_PLAY_KEY", "input"},
     {"HUD_TOGGLE_AUTO", "input"},
+    {"FREECAM_PAUSE", "input"},
     {"HUD_TOGGLE_KEY", "input"},
     {"HUD_TOGGLE_PAD", "input"},
     {"FIRST_PERSON_KEY", "input"},
@@ -1286,6 +1290,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"ANIM_SPEED", "input"},
     {"DOF_MEASURE_KEY", "input"},
     {"DOF_MEASURE_PAD", "input"},
+    {"GLOSS_PICK_KEY", "input"},
+    {"GLOSS_PICK_PAD", "input"},
     {"WORLD_LIGHT_KEY", "input"},
     {"WORLD_LIGHT_PAD", "input"},
     {"EMITTER_KEY", "input"},
@@ -1986,6 +1992,8 @@ static const CfgMeta metas[] = {
     // input.c / freecam.c: the manual HUD hide — the key and gamepad combo that hide or show the game HUD for
     // screenshots, and the auto-follow that hides it while the free camera is on (on by default)
     {"HUD_TOGGLE_AUTO", "1", "0|1", LIVE},
+    // true_pause.c camera_asks: the world stands still while the free camera flies
+    {"FREECAM_PAUSE", "0", "0|1", LIVE},
     {"HUD_TOGGLE_KEY", "f12", NULL, LIVE},
     {"HUD_TOGGLE_PAD", "none", NULL, LIVE},
     // input.c / first_person.c first_person_toggle: the key and gamepad combo that turn the first-person camera on
@@ -2012,6 +2020,9 @@ static const CfgMeta metas[] = {
     {"ZGW_MIMICS", "normal", "normal|fewer|more|off", RESTART},
     {"DOF_MEASURE_KEY", "f5", NULL, LIVE},
     {"DOF_MEASURE_PAD", "none", NULL, LIVE},
+    // input.c / vk_itempick.c: the key and gamepad combo that step the gloss of the surface in the middle of the picture
+    {"GLOSS_PICK_KEY", "none", NULL, LIVE},
+    {"GLOSS_PICK_PAD", "none", NULL, LIVE},
     // input.c / vk_wlight.c: the key and gamepad combo that set down or take away a placed light
     {"WORLD_LIGHT_KEY", "f3", NULL, LIVE},
     {"WORLD_LIGHT_PAD", "none", NULL, LIVE},

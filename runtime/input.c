@@ -42,6 +42,8 @@
 #include "nvn_api.h"
 #include "ui/menu.h"
 #include "vk.h"
+#include "vk_itemtype.h"
+#include "vk_matlayer.h"
 #include "platform/platform.h"
 #include "gameplay_tweaks.h"
 #include "problem_report.h"
@@ -148,7 +150,7 @@ static int pad_now_on;               // a gamepad is open and connected; under l
 // when it starts, as the load ends at another tick in each run.
 // at, hold: ticks, or microseconds of the world clock when timed.
 // stick: 0 a button, 1 and 2 the sticks, 3 MOUSE, 4 WHEEL, 5 and 6 QUICKSAVE and QUICKLOAD, 7 TELEPORT, 8 CAMERA, 9 SPAWN and ACTOR,
-// 10 PAUSE, 11 GOTO (east, north, height), 12 PATH, 13 ANIM, 14 CHEAT, 15 FLIGHT, 16 SET
+// 10 PAUSE, 11 GOTO (east, north, height), 12 PATH, 13 ANIM, 14 CHEAT, 15 FLIGHT, 16 SET, 17 GLOSS (x: the type of item, y: percent), 18 GLOSSPICK
 // (v: the position, then the camera's target).
 typedef struct { uint64_t at, hold; int bit, stick, timed; int32_t x, y; int logged; double v[6]; char text[400]; } ScriptEv;
 static const struct { const char *name; int bit; } script_buttons[] = {
@@ -227,6 +229,17 @@ static void script_load(void) {
             for (char *k = key; *k; k++) *k = (char)toupper((unsigned char)*k);
             e.stick = 16, e.hold = 1;
             snprintf(e.text, sizeof e.text, "SET %s=%s", strncmp(key, "TOTK_", 5) ? key : key + 5, value);
+        } else if (!strcmp(name, "GLOSS")) {   // GLOSS <type> <percent>: the Materials page's gloss of a type of item
+            char type[32];
+            if (sscanf(line + off, " %31s %ld", type, &a) != 2 || (e.x = vk_itemtype_key_of(type)) < 0) {
+                rt_log("input: script line %d: GLOSS needs <type> <percent>", ln);
+                continue;
+            }
+            e.stick = 17, e.hold = 1, e.y = (int32_t)a;
+            snprintf(e.text, sizeof e.text, "GLOSS %s %d", type, e.y);
+        } else if (!strcmp(name, "GLOSSPICK")) {   // the gloss key: the surface in the middle of the picture
+            e.stick = 18, e.hold = 1;
+            snprintf(e.text, sizeof e.text, "GLOSSPICK");
         } else if (!strcmp(name, "QUICKSAVE") || !strcmp(name, "QUICKLOAD")) {
             e.stick = name[5] == 'S' ? 5 : 6, e.hold = 1;   // once, as quicksave's keys
             snprintf(e.text, sizeof e.text, "%s", name);
@@ -300,7 +313,8 @@ static void script_apply(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
             const char *eq = strchr(e->text, '=');
             snprintf(key, sizeof key, "TOTK_%.*s", (int)(eq - e->text - 4), e->text + 4);
             cfg_set(key, eq + 1);
-        }
+        } else if (e->stick == 17) vk_matlayer_type_set(e->x, (float)e->y / 100.0f);
+        else if (e->stick == 18) vk_itempick_hotkey();
         else if (e->stick == 9) {
             int ok = e->text[0] == 'A' ? actor_tools_command(e->text + 6) : spawner_command(e->text + 6);
             if (!ok) rt_log("input: script: refused %s", e->text);
@@ -1581,6 +1595,34 @@ static int dof_measure_key(void) {
     return key;
 }
 
+// TOTK_GLOSS_PICK_PAD (live): gamepad combo that steps the gloss of the surface in the middle of the picture
+// (vk_itempick.c), none by default. Under lock.
+static uint32_t gloss_pick_pad_mask(void) {
+    static unsigned seen;
+    static int read;
+    static uint32_t mask;
+    unsigned v = cfg_version();
+    if (read && v == seen) return mask;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_GLOSS_PICK_PAD");
+    mask = *s && strcasecmp(s, "none") ? input_pad_combo("TOTK_GLOSS_PICK_PAD", s) : 0;
+    return mask;
+}
+
+// TOTK_GLOSS_PICK_KEY (live): the key that does the same, none by default. Under lock.
+static int gloss_pick_key(void) {
+    static unsigned seen;
+    static int read, key;
+    unsigned v = cfg_version();
+    if (read && v == seen) return key;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_GLOSS_PICK_KEY");
+    key = !*s || !strcasecmp(s, "none") ? KEY_NONE : input_key_id(s);
+    if (key == KEY_NONE && *s && strcasecmp(s, "none"))
+        rt_log("input: TOTK_GLOSS_PICK_KEY=%s is not a key name (docs/controls.md)", s);
+    return key;
+}
+
 // TOTK_SPAWN_AGAIN_PAD (live): gamepad combo that spawns the actor spawner's last setup again, none by default. Under
 // lock.
 static uint32_t spawn_again_pad_mask(void) {
@@ -2141,6 +2183,29 @@ static int input_dof_measure_gate(int key_down, int act) {
     return fire;
 }
 
+// The gloss key (vk_itempick.c vk_itempick_hotkey): a fresh press of TOTK_GLOSS_PICK_KEY or TOTK_GLOSS_PICK_PAD, where the
+// focus lock above acts. Under lock; the caller acts after unlocking.
+static int input_gloss_pick_gate(int key_down, int act) {
+    static int key_held, combo_held;
+    int fire = 0;
+    key_down = act && key_down;
+    if (key_down && !key_held) fire = 1;
+    key_held = key_down;
+    uint32_t mask = gloss_pick_pad_mask(), raw = 0;
+    int layout = pad_layout_get();
+    for (int p = PAD_SOUTH; mask && p <= PAD_GUIDE; p++) {
+        if (!(mask >> p & 1)) continue;
+        // as freecam_gate: the input script presses a position through the Switch buttons it stands for
+        uint8_t one[PAD_COUNT] = {0};
+        if (p < PAD_COUNT) one[p] = 1;
+        if (pad_seen[p] || (p < PAD_COUNT && script_seen & input_map_pad_buttons(one, layout))) raw |= 1u << p;
+    }
+    int combo = act && mask && raw == mask;
+    if (combo && !combo_held) fire = 1;
+    combo_held = combo;
+    return fire;
+}
+
 // The placed lights' key (vk_wlight.c vk_wlight_hotkey): a fresh press of TOTK_WORLD_LIGHT_KEY or
 // TOTK_WORLD_LIGHT_PAD, in play and in the free camera, not while the menu or a text entry is open. Under lock; the
 // caller acts after unlocking.
@@ -2253,7 +2318,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     uint64_t b = 0;
     int32_t sl[2] = {0, 0}, sr[2] = {0, 0};
     int color_bypass = 0, fx_bypass = 0, fx_key_down = 0;
-    int hud_toggle = 0, dof_measure = 0, dof_key_down = 0, world_light = 0, wl_key_down = 0;
+    int hud_toggle = 0, dof_measure = 0, dof_key_down = 0, gloss_pick = 0, gloss_key_down = 0, world_light = 0, wl_key_down = 0;
     int emitter = 0, em_key_down = 0;
     int armor_fire[2] = {0, 0}, armor_down[2] = {0, 0};
     int fp_toggle = 0, fp_key_down = 0;
@@ -2381,6 +2446,8 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
             // The depth of field focus lock key reaches no binding while it is set; checked with its combo below
             int dof_key = dof_measure_key();
             if (dof_key != KEY_NONE) { dof_key_down = down[dof_key]; down[dof_key] = 0; }
+            int gl_key = gloss_pick_key();   // the gloss key, likewise
+            if (gl_key != KEY_NONE) { gloss_key_down = down[gl_key]; down[gl_key] = 0; }
             // The placed lights' key reaches no binding while it is set; checked with its combo below
             int wl_key = world_light_key();
             if (wl_key != KEY_NONE) { wl_key_down = down[wl_key]; down[wl_key] = 0; }
@@ -2494,6 +2561,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     // The depth of field focus lock, beside the free camera's gate so the input script reaches its combo with the
     // keyboard and pad off (TOTK_INPUT=none) too; not while the menu or a text entry is open
     dof_measure = input_dof_measure_gate(dof_key_down, !toggle && !g_menu && !g_block);
+    gloss_pick = input_gloss_pick_gate(gloss_key_down, !toggle && !g_menu && !g_block);
     fx_bypass = input_effects_bypass_gate(fx_key_down, !toggle && !g_menu && !g_block);
     world_light = input_world_light_gate(wl_key_down, !toggle && !g_menu && !g_block);
     emitter = input_emitter_gate(em_key_down, !toggle && !g_menu && !g_block);
@@ -2526,6 +2594,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     if (fx_bypass) fx_bypass_toggle();
     if (hud_toggle) freecam_hud_toggle();
     if (dof_measure) vk_dof_measure_hotkey();
+    if (gloss_pick) vk_itempick_hotkey();
     if (world_light) vk_wlight_hotkey();
     if (emitter) vk_emitters_hotkey();
     if (fp_toggle) first_person_toggle();

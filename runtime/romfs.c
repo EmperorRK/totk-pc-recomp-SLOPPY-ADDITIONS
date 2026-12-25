@@ -38,6 +38,7 @@
 #include "fs.h"
 #include "host.h"
 #include "loadtime.h"
+#include "vk_itemtype.h"
 #include "input_map.h"
 #include "coop_core.h"
 #include "loadwin.h"
@@ -2988,10 +2989,24 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
             plat_mutex_unlock(&lock);
             __atomic_add_fetch(&g_opened, 1, __ATOMIC_RELAXED);
             open_note(p, ov);
+            vk_itemtype_opened(i, p);
             return 0;
         }
     plat_mutex_unlock(&lock);
     rt_fatal("RomFS file handle table full (%d)", NH);
+}
+
+int romfs_with_file(uint64_t i, int (*use)(void *ctx, PlatFile *f, uint64_t base, uint64_t size), void *ctx) {
+    uint32_t ov = overlay_slot(i);
+    if (!ov) {
+        Entry e = entry(i);
+        return use(ctx, image, e.offset, e.size);
+    }
+    PlatFile *f = open_read(overlays[ov - 1].path);
+    if (!f) return 0;
+    int r = use(ctx, f, 0, overlays[ov - 1].size);
+    plat_file_close(f);
+    return r;
 }
 
 // The handle's index row (an added file's is empty: its bytes are all in its overlay), and where its bytes come from:

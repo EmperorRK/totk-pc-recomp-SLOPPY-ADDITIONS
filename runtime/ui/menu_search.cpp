@@ -281,6 +281,7 @@ const char *search_aliases(const char *key) {
         {"TOTK_DOF_ENABLE", "depth of field dof bokeh blur photo"},
         {"HUD_TOGGLE_KEY#0", "hide hud hud key"},
         {"FREECAM_KEY#0", "photo mode free camera key"},
+        {"TOTK_FREECAM_PAUSE", "pause freeze stop time world automatic only in free camera photo mode"},
         {"TOTK_FREECAM_CYCLE", "free camera button cycle fly lock off leave exit home tap"},
         {"TOTK_FREECAM_EXIT_PAD", "free camera leave exit off quit normal camera home button"},
         {"FREECAM_EXIT_KEY#0", "free camera leave exit off quit normal camera key"},

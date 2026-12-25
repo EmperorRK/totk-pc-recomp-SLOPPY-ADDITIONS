@@ -1,8 +1,9 @@
-# Code patches for TotK 1.4.3 main (recomp/patches.py). Ported from MacNativeGames
-# games/totk/runtime/game_patches_v143.c (MIT, Copyright (c) 2026 MacNativeGames contributors) at upstream 73c4821,
-# each original word checked against the 1.4.3 main. MacNativeGames branches to veneers after the text; here a
-# veneer's body is the site's replacement. The patch page holds three floats the runtime writes at every present
-# (frame_rate.c): +0 the 30 Hz ratio (seconds * 30), +4 the frame step in seconds, +8 the step in 60 Hz ticks.
+# What we change in the code of TotK 1.4.3, in the form of patches-v121.txt; recomp/patches.py explains the lines.
+# Where a block has a twin there, that one tells the whole story and this one what is different. gen.py checks every
+# replaced word against the player's own main. On the patch page the runtime keeps, at every present, +0 the frame in
+# units of 1/30 s ("the ratio"), +4 the frame in seconds and +8 the frame in units of 1/60 s (runtime/frame_rate.c).
+# Many of these places were first found by MacNativeGames (MIT, see THIRD_PARTY_NOTICES.md) or by players, who are
+# named.
 
 set fps60    TOTK_FPS60          1
 set realtime TOTK_REALTIME       1
@@ -14,283 +15,232 @@ set scene    TOTK_PATCH_SCENE    0
 set shadow   TOTK_PATCH_SHADOW   0
 set cascade  TOTK_PATCH_CASCADE  0
 set grass    TOTK_PATCH_GRASS    0
-# Dynamic resolution steps (patches-v121.txt, set steady; here the list is at +0x150 and the controller, main+0x584300,
-# walks it at main+0x584748). The graphics settings setup (main+0x5868c4) inlines the
-# three getters 1.2.1 calls: the value 1.2.1 reads at
-# main+0xc7eb24 is the ldr w10, [x10, #0x38] at main+0x58692c, and the getters' slow paths (main+0x586bc8, 0x586c18,
-# 0x586f44) come back before the compare. So the site is the compare, which every path reaches: w10 = 9 skips the
-# list walk to the epilogue (main+0x58729c), which does not read w10.
+# No steps for the dynamic resolution (as set steady in patches-v121.txt). The settings code (main+0x5868c4) comes to
+# the comparison of the number of steps with 8 on every path, so the site puts 9 in the register just before it.
 set steady   TOTK_LOD_STEADY     0
-site steady  main 586954 7100215f 5280012a 7100215f   # cmp w10, #8 -> mov w10, #9; cmp w10, #8 (b.gt 0x58729c taken)
+site steady main 586954 7100215f 5280012a 7100215f   # cmp w10, #8 -> mov w10, #9; cmp w10, #8
 
-# 60 fps: the adaptive present-interval controller (main+0x2db174, 1.2.1 0x8f26c8) gets the minimum interval 1.
-site fps60 main 2db204 6b08015f 7100055f   # clamp: cmp w10, #1 (was cmp w10, w8 = minimum)
-site fps60 main 2db208 1a89b10a 1a9fa52a   # clamp: csinc w10, w9, wzr, ge (desired = max(desired, 1))
-site fps60 main 2db22c b940468a d503201f   # lower trigger: nop the stored-candidate load
-site fps60 main 2db360 6b0801bf 710005bf   # raise path: cmp w13, #1
-site fps60 main 2db36c 1a88c1ac 1a9fc5ac   # raise path: csinc w12, w13, wzr, gt (next lower candidate floors at 1)
-site fps60 main 2db340 b9400288 52800028   # lower path: mov w8, #1 (minimum interval 1)
-site fps60 main 2db34c 2a0a03f5 1a9fa555   # lower path: csinc w21, w10, wzr, ge (result never below 1)
+# Above 30 fps: the smallest number of display refreshes for a frame is 1 instead of the stored one, in the seven
+# places of main+0x2db174 that use it.
+site fps60 main 2db204 6b08015f 7100055f   # cmp w10, w8 -> cmp w10, #1
+site fps60 main 2db208 1a89b10a 1a9fa52a   # csel w10, w8, w9, lt -> csinc w10, w9, wzr, ge
+site fps60 main 2db22c b940468a d503201f   # ldr w10, [x20, #0x44] -> nop
+site fps60 main 2db360 6b0801bf 710005bf   # cmp w13, w8 -> cmp w13, #1
+site fps60 main 2db36c 1a88c1ac 1a9fc5ac   # csel w12, w13, w8, gt -> csinc w12, w13, wzr, gt
+site fps60 main 2db340 b9400288 52800028   # ldr w8, [x20] -> mov w8, #1
+site fps60 main 2db34c 2a0a03f5 1a9fa555   # mov w21, w10 -> csinc w21, w10, wzr, ge
 
-# Real-time step. The frame-step producer feeds both FrameRateMgr call sites with s8 = nominal interval * a 0.5/1.0
-# coefficient (sys+0x1da bit 0, fcsel above the site); the nominal interval comes from the patch page, the coefficient
-# and FrameRateMgr's own arithmetic stay. x8 is free: the ldxr after the site loads it. The global ratio after the
-# controller call (1.2.1 0x8f2394) reads the ratio from the page instead of 60 / interval * 0.5.
-site realtime main 3e5658 1e210808 @page:x8 bd400900 1e210808   # fmul s8, s0, s1: s0 = [page+8] first
+# The length of a frame comes from the patch page. The first site is where the step is made that every actor gets: only
+# the expected length is replaced, the game's own factor of 0.5 or 1 stays. The others make the ratio for the rest of
+# the engine.
+site realtime main 3e5658 1e210808 @page:x8 bd400900 1e210808   # fmul s8, s0, s1 -> adrp x8, page; ldr s0, [x8, #8]; fmul s8, s0, s1
 site realtime main 2daa54 bd425260 @page:x9   # ldr s0, [x19, #0x250] -> adrp x9, page
-site realtime main 2daa58 52a84e08 bd400120   # mov w8, #60.0 -> ldr s0, [x9] (global ratio)
+site realtime main 2daa58 52a84e08 bd400120   # mov w8, #0x42700000 -> ldr s0, [x9]
 site realtime main 2daa6c 5e21d800 d503201f   # scvtf s0, s0 -> nop
 site realtime main 2daa70 1e201820 d503201f   # fdiv s0, s1, s0 -> nop
-site realtime main 2daa74 1e2c1001 d503201f   # fmov s1, #0.5 -> nop
+site realtime main 2daa74 1e2c1001 d503201f   # fmov s1, #0.50000000 -> nop
 site realtime main 2daa78 1e210800 d503201f   # fmul s0, s0, s1 -> nop
 
-# Equipment-switch cooldown (issue #18, found by JieML1100): the player update (main+0x2b0368) steps the countdown at
-# player state +0x109c through the timer step (main+0x1b0834, value += ratio * rate) only while it is above FLT_EPSILON,
-# but the equipment gate (main+0x31cc7c) blocks weapon, shield and bow changes while it is above 0. Whole 30 Hz steps
-# reach exactly 0; a measured ratio leaves a rounding remainder, and one in (0, FLT_EPSILON] is never stepped again and
-# keeps equipment locked until a load. Stepping while above 0 takes the remainder below 0 like any other last step.
-site realtime main 2b036c 0f016681 0f000401   # movi v1.2s, #0x34, lsl #24 (FLT_EPSILON) -> movi v1.2s, #0
+# Weapons, shields and bows that could not be changed any more (issue #18, cause found by JieML1100): the timer that
+# blocks the change (player state +0x109c, main+0x2b0368) counts down until it is not above 0, not only to the smallest
+# step.
+site realtime main 2b036c 0f016681 0f000401   # movi v1.2s, #0x34, lsl #24 -> movi v1.2s, #0
 
-# Attack hit processing (main+0x2906a24) builds a list of this frame's hit records on its stack (count at [sp], slots
-# at [sp+8] -> an inline array that is never cleared). The record insert (main+0x86e1d8) returns null when the
-# attacker's record map (+0x190) is full, so a full map leaves the list empty. After its two loops the function
-# passes slot 0 to the hit handler (main+0x870158, which dereferences it) unconditionally at main+0x2906de0 and only
-# then checks count == 0 at main+0x2906df0; with an empty list slot 0 is stale stack data and the handler faults.
-# Charged spear hits above 60 fps fill the map. Both count == 0 branches go to the check instead, which reloads the
-# count and leaves through main+0x2906ce8; x19 and x20 are the only registers read there. A non-empty list is unchanged.
-site realtime main 2906d98 34000248 340002c8   # cbz w8, 0x2906de0 -> 0x2906df0 (first loop's empty check)
-site realtime main 2906dc0 34000108 34000188   # cbz w8, 0x2906de0 -> 0x2906df0 (second loop's empty check)
+# A crash when a charged spear hits above 60 fps. main+0x2906a24 collects the hits of a frame in a list on its stack.
+# When the attacker's own record of hits is full, the list stays empty, and the function still takes its first entry,
+# which is whatever the stack held, before it looks whether there is one. The two branches for "empty" now go straight
+# to that look, which ends the function.
+site realtime main 2906d98 34000248 340002c8   # cbz w8, #0x2906de0 -> cbz w8, #0x2906df0
+site realtime main 2906dc0 34000108 34000188   # cbz w8, #0x2906de0 -> cbz w8, #0x2906df0
 
-# Hair and cloth: the actor animation update builds a second clock {seconds = factor / 30, ratio = factor} per
-# rendered frame. 1.4.3 inlines it in two actor paths, where the factor was just stored to the ratio slot: the
-# replacement stores measured ratio * factor there and computes measured seconds * factor. Two other callers share the
-# out-of-line update (main+0x2a0e40), whose s2 (seconds) and s3 (ratio) are scaled by the measured ratio; its third
-# caller already passes measured time and stays. x8 and s4 are free at all four sites.
-site cloth main 246eac 1e200940 @page:x8 bd400100 1e200940 bd0367e0 bd400500 1e200940   # fmul s0, s10, s0
-site cloth main 345904 1e210801 @page:x8 bd400101 1e210801 bd0117e1 bd400501 1e210801   # fmul s1, s0, s1
-site cloth main 24944c 94015e7d @page:x8 bd400104 1e240842 1e240863 94015e7d   # bl 0x2a0e40
-site cloth main 28bc98 9400546a @page:x8 bd400104 1e240842 1e240863 9400546a   # bl 0x2a0e40
-# At the cloth constraint dispatch, s0 holds this set's strength. The real-time clock shortens the force
-# integration step but the links still project once per pass per frame. Normalize only the garment links.
+# Hair and cloth at the right speed. The update of an actor's animation makes its own clock for the physics, as if
+# every frame took 1/30 s: in two places inside the callers, which store the ratio and work out the seconds, and
+# through two callers of main+0x2a0e40, which hand over both. All get the measured frame. A third caller has it
+# already.
+site cloth main 246eac 1e200940 @page:x8 bd400100 1e200940 bd0367e0 bd400500 1e200940   # fmul s0, s10, s0 -> adrp x8, page; ldr s0, [x8]; fmul s0, s10, s0; str s0, [sp, #0x364]; ldr s0, [x8, #4]; fmul s0, s10, s0
+site cloth main 345904 1e210801 @page:x8 bd400101 1e210801 bd0117e1 bd400501 1e210801   # fmul s1, s0, s1 -> adrp x8, page; ldr s1, [x8]; fmul s1, s0, s1; str s1, [sp, #0x114]; ldr s1, [x8, #4]; fmul s1, s0, s1
+site cloth main 24944c 94015e7d @page:x8 bd400104 1e240842 1e240863 94015e7d   # bl #0x2a0e40 -> adrp x8, page; ldr s4, [x8]; fmul s2, s2, s4; fmul s3, s3, s4; bl #0x2a0e40
+site cloth main 28bc98 9400546a @page:x8 bd400104 1e240842 1e240863 9400546a   # bl #0x2a0e40 -> adrp x8, page; ldr s4, [x8]; fmul s2, s2, s4; fmul s3, s3, s4; bl #0x2a0e40
 site cloth main 1517b18 39468668 @call:main+3adfb50 39468668   # ldrb w8, [x19, #0x1a1]
-# The simulate operator's entry (Havok Cloth hclSimulateOperator, a one-word jump to its body): the host hook
-# (runtime/cloth_fixed.c, page +0xb60) runs the body at a fixed 1/30 s step whatever the frame rate.
 site clothstep main 1511fd8 14000002 149736e2   # b body -> b main+3adfb60
 
 set garments TOTK_GARMENT_MOTION 0
 # Temporary force buffer after cloth actions, before mass, gravity and Verlet integration.
 site garments main 161d8f4 11000f29 @call:main+3adfb40 11000f29   # add w9, w25, #3
 # Regular body contacts only. Leave pinching and landscape contacts on the original path.
-site garments main 15186ac 97fffdfd 94971d21   # bl main+1517ea0 -> page+0xb30
+site garments main 15186ac 97fffdfd @host:b30   # bl main+1517ea0 -> page+0xb30
 
-# Trampolines: the contact code scales the bounce vector by 0.1 when time object +0x28 (30 / (ratio * time scale)) is
-# over 100; compare +0x28 * +0x38 (30 / time scale) instead, the same value at 30 Hz and independent of the frame rate.
-# s1 is set again by the fmov two instructions on.
-site bounce main 562a64 bd402920 bd402920 bd403921 1e210800   # ldr s0, [x9, #0x28]; ldr s1, [x9, #0x38]; fmul s0, s0, s1
+# Trampolines threw Link less high above 30 fps: the check for slow motion must not see the frame's length.
+site bounce main 562a64 bd402920 bd402920 bd403921 1e210800   # ldr s0, [x9, #0x28] -> ldr s0, [x9, #0x28]; ldr s1, [x9, #0x38]; fmul s0, s0, s1
 
-# Fades (MacNativeGames game_patches_v143.c patch_fade_increment, upstream 3e9e7f67): the distance/LOD mesh fades and
-# the pre-actor fades add trunc(2.1 * ratio) to a counter each frame: 2 at 30 fps, 1 at 60, 0 above about 63.5 fps
-# (ratio below 1 / 2.1), where a fade stops and its object stays translucent or invisible until a slower frame moves
-# it on. Each site floors the increment at 1 without the flags: clz is 32 only for 0, so increment += clz >> 5. The
-# scratch register is one the next instruction writes (w10 at 0x0a7ac4: ldrb w10; w11 at the pre-actor sites: add
-# w11), or at 0x95dd24 and 0x5a5dfc a temporary the function no longer reads (every path from there writes w10 first).
+# Things that stayed see-through or invisible above 63 fps. Fading in and out adds 2.1 x ratio to a counter each frame,
+# cut to a whole number, and at short frames that is 0. The four sites add at least 1: clz gives 32 for 0 only, and 32
+# >> 5 is 1. The register for it is one that the next instruction writes.
 set fade     TOTK_HIGHFPS_FIX    1
-site fade main 0a7ac4 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # fcvtzs w8, s0; clz w10, w8; lsr w10, w10, #5; add w8, w8, w10
-site fade main 95dd24 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # the same, second mesh fade
+site fade main 0a7ac4 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # fcvtzs w8, s0 -> fcvtzs w8, s0; clz w10, w8; lsr w10, w10, #5; add w8, w8, w10
+site fade main 95dd24 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # fcvtzs w8, s0 -> fcvtzs w8, s0; clz w10, w8; lsr w10, w10, #5; add w8, w8, w10
 site fade main 5a5dfc 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # the same, fade of placed objects in the thread that updates their distances
-site fade main 6155e4 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # fcvtzs w10, s0; clz w11, w10; lsr w11, w11, #5; add w10, w10, w11
-site fade main 615660 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # the same, second pre-actor fade path
+site fade main 6155e4 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # fcvtzs w10, s0 -> fcvtzs w10, s0; clz w11, w10; lsr w11, w11, #5; add w10, w10, w11
+site fade main 615660 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # fcvtzs w10, s0 -> fcvtzs w10, s0; clz w11, w10; lsr w11, w11, #5; add w10, w10, w11
 
-# Output size (upstream game_patches_v143.c patch_output_res; runtime/resolution.c switches the set on). The swapchain
-# size nnMain writes comes from page +48; the display configuration's canvas (+0x10) and active output (+0x508) from
-# page +32, and the configuration goes to page +40. x9 is dead at the publication point.
-site output main bdb578 d280f008 @page:x8   # mov x8, #0x780 -> adrp x8, page (x9 is built in between)
-site output main bdb584 f2c08708 f9401908   # movk x8, #0x438, lsl #32 -> ldr x8, [x8, #48]
-site output main 3dcb28 d360fc64 @page:x9 f9001533 f9401123 f9000a63 d360fc64   # lsr x4, x3, #32: x3 = [page+32] first
+# Output resolution (runtime/resolution.c). The window size comes from page +48, the size of the final picture from
+# page +32; the address of the display's settings goes to page +40.
+site output main bdb578 d280f008 @page:x8   # mov x8, #0x780 -> adrp x8, page
+site output main bdb584 f2c08708 f9401908   # movk x8, #0x438, lsl #32 -> ldr x8, [x8, #0x30]
+site output main 3dcb28 d360fc64 @page:x9 f9001533 f9401123 f9000a63 d360fc64   # lsr x4, x3, #0x20 -> adrp x9, page; str x19, [x9, #0x28]; ldr x3, [x9, #0x20]; str x3, [x19, #0x10]; lsr x4, x3, #0x20
 
-# Scene render size (upstream patch_render_res): every path that picks the size meets at main+0x585e48; the renderer's
-# +0xcc4 / +0xcc8 take two floats from page +16. x3 is scratch in this function; w9 still holds the output size.
-site scene main 585e48 1e220160 @page:x3    # scvtf s0, w11 -> adrp x3, page
-site scene main 585e50 bd0cc660 2d420460    # str s0, [x19, #0xcc4] -> ldp s0, s1, [x3, #16]
-site scene main 585e54 1e220140 bd0cc660    # scvtf s0, w10 -> str s0, [x19, #0xcc4]
-site scene main 585e60 bd0cca60 bd0cca61    # str s0, [x19, #0xcc8] -> str s1, [x19, #0xcc8]
+# Render resolution: all paths that choose the size of the 3D scene meet at main+0x585e48, where the two floats now
+# come from page +16.
+site scene main 585e48 1e220160 @page:x3   # scvtf s0, w11 -> adrp x3, page
+site scene main 585e50 bd0cc660 2d420460   # str s0, [x19, #0xcc4] -> ldp s0, s1, [x3, #0x10]
+site scene main 585e54 1e220140 bd0cc660   # scvtf s0, w10 -> str s0, [x19, #0xcc4]
+site scene main 585e60 bd0cca60 bd0cca61   # str s0, [x19, #0xcc8] -> str s1, [x19, #0xcc8]
 
-# Fixed scene size (MacNativeGames game_patches_v143.c patch_fixed_res; runtime/resolution.c res_dynres_live switches
-# the set on unless TOTK_DYNAMIC_RES=1). The dynamic resolution controller (main+0x584300, 1.2.1 0xcc26f4) steps the
-# scene through tiers of 100, 90 and 80 % by a cost model that grows with the scene width squared; at its one epilogue the tier's scale moves into
-# the result, and 1.0 there makes every tier 100 %. The original word is MacNativeGames' check against 1.4.3.
+# Dynamic resolution off: the scale that the controller (main+0x584300) hands back is always 1.
 set fixres   TOTK_FIXED_RES_PATCH 0
-site fixres main 5848a8 2a1703e9 52a7f009   # mov w9, w23 -> mov w9, #0x3f800000 (1.0f)
+site fixres main 5848a8 2a1703e9 52a7f009   # mov w9, w23 -> mov w9, #0x3f800000
 
-# Camera aspect ratio for a game resolution that is not 16:9 (upstream game_patches_v143.c and aspect_patch.h
-# aspect_install / aspect_stub; runtime/resolution.c res_init writes the output's width / height to page +56 and
-# switches the set on). Each site leaves the ratio sead's perspective projection (+0xb0) takes in s0: two camera sites
-# (update and setup) load the camera's copy of DefaultAspect 1.777778, two viewport routines divide width by height.
-# The replacement loads the ratio from the page instead, so a 21:9 output shows more of the world at the sides with
-# the vertical view kept (Hor+). x10 is kept on the stack, so no register liveness is assumed.
+# Screens that are not 16:9: two camera routines and two viewport routines take the output's ratio from page +56.
 set aspect   TOTK_ASPECT_PATCH   0
-site aspect main 628c74 bd414260 f81f0fea @page:x10 bd403940 f84107ea   # ldr s0, [x19, #0x140] (camera update)
-site aspect main b43460 bd406ac0 f81f0fea @page:x10 bd403940 f84107ea   # ldr s0, [x22, #0x68] (camera setup)
-site aspect main 1ff04f4 1e211800 f81f0fea @page:x10 bd403940 f84107ea  # fdiv s0, s0, s1 (viewport)
-site aspect main 253fbb0 1e211800 f81f0fea @page:x10 bd403940 f84107ea  # fdiv s0, s0, s1 (viewport)
+site aspect main 628c74 bd414260 f81f0fea @page:x10 bd403940 f84107ea   # ldr s0, [x19, #0x140] -> str x10, [sp, #-0x10]!; adrp x10, page; ldr s0, [x10, #0x38]; ldr x10, [sp], #0x10
+site aspect main b43460 bd406ac0 f81f0fea @page:x10 bd403940 f84107ea   # ldr s0, [x22, #0x68] -> str x10, [sp, #-0x10]!; adrp x10, page; ldr s0, [x10, #0x38]; ldr x10, [sp], #0x10
+site aspect main 1ff04f4 1e211800 f81f0fea @page:x10 bd403940 f84107ea   # fdiv s0, s0, s1 -> str x10, [sp, #-0x10]!; adrp x10, page; ldr s0, [x10, #0x38]; ldr x10, [sp], #0x10
+site aspect main 253fbb0 1e211800 f81f0fea @page:x10 bd403940 f84107ea   # fdiv s0, s0, s1 -> str x10, [sp, #-0x10]!; adrp x10, page; ldr s0, [x10, #0x38]; ldr x10, [sp], #0x10
 
-# Field of view (runtime/resolution.c res_fov_live writes TOTK_FOV / 100 to page +60 and switches the set). The same two
-# camera routines as the aspect set load the camera's vertical view angle (radians) a few words before the ratio and
-# hand it to sead's perspective projection (+0xa0, then sin / cos / tan of half of it at +0xa4..+0xac). The replacement
-# loads the angle as before and multiplies it by the factor on the page; s8 holds the factor because the next
-# instruction (fmul s8, s0, s1) overwrites it. Zooms the game makes itself (the bow, the scope) scale with it.
+# Field of view: the same two camera routines multiply the vertical view angle by page +60. Zooms of the game itself,
+# for the bow and the scope, grow and shrink with it.
 set fov      TOTK_FOV_PATCH      0
-site fov    main 628c3c bd413e60 f81f0fea @page:x10 bd413e60 bd403d48 1e280800 f84107ea   # ldr s0, [x19, #0x13c] (camera update)
-site fov    main b4342c bd4066c0 f81f0fea @page:x10 bd4066c0 bd403d48 1e280800 f84107ea   # ldr s0, [x22, #0x64] (camera setup)
+site fov main 628c3c bd413e60 f81f0fea @page:x10 bd413e60 bd403d48 1e280800 f84107ea   # ldr s0, [x19, #0x13c] -> str x10, [sp, #-0x10]!; adrp x10, page; ldr s0, [x19, #0x13c]; ldr s8, [x10, #0x3c]; fmul s0, s0, s8; ldr x10, [sp], #0x10
+site fov main b4342c bd4066c0 f81f0fea @page:x10 bd4066c0 bd403d48 1e280800 f84107ea   # ldr s0, [x22, #0x64] -> str x10, [sp, #-0x10]!; adrp x10, page; ldr s0, [x22, #0x64]; ldr s8, [x10, #0x3c]; fmul s0, s0, s8; ldr x10, [sp], #0x10
 
-# The full map's icon groups (place and location names, caves, dungeons, Koroks, Zonai reliefs) are drawn only where a
-# record's offset from the map's centre, scaled by the zoom, lies within +-960 x +-540: the half size of the 1920x1080
-# layout, as immediates (movz of the float bits) in seven view tests that the map's per-frame update calls
-# (main+0x91ae10 and main+0x731220). With the map as wide or tall as the screen (tools/ultrawide_layout.py) the groups
-# past the middle 16:9 were missing (#1560). runtime/resolution.c res_init writes the screen's half size in the same
-# layout units to page +152..+167 (-w, w, -h, h) and switches the set on for an output of another shape than 16:9. Each
-# replacement loads the bound into the register the movz wrote: adrp to it, then a zero-extending ldr of the same width.
+# Icons and names at the sides of the full map on wide screens (#1560). The map leaves out what lies further from its
+# middle than half a 1920x1080 layout, in seven functions with the same four constants. They come from page +152 to
+# +167: left, right, top and bottom of the real screen in layout units (runtime/resolution.c res_init). In order: all
+# icons, caves, dungeons, place names, location names, Koroks, Zonai reliefs.
 set mapview  TOTK_MAP_VIEW_PATCH 0
-# main+0x7359c8: the map icon records at +0xb38
-site mapview main 735b00 52b88e0a @page:x10 b940994a   # mov w10, #-960.0 -> ldr w10, [x10, #152]
-site mapview main 735b1c 52a88e0a @page:x10 b9409d4a   # mov w10, #960.0 -> ldr w10, [x10, #156]
-site mapview main 735b28 52b880ea @page:x10 b940a14a   # mov w10, #-540.0 -> ldr w10, [x10, #160]
-site mapview main 735b34 52a880ea @page:x10 b940a54a   # mov w10, #540.0 -> ldr w10, [x10, #164]
-# main+0x7362c0: caves (N_CaveRoot_00)
-site mapview main 736310 52b88e08 @page:x8 b9409908   # mov w8, #-960.0 -> ldr w8, [x8, #152]
-site mapview main 736328 52a88e08 @page:x8 b9409d08   # mov w8, #960.0 -> ldr w8, [x8, #156]
-site mapview main 736334 52b880e8 @page:x8 b940a108   # mov w8, #-540.0 -> ldr w8, [x8, #160]
-site mapview main 736340 52a880e8 @page:x8 b940a508   # mov w8, #540.0 -> ldr w8, [x8, #164]
-# main+0x20f6f10: dungeons (N_DungeonRoot_00)
-site mapview main 20f6f64 52b88e08 @page:x8 b9409908   # mov w8, #-960.0 -> ldr w8, [x8, #152]
-site mapview main 20f6f7c 52a88e08 @page:x8 b9409d08   # mov w8, #960.0 -> ldr w8, [x8, #156]
-site mapview main 20f6f88 52b880e8 @page:x8 b940a108   # mov w8, #-540.0 -> ldr w8, [x8, #160]
-site mapview main 20f6f94 52a880e8 @page:x8 b940a508   # mov w8, #540.0 -> ldr w8, [x8, #164]
-# main+0x20f9d90: place names (N_MapNameRoot_00)
-site mapview main 20f9de4 52b88e08 @page:x8 b9409908   # mov w8, #-960.0 -> ldr w8, [x8, #152]
-site mapview main 20f9df8 52a88e08 @page:x8 b9409d08   # mov w8, #960.0 -> ldr w8, [x8, #156]
-site mapview main 20f9e04 52b880e8 @page:x8 b940a108   # mov w8, #-540.0 -> ldr w8, [x8, #160]
-site mapview main 20f9e10 52a880e8 @page:x8 b940a508   # mov w8, #540.0 -> ldr w8, [x8, #164]
-# main+0x20fa2b4: location names (N_LocationNameRoot_00)
-site mapview main 20fa308 52b88e08 @page:x8 b9409908   # mov w8, #-960.0 -> ldr w8, [x8, #152]
-site mapview main 20fa31c 52a88e08 @page:x8 b9409d08   # mov w8, #960.0 -> ldr w8, [x8, #156]
-site mapview main 20fa328 52b880e8 @page:x8 b940a108   # mov w8, #-540.0 -> ldr w8, [x8, #160]
-site mapview main 20fa334 52a880e8 @page:x8 b940a508   # mov w8, #540.0 -> ldr w8, [x8, #164]
-# main+0x20fc6c8: Koroks (N_KorokRoot_00)
-site mapview main 20fc760 52b88e08 @page:x8 b9409908   # mov w8, #-960.0 -> ldr w8, [x8, #152]
-site mapview main 20fc778 52a88e08 @page:x8 b9409d08   # mov w8, #960.0 -> ldr w8, [x8, #156]
-site mapview main 20fc784 52b880e8 @page:x8 b940a108   # mov w8, #-540.0 -> ldr w8, [x8, #160]
-site mapview main 20fc790 52a880e8 @page:x8 b940a508   # mov w8, #540.0 -> ldr w8, [x8, #164]
-# main+0x20ff0a4: Zonai reliefs (N_ZonauReliefRoot_00)
-site mapview main 20ff13c 52b88e08 @page:x8 b9409908   # mov w8, #-960.0 -> ldr w8, [x8, #152]
-site mapview main 20ff154 52a88e08 @page:x8 b9409d08   # mov w8, #960.0 -> ldr w8, [x8, #156]
-site mapview main 20ff160 52b880e8 @page:x8 b940a108   # mov w8, #-540.0 -> ldr w8, [x8, #160]
-site mapview main 20ff16c 52a880e8 @page:x8 b940a508   # mov w8, #540.0 -> ldr w8, [x8, #164]
+site mapview main 735b00 52b88e0a @load:w10+98   # mov w10, #-0x3b900000 -> w10 = page+152
+site mapview main 735b1c 52a88e0a @load:w10+9c   # mov w10, #0x44700000 -> w10 = page+156
+site mapview main 735b28 52b880ea @load:w10+a0   # mov w10, #-0x3bf90000 -> w10 = page+160
+site mapview main 735b34 52a880ea @load:w10+a4   # mov w10, #0x44070000 -> w10 = page+164
+site mapview main 736310 52b88e08 @load:w8+98   # mov w8, #-0x3b900000 -> w8 = page+152
+site mapview main 736328 52a88e08 @load:w8+9c   # mov w8, #0x44700000 -> w8 = page+156
+site mapview main 736334 52b880e8 @load:w8+a0   # mov w8, #-0x3bf90000 -> w8 = page+160
+site mapview main 736340 52a880e8 @load:w8+a4   # mov w8, #0x44070000 -> w8 = page+164
+site mapview main 20f6f64 52b88e08 @load:w8+98   # mov w8, #-0x3b900000 -> w8 = page+152
+site mapview main 20f6f7c 52a88e08 @load:w8+9c   # mov w8, #0x44700000 -> w8 = page+156
+site mapview main 20f6f88 52b880e8 @load:w8+a0   # mov w8, #-0x3bf90000 -> w8 = page+160
+site mapview main 20f6f94 52a880e8 @load:w8+a4   # mov w8, #0x44070000 -> w8 = page+164
+site mapview main 20f9de4 52b88e08 @load:w8+98   # mov w8, #-0x3b900000 -> w8 = page+152
+site mapview main 20f9df8 52a88e08 @load:w8+9c   # mov w8, #0x44700000 -> w8 = page+156
+site mapview main 20f9e04 52b880e8 @load:w8+a0   # mov w8, #-0x3bf90000 -> w8 = page+160
+site mapview main 20f9e10 52a880e8 @load:w8+a4   # mov w8, #0x44070000 -> w8 = page+164
+site mapview main 20fa308 52b88e08 @load:w8+98   # mov w8, #-0x3b900000 -> w8 = page+152
+site mapview main 20fa31c 52a88e08 @load:w8+9c   # mov w8, #0x44700000 -> w8 = page+156
+site mapview main 20fa328 52b880e8 @load:w8+a0   # mov w8, #-0x3bf90000 -> w8 = page+160
+site mapview main 20fa334 52a880e8 @load:w8+a4   # mov w8, #0x44070000 -> w8 = page+164
+site mapview main 20fc760 52b88e08 @load:w8+98   # mov w8, #-0x3b900000 -> w8 = page+152
+site mapview main 20fc778 52a88e08 @load:w8+9c   # mov w8, #0x44700000 -> w8 = page+156
+site mapview main 20fc784 52b880e8 @load:w8+a0   # mov w8, #-0x3bf90000 -> w8 = page+160
+site mapview main 20fc790 52a880e8 @load:w8+a4   # mov w8, #0x44070000 -> w8 = page+164
+site mapview main 20ff13c 52b88e08 @load:w8+98   # mov w8, #-0x3b900000 -> w8 = page+152
+site mapview main 20ff154 52a88e08 @load:w8+9c   # mov w8, #0x44700000 -> w8 = page+156
+site mapview main 20ff160 52b880e8 @load:w8+a0   # mov w8, #-0x3bf90000 -> w8 = page+160
+site mapview main 20ff16c 52a880e8 @load:w8+a4   # mov w8, #0x44070000 -> w8 = page+164
 
-# The camera input update, after its stick dead zone, unit-radius clamp and StickExponent. The host callback
-# performs the displaced store and adds raw mouse counts to s9/s10 (runtime/mouse_direct.c camera_input).
-# Its address is page +0xfd0; the page is main+0x3adf000 on this verified build.
+# The mouse turns the camera itself (runtime/mouse_direct.c; the same set in patches-v121.txt has the whole story).
+# First where the camera input is ready, where the free camera around Link starts and ends its update, its state, which
+# decides whether the distance to Link keeps easing, and Ultrahand's turning.
 set mouse_direct TOTK_MOUSE_DIRECT_PATCH 1
-site mouse_direct main 874cb4 bd042289 94c9acc7
-site mouse_direct main 874d7c 6d40a3e9 94c9ac91
-site mouse_direct main 18e444 f9400408 94e546db
-site mouse_direct main 18f108 bd4047ec 94e543a6
-# Keep native camera-distance easing when direct mouse orbit bypasses the stick integrators.
-site mouse_direct main 18ea34 b9418a88 94e5454f   # orbit state: ldr w8, [x20, #0x188]
-site mouse_direct main 1d59460 b9004be8 94761acc
-# The aiming, scope, ability, horse and Purah Pad camera cameras: per axis, the float load the stick turn is computed
-# from (the gamepad's part only) and the load of the angle it is added to (plus the mouse's degrees), each a bl to page
-# +0xf80, told apart by the return address (runtime/mouse_direct.c camera_load, load_sites). Every enclosing function
-# saves x30 in its prologue, so the bl's link register write is harmless.
-site mouse_direct main 23beb94 bd4426c1 945c84fb   # Aiming: ldr s1, [x22, #0x424] (stick y)
-site mouse_direct main 23bebc8 bd415e61 945c84ee   # Aiming: ldr s1, [x19, #0x15c] (pitch)
-site mouse_direct main 23bee2c bd4422c1 945c8455   # Aiming: ldr s1, [x22, #0x420] (stick x)
-site mouse_direct main 23beeec bc5b83a1 945c8425   # Aiming: ldur s1, [x29, #-0x48] (yaw)
-site mouse_direct main 23c0a10 bd4422e0 945c7d5c   # AimingTelescope: ldr s0, [x23, #0x420] (stick x)
-site mouse_direct main 23c0a1c bd4426eb 945c7d59   # AimingTelescope: ldr s11, [x23, #0x424] (stick y)
-site mouse_direct main 23c0b00 bd416260 945c7d20   # AimingTelescope: ldr s0, [x19, #0x160] (pitch)
-site mouse_direct main 23c0e80 bd405be1 945c7c40   # AimingTelescope: ldr s1, [sp, #0x58] (yaw)
-site mouse_direct main 23d2eec bd4422e8 945c3425   # SpecialPower: ldr s8, [x23, #0x420] (stick x)
-site mouse_direct main 23d2ef4 bd4426ee 945c3423   # SpecialPower: ldr s14, [x23, #0x424] (stick y)
-site mouse_direct main 23d3158 bd416260 945c338a   # SpecialPower: ldr s0, [x19, #0x160] (pitch)
-site mouse_direct main 23d34cc bc5b03a1 945c32ad   # SpecialPower: ldur s1, [x29, #-0x50] (yaw)
-site mouse_direct main 23cb274 bd442288 945c5343   # Horse: ldr s8, [x20, #0x420] (stick x)
-site mouse_direct main 23cb2a0 bd406a61 945c5338   # Horse: ldr s1, [x19, #0x68] (yaw)
-site mouse_direct main 23cb3f8 bd4426a8 945c52e2   # Horse: ldr s8, [x21, #0x424] (stick y)
-site mouse_direct main 23cb424 bd406661 945c52d7   # Horse: ldr s1, [x19, #0x64] (pitch)
-site mouse_direct main 23d2f30 bd4422e8 945c3414   # SpecialPower offset mode: ldr s8, [x23, #0x420] (stick x)
-site mouse_direct main 23d2f5c bd41da62 945c3409   # SpecialPower offset mode: ldr s2, [x19, #0x1d8] (offset x)
-site mouse_direct main 23d2f6c bd4426e8 945c3405   # SpecialPower offset mode: ldr s8, [x23, #0x424] (stick y)
-site mouse_direct main 23d2f98 bd41de62 945c33fa   # SpecialPower offset mode: ldr s2, [x19, #0x1dc] (offset y)
-site mouse_direct main 23d3210 bd400400 945c335c   # SpecialPower: ldr s0, [x0, #0x4] (offset scale, read only)
-site mouse_direct main 23c2740 bd4422a0 945c7610   # CameraFinder: ldr s0, [x21, #0x420] (its input test, run every step: marks the Purah Pad camera open)
-site mouse_direct main 23c2890 bd4426ad 945c75bc   # CameraFinder: ldr s13, [x21, #0x424] (stick y)
-site mouse_direct main 23c28b4 bd405261 945c75b3   # CameraFinder: ldr s1, [x19, #0x50] (pitch)
-site mouse_direct main 23c2934 bd4422ad 945c7593   # CameraFinder: ldr s13, [x21, #0x420] (stick x)
-site mouse_direct main 23c2964 bd404be1 945c7587   # CameraFinder: ldr s1, [sp, #0x48] (yaw)
-# The other player cameras (runtime/mouse_direct.c load_sites; a ROLE_WATCH load stays the game's and only names its
-# mode in the log when the mouse was in it):
-site mouse_direct main 23c3dd0 bd442301 945c706c   # ClimbObj: ldr s1, [x24, #0x420]
-site mouse_direct main 23c3dd8 bd409261 945c706a   # ClimbObj: ldr s1, [x19, #0x90] (yaw)
-site mouse_direct main 23c3d64 bd442701 945c7087   # ClimbObj: ldr s1, [x24, #0x424]
-# ClimbObj's pitch is a pre-indexed load, ldr s1, [x22, #0x88]!, whose write-back the code after it needs (ldp and
-# str through x22). A host call cannot write x22: the lifter keeps X19-X29 in locals across a call. So the mov before
-# it adds the 0x88 instead (x22 = x19 + 0x88) and the hook loads [x22] with no write-back.
-site mouse_direct main 23c3d5c aa1303f6 91022276   # ClimbObj: mov x22, x19 -> add x22, x19, #0x88
-site mouse_direct main 23c3d70 bc488ec1 945c7084   # ClimbObj: ldr s1, [x22, #0x88]! (pitch), as ldr s1, [x22]
-site mouse_direct main 23da694 bd4422c1 945c163b   # Wakeboard: ldr s1, [x22, #0x420]
-site mouse_direct main 23da698 bd4426c0 945c163a   # Wakeboard: ldr s0, [x22, #0x424] (stick y, kept)
-site mouse_direct main 23da840 bd40da60 945c15d0   # Wakeboard: ldr s0, [x19, #0xd8] (pitch)
-site mouse_direct main 23da894 bd4017e0 945c15bb   # Wakeboard: ldr s0, [sp, #0x14] (pitch turn, cut to the pad)
-site mouse_direct main 23daed8 bd403fe9 945c142a   # Wakeboard: ldr s9, [sp, #0x3c] (yaw)
-site mouse_direct main 23dced8 bd4422cd 945c0c2a   # WaterfallClimb: ldr s13, [x22, #0x420]
-site mouse_direct main 23dd070 b85cc3a8 945c0bc4   # WaterfallClimb: ldur w8, [x29, #-0x34] (yaw)
-site mouse_direct main 23dd008 bd4426c9 945c0bde   # WaterfallClimb: ldr s9, [x22, #0x424]
-site mouse_direct main 23d4b14 bd44228c 945c2d1b   # Tail: ldr s12, [x20, #0x420]
-site mouse_direct main 23d4b1c bd44268d 945c2d19   # Tail (climbing): ldr s13, [x20, #0x424] (stick y)
-site mouse_direct main 23d4f34 bd40c260 945c2c13   # Tail (climbing): ldr s0, [x19, #0xc0] (yaw)
-site mouse_direct main 23d5028 bd40b661 945c2bd6   # Tail (climbing): ldr s1, [x19, #0xb4] (pitch)
-site mouse_direct main 23d756c bd442300 945c2285   # LockOn / Target: ldr s0, [x24, #0x420]
-site mouse_direct main 23d7594 bd442301 945c227b   # LockOn / Target: ldr s1, [x24, #0x420] (stick x)
-site mouse_direct main 23d75b4 bd4023e0 945c2273   # LockOn / Target: ldr s0, [sp, #0x20] (yaw turn)
-site mouse_direct main 23d75c4 bd4023e9 945c226f   # LockOn / Target: ldr s9, [sp, #0x20] (yaw turn)
-site mouse_direct main 23d7998 bd442701 945c217a   # LockOn / Target: ldr s1, [x24, #0x424] (stick y)
-site mouse_direct main 23d79b8 bd4023e0 945c2172   # LockOn / Target: ldr s0, [sp, #0x20] (pitch turn)
-site mouse_direct main 23d79c8 bd4023ea 945c216e   # LockOn / Target: ldr s10, [sp, #0x20] (pitch turn)
-site mouse_direct main 23cecb4 bd4426a9 945c44b3   # LockOnAimingAt: ldr s9, [x21, #0x424] (stick y)
-site mouse_direct main 23cecf8 bd419a61 945c44a2   # LockOnAimingAt: ldr s1, [x19, #0x198] (pitch offset)
-site mouse_direct main 23ced0c bd4422a9 945c449d   # LockOnAimingAt: ldr s9, [x21, #0x420] (stick x)
-site mouse_direct main 23ced4c bd419e61 945c448d   # LockOnAimingAt: ldr s1, [x19, #0x19c] (yaw offset)
-site mouse_direct main 23cc4b4 bd44232b 945c4eb3   # HorseLockOnEmpty: ldr s11, [x25, #0x420]
-site mouse_direct main 23c54d4 bd4422eb 945c6aab   # EventMultiTalk: ldr s11, [x23, #0x420]
-site mouse_direct main 23c542c bd4426eb 945c6ad5   # EventMultiTalk: ldr s11, [x23, #0x424] (stick y)
-site mouse_direct main 23c546c bd405e61 945c6ac5   # EventMultiTalk: ldr s1, [x19, #0x5c] (pitch)
-site mouse_direct main 23c5554 bd406661 945c6a8b   # EventMultiTalk: ldr s1, [x19, #0x64] (yaw)
-site mouse_direct main 23c90ac bd442709 945c5bb5   # EventTalkManual: ldr s9, [x24, #0x424] (stick y)
-site mouse_direct main 23c90d8 bd407661 945c5baa   # EventTalkManual: ldr s1, [x19, #0x74] (pitch)
-site mouse_direct main 23c9140 bd442309 945c5b90   # EventTalkManual: ldr s9, [x24, #0x420] (stick x)
-site mouse_direct main 23c9170 bd407e61 945c5b84   # EventTalkManual: ldr s1, [x19, #0x7c] (yaw)
-site mouse_direct main 23d0100 bd4422c1 945c3fa0   # ShieldSurfing: ldr s1, [x22, #0x420] (stick x)
-site mouse_direct main 23d0104 bd4426c0 945c3f9f   # ShieldSurfing: ldr s0, [x22, #0x424] (stick y, kept)
-site mouse_direct main 23d02ac bd40de60 945c3f35   # ShieldSurfing: ldr s0, [x19, #0xdc] (pitch)
-site mouse_direct main 23d0a34 bd4013e0 945c3d53   # ShieldSurfing: ldr s0, [sp, #0x10] (pitch turn, cut to the pad)
-site mouse_direct main 23d087c bd403fe9 945c3dc1   # ShieldSurfing: ldr s9, [sp, #0x3c] (yaw)
+site mouse_direct main 874cb4 bd042289 @host:fd0   # camera input: stick x
+site mouse_direct main 874d7c 6d40a3e9 @host:fc0   # camera input, its end
+site mouse_direct main 18e444 f9400408 @host:fb0   # free camera around Link: start
+site mouse_direct main 18f108 bd4047ec @host:fa0   # free camera around Link: angles
+site mouse_direct main 18ea34 b9418a88 @host:f70   # free camera around Link: state
+site mouse_direct main 1d59460 b9004be8 @host:f90   # Ultrahand: turning
+# The other cameras of the player, one host function for all loads, told apart by the return address: the list has to
+# match load_sites there (tests/mouse_direct_check.py). A host call cannot write X19 to X29, so where a load also moves
+# its pointer, the word before does that instead.
+site mouse_direct main 23beb94 bd4426c1 @host:f80   # Aiming: stick y
+site mouse_direct main 23bebc8 bd415e61 @host:f80   # Aiming: pitch
+site mouse_direct main 23bee2c bd4422c1 @host:f80   # Aiming: stick x
+site mouse_direct main 23beeec bc5b83a1 @host:f80   # Aiming: yaw
+site mouse_direct main 23c0a10 bd4422e0 @host:f80   # AimingTelescope: stick x
+site mouse_direct main 23c0a1c bd4426eb @host:f80   # AimingTelescope: stick y
+site mouse_direct main 23c0b00 bd416260 @host:f80   # AimingTelescope: pitch
+site mouse_direct main 23c0e80 bd405be1 @host:f80   # AimingTelescope: yaw
+site mouse_direct main 23d2eec bd4422e8 @host:f80   # SpecialPower: stick x
+site mouse_direct main 23d2ef4 bd4426ee @host:f80   # SpecialPower: stick y
+site mouse_direct main 23d3158 bd416260 @host:f80   # SpecialPower: pitch
+site mouse_direct main 23d34cc bc5b03a1 @host:f80   # SpecialPower: yaw
+site mouse_direct main 23cb274 bd442288 @host:f80   # Horse: stick x
+site mouse_direct main 23cb2a0 bd406a61 @host:f80   # Horse: yaw
+site mouse_direct main 23cb3f8 bd4426a8 @host:f80   # Horse: stick y
+site mouse_direct main 23cb424 bd406661 @host:f80   # Horse: pitch
+site mouse_direct main 23d2f30 bd4422e8 @host:f80   # SpecialPower offset mode: stick x
+site mouse_direct main 23d2f5c bd41da62 @host:f80   # SpecialPower offset mode: offset x
+site mouse_direct main 23d2f6c bd4426e8 @host:f80   # SpecialPower offset mode: stick y
+site mouse_direct main 23d2f98 bd41de62 @host:f80   # SpecialPower offset mode: offset y
+site mouse_direct main 23d3210 bd400400 @host:f80   # SpecialPower: offset scale, read only
+site mouse_direct main 23c2740 bd4422a0 @host:f80   # CameraFinder: ldr s0, [x21, #0x420] (its input test, run every step: marks the Purah Pad camera open)
+site mouse_direct main 23c2890 bd4426ad @host:f80   # CameraFinder: stick y
+site mouse_direct main 23c28b4 bd405261 @host:f80   # CameraFinder: pitch
+site mouse_direct main 23c2934 bd4422ad @host:f80   # CameraFinder: stick x
+site mouse_direct main 23c2964 bd404be1 @host:f80   # CameraFinder: yaw
+site mouse_direct main 23c3dd0 bd442301 @host:f80   # ClimbObj: stick x
+site mouse_direct main 23c3dd8 bd409261 @host:f80   # ClimbObj: yaw
+site mouse_direct main 23c3d64 bd442701 @host:f80   # ClimbObj: stick y
+site mouse_direct main 23c3d5c aa1303f6 91022276   # ClimbObj: adds the offset the next load would write back
+site mouse_direct main 23c3d70 bc488ec1 @host:f80   # ClimbObj: pitch
+site mouse_direct main 23da694 bd4422c1 @host:f80   # Wakeboard: stick x
+site mouse_direct main 23da698 bd4426c0 @host:f80   # Wakeboard: stick y
+site mouse_direct main 23da840 bd40da60 @host:f80   # Wakeboard: pitch
+site mouse_direct main 23da894 bd4017e0 @host:f80   # Wakeboard: pitch turn, cut to the pad
+site mouse_direct main 23daed8 bd403fe9 @host:f80   # Wakeboard: yaw
+site mouse_direct main 23dced8 bd4422cd @host:f80   # WaterfallClimb: stick x
+site mouse_direct main 23dd070 b85cc3a8 @host:f80   # WaterfallClimb: yaw
+site mouse_direct main 23dd008 bd4426c9 @host:f80   # WaterfallClimb: stick y
+site mouse_direct main 23d4b14 bd44228c @host:f80   # Tail: stick x
+site mouse_direct main 23d4b1c bd44268d @host:f80   # Tail (climbing): stick y
+site mouse_direct main 23d4f34 bd40c260 @host:f80   # Tail (climbing): yaw
+site mouse_direct main 23d5028 bd40b661 @host:f80   # Tail (climbing): pitch
+site mouse_direct main 23d756c bd442300 @host:f80   # LockOn / Target: stick x
+site mouse_direct main 23d7594 bd442301 @host:f80   # LockOn / Target: stick x
+site mouse_direct main 23d75b4 bd4023e0 @host:f80   # LockOn / Target: yaw turn
+site mouse_direct main 23d75c4 bd4023e9 @host:f80   # LockOn / Target: yaw turn
+site mouse_direct main 23d7998 bd442701 @host:f80   # LockOn / Target: stick y
+site mouse_direct main 23d79b8 bd4023e0 @host:f80   # LockOn / Target: pitch turn
+site mouse_direct main 23d79c8 bd4023ea @host:f80   # LockOn / Target: pitch turn
+site mouse_direct main 23cecb4 bd4426a9 @host:f80   # LockOnAimingAt: stick y
+site mouse_direct main 23cecf8 bd419a61 @host:f80   # LockOnAimingAt: pitch offset
+site mouse_direct main 23ced0c bd4422a9 @host:f80   # LockOnAimingAt: stick x
+site mouse_direct main 23ced4c bd419e61 @host:f80   # LockOnAimingAt: yaw offset
+site mouse_direct main 23cc4b4 bd44232b @host:f80   # HorseLockOnEmpty: stick x
+site mouse_direct main 23c54d4 bd4422eb @host:f80   # EventMultiTalk: stick x
+site mouse_direct main 23c542c bd4426eb @host:f80   # EventMultiTalk: stick y
+site mouse_direct main 23c546c bd405e61 @host:f80   # EventMultiTalk: pitch
+site mouse_direct main 23c5554 bd406661 @host:f80   # EventMultiTalk: yaw
+site mouse_direct main 23c90ac bd442709 @host:f80   # EventTalkManual: stick y
+site mouse_direct main 23c90d8 bd407661 @host:f80   # EventTalkManual: pitch
+site mouse_direct main 23c9140 bd442309 @host:f80   # EventTalkManual: stick x
+site mouse_direct main 23c9170 bd407e61 @host:f80   # EventTalkManual: yaw
+site mouse_direct main 23d0100 bd4422c1 @host:f80   # ShieldSurfing: stick x
+site mouse_direct main 23d0104 bd4426c0 @host:f80   # ShieldSurfing: stick y
+site mouse_direct main 23d02ac bd40de60 @host:f80   # ShieldSurfing: pitch
+site mouse_direct main 23d0a34 bd4013e0 @host:f80   # ShieldSurfing: pitch turn, cut to the pad
+site mouse_direct main 23d087c bd403fe9 @host:f80   # ShieldSurfing: yaw
 
-# The game's zstd decoder (BSD zstd, statically linked into main) through the host's libzstd (runtime/ov_zstd.c):
-# every call of ZSTD_decompressMultiFrame (main+0x3a1f0: dctx, dst, capacity, src, size, dict, dict size, ddict) and of
-# its wrapper ZSTD_decompress_usingDDict (main+0x3a1e0, which tail-branches to it) goes to a host function on the patch
-# page (+0xff0 and +0xfe0). The lifted decoder runs its copy loops as chains of small functions; the host decodes the
-# same frames several times faster and gives the virtual core up for large inputs. Not main+0x547a04: that caller
-# (main+0x547964) resets a static DCtx of its own with which the game's zstd rejects some valid frames
-# (corruption_detected on a 473 KB frame the host decodes), and the game relies on that result.
+# Faster loading: the game unpacks its files with zstd, and the host's libzstd does the same several times faster and
+# leaves the emulated core free meanwhile (runtime/ov_zstd.c). Four calls of ZSTD_decompressMultiFrame (main+0x3a1f0)
+# and three of ZSTD_decompress_usingDDict (main+0x3a1e0) go to the runtime. One more call, at main+0x547a04, must stay
+# the game's: it refuses some good data, and the game counts on that.
 set zstd     TOTK_ZSTD_NATIVE    1
-site zstd   main 5f5358 97e913a6 94d3ab26   # bl ZSTD_decompressMultiFrame -> page+0xff0
-site zstd   main 6d7788 97e58a9a 94d0221a   # bl ZSTD_decompressMultiFrame -> page+0xff0
-site zstd   main bdc8e8 97d17642 94bc0dc2   # bl ZSTD_decompressMultiFrame -> page+0xff0
-site zstd   main 27ce4dc 9761af45 944c46c5  # bl ZSTD_decompressMultiFrame -> page+0xff0
-site zstd   main 5f574c 97e912a5 94d3aa25   # bl ZSTD_decompress_usingDDict -> page+0xfe0
-site zstd   main bdc910 97d17634 94bc0db4   # bl ZSTD_decompress_usingDDict -> page+0xfe0
-site zstd   main 1852314 979f9fb3 948a3733  # bl ZSTD_decompress_usingDDict -> page+0xfe0
+site zstd main 5f5358 97e913a6 @host:ff0   # bl #0x3a1f0 -> runtime
+site zstd main 6d7788 97e58a9a @host:ff0   # bl #0x3a1f0 -> runtime
+site zstd main bdc8e8 97d17642 @host:ff0   # bl #0x3a1f0 -> runtime
+site zstd main 27ce4dc 9761af45 @host:ff0   # bl #0x3a1f0 -> runtime
+site zstd main 5f574c 97e912a5 @host:fe0   # bl #0x3a1e0 -> runtime
+site zstd main bdc910 97d17634 @host:fe0   # bl #0x3a1e0 -> runtime
+site zstd main 1852314 979f9fb3 @host:fe0   # bl #0x3a1e0 -> runtime
 
 # The loops in which the game waits for another thread, as tools/spin_waits.py --exefs build/extracted/v143/exefs
 # --patches recomp/patches-v143.txt finds them. Their branches back pass rt_spin_gate (runtime/kernel.c); TOTK_SPIN=0 turns
@@ -1263,237 +1213,138 @@ spin sdk 46bd50 46bd74   # 10 instructions; only reads
 spin sdk 4ca794 4ca7b8   # 10 instructions; only reads
 spin sdk 541e54 541f98   # 32 instructions; only reads
 
-# Sun shadow map size (patches-v121.txt explains the set and the page). 1.4.3 interpolates the size between a minimum
-# and the base and rounds it up to 8 at main+0x683604; the rounded value is the width (+0x3d8) and, through the packed
-# store at +0xf4, the height (+0x3f8). The page's size goes in just before the rounding.
-site shadow main 683604 11001d6b @page:x11 b9405d6b 11001d6b   # add w11, w11, #7 -> adrp x11, page; ldr w11, [x11, #92]; add w11, w11, #7
+# Size of the sun's shadow map, from page +92, just before the game rounds its own up to a multiple of 8.
+site shadow main 683604 11001d6b @load:w11+5c 11001d6b   # add w11, w11, #7 -> w11 = page+92; add w11, w11, #7
 
-# Sun shadow cascade distances (runtime/resolution.c res_shadow_range switches the set on). The depth shadow parameter
-# object (main+0x6fa3c0) registers depth_shadow_near_0_1..3 = 20, 40, 80 m and depth_shadow_far_0 = 160 m as
-# immediates, and the field's .bgsdw files do not override them; with the set on they come from page +64..+76.
-site cascade main 6fabb8 52a83408 @page:x8 b9404108   # mov w8, #20.0  -> ldr w8, [page+64]
-site cascade main 6fac40 52a84408 @page:x8 b9404508   # mov w8, #40.0  -> ldr w8, [page+68]
-site cascade main 6facc8 52a85408 @page:x8 b9404908   # mov w8, #80.0  -> ldr w8, [page+72]
-site cascade main 6fad4c 52a86408 @page:x8 b9404d08   # mov w8, #160.0 -> ldr w8, [page+76]
-# The four sites above reach the cascades only through the copy of the parameters into the cascade boundaries
-# (main+0x5680ec, in the per-view update). The game's shadow controller sets bit 1 of the scene's depth shadow flags
-# when it starts (main+0xb74494), with that bit the per-view update skips the copy (main+0x567f6c), and the controller
-# writes the boundaries itself each frame in main+0x68318c: d[0] at main+0x683680, d[1..n-1] at main+0x6836ec and the
-# far d[n] at main+0x683740 (d = [cascade set + 0x308]). In Hyrule Field the four sites alone leave the cascades as
-# they are at 100 (issue #606 has the same on 1.2.1). These two multiply d[1..n] where the controller stores them, by
-# page +64 (20 m times shadow_range / 100) over 20; d[0], the first cascade's start, stays. The function computes the
-# boundaries from the controller's own fields and its arguments and reads neither the parameters nor d, so a boundary
-# is scaled once on either path. x25 (written at main+0x683704 before any read), x16, s18 and s19 are dead at the
-# sites.
-site cascade main 6836ec bd000711 @page:x25 bd404332 1e269013 1e331a52 1e320a32 bd000712   # str s17, [x24, #4] -> adrp x25, page; ldr s18, [x25, #64]; fmov s19, #20.0; fdiv s18, s18, s19; fmul s18, s17, s18; str s18, [x24, #4]
-site cascade main 683740 bc2ed9b0 @page:x16 bd404212 1e269013 1e331a52 1e320a12 bc2ed9b2   # str s16, [x13, w14, sxtw #2] -> the same through x16 with fmul s18, s16, s18; str s18, [x13, w14, sxtw #2]
+# How far the sun's shadows reach. The first four sites are the distances the scene's shadow parameters start with (20,
+# 40, 80 and 160 m), from page +64 to +79 (runtime/resolution.c res_shadow_range).
+site cascade main 6fabb8 52a83408 @load:w8+40   # mov w8, #0x41a00000 -> w8 = page+64
+site cascade main 6fac40 52a84408 @load:w8+44   # mov w8, #0x42200000 -> w8 = page+68
+site cascade main 6facc8 52a85408 @load:w8+48   # mov w8, #0x42a00000 -> w8 = page+72
+site cascade main 6fad4c 52a86408 @load:w8+4c   # mov w8, #0x43200000 -> w8 = page+76
+# In the field the game's shadow controller does not use them (issue #606): it writes the borders between the cascades
+# itself in main+0x68318c. These two sites are where it stores all borders but the first; each is multiplied by page
+# +64 / 20. Nothing is multiplied twice, because the controller does not read the parameters.
+site cascade main 6836ec bd000711 @page:x25 bd404332 1e269013 1e331a52 1e320a32 bd000712   # str s17, [x24, #4] -> adrp x25, page; ldr s18, [x25, #0x40]; fmov s19, #20.00000000; fdiv s18, s18, s19; fmul s18, s17, s18; str s18, [x24, #4]
+site cascade main 683740 bc2ed9b0 @page:x16 bd404212 1e269013 1e331a52 1e320a12 bc2ed9b2   # str s16, [x13, w14, sxtw #2] -> adrp x16, page; ldr s18, [x16, #0x40]; fmov s19, #20.00000000; fdiv s18, s18, s19; fmul s18, s16, s18; str s18, [x13, w14, sxtw #2]
 
-# Climbing (issues #35, #276, #1001): the climb controller's velocity step (main+0x1f49754, shared by wall and ladder
-# climbing, climb jumps and climb-overs) multiplies the requested velocity by a factor that makes up for a movement loss
-# growing with the frame rate. Below ratio 1 the factor is 1.272 + 1.189 (1 - r) clamped to [1, 2] (r = VFR +0, the
-# 30 Hz ratio times the time scale): Nintendo's fit for 30 and 60 fps, flat at 2 from about 77 fps, so Link climbs at
-# 63% of the speed at 120 fps and 34% at 240. Below r = 0.5 take g(r) = 0.66265 / r + 0.4982 + 0.0848 r instead,
-# fitted to the replayed ladder climb at 120 and 240 fps and equal to the shipping 1.8665 at r = 0.5; at most 8. The
-# site computes g with 16 * max(r - 0.5, 0) subtracted, so g stays under the shipping factor for r >= 0.5, and folds it
-# into the existing clamp without flags: s0 = max(s0, g) (the value clamped), s1 = max(2, g) (the bound). r >= 0.5
-# keeps the shipping factor bit for bit. x8 is dead after the constant load at 0x1f497e8, s2-s4 are loaded again at
-# 0x1f49844 before any read.
-# g takes u = max(page +0, r): the patch page's 30 Hz frame ratio without the time scale (runtime/frame_rate.c), so
-# slow motion at 30 or 60 fps keeps the shipping factor and only a real frame rate above 60 raises it; the runtime
-# switches the set off without the real-time step, where the page is not written.
+# Climbing speed (issues #35, #276, #1001). Nintendo's factor in main+0x1f49754, 1.272 + 1.189 (1 - u) for ratios u
+# below 1, is right up to 60 fps and stops growing at 2: Link climbs at 63 % of the speed at 120 fps and at 34 % at
+# 240. Above 60 fps the site takes 0.66265 / u + 0.4982 + 0.0848 u, at most 8, fitted to the same ladder at 120 and 240
+# fps. At 60 fps and below, the factor is the game's to the last bit. The rest is as in patches-v121.txt.
 set climb    TOTK_CLIMB_FIX      1
-site climb main 1f497f4 1e201001 @page:x8 bd400104 1e286884 52946dc8 72a7e528 1e270102 1e241842 52828248 72a7dfe8 1e270103 1e232842 529573e8 72a7b5a8 1e270103 1f040862 1e2a3883 2f00e404 1e246863 1e261004 1f048862 1e241004 1e247842 1e226800 1e201001 1e226821   # fmov s1, #2.0 -> s2 = g(u); s0 = max(s0, s2); s1 = max(2.0, s2)
+site climb main 1f497f4 1e201001 @page:x8 bd400104 1e286884 52946dc8 72a7e528 1e270102 1e241842 52828248 72a7dfe8 1e270103 1e232842 529573e8 72a7b5a8 1e270103 1f040862 1e2a3883 2f00e404 1e246863 1e261004 1f048862 1e241004 1e247842 1e226800 1e201001 1e226821   # fmov s1, #2.00000000 -> the words described above
 
+# How far grass grows: the map that blades stand on has its extent, step and texture sizes from page +128 to +144, in
+# its constructor (from main+0xa38e58) and in main+0x206340c (runtime/resolution.c res_grass_range).
+site grass main a38e58 52a84f48 @load:w8+80   # mov w8, #0x427a0000 -> w8 = page+128
+site grass main a38e64 52a80f48 @load:w8+84   # mov w8, #0x407a0000 -> w8 = page+132
+site grass main a38e94 52802002 @load:w2+88   # mov w2, #0x100 -> w2 = page+136
+site grass main a38ef4 52801002 @load:w2+8c   # mov w2, #0x80 -> w2 = page+140
+site grass main 2063454 52a84f48 @load:w8+80   # mov w8, #0x427a0000 -> w8 = page+128
+site grass main 2063460 52a83f48 @load:w8+90   # mov w8, #0x41fa0000 -> w8 = page+144
 
-# Grass range (runtime/resolution.c res_grass_range switches the set on). Grass blades grow from the near grass map, a
-# square texture the game draws around the camera (GrassShader.sharcb). Its constructor (main+0xa38e58) gives it a
-# 62.5 m extent, a 3.90625 m step (1/16 of it) and 256x256 and 128x128 textures; main+0x206340c later sets the extent
-# to 62.5 or 31.25 m. With the set on all of them come from page +128..+144, scaled together so the map keeps its
-# texels per metre; resolution.c grows the grass heap of the HeapDef for the larger textures.
-site grass  main a38e58 52a84f48 @page:x8 b9408108   # mov w8, #62.5      -> ldr w8, [page+128]
-site grass  main a38e64 52a80f48 @page:x8 b9408508   # mov w8, #3.90625   -> ldr w8, [page+132]
-site grass  main a38e94 52802002 @page:x2 b9408842   # mov w2, #0x100     -> ldr w2, [page+136]
-site grass  main a38ef4 52801002 @page:x2 b9408c42   # mov w2, #0x80      -> ldr w2, [page+140]
-site grass  main 2063454 52a84f48 @page:x8 b9408108  # mov w8, #62.5      -> ldr w8, [page+128]
-site grass  main 2063460 52a83f48 @page:x8 b9409108  # mov w8, #31.25     -> ldr w8, [page+144]
+# How far away blades and the rings of far grass are drawn. All their distances are divided by the view's detail factor
+# (view +0x4c). Each of the 23 sites is one load of it by grass code and multiplies it by page +168, so a value of a
+# half doubles the distances.
+site grass main e6a388 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea   # ldr s0, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main e6c43c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea   # ldr s0, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main e6ea8c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea   # ldr s0, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main e7109c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea   # ldr s0, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main e73748 bd404d41 f81f0feb 3c9f0ff0 bd404d41 @page:x11 bd40a970 1e300821 3cc107f0 f84107eb   # ldr s1, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main e73fe0 bd404d41 f81f0feb 3c9f0ff0 bd404d41 @page:x11 bd40a970 1e300821 3cc107f0 f84107eb   # ldr s1, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main e7577c bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb   # ldr s0, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main e75aa8 bd404d08 f81f0fea 3c9f0ff0 bd404d08 @page:x10 bd40a950 1e300908 3cc107f0 f84107ea   # ldr s8, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s8, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s8, s8, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main e75d24 bd404d44 f81f0feb 3c9f0ff0 bd404d44 @page:x11 bd40a970 1e300884 3cc107f0 f84107eb   # ldr s4, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s4, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s4, s4, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main e77284 bd404d23 f81f0fea 3c9f0ff0 bd404d23 @page:x10 bd40a950 1e300863 3cc107f0 f84107ea   # ldr s3, [x9, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s3, [x9, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s3, s3, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main e77988 bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb   # ldr s0, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main e797a0 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea   # ldr s0, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f06158 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea   # ldr s1, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f062ec bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb   # ldr s0, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main 1f06dec bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea   # ldr s1, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f06f84 bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb   # ldr s0, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main 1f0788c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea   # ldr s0, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f07d54 bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb   # ldr s0, [x10, #0x4c] -> str x11, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s0, [x10, #0x4c]; adrp x11, page; ldr s16, [x11, #0xa8]; fmul s0, s0, s16; ldr q16, [sp], #0x10; ldr x11, [sp], #0x10
+site grass main 1f085fc bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea   # ldr s1, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f086b8 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea   # ldr s1, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f08784 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea   # ldr s1, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f08850 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea   # ldr s1, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s1, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s1, s1, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+site grass main 1f08cb0 bd404d05 f81f0fea 3c9f0ff0 bd404d05 @page:x10 bd40a950 1e3008a5 3cc107f0 f84107ea   # ldr s5, [x8, #0x4c] -> str x10, [sp, #-0x10]!; str q16, [sp, #-0x10]!; ldr s5, [x8, #0x4c]; adrp x10, page; ldr s16, [x10, #0xa8]; fmul s5, s5, s16; ldr q16, [sp], #0x10; ldr x10, [sp], #0x10
+# The first ring of far grass goes further still: main+0xe77284 reads for each ring where it ends, and that is
+# multiplied by the float for the ring from page +172 on. Where it begins stays, so no gap opens between the blades and
+# the ring.
+site grass main e772a0 2d468101 f81f0fea 3c9f0ff0 2d468101 @page:x10 9102b14a bc767950 1e300821 1e300800 3cc107f0 f84107ea   # ldp s1, s0, [x8, #0x34] -> the words described above
 
-# Grass distance. Blade patch selection (main+0xe6a184 and its cell builders) and the far grass fade rings
-# (main+0x1f08c58 and main+0xe797xx; the vertex shader fades by clamp(x - y/d)) all divide their distances by the
-# view's LOD factor f = [view+0x4c], clamped to at least 0.2454. Each site multiplies f by page +168 where the grass
-# code loads it (push x10 or x11 and q16; the original ldr; ldr s16, [page+168]; fmul; pop), so every grass distance
-# grows by 1 / [page+168]. runtime/resolution.c res_grass_range writes sqrt(100 / grass_range) there: 400 % doubles
-# the distances (the first far layer fades out at about 58-97 m instead of 31-51 m), 200 % gives 1.41x, 50 % 0.71x.
-# At 21:9 f is about 0.6, so even the halved factor stays above the clamp. Far grass draws roughly triple at 400 %.
-site grass  main e6a388 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
-site grass  main e6c43c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
-site grass  main e6ea8c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
-site grass  main e7109c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
-site grass  main e73748 bd404d41 f81f0feb 3c9f0ff0 bd404d41 @page:x11 bd40a970 1e300821 3cc107f0 f84107eb
-site grass  main e73fe0 bd404d41 f81f0feb 3c9f0ff0 bd404d41 @page:x11 bd40a970 1e300821 3cc107f0 f84107eb
-site grass  main e7577c bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb
-site grass  main e75aa8 bd404d08 f81f0fea 3c9f0ff0 bd404d08 @page:x10 bd40a950 1e300908 3cc107f0 f84107ea
-site grass  main e75d24 bd404d44 f81f0feb 3c9f0ff0 bd404d44 @page:x11 bd40a970 1e300884 3cc107f0 f84107eb
-site grass  main e77284 bd404d23 f81f0fea 3c9f0ff0 bd404d23 @page:x10 bd40a950 1e300863 3cc107f0 f84107ea
-site grass  main e77988 bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb
-site grass  main e797a0 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
-site grass  main 1f06158 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
-site grass  main 1f062ec bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb
-site grass  main 1f06dec bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
-site grass  main 1f06f84 bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb
-site grass  main 1f0788c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
-site grass  main 1f07d54 bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb
-site grass  main 1f085fc bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
-site grass  main 1f086b8 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
-site grass  main 1f08784 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
-site grass  main 1f08850 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
-site grass  main 1f08cb0 bd404d05 f81f0fea 3c9f0ff0 bd404d05 @page:x10 bd40a950 1e3008a5 3cc107f0 f84107ea
-# The first far grass ring reaches further still. The far grass uniform builder (main+0xe77284 above) reads each
-# ring's fade values from a table at main+0x3a20b70 (0x40 per ring, x22 the ring): fade-in at +0x2c, fade-out at
-# +0x34 (ring 0: 30.8 and 50.8, ring 1: 96 and 120); the uniform's distances grow as these shrink. The site multiplies
-# the fade-out pair by the float at page +172 + 4 * ring; res_grass_range puts sqrt(100 / grass_range) there for
-# ring 0 and 1 for the rest, so ring 0 moves out linearly with grass_range (4x at 400 %), inside the far grass map,
-# and ring 1 keeps sqrt. The fade-in stays, so no gap opens between the blades and ring 0.
-site grass  main e772a0 2d468101 f81f0fea 3c9f0ff0 2d468101 @page:x10 9102b14a bc767950 1e300821 1e300800 3cc107f0 f84107ea
-
-
-# Optional reference with an invalid value (#1005). main+0x1bd0138 reads an optional reference at object +0x6b0 (null or
-# a holder whose first word is the target, bit 0 a tag) and checks it only for null: ldr x8, [x19, #0x6b0]; cbz x8;
-# ldr x21, [x8]. Players' crash reports show the field holding 0xffffffffffffffff after minutes to hours of play, and
-# the load of the holder faults. MacNativeGames (games/totk/runtime/loader.c, crash) met the same field holding
-# 0xffff0000ffffffff during a save load and treats the reference as absent there. Every valid holder is a heap address
-# below 2^63, so the cbz becomes a test for null or negative: x9 = x8 >> 63 (arithmetic, all ones when negative),
-# x8 &= ~x9, cbz x8. Both x8 and x9 are dead at the branch target 0x1bd01f0, which loads x8 again and writes x9 before
-# any read; on the fall-through path x8 is unchanged.
+# A crash after long play (#1005): a reference that is null or a negative number, which is no address, counts as
+# absent.
 set optref   TOTK_OPTREF_GUARD   1
-site optref main 1bd01c0 b4000188 937ffd09 8a290108 b4000188   # cbz x8 -> asr x9, x8, #63; bic x8, x8, x9; cbz x8
+site optref main 1bd01c0 b4000188 937ffd09 8a290108 b4000188   # cbz x8, #0x1bd01f0 -> asr x9, x8, #0x3f; bic x8, x8, x9; cbz x8, #0x1bd01f0
 
-# Recall and Ultrahand target that is stale memory. The same function reads the target actor from the holder
-# (ldr x21, [x8]) and follows it into main+0x155ec, main+0x9a89d4 and main+0x2b8464 (an atomic write at +0x90). The
-# holder can be reused memory by then, so the actor points into .rodata, outside the address space or at other heap
-# data, and the game crashes reading 0xffffffffffffffff. UltraTears (kuraeow/ultratears, ability target guard) found
-# the class. The load becomes a call to runtime/ov_ability.c host_ability_target (page+0xf60): x21 is the holder's
-# first word, or 0 where the game's own code would fault on the target (holder, actor or component unreadable, the
-# reference word not writable), which the game's cbz x21 skips for this frame. Every other target goes on unchanged.
-# The answer comes back in x9 and the cbz site moves it to x21: the lifted code keeps x21 (callee-saved) in a C local
-# across the call. x9 is dead after 0x1bd01c8 on every path (written or clobbered by a bl before any read); x30 is saved by the
-# prologue and clobbered by the next bl anyway.
+# A crash with Recall and Ultrahand, whose target can be memory that has been given to something else. UltraTears
+# (kuraeow) found this kind of crash. The runtime reads the target (runtime/ov_ability.c) and answers 0 where the game
+# would crash, which the game skips for this frame. The answer comes in x9, because x21 does not survive a host call.
 set ability  TOTK_ABILITY_GUARD  1
-site ability main 1bd01c4 f9400115 947c3f67            # ldr x21, [x8] -> bl page+0xf60
-site ability main 1bd01c8 b4000155 aa0903f5 b4000155   # cbz x21 -> mov x21, x9; cbz x21
+site ability main 1bd01c4 f9400115 @host:f60   # ldr x21, [x8] -> runtime
+site ability main 1bd01c8 b4000155 aa0903f5 b4000155   # cbz x21, #0x1bd01f0 -> mov x21, x9; cbz x21, #0x1bd01f0
 
-# Model scene report rows (WoE, daniel-madrid-07/weeping-of-the-empire, MIT, games/totk/patches/sites_v143.py
-# reportguard; their #52 and #73: crashes while using Ultrahand and aiming). gsys::ModelScene::calcGPU_ is inlined in
-# main+0xa1f84; its per-object loop (0xa22bc..0xa234c) takes the object's report handle h (int16 at obj+0x98 + 2 * side),
-# exits for -1 only, reads row 2h+1 and then u32 n from row 2h, and follows n to row 2n with no bound (WoE's crash had
-# n = the float 0.05, a read 32 GB past the rows). n indexes a row pair as h does, so a valid one is below 0x8000.
-# A negative h (other than -1) or n >= 0x8000 goes to 0xa2340, where the game resets the handle to -1 after every use:
-# the object has coverage 0 this frame (stored at 0xa22cc) and the game asks for a new report, as after a normal read.
-# WoE's veneers exit at 0xa2344 instead, which keeps the bad handle for the next frames. No flags change; w4 is never
-# used in main+0xa1f84; x1, x16, x15 and w13, which 0xa2340 reads, hold what they hold on the game's own path there.
+# A crash while using Ultrahand or aiming, found by Weeping of the Empire (daniel-madrid-07, MIT, reportguard). Each
+# object of a scene has the number of a report about how much of it was seen. The loop in main+0xa1f84 checks it for -1
+# only and follows a second number out of the report without any check. A negative first number, or a second one of
+# 0x8000 or more, now goes to main+0xa2340, where the game forgets the report and asks for a new one, as it does after
+# every good one.
 set report   TOTK_REPORT_GUARD   1
-site report  main a22d8 2a010571 2a010571 37f80341            # orr w17, w11, w1, lsl #1; tbnz w1, #31, 0xa2340
-site report  main a2310 531f7821 530f7c24 531f7821 35000184   # lsr w4, w1, #15; lsl w1, w1, #1; cbnz w4, 0xa2340
+site report main a22d8 2a010571 2a010571 37f80341   # orr w17, w11, w1, lsl #1 -> orr w17, w11, w1, lsl #1; tbnz w1, #0x1f, #0xa2340
+site report main a2310 531f7821 530f7c24 531f7821 35000184   # lsl w1, w1, #1 -> lsr w4, w1, #0xf; lsl w1, w1, #1; cbnz w4, #0xa2340
 
-# Depth query results one frame older (TOTK_SYNC_AHEAD). A compute pass at the start of each frame samples the scene
-# depth for the world queries and writes their results, with the frame number of the request, into a 23232-byte
-# CPU-cached buffer that main+0x6e1220 invalidates and reads two frames later. It takes the results as this frame's
-# (bit 2 of obj+0x10) only when the number at buffer +0x58e4 is exactly the frame counter (obj+0x14) - 2. With
-# sync_ahead the game's frame wait covers the frame before, so on frames where the GPU runs behind the number read is
-# the counter - 3 (the frame after it has not come back yet) and the results were refused: in shrines the reflections
-# of the lamps on the floor went out on those frames, every other frame where the GPU was slow, which looked like
-# flicker at some camera angles. The set also accepts the counter - 3: d = counter - 2 - number, unsigned d <= 1.
-# Waiting for that frame when the buffer is invalidated (vk_memory.c vk_mem_shadow_read) also ends the flicker, but
-# gives back the frame rate sync_ahead brings (63 against 86 fps on a field macro at 4K).
-# w11 is loaded again on both paths at 0x6e1340 before any read; x8, the number's address, stays for 0x6e1420.
+# Flicker with the setting TOTK_SYNC_AHEAD, seen as lamp reflections that go out on shrine floors. The game asks the
+# graphics card for depths in the world and reads the answers two frames later, but only takes them with exactly that
+# frame's number (main+0x6e1220). With the setting the answers can be one frame older; those are taken too. Waiting for
+# the newer ones instead would cost the frame rate that the setting brings.
 set qstamp   TOTK_SYNC_AHEAD     0
-site qstamp  main 6e1320 6b0b015f 4b0b014b 7100057f   # cmp w10, w11 -> sub w11, w10, w11; cmp w11, #1
-site qstamp  main 6e1324 540000c1 540000c8            # b.ne 0x6e133c -> b.hi 0x6e133c
+site qstamp main 6e1320 6b0b015f 4b0b014b 7100057f   # cmp w10, w11 -> sub w11, w10, w11; cmp w11, #1
+site qstamp main 6e1324 540000c1 540000c8   # b.ne #0x6e133c -> b.hi #0x6e133c
 
-# Function-entry hooks (FN_ENTER, runtime/cpu.h): only these functions check g_fnprof on entry, the others carry no
-# hook. main+0x585bd0 sets the render size (runtime/resolution.c SET_RENDER_SIZE): res_fn_hit takes the renderer from
-# the game's own call at start, so a DLSS mode can change while the game runs.
+# The runtime wants to know when main+0x585bd0 sets the render size, so that a DLSS mode can change while the game runs
+# (runtime/resolution.c). This line gives the function the look at the hook; without one, all functions would have it.
 hook main 585bd0
 
-# Sound command lists above 200 updates a second (issue #337): as in patches-v121.txt, which also says when the game's
-# guard fires. The audio thread's check of the command ring is main+0x148aec, which wants x8 = the engine (as 0x148ae0
-# loads it from [x19]); after a list the site goes back to it instead of on to 0x148b14, with the two instructions the
-# game itself has at 0x149700. Measured on 1.4.3 at fps_limit 240 (Linux, PipeWire), same save and input script, seconds
-# with sound in the mix: without a device 3 of 119 with the set off and 113 of 120 with it on; with a device 111 of 119
-# with the set off; with the game's stream paused for 5 s from outside at 240 fps, in 60 s runs, 3 of 59 with the set
-# off (silent from the pause on) and 51 of 59 with it on; a pause of 2 s with the set off, 4 of 59.
+# No sound any more after a while at more than 200 fps (issue #337; patches-v121.txt has the story). The two words are
+# the way the game itself goes back for another list (main+0x149700). Measured at 240 fps over 119 s: sound for 3 s
+# without the set, for 113 s with it.
 set audiodrain TOTK_AUDIO_DRAIN_FIX 1
-site audiodrain main 149244 17fffe34 f9400268 17fffe2a   # b 0x148b14 -> ldr x8, [x19]; b 0x148aec
+site audiodrain main 149244 17fffe34 f9400268 17fffe2a   # b #0x148b14 -> ldr x8, [x19]; b #0x148aec
 
-# Tenbez Shrine launchers (issue #1215). The two DgnObj_BoxShutter_4x4x4 that throw the stone ball across the room move
-# 3 m at Speed (1.0 m per 30 Hz frame, 30 m/s): their AI (AI/ShutterFence.root.ainb) advances the target by Speed *
-# frame ratio each frame and sets the kinematic body's velocity to reach it. The shorter the frame, the slower the ball
-# leaves. Measured on the flight's apex (the ball rests at y = -4.42): 6.33 at 30 fps, 6.11 at 45, 6.00 at 60, 5.79 at
-# 90, 5.61 at 120. Below about 6.1 the ball lands more and more often on the rim of the receiving launcher instead
-# of its seat, and the next shots juggle it there or knock it into the pit. The data suggest Nintendo tuned this by
-# hand for a 60 fps build ("Ounce", which looks like the Switch 2): in
-# the shrine's map both actors carry SpeedForOunce = 1.01 and shouldUseOunceSpeed, read by the node
-# QueryBlackboardGetF32FromActorForOunce (also in AI/ShutterFence_WithVibration.root.ainb of the
-# FldObj_RuinStoneWall_A_20/30_Shutter walls, where the flag is never set). The Switch build of the node ignores the
-# pair: its evaluation (main+0x25e557c) looks up the base key alone. With 1.01 the apex is 6.20 at 60 fps, but 5.96 at 90 and
-# 5.81 at 120, so the site scales by the frame instead. It is where the evaluation loads the value: when the node's
-# shouldUseOunceKey input (+0x58) is true, the value is multiplied by 1 + 0.065 * (1 - ratio)^2, ratio being the time
-# object's +0x38 (the frame in 30 Hz frames; [[main+0x3ad27c8] + 0xc8], the object the set bounce reads) clamped to
-# 0..1. That is 1.016 at 60 fps and 1.037 at 120, and exactly 1 at 30 fps and below. Measured apex with it: 6.25 at
-# 45 fps, 6.33 at 60, 6.23 at 90, 6.33 at 120, 6.35 at 144. Every other user of the node has the input false and gets
-# its value unchanged. x9, x10 and s1-s4 are free: after the site the function only moves x19 to x0, restores the
-# saved registers and tail-calls the output setter (main+0xb9b818), which reads x0 and s0. Its own switch,
-# shutter_fix (TOTK_SHUTTER_FIX); 0 runs the game's instruction.
+# Tenbez Shrine: the stone ball that two launchers throw at each other fell short above 30 fps (issue #1215). A
+# launcher follows a target that moves by its speed each frame, so a shorter frame pushes the ball less: it flew 6.33
+# high at 30 fps, 6.00 at 60 and 5.61 at 120, and needs about 6.1. The site is where the launcher's script reads that
+# speed (main+0x25e557c). For the two launchers, the only objects with this switch set in their data, the speed is
+# multiplied by 1 + 0.065 (1 - ratio)^2, with the ratio between 0 and 1: 1.016 at 60 fps, 1.037 at 120, exactly 1 at
+# 30. With it the ball flew 6.23 to 6.35 high from 45 to 144 fps. The registers used are written again before the game
+# reads them.
 set shutter  TOTK_SHUTTER_FIX    1
-site shutter main 25e55d0 bc605900 bc605900 f9402ea9 927ef529 39400129 1e230123 b000a76a f943e54a f940654a bd403941 1e2e1002 1e213841 2f00e404 1e246821 1e227821 1e210821 5283d709 72a7b0a9 1e270124 1e240821 1e230821 1f010000
-#   ldr s0, [x8, w0, uxtw #2]; ldr x9, [x21, #0x58]; and x9, x9, #~3; ldrb w9, [x9]; ucvtf s3, w9 (the input, 0 or 1);
-#   adrp x10, main+0x3ad2000; ldr x10, [x10, #0x7c8]; ldr x10, [x10, #0xc8]; ldr s1, [x10, #0x38] (ratio);
-#   fmov s2, #1.0; fsub s1, s2, s1; movi d4, #0; fmaxnm s1, s1, s4; fminnm s1, s1, s2; fmul s1, s1, s1;
-#   mov w9, #0x1eb8; movk w9, #0x3d85, lsl #16; fmov s4, w9 (0.065); fmul s1, s1, s4; fmul s1, s1, s3;
-#   fmadd s0, s0, s1, s0
+site shutter main 25e55d0 bc605900 bc605900 f9402ea9 927ef529 39400129 1e230123 b000a76a f943e54a f940654a bd403941 1e2e1002 1e213841 2f00e404 1e246821 1e227821 1e210821 5283d709 72a7b0a9 1e270124 1e240821 1e230821 1f010000   # ldr s0, [x8, w0, uxtw #2] -> the words described above
 
-# Free camera (runtime/freecam.c freecam_hook, page +0xf50). The camera component update (main+0x628460, the routine of
-# the first fov and aspect sites) copies the component's eye, target and up into its sead camera; every path to that
-# copy runs this load of the component's link first. The hook performs the load and, while the free camera is on,
-# writes the component's one-shot eye and target overrides (+0x180, +0x198). The function saves x30 in its prologue, so
-# the bl's link write is harmless. Off by default (freecam_patch, the Free camera row of the Controls tab, read at start):
-# with it off the site runs the game's load and nothing else. It sits at the end of the table, so the sets before it
-# keep their numbers.
+# Free camera (runtime/freecam.c). Every path of the camera's update (main+0x628460) that ends in a new picture passes
+# this load. The runtime does the load and, while the free camera is on, writes its own eye and target into the fields
+# the game has for that. Off unless the player switches the feature on, and read at start.
 set freecam  TOTK_FREECAM_PATCH  0
-site freecam main 6286d4 f9400e68 94d2de1f   # ldr x8, [x19, #0x18]
+site freecam main 6286d4 f9400e68 @host:f50   # ldr x8, [x19, #0x18] -> runtime
 
-# Thunderstorm lightning (issue #1287). While the current weather type has IsThunder (main+0x62a40c), the world
-# manager's lightning update (main+0x62aac4, called once per frame from main+0x62a310) runs a state machine whose times
-# advance by the world's frame step: near strikes for 150 to 450 units (state 1), a phase main+0x21c34d0 ends (2), 30
-# and 240 units without (3, 4), then 1 again; 5 takes over from 1 when main+0x21d2930 returns false and leads back to 0.
-# On top of it the update draws, each update, a random number in [0, 1) for each of three fixed chances: 0.013333 in
-# every state but 0 for a distant bolt (bit 0 of its +8 flags, which main+0x58b4d8 hands to the environment, where
-# main+0x69fb98 starts the effect Far_Lightning 2000 m from the camera along its view, picked by main+0x21c3940), 0.01
-# in state 1 to pick a near strike (a point 90 m ahead of the camera, main+0x21c4c74, struck by main+0x21c3a6c once 90
-# units of frame step pass without another pick) and 0.01 in states 1 and 5 for bit 3, which sets the environment
-# input's flag +0x2e4 as a near strike does (main+0x58b4fc). Counted in one storm with a local build that logs each
-# draw that succeeds: with the set off 22 distant bolts a minute at 30 fps, 52 at 60 and 94 to 96 at 120, each one a
-# Far_Lightning effect, and bit 3 19, 34 and 64 to 80 times a minute of state 1. Near strikes stayed at 14 to 18 in
-# 205 s at every rate: state 1 lets its last pick strike in state 2, where nothing is drawn, and state 2 ends with a
-# strike of its own, so the picks that start the countdown again at high frame rates change little. Each site
-# multiplies the chance it loads by the frame ratio, time object +0x38 ([[main+0x3ad27c8] + 0xc8], as the sets bounce
-# and shutter read it), at most 1: above 30 fps the rates per second of 30 fps (counted: 26, 27 and 20 to 24 distant
-# bolts a minute at 30, 60 and 120 fps, bit 3 12 to 17 times a minute of state 1), and at 30 fps and below the game's
-# own chances. After each site x10 and the two scratch registers (s3 and s4 at the first,
-# where s2 is the chance; s2 and s3 at the others) are written, or a call comes, before any read; at the second the
-# chance is s9, which the prologue saves and both draws of state 1 compare with. Its own switch, lightning_fix
-# (TOTK_LIGHTNING_FIX); 0 runs the game's loads.
+# Lightning struck more often at higher frame rates (issue #1287). While it thunders, main+0x62aac4 draws random
+# numbers in every update: for a bolt in the distance (chance 0.013333), for one near the player and for a flash (0.01
+# each). Counted in a storm: 22 distant bolts a minute at 30 fps, 52 at 60 and 95 at 120. The three sites load the
+# chances and multiply them by the ratio, at most 1; then it was 26, 27 and about 22. Near bolts were hardly affected,
+# as they wait for a timer. The ratio is at +0x38 of the time object behind main+0x3ad27c8.
 set lightning TOTK_LIGHTNING_FIX 1
-site lightning main 62b1fc bd472d02 bd472d02 f001a52a f943e54a f940654a bd403943 1e2e1004 1e247863 1e230842   # ldr s2, [x8, #0x72c] (0.013333)
-site lightning main 62b3d8 bd4ccd09 bd4ccd09 f001a52a f943e54a f940654a bd403942 1e2e1003 1e237842 1e220929   # ldr s9, [x8, #0xccc] (0.01)
-site lightning main 62b51c bd4ccd01 bd4ccd01 f001a52a f943e54a f940654a bd403942 1e2e1003 1e237842 1e220821   # ldr s1, [x8, #0xccc] (0.01)
-#   each: the game's load; adrp x10, main+0x3ad2000; ldr x10, [x10, #0x7c8]; ldr x10, [x10, #0xc8];
-#   ldr s3 (s2), [x10, #0x38] (ratio); fmov s4 (s3), #1.0; fminnm (ratio, 1.0); fmul (chance * ratio)
+site lightning main 62b1fc bd472d02 bd472d02 f001a52a f943e54a f940654a bd403943 1e2e1004 1e247863 1e230842   # ldr s2, [x8, #0x72c] -> ldr s2, [x8, #0x72c]; adrp x10, #0x3ad2000; ldr x10, [x10, #0x7c8]; ldr x10, [x10, #0xc8]; ldr s3, [x10, #0x38]; fmov s4, #1.00000000; fminnm s3, s3, s4; fmul s2, s2, s3
+site lightning main 62b3d8 bd4ccd09 bd4ccd09 f001a52a f943e54a f940654a bd403942 1e2e1003 1e237842 1e220929   # ldr s9, [x8, #0xccc] -> ldr s9, [x8, #0xccc]; adrp x10, #0x3ad2000; ldr x10, [x10, #0x7c8]; ldr x10, [x10, #0xc8]; ldr s2, [x10, #0x38]; fmov s3, #1.00000000; fminnm s2, s2, s3; fmul s9, s9, s2
+site lightning main 62b51c bd4ccd01 bd4ccd01 f001a52a f943e54a f940654a bd403942 1e2e1003 1e237842 1e220821   # ldr s1, [x8, #0xccc] -> ldr s1, [x8, #0xccc]; adrp x10, #0x3ad2000; ldr x10, [x10, #0x7c8]; ldr x10, [x10, #0xc8]; ldr s2, [x10, #0x38]; fmov s3, #1.00000000; fminnm s2, s2, s3; fmul s1, s1, s2
 
 # Link's speeds and stamina costs as live multipliers (runtime/movement.c, which says what each site is; its settings
 # TOTK_SPEED_* and TOTK_STAMINA_* switch the two sets, so these two names only serve a test by hand).
 set move_speed TOTK_MOVE_SPEED_SITES 0
 site move_speed main 47f4c0 d10183ff @call:main+3adf700 d10183ff   # the animation speed function's first instruction: what is Link doing
-site move_speed main 47f57c 1e204100 94d98065   # fmov s0, s8 -> bl page+0x710: its result
+site move_speed main 47f57c 1e204100 @host:710   # fmov s0, s8 -> bl page+0x710: its result
 site move_speed main 1cfcfe0 f9400929 @call:main+3adf720 f9400929   # the swimming speed's factor, s8
 site move_speed main 2412b90 aa1403e0 @call:main+3adf7b0 aa1403e0   # the swim dash's motion of this step, at sp+0x18
 site move_speed main 23f9f94 1e204161 @call:main+3adf730 1e204161   # the glider's target speed and its two rates, s0 to s2
@@ -1520,7 +1371,7 @@ site native_durability main 2829f4 b9400901 f94c1e69 dac0112a d346fd4a cb0a03ea 
 # Weapon durability multiplier (TOTK_DURABILITY_MULT; runtime/durability_mult.c), as on 1.2.1: the same add with the
 # same registers.
 set durability_mult TOTK_DURABILITY_MULT 0
-site durability_mult main 44039c 0b090109 94da7ed5   # add w9, w8, w9 -> bl page+0xef0
+site durability_mult main 44039c 0b090109 @host:ef0   # add w9, w8, w9 -> bl page+0xef0
 
 set native_arrows TOTK_CHEAT_ARROWS 0
 site native_arrows main 1b78cd0 12800001 2a1f03e1   # mov w1, #-1 -> mov w1, wzr: an arrow use asks to take 0
@@ -1555,21 +1406,12 @@ site native_amiibo_rare_2 main 1f88f14 5400146c 140000a3   # the same
 site native_amiibo_rare_2 main 1f898b4 aa0303f3 @page:x8 39018103 aa0303f3   # strb w3, [page, #96]; mov x19, x3
 site native_amiibo_rare_2 main 1f8b954 2a1f03f4 @page:x8 39418108 0a480514   # mov w20, wzr -> w20 = (tier == 3)
 
-# Horse spur recovery chime (issue #939). The horse gauge HUD update (main+0x215012c) walks the spur icons each frame
-# and, for an icon whose spur is back, calls Play(1.0, 0) (vtable +0xc8, main+0xaa83f4) on its Recover animation until
-# that reaches its last frame. The animation advances on its own (UpdateFrame, vtable +0x18, main+0x105d2f4: frame +=
-# speed * step); Play stores the speed (+0x50) and, with the animation's sound flag, sends "_play" with the integer
-# frame to the HUD's sound link (main+0xaa84b8). Frame 0 starts Sys_spur_revival, so every update before the frame
-# reaches 1 starts it again: once at 30 fps, four times at 120 fps, and twice at 30 fps when a measured step is below
-# 1. The site skips Play while frame (s9, loaded at 0x2150228) < speed: the speed is 0 after a reset (StopAtStart,
-# vtable +0xe0) and 1 after the first Play, so the first Play of a recovery runs, the later ones from frame 1 on run as
-# before, and only the repeats below frame 1 go. Each icon has its own animation, so two icons recovering at once
-# still chime once each. x9 and s0 are free: 0x2150290 sets s0 before the call and 0x2150264 sets w9; the skip goes
-# to 0x21502a4 (mov w22, wzr), as Play's return does. 0 runs the game's load.
+# The sound of a horse's spur coming back played several times at higher frame rates (issue #939). The gauge
+# (main+0x215012c) starts the animation in every update until it has moved on, and each start at picture 0 sounds. The
+# site skips the start while the animation runs and has not reached picture 1: its speed is 0 before the first start
+# and 1 after it, so "picture below speed" says just that. Each spur has its own animation and still sounds once.
 set spurchime TOTK_HORSE_SPUR_CHIME_FIX 1
-site spurchime main 215028c f9400d00 f9400d00 bd405000 1e203920 1e260009 37f800c9
-#   ldr x0, [x8, #0x18] (Recover); ldr s0, [x0, #0x50] (speed); fsub s0, s9, s0; fmov w9, s0;
-#   tbnz w9, #31, 0x21502a4 (frame < speed: skip Play)
+site spurchime main 215028c f9400d00 f9400d00 bd405000 1e203920 1e260009 37f800c9   # ldr x0, [x8, #0x18] -> ldr x0, [x8, #0x18]; ldr s0, [x0, #0x50]; fsub s0, s9, s0; fmov w9, s0; tbnz w9, #0x1f, #0x21502a4
 
 # ---- The rest of the 1.2.1 native cheats and the durability numbers on 1.4.3 (2026-12-10). Each original word was read
 # from the 1.4.3 main (build 277178B7DBA1B6D4) and matches. Time stop, stealth and the damage multipliers are the
@@ -1598,12 +1440,12 @@ site native_pickup_8 main 209e6fc 52800021 52800101   # -> 8
 # pouch handle in x20 and the strip kind in w28 (runtime/m1_wear.c m1_v143); site B (main+0x282E58) the same load
 # elsewhere. The native durability set above patches both sites and wins while it is on (first in the file).
 set durability_numbers TOTK_DURABILITY_NUMBERS 0
-site durability_numbers main 2829f4 b9400901 94e1754f   # ldr w1, [x8, #8] -> bl page+0xf30
-site durability_numbers main 282e58 b9400901 94e17432   # the same -> bl page+0xf20
+site durability_numbers main 2829f4 b9400901 @host:f30   # ldr w1, [x8, #8] -> bl page+0xf30
+site durability_numbers main 282e58 b9400901 @host:f20   # the same -> bl page+0xf20
 
 # Map travel (the QOL row, TOTK_MAP_TRAVEL): the same dispatch as on 1.2.1 (screen in x19, type in w8).
 set map_travel TOTK_MAP_TRAVEL 0
-site map_travel main 2154c64 51000908 94662b87   # sub w8, w8, #2 -> bl page+0xa80
+site map_travel main 2154c64 51000908 @host:a80   # sub w8, w8, #2 -> bl page+0xa80
 
 # ---- Native cheats, third tranche (1.4.3 verified sites matched against 1.4.3 main 277178B7DBA1B6D4).
 set native_horse_stamina TOTK_CHEAT_HORSE_STAMINA 0
@@ -1637,55 +1479,51 @@ site free_autobuild main 1d3c52c 940d7c8a d503201f  # spawn deduction: bl PouchM
 # Normal colors on Autobuild parts (TOTK_AUTOBUILD_NORMAL_LOOK), as in patches-v121.txt. Off by default.
 set autobuild_look TOTK_AUTOBUILD_NORMAL_LOOK 0
 site autobuild_look main 271f1c 1e2e1000 1e2703e0   # fmov s0, #1.0 -> fmov s0, wzr
-# Exit to Desktop on the System tab (runtime/exit_buttons.c): the slide list's hidden Nintendo Switch 2 Edition button
-# (Pa_Button_05, drawn above To Title Screen) shows, reads as Exit to Desktop and asks before closing the game. The
-# list's constructor stores +0xf1 = !upgrade purchased && running on Switch 2; its two calls become those constants here
-# only. The button's "seen" flag (GameData bool 0xa9dc3920, x1 points at the result byte) reads true, so no "New" tag
-# shows. The message lookup's calls go to a host function that gives the button's label and the yes/no window's question
-# (SystemWindow_00 0017) from the port's catalog and calls the lookup for every other text. Yes runs the game's action,
-# whose nn::ec::ShowShopApplicationInformationForUpgrade call the runtime observes. The title menu's slot of the same
-# button shows when the title's sequences ask SeqQueryIsOunce: the query's call goes to a host function that answers yes
-# for the title's modules only (the save-slot sequences ask it too). Off by default (exit_buttons).
+
+# "Exit to Desktop" on the System tab and in the title menu (runtime/exit_buttons.c). The game has a button for the
+# Nintendo Switch 2 upgrade there, which only shows on that console. For the tab's list alone, the two questions
+# "upgrade bought?" and "Switch 2?" get fixed answers, and the button counts as seen, so it has no "New" mark. In the
+# title menu the runtime answers the Switch 2 question. The button's name and its yes/no question come from the port:
+# the runtime sees every lookup of a text, by message (main+0xb3e3c0) and by pane (main+0x858e44), and passes all
+# others on. After "yes" the game asks the console for its shop page, which the runtime takes as the wish to leave.
 set exitbtn  TOTK_EXIT_BUTTONS  0
-# The layout's pane texts take another path: a pane's label ("<part>-<pane>-<text pane>") goes straight to the MSBT
-# label lookup (main+0x858e44, result through x8) from the layout message provider (main+0x858ca8).
-site exitbtn main b162c4 94000006 94bf26db            # SeqQueryIsOunce: bl 0xb162dc -> page+0xe30 (title modules only)
-site exitbtn main 858d24 94000048 94ca1c3f            # bl 0x858e44 (pane text) -> page+0xe20
-site exitbtn main b4d380 9400533b 52800000            # bl 0xb6206c (upgrade purchased) -> mov w0, #0
-site exitbtn main b4d388 97ff23d5 52800020            # bl 0xb162dc (running on Switch 2) -> mov w0, #1
-site exitbtn main 2118fb0 977cb19b 52800028 39000028  # bl 0x4561c (GameData bool) -> mov w8, #1; strb w8, [x1]
-site exitbtn main 21196bc 977cafd8 52800028 39000028  # bl 0x4561c (GameData bool) -> mov w8, #1; strb w8, [x1]
-site exitbtn main 3ce998 941dbe8a 94dc451e  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main 94c91c 9407c6a9 94c64d3d  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main b3e318 9400002a 94be86be  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba0254 97fe785b 94bcfeef  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba03a4 97fe7807 94bcfe9b  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba04a0 97fe77c8 94bcfe5c  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba04f0 97fe77b4 94bcfe48  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba0540 97fe77a0 94bcfe34  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba0590 97fe778c 94bcfe20  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba1b94 97fe720b 94bcf89f  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba1bfc 97fe71f1 94bcf885  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba20b0 97fe70c4 94bcf758  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba2170 97fe7094 94bcf728  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba2a44 97fe6e5f 94bcf4f3  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba42ec 97fe6835 94bceec9  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main ba43e8 97fe67f6 94bcee8a  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main cdada8 97f98d86 94b8141a  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main cdaed0 97f98d3c 94b813d0  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main d49764 97f7d317 94b659ab  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main eba5bc 97f20f81 94b09615  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main edd2f4 97f18433 94b00ac7  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main edd350 97f1841c 94b00ab0  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main 2192efc 97a6ad31 946533c5  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main 2193044 97a6acdf 94653373  # bl 0xb3e3c0 (message lookup) -> page+0xe10
-site exitbtn main 2b79e80 977f1150 943d97e4  # bl 0xb3e3c0 (message lookup) -> page+0xe10
+site exitbtn main b162c4 94000006 @host:e30   # bl #0xb162dc -> runtime
+site exitbtn main 858d24 94000048 @host:e20   # bl #0x858e44 -> runtime
+site exitbtn main b4d380 9400533b 52800000   # bl #0xb6206c -> mov w0, #0
+site exitbtn main b4d388 97ff23d5 52800020   # bl #0xb162dc -> mov w0, #1
+site exitbtn main 2118fb0 977cb19b 52800028 39000028   # bl #0x4561c -> mov w8, #1; strb w8, [x1]
+site exitbtn main 21196bc 977cafd8 52800028 39000028   # bl #0x4561c -> mov w8, #1; strb w8, [x1]
+site exitbtn main 3ce998 941dbe8a @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main 94c91c 9407c6a9 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main b3e318 9400002a @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba0254 97fe785b @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba03a4 97fe7807 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba04a0 97fe77c8 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba04f0 97fe77b4 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba0540 97fe77a0 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba0590 97fe778c @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba1b94 97fe720b @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba1bfc 97fe71f1 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba20b0 97fe70c4 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba2170 97fe7094 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba2a44 97fe6e5f @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba42ec 97fe6835 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main ba43e8 97fe67f6 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main cdada8 97f98d86 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main cdaed0 97f98d3c @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main d49764 97f7d317 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main eba5bc 97f20f81 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main edd2f4 97f18433 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main edd350 97f1841c @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main 2192efc 97a6ad31 @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main 2193044 97a6acdf @host:e10   # bl #0xb3e3c0 -> runtime
+site exitbtn main 2b79e80 977f1150 @host:e10   # bl #0xb3e3c0 -> runtime
 
 # Inventory camera, as in patches-v121.txt: the step is inlined in main+0x89e4c4 (camera matrix update at +0x89e908,
 # projection offset store at +0x89e980).
 set inv_cam TOTK_INV_CAM 0
-site inv_cam main 89e908 f9400268 94c904fe   # ldr x8, [x19] -> bl page+0xd00
-site inv_cam main 89e980 f80b4268 94c904e4   # stur x8, [x19, #0xb4] -> bl page+0xd10
+site inv_cam main 89e908 f9400268 @host:d00   # ldr x8, [x19] -> bl page+0xd00
+site inv_cam main 89e980 f80b4268 @host:d10   # stur x8, [x19, #0xb4] -> bl page+0xd10
 
 # World time hold (runtime/world_env.c, the Cheats tab's World group "Time of day"): the clock step's load at the Time
 # stop cheat's site becomes `fmov s9, wzr`, so the world clock advances by exactly zero while an hour is held, as with
@@ -1699,15 +1537,15 @@ site world_time_hold main 68c15c bd403e69 1e2703e9   # ldr s9, [x19, #0x3c] -> f
 # once a frame, between frames on the game's main thread, the host function on the patch page +0xe60 saves and puts on
 # outfits through GameData, as the inventory does.
 set armor_sets TOTK_ARMOR_SETS 0
-site armor_sets main b9e5fc aa1303e0 94bd0619   # mov x0, x19 (the sead main loop at 0xb9e5e8) -> page+0xe60
+site armor_sets main b9e5fc aa1303e0 @host:e60   # mov x0, x19 (the sead main loop at 0xb9e5e8) -> page+0xe60
 # The needed resistance levels (patches-v121.txt): found by the too-hot check's shape (fmov s1, #20.0 ... cset w0, gt,
 # main+0x72b054), whose caller's level loops store heat at x26 + 0xa68 (main+0x7244d0) and cold at x26 + 0xa6c.
-site armor_sets main 724514 b90a6f58 94ceee5b   # str w24, [x26, #0xa6c] -> bl page+0xe80
+site armor_sets main 724514 b90a6f58 @host:e80   # str w24, [x26, #0xa6c] -> bl page+0xe80
 
 # Full set bonus (patches-v121.txt): the 1.4.3 ArmorParam reader is main+0x9fc004 (found by its "ActivateSetBonus"
 # field name; the same field offsets, this+0x16c), and every path ends at the same `mov w0, w21` with x20 = the param.
 set full_set_bonus TOTK_FULL_SET_BONUS 0
-site full_set_bonus main 9fc9a8 2a1503e0 94c38d32   # mov w0, w21 -> bl page+0xe70
+site full_set_bonus main 9fc9a8 2a1503e0 @host:e70   # mov w0, w21 -> bl page+0xe70
 
 # ---- Native cheats, the 1.2.1 third tranche on 1.4.3 (docs/cheats-native.md, "The third tranche on 1.4.3"). Each
 # site is the 1.2.1 site's counterpart in 1.4.3 main (277178B7DBA1B6D4), found by the 1.4.3 cheat file's own address
@@ -1822,9 +1660,9 @@ site travelfreeze main d758d8 52806402 52800002   # mov w2, #800 -> mov w2, #0 (
 # matrix function's call in the tree update. The runtime switches the set on while a preset moves a panel. Appended last
 # so every set above keeps its number.
 set ui_layout TOTK_UI_LAYOUT_SITES 0
-site ui_layout main 5930f4 2a491069 94d53313   # orr w9, w3, w9, lsr #4 -> bl page+0xd40
-site ui_layout main 593110 39416268 94d53310   # ldrb w8, [x19, #0x58] -> bl page+0xd50
-site ui_layout main 10d816c 97fffcf3 94a81efd   # bl matrix function -> bl page+0xd60
+site ui_layout main 5930f4 2a491069 @host:d40   # orr w9, w3, w9, lsr #4 -> bl page+0xd40
+site ui_layout main 593110 39416268 @host:d50   # ldrb w8, [x19, #0x58] -> bl page+0xd50
+site ui_layout main 10d816c 97fffcf3 @host:d60   # bl matrix function -> bl page+0xd60
 
 # Autobuild preview of an actor build (issue #571), as in patches-v121.txt. 1.4.3 has 1.2.1's main+0xaefd34 inlined in
 # main+0x271190: for list entries that pass its object checks it ORs a bit into [[this + 0x28] + 0x880] (the load at
@@ -1839,9 +1677,9 @@ site autobuild main 271f48 f9401677 f9401677 b40003f7   # ldr x23, [x19, #0x28] 
 # that reaction, where the launch speeds and their direction are ready. The runtime switches the set on at the first
 # press. Appended last so every set above keeps its number.
 set ragdoll TOTK_RAGDOLL_SITES 0
-site ragdoll main 884034 39408261 94c96f97   # ldrb w1, [x19, #0x20] -> bl page+0xe90
-site ragdoll main 23ff5dc aa1803e0 945b8231   # mov x0, x24 -> bl page+0xea0
-site ragdoll main 23ffb90 910003e1 945b80c8   # mov x1, sp -> bl page+0xeb0
+site ragdoll main 884034 39408261 @host:e90   # ldrb w1, [x19, #0x20] -> bl page+0xe90
+site ragdoll main 23ff5dc aa1803e0 @host:ea0   # mov x0, x24 -> bl page+0xea0
+site ragdoll main 23ffb90 910003e1 @host:eb0   # mov x1, sp -> bl page+0xeb0
 
 # Texture allocator size classes. The 30 rows at main+0xccd344 cover sizes below 16 GiB.
 # Class 30 would overwrite the fields after the table. Use row 29, bin 31 for larger
@@ -1879,10 +1717,10 @@ site hide_poe_popup main 2163f74 978a2e8c d503201f   # bl 0x3ef9a4 -> nop
 
 # Auto-attach on 1.4.3: the same three places. Appended last so every set above keeps its number.
 set auto_attach TOTK_AUTO_ATTACH 0
-site auto_attach main b9e600 f9407108 94bd0640   # ldr x8, [x8, #0xe0] (main loop) -> bl page+0xf00
-site auto_attach main e2619c f9414e68 94b2e75d   # ldr x8, [x19, #0x298] -> bl page+0xf10
-site auto_attach main 1b78bf4 b9096268 947d9c93   # str w8, [x19, #0x960] -> bl page+0xe40
-site auto_attach main 1d1fa74 52800021 947700f7   # mov w1, #1 (hold step) -> bl page+0xe50
+site auto_attach main b9e600 f9407108 @host:f00   # ldr x8, [x8, #0xe0] (main loop) -> bl page+0xf00
+site auto_attach main e2619c f9414e68 @host:f10   # ldr x8, [x19, #0x298] -> bl page+0xf10
+site auto_attach main 1b78bf4 b9096268 @host:e40   # str w8, [x19, #0x960] -> bl page+0xe40
+site auto_attach main 1d1fa74 52800021 @host:e50   # mov w1, #1 (hold step) -> bl page+0xe50
 
 # The larger Dream Home (runtime/dream_home.c; menu row "Bigger dream home"): 128 rooms at the building site in Tarrey
 # Town in place of 15. The first 15 room records stay in the controller, the others follow it as indices 32 to 144, so
@@ -1963,134 +1801,134 @@ site photolook main 28408b0 a941d015 @call:main+3adfd70 a941d015   # ldp x21, x2
 # +0x1900, +0x1da0 and +0x1db0. coop.c coop_patches_start turns the sets off while online co-op is not offered (online_tab).
 set coop     TOTK_COOP_PATCH     1
 # Whom enemies see, and where he is (coop_target.c).
-site coop     main 43ae48 940099ae 94da97d6   # bl 0x461500 -> +0x1da0: a target record is brought up to date
-site coop     main a70c20 97e7c238 94c1c060   # bl 0x461500 -> +0x1da0: a target record is brought up to date
-site coop     main 461e88 aa0003f4 94d9f962   # mov x20, x0 -> +0x1410: asks for an actor's place
-site coop     main 92a378 94000225 94c6d822   # bl 0x92ac0c -> +0x1400: the point an enemy looks at
-site coop     main 45c0b0 f9401816 94da1340   # ldr x22, [x0, #0x30] -> +0x1db0: what a sensor picked up
-site coop     main 45bb40 b9806268 94da1238   # ldrsw x8, [x19, #0x60] -> +0x1420: after the sensors
+site coop main 43ae48 940099ae @host:1da0   # bl 0x461500 -> +0x1da0: a target record is brought up to date
+site coop main a70c20 97e7c238 @host:1da0   # bl 0x461500 -> +0x1da0: a target record is brought up to date
+site coop main 461e88 aa0003f4 @host:1410   # mov x20, x0 -> +0x1410: asks for an actor's place
+site coop main 92a378 94000225 @host:1400   # bl 0x92ac0c -> +0x1400: the point an enemy looks at
+site coop main 45c0b0 f9401816 @host:1db0   # ldr x22, [x0, #0x30] -> +0x1db0: what a sensor picked up
+site coop main 45bb40 b9806268 @host:1420   # ldrsw x8, [x19, #0x60] -> +0x1420: after the sensors
 # Dying (coop_death.c).
-site coop     main 440424 4b08014d 94da8003   # sub w13, w10, w8 -> +0x1430: the life after a blow
-site coop     main 4c7b18 94996dad 94d8624a   # bl 0x2b231cc -> +0x1440: Link's update asks for an event: the Game Over
-site coop     main 2587aa8 979edaf2 9455632a   # bl 0xd3e670 -> +0x1750: which button of the Game Over screen
-site coop     main eb5ac8 97e47a12 94b0ab26   # bl 0x7d4310 -> +0x1760: the pause it asks for
-site coop     main 22e146c 97e2491e 945ffcd9   # bl 0x1b738e4 -> +0x17d0: the dying Link drops what he holds
-site coop     main 22e14cc 97e24906 945ffcc1   # bl 0x1b738e4 -> +0x17d0: the dying Link drops what he holds
-site coop     main 22e152c 97e248ee 945ffca9   # bl 0x1b738e4 -> +0x17d0: the dying Link drops what he holds
+site coop main 440424 4b08014d @host:1430   # sub w13, w10, w8 -> +0x1430: the life after a blow
+site coop main 4c7b18 94996dad @host:1440   # bl 0x2b231cc -> +0x1440: Link's update asks for an event: the Game Over
+site coop main 2587aa8 979edaf2 @host:1750   # bl 0xd3e670 -> +0x1750: which button of the Game Over screen
+site coop main eb5ac8 97e47a12 @host:1760   # bl 0x7d4310 -> +0x1760: the pause it asks for
+site coop main 22e146c 97e2491e @host:17d0   # bl 0x1b738e4 -> +0x17d0: the dying Link drops what he holds
+site coop main 22e14cc 97e24906 @host:17d0   # bl 0x1b738e4 -> +0x17d0: the dying Link drops what he holds
+site coop main 22e152c 97e248ee @host:17d0   # bl 0x1b738e4 -> +0x17d0: the dying Link drops what he holds
 # Things picked up, let go, dropped, thrown, fused (coop_items.c), and what boulders held (coop_breaks.c).
-site coop     main 1b2837c 9402c6ea 947ee045   # bl 0x1bd9f24 -> +0x1490: Link's button picks it up
-site coop     main 1d33c7c 97fa98aa 9476b205   # bl 0x1bd9f24 -> +0x1490: Link's button picks it up
-site coop     main 42afb0 945eb442 94dad53c   # bl 0x1bd80b8 -> +0x14a0: it flies to him, or into a basket
-site coop     main 1bda188 97fff7cc 947c18c6   # bl 0x1bd80b8 -> +0x14a0: it flies to him, or into a basket
-site coop     main 1b59624 940000e2 947e1ba3   # bl 0x1b599ac -> +0x14b0: out of his hands
-site coop     main 1b597f0 9400006f 947e1b30   # bl 0x1b599ac -> +0x14b0: out of his hands
-site coop     main 1b5a56c 97fffd10 947e17d1   # bl 0x1b599ac -> +0x14b0: out of his hands
-site coop     main 1b5cdc8 97fff2f9 947e0dba   # bl 0x1b599ac -> +0x14b0: out of his hands
-site coop     main 1b61470 97ffe14f 947dfc10   # bl 0x1b599ac -> +0x14b0: out of his hands
-site coop     main 1b61624 97ffe0e2 947dfba3   # bl 0x1b599ac -> +0x14b0: out of his hands
-site coop     main 1b61df4 97ffdeee 947df9af   # bl 0x1b599ac -> +0x14b0: out of his hands
-site coop     main 89aa90 945ff6c0 94c91710   # bl 0x2098590 -> +0x16d0: made for something dropped out of the pouch
-site coop     main 89b370 945ff488 94c914d8   # bl 0x2098590 -> +0x16d0: made for something dropped out of the pouch
-site coop     main 89d3d4 945fec6f 94c90cbf   # bl 0x2098590 -> +0x16d0: made for something dropped out of the pouch
-site coop     main 45aa80 945c3a95 94da1718   # bl 0x1b694d4 -> +0x16e0: a held piece goes to the ground
-site coop     main 1c2c4c0 97fcf405 947ad088   # bl 0x1b694d4 -> +0x16e0: a held piece goes to the ground
-site coop     main 1b6a1d4 97fffcc0 947dd943   # bl 0x1b694d4 -> +0x16e0: a held piece goes to the ground
-site coop     main 1b6a300 97a7f514 947dd880   # bl 0x567750 -> +0x1500: a held piece is thrown
-site coop     main 1ba9da4 910143e1 947cd9c7   # add x1, sp, #0x50 -> +0x14c0: before the light of a Bright Bloom is placed
-site coop     main 1b4b978 94001089 947e52d6   # bl 0x1b4fb9c -> +0x14d0: a death is accepted
-site coop     main 3d4484 d63f0100 94dc3023   # blr x8 -> +0x1510: an actor was made, of any kind
-site coop     main 1b28320 97ffeeec 947ee0f8   # bl 0x1b23ed0 -> +0x1700: a thing is asked to fuse
-site coop     main 475c78 94021d51 94d9aaa6   # bl 0x4fd1bc -> +0x1710: and does
-site coop     main 1c77bf8 97fffef0 9479a2d2   # bl 0x1c777b8 -> +0x1740: drops made ahead are let go
-site coop     main 1fa4468 97f34cd4 946cf0b6   # bl 0x1c777b8 -> +0x1740: drops made ahead are let go
-site coop     main 245654 9400472f 94e26b87   # bl 0x257310 -> +0x1470: an actor's place from its body (coop_pins.c)
-site coop     main 28b5fc 97ff2f45 94e1539d   # bl 0x257310 -> +0x1470: an actor's place from its body (coop_pins.c)
-site coop     main 2afaa54 975d722f 943f9687   # bl 0x257310 -> +0x1470: an actor's place from its body (coop_pins.c)
-site coop     main 752910 94000320 94ce37ec   # bl 0x753590 -> +0x18c0: the list of awaited actors (coop_actors.c)
+site coop main 1b2837c 9402c6ea @host:1490   # bl 0x1bd9f24 -> +0x1490: Link's button picks it up
+site coop main 1d33c7c 97fa98aa @host:1490   # bl 0x1bd9f24 -> +0x1490: Link's button picks it up
+site coop main 42afb0 945eb442 @host:14a0   # bl 0x1bd80b8 -> +0x14a0: it flies to him, or into a basket
+site coop main 1bda188 97fff7cc @host:14a0   # bl 0x1bd80b8 -> +0x14a0: it flies to him, or into a basket
+site coop main 1b59624 940000e2 @host:14b0   # bl 0x1b599ac -> +0x14b0: out of his hands
+site coop main 1b597f0 9400006f @host:14b0   # bl 0x1b599ac -> +0x14b0: out of his hands
+site coop main 1b5a56c 97fffd10 @host:14b0   # bl 0x1b599ac -> +0x14b0: out of his hands
+site coop main 1b5cdc8 97fff2f9 @host:14b0   # bl 0x1b599ac -> +0x14b0: out of his hands
+site coop main 1b61470 97ffe14f @host:14b0   # bl 0x1b599ac -> +0x14b0: out of his hands
+site coop main 1b61624 97ffe0e2 @host:14b0   # bl 0x1b599ac -> +0x14b0: out of his hands
+site coop main 1b61df4 97ffdeee @host:14b0   # bl 0x1b599ac -> +0x14b0: out of his hands
+site coop main 89aa90 945ff6c0 @host:16d0   # bl 0x2098590 -> +0x16d0: made for something dropped out of the pouch
+site coop main 89b370 945ff488 @host:16d0   # bl 0x2098590 -> +0x16d0: made for something dropped out of the pouch
+site coop main 89d3d4 945fec6f @host:16d0   # bl 0x2098590 -> +0x16d0: made for something dropped out of the pouch
+site coop main 45aa80 945c3a95 @host:16e0   # bl 0x1b694d4 -> +0x16e0: a held piece goes to the ground
+site coop main 1c2c4c0 97fcf405 @host:16e0   # bl 0x1b694d4 -> +0x16e0: a held piece goes to the ground
+site coop main 1b6a1d4 97fffcc0 @host:16e0   # bl 0x1b694d4 -> +0x16e0: a held piece goes to the ground
+site coop main 1b6a300 97a7f514 @host:1500   # bl 0x567750 -> +0x1500: a held piece is thrown
+site coop main 1ba9da4 910143e1 @host:14c0   # add x1, sp, #0x50 -> +0x14c0: before the light of a Bright Bloom is placed
+site coop main 1b4b978 94001089 @host:14d0   # bl 0x1b4fb9c -> +0x14d0: a death is accepted
+site coop main 3d4484 d63f0100 @host:1510   # blr x8 -> +0x1510: an actor was made, of any kind
+site coop main 1b28320 97ffeeec @host:1700   # bl 0x1b23ed0 -> +0x1700: a thing is asked to fuse
+site coop main 475c78 94021d51 @host:1710   # bl 0x4fd1bc -> +0x1710: and does
+site coop main 1c77bf8 97fffef0 @host:1740   # bl 0x1c777b8 -> +0x1740: drops made ahead are let go
+site coop main 1fa4468 97f34cd4 @host:1740   # bl 0x1c777b8 -> +0x1740: drops made ahead are let go
+site coop main 245654 9400472f @host:1470   # bl 0x257310 -> +0x1470: an actor's place from its body (coop_pins.c)
+site coop main 28b5fc 97ff2f45 @host:1470   # bl 0x257310 -> +0x1470: an actor's place from its body (coop_pins.c)
+site coop main 2afaa54 975d722f @host:1470   # bl 0x257310 -> +0x1470: an actor's place from its body (coop_pins.c)
+site coop main 752910 94000320 @host:18c0   # bl 0x753590 -> +0x18c0: the list of awaited actors (coop_actors.c)
 # Shots (coop_shots.c) and hits.
-site coop     main 1bfbb20 94000049 947b9280   # bl 0x1bfbc44 -> +0x1520: something is shot
-site coop     main 1bf8ffc 94000b12 947b9d49   # bl 0x1bfbc44 -> +0x1520: something is shot
-site coop     main 1bfbc10 9400000d 947b9244   # bl 0x1bfbc44 -> +0x1520: something is shot
-site coop     main 1bf68ac 97ace7cf 947ba721   # bl 0x7307e8 -> +0x1530: a shot is over
-site coop     main 21ea2fc 978878a5 9463d891   # bl 0x408590 -> +0x1540: why: the line for the log
-site coop     main 21ea420 9788785c 9463d848   # bl 0x408590 -> +0x1540: why: the line for the log
-site coop     main 21ea974 97887707 9463d6f3   # bl 0x408590 -> +0x1540: why: the line for the log
-site coop     main 21eae88 978875c2 9463d5ae   # bl 0x408590 -> +0x1540: why: the line for the log
-site coop     main 1b769bc 9400087d 947da781   # bl 0x1b78bb0 -> +0x17c0: the archer's arrows are counted
-site coop     main 1a57148 97ffed00 94822596   # bl 0x1a52548 -> +0x17a0: may this touch count?
+site coop main 1bfbb20 94000049 @host:1520   # bl 0x1bfbc44 -> +0x1520: something is shot
+site coop main 1bf8ffc 94000b12 @host:1520   # bl 0x1bfbc44 -> +0x1520: something is shot
+site coop main 1bfbc10 9400000d @host:1520   # bl 0x1bfbc44 -> +0x1520: something is shot
+site coop main 1bf68ac 97ace7cf @host:1530   # bl 0x7307e8 -> +0x1530: a shot is over
+site coop main 21ea2fc 978878a5 @host:1540   # bl 0x408590 -> +0x1540: why: the line for the log
+site coop main 21ea420 9788785c @host:1540   # bl 0x408590 -> +0x1540: why: the line for the log
+site coop main 21ea974 97887707 @host:1540   # bl 0x408590 -> +0x1540: why: the line for the log
+site coop main 21eae88 978875c2 @host:1540   # bl 0x408590 -> +0x1540: why: the line for the log
+site coop main 1b769bc 9400087d @host:17c0   # bl 0x1b78bb0 -> +0x17c0: the archer's arrows are counted
+site coop main 1a57148 97ffed00 @host:17a0   # bl 0x1a52548 -> +0x17a0: may this touch count?
 # The other players' figures (coop_puppet.c, coop_figures.c, coop_mounts.c).
-site coop     main 43642c 94006bd9 94daa82d   # bl 0x451390 -> +0x14e0: a model's bones are final
-site coop     main 245964 94001cb3 94e26ae3   # bl 0x24cc30 -> +0x14f0: the same, for actors in the world
-site coop     main 340bd8 f9400028 94de7f32   # ldr x8, [x1] -> +0x18a0: an effect or a sound starts (coop_effects.c)
-site coop     main 7c4d10 9400015a 94cc6ee8   # bl 0x7c5278 -> +0x18b0: something hit something: its spark and its sound
-site coop     main 2b4f034 9771d891 943e461f   # bl 0x7c5278 -> +0x18b0: something hit something: its spark and its sound
-site coop     main 67a370 bd4033e9 94d19878   # ldr s9, [sp, #0x30] -> +0x1550: the battery on a belt
-site coop     main 23f96fc 978b0c87 945b9c41   # bl 0x6bc918 -> +0x1800: a glider opens
-site coop     main 23fa500 978b0906 945b98c4   # bl 0x6bc918 -> +0x1810: and closes
-site coop     main 2791910 94000174 944d3b78   # bl 0x2791ee0 -> +0x16f0: an AI that wears what is in the pouch
-site coop     main a09bec 94000181 94c35a61   # bl 0xa0a1f0 -> +0x1570: the animations of an actor are joined (char_model.c)
+site coop main 43642c 94006bd9 @host:14e0   # bl 0x451390 -> +0x14e0: a model's bones are final
+site coop main 245964 94001cb3 @host:14f0   # bl 0x24cc30 -> +0x14f0: the same, for actors in the world
+site coop main 340bd8 f9400028 @host:18a0   # ldr x8, [x1] -> +0x18a0: an effect or a sound starts (coop_effects.c)
+site coop main 7c4d10 9400015a @host:18b0   # bl 0x7c5278 -> +0x18b0: something hit something: its spark and its sound
+site coop main 2b4f034 9771d891 @host:18b0   # bl 0x7c5278 -> +0x18b0: something hit something: its spark and its sound
+site coop main 67a370 bd4033e9 @host:1550   # ldr s9, [sp, #0x30] -> +0x1550: the battery on a belt
+site coop main 23f96fc 978b0c87 @host:1800   # bl 0x6bc918 -> +0x1800: a glider opens
+site coop main 23fa500 978b0906 @host:1810   # bl 0x6bc918 -> +0x1810: and closes
+site coop main 2791910 94000174 @host:16f0   # bl 0x2791ee0 -> +0x16f0: an AI that wears what is in the pouch
+site coop main a09bec 94000181 @host:1570   # bl 0xa0a1f0 -> +0x1570: the animations of an actor are joined (char_model.c)
 # ZGW's look and sheathed weapons, for each player as they set it: ZGW's two animation nodes, and where a weapon on a back sits.
-site coop     main 2228f24 97914ad5 9462de4f   # bl 0x67ba78 -> +0x1860: ExecuteASSetAndSetFrame
-site coop     main 222901c 97914a97 9462de11   # bl 0x67ba78 -> +0x1860: ExecuteASSetAndSetFrame
-site coop     main 25a4194 d63f0100 9454f1b7   # blr x8 -> +0x1870: OneshotTrySetF32ToASBlackboard
-site coop     main 2587d74 f9402008 945562d7   # ldr x8, [x0, #0x40] -> +0x18d0: OneShotSetNonStructGameDataString64: what it writes
-site coop     main 2587dc0 f9402009 945562c8   # ldr x9, [x0, #0x40] -> +0x18e0: the same, for one of several
-site coop     main 26167cc 2a0003f4 94532849   # mov w20, w0 -> +0x18f0: QueryControllerGetMask: is there a controller?
-site coop     main 1bd8200 940006eb 947c21c0   # bl 0x1bd9dac -> +0x1900: picked up: has he had one like it before?
-site coop     main 6032d8 94000055 94d3756a   # bl 0x60342c -> +0x1880: its place
-site coop     main 72e85c 97fb52f4 94cec809   # bl 0x60342c -> +0x1880: its place
-site coop     main 751df4 97fac58e 94ce3aa3   # bl 0x60342c -> +0x1880: its place
-site coop     main 1b9bd78 97a99dad 947d12c2   # bl 0x60342c -> +0x1880: its place
-site coop     main 6021c4 94000055 94d379b3   # bl 0x602318 -> +0x1890: its turn
-site coop     main 72e228 97fb503c 94cec99a   # bl 0x602318 -> +0x1890: its turn
-site coop     main 747adc 97faea0f 94ce636d   # bl 0x602318 -> +0x1890: its turn
-site coop     main 1b9bd28 97a9997c 947d12da   # bl 0x602318 -> +0x1890: its turn
+site coop main 2228f24 97914ad5 @host:1860   # bl 0x67ba78 -> +0x1860: ExecuteASSetAndSetFrame
+site coop main 222901c 97914a97 @host:1860   # bl 0x67ba78 -> +0x1860: ExecuteASSetAndSetFrame
+site coop main 25a4194 d63f0100 @host:1870   # blr x8 -> +0x1870: OneshotTrySetF32ToASBlackboard
+site coop main 2587d74 f9402008 @host:18d0   # ldr x8, [x0, #0x40] -> +0x18d0: OneShotSetNonStructGameDataString64: what it writes
+site coop main 2587dc0 f9402009 @host:18e0   # ldr x9, [x0, #0x40] -> +0x18e0: the same, for one of several
+site coop main 26167cc 2a0003f4 @host:18f0   # mov w20, w0 -> +0x18f0: QueryControllerGetMask: is there a controller?
+site coop main 1bd8200 940006eb @host:1900   # bl 0x1bd9dac -> +0x1900: picked up: has he had one like it before?
+site coop main 6032d8 94000055 @host:1880   # bl 0x60342c -> +0x1880: its place
+site coop main 72e85c 97fb52f4 @host:1880   # bl 0x60342c -> +0x1880: its place
+site coop main 751df4 97fac58e @host:1880   # bl 0x60342c -> +0x1880: its place
+site coop main 1b9bd78 97a99dad @host:1880   # bl 0x60342c -> +0x1880: its place
+site coop main 6021c4 94000055 @host:1890   # bl 0x602318 -> +0x1890: its turn
+site coop main 72e228 97fb503c @host:1890   # bl 0x602318 -> +0x1890: its turn
+site coop main 747adc 97faea0f @host:1890   # bl 0x602318 -> +0x1890: its turn
+site coop main 1b9bd28 97a9997c @host:1890   # bl 0x602318 -> +0x1890: its turn
 # Glue (coop_glue.c).
-site coop     main 1d677a4 97eebc23 9475e377   # bl 0x1916830 -> +0x1580: a joint is made
-site coop     main 1c05ce4 97f442d3 947b6a27   # bl 0x1916830 -> +0x1580: a joint is made
-site coop     main 1d67750 9430d8e7 9475e390   # bl 0x299daec -> +0x1590: where on the two bodies
-site coop     main 1d67a78 9430d81d 9475e2c6   # bl 0x299daec -> +0x1590: where on the two bodies
-site coop     main 1d67ac8 9430d809 9475e2b2   # bl 0x299daec -> +0x1590: where on the two bodies
-site coop     main 4702c8 9452995a 94d9c0a6   # bl 0x1916830 -> +0x1560: Autobuild's
-site coop     main 455f98 94627d4f 94da2982   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
-site coop     main 1b8d164 9405a0dc 947d4d0f   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
-site coop     main 1c0b00c 9403a932 947b5565   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
-site coop     main 1c0b31c 9403a86e 947b54a1   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
-site coop     main 1c0b808 9403a733 947b5366   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
-site coop     main 25116ac 97df8f8a 94573bbd   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
-site coop     main a14354 aa0003f4 94c33097   # mov x20, x0 -> +0x15b0: a joint or body is destroyed
+site coop main 1d677a4 97eebc23 @host:1580   # bl 0x1916830 -> +0x1580: a joint is made
+site coop main 1c05ce4 97f442d3 @host:1580   # bl 0x1916830 -> +0x1580: a joint is made
+site coop main 1d67750 9430d8e7 @host:1590   # bl 0x299daec -> +0x1590: where on the two bodies
+site coop main 1d67a78 9430d81d @host:1590   # bl 0x299daec -> +0x1590: where on the two bodies
+site coop main 1d67ac8 9430d809 @host:1590   # bl 0x299daec -> +0x1590: where on the two bodies
+site coop main 4702c8 9452995a @host:1560   # bl 0x1916830 -> +0x1560: Autobuild's
+site coop main 455f98 94627d4f @host:15a0   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
+site coop main 1b8d164 9405a0dc @host:15a0   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
+site coop main 1c0b00c 9403a932 @host:15a0   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
+site coop main 1c0b31c 9403a86e @host:15a0   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
+site coop main 1c0b808 9403a733 @host:15a0   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
+site coop main 25116ac 97df8f8a @host:15a0   # bl 0x1cf54d4 -> +0x15a0: a joint is removed
+site coop main a14354 aa0003f4 @host:15b0   # mov x20, x0 -> +0x15b0: a joint or body is destroyed
 # Devices (coop_devices.c).
-site coop     main 4a3598 b9004668 94d8f40a   # str w8, [x19, #0x44] -> +0x15c0: who pays its energy
-site coop     main 4a458c f9001660 94d8f011   # str x0, [x19, #0x28] -> +0x15d0: the same for a build
-site coop     main 245c174 f941154a 945a111f   # ldr x10, [x10, #0x228] -> +0x15f0: it is told to switch
-site coop     main 9fa91c 940003c4 94c39739   # bl 0x9fb82c -> +0x1600: it switches
+site coop main 4a3598 b9004668 @host:15c0   # str w8, [x19, #0x44] -> +0x15c0: who pays its energy
+site coop main 4a458c f9001660 @host:15d0   # str x0, [x19, #0x28] -> +0x15d0: the same for a build
+site coop main 245c174 f941154a @host:15f0   # ldr x10, [x10, #0x228] -> +0x15f0: it is told to switch
+site coop main 9fa91c 940003c4 @host:1600   # bl 0x9fb82c -> +0x1600: it switches
 # The world (coop_ground.c, coop_triggers.c, coop_travelers.c, coop_weather.c, coop_clock.c, coop_minimap.c).
-site coop     main 65a3f0 940004c8 94d21888   # bl 0x65b710 -> +0x1610: the map is loaded
-site coop     main 4b90c 940012f2 94ea53b5   # bl 0x504d4 -> +0x17e0: a logic group is made
-site coop     main 4b968 940012db 94ea539e   # bl 0x504d4 -> +0x17e0: a logic group is made
-site coop     main 2aeac44 f9401000 943fd6eb   # ldr x0, [x0, #0x20] -> +0x17f0: and taken down
-site coop     main 894020 f9403c08 94c93200   # ldr x8, [x0, #0x78] -> +0x1820: road travelers
-site coop     main 5eaaf8 39410408 94d3d74e   # ldrb w8, [x0, #0x41] -> +0x1830: dragons
-site coop     main 22da14 94000931 94e2cb43   # bl 0x22fed8 -> +0x1720: a climate's next weather
+site coop main 65a3f0 940004c8 @host:1610   # bl 0x65b710 -> +0x1610: the map is loaded
+site coop main 4b90c 940012f2 @host:17e0   # bl 0x504d4 -> +0x17e0: a logic group is made
+site coop main 4b968 940012db @host:17e0   # bl 0x504d4 -> +0x17e0: a logic group is made
+site coop main 2aeac44 f9401000 @host:17f0   # ldr x0, [x0, #0x20] -> +0x17f0: and taken down
+site coop main 894020 f9403c08 @host:1820   # ldr x8, [x0, #0x78] -> +0x1820: road travelers
+site coop main 5eaaf8 39410408 @host:1830   # ldrb w8, [x0, #0x41] -> +0x1830: dragons
+site coop main 22da14 94000931 @host:1720   # bl 0x22fed8 -> +0x1720: a climate's next weather
 site coop     main 21cd7a0 17a67a16 14644ba8   # b 0xb6bff8 -> +0x1640: an event sets the time
-site coop     main 68ac90 94000502 94d15670   # bl 0x68c098 -> +0x1650: the clock goes on
-site coop     main 3f8644 f940bbf3 94db9ff7   # ldr x19, [sp, #0x170] -> +0x1620: the icons of the map are made
-site coop     main 731244 f9480809 94cebcfb   # ldr x9, [x0, #0x1010] -> +0x1630: and shown
+site coop main 68ac90 94000502 @host:1650   # bl 0x68c098 -> +0x1650: the clock goes on
+site coop main 3f8644 f940bbf3 @host:1620   # ldr x19, [sp, #0x170] -> +0x1620: the icons of the map are made
+site coop main 731244 f9480809 @host:1630   # ldr x9, [x0, #0x1010] -> +0x1630: and shown
 # What events give, and quests (coop_rewards.c).
-site coop     main 24f6f7c 97ee85cd 9457a5b9   # bl 0x20986b0 -> +0x1660: into the pouch
-site coop     main 253d658 97f16292 94568c06   # bl 0x21960a0 -> +0x1670: rupees
-site coop     main 2506680 97d4f5c7 94576800   # bl 0x1a43d9c -> +0x1680: a quest's step, from an event
-site coop     main 1f31ee0 97ec47af 946eb9ec   # bl 0x1a43d9c -> +0x1690: from the map
-site coop     main 2506608 97a1b695 94576826   # bl 0xd7405c -> +0x16a0: is the quest done already?
+site coop main 24f6f7c 97ee85cd @host:1660   # bl 0x20986b0 -> +0x1660: into the pouch
+site coop main 253d658 97f16292 @host:1670   # bl 0x21960a0 -> +0x1670: rupees
+site coop main 2506680 97d4f5c7 @host:1680   # bl 0x1a43d9c -> +0x1680: a quest's step, from an event
+site coop main 1f31ee0 97ec47af @host:1690   # bl 0x1a43d9c -> +0x1690: from the map
+site coop main 2506608 97a1b695 @host:16a0   # bl 0xd7405c -> +0x16a0: is the quest done already?
 # Menus that stop nothing (coop_menus.c), and the weapon pictures in them (coop_icons.c).
-site coop     main f24028 f9000115 94aef1c2   # str x21, [x8] -> +0x1730: the buttons Link holds
-site coop     main 278e2c4 97d5d0c7 944d492b   # bl 0x1d025e0 -> +0x1770: can he throw a material?
-site coop     main 278fcf4 97d5ca3b 944d429f   # bl 0x1d025e0 -> +0x1770: can he throw a material?
-site coop     main 278fde0 97d5ca00 944d4264   # bl 0x1d025e0 -> +0x1770: can he throw a material?
-site coop     main 4c8d2c 321e014a 94d85e95   # orr w10, w10, #4 -> +0x1780: an unused one is to be put away
-site coop     main 446040 9400544e 94da69d4   # bl 0x45b178 -> +0x1790: what was chosen in a strip
-site coop     main 2829d8 94000140 94e17736   # bl 0x282ed8 -> +0x16b0: what he holds is written to its slot
-site coop     main 89c888 94021d26 94c90f8e   # bl 0x923d20 -> +0x16c0: a picture counts from now on
+site coop main f24028 f9000115 @host:1730   # str x21, [x8] -> +0x1730: the buttons Link holds
+site coop main 278e2c4 97d5d0c7 @host:1770   # bl 0x1d025e0 -> +0x1770: can he throw a material?
+site coop main 278fcf4 97d5ca3b @host:1770   # bl 0x1d025e0 -> +0x1770: can he throw a material?
+site coop main 278fde0 97d5ca00 @host:1770   # bl 0x1d025e0 -> +0x1770: can he throw a material?
+site coop main 4c8d2c 321e014a @host:1780   # orr w10, w10, #4 -> +0x1780: an unused one is to be put away
+site coop main 446040 9400544e @host:1790   # bl 0x45b178 -> +0x1790: what was chosen in a strip
+site coop main 2829d8 94000140 @host:16b0   # bl 0x282ed8 -> +0x16b0: what he holds is written to its slot
+site coop main 89c888 94021d26 @host:16c0   # bl 0x923d20 -> +0x16c0: a picture counts from now on
 
 # Caves and wells. The game keeps those near a player in a ring of 32 to say where their darkness ends, and forgets what does not fit:
 # such a cave is never let go of, and the next loading screen waits for it for good. One player never meets 32 at once; two players in
@@ -2102,12 +1940,12 @@ site coop     main e2122c 540001ca 5400022a   # b.ge 0xe21270: no room: past the
 
 # What ore deposits and boulders give (coop_drops.c), on +0x1840.
 set coopdrop TOTK_COOP_DROPS     1
-site coopdrop main 1c77c78 940000fa 9479a2f2   # bl 0x1c78060 -> +0x1840: an object makes its drops
-site coopdrop main 1c77dc0 940000a8 9479a2a0   # bl 0x1c78060 -> +0x1840: an object makes its drops
+site coopdrop main 1c77c78 940000fa @host:1840   # bl 0x1c78060 -> +0x1840: an object makes its drops
+site coopdrop main 1c77dc0 940000a8 @host:1840   # bl 0x1c78060 -> +0x1840: an object makes its drops
 
 # Blows between players (coop_strike.c); on in a session only.
 set hithook  TOTK_HIT_HOOK       0
-site hithook  main 2fa954 94006d20 94df97bf   # bl 0x315dd4 -> +0x1850: Link takes this frame's hits
+site hithook main 2fa954 94006d20 @host:1850   # bl 0x315dd4 -> +0x1850: Link takes this frame's hits
 
 # The inventory shows every effect of an armour piece (runtime/armor_effects.c). The game's lists read one effect per
 # piece (RSDB/PouchActorInfo ArmorEffectType) while a piece may have several (ArmorEffect in its ArmorParam). list: the
@@ -2171,4 +2009,4 @@ site map_cursor_speed main 21556b0 1e210800 1e210800 @page:x10 bd410541 1e210800
 
 # Lens flare strength on 1.4.3 (see patches-v121.txt): the same start value of an element's brightness.
 set lens_flare TOTK_LENS_FLARE_SET 0
-site lens_flare main 13bdf0 52a7f008 @page:x8 b9410908   # mov w8, #0x3f800000 -> ldr w8, [page, #0x108]
+site lens_flare main 13bdf0 52a7f008 @load:w8+108   # mov w8, #0x3f800000 -> ldr w8, [page, #0x108]
