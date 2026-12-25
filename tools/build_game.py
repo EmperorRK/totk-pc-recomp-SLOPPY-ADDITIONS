@@ -107,9 +107,11 @@ SDL3_DLLS = [UCRT / 'SDL3.dll', UCRT / 'libiconv-2.dll', UCRT / 'libopus-0.dll']
 
 # Flags for generated code as LAS Recomp builds it (Makefile GENFLAGS, Windows), plus -march for the FP/SIMD lowering.
 # --cpu v2 replaces the level for CPUs without AVX2/FMA; runtime/fma.c then supplies the correctly rounded fma the
-# lowering needs (runtime/simd.h).
+# lowering needs (runtime/simd.h). MXCSR follows the guest's FPCR.FZ, so clang must not calculate as if denormals always
+# counted: without -fdenormal-fp-math it makes an integer test of `fcmp d4, #0.0` when d4 comes from a general register
+# (tests/diff/random_func.py).
 GEN_FLAGS = ['-O1', '-fno-strict-aliasing', '-Wno-return-type', '-Wno-unused-label', '-fvisibility=hidden',
-             '-march=x86-64-v3']
+             '-fdenormal-fp-math=dynamic', '-march=x86-64-v3']
 RT_FLAGS = ['-O2', '-g', '-Wall', '-fno-strict-aliasing', '-march=x86-64-v3']
 
 
