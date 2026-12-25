@@ -49,7 +49,7 @@ typedef struct {                                           // the translator's a
     uint8_t attr_type[32], frag_out_type[8];               // GFX_TYPE_*
     uint16_t local[3]; uint32_t shared_bytes;
     uint8_t depth_minus_w;
-    uint8_t mvprev;                                        // VS: also write last frame's position (patch 0015,
+    uint8_t mvprev;                                        // VS: also write last frame's position (totk/PreviousPosition.cs,
                                                            // vk_mvprev.c); packed as bit 7 of the depth_minus_w byte
 } GfxShaderAnswers;
 typedef struct GfxShader GfxShader;                        // SPIR-V words + parsed reflection; owned by the cache

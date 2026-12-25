@@ -2307,17 +2307,17 @@ void vk_dlaa_frame(void) {
 // scaled picture into the output-sized target, in a pass without the depth attachment the in-place FXAA has: there it
 // is always drawn, whatever fxaa says (skipping it would leave the 3D picture out), unless DLSS already wrote that
 // target this frame.
-// The stock translator's hash, the one with tools/xlate patch 0010 (PCSS, PR #89) applied, the one with patches 0010
-// and 0011 (the shadow filter spread) applied, and that one with the zero_locals job flag (Mesa, vk_caps.c). Patch 0017
-// (soft shadows per cascade) adds two support buffer fields, which every translated shader declares, so the last two
-// change with it: the two after them. A scaling draw this list misses still scales DLSS's picture, not the jittered
+// The hash of the stock translator, the one with soft sun shadows (PCSS, PR #89) added, the one with the shadow filter
+// spread added too, and that one with the zero_locals job flag (Mesa, vk_caps.c). Soft shadows per cascade (all three:
+// tools/xlate/totk/SunShadow.cs) added two support buffer fields, which every translated shader declares, so the last
+// two changed with it: the two after them. A scaling draw this list misses still scales DLSS's picture, not the jittered
 // scene: after DLSS ran, passes larger than the light target sample DLSS's output (vk_dlaa_swap_img). That draw then
 // scales an output-sized picture as if it were the scene, and the screen shows the scene's share of it, the top left,
 // stretched over the whole screen.
-// These six are 1.4.3's FXAA (agl_technique_pfx.sharcb, guest shader key ac58fc18...); translator patch 0018 (subgroup
-// ops kept in place) leaves the last two as they are, since the FXAA has no subgroup ops. 1.2.1 ships its own build
+// These six are 1.4.3's FXAA (agl_technique_pfx.sharcb, guest shader key ac58fc18...); keeping subgroup ops in place
+// (tools/xlate/totk/Effects.cs) leaves the last two as they are, since the FXAA has no subgroup ops. 1.2.1 ships its own build
 // of that FXAA (key a3a570eb..., the same fast-reciprocal constants and 12 texture reads, without 1.4.3's sharpening
-// term), so none of them match there (#1658): its hashes with patch 0017 or later follow, then with zero_locals. Found
+// term), so none of them match there (#1658): its hashes with per-cascade shadows follow, then with zero_locals. Found
 // offline: the game's shader files fed to the translator as gfx_shader.c build_request does, and checked against the
 // 1.4.3 hashes above and the 1.2.1 scaling draw a player's log names (ba11c29f17450462).
 static const uint64_t FXAA_FS[] = {0xf450003ebeb3dc52ull, 0x0a12f4bc2a9a4fbeull, 0x5c43ae18948d52cbull,
@@ -2329,9 +2329,9 @@ static const uint64_t FXAA_FS[] = {0xf450003ebeb3dc52ull, 0x0a12f4bc2a9a4fbeull,
 // The upscaler then read that light target, so DLSS and FSR got a picture the FXAA had already smoothed and their
 // output stayed soft (issue 317: at DLSS Quality, 2560x1440, the FXAA halved the picture's Laplacian variance and
 // changed 4-6 % of its pixels, all on edges, on 1.2.1 and 1.4.3 alike), and fxaa = 0 never found it. These are its
-// hashes, the same on 1.2.1 and 1.4.3: the stock translator with every patch to 0018, then with zero_locals.
+// hashes, the same on 1.2.1 and 1.4.3: this repo's translator, then with zero_locals.
 static const uint64_t FXAA_SCENE_FS[] = {0x74315e0de33fa4ecull, 0x626b8ed8812e3f83ull};
-// The draw on the scene target with fragment shader a0fd34391f2af811 (9d065204aac9766b with patch 0017) samples the
+// The draw on the scene target with fragment shader a0fd34391f2af811 (9d065204aac9766b with per-cascade shadows) samples the
 // scene target and writes it in place, which reads like the FXAA's first pass copying it onto itself, but on 1.4.3 it
 // is the game's tonemap: it adds the bloom (the 320x180 target) to the light target and compresses it with
 // 1 - exp(-x) and a saturation term. Skipped in FSR's frames, the picture showed the linear light clipped, brighter

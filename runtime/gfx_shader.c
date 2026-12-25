@@ -89,7 +89,7 @@ struct GfxShader {
     uint32_t in_mask, out_mask;                            // user Locations of Input / Output variables
     GfxShaderIo in[32], out[32];
     uint32_t local[3];
-    uint32_t mvprev_banks;                                 // .res.json "mvprev_banks" (patch 0015), 0 none
+    uint32_t mvprev_banks;                                 // .res.json "mvprev_banks" (totk/PreviousPosition.cs), 0 none
     PlatOnce cel_once;                                     // publish one variant per shader
     const struct GfxShader *cel_off;                       // lazy smooth companion shader for TOTK_CEL_SHADING=0
     int is_tonemap;                                        // 1 if matched TotK's tonemap fragment shader signature

@@ -56,8 +56,8 @@
 #define MAX_DESC 1024
 #define CHUNK_BYTES (4u << 20)
 #define SUPPORT_BYTES 1552u   // Ryujinx SupportBuffer (std140): alpha_test, is_bgra[8], viewport_inverse, viewport_size, ...;
-                              // 1408 pcss, 1424 shadow_spread, 1440 pcss_depth and 1456 pcss_scale (translator patches 0010,
-                              // 0011, 0017), 1472 HDR (support_fill), 1488..1551 colour grading (vk_color_grade.c)
+                              // 1408 pcss, 1424 shadow_spread, 1440 pcss_depth and 1456 pcss_scale (all four:
+                              // tools/xlate/totk/SunShadow.cs), 1472 HDR (support_fill), 1488..1551 colour grading (vk_color_grade.c)
 #define SUP_IN 12             // support_in: viewport size, point size, pcss_depth and pcss_scale per cascade, pcss.x
 #define ONESHOT_WAIT_MS 30000u   // prepare_draw: how long a one-shot draw waits for its pipeline before it is skipped
 
@@ -2207,7 +2207,7 @@ static void support_in(const VkExec *ex, float in[SUP_IN]) {
     pcss_cascades(ex, in[11], in + 3);
 }
 
-// TOTK_PCSS (percent, 0 = off): the pcss field of the support buffer, which translator patch 0010 reads in every
+// TOTK_PCSS (percent, 0 = off): the pcss field of the support buffer, which the translator (totk/SunShadow.cs) reads in every
 // explicit-LOD compare on a 2D array texture (the sun cascades). x: penumbra width in UV per unit of light-space depth
 // between receiver and blocker (0 keeps the game's single compare), y and z: the narrowest and widest disc radius,
 // w: the blocker search radius, all in UV of the second cascade's map (pcss_cascades scales them for the others).
@@ -2241,7 +2241,7 @@ static float pcss_factor(void) {
     return f;
 }
 
-// The pcss_depth and pcss_scale fields (translator patch 0017): per sun cascade, what turns the pcss values into that
+// The pcss_depth and pcss_scale fields (totk/SunShadow.cs): per sun cascade, what turns the pcss values into that
 // cascade's. The pcss radii are in UV of whichever cascade map a pixel reads, and the game's cascades differ a lot in
 // how much ground a UV spans: the measured cascades (1.4.3, Gerudo and Hyrule Field) end at about 4 to 8, 27 to 31, 120
 // and 450 m, and each map spans 3.5 to 5 times the ground of the one before. With the same UV radius everywhere a shadow
@@ -2321,7 +2321,7 @@ static void pcss_cascades(const VkExec *ex, float factor, float out[8]) {
     if (D) D->PCSS.addr = b->addr, memcpy(D->PCSS.key, key, sizeof key), memcpy(D->PCSS.out, out, sizeof D->PCSS.out), D->PCSS.valid = 1;
 }
 
-// The shadow_spread field of the support buffer: the factor translator patch 0011 applies to the lighting shaders' sun
+// The shadow_spread field of the support buffer: the factor the translator (totk/SunShadow.cs) applies to the lighting shaders' sun
 // shadow filter offset (element 56 .xy of their lighting block), 1 / TOTK_SHADOW_SCALE. The game spaces its four
 // compares for its own shadow map texels; with maps TOTK_SHADOW_SCALE times larger, the same offset in UV spans that
 // many more texels and the near cascade shows four separate copies of each edge. Dividing by the scale keeps the game's
@@ -2344,11 +2344,11 @@ static void support_fill(uint8_t *b, const float in[SUP_IN]) {
     memcpy(b + 144, inv, 16);
     memcpy(b + 160, size, 16);
     const float one = 1.0f;
-    memcpy(b + 1392, &point_size, 4);   // point_size (translator patch 0008): vertex shaders that write none output it
+    memcpy(b + 1392, &point_size, 4);   // point_size (tools/xlate/hooks.patch): vertex shaders that write none output it
     const float pcss[4] = {in[11], 0.35f / 960.0f, 5.0f / 960.0f, 4.0f / 960.0f};
-    memcpy(b + 1408, pcss, 16);   // pcss (translator patch 0010): soft sun shadows in the cascade compares
-    memcpy(b + 1424, shadow_spread_params(), 16);    // shadow_spread (translator patch 0011): sun shadow filter width
-    memcpy(b + 1440, in + 3, 32);   // pcss_depth and pcss_scale (translator patch 0017): soft shadows per cascade
+    memcpy(b + 1408, pcss, 16);   // pcss (totk/SunShadow.cs): soft sun shadows in the cascade compares
+    memcpy(b + 1424, shadow_spread_params(), 16);    // shadow_spread (totk/SunShadow.cs): sun shadow filter width
+    memcpy(b + 1440, in + 3, 32);   // pcss_depth and pcss_scale (totk/SunShadow.cs): soft shadows per cascade
     for (int i = 0; i < 73; i++) memcpy(b + 192 + 16 * i, &one, 4);   // render scale 1: the host renders at guest size
     if (vk_hdr_wanted()) {   // read by the HDR tonemap only (shaders/hdr_tonemap.frag), which declares it past the translator's
         float hdr[4];
@@ -2871,7 +2871,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
 // or on its own, gets the wrong one and DLSS throws its history away there. Each solid scene draw whose position reads
 // an object's own uniform blocks (bones c5, place c7, c6; mvobj_draw_ says which are left out and why) is therefore
 // drawn a second time (listed during the replay, MQ, and recorded by mv_pass) with its vertex shader's last-frame
-// variant (translator patch 0015: the position again from last frame's blocks, bound at slot bank + 15, and last
+// variant (totk/PreviousPosition.cs: the position again from last frame's blocks, bound at slot bank + 15, and last
 // frame's camera, written to a spare output) and the fragment shader of vk_mvobj_fs.h, which writes last frame's window
 // position minus this frame's. The draw keeps everything else of the original: vertex and index buffers, the other
 // uniform blocks, the jittered viewport and the scene depth, tested with the game's own test and its equal case

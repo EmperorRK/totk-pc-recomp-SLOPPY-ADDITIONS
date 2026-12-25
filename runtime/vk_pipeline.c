@@ -26,7 +26,7 @@
 // Fragment inputs the vertex stage does not write (stages are translated separately; MNG nvn_mtl.m msl_varyings) get
 // outputs added to the vertex module, as Vulkan rejects such pairs, initialised to (0, 0, 0, 1) as Maxwell reads an
 // unwritten output (docs/maxwell.md 1.2). The unwritten components of an output the vertex stage does write
-// start at (0, 0, 0, 1) in the translator (tools/xlate/patches/0006).
+// start at (0, 0, 0, 1) in the translator (tools/xlate, ComponentsToInitialize).
 //
 // Pipeline key. Everything Vulkan 1.3 can take as dynamic state is dynamic: viewports and scissors with count, depth
 // bias, blend constants, stencil masks and references, cull mode, front face, topology (within its class), depth and
