@@ -346,10 +346,11 @@ class _Table:
 
 
 class Merged:
-    """The game data of the base game with the update applied. With update None, the base game's alone."""
+    """The game data of the base game with the update applied. With update None, the base game's alone; with base None,
+    only what the update itself holds: its index, its checksums and the files that are new in it."""
 
     def __init__(self, base, update=None):
-        self.base = base.data()
+        self.base = base.data() if base else None
         self.patch = update.data() if update else None
         self.moves = self.counters = None
         if self.patch:
@@ -359,7 +360,7 @@ class Merged:
             counters = struct.unpack_from('<QQ', self.patch.info, 0x120)
             self.moves = _Table(self.patch, moves, struct.Struct('<QQI'))        # position, source, from the update?
             self.counters = _Table(self.patch, counters, struct.Struct('<QII'))  # position, unused, counter part
-        elif self.base.is_patch:
+        elif not self.base or self.base.is_patch:
             raise Trouble('no_program', 'an update without its base game')
         info = (self.patch or self.base).info
         magic, _, self.master_size, _ = struct.unpack_from('<4sIII', info, 8)
@@ -375,6 +376,8 @@ class Merged:
         out = []
         for (start, source, from_update), at, length in self.moves.pieces(position, size):
             at += source - start
+            if not from_update and not self.base:
+                raise Trouble('no_program', 'this part of the game data is in the base game')
             out.append(self._patch_bytes(at, length) if from_update else self.base.read(at, length))
         return b''.join(out)
 
@@ -382,14 +385,39 @@ class Merged:
         return b''.join(self.patch.read(at, length, self.patch.prefix[:4] + struct.pack('>I', row[2]))
                         for row, at, length in self.counters.pieces(position, size))
 
-    def data(self, progress=None):
-        """Yield the finished game data (romfs.bin) in order. Each level of hashes is checked by the one above it."""
+    def _hashes(self):
+        """The hashes of the game data. Each level of hashes is checked by the one above it."""
         hashes = self.read(self.levels[0][0], self.levels[0][1])
         if hashlib.sha256(hashes.ljust(self.master_size, b'\0')[:max(self.master_size, len(hashes))]).digest() \
                 != self.master:
             raise Trouble('damaged', 'game data hashes')
         for position, size, bits in self.levels[1:5]:
             hashes = b''.join(self._checked(position, size, 1 << bits, hashes))
+        return hashes
+
+    def file(self, wanted):
+        """(path, bytes) of the first file whose path wanted(path) likes, or None. Checked like the whole, except for the
+        blocks it shares with a file of a base game that is not here."""
+        start, limit, bits = self.levels[5]
+        files = files_of(lambda at, size: self.read(start + at, size), limit)
+        path = next((name for name in sorted(files) if wanted(name)), None)
+        if path is None:
+            return None
+        hashes, (at, size), block = self._hashes(), files[path], 1 << bits
+        for first in range(at // block * block, at + size, block):
+            try:
+                data = self.read(start + first, min(block, limit - first))
+            except Trouble:
+                if self.base:
+                    raise
+                continue
+            if hashlib.sha256(data.ljust(block, b'\0')).digest() != hashes[32 * (first // block):][:32]:
+                raise Trouble('damaged', path)
+        return path, self.read(start + at, size)
+
+    def data(self, progress=None):
+        """Yield the finished game data (romfs.bin) in order, every block checked."""
+        hashes = self._hashes()
         position, size, bits = self.levels[5]
         done = 0
         for block in self._checked(position, size, 1 << bits, hashes):
