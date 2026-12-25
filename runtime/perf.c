@@ -250,16 +250,15 @@ int rt_knob(const char *name, const char *def) {
     return !strcmp(e, "ab") ? 2 : strcmp(e, "0") != 0;
 }
 
-// TOTK_KWORK (default 0): two shortcuts on guest threads that give the same results with less work: kernel.c eff_prio
-// and the lock hand-off walk the lock waiters only, nvn_api_cmd.c copy_touch leaves an unchanged used_at unwritten. Read once; "ab" switches
-// them with the A/B blocks.
+// TOTK_KWORK (default 0): a shortcut on guest threads that gives the same result with less work: nvn_api_cmd.c copy_touch
+// leaves an unchanged used_at unwritten. Read once; "ab" switches it with the A/B blocks.
 int rt_kwork(void) {
     static int mode = -1;
     int m = __atomic_load_n(&mode, __ATOMIC_ACQUIRE);
     if (m >= 0) return m;
     int want = rt_knob("KWORK", "0"), exp = -1;
     if (__atomic_compare_exchange_n(&mode, &exp, want, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-        rt_log("kwork: lock waiter list, unchanged used_at left unwritten %s (TOTK_KWORK)",
+        rt_log("kwork: unchanged used_at left unwritten %s (TOTK_KWORK)",
                want == 2 ? "in the B blocks (TOTK_AB)" : want ? "on" : "off");
         return want;
     }
@@ -292,7 +291,7 @@ void perf_present(uint64_t frame) {
     static uint64_t last, sum, max, n, win_start, ab_b;
     static int64_t win_prev[PERF_CNT_N];
     prof_render_tid = plat_thread_id();
-    if (rt_trace & RT_TRACE_SCHED) kern_sched_report(frame);
+    kern_present(frame);
     uint64_t now = kern_now_ns(), d = last ? now - last : 0;
     prof_sampler_frame(frame, now, last ? d : 0);
     uint64_t rep = ft_frame(frame, now, d);   // d is 0 on the first present: it only starts the period
@@ -302,7 +301,6 @@ void perf_present(uint64_t frame) {
         perfmon_frame(now, d, frame_ns, rep, __atomic_load_n(&counts[PERF_CNT_TEX_UP], __ATOMIC_RELAXED));
     bench_frame(frame, now, d, frame_ns);
     problem_report_frame(frame, now, d, frame_ns);   // the last seconds' frame times for a problem report
-    kern_core_diag_frame(frame, d);
     if (flight_on) flight_frame(frame, now, d, frame_ns, counts);
     if (!(rt_trace & RT_TRACE_PERF)) {
         memset(frame_ns, 0, sizeof frame_ns);

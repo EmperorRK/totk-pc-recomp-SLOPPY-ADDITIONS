@@ -52,7 +52,7 @@ PLUGIN_ABI_PATTERNS = (
     'memory.c', 'memory.h', 'mem_*.c', 'mem_*.h', 'memx.h',
     'svc.c',
     'dispatch.c', 'dispatch.h',
-    'kernel.c', 'kernel.h',
+    'kernel.c', 'kernel.h', 'kern_*.c', 'kern_int.h', 'threads.h',
     'cpu*.h', 'simd*.h', 'simd_lib.c',
     'host.h', 'hostfn.c', 'hostfn.h',
     'patches.c',

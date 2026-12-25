@@ -229,7 +229,7 @@ static uint64_t lifted_function_at(uintptr_t rip, uintptr_t *host) {
             if (f > last) last = f;
             if (f <= rip && f > best) best = f, guest = mods[i].addrs[k];
         }
-    // The lifted code is one range with the host code outside it (kernel.c ap_init checks that); an address above the
+    // The lifted code is one range with the host code outside it (kern_interrupt.c interrupt_setup checks that); an address above the
     // last function start is taken for host code, which costs only the last function's body.
     if (!best || rip > last) return 0;
     if (host) *host = best;
@@ -855,7 +855,7 @@ int main(int argc, char **argv) {
     plat_crash_hook(crash_handler);
     parse_trace();
     prof_start();
-    // Timed guest waits (kernel.c block_inner) sleep in whole milliseconds; at the default 15.6 ms tick a 1 ms wait
+    // Timed guest waits (kern_wait.c begin_wait) sleep in whole milliseconds; at the default 15.6 ms tick a 1 ms wait
     // costs a full tick. TOTK_TIMER_1MS=0 keeps the default for comparison.
     if (cfg_bool("TOTK_TIMER_1MS")) plat_timer_1ms();
     int power = plat_power_full();

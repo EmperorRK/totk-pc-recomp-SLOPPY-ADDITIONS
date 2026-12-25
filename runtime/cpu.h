@@ -21,7 +21,7 @@ typedef struct __attribute__((aligned(16))) Cpu {
     uint64_t nzcv;             // 272: the flags, in bits 31 to 28 as MRS shows them
     uint64_t tpidr, tpidrro;   // 280, 288
     uint64_t excl_addr, excl_val;   // 296, 304: the exclusive monitor (cpu_atomic.h)
-    void *thread;              // 312: the RtThread this Cpu belongs to (kernel.c)
+    void *thread;              // 312: the RtThread this Cpu belongs to (kern_int.h)
     uint64_t fpcr, fpsr;       // 320, 328: FPSR's flags are not kept up
     uint64_t excl_val_hi;      // 336
     uint64_t replace_depth;    // 344: more than 0 while the thread keeps to lifted functions (replace.h)
@@ -58,7 +58,7 @@ typedef void (*GuestFn)(Cpu *);   // our own functions that work on a Cpu: host 
 //
 // RT_LIFTED_ABI, the same for a whole build (tools/build_game.py --lifted-abi), says how they are called:
 //   2: with the System V convention on Windows too, where a call then saves no XMM registers and reserves no stack. The
-//      convention allows data below the stack pointer, which exceptions and kernel.c kern_ap_stub overwrite: such
+//      convention allows data below the stack pointer, which exceptions and kern_interrupt.c kern_ap_stub overwrite: such
 //      objects need -mno-red-zone, which build_game.py adds.
 //   1: with the system's convention; what a compile without flags gets.
 //   0: as 1, but with the Cpu's own address. An empty asm statement then keeps the compiler working from byte 128.
@@ -88,7 +88,7 @@ CPU_INLINE Cpu *rt_cpu(CpuB *cb) {
 // ---------------------------------------------------------------- what lifted code asks of the runtime
 
 void RT_LIFTED rt_dispatch(CpuB *cb);         // runs the function at c->pc (dispatch.c)
-void rt_spin_gate(Cpu *c, uint64_t head);     // one more round of a loop that waits for memory to change (kernel.c)
+void rt_spin_gate(Cpu *c, uint64_t head);     // one more round of a loop that waits for memory to change (kern_core.c)
 void rt_svc(Cpu *c, uint32_t number, uint64_t pc);
 void rt_brk(Cpu *c, uint32_t number, uint64_t pc) __attribute__((noreturn));
 void rt_udf(Cpu *c, uint64_t pc) __attribute__((noreturn));   // an instruction that does not exist or was not lifted
@@ -138,7 +138,7 @@ static inline void rt_fpcr_threshold(Cpu *c) {
 
 // Makes the host compute as FPCR says: flushing of denormal numbers is on or off with FZ, rounding always to nearest (the exact
 // paths switch it for one operation). Called where FPCR changes and where a host thread or fiber starts or resumes
-// guest code (hostfn.c rt_call, kernel.c).
+// guest code (hostfn.c rt_call, kern_thread.c).
 static inline void rt_fpcr_sync(Cpu *c) {
     rt_fpcr_threshold(c);
 #if defined(__x86_64__)

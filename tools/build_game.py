@@ -123,7 +123,7 @@ def set_cpu(cpu):
 
 
 # How lifted functions call each other (runtime/cpu.h RT_LIFTED_ABI). Form 2 gives them the System V calling convention on
-# Windows, whose red zone (128 bytes below rsp a leaf function may use) Windows and runtime/kernel.c kern_ap_stub do not
+# Windows, whose red zone (128 bytes below rsp a leaf function may use) Windows and runtime/kern_interrupt.c kern_ap_stub do not
 # spare, so it always comes with -mno-red-zone. The runtime's flags get the same: it calls lifted code and is called
 # by it. All forms compile the same generated C; 0 and 1 are for comparisons.
 LIFTED_ABI = 2
@@ -196,8 +196,8 @@ def set_pgo(pgo, out):
                  '-Wno-profile-instr-out-of-date', '-Wno-backend-plugin']
         if not WIN:
             # ELF: lld places the .text.hot and .text.unlikely sections of profiled functions apart from plain .text,
-            # so lifted code ends up on both sides of the runtime and runtime/kernel.c ap_init turns asynchronous
-            # preemption off. One .text keeps the runtime after the lifted code, as without a profile.
+            # so lifted code ends up on both sides of the runtime and runtime/kern_interrupt.c interrupt_setup turns
+            # interruptions off. One .text keeps the runtime after the lifted code, as without a profile.
             flags += ['-mllvm', '-profile-guided-section-prefix=false']
             LINK_FLAGS.append('-Wl,--call-graph-profile-sort=none')
     GEN_FLAGS.extend(flags + PGO_NAMES)
@@ -611,7 +611,7 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=(), runtime_lib=Non
     exist in out/obj and are link inputs without a compile edge. runtime_lib: a prebuilt library replaces the runtime
     objects except INSTALL_SIDE. make_lib: build only that library, from the runtime objects except INSTALL_SIDE.
     stamp: the install_stamp file, an extra input of the runtime objects and of the link. ours: the
-    native_build.Replacements of the lift; their objects come after the runtime's, since runtime/kernel.c takes all
+    native_build.Replacements of the lift; their objects come after the runtime's, since runtime/kern_interrupt.c takes all
     between the first and the last lifted function for lifted code."""
     inc = f'-I {cmd_path(RUNTIME)} -I {cmd_path(gen)}'
     vma = f'{cmd_path(DEPS / "include")} -I {cmd_path(DEPS / "include" / "vma")}' if DEPS else cmd_path(vma_include())

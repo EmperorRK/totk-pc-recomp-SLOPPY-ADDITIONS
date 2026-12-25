@@ -304,6 +304,7 @@ change passes these, all run with `.venv`:
 | `tests\nso_check.py` | the reader of NSO files and its LZ4 (`runtime\nso.c`), on whole, cut and damaged data, against a byte-by-byte model, and with planted faults | no |
 | `tests\dispatch_check.py` | jumps through registers and calls between host and guest (`runtime\dispatch.c`, `runtime\hostfn.c`) on made-up modules, wrong tables and jumps, and with planted faults | no |
 | `tests\memory_check.py` | the guest's memory (`runtime\memory.c`, `runtime\mem_*.c`): random memory SVCs against a model of every page, blocks that freeze while threads write, the pool, and with planted faults | no |
+| `tests\kernel_check.py` | the kernel (`runtime\kernel.c`, `kern_*.c`) on real threads: order and priorities of waits, time-outs, events, handles, cores, interruptions with all registers, lent priorities, fibers, many threads at once; versions with a planted fault have to fail |
 | `tests\svc_check.py` | the table of SVCs (`runtime\svc.c`): which part serves each one and with which arguments, the results, the SVCs that end the game with a message; versions with a planted fault have to fail |
 | `tests\memx_check.py` | the inline compares and copies of the replay (`runtime\memx.h`) against the C library, for every length up to 700 bytes, and with planted faults | no |
 | `tests\patch_switch_check.py` | the switches of the code patch sets (`runtime\patches.c`), with random commands against a model, and with planted faults | no |

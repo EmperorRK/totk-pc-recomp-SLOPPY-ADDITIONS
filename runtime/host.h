@@ -16,6 +16,7 @@
 #include "dispatch.h"
 #include "hostfn.h"
 #include "memory.h"
+#include "threads.h"
 
 // ---- logging and results
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // "[host] <msg>\n" to the log, one write
@@ -141,45 +142,7 @@ extern const char rt_port_version[];                       // VERSION at the bui
 #define RT_V110 (rt_game_version == 110)                    // 1.1.0: its own boot constants and data slots
 #define RT_V143 (rt_game_version >= 143)
 
-// ---- kernel (kernel.c)
-typedef struct RtThread RtThread;
-Cpu *kern_cpu(void);                                       // current guest thread's Cpu, NULL on host threads
-void kern_free_cores_note(void);                           // for crash reports: logs that free_cores = 1 lifted the
-                                                           // virtual core gate, nothing when the gate is on
-uint32_t kern_main_thread(Cpu **cpu);                      // main thread object and Cpu for the calling host thread
-                                                           // (main.npdm: 1 MiB stack at the top of the stack region,
-                                                           // priority 44, core 0); on the main thread: its handle
-void kern_run_on_guest_main(void (*fn)(Cpu *c));           // start the guest main host thread, run fn there, join
-int kern_core_away(void);                                  // give the virtual core up around a blocking host wait
-void kern_core_back(int *away);
-void kern_checkpoint(void);                                // preemption point, at every SVC and indirect call
-// A preempt request is pending for the thread (Cpu.thread): its RtThread starts with the flag (kernel.c).
-static inline int kern_preempt_pending(const void *thread) { return __atomic_load_n((const int *)thread, __ATOMIC_RELAXED); }
-// Set once before guest threads start (TOTK_CORE_DIAG, TOTK_ASYNC_PREEMPT): host calls (hostfn.c) and SVCs (svc.c) count their depth in
-// the thread's second int, so the kernel knows whether a core owner runs game code at the top level.
-extern int kern_host_track;
-static inline int *kern_host_depth(void *thread) { return (int *)thread + 1; }
-void kern_host_left(void *thread);                         // back at depth 0 with a preempt request pending
-int kern_core_diag_on(void);                               // TOTK_CORE_DIAG
-void kern_core_diag_frame(uint64_t frame, uint64_t interval_ns);   // perf_present, every present (also logs the
-                                                           // asynchronous preemption counters)
-void kern_chain_cpu(uint64_t *main_ns, uint64_t *workers_ns);   // CPU time since the last call (perf window): main thread; guest threads but main, render, replay
-int kern_guest_tids(uint32_t *tid, int max);               // the host tids of the live guest threads (profiler roles)
-void kern_sched_report(uint64_t frame);                    // TOTK_TRACE=sched: per-thread time split, on present
-uint32_t kern_handle_new(int kind, void *obj);             // kind: KERN_SESSION or KERN_TMEM (ipc.c)
-void *kern_handle_get(uint32_t h, int kind);
-void kern_handle_close(uint32_t h);                        // CloseHandle from the host side, any thread; fatal on a
-                                                           // bad handle
-enum { KERN_SESSION = 4, KERN_TMEM = 5 };
-uint32_t kern_event_new(void);                             // writable handle
-uint32_t kern_event_readable(uint32_t writable);
-void kern_event_signal(uint32_t writable);
-void kern_bind_system_event(Cpu *c, uint64_t ev, int autoclear);   // guest thread only
-void kern_signal_system_event(uint64_t ev);                // any thread
-int kern_signal_bound_system_event(uint64_t ev);           // any thread; 0 if not bound or destroyed
-int kern_svc(Cpu *c, uint32_t imm);                        // thread/sync SVCs; 1 if handled
-uint64_t kern_now_ns(void);
-extern uint64_t rt_guest_start_ns;   // kern_now_ns when the guest started (boot.c), 0 before
+// ---- SVCs (svc.c)
 typedef struct { uint64_t svcs, threads, host_calls; } RtStats;
 RtStats rt_stats(void);                                    // host_calls: hostfn_calls()
 

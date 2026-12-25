@@ -303,7 +303,6 @@ static const char *const known[] = {
     "COOP_VOICE",
     "COORDS",
     "COORDS_FEED",
-    "CORE_DIAG",
     "CRIT",
     "CRIT_OUT",
     "CURSOR_KEY",

@@ -79,17 +79,13 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
 
 #### Threads and cores
 
-Every guest thread is a host thread. TotK assumes Horizon's scheduler: three application cores, a thread runs only on a core in its affinity mask, and a higher-priority thread takes a core from a lower-priority one. The game keeps per-core data without locks and relies on that, so the host models it (`runtime/kernel.c`):
+Every guest thread is a host thread. TotK assumes Horizon's scheduler: three application cores, a thread runs only on a core in its affinity mask, and a higher-priority thread takes a core from a lower-priority one. The game keeps per-core data without locks and relies on that, so the host has a kernel of its own (`runtime/kernel.c` the SVCs, `runtime/kern_*.c` its parts, listed in `kern_int.h`; `threads.h` is what the rest of the runtime uses). One lock guards all of it. `tests/kernel_check.py` runs it without the game, on real threads and with planted faults.
 
-- Three virtual cores. A guest thread runs guest code only while it holds a core; the others wait in a priority-ordered list.
-- Preemption. When a waiting thread has a better priority than a holder on a core it may use, exactly one holder is flagged. The holder checks the flag at its next SVC and at every indirect call (`rt_dispatch`: two loads when nobody waits), checks again under the kernel lock that a better thread still waits, and only then hands its core over. The indirect-call check comes from SavageWindRecomp's BotW port; checking only at SVCs left a better thread waiting up to 26 ms.
-- Asynchronous preemption (from MacNativeGames 8bf0893, on unless `TOTK_ASYNC_PREEMPT=0`). Game code can run for
-  milliseconds with neither (`TOTK_CORE_DIAG=1` measures it): a waiter that has spun 250 us suspends the holder and,
-  if its host rip is in lifted code at host depth 0 (not inside a host call or SVC), moves it to `kern_ap_stub`, which
-  saves the volatile registers and gives the core up there. A holder of a guest mutex counts at the priority of its
-  best waiter, and one inside an SDK spin lock (TLR+0x100 `disable_count`) is not preempted: its interrupt flag is set
-  and the switch happens at SVC 0x36. `TOTK_ASYNC_PREEMPT=2` keeps those two without interrupting. The interruption is
-  Win32 (SuspendThread, SetThreadContext); another host needs a signal handler there, as MacNativeGames has.
+- Waiting (`kern_wait.c`). Threads that wait for a mutex, a condition variable or an address are in queues, the best priority first and equal ones by arrival. A thread looks for 20 us whether its wait is over (`TOTK_KSPIN_US`) before it sleeps, and gives its core away at once.
+- Three virtual cores (`kern_core.c`). A guest thread runs guest code only while it holds a core; a free one goes to the best thread that waits and may use it.
+- Giving way. When a thread that waits is better than a holder on a core it may use, exactly one holder is asked: the worst. It looks at its next SVC and at every indirect call (`rt_dispatch`: two loads when nobody asks), checks under the lock that a better thread still waits, and only then hands its core over.
+- Interruption (`kern_interrupt.c`, on unless `TOTK_ASYNC_PREEMPT=0`). Game code can run for milliseconds without either. After 250 us the thread that waits stops the holder and, if it is in lifted code and not in a host call, sends it to `kern_ap_stub`, which saves the registers and gives the core up there. A thread inside a spin lock of the SDK (TLR+0x100 counts them) keeps its core; TLR+0x102 tells it to call SVC 0x36 when it is out. `TOTK_ASYNC_PREEMPT=2` leaves only the interruption out.
+- Lent priorities. The owner of a mutex counts as much as the best thread that waits for it, also through a chain of mutexes.
 - Host work gives the core back. Queue submits, presents, GPU waits, shader translation, `nn::fs` calls and NVN memory pool setup run without a core (`NVN_BLOCKING`, `kern_core_away`), as the Switch blocks those threads in IPC, so a thread blocked in the driver or on a file does not hold up guest threads.
 - Spin waits. Loops that only another thread can end (857 in 1.4.3, 864 in 1.2.1, found by `tools/spin_waits.py`, the
   nxnative search) send their back-edges through `rt_spin_gate`, which pauses the core once per pass and hands it to a

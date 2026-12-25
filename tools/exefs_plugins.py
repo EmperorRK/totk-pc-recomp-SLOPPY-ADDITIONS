@@ -900,7 +900,7 @@ def yield_spins(img, text_end):
     to a head whose loop body holds a `yield` and no call or SVC; the yield is the hint code puts in a loop that waits
     for another thread (an exclusive
     byte lock in Zonai Fieldworks' hook wrappers, plugin+0xe3ff4 on 1.4.3). On the Switch the lock holder runs on its own
-    core; here both hold one of the three virtual cores (runtime/kernel.c), and a holder preempted for the spinner
+    core; here both hold one of the three virtual cores (runtime/kern_core.c), and a holder preempted for the spinner
     waits for that core while the spinner, which makes no SVC, keeps it: the game froze when Zonai Fieldworks turned a
     member off. A `spin` line sends each back-edge through rt_spin_gate, which hands the core to a waiting thread
     (tools/spin_waits.py finds the game's own waits; the installer has no disassembler, so this test is by word)."""

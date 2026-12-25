@@ -11,7 +11,7 @@
 // rt_dispatch. Every value the GOT can hold thus reaches the function rt_dispatch would run.
 //
 // What the stub no longer does is rt_dispatch's preempt check: a pending request is honoured at the next SVC, host-call
-// return, indirect call through rt_dispatch, or by the asynchronous preemption of runtime/kernel.c.
+// return, indirect call through rt_dispatch, or by the interruptions of runtime/kern_interrupt.c.
 #pragma once
 #include "cpu.h"
 

@@ -7,7 +7,7 @@
 // key of its uploaded art asset. A run that plays with ZGW (mods.c mods_zgw_on) shows TOTK_DISCORD_ZGW_IMAGE instead, the
 // key of the ZGW logo uploaded to the same application, and "ZGW" as the status's second line.
 //
-// One host thread owns the connection and never holds a virtual core (kernel.c: host work runs without one). It
+// One host thread owns the connection and never holds a virtual core (kern_core.c: host work runs without one). It
 // re-reads the settings when cfg_version changes (a menu change reaches it within half a second), connects to the
 // first of Discord's discord-ipc-0..9 pipes that answers, and writes the activity again every 60 s: that write is
 // the keep-alive, and one that fails closes the connection and tries again 15 s later. Discord clears the status by
