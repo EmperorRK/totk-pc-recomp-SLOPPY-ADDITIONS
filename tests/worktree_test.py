@@ -44,6 +44,14 @@ def is_link(path):
     return os.path.islink(path) or os.path.isjunction(path)
 
 
+def delete(folder):
+    """The folder of a test, with git's files, which are read-only."""
+    for path in folder.rglob('*'):
+        if path.is_file() and not is_link(path):
+            path.chmod(0o666)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def unlink_all(tree):
     """Takes the links in a folder away, so that deleting it cannot walk into them."""
     for path in tree.glob('*') if tree.is_dir() else ():
@@ -247,7 +255,7 @@ def life(seed, steps):
     finally:
         for tree in (folder / 'main checkout/.worktrees').glob('*'):
             unlink_all(tree)
-        shutil.rmtree(folder, ignore_errors=True)
+        delete(folder)
 
 
 def main():
