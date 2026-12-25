@@ -63,6 +63,7 @@ Run every row that matches your diff and list the results in the description. Co
 | `recomp/`, `runtime/cpu.h`, `runtime/simd.h` | the differential tests against Unicorn: `tests\diff\lift.py`, `simd.py`, `atomic.py`, `func.py`, `tests\flags_check.py`, `tests\excl_mt.py`; the same with a `--cpu v2` build |
 | `recomp/jumptables.py` | `tests\jumptables_check.py`: 0 disagreements on 1.2.1 and 1.4.3 |
 | `runtime/` | `--probe-kernel`, `--probe-vkexec`, `--probe-nvn-tex`, `--probe-shader`, plus the probe for the file you touched (list at the top of `runtime/main.c`) |
+| `tools/tkformats/` (the merger's archive, data and message files) | `dotnet run -c Release --project tests/tkformats_check -- <extracted RomFS>`; `python tests\mod_system_check.py`; a ZGW merge before and after with `--index`, compared line by line |
 | settings | `totk.exe --probe-cfg`; `python tests\settings_doc_check.py` |
 | button prompts | `.venv-py314\Scripts\python tests\romfs_prompts_test.py` |
 | mods, ExeFS patches | `.venv\Scripts\python tests\exefs_patches_test.py`; `totk.exe --probe-mods` |
@@ -71,6 +72,8 @@ Run every row that matches your diff and list the results in the description. Co
 | `tools/txtg.py`, `tools/imgops.py`, `tools/zgw_skin.py` (ZGW clean skin) | `python tests\zgw_skin_check.py`; a run with the generated mod above ZGW, cel shading off, screenshots before and after |
 | `runtime/quick_travel.c` (quick fast travel) | `python tests\quick_travel_check.py --cc <clang> <the two event files>` |
 | `runtime/armor_dye.c` (dye outfit) | `clang -std=gnu11 -Iruntime tests/armor_dye_test.c -o <out>`, then run it |
+| `runtime/armor_preview.c` (try on armor) | `clang -std=gnu11 -Iruntime tests/armor_preview_test.c -o <out>`, then run it |
+| `runtime/outfit_code.c` (outfit codes and cards) | `clang -std=gnu11 -Iruntime tests/outfit_code_test.c -o <out>`, then run it; a card made in the game, read back after a JPEG copy |
 | `runtime/heap_meter.c` (texture heap meter) | `python tests\heap_meter_check.py --clang <clang>` |
 | `runtime/heap_guard.c` (low-memory guard) | `python tests\heap_guard_check.py --clang <clang>` |
 | `runtime/durability_mult.c` (weapon durability) | `python tests\durability_mult_check.py --cc <clang>` |

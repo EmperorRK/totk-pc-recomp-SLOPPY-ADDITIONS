@@ -298,6 +298,7 @@ change passes these, all run with `.venv`:
 | `tests\diff\simd.py` | the whole FP/SIMD encoding space | no |
 | `tests\diff\atomic.py` | exclusive load/store sequences and ARMv8.1 atomics | no |
 | `tests\diff\func.py` | whole functions as the generator emits them, loops, jump tables and calls included (calls go to a stub that checks the registers at the call) | yes |
+| `tests\diff\symexec.py` | the symbolic execution behind the jump tables (`recomp/symexec.py`), every rule in random sequences | no |
 | `tests\flags_check.py` | the function-local flag helpers of `runtime\cpu.h` against its packed ones | no |
 | `tests\fpslim_check.py` | the scalar and vector FP ops of `runtime\simd_fp.h` against those of an earlier commit (`--base`, read from git), bit for bit under every FPCR.FZ/DN/RMode | no |
 | `tests\fpform_check.py` | the `RT_FPFORM` forms of the FP helpers (on in every `build_game.py` build) against the plain ones (`--no-fpform`), bit for bit, under every FPCR.FZ/DN/RMode, at -O1 and -O2; the s2d form relies on the CPU reading a denormal as zero under MXCSR.DAZ, so run it once on each CPU family | no |

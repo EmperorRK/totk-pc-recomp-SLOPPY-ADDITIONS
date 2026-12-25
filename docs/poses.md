@@ -26,6 +26,16 @@ game does not animate him while the world is stopped (in its own menus), so a ne
 Pick one under **Expression**. It stays through everything Link does, with or without an animation, until you pick
 *The game's own*.
 
+## ZGW's poses
+
+With ZGW, **Next ZGW pose key** and **Next ZGW pose button** under *Controls › Keybinds* step through the poses of ZGW's selfie
+camera while you play. Your character holds the pose whenever she stands still with nothing in her hands; after the last one she
+stands as in the game again. Neither is set by default.
+
+To keep to a few of them, step to one you like and switch on **Favorite pose** on this page. From then on the key uses the
+favorites only, and so do the *Poses when left alone* ([mods.md](mods.md#more-zgw-patches)). **Forget the favorite poses** goes
+back to all of them. A pose you pick in ZGW's own menu replaces the key's.
+
 ## No idle fidgeting
 
 Left alone, Link yawns, stretches or shakes out his hand now and then. **No idle fidgeting** keeps him in the plain

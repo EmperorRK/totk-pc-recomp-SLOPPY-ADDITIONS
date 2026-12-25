@@ -1,0 +1,18 @@
+<Project>
+
+  <!-- Every project of the build imports this file (tools/build_tkmerge.py sets CustomAfterMicrosoftCommonTargets), so
+       TkSharp's own project files stay as they are. It takes the packages SarcLibrary, Tkmm.BymlLibrary and MessageStudio
+       out and puts totk_formats.csproj in their place. CommunityToolkit.HighPerformance, which TkSharp's source uses, came
+       in with those packages. -->
+  <PropertyGroup>
+    <UsesOwnFormats>false</UsesOwnFormats>
+    <UsesOwnFormats Condition="'$(MSBuildProjectName)' == 'TkSharp.Core' or '$(MSBuildProjectName)' == 'TkSharp.Merging'">true</UsesOwnFormats>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UsesOwnFormats)' == 'true'">
+    <PackageReference Remove="SarcLibrary;Tkmm.BymlLibrary;MessageStudio" />
+    <PackageReference Include="CommunityToolkit.HighPerformance" Version="8.4.0" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)totk_formats.csproj" />
+  </ItemGroup>
+
+</Project>

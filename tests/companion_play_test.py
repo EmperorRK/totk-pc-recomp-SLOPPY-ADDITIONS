@@ -4,6 +4,7 @@ select one, what a switch keeps, refusals while the game runs, and the start of 
 Run: python tests/companion_play_test.py
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
 from installer import cli  # noqa: E402
-from installer.companion import api_mods, manager, mods, play, profiles, saves, server  # noqa: E402
+from installer.companion import (api_mods, manager, mods, play, profiles, ready, saves, server,  # noqa: E402
+                                 startset)  # noqa: E402
 from companion_saves_test import UID, make_profile  # noqa: E402
 from companion_test import request  # noqa: E402
 
@@ -290,6 +292,227 @@ class StartTest(Base):
         proc.poll.return_value = 3
         v = call('GET', '/api/play')[1]
         self.assertEqual((v['running'], v['exit_code']), (False, 3))
+
+
+class StartSettingsTest(Base):
+    def shown(self):
+        return {s['key']: s['value'] for s in startset.view(self.text())}
+
+    def test_the_table_is_the_games(self):
+        """Every value and default the page offers is one runtime/cfg.c metas[] has."""
+        metas = {m[0].lower(): (m[1], m[2]) for m in re.findall(
+            r'^    \{"(\w+)", "([^"]*)", (NULL|"[^"]*"), (?:LIVE|RESTART)\}', (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8'), re.M)}
+        for _, key, _, _, default, choices in startset.SETTINGS:
+            if key == startset.RAY_TRACING:
+                levels = metas['rt_preset'][1].strip('"').split('|')
+                self.assertTrue({v for v, _ in choices} <= set(levels))
+                continue
+            game_default, allowed = metas[key]
+            if default is not None:
+                self.assertEqual(default, game_default, key)
+                self.assertIn(default, [v for v, _ in choices], key)
+            allowed = allowed.strip('"')
+            for value, _ in choices:
+                if '..' in allowed:
+                    low, high = map(int, allowed.split('..'))
+                    self.assertTrue(low <= int(value) <= high, (key, value))
+                elif allowed != 'NULL':
+                    self.assertIn(value, allowed.split('|'), key)
+        source = (ROOT / 'runtime' / 'vk_hwrt.c').read_text(encoding='utf-8')
+        levels = {n: (m, sky, gi) for n, m, sky, gi in re.findall(r'\{"(\w+)", "(\w+)", (\d+), (\d+)\}', source)}
+        self.assertEqual(levels, startset.RT_LEVELS)
+
+    def test_a_change_writes_only_its_own_lines(self):
+        play.set_start(self.inst, {'scene_upscaler': 'dlss', 'hdr': '0'})
+        self.assertIn('scene_upscaler = dlss\n', self.text())
+        self.assertNotIn('hdr', self.text(), 'the default it already had')
+        self.assertTrue(self.text().startswith(INI.rstrip('\n')))
+        before = self.text()
+        for bad in ({'scene_upscaler': 'x'}, {'fps_limit': '30'}, {'mods_order': 'A'}, {'hdr': '1\nmods_disabled = B'}):
+            with self.assertRaises(manager.Refused, msg=repr(bad)):
+                play.set_start(self.inst, bad)
+        with saves.lock(self.main), self.assertRaises(manager.Refused):
+            play.set_start(self.inst, {'hdr': '1'})
+        self.assertEqual(self.text(), before)
+
+    def test_ray_tracing_is_the_menus_level(self):
+        play.set_start(self.inst, {'ray_tracing': 'medium'})
+        self.assertEqual(startset.values(self.text(), startset.RT_KEYS),
+                         {'hwrt': 'both', 'hwrt_sky': '60', 'rtgi': '0', 'rt_preset': 'medium'})
+        self.assertEqual(self.shown()['ray_tracing'], 'medium')
+        self.ini.write_text(self.text().replace('rtgi = 0', 'rtgi = 40'), encoding='utf-8')
+        self.assertEqual(self.shown()['ray_tracing'], 'custom')
+        play.set_start(self.inst, {'ray_tracing': 'off'})
+        self.assertEqual(self.shown()['ray_tracing'], 'off')
+        self.assertIn('rtgi = 40', self.text(), 'off keeps the parts, as the menu does')
+
+    def test_values_the_page_does_not_know_stay(self):
+        self.ini.write_text(INI + '[display]\noutput_res = 1234x700\nTOTK_HDR = "1"\ndlaa = 1\n', encoding='utf-8')
+        shown = self.shown()
+        self.assertEqual((shown['output_res'], shown['hdr'], shown['scene_upscaler']), ('1234x700', '1', 'dlss'))
+        play.set_start(self.inst, {'output_res': '1234x700', 'scene_upscaler': 'off'})
+        self.assertEqual(self.shown()['scene_upscaler'], 'off')
+        play.set_start(self.inst, {'output_res': ''})
+        self.assertNotIn('output_res', self.text())
+
+    def test_a_handheld_shows_its_own_default(self):
+        with mock.patch.object(startset, '_handheld', return_value='deck'):
+            self.assertEqual(self.shown()['scene_upscaler'], '')
+
+    def test_each_profile_keeps_its_own(self):
+        play.set_start(self.inst, {'scene_upscaler': 'fsr3', 'ray_tracing': 'high'})
+        pid = play.create(self.inst, 'Other')
+        play.select(self.inst, pid)
+        self.assertEqual(self.shown()['scene_upscaler'], 'fsr3', 'a new profile starts with the settings in use')
+        play.set_start(self.inst, {'scene_upscaler': 'dlss', 'ray_tracing': 'off', 'draw_distance': 'balanced'})
+        self.ini.write_text(self.text().replace('fullscreen = 0', 'fullscreen = 1'), encoding='utf-8')
+        play.select(self.inst, play.MAIN)
+        now = self.shown()
+        self.assertEqual((now['scene_upscaler'], now['ray_tracing'], now['draw_distance']), ('fsr3', 'high', 'off'))
+        self.assertIn('fullscreen = 1', self.text(), 'everything else is shared')
+        play.select(self.inst, pid)
+        now = self.shown()
+        self.assertEqual((now['scene_upscaler'], now['ray_tracing'], now['draw_distance']), ('dlss', 'off', 'balanced'))
+
+    def test_a_profile_from_before_takes_over_the_settings_in_use(self):
+        pid = play.create(self.inst, 'Old')
+        entries = play.load(self.inst)
+        del entries[1]['start']
+        play._store(self.inst, entries)
+        play.set_start(self.inst, {'hdr': '1'})
+        play.select(self.inst, pid)
+        self.assertEqual(self.shown()['hdr'], '1')
+
+
+class SafeStartTest(Base):
+    def test_it_runs_on_a_copy_and_writes_no_setting(self):
+        calls = []
+        before, tree = self.text(), saves.tree_hash(self.main / 'save' / UID)
+        for _ in range(2):   # the second one replaces the first one's copy
+            play.safe_start(self.inst, popen=lambda *a, **k: calls.append(k['env']))
+            (self.inst / 'safe-start' / 'save' / UID / 'slot_00' / 'progress.sav').write_bytes(b'played')
+        env, safe = calls[1], self.inst / 'safe-start'
+        self.assertEqual(env['TOTK_PROFILE_DIR'], str(safe))
+        self.assertEqual(set(env['TOTK_MODS_DISABLED'].split('|')), {'A', 'B'})
+        self.assertEqual((env['TOTK_SCENE_UPSCALER'], env['TOTK_HWRT'], env['TOTK_MODS_REBUILD']), ('off', 'off', 'off'))
+        self.assertEqual((self.text(), saves.tree_hash(self.main / 'save' / UID)), (before, tree))
+        self.assertEqual([p['name'] for p in play.view(self.inst)['profiles']], ['Main'])
+        with saves.lock(safe):
+            self.assertTrue(play.view(self.inst)['running'], 'a safe start counts as the running game')
+            with self.assertRaises(manager.Refused):
+                play.safe_start(self.inst, popen=self.fail)
+        self.assertTrue((safe / 'save' / UID).is_dir())
+
+    def test_the_overrides_are_keys_of_the_game(self):
+        source = (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8')
+        for key, value in play.SAFE_SETTINGS.items():
+            allowed = re.search(r'^    \{"' + key + r'", "[^"]*", (NULL|"[^"]*"),', source, re.M).group(1).strip('"')
+            self.assertTrue(allowed == 'NULL' or value in allowed.split('|'), key)
+
+
+class ReadyTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.cache = self.inst / 'build-cache'
+        self.cache.mkdir()
+        (self.cache / 'rebuild.txt').write_text('kit/python.exe\n-c\nx\n', encoding='utf-8')
+        self.cheats = ready._tools()[0]
+
+    def due(self):
+        return ready.rebuild_due(self.inst)
+
+    def built(self, name, rel, path, kind):
+        key, content = self.cheats.fnv(rel.encode()), self.cheats.fnv(path.read_bytes())
+        (self.cache / name).write_text(f'{key}\t{content}\t{kind}\t-\t\n', encoding='utf-8')
+
+    def test_nothing_to_do(self):
+        self.assertIsNone(self.due())
+
+    def test_patches_plugins_and_what_the_build_knows(self):
+        ips, sub = self.inst / 'mods/B/exefs/AB.ips', self.inst / 'mods/B/exefs/subsdk9'
+        ips.parent.mkdir()
+        ips.write_bytes(b'PATCH')
+        self.assertEqual(self.due()['mods'], ['B'])
+        self.built('exefs.status', 'B/exefs/AB.ips', ips, 'other')
+        self.assertIsNone(self.due())
+        ips.write_bytes(b'PATCH2')
+        self.assertEqual(self.due()['mods'], ['B'], 'the file changed after the build')
+        ips.unlink()
+        sub.write_bytes(b'plugin')
+        self.assertEqual(self.due()['mods'], ['B'])
+        self.built('plugins.status', 'B/exefs/subsdk9', sub, 'plugin')
+        self.assertIsNone(self.due())
+        shutil.copy(self.cache / 'plugins.status', self.cache / 'plugins.stale')
+        self.assertEqual(self.due()['mods'], ['B'])
+        (self.cache / 'plugins.stale').unlink()
+        mods.set_state(self.inst, ['B', 'A'], ['A', 'B'])
+        self.assertIsNone(self.due(), 'built and switched off')
+        shutil.rmtree(self.inst / 'mods/B')
+        self.assertTrue(self.due()['gone'])
+
+    def test_a_disabled_mod_waits_for_nothing(self):
+        (self.inst / 'mods/A/exefs').mkdir()
+        (self.inst / 'mods/A/exefs/AB.ips').write_bytes(b'PATCH')
+        self.assertIsNone(self.due())
+
+    def test_code_cheats(self):
+        (self.inst / 'exefs').mkdir()
+        (self.inst / 'exefs/main').write_bytes(b'NSO0' + bytes(0x3c) + bytes(range(32)))
+        folder = self.inst / 'mods/B/cheats'
+        folder.mkdir()
+        cheat = folder / '0001020304050607.txt'
+        cheat.write_text('[Data]\n04100000 00001000 00000001\n', encoding='utf-8')
+        self.assertIsNone(self.due(), 'the game runs a data cheat without a rebuild')
+        cheat.write_text('[Code]\n04000000 00001000 D503201F\n', encoding='utf-8')
+        self.assertEqual(self.due()['mods'], ['B'])
+        c = self.cheats.parse(cheat.read_text(), 'B')[0]
+        content = self.cheats.fnv(' '.join(f'{w:08X}' for w in c.words).encode())
+        (self.cache / 'cheats.status').write_text(f'{c.key}\t{content}\tcode\t0\t\n', encoding='utf-8')
+        self.assertIsNone(self.due())
+
+    def test_folder_mods_that_share_a_file_and_new_archives_are_merged(self):
+        for n in 'AB':
+            (self.inst / 'mods' / n / 'romfs/Pack').mkdir(parents=True)
+            (self.inst / 'mods' / n / 'romfs/Pack/x.pack.zs').write_bytes(n.encode())
+        self.assertIsNone(self.due(), 'A is off')
+        mods.set_state(self.inst, ['B', 'A'], [])
+        self.assertTrue(self.due()['merge'])
+        mods.set_state(self.inst, ['B', 'A'], ['A'])
+        (self.inst / 'mods/New.tkcl').write_bytes(b'x')
+        self.assertTrue(self.due()['merge'])
+
+    def test_a_rebuild_that_did_not_finish(self):
+        (self.inst / 'mods/B/exefs').mkdir()
+        (self.inst / 'mods/B/exefs/AB.ips').write_bytes(b'PATCH')
+        (self.cache / 'cheats.status').write_text('', encoding='utf-8')
+        self.assertFalse(self.due()['failed'])
+        (self.cache / 'rebuild.skip').write_text('0', encoding='utf-8')
+        os.utime(self.cache / 'cheats.status', (1, 1))
+        self.assertTrue(self.due()['failed'])
+
+    def test_rebuild_now_runs_the_setups_command_and_starts_nothing(self):
+        calls = []
+        ready.rebuild(self.inst, popen=lambda cmd, **k: calls.append((cmd, k['cwd'])))
+        self.assertEqual(calls, [([str(self.inst / 'kit/python.exe'), '-c', 'x', '--no-start'], str(self.inst))])
+
+    def test_update_view(self):
+        layout = mock.Mock(root=Path(self.tmp.name))
+        (Path(self.tmp.name) / 'VERSION').write_text('1.8.0-custom+abc', encoding='utf-8')
+        folder = self.cache / 'update'
+        folder.mkdir()
+        with mock.patch.object(ready.layouts, 'find', return_value=layout), \
+                mock.patch.object(ready.selfupdate, 'supported', return_value=None):
+            self.assertEqual(ready.update_view(self.inst)['state'], '')
+            for state, latest, want in (('available', '1.9.0', 'available'), ('ready', '1.8.0', 'current')):
+                (folder / 'status.json').write_text(f'{{"state": "{state}", "latest": "{latest}"}}', encoding='utf-8')
+                v = ready.update_view(self.inst)
+                self.assertEqual((v['state'], v['local']), (want, '1.8.0'))
+            with self.assertRaises(manager.Refused):
+                ready.update_run(self.inst, 'apply', popen=self.fail)
+        with mock.patch.object(ready.selfupdate, 'supported', return_value='a source build'):
+            self.assertEqual(ready.update_view(self.inst), {'state': 'unsupported'})
+            with self.assertRaises(manager.Refused):
+                ready.update_run(self.inst, 'check', popen=self.fail)
 
 
 if __name__ == '__main__':

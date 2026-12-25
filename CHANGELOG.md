@@ -10,7 +10,7 @@ and its 0.5.3 preview (v1.3.6.2 on).
 
 The latest setup includes the features below. Each dated entry records what changed in that release.
 
-- **TotK Companion** opens from General or the applications menu. Manage saves and mods (with TKMM options),
+- **TotK Companion** opens from *F1 › Companion* or the applications menu. Manage saves and mods (with TKMM options),
   edit hearts, stamina, items and more with the game closed, explore the Compendium map, read the ZGW wiki from your
   own ZGW app and review diagnostics before saving a report.
 - **Focus lock** measures the distance at the centre of the frame with F5 and keeps it while you reframe.
@@ -25,19 +25,19 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Texture packs tab:** import an HDPacks ZIP, 7z or RAR archive from the menu; it runs beside ZGW and keeps other
   mods' textures.
 - **Menu background:** a picture of your own from the `backgrounds` folder behind the settings menu, with fit,
-  darken and blur (General tab).
+  darken and blur (*F1 › System › Menu look*).
 - **Brazilian Portuguese on game 1.2.1 & multi-locale `.tkcl` merging:** import `Mals/USpt` from your own 1.4.3 files
-  under *F1 › General › Language* and merge `.tkcl` mods such as ZGW across every shipped game locale.
-- **Community performance reports:** press **Ctrl+F11** (or *F1 › Screen › Community benchmark*) for a 60-second run
+  under *F1 › System › Language* and merge `.tkcl` mods such as ZGW across every shipped game locale.
+- **Community performance reports:** press **Ctrl+F11** (or *F1 › Graphics › Frame rate › Benchmark*) for a 60-second run
   exported as a privacy-safe `totk-bench-<date>.txt` beside `totk.exe`.
-- **Problem reports:** press **Ctrl+F8** (or *F1 › Advanced › Save problem report*) to save one zip with the last 20
+- **Problem reports:** press **Ctrl+F8** (or *F1 › System › Problem reports*) to save one zip with the last 20
   seconds as a video, a screenshot, the frame times and inputs of those seconds, the log, your settings and mods, sized
-  to attach on Discord. The video needs *Problem recorder* on (Advanced tab, off by default); the Windows user and
+  to attach on Discord. The video needs *Problem recorder* on (same page, off by default); the Windows user and
   computer names are taken out.
 - **Presets matched to your device:** the setup detects a Steam Deck, ROG Ally, Legion Go / Go S, MSI Claw or desktop
   GPU tier and pre-fills a tested preset; *Recommended for this PC* resets to it with one click.
 - **Save backup store:** commit and boot snapshots of your saves live in `save-backup` with a manifest and a
-  configurable keep count (General tab).
+  configurable keep count (*F1 › Game › Saves*).
 - **Quiet in the background:** sound fades out while the game is in the background and an optional frame cap saves
   power (Sound and General tabs).
 - **Chroma** adjusts colour intensity separately for SDR and HDR while preserving hue and brightness.
@@ -50,7 +50,7 @@ The latest setup includes the features below. Each dated entry records what chan
 - **General tab** offers common frame rate limits and exact values from 30 to 240 fps.
 - **Hide / show the game HUD on a key or gamepad button** (F12 by default, the Home button bindable for the free
   camera combo too), and the HUD hides on its own while the free camera is on (on by default).
-- **Update from inside the game on Windows:** *F1 › General › Updates* checks, downloads and installs a new release and starts
+- **Update from inside the game on Windows:** *F1 › System › General › Updates* checks, downloads and installs a new release and starts
   the game again, or does it at every start with *Automatic updates*; it downloads only the files that changed and
   lists *What's new* in every release since yours.
 - **Mods merged by the setup:** drop a TKMM `.tkcl` archive such as ZGW into `mods\` and the setup merges it itself.
@@ -69,7 +69,7 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Autobuild share codes:** paste a code someone shared and the build joins your Autobuild history; share your own
   as a code or a `.cai` file (Autobuild tab).
 - **Translate the menu yourself:** export a template, fill it in and your language appears under *Menu language*,
-  with your name credited (General tab).
+  with your name credited (*F1 › System › Language*).
 - **Switch controllers:** HD rumble on a Pro Controller or a single Joy-Con, and the gyro restarts itself when it
   stays silent after a Bluetooth connection (Controls tab).
 - **Hide parts of the HUD** one by one, hide the sun's lens flare, and a list of the mods in use at start.
@@ -89,6 +89,84 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
+  45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
+- **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
+  default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
+  also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot
+  as well.
+- **More ZGW patches (new):** four more switches under ZGW on the Mods tab, all off by default. Your character keeps the
+  *expression* you picked in ZGW's menu in normal play; takes a *pose when left alone*; their *gear hides by itself* while you
+  explore and returns when you draw something or an enemy is near; and the Hylian *hood follows the weather*, up in rain,
+  snow and cold.
+- **Chest mimics (ZGW):** a choice under ZGW on the Mods tab for fewer, more or no treasure chests that turn out to be monsters
+  (`zgw_mimics`). *More* uses plain crates and barrels, so no real chest is lost.
+- **ZGW poses on a key:** a key or controller combo steps through ZGW's poses while you play, all of them or the
+  favorites you keep on *F1 › Camera › Poses* (`zgw_pose_key`, `zgw_pose_pad`; none by default).
+- **The game's own ambient occlusion can be turned down or off** (Lighting tab, Ambient occlusion, `game_ao`), so XeGTAO or the ray-traced occlusion can take its place (issue #435).
+- **Time stop always stops the clock:** the cheat left out the length of the clock's step instead of making it zero, which
+  relied on a leftover number being zero. It is now always zero.
+- **Outfit cards and codes** (Game › Outfits): make a portrait of Link that carries his outfit inside the picture, or
+  copy the outfit as a line of text. Others load it from the picture, a copied image or the text. Dyes and ZGW's skin,
+  hair, eye and nail colors go along if you want. A loaded outfit can be tried on in the inventory, put on or saved as an
+  armor set. Share cards in the Discord server's outfit forums, where a bot reads every card.
+
+## 1.9.1 — 2026-12-25
+
+In short: Setup works on Linux again, and updates from inside the game no longer get stuck.
+
+Highlights:
+
+- **Linux:** Setup finishes again. 1.9.0 stopped at its last step with "link failed" on every Linux PC.
+- **In-game updates:** a leftover folder that Windows will not delete no longer blocks them.
+- **Clearer reports:** when an update does fail, `logs/update-fail.log` names the file and the reason.
+- **ZGW's Zelda with Cel shading off:** one navel in the right place instead of two marks.
+- **Checks:** a Linux package with this fault can no longer be built.
+
+- **Setup finishes on Linux again:** 1.9.0 stopped at its last step on every Linux PC with "link failed" and
+  "undefined symbol: plat_mem_read_stats". Run the 1.9.1 AppImage over the same folder; saves and settings stay.
+- **In-game updates no longer get stuck on a leftover folder:** the update stopped with "setup is in use" every time when
+  Windows would not delete what an earlier update left behind. Read-only files are now deleted, anything else that
+  is stuck is left aside while the update goes on, and `logs/update-fail.log` names the file and Windows' reason. An
+  update that is stuck now needs one full Setup of 1.9.1.
+- **Zelda's navel sits in its hollow with Cel shading off:** ZGW draws it as a grey dot over a pale patch, a little below
+  the hollow in her body's shape, so smooth lighting showed two marks. The recomp no-cel-shading changes for ZGW's Zelda now
+  shade the hollow itself, on all 18 skin tones. Her original model is the ZGW team's work.
+
+## 1.9.0 — 2026-12-25
+
+In short: A new settings menu, weather and water you can shape, look presets, a stronger free camera, an actor randomizer, movement settings and dyes.
+
+Highlights:
+
+- **A new settings menu** with tabs along the top, one page per subject and the game in view beside it.
+- **Weather, water and air:** volumetric fog, sky color, wet ground, puddles, clearer water, fireflies and falling leaves.
+- **Look presets** you can save and share, which can switch by day, night and place, and every color preset in one list.
+- **Free camera:** pause the world, lock on to a character, record flights, stop at walls, pose Link and take sharper photos.
+- **Actor randomizer** and a bigger spawner, a live actor list, enemy health and damage numbers.
+- **Your Link:** walking, running and gliding speeds, stamina, gravity, size, dyed outfits and saved places to teleport to.
+- **No-cel-shading changes for ZGW's Zelda,** by courtesy of the ZGW team: no line across the forehead, metal and gems that look it.
+- **Faster game code and a Setup that recovers from crashes.** The first update builds the game's code again, so allow time for it.
+
+- **Mod merging with our own file code:** the part of Setup that merges TKMM mods reads and writes the game's archives, data
+  and messages with code written for this project. Mods merge as before, checked with ZGW on 1.2.1 and 1.4.3.
+- **Every color preset in one list, and a new one:** *Color profile* (*F1 › Graphics › Color*) now holds the built-in presets, the
+  eight looks from Setup and your own files from `color-presets`, where the files had a row of their own further down. A file
+  you put in the folder shows up without a restart, and the row keeps the name of the preset you picked. New among them is
+  **Nostalgic Daydream**, next to Lulu Preset, both for SDR.
+- **Gold, gems and stone on two outfits with Cel shading off:** the Gerudo outfit's gold trim looks like metal and its
+  rubies, blue drops and inlays like gems and polished stone, instead of cloth. On the Hylian set the belt buckles, the
+  glove hardware and the cape's clasp are metal, apart from the leather around them. Part of the recomp no-cel-shading
+  changes for ZGW's Zelda; Setup makes the new maps the next time it runs.
+- **ZGW chests on the map:** each ZGW chest you have opened gets a chest icon on the game's own map, on the layer it is on
+  (`map_zgw_chests`, off by default). Unopened chests stay hidden, and nothing goes into your save. Open the Companion's
+  map once with ZGW as its source to make the list. Asked for by Oompha.
+- **Fixed: a line on the ground where contact shadows stopped.** With DLSS or FSR below native, the grass above a level line
+  had no contact shadows when the camera pointed down toward the sun.
+  ([#376](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/376))
+- **Fixed: a glowing or dark outline behind the inventory.** With ambient occlusion on, the world behind the inventory got
+  darker the longer it stayed open, and Link's outline glowed in it.
+  ([#388](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/388))
 - **Free camera: one button to fly and to lock:** once the free camera is on, each tap of its button switches between
   flying and a locked view with Link free to move, and the position, angle, roll and zoom stay, so you can correct the
   framing as often as you like. Hold the button for half a second to go back to the game's camera, or set a button of
@@ -107,7 +185,8 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Companion, mod options while you play:** the options of a TKMM mod can be chosen and saved while the game runs.
   They were greyed out until you closed it. Close the game and start it again to merge the mod with your choice.
 - **The project's own license comes with every download:** Setup's `licenses` folder now holds it as
-  `TotK-Recomp-LICENSE.txt`, on Windows and Linux.
+  `TotK-Recomp-LICENSE.txt`, on Windows and Linux. The license texts of the parts inside our tools and the Linux
+  AppImages were missing and are there too, and an update download now brings the folder along.
 - **Smoother Purah Pad photos:** the photo is made from every pixel of the picture, where the game skipped most of them at
   a high resolution, so edges and fine detail come out clean. Photos keep their size, so the album and the photo quests
   work as before. ([#381](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues/381))
@@ -396,6 +475,16 @@ The latest setup includes the features below. Each dated entry records what chan
   scene sizes of the Quality to Ultra performance modes. After a restart.
 - **Infinite durability and infinite health are safer:** both cheats now ask the game for the maximum. Until now they
   read it from a place in memory where it only usually is. Nobody reported a wrong number.
+- **A new look for the TotK Companion:** it wears the colours of your F1 menu theme, your own colours included. The Play
+  page and the save slots show the picture of where you left Link, and the pages lost their clutter.
+- **Start settings before the game starts:** the companion's new page sets the resolution, upscaler, ray tracing, HDR,
+  language and more, and each profile keeps its own. **Fill in for this PC** picks them for your graphics card.
+- **Before you start:** the Play page says when your mods make the game rebuild and can do it ahead of time, backs up your
+  save, and finds and installs updates.
+- **Safe start:** starts once without mods and with plain settings on a copy of your save, to find out whether a mod or a
+  setting stops the game from starting.
+- **A rebuild keeps your language:** when mods made the game rebuild, the setup put the language back to the one chosen
+  at the first install.
 
 ## 1.8.0 — 2026-12-23
 

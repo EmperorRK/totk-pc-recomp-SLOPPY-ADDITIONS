@@ -1,12 +1,12 @@
 # Actor spawner
 
-The Cheats tab's **Spawn** group makes actors in front of Link, at the free camera or at map coordinates: enemies, weapons, bows and arrows, shields, roasted
+The *Game › Cheats* page's **Spawn** group makes actors in front of Link, at the free camera or at map coordinates: enemies, weapons, bows and arrows, shields, roasted
 and frozen food, materials, Zonai devices, animals and horses, and objects. Armor goes straight into your inventory. Game 1.2.1 and 1.4.3.
 
 ## Using it
 
 1. Load a save. Spawning needs Link in the world.
-2. Open the settings menu (F1), Cheats tab, **Spawn** group.
+2. Open the settings menu (F1), *Game › Cheats*, **Spawn** group.
 3. Pick a **Category** and an **Actor**. The names are the ones the game shows, read from your own game files and mods.
 4. Set **How many** (1 to 100, in rows of ten) and **Size** (10 to 1000 % of the actor's own).
 5. **Where** chooses the place:

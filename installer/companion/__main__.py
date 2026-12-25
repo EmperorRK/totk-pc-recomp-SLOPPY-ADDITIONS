@@ -1,6 +1,6 @@
 """python -m installer.companion [--page NAME] [--install DIR] [--profile DIR] [--new] [--selftest]
 
---page      the page to show: home, saves, report, mods, map, editor (default home)
+--page      the page to show: home, start, saves, report, mods, map, editor (default home)
 --install   the game install folder; default: the install this kit sits in (<install>/build-kit), else the last
             install the setup made (installer/recent.py)
 --profile   the save profile folder; default: found from the install (installer/companion/profiles.py)
@@ -14,7 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import browser, instance, paths, placement, server
+from . import browser, instance, paths, placement, play, server
 
 
 def default_install():
@@ -37,6 +37,9 @@ def main(argv=None):
     ap.add_argument('--new', action='store_true')
     ap.add_argument('--selftest', action='store_true')
     a = ap.parse_args(argv)
+    if os.environ.get('TOTK_SAFE_START'):   # opened from a safe start's game: its settings are not the player's
+        for name in ['PROFILE_DIR', 'MODS_DISABLED', 'SAFE_START', *play.SAFE_SETTINGS]:
+            os.environ.pop('TOTK_' + name, None)
     state = paths.state_dir()
     state.mkdir(parents=True, exist_ok=True)
     if a.selftest:

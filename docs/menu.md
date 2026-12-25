@@ -143,10 +143,11 @@ off the page shows the SDR grade, with HDR on (`hdr = 1`) the HDR grade, so a la
 appears once and acts on the output in use. The SDR and HDR values are separate ini keys (`color_sdr_*`,
 `color_hdr_*`), kept while the other output is shown.
 
-The page opens with the colour profile, the `.cube` LUT (read from `color-luts/`) with its strength, and **Compare with
-the game's colors**. **Basics** has exposure, contrast, saturation, brightness and temperature. **Your presets** loads and
-saves presets of your own (Setup puts eight colour looks in `color-presets/`: Hyrule Vivid, Cinematic, Golden Hour, Nordic
-Matte, Storybook, Bleach Bypass, Twilight, Noir), copies SDR grading to HDR and resets the profile. The folded groups hold
+The page opens with the **Color profile**: one list of the built-in presets (Lulu Preset and Nostalgic Daydream among
+them), the eight looks Setup puts in `color-presets/` (Hyrule Vivid, Cinematic, Golden Hour, Nordic Matte, Storybook,
+Bleach Bypass, Twilight, Noir) and your own files in that folder. Below it are the `.cube` LUT (read from `color-luts/`) with its strength, and **Compare with
+the game's colors**. **Basics** has exposure, contrast, saturation, brightness and temperature. **Your presets** saves the
+current values as a preset of your own, copies SDR grading to HDR and resets the profile. The folded groups hold
 the fine-tuning: Tone (curve, black and white point, pivot, shadows, highlights, gamma), Color balance (vibrance, chroma,
 hue, gains, monochrome), One color at a time, Split toning and fade, Clarity (SDR only), Automatic correction, and Output
 (SDR depth, dither, LUT interpolation and the live state of the grade).

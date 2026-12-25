@@ -995,13 +995,13 @@ def as_getter_sites(rec, name, module):
 
 # [ZGW] ZGW's plugin enters one of its callbacks through a small trampoline that re-bases LR first:
 # adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b <callback> (plugin0+0x7a110 in ZGW 1.0.8 and 1.1.0, the only
-# ldar x30,[x16] in its .text; the fork lifts that load as lda64, recomp/lifter.py ldst_excl). The slot, in the
+# ldar x30,[x16] in its .text; the fork lifts that load as lda64, recomp/lifter.py ordered). The slot, in the
 # plugin's .bss, holds the continuation the callback returns to. An ordinary lift tail-calls the callback and its
-# `ret` unwinds to main's caller instead (recomp/gen.py Emitter.trampoline_fn), so plugin_lines marks every match
+# `ret` unwinds to main's caller instead (recomp/emit.py Emitter.trampoline), so plugin_lines marks every match
 # with a `trampoline` line. The idea and the signature come from akashroshan135's ZGW adapter
 # (EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS issue #26); the code below is our own.
 def trampoline_sites(rec, name, module):
-    """`trampoline` lines for the LR-rebase trampolines of module's .text (recomp/gen.py Emitter.trampoline_fn),
+    """`trampoline` lines for the LR-rebase trampolines of module's .text (recomp/emit.py Emitter.trampoline),
     one per match; none when the plugin has no such trampoline. A match is the four words above, with the slot in
     the plugin's data or bss (the continuation its init writes there) and the `b` into the plugin's .text."""
     mods = {m['name']: m for m in rec['modules']}
@@ -1009,12 +1009,10 @@ def trampoline_sites(rec, name, module):
     lines = []
     for o in range(0, p['text_end'] - 12, 4):
         w = struct.unpack_from('<4I', img, o)
-        if w[2] != patches.TRAMP_LDAR or w[3] >> 26 != 5:
+        found = patches.trampoline_target(w, p['base'] + o)
+        if found is None or not p['text_end'] <= found[0] - p['base'] < len(img):
             continue
-        slot = patches.adrp_add(p['base'] + o, w[0], w[1])
-        if slot is None or not p['text_end'] <= slot - p['base'] < len(img):
-            continue
-        target = patches.branch_target(w[3], p['base'] + o + 12) - p['base']
+        slot, target = found[0], found[1] - p['base']
         lines.append(f'trampoline {module} {o:x} {slot - p["base"]:x} {target:x}'
                      '   # ZGW: re-bases LR before its callback')
     return lines

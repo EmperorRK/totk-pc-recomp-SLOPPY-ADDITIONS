@@ -9,6 +9,7 @@ folded.txt included. No game files.
 Run with .venv (lz4 and numpy, as recomp/): python tests/lift_cache_test.py
 """
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -27,9 +28,11 @@ sys.path.insert(0, str(ROOT / 'tests'))
 sys.path.insert(0, str(ROOT / 'tests' / 'diff'))
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'recomp'))
+import emit  # noqa: E402
 import gen  # noqa: E402
 import layout  # noqa: E402
 import patches  # noqa: E402
+from liftcache import ChunkKeys  # noqa: E402
 from check_content import GENERATED_MARKER  # noqa: E402
 from common import MSYS_BIN, compiler  # noqa: E402
 # The jump table module and the NSO writer of tests/exefs_patches_test.py; a change there changes this test's module,
@@ -300,7 +303,7 @@ class LiftCache(unittest.TestCase):
 
     def test_trampoline_is_in_the_key(self):
         """A `trampoline` line (recomp/patches.py) has gen.py emit the fixed body of an LR-rebase trampoline
-        (recomp/gen.py Emitter.trampoline_fn): read the continuation from the slot, call the callback, resume the
+        (recomp/emit.py Emitter.trampoline): read the continuation from the slot, call the callback, resume the
         dispatch there — not the tail call an ordinary lift makes, whose C return unwinds to the caller. The line is
         in the key: without it only the trampoline's chunk lifts again, and words that are no trampoline at the
         line's offset stop the lift."""
@@ -316,7 +319,7 @@ class LiftCache(unittest.TestCase):
 
         def patch(slot, tramp=True):
             # The plugin image is the module's memory image: its .text (here at offset 0, as the NSO's is) with the
-            # trampoline in it (recomp/gen.py open_module reads image[t0:t1] and hashes it against the plugin line).
+            # trampoline in it (recomp/discover.py open_module reads image[t0:t1] and hashes it against the plugin line).
             txt = text(slot)
             blob = nso(txt, JT_RO, JT_DATA)
             (self.d / 'exefs' / 'main').write_bytes(blob)
@@ -482,15 +485,11 @@ class LiftCache(unittest.TestCase):
         self.assertEqual(self.gen(patch_file(MOV_W8_200), 'fresh', '--no-cache')['chunks_reused'], 0)
         self.assertEqual(self.files(), self.files('fresh'))
 
-        import gen
-        fns = [(0x1000, 0x1010), (0x1010, 0x1020)]
-        args = ('m', 0, fns, {}, [], {}, [], None)
-        plain = gen.chunk_key(*args)
-        self.assertEqual(gen.chunk_key(*args, plt={}), plain)
-        self.assertEqual(gen.chunk_key(*args, plt={0x2000: 0x5000}), plain)
-        bound = gen.chunk_key(*args, plt={0x1010: 0x5000})
-        self.assertNotEqual(bound, plain)
-        self.assertNotEqual(gen.chunk_key(*args, plt={0x1010: 0x6000}), bound)
+        def key(plt):
+            return ChunkKeys('m', {'plt': plt}).key(0, [(0x1000, 0x1010), (0x1010, 0x1020)])
+        self.assertEqual(key({0x2000: 0x5000}), key({}))
+        self.assertNotEqual(key({0x1010: 0x5000}), key({}))
+        self.assertNotEqual(key({0x1010: 0x6000}), key({0x1010: 0x5000}))
 
         slots = {0x900: ('own', 0x1100), 0x908: ('ext', None), 0x910: ('nowhere', None), 0x918: ('data', None)}
         defs = {'main': {'ext': 0x7000}, 'sdk': {'ext': 0x8000, 'data': 0x8800}}
@@ -498,6 +497,27 @@ class LiftCache(unittest.TestCase):
         got = gen.plt_bindings(stubs, slots, defs, ['main', 'sdk'], {0x1100, 0x7000, 0x8000})
         self.assertEqual(got, {0x10: 0x1100, 0x20: 0x7000})
         self.assertEqual(gen.plt_bindings(stubs, slots, defs, ['sdk', 'main'], {0x1100, 0x7000, 0x8000})[0x20], 0x8000)
+
+    def test_every_emitter_input_is_in_the_key(self):
+        """The Emitter takes nothing but the module, its starts, the options and what has a part in the key; a change of any
+        input at an address of the chunk, or of one without addresses, changes the key."""
+        table = patches.Table()
+        inputs = {**table.inputs_for('m', 0x1000), 'plt': {}}
+        options = {'reg_locals', 'callee_saved', 'v_locals', 'v_trust', 'fn_enter_all', 'plt_direct'}
+        self.assertEqual({*inputs, *options, 'self', 'mod', 'starts'}, {*inspect.signature(emit.Emitter.__init__).parameters})
+        self.assertEqual(options, {*gen.emitter_options(Mock())})
+
+        def key(**changed):
+            return ChunkKeys('m', {**inputs, **changed}).key(0, [(0x1000, 0x1010)])
+        inside = {'patched': {0x1004: [(0, [1])]}, 'picks': {0x1004: (0, {1: 1})}, 'codes': {0x1004: [(0, 1)]},
+                  'spins': {0x1004: 0x1000}, 'hooks': {0x1000}, 'origs': {0x1000}, 'tramps': {0x1000: (1, 2)},
+                  'replaced': {0x1000: 0}, 'plt': {0x1000: 0x5000}}
+        keys = [key(), key(hooks_off=True), key(hooks=set()), *(key(**{name: value}) for name, value in inside.items())]
+        self.assertEqual(len(set(keys)), len(keys))
+        for name, value in inside.items():
+            empty = type(value)()
+            moved = {a + 0x100 for a in value} if isinstance(value, set) else {a + 0x100: v for a, v in value.items()}
+            self.assertEqual(key(**{name: moved}), key(**{name: empty}), name)
 
     def test_generator_sources_are_in_the_key(self):
         """A copy of the generator lifts everything again after a comment in its lifter.py changes, and nothing

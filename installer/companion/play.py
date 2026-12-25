@@ -1,18 +1,23 @@
-"""Play profiles: a save folder and a mod list each, and the start of the game with one of them.
+"""Play profiles: a save folder, a mod list and start settings each, and the start of the game with one of them.
 
 totk.ini alone says which profile is played. Its profile_dir key names the save folder (runtime/main.c portable_paths;
 absent or empty: <install>/profile) and its mods_* keys the mod list, so the Play button, the game's own shortcut, a
-restart from the F1 menu and a rebuild all start the same profile. Every other setting stays shared by all profiles.
+restart from the F1 menu and a rebuild all start the same profile. The start settings (startset.py KEYS) are kept per
+profile in the same way; every other setting stays shared by all profiles.
 
 <install>/profiles/profiles.json keeps what totk.ini does not: each profile's name, folder and last start, and the mod
 list of the profiles that are not in use. The list of the profile in use is always the one in totk.ini, which F1 and
-the Mods page edit; select() stores it in profiles.json before it writes the next profile's. The one replace of
+the Mods page edit; select() stores it in profiles.json before it writes the next profile's. A profile made before
+start settings were kept per profile has none stored: it takes over the ones in use at its first switch. The one replace of
 totk.ini is the switch itself: a crash before it leaves the old profile in use, whole.
 
 "Main" is the save folder the install had before the first extra profile. It is never moved, and cannot be removed.
 A new profile lives in <install>/profiles/<id>/. Removing one moves its folder to <install>/profiles-removed/.
 
 A mod installed after a profile's list was stored is switched off in that profile, so a profile without mods stays so.
+
+safe_start() starts the game once with every mod off and plain picture settings, on a copy of the save in
+<install>/safe-start. It passes all of that in the environment, which wins over totk.ini, and writes nothing there.
 
 Every change holds the profile lock of all profiles of the install: they share one totk.ini and one mods folder.
 """
@@ -26,12 +31,17 @@ import time
 from pathlib import Path
 
 from .. import ini
-from . import manager, mods, paths, profiles, saves
+from . import manager, mods, paths, profiles, saves, startset
 from .manager import Refused
 
 FOLDER = 'profiles'
 REMOVED = 'profiles-removed'
 MAIN = 'main'
+SAFE = 'safe-start'
+# What a safe start overrides, beside the save folder and the mods.
+SAFE_SETTINGS = {'MODS_REBUILD': 'off', 'FULLSCREEN': '0', 'OUTPUT_RES': '1920x1080', 'RENDER_SCALE': 'game',
+                 'SCENE_UPSCALER': 'off', 'DLAA': '0', 'FRAME_GEN': 'off', 'HWRT': 'off', 'HDR': '0', 'MSAA': 'off',
+                 'DRAW_DISTANCE': 'off', 'REFLEX': 'off'}
 MOD_KEYS = ('mods_order', 'mods_disabled', 'mods_options', 'mods_no_code')
 MAX_NAME = 40
 REBUILD_STARTS = 15   # seconds from the game's rebuild.skip until the setup holds its lock
@@ -95,6 +105,8 @@ def folders(install):
         p = folder_of(install, e)
         if p.is_dir() and not any(_same(p, q) for q in out):
             out.append(p)
+    if (Path(install) / SAFE).is_dir():
+        out.append(Path(install) / SAFE)
     return out
 
 
@@ -256,7 +268,8 @@ def create(install, name, copy_saves=False, with_mods=True):
             if stage.exists():
                 shutil.rmtree(stage, ignore_errors=True)
         entry = {'id': pid, 'name': name, 'dir': f'{FOLDER}/{pid}',
-                 'mods': mod_list(install) if with_mods else without_mods(install)}
+                 'mods': mod_list(install) if with_mods else without_mods(install),
+                 'start': startset.values(_read_ini(install)[0])}
         _store(install, entries + [entry])
         return pid
 
@@ -282,11 +295,15 @@ def select(install, pid):
         if not folder_of(install, entry).is_dir():
             raise Refused(f'The folder of {entry["name"]} is gone: {folder_of(install, entry)}')
         text, bom = _read_ini(install)
-        here['mods'] = mod_list(install)
+        here['mods'], here['start'] = mod_list(install), startset.values(text)
         wanted = _mods_now(install, entry.get('mods') or without_mods(install))
         _store(install, entries)
         for key in MOD_KEYS:
             text = _put(text, key, wanted[key], 'mods')
+        start = entry.get('start') or {}
+        for key in startset.KEYS:
+            if isinstance(start.get(key), str) and start[key] != here['start'][key]:
+                text = _put(text, key, start[key], startset.section(key))
         _write_ini(install, _put(text, 'profile_dir', entry['dir'], 'profile'), bom)
 
 
@@ -316,8 +333,18 @@ def remove(install, pid):
         return str(dest) if dest else None
 
 
-def start(install, popen=subprocess.Popen):
-    """Start the game with the profile in use."""
+def set_start(install, wanted):
+    """Write the Start settings page's {setting: value} for the profile in use."""
+    with locked(install):
+        text, bom = _read_ini(install)
+        new = startset.changes(text, wanted)
+        for key, value in new.items():
+            text = _put(text, key, value, startset.section(key))
+        if new:
+            _write_ini(install, text, bom)
+
+
+def _launch(install, popen, env=None):
     install, exe = Path(install), exe_of(install)
     if not exe.is_file():
         raise Refused(f'{exe.name} is not in the install folder. Run the setup first.')
@@ -326,10 +353,36 @@ def start(install, popen=subprocess.Popen):
         raise Refused('The game is already running, or the companion is still changing its files.')
     flags = subprocess.DETACHED_PROCESS if os.name == 'nt' else 0
     try:
-        proc = popen([str(exe)], cwd=str(install), creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=os.name != 'nt')
+        return popen([str(exe)], cwd=str(install), creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=os.name != 'nt', env=env)
     except OSError as e:
         raise Refused(f'The game did not start: {e}') from None
+
+
+def safe_start(install, popen=subprocess.Popen):
+    """Start the game once on a fresh copy of the profile's save, with every mod off and plain picture settings. The
+    copy an earlier safe start left is replaced."""
+    install = Path(install)
+    with locked(install):
+        src, dest = profiles.profile_of(install), install / SAFE
+        stage = install / (SAFE + '.new')
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir()
+        if profiles.users_in(src):
+            _copy_saves(src, stage)
+    # Outside the locks: Windows does not remove a folder whose lock file is open.
+    if dest.exists():
+        shutil.rmtree(dest)
+    os.rename(stage, dest)
+    env = dict(os.environ, TOTK_SAFE_START='1', TOTK_PROFILE_DIR=str(dest),
+               TOTK_MODS_DISABLED='|'.join(mods._entries(mods.mods_dir(install))),
+               **{'TOTK_' + k: v for k, v in SAFE_SETTINGS.items()})
+    return _launch(install, popen, env)
+
+
+def start(install, popen=subprocess.Popen):
+    """Start the game with the profile in use."""
+    proc = _launch(install, popen)
     try:
         entries = load(install)
         entry = current(install, entries)
@@ -359,8 +412,10 @@ def view(install):
     for e in entries:
         folder = folder_of(install, e)
         stored = mod_list(install) if e is here else _mods_now(install, e.get('mods') or without_mods(install))
+        slot, saved = saves.last_slot(folder)
         out.append({'id': e['id'], 'name': e['name'], 'path': str(folder), 'current': e is here,
                     'main': e['id'] == MAIN, 'exists': folder.is_dir(), 'saves': bool(profiles.users_in(folder)),
+                    'saved': saved, 'picture': bool(slot and saves.picture(slot)),
                     'play_seconds': play_seconds(folder), 'last_played': e.get('last_played'),
                     'mods': _counts(install, stored)})
     return {'profiles': out, 'running': running(install), 'building': building(install),

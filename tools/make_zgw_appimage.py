@@ -22,6 +22,9 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import license_texts  # noqa: E402
+
 PINS = {   # the release and tools of tools/make_release_linux.py PINS; the Python is that release's stripped build
     'python': ('https://github.com/astral-sh/python-build-standalone/releases/download/20261026/'
                'cpython-3.14.10%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz',
@@ -32,8 +35,10 @@ PINS = {   # the release and tools of tools/make_release_linux.py PINS; the Pyth
                 '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d'),
 }
 
-# The parts of the standard library the converter never uses: tests, the IDLE editor, pip and the headers.
-DROP = ['include', 'share', 'bin/idle3', 'bin/pydoc3', 'bin/pip', 'bin/pip3']
+# The parts of the standard library the converter never uses: tests, the IDLE editor, pip and the headers, and _dbm,
+# which holds Berkeley DB: its licence would ask for the source of what uses it.
+DROP = ['include', 'share', 'bin/idle3', 'bin/pydoc3', 'bin/pip', 'bin/pip3',
+        'lib/python3.14/lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so']
 DROP_LIB = ['test', 'idlelib', 'ensurepip', 'lib2to3', 'pydoc_data', 'site-packages', 'turtledemo', 'unittest',
             'config-3.14-x86_64-linux-gnu', 'tkinter/test']
 
@@ -113,12 +118,12 @@ def build(out, version, cache):
         shutil.copy2(ROOT / 'tools' / 'zgw' / 'linux' / 'zgw_converter.py', app / 'zgw_converter.py')
         (app / 'VERSION').write_text((version or 'dev') + '\n', encoding='utf-8')
         lic = app / 'licenses'
-        lic.mkdir()
-        shutil.copy2(ROOT / 'LICENSE', lic / 'TotK-Recomp-LICENSE.txt')
+        license_texts.copy_texts(lic, 'converter')
         for name in ('LICENSE.txt', 'lib/python3.14/LICENSE.txt'):
             if (py / name).is_file():
                 shutil.copy2(py / name, lic / 'Python-LICENSE.txt')
                 break
+        license_texts.require_texts(app, 'converter')
         (app / 'AppRun').write_text(APPRUN, encoding='utf-8', newline='\n')
         (app / 'AppRun').chmod(0o755)
         (app / 'zgw-converter.desktop').write_text(DESKTOP, encoding='utf-8', newline='\n')

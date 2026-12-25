@@ -76,10 +76,12 @@ typedef struct {
     // (VK_JOB_SCENE_LATE, vk_scene.c: the sun shafts at the bloom chain's first pass), or the ray-traced sun shadows
     // that go into the sunlight term before the lighting composite (VK_JOB_SCENE_SUN, vk_scene.c), or the
     // water in the G-buffer before it is lit (VK_JOB_WATER, vk_water.c), the normals kept for the wet surfaces
-    // (VK_JOB_WET_KEEP, vk_wet.c). The chunk that
+    // (VK_JOB_WET_KEEP, vk_wet.c), the game's own occlusion scaled in its lighting target (VK_JOB_GAME_AO,
+    // vk_game_ao.c). The chunk that
     // holds the op records it.
     enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
-           VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP };
+           VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP,
+           VK_JOB_GAME_AO };
 typedef struct VkExecJob {
     const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
     uint32_t pos;                        // vk_exec.c: that op's position (VkExec.pos before it), what run_job matches:
@@ -91,7 +93,8 @@ typedef struct VkExecJob {
                                          // (mask) or the scaling pass's target (evaluation; no tex: in place);
                                          // frame generation: the picture to copy; scene_fx: scene colour & linear depth
     VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
-                                         // (no img: none in this frame); scene_fx: the same target
+                                         // (no img: none in this frame); scene_fx: the same target; game_ao: the
+                                         // same target, whose blue is the game's own occlusion
     VkExecTarget amb, lamps;             // scene_fx: the lighting pass's third target, layer 0 (the game's ambient
                                          // light plus its own lights' diffuse light), and the quarter-size image
                                          // those lights were rendered into (vk_pass.c vk_pass_is_lamp_light); no

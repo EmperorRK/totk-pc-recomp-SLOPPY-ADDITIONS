@@ -102,7 +102,7 @@ def main(argv):
     print(f'# {version}\n\n{body}\n\n'
           f'## Install or update\n\n'
           f'Download `SLOPPY-ADDITIONS-{version}-windows.zip`. It installs and updates.\n\n'
-          f'- **From the game (already playing):** *F1 › General › Updates* downloads only the files that changed '
+          f'- **From the game (already playing):** *F1 › General › Updates* (from 1.9.0 on *F1 › System › General*) downloads only the files that changed '
           f'and installs them; *What\'s new* there lists the changes of every release you skipped.\n'
           f'- **With the download:** unpack it into a new folder, run its `TotK-Setup.exe` '
           f'([README]({REPO}#installing)) and pick your existing install folder to update it, or a new one.\n\n'

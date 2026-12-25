@@ -41,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
+import license_texts  # noqa: E402
 import make_custom_setup  # noqa: E402
 import make_release as mr  # noqa: E402
 import runtime_abi  # noqa: E402
@@ -290,7 +291,28 @@ def runtime_lib(out, llvm, sysroot, pgo):
     with Image.open(ROOT / 'runtime' / 'totk.ico') as ico:
         ico.size = max(ico.ico.sizes())
         ico.convert('RGBA').save(rt / 'totk.png')
+    for name in ('libtotkrt.a', 'libtotkrt-v2.a'):
+        check_platform_symbols(rt / name)
     return build
+
+
+def missing_platform_symbols(nm_output):
+    """The plat_* functions (runtime/platform/platform.h) a library's objects use and none of them defines, from
+    nm's output."""
+    used, defined = set(), set()
+    for kind, name in re.findall(r'\b([A-Za-z]) (plat_\w+)\s*$', nm_output, re.M):
+        (used if kind == 'U' else defined).add(name)
+    return sorted(used - defined)
+
+
+def check_platform_symbols(lib):
+    """Stop on a platform function only Windows has: nothing else here links a game, so it would first show as
+    "undefined symbol" on the player's PC, at the end of the setup."""
+    r = subprocess.run(['nm', str(lib)], capture_output=True, text=True, check=True)
+    if ' T plat_' not in r.stdout:
+        sys.exit(f'{lib.name}: nm lists no platform functions, so they cannot be checked')
+    if missing := missing_platform_symbols(r.stdout):
+        sys.exit(f'{lib.name}: not defined for Linux: {", ".join(missing)}')
 
 
 def used_sysroot_files(out, llvm, sysroot, rtlib_build):
@@ -432,8 +454,9 @@ def build_tk_xft(out, llvm, sysroot):
 def build_python(out, llvm, sysroot):
     src = mr.unpack('python-linux') / 'python'
     py = out / 'python'
+    # _dbm holds Berkeley DB, whose licence would ask for the source of what uses it; nothing here does
     shutil.copytree(src, py, symlinks=True,
-                    ignore=shutil.ignore_patterns('test', 'idlelib', 'turtledemo', '__pycache__', '*.a'))
+                    ignore=shutil.ignore_patterns('test', 'idlelib', 'turtledemo', '__pycache__', '*.a', '_dbm.*.so'))
     exe = py / 'bin' / 'python3'
     env = dict(os.environ, PIP_DISABLE_PIP_VERSION_CHECK='1')
     run([exe, '-m', 'pip', 'install', '--no-compile', '--only-binary', ':all:', '-r',
@@ -459,8 +482,8 @@ def collect_licenses(out, sysroot):
     lic = out / 'licenses'
     lic.mkdir(parents=True, exist_ok=True)
     doc = sysroot / 'usr' / 'share' / 'doc'
+    license_texts.copy_texts(lic, 'linux')
     pairs = [
-        (ROOT / 'LICENSE', mr.PROJECT_LICENSE),
         (mr.fetch('llvm-license'), 'llvm-LICENSE.txt'),
         (doc / 'libsdl3-0' / 'copyright', 'SDL3-copyright.txt'),
         (doc / 'libopus0' / 'copyright', 'opus-copyright.txt'),
@@ -714,6 +737,7 @@ def main():
     # the fork's version stamp, the one the Windows setup carries (tools/make_custom_setup.py custom_version)
     (out / 'VERSION').write_text(make_custom_setup.custom_version() + '\n', encoding='utf-8')
     collect_licenses(out, sysroot)
+    license_texts.require_texts(out, 'linux')
     build_entry(out)
     mr.check_folder(out)
     check_glibc(out)

@@ -202,8 +202,7 @@ def main():
         (tmp / 'harness.c').write_text(HARNESS, encoding='utf-8')
         rt = ROOT / 'runtime'
         exe = tmp / 'check.exe'
-        srcs = [tmp / 'harness.c', rt / 'ui_text_user.c', rt / 'ui_text.c', rt / 'ui_text_langs.c',
-                rt / 'ui_text_langs_es_it.c', rt / 'ui_text_langs_cjk.c', rt / 'ui_text_langs_vi.c']
+        srcs = [tmp / 'harness.c', rt / 'ui_text_user.c', rt / 'ui_text.c', *sorted(rt.glob('ui_text_langs*.c'))]
         subprocess.check_call([cc, '-std=gnu17', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
                                '-I', str(rt), '-I', str(inc), *map(str, srcs), '-o', str(exe)], env=env)
         run = tmp / 'run'

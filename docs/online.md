@@ -1,6 +1,6 @@
 # Local co-op test on 1.4.3
 
-Online co-op is not finished, so the game does not offer it: the Online tab and the chat keys are in the menu only with `online_tab = 1` in `totk.ini`. Setup makes the mod it needs (CoopPeer) only when it was packed with `tools/make_custom_setup.py --online`, and that Setup also turns the tab on.
+Online co-op is not finished, so releases do not have it: no setting and no environment variable turns it on there. Only a game built with `tools/build_game.py --online`, or by a Setup packed with `tools/make_custom_setup.py --online`, can use it. In such a build the Online tab and the chat keys are in the menu with `online_tab = 1` in `totk.ini`. That Setup also makes the mod it needs (CoopPeer), turns the tab on and brings the server program.
 
 This is an experimental build. Use separate copies of the profile and save for every game. Keep testing on loopback while the relay lacks authentication and the mod compatibility check is incomplete.
 

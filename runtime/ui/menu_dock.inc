@@ -43,7 +43,7 @@ static std::vector<DockPage> kDock = {
         {kNoText, "", false, TAB_MATERIALS}}},
     {UI_MENU_GROUP_GRAPHICS, UI_MENU_TAB_LIGHTING, {
         {UI_MENU_GRP_SHADOWS, "SHADOW_RES SHADOW_SCALE SHADOW_RANGE PCSS CONTACT_SHADOWS", false},
-        {UI_MENU_DOCK_GRP_DEPTH_AND_BOUNCE, "GTAO_QUALITY GTAO_STRENGTH GTAO_RADIUS SSGI_QUALITY SSGI_BOUNCE", false},
+        {UI_MENU_DOCK_GRP_DEPTH_AND_BOUNCE, "GTAO_QUALITY GTAO_STRENGTH GTAO_RADIUS GAME_AO SSGI_QUALITY SSGI_BOUNCE", false},
         {UI_MENU_DOCK_GRP_REFLECTIONS, "SSR_QUALITY SSR_STRENGTH", false},
         {UI_MENU_GRP_WLIGHT, "WORLD_LIGHTS WORLD_LIGHT_COLOR WORLD_LIGHT_BRIGHTNESS WORLD_LIGHT_RADIUS WORLD_LIGHT_SHADOWS ##wlight_place ##wlight_clear", false},
         {UI_MENU_DOCK_GRP_RADIANT_ARMOR, "SCENERY_GLOW SCENERY_GLOW_REACH", false}}},
@@ -73,7 +73,7 @@ static std::vector<DockPage> kDock = {
     {UI_MENU_GROUP_GRAPHICS, UI_MENU_TAB_COLOR, {
         {kNoText, "COLOR_PRESET COLOR_LUT COLOR_LUT_STRENGTH COLOR_BYPASS", false},
         {UI_MENU_DOCK_GRP_BASICS, "COLOR_SDR_EXPOSURE COLOR_HDR_EXPOSURE COLOR_SDR_CONTRAST COLOR_HDR_CONTRAST COLOR_SDR_SATURATION COLOR_HDR_SATURATION COLOR_SDR_BRIGHTNESS COLOR_SDR_SCENE_TEMP COLOR_HDR_TEMP", false},
-        {UI_MENU_DOCK_GRP_YOUR_PRESETS, "##cg_user_preset ##cg_save_preset ##cg_copy_hdr ##cg_reset", false},
+        {UI_MENU_DOCK_GRP_YOUR_PRESETS, "##cg_save_preset ##cg_copy_hdr ##cg_reset", false},
         {UI_MENU_GRP_CG_TONE, "COLOR_CURVE COLOR_GAME_GRADE COLOR_SDR_BLACK COLOR_SDR_WHITE COLOR_SDR_PIVOT COLOR_HDR_PIVOT COLOR_SDR_SHADOWS COLOR_SDR_HIGHLIGHTS COLOR_SDR_SCURVE COLOR_SDR_GAMMA COLOR_HDR_GAMMA COLOR_SDR_SCENE_TINT COLOR_HDR_TINT", true},
         {UI_MENU_DOCK_GRP_COLOR_BALANCE, "COLOR_SDR_VIBRANCE COLOR_HDR_VIBRANCE COLOR_SDR_CHROMA COLOR_HDR_CHROMA COLOR_SDR_HUE COLOR_HDR_HUE COLOR_SDR_TEMP COLOR_SDR_TINT COLOR_SDR_GAIN_R COLOR_SDR_GAIN_G COLOR_SDR_GAIN_B COLOR_HDR_GAIN_R COLOR_HDR_GAIN_G COLOR_HDR_GAIN_B COLOR_SDR_MONO COLOR_HDR_MONO", true},
         {UI_MENU_DOCK_GRP_ONE_COLOR_AT_A_TIME, "COLOR_RED_HUE COLOR_RED_SAT COLOR_YELLOW_HUE COLOR_YELLOW_SAT COLOR_GREEN_HUE COLOR_GREEN_SAT COLOR_CYAN_HUE COLOR_CYAN_SAT COLOR_BLUE_HUE COLOR_BLUE_SAT COLOR_MAGENTA_HUE COLOR_MAGENTA_SAT", true},
@@ -102,6 +102,7 @@ static std::vector<DockPage> kDock = {
         {UI_MENU_DOCK_GRP_ITEM_CAMERA, "INV_CAM INV_CAM_HOVER_DELAY INV_CAM_AUTO INV_CAM_TRANSITION_MS", false},
         {UI_MENU_DOCK_GRP_CAMERA_POSITION_PER_ARMOR_PART, "INV_CAM_HEAD_ZOOM INV_CAM_HEAD_HEIGHT INV_CAM_BODY_ZOOM INV_CAM_BODY_HEIGHT INV_CAM_LEGS_ZOOM INV_CAM_LEGS_HEIGHT", true},
         {UI_MENU_ARMOR_FIND, "", false, TAB_INVENTORY, "TOTK_ARMOR_BROWSER", "TOTK_ARMOR_SETS"}}},
+    {UI_MENU_TAB_GAME, UI_MENU_TAB_OUTFITS, {{kNoText, "", false, TAB_OUTFITS}}},
     {UI_MENU_TAB_GAME, UI_MENU_DOCK_PAGE_HUD, {
         {UI_MENU_DOCK_GRP_ON_SCREEN, "HUD_HIDE_HEARTS HUD_HIDE_MINIMAP HUD_HIDE_CLOCK HUD_HIDE_WEATHER HUD_HIDE_TEMPERATURE HUD_HIDE_NOISE HUD_HIDE_SENSOR HUD_HIDE_GEAR HUD_HIDE_ABILITY", false},
         {UI_MENU_DOCK_GRP_READOUTS, "ENEMY_HEALTH ENEMY_HEALTH_RANGE DAMAGE_METER STAMINA_BAR DURABILITY_HUD ACTOR_WATCHER", false},
@@ -823,10 +824,14 @@ static void layout_dock(uint32_t w, uint32_t h, float scale) {
             const bool on = p == g_dock_page && !searching, over = ImGui::IsItemHovered();
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             if (on || over) dl->AddRectFilled(a, b, (fg & 0x00FFFFFFu) | (on ? 0x1C000000u : 0x0F000000u), 6 * u);
-            dl->AddText(ImGui::GetFont(), fs, ImVec2(a.x + 10 * u, (a.y + b.y - fs) * 0.5f), on || over ? fg : quiet, menu_text(kDock[p].name));
             int changed = 0;
             for (int g = 0; g < (int)kDock[p].groups.size(); g++)
                 for (const DockRow &r : dock_group_rows(p, g)) changed += dock_changed(r.key);
+            // a long page name (French, Russian) is drawn smaller, so it ends before the count and the list's edge
+            const char *name = menu_text(kDock[p].name);
+            const float room = b.x - a.x - (changed ? 40 : 18) * u, nw0 = ImGui::GetFont()->CalcTextSizeA(fs, FLT_MAX, 0, name).x;
+            const float ts = nw0 > room ? fmaxf(fs * room / nw0, fs * 0.7f) : fs;
+            dl->AddText(ImGui::GetFont(), ts, ImVec2(a.x + 10 * u, (a.y + b.y - ts) * 0.5f), on || over ? fg : quiet, name);
             if (changed) {
                 char n[12];
                 snprintf(n, sizeof n, "%d", changed);

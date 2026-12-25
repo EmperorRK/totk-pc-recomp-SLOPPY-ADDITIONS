@@ -3,6 +3,7 @@ with a newer release, totk.ini and the event stream. No game files, no tools; st
 
 Run: python tests/installer_test.py
 """
+import contextlib
 import hashlib
 import http.client
 import io
@@ -11,6 +12,7 @@ import os
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -544,7 +546,7 @@ class UpdateZipTest(unittest.TestCase):
                      'runtime/deps/include/vulkan/vulkan.h': '# vulkan', 'data/shader_list.tsv': '# shader list',
                      'bin/totk_xlate.exe': 'xlate', 'bin/totk_xlate.id': 'id', 'bin/hactool.exe': 'hactool',
                      'bin/totk_ninja.exe': 'ninja', 'bin/SDL3.dll': 'sdl', 'bin/libopus-0.dll': 'opus',
-                     'python/python.exe': 'python', 'llvm/bin/clang.exe': 'clang',
+                     'python/python.exe': 'python', 'llvm/bin/clang.exe': 'clang', 'licenses/a-LICENSE.txt': 'text',
                      'recomplauncher.json': '{}', 'recomplauncher.cmd': '@echo off'}
             for rel, text in files.items():
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -559,6 +561,7 @@ class UpdateZipTest(unittest.TestCase):
             self.assertIn('bin/totk_xlate.exe', names)
             self.assertIn('bin/totk_ninja.exe', names)   # small, and renamed after older setups shipped bin/ninja.exe
             self.assertIn('data/shader_list.tsv', names)
+            self.assertIn('licenses/a-LICENSE.txt', names)
             self.assertNotIn('python/python.exe', names)
             self.assertNotIn('llvm/bin/clang.exe', names)
             self.assertNotIn('runtime/deps/include/vulkan/vulkan.h', names)
@@ -568,6 +571,33 @@ class UpdateZipTest(unittest.TestCase):
                              ['bin/SDL3.dll', 'bin/hactool.exe', 'bin/libopus-0.dll',
                               'llvm/bin/clang.exe', 'python/python.exe',
                               'runtime/deps/include/vulkan/vulkan.h'])
+
+
+class LicenseTextsTest(unittest.TestCase):
+    """The licence texts of licenses/: each download holds those its notices name."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import license_texts
+        self.texts = license_texts
+
+    def test_the_notices_name_every_text(self):
+        notices = (ROOT / self.texts.NOTICES).read_text(encoding='utf-8')
+        kept = {p.relative_to(self.texts.TEXTS).as_posix() for p in self.texts.TEXTS.rglob('*.txt')}
+        named = {package: self.texts.named_texts(notices, package) for package in ('windows', 'linux', 'converter')}
+        self.assertEqual(kept - named['linux'], set())
+        appimage = {n for n in kept if n.startswith('appimage/')}
+        self.assertTrue(appimage)
+        self.assertEqual(named['converter'], appimage)
+        self.assertEqual({n for n in named['windows'] if n.startswith('appimage/')}, set())
+
+    def test_a_missing_text_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.texts.copy_texts(Path(d) / 'licenses', 'converter')
+            self.assertEqual(self.texts.missing_texts(d, 'converter'), [])
+            (Path(d) / 'licenses' / 'appimage' / 'musl-COPYRIGHT.txt').unlink()
+            with self.assertRaises(SystemExit):
+                self.texts.require_texts(d, 'converter')
 
 
 class UpdateDownloadTest(unittest.TestCase):
@@ -946,6 +976,79 @@ class FullDownloadTest(unittest.TestCase):
             lo, hi = self.member_span(rel)
             self.assertFalse(any(a < hi and lo < b for a, b in self.ranges), rel)
         self.assertEqual(selfupdate.staged_version(self.dest), '1.3.8-custom+def')
+
+    def leftover(self, name='setup'):
+        """What an update of an earlier release left in build-cache/update."""
+        stage = self.dest / selfupdate.FOLDER / name
+        (stage / 'tools').mkdir(parents=True)
+        (stage / 'VERSION').write_text('1.3.6\n', encoding='utf-8')
+        (stage / 'tools' / 'stuck.py').write_text('left\n', encoding='utf-8')
+        return stage
+
+    def fail_log(self):
+        path = self.dest / selfupdate.FAIL_LOG
+        return path.read_text(encoding='utf-8') if path.exists() else ''
+
+    def test_a_read_only_leftover_is_deleted(self):
+        stage = self.leftover()
+        os.chmod(stage / 'tools' / 'stuck.py', stat.S_IREAD)
+        st = selfupdate.prepare(self.kit, self.dest, self.opener())
+        self.assertEqual((st.fields['state'], st.fields['error']), ('ready', ''))
+        self.assertEqual(selfupdate.stage_folder(self.dest), stage)
+        self.assertFalse((stage / 'tools' / 'stuck.py').exists())
+        self.assertEqual(self.fail_log(), '')
+
+    def test_a_read_only_kit_is_staged(self):
+        for rel in self.old:   # the staged copy's hard links share the flag
+            os.chmod(self.kit / rel, stat.S_IREAD)
+            self.addCleanup(lambda p=self.kit / rel: os.chmod(p, stat.S_IREAD | stat.S_IWRITE))
+        st = selfupdate.prepare(self.kit, self.dest, self.opener())
+        self.assertEqual((st.fields['state'], st.fields['error']), ('ready', ''))
+        self.assertEqual((self.stage() / 'tools' / 'gen.py').read_bytes(), b'new\n')
+        self.assertEqual((self.kit / 'tools' / 'gen.py').read_bytes(), b'old\n')
+
+    @unittest.skipUnless(os.name == 'nt', 'an open file stops a deletion on Windows only')
+    def test_a_leftover_in_use_does_not_stop_the_update(self):
+        stuck = self.leftover()
+        second = self.dest / selfupdate.FOLDER / 'setup-2'
+        with open(stuck / 'tools' / 'stuck.py', 'rb'):
+            st = selfupdate.prepare(self.kit, self.dest, self.opener())
+            self.assertEqual((st.fields['state'], st.fields['error']), ('ready', ''))
+            self.assertEqual(selfupdate.stage_folder(self.dest), second)
+            self.assertEqual(selfupdate.staged_version(self.dest), '1.3.8-custom+def')
+            for rel, data in self.new.items():
+                self.assertEqual((second / rel).read_bytes(), data, rel)
+            self.assertIn('cleanup failed  (installed 1.3.7-custom+abc, latest 1.3.8)', self.fail_log())
+            self.assertIn('WinError 32', self.fail_log())   # the real reason and the file
+            self.assertIn('stuck.py', self.fail_log())
+            started = []
+            code = selfupdate.apply(self.dest, 1, popen=lambda cmd, **kw: started.append(cmd), wait=lambda pid: True)
+            self.assertEqual(code, 0)
+            self.assertIn(str(second.resolve()), started[0])
+            selfupdate.clean(self.dest, keep_stage=True)
+            self.assertTrue(second.exists())
+        selfupdate.clean(self.dest, keep_stage=True)   # released: only the leftover goes
+        self.assertFalse(stuck.exists())
+        self.assertEqual(selfupdate.staged_version(self.dest), '1.3.8-custom+def')
+        selfupdate.clean(self.dest)
+        self.assertFalse(second.exists())
+        self.assertEqual(selfupdate.stage_folder(self.dest), stuck)   # back to the usual name
+
+    @unittest.skipUnless(os.name == 'nt', 'an open file stops a deletion on Windows only')
+    def test_every_name_in_use_reports_the_reason(self):
+        with contextlib.ExitStack() as held:
+            for name in selfupdate.STAGES:
+                held.enter_context(open(self.leftover(name) / 'tools' / 'stuck.py', 'rb'))
+            st = selfupdate.prepare(self.kit, self.dest, self.opener())
+        self.assertEqual(st.fields['state'], 'error')
+        self.assertIn('WinError 32', st.fields['error'])
+
+    def test_stage_txt_may_only_name_a_staged_folder(self):
+        base = self.dest / selfupdate.FOLDER
+        base.mkdir(parents=True)
+        for text in ('../../saves', 'setup-10', '', 'setup-1'):
+            (base / selfupdate.STAGE_NAME).write_text(text, encoding='utf-8')
+            self.assertEqual(selfupdate.stage_folder(self.dest), base / 'setup', text)
 
     def test_a_server_without_ranges_gets_the_whole_zip_downloaded(self):
         st = selfupdate.prepare(self.kit, self.dest, self.opener(ranges=False))
@@ -2994,6 +3097,15 @@ class FontsTest(unittest.TestCase):
         self.assertEqual(step.key(self.ctx), 'off')
         (tool.parent / step.ONLINE_MARK).write_text('', encoding='utf-8')
         self.assertNotEqual(step.key(self.ctx), 'off')
+
+    def test_a_release_setup_has_no_coop_step(self):
+        tools = Path(self.tmp.name) / 'kit-tools'
+        (tools / 'coop').mkdir(parents=True)
+        layout = mock.Mock(tools=tools)
+        every = [s.id for s in steps.all_steps()]
+        self.assertEqual([s.id for s in steps.steps_of(layout)], [i for i in every if i != 'coop_peer'])
+        (tools / 'coop' / steps.CoopPeer.ONLINE_MARK).write_text('', encoding='utf-8')
+        self.assertEqual([s.id for s in steps.steps_of(layout)], every)
 
     def test_coop_peer_shows_the_tab_once(self):
         ini = self.dest / 'totk.ini'

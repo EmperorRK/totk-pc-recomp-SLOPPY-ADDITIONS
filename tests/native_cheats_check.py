@@ -5,6 +5,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'recomp'))
 import gen
+from emit import alternatives, site_effect
 
 
 def check(version, exefs):
@@ -25,10 +26,8 @@ def check(version, exefs):
     assert horse is not None
     # The external infinite-spurs cheat subtracts zero and still publishes NZCV.
     sites[horse].append((len(table.sets), [0x71000108]))
-    emitter = gen.Emitter(mod, set(), patched=sites)
-    for address in sites:
-        original = mod.lifter.lift(mod.word(address), address)
-        emitter.patched_effect(original, address)
+    for address, choices in sites.items():
+        site_effect(mod, mod.lift(address), alternatives(choices, address), address)
     print(f'{version}: {len(sites)} native sites checked, including the overlapping horse cheat')
 
 

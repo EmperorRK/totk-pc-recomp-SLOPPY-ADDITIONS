@@ -1044,6 +1044,7 @@ static void clear_color(VkExec *ex, const p_clear_color *c) {
     if (vk_color_is_alias(t->image)) cv.float32[3] = 1.0f;   // the grade's stand-in keeps an opaque alpha
     vk_msaa_capture_clear_color(t, &cv);   // MSAA companions get the same clear
     if (whole_target(ex, t)) {
+        vk_fx_before_clear(ex);
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {VK_IMAGE_ASPECT_COLOR_BIT, t->level, 1, t->base_layer, t->layers};
         vkCmdClearColorImage(ex->cb, t->image, VK_IMAGE_LAYOUT_GENERAL, &cv, 1, &r);
@@ -1074,6 +1075,7 @@ static void clear_ds(VkExec *ex, const p_clear_ds *c) {
     VkClearDepthStencilValue v = {d, (uint32_t)c->stencil & 0xff};
     vk_msaa_capture_clear_ds(t, &v);   // MSAA companions get the same clear
     if (whole_target(ex, t)) {
+        vk_fx_before_clear(ex);
         vk_exec_barrier(ex);
         VkImageSubresourceRange r = {asp, t->level, 1, t->base_layer, t->layers};
         vkCmdClearDepthStencilImage(ex->cb, t->image, VK_IMAGE_LAYOUT_GENERAL, &v, 1, &r);

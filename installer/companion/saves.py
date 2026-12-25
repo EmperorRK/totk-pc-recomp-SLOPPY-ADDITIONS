@@ -28,6 +28,7 @@ import time
 from pathlib import Path
 
 MAGIC = 0x01020304
+MAX_CAPTION = 1 << 20   # caption.sav is about 11 KB
 # progress.sav layout versions seen in the game's own saves; the game upgrades an older save when it loads it
 LAYOUTS = {0x47e0f4: '1.2.1', 0x49e946: '1.4.x'}
 SECTIONS = ('bool', 'bool[]', 'int', 'int[]', 'float', 'float[]', 'enum', 'enum[]', 'vec2', 'vec2[]', 'vec3',
@@ -276,12 +277,49 @@ def read_progress(path):
     return Progress(Path(path).read_bytes())
 
 
+def picture(slot_dir):
+    """The small picture the game keeps of the moment a slot was saved: the JPEG inside caption.sav, its length in the
+    four bytes before it. None without one, or while the game swaps the save."""
+    try:
+        with open(Path(slot_dir) / 'caption.sav', 'rb') as f:
+            data = f.read(MAX_CAPTION)
+    except OSError:
+        return None
+    at = data.find(b'\xff\xd8\xff')
+    if at < 4:
+        return None
+    jpeg = data[at:at + struct.unpack_from('<I', data, at - 4)[0]]
+    return jpeg if jpeg.endswith(b'\xff\xd9') else None
+
+
+def last_slot(profile):
+    """(slot folder, time saved) of the newest slot of the user who plays the profile; (None, None) without a save."""
+    users = users_of(profile)
+    slots = []
+    for progress in (save_dir(profile, users[0]).glob('slot_*/progress.sav') if users else ()):
+        try:
+            slots.append((progress.stat().st_mtime, progress.parent))
+        except OSError:
+            pass   # swapped away by a save that lands now
+    if not slots:
+        return None, None
+    saved, slot = max(slots)
+    return slot, int(saved)
+
+
+def users_of(profile):
+    """The users with saves in a profile, the one who plays first."""
+    from . import profiles
+    active = profiles.active_user(profile)
+    return sorted(profiles.users_in(profile), key=lambda u: u != active)
+
+
 def slot_summary(slot_dir):
     p = Path(slot_dir) / 'progress.sav'
     out = {'slot': Path(slot_dir).name}
     try:
         st = p.stat()
-        out.update(size=st.st_size, modified=int(st.st_mtime))
+        out.update(size=st.st_size, modified=int(st.st_mtime), picture=picture(slot_dir) is not None)
         prog = read_progress(p)
         out.update(layout=prog.layout, version=f'{prog.version:#x}', known=prog.known)
         if prog.known:

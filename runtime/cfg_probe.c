@@ -150,6 +150,16 @@ int probe_cfg(void) {
     CHECK(EQ(cfg_get("TOTK_FPS60"), "1"), "environment overrides the file");
     plat_setenv("TOTK_FPS60", NULL);
     CHECK(EQ(cfg_get("TOTK_FPS60"), "0"), "file value returns when the variable is removed");
+    // online co-op: only a build for testing it (RT_ONLINE) lets a setting or the environment turn it on
+    plat_setenv("TOTK_ONLINE_TAB", "1");
+    plat_setenv("TOTK_COOP", "host:5578");
+    CHECK(cfg_online() == (RT_ONLINE && RT_V143), "online_tab = 1 offers online co-op only in a build for testing it");
+    CHECK(RT_ONLINE ? EQ(cfg_get("TOTK_COOP"), "host:5578") : !cfg_get("TOTK_COOP"), "TOTK_COOP likewise");
+    plat_setenv("TOTK_COOP", NULL);
+    plat_setenv("TOTK_COOP_MODE", "host");
+    CHECK(!cfg_get("TOTK_COOP") == !cfg_online(), "coop_mode likewise");
+    plat_setenv("TOTK_COOP_MODE", NULL);
+    plat_setenv("TOTK_ONLINE_TAB", NULL);
     plat_file_delete(path);
     CHECK(cfg_load(path) == 0, "missing file is not an error");
     CHECK(cfg_get("TOTK_FPS60") == NULL, "missing file leaves no keys");

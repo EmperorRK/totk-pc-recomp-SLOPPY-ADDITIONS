@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The archive (SARC), data (BYML) and message (MSBT) readers and writers totk_tkmerge uses. own_formats.targets puts
+       this project in the place of the NuGet packages TkSharp asks for, so the public names are the ones TkSharp's
+       source calls; everything behind them is written for this project. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Revrs" Version="2.1.1" />
+  </ItemGroup>
+
+</Project>

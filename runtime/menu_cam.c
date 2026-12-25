@@ -44,6 +44,9 @@ typedef struct { int on, hide_hud; double side, height, distance, fov_deg, blur;
 
 static double limit(double v, double lo, double hi) { return !(v >= lo) ? lo : v > hi ? hi : v; }
 
+static int portrait;   // atomic
+void menu_cam_portrait(int on) { __atomic_store_n(&portrait, on, __ATOMIC_RELEASE); }
+
 static Cfg read_cfg(void) {
     static PlatMutex lock = PLAT_MUTEX_INIT;
     static unsigned seen = ~0u;
@@ -63,6 +66,8 @@ static Cfg read_cfg(void) {
     }
     Cfg out = now;
     plat_mutex_unlock(&lock);
+    // His whole figure in the upper three quarters of the picture; an outfit card's caption covers the rest
+    if (__atomic_load_n(&portrait, __ATOMIC_ACQUIRE)) out = (Cfg){1, 1, 0, -0.63, 3.5, 40, 0};
     return out;
 }
 

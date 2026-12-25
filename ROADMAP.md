@@ -20,13 +20,13 @@ Descend, repeat amiibo scans and zero shield-surf friction are available now.
 
 ## Gameplay and the world
 
-Character settings are under **Gameplay & saves** and world controls are under **Cheats → World**.
+These settings are on the **Game** tab; time, weather and the spawner are on its **Cheats** page.
 
 | Feature | What it does | Status |
 |---|---|---|
 | **Third cheat tranche** | 23 more native switches, among them horse stamina, gloom, faster weapon and bow charge, quick-fire and the Master Sword beam. [List](README.md#native-cheats) | Done: shipped in 1.4.6 (18 of the 37 switches also on 1.4.3) |
-| **Teleport** | Move Link to a chosen point. | [Travel to a map stamp or pin](docs/settings-gallery.md#travel-to-a-map-stamp) or [teleport to the free camera](docs/settings-gallery.md#teleport-to-the-camera) |
-| **Auto-attach arrows** | After a shot, the material you last attached goes on the next arrow too, until you switch, remove it or run out. | Done: in the next release |
+| **Teleport** | Move Link to a chosen point. | Done: coordinates and [saved places](docs/settings-gallery.md#teleport) ship in 1.9.0, beside [map stamps](docs/settings-gallery.md#travel-to-a-map-stamp) and [the free camera](docs/settings-gallery.md#teleport-to-the-camera) |
+| **Auto-attach arrows** | After a shot, the material you last attached goes on the next arrow too, until you switch, remove it or run out. | Done: ships in 1.9.0 |
 | [Armor sets](docs/settings-gallery.md#armor-sets) | Save up to 50 outfits and switch between nine of them with a shortcut. | Done: shipped in 1.7.0, 50 sets since 1.7.3 |
 | [Time control](docs/settings-gallery.md#time-and-weather) | The native cheats can stop time or extend the day by 2×, 3× or 4×. | Done: choosing an hour shipped in 1.7.0 (PR #222) |
 | **Blood moon control** | Hold off the scheduled blood moons. | Planned |
@@ -37,7 +37,7 @@ Character settings are under **Gameplay & saves** and world controls are under *
 | **Durability numbers on 1.4.3** | The hovered weapon's, bow's or shield's remaining uses on the quick select, on game 1.4.3 too (1.2.1 has them since 1.3.3). | Done: shipped |
 | **Better inventory** | [Try armor on](docs/settings-gallery.md#try-on-armor) before equipping it, [move and stretch the panels](docs/settings-gallery.md#inventory-layout), a [camera](docs/settings-gallery.md#inventory-camera) that frames the item under the cursor, and poses. | Partly done: trying armor on and the layout editor shipped in 1.8.0. Poses are still planned. |
 | **Ascend upgrades** | The other half of the Ultimate Ascend mod: a larger Ascend search range and ascending through the Depths ceiling. | Later: after Descend |
-| **More rooms in a house** | [Bigger dream home](docs/mods.md#bigger-dream-home): 128 rooms in Tarrey Town instead of 15. | Done: in the next release |
+| **More rooms in a house** | [Bigger dream home](docs/mods.md#bigger-dream-home): 128 rooms in Tarrey Town instead of 15. | Done: ships in 1.9.0 |
 | **Custom map pins** | More map pins, with a colour per label. | Later: needs the same save test |
 | [Actor spawner](docs/spawner.md) | Spawn enemies, weapons, food, Zonai devices and more in front of Link. | Done: shipped in 1.8.0 (PR #359) |
 | [Quick fast travel](docs/settings-gallery.md#quick-fast-travel) | Shorter animations when Link leaves and arrives. | Done: shipped in 1.8.0 (PR #354) |
@@ -50,13 +50,13 @@ Character settings are under **Gameplay & saves** and world controls are under *
 |---|---|---|
 | [Temple and castle floors](docs/companion.md#temple-and-castle-floors) | Find chests and locks by floor and see the world as it appears in the selected save. | Shipped in 1.5.2 |
 | [Companion map upgrades](docs/companion.md#compendium) | Track collectibles from a save, check quests and outfits, and replay Hero's Path. | Shipped in 1.5.1 |
-| **True pause** | Freeze the game on one frame, for screenshots and for checking a picture. | Planned |
+| [True pause](docs/controls.md#free-camera) | Freeze the world, for screenshots and for checking a picture, while the camera still flies. | Done: ships in 1.9.0 |
 | **Benchmark suite** | Fixed scenes that report their frame times as a file, so cards and settings can be compared. | Partly done: the 60-second [community benchmark](README.md#community-performance) (`Ctrl+F11`) |
 | **Camera smoothing** | A smoother mode for the game's own camera, if the existing one isn't enough. | Planned |
 | **High frame rate notes** | Document the frame rate the game's physics can take (240 fps is measured). | Planned |
 | **Cinematic sequencer** | Keyframes that hold the free camera, the time of day and the weather, played back as one shot, saved and loaded as files, with a jump to a keyframe's spot. | Later: after time and weather control |
-| [Menu search](docs/settings-gallery.md#find-a-setting) | Press Ctrl+F to find a setting across all 21 pages. | Done |
-| **A new settings menu** | Fewer, clearer groups, a start page with the settings people use most, one line per setting, a mark only on what you changed, and the game in view beside the menu. | In progress |
+| [Menu search](docs/settings-gallery.md#find-a-setting) | Press Ctrl+F to find a setting on any page and change it right there. | Done |
+| [A new settings menu](docs/menu.md) | Fewer, clearer groups, a start page with the settings people use most, one line per setting, a mark only on what you changed, and the game in view beside the menu. | Done: ships in 1.9.0 |
 | [Photo tools](docs/settings-gallery.md#take-photos) | A self-timer, framing guides, photo shapes, saved views and a free camera that follows Link. | Done: shipped in 1.8.0 (PR #347) |
 | [Window mode](docs/settings-gallery.md#window-mode) | Windowed, borderless or exclusive fullscreen. | Done: shipped in 1.8.0 (PR #340) |
 | **VRR check** | Prove that variable refresh engages in borderless fullscreen, and add an explicit setting for it if it does not. | Planned |
@@ -73,7 +73,10 @@ Several of these port changes that moistman7 proposed to the upstream project (p
 | [Placed lights](docs/settings-gallery.md#placed-lights) | Set up to four persistent lights above Link or at the free camera with F3. | Shipped in 1.5.2 |
 | [Fog, lighting and clouds](docs/settings-gallery.md#lighting) | Adjust fog live or change light, bloom and clouds on restart. | Shipped in 1.5.1 |
 | [Light beams and motion blur](README.md#lighting-and-colour) | Show sunlight through gaps in shadows and blur scenery as the camera moves. | Shipped in 1.5.1 |
-| **Fog and sky grading** | Colour grading that can treat fog and sky separately from the scene. | Planned |
+| [Fog and sky colors](docs/settings-gallery.md#sky-and-weather) | Volumetric fog with its own tint, and sky and environment colors separate from the scene. | Done: ships in 1.9.0 |
+| [Wet surfaces and realistic water](docs/graphics-suite.md#wet-surfaces) | Wet ground and puddles in the rain, clearer water with finer waves. | Done: ships in 1.9.0 |
+| [Look presets](docs/menu.md#look-presets) | Save, share and switch the picture settings by day, night and place. | Done: ships in 1.9.0 |
+| **Sharper Purah Pad photos** | Photos made from every pixel, with a full-size copy in the screenshots folder. | Done: ships in 1.9.0 |
 | **Better HDR** | A cleaner SDR fallback, dithering and more precise skies in HDR (#1642). | Planned |
 | **HDR in linear light** | Blend the picture and the menu in linear light, with a calibration screen and HDR capture (#1654, #1695). | Later: after Better HDR |
 | **DLSS Frame Generation** | NVIDIA's frame generation through Streamline, on RTX 40 and 50 cards; you supply NVIDIA's files (#1595). | Later: last, because it hooks the same Vulkan calls as HDR and ray tracing |

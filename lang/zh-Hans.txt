@@ -1,4 +1,4 @@
-# Credits for the built-in Simplified Chinese (runtime/ui_text_langs_cjk.c), which holds this translator's texts.
+# Credits for the built-in Simplified Chinese (runtime/ui_text_langs_zh.c), which holds this translator's texts.
 @language = zh-Hans
 @name = 简体中文
 @translators = 咕咕嘎嘎呀

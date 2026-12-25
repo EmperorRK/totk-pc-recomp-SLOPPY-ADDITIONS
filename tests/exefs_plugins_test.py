@@ -24,9 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'recomp'))
 import exefs_plugins as xp  # noqa: E402
+import emit  # noqa: E402
 import gen  # noqa: E402
 import layout  # noqa: E402
+import outputs  # noqa: E402
 import patches  # noqa: E402
+from liftcache import ChunkKeys  # noqa: E402
 from nso import Nso  # noqa: E402
 
 
@@ -957,8 +960,8 @@ class Generator(unittest.TestCase):
     def emit(self, table, name, entry, end, origs=()):
         mod = gen.open_module(name, self.d / ('exefs/main' if name == 'main' else 'subsdk9'), self.bases[name], table,
                               plugin=name != 'main')
-        e = gen.Emitter(mod, {entry}, table.for_module(name, self.bases[name]), origs=set(origs))
-        return gen.chunk_text(name, 0, e, [(entry, end)])
+        e = emit.Emitter(mod, {entry}, table.for_module(name, self.bases[name]), origs=set(origs))
+        return emit.chunk_text(name, 0, e, [(entry, end)])
 
     def test_inline_hook_calls_the_stub_then_the_original(self):
         t = self.table(f'site mod_x main {FN:x} aa0003f3 @call:plugin0+4000 aa0003f3', ['stub plugin0 4000',
@@ -1058,7 +1061,7 @@ class Generator(unittest.TestCase):
         copy = c[c.index(f'void RT_LIFTED fo_{m:x}(CpuB *cb) {{'):]
         self.assertNotIn('rt_patch_on', copy)
         self.assertIn('rt_patch_on[0]', c[:c.index(f'void RT_LIFTED fo_{m:x}')])
-        tab = gen.table_text('plugin0', [pb + 0x4200, pb + 0x2000], {pb + 0x2000: gen.orig_name(m)})
+        tab = outputs.table_text('plugin0', [pb + 0x4200, pb + 0x2000], {pb + 0x2000: emit.orig_name(m)})
         self.assertIn(f'void RT_LIFTED fo_{m:x}(CpuB *cb);', tab)
         self.assertIn(f'fo_{m:x}', tab[tab.index('_fn_ptrs'):])
 
@@ -1086,9 +1089,9 @@ class Generator(unittest.TestCase):
                                                f'orig mod_x plugin0 2000 main {FN:x}'])
         mod = gen.open_module('main', self.d / 'exefs/main', self.bases['main'], t)
         patches.check(t, mod, 'main')
-        e = gen.Emitter(mod, {m}, t.for_module('main', self.bases['main']), origs={m},
+        e = emit.Emitter(mod, {m}, t.for_module('main', self.bases['main']), origs={m},
                         codes=t.codes_for('main', self.bases['main']), picks=t.picks_for('main', self.bases['main']))
-        c = gen.chunk_text('main', 0, e, [(m, m + 12)])
+        c = emit.chunk_text('main', 0, e, [(m, m + 12)])
 
         def body(head):
             i = c.index(head + ' {')
@@ -1175,22 +1178,20 @@ class Generator(unittest.TestCase):
             gen.open_module('plugin0', self.plugin_file, self.bases['plugin0'], t)
 
     def test_stand_ins_pass_the_cpu_as_lifted_functions_take_it(self):
-        tab = gen.table_text('plugin0', [0x7005204200], stand_ins=[0x7005204100])
+        tab = outputs.table_text('plugin0', [0x7005204200], stand_ins=[0x7005204100])
         body = tab[tab.index('f_7005204100(CpuB *cb) {'):]
         self.assertIn('rt_dispatch(CPUB(c));', body)
         self.assertNotIn('rt_dispatch(c)', body)
 
     def test_chunk_key_takes_the_unpatched_copy(self):
-        # the lift cache (recomp/gen.py chunk_key): a chunk whose function gets an unpatched copy is keyed apart, and a
-        # chunk without one keeps the key it had before plugins
-        fns = [(0x100, 0x10c)]
-        plain = gen.chunk_key('m', 0, fns, {}, [], {}, [], None, None)
-        self.assertEqual(gen.chunk_key('m', 0, fns, {}, [], {}, [], None, None, {0x200}), plain)
-        self.assertNotEqual(gen.chunk_key('m', 0, fns, {}, [], {}, [], None, None, {0x100}), plain)
-        site = {0x100: [(0, [('call', 0x7005204000), 0xAA0003F3])]}
-        self.assertNotEqual(gen.chunk_key('m', 0, fns, site, [0x100], {}, [], None, None),
-                            gen.chunk_key('m', 0, fns, {0x100: [(0, [('call', 0x7005204010), 0xAA0003F3])]}, [0x100],
-                                          {}, [], None, None))
+        # the lift cache (recomp/liftcache.py ChunkKeys): a chunk whose function gets an unpatched copy is keyed apart, and
+        # so is a hook with another target
+        def key(origs=frozenset(), hook=0x7005204000):
+            site = {0x100: [(0, [('call', hook), 0xAA0003F3])]}
+            return ChunkKeys('m', {'patched': site, 'origs': origs}).key(0, [(0x100, 0x10c)])
+        self.assertEqual(key({0x200}), key())
+        self.assertNotEqual(key({0x100}), key())
+        self.assertNotEqual(key(hook=0x7005204010), key())
 
     def code_table(self, words, extra=()):
         """A table with the plugin and `code` lines putting words ({main offset: word}) over main's function."""
@@ -1205,9 +1206,9 @@ class Generator(unittest.TestCase):
         m = self.bases['main'] + FN
         mod = gen.open_module('main', self.d / 'exefs/main', self.bases['main'], t)
         patches.check(t, mod, 'main')
-        e = gen.Emitter(mod, {m, *starts}, t.for_module('main', self.bases['main']),
+        e = emit.Emitter(mod, {m, *starts}, t.for_module('main', self.bases['main']),
                         codes=t.codes_for('main', self.bases['main']), picks=t.picks_for('main', self.bases['main']))
-        return gen.chunk_text('main', 0, e, [(m, m + 12)])
+        return emit.chunk_text('main', 0, e, [(m, m + 12)])
 
     def test_code_copy_of_a_far_jump(self):
         # SageWheel: adrp x17; add x17, x17, #lo; br x17 over the function's first three words, into plugin0+0x4200

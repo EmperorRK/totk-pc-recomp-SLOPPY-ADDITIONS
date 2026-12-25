@@ -15,6 +15,7 @@
 #include "vk_rain_lens.h"
 #include "vk_scene.h"
 #include "vk_water.h"
+#include "vk_game_ao.h"
 #include "vk_wet.h"
 #include "vk_skycolor.h"
 
@@ -190,6 +191,9 @@ const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
     [VK_FX_HOOK_WATER] = {.name = "realistic water", .plan = vk_water_plan, .exec = vk_water_exec, .revive = 1},
     // A copy of the normals before the composite, for the wet surfaces among the scene effects after it
     [VK_FX_HOOK_WET] = {.name = "wet surfaces' normals", .plan = vk_wet_plan, .exec = vk_wet_keep, .revive = 1},
+    // The game's own ambient occlusion scaled in its lighting target before the composite reads it
+    [VK_FX_HOOK_GAME_AO] = {.name = "the game's ambient occlusion", .plan = vk_game_ao_plan, .exec = vk_game_ao_exec,
+                            .revive = 1},
     [VK_FX_HOOK_CONTACT] = {.name = "contact shadows", .plan = vk_contact_plan, .exec = vk_contact_exec, .at_flush = 1,
                             .revive = 1},
     [VK_FX_HOOK_SCENE] = {.name = "scene effects", .plan = vk_scene_plan, .exec = vk_scene_exec,
@@ -232,6 +236,26 @@ void vk_fx_flush(VkExec *ex) {
         if (k->flush_prep) k->flush_prep(ex);
         VkExecJob j;
         if (!ex->chunked && k->plan(ex, 0, &j)) k->exec(ex, &j);
+    }
+}
+
+// A whole-target clear outside a pass (vk_exec.c clear_color, clear_ds) clears the image directly without calling
+// vk_exec_pass_begin, so the effects waiting for the pass after the composite did not run first. The cleared target can
+// share pool memory with an image they read: right after the lighting composite the game clears a half-size RGBA16F
+// target that lies over the full-size RGBA8 shading normal, and the clear zeroed its first 384 rows (issue #376: no
+// contact shadows above a line at scene row 384, with the camera turned down toward the sun). The flush-time rows plan
+// here as at a pass start, as a chunked replay's scan does at every clear (vk_exec.c scan); a plan that sees the
+// composite's own targets still waits.
+void vk_fx_before_clear(VkExec *ex) {
+    if (ex->chunked) return;
+    for (int i = 0; i < vk_fx_nhooks; i++) {
+        const VkFxHook *k = &vk_fx_hooks[i];
+        if (!k->at_flush || !k->plan) continue;
+        VkExecJob j;
+        if (k->plan(ex, 1, &j)) {
+            if (k->flush_prep) k->flush_prep(ex);
+            k->exec(ex, &j);
+        }
     }
 }
 

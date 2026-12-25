@@ -268,7 +268,7 @@ void RT_LIFTED rt_dispatch(CpuB *cb) {
 // A PLT stub bound at lift time (pltdirect.h RT_PLT_DIRECT) loaded a GOT word that is neither its bound function nor
 // a host-function window slot: a GOT slot a plugin init or a cheat rewrote, or a symbol the generator resolved
 // otherwise than runtime/loader.c. Correct through rt_dispatch, only slower; the first few are logged with the GOT
-// slot (x16 after the stub's add) and the word, so a resolution gap of recomp/gen.py plt_bindings shows in any log.
+// slot (x16 after the stub's add) and the word, so a resolution gap of recomp/discover.py plt_bindings shows in any log.
 __attribute__((noinline, cold)) static void plt_miss_log(const Cpu *c) {
     char got[64], to[64];
     rt_log("plt-direct: a bound PLT stub loaded another address: GOT %s holds %s",

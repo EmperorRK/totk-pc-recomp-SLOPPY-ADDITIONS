@@ -21,7 +21,7 @@ import numpy as np
 from common import BUF, BUF_SIZE, Emu, build_harness, compiler, diff_state, run_harness
 import patches
 from layout import layout
-from lifter import Lifter
+from lifter import lift
 from module import Module
 from nso import R_AARCH64_RELATIVE
 
@@ -85,7 +85,6 @@ def synthetic(table, base, cflags, work_dir):
         print('v110: lightning synthetic cases not run: no Clang found (set CC)')
         return
     resolved = table.for_module('main', base)
-    lift = Lifter(base, 'c')
     bodies, specs = [], []
     for site in SITES:
         alternatives = resolved[base + site]
@@ -93,7 +92,7 @@ def synthetic(table, base, cflags, work_dir):
         on = alternatives[0][1]
         off = [table.sites['main'][site][0][2]]
         def lower(words, pc):
-            ops = [lift.lift(w, pc) for w in words]
+            ops = [lift(w, pc) for w in words]
             assert all(i.kind == 'op' for i in ops)
             return ' '.join(i.code for i in ops)
         bodies.append('if (c->x[30]) { ' + lower(on, base + site) + ' } else { ' + lower(off, base + site) + ' }')

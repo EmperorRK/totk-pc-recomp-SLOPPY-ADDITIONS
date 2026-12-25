@@ -1479,7 +1479,7 @@ site spurchime main 215028c f9400d00 f9400d00 bd405000 1e203920 1e260009 37f800c
 # with 1 the same way. 1.4.3 tests the old state with b.ne and the new one with cbz, where 1.2.1 branches into a cbnz
 # that skips the damage: the cbz that enters the damage block becomes a nop, the same effect.
 set native_timestop TOTK_CHEAT_TIMESTOP 0
-site native_timestop main 68c15c bd403e69 d503201f   # the clock's delta read -> nop: time stands still
+site native_timestop main 68c15c bd403e69 1e2703e9   # ldr s9, [x19, #0x3c] -> fmov s9, wzr: the clock steps by zero (a nop would add what the caller left in s9)
 set native_fall_damage TOTK_CHEAT_FALL_DAMAGE 0
 site native_fall_damage main 313f20 34000e68 d503201f   # cbz w8, 0x3140ec (the damage block) -> nop
 set native_stealth TOTK_CHEAT_STEALTH 0
@@ -1587,8 +1587,8 @@ site inv_cam main 89e908 f9400268 94c904fe   # ldr x8, [x19] -> bl page+0xd00
 site inv_cam main 89e980 f80b4268 94c904e4   # stur x8, [x19, #0xb4] -> bl page+0xd10
 
 # World time hold (runtime/world_env.c, the Cheats tab's World group "Time of day"): the clock step's load at the Time
-# stop cheat's site becomes `fmov s9, wzr`, so the world clock advances by exactly zero while an hour is held. The
-# cheat's `nop` leaves s9 as the caller had it. The runtime switches the set; it is off by default and sits at the end
+# stop cheat's site becomes `fmov s9, wzr`, so the world clock advances by exactly zero while an hour is held, as with
+# the Time stop cheat, which has the same word. The runtime switches the set; it is off by default and sits at the end
 # of the table, so the sets before it keep their numbers. While it is on, world_env.c switches the Day length set
 # (earlier in the file, so they would win the site) off and back afterwards.
 set world_time_hold TOTK_WORLD_TIME_HOLD 0

@@ -1,4 +1,4 @@
-"""Differential test of the portable FP/SIMD lowering (lifter simd='c') against Unicorn as a Cortex-A57.
+"""Differential test of the portable FP/SIMD lowering (recomp/simd_c.py) against Unicorn as a Cortex-A57.
 
 Needs no game files. Enumerates every opcode bit pattern of the FP/SIMD data-processing space (bits 27..25 = 111),
 the FP/SIMD load/store space and CRC32 with random register fields, and compares which encodings the lifter and
@@ -30,7 +30,8 @@ from unicorn import arm64_const as A
 
 from common import BUF, BUF_SIZE, ROOT, Emu, build_harness, diff_state, dis, mnemonic, rand_fpcr, \
     rand_v, rand_x, run_harness
-from lifter import Lifter, Unsupported
+from arm64 import Unsupported
+from lifter import lift
 import vlocals
 
 UC_INVALID = (uc.UC_ERR_INSN_INVALID, uc.UC_ERR_EXCEPTION)
@@ -80,8 +81,8 @@ def candidates(r):
     return out
 
 
-def validity(lifter, ws, emu):
-    """Map word -> (lifter accepts, Unicorn accepts); words are placed at CODE + 4i."""
+def validity(ws, emu):
+    """Map word -> (the lifter accepts, Unicorn accepts); words are placed at CODE + 4i."""
     mu = emu.mu
     res = {}
     step = CODE_SIZE // 4
@@ -93,7 +94,7 @@ def validity(lifter, ws, emu):
         for i, w in enumerate(chunk):
             pc = CODE + 4 * i
             try:
-                lifter.lift(w, pc)
+                lift(w, pc)
                 lok = True
             except Unsupported:
                 lok = False
@@ -140,16 +141,15 @@ def main():
     args = ap.parse_args()
     r = random.Random(args.seed)
     t0 = time.time()
-    lifter = Lifter(0, 'c')
     emu = Emu([(CODE, bytes(CODE_SIZE))])
     cands = candidates(r)
     if args.filter:
         val, mask = (int(x, 16) for x in args.filter.split('/'))
         cands = [w for w in cands if (w & mask) == val]
     if args.no_validity:
-        val = validity(lifter, r.sample(cands, min(len(cands), args.encodings * 4)), emu)
+        val = validity(r.sample(cands, min(len(cands), args.encodings * 4)), emu)
     else:
-        val = validity(lifter, cands, emu)
+        val = validity(cands, emu)
     agree = Counter()
     only = defaultdict(list)
     for w, (lok, uok) in val.items():
@@ -183,11 +183,12 @@ def main():
             tgt = CODE + r.randrange(0, (len(pick) * 4 + 0x1000) & ~3, 4)
             pick[i] = (w & ~(0x7FFFF << 5)) | ((((tgt - pc) >> 2) & 0x7FFFF) << 5)
     code_bytes = struct.pack(f'<{len(pick)}I', *pick) + bytes(0x1000 + 64)
-    bodies = [lifter.lift(w, CODE + 4 * i).code for i, w in enumerate(pick)]
+    insns = [lift(w, CODE + 4 * i) for i, w in enumerate(pick)]
+    bodies = [insn.code for insn in insns]
     prelude = ''
     if args.v_locals:
         stats = Counter()
-        bodies = [vlocals.rewrite_one(b, args.v_locals, False, stats) for b in bodies]
+        bodies = [' '.join(vlocals.fill(insn.open_v, args.v_locals, False, stats)) for insn in insns]
         prelude = '#define RT_VLOCALS 1\n'
         print(f'v-locals {args.v_locals}: {dict(stats)}')
     work = ROOT / 'build' / 'test' / ('simd-vloc' if args.v_locals else 'simd')

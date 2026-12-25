@@ -862,6 +862,23 @@ class PrefillTest(unittest.TestCase):
         self.assertEqual(self.shown()['update'], '')
 
 
+    def test_rebuild_keeps_the_language_the_player_changed_to(self):
+        """totk.ini moved on from the language the install recorded: the run names none, so requested_lang reads it."""
+        dest = self.tmp / 'game'
+        dest.mkdir()
+        (dest / 'totk-install.json').write_text('{"format": 1, "lang": "en-US", "steps": {}, "inputs": {}}')
+        (dest / 'totk.ini').write_text('[language]\nlang = fr\n')
+        names = ('base', 'update', 'keys', 'firmware', 'dest')
+        app = SimpleNamespace(vars={n: FakeVar('') for n in names}, selected_lang=lambda: 'en-US', lang_touched=False,
+                              dlss_var=FakeVar(False), fsr_var=FakeVar(False), preset_var=FakeVar(False),
+                              zgw_var=FakeVar(True))
+        self.assertIn('--lang', gui.App.form(app).command('python'))   # no install yet: the box decides
+        app.vars['dest'].set(str(dest))
+        self.assertNotIn('--lang', gui.App.form(app).command('python'))
+        app.lang_touched = True
+        self.assertIn('--lang', gui.App.form(app).command('python'))
+
+
 class SmokeTest(unittest.TestCase):
     def test_every_screen_in_both_languages(self):
         try:

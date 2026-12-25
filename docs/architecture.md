@@ -30,7 +30,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
 ### 2. CPU: lift ARM64 to C
 
 - Modules: `main`, `sdk`, `subsdk0`. `rtld` is dropped and linking is done by the host, as MacNativeGames does.
-- Base: LAS Recomp's hand-written decoder (`lifter.py`) and NEON/FP lowering (`simd_c.py`, `simd.h`), MIT. Output: one C function per guest function, direct calls for `BL`, an address-keyed table for indirect branches.
+- Base: our own decoder (`recomp/lifter.py`) and NEON/FP lowering (`recomp/simd_c.py`), written from the Arm manual. The C they write calls the helpers of `runtime/cpu.h` and `runtime/simd.h`, which come from LAS Recomp (MIT). Output: one C function per guest function, direct calls for `BL`, an address-keyed table for indirect branches.
 - Rewritten for TotK scale:
   - generator runs in parallel processes, with bounded memory per worker;
   - jump tables resolved by our own symbolic pass instead of Unicorn, which keeps GPL code out of the shipped generator;

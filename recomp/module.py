@@ -1,180 +1,167 @@
-"""One loaded NSO module as the generator and its analyses see it: image at a guest base, .text as words,
-function seeds, and bounded-cache instruction lifting.
+"""A guest module as the generator works on it: the NSO at its base address, .text as instruction words, the function
+starts the file names, and its instructions in C.
 
-The function seeds and the .eh_frame_hdr reader are adapted from LAS Recomp tools/analyze.py and tools/gen.py
-@ da35b83 (MIT, Copyright (c) 2026 Peiikai).
+Addresses here are guest addresses (base + image offset) unless a name or a comment says offset.
 """
 import struct
-from collections import OrderedDict
+from functools import lru_cache
 
 import numpy as np
 
-from lifter import Insn, Lifter, Unsupported, hx
+from arm64 import DISPLACEMENT, Unsupported, bits, sext
+from ctext import number
+from ehframe import DATA_RELATIVE, SDATA4, Reader
+from lifter import Insn, lift
 from nso import DT_INIT, DT_INIT_ARRAY, DT_INIT_ARRAYSZ, Nso, R_AARCH64_RELATIVE
 
 RET = 0xD65F03C0
-LIFT_CACHE = 1 << 16  # lifted instructions kept per module; analyses revisit nearby addresses only
+STT_FUNC = 2   # ELF symbol type of a function
+LIFT_CACHE = 1 << 16   # instructions a module keeps in C: the passes come back to near ones only
 
 
-def _read_encoded(img, off, enc, pc_base):
-    fmt, app = enc & 0x0F, enc & 0x70
-    if fmt == 0x0B:  # sdata4
-        v, size = struct.unpack_from('<i', img, off)[0], 4
-    elif fmt == 0x03:  # udata4
-        v, size = struct.unpack_from('<I', img, off)[0], 4
-    elif fmt in (0x0C, 0x04):  # sdata8, udata8
-        v, size = struct.unpack_from('<q' if fmt == 0x0C else '<Q', img, off)[0], 8
-    else:
-        raise ValueError(f'unsupported pointer encoding {enc:#x}')
-    if app == 0x10:  # pcrel
-        v += off
-    elif app == 0x30:  # datarel
-        v += pc_base
-    return v, size
+def _words(image, start, end):
+    """The instruction words at the image offsets [start, end), a view of image."""
+    return np.frombuffer(image, dtype='<u4', count=(end - start) // 4, offset=start)
+
+
+def _cached_lift(words, lo):
+    """The function Module.lift is. It holds no reference to the module, so a module is freed when its last user goes."""
+    @lru_cache(LIFT_CACHE)
+    def lifted(a):
+        try:
+            return lift(int(words[(a - lo) >> 2]), a)
+        except Unsupported as e:
+            return Insn('trap', f'rt_udf(c, {number(a)}); /* {e} */')
+    return lifted
 
 
 class Module:
-    def __init__(self, name, path, base, simd='c', plugin=False, image=None, rets=(), seeds=(), code_end=None):
-        """image, rets, seeds: a plugin's lift (recomp/patches.py `plugin`): its .text is taken from image (the plugin's
-        image after its init, holding the hook stubs and trampolines the file has as zeros), the words at the image
-        offsets rets become `ret` (an inline-hook stub's b to its trampoline), and the image offsets seeds are function
-        starts too. code_end: an image offset past .text, up to .rodata's start: the lift covers the zero padding after
-        .text up to there too, where a patch file's new code lies (recomp/patches.py `code`, gen.py open_module)."""
-        self.name = name
+    """name; nso: the file (recomp/nso.py); base; image: its bytes; plugin: it is a mod's code module; lo, hi: the lifted
+    range; words: that range as a numpy array; lift(a): the instruction at a as an Insn, one the lifter does not
+    know as an rt_udf trap."""
+
+    def __init__(self, name, path, base, plugin=False, image=None, rets=(), seeds=(), code_end=None):
+        """A plugin whose init has run (recomp/patches.py `plugin`) comes with its image from after that: .text is taken
+        from there, since the file has zeros where the init writes hook stubs and trampolines. rets: offsets of words to
+        lift as `ret`, the b of an inline hook's stub to its trampoline; seeds: offsets of further function starts.
+        code_end: the offset to lift up to, in the padding between .text and .rodata, where the new code of a patch file
+        goes (recomp/patches.py `code`)."""
+        self.name, self.base, self.plugin = name, base, plugin
         self.nso = Nso(str(path))
-        self.base = base
-        self.plugin = plugin   # a mod's code module (recomp/layout.py plugin<N>): its init functions are seeds too
-        n = self.nso
-        self.image = bytes(n.image)
+        start, size = self.nso.text
+        end = start + size
+        content = self.nso.image
         if image is not None:
-            t0, t1 = n.text[0], n.text[0] + n.text[1]
-            if len(image) < t1:
+            if len(image) < end:
                 raise ValueError(f'{name}: the image after the init is shorter than its .text')
-            img = bytearray(self.image)
-            img[t0:t1] = image[t0:t1]
-            for o in rets:
-                img[o:o + 4] = RET.to_bytes(4, 'little')
-            self.image = bytes(img)
-        self.extra_seeds = [base + o for o in seeds]
-        self.lo = base + n.text[0]
-        self.hi = self.lo + n.text[1]
+            content = bytearray(content)
+            content[start:end] = image[start:end]
+            for off in rets:
+                struct.pack_into('<I', content, off, RET)
+        self.image = bytes(content)
         if code_end is not None:
-            if not n.text[0] + n.text[1] <= code_end <= n.rodata[0] or code_end % 4:
+            if code_end % 4 or not end <= code_end <= self.nso.rodata[0]:
                 raise ValueError(f'{name}: code end {code_end:#x} lies outside the padding after .text')
-            self.hi = base + code_end
-        self.words = np.frombuffer(self.image, dtype='<u4', count=(self.hi - self.lo) // 4, offset=n.text[0])
-        self.lifter = Lifter(base, simd)
-        self._cache = OrderedDict()
+            end = code_end
+        self.lo, self.hi = base + start, base + end
+        self.extra_seeds = [base + off for off in seeds]
+        self.entries = []   # further function starts, of the patch table's `entry` lines (recomp/discover.py)
+        self._reads = None
+        self._load_text()
+
+    def _load_text(self):
+        self.words = _words(self.image, self.lo - self.base, self.hi - self.base)
+        self.lift = _cached_lift(self.words, self.lo)
 
     # ---- memory
 
     def in_text(self, a):
-        return self.lo <= a < self.hi and a % 4 == 0
+        """a is the address of an instruction."""
+        return self.lo <= a < self.hi and not a & 3
 
     def in_image(self, a, n=1):
-        return self.base <= a and a + n <= self.base + len(self.image)
+        """The n bytes at a lie in the module."""
+        return 0 <= a - self.base <= len(self.image) - n
 
     def word(self, a):
+        """The instruction word at a."""
         return int(self.words[(a - self.lo) >> 2])
 
     def read(self, a, n, signed=False):
-        """Little-endian integer of n bytes at guest address a (unrelocated image)."""
-        o = a - self.base
-        return int.from_bytes(self.image[o:o + n], 'little', signed=signed)
+        """The n-byte little-endian integer at a, as the file has it: without the relocations."""
+        off = a - self.base
+        if self._reads is not None:
+            self._reads.append((off, off + n))
+        return int.from_bytes(self.image[off:off + n], 'little', signed=signed)
 
     def record_reads(self, reads):
-        """Module.read appends the module offsets [start, end) it returns to reads from now on: the bytes the jump
-        tables (recomp/jumptables.py) take as constants, gen.py's folded.txt. An overlay records into the same list."""
+        """From now on read() appends the offsets [start, end) of what it returns to the list reads, also through an
+        overlay. The jump tables (recomp/jumptables.py) take these bytes as constants, and gen.py lists them in
+        folded.txt."""
         self._reads = reads
 
-        def recorded(a, n, signed=False):
-            reads.append((a - self.base, a - self.base + n))
-            return Module.read(self, a, n, signed=signed)
-        self.read = recorded
-
     def overlay(self, words):
-        """A view of the module whose .text holds words ({absolute address: word}) in place of its own: what a plugin's
-        init wrote there as new code (recomp/patches.py `code`, gen.py Emitter.code_copy). It shares the lifter and
-        the file; its bytes, words and lift cache are its own, and reads are recorded as the module's are."""
-        o = object.__new__(Module)
-        o.__dict__.update(self.__dict__)
-        o.__dict__.pop('read', None)
-        img = bytearray(self.image)
-        for a, w in words.items():
+        """The module with other words in .text, {address: word}: what a plugin's init wrote there as new code
+        (recomp/patches.py `code`). The rest is shared with this one."""
+        content = bytearray(self.image)
+        for a, word in words.items():
             if not self.in_text(a):
                 raise ValueError(f'{self.name}: overlay word {a:#x} outside .text')
-            img[a - self.base:a - self.base + 4] = w.to_bytes(4, 'little')
-        o.image = bytes(img)
-        n = self.nso
-        o.words = np.frombuffer(o.image, dtype='<u4', count=(self.hi - self.lo) // 4, offset=n.text[0])
-        o._cache = OrderedDict()
-        if getattr(self, '_reads', None) is not None:
-            o.record_reads(self._reads)
-        return o
+            struct.pack_into('<I', content, a - self.base, word)
+        other = object.__new__(type(self))
+        other.__dict__.update(self.__dict__, image=bytes(content))
+        other._load_text()
+        return other
 
-    # ---- lifting
+    # ---- function starts
 
-    def lift(self, a):
-        """Lifted instruction at a; Unsupported becomes an rt_udf trap."""
-        ins = self._cache.get(a)
-        if ins is not None:
-            self._cache.move_to_end(a)
-            return ins
-        try:
-            ins = self.lifter.lift(self.word(a), a)
-        except Unsupported as e:
-            ins = Insn('trap', f'rt_udf(c, {hx(a)}); /* {e} */')
-        self._cache[a] = ins
-        if len(self._cache) > LIFT_CACHE:
-            self._cache.popitem(last=False)
-        return ins
-
-    # ---- function seeds
+    def direct_branches(self):
+        """(sources, targets): the address of each direct branch in the lifted range, not of BL, and where it goes."""
+        words = self.words.astype(np.int64)
+        sources, targets = [], []
+        for (mask, value), at, width in DISPLACEMENT:
+            i = np.flatnonzero(words & mask == value)
+            sources.append(self.lo + 4 * i)
+            targets.append(sources[-1] + 4 * sext(bits(words[i], at, width), width))
+        return np.concatenate(sources), np.concatenate(targets)
 
     def eh_frame_functions(self):
-        """Function starts from .eh_frame_hdr's binary search table (absolute addresses)."""
-        img, hdr = self.image, self.nso.eh_start
-        if not hdr or hdr >= len(img) or self.nso.eh_end <= hdr:   # MOD0 with an empty .eh_frame_hdr range (exlaunch)
+        """The functions with unwind information, from the search table in .eh_frame_hdr (LSB Core, "Exception Frames"):
+        a version byte, the encodings of three things, and those: the address of .eh_frame, the number of table entries,
+        and the table, a pair of function and unwind record each."""
+        section, end = self.nso.eh_start, min(self.nso.eh_end, len(self.image))
+        if not 0 < section < end:   # exlaunch's MOD0 gives an empty range
             return []
-        _, ptr_enc, cnt_enc, tbl_enc = img[hdr:hdr + 4]
-        off = hdr + 4
-        _, sz = _read_encoded(img, off, ptr_enc, hdr)
-        off += sz
-        count, sz = _read_encoded(img, off, cnt_enc, hdr)
-        off += sz
-        starts = []
-        for _ in range(count):
-            loc, sz = _read_encoded(img, off, tbl_enc, hdr)
-            off += sz
-            _, sz = _read_encoded(img, off, tbl_enc, hdr)
-            off += sz
-            starts.append(self.base + loc)
-        return starts
+        frame_enc, count_enc, table_enc = self.image[section + 1:section + 4]
+        r = Reader(self.image, section + 4, section)
+        r.pointer(frame_enc)
+        count = r.number(count_enc)
+        if table_enc == DATA_RELATIVE | SDATA4:   # what linkers write
+            starts = np.frombuffer(self.image, dtype='<i4', count=2 * count, offset=r.pos)[::2].astype(np.int64)
+            return (starts + self.base + section).tolist()
+        return [self.base + r.pointer(table_enc) for _ in range(2 * count)][::2]
 
     def init_functions(self):
-        """DT_INIT and the DT_INIT_ARRAY entries (absolute addresses). rtld calls DT_INIT only; the module's DT_INIT
-        runs the array through blr (SDK and exlaunch modules alike), so the entries are seeds too. An entry holds its
-        target as the addend of its R_AARCH64_RELATIVE relocation, or as the word itself when no relocation names it."""
-        dyn, out = self.nso.dyn, []
-        if dyn.get(DT_INIT):
-            out.append(self.base + dyn[DT_INIT])
-        if dyn.get(DT_INIT_ARRAY):
-            addends = {off: add for off, typ, _, add in self.nso.relocs if typ == R_AARCH64_RELATIVE}
-            for off in range(dyn[DT_INIT_ARRAY], dyn[DT_INIT_ARRAY] + dyn.get(DT_INIT_ARRAYSZ, 0), 8):
-                out.append(self.base + addends.get(off, self.nso.u64(off)))
-        return out
+        """DT_INIT and the functions of DT_INIT_ARRAY. rtld calls DT_INIT, and the code there calls the others through
+        the array, so no branch names them. An array entry gets its address from a RELATIVE relocation; without one it
+        holds the address itself."""
+        n, dyn = self.nso, self.nso.dyn
+        offsets = [dyn[DT_INIT]] if dyn.get(DT_INIT) else []
+        array = dyn.get(DT_INIT_ARRAY)
+        if array:
+            relocated = {off: addend for off, kind, _, addend in n.relocs if kind == R_AARCH64_RELATIVE}
+            offsets += [relocated[off] if off in relocated else n.u64(off)
+                        for off in range(array, array + dyn.get(DT_INIT_ARRAYSZ, 0), 8)]
+        return [self.base + off for off in offsets]
 
     def seeds(self):
-        """Known function starts: .eh_frame_hdr, exported FUNC symbols, R_AARCH64_RELATIVE targets in .text; for a
-        plugin also its init functions (exlaunch's DT_INIT starts inside a function discovery would merge it into)."""
-        starts = set(self.eh_frame_functions())
+        """The function starts the file names, in ascending order: functions with unwind information, exported functions
+        and every address in .text that a RELATIVE relocation puts into data (vtables, callbacks), with extra_seeds. For
+        a plugin also its init functions, as exlaunch's DT_INIT starts inside what discovery would take for one
+        function."""
+        starts = {*self.eh_frame_functions(), *self.extra_seeds}
+        starts.update(self.base + value for _, info, _, value, _ in self.nso.exports() if info & 0xF == STT_FUNC)
+        starts.update([self.base + addend for _, kind, _, addend in self.nso.relocs if kind == R_AARCH64_RELATIVE])
         if self.plugin:
             starts.update(self.init_functions())
-        starts.update(self.extra_seeds)
-        for _, info, shndx, value, _ in self.nso.syms:
-            if shndx and (info & 0xF) == 2:
-                starts.add(self.base + value)
-        for _, typ, _, add in self.nso.relocs:
-            if typ == R_AARCH64_RELATIVE:
-                starts.add(self.base + add)
-        return sorted(a for a in starts if self.in_text(a))
+        return sorted(filter(self.in_text, starts))

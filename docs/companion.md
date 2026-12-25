@@ -27,10 +27,28 @@ It remembers where you put the window and how large it was. If that place is gon
 unplugged, the resolution dropped) the window opens in the middle of the main monitor instead. On Linux the window
 manager places the window; only its size is kept.
 
+The window wears the colours of the game's F1 menu: the **Menu theme** you picked there, your own colours included. Text
+too faint to read on its background is made lighter or darker. Change the theme in the game and the companion follows
+when you go back to it.
+
 ## Play and profiles
 
-The first page starts the game with **Play** and lists your profiles. A profile has its own saves and its own mod list
-(order, switches, options and the mods used without their code). Display, controls and every other setting are shared.
+The first page shows where you left Link, the picture the game keeps with your newest save, and starts the game with
+**Play**. Below it are your profiles, each with its own picture. A profile has its own saves, its own mod list (order,
+switches, options and the mods used without their code) and its own [start settings](#start-settings). Controls and every
+other setting are shared.
+
+### Before you start
+
+- **Mods:** says when a mod's code or a mod archive makes the game rebuild first. **Rebuild now** does it without
+  starting the game, so the next **Play** starts at once.
+- **Save backup:** when your save was last backed up, and **Back up now**.
+- **Update:** **Check for updates** asks GitHub for a newer release, only when you press it. **Download** gets it, and
+  **Install** closes the companion, updates and starts the game. Your saves, mods and settings stay.
+
+When the game closes with an error, the page says so and offers a [safe start](#safe-start) and the problem report.
+
+### Profiles
 
 - **New profile** asks for a name, whether to start a new game or copy the saves of the profile in use, and whether to
   keep its mods or turn them all off. The places you marked on the map belong to a profile too: a copy of the saves takes
@@ -51,10 +69,27 @@ profiles are in `profiles` in the install folder, and the `profile_dir` line of 
 wrote that line yourself with a folder that is not one of the profiles, or set `TOTK_PROFILE_DIR` in the environment,
 the page says so and does not switch.
 
+## Start settings
+
+The settings most people choose before they play: resolution, upscaler, frame generation, ray tracing, HDR, draw distance,
+game language, button prompts and more. They belong to the profile in use, so one profile can look its best while another
+runs fast. Switching profiles switches them too; a profile made before this page existed takes over the settings in use at
+its first switch.
+
+A change counts after **Save**, from the next start. **Fill in for this PC** picks what the setup recommends for your
+graphics card and screen; look it over, then save it. Changing one of these settings in the F1 menu changes it for the
+profile in use as well. The page changes nothing while the game runs.
+
+### Safe start
+
+Starts the game once without mods and with plain picture settings (a 1920 × 1080 window, no upscaler, ray tracing or HDR), on a
+copy of your save. If the game works that way, a mod or a setting is the cause. Your save, mods and settings are not
+touched, and what you play in a safe start is not kept: the copy in the install's `safe-start` folder is replaced each time.
+
 ## Saves
 
-The **Saves** page shows the profile the companion uses, whether the game holds it right now, the slots of your
-committed save (when it was saved, rupees, hearts, the save layout) and every backup in the save backup store (the
+The **Saves** page shows the slots of your committed save, newest first, each with its picture (when it was saved, hearts,
+rupees, the save layout) and every backup in the save backup store (the
 game's own snapshots at each in-game save and at each start, and your own).
 
 - **Which profile:** the install the companion was started for (F1, the Start menu entry). Started without one, it
@@ -207,7 +242,7 @@ sea. **Copy coordinates** copies the same numbers.
 **Follow live position** temporarily requests coordinates from a running game. Select it each time
 you open the map. Clearing it or leaving the page stops the request when the last map disconnects.
 A crash or lost connection leaves a request valid for at most five seconds, checked twice a second.
-The independent **F1 › Companion › Coordinates feed** setting stays as you set it. Older builds need
+The independent **F1 › Companion › Live map › Coordinates feed** setting stays as you set it. Older builds need
 that setting enabled manually. A missing or stale feed hides the marker and leaves browsing available.
 
 The companion renews a local request once a second next to the position file. On Windows this is
@@ -277,7 +312,7 @@ whose code passes shows here a few minutes later, and the ones staff marked Feat
 ## ZGW wiki
 
 The ZGW app carries the mod's wiki: install guides, troubleshooting, gameplay pages and the armour catalogue. The
-companion can show it in a tab of its own. On **Play**, **Choose the ZGW app…** asks for your copy of the app: the
+companion can show it in a tab of its own. On **Play**, under **Add to the companion**, **Choose the ZGW app…** asks for your copy of the app: the
 portable or setup `.exe` (1.0.8 or later), or the `app.asar` in an installed copy's `resources` folder. The companion
 copies the wiki pages, their pictures, scripts and styles (about 10 MB, a few seconds) into its data folder, and the
 **ZGW wiki** tab appears. Nothing is downloaded, and nothing of ZGW comes with the companion: without your copy of the
@@ -286,7 +321,7 @@ app there is no tab.
 The pages work as in the app. Search covers the wiki; armour pages and their search results stay hidden until you
 accept the spoiler notice, as in the app. A **Map** link beside a chest opens the **Compendium** tab at that chest
 (with ZGW map data chosen there), and links to other websites open in your default browser. The app's own menu (home, map,
-gallery, settings) is hidden. **Copy again from another ZGW app** replaces the copy after a ZGW update; the old copy
+gallery, settings) is hidden. **Change**, above the pages, has the rest: **Copy again from another ZGW app** replaces the copy after a ZGW update; the old copy
 stays until the new one is complete. **Remove the copy** deletes it and hides the tab.
 
 The `.exe` is read with the system's `tar`, like `.7z` mods. The pages run in a sandboxed frame: they cannot reach

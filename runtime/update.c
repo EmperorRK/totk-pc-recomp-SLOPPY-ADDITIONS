@@ -47,7 +47,6 @@
 #include "update.h"
 
 #define UPDATE_DIR "build-cache/update"
-#define STAGE UPDATE_DIR "/setup"
 // installer/steps.py REBUILD_BOOT with installer.selfupdate: puts the release folder (the argument after -c, made
 // absolute) on sys.path and runs the module with the rest, which needs no ._pth entry for the package.
 #define BOOT "import os, runpy, sys; sys.path.insert(0, os.path.abspath(sys.argv.pop(1))); " \
@@ -345,6 +344,20 @@ void update_status(UpdateStatus *out) {
 
 // ---- commands
 
+// The staged setup's folder in build-cache/update: "setup", or the "setup-2" to "setup-9" stage.txt names when an
+// earlier update left a setup folder that cannot be deleted (selfupdate.py new_stage).
+static void stage_name(const char *dir, char out[16]) {
+    char path[PLAT_PATH_MAX + 64];
+    snprintf(out, 16, "setup");
+    snprintf(path, sizeof path, "%s" UPDATE_DIR "/stage.txt", dir);
+    uint64_t n = 0;
+    char *text = (char *)plat_file_read(path, &n);
+    if (text && n >= 7 && !memcmp(text, "setup-", 6) && text[6] >= '2' && text[6] <= '9' &&
+        (n == 7 || text[7] == '\n' || text[7] == '\r'))
+        snprintf(out, 16, "setup-%c", text[6]);
+    free(text);
+}
+
 static int spawn_command(const char *command, int pid) {
     char dir[PLAT_PATH_MAX], python[PLAT_PATH_MAX + 64], root[PLAT_PATH_MAX], pid_text[16];
     const char *step = pid ? "install" : !strcmp(command, "check") ? "check" : "download";
@@ -353,12 +366,14 @@ static int spawn_command(const char *command, int pid) {
         return 0;
     }
     if (pid) {   // apply runs from the staged setup: the kit step replaces the kit's folder, Python and all
-        snprintf(root, sizeof root, "%s", STAGE);
-        snprintf(python, sizeof python, "%s" STAGE "/python/pythonw.exe", dir);
-        if (!plat_file_exists(python)) snprintf(python, sizeof python, "%s" STAGE "/python/python.exe", dir);
+        char stage[16];
+        stage_name(dir, stage);
+        snprintf(root, sizeof root, UPDATE_DIR "/%s", stage);
+        snprintf(python, sizeof python, "%s%s/python/pythonw.exe", dir, root);
+        if (!plat_file_exists(python)) snprintf(python, sizeof python, "%s%s/python/python.exe", dir, root);
         if (!plat_file_exists(python)) {
-            update_fail_log(step, rt_port_version, NULL, "the staged update in " STAGE " has no python/python.exe: "
-                            "it was removed or never finished staging; Check for updates downloads it again");
+            update_fail_log(step, rt_port_version, NULL, "the staged update in %s has no python/python.exe: "
+                            "it was removed or never finished staging; Check for updates downloads it again", root);
             return 0;
         }
     } else if (!kit_tools(dir, python, sizeof python, root, sizeof root)) {

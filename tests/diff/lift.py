@@ -28,7 +28,8 @@ import unicorn as uc
 
 from common import BUF, BUF_SIZE, ROOT, Emu, build_harness, diff_state, dis, mnemonic, rand_fpcr, rand_v, rand_x, \
     run_harness
-from lifter import Lifter, Unsupported, bits
+from arm64 import Unsupported, bits
+from lifter import lift
 from nso import Nso
 
 BUF_MID = BUF + 0x10000
@@ -92,7 +93,6 @@ def pick_module(name, nso, base, count, r, unsupported):
         k = int(keys[i])
         (rest if k in seen else primary).append(i)
         seen.add(k)
-    lifter = Lifter(base, 'c')
     picks = []
     for i in primary + rest:
         if len(picks) >= count:
@@ -102,7 +102,7 @@ def pick_module(name, nso, base, count, r, unsupported):
             continue
         pc = base + lo + int(first[i]) * 4
         try:
-            body = to_test_body(lifter.lift(w, pc), pc)
+            body = to_test_body(lift(w, pc), pc)
         except Unsupported:
             unsupported[(name, mnemonic(w))] += 1
             continue
@@ -117,11 +117,10 @@ def coverage(name, nso, base):
     lo, size = nso.text
     words = np.frombuffer(bytes(nso.image[lo:lo + size]), dtype='<u4')
     uniq, first, counts = np.unique(words, return_index=True, return_counts=True)
-    lifter = Lifter(base, 'c')
     rejected = {}
     for w, i, n in zip(uniq.tolist(), first.tolist(), counts.tolist()):
         try:
-            ins = lifter.lift(w, base + lo + i * 4)
+            ins = lift(w, base + lo + i * 4)
             if ins.kind != 'trap' or not ins.code.startswith('rt_udf'):
                 continue
             key = f'udf {mnemonic(w)}'

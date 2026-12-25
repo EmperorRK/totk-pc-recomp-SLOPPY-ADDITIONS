@@ -52,7 +52,7 @@ Play into the open field (load a save, walk around for a minute, fight something
 
 ## Save a problem report
 
-When something looks or behaves wrong, press **Ctrl+F8** (or **F1 → Advanced → Save problem report**) right after it
+When something looks or behaves wrong, press **Ctrl+F8** (or **F1 → System → Problem reports → Save problem report**) right after it
 happens. The game saves `reports\totk-report-<date>-<time>.zip` next to `totk.exe`, and **Open reports folder** in the
 same group shows it. Attach the zip to your bug report and say in a sentence what went wrong and how many seconds
 before the end of the video.
@@ -67,7 +67,7 @@ before the end of the video.
 | `inputs.tsv` | the controller input of those seconds, one line per change |
 | `log.txt` | the log of this run (its start and its last 3 MB when it is longer) |
 
-**Problem recorder** (Advanced tab, `problem_rec = 1`, off by default) keeps the video. It costs about 3 ms of one CPU
+**Problem recorder** (*System › Problem reports*, `problem_rec = 1`, off by default) keeps the video. It costs about 3 ms of one CPU
 core 15 times a second and about 20 MB of memory, so turn it on while you look for a bug, not for every session. The
 zip stays under 10 MB, the upload limit of a Discord message: the video's quality follows the scene, and when a
 detailed scene still runs over, the report keeps the newest seconds that fit.

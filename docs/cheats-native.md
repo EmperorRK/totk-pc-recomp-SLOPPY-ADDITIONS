@@ -155,7 +155,7 @@ at the hooked instruction), **7 data writes**, **2 key switches**, **1 restore**
 
 ## The first tranche
 
-Nine switches, each **off by default**, each with a `totk.ini` key under `[cheats]`, a row on the Cheats tab and a
+Nine switches, each **off by default**, each with a `totk.ini` key under `[cheats]`, a row on the Cheats page and a
 description there that names the mechanism. Eight are implemented; Invincible is the ninth and is not.
 
 | Switch | `totk.ini` key | Patch set | Mechanism | Sites (1.2.1) |
@@ -294,7 +294,7 @@ the hidden `TOTK_CHEAT_<EFFECT>_<VALUE>` keys exist only for the generated code.
 
 | setting | set | 1.2.1 site |
 |---|---|---|
-| `cheat_timestop` | `native_timestop` | main+0xB3920C, `bd403e68` → `d503201f` (the clock's delta read becomes `nop`) |
+| `cheat_timestop` | `native_timestop` | main+0xB3920C, `bd403e68` → `1e2703e8` (the clock's delta read becomes `fmov s8, wzr`; the cheat file's `nop` leaves the caller's s8 to be added) |
 | `cheat_fall_damage` | `native_fall_damage` | main+0x9E442C, `35ffed88` → `17ffff6c` (`cbnz` → `b`: always skip the damage) |
 | `cheat_stealth` | `native_stealth` | main+0x695E28 and 0x699360, the noise factor → `1e2703e0` (0.0) |
 
@@ -303,7 +303,7 @@ They are free multipliers now, together with running, walking and the stamina co
 describes its sites; [settings.md](settings.md), `speed_run` on.
 ## Link and enemies (runtime/player_cheats.c)
 
-The top group of the Cheats tab. Its patch sets are on only while a row needs them; the module switches them once a
+The top group of the Cheats page. Its patch sets are on only while a row needs them; the module switches them once a
 frame (`player_cheats_frame`).
 
 | row | setting | set | 1.2.1 | 1.4.3 |
@@ -377,7 +377,7 @@ their code:
 
 | setting | 1.4.3 sites | found by |
 |---|---|---|
-| `cheat_timestop` | main+0x68C15C, `bd403e69` → `d503201f` | cheat 54 of the 1.4.3 file |
+| `cheat_timestop` | main+0x68C15C, `bd403e69` → `1e2703e9` | cheat 54 of the 1.4.3 file, with a zero in place of its `nop` |
 | `cheat_stealth` | main+0x4C4D14 (`1e204100`) and 0x4CB9BC (`1e200c20`) → `1e2703e0` | cheat 6 |
 | `cheat_pickup` | main+0x209E6FC, `52800021` → `mov w1, #2/4/8` | the same load between the hashes 0x22344481 and 0xe1754905 |
 | `cheat_fall_damage` | main+0x313F20, `34000e68` (`cbz w8, 0x3140ec`) → `d503201f` | the fall state byte +0x56d, stored and compared with 1 as on 1.2.1 |

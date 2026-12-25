@@ -13,6 +13,7 @@ display's DPI (installer/dpi.py): fonts and paddings grow with the scale, so Win
                                the run starts at once with that folder, and the game starts again when it succeeds
     --self-update              with --rebuild: the run installs this release, which the game's Updates rows downloaded
                                and staged (installer/selfupdate.py); only the title differs
+    --no-start                 with --rebuild: close at the end instead of starting the game (the Companion's Rebuild now)
 """
 import argparse
 import json
@@ -357,9 +358,11 @@ class ProgressVisual(ttk.Frame):
 
 
 class App:
-    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None, check_updates=False, self_update=False):
+    def __init__(self, root, ui_lang, layout, run_args=None, rebuild=None, check_updates=False, self_update=False,
+                 no_start=False):
         self.root, self.layout = root, layout
         self.rebuild = rebuild           # the install folder of --rebuild, or None
+        self.no_start = bool(rebuild and no_start)       # the window closes when the rebuild is done
         self.self_update = bool(rebuild and self_update)   # the rebuild installs a release the game downloaded
         self.check_updates = check_updates   # the real window asks GitHub once; --selftest and the tests do not
         self.cat = Catalog(ui_lang)
@@ -899,10 +902,15 @@ class App:
     # ---- form -----------------------------------------------------------------------------------------------------
 
     def form(self):
-        return Form(base=self.vars['base'].get(), update=self.vars['update'].get(), keys=self.vars['keys'].get(),
+        form = Form(base=self.vars['base'].get(), update=self.vars['update'].get(), keys=self.vars['keys'].get(),
                     firmware=self.vars['firmware'].get(), lang=self.selected_lang(), dest=self.vars['dest'].get(),
                     dlss=self.dlss_var.get(), fsr=self.fsr_var.get(), preset=self.preset_var.get(),
                     zgw_skin=self.zgw_var.get())
+        # an installed game keeps the language totk.ini holds now (steps.py requested_lang), automatic included: the
+        # player may have changed it in the game's menu or the Companion since the install recorded one
+        if not self.lang_touched and form.update_mode():
+            form.lang = ''
+        return form
 
     def reset_preset_now(self):
         """One-click reset: write the detected recommended preset into an existing install folder's totk.ini."""
@@ -910,7 +918,8 @@ class App:
         dest = self.vars['dest'].get().strip()
         if dest and (Path(dest) / 'totk.ini').is_file():
             try:
-                ini.write(Path(dest), self.selected_lang(), self.layout.ini_example,
+                lang = self.form().lang or ini.read_language(dest, automatic=True) or self.selected_lang()
+                ini.write(Path(dest), lang, self.layout.ini_example,
                           preset=self.detected_preset.settings, force_preset=True)
                 self.update_hint.configure(text=self.cat('ui.preset_reset_done', device=self.detected_preset.label))
                 self.fit()
@@ -952,7 +961,7 @@ class App:
             self.zgw_var.set(ini.zgw_skin_value(Path(dest)) not in ini.ZGW_SKIN_OFF)
         if state is not None:
             self.update_hint.configure(text=self.cat('ui.update_mode'))
-            recorded = ini.canonical_language(state.get('lang'))
+            recorded = ini.installed_language(Path(dest), state)
             if recorded in ini.LANGUAGES and not self.lang_touched:
                 self.vars['lang'].set(self.lang_label(recorded))
         else:
@@ -1044,7 +1053,10 @@ class App:
         self.note_update_failure()
         # a rebuild starts the game by itself, unless the player has to read a warning first (the page has Start game)
         if self.rebuild and self.model.result == 'ok' and not self.closing and not self.build_warnings():
-            self.start_game()
+            if self.no_start:
+                self.root.destroy()
+            else:
+                self.start_game()
             return
         self.refresh_run()
         self.set_finish_details(self.model.result == 'failed')
@@ -1118,7 +1130,7 @@ class App:
                            font=(self.ui_font, 10, 'bold') if state == RUNNING else (self.ui_font, 10))
         mode = m.mode or 'install'
         header = 'ui.running_' + (mode if mode in ('install', 'resume', 'update') else 'install')
-        self.run_header.configure(text=self.cat('ui.running_rebuild' if self.rebuild else header))
+        self.run_header.configure(text=self.cat(header if self.no_start or not self.rebuild else 'ui.running_rebuild'))
         cur_idx, total_active = m.active_step_position()
         self.step_badge.configure(text=self.cat('ui.step_counter', current=cur_idx, total=total_active)
                                   if cur_idx > 0 and total_active > 0 else '')
@@ -1431,6 +1443,7 @@ def main(argv=None):
     ap.add_argument('--root', type=Path)
     ap.add_argument('--rebuild', type=Path)
     ap.add_argument('--self-update', action='store_true')
+    ap.add_argument('--no-start', action='store_true')
     args = ap.parse_args(argv)
     layout = layouts.find(args.root)
     if args.selftest:
@@ -1442,7 +1455,7 @@ def main(argv=None):
     # under RecompLauncher the launcher brings every release, so the window does not ask GitHub for a newer one
     App(root, args.lang or windows_ui_language(), layout, rebuild=rebuild,
         check_updates=not updatecheck.launcher_managed(),
-        self_update=bool(rebuild and args.self_update))
+        self_update=bool(rebuild and args.self_update), no_start=args.no_start)
     root.mainloop()
     return 0
 

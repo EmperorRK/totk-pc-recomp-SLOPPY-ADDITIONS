@@ -434,6 +434,7 @@ static const char *const known[] = {
     "FREECAM_AIM_HEIGHT",
     "FREECAM_BACK_KEY",
     "FREECAM_BACK_PAD",
+    "FREECAM_CYCLE",
     "FREECAM_DOLLY_ZOOM",
     "FREECAM_EXIT_KEY",
     "FREECAM_EXIT_PAD",
@@ -515,6 +516,7 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
+    "GAME_AO",
     "GARMENT_MOTION",
     "GLIDER_FLOAT",
     "GPL",
@@ -732,6 +734,9 @@ static const char *const known[] = {
     "ONLINE_TAB",
     "OPERATION_MODE",
     "OPTREF_GUARD",
+    "OUTFIT_COLORS",
+    "OUTFIT_CREATOR",
+    "OUTFIT_DYES",
     "OUTPUT_RES",
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
@@ -1044,6 +1049,10 @@ static const char *const known[] = {
     "XLATE_KEEP",
     "XLATE_PROCS",
     "ZGW_CLEAN_SKIN",
+    "ZGW_MIMICS",
+    "ZGW_POSES",
+    "ZGW_POSE_KEY",
+    "ZGW_POSE_PAD",
     "ZSTD_CHECK",
     "ZSTD_NATIVE",
 };
@@ -1138,6 +1147,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"MOD_PATCHES_ON", "mods"},
     {"MOD_HEAP_ROOM", "mods"},
     {"ZGW_CLEAN_SKIN", "mods"},
+    {"ZGW_MIMICS", "mods"},
+    {"ZGW_POSES", "input"},
+    {"ZGW_POSE_KEY", "input"},
+    {"ZGW_POSE_PAD", "input"},
     {"TEX_HEAP_EXTRA_MB", "mods"},
     {"TEX_HEAP_GUARD", "mods"},
     {"MENU_LANG", "language"},
@@ -1217,6 +1230,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FREECAM_PATCH", "input"},
     {"FREECAM_PAD", "input"},
     {"FREECAM_KEY", "input"},
+    {"FREECAM_CYCLE", "input"},
     {"FREECAM_EXIT_PAD", "input"},
     {"FREECAM_EXIT_KEY", "input"},
     {"FREECAM_WARP_PAD", "input"},
@@ -1469,6 +1483,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"GTAO_STRENGTH", "display"},
     {"GTAO_RADIUS", "display"},
     {"GTAO_DEBUG", "display"},
+    {"GAME_AO", "display"},
     {"SSR_QUALITY", "display"},
     {"SSR_STRENGTH", "display"},
     {"SSGI_QUALITY", "display"},
@@ -1620,6 +1635,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MENU_SPLIT", "display"},
     {"ARMOR_BROWSER", "cheats"},
     {"ARMOR_PREVIEW", "cheats"},
+    {"OUTFIT_COLORS", "cheats"}, {"OUTFIT_CREATOR", "cheats"}, {"OUTFIT_DYES", "cheats"},
     {"INVENTORY_PLUS", "cheats"},
     {"UI_LAYOUT", "display"},
     {"INV_CAM", "input"},
@@ -1745,7 +1761,8 @@ static const CfgMeta metas[] = {
     {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART},   // player_fade.c: the player pack romfs.c serves at start
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
-    {"COLOR_PRESET", "default", "default|neutral|punchy|filmic|vivid|clarity|lulu|custom", LIVE},
+    // default, neutral, punchy, filmic, lulu, daydream, custom or a file of color-presets/ (Name.ini)
+    {"COLOR_PRESET", "default", NULL, LIVE},
     {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE},
     {"COLOR_CONTRAST", "100", "70..150", LIVE},
     {"COLOR_SATURATION", "100", "50..200", LIVE},
@@ -1918,6 +1935,7 @@ static const CfgMeta metas[] = {
     {"FREECAM_PAD", "capture", NULL, LIVE},
     {"FREECAM_KEY", "none", NULL, LIVE},
     // input.c FCH_EXIT: a combo and key that only leave the free camera, flying or locked
+    {"FREECAM_CYCLE", "0", "0|1", LIVE},
     {"FREECAM_EXIT_PAD", "none", NULL, LIVE},
     {"FREECAM_EXIT_KEY", "none", NULL, LIVE},
     // freecam.c freecam_warp_request: the combo and key that teleport Link to the flying free camera
@@ -1967,6 +1985,11 @@ static const CfgMeta metas[] = {
     {"ANIM_LOOP", "1", "0|1", LIVE},
     {"ANIM_SPEED", "100", "10..300", LIVE},
     {"ANIM_NO_IDLE", "0", "0|1", LIVE},
+    // zgw_play.c: the key and combo of the next ZGW pose, and the favorites they step through; the chest mimics (romfs.c)
+    {"ZGW_POSE_KEY", "none", NULL, LIVE},
+    {"ZGW_POSE_PAD", "none", NULL, LIVE},
+    {"ZGW_POSES", "", NULL, LIVE},
+    {"ZGW_MIMICS", "normal", "normal|fewer|more|off", RESTART},
     {"DOF_MEASURE_KEY", "f5", NULL, LIVE},
     {"DOF_MEASURE_PAD", "none", NULL, LIVE},
     // input.c / vk_wlight.c: the key and gamepad combo that set down or take away a placed light
@@ -2215,6 +2238,7 @@ static const CfgMeta metas[] = {
     {"GTAO_STRENGTH", "100", "0..200", LOOK},
     {"GTAO_RADIUS", "1.5", "0.2..4.0", LOOK},
     {"GTAO_DEBUG", "0", "0|1", LIVE},
+    {"GAME_AO", "100", "0..100", LOOK},
     {"SSR_QUALITY", "off", "off|low|medium|high", LOOK},
     {"SSR_STRENGTH", "65", "0..100", LOOK},
     {"SSGI_QUALITY", "off", "off|low|medium|high", LOOK},
@@ -2441,6 +2465,10 @@ static const CfgMeta metas[] = {
     {"AUTO_ATTACH", "0", "0|1", LIVE},   // auto_attach.c: the last material goes on the next arrow
     {"ARMOR_PREVIEW", "0", "0|1", LIVE},
     {"ARMOR_SETS", "0", "0|1", LIVE},
+    // ui/outfits_page.cpp: what an outfit's code or card carries beside the pieces, and the name under it
+    {"OUTFIT_DYES", "1", "0|1", LIVE},
+    {"OUTFIT_COLORS", "1", "0|1", LIVE},
+    {"OUTFIT_CREATOR", "", NULL, LIVE},
     {"FULL_SET_BONUS", "0", "0|star1|any", RESTART},
     {"MAP_TRAVEL", "0", "0|1", LIVE},   // map_travel.c: left stick click + A on a map stamp or pin travels there
     {"MAP_TRAVEL_DEBUG", "0", "0|1", LIVE},   // map_travel.c: logs each A on the map with the hovered icon's type
@@ -3084,6 +3112,7 @@ static const char *overlay_get(const char *name);
 const char *cfg_get(const char *name) {
     const char *v = raw_get(name);
     if (strncmp(name, PREFIX, PREFIX_LEN)) return v;
+    if (!RT_ONLINE && !strcasecmp(name + PREFIX_LEN, "COOP")) return NULL;   // no session in a build without online co-op
     if ((!v || !*v) && !strcasecmp(name + PREFIX_LEN, "COOP")) {
         // Synthesize TOTK_COOP from the Online tab's settings when TOTK_COOP is not explicitly set.
         const char *mode = cfg_online() ? raw_get("TOTK_COOP_MODE") : NULL;
@@ -3263,7 +3292,7 @@ static const struct { const char *key, *value; } BYPASSED[] = {
     {"SSGI_QUALITY", "off"},  {"HWRT", "off"},         {"RTGI", "0"},            {"CONTACT_SHADOWS", "0"},
     {"PCSS", "0"},            {"SUN_SHAFTS", "0"},     {"LIGHT_BEAMS", "0"},     {"WORLD_LIGHTS", "0"},
     {"FOG", "100"},           {"MOTION_BLUR", "0"},    {"HIDE_LENS_FLARE", "0"}, {"DOF_ENABLE", "off"},
-    {"SCENE_SHARPEN", "0"},
+    {"SCENE_SHARPEN", "0"},   {"GAME_AO", "100"},
     {"WATERCOLOR", "0"},
     {"DEPTH_COLOR", "0"}, {"DEPTH_FOG", "0"}, {"DEPTH_VIEW", "off"},
     {"AUTO_EXPOSURE", "0"},
@@ -3390,7 +3419,7 @@ int cfg_own_bool(const char *name) { return strcmp(cfg_own_value(name), "0") != 
 int cfg_stored_int(const char *name) { return to_int(name, cfg_stored(name)); }
 int cfg_stored_bool(const char *name) { return strcmp(cfg_stored(name), "0") != 0; }
 
-int cfg_online(void) { return RT_V143 && cfg_bool("TOTK_ONLINE_TAB"); }
+int cfg_online(void) { return RT_ONLINE && RT_V143 && cfg_bool("TOTK_ONLINE_TAB"); }
 
 // ---- cfg_save: the file as lines, each with its line ending
 typedef struct { const char *s; size_t n, body; } Line;   // n includes the line ending, body excludes it

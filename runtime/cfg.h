@@ -86,8 +86,14 @@ const char *cfg_value(const char *name);
 int cfg_int(const char *name);
 double cfg_double(const char *name);
 int cfg_bool(const char *name);
-// 1 when the menu offers online co-op: the game's version 1.4.3 with online_tab = 1. Without it the Online tab, its keys
-// and its settings are not there; only an explicit TOTK_COOP starts a session.
+// Online co-op is not finished, so only a build made for testing it (tools/build_game.py --online, which
+// tools/make_custom_setup.py --online passes on) can use it. In any other, no setting or environment variable turns it
+// on: cfg_online is 0 and cfg_get("TOTK_COOP") is NULL.
+#ifndef RT_ONLINE
+#define RT_ONLINE 0
+#endif
+// 1 when the menu offers online co-op: such a build, the game's version 1.4.3 and online_tab = 1. Without it the Online
+// tab, its keys and its settings are not there; only an explicit TOTK_COOP starts a session.
 int cfg_online(void);
 // The effects bypass (fx_bypass.c): while on, cfg_value gives every picture effect the value that turns it off, for a
 // before/after look. Kept in memory for this run only; the stored values stay. Setting it bumps cfg_version.

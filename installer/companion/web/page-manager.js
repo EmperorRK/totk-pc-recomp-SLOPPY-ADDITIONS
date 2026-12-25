@@ -48,11 +48,11 @@
       const busy = p.in_use === true;
       const own = ['manual', 'pre-edit', 'pre-import', 'pre-restore', 'pre-update'].includes(b.reason);
       return h('span', { class: 'row' },
-        h('button', { disabled: busy || !b.complete, title: b.complete ? '' : 'no manifest: cannot be checked',
+        h('button', { class: 'plain small', disabled: busy || !b.complete, title: b.complete ? '' : 'no manifest: cannot be checked',
           onclick: () => confirm('Restore this backup? Your current save is backed up first.') &&
             run(msg, () => post('/api/saves/restore', { user: p.user, name: b.name })) }, 'Restore'),
-        h('button', { disabled: busy, onclick: () => { const v = prompt('Name for this backup', b.label || ''); if (v !== null) run(msg, () => post('/api/saves/label', { name: b.name, label: v })); } }, 'Name'),
-        own ? h('button', { disabled: busy, onclick: () => confirm('Delete this snapshot?') && run(msg, () => post('/api/saves/delete', { name: b.name })) }, 'Delete') : null,
+        h('button', { class: 'plain small', disabled: busy, onclick: () => { const v = prompt('Name for this backup', b.label || ''); if (v !== null) run(msg, () => post('/api/saves/label', { name: b.name, label: v })); } }, 'Name'),
+        own ? h('button', { class: 'plain small', disabled: busy, onclick: () => confirm('Delete this snapshot?') && run(msg, () => post('/api/saves/delete', { name: b.name })) }, 'Delete') : null,
         msg);
     },
   };

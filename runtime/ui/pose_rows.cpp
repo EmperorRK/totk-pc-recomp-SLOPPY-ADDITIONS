@@ -13,6 +13,7 @@ extern "C" {
 #include "anim_player.h"
 #include "cfg.h"
 #include "ui_text.h"
+#include "zgw_play.h"
 }
 
 static bool has_word(const char *name, const char *word) {
@@ -130,4 +131,23 @@ void rows_poses(void) {
         else anim_stop(ANIM_FACE);
     }
     opt_toggle("TOTK_ANIM_NO_IDLE", UI_MENU_ANIM_NO_IDLE, UI_MENU_ANIM_NO_IDLE_DESC);
+
+    if (!zgw_poses_available()) return;
+    opt_group(UI_MENU_GRP_ZGW_POSES);
+    static char label[256], held[16];
+    snprintf(held, sizeof held, "%s", zgw_pose_shown());   // it may change under the row
+    snprintf(label, sizeof label, held[0] ? "%s: %s" : "%s", menu_text(UI_MENU_ZGW_POSE_FAVORITE), held);
+    const bool is = held[0] && zgw_pose_is_favorite(held);
+    if (!held[0]) opt_disable_next(UI_MENU_ZGW_POSE_NONE);
+    if (opt_toggle_text("##zgw_pose_favorite", label, menu_text(UI_MENU_ZGW_POSE_FAVORITE_DESC), is) && held[0]) {
+        zgw_pose_favorite(held, !is);
+        opt_save_soon();
+    }
+    static char favorites[16];
+    const int kept = zgw_pose_favorites();
+    snprintf(favorites, sizeof favorites, "%d", kept);
+    if (kept && opt_button("##zgw_pose_clear", UI_MENU_ZGW_POSE_CLEAR, UI_MENU_ZGW_POSE_CLEAR_DESC, favorites)) {
+        cfg_set("TOTK_ZGW_POSES", "");
+        opt_save_soon();
+    }
 }

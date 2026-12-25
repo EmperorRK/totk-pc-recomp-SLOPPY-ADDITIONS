@@ -1,5 +1,6 @@
 // ZGW wiki: the wiki pages of the player's own ZGW app (installer/companion/zgw_wiki.py copies them out of it).
-// The tab stays out of the list until a copy exists; the Home page's card and this page pick the app.
+// The tab stays out of the list until a copy exists; until then the Play page offers to pick the app. #/wiki?change
+// shows the same row with the buttons to copy again or to remove the copy.
 // The pages run in a sandboxed frame without the window's origin, so their scripts cannot read the companion's token;
 // a click may still move the window itself, for the pages' "Map" links to the Compendium tab.
 'use strict';
@@ -29,12 +30,11 @@ const ZgwWiki = (() => {
     return `ZGW ${st.version ? st.version + ' ' : ''}wiki: ${st.pages} pages, copied from your ZGW app on ${st.unpacked}`;
   }
 
-  // The Home page's card: what the tab shows and the buttons that set it up.
+  // The row that sets the tab up: what the tab shows and the buttons that set it up.
   function card(c, st, redraw) {
     const { h, post } = c;
-    const line = h('p', { class: 'dim' }, st.ready ? describe(st) + '.'
-      : 'Pick your ZGW app (the portable or setup .exe) and its wiki opens here in a tab of its own. '
-        + 'The pages are copied from your copy of the app into the companion data folder; nothing is downloaded.');
+    const line = h('div', { class: 'dim' }, st.ready ? describe(st) + '.'
+      : 'Pick your ZGW app (the portable or setup .exe) to read its wiki here. The pages are copied from the app; nothing is downloaded.');
     const run = async () => {
       try {
         const res = await add(c, line);
@@ -42,17 +42,16 @@ const ZgwWiki = (() => {
         else line.textContent = 'Nothing picked.';
       } catch (e) { line.replaceChildren(h('span', { class: 'bad' }, e.message)); }
     };
-    return h('div', { class: 'card' },
-      h('h2', null, 'ZGW wiki'),
-      line,
+    return h('div', { class: 'list' }, h('div', { class: 'item' },
+      h('div', { class: 'what' }, h('div', null, 'ZGW wiki'), line),
       h('div', { class: 'row' },
-        h('button', { class: st.ready ? null : 'primary', onclick: run }, st.ready ? 'Copy again from another ZGW app' : 'Choose the ZGW app…'),
+        h('button', { onclick: run }, st.ready ? 'Copy again from another ZGW app' : 'Choose the ZGW app…'),
         st.ready ? h('a', { class: 'btn', href: '#/wiki' }, 'Open the wiki') : null,
         st.ready ? h('button', { onclick: async () => {
           await post('/api/zgwwiki/remove');
           Companion.setHidden('wiki', true);
           redraw();
-        } }, 'Remove the copy') : null));
+        } }, 'Remove the copy') : null)));
   }
 
   const redraw = () => window.dispatchEvent(new HashChangeEvent('hashchange'));   // app.js shows the page again
@@ -74,7 +73,7 @@ Companion.page('wiki', {
     const { get, h, post } = c;
     const st = await get('/api/zgwwiki');
     Companion.setHidden('wiki', !st.ready);
-    if (!st.ready) {
+    if (!st.ready || location.hash.includes('?change')) {
       return h('div', null, h('h1', null, 'ZGW wiki'), ZgwWiki.card(c, st, ZgwWiki.redraw));
     }
     const frame = h('iframe', { class: 'wiki-frame', src: '/wiki/', title: 'ZGW wiki',
@@ -84,7 +83,7 @@ Companion.page('wiki', {
       h('div', { class: 'wiki-bar row' },
         h('button', { class: 'small', onclick: () => { frame.src = '/wiki/'; } }, 'Wiki home'),
         h('span', { class: 'dim' }, ZgwWiki.describe(st)),
-        h('a', { class: 'btn small', href: '#/home' }, 'Change')),
+        h('a', { class: 'btn small', href: '#/wiki?change' }, 'Change')),
       frame);
   },
 });

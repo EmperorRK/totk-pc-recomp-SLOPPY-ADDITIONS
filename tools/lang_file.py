@@ -30,8 +30,7 @@ MAX_VALUE = 2048 - 257    # ui_text_user.c MAX_VALUE (UI_DESC_BYTES - 257), in U
 CATALOG = {'en': 'text_en', 'ru': 'text_ru', 'pt-BR': 'text_pt_br', 'zh-Hans': 'text_zh_hans',
            'zh-Hant': 'text_zh_hant', 'de': 'text_de', 'fr': 'text_fr', 'es': 'text_es', 'it': 'text_it',
            'nl': 'text_nl', 'ja': 'text_ja', 'ko': 'text_ko', 'vi': 'text_vi'}
-SOURCES = ('ui_text.c', 'ui_text_langs.c', 'ui_text_langs_es_it.c', 'ui_text_langs_cjk.c',
-           'ui_text_langs_vi.c')
+SOURCES = ('ui_text.c', *sorted(p.name for p in RT.glob('ui_text_langs*.c')))
 
 _TOKEN = re.compile(r'\s+|//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*|.', re.S)
 
