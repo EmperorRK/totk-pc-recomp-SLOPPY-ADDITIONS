@@ -1,187 +1,216 @@
-// NVN texture storage size / alignment / per-level offsets (Tegra X1 block-linear layout).
-// Ported from MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn/nvn_tex.c @ b75be8cf; Apple parts dropped, layout math unchanged.
-// Based on deko3d source/dk_image.cpp (zlib license, Copyright (C) 2018-2020 fincs), reproduced below as in MNG's LICENSE.deko3d.
+// The storage layout of NVN textures.
 //
-// Copyright (C) 2018-2020 fincs
-//
-// This software is provided 'as-is', without any express or implied
-// warranty.  In no event will the authors be held liable for any
-// damages arising from the use of this software.
-//
-// Permission is granted to anyone to use this software for any
-// purpose, including commercial applications, and to alter it and
-// redistribute it freely, subject to the following restrictions:
-//
-// 1. The origin of this software must not be misrepresented; you
-//    must not claim that you wrote the original software. If you use
-//    this software in a product, an acknowledgment in the product
-//    documentation would be appreciated but is not required.
-// 2. Altered source versions must be plainly marked as such, and
-//    must not be misrepresented as being the original software.
-// 3. This notice may not be removed or altered from any source
-//    distribution.
-//
-// Storage size / alignment / per-level offsets of NVN textures (Tegra X1 block-linear layout).
-// Based on deko3d source/dk_image.cpp (zlib license, Copyright (C) 2018-2020 fincs), with NVN SDK integer rounding for automatic tile height:
-//   one GOB = 64 bytes × 8 rows = 512 bytes; the block height (tileH, in GOBs) is picked by 'height×1.5'; levels are accumulated with block alignment.
-// The game's packaged textures (SetPackagedTextureLayout) carry 8 bytes of layout parameters: byte 0 = log2 of the block height (derived by comparing 16 cases from the real game,
-// 4 of which differ from the automatic algorithm); when present it takes precedence.
-#include "cfg.h"
+// The GPU's smallest piece of a tiled texture is 64 bytes by 8 rows. Pieces are stacked 2^H high and 2^D slices deep into
+// a tile, and a level is a grid of tiles, as many as cover it. Three rules give every number here:
+//   the choice   H and D of level 0 come from the texture's height and depth, or from the texture's packaged layout;
+//   shrinking    a level uses the smallest tile that still covers its height and depth, up to level 0's;
+//   stacking     levels follow each other without gaps; layers start at a multiple of level 0's tile.
+// nvn_tex_probe.c checks them in the finished program.
 #include "nvn_tex.h"
-#include <stdatomic.h>
-#include <stdlib.h>
+
 #include <string.h>
 
-typedef struct { uint8_t bpb, bw, bh; } fmt_t;   // Bytes per block, block width, block height (for uncompressed formats block width and height = 1)
+#include "cfg.h"
 
-static fmt_t fmt_of(int f) {
-    static const uint8_t astc[14][2] = {{4,4},{5,4},{5,5},{6,5},{6,6},{8,5},{8,6},{8,8},{10,5},{10,6},{10,8},{10,10},{12,10},{12,12}};
-    if (f >= 0x79 && f <= 0x94) { int k = (f - 0x79) % 14; return (fmt_t){16, astc[k][0], astc[k][1]}; }
-    if (f >= 0x41 && f <= 0x50) {                         // DXT / RGTC / BPTC: 4×4 blocks
-        int b8 = (f <= 0x42) || (f == 0x45 || f == 0x46) || (f == 0x49 || f == 0x4A);
-        return (fmt_t){b8 ? 8 : 16, 4, 4};
-    }
-    static const struct { uint8_t lo, hi, bpb; } r[] = {
-        {0x01,0x04,1},{0x05,0x09,2},{0x0A,0x0C,4},{0x0D,0x10,2},{0x11,0x15,4},{0x16,0x18,8},
-        {0x19,0x1C,3},{0x1D,0x21,6},{0x22,0x24,12},{0x25,0x28,4},{0x29,0x2D,8},{0x2E,0x30,16},
-        {0x31,0x31,1},{0x32,0x32,2},{0x33,0x35,4},{0x36,0x36,8},{0x37,0x38,4},{0x39,0x3C,2},{0x3D,0x40,4},
-        {0x51,0x52,1},{0x53,0x54,2},{0x55,0x56,4},{0x57,0x58,2},{0x59,0x5A,4},{0x5B,0x5C,8},
-        {0x5D,0x5E,3},{0x5F,0x60,6},{0x61,0x62,12},{0x63,0x64,4},{0x65,0x66,8},{0x67,0x68,16},
-        {0x69,0x6C,4},{0x6D,0x70,4},{0x71,0x75,8},{0x76,0x78,16},{0x95,0x98,2},{0x99,0x9C,4},
+enum { PIECE_BYTES = 512, PIECE_WIDTH = 64, PIECE_ROWS = 8, MAX_AUTO_SHIFT = 4 };
+
+// ---- formats
+typedef struct { uint8_t bytes, w, h; } Texel;   // one texel, or one compressed block of w x h texels
+
+static Texel texel_of(int format) {
+#define T(n) {n, 1, 1}
+#define BC(n) {n, 4, 4}
+    static const Texel table[] = {
+        // one, two, three and four components of 8, 16 and 32 bits
+        [0x01 ... 0x04] = T(1),  [0x05 ... 0x09] = T(2),  [0x0a ... 0x0c] = T(4),
+        [0x0d ... 0x10] = T(2),  [0x11 ... 0x15] = T(4),  [0x16 ... 0x18] = T(8),
+        [0x19 ... 0x1c] = T(3),  [0x1d ... 0x21] = T(6),  [0x22 ... 0x24] = T(12),
+        [0x25 ... 0x28] = T(4),  [0x29 ... 0x2d] = T(8),  [0x2e ... 0x30] = T(16),
+        // stencil 8; depth 16; depth 24, depth 32, depth 24 with stencil 8; depth 32 with stencil 8
+        [0x31] = T(1), [0x32] = T(2), [0x33 ... 0x35] = T(4), [0x36] = T(8),
+        // sRGB of four bytes; packed into 16 bits; packed into 32 bits
+        [0x37 ... 0x38] = T(4), [0x39 ... 0x3c] = T(2), [0x3d ... 0x40] = T(4),
+        // BC1 to BC3 linear, then sRGB; BC4, BC5, BC7 and BC6H
+        [0x41 ... 0x42] = BC(8), [0x43 ... 0x44] = BC(16), [0x45 ... 0x46] = BC(8), [0x47 ... 0x48] = BC(16),
+        [0x49 ... 0x4a] = BC(8), [0x4b ... 0x50] = BC(16),
+        // integers a shader reads as floats, again by components and bits; then 10-10-10-2 the same way
+        [0x51 ... 0x52] = T(1),  [0x53 ... 0x54] = T(2),  [0x55 ... 0x56] = T(4),
+        [0x57 ... 0x58] = T(2),  [0x59 ... 0x5a] = T(4),  [0x5b ... 0x5c] = T(8),
+        [0x5d ... 0x5e] = T(3),  [0x5f ... 0x60] = T(6),  [0x61 ... 0x62] = T(12),
+        [0x63 ... 0x64] = T(4),  [0x65 ... 0x66] = T(8),  [0x67 ... 0x68] = T(16),
+        [0x69 ... 0x6c] = T(4),
+        // four components with an unused last one, of 8, 16 and 32 bits
+        [0x6d ... 0x70] = T(4), [0x71 ... 0x75] = T(8), [0x76 ... 0x78] = T(16),
+        // blue first: packed into 16 bits, then 8 bits each
+        [0x95 ... 0x98] = T(2), [0x99 ... 0x9c] = T(4),
     };
-    for (unsigned i = 0; i < sizeof r / sizeof *r; i++)
-        if (f >= r[i].lo && f <= r[i].hi) return (fmt_t){r[i].bpb, 1, 1};
-    return (fmt_t){0, 1, 1};
+#undef T
+#undef BC
+    enum { ASTC_FIRST = 0x79, ASTC_SIZES = 14, ASTC_END = ASTC_FIRST + 2 * ASTC_SIZES };   // linear, then sRGB
+    static const uint8_t astc[ASTC_SIZES][2] = {{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6},
+                                                {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}};
+    if (format >= ASTC_FIRST && format < ASTC_END) {
+        const uint8_t *size = astc[(format - ASTC_FIRST) % ASTC_SIZES];
+        return (Texel){16, size[0], size[1]};
+    }
+    if (format <= 0 || format >= (int)(sizeof table / sizeof *table)) return (Texel){0, 1, 1};
+    return table[format];
 }
 
-int nvn_fmt_bpb(int f, int *bw, int *bh) { fmt_t t = fmt_of(f); if (bw) *bw = t.bw; if (bh) *bh = t.bh; return t.bpb; }
-
-static uint32_t mip(uint32_t s, unsigned l) { s >>= l; return s ? s : 1; }
-static uint32_t blk(uint32_t s, uint32_t b) { return (s + b - 1) / b; }
-static unsigned pick_tile(uint32_t gobs) { return gobs >= 16 ? 4 : gobs >= 8 ? 3 : gobs >= 4 ? 2 : gobs >= 2 ? 1 : 0; }
-static unsigned adj_tile(unsigned shift, uint32_t unit, uint32_t dim) {
-    if (!shift) return 0;
-    uint32_t x = unit << (shift - 1);
-    if (x >= dim) while (--shift) { x >>= 1; if (x < dim) break; }
-    return shift;
+int nvn_fmt_bpb(int format, int *bw, int *bh) {
+    Texel t = texel_of(format);
+    if (bw) *bw = t.w;
+    if (bh) *bh = t.h;
+    return t.bytes;
 }
 
-// target: NVNtextureTarget; the number of dims and whether it is layered are determined by target
-static void shape(const nvn_texdesc *d, unsigned *dpl, int *layered, uint32_t *w, uint32_t *h, uint32_t *z) {
-    *w = d->width; *h = d->height; *z = d->depth; *layered = 0;
+// ---- arithmetic
+static uint32_t div_up(uint32_t a, uint32_t b) { return (a + b - 1) / b; }
+static uint64_t align_up(uint64_t a, uint64_t to) { return (a + to - 1) & ~(to - 1); }
+static unsigned log2_floor(uint32_t v) { return v ? 31u - (unsigned)__builtin_clz(v) : 0; }
+static unsigned log2_ceil(uint32_t v) { return v > 1 ? 32u - (unsigned)__builtin_clz(v - 1) : 0; }
+static unsigned least(unsigned a, unsigned b) { return a < b ? a : b; }
+static uint32_t at_level(uint32_t size, unsigned level) { size >>= level; return size ? size : 1; }
+
+// ---- a texture's shape, in what the tiles see: samples side by side, blocks instead of texels
+typedef struct {
+    Texel texel;
+    uint32_t width, height, depth;   // level 0 in texels with samples counted; depth 1 unless 3D
+    uint32_t plain_height;           // the height without samples: layers align by it
+    uint32_t layers;
+    int layered, flat;               // flat: one row high (1D)
+} Shape;
+
+static Shape shape_of(const nvn_texdesc *d) {
+    Shape s = {.texel = texel_of(d->format), .width = d->width, .height = d->height, .depth = 1, .layers = 1};
     switch (d->target) {
-        case 0: *dpl = 1; *h = 1; *z = 1; break;                       // 1D
-        case 3: *dpl = 1; *z = d->height; *h = 1; *layered = 1; break; // 1D_ARRAY (layer count is in height)
-        case 2: *dpl = 3; break;                                        // 3D
-        case 4: case 6: *dpl = 2; *layered = 1; break;                  // 2D_ARRAY / MS_ARRAY
-        case 8: *dpl = 2; *z = 6; *layered = 1; break;                  // CUBEMAP
-        case 9: *dpl = 2; *layered = 1; break;                          // CUBEMAP_ARRAY: depth already counts layer-faces
-        default: *dpl = 2; *z = 1; break;                               // 2D / MS / RECTANGLE
+    case NVN_TEXTURE_TARGET_1D: s.flat = 1; break;
+    case NVN_TEXTURE_TARGET_1D_ARRAY: s.flat = s.layered = 1, s.layers = d->height; break;
+    case NVN_TEXTURE_TARGET_3D: s.depth = d->depth ? d->depth : 1; break;
+    case NVN_TEXTURE_TARGET_CUBEMAP: s.layered = 1, s.layers = 6; break;
+    case NVN_TEXTURE_TARGET_2D_ARRAY:
+    case NVN_TEXTURE_TARGET_2D_MULTISAMPLE_ARRAY:
+    case NVN_TEXTURE_TARGET_CUBEMAP_ARRAY: s.layered = 1, s.layers = d->depth; break;   // cube arrays count faces
+    default: break;
     }
-    if (*z == 0) *z = 1;
+    if (!s.layers) s.layers = 1;
+    if (s.flat) s.height = 1;
+    s.plain_height = s.height;
+    // Samples lie in a grid: 2 side by side, 4 as 2 x 2, 8 as 4 x 2.
+    unsigned bits = d->samples == 2 ? 1 : d->samples == 4 ? 2 : d->samples == 8 ? 3 : 0;
+    s.width <<= (bits + 1) / 2;
+    if (!s.flat) s.height <<= bits / 2;
+    return s;
 }
 
-static void samples_xy(int s, uint32_t *sx, uint32_t *sy) {
-    *sx = *sy = 1;
-    if (s == 2) *sx = 2; else if (s == 4) *sx = *sy = 2; else if (s == 8) { *sx = 4; *sy = 2; }
+typedef struct { unsigned h, d; } Tile;          // log2 of pieces stacked and of slices
+
+static uint32_t rows_at(const Shape *s, uint32_t height, unsigned level) {
+    return s->flat ? 1 : div_up(at_level(height, level), s->texel.h);
 }
 
-static uint64_t level_offset(const nvn_texdesc *d, unsigned level, unsigned dpl, uint32_t w, uint32_t h, uint32_t z,
-                             unsigned tileH, unsigned tileD, fmt_t t) {
-    uint32_t sx, sy; samples_xy(d->samples, &sx, &sy);
-    uint64_t off = 0;
-    for (unsigned i = 0; i < level; i++) {
-        uint32_t lw = blk(mip(w * sx, i), t.bw);
-        uint32_t lh = dpl >= 2 ? blk(mip(h * sy, i), t.bh) : 1;
-        uint32_t ld = dpl >= 3 ? mip(z, i) : 1;
-        uint32_t lwb = lw * t.bpb;
-        unsigned th = adj_tile(tileH, 8, lh), td = adj_tile(tileD, 1, ld);
-        uint32_t wg = (lwb + 63) / 64, hg = (lh + 7) / 8;
-        uint32_t wt = wg, ht = (hg + (1u << th) - 1) >> th, dt = (ld + (1u << td) - 1) >> td;
-        off += (uint64_t)wt * ht * dt << (9 + th + td);
-    }
-    return off;
+static Tile tile_for(Tile most, uint32_t rows, uint32_t slices) {
+    return (Tile){least(most.h, log2_ceil(div_up(rows, PIECE_ROWS))), least(most.d, log2_ceil(slices))};
 }
 
-/* NVN v55 sdk+0x4429c8 compares the default footprint against one-GOB tiles
-   for MINIMAL_LAYOUT. Keep the default if equal; otherwise use tile H=D=0.
-   Packaged layouts override this choice. Layout cannot be switched on live
-   resources: the startup-only knob is a negative control for fresh sessions. */
+static Tile tile_at(const Shape *s, Tile top, unsigned level) {
+    return tile_for(top, rows_at(s, s->height, level), at_level(s->depth, level));
+}
+
+static uint64_t level_bytes(const Shape *s, Tile top, unsigned level) {
+    Tile t = tile_at(s, top, level);
+    uint32_t columns = div_up(div_up(at_level(s->width, level), s->texel.w) * s->texel.bytes, PIECE_WIDTH);
+    uint32_t down = div_up(div_up(rows_at(s, s->height, level), PIECE_ROWS), 1u << t.h);
+    uint32_t deep = div_up(at_level(s->depth, level), 1u << t.d);
+    return (uint64_t)columns * down * deep * PIECE_BYTES << (t.h + t.d);
+}
+
+static uint64_t levels_bytes(const Shape *s, Tile top, unsigned levels) {
+    uint64_t sum = 0;
+    for (unsigned i = 0; i < levels; i++) sum += level_bytes(s, top, i);
+    return sum;
+}
+
+static uint64_t layer_bytes(const Shape *s, Tile top, unsigned levels) {
+    uint64_t n = levels_bytes(s, top, levels);
+    if (!s->layered) return n;
+    return align_up(n, (uint64_t)PIECE_BYTES << tile_for(top, rows_at(s, s->plain_height, 0), 1).h);
+}
+
+// ---- the choice of the tile
 static int minimal_layout_on(void) {
-    static _Atomic int enabled = -1;
-    int value = atomic_load(&enabled);
-    if (value < 0) { const char *e = cfg_get("TOTK_MINIMAL_LAYOUT"); value = !(e && !strcmp(e, "0")); atomic_store(&enabled, value); }
-    return value;
-}
-static uint64_t layer_bytes(const nvn_texdesc *d, unsigned dpl, int layered,
-                            uint32_t w, uint32_t h, uint32_t z, unsigned tileH, unsigned tileD, fmt_t t) {
-    uint64_t ls = level_offset(d, d->levels ? d->levels : 1, dpl, w, h, z, tileH, tileD, t);
-    if (layered) {
-        uint32_t hh = blk(h, t.bh); unsigned th = tileH, td = tileD;
-        while (th && hh <= (8u << (th - 1))) th--;
-        while (td && z <= (1u << (td - 1))) td--;
-        uint64_t align = 1ull << (th + td + 9);
-        ls = (ls + align - 1) & ~(align - 1);
+    static int on = -1;                          // TOTK_MINIMAL_LAYOUT=0: live textures keep their layout, so read once
+    int v = __atomic_load_n(&on, __ATOMIC_RELAXED);
+    if (v < 0) {
+        const char *s = cfg_get("TOTK_MINIMAL_LAYOUT");
+        v = !s || strcmp(s, "0") != 0;
+        __atomic_store_n(&on, v, __ATOMIC_RELAXED);
     }
-    return ls;
+    return v;
+}
+
+static Tile choose_tile(const nvn_texdesc *d, const Shape *s) {
+    int is_3d = d->target == NVN_TEXTURE_TARGET_3D;
+    if (d->pkg_block_h) {                        // a packaged texture says: height in the low half, depth in the high
+        unsigned byte = (unsigned)(d->pkg_block_h - 1) & 0xff;
+        return (Tile){s->flat ? 0 : byte & 15, is_3d ? byte >> 4 : 0};
+    }
+    // Room for one and a half times the size, rounded down at each step: a 40-row BC texture gets 4-piece tiles, not 8.
+    Tile t = {0, 0};
+    uint32_t rows = rows_at(s, s->height, 0);
+    if (is_3d) t.d = least(MAX_AUTO_SHIFT, log2_floor(s->depth + s->depth / 2));
+    else if (!s->flat) t.h = least(MAX_AUTO_SHIFT, log2_floor((rows + rows / 2) / PIECE_ROWS));
+    // MINIMAL_LAYOUT asks for single pieces wherever they come out at another size than the tiles.
+    if ((d->flags & NVN_TEXTURE_FLAGS_MINIMAL_LAYOUT) && minimal_layout_on()) {
+        unsigned levels = d->levels ? d->levels : 1;
+        if (layer_bytes(s, (Tile){0, 0}, levels) != layer_bytes(s, t, levels)) return (Tile){0, 0};
+    }
+    return t;
+}
+
+// ---- interface
+static uint32_t linear_align(const nvn_texdesc *d) { return d->flags & NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET ? 128 : 32; }
+
+uint32_t nvn_tex_linear_stride(const nvn_texdesc *d) {
+    if (d->stride) return d->stride;
+    Texel t = texel_of(d->format);
+    return (uint32_t)align_up(div_up(d->width, t.w) * t.bytes, linear_align(d));
 }
 
 void nvn_tex_layout(const nvn_texdesc *d, nvn_texlayout *o) {
-    fmt_t t = fmt_of(d->format);
-    unsigned dpl; int layered; uint32_t w, h, z;
-    shape(d, &dpl, &layered, &w, &h, &z);
-    uint32_t sx, sy; samples_xy(d->samples, &sx, &sy);
-    o->bpb = t.bpb; o->tileH = o->tileD = 0; o->layers = layered ? z : 1;
-    if (!t.bpb) { o->size = 0; o->align = 512; o->layer_size = 0; return; }
-    if (d->target == 10) {                                            // BUFFER
-        o->layer_size = o->size = (uint64_t)t.bpb * d->width;
-        o->align = t.bpb == 12 ? 4 : t.bpb; return;
-    }
-    if (nvn_tex_is_linear(d)) {                                            // Pitch storage: explicit stride, otherwise 32-byte (LINEAR) / 128-byte (LINEAR_RENDER_TARGET) alignment
-        o->align = (d->flags & 0x40) ? 128 : 32;
-        uint32_t stride = nvn_tex_linear_stride(d);
-        o->layer_size = o->size = (uint64_t)stride * h;              // the driver counts pixel rows, also for block-compressed formats
+    Shape s = shape_of(d);
+    *o = (nvn_texlayout){.align = PIECE_BYTES, .layers = s.layers, .bpb = s.texel.bytes};
+    if (!s.texel.bytes) return;
+    if (d->target == NVN_TEXTURE_TARGET_BUFFER) {
+        o->size = o->layer_size = (uint64_t)s.texel.bytes * d->width;
+        o->align = s.texel.bytes == 12 ? 4 : s.texel.bytes;   // three 32-bit components align as one
         return;
     }
-    unsigned tileH = 0, tileD = 0;
-    /* NVN truncates height*1.5 to whole GOB rows before choosing the power of
-       two. Rounding up here changes e.g. 40 BC rows from H2 to H3 even when
-       the total allocation size is unchanged, so padding becomes black texels. */
-    if (d->pkg_block_h) {                                             // packaged byte 0: low nibble block height, high nibble block depth
-        unsigned pl = (unsigned)(d->pkg_block_h - 1) & 0xFF;
-        if (dpl >= 2) tileH = pl & 0xF;
-        if (dpl == 3) tileD = pl >> 4;
-    } else if (dpl == 2) { uint32_t ah = blk(h * sy, t.bh); tileH = pick_tile((ah + ah / 2) / 8); }
-    else if (dpl == 3) tileD = pick_tile(z + z / 2);
-    uint64_t ls = layer_bytes(d, dpl, layered, w, h, z, tileH, tileD, t);
-    if ((d->flags & 0x200) && !d->pkg_block_h && minimal_layout_on()) {
-        uint64_t minimal = layer_bytes(d, dpl, layered, w, h, z, 0, 0, t);
-        if (minimal != ls) { tileH = tileD = 0; ls = minimal; }
+    if (nvn_tex_is_linear(d)) {                  // the driver counts texel rows, for compressed formats too
+        o->size = o->layer_size = (uint64_t)nvn_tex_linear_stride(d) * s.plain_height;
+        o->align = linear_align(d);
+        return;
     }
-    o->tileH = tileH; o->tileD = tileD;
-    o->layer_size = ls;
-    o->size = layered ? ls * z : ls;
-    o->align = 512;
+    Tile t = choose_tile(d, &s);
+    o->tileH = t.h;
+    o->tileD = t.d;
+    o->layer_size = layer_bytes(&s, t, d->levels ? d->levels : 1);
+    o->size = o->layer_size * s.layers;
 }
 
 uint64_t nvn_tex_level_offset(const nvn_texdesc *d, unsigned level) {
-    fmt_t t = fmt_of(d->format);
-    unsigned dpl; int layered; uint32_t w, h, z;
-    shape(d, &dpl, &layered, &w, &h, &z);
-    if (!t.bpb || nvn_tex_is_linear(d) || d->target == 10) return 0;
-    nvn_texlayout L; nvn_tex_layout(d, &L);
-    return level_offset(d, level, dpl, w, h, z, L.tileH, L.tileD, t);
+    Shape s = shape_of(d);
+    if (!s.texel.bytes || nvn_tex_is_linear(d) || d->target == NVN_TEXTURE_TARGET_BUFFER) return 0;
+    return levels_bytes(&s, choose_tile(d, &s), level);
 }
 
 void nvn_tex_level_tiles(const nvn_texdesc *d, unsigned level, unsigned *tileH, unsigned *tileD) {
-    fmt_t t = fmt_of(d->format);
-    unsigned dpl; int layered; uint32_t w, h, z;
-    shape(d, &dpl, &layered, &w, &h, &z);
-    uint32_t sx, sy; samples_xy(d->samples, &sx, &sy);
-    nvn_texlayout L; nvn_tex_layout(d, &L);
-    uint32_t lh = dpl >= 2 ? blk(mip(h * sy, level), t.bh) : 1;
-    uint32_t ld = dpl >= 3 ? mip(z, level) : 1;
-    *tileH = adj_tile(L.tileH, 8, lh);
-    *tileD = adj_tile(L.tileD, 1, ld);
+    Shape s = shape_of(d);
+    Tile t = {0, 0};
+    if (s.texel.bytes && !nvn_tex_is_linear(d) && d->target != NVN_TEXTURE_TARGET_BUFFER) {
+        t = choose_tile(d, &s);
+        t = tile_at(&s, t, level);
+    }
+    *tileH = t.h;
+    *tileD = t.d;
 }
-

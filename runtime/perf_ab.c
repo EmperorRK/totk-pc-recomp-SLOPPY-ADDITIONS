@@ -47,7 +47,7 @@ static void kwork_read(void *unused) {
     (void)unused;
     static const char *const how[] = {"off", "on", "in the B blocks (TOTK_AB)"};
     kwork = rt_knob("KWORK", "0");
-    rt_log("kwork: lock waiter list, host-function index, unchanged used_at left unwritten %s (TOTK_KWORK)", how[kwork]);
+    rt_log("kwork: lock waiter list, host-function index %s (TOTK_KWORK)", how[kwork]);
 }
 
 int rt_kwork(void) {

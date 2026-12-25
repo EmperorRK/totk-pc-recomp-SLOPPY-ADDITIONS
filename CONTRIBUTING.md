@@ -75,6 +75,7 @@ Run every row that matches your diff and list the results in the description. Co
 | `runtime/armor_preview.c` (try on armor) | `clang -std=gnu11 -Iruntime tests/armor_preview_test.c -o <out>`, then run it |
 | `runtime/outfit_code.c` (outfit codes and cards) | `clang -std=gnu11 -Iruntime tests/outfit_code_test.c -o <out>`, then run it; a card made in the game, read back after a JPEG copy |
 | `runtime/heap_meter.c` (texture heap meter) | `python tests\heap_meter_check.py --clang <clang>` |
+| `runtime/nvn_*.c`, `nvn_*.h` (graphics front end) | `totk.exe --probe-nvn`, `--probe-nvn-tex`, `--probe-gfx-abi`; `python tests\nvn_maps_check.py --clang <clang>` |
 | `runtime/heap_guard.c` (low-memory guard) | `python tests\heap_guard_check.py --clang <clang>` |
 | `runtime/durability_mult.c` (weapon durability) | `python tests\durability_mult_check.py --cc <clang>` |
 | `runtime/cloth_step.h`, `runtime/cloth_fixed.h` (cloth) | `clang -std=gnu11 -Iruntime tests/cloth_step.c -o <out>` and the same with `tests/cloth_fixed.c`, then run both |
