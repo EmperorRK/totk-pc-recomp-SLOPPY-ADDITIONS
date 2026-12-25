@@ -108,6 +108,8 @@ The latest setup includes the features below. Each dated entry records what chan
   Windows would not delete what an earlier update left behind. Read-only files are now deleted, anything else that
   is stuck is left aside while the update goes on, and `logs/update-fail.log` names the file and Windows' reason.
 - **The game's own ambient occlusion can be turned down or off** (Lighting tab, Ambient occlusion, `game_ao`), so XeGTAO or the ray-traced occlusion can take its place (issue #435).
+- **Ray-traced ambient light (new):** a slider under Ray tracing on the Lighting tab (`rt_ambient`, off by default)
+  takes the light in the shade from what surrounds the place instead of one colour, for the world and for characters.
 
 ## 1.9.0 — 2026-12-25
 
