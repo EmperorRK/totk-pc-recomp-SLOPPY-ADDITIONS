@@ -27,10 +27,13 @@ TESTS = {
     'movie': ['movie_fit.c'],
     'textentry': ['textentry.c'],
     'textentry_sdl': ['textentry.c'],
+    'graphics_start': [],
+    'ability_target': [],
     **{f'system_{name}': [] for name in ('applet', 'account', 'time', 'text', 'nfp')},
 }
 INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c',
             'ipc': 'ipc.c', 'movie': 'movie.c', 'textentry': 'sys_keyboard.c', 'textentry_sdl': 'textentry_sdl.c',
+            'graphics_start': 'ov_gfx.c', 'ability_target': 'ov_ability.c',
             **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
 
 
