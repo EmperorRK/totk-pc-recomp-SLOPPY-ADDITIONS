@@ -398,8 +398,6 @@ static uint64_t merge_col(Reg **reg, int *nreg, int *creg) {
 //   add nothing to the merged union. The keys are sorted by granule with the radix passes the granule span needs,
 //   their counts taken in one read. The merge takes the largest end and ORs the host bits among equal starts, so the
 //   order of equal granules does not matter.
-// - The pool check of a region goes through a one-entry resolve cache (vk_mem_resolve_memo): sorted regions lie in a
-//   few dozen pools, so most regions are answered by one compare before the per-thread resolve cache's set lookup.
 // - The GPU writes in flight are pruned by sorting only the writes appended since the last prune and merging them
 //   into that prune's sorted result (wr_prune_fast); the regions, sorted, meet them in one forward pass.
 // TOTK_USNAP_FAST=check builds the regions both ways, compares the region tables and the pruned writes, and copies
@@ -415,7 +413,6 @@ static struct {
     uint64_t seen[1u << SEEN_BITS];
     Wrote *wtmp;                // wr_prune_fast's output, swapped with U.wr
     int cwtmp;
-    VkResolveMemo memo;
     // check
     Reg *ck;
     int nck, cck;
@@ -559,7 +556,7 @@ static uint64_t merge_keys(void) {
             host |= (uint32_t)(k2 & 1);
         }
         VkMemSpan sp;
-        if (!vk_mem_resolve_memo(lo, hi - lo, &sp, &F.memo) || sp.alloc || !sp.pool || sp.avail < hi - lo ||
+        if (!vk_mem_resolve(lo, hi - lo, &sp) || sp.alloc || !sp.pool || sp.avail < hi - lo ||
             (sp.cls != VK_MCLS_HOST_CACHED && sp.cls != VK_MCLS_HOST_UNC)) {
             U.refused++;
             continue;
@@ -740,7 +737,7 @@ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
         F.mode = !e || !*e ? 0 : !strcmp(e, "check") ? 2 : !strcmp(e, "ab") ? 3 : strcmp(e, "0") != 0;
         nvn_submit_ubo_log(F.mode != 0 && U.mode - 1 != 0);
         if (F.mode)
-            rt_log("vk_usnap: snapshot from the submit's uniform binds, key sort, resolve memo, write prune and direct "
+            rt_log("vk_usnap: snapshot from the submit's uniform binds, key sort, write prune and direct "
                    "index (TOTK_USNAP_FAST: usnap fast) %s", F.mode == 3 ? "on in the B blocks (TOTK_AB)" : F.mode == 2 ? "check" : "on");
     }
     if (hint_mode < 0) {

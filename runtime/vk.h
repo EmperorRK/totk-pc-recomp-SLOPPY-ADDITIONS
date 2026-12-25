@@ -370,12 +370,9 @@ int vk_usnap_find_reg(int32_t reg, uint64_t addr, uint64_t n, uint64_t at, uint6
 int vk_usnap_peek_reg(int32_t reg, uint64_t addr, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *out);
 // TOTK_DRAWPLAN_CHECK: lookups compared with the binary search over the run, and those that differed
 void vk_usnap_check_counts(uint64_t *finds, uint64_t *bad);
-// vk_memory.c, TOTK_DRAWPLAN_CHECK: resolve cache lookups, hits, hits that differ from the index; pool_gen bumps by cause
-void vk_mem_resolve_check_counts(uint64_t *lookups, uint64_t *hits, uint64_t *bad, uint64_t bumps[5]);
 void vk_drawplan_check_log(void);   // vk_exec_draw.c: the TOTK_DRAWPLAN_CHECK counts, once at exit (gfx_exit_log)
 // TOTK_DRAWREST (1 default, 0, ab), the side of the submission being recorded (vk_exec_draw.c vk_exec_drawcut_begin):
-// vk_mem_resolve's cache by pool range and region instead of by page, the replay's paired shader lookups and memo
-// prefetches, the pipeline's copies of its bindings' reflection entries and set ranges.
+// the replay's paired shader lookups and memo prefetches, the pipeline's copies of its bindings' reflection entries and set ranges.
 extern int vk_drawrest;
 const uint8_t *vk_usnap_bytes(uint64_t addr, uint64_t n);   // the copy of [addr, addr+n) as of the submit, NULL: none
 void vk_usnap_drop(uint64_t addr, uint64_t n);   // the replay makes the GPU write [addr, addr+n) of guest memory
@@ -457,7 +454,6 @@ int vk_mem_mirror_lazy(void);
 int vk_mem_mirror_retry_probe(uint64_t addr, int stage);
 void vk_mem_class_log(const VkPhysicalDeviceProperties *p, const VkPhysicalDeviceMemoryProperties *m,
                       int host_import);   // once; host_import: VK_EXT_external_memory_host is enabled
-int vk_mem_class_of(uint64_t addr);               // VK_MCLS_* of the pool at addr (NONE when unbacked)
 void vk_mem_census(uint64_t frame);               // at each present: pool census and traffic, logged at frame 1800 and,
                                                   // with TOTK_TRACE=perf, every 1800 frames
 // VRAM in use and its budget, summed over the DEVICE_LOCAL heaps. exact 1: VK_EXT_memory_budget (the whole process),
@@ -480,12 +476,6 @@ void vk_headroom_pool(VmaPool pool, uint32_t type, VkDeviceSize block);
 void vk_headroom_release(void);   // after a failed allocation: frees the spare blocks and keeps none for a while;
                                  // any thread that holds no VMA lock (takes only the headroom lock)
 int vk_mem_resolve(uint64_t addr, uint64_t size, VkMemSpan *out);   // 1 when all of [addr, addr+size) is backed
-// vk_mem_resolve with the caller's one-entry cache (zeroed before the first use) in front of the per-thread one: a
-// caller that resolves many ranges in address order (vk_usnap_begin's merge) finds the previous range's pool there with
-// one compare, before the per-thread cache's set lookup. The answer is vk_mem_resolve's: the entry is a copy of a
-// per-thread cache entry and counts only at the pool generation it was cached at.
-typedef struct { uint64_t gen, lo, hi, base, end; VkBuffer buf; VmaAllocation alloc; int cls; void *pool; } VkResolveMemo;
-int vk_mem_resolve_memo(uint64_t addr, uint64_t size, VkMemSpan *out, VkResolveMemo *m);
 // Changes whenever vk_mem_resolve plus VK_MEM_USE may give another span for an address: a pool added, finalized or
 // mapped, a mirror created, refused or forgotten, a submission started.
 uint64_t vk_mem_gen(void);

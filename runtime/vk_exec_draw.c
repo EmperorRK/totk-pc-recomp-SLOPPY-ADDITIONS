@@ -252,7 +252,7 @@ void vk_exec_drawcut_begin(void) {
     drawcut_perf_lines();
     int on = side(&cut, "DRAWCUT", "1", "per-draw cuts");
     __atomic_store_n(&vk_drawcut, on, __ATOMIC_RELAXED), __atomic_store_n(&vk_mem_counting, !on, __ATOMIC_RELAXED);
-    __atomic_store_n(&vk_drawrest, side(&rest, "DRAWREST", "0", "addresses by pool range, memos fetched ahead"), __ATOMIC_RELAXED);
+    __atomic_store_n(&vk_drawrest, side(&rest, "DRAWREST", "0", "memos fetched ahead"), __ATOMIC_RELAXED);
 }
 
 // Chunks of one submission note their scene draws for DLSS's motion one at a time: the list, its memos and the
@@ -1356,19 +1356,13 @@ static void bind_ahead(VkExec *ex, const VkbItem *it) {
 
 static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, cb_res};
 
-// TOTK_DRAWPLAN_CHECK=1: vk_usnap_find and the resolve cache compare their quick answers with the slow ones; the counts at
-// exit.
+// TOTK_DRAWPLAN_CHECK=1: vk_usnap_find compares its quick answers with the slow ones; the counts at exit.
 void vk_drawplan_check_log(void) {
     static int32_t done;
     if (!rt_knob("DRAWPLAN_CHECK", "0") || plat_xchg32(&done, 1)) return;
-    uint64_t found, wrong, looked, hits, bad, moved[5];
+    uint64_t found, wrong;
     vk_usnap_check_counts(&found, &wrong);
-    vk_mem_resolve_check_counts(&looked, &hits, &bad, moved);
-    rt_log("drawplan check: uniform snapshot: %llu lookups compared, %llu wrong; resolve cache: %llu lookups, %llu hits, %llu "
-           "wrong; pool changes: add %llu, finalize %llu, dying %llu, map %llu, shutdown %llu", (unsigned long long)found,
-           (unsigned long long)wrong, (unsigned long long)looked, (unsigned long long)hits, (unsigned long long)bad,
-           (unsigned long long)moved[0], (unsigned long long)moved[1], (unsigned long long)moved[2],
-           (unsigned long long)moved[3], (unsigned long long)moved[4]);
+    rt_log("drawplan check: uniform snapshot: %llu lookups compared, %llu wrong", (unsigned long long)found, (unsigned long long)wrong);
 }
 
 // ---- draws
