@@ -164,7 +164,7 @@ INLINE, CALL, REPLACE, FAR = 'inline', 'call', 'replace', 'far'
 HOOKS = [(INLINE, kind) for kind in KINDS] + [(FAR, kind) for kind in KINDS] + \
     [(CALL, kind) for kind in ('op', 'call', 'jump', 'zero', 'bit')] + \
     [(REPLACE, kind) for kind in ('op', 'adrp', 'call', 'bit', 'first', 'without')] + \
-    [(kind, 'op') for kind in ('three words', 'one word', 'skip', 'other call', 'test', 'veneer', 'table', 'number', 'returns', 'own return')]
+    [(kind, 'op') for kind in ('three words', 'one word', 'skip', 'other call', 'test', 'veneer', 'feature', 'table', 'number', 'returns', 'own return')]
 
 
 class Function:
@@ -445,10 +445,14 @@ class Plugin:
             self.code((b, f.site + 4))
         self.write(f.site, b(f.site, at))
 
-    def hook_veneer(self, f, word, maker, to):
+    def hook_feature(self, f, word, maker, to):
+        self.hook_veneer(f, word, maker, to, stays=True)
+
+    def hook_veneer(self, f, word, maker, to, stays=False):
         """b to a jump through a pointer, which is the trampoline while the feature is off. The plugin may turn it off after
         its init, when the record is already made"""
-        slot = self.slot((self.rnd.choice(('feature', 'trampoline')) + str(f.number), f'trampoline{f.number}'))
+        first = 'feature' if stays else self.rnd.choice(('feature', 'trampoline'))
+        slot = self.slot((f'{first}{f.number}', f'{first if stays else "trampoline"}{f.number}'))
         at = self.code.name(f'veneer{f.number}')
         self.code((adrp(17), slot), 0xF9400000 | (slot & 0xFFF) // 8 << 10 | 17 << 5 | 17, xp.BR_X17)
         self.code.name(f'feature{f.number}')
