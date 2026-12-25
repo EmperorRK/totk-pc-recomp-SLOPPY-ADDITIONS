@@ -26,13 +26,13 @@ int main(void) {
     CHECK(refused("too long"), "a path that does not fit");
     config.profile = "C:/game/profile";
     put_file(FILE_NAME, "0123456789abcde", 15);
-    CHECK(refused(FILE_NAME " is not"), "a file cut short");
+    CHECK(refused(FILE_NAME " is damaged"), "a file cut short");
     put_file(FILE_NAME, "0123456789abcdefg", 17);
-    CHECK(refused("16 bytes"), "a longer file");
+    CHECK(refused("is damaged"), "a longer file");
     put_file(FILE_NAME, (char[16]){0}, 16);
-    CHECK(refused("16 bytes"), "a file of zeros");
+    CHECK(refused("is damaged"), "a file of zeros");
     put_file(FILE_NAME, "", -1);
-    CHECK(refused("16 bytes") && files[0].size == -1, "a file that cannot be read stays as it is");
+    CHECK(refused("is damaged") && files[0].size == -1, "a file that cannot be read stays as it is");
     files[0].path[0] = 0;
     random_fails = 1;
     CHECK(refused("random"), "no random numbers");
