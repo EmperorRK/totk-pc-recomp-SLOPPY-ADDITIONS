@@ -8,6 +8,7 @@
 
 int cfg_bool(const char *k) { return (void)k, 0; }
 int cfg_int(const char *k) { return (void)k, 0; }
+const char *cfg_value(const char *k) { return (void)k, ""; }
 
 // ---- a small BYML writer: keys and strings by index, nodes from the leaves up
 static const char *const keys[] = {"Actors", "AiGroups", "Drop__DropActor", "Dst", "Dynamic", "EquipmentUser_Weapon", "Gyaml", "Hash",
@@ -92,6 +93,11 @@ int main(void) {
     int still = n_actors;
     actor("Enemy_Bokoblin_Junior", 0, 0, NAME), actor("Enemy_Bokoblin_Junior", 0, 0, PRESENCE);
     actor("Enemy_Bokoblin_Junior", event, 0, 0), actor("Enemy_Lizalfos_Senior", 0, 0, 0);      // placed once: rare
+    enum { CRATES = 60 };
+    for (int i = 0; i < CRATES; i++) {
+        actor(MIMIC, 0, 0, 0), actor("Kibako_Contain_01", 0, 0, 0);
+        actor("Kibako_Contain_01", event, 0, 0), actor("TBox_Field_Iron", 0, 0, 0);   // with something in it; a real chest
+    }
     actor("Enemy_DungeonBoss_Zora", 0, 0, 0), actor("Npc_Someone", 0, 0, 0), actor("Enemy_Treant_E_Dummy", 0, 0, 0);
     uint64_t target = actor("Enemy_Bokoblin_Junior", 0, 0, 0), held = actor("Enemy_Bokoblin_Junior", 0, 0, 0);
     uint32_t link = dict((Ent[]){{DST, 0xd5, u64_at(target)}, {NAME, BY_STR, str("Reference")}}, 2);
@@ -133,11 +139,40 @@ int main(void) {
     assert(rand_rewrite(p, RAND_BOSSES, 1, file, len, &a, &an, &c) && c.bosses && !c.enemies && !c.items && !c.weapons && !c.sizes);
     for (int i = 0; i < n_actors; i++) assert(class_of(name_in(file, len, i, NULL, NULL)) == C_BOSS || !strcmp(name_in(file, len, i, NULL, NULL), name_in(a, an, i, NULL, NULL)));
     free(a);
+    // the chest mimics: gone, half of them gone, or more in place of the plain crates; the rest stays in its order
+    int had = 0, left = 0, more = 0;
+    for (int mode = MIMICS_FEWER; mode <= MIMICS_OFF; mode++) {
+        uint8_t *m = malloc(len);
+        memcpy(m, file, len);
+        int changed = zgw_mimics_change(mode, m, len), n[2] = {0}, j = 0;
+        File f, g;
+        assert(changed && file_open(&f, file, len) && file_open(&g, m, len));
+        assert(g.n == f.n - (mode == MIMICS_MORE ? 0 : (uint32_t)changed));
+        for (uint32_t i = 0; i < f.n; i++) {
+            int was = !strcmp(f.a[i].name, MIMIC);
+            had += was;
+            if ((uint32_t)j < g.n && g.a[j].hash == f.a[i].hash) {
+                int is = !strcmp(g.a[j].name, MIMIC);
+                n[is]++;
+                assert(was ? is : !is ? !strcmp(f.a[i].name, g.a[j].name) : mode == MIMICS_MORE && !strcmp(f.a[i].name, "Kibako_Contain_01"));
+                if (is && !was) assert(!dict_at(&f, f.a[i].dict, f.key[K_DYNAMIC]));
+                j++;
+            } else assert(was);
+        }
+        assert(j == (int)g.n);
+        if (mode == MIMICS_OFF) assert(n[1] == 0);
+        if (mode == MIMICS_FEWER) left = n[1];
+        if (mode == MIMICS_MORE) more = n[1];
+        file_close(&f), file_close(&g);
+        free(m);
+    }
+    assert(had == 3 * CRATES && left > CRATES / 4 && left < CRATES * 3 / 4 && more == 2 * CRATES);
     // cut off and damaged files are refused or left valid, never read past their end
     for (size_t n = 0; n < len; n += 997) {
         uint8_t *cut = malloc(n ? n : 1);
         memcpy(cut, file, n);
         if (rand_rewrite(p, 31, 1, cut, n, &a, &an, &c)) free(a);
+        zgw_mimics_change(MIMICS_OFF, cut, n);
         free(cut);
     }
     rand_pools_free(p);

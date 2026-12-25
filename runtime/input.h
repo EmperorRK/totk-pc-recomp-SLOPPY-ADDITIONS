@@ -140,7 +140,7 @@ typedef struct {
 } FreecamTelemetry;
 int freecam_available(void);   // game 1.2.1 or 1.4.3 with the freecam patch set on
 int freecam_state(void);       // FREECAM_*
-void freecam_switch(void);     // off to move, then move and lock in turns on the same pose, with a note; logs
+void freecam_switch(void);     // off to move, then move and lock in turns (freecam_cycle: move, lock, off), with a note; logs
 int  freecam_leave(void);      // off from move or lock; 0 when it is off already
 void freecam_set_state(int state);
 void freecam_pad(const FreecamPad *p);

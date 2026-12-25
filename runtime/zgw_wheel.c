@@ -1,6 +1,6 @@
 // ZGW's pose menu on the ability wheel: the wheel's Map slot shows "ZGW" with ZGW's logo and opens ZGW's pose menu. A
-// patch listed under ZGW in the Mods tab (mods.c MOD_PATCH_POSE_WHEEL), off by default, live. Below it the second one, the
-// picked pose in normal play (MOD_PATCH_POSE_PLAY).
+// patch listed under ZGW in the Mods tab (mods.c MOD_PATCH_POSE_WHEEL), off by default, live. The other ZGW patches are in
+// zgw_play.c.
 //
 // ZGW opens its pose menu while the whistle button (D-pad down) is held for about 0.2 s, and picks the pose when it is
 // let go; B leaves without a pose. The slot uses just that: the wheel closes without choosing a power, then this file
@@ -19,7 +19,6 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#include "anim_player.h"
 #include "cpu.h"
 #include "host.h"
 #include "input.h"
@@ -89,77 +88,7 @@ void f_7003adf780(Cpu *c) { name_hook(c); }
 void f_7003adf790(Cpu *c) { text_hook(c); }
 void f_7003adf7a0(Cpu *c) { decide_hook(c); }
 
-// ---- the picked pose in normal play
-//
-// ZGW keeps the body pose that was picked, until it is picked again, and puts it into the selfie camera's animation. The
-// name of a pose is the name of its animation, which is loaded with the player's others, so the animation player can
-// show it in play (anim_player.c anim_pose: while the character stands still).
-//
-// Where ZGW keeps it: the plugin has one text "SelfCameraPose", the state of the selfie camera it looks for. The code
-// that uses the text has loaded the picked pose just before:
-//     adrp Xa, page / add Xa, Xa, #low / ldar Xp, [Xa] / cbz or cbnz Xp      Xp: the pose, NULL for none
-// and a pose starts with a pointer to its name. The place is looked up by that code, so it holds for other builds of ZGW;
-// where it is not found, the patch does nothing and says so in the log.
-#define POSE_STATE "SelfCameraPose"
-#define POSE_PREFIX "ZGW_Selfie_SP_"
-
-static int adrp_add(const uint32_t *i, uint64_t pc, unsigned *reg, uint64_t *at) {
-    if ((i[0] & 0x9f000000u) != 0x90000000u || (i[1] & 0xffc00000u) != 0x91000000u) return 0;
-    *reg = i[0] & 31;
-    if ((i[1] >> 5 & 31) != *reg || (i[1] & 31) != *reg) return 0;
-    int64_t pages = (int64_t)((uint64_t)((i[0] >> 5 & 0x7ffff) << 2 | (i[0] >> 29 & 3)) << 43) >> 43;
-    *at = (pc & ~0xfffull) + (uint64_t)(pages * 4096) + (i[1] >> 10 & 0xfff);
-    return 1;
-}
-
-static uint64_t pose_place(const RtLoaded *m) {
-    uint64_t text = 0;
-    size_t len = sizeof POSE_STATE;
-    if (!plat_mem_readable(m->base, m->size)) return 0;
-    const uint8_t *p = (const uint8_t *)(uintptr_t)m->base;
-    for (uint64_t i = 1; i + len <= m->size && !text; i++)   // a text of its own, not the end of FaceSelfCameraPose
-        if (p[i] == POSE_STATE[0] && !p[i - 1] && !memcmp(p + i, POSE_STATE, len)) text = m->base + i;
-    if (!text) return 0;
-    for (uint64_t o = 0; o + 8 <= m->text_end; o += 4) {
-        unsigned reg;
-        uint64_t at;
-        if (!adrp_add((const uint32_t *)(uintptr_t)(m->base + o), m->base + o, &reg, &at) || at != text) continue;
-        for (uint64_t back = 4; back <= 160 && back <= o; back += 4) {
-            const uint32_t *i = (const uint32_t *)(uintptr_t)(m->base + o - back);
-            if (back < 16 || !adrp_add(i, m->base + o - back, &reg, &at)) continue;
-            if ((i[2] & 0xfffffc00u) == 0xc8dffc00u && (i[2] >> 5 & 31) == reg &&   // ldar Xp, [Xa]
-                (i[3] & 0xfe000000u) == 0xb4000000u && (i[3] & 31) == (i[2] & 31) && at > m->base && at < m->base + m->size)
-                return at;
-        }
-    }
-    return 0;
-}
-
-static void pose_in_play(void) {
-    static uint64_t place, checked;
-    static int looked;
-    static char shown[ANIM_NAME];
-    uint64_t now = plat_now_ms();
-    if (now - checked < 100) return;
-    checked = now;
-    char name[ANIM_NAME] = "";
-    if (mods_code_patch_on(MOD_PATCH_POSE_PLAY) && anim_available()) {
-        for (int i = 0; !looked && !place && i < ldr_count(); i++)
-            if (ldr_module(i)->plugin) place = pose_place(ldr_module(i));
-        if (!looked) rt_log("zgw poses: %s", place ? "the picked pose shows in play" : "this ZGW keeps the picked pose elsewhere; it stays in the selfie camera");
-        looked = 1;
-        uint64_t pose = 0, text = 0;
-        if (place && plat_mem_read(place, &pose, 8) && pose && plat_mem_read(pose, &text, 8) && text)
-            for (size_t i = 0; i + 1 < sizeof name && plat_mem_read(text + i, &name[i], 1) && name[i]; i++) name[i + 1] = 0;
-        if (strncmp(name, POSE_PREFIX, sizeof POSE_PREFIX - 1)) name[0] = 0;
-    }
-    if (!strcmp(name, shown)) return;
-    memcpy(shown, name, sizeof shown);
-    anim_pose(name);
-}
-
 void zgw_wheel_input(uint64_t *b, int play) {
-    pose_in_play();
     static _Atomic int on = -1;
     int want = mods_code_patch_on(MOD_PATCH_POSE_WHEEL);
     if (atomic_exchange(&on, want) != want) {

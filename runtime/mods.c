@@ -1216,10 +1216,17 @@ static _Atomic unsigned code_on;     // bit ModPatch.code: switched on
 
 int mods_code_patch_on(int code) { return (atomic_load(&code_live) & atomic_load(&code_on)) >> code & 1; }
 
-static const struct { int code; const char *id, *set; } code_patches[] = {   // set: the code sites it needs
+static const struct { int code; const char *id, *set; } code_patches[] = {   // set: the code sites it needs, NULL none
     {MOD_PATCH_POSE_WHEEL, "zgw-pose-wheel", "zgw_wheel"},
     {MOD_PATCH_POSE_PLAY, "zgw-pose-play", "anim_player"},
+    {MOD_PATCH_FACE_PLAY, "zgw-face-play", "anim_player"},
+    {MOD_PATCH_IDLE_POSES, "zgw-idle-poses", "anim_player"},
+    {MOD_PATCH_AUTO_GEAR, "zgw-auto-gear", NULL},
+    {MOD_PATCH_AUTO_HOOD, "zgw-auto-hood", "armor_sets"},
 };
+
+static char zgw_poses[2200];
+const char *mods_zgw_poses(void) { return zgw_poses[0] ? zgw_poses : NULL; }
 
 static void code_patch_add(ModInfo *m, int code, const char *id) {
     if (m->patch_count >= MOD_PATCHES_MAX) return;
@@ -1248,8 +1255,9 @@ static void code_patches_scan(void) {
             snprintf(path, sizeof path, "%s/PoseWheel/zgw-pose-wheel.json", m->romfs) >= (int)sizeof path ||
             !plat_file_exists(path))
             continue;
+        if (!zgw_poses[0] && m->enabled && m->problem == MOD_OK) snprintf(zgw_poses, sizeof zgw_poses, "%s", path);
         for (size_t k = 0; k < sizeof code_patches / sizeof *code_patches; k++)
-            if (rt_patch_set(code_patches[k].set) >= 0)   // built for this game version
+            if (!code_patches[k].set || rt_patch_set(code_patches[k].set) >= 0)   // built for this game version
                 code_patch_add(m, code_patches[k].code, code_patches[k].id);
     }
 }

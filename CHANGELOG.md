@@ -89,6 +89,26 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
+  default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
+  also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot
+  as well.
+- **More ZGW patches (new):** four more switches under ZGW on the Mods tab, all off by default. Your character keeps the
+  *expression* you picked in ZGW's menu in normal play; takes a *pose when left alone*; their *gear hides by itself* while you
+  explore and returns when you draw something or an enemy is near; and the Hylian *hood follows the weather*, up in rain,
+  snow and cold.
+- **Chest mimics (ZGW):** a choice under ZGW on the Mods tab for fewer, more or no treasure chests that turn out to be monsters
+  (`zgw_mimics`). *More* uses plain crates and barrels, so no real chest is lost.
+- **ZGW poses on a key:** a key or controller combo steps through ZGW's poses while you play, all of them or the
+  favorites you keep on *F1 › Camera › Poses* (`zgw_pose_key`, `zgw_pose_pad`; none by default).
+- **Zelda's navel sits in its hollow with Cel shading off:** ZGW draws it as a grey dot over a pale patch, a little below
+  the hollow in her body's shape, so smooth lighting showed two marks. The recomp no-cel-shading changes for ZGW's Zelda now
+  shade the hollow itself, on all 18 skin tones. Run Setup again to rebuild her skin. Her original model is the ZGW team's work.
+- **In-game updates no longer get stuck on a leftover folder:** the update stopped with "setup is in use" every time when
+  Windows would not delete what an earlier update left behind. Read-only files are now deleted, anything else that
+  is stuck is left aside while the update goes on, and `logs/update-fail.log` names the file and Windows' reason.
+- **The game's own ambient occlusion can be turned down or off** (Lighting tab, Ambient occlusion, `game_ao`), so XeGTAO or the ray-traced occlusion can take its place (issue #435).
+
 ## 1.9.0 — 2026-12-25
 
 In short: A new settings menu, weather and water you can shape, look presets, a stronger free camera, an actor randomizer, movement settings and dyes.

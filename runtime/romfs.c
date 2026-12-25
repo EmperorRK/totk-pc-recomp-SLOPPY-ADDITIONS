@@ -1648,12 +1648,24 @@ static void random_dict(const char *name, const uint8_t *data, size_t size, void
     if (!*d && ends_with(name, "bcett.byml.zsdic")) *d = ZSTD_createCDict(data, size, 1);
 }
 
+static ZSTD_CDict *placement_dict(Packs *ps, const char *keeps) {   // what the placement files are compressed with
+    Overlay *base;
+    size_t zn = 0, n = 0;
+    ZSTD_CDict *dict = NULL;
+    void *z = read_served("Pack/ZsDic.pack.zs", &base, &zn, keeps);
+    uint8_t *raw = z ? pack_unpack(ps, z, zn, &n) : NULL;
+    if (raw) restbl_sarc_each(raw, n, random_dict, &dict);
+    free(z);
+    free(raw);
+    return dict;
+}
+
 static void randomizer_overlay(void) {
     static const char keeps[] = "the game keeps its own actors";
     RandPass r = {.on = randomizer_switches(&r.seed)};
     if (!r.on) return;
     uint64_t t0 = plat_now_ns();
-    size_t n = 0, cap = 0, zn = 0, rn = 0, served = 0;
+    size_t n = 0, cap = 0, served = 0;
     for (uint64_t i = 0; i < file_count; i++) {
         const char *name = entry_name(entry(i));
         if ((strncmp(name, "Banc/MainField/", 15) && strncmp(name, "Banc/MinusField/", 16)) || strstr(name, "/Merged/") ||
@@ -1669,11 +1681,7 @@ static void randomizer_overlay(void) {
     Packs ps = {0};
     int ok = packs_open(&ps);
     Overlay *base;
-    void *z = ok ? read_served("Pack/ZsDic.pack.zs", &base, &zn, keeps) : NULL;
-    uint8_t *raw = z ? pack_unpack(&ps, z, zn, &rn) : NULL;
-    if (raw) restbl_sarc_each(raw, rn, random_dict, &r.dict);
-    free(z);
-    free(raw);
+    r.dict = ok ? placement_dict(&ps, keeps) : NULL;
     r.pools = rand_pools_new(), r.ps = &ps;
     RandCounts sum = {0};
     if (r.pools && r.dict && n) {
@@ -1703,6 +1711,68 @@ static void randomizer_overlay(void) {
     free(r.f);
     rand_pools_free(r.pools);
     ZSTD_freeCDict(r.dict);
+    packs_close(&ps);
+}
+
+// ZGW's chest mimics (randomizer.c zgw_mimics_change): the placement files of the mods as they are served by now, so on
+// top of the randomizer's. A changed file keeps its length.
+typedef struct { size_t at; void *z; size_t zn; int changed; } MimicFile;
+typedef struct { MimicFile *f; Packs *ps; ZSTD_CDict *dict; int mode; } MimicPass;
+
+static void mimics_file(size_t k, void *ctx) {
+    MimicPass *m = ctx;
+    MimicFile *f = &m->f[k];
+    uint64_t zn = 0;
+    size_t n = 0;
+    void *z = plat_file_read(overlays[f->at].path, &zn);
+    if (!z) return;
+    Packs mine = *m->ps;
+    mine.dctx = ZSTD_createDCtx();   // the dictionaries are shared, the state is not
+    uint8_t *raw = pack_unpack(&mine, z, (size_t)zn, &n);
+    ZSTD_freeDCtx(mine.dctx);
+    free(z);
+    f->changed = raw ? zgw_mimics_change(m->mode, raw, n) : 0;
+    if (f->changed) {
+        size_t cap = ZSTD_compressBound(n);
+        ZSTD_CCtx *c = ZSTD_createCCtx();
+        f->z = malloc(cap);
+        f->zn = c && f->z ? ZSTD_compress_usingCDict(c, f->z, cap, raw, n, m->dict) : (size_t)-1;
+        if (ZSTD_isError(f->zn)) free(f->z), f->z = NULL;
+        ZSTD_freeCCtx(c);
+    }
+    free(raw);
+}
+
+static void mimics_overlay(void) {
+    static const char keeps[] = "ZGW's chest mimics stay as they are";
+    MimicPass m = {.mode = zgw_mimics_mode()};
+    if (!m.mode) return;
+    uint64_t t0 = plat_now_ns();
+    size_t n = 0, served = 0;
+    unsigned changed = 0;
+    m.f = calloc(noverlay + 1, sizeof *m.f);
+    need(m.f != NULL, "chest mimic files");
+    for (size_t k = 0; k < noverlay; k++)
+        if (!strncmp(overlays[k].name, "Banc/", 5) && ends_with(overlays[k].name, ".bcett.byml.zs")) m.f[n++].at = k;
+    Packs ps = {0};
+    m.ps = &ps;
+    m.dict = n && packs_open(&ps) ? placement_dict(&ps, keeps) : NULL;
+    if (m.dict) spread(n, mimics_file, &m, "chest mimics");
+    for (size_t k = 0; k < n; k++) {
+        Overlay *o = &overlays[m.f[k].at];
+        if (!m.f[k].z) continue;
+        char sub[1200], *rel = strdup(o->name);
+        need(rel != NULL, "chest mimic files");
+        snprintf(sub, sizeof sub, "mimics/%.*s", (int)(strrchr(rel, '/') - rel), rel);
+        if (serve_generated(rel, o, m.f[k].z, m.f[k].zn, sub, NULL, keeps)) o->sized = 1, served++, changed += (unsigned)m.f[k].changed;
+        free(rel);
+    }
+    if (m.dict || !n)
+        rt_log("chest mimics: %u %s in %zu of %zu placement files (%.1f s)", changed,
+               m.mode == MIMICS_MORE ? "crates and barrels became mimics" : "mimics taken out", served, n, (double)(plat_now_ns() - t0) / 1e9);
+    else rt_log("chest mimics: the placement files cannot be read; %s", keeps);
+    free(m.f);
+    ZSTD_freeCDict(m.dict);
     packs_close(&ps);
 }
 
@@ -2167,6 +2237,7 @@ static void overlay_init(void) {
     scenery_overlay();
     dream_home_overlay();
     randomizer_overlay();
+    mimics_overlay();
     restbl_overlay();
     lw_count_end(LW_FILES);
     int actor_grown = heapdef_overlay();

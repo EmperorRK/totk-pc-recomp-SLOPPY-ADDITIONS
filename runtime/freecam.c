@@ -686,16 +686,21 @@ void freecam_set_state(int target) {
     rt_log("freecam: %s", names[target]);
 }
 
-// The free camera button's tap: off to flying, then flying and locked in turns, which keeps the pose. A note says how to
-// go on and how to leave: at the start of a flight and at its first lock, so switching back and forth stays quiet.
+// The free camera button's tap: off to flying, then flying and locked in turns, which keeps the pose; with
+// TOTK_FREECAM_CYCLE the tap after locked leaves instead, so one button goes through off, flying and locked. A note says
+// how to go on and how to leave: at the start of a flight and at its first lock, so switching back and forth stays quiet.
 void freecam_switch(void) {
     static unsigned told;   // atomic: the flight whose lock note was shown
-    int was = freecam_state();
+    int was = freecam_state(), cycle = cfg_bool("TOTK_FREECAM_CYCLE");
+    if (cycle && was == FREECAM_LOCK) {
+        freecam_leave();
+        return;
+    }
     freecam_set_state(was == FREECAM_MOVE ? FREECAM_LOCK : FREECAM_MOVE);
     unsigned flight = __atomic_load_n(&mode_word, __ATOMIC_ACQUIRE) >> 2;
     if (was == FREECAM_OFF) menu_toast(UI_FREECAM_HINT_FLY, 3500);
     else if (was == FREECAM_MOVE && __atomic_exchange_n(&told, flight, __ATOMIC_ACQ_REL) != flight)
-        menu_toast(UI_FREECAM_HINT_LOCK, 3500);
+        menu_toast(cycle ? UI_FREECAM_HINT_LOCK_CYCLE : UI_FREECAM_HINT_LOCK, 3500);
 }
 
 // Back to the game's camera from either mode. 0 when it was there already.

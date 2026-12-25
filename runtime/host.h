@@ -498,6 +498,7 @@ int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: fro
                                                            // the game's constructors; 1 when it ran sdk's DT_INIT
                                                            // (a plugin's init ran after it)
 unsigned plugins_pose_options(void);                         // ZGW visibility bits and equipment placement
+uint64_t *plugins_zgw_gear_read(uint64_t *back);            // how ZGW reads its hidden gear from the save, NULL without it (plugin_init.c)
 uint64_t plugins_zgw_placement_table(void);                  // ZGW's 116-entry sheathed weapon placement table, 0 if no ZGW
 int plugins_has_zgw_heap(void);                           // a known ZGW heap policy is compiled in, before mod selection
 int plugins_heap_known(void);                              // plugin_init.c: every plugin in the build is a ZGW

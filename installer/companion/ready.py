@@ -212,7 +212,7 @@ def update_run(install, command, popen=subprocess.Popen):
     if command != 'apply':
         return _spawn([_pythonw(Path(sys.executable)), '-c', BOOT, str(layout.root), command, '--dest', str(install)],
                       install, popen, 'The update')
-    stage = selfupdate.folder(install) / selfupdate.STAGE
+    stage = selfupdate.stage_folder(install)
     if not selfupdate.staged_version(install):
         raise Refused('The downloaded update is gone. Check for updates again.')
     return _spawn([_pythonw(layouts.release_python(stage)), '-c', BOOT, str(stage), 'apply', '--dest', str(install),

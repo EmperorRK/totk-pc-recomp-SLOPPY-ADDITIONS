@@ -10,6 +10,9 @@ ZeldaV3_RaulSkin_Alb.0..17 and _Red_Alb. With the port's lighting they read as d
   goes the same way (groups 10 to 12): the highlight ovals on the breasts, the light spots on the buttocks and what
   the stroke fill leaves at the collarbones and the breast fold are removed, and the shade painted under the breasts
   is halved, since the port's lighting, ambient occlusion and ray tracing light those shapes from the mesh;
+- navel: ZGW draws it as a grey-brown dot over a pale patch, on the lower edge of the hollow the body mesh and the
+  normal map have, so smooth lighting shows two marks; group 20 fills both and shades the hollow itself, in each skin
+  tone's own hue;
 - normal map, ambient occlusion and specular: scaled to the colour's size with a Lanczos filter, which keeps their
   edges sharp (no smoothing on top); --shape N also draws the removed strokes into the normal map as soft grooves
   and ridges (off by default);
@@ -94,7 +97,14 @@ PAINT = {
     11: ("stroke leftovers at the collarbones and the breast fold", [(935, 140, 1115, 240), (990, 446, 1058, 490)],
          "any", 1.0, 4),
     12: ("shade under the breasts", [(852, 404, 1018, 474), (1030, 404, 1196, 474)], "any", 0.5, 6),
+    20: ("navel drawn below its hollow", [(1008, 622, 1040, 656)], "any", 1.0, 4),
 }
+# Group 20: ZGW draws the navel as a hard grey-brown dot (rows 630-641) over a pale patch (to row 647), for the cel look.
+# The hollow itself, in the body mesh and in the normal map, is deepest at rows 626 to 628, so with smooth shading the dot
+# lies on the hollow's lower edge, about 9 mm too low, and reads as a second mark. Both go (PAINT), and a soft shade
+# goes where the hollow is: its centre (x, y), its half width and half height, how soft its edge is (texels), and how
+# dark its middle gets. The shade keeps each skin tone's own hue and deepens it, as light that bounced off skin does.
+NAVEL = (20, (1024.0, 627.0), (3.0, 4.5), 1.8, 0.62)
 
 
 def find_strokes(rgb: np.ndarray, groups: list[int]) -> dict[int, tuple[np.ndarray, int]]:
@@ -408,6 +418,22 @@ def find_paint(rgb: np.ndarray, g: int) -> tuple[np.ndarray, int]:
     return (imgops.dilate_disk(m, grow) if m.any() else m).astype(np.float32), hits
 
 
+def shade_navel(rgb: np.ndarray) -> np.ndarray:
+    """rgb (2048 layout, the drawn navel filled) with NAVEL's shade in the hollow."""
+    _, (cx, cy), (rx, ry), soft, dark = NAVEL
+    r = int(np.ceil(max(rx, ry) + 4 * soft)) + 1
+    x0, y0 = int(cx) - r, int(cy) - r
+    ys, xs = np.mgrid[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1].astype(np.float32) + 0.5
+    # texels outside the ellipse, measured along its narrow side; a smooth fall-off from the rim both ways
+    d = (np.hypot((xs - cx) / rx, (ys - cy) / ry) - 1) * rx
+    w = (0.5 - 0.5 * np.tanh(d / soft))[..., None]
+    out = rgb.copy()
+    c = out[y0:y0 + 2 * r + 1, x0:x0 + 2 * r + 1]
+    hue = np.sqrt(c / np.maximum(c.max(2, keepdims=True), 1))   # 1 for the tone's strongest channel, less for the rest
+    c *= 1 + w * (dark * hue - 1)
+    return out
+
+
 def fill(img: np.ndarray, area: np.ndarray, sigma: float = 14, skin: np.ndarray | None = None) -> np.ndarray:
     """img with area (float, 1 inside) replaced by the Gaussian-weighted mean of the pixels around it (wider
     kernels where the first finds too few), blended in over a feathered edge. With skin (float, 1 on the UV islands),
@@ -632,9 +658,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--zgw", required=True, help="the ZGW mod folder (holding romfs/TexToGo)")
     ap.add_argument("--out", required=True, help="the mod folder to write")
     ap.add_argument("--previous", type=Path, help="reuse textures from the previous Setup patch")
-    ap.add_argument("--groups", default="1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19",
+    ap.add_argument("--groups", default="1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20",
                     help="what to do: 1-9 remove strokes, 10-12 painted light, 13 blush hatching; 14 redraw the eyes "
-                         "at 4x, 18 the face models' shading, 19 the material maps (default: all)")
+                         "at 4x, 18 the face models' shading, 19 the material maps, 20 the navel (default: all)")
     ap.add_argument("--size", type=int, default=2048, choices=[2048, 4096], help="texture size (default 2048)")
     ap.add_argument("--shape", type=float, default=0.0, help="draw the removed strokes into the normal map as grooves "
                     "and ridges of this height (default 0: left out; 6 is a soft shape)")
@@ -671,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     need_body_masks = any(p.name not in reused for p in albs) or (
         nrm.is_file() and nrm.name not in reused and a.shape > 0)
     skin = area = None
-    masks, paint = {}, []
+    masks, paint, navel = {}, [], False
     if need_body_masks:
         ref = txtg.decode(txtg.Txtg.parse(alb0.read_bytes()))
         if ref.shape[:2] != (2048, 2048):
@@ -706,6 +732,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {g} {PAINT[g][0]}: {hits} of {len(PAINT[g][1])} areas{'' if ok else ', too few: left in'}")
             if ok:
                 paint.append((m, PAINT[g][3]))
+                navel = navel or g == NAVEL[0]
 
     def albedo(path: Path) -> str:
         t = txtg.Txtg.parse(path.read_bytes())
@@ -717,6 +744,8 @@ def main(argv: list[str] | None = None) -> int:
             rgb = fill(rgb, area, skin=skin)
         for m, share in paint:
             rgb = rgb + share * (fill(rgb, m, skin=skin) - rgb)
+        if navel:
+            rgb = shade_navel(rgb)
         new = np.dstack([np.clip(rgb + 0.5, 0, 255).astype(np.uint8), img[..., 3]])
         if a.size != 2048:
             new = np.clip(imgops.resize_up(new, a.size, a.size, "lanczos") + 0.5, 0, 255).astype(np.uint8)
