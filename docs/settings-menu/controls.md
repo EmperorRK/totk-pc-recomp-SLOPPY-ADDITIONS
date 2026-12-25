@@ -141,7 +141,7 @@
 | Quick save key | [`quicksave_key`](../settings.md#input) | key | f6 | The keys of quick save and quick load: a key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons, ...) or none; the Keybinds tab sets them by pressing the key. |
 | Quick load key | [`quickload_key`](../settings.md#input) | key | f7 | The keys of quick save and quick load: a key name of the bind_ lines below (f2-f7 f9 f12, letters, mouse buttons, ...) or none; the Keybinds tab sets them by pressing the key. |
 | Cursor key | [`cursor_key`](../../totk.ini.example#L1168) | key | f9 | The key that frees the mouse cursor while the game keeps the keyboard and the gamepad, without opening the settings menu: press it again, or click in the window, to capture the mouse again. |
-| Walk key | [`walk_key`](../../totk.ini.example#L1229) | choice | lshift | The keyboard's sticks are all or nothing, so the game only sees a full tilt from them; while this key is held the keyboard-driven stick values shrink and the keyboard can walk instead of run. |
+| Walk key | [`walk_key`](../../totk.ini.example#L1229) | choice | none | The keyboard's sticks are all or nothing, so the game only sees a full tilt from them; while this key is held the keyboard-driven stick values shrink and the keyboard can walk instead of run. |
 
 ---
 
