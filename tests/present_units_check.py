@@ -1,7 +1,7 @@
 """The unit tests of the present path, the upscaler and the frame dump: each compiles its files against a pretended driver and clock.
 
 No game, window or GPU. The modules: texel_image, vk_dump, vsync, frame_ring with present_pixels, low_latency, swapchain, ngx,
-scene_follow, cam_jitter and game_fxaa for both game versions, upscaler, scene_motion, vk_dlaa, and gfx_present with its copies. --only <name> runs one; --seeds N runs the random parts with that many seeds.
+scene_follow, cam_jitter and game_fxaa for both game versions, upscaler, scene_motion, vk_dlaa, frame generation with FSR 3.1, and gfx_present with its copies. --only <name> runs one; --seeds N runs the random parts with that many seeds.
 
 python tests/present_units_check.py --cc <clang> --deps <folder with include/vulkan>
 """
@@ -34,6 +34,14 @@ UNITS = {
     'game_fxaa:121': (['game_fxaa'], [[], ['refuse'], ['unknown'], ['small'], ['first']], False),
     'game_fxaa:143': (['game_fxaa'], [[], ['refuse'], ['unknown'], ['small'], ['first']], False),
     'dlaa':        (['vk_dlaa'], [[], ['engine'], ['memory'], ['debug']], False),
+    'fg_camera':   (['fg_camera'], [[]], False),
+    'fg_times':    (['fg_times'], [[], ['off'], ['pool']], False),
+    'fg_pictures': (['fg_pictures', 'texel_image'], [[], ['halves'], ['shot', '5'], ['shot', 'w5'], ['noshot']] +
+                    [['fault', w] for w in ('0', '1', '3', 'pipe', 'x', 'view')], False),
+    'frame_gen':   (['vk_fg.cpp', 'vk_fsr3.cpp', 'ffx_host.cpp'],
+                    [[], ['setting'], ['hdr'], ['test', '1'], ['test', '2'], ['debug'], ['behind'], ['behind', 'stuck'], ['upscaler'], ['lookups'], ['lookups', '1'], ['lookups', '2']] +
+                    [['breaks', w] for w in ('backend', 'owner', 'image', 'flow', 'frames', 'prepare', 'picture', 'dispatch-flow', 'make')] +
+                    [['upscaler', w] for w in ('behind', 'backend', 'owner', 'image', 'upscaler', 'upscale')], False),
     'present':     (['gfx_present', 'host_copy', 'frame_ring', 'present_pixels'], [[]], True),
 }
 
@@ -43,10 +51,14 @@ def check(name, args, folder):
     parts, runs, seeded = UNITS[name]
     name, _, game = name.partition(':')
     exe = folder / (name + game + ('.exe' if os.name == 'nt' else ''))
+    cpp = any(p.endswith('.cpp') for p in parts)     # AMD's headers are full of what -Wall finds
+    ffx = RUNTIME / 'third_party/FidelityFX'
+    more = [f'-I{ffx}/sdk/include', f'-I{ffx}/sdk/src/backends/shared', f'-I{ffx}/spirv'] if cpp else ['-std=gnu11']
+    quiet = ['-Wno-unknown-pragmas', '-Wno-missing-braces'] if cpp else []
     build = subprocess.run(
-        [args.cc, '-std=gnu11', '-O1', '-g', '-Wall', '-Werror', '-Wno-unused-function', '-fno-strict-aliasing', '-march=x86-64-v3',
+        [args.cc, *more, '-O1', '-g', '-Wall', '-Werror', '-Wno-unused-function', *quiet, '-fno-strict-aliasing', '-march=x86-64-v3',
          '-D_WIN32_WINNT=0x0A00', '-DRT_CPU_LEVEL=3', '-DRT_LIFTED_ABI=2', f'-I{RUNTIME}', f'-I{args.deps}/include', f'-I{args.deps}/include/vma', *([f'-DGAME={game}'] if game else []),
-         str(ROOT / f'tests/{name}_test.c'), *(str(RUNTIME / f'{p}.c') for p in parts), '-lm', '-o', str(exe)],
+         str(ROOT / f'tests/{name}_test.{"cpp" if cpp else "c"}'), *(str(RUNTIME / (p if '.' in p else f'{p}.c')) for p in parts), '-lm', '-o', str(exe)],
         capture_output=True, text=True)
     if build.returncode:
         return False, build.stderr[-3000:]

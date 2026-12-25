@@ -166,8 +166,10 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   go to AMD's FSR instead of DLSS: `upscaler.c` `upscaler_run` calls it where it would call NGX (`ngx.c`), and everything
   around it is shared, including the texture bias (log2(scene / output) - 1, which AMD's and NVIDIA's guides both ask for, on the repeating linear-mipmapped material samplers), `fsr_sharpness` (FSR's own RCAS in
   place of the FXAA's sharpening), the skip of the game's FXAA and of its copy of the scene onto itself, and the dynamic
-  resolution held at 100 %. The camera's planes and field of view come from the scene camera block (`vk_fg.cpp`
-  `vk_fg_camera`). FSR 3.1 (`vk_fsr3.cpp`) is compiled from the FidelityFX SDK 1.1.4 sources and runs on any GPU. FSR 4
+  resolution held at 100 %. The camera's planes and field of view come from the scene camera block (`fg_camera.c`
+  `vk_fg_camera`). FSR 3.1 (`vk_fsr3.cpp`) is compiled from the FidelityFX SDK 1.1.4 sources and runs on any GPU;
+  `ffx_host.cpp` has what that SDK needs around it, for the upscaler and for frame generation (`vk_fg.cpp`, its pictures in
+  `fg_pictures.c`, its times in `fg_times.c`). FSR 4
   (`vk_ffx.c`, Windows) is AMD's FSR SDK 2.4 signed libraries: `amd_fidelityfx_loader_vk.dll` is loaded at run time from
   the executable's folder and finds `amd_fidelityfx_upscaler_vk.dll` next to it; only the descriptor layouts of
   `ffx_api_min.h` are compiled in. At start the upscaler versions the libraries offer for the device are listed and the
