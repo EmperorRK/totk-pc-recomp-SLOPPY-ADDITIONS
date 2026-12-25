@@ -156,6 +156,38 @@ int vkc_box(const nvn_texdesc *d, const view_t *v, const NVNcopyRegion *r, uint6
     return 1;
 }
 
+// The rest of a side from an offset on.
+static int rest(uint32_t side, int from) { return from >= 0 && (uint32_t)from < side ? (int)(side - (uint32_t)from) : 0; }
+
+int vkc_region(const nvn_texdesc *d, const view_t *v, const NVNcopyRegion *r, int64_t row, VkcBox *o) {
+    VkcShape s = vkc_shape(d, 1, 1);
+    uint32_t level = v && v->set_levels ? v->base_level : 0;
+    NVNcopyRegion all = *r;
+    if (r->width < 1) all.width = rest(level_side(s.w, level), r->xoffset);
+    if (r->height < 1) all.height = rest(level_side(s.h, level), r->yoffset);
+    if (r->depth < 1) all.depth = 1;
+    return vkc_box(d, v, &all, row > 0 ? (uint64_t)row : 0, 0, o);
+}
+
+int vkc_inside(const VkcBox *b, const VkcShape *s) {
+    return b->level < s->levels && (uint64_t)b->x + b->w <= level_side(s->w, b->level) && (uint64_t)b->y + b->h <= level_side(s->h, b->level) &&
+           (b->deep ? (uint64_t)b->slice + b->n <= level_side(s->d, b->level) : (uint64_t)b->layer + b->n <= s->layers);
+}
+
+int vkc_is_level(const VkcBox *b, const VkcShape *s) {
+    return !b->x && !b->y && b->w == level_side(s->w, b->level) && b->h == level_side(s->h, b->level) &&
+           (!b->deep || (!b->slice && b->n == level_side(s->d, b->level)));
+}
+
+uint64_t vkc_box_bytes(const VkcBox *b) { return (uint64_t)(b->n - 1) * b->img + (uint64_t)(b->hb - 1) * b->row + b->wb; }
+
+int vkc_rows(const VkcBox *b, VkcBlock k, VkBufferImageCopy *io) {
+    if (b->row % k.bytes || b->row < b->wb || b->img % b->row) return 0;
+    io->bufferRowLength = (uint32_t)(b->row / k.bytes) * k.bw;
+    io->bufferImageHeight = (uint32_t)(b->img / b->row) * k.bh;
+    return 1;
+}
+
 void vkc_box_whole(const nvn_texdesc *d, uint32_t level, uint32_t layer, VkcBox *o) {
     view_t v = {.set_levels = 1, .set_layers = 1, .base_level = (uint8_t)level, .min_layer = (uint16_t)layer};
     VkcShape s = vkc_shape(d, 1, 1);

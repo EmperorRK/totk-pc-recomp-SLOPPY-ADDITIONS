@@ -1,4 +1,5 @@
-"""Builds and runs the tests of the texture layer's modules (runtime/vk_sampler.c, vk_tex*.c), all at the same time.
+"""Builds and runs the tests of the texture layer's modules (runtime/vk_sampler.c, vk_tex*.c) and of the replay's
+counters (vk_samples.c, vk_report.c), all at the same time.
 
     python tests/texture_tests.py --cc <clang> --deps <folder with include/vulkan and include/vma> [names]
 
@@ -21,6 +22,8 @@ TESTS = {
     'texcopy': (['vk_texcopy.c', 'nvn_tex.c', 'tex_deswizzle.c'], [[]]),
     'texage': (['vk_texage.c'], [[]]),
     'texback': (['vk_texback.c'], [['192'], ['128']]),   # the side of the grass map: over and at the game's own
+    'samples': (['vk_samples.c'], [[]]),
+    'report': (['vk_report.c'], [[]]),
 }
 
 

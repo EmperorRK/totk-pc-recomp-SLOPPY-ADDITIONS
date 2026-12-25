@@ -159,6 +159,40 @@ static void whole(tex_t *t) {
     }
 }
 
+// The box of a GPU copy: sides left open, and whether it lies in the image.
+static void regions(const nvn_texdesc *d, const view_t *v, int is3d, uint32_t level, uint32_t first, uint32_t w, uint32_t h, uint32_t bw, uint32_t bh,
+                    uint32_t bytes, uint32_t deep) {
+    VkcShape s = {.w = d->width, .h = d->target == NVN_TEXTURE_TARGET_1D || d->target == NVN_TEXTURE_TARGET_1D_ARRAY ? 1 : d->height,
+                  .d = is3d ? d->depth : 1, .levels = d->levels, .layers = is3d ? 1 : first + deep};
+    uint32_t bx = rnd(up(w, bw)), by = rnd(up(h, bh)), z = rnd(deep), n = 1 + rnd(deep - z);
+    int open_w = (int)rnd(2), open_h = (int)rnd(2);
+    NVNcopyRegion r = {(int)(bx * bw), (int)(by * bh), (int)z, open_w ? -(int)rnd(2) : (int)(w - bx * bw), open_h ? 0 : (int)(h - by * bh), n == 1 ? (int)rnd(2) : (int)n};
+    uint32_t wb = up(w - bx * bw, bw) * bytes, hb = up(h - by * bh, bh), more = rnd(3) * bytes;
+    VkcBox b;
+    VkBufferImageCopy c = {0};
+    CHECK(vkc_region(d, v, &r, more ? (int64_t)(wb + more) : -(int64_t)rnd(2), &b));
+    CHECK(b.w == w - bx * bw && b.h == h - by * bh && b.n == n && b.level == level && b.row == wb + more && b.img == b.row * hb);
+    CHECK(vkc_inside(&b, &s) && vkc_box_bytes(&b) == (uint64_t)b.img * (n - 1) + (uint64_t)b.row * (hb - 1) + wb);
+    CHECK(vkc_is_level(&b, &s) == (!bx && !by && (!is3d || (!z && n == deep))));
+    CHECK(vkc_rows(&b, (VkcBlock){(uint8_t)bw, (uint8_t)bh, (uint8_t)bytes}, &c) && c.bufferRowLength == (wb + more) / bytes * bw && c.bufferImageHeight == hb * bh);
+    VkcBox o = b;
+    o.row++;
+    CHECK(bytes == 1 || !vkc_rows(&o, (VkcBlock){(uint8_t)bw, (uint8_t)bh, (uint8_t)bytes}, &c));
+    o = b, o.row = wb - bytes;
+    CHECK(!o.row || !vkc_rows(&o, (VkcBlock){(uint8_t)bw, (uint8_t)bh, (uint8_t)bytes}, &c));
+    o = b, o.w++;
+    CHECK(!vkc_inside(&o, &s) && !vkc_is_level(&o, &s));
+    o = b, o.h++;
+    CHECK(!vkc_inside(&o, &s) && !vkc_is_level(&o, &s));
+    o = b, o.n += deep - z;
+    CHECK(!vkc_inside(&o, &s));
+    o = b, o.level = s.levels;
+    CHECK(!vkc_inside(&o, &s));
+    r.xoffset = (int)(up(w, bw) * bw);      // nothing is left of the level there
+    r.width = 0;
+    CHECK(!vkc_region(d, v, &r, 0, &b));
+}
+
 static void box(tex_t *t) {
     const nvn_texdesc *d = &t->d;
     int bw, bh, bytes = nvn_fmt_bpb(d->format, &bw, &bh), is3d = d->target == 2, flat = d->target == 0 || d->target == 3;
@@ -219,6 +253,7 @@ static void box(tex_t *t) {
     CHECK(!vkc_box(d, &v, &bad, row, img, &b));
     r.xoffset += (int)(up(w, (uint32_t)bw) * (uint32_t)bw);
     CHECK(vkc_box(d, &v, &r, row, img, &b) && !vkc_box_store(t, &b, rows, R, I, 0, 0));
+    regions(d, &v, is3d, level, first, w, h, (uint32_t)bw, (uint32_t)bh, (uint32_t)bytes, deep);
     v.set_levels = v.set_layers = 0, r.xoffset = 0;
     CHECK(vkc_box(d, &v, &r, 0, 0, &b) && !b.level && b.layer == (is3d ? 0 : z));
 }

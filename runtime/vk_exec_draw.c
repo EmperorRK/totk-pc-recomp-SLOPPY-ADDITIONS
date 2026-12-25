@@ -2637,7 +2637,7 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
 // the middle of its view, inside an occlusion query. pick_open: 1 when the caller is to record that draw now and
 // call pick_close.
 static int pick_open(VkExec *ex) {
-    if (!ex->pick_note || ex->oq_open >= 0) {   // a query of the game's is open: Vulkan allows one of a type at a time
+    if (!ex->pick_note || ex->counted.running) {   // a query of the game's is open: Vulkan allows one of a type at a time
         ex->pick_note = 0;
         return 0;
     }

@@ -938,7 +938,7 @@ uint64_t vk_texture_last_write(const tex_t *t) {
 
 size_t vk_texture_texel_span(const tex_t *t, const view_t *v, const NVNcopyRegion *r, uint64_t row, uint64_t img) {
     VkcBox b;
-    return vkc_box(&t->d, v, r, row, img, &b) ? (b.n - 1) * b.img + (b.hb - 1) * b.row + b.wb : 0;
+    return vkc_box(&t->d, v, r, row, img, &b) ? vkc_box_bytes(&b) : 0;
 }
 
 // ---------------------------------------------------------------- questions, and the end

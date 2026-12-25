@@ -145,7 +145,6 @@ static void state_reset(VkExec *ex) {
     ex->depth_range[1] = 1.0f;
     vk_pipe_state_defaults(&ex->pipe);
     ex->barrier_at = -1;
-    ex->oq_open = -1;
     ex->bmerge = (uint8_t)vk_exec_barrier_merge_on();
     vk_exec_dirty_all(ex);
 }

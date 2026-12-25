@@ -1,5 +1,5 @@
 // How texels lie in the buffers between a texture's storage, its image and the game's own memory. Geometry only: no
-// device, no locks. vk_texture.c and vk_texupload.c record the copies it describes.
+// device, no locks. vk_texmove.c and vk_exec_xfer.c record the copies it describes.
 #ifndef VK_TEXCOPY_H
 #define VK_TEXCOPY_H
 #include "tex.h"
@@ -55,6 +55,13 @@ typedef struct {
 } VkcBox;
 int vkc_box(const nvn_texdesc *d, const view_t *v, const NVNcopyRegion *r, uint64_t row, uint64_t img, VkcBox *o);
 void vkc_box_whole(const nvn_texdesc *d, uint32_t level, uint32_t layer, VkcBox *o);   // d has that level and layer
+// The box of a GPU copy or clear: a width or height below 1 is the rest of the level, a depth below 1 is 1; row: bytes from
+// one row to the next in the buffer, 0 packed.
+int vkc_region(const nvn_texdesc *d, const view_t *v, const NVNcopyRegion *r, int64_t row, VkcBox *o);
+int vkc_inside(const VkcBox *b, const VkcShape *s);
+int vkc_is_level(const VkcBox *b, const VkcShape *s);   // a box inside it that covers its level (of its layers)
+uint64_t vkc_box_bytes(const VkcBox *b);                // from its first byte in the buffer to its last
+int vkc_rows(const VkcBox *b, VkcBlock k, VkBufferImageCopy *io);   // the buffer's pitches; 0: not ones Vulkan can take
 // To or from a buffer at 0 that holds the box's slices without gaps.
 VkBufferImageCopy vkc_box_copy(const VkcBox *b, VkImageAspectFlags aspect);
 // Between the storage and rows of its form. 0: a part of the box is outside the texture (what lies before it moved).

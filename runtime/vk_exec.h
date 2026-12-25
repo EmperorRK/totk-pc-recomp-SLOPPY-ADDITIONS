@@ -25,6 +25,7 @@ typedef struct {
 #include "vk.h"
 #include "vk_frame.h"
 #include "vk_prof.h"
+#include "vk_samples.h"
 
 // Dynamic state the next draw must record (VkExec.dirty). vk_exec_record sets them all at the start of each command
 // buffer; the state ops set theirs; vk_exec_draw.c clears what it recorded.
@@ -207,11 +208,7 @@ typedef struct VkExec {
 
     // ---- vk_exec_xfer.c slots (render enable, conditional rendering): left empty by vk_exec.c
     int render_disabled;                 // OP_RENDER_ENABLE false or a failed OP_RENDER_COND: clears and draws skip
-    p_render_cond render_cond;           // last OP_RENDER_COND
-    int has_render_cond;
-    // samples-passed counting (vk_exec_xfer.c): a reset since the last report, a report since the last reset, the game
-    // reported twice without a reset (every draw counts from then on)
-    int oq_counting, oq_reported, oq_keep;
+    VkSamplesMode samples;               // whether draws count samples (vk_samples.h)
 
     // ---- internal to vk_exec.c
     VkExecFrame fr;                      // counters of this context, added to vk_exec_frame at the end of a submission
@@ -244,10 +241,7 @@ typedef struct VkExec {
     uint64_t pipe_gen;
     uint32_t fbl_serial;
 
-    // ---- vk_exec_xfer.c: the occlusion query of the open pass and the queries closed since the last report or reset
-    int oq_open;                         // slot of the active query, -1 none
-    uint32_t *oq_seg, oq_nseg, oq_capseg;
-    int oq_lost;                         // the segment missed a draw (ring full)
+    VkSamplesRun counted;                // vk_exec_xfer.c: the samples counted since the last report or reset (vk_samples.h)
 
     struct VksSel *sel;                  // vk_shader_sel.c, made at the context's first shader lookup
     struct VkExecDraw *draw;             // vk_exec_draw.c, made on the context's first draw op
@@ -399,11 +393,10 @@ uint64_t vk_exec_xfer_written(const VkExec *ex, uint32_t op, const void *payload
 // resolved, no pass open) or a dispatch or copy about to be recorded (pass 0); 1: a march is due (j).
 int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j);
 void vk_contact_exec(VkExec *ex, const VkExecJob *j);
-// vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
-// when counting and none is active), and the open pass about to end (ends the active query).
+// vk_exec_xfer.c, the samples-passed counter (vk_samples.h): a draw about to be recorded in the open pass, the open pass
+// about to end, and the end of a chunk, whose samples count before the next chunk's.
 void vk_exec_oq_draw(VkExec *ex);
 void vk_exec_oq_pass_end(VkExec *ex);
-void vk_exec_oq_forget(VkExec *ex);
-void vk_exec_oq_flush(VkExec *ex);    // the end of a chunk: its closed queries counted as a segment without a report   // vk_exec_xfer_shutdown: the context's queries belonged to the old pool
+void vk_exec_oq_flush(VkExec *ex);
 // vk_exec.c: fn on every recording context (teardown, the device idle).
 void vk_exec_contexts(void (*fn)(VkExec *ex));

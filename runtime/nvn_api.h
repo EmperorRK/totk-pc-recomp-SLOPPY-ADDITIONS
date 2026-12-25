@@ -97,7 +97,7 @@ int nvn_sync_ahead_on(void);                     // 1 while the game's frame wai
 void nvn_sync_ahead_present(void);               // QueuePresentTexture: the frame boundary
 // The newest fence value the game was told is done early, 0 for none: CPU writes made since must not reach work up to it.
 uint64_t nvn_sync_ahead_guard(void);
-// What that wait needs from the back end (vk_memory.c, vk_exec_xfer.c).
+// What that wait needs from the back end (vk_memory.c, vk_report.c).
 int vk_mem_shadow_on(void);                      // shadow storage in use; valid once the back end is up
 int vk_mem_mirror_on(void);                      // pools have copies in video memory; as above
 void vk_mem_shadow_fence(void);                  // returns when every shadow copy that read the old guard is made
