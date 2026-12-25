@@ -103,6 +103,8 @@ Highlights:
 - **Companion:** share your mods as a list, start a profile from the desktop, and use a controller.
 - **Fixes:** steady armor effect icons, no more square blocks on lava falls, and no white patches on hair in the inventory.
 
+- **Bigger dream home, fixed:** the shop still stopped at 15 rooms. With *Bigger dream home* on it now sells, previews and
+  takes out rooms up to 128, and every room you take out appears. Your saves need no change.
 - **Auto-attach on a button:** with *Auto-attach to arrows* on, press A while aiming to take the material off the arrow
   or put the last one on again, without opening the quick menu (*F1 › Game › Gear*, `auto_attach`).
 - **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the
