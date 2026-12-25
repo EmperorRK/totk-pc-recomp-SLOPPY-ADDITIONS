@@ -521,6 +521,7 @@ static const char *const known[] = {
     "GAMEPLAY_ULTRAHAND_ROTATE",
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
+    "GAME_AO",
     "GARMENT_MOTION",
     "GLIDER_FLOAT",
     "GPL",
@@ -738,6 +739,9 @@ static const char *const known[] = {
     "ONLINE_TAB",
     "OPERATION_MODE",
     "OPTREF_GUARD",
+    "OUTFIT_COLORS",
+    "OUTFIT_CREATOR",
+    "OUTFIT_DYES",
     "OUTPUT_RES",
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
@@ -1019,6 +1023,8 @@ static const char *const known[] = {
     "WATER_CAUSTICS",
     "WATER_CLARITY",
     "WATER_DEBUG",
+    "WATER_FOAM",
+    "WATER_GLOW",
     "WATER_RAIN",
     "WATER_TINT",
     "WATER_TINT_COLOR",
@@ -1495,6 +1501,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"GTAO_STRENGTH", "display"},
     {"GTAO_RADIUS", "display"},
     {"GTAO_DEBUG", "display"},
+    {"GAME_AO", "display"},
     {"SSR_QUALITY", "display"},
     {"SSR_STRENGTH", "display"},
     {"SSGI_QUALITY", "display"},
@@ -1549,6 +1556,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"WATER_CAUSTICS", "display"},
     {"WATER_CLARITY", "display"},
     {"WATER_DEBUG", "display"},
+    {"WATER_FOAM", "display"},
+    {"WATER_GLOW", "display"},
     {"WATER_RAIN", "display"},
     {"WATER_TINT", "display"},
     {"WATER_TINT_COLOR", "display"},
@@ -1646,6 +1655,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MENU_SPLIT", "display"},
     {"ARMOR_BROWSER", "cheats"},
     {"ARMOR_PREVIEW", "cheats"},
+    {"OUTFIT_COLORS", "cheats"}, {"OUTFIT_CREATOR", "cheats"}, {"OUTFIT_DYES", "cheats"},
     {"INVENTORY_PLUS", "cheats"},
     {"UI_LAYOUT", "display"},
     {"INV_CAM", "input"},
@@ -2254,6 +2264,7 @@ static const CfgMeta metas[] = {
     {"GTAO_STRENGTH", "100", "0..200", LOOK},
     {"GTAO_RADIUS", "1.5", "0.2..4.0", LOOK},
     {"GTAO_DEBUG", "0", "0|1", LIVE},
+    {"GAME_AO", "100", "0..100", LOOK},
     {"SSR_QUALITY", "off", "off|low|medium|high", LOOK},
     {"SSR_STRENGTH", "65", "0..100", LOOK},
     {"SSGI_QUALITY", "off", "off|low|medium|high", LOOK},
@@ -2314,7 +2325,9 @@ static const CfgMeta metas[] = {
     {"WATER_TINT_COLOR", "turquoise", "turquoise|blue|green|brown|violet|red", LOOK},
     {"WATER_CAUSTICS", "0", "0..100", LOOK},
     {"WATER_RAIN", "0", "0..100", LOOK},
-    {"WATER_DEBUG", "0", "0..2", LIVE},
+    {"WATER_FOAM", "0", "0..100", LOOK},
+    {"WATER_GLOW", "0", "0..100", LOOK},
+    {"WATER_DEBUG", "0", "0..3", LIVE},
     // vk_skycolor.c: percent; 0 = the game's own cloud shadows
     {"CLOUD_SHADOWS", "0", "0..150", LOOK},
     // vk_skycolor.c: percent, and degrees of hue (0 red, 120 green, 240 blue)
@@ -2480,6 +2493,10 @@ static const CfgMeta metas[] = {
     {"AUTO_ATTACH", "0", "0|1", LIVE},   // auto_attach.c: the last material goes on the next arrow
     {"ARMOR_PREVIEW", "0", "0|1", LIVE},
     {"ARMOR_SETS", "0", "0|1", LIVE},
+    // ui/outfits_page.cpp: what an outfit's code or card carries beside the pieces, and the name under it
+    {"OUTFIT_DYES", "1", "0|1", LIVE},
+    {"OUTFIT_COLORS", "1", "0|1", LIVE},
+    {"OUTFIT_CREATOR", "", NULL, LIVE},
     {"FULL_SET_BONUS", "0", "0|star1|any", RESTART},
     {"MAP_TRAVEL", "0", "0|1", LIVE},   // map_travel.c: left stick click + A on a map stamp or pin travels there
     {"MAP_TRAVEL_DEBUG", "0", "0|1", LIVE},   // map_travel.c: logs each A on the map with the hovered icon's type
@@ -3313,7 +3330,7 @@ static const struct { const char *key, *value; } BYPASSED[] = {
     {"SSGI_QUALITY", "off"},  {"HWRT", "off"},         {"RTGI", "0"},            {"CONTACT_SHADOWS", "0"},
     {"PCSS", "0"},            {"SUN_SHAFTS", "0"},     {"LIGHT_BEAMS", "0"},     {"WORLD_LIGHTS", "0"},
     {"FOG", "100"},           {"MOTION_BLUR", "0"},    {"HIDE_LENS_FLARE", "0"}, {"DOF_ENABLE", "off"},
-    {"SCENE_SHARPEN", "0"},
+    {"SCENE_SHARPEN", "0"},   {"GAME_AO", "100"},
     {"WATERCOLOR", "0"},
     {"DEPTH_COLOR", "0"}, {"DEPTH_FOG", "0"}, {"DEPTH_VIEW", "off"},
     {"AUTO_EXPOSURE", "0"},
@@ -3323,7 +3340,7 @@ static const struct { const char *key, *value; } BYPASSED[] = {
     {"PARTICLES_FIREFLIES", "0"}, {"PARTICLES_BUTTERFLIES", "0"}, {"PARTICLES_LEAVES", "0"}, {"PARTICLES_ASH", "0"},
     {"PARTICLES_SNOW", "0"},  {"EMITTERS", "0"},       {"RAIN_LENS", "0"},       {"RAIN_DRIPS", "0"},
     {"WET_SURFACES", "0"},    {"WATER_WAVES", "0"},    {"WATER_CLARITY", "0"},   {"WATER_TINT", "0"},
-    {"WATER_CAUSTICS", "0"},  {"WATER_RAIN", "0"},
+    {"WATER_CAUSTICS", "0"},  {"WATER_RAIN", "0"},     {"WATER_FOAM", "0"},    {"WATER_GLOW", "0"},
 };
 static int effects_bypass;
 

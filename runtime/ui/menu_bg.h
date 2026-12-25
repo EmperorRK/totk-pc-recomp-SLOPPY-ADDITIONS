@@ -20,7 +20,12 @@ const char *menu_bg_error(void);
 // Frees the texture; called before the Dear ImGui Vulkan back end shuts down (menu.cpp vk_down).
 void menu_bg_release(void);
 
+// A PNG, JPG, BMP or TGA file's bytes as RGBA8, and the mean of a picture's pixels at another size: free() the result, NULL
+// on failure. Any thread.
+unsigned char *menu_image_load(const unsigned char *data, size_t n, int *w, int *h);
+unsigned char *menu_image_shrink(const unsigned char *rgba, int w, int h, int to_w, int to_h);
+
 // The textures of the views over the inventory (menu.cpp, armor_effects_ui.cpp): uploaded when changed, and again after
 // the Vulkan backend restarts.
-enum MenuTextureId { MENU_TEX_ARMOR, MENU_TEX_ART, MENU_TEX_EFFECTS, MENU_TEX_COUNT };
+enum MenuTextureId { MENU_TEX_ARMOR, MENU_TEX_ART, MENU_TEX_EFFECTS, MENU_TEX_OUTFITS, MENU_TEX_COUNT };
 VkDescriptorSet menu_texture(MenuTextureId id, const MenuTarget *t, const unsigned char *pixels, int width, int height, bool changed);

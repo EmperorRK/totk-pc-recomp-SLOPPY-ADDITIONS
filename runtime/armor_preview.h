@@ -37,6 +37,7 @@ typedef struct {
     char actor[ARMOR_ACTOR];   // "" as worn
     int entry;                 // its place in the armour list, -1 not known (the browser's rows)
     int dye;                   // the game's dye number, ARMOR_DYE_NONE undyed
+    int fixed;                 // dye is a shared outfit's, shown in place of the copy's own
 } ArmorPick;
 #define ARMOR_DYE_NONE (-1)
 // An EquipmentUser's flags, and the one a costume (a piece that dresses all three slots) sets as it goes on
@@ -44,6 +45,12 @@ typedef struct {
 #define EU_COSTUME (1ull << 21)
 int armor_preview_is_costume(const char *actor);        // it went on as one that dresses all three slots
 int armor_preview_pinned(ArmorPick out[ARMOR_PARTS]);   // the pins, "" none; how many
+// A shared outfit to try on: its pieces become the pins when the inventory's armour tab is next up, whether Link has them
+// or not. Any thread.
+void armor_preview_offer(const ArmorPick pick[ARMOR_PARTS]);
+// The outfit the inventory's Link shows: in, what Link wears (dyes 0..15 as armor_dye.h numbers them); out, with the
+// pieces he has on for show. 1 when there are any.
+int armor_preview_look(char actor[ARMOR_PARTS][ARMOR_ACTOR], int dye[ARMOR_PARTS]);
 int armor_preview_due(ArmorPick want[ARMOR_PARTS]);   // 1: something has to change on the doll this frame, to `want`
 // want: what armor_preview_due gave, with the entries and dyes filled in and the pieces Link wears taken out.
 void armor_preview_apply(struct Cpu *c, const ArmorPreviewGame *g, const ArmorPick want[ARMOR_PARTS]);

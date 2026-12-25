@@ -3014,8 +3014,14 @@ static uint32_t feedback_written(VkExec *ex, const VkPipeState *s, uint32_t fbl)
 // indexed draw, and pieces overlap: where they do, the later piece has to read what the earlier one wrote, as with
 // blending. Vulkan orders such a read only behind a barrier, so on an RTX 5070 the later piece read the earlier one's
 // result in some 16x16 pixel tiles and the floor under it in others: tile and dirt swapping in screen-aligned squares
-// that changed from frame to frame. Depth-writing draws (such as cave/terrain meshes, shader 7952156a8ff8a724, which
-// otherwise split into 6,000-7,200 barriers a frame) are not decals and are recorded whole.
+// that changed from frame to frame.
+//
+// Some depth-writing draws blend the same way: the foot of a lava fall (FldObj_DeathMtLavaFall_B_06, fragment shader
+// d924b49c451e7047) mixes albedo, normal and glow with what it reads, and its three overlapping pieces swapped in
+// squares. Such a draw is split when it has at most FB_SPLIT_DEPTH_TRIS triangles in at most FB_SPLIT_DEPTH_RUNS runs.
+// Cave and terrain meshes (shader 7952156a8ff8a724, up to 900 runs a draw and 6,000-7,200 barriers a frame) write
+// depth too and are recorded whole for that cost. While a draw writes depth, a nearer piece covers a
+// farther one that it never meets in 3D, so every run gets a barrier.
 //
 // feedback_split records such a draw as runs of pieces in draw order, a piece being the triangles joined through
 // shared vertex indices, with a feedback_barrier between runs. With the depth test on and LESS, LEQUAL or EQUAL a
@@ -3037,7 +3043,7 @@ static uint32_t feedback_written(VkExec *ex, const VkPipeState *s, uint32_t fbl)
 // would be split again at every draw); positions that are not write-watched over that size give a barrier per run.
 enum {
     FB_SPLIT_MAX = 4096, FB_SPLIT_SCAN = 256, FB_SPLIT_TRIS = 1 << 16, FB_SPLIT_UNWATCHED_TRIS = 1 << 12,
-    FB_SPLIT_EPS_DIV = 4096
+    FB_SPLIT_EPS_DIV = 4096, FB_SPLIT_DEPTH_TRIS = 1 << 10, FB_SPLIT_DEPTH_RUNS = 8
 };
 
 static uint32_t find_root(uint32_t *par, uint32_t a) {
@@ -3272,20 +3278,22 @@ static int feedback_split_budget(uint32_t need) {
 }
 
 // The indexed draw being recorded (op_draw_idx), its indices bound: when its fragment shader samples a colour target
-// it writes (D->fb_self), depth writes are off (decal draws), and it is a list of triangles whose indices the CPU can
-// read, records it as runs of pieces with a feedback_barrier between them, as the comment above says. Returns 0 when
-// it does not, and the caller records the draw whole.
+// it writes (D->fb_self), and it is a list of triangles whose indices the CPU can read, with depth writes off (decal
+// draws) or few pieces, records it as runs of pieces with a feedback_barrier between them, as the comment above says.
+// Returns 0 when it does not, and the caller records the draw whole.
 static int feedback_split(VkExec *ex, const p_draw_idx *d, int host_readable) {
     VkExecDraw *D = ex->draw;
-    if (!D->fb_self || !feedback_split_cap() || (D->B.st.ds.dt && D->B.st.ds.dw) || d->prim != NVN_DRAW_PRIMITIVE_TRIANGLES ||
+    if (!D->fb_self || !feedback_split_cap() || d->prim != NVN_DRAW_PRIMITIVE_TRIANGLES ||
         d->instances > 1 || !host_readable || d->count < 6 || (uint32_t)d->count / 3 > FB_SPLIT_TRIS)
         return 0;
     if (!D->FBS && !(D->FBS = calloc(1, sizeof *D->FBS))) return 0;
     static const uint32_t isize[3] = {1, 2, 4};
     uint32_t ntri = (uint32_t)d->count / 3;
+    int dw = D->B.st.ds.dt && D->B.st.ds.dw;
+    if (dw && ntri > FB_SPLIT_DEPTH_TRIS) return 0;
     uint64_t ib_bytes = (uint64_t)d->count * isize[d->itype];
     int df = D->B.st.ds.df;
-    uint32_t batched = D->fb_pos && ex->depth.image && D->B.st.ds.dt &&
+    uint32_t batched = !dw && D->fb_pos && ex->depth.image && D->B.st.ds.dt &&
                        (df == NVN_DEPTH_FUNC_LESS || df == NVN_DEPTH_FUNC_EQUAL || df == NVN_DEPTH_FUNC_LEQUAL);
     va_st va;
     memcpy(&va, &ex->pipe.vattr[0], sizeof va);
@@ -3363,7 +3371,9 @@ static int feedback_split(VkExec *ex, const p_draw_idx *d, int host_readable) {
             ends = tmp_end;
         }
     }
-    if (nbatch < 2 || nbatch > FB_SPLIT_MAX || !ends || !feedback_split_budget(nbatch - 1)) return free(tmp_end), 0;
+    if (nbatch < 2 || nbatch > (dw ? FB_SPLIT_DEPTH_RUNS : FB_SPLIT_MAX) || !ends ||
+        !feedback_split_budget(nbatch - 1))
+        return free(tmp_end), 0;
     for (uint32_t r = 0, start = 0; r < nbatch; start = ends[r++]) {
         if (r) feedback_barrier(ex, D->fb_self);
         vkCmdDrawIndexed(ex->cb, 3 * (ends[r] - start), 1, 3 * start, d->base_vertex, (uint32_t)d->base_instance);
@@ -8155,9 +8165,10 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     }
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1;
     hwrt_begin(ex, d->prim, (uint32_t)d->count, inst);
-    // feedback_split records the draw as ordered runs with barriers between them. With HWRT on, the scene capture's
-    // transform feedback is active around the draw, so the draw stays whole there.
-    if (vk_hwrt_xfb_enabled() || !feedback_split(ex, d, !sp.alloc)) {
+    // feedback_split records the draw as ordered runs with barriers between them. Around a draw the ray tracing scene
+    // captures, transform feedback is active; barriers and several draws are allowed inside it, and the runs append
+    // their triangles in the order the whole draw would.
+    if (!feedback_split(ex, d, !sp.alloc)) {
         vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, inst, 0, d->base_vertex, (uint32_t)d->base_instance);
         ex->recorded++;
     }

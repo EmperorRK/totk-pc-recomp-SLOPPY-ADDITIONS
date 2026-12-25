@@ -60,6 +60,7 @@ typedef struct {
     int image_w, image_h;                 // the game image this present shows (its crop)
     int scaler;                           // how the last present scaled it to the window: 0 not, 1 bilinear blit, 2 FSR 1
 } MenuTarget;
+const MenuTarget *menu_target(void);   // the present being laid out, for pages with a texture of their own; NULL before one
 // Lays out this frame's overlay; 1 when there is something to draw. frame: the presented frame (0 unknown). *shot: a
 // path when the test hook wants this frame's swapchain image saved, else NULL. The first open starts ImGui's Vulkan
 // back end and uploads the font. With the menu closed it costs two loads and a compare.

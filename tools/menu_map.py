@@ -489,7 +489,7 @@ def render_tab(tab, pages, labels, defs, anchors, ini, prev_slug, next_slug, ove
 
 def build_pages(overview=OVERVIEW):
     """{path: page text} for the overview and every tab, and the menu keys settings.md does not describe."""
-    src = ''.join(p.read_text(encoding='utf-8') for p in [MENU, MENU.with_name('coop_menu.cpp'),
+    src = ''.join(p.read_text(encoding='utf-8') for p in [MENU, MENU.with_name('coop_menu.cpp'), MENU.with_name('outfits_page.cpp'),
                                                          *sorted(MENU.parent.glob('*_tab.inc'))])
     labels = english_labels()
     defs = defaults()

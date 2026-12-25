@@ -23,6 +23,9 @@ def main():
     for rel in ('build-cache/update', 'build-kit/python', 'build-kit/installer'):
         (out / 'install' / rel).mkdir(parents=True)
     (out / 'install' / 'build-kit' / 'python' / 'python.exe').write_bytes(b'')
+    for name in ('setup', 'setup-2'):   # staged updates
+        (out / 'install' / 'build-cache' / 'update' / name / 'python').mkdir(parents=True)
+        (out / 'install' / 'build-cache' / 'update' / name / 'python' / 'python.exe').write_bytes(b'')
     (out / 'install' / 'build-kit' / 'installer' / 'selfupdate.py').write_bytes(b'')
     exe = out / 'update_notes_test.exe'
     subprocess.run([args.cc, '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-I', str(source / 'runtime'),
