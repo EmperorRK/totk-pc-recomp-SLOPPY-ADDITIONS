@@ -17,8 +17,9 @@ import struct
 from pathlib import Path
 
 from . import aes
+from .packed import Damaged, Packed
 
-REASONS = ('not_a_package', 'damaged', 'compressed', 'keys_unreadable', 'keys_no_header_key', 'keys_wrong',
+REASONS = ('not_a_package', 'damaged', 'keys_unreadable', 'keys_no_header_key', 'keys_wrong',
            'keys_too_old', 'ticket_missing', 'ticket_personal', 'no_program', 'several_programs')
 UNIT = 0x200             # the size sectors and section borders are counted in
 HEADER = 0xC00
@@ -94,10 +95,11 @@ def _listing(file, start, limit):
 
 
 class Package:
-    """An NSP or XCI."""
+    """An NSP or XCI, or a compressed one (NSZ, XCZ)."""
 
-    def __init__(self, path, keys):
-        self.path, self.keys = Path(path), keys
+    def __init__(self, path, keys, folder=None):
+        """folder: where what has to be unpacked may lie for a while, else the system's place for temporary files."""
+        self.path, self.keys, self.folder, self._archives = Path(path), keys, folder, None
         self.file = open(self.path, 'rb')
         try:
             self.kind, self.entries = self._open()
@@ -109,6 +111,8 @@ class Package:
         return self
 
     def __exit__(self, *_):
+        for archive in self._archives or ():
+            archive.close()
         self.file.close()
 
     def _open(self):
@@ -131,13 +135,12 @@ class Package:
                 return 'xci', inner
         raise Trouble('not_a_package')
 
-    def archives(self, compressed=False):
-        """Every content archive. Compressed ones (.ncz) keep a plain header: with compressed True they are listed too,
-        to tell which game a package is, but their contents cannot be read."""
-        if not compressed and any(name.lower().endswith('.ncz') for name in self.entries):
-            raise Trouble('compressed')
-        return [Archive(self, name, *place) for name, place in self.entries.items()
-                if name.lower().endswith(('.nca', '.ncz'))]
+    def archives(self):
+        """Every content archive."""
+        if self._archives is None:
+            self._archives = [Archive(self, name, *place) for name, place in self.entries.items()
+                              if name.lower().endswith(('.nca', '.ncz'))]
+        return self._archives
 
     def program(self):
         """The one archive with the game's code and data."""
@@ -164,15 +167,18 @@ class Package:
         """The name of the first archive whose bytes do not give the checksum it is named after, else None."""
         total, done = sum(size for _, size in self.entries.values()), 0
         for name, (position, size) in self.entries.items():
-            digest, end = hashlib.sha256(), position + size
-            while position < end:
-                block = _exact(self.file, position, min(BLOCK, end - position))
+            digest, at = hashlib.sha256(), 0
+            archive = next((a for a in self.archives() if a.name == name and a.packed), None)
+            length = archive.length if archive else size
+            while at < length:
+                step = min(BLOCK, length - at)
+                block = archive.raw(at, step) if archive else _exact(self.file, position + at, step)
                 digest.update(block)
-                position += len(block)
-                done += len(block)
+                at += step
                 if progress:
-                    progress(done, total)
-            if name.lower().endswith('.nca') and not name.lower().startswith(digest.hexdigest()[:32]):
+                    progress(done + size * at // length, total)
+            done += size
+            if name.lower().endswith(('.nca', '.ncz')) and not name.lower().startswith(digest.hexdigest()[:32]):
                 return name
         return None
 
@@ -190,7 +196,26 @@ class Archive:
         self.title = struct.unpack_from('<Q', head, 0x210)[0]
         # Two fields hold the key generation, the later one for consoles since 3.0.1; 0 and 1 are both the first keys
         self.generation = max(head[0x206], head[0x220], 1) - 1
-        self._key = None
+        self._key, self.packed, self.length = None, None, size
+        if name.lower().endswith('.ncz'):
+            try:
+                self.packed = Packed(lambda at, n: _exact(package.file, position + at, n), size, package.folder)
+            except (Damaged, struct.error) as error:
+                raise Trouble('damaged', f'{name}: {error}') from error
+            self.length = self.packed.size
+
+    def raw(self, at, size):
+        """The archive's own bytes, still encrypted."""
+        if not self.packed:
+            return _exact(self.package.file, self.position + at, size)
+        try:
+            return self.packed.read(at, size)
+        except Damaged as error:
+            raise Trouble('damaged', f'{self.name}: {error}') from error
+
+    def close(self):
+        if self.packed:
+            self.packed.close()
 
     def key(self):
         if self._key is None:
@@ -251,7 +276,7 @@ class Section:
             raise Trouble('damaged', f'{self.archive.name}: read past a section')
         skip = offset % 16
         at = self.start + offset - skip
-        raw = _exact(self.archive.package.file, self.archive.position + at, skip + size)
+        raw = self.archive.raw(at, skip + size)
         if self.encryption != PLAIN:
             if self._cipher is None:
                 self._cipher = aes.Counter(self.archive.key())

@@ -40,7 +40,7 @@ def candidates(places):
 def look(path, keys):
     """{'kind': 'base', 'update' or 'other', 'version', 'supported'} of a package. Raises Trouble."""
     with Package(path, keys) as package:
-        titles = {archive.title for archive in package.archives(compressed=True)}
+        titles = {archive.title for archive in package.archives()}
         if not titles & {GAME, GAME + 0x800}:
             return {'kind': 'other'}
         program = package.program()

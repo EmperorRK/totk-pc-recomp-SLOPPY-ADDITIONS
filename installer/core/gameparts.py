@@ -34,7 +34,9 @@ class _FromGame(Part):
             raise Failed('files_needed')        # a rebuild has only what is in the folder
         try:
             keys = Keys(self.source['keys'])
-            with Package(self.source['base'], keys) as base, Package(self.source['update'], keys) as update:
+            here = job.folder / 'build-cache'       # a compressed file may need room to unpack: on the game's own disk
+            here.mkdir(parents=True, exist_ok=True)
+            with Package(self.source['base'], keys, here) as base, Package(self.source['update'], keys, here) as update:
                 self.take(job, base, update)
         except Trouble as error:
             raise Failed(error.reason, error.detail) from error
@@ -100,10 +102,13 @@ class Data(_FromGame):
         new = folder / 'romfs.bin.new'
         new.unlink(missing_ok=True)
         old = folder / 'romfs.bin'
-        if shutil.disk_usage(folder).free < merged.size + SPARE:
+        unpacked = sum(archive.length for archive in (base.program(), update.program())
+                       if archive.packed and archive.packed.stream)
+        need = merged.size + unpacked + SPARE
+        if shutil.disk_usage(folder).free < need:
             # Another version's data is of no use to the new one: its place is enough
-            if not old.exists() or shutil.disk_usage(folder).free + old.stat().st_size < merged.size + SPARE:
-                raise Failed('disk_full', f'{(merged.size + SPARE) / 1e9:.0f} GB')
+            if not old.exists() or shutil.disk_usage(folder).free + old.stat().st_size < need:
+                raise Failed('disk_full', f'{need / 1e9:.0f} GB')
             old.unlink()
         digest = hashlib.sha256()
         try:
