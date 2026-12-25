@@ -1,6 +1,6 @@
 // The world light probes of the ray-traced bounce light (vk_rt_probes.c): the frame's block, where a probe sits and
 // where its texels are, and how a surface point reads the light the probes hold. Included by hwrt_probe_trace.comp,
-// hwrt_probe_blend.comp and hwrt_skylight.frag.
+// hwrt_probe_blend.comp, hwrt_skylight.frag and hwrt_char_ambient.comp.
 //
 // A probe is a point in the world that keeps, for every direction, the light arriving from the hemisphere around that
 // direction, in the game's own units: a surface whose normal is n shows albedo * probe(n) of bounced light. The probes
@@ -12,7 +12,10 @@
 //
 // The images (all cascades in one, cascade c's tiles PROBE_NZ * c tiles down):
 //   irradiance  rgba16f, PROBE_IRR x PROBE_IRR texels a probe: the light by direction (octahedral map, one texel of
-//               border all round so a bilinear read never leaves the tile), a: how many frames it has gathered
+//               border all round so a bilinear read never leaves the tile), a: how many frames it has gathered.
+//               The left half of the image holds the bounced light (the sun's and the lamps', off a surface), the
+//               right half the sky's light, straight or off a surface, which is gathered only while the probes stand
+//               in for the game's ambient light (rt_ambient, pf.env.y)
 //   distance    rg16f, PROBE_DIST x PROBE_DIST texels a probe: the mean distance to what a ray met in a direction and
 //               the mean of its square, which is what tells a point behind a wall from one in front of it
 //   state       r16f, one texel a probe: the share of its rays that met the back of a triangle (a probe inside rock)
@@ -21,12 +24,14 @@
 // way, that remembers the surface colour the picture showed at each place (hwrt_probe_albedo.comp writes it from the
 // G-buffer, the probes' rays read it where they land). It is what gives a hit its colour whether or not the camera
 // looks at it now. One rgba8 3D image, cascade c's voxels PROBE_NZ * PROBE_VOX * c slices in: rgb the colour, a the
-// voxel's mark (vox_slot), 0 for a voxel that holds nothing.
+// voxel's mark (vox_slot), 0 for a voxel that holds nothing. A second image of the same shape (rgba16f) remembers the
+// light the game's own lamps and fires put there, from the game's lamp light image; a place out of the picture keeps it
+// and slowly loses it, since a torch may have been carried off (hwrt_probe_albedo.comp).
 //
 // The including shader defines PROBE_UBO_SET and PROBE_UBO_BINDING before the #include and, to read the probes
 // (probe_light), declares sampler2D u_pirr, u_pdist and u_pstate with a linear, a linear and a nearest sampler and
 // defines PROBE_SAMPLE. To read the colour cache (cached_albedo) it declares sampler3D u_vox (nearest) and defines
-// PROBE_VOX_SAMPLE.
+// PROBE_VOX_SAMPLE; with sampler3D u_lvox (nearest) and PROBE_LAMP_SAMPLE also the lamps' light there (cached_lamps).
 
 #define PROBE_CASCADES 2
 #define PROBE_NX 24
@@ -37,6 +42,7 @@
 #define PROBE_IRR 8
 #define PROBE_DIST 16
 #define PROBE_VOX 4
+#define PROBE_LIGHTS 4
 // A probe more than this share of whose rays meet a back face sits inside something and gives no light
 #define PROBE_INSIDE 0.3
 
@@ -56,6 +62,11 @@ layout(std140, set = PROBE_UBO_SET, binding = PROBE_UBO_BINDING) uniform ProbeFr
     vec4 opt;                      // x: 1 when the shadow cascades are bound, y: the cascades' depth bias, z: frame
     vec4 splits;                   // xyz: the view depths where shadow cascade 1, 2 and 3 begin
     vec4 sm[16];                   // four rows (x, y, depth, w) a cascade: view space to the shadow map
+    vec4 env;                      // the probes stand in for the ambient light (rt_ambient): x: the game's factor on its
+                                   // environment cube, y: 1 while on (the sky's half of the probes is kept and the
+                                   // lamps bounce), z: 1 when the cube is bound this frame, w: how many placed lights
+    vec4 lpos[PROBE_LIGHTS];       // the player's placed lights: xyz relative to the camera, w: the reach (m)
+    vec4 lcol[PROBE_LIGHTS];       // rgb: the light, w: 1 when it casts shadows
 } pf;
 
 ivec3 probe_dims() { return ivec3(PROBE_NX, PROBE_NY, PROBE_NZ); }
@@ -143,10 +154,10 @@ ivec3 vox_slot(int c, ivec3 w, out float mark) {
 }
 
 #ifdef PROBE_VOX_SAMPLE
-// The colour the cache holds for the surface at the camera-relative point P with normal n. A surface that lies on the
-// border between two voxels may have been written to either, so the voxel a little in front of it and the one a
-// little behind are asked too, in the finest cascade that knows any of the three.
-bool cached_albedo(vec3 P, vec3 n, out vec3 a) {
+// The colour the cache holds for the surface at the camera-relative point P with normal n, and the voxel it was found
+// in. A surface that lies on the border between two voxels may have been written to either, so the voxel a little in
+// front of it and the one a little behind are asked too, in the finest cascade that knows any of the three.
+bool cached_albedo(vec3 P, vec3 n, out vec3 a, out ivec4 slot) {
     for (int c = 0; c < PROBE_CASCADES; c++) {
         float step = pf.origin[c].w / float(PROBE_VOX) * 0.3;
         for (int k = 0; k < 3; k++) {
@@ -157,20 +168,48 @@ bool cached_albedo(vec3 P, vec3 n, out vec3 a) {
             vec4 v = texelFetch(u_vox, s, 0);
             if (abs(v.a - mark) < 0.002) {
                 a = v.rgb;
+                slot = ivec4(s, int(mark * 255.0 + 0.5));
                 return true;
             }
         }
     }
+    slot = ivec4(0);
     return false;
 }
 #endif
 
+#ifdef PROBE_LAMP_SAMPLE
+// The light the game's lamps put on the surface in this voxel (cached_albedo's slot) when it was last in the picture
+vec3 cached_lamps(ivec4 slot) {
+    vec4 v = texelFetch(u_lvox, slot.xyz, 0);
+    return int(v.a + 0.5) == slot.w ? v.rgb : vec3(0.0);
+}
+#endif
+
 #ifdef PROBE_SAMPLE
+// A view-space vector in the world (the camera block's rotation)
+vec3 probe_to_world(vec3 v) {
+    return vec3(dot(vec3(pf.vrow[0].x, pf.vrow[1].x, pf.vrow[2].x), v),
+                dot(vec3(pf.vrow[0].y, pf.vrow[1].y, pf.vrow[2].y), v),
+                dot(vec3(pf.vrow[0].z, pf.vrow[1].z, pf.vrow[2].z), v));
+}
+
+// The G-buffer's normal in the world. The target holds the view-space normal as x and y of an equal-area map and the
+// two signs in the low bits of blue, b as 0..255 (read from the game's lighting composite): with e = (r, g) and
+// f = sqrt(1 - e.e), n = (2 e.x f, 2 e.y f, 1 - 2 e.e), x negative unless bit 1 is set and y negative unless bit 0 is.
+vec3 probe_gbuffer_normal(vec2 e, int b) {
+    float ee = min(dot(e, e), 1.0);
+    float f = 2.0 * sqrt(1.0 - ee);
+    return normalize(probe_to_world(vec3(e.x * f * ((b & 2) != 0 ? 1.0 : -1.0), e.y * f * ((b & 1) != 0 ? 1.0 : -1.0),
+                                         1.0 - 2.0 * ee)));
+}
+
 // The bounced light cascade c holds for a surface point P (camera-relative) with normal N, seen from the direction V
 // (toward the viewer). wsum: 0 when no probe around P can be trusted. The eight probes around P are weighed by how
 // near they are, by whether they lie in front of the surface, and by whether P is nearer to the probe than what the
-// probe's rays met in P's direction (a probe on the other side of a wall sees the wall first).
-vec3 probe_light_at(int c, vec3 P, vec3 N, vec3 V, out float wsum) {
+// probe's rays met in P's direction (a probe on the other side of a wall sees the wall first). sky: the sky's light, 0
+// while the probes do not keep it.
+vec3 probe_light_at(int c, vec3 P, vec3 N, vec3 V, out vec3 sky, out float wsum) {
     float sp = pf.origin[c].w;
     ivec3 dims = probe_dims();
     // The point the distances are measured to stands off the surface, so its own surface does not hide the probes
@@ -178,10 +217,10 @@ vec3 probe_light_at(int c, vec3 P, vec3 N, vec3 V, out float wsum) {
     vec3 g = (Pb - pf.origin[c].xyz) / sp;
     ivec3 i0 = clamp(ivec3(floor(g)), ivec3(0), dims - 2);
     vec3 f = clamp(g - vec3(i0), 0.0, 1.0);
-    vec2 irr_size = vec2(PROBE_NX * PROBE_NY, PROBE_NZ * PROBE_CASCADES) * float(PROBE_IRR);
+    vec2 irr_size = vec2(2 * PROBE_NX * PROBE_NY, PROBE_NZ * PROBE_CASCADES) * float(PROBE_IRR);
     vec2 dist_size = vec2(PROBE_NX * PROBE_NY, PROBE_NZ * PROBE_CASCADES) * float(PROBE_DIST);
     vec2 oct_n = dir_to_oct(N);
-    vec3 sum = vec3(0.0);
+    vec3 sum = vec3(0.0), sum_sky = vec3(0.0);
     wsum = 0.0;
     for (int k = 0; k < 8; k++) {
         ivec3 o = ivec3(k & 1, (k >> 1) & 1, k >> 2);
@@ -206,11 +245,14 @@ vec3 probe_light_at(int c, vec3 P, vec3 N, vec3 V, out float wsum) {
         }
         // Very small weights are made smaller still, so a hidden probe does not win by being the only one left
         if (w < 0.2) w *= w * w * 25.0;
-        vec4 e = textureLod(u_pirr, (vec2(tile * PROBE_IRR) + 1.0 + oct_n * float(PROBE_IRR - 2)) / irr_size, 0.0);
+        vec2 at = (vec2(tile * PROBE_IRR) + 1.0 + oct_n * float(PROBE_IRR - 2)) / irr_size;
+        vec4 e = textureLod(u_pirr, at, 0.0);
         if (e.a < 0.5) continue;   // nothing gathered yet
         sum += e.rgb * w;
+        if (pf.env.y > 0.5) sum_sky += textureLod(u_pirr, at + vec2(0.5, 0.0), 0.0).rgb * w;
         wsum += w;
     }
+    sky = wsum > 0.0 ? sum_sky / wsum : vec3(0.0);
     return wsum > 0.0 ? sum / wsum : vec3(0.0);
 }
 
@@ -222,19 +264,25 @@ float probe_inside(int c, vec3 P) {
 }
 
 // The bounced light at a surface point: the finest cascade that holds it, blended into the next over its last cell,
-// and fading to nothing over the last cell of the coarsest.
-vec3 probe_light(vec3 P, vec3 N, vec3 V) {
+// and fading to nothing over the last cell of the coarsest. sky: the sky's light the same way, and cover, the share of
+// the answer the probes gave (0 outside the grids), which is what the sky's light has already been scaled by: whoever
+// uses it adds (1 - cover) of what stands in where the probes end.
+vec3 probe_light(vec3 P, vec3 N, vec3 V, out vec3 sky, out float cover) {
     vec3 light = vec3(0.0);
+    sky = vec3(0.0);
     float need = 1.0;
     for (int c = 0; c < PROBE_CASCADES && need > 0.0; c++) {
         float t = clamp(probe_inside(c, P), 0.0, 1.0);
         if (t <= 0.0) continue;
         float ws;
-        vec3 l = probe_light_at(c, P, N, V, ws);
+        vec3 ls;
+        vec3 l = probe_light_at(c, P, N, V, ls, ws);
         if (ws <= 0.0) continue;
         light += l * (need * t);
+        sky += ls * (need * t);
         need *= 1.0 - t;
     }
+    cover = 1.0 - need;
     return light;
 }
 #endif

@@ -480,6 +480,7 @@ int vk_matlayer_own_view(int id, VkImageView *view, VkImage *image) {
         return ok;
     }
     if (id == VK_MATL_SUN_ID) return vk_hwrt_char_view(view, image);
+    if (id == VK_MATL_AMB_ID) return vk_hwrt_char_amb_view(view, image);
     int k = id - VK_MATL_OWN_ID;
     if (k < 0 || k >= M.n) return 0;
     plat_mutex_lock(&M.lock);

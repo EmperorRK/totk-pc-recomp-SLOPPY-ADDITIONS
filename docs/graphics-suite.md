@@ -639,7 +639,9 @@ is too coarse for.
   ambient light plus the diffuse light of the game's own lamps, times the surface's baked occlusion, into layer 0 of
   its third target, and one full-screen pass blends over it as `old * v + lamps * (1 - v)`. The lamp light is
   rebuilt from the quarter-size image the game renders its lights into (`vk_pass_is_lamp_light`) and the baked
-  occlusion from the G-buffer, so lamps, the sun, reflections and fog keep their light. Characters are left out: the
+  occlusion from the G-buffer. The game then blends the light of lanterns and fires near the camera straight into the
+  target (`vk_pass_is_light_volumes`); a copy made before the first of those volumes tells their light apart
+  (`hwrt_added.comp`) and gives it back in full. So lamps, the sun, reflections and fog keep their light. Characters are left out: the
   game lights them through another path. Interiors are left out as well: inside a house the game does not draw the
   roof over and behind the camera, so the camera's rays find sky where the walls and the floor in the picture find
   little, and a closed room in Hateno came out about a fifth darker than the game lights it. The game marks the places
@@ -691,13 +693,35 @@ is too coarse for.
   colour is held, magenta where none is). Limits: the rays only meet what the game has drawn in view, so after a
   turn the newly seen side takes about half a second to gather its light; the game's own lamps and placed lights
   do not bounce; characters are lit through another path and take up only a little of it (it reaches them where
-  the game adds its lamps' light to them). Uses 27 MiB of GPU memory. **Cost:** about
+  the game adds its lamps' light to them). Uses 46 MiB of GPU memory. **Cost:** about
   0.3 ms of GPU time a frame at any strength above 0 (RTX 4090, village and palm grove by day: the probes' rays
   and blends take 0.29 and 0.33 ms; the frame's GPU time went from 4.61 to 4.70 ms and from 4.20 to 4.62 ms);
   nothing at 0.
 - **Placed lights** (`hwrt_lights`, on by default, live): the trace also answers, for up to four
   [placed lights](#placed-lights) that cast shadows, whether each light reaches a surface point: one ray a light for
   the pixels within its reach and turned toward it. The lights' own pass reads the answer.
+- **Ray-traced ambient light** (`rt_ambient`, 0 to 100, default 0 = off, live; the shaders and grids of the bounce light
+  above). The game lights every surface near Link with one small environment cube, picked by the direction the surface
+  faces, wherever it stands. With this on the world light probes take that light's place: a ray that meets nothing
+  brings back what the cube shows in its direction, a ray that meets a surface brings back the light on it, and each
+  place gets the light that reaches it. The value is the share of the game's ambient light that is replaced. The sky's
+  light and the bounced light are kept apart (the irradiance image is twice as wide), so `rtgi` still scales the bounce
+  alone; with `rtgi` at 0 the bounce takes this setting's value. **Lamps and fires bounce too:** a second voxel cache
+  remembers how much of their light falls on each place (the lamp image plus the light volumes), and the player's placed
+  lights are traced directly, up to four. What has left the picture fades over about half a minute. It turns on
+  `rt_static_cache`, because the probes need what is behind the camera. The game keeps its own ambient light past 96 m
+  and where its mask marks a house or a cave. Lamps and fires bounce 2.5 times the light they throw (`LAMP_BOUNCE` in
+  `hwrt_probe_trace.comp`), a choice for the look: the plain amount is hard to see.
+  **Characters:** the game gives them one ambient colour for the whole picture, a blend from the top of the screen to
+  the bottom, wherever they stand. `hwrt_char_ambient.comp` writes the light of each character pixel from the probes
+  instead, at the scene's size, and the composite's character draws read it through a changed copy of their shader
+  (`vk_cel_with_ambient`, own texture id `VK_MATL_AMB_ID`), with cel shading on or off. Their bounce light comes with
+  it, and they keep at least 85 % of the game's own brightness (`KEEP`), which holds them readable at night. The log line "characters' ambient light from the probes" counts the frames and draws and shows the game's own
+  two colours. `hwrt_debug = 30` shows the probes' sky light alone and
+  `hwrt_ab = noambient` switches the setting in the B blocks of an A/B run.
+  **Cost:** nothing measurable on top of the bounce light (Lookout Landing by night, 2560x1440, High, RTX 4090: five
+  views, GPU time within 0.3 ms either way); with `rtgi` at 0 it costs what the bounce light does. The probes hold
+  44 MiB.
 - **Detailed character shadows** (`hwrt_chars`, off by default, live; `hwrt_char_trace.comp`, `hwrt_char_filter.comp`,
   `char_frame` in `runtime/vk_hwrt.c`). The main trace works at half size and starts its rays 5 to 10 cm off a surface,
   its occlusion rays 30 cm off a character, so the shape of a body itself casts little. With this on, every full-size

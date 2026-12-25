@@ -9,16 +9,22 @@
 // What a ray brings back is the light its hit sends toward the probe, in the game's units (the game's lighting
 // composite shows albedo * light): the hit's colour times the light that falls on it, which is the sun where the sun
 // reaches it plus the bounced light the probes already hold there. That second part is what carries light round more
-// than one corner, a bounce a frame. A ray that meets nothing brings nothing: the sky's light is the game's own ambient
-// light and is not counted again here. A ray that meets the back of a triangle started inside something; it brings
-// nothing and is marked, so the blend can tell a probe buried in rock.
+// than one corner, a bounce a frame. A ray that meets nothing brings no bounced light. A ray that meets the back of a
+// triangle started inside something; it brings nothing and is marked, so the blend can tell a probe buried in rock.
+//
+// While the probes stand in for the game's ambient light (rt_ambient, pf.env.y) the light of lamps and fires is
+// bounced too: the game's own as the picture last showed it on that surface (cached_lamps), the player's placed lights
+// worked out here. And a ray brings back a second light, kept apart: the sky's. A ray that meets nothing sees the sky,
+// or the land beyond the rays' reach, in the game's environment cube; one that meets a surface sees what sky light
+// the probes hold there. Kept apart because the two are used apart: where the game lights an interior the sky's is
+// left out (hwrt_skylight.frag). Without rt_ambient the sky's light is the game's own ambient light alone.
 //
 // The light is worked out the same way whether or not the hit is in the picture. Its colour comes from the colour
 // cache (hwrt_probe.glsl): what the picture showed at that place when the camera last looked at it, and the frame's
 // stand-in colour (pf.alb) for a place it never has.
 //
 // One row of u_rays a probe (cascade * PROBE_COUNT + tile.x + PROBE_NX * PROBE_NY * (tile.y % PROBE_NZ)), one texel a
-// ray: rgb the light, a the distance in metres, negative for a back face.
+// ray: rgb the light, a the distance in metres, negative for a back face; the sky's light PROBE_RAYS texels to the right.
 
 #define PROBE_UBO_SET 0
 #define PROBE_UBO_BINDING 0
@@ -47,6 +53,9 @@ layout(set = 0, binding = 6) uniform sampler2D u_pdist;
 layout(set = 0, binding = 7) uniform sampler2D u_pstate;
 layout(set = 0, binding = 8) uniform sampler3D u_vox;           // the colour cache (nearest)
 layout(set = 0, binding = 9) uniform sampler2DArray u_shadow;   // the game's four shadow cascades (nearest)
+layout(set = 0, binding = 10) uniform sampler3D u_lvox;         // the lamps' light by place (nearest)
+layout(set = 0, binding = 11) uniform samplerCube u_env;        // the game's environment cube, level 2 (pf.env.z)
+layout(set = 0, binding = 12) uniform samplerCube u_env_amb;    // its level 3
 layout(set = 1, binding = 0) uniform accelerationStructureEXT u_tlas;
 layout(set = 2, binding = 0) uniform sampler2D u_tex[4096];
 layout(set = 2, binding = 1) readonly buffer RtDrawMeta {
@@ -54,6 +63,7 @@ layout(set = 2, binding = 1) readonly buffer RtDrawMeta {
 } u_draw;
 
 #define PROBE_VOX_SAMPLE
+#define PROBE_LAMP_SAMPLE
 #include "hwrt_probe.glsl"
 
 layout(local_size_x = PROBE_RAYS, local_size_y = 4) in;
@@ -67,6 +77,11 @@ layout(local_size_x = PROBE_RAYS, local_size_y = 4) in;
 #define RT_HAS_CELLS (pf.misc.z > 0.5)
 #define RT_REC_BASE uint(pf.misc.x + 0.5)
 #include "hwrt_rays.glsl"
+
+// Lamps and fires bounce this much more light than they throw. The game's lights reach only a few metres and end there,
+// so what comes back off the ground around them is faint beside what a real fire's would be; without it their bounce
+// light is hard to see at all.
+const float LAMP_BOUNCE = 2.5;
 
 // Does the sun reach the camera-relative point P, by the game's own shadow maps? 1 where no cascade holds the point.
 // The game picks a cascade by view depth; a probe's hits lie all around the camera, so here the finest cascade whose
@@ -83,6 +98,36 @@ float map_lit(vec3 P) {
         return s.z - pf.opt.y <= textureLod(u_shadow, vec3(s.xy, float(c)), 0.0).r ? 1.0 : 0.0;
     }
     return 1.0;
+}
+
+// The game's environment in a world direction. Level 2 (16x16) for the sky a ray sees: fine enough for a sunset on one
+// side, too coarse for the sun's disc, whose light is the sun's own term. Level 3 is what the game itself takes as the
+// ambient light of a surface facing that way.
+vec3 env_seen(vec3 d) { return textureLod(u_env, vec3(d.xy, -d.z), 0.0).rgb * pf.env.x; }
+vec3 env_ambient(vec3 n) { return textureLod(u_env_amb, vec3(n.xy, -n.z), 0.0).rgb * pf.env.x; }
+
+// The light of the player's placed lights at P (vk_wlight.c; the falloff is wlight.comp's)
+vec3 placed_lights(vec3 P, vec3 n, bool cut) {
+    vec3 sum = vec3(0.0);
+    int count = int(pf.env.w + 0.5);
+    for (int i = 0; i < count; i++) {
+        vec3 to_l = pf.lpos[i].xyz - P;
+        float d = length(to_l), reach = pf.lpos[i].w;
+        if (d >= reach || d < 1e-3) continue;
+        vec3 L = to_l / d;
+        float ndl = dot(n, L);
+        if (ndl <= 0.0) continue;
+        float w = 1.0 - pow(d / reach, 4.0);
+        float att = w * w / (1.0 + d * d * 0.25);
+        float lit = pf.lcol[i].w > 0.5 && d > 0.2 ? sun_ray(P, L, 0.05, d - 0.1, cut, false) : 1.0;
+        sum += pf.lcol[i].rgb * (att * ndl * lit * (LAMP_BOUNCE / 3.14159265));
+    }
+    return sum;
+}
+
+void put(ivec2 px, vec4 bounce, vec3 sky) {
+    imageStore(u_rays, px, bounce);
+    if (pf.env.y > 0.5) imageStore(u_rays, px + ivec2(PROBE_RAYS, 0), vec4(sky, 0.0));
 }
 
 void main() {
@@ -102,7 +147,7 @@ void main() {
     uint inst, tri;
     vec2 bc;
     if (!first_hit(orig, dir, 0.0, reach, cut, MASK_ALL, t, inst, tri, bc)) {
-        imageStore(u_rays, px, vec4(0.0, 0.0, 0.0, reach));
+        put(px, vec4(0.0, 0.0, 0.0, reach), pf.env.z > 0.5 ? env_seen(dir) : vec3(0.0));
         return;
     }
     atomicAdd(u_stats.p_hits, 1u);
@@ -115,7 +160,7 @@ void main() {
         if (dot(hn, dir) > 0.0) {
             if (!tri_two_sided(tri)) {
                 atomicAdd(u_stats.p_back, 1u);
-                imageStore(u_rays, px, vec4(0.0, 0.0, 0.0, -t));
+                put(px, vec4(0.0, 0.0, 0.0, -t), vec3(0.0));
                 return;
             }
             hn = -hn;
@@ -123,9 +168,11 @@ void main() {
     }
     vec3 hp = orig + dir * t;
     vec3 alb = pf.alb.rgb;
-    vec3 seen;
-    if (cached_albedo(hp, hn, seen)) {
+    vec3 seen, lamps = vec3(0.0);
+    ivec4 slot;
+    if (cached_albedo(hp, hn, seen, slot)) {
         alb = seen;
+        if (pf.env.y > 0.5) lamps = cached_lamps(slot) * LAMP_BOUNCE;
         uvec3 q = uvec3(clamp(seen, 0.0, 1.0) * 255.0 + 0.5);
         atomicAdd(u_stats.alb_r, q.r);
         atomicAdd(u_stats.alb_g, q.g);
@@ -134,7 +181,11 @@ void main() {
     }
     // A surface gives back less than it takes: the cap keeps light from growing as it goes round
     alb = min(alb, vec3(0.9));
-    vec3 light = probe_light(hp, hn, -dir);
+    vec3 sky;
+    float cover;
+    vec3 light = probe_light(hp, hn, -dir, sky, cover) + lamps;
+    // Past the grids the game's own ambient light stands in
+    if (pf.env.z > 0.5) sky += env_ambient(hn) * (1.0 - cover);
     float ndl = dot(hn, pf.sun_dir.xyz);
     if (ndl > 0.0) {
         vec3 off = hp + hn * 0.05;
@@ -142,5 +193,6 @@ void main() {
         if (lit > 0.0) lit = sun_ray(off, pf.sun_dir.xyz, 0.05, 150.0, cut, false);
         light += pf.sun_col.rgb * (ndl * lit);
     }
-    imageStore(u_rays, px, vec4(alb * light, t));
+    if (pf.env.w > 0.5) light += placed_lights(hp + hn * 0.05, hn, cut);
+    put(px, vec4(alb * light, t), alb * sky);
 }

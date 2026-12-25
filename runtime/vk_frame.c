@@ -85,6 +85,7 @@ int vk_frame_read(uint64_t c4, uint64_t c9, VkFrame *f) {
         memcpy(f->sun_color, (const float *)(uintptr_t)c9 + VK_C9_SUN_COLOR * 4, sizeof f->sun_color);
         read_fog((const float *)(uintptr_t)c9, f->fog);
         vk_skycolor_sun(f->sun_color);   // this reads guest memory, where the environment colour's change is not made
+        memcpy(f->cave_tint, (const float *)(uintptr_t)c9 + VK_C9_CAVE_TINT * 4, sizeof f->cave_tint);
         f->light_ok = 1;
     }
     return f->ok = 1;
@@ -96,9 +97,14 @@ void vk_frame_read_env(uint64_t c13, VkFrame *f) {
     // Read in a village by day (2026-12-17); the Lightning Temple has 0.86 for the first
     static const float day[4] = {0.05f, 1.75f, 2.0f, 0.0f};
     memcpy(f->occ_curve, day, sizeof day);
+    f->env_scale = 1.0f;
     if (c13 && mem_guest_readable(c13, vk_frame_env_bytes())) {
         const float *e = (const float *)(uintptr_t)c13;
         memcpy(f->occ_curve, e + (RT_V143 ? VK_C13_OCC_CURVE_143 : VK_C13_OCC_CURVE) * 4, sizeof f->occ_curve);
+        const float scale = e[VK_C13_ENV_SCALE * 4];
+        if (scale >= 0.0f && scale < 100.0f) f->env_scale = scale;   // false for a NaN too
+        memcpy(f->char_amb, e + VK_C13_CHAR_AMB * 4, sizeof f->char_amb);
+        f->char_amb_ok = 1;
         f->rain = fminf(fmaxf(e[VK_C13_RAIN * 4 + 3], 0.0f) / 0.8f, 1.0f);
         f->wet = fminf(fmaxf(e[VK_C13_WET * 4 + 3], 0.0f), 1.0f);
     }

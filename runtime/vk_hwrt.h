@@ -31,6 +31,10 @@ void vk_hwrt_frame_reset(uint32_t w, uint32_t h);                   // marks nex
 // 1 when a job before the lighting composite is due: the sun shadows go into the game's sunlight term
 // (hwrt_sunlight) or the sky visibility into its ambient light (hwrt_sky)
 int  vk_hwrt_sunlight_wanted(void);
+// 1 when vk_hwrt_sunlight will take ambient light away and must know what the game's light volumes add to that target
+int  vk_hwrt_lamps_wanted(void);
+// Before the first light volume: keeps the ambient target (VkExecJob.amb) as it is then
+void vk_hwrt_lamps_begin(VkExec *ex, const VkExecJob *j);
 // Before the lighting composite: traces, then min-blends the ray-traced sun visibility into the lighting target's
 // alpha and scales the ambient target (VkExecJob.amb) by the sky visibility
 void vk_hwrt_sunlight(VkExec *ex, const VkExecJob *j);
@@ -38,9 +42,11 @@ void vk_hwrt_sunlight(VkExec *ex, const VkExecJob *j);
 // this serial in this frame's trace, with the half-size RGBA8 image and its size; -1 when the trace did not take it.
 int  vk_hwrt_light_vis(uint32_t serial, VkImageView *view, uint32_t *hw, uint32_t *hh);
 // Detailed character shadows (hwrt_chars): the draw hook that gives the composite's character draws the full-size sun
-// visibility, and the image behind VK_MATL_SUN_ID (0: none)
+// visibility, and the image behind VK_MATL_SUN_ID (0: none). With rt_ambient the hook gives those draws their ambient
+// light from the probes too, the image behind VK_MATL_AMB_ID.
 struct VkFxDraw;
 int  vk_hwrt_char_draw(VkExec *ex, struct VkFxDraw *d);
 int  vk_hwrt_char_view(VkImageView *view, VkImage *image);
+int  vk_hwrt_char_amb_view(VkImageView *view, VkImage *image);
 void vk_hwrt_exec(VkExec *ex, const VkExecJob *j);// compacts XFB -> builds BLAS/TLAS -> rayQueryEXT -> denoise & apply
 void vk_hwrt_release(void);

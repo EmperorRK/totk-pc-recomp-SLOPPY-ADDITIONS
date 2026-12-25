@@ -2112,7 +2112,7 @@ size_t vk_texture_registers(char *buf, size_t n, uint32_t since) {
     return o;
 }
 
-// An image of ours behind a handle that names no pool slot (vk_matlayer.h VK_MATL_SUN_ID) was made anew: its token and
+// An image of ours behind a handle that names no pool slot (vk_matlayer.h VK_MATL_SUN_ID, VK_MATL_AMB_ID) was made anew: its token and
 // the generation change, so every memo looks it up again.
 static uint64_t own_serial = 1;
 void vk_texture_own_changed(void) {
@@ -2123,7 +2123,7 @@ void vk_texture_own_changed(void) {
 }
 
 uint64_t vk_texture_slot_token(int id) {
-    if (id == VK_MATL_SUN_ID) return __atomic_load_n(&own_serial, __ATOMIC_ACQUIRE);
+    if (id == VK_MATL_SUN_ID || id == VK_MATL_AMB_ID) return __atomic_load_n(&own_serial, __ATOMIC_ACQUIRE);
     const uint64_t *si = __atomic_load_n(&sinfo, __ATOMIC_ACQUIRE);
     if (!si || id < 0 || id >= (1 << 20)) return 0;
     uint64_t v = __atomic_load_n(&si[id], __ATOMIC_ACQUIRE);

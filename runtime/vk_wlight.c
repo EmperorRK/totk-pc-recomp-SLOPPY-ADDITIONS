@@ -266,6 +266,24 @@ int vk_wlight_list(const VkFrame *fr, float pos[4][4], float col[4][4]) {
     return n;
 }
 
+int vk_wlight_bounce_list(const VkFrame *fr, float pos[4][4], float col[4][4]) {
+    if (!vk_wlight_wanted() || !fr->ok) return 0;
+    int n = 0;
+    plat_mutex_lock(&L.lock);
+    for (int i = 0; i < MAX_LIGHTS; i++) {
+        const WLight *w = &L.l[i];
+        if (!w->used) continue;
+        float d2 = 0.0f;
+        for (int a = 0; a < 3; a++) pos[n][a] = w->pos[a] - fr->cam_world[a], d2 += pos[n][a] * pos[n][a];
+        if (d2 > SEE_RANGE * SEE_RANGE) continue;
+        pos[n][3] = w->reach;
+        for (int a = 0; a < 3; a++) col[n][a] = colors[w->color].rgb[a] * WL_GAIN * w->bright / 100.0f;
+        col[n++][3] = w->shadows ? 1.0f : 0.0f;
+    }
+    plat_mutex_unlock(&L.lock);
+    return n;
+}
+
 static struct {
     PlatMutex lock;
     int tried, ok, logged;

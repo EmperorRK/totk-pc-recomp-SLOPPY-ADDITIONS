@@ -168,7 +168,9 @@ static const char kGfxCostHwrtParts[] =
 static const char kGfxCostRtSky[] =
     "GPU cost: ~0.5 to 0.9 ms while above 0 % (RTX 4090, 1080p) — the strength itself costs nothing.";
 static const char kGfxCostRtGi[] =
-    "GPU cost: ~0.3 ms and 27 MB of VRAM while above 0 % (RTX 4090) — the strength itself costs nothing.";
+    "GPU cost: ~0.3 ms and 46 MB of VRAM while above 0 % (RTX 4090) — the strength itself costs nothing.";
+static const char kGfxCostRtAmbient[] =
+    "GPU cost: next to nothing on top of Bounce light; with that off, its ~0.3 ms (RTX 4090) and 46 MB of VRAM, plus the static cells' cost.";
 static const char kGfxCostRtChars[] =
     "GPU cost: ~1.4 ms with a character filling the picture, ~0.2 to 0.6 ms at the usual distance (4K, RTX 4090), plus 95 MB of VRAM.";
 static const char kGfxCostRtLights[] =
@@ -375,6 +377,7 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_HWRT_SHADOW_DIST", kGfxCostHwrtParam},
     {"TOTK_HWRT_SKY", kGfxCostRtSky},
     {"TOTK_RTGI", kGfxCostRtGi},
+    {"TOTK_RT_AMBIENT", kGfxCostRtAmbient},
     {"TOTK_HWRT_CHARS", kGfxCostRtChars},
     {"TOTK_HWRT_LIGHTS", kGfxCostRtLights},
     {"TOTK_RT_STATIC_CACHE", kGfxCostRtStaticCache},

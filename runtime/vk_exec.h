@@ -76,10 +76,12 @@ typedef struct {
     // (VK_JOB_SCENE_LATE, vk_scene.c: the sun shafts at the bloom chain's first pass), or the ray-traced sun shadows
     // that go into the sunlight term before the lighting composite (VK_JOB_SCENE_SUN, vk_scene.c), or the
     // water in the G-buffer before it is lit (VK_JOB_WATER, vk_water.c), the normals kept for the wet surfaces
-    // (VK_JOB_WET_KEEP, vk_wet.c). The chunk that
-    // holds the op records it.
+    // (VK_JOB_WET_KEEP, vk_wet.c), or the copy of
+    // the ambient target before the game's light volumes (VK_JOB_SCENE_LAMPS, vk_scene.c). The chunk that holds the op
+    // records it.
     enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
-           VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP };
+           VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP,
+           VK_JOB_SCENE_LAMPS };
 typedef struct VkExecJob {
     const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
     uint32_t pos;                        // vk_exec.c: that op's position (VkExec.pos before it), what run_job matches:

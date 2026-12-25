@@ -10,6 +10,8 @@
 //   ambient  = the environment cube's diffuse light near the camera, a sky-to-ground blend by the normal far away,
 //              tinted where the game marks an interior
 //   lamps    = the quarter-size image the game renders its own lights into, picked by depth
+// After that pass the game blends the light of lanterns and fires near the camera straight into the target. This pass
+// gives back the share v would take of it, from hwrt_added.comp's image of what those volumes added.
 //   k        = 0.1 + 0.9 * the baked occlusion in the G-buffer normal target's blue bits, through the game's curve
 //
 // This pass draws over that target with the blend new = old * v + k * lamps * (1 - v), v being the share of the sky
@@ -26,12 +28,19 @@
 // mask its lighting pass reads (vk_pass.c vk_pass_is_interior_mask), green 1 inside with soft edges and 0 at the
 // view out of a window; v goes to 1 with it, which leaves those pixels to the game's own interior light.
 //
-// Characters keep their ambient light: the game lights them through another path (their ambient light comes with
-// their own draws in the composite), and this target holds only lamp light at their pixels.
+// Characters keep their ambient light here: the game lights them through another path (their ambient light comes with
+// their own draws in the composite; hwrt_char_ambient.comp replaces it), and this target holds only lamp light at their
+// pixels.
 //
 // The same pass adds the ray-traced bounce light (rtgi): what the world light probes hold for the pixel's position
 // and normal (hwrt_probe.glsl probe_light), times k and the setting's strength, so the composite multiplies it by the
 // surface colour like the ambient light. With it the blend is new = old * v + k * (lamps * (1 - v) + bounce).
+//
+// With rt_ambient the probes' sky light takes the game's ambient light's place instead of a share of it being taken
+// away: v shrinks by w, the setting's strength where the probes reach, and k * sky * w is added. The game keeps its own
+// ambient light past the grids, on characters, and where its mask marks an interior or a cave: a room is drawn without
+// the roof over the camera and a cave without the rock behind it, so the sky would come in there. The bounced light
+// of the sun and the lamps is added in those places all the same.
 layout(binding = 0) uniform sampler2D u_rt;       // half-size signal: b = sky visibility (accumulated when the temporal pass ran)
 layout(binding = 1) uniform sampler2D u_depth;    // full-size R32F linear depth, 0 at the near plane and 1 at the far plane
 layout(binding = 2) uniform sampler2D u_lamps;    // quarter-size: the diffuse light of the game's own lights (pc.r.x)
@@ -47,16 +56,19 @@ layout(binding = 7) uniform sampler2D u_pdist;
 layout(binding = 8) uniform sampler2D u_pstate;
 layout(binding = 9) uniform sampler3D u_vox;      // the probes' colour cache, for test view 28
 layout(binding = 10) uniform sampler2D u_interior; // an eighth of the size: g = 1 where the game lights an interior (pc.g.y)
+layout(binding = 11) uniform sampler2D u_added;   // half-size: the light volumes' own light (pc.g.w)
 #include "hwrt_probe.glsl"
 
 layout(push_constant) uniform HwrtSkylightPC {
     vec4 p;   // x: the sky visibility's strength (0..1; 0 also when the signal holds none), y: test view,
               // z: signal width - 1, w: signal height - 1
     vec4 q;   // x: far plane, y: depth width - 1, z: depth height - 1, w: near plane (metres)
-    vec4 r;   // x: 1 with the lamp image bound, y: 1 with the normal target bound, z: 1 with the object classes bound,
+    vec4 r;   // x: 1 with the lamp image bound, y: 1 with the normal target bound, z: 1 with the object classes bound (2: characters
+              // take their bounce light with their ambient light),
               // w: the share of the sky the camera itself sees (0..1)
-    vec4 c;   // the game's curve for the baked occlusion (its block c13, row 49): x blend, y scale, z power, w offset
-    vec4 g;   // x: the bounce light's strength (0: none, the probes are not bound), y: 1 with the interior mask bound
+    vec4 c;   // the game's curve for the baked occlusion (vk_frame.h VK_C13_OCC_CURVE): x blend, y scale, z power, w offset
+    vec4 g;   // x: the bounce light's strength (0: none, the probes are not bound), y: 1 with the interior mask bound,
+              // z: how much of the ambient light the probes replace (rt_ambient, 0..1), w: 1 with u_added bound
 } pc;
 
 layout(location = 0) out vec4 o_col;
@@ -96,18 +108,6 @@ float occlusion_factor(int b) {
     float s = float(b & 252) / 252.0;
     s *= s;
     return 0.1 + 0.9 * mix(pow(s, pc.c.z), clamp(s * pc.c.y + pc.c.w, 0.0, 1.0), pc.c.x);
-}
-
-// The G-buffer's normal in the world. The target holds the view-space normal as x and y of an equal-area map and the
-// two signs in the low bits of blue (read from the game's lighting composite): with e = (r, g) and f = sqrt(1 - e.e),
-// n = (2 e.x f, 2 e.y f, 1 - 2 e.e), x negative unless bit 1 is set and y negative unless bit 0 is.
-vec3 world_normal(vec4 t, int b) {
-    float ee = min(dot(t.xy, t.xy), 1.0);
-    float f = 2.0 * sqrt(1.0 - ee);
-    vec3 n = vec3(t.x * f * ((b & 2) != 0 ? 1.0 : -1.0), t.y * f * ((b & 1) != 0 ? 1.0 : -1.0), 1.0 - 2.0 * ee);
-    return normalize(vec3(dot(vec3(pf.vrow[0].x, pf.vrow[1].x, pf.vrow[2].x), n),
-                          dot(vec3(pf.vrow[0].y, pf.vrow[1].y, pf.vrow[2].y), n),
-                          dot(vec3(pf.vrow[0].z, pf.vrow[1].z, pf.vrow[2].z), n)));
 }
 
 void main() {
@@ -165,13 +165,37 @@ void main() {
     // fog. 25 puts the bounce light in the ambient light's place; 26 does the same with the sun taken away as in
     // view 22 (vk_hwrt.c sunlight_apply), which leaves the bounce light alone on the surfaces' colours, 27 lights
     // them with their world normal as a colour instead (x red, y green, z blue, 0.5 for 0), and 28 with grey where
-    // the probes' colour cache holds a colour for the surface and magenta where it holds none.
+    // the probes' colour cache holds a colour for the surface and magenta where it holds none. 30 is view 26 with the
+    // probes' sky light (rt_ambient) instead of the bounce light.
     if (view >= 24) vis = 0.0;
-    bool bounce = pc.g.x > 0.0 && pc.r.y > 0.5;
+    bool bounce = pc.r.y > 0.5 && (pc.g.x > 0.0 || pc.g.z > 0.0);
     if (vis >= 0.999 && !bounce) return;
 
+    vec3 P = vec3(0.0), N = vec3(0.0), light = vec3(0.0), sky = vec3(0.0);
     vec4 nt = pc.r.y > 0.5 ? texelFetch(u_normal, fp, 0) : vec4(0.0);
     int nb = int(nt.b * 255.0 + 0.5);
+    if (bounce) {
+        // The pixel's place in the camera-relative world (hwrt_trace.comp view_pos and view_to_world_rel)
+        vec2 ndc = (vec2(fp) + 0.5) / vec2(flim + 1) * 2.0 - 1.0;
+        vec3 pv = vec3(ndc.x * z0 / pf.proj.x, -ndc.y * z0 / pf.proj.y, -z0);
+        P = probe_to_world(pv);
+        N = probe_gbuffer_normal(nt.xy, nb);
+        float cover;
+        light = probe_light(P, N, normalize(-P), sky, cover);
+        float w = 0.0;
+        if (pc.g.z > 0.0 && !character && (view < 24 || view == 30)) {
+            w = pc.g.z;
+            if (pc.g.y > 0.5) {
+                vec2 m = textureLod(u_interior, (vec2(hc) + 0.5) / vec2(hlim + 1), 0.0).gb;
+                w *= 1.0 - clamp(max(m.x, m.y), 0.0, 1.0);
+            }
+        }
+        // A character's bounce light comes with its ambient light (hwrt_char_ambient.comp)
+        if (character && pc.r.z > 1.5 && view < 24) light = vec3(0.0);
+        vis *= 1.0 - w * cover;
+        sky *= w;
+    }
+
     float k = pc.r.y > 0.5 ? occlusion_factor(nb) : 1.0;
     vec3 add = vec3(0.0);
     if (pc.r.x > 0.5 && vis < 0.999) {
@@ -179,19 +203,18 @@ void main() {
         add = max(lamps_at(uv, z0, flim), vec3(0.0)) * (1.0 - vis);
     }
     if (bounce) {
-        // The pixel's place in the camera-relative world (hwrt_trace.comp view_pos and view_to_world_rel)
-        vec2 ndc = (vec2(fp) + 0.5) / vec2(flim + 1) * 2.0 - 1.0;
-        vec3 pv = vec3(ndc.x * z0 / pf.proj.x, -ndc.y * z0 / pf.proj.y, -z0);
-        vec3 P = vec3(dot(vec3(pf.vrow[0].x, pf.vrow[1].x, pf.vrow[2].x), pv),
-                      dot(vec3(pf.vrow[0].y, pf.vrow[1].y, pf.vrow[2].y), pv),
-                      dot(vec3(pf.vrow[0].z, pf.vrow[1].z, pf.vrow[2].z), pv));
-        add += probe_light(P, world_normal(nt, nb), normalize(-P)) * pc.g.x;
-        if (view == 26) add = probe_light(P, world_normal(nt, nb), normalize(-P));
-        if (view == 27) add = world_normal(nt, nb) * 0.25 + 0.25;
+        add += light * pc.g.x + sky;
+        if (view == 26) add = light;
+        if (view == 30) add = sky;
+        if (view == 27) add = N * 0.25 + 0.25;
         if (view == 28) {
             vec3 seen;
-            add = cached_albedo(P, world_normal(nt, nb), seen) ? vec3(0.5) : vec3(1.0, 0.0, 1.0);
+            ivec4 slot;
+            add = cached_albedo(P, N, seen, slot) ? vec3(0.5) : vec3(1.0, 0.0, 1.0);
         }
     }
-    o_col = vec4(add * k, vis);
+    add *= k;
+    // Not in the views that show one light alone
+    if (pc.g.w > 0.5 && vis < 0.999 && view < 25) add += texelFetch(u_added, hc, 0).rgb * (1.0 - vis);
+    o_col = vec4(add, vis);
 }

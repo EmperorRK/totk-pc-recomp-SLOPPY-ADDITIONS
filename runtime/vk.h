@@ -219,6 +219,9 @@ int vk_cel_enabled(void);
 const GfxShader *vk_cel_select(const GfxShader *fs);
 int vk_cel_is_composite(const GfxShader *s);   // 1 for a character draw's shader of the lighting composite, ours or the game's
 const GfxShader *vk_cel_with_marks(const GfxShader *s);   // material variant of the smooth composite, NULL otherwise
+// The composite shader s with its ambient light read from the texture bound in the environment mask's place, per pixel,
+// instead of the vertex shader's one colour; NULL when s has another shape than the known ones
+const GfxShader *vk_cel_with_ambient(const GfxShader *s);
 void vk_present_flip(void);
 int vk_present_is_immediate(void);   // the swapchain's actual mode after any fallback
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short

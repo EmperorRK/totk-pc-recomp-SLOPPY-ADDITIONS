@@ -19,6 +19,10 @@ int  vk_wlight_shadow_list(const VkFrame *fr, float pos[4][4], uint32_t serial[4
 // For the volumetric fog (vk_vfog.c): the lights of this camera as wlight.comp shades with them. pos[i] is light i in
 // view space with its reach (m) in w, col[i] its colour times its strength. Returns how many; 0 with the setting off.
 int  vk_wlight_list(const VkFrame *fr, float pos[4][4], float col[4][4]);
+// For the bounce light (vk_rt_probes.c): the placed lights around the camera, in view or not. pos[i] is light i in the
+// world relative to the camera with its reach (m) in w, col[i] its light with 1 in w when it casts shadows. Returns how
+// many; 0 with the setting off.
+int  vk_wlight_bounce_list(const VkFrame *fr, float pos[4][4], float col[4][4]);
 // input.c, on a fresh press of TOTK_WORLD_LIGHT_KEY or TOTK_WORLD_LIGHT_PAD: sets a light down above the player (at
 // the free camera while that is on), or takes away the one standing there.
 void vk_wlight_hotkey(void);

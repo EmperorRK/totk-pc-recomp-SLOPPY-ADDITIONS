@@ -6763,7 +6763,7 @@ static void draw_texture(VkExec *ex, int slot, uint64_t handle) {
     if (vk_exec_bind(ex, OP_BIND_TEX, &b)) ex->draw->bind_gen++, ex->draw->fs_gen++;
 }
 
-typedef struct { uint64_t handle[3]; int slot[3]; } SavedTexture;
+typedef struct { uint64_t handle[4]; int slot[4]; } SavedTexture;
 
 // 1 when the Shader manager page has the draw's or dispatch's group of the game's shaders off (shader_groups.c). Costs a
 // load and a branch until that page is used.
@@ -6915,6 +6915,11 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
         saved->slot[2] = fd.texture_slot3;
         saved->handle[2] = ex->tex[NVN_STAGE_FS][fd.texture_slot3];
         draw_texture(ex, fd.texture_slot3, fd.texture3);
+    }
+    if (fd.texture4 && fd.texture_slot4 < 32 && ex->tex[NVN_STAGE_FS][fd.texture_slot4] != fd.texture4) {
+        saved->slot[3] = fd.texture_slot4;
+        saved->handle[3] = ex->tex[NVN_STAGE_FS][fd.texture_slot4];
+        draw_texture(ex, fd.texture_slot4, fd.texture4);
     }
     if (ex->pass_merged && merge_guard(ex, vs, fs)) {   // barrier_merge: the full barrier the merged Barrier skipped
         vk_exec_pass_end(ex);
@@ -7156,8 +7161,9 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
 
 // Restore the guest slot even when a pending pipeline or a missing resource skipped the draw.
 static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
-    SavedTexture saved = {.slot = {-1, -1, -1}};
+    SavedTexture saved = {.slot = {-1, -1, -1, -1}};
     int ready = prepare_draw_inner(ex, prim, count, restart, &saved);
+    if (saved.slot[3] >= 0) draw_texture(ex, saved.slot[3], saved.handle[3]);
     if (saved.slot[2] >= 0) draw_texture(ex, saved.slot[2], saved.handle[2]);
     if (saved.slot[1] >= 0) draw_texture(ex, saved.slot[1], saved.handle[1]);
     if (saved.slot[0] >= 0) draw_texture(ex, saved.slot[0], saved.handle[0]);

@@ -61,6 +61,7 @@ static struct {
     VkExecTarget amb, lamps;           // VkExecJob.amb and .lamps of this frame
     VkExecTarget fog_in, fog_t, half_depth;   // VkExecJob.fog_in, .fog_t and .half_depth of this frame
     VkExecTarget interior;             // VkExecJob.interior of this frame
+    int vols;                          // the light volumes after this frame's lighting pass have begun
     int lit;                           // a lighting pass ran and its composite has not started yet
     uint64_t sky_frame;                // the frame (gfx_counters.frames) sky_cube was last rendered in
     VkExecTarget shadow;               // the shadow cascades' depth array, and the frame it was last rendered in
@@ -416,6 +417,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
         }
         if (is_lighting(ex)) {
             S.lit = 1;
+            S.vols = 0;
             S.sun = ex->color[0];
             // Layer 0 of the third target: the ambient light and the game's own lights (hwrt_skylight.frag)
             const VkExecTarget *a = &ex->color[2];
@@ -432,6 +434,18 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             S.fog_t = fog_ok ? *ft : (VkExecTarget){0};
             S.half_depth = fog_ok ? *hd : (VkExecTarget){0};
             return 0;
+        }
+        // The lights near the camera are blended straight into the ambient target after the lighting pass. What they
+        // add is told apart from the rest by a copy made before the first of them (hwrt_added.comp).
+        if (S.lit && !S.vols && vk_pass_is_light_volumes(ex, &S.amb)) {
+            S.vols = 1;
+            if (!vk_hwrt_lamps_wanted()) return 0;
+            memset(j, 0, sizeof *j);
+            j->kind = VK_JOB_SCENE_LAMPS;
+            j->scene = S.scene;
+            j->depth = S.depth;
+            j->amb = S.amb;
+            return 1;
         }
         if (is_composite(ex)) {
             S.lit = 0;
@@ -717,6 +731,12 @@ void vk_scene_exec(VkExec *ex, const VkExecJob *j) {
     if (j && j->kind == VK_JOB_SCENE_SUN) {   // before the lighting composite: the trace and the sunlight term only
         vk_exec_barrier(ex);
         vk_hwrt_sunlight(ex, j);
+        vk_exec_draw_new_cb(ex);
+        return;
+    }
+    if (j && j->kind == VK_JOB_SCENE_LAMPS) {
+        vk_exec_barrier(ex);
+        vk_hwrt_lamps_begin(ex, j);
         vk_exec_draw_new_cb(ex);
         return;
     }

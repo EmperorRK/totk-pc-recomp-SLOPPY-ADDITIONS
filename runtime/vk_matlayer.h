@@ -86,9 +86,10 @@ uint8_t vk_matlayer_map(uint64_t content_id);
 
 // Texture handles whose id (low 20 bits) is at least VK_MATL_OWN_ID name material map id - VK_MATL_OWN_ID, not a slot
 // of the game's texture pool (vk_exec_draw.c tex_info_full). VK_MATL_LUT_ID is the live 32x3 RGBA32F profile LUT,
-// VK_MATL_SUN_ID the lighting target's full-size copy with the detailed character shadows (vk_hwrt.c char_frame).
+// VK_MATL_SUN_ID the lighting target's full-size copy with the detailed character shadows (vk_hwrt.c char_frame),
+// VK_MATL_AMB_ID the characters' ambient light from the world light probes (vk_hwrt.c char_ambient).
 enum { VK_MATL_OWN_ID = 0xfff00, VK_MATL_MAPS = 254, VK_MATL_LUT_ID = 0xfffff,
-       VK_MATL_SUN_ID = 0xffffe };
+       VK_MATL_SUN_ID = 0xffffe, VK_MATL_AMB_ID = 0xffffd };
 // The view and image of own id (including VK_MATL_LUT_ID); 0 when it has none (not loaded, or failed).
 int vk_matlayer_own_view(int id, VkImageView *view, VkImage *image);
 // Live 32x3 RGBA32F profile LUT image view for compute shaders (vk_ssrt.c); 0 if unavailable.
