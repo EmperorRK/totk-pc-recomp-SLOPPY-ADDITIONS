@@ -261,7 +261,7 @@ static int ensure_init(void) {
     // anv_push_descriptor_set_init, copy_old_descriptors), for the template and the plain push alike. A push per draw
     // pays that copy every time: on an Arc B580 it was 40-58% of the recording thread's cycles and held the Great Sky
     // Island at 15-20 fps (#1226). Sets from the pools are written once and kept while the draws repeat them
-    // (vk_exec_draw.c bind_resources), so on a discrete GPU under ANV no set is pushed. Integrated Intel GPUs keep
+    // (vk_binds.c), so on a discrete GPU under ANV no set is pushed. Integrated Intel GPUs keep
     // pushing: their copy reads system memory, and the pool path has not been timed there.
     P.no_push = ps && *ps ? !strcmp(ps, "none") : vk_caps.anv_discrete;
     P.vs_outs_all = vo && !strcmp(vo, "all");
@@ -1298,7 +1298,6 @@ static int add_stage(Bindings *B, const GfxShader *s, uint32_t off) {
             uint32_t binding = r[i].binding + off, count = r[i].count ? r[i].count : 1;
             B->b[B->n] = (VkDescriptorSetLayoutBinding){binding, t, count, bit, NULL};
             B->pb[B->n] = (VkPipeBinding){(uint16_t)binding, (uint8_t)stage, (uint8_t)k, t, (uint16_t)count, bit, &r[i]};
-            B->pb[B->n].rc = r[i];
             B->n++;
         }
     }
@@ -1521,27 +1520,6 @@ static uint32_t vs_outs(const GfxShader *vs, const GfxShader *fs, GfxShaderIo io
 
 // ---- pipeline cache table
 
-void vk_pipe_set_ranges(const VkPipeInfo *info, uint32_t lo[2], uint32_t hi[2]) {
-    uint32_t n_sets = info->n_sets ? info->n_sets : 1;
-    lo[0] = lo[1] = hi[0] = hi[1] = 0;
-    for (uint32_t s = 0, i0 = 0; s < n_sets && s < 2; s++) {
-        uint32_t i1 = i0;
-        while (i1 < info->n_bindings && (n_sets == 1 || info->bindings[i1].set == s)) i1++;
-        lo[s] = i0, hi[s] = i1, i0 = i1;
-    }
-}
-
-uint32_t vk_pipe_tex_mask(const VkPipeInfo *info) {
-    uint32_t m = 0;
-    for (uint32_t i = 0; i < info->n_bindings && i < 32; i++) {
-        const VkPipeBinding *b = &info->bindings[i];
-        if (b->kind == GFX_RES_TEX && b->type != VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER &&
-            b->type != VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER)
-            m |= 1u << i;
-    }
-    return m;
-}
-
 static Pipe *pipe_find(const void *key, size_t size, uint64_t h) {
     for (Pipe *p = pipes[h % PIPE_BUCKETS]; p; p = p->next)
         if (p->hash == h && p->key_size == size && MX_EQ(p->key, key, size)) return p;
@@ -1565,8 +1543,6 @@ static Pipe *pipe_add(const void *key, size_t size, uint64_t h, VkPipeline pipel
     p->info.push1 = l ? l->push1 : 0;
     p->info.n_sets = l && l->set1 ? 2 : 1;
     if (l) p->info.tpl[0] = l->tpl[0], p->info.tpl[1] = l->tpl[1];
-    vk_pipe_set_ranges(&p->info, p->info.set_lo, p->info.set_hi);
-    p->info.tex_mask = vk_pipe_tex_mask(&p->info);
     p->lay = l;
     Pipe **head = &pipes[h % PIPE_BUCKETS];
     p->next = *head;

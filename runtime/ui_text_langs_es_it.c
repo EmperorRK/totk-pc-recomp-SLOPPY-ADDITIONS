@@ -816,9 +816,6 @@ const char *const text_es[UI_TEXT_COUNT] = {
                                          "zonas con niebla ya no se oscurecen ni se aclaran durante un fotograma "
                                          "mientras se mueve la cámara. No: DLSS estima la exposición por sí mismo, "
                                          "como antes. Se aplica al momento.",
-    [UI_MENU_BIND_SKIP] = "Omitir enlaces repetidos",
-    [UI_MENU_BIND_SKIP_DESC] = "Ahorra tiempo de CPU por dibujado: los enlaces de recursos que no cambiaron no se "
-                               "vuelven a construir. Desactívalo solo para comprobar si causa un problema gráfico.",
     [UI_MENU_SHADER_MEMO] = "Memoria de shaders",
     [UI_MENU_SHADER_MEMO_DESC] = "Ahorra tiempo de CPU por dibujado: los shaders que usa un dibujado se recuerdan "
                                  "hasta que el juego los cambia. Desactívalo solo para comprobar si causa un problema "
@@ -834,10 +831,6 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Ahorra tiempo de CPU por dibujado: los enlaces de recursos llegan al controlador "
                                    "en un formato preparado de antemano (plantillas de descriptores de Vulkan). "
                                    "Desactívalo solo para comprobar si causa un problema gráfico.",
-    [UI_MENU_PUSH_SKIP] = "Omitir push descriptors repetidos",
-    [UI_MENU_PUSH_SKIP_DESC] = "Ahorra tiempo de CPU por dibujado: un dibujado no vuelve a enviar sus enlaces de "
-                               "recursos (push descriptors) si no cambiaron. Desactívalo solo para comprobar si causa "
-                               "un problema gráfico.",
     [UI_MENU_SPLIT_DRAWS] = "Envío anticipado a la GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Envía el trabajo de GPU por partes cada N draws entre pasadas para que la GPU "
                                  "empiece antes; 0 lo desactiva.",
@@ -3270,9 +3263,6 @@ const char *const text_it[UI_TEXT_COUNT] = {
                                          "le ampie zone nella nebbia non diventano più scure o chiare per un "
                                          "fotogramma mentre la telecamera si muove. No: DLSS stima l'esposizione da "
                                          "sé, come prima. Si applica subito.",
-    [UI_MENU_BIND_SKIP] = "Salta i binding ripetuti",
-    [UI_MENU_BIND_SKIP_DESC] = "Risparmia tempo CPU per disegno: i collegamenti delle risorse non cambiati non "
-                               "vengono ricostruiti. Disattivalo solo per verificare se causa un problema grafico.",
     [UI_MENU_SHADER_MEMO] = "Memo degli shader",
     [UI_MENU_SHADER_MEMO_DESC] = "Risparmia tempo CPU per disegno: gli shader di un disegno sono ricordati finché il "
                                  "gioco non li cambia. Disattivalo solo per verificare se causa un problema grafico.",
@@ -3286,10 +3276,6 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Risparmia tempo CPU per disegno: i collegamenti delle risorse arrivano al driver "
                                    "in una forma preparata in anticipo (modelli di descrittori Vulkan). Disattivalo "
                                    "solo per verificare se causa un problema grafico.",
-    [UI_MENU_PUSH_SKIP] = "Salta i push descriptor ripetuti",
-    [UI_MENU_PUSH_SKIP_DESC] = "Risparmia tempo CPU per disegno: un disegno non rinvia i collegamenti delle risorse "
-                               "(push descriptor) se non sono cambiati. Disattivalo solo per verificare se causa un "
-                               "problema grafico.",
     [UI_MENU_SPLIT_DRAWS] = "Invio anticipato alla GPU",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Invia il lavoro GPU a parti ogni N draw tra le passate perché la GPU inizi prima; 0 "
                                  "lo disattiva.",
@@ -5726,10 +5712,6 @@ const char *const text_nl[UI_TEXT_COUNT] = {
                                          "grote mistige vlakken niet meer een beeld lang donkerder of lichter terwijl "
                                          "de camera beweegt. Uit: DLSS schat de belichting zelf, zoals voorheen. "
                                          "Werkt meteen.",
-    [UI_MENU_BIND_SKIP] = "Herhaalde bindingen overslaan",
-    [UI_MENU_BIND_SKIP_DESC] = "Bespaart CPU-tijd per tekenopdracht: ongewijzigde resourcekoppelingen worden niet "
-                               "opnieuw opgebouwd. Zet het alleen uit om te testen of het een grafisch probleem "
-                               "veroorzaakt.",
     [UI_MENU_SHADER_MEMO] = "Shadergeheugen",
     [UI_MENU_SHADER_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: de shaders van een opdracht worden onthouden "
                                  "tot het spel ze wisselt. Zet het alleen uit om te testen of het een grafisch "
@@ -5745,10 +5727,6 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Bespaart CPU-tijd per tekenopdracht: resourcekoppelingen gaan in een vooraf "
                                    "klaargezette vorm naar het stuurprogramma (Vulkan-descriptorsjablonen). Zet het "
                                    "alleen uit om te testen of het een grafisch probleem veroorzaakt.",
-    [UI_MENU_PUSH_SKIP] = "Herhaalde push descriptors overslaan",
-    [UI_MENU_PUSH_SKIP_DESC] = "Bespaart CPU-tijd per tekenopdracht: een opdracht stuurt haar resourcekoppelingen "
-                               "(push descriptors) niet opnieuw als ze niet veranderd zijn. Zet het alleen uit om te "
-                               "testen of het een grafisch probleem veroorzaakt.",
     [UI_MENU_SPLIT_DRAWS] = "Vroege GPU-indiening",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Dient GPU-werk tussen passen in delen in, elke N draws, zodat de GPU eerder begint; "
                                  "0 zet het uit.",

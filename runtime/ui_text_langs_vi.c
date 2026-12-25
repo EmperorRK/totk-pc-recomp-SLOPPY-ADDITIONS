@@ -617,9 +617,6 @@ const char *const text_vi[UI_TEXT_COUNT] = {
                                          "khung hình: trong cảnh tối (Depths) các vùng sương lớn không còn tối hoặc sáng đi "
                                          "một khung hình khi camera di chuyển. Tắt: DLSS tự ước lượng phơi sáng, như trước. "
                                          "Áp dụng ngay.",
-    [UI_MENU_BIND_SKIP] = "Bỏ qua liên kết lặp lại",
-    [UI_MENU_BIND_SKIP_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: các liên kết tài nguyên không đổi sẽ không dựng "
-                               "lại. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_SHADER_MEMO] = "Ghi nhớ bộ đổ bóng",
     [UI_MENU_SHADER_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: shader của lần vẽ được ghi nhớ cho tới khi game "
                                  "đổi chúng. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
@@ -633,9 +630,6 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: liên kết tài nguyên được đưa cho driver theo "
                                    "bố cục chuẩn bị trước (Vulkan descriptor template). Chỉ tắt để thử xem nó có gây "
                                    "lỗi hình ảnh không.",
-    [UI_MENU_PUSH_SKIP] = "Bỏ qua push descriptor lặp lại",
-    [UI_MENU_PUSH_SKIP_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: lần vẽ không gửi lại liên kết tài nguyên (push "
-                               "descriptor) nếu chúng không đổi. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_SPLIT_DRAWS] = "Gửi GPU sớm",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Gửi công việc GPU theo từng phần sau mỗi N lệnh vẽ giữa các lượt vẽ để GPU bắt đầu sớm hơn; 0 là tắt.",
     [UI_MENU_VK_VALIDATION] = "Lớp kiểm tra",

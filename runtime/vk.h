@@ -390,15 +390,11 @@ void vk_drawplan_check_log(void);   // vk_exec_draw.c: the TOTK_DRAWPLAN_CHECK c
 extern int vk_drawrest;
 const uint8_t *vk_usnap_bytes(uint64_t addr, uint64_t n);   // the copy of [addr, addr+n) as of the submit, NULL: none
 void vk_usnap_drop(uint64_t addr, uint64_t n);   // the replay makes the GPU write [addr, addr+n) of guest memory
-void vk_usnap_drop_ub(uint64_t addr, uint64_t n);   // the same by an UpdateUniformBuffer outside a chunked replay
-// The copy of [addr, addr+n) as of the submit when only vk_usnap_drop_ub dropped it, NULL: none; *host 1: host memory
-const uint8_t *vk_usnap_bytes_ub(uint64_t addr, uint64_t n, int *host);
 // The state scan of a chunked replay (vk_exec.c): the op that writes [addr, addr+n) is the at-th that may; the chunks
 // pass at with the ops they record (VkExec.drop_n) and find the copies only before it.
 void vk_usnap_drop_at(uint64_t addr, uint64_t n, uint32_t at);
 uint64_t vk_usnap_gen(void);                      // changes whenever a binding may resolve differently
-// TOTK_BIND_FAST (vk_exec_draw.c bi_gens): bumped after every change of a generation the replay's bi_gt and bi_gb read
-// from another module: texture slots, samplers and the submit epoch (vk_texture.c), pools and mirrors (vk_memory.c),
+// Bumped after every change of a generation a kept descriptor depends on (vk_exec_draw.c read_stamps) in another module: texture slots, samplers and the submit epoch (vk_texture.c), pools and mirrors (vk_memory.c),
 // uniform snapshots (vk_usnap.c) and DLSS's swap (vk_dlaa.c). The bump comes after the generation's own store (release),
 // so a reader that loads the epoch (acquire) before those generations and finds the same epoch later knows that every
 // change it could miss was still in flight. Always bumped (a few hundred times a frame), whatever the switch says. A
@@ -693,11 +689,6 @@ VkSampler vk_sampler_by_id_locked(int id);
 // for an empty slot.
 VkSampler vk_sampler_point_by_id_locked(int id);
 uint32_t vk_texture_slots_gen(void);
-// TOTK_BIND_INC=check: keep the last 64 slot registrations (vk_texture_registers); off unless set.
-void vk_texture_note_registers(int on);
-// The kept registrations that moved the slot generation past since, as text (slot id, the generation it published, the
-// registering thread); the length written. Takes the texture lock.
-size_t vk_texture_registers(char *buf, size_t n, uint32_t since);
 // What vk_texture_by_id(id) returns can change only when this does: the slot is registered again, or a texture entry at
 // its storage address is created, dropped, released or taken back into use. Unlocked; read it before the lookup it
 // guards (a lookup may create an entry). 0 when the slot was never registered: nothing is kept under 0. A change moves
@@ -881,10 +872,6 @@ typedef struct {
     VkShaderStageFlags stages;
     const GfxShaderRes *res;               // the stage's reflection entry; NULL for the support buffer
     uint8_t set;                           // descriptor set: 0, or 1 for the fragment stage with independent layouts
-    // A copy of *res (zero for the support buffer), made with the pipeline: the replay's per-draw loop
-    // (vk_exec_draw.c bind_resources) reads the slot, flags and handles from the bindings array it walks anyway
-    // instead of from the shader's reflection elsewhere in memory, a dependent load per binding of every draw.
-    GfxShaderRes rc;
 } VkPipeBinding;
 typedef struct {
     VkPipeline pipeline;                   // VK_NULL_HANDLE when creation failed
@@ -903,19 +890,10 @@ typedef struct {
     // Descriptor update template per set (vk_pipeline.c make_tpl): reads one VkDescSlot per descriptor, in binding order,
     // from the start of the set's descriptors. VK_NULL_HANDLE: the set is written with VkWriteDescriptorSet structs.
     VkDescriptorUpdateTemplate tpl[2];
-    // Bindings [set_lo[s], set_hi[s]) are set s's (bindings are ordered by set), filled with the pipeline for
-    // bind_resources; set 1 empty when n_sets is 1.
-    uint32_t set_lo[2], set_hi[2];
-    // Bit i: binding i (of the first 32) is a sampled texture whose descriptor tex_info looks up in its memo
-    // (vk_exec_draw.c bind_resources fetches those memo entries ahead), filled with the pipeline.
-    uint32_t tex_mask;
 } VkPipeInfo;
 // One descriptor of the packed array a descriptor update template reads (VkPipeInfo.tpl), 24 bytes for every type; the
 // bytes a type leaves unused are zero, so equal descriptors compare equal byte for byte.
 typedef union { VkDescriptorImageInfo image; VkDescriptorBufferInfo buffer; VkBufferView view; uint64_t w[3]; } VkDescSlot;
-// Each set's bindings [lo, hi) from the bindings' set numbers (VkPipeInfo.set_lo, set_hi; TOTK_DRAWPLAN_CHECK again).
-void vk_pipe_set_ranges(const VkPipeInfo *info, uint32_t lo[2], uint32_t hi[2]);
-uint32_t vk_pipe_tex_mask(const VkPipeInfo *info);   // VkPipeInfo.tex_mask from the bindings
 // Both return the cached pipeline (created on first use; failures are cached and logged once). info: may be NULL.
 // Valid until vk_pipeline_shutdown; thread-safe.
 VkPipeline vk_pipeline_graphics(const VkPipeState *s, const VkPipeInfo **info);

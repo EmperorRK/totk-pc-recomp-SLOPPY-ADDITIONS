@@ -119,10 +119,7 @@ static const char *const known[] = {
     "BIND_RSTICK_RIGHT",
     "BIND_RSTICK_UP",
     "BIND_SHAKE",
-    "BIND_SKIP",
-    "BIND_STATS",
     "BIND_UP",
-    "BIND_WHY",
     "BIND_X",
     "BIND_Y",
     "BIND_ZL",
@@ -433,7 +430,6 @@ static const char *const known[] = {
     "FOV_PATCH",
     "FPS60",
     "FPS_LIMIT",
-    "FRAGSKIP",
     "FRAME_GEN",
     "FRAME_QUEUE",
     "FREECAM_AIM_HEIGHT",
@@ -789,9 +785,7 @@ static const char *const known[] = {
     "PROFILE_FRAMES",
     "PROFILE_MAIN",
     "PROFILE_RENDER",
-    "PROG_TRIM",
     "PROMPTS",
-    "PUSH_SKIP",
     "PUSH_STAGE",
     "QUICKLOAD_KEY",
     "QUICKSAVE",
@@ -1338,7 +1332,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"FIX_C0", "performance"},
     {"FIX_ZERO", "performance"},
     {"DEMOTE", "performance"},
-    {"BIND_SKIP", "performance"},
     {"SHADER_MEMO", "performance"},
     {"PIPE_MEMO", "performance"},
     {"MEMX", "performance"},
@@ -1347,7 +1340,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"DRAW_MEMO", "performance"},
     {"USNAP_FAST", "performance"},
     {"PIPE_KEEP", "performance"},
-    {"PROG_TRIM", "performance"},
     {"REC_COPY", "performance"},
     {"TEX_MEMO", "performance"},
     {"TEXCHK_PUSH", "performance"},
@@ -1355,7 +1347,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"DESC_TEMPLATE", "performance"},
     {"SYNC_AHEAD", "performance"},
     {"SHADOW_DEFER", "performance"},
-    {"PUSH_SKIP", "performance"},
     {"SPLIT_DRAWS", "performance"},
     {"SPLIT_US", "performance"},
     {"VK_VALIDATION", "performance"},
@@ -2100,7 +2091,6 @@ static const CfgMeta metas[] = {
     {"FIX_C0", "1", "0|1", RESTART},
     {"FIX_ZERO", "1", "0|1", RESTART},
     {"DEMOTE", "", "0|1", RESTART},   // vk_pipeline.c spirv_demote: 1 on AMD's own driver, else 0
-    {"BIND_SKIP", "1", "0|1", RESTART},
     {"SHADER_MEMO", "1", "0|1", RESTART},
     {"PIPE_MEMO", "1", "0|1", RESTART},
     {"MEMX", "1", "0|1|check", RESTART},
@@ -2110,7 +2100,6 @@ static const CfgMeta metas[] = {
     {"DRAW_MEMO", "1", "0|1|check|ab", RESTART},
     {"USNAP_FAST", "1", "0|1|check|ab", RESTART},
     {"PIPE_KEEP", "1", "0|1|check|ab", RESTART},
-    {"PROG_TRIM", "1", "0|1|check|ab", RESTART},
     {"REC_COPY", "1", "0|1|check|ab", RESTART},
     {"TEX_MEMO", "1", "0|1", RESTART},
     {"TEXCHK_PUSH", "1", "0|1|check|ab", RESTART},
@@ -2120,7 +2109,6 @@ static const CfgMeta metas[] = {
     {"FEEDBACK_SNAP_WRITES", "1", "0|1", RESTART},
     {"FEEDBACK_SPLIT", "auto", "auto|0|1", RESTART},   // vk_exec_draw.c feedback_split_budget
     {"FEEDBACK_DEBUG", "0", "0|1", RESTART},
-    {"PUSH_SKIP", "1", "0|1", RESTART},
     {"SPLIT_DRAWS", "64", "0..1000", RESTART},
     {"SPLIT_US", "1000", "0..20000", RESTART},
     // Vulkan
@@ -2968,13 +2956,10 @@ int cfg_recommended_preset(const char *gpu_name, int mon_w, int mon_h, char *lab
 // keeps reading each member under its own key (cfg_get("TOTK_FB_KEY"), rt_knob("FB_KEY")), and the code's
 // comments name the members by those keys; raw_get resolves a member key to its group's, so every member takes the
 // group's value and a member key set in the environment or totk.ini does nothing (the members are not in known[]). A
-// group that keeps a member's name (TOTK_USNAP_FAST, TOTK_BIND_FAST) is not listed for that member. A group neither
+// group that keeps a member's name (TOTK_USNAP_FAST) is not listed for that member. A group neither
 // the environment nor totk.ini sets (or sets empty) takes its metas[] row's default: cfg_get answers the group key and
 // each member key with it, so a member's own fallback (rt_knob's def) never applies and one row turns a group on or
-// off by default. One member reads
-// the group's value differently: bind_dirty (vk_exec_draw.c bind_inc_base) runs its own check, which is bind_inc's
-// check, only under TOTK_BIND_INC=check, where TOTK_BIND_FAST 1 and check both mean check; elsewhere TOTK_BIND_FAST=check
-// runs bind_dirty on (1), so bind_fast's and slot_desc's checks have the sparse path to compare with.
+// off by default.
 static const struct { const char *member, *group; } GROUPS[] = {
     {PREFIX "FB_KEY", PREFIX "DRAW_MEMO"},
     {PREFIX "DRAWREST", PREFIX "DRAW_MEMO"},
@@ -2982,9 +2967,6 @@ static const struct { const char *member, *group; } GROUPS[] = {
     {PREFIX "USNAP_BINDS", PREFIX "USNAP_FAST"},
     {PREFIX "PIPE_KEYGEN", PREFIX "PIPE_KEEP"},
     {PREFIX "PIPE_VI", PREFIX "PIPE_KEEP"},
-    {PREFIX "DRAWTRIM", PREFIX "PROG_TRIM"},
-    {PREFIX "BIND_DIRTY", PREFIX "BIND_FAST"},
-    {PREFIX "SLOT_DESC", PREFIX "BIND_FAST"},
     {PREFIX "DESCWRITE", PREFIX "REC_COPY"},
     {PREFIX "MAINCOPY", PREFIX "REC_COPY"},
     {PREFIX "ENDHAND", PREFIX "REC_COPY"},

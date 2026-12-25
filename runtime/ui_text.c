@@ -2445,9 +2445,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                          "estimating the exposure from each frame: in dark scenes (the Depths) large "
                                          "fogged areas no longer turn darker or lighter for a frame while the camera "
                                          "moves. Off: DLSS estimates the exposure itself, as before. Applies at once.",
-    [UI_MENU_BIND_SKIP] = "Skip repeated binds",
-    [UI_MENU_BIND_SKIP_DESC] = "Saves CPU time per draw: resource bindings that did not change are not built again. "
-                               "Turn it off only to test whether it causes a graphics problem.",
     [UI_MENU_SHADER_MEMO] = "Shader memo",
     [UI_MENU_SHADER_MEMO_DESC] = "Saves CPU time per draw: the shaders a draw uses are remembered until the game "
                                  "changes them. Turn it off only to test whether it causes a graphics problem.",
@@ -2461,10 +2458,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Saves CPU time per draw: resource bindings reach the driver in a layout prepared "
                                    "ahead (Vulkan descriptor templates). Turn it off only to test whether it causes a "
                                    "graphics problem.",
-    [UI_MENU_PUSH_SKIP] = "Skip repeated push descriptors",
-    [UI_MENU_PUSH_SKIP_DESC] = "Saves CPU time per draw: a draw does not push its resource bindings (push "
-                               "descriptors) again when they did not change. Turn it off only to test whether it "
-                               "causes a graphics problem.",
     [UI_MENU_SPLIT_DRAWS] = "Early GPU submission",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Submits GPU work in parts every N draws between passes so the GPU starts earlier; 0 turns it off.",
     [UI_MENU_VK_VALIDATION] = "Validation layer",

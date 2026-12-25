@@ -1975,8 +1975,7 @@ static void record_chunks(VkExec *ex, const uint64_t *handles, int n, const OpCo
         rt_log("vk_exec: chunked replay: the state after the last chunk differs from the scan's at byte %d of VkExec", o);
     copy_state(ex, s);
     ex->rt_resolved = 0;
-    // The bound slots are the scan's now, not what the last draw of this context bound: bind_sig compares them again
-    // (vk_exec_bind bumps bind_gen only on a bind op that changes them).
+    // The bound slots are the scan's now, not what the last draw of this context bound
     vk_exec_draw_new_cb(ex);
 }
 

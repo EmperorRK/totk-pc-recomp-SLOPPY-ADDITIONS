@@ -24,7 +24,7 @@ typedef struct { uint64_t serial, used; Stage stage[STAGES]; } Program;
 typedef struct { uint64_t handle, token; uint32_t gen; uint8_t type, valid; } Slot;
 
 struct VksSel {
-    uint64_t clock, lookups;
+    uint64_t clock;
     Slot slot[STAGES][2][32];
     struct {                    // the last vks_pair
         uint64_t serial;
@@ -144,7 +144,7 @@ static void facts_of(VkExec *ex, VksSel *S, int st, uint32_t reads, int last_fra
             uint64_t h = k == TEX ? ex->tex[st][n] : ex->img[st][n];
             if (!s->valid || s->handle != h || vks_moves(ex, h) || !vks_still(&s->gen, s->token, h, gen)) {
                 uint64_t token = vks_token(h);
-                if (!locked) vk_texture_lock(), locked = 1, S->lookups++;
+                if (!locked) vk_texture_lock(), locked = 1;
                 *s = (Slot){h, token, gen, resolve_type(h), token != 0};
             }
             f->type[k][n] = s->type;
@@ -301,10 +301,4 @@ int vks_writes(const VkExec *ex, const GfxShader *vs, const GfxShader *fs) {
     const VksSel *S = ex->sel;
     if (S && S->last.valid && S->last.p.vs == vs && S->last.p.fs == fs) return S->last.writes;
     return may_write(vs) || may_write(fs);
-}
-
-uint64_t vks_take_lookups(VkExec *ex) {
-    uint64_t n = ex->sel ? ex->sel->lookups : 0;
-    if (n) ex->sel->lookups = 0;
-    return n;
 }

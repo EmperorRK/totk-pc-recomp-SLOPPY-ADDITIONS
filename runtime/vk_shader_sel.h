@@ -30,7 +30,6 @@ int vks_code(const VkExec *ex, int st, const uint8_t **code, uint32_t *len, uint
 // The shader any context found for a program's stage last (NULL: none, or it failed), for the state scan of a chunked
 // replay: what a stage writes is the same in all its translations. 0: not known.
 int vks_known(uint64_t serial, int st, const GfxShader **sh);
-uint64_t vks_take_lookups(VkExec *ex);   // texture type lookups under the texture lock since the last call
 void vks_free(VkExec *ex);
 
 // What handle h resolves to stays the same while its token does. gen (vk_texture_slots_gen) is read first and the token
