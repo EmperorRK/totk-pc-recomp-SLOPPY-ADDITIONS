@@ -1,187 +1,82 @@
-// Adapted from MacNativeGames games/totk/runtime/fs_host.c @ b75be8cf (MIT, Copyright (c) 2026 MacNativeGames
-// contributors); the probe follows MacNativeGames' romfs.c runtime_fs_probe and fs_host.c runtime_save_probe.
-// nn::fs host implementation of the functions main imports. RomFS paths and
-// handles go to the read-only backend (romfs.c); save, temporary and cache storage are host directories under the
-// profile directory (rt_config()->profile, default build/profile):
+// The nn::fs calls of the game and of mod plugins, answered on the host: the RomFS by romfs.c, everything else from
+// folders of the profile (rt_config()->profile):
 //
-//   <profile>/save, save-tx, save-backup   the save, its working copy and commits, the backups (save_store.h,
-//                                      save_backup.h); reached through save_live.h
-//   <profile>/temp/                    emptied at start
-//   <profile>/cache/<index>/           cache storage
-//   <profile>/sdcard/                  the SD card a mod plugin mounts (MountSdCard, under any mount name: Zonai
-//                                      Fieldworks keeps its settings and logs there); the game never mounts it
+//   save, save-tx, save-backup   the save, its working copy and commits, its backups (save_live.h)
+//   temp                         emptied at every start
+//   cache/<index>                cache storage
+//   sdcard                       the SD card a plugin mounts, under a name of its choice (Zonai Fieldworks keeps its
+//                                settings and logs there); the game never mounts it
 //
-// The save mount is journaled as on Horizon: changes become the save at Commit, all or none, and are lost without one.
-// Commit returns at once and works on another thread; fs_save_flush lets the exit paths wait for it. Paths are UTF-8
-// (platform.h plat_fs_*).
+// As on the console, changes to the save become the save at Commit, all or none, and are lost without one.
+// The results are the ones the sdk's own code gives (read in Ghidra), or its RomFS for a path there.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
-#include "cfg.h"
 #include "dirtree.h"
 #include "fs.h"
+#include "fs_mount.h"
 #include "fs_table.h"
 #include "host.h"
 #include "platform/platform.h"
-#include "romfs_path.h"
 #include "save_live.h"
 #include "vk_pad_photo.h"
 
 #define TOTK_APPLICATION_ID 0x0100f2c0115b6000ull
 #define FILE_BASE 0x200000000ull
 #define DIR_BASE 0x300000000ull
-#define NFILES 1024
-#define NDIRS 256
-#define NMOUNTS 16
-#define PATH_CAP 1100
-#define IO_PART 0x40000000u   // the largest single read or write
+enum { NFILES = 1024, NDIRS = 256, IO_PART = 1 << 30 };   // IO_PART: the most one read or write of the host takes
 
-// M_SAVE: the working copy; M_SAVE_RO: the committed save; M_SDCARD: <profile>/sdcard
-enum { M_FREE, M_SAVE, M_TEMP, M_CACHE, M_SAVE_RO, M_SDCARD };
-
-typedef struct { int kind; char name[32]; char root[1024]; } Mount;
-typedef struct { PlatFile *h; int mode, save; } File;   // save: on a save-data mount, open for writing
-typedef struct { TreeList in; int mode, next; PlatMutex turn; } Dir;   // in: at open; next is read under turn
-
-static Mount mounts[NMOUNTS];
+typedef struct { PlatFile *file; int mode, save; } File;   // save: a file of the working copy, open for writing
+typedef struct { TreeList in; int mode, next; PlatMutex turn; } Dir;   // in: what the folder held at the open
 FS_TABLE(files, File, NFILES);
 FS_TABLE(dirs, Dir, NDIRS);
-static PlatMutex lock = PLAT_MUTEX_INIT;
+
+// ---- the profile
 static char profile[1024];
 static volatile int32_t storage_ready;
 
-static void need(int c, const char *m) {
-    if (!c) rt_fatal("fs: %s", m);
+static const char *in_profile(char out[FS_PATH], const char *name) {
+    snprintf(out, FS_PATH, "%s/%s", profile, name);
+    return out;
 }
 
-// ---- storage roots
-static void need_folder(const char *p) {
-    if (tree_make(p)) rt_fatal("fs: cannot create directory %s", p);
+static const char *need_folder(const char *path) {
+    if (tree_make(path)) rt_fatal("fs: cannot create directory %s", path);
+    return path;
 }
 
-static void storage_init(void *param) {
-    (void)param;
-    if (!*profile)
-        need(snprintf(profile, sizeof profile, "%s", rt_config()->profile) < (int)sizeof profile, "profile path");
-    uint64_t uid[2];
-    char p[PATH_CAP], user[33];
-    account_uid(uid);
-    snprintf(user, sizeof user, "%016llx%016llx", (unsigned long long)uid[1], (unsigned long long)uid[0]);
-    save_live_open(profile, user);
-    snprintf(p, sizeof p, "%s/temp", profile);
-    tree_delete(p, 0, NULL);
-    need_folder(p);
-    snprintf(p, sizeof p, "%s/cache", profile);
-    need_folder(p);
-    plat_xchg32(&storage_ready, 1);
-    rt_log("host save storage: %s", save_live_committed());
-    return;
-}
-
-static void ready(void) {
-    static PlatOnce once = PLAT_ONCE_INIT;
-    plat_once(&once, storage_init, NULL);
+static void set_profile(const char *folder) {
+    if (!folder || snprintf(profile, sizeof profile, "%s", folder) >= (int)sizeof profile) rt_fatal("fs: the profile's path is missing or too long");
 }
 
 void fs_host_set_profile(const char *dir) {
     if (plat_cas32(&storage_ready, 0, 0)) rt_fatal("fs_host_set_profile after the first storage use");
-    need(dir && snprintf(profile, sizeof profile, "%s", dir) < (int)sizeof profile, "profile path");
+    set_profile(dir);
 }
 
-// ---- mounts and paths
-static uint32_t mount_add(const char *name, int kind, const char *root) {
-    if (!name || !*name || strlen(name) >= 32 || strchr(name, ':') || strchr(name, '/')) return FS_R_INVALID_ARGUMENT;
-    char as_path[40];
-    snprintf(as_path, sizeof as_path, "%s:", name);
-    if (romfs_owns(as_path)) return FS_R_ALREADY_EXISTS;   // the RomFS mount's name
-    plat_mutex_lock(&lock);
-    int slot = -1;
-    for (int i = 0; i < NMOUNTS; i++) {
-        if (mounts[i].kind && !strcmp(mounts[i].name, name)) {
-            plat_mutex_unlock(&lock);
-            return FS_R_ALREADY_EXISTS;
-        }
-        if (!mounts[i].kind && slot < 0) slot = i;
-    }
-    if (slot < 0) rt_fatal("fs mount table full");
-    mounts[slot].kind = kind;
-    strcpy(mounts[slot].name, name);
-    snprintf(mounts[slot].root, sizeof mounts[slot].root, "%s", root);
-    plat_mutex_unlock(&lock);
-    rt_log("fs mount %s: -> %s", name, root);
-    return 0;
+static void storage_init(void *unused) {
+    (void)unused;
+    uint64_t uid[2];
+    char user[33], path[FS_PATH];
+    if (!*profile) set_profile(rt_config()->profile);
+    account_uid(uid);
+    snprintf(user, sizeof user, "%016llx%016llx", (unsigned long long)uid[1], (unsigned long long)uid[0]);
+    save_live_open(profile, user);
+    tree_delete(in_profile(path, "temp"), 0, NULL);
+    need_folder(path);
+    need_folder(in_profile(path, "cache"));
+    plat_xchg32(&storage_ready, 1);
+    rt_log("host save storage: %s", save_live_committed());
 }
 
-// A path component every host stores under exactly this name: not empty, ".", "..", no reserved character, no trailing
-// dot or space (Windows strips those, which would alias two names).
-static int component_ok(const char *c, size_t n) {
-    if (!n || (n == 1 && c[0] == '.') || (n == 2 && c[0] == '.' && c[1] == '.')) return 0;
-    if (c[n - 1] == '.' || c[n - 1] == ' ') return 0;
-    for (size_t i = 0; i < n; i++)
-        if ((unsigned char)c[i] < 32 || strchr("\\:*?\"<>|", c[i])) return 0;
-    return 1;
+static void storage(void) {
+    static PlatOnce once = PLAT_ONCE_INIT;
+    plat_once(&once, storage_init, NULL);
 }
 
-int fs_host_mounted(const char *name) {
-    int found = 0;
-    plat_mutex_lock_shared(&lock);
-    for (int i = 0; i < NMOUNTS && name; i++) found |= mounts[i].kind && !strcmp(mounts[i].name, name);
-    plat_mutex_unlock_shared(&lock);
-    return found;
-}
-
-// path names its mount's root ("name:/", "name://"): the root is no file or folder to delete or rename.
-static int is_root(const char *path) {
-    const char *colon = path ? strchr(path, ':') : NULL;
-    return colon && colon[1] == '/' && !colon[strspn(colon + 1, "/") + 1];
-}
-
-// "name:/a/b" -> host path; 0 on success; *kind = the mount's kind (M_SAVE ...) when kind is given.
-static uint32_t host_path_kind(const char *path, char *out, size_t cap, int *kind) {
-    if (!path) return FS_R_INVALID_PATH;
-    const char *colon = strchr(path, ':');
-    if (!colon || colon[1] != '/') return FS_R_INVALID_PATH;
-    size_t n = (size_t)(colon - path);
-    char root[1024];
-    int k = M_FREE;
-    plat_mutex_lock_shared(&lock);
-    for (int i = 0; i < NMOUNTS; i++)
-        if (mounts[i].kind && strlen(mounts[i].name) == n && !strncmp(mounts[i].name, path, n)) {
-            strcpy(root, mounts[i].root);
-            k = mounts[i].kind;
-        }
-    plat_mutex_unlock_shared(&lock);
-    if (k == M_FREE) return FS_R_PATH_NOT_FOUND;
-    if (kind) *kind = k;
-    const char *rest = colon + 1;
-    for (const char *q = rest + 1; *q;) {
-        const char *e = strchr(q, '/');
-        size_t len = e ? (size_t)(e - q) : strlen(q);
-        if (!e && !len) break;
-        if (!component_ok(q, len)) return FS_R_INVALID_PATH;
-        q = e ? e + 1 : q + len;
-    }
-    if (snprintf(out, cap, "%s%s", root, rest) >= (int)cap) return FS_R_INVALID_PATH;
-    size_t L = strlen(out);
-    while (L > strlen(root) && out[L - 1] == '/') out[--L] = 0;
-    return 0;
-}
-
-static uint32_t host_path(const char *path, char *out, size_t cap) { return host_path_kind(path, out, cap, NULL); }
-
-// The path of something a call is about to change (create, delete, rename, directories).
-static uint32_t save_change_path(const char *path, char *out, size_t cap, SaveChange *change) {
-    int kind = M_FREE;
-    uint32_t r = host_path_kind(path, out, cap, &kind);
-    if (!r && kind == M_SAVE_RO) return FS_R_UNSUPPORTED_OPEN;
-    if (!r && kind == M_SAVE) save_live_change(change);
-    return r;
-}
-
-static uint32_t fs_result(int e) {
-    switch (e) {
+static uint32_t result_of(int error) {
+    switch (error) {
     case PLAT_FS_OK: return 0;
     case PLAT_FS_NOT_FOUND: return FS_R_PATH_NOT_FOUND;
     case PLAT_FS_EXISTS: return FS_R_ALREADY_EXISTS;
@@ -190,222 +85,219 @@ static uint32_t fs_result(int e) {
     }
 }
 
-// ---- storage mounts
-static int my_uid(const uint64_t *uid) {
+// ---- mounts
+static uint32_t mount_rom(const char *name) {
+    fs_init();
+    return fs_mount_add(name, FS_ROM, NULL, FS_R_INVALID);
+}
+
+static uint32_t mount(const char *name, int kind, const char *folder) { return fs_mount_add(name, kind, folder, FS_R_INVALID_ARGUMENT); }
+
+static int is_player(const uint64_t *uid) {
     uint64_t me[2];
     account_uid(me);
     return uid && uid[0] == me[0] && uid[1] == me[1];
 }
 
+static int save_exists(uint64_t application, const uint64_t *uid) {   // no other title has a save here (data-link bonuses)
+    storage();
+    return application == TOTK_APPLICATION_ID && is_player(uid);
+}
+
+static uint32_t save_exists_out(uint8_t *out, const uint64_t *uid) {
+    if (!out) return FS_R_NULLPTR;
+    *out = (uint8_t)save_exists(TOTK_APPLICATION_ID, uid);
+    return 0;
+}
+
 static uint32_t mount_save(const char *name, const uint64_t *uid) {
-    ready();
-    if (!my_uid(uid)) return FS_R_TARGET_NOT_FOUND;
-    uint32_t r = mount_add(name, M_SAVE, save_live_mount());
+    if (!save_exists(TOTK_APPLICATION_ID, uid)) return FS_R_TARGET_NOT_FOUND;
+    uint32_t r = mount(name, FS_SAVE, save_live_mount());
     if (r) save_live_unmount();
     return r;
 }
 
-static uint8_t save_exists(uint64_t application, const uint64_t *uid) {
-    ready();
-    return application == TOTK_APPLICATION_ID && my_uid(uid);
-}
-
-// Other titles' save data (data-link bonuses) is not present on this host.
 static uint32_t mount_save_ro(const char *name, uint64_t application, const uint64_t *uid) {
-    if (!save_exists(application, uid)) return FS_R_TARGET_NOT_FOUND;
-    return mount_add(name, M_SAVE_RO, save_live_committed());
+    return save_exists(application, uid) ? mount(name, FS_SAVE_RO, save_live_committed()) : FS_R_TARGET_NOT_FOUND;
 }
 
 static uint32_t mount_temp(const char *name) {
-    ready();
-    char p[PATH_CAP];
-    snprintf(p, sizeof p, "%s/temp", profile);
-    return mount_add(name, M_TEMP, p);
+    char path[FS_PATH];
+    storage();
+    return mount(name, FS_TEMP, in_profile(path, "temp"));
 }
 
 static uint32_t mount_sdcard(const char *name) {
-    ready();
-    char p[PATH_CAP];
-    snprintf(p, sizeof p, "%s/sdcard", profile);
-    need_folder(p);
-    return mount_add(name, M_SDCARD, p);
+    char path[FS_PATH];
+    storage();
+    return mount(name, FS_SDCARD, need_folder(in_profile(path, "sdcard")));
 }
 
-static void cache_dir(int index, char *out, size_t cap) { snprintf(out, cap, "%s/cache/%d", profile, index); }
+static void unmount(const char *name) {
+    int kind = fs_mount_remove(name);
+    if (!kind) rt_fatal("fs: unmount of unknown mount %s", name ? name : "(null)");
+    if (kind == FS_SAVE) save_live_unmount();
+}
+
+static int is_mounted(const char *name) { return name && fs_mount_kind(name, strlen(name)); }
+
+static int is_path_mounted(const char *path) {   // "@Host" paths have a ':' too, but no mount
+    const char *colon = path && strncmp(path, "@Host", 5) ? strchr(path, ':') : NULL;
+    return colon && fs_mount_kind(path, (size_t)(colon - path));
+}
+
+// ---- cache storage
+static const char *cache_path(char out[FS_PATH], int index) {
+    storage();
+    snprintf(out, FS_PATH, "%s/cache/%d", profile, index);
+    return out;
+}
 
 static uint32_t create_cache(int index, int64_t size, int64_t journal) {
-    ready();
-    if (index < 0 || size < 0 || journal < 0) return FS_R_INVALID_ARGUMENT;
-    char p[PATH_CAP];
-    cache_dir(index, p, sizeof p);
-    return fs_result(plat_fs_mkdir(p));
+    char path[FS_PATH];
+    cache_path(path, index);
+    return index < 0 || size < 0 || journal < 0 ? FS_R_INVALID_ARGUMENT : result_of(plat_fs_mkdir(path));
 }
 
 static uint32_t delete_cache(int index) {
-    ready();
-    char p[PATH_CAP];
-    cache_dir(index, p, sizeof p);
-    return tree_delete(p, 0, NULL) ? FS_R_TARGET_NOT_FOUND : 0;
+    char path[FS_PATH];
+    return tree_delete(cache_path(path, index), 0, NULL) ? FS_R_TARGET_NOT_FOUND : 0;
 }
 
 static uint32_t mount_cache(const char *name, int index) {
-    ready();
-    char p[PATH_CAP];
-    cache_dir(index, p, sizeof p);
-    if (plat_fs_kind(p) != PLAT_FS_DIR) return FS_R_TARGET_NOT_FOUND;
-    return mount_add(name, M_CACHE, p);
+    char path[FS_PATH];
+    return plat_fs_kind(cache_path(path, index)) == PLAT_FS_DIR ? mount(name, FS_CACHE, path) : FS_R_TARGET_NOT_FOUND;
 }
 
 typedef struct { int32_t index; uint8_t reserved[0x1c]; } CacheStorageInfo;
 _Static_assert(sizeof(CacheStorageInfo) == 0x20, "nn::fs::CacheStorageInfo");
-typedef struct { int list[64]; int count, next; } CacheList;
+typedef struct { TreeList in; int next; } CacheList;   // the guest's handle is its address
 
 static uint32_t open_cache_list(uint64_t *out) {
-    ready();
+    char path[FS_PATH];
+    storage();
     if (!out) return FS_R_INVALID_ARGUMENT;
     CacheList *l = calloc(1, sizeof *l);
-    need(l != NULL, "cache list allocation");
-    char p[PATH_CAP];
-    snprintf(p, sizeof p, "%s/cache", profile);
-    TreeList ls;
-    tree_list(p, &ls);
-    for (int i = 0; i < ls.count; i++) {
-        char *end;
-        long v = strtol(ls.entry[i].name, &end, 10);
-        if (ls.entry[i].kind == PLAT_FS_DIR && *ls.entry[i].name && !*end && v >= 0 && l->count < 64) l->list[l->count++] = (int)v;
-    }
-    tree_list_free(&ls);
+    if (!l) rt_fatal("fs: out of memory for the list of cache storages");
+    tree_list(in_profile(path, "cache"), &l->in);
     *out = (uint64_t)(uintptr_t)l;
     return 0;
 }
 
-static uint32_t read_cache_list(int *count, CacheStorageInfo *out, uint64_t h, int max) {
-    CacheList *l = (CacheList *)(uintptr_t)h;
+static uint32_t read_cache_list(int32_t *count, CacheStorageInfo *out, uint64_t handle, int max) {
+    CacheList *l = (CacheList *)(uintptr_t)handle;
     if (!l || !count || max < 0 || (!out && max)) return FS_R_INVALID_ARGUMENT;
-    int n = 0;
-    while (n < max && l->next < l->count) {
-        memset(&out[n], 0, sizeof *out);
-        out[n++].index = l->list[l->next++];
+    for (*count = 0; *count < max && l->next < l->in.count;) {
+        const TreeEntry *e = &l->in.entry[l->next++];
+        size_t digits = strspn(e->name, "0123456789");
+        if (e->kind == PLAT_FS_DIR && digits && digits < 10 && !e->name[digits]) out[(*count)++] = (CacheStorageInfo){.index = atoi(e->name)};
     }
-    *count = n;
     return 0;
 }
 
-static void close_cache_list(uint64_t h) { free((void *)(uintptr_t)h); }
-
-static void unmount(const char *name) {
-    plat_mutex_lock(&lock);
-    for (int i = 0; i < NMOUNTS; i++)
-        if (name && mounts[i].kind && !strcmp(mounts[i].name, name)) {
-            int save = mounts[i].kind == M_SAVE;
-            mounts[i].kind = M_FREE;
-            plat_mutex_unlock(&lock);
-            if (save) save_live_unmount();
-            rt_log("fs unmount %s", name);
-            return;
-        }
-    plat_mutex_unlock(&lock);
-    if (!romfs_unmount(name)) rt_fatal("fs: unmount of unknown mount %s", name ? name : "(null)");
+static void close_cache_list(uint64_t handle) {
+    CacheList *l = (CacheList *)(uintptr_t)handle;
+    if (l) tree_list_free(&l->in);
+    free(l);
 }
 
-// The open host file h names, NULL when there is none; file_done when the call no longer needs it.
-static const File *file_use(uint64_t h) { return h >= FILE_BASE ? fs_table_use(&files, h - FILE_BASE) : NULL; }
-static uint32_t file_done(uint64_t h, uint32_t result) {
-    fs_table_done(&files, h - FILE_BASE);
-    return result;
+// ---- paths
+// The place of something a call will change. A change to the save takes part in it until `save` goes out of its block.
+static uint32_t to_change(const char *path, FsPlace *at, SaveChange *save) {
+    fs_place(path, at);
+    if (at->kind == FS_ROM) return FS_R_ROMFS_WRITE;
+    if (at->error) return at->error;
+    if (at->kind == FS_SAVE_RO) return FS_R_UNSUPPORTED_OPEN;
+    if (at->kind == FS_SAVE) save_live_change(save);
+    return 0;
 }
 
-static uint32_t commit(const char *name) {
-    int found = 0, save = 0;
-    plat_mutex_lock_shared(&lock);
-    for (int i = 0; i < NMOUNTS; i++)
-        if (name && mounts[i].kind && !strcmp(mounts[i].name, name)) found = 1, save = mounts[i].kind == M_SAVE;
-    plat_mutex_unlock_shared(&lock);
-    if (!found) return FS_R_PATH_NOT_FOUND;
-    if (save) return save_live_commit(), 0;   // on its own thread; a failure is logged and the next one tries again
-    int ok = 1;
-    for (uint64_t h = FILE_BASE; h < FILE_BASE + NFILES; h++) {
-        const File *f = file_use(h);
-        if (!f) continue;
-        if ((f->mode & FS_OPEN_WRITE) && !plat_file_fsync(f->h)) ok = 0;
-        file_done(h, 0);
+// The same for a folder that will go: it is there, and not a mount's root.
+static uint32_t folder_to_change(const char *path, FsPlace *at, SaveChange *save) {
+    uint32_t r = to_change(path, at, save);
+    return r ? r : !*at->name ? FS_R_INVALID_PATH : plat_fs_kind(at->path) != PLAT_FS_DIR ? FS_R_PATH_NOT_FOUND : 0;
+}
+
+// The type of what stands at a place, or -1.
+static int type_at(const FsPlace *at) {
+    if (at->kind == FS_ROM) {
+        int type = romfs_type(at->name);
+        return at->slash && type == FS_ENTRY_FILE ? -1 : type;
     }
-    return ok ? 0 : FS_R_INVALID_ARGUMENT;
+    int kind = plat_fs_kind(at->path);
+    return kind == PLAT_FS_MISSING ? -1 : kind == PLAT_FS_DIR ? FS_ENTRY_DIRECTORY : FS_ENTRY_FILE;
 }
 
-// ---- files
-// Positional reads: bytes read at off, 0 at the end, -1 on an error.
-static int64_t host_read_at(PlatFile *f, void *buf, uint32_t n, uint64_t off) {
-    mem_thaw((uintptr_t)buf, n);   // the kernel's write would fail on a frozen page instead of faulting
-    int64_t got = plat_file_pread(f, buf, n, off);
-    if (got == -2)   // a read-only page in the buffer: a frozen region missed its thaw
-        rt_log("fs: read of %u bytes into %p refused: the buffer is not writable", n, buf);
-    return got < 0 ? -1 : got;
+static uint32_t entry_type(int32_t *out, const char *path) {
+    FsPlace at;
+    fs_place(path, &at);
+    if (at.kind == FS_ROM && !out) return FS_R_INVALID;
+    if (at.error) return at.error;
+    if (!out) return FS_R_INVALID_ARGUMENT;
+    int type = type_at(&at);
+    if (type >= 0) *out = type;
+    return type < 0 ? FS_R_PATH_NOT_FOUND : 0;
 }
 
-// Quick load (quicksave.c, fs_save_read_from): while set, a read-only open of a file of any slot folder of the save
-// mount (save:/slot_NN/<file>) opens <file> of this folder instead, so the game loads the quick save whichever slot it
-// was asked to load, and no slot of the save is written for it. A missing snapshot file must not fall back to another
-// save's file: loading part of each would mix two save generations.
-static char read_from[PATH_CAP];
-static volatile int32_t read_from_on, read_from_hits;
+// ---- open files
+static const File *file_use(uint64_t h) { return h >= FILE_BASE ? fs_table_use(&files, h - FILE_BASE) : NULL; }
+static uint32_t file_done(uint64_t h, uint32_t result) { return fs_table_done(&files, h - FILE_BASE), result; }
+
+// Quick load (quicksave.c): while a folder is set, the game's reads of save:/slot_<n>/<file> get <file> of that folder,
+// whatever slot it loads, and no slot is written for it. A file missing there is missing: one of the slot's own would
+// mix two saves.
+static char quick_folder[FS_PATH];
+static volatile int32_t quick_on, quick_opens;
 
 void fs_save_read_from(const char *dir) {
     if (dir) {
-        if (snprintf(read_from, sizeof read_from, "%s", dir) >= (int)sizeof read_from) read_from[0] = 0;
-        plat_xchg32(&read_from_hits, 0);
+        if (snprintf(quick_folder, sizeof quick_folder, "%s", dir) >= (int)sizeof quick_folder) *quick_folder = 0;
+        plat_xchg32(&quick_opens, 0);
     }
-    plat_xchg32(&read_from_on, dir != NULL);
+    plat_xchg32(&quick_on, dir != NULL);
 }
 
-int fs_save_read_from_hits(void) { return plat_cas32(&read_from_hits, 0, 0); }
+int fs_save_read_from_hits(void) { return plat_cas32(&quick_opens, 0, 0); }
 
-// 1 redirected, 0 outside the flat slot-file contract, -1 a missing/invalid snapshot file.
-static int redirect_slot_read(const char *path, char *p, size_t cap) {
-    const char *rest = strstr(path, ":/slot_");
-    if (!rest) return 0;
-    const char *d = rest + 7, *file;
-    while (*d >= '0' && *d <= '9') d++;
-    if (d == rest + 7 || *d != '/' || !d[1] || strchr(d + 1, '/')) return 0;
-    file = d + 1;
-    char q[PATH_CAP];
-    if (!read_from[0]) return -1;
-    int n = snprintf(q, sizeof q, "%s/%s", read_from, file);
-    if (n < 0 || (size_t)n >= sizeof q || (size_t)n >= cap || plat_fs_kind(q) != PLAT_FS_FILE) return -1;
-    memcpy(p, q, (size_t)n + 1);
-    return 1;
+static const char *file_of_slot(const char *name) {   // "<file>" of "slot_<n>/<file>", else NULL
+    if (strncmp(name, "slot_", 5)) return NULL;
+    size_t n = strspn(name += 5, "0123456789");
+    const char *file = name + n + 1;
+    return n && name[n] == '/' && *file && !strchr(file, '/') ? file : NULL;
 }
 
 static uint32_t open_file(uint64_t *out, const char *path, int mode) {
-    if (romfs_owns(path)) return romfs_open(out, path, mode);
-    fs_trace(mode & FS_OPEN_WRITE ? "write" : "read", path);
-    if (!out || !(mode & (FS_OPEN_READ | FS_OPEN_WRITE)) || (mode & ~7)) return FS_R_INVALID_ARGUMENT;
-    char p[PATH_CAP];
-    int kind = M_FREE;
-    uint32_t r = host_path_kind(path, p, sizeof p, &kind);
-    if (r) return r;
-    int redirected = 0;
-    if (kind == M_SAVE && !(mode & FS_OPEN_WRITE) && plat_cas32(&read_from_on, 0, 0)) {
-        redirected = redirect_slot_read(path, p, sizeof p);
-        if (redirected < 0) return FS_R_PATH_NOT_FOUND;
+    FsPlace at;
+    fs_place(path, &at);
+    int writes = mode & FS_OPEN_WRITE;
+    fs_trace(at.kind == FS_ROM ? "rom" : writes ? "write" : "read", path);
+    if (at.kind == FS_ROM) {
+        if (!out || mode != FS_OPEN_READ) return FS_R_UNSUPPORTED_OPEN;
+        return at.error || at.slash ? FS_R_PATH_NOT_FOUND : romfs_open(out, at.name);
     }
-    if (plat_fs_kind(p) != PLAT_FS_FILE) return FS_R_PATH_NOT_FOUND;
-    if (kind == M_SAVE_RO && (mode & FS_OPEN_WRITE)) return FS_R_UNSUPPORTED_OPEN;
-    size_t pl = strlen(path);
-    if ((kind == M_SAVE || kind == M_SAVE_RO) && !(mode & FS_OPEN_WRITE) && pl >= 13 && !strcmp(path + pl - 13, "/progress.sav"))
-        save_live_read();
-    int save_writer = kind == M_SAVE && (mode & FS_OPEN_WRITE);
-    int err = 0;
-    PlatFile *f = plat_fs_open(p, (mode & FS_OPEN_WRITE) != 0, &err);
-    if (!f) return fs_result(err);
-    int64_t slot = fs_table_add(&files, &(File){f, mode, save_writer});
-    if (slot < 0) rt_fatal("fs: host file handle table full (%d)", NFILES);
+    if (!out || !(mode & (FS_OPEN_READ | FS_OPEN_WRITE)) || mode & ~(FS_OPEN_READ | FS_OPEN_WRITE | FS_OPEN_APPEND)) return FS_R_INVALID_ARGUMENT;
+    if (at.error) return at.error;
+    int save = at.kind == FS_SAVE, error = 0;
+    const char *file = file_of_slot(at.name), *open = at.path;
+    char quick[FS_PATH];
+    if (save && !writes && file && plat_cas32(&quick_on, 0, 0)) {
+        if (!*quick_folder || snprintf(quick, sizeof quick, "%s/%s", quick_folder, file) >= (int)sizeof quick) return FS_R_PATH_NOT_FOUND;
+        open = quick;
+    }
+    if (plat_fs_kind(open) != PLAT_FS_FILE) return FS_R_PATH_NOT_FOUND;
+    if (at.kind == FS_SAVE_RO && writes) return FS_R_UNSUPPORTED_OPEN;
+    const char *leaf = strrchr(at.name, '/');
+    if ((save || at.kind == FS_SAVE_RO) && !writes && leaf && !strcmp(leaf, "/progress.sav")) save_live_read();
+    File f = {plat_fs_open(open, writes != 0, &error), mode, save && writes};
+    if (!f.file) return result_of(error);
+    int64_t slot = fs_table_add(&files, &f);
+    if (slot < 0) rt_fatal("fs: more than %d host files are open", NFILES);
     *out = FILE_BASE + (uint64_t)slot;
-    if (redirected) {
-        rt_log("fs: quick load: %s read from %s", path, p);
-        plat_inc32(&read_from_hits);
+    if (open == quick) {
+        rt_log("fs: quick load: %s read from %s", path, quick);
+        plat_inc32(&quick_opens);
     }
-    if (save_writer) {
+    if (f.save) {
         SaveChange change SAVE_CHANGE = {0};
         save_live_change(&change);
         save_live_writing(1);
@@ -414,29 +306,37 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
     return 0;
 }
 
+static void close_file(uint64_t h) {
+    File f;
+    if (romfs_handle(h)) {
+        romfs_close(h);
+        return;
+    }
+    if (h < FILE_BASE || !fs_table_remove(&files, h - FILE_BASE, &f)) rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
+    SaveChange change SAVE_CHANGE = {0};
+    if (f.save) save_live_change(&change), save_live_writing(-1);
+    plat_file_close(f.file);
+}
+
 static uint32_t read_file(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uint64_t size) {
     if (romfs_handle(h)) return romfs_read(out, h, offset, buffer, size);
     const File *f = !out || offset < 0 || (!buffer && size) ? NULL : file_use(h);
     if (!f) return FS_R_INVALID_ARGUMENT;
     if (!(f->mode & FS_OPEN_READ)) return file_done(h, FS_R_OPEN_MODE);
+    mem_thaw((uintptr_t)buffer, size);   // the system refuses to write to a frozen page, where the game's own write is caught
     uint64_t done = 0;
-    while (done < size) {
-        uint32_t part = size - done > IO_PART ? IO_PART : (uint32_t)(size - done);
-        int64_t n = host_read_at(f->h, (uint8_t *)buffer + done, part, (uint64_t)offset + done);
-        if (n < 0) rt_fatal("fs: host save read failure");
-        if (!n) break;
-        done += (uint64_t)n;
+    for (int64_t n = 1; n && done < size; done += (uint64_t)n) {
+        n = plat_file_pread(f->file, (char *)buffer + done, (uint32_t)(size - done < IO_PART ? size - done : IO_PART), (uint64_t)offset + done);
+        if (n < 0) rt_fatal("fs: host save read failure (%s)", n == -2 ? "the buffer is not writable" : "the file cannot be read");
     }
     *out = done;
     return file_done(h, 0);
 }
 
-// ReadFile without a size out: reading less than size is the sdk's out-of-range (sdk nn::fs::ReadFile(FileHandle,
-// long, void*, unsigned long, ReadOption const&)).
-static uint32_t read_exact(uint64_t h, int64_t off, void *buf, uint64_t size) {
+static uint32_t read_exact(uint64_t h, int64_t offset, void *buffer, uint64_t size) {   // the overload that tells no size
     uint64_t n = 0;
-    uint32_t r = read_file(&n, h, off, buf, size);
-    return r ? r : n == size ? 0 : FS_R_OUT_OF_RANGE;
+    uint32_t r = read_file(&n, h, offset, buffer, size);
+    return r ? r : n < size ? FS_R_OUT_OF_RANGE : 0;
 }
 
 static uint32_t write_file(uint64_t h, int64_t offset, const void *buffer, uint64_t size, const int32_t *option) {
@@ -444,27 +344,26 @@ static uint32_t write_file(uint64_t h, int64_t offset, const void *buffer, uint6
     if (!f) return FS_R_INVALID_ARGUMENT;
     if (!(f->mode & FS_OPEN_WRITE)) return file_done(h, FS_R_OPEN_MODE);
     PlatFileId id;
-    if (!plat_file_id(f->h, &id)) rt_fatal("fs: host save size");
-    if ((uint64_t)offset + size > id.size && !(f->mode & FS_OPEN_APPEND)) return file_done(h, FS_R_APPEND_REQUIRED);
+    if (!plat_file_id(f->file, &id)) rt_fatal("fs: the size of a host file is not known");
+    if (!(f->mode & FS_OPEN_APPEND) && (uint64_t)offset + size > id.size) return file_done(h, FS_R_APPEND_REQUIRED);
     SaveChange change SAVE_CHANGE = {0};
     if (f->save) save_live_change(&change);
-    mem_heap_commit((uintptr_t)buffer, size);   // TOTK_HEAP_LAZY: the kernel reads the buffer, so its chunks must exist
-    for (uint64_t done = 0; done < size;) {
-        uint32_t part = size - done > IO_PART ? IO_PART : (uint32_t)(size - done);
-        int64_t put = plat_file_pwrite(f->h, (const uint8_t *)buffer + done, part, (uint64_t)offset + done);
-        if (put <= 0) rt_fatal("fs: host save write failure");
-        done += (uint64_t)put;
+    mem_heap_commit((uintptr_t)buffer, size);   // TOTK_HEAP_LAZY: the system reads the buffer, so its memory must exist
+    int64_t n;
+    for (uint64_t done = 0; done < size; done += (uint64_t)n) {
+        n = plat_file_pwrite(f->file, (const char *)buffer + done, (uint32_t)(size - done < IO_PART ? size - done : IO_PART), (uint64_t)offset + done);
+        if (n <= 0) rt_fatal("fs: host save write failure");
     }
-    int flush = option && (*option & 1);   // WriteOptionFlag_Flush
-    return file_done(h, flush && !plat_file_fsync(f->h) ? FS_R_INVALID_ARGUMENT : 0);
+    int flush = option && *option & 1;   // nn::fs::WriteOptionFlag_Flush
+    return file_done(h, flush && !plat_file_fsync(f->file) ? FS_R_INVALID_ARGUMENT : 0);
 }
 
 static uint32_t file_size(int64_t *out, uint64_t h) {
     if (romfs_handle(h)) return romfs_size(out, h);
     const File *f = out ? file_use(h) : NULL;
-    PlatFileId id;
     if (!f) return FS_R_INVALID_ARGUMENT;
-    int ok = plat_file_id(f->h, &id);
+    PlatFileId id;
+    int ok = plat_file_id(f->file, &id);
     if (ok) *out = (int64_t)id.size;
     return file_done(h, ok ? 0 : FS_R_INVALID_ARGUMENT);
 }
@@ -475,203 +374,165 @@ static uint32_t set_file_size(uint64_t h, int64_t size) {
     if (!(f->mode & FS_OPEN_WRITE)) return file_done(h, FS_R_OPEN_MODE);
     SaveChange change SAVE_CHANGE = {0};
     if (f->save) save_live_change(&change);
-    return file_done(h, fs_result(plat_file_set_size(f->h, (uint64_t)size)));
+    return file_done(h, result_of(plat_file_set_size(f->file, (uint64_t)size)));
 }
 
 static uint32_t flush_file(uint64_t h) {
     const File *f = file_use(h);
     if (!f) return FS_R_INVALID_ARGUMENT;
-    int ok = !(f->mode & FS_OPEN_WRITE) || plat_file_fsync(f->h);
-    return file_done(h, ok ? 0 : FS_R_INVALID_ARGUMENT);
+    return file_done(h, f->mode & FS_OPEN_WRITE && !plat_file_fsync(f->file) ? FS_R_INVALID_ARGUMENT : 0);
 }
 
-static void close_file(uint64_t h) {
-    if (romfs_handle(h)) {
-        romfs_close(h);
-        return;
+static int open_mode(uint64_t h) {
+    if (romfs_handle(h)) return FS_OPEN_READ;
+    const File *f = file_use(h);
+    return f ? (int)file_done(h, (uint32_t)f->mode) : 0;
+}
+
+// What the save's working copy holds becomes the save, on a thread of its own: a failure there is logged, and the next
+// Commit makes up for it. The other mounts have no such step, so what was written has to reach the disk.
+static uint32_t commit(const char *name) {
+    int kind = name ? fs_mount_kind(name, strlen(name)) : FS_NONE;
+    if (kind == FS_NONE || kind == FS_ROM) return FS_R_PATH_NOT_FOUND;
+    if (kind == FS_SAVE) return save_live_commit(), 0;
+    uint32_t result = 0;
+    for (uint64_t h = FILE_BASE; h < FILE_BASE + NFILES; h++) {
+        const File *f = file_use(h);
+        if (!f) continue;
+        if (f->mode & FS_OPEN_WRITE && !plat_file_fsync(f->file)) result = FS_R_INVALID_ARGUMENT;
+        file_done(h, 0);
     }
-    File f;
-    if (h < FILE_BASE || !fs_table_remove(&files, h - FILE_BASE, &f))
-        rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
-    SaveChange change SAVE_CHANGE = {0};
-    if (f.save) save_live_change(&change), save_live_writing(-1);
-    plat_file_close(f.h);
+    return result;
 }
 
+// ---- files and folders by their path
 static uint32_t create_file(const char *path, int64_t size) {
-    if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
-    char p[PATH_CAP];
+    FsPlace at;
     SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = save_change_path(path, p, sizeof p, &change);
+    uint32_t r = to_change(path, &at, &change);
     if (r) return r;
     if (size < 0) return FS_R_INVALID_ARGUMENT;
-    int err = 0;
-    PlatFile *f = plat_fs_create(p, &err);
-    if (!f) return fs_result(err);
-    err = size ? plat_file_set_size(f, (uint64_t)size) : 0;
+    int error = 0;
+    PlatFile *f = plat_fs_create(at.path, &error);
+    if (!f) return result_of(error);
+    if (size) error = plat_file_set_size(f, (uint64_t)size);
     plat_file_close(f);
-    return fs_result(err);
+    return result_of(error);
 }
 
 static uint32_t delete_file(const char *path) {
-    if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
-    char p[PATH_CAP];
+    FsPlace at;
     SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = save_change_path(path, p, sizeof p, &change);
-    if (r) return r;
-    if (plat_fs_kind(p) == PLAT_FS_DIR) return FS_R_INVALID_ARGUMENT;   // DeleteFile on a directory
-    return fs_result(plat_fs_unlink(p));
+    uint32_t r = to_change(path, &at, &change);
+    return r ? r : plat_fs_kind(at.path) == PLAT_FS_DIR ? FS_R_INVALID_ARGUMENT : result_of(plat_fs_unlink(at.path));
 }
-
-// A rename on the RomFS changes it; one from or to the RomFS crosses mounts.
-static uint32_t rename_romfs(const char *from, const char *to) {
-    int a = romfs_owns(from), b = romfs_owns(to);
-    return a && b ? FS_R_ROMFS_WRITE : a || b ? FS_R_INVALID_PATH : 0;
-}
-
-static uint32_t rename_file(const char *from, const char *to) {
-    uint32_t rr = rename_romfs(from, to);
-    if (rr) return rr;
-    char a[PATH_CAP], b[PATH_CAP];
-    SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = save_change_path(from, a, sizeof a, &change);
-    if (!r) r = host_path(to, b, sizeof b);
-    if (r) return r;
-    size_t n = strcspn(from, ":");
-    if (strcspn(to, ":") != n || strncmp(from, to, n)) return FS_R_INVALID_PATH;   // across mounts
-    if (tree_exists(b)) return FS_R_ALREADY_EXISTS;
-    return fs_result(plat_fs_rename(a, b, 0));
-}
-
-static uint32_t entry_type(int *out, const char *path) {
-    if (romfs_owns(path)) return romfs_entry_type(out, path);
-    char p[PATH_CAP];
-    uint32_t r = host_path(path, p, sizeof p);
-    if (r) return r;
-    if (!out) return FS_R_INVALID_ARGUMENT;
-    int kind = plat_fs_kind(p);
-    if (kind == PLAT_FS_MISSING) return FS_R_PATH_NOT_FOUND;
-    *out = kind == PLAT_FS_DIR ? FS_ENTRY_DIRECTORY : FS_ENTRY_FILE;
-    return 0;
-}
-
-// ---- directories
-typedef struct { char name[769]; uint8_t pad0[3]; int8_t type; uint8_t pad1[3]; int64_t size; } DirectoryEntry;
-_Static_assert(sizeof(DirectoryEntry) == 0x310, "nn::fs::DirectoryEntry");
 
 static uint32_t create_directory(const char *path) {
-    if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
-    char p[PATH_CAP];
+    FsPlace at;
     SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = save_change_path(path, p, sizeof p, &change);
-    if (r) return r;
-    return fs_result(plat_fs_mkdir(p));
+    uint32_t r = to_change(path, &at, &change);
+    return r ? r : result_of(plat_fs_mkdir(at.path));
 }
 
-// A folder, not a file or a mount's root: the host path of what DeleteDirectory and its kin may delete or rename.
-static uint32_t folder_change_path(const char *path, char *p, size_t cap, SaveChange *change) {
-    if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
-    uint32_t r = save_change_path(path, p, cap, change);
-    if (r) return r;
-    if (is_root(path)) return FS_R_INVALID_PATH;
-    return plat_fs_kind(p) == PLAT_FS_DIR ? 0 : FS_R_PATH_NOT_FOUND;
+static uint32_t delete_directory(const char *path) {   // an empty one
+    FsPlace at;
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = folder_to_change(path, &at, &change);
+    return r ? r : result_of(plat_fs_rmdir(at.path));
 }
 
 static uint32_t delete_recursive(const char *path) {
-    char p[PATH_CAP];
+    FsPlace at;
     SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = folder_change_path(path, p, sizeof p, &change);
-    if (r) return r;
-    return tree_delete(p, 0, NULL) ? FS_R_INVALID_ARGUMENT : 0;
+    uint32_t r = folder_to_change(path, &at, &change);
+    return r ? r : tree_delete(at.path, 0, NULL) ? FS_R_INVALID_ARGUMENT : 0;
 }
 
-// An empty folder; FS_R_NOT_EMPTY otherwise.
-static uint32_t delete_directory(const char *path) {
-    char p[PATH_CAP];
+static uint32_t clean_recursive(const char *path) {   // what is in it goes; it may be a mount's root
+    FsPlace at;
+    TreeList in;
     SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = folder_change_path(path, p, sizeof p, &change);
-    return r ? r : fs_result(plat_fs_rmdir(p));
-}
-
-// Everything under a folder goes, the folder stays; a mount's root may be cleaned.
-static uint32_t clean_recursive(const char *path) {
-    if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
-    char p[PATH_CAP];
-    SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = save_change_path(path, p, sizeof p, &change);
+    uint32_t r = to_change(path, &at, &change);
     if (r) return r;
-    if (plat_fs_kind(p) != PLAT_FS_DIR) return FS_R_PATH_NOT_FOUND;
-    TreeList l;
-    int e = tree_list(p, &l), bad = 0;
-    for (int i = 0; i < l.count; i++) {
-        char *child = tree_join(p, l.entry[i].name);
-        bad |= tree_delete(child, 0, NULL);
-        free(child);
+    if (plat_fs_kind(at.path) != PLAT_FS_DIR) return FS_R_PATH_NOT_FOUND;
+    int error = tree_list(at.path, &in), stays = 0;
+    for (int i = 0; i < in.count; i++) {
+        char *path_in = tree_join(at.path, in.entry[i].name);
+        stays |= tree_delete(path_in, 0, NULL);
+        free(path_in);
     }
-    tree_list_free(&l);
-    return e ? fs_result(e) : bad ? FS_R_INVALID_ARGUMENT : 0;
+    tree_list_free(&in);
+    return error ? result_of(error) : stays ? FS_R_INVALID_ARGUMENT : 0;
 }
 
-static uint32_t rename_directory(const char *from, const char *to) {
-    uint32_t rr = rename_romfs(from, to);
-    if (rr) return rr;
-    char a[PATH_CAP], b[PATH_CAP];
+static uint32_t rename_entry(const char *from, const char *to, int folder) {
+    FsPlace a, b;
     SaveChange change SAVE_CHANGE = {0};
-    uint32_t r = folder_change_path(from, a, sizeof a, &change);
-    if (!r) r = host_path(to, b, sizeof b);
+    fs_place(to, &b);
+    uint32_t r = folder ? folder_to_change(from, &a, &change) : to_change(from, &a, &change);
+    if ((a.kind == FS_ROM) != (b.kind == FS_ROM)) return FS_R_INVALID_PATH;   // from one mount to another
+    if (r || b.error) return r ? r : b.error;
+    if (a.mount != b.mount || (folder && !*b.name)) return FS_R_INVALID_PATH;
+    if (tree_exists(b.path)) return FS_R_ALREADY_EXISTS;
+    size_t n = strlen(a.path);
+    if (folder && !strncmp(a.path, b.path, n) && b.path[n] == '/') return FS_R_INVALID_PATH;   // into itself
+    return result_of(plat_fs_rename(a.path, b.path, 0));
+}
+
+static uint32_t read_file_at_once(const char *path, void *buffer, uint64_t size) {   // the file must have this size
+    uint64_t h = 0;
+    int64_t has = 0;
+    uint32_t r = open_file(&h, path, FS_OPEN_READ);
     if (r) return r;
-    size_t n = strcspn(from, ":"), k = strlen(a);
-    if (strcspn(to, ":") != n || strncmp(from, to, n) || is_root(to)) return FS_R_INVALID_PATH;   // across mounts
-    if (tree_exists(b)) return FS_R_ALREADY_EXISTS;
-    if (!strncmp(b, a, k) && b[k] == '/') return FS_R_INVALID_PATH;   // into itself
-    return fs_result(plat_fs_rename(a, b, 0));
+    r = file_size(&has, h);
+    if (!r) r = (uint64_t)has == size ? read_exact(h, 0, buffer, size) : FS_R_INVALID_SIZE;
+    close_file(h);
+    return r;
 }
 
-// Whether ReadDirectory lists entry e of directory d: of a kind the open mode asks for, with a name nn::fs can hold
-// (768 bytes).
-static int dir_lists(const Dir *d, const TreeEntry *e) {
-    return strlen(e->name) < 769 && (d->mode & (e->kind == PLAT_FS_DIR ? FS_DIR_DIRECTORIES : FS_DIR_FILES));
+static uint32_t create_and_write_file_at_once(const char *path, const void *buffer, uint64_t size) {
+    uint64_t h = 0;
+    uint32_t r = create_file(path, (int64_t)size);
+    if (!r) r = open_file(&h, path, FS_OPEN_WRITE);
+    if (r) return r;
+    r = write_file(h, 0, buffer, size, &(int32_t){1});
+    close_file(h);
+    return r;
 }
 
-// The folder's entries are taken whole at open, from the host directory or the RomFS index with its overlays
-// (romfs.c romfs_list). The open mode check is the sdk's (FileSystemAccessor::OpenDirectory): a directory or file bit,
-// no bit but those and FS_DIR_NO_FILE_SIZE.
+// ---- open folders
+typedef struct { char name[769]; uint8_t pad0[3]; int8_t type; uint8_t pad1[3]; int64_t size; } DirectoryEntry;
+_Static_assert(sizeof(DirectoryEntry) == 0x310, "nn::fs::DirectoryEntry");
+
+static Dir *dir_use(uint64_t h) { return h >= DIR_BASE ? fs_table_use(&dirs, h - DIR_BASE) : NULL; }
+static uint32_t dir_done(uint64_t h, uint32_t result) { return fs_table_done(&dirs, h - DIR_BASE), result; }
+
+// Whether a listing opened for these kinds has the entry; a name too long for DirectoryEntry is left out.
+static int is_listed(const TreeEntry *e, int mode) {
+    return mode & (e->kind == PLAT_FS_DIR ? FS_DIR_DIRECTORIES : FS_DIR_FILES) && strlen(e->name) < sizeof((DirectoryEntry *)0)->name;
+}
+
 static uint32_t open_directory(uint64_t *out, const char *path, int mode) {
+    FsPlace at;
+    Dir d = {.mode = mode, .turn = PLAT_MUTEX_INIT};
     fs_trace("dir", path);
     if (!out) return FS_R_NULLPTR;
-    int rom = romfs_owns(path);
-    char p[PATH_CAP];
-    uint32_t r = rom ? 0 : host_path(path, p, sizeof p);
-    if (r) return r;
-    if (!(mode & (FS_DIR_DIRECTORIES | FS_DIR_FILES)) ||
-        (mode & ~(FS_DIR_DIRECTORIES | FS_DIR_FILES | FS_DIR_NO_FILE_SIZE)))
-        return FS_R_DIR_OPEN_MODE;
-    TreeList l = {0};
-    if (rom) {
-        r = romfs_list(path, tree_list_add, &l);
-    } else if (plat_fs_kind(p) != PLAT_FS_DIR) {
-        r = FS_R_PATH_NOT_FOUND;
-    } else {
-        int e = tree_list(p, &l);
-        r = e ? fs_result(e) : 0;
+    fs_place(path, &at);
+    int rom = at.kind == FS_ROM;
+    if (at.error && !rom) return at.error;
+    if (!(mode & (FS_DIR_DIRECTORIES | FS_DIR_FILES)) || mode & ~(FS_DIR_DIRECTORIES | FS_DIR_FILES | FS_DIR_NO_FILE_SIZE)) return FS_R_DIR_OPEN_MODE;
+    if (at.error || type_at(&at) != FS_ENTRY_DIRECTORY) return FS_R_PATH_NOT_FOUND;   // a file too, as on the console
+    int error = !rom ? tree_list(at.path, &d.in) : romfs_list(at.name, tree_list_add, &d.in) ? 0 : PLAT_FS_NOT_FOUND;
+    int64_t slot = error ? -1 : fs_table_add(&dirs, &d);
+    if (error) {
+        tree_list_free(&d.in);
+        return result_of(error);
     }
-    if (r) {
-        tree_list_free(&l);
-        return r;
-    }
-    int64_t slot = fs_table_add(&dirs, &(Dir){.in = l, .mode = mode});
-    if (slot < 0) rt_fatal("fs: host directory handle table full (%d)", NDIRS);
+    if (slot < 0) rt_fatal("fs: more than %d folders are open", NDIRS);
     *out = DIR_BASE + (uint64_t)slot;
     return 0;
 }
 
-static Dir *dir_use(uint64_t h) { return h >= DIR_BASE ? fs_table_use(&dirs, h - DIR_BASE) : NULL; }
-static uint32_t dir_done(uint64_t h, uint32_t result) {
-    fs_table_done(&dirs, h - DIR_BASE);
-    return result;
-}
-
-// The argument checks are the sdk's (DirectoryAccessor::Read): max 0 reads nothing, a negative one is refused.
 static uint32_t read_directory(int64_t *count, DirectoryEntry *out, uint64_t h, int64_t max) {
     Dir *d = dir_use(h);
     if (!d) return FS_R_INVALID_ARGUMENT;
@@ -679,1408 +540,167 @@ static uint32_t read_directory(int64_t *count, DirectoryEntry *out, uint64_t h, 
     if (max < 0) return dir_done(h, FS_R_INVALID_ARGUMENT);
     int64_t n = 0;
     plat_mutex_lock(&d->turn);
-    while (n < max && d->next < d->in.count) {
-        const TreeEntry *e = &d->in.entry[d->next++];
-        if (!dir_lists(d, e)) continue;
-        int is_dir = e->kind == PLAT_FS_DIR;
-        memset(&out[n], 0, sizeof *out);
-        memcpy(out[n].name, e->name, strlen(e->name) + 1);
-        out[n].type = is_dir ? FS_ENTRY_DIRECTORY : FS_ENTRY_FILE;
-        out[n].size = is_dir ? 0 : (int64_t)e->size;
-        n++;
+    for (; n < max && d->next < d->in.count; d->next++) {
+        const TreeEntry *e = &d->in.entry[d->next];
+        if (!is_listed(e, d->mode)) continue;
+        int folder = e->kind == PLAT_FS_DIR;
+        out[n] = (DirectoryEntry){.type = folder ? FS_ENTRY_DIRECTORY : FS_ENTRY_FILE, .size = folder ? 0 : (int64_t)e->size};
+        strcpy(out[n++].name, e->name);
     }
     plat_mutex_unlock(&d->turn);
     *count = n;
     return dir_done(h, 0);
 }
 
-// All the entries the handle lists, wherever its reads stand: the sdk's RomFS directory counts from its first
-// position (its GetEntryCount reads a copy of it).
-static uint32_t entry_count(int64_t *out, uint64_t h) {
-    Dir *d = dir_use(h);
+static uint32_t entry_count(int64_t *out, uint64_t h) {   // of the whole folder, however far it was read
+    const Dir *d = dir_use(h);
     if (!d) return FS_R_INVALID_ARGUMENT;
     if (!out) return dir_done(h, FS_R_NULLPTR);
     int64_t n = 0;
-    for (int i = 0; i < d->in.count; i++) n += dir_lists(d, &d->in.entry[i]);
+    for (int i = 0; i < d->in.count; i++) n += is_listed(&d->in.entry[i], d->mode);
     *out = n;
     return dir_done(h, 0);
 }
 
 static void close_directory(uint64_t h) {
     Dir d;
-    if (h < DIR_BASE || !fs_table_remove(&dirs, h - DIR_BASE, &d))
-        rt_fatal("fs: close of invalid directory handle %#llx", (unsigned long long)h);
+    if (h < DIR_BASE || !fs_table_remove(&dirs, h - DIR_BASE, &d)) rt_fatal("fs: close of invalid directory handle %#llx", (unsigned long long)h);
     tree_list_free(&d.in);
 }
 
-// ---- the rest of nn::fs an application or a mod calls: each answered as the sdk's own code answers it (read in
-// Ghidra), or as its RomFS does for RomFS paths
-static int open_mode(uint64_t h) {
-    if (romfs_handle(h)) return FS_OPEN_READ;
-    const File *f = file_use(h);
-    return f ? (int)file_done(h, (uint32_t)f->mode) : 0;
-}
-
-// QueryRange: no range of a host file or the RomFS is encrypted or speed-emulated, so the 0x40-byte
-// nn::fs::QueryRangeInfo is all zero. Offsets are checked as the sdk's RomFsFile::DoOperateRange checks them.
-static uint32_t query_range(void *info, uint64_t h, int64_t offset, int64_t size) {
-    int64_t fsize = 0;
-    (void)size;
-    if (file_size(&fsize, h)) return FS_R_INVALID_ARGUMENT;
+// ---- what a file or a volume is like
+// nn::fs::QueryRangeInfo is all 0 for a range that is neither encrypted nor slowed down on purpose, and none is here.
+static uint32_t query_range(void *info, uint64_t h, int64_t offset) {
+    int64_t size = 0;
+    if (file_size(&size, h)) return FS_R_INVALID_ARGUMENT;
     if (!info) return FS_R_NULLPTR;
-    if (offset < 0) return FS_R_INVALID_OFFSET;
-    if (offset > fsize) return FS_R_OUT_OF_RANGE;
+    if (offset < 0 || offset > size) return offset < 0 ? FS_R_INVALID_OFFSET : FS_R_OUT_OF_RANGE;
     memset(info, 0, 0x40);
     return 0;
 }
 
-// nn::fs::FileTimeStampRaw (0x20 bytes) and FileTimeStamp (its first 0x19 bytes, as the sdk's
-// GetFileTimeStampForDebug copies them): three POSIX times, then a local-time flag. Which time is which is not in the
-// sdk code, so all three are the last write time. The RomFS has none (the sdk's fsa::IFileSystem default).
-typedef struct { int64_t time[3]; uint8_t is_local_time, pad[7]; } FileTimeStampRaw;
+// nn::fs::FileTimeStampRaw: three times in seconds since 1970, then whether they are local times. The sdk does not say
+// which is which, so all are the time of the last write. FileTimeStamp is the same without what pads it.
+typedef struct { int64_t time[3]; uint8_t local, pad[7]; } FileTimeStampRaw;
 _Static_assert(sizeof(FileTimeStampRaw) == 0x20, "nn::fs::FileTimeStampRaw");
+enum { TIME_STAMP = 0x19 };
 
-static uint32_t time_stamp(FileTimeStampRaw *out, const char *path) {
-    if (!out) return FS_R_NULLPTR;
-    if (romfs_owns(path)) return FS_R_NOT_IMPLEMENTED;
-    char p[PATH_CAP];
+static uint32_t time_stamp(void *out, const char *path, size_t size) {
+    FsPlace at;
     int64_t t = 0;
-    uint32_t r = host_path(path, p, sizeof p);
-    if (r) return r;
-    if (plat_fs_kind(p) == PLAT_FS_MISSING || !plat_fs_mtime(p, &t)) return FS_R_PATH_NOT_FOUND;
-    *out = (FileTimeStampRaw){{t, t, t}, 0, {0}};
+    fs_place(path, &at);
+    if (!out) return FS_R_NULLPTR;
+    if (at.kind == FS_ROM) return FS_R_NOT_IMPLEMENTED;
+    if (at.error) return at.error;
+    if (type_at(&at) < 0 || !plat_fs_mtime(at.path, &t)) return FS_R_PATH_NOT_FOUND;
+    memcpy(out, &(FileTimeStampRaw){.time = {t, t, t}}, size);
     return 0;
 }
 
-static uint32_t time_stamp_debug(void *out, const char *path) {
-    FileTimeStampRaw raw;
-    if (!out) return FS_R_NULLPTR;
-    uint32_t r = time_stamp(&raw, path);
-    if (!r) memcpy(out, &raw, 0x19);
-    return r;
+static uint32_t space(int64_t *out, const FsPlace *at, int total) {
+    uint64_t free_bytes, all;
+    if (!plat_fs_space(at->path, &free_bytes, &all)) return FS_R_INVALID_ARGUMENT;
+    *out = (int64_t)(total ? all : free_bytes);
+    return 0;
 }
 
-// GetFreeSpaceSize takes a mount name ("save") or its root ("save:/"); a path below the root is the sdk's invalid
-// mount name. The RomFS has 0 bytes free (the sdk's RomFsFileSystem); a host mount has its volume's free bytes.
-static uint32_t free_space(int64_t *out, const char *name) {
-    char root[64];
+static uint32_t free_space(int64_t *out, const char *name) {   // "save" or "save:/", no path below it
+    char root[FS_NAME + 2];
+    FsPlace at;
     if (!out || !name) return FS_R_NULLPTR;
-    const char *colon = strchr(name, ':');
-    if (colon && colon[1] && colon[strspn(colon + 1, "/") + 1]) return FS_R_INVALID_MOUNT_NAME;
-    size_t n = colon ? (size_t)(colon - name) : strlen(name);
-    if (!n || n >= 32) return FS_R_INVALID_MOUNT_NAME;
+    size_t n = strcspn(name, ":"), slashes = name[n] ? strspn(name + n + 1, "/") : 0;
+    if (!n || n >= FS_NAME || (name[n] && name[n + 1 + slashes])) return FS_R_INVALID_MOUNT_NAME;
     snprintf(root, sizeof root, "%.*s:/", (int)n, name);
-    if (romfs_owns(root)) {
-        *out = 0;
-        return 0;
-    }
-    char p[PATH_CAP];
-    uint64_t avail, total;
-    uint32_t r = host_path(root, p, sizeof p);
-    if (r) return r;
-    if (!plat_fs_space(p, &avail, &total)) return FS_R_INVALID_ARGUMENT;
-    *out = (int64_t)avail;
-    return 0;
+    fs_place(root, &at);
+    if (at.kind == FS_ROM) return *out = 0, 0;
+    return at.error ? at.error : space(out, &at, 0);
 }
 
-// The RomFS refuses GetTotalSpaceSize (the sdk's RomFsFileSystem); a host mount gives its volume's size.
 static uint32_t total_space(int64_t *out, const char *path) {
+    FsPlace at;
+    fs_place(path, &at);
     if (!out) return FS_R_NULLPTR;
-    if (romfs_owns(path)) return FS_R_ROMFS_TOTAL_SPACE;
-    char p[PATH_CAP];
-    uint64_t avail, total;
-    uint32_t r = host_path(path, p, sizeof p);
-    if (r) return r;
-    if (plat_fs_kind(p) == PLAT_FS_MISSING) return FS_R_PATH_NOT_FOUND;
-    if (!plat_fs_space(p, &avail, &total)) return FS_R_INVALID_ARGUMENT;
-    *out = (int64_t)total;
-    return 0;
+    if (at.kind == FS_ROM) return FS_R_ROMFS_TOTAL_SPACE;
+    return at.error ? at.error : type_at(&at) < 0 ? FS_R_PATH_NOT_FOUND : space(out, &at, 1);
 }
 
-static int is_mounted(const char *name) {
-    char as_path[40];
-    if (!name || !*name || strlen(name) >= 32) return 0;
-    snprintf(as_path, sizeof as_path, "%s:", name);
-    return fs_host_mounted(name) || romfs_owns(as_path);
-}
-
-// The mount a path names is mounted; "@Host" paths and paths without a mount name are not (the 1.4.3 sdk's
-// IsPathMounted).
-static int is_path_mounted(const char *path) {
-    char name[32];
-    const char *colon = path ? strchr(path, ':') : NULL;
-    if (!colon || !strncmp(path, "@Host", 5) || colon == path || colon - path >= 32) return 0;
-    memcpy(name, path, (size_t)(colon - path));
-    name[colon - path] = 0;
-    return is_mounted(name);
-}
-
-static uint32_t save_exists_out(uint8_t *out, const uint64_t *uid) {
-    if (!out) return FS_R_NULLPTR;
-    *out = save_exists(TOTK_APPLICATION_ID, uid);
-    return 0;
-}
-
-// ReadFileAtOnce and CreateAndWriteFileAtOnce as the 1.4.3 sdk composes them: open, size check, one exact read,
-// close; create with the size, open for writing, one flushed write, close.
-static uint32_t read_file_at_once(const char *path, void *buf, uint64_t size) {
-    uint64_t h = 0;
-    int64_t fsize = 0;
-    uint32_t r = open_file(&h, path, FS_OPEN_READ);
-    if (r) return r;
-    r = file_size(&fsize, h);
-    if (!r) r = (uint64_t)fsize != size ? FS_R_INVALID_SIZE : read_exact(h, 0, buf, size);
-    close_file(h);
-    return r;
-}
-
-static uint32_t create_and_write_file_at_once(const char *path, const void *buf, uint64_t size) {
-    uint64_t h = 0;
-    int32_t flush = 1;   // WriteOptionFlag_Flush
-    uint32_t r = create_file(path, (int64_t)size);
-    if (!r) r = open_file(&h, path, FS_OPEN_WRITE);
-    if (r) return r;
-    r = write_file(h, 0, buf, size, &flush);
-    close_file(h);
-    return r;
-}
-
-// ---- failed calls
-// A mod that cannot find its files fails later somewhere else (#1486: a plugin's merge file was missing, its actors
-// were never made, and the crash named only an offset in the plugin). So every override that returns a failure notes
-// it here with the module that asked. The game itself fails many calls by design: a boot to play without mods fails
-// about 1,400 opens and 1,000 GetEntryType calls (optional files such as content:/Model/<actor>.anim.bfres.zs, tried
-// compressed and then plain), and about 150 more per minute of play. So only a failure with a mod plugin behind it is
-// logged (the first FAIL_LOGGED distinct paths of failed opens); the game's own are counted (fs_failed_summary, at
-// exit). The crash report prints the last FAIL_RING failures of any caller and, in a ring of their own that the game's
-// probes cannot push out, the last PLUGIN_RING with a plugin behind them (fs_crash_report). TOTK_TRACE=fs logs every
-// failure. Only failures pay: a successful call costs one compare of its result. The memory is fixed (the rings and
-// the table of logged paths' hashes), however long the session runs.
-#define FAIL_RING 32
-#define PLUGIN_RING 16
-#define FAIL_LOGGED 32
-#define FAIL_FRAMES 16   // guest frames searched for a plugin behind a game call
-
-typedef struct {
-    volatile int32_t seq;   // the failure's number in its ring + 1, written last; 0 while the slot is written
-    uint32_t result;
-    const char *call;
-    char path[200], caller[112];
-} FsFail;
-
-typedef struct { FsFail *slot; uint32_t cap; volatile int32_t count; } FailRing;
-
-static FsFail fail_slots[FAIL_RING], plugin_slots[PLUGIN_RING];
-static FailRing fail_all = {fail_slots, FAIL_RING}, fail_plugin = {plugin_slots, PLUGIN_RING};
-static volatile int32_t fail_opens, fail_plugin_opens;
-static uint32_t fail_logged[FAIL_LOGGED];
-static int fail_nlogged, fail_closed;
-static PlatMutex fail_lock = PLAT_MUTEX_INIT;
-
-// Who made the call: the module the guest returns to ("main", "sdk", "plugin4 (Zonai Fieldworks)"). A game function
-// that a plugin called opens the plugin's files too, so when the return address is in the game, the frame-pointer
-// chain is searched for a plugin frame: "main for plugin4 (Zonai Fieldworks)". Returns 1 when a plugin is involved.
-static int fail_caller(const Cpu *c, char *out, size_t cap) {
-    int plugin = 0;
-    // A plugin's import call reaches the override through rt_original, which returns into the host: the plugin's
-    // own return address is kept by plugin_init.c plugin_import.
-    uint64_t lr = c ? c->x[30] : 0, import = c && lr == RT_RET_HOST ? plugins_import_caller() : 0;
-    const char *who = c ? ldr_label(import ? import : lr, &plugin) : NULL;
-    snprintf(out, cap, "%s", who ? who : c ? "host" : "-");
-    if (!c || plugin) return plugin;
-    uint64_t fp = c->x[29];
-    for (int n = 0; n < FAIL_FRAMES && fp && !(fp & 7) && plat_mem_readable(fp, 16); n++) {
-        uint64_t next = LD64(fp), lr = LD64(fp + 8);
-        const char *m = ldr_label(lr, &plugin);
-        if (plugin) {   // a return into host code (a hook's entry tail-called the call) names the plugin alone
-            size_t k = who ? strlen(out) : 0;
-            snprintf(out + k, cap - k, who ? " for %s" : "%s", m);
-            return 1;
-        }
-        if (next <= fp || next - fp > (64u << 20)) break;
-        fp = next;
-    }
-    return 0;
-}
-
-static void ring_put(FailRing *r, const char *call, const char *path, uint32_t result, const char *caller) {
-    int32_t n = plat_inc32(&r->count);
-    FsFail *f = &r->slot[(uint32_t)(n - 1) % r->cap];
-    __atomic_store_n(&f->seq, 0, __ATOMIC_RELEASE);
-    f->result = result;
-    f->call = call;
-    snprintf(f->path, sizeof f->path, "%s", path);
-    snprintf(f->caller, sizeof f->caller, "%s", caller);
-    __atomic_store_n(&f->seq, n, __ATOMIC_RELEASE);
-}
-
-static uint32_t path_hash(const char *s) {
-    uint32_t h = 0x811C9DC5u;
-    for (; *s; s++) h = (h ^ (uint8_t)*s) * 0x01000193u;
-    return h;
-}
-
-void fs_failed(const Cpu *c, const char *call, const char *path, uint32_t result, int open) {
-    char caller[112];
-    int plugin = fail_caller(c, caller, sizeof caller);
-    if (!path) path = "(null)";
-    ring_put(&fail_all, call, path, result, caller);
-    if (plugin) ring_put(&fail_plugin, call, path, result, caller);
-    if (rt_trace & RT_TRACE_FS) rt_log("fs: %s failed %s: %#x (%s)", call, path, result, caller);
-    if (!open) return;
-    plat_inc32(&fail_opens);
-    if (!plugin) return;
-    plat_inc32(&fail_plugin_opens);
-    uint32_t h = path_hash(path);   // each distinct path once
-    int fresh = 0, full = 0;
-    plat_mutex_lock(&fail_lock);
-    int k = 0;
-    while (k < fail_nlogged && fail_logged[k] != h) k++;
-    if (k == fail_nlogged) {
-        if (fail_nlogged < FAIL_LOGGED) fail_logged[fail_nlogged++] = h, fresh = 1;
-        else if (!fail_closed) fail_closed = full = 1;   // the closing line once
-    }
-    plat_mutex_unlock(&fail_lock);
-    if (fresh) rt_log("fs: open failed %s: %#x (%s)", path, result, caller);
-    else if (full) rt_log("fs: %d failed opens of mod plugins logged; further ones are only counted", FAIL_LOGGED);
-}
-
-// A call on an open file or directory: the RomFS path when it is a RomFS file, else the handle (host storage keeps no
-// path per handle).
-void fs_failed_handle(const Cpu *c, const char *call, uint64_t handle, uint32_t result) {
-    char what[64];
-    const char *path = romfs_handle_name(handle);
-    if (!path) snprintf(what, sizeof what, "handle %#llx", (unsigned long long)handle), path = what;
-    fs_failed(c, call, path, result, 0);
-}
-
-void fs_failed_summary(void) {
-    int32_t n = plat_cas32(&fail_all.count, 0, 0);
-    if (n)
-        rt_log("fs: %d nn::fs calls failed this run (%d with a mod plugin behind them), %d of them opens (%d of a "
-               "plugin)", n, plat_cas32(&fail_plugin.count, 0, 0), plat_cas32(&fail_opens, 0, 0),
-               plat_cas32(&fail_plugin_opens, 0, 0));
-}
-
-// The crash report reads the rings without a lock (the crashed thread may hold one); a slot being written at the crash
-// (seq 0 or a newer number) is left out.
-static void ring_report(FailRing *r, const char *what) {
-    int32_t n = plat_cas32(&r->count, 0, 0);
-    if (!n) {
-        rt_logf("  failed nn::fs calls%s: none this run\n", what);
-        return;
-    }
-    int32_t from = n > (int32_t)r->cap ? n - (int32_t)r->cap : 0;
-    rt_logf("  failed nn::fs calls%s: %d this run, the last %d (oldest first):\n", what, n, n - from);
-    for (int32_t i = from; i < n; i++) {
-        const FsFail *f = &r->slot[(uint32_t)i % r->cap];
-        if (__atomic_load_n(&f->seq, __ATOMIC_ACQUIRE) == i + 1)
-            rt_logf("    %s %s: %#x (%s)\n", f->call, f->path, f->result, f->caller);
-    }
-}
-
-void fs_crash_report(void) {
-    if (ldr_plugin_count()) ring_report(&fail_plugin, " with a mod plugin behind them");
-    ring_report(&fail_all, "");
-    romfs_crash_report();
-}
-
-// ---- overrides: AAPCS64 thunks. FileHandle, DirectoryHandle, CacheStorageListHandle
-// and ApplicationId are 8-byte structs passed in one register; Uid, ReadOption and WriteOption by reference.
+// ---- the calls
+// A Uid and the options of a read or write come by reference; handles, an ApplicationId and the rest in a register.
+#define P(i) arg_p(c, i)
+#define X(i) arg_x(c, i)
 #define I32(i) ((int32_t)arg_x(c, i))
 #define I64(i) ((int64_t)arg_x(c, i))
-// The result goes back to the guest as before; a failure is noted first (fs_failed) with the path in argument i, or
-// with the handle in argument i for a call on an open file or directory. NOTE_OPEN also counts it as an open.
-#define NOTE_AS(call, open, i, expr) \
-    do { uint32_t r_ = (expr); if (r_) fs_failed(c, call, arg_p(c, i), r_, open); ret_x(c, r_); } while (0)
-#define NOTE(call, i, expr) NOTE_AS(call, 0, i, expr)
-#define NOTE_OPEN(call, i, expr) NOTE_AS(call, 1, i, expr)
-#define NOTE_HANDLE(call, i, expr) \
-    do { uint32_t r_ = (expr); if (r_) fs_failed_handle(c, call, arg_x(c, i), r_); ret_x(c, r_); } while (0)
-static void ov_open_file(Cpu *c) { NOTE_OPEN("OpenFile", 1, open_file(arg_p(c, 0), arg_p(c, 1), I32(2))); }
-static void ov_file_size(Cpu *c) { NOTE_HANDLE("GetFileSize", 1, file_size(arg_p(c, 0), arg_x(c, 1))); }
-static void ov_close_file(Cpu *c) { close_file(arg_x(c, 0)); }
-static void ov_entry_type(Cpu *c) { NOTE("GetEntryType", 1, entry_type(arg_p(c, 0), arg_p(c, 1))); }
-static void ov_read_file(Cpu *c) { NOTE_HANDLE("ReadFile", 1, read_file(arg_p(c, 0), arg_x(c, 1), I64(2), arg_p(c, 3), arg_x(c, 4))); }
-static void ov_read_options(Cpu *c) { NOTE_HANDLE("ReadFile", 1, read_file(arg_p(c, 0), arg_x(c, 1), I64(2), arg_p(c, 3), arg_x(c, 4))); }
-static void ov_read_exact(Cpu *c) { NOTE_HANDLE("ReadFile", 0, read_exact(arg_x(c, 0), I64(1), arg_p(c, 2), arg_x(c, 3))); }
-static void ov_write_file(Cpu *c) { NOTE_HANDLE("WriteFile", 0, write_file(arg_x(c, 0), I64(1), arg_p(c, 2), arg_x(c, 3), arg_p(c, 4))); }
-static void ov_set_file_size(Cpu *c) { NOTE_HANDLE("SetFileSize", 0, set_file_size(arg_x(c, 0), I64(1))); }
-static void ov_flush_file(Cpu *c) { NOTE_HANDLE("FlushFile", 0, flush_file(arg_x(c, 0))); }
-static void ov_create_file(Cpu *c) { NOTE("CreateFile", 0, create_file(arg_p(c, 0), I64(1))); }
-static void ov_delete_file(Cpu *c) { NOTE("DeleteFile", 0, delete_file(arg_p(c, 0))); }
-static void ov_rename_file(Cpu *c) { NOTE("RenameFile", 0, rename_file(arg_p(c, 0), arg_p(c, 1))); }
-static void ov_create_directory(Cpu *c) { NOTE("CreateDirectory", 0, create_directory(arg_p(c, 0))); }
-static void ov_delete_recursive(Cpu *c) { NOTE("DeleteDirectoryRecursively", 0, delete_recursive(arg_p(c, 0))); }
-static void ov_open_directory(Cpu *c) { NOTE_OPEN("OpenDirectory", 1, open_directory(arg_p(c, 0), arg_p(c, 1), I32(2))); }
-static void ov_read_directory(Cpu *c) { NOTE_HANDLE("ReadDirectory", 2, read_directory(arg_p(c, 0), arg_p(c, 1), arg_x(c, 2), I64(3))); }
-static void ov_close_directory(Cpu *c) { close_directory(arg_x(c, 0)); }
-static void ov_mount_save(Cpu *c) { NOTE("MountSaveData", 0, mount_save(arg_p(c, 0), arg_p(c, 1))); }
-static void ov_mount_save_ro(Cpu *c) { NOTE("MountSaveDataReadOnly", 0, mount_save_ro(arg_p(c, 0), arg_x(c, 1), arg_p(c, 2))); }
-static void ov_save_exists(Cpu *c) { ret_x(c, save_exists(arg_x(c, 0), arg_p(c, 1))); }
-static void ov_mount_temp(Cpu *c) { NOTE("MountTemporaryStorage", 0, mount_temp(arg_p(c, 0))); }
-static void ov_mount_sdcard(Cpu *c) { NOTE("MountSdCard", 0, mount_sdcard(arg_p(c, 0))); }
-static void ov_unmount(Cpu *c) { unmount(arg_p(c, 0)); }
-static void ov_commit(Cpu *c) { NOTE("Commit", 0, commit(arg_p(c, 0))); }
-static void ov_create_cache(Cpu *c) { ret_x(c, create_cache(I32(0), I64(1), I64(2))); }
-static void ov_delete_cache(Cpu *c) { ret_x(c, delete_cache(I32(0))); }
-static void ov_mount_cache(Cpu *c) { NOTE("MountCacheStorage", 0, mount_cache(arg_p(c, 0), I32(1))); }
-static void ov_open_cache_list(Cpu *c) { ret_x(c, open_cache_list(arg_p(c, 0))); }
-static void ov_read_cache_list(Cpu *c) { ret_x(c, read_cache_list(arg_p(c, 0), arg_p(c, 1), arg_x(c, 2), I32(3))); }
-static void ov_close_cache_list(Cpu *c) { close_cache_list(arg_x(c, 0)); }
-static void ov_entry_count(Cpu *c) { NOTE_HANDLE("GetDirectoryEntryCount", 1, entry_count(arg_p(c, 0), arg_x(c, 1))); }
-static void ov_delete_directory(Cpu *c) { NOTE("DeleteDirectory", 0, delete_directory(arg_p(c, 0))); }
-static void ov_clean_recursive(Cpu *c) { NOTE("CleanDirectoryRecursively", 0, clean_recursive(arg_p(c, 0))); }
-static void ov_rename_directory(Cpu *c) { NOTE("RenameDirectory", 0, rename_directory(arg_p(c, 0), arg_p(c, 1))); }
-// CreateFile's option (CreateOption_BigFile) splits a file over 4 GiB on FAT; a host file needs no split
-static void ov_create_file_opt(Cpu *c) { NOTE("CreateFile", 0, create_file(arg_p(c, 0), I64(1))); }
-static void ov_read_exact_opt(Cpu *c) { NOTE_HANDLE("ReadFile", 0, read_exact(arg_x(c, 0), I64(1), arg_p(c, 2), arg_x(c, 3))); }
-static void ov_read_at_once(Cpu *c) { NOTE_OPEN("ReadFileAtOnce", 0, read_file_at_once(arg_p(c, 0), arg_p(c, 1), arg_x(c, 2))); }
-static void ov_write_at_once(Cpu *c) { NOTE("CreateAndWriteFileAtOnce", 0, create_and_write_file_at_once(arg_p(c, 0), arg_p(c, 1), arg_x(c, 2))); }
-static void ov_open_mode(Cpu *c) { ret_x(c, (uint32_t)open_mode(arg_x(c, 0))); }
-static void ov_query_range(Cpu *c) { NOTE_HANDLE("QueryRange", 1, query_range(arg_p(c, 0), arg_x(c, 1), I64(2), I64(3))); }
-static void ov_time_stamp(Cpu *c) { NOTE("GetFileTimeStampForDebug", 1, time_stamp_debug(arg_p(c, 0), arg_p(c, 1))); }
-static void ov_time_stamp_raw(Cpu *c) { NOTE("GetFileTimeStampRawForDebug", 1, time_stamp(arg_p(c, 0), arg_p(c, 1))); }
-static void ov_free_space(Cpu *c) { NOTE("GetFreeSpaceSize", 1, free_space(arg_p(c, 0), arg_p(c, 1))); }
-static void ov_total_space(Cpu *c) { NOTE("GetTotalSpaceSize", 1, total_space(arg_p(c, 0), arg_p(c, 1))); }
-static void ov_is_mounted(Cpu *c) { ret_x(c, (uint64_t)is_mounted(arg_p(c, 0))); }
-static void ov_is_path_mounted(Cpu *c) { ret_x(c, (uint64_t)is_path_mounted(arg_p(c, 0))); }
-// CommitSaveData is Commit under another name in the sdk (both tail-call one routine)
-static void ov_commit_save(Cpu *c) { NOTE("CommitSaveData", 0, commit(arg_p(c, 0))); }
-// MountCacheStorage(name): the sdk mounts this application's cache storage index 0
-static void ov_mount_cache0(Cpu *c) { NOTE("MountCacheStorage", 0, mount_cache(arg_p(c, 0), 0)); }
-static void ov_save_exists_uid(Cpu *c) { ret_x(c, save_exists(TOTK_APPLICATION_ID, arg_p(c, 0))); }
-static void ov_save_exists_out(Cpu *c) { ret_x(c, save_exists_out(arg_p(c, 0), arg_p(c, 1))); }
-// The fs priority only orders I/O inside the system fs process; host I/O is unordered.
-static void ov_set_priority(Cpu *c) { (void)c; }
-#undef I32
-#undef I64
-#undef NOTE_AS
-#undef NOTE
-#undef NOTE_OPEN
-#undef NOTE_HANDLE
+#define FN RT_CAT(fs_call_, __LINE__)
+// One line per function of the sdk. CALL: with what it does. PATH, OPEN, HANDLE: with its result; one that failed is
+// noted under `name` with the path or the handle in argument `arg`, by OPEN as an open too.
+#define CALL(symbol, body) \
+    static void FN(Cpu *c) { body; } \
+    HOST_OVERRIDE("_ZN2nn2fs" symbol, FN);
+#define PATH_AS(symbol, name, arg, result, open) \
+    CALL(symbol, uint32_t r = result; if (r) fs_failed(c, name, P(arg), r, open); ret_x(c, r))
+#define PATH(symbol, name, arg, result) PATH_AS(symbol, name, arg, result, 0)
+#define OPEN(symbol, name, arg, result) PATH_AS(symbol, name, arg, result, 1)
+#define HANDLE(symbol, name, arg, result) \
+    CALL(symbol, uint32_t r = result; if (r) fs_failed_handle(c, name, X(arg), r); ret_x(c, r))
 
-#define S_OPEN_FILE "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci"
-#define S_FILE_SIZE "_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE"
-#define S_CLOSE_FILE "_ZN2nn2fs9CloseFileENS0_10FileHandleE"
-#define S_ENTRY_TYPE "_ZN2nn2fs12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc"
-#define S_READ_FILE "_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm"
-#define S_READ_OPTIONS "_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE"
-#define S_READ_EXACT "_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm"
-#define S_WRITE_FILE "_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE"
-#define S_SET_FILE_SIZE "_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl"
-#define S_FLUSH_FILE "_ZN2nn2fs9FlushFileENS0_10FileHandleE"
-#define S_CREATE_FILE "_ZN2nn2fs10CreateFileEPKcl"
-#define S_DELETE_FILE "_ZN2nn2fs10DeleteFileEPKc"
-#define S_RENAME_FILE "_ZN2nn2fs10RenameFileEPKcS2_"
-#define S_CREATE_DIRECTORY "_ZN2nn2fs15CreateDirectoryEPKc"
-#define S_DELETE_RECURSIVE "_ZN2nn2fs26DeleteDirectoryRecursivelyEPKc"
-#define S_OPEN_DIRECTORY "_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci"
-#define S_READ_DIRECTORY "_ZN2nn2fs13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl"
-#define S_CLOSE_DIRECTORY "_ZN2nn2fs14CloseDirectoryENS0_15DirectoryHandleE"
-#define S_MOUNT_SAVE "_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE"
-#define S_MOUNT_SAVE_RO "_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3UidE"
-#define S_SAVE_EXISTS "_ZN2nn2fs18IsSaveDataExistingENS_13ApplicationIdERKNS_7account3UidE"
-#define S_MOUNT_TEMP "_ZN2nn2fs21MountTemporaryStorageEPKc"
-#define S_MOUNT_SDCARD "_ZN2nn2fs11MountSdCardEPKc"
-#define S_UNMOUNT "_ZN2nn2fs7UnmountEPKc"
-#define S_COMMIT "_ZN2nn2fs6CommitEPKc"
-#define S_CREATE_CACHE "_ZN2nn2fs18CreateCacheStorageEill"
-#define S_DELETE_CACHE "_ZN2nn2fs18DeleteCacheStorageEi"
-#define S_MOUNT_CACHE "_ZN2nn2fs17MountCacheStorageEPKci"
-#define S_OPEN_CACHE_LIST "_ZN2nn2fs20OpenCacheStorageListEPNS0_22CacheStorageListHandleE"
-#define S_READ_CACHE_LIST "_ZN2nn2fs20ReadCacheStorageListEPiPNS0_16CacheStorageInfoENS0_22CacheStorageListHandleEi"
-#define S_CLOSE_CACHE_LIST "_ZN2nn2fs21CloseCacheStorageListENS0_22CacheStorageListHandleE"
-#define S_SET_PRIORITY "_ZN2nn2fs26SetPriorityOnCurrentThreadENS0_8PriorityE"
-// romfs.c
-#define S_ENTRY_COUNT "_ZN2nn2fs22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE"
-#define S_DELETE_DIRECTORY "_ZN2nn2fs15DeleteDirectoryEPKc"
-#define S_CLEAN_RECURSIVE "_ZN2nn2fs25CleanDirectoryRecursivelyEPKc"
-#define S_RENAME_DIRECTORY "_ZN2nn2fs15RenameDirectoryEPKcS2_"
-#define S_CREATE_FILE_OPT "_ZN2nn2fs10CreateFileEPKcli"
-#define S_READ_EXACT_OPT "_ZN2nn2fs8ReadFileENS0_10FileHandleElPvmRKNS0_10ReadOptionE"
-#define S_READ_AT_ONCE "_ZN2nn2fs14ReadFileAtOnceEPKcPvm"
-#define S_WRITE_AT_ONCE "_ZN2nn2fs24CreateAndWriteFileAtOnceEPKcPKvm"
-#define S_OPEN_MODE "_ZN2nn2fs15GetFileOpenModeENS0_10FileHandleE"
-#define S_QUERY_RANGE "_ZN2nn2fs10QueryRangeEPNS0_14QueryRangeInfoENS0_10FileHandleEll"
-#define S_TIME_STAMP "_ZN2nn2fs24GetFileTimeStampForDebugEPNS0_13FileTimeStampEPKc"
-#define S_TIME_STAMP_RAW "_ZN2nn2fs27GetFileTimeStampRawForDebugEPNS0_16FileTimeStampRawEPKc"
-#define S_FREE_SPACE "_ZN2nn2fs16GetFreeSpaceSizeEPlPKc"
-#define S_TOTAL_SPACE "_ZN2nn2fs17GetTotalSpaceSizeEPlPKc"
-#define S_IS_MOUNTED "_ZN2nn2fs9IsMountedEPKc"
-#define S_IS_PATH_MOUNTED "_ZN2nn2fs13IsPathMountedEPKc"
-#define S_COMMIT_SAVE "_ZN2nn2fs14CommitSaveDataEPKc"
-#define S_MOUNT_CACHE0 "_ZN2nn2fs17MountCacheStorageEPKc"
-#define S_SAVE_EXISTS_UID "_ZN2nn2fs18IsSaveDataExistingERKNS_7account3UidE"
-#define S_SAVE_EXISTS_OUT "_ZN2nn2fs18IsSaveDataExistingEPbRKNS_7account3UidE"
-// romfs.c
-#define S_MOUNT_ROM "_ZN2nn2fs8MountRomEPKcPvm"
-#define S_MOUNT_ROM_NOCACHE "_ZN2nn2fs8MountRomEPKc"
-#define S_QUERY_CACHE "_ZN2nn2fs22QueryMountRomCacheSizeEPm"
-#define S_INITIALIZE "_ZN2nn2fs24InitializeForApplicationEv"
-
-HOST_OVERRIDE(S_OPEN_FILE, ov_open_file);
-HOST_OVERRIDE(S_FILE_SIZE, ov_file_size);
-HOST_OVERRIDE(S_CLOSE_FILE, ov_close_file);
-HOST_OVERRIDE(S_ENTRY_TYPE, ov_entry_type);
-HOST_OVERRIDE(S_READ_FILE, ov_read_file);
-HOST_OVERRIDE(S_READ_OPTIONS, ov_read_options);
-HOST_OVERRIDE(S_READ_EXACT, ov_read_exact);
-HOST_OVERRIDE(S_WRITE_FILE, ov_write_file);
-HOST_OVERRIDE(S_SET_FILE_SIZE, ov_set_file_size);
-HOST_OVERRIDE(S_FLUSH_FILE, ov_flush_file);
-HOST_OVERRIDE(S_CREATE_FILE, ov_create_file);
-HOST_OVERRIDE(S_DELETE_FILE, ov_delete_file);
-HOST_OVERRIDE(S_RENAME_FILE, ov_rename_file);
-HOST_OVERRIDE(S_CREATE_DIRECTORY, ov_create_directory);
-HOST_OVERRIDE(S_DELETE_RECURSIVE, ov_delete_recursive);
-HOST_OVERRIDE(S_OPEN_DIRECTORY, ov_open_directory);
-HOST_OVERRIDE(S_READ_DIRECTORY, ov_read_directory);
-HOST_OVERRIDE(S_CLOSE_DIRECTORY, ov_close_directory);
-HOST_OVERRIDE(S_MOUNT_SAVE, ov_mount_save);
-HOST_OVERRIDE(S_MOUNT_SAVE_RO, ov_mount_save_ro);
-HOST_OVERRIDE(S_SAVE_EXISTS, ov_save_exists);
-HOST_OVERRIDE(S_MOUNT_TEMP, ov_mount_temp);
-HOST_OVERRIDE(S_MOUNT_SDCARD, ov_mount_sdcard);
-HOST_OVERRIDE(S_UNMOUNT, ov_unmount);
-HOST_OVERRIDE(S_COMMIT, ov_commit);
-HOST_OVERRIDE(S_CREATE_CACHE, ov_create_cache);
-HOST_OVERRIDE(S_DELETE_CACHE, ov_delete_cache);
-HOST_OVERRIDE(S_MOUNT_CACHE, ov_mount_cache);
-HOST_OVERRIDE(S_OPEN_CACHE_LIST, ov_open_cache_list);
-HOST_OVERRIDE(S_READ_CACHE_LIST, ov_read_cache_list);
-HOST_OVERRIDE(S_CLOSE_CACHE_LIST, ov_close_cache_list);
-HOST_OVERRIDE(S_SET_PRIORITY, ov_set_priority);
-HOST_OVERRIDE(S_ENTRY_COUNT, ov_entry_count);
-HOST_OVERRIDE(S_DELETE_DIRECTORY, ov_delete_directory);
-HOST_OVERRIDE(S_CLEAN_RECURSIVE, ov_clean_recursive);
-HOST_OVERRIDE(S_RENAME_DIRECTORY, ov_rename_directory);
-HOST_OVERRIDE(S_CREATE_FILE_OPT, ov_create_file_opt);
-HOST_OVERRIDE(S_READ_EXACT_OPT, ov_read_exact_opt);
-HOST_OVERRIDE(S_READ_AT_ONCE, ov_read_at_once);
-HOST_OVERRIDE(S_WRITE_AT_ONCE, ov_write_at_once);
-HOST_OVERRIDE(S_OPEN_MODE, ov_open_mode);
-HOST_OVERRIDE(S_QUERY_RANGE, ov_query_range);
-HOST_OVERRIDE(S_TIME_STAMP, ov_time_stamp);
-HOST_OVERRIDE(S_TIME_STAMP_RAW, ov_time_stamp_raw);
-HOST_OVERRIDE(S_FREE_SPACE, ov_free_space);
-HOST_OVERRIDE(S_TOTAL_SPACE, ov_total_space);
-HOST_OVERRIDE(S_IS_MOUNTED, ov_is_mounted);
-HOST_OVERRIDE(S_IS_PATH_MOUNTED, ov_is_path_mounted);
-HOST_OVERRIDE(S_COMMIT_SAVE, ov_commit_save);
-HOST_OVERRIDE(S_MOUNT_CACHE0, ov_mount_cache0);
-HOST_OVERRIDE(S_SAVE_EXISTS_UID, ov_save_exists_uid);
-HOST_OVERRIDE(S_SAVE_EXISTS_OUT, ov_save_exists_out);
-
-// ---- --probe-fs
-// Every check calls the overrides the way guest code does: by synthetic address through rt_call, with AAPCS64
-// arguments in a Cpu, on this (probe) thread. Prints counts only, never RomFS paths.
-static const char *const probe_symbols[] = {
-    S_OPEN_FILE, S_FILE_SIZE, S_CLOSE_FILE, S_ENTRY_TYPE, S_READ_FILE, S_READ_OPTIONS, S_READ_EXACT, S_WRITE_FILE,
-    S_SET_FILE_SIZE, S_FLUSH_FILE, S_CREATE_FILE, S_DELETE_FILE, S_RENAME_FILE, S_CREATE_DIRECTORY, S_DELETE_RECURSIVE,
-    S_OPEN_DIRECTORY, S_READ_DIRECTORY, S_CLOSE_DIRECTORY, S_MOUNT_SAVE, S_MOUNT_SAVE_RO, S_SAVE_EXISTS, S_MOUNT_TEMP,
-    S_UNMOUNT, S_COMMIT, S_CREATE_CACHE, S_DELETE_CACHE, S_MOUNT_CACHE, S_OPEN_CACHE_LIST, S_READ_CACHE_LIST,
-    S_CLOSE_CACHE_LIST, S_SET_PRIORITY, S_MOUNT_ROM, S_QUERY_CACHE, S_INITIALIZE, S_ENTRY_COUNT, S_DELETE_DIRECTORY,
-    S_CLEAN_RECURSIVE, S_RENAME_DIRECTORY, S_CREATE_FILE_OPT, S_READ_EXACT_OPT, S_READ_AT_ONCE, S_WRITE_AT_ONCE,
-    S_OPEN_MODE, S_QUERY_RANGE, S_TIME_STAMP, S_TIME_STAMP_RAW, S_FREE_SPACE, S_TOTAL_SPACE, S_IS_MOUNTED,
-    S_IS_PATH_MOUNTED, S_COMMIT_SAVE, S_MOUNT_CACHE0, S_SAVE_EXISTS_UID, S_SAVE_EXISTS_OUT, S_MOUNT_ROM_NOCACHE,
-    S_MOUNT_SDCARD};
-#define NPROBE ((int)(sizeof probe_symbols / sizeof *probe_symbols))
-#define SAMPLES 64
-#define HEAD_BYTES (8u << 20)      // a sampled file is compared whole up to this size, else head and tail
-#define TAIL_BYTES (64u << 10)
-
-static uint64_t probe_addr[NPROBE];
-static Cpu *pcpu;
-static int failures, checks;
-#define CHECK(cond, ...) \
-    do { checks++; if (!(cond)) { failures++; printf("  FAIL: " __VA_ARGS__); putchar('\n'); } } while (0)
-
-static uint64_t U(const void *p) { return (uint64_t)(uintptr_t)p; }
-
-// The override registered for sym, called through its synthetic address with up to 6 arguments. Returns x0.
-static uint64_t fs_call(const char *sym, const uint64_t a[6]) {
-    for (int i = 0; i < NPROBE; i++)
-        if (!strcmp(probe_symbols[i], sym)) {
-            for (int r = 0; r < 19; r++) pcpu->x[r] = 0xdead0000 + r;   // caller-saved garbage
-            return rt_call(pcpu, probe_addr[i], 6, a[0], a[1], a[2], a[3], a[4], a[5]);
-        }
-    rt_fatal("probe-fs: %s is not a probed symbol", sym);
-}
-#define CALL(sym, ...) fs_call(sym, (const uint64_t[6]){__VA_ARGS__})
-#define RES(sym, ...) ((uint32_t)CALL(sym, __VA_ARGS__))
-
-static int64_t independent_read(PlatFile *f, uint8_t *buf, uint64_t n, uint64_t off) {
-    uint64_t done = 0;
-    while (done < n) {
-        int64_t r = host_read_at(f, buf + done, (uint32_t)(n - done), off + done);
-        if (r <= 0) return -1;
-        done += (uint64_t)r;
-    }
-    return (int64_t)done;
-}
-
-// Read [pos, pos+n) of the open RomFS handle h through one of the three ReadFile overloads, and compare it with an
-// independent read of romfs.bin at the index offset.
-static int compare_range(PlatFile *image, uint64_t h, uint64_t offset, uint64_t pos, uint64_t n, int variant,
-                         uint8_t *a, uint8_t *b) {
-    uint64_t got = ~0ull;
-    uint32_t r;
-    int32_t option = 0;
-    if (variant == 0) r = RES(S_READ_FILE, U(&got), h, pos, U(a), n);
-    else if (variant == 1) r = RES(S_READ_OPTIONS, U(&got), h, pos, U(a), n, U(&option));
-    else r = RES(S_READ_EXACT, h, pos, U(a), n), got = r ? ~0ull : n;
-    if (r || got != n) return 0;
-    if (independent_read(image, b, n, offset + pos) != (int64_t)n) return 0;
-    return !memcmp(a, b, n);
-}
-
-static void probe_paths(void) {
-    static const struct { const char *path, *want; } cases[] = {
-        {"rom:/a/b.bin", "a/b.bin"}, {"rom://a/b.bin", "a/b.bin"}, {"rom:///a/b.bin", "a/b.bin"},
-        {"rom:/a", "a"},             {"rom:/../main", NULL},       {"rom://../a", NULL},
-        {"rom:/a/../b", NULL},       {"rom:/a/./b", NULL},         {"rom:/a//b", NULL},
-        {"rom:/a\\b", NULL},         {"rom:/", NULL},              {"rom://", NULL},
-        {"rom:a", NULL},             {"ro:/a", NULL},              {"romx:/a", NULL},
-        {"rom:/.", NULL},            {"rom:/..", NULL},            {"ROM:/a", NULL},
-    };
-    int bad = 0;
-    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
-        const char *got = romfs_path_relative("rom", cases[i].path);
-        if (cases[i].want ? !got || strcmp(got, cases[i].want) : got != NULL) {
-            bad++;
-            printf("  FAIL: romfs_path_relative(\"rom\", \"%s\") = %s%s%s\n", cases[i].path, got ? "\"" : "",
-                   got ? got : "NULL", got ? "\"" : "");
-        }
-    }
-    checks++;
-    failures += bad > 0;
-    CHECK(!romfs_path_relative(NULL, "rom:/a") && !romfs_path_relative("", ":/a") && !romfs_path_relative("rom", NULL),
-          "romfs_path_relative accepts an empty mount or path");
-    printf("paths: %u romfs_path.h normalisation cases: %s\n", (unsigned)(sizeof cases / sizeof *cases),
-           bad ? "FAIL" : "ok");
-}
-
-static uint64_t probe_romfs(void) {
-    uint64_t count = romfs_file_count(), cache = ~0ull;
-    CHECK(RES(S_QUERY_CACHE, U(&cache)) == 0 && cache == 0, "QueryMountRomCacheSize");
-    CHECK(RES(S_MOUNT_ROM, U("rom"), 0, 0) == 0, "MountRom(\"rom\")");
-    CHECK(RES(S_MOUNT_ROM, U("rom"), 0, 0) == 0, "MountRom(\"rom\") again");
-    CHECK(RES(S_MOUNT_ROM, U("../x"), 0, 0) == FS_R_INVALID, "MountRom with a bad name");
-    probe_paths();
-
-    PlatFile *image = plat_file_open(romfs_image_path());
-    if (!image) rt_fatal("probe-fs: cannot open the RomFS image");
-    uint8_t *a = malloc(HEAD_BYTES), *b = malloc(HEAD_BYTES);
-    need(a && b, "probe buffers");
-    uint64_t step = count / SAMPLES, bytes = 0, sampled = 0, deep = 0, high = 0, largest = 0, lsize = 0;
-    char path[4200], sample[4200] = "";
-    for (uint64_t i = 0, size; i < count; i++)
-        if (romfs_entry(i, NULL, &size) && size > lsize) largest = i, lsize = size;
-    for (uint64_t k = 0; k <= SAMPLES && step; k++) {   // k == SAMPLES: the largest file, beyond the 64
-        uint64_t i = k < SAMPLES ? k * step : largest, off, size, h = 0;
-        int64_t fsize = -1;
-        int type = -1;
-        const char *name = romfs_entry(i, &off, &size);
-        snprintf(path, sizeof path, "rom:/%s", name);
-        if (!*sample && strchr(name, '/') && size >= 256) snprintf(sample, sizeof sample, "%s", name);
-        int ok = RES(S_ENTRY_TYPE, U(&type), U(path)) == 0 && type == FS_ENTRY_FILE;
-        ok = ok && RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_READ) == 0 && romfs_handle(h);
-        ok = ok && RES(S_FILE_SIZE, U(&fsize), h) == 0 && (uint64_t)fsize == size;
-        uint64_t head = size < HEAD_BYTES ? size : HEAD_BYTES;
-        ok = ok && compare_range(image, h, off, 0, head, (int)(k % 3), a, b);
-        bytes += head;
-        if (size > HEAD_BYTES) {
-            uint64_t tail = size - TAIL_BYTES;
-            ok = ok && compare_range(image, h, off, tail, TAIL_BYTES, (int)((k + 1) % 3), a, b);
-            bytes += TAIL_BYTES;
-            deep += k < SAMPLES;
-        }
-        high += k < SAMPLES && off >= (1ull << 32);
-        uint64_t got = ~0ull;
-        ok = ok && RES(S_READ_FILE, U(&got), h, size, U(a), 1) == 0 && got == 0;          // at EOF: 0 bytes
-        ok = ok && RES(S_READ_FILE, U(&got), h, size + 1, U(a), 1) == FS_R_INVALID;      // past EOF
-        if (h) CALL(S_CLOSE_FILE, h);
-        CHECK(ok, "sampled RomFS file %llu (index row %llu)", (unsigned long long)k, (unsigned long long)i);
-        sampled += ok && k < SAMPLES;
-    }
-    printf("romfs: %llu of %d sampled files equal romfs.bin at their index offset (%llu at offsets past 4 GiB, %llu "
-           "over 8 MiB compared by head and tail, %.1f MiB compared), EOF reads ok\n", (unsigned long long)sampled,
-           SAMPLES, (unsigned long long)high, (unsigned long long)deep, bytes / 1048576.0);
-    printf("romfs: largest file (%.1f MiB): head and tail equal romfs.bin\n", lsize / 1048576.0);
-
-    // The same file under "rom:/", "rom://" and "rom:///"; its folder is a directory; traversal and writes refused.
-    uint64_t h = 0, off, size, got = 0;
-    int type = -1;
-    need(*sample, "no sampled file in a folder");
-    uint64_t si = 0;
-    while (strcmp(romfs_entry(si, &off, &size), sample)) si++;
-    int same = 1;
-    for (int slashes = 1; slashes <= 3; slashes++) {
-        snprintf(path, sizeof path, "rom:%.*s%s", slashes, "///", sample);
-        same &= RES(S_ENTRY_TYPE, U(&type), U(path)) == 0 && type == FS_ENTRY_FILE;
-        if (RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_READ)) {
-            same = 0;
-            continue;
-        }
-        same &= RES(S_READ_FILE, U(&got), h, 0, U(a), 256) == 0 && got == 256;
-        same &= independent_read(image, b, 256, off) == 256 && !memcmp(a, b, 256);
-        CALL(S_CLOSE_FILE, h);
-    }
-    CHECK(same, "rom:/, rom:// and rom:/// do not open the same file");
-    snprintf(path, sizeof path, "rom:/%.*s", (int)(strrchr(sample, '/') - sample), sample);
-    CHECK(RES(S_ENTRY_TYPE, U(&type), U(path)) == 0 && type == FS_ENTRY_DIRECTORY, "a sampled file's folder");
-    snprintf(path, sizeof path, "rom://../%s", sample);
-    CHECK(RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_READ) == FS_R_PATH_NOT_FOUND, "rom://../<file> opens");
-    snprintf(path, sizeof path, "rom:/%s.absent", sample);
-    CHECK(RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_READ) == FS_R_PATH_NOT_FOUND, "an absent file opens");
-    uint32_t traversal = RES(S_OPEN_FILE, U(&h), U("rom:/../main"), FS_OPEN_READ);
-    uint32_t write_open = RES(S_OPEN_FILE, U(&h), U("rom:/absent"), FS_OPEN_WRITE);
-    snprintf(path, sizeof path, "rom:/%s", sample);
-    uint32_t write_existing = RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_READ | FS_OPEN_WRITE);
-    printf("romfs: rom:/, rom://, rom:/// same file: %s; rom:/../main -> %#x; write open -> %#x, %#x\n",
-           same ? "ok" : "FAIL", traversal, write_open, write_existing);
-    CHECK(traversal == FS_R_PATH_NOT_FOUND, "rom:/../main -> %#x, expected 0x202", traversal);
-    CHECK(write_open == FS_R_UNSUPPORTED_OPEN && write_existing == FS_R_UNSUPPORTED_OPEN,
-          "write open -> %#x/%#x, expected 0x6402", write_open, write_existing);
-
-    // Overlays (TOTK_ROMFS_PATCHES, TOTK_ROMFS_MODS): served in place of the original, added files and their folders
-    // exist, bytes equal the overlay file.
-    size_t nov = romfs_overlay_count(), ovok = 0;
-    for (size_t k = 0; k < nov; k++) {
-        const char *file;
-        uint64_t osize;
-        int is_added;
-        const char *name = romfs_overlay(k, &file, &osize, &is_added);
-        snprintf(path, sizeof path, "rom:/%s", name);
-        int ok = RES(S_ENTRY_TYPE, U(&type), U(path)) == 0 && type == FS_ENTRY_FILE;
-        char *slash = strrchr(path, '/');
-        if (is_added && slash > path + 5) {
-            *slash = 0;
-            ok = ok && RES(S_ENTRY_TYPE, U(&type), U(path)) == 0 && type == FS_ENTRY_DIRECTORY;
-            *slash = '/';
-        }
-        int64_t fsize = -1;
-        uint64_t n = osize < HEAD_BYTES ? osize : HEAD_BYTES;
-        ok = ok && RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_READ) == 0;
-        if (ok) {
-            ok = RES(S_FILE_SIZE, U(&fsize), h) == 0 && (uint64_t)fsize == osize &&
-                 RES(S_READ_FILE, U(&got), h, 0, U(a), n) == 0 && got == n;
-            CALL(S_CLOSE_FILE, h);
-        }
-        PlatFile *of = plat_file_open(file);
-        ok = ok && of && independent_read(of, b, n, 0) == (int64_t)n && !memcmp(a, b, n);
-        if (of) plat_file_close(of);
-        CHECK(ok, "overlay %zu (%s)", k, is_added ? "added" : "replacement");
-        ovok += ok;
-    }
-    if (nov) printf("romfs: %zu of %zu overlay files served from their overlay\n", ovok, nov);
-    plat_file_close(image);
-    free(a);
-    free(b);
-    return count;
-}
-
-// ---- RomFS folders: every listing against an independent scan of the index rows and the overlays
-// The expected entries of RomFS folder rel ("" = root) into dirs and files (TreeList, name order not kept): every index
-// row and every added overlay file under it, a file with the size it is served with.
-static void rom_expect_add(TreeList *dirs, TreeList *files, const char *name, size_t n, uint64_t i, int added,
-                           uint64_t size) {
-    const char *rest = name + n, *slash = strchr(rest, '/');
-    if (!slash) {
-        if (!added) {   // a replacement overlay serves its own size
-            size_t nov = romfs_overlay_count();
-            for (size_t k = 0; k < nov; k++) {
-                const char *file;
-                uint64_t osize;
-                int is_added;
-                if (!strcmp(romfs_overlay(k, &file, &osize, &is_added), name) && !is_added) size = osize;
-            }
-        }
-        tree_list_add(rest, PLAT_FS_FILE, size, files);
-        return;
-    }
-    char comp[800];
-    size_t len = (size_t)(slash - rest);
-    if (len >= sizeof comp) return;
-    memcpy(comp, rest, len);
-    comp[len] = 0;
-    for (int k = 0; k < dirs->count; k++)
-        if (!strcmp(dirs->entry[k].name, comp)) return;
-    tree_list_add(comp, PLAT_FS_DIR, 0, dirs);
-    (void)i;
-}
-
-static void rom_expect(const char *rel, TreeList *dirs, TreeList *files) {
-    char pre[4200];
-    size_t n = (size_t)snprintf(pre, sizeof pre, "%s%s", rel, *rel ? "/" : "");
-    *dirs = (TreeList){0}, *files = (TreeList){0};
-    uint64_t count = romfs_file_count(), size;
-    for (uint64_t i = 0; i < count; i++) {
-        const char *name = romfs_entry(i, NULL, &size);
-        if (!strncmp(name, pre, n)) rom_expect_add(dirs, files, name, n, i, 0, size);
-    }
-    size_t nov = romfs_overlay_count();
-    for (size_t k = 0; k < nov; k++) {
-        const char *file;
-        uint64_t osize;
-        int is_added;
-        const char *name = romfs_overlay(k, &file, &osize, &is_added);
-        if (is_added && !strncmp(name, pre, n)) rom_expect_add(dirs, files, name, n, k, 1, osize);
-    }
-}
-
-// One RomFS folder listed through the overrides and compared with rom_expect: the same names, kinds and sizes, folders
-// before files, GetDirectoryEntryCount the total before, during and after the reads, the mode bits.
-static int rom_dir_check(const char *mount, const char *rel, int *ndirs, int *nfiles) {
-    char path[4300];
-    snprintf(path, sizeof path, "%s:/%s", mount, rel);
-    TreeList dirs, files;
-    rom_expect(rel, &dirs, &files);
-    int want = dirs.count + files.count, ok = 1, got = 0, seen_file = 0, order = 1;
-    *ndirs = dirs.count, *nfiles = files.count;
-    uint64_t d = 0;
-    int64_t count = -1, n = -1;
-    static DirectoryEntry ents[5];
-    ok &= RES(S_OPEN_DIRECTORY, U(&d), U(path), FS_DIR_DIRECTORIES | FS_DIR_FILES) == 0;
-    ok &= ok && RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == want;
-    char *used = calloc((size_t)want + 1, 1);
-    need(used != NULL, "probe listing");
-    while (ok && RES(S_READ_DIRECTORY, U(&n), U(ents), d, 5) == 0 && n > 0) {
-        for (int64_t k = 0; k < n; k++) {
-            int dir = ents[k].type == FS_ENTRY_DIRECTORY, found = 0;
-            TreeList *l = dir ? &dirs : &files;
-            seen_file |= !dir;
-            order &= !(dir && seen_file);
-            for (int j = 0; j < l->count && !found; j++)
-                if (!strcmp(l->entry[j].name, ents[k].name) && (dir || (uint64_t)ents[k].size == l->entry[j].size)) {
-                    int slot = dir ? j : dirs.count + j;
-                    found = !used[slot];
-                    used[slot] = 1;
-                }
-            ok &= found;
-            got++;
-        }
-        if (got == 5) ok &= RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == want;   // mid-read: still the total
-    }
-    ok &= got == want && order && RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == want;
-    ok &= RES(S_READ_DIRECTORY, U(&n), U(ents), d, 5) == 0 && n == 0;
-    if (d) CALL(S_CLOSE_DIRECTORY, d);
-    free(used);
-    ok &= RES(S_OPEN_DIRECTORY, U(&d), U(path), FS_DIR_DIRECTORIES) == 0 && RES(S_ENTRY_COUNT, U(&count), d) == 0 &&
-          count == dirs.count;
-    CALL(S_CLOSE_DIRECTORY, d);
-    ok &= RES(S_OPEN_DIRECTORY, U(&d), U(path), FS_DIR_FILES | FS_DIR_NO_FILE_SIZE) == 0 &&
-          RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == files.count;
-    CALL(S_CLOSE_DIRECTORY, d);
-    tree_list_free(&dirs);
-    tree_list_free(&files);
-    return ok;
-}
-
-// No RomFS index row lies under folder rel: only the overlays make it.
-static int rom_overlay_only(const char *rel) {
-    char pre[4200];
-    size_t n = (size_t)snprintf(pre, sizeof pre, "%s/", rel);
-    uint64_t lo = 0, hi = romfs_file_count();   // the index is sorted: the first row not below pre
-    while (lo < hi) {
-        uint64_t mid = lo + (hi - lo) / 2;
-        if (strcmp(romfs_entry(mid, NULL, NULL), pre) < 0) lo = mid + 1;
-        else hi = mid;
-    }
-    return lo == romfs_file_count() || strncmp(romfs_entry(lo, NULL, NULL), pre, n);
-}
-
-static void probe_romfs_dirs(void) {
-    // the folders: the root, a top folder, a deep game folder, a folder only an added overlay file makes and a game
-    // folder an added file joins, when the overlays have them
-    char game[4200] = "", top[4200] = "", only[4200] = "", mixed[4200] = "";
-    uint64_t count = romfs_file_count();
-    const char *mid = romfs_entry(count / 2, NULL, NULL);
-    snprintf(game, sizeof game, "%.*s", (int)(strrchr(mid, '/') - mid), mid);
-    snprintf(top, sizeof top, "%.*s", (int)strcspn(mid, "/"), mid);
-    size_t nov = romfs_overlay_count();
-    for (size_t k = 0; k < nov; k++) {
-        const char *file, *name;
-        uint64_t osize;
-        int is_added;
-        name = romfs_overlay(k, &file, &osize, &is_added);
-        const char *slash = strrchr(name, '/');
-        if (!is_added || !slash) continue;
-        char folder[4200];
-        snprintf(folder, sizeof folder, "%.*s", (int)(slash - name), name);
-        char *target = rom_overlay_only(folder) ? only : mixed;
-        if (!*target) snprintf(target, 4200, "%s", folder);
-    }
-    const char *names[5] = {"", top, game, only, mixed};
-    const char *what[5] = {"root", "top folder", "game folder", "overlay-only folder", "game folder with added files"};
-    int listed = 0;
-    for (int k = 0; k < 5; k++) {
-        if (k >= 3 && !*names[k]) {
-            printf("romfs dirs: no %s among the overlays (TOTK_ROMFS_MODS adds one)\n", what[k]);
-            continue;
-        }
-        int nd = 0, nf = 0, ok = rom_dir_check("rom", names[k], &nd, &nf);
-        CHECK(ok, "RomFS %s listing", what[k]);
-        printf("romfs dirs: %s: %d folders, %d files: %s\n", what[k], nd, nf, ok ? "ok" : "FAIL");
-        listed += ok;
-    }
-
-    // paths: the root with any number of '/', a trailing '/', the exact case only, a file is no folder
-    char path[4300], file[4300];
-    uint64_t d = 0, h = 0;
-    int64_t n = -1;
-    int type = -1;
-    static DirectoryEntry ents[2];
-    CHECK(RES(S_ENTRY_TYPE, U(&type), U("rom:/")) == 0 && type == FS_ENTRY_DIRECTORY, "GetEntryType(rom:/)");
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U("rom://"), 3) == 0, "OpenDirectory(rom://)");
-    CALL(S_CLOSE_DIRECTORY, d);
-    snprintf(path, sizeof path, "rom:/%s/", game);
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U(path), 3) == 0 && RES(S_ENTRY_TYPE, U(&type), U(path)) == 0 &&
-          type == FS_ENTRY_DIRECTORY, "a RomFS folder with a trailing '/'");
-    CALL(S_CLOSE_DIRECTORY, d);
-    snprintf(path, sizeof path, "rom:/%s", game);
-    char *letter = path + 5;
-    while (*letter && !((*letter >= 'a' && *letter <= 'z') || (*letter >= 'A' && *letter <= 'Z'))) letter++;
-    if (*letter) {
-        *letter ^= 0x20;
-        CHECK(RES(S_OPEN_DIRECTORY, U(&d), U(path), 3) == FS_R_PATH_NOT_FOUND &&
-              RES(S_ENTRY_TYPE, U(&type), U(path)) == FS_R_PATH_NOT_FOUND, "a RomFS folder in another case");
-        *letter ^= 0x20;
-    }
-    snprintf(file, sizeof file, "rom:/%s", mid);
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U(file), 3) == FS_R_PATH_NOT_FOUND, "OpenDirectory on a RomFS file");
-    snprintf(file + strlen(file), sizeof file - strlen(file), "/");
-    CHECK(RES(S_ENTRY_TYPE, U(&type), U(file)) == FS_R_PATH_NOT_FOUND, "GetEntryType on a RomFS file with '/'");
-    snprintf(file, sizeof file, "rom:/%s", mid);
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U("rom:/absent-folder"), 3) == FS_R_PATH_NOT_FOUND, "an absent RomFS folder");
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U("rom:/../x"), 3) == FS_R_PATH_NOT_FOUND, "rom:/../x");
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U(path), 0) == FS_R_DIR_OPEN_MODE &&
-          RES(S_OPEN_DIRECTORY, U(&d), U(path), 4) == FS_R_DIR_OPEN_MODE &&
-          RES(S_OPEN_DIRECTORY, U(&d), U(path), 3 | 8) == FS_R_DIR_OPEN_MODE &&
-          RES(S_OPEN_DIRECTORY, 0, U(path), 3) == FS_R_NULLPTR, "OpenDirectory mode and argument checks");
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U(path), 3) == 0 && RES(S_READ_DIRECTORY, U(&n), U(ents), d, 0) == 0 &&
-          n == 0 && RES(S_READ_DIRECTORY, U(&n), U(ents), d, -1) == FS_R_INVALID_ARGUMENT &&
-          RES(S_READ_DIRECTORY, U(&n), 0, d, 2) == FS_R_NULLPTR && RES(S_ENTRY_COUNT, 0, d) == FS_R_NULLPTR,
-          "ReadDirectory and GetDirectoryEntryCount argument checks");
-    CALL(S_CLOSE_DIRECTORY, d);
-    // handles are freed at close: many more opens than the table holds
-    int opened = 0;
-    for (int k = 0; k < 4 * NDIRS; k++)
-        if (!RES(S_OPEN_DIRECTORY, U(&d), U("rom:/"), 3)) opened++, CALL(S_CLOSE_DIRECTORY, d);
-    CHECK(opened == 4 * NDIRS, "RomFS folder opens and closes: %d of %d", opened, 4 * NDIRS);
-
-    // read-only: every change is refused with the sdk's RomFsFileSystem code
-    snprintf(path, sizeof path, "rom:/%s", game);
-    uint32_t w[10] = {RES(S_CREATE_FILE, U("rom:/new.bin"), 0), RES(S_CREATE_FILE_OPT, U("rom:/new.bin"), 0, 0),
-                      RES(S_DELETE_FILE, U(file)), RES(S_CREATE_DIRECTORY, U("rom:/newdir")),
-                      RES(S_DELETE_DIRECTORY, U(path)), RES(S_DELETE_RECURSIVE, U(path)),
-                      RES(S_CLEAN_RECURSIVE, U(path)), RES(S_RENAME_FILE, U(file), U("rom:/moved")),
-                      RES(S_RENAME_DIRECTORY, U(path), U("rom:/moved")),
-                      RES(S_WRITE_AT_ONCE, U("rom:/new.bin"), U(ents), 4)};
-    int refused = 0;
-    for (int k = 0; k < 10; k++) refused += w[k] == FS_R_ROMFS_WRITE;
-    CHECK(refused == 10, "RomFS changes refused with %#x: %d of 10", FS_R_ROMFS_WRITE, refused);
-
-    // files: open mode, QueryRange, the exact ReadFile with a ReadOption, ReadFileAtOnce, timestamps
-    uint64_t size = 0, off = 0;
-    romfs_entry(count / 2, &off, &size);
-    static uint8_t info[0x40], whole[1 << 16], cmp[1 << 16];
-    int32_t option = 0;
-    int64_t fsize = 0;
-    CHECK(RES(S_OPEN_FILE, U(&h), U(file), FS_OPEN_READ) == 0 && (CALL(S_OPEN_MODE, h) & 0xffffffff) == FS_OPEN_READ &&
-          RES(S_FILE_SIZE, U(&fsize), h) == 0, "a RomFS file's open mode");
-    memset(info, 0xff, sizeof info);
-    int zero = 1;
-    uint32_t qr = RES(S_QUERY_RANGE, U(info), h, 0, fsize);
-    for (unsigned k = 0; k < sizeof info; k++) zero &= !info[k];
-    CHECK(qr == 0 && zero && RES(S_QUERY_RANGE, U(info), h, -1, 1) == FS_R_INVALID_OFFSET &&
-          RES(S_QUERY_RANGE, U(info), h, fsize + 1, 1) == FS_R_OUT_OF_RANGE &&
-          RES(S_QUERY_RANGE, 0, h, 0, 1) == FS_R_NULLPTR, "QueryRange on a RomFS file");
-    uint64_t take = fsize < (int64_t)sizeof whole ? (uint64_t)fsize : sizeof whole;
-    CHECK(RES(S_READ_EXACT_OPT, h, 0, U(whole), take, U(&option)) == 0 &&
-          RES(S_READ_EXACT_OPT, h, fsize - 1, U(info), 2, U(&option)) == FS_R_OUT_OF_RANGE,
-          "ReadFile(FileHandle, ..., ReadOption) on a RomFS file");
-    CALL(S_CLOSE_FILE, h);
-    if ((uint64_t)fsize <= sizeof whole) {
-        memset(cmp, 0, sizeof cmp);
-        CHECK(RES(S_READ_AT_ONCE, U(file), U(cmp), fsize) == 0 && !memcmp(cmp, whole, (size_t)fsize) &&
-              RES(S_READ_AT_ONCE, U(file), U(cmp), fsize + 1) == FS_R_INVALID_SIZE &&
-              RES(S_READ_AT_ONCE, U("rom:/absent.bin"), U(cmp), 1) == FS_R_PATH_NOT_FOUND, "ReadFileAtOnce on the RomFS");
-    }
-    FileTimeStampRaw ts = {{0}, 0, {0}};
-    CHECK(RES(S_TIME_STAMP_RAW, U(&ts), U(file)) == FS_R_NOT_IMPLEMENTED &&
-          RES(S_TIME_STAMP, U(&ts), U(file)) == FS_R_NOT_IMPLEMENTED, "RomFS timestamps");
-
-    // space and mounts
-    int64_t space = -1;
-    CHECK(RES(S_FREE_SPACE, U(&space), U("rom")) == 0 && space == 0 && RES(S_FREE_SPACE, U(&space), U("rom:/")) == 0 &&
-          RES(S_FREE_SPACE, U(&space), U(path)) == FS_R_INVALID_MOUNT_NAME &&
-          RES(S_TOTAL_SPACE, U(&space), U("rom:/")) == FS_R_ROMFS_TOTAL_SPACE &&
-          RES(S_FREE_SPACE, 0, U("rom")) == FS_R_NULLPTR, "RomFS free and total space");
-    CHECK((CALL(S_IS_MOUNTED, U("rom")) & 0xff) == 1 && (CALL(S_IS_MOUNTED, U("absent")) & 0xff) == 0 &&
-          (CALL(S_IS_PATH_MOUNTED, U(file)) & 0xff) == 1 && (CALL(S_IS_PATH_MOUNTED, U("absent:/x")) & 0xff) == 0 &&
-          (CALL(S_IS_PATH_MOUNTED, U("@Host:/x")) & 0xff) == 0 && (CALL(S_IS_PATH_MOUNTED, 0) & 0xff) == 0,
-          "IsMounted, IsPathMounted (RomFS)");
-    // a second RomFS name (MountRom without a cache): the same files and folders; Unmount takes it, not the first
-    char file2[4300];
-    snprintf(file2, sizeof file2, "rom2:/%s", mid);
-    int nd = 0, nf = 0;
-    CHECK(RES(S_MOUNT_ROM_NOCACHE, U("rom2")) == 0 && (CALL(S_IS_MOUNTED, U("rom2")) & 0xff) == 1 &&
-          RES(S_OPEN_FILE, U(&h), U(file2), FS_OPEN_READ) == 0 && rom_dir_check("rom2", game, &nd, &nf),
-          "a second RomFS mount name");
-    if (h) CALL(S_CLOSE_FILE, h);
-    CALL(S_UNMOUNT, U("rom2"));
-    CALL(S_UNMOUNT, U("rom"));
-    CHECK((CALL(S_IS_MOUNTED, U("rom2")) & 0xff) == 0 && RES(S_OPEN_FILE, U(&h), U(file2), FS_OPEN_READ) ==
-          FS_R_PATH_NOT_FOUND && (CALL(S_IS_MOUNTED, U("rom")) & 0xff) == 1, "Unmount of RomFS names");
-    printf("romfs dirs: %d folders listed equal to the index scan; paths, modes, %d handle reuses, read-only refusals, "
-           "QueryRange, exact reads, ReadFileAtOnce, timestamps, space, IsMounted, a second mount name: %s\n", listed,
-           4 * NDIRS, failures ? "see FAIL lines" : "ok");
-}
-
-// ---- the save mount through the game's calls. What a crash leaves and the next start makes of it is
-// tests/save_store_test.c's.
-#define TX_SIZE 4096
-static uint8_t tx_buf[TX_SIZE];
-
-// Commit as the game does it, then wait for its thread: the checks read the disk next.
-static uint32_t tx_commit(void) {
-    uint32_t r = RES(S_COMMIT, U("save"));
-    fs_save_flush();
-    return r;
-}
-
-// Fill a save file, created when absent, with byte g through the overrides.
-static int tx_write(const char *path, int g) {
-    uint64_t h = 0;
-    int32_t no_flush = 0;
-    memset(tx_buf, g, sizeof tx_buf);
-    uint32_t r = RES(S_CREATE_FILE, U(path), TX_SIZE);
-    if ((r && r != FS_R_ALREADY_EXISTS) || RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_WRITE)) return 0;
-    int ok = RES(S_WRITE_FILE, h, 0, U(tx_buf), TX_SIZE, U(&no_flush)) == 0;
-    CALL(S_CLOSE_FILE, h);
-    return ok;
-}
-
-static int tx_byte(int ok) {
-    for (int i = 1; ok && i < TX_SIZE; i++) ok = tx_buf[i] == tx_buf[0];
-    return ok ? tx_buf[0] : -2;
-}
-
-// The byte a save file is filled with, read through the overrides; -1 absent, -2 short or mixed.
-static int tx_read(const char *path) {
-    uint64_t h = 0, got = 0;
-    if (RES(S_OPEN_FILE, U(&h), U(path), FS_OPEN_READ)) return -1;
-    int ok = RES(S_READ_FILE, U(&got), h, 0, U(tx_buf), TX_SIZE) == 0 && got == TX_SIZE;
-    CALL(S_CLOSE_FILE, h);
-    return tx_byte(ok);
-}
-
-// The same, read from a folder on the disk.
-static int tx_read_disk(const char *dir, const char *name) {
-    char *p = tree_join(dir, name);
-    PlatFile *f = plat_file_open(p);
-    free(p);
-    if (!f) return -1;
-    int ok = independent_read(f, tx_buf, TX_SIZE, 0) == TX_SIZE;
-    plat_file_close(f);
-    return tx_byte(ok);
-}
-
-static int tx_read_committed(const char *name) { return tx_read_disk(save_live_committed(), name); }
-
-static void probe_save_tx(const uint64_t *uid) {
-    const char *a = "save:/tx_a.sav", *b = "save:/tx_b.sav";
-    uint64_t h = 0;
-    char slot[64];
-    CHECK(tx_write(a, 1) && tx_write(b, 1) && fs_save_busy() && tx_commit() == 0 && tx_read_committed("tx_a.sav") == 1 && !fs_save_busy(),
-          "Commit");
-    CHECK(tx_write(a, 2) && tx_write("save:/tx_c.sav", 2) && tx_read(a) == 2 && tx_read_committed("tx_a.sav") == 1 &&
-          tx_read_committed("tx_c.sav") == -1, "changes no Commit took: the game sees them, the committed save does not have them");
-    CALL(S_UNMOUNT, U("save"));
-    CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0 && tx_read(a) == 1 && tx_read("save:/tx_c.sav") == -1, "Unmount drops them");
-
-    // Commit returns before it is done: a write after it stays out of it, an Unmount after it waits for it
-    uint32_t commits = fs_save_commit_count(), saves = fs_save_commits(slot, sizeof slot);
-    CHECK(tx_write(a, 3) && RES(S_COMMIT, U("save")) == 0 && tx_write(a, 4) && tx_read(a) == 4 && (fs_save_flush(), tx_read_committed("tx_a.sav") == 3),
-          "a write after Commit: committed %d", tx_read_committed("tx_a.sav"));
-    CHECK(RES(S_COMMIT, U("save")) == 0, "Commit before Unmount");
-    CALL(S_UNMOUNT, U("save"));
-    CHECK(tx_read_committed("tx_a.sav") == 4 && RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0 && tx_read(a) == 4, "an Unmount after Commit");
-    CHECK(tx_write(a, 4) && tx_commit() == 0 && fs_save_commit_count() == commits + 3 && fs_save_commits(slot, sizeof slot) == saves + 2,
-          "a Commit of the same bytes is no new save");
-
-    // the read-only mount shows the committed save and refuses changes
-    CHECK(tx_write(a, 99) && RES(S_MOUNT_SAVE_RO, U("ro"), TOTK_APPLICATION_ID, U(uid)) == 0 && tx_read("ro:/tx_a.sav") == 4 &&
-          RES(S_OPEN_FILE, U(&h), U("ro:/tx_a.sav"), FS_OPEN_WRITE) == FS_R_UNSUPPORTED_OPEN && RES(S_CREATE_FILE, U("ro:/x"), 0) == FS_R_UNSUPPORTED_OPEN &&
-          RES(S_RENAME_FILE, U("save:/tx_a.sav"), U("ro:/y")) == FS_R_INVALID_PATH, "MountSaveDataReadOnly");
-    CALL(S_UNMOUNT, U("ro"));
-    CHECK(RES(S_DELETE_FILE, U(a)) == 0 && RES(S_DELETE_FILE, U(b)) == 0 && tx_commit() == 0 && tx_read_committed("tx_a.sav") == -1,
-          "Commit of deletions");
-    printf("save: commits, changes without one, a write and an Unmount right after one, the read-only mount: %s\n", failures ? "see FAIL lines" : "ok");
-}
-
-// ---- the folder and file calls on one storage mount (save, temporary, cache, SD card), error paths with them
-static void probe_mount_ops(const char *m) {
-    char p[16][128];
-    const char *const leaf[16] = {"d", "d/a", "d/b", "d/sub", "d/sub/c", "d/w", "absent", "d/sub2", "d/sub2/x", "",
-                                  "d/w2", "e", "d/absent", "", "", ""};
-    for (int k = 0; k < 16; k++) snprintf(p[k], sizeof p[k], "%s:/%s", m, leaf[k]);
-    static uint8_t data[100], back[100], info[0x40];
-    for (unsigned k = 0; k < sizeof data; k++) data[k] = (uint8_t)(k * 13 + 1);
-    uint64_t d = 0, h = 0;
-    int64_t count = -1, space = -1, total = -1;
-    int type = -1;
-    int32_t option = 0;
-    static DirectoryEntry ents[4];
-    int ok = 1, step = 0;
-#define STEP(c) do { step++; if (!(c)) { ok = 0; printf("  FAIL: %s: step %d: %s\n", m, step, #c); } } while (0)
-    STEP(RES(S_CREATE_DIRECTORY, U(p[0])) == 0 && RES(S_CREATE_FILE, U(p[1]), 10) == 0 &&
-         RES(S_CREATE_FILE_OPT, U(p[2]), 0, 0) == 0 && RES(S_CREATE_DIRECTORY, U(p[3])) == 0 &&
-         RES(S_CREATE_FILE, U(p[4]), 1) == 0);
-    STEP(RES(S_OPEN_DIRECTORY, U(&d), U(p[0]), 3) == 0 && RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == 3 &&
-         RES(S_READ_DIRECTORY, U(&count), U(ents), d, 4) == 0 && count == 3 && RES(S_ENTRY_COUNT, U(&count), d) == 0 &&
-         count == 3);
-    CALL(S_CLOSE_DIRECTORY, d);
-    STEP(RES(S_OPEN_DIRECTORY, U(&d), U(p[0]), 1) == 0 && RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == 1);
-    CALL(S_CLOSE_DIRECTORY, d);
-    STEP(RES(S_OPEN_DIRECTORY, U(&d), U(p[0]), 2 | FS_DIR_NO_FILE_SIZE) == 0 && RES(S_ENTRY_COUNT, U(&count), d) == 0 &&
-         count == 2);
-    CALL(S_CLOSE_DIRECTORY, d);
-    STEP(RES(S_OPEN_DIRECTORY, U(&d), U(p[1]), 3) == FS_R_PATH_NOT_FOUND &&
-         RES(S_OPEN_DIRECTORY, U(&d), U(p[6]), 3) == FS_R_PATH_NOT_FOUND &&
-         RES(S_OPEN_DIRECTORY, U(&d), U(p[0]), 0) == FS_R_DIR_OPEN_MODE &&
-         RES(S_OPEN_DIRECTORY, U(&d), U(p[0]), 5) == FS_R_DIR_OPEN_MODE);
-
-    // whole-file calls
-    STEP(RES(S_WRITE_AT_ONCE, U(p[5]), U(data), sizeof data) == 0 &&
-         RES(S_WRITE_AT_ONCE, U(p[5]), U(data), sizeof data) == FS_R_ALREADY_EXISTS);
-    memset(back, 0, sizeof back);
-    STEP(RES(S_READ_AT_ONCE, U(p[5]), U(back), sizeof back) == 0 && !memcmp(back, data, sizeof data) &&
-         RES(S_READ_AT_ONCE, U(p[5]), U(back), sizeof back - 1) == FS_R_INVALID_SIZE &&
-         RES(S_READ_AT_ONCE, U(p[6]), U(back), 1) == FS_R_PATH_NOT_FOUND);
-    STEP(RES(S_WRITE_AT_ONCE, U(p[10]), 0, 0) == 0 && RES(S_READ_AT_ONCE, U(p[10]), 0, 0) == 0);
-
-    // a handle's open mode, QueryRange, the exact read with a ReadOption
-    STEP(RES(S_OPEN_FILE, U(&h), U(p[5]), FS_OPEN_READ) == 0 && (CALL(S_OPEN_MODE, h) & 0xffffffff) == FS_OPEN_READ);
-    memset(info, 0xff, sizeof info);
-    int zero = 1;
-    uint32_t qr = RES(S_QUERY_RANGE, U(info), h, 0, 10);
-    for (unsigned k = 0; k < sizeof info; k++) zero &= !info[k];
-    STEP(qr == 0 && zero && RES(S_QUERY_RANGE, U(info), h, sizeof data + 1, 1) == FS_R_OUT_OF_RANGE &&
-         RES(S_QUERY_RANGE, U(info), h, -1, 1) == FS_R_INVALID_OFFSET);
-    STEP(RES(S_READ_EXACT_OPT, h, 0, U(back), sizeof back, U(&option)) == 0 &&
-         RES(S_READ_EXACT_OPT, h, 1, U(back), sizeof back, U(&option)) == FS_R_OUT_OF_RANGE);
-    CALL(S_CLOSE_FILE, h);
-    STEP(RES(S_OPEN_FILE, U(&h), U(p[5]), FS_OPEN_WRITE | FS_OPEN_APPEND) == 0 &&
-         (CALL(S_OPEN_MODE, h) & 0xffffffff) == (FS_OPEN_WRITE | FS_OPEN_APPEND));
-    CALL(S_CLOSE_FILE, h);
-    STEP(RES(S_QUERY_RANGE, U(info), FILE_BASE + NFILES - 1, 0, 1) == FS_R_INVALID_ARGUMENT &&
-         (CALL(S_OPEN_MODE, FILE_BASE + NFILES - 1) & 0xffffffff) == 0);
-
-    // timestamps: every time the last write, the local-time flag clear; FileTimeStamp takes 0x19 bytes
-    FileTimeStampRaw ts;
-    static uint8_t dbg[0x20];
-    memset(&ts, 0xee, sizeof ts);
-    memset(dbg, 0xee, sizeof dbg);
-    int64_t now = (int64_t)time(NULL);
-    STEP(RES(S_TIME_STAMP_RAW, U(&ts), U(p[5])) == 0 && ts.time[0] == ts.time[1] && ts.time[1] == ts.time[2] &&
-         ts.time[0] > now - 86400 && ts.time[0] < now + 86400 && !ts.is_local_time);
-    STEP(RES(S_TIME_STAMP_RAW, U(&ts), U(p[0])) == 0 && RES(S_TIME_STAMP, U(dbg), U(p[0])) == 0 &&
-         !memcmp(dbg, &ts, 0x19) && dbg[0x19] == 0xee);
-    STEP(RES(S_TIME_STAMP_RAW, U(&ts), U(p[6])) == FS_R_PATH_NOT_FOUND && RES(S_TIME_STAMP, 0, U(p[5])) == FS_R_NULLPTR);
-
-    // space, mounts
-    STEP(RES(S_FREE_SPACE, U(&space), U(m)) == 0 && space > 0 && RES(S_FREE_SPACE, U(&space), U(p[9])) == 0 &&
-         RES(S_TOTAL_SPACE, U(&total), U(p[9])) == 0 && total >= space &&
-         RES(S_FREE_SPACE, U(&space), U(p[0])) == FS_R_INVALID_MOUNT_NAME &&
-         RES(S_TOTAL_SPACE, U(&total), U(p[6])) == FS_R_PATH_NOT_FOUND);
-    STEP((CALL(S_IS_MOUNTED, U(m)) & 0xff) == 1 && (CALL(S_IS_PATH_MOUNTED, U(p[6])) & 0xff) == 1 &&
-         RES(S_MOUNT_ROM, U(m), 0, 0) == FS_R_ALREADY_EXISTS);
-
-    // DeleteDirectory, RenameDirectory, CleanDirectoryRecursively
-    STEP(RES(S_DELETE_DIRECTORY, U(p[0])) == FS_R_NOT_EMPTY && RES(S_DELETE_DIRECTORY, U(p[1])) == FS_R_PATH_NOT_FOUND &&
-         RES(S_DELETE_DIRECTORY, U(p[6])) == FS_R_PATH_NOT_FOUND && RES(S_DELETE_DIRECTORY, U(p[9])) == FS_R_INVALID_PATH &&
-         RES(S_DELETE_RECURSIVE, U(p[9])) == FS_R_INVALID_PATH);
-    STEP(RES(S_RENAME_DIRECTORY, U(p[3]), U(p[7])) == 0 && RES(S_ENTRY_TYPE, U(&type), U(p[7])) == 0 &&
-         type == FS_ENTRY_DIRECTORY && RES(S_ENTRY_TYPE, U(&type), U(p[3])) == FS_R_PATH_NOT_FOUND);
-    STEP(RES(S_RENAME_DIRECTORY, U(p[1]), U(p[11])) == FS_R_PATH_NOT_FOUND &&
-         RES(S_RENAME_DIRECTORY, U(p[0]), U(p[8])) == FS_R_INVALID_PATH &&
-         RES(S_RENAME_DIRECTORY, U(p[7]), U(p[1])) == FS_R_ALREADY_EXISTS &&
-         RES(S_RENAME_DIRECTORY, U(p[12]), U(p[11])) == FS_R_PATH_NOT_FOUND &&
-         RES(S_RENAME_DIRECTORY, U(p[0]), U("nomount:/e")) == FS_R_PATH_NOT_FOUND);
-    STEP(RES(S_CLEAN_RECURSIVE, U(p[0])) == 0 && RES(S_OPEN_DIRECTORY, U(&d), U(p[0]), 3) == 0 &&
-         RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == 0);
-    CALL(S_CLOSE_DIRECTORY, d);
-    STEP(RES(S_CLEAN_RECURSIVE, U(p[6])) == FS_R_PATH_NOT_FOUND && RES(S_DELETE_DIRECTORY, U(p[0])) == 0 &&
-         RES(S_ENTRY_TYPE, U(&type), U(p[0])) == FS_R_PATH_NOT_FOUND);
-    int opened = 0;
-    for (int k = 0; k < 4 * NDIRS; k++)
-        if (!RES(S_OPEN_DIRECTORY, U(&d), U(p[9]), 3)) opened++, CALL(S_CLOSE_DIRECTORY, d);
-    STEP(opened == 4 * NDIRS);
-#undef STEP
-    CHECK(ok, "folder and file calls on %s:", m);
-    printf("storage %s: directories (count, modes, delete, rename, clean), whole-file reads and writes, open mode, "
-           "QueryRange, exact reads, timestamps, space, IsMounted (%d steps): %s\n", m, step, ok ? "ok" : "FAIL");
-}
-
-static void probe_quicksave_copy(void) {
-    char *dst = tree_join(profile, "probe-quicksave");
-    for (int g = 81; g < 83; g++)
-        CHECK((g > 81 || RES(S_CREATE_DIRECTORY, U("save:/probe_quick")) == 0) && tx_write("save:/probe_quick/a.sav", g) &&
-              tx_write("save:/probe_quick/b.sav", g) && tx_commit() == 0 && fs_save_copy_slot("probe_quick", dst) == 0 &&
-              fs_save_recover_slot(dst) == 0 && tx_read_disk(dst, "a.sav") == g && tx_read_disk(dst, "b.sav") == g, "quick save %d", g);
-    CHECK(tree_delete(dst, 0, NULL) == 0, "delete the quick save");
-    free(dst);
-}
-
-// The selected save and the quicksave deliberately differ; a missing quicksave file must never mix them.
-static void probe_quickload_reads(void) {
-    char *snapshot = tree_join(profile, "probe-quickload"), *a = tree_join(snapshot, "a.sav"), *b = tree_join(snapshot, "b.sav");
-    CHECK(RES(S_CREATE_DIRECTORY, U("save:/slot_98")) == 0 &&
-          RES(S_CREATE_DIRECTORY, U("save:/slot_98/nested")) == 0 &&
-          RES(S_CREATE_DIRECTORY, U("save:/slot_word")) == 0 &&
-          tx_write("save:/slot_98/a.sav", 91) && tx_write("save:/slot_98/b.sav", 91) &&
-          tx_write("save:/slot_98/nested/a.sav", 92) && tx_write("save:/slot_word/a.sav", 93) &&
-          tx_write("save:/quickload-outside.sav", 94), "quick load: synthetic selected save files");
-    memset(tx_buf, 95, sizeof tx_buf);
-    CHECK(plat_fs_mkdir(snapshot) == 0 && plat_file_write(a, tx_buf, sizeof tx_buf),
-          "quick load: snapshot contains only its own a.sav");
-    fs_save_read_from(snapshot);
-    CHECK(tx_read("save:/slot_98/a.sav") == 95 && fs_save_read_from_hits() == 1,
-          "quick load: a matching file reads the snapshot and counts a successful redirect");
-    uint64_t h = 0;
-    uint32_t r = RES(S_OPEN_FILE, U(&h), U("save:/slot_98/b.sav"), FS_OPEN_READ);
-    CHECK(r == FS_R_PATH_NOT_FOUND && fs_save_read_from_hits() == 1,
-          "quick load: missing snapshot file cannot fall back to the selected save");
-    if (!r) CALL(S_CLOSE_FILE, h);
-    CHECK(plat_fs_mkdir(b) == 0, "quick load: invalid snapshot file is a directory");
-    r = RES(S_OPEN_FILE, U(&h), U("save:/slot_98/b.sav"), FS_OPEN_READ);
-    CHECK(r == FS_R_PATH_NOT_FOUND && fs_save_read_from_hits() == 1,
-          "quick load: invalid snapshot file cannot fall back to the selected save");
-    if (!r) CALL(S_CLOSE_FILE, h);
-    CHECK(tx_read("save:/quickload-outside.sav") == 94 && tx_read("save:/slot_98/nested/a.sav") == 92 &&
-          tx_read("save:/slot_word/a.sav") == 93 && fs_save_read_from_hits() == 1,
-          "quick load: outside-slot, nested and nonnumeric slot paths remain ordinary reads");
-    r = RES(S_OPEN_FILE, U(&h), U("save:/slot_98/a.sav"), FS_OPEN_READ | FS_OPEN_WRITE);
-    uint64_t got = 0;
-    int original = !r && RES(S_READ_FILE, U(&got), h, 0, U(tx_buf), TX_SIZE) == 0 && got == TX_SIZE;
-    if (!r) CALL(S_CLOSE_FILE, h);
-    CHECK(original && tx_byte(original) == 91 && fs_save_read_from_hits() == 1,
-          "quick load: writable opens still read the regular save");
-    char long_path[PATH_CAP + 32];
-    memset(long_path, 'x', sizeof long_path - 1);
-    long_path[sizeof long_path - 1] = 0;
-    fs_save_read_from(long_path);
-    r = RES(S_OPEN_FILE, U(&h), U("save:/slot_98/a.sav"), FS_OPEN_READ);
-    CHECK(r == FS_R_PATH_NOT_FOUND && fs_save_read_from_hits() == 0,
-          "quick load: an oversized snapshot directory cannot fall back or count a hit");
-    if (!r) CALL(S_CLOSE_FILE, h);
-    long_path[PATH_CAP - 2] = 0;
-    fs_save_read_from(long_path);
-    r = RES(S_OPEN_FILE, U(&h), U("save:/slot_98/a.sav"), FS_OPEN_READ);
-    CHECK(r == FS_R_PATH_NOT_FOUND && fs_save_read_from_hits() == 0,
-          "quick load: an oversized combined file path cannot fall back or count a hit");
-    if (!r) CALL(S_CLOSE_FILE, h);
-    fs_save_read_from(NULL);
-    CHECK(tx_read("save:/slot_98/a.sav") == 91 && tx_read("save:/slot_98/b.sav") == 91,
-          "quick load: ending the redirect restores ordinary selected-save reads");
-    CHECK(tx_commit() == 0 && !fs_save_busy(), "quick load: synthetic save writes leave no pending transaction");
-    CHECK(tree_delete(snapshot, 0, NULL) == 0, "quick load: delete the probe's private snapshot");
-    free(b);
-    free(a);
-    free(snapshot);
-}
-
-static void probe_storage(void) {
-    char tmp[PLAT_PATH_MAX * 3], dir[PLAT_PATH_MAX * 3 + 64];
-    need(plat_temp_dir(tmp, sizeof tmp), "temporary directory");
-    snprintf(dir, sizeof dir, "%s/totk-probe-fs-%u", tmp, plat_process_id());
-    tree_delete(dir, 0, NULL);
-    fs_host_set_profile(dir);
-    uint64_t uid[2], other[2], h = 0, h2 = 0, d = 0, l = 0;
-    account_uid(uid);
-    other[0] = uid[0] ^ 1, other[1] = uid[1];
-    static uint8_t data[65536], back[65536];
-    for (unsigned i = 0; i < sizeof data; i++) data[i] = (uint8_t)(i * 7 + (i >> 8));
-    int32_t no_flush = 0, flush = 1;
-    int64_t size = -1, count = -1;
-    uint64_t got = 0;
-    int type = -1;
-
-    CHECK(RES(S_MOUNT_SAVE, U("save"), U(other)) == FS_R_TARGET_NOT_FOUND, "MountSaveData for another user");
-    CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0, "MountSaveData");
-    CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == FS_R_ALREADY_EXISTS, "MountSaveData twice");
-    CHECK((CALL(S_SAVE_EXISTS, TOTK_APPLICATION_ID, U(uid)) & 0xff) == 1 &&
-          (CALL(S_SAVE_EXISTS, TOTK_APPLICATION_ID + 0x1000, U(uid)) & 0xff) == 0, "IsSaveDataExisting");
-    CHECK(RES(S_MOUNT_SAVE_RO, U("other"), TOTK_APPLICATION_ID + 0x1000, U(uid)) == FS_R_TARGET_NOT_FOUND,
-          "MountSaveDataReadOnly of another title");
-    CHECK(!fs_save_busy(), "idle at start");
-
-    // create, write, commit
-    CHECK(RES(S_CREATE_FILE, U("save:/probe.sav"), 0) == 0 && fs_save_busy(), "CreateFile");
-    CHECK(RES(S_CREATE_FILE, U("save:/probe.sav"), 0) == FS_R_ALREADY_EXISTS, "CreateFile twice");
-    CHECK(RES(S_OPEN_FILE, U(&h), U("save:/probe.sav"), FS_OPEN_WRITE) == 0, "OpenFile for writing");
-    CHECK(RES(S_WRITE_FILE, h, 0, U(data), 16, U(&no_flush)) == FS_R_APPEND_REQUIRED, "a growing write without append");
-    CALL(S_CLOSE_FILE, h);
-    CHECK(RES(S_OPEN_FILE, U(&h), U("save:/probe.sav"), FS_OPEN_WRITE | FS_OPEN_APPEND) == 0, "OpenFile for append");
-    CHECK(RES(S_WRITE_FILE, h, 0, U(data), sizeof data / 2, U(&no_flush)) == 0 &&
-          RES(S_WRITE_FILE, h, sizeof data / 2, U(data + sizeof data / 2), sizeof data / 2, U(&flush)) == 0,
-          "WriteFile");
-    CHECK(RES(S_FILE_SIZE, U(&size), h) == 0 && size == sizeof data, "GetFileSize after writing");
-    CHECK(RES(S_READ_FILE, U(&got), h, 0, U(back), 16) == FS_R_OPEN_MODE, "ReadFile on a write-only handle");
-    CHECK(RES(S_FLUSH_FILE, h) == 0, "FlushFile");
-    CHECK(fs_save_busy(), "a save file open for writing does not count as a save in progress");
-    CALL(S_CLOSE_FILE, h);
-    CHECK(fs_save_busy(), "closed but uncommitted save data does not count as a save in progress");
-    CHECK(tx_commit() == 0 && !fs_save_busy(), "Commit");
-    CHECK(RES(S_COMMIT, U("nomount")) == FS_R_PATH_NOT_FOUND, "Commit of an unknown mount");
-
-    // paths
-    CHECK(RES(S_CREATE_FILE, U("save:/../x"), 0) == FS_R_INVALID_PATH, "save:/../x");
-    CHECK(RES(S_CREATE_FILE, U("save:/a\\b"), 0) == FS_R_INVALID_PATH, "save:/a\\b");
-    CHECK(RES(S_CREATE_FILE, U("save:/a:b"), 0) == FS_R_INVALID_PATH, "save:/a:b");
-    CHECK(RES(S_CREATE_FILE, U("save:/a."), 0) == FS_R_INVALID_PATH, "save:/a.");
-    CHECK(RES(S_CREATE_FILE, U("nomount:/x"), 0) == FS_R_PATH_NOT_FOUND, "a path on no mount");
-
-    // directories
-    CHECK(RES(S_CREATE_DIRECTORY, U("save:/dir")) == 0 && RES(S_CREATE_FILE, U("save:/dir/inner.bin"), 8) == 0,
-          "CreateDirectory");
-    CHECK(RES(S_ENTRY_TYPE, U(&type), U("save:/dir")) == 0 && type == FS_ENTRY_DIRECTORY, "GetEntryType (directory)");
-    static DirectoryEntry ents[8];
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U("save:/"), 3) == 0, "OpenDirectory");
-    CHECK(RES(S_READ_DIRECTORY, U(&count), U(ents), d, 8) == 0 && count == 2, "ReadDirectory count %lld",
-          (long long)count);
-    int seen = 0;
-    for (int i = 0; i < count && i < 8; i++) {
-        if (!strcmp(ents[i].name, "dir") && ents[i].type == FS_ENTRY_DIRECTORY) seen |= 1;
-        if (!strcmp(ents[i].name, "probe.sav") && ents[i].type == FS_ENTRY_FILE && ents[i].size == sizeof data)
-            seen |= 2;
-    }
-    CHECK(seen == 3, "ReadDirectory entries");
-    CHECK(RES(S_READ_DIRECTORY, U(&count), U(ents), d, 8) == 0 && count == 0, "ReadDirectory at the end");
-    CALL(S_CLOSE_DIRECTORY, d);
-    CHECK(RES(S_OPEN_DIRECTORY, U(&d), U("save:/"), 2) == 0 && RES(S_READ_DIRECTORY, U(&count), U(ents), d, 8) == 0 &&
-          count == 1 && ents[0].type == FS_ENTRY_FILE, "ReadDirectory, files only");
-    CALL(S_CLOSE_DIRECTORY, d);
-
-    CHECK(tx_commit() == 0, "Commit of the directories");
-
-    // reopen after unmount: the bytes come back through the overrides and are on disk
-    CALL(S_UNMOUNT, U("save"));
-    CHECK(RES(S_OPEN_FILE, U(&h), U("save:/probe.sav"), FS_OPEN_READ) == FS_R_PATH_NOT_FOUND, "open after Unmount");
-    CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0, "MountSaveData again");
-    CHECK(RES(S_OPEN_FILE, U(&h), U("save:/probe.sav"), FS_OPEN_READ) == 0, "reopen");
-    memset(back, 0, sizeof back);
-    CHECK(RES(S_FILE_SIZE, U(&size), h) == 0 && size == sizeof data &&
-          RES(S_READ_EXACT, h, 0, U(back), sizeof back) == 0 && !memcmp(back, data, sizeof data), "reopened bytes");
-    CHECK(RES(S_READ_FILE, U(&got), h, sizeof data - 10, U(back), 100) == 0 && got == 10, "short read at the end");
-    CHECK(RES(S_WRITE_FILE, h, 0, U(data), 1, U(&no_flush)) == FS_R_OPEN_MODE, "WriteFile on a read-only handle");
-    CALL(S_CLOSE_FILE, h);
-    char host[1200];
-    snprintf(host, sizeof host, "%s/save/%016llx%016llx/probe.sav", dir, (unsigned long long)uid[1],
-             (unsigned long long)uid[0]);
-    PlatFile *f = plat_file_open(host);
-    memset(back, 0, sizeof back);
-    CHECK(f && independent_read(f, back, sizeof back, 0) == sizeof back && !memcmp(back, data, sizeof data),
-          "the save file on disk");
-    if (f) plat_file_close(f);
-
-    // resize, rename, delete
-    CHECK(RES(S_OPEN_FILE, U(&h), U("save:/probe.sav"), FS_OPEN_READ | FS_OPEN_WRITE) == 0 &&
-          RES(S_SET_FILE_SIZE, h, 100) == 0 && RES(S_FILE_SIZE, U(&size), h) == 0 && size == 100, "SetFileSize");
-    CHECK(RES(S_OPEN_FILE, U(&h2), U("save:/probe.sav"), FS_OPEN_READ) == 0, "a second handle on one file");
-    CALL(S_CLOSE_FILE, h2);
-    CALL(S_CLOSE_FILE, h);
-    CHECK(RES(S_RENAME_FILE, U("save:/probe.sav"), U("save:/dir/inner.bin")) == FS_R_ALREADY_EXISTS,
-          "RenameFile over an existing file");
-    CHECK(RES(S_RENAME_FILE, U("save:/probe.sav"), U("save:/renamed.sav")) == 0 &&
-          RES(S_ENTRY_TYPE, U(&type), U("save:/renamed.sav")) == 0 && type == FS_ENTRY_FILE &&
-          RES(S_ENTRY_TYPE, U(&type), U("save:/probe.sav")) == FS_R_PATH_NOT_FOUND, "RenameFile");
-    CHECK(RES(S_DELETE_FILE, U("save:/renamed.sav")) == 0 &&
-          RES(S_DELETE_FILE, U("save:/renamed.sav")) == FS_R_PATH_NOT_FOUND, "DeleteFile");
-    CHECK(RES(S_DELETE_RECURSIVE, U("save:/dir")) == 0 &&
-          RES(S_ENTRY_TYPE, U(&type), U("save:/dir")) == FS_R_PATH_NOT_FOUND, "DeleteDirectoryRecursively");
-    CHECK(tx_commit() == 0 && !fs_save_busy(), "Commit after the changes");
-    probe_mount_ops("save");
-    uint8_t save_there = 0;
-    CHECK((CALL(S_SAVE_EXISTS_UID, U(uid)) & 0xff) == 1 && (CALL(S_SAVE_EXISTS_UID, U(other)) & 0xff) == 0 &&
-          RES(S_SAVE_EXISTS_OUT, U(&save_there), U(uid)) == 0 && save_there == 1 &&
-          RES(S_SAVE_EXISTS_OUT, 0, U(uid)) == FS_R_NULLPTR, "IsSaveDataExisting(Uid), (bool*, Uid)");
-    CHECK(RES(S_COMMIT_SAVE, U("save")) == 0 && (fs_save_flush(), !fs_save_busy()) &&
-          RES(S_COMMIT_SAVE, U("nomount")) == FS_R_PATH_NOT_FOUND, "CommitSaveData");
-    probe_save_tx(uid);
-    probe_quicksave_copy();
-    probe_quickload_reads();
-
-    // temporary and cache storage
-    CHECK(RES(S_MOUNT_TEMP, U("temp")) == 0 && RES(S_CREATE_FILE, U("temp:/t.bin"), 4) == 0 && !fs_save_busy(),
-          "temporary storage");
-    CHECK(RES(S_CREATE_CACHE, 3, 1 << 20, 1 << 20) == 0 && RES(S_CREATE_CACHE, 3, 1 << 20, 1 << 20) ==
-          FS_R_ALREADY_EXISTS, "CreateCacheStorage");
-    CHECK(RES(S_MOUNT_CACHE, U("cache"), 3) == 0 && RES(S_MOUNT_CACHE, U("cache9"), 9) == FS_R_TARGET_NOT_FOUND,
-          "MountCacheStorage");
-    CacheStorageInfo infos[4];
-    int ncache = -1;
-    CHECK(RES(S_OPEN_CACHE_LIST, U(&l)) == 0 && RES(S_READ_CACHE_LIST, U(&ncache), U(infos), l, 4) == 0 &&
-          ncache == 1 && infos[0].index == 3, "cache storage list");
-    CALL(S_CLOSE_CACHE_LIST, l);
-    CALL(S_SET_PRIORITY, 1);
-    probe_mount_ops("temp");
-    probe_mount_ops("cache");
-    CALL(S_UNMOUNT, U("cache"));
-    CALL(S_UNMOUNT, U("temp"));
-    CHECK(RES(S_DELETE_CACHE, 3) == 0, "DeleteCacheStorage");
-    // MountCacheStorage(name): index 0
-    CHECK(RES(S_MOUNT_CACHE0, U("cache0")) == FS_R_TARGET_NOT_FOUND && RES(S_CREATE_CACHE, 0, 1 << 20, 1 << 20) == 0 &&
-          RES(S_MOUNT_CACHE0, U("cache0")) == 0, "MountCacheStorage(name)");
-    CALL(S_UNMOUNT, U("cache0"));
-    CHECK(RES(S_DELETE_CACHE, 0) == 0, "DeleteCacheStorage(0)");
-    CHECK(RES(S_MOUNT_SDCARD, U("sd")) == 0, "MountSdCard");
-    probe_mount_ops("sd");
-    CALL(S_UNMOUNT, U("sd"));
-    CALL(S_UNMOUNT, U("save"));
-
-    int removed = !tree_delete(dir, 0, NULL) && !tree_exists(dir);
-    CHECK(removed, "the temporary profile was not deleted");
-    printf("storage: save create/write/commit/reopen, directories, rename/delete, temporary and cache storage in a "
-           "temporary profile: %s; profile deleted: %s\n", failures ? "see FAIL lines" : "ok", removed ? "yes" : "no");
-}
-
-int probe_fs(void) {
-    fs_init();
-    for (int i = 0; i < NPROBE; i++) {
-        GuestFn fn = hostfn_override(probe_symbols[i]);
-        if (!fn) rt_fatal("probe-fs: no HOST_OVERRIDE for %s", probe_symbols[i]);
-        probe_addr[i] = hostfn_register(probe_symbols[i], fn);
-    }
-    printf("overrides: %d nn::fs overrides registered\n", NPROBE);
-    pcpu = plat_aligned_alloc(sizeof(Cpu), 64);
-    need(pcpu != NULL, "probe Cpu");
-    memset(pcpu, 0, sizeof *pcpu);
-    rt_fpcr_threshold(pcpu);
-    uint8_t *stack = mem_kernel_alloc(0x10000, 16);
-    pcpu->sp = (uint64_t)(uintptr_t)stack + 0x10000;
-    pcpu->excl_addr = ~0ull;
-    for (int r = 19; r < 30; r++) pcpu->x[r] = 0x1900 + r;
-    CALL(S_INITIALIZE, 0);   // nn::fs::InitializeForApplication: fs_init again, idempotent
-    uint64_t files = probe_romfs();
-    probe_romfs_dirs();
-    probe_storage();
-    int open_files = 0, open_dirs = 0;
-    for (int i = 0; i < NFILES; i++) open_files += files_slots[i].state != 0;
-    for (int i = 0; i < NDIRS; i++) open_dirs += dirs_slots[i].state != 0;
-    CHECK(!open_files && !open_dirs, "handles left open: %d files, %d directories", open_files, open_dirs);
-    int kept = 1;
-    for (int r = 19; r < 30; r++) kept &= pcpu->x[r] == 0x1900u + r;
-    CHECK(kept && pcpu->sp == (uint64_t)(uintptr_t)stack + 0x10000, "an override lost a callee-saved register");
-    mem_kernel_free(stack, 0x10000);
-    plat_aligned_free(pcpu);
-    if (failures) {
-        printf("probe-fs: FAILED (%d of %d checks)\n", failures, checks);
-        return 1;
-    }
-    printf("probe-fs: passed (%llu files, %d sampled)\n", (unsigned long long)files, SAMPLES);
-    return 0;
-}
+CALL("24InitializeForApplicationEv", (void)c; fs_init())
+CALL("26SetPriorityOnCurrentThreadENS0_8PriorityE", (void)c)   // the order of requests inside the console's file service
+// mounts
+PATH("8MountRomEPKcPvm", "MountRom", 0, mount_rom(P(0)))
+PATH("8MountRomEPKc", "MountRom", 0, mount_rom(P(0)))
+CALL("22QueryMountRomCacheSizeEPm", uint64_t *size = P(0); if (size) *size = 0; ret_x(c, size ? 0 : FS_R_INVALID))   // needs none
+PATH("13MountSaveDataEPKcRKNS_7account3UidE", "MountSaveData", 0, mount_save(P(0), P(1)))
+PATH("21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3UidE", "MountSaveDataReadOnly", 0, mount_save_ro(P(0), X(1), P(2)))
+PATH("21MountTemporaryStorageEPKc", "MountTemporaryStorage", 0, mount_temp(P(0)))
+PATH("11MountSdCardEPKc", "MountSdCard", 0, mount_sdcard(P(0)))
+PATH("17MountCacheStorageEPKci", "MountCacheStorage", 0, mount_cache(P(0), I32(1)))
+PATH("17MountCacheStorageEPKc", "MountCacheStorage", 0, mount_cache(P(0), 0))
+CALL("7UnmountEPKc", unmount(P(0)))
+CALL("9IsMountedEPKc", ret_x(c, (uint64_t)is_mounted(P(0))))
+CALL("13IsPathMountedEPKc", ret_x(c, (uint64_t)is_path_mounted(P(0))))
+PATH("6CommitEPKc", "Commit", 0, commit(P(0)))
+PATH("14CommitSaveDataEPKc", "CommitSaveData", 0, commit(P(0)))
+CALL("18IsSaveDataExistingENS_13ApplicationIdERKNS_7account3UidE", ret_x(c, (uint64_t)save_exists(X(0), P(1))))
+CALL("18IsSaveDataExistingERKNS_7account3UidE", ret_x(c, (uint64_t)save_exists(TOTK_APPLICATION_ID, P(0))))
+CALL("18IsSaveDataExistingEPbRKNS_7account3UidE", ret_x(c, save_exists_out(P(0), P(1))))
+CALL("18CreateCacheStorageEill", ret_x(c, create_cache(I32(0), I64(1), I64(2))))
+CALL("18DeleteCacheStorageEi", ret_x(c, delete_cache(I32(0))))
+CALL("20OpenCacheStorageListEPNS0_22CacheStorageListHandleE", ret_x(c, open_cache_list(P(0))))
+CALL("20ReadCacheStorageListEPiPNS0_16CacheStorageInfoENS0_22CacheStorageListHandleEi", ret_x(c, read_cache_list(P(0), P(1), X(2), I32(3))))
+CALL("21CloseCacheStorageListENS0_22CacheStorageListHandleE", close_cache_list(X(0)))
+// open files
+OPEN("8OpenFileEPNS0_10FileHandleEPKci", "OpenFile", 1, open_file(P(0), P(1), I32(2)))
+CALL("9CloseFileENS0_10FileHandleE", close_file(X(0)))
+HANDLE("8ReadFileEPmNS0_10FileHandleElPvm", "ReadFile", 1, read_file(P(0), X(1), I64(2), P(3), X(4)))
+HANDLE("8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE", "ReadFile", 1, read_file(P(0), X(1), I64(2), P(3), X(4)))
+HANDLE("8ReadFileENS0_10FileHandleElPvm", "ReadFile", 0, read_exact(X(0), I64(1), P(2), X(3)))
+HANDLE("8ReadFileENS0_10FileHandleElPvmRKNS0_10ReadOptionE", "ReadFile", 0, read_exact(X(0), I64(1), P(2), X(3)))
+HANDLE("9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE", "WriteFile", 0, write_file(X(0), I64(1), P(2), X(3), P(4)))
+HANDLE("9FlushFileENS0_10FileHandleE", "FlushFile", 0, flush_file(X(0)))
+HANDLE("11GetFileSizeEPlNS0_10FileHandleE", "GetFileSize", 1, file_size(P(0), X(1)))
+HANDLE("11SetFileSizeENS0_10FileHandleEl", "SetFileSize", 0, set_file_size(X(0), I64(1)))
+CALL("15GetFileOpenModeENS0_10FileHandleE", ret_x(c, (uint32_t)open_mode(X(0))))
+HANDLE("10QueryRangeEPNS0_14QueryRangeInfoENS0_10FileHandleEll", "QueryRange", 1, query_range(P(0), X(1), I64(2)))
+// files and folders by their path
+PATH("12GetEntryTypeEPNS0_18DirectoryEntryTypeEPKc", "GetEntryType", 1, entry_type(P(0), P(1)))
+PATH("10CreateFileEPKcl", "CreateFile", 0, create_file(P(0), I64(1)))
+PATH("10CreateFileEPKcli", "CreateFile", 0, create_file(P(0), I64(1)))   // its option splits files of 4 GiB, for FAT
+PATH("10DeleteFileEPKc", "DeleteFile", 0, delete_file(P(0)))
+PATH("10RenameFileEPKcS2_", "RenameFile", 0, rename_entry(P(0), P(1), 0))
+OPEN("14ReadFileAtOnceEPKcPvm", "ReadFileAtOnce", 0, read_file_at_once(P(0), P(1), X(2)))
+PATH("24CreateAndWriteFileAtOnceEPKcPKvm", "CreateAndWriteFileAtOnce", 0, create_and_write_file_at_once(P(0), P(1), X(2)))
+PATH("15CreateDirectoryEPKc", "CreateDirectory", 0, create_directory(P(0)))
+PATH("15DeleteDirectoryEPKc", "DeleteDirectory", 0, delete_directory(P(0)))
+PATH("26DeleteDirectoryRecursivelyEPKc", "DeleteDirectoryRecursively", 0, delete_recursive(P(0)))
+PATH("25CleanDirectoryRecursivelyEPKc", "CleanDirectoryRecursively", 0, clean_recursive(P(0)))
+PATH("15RenameDirectoryEPKcS2_", "RenameDirectory", 0, rename_entry(P(0), P(1), 1))
+// open folders
+OPEN("13OpenDirectoryEPNS0_15DirectoryHandleEPKci", "OpenDirectory", 1, open_directory(P(0), P(1), I32(2)))
+HANDLE("13ReadDirectoryEPlPNS0_14DirectoryEntryENS0_15DirectoryHandleEl", "ReadDirectory", 2, read_directory(P(0), P(1), X(2), I64(3)))
+HANDLE("22GetDirectoryEntryCountEPlNS0_15DirectoryHandleE", "GetDirectoryEntryCount", 1, entry_count(P(0), X(1)))
+CALL("14CloseDirectoryENS0_15DirectoryHandleE", close_directory(X(0)))
+// what a file or a volume is like
+PATH("24GetFileTimeStampForDebugEPNS0_13FileTimeStampEPKc", "GetFileTimeStampForDebug", 1, time_stamp(P(0), P(1), TIME_STAMP))
+PATH("27GetFileTimeStampRawForDebugEPNS0_16FileTimeStampRawEPKc", "GetFileTimeStampRawForDebug", 1, time_stamp(P(0), P(1), sizeof(FileTimeStampRaw)))
+PATH("16GetFreeSpaceSizeEPlPKc", "GetFreeSpaceSize", 1, free_space(P(0), P(1)))
+PATH("17GetTotalSpaceSizeEPlPKc", "GetTotalSpaceSize", 1, total_space(P(0), P(1)))

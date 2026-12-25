@@ -36,6 +36,7 @@
 
 #include "cfg.h"
 #include "fs.h"
+#include "fs_mount.h"
 #include "fs_table.h"
 #include "host.h"
 #include "loadtime.h"
@@ -46,7 +47,6 @@
 #include "ov.h"
 #include "romfs_config.h"
 #include "rom_index.h"
-#include "romfs_path.h"
 #include "audio_cat.h"
 #include "platform/platform.h"
 #include "restbl.h"
@@ -90,9 +90,6 @@ static PlatFile *image;
 static const uint8_t *image_map;
 static char image_file[2048];
 static char index_dir[2048];         // the directory of romfs-index.bin: the proof file's default place
-// The RomFS mount names, under lock: [0] is the first MountRom (the game's), which stays mounted; "" is a free slot.
-static char mount_names[ROMFS_MOUNTS][32];
-static PlatMutex lock = PLAT_MUTEX_INIT;
 // An open file: its number, its overlay slot + 1 (0: the original), that overlay's file, and its sound category
 // (audio_cat.c; AUDIO_CAT_UNKNOWN when it is no sound).
 typedef struct { uint64_t index; uint32_t ov; PlatFile *f; uint8_t cat; } RomOpen;
@@ -223,7 +220,7 @@ static int overlay_load(const char *dir, int optional, int prio) {
         unsigned long long size = 0;
         need(sscanf(line, "%4095[^\t]\t%llu\t%64[0-9a-f]\t%64[0-9a-f-]\t%63s", name, &size, sha, orig, setting) >= 4 &&
              strlen(sha) == 64 && (strlen(orig) == 64 || !strcmp(orig, "-")), "overlay manifest line");
-        need(romfs_path_valid_relative(name), "overlay path");
+        need(fs_path_ok(name), "overlay path");
         // Only the port's own patch rows carry settings. Player overlays keep their normal precedence.
         if (prio == 0 && !strcmp(setting, "ai_turn_fix") && !cfg_bool("TOTK_AI_TURN_FIX")) continue;
         if (prio == 0 && !strcmp(setting, "shutter_fix") && !cfg_bool("TOTK_SHUTTER_FIX")) continue;
@@ -391,7 +388,7 @@ static int mod_walk_cb(const char *leaf, int kind, const PlatFileId *lid, void *
         return 1;
     }
     if (kind != PLAT_FS_FILE) return 1;
-    if (!romfs_path_valid_relative(path)) {
+    if (!fs_path_ok(path)) {
         rt_log("mods: %s: %s is not a RomFS path; left out", m->name, path);
         return 1;
     }
@@ -842,7 +839,7 @@ static void packs_close(Packs *ps) {
 // 1 when the RomFS as served has the file rel (a game file or one a mod adds). For the Autobuild import's part check
 // (autobuild.c): the index is built at start and only read here.
 int romfs_file_exists(const char *rel) {
-    return rel && romfs_path_valid_relative(rel) && rom_find_all(&rom, rel) != ROM_NONE;
+    return rel && fs_path_ok(rel) && rom_find_all(&rom, rel) != ROM_NONE;
 }
 
 // The file z[0..zn) named name, unpacked when the name ends in .zs; frees z. The dictionaries are loaded once, one
@@ -2357,7 +2354,7 @@ static int layout_cached(const char *dir, const char *rel, const char *original_
         char name[4096], sha[65], orig[65], hex[65], setting[64] = {0};
         unsigned long long size = 0;
         if (line[0] == '#' || sscanf(line, "%4095[^\t]\t%llu\t%64[0-9a-f]\t%64[0-9a-f]", name, &size, sha, orig) != 4 ||
-            strcmp(name, rel) || strcmp(orig, original_sha) || !romfs_path_valid_relative(name) ||
+            strcmp(name, rel) || strcmp(orig, original_sha) || !fs_path_ok(name) ||
             snprintf(file, cap, "%s/%s", dir, name) >= (int)cap)
             continue;
         PlatFile *f = open_read(file);
@@ -2673,87 +2670,7 @@ const char *romfs_overlay(size_t k, const char **file, uint64_t *size, int *is_a
     return overlays[k].name;
 }
 
-// The RomFS mount whose name path starts with ("<name>:"), copied into name; 0 when none.
-static int mount_of(const char *path, char name[32]) {
-    int found = 0;
-    if (!path) return 0;
-    plat_mutex_lock_shared(&lock);
-    for (int k = 0; k < ROMFS_MOUNTS && !found; k++) {
-        size_t n = strlen(mount_names[k]);
-        if (n && !strncmp(path, mount_names[k], n) && path[n] == ':') found = 1, memcpy(name, mount_names[k], 32);
-    }
-    plat_mutex_unlock_shared(&lock);
-    return found;
-}
-
-int romfs_owns(const char *path) {
-    char name[32];
-    return mount_of(path, name);
-}
-
-// The RomFS path of "<mount>:/<path>" on any RomFS mount (romfs_path.h romfs_path_relative), or NULL.
-static const char *relative(const char *path) {
-    char name[32];
-    return mount_of(path, name) ? romfs_path_relative(name, path) : NULL;
-}
-
-// The RomFS folder path names, into out without a trailing '/': "" for the mount's root ("<mount>:/",
-// "<mount>://"). 0 when path is on no RomFS mount or is no valid RomFS path.
-static int folder_of(const char *path, char *out, size_t cap) {
-    char name[32];
-    if (!mount_of(path, name)) return 0;
-    size_t n = strlen(name);
-    if (path[n + 1] != '/') return 0;
-    const char *p = path + n + 1;
-    while (*p == '/') p++;
-    size_t len = strlen(p);
-    while (len && p[len - 1] == '/') len--;
-    if (len >= cap) return 0;
-    memcpy(out, p, len);
-    out[len] = 0;
-    return !len || romfs_path_valid_relative(out);
-}
-
 int romfs_handle(uint64_t h) { return h >= ROMFS_HANDLE_BASE && h < ROMFS_HANDLE_BASE + NH; }
-
-uint32_t romfs_mount(const char *name) {
-    fs_init();
-    if (!name || !romfs_path_valid_relative(name) || strlen(name) >= sizeof mount_names[0] || strchr(name, '/') ||
-        strchr(name, ':'))
-        return FS_R_INVALID;
-    if (fs_host_mounted(name)) return FS_R_ALREADY_EXISTS;   // a storage mount has the name
-    int slot = -1;
-    plat_mutex_lock(&lock);
-    for (int k = 0; k < ROMFS_MOUNTS; k++) {
-        if (!strcmp(mount_names[k], name)) {   // mounted already: the game mounts "content" once, the probe twice
-            plat_mutex_unlock(&lock);
-            return 0;
-        }
-        if (!*mount_names[k] && slot < 0) slot = k;
-    }
-    // slot 0 is taken first and never freed (romfs_unmount), so the game's mount stays [0]
-    if (slot < 0) rt_fatal("RomFS mount table full (%d names): %s", ROMFS_MOUNTS, name);
-    strcpy(mount_names[slot], name);
-    plat_mutex_unlock(&lock);
-    rt_log("fs mount %s: -> RomFS", name);
-    return 0;
-}
-
-// The first RomFS mount is the game's and stays: the run time never unmounted it, and its paths are opened on every
-// thread. A mod's further names go at Unmount; their open handles stay valid (a handle names an index row, no mount).
-int romfs_unmount(const char *name) {
-    int found = 0, kept = 0;
-    if (!name) return 0;
-    plat_mutex_lock(&lock);
-    for (int k = 0; k < ROMFS_MOUNTS && !found; k++)
-        if (*mount_names[k] && !strcmp(mount_names[k], name)) {
-            found = 1, kept = !k;
-            if (k) *mount_names[k] = 0;
-        }
-    plat_mutex_unlock(&lock);
-    if (found) rt_log("fs unmount %s (RomFS)%s", name, kept ? ": kept, the game's mount" : "");
-    return found;
-}
 
 // The last OPEN_RING RomFS opens and what served each: the crash report names the files the game read just before it,
 // and whether a mod gave them (#1421: a model file of a mod merge that probably did not load). One slot per open, a
@@ -2799,12 +2716,8 @@ void romfs_read_totals(uint64_t *files, uint64_t *bytes) {
     *bytes = __atomic_load_n(&g_read_bytes, __ATOMIC_RELAXED);
 }
 
-uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
-    fs_trace("rom", path);
-    if (!out || mode != FS_OPEN_READ) return FS_R_UNSUPPORTED_OPEN;
-    const char *p = relative(path);
-    if (!p) return FS_R_PATH_NOT_FOUND;
-    p = char_model_file(p);   // Link's model is this session's character's
+uint32_t romfs_open(uint64_t *out, const char *name) {
+    const char *p = char_model_file(name);   // Link's model is this session's character's
     uint64_t i = rom_find_all(&rom, p);
     if (i == ROM_NONE) return FS_R_PATH_NOT_FOUND;
     uint32_t ov = overlay_slot(i);
@@ -2897,18 +2810,9 @@ void romfs_close(uint64_t h) {
     if (o.f) plat_file_close(o.f);
 }
 
-// A path with a trailing '/' names a folder only; the mount's root ("<mount>:/") is a folder.
-uint32_t romfs_entry_type(int *out, const char *path) {
-    if (!out) return FS_R_INVALID;
-    const char *p = relative(path);
-    if (p && rom_find_all(&rom, p) != ROM_NONE) {
-        *out = FS_ENTRY_FILE;
-        return 0;
-    }
-    char folder[4096];
-    if (!folder_of(path, folder, sizeof folder) || !rom_folder(&rom, folder)) return FS_R_PATH_NOT_FOUND;
-    *out = FS_ENTRY_DIRECTORY;
-    return 0;
+int romfs_type(const char *name) {
+    if (*name && rom_find_all(&rom, name) != ROM_NONE) return FS_ENTRY_FILE;
+    return rom_folder(&rom, name) ? FS_ENTRY_DIRECTORY : -1;
 }
 
 // ---- folder listings: rom_list with the size each file is served with
@@ -2921,41 +2825,9 @@ static int list_one(const char *name, uint64_t i, void *ctx) {
     return l->cb(name, PLAT_FS_FILE, ov ? overlays[ov - 1].size : rom_file(&rom, i).size, l->ctx);
 }
 
-uint32_t romfs_list(const char *path, int (*cb)(const char *name, int kind, uint64_t size, void *ctx), void *ctx) {
-    char folder[4096];
-    if (!folder_of(path, folder, sizeof folder)) return FS_R_PATH_NOT_FOUND;
+int romfs_list(const char *folder, int (*cb)(const char *name, int kind, uint64_t size, void *ctx), void *ctx) {
     ListCall l = {cb, ctx};
     int r = rom_list(&rom, folder, list_one, &l);
     need(r >= 0, "RomFS folder listing");
-    return r ? 0 : FS_R_PATH_NOT_FOUND;   // a file too: the sdk's RomFsFileSystem::DoOpenDirectory answers both the same
+    return r;
 }
-
-// ---- overrides
-// nn::Result nn::fs::MountRom(const char *name, void *cache, size_t cache_size)
-static void ov_mount_rom(Cpu *c) {
-    uint32_t r = romfs_mount(arg_p(c, 0));
-    if (r) fs_failed(c, "MountRom", arg_p(c, 0), r, 0);
-    ret_x(c, r);
-}
-// nn::Result nn::fs::MountRom(const char *name): the same without a cache buffer (the sdk runs one mount routine)
-static void ov_mount_rom_nocache(Cpu *c) {
-    uint32_t r = romfs_mount(arg_p(c, 0));
-    if (r) fs_failed(c, "MountRom", arg_p(c, 0), r, 0);
-    ret_x(c, r);
-}
-// nn::Result nn::fs::QueryMountRomCacheSize(size_t *out): no cache needed, the host reads the image directly
-static void ov_query_cache(Cpu *c) {
-    uint64_t *out = arg_p(c, 0);
-    if (out) *out = 0;
-    ret_x(c, out ? 0 : FS_R_INVALID);
-}
-// void nn::fs::InitializeForApplication(): SDK-internal; opens the index instead of the fs service session
-static void ov_initialize(Cpu *c) {
-    (void)c;
-    fs_init();
-}
-
-HOST_OVERRIDE("_ZN2nn2fs8MountRomEPKcPvm", ov_mount_rom);
-HOST_OVERRIDE("_ZN2nn2fs8MountRomEPKc", ov_mount_rom_nocache);
-HOST_OVERRIDE("_ZN2nn2fs22QueryMountRomCacheSizeEPm", ov_query_cache);
-HOST_OVERRIDE("_ZN2nn2fs24InitializeForApplicationEv", ov_initialize);

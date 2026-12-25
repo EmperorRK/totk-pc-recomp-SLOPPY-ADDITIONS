@@ -18,7 +18,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='totk-profile-') as temp:
         folder = Path(temp)
         source = (ROOT / 'runtime/fs_host.c').read_text(encoding='utf-8')
-        marker = '// ---- mounts and paths'
+        marker = '// ---- mounts\n'
         if source.count(marker) != 1:
             raise RuntimeError('save startup source boundary changed')
         (folder / 'save_startup.c').write_text(source[:source.index(marker)], encoding='utf-8')
@@ -33,7 +33,7 @@ def main():
         if os.name == 'nt':
             command += ['-D_WIN32_WINNT=0x0A00', '-Wl,--exclude-all-symbols']
         command += [str(ROOT / 'tests/profile_lock_check.c'), *(str(ROOT / 'runtime' / f'{m}.c') for m in
-                    ('fs_table', 'dirtree', 'save_backup', 'save_store', 'save_live', 'sha256')), '-o', str(exe)]
+                    ('fs_table', 'fs_mount', 'dirtree', 'save_backup', 'save_store', 'save_live', 'sha256')), '-o', str(exe)]
         if os.name == 'nt':
             command += ['-lbcrypt', '-lpsapi', '-luser32', '-lwinmm', '-lole32', '-lshell32', '-luuid']
         else:
