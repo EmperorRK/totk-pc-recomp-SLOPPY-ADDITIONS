@@ -101,6 +101,8 @@ The latest setup includes the features below. Each dated entry records what chan
   ([details](docs/graphics-suite.md#realistic-water))
 - **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
   45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
+- **SMAA with DLAA:** the SMAA cost note no longer says to keep DLAA off. The two work together: SMAA smooths the edges DLAA
+  leaves stepped while they move, for a slightly softer picture.
 - **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
   default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
   also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot
@@ -113,6 +115,9 @@ The latest setup includes the features below. Each dated entry records what chan
   (`zgw_mimics`). *More* uses plain crates and barrels, so no real chest is lost.
 - **ZGW poses on a key:** a key or controller combo steps through ZGW's poses while you play, all of them or the
   favorites you keep on *F1 › Camera › Poses* (`zgw_pose_key`, `zgw_pose_pad`; none by default).
+- **Steady armor effect icons:** the extra effect icons in the armor inventory no longer flicker. They used to vanish while
+  the list scrolled or was sorted, while Equip was open, and during short hitches. Ravio's Bunny Suit Ears (ZGW) no longer
+  list *Climb Speed Up* twice.
 - **Poses with a weapon out:** an animation picked on *F1 › Camera › Poses* now moves the whole body. With a weapon, bow or
   shield in hand only the legs followed it and the upper body stood still; the same went for Link walking a camera path. A
   held ZGW pose now ends when you draw a weapon.
@@ -146,6 +151,13 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Companion, every armor piece says how to get it:** three cards under Outfits had no source. ZGW's Hylian Royal Hood
   now says that Cece in Hateno Village makes it from the Hylian Hood, with a hint when you carry one. The Zora Armor links
   to its quest, and the Lightning Helm names the Yiga training that has it as a prize.
+- **Smoother shadows on faces and legs:** *Detailed character shadows* no longer draws the nose's shadow as jagged
+  pieces, bands down the shins or a crisp shadow with a haze beside it. The chin's shadow reaches the neck, and on skin
+  the game's own coarse shadow no longer shows beside the ray-traced one.
+- **No more shade from a cave under your feet:** with ray tracing on, hidden parts of a cave could darken the ground and
+  characters above it, as on the hill at the Hateno shrine.
+- **No more black patches in the grass** with ray tracing on: grass some way off is drawn as flat cards, and the rays took
+  them for walls. Leaving plants out of the ray tracing scene also saves graphics card time in grassy places.
 
 ## 1.9.1 — 2026-12-25
 

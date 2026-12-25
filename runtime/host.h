@@ -26,7 +26,7 @@ const char *rt_log_path(void);                  // the log file, NULL when this 
 enum { RT_TRACE_SVC = 1, RT_TRACE_HOSTCALL = 2, RT_TRACE_IPC = 4, RT_TRACE_FS = 8, RT_TRACE_GFX = 16, RT_TRACE_PERF = 32,
        RT_TRACE_SCHED = 64, RT_TRACE_AUDIO = 128, RT_TRACE_PRESENT = 256,
        RT_TRACE_HOSTCOUNT = 512,     // no TOTK_TRACE name of its own: hostfn_count switches it (host.h)
-       RT_TRACE_PLUGIN = 1024 };     // no name either: the plugin service run (plugin_init.c) sees every SVC through
+       RT_TRACE_PLUGIN = 1024 };     // no name either: the plugin service run (plugin_env.c) sees every SVC through
                                      // rt_plugin_svc while it runs a plugin's init
 extern unsigned rt_trace;                       // from TOTK_TRACE=svc,host,ipc,fs,gfx,perf,sched,audio,present (or all)
 // prof_win.c: TOTK_PROFILE=<path> sampling profiler; TOTK_TRACE=perf frame timing (waits of the render thread)
@@ -217,7 +217,7 @@ typedef struct {
     int plugin;                                             // a mod's code module (layout plugin<N>), not a game module
 } RtLoaded;
 void ldr_load(const char *exefs_dir);                      // load, relocate (overrides applied), seal; once
-extern GuestFn ldr_plugin_import;                          // set before ldr_load (plugin_init.c): every JUMP_SLOT
+extern GuestFn ldr_plugin_import;                          // set before ldr_load (plugin_env.c): every JUMP_SLOT
                                                            // import of a plugin binds to this observer
 // The module tables of the runtime library: it is built once per release (tools/build_game.py --make-runtime-lib),
 // before an install's layout (recomp/layout.py) adds its mod plugins after sdk, so they do not use that MOD_COUNT.
@@ -235,7 +235,7 @@ int ldr_plugin_count(void);                                // mod plugins loaded
 uint64_t ldr_nso_size(const char *dir, const char *file, int early);   // verified size; early returns 0 on read/hash failure
 void ldr_map_image(const char *dir, const char *file, uint64_t base, uint64_t *text_end, uint64_t *data_off);
                                                            // its segments at base (reserved by the caller), not
-                                                           // linked: the plugin service run's rtld (plugin_init.c)
+                                                           // linked: the plugin service run's rtld (plugin_env.c)
 uint8_t *ldr_read_verified(const char *dir, const char *file, size_t *len);   // whole file, SHA-256 checked against
                                                            // modules.c (fatal on mismatch); free() it
 uint8_t *ldr_read_checked(const char *dir, const char *file, size_t *len, int *matches);
@@ -320,9 +320,8 @@ int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, 
                                                            // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
                                                            // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
 void cam_pack_served(void);                                // romfs.c serves the multiplied pack
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);
-                                                           // a SARC archive's member: its start and size; 0 absent
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // camera_speed.c
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // restbl.c: where an
+                                                           // unpacked SARC archive holds a member; 0 when it does not
 // The sound-link table with the sound mutes of the settings applied (sound_mutes.c); romfs.c serves it at start.
 int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 // Dream Home shop stock in the served actor pack.
@@ -478,7 +477,7 @@ typedef struct {
     int boot;
     double seconds;
     const char *shot, *gpu;
-    const char *plugin_init;   // --plugin-init DIR: the plugin service run writes its record there (plugin_init.c)
+    const char *plugin_init;   // --plugin-init DIR: the plugin service run writes its record there (plugin_record.c)
 } RtConfig;
                                                            // romfs: directory with romfs.bin and index.json;
                                                            // frames: --frames N (0 = no limit); shot: --shot
@@ -488,11 +487,11 @@ void rt_boot_event(const char *what, Cpu *c, const char *detail);   // checkpoin
 void rt_boot(void);                                        // boot.c
 void rt_boot_plugin_init(void);                            // boot.c: --plugin-init, the plugin service run
 void plugins_reserve_rtld(void);                           // plugin_init.c: after path selection, before the loading window
-void plugin_init_setup(void);                              // plugin_init.c: before ldr_load
-void plugin_init_run(Cpu *c, const RtLoaded *sdk);         // plugin_init.c: from the module-init callback; exits
+void plugin_init_setup(void);                              // plugin_record.c: before ldr_load
+void plugin_init_run(Cpu *c, const RtLoaded *sdk);         // plugin_record.c: from the module-init callback; exits
 void plugins_setup(void);                                  // plugin_init.c: rt_boot, before ldr_load; nothing
                                                            // without a plugin in the build
-uint64_t plugins_import_caller(void);                      // plugin_init.c: the plugin's return address of the
+uint64_t plugins_import_caller(void);                      // plugin_env.c: the plugin's return address of the
                                                            // import call running on this thread, 0 outside one
 int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: from the module-init callback, before
                                                            // the game's constructors; 1 when it ran sdk's DT_INIT

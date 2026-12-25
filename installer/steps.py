@@ -26,7 +26,7 @@ Install folder build-cache/: cheats.status (tools/cheats.py), exefs.status and e
 plugins.status (tools/exefs_plugins.py; plugins.stale is the game's list of plugins whose start differed) and
 rebuild.txt, the command that starts this setup in its rebuild mode on the install folder (installer/gui.py --rebuild),
 one argument per line, relative to the install folder for the build kit; totk.exe runs it at start when an enabled mod
-has code cheats the build lacks (runtime/cheats.c).
+has code cheats the build lacks (runtime/mods_rebuild.c).
 """
 import filecmp
 import glob
@@ -1609,7 +1609,7 @@ def zgw_skin_save_choice(dest, choice):
 def zgw_skin_source(dest):
     """(the mod's name in <dest>/mods, a folder holding its romfs/) of the enabled mod that ships ZGW's skin
     (romfs/TexToGo/<ZGW_SKIN_FILE>), or None: a folder mod first, else an enabled .tkcl archive through its prepared
-    merge (the prepared= line of build-cache/mods-merged/merge.stamp, which runtime/mods.c reads the same way), so ZGW
+    merge (the prepared= line of build-cache/mods-merged/merge.stamp, which runtime/mods_merge.c reads the same way), so ZGW
     as a .tkcl gets the patch too. The name is patch.txt's target=."""
     mods = dest / 'mods'
     _, disabled, _ = merge.read_ini_mods(dest)
@@ -2287,7 +2287,7 @@ def plugin_files(ctx, merged=True):
 
 
 def plugins_status(ctx):
-    """The build's plugin status file (tools/exefs_plugins.py --status), which runtime/mods.c reads."""
+    """The build's plugin status file (tools/exefs_plugins.py --status), which runtime/mods_exefs.c reads."""
     return ctx.dest / 'build-cache' / 'plugins.status'
 
 
@@ -2319,7 +2319,7 @@ def note_skipped(ctx, reasons, crashed):
     run tries again (code_skipped) until two runs in a row fail for the same reasons without a crash: such a mod really
     cannot be built, and trying it at every run would only cost minutes. A change of the mods or the release changes the
     lift's key and tries again anyway. The game starts a rebuild by itself only once for the same mods
-    (build-cache/rebuild.skip, runtime/cheats.c rebuild_if_needed), so this makes no loop."""
+    (build-cache/rebuild.skip, runtime/mods_rebuild.c mods_rebuild_start), so this makes no loop."""
     path = skipped_file(ctx)
     if not reasons:
         path.unlink(missing_ok=True)
@@ -2338,7 +2338,7 @@ def code_skipped(ctx):
 
 def built_plugins(status, files, mods):
     """The files of the plugins the status file lists as built (kind `plugin`), in the order of files. The key is
-    FNV-1a 32 of "<mod folder>/<path in the mod>", as tools/exefs_plugins.py and runtime/mods.c compute it."""
+    FNV-1a 32 of "<mod folder>/<path in the mod>", as tools/exefs_plugins.py and runtime/mods_exefs.c compute it."""
     if not status.is_file():
         return []
     built = {line.split('\t')[0] for line in status.read_text(encoding='utf-8').splitlines()
@@ -2354,12 +2354,12 @@ def built_plugins(status, files, mods):
 
 
 def exefs_status(ctx):
-    """The build's ExeFS patch status file (tools/exefs_patches.py --status), which runtime/mods.c reads."""
+    """The build's ExeFS patch status file (tools/exefs_patches.py --status), which runtime/mods_exefs.c reads."""
     return ctx.dest / 'build-cache' / 'exefs.status'
 
 
 def exefs_data(ctx):
-    """The data writes of the mods' ExeFS patch files (tools/exefs_patches.py --data), which runtime/mods.c stores into
+    """The data writes of the mods' ExeFS patch files (tools/exefs_patches.py --data), which runtime/mods_exefs.c stores into
     main before the game runs."""
     return ctx.dest / 'build-cache' / 'exefs.data'
 

@@ -2027,7 +2027,7 @@ static PlatMutex fail_lock = PLAT_MUTEX_INIT;
 static int fail_caller(const Cpu *c, char *out, size_t cap) {
     int plugin = 0;
     // A plugin's import call reaches the override through rt_original, which returns into the host: the plugin's
-    // own return address is kept by plugin_init.c plugin_import.
+    // own return address is kept by plugin_env.c imported.
     uint64_t lr = c ? c->x[30] : 0, import = c && lr == RT_RET_HOST ? plugins_import_caller() : 0;
     const char *who = c ? ldr_label(import ? import : lr, &plugin) : NULL;
     snprintf(out, cap, "%s", who ? who : c ? "host" : "-");

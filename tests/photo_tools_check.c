@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include "../runtime/screenshot.c"
+#include "../runtime/freecam_cams.h"
 #include "../runtime/freecam_math.h"
 #include "../runtime/freecam_path.h"
 #include "../runtime/freecam_flight.h"
@@ -13,6 +14,10 @@ static const char *crop = "off";
 static double timer;
 static int hide, clean = 1, toasts, last_count;
 static uint64_t now = 5000000000ull;
+
+// outfit_card.c: no outfit card waits for a picture here
+int outfit_card_path(char *path, size_t cap) { return (void)path, (void)cap, 0; }
+void outfit_card_saved(int ok, const char *path) { (void)ok, (void)path; }
 
 // A room for the wall maths: the inside of a box, x and z -5..5, y 0..4, its faces seen from inside only
 static int box_ray(void *ctx, const double a[3], const double b[3], double hit[3], double n[3]) {
@@ -27,6 +32,54 @@ static int box_ray(void *ctx, const double a[3], const double b[3], double hit[3
         }
     for (int k = 0; k < 3 && best <= 1; k++) hit[k] = a[k] + (b[k] - a[k]) * best;
     return best <= 1;
+}
+
+// The game's cameras the free camera moves: which it takes, and that each is itself again afterwards
+static uint64_t gone;   // the memory of this camera is no longer there
+static int readable(uint64_t at, uint64_t size) { return size == CAM_USED && at != gone + CAM_EYE; }
+static void cams_check(void) {
+    static uint8_t mem[12][0x220];
+    static const double origin[3] = {0, 0, 0}, unset[3] = {0, 0, 10}, here[3] = {100, 20, -30}, near_it[3] = {101, 21, -31},
+                        away[3] = {102, 20.5, -30};
+    FreecamCams s = {0};
+    uint64_t a[12], t = 1000;
+    for (int i = 0; i < 12; i++) {
+        a[i] = (uint64_t)(uintptr_t)mem[i];
+        float up[3] = {i, 1, 2}, fov = i == 3 ? 7 : 0.8f + i;
+        memcpy(cam_at(a[i], CAM_UP_OFFSET), up, sizeof up);
+        memcpy(cam_at(a[i], CAM_FOV), &fov, sizeof fov);
+    }
+#define UPDATE(i, eye, target) cams_update(&s, a[i], eye, target, t++, readable)
+    assert(!cams_any(&s) && !UPDATE(0, unset, origin) && !s.has_spot);   // nothing has set it
+    FreecamCam *c = UPDATE(0, here, origin);
+    assert(c && c->addr == a[0] && cams_any(&s) && !memcmp(s.spot, here, sizeof here));
+    assert(UPDATE(0, away, origin) == c && UPDATE(1, near_it, origin) && !UPDATE(2, away, origin));   // once taken it stays
+    assert(cams_find(&s, a[1]) && !cams_find(&s, a[2]) && !cams_find(&s, a[3]));
+    c = UPDATE(3, here, origin);
+    assert(c && c->fov == 0);   // 7 radians is no view
+    float flown[3] = {9, 9, 9}, now_up[3], fov = 1;
+    for (int i = 0; i < 12; i++) memcpy(cam_at(a[i], CAM_UP_OFFSET), flown, 12), memcpy(cam_at(a[i], CAM_FOV), &fov, 4);
+    for (int i = 4; i < 9; i++) assert(UPDATE(i, here, origin));   // 0, 1, 3 to 8: full
+    assert(UPDATE(0, here, origin) && UPDATE(9, here, origin));    // 1 has waited longest and goes, as it was
+    memcpy(now_up, cam_at(a[1], CAM_UP_OFFSET), 12), memcpy(&fov, cam_at(a[1], CAM_FOV), 4);
+    assert(!cams_find(&s, a[1]) && cams_find(&s, a[9]) && now_up[0] == 1 && now_up[1] == 1 && fov == 1.8f);
+    gone = a[0];
+    cams_release_all(&s, readable);
+    assert(!cams_any(&s));
+    memcpy(now_up, cam_at(a[0], CAM_UP_OFFSET), 12);
+    assert(now_up[0] == 9);     // nothing is written where the memory is gone
+    memcpy(now_up, cam_at(a[3], CAM_UP_OFFSET), 12), memcpy(&fov, cam_at(a[3], CAM_FOV), 4);
+    assert(now_up[0] == 3 && fov == 1);
+    // the view goes somewhere else after a while without an update
+    s.has_spot = 0, gone = 0;
+    assert(UPDATE(4, here, origin) && !UPDATE(5, origin, here));
+    t += FREECAM_SPOT_NS;
+    assert(UPDATE(5, origin, here) && !memcmp(s.spot, origin, sizeof origin));
+    cams_level(&s);
+    cams_release_all(&s, readable);
+    memcpy(now_up, cam_at(a[4], CAM_UP_OFFSET), 12);
+    assert(!now_up[0] && !now_up[1] && !now_up[2]);
+#undef UPDATE
 }
 
 static void walls_check(void) {
@@ -341,6 +394,7 @@ int main(void) {
             assert(fabs(s2[k] - s[k]) < 0.004);   // no jump from one frame to the next
         }
     }
+    cams_check();
     walls_check();
     flight_check();
     puts("photo_tools_check: ok");
