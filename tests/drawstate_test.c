@@ -28,9 +28,8 @@ static uint64_t of(const void *p, size_t n) {
 
 void rt_log(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(""); va_end(a); }
 void rt_fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(" (fatal)"); fflush(stdout); _Exit(2); }
-int vk_memx_mode = 1, vk_mem_counting, vk_mem_census_on;
+int vk_memx_mode = 1, vk_mem_counting;
 void vk_memx_bad(const char *f, int l, size_t n) { (void)f, (void)l, (void)n; }
-void vk_mem_bound_note(void *p) { (void)p; }
 VkvNothing vkv_nothing = {.buf = (VkBuffer)7};
 
 // ---- the command buffer

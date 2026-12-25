@@ -2751,7 +2751,6 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         VK_AHEAD_READ(sp, d->ibuf, size, VK_MUSE_IB);
         bind_index(ex, sp.buffer, sp.offset, bytes);
         vk_mem_count(sp.cls, VK_MUSE_IB, size);
-        VK_MEM_BOUND(sp);
     }
     if (pick_open(ex)) {
         vkCmdDrawIndexed(ex->cb, n, inst, 0, d->base_vertex, base);
@@ -2797,8 +2796,6 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     vk_hwrt_draw_end(ex);
     ex->recorded++;
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
-    VK_MEM_BOUND(ip);
-    VK_MEM_BOUND(ib);
 }
 
 // ---- dispatch and uniform buffer updates
@@ -2871,7 +2868,6 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     vk_pass_mark_end(ex->cb, m);
     ex->recorded++;
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
-    VK_MEM_BOUND(ip);
     if (vk_dump_armed) vk_dump_dispatch(ex, cs, p, info, &(p_dispatch){0, 0, 0, d->caller});
 }
 

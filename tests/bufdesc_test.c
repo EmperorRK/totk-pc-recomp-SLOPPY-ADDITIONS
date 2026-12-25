@@ -58,12 +58,11 @@ int vk_mem_resolve(uint64_t a, uint64_t n, VkMemSpan *s) {
     return 1;
 }
 uint64_t vk_mem_gen(void) { return 1; }
-int vk_mirror_on, vk_ahead_on, vk_mem_counting, vk_mem_census_on;
+int vk_mirror_on, vk_ahead_on, vk_mem_counting;
 void vk_mem_use(VkMemSpan *s, uint64_t n) { (void)s, (void)n; }
 void vk_mem_pick(VkMemSpan *s, uint64_t n) { (void)s, (void)n; }
 void vk_ahead_span(const VkMemSpan *s, uint64_t a, uint64_t n, int u) { (void)s, (void)a, (void)n, (void)u; }
 void vk_mem_count_add(int c, int u, uint64_t n) { (void)c, (void)u, (void)n; }
-void vk_mem_bound_note(void *p) { (void)p; }
 static uint64_t gpu_wrote;
 void vk_mem_gpu_wrote(const VkMemSpan *s, uint64_t n) { (void)s; gpu_wrote = n; }
 void vk_mem_gpu_wrote_shader(const VkMemSpan *s, uint64_t n) { (void)s; gpu_wrote = n; }

@@ -760,7 +760,6 @@ static const char *const known[] = {
     "PCORE",
     "PCSS",
     "PCSS_K",
-    "PERF_CENSUS",
     "PERF_OVERLAY",
     "PERF_SLOW_MS",
     "PIPELINE_CACHE",

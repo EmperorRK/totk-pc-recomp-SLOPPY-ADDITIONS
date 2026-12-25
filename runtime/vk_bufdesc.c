@@ -96,7 +96,6 @@ static int range(VkExec *ex, uint64_t addr, uint64_t size, How how, VkDescriptor
         vk_exec_ub_foreign(ex, addr, n);
     }
     vk_mem_count(s.cls, how.use, n);
-    VK_MEM_BOUND(s);
     *out = (VkDescriptorBufferInfo){s.buffer, s.offset, n};
     return 1;
 }

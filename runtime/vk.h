@@ -285,7 +285,7 @@ typedef struct {
     VmaAllocation alloc;
     VkDeviceSize alloc_offset;
     int cls;
-    void *pool;   // the imported pool record behind the span (NULL for device memory), for VK_MEM_BOUND
+    void *pool;   // the imported pool record behind the span (NULL for device memory)
 } VkMemSpan;
 // Traffic census (vk_memory.c vk_mem_census): bytes the replay binds or copies, by pool class and use. Imported pools by
 // their CPU access flag; DEVICE is physical memory (directly or through a virtual pool); SCRATCH the replay's transient
@@ -305,16 +305,6 @@ static inline void vk_mem_count(int cls, int use, uint64_t bytes) {
 // vk_mem_count_local(NULL); vk_mem_count_flush adds acc into the census and clears it.
 void vk_mem_count_local(int64_t (*acc)[VK_MUSE_N]);
 void vk_mem_count_flush(int64_t (*acc)[VK_MUSE_N]);
-// TOTK_TRACE=perf dirty census (vk_memory.c): the replay notes each imported pool it binds as a vertex, index, uniform,
-// storage or indirect buffer; at the start of every submit the pages the CPU wrote in such pools since the previous
-// submit are counted from the shared page generations and logged as `mem: dirty` every 60 frames. Nothing when tracing
-// is off: VK_MEM_BOUND is one flag test at the call site. vk_mem_census_on: tracing perf, no mirror, and
-// TOTK_PERF_CENSUS not 0 (set at device selection). The census queries the write watch at every submit, which costs
-// the replay thread 3.5-5 ms a frame on a Steam Deck (#946), so measurements of the frame turn it off.
-extern int vk_mem_census_on;
-void vk_mem_bound_note(void *pool);
-#define VK_MEM_BOUND(sp) do { if (vk_mem_census_on && (sp).pool) vk_mem_bound_note((sp).pool); } while (0)
-void vk_mem_dirty_submit(void);                   // vk_sync_submit, under its lock, before the replay
 // VRAM mirror of buffer-bound pools (vk_memory.c). vk_mirror_on: TOTK_MEMORY=mirror|verify, or the
 // device class is discrete and TOTK_MEMORY is unset or auto; set at device selection. The replay (submitting thread
 // under vk_sync_submit's lock) calls:
@@ -502,7 +492,7 @@ int vk_mem_resolve_memo(uint64_t addr, uint64_t size, VkMemSpan *out, VkResolveM
 uint64_t vk_mem_gen(void);
 // Changes only when a pool is added, finalized or mapped (guest memory layout; does not bump per submission).
 uint64_t vk_mem_pool_gen(void);
-// Page write generations over guest memory (mem_written_pages plus vk_guest_written). Returns 1 when a page of the
+// Page write generations over guest memory (vk_pagegen.c). Returns 1 when a page of the
 // range was written after generation `since`, 0 when not, -1 when the range is not write-watched (treat as written);
 // *now is the generation to pass next time.
 int vk_mem_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t *now);
@@ -514,7 +504,7 @@ void vk_mem_snap_stats(uint64_t *checks, uint64_t *calls, uint64_t *untracked); 
 // are write-watched and have no page stamped after generation since (VK_SNAP_CLEAN), else the first reason found.
 enum { VK_SNAP_CLEAN, VK_SNAP_UNSNAPPED, VK_SNAP_UNTRACKED, VK_SNAP_WRITTEN };
 int vk_mem_snap_clean(uint32_t r0, uint32_t n, uint32_t since, uint32_t epoch);
-uint32_t vk_mem_gen_now(void);                        // the newest page generation handed out, without the lock
+uint32_t vk_mem_gen_now(void);                        // every write that is over has a generation up to this one
 uint32_t vk_mem_newest(uint64_t addr, uint64_t size);   // the newest generation stamped on a page of the range (0 none)
 
 // Upload batch: one command buffer on gfx_queue that texture uploads and texel copies record into. begin/end bracket

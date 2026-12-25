@@ -20,6 +20,7 @@
 #include "nvn_api.h"
 #include "nvn_pool_index.h"
 #include "vk.h"
+#include "vk_pagegen.h"
 #include "vk_exec.h"
 #include "wb_merge_spv.h"
 #include "platform/platform.h"
@@ -52,11 +53,6 @@ typedef struct PoolRec {
     uint64_t npages;
     volatile int32_t used;                // resolved at least once: the GPU may still read it at finalize
     uint8_t dying;                     // pool_lock: its teardown is queued for the replay thread (vk_pool_fini_begin)
-    // TOTK_TRACE=perf dirty census (vk_mem_dirty_submit), replay thread under the submit lock only:
-    uint32_t bound_sub;                // last submit that bound it as a buffer (dirty_sub), 0 never
-    uint32_t synced_gen;               // page generation its lazy-mirror count covers; DIRTY_UNSYNCED until scanned
-    uint8_t bufbound;                  // ever bound as a vertex, index, uniform, storage or indirect buffer
-    uint8_t untracked;                 // the last dirty scan found no write watch over it
     // VRAM mirror (POOL_IMPORT, "VRAM mirror" below). mstate and mbuf change on the replay thread only.
     uint8_t mstate;                    // MS_NONE until the first buffer use, then MS_ON or MS_REFUSED (refused for
                                        // room: MS_ON later from mirror_retry_pass, at a submission's start)
@@ -70,7 +66,7 @@ typedef struct PoolRec {
     uint32_t acc_sub;                  // replay: the last submission that synced the mirror (mirror_sync)
     uint32_t wb_sub;                   // replay: the last submission that wrote mirror bytes back to guest memory
     uint32_t mk_sub;                   // replay: the submission that made the mirror (written before mstate turns MS_ON)
-    uint32_t mgen;                     // gen_lock: every page write stamped up to this generation is in the mirror
+    uint32_t mgen;                     // every page write up to this generation is in the mirror
                                        // (or in a copy queued before its next use)
     // Lazy granules (TOTK_MIRROR_LAZY, "lazy granules" below): one bit per 64 KiB granule of [import_lo, import_hi), set
     // under mirror_lock at the granule's first use as a buffer and read without it (bits only turn on). gleft: the
@@ -93,7 +89,7 @@ typedef struct PoolRec {
     // Shadow storage (POOL_IMPORT in shadow mode, "shadow storage" below): buf is a host-visible copy of the guest pages.
     VmaAllocation salloc;
     uint8_t *smap;                     // its mapping; offsets as in buf (from import_lo)
-    uint32_t sgen;                     // gen_lock: every page write stamped up to this generation is in the shadow
+    uint32_t sgen;                     // every page write up to this generation is in the shadow
     volatile uint8_t stouched;         // on the touched list: the GPU may use it in the submission being recorded
     uint64_t suse;                     // shadow_lock: the newest timeline value whose submission reads the shadow
     uint64_t sdefer;                   // shadow_lock: the newest value whose prologue carries a deferred copy into the
@@ -841,7 +837,6 @@ static void flag_names(uint32_t f, char *buf, size_t n) {
 // One line per (kind, flags) group of the live pools, then the bytes the replay bound or copied per frame by pool
 // class since the previous census (the first one: since frame 1200). Logged at frame 1800 (in the world from the
 // run-game saves), at frame 600, and with TOTK_TRACE=perf every 1800 frames.
-static void dirty_frame(uint64_t frame);
 
 static void mirror_log(uint64_t frame);
 static void shadow_log(uint64_t frame);
@@ -859,7 +854,6 @@ void vk_mem_census(uint64_t frame) {
     heap_meter_frame();
     static uint64_t window_start;
     if ((rt_trace & RT_TRACE_PERF) && frame % 600 == 0) vram_log(frame);
-    if (vk_mem_census_on) dirty_frame(frame);
     if ((rt_trace & RT_TRACE_PERF) ? frame % 60 == 0 : frame == 600 || frame == 1800)
         mirror_log(frame), shadow_log(frame);   // mirror_log also logs the write-watch line
     if (frame == 1200) {   // loading is over: the first window starts here
@@ -1089,396 +1083,10 @@ int vk_mem_vram(uint64_t *used, uint64_t *budget, int *exact) {
     return 1;
 }
 
-// ---------------------------------------------------------------- page write generations
-// Two-level table over the guest address space (below 2^39): 256 MiB chunks of 65,536 page generations, allocated
-// when a page of the chunk is first stamped. 0 = never stamped.
-#define GEN_CHUNK_SHIFT 28
-#define GEN_PAGE_SHIFT 12
-#define GEN_CHUNKS (RT_ADDRESS_LIMIT >> GEN_CHUNK_SHIFT)
-#define GEN_PER_CHUNK (1u << (GEN_CHUNK_SHIFT - GEN_PAGE_SHIFT))
-static uint32_t *gen_chunk[GEN_CHUNKS];
-static uint32_t gen_now;                 // last generation handed out
-static PlatMutex gen_lock = PLAT_MUTEX_INIT;
-static uint64_t gen_pages[1024];
-// The newest generation stamped on any page of each 2 MiB region (the write-watch snapshot regions below): the mirror
-// sync skips regions with nothing newer than its pool's mirror.
-#define REG_SHIFT 21
-static uint32_t reg_max[RT_ADDRESS_LIMIT >> REG_SHIFT];
-
-// Every write-watch query of the generation table (gen_lock held exclusively): calls, bytes and time since the last
-// mirror summary, all consumers together; the queries that found written pages (they also flush TLBs) apart.
-static uint64_t ww_calls, ww_bytes, ww_ticks, ww_dirty_calls, ww_dirty_ticks, ww_pages;
-
-// A full answer (all of gen_pages) may have left written pages: the loops below ask again from just past the last
-// page reported, not from the start of the range. GetWriteWatch and PAGEMAP_SCAN list pages in address order and the
-// reset clears only those listed (gfx_abi_probe.c check_write_watch, "max 2"), so every page before the last one
-// reported is either stamped or was written after the query, which keeps its OS bit for the next query, as any write
-// landing after the loop does. Asking from the start again rescanned the whole range once per 1024 pages: quadratic on
-// a large freshly written range.
-static int ww_next(uint64_t n, uint64_t *lo) {
-    if (n < sizeof gen_pages / sizeof *gen_pages) return 0;
-    *lo = gen_pages[n - 1] + (1ull << GEN_PAGE_SHIFT);
-    return 1;
-}
-
-static uint64_t ww_query(uint64_t addr, uint64_t size) {
-    uint64_t t0 = qpc();
-    uint64_t n = mem_written_pages(addr, size, gen_pages, sizeof gen_pages / sizeof *gen_pages);
-    uint64_t dt = qpc() - t0;
-    ww_ticks += dt, ww_calls++, ww_bytes += size;
-    if (n && n != UINT64_MAX) ww_dirty_calls++, ww_dirty_ticks += dt, ww_pages += n;
-    return n;
-}
-
-// Frozen regions: a 2 MiB region whose pages nothing wrote for freeze_idle submissions is made read-only
-// (memory.c mem_freeze), and write-watch queries skip it until a write or a file read thaws it. Most of the pool memory
-// the mirror and the texture checks cover is static (meshes, textures), and a query costs about 1 us per MiB (4-5 on an
-// 8th-gen i7), so this keeps the queries to the regions the CPU writes. The region need not lie wholly in pools: NVN
-// pools are small and not 2 MiB aligned, so most regions also hold other guest memory, and a rule that refused those
-// left 340 of 436 queried MiB a frame unfrozen in town although nothing had written them for 300 submissions. The
-// other memory is safe to freeze for the same reason pools are: the only kernel writes into guest memory are file
-// reads, which thaw their buffer first (fs_host.c, romfs.c), and every user-mode write faults and thaws.
-#define FREEZE_PER_SUB 32
-static int freeze_auto, freeze_stopped;        // gen_lock protects freeze_stopped after setup
-static int freeze_idle;                       // 0: off
-static uint32_t ww_ep = 1;                    // gen_lock: the submission being recorded (vk_mem_mirror_begin)
-static uint32_t reg_last[RT_ADDRESS_LIMIT >> REG_SHIFT];    // gen_lock: ww_ep of the region's last stamp
-static uint32_t reg_tried[RT_ADDRESS_LIMIT >> REG_SHIFT];   // gen_lock: ww_ep of its last freeze candidacy
-static uint32_t *fcand;                       // gen_lock: regions to try at the next freeze pass
-static int nfcand, cfcand;
-static uint64_t n_frz_refused;                // gen_lock: candidates mem_freeze refused
-// Regions the GPU writes. Storage-buffer stores, buffer copies and fills land in imported guest memory, directly (import
-// mode) or through a pool's mirror that vk_mem_mirror_end copies or merges into the imported buffer. They are not CPU
-// writes: no fault thaws the region and no write-watch bit is set, so a region only the GPU writes looked idle, was
-// frozen, and the GPU went on writing pages the CPU side had made read-only. LAS Recomp never changes the protection of
-// imported memory: on NVIDIA, VirtualProtect on pages imported with VK_EXT_external_memory_host left the GPU reading
-// wrong data (runtime/nvn/vulkan/exec.c, the comment on its write watch); a GPU write there is the likely cause of the
-// device faults "write invalid" at a page of guest memory on NVIDIA (#788, #802). reg_gpu holds the timeline value of
-// the newest submission that writes into the region (gpu_writes): freeze_pass leaves the region alone until the GPU is
-// past that value, and a frozen region is thawed when a write into it is recorded.
-static uint64_t reg_gpu[RT_ADDRESS_LIMIT >> REG_SHIFT];   // replay thread
-static volatile int64_t n_frz_gpu, n_thaw_gpu;   // freeze candidates kept for a GPU write; thaws for one (mirror_log)
-
-static uint32_t *gen_slot(uint64_t page_addr, int create) {
-    uint64_t ci = page_addr >> GEN_CHUNK_SHIFT;
-    if (ci >= GEN_CHUNKS) return NULL;
-    if (!gen_chunk[ci]) {
-        if (!create) return NULL;
-        gen_chunk[ci] = calloc(GEN_PER_CHUNK, sizeof(uint32_t));
-        if (!gen_chunk[ci]) rt_fatal("vk: out of memory for page generations");
-    }
-    return &gen_chunk[ci][(page_addr >> GEN_PAGE_SHIFT) & (GEN_PER_CHUNK - 1)];
-}
-
-// gen_lock held exclusively; g is the newest generation handed out.
-static void stamp_page(uint64_t a, uint32_t g) {
-    uint32_t *s = gen_slot(a, 1);
-    if (!s) return;
-    *s = g;
-    reg_max[a >> REG_SHIFT] = g;
-    reg_last[a >> REG_SHIFT] = ww_ep;
-}
-
-static void stamp_range(uint64_t lo, uint64_t hi, uint32_t g) {
-    for (uint64_t a = lo; a < hi; a += 1ull << GEN_PAGE_SHIFT) stamp_page(a, g);
-}
-
-typedef struct { uint64_t lo, hi; } GStamp;
-static GStamp *gstamp, *gdrain;
-static int ngstamp, cgstamp, cgdrain;
-static volatile int32_t gstamp_n;
-static PlatMutex gstamp_lock = PLAT_MUTEX_INIT;   // taken after gen_lock
-
-static void gen_drain(void) {   // gen_lock held exclusively
-    if (!__atomic_load_n(&gstamp_n, __ATOMIC_ACQUIRE)) return;
-    // Double-buffered swap under gstamp_lock so vk_guest_written never waits behind stamp_range loops.
-    plat_mutex_lock(&gstamp_lock);
-    GStamp *a = gstamp;
-    int n = ngstamp, cap = cgstamp;
-    gstamp = gdrain, cgstamp = cgdrain, ngstamp = 0;
-    gdrain = a, cgdrain = cap;
-    __atomic_store_n(&gstamp_n, 0, __ATOMIC_RELEASE);
-    plat_mutex_unlock(&gstamp_lock);
-    for (int i = 0; i < n; i++) stamp_range(a[i].lo, a[i].hi, ++gen_now);
-}
-
-static void gen_lock_x(void) {
-    plat_mutex_lock(&gen_lock);
-    gen_drain();
-}
-
-static void gen_lock_s(void) {
-    for (;;) {
-        plat_mutex_lock_shared(&gen_lock);
-        if (!__atomic_load_n(&gstamp_n, __ATOMIC_ACQUIRE)) return;
-        plat_mutex_unlock_shared(&gen_lock);
-        gen_lock_x();
-        plat_mutex_unlock(&gen_lock);
-    }
-}
-
-void vk_guest_written(uint64_t addr, uint64_t size) {
-    if (!size || nvn_gpu_only(addr)) return;
-    uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
-    if (plat_mutex_trylock(&gen_lock)) {
-        gen_drain();
-        stamp_range(lo, hi, ++gen_now);
-        plat_mutex_unlock(&gen_lock);
-        return;
-    }
-    plat_mutex_lock(&gstamp_lock);
-    if (ngstamp && gstamp[ngstamp - 1].lo == lo && gstamp[ngstamp - 1].hi == hi) {
-        plat_mutex_unlock(&gstamp_lock);
-        return;
-    }
-    if (ngstamp == cgstamp) grow((void **)&gstamp, &cgstamp, sizeof *gstamp);
-    gstamp[ngstamp++] = (GStamp){lo, hi};
-    __atomic_store_n(&gstamp_n, ngstamp, __ATOMIC_RELEASE);
-    plat_mutex_unlock(&gstamp_lock);
-}
-
-int vk_mem_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t *now) {
-    if (!size) { *now = since; return 0; }
-    uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
-    gen_lock_x();
-    uint32_t g = ++gen_now;
-    int tracked = 1, frozen = 1;
-    for (uint64_t a = lo & ~((1ull << REG_SHIFT) - 1); a < hi && frozen; a += 1ull << REG_SHIFT) frozen = mem_frozen(a);
-    for (uint64_t q = lo; !frozen && q < hi;) {
-        uint64_t n = ww_query(q, hi - q);
-        if (n == UINT64_MAX) { tracked = 0; break; }
-        for (uint64_t k = 0; k < n; k++) stamp_page(gen_pages[k], g);
-        if (!ww_next(n, &q)) break;   // a full answer may have left pages for the next call
-    }
-    int changed = 0;
-    for (uint64_t a = lo; tracked && a < hi && !changed; a += 1ull << GEN_PAGE_SHIFT) {
-        uint32_t *s = gen_slot(a, 0);
-        if (s && *s > since) changed = 1;
-    }
-    plat_mutex_unlock(&gen_lock);
-    *now = g;
-    return tracked ? changed : -1;
-}
-
-// Write-watch snapshots per submission: the guest address space in 2 MiB regions, each queried at most once per epoch
-// (a guest submission), at the first check that covers it. A query costs about 1.3 us plus 0.55 us per MiB, so one per
-// region instead of one per texture. The snapshot only adds observations to the generation table: a page written
-// before it carries a generation newer than any check before it, and a page written after it keeps its OS bit until
-// the next query over it (at the latest the next epoch's snapshot).
-#define SNAP_SHIFT 21
-#define SNAP_REGIONS (RT_ADDRESS_LIMIT >> SNAP_SHIFT)
-static uint32_t snap_at[SNAP_REGIONS];      // epoch of the region's last snapshot; 0 never
-static uint8_t snap_untracked[SNAP_REGIONS];
-static uint64_t n_snap_checks, n_snap_calls, n_snap_untracked;
-
-// gen_lock held exclusively. Queries the regions r0..r1 that were not snapped in epoch, one query per run of them;
-// returns the number of queries.
-static uint64_t snap_regions(uint64_t r0, uint64_t r1, uint32_t epoch) {
-    uint32_t g = 0;
-    uint64_t calls = 0;
-    for (uint64_t r = r0; r <= r1;) {
-        if (snap_at[r] == epoch) { r++; continue; }
-        if (mem_frozen(r << SNAP_SHIFT)) {   // nothing in it changed since its freeze
-            snap_untracked[r] = 0;
-            __atomic_store_n(&snap_at[r], epoch, __ATOMIC_RELEASE);   // last: vk_mem_snap_clean
-            r++;
-            continue;
-        }
-        uint64_t k = r;   // one query over a run of regions not seen in this epoch
-        while (k + 1 <= r1 && snap_at[k + 1] != epoch && !mem_frozen((k + 1) << SNAP_SHIFT)) k++;
-        uint64_t a = r << SNAP_SHIFT, b = (k + 1) << SNAP_SHIFT;
-        int tracked = 1;
-        if (!g) g = ++gen_now;
-        for (uint64_t q = a; q < b;) {
-            uint64_t n = ww_query(q, b - q);
-            if (n == UINT64_MAX) { tracked = 0; break; }
-            for (uint64_t j = 0; j < n; j++) stamp_page(gen_pages[j], g);
-            if (!ww_next(n, &q)) break;
-        }
-        calls++;
-        for (uint64_t j = r; j <= k; j++) {
-            snap_untracked[j] = (uint8_t)!tracked;
-            __atomic_store_n(&snap_at[j], epoch, __ATOMIC_RELEASE);   // after the stamps: vk_mem_snap_clean
-            if (tracked && freeze_idle && !freeze_stopped && ww_ep - reg_last[j] >= (uint32_t)freeze_idle &&
-                ww_ep - reg_tried[j] >= (uint32_t)freeze_idle) {
-                reg_tried[j] = ww_ep;
-                if (nfcand == cfcand) grow((void **)&fcand, &cfcand, sizeof *fcand);
-                fcand[nfcand++] = (uint32_t)j;
-            }
-        }
-        r = k + 1;
-    }
-    return calls;
-}
-
-int vk_mem_changed_snap(uint64_t addr, uint64_t size, uint32_t since, uint32_t epoch, uint32_t *now) {
-    if (!size) { *now = since; return 0; }
-    uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
-    uint64_t r0 = lo >> SNAP_SHIFT, r1 = (hi - 1) >> SNAP_SHIFT;
-    if (!epoch || r1 >= SNAP_REGIONS) return vk_mem_changed(addr, size, since, now);
-    int excl = 0;
-    gen_lock_s();
-    for (uint64_t r = r0; r <= r1; r++)
-        if (snap_at[r] != epoch) { excl = 1; break; }
-    if (excl) {
-        plat_mutex_unlock_shared(&gen_lock);
-        gen_lock_x();
-        n_snap_calls += snap_regions(r0, r1, epoch);
-    }
-    int untracked = 0, changed = 0;
-    for (uint64_t r = r0; r <= r1; r++) untracked |= snap_untracked[r];
-    // Pages only in regions stamped after since (reg_max; REG_SHIFT is SNAP_SHIFT): an unchanged texture of 4 MiB was
-    // 1,024 page reads, at about 1,100 texture checks a frame.
-    for (uint64_t r = r0; !untracked && r <= r1 && !changed; r++) {
-        if (reg_max[r] <= since) continue;
-        uint64_t a = r << REG_SHIFT > lo ? r << REG_SHIFT : lo, b = (r + 1) << REG_SHIFT < hi ? (r + 1) << REG_SHIFT : hi;
-        for (; a < b && !changed; a += 1ull << GEN_PAGE_SHIFT) {
-            uint32_t *s = gen_slot(a, 0);
-            if (s && *s > since) changed = 1;
-        }
-    }
-    *now = gen_now;   // every observation so far is in the table
-    __atomic_add_fetch(&n_snap_checks, 1, __ATOMIC_RELAXED);
-    if (untracked) __atomic_add_fetch(&n_snap_untracked, 1, __ATOMIC_RELAXED);
-    if (excl) plat_mutex_unlock(&gen_lock);
-    else plat_mutex_unlock_shared(&gen_lock);
-    return untracked ? -1 : changed;
-}
-
-// TOTK_TEXCHK_PUSH (vk_texdesc.c): whether the 2 MiB regions r0 .. r0+n-1 were snapped in epoch,
-// are write-watched and carry no page stamped after since, without the lock. A stamp is written under gen_lock before
-// snap_regions publishes the region's snap_at with release, so a reader that loads snap_at == epoch with acquire sees
-// every stamp of that snapshot in reg_max; reg_max only grows (every stamp is the newest generation). A stamp racing
-// this read lands after it, as it would after a locked check made at this moment, and the next submission sees it.
-// Returns VK_SNAP_CLEAN or the first reason a check is needed.
-int vk_mem_snap_clean(uint32_t r0, uint32_t n, uint32_t since, uint32_t epoch) {
-    if ((uint64_t)r0 + n > SNAP_REGIONS) return VK_SNAP_UNSNAPPED;
-    if (__atomic_load_n(&gstamp_n, __ATOMIC_ACQUIRE)) return VK_SNAP_WRITTEN;
-    for (uint32_t r = r0; r < r0 + n; r++) {
-        if (__atomic_load_n(&snap_at[r], __ATOMIC_ACQUIRE) != epoch) return VK_SNAP_UNSNAPPED;
-        if (__atomic_load_n(&snap_untracked[r], __ATOMIC_RELAXED)) return VK_SNAP_UNTRACKED;
-        if (__atomic_load_n(&reg_max[r], __ATOMIC_RELAXED) > since) return VK_SNAP_WRITTEN;
-    }
-    return VK_SNAP_CLEAN;
-}
-
-uint32_t vk_mem_gen_now(void) { return __atomic_load_n(&gen_now, __ATOMIC_ACQUIRE); }
-
-uint32_t vk_mem_newest(uint64_t addr, uint64_t size) {
-    uint64_t lo = addr & ~0xfffull, hi = (addr + size + 0xfff) & ~0xfffull;
-    uint32_t m = 0;
-    gen_lock_s();
-    for (uint64_t a = lo; a < hi && a < RT_ADDRESS_LIMIT; a += 1ull << GEN_PAGE_SHIFT) {
-        const uint32_t *s = gen_slot(a, 0);
-        if (s && *s > m) m = *s;
-    }
-    plat_mutex_unlock_shared(&gen_lock);
-    return m;
-}
-
-void vk_mem_snap_stats(uint64_t *checks, uint64_t *calls, uint64_t *untracked) {
-    *checks = __atomic_exchange_n(&n_snap_checks, 0, __ATOMIC_RELAXED);
-    *calls = __atomic_exchange_n(&n_snap_calls, 0, __ATOMIC_RELAXED);
-    *untracked = __atomic_exchange_n(&n_snap_untracked, 0, __ATOMIC_RELAXED);
-}
-
-// ---------------------------------------------------------------- dirty census (TOTK_TRACE=perf)
-// What a device-local mirror of the buffer-bound pools would upload. The replay notes every
-// imported pool it binds as a vertex, index, uniform, storage or indirect buffer (vk_mem_bound_note). At the start of
-// each submit one write-watch query per run of such pools stamps the pages written since with a new generation, in the
-// shared generation table (no second consumer of the OS bits: texture checks see the stamps), and the pages of those
-// pools are counted:
-// - eager: pages stamped after the previous submit's scan, in every buffer-bound pool (upload at every submit);
-// - lazy: pages stamped after the pool's previous count, in pools the previous submit bound (upload when bound);
-// - first use: the size of a pool the first time it is bound (a mirror copies the whole pool then).
-// Classes: CPU_CACHED, CPU_UNCACHED, other (CPU_NO_ACCESS). Logged as `mem: dirty` every 60 frames.
-#define DIRTY_UNSYNCED UINT32_MAX
-#define DIRTY_GAP 0x100000ull   // pools closer than this share one query (the gap's pages are stamped too)
-#define DIRTY_WIN 60
-enum { DC_CACHED, DC_UNC, DC_OTHER, DC_N };
-typedef struct {
-    uint64_t eager[DC_N], lazy[DC_N], first[DC_N];
-    uint64_t submits, queries, scan_ns, sub_max, frames;
-} DirtyAcc;
-static uint32_t dirty_sub = 1, dirty_gen;   // submit lock: the current submit number, generation of the last scan
-static uint64_t first_pending[DC_N], ever_n[DC_N], ever_bytes[DC_N];   // submit lock
-static PoolRec **dlist;                     // submit lock: the buffer-bound pools of a scan
-static int dcap;
-static PlatMutex dirty_lock = PLAT_MUTEX_INIT;   // everything below
-static DirtyAcc dfr, dwin;                  // this frame, this window
-static uint32_t dwin_kib[DIRTY_WIN][DC_N];  // eager KiB of each frame of the window
-static uint64_t live_n[DC_N], live_bytes[DC_N], live_untracked, ever_snap_n[DC_N], ever_snap_bytes[DC_N];
-
-static int dc_class(const PoolRec *r) {
-    int c = rec_class(r);
-    return c == VK_MCLS_HOST_CACHED ? DC_CACHED : c == VK_MCLS_HOST_UNC ? DC_UNC : DC_OTHER;
-}
-
-void vk_mem_bound_note(void *pool) {
-    PoolRec *r = pool;
-    if (r->bound_sub == dirty_sub) return;
-    r->bound_sub = dirty_sub;
-    if (r->bufbound) return;
-    r->bufbound = 1, r->synced_gen = DIRTY_UNSYNCED;
-    int k = dc_class(r);
-    ever_n[k]++, ever_bytes[k] += r->size, first_pending[k] += r->size;
-}
-
-static uint64_t page_lo(const PoolRec *r) { return r->lo & ~0xfffull; }
-static uint64_t page_hi(const PoolRec *r) { return (r->lo + r->size + 0xfff) & ~0xfffull; }
-
-// gen_lock held exclusively. 0: the range is not write-watched.
-static int query_stamp(uint64_t lo, uint64_t hi, uint32_t g) {
-    for (uint64_t q = lo; q < hi;) {
-        uint64_t n = ww_query(q, hi - q);
-        if (n == UINT64_MAX) return 0;
-        for (uint64_t k = 0; k < n; k++) stamp_page(gen_pages[k], g);
-        if (!ww_next(n, &q)) return 1;
-    }
-    return 1;
-}
-
-// ---------------------------------------------------------------- TOTK_SYNC_AHEAD=check (vk_ahead.c)
 int vk_mem_span_inplace(const VkMemSpan *sp) {
     const PoolRec *r = sp->pool;
     if (!r || sp->alloc || r->kind != POOL_IMPORT || r->smap) return 0;
     return sp->buffer == r->buf ? 1 : r->mbuf && sp->buffer == r->mbuf ? 2 : 0;
-}
-
-uint32_t vk_mem_ahead_observe(const uint64_t (*iv)[2], int n, uint8_t *untracked) {
-    gen_lock_x();
-    uint32_t g = ++gen_now;
-    for (int i = 0; i < n; i++) {
-        uint64_t lo = iv[i][0] & ~0xfffull, hi = (iv[i][1] + 0xfff) & ~0xfffull;
-        int frozen = hi > lo && hi <= RT_ADDRESS_LIMIT;   // a frozen region changed in no page since its freeze
-        for (uint64_t a = lo & ~((1ull << REG_SHIFT) - 1); a < hi && frozen; a += 1ull << REG_SHIFT) frozen = mem_frozen(a);
-        untracked[i] = (uint8_t)(!frozen && (hi <= lo || hi > RT_ADDRESS_LIMIT || !query_stamp(lo, hi, g)));
-    }
-    g = gen_now;
-    plat_mutex_unlock(&gen_lock);
-    return g;
-}
-
-uint64_t vk_mem_ahead_written(uint64_t lo, uint64_t hi, uint32_t since, void (*fn)(uint64_t, uint64_t, void *),
-                              void *arg) {
-    uint64_t bytes = 0;
-    if (hi <= lo || hi > RT_ADDRESS_LIMIT) return 0;
-    gen_lock_s();
-    for (uint64_t r = lo >> REG_SHIFT; r <= (hi - 1) >> REG_SHIFT; r++) {
-        if (reg_max[r] <= since) continue;
-        uint64_t a = r << REG_SHIFT > lo ? r << REG_SHIFT : lo & ~0xfffull;
-        uint64_t b = (r + 1) << REG_SHIFT < hi ? (r + 1) << REG_SHIFT : hi;
-        const uint32_t *ch = gen_chunk[a >> GEN_CHUNK_SHIFT];   // a 2 MiB region lies in one chunk
-        if (!ch) continue;
-        for (uint64_t x = a; x < b; x += 1ull << GEN_PAGE_SHIFT) {
-            if (ch[(x >> GEN_PAGE_SHIFT) & (GEN_PER_CHUNK - 1)] <= since) continue;
-            uint64_t s = x > lo ? x : lo, e = x + (1ull << GEN_PAGE_SHIFT) < hi ? x + (1ull << GEN_PAGE_SHIFT) : hi;
-            if (fn) fn(s, e, arg);
-            bytes += e - s;
-        }
-    }
-    plat_mutex_unlock_shared(&gen_lock);
-    return bytes;
 }
 
 int vk_mem_pool_info(uint64_t addr, uint64_t *lo, uint64_t *size, uint32_t *flags, int *mirrored) {
@@ -1508,13 +1116,13 @@ int vk_mem_pool_info(uint64_t addr, uint64_t *lo, uint64_t *size, uint32_t *flag
 // skips the pending ranges in the CPU copy and copies them back whole, as before.
 // TOTK_SHADOW=1/0 (shadow in totk.ini) forces the mode on or off; the default is on for Linux and Wine.
 typedef struct { uint64_t lo, hi; uint8_t *base; int refs; } SRange;
-static PlatMutex shadow_lock = PLAT_MUTEX_INIT;   // after mirror_lock and pool_lock; before gen_lock
+static PlatMutex shadow_lock = PLAT_MUTEX_INIT;   // after mirror_lock and pool_lock
 static PoolRec **stouch;                          // shadow_lock: pools resolved since the last sync
 static int nstouch, cstouch;
 static SRange *spend;                             // shadow_lock: distinct GPU writes recorded and not copied back yet
 static int nspend, cspend;
 static int64_t s_live_n, s_live_bytes;            // shadow_lock
-static uint64_t s_syncs, s_copied, s_queries, s_untracked, s_wb_bytes, s_ticks;   // shadow_lock: since the last log
+static uint64_t s_syncs, s_copied, s_untracked, s_wb_bytes, s_ticks;   // shadow_lock: since the last log
 
 // TOTK_SHADOW_DEFER (with TOTK_SYNC_AHEAD): a shadow update the CPU must not write yet is queued instead and executed
 // by the GPU, in queue order, at the start of the prologue of the part submitted next (vk_mem_shadow_prologue).
@@ -1547,9 +1155,7 @@ static int shadow_pool(VkCtx *c, PoolRec *r, uint64_t addr, uint64_t size) {
         return 0;
     }
     r->smap = info.pMappedData;
-    gen_lock_x();
-    r->sgen = gen_now;   // the copy below holds every write stamped so far; later stamps are copied again
-    plat_mutex_unlock(&gen_lock);
+    r->sgen = pg_now();     // before the copy
     memcpy(r->smap, (const void *)(uintptr_t)r->import_lo, n);
     plat_mutex_lock(&shadow_lock);
     s_live_n++, s_live_bytes += (int64_t)n;
@@ -1685,81 +1291,31 @@ static void shadow_put(PoolRec *r, uint64_t a, uint64_t b) {
 }
 
 // TOTK_SHADOW_SNAP (default 1 on a native host, 0 under Wine, where it has not been measured): a pool's sync takes its written pages from the per-submission write-watch snapshots
-// (snap_regions, shared with the texture checks): each 2 MiB region is queried at most once per guest submission, however
+// (pg_look, shared with the texture checks): each 2 MiB region is queried at most once per guest submission, however
 // many pools share it and however many parts of the submission touch them. The GPU then reads a pool as of the first
 // part that syncs it, nearer the submit call, the moment the game means (vk_usnap.c). 0 queries each pool at every
 // sync, as before. Measured on a Steam Deck at Lookout Landing: 716 pool syncs and 729 queries a frame took 4.8 ms of
 // the replay thread to copy 2.3 MiB, the query walk costing about 4 us per MiB there; with the snapshots, about 58
 // queries and 1.7 ms for the same bytes.
 static int shadow_snap = -1;
-static void shadow_copy_newer(PoolRec *r, uint32_t since);
 
-// shadow_lock and gen_lock held: stamps the pool's written pages and copies those newer than its shadow.
+// shadow_lock held: copies the pool's pages written since its last sync into its shadow.
 static void shadow_sync_pool(PoolRec *r) {
-    uint64_t lo = r->import_lo, hi = r->import_hi;
+    uint64_t lo = r->import_lo, hi = r->import_hi, end;
     if (shadow_snap < 0) {
         shadow_snap = rt_knob("SHADOW_SNAP", plat_is_wine() ? "0" : "1");
         rt_log("mem: shadow sync: %s (TOTK_SHADOW_SNAP%s)",
                shadow_snap ? "per-submission region snapshots" : "a query per pool at every part",
                plat_is_wine() ? "; off by default under Wine" : "");
     }
-    uint32_t epoch = shadow_snap ? vk_texture_epoch() : 0;
-    uint64_t r0 = lo >> SNAP_SHIFT, r1 = (hi - 1) >> SNAP_SHIFT;
-    if (epoch && r1 < SNAP_REGIONS) {
-        s_queries += snap_regions(r0, r1, epoch);   // stamps what the snapshot found, if the region was not seen yet
-        int untracked = 0;
-        for (uint64_t k = r0; k <= r1; k++) untracked |= snap_untracked[k];
-        uint32_t since = r->sgen;
-        r->sgen = gen_now;
-        if (untracked) {   // nothing tells which pages changed: all of them
-            s_untracked++;
-            shadow_copy(r, lo, hi, 0);
-            return;
-        }
-        shadow_copy_newer(r, since);
-        return;
-    }
-    uint32_t g = ++gen_now;
-    int tracked = 1;
-    for (uint64_t a = lo; a < hi;) {   // one query per run of regions that are not frozen
-        uint64_t b = (a | ((1ull << REG_SHIFT) - 1)) + 1;
-        if (b > hi) b = hi;
-        if (mem_frozen(a)) { a = b; continue; }
-        while (b < hi && !mem_frozen(b)) b = b + (1ull << REG_SHIFT) < hi ? b + (1ull << REG_SHIFT) : hi;
-        s_queries++;
-        if (!query_stamp(a, b, g)) tracked = 0;
-        a = b;
-    }
     uint32_t since = r->sgen;
-    r->sgen = gen_now;
-    if (!tracked) {   // nothing tells which pages changed: all of them
+    int found = vk_mem_changed_snap(lo, hi - lo, since, shadow_snap ? vk_texture_epoch() : 0, &r->sgen);
+    if (found < 0) {    // nothing tells which pages changed: all of them
         s_untracked++;
         shadow_copy(r, lo, hi, 0);
-        return;
+    } else if (found) {
+        for (uint64_t a = lo; (a = pg_next(a, hi, since, &end)) < hi; a = end) shadow_copy(r, a, end, 0);
     }
-    shadow_copy_newer(r, since);
-}
-
-// shadow_lock and gen_lock held: copies the pool's pages stamped after since into its shadow, in runs.
-static void shadow_copy_newer(PoolRec *r, uint32_t since) {
-    uint64_t lo = r->import_lo, hi = r->import_hi;
-    uint64_t run = 0;
-    for (uint64_t k = lo >> REG_SHIFT; k <= (hi - 1) >> REG_SHIFT; k++) {
-        uint64_t a = k << REG_SHIFT, b = a + (1ull << REG_SHIFT);
-        if (a < lo) a = lo;
-        if (b > hi) b = hi;
-        const uint32_t *ch = gen_chunk[a >> GEN_CHUNK_SHIFT];   // a 2 MiB region lies in one chunk
-        if (reg_max[k] <= since || !ch) {
-            if (run) shadow_copy(r, run, a, 0), run = 0;
-            continue;
-        }
-        for (uint64_t x = a; x < b; x += 1ull << GEN_PAGE_SHIFT) {
-            int dirty = ch[(x >> GEN_PAGE_SHIFT) & (GEN_PER_CHUNK - 1)] > since;
-            if (dirty && !run) run = x;
-            else if (!dirty && run) shadow_copy(r, run, x, 0), run = 0;
-        }
-    }
-    if (run) shadow_copy(r, run, hi, 0);
 }
 
 // TOTK_SYNC_AHEAD (nvn_sync.c): the game may have been told a value is done (at most the guard) that the GPU still
@@ -2129,7 +1685,6 @@ void vk_mem_shadow_sync(uint64_t fence) {
     if (!defer_on && nstouch) shadow_wait_guard(fence, &g, &done);
     uint64_t t0 = qpc();
     if (nstouch) {
-        gen_lock_x();
         for (int i = 0; i < nstouch; i++) {
             PoolRec *r = stouch[i];
             sdefer_now = defer_on && fence && shadow_defers(r, g, done);
@@ -2140,7 +1695,6 @@ void vk_mem_shadow_sync(uint64_t fence) {
             sdefer_now = 0;
             if (fence > r->suse) r->suse = fence;
         }
-        plat_mutex_unlock(&gen_lock);
         s_syncs += (uint64_t)nstouch;
         nstouch = 0;
     }
@@ -2236,141 +1790,19 @@ void vk_gpu_written(uint64_t addr, uint64_t size) {
 static void shadow_log(uint64_t frame) {
     if (!shadow_on) return;
     plat_mutex_lock(&shadow_lock);
-    rt_log("mem: shadow at frame %llu: %lld pools %.1f MiB; since the last: %llu pool syncs, %llu queries, %.1f MiB "
+    rt_log("mem: shadow at frame %llu: %lld pools %.1f MiB; since the last: %llu pool syncs, %.1f MiB "
            "copied in (%llu untracked), %.1f MiB written back, %.2f ms, %d GPU writes pending",
            (unsigned long long)frame, (long long)s_live_n, s_live_bytes / 1048576.0, (unsigned long long)s_syncs,
-           (unsigned long long)s_queries, s_copied / 1048576.0, (unsigned long long)s_untracked, s_wb_bytes / 1048576.0,
+           s_copied / 1048576.0, (unsigned long long)s_untracked, s_wb_bytes / 1048576.0,
            qpc_ms(s_ticks), nspend);
     if (defer_on || s_waits)   // only with TOTK_SYNC_AHEAD: the shadow log of everyone else stays as it was
         rt_log("mem: shadow deferred (%s): %llu pools, %.1f MiB in %llu copies; replay waited for a reader %llu times, "
                "%.2f ms; the game waited for a GPU write it reads %llu times, %.2f ms", defer_on ? "on" : "off",
                (unsigned long long)s_defer_pools, s_defer_bytes / 1048576.0, (unsigned long long)s_defer_copies,
                (unsigned long long)s_waits, qpc_ms(s_wait_ticks), (unsigned long long)s_read_waits, qpc_ms(s_read_ticks));
-    s_syncs = s_queries = s_copied = s_untracked = s_wb_bytes = s_ticks = 0;
+    s_syncs = s_copied = s_untracked = s_wb_bytes = s_ticks = 0;
     s_defer_pools = s_defer_bytes = s_defer_copies = s_wait_ticks = s_waits = s_read_waits = s_read_ticks = 0;
     plat_mutex_unlock(&shadow_lock);
-}
-
-void vk_mem_dirty_submit(void) {
-    if (!vk_mem_census_on) return;   // tracing off, TOTK_PERF_CENSUS=0, or a mirror (its own line replaces the census)
-    uint64_t t0 = kern_now_ns();
-    uint32_t prev = dirty_sub;   // the submit whose replay noted the bindings
-    dirty_sub = prev + 1 ? prev + 1 : 1;
-    uint64_t eager[DC_N] = {0}, lazy[DC_N] = {0}, ln[DC_N] = {0}, lb[DC_N] = {0}, untracked = 0, queries = 0;
-    plat_mutex_lock_shared(&pool_lock);
-    if (dcap < pool_index.n) {
-        dcap = pool_index.n * 2;
-        dlist = realloc(dlist, (size_t)dcap * sizeof *dlist);
-        if (!dlist) rt_fatal("vk: out of memory for the dirty census");
-    }
-    int n = 0;
-    for (int i = 0; i < pool_index.n; i++) {
-        PoolRec *r = pool_index.e[i].buf;
-        if (r->kind == POOL_IMPORT && r->bufbound) dlist[n++] = r;
-    }
-    gen_lock_x();
-    uint32_t g = ++gen_now, since = dirty_gen;
-    dirty_gen = g;
-    for (int i = 0; i < n;) {   // one query per run of pools (sorted by address)
-        uint64_t lo = page_lo(dlist[i]), hi = page_hi(dlist[i]);
-        int j = i + 1;
-        for (; j < n && page_lo(dlist[j]) <= hi + DIRTY_GAP; j++)
-            if (page_hi(dlist[j]) > hi) hi = page_hi(dlist[j]);
-        queries++;
-        int ok = query_stamp(lo, hi, g);
-        for (int k = i; k < j; k++) {
-            dlist[k]->untracked = 0;
-            if (!ok) queries++, dlist[k]->untracked = (uint8_t)!query_stamp(page_lo(dlist[k]), page_hi(dlist[k]), g);
-        }
-        i = j;
-    }
-    uint64_t covered = 0;
-    for (int i = 0; i < n; i++) {
-        PoolRec *r = dlist[i];
-        int k = dc_class(r);
-        ln[k]++, lb[k] += r->size;
-        int fresh = r->synced_gen == DIRTY_UNSYNCED, lz = !fresh && r->bound_sub == prev;
-        uint32_t ls = r->synced_gen;
-        if (fresh || r->bound_sub == prev) r->synced_gen = g;
-        if (r->untracked) { untracked += r->size; continue; }
-        if (fresh) continue;   // counted as first use
-        uint64_t lo = page_lo(r), hi = page_hi(r), ne = 0, nl = 0;
-        if (lo < covered) lo = covered;   // overlapping pools: each page once
-        if (lo >= hi) continue;
-        covered = hi;
-        for (uint64_t a = lo; a < hi;) {
-            uint64_t ci = a >> GEN_CHUNK_SHIFT, ce = (ci + 1) << GEN_CHUNK_SHIFT;
-            if (ce > hi) ce = hi;
-            const uint32_t *ch = ci < GEN_CHUNKS ? gen_chunk[ci] : NULL;
-            if (ch)
-                for (uint64_t x = a; x < ce; x += 1ull << GEN_PAGE_SHIFT) {
-                    uint32_t v = ch[(x >> GEN_PAGE_SHIFT) & (GEN_PER_CHUNK - 1)];
-                    ne += v > since;
-                    nl += lz && v > ls;
-                }
-            a = ce;
-        }
-        eager[k] += ne << GEN_PAGE_SHIFT, lazy[k] += nl << GEN_PAGE_SHIFT;
-    }
-    plat_mutex_unlock(&gen_lock);
-    plat_mutex_unlock_shared(&pool_lock);
-    uint64_t tot = 0;
-    for (int k = 0; k < DC_N; k++) tot += eager[k];
-    plat_mutex_lock(&dirty_lock);
-    for (int k = 0; k < DC_N; k++) {
-        dfr.eager[k] += eager[k], dfr.lazy[k] += lazy[k], dfr.first[k] += first_pending[k];
-        first_pending[k] = 0;
-        live_n[k] = ln[k], live_bytes[k] = lb[k], ever_snap_n[k] = ever_n[k], ever_snap_bytes[k] = ever_bytes[k];
-    }
-    live_untracked = untracked;
-    dfr.submits++, dfr.queries += queries;
-    if (tot > dfr.sub_max) dfr.sub_max = tot;
-    dfr.scan_ns += kern_now_ns() - t0;
-    plat_mutex_unlock(&dirty_lock);
-}
-
-static void dirty_frame(uint64_t frame) {
-    plat_mutex_lock(&dirty_lock);
-    if (dwin.frames < DIRTY_WIN)
-        for (int k = 0; k < DC_N; k++) dwin_kib[dwin.frames][k] = (uint32_t)(dfr.eager[k] >> 10);
-    for (int k = 0; k < DC_N; k++) dwin.eager[k] += dfr.eager[k], dwin.lazy[k] += dfr.lazy[k], dwin.first[k] += dfr.first[k];
-    dwin.submits += dfr.submits, dwin.queries += dfr.queries, dwin.scan_ns += dfr.scan_ns, dwin.frames++;
-    if (dfr.sub_max > dwin.sub_max) dwin.sub_max = dfr.sub_max;
-    memset(&dfr, 0, sizeof dfr);
-    if (frame % DIRTY_WIN) { plat_mutex_unlock(&dirty_lock); return; }
-    DirtyAcc w = dwin;
-    uint32_t kib[DIRTY_WIN][DC_N];
-    memcpy(kib, dwin_kib, sizeof kib);
-    uint64_t lv[DC_N], lvb[DC_N], ev[DC_N], evb[DC_N], unt = live_untracked;
-    for (int k = 0; k < DC_N; k++) lv[k] = live_n[k], lvb[k] = live_bytes[k], ev[k] = ever_snap_n[k], evb[k] = ever_snap_bytes[k];
-    memset(&dwin, 0, sizeof dwin);
-    plat_mutex_unlock(&dirty_lock);
-    if (!w.frames) return;
-    uint64_t fl[2][3][2];
-    nvn_flush_stats(fl);
-    double f = (double)w.frames, M = 1048576.0;
-    uint64_t sub_tot = 0;
-    for (int k = 0; k < DC_N; k++) sub_tot += w.eager[k];
-#define C3(a, d) (a)[0] / (d), (a)[1] / (d), (a)[2] / (d)
-    rt_log("mem: dirty frame %llu: frames %llu submits_per_frame %.2f; per frame, cached/uncached/other: eager_mib "
-           "%.3f/%.3f/%.3f lazy_mib %.3f/%.3f/%.3f first_mib %.3f/%.3f/%.3f flush_pool_calls %.1f/%.1f/%.1f "
-           "flush_pool_mib %.3f/%.3f/%.3f flush_buf_calls %.1f/%.1f/%.1f flush_buf_mib %.3f/%.3f/%.3f; per submit: "
-           "avg_mib %.3f max_mib %.3f; mirror: live_pools %llu/%llu/%llu live_mib %.1f/%.1f/%.1f ever_pools %llu/%llu/%llu "
-           "ever_mib %.1f/%.1f/%.1f untracked_mib %.1f; cost: queries_per_frame %.1f scan_ms_per_frame %.3f",
-           (unsigned long long)frame, (unsigned long long)w.frames, w.submits / f,
-           C3(w.eager, f * M), C3(w.lazy, f * M), C3(w.first, f * M),
-           fl[0][0][0] / f, fl[0][1][0] / f, fl[0][2][0] / f, fl[0][0][1] / f / M, fl[0][1][1] / f / M, fl[0][2][1] / f / M,
-           fl[1][0][0] / f, fl[1][1][0] / f, fl[1][2][0] / f, fl[1][0][1] / f / M, fl[1][1][1] / f / M, fl[1][2][1] / f / M,
-           w.submits ? sub_tot / (double)w.submits / M : 0.0, w.sub_max / M,
-           (unsigned long long)lv[0], (unsigned long long)lv[1], (unsigned long long)lv[2], C3(lvb, M),
-           (unsigned long long)ev[0], (unsigned long long)ev[1], (unsigned long long)ev[2], C3(evb, M), unt / M,
-           w.queries / f, w.scan_ns / 1e6 / f);
-#undef C3
-    char line[DIRTY_WIN * 36 + 64];
-    size_t k = (size_t)snprintf(line, sizeof line, "mem: dirty frames KiB cached/uncached/other:");
-    for (uint64_t i = 0; i < w.frames && i < DIRTY_WIN; i++)
-        k += (size_t)snprintf(line + k, k < sizeof line ? sizeof line - k : 0, " %u/%u/%u", kib[i][0], kib[i][1], kib[i][2]);
-    rt_log("%s", line);
 }
 
 // ---------------------------------------------------------------- VRAM mirror of buffer-bound pools
@@ -2382,8 +1814,7 @@ static void dirty_frame(uint64_t frame) {
 // and uniform updates that touch the pool (vk_mem_pick), use the mirror at the same offsets. Guest memory stays what
 // the CPU reads and writes; textures and every host path that reads or writes pool bytes keep using it.
 // - CPU -> mirror: the first access of a submission to a mirror syncs it (mirror_sync): the 2 MiB write-watch
-//   snapshots of its regions for this epoch (snap_regions, shared with the texture checks: the OS bits keep one
-//   consumer, the shared page generations) and every page stamped after the mirror's mgen goes into a copy; so do the
+//   snapshots of its regions for this epoch (vk_pagegen.c, shared with the texture checks) and every page stamped after the mirror's mgen goes into a copy; so do the
 //   nvnMemoryPoolFlushMappedRange ranges, each on its own: one span from the lowest to the highest flush of a 252 MiB
 //   pool copied up to the whole pool for a few MiB flushed, 30-50 ms of GPU time over PCIe 3.0 x8 in crowded towns
 //   (TOTK_FLUSH_SPAN=1 restores it). Writes between the ranges need no copy: the write watch sees them. The first use
@@ -2424,7 +1855,6 @@ static void dirty_frame(uint64_t frame) {
 enum { MR_BUDGET, MR_UNTRACKED, MR_OVERLAP, MR_ALLOC, MR_N };
 
 int vk_mirror_on;
-int vk_mem_census_on;   // vk.h: the TOTK_TRACE=perf dirty census runs (mirror_mode)
 static int mirror_verify;
 static int mirror_lazy;                // TOTK_MIRROR_LAZY: 0 whole-range mirrors, 1 lazy granules, 2 count only
 static int mirror_poison;              // TOTK_MIRROR_LAZY=poison: lazy, new mirrors filled with MIRROR_POISON first
@@ -2447,13 +1877,12 @@ static PlatMutex flush_lock = PLAT_MUTEX_INIT;
 static int flush_cap = FLUSH_RANGES;   // ranges a pool keeps; 1 with TOTK_FLUSH_SPAN=1
 // The first uses of a submission's mirrors, the copies they queue, the GPU writes noted and their snapshots (pend, wbl, snl, mrep): threads
 // recording chunks of one submission take it. A mirror synced in this submission is read without it (vk_mem_use): its
-// acc_sub is stored last. Before pool_lock, shadow_lock (mirror_sync and mirror_create touch the shadow), gen_lock and
-// flush_lock.
+// acc_sub is stored last. Before pool_lock, shadow_lock (mirror_sync and mirror_create touch the shadow) and flush_lock.
 static PlatMutex mirror_lock = PLAT_MUTEX_INIT;
 
 typedef struct {
     uint64_t subs, syncs, upload_bytes, upload_copies, first_n, first_bytes, wb_bytes, wb_copies, wb_ranges;
-    uint64_t presnap_queries, sync_queries, presnap_t, sync_t, prologues, presnap_bytes;
+    uint64_t presnap_t, sync_t, prologues;
     uint64_t snap_bytes, merge_bytes, merge_dispatches, snap_allocs;   // write-back merge
     uint64_t page_bytes, flush_n, flush_bytes, flush_calls, flush_sum;   // what mirror_sync queues, by source
 } MirrorAcc;
@@ -2480,7 +1909,7 @@ static int nrl, crl;                   // nrl: stored atomically, read without t
 static uint64_t retry_frame;           // replay: the frame of the last pass
 static volatile int64_t m_retry_n, m_retry_made;   // pools given another try, mirrors made by one
 static volatile int64_t m_flush_calls, m_flush_bytes, v_pages, v_skipped, v_mismatch;
-static volatile int64_t vt_pages, vt_skipped, vt_mismatch, vt_race, vt_late_wb;   // verify: over the run (vk_mem_verify_log)
+static volatile int64_t vt_pages, vt_skipped, vt_mismatch, vt_late_wb;   // verify: over the run (vk_mem_verify_log)
 
 static void mirror_mode(int discrete, int host_import) {
     const char *e = cfg_value("TOTK_MEMORY");
@@ -2494,11 +1923,6 @@ static void mirror_mode(int discrete, int host_import) {
     }
     vk_mirror_on = mode > 0;
     mirror_verify = mode == 2;
-    // The dirty census is a measurement of its own (what a mirror would upload), not part of the frame: with
-    // TOTK_PERF_CENSUS=0 a perf trace measures the frame without its write-watch queries.
-    vk_mem_census_on = (rt_trace & RT_TRACE_PERF) && !vk_mirror_on && rt_knob("PERF_CENSUS", "1");
-    if ((rt_trace & RT_TRACE_PERF) && !vk_mirror_on && !vk_mem_census_on)
-        rt_log("mem: dirty census off (TOTK_PERF_CENSUS=0): no `mem: dirty` lines, no write-watch queries for them");
     const char *g = cfg_get("TOTK_MIRROR_GAP");
     mirror_gap = g && *g ? atoi(g) : 2;
     if (mirror_gap < 0) mirror_gap = 0;
@@ -2521,10 +1945,8 @@ static void mirror_mode(int discrete, int host_import) {
     if (!mirror_retry && mode)
         rt_log("mem: pools refused a mirror for room stay imported for the session (TOTK_MEM_MIRROR_RETRY=0)");
     const char *fi = cfg_get("TOTK_FREEZE_IDLE");
-    freeze_auto = !fi || !*fi;
-    freeze_stopped = 0;
-    freeze_idle = freeze_auto ? 60 : atoi(fi);
-    if (freeze_idle < 0) freeze_idle = 0;
+    int chosen = fi && *fi;
+    pg_init(chosen ? atoi(fi) : 60, chosen);
     const char *sh = cfg_get("TOTK_SHADOW");
 #ifdef _WIN32
     shadow_on = sh && *sh ? strcmp(sh, "0") != 0 : plat_is_wine();
@@ -2800,19 +2222,14 @@ static void mirror_create(PoolRec *r) {
         return;
     }
     if (!alone) return refuse(r, MR_OVERLAP, "it overlaps another pool");
-    uint64_t r0 = r->import_lo >> SNAP_SHIFT, r1 = (r->import_hi - 1) >> SNAP_SHIFT;
-    if (r1 >= SNAP_REGIONS) return refuse(r, MR_UNTRACKED, "outside the write-watched address space");
+    if (r->import_hi > RT_ADDRESS_LIMIT) return refuse(r, MR_UNTRACKED, "outside the write-watched address space");
     MirrorRoom room;
     mirror_room(&room);
     char why[256];
     if (!mirror_fits(c, &room, n, 0, 1, why, sizeof why)) return refuse(r, MR_BUDGET, why);
-    gen_lock_x();
-    mrep.sync_queries += snap_regions(r0, r1, mepoch);
-    int untracked = 0;
-    for (uint64_t k = r0; k <= r1; k++) untracked |= snap_untracked[k];
-    r->mgen = gen_now;   // the whole-range copy below holds every write observed so far
-    plat_mutex_unlock(&gen_lock);
-    if (untracked) return refuse(r, MR_UNTRACKED, "its range is not write-watched");
+    int watched = pg_look(r->import_lo, r->import_hi, mepoch);
+    r->mgen = pg_now();     // before the whole range is copied
+    if (!watched) return refuse(r, MR_UNTRACKED, "its range is not write-watched");
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = pool_usage(c),
                              .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
@@ -2970,31 +2387,15 @@ static void mirror_touch(PoolRec *r, uint64_t off, uint64_t n) {
 static void mirror_sync(PoolRec *r) {
     uint64_t t0 = qpc();
     uint64_t lo = r->import_lo, hi = r->import_hi;
-    uint64_t r0 = lo >> SNAP_SHIFT, r1 = (hi - 1) >> SNAP_SHIFT;
-    int excl = 0;
-    gen_lock_s();
-    for (uint64_t k = r0; k <= r1; k++)
-        if (snap_at[k] != mepoch) { excl = 1; break; }
-    if (excl) {
-        plat_mutex_unlock_shared(&gen_lock);
-        gen_lock_x();
-        mrep.sync_queries += snap_regions(r0, r1, mepoch);
-    }
     uint32_t since = r->mgen;
-    for (uint64_t k = r0; k <= r1; k++) {
-        if (reg_max[k] <= since) continue;
-        uint64_t a = k << SNAP_SHIFT, b = a + (1ull << SNAP_SHIFT);
-        if (a < lo) a = lo;
-        if (b > hi) b = hi;
-        const uint32_t *ch = gen_chunk[a >> GEN_CHUNK_SHIFT];   // a 2 MiB region lies in one chunk
-        if (!ch) continue;
-        for (uint64_t x = a; x < b; x += 1ull << GEN_PAGE_SHIFT)
-            if (ch[(x >> GEN_PAGE_SHIFT) & (GEN_PER_CHUNK - 1)] > since && gran_kept(r, x - lo))
-                range_add(&pend, &npend, &cpend, pend_seal, r, x - lo, 1ull << GEN_PAGE_SHIFT), mrep.page_bytes += 1ull << GEN_PAGE_SHIFT;
-    }
-    r->mgen = gen_now;
-    if (excl) plat_mutex_unlock(&gen_lock);
-    else plat_mutex_unlock_shared(&gen_lock);
+    pg_look(lo, hi, mepoch);
+    r->mgen = pg_now();
+    for (uint64_t a = lo, end; (a = pg_next(a, hi, since, &end)) < hi; a = end)
+        for (; a < end; a += PG_PAGE_SIZE)
+            if (gran_kept(r, a - lo)) {
+                range_add(&pend, &npend, &cpend, pend_seal, r, a - lo, PG_PAGE_SIZE);
+                mrep.page_bytes += PG_PAGE_SIZE;
+            }
     if (__atomic_load_n(&r->fl_n, __ATOMIC_ACQUIRE)) {
         FlushRange fl[FLUSH_RANGES + 1];
         plat_mutex_lock(&flush_lock);
@@ -3477,19 +2878,12 @@ static void snap_free(void *arg) {   // completion thread: the submission is don
 
 // Record time: the submission being recorded writes [off, off+size) of r's guest range, directly into the imported
 // buffer or into the mirror whose bytes go back at its end. Keeps the regions unfrozen until the GPU is past it
-// (reg_gpu). Shadow storage needs nothing: the GPU writes the shadow and the CPU copies it back, thawing as it goes.
+// (pg_gpu_writes). Shadow storage needs nothing: the GPU writes the shadow and the CPU copies it back, thawing as it goes.
 static void gpu_writes(const PoolRec *r, uint64_t off, uint64_t size) {
-    if (!freeze_idle || r->smap) return;
-    uint64_t a = r->import_lo + off, b = a + size;
-    if (b <= a || b > RT_ADDRESS_LIMIT) return;
+    if (r->smap) return;
     uint64_t f = vk_exec_recording_fence();
     if (!f) f = vk_sync_issued() + 1;
-    int frozen = 0;
-    for (uint64_t j = a >> REG_SHIFT; j <= (b - 1) >> REG_SHIFT; j++) {
-        if (__atomic_load_n(&reg_gpu[j], __ATOMIC_RELAXED) < f) __atomic_store_n(&reg_gpu[j], f, __ATOMIC_RELAXED);
-        frozen |= mem_frozen(j << REG_SHIFT);
-    }
-    if (frozen) mem_thaw(a, b - a), plat_inc64(&n_thaw_gpu);
+    pg_gpu_writes(r->import_lo + off, r->import_lo + off + size, f);
 }
 
 static void gpu_wrote(const VkMemSpan *sp, uint64_t size, int shader) {
@@ -3641,34 +3035,6 @@ static void rs_take(void) {
     plat_mutex_unlock(&aw_lock);
 }
 
-// gen_lock exclusive: freezes up to FREEZE_PER_SUB candidate regions still idle. The query after the
-// protection collects the writes made before it took effect.
-static void freeze_pass(void) {
-    if (!nfcand || freeze_stopped) return;
-    uint64_t start = freeze_auto ? plat_now_ns() : 0;
-    uint64_t gpu_done = vk_sync_fence_done();
-    for (int done = 0; nfcand && done < FREEZE_PER_SUB;) {
-        uint64_t j = fcand[--nfcand], a = j << REG_SHIFT;
-        if (ww_ep - reg_last[j] < (uint32_t)freeze_idle || mem_frozen(a)) continue;
-        if (__atomic_load_n(&reg_gpu[j], __ATOMIC_RELAXED) > gpu_done) { plat_inc64(&n_frz_gpu); continue; }   // gpu_writes
-        done++;
-        if (mem_freeze(a)) query_stamp(a, a + (1ull << REG_SHIFT), ++gen_now);
-        else n_frz_refused++;
-        // Changing protection can take tens of milliseconds on imported memory. Do not
-        // repeat that stall with gen_lock held. Keep freeze_idle intact so gpu_writes
-        // continues to thaw regions already protected. An explicit setting keeps the old policy.
-        if (freeze_auto) {
-            uint64_t elapsed = plat_now_ns() - start;
-            if (elapsed >= 4000000) {
-                freeze_stopped = 1;
-                nfcand = 0;
-                rt_log("mem: stopped freezing new regions after a %.2f ms pass; write tracking stays on", elapsed / 1e6);
-            }
-            if (elapsed >= 1000000) break;
-        }
-    }
-}
-
 // Submission start, before any part of it is recorded (vk_mem_mirror_begin): every RETRY_FRAMES frames, up to
 // RETRY_PER_PASS pools of the retry list whose backoff is over and whose mirror fits the room now (one MirrorRoom for
 // the pass, the pools let through before it counted) get their mirror here, from mirror_create, which reads the room
@@ -3745,11 +3111,7 @@ void vk_mem_mirror_begin(void) {
         // TOTK_SYNC_AHEAD=check notes in-place bindings where the replay resolves them: a new generation per submission
         // makes it resolve them again in each, as mirror mode does.
         if (vk_ahead_on) __atomic_add_fetch(&mirror_gen, 1, __ATOMIC_RELEASE), vk_bind_epoch_bump();
-        if (!freeze_idle) return;
-        gen_lock_x();
-        ww_ep++;
-        freeze_pass();
-        plat_mutex_unlock(&gen_lock);
+        pg_submission();
         return;
     }
     uint64_t t0 = qpc();
@@ -3765,31 +3127,25 @@ void vk_mem_mirror_begin(void) {
     __atomic_add_fetch(&mirror_gen, 1, __ATOMIC_RELEASE);
     vk_bind_epoch_bump();
     mepoch = vk_texture_epoch();
-    uint64_t q = 0, run0 = 0, run1 = 0;
+    pg_submission();
+    uint64_t run0 = 0, run1 = 0;
     int have = 0;
     plat_mutex_lock_shared(&pool_lock);
-    gen_lock_x();
-    ww_ep++;
-    uint64_t b0 = ww_bytes;
     for (int i = 0; i < nm; i++) {
         const PoolRec *r = mlist[i];
         if (r->acc_sub != prev) continue;
-        uint64_t a = r->import_lo >> SNAP_SHIFT, b = (r->import_hi - 1) >> SNAP_SHIFT;
+        uint64_t a = r->import_lo >> PG_REGION_BITS, b = (r->import_hi - 1) >> PG_REGION_BITS;
         if (have && a <= run1 + 1 + (uint64_t)mirror_gap) {
             if (b > run1) run1 = b;
             continue;
         }
-        if (have) q += snap_regions(run0, run1, mepoch);
+        if (have) pg_look(run0 << PG_REGION_BITS, (run1 + 1) << PG_REGION_BITS, mepoch);
         run0 = a, run1 = b, have = 1;
     }
-    if (have) q += snap_regions(run0, run1, mepoch);
-    mrep.presnap_bytes += ww_bytes - b0;
-    if (freeze_idle) freeze_pass();
-    plat_mutex_unlock(&gen_lock);
+    if (have) pg_look(run0 << PG_REGION_BITS, (run1 + 1) << PG_REGION_BITS, mepoch);
     plat_mutex_unlock_shared(&pool_lock);
     if (mirror_retry) mirror_retry_pass();
     mrep.subs++;
-    mrep.presnap_queries += q;
     mrep.presnap_t += qpc() - t0;
 }
 
@@ -4099,25 +3455,6 @@ typedef struct { uint32_t sub; int n; VkBuffer buf; VmaAllocation alloc; const u
 static int ver_i;
 static uint64_t ver_off;
 
-// The CPU wrote the page since the mirror's sync that mgen records: stamped later, or its write-watch bit is set.
-static int page_dirty(uint64_t a, uint32_t mgen) {
-    uint32_t *s = gen_slot(a, 0);
-    if (s && __atomic_load_n(s, __ATOMIC_RELAXED) > mgen) return 1;
-    uint64_t p[1];
-    return mem_written_peek(a, 1ull << GEN_PAGE_SHIFT, p, 1) != 0;   // UINT64_MAX (not watched) counts as written
-}
-
-// page_dirty under gen_lock shared. Every write-watch query resets the bits and stamps the pages it found written in one
-// step under gen_lock held exclusively (snap_regions, query_stamp, vk_mem_ahead_observe): a query between the two
-// reads of page_dirty, unlocked, makes a page the CPU wrote look clean. No fence wait happens under gen_lock, so the
-// completion thread may take it.
-static int page_dirty_locked(uint64_t a, uint32_t mgen) {
-    gen_lock_s();
-    int d = page_dirty(a, mgen);
-    plat_mutex_unlock_shared(&gen_lock);
-    return d;
-}
-
 static int later_wb(const PoolRec *r, uint32_t sub) {   // a later submission's write-back merge landed in the pool
     uint32_t wb = __atomic_load_n(&r->wb_sub, __ATOMIC_RELAXED);
     return wb != sub && wb - sub < 0x80000000u;
@@ -4126,15 +3463,15 @@ static int later_wb(const PoolRec *r, uint32_t sub) {   // a later submission's 
 static void verify_cb(void *arg) {   // completion thread
     VJob *j = arg;
     static volatile int32_t logged;
-    uint64_t pages = 0, skipped = 0, bad = 0, race = 0, late = 0, unkept = 0;
+    uint64_t pages = 0, skipped = 0, bad = 0, late = 0, unkept = 0;
     for (int i = 0; i < j->n; i++) {
         const VSample *s = &j->s[i];
         PoolRec *r = s->r;
         if (later_wb(r, j->sub)) {
-            skipped += s->len >> GEN_PAGE_SHIFT;
+            skipped += s->len >> PG_PAGE_BITS;
             continue;
         }
-        for (uint64_t o = 0; o < s->len; o += 1ull << GEN_PAGE_SHIFT) {
+        for (uint64_t o = 0; o < s->len; o += PG_PAGE_SIZE) {
             uint64_t a = r->import_lo + s->off + o;
             if (r->gsub) {   // a lazy mirror holds a granule from the submission of its first use on
                 uint32_t gs = __atomic_load_n(&r->gsub[(s->off + o) >> GRAN_SHIFT], __ATOMIC_RELAXED);
@@ -4142,15 +3479,14 @@ static void verify_cb(void *arg) {   // completion thread
             }
             const uint8_t *m = j->map + s->dst + o, *g = (const uint8_t *)(uintptr_t)a;
             pages++;
-            if (!memcmp(m, g, 1ull << GEN_PAGE_SHIFT)) continue;
-            if (page_dirty(a, s->mgen)) { skipped++; continue; }
-            if (page_dirty_locked(a, s->mgen)) { skipped++, race++; continue; }
+            if (!memcmp(m, g, PG_PAGE_SIZE)) continue;
+            if (pg_page_written(a, s->mgen)) { skipped++; continue; }
             // A later submission may have finished recording after the check above and merged its write-back into
             // guest memory during this loop; a GPU write sets no write-watch bit.
             if (later_wb(r, j->sub)) { skipped++, late++; continue; }
             bad++;
             if (plat_inc32(&logged) <= VERIFY_LOG) {
-                int k = 0, e = (1 << GEN_PAGE_SHIFT) - 1;
+                int k = 0, e = (int)PG_PAGE_SIZE - 1;
                 while (k < e && m[k] == g[k]) k++;
                 while (e > k && m[e] == g[e]) e--;
                 char f[160];
@@ -4167,7 +3503,6 @@ static void verify_cb(void *arg) {   // completion thread
     plat_add64(&vt_pages, (int64_t)pages);
     plat_add64(&vt_skipped, (int64_t)skipped);
     plat_add64(&vt_mismatch, (int64_t)bad);
-    plat_add64(&vt_race, (int64_t)race);
     plat_add64(&vt_late_wb, (int64_t)late);
     plat_add64(&vt_unkept, (int64_t)unkept);
     vmaDestroyBuffer(vk_ctx()->vma, j->buf, j->alloc);
@@ -4186,9 +3521,9 @@ void vk_mem_verify_log(void) {
                m_mirror_run ? 100.0 * (double)m_gran_run / (double)m_mirror_run : 0.0, m_gran_live / 1048576.0,
                m_live_bytes / 1048576.0, (long long)m_gran_missed);
     if (!mirror_verify) return;
-    rt_log("mem: verify over the run: pages compared %lld, skipped %lld (written since; %lld of them written during the "
-           "check, %lld written back by a later submission, %lld in granules not kept yet), mismatches %lld",
-           (long long)vt_pages, (long long)vt_skipped, (long long)vt_race, (long long)vt_late_wb, (long long)vt_unkept,
+    rt_log("mem: verify over the run: pages compared %lld, skipped %lld (written since; %lld of them written "
+           "back by a later submission, %lld in granules not kept yet), mismatches %lld",
+           (long long)vt_pages, (long long)vt_skipped, (long long)vt_late_wb, (long long)vt_unkept,
            (long long)vt_mismatch);
 }
 
@@ -4301,27 +3636,23 @@ int vk_mem_mirror_part_end(VkCommandBuffer cb, uint64_t fence) {
 
 // One summary line: with TOTK_TRACE=perf every 60 frames, else at frames 600 and 1800.
 static void mirror_log(uint64_t frame) {
-    static uint64_t last, ww_last;
-    gen_lock_x();
-    uint64_t wc = ww_calls, wb = ww_bytes, wt = ww_ticks, dc = ww_dirty_calls, dt = ww_dirty_ticks, wp = ww_pages;
-    ww_pages = 0;
-    uint64_t nr = n_frz_refused;
-    ww_calls = ww_bytes = ww_ticks = ww_dirty_calls = ww_dirty_ticks = n_frz_refused = 0;
-    plat_mutex_unlock(&gen_lock);
-    double wf = frame > ww_last ? (double)(frame - ww_last) : 1.0;
-    ww_last = frame;
+    static uint64_t last, watch_last;
+    PgStats w;
+    pg_stats(&w);
+    double wf = frame > watch_last ? (double)(frame - watch_last) : 1.0;
+    watch_last = frame;
     uint64_t fz, ff, ft, fo;
     mem_freeze_stats(&fz, &ff, &ft, &fo);
     if (rt_trace & RT_TRACE_PERF)
         rt_log("mem: write-watch frame %llu: per frame, every consumer: %.1f queries over %.1f MiB, %.3f ms (%.1f found "
                "%.0f written pages, %.3f ms); frozen %.0f MiB; since the last line: freezes %llu, thaws by a write %llu, by a file read "
                "or mapping change %llu, refused %llu",
-               (unsigned long long)frame, wc / wf, wb / wf / 1048576.0, qpc_ms(wt) / wf, dc / wf, wp / wf, qpc_ms(dt) / wf,
-               fz * 2.0, (unsigned long long)ff, (unsigned long long)ft, (unsigned long long)fo, (unsigned long long)nr);
-    int64_t kg = plat_xchg64(&n_frz_gpu, 0), tg = plat_xchg64(&n_thaw_gpu, 0);
-    if (kg || tg)   // gpu_writes: before this, every count here was a region frozen under a GPU write
-        rt_log("mem: frame %llu: regions the GPU writes, since the last line: %lld kept from freezing, %lld frozen ones "
-               "thawed", (unsigned long long)frame, (long long)kg, (long long)tg);
+               (unsigned long long)frame, w.asked / wf, w.bytes / wf / 1048576.0, qpc_ms(w.ns) / wf, w.dirty_asked / wf,
+               w.pages / wf, qpc_ms(w.dirty_ns) / wf, fz * 2.0, (unsigned long long)ff, (unsigned long long)ft,
+               (unsigned long long)fo, (unsigned long long)w.refused);
+    if (w.kept || w.thawed)
+        rt_log("mem: frame %llu: regions the GPU writes, since the last line: %llu kept from freezing, %llu frozen ones "
+               "thawed", (unsigned long long)frame, (unsigned long long)w.kept, (unsigned long long)w.thawed);
     if (!vk_mirror_on) return;
     plat_mutex_lock(&mirror_stat_lock);
     MirrorAcc a = macc;
@@ -4349,14 +3680,14 @@ static void mirror_log(uint64_t frame) {
     rt_log("mem: mirror frame %llu: pools %lld, %.1f MiB device-local; stay imported: budget %lld (%.1f MiB), untracked "
            "%lld, overlapping %lld, failed %lld, retried %lld, made %lld; per frame: submits %.2f, syncs %.1f, upload %.3f MiB in %.1f ranges, "
            "first use %.2f pools %.3f MiB, write-back %.3f MiB in %.1f ranges, merge %.3f MiB in %.1f dispatches "
-           "(snapshots %.3f MiB, new buffers %.2f), flush calls %.1f (%.3f MiB), queries "
-           "%.1f pre-snap (%.1f MiB) + %.1f sync, prologues %.2f, tracking cpu %.3f ms (pre-snap %.3f, syncs %.3f)%s%s",
+           "(snapshots %.3f MiB, new buffers %.2f), flush calls %.1f (%.3f MiB), "
+           "prologues %.2f, tracking cpu %.3f ms (pre-snap %.3f, syncs %.3f)%s%s",
            (unsigned long long)frame, (long long)m_live_n, m_live_bytes / M, (long long)m_refused_n[MR_BUDGET],
            m_refused_bytes[MR_BUDGET] / M, (long long)m_refused_n[MR_UNTRACKED], (long long)m_refused_n[MR_OVERLAP],
            (long long)m_refused_n[MR_ALLOC], (long long)m_retry_n, (long long)m_retry_made, a.subs / f, a.syncs / f, a.upload_bytes / f / M, a.upload_copies / f,
            a.first_n / f, a.first_bytes / f / M, a.wb_bytes / f / M, a.wb_copies / f, a.merge_bytes / f / M,
            a.merge_dispatches / f, a.snap_bytes / f / M, a.snap_allocs / f, fc / f, fb / f / M,
-           a.presnap_queries / f, a.presnap_bytes / f / M, a.sync_queries / f, a.prologues / f, qpc_ms(a.presnap_t + a.sync_t) / f,
+           a.prologues / f, qpc_ms(a.presnap_t + a.sync_t) / f,
            qpc_ms(a.presnap_t) / f, qpc_ms(a.sync_t) / f, ver, inblock);
     rt_log("mem: mirror frame %llu: upload sources per frame, overlaps counted twice: written pages %.3f MiB; flush ranges "
            "%.2f, %.3f MiB, from %.1f flushes of %.3f MiB", (unsigned long long)frame, a.page_bytes / f / M, a.flush_n / f,
@@ -5133,13 +4464,5 @@ void vk_mem_shutdown(void) {
     GEN_BUMP(4);
     nphys = 0;
     plat_mutex_unlock(&pool_lock);
-    gen_lock_x();
-    for (uint64_t i = 0; i < GEN_CHUNKS; i++) free(gen_chunk[i]), gen_chunk[i] = NULL;
-    plat_mutex_lock(&gstamp_lock);
-    free(gstamp), free(gdrain);
-    gstamp = gdrain = NULL;
-    ngstamp = cgstamp = cgdrain = 0;
-    __atomic_store_n(&gstamp_n, 0, __ATOMIC_RELEASE);
-    plat_mutex_unlock(&gstamp_lock);
-    plat_mutex_unlock(&gen_lock);
+    pg_shutdown();
 }
