@@ -1,0 +1,50 @@
+/* The Setup window. Always the Companion's Zonai colours: a new player has no F1 theme yet. */
+:root { color-scheme: dark; --bg: #0f1817; --panel: #1a2826; --line: #2a3f3b; --ctl: #1f3b38; --hover: #1a6b57; --text: #edf5f0; --dim: #9ab3ad;
+  --play: #ebc757; --focus: #f0cc5c; --warn: #f0a35c; --good: #62dcae; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+main { max-width: 900px; margin: auto; padding: 32px; outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.top { display: flex; gap: 28px; min-height: 200px; }
+.top img { width: 200px; height: 200px; border-radius: 8px; flex: none; }
+.top > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+h1 { font-size: 30px; line-height: 1.15; margin: 0 0 8px; font-weight: 600; text-wrap: balance; }
+p { margin: 0; max-width: 56ch; text-wrap: pretty; }
+.dim { color: var(--dim); }
+.warn { color: var(--warn); }
+button, select, input { font: inherit; color: var(--text); background: var(--ctl); border: 0; border-radius: 7px; min-height: 36px; padding: 5px 14px; }
+button { cursor: pointer; }
+button:hover, select:hover { background: var(--hover); }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .6; cursor: default; }
+button.main { background: var(--play); color: #10110f; font-weight: 600; font-size: 19px; min-height: 54px; min-width: 200px; padding: 5px 28px; }
+button.main:hover:not(:disabled) { background: color-mix(in srgb, var(--play) 85%, white); }
+button.link { background: none; padding: 0; min-height: 0; text-decoration: underline; text-underline-offset: .2em; }
+.act { margin-top: auto; padding-top: 20px; display: flex; gap: 12px 16px; align-items: center; flex-wrap: wrap; }
+dl { margin: 28px 0 0; }
+dl > div { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr) auto; gap: 2px 16px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); }
+dt { color: var(--dim); }
+dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.steps > div { grid-template-columns: minmax(0, 1fr) auto; }
+.steps dt { color: var(--text); }
+.steps dd, .steps .waiting dt { color: var(--dim); }
+.steps dd { font-variant-numeric: tabular-nums; }
+.steps .done dd { color: var(--good); }
+.steps .failed dd { color: var(--warn); }
+.steps .working dt { font-weight: 600; }
+.bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--panel); overflow: hidden; margin: 4px 0; }
+.bar i { display: block; height: 100%; background: var(--good); }
+form { display: flex; gap: 8px 12px; flex-wrap: wrap; margin-top: 20px; }
+form label { flex-basis: 100%; }
+form input { flex: 1; min-width: 0; background: var(--panel); }
+pre { margin: 24px 0 0; padding: 12px 14px; max-height: 300px; overflow: auto; background: var(--panel); border-radius: 7px; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 600px) {
+  main { padding: 18px; }
+  .top { flex-direction: column; gap: 16px; min-height: 0; }
+  .top img { width: 112px; height: 112px; }
+  button, button.link, select, input { min-height: 44px; }
+  button.main { width: 100%; }
+  dl > div { grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; padding: 4px 0; }
+  h1 { font-size: 25px; }
+}

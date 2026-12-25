@@ -1,0 +1,349 @@
+"""The Setup window: a page in an app window of the PC's browser, served by the Companion's local server.
+
+    python -m installer.core.window [--state DIR] [--new]
+
+Closing the window while Setup works does not stop the work: starting Setup again shows it.
+"""
+import argparse
+import os
+import shutil
+import sys
+import threading
+import time
+from pathlib import Path
+
+from ..companion import browser, instance, paths, placement, saves, server
+from ..companion.server import Raw, route
+from . import find, gameparts, pickers
+from .engine import LOG, Engine, Failed, Stopped, read_json, write_json
+
+NAME = 'TotK Recomp'
+TEXT = Path(__file__).resolve().parent / 'text'
+LANGUAGES = {      # the game's own codes; None follows the PC. The second value names the cover's file
+    'en-GB': ('English (UK)', 'BritishEnglish'), 'en-US': ('English (US)', 'AmericanEnglish'),
+    'fr-FR': ('Français', 'French'), 'fr-CA': ('Français (Canada)', 'CanadianFrench'), 'de-DE': ('Deutsch', 'German'),
+    'it-IT': ('Italiano', 'Italian'), 'es-ES': ('Español (España)', 'Spanish'),
+    'es-MX': ('Español (Latinoamérica)', 'LatinAmericanSpanish'), 'nl-NL': ('Nederlands', 'Dutch'),
+    'ru-RU': ('Русский', 'Russian'), 'ja-JP': ('日本語', 'Japanese'), 'ko-KR': ('한국어', 'Korean'),
+    'zh-Hans': ('简体中文', 'SimplifiedChinese'), 'zh-Hant': ('繁體中文', 'TraditionalChinese')}
+
+
+def parts_for(setup):
+    """Every part of a game folder, in the order the window lists them. More follow as they are written."""
+    return [gameparts.Code(setup.found), gameparts.Data(setup.found)]
+
+
+class Setup:
+    """What the window shows and does. page: start, files, work, bad or done."""
+
+    def __init__(self, state):
+        self.state, self.guard = Path(state), threading.RLock()
+        saved = read_json(self.state / 'setup.json')
+        self.page, self.found, self.problem, self.busy = 'start', None, None, False
+        self.places = [p for p in saved.get('places', []) if os.path.exists(p)]
+        self.dest = saved.get('dest') or str(default_folder())
+        self.language = saved.get('language') if saved.get('language') in LANGUAGES else default_language()
+        self.rows, self.engine, self.image, self.warnings = {}, None, None, []
+        self.changed = lambda: None
+
+    def view(self):
+        with self.guard:
+            found = self.found or {}
+            return {'page': self.page, 'busy': self.busy, 'places': self.places, 'dest': self.dest,
+                    'language': self.language, 'languages': {k: v[0] for k, v in LANGUAGES.items()},
+                    'version': found.get('version'), 'versions': list(found.get('updates') or {}),
+                    'files': {k: found.get(k) for k in ('base', 'update', 'keys')}, 'problem': self.problem,
+                    'cover': bool(self.image), 'parts': list(self.rows.values()), 'warnings': self.warnings}
+
+    def remember(self):
+        write_json(self.state / 'setup.json', {'places': self.places, 'dest': self.dest, 'language': self.language})
+
+    # ---- what the player does
+
+    def look(self, places):
+        """Look at the chosen folder or files. Files chosen one by one add to the earlier ones."""
+        with self.guard:
+            if self.busy or self.page == 'work':
+                return
+            self.busy, self.rows = True, {}
+        self.changed()
+        try:
+            found = find.find(places)
+            image = None
+            if found['base'] and found['keys']:
+                image = find.cover(found['base'], found['keys'], LANGUAGES[self.language][1])
+            with self.guard:
+                self.places, self.found, self.image = [str(p) for p in places], found, image
+                self.problem = found['problems'][0] if found['problems'] else None
+                self.page = 'bad' if self.problem else 'files'
+                self.remember()
+        except Exception as error:
+            with self.guard:
+                self.page, self.problem = 'bad', {'file': None, 'reason': 'unexpected', 'detail': f'{type(error).__name__}: {error}'}
+        finally:
+            with self.guard:
+                self.busy = False
+            self.changed()
+
+    def choose(self, dest=None, language=None, version=None):
+        with self.guard:
+            if self.page == 'work':
+                return
+            if dest:
+                self.dest = str(own_folder(dest))
+            if language in LANGUAGES:
+                self.language = language
+            if version and self.found and version in self.found['updates']:
+                self.found.update(version=version, update=self.found['updates'][version])
+            self.remember()
+        self.changed()
+
+    def go_to(self, page):
+        with self.guard:
+            if self.page != 'work' and (page == 'start' or (page == 'files' and self.found and not self.found['problems'])):
+                self.page, self.problem = page, None
+        self.changed()
+
+    def install(self):
+        with self.guard:
+            if self.page == 'work' or not self.found or self.found['problems']:
+                return
+            self.page, self.rows, self.problem, self.warnings = 'work', {}, None, []
+            self.engine = Engine(self.dest, parts_for(self), self._event)
+        self.changed()
+        threading.Thread(target=self._work, args=(self.engine,), name='setup').start()
+
+    def stop(self):
+        if self.engine:
+            self.engine.stop()
+
+    def _event(self, event):
+        with self.guard:
+            self.rows[event['name']] = {k: v for k, v in event.items() if k != 'event'}
+        self.changed()
+
+    def _work(self, engine):
+        problem, page = None, 'done'
+        try:
+            cache = Path(self.dest) / 'build-cache'
+            try:
+                cache.mkdir(parents=True, exist_ok=True)
+                lock = saves.lock(cache)            # the Companion and the game look at this lock
+            except saves.Busy:
+                raise Failed('folder_busy', self.dest) from None
+            except OSError as error:
+                raise Failed('folder_refused', error.strerror or str(error)) from error
+            with lock:
+                self.warnings = [{'name': n, 'reason': e.reason, 'detail': e.detail} for n, e in engine.run().items()]
+        except Stopped:
+            page = 'files'
+        except Failed as error:
+            page, problem = 'bad', {'file': None, 'reason': error.reason, 'detail': error.detail}
+        except Exception as error:
+            page, problem = 'bad', {'file': None, 'reason': 'unexpected', 'detail': f'{type(error).__name__}: {error}'}
+        with self.guard:
+            self.page, self.problem, self.engine = page, problem, None
+        self.changed()
+
+
+def default_folder():
+    """Where a game goes unless the player says otherwise: the fixed place with the most free space on Windows."""
+    if sys.platform != 'win32':
+        return Path.home() / 'Games' / NAME
+    import ctypes
+    best, most = Path(os.environ.get('SystemDrive', 'C:') + '\\'), -1
+    for letter in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
+        root = f'{letter}:\\'
+        if ctypes.windll.kernel32.GetDriveTypeW(root) == 3:     # a fixed disk
+            try:
+                free = shutil.disk_usage(root).free
+            except OSError:
+                continue
+            if free > most:
+                best, most = Path(root), free
+    return best / 'Games' / NAME
+
+
+def own_folder(chosen):
+    """A folder of its own for the game: the chosen one when it is empty or holds the game, else one inside it."""
+    chosen = Path(chosen)
+    try:
+        ours = paths.is_install(chosen) or (chosen / 'build-cache' / 'parts.json').is_file()
+        return chosen if ours or not chosen.is_dir() or not any(chosen.iterdir()) else chosen / NAME
+    except OSError:
+        return chosen
+
+
+def default_language():
+    if sys.platform == 'win32':
+        import ctypes
+        name = ctypes.create_unicode_buffer(85)
+        ctypes.windll.kernel32.GetUserDefaultLocaleName(name, 85)
+        code = name.value
+    else:
+        code = (os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or '').split('.')[0]
+        code = code.replace('_', '-')
+    if code in LANGUAGES:
+        return code
+    start = code.split('-')[0]
+    if start == 'zh':
+        return 'zh-Hant' if any(p in code for p in ('Hant', 'TW', 'HK', 'MO')) else 'zh-Hans'
+    if start == 'es':
+        return 'es-MX'      # every Spanish outside Spain
+    return next((c for c in LANGUAGES if c.startswith(start + '-')), 'en-US') if start != 'en' else 'en-US'
+
+
+class App(server.App):
+    """The Companion's server with Setup's page. It stays while Setup works, window or not."""
+
+    def __init__(self, state, **more):
+        super().__init__(state, **more)
+        self.setup, self.picking = Setup(state), threading.Lock()
+        self.setup.changed = lambda: self.publish('setup', self.setup.view())
+
+    def url(self, page='setup'):
+        return f'http://127.0.0.1:{self.port}/setup.html?t={self.token}'
+
+    def show(self, page):
+        if self.window_count():
+            browser.raise_window(NAME + ' Setup')
+            return 'shown'
+        self.opener(page)
+        return 'opened'
+
+    def should_exit(self):
+        return self.setup.page != 'work' and super().should_exit()
+
+
+# ---- the page's calls
+
+@route('GET', '/api/setup')
+def _view(app, query, body):
+    return 200, app.setup.view()
+
+
+@route('GET', '/api/setup/text')
+def _text(app, query, body):
+    """English with the wanted language over it, so a text that is not translated yet still shows."""
+    text = read_json(TEXT / 'en.json')
+    for code in (query.get('lang') or ['en']):
+        for name in (code, code.split('-')[0]):
+            if name.replace('-', '').isalnum() and (TEXT / f'{name}.json').is_file():
+                return 200, {**text, **read_json(TEXT / f'{name}.json'), 'lang': name}
+    return 200, {**text, 'lang': 'en'}
+
+
+@route('GET', '/api/setup/cover')
+def _cover(app, query, body):
+    return Raw(data=app.setup.image, ctype='image/jpeg') if app.setup.image else (404, {'error': 'none'})
+
+
+@route('GET', '/api/setup/log')
+def _log(app, query, body):
+    try:
+        text = (Path(app.setup.dest) / LOG).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        text = ''
+    return 200, {'text': text[-200000:]}
+
+
+@route('POST', '/api/setup/pick')
+def _pick(app, query, body):
+    """Open the system's picker. The page's title for it comes along, in the player's language."""
+    what, title = body.get('what'), str(body.get('title') or '')[:200]
+    setup = app.setup
+    if not app.picking.acquire(blocking=False):
+        return 409, {'error': 'open'}
+    try:
+        if what == 'dest':
+            chosen = pickers.folder(title, Path(setup.dest).parent)
+        else:
+            start = setup.places[0] if setup.places else None
+            start = start if start and os.path.isdir(start) else os.path.dirname(start or '')
+            chosen = (pickers.folder if what == 'folder' else pickers.files)(title, start)
+    except pickers.NoPicker as error:
+        return 200, {'none': True, 'why': str(error)}
+    finally:
+        app.picking.release()
+    return 200, use(setup, what, chosen)
+
+
+@route('POST', '/api/setup/path')
+def _path(app, query, body):
+    """The same with typed paths."""
+    chosen = [p.strip().strip('"') for p in str(body.get('path') or '').splitlines() if p.strip()]
+    if body.get('what') != 'dest' and not all(os.path.exists(p) for p in chosen):
+        return 200, {'missing': True}
+    if body.get('what') == 'dest' and not all(os.path.isabs(p) for p in chosen):
+        return 200, {'missing': True}
+    return 200, use(app.setup, body.get('what'), chosen)
+
+
+def use(setup, what, chosen):
+    if chosen:
+        if what == 'dest':
+            setup.choose(dest=chosen[0])
+        else:
+            if what == 'files':     # one at a time is fine: the new ones join what was chosen before
+                chosen = list(dict.fromkeys([*chosen, *(p for p in setup.places if os.path.isfile(p))]))
+            threading.Thread(target=setup.look, args=(chosen,), daemon=True).start()
+    return {'chosen': bool(chosen)}
+
+
+@route('POST', '/api/setup/do')
+def _do(app, query, body):
+    setup, what = app.setup, body.get('what')
+    if what == 'install':
+        setup.install()
+    elif what == 'stop':
+        setup.stop()
+    elif what == 'again':
+        threading.Thread(target=setup.look, args=(list(setup.places),), daemon=True).start()
+    elif what == 'choose':
+        setup.choose(language=body.get('language'), version=body.get('version'))
+    elif what in ('start', 'files'):
+        setup.go_to(what)
+    elif what == 'open' and Path(setup.dest).is_dir():
+        open_folder(setup.dest)
+    else:
+        return 400, {'error': 'what'}
+    return 200, setup.view()
+
+
+def open_folder(folder):
+    if sys.platform == 'win32':
+        os.startfile(folder)
+    else:
+        import subprocess
+        clean = {k: v for k, v in os.environ.items() if k not in ('LD_LIBRARY_PATH', 'PYTHONHOME', 'PYTHONPATH')}
+        subprocess.Popen(['xdg-open', str(folder)], env=clean, start_new_session=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='python -m installer.core.window')
+    ap.add_argument('--state', type=Path, default=paths.state_dir().parent / 'setup-window')
+    ap.add_argument('--new', action='store_true', help='start another one even when one runs (tests)')
+    a = ap.parse_args(argv)
+    a.state.mkdir(parents=True, exist_ok=True)
+    if not a.new and instance.hand_over(a.state, 'setup') is not None:
+        return 0
+    app = App(a.state)
+    app.serve()
+    instance.write(a.state, app.port, app.token, os.getpid())
+
+    def opener(page):
+        x, y, *_ = placement.resolve(placement.load(a.state), placement.monitors())
+        return browser.open_window(app.url(page), a.state / 'browser', (x, y, 780, 680))
+
+    app.opener = opener
+    try:
+        opener('setup')
+        app.run_until_idle()
+    finally:
+        instance.clear(a.state, app.token)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

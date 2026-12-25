@@ -23,7 +23,7 @@ REASONS = ('not_a_package', 'damaged', 'compressed', 'keys_unreadable', 'keys_no
 UNIT = 0x200             # the size sectors and section borders are counted in
 HEADER = 0xC00
 BLOCK = 4 << 20          # how much is read at a time
-PROGRAM = 0              # an archive's content type
+PROGRAM, CONTROL = 0, 2  # an archive's content type
 PLAIN, COUNTER, COUNTER_PATCH = 1, 3, 4   # a section's encryption
 TABLE_NODE = 0x4000      # one page of an update's lookup tables
 
@@ -131,11 +131,13 @@ class Package:
                 return 'xci', inner
         raise Trouble('not_a_package')
 
-    def archives(self):
-        """Every content archive; the names of compressed ones end in .ncz."""
-        if any(name.lower().endswith('.ncz') for name in self.entries):
+    def archives(self, compressed=False):
+        """Every content archive. Compressed ones (.ncz) keep a plain header: with compressed True they are listed too,
+        to tell which game a package is, but their contents cannot be read."""
+        if not compressed and any(name.lower().endswith('.ncz') for name in self.entries):
             raise Trouble('compressed')
-        return [Archive(self, name, *place) for name, place in self.entries.items() if name.lower().endswith('.nca')]
+        return [Archive(self, name, *place) for name, place in self.entries.items()
+                if name.lower().endswith(('.nca', '.ncz'))]
 
     def program(self):
         """The one archive with the game's code and data."""
@@ -217,6 +219,10 @@ class Archive:
 
     def data(self):
         return self._one(lambda s: s.is_data)
+
+    def data_is_patch(self):
+        """Whether this is an update: its data only makes sense on top of the base game's."""
+        return self.data().is_patch
 
     def _one(self, wanted):
         """The first matching section: an archive's code comes before its logo, the other package of files."""
@@ -381,3 +387,52 @@ class Merged:
                 if digest.digest() != hashes[first + 32 * i:first + 32 * i + 32]:
                     raise Trouble('damaged', f'game data at {at + start}')
             yield data
+
+
+def files_of(read, limit):
+    """{path: (offset, size)} of a RomFS image, offsets from the image's start. read(offset, size) gives its bytes."""
+    head = struct.unpack('<10Q', read(0, 0x50))
+    if head[0] != 0x50 or any(at + size > limit for at, size in zip(head[1:9:2], head[2:9:2])):
+        raise Trouble('damaged', 'game data index')
+    folders, table, body = read(head[3], head[4]), read(head[7], head[8]), head[9]
+    none, found = 0xFFFFFFFF, {}
+    waiting, seen = [(0, '')], set()        # a damaged index could point back at itself
+    try:
+        while waiting:
+            at, path = waiting.pop()
+            if at in seen:
+                raise Trouble('damaged', 'game data index')
+            seen.add(at)
+            _, beside, child, file, _, length = struct.unpack_from('<6I', folders, at)
+            if at:
+                path += folders[at + 24:at + 24 + length].decode('utf-8') + '/'
+                if beside != none:
+                    waiting.append((beside, path[:-1].rpartition('/')[0] + '/' if '/' in path[:-1] else ''))
+            if child != none:
+                waiting.append((child, path))
+            while file != none:
+                _, after, offset, size, _, length = struct.unpack_from('<IIQQII', table, file)
+                name = path + table[file + 32:file + 32 + length].decode('utf-8')
+                if name in found or body + offset + size > limit:
+                    raise Trouble('damaged', 'game data index')
+                found[name] = (body + offset, size)
+                file = after
+    except (struct.error, UnicodeDecodeError):
+        raise Trouble('damaged', 'game data index') from None
+    return found
+
+
+def title_info(package, title, language='AmericanEnglish'):
+    """{'version', 'cover'} from a package's control archive: the version as the console shows it and the JPEG cover."""
+    for archive in package.archives():
+        if archive.content == CONTROL and archive.title in (title, title + 0x800):
+            section = archive.data()
+            start = struct.unpack_from('<Q', section.info, 0x18 + 24 * 5)[0]
+            files = files_of(lambda at, size: section.read(start + at, size), section.size - start)
+            get = lambda name: section.read(start + files[name][0], files[name][1])
+            covers = [f'icon_{language}.dat', 'icon_AmericanEnglish.dat', *sorted(n for n in files if n.startswith('icon_'))]
+            cover = next((get(name) for name in covers if name in files), None)
+            version = get('control.nacp')[0x3060:0x3070].split(b'\0')[0].decode('ascii', 'replace') \
+                if 'control.nacp' in files else ''
+            return {'version': version, 'cover': cover}
+    return {'version': '', 'cover': None}

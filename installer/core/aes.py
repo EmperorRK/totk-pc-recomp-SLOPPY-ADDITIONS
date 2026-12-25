@@ -1,10 +1,11 @@
 """AES for the game file reader, through the OpenSSL library Python itself ships for its ssl module.
 
 Windows' Python has it as libcrypto-3.dll beside python.exe. Elsewhere the library may be linked into Python or belong to
-the system; Unavailable says that none was found. Decryption only: the reader never writes an encrypted file.
+the system. Without either, Linux itself decrypts (its AF_ALG sockets). Unavailable says that nothing was found. Decryption only: the reader never writes an encrypted file.
 """
 import ctypes
 import ctypes.util
+import socket
 import sys
 from pathlib import Path
 
@@ -55,6 +56,7 @@ def _library():
 
 class _Cipher:
     def __init__(self, kind, key):
+        self.ctx = None
         self.lib = _library()
         self.ctx = self.lib.EVP_CIPHER_CTX_new()
         self.kind = getattr(self.lib, 'EVP_aes_128_' + kind)()
@@ -78,13 +80,64 @@ class _Cipher:
             self.ctx = None
 
 
+class _Kernel:
+    """The same through the Linux kernel, for a Python that hides its OpenSSL on a system without one."""
+    STEP = 1 << 16       # a socket takes about this much in one message
+
+    def __init__(self, kind, key):
+        self.kind, self.socket = kind, None
+        try:
+            self.socket = socket.socket(socket.AF_ALG, socket.SOCK_SEQPACKET)
+            self.socket.bind(('skcipher', f'{kind}(aes)'))
+            self.socket.setsockopt(socket.SOL_ALG, socket.ALG_SET_KEY, key)
+        except (AttributeError, OSError) as error:
+            self.close()
+            raise Unavailable('no OpenSSL library and no kernel ciphers') from error
+
+    def run(self, data, iv=None):
+        out = []
+        for at in range(0, len(data), self.STEP):
+            piece = data[at:at + self.STEP]
+            start = iv
+            if self.kind == 'ctr':
+                start = ((int.from_bytes(iv, 'big') + at // 16) % (1 << 128)).to_bytes(16, 'big')
+            elif at and self.kind == 'xts':
+                raise ValueError('sector too large')
+            stream, _ = self.socket.accept()
+            with stream:
+                more = {'iv': start} if start else {}
+                stream.sendmsg_afalg([piece], op=socket.ALG_OP_DECRYPT, **more)
+                left = len(piece)
+                while left:
+                    got = stream.recv(left)
+                    if not got:
+                        raise ValueError('the kernel could not decrypt')
+                    out.append(got)
+                    left -= len(got)
+        return b''.join(out)
+
+    def close(self):
+        if self.socket:
+            self.socket.close()
+            self.socket = None
+
+    __del__ = close
+
+
+def _cipher(kind, key):
+    try:
+        return _Cipher(kind, key)
+    except Unavailable:
+        return _Kernel(kind, key)
+
+
 def ecb(key, data):
-    return _Cipher('ecb', key).run(data)
+    return _cipher('ecb', key).run(data)
 
 
 def xts(key, data, first_sector, sector_size):
     """Sectors numbered as Nintendo does: the sector number is a big-endian 16-byte tweak."""
-    cipher = _Cipher('xts', key)
+    cipher = _cipher('xts', key)
     return b''.join(cipher.run(data[at:at + sector_size], (first_sector + at // sector_size).to_bytes(16, 'big'))
                     for at in range(0, len(data), sector_size))
 
@@ -93,7 +146,7 @@ class Counter:
     """AES-CTR at any position of a file whose counter is an 8-byte prefix and the 16-byte block number."""
 
     def __init__(self, key):
-        self.cipher = _Cipher('ctr', key)
+        self.cipher = _cipher('ctr', key)
 
     def decrypt(self, prefix, position, data):
         """data, read at position (a multiple of 16)."""
