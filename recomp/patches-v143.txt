@@ -1398,7 +1398,7 @@ set native_amiibo TOTK_CHEAT_AMIIBO 0
 site native_amiibo main 1f87e4c 3707fe00 d503201f   # tbnz w0, #0, 0x1f87e0c -> nop: the flag does not refuse
 # Amiibo rare drops (M14), the 1.2.1 sets' sites in 1.4.3: the roll main+0x1F88E04 (GreatHit block main+0x1F891A0),
 # the drop picker main+0x1F89888 and the eligibility check main+0x1F8B888, whose non-fabric exit keeps its result in
-# w20 here. Page +96 holds the tier as on 1.2.1 (not +176: 1.4.3's grass set uses +168..187).
+# w20 here. Page +96 holds the tier as on 1.2.1 (not +176: the grass set uses +168..187).
 set native_amiibo_rare_1 TOTK_CHEAT_AMIIBO_DROPS_1 0
 site native_amiibo_rare_1 main 1f88f14 5400146c 140000a3   # b.gt 0x1f891a0 -> b: every roll is a GreatHit
 set native_amiibo_rare_2 TOTK_CHEAT_AMIIBO_DROPS_2 0
