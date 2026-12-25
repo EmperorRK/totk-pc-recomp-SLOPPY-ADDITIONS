@@ -170,6 +170,30 @@ uint64_t land_part_before(uint64_t lo, uint64_t hi, uint64_t value, uint64_t par
     return last;
 }
 
+enum { READS = 64, READ_AGE = 64 };
+static struct { uint64_t addr, size, at; } reads[READS];    // lock; size 0: free
+
+int land_read_known(uint64_t addr, uint64_t size, uint64_t now) {
+    int known = 0;
+    plat_mutex_lock(&lock);
+    for (int i = 0; i < READS && !known; i++)
+        known = size && reads[i].addr == addr && reads[i].size == size && reads[i].at + READ_AGE >= now;
+    plat_mutex_unlock(&lock);
+    return known;
+}
+
+void land_read_note(uint64_t addr, uint64_t size, uint64_t now) {
+    int at = 0;
+    if (!size) return;
+    plat_mutex_lock(&lock);
+    for (int i = 0; i < READS; i++) {
+        if (reads[i].addr == addr && reads[i].size == size) { at = i; break; }
+        if (reads[i].at < reads[at].at) at = i;
+    }
+    reads[at].addr = addr, reads[at].size = size, reads[at].at = now;
+    plat_mutex_unlock(&lock);
+}
+
 void land_stats(int *most, uint64_t *joined) {
     plat_mutex_lock(&lock);
     *most = peak, *joined = njoined;
@@ -181,5 +205,6 @@ void land_reset(void) {
     for (int i = 0; i < cvalues; i++) free(values[i].w);
     free(values);
     values = NULL, nvalues = cvalues = total = peak = 0, njoined = 0;
+    memset(reads, 0, sizeof reads);
     plat_mutex_unlock(&lock);
 }

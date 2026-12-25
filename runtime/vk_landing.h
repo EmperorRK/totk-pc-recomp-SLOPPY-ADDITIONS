@@ -23,6 +23,11 @@ Landing land_newest(uint64_t lo, uint64_t hi, uint64_t done, uint64_t below);
 // The last part before `part` in which the submission `value` itself writes [lo, hi), 0: none (or not known).
 uint64_t land_part_before(uint64_t lo, uint64_t hi, uint64_t value, uint64_t part);
 
+// The ranges the game asked for last (nvnMemoryPoolInvalidateMappedRange). now: the newest submission. Known: this very
+// range was noted within the last 64 submissions, about 30 frames.
+int land_read_known(uint64_t addr, uint64_t size, uint64_t now);
+void land_read_note(uint64_t addr, uint64_t size, uint64_t now);
+
 // Most writes noted at a time, and how often a submission had so many that neighbours were made one.
 void land_stats(int *peak, uint64_t *joined);
 void land_reset(void);

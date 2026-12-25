@@ -514,7 +514,7 @@ When a player mod replaces the UI layout archive (`UI/LayoutArchive/Common.Produ
 | `wb_exact` (default `1`) | `0` decides write-back of GPU-written textures by page only. | A target that shares a page with data the CPU writes can go unwritten, so a name label next to the reticle can blink. | Caution |
 | `wb_fast` (default `1`) | Read tightly packed texture data directly from staging and write complete aligned blocks together when copying GPU results back to game memory. Restart after changing this setting. | Set `0` to restore the intermediate buffer and row-by-row writes when investigating graphics issues. Both modes return the same set of textures to the game. | Caution |
 | `wb_grass_lag` (default `1`) | With `sync_ahead` and `wb_eager` on, keep the previous frame's grass cut map so a fence wait can return it after replay has recorded the next one. `0` keeps only the newest copy. Read at start. | With `0`, a GPU-bound run waits for the exact frame about every 17th frame again. The extra copy is 64 KiB at the default grass size and up to 256 KiB when grass range grows the map. | Caution |
-| `wb_merge` (default `1`) | `0` copies GPU-written ranges back as plain copies instead of writing word by word the words that changed; with `shadow = 1` it also leaves ranges the GPU has yet to write back out of the copy into the shadow. [More](#wb_merge) | In mirror memory mode, and with `shadow = 1`, the GPU's copy can overwrite words the CPU wrote, which breaks effects such as falling rain and waterfall splashes. | Caution |
+| `wb_merge` (default `1`) | `0` copies GPU-written ranges back as plain copies instead of writing word by word the words that changed. Shadow storage always goes word by word. [More](#wb_merge) | In mirror memory mode the GPU's copy can overwrite words the CPU wrote, which breaks effects such as falling rain and waterfall splashes. | Caution |
 
 #### `anv_vs_barrier`
 
@@ -626,9 +626,9 @@ With `sync_ahead` on, `1` copies small GPU-drawn targets that the game reads bac
 
 #### `wb_merge`
 
-`0` copies GPU-written ranges back as plain copies instead of writing word by word the words that changed; with `shadow = 1` it also leaves ranges the GPU has yet to write back out of the copy into the shadow.
+`0` copies GPU-written ranges back as plain copies instead of writing word by word the words that changed. Shadow storage always goes word by word.
 
-**Effect of changing it.** In mirror memory mode, and with `shadow = 1`, the GPU's copy can overwrite words the CPU wrote, which breaks effects such as falling rain and waterfall splashes.
+**Effect of changing it.** In mirror memory mode the GPU's copy can overwrite words the CPU wrote, which breaks effects such as falling rain and waterfall splashes.
 
 #### `astc_band`
 

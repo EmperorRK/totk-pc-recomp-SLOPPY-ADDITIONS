@@ -908,6 +908,7 @@ void vk_queue_marker_wait(void) {
     }
 }
 
+uint64_t vk_sync_fence_reached(void) { return __atomic_load_n(&wd_progress_value, __ATOMIC_ACQUIRE); }
 uint64_t vk_sync_fence_done(void) { return __atomic_load_n(&done, __ATOMIC_ACQUIRE); }
 
 uint64_t vk_sync_issued(void) { return __atomic_load_n(&issued, __ATOMIC_ACQUIRE); }

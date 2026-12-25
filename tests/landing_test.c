@@ -110,6 +110,20 @@ int main(void) {
     land_put(1, 2, 3, 4, 1);
     CHECK(land_newest(1, 2, 0, 9).value == 3);
     land_reset();
+
+    // The ranges read last
+    uint64_t now = 100;
+    CHECK(!land_read_known(0, 0, 0) && !land_read_known(5, 64, now));
+    for (int i = 0; i < 64; i++) land_read_note(i * 64u, 64, now + (uint64_t)i);
+    CHECK(land_read_known(0, 64, now + 64) && !land_read_known(0, 64, now + 65) && !land_read_known(0, 32, now) && !land_read_known(1, 64, now));
+    land_read_note(640, 64, now + 63);          // again: takes no other's place
+    CHECK(land_read_known(0, 64, now + 64));
+    land_read_note(0, 64, now + 64);
+    CHECK(land_read_known(64, 64, now + 64));
+    land_read_note(9999, 64, now + 64);         // in place of the oldest
+    CHECK(!land_read_known(64, 64, now + 64) && land_read_known(128, 64, now + 64) && land_read_known(0, 64, now + 100));
+    land_reset();
+    CHECK(!land_read_known(0, 64, now + 64));
     puts("ok");
     return 0;
 }

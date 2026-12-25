@@ -18,7 +18,7 @@ extern int vk_ahead_on;
 // msync: the mirror syncs copy the synced pages into staging on the CPU at submit (vk_memory.c vk_mem_mirror_prologue);
 // wbmerge: every GPU write into a mirror goes back through the word merge, not only a shader's (vk_memory.c gpu_wrote);
 // deswz: a texture re-uploaded after the CPU rewrote it takes the CPU deswizzle (vk_texture.c upload_gpu); reads: an
-// invalidate of a range not read lately waits for the pending GPU write into it (vk_memory.c vk_mem_shadow_read);
+// invalidate of a range not read lately waits for the pending GPU write into it (vk_memory.c ahead_read);
 // oneshot: a one-off small target is waited for, up to its value (vk_ahead_oneshot); queries (default 0): so is a
 // samples-passed report; parts: the mirror ranges a part of a submission wrote are merged back at the part's end, and
 // the waits for a GPU write wait for that part, not the whole value (vk_memory.c vk_mem_mirror_part_end); mask (with
