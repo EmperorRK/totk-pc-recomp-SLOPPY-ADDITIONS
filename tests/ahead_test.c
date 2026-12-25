@@ -1,6 +1,7 @@
 // The frame ahead in place (runtime/vk_ahead.c, vk_ahead_check.c): which measures are on, what the frame wait still waits
 // for, and whether the check counts what the game changes under the GPU's hands. Random notes from four threads, writes by
 // the game, late and exact waits, against a model that remembers the uses of every single byte.
+// clang <a runtime file's flags> tests/ahead_test.c runtime/vk_ahead.c runtime/vk_ahead_check.c <platform>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>

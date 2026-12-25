@@ -1,5 +1,6 @@
 // Runs runtime/vk_gputime.c with made-up clocks and a made-up GPU: parts of random length with random pauses, on timestamps
 // that start over every few seconds. What it reports is compared with what the GPU did.
+// clang <a runtime file's flags> tests/gputime_test.c runtime/vk_gputime.c <platform>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>

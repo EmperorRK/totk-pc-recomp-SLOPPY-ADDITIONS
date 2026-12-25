@@ -1,6 +1,7 @@
 // Runs runtime/vk_done.c against a pretended GPU: threads that submit, ask for callbacks and wait, all at once. No callback
 // may run before the GPU is there, a value may not count as done before what its waiters rely on has run, and nothing may
 // be lost, run twice or hold up what does not depend on it.
+// clang <a runtime file's flags> tests/done_test.c runtime/vk_done.c <platform>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>

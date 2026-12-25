@@ -1,6 +1,7 @@
 // Runs runtime/vk_sync.c, with vk_done.c and vk_gputime.c, against a pretended queue and recorder: random submissions in
 // parts and chunks, an empty one in between as a present makes it, waits from other threads, and a new device. The queue
 // looks at what arrives: in the right order, with what each part needs in front of it, in command buffers that are free.
+// clang <a runtime file's flags> tests/sync_test.c runtime/vk_sync.c runtime/vk_done.c runtime/vk_gputime.c <platform>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>

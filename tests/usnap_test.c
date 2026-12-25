@@ -1,6 +1,8 @@
 // Runs runtime/vk_usnap.c and vk_grains.c against a model that remembers every piece of 256 bytes: random bindings, the
 // game's writes behind the submission's back, the GPU's writes from two threads while two others look things up, and
 // buffers that must stay as they are until the GPU is done.
+// ARG: TOTK_UBO_SNAPSHOT, 0, 1 or 2 (ab).
+// clang <a runtime file's flags> tests/usnap_test.c runtime/vk_usnap.c runtime/vk_grains.c <platform>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>

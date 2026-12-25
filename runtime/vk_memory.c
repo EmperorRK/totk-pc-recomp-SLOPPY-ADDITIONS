@@ -116,7 +116,7 @@ static void memory_mode(int discrete, int host_import) {
     if (!chosen && strcmp(s, "auto")) rt_log("mem: TOTK_MEMORY=%s is not import, mirror, verify or auto: auto", s);
     vk_mirror_on = mode > 0, verify_on = mode == 2;
     rt_log("mem: mode %s (%s%s): %s", names[mode], chosen ? "TOTK_MEMORY=" : "auto, ", chosen ? names[mode] : discrete ? "discrete gpu" : "uma",
-           mode ? "pools used as buffers get a device-local mirror" : "every CPU-visible pool is imported host memory");
+           mode ? "buffers are read from copies in video memory" : "the GPU reads the game's own memory");
     if (!mode && discrete)
         rt_log("mem: warning: import on a discrete GPU: the GPU reads the game's pools over PCIe on every draw, far slower than mirror (the "
                "auto default on a discrete GPU); use memory = auto unless testing");
