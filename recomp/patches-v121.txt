@@ -1848,6 +1848,7 @@ site dream_home main 1401b3c 2a2803e8 1400003b   # ... yes
 site dream_home main 1401d30 f1003e9f @call:main+472b540 f1003e9f   # step: previews to actors
 site dream_home main 1402518 71003d1f @call:main+472b590 71003d1f   # step: actors to wait for
 site dream_home main 14025ec 71003d1f @call:main+472b5b0 71003d1f   # step: actors to previews
+site dream_home main 1402990 f127639f @call:main+472b660 f127639f   # step: rooms just taken out, whose piece is to make
 site dream_home main 140261c 71003d3f 7102453f   # step: a connection's first room
 site dream_home main 1402628 71003d1f 7102451f   # step: its second room
 site dream_home main 1403444 71003d1f @call:main+472b5c0 71003d1f   # step: previews to make

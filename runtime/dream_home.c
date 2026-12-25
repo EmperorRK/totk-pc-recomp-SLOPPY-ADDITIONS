@@ -318,6 +318,8 @@ static void loop_offset(uint64_t *offset, uint64_t *index) {
     } else if (*offset == SLOT_END * STRIDE) *offset = HOUSE_BASE * STRIDE;
 }
 static void host_off22(Cpu *c) { loop_offset(&c->x[22], 0); }
+static void host_off26(Cpu *c) { loop_offset(&c->x[26], 0); }
+static void host_off28(Cpu *c) { loop_offset(&c->x[28], 0); }
 static void host_off23_21(Cpu *c) { loop_offset(&c->x[23], &c->x[21]); }
 static void host_off25_20(Cpu *c) { loop_offset(&c->x[25], &c->x[20]); }
 static void host_off26_20(Cpu *c) { loop_offset(&c->x[26], &c->x[20]); }
@@ -339,7 +341,7 @@ STEP(23) STEP(24) STEP(25)
     X(4f0, find19) X(500, count_inline) X(510, link8) X(520, link9) X(530, link1) X(540, next20) X(550, next21)        \
     X(560, next22) X(570, next23) X(580, next24) X(590, next8_20) X(5a0, next8_21) X(5b0, next8_22) X(5c0, next8_24)   \
     X(5d0, off22) X(5e0, off23_21) X(5f0, off25_20) X(600, off26_20) X(610, pointer22) X(620, step23) X(630, step24)   \
-    X(640, step25)
+    X(640, step25) X(650, off26) X(660, off28)
 #define X(at, fn) void f_700472b##at(Cpu *c) { host_##fn(c); } void f_7003adf##at(Cpu *c) { host_##fn(c); }
 HOSTS(X)
 #undef X
