@@ -24,6 +24,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "actor_walk.h"
 #include "anim_player.h"
 #include "cfg.h"
 #include "garments.h"
@@ -367,9 +368,14 @@ static void host_list(uint64_t ctl) {
 }
 
 // The sites call these by the names of their guest addresses (recomp/patches.py @call): 1.2.1 with the controller in x19,
-// 1.4.3 with it in x2. The instruction each site had follows the call.
-void f_700472bdc0(Cpu *c) { host_list(c->x[19]); }
-void f_7003adfdc0(Cpu *c) { host_list(c->x[2]); }
+// 1.4.3 with it in x2. The instruction each site had follows the call. An actor on a path gets his walk first, so an
+// animation chosen for Link by hand wins over it.
+static void at_hand_over(uint64_t ctl) {
+    actor_walk_list(ctl);
+    host_list(ctl);
+}
+void f_700472bdc0(Cpu *c) { at_hand_over(c->x[19]); }
+void f_7003adfdc0(Cpu *c) { at_hand_over(c->x[2]); }
 
 // ---- the controls
 

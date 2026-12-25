@@ -2,7 +2,8 @@
 // The check prepares each overlapping mod on
 // its own, merges only the files they share (totk_tkmerge merge --only) and compares the result with one full merge.
 //
-//   dotnet run --project tests/tkmerge_fixtures -- --romfs <install> --out <dir>
+//   dotnet run --project tests/tkmerge_fixtures -p:CustomAfterMicrosoftCommonTargets=<repository>/tools/tkformats/own_formats.targets
+//     -- --romfs <install> --out <dir>
 //
 // Writes <dir>/src/<A|B>/romfs/... (the folder mods) and <dir>/A.tkcl, <dir>/B.tkcl. What the two mods change:
 // - one actor pack: A edits one BYML member, B another, and both edit a third one (TkSharp merges the pack: the first
@@ -60,7 +61,7 @@ byte[] EditedPack(params (string Member, string Key, int Value)[] edits)
     var s = Sarc.FromBinary(Vanilla(pack));
     foreach (var (member, key, value) in edits) {
         var byml = Byml.FromBinary(s[member], out var endianness, out var version);
-        byml.GetMap()[key] = new Byml(value);
+        byml.GetMap()[key] = (Byml)(value);
         using var ms = new MemoryStream();
         byml.WriteBinary(ms, endianness, version);
         s[member] = ms.ToArray();

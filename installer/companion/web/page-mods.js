@@ -34,21 +34,18 @@
         save.disabled = true;
       } catch (e) { say('bad', e.message); }
     } }, 'Save order and switches');
-    const body = h('tbody', null);
+    const body = h('div', { class: 'list' });
     const dirty = () => { save.disabled = busy; };
     function draw() {
-      body.replaceChildren(...rows.map((r, i) => h('tr', null,
-        h('td', { class: 'dim' }, String(i + 1)),
-        h('td', null,
-          h('button', { class: 'small', disabled: i === 0, title: 'Up: wins over the mods below it', onclick: () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; draw(); dirty(); } }, '↑'),
-          h('button', { class: 'small', disabled: i === rows.length - 1, title: 'Down', onclick: () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; draw(); dirty(); } }, '↓')),
-        h('td', null, h('input', { type: 'checkbox', checked: r.enabled, 'aria-label': 'On', onchange: e => { r.enabled = e.target.checked; dirty(); } })),
-        h('td', null, h('span', { class: r.bad_name ? 'bad' : null }, r.name)),
-        h('td', null, r.parts.length ? r.parts.map(p => h('span', { class: 'pill' }, PART[p] || p)) : h('span', { class: 'dim' }, 'empty')),
-        h('td', { class: 'dim' }, r.last ? r.last.verdict : 'not seen by the game yet'),
-        h('td', null,
-          r.archive ? h('button', { class: 'small', onclick: () => optionsPanel(c, m, r.name, panel, redraw) }, 'Options…') : null,
-          r.project ? h('button', { class: 'small', disabled: busy, title: 'Pack this TKMM project into a .tkcl archive so its options can be chosen and merged',
+      body.replaceChildren(...rows.map((r, i) => h('div', { class: r.enabled ? 'item' : 'item off' },
+        h('div', { class: 'order' },
+          h('button', { class: 'plain', disabled: i === 0, title: 'Up: wins over the mods below it', 'aria-label': 'Move ' + r.name + ' up', onclick: () => { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; draw(); dirty(); } }, '↑'),
+          h('button', { class: 'plain', disabled: i === rows.length - 1, title: 'Down', 'aria-label': 'Move ' + r.name + ' down', onclick: () => { [rows[i + 1], rows[i]] = [rows[i], rows[i + 1]]; draw(); dirty(); } }, '↓')),
+        h('input', { type: 'checkbox', id: 'mod-' + i, checked: r.enabled, onchange: e => { r.enabled = e.target.checked; e.target.closest('.item').classList.toggle('off', !r.enabled); dirty(); } }),
+        h('label', { class: 'what', for: 'mod-' + i }, h('div', { class: r.bad_name ? 'bad' : null }, r.name),
+          h('div', { class: 'dim' }, (r.parts.map(p => PART[p] || p).join(', ') || 'empty') + ' · ' + (r.last ? r.last.verdict : 'new since the last start'))),
+          r.archive ? h('button', { onclick: () => optionsPanel(c, m, r.name, panel, redraw) }, 'Options…') : null,
+          r.project ? h('button', { disabled: busy, title: 'Pack this TKMM project into a .tkcl archive so its options can be chosen and merged',
             onclick: async () => {
               const line = h('span', { class: 'dim' }, 'Packing ' + r.name + '…');
               msg.replaceChildren(line);
@@ -59,10 +56,10 @@
                 setTimeout(redraw, 1200);
               } catch (e) { say('bad', e.message); }
             } }, 'Pack with options') : null,
-          h('button', { class: 'small', disabled: busy, onclick: async () => {
+          h('button', { class: 'plain', disabled: busy, onclick: async () => {
           if (!confirm(`Remove ${r.name}? It is moved to mods-removed beside the mods folder, where you can put it back.`)) return;
           try { await post('/api/mods/remove', { name: r.name }); redraw(); } catch (e) { say('bad', e.message); }
-        } }, 'Remove')))));
+        } }, 'Remove'))));
     }
     const panel = h('div', null);
     draw();
@@ -81,22 +78,17 @@
     }
 
     return h('div', null,
-      h('div', { class: 'card grid2' },
-        h('span', { class: 'dim' }, 'Mods folder'), h('span', { class: 'mono' }, m.dir),
-        h('span', { class: 'dim' }, 'Game'), h('span', null, m.game || 'version unknown'),
-        h('span', { class: 'dim' }, 'Status'), busy ? h('span', { class: 'pill warn' }, 'The game is running: changes wait until you close it')
-          : h('span', { class: 'pill ok' }, 'The game is closed')),
-      h('div', { class: 'row' },
+      busy ? h('p', { class: 'warn' }, 'The game is running: only options can be changed until you close it.') : null,
+      h('div', { class: 'row set-bar' },
         h('button', { onclick: stageFile }, 'Install from a file…'),   // unpacks into staging; Install itself waits
-        h('button', { onclick: () => post('/api/mods/open-folder') }, 'Open the mods folder'),
+        h('button', { title: m.dir, onclick: () => post('/api/mods/open-folder') }, 'Open the mods folder'),
         save),
       h('p', { class: 'dim' }, 'A mod higher in the list wins whatever two mods both change. ' +
         (m.unpack_7z ? 'Files: .zip, .7z, .rar or a TKMM .tkcl.' : 'Files: .zip or a TKMM .tkcl (.7z and .rar need tar.exe or bsdtar).')),
       msg,
       staged ? stagedCard(c, m, redraw) : null,
       panel,
-      rows.length ? h('table', null, h('thead', null, h('tr', null, ['#', 'Order', 'On', 'Mod', 'Holds', 'At the last start', ''].map(t => h('th', null, t)))), body)
-        : h('p', { class: 'dim' }, m.exists ? 'No mods installed.' : 'There is no mods folder yet; installing a mod makes it.'),
+      rows.length ? body : h('p', null, 'No mods yet. Install one from a file, or look on GameBanana.'),
       m.removed.length ? h('details', { class: 'card' }, h('summary', null, `Removed mods (${m.removed.length})`),
         m.removed.map(n => h('div', { class: 'row' }, h('span', null, n), h('button', { class: 'small', disabled: busy, onclick: async () => {
           try { await post('/api/mods/putback', { name: n }); redraw(); } catch (e) { say('bad', e.message); }
@@ -105,21 +97,24 @@
 
   // A TKMM archive's options, as F1 › Mods shows them: a single-choice group takes one, a required group at least one.
   // Saved in totk.ini [mods] mods_options; the setup merges the archive again with them at the next start.
-  async function optionsPanel(c, m, name, panel, redraw) {
+  async function optionsPanel(c, m, name, panel, redraw, saved) {
     const { h, get, post } = c;
-    panel.replaceChildren(h('p', { class: 'dim' }, 'Reading the options of ' + name + '…'));
-    let o;
-    try { o = await get('/api/mods/options?name=' + encodeURIComponent(name)); }
+    if (!saved) panel.replaceChildren(h('p', { class: 'dim' }, 'Reading the options of ' + name + '…'));
+    let o = saved;
+    try { o = o || await get('/api/mods/options?name=' + encodeURIComponent(name)); }
     catch (e) { panel.replaceChildren(h('p', { class: 'bad' }, e.message)); return; }
     const chosen = new Set(o.chosen);
-    const note = h('p', { class: 'dim', role: 'status' }, o.custom ? 'Your own choice.' : "The author's defaults.");
+    // The game may have been closed or started since the page was drawn, so this names both cases.
+    const note = !saved ? h('p', { class: 'dim', role: 'status' }, o.custom ? 'Your own choice.' : "The author's defaults.")
+      : o.rebuild ? h('p', { class: 'ok', role: 'status' }, `Saved. The setup merges ${name} with these options at the next start. If the game is running, close it and start it again.`)
+      : h('p', { class: 'warn', role: 'status' }, 'Saved, but mods_rebuild = off in totk.ini stops the setup from merging mods. Remove that line to use these options.');
     const groups = o.groups.map((g, gi) => {
       const single = g.type.startsWith('Single'), required = g.type.endsWith('Required');
       return h('fieldset', { class: 'card' },
         h('legend', null, g.name + (required ? ' (required)' : '') + (single ? ' · one of' : ' · any of')),
         g.description ? h('p', { class: 'dim' }, g.description) : null,
         g.options.map(opt => h('label', { class: 'row', title: opt.description || '' },
-          h('input', { type: single ? 'radio' : 'checkbox', name: 'g' + gi, checked: chosen.has(opt.id), disabled: m.running,
+          h('input', { type: single ? 'radio' : 'checkbox', name: 'g' + gi, checked: chosen.has(opt.id),
             onchange: e => {
               if (single) g.options.forEach(x => chosen.delete(x.id));
               if (e.target.checked) chosen.add(opt.id); else chosen.delete(opt.id);
@@ -130,10 +125,7 @@
     const store = async value => {
       try {
         const r = await post('/api/mods/options', { name, chosen: value });
-        note.className = 'ok';
-        note.textContent = 'Saved. The setup merges ' + name + ' with these options at the next start.';
-        setTimeout(() => optionsPanel(c, m, name, panel, redraw), 1500);
-        return r;
+        optionsPanel(c, m, name, panel, redraw, r);
       } catch (e) { note.className = 'bad'; note.textContent = e.message; }
     };
     panel.replaceChildren(h('div', { class: 'card' },
@@ -141,8 +133,8 @@
       o.groups.length ? groups : h('p', { class: 'dim' }, 'This archive has no options.'),
       note,
       h('div', { class: 'row' },
-        o.groups.length ? h('button', { class: 'primary', disabled: m.running, onclick: () => store([...chosen]) }, 'Save options') : null,
-        o.groups.length && o.custom ? h('button', { disabled: m.running, onclick: () => store(null) }, "Use the author's defaults") : null,
+        o.groups.length ? h('button', { class: 'primary', onclick: () => store([...chosen]) }, 'Save options') : null,
+        o.groups.length && o.custom ? h('button', { onclick: () => store(null) }, "Use the author's defaults") : null,
         h('button', { onclick: () => panel.replaceChildren() }, 'Close'))));
   }
 
@@ -156,7 +148,7 @@
       cands.length > 1 ? h('p', { class: 'dim' }, 'The package holds more than one mod or option. Install each one you want: they become mods of their own, and the Mods list order decides which wins where two change the same file.') : null,
       cands.map((x, i) => {
         staged.done = staged.done || [];
-        if (staged.done.includes(i)) return h('div', { class: 'card' }, h('span', { class: 'pill ok' }, 'installed'), ' ', h('span', { class: 'mono dim' }, x.inside));
+        if (staged.done.includes(i)) return h('div', { class: 'item' }, h('div', { class: 'what' }, h('span', { class: 'ok' }, 'Installed'), ' ', h('span', { class: 'mono dim' }, x.inside)));
         const name = h('input', { value: x.name, 'aria-label': 'Name in the mods folder' });
         const exists = staged.installed.includes(x.name);
         const go = replace => async () => {
@@ -168,10 +160,10 @@
             else { staged = null; redraw(); }
           } catch (e) { msg.replaceChildren(h('span', { class: 'bad' }, e.message)); }
         };
-        return h('div', { class: 'card' },
-          h('div', { class: 'row' }, h('span', { class: 'pill ' + (x.verdict === 'ok' ? 'ok' : x.verdict === 'refused' ? 'bad' : 'warn') },
-            x.verdict === 'ok' ? 'recognised' : x.verdict), h('span', { class: 'mono dim' }, x.inside),
-            x.parts.map(p => h('span', { class: 'pill' }, PART[p] || p))),
+        return h('div', { class: 'found' },
+          h('div', null, h('span', { class: x.verdict === 'ok' ? 'ok' : x.verdict === 'refused' ? 'bad' : 'warn' },
+            x.verdict === 'ok' ? 'Recognised' : x.verdict === 'refused' ? 'Refused' : 'Untested'), ' ', h('span', { class: 'mono' }, x.inside),
+            h('span', { class: 'dim' }, ' ' + x.parts.map(p => PART[p] || p).join(', '))),
           x.reasons.map(r => h('p', { class: x.verdict === 'refused' ? 'bad' : 'warn' }, r)),
           x.verdict === 'ok' ? h('div', { class: 'row' }, name,
             h('button', { class: 'primary', disabled: m.running, onclick: go(false) }, 'Install'),
@@ -258,7 +250,7 @@
       h('ol', null,
         h('li', null, 'Find the mod on Nexus Mods and download it with "Manual download".'),
         h('li', null, 'Come back here and use Installed › Install from a file… on the downloaded archive.')),
-      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => post('/api/open-url', { url: m.nexus }) }, 'Open Nexus Mods'),
+      h('div', { class: 'row' }, h('button', { onclick: () => post('/api/open-url', { url: m.nexus }) }, 'Open Nexus Mods'),
         h('button', { onclick: () => { tab = 'installed'; redraw(); } }, 'Go to Installed')));
   }
 

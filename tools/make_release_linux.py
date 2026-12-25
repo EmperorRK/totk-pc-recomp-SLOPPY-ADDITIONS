@@ -41,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
+import license_texts  # noqa: E402
 import make_custom_setup  # noqa: E402
 import make_release as mr  # noqa: E402
 import runtime_abi  # noqa: E402
@@ -432,8 +433,9 @@ def build_tk_xft(out, llvm, sysroot):
 def build_python(out, llvm, sysroot):
     src = mr.unpack('python-linux') / 'python'
     py = out / 'python'
+    # _dbm holds Berkeley DB, whose licence would ask for the source of what uses it; nothing here does
     shutil.copytree(src, py, symlinks=True,
-                    ignore=shutil.ignore_patterns('test', 'idlelib', 'turtledemo', '__pycache__', '*.a'))
+                    ignore=shutil.ignore_patterns('test', 'idlelib', 'turtledemo', '__pycache__', '*.a', '_dbm.*.so'))
     exe = py / 'bin' / 'python3'
     env = dict(os.environ, PIP_DISABLE_PIP_VERSION_CHECK='1')
     run([exe, '-m', 'pip', 'install', '--no-compile', '--only-binary', ':all:', '-r',
@@ -459,6 +461,7 @@ def collect_licenses(out, sysroot):
     lic = out / 'licenses'
     lic.mkdir(parents=True, exist_ok=True)
     doc = sysroot / 'usr' / 'share' / 'doc'
+    license_texts.copy_texts(lic, 'linux')
     pairs = [
         (mr.fetch('llvm-license'), 'llvm-LICENSE.txt'),
         (doc / 'libsdl3-0' / 'copyright', 'SDL3-copyright.txt'),
@@ -713,6 +716,7 @@ def main():
     # the fork's version stamp, the one the Windows setup carries (tools/make_custom_setup.py custom_version)
     (out / 'VERSION').write_text(make_custom_setup.custom_version() + '\n', encoding='utf-8')
     collect_licenses(out, sysroot)
+    license_texts.require_texts(out, 'linux')
     build_entry(out)
     mr.check_folder(out)
     check_glibc(out)

@@ -101,7 +101,7 @@ intro and on the finish screen that opens the release page. The request runs in 
 timeout; offline, rate-limited or broken answers are ignored and the setup runs exactly as before. `--selftest` and the
 tests do not ask.
 
-**Updating from the game:** the settings menu's General tab has an Updates group (`runtime/update.c`) that does the
+**Updating from the game:** the settings menu's *System › General* page has an Updates group (`runtime/update.c`) that does the
 quick update for the player, with the build kit as the earlier setup folder. The game runs
 `installer/selfupdate.py` with the kit's Python (the one `build-cache/rebuild.txt` names) as a detached process and
 reads what it writes to `build-cache/update/status.json`; it never waits for it.
@@ -271,7 +271,7 @@ starts the command there, so no path of the setup or of the install folder is st
 cheats or ExeFS patch files the build lacks, `totk.exe` runs it at start and exits (`runtime/cheats.c`
 `rebuild_if_needed`); the window runs the setup on the folder at once and starts the game again when it succeeds. A
 failed or cancelled rebuild offers to start the game with the code it has; `build-cache/rebuild.skip` then keeps the
-same files from starting it again, until "Rebuild the game now" on the Cheats or Mods tab. A command that does not start
+same files from starting it again, until "Rebuild the game now" on the Cheats page or the Mods tab. A command that does not start
 at all leaves no `rebuild.skip`, so the next start tries it again. `[mods] mods_rebuild = off` turns it off. A moved
 install folder keeps its incremental rebuild: the kit's builds run `tools/build_game.py --portable`, whose Ninja file
 and deps log name every path relative to the kit (3.5 s to rebuild after a move instead of a full compile). A build with

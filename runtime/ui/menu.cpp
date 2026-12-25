@@ -60,10 +60,12 @@ extern "C" {
 #include "armor_preview.h"
 #include "armor_sets.h"
 #include "bench.h"
+#include "bench_flight.h"
 #include "cheats.h"
 #include "update.h"
 #include "companion.h"
 #include "cfg.h"
+#include "fx_bypass.h"
 #include "first_person.h"
 #include "ragdoll.h"
 #include "teleport.h"
@@ -78,6 +80,8 @@ extern "C" {
 #include "input_map.h"
 #include "coop_core.h"
 #include "coop_chat.h"
+#include "look_presets.h"
+#include "shader_groups.h"
 #include "map_chests.h"
 #include "menu_cam.h"
 #include "mods.h"
@@ -141,6 +145,7 @@ void vk_emitters_clear(void);      // vk_emitters.c: take all of them away
 int vk_emitters_count(void);       // vk_emitters.c: how many are placed
 float vk_dof_measure_lock(void);   // vk_dof.c: focus distance := centre distance, mode manual; the distance, 0 none
 bool amiibo_check_font_rebuild(void);  // ui/amiibo_page.cpp; check and clear font rebuild request
+#include "ui/own_cfg.h"   // from here on cfg_value and its kin are the player's own values
 extern "C" void autobuild_tick(void);   // autobuild.c
 }
 
@@ -616,7 +621,7 @@ static void make_context(void) {
     g_style_theme = menu_theme_current();
     style_init(g_base_style, g_style_theme);
     ImGui::GetStyle() = g_base_style;
-    g_style_cfg_ver = cfg_version();
+    g_style_cfg_ver = cfg_set_version();
     g_ctx_ok = 1;
 }
 
@@ -831,7 +836,7 @@ extern "C" void menu_vk_release(void) {
 // that writes other settings); the menu has to be open on the row's page then.
 // The row functions (draw_page): each draws a set of related rows. Where a row stands in the menu is the plan's to say
 // (ui/menu_dock.inc kDock), not the function's.
-enum { TAB_DISPLAY, TAB_PERFORMANCE, TAB_IMAGE, TAB_LIGHTING, TAB_MATERIALS, TAB_COLOR,
+enum { TAB_DISPLAY, TAB_PERFORMANCE, TAB_IMAGE, TAB_LIGHTING, TAB_MATERIALS, TAB_COLOR, TAB_LOOKS, TAB_SHADERS,
        TAB_GAMEPLAY, TAB_ONLINE, TAB_PLAYERS, TAB_TRADE, TAB_CONNECTION, TAB_QOL, TAB_INVENTORY, TAB_CONTROLS, TAB_KEYBINDS, TAB_CAMERA,
        TAB_MODS, TAB_TEXPACKS, TAB_AUTOBUILD, TAB_AMIIBO, TAB_ACTORS, TAB_CHEATS,
        TAB_GENERAL, TAB_COMPANION, TAB_SOUND, TAB_ADVANCED, TAB_COUNT };
@@ -917,6 +922,7 @@ static void test_apply_sets(uint64_t frame) {
             snprintf(key, sizeof key, "TOTK_%s", t.key + 10);
             opt_test_pick(key, t.value);
         }
+        else if (!strcmp(t.key, "TOTK_FX_BYPASS_TEST")) fx_bypass_toggle();   // the effects bypass key without a keyboard
         else if (!strcmp(t.key, "TOTK_ARMOR_TEST")) {
             // the armor sets' menu rows without the menu: save:N, wear:N, clear:N, name:N:<text>,
             // auto:N:<never, depths, cold, hot or night> (N 1..9; a value cannot hold a comma or a semicolon), next, back
@@ -1162,7 +1168,7 @@ static void folders_start(void) {
 // On every frame the menu lays out (now: start a waiting request at once, as the menu closes). 1 while a request
 // waits.
 static int folders_tick(bool now) {
-    unsigned v = cfg_version();
+    unsigned v = cfg_set_version();
     if (v != g_folders.seen) {
         g_folders.seen = v;
         const char *layout = cfg_value("TOTK_PAD_LAYOUT");
@@ -1275,11 +1281,11 @@ static void row_hud_width(void) {
 // same note. FSR 4 is Windows only (AMD ships no Linux libraries): elsewhere it is left out without a note.
 // Returns the value the settings name ("off", "dlss", "fsr3", "fsr4"; without scene_upscaler, dlaa = 1 is "dlss").
 static const char *row_scene_upscaler(void) {
-    enum { N = 4 };
-    static const char *const all[N] = {"off", "dlss", "fsr3", "fsr4"};
-    static const int engines[N] = {UPSCALER_OFF, UPSCALER_DLSS, UPSCALER_FSR3, UPSCALER_FSR4};
+    enum { N = 5 };
+    static const char *const all[N] = {"off", "dlss", "fsr3", "fsr4", "taa"};
+    static const int engines[N] = {UPSCALER_OFF, UPSCALER_DLSS, UPSCALER_FSR3, UPSCALER_FSR4, UPSCALER_TAA};
     static const UiTextId ids[N] = {UI_MENU_SCENE_UPSCALER_OFF, UI_MENU_SCENE_UPSCALER_DLSS, UI_MENU_SCENE_UPSCALER_FSR3,
-                                    UI_MENU_SCENE_UPSCALER_FSR4};
+                                    UI_MENU_SCENE_UPSCALER_FSR4, UI_MENU_SCENE_UPSCALER_TAA};
     const char *now = cfg_scene_upscaler();
     const char *vals[N], *names[N];
     static char note[256];
@@ -1505,7 +1511,7 @@ static void __attribute__((unused)) rows_color(void) {
                                      UI_MENU_COLOR_CUSTOM};
     opt_group(UI_MENU_COLOR);
     if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 4, UI_MENU_COLOR_PRESET_DESC)) {
-        const char *p = cfg_value("TOTK_COLOR_PRESET");
+        const char *p = cfg_stored("TOTK_COLOR_PRESET");
         for (const auto &e : presets)
             if (!strcmp(p, e.name)) {
                 cfg_set("TOTK_COLOR_BRIGHTNESS", e.b), cfg_set("TOTK_COLOR_CONTRAST", e.c);
@@ -1519,7 +1525,7 @@ static void __attribute__((unused)) rows_color(void) {
     moved |= opt_slider("TOTK_COLOR_SATURATION", UI_MENU_COLOR_SATURATION, 50, 200, UI_MENU_COLOR_SATURATION_DESC, 5,
                         "%.0f %%");
     moved |= opt_slider("TOTK_COLOR_GAMMA", UI_MENU_COLOR_GAMMA, 0.8f, 1.2f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
-    if (moved && strcmp(cfg_value("TOTK_COLOR_PRESET"), "custom")) {
+    if (moved && strcmp(cfg_stored("TOTK_COLOR_PRESET"), "custom")) {
         cfg_set("TOTK_COLOR_PRESET", "custom");
         cfg_save();
     }
@@ -1612,6 +1618,12 @@ static void tab_performance(float scale) {
         const char *names[] = {menu_text(UI_MENU_BG_FPS_OFF), "10 FPS", "15 FPS", "20 FPS", menu_text(UI_MENU_FPS_30)};
         opt_choice_list("TOTK_BG_FPS", UI_MENU_BG_FPS, vals, names, 5, UI_MENU_BG_FPS_DESC);
     }
+    {   // the frame limits of menus and cutscenes (fps_scene.c)
+        static const char *const vals[] = {"0", "30", "45", "60", "90", "120"};
+        const char *names[] = {menu_text(UI_MENU_FPS_SAME), menu_text(UI_MENU_FPS_30), "45 FPS", "60 FPS", "90 FPS", "120 FPS"};
+        opt_choice_list("TOTK_MENU_FPS", UI_MENU_MENU_FPS, vals, names, 6, UI_MENU_MENU_FPS_DESC);
+        opt_choice_list("TOTK_CUTSCENE_FPS", UI_MENU_CUTSCENE_FPS, vals, names, 6, UI_MENU_CUTSCENE_FPS_DESC);
+    }
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
     opt_choice("TOTK_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
 
@@ -1643,6 +1655,20 @@ static void tab_performance(float scale) {
                          menu_text(UI_MENU_BENCH_RUN_DESC), false) == 2) {
             menu_bench_toggle();
         }
+    }
+    if (bench_flight_supported()) {   // bench_flight.c
+        static const char *const places[] = {"all", "kakariko", "lookout-landing", "faron-forest"};
+        const char *names[] = {menu_text(UI_MENU_BENCH_FLIGHT_ALL), menu_text(UI_BENCH_PLACE_KAKARIKO),
+                               menu_text(UI_BENCH_PLACE_LANDING), menu_text(UI_BENCH_PLACE_FOREST)};
+        opt_choice_list("TOTK_BENCH_FLIGHT", UI_MENU_BENCH_FLIGHT, places, names, 4, UI_MENU_BENCH_FLIGHT_DESC);
+        opt_toggle("TOTK_BENCH_LOOP", UI_MENU_BENCH_LOOP, UI_MENU_BENCH_LOOP_DESC);
+        char now[128];
+        bench_flight_status(now, sizeof now);
+        if (opt_text_row("##bench_flight", menu_text(UI_MENU_BENCH_FLIGHT_RUN),
+                         *now ? now : menu_text(UI_MENU_BENCH_FLIGHT_START), nullptr,
+                         menu_text(UI_MENU_BENCH_FLIGHT_RUN_DESC), false) == 2 &&
+            bench_flight_toggle() && !*now)
+            set_open(0);   // the menu would stand in the pictures
     }
     opt_end();
 }
@@ -1687,10 +1713,61 @@ static void rows_textures(void) {
     opt_toggle("TOTK_LOD_STEADY", UI_MENU_LOD_STEADY, UI_MENU_LOD_STEADY_DESC);
 }
 
+// The effects laid over the scene and the finished picture (vk_exposure.c, vk_post.c).
+static void rows_picture(void) {
+    opt_slider("TOTK_WATERCOLOR", UI_MENU_WATERCOLOR, 0, 16, UI_MENU_WATERCOLOR_DESC, 1, "%.0f px");
+    if (cfg_double("TOTK_WATERCOLOR") > 0)
+        opt_slider("TOTK_WATERCOLOR_EDGES", UI_MENU_WATERCOLOR_EDGES, 0, 100, UI_MENU_WATERCOLOR_EDGES_DESC, 5, "%.0f %%");
+    opt_slider("TOTK_DEPTH_COLOR", UI_MENU_DEPTH_COLOR, 0, 100, UI_MENU_DEPTH_COLOR_DESC, 5, "%.0f %%");
+    if (cfg_double("TOTK_DEPTH_COLOR") > 0) {
+        opt_slider("TOTK_DEPTH_COLOR_RANGE", UI_MENU_DEPTH_COLOR_RANGE, 0, 100, UI_MENU_DEPTH_COLOR_RANGE_DESC, 0.5f, "%.1f m");
+        opt_slider("TOTK_DEPTH_COLOR_BLEND", UI_MENU_DEPTH_COLOR_BLEND, 0, 100, UI_MENU_DEPTH_COLOR_BLEND_DESC, 0.5f, "%.1f m");
+        opt_slider("TOTK_DEPTH_COLOR_DARKEN", UI_MENU_DEPTH_COLOR_DARKEN, 0, 100, UI_MENU_DEPTH_COLOR_DARKEN_DESC, 5, "%.0f %%");
+    }
+    opt_slider("TOTK_DEPTH_FOG", UI_MENU_DEPTH_FOG, 0, 100, UI_MENU_DEPTH_FOG_DESC, 5, "%.0f %%");
+    if (cfg_double("TOTK_DEPTH_FOG") > 0) {
+        opt_slider("TOTK_DEPTH_FOG_START", UI_MENU_DEPTH_FOG_START, 0, 500, UI_MENU_DEPTH_FOG_START_DESC, 0.5f, "%.1f m");
+        opt_slider("TOTK_DEPTH_FOG_END", UI_MENU_DEPTH_FOG_END, 0, 2000, UI_MENU_DEPTH_FOG_END_DESC, 5, "%.0f m");
+        opt_toggle("TOTK_DEPTH_FOG_CUTOFF", UI_MENU_DEPTH_FOG_CUTOFF, UI_MENU_DEPTH_FOG_CUTOFF_DESC);
+        opt_toggle("TOTK_DEPTH_FOG_FOCUS", UI_MENU_DEPTH_FOG_FOCUS, UI_MENU_DEPTH_FOG_FOCUS_DESC);
+        const char *fc = cfg_value("TOTK_DEPTH_FOG_COLOR");
+        char hex[16];
+        if (opt_color_row("##depth_fog_color", UI_MENU_DEPTH_FOG_COLOR, UI_MENU_DEPTH_FOG_COLOR_DESC,
+                          (ImU32)strtoul(*fc == '#' ? fc + 1 : fc, nullptr, 16), hex, sizeof hex)) {
+            uint32_t v;
+            if (menu_palette_parse_one(hex, &v)) {
+                snprintf(hex, sizeof hex, "#%06X", v & 0xFFFFFFu);
+                cfg_set("TOTK_DEPTH_FOG_COLOR", hex);
+                opt_save_soon();
+            }
+        }
+    }
+    if (opt_button("##depth_fog_green", UI_MENU_DEPTH_FOG_GREEN, UI_MENU_DEPTH_FOG_GREEN_DESC)) {
+        static const char *const set[][2] = {{"TOTK_DEPTH_FOG", "100"},     {"TOTK_DEPTH_FOG_CUTOFF", "1"},
+                                             {"TOTK_DEPTH_FOG_FOCUS", "1"}, {"TOTK_DEPTH_FOG_START", "2"},
+                                             {"TOTK_DEPTH_FOG_COLOR", "#00B140"}};
+        for (const auto &kv : set) cfg_set(kv[0], kv[1]);
+        opt_save_soon();
+    }
+    static const UiTextId depth_views[] = {UI_MENU_GTAO_OFF, UI_MENU_DEPTH_VIEW_DISTANCE, UI_MENU_DEPTH_VIEW_RANGES};
+    opt_choice("TOTK_DEPTH_VIEW", UI_MENU_DEPTH_VIEW, depth_views, 3, UI_MENU_DEPTH_VIEW_DESC);
+    opt_slider("TOTK_AUTO_EXPOSURE", UI_MENU_AUTO_EXPOSURE, 0, 100, UI_MENU_AUTO_EXPOSURE_DESC, 5, "%.0f %%");
+    if (cfg_double("TOTK_AUTO_EXPOSURE") > 0) {
+        opt_slider("TOTK_AUTO_EXPOSURE_TIME", UI_MENU_AUTO_EXPOSURE_TIME, 0.1f, 10, UI_MENU_AUTO_EXPOSURE_TIME_DESC, 0.1f, "%.1f s");
+        opt_slider("TOTK_AUTO_EXPOSURE_DARKEN", UI_MENU_AUTO_EXPOSURE_DARKEN, 0, 6, UI_MENU_AUTO_EXPOSURE_DARKEN_DESC, 0.25f, "%.2f EV");
+        opt_slider("TOTK_AUTO_EXPOSURE_BRIGHTEN", UI_MENU_AUTO_EXPOSURE_BRIGHTEN, 0, 6, UI_MENU_AUTO_EXPOSURE_BRIGHTEN_DESC, 0.25f, "%.2f EV");
+    }
+}
+
 // Lighting: what decides how shadows, ambient light, reflections and rays are worked out. These rows used to end the
 // Screen tab, behind the resolution and scaling rows, which is why finding the ray tracing switch took a scroll.
 static void tab_lighting(float scale) {
     opt_begin("##lighting", scale);
+
+    // a state of this run, not a setting (fx_bypass.c): the toast stays away, the row shows it
+    if (opt_toggle_text("##fx_bypass", menu_text(UI_MENU_FX_BYPASS), menu_text(UI_MENU_FX_BYPASS_DESC),
+                        cfg_effects_bypass() != 0))
+        cfg_effects_bypass_set(!cfg_effects_bypass());
 
     opt_group(UI_MENU_GRP_SHADOWS);
     row_shadow_res();
@@ -1702,7 +1779,7 @@ static void tab_lighting(float scale) {
     opt_group(UI_MENU_GRP_AO);
     static const UiTextId gtao_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
     opt_choice("TOTK_GTAO_QUALITY", UI_MENU_GTAO_Q, gtao_q, 5, UI_MENU_GTAO_Q_DESC);
-    if (strcmp(cfg_value("TOTK_GTAO_QUALITY"), "off")) {
+    if (strcmp(cfg_stored("TOTK_GTAO_QUALITY"), "off")) {
         opt_slider("TOTK_GTAO_STRENGTH", UI_MENU_GTAO_STR, 0, 200, UI_MENU_GTAO_STR_DESC, 10, "%.0f %%");
         opt_slider("TOTK_GTAO_RADIUS", UI_MENU_GTAO_RAD, 0.2f, 4.0f, UI_MENU_GTAO_RAD_DESC, 0.1f, "%.1f m");
     }
@@ -1710,19 +1787,45 @@ static void tab_lighting(float scale) {
     opt_group(UI_MENU_GRP_SSR);
     static const UiTextId rt_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH};
     opt_choice("TOTK_SSR_QUALITY", UI_MENU_SSR_Q, rt_q, 4, UI_MENU_SSR_Q_DESC);
-    if (strcmp(cfg_value("TOTK_SSR_QUALITY"), "off"))
+    if (strcmp(cfg_stored("TOTK_SSR_QUALITY"), "off"))
         opt_slider("TOTK_SSR_STRENGTH", UI_MENU_SSR_STR, 0, 100, UI_MENU_SSR_STR_DESC, 5, "%.0f %%");
 
     opt_group(UI_MENU_GRP_SSGI);
     opt_choice("TOTK_SSGI_QUALITY", UI_MENU_SSGI_Q, rt_q, 4, UI_MENU_SSGI_Q_DESC);
-    if (strcmp(cfg_value("TOTK_SSGI_QUALITY"), "off"))
+    if (strcmp(cfg_stored("TOTK_SSGI_QUALITY"), "off"))
         opt_slider("TOTK_SSGI_BOUNCE", UI_MENU_SSGI_BOUNCE, 0, 200, UI_MENU_SSGI_BOUNCE_DESC, 10, "%.0f %%");
 
     opt_group(UI_MENU_GRP_ATMOS);
     opt_slider("TOTK_SUN_SHAFTS", UI_MENU_SUN_SHAFTS, 0, 100, UI_MENU_SUN_SHAFTS_DESC, 10, "%.0f %%");
     opt_slider("TOTK_LIGHT_BEAMS", UI_MENU_LIGHT_BEAMS, 0, 100, UI_MENU_LIGHT_BEAMS_DESC, 10, "%.0f %%");
     opt_slider("TOTK_MOTION_BLUR", UI_MENU_MOTION_BLUR, 0, 100, UI_MENU_MOTION_BLUR_DESC, 10, "%.0f %%");
+    if (cfg_double("TOTK_MOTION_BLUR") > 0)
+        opt_toggle("TOTK_MOTION_BLUR_OBJECTS", UI_MENU_MOTION_BLUR_OBJECTS, UI_MENU_MOTION_BLUR_OBJECTS_DESC);
     opt_toggle("TOTK_HIDE_LENS_FLARE", UI_MENU_HIDE_LENS_FLARE, UI_MENU_HIDE_LENS_FLARE_DESC);
+    if (!cfg_bool("TOTK_HIDE_LENS_FLARE"))
+        opt_slider("TOTK_LENS_FLARE", UI_MENU_LENS_FLARE, 0, 300, UI_MENU_LENS_FLARE_DESC, 10, "%.0f %%");
+    rows_picture();
+
+    // vk_wet.c: rain on the world's surfaces
+    opt_group(UI_MENU_GRP_WET);
+    opt_slider("TOTK_WET_SURFACES", UI_MENU_WET, 0, 100, UI_MENU_WET_DESC, 10, "%.0f %%");
+    if (cfg_double("TOTK_WET_SURFACES") > 0) {
+        opt_slider("TOTK_WET_PUDDLES", UI_MENU_WET_PUDDLES, 0, 100, UI_MENU_WET_PUDDLES_DESC, 10, "%.0f %%");
+        opt_slider("TOTK_WET_ALWAYS", UI_MENU_WET_ALWAYS, 0, 100, UI_MENU_WET_ALWAYS_DESC, 10, "%.0f %%");
+    }
+
+    // vk_water.c: the sea, lakes and rivers
+    opt_group(UI_MENU_GRP_WATER);
+    opt_slider("TOTK_WATER_WAVES", UI_MENU_WATER_WAVES, 0, 100, UI_MENU_WATER_WAVES_DESC, 10, "%.0f %%");
+    opt_slider("TOTK_WATER_CLARITY", UI_MENU_WATER_CLARITY, 0, 100, UI_MENU_WATER_CLARITY_DESC, 10, "%.0f %%");
+    opt_slider("TOTK_WATER_TINT", UI_MENU_WATER_TINT, 0, 100, UI_MENU_WATER_TINT_DESC, 10, "%.0f %%");
+    if (cfg_double("TOTK_WATER_TINT") > 0) {
+        static const UiTextId wt_col[] = {UI_MENU_WATER_TURQUOISE, UI_MENU_WLIGHT_BLUE, UI_MENU_WLIGHT_GREEN,
+                                          UI_MENU_WATER_BROWN, UI_MENU_WLIGHT_PURPLE, UI_MENU_WLIGHT_RED};
+        opt_choice("TOTK_WATER_TINT_COLOR", UI_MENU_WATER_TINT_COLOR, wt_col, 6, UI_MENU_WATER_TINT_COLOR_DESC);
+    }
+    opt_slider("TOTK_WATER_CAUSTICS", UI_MENU_WATER_CAUSTICS, 0, 100, UI_MENU_WATER_CAUSTICS_DESC, 10, "%.0f %%");
+    opt_slider("TOTK_WATER_RAIN", UI_MENU_WATER_RAIN, 0, 100, UI_MENU_WATER_RAIN_DESC, 10, "%.0f %%");
 
     // vk_wlight.c: the lights the player sets down. The "new light" rows are what the next one placed gets
     opt_group(UI_MENU_GRP_WLIGHT);
@@ -1924,7 +2027,7 @@ static const char *matl_kind_text(int kind) {
 static void tab_materials(float scale) {
     opt_begin("##materials", scale);
 
-    if (cfg_bool("TOTK_CEL_SHADING"))
+    if (cfg_stored_bool("TOTK_CEL_SHADING"))
         opt_text_str(menu_text(UI_MENU_MATL_CEL_WARNING), true);
 
     opt_group_text(menu_text(UI_MENU_MATL_GRP_PREVIEW));
@@ -2051,6 +2154,7 @@ static void tab_image(float scale) {
     opt_toggle("TOTK_FXAA", UI_MENU_FXAA, UI_MENU_FXAA_DESC);
     static const UiTextId smaa_q[] = {UI_MENU_GTAO_OFF, UI_MENU_GTAO_LOW, UI_MENU_GTAO_MED, UI_MENU_GTAO_HIGH, UI_MENU_GTAO_ULTRA};
     opt_choice("TOTK_SMAA", UI_MENU_SMAA, smaa_q, 5, UI_MENU_SMAA_DESC);
+    opt_slider("TOTK_SCENE_SHARPEN", UI_MENU_SCENE_SHARPEN, 0, 100, UI_MENU_SCENE_SHARPEN_DESC, 5, "%.0f %%");
     if (vk_msaa_upscaler_blocked()) {
         ImGui::BeginDisabled();
         static const UiTextId msaa_off[] = {UI_MENU_GTAO_OFF};
@@ -2087,6 +2191,9 @@ static void next_free_name(const char *pattern, const char *names, size_t name_s
     out[0] = 0;
 }
 
+#include "ui/look_tab.inc"
+#include "ui/shader_tab.inc"
+
 static void tab_color(float scale) {
     opt_begin("##color", scale);
     bool hdr = vk_hdr_wanted() != 0;
@@ -2121,39 +2228,54 @@ static void tab_color(float scale) {
         opt_save_soon();
     }
 
-    // 8.8 Presets (built-in + user color-presets/)
+    // 8.8 Presets: one list of the built-in ones and the files of color-presets/ (a file is stored under its name with
+    // .ini, so it never reads as a built-in one). Custom keeps the sliders as they are.
     opt_group(UI_MENU_GRP_CG_PRESETS);
-    // Values named one by one: cfg.c's list also has vivid and clarity, which vk_color_apply_builtin_preset does not
-    // fill, so pairing names with that list by position stored "vivid" for Custom. Custom keeps the sliders as they are.
-    const char *const pvals[] = {"default", "neutral", "punchy", "filmic", hdr ? "custom" : "lulu", "custom"};
-    const char *pnames[] = {menu_text(UI_MENU_CG_PRESET_DEFAULT), menu_text(UI_MENU_CG_PRESET_NEUTRAL),
-                            menu_text(UI_MENU_CG_PRESET_PUNCHY), menu_text(UI_MENU_CG_PRESET_FILMIC),
-                            menu_text(hdr ? UI_MENU_CG_PRESET_CUSTOM : UI_MENU_CG_PRESET_LULU),
-                            menu_text(UI_MENU_CG_PRESET_CUSTOM)};
-    if (opt_choice_list("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, pvals, pnames, hdr ? 5 : 6, UI_MENU_COLOR_PRESET_DESC)) {
-        const char *pv = cfg_value("TOTK_COLOR_PRESET");
-        if (strcmp(pv, "custom") != 0) vk_color_apply_builtin_preset(pv, hdr ? 1 : 0);
-    }
-    enum { MAX_PRESETS = 64 };
+    enum { MAX_PRESETS = 64, MAX_BUILTIN = 8 };
     static char preset_files[MAX_PRESETS][128];
-    static int preset_count = -1, preset_sel = 0;
-    if (preset_count < 0) preset_count = vk_color_preset_list(preset_files, MAX_PRESETS);
-    if (preset_count > 0) {
-        const char *pn[MAX_PRESETS];
-        for (int i = 0; i < preset_count; i++) pn[i] = preset_files[i];
-        if (opt_pick_text("##cg_user_preset", menu_text(UI_MENU_CG_USER_PRESET), pn, preset_count, &preset_sel,
-                          menu_text(UI_MENU_CG_USER_PRESET_DESC)) &&
-            vk_color_preset_load(preset_files[preset_sel]))
-            opt_save_soon();
+    static int preset_count = -1;
+    static double preset_read;
+    if (preset_count < 0 || ImGui::GetTime() - preset_read > 2.0) {   // a file put in the folder shows without a restart
+        preset_count = vk_color_preset_list(preset_files, MAX_PRESETS);
+        preset_read = ImGui::GetTime();
+    }
+    const char *pvals[MAX_BUILTIN + MAX_PRESETS], *pnames[MAX_BUILTIN + MAX_PRESETS];
+    char shown[MAX_PRESETS][128];
+    int pn = 0;
+    auto builtin = [&](const char *value, UiTextId name) { pvals[pn] = value, pnames[pn++] = menu_text(name); };
+    builtin("default", UI_MENU_CG_PRESET_DEFAULT);
+    builtin("neutral", UI_MENU_CG_PRESET_NEUTRAL);
+    builtin("punchy", UI_MENU_CG_PRESET_PUNCHY);
+    builtin("filmic", UI_MENU_CG_PRESET_FILMIC);
+    if (!hdr) {   // these two have no HDR values
+        builtin("lulu", UI_MENU_CG_PRESET_LULU);
+        builtin("daydream", UI_MENU_CG_PRESET_DAYDREAM);
+    }
+    for (int i = 0; i < preset_count; i++) {
+        snprintf(shown[i], sizeof shown[i], "%s", preset_files[i]);
+        if (char *ext = strrchr(shown[i], '.')) *ext = 0;
+        for (char *c = shown[i]; *c; c++)
+            if (*c == '_') *c = ' ';
+        pvals[pn] = preset_files[i], pnames[pn++] = shown[i];
+    }
+    builtin("custom", UI_MENU_CG_PRESET_CUSTOM);
+    if (opt_choice_list("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, pvals, pnames, pn, UI_MENU_COLOR_PRESET_DESC)) {
+        char pv[128];   // a copy: loading writes the setting
+        snprintf(pv, sizeof pv, "%s", cfg_stored("TOTK_COLOR_PRESET"));
+        bool file = false;
+        for (int i = 0; i < preset_count; i++) file |= !strcmp(pv, preset_files[i]);
+        if (file) vk_color_preset_load(pv);
+        else if (strcmp(pv, "custom") != 0) vk_color_apply_builtin_preset(pv, hdr ? 1 : 0);
+        opt_save_soon();
     }
     char save_name[64];
     next_free_name("user_%02d.ini", preset_files[0], sizeof preset_files[0], preset_count, save_name, sizeof save_name);
     if (save_name[0] &&
         opt_button("##cg_save_preset", UI_MENU_CG_SAVE_PRESET, UI_MENU_CG_SAVE_PRESET_DESC, save_name) &&
         vk_color_preset_save(save_name)) {
-        preset_count = vk_color_preset_list(preset_files, MAX_PRESETS);
-        for (int i = 0; i < preset_count; i++)
-            if (!strcasecmp(preset_files[i], save_name)) preset_sel = i;   // the picker shows the file just saved
+        preset_count = -1;
+        cfg_set("TOTK_COLOR_PRESET", save_name);   // the list shows the file just saved
+        opt_save_soon();
     }
     if (opt_button("##cg_copy_hdr", UI_MENU_CG_COPY_HDR, UI_MENU_CG_COPY_HDR_DESC)) {
         vk_color_copy_sdr_to_hdr();
@@ -2361,6 +2483,8 @@ static void tab_camera(float scale) {
     opt_slider("TOTK_FOV", UI_MENU_FOV, 70, 140, UI_MENU_FOV_DESC, 5, "%.0f %%");
     opt_toggle("TOTK_VERT_PLUS", UI_MENU_VERT_PLUS, UI_MENU_VERT_PLUS_DESC);
     opt_toggle("TOTK_KEEP_PLAYER_VISIBLE", UI_MENU_KEEP_PLAYER_VISIBLE, UI_MENU_KEEP_PLAYER_VISIBLE_DESC);
+    opt_slider("TOTK_CAM_SPEED_X", UI_MENU_CAM_SPEED_X, 0.1f, 3, UI_MENU_CAM_SPEED_X_DESC, 0.05f, "%.2fx");
+    opt_slider("TOTK_CAM_SPEED_Y", UI_MENU_CAM_SPEED_Y, 0.1f, 3, UI_MENU_CAM_SPEED_Y_DESC, 0.05f, "%.2fx");
 
     if (menu_cam_available()) {
         opt_group(UI_MENU_GRP_MENU_CAM);
@@ -2409,7 +2533,9 @@ static void rows_freecam(void) {
         snprintf(st_sub, sizeof st_sub, "%s", menu_text(UI_MENU_FC_CONTROLS));
     opt_text_row("##cam_status", menu_text(UI_MENU_FC_STATE), st_val, st_sub, menu_text(UI_MENU_FC_STATE_DESC), false);
     if (freecam_available()) {
-        if (opt_button("##cam_cycle", UI_MENU_CAM_MODE, UI_MENU_CAM_MODE_DESC)) freecam_cycle();
+        if (opt_button("##cam_cycle", UI_MENU_CAM_MODE, UI_MENU_CAM_MODE_DESC)) freecam_switch();
+        if (tm.state == FREECAM_OFF) opt_disable_next(UI_FREECAM_NEEDED);
+        if (opt_button("##cam_leave", UI_MENU_CAM_LEAVE, UI_MENU_CAM_LEAVE_DESC)) freecam_leave();
         if (opt_button("##cam_reset_pose", UI_MENU_CAM_RESET_POSE, UI_MENU_CAM_RESET_POSE_DESC)) {
             freecam_reset_pose();
             cfg_set("TOTK_FREECAM_ROLL", "0");
@@ -2463,6 +2589,7 @@ static void rows_freecam(void) {
     opt_slider("TOTK_SCREENSHOT_TIMER", UI_MENU_SHOT_TIMER, 0, 10, UI_MENU_SHOT_TIMER_DESC, 1, "%.0f s");
     opt_toggle("TOTK_SCREENSHOT_CLEAN", UI_MENU_SHOT_CLEAN, UI_MENU_SHOT_CLEAN_DESC);
     opt_toggle("TOTK_SCREENSHOT_HIDE_HUD", UI_MENU_SHOT_HIDE_HUD, UI_MENU_SHOT_HIDE_HUD_DESC);
+    opt_toggle("TOTK_PAD_PHOTO_FULL", UI_MENU_PAD_PHOTO_FULL, UI_MENU_PAD_PHOTO_FULL_DESC);
     static ActionNote shots_note;
     if (opt_button("##shots_open", UI_MENU_SHOT_OPEN, UI_MENU_SHOT_OPEN_DESC, action_value(shots_note, UI_MENU_SHOT_OPEN)) &&
         !screenshot_open_folder())
@@ -3070,6 +3197,7 @@ static const char *key_taken(const char *setting, char *note, size_t size) {
     static const struct { const char *setting; UiTextId label; } kHotkeys[] = {
         {"TOTK_SCREENSHOT_KEY", UI_MENU_SCREENSHOT_KEY},
         {"TOTK_FREECAM_KEY", UI_MENU_FREECAM_KEY},
+        {"TOTK_FREECAM_EXIT_KEY", UI_MENU_FREECAM_EXIT_KEY},
         {"TOTK_FREECAM_WARP_KEY", UI_MENU_FREECAM_WARP_KEY},
         {"TOTK_FREECAM_SLOW_KEY", UI_MENU_FREECAM_SLOW_KEY},
         {"TOTK_FREECAM_BACK_KEY", UI_MENU_FREECAM_BACK_KEY},
@@ -3082,6 +3210,7 @@ static const char *key_taken(const char *setting, char *note, size_t size) {
         {"TOTK_FREECAM_FLIGHT_REC_KEY", UI_MENU_FREECAM_FLIGHT_REC_KEY},
         {"TOTK_FREECAM_FLIGHT_PLAY_KEY", UI_MENU_FREECAM_FLIGHT_PLAY_KEY},
         {"TOTK_COLOR_BYPASS_KEY", UI_MENU_CG_BYPASS_KEY},
+        {"TOTK_EFFECTS_BYPASS_KEY", UI_MENU_FX_BYPASS_KEY},
         {"TOTK_QUICKSAVE_KEY", UI_MENU_QUICKSAVE_KEY},
         {"TOTK_QUICKLOAD_KEY", UI_MENU_QUICKLOAD_KEY},
         {"TOTK_CURSOR_KEY", UI_MENU_CURSOR_KEY},
@@ -3123,13 +3252,13 @@ static const char *key_taken(const char *setting, char *note, size_t size) {
 // 1 when another port hotkey of key_taken's list names the same key as setting (a Switch binding does not count).
 static int port_key_taken(const char *setting) {
     static const char *const kHotkeys[] = {
-        "TOTK_SCREENSHOT_KEY", "TOTK_FREECAM_KEY", "TOTK_FREECAM_WARP_KEY", "TOTK_COLOR_BYPASS_KEY", "TOTK_QUICKSAVE_KEY",
+        "TOTK_SCREENSHOT_KEY", "TOTK_FREECAM_KEY", "TOTK_FREECAM_EXIT_KEY", "TOTK_FREECAM_WARP_KEY", "TOTK_COLOR_BYPASS_KEY", "TOTK_QUICKSAVE_KEY",
         "TOTK_FREECAM_SLOW_KEY", "TOTK_FREECAM_BACK_KEY", "TOTK_FREECAM_UNDO_KEY", "TOTK_FREECAM_PATH_ADD_KEY",
         "TOTK_FREECAM_PATH_PLAY_KEY", "TOTK_FREECAM_VIEW_NEXT_KEY", "TOTK_FREECAM_VIEW_SAVE_KEY",
         "TOTK_FREECAM_LOCK_KEY", "TOTK_FREECAM_FLIGHT_REC_KEY", "TOTK_FREECAM_FLIGHT_PLAY_KEY",
         "TOTK_QUICKLOAD_KEY", "TOTK_CURSOR_KEY", "TOTK_WALK_KEY", "TOTK_HUD_TOGGLE_KEY", "TOTK_DOF_MEASURE_KEY",
         "TOTK_WORLD_LIGHT_KEY", "TOTK_ARMOR_NEXT_KEY", "TOTK_ARMOR_BACK_KEY", "TOTK_FIRST_PERSON_KEY",
-        "TOTK_RAGDOLL_KEY", "TOTK_HOOD_KEY", "TOTK_PAUSE_KEY",
+        "TOTK_RAGDOLL_KEY", "TOTK_HOOD_KEY", "TOTK_PAUSE_KEY", "TOTK_EFFECTS_BYPASS_KEY",
         "TOTK_EMITTER_KEY",
         "TOTK_COOP_CHAT_KEY", "TOTK_COOP_LOCAL_KEY", "TOTK_COOP_PRIVATE_KEY",
         "TOTK_COOP_TEAM_KEY",
@@ -3176,6 +3305,7 @@ static const char *pad_taken(const char *setting, char *note, size_t size) {
     static const struct { const char *setting; UiTextId label; } kPadHotkeys[] = {
         {"TOTK_SCREENSHOT_PAD", UI_MENU_SCREENSHOT_PAD},
         {"TOTK_FREECAM_PAD", UI_MENU_FREECAM_PAD},
+        {"TOTK_FREECAM_EXIT_PAD", UI_MENU_FREECAM_EXIT_PAD},
         {"TOTK_FREECAM_WARP_PAD", UI_MENU_FREECAM_WARP_PAD},
         {"TOTK_FREECAM_SLOW_PAD", UI_MENU_FREECAM_SLOW_PAD},
         {"TOTK_FREECAM_BACK_PAD", UI_MENU_FREECAM_BACK_PAD},
@@ -3188,6 +3318,7 @@ static const char *pad_taken(const char *setting, char *note, size_t size) {
         {"TOTK_FREECAM_FLIGHT_REC_PAD", UI_MENU_FREECAM_FLIGHT_REC_PAD},
         {"TOTK_FREECAM_FLIGHT_PLAY_PAD", UI_MENU_FREECAM_FLIGHT_PLAY_PAD},
         {"TOTK_COLOR_BYPASS_PAD", UI_MENU_CG_BYPASS_PAD},
+        {"TOTK_EFFECTS_BYPASS_PAD", UI_MENU_FX_BYPASS_PAD},
         {"TOTK_HUD_TOGGLE_PAD", UI_MENU_HUD_TOGGLE_PAD},
         {"TOTK_FIRST_PERSON_PAD", UI_MENU_FIRST_PERSON_PAD},
         {"TOTK_RAGDOLL_PAD", UI_MENU_RAGDOLL_PAD},
@@ -3363,6 +3494,12 @@ static void rows_freecam_hotkeys(void) {
     int supported = rt_game_version == 121 || rt_game_version == 143, on = freecam_available();
     UiTextId why = !supported ? UI_MENU_FREECAM_PAD_V143 : UI_MENU_FREECAM_OFF_NOTE;
     if (!on) opt_disable_next(why);
+    static FcCombos leave = {{"zl+zr+back", "l+r+back", "none"}};
+    opt_choice_list("TOTK_FREECAM_EXIT_PAD", UI_MENU_FREECAM_EXIT_PAD, leave.values, fc_combo_names(leave), 3,
+                    UI_MENU_FREECAM_EXIT_PAD_DESC, -1, on ? pad_taken("TOTK_FREECAM_EXIT_PAD", leave.note, sizeof leave.note) : nullptr);
+    binds_key_row("TOTK_FREECAM_EXIT_KEY", UI_MENU_FREECAM_EXIT_KEY, UI_MENU_FREECAM_EXIT_KEY_DESC,
+                  on ? fc_key_taken("TOTK_FREECAM_EXIT_KEY", leave.key_note, true) : menu_text(why));
+    if (!on) opt_disable_next(why);
     static FcCombos back = {{"zl+zr+west", "l+r+west", "none"}};
     opt_choice_list("TOTK_FREECAM_BACK_PAD", UI_MENU_FREECAM_BACK_PAD, back.values, fc_combo_names(back), 3,
                     UI_MENU_FREECAM_BACK_PAD_DESC, -1, on ? pad_taken("TOTK_FREECAM_BACK_PAD", back.note, sizeof back.note) : nullptr);
@@ -3416,6 +3553,12 @@ static void rows_freecam_hotkeys(void) {
                     UI_MENU_FREECAM_FLIGHT_PLAY_PAD_DESC, -1, on ? pad_taken("TOTK_FREECAM_FLIGHT_PLAY_PAD", flight_play.note, sizeof flight_play.note) : nullptr);
     binds_key_row("TOTK_FREECAM_FLIGHT_PLAY_KEY", UI_MENU_FREECAM_FLIGHT_PLAY_KEY, UI_MENU_FREECAM_FLIGHT_PLAY_KEY_DESC,
                   on ? fc_key_taken("TOTK_FREECAM_FLIGHT_PLAY_KEY", flight_play.key_note) : menu_text(why));
+}
+
+static void row_effects_bypass_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_EFFECTS_BYPASS_KEY", UI_MENU_FX_BYPASS_KEY, UI_MENU_FX_BYPASS_KEY_DESC,
+                  key_taken("TOTK_EFFECTS_BYPASS_KEY", note, sizeof note));
 }
 
 static void row_color_bypass_key(void) {
@@ -3710,6 +3853,7 @@ static void rows_sticks(void) {
     opt_slider("TOTK_RSTICK_DEADZONE", UI_MENU_RSTICK_DEADZONE, 0, 50, UI_MENU_STICK_DEADZONE_DESC, 1, "%.0f %%",
                pad ? stick_note[1] : nullptr, "TOTK_STICK_DEADZONE");
     opt_slider("TOTK_STICK_SENS", UI_MENU_STICK_SENS, 0.1f, 3, UI_MENU_STICK_SENS_DESC, 0.05f, "%.2f");
+    opt_slider("TOTK_MAP_CURSOR_SPEED", UI_MENU_MAP_CURSOR_SPEED, 0.25f, 4, UI_MENU_MAP_CURSOR_SPEED_DESC, 0.05f, "%.2fx");
 }
 
 // Controls: how the devices behave, the controller first (layout, prompts, sticks, motion, rumble), then the mouse.
@@ -3942,13 +4086,25 @@ static void tab_keybinds(float scale) {
                         -1, pad_taken("TOTK_COLOR_BYPASS_PAD", note, sizeof note));
     }
     row_color_bypass_key();
+    {
+        static const char *const combos[] = {"none", "capture", "l+r+dpad_up", "zl+zr+dpad_up"};
+        static char lr[128], zlzr[128], note[64];
+        snprintf(lr, sizeof lr, "%s + %s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R),
+                 binds_pad_label(PAD_DPAD_UP));
+        snprintf(zlzr, sizeof zlzr, "%s + %s + %s", binds_pad_label(PAD_ZL), binds_pad_label(PAD_ZR),
+                 binds_pad_label(PAD_DPAD_UP));
+        const char *names[4] = {menu_text(UI_MENU_OFF), binds_pad_label(PAD_CAPTURE), lr, zlzr};
+        opt_choice_list("TOTK_EFFECTS_BYPASS_PAD", UI_MENU_FX_BYPASS_PAD, combos, names, 4,
+                        UI_MENU_FX_BYPASS_PAD_DESC, -1, pad_taken("TOTK_EFFECTS_BYPASS_PAD", note, sizeof note));
+    }
+    row_effects_bypass_key();
     row_quicksave_key();
     row_quickload_key();
     row_cursor_key();
     row_walk_key();
     if (opt_button("##hotkeys_reset", UI_MENU_HOTKEYS_RESET, UI_MENU_HOTKEYS_RESET_DESC)) {
         static const char *const kReset[] = {
-            "SCREENSHOT_PAD", "SCREENSHOT_KEY", "FREECAM_PAD", "FREECAM_KEY", "FREECAM_WARP_PAD", "FREECAM_WARP_KEY",
+            "SCREENSHOT_PAD", "SCREENSHOT_KEY", "FREECAM_PAD", "FREECAM_KEY", "FREECAM_EXIT_PAD", "FREECAM_EXIT_KEY", "FREECAM_WARP_PAD", "FREECAM_WARP_KEY",
             "FREECAM_SLOW_PAD", "FREECAM_SLOW_KEY",
             "FREECAM_BACK_PAD", "FREECAM_BACK_KEY",
             "FREECAM_UNDO_PAD", "FREECAM_UNDO_KEY",
@@ -3959,7 +4115,7 @@ static void tab_keybinds(float scale) {
             "FREECAM_LOCK_PAD", "FREECAM_LOCK_KEY",
             "FREECAM_FLIGHT_REC_PAD", "FREECAM_FLIGHT_REC_KEY",
             "FREECAM_FLIGHT_PLAY_PAD", "FREECAM_FLIGHT_PLAY_KEY",
-            "COLOR_BYPASS_PAD",
+            "COLOR_BYPASS_PAD", "EFFECTS_BYPASS_PAD", "EFFECTS_BYPASS_KEY",
             "COLOR_BYPASS_KEY", "QUICKSAVE_KEY", "QUICKLOAD_KEY", "CURSOR_KEY", "WALK_KEY",
             "HUD_TOGGLE_KEY", "HUD_TOGGLE_PAD", "DOF_MEASURE_KEY", "DOF_MEASURE_PAD",
             "WORLD_LIGHT_KEY", "WORLD_LIGHT_PAD", "ARMOR_NEXT_KEY", "ARMOR_BACK_KEY", "ARMOR_NEXT_PAD", "ARMOR_BACK_PAD",
@@ -4219,7 +4375,7 @@ extern "C" int descend_own_on(void);
 static void qol_apply(void) {
     static unsigned seen;
     static int first = 1;
-    unsigned v = cfg_version();
+    unsigned v = cfg_set_version();
     if (!first && v == seen) return;
     first = 0, seen = v;
     static const struct { const char *set, *key; } owned[] = {
@@ -4865,7 +5021,7 @@ static void tab_inventory(float scale) {
 // What each row function's rows are about: search takes it as a word for them ("performance" finds the frame rate rows).
 static const UiTextId kTabNames[TAB_COUNT] = {
     UI_MENU_TAB_DISPLAY,  UI_MENU_TAB_PERFORMANCE, UI_MENU_TAB_IMAGE,     UI_MENU_TAB_LIGHTING,  UI_MENU_TAB_MATERIALS,
-    UI_MENU_TAB_COLOR_HDR,
+    UI_MENU_TAB_COLOR_HDR, UI_MENU_TAB_LOOKS,     UI_MENU_TAB_SHADERS,
     UI_MENU_TAB_GAMEPLAY, UI_MENU_TAB_ONLINE, UI_MENU_COOP_PAGE_PLAYERS, UI_MENU_COOP_PAGE_TRADING, UI_MENU_COOP_PAGE_CONNECTION,
     UI_MENU_TAB_QOL,      UI_MENU_TAB_INVENTORY,   UI_MENU_TAB_CONTROLS,  UI_MENU_TAB_KEYBINDS,
     UI_MENU_TAB_CAMERA_PHOTO,
@@ -5281,6 +5437,8 @@ static void draw_page(int tab, float scale) {
     case TAB_LIGHTING: tab_lighting(scale); break;
     case TAB_MATERIALS: tab_materials(scale); break;
     case TAB_COLOR: tab_color(scale); break;
+    case TAB_LOOKS: tab_looks(scale); break;
+    case TAB_SHADERS: tab_shaders(scale); break;
     case TAB_GAMEPLAY: tab_gameplay(scale); break;
     case TAB_ONLINE: coop_menu_tab(scale); break;   // ui/coop_menu.cpp, as the next three
     case TAB_PLAYERS: coop_menu_players(scale); break;
@@ -5520,8 +5678,8 @@ static void perf_gpu_once(const MenuTarget *t) {
 }
 
 static void perf_tick(uint64_t now, const MenuTarget *t) {
-    if (cfg_version() != g_perf_ver) {
-        g_perf_ver = cfg_version();
+    if (cfg_set_version() != g_perf_ver) {
+        g_perf_ver = cfg_set_version();
         int m = perf_mode_of(cfg_value("TOTK_PERF_OVERLAY"));
         if (m != g_perf_mode) {
             g_perf_last_ns = 0, g_perf_text[0] = 0;
@@ -5630,7 +5788,8 @@ static void perf_picture(const MenuTarget *t, const ImVec4 &c) {
                     : !strcmp(m, "ultra_performance") ? UI_MENU_DLSS_ULTRA
                                                         : UI_MENU_DLSS_DLAA;
         snprintf(v[6], sizeof v[6], "%s, %s",
-                 menu_text(up == UPSCALER_FSR4   ? UI_MENU_SCENE_UPSCALER_FSR4
+                 menu_text(up == UPSCALER_TAA    ? UI_MENU_SCENE_UPSCALER_TAA
+                           : up == UPSCALER_FSR4 ? UI_MENU_SCENE_UPSCALER_FSR4
                            : up == UPSCALER_FSR3 ? UI_MENU_SCENE_UPSCALER_FSR3
                                                  : UI_MENU_SCENE_UPSCALER_DLSS),
                  menu_text(mt));
@@ -5799,29 +5958,29 @@ static void prof_active_opts_line(char *out, size_t cap) {
         if (n + 4 >= cap) return;
         n += (size_t)snprintf(out + n, cap - n, "%s%s%s", n ? "  |  " : "", fmt, val ? val : "");
     };
-    const char *msaa = cfg_value("TOTK_MSAA");
+    const char *msaa = (cfg_value)("TOTK_MSAA");
     if (msaa && strcmp(msaa, "off") != 0) {
         char b[32];
-        const char *sh = cfg_value("TOTK_MSAA_SHADING");
+        const char *sh = (cfg_value)("TOTK_MSAA_SHADING");
         snprintf(b, sizeof b, "MSAA %s%s", msaa, (sh && !strcmp(sh, "supersample")) ? " SS" : "");
         add(b, "");
     }
-    const char *hwrt = cfg_value("TOTK_HWRT");
+    const char *hwrt = (cfg_value)("TOTK_HWRT");
     if (hwrt && strcmp(hwrt, "off") != 0) add("HWRT ", hwrt);
-    const char *gtao = cfg_value("TOTK_GTAO_QUALITY");
+    const char *gtao = (cfg_value)("TOTK_GTAO_QUALITY");
     if (gtao && strcmp(gtao, "off") != 0) add("XeGTAO ", gtao);
-    const char *ssr = cfg_value("TOTK_SSR_QUALITY");
+    const char *ssr = (cfg_value)("TOTK_SSR_QUALITY");
     if (ssr && strcmp(ssr, "off") != 0) add("SSR ", ssr);
-    const char *ssgi = cfg_value("TOTK_SSGI_QUALITY");
+    const char *ssgi = (cfg_value)("TOTK_SSGI_QUALITY");
     if (ssgi && strcmp(ssgi, "off") != 0) add("SSGI ", ssgi);
-    const char *smaa = cfg_value("TOTK_SMAA");
+    const char *smaa = (cfg_value)("TOTK_SMAA");
     if (smaa && strcmp(smaa, "off") != 0) add("SMAA ", smaa);
-    const char *dof = cfg_value("TOTK_DOF_ENABLE");
+    const char *dof = (cfg_value)("TOTK_DOF_ENABLE");
     if (dof && strcmp(dof, "off") != 0) add("DoF ", dof);
-    const char *curve = cfg_value("TOTK_COLOR_CURVE");
+    const char *curve = (cfg_value)("TOTK_COLOR_CURVE");
     if (curve && strcmp(curve, "game") != 0) add("Curve ", curve);
     int up = vk_upscaler_running();
-    if (up) add(up == UPSCALER_FSR4 ? "FSR 4" : up == UPSCALER_FSR3 ? "FSR 3.1" : "DLSS", "");
+    if (up) add(up == UPSCALER_TAA ? "TAA" : up == UPSCALER_FSR4 ? "FSR 4" : up == UPSCALER_FSR3 ? "FSR 3.1" : "DLSS", "");
     if (!n) snprintf(out, cap, "Stock pipeline (no custom FX active)");
 }
 
@@ -6865,7 +7024,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     int theme = menu_theme_current();
     // The custom theme draws from TOTK_MENU_COLORS, which the colour rows edit in place: rebuild the style whenever
     // the cfg changed under it (cfg_version bumps on every cfg_set), not only on a theme or scale change.
-    unsigned cfg_ver = cfg_version();
+    unsigned cfg_ver = cfg_set_version();
     if (g_style_scale != scale || g_style_theme != theme ||
         (theme == MENU_THEME_CUSTOM && g_style_cfg_ver != cfg_ver)) {
         style_init(g_base_style, theme);

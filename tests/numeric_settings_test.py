@@ -25,6 +25,10 @@ static const CfgMeta *cfg_meta(const char *name) {
 static const char *cfg_value(const char *name) {
     return selected && *selected ? selected : cfg_meta(name)->def;
 }
+static int overlaid;
+static const char *cfg_stored(const char *name) { return cfg_value(name); }
+static const char *cfg_own_value(const char *name) { return cfg_value(name); }
+static int cfg_overlaid(const char *name) { return overlaid && *name; }
 '''
 
 CASES = r'''
@@ -48,6 +52,12 @@ int main(void) {
         printf("%s int '%s': got=%d expected=%d\n", got == ints[i].want ? "PASS" : "FAIL", selected, got, ints[i].want);
         failures += got != ints[i].want;
     }
+    overlaid = 1;   // a look preset fading a whole-number setting
+    selected = "1.5";
+    int mid = cfg_int("TOTK_REPLAY_CHUNKS");
+    overlaid = 0;
+    printf("%s int '1.5' in a fade: got=%d expected=2\n", mid == 2 ? "PASS" : "FAIL", mid);
+    failures += mid != 2;
     for (size_t i = 0; i < sizeof doubles / sizeof *doubles; i++) {
         selected = doubles[i].text;
         double got = cfg_double("TOTK_COLOR_GAMMA");

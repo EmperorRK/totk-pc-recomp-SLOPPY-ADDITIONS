@@ -1,10 +1,11 @@
 """The Saves page's calls: which profile, whether the game holds it, the users and slots of its committed save (read
 from a consistent copy, saves.snapshot) and the backup store. Read-only."""
+import re
 import shutil
 from pathlib import Path
 
 from . import profiles, saves
-from .server import route
+from .server import Raw, route
 
 
 def current_profile(app):
@@ -63,3 +64,14 @@ def _saves(app, query, body):
     if user:
         view.update(read_slots(app, profile, user))
     return 200, {'profile': view, 'must_choose': False}
+
+
+@route('GET', '/api/saves/picture')
+def _picture(app, query, body):
+    """The picture of one slot of the profile's committed save."""
+    profile = current_profile(app)[0]
+    user, slot = ((query.get(k) or [''])[0] for k in ('user', 'slot'))
+    if not profile or user not in profiles.users_in(profile) or not re.fullmatch(r'slot_\d\d', slot):
+        return 404, {'error': 'no such slot'}
+    jpeg = saves.picture(saves.save_dir(profile, user) / slot)
+    return Raw(jpeg, ctype='image/jpeg') if jpeg else (404, {'error': 'this slot has no picture'})

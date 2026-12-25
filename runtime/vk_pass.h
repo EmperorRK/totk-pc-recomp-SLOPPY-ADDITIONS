@@ -116,16 +116,19 @@ typedef struct VkFxHook {
 extern const VkFxHook vk_fx_hooks[];
 // The rows a caller names: DLSS's also takes frame generation's HUD copy, which the scan plans at each draw
 // (vk_dlaa_hud_plan) and its exec records.
-enum { VK_FX_HOOK_CONTACT, VK_FX_HOOK_SCENE, VK_FX_HOOK_DLSS, VK_FX_HOOK_CEL, VK_FX_HOOK_MATL, VK_FX_HOOK_CHAR_SUN,
+enum { VK_FX_HOOK_WATER, VK_FX_HOOK_WET, VK_FX_HOOK_CONTACT, VK_FX_HOOK_SCENE, VK_FX_HOOK_DLSS, VK_FX_HOOK_CEL,
+       VK_FX_HOOK_MATL, VK_FX_HOOK_CHAR_SUN,
        VK_FX_HOOK_TONEMAP,
-       VK_FX_HOOK_COLOR_GRADE, VK_FX_HOOK_RAIN_LENS, VK_FX_HOOK_PAD_PHOTO, VK_FX_HOOK_HUD_HIDE, VK_FX_HOOK_SKYCOLOR,
+       VK_FX_HOOK_COLOR_GRADE, VK_FX_HOOK_POST, VK_FX_HOOK_RAIN_LENS, VK_FX_HOOK_PAD_PHOTO, VK_FX_HOOK_HUD_HIDE, VK_FX_HOOK_SKYCOLOR,
        VK_FX_HOOK_ENVCOLOR, VK_FX_HOOK_GAMELIGHTS, VK_FX_HOOKS };
 extern const int vk_fx_nhooks;
 
 // The sequential replay's calls: every hook in order at a pass start (vk_exec_pass_begin), the at_flush ones at a
-// flush point (vk_exec_op_xfer, op_dispatch).
+// flush point (vk_exec_op_xfer, op_dispatch) and before a whole-target clear outside a pass (vk_exec.c clear_color,
+// clear_ds).
 void vk_fx_pass_begin(VkExec *ex);
 void vk_fx_flush(VkExec *ex);
+void vk_fx_before_clear(VkExec *ex);
 // A draw's turn for the draw hooks (vk_exec_draw.c prepare_draw): 1 when a row skips it. Then the pass_end of those
 // that asked for it (vk_exec_pass_end). vk_fx_end_due: 1 while the given row waits for the end of the open pass.
 int vk_fx_draw(VkExec *ex, VkFxDraw *d);

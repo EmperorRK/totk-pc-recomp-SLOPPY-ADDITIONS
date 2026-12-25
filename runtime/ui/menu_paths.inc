@@ -85,15 +85,16 @@ static void path_whole_rows(const FreecamPathInfo &pi) {
 // Actors that travel along a path of their own (actor_path.c)
 static void path_actor_rows(void) {
     if (!actor_path_supported()) return;
-    static int whom, ground = 1;
+    static int whom, ground = 1, walk = 1;
     char names[160];
     const int n = actor_path_count(names, sizeof names);
     opt_group(UI_MENU_GRP_ACTOR_PATHS);
     const char *who[] = {menu_text(UI_MENU_ACTOR_SPAWNED), menu_text(UI_MENU_PATH_LOCK_LINK), menu_text(UI_MENU_ACTOR_CENTRE)};
     opt_pick_text("##act_who", menu_text(UI_MENU_ACTOR_WHO), who, 3, &whom, menu_text(UI_MENU_ACTOR_WHO_DESC));
     if (opt_toggle_text("##act_ground", menu_text(UI_MENU_ACTOR_GROUND), menu_text(UI_MENU_ACTOR_GROUND_DESC), ground != 0)) ground = !ground;
+    if (opt_toggle_text("##act_walk", menu_text(UI_MENU_ACTOR_WALK), menu_text(UI_MENU_ACTOR_WALK_DESC), walk != 0)) walk = !walk;
     if (freecam_path_count() < 2) opt_disable_next(UI_FREECAM_PATH_SHORT);
-    if (opt_button("##act_give", UI_MENU_ACTOR_GIVE, UI_MENU_ACTOR_GIVE_DESC)) actor_path_give(whom, ground);
+    if (opt_button("##act_give", UI_MENU_ACTOR_GIVE, UI_MENU_ACTOR_GIVE_DESC)) actor_path_give(whom, ground, walk);
     if (!n) return;
     if (opt_button("##act_play", UI_MENU_ACTOR_PLAY, UI_MENU_ACTOR_PLAY_DESC, names)) actor_path_play(!actor_path_playing());
     if (opt_button("##act_forget", UI_MENU_ACTOR_FORGET, UI_MENU_ACTOR_FORGET_DESC)) actor_path_forget();

@@ -30,7 +30,8 @@ typedef struct { char *key, *value; int dirty, removed; } CfgEntry;   // key upp
 
 static CfgEntry entries[CFG_MAX_KEYS];
 static int n_entries;
-static unsigned version;
+static unsigned version;       // bumped by every change a reader can see, the overlay's included
+static unsigned set_version;   // bumped by cfg_set and cfg_reset alone
 static PlatMutex set_lock = PLAT_MUTEX_INIT;   // cfg_set, cfg_reset, cfg_save
 static int save_ok = 1;                         // the last cfg_save_to wrote (or had nothing to write)
 
@@ -85,9 +86,15 @@ static const char *const known[] = {
     "AUTOBUILD_GUARD",
     "AUTOBUILD_NORMAL_LOOK",
     "AUTO_ATTACH",
+    "AUTO_EXPOSURE",
+    "AUTO_EXPOSURE_BRIGHTEN",
+    "AUTO_EXPOSURE_DARKEN",
+    "AUTO_EXPOSURE_TIME",
     "AUTO_UPDATE",
     "BACKGROUND_WINDOW",
     "BARRIER_MERGE",
+    "BENCH_FLIGHT",
+    "BENCH_LOOP",
     "BG_FPS",
     "BG_MUTE",
     "BIND_A",
@@ -122,10 +129,13 @@ static const char *const known[] = {
     "BIND_ZR",
     "BLOCK_VIEWS_2D",
     "BLOCK_VIEWS_3D",
+    "CAM_SPEED_X",
+    "CAM_SPEED_Y",
     "CEL_SHADING",
     "CHEAT_ALWAYS_RUN",
     "CHEAT_AMIIBO",
     "CHEAT_AMIIBO_DROPS",
+    "CHEAT_ANIMALS",
     "CHEAT_ARROWS",
     "CHEAT_ARROW_MATERIALS",
     "CHEAT_ATTACK_SPEED",
@@ -297,10 +307,22 @@ static const char *const known[] = {
     "CRIT",
     "CRIT_OUT",
     "CURSOR_KEY",
+    "CUTSCENE_FPS",
     "DAMAGE_METER",
     "DAMAGE_TAKEN",
     "DEMOTE",
+    "DEPTH_COLOR",
+    "DEPTH_COLOR_BLEND",
+    "DEPTH_COLOR_DARKEN",
+    "DEPTH_COLOR_RANGE",
+    "DEPTH_FOG",
+    "DEPTH_FOG_COLOR",
+    "DEPTH_FOG_CUTOFF",
+    "DEPTH_FOG_END",
+    "DEPTH_FOG_FOCUS",
+    "DEPTH_FOG_START",
     "DEPTH_NEAR",
+    "DEPTH_VIEW",
     "DESCEND",
     "DESCEND_OWN",
     "DESC_TEMPLATE",
@@ -355,6 +377,8 @@ static const char *const known[] = {
     "DURABILITY_NUMBERS",
     "DYNAMIC_RES",
     "DYN_DELTA",
+    "EFFECTS_BYPASS_KEY",
+    "EFFECTS_BYPASS_PAD",
     "EMITTERS",
     "EMITTER_AMOUNT",
     "EMITTER_KEY",
@@ -416,6 +440,8 @@ static const char *const known[] = {
     "FREECAM_BACK_KEY",
     "FREECAM_BACK_PAD",
     "FREECAM_DOLLY_ZOOM",
+    "FREECAM_EXIT_KEY",
+    "FREECAM_EXIT_PAD",
     "FREECAM_FLIGHT_PLAY_KEY",
     "FREECAM_FLIGHT_PLAY_PAD",
     "FREECAM_FLIGHT_REC_KEY",
@@ -495,12 +521,15 @@ static const char *const known[] = {
     "GAMEPLAY_WEAPON_SENSITIVITY",
     "GAMEPLAY_WEAPON_WHEEL",
     "GARMENT_MOTION",
+    "GLIDER_FLOAT",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
     "GPU_INDEX",
     "GPU_NAME",
     "GRASS_RANGE",
+    "GRAVITY_LINK",
+    "GRAVITY_WORLD",
     "GTAO_DEBUG",
     "GTAO_QUALITY",
     "GTAO_RADIUS",
@@ -582,18 +611,35 @@ static const char *const known[] = {
     "KSPIN_US",
     "KWORK",
     "LANG",
+    "LENS_FLARE",
     "LIB_PREBUILD",
     "LIB_PREBUILD_KEEP",
     "LIB_PREBUILD_THREADS",
     "LIGHTNING_FIX",
     "LIGHT_BEAMS",
     "LIGHT_BEAMS_DEBUG",
+    "LINK_SIZE",
     "LOCALE",
     "LOD_BIAS",
     "LOD_GUARD",
     "LOD_STEADY",
+    "LOOK_AREA_FADE",
+    "LOOK_AUTO",
+    "LOOK_CAVE",
+    "LOOK_DAY",
+    "LOOK_DAY_START",
+    "LOOK_DEBUG",
+    "LOOK_DEPTHS",
+    "LOOK_FADE",
+    "LOOK_FALLBACK",
+    "LOOK_NIGHT",
+    "LOOK_NIGHT_START",
+    "LOOK_SHRINE",
+    "LOOK_SKY",
+    "LOOK_WEATHER",
     "LSTICK_DEADZONE",
     "MAP_CLICK",
+    "MAP_CURSOR_SPEED",
     "MAP_TRAVEL",
     "MAP_TRAVEL_DEBUG",
     "MAP_TRAVEL_HEIGHT",
@@ -621,6 +667,7 @@ static const char *const known[] = {
     "MENU_CURSOR_LOG",
     "MENU_FONT",
     "MENU_FONT_FONTCONFIG",
+    "MENU_FPS",
     "MENU_LANG",
     "MENU_SPLIT",
     "MENU_TEST",
@@ -644,14 +691,18 @@ static const char *const known[] = {
     "MOD_LAYOUT",
     "MOD_PATCHES_OFF",
     "MOD_PATCHES_ON",
+    "MOON_JUMP",
+    "MOON_JUMP_SPEED",
     "MOTION",
     "MOTION_BLUR",
     "MOTION_BLUR_DEBUG",
+    "MOTION_BLUR_OBJECTS",
     "MOUSE_AIM_SCALE",
     "MOUSE_CAMERA",
     "MOUSE_DIRECT_PATCH",
     "MOUSE_MODE",
     "MOUSE_SENS",
+    "MOVE_SPEED_SITES",
     "MOVIE_ASPECT",
     "MOVIE_HOST",
     "MOVIE_PACE",
@@ -690,6 +741,7 @@ static const char *const known[] = {
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
     "PAD_PHOTO_FILTER",
+    "PAD_PHOTO_FULL",
     "PARTICLES_ASH",
     "PARTICLES_BUTTERFLIES",
     "PARTICLES_FIREFLIES",
@@ -820,6 +872,7 @@ static const char *const known[] = {
     "SCENERY_NIGHT_LIGHT",
     "SCENERY_SKY_BIOMES",
     "SCENERY_SKY_FOG",
+    "SCENE_SHARPEN",
     "SCENE_UPSCALER",
     "SCREENSHOT_CLEAN",
     "SCREENSHOT_CROP",
@@ -829,6 +882,8 @@ static const char *const known[] = {
     "SCREENSHOT_SIZE",
     "SCREENSHOT_TIMER",
     "SHADER_CACHE",
+    "SHADER_CENSUS",
+    "SHADER_GROUPS_OFF",
     "SHADER_MEMO",
     "SHADOW",
     "SHADOW_DEFER",
@@ -863,7 +918,12 @@ static const char *const known[] = {
     "SPAWN_PLACE",
     "SPAWN_SIZE",
     "SPAWN_SPOT",
+    "SPEED_CLIMB",
+    "SPEED_GLIDER",
     "SPEED_PROBE",
+    "SPEED_RUN",
+    "SPEED_SWIM",
+    "SPEED_WALK",
     "SPIN",
     "SPIN_HANDOFF_US",
     "SPLIT_ALT",
@@ -877,6 +937,13 @@ static const char *const known[] = {
     "SSR_QUALITY",
     "SSR_STRENGTH",
     "STAMINA_BAR",
+    "STAMINA_COST_SITES",
+    "STAMINA_DRAIN",
+    "STAMINA_FREE_CLIMB",
+    "STAMINA_FREE_GLIDE",
+    "STAMINA_FREE_SPRINT",
+    "STAMINA_FREE_SWIM",
+    "STAMINA_RECOVERY",
     "STICK_DEADZONE",
     "STICK_SENS",
     "SUN_SHAFTS",
@@ -946,14 +1013,29 @@ static const char *const known[] = {
     "VS_OUTS",
     "WALK_KEY",
     "WALK_SCALE",
+    "WATERCOLOR",
+    "WATERCOLOR_EDGES",
+    "WATER_CAUSTICS",
+    "WATER_CLARITY",
+    "WATER_DEBUG",
+    "WATER_RAIN",
+    "WATER_TINT",
+    "WATER_TINT_COLOR",
+    "WATER_WAVES",
     "WB_EAGER",
     "WB_EXACT",
     "WB_FAST",
     "WB_FENCE_LIMIT",
     "WB_GRASS_LAG",
     "WB_MERGE",
+    "WET_ALWAYS",
+    "WET_DEBUG",
+    "WET_PUDDLES",
+    "WET_SURFACES",
     "WINDOW_SIZE",
     "WORLD_BLOOD_SKY",
+    "WORLD_CLIMATE",
+    "WORLD_CLOUDS",
     "WORLD_LIGHTS",
     "WORLD_LIGHTS_DEBUG",
     "WORLD_LIGHT_BRIGHTNESS",
@@ -965,6 +1047,7 @@ static const char *const known[] = {
     "WORLD_STATE_LOG",
     "WORLD_TIME",
     "WORLD_TIME_HOLD",
+    "WORLD_TIME_MIN",
     "WORLD_WEATHER",
     "XLATE",
     "XLATE_ID",
@@ -980,6 +1063,10 @@ static const struct { const char *key, *section; } sections[] = {
     {"FPS_LIMIT", "frame rate"},
     {"FPS60", "frame rate"},
     {"BG_FPS", "frame rate"},
+    {"MENU_FPS", "frame rate"},
+    {"BENCH_FLIGHT", "frame rate"},
+    {"BENCH_LOOP", "frame rate"},
+    {"CUTSCENE_FPS", "frame rate"},
     {"FRAME_QUEUE", "frame rate"},
     {"FRAME_GEN", "frame rate"},
     {"REALTIME", "frame rate"},
@@ -1106,6 +1193,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SCREENSHOT_TIMER", "input"},
     {"SCREENSHOT_CLEAN", "input"},
     {"SCREENSHOT_HIDE_HUD", "input"},
+    {"PAD_PHOTO_FULL", "input"},
     {"GYRO_BIAS_X", "input"},
     {"GYRO_BIAS_Y", "input"},
     {"GYRO_BIAS_Z", "input"},
@@ -1118,6 +1206,9 @@ static const struct { const char *key, *section; } sections[] = {
     {"LSTICK_DEADZONE", "input"},
     {"RSTICK_DEADZONE", "input"},
     {"STICK_SENS", "input"},
+    {"CAM_SPEED_X", "input"},
+    {"CAM_SPEED_Y", "input"},
+    {"MAP_CURSOR_SPEED", "input"},
     {"MENU_CURSOR", "input"},
     {"MAP_CLICK", "input"},
     {"DIALOGUE_CLICK", "input"},
@@ -1136,6 +1227,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"FREECAM_PATCH", "input"},
     {"FREECAM_PAD", "input"},
     {"FREECAM_KEY", "input"},
+    {"FREECAM_EXIT_PAD", "input"},
+    {"FREECAM_EXIT_KEY", "input"},
     {"FREECAM_WARP_PAD", "input"},
     {"FREECAM_WARP_KEY", "input"},
     {"FREECAM_SLOW_PAD", "input"},
@@ -1306,6 +1399,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"COLOR_BYPASS", "display"},
     {"COLOR_BYPASS_KEY", "display"},
     {"COLOR_BYPASS_PAD", "display"},
+    {"EFFECTS_BYPASS_KEY", "display"},
+    {"EFFECTS_BYPASS_PAD", "display"},
     {"COLOR_CURVE", "display"},
     {"COLOR_GAME_GRADE", "display"},
     {"COLOR_OUTPUT_DEPTH", "display"},
@@ -1397,6 +1492,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SSRT_DEBUG", "display"},
     {"SUN_SHAFTS", "display"},
     {"HIDE_LENS_FLARE", "display"},
+    {"LENS_FLARE", "display"},
     {"SCENERY_BLOOM", "display"},
     {"SCENERY_CAVE_FOG", "display"},
     {"SCENERY_CAVE_LIGHT", "display"},
@@ -1415,8 +1511,38 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHAFTS_DEBUG", "display"},
     {"MOTION_BLUR", "display"},
     {"MOTION_BLUR_DEBUG", "display"},
+    {"MOTION_BLUR_OBJECTS", "display"},
+    {"AUTO_EXPOSURE", "display"},
+    {"AUTO_EXPOSURE_TIME", "display"},
+    {"AUTO_EXPOSURE_DARKEN", "display"},
+    {"AUTO_EXPOSURE_BRIGHTEN", "display"},
+    {"DEPTH_COLOR", "display"},
+    {"DEPTH_COLOR_RANGE", "display"},
+    {"DEPTH_COLOR_BLEND", "display"},
+    {"DEPTH_COLOR_DARKEN", "display"},
+    {"DEPTH_FOG", "display"},
+    {"DEPTH_FOG_START", "display"},
+    {"DEPTH_FOG_END", "display"},
+    {"DEPTH_FOG_CUTOFF", "display"},
+    {"DEPTH_FOG_FOCUS", "display"},
+    {"DEPTH_FOG_COLOR", "display"},
+    {"DEPTH_VIEW", "display"},
+    {"WATERCOLOR", "display"},
+    {"WATERCOLOR_EDGES", "display"},
+    {"SCENE_SHARPEN", "display"},
     {"LIGHT_BEAMS", "display"},
     {"LIGHT_BEAMS_DEBUG", "display"},
+    {"WET_SURFACES", "display"},
+    {"WET_PUDDLES", "display"},
+    {"WET_ALWAYS", "display"},
+    {"WET_DEBUG", "display"},
+    {"WATER_CAUSTICS", "display"},
+    {"WATER_CLARITY", "display"},
+    {"WATER_DEBUG", "display"},
+    {"WATER_RAIN", "display"},
+    {"WATER_TINT", "display"},
+    {"WATER_TINT_COLOR", "display"},
+    {"WATER_WAVES", "display"},
     {"CLOUD_SHADOWS", "display"},
     {"ENV_BRIGHTNESS", "display"},
     {"ENV_HUE", "display"},
@@ -1495,11 +1621,16 @@ static const struct { const char *key, *section; } sections[] = {
     {"CHEAT_BATTERY", "cheats"}, {"CHEAT_BLOOD_MOON", "cheats"}, {"CHEAT_BOW_CHARGE", "cheats"}, {"CHEAT_BUFF_TIMER", "cheats"}, {"CHEAT_CLIMB_SPEED", "cheats"},
     {"CHEAT_DAMAGE", "cheats"}, {"CHEAT_DAY_LENGTH", "cheats"}, {"CHEAT_DIVE_BOOST", "cheats"}, {"CHEAT_DURABILITY", "cheats"}, {"CHEAT_FALL_DAMAGE", "cheats"},
     {"CHEAT_FOOD", "cheats"}, {"CHEAT_FREE_SHOPPING", "cheats"}, {"CHEAT_FREE_UPGRADES", "cheats"}, {"CHEAT_GLIDER", "cheats"}, {"CHEAT_GLOOM", "cheats"},
-    {"CHEAT_HEALTH", "cheats"}, {"CHEAT_HORSE_STAMINA", "cheats"}, {"CHEAT_JUMP_HIGHER", "cheats"}, {"CHEAT_MASK", "cheats"}, {"CHEAT_NO_SLIP", "cheats"}, {"CHEAT_PICKUP", "cheats"},
+    {"CHEAT_HEALTH", "cheats"}, {"CHEAT_HORSE_STAMINA", "cheats"}, {"CHEAT_JUMP_HIGHER", "cheats"}, {"CHEAT_ANIMALS", "cheats"}, {"CHEAT_MASK", "cheats"}, {"CHEAT_NO_SLIP", "cheats"}, {"CHEAT_PICKUP", "cheats"},
     {"CHEAT_QUICKFIRE", "cheats"}, {"CHEAT_SAGE_CD", "cheats"}, {"CHEAT_SHIELD_SURF", "cheats"}, {"CHEAT_SHOW_KOROKS", "cheats"}, {"CHEAT_SHOW_SHRINES", "cheats"}, {"CHEAT_STAMINA", "cheats"},
     {"CHEAT_STEALTH", "cheats"}, {"CHEAT_SWIM_SPEED", "cheats"}, {"CHEAT_SWORD_BEAM", "cheats"}, {"CHEAT_TEMPERATURE", "cheats"}, {"CHEAT_TIMESTOP", "cheats"},
     {"CHEAT_WEAPON_CHARGE", "cheats"}, {"CHEAT_ZONAI", "cheats"}, {"CHEAT_ZONAI_DURATION", "cheats"}, {"CHEAT_ZONAI_LIMIT", "cheats"}, {"DREAM_HOME", "cheats"}, {"ULTRAHAND_PARTS", "cheats"}, {"FREE_AUTOBUILD", "cheats"}, {"AUTOBUILD_NORMAL_LOOK", "cheats"}, {"DURABILITY_NUMBERS", "cheats"}, {"DURABILITY_MULT", "cheats"}, {"AUTO_ATTACH", "cheats"}, {"FUSE_HIDE_WEAPON", "cheats"}, {"FUSE_HIDE_SHIELD", "cheats"}, {"DURABILITY_HUD", "cheats"}, {"STAMINA_BAR", "cheats"}, {"DAMAGE_METER", "cheats"}, {"ENEMY_HEALTH", "cheats"}, {"ENEMY_HEALTH_RANGE", "cheats"}, {"ACTOR_WATCHER", "cheats"}, {"ARMOR_SETS", "cheats"}, {"FULL_SET_BONUS", "cheats"}, {"MAP_TRAVEL", "cheats"}, {"MAP_ZGW_CHESTS", "cheats"}, {"QUICK_TRAVEL", "cheats"}, {"DESCEND", "cheats"}, {"DESCEND_OWN", "cheats"}, {"FAST_QUICK_MENU", "cheats"}, {"HIDE_ITEM_SPARKLE", "cheats"}, {"HIDE_DIALOGUE_HINT", "cheats"}, {"WORLD_TIME", "cheats"}, {"WORLD_WEATHER", "cheats"}, {"WORLD_BLOOD_SKY", "cheats"}, {"COORDS", "display"}, {"COORDS_FEED", "display"}, {"LOD_BIAS", "display"}, {"RANDOM_ENEMIES", "cheats"}, {"RANDOM_BOSSES", "cheats"}, {"RANDOM_ITEMS", "cheats"}, {"RANDOM_WEAPONS", "cheats"}, {"RANDOM_SIZES", "cheats"}, {"RANDOM_SEED", "cheats"}, {"SPAWN_COUNT", "cheats"}, {"SPAWN_DISTANCE", "cheats"}, {"SPAWN_HEALTH", "cheats"}, {"SPAWN_PLACE", "cheats"}, {"SPAWN_SIZE", "cheats"}, {"SPAWN_SPOT", "cheats"}, {"SPAWN_OFFSET_RIGHT", "cheats"}, {"SPAWN_OFFSET_UP", "cheats"}, {"SPAWN_OFFSET_FORWARD", "cheats"}, {"CHEAT_FAIRIES", "cheats"}, {"CHEAT_NO_FAIRY", "cheats"}, {"CHEAT_ARROW_MATERIALS", "cheats"},
     {"DAMAGE_TAKEN", "cheats"}, {"HEALTH_REGEN", "cheats"}, {"HEALTH_REGEN_DELAY", "cheats"}, {"DROP_COPIES", "cheats"},
+    {"MOON_JUMP", "cheats"}, {"MOON_JUMP_SPEED", "cheats"}, {"GRAVITY_LINK", "cheats"}, {"GRAVITY_WORLD", "cheats"}, {"GLIDER_FLOAT", "cheats"}, {"LINK_SIZE", "cheats"},
+    {"SPEED_WALK", "cheats"}, {"SPEED_RUN", "cheats"}, {"SPEED_CLIMB", "cheats"}, {"SPEED_SWIM", "cheats"}, {"SPEED_GLIDER", "cheats"},
+    {"STAMINA_DRAIN", "cheats"}, {"STAMINA_RECOVERY", "cheats"}, {"STAMINA_FREE_SPRINT", "cheats"}, {"STAMINA_FREE_GLIDE", "cheats"},
+    {"STAMINA_FREE_CLIMB", "cheats"}, {"STAMINA_FREE_SWIM", "cheats"},
+    {"WORLD_TIME_MIN", "cheats"}, {"WORLD_CLIMATE", "cheats"}, {"WORLD_CLOUDS", "cheats"},
     {"SAVE_BACKUPS", "files"}, {"SAVE_BOOT_BACKUPS", "files"},
     {"AUTOBUILD_DIR", "files"}, {"AUTOBUILD_ANY_PARTS", "files"},
     {"MENU_SPLIT", "display"},
@@ -1571,6 +1702,19 @@ static const struct { const char *key, *section; } sections[] = {
     {"DOF_MAX_BLUR", "display"},
     {"DOF_NEAR_BLUR", "display"},
     {"DOF_BOKEH_GAIN", "display"},
+    {"LOOK_AREA_FADE", "display"},
+    {"LOOK_AUTO", "display"},
+    {"LOOK_CAVE", "display"},
+    {"LOOK_DAY", "display"},
+    {"LOOK_DAY_START", "display"},
+    {"LOOK_DEPTHS", "display"},
+    {"LOOK_FADE", "display"},
+    {"LOOK_FALLBACK", "display"},
+    {"LOOK_NIGHT", "display"},
+    {"LOOK_NIGHT_START", "display"},
+    {"LOOK_SHRINE", "display"},
+    {"LOOK_SKY", "display"},
+    {"LOOK_WEATHER", "display"},
 };
 
 // The settings the menu shows: the value in effect when the key is unset, and what the key accepts. The only place a
@@ -1578,6 +1722,11 @@ static const struct { const char *key, *section; } sections[] = {
 // value (it depends on the machine); its consumer reads cfg_get and keeps an "unset" branch.
 #define LIVE 1
 #define RESTART 0
+// A live setting that is part of the picture: look presets (look_presets.c) save it and switch it by themselves. Writing
+// LOOK in place of LIVE is all a new setting needs. Its values decide how it changes: a range ("0..100") fades, a list
+// ("0|1") switches once. LOOK_WX is the same for the weather, which presets carry only when the player asks for it.
+#define LOOK (LIVE | CFG_LOOK)
+#define LOOK_WX (LIVE | CFG_LOOK | CFG_LOOK_WEATHER)
 static const CfgMeta metas[] = {
     // Screen
     {"FULLSCREEN", "0", "0|1|exclusive", LIVE},
@@ -1592,7 +1741,7 @@ static const CfgMeta metas[] = {
     {"DYNAMIC_RES", "1", "0|1", LIVE},   // resolution.c res_dynres_live
     {"UPSCALER", "fsr", "fsr|bilinear", LIVE},
     {"SHARPNESS", "80", "0..100", LIVE},
-    {"SCENE_UPSCALER", "off", "off|dlss|fsr3|fsr4", RESTART},
+    {"SCENE_UPSCALER", "off", "off|dlss|fsr3|fsr4|taa", RESTART},
     {"DLAA", "0", "0|1", RESTART},
     {"DLSS", "dlaa", "dlaa|quality|balanced|performance|ultra_performance", LIVE},
     {"FSR_SHARPNESS", "80", "0..100", LIVE},   // vk_dlaa.c fsr_evaluate
@@ -1606,13 +1755,14 @@ static const CfgMeta metas[] = {
     {"ASPECT", "fit", "fit|stretch", LIVE},
     {"MOVIE_ASPECT", "keep", "keep|stretch", LIVE},
     // vk_frame.c: the game's fog scaled in its light block, percent of the game's own (100: untouched)
-    {"FOG", "100", "0..400", LIVE},
+    {"FOG", "100", "0..400", LOOK},
     {"FOV", "100", "70..140", LIVE},
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
     {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART},   // player_fade.c: the player pack romfs.c serves at start
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
-    {"COLOR_PRESET", "default", "default|neutral|punchy|filmic|vivid|clarity|lulu|custom", LIVE},
+    // default, neutral, punchy, filmic, lulu, daydream, custom or a file of color-presets/ (Name.ini)
+    {"COLOR_PRESET", "default", NULL, LIVE},
     {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE},
     {"COLOR_CONTRAST", "100", "70..150", LIVE},
     {"COLOR_SATURATION", "100", "50..200", LIVE},
@@ -1628,8 +1778,8 @@ static const CfgMeta metas[] = {
     {"SHADOW_SCALE", "1", "1..4", RESTART},
     {"SHADOW_RANGE", "100", "50..400", RESTART},
     {"GRASS_RANGE", "100", "50..400", RESTART},
-    {"CONTACT_SHADOWS", "0", "0..100", LIVE},
-    {"PCSS", "0", "0..200", LIVE},
+    {"CONTACT_SHADOWS", "0", "0..100", LOOK},
+    {"PCSS", "0", "0..200", LOOK},
     // Game
     {"FPS_LIMIT", "60", "30|40|45|60|72|80|90|120|144|display", LIVE},
     {"FPS60", "1", "0|1", LIVE},
@@ -1692,6 +1842,10 @@ static const CfgMeta metas[] = {
     {"COOP_PASSWORD", "", NULL, RESTART},             // Online tab: optional room password
     {"COOP_LOCAL_ONLY", "0", "0|1", RESTART},         // Online tab: bind hosted relay to 127.0.0.1 only
     {"BG_FPS", "0", "0|10|15|20|30", LIVE},   // frame_rate.c frame_bg_period_ns
+    {"BENCH_FLIGHT", "all", "all|kakariko|lookout-landing|faron-forest", LIVE},   // bench_flight.c, with the one below
+    {"BENCH_LOOP", "0", "0|1", LIVE},
+    {"MENU_FPS", "0", "0|30|45|60|90|120", LIVE},   // fps_scene.c, with the one below
+    {"CUTSCENE_FPS", "0", "0|30|45|60|90|120", LIVE},
     // Sound, Controls, Menu
     {"VOLUME", "100", "0..200", LIVE},
     {"BG_MUTE", "1", "0|1", LIVE},   // audio_mixer.c bg_target, read on each mix
@@ -1730,6 +1884,9 @@ static const CfgMeta metas[] = {
     {"PROMPTS", "nintendo", "nintendo|xbox|playstation|pc", RESTART},
     {"STICK_DEADZONE", "8", "0..50", LIVE},
     {"STICK_SENS", "1", "0.1..3", RESTART},
+    {"CAM_SPEED_X", "1", "0.1..3", LIVE},   // world_tune.c, with the two below
+    {"CAM_SPEED_Y", "1", "0.1..3", LIVE},
+    {"MAP_CURSOR_SPEED", "1", "0.25..4", LIVE},
     {"LSTICK_DEADZONE", "", "0..50", LIVE},
     {"RSTICK_DEADZONE", "", "0..50", LIVE},
     {"MOUSE_MODE", "direct", "stick|direct", LIVE},
@@ -1769,6 +1926,7 @@ static const CfgMeta metas[] = {
     {"SCREENSHOT_TIMER", "0", "0..10", LIVE},
     {"SCREENSHOT_CLEAN", "1", "0|1", LIVE},
     {"SCREENSHOT_HIDE_HUD", "0", "0|1", LIVE},
+    {"PAD_PHOTO_FULL", "0", "0|1", LIVE},
     {"EXIT_BUTTONS", "0", "0|1", RESTART},   // exit_buttons.c: Exit to Desktop on the System tab (patch set, 1.4.3)
     {"WALK_KEY", "none", NULL, LIVE},
     {"WALK_SCALE", "0.51", "0.2..0.9", LIVE},
@@ -1776,6 +1934,9 @@ static const CfgMeta metas[] = {
     {"FREECAM_PATCH", "0", "0|1", RESTART},
     {"FREECAM_PAD", "capture", NULL, LIVE},
     {"FREECAM_KEY", "none", NULL, LIVE},
+    // input.c FCH_EXIT: a combo and key that only leave the free camera, flying or locked
+    {"FREECAM_EXIT_PAD", "none", NULL, LIVE},
+    {"FREECAM_EXIT_KEY", "none", NULL, LIVE},
     // freecam.c freecam_warp_request: the combo and key that teleport Link to the flying free camera
     {"FREECAM_WARP_PAD", "zl+zr+south", NULL, LIVE},
     {"FREECAM_WARP_KEY", "t", NULL, LIVE},
@@ -1992,96 +2153,99 @@ static const CfgMeta metas[] = {
     {"MSAA", "off", "off|2x|4x|8x", LIVE},
     {"MSAA_SHADING", "standard", "standard|supersample", LIVE},
     {"MSAA_DEBUG", "0", "0|1", LIVE},
-    {"CEL_SHADING", "1", "0|1", LIVE},
+    {"CEL_SHADING", "1", "0|1", LOOK},
     {"COLOR_BYPASS", "0", "0|1", LIVE},
     {"COLOR_BYPASS_KEY", "none", NULL, LIVE},
     {"COLOR_BYPASS_PAD", "none", NULL, LIVE},
-    {"COLOR_CURVE", "game", "game|filmic|agx", LIVE},
-    {"COLOR_GAME_GRADE", "1", "0|1", LIVE},
+    {"EFFECTS_BYPASS_KEY", "none", NULL, LIVE},   // fx_bypass.c: every picture effect off and back
+    {"EFFECTS_BYPASS_PAD", "none", NULL, LIVE},
+    {"COLOR_CURVE", "game", "game|filmic|agx", LOOK},
+    {"COLOR_GAME_GRADE", "1", "0|1", LOOK},
     {"COLOR_OUTPUT_DEPTH", "auto", "auto|8bit|10bit", LIVE},
     {"COLOR_DITHER", "ordered", "off|ordered|triangular", LIVE},
-    {"COLOR_SDR_EXPOSURE", "0", "-2..2", LIVE},
-    {"COLOR_SDR_SCENE_TEMP", "0", "-50..50", LIVE},
-    {"COLOR_SDR_SCENE_TINT", "0", "-50..50", LIVE},
-    {"COLOR_SDR_BLACK", "0", "-10..20", LIVE},
-    {"COLOR_SDR_WHITE", "100", "80..110", LIVE},
-    {"COLOR_SDR_CONTRAST", "100", "50..200", LIVE},
-    {"COLOR_SDR_PIVOT", "0.5", "0.3..0.7", LIVE},
-    {"COLOR_SDR_SHADOWS", "0", "-50..50", LIVE},
-    {"COLOR_SDR_HIGHLIGHTS", "0", "-50..50", LIVE},
-    {"COLOR_SDR_SCURVE", "0", "0..100", LIVE},
-    {"COLOR_SDR_GAMMA", "1", "0.5..2", LIVE},
-    {"COLOR_SDR_BRIGHTNESS", "0", "-30..30", LIVE},
-    {"COLOR_SDR_SATURATION", "100", "0..200", LIVE},
-    {"COLOR_SDR_VIBRANCE", "0", "-100..100", LIVE},
-    {"COLOR_SDR_CHROMA", "100", "0..200", LIVE},
-    {"COLOR_SDR_HUE", "0", "-30..30", LIVE},
-    {"COLOR_SDR_TEMP", "0", "-50..50", LIVE},
-    {"COLOR_SDR_TINT", "0", "-50..50", LIVE},
-    {"COLOR_SDR_GAIN_R", "1", "0.8..1.2", LIVE},
-    {"COLOR_SDR_GAIN_G", "1", "0.8..1.2", LIVE},
-    {"COLOR_SDR_GAIN_B", "1", "0.8..1.2", LIVE},
-    {"COLOR_SDR_MONO", "0", "0|1", LIVE},
-    {"COLOR_LUT", "none", NULL, LIVE},
-    {"COLOR_LUT_STRENGTH", "100", "0..100", LIVE},
+    {"COLOR_SDR_EXPOSURE", "0", "-2..2", LOOK},
+    {"COLOR_SDR_SCENE_TEMP", "0", "-50..50", LOOK},
+    {"COLOR_SDR_SCENE_TINT", "0", "-50..50", LOOK},
+    {"COLOR_SDR_BLACK", "0", "-10..20", LOOK},
+    {"COLOR_SDR_WHITE", "100", "80..110", LOOK},
+    {"COLOR_SDR_CONTRAST", "100", "50..200", LOOK},
+    {"COLOR_SDR_PIVOT", "0.5", "0.3..0.7", LOOK},
+    {"COLOR_SDR_SHADOWS", "0", "-50..50", LOOK},
+    {"COLOR_SDR_HIGHLIGHTS", "0", "-50..50", LOOK},
+    {"COLOR_SDR_SCURVE", "0", "0..100", LOOK},
+    {"COLOR_SDR_GAMMA", "1", "0.5..2", LOOK},
+    {"COLOR_SDR_BRIGHTNESS", "0", "-30..30", LOOK},
+    {"COLOR_SDR_SATURATION", "100", "0..200", LOOK},
+    {"COLOR_SDR_VIBRANCE", "0", "-100..100", LOOK},
+    {"COLOR_SDR_CHROMA", "100", "0..200", LOOK},
+    {"COLOR_SDR_HUE", "0", "-30..30", LOOK},
+    {"COLOR_SDR_TEMP", "0", "-50..50", LOOK},
+    {"COLOR_SDR_TINT", "0", "-50..50", LOOK},
+    {"COLOR_SDR_GAIN_R", "1", "0.8..1.2", LOOK},
+    {"COLOR_SDR_GAIN_G", "1", "0.8..1.2", LOOK},
+    {"COLOR_SDR_GAIN_B", "1", "0.8..1.2", LOOK},
+    {"COLOR_SDR_MONO", "0", "0|1", LOOK},
+    {"COLOR_LUT", "none", NULL, LOOK},
+    {"COLOR_LUT_STRENGTH", "100", "0..100", LOOK},
     {"COLOR_LUT_INTERP", "tetrahedral", "tetrahedral|trilinear", LIVE},
-    {"COLOR_CLARITY", "0", "0..100", LIVE},
-    {"COLOR_CLARITY_RADIUS", "3", "1..8", LIVE},
-    {"COLOR_CLARITY_THRESH", "5", "0..20", LIVE},
-    {"COLOR_CLARITY_LIMIT", "18", "1..18", LIVE},
-    {"COLOR_AUTO_BLACK", "0", "0..100", LIVE},
-    {"COLOR_AUTO_WHITE", "0", "0..100", LIVE},
-    {"COLOR_AUTO_MID", "0", "0..100", LIVE},
-    {"COLOR_AUTO_TIME", "0.5", "0.1..5", LIVE},
-    {"COLOR_BLOOM", "0", "0..100", LIVE},
-    {"COLOR_BLOOM_THRESHOLD", "33", "0..100", LIVE},
-    {"COLOR_BLOOM_WIDTH", "30", "5..60", LIVE},
-    {"COLOR_VIGNETTE", "0", "0..100", LIVE},
-    {"COLOR_GRAIN", "0", "0..100", LIVE},
-    {"COLOR_CHROMATIC", "0", "0..100", LIVE},
-    {"COLOR_RED_HUE", "0", "-45..45", LIVE},
-    {"COLOR_RED_SAT", "100", "0..200", LIVE},
-    {"COLOR_YELLOW_HUE", "0", "-45..45", LIVE},
-    {"COLOR_YELLOW_SAT", "100", "0..200", LIVE},
-    {"COLOR_GREEN_HUE", "0", "-45..45", LIVE},
-    {"COLOR_GREEN_SAT", "100", "0..200", LIVE},
-    {"COLOR_CYAN_HUE", "0", "-45..45", LIVE},
-    {"COLOR_CYAN_SAT", "100", "0..200", LIVE},
-    {"COLOR_BLUE_HUE", "0", "-45..45", LIVE},
-    {"COLOR_BLUE_SAT", "100", "0..200", LIVE},
-    {"COLOR_MAGENTA_HUE", "0", "-45..45", LIVE},
-    {"COLOR_MAGENTA_SAT", "100", "0..200", LIVE},
-    {"COLOR_SPLIT_SHADOWS", "0", "0..100", LIVE},
-    {"COLOR_SPLIT_SHADOW_HUE", "220", "0..360", LIVE},
-    {"COLOR_SPLIT_HIGHLIGHTS", "0", "0..100", LIVE},
-    {"COLOR_SPLIT_HIGHLIGHT_HUE", "40", "0..360", LIVE},
-    {"COLOR_SPLIT_BALANCE", "0", "-100..100", LIVE},
-    {"COLOR_FADE", "0", "0..100", LIVE},
-    {"COLOR_HDR_EXPOSURE", "0", "-2..2", LIVE},
-    {"COLOR_HDR_TEMP", "0", "-50..50", LIVE},
-    {"COLOR_HDR_TINT", "0", "-50..50", LIVE},
-    {"COLOR_HDR_CONTRAST", "100", "50..200", LIVE},
-    {"COLOR_HDR_PIVOT", "0.5", "0.3..0.7", LIVE},
-    {"COLOR_HDR_GAMMA", "1", "0.5..2", LIVE},
-    {"COLOR_HDR_SATURATION", "100", "0..200", LIVE},
-    {"COLOR_HDR_VIBRANCE", "0", "-100..100", LIVE},
-    {"COLOR_HDR_CHROMA", "100", "0..200", LIVE},
-    {"COLOR_HDR_HUE", "0", "-30..30", LIVE},
-    {"COLOR_HDR_GAIN_R", "1", "0.8..1.2", LIVE},
-    {"COLOR_HDR_GAIN_G", "1", "0.8..1.2", LIVE},
-    {"COLOR_HDR_GAIN_B", "1", "0.8..1.2", LIVE},
-    {"COLOR_HDR_MONO", "0", "0|1", LIVE},
-    {"GTAO_QUALITY", "off", "off|low|medium|high|ultra", LIVE},
-    {"GTAO_STRENGTH", "100", "0..200", LIVE},
-    {"GTAO_RADIUS", "1.5", "0.2..4.0", LIVE},
+    {"COLOR_CLARITY", "0", "0..100", LOOK},
+    {"COLOR_CLARITY_RADIUS", "3", "1..8", LOOK},
+    {"COLOR_CLARITY_THRESH", "5", "0..20", LOOK},
+    {"COLOR_CLARITY_LIMIT", "18", "1..18", LOOK},
+    {"COLOR_AUTO_BLACK", "0", "0..100", LOOK},
+    {"COLOR_AUTO_WHITE", "0", "0..100", LOOK},
+    {"COLOR_AUTO_MID", "0", "0..100", LOOK},
+    {"COLOR_AUTO_TIME", "0.5", "0.1..5", LOOK},
+    {"COLOR_BLOOM", "0", "0..100", LOOK},
+    {"COLOR_BLOOM_THRESHOLD", "33", "0..100", LOOK},
+    {"COLOR_BLOOM_WIDTH", "30", "5..60", LOOK},
+    {"COLOR_VIGNETTE", "0", "0..100", LOOK},
+    {"COLOR_GRAIN", "0", "0..100", LOOK},
+    {"COLOR_CHROMATIC", "0", "0..100", LOOK},
+    {"COLOR_RED_HUE", "0", "-45..45", LOOK},
+    {"COLOR_RED_SAT", "100", "0..200", LOOK},
+    {"COLOR_YELLOW_HUE", "0", "-45..45", LOOK},
+    {"COLOR_YELLOW_SAT", "100", "0..200", LOOK},
+    {"COLOR_GREEN_HUE", "0", "-45..45", LOOK},
+    {"COLOR_GREEN_SAT", "100", "0..200", LOOK},
+    {"COLOR_CYAN_HUE", "0", "-45..45", LOOK},
+    {"COLOR_CYAN_SAT", "100", "0..200", LOOK},
+    {"COLOR_BLUE_HUE", "0", "-45..45", LOOK},
+    {"COLOR_BLUE_SAT", "100", "0..200", LOOK},
+    {"COLOR_MAGENTA_HUE", "0", "-45..45", LOOK},
+    {"COLOR_MAGENTA_SAT", "100", "0..200", LOOK},
+    {"COLOR_SPLIT_SHADOWS", "0", "0..100", LOOK},
+    {"COLOR_SPLIT_SHADOW_HUE", "220", "0..360", LOOK},
+    {"COLOR_SPLIT_HIGHLIGHTS", "0", "0..100", LOOK},
+    {"COLOR_SPLIT_HIGHLIGHT_HUE", "40", "0..360", LOOK},
+    {"COLOR_SPLIT_BALANCE", "0", "-100..100", LOOK},
+    {"COLOR_FADE", "0", "0..100", LOOK},
+    {"COLOR_HDR_EXPOSURE", "0", "-2..2", LOOK},
+    {"COLOR_HDR_TEMP", "0", "-50..50", LOOK},
+    {"COLOR_HDR_TINT", "0", "-50..50", LOOK},
+    {"COLOR_HDR_CONTRAST", "100", "50..200", LOOK},
+    {"COLOR_HDR_PIVOT", "0.5", "0.3..0.7", LOOK},
+    {"COLOR_HDR_GAMMA", "1", "0.5..2", LOOK},
+    {"COLOR_HDR_SATURATION", "100", "0..200", LOOK},
+    {"COLOR_HDR_VIBRANCE", "0", "-100..100", LOOK},
+    {"COLOR_HDR_CHROMA", "100", "0..200", LOOK},
+    {"COLOR_HDR_HUE", "0", "-30..30", LOOK},
+    {"COLOR_HDR_GAIN_R", "1", "0.8..1.2", LOOK},
+    {"COLOR_HDR_GAIN_G", "1", "0.8..1.2", LOOK},
+    {"COLOR_HDR_GAIN_B", "1", "0.8..1.2", LOOK},
+    {"COLOR_HDR_MONO", "0", "0|1", LOOK},
+    {"GTAO_QUALITY", "off", "off|low|medium|high|ultra", LOOK},
+    {"GTAO_STRENGTH", "100", "0..200", LOOK},
+    {"GTAO_RADIUS", "1.5", "0.2..4.0", LOOK},
     {"GTAO_DEBUG", "0", "0|1", LIVE},
-    {"SSR_QUALITY", "off", "off|low|medium|high", LIVE},
-    {"SSR_STRENGTH", "65", "0..100", LIVE},
-    {"SSGI_QUALITY", "off", "off|low|medium|high", LIVE},
-    {"SSGI_BOUNCE", "100", "0..200", LIVE},
+    {"SSR_QUALITY", "off", "off|low|medium|high", LOOK},
+    {"SSR_STRENGTH", "65", "0..100", LOOK},
+    {"SSGI_QUALITY", "off", "off|low|medium|high", LOOK},
+    {"SSGI_BOUNCE", "100", "0..200", LOOK},
     {"SSRT_DEBUG", "0", "0..4", LIVE},
-    {"SUN_SHAFTS", "0", "0..100", LIVE},
-    {"HIDE_LENS_FLARE", "0", "0|1", LIVE},   // lens_flare.c: the patch set hide_lens_flare, switched live
+    {"SUN_SHAFTS", "0", "0..100", LOOK},
+    {"HIDE_LENS_FLARE", "0", "0|1", LOOK},   // lens_flare.c: the patch set hide_lens_flare, switched live
+    {"LENS_FLARE", "100", "0..300", LOOK},   // world_tune.c: the patch set lens_flare multiplies its brightness
     // scenery.c: the environment packs romfs.c serves at start (fog, bloom, light, clouds); 100 / 1 / 0 = the game's own
     {"SCENERY_SKY_FOG", "100", "25..400", RESTART},
     {"SCENERY_CAVE_FOG", "100", "0..300", RESTART},
@@ -2099,30 +2263,62 @@ static const CfgMeta metas[] = {
     {"SCENERY_CLOUD_HIGH", "0", "0|1", RESTART},
     {"SCENERY_SKY_BIOMES", "0", "0|1", RESTART},
     {"SHAFTS_DEBUG", "0", "0..2", LIVE},
-    {"MOTION_BLUR", "0", "0..100", LIVE},
+    {"MOTION_BLUR", "0", "0..100", LOOK},
     {"MOTION_BLUR_DEBUG", "0", "0..1", LIVE},
-    {"LIGHT_BEAMS", "0", "0..100", LIVE},
+    {"MOTION_BLUR_OBJECTS", "0", "0|1", LOOK},
+    {"AUTO_EXPOSURE", "0", "0..100", LOOK},
+    {"AUTO_EXPOSURE_TIME", "1.5", "0.1..20", LOOK},
+    {"AUTO_EXPOSURE_DARKEN", "2", "0..6", LOOK},
+    {"AUTO_EXPOSURE_BRIGHTEN", "1.5", "0..6", LOOK},
+    {"DEPTH_COLOR", "0", "0..100", LOOK},
+    {"DEPTH_COLOR_RANGE", "5", "0..500", LOOK},
+    {"DEPTH_COLOR_BLEND", "5", "0..500", LOOK},
+    {"DEPTH_COLOR_DARKEN", "0", "0..100", LOOK},
+    {"DEPTH_FOG", "0", "0..100", LOOK},
+    {"DEPTH_FOG_START", "20", "0..5000", LOOK},
+    {"DEPTH_FOG_END", "200", "0..10000", LOOK},
+    {"DEPTH_FOG_CUTOFF", "0", "0|1", LOOK},
+    {"DEPTH_FOG_FOCUS", "0", "0|1", LOOK},
+    {"DEPTH_FOG_COLOR", "#B8C4D0", NULL, LOOK},
+    {"DEPTH_VIEW", "off", "off|distance|ranges", LIVE},
+    {"WATERCOLOR", "0", "0..16", LOOK},
+    {"WATERCOLOR_EDGES", "50", "0..100", LOOK},
+    {"SCENE_SHARPEN", "0", "0..100", LOOK},
+    {"LIGHT_BEAMS", "0", "0..100", LOOK},
     {"LIGHT_BEAMS_DEBUG", "0", "0..2", LIVE},
+    // vk_wet.c: wet surfaces in the rain
+    {"WET_SURFACES", "0", "0..100", LOOK},
+    {"WET_PUDDLES", "60", "0..100", LOOK},
+    {"WET_ALWAYS", "0", "0..100", LOOK},
+    {"WET_DEBUG", "0", "0..2", LIVE},
+    // vk_water.c: realistic water
+    {"WATER_WAVES", "0", "0..100", LOOK},
+    {"WATER_CLARITY", "0", "0..100", LOOK},
+    {"WATER_TINT", "0", "0..100", LOOK},
+    {"WATER_TINT_COLOR", "turquoise", "turquoise|blue|green|brown|violet|red", LOOK},
+    {"WATER_CAUSTICS", "0", "0..100", LOOK},
+    {"WATER_RAIN", "0", "0..100", LOOK},
+    {"WATER_DEBUG", "0", "0..2", LIVE},
     // vk_skycolor.c: percent; 0 = the game's own cloud shadows
-    {"CLOUD_SHADOWS", "0", "0..150", LIVE},
+    {"CLOUD_SHADOWS", "0", "0..150", LOOK},
     // vk_skycolor.c: percent, and degrees of hue (0 red, 120 green, 240 blue)
-    {"ENV_BRIGHTNESS", "100", "0..400", LIVE},
-    {"ENV_HUE", "30", "0..360", LIVE},
-    {"ENV_SATURATION", "100", "0..300", LIVE},
-    {"ENV_TINT", "0", "0..100", LIVE},
-    {"SKY_BRIGHTNESS", "100", "0..400", LIVE},
-    {"SKY_HUE", "210", "0..360", LIVE},
-    {"SKY_SATURATION", "100", "0..300", LIVE},
-    {"SKY_TINT", "0", "0..100", LIVE},
+    {"ENV_BRIGHTNESS", "100", "0..400", LOOK},
+    {"ENV_HUE", "30", "0..360", LOOK},
+    {"ENV_SATURATION", "100", "0..300", LOOK},
+    {"ENV_TINT", "0", "0..100", LOOK},
+    {"SKY_BRIGHTNESS", "100", "0..400", LOOK},
+    {"SKY_HUE", "210", "0..360", LOOK},
+    {"SKY_SATURATION", "100", "0..300", LOOK},
+    {"SKY_TINT", "0", "0..100", LOOK},
     // vk_vfog.c: the volumetric fog. Percent, metres, degrees of hue
-    {"VFOG", "0", "0..100", LIVE},
+    {"VFOG", "0", "0..100", LOOK},
     {"VFOG_DEBUG", "0", "0..2", LIVE},
-    {"VFOG_HEIGHT", "30", "2..300", LIVE},
-    {"VFOG_HUE", "210", "0..360", LIVE},
+    {"VFOG_HEIGHT", "30", "2..300", LOOK},
+    {"VFOG_HUE", "210", "0..360", LOOK},
     {"VFOG_LAMPS", "100", "0..300", LIVE},
-    {"VFOG_START", "0", "0..200", LIVE},
-    {"VFOG_SUN", "100", "0..300", LIVE},
-    {"VFOG_TINT", "0", "0..100", LIVE},
+    {"VFOG_START", "0", "0..200", LOOK},
+    {"VFOG_SUN", "100", "0..300", LOOK},
+    {"VFOG_TINT", "0", "0..100", LOOK},
     // vk_wlight.c: the placed lights. The colour, brightness, reach and shadows are those of the next light placed
     {"WORLD_LIGHTS", "1", "0|1", LIVE},
     {"WORLD_LIGHTS_DEBUG", "0", "0..1", LIVE},
@@ -2132,35 +2328,35 @@ static const CfgMeta metas[] = {
     {"WORLD_LIGHT_SHADOWS", "1", "0|1", LIVE},
     // vk_particles.c: the amounts of each kind, percent (0 = that kind is off), and when they show
     {"PARTICLES_WHEN", "auto", "auto|always", LIVE},
-    {"PARTICLES_FIREFLIES", "0", "0..200", LIVE},
-    {"PARTICLES_BUTTERFLIES", "0", "0..200", LIVE},
-    {"PARTICLES_LEAVES", "0", "0..200", LIVE},
-    {"PARTICLES_ASH", "0", "0..200", LIVE},
-    {"PARTICLES_SNOW", "0", "0..200", LIVE},
-    {"RAIN_LENS", "0", "0..200", LIVE},    // vk_rain_lens.c
-    {"RAIN_DRIPS", "0", "0..200", LIVE},
+    {"PARTICLES_FIREFLIES", "0", "0..200", LOOK},
+    {"PARTICLES_BUTTERFLIES", "0", "0..200", LOOK},
+    {"PARTICLES_LEAVES", "0", "0..200", LOOK},
+    {"PARTICLES_ASH", "0", "0..200", LOOK},
+    {"PARTICLES_SNOW", "0", "0..200", LOOK},
+    {"RAIN_LENS", "0", "0..200", LOOK},    // vk_rain_lens.c
+    {"RAIN_DRIPS", "0", "0..200", LOOK},
     // vk_emitters.c: the placed emitters. Kind, amount and reach are those of the next one placed
     {"EMITTERS", "0", "0|1", LIVE},
     {"EMITTER_KIND", "fireflies", "fireflies|butterflies|leaves|embers|snow|sparkles", LIVE},
     {"EMITTER_AMOUNT", "100", "10..300", LIVE},
     {"EMITTER_RADIUS", "4", "1..20", LIVE},
     // vk_eyelight.c: the catchlight's strength (0 = the pass is off), the floor and the sky reflection, percent
-    {"EYE_LIGHT", "0", "0..200", LIVE},
-    {"EYE_LIGHT_FLOOR", "125", "0..200", LIVE},
-    {"EYE_LIGHT_SKY", "0", "0..200", LIVE},
+    {"EYE_LIGHT", "0", "0..200", LOOK},
+    {"EYE_LIGHT_FLOOR", "125", "0..200", LOOK},
+    {"EYE_LIGHT_SKY", "0", "0..200", LOOK},
     {"EYE_LIGHT_DEBUG", "0", "0..2", LIVE},
     // Both live: ray tracing set up at start changes its parts at once; turning it on from off waits for a restart,
     // which the menu says on the row (ui/menu.cpp tab_lighting)
     {"RT_PRESET", "off", "off|low|medium|high|custom", LIVE},
     {"HWRT", "off", "off|rtao|shadows|both", LIVE},
-    {"HWRT_STRENGTH", "100", "0..150", LIVE},
-    {"HWRT_SOFTNESS", "35", "0..100", LIVE},
+    {"HWRT_STRENGTH", "100", "0..150", LOOK},
+    {"HWRT_SOFTNESS", "35", "0..100", LOOK},
     {"HWRT_DEBUG", "0", "0..29", LIVE},
     {"HWRT_TEMPORAL", "1", "0|1", LIVE},
     {"HWRT_SUNLIGHT", "1", "0|1", LIVE},
     {"HWRT_LIGHTS", "1", "0|1", LIVE},
     {"HWRT_CHARS", "0", "0|1", LIVE},
-    {"HWRT_SKY", "60", "0..100", LIVE},
+    {"HWRT_SKY", "60", "0..100", LOOK},
     {"HWRT_GI", "0", "0|1", LIVE},
     {"HWRT_SHADOW_DIST", "60", "20..150", LIVE},
     {"HWRT_CASTERS", "0", "0|1", LIVE},
@@ -2171,8 +2367,10 @@ static const CfgMeta metas[] = {
     {"RT_ALPHA_CUT", "50", "0..100", LIVE},
     {"RT_MV", "1", "0|1", LIVE},
     {"UI_LAYOUT", "", NULL, LIVE},
+    {"MOVE_SPEED_SITES", "0", "0|1", LIVE},     // switched by movement.c while a speed is not 1
+    {"STAMINA_COST_SITES", "0", "0|1", LIVE},   // switched by movement.c while a stamina setting is not the game's
     {"RAGDOLL_SITES", "0", "0|1", LIVE},     // switched by ragdoll.c at the first press
-    {"ANIM_SITES", "0", "0|1", LIVE},        // switched by anim_player.c at the first animation
+    {"ANIM_SITES", "0", "0|1", LIVE},        // switched by anim_player.c at the first animation, by actor_walk.c at the first walk
     {"UI_LAYOUT_SITES", "0", "0|1", LIVE},   // switched by ui_layout.c while UI_LAYOUT moves a panel
     {"INV_CAM", "0", "0|1", LIVE},
     {"INV_CAM_TRANSITION_MS", "350", "0..2000", LIVE},
@@ -2231,14 +2429,14 @@ static const CfgMeta metas[] = {
     {"FREECAM_READOUT", "0", "0|1", LIVE},
     {"FREECAM_AIM_HEIGHT", "0", "-2..5", LIVE},
     {"FREECAM_FLIGHT_SMOOTH", "0", "0..2", LIVE},
-    {"DOF_ENABLE", "off", "off|freecam|always", LIVE},
-    {"DOF_STYLE", "disc", "disc|gaussian|hex|anamorphic|ring", LIVE},
-    {"DOF_FOCUS_MODE", "auto", "auto|manual|link", LIVE},
-    {"DOF_FOCUS_DIST", "8", "0.5..200", LIVE},
-    {"DOF_APERTURE", "2.8", "1.4..16", LIVE},
-    {"DOF_MAX_BLUR", "16", "4..32", LIVE},
-    {"DOF_NEAR_BLUR", "100", "0..100", LIVE},
-    {"DOF_BOKEH_GAIN", "35", "0..100", LIVE},
+    {"DOF_ENABLE", "off", "off|freecam|always", LOOK},
+    {"DOF_STYLE", "disc", "disc|gaussian|hex|anamorphic|ring", LOOK},
+    {"DOF_FOCUS_MODE", "auto", "auto|manual|link", LOOK},
+    {"DOF_FOCUS_DIST", "8", "0.5..200", LOOK},
+    {"DOF_APERTURE", "2.8", "1.4..16", LOOK},
+    {"DOF_MAX_BLUR", "16", "4..32", LOOK},
+    {"DOF_NEAR_BLUR", "100", "0..100", LOOK},
+    {"DOF_BOKEH_GAIN", "35", "0..100", LOOK},
     {"CHEAT_ARROWS", "0", "0|1", LIVE},
     {"DREAM_HOME", "0", "0|1", RESTART},
     {"RANDOM_ENEMIES", "0", "0|1", RESTART},
@@ -2309,7 +2507,6 @@ static const CfgMeta metas[] = {
     {"HEALTH_REGEN_DELAY", "5", "0..60", LIVE},    // seconds since the last hit
     {"DROP_COPIES", "0", "0..20", LIVE},
     {"CHEAT_FALL_DAMAGE", "0", "0|1", LIVE},
-    {"CHEAT_GLIDER", "0", "0|1.5|2|3", LIVE},
     {"CHEAT_PICKUP", "0", "0|2|4|8", LIVE},
     {"CHEAT_STEALTH", "0", "0|1", LIVE},
     {"CHEAT_AMIIBO", "0", "0|1", LIVE},
@@ -2324,8 +2521,6 @@ static const CfgMeta metas[] = {
     {"CHEAT_QUICKFIRE", "0", "0|1", LIVE},
     {"CHEAT_SWORD_BEAM", "0", "0|1", LIVE},
     {"CHEAT_NO_SLIP", "0", "0|1", LIVE},
-    {"CHEAT_CLIMB_SPEED", "0", "0|1", LIVE},
-    {"CHEAT_SWIM_SPEED", "0", "0|1", LIVE},
     {"CHEAT_DIVE_BOOST", "0", "0|1", LIVE},
     {"CHEAT_JUMP_HIGHER", "0", "0|1", LIVE},
     {"CHEAT_ALWAYS_RUN", "0", "0|1", LIVE},
@@ -2338,16 +2533,53 @@ static const CfgMeta metas[] = {
     {"CHEAT_BLOOD_MOON", "0", "0|1", LIVE},
     {"CHEAT_SHIELD_SURF", "0", "0|1", LIVE},
     {"CHEAT_MASK", "0", "0|1", LIVE},
+    {"CHEAT_ANIMALS", "0", "0|1", LIVE},   // animals_calm.c
     {"CHEAT_FAIRIES", "0", "0|1", LIVE},
     {"CHEAT_NO_FAIRY", "0", "0|1", LIVE},
     {"CHEAT_ARROW_MATERIALS", "0", "0|1", LIVE},
     {"CHEAT_ATTACK_SPEED", "0", "0|1.5|2", LIVE},
-    {"CHEAT_DAY_LENGTH", "0", "0|2|3|4", LIVE},
+    {"CHEAT_DAY_LENGTH", "0", "0|2|3|4|1/2|1/5|1/10|1/30", LIVE},
+    // movement.c, the Cheats page's Movement and Stamina groups: multipliers of the game's own value
+    {"SPEED_WALK", "1", "0.25..5", LIVE},
+    {"SPEED_RUN", "1", "0.25..5", LIVE},
+    {"SPEED_CLIMB", "1", "0.25..5", LIVE},    // an older cheat_climb_speed = 1 is read as 2.5 (migrate)
+    {"SPEED_SWIM", "1", "0.25..5", LIVE},     // an older cheat_swim_speed = 1 is read as 3
+    {"SPEED_GLIDER", "1", "0.25..10", LIVE},  // an older cheat_glider = 1.5, 2 or 3 is read as 4.3, 5.7 or 8.6
+    {"MOON_JUMP", "off", "off|x|y|b|l|r|zl|zr|lclick|rclick", LIVE},   // the button to hold
+    {"MOON_JUMP_SPEED", "10", "1..50", LIVE},   // metres per second
+    {"GRAVITY_LINK", "1", "0..5", LIVE},
+    {"GRAVITY_WORLD", "1", "0..5", LIVE},
+    {"GLIDER_FLOAT", "0", "0|1", LIVE},
+    {"LINK_SIZE", "1", "0.2..5", LIVE},
+    {"STAMINA_DRAIN", "1", "0..5", LIVE},
+    {"STAMINA_RECOVERY", "1", "0..5", LIVE},
+    {"STAMINA_FREE_SPRINT", "0", "0|1", LIVE},
+    {"STAMINA_FREE_GLIDE", "0", "0|1", LIVE},
+    {"STAMINA_FREE_CLIMB", "0", "0|1", LIVE},
+    {"STAMINA_FREE_SWIM", "0", "0|1", LIVE},
     // world_env.c, the Cheats tab's World group: an hour held (or the clock held where it is), a forced weather, the
     // Blood Moon's sky palette in percent (only its look; the event is not started)
+    // look_presets.c: the preset of each part of the world (a file name of look-presets/ without .txt, "none"), when
+    // the day and the night start, and how long a change takes
+    {"LOOK_AUTO", "0", "0|1", LIVE},
+    {"LOOK_FALLBACK", "none", NULL, LIVE},
+    {"LOOK_DAY", "none", NULL, LIVE},
+    {"LOOK_NIGHT", "none", NULL, LIVE},
+    {"LOOK_SKY", "none", NULL, LIVE},
+    {"LOOK_DEPTHS", "none", NULL, LIVE},
+    {"LOOK_CAVE", "none", NULL, LIVE},
+    {"LOOK_SHRINE", "none", NULL, LIVE},
+    {"LOOK_DAY_START", "06:00", NULL, LIVE},
+    {"LOOK_NIGHT_START", "19:00", NULL, LIVE},
+    {"LOOK_FADE", "30", "0..180", LIVE},
+    {"LOOK_AREA_FADE", "2", "0..10", LIVE},
+    {"LOOK_WEATHER", "0", "0|1", LIVE},
     {"WORLD_TIME", "game", "game|hold|0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23", LIVE},
-    {"WORLD_WEATHER", "game", "game|clear|cloudy|rain|heavy_rain|snow|heavy_snow|thunderstorm|thunder_rain|sunshower", LIVE},
-    {"WORLD_BLOOD_SKY", "0", "0..100", LIVE},
+    {"WORLD_TIME_MIN", "0", "0..59", LIVE},
+    {"WORLD_WEATHER", "game", "game|clear|cloudy|rain|heavy_rain|snow|heavy_snow|thunderstorm|thunder_rain|sunshower", LOOK_WX},
+    {"WORLD_CLIMATE", "game", "game|hyrule_field|north_hyrule|hebra|tabanta|snowfield|gerudo_desert|gerudo_highlands|gerudo_snow|eldin|death_mountain|akkala|lanayru|hateno|faron|south_necluda|dark_woods|lost_woods|korok_forest|sky_islands|hebra_sky|gerudo_sky|depths", LOOK_WX},
+    {"WORLD_CLOUDS", "0", "0..20", LOOK_WX},
+    {"WORLD_BLOOD_SKY", "0", "0..100", LOOK_WX},
     {"MENU_SPLIT", "0.58", "0.30..0.80", LIVE},
     {"TEX_HEAP_EXTRA_MB", "0", "0..16384", RESTART},
 };
@@ -2396,7 +2628,7 @@ static void add(char *key, char *value, int line) {
 // 0.1.9 had the Xbox prompts as a pad layout: pad_layout = xbox_prompts is pad_layout = nintendo with prompts = xbox.
 // Read as those two, which the menu shows and the next cfg_save writes; a prompts line of the file's own wins. The
 // value still works from the environment (input_pad_layout_pick, input_prompts_pick).
-static void migrate(void) {
+static void migrate_pad_layout(void) {
     CfgEntry *layout = NULL, *prompts = NULL;
     for (int i = 0; i < n_entries; i++) {
         if (!strcmp(entries[i].key, "PAD_LAYOUT")) layout = &entries[i];
@@ -2409,6 +2641,40 @@ static void migrate(void) {
     if (!prompts && n_entries < CFG_MAX_KEYS) entries[n_entries++] = (CfgEntry){strdup("PROMPTS"), strdup("xbox"), 1, 0};
     rt_log("cfg: totk.ini pad_layout = xbox_prompts is read as pad_layout = nintendo and prompts = %s",
            prompts ? prompts->value : "xbox");
+}
+
+// Up to 1.8.0 the climbing, swimming and glider speeds were cheats with fixed steps: cheat_climb_speed = 1 played 2.5
+// times the speed, cheat_swim_speed = 1 three times. cheat_glider = 1.5, 2 or 3 was the distance of a step (the game's is
+// 0.35), so 4.3, 5.7 or 8.6 times the speed. Read as the free multipliers
+// that took their place (movement.c), which the next cfg_save writes in the old line's stead; a line of the new
+// setting wins.
+static void migrate_speeds(void) {
+    static const struct { const char *on, *old, *now; } moved[] = {   // on: what "1" stood for, NULL for a step
+        {"2.5", "CHEAT_CLIMB_SPEED", "SPEED_CLIMB"}, {"3", "CHEAT_SWIM_SPEED", "SPEED_SWIM"}, {NULL, "CHEAT_GLIDER", "SPEED_GLIDER"}};
+    for (size_t m = 0; m < sizeof moved / sizeof *moved; m++) {
+        CfgEntry *was = NULL, *now = NULL;
+        for (int i = 0; i < n_entries; i++) {
+            if (!strcmp(entries[i].key, moved[m].old)) was = &entries[i];
+            if (!strcmp(entries[i].key, moved[m].now)) now = &entries[i];
+        }
+        if (!was || !was->value) continue;
+        double v = strtod(was->value, NULL);
+        char times[16];
+        snprintf(times, sizeof times, "%.1f", v / 0.35 < 10 ? v / 0.35 : 10.0);
+        const char *to = !(v > 0) ? NULL : moved[m].on ? moved[m].on : times;
+        if (to && !now && n_entries < CFG_MAX_KEYS) {
+            entries[n_entries++] = (CfgEntry){strdup(moved[m].now), strdup(to), 1, 0};
+            rt_log("cfg: totk.ini %s = %s is read as %s = %s", moved[m].old, was->value, moved[m].now, to);
+        }
+        free(was->value);
+        was->value = NULL;
+        was->removed = 1;   // cfg_save drops the old line
+    }
+}
+
+static void migrate(void) {
+    migrate_pad_layout();
+    migrate_speeds();
 }
 
 // The setup accepts CR, LF and CRLF. Use the same boundaries when reading settings and editing the file.
@@ -2846,9 +3112,12 @@ int cfg_screen_size(unsigned out[2]) {
     return 1;
 }
 
+static const char *overlay_get(const char *name);
+
 const char *cfg_get(const char *name) {
     const char *v = raw_get(name);
     if (strncmp(name, PREFIX, PREFIX_LEN)) return v;
+    if (!RT_ONLINE && !strcasecmp(name + PREFIX_LEN, "COOP")) return NULL;   // no session in a build without online co-op
     if ((!v || !*v) && !strcasecmp(name + PREFIX_LEN, "COOP")) {
         // Synthesize TOTK_COOP from the Online tab's settings when TOTK_COOP is not explicitly set.
         const char *mode = cfg_online() ? raw_get("TOTK_COOP_MODE") : NULL;
@@ -2885,9 +3154,15 @@ const char *cfg_get(const char *name) {
 }
 
 // Whether name's value comes from the player (the environment or totk.ini), not a profile or the table.
-int cfg_is_set(const char *name) { return raw_get(name) != NULL; }
+// While a look preset covers it, a setting counts as set when the preset moves it off its default, as in a file.
+int cfg_is_set(const char *name) {
+    const char *o = overlay_get(name);
+    return o ? strcmp(o, cfg_meta(name)->def) != 0 : raw_get(name) != NULL;
+}
+int cfg_stored_is_set(const char *name) { return raw_get(name) != NULL; }
 
 unsigned cfg_version(void) { return __atomic_load_n(&version, __ATOMIC_ACQUIRE); }
+unsigned cfg_set_version(void) { return __atomic_load_n(&set_version, __ATOMIC_ACQUIRE); }
 
 int cfg_from_env(const char *name) { return getenv(name) != NULL; }
 
@@ -2909,6 +3184,7 @@ void cfg_set(const char *name, const char *value) {
         entries[n] = (CfgEntry){strdup(key), strdup(value), 1, 0};
         __atomic_store_n(&n_entries, n + 1, __ATOMIC_RELEASE);
     }
+    __atomic_add_fetch(&set_version, 1, __ATOMIC_RELEASE);
     __atomic_add_fetch(&version, 1, __ATOMIC_RELEASE);
     plat_mutex_unlock(&set_lock);
 }
@@ -2937,7 +3213,7 @@ int cfg_reset(const char *const *keys, int n) {
             entries[i].removed = 1;
         }
     }
-    if (done) __atomic_add_fetch(&version, 1, __ATOMIC_RELEASE);
+    if (done) __atomic_add_fetch(&set_version, 1, __ATOMIC_RELEASE), __atomic_add_fetch(&version, 1, __ATOMIC_RELEASE);
     plat_mutex_unlock(&set_lock);
     return done;
 }
@@ -2958,12 +3234,37 @@ void cfg_each_active(void (*cb)(const char *key, const char *value, int from_env
     }
 }
 
+static unsigned meta_hash(const char *s) {
+    unsigned h = 2166136261u;
+    while (*s) h = (h ^ (unsigned char)*s++) * 16777619u;
+    return h ^ h >> 15;
+}
+
 const CfgMeta *cfg_meta(const char *key) {
     char k[64];
     snprintf(k, sizeof k, "%s", key);
     const char *name = norm_key(k);
-    for (size_t i = 0; i < sizeof metas / sizeof *metas; i++)
-        if (!strcmp(metas[i].key, name)) return &metas[i];
+    // A fading look preset makes every reader parse its settings again several times a second, so the row is found
+    // through a table built at the first call. A slot goes from 0 to the same row number whichever thread fills it.
+    enum { SLOTS = 4096 };
+    static uint16_t slots[SLOTS];
+    static int built;
+    _Static_assert(sizeof metas / sizeof *metas < SLOTS / 2, "the settings table outgrew its index");
+    if (!__atomic_load_n(&built, __ATOMIC_ACQUIRE)) {
+        static PlatMutex build_lock = PLAT_MUTEX_INIT;
+        plat_mutex_lock(&build_lock);
+        if (!built) {
+            for (size_t i = 0; i < sizeof metas / sizeof *metas; i++) {
+                unsigned h = meta_hash(metas[i].key) % SLOTS;
+                while (slots[h] && strcmp(metas[slots[h] - 1].key, metas[i].key)) h = (h + 1) % SLOTS;
+                if (!slots[h]) slots[h] = (uint16_t)(i + 1);   // the first of two equal rows, as a search would find
+            }
+            __atomic_store_n(&built, 1, __ATOMIC_RELEASE);
+        }
+        plat_mutex_unlock(&build_lock);
+    }
+    for (unsigned h = meta_hash(name) % SLOTS; slots[h]; h = (h + 1) % SLOTS)
+        if (!strcmp(metas[slots[h] - 1].key, name)) return &metas[slots[h] - 1];
     return NULL;
 }
 
@@ -2985,7 +3286,103 @@ int cfg_inventory_member(const char *name) {
     return 0;
 }
 
+// The effects bypass (fx_bypass.c): while it is on, every picture effect of the port reads as the game's own look. It
+// is a state of this run, never a setting: the stored values are not touched, so switching it off brings back exactly
+// what the player had, and nothing of it can reach totk.ini. A new picture effect gets one row here, with the value
+// that turns it off. The settings read only at start (the scenery packs), the shadow maps' size and reach, the
+// resolution, the upscaler and the display's HDR output are not effects laid over the picture and stay as they are.
+static const struct { const char *key, *value; } BYPASSED[] = {
+    {"COLOR_BYPASS", "1"},    {"SMAA", "off"},         {"MSAA", "off"},          {"FXAA", "1"},
+    {"CEL_SHADING", "1"},     {"EYE_LIGHT", "0"},      {"GTAO_QUALITY", "off"},  {"SSR_QUALITY", "off"},
+    {"SSGI_QUALITY", "off"},  {"HWRT", "off"},         {"RTGI", "0"},            {"CONTACT_SHADOWS", "0"},
+    {"PCSS", "0"},            {"SUN_SHAFTS", "0"},     {"LIGHT_BEAMS", "0"},     {"WORLD_LIGHTS", "0"},
+    {"FOG", "100"},           {"MOTION_BLUR", "0"},    {"HIDE_LENS_FLARE", "0"}, {"DOF_ENABLE", "off"},
+    {"SCENE_SHARPEN", "0"},
+    {"WATERCOLOR", "0"},
+    {"DEPTH_COLOR", "0"}, {"DEPTH_FOG", "0"}, {"DEPTH_VIEW", "off"},
+    {"AUTO_EXPOSURE", "0"},
+    {"LENS_FLARE", "100"},    {"VFOG", "0"},           {"CLOUD_SHADOWS", "0"},
+    {"SKY_BRIGHTNESS", "100"}, {"SKY_SATURATION", "100"}, {"SKY_TINT", "0"},
+    {"ENV_BRIGHTNESS", "100"}, {"ENV_SATURATION", "100"}, {"ENV_TINT", "0"},
+    {"PARTICLES_FIREFLIES", "0"}, {"PARTICLES_BUTTERFLIES", "0"}, {"PARTICLES_LEAVES", "0"}, {"PARTICLES_ASH", "0"},
+    {"PARTICLES_SNOW", "0"},  {"EMITTERS", "0"},       {"RAIN_LENS", "0"},       {"RAIN_DRIPS", "0"},
+    {"WET_SURFACES", "0"},    {"WATER_WAVES", "0"},    {"WATER_CLARITY", "0"},   {"WATER_TINT", "0"},
+    {"WATER_CAUSTICS", "0"},  {"WATER_RAIN", "0"},
+};
+static int effects_bypass;
+
+int cfg_effects_bypass(void) { return __atomic_load_n(&effects_bypass, __ATOMIC_ACQUIRE); }
+
+void cfg_effects_bypass_set(int on) {
+    __atomic_store_n(&effects_bypass, on != 0, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&version, 1, __ATOMIC_RELEASE);   // after the state: whoever sees the new number reads it
+}
+
+// The overlay: values look presets (look_presets.c) lay over the settings without changing them. cfg_value and the
+// functions over it return an overlaid value; cfg_get, cfg_save and the menu's rows keep to the player's own, so
+// totk.ini never sees one, and taking the overlay away hands every setting back. A pointer cfg_value handed out has to
+// stay valid, so a value that repeats is kept for good and the numbers of a fade go round a ring per setting: a
+// reader parses a number at once, and the ring lasts a second or more at the rate they change.
+enum { OVER_RING = 32, OVER_TEXTS = 512 };
+typedef struct { const char *value; char (*ring)[16]; unsigned next; } Over;
+static Over over[sizeof metas / sizeof *metas];
+static int over_on;   // settings overlaid now
+
+static const char *overlay_get(const char *name) {
+    if (!__atomic_load_n(&over_on, __ATOMIC_ACQUIRE)) return NULL;
+    const CfgMeta *m = cfg_meta(name);
+    return m && m->live & CFG_LOOK ? __atomic_load_n(&over[m - metas].value, __ATOMIC_ACQUIRE) : NULL;
+}
+
+static const char *kept_text(const char *v) {
+    static const char *texts[OVER_TEXTS];
+    static int n;
+    for (int i = 0; i < n; i++)
+        if (!strcmp(texts[i], v)) return texts[i];
+    return n < OVER_TEXTS ? texts[n++] = strdup(v) : strdup(v);
+}
+
+int cfg_overlay_set(const CfgMeta *m, const char *value, int passing) {
+    char var[80];
+    if (!(m->live & CFG_LOOK)) return 0;
+    Over *o = &over[m - metas];
+    if (value) {
+        snprintf(var, sizeof var, PREFIX "%s", m->key);
+        if (getenv(var)) value = NULL;   // the environment wins over a preset too
+    }
+    plat_mutex_lock(&set_lock);
+    const char *old = o->value;
+    int change = value ? !old || strcmp(old, value) : old != NULL;
+    if (change) {
+        if (value && passing && strlen(value) < sizeof *o->ring) {
+            if (!o->ring) o->ring = calloc(OVER_RING, sizeof *o->ring);
+            char *slot = o->ring[o->next++ % OVER_RING];
+            snprintf(slot, sizeof *o->ring, "%s", value);
+            value = slot;
+        } else if (value) value = kept_text(value);
+        __atomic_store_n(&o->value, value, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&over_on, (value != NULL) - (old != NULL), __ATOMIC_RELEASE);
+    }
+    plat_mutex_unlock(&set_lock);
+    return change;
+}
+
+void cfg_overlay_commit(void) { __atomic_add_fetch(&version, 1, __ATOMIC_RELEASE); }
+int cfg_overlaid(const char *name) { return overlay_get(name) != NULL; }
+
 const char *cfg_value(const char *name) {
+    if (cfg_effects_bypass() && !strncasecmp(name, PREFIX, sizeof PREFIX - 1))
+        for (size_t i = 0; i < sizeof BYPASSED / sizeof *BYPASSED; i++)
+            if (!strcasecmp(BYPASSED[i].key, name + sizeof PREFIX - 1)) return BYPASSED[i].value;
+    return cfg_own_value(name);
+}
+
+const char *cfg_own_value(const char *name) {
+    const char *o = overlay_get(name);
+    return o ? o : cfg_stored(name);
+}
+
+const char *cfg_stored(const char *name) {
     if (cfg_inventory_member(name) && cfg_meta(name)) {
         const char *m = cfg_get(PREFIX "INVENTORY_PLUS");
         if (m && !strcmp(m, "0")) return "0";
@@ -3002,23 +3399,32 @@ static double default_number(const char *name) {
     return strtod(cfg_meta(name)->def, NULL);
 }
 
-double cfg_double(const char *name) {
-    const char *v = cfg_value(name);
+static double to_double(const char *name, const char *v) {
     char *end;
     double d = strtod(v, &end);
     return end == v || *end || !isfinite(d) ? default_number(name) : d;
 }
+double cfg_double(const char *name) { return to_double(name, cfg_value(name)); }
+double cfg_stored_double(const char *name) { return to_double(name, cfg_stored(name)); }
 
-int cfg_int(const char *name) {
-    const char *v = cfg_value(name);
+double cfg_own_double(const char *name) { return to_double(name, cfg_own_value(name)); }
+
+static int to_int(const char *name, const char *v) {
     char *end;
     long long l = strtoll(v, &end, 10);
+    if (*end == '.' && cfg_overlaid(name)) return (int)lround(to_double(name, v));   // a whole-number setting mid-fade
     return end == v || *end || l < INT_MIN || l > INT_MAX ? (int)default_number(name) : (int)l;
 }
 
-int cfg_bool(const char *name) { return strcmp(cfg_value(name), "0") != 0; }
+int cfg_int(const char *name) { return to_int(name, cfg_value(name)); }
+int cfg_own_int(const char *name) { return to_int(name, cfg_own_value(name)); }
 
-int cfg_online(void) { return RT_V143 && cfg_bool("TOTK_ONLINE_TAB"); }
+int cfg_bool(const char *name) { return strcmp(cfg_value(name), "0") != 0; }
+int cfg_own_bool(const char *name) { return strcmp(cfg_own_value(name), "0") != 0; }
+int cfg_stored_int(const char *name) { return to_int(name, cfg_stored(name)); }
+int cfg_stored_bool(const char *name) { return strcmp(cfg_stored(name), "0") != 0; }
+
+int cfg_online(void) { return RT_ONLINE && RT_V143 && cfg_bool("TOTK_ONLINE_TAB"); }
 
 // ---- cfg_save: the file as lines, each with its line ending
 typedef struct { const char *s; size_t n, body; } Line;   // n includes the line ending, body excludes it
@@ -3286,5 +3692,6 @@ void cfg_init(void) {
 const char *cfg_scene_upscaler(void) {
     if (!cfg_is_set("TOTK_SCENE_UPSCALER")) return cfg_bool("TOTK_DLAA") ? "dlss" : "off";
     const char *v = cfg_value("TOTK_SCENE_UPSCALER");
-    return !strcmp(v, "dlss") ? "dlss" : !strcmp(v, "fsr3") ? "fsr3" : !strcmp(v, "fsr4") ? "fsr4" : "off";
+    return !strcmp(v, "dlss") ? "dlss" : !strcmp(v, "fsr3") ? "fsr3" : !strcmp(v, "fsr4") ? "fsr4"
+         : !strcmp(v, "taa") ? "taa" : "off";
 }

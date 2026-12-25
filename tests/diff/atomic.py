@@ -24,7 +24,7 @@ import unicorn as uc
 from unicorn import arm64_const as A
 
 from common import BUF, BUF_SIZE, ROOT, Emu, build_harness, diff_state, dis, rand_fpcr, rand_v, rand_x, run_harness
-from lifter import Lifter
+from lifter import lift
 
 BUF_MID = BUF + 0x10000
 CODE = 0x7220000000
@@ -165,11 +165,10 @@ def main():
     ts = tests(r)
     code = [CLREX, 0, 0, 0]
     bodies = []
-    lifter = Lifter(0, 'c')
     for i, (words, _, _) in enumerate(ts):
         pc = CODE + SLOT * (i + 1)
         code += words + [0] * (SLOT // 4 - len(words))
-        bodies.append(' '.join(lifter.lift(w, pc + 4 * j).code for j, w in enumerate(words)))
+        bodies.append(' '.join(lift(w, pc + 4 * j).code for j, w in enumerate(words)))
     code_bytes = struct.pack(f'<{len(code)}I', *code)
     work = ROOT / 'build' / 'test' / 'atomic'
     work.mkdir(parents=True, exist_ok=True)

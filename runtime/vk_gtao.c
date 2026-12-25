@@ -99,15 +99,17 @@ static int make_pipe(VkCtx *c, VkPipelineLayout layout, const uint32_t *code, si
 static int init_gtao(VkCtx *c) {
     G.tried = 1;
     G.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
-    VkDescriptorSetLayoutBinding b[4] = {
+    VkDescriptorSetLayoutBinding b[6] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 2, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
         {.binding = 3, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 4, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 5, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
     };
     VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                            .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
-                                           .bindingCount = 4, .pBindings = b};
+                                           .bindingCount = 6, .pBindings = b};
     VkPushConstantRange pr_main = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 64};
     VkPushConstantRange pr_den  = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 48};
     VkPipelineLayoutCreateInfo l_main = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &G.dsl,
@@ -195,6 +197,27 @@ void vk_gtao_exec(VkExec *ex, const VkExecJob *j) {
                                                          VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0)
                                    : VK_NULL_HANDLE;
     if (!depth_v || !scene_v) { plat_mutex_unlock(&G.lock); return; }
+    // The fog the composite put on the scene colour, which the occlusion leaves alone (gtao_denoise.comp)
+    VkImageView fog_in_v = VK_NULL_HANDLE, fog_t_v = VK_NULL_HANDLE, half_depth_v = VK_NULL_HANDLE;
+    if (j->fog_in.img && j->fog_t.img && j->half_depth.img) {
+        fog_in_v = vk_exec_target_view(j->fog_in.img, VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_IMAGE_VIEW_TYPE_2D,
+                                       VK_IMAGE_ASPECT_COLOR_BIT, 0, j->fog_in.base_layer, 1, 0);
+        fog_t_v = vk_exec_target_view(j->fog_t.img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
+                                      VK_IMAGE_ASPECT_COLOR_BIT, 0, j->fog_t.base_layer, 1, 0);
+        half_depth_v = vk_exec_target_view(j->half_depth.img, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
+                                           VK_IMAGE_ASPECT_COLOR_BIT, 0, j->half_depth.base_layer, 1, 0);
+    }
+    int fog = fog_in_v && fog_t_v && half_depth_v;
+    // TOTK_GTAO_FOG_AB=1 with TOTK_AB: the B blocks darken the fog too, as before issue #393, to compare in one run
+    // (the fog changes from one start to the next)
+    static int fog_ab = -1;
+    if (fog_ab < 0) {
+        const char *e = cfg_get("TOTK_GTAO_FOG_AB");
+        fog_ab = e && *e == '1';
+    }
+    if (fog_ab && rt_ab()) fog = 0;
+    static int fog_was = -1;
+    if (fog_ab && fog != fog_was) fog_was = fog, rt_log("vk_gtao: A/B: fog %s", fog ? "kept" : "darkened (old)");
     VkImageView normal_v = vk_scene_normal_view(&j->normal, &j->scene);   // the shading normal, when the frame has one
 
     GtaoSnap s = read_snap();
@@ -238,18 +261,25 @@ void vk_gtao_exec(VkExec *ex, const VkExecJob *j) {
     float pc_den[12] = {
         (float)j->scene.width, (float)j->scene.height, 1.0f / (float)j->scene.width, 1.0f / (float)j->scene.height,
         s.strength, zfar, sun_v ? 1.0f : 0.0f, s.debug ? 1.0f : 0.0f,
-        znear, 0.0f, 0.0f, 0.0f
+        znear, fog ? 1.0f : 0.0f, 0.0f, 0.0f
     };
     VkDescriptorImageInfo e0 = {G.near_samp, G.ao_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo e1 = {G.lin_samp, sun_v ? sun_v : depth_v, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo e2 = {VK_NULL_HANDLE, scene_v, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w2[3] = {
+    // Not read without the fog's targets: the depth stands in for them
+    VkDescriptorImageInfo e3 = {G.near_samp, fog ? fog_in_v : depth_v, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo e4 = {G.near_samp, fog ? fog_t_v : depth_v, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo e5 = {G.near_samp, fog ? half_depth_v : depth_v, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w2[6] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &e0},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &e1},
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &e2},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &e3},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &e4},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 5, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &e5},
     };
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.den_pipe);
-    rec_push(G.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.den_layout, 0, 3, w2);
+    rec_push(G.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, G.den_layout, 0, 6, w2);
     vkCmdPushConstants(cb, G.den_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc_den, pc_den);
     vkCmdDispatch(cb, (j->scene.width + 7) / 8, (j->scene.height + 7) / 8, 1);
     vk_prof_end(cb, &p_gd, 1);
@@ -261,9 +291,9 @@ void vk_gtao_exec(VkExec *ex, const VkExecJob *j) {
     if (!G.logged) {
         G.logged = 1;
         static const char *const qn[5] = {"off", "low", "medium", "high", "ultra"};
-        rt_log("vk_gtao: full-res XeGTAO active (%ux%u, quality=%s, strength=%.0f%%, radius=%.2fm%s)",
+        rt_log("vk_gtao: full-res XeGTAO active (%ux%u, quality=%s, strength=%.0f%%, radius=%.2fm, fog %s%s)",
                j->scene.width, j->scene.height, qn[s.quality], s.strength * 100.0f, s.radius,
-               s.debug ? ", DEBUG" : "");
+               fog ? "kept" : "targets missing", s.debug ? ", DEBUG" : "");
     }
     plat_mutex_unlock(&G.lock);
 }

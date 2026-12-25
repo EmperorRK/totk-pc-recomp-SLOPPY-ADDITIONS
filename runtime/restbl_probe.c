@@ -211,8 +211,28 @@ static void probe_byml(void) {
     CHECK(restbl_grow_byml("AI/T.ainb", 7000, 7100, a, an, b, bn) == 7100, "not a BYML resource: by bytes");
 }
 
+// A mesh codec file's entry follows the unpacked size in its header, not the compressed size alone.
+static void probe_mesh_codec(void) {
+    static const char key[] = "Model/Mesh.bfres";
+    uint8_t h[RESTBL_MC_HEAD] = {'M', 'C', 'P', 'K', 1, 1};
+    wr32(h + 8, 0x22ac);
+    CHECK(restbl_mc_size(h, sizeof h) == 0x115000, "a mesh codec header: its unpacked size");
+    CHECK(!restbl_mc_size(h, sizeof h - 1) && !restbl_mc_size((const uint8_t *)"FRES12345678", 12),
+          "cut short, or no mesh codec header");
+    // compressed 74,977 -> 520,090 bytes, but unpacked 212,992 -> 1,720,320: in proportion the entry is too small
+    uint32_t guess = restbl_grow(key, 238544, 74977, 520090, 1);
+    CHECK(guess < 1720320, "a model that packs better than the game's: the guess is below its unpacked size");
+    CHECK(restbl_grow_mc(key, 238544, guess, 212992, 1720320) == 2499552, "its entry grows with the unpacked size");
+    CHECK(restbl_grow_mc(key, 238544, 238544, 212992, 204800) == 238544, "a model that shrinks keeps its entry");
+    CHECK(restbl_grow_mc(key, 0, 24576, 0, 1720320) == 2588672, "a model the game lacks: the estimate of its type");
+    CHECK(restbl_grow_mc(key, 238544, 5000000, 212992, 1720320) == 5000000 &&
+              restbl_grow_mc(key, 238544, guess, 212992, 0) == guess,
+          "a larger guess stays, and any guess when the header cannot be read");
+}
+
 int restbl_probe(void) {
     fails = 0;
+    probe_mesh_codec();
     probe_balloon();
     probe_hud_panes();
     probe_hud_minimap();

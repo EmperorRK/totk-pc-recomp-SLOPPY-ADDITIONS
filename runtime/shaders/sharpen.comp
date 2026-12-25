@@ -1,0 +1,40 @@
+// Sharpening of the finished picture before the HUD (runtime/vk_post.c, TOTK_SCENE_SHARPEN): AMD FidelityFX robust
+// contrast-adaptive sharpening (RCAS), which holds back where an edge is already at full contrast, so it draws no
+// halos. ffx/ffx_a.h and ffx/ffx_fsr1.h are AMD's headers, unmodified (MIT, ffx/LICENSE.txt).
+//
+// RCAS works on values from 0 to 1 spaced as the eye sees them. The picture is linear light, and in HDR it goes past 1,
+// so each pixel is folded into that range first (c / (1 + its largest channel), then a square root) and unfolded after.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 4, rgba16f) uniform writeonly image2D dst;
+
+layout(push_constant) uniform Params {
+    vec4 size;   // width, height, strength (above 0, up to 1), unused
+} pc;
+
+#define A_GPU 1
+#define A_GLSL 1
+#include "ffx/ffx_a.h"
+#define FSR_RCAS_F 1
+AF4 FsrRcasLoadF(ASU2 p) {
+    vec3 c = max(texelFetch(src, clamp(p, ivec2(0), ivec2(pc.size.xy) - 1), 0).rgb, vec3(0.0));
+    return vec4(sqrt(c / (1.0 + max(c.r, max(c.g, c.b)))), 1.0);
+}
+void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
+#include "ffx/ffx_fsr1.h"
+
+void main() {
+    AU2 p = gl_GlobalInvocationID.xy;
+    if (p.x >= uint(pc.size.x) || p.y >= uint(pc.size.y)) return;
+    AU4 con;
+    FsrRcasCon(con, -log2(pc.size.z));
+    AF3 c;
+    FsrRcasF(c.r, c.g, c.b, p, con);
+    c *= c;
+    c /= 1.0 - min(max(c.r, max(c.g, c.b)), 0.9995);
+    imageStore(dst, ivec2(p), vec4(c, texelFetch(src, ivec2(p), 0).a));
+}

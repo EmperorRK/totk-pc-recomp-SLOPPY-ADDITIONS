@@ -1,0 +1,35 @@
+#version 450
+#include "wet_common.glsl"
+// Wet surfaces, pass 1: how open the sky is above each quarter-size pixel, so that nothing gets wet under a roof or in a
+// cave: a climb through the shadow cascades (open_sky.glsl), then the game's own mask of interiors closes the rest.
+// The steps are jittered and averaged over the frames before (u_in, reprojected).
+
+#include "open_sky.glsl"
+
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= int(u.part.z) || q.y >= int(u.part.w)) return;
+    ivec2 p = min(q * 4 + 2, ivec2(u.size.xy) - 1);
+    float d = texelFetch(u_depth, p, 0).x, z = lin_z(d);
+    if (d <= 0.0 || d >= 0.999) {
+        imageStore(u_out, q, vec4(1.0, 1e5, 0.0, 0.0));
+        return;
+    }
+    vec2 uv = (vec2(p) + 0.5) * u.size.zw;
+    vec3 P = view_pos(uv, z), up = vec3(u.view[0].y, u.view[1].y, u.view[2].y);
+    float open = 1.0;
+    if (u.cfg.z > 0.5) {
+        vec3 O = P + depth_normal(p, P) * (0.15 + z * 0.004);
+        open = climb(O, up, ign(vec2(q) + 5.588238 * u.cam.w), 20);
+    }
+    if (u.cfg.y > 0.5) open *= 1.0 - clamp(textureLod(u_inside, uv, 0.0).g, 0.0, 1.0);
+    if (u.splits.w > 0.5) {
+        vec4 c = vec4(dot(u.reproj[0], vec4(P, 1.0)), dot(u.reproj[1], vec4(P, 1.0)), 0.0, dot(u.reproj[3], vec4(P, 1.0)));
+        vec2 h = c.xy / max(c.w, 1e-4) * vec2(0.5, -0.5) + 0.5;
+        if (c.w > 0.05 && all(greaterThan(h, vec2(0.0))) && all(lessThan(h, vec2(1.0)))) {
+            vec2 o = textureLod(u_in, h, 0.0).rg;
+            if (abs(o.g - c.w) < 0.06 * c.w + 0.15) open = mix(open, o.r, 0.93);
+        }
+    }
+    imageStore(u_out, q, vec4(open, z, 0.0, 0.0));
+}

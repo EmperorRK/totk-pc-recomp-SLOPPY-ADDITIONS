@@ -8,7 +8,7 @@ controller is connected. The default is off. Disconnect the controller to use th
 While connected, the controller also disables the quick save and load keys (F6 and F7 by default), the walk key and the free camera key in this mode.
 The setting stays on for the next connection. F1, F10, the settings menu, text entry, input scripts and the screenshot, colour grade bypass and HUD toggle keys still work.
 
-`TOTK_PAD_LAYOUT` (`pad_layout`, the *Button layout* row on the Controls tab and at the top of the Keybinds tab's buttons, live) picks which face button is Switch A, and with it moves the four face buttons as a whole:
+`TOTK_PAD_LAYOUT` (`pad_layout`, the *Button layout* row on *Controls › Controller*, live) picks which face button is Switch A, and with it moves the four face buttons as a whole:
 
 - `nintendo`: by position, as on a Switch (the table below). Each action sits where it does on a Switch: on a PlayStation pad attack (Y) is square, jump (X) triangle, A circle and B cross.
 - `xbox`: south A, east B, west X, north Y, as an Xbox pad labels them; on a PlayStation pad cross is A, circle B, square X, triangle Y, so attack is on triangle.
@@ -40,7 +40,7 @@ Esc is unbound in the game; it opens the settings menu and releases the mouse cu
 
 ## Xbox and PlayStation button prompts
 
-`TOTK_PROMPTS` (`prompts`, the *Button prompts* row on the Controls tab, read at start) picks the controller whose buttons the game's prompts show: `nintendo` (default) keeps the game's own, `xbox` shows an Xbox controller's, `playstation` a PlayStation controller's, `pc` the keyboard and mouse (PC button prompts, below).
+`TOTK_PROMPTS` (`prompts`, the *Button prompts* row on *Controls › Controller*, read at start) picks the controller whose buttons the game's prompts show: `nintendo` (default) keeps the game's own, `xbox` shows an Xbox controller's, `playstation` a PlayStation controller's, `pc` the keyboard and mouse (PC button prompts, below).
 
 - L, R, ZL, ZR, Plus and Minus become LB, RB, LT, RT, Menu and View, and the d-pad prompts a cross with an arrow for each direction meant. The letters on the keys are cut out in the game's own text font.
 - A, B, X and Y name the label of the button the pad layout presses, so each prompt names the button to press. `pad_layout = nintendo` plays an Xbox pad by position: the right button, labelled B, does Switch A (interact, confirm), and the bottom one, labelled A, does Switch B (run, cancel), so the prompts swap A with B and X with Y. `xbox` and `auto` put Switch A on the button labelled A, and the letters stay. `western` puts A and B on the buttons labelled so and X and Y where a Switch has them, so the prompts swap X with Y only: attack (Switch Y) shows X.
@@ -69,7 +69,7 @@ The action prompt (`DoCommand_00`) shows its button in a diamond whose shape giv
 
 The game's text fonts already have the four shapes (U+25CB, U+00D7, U+25B3 and U+25A1), so the action prompt's diamond uses them as text; the action prompt's button image and the button guide's images are drawn with the same shapes. The game loads `romfs-patches-playstation` (`pad_layout = nintendo`) or `romfs-patches-playstation-xbox` (`xbox`, `auto`) in place of `romfs-patches`; the setup writes both with `tools/make_romfs_patches.py --prompts playstation` and `--prompts playstation-xbox` (`tools/button_icons.py`, `playstation_icons`). With `xbox` and `auto` the diamond is laid out as for the Xbox prompts: × at the bottom, ○ on the right, □ on the left and △ at the top. At a game resolution of another shape the prompts follow the shape's UI layout as the Xbox ones do (below).
 
-The prompts are part of the game's fonts, textures and messages, so they follow the layout and not the bindings. A button remapped with a `bind_` line or on the Keybinds tab keeps the prompt the game draws for it, which then names the wrong button. Use the Xbox or PlayStation prompts with the default bindings.
+The prompts are part of the game's fonts, textures and messages, so they follow the layout and not the bindings. A button remapped with a `bind_` line or on *Controls › Keybinds* keeps the prompt the game draws for it, which then names the wrong button. Use the Xbox or PlayStation prompts with the default bindings.
 
 The game reads its UI archive and fonts once at boot, so the prompts change at the next start, also after `pad_layout` changes between `nintendo` and the others (the menu says *prompts change after restart*); the buttons change at once. Under that note the menu offers *Restart now*, as does its bottom row on every tab: after a confirmation it writes `totk.ini`, closes the game as *Quit game* does and starts the game again with the same command line, which waits until the old process is gone before it opens the log and the saves (`runtime/gfx_present.c`, `gfx_window_closed`; `plat_restart` and `plat_restart_wait` in `runtime/platform/win32.c` and `linux.c`). Progress since the last save is lost, as with *Quit game*; while the game writes a save, the confirmation waits. With `prompts = xbox` the game loads `romfs-patches-xbox` (`pad_layout = nintendo`) or `romfs-patches-xbox-label` (`xbox`, `auto`) next to `romfs-index.bin` in place of `romfs-patches` (`runtime/romfs.c`, `overlay_init`; `runtime/input_map.c`, `input_prompts_folder`): the same 60 fps patches, with the prompts drawn from the game's own files by `tools/make_romfs_patches.py --prompts xbox` or `--prompts xbox-label` (`tools/button_icons.py`, after MacNativeGames' `make_button_icons.py`), which the setup runs next to the plain one:
 
@@ -102,7 +102,7 @@ At a game resolution of another shape than 16:9 the game loads `romfs-patches-<s
 - The glyphs keep the width of the game's own, so the right-aligned guides do not run into their text. A key is a rounded square with its label cut out in the game's own text fonts (Shift: an arrow over its name); a mouse button is a mouse with that button filled and the others hollow.
 - The button guide in play draws every button from images of the Common archive (`Nt_KeyTexA/B/X/Y/L/ZL_00`, `Nt_KeyTexLSt_00` and `_01`, the stick tilted and pressed): all of them are painted with the same icons. The letters of the action prompt's diamond are one character of the Normal font each: E, an arrow for Shift, a bar for Space, L and R for the mouse buttons.
 - Y has two keys, the left mouse button and T. The button guide in play and the action prompt show the left button, which attacks there; the prompts in text (the menus' guides such as *Sort*, the dialogue log's) show T, because while a menu has the pointer the left button is that menu's A, and T presses Y everywhere (`PC_TEXT_KEYS` in `tools/button_icons.py`). With a `bind_y` line, the text prompts take its first key that is not a mouse button (its only key when all are mouse buttons).
-- They follow the bindings of the install's `totk.ini` as the setup found them: its *Drawing the keyboard and mouse prompts* step passes the file as `--binds` (the first key of each `bind_` line), and the keyboard defaults without one. After a change on the Keybinds tab run the setup again: that step alone runs, since it is keyed by the `bind_` lines (`PcPrompts` in `installer/steps.py`). The Xbox prompts follow the defaults.
+- They follow the bindings of the install's `totk.ini` as the setup found them: its *Drawing the keyboard and mouse prompts* step passes the file as `--binds` (the first key of each `bind_` line), and the keyboard defaults without one. After a change on *Controls › Keybinds* run the setup again: that step alone runs, since it is keyed by the `bind_` lines (`PcPrompts` in `installer/steps.py`). The Xbox prompts follow the defaults.
 - At a game resolution of another shape than 16:9 the game loads `romfs-patches-pc-<w>x<h>` in place of `romfs-patches-<w>x<h>`: the same prompts with that shape's UI layout, `make_romfs_patches.py --prompts pc --aspect <w>x<h> --reuse <install>\romfs-patches-pc --out <install>\romfs-patches-pc-<w>x<h>`. The setup writes one for each of the fifteen sizes it lays the UI out for, so on a display of one of those shapes the game resolution follows the display with these prompts too. At another size, without that folder, the Switch prompts stay (*off at this game resolution*).
 
 ## Window keys
@@ -116,6 +116,7 @@ At a game resolution of another shape than 16:9 the game loads `romfs-patches-<s
 | F6, F7 | | with `quicksave = 1`: quick save and quick load, as in Half-Life, with no menu; `quicksave_key` and `quickload_key` choose other keys ([Quick save](#quick-save)) |
 | `screenshot_key` (`none` by default) | Home / Guide (`screenshot_pad`) | save the next presented frame as a PNG in `screenshots/` ([Screenshots](#screenshots)) |
 | `color_bypass_key` (`none` by default) | `color_bypass_pad` (`none` by default) | toggle **Bypass grade (A/B)** live without opening the menu (configured on the **Keybinds** tab) |
+| `effects_bypass_key` (`none` by default) | `effects_bypass_pad` (`none` by default) | switch every picture effect of the port off for a before/after look, and back on with all settings as they were ([Compare without effects](graphics-suite.md#compare-without-effects)) |
 
 The Minus+Plus combo never reaches the game. In the menu the arrow keys, the D-pad or the left stick move, Enter or A selects, Q and E or L and R switch tabs, Esc or B goes back (Switch button names, as in the table above).
 
@@ -144,11 +145,22 @@ bind_Y = pad:north, key:mouse_l
 
 ## Free camera
 
-On game 1.4.3, a chosen gamepad combo or a key steps the free camera through three stages: move, lock, and off again.
-It is off by default: turn on *Free camera* on Camera & photo (`freecam_patch = 1`) and restart. `freecam_pad`
+On game 1.2.1 and 1.4.3, one gamepad button or combo, or one key, runs the free camera:
+
+| Press | Free camera off | Flying | Locked |
+|---|---|---|---|
+| tap | starts flying from the game camera's view | locks the view; Link gets the controls | flies on from the same view |
+| hold half a second | starts flying | back to the game's camera | back to the game's camera |
+
+So you can go back and forth to correct the framing or change Link's clothes: position, angle, roll and zoom stay. A
+note at the top of the picture says so when a flight starts and at its first lock. *Leave the free camera* on the Free
+camera page, or the optional `freecam_exit_pad` and `freecam_exit_key` (both `none` by default), leave as well, for a
+pad whose button sends no long press.
+
+It is off by default: turn on *Free camera* on *Camera › Free camera* (`freecam_patch = 1`) and restart. `freecam_pad`
 defaults to `capture` (a Switch Pro Controller's Capture button, Share on an Xbox Series pad, or the DualSense's mute
 button — unbound in the game, so toggling the camera never triggers a Switch action), and `freecam_key` defaults to
-`none`. Both can be changed in `totk.ini` or on the Keybinds tab (for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, the
+`none`. Both can be changed in `totk.ini` or on *Controls › Keybinds* (for example ZL+ZR+L3, LT+RT+L3 on an Xbox pad, the
 Home button, and F2; `none` turns one off). An input script can press the combo as a
 gamepad would; the keys bound to its buttons do not. While the free camera moves, the world goes on but the game gets
 no input, so Link stands where he was.
@@ -157,10 +169,10 @@ While the free camera flies, `freecam_warp_pad` (ZL+ZR and the bottom face butto
 or `freecam_warp_key` (T by default) teleports Link to where the camera is and switches the free camera off, so he is
 yours again at once. There is no distance limit. Link keeps the camera's height, so from high up he falls (and can
 take fall damage), and a far place can still be loading when he arrives. The buttons of the combo reach the game only
-once they are let go. Both are on the Keybinds tab and change live; `none` turns one off.
+once they are let go. Both are on *Controls › Keybinds* and change live; `none` turns one off.
 
 Hold `freecam_slow_pad` (the left stick's click by default) or `freecam_slow_key` (Left Shift by default) in flight to
-move, turn, roll and zoom at a fifth of the speed, for exact framing. Both are on the Keybinds tab and live.
+move, turn, roll and zoom at a fifth of the speed, for exact framing. Both are on *Controls › Keybinds* and live.
 
 More hotkeys work in flight. On a gamepad hold both triggers and press the button; positions are those of the pad, so
 *left face button* is X on an Xbox pad.
@@ -180,7 +192,7 @@ More hotkeys work in flight. On a gamepad hold both triggers and press the butto
 The undo key also works with the free camera off, for the moment right after a teleport; *Undo teleport* on the Free
 camera page does the same. Each teleport can be undone once, until Link travels or a place loads. An undo while he
 falls is safe: he takes no fall damage for the three seconds after it. After a long way
-back he may bob up and down for a few seconds until the ground there has loaded. All are on the Keybinds tab and live; `none` turns one off.
+back he may bob up and down for a few seconds until the ground there has loaded. All are on *Controls › Keybinds* and live; `none` turns one off.
 
 *Lock on to a character* works on people, enemies, horses and other animals (not fish or insects) up to 150 m away that no wall hides, near the
 middle of the picture. Follow, aim, orbit, dolly zoom and automatic focus then work on that character; with follow and
@@ -207,23 +219,31 @@ Older files without the last two load as they are.
 
 *Actors on a path*, on the same page, gives an actor a copy of the path (`runtime/actor_path.c`). Record his path, give it
 to him, clear it, record the camera's own, and *Play* runs both together on one clock. *Play / stop the actors* runs them
-without the camera. The actor is moved along and looks where he travels, but he keeps his own animation and mind, so a
-standing actor glides. The paths are forgotten when he leaves the world or the game closes.
+without the camera. The actor looks where he travels, and with *Walk along* on he walks or runs in step with the path
+(`runtime/actor_walk.c`): the clip follows the distance covered, so his feet stay put on the ground, and the game's own animation is back
+as soon as the path ends, stops or is forgotten. Past twice the pace his run was made for he slides a little. He glides in
+the pose he has when *Walk along* is off, when the path hangs more than half a metre over the floor (*Stay on the ground*
+off), and when his kind has no walking animation: fish, insects, Chuchus, Keese and Like Likes, for example. His
+mind stays his own. The paths are forgotten when he leaves the world or the game closes.
 
-*Pause the world* on the Free camera page, or `pause_key` and `pause_pad` on the Keybinds tab (both `none` by default),
+*Pause the world* on the Free camera page, or `pause_key` and `pause_pad` on *Controls › Keybinds* (both `none` by default),
 stops Link, enemies, physics, weather, effects and sound where they are. The free camera and the settings menu keep
 working, so you can fly around a moment and take its picture. Press it again and everything goes on from there. It is
 not there while the game pauses by itself (the inventory, a load, a film), and a teleport or a quick load ends it.
 
 The game HUD (hearts, minimap, icons, text) hides on its own while the free camera is on and comes back when it
-leaves (`hud_toggle_auto = 1`, the default; the *Hide HUD with free camera* row on Camera & photo). A separate
+leaves (`hud_toggle_auto = 1`, the default; the *Hide HUD with free camera* row on *Camera › Free camera*). A separate
 rebindable toggle hides or shows it at any time, for a clean screenshot with the free camera off: `hud_toggle_key`
 (F12 by default) or `hud_toggle_pad` (a gamepad button or combo, Home included; `none` by default), both on the
 Keybinds tab and live. The F1 settings menu stays visible either way.
 
+The game's menus always show, also with the HUD hidden: the inventory, the map, the ability wheel and the D-pad menus,
+ZGW's among them. The text of a conversation shows while the free camera hides the HUD, so you can talk to people with
+the view locked; it stays hidden if you hid the HUD yourself, with the toggle or with `freecam_hide_hud = always`.
+
 `first_person_key` (none by default) or `first_person_pad` (`none`, `l+r+lstick` or `zl+zr+lstick`) turns the
 first-person camera on or off in play on game 1.2.1 and 1.4.3, the same as the *First-person camera* row on Camera &
-photo, and the change is saved. Both are on the Keybinds tab and live. The game's own first-person view (right stick
+photo, and the change is saved. Both are on *Controls › Keybinds* and live. The game's own first-person view (right stick
 click, C) is a separate thing and keeps its binding.
 
 `ragdoll_key` or `ragdoll_pad` (`none`, `l+r+west` or `zl+zr+west`), both `none` by default, makes Link go
@@ -237,9 +257,9 @@ tab and live.
 
 `hood_key` or `hood_pad` (`none`, `l+r+east` or `zl+zr+east`), both `none` by default, lowers or raises
 the Hylian Hood in play, on game 1.2.1 and 1.4.3, at every upgrade level and without a visit to Cece in Hateno Village.
-Other headgear gets a short message. The change is part of your save, as when Cece does it. Both are on the Keybinds tab and live.
+Other headgear gets a short message. The change is part of your save, as when Cece does it. Both are on *Controls › Keybinds* and live.
 
-With depth of field on (Camera & photo), `dof_measure_key` (F5 by default) or `dof_measure_pad` (`none` by default)
+With depth of field on (*Camera › Photos*), `dof_measure_key` (F5 by default) or `dof_measure_pad` (`none` by default)
 measures the distance to whatever is in the centre of the frame and locks the focus there: it sets *Focus distance*
 and switches *Focus mode* to Manual, with a short note at the top of the picture. The *Measure focus
 distance* row does the same from the menu, and *Reset focus distance* returns the distance to 8 m.
@@ -352,7 +372,7 @@ a step.
 DrawnBow with ZR held). The game's camera inversion and gamepad response remain in effect. `mouse_sens` scales raw
 counts, with the same meaning as in 0.3.10 (the free camera turns 0.08 degrees a count at 1, and now every other camera
 does too); its scale differs from the stick-emulation mode.
-The Controls tab switches between *Direct* and *Stick emulation* (`mouse_mode = stick`).
+*Controls › Mouse* switches between *Direct* and *Stick emulation* (`mouse_mode = stick`).
 The orbit camera keeps its desired pitch at the final angular output, including stationary frames, so a later game
 filter cannot recenter it. The persistent filter state accounts for the camera's current vertical offset instead of
 accumulating corrections. A gamepad vertical input releases that mouse target to the game's own. The game's
@@ -385,7 +405,7 @@ On 1.1.0 and 1.2.1 `mouse_aim_scale` has no effect (the bow-in-hand state is not
 
 In stick-emulation mode, mouse motion (raw input) becomes right-stick deflection. Each presented frame takes the counts moved since the last frame, divides by the frame time and sets the deflection to `counts per second * TOTK_MOUSE_SENS / 3000` of full, held for that frame, so the turn rate does not depend on the frame rate. This is not mouselook: the game's stick curve and dead zone still apply, so very slow movements do nothing and a fast flick saturates. The mouse deflection competes with the gamepad and arrow keys by the larger-deflection rule.
 
-`TOTK_MOUSE_CAMERA` (`mouse_camera`, the *Mouse capture* row of the Controls tab: `on`, `off` or `auto`, default `on`) decides whether the cursor is captured at all. `off`: no mouse camera and no capture, whatever `mouse_sens` and the gameplay tweaks ask, so a controller player's pointer stays free for another program beside the game (such as the ZGW companion's Compendium). `auto`: the cursor is captured while keyboard and mouse are the device used last and freed as soon as the gamepad is used; a key press or a mouse click in the window captures it again (the click does not reach the game), while moving the mouse alone does not, so the pointer can travel across the window to another program. `on` behaves as before. `TOTK_MOUSE_SENS` (0 to 10, default 1; higher turns faster, 0 turns the mouse camera and the cursor capture off). While the window is the foreground window the cursor is hidden and confined to the client area. It is released on focus loss, minimise, while F11 changes the window, during a size or move loop and while a text entry is open. Esc releases it by hand: the cursor shows, the mouse camera and mouse buttons stop, and the window can be moved, minimised or closed. A mouse click inside the client area captures it again; that click does not reach the game. `cursor_key` (`TOTK_CURSOR_KEY`, a key name of the bindings, F9 by default, `none` for no key; the *Cursor key* row of the Keybinds tab sets it by pressing the key) frees it the same way without opening the menu, and its next press captures it again; the keyboard and the gamepad keep playing meanwhile, and while the key is set it presses no binding. Activating the window by a click on its title bar or border does not capture, so it can be dragged or closed right away; Alt+Tab or a click in the client area captures as before. `TOTK_INPUT=none` disables the capture too.
+`TOTK_MOUSE_CAMERA` (`mouse_camera`, the *Mouse capture* row on *Controls › Mouse*: `on`, `off` or `auto`, default `on`) decides whether the cursor is captured at all. `off`: no mouse camera and no capture, whatever `mouse_sens` and the gameplay tweaks ask, so a controller player's pointer stays free for another program beside the game (such as the ZGW companion's Compendium). `auto`: the cursor is captured while keyboard and mouse are the device used last and freed as soon as the gamepad is used; a key press or a mouse click in the window captures it again (the click does not reach the game), while moving the mouse alone does not, so the pointer can travel across the window to another program. `on` behaves as before. `TOTK_MOUSE_SENS` (0 to 10, default 1; higher turns faster, 0 turns the mouse camera and the cursor capture off). While the window is the foreground window the cursor is hidden and confined to the client area. It is released on focus loss, minimise, while F11 changes the window, during a size or move loop and while a text entry is open. Esc releases it by hand: the cursor shows, the mouse camera and mouse buttons stop, and the window can be moved, minimised or closed. A mouse click inside the client area captures it again; that click does not reach the game. `cursor_key` (`TOTK_CURSOR_KEY`, a key name of the bindings, F9 by default, `none` for no key; the *Cursor key* row of the Keybinds tab sets it by pressing the key) frees it the same way without opening the menu, and its next press captures it again; the keyboard and the gamepad keep playing meanwhile, and while the key is set it presses no binding. Activating the window by a click on its title bar or border does not capture, so it can be dragged or closed right away; Alt+Tab or a click in the client area captures as before. `TOTK_INPUT=none` disables the capture too.
 
 `TOTK_STICK_DEADZONE` (0 to 50, default 8) is the gamepad stick dead zone in percent of full deflection, the same for both sticks. It is round: a stick inside the circle reads centred, and the rest of its travel is scaled to start at 0 at the edge, so full deflection still reaches full. Raise it for a stick that drifts. The game's own dead zone applies after it. `TOTK_LSTICK_DEADZONE` and `TOTK_RSTICK_DEADZONE` (the *Left/Right stick dead zone* rows under *Analog sticks* on the Controls tab) set one stick each and fall back to `TOTK_STICK_DEADZONE` while unset, so a worn stick can get a larger zone than the other. With a gamepad connected each row shows its stick's deflection now, before the dead zone (*stick now*): let go of the stick and set the row a few percent above the value it rests at.
 
@@ -407,7 +427,7 @@ With `dialogue_click = 1` (off by default, so each key presses one controller bu
 
 ## Quick save
 
-With `quicksave = 1` (off by default; the *Quick save and load* row of the Controls tab, live), on game 1.4.3, one key saves the game at once and another loads that save: F6 and F7 by default, the keys Half-Life has for them. No menu shows on the screen (`runtime/quicksave.c`). It is for the keyboard and the mouse only (a gamepad has no quick save button yet) and for game 1.4.3 only (the addresses below are 1.4.3's; on 1.2.1 the setting does nothing).
+With `quicksave = 1` (off by default; the *Quick save and load* row on *Game › Saves*, live), on game 1.4.3, one key saves the game at once and another loads that save: F6 and F7 by default, the keys Half-Life has for them. No menu shows on the screen (`runtime/quicksave.c`). It is for the keyboard and the mouse only (a gamepad has no quick save button yet) and for game 1.4.3 only (the addresses below are 1.4.3's; on 1.2.1 the setting does nothing).
 
 Quick save asks the game for one of its own autosaves, the way its event graphs do: it calls the AutoSaveMgr's request with the kind the sequence node `OneShotAutoSaveMgrRequestAutoSave` uses, after the game's own check whether it would autosave now. That check also holds autosaves back for some ten minutes after the game's last one; quick save, being the player's own, skips that wait (it sets the AutoSaveMgr's timer to 0, and puts it back when the game says no for another reason), as Save in the System tab does. The game then saves as it does after a shrine or a story event, its autosave icon included, into one of its autosave slots: the oldest autosave is replaced, as by any autosave of the game. The commit of that save names the slot folder it wrote (`fs_save_commits` in `runtime/fs_host.c`), and quick save keeps a copy of it: `<profile>/quicksave/slot`, with the slot's name in `<profile>/quicksave/slot.txt`. *Game saved* shows at the top of the picture for a few seconds (`menu_toast`, `runtime/ui/menu.cpp`). The game can take the request and still hold the autosave back (seen once in a fight in the Depths); when no save commit comes within 5 s, quick save takes its request back, so the game does not save some time later on its own, and says it is not possible right now. The game's manual save is not touched.
 
@@ -427,12 +447,13 @@ A press of the screenshot gamepad button (`screenshot_pad`, default `guide` — 
 appears in the window, with HDR tonemapped to sRGB; with frame generation active it saves the game's own frame rather
 than the generated one. A brief toast at the top of the screen confirms the save or reports a write failure.
 
-The **Photos** rows on *Camera & photo* change what is saved, live:
+The **Photos** rows on *Camera › Photos* change what is saved, live:
 
 | Setting | What it does |
 |---|---|
 | `screenshot_clean = 1` | leaves the port's overlays (FPS counter, messages, the mods list) out, except the Inventory+ screens, which take the place of the game's own inventory; `0` keeps them all |
 | `screenshot_hide_hud = 1` | hides the game's HUD for the moment of the photo |
+| `pad_photo_full = 1` | also saves each photo you keep in the Purah Pad's album at the game's resolution, as `<date>_<time>_pad.png`; the album's own photo stays 1280x720. Nothing is added at a game resolution of 1280x720 |
 | `screenshot_timer` | self-timer of up to 10 seconds with a countdown |
 | `screenshot_size = game` | saves the game's picture before it is fitted to the window: with a game resolution above the window's the photo is larger than the screen. The port's overlays are never on it. A photo with an Inventory+ screen is the window's size |
 | `screenshot_crop` | `square`, `4x5`, `9x16`, `4x3` or `21x9`, cut from the middle; the free camera darkens what is cut off |
@@ -476,7 +497,7 @@ Online controllers (NES, SNES, N64, Sega Genesis). What each one gets:
   now notices that no data has come 1.5 s after the sensors were turned on, turns them off and on again (up to six
   times) and logs `input: "<name>" sends no motion data ... turned them off and on again` and, once data comes, `input:
   motion data arrives after N sensor restart(s)` (`runtime/input.c`, `sensors_stalled`).
-- **HD rumble:** `rumble_hd = 1` (*HD rumble (Switch controllers)* on the Controls tab, live, on by default) sends the
+- **HD rumble:** `rumble_hd = 1` (*HD rumble (Switch controllers)* on *Controls › Motion and rumble*, live, on by default) sends the
   game's own vibration values, both bands with their frequencies, to a Pro Controller or a single Joy-Con as a raw
   rumble report (`SDL_SendGamepadEffect`), so it feels as on the Switch. `rumble_strength` scales the amplitudes, 130 %
   playing them as the Switch does; `rumble_curve` is for two-motor pads and does not apply. A single Joy-Con gets the
@@ -520,7 +541,7 @@ gyro all the time. Pick an activation the game does not need (a back button), or
 of the game's own motion. Under Steam the Steam Controller's gyro arrives already corrected, so it keeps a bias of its
 own (`gyro_bias_pad` ends in "(under Steam)").
 
-`gyro_roll_free = 1` (*Upright aim on a tilted handheld* on the Controls tab, live, off by default) is for handhelds,
+`gyro_roll_free = 1` (*Upright aim on a tilted handheld* on *Controls › Motion and rumble*, live, off by default) is for handhelds,
 where the screen and the sensor are one device. The game splits the aim into pitch and yaw by the down the six-axis
 sensor reports; with the device rolled (one grip held lower) its x axis is no longer level, so tilting the screen up or
 down, a turn about that axis, partly counts as a turn about the vertical and the aim moves diagonally (#1721). With the
@@ -558,6 +579,7 @@ own games and for non-Steam shortcuts; the log then says `input: the gamepad pau
 @<ms> TELEPORT <x> <y> <z>
 <frame> CAMERA <x> <y> <z> <tx> <ty> <tz>  # the free camera at x y z, looking at tx ty tz, once
 @<ms> CAMERA <x> <y> <z> <tx> <ty> <tz>
+@<ms> SET <setting> <value>                 # a live setting, once: two states of one view in one run
 @<ms> SPAWN <actor> [weapon=<actor>] [shield=..] [bow=..] [fuse=..] [count=<n>]
 @<ms> SPAWN remove                         # the actor spawner (docs/spawner.md); remove takes its actors away
 @<ms> PAUSE                                # as the pause key: the world stops, or goes on
@@ -565,11 +587,13 @@ own games and for non-Steam shortcuts; the log then says `input: the gamepad pau
 @<ms> PATH <step>                          # the camera path: add, clear, play [from to], stop, pause [0], seek <s>,
                                            # goto <key>, seconds <key> <s>, curve <key> <0-5>, earlier <key>, bring,
                                            # move <x> <y> <z> <degrees>, root <0-2>, save|load <name>, log
-                                           # for the actors': give spawned|link|middle, act
+                                           # for the actors': give spawned|link|middle [glide], act [0], forget
 @<ms> SPAWN setup <name>                  # a saved setup; also: SPAWN report, SPAWN hurt <life>
 @<ms> ANIM play|face <animation>           # the animation player (docs/poses.md): the body's animation, the expression
 @<ms> ANIM stop|pause|resume|key           # key: as anim_key
 @<ms> ANIM frame <n>                       # go to this frame and pause
+@<ms> FLIGHT                               # starts the benchmark flight, or stops it
+@<ms> SET <key>=<value>                    # changes a live setting, for tests; totk.ini is not written
 ```
 
 `TELEPORT` and `CAMERA` are for tests that need one exact view. `TELEPORT` moves Link as the free camera's
@@ -606,7 +630,7 @@ seconds, to check that no frame waits for it.
 
 ## Descend with remapped controls
 
-Check **F1 → Gameplay & saves → Descend** first. If the row is greyed out, read the explanation on the right.
+Check **F1 → Game → Quality of life → Descend** first. If the row is greyed out, read the explanation below the rows.
 When it names a mod, disable that mod in **F1 → Mods** and restart to use built-in Descend.
 [See the conflict message](settings-gallery.md#descend-conflicts).
 

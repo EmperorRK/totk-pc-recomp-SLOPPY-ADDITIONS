@@ -544,7 +544,7 @@ class UpdateZipTest(unittest.TestCase):
                      'runtime/deps/include/vulkan/vulkan.h': '# vulkan', 'data/shader_list.tsv': '# shader list',
                      'bin/totk_xlate.exe': 'xlate', 'bin/totk_xlate.id': 'id', 'bin/hactool.exe': 'hactool',
                      'bin/totk_ninja.exe': 'ninja', 'bin/SDL3.dll': 'sdl', 'bin/libopus-0.dll': 'opus',
-                     'python/python.exe': 'python', 'llvm/bin/clang.exe': 'clang',
+                     'python/python.exe': 'python', 'llvm/bin/clang.exe': 'clang', 'licenses/a-LICENSE.txt': 'text',
                      'recomplauncher.json': '{}', 'recomplauncher.cmd': '@echo off'}
             for rel, text in files.items():
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -559,6 +559,7 @@ class UpdateZipTest(unittest.TestCase):
             self.assertIn('bin/totk_xlate.exe', names)
             self.assertIn('bin/totk_ninja.exe', names)   # small, and renamed after older setups shipped bin/ninja.exe
             self.assertIn('data/shader_list.tsv', names)
+            self.assertIn('licenses/a-LICENSE.txt', names)
             self.assertNotIn('python/python.exe', names)
             self.assertNotIn('llvm/bin/clang.exe', names)
             self.assertNotIn('runtime/deps/include/vulkan/vulkan.h', names)
@@ -568,6 +569,33 @@ class UpdateZipTest(unittest.TestCase):
                              ['bin/SDL3.dll', 'bin/hactool.exe', 'bin/libopus-0.dll',
                               'llvm/bin/clang.exe', 'python/python.exe',
                               'runtime/deps/include/vulkan/vulkan.h'])
+
+
+class LicenseTextsTest(unittest.TestCase):
+    """The licence texts of licenses/: each download holds those its notices name."""
+
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import license_texts
+        self.texts = license_texts
+
+    def test_the_notices_name_every_text(self):
+        notices = (ROOT / self.texts.NOTICES).read_text(encoding='utf-8')
+        kept = {p.relative_to(self.texts.TEXTS).as_posix() for p in self.texts.TEXTS.rglob('*.txt')}
+        named = {package: self.texts.named_texts(notices, package) for package in ('windows', 'linux', 'converter')}
+        self.assertEqual(kept - named['linux'], set())
+        appimage = {n for n in kept if n.startswith('appimage/')}
+        self.assertTrue(appimage)
+        self.assertEqual(named['converter'], appimage)
+        self.assertEqual({n for n in named['windows'] if n.startswith('appimage/')}, set())
+
+    def test_a_missing_text_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.texts.copy_texts(Path(d) / 'licenses', 'converter')
+            self.assertEqual(self.texts.missing_texts(d, 'converter'), [])
+            (Path(d) / 'licenses' / 'appimage' / 'musl-COPYRIGHT.txt').unlink()
+            with self.assertRaises(SystemExit):
+                self.texts.require_texts(d, 'converter')
 
 
 class UpdateDownloadTest(unittest.TestCase):
@@ -2994,6 +3022,15 @@ class FontsTest(unittest.TestCase):
         self.assertEqual(step.key(self.ctx), 'off')
         (tool.parent / step.ONLINE_MARK).write_text('', encoding='utf-8')
         self.assertNotEqual(step.key(self.ctx), 'off')
+
+    def test_a_release_setup_has_no_coop_step(self):
+        tools = Path(self.tmp.name) / 'kit-tools'
+        (tools / 'coop').mkdir(parents=True)
+        layout = mock.Mock(tools=tools)
+        every = [s.id for s in steps.all_steps()]
+        self.assertEqual([s.id for s in steps.steps_of(layout)], [i for i in every if i != 'coop_peer'])
+        (tools / 'coop' / steps.CoopPeer.ONLINE_MARK).write_text('', encoding='utf-8')
+        self.assertEqual([s.id for s in steps.steps_of(layout)], every)
 
     def test_coop_peer_shows_the_tab_once(self):
         ini = self.dest / 'totk.ini'

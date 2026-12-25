@@ -1,810 +1,544 @@
-# Adapted from LAS Recomp tools/lifter.py @ da35b83 (MIT, Copyright (c) 2026 Peiikai).
-"""AArch64 -> C static recompiler.
+"""One A64 instruction as C: lift(w, pc).
 
-Integer, memory, and control flow are translated to C. FP/SIMD instructions (and CRC32) are
-either re-emitted as inline assembly (simd='asm', AArch64 hosts), with guest V registers
-loaded from / stored to the Cpu struct around each batch, so their semantics are
-bit-exact by construction, or lowered to portable C (simd='c', tools/simd_c.py + runtime/simd.h).
+ROWS follows the encoding tables of the Arm Architecture Reference Manual, with a function per row that writes the
+C of its instructions; those of FP and SIMD are in recomp/simd_c.py. The C works on the guest's Cpu (runtime/cpu.h) through
+register slots (recomp/ctext.py) and calls that header's helpers for flags, memory and the exclusive monitor. What the tables
+do not have raises Unsupported, and recomp/module.py makes a trap of it, so a missing instruction shows when it runs.
 """
-import struct
+import simd_c
+from arm64 import Encodings, Unsupported, bitmask_immediate, bits, ones, pc_relative, rotated, sext
+from ctext import (condition, extended, general, general_only, number, plain, plus, set_general, set_x_or_sp, w as wreg,
+                   w_or_sp, x, x_or_sp)
 
-# Cpu struct offsets (must match runtime/cpu.h)
-OFF_X = 0
-OFF_SP = 248   # runtime/cpu.h: sp is x[31]
-OFF_PC = 264
-OFF_NZCV = 272
-OFF_V = 512
-
-COND_NAMES = ['eq', 'ne', 'cs', 'cc', 'mi', 'pl', 'vs', 'vc', 'hi', 'ls', 'ge', 'lt', 'gt', 'le', 'al', 'nv']
-SCRATCH = [9, 10, 11, 12, 13, 14, 15, 16, 17]
-
-
-class Unsupported(Exception):
-    pass
-
-
-def bits(w, lo, n):
-    return (w >> lo) & ((1 << n) - 1)
-
-
-def sext(v, n):
-    return v - (1 << n) if v & (1 << (n - 1)) else v
-
-
-def ones(n):
-    return (1 << n) - 1
-
-
-def ror(v, r, size):
-    r %= size
-    return ((v >> r) | (v << (size - r))) & ones(size) if r else v
-
-
-def replicate(v, esize, size):
-    out = 0
-    for i in range(0, size, esize):
-        out |= v << i
-    return out
-
-
-def decode_bit_masks(N, imms, immr, size, immediate):
-    x = (N << 6) | (~imms & 0x3F)
-    if x == 0:
-        raise Unsupported('reserved bitmask')
-    length = x.bit_length() - 1
-    if length < 1:
-        raise Unsupported('reserved bitmask')
-    levels = ones(length)
-    if immediate and (imms & levels) == levels:
-        raise Unsupported('reserved bitmask')
-    S = imms & levels
-    R = immr & levels
-    diff = (S - R) & 0x3F
-    esize = 1 << length
-    d = diff & ones(length)
-    welem = ones(S + 1)
-    telem = ones(d + 1)
-    wmask = replicate(ror(welem, R, esize), esize, size)
-    tmask = replicate(telem, esize, size)
-    return wmask, tmask
-
-
-def hx(v):
-    return f'0x{v:x}ull'
-
-
-# ---------------------------------------------------------------- register helpers
-
-def X(r):
-    return '0ull' if r == 31 else f'c->x[{r}]'
-
-
-def XS(r):
-    return 'c->sp' if r == 31 else f'c->x[{r}]'
-
-
-def W(r):
-    return '0u' if r == 31 else f'(uint32_t)c->x[{r}]'
-
-
-def WS(r):
-    return '(uint32_t)c->sp' if r == 31 else f'(uint32_t)c->x[{r}]'
-
-
-def R(sf, r, sp=False):
-    if sf:
-        return XS(r) if sp else X(r)
-    return WS(r) if sp else W(r)
-
-
-def set_reg(sf, r, expr, sp=False):
-    """Statement writing expr to Rd (zero-extending 32-bit results)."""
-    if r == 31 and not sp:
-        return f'(void)({expr});'
-    dst = 'c->sp' if r == 31 else f'c->x[{r}]'
-    if sf:
-        return f'{dst} = (uint64_t)({expr});'
-    return f'{dst} = (uint32_t)({expr});'
-
-
-def shift_expr(sf, val, typ, amt):
-    if amt == 0 and typ != 3:
-        return val
-    if typ == 0:
-        return f'({val} << {amt})'
-    if typ == 1:
-        return f'({val} >> {amt})'
-    if typ == 2:
-        return f'(uint64_t)((int64_t){val} >> {amt})' if sf else f'(uint32_t)((int32_t){val} >> {amt})'
-    return f'ROR{64 if sf else 32}({val}, {amt})'
-
-
-def extend_expr(r, option, shift):
-    base = X(r)
-    e = {
-        0: f'(uint64_t)(uint8_t){base}',
-        1: f'(uint64_t)(uint16_t){base}',
-        2: f'(uint64_t)(uint32_t){base}',
-        3: base,
-        4: f'(uint64_t)(int64_t)(int8_t){base}',
-        5: f'(uint64_t)(int64_t)(int16_t){base}',
-        6: f'(uint64_t)(int64_t)(int32_t){base}',
-        7: base,
-    }[option]
-    return f'({e} << {shift})' if shift else e
-
-
-# ---------------------------------------------------------------- instruction classes
 
 class Insn:
-    """Result of lifting one instruction."""
-    __slots__ = ('kind', 'code', 'target', 'cond', 'asm')
+    """An instruction in C. kind: 'op' (falls through), 'b', 'bcond', 'bl', 'blr', 'br', 'ret' or 'trap'. text: the
+    statements of an op or trap, with register slots; code: the same on the Cpu's fields; open_v: with only the V registers
+    left open, as recomp/emit.py works on it. target: of a direct branch the address, of a blr or br the C of the register.
+    cond: when a bcond is taken, as C."""
+    __slots__ = 'kind', 'text', 'target', 'cond', '_open_v'
 
-    def __init__(self, kind, code='', target=None, cond=None, asm=None):
-        self.kind = kind      # 'op', 'asm', 'b', 'bcond', 'bl', 'blr', 'br', 'ret', 'trap'
-        self.code = code      # C statements (for 'op'), or condition expr for 'bcond'
-        self.target = target  # branch target (int) or register expr
-        self.cond = cond
-        self.asm = asm        # AsmInsn for 'asm'
+    def __init__(self, kind, text='', target=None, cond=None):
+        self.kind, self.text, self.target, self.cond, self._open_v = kind, text, target, cond, None
 
+    @property
+    def open_v(self):
+        if self._open_v is None:
+            self._open_v = general_only(self.text)
+        return self._open_v
 
-class AsmInsn:
-    """An FP/SIMD instruction to pass through as inline asm."""
-    __slots__ = ('word', 'vregs', 'gprs', 'flags', 'consts')
-
-    def __init__(self, word, vregs, gprs, flags=False, consts=None):
-        self.word = word
-        self.vregs = vregs    # set of V register numbers touched
-        self.gprs = gprs      # list of (bit position, guest reg or 'sp')
-        self.flags = flags
-        self.consts = consts or []  # list of (bit position, constant) loaded into scratch
+    @property
+    def code(self):
+        return plain(self.text)
 
 
-def is_fp_simd_dp(w):
-    return bits(w, 25, 3) == 0b111
+def _need(allocated):
+    if not allocated:
+        raise Unsupported
 
 
-def is_ldst(w):
-    return bits(w, 25, 1) == 0 and bits(w, 27, 1) == 1
+def _size(w):
+    return 64 if w >> 31 else 32
 
 
-class Lifter:
-    def __init__(self, base, simd='asm'):
-        self.base = base  # absolute load address of the module (guest == host)
-        if simd not in ('asm', 'c'):
-            raise ValueError(f'simd={simd!r}')
-        self.sc = None
-        if simd == 'c':
-            # simd_c imports lifter at module level, so this import cannot move to the top.
-            from simd_c import SimdC
-            self.sc = SimdC()
-
-    def lift(self, w, pc):
-        """pc is absolute. Returns an Insn."""
-        op0 = bits(w, 25, 4)
-        if (op0 & 0b1110) == 0b1000:
-            return self.dp_imm(w, pc)
-        if (op0 & 0b1110) == 0b1010:
-            return self.branch_sys(w, pc)
-        if (op0 & 0b0101) == 0b0100:
-            return self.ldst(w, pc)
-        if (op0 & 0b0111) == 0b0101:
-            return self.dp_reg(w, pc)
-        if (op0 & 0b0111) == 0b0111:
-            return self.fp_simd(w, pc)
-        # padding, trap words (e7ffdefe), header data: trap if ever executed
-        return Insn('trap', f'rt_udf(c, {hx(pc)});')
-
-    # ------------------------------------------------------------ data processing (imm)
-
-    def dp_imm(self, w, pc):
-        op = bits(w, 23, 3)
-        sf = bits(w, 31, 1)
-        rd, rn = bits(w, 0, 5), bits(w, 5, 5)
-        if op in (0, 1):  # PC-relative
-            imm = sext((bits(w, 5, 19) << 2) | bits(w, 29, 2), 21)
-            if bits(w, 31, 1):
-                val = (pc & ~0xFFF) + (imm << 12)
-            else:
-                val = pc + imm
-            return Insn('op', set_reg(1, rd, hx(val & ones(64))))
-        if op == 2:  # add/sub imm
-            opc, S, sh = bits(w, 30, 1), bits(w, 29, 1), bits(w, 22, 1)
-            imm = bits(w, 10, 12) << (12 if sh else 0)
-            a = R(sf, rn, sp=True)
-            if S:
-                fn = ('subs' if opc else 'adds') + ('64' if sf else '32')
-                return Insn('op', set_reg(sf, rd, f'{fn}(c, {a}, {hx(imm)})'))
-            return Insn('op', set_reg(sf, rd, f'{a} {"-" if opc else "+"} {hx(imm)}', sp=True))
-        if op == 4:  # logical imm
-            opc, N = bits(w, 29, 2), bits(w, 22, 1)
-            if not sf and N:
-                raise Unsupported('logical imm N=1 32-bit')
-            size = 64 if sf else 32
-            imm, _ = decode_bit_masks(N, bits(w, 10, 6), bits(w, 16, 6), size, True)
-            a = R(sf, rn)
-            if opc == 0:
-                return Insn('op', set_reg(sf, rd, f'{a} & {hx(imm)}', sp=True))
-            if opc == 1:
-                return Insn('op', set_reg(sf, rd, f'{a} | {hx(imm)}', sp=True))
-            if opc == 2:
-                return Insn('op', set_reg(sf, rd, f'{a} ^ {hx(imm)}', sp=True))
-            return Insn('op', set_reg(sf, rd, f'logic{size}(c, {a} & {hx(imm)})'))
-        if op == 5:  # move wide
-            opc, hw = bits(w, 29, 2), bits(w, 21, 2)
-            if not sf and hw > 1:
-                raise Unsupported('movw hw')
-            imm = bits(w, 5, 16) << (hw * 16)
-            if opc == 0:
-                return Insn('op', set_reg(sf, rd, hx(~imm & ones(64 if sf else 32))))
-            if opc == 2:
-                return Insn('op', set_reg(sf, rd, hx(imm)))
-            if opc == 3:
-                mask = ~(0xFFFF << (hw * 16)) & ones(64)
-                return Insn('op', set_reg(sf, rd, f'({X(rd)} & {hx(mask)}) | {hx(imm)}'))
-            raise Unsupported('movw opc')
-        if op == 6:  # bitfield
-            opc, N = bits(w, 29, 2), bits(w, 22, 1)
-            immr, imms = bits(w, 16, 6), bits(w, 10, 6)
-            size = 64 if sf else 32
-            if N != sf:
-                raise Unsupported('bitfield N')
-            wmask, tmask = decode_bit_masks(N, imms, immr, size, False)
-            src = R(sf, rn)
-            rot = f'ROR{size}({src}, {immr})' if immr else src
-            if opc == 2:  # UBFM
-                return Insn('op', set_reg(sf, rd, f'{rot} & {hx(wmask & tmask)}'))
-            if opc == 0:  # SBFM
-                top = f'(uint{size}_t)(-(int{size}_t)(({src} >> {imms}) & 1))'
-                return Insn('op', set_reg(
-                    sf, rd, f'({top} & {hx(~tmask & ones(size))}) | ({rot} & {hx(wmask & tmask)})'))
-            if opc == 1:  # BFM
-                dst = R(sf, rd)
-                bot = f'(({dst} & {hx(~wmask & ones(size))}) | ({rot} & {hx(wmask)}))'
-                return Insn('op', set_reg(
-                    sf, rd, f'({dst} & {hx(~tmask & ones(size))}) | ({bot} & {hx(tmask)})'))
-            raise Unsupported('bitfield opc')
-        if op == 7:  # EXTR
-            rm, lsb = bits(w, 16, 5), bits(w, 10, 6)
-            size = 64 if sf else 32
-            if lsb == 0:
-                return Insn('op', set_reg(sf, rd, R(sf, rm)))
-            return Insn('op', set_reg(
-                sf, rd, f'({R(sf, rm)} >> {lsb}) | ((uint{size}_t){R(sf, rn)} << {size - lsb})'))
-        raise Unsupported(f'dp_imm {w:08x}')
-
-    # ------------------------------------------------------------ branches / system
-
-    def branch_sys(self, w, pc):
-        if bits(w, 26, 5) == 0b00101:  # B / BL
-            t = (pc + sext(bits(w, 0, 26), 26) * 4) & ones(64)
-            return Insn('bl' if bits(w, 31, 1) else 'b', target=t)
-        if bits(w, 25, 7) == 0b0101010 and not bits(w, 4, 1):  # B.cond
-            t = pc + sext(bits(w, 5, 19), 19) * 4
-            cond = bits(w, 0, 4)
-            if cond >= 14:
-                return Insn('b', target=t)
-            return Insn('bcond', target=t, cond=f'COND_{COND_NAMES[cond].upper()}(c)')
-        if bits(w, 25, 6) == 0b011010:  # CBZ/CBNZ
-            sf, nz, rt = bits(w, 31, 1), bits(w, 24, 1), bits(w, 0, 5)
-            t = pc + sext(bits(w, 5, 19), 19) * 4
-            return Insn('bcond', target=t, cond=f'{R(sf, rt)} {"!=" if nz else "=="} 0')
-        if bits(w, 25, 6) == 0b011011:  # TBZ/TBNZ
-            b = (bits(w, 31, 1) << 5) | bits(w, 19, 5)
-            nz, rt = bits(w, 24, 1), bits(w, 0, 5)
-            t = pc + sext(bits(w, 5, 14), 14) * 4
-            return Insn('bcond', target=t, cond=f'(({X(rt)} >> {b}) & 1) {"!=" if nz else "=="} 0')
-        if bits(w, 25, 7) == 0b1101011:  # branch register
-            opc, rn = bits(w, 21, 4), bits(w, 5, 5)
-            if bits(w, 16, 5) != 31 or bits(w, 10, 6) or bits(w, 0, 5):
-                raise Unsupported('branch reg variant')
-            if opc == 0:
-                return Insn('br', target=X(rn))
-            if opc == 1:
-                return Insn('blr', target=X(rn))
-            if opc == 2:
-                return Insn('ret')
-            raise Unsupported('branch reg opc')
-        if bits(w, 24, 8) == 0b11010100:  # exception generation
-            opc, ll, imm = bits(w, 21, 3), bits(w, 0, 5), bits(w, 5, 16)
-            if opc == 0 and ll == 1:
-                return Insn('op', f'rt_svc(c, {imm}, {hx(pc)});')
-            if opc == 1 and ll == 0:
-                return Insn('trap', f'rt_brk(c, {imm}, {hx(pc)});')
-            raise Unsupported('exception')
-        if bits(w, 22, 10) == 0b1101010100:
-            return self.system(w, pc)
-        raise Unsupported(f'branch_sys {w:08x}')
-
-    def system(self, w, pc):
-        L = bits(w, 21, 1)
-        op0, op1, crn, crm, op2, rt = (bits(w, 19, 2), bits(w, 16, 3), bits(w, 12, 4),
-                                       bits(w, 8, 4), bits(w, 5, 3), bits(w, 0, 5))
-        if op0 == 0 and not L:
-            if crn == 2 and op1 == 3 and rt == 31:  # hints
-                return Insn('op', '/* hint */')
-            if crn == 3 and op1 == 3 and rt == 31:  # barriers
-                if op2 == 2:
-                    return Insn('op', 'c->excl_addr = ~0ull;')
-                return Insn('op', '__atomic_thread_fence(__ATOMIC_SEQ_CST);')
-            raise Unsupported(f'pstate/system {w:08x}')
-        if op0 == 1:  # SYS
-            if not L and op1 == 3 and crn == 7 and crm == 4 and op2 == 1:  # DC ZVA
-                return Insn('op', f'memset((void*)(uintptr_t)({X(rt)} & ~63ull), 0, 64);')
-            if not L and op1 == 3 and crn == 7 and op2 == 1 and crm in (5, 10, 11, 14):
-                # IC IVAU (5), DC CVAC (10), DC CVAU (11), DC CIVAC (14): no-op in normal execution; during plugin
-                # init, flushes live MapProcessMemory aliases so RX reads see RW-alias writes before unmap.
-                return Insn('op', f'rt_cache_sync({X(rt)});')
-            return Insn('op', '/* cache maintenance */')
-        key = (op0, op1, crn, crm, op2)
-        if L:  # MRS
-            src = {
-                (3, 3, 13, 0, 3): 'c->tpidrro',
-                (3, 3, 13, 0, 2): 'c->tpidr',
-                (3, 3, 14, 0, 0): '19200000ull',
-                (3, 3, 14, 0, 1): 'rt_ticks()',
-                (3, 3, 14, 0, 2): 'rt_ticks()',
-                (3, 3, 4, 2, 0): 'c->nzcv',
-                (3, 3, 4, 4, 0): 'c->fpcr' if self.sc else 'rt_get_fpcr()',
-                (3, 3, 4, 4, 1): 'c->fpsr' if self.sc else 'rt_get_fpsr()',
-                (3, 3, 0, 0, 7): '4ull',
-                (3, 3, 0, 0, 1): '0x8444c004ull',
-            }.get(key)
-            if src is None:
-                raise Unsupported(f'mrs {key}')
-            return Insn('op', set_reg(1, rt, src))
-        dst = {
-            (3, 3, 13, 0, 2): 'c->tpidr = {v};',
-            (3, 3, 4, 2, 0): 'c->nzcv = {v} & 0xf0000000ull;',
-            (3, 3, 4, 4, 0): ('c->fpcr = {v} & 0x7c00000ull; rt_fpcr_sync(c); RT_FPCR_NOTE(c, c->x[30]);' if self.sc
-                              else 'rt_set_fpcr({v});'),
-            (3, 3, 4, 4, 1): 'c->fpsr = {v} & 0xf800009full;' if self.sc else 'rt_set_fpsr({v});',
-        }.get(key)
-        if dst is None:
-            raise Unsupported(f'msr {key}')
-        return Insn('op', dst.format(v=X(rt)))
-
-    # ------------------------------------------------------------ loads / stores
-
-    def ldst(self, w, pc):
-        V = bits(w, 26, 1)
-        if V:
-            if self.sc:
-                return Insn('op', self.sc.ldst(w, pc))
-            return self.ldst_simd(w, pc)
-        if bits(w, 24, 6) == 0b001000:
-            return self.ldst_excl(w, pc)
-        if bits(w, 27, 3) == 0b011 and bits(w, 24, 2) == 0:  # literal
-            opc, rt = bits(w, 30, 2), bits(w, 0, 5)
-            addr = pc + sext(bits(w, 5, 19), 19) * 4
-            if opc == 0:
-                return Insn('op', set_reg(0, rt, f'LD32({hx(addr)})'))
-            if opc == 1:
-                return Insn('op', set_reg(1, rt, f'LD64({hx(addr)})'))
-            if opc == 2:
-                return Insn('op', set_reg(1, rt, f'(int64_t)(int32_t)LD32({hx(addr)})'))
-            return Insn('op', '/* prfm */')
-        if bits(w, 27, 3) == 0b101:
-            return self.ldst_pair(w)
-        if bits(w, 27, 3) == 0b111:
-            return self.ldst_reg(w)
-        if (w & 0xFFE00000) == 0xD9200000 and bits(w, 10, 2):
-            return self.stg(w)
-        raise Unsupported(f'ldst {w:08x}')
-
-    def stg(self, w):
-        """STG (post-index, signed offset, pre-index). Horizon runs without MTE, so storing an allocation tag
-        changes no memory; only the base writeback remains (1.4.3 sdk+0x640050)."""
-        mode, rn = bits(w, 10, 2), bits(w, 5, 5)
-        if mode == 2:
-            return Insn('op', '/* stg */')
-        off = sext(bits(w, 12, 9), 9) << 4
-        dst = 'c->sp' if rn == 31 else f'c->x[{rn}]'
-        return Insn('op', f'{dst} = {XS(rn)} + {hx(off & 0xFFFFFFFFFFFFFFFF)}; /* stg */')
-
-    def ldst_excl(self, w, pc):
-        size, o2, L, o1, rs, o0, rn, rt = (bits(w, 30, 2), bits(w, 23, 1), bits(w, 22, 1), bits(w, 21, 1),
-                                           bits(w, 16, 5), bits(w, 15, 1), bits(w, 5, 5), bits(w, 0, 5))
-        nbits = 8 << size
-        addr = XS(rn)
-        if o1:
-            if o2:
-                return self.cas(size, rs, rt, addr)
-            if bits(w, 31, 1):
-                return self.excl_pair(bits(w, 30, 1), L, rs, bits(w, 10, 5), rt, addr)
-            return self.casp(bits(w, 30, 1), rs, rt, addr)
-        if o2 == 0:
-            if L:
-                return Insn('op', set_reg(1, rt, f'ldx{nbits}(c, {addr})'))
-            return Insn('op', f'{{ uint32_t st = stx{nbits}(c, {addr}, {X(rt)}); {set_reg(0, rs, "st")} }}')
-        if L:
-            return Insn('op', set_reg(1, rt, f'lda{nbits}({addr})'))
-        return Insn('op', f'stl{nbits}({addr}, {X(rt)});')
-
-    def excl_pair(self, sz, L, rs, rt2, rt, addr):
-        """LDXP/LDAXP/STXP/STLXP. Two W registers form one 64-bit exclusive, two X registers one 128-bit."""
-        if L:
-            if sz:
-                return Insn('op', f'{{ __uint128_t p = ldxp128(c, {addr}); '
-                                  f'{set_reg(1, rt, "(uint64_t)p")} {set_reg(1, rt2, "(uint64_t)(p >> 64)")} }}')
-            return Insn('op', f'{{ uint64_t p = ldx64(c, {addr}); '
-                              f'{set_reg(0, rt, "p")} {set_reg(0, rt2, "p >> 32")} }}')
-        if sz:
-            st = f'stxp128(c, {addr}, {X(rt)}, {X(rt2)})'
-        else:
-            st = f'stx64(c, {addr}, (uint64_t){W(rt)} | ((uint64_t){W(rt2)} << 32))'
-        return Insn('op', f'{{ uint32_t st = {st}; {set_reg(0, rs, "st")} }}')
-
-    def cas(self, size, rs, rt, addr):
-        """CAS{A}{L}{B,H}: Rs is the compare value and receives the old memory value."""
-        t = f'uint{8 << size}_t'
-        return Insn('op', f'{{ {t} e = ({t}){X(rs)}; __atomic_compare_exchange_n(({t} *)(uintptr_t)({addr}), &e, '
-                          f'({t}){X(rt)}, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); {set_reg(size == 3, rs, "e")} }}')
-
-    def casp(self, sz, rs, rt, addr):
-        """CASP{A}{L}: register pairs (Rs, Rs+1) compared and (Rt, Rt+1) stored as one 64- or 128-bit access."""
-        if rs & 1 or rt & 1:
-            raise Unsupported('casp odd register')
-        if sz:
-            t = '__uint128_t'
-            e = f'(({t}){X(rs + 1)} << 64) | {X(rs)}'
-            v = f'(({t}){X(rt + 1)} << 64) | {X(rt)}'
-            lo, hi = set_reg(1, rs, '(uint64_t)e'), set_reg(1, rs + 1, '(uint64_t)(e >> 64)')
-        else:
-            t = 'uint64_t'
-            e = f'(uint64_t){W(rs)} | ((uint64_t){W(rs + 1)} << 32)'
-            v = f'(uint64_t){W(rt)} | ((uint64_t){W(rt + 1)} << 32)'
-            lo, hi = set_reg(0, rs, 'e'), set_reg(0, rs + 1, 'e >> 32')
-        return Insn('op', f'{{ {t} e = {e}; __atomic_compare_exchange_n(({t} *)(uintptr_t)({addr}), &e, {v}, 0, '
-                          f'__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); {lo} {hi} }}')
-
-    def atomic(self, w):
-        """LSE LD<op>{A}{L}{B,H} and SWP{A}{L}{B,H}: Rt receives the old memory value, Rs is the operand."""
-        size, A, R, rs, o3, opc, rn, rt = (bits(w, 30, 2), bits(w, 23, 1), bits(w, 22, 1), bits(w, 16, 5),
-                                           bits(w, 15, 1), bits(w, 12, 3), bits(w, 5, 5), bits(w, 0, 5))
-        nbits = 8 << size
-        t = f'uint{nbits}_t'
-        p, v = f'({t} *)(uintptr_t)({XS(rn)})', f'({t}){X(rs)}'
-        order = ('__ATOMIC_RELAXED', '__ATOMIC_RELEASE', '__ATOMIC_ACQUIRE', '__ATOMIC_ACQ_REL')[A << 1 | R]
-        if o3:
-            if opc:
-                raise Unsupported('ldapr')
-            expr = f'__atomic_exchange_n({p}, {v}, {order})'
-        elif opc < 4:
-            fn, operand = (('add', v), ('and', f'({t})~{X(rs)}'), ('xor', v), ('or', v))[opc]
-            expr = f'__atomic_fetch_{fn}({p}, {operand}, {order})'
-        else:
-            fn = ('smax', 'smin', 'umax', 'umin')[opc - 4]
-            expr = f'atomic_{fn}{nbits}({XS(rn)}, {v})'
-        return Insn('op', set_reg(size == 3, rt, expr))
-
-    def ldst_pair(self, w):
-        opc, mode, L = bits(w, 30, 2), bits(w, 23, 2), bits(w, 22, 1)
-        imm7, rt2, rn, rt = sext(bits(w, 15, 7), 7), bits(w, 10, 5), bits(w, 5, 5), bits(w, 0, 5)
-        if opc == 3:
-            raise Unsupported('pair opc 3')
-        scale = 3 if opc == 2 else 2
-        off = imm7 << scale
-        base = XS(rn)
-        post = mode == 1
-        wb = mode in (1, 3)
-        ea = base if post else (f'{base} + {off}' if off >= 0 else f'{base} - {-off}')
-        lines = [f'uint64_t ea = {ea};']
-        if L:
-            if opc == 2:
-                lines.append('uint64_t a = LD64(ea), b = LD64(ea + 8);')
-            elif opc == 1:  # LDPSW
-                lines.append('uint64_t a = (int64_t)(int32_t)LD32(ea), b = (int64_t)(int32_t)LD32(ea + 4);')
-            else:
-                lines.append('uint64_t a = LD32(ea), b = LD32(ea + 4);')
-        else:
-            if opc == 2:
-                lines.append(f'ST64(ea, {X(rt)}); ST64(ea + 8, {X(rt2)});')
-            else:
-                lines.append(f'ST32(ea, {W(rt)}); ST32(ea + 4, {W(rt2)});')
-        if wb:
-            dst = 'c->sp' if rn == 31 else f'c->x[{rn}]'
-            if not post:
-                lines.append(f'{dst} = ea;')
-            else:
-                lines.append(f'{dst} = ea + {off};' if off >= 0 else f'{dst} = ea - {-off};')
-        if L:
-            lines.append(set_reg(1, rt, 'a'))
-            lines.append(set_reg(1, rt2, 'b'))
-        return Insn('op', '{ ' + ' '.join(lines) + ' }')
-
-    def ldst_reg(self, w):
-        size, opc, rn, rt = bits(w, 30, 2), bits(w, 22, 2), bits(w, 5, 5), bits(w, 0, 5)
-        base = XS(rn)
-        wb = None
-        if bits(w, 24, 2) == 1:
-            ea = f'{base} + {hx(bits(w, 10, 12) << size)}'
-        else:
-            kind = bits(w, 10, 2)
-            if bits(w, 21, 1):
-                if kind == 0:
-                    return self.atomic(w)
-                if kind != 2:
-                    raise Unsupported('ldst reg pac')
-                rm, option, S = bits(w, 16, 5), bits(w, 13, 3), bits(w, 12, 1)
-                if option not in (2, 3, 6, 7):
-                    raise Unsupported('ldst reg option')
-                ea = f'{base} + {extend_expr(rm, option, size if S else 0)}'
-            else:
-                imm9 = sext(bits(w, 12, 9), 9)
-                sign_imm = f'+ {imm9}' if imm9 >= 0 else f'- {-imm9}'
-                if kind in (0, 2):  # unscaled, unprivileged
-                    ea = f'{base} {sign_imm}'
-                elif kind == 1:  # post
-                    ea = base
-                    wb = f'{base} {sign_imm}'
-                else:  # pre
-                    ea = f'{base} {sign_imm}'
-                    wb = 'ea'
-        nbits = 8 << size
-        if opc == 0:
-            parts = [f'ST{nbits}(ea, {X(rt) if size == 3 else W(rt)});']
-            load = None
-        elif opc == 1:
-            parts = [f'uint64_t v = LD{nbits}(ea);']
-            load = set_reg(1, rt, 'v')
-        elif size == 3:
-            return Insn('op', '/* prfm */')
-        elif size == 2 and opc == 3:
-            raise Unsupported('ldst size2 opc3')
-        else:
-            parts = [f'uint64_t v = (uint64_t)(int64_t)(int{nbits}_t)LD{nbits}(ea);']
-            load = set_reg(1 if opc == 2 else 0, rt, 'v')
-        parts.insert(0, f'uint64_t ea = {ea};')
-        if wb:
-            # writeback before the register load, so a load into rn wins
-            parts.append(f'{"c->sp" if rn == 31 else f"c->x[{rn}]"} = {wb};')
-        if load:
-            parts.append(load)
-        return Insn('op', '{ ' + ' '.join(parts) + ' }')
-
-    def ldst_simd(self, w, pc):
-        """FP/SIMD loads and stores are passed through as asm; GPR address regs are remapped."""
-        rt = bits(w, 0, 5)
-        if bits(w, 27, 3) == 0b011 and bits(w, 24, 2) == 0:  # literal -> LDR (imm, offset 0) via scratch
-            opc = bits(w, 30, 2)
-            size, o = {0: (2, 1), 1: (3, 1), 2: (0, 3)}[opc]
-            addr = pc + sext(bits(w, 5, 19), 19) * 4
-            new = (size << 30) | 0x3D000000 | (o << 22) | (31 << 5) | rt
-            return Insn('asm', asm=AsmInsn(new, {rt}, [], consts=[(5, addr)]))
-        if bits(w, 31, 1) == 0 and bits(w, 24, 6) in (0b001100, 0b001101):  # structures
-            post = bits(w, 23, 1)
-            rn, rm = bits(w, 5, 5), bits(w, 16, 5)
-            if bits(w, 24, 1) == 0:
-                n = {0: 4, 2: 4, 4: 3, 6: 3, 7: 1, 8: 2, 10: 2}.get(bits(w, 12, 4))
-                if n is None:
-                    raise Unsupported('ldst multiple opcode')
-            else:
-                n = ((bits(w, 13, 1) << 1) | bits(w, 21, 1)) + 1
-            vregs = {(rt + i) % 32 for i in range(n)}
-            gprs = [(5, 'sp' if rn == 31 else rn)]
-            if post and rm != 31:
-                gprs.append((16, rm))
-            return Insn('asm', asm=AsmInsn(w, vregs, gprs))
-        rn = bits(w, 5, 5)
-        gprs = [(5, 'sp' if rn == 31 else rn)]
-        vregs = {rt}
-        if bits(w, 27, 3) == 0b101:  # pair
-            vregs.add(bits(w, 10, 5))
-        elif bits(w, 27, 3) == 0b111 and bits(w, 24, 2) == 0 and bits(w, 21, 1) and bits(w, 10, 2) == 2:
-            rm = bits(w, 16, 5)
-            if rm != 31:
-                gprs.append((16, rm))
-        return Insn('asm', asm=AsmInsn(w, vregs, gprs))
-
-    # ------------------------------------------------------------ data processing (reg)
-
-    def dp_reg(self, w, pc):
-        sf = bits(w, 31, 1)
-        rd, rn, rm = bits(w, 0, 5), bits(w, 5, 5), bits(w, 16, 5)
-        size = 64 if sf else 32
-        op1 = bits(w, 28, 1)
-        if not op1:
-            if bits(w, 24, 4) == 0b1010:  # logical shifted
-                opc, sh, N, amt = bits(w, 29, 2), bits(w, 22, 2), bits(w, 21, 1), bits(w, 10, 6)
-                if not sf and amt >= 32:
-                    raise Unsupported('logical shift amount')
-                b = shift_expr(sf, R(sf, rm), sh, amt)
-                if N:
-                    b = f'(uint{size}_t)~{b}'
-                a = R(sf, rn)
-                expr = {0: f'{a} & {b}', 1: f'{a} | {b}', 2: f'{a} ^ {b}', 3: f'{a} & {b}'}[opc]
-                if opc == 3:
-                    return Insn('op', set_reg(sf, rd, f'logic{size}(c, (uint{size}_t)({expr}))'))
-                return Insn('op', set_reg(sf, rd, expr))
-            if bits(w, 24, 4) == 0b1011:  # add/sub shifted or extended
-                op, S = bits(w, 30, 1), bits(w, 29, 1)
-                if bits(w, 21, 1) == 0:
-                    sh, amt = bits(w, 22, 2), bits(w, 10, 6)
-                    if sh == 3:
-                        raise Unsupported('add shift ror')
-                    a = R(sf, rn)
-                    b = shift_expr(sf, R(sf, rm), sh, amt)
-                    sp_ok = False
-                else:
-                    if bits(w, 22, 2):
-                        raise Unsupported('add ext opt')
-                    option, amt = bits(w, 13, 3), bits(w, 10, 3)
-                    a = R(sf, rn, sp=True)
-                    b = extend_expr(rm, option, amt)
-                    if not sf:
-                        b = f'(uint32_t)({b})'
-                    sp_ok = not S
-                if S:
-                    fn = ('subs' if op else 'adds') + str(size)
-                    return Insn('op', set_reg(sf, rd, f'{fn}(c, {a}, (uint{size}_t)({b}))'))
-                return Insn('op', set_reg(sf, rd, f'{a} {"-" if op else "+"} {b}', sp=sp_ok))
-            raise Unsupported(f'dp_reg {w:08x}')
-        op2 = bits(w, 21, 4)
-        if bits(w, 24, 4) == 0b1011:  # 3-source
-            op54, op31, o0, ra = bits(w, 29, 2), bits(w, 21, 3), bits(w, 15, 1), bits(w, 10, 5)
-            if op54:
-                raise Unsupported('dp3 op54')
-            sgn = '-' if o0 else '+'
-            if op31 == 0:
-                return Insn('op', set_reg(sf, rd, f'{R(sf, ra)} {sgn} {R(sf, rn)} * {R(sf, rm)}'))
-            if op31 == 1:
-                return Insn('op', set_reg(1, rd, f'{X(ra)} {sgn} (uint64_t)((int64_t)(int32_t){W(rn)} * (int64_t)(int32_t){W(rm)})'))
-            if op31 == 5:
-                return Insn('op', set_reg(1, rd, f'{X(ra)} {sgn} (uint64_t){W(rn)} * (uint64_t){W(rm)}'))
-            if op31 == 2:
-                return Insn('op', set_reg(
-                    1, rd, f'(uint64_t)(((__int128)(int64_t){X(rn)} * (__int128)(int64_t){X(rm)}) >> 64)'))
-            if op31 == 6:
-                return Insn('op', set_reg(1, rd, f'(uint64_t)(((unsigned __int128){X(rn)} * {X(rm)}) >> 64)'))
-            raise Unsupported('dp3')
-        if op2 == 0:  # add/sub with carry
-            op, S = bits(w, 30, 1), bits(w, 29, 1)
-            fn = ('sbc' if op else 'adc') + ('s' if S else '') + str(size)
-            return Insn('op', set_reg(sf, rd, f'{fn}(c, {R(sf, rn)}, {R(sf, rm)})'))
-        if op2 == 2:  # conditional compare
-            op, imm_form, cond, nzcv = bits(w, 30, 1), bits(w, 11, 1), bits(w, 12, 4), bits(w, 0, 4)
-            b = hx(rm) if imm_form else R(sf, rm)
-            fn = ('subs' if op else 'adds') + str(size)
-            return Insn('op', f'if ({cond_expr(cond)}) (void){fn}(c, {R(sf, rn)}, {b}); '
-                              f'else c->nzcv = {hx(nzcv << 28)};')
-        if op2 == 4:  # conditional select
-            op, o2, cond = bits(w, 30, 1), bits(w, 10, 2), bits(w, 12, 4)
-            b = R(sf, rm)
-            alt = {(0, 0): b, (0, 1): f'{b} + 1', (1, 0): f'~{b}', (1, 1): f'-{b}'}.get((op, o2))
-            if alt is None:
-                raise Unsupported('csel variant')
-            return Insn('op', set_reg(sf, rd, f'({cond_expr(cond)}) ? {R(sf, rn)} : (uint{size}_t)({alt})'))
-        if op2 == 6:
-            opcode = bits(w, 10, 6)
-            if bits(w, 30, 1):  # 1-source
-                if bits(w, 16, 5):
-                    raise Unsupported('dp1 opcode2')
-                a = R(sf, rn)
-                expr = {
-                    0: f'rbit{size}({a})',
-                    1: f'rev16_{size}({a})',
-                    2: f'__builtin_bswap32({a})' if not sf else f'rev32_64({a})',
-                    3: f'__builtin_bswap64({a})' if sf else None,
-                    4: f'clz{size}({a})',
-                    5: f'cls{size}({a})',
-                }.get(opcode)
-                if expr is None:
-                    raise Unsupported('dp1')
-                return Insn('op', set_reg(sf, rd, expr))
-            if 16 <= opcode <= 23:  # CRC32: host has the same instruction
-                if self.sc:
-                    return Insn('op', self.sc.crc(w))
-                gprs = [(p, r) for p, r in ((0, rd), (5, rn), (16, rm)) if r != 31]
-                return Insn('asm', asm=AsmInsn(w, set(), gprs))
-            a, b = R(sf, rn), R(sf, rm)
-            expr = {
-                2: f'udiv{size}({a}, {b})',
-                3: f'sdiv{size}({a}, {b})',
-                8: f'{a} << ({b} & {size - 1})',
-                9: f'{a} >> ({b} & {size - 1})',
-                10: f'(uint{size}_t)((int{size}_t){a} >> ({b} & {size - 1}))',
-                11: f'ROR{size}({a}, {b} & {size - 1})',
-            }.get(opcode)
-            if expr is None:
-                raise Unsupported('dp2')
-            return Insn('op', set_reg(sf, rd, expr))
-        raise Unsupported(f'dp_reg {w:08x}')
-
-    # ------------------------------------------------------------ FP / SIMD data processing
-
-    def fp_simd(self, w, pc):
-        if self.sc:
-            return Insn('op', self.sc.dp(w, pc))
-        rd, rn, rm, ra = bits(w, 0, 5), bits(w, 5, 5), bits(w, 16, 5), bits(w, 10, 5)
-        vregs = {rd, rn, rm, ra}
-        gprs = []
-        flags = False
-        if (w & 0x5F20FC00) == 0x1E200000:  # FP <-> integer
-            opcode = bits(w, 16, 3)
-            if opcode in (0, 1, 4, 5, 6):
-                gprs = [(0, rd)]
-                vregs = {rn}
-            else:
-                gprs = [(5, rn)]
-                vregs = {rd}
-        elif (w & 0x5F200000) == 0x1E000000:  # FP <-> fixed point
-            opcode = bits(w, 16, 3)
-            if opcode in (0, 1):
-                gprs = [(0, rd)]
-                vregs = {rn}
-            else:
-                gprs = [(5, rn)]
-                vregs = {rd}
-        elif (w & 0x9FE08400) == 0x0E000400 and bits(w, 29, 1) == 0:  # AdvSIMD copy
-            imm4 = bits(w, 11, 4)
-            if imm4 in (1, 3):
-                gprs = [(5, rn)]
-                vregs = {rd}
-            elif imm4 in (5, 7):
-                gprs = [(0, rd)]
-                vregs = {rn}
-            else:
-                vregs = {rd, rn}
-        elif (w & 0xBFE08C00) == 0x0E000000:  # TBL/TBX
-            n = bits(w, 13, 2) + 1
-            vregs = {rd, rm} | {(rn + i) % 32 for i in range(n)}
-        if (w & 0x5F203C00) == 0x1E202000 or (w & 0x5F200C00) in (0x1E200400, 0x1E200C00):
-            flags = True
-        gprs = [(p, r) for p, r in gprs if r != 31]  # register 31 is zr in these encodings
-        return Insn('asm', asm=AsmInsn(w, vregs, gprs, flags))
+def _fields(w):
+    """Rd or Rt, Rn, Rm."""
+    return w & 31, w >> 5 & 31, w >> 16 & 31
 
 
-def cond_expr(cond):
-    return f'COND_{COND_NAMES[cond].upper()}(c)' if cond < 14 else '1'
+def _block(*statements):
+    return '{ ' + ' '.join(statements) + ' }'
 
 
-def emit_asm_batch(batch):
-    """Emit one inline-asm block for a run of FP/SIMD instructions."""
-    vregs = set()
-    gmap = {}
-    flags = False
-    consts = []
-    words = []
-    for a in batch:
-        vregs |= a.vregs
-        flags |= a.flags
-        w = a.word
-        for pos, g in a.gprs:
-            if g not in gmap:
-                if len(gmap) + len(consts) >= len(SCRATCH):
-                    raise Unsupported('scratch exhausted')
-                gmap[g] = SCRATCH[len(gmap) + len(consts)]
-            w = (w & ~(31 << pos)) | (gmap[g] << pos)
-        for pos, val in a.consts:
-            s = SCRATCH[len(gmap) + len(consts)]
-            consts.append((s, val))
-            w = (w & ~(31 << pos)) | (s << pos)
-        words.append(w)
-    lines = []
-    ins = ['"r"(c)']
-    for g, s in gmap.items():
-        off = OFF_SP if g == 'sp' else OFF_X + 8 * g
-        lines.append(f'ldr x{s}, [%0, #{off}]')
-    for i, (s, val) in enumerate(consts):
-        ins.append(f'"r"({hx(val)})')
-        lines.append(f'mov x{s}, %{len(ins) - 1}')
-    for v in sorted(vregs):
-        lines.append(f'ldr q{v}, [%0, #{OFF_V + 16 * v}]')
+def _set(w, value, sp=False):
+    """Writes Rd at the size bit 31 gives."""
+    return set_general(w >> 31, w & 31, value, sp)
+
+
+# ---------------------------------------------------------------- data processing, immediate
+
+def adr(w, pc):
+    return set_general(1, w & 31, number(pc_relative(w, pc) & ones(64)))
+
+
+def add_sub_immediate(w, pc):
+    subtract, flags = bits(w, 30, 1), bits(w, 29, 1)
+    a = (x_or_sp if w >> 31 else w_or_sp)(bits(w, 5, 5))
+    b = number(bits(w, 10, 12) << 12 * bits(w, 22, 1))
     if flags:
-        lines.append(f'ldr x16, [%0, #{OFF_NZCV}]')
-        lines.append('msr nzcv, x16')
-    lines += [f'.inst 0x{x:08x}' for x in words]
-    if flags:
-        lines.append('mrs x16, nzcv')
-        lines.append(f'str x16, [%0, #{OFF_NZCV}]')
-    for v in sorted(vregs):
-        lines.append(f'str q{v}, [%0, #{OFF_V + 16 * v}]')
-    for g, s in gmap.items():
-        off = OFF_SP if g == 'sp' else OFF_X + 8 * g
-        lines.append(f'str x{s}, [%0, #{off}]')
-    clob = [f'"v{v}"' for v in sorted(vregs)]
-    clob += [f'"x{s}"' for s in sorted(set(gmap.values()) | {s for s, _ in consts} | ({16} if flags else set()))]
-    clob += ['"cc"', '"memory"']
-    body = '\\n\\t'.join(lines)
-    return f'__asm__ volatile("{body}" :: {", ".join(ins)} : {", ".join(clob)});'
+        return _set(w, f'{"subs" if subtract else "adds"}{_size(w)}(c, {a}, {b})')
+    return _set(w, f'{a} {"-" if subtract else "+"} {b}', sp=True)
+
+
+def logical_immediate(w, pc):
+    size, opc = _size(w), bits(w, 29, 2)
+    b = number(bitmask_immediate(bits(w, 22, 1), bits(w, 10, 6), bits(w, 16, 6), size))
+    value = f'{general(w >> 31, bits(w, 5, 5))} {"&|^&"[opc]} {b}'
+    return _set(w, f'logic{size}(c, {value})') if opc == 3 else _set(w, value, sp=True)
+
+
+def move_wide(w, pc):
+    opc, at = bits(w, 29, 2), 16 * bits(w, 21, 2)
+    size, part = _size(w), bits(w, 5, 16) << at
+    _need(opc != 1 and at < size)
+    if opc == 3:   # MOVK
+        return _set(w, f'({x(w & 31)} & {number(ones(64) ^ 0xFFFF << at)}) | {number(part)}')
+    return _set(w, number(part if opc else part ^ ones(size)))   # MOVZ, MOVN
+
+
+def bitfield(w, pc):
+    """SBFM, BFM and UBFM: the bits immr to imms of Rn down to bit 0, or with imms < immr its bits 0 to imms up to bit
+    size - immr. In both cases Rn rotated right by immr has them in place."""
+    size, opc, immr, imms = _size(w), bits(w, 29, 2), bits(w, 16, 6), bits(w, 10, 6)
+    _need(opc < 3 and bits(w, 22, 1) == w >> 31 and max(immr, imms) < size)
+    count, at = (imms - immr + 1, 0) if imms >= immr else (imms + 1, size - immr)
+    n = general(w >> 31, bits(w, 5, 5))
+    value = f'ROR{size}({n}, {immr})' if immr else n
+    field, above = number(ones(count) << at), number(ones(size) ^ ones(at + count))
+    if opc == 2:
+        return _set(w, f'{value} & {field}')
+    if opc == 0:   # SBFM: bit imms of Rn fills what is above the field
+        top = f'(uint{size}_t)(-(int{size}_t)(({n} >> {imms}) & 1))'
+        return _set(w, f'({top} & {above}) | ({value} & {field})')
+    old, moved = general(w >> 31, w & 31), rotated(ones(imms + 1), immr, size)
+    inserted = f'(({old} & {number(moved ^ ones(size))}) | ({value} & {number(moved)}))'
+    return _set(w, f'({old} & {above}) | ({inserted} & {number(ones(at + count))})')
+
+
+def extract(w, pc):
+    """EXTR: size bits of Rn:Rm from bit imms on."""
+    sf, size, low = w >> 31, _size(w), bits(w, 10, 6)
+    _need(bits(w, 22, 1) == sf and low < size)
+    _, n, m = _fields(w)
+    if not low:
+        return _set(w, general(sf, m))
+    return _set(w, f'({general(sf, m)} >> {low}) | ((uint{size}_t){general(sf, n)} << {size - low})')
+
+
+# ---------------------------------------------------------------- data processing, register
+
+def _shifted(w):
+    """The shifted register operand."""
+    sf, size, kind, by = w >> 31, _size(w), bits(w, 22, 2), bits(w, 10, 6)
+    _need(by < size)
+    m = general(sf, bits(w, 16, 5))
+    if kind == 3:
+        return f'ROR{size}({m}, {by})'
+    if not by:
+        return m
+    if kind == 2:
+        return f'(uint{size}_t)((int{size}_t){m} >> {by})'
+    return f'({m} {">>" if kind else "<<"} {by})'
+
+
+def logical_shifted(w, pc):
+    size, opc, b = _size(w), bits(w, 29, 2), _shifted(w)
+    if bits(w, 21, 1):   # BIC, ORN, EON, BICS
+        b = f'(uint{size}_t)~{b}'
+    value = f'{general(w >> 31, bits(w, 5, 5))} {"&|^&"[opc]} {b}'
+    return _set(w, f'logic{size}(c, (uint{size}_t)({value}))' if opc == 3 else value)
+
+
+def _add_sub(w, a, b, sp):
+    size, subtract = _size(w), bits(w, 30, 1)
+    if bits(w, 29, 1):
+        return _set(w, f'{"subs" if subtract else "adds"}{size}(c, {a}, (uint{size}_t)({b}))')
+    return _set(w, f'{a} {"-" if subtract else "+"} {b}', sp)
+
+
+def add_sub_shifted(w, pc):
+    _need(bits(w, 22, 2) != 3)
+    return _add_sub(w, general(w >> 31, bits(w, 5, 5)), _shifted(w), False)
+
+
+def add_sub_extended(w, pc):
+    _, n, m = _fields(w)
+    by = bits(w, 10, 3)
+    _need(by <= 4)
+    b = extended(m, bits(w, 13, 3), by)
+    if w >> 31:
+        return _add_sub(w, x_or_sp(n), b, True)
+    return _add_sub(w, w_or_sp(n), f'(uint32_t)({b})', True)
+
+
+def add_sub_carry(w, pc):
+    _, n, m = _fields(w)
+    helper = f'{"sbc" if bits(w, 30, 1) else "adc"}{"s" if bits(w, 29, 1) else ""}{_size(w)}'
+    return _set(w, f'{helper}(c, {general(w >> 31, n)}, {general(w >> 31, m)})')
+
+
+def conditional_compare(w, pc):
+    """CCMN and CCMP, with a register or a number: the flags of the compare if the condition holds, else those given."""
+    _, n, m = _fields(w)
+    b = number(m) if bits(w, 11, 1) else general(w >> 31, m)
+    helper = f'{"subs" if bits(w, 30, 1) else "adds"}{_size(w)}'
+    return (f'if ({condition(bits(w, 12, 4))}) (void){helper}(c, {general(w >> 31, n)}, {b}); '
+            f'else c->nzcv = {number((w & 15) << 28)};')
+
+
+def conditional_select(w, pc):
+    _, n, m = _fields(w)
+    b = general(w >> 31, m)
+    otherwise = (b, f'{b} + 1', f'~{b}', f'-{b}')[bits(w, 30, 1) << 1 | bits(w, 10, 1)]   # CSEL, CSINC, CSINV, CSNEG
+    return _set(w, f'({condition(bits(w, 12, 4))}) ? {general(w >> 31, n)} : (uint{_size(w)}_t)({otherwise})')
+
+
+def one_source(w, pc):
+    sf, size, opcode = w >> 31, _size(w), bits(w, 10, 6)
+    reverse = ('rev32_64', '__builtin_bswap64') if sf else ('__builtin_bswap32', None)   # REV32 and REV, or REV
+    helpers = f'rbit{size}', f'rev16_{size}', *reverse, f'clz{size}', f'cls{size}'
+    _need(opcode < len(helpers) and helpers[opcode])
+    return _set(w, f'{helpers[opcode]}({general(sf, bits(w, 5, 5))})')
+
+
+def two_sources(w, pc):
+    size, opcode = _size(w), bits(w, 10, 6)
+    if opcode >> 3 == 0b010:
+        return simd_c.crc(w)
+    _, n, m = _fields(w)
+    a, b = general(w >> 31, n), general(w >> 31, m)
+    by = f'{b} & {size - 1}'
+    values = {0b000010: f'udiv{size}({a}, {b})', 0b000011: f'sdiv{size}({a}, {b})',
+              0b001000: f'{a} << ({by})', 0b001001: f'{a} >> ({by})',             # LSLV, LSRV
+              0b001010: f'(uint{size}_t)((int{size}_t){a} >> ({by}))',            # ASRV
+              0b001011: f'ROR{size}({a}, {by})'}
+    _need(opcode in values)
+    return _set(w, values[opcode])
+
+
+def multiply_add(w, pc):
+    """Ra + Rn * Rm or Ra - Rn * Rm, or the upper half of the 128-bit product."""
+    sf, opcode, subtract, a = w >> 31, bits(w, 21, 3), bits(w, 15, 1), bits(w, 10, 5)
+    _, n, m = _fields(w)
+    _need(sf or not opcode)
+    if opcode == 0b000:   # MADD, MSUB
+        product = f'{general(sf, n)} * {general(sf, m)}'
+    elif opcode == 0b001:   # SMADDL, SMSUBL
+        product = f'(uint64_t)((int64_t)(int32_t){wreg(n)} * (int64_t)(int32_t){wreg(m)})'
+    elif opcode == 0b101:   # UMADDL, UMSUBL
+        product = f'(uint64_t){wreg(n)} * (uint64_t){wreg(m)}'
+    else:
+        _need(opcode in (0b010, 0b110) and not subtract)
+        wide = '(unsigned __int128){} * {}' if opcode == 0b110 else '(__int128)(int64_t){} * (__int128)(int64_t){}'
+        return _set(w, f'(uint64_t)(({wide.format(x(n), x(m))}) >> 64)')   # UMULH, SMULH
+    return _set(w, f'{general(sf, a)} {"-" if subtract else "+"} {product}')
+
+
+# ---------------------------------------------------------------- branches
+
+def _distance(w, count):
+    """The distance of a branch with a count-bit immediate at bit 5."""
+    return 4 * sext(bits(w, 5, count), count)
+
+
+def branch(w, pc):
+    return Insn('bl' if w >> 31 else 'b', target=pc + 4 * sext(bits(w, 0, 26), 26) & ones(64))
+
+
+def branch_condition(w, pc):
+    target, cond = pc + _distance(w, 19), w & 15
+    return Insn('bcond', target=target, cond=condition(cond)) if cond < 14 else Insn('b', target=target)
+
+
+def compare_branch(w, pc):
+    value = plain(general(w >> 31, w & 31))
+    return Insn('bcond', target=pc + _distance(w, 19), cond=f'{value} {"!=" if bits(w, 24, 1) else "=="} 0')
+
+
+def test_branch(w, pc):
+    bit = bits(w, 31, 1) << 5 | bits(w, 19, 5)
+    return Insn('bcond', target=pc + _distance(w, 14),
+                cond=f'(({plain(x(w & 31))} >> {bit}) & 1) {"!=" if bits(w, 24, 1) else "=="} 0')
+
+
+def branch_register(kind):
+    return lambda w, pc: Insn(kind, target=plain(x(bits(w, 5, 5))) if kind != 'ret' else None)
+
+
+# ---------------------------------------------------------------- system
+
+def supervisor_call(w, pc):
+    return f'rt_svc(c, {bits(w, 5, 16)}, {number(pc)});'
+
+
+def breakpoint_(w, pc):
+    return Insn('trap', f'rt_brk(c, {bits(w, 5, 16)}, {number(pc)});')
+
+
+def hint(w, pc):
+    return '/* hint */'
+
+
+def barrier(w, pc):
+    if bits(w, 5, 3) == 2:   # CLREX
+        return 'c->excl_addr = ~0ull;'
+    return '__atomic_thread_fence(__ATOMIC_SEQ_CST);'
+
+
+def system_operation(w, pc):
+    """SYS, by op1:CRn:CRm:op2. Cache maintenance does nothing in normal execution, but while a plugin's init runs it writes
+    back the aliases of MapProcessMemory, so that reads of the code see what was written through them."""
+    operation, address = bits(w, 5, 14), x(w & 31)
+    if operation == 0x1BA1:   # DC ZVA
+        return f'memset((void*)(uintptr_t)({address} & ~63ull), 0, 64);'
+    if operation in (0x1BA9, 0x1BD1, 0x1BD9, 0x1BF1):   # IC IVAU, DC CVAC, DC CVAU, DC CIVAC
+        return f'rt_cache_sync({address});'
+    return '/* cache maintenance */'
+
+
+# System registers by o0:op1:CRn:CRm:op2: what a read gives, and the C of a write
+READS = {0x5E83: 'c->tpidrro',         # TPIDRRO_EL0, the thread local region
+         0x5E82: 'c->tpidr',           # TPIDR_EL0
+         0x5F00: '19200000ull',        # CNTFRQ_EL0
+         0x5F01: 'rt_ticks()',         # CNTPCT_EL0
+         0x5F02: 'rt_ticks()',         # CNTVCT_EL0
+         0x5A10: 'c->nzcv', 0x5A20: 'c->fpcr', 0x5A21: 'c->fpsr',
+         0x5807: '4ull',               # DCZID_EL0: DC ZVA clears 64 bytes
+         0x5801: '0x8444c004ull'}      # CTR_EL0: 64-byte cache lines
+WRITES = {0x5E82: 'c->tpidr = {v};', 0x5A10: 'c->nzcv = {v} & 0xf0000000ull;',
+          0x5A20: f'c->fpcr = {{v}} & 0x7c00000ull; rt_fpcr_sync(c); RT_FPCR_NOTE(c, {x(30)});',
+          0x5A21: 'c->fpsr = {v} & 0xf800009full;'}
+
+
+def read_system_register(w, pc):
+    _need(bits(w, 5, 15) in READS)
+    return set_general(1, w & 31, READS[bits(w, 5, 15)])
+
+
+def write_system_register(w, pc):
+    _need(bits(w, 5, 15) in WRITES)
+    return WRITES[bits(w, 5, 15)].format(v=x(w & 31))
+
+
+# ---------------------------------------------------------------- loads and stores
+
+def _loaded(address, size, signed):
+    """size bytes from address extended to 64 bits."""
+    value = f'LD{8 * size}({address})'
+    return f'(int64_t)(int{8 * size}_t){value}' if signed else value
+
+
+def load_literal(w, pc):
+    opc, address = w >> 30, number(pc + _distance(w, 19))
+    if opc == 3:
+        return '/* prfm */'
+    return set_general(opc != 0, w & 31, _loaded(address, 8 if opc == 1 else 4, opc == 2))   # LDR W, LDR X, LDRSW
+
+
+def _access(w, pc, address, new_base=None):
+    """The load or store of one register at address. The base register gets its new value first, so that a load into the
+    same register wins."""
+    size, opc, t = 1 << (w >> 30), bits(w, 22, 2), w & 31
+    if size == 8 and opc >= 2:
+        return '/* prfm */'
+    _need(size < 4 or opc < 3)
+    after = [set_x_or_sp(bits(w, 5, 5), new_base)] if new_base else []
+    if not opc:
+        return _block(f'uint64_t ea = {address};', f'ST{8 * size}(ea, {general(size == 8, t)});', *after)
+    value = _loaded('ea', size, opc >= 2)
+    if opc >= 2:
+        value = '(uint64_t)' + value
+    return _block(f'uint64_t ea = {address};', f'uint64_t v = {value};', *after, set_general(opc != 3, t, 'v'))
+
+
+def access_scaled(w, pc):
+    return _access(w, pc, f'{x_or_sp(bits(w, 5, 5))} + {number(bits(w, 10, 12) << (w >> 30))}')
+
+
+def access_unscaled(w, pc):
+    """With an offset of 9 bits: bits 10 and 11 are 0 (LDUR and the like), 1 post-index, 2 LDTR and the like, 3 pre-index."""
+    base, mode = x_or_sp(bits(w, 5, 5)), bits(w, 10, 2)
+    moved = plus(base, sext(bits(w, 12, 9), 9))
+    if mode == 1:
+        return _access(w, pc, base, moved)
+    return _access(w, pc, moved, 'ea' if mode == 3 else None)
+
+
+def access_register(w, pc):
+    _, n, m = _fields(w)
+    option = bits(w, 13, 3)
+    _need(option & 2)
+    return _access(w, pc, f'{x_or_sp(n)} + {extended(m, option, (w >> 30) * bits(w, 12, 1))}')
+
+
+def access_pair(w, pc):
+    opc, mode, t2 = w >> 30, bits(w, 23, 2), bits(w, 10, 5)
+    t, n, _ = _fields(w)
+    load, size = bits(w, 22, 1), 8 if opc == 2 else 4
+    _need(opc != 3 and (load or opc != 1))
+    base, offset = x_or_sp(n), size * sext(bits(w, 15, 7), 7)
+    after = {1: [set_x_or_sp(n, plus('ea', offset))], 3: [set_x_or_sp(n, 'ea')]}.get(mode, [])   # post-, pre-index
+    address = f'uint64_t ea = {base if mode == 1 else plus(base, offset)};'
+    if load:   # both before the first write, as one of them may be the base
+        a, b = (_loaded(at, size, opc == 1) for at in ('ea', f'ea + {size}'))
+        return _block(address, f'uint64_t a = {a}, b = {b};', *after, set_general(1, t, 'a'), set_general(1, t2, 'b'))
+    stores = (f'ST{8 * size}({at}, {general(size == 8, r)});' for at, r in (('ea', t), (f'ea + {size}', t2)))
+    return _block(address, *stores, *after)
+
+
+def store_tag(w, pc):
+    """STG, post-index, with an offset or pre-index. Horizon runs without memory tagging, so only the new base remains."""
+    base, mode = bits(w, 5, 5), bits(w, 10, 2)
+    if mode == 2:
+        return '/* stg */'
+    offset = 16 * sext(bits(w, 12, 9), 9)
+    return f'{set_x_or_sp(base, f"{x_or_sp(base)} + {number(offset & ones(64))}")} /* stg */'
+
+
+# ---------------------------------------------------------------- atomic accesses
+
+def _status(s, store):
+    """The store of an exclusive pair or register, with its result in Ws."""
+    return _block(f'uint32_t st = {store};', set_general(0, s, 'st'))
+
+
+def exclusive(w, pc):
+    """LDXR, LDAXR, STXR, STLXR. The helpers always order as the acquire and release forms do."""
+    t, n, s = _fields(w)
+    size, address = 8 << (w >> 30), x_or_sp(n)
+    if bits(w, 22, 1):
+        return set_general(1, t, f'ldx{size}(c, {address})')
+    return _status(s, f'stx{size}(c, {address}, {x(t)})')
+
+
+def ordered(w, pc):
+    """LDAR, STLR and the LORegion forms."""
+    t, n, _ = _fields(w)
+    size = 8 << (w >> 30)
+    if bits(w, 22, 1):
+        return set_general(1, t, f'lda{size}({x_or_sp(n)})')
+    return f'stl{size}({x_or_sp(n)}, {x(t)});'
+
+
+def _pair_value(wide, low, high):
+    """Two registers as one number."""
+    if wide:
+        return f'((__uint128_t){x(high)} << 64) | {x(low)}'
+    return f'(uint64_t){wreg(low)} | ((uint64_t){wreg(high)} << 32)'
+
+
+def _set_pair(wide, low, high, value):
+    if wide:
+        return set_general(1, low, f'(uint64_t){value}'), set_general(1, high, f'(uint64_t)({value} >> 64)')
+    return set_general(0, low, value), set_general(0, high, f'{value} >> 32')
+
+
+def exclusive_pair(w, pc):
+    """LDXP, LDAXP, STXP, STLXP: two W registers are one 64-bit access, two X registers one of 128 bits."""
+    t, n, s = _fields(w)
+    t2, wide, address = bits(w, 10, 5), bits(w, 30, 1), x_or_sp(n)
+    if bits(w, 22, 1):
+        load = f'__uint128_t p = ldxp128(c, {address});' if wide else f'uint64_t p = ldx64(c, {address});'
+        return _block(load, *_set_pair(wide, t, t2, 'p'))
+    if wide:
+        return _status(s, f'stxp128(c, {address}, {x(t)}, {x(t2)})')
+    return _status(s, f'stx64(c, {address}, {_pair_value(0, t, t2)})')
+
+
+def _compare_exchange(kind, address, expected, new, *after):
+    """expected gets the old value of the memory."""
+    return _block(f'{kind} e = {expected};',
+                  f'__atomic_compare_exchange_n(({kind} *)(uintptr_t)({address}), &e, {new}, 0, __ATOMIC_SEQ_CST, '
+                  '__ATOMIC_SEQ_CST);', *after)
+
+
+def compare_and_swap(w, pc):
+    t, n, s = _fields(w)
+    size = 8 << (w >> 30)
+    kind = f'uint{size}_t'
+    return _compare_exchange(kind, x_or_sp(n), f'({kind}){x(s)}', f'({kind}){x(t)}', set_general(size == 64, s, 'e'))
+
+
+def compare_and_swap_pair(w, pc):
+    t, n, s = _fields(w)
+    wide = bits(w, 30, 1)
+    _need(not (t | s) & 1)
+    return _compare_exchange('__uint128_t' if wide else 'uint64_t', x_or_sp(n), _pair_value(wide, s, s + 1),
+                             _pair_value(wide, t, t + 1), *_set_pair(wide, s, s + 1, 'e'))
+
+
+ORDER = '__ATOMIC_RELAXED', '__ATOMIC_RELEASE', '__ATOMIC_ACQUIRE', '__ATOMIC_ACQ_REL'   # by the bits A and R
+
+
+def atomic(w, pc):
+    """LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN and SWP: Rt gets the old value of the memory."""
+    t, n, s = _fields(w)
+    size, opcode, order = 8 << (w >> 30), bits(w, 12, 4), ORDER[bits(w, 22, 2)]
+    kind = f'uint{size}_t'
+    operand = f'({kind}){"~" if opcode == 1 else ""}{x(s)}'   # LDCLR clears the bits set in Rs
+    if 4 <= opcode < 8:
+        value = f'atomic_{("smax", "smin", "umax", "umin")[opcode - 4]}{size}({x_or_sp(n)}, {operand})'
+    else:
+        _need(opcode <= 8)
+        name = 'exchange_n' if opcode == 8 else f'fetch_{("add", "and", "xor", "or")[opcode]}'
+        value = f'__atomic_{name}(({kind} *)(uintptr_t)({x_or_sp(n)}), {operand}, {order})'
+    return set_general(size == 64, t, value)
+
+
+# ---------------------------------------------------------------- encodings
+
+def _reserved(w, pc):
+    """Padding, a compiler's trap words, or data in .text: a trap if it is ever run."""
+    return Insn('trap', f'rt_udf(c, {number(pc)});')
+
+
+# (mask, value, name, function). A function gives an Insn, or the C of an op.
+ROWS = (
+    # data processing, immediate
+    (0x1F000000, 0x10000000, 'PC-relative address', adr),
+    (0x1F800000, 0x11000000, 'add or subtract immediate', add_sub_immediate),
+    (0x1F800000, 0x12000000, 'logical immediate', logical_immediate),
+    (0x1F800000, 0x12800000, 'move wide', move_wide),
+    (0x1F800000, 0x13000000, 'bitfield', bitfield),
+    (0x7FA00000, 0x13800000, 'extract', extract),
+    # data processing, register
+    (0x1F000000, 0x0A000000, 'logical shifted register', logical_shifted),
+    (0x1F200000, 0x0B000000, 'add or subtract shifted register', add_sub_shifted),
+    (0x1FE00000, 0x0B200000, 'add or subtract extended register', add_sub_extended),
+    (0x1FE0FC00, 0x1A000000, 'add or subtract with carry', add_sub_carry),
+    (0x3FE00410, 0x3A400000, 'conditional compare', conditional_compare),
+    (0x3FE00800, 0x1A800000, 'conditional select', conditional_select),
+    (0x7FFF0000, 0x5AC00000, 'one source', one_source),
+    (0x7FE00000, 0x1AC00000, 'two sources', two_sources),
+    (0x7F000000, 0x1B000000, 'three sources', multiply_add),
+    # branches and system
+    (0x7C000000, 0x14000000, 'branch', branch),
+    (0xFF000010, 0x54000000, 'conditional branch', branch_condition),
+    (0x7E000000, 0x34000000, 'compare and branch', compare_branch),
+    (0x7E000000, 0x36000000, 'test and branch', test_branch),
+    (0xFFFFFC1F, 0xD61F0000, 'branch to register', branch_register('br')),
+    (0xFFFFFC1F, 0xD63F0000, 'call to register', branch_register('blr')),
+    (0xFFFFFC1F, 0xD65F0000, 'return', branch_register('ret')),
+    (0xFFE0001F, 0xD4000001, 'supervisor call', supervisor_call),
+    (0xFFE0001F, 0xD4200000, 'breakpoint', breakpoint_),
+    (0xFFFFF01F, 0xD503201F, 'hint', hint),
+    (0xFFFFF01F, 0xD503301F, 'barrier', barrier),
+    (0xFFF80000, 0xD5080000, 'system operation', system_operation),
+    (0xFFF00000, 0xD5300000, 'read of a system register', read_system_register),
+    (0xFFF00000, 0xD5100000, 'write of a system register', write_system_register),
+    # loads and stores
+    (0x3F000000, 0x39000000, 'load or store', access_scaled),
+    (0x3F200000, 0x38000000, 'load or store', access_unscaled),
+    (0x3F200C00, 0x38200800, 'load or store', access_register),
+    (0x3E000000, 0x28000000, 'load or store pair', access_pair),
+    (0x3F000000, 0x18000000, 'load literal', load_literal),
+    (0x3FA00000, 0x08000000, 'exclusive load or store', exclusive),
+    (0x3FA00000, 0x08800000, 'ordered load or store', ordered),
+    (0xBFA00000, 0x88200000, 'exclusive load or store pair', exclusive_pair),
+    (0x3FA00000, 0x08A00000, 'compare and swap', compare_and_swap),
+    (0xBFA00000, 0x08200000, 'compare and swap pair', compare_and_swap_pair),
+    (0x3F200C00, 0x38200000, 'atomic access', atomic),
+    (0xFFE00400, 0xD9200400, 'store tag', store_tag),
+    (0xFFE00C00, 0xD9200800, 'store tag', store_tag),
+    # FP and SIMD
+    *simd_c.ENCODINGS,
+    # nothing yet, and SVE
+    (0x18000000, 0x00000000, 'reserved', _reserved),
+)
+ENCODINGS = Encodings(ROWS)
+
+
+def lift(w, pc):
+    """The instruction word w at pc as an Insn."""
+    out = ENCODINGS.translate(w, pc)
+    return Insn('op', out) if isinstance(out, str) else out

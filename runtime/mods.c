@@ -2000,6 +2000,7 @@ ModInfo *mods_at(int i) { return i >= 0 && i < nmods ? &mods[i] : NULL; }
 // the names used without their code. A name holding '|' would split into two; it is left out of all (its mod is
 // unusable anyway).
 static void write_keys(void) {
+    if (cfg_from_env("TOTK_MODS_DISABLED")) return;   // the companion's safe start: every mod off, for this run only
     size_t cap = (size_t)nmods * 257 + 1, pcap = 1;
     for (int i = 0; i < nmods; i++) pcap += (size_t)mods[i].patch_count * (sizeof mods[i].patches->id + 1);
     char *order = calloc(cap, 1), *off = calloc(cap, 1), *no_code = calloc(cap, 1);
@@ -2076,7 +2077,7 @@ void mods_move(int i, int delta) {
 }
 
 int mods_cel_patch_waiting(void) {
-    int cel_on = cfg_bool("TOTK_CEL_SHADING") != 0;
+    int cel_on = cfg_own_bool("TOTK_CEL_SHADING") != 0;   // not what an effects bypass shows for a moment
     for (int i = 0; i < nmods; i++)
         for (int k = 0; mods[i].enabled && k < mods[i].patch_count; k++) {
             const ModPatch *p = &mods[i].patches[k];

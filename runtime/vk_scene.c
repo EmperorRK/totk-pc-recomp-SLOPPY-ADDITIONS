@@ -1,4 +1,5 @@
 // Shared per-frame scene tracker, Hi-Z depth pyramid, pass classifier, and Phase 1.0 audit logger.
+#include "vk_cfx.h"
 #include "vk_scene.h"
 #include "vk_color_grade.h"
 #include "vk_dof.h"
@@ -8,6 +9,7 @@
 #include "vk_msaa.h"
 #include "vk_particles.h"
 #include "vk_prof.h"
+#include "vk_pad_photo.h"
 #include "vk_rain_lens.h"
 #include "vk_ssrt.h"
 
@@ -25,10 +27,15 @@
 #include "vk_gamelights.h"
 #include "vk_pass.h"
 #include "vk_beams.h"
+#include "vk_exposure.h"
 #include "vk_mblur.h"
+#include "vk_post.h"
 #include "vk_shafts.h"
+#include "vk_water.h"
+#include "vk_wet.h"
 #include "vk_skycolor.h"
 #include "vk_vfog.h"
+#include "vk_taa.h"
 #include "vk_wlight.h"
 
 #define HIZ_MAX_LEVELS 5
@@ -52,6 +59,7 @@ static struct {
     int composited;                    // a composite pass ran since the last G-buffer pass
     int logged_old_depth;
     VkExecTarget amb, lamps;           // VkExecJob.amb and .lamps of this frame
+    VkExecTarget fog_in, fog_t, half_depth;   // VkExecJob.fog_in, .fog_t and .half_depth of this frame
     VkExecTarget interior;             // VkExecJob.interior of this frame
     int lit;                           // a lighting pass ran and its composite has not started yet
     uint64_t sky_frame;                // the frame (gfx_counters.frames) sky_cube was last rendered in
@@ -118,6 +126,25 @@ void vk_scene_mark_tonemap_done(uint32_t w, uint32_t h) {
 // that draw no world.
 int vk_scene_world_tonemap(uint32_t w, uint32_t h) {
     return __atomic_load_n(&S.gbuf_this_frame, __ATOMIC_ACQUIRE) && w && w == S.scene.width && h == S.scene.height;
+}
+
+// Where the game's tonemap also scales the scene to the output (1.4.3 with DLSS below native, vk_dlaa.c), its target has
+// the output's size.
+int vk_scene_world_picture(uint32_t w, uint32_t h) {
+    unsigned out[2], scene[2];
+    res_sizes(out, scene);
+    return vk_scene_world_tonemap(w, h) ||
+           (__atomic_load_n(&S.gbuf_this_frame, __ATOMIC_ACQUIRE) && w && w == out[0] && h == out[1]);
+}
+
+int vk_scene_linear_depth(VkExecTarget *depth, float *znear, float *zfar) {
+    if (!S.cam.valid || !S.depth.tex) return 0;
+    *depth = S.depth;
+    // the plan may have kept it a submission ago: the image the texture has now
+    if (!(depth->img = vk_texture_get(depth->tex))) return 0;
+    depth->image = depth->img->image;
+    *znear = vk_depth_near(S.cam.znear), *zfar = S.cam.zfar;
+    return 1;
 }
 
 void vk_scene_present(void) { __atomic_store_n(&S.gbuf_this_frame, 0, __ATOMIC_RELEASE); }
@@ -279,8 +306,10 @@ static int is_lighting(const VkExec *ex) {
     int ok = vk_pass_is_lighting(ex, &S.scene);
     if (ok && !S.logged_light) {
         S.logged_light = 1;
-        rt_log("vk_scene: audit half-res lighting pass %ux%u (8 targets, [0]=fmt:%d)", ex->pass_w, ex->pass_h,
-               (int)ex->color[0].format);
+        rt_log("vk_scene: audit half-res lighting pass %ux%u (8 targets, fmt %d %d %d %d %d %d %d %d)", ex->pass_w,
+               ex->pass_h, (int)ex->color[0].format, (int)ex->color[1].format, (int)ex->color[2].format,
+               (int)ex->color[3].format, (int)ex->color[4].format, (int)ex->color[5].format,
+               (int)ex->color[6].format, (int)ex->color[7].format);
     }
     return ok;
 }
@@ -325,7 +354,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
         const p_bind_buf *l = &ex->ubo[1][6];
         if (l->addr && l->size == VK_C9_BYTES) S.c9 = l->addr;
         const p_bind_buf *e = &ex->ubo[1][10];
-        if (e->addr && e->size == VK_C13_BYTES) S.c13 = e->addr;
+        if (e->addr && e->size == vk_frame_env_bytes()) S.c13 = e->addr;
         if (vk_pass_is_sky_cube(ex)) {
             // The environment cube: each frame the game filters two faces of a 64x64 cube with a mip chain from its
             // probe of the surroundings (terrain, walls and sky around the camera; all six faces are new every three
@@ -357,7 +386,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             // An eight-slot G-buffer pass can omit slot 3. Never reuse another pass's material.
             S.normal = g.normal ? *g.normal : (VkExecTarget){0};
             if (g.obj_id) S.obj_id = *g.obj_id;
-            S.sun = S.amb = (VkExecTarget){0};
+            S.sun = S.amb = S.fog_in = S.fog_t = S.half_depth = (VkExecTarget){0};
             // The game can draw more of the G-buffer after its lighting pass and then light again (two lighting
             // passes in a frame; seen with the free camera inside a house). The lamp image and the interior mask
             // are drawn once, before the first lighting pass, and stay those of the frame.
@@ -392,6 +421,16 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             const VkExecTarget *a = &ex->color[2];
             S.amb = a->image && a->img && !a->level && a->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ? *a
                                                                                                     : (VkExecTarget){0};
+            // The fog of the composite (read from a frame dump, 2026-12-25: the composite's textures 0x2a, 0x2c
+            // and 0x12 are these targets): it writes surface light * fog_t.a + fog_in, the same as cel_off.glsl
+            // main. Ambient occlusion keeps the fog's own light with them (gtao_denoise.comp).
+            const VkExecTarget *fi = &ex->color[1], *ft = &ex->color[4], *hd = &ex->color[7];
+            int fog_ok = fi->image && fi->img && !fi->level && fi->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 &&
+                         ft->image && ft->img && !ft->level && ft->format == VK_FORMAT_R8G8B8A8_UNORM &&
+                         hd->image && hd->img && !hd->level && hd->format == VK_FORMAT_R32_SFLOAT;
+            S.fog_in = fog_ok ? *fi : (VkExecTarget){0};
+            S.fog_t = fog_ok ? *ft : (VkExecTarget){0};
+            S.half_depth = fog_ok ? *hd : (VkExecTarget){0};
             return 0;
         }
         if (is_composite(ex)) {
@@ -411,9 +450,10 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
                        "effects on it", S.scene.width, S.scene.height);
             }
             S.composited = 1;
-            // Motion blur and the enemy health display need the camera the plan below keeps, so they ask for that plan too
+            // Motion blur, the enemy health display and the depth effects need the camera the plan below keeps, so they ask for that plan too
             S.pending = (S.c4 != 0 && own_depth &&
-                         (vk_scene_any_fx_active() || vk_mblur_wanted() || camera_shared()));
+                         (vk_scene_any_fx_active() || vk_mblur_wanted() || camera_shared() ||
+                          vk_post_depth_wanted()));
             S.late_c4 = own_depth && vk_scene_any_late_active() ? S.c4 : 0;
             // Ray-traced sun shadows in the sunlight term and sky visibility in the ambient light (vk_hwrt.c
             // vk_hwrt_sunlight): traced now, between the half-size lighting pass and this composite, which reads
@@ -458,7 +498,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
     S.pending = 0;
     int ok = fill_job(j);
     S.cam_done = 0;   // the frame's last job: the next one takes a new camera even without a G-buffer pass
-    return ok && vk_scene_any_fx_active();   // asked for by the motion blur alone: the camera is kept, no job is due
+    return ok && vk_scene_any_fx_active();   // asked for by the motion blur or the depth effects alone: the camera is kept, no job is due
 }
 
 // The frame's camera, taken once a frame at its first job, so that the copy of the frame before stays that frame's
@@ -517,6 +557,9 @@ static int fill_job(VkExecJob *j) {
     j->hw_depth = S.hw_depth;
     j->sun = S.sun;
     j->amb = S.amb;
+    j->fog_in = S.fog_in;
+    j->fog_t = S.fog_t;
+    j->half_depth = S.half_depth;
     j->lamps = S.lamps;
     j->interior = S.interior;
     // This frame's shadow cascades, for the probes' rays (vk_hwrt.c probes_frame)
@@ -633,6 +676,7 @@ static const struct {
     {"placed lights", vk_wlight_exec, vk_wlight_wanted, 0},            // the player's point lights
     {"eye light", vk_eyelight_exec, vk_eyelight_wanted, 0},            // characters' catchlights and iris floor
     {"screen-space reflections", vk_ssrt_exec, vk_ssrt_wanted, 1},     // Hi-Z SSR and SSGI
+    {"wet surfaces", vk_wet_exec, vk_wet_wanted, 0},                   // rain on ground, stone and grass, puddles
     {"depth of field", vk_dof_exec, vk_dof_wanted, 0},                 // photo-mode bokeh
 };
 
@@ -645,6 +689,7 @@ static const struct {
 } late[] = {
     {"volumetric fog", vk_vfog_exec, vk_vfog_wanted},    // fog the light shines into
     {"particles", vk_particles_exec, vk_particles_wanted},   // fireflies, leaves, snow, drips, placed emitters
+    {"adaptive exposure", vk_exposure_exec, vk_exposure_wanted},   // the scene's brightness, before light is added
     {"light beams", vk_beams_exec, vk_beams_wanted},     // sunlit air from the shadow maps
     {"sun rays", vk_shafts_exec, vk_shafts_wanted},      // shafts from the sky on screen
     {"motion blur", vk_mblur_exec, vk_mblur_wanted},     // camera motion blur
@@ -751,11 +796,18 @@ void vk_scene_release(void) {
     vk_gtao_release();
     vk_shafts_release();
     vk_mblur_release();
+    vk_exposure_release();
+    vk_post_release();
+    vk_taa_release();
+    vk_cfx_release();
     vk_beams_release();
+    vk_water_release();
+    vk_wet_release();
     vk_vfog_release();
     vk_skycolor_release();
     vk_particles_release();
     vk_rain_lens_release();
+    vk_pad_photo_release();
     vk_wlight_release();
     vk_eyelight_release();
     vk_dof_release();

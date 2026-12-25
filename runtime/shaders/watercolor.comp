@@ -1,0 +1,74 @@
+#version 450
+// Watercolor look of the finished picture before the HUD (runtime/vk_post.c, TOTK_WATERCOLOR): a generalized Kuwahara
+// filter. The disc around a pixel is cut into eight overlapping sectors; each gives a mean colour and how much its
+// colours differ, and the pixel becomes the average of the means, the calm sectors counting most. Flat areas run
+// together like washes of paint while an edge stays where it is, since the sectors across it are the restless ones.
+//
+// The sectors' smooth weights follow Kyprianidis, Semmo, Kang and Doellner, "Anisotropic Kuwahara Filtering with
+// Polynomial Weighting Functions" (2010), written from the paper, without its stretching along the picture's lines.
+// Colours are compared as the eye sees them: folded to 0..1 (HDR goes past 1) and square-rooted, undone at the end.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 4, rgba16f) uniform writeonly image2D dst;
+
+layout(push_constant) uniform Params {
+    vec4 size;   // width, height, radius in pixels, how hard the edges are (0..1)
+} pc;
+
+const int STEPS = 5;   // taps from the centre to the rim; a larger radius spreads them (bilinear taps fill the gaps)
+
+vec3 fold(vec3 c) {
+    c = max(c, vec3(0.0));
+    return sqrt(c / (1.0 + max(c.r, max(c.g, c.b))));
+}
+
+vec3 unfold(vec3 c) {
+    c *= c;
+    return c / (1.0 - min(max(c.r, max(c.g, c.b)), 0.9995));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= int(pc.size.x) || p.y >= int(pc.size.y)) return;
+    vec2 inv = 1.0 / pc.size.xy, uv = (vec2(p) + 0.5) * inv;
+    float r = pc.size.z;
+    int n = clamp(int(ceil(r)), 1, STEPS);
+    vec4 m[8];
+    vec3 s[8];
+    for (int k = 0; k < 8; k++) m[k] = vec4(0.0), s[k] = vec3(0.0);
+    const float zeta = 2.0 / float(STEPS), eta = 4.12;   // the sectors overlap a little and meet at the centre
+    for (int y = -n; y <= n; y++)
+        for (int x = -n; x <= n; x++) {
+            vec2 v = vec2(x, y) / float(n);   // the unit disc
+            float d2 = dot(v, v);
+            if (d2 > 1.0) continue;
+            vec3 c = fold(textureLod(src, uv + v * r * inv, 0.0).rgb);
+            float w[8], sum = 0.0;
+            for (int turn = 0; turn < 2; turn++) {   // four sectors along the axes, then the four between them
+                float vxx = zeta - eta * v.x * v.x, vyy = zeta - eta * v.y * v.y, z;
+                z = max(0.0, v.y + vxx), sum += w[turn] = z * z;
+                z = max(0.0, -v.x + vyy), sum += w[2 + turn] = z * z;
+                z = max(0.0, -v.y + vxx), sum += w[4 + turn] = z * z;
+                z = max(0.0, v.x + vyy), sum += w[6 + turn] = z * z;
+                v = 0.70710678 * vec2(v.x - v.y, v.x + v.y);
+            }
+            float g = exp(-3.125 * d2) / max(sum, 1e-6);
+            for (int k = 0; k < 8; k++) {
+                float wk = w[k] * g;
+                m[k] += vec4(c * wk, wk);
+                s[k] += c * c * wk;
+            }
+        }
+    float power = mix(2.0, 9.0, pc.size.w);
+    vec4 o = vec4(0.0);
+    for (int k = 0; k < 8; k++) {
+        if (m[k].w <= 0.0) continue;
+        vec3 mean = m[k].rgb / m[k].w, var = abs(s[k] / m[k].w - mean * mean);
+        // sqrt: a spread, not a square; 25 puts the spread of fine grain near 1, so that calm and restless differ
+        float a = 1.0 / (1.0 + pow(25.0 * sqrt(var.r + var.g + var.b), power));
+        a = max(a, 1e-6);
+        o += vec4(mean * a, a);
+    }
+    imageStore(dst, p, vec4(unfold(o.rgb / o.w), texelFetch(src, p, 0).a));
+}

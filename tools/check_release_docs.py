@@ -55,10 +55,9 @@ def main():
     gallery = read("docs/settings-gallery.md")
     defaults = menu_map.defaults()
     labels = menu_map.english_labels()
-    for tab, items in menu_map.tabs(menu_map.MENU.read_text(encoding="utf-8")):
-        if tab in menu_map.HIDDEN_TABS:
-            continue
-        slug = menu_map.slug(menu_map.menu_label(labels, tab))
+    pages = [page for _, tab_pages in menu_map.pages_of(menu_map.MENU.read_text(encoding="utf-8")) for page in tab_pages]
+    for page, items, _ in pages:
+        slug = menu_map.slug(menu_map.menu_label(labels, page))
         image = f"images/tabs/{slug}.png"
         if not (ROOT / "docs" / image).is_file() or f"]({image})" not in gallery:
             errors.append(f"Missing gallery screenshot for {slug}.")

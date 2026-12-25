@@ -32,6 +32,7 @@
 #include <vpx/vpx_decoder.h>
 
 #include "cfg.h"
+#include "fps_scene.h"
 #include "host.h"
 #include "movie.h"
 #include "platform/platform.h"
@@ -87,6 +88,7 @@ static volatile int32_t g_ready;
 static PlatMutex g_init = PLAT_MUTEX_INIT;
 static Movie *g_movies[MAX_MOVIES];
 static volatile int32_t g_count;                // live host decoders: movie_tick returns at once when 0
+int movie_playing(void) { return g_count > 0; }
 static PlatMutex g_lock = PLAT_MUTEX_INIT;        // lock order: g_lock, then Movie.mu
 static uint64_t (*g_clock)(void) = kern_now_ns;
 static int g_pace = -1;

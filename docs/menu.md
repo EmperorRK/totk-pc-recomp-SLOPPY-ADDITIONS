@@ -143,13 +143,51 @@ off the page shows the SDR grade, with HDR on (`hdr = 1`) the HDR grade, so a la
 appears once and acts on the output in use. The SDR and HDR values are separate ini keys (`color_sdr_*`,
 `color_hdr_*`), kept while the other output is shown.
 
-The page opens with the colour profile, the `.cube` LUT (read from `color-luts/`) with its strength, and **Compare with
-the game's colors**. **Basics** has exposure, contrast, saturation, brightness and temperature. **Your presets** loads and
-saves presets of your own (Setup puts eight colour looks in `color-presets/`: Hyrule Vivid, Cinematic, Golden Hour, Nordic
-Matte, Storybook, Bleach Bypass, Twilight, Noir), copies SDR grading to HDR and resets the profile. The folded groups hold
+The page opens with the **Color profile**: one list of the built-in presets (Lulu Preset and Nostalgic Daydream among
+them), the eight looks Setup puts in `color-presets/` (Hyrule Vivid, Cinematic, Golden Hour, Nordic Matte, Storybook,
+Bleach Bypass, Twilight, Noir) and your own files in that folder. Below it are the `.cube` LUT (read from `color-luts/`) with its strength, and **Compare with
+the game's colors**. **Basics** has exposure, contrast, saturation, brightness and temperature. **Your presets** saves the
+current values as a preset of your own, copies SDR grading to HDR and resets the profile. The folded groups hold
 the fine-tuning: Tone (curve, black and white point, pivot, shadows, highlights, gamma), Color balance (vibrance, chroma,
 hue, gains, monochrome), One color at a time, Split toning and fade, Clarity (SDR only), Automatic correction, and Output
 (SDR depth, dither, LUT interpolation and the live state of the grade).
+
+## Look presets
+
+A look preset is a text file with your picture settings: color, light, fog, depth of field and effects. It lives in
+`look-presets/` next to `totk.exe`, holds only what differs from the defaults, and works on another PC as it is, so you can
+send it to a friend. Resolution, upscaling, HDR brightness and settings that need a restart are not part of it.
+A preset that uses a `.cube` LUT names the file; send that file along.
+
+- **Load a preset** makes it your own settings. What you had before is kept as the preset `before last load`.
+- **Save as a new preset**, **Save under a name** and **Save over** write your settings as they are now.
+- **Include the weather** also saves and sets the forced weather and the Blood Moon sky.
+
+**Switch presets by themselves** uses a preset per time of day and place: day and night on the surface with the hours they
+start and a fade, and the sky, the Depths, caves and shrines. A place without a preset uses the fallback, and without a
+fallback your own settings. **Link is** and **Preset in use** show what the game reports and the mix on screen. Numbers
+fade; a choice such as a tone curve changes once, halfway.
+
+Your own settings are never touched by this. The menu keeps showing them, says when a preset covers one, and turning the
+switch off brings them all back. To change a preset, set **Show now** to *Your own settings*, load the preset, change what
+you like and save over it.
+
+For developers: a picture setting joins presets by writing `LOOK` instead of `LIVE` in its row of `metas[]`
+(`runtime/cfg.c`). A range fades, a list switches.
+
+## Shader manager
+
+**F1 › Graphics › Shader manager** takes groups of the game's own shaders out of the picture while you play: grass, water,
+gloom, rain, far lights, lens flare, cel shading and more. It is for screenshots, for curiosity and for
+finding out what costs frame rate or causes a glitch. Only the picture changes: Link still swims in invisible water.
+
+Each row says how many shaders of that kind the game files hold and how many of them drew in the last second. The first
+look at the page reads the game's shader files, which takes a few seconds. Nothing here is saved: every group is on again
+at the next start, and **Turn everything back on** does it at once.
+
+For developers: `runtime/shader_groups.c` names a draw by its code, from the names in the game's own archives, so it needs
+no list per game version. Which names make a group is in its `rules` and `effect_rules`; `TOTK_SHADER_CENSUS=5` logs what
+draws every five seconds.
 
 ## Quality of life, Gear and Saves
 
@@ -185,9 +223,11 @@ Armour selection moves the view to the head, torso or legs.
 
 The camera that leaves Link behind. It has a page of its own on the Camera tab. The bindings and how the camera patch works are in [controls.md](controls.md#free-camera).
 
-**Status and mode.** A live telemetry row (state, position, yaw/pitch/roll, FOV, speed) and *Cycle camera mode*, which
-steps **Off → Free Fly → Lock View**. Free Fly takes the game's input so Link stands still while the camera flies; Lock
-View leaves the camera where it was and gives the input back. Then *Reset camera pose*, which also clears the roll and
+**Status and mode.** A live telemetry row (state, position, yaw/pitch/roll, FOV, speed) and *Fly / lock the
+view*, which starts the camera and then switches between **Free fly** and **Lock view** without losing the framing. Free
+fly takes the game's input so Link stands still while the camera flies; Lock view leaves the camera where it was and
+gives the input back. *Leave the free camera* goes back to the game's camera; in play, hold the free camera button for
+half a second. Then *Reset camera pose*, which also clears the roll and
 FOV overrides.
 
 **Lens and framing.** Roll / Dutch angle (−180° to +180°, D-pad left/right or `1`/`3` by default), reset roll, Live FOV
@@ -196,7 +236,7 @@ menu stays visible. *Framing guides* draw thirds, golden ratio or a centre cross
 size while you zoom, and *Hand-held sway* lets the camera drift a little.
 
 **Photos.** *Photo buttons* (A takes a photo, Y the next colour look, X the next guide, in flight), size (window or game
-resolution), shape, self-timer, *Clean photos*, *Hide HUD for the photo* and *Open the photo folder*. See
+resolution), shape, self-timer, *Clean photos*, *Hide HUD for the photo*, *Full-size Purah Pad photos* and *Open the photo folder*. See
 [controls.md](controls.md#screenshots).
 
 **Flight and feel.** Orbit mode (circle Link instead of flying) with *Turntable speed*, *Travel with Link*, *Keep aiming

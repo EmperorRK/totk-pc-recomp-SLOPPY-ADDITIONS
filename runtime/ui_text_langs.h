@@ -1,7 +1,7 @@
 #pragma once
 
 // The macros every language array of the ui_text catalog shares and the twelve non-English arrays that live
-// in ui_text_langs.c, ui_text_langs_es_it.c and ui_text_langs_cjk.c. ui_text.c holds English, the keyboard-only row and the lookup. A new string gets
+// in ui_text_langs.c and ui_text_langs_*.c. ui_text.c holds English, the keyboard-only row and the lookup. A new string gets
 // an id in ui_text.h and an entry in every language that has one; a missing entry falls back to English.
 
 // The language names are the same in every row.

@@ -37,6 +37,7 @@
 #include "vk.h"
 #include "vk_exec.h"
 #include "vk_dlaa.h"
+#include "vk_mblur.h"
 
 #define CHECK 128u
 #define TABLE (1u << 14)
@@ -210,9 +211,9 @@ void vk_mvprev_frame(void) {
             P.timed = rt_knob("MVOBJ_TIMES", "0");
         }
     }
-    // the upscaler while it runs, or frame generation while it follows the scene with its objects (it is off with
+    // the upscaler while it runs, the motion blur with moving objects, or frame generation while it follows the scene with its objects (it is off with
     // either upscaler)
-    int on = P.knob && (vk_upscaler_on() || vk_fg_objects_on());
+    int on = P.knob && (vk_upscaler_on() || vk_fg_objects_on() || vk_mblur_objects_wanted());
     if (on != (P.on > 0)) {
         P.on = on ? 1 : -1;
         if (P.t[0]) memset(P.t[0], 0, TABLE * sizeof(Seen)), memset(P.t[1], 0, TABLE * sizeof(Seen));

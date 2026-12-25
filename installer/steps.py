@@ -3324,3 +3324,9 @@ def all_steps():
     # ZgwSkin follows MergeMods: ZGW as a .tkcl archive is read from its prepared merge.
     return [Check(), Kit(), Fonts(), Extract(), MergeMods(), ZgwSkin(), CoopPeer(), GroundBands(), Lift(), Compile(), RomfsPatches(), PrepareShaders(),
             PcPrompts(), Shapes(), ColorLooks(), Dlss(), Fsr(), Cleanup()]
+
+
+def steps_of(layout):
+    """all_steps, without the co-op mod's in a setup that is not made for testing online co-op."""
+    online = (layout.tools / 'coop' / CoopPeer.ONLINE_MARK).is_file()
+    return [s for s in all_steps() if online or s.id != CoopPeer.id]

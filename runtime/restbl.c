@@ -282,6 +282,21 @@ uint32_t restbl_grow(const char *key, uint32_t entry, uint64_t old, uint64_t new
     return clamp32((e + 31) & ~(uint64_t)31);
 }
 
+// A mesh codec header: "MCPK", version bytes, then a u32 whose low four bits are a shift and whose bits from 5 up are the
+// unpacked size >> shift. The game's own 12,391 models all have an entry above that size, by 6 KiB at least. The
+// compressed size alone misses it: the game's models shrink to anything from a half to a hundredth.
+uint64_t restbl_mc_size(const uint8_t *p, size_t n) {
+    if (n < RESTBL_MC_HEAD || memcmp(p, "MCPK", 4)) return 0;
+    uint32_t w = rd32(p + 8);
+    return (uint64_t)(w >> 5) << (w & 15);
+}
+
+uint32_t restbl_grow_mc(const char *key, uint32_t entry, uint32_t want, uint64_t was, uint64_t now) {
+    if (!now) return want;
+    uint32_t need = was ? restbl_grow(key, entry, was, now, 0) : restbl_estimate(key, now);
+    return need > want ? need : want;
+}
+
 // ---- BYML tables. The game parses a BYML resource (.byml, .bgyml) into objects in the resource's own heap, which the
 // entry sizes: each array item and hash entry becomes one. The file stores every string once in a shared table, so
 // rows that repeat names (the Hyrule Compendium's weapon list: 50 lightsabers of Master Sabers, each
@@ -453,13 +468,15 @@ int restbl_pack_wants(const Restbl *base, const uint8_t *mod, size_t mod_n, cons
         uint32_t entry, want;
         restbl_key(m.m[i].name, key, sizeof key);
         int mc = ends_with(m.m[i].name, ".mc");
+        uint64_t unpacked = mc ? restbl_mc_size(m.m[i].data, m.m[i].bytes) : 0;
         const Member *was = o.n ? bsearch(&m.m[i], o.m, o.n, sizeof *o.m, by_name) : NULL;
         if (was) {
             if (!restbl_get(base, key, &entry)) continue;   // the game sizes it without the table (streamed)
             want = restbl_grow(key, entry, was->size, m.m[i].size, mc);
-            if (want && !mc) want = restbl_grow_byml(key, entry, want, was->data, was->bytes, m.m[i].data, m.m[i].bytes);
+            if (mc) want = restbl_grow_mc(key, entry, want, restbl_mc_size(was->data, was->bytes), unpacked);
+            else if (want) want = restbl_grow_byml(key, entry, want, was->data, was->bytes, m.m[i].data, m.m[i].bytes);
         } else {   // new to this pack: no copy of the game's to grow from
-            want = restbl_estimate(key, mc ? m.m[i].size * 8 : m.m[i].size);
+            want = restbl_grow_mc(key, 0, restbl_estimate(key, mc ? m.m[i].size * 8 : m.m[i].size), 0, unpacked);
         }
         if (want && !wants_add(w, key, want)) {
             ok = -1;

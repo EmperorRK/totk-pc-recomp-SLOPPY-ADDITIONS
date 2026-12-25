@@ -266,10 +266,9 @@ Companion.page('map', {
       // Layout.
       const panel = h('div', { class: 'cm-map', 'aria-label': 'World map' });
       const drawerBody = h('div', { class: 'cm-drawer-body' });
-      const drawerEyebrow = h('div', { class: 'cm-eyebrow' });
       const drawerTitle = h('h2');
       const drawer = h('aside', { class: 'cm-drawer', 'aria-label': 'Map tool' },
-        h('header', { class: 'cm-drawer-head' }, h('div', null, drawerEyebrow, drawerTitle),
+        h('header', { class: 'cm-drawer-head' }, drawerTitle,
           h('button', { class: 'cm-icon-btn', title: 'Collapse panel', 'aria-label': 'Collapse panel', onclick: () => { st.drawer = false; layout(); } }, '✕')),
         drawerBody);
       const railStat = h('div', { class: 'cm-rail-stat', title: 'Markers in view' }, '0');
@@ -646,7 +645,7 @@ Companion.page('map', {
           onclick: () => { st.selected = null; st.stack = null; renderDetail(); redraw(); } }, '✕');
         if (st.stack) {
           detail.replaceChildren(h('div', { class: 'cm-detail-head' }, h('div', { class: 'cm-grow' },
-            h('div', { class: 'cm-eyebrow' }, 'Overlapping places (' + st.stack.length + ')'), h('h3', null, 'Choose one')), close),
+            h('h3', null, st.stack.length + ' places overlap here')), close),
             h('div', { class: 'cm-list' }, st.stack.map(m => row(m, () => select(m, false)))));
           detail.hidden = false;
           return;
@@ -660,7 +659,7 @@ Companion.page('map', {
         } }, 'Copy coordinates');
         detail.replaceChildren(
           h('div', { class: 'cm-detail-head' }, h('img', { class: 'cm-detail-icon', src: MapIcons.meta(m.cat).url, alt: '' }),
-            h('div', { class: 'cm-grow' }, h('div', { class: 'cm-eyebrow' }, m.cat + ' · ' + layerName(m.layer)), h('h3', null, m.name)), close),
+            h('div', { class: 'cm-grow' }, h('h3', null, m.name), h('div', { class: 'cm-row-sub' }, m.cat + ' · ' + layerName(m.layer))), close),
           h('div', { class: 'cm-badge ' + (isDone ? 'done' : st.found.has(m.id) && !marked(m) ? 'found' : 'open') }, (isDone ? '✓ ' : '○ ') + visit(m)),
           h('div', { class: 'cm-chips' }, m.sub ? h('span', { class: 'cm-chip' }, m.sub) : '',
             m.source === 'ZGW' ? h('span', { class: 'cm-chip zgw' }, 'Added by ZGW') : '',
@@ -714,8 +713,7 @@ Companion.page('map', {
       }
       function renderDrawer() {
         if (!st.drawer) return;
-        const [eyebrow, title] = MAP_TABS[st.tab];
-        drawerEyebrow.textContent = eyebrow;
+        const title = MAP_TABS[st.tab][1];
         drawerTitle.textContent = title;
         const body = { filters: filtersTab, search: searchTab, progress: progressTab, quests: questsTab, outfits: outfitsTab, objects: objectsTab,
           hero: heroTab, live: liveTab, sync: syncTab, settings: settingsTab }[st.tab]();
@@ -867,7 +865,7 @@ Companion.page('map', {
                 t ? bar(t.done, t.total, t.found) : ''));
             }));
         });
-        return [h('div', { class: 'cm-card cm-prog-total' }, h('div', { class: 'cm-eyebrow' }, progress.value ? 'This save' : 'Your marks'),
+        return [h('div', { class: 'cm-card cm-prog-total' }, h('div', { class: 'cm-part' }, progress.value ? 'This save' : 'Your marks'),
             h('div', { class: 'cm-prog-big' }, pct(finished, total)), h('small', { class: 'dim' }, finished + ' of ' + total + ' places the save can record'),
             bar(finished, total)),
           progress.value ? null : h('p', { class: 'dim' }, 'Choose a save under Save to count what it has done; until then only your own marks count.',
@@ -1113,7 +1111,7 @@ Companion.page('map', {
         return [h('p', { class: 'dim' }, 'The route the game records as you play, from the save chosen under Save. It breaks at every fast travel.'),
           toggle("Show Hero's Path", st.hero, v => { st.hero = v; keep('hero', v); setHeroPlaying(false); loadHero(); }), heroNote,
           progress.value ? null : h('button', { onclick: () => { st.tab = 'sync'; layout(); } }, 'Choose a save…'),
-          st.hero && pts && pts.length > 1 ? h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Playback'), heroSlider, heroReadout,
+          st.hero && pts && pts.length > 1 ? h('div', { class: 'cm-card' }, h('div', { class: 'cm-part' }, 'Playback'), heroSlider, heroReadout,
             h('div', { class: 'cm-toolbar' },
               btn('⏮', 'Back to the start', () => { setHeroPlaying(false); setHeroCursor(0); }),
               btn('◀', 'Play backwards', () => setHeroPlaying(!(st.heroPlaying && st.heroDir < 0), -1), st.heroPlaying && st.heroDir < 0),
@@ -1143,9 +1141,9 @@ Companion.page('map', {
           liveNote];
       }
       function syncTab() {
-        return [h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Save'), progress, slot, saveNote,
+        return [h('div', { class: 'cm-card' }, h('div', { class: 'cm-part' }, 'Save'), progress, slot, saveNote,
             st.position ? h('button', { class: 'small', onclick: jumpToSave }, 'Show where this slot was saved') : ''),
-          h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Map'), source, story, h('small', { class: 'dim' }, status),
+          h('div', { class: 'cm-card' }, h('div', { class: 'cm-part' }, 'Map'), source, story, h('small', { class: 'dim' }, status),
             // Where each choice points, so ZGW markers are not looked for under the old map's import below.
             data.source === 'ZGW' ? null : h('p', { class: 'dim' }, 'For ZGW markers, choose Add ZGW from its romfs folder… above and pick ' +
               'the romfs folder inside the ZGW mod, usually mods/ZGW/romfs in your TotK Recomp folder. If TKMM packed ZGW as a ' +
@@ -1153,7 +1151,7 @@ Companion.page('map', {
             h('div', { class: 'row' }, choose, vanillaButton),
             h('small', { class: 'dim' }, 'Choose RomFS… is only for the vanilla game data: the romfs folder of a TotK Recomp install, ' +
               'which holds index.json and romfs.bin.')),
-          h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Old ZGW Complete Map'),
+          h('div', { class: 'cm-card' }, h('div', { class: 'cm-part' }, 'Old ZGW Complete Map'),
             h('p', { class: 'dim' }, 'Only for players of the old ZGW Complete Map, the Windows app the Compendium Patcher built: ' +
               'bring its marks and settings over from its map-progress.json. It does not add ZGW markers, and without that app ' +
               'there is nothing to import.'), importButton, importNote)];
@@ -1180,14 +1178,14 @@ Companion.page('map', {
         } }, 'Clear all my marks');
         const counts = {};
         for (const m of all()) counts[m.layer] = (counts[m.layer] || 0) + 1;
-        return [h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Map display'),
+        return [h('div', { class: 'cm-card' }, h('div', { class: 'cm-part' }, 'Map display'),
             toggle('Hide done places', st.hideDone, setHideDone),
             toggle('Place names', st.labels, v => { st.labels = v; keep('labels', v); redraw(); }),
             toggle('Korok puzzle paths (close zoom)', st.paths, v => { st.paths = v; keep('paths', v); redraw(); }),
-            h('div', { class: 'cm-eyebrow' }, 'Marker size'), sizes),
-          h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Your marks'),
+            h('div', { class: 'cm-part' }, 'Marker size'), sizes),
+          h('div', { class: 'cm-card' }, h('div', { class: 'cm-part' }, 'Your marks'),
             h('p', { class: 'dim' }, n ? n + ' places marked by you. The save decides for the rest.' : 'You have not marked any place.'), clear, clearNote),
-          h('div', { class: 'cm-card' }, h('div', { class: 'cm-eyebrow' }, 'Map data'),
+          h('div', { class: 'cm-card' }, h('div', { class: 'cm-part' }, 'Map data'),
             h('small', { class: 'dim' }, (data.source === 'ZGW' ? 'Vanilla + ZGW' : 'Vanilla') + ' · English pack ' + data.version),
             h('small', { class: 'dim' }, MAP_LAYERS.map(([k, name]) => name + ' ' + (counts[k] || 0)).join(' · ') + ' places' +
               (st.places ? '' : ' (still reading)')),

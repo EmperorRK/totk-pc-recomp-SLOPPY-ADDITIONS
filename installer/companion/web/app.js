@@ -11,6 +11,7 @@ const Companion = (() => {
   const pages = {};
   let current = null;
   let renderSeq = 0;
+  let theme = null;   // the theme.css text the window shows
 
   async function api(method, path, body) {
     const init = { method, headers: { 'X-Companion-Token': token } };
@@ -68,7 +69,8 @@ const Companion = (() => {
     list.replaceChildren(...Object.entries(pages)
       .filter(([name, def]) => !def.hidden || name === current)
       .sort((a, b) => (a[1].order || 99) - (b[1].order || 99))
-      .map(([name, def]) => h('li', null, h('a', { href: '#/' + name, class: name === current ? 'active' : null }, def.title))));
+      .map(([name, def]) => h('li', { class: name === 'report' ? 'last' : null },
+        h('a', { href: '#/' + name, class: name === current ? 'active' : null, 'aria-current': name === current ? 'page' : null }, def.title))));
   }
 
   async function show() {
@@ -79,24 +81,22 @@ const Companion = (() => {
     drawNav();
     const el = document.getElementById('page');
     const seq = ++renderSeq;
-    el.replaceChildren(h('p', { class: 'dim' }, 'Loading…'));
+    const slow = setTimeout(() => el.replaceChildren(h('p', { class: 'dim' }, 'Loading…')), 250);   // most pages are there before it would show
     try {
       const frag = await def.render({ api, get, post, h, withToken, stale: () => seq !== renderSeq });
       if (seq === renderSeq) el.replaceChildren(frag);   // a late answer for a page the player left is dropped
     } catch (e) {
-      if (seq === renderSeq) el.replaceChildren(h('p', { class: 'bad' }, 'This page could not load: ' + e.message));
-    }
+      if (seq === renderSeq) el.replaceChildren(h('div', null, h('p', { class: 'bad' }, 'This page could not load: ' + e.message), h('button', { onclick: show }, 'Try again')));
+    } finally { clearTimeout(slow); }
     el.focus();
   }
 
   async function drawStatus() {
     try {
       const info = await get('/api/info');
-      const bar = document.getElementById('status');
-      // replaceChildren would show a null argument as the text "null": leave the profile out when there is none.
-      bar.replaceChildren(...[
-        h('span', null, 'Install: ', h('b', null, info.install || 'none found')),
-        info.profile && h('span', null, 'Profile: ', h('b', null, info.profile))].filter(Boolean));
+      // The player picked another menu theme in the game: load its colours.
+      if (theme && theme !== info.theme) document.getElementById('theme').href = 'theme.css?' + Date.now();
+      theme = info.theme;
       document.getElementById('nav-foot').textContent = info.label ? 'Version ' + info.label : '';
     } catch (e) { /* the page shows its own error */ }
   }
@@ -131,6 +131,7 @@ const Companion = (() => {
   }
 
   window.addEventListener('hashchange', show);
+  window.addEventListener('focus', () => drawStatus());
   window.addEventListener('DOMContentLoaded', () => {
     if (!params.get('static')) {   // static=1: no event stream and no placement (headless screenshots in tests)
       events();

@@ -1388,6 +1388,20 @@ site lightning main 62b51c bd4ccd01 bd4ccd01 f001a52a f943e54a f940654a bd403942
 #   each: the game's load; adrp x10, main+0x3ad2000; ldr x10, [x10, #0x7c8]; ldr x10, [x10, #0xc8];
 #   ldr s3 (s2), [x10, #0x38] (ratio); fmov s4 (s3), #1.0; fminnm (ratio, 1.0); fmul (chance * ratio)
 
+# Link's speeds and stamina costs as live multipliers (runtime/movement.c, which says what each site is; its settings
+# TOTK_SPEED_* and TOTK_STAMINA_* switch the two sets, so these two names only serve a test by hand).
+set move_speed TOTK_MOVE_SPEED_SITES 0
+site move_speed main 47f4c0 d10183ff @call:main+3adf700 d10183ff   # the animation speed function's first instruction: what is Link doing
+site move_speed main 47f57c 1e204100 94d98065   # fmov s0, s8 -> bl page+0x710: its result
+site move_speed main 1cfcfe0 f9400929 @call:main+3adf720 f9400929   # the swimming speed's factor, s8
+site move_speed main 2412b90 aa1403e0 @call:main+3adf7b0 aa1403e0   # the swim dash's motion of this step, at sp+0x18
+site move_speed main 23f9f94 1e204161 @call:main+3adf730 1e204161   # the glider's target speed and its two rates, s0 to s2
+site move_speed main 23f9fbc 1e212000 @call:main+3adf760 1e212000   # the cap of the glider's speed, s1
+set stamina_cost TOTK_STAMINA_COST_SITES 0
+site stamina_cost main 1bd10a0 1e202008 @call:main+3adf740 1e202008   # a cost per second, s0
+site stamina_cost main 1bd1154 1e202008 @call:main+3adf740 1e202008   # a cost at once, s0
+site stamina_cost main 31d2c8 bd407662 @call:main+3adf750 bd407662   # what this step refills
+
 # ---- Native cheats for 1.4.3 (runtime/native_cheats.c, docs/cheats-native.md): the same eight switches as
 # patches-v121.txt, with the 1.4.3 addresses the 1.4.3 cheat file names. Every original word below was read from the
 # 1.4.3 main (build 277178B7DBA1B6D4) and matches; the lift stops on the first mismatch. The durability and health sites
@@ -1471,18 +1485,6 @@ site native_fall_damage main 313f20 34000e68 d503201f   # cbz w8, 0x3140ec (the 
 set native_stealth TOTK_CHEAT_STEALTH 0
 site native_stealth main 4c4d14 1e204100 1e2703e0   # the noise factor -> 0.0
 site native_stealth main 4cb9bc 1e200c20 1e2703e0   # the same, its other place
-set native_glider_1_5 TOTK_CHEAT_GLIDER_1_5 0
-site native_glider_1_5 main 23f9fa0 37080128 d503201f   # the game's own value select -> nop
-site native_glider_1_5 main 23f9fa4 396c1aa8 1e2f1002   # the glider's step -> 1.5
-site native_glider_1_5 main 23f9fc0 1e20cc20 1e220820
-set native_glider_2 TOTK_CHEAT_GLIDER_2 0
-site native_glider_2 main 23f9fa0 37080128 d503201f
-site native_glider_2 main 23f9fa4 396c1aa8 1e201002   # -> 2.0
-site native_glider_2 main 23f9fc0 1e20cc20 1e220820
-set native_glider_3 TOTK_CHEAT_GLIDER_3 0
-site native_glider_3 main 23f9fa0 37080128 d503201f
-site native_glider_3 main 23f9fa4 396c1aa8 1e211002   # -> 3.0
-site native_glider_3 main 23f9fc0 1e20cc20 1e220820
 set native_pickup_2 TOTK_CHEAT_PICKUP_2 0
 site native_pickup_2 main 209e6fc 52800021 52800041   # the pickup count -> 2
 set native_pickup_4 TOTK_CHEAT_PICKUP_4 0
@@ -1511,12 +1513,10 @@ set native_attack_speed_1_5 TOTK_CHEAT_ATTACK_SPEED_1_5 0
 site native_attack_speed_1_5 main 41ca28 1e210800 1e2f1000 # attack time step -> 1.5
 set native_attack_speed_2 TOTK_CHEAT_ATTACK_SPEED_2 0
 site native_attack_speed_2 main 41ca28 1e210800 1e201000   # -> 2.0
-set native_day_length_2 TOTK_CHEAT_DAY_LENGTH_2 0
-site native_day_length_2 main 68c15c bd403e69 1e2e1009     # clock scale -> 1.0 (2x longer days)
-set native_day_length_3 TOTK_CHEAT_DAY_LENGTH_3 0
-site native_day_length_3 main 68c15c bd403e69 1e2c1009     # clock scale -> 0.5 (3x longer days)
-set native_day_length_4 TOTK_CHEAT_DAY_LENGTH_4 0
-site native_day_length_4 main 68c15c bd403e69 1e2a1009     # clock scale -> 0.25 (4x longer days)
+# The step is [x19, #0x3c], twice the 30 Hz frame ratio: 2 a frame at 30 fps, 1 at 60 fps. It is multiplied by the
+# float at +0x100 of the patch page (native_cheats.c choice_switch_to: 1/4 for days 4x as long, 30 for 1/30).
+set native_day_length TOTK_CHEAT_DAY_LENGTH_SET 0
+site native_day_length main 68c15c bd403e69 bd403e69 @page:x9 bd410120 1e200929   # ldr s9, [x19, #0x3c]; ldr s0, [page, #0x100]; fmul s9, s9, s0
 
 # Ultrahand's five part gates, as in patches-v121.txt. The 1.4.3 attach gate reads w8.
 set ultrahand TOTK_ULTRAHAND_PARTS 1
@@ -1589,7 +1589,7 @@ site inv_cam main 89e980 f80b4268 94c904e4   # stur x8, [x19, #0xb4] -> bl page+
 # World time hold (runtime/world_env.c, the Cheats tab's World group "Time of day"): the clock step's load at the Time
 # stop cheat's site becomes `fmov s9, wzr`, so the world clock advances by exactly zero while an hour is held. The
 # cheat's `nop` leaves s9 as the caller had it. The runtime switches the set; it is off by default and sits at the end
-# of the table, so the sets before it keep their numbers. While it is on, world_env.c switches the Day length sets
+# of the table, so the sets before it keep their numbers. While it is on, world_env.c switches the Day length set
 # (earlier in the file, so they would win the site) off and back afterwards.
 set world_time_hold TOTK_WORLD_TIME_HOLD 0
 site world_time_hold main 68c15c bd403e69 1e2703e9   # ldr s9, [x19, #0x3c] -> fmov s9, wzr: the clock steps by zero
@@ -1630,11 +1630,6 @@ set native_sword_beam TOTK_CHEAT_SWORD_BEAM 0
 site native_sword_beam main 24b9c0c bd400000 1e201000      # Master Sword beam damage (ldr s0, [x0]) -> 2.0
 set native_no_slip TOTK_CHEAT_NO_SLIP 0
 site native_no_slip main 23e23b4 1400001b 14000007         # the slip path's b to the fall store -> the normal path
-set native_climb_speed TOTK_CHEAT_CLIMB_SPEED 0
-site native_climb_speed main 47f7dc 1e200d28 1e209008      # climbing speed factor -> 2.5
-set native_swim_speed TOTK_CHEAT_SWIM_SPEED 0
-site native_swim_speed main 47f63c 1e200908 1e211008       # swimming speed factor -> 3.0
-site native_swim_speed main 1cfcfdc 1e281c08 1e221008      # swim dash step -> 4.0
 set native_dive_boost TOTK_CHEAT_DIVE_BOOST 0
 site native_dive_boost main 23f0864 97dd371f 1e211000      # skydive velocity step (bl) -> 3.0
 set native_jump_higher TOTK_CHEAT_JUMP_HIGHER 0
@@ -2067,3 +2062,12 @@ site zgw_wheel main 2181f64 a90027e8 @call:main+3adf780 a90027e8   # stp x8, x9:
 site zgw_wheel main 2181130 aa1f03e4 @call:main+3adf790 aa1f03e4   # mov x4, xzr: the name is written
 site zgw_wheel main 2181fa8 aa1f03e4 @call:main+3adf790 aa1f03e4   # mov x4, xzr: the name is written
 site zgw_wheel main 2182160 3100051f @call:main+3adf7a0 3100051f   # cmn w8, #1: the choice
+
+# Map cursor speed on 1.4.3 (see patches-v121.txt): s0 is the smoothed stick speed times the frame ratio s1 here, used
+# by both axes after it. x8 and x9 are still read later, x10 is free.
+set map_cursor_speed TOTK_MAP_CURSOR_SPEED_SET 0
+site map_cursor_speed main 21556b0 1e210800 1e210800 @page:x10 bd410541 1e210800   # fmul s0, s0, s1; ldr s1, [page, #0x104]; fmul s0, s0, s1
+
+# Lens flare strength on 1.4.3 (see patches-v121.txt): the same start value of an element's brightness.
+set lens_flare TOTK_LENS_FLARE_SET 0
+site lens_flare main 13bdf0 52a7f008 @page:x8 b9410908   # mov w8, #0x3f800000 -> ldr w8, [page, #0x108]

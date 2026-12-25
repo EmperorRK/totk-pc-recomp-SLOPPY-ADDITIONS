@@ -1,0 +1,67 @@
+#version 450
+// Object motion blur, the blur (runtime/vk_mblur.c): every pixel of the scene with the motion of what it shows, camera
+// and object together, as the upscalers get it. Something that crosses the picture smears over the still ground beside
+// it, and the still thing in front of a moving background keeps its edge.
+//
+// The way of weighing the taps follows McGuire, Hennessy, Bukowski and Osman, "A Reconstruction Filter for Plausible
+// Motion Blur" (2012), written from the paper: a tap counts when it is in front and its own blur reaches this pixel,
+// when it is behind and shows through this pixel's blur, or when both move alike.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_scene;
+layout(binding = 1) uniform sampler2D u_depth;    // the game's linear depth
+layout(binding = 2) uniform sampler2D u_motion;   // render pixels, here to last frame
+layout(binding = 3) uniform sampler2D u_tiles;    // the fastest half way around (mblur_tiles.comp)
+layout(binding = 4, rgba16f) uniform writeonly image2D u_out;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // the scene's width and height, half the shutter's share of the way, the longest half way
+    vec4 b;   // tile size, near plane, far plane, 1: the debug view
+} pc;
+
+const int TAPS = 14;
+
+vec2 half_way(ivec2 p) {
+    vec2 v = texelFetch(u_motion, p, 0).rg * pc.a.z;
+    float l = length(v);
+    return l > pc.a.w ? v * (pc.a.w / l) : v;
+}
+float dist(ivec2 p) { return texelFetch(u_depth, p, 0).x * (pc.b.z - pc.b.y) + pc.b.y; }
+float ign(vec2 px) { return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715)))); }
+// 1 when a is not behind b, falling to 0 over a tenth of the distance
+float in_front(float a, float b) { return clamp(1.0 - (a - b) / (0.1 * min(a, b)), 0.0, 1.0); }
+float cone(float d, float l) { return clamp(1.0 - d / max(l, 0.5), 0.0, 1.0); }
+float cylinder(float d, float l) { return 1.0 - smoothstep(0.95 * l, 1.05 * l + 0.01, d); }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), hi = ivec2(pc.a.xy) - 1;
+    if (p.x > hi.x || p.y > hi.y) return;
+    vec3 c0 = texelFetch(u_scene, p, 0).rgb;
+    float j = ign(vec2(p)) - 0.5;
+    // the tile is picked a little off at random, so its square does not show
+    ivec2 tp = clamp(p + ivec2((vec2(ign(vec2(p.yx) + 31.0), j + 0.5) - 0.5) * pc.b.x * 0.5), ivec2(0), hi);
+    vec2 vn = texelFetch(u_tiles, tp / int(pc.b.x), 0).rg, vp = half_way(p);
+    if (pc.b.w > 0.5) {
+        imageStore(u_out, p, vec4(0.5 + 0.5 * vp / max(pc.a.w, 1.0), length(vp) / max(pc.a.w, 1.0), 1.0));
+        return;
+    }
+    if (dot(vn, vn) < 0.25) {   // nothing around moves half a pixel
+        imageStore(u_out, p, vec4(c0, 1.0));
+        return;
+    }
+    float zp = dist(p), lp = length(vp);
+    float w0 = float(TAPS) / (20.0 * max(lp, 0.5));
+    vec4 sum = vec4(c0, 1.0) * w0;
+    for (int i = 0; i < TAPS; i++) {
+        float t = (float(i) + 0.5 + j) / float(TAPS) * 2.0 - 1.0;
+        // every other tap along the pixel's own way, where that is one: a moving thing's own streaks stay its own
+        vec2 way = (i & 1) == 1 && lp > 0.5 ? vp : vn;
+        ivec2 q = ivec2(floor(vec2(p) + 0.5 + way * t));
+        if (any(lessThan(q, ivec2(0))) || any(greaterThan(q, hi)) || q == p) continue;
+        float zq = dist(q), lq = length(half_way(q)), d = length(way * t);
+        float w = in_front(zq, zp) * cone(d, lq) + in_front(zp, zq) * cone(d, lp) +
+                  2.0 * cylinder(d, lq) * cylinder(d, lp);
+        sum += vec4(texelFetch(u_scene, q, 0).rgb, 1.0) * w;
+    }
+    imageStore(u_out, p, vec4(sum.rgb / sum.a, 1.0));
+}

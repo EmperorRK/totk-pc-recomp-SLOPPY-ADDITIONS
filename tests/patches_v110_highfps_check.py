@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / 'tests' / 'diff'))
 from common import BUF, BUF_SIZE, Emu, build_harness, compiler, diff_state, run_harness
 import patches
 from layout import layout
-from lifter import Lifter
+from lifter import lift
 from module import Module
 
 NL = chr(10)
@@ -192,7 +192,6 @@ def main():
         replacement[off] = resolved[base + off][0][1]
     specs = [(CLIMB,), (GEAR_LOAD,), (GEAR_SCALE,)] + [(GEAR_LOAD, GEAR_SCALE, off) for off in COMPARES]
     programs, bodies = [], []
-    lift = Lifter(base, 'c')
     for spec in specs:
         on, off = [], []
         for address in spec:
@@ -209,7 +208,7 @@ def main():
                 on += replacement[address]
                 off += original[address]
         def lower(words):
-            ops = [lift.lift(w, base + spec[0]) for w in words]
+            ops = [lift(w, base + spec[0]) for w in words]
             assert all(i.kind == 'op' for i in ops)
             return ' '.join(i.code for i in ops)
         bodies.append('if (c->x[30]) { ' + lower(on) + ' } else { ' + lower(off) + ' }')

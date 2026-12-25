@@ -357,8 +357,8 @@ int vk_hdr_surface_format(const VkSurfaceFormatKHR *f, uint32_t n, VkSurfaceForm
 void vk_hdr_metadata(VkSwapchainKHR sc, int new_sc) {
     static unsigned sent = ~0u;
     VkCtx *c = vk_ctx();
-    if (!c->has_hdr_metadata || (!new_sc && cfg_version() == sent)) return;
-    sent = cfg_version();
+    if (!c->has_hdr_metadata || (!new_sc && cfg_set_version() == sent)) return;
+    sent = cfg_set_version();
     PFN_vkSetHdrMetadataEXT set = (PFN_vkSetHdrMetadataEXT)vkGetDeviceProcAddr(c->device, "vkSetHdrMetadataEXT");
     if (!set) return;
     Nits n = nits();

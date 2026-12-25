@@ -303,11 +303,11 @@ Notes:
   with no language set the game follows Windows' language, but the setup and that check take US English, so pick
   the language in the menu to get the mod's text in it.
 - **Brazilian Portuguese on game 1.2.1:** game 1.2.1 has no `USpt` text of its own, but you can import `Mals/USpt` from
-  your own 1.4.3 files either in-game under **F1 → General → Language → Import 1.4.3 Portuguese (Brazil)** (pick
+  your own 1.4.3 files either in-game under **F1 → System → Language → Import 1.4.3 Portuguese (Brazil)** (pick
   `USpt.Product.*.sarc.zs`, a 1.4.3 `romfs.bin`, or a 1.4.3 update `.nsp`/`.xci`) or from the command line with
   `python tools/import_ptbr.py --dest "<1.2.1 folder>" --source "<1.4.3 install, USpt.Product.142.sarc.zs, or 1.4.3
   update NSP>"` (add `--keys "<prod.keys>"` for an NSP/XCI; `--remove` undoes it). The port then offers **Português
-  (Brasil)** in **F1 → General → Game language** on 1.2.1 and keeps Celsius and English default voices. The imported
+  (Brasil)** in **F1 → System → Language → Game language** on 1.2.1 and keeps Celsius and English default voices. The imported
   text is a base layer under every mod, as texture packs are: with Portuguese chosen, the setup merges each mod's
   message changes (a `.tkcl` archive or a folder such as `mods\ZGW`, whichever languages it ships) onto the Portuguese
   text. Lines a mod leaves alone stay Portuguese; lines it adds or changes appear as the mod wrote them, in English
@@ -315,7 +315,8 @@ Notes:
   game asks for that merge at its next start after you pick Portuguese, add the import or change a mod; in another
   language the mods' text merges onto the game's own text for that language instead (see above).
 - The setup's merger (`bin\totk_tkmerge.exe`) is built from
-  [TkSharp](https://github.com/TKMM-Team/TkSharp), TKMM's library (MIT licence; see `THIRD_PARTY_NOTICES.md`).
+  [TkSharp](https://github.com/TKMM-Team/TkSharp), TKMM's library (MIT licence; see `THIRD_PARTY_NOTICES.md`), with our
+  own code for the archive, data and message files (`tools/tkformats`).
 
 ## Code patches (ExeFS)
 
@@ -418,7 +419,7 @@ the folder `sdcard` in the game's profile folder in its place.
 
 ## Cheats
 
-A cheat file is part of a mod: `mods\<mod>\cheats\<build id>.txt`, switched cheat by cheat on the Cheats tab. Cheats
+A cheat file is part of a mod: `mods\<mod>\cheats\<build id>.txt`, switched cheat by cheat on the Cheats page. Cheats
 that change the game's code need the same rebuild as code patches. [cheats.md](cheats.md) explains the file names for
 each game update, the rebuild and which cheats cannot run.
 
@@ -434,7 +435,7 @@ Rename mod folders before you set them up in the menu, not after.
 
 ## HD texture packs
 
-1. Open **F1 → Texture packs → Get it on Nexus Mods**. Sign in with a free account and download the full HDPacks
+1. Open **F1 → Mods → Texture packs → Get it on Nexus Mods**. Sign in with a free account and download the full HDPacks
    4K archive. The port links to the official page. It does not download or bundle the textures.
 2. Choose **Import a downloaded pack** and select a ZIP, 7z or RAR. Allow 8.1 GiB free for HDPacks v1.0. Windows
    uses its own tar.exe and Linux uses bsdtar. The importer looks for one RomFS with TexToGo textures and a heap

@@ -29,7 +29,7 @@ WEB = Path(__file__).resolve().parent / 'web'
 IDLE_EXIT = 20
 FIRST_WINDOW = 90
 TITLE = 'TotK Companion'
-PAGES = ('home', 'saves', 'report', 'mods', 'map', 'editor', 'wiki')
+PAGES = ('home', 'start', 'saves', 'report', 'mods', 'map', 'editor', 'wiki', 'builds')
 MAX_BODY = 1 << 20
 
 ROUTES = {}
@@ -83,6 +83,7 @@ class App:
         self.httpd = None
         self.opener = None        # callable(page) that opens a new window; set by __main__
         self.data = {}            # per-page caches and state
+        self.closing = False      # an update waits for this process to end
         load_pages()
 
     @property
@@ -117,6 +118,8 @@ class App:
 
     def should_exit(self):
         now = time.monotonic()
+        if self.closing:
+            return True
         with self.lock:
             if self.clients:
                 return False
@@ -222,6 +225,9 @@ def _handler(app):
             self._send(200, data, r.ctype, extra)
 
         def _static(self, path):
+            if path == '/theme.css':
+                from . import theme
+                return self._send(200, theme.css(app.install).encode(), 'text/css; charset=utf-8')
             rel = 'index.html' if path in ('/', '/index.html') else path.lstrip('/')
             target = (WEB / rel).resolve()
             if WEB not in target.parents or not target.is_file():
@@ -317,9 +323,11 @@ def _info(app, query, body):
         profile = current_profile(app)[0] or profile
     except (ImportError, OSError):
         pass
+    from . import theme
     from ..updatecheck import display_version      # players see the bare number; version stays for reports
     full = version()
     return 200, {'version': full, 'label': display_version(full) if full else None,
                  'install': str(app.install) if app.install else None,
                  'profile': str(profile) if profile else None, 'state': str(app.state),
+                 'theme': theme.css(app.install),   # the page loads theme.css again when this changes
                  'install_ok': bool(app.install and paths.is_install(app.install))}

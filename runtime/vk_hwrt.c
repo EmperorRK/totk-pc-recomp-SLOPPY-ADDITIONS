@@ -139,11 +139,12 @@ int vk_hwrt_preset_apply(const char *name) {
     return 0;
 }
 
+// From the player's own values, also during an effects bypass: the menu writes the answer to rt_preset.
 const char *vk_hwrt_preset_current(void) {
-    const char *m = cfg_value("TOTK_HWRT");
+    const char *m = cfg_own_value("TOTK_HWRT");
     if (!parse_mode(m)) return "off";
     const char *kv = cfg_value("TOTK_HWRT_SKY");
-    int sky = kv && *kv ? (int)(atof(kv) + 0.5) : 60, gi = (int)(cfg_double("TOTK_RTGI") + 0.5);
+    int sky = kv && *kv ? (int)(atof(kv) + 0.5) : 60, gi = (int)(cfg_own_double("TOTK_RTGI") + 0.5);
     for (size_t i = 0; i < sizeof RT_LEVELS / sizeof RT_LEVELS[0]; i++)
         if (!strcmp(m, RT_LEVELS[i].mode) && sky == RT_LEVELS[i].sky && gi == RT_LEVELS[i].gi) return RT_LEVELS[i].name;
     return "custom";

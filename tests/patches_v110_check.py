@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tests' / 'diff'))
 from common import BUF, BUF_SIZE, Emu, build_harness, diff_state, run_harness
 import patches
-from lifter import Lifter
+from lifter import lift
 from layout import layout
 from module import Module
 
@@ -61,14 +61,13 @@ def main():
     by_name = {name: i for i, (name, _, _) in enumerate(table.sets)}
     resolved = table.for_module('main', base)
     bodies, words = [], []
-    lift = Lifter(base, 'c')
     for name, off, _, _ in SITES:
         alternatives = table.sites['main'][off]
         assert len(alternatives) == 1 and alternatives[0][0] == by_name[name]
         orig = alternatives[0][2]
         repl = resolved[base + off][0][1]
-        original = lift.lift(orig, base + off)
-        replacement = [lift.lift(w, base + off) for w in repl]
+        original = lift(orig, base + off)
+        replacement = [lift(w, base + off) for w in repl]
         assert original.kind == 'op' and all(i.kind == 'op' for i in replacement)
         bodies.append('if (c->x[30]) { ' + ' '.join(i.code for i in replacement) +
                       ' } else { ' + original.code + ' }')

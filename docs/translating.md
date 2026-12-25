@@ -6,10 +6,10 @@ Once a maintainer accepts it, the file ships with the next version and the menu 
 
 ## Write a translation in the game
 
-![General → Community translations with a Polish file: Polski under Menu language with its translator's credit, the
+![System → Language → Community translations with a Polish file: Polski under Menu language with its translator's credit, the
 file's row with its coverage, and its credits in the description pane](images/community-translations.png)
 
-1. Open **General → Community translations** in the F1 menu.
+1. Open **System → Language → Community translations** in the F1 menu.
 2. Set **Menu language** to the language you start from. Use English for a new language. To correct a translation,
    choose that language.
 3. Press **Export translation template**. The menu writes `lang/template-<language>.txt` next to `totk.exe`.

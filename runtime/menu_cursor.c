@@ -811,6 +811,28 @@ uint64_t menu_ui_open_screen(const char *layout) {
     return sm ? find_open_screen(sm, layout) : 0;
 }
 
+// The layout names of the open screens, each after a space (for the trace of fps_scene.c)
+void menu_ui_open_names(char *out, size_t cap) {
+    out[0] = 0;
+    init_main_bounds();
+    uint64_t sm = get_screen_mgr();
+    int32_t count = sm ? (int32_t)guest_u32(sm + EUI_SM_COUNT) : 0;
+    uint64_t arr = sm ? guest_u64(sm + EUI_SM_SCREENS) : 0;
+    if (count <= 0 || count > 1024 || !guest_ptr_ok(arr, 8ull * (uint64_t)count)) return;
+    size_t at = 0;
+    for (int32_t i = 0; i < count; i++) {
+        uint64_t scr = guest_u64(arr + 8ull * (uint64_t)i);
+        char nm[48];
+        if (!valid_eui_object(scr, EUI_SCR_REQ_BITS + 1) || guest_u8(scr + EUI_SCR_STATE) != EUI_SCR_STATE_OPEN) continue;
+        screen_layout_name(scr, nm, sizeof nm);
+        size_t n = strlen(nm);
+        if (at + n + 2 > cap) return;
+        out[at++] = ' ';
+        memcpy(out + at, nm, n + 1);
+        at += n;
+    }
+}
+
 unsigned menu_ui_open_mask(const char *const *names, unsigned n) {
     if (!n || n >= 32) return 0;
     init_main_bounds();
@@ -1068,6 +1090,49 @@ int menu_ui_focus(char *screen, size_t n, uint64_t *node) {
     *node = f.node;
     if (f.screen) screen_layout_name(f.screen, screen, n);
     return f.screen != 0;
+}
+
+// ---- the menus and dialogue boxes the game draws over the world (freecam.c freecam_hide_hud_active) ----
+//
+// Behind these the game may stop drawing the world's actors and grass, and cover it with a picture taken before: what
+// is in front of the world then has to be drawn. A screen counts from the start of its opening to the end of its
+// closing (any state but 0). ShortCutBG_00, the blurred picture behind the ability wheel and the D-pad menus, opens
+// before them and closes after them; ZGW's D-pad down wheel uses it too.
+static volatile int32_t g_over;
+int menu_ui_over(void) { return __atomic_load_n(&g_over, __ATOMIC_ACQUIRE); }
+
+static int over_kind(uint64_t scr) {
+    char nm[48];
+    screen_layout_name(scr, nm, sizeof nm);
+    if (!strcmp(nm, "ShortCutBG_00") || !strcmp(nm, "ShortCutMainItem_00") || !strcmp(nm, "ShortCut_00")) return MENU_UI_OVER_MENU;
+    if (!strcmp(nm, DIALOGUE_LAYOUT) || !strcmp(nm, "MessageLog_01")) return MENU_UI_OVER_DIALOGUE;
+    return 0;
+}
+
+void menu_ui_over_poll(void) {
+    // A screen's pointers and name are checked once, when it or its layout is new in the list (menu_ui_look says why)
+    static struct { uint64_t scr, lyt; int ok, kind; } was[SCREENS_MAX];
+    static uint64_t list;
+    static int32_t listed;
+    static volatile int32_t busy;
+    if (plat_xchg32(&busy, 1)) return;
+    init_main_bounds();
+    int over = read_active_focus().screen ? MENU_UI_OVER_MENU : 0;
+    uint64_t sm = get_screen_mgr(), arr = sm ? guest_u64(sm + EUI_SM_SCREENS) : 0;
+    int32_t n = sm ? (int32_t)guest_u32(sm + EUI_SM_COUNT) : 0;
+    if (n <= 0 || n > SCREENS_MAX) n = 0;
+    if (n && (arr != list || n != listed) && !guest_ptr_ok(arr, 8ull * (uint64_t)n)) n = 0;
+    list = n ? arr : 0, listed = n;
+    for (int32_t i = 0; i < n; i++) {
+        uint64_t scr = guest_u64(arr + 8ull * (uint64_t)i);
+        if (scr != was[i].scr) was[i].scr = scr, was[i].lyt = 0, was[i].kind = 0, was[i].ok = valid_eui_object(scr, EUI_SCR_REQ_BITS + 1);
+        if (!was[i].ok) continue;
+        uint64_t lyt = guest_u64(scr + EUI_SCR_LAYOUT);
+        if (lyt != was[i].lyt) was[i].lyt = lyt, was[i].kind = lyt ? over_kind(scr) : 0;
+        if (was[i].kind && guest_u8(scr + EUI_SCR_STATE)) over |= was[i].kind;
+    }
+    __atomic_store_n(&g_over, over, __ATOMIC_RELEASE);
+    __atomic_store_n(&busy, 0, __ATOMIC_RELEASE);
 }
 
 uint64_t menu_ui_button(const char *parts, const char *root, int *usable_out) {

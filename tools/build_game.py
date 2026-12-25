@@ -160,7 +160,7 @@ def set_cgp_scan():
 # keeps the names equal between the training build and a build from another tree (a worktree, an install).
 PGO_NAMES = ['-mllvm', '-static-func-full-module-prefix=false']
 # The profile makes LLVM optimise code that never ran for size (pgso). In a function whose every instruction can be
-# entered (recomp/gen.py function, all_labels: a switch over thousands of cases) that keeps the register allocator busy
+# entered (recomp/emit.py, a br with unknown targets: a switch over thousands of cases) that keeps the register allocator busy
 # for minutes: main_0050 of 1.4.3 took 540 s and takes 19 s without it, main_0101 149 s and 16 s. The chunks with at
 # least PGSO_ENTRIES such instructions compile without it; everything else the profile does stays on.
 NO_PGSO = '-mllvm -pgso=false'
@@ -247,13 +247,13 @@ LLVM_LINK_LIBS = ['-lpsapi', '-lbcrypt', '-lws2_32', '-luser32', '-lgdi32', '-ld
 DEFAULT_DEPS = ROOT / 'toolchain' / 'deps-mingw'
 # Runtime sources compiled per install, not in the library: romfs.c includes romfs_config.h, patches.c and ov_zstd.c
 # the patches.h of the player's game version (its patch page is the page after that version's main; ov_zstd.c's host
-# functions sit on it). mouse_direct.c, ov_ability.c, freecam.c, frame_rate.c, garments.c, cloth_fixed.c, inv_cam.c, ui_layout.c, ragdoll.c, anim_player.c, auto_attach.c, m1_wear.c, durability_mult.c,
+# functions sit on it). mouse_direct.c, ov_ability.c, freecam.c, frame_rate.c, garments.c, cloth_fixed.c, inv_cam.c, ui_layout.c, ragdoll.c, anim_player.c, actor_walk.c, auto_attach.c, m1_wear.c, durability_mult.c, movement.c,
 # exit_buttons.c, map_travel.c, armor_sets.c, descend.c, dream_home.c, heap_watch.c, photo_look.c, player_cheats.c, armor_effects.c and zgw_wheel.c also register host callbacks relative to that version's patch page. plugin_init.c reads the install's own plugin records from
 # patches.h (RT_PLUGINS, RT_PLUGIN_WRITES): a mod plugin the rebuild built in. A library source that includes one of
 # PER_VERSION_HEADERS stops the library build (library_sources).
 INSTALL_SIDE = {'romfs.c', 'patches.c', 'ov_zstd.c', 'mouse_direct.c', 'ov_ability.c', 'plugin_init.c', 'freecam.c',
-                'm1_wear.c', 'durability_mult.c', 'frame_rate.c', 'garments.c', 'cloth_fixed.c', 'inv_cam.c', 'ui_layout.c', 'ragdoll.c', 'anim_player.c', 'auto_attach.c', 'exit_buttons.c', 'map_travel.c',
-                'armor_sets.c', 'descend.c', 'dream_home.c', 'heap_watch.c', 'photo_look.c', 'player_cheats.c', 'armor_effects.c', 'zgw_wheel.c',
+                'm1_wear.c', 'durability_mult.c', 'frame_rate.c', 'garments.c', 'cloth_fixed.c', 'inv_cam.c', 'ui_layout.c', 'ragdoll.c', 'anim_player.c', 'actor_walk.c', 'auto_attach.c', 'exit_buttons.c', 'map_travel.c',
+                'armor_sets.c', 'descend.c', 'dream_home.c', 'heap_watch.c', 'movement.c', 'photo_look.c', 'player_cheats.c', 'armor_effects.c', 'zgw_wheel.c',
                 'coop_hooks.c', 'coop_drops.c'}   # online co-op: host callbacks on the patch page
 PER_VERSION_HEADERS = ('"patches.h"', '"romfs_config.h"')
 LIB_NAME = 'libtotkrt.a'
@@ -1329,6 +1329,8 @@ def main():
                     help='compile the generated code with RT_FPNATIVE: skip FP result checks for IEEE add/sub/mul/div/'
                          'sqrt/madd/abd (runtime/simd_fp.h); on by default, --no-fpnative keeps the exact checks for '
                          'A/B builds')
+    ap.add_argument('--online', action='store_true',
+                    help='a build for testing online co-op (runtime/cfg.h RT_ONLINE); without it no setting turns it on')
     ap.add_argument('--expected', type=Path,
                     help='expected hashes (default tools/data/expected-<display version>.json)')
     ap.add_argument('--portable', action='store_true',
@@ -1337,6 +1339,8 @@ def main():
     args = ap.parse_args()
     set_cpu(args.cpu)
     set_lifted_abi(args.lifted_abi)
+    if args.online:
+        RT_FLAGS.append('-DRT_ONLINE=1')
     if args.portable:
         global PORTABLE
         PORTABLE = True

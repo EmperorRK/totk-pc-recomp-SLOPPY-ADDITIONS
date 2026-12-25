@@ -16,6 +16,13 @@ int bench_is_active(void);
 // Safe to call from the window thread (Ctrl+F11) or the present thread (F1 menu).
 void bench_toggle(void);
 
+// The same for a benchmark flight (bench_flight.c): the report names the flight and its version, and no toast asks the
+// player to stand still. bench_cancel stops a run; bench_runs counts the runs that finished with a report.
+void bench_start_route(const char *route, int version);
+void bench_cancel(void);
+unsigned bench_runs(void);
+double bench_progress(void);   // 0..1 of the run's time now, any thread
+
 // Elapsed and target duration in seconds while active (0 when idle).
 float bench_elapsed_s(void);
 float bench_target_s(void);

@@ -1,6 +1,6 @@
 # Actor randomizer
 
-The Cheats tab's **Randomizer** group fills Hyrule with other enemies, bosses, items, weapons and sizes. Game 1.2.1 and
+The *Game › Cheats* page's **Randomizer** group fills Hyrule with other enemies, bosses, items, weapons and sizes. Game 1.2.1 and
 1.4.3, all off by default. The switches count from the next start.
 
 **Use a save you do not mind losing.** The game saves which enemy, plant or chest is gone, and it has no idea that they

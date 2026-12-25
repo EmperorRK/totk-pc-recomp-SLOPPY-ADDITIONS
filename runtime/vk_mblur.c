@@ -14,6 +14,11 @@
 // shutter. The blur is capped at 4 % of the picture's width. A scene whose camera is far from the last one's (a cut,
 // a warp) is left alone: vk_scene.c clears reproj_ok for it.
 //
+// With TOTK_MOTION_BLUR_OBJECTS the line is instead each pixel's own, camera and object together: the motion vectors
+// the upscalers use (vk_dlaa.c vk_dlaa_scene_motion), with every moving object drawn again into them. Without an
+// upscaler that motion is made for the blur alone. The blur then is mblur_tiles.comp (which motion reaches a pixel from
+// beside it) and mblur_objects.comp. A frame without the vectors takes the camera's line as above.
+//
 // The blur is made before DLSS or FSR takes the scene (vk_pass.c: the scene effects' row comes before DLSS's) and
 // after the game's bloom has made its first reduction, like the sun shafts.
 #include "vk_mblur.h"
@@ -24,14 +29,19 @@
 #include "cfg.h"
 #include "host.h"
 #include "mblur_copy_spv.h"
+#include "mblur_objects_spv.h"
 #include "mblur_spv.h"
+#include "mblur_tiles_spv.h"
 #include "platform/platform.h"
+#include "vk_cfx.h"
+#include "vk_dlaa.h"
 #include "vk_exec.h"
 #include "vk_prof.h"
 #include "vk_scene.h"
 
 static struct {
     unsigned seen;
+    int objects;
     int strength, debug;   // percent; TOTK_MOTION_BLUR_DEBUG: 1 the blur's direction and length as colour
 } P = {.seen = ~0u};
 
@@ -40,6 +50,7 @@ static void read_cfg(void) {
     if (__atomic_load_n(&P.seen, __ATOMIC_ACQUIRE) == v) return;
     int s = (int)cfg_double("TOTK_MOTION_BLUR");
     __atomic_store_n(&P.strength, s < 0 ? 0 : s > 100 ? 100 : s, __ATOMIC_RELAXED);
+    __atomic_store_n(&P.objects, s > 0 && cfg_bool("TOTK_MOTION_BLUR_OBJECTS"), __ATOMIC_RELAXED);
     __atomic_store_n(&P.debug, cfg_int("TOTK_MOTION_BLUR_DEBUG"), __ATOMIC_RELAXED);
     __atomic_store_n(&P.seen, v, __ATOMIC_RELEASE);
 }
@@ -47,6 +58,11 @@ static void read_cfg(void) {
 int vk_mblur_wanted(void) {
     read_cfg();
     return __atomic_load_n(&P.strength, __ATOMIC_RELAXED) > 0;
+}
+
+int vk_mblur_objects_wanted(void) {
+    read_cfg();
+    return __atomic_load_n(&P.objects, __ATOMIC_RELAXED);
 }
 
 static struct {
@@ -175,6 +191,56 @@ static void pass(VkCommandBuffer cb, VkPipeline p, VkImageView in0, VkImageView 
     vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
 }
 
+// Moving objects included (the head comment). 0: no motion vectors this frame, nothing recorded.
+static struct {
+    VkCfxPipe tiles, blur;
+    VkCfxImg out, tile[2];
+    int logged;
+} O;
+
+static int objects_exec(VkExec *ex, const VkExecJob *j) {
+    const VkExecTarget *t = &j->scene;
+    VkImageView mv = VK_NULL_HANDLE;
+    uint32_t w = t->width, h = t->height;
+    if (!vk_dlaa_scene_motion(ex, w, h, &mv)) return 0;
+    VkImageView depth_v = vk_exec_target_view(j->depth.img, VK_FORMAT_R32_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
+                                              VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
+    VkImageView scene_v = vk_exec_target_view(t->img, t->format, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT,
+                                              t->level, t->base_layer, 1, 0);
+    float strength = (float)__atomic_load_n(&P.strength, __ATOMIC_RELAXED) / 100.0f;
+    float longest = 0.02f * (float)w;   // each way: 4 % of the width in all, as the camera's blur
+    uint32_t k = (uint32_t)ceilf(longest), tw = (w + k - 1) / k, th = (h + k - 1) / k;
+    vk_cfx_lock();
+    VkPipeline pt = vk_cfx_pipe(&O.tiles, mblur_tiles_spv, sizeof mblur_tiles_spv, "object motion blur");
+    VkPipeline pb = vk_cfx_pipe(&O.blur, mblur_objects_spv, sizeof mblur_objects_spv, "object motion blur");
+    int ok = depth_v && scene_v && pt && pb && vk_cfx_image(&O.out, w, h, VK_FORMAT_R16G16B16A16_SFLOAT, NULL) &&
+             vk_cfx_image(&O.tile[0], tw, th, VK_FORMAT_R16G16B16A16_SFLOAT, NULL) &&
+             vk_cfx_image(&O.tile[1], tw, th, VK_FORMAT_R16G16B16A16_SFLOAT, NULL);
+    if (ok) {
+        VkCommandBuffer cb = ex->cb;
+        VkProfSpan span = vk_prof_begin(cb, PROF_MBLUR);
+        float tp[8] = {0, (float)k, 0.5f * strength, longest, (float)w, (float)h, (float)tw, (float)th};
+        VkCfxArgs a = {.src = {mv}, .dst = {O.tile[0].view}, .pc = tp, .pc_bytes = sizeof tp};
+        vk_cfx_barrier(cb);
+        vk_cfx_run(cb, pt, &a, (tw + 7) / 8, (th + 7) / 8);
+        vk_cfx_barrier(cb);
+        tp[0] = 1, a.src[0] = O.tile[0].view, a.dst[0] = O.tile[1].view;
+        vk_cfx_run(cb, pt, &a, (tw + 7) / 8, (th + 7) / 8);
+        vk_cfx_barrier(cb);
+        float bp[8] = {(float)w, (float)h, 0.5f * strength, longest, (float)k, vk_depth_near(j->fr.znear), j->fr.zfar,
+                       __atomic_load_n(&P.debug, __ATOMIC_RELAXED) ? 1.0f : 0.0f};
+        VkCfxArgs b = {.src = {scene_v, depth_v, mv, O.tile[1].view}, .dst = {O.out.view}, .pc = bp, .pc_bytes = sizeof bp};
+        vk_cfx_run(cb, pb, &b, (w + 7) / 8, (h + 7) / 8);
+        vk_cfx_copy(cb, &O.out, t->image, t->level, t->base_layer);
+        vk_prof_end(cb, &span, 3);
+        vk_texture_storage_written(t->img);
+        ex->recorded += 20;
+        if (!O.logged) O.logged = 1, rt_log("vk: motion blur with moving objects on a %ux%u scene", w, h);
+    }
+    vk_cfx_unlock();
+    return ok;
+}
+
 void vk_mblur_exec(VkExec *ex, const VkExecJob *j) {
     if (!vk_mblur_wanted()) return;
     if (!j->reproj_ok || !j->scene.img || !j->depth.img || j->scene.samples != 1 ||
@@ -182,6 +248,7 @@ void vk_mblur_exec(VkExec *ex, const VkExecJob *j) {
         return;
     float px = j->fr.px, py = j->fr.py, zfar = j->fr.zfar;
     if (!j->fr.ok) return;
+    if (vk_mblur_objects_wanted() && objects_exec(ex, j)) return;
     VkCtx *c = vk_ctx();
     plat_mutex_lock(&G.lock);
     if (!G.tried) init(c);
@@ -230,7 +297,11 @@ void vk_mblur_exec(VkExec *ex, const VkExecJob *j) {
 
 void vk_mblur_release(void) {
     VkCtx *c = vk_ctx();
-    if (!c || !G.tried) return;
+    if (!c) return;
+    vk_cfx_pipe_free(&O.tiles), vk_cfx_pipe_free(&O.blur);
+    vk_cfx_image_free(&O.out), vk_cfx_image_free(&O.tile[0]), vk_cfx_image_free(&O.tile[1]);
+    memset(&O, 0, sizeof O);
+    if (!G.tried) return;
     plat_mutex_lock(&G.lock);
     free_img(c);
     if (G.p_blur) vkDestroyPipeline(c->device, G.p_blur, NULL), G.p_blur = VK_NULL_HANDLE;

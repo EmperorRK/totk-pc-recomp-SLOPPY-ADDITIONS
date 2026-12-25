@@ -2,7 +2,7 @@
 
 1. The table against the ARM condition of each of the four FCMP outcomes (NZCV EQ 0110, LT 1000, GT 0010,
    unordered 0011), with Python floats standing for the operands.
-2. The C the generator emits (recomp/flags.py fcmp_cond on the FCMP forms of recomp/simd_c.py fp_cmp: single and
+2. The C the generator emits (recomp/flags.py fcmp_cond on the FCMP forms of recomp/simd_c.py fp_compare: single and
    double, register and zero operand) against COND_xx of cmp_s/cmp_d's NZCV (runtime/cpu.h, runtime/simd_fp.h), over
    zeros, denormals, normals, infinities, quiet and signalling NaNs and random bit patterns, with MXCSR DAZ|FTZ off
    and on (rt_fpcr_sync sets them for FPCR.FZ). Built with clang at -O0 and -O1.

@@ -77,6 +77,8 @@ TESTS = {
     'prompt_completion_test': ('.venv', 'cc', ['--out', '<out>'], 'compiles production prompt scheduling and completion checks'),
     'hud_layout_test':          ('.venv-py314', None, [], ''),
     'release_linux_apprun_test': ('system', None, [], ''),
+    'nso_test':                 ('.venv', None, [], ''),
+    'encodings_test':           ('.venv', None, [], ''),
     'exefs_patches_test':       ('.venv', None, [], ''),
     'directory_enumeration_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks production directory enumeration and commit failures'),
     'exefs_plugins_test':       ('.venv', None, [], ''),
@@ -110,6 +112,7 @@ TESTS = {
     'patches_v110_lightning_check': ('.venv', 'cc', [], 'compiles synthetic lightning contracts for comparison with Unicorn'),
     'diff/atomic':              ('.venv', 'cc', [], 'compiles generated atomic checks for comparison with Unicorn'),
     'diff/simd':                ('.venv', 'cc', [], 'compiles generated SIMD checks for comparison with Unicorn'),
+    'diff/symexec':             ('.venv', None, [], ''),
     # ---- read the game or a build ----
     'diff/lift':                ('.venv', 'exefs+cc', ['--exefs', '<exefs>'],
                                  'samples instructions from the game modules; needs an unpacked exefs'),

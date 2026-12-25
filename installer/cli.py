@@ -26,7 +26,7 @@ from . import state as statefile
 from .companion import saves
 from .events import Reporter
 from .runner import Context, run_steps
-from .steps import adopt_old_temp, all_steps, migrate_state
+from .steps import adopt_old_temp, migrate_state, steps_of
 
 EXIT = {'ok': 0, 'failed': 1, 'cancelled': 3}
 
@@ -103,7 +103,7 @@ def main(argv=None):
         return 1
     ctx = Context(layout, dest, temp, rep, args, state=state, verify=args.verify)
     migrate_state(ctx)
-    steps = all_steps()
+    steps = steps_of(layout)
     rep.emit('start', release=layout.release, mode=ctx.mode, dev=layout.dev, dest=str(dest), log=str(log),
              steps=[s.id for s in steps])
     held = hold_build_lock(dest)

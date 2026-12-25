@@ -204,7 +204,7 @@ static void discord_main(void *arg) {
     uint64_t retry_at = 0, send_at = 0;
     int said_no_client = 0;
     for (;;) {
-        unsigned v = cfg_version();
+        unsigned v = cfg_set_version();
         if (v != seen) {   // the settings changed (the menu writes them): pick the new ones up at once
             seen = v;
             read_setting("TOTK_DISCORD_APP_ID", app_id, sizeof app_id, valid_app_id);

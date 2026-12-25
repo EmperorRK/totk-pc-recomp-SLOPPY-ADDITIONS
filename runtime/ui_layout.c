@@ -197,8 +197,8 @@ void ui_layout_frame(void) {
     static int read_once;
     static char name[UI_LAYOUT_NAME];
     int again = atomic_exchange(&reload, 0);
-    if ((!read_once || again || cfg_version() != seen) && ui_layout_available()) {
-        seen = cfg_version();
+    if ((!read_once || again || cfg_set_version() != seen) && ui_layout_available()) {
+        seen = cfg_set_version();
         const char *want = cfg_get("TOTK_UI_LAYOUT");
         if (!want || !cfg_bool("TOTK_INVENTORY_PLUS")) want = "";   // the page's switch turns it off with the rest
         if (again || (!read_once ? *want != 0 : strncmp(want, name, sizeof name - 1) != 0)) {

@@ -1,0 +1,74 @@
+#version 450
+#include "wet_common.glsl"
+// Wet surfaces, pass 2, half size: what the water on each pixel reflects, and the open sky above it at this size. The ray
+// walks the scene on screen; one that finds nothing ends in the game's environment cube.
+
+vec3 trace(vec3 P, vec3 N, vec3 R, float z0, float lod, vec2 px) {
+    vec3 env = env_at(R, lod);
+    float back = smoothstep(-0.1, 0.3, -R.z);
+    if (back <= 0.0) return env;
+    vec3 O = P + N * (0.03 + z0 * 0.003);
+    float reach = clamp(z0 * 2.0, 12.0, 90.0), prev = 0.0, t = 0.08 + 0.1 * ign(px), st = reach / 60.0;
+    for (int i = 0; i < 36 && t < reach; i++) {
+        vec3 Q = O + R * t;
+        vec2 h = to_uv(Q);
+        if (-Q.z < 0.1 || any(lessThan(h, vec2(0.002))) || any(greaterThan(h, vec2(0.998)))) break;
+        float s = lin_z(textureLod(u_depth, h, 0.0).x), dz = -Q.z - s;
+        if (dz > 0.0 && dz < 0.15 + s * 0.02 + st * 1.2) {
+            float lo = prev, hi = t;
+            for (int b = 0; b < 5; b++) {
+                float mid = 0.5 * (lo + hi);
+                vec3 M = O + R * mid;
+                if (-M.z > lin_z(textureLod(u_depth, to_uv(M), 0.0).x)) hi = mid; else lo = mid;
+            }
+            h = to_uv(O + R * hi);
+            vec2 e = smoothstep(vec2(0.0), vec2(0.1), h) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - h);
+            vec2 r = u.size.zw * (lod > 0.5 ? 3.0 : 0.5);
+            vec3 c = 0.25 * (textureLod(u_scene, h + r * vec2(1, 1), 0.0).rgb + textureLod(u_scene, h + r * vec2(-1, 1), 0.0).rgb +
+                             textureLod(u_scene, h + r * vec2(1, -1), 0.0).rgb + textureLod(u_scene, h + r * vec2(-1, -1), 0.0).rgb);
+            return mix(env, c, e.x * e.y * back);
+        }
+        prev = t;
+        st *= 1.07;
+        t += st;
+    }
+    return env;
+}
+
+void main() {
+    ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= int(u.part.x) || q.y >= int(u.part.y)) return;
+    ivec2 p = min(q * 2, ivec2(u.size.xy) - 1);
+    float d = texelFetch(u_depth, p, 0).x, z = lin_z(d);
+    if (!takes_rain(p, d) || z > 400.0) {
+        imageStore(u_out, q, vec4(0.0));
+        return;
+    }
+    // The open sky, from the quarter-size pixels at this depth, over 4x4 of them
+    vec2 at = (vec2(p) + 0.5) * 0.25 - 0.5;
+    ivec2 b = ivec2(floor(at)) - 1;
+    float sum = 0.0, wsum = 1e-4;
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++) {
+            ivec2 s = clamp(b + ivec2(x, y), ivec2(0), ivec2(u.part.zw) - 1);
+            vec2 o = texelFetch(u_in, s, 0).rg, r = vec2(b + ivec2(x, y)) - at;
+            float dz = (o.g - z) / (0.03 * z + 0.05), w = exp(-dot(r, r) * 0.35 - dz * dz) + 1e-5;
+            sum += o.r * w, wsum += w;
+        }
+    float open = clamp(sum / wsum, 0.0, 1.0);
+    if (open < 0.01) {
+        imageStore(u_out, q, vec4(0.0));
+        return;
+    }
+    vec3 P = view_pos((vec2(p) + 0.5) * u.size.zw, z), V = normalize(P), up = vec3(u.view[0].y, u.view[1].y, u.view[2].y);
+    vec3 G = depth_normal(p, P), W = to_world(P) + u.cam.xyz;
+    float pd = puddle(P, W, G, up, z);
+    vec3 N = normalize(mix(mix(gbuf_normal(texelFetch(u_normal, p, 0)), G, 0.6), up, pd));
+    if (pd > 0.01) {
+        vec2 r = rings(W.xz, z, u.wet.z, u.wet.w) * 0.35 * pd;
+        N = normalize(N + to_view(vec3(r.x, 0.0, r.y)));
+    }
+    vec3 R = reflect(V, N);
+    if (dot(R, G) < 0.02) R = normalize(R + G * (0.02 - dot(R, G)));
+    imageStore(u_out, q, vec4(min(trace(P, G, R, z, mix(2.0, 0.0, pd), vec2(q)), vec3(16.0)), open));
+}

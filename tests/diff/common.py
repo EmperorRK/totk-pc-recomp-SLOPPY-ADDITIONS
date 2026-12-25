@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'recomp'))
+sys.path[:0] = [str(ROOT / 'recomp'), str(ROOT / 'tools')]
 
 BUF, BUF_SIZE = 0x7200000000, 0x40000
 
@@ -219,7 +219,7 @@ def build_harness(work, bodies, jobs, cflags, prelude=''):
         with open(path, 'w') as f:
             f.write(prelude + '#include "cpu.h"\n')
             for k in range(j * per, min(len(bodies), (j + 1) * per)):
-                # the head of recomp/gen.py fn_head
+                # the head of recomp/emit.py fn_head
                 f.write(f'void RT_LIFTED t{k}(CpuB *cb) {{ Cpu *const c = rt_cpu(cb); {bodies[k]} }}\n')
         srcs.append(path)
     with open(work / 'table.c', 'w') as f:

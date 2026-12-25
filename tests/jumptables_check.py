@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / 'recomp'))
 
 import jumptables  # noqa: E402
 import layout  # noqa: E402
-from lifter import bits, sext  # noqa: E402
+from arm64 import bits, sext  # noqa: E402
 from module import Module  # noqa: E402
 
 SCRATCH_MEM = 0x7F00000000
@@ -276,7 +276,7 @@ class Reaching:
     def __init__(self, mod, cfg):
         self.mod, self.cfg, self.cache = mod, cfg, {}
         self.writes = {}
-        for b, stop in zip(cfg.leaders, cfg.stops):
+        for b, stop in zip(cfg.starts, cfg.ends):
             for x in range(b, stop, 4):
                 self.writes[x] = _writes(_insn(mod, x))
 
@@ -286,15 +286,15 @@ class Reaching:
             return self.cache[reg]
         cfg = self.cfg
         gen = {}
-        for b, stop in zip(cfg.leaders, cfg.stops):
+        for b, stop in zip(cfg.starts, cfg.ends):
             gen[b] = next((x for x in range(stop - 4, b - 4, -4) if reg in self.writes[x]), None)
-        ins = {b: {'entry'} if b in cfg.unknown else set() for b in cfg.leaders}
+        ins = {b: {'entry'} if b in cfg.outside else set() for b in cfg.starts}
         changed = True
         while changed:
             changed = False
-            for b in cfg.leaders:
+            for b in cfg.starts:
                 new = set(ins[b])
-                for src, _ in cfg.preds[b]:
+                for src, _ in cfg.into[b]:
                     p = cfg.block(src)
                     new |= {gen[p]} if gen[p] is not None else ins[p]
                 if new != ins[b]:
@@ -348,8 +348,8 @@ class FunctionCheck:
 
     def __init__(self, mod, entry, end):
         self.mod, self.entry, self.end = mod, entry, end
-        self.tables = {a: t for a, t in jumptables._function(mod, entry, end).items() if t is not None}
-        self.cfg = jumptables._Cfg(mod, entry, end, self.tables, {})
+        self.tables = {a: t for a, t in jumptables.tables(mod, entry, end).items() if t is not None}
+        self.cfg = jumptables.Blocks(mod, entry, end, self.tables)
         self._reaching = self._facts = None
 
     @property
@@ -361,7 +361,7 @@ class FunctionCheck:
     @property
     def facts(self):
         if self._facts is None:
-            self._facts = jumptables._facts(self.cfg) or {}
+            self._facts = self.cfg.facts(jumptables._Work())
         return self._facts
 
 
@@ -396,7 +396,7 @@ def hoisted_base(fc, br):
         return reg, None, 'not one constant' if values else 'not constant'
     value = values.pop()
     fact = fc.facts.get(s, {}).get(reg)
-    if fact is not None and fact != 'z' and fact[0] == 'c' and fact[1] != value:
+    if fact is not None and fact[0] == 'const' and fact[2] != value:
         return reg, value, 'facts disagree'
     return reg, value, 'verified'
 
@@ -460,7 +460,7 @@ class _Ways:
             t = _branch_target(ins)
             if t is not None and fc.entry <= t < fc.end:
                 self.into.setdefault(t, []).append((a, ins))
-        self.roots = {fc.entry} | set(fc.cfg.unknown)
+        self.roots = {fc.entry} | set(fc.cfg.outside)
         self.roots |= {t for ts in tables.values() if ts != 'all' for t in ts}
         self.leaders = self.roots | set(self.into)
 

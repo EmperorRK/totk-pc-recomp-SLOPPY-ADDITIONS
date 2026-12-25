@@ -1,5 +1,6 @@
 // Where every player's Link is, and moving this game's (coop_places.c). The kinds of place: coop_player.h.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 typedef struct Cpu Cpu;
 

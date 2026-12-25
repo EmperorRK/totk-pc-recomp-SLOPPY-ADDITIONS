@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "shader_groups.h"
 #include "garments.h"
 #include "cfg.h"
 #include "host.h"
@@ -6764,6 +6765,13 @@ static void draw_texture(VkExec *ex, int slot, uint64_t handle) {
 
 typedef struct { uint64_t handle[3]; int slot[3]; } SavedTexture;
 
+// 1 when the Shader manager page has the draw's or dispatch's group of the game's shaders off (shader_groups.c). Costs a
+// load and a branch until that page is used.
+static int group_off(const GfxShader *vs, const GfxShader *fs) {
+    return __builtin_expect(__atomic_load_n(&shader_groups_on, __ATOMIC_RELAXED), 0) &&
+           shader_groups_skip(gfx_shader_code_id(vs), gfx_shader_code_id(fs));
+}
+
 static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, SavedTexture *saved) {
     VkExecDraw *D = ex->draw;
     if (ex->render_disabled) return 0;
@@ -6880,6 +6888,7 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
     }
     if (!vs || (has_fs && !fs)) return 0;
     if (draw_skipped(vs, fs)) return perf_count(PERF_CNT_SHADER_SKIP), 0;   // TOTK_SKIP_VS, TOTK_SKIP_FS
+    if (group_off(vs, has_fs ? fs : NULL)) return 0;                        // the Shader manager page
     // The draw hooks (vk_pass.c): DLSS leaves out the game's FXAA or scaling draw, cel shading swaps the fragment
     // shader, the scene notes the tonemap, in SDR the colour grade swaps the tonemap's target for a stand-in, and the HUD
     // hide leaves out the HUD's draws.
@@ -8295,7 +8304,7 @@ static void op_dispatch(VkExec *ex, const p_dispatch *d) {
     dummies_init();
     int present;
     const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present, NULL, 0);   // synchronous: a skipped dispatch changes results
-    if (!cs || cs_skipped(cs)) return;
+    if (!cs || cs_skipped(cs) || group_off(NULL, cs)) return;
     const VkPipeInfo *info = NULL;
     VkPipeline p = vk_pipeline_compute(cs, &info);
     if (!p || !info) return warn_once(W_PIPELINE, "a compute pipeline could not be created: dispatches with it are skipped");
@@ -8324,7 +8333,7 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     dummies_init();
     int present;
     const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present, NULL, 0);
-    if (!cs || cs_skipped(cs)) return;
+    if (!cs || cs_skipped(cs) || group_off(NULL, cs)) return;
     const VkPipeInfo *info = NULL;
     VkPipeline p = vk_pipeline_compute(cs, &info);
     if (!p || !info) return warn_once(W_PIPELINE, "a compute pipeline could not be created: dispatches with it are skipped");

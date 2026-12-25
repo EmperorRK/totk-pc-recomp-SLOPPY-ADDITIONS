@@ -39,7 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'recomp'))
 import flags  # noqa: E402
-from lifter import Lifter  # noqa: E402
+from lifter import lift  # noqa: E402
 from nso import Nso  # noqa: E402
 
 BASE = 0x7000000000   # main's base in the layout (recomp/layout.py); only pc-relative decoding sees it
@@ -184,7 +184,6 @@ class Main:
         self.nso = n
         self.text = n.text   # (offset, size)
         self.code_end = n.rodata[0]   # .text and its padding up to .rodata, where code caves go
-        self.lifter = Lifter(BASE, 'c')
 
     def in_text(self, off):
         return self.text[0] <= off < self.text[0] + self.text[1] and off % 4 == 0
@@ -196,7 +195,7 @@ class Main:
         return struct.unpack_from('<I', self.image, off)[0]
 
     def lift(self, w, off):
-        return self.lifter.lift(w, BASE + off)
+        return lift(w, BASE + off)
 
     def effect(self, w, off):
         ins = self.lift(w, off)

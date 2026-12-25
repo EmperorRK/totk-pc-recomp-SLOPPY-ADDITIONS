@@ -92,6 +92,11 @@ void vk_skycolor_sun(float rgb[3]) {
     if (settings(ENV, &r)) apply(&r, rgb);
 }
 
+void vk_skycolor_fog(float rgb[3]) {
+    Recolor r;
+    if (settings(SKY, &r)) apply(&r, rgb);
+}
+
 void vk_skycolor_light(float *c9) {
     static const uint16_t fog[] = {VK_C9_FOG_FAR, VK_C9_FOG_NEAR, VK_C9_FOG_HEIGHT, VK_C9_FOG_HEIGHT_COPY, VK_C9_FOG_LOW};
     Recolor r;

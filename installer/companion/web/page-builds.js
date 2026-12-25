@@ -54,12 +54,11 @@ Companion.page('builds', {
     filter.addEventListener('input', draw);
     zgw.addEventListener('change', draw);
     load(false);
-    return h('div', null,
-      h('p', { class: 'dim' }, 'Zonai builds shared in the Discord server\'s #autobuild-codes channel, the ones staff featured first. '
-        + 'A post shows here a few minutes after the bot has checked it. Every code was checked with the '
-        + 'game\'s own rules before it was listed, and the game checks it again when you add it. Send to game puts the code in the '
-        + 'autobuild folder of your install; add it from F1 › Autobuild and save the game to keep it.'),
-      h('div', { class: 'row' }, filter, h('label', null, zgw, ' Builds that need ZGW'),
+    return h('div', { class: 'wide' },
+      h('h1', null, 'Builds'),
+      h('p', { class: 'dim' }, 'Zonai builds players shared in #autobuild-codes on Discord. '
+        + 'Send one to the game, then add it in F1 › Autobuild and save the game to keep it.'),
+      h('div', { class: 'row' }, filter, h('label', { class: 'row' }, zgw, 'Builds that need ZGW'),
         h('button', { onclick: () => load(true) }, 'Reload')),
       msg, grid);
   },

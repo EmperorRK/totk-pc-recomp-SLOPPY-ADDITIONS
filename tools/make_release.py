@@ -65,6 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_game  # noqa: E402
 import build_xlate  # noqa: E402
 import check_content  # noqa: E402
+import license_texts  # noqa: E402
 import pgo  # noqa: E402
 import release_manifest  # noqa: E402
 import runtime_abi  # noqa: E402
@@ -385,9 +386,12 @@ def build_deps(out):
     shutil.copy2(zstd / 'lib' / 'libzstd.a', d / 'lib')
 
 
+
+
 def collect_licenses(out):
     lic = out / 'licenses'
     lic.mkdir(parents=True, exist_ok=True)
+    license_texts.copy_texts(lic, 'windows')
     pairs = [
         (unpack('opus') / 'ucrt64' / 'share' / 'licenses' / 'opus' / 'COPYING', 'opus-COPYING.txt'),
         (unpack('vulkan-headers') / 'ucrt64' / 'share' / 'licenses' / 'vulkan-headers' / 'LICENSE', 'vulkan-headers-LICENSE.txt'),
@@ -662,7 +666,7 @@ def update_entries(out):
     for name in ('VERSION', 'totk.ini.example', 'THIRD_PARTY_NOTICES.md', 'TotK-Setup.exe', release_manifest.NAME):
         if (root / name).is_file():
             yield root / name
-    for name in ('installer', 'recomp', 'tools'):
+    for name in ('installer', 'recomp', 'tools', 'licenses'):
         base = root / name
         if base.is_dir():
             for p in sorted(base.rglob('*')):
@@ -765,6 +769,7 @@ def main():
     write_recomplauncher(out)
     build_launcher(out, llvm)
     collect_licenses(out)
+    license_texts.require_texts(out, 'windows')
     release_manifest.write_manifest(out, KIT_ITEMS, (out / 'VERSION').read_text(encoding='utf-8').strip())
     check_folder(out)
     check_bundle(out)

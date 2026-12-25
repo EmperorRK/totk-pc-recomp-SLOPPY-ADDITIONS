@@ -1071,8 +1071,16 @@ static void spread(size_t n, void (*item)(size_t k, void *ctx), void *ctx, const
 }
 
 // The sizes restbl_overlay's file pass compares, per overlay: now the mod file's as the game unpacks it, was the game's
-// copy's (left 0 for an added file, a mesh codec file and a file the game's table lacks, which restbl_overlay skips).
-typedef struct { const Restbl *base; uint64_t gi, *now, *was; } FileSizes;
+// copy's (left 0 for an added file, a mesh codec file, whose compressed sizes restbl_overlay compares, and a file the
+// game's table lacks, which it skips).
+// mc_now, mc_was: the unpacked sizes a mesh codec file's and the game's copy's headers record, 0 without one.
+typedef struct { const Restbl *base; uint64_t gi, *now, *was, *mc_now, *mc_was; } FileSizes;
+
+static uint64_t mc_size_at(PlatFile *f, uint64_t offset, uint64_t size) {
+    uint8_t h[RESTBL_MC_HEAD];
+    if (!f || size < sizeof h || read_at(f, h, sizeof h, offset) != (int64_t)sizeof h) return 0;
+    return restbl_mc_size(h, sizeof h);
+}
 
 static void file_sizes(size_t k, void *ctx) {
     FileSizes *fs = ctx;
@@ -1084,12 +1092,18 @@ static void file_sizes(size_t k, void *ctx) {
         PlatFile *f = open_read(o->path);
         fs->now[k] = content_size(f, 0, o->size, o->name);
         if (f) plat_file_close(f);
+    } else if (ends_with(o->name, ".mc")) {
+        PlatFile *f = open_read(o->path);
+        fs->mc_now[k] = mc_size_at(f, 0, o->size);
+        if (f) plat_file_close(f);
+        if (o->index == ADDED) return;
+        Entry e = entry(o->index);
+        fs->mc_was[k] = mc_size_at(image, e.offset, e.size);
+        return;
     }
     char key[4200];
     uint32_t entry_size;
-    if (o->index == ADDED || ends_with(o->name, ".mc") || !restbl_get(fs->base, restbl_key(o->name, key, sizeof key),
-                                                                       &entry_size))
-        return;
+    if (o->index == ADDED || !restbl_get(fs->base, restbl_key(o->name, key, sizeof key), &entry_size)) return;
     Entry e = entry(o->index);
     fs->was[k] = content_size(image, e.offset, e.size, o->name);
 }
@@ -1360,9 +1374,10 @@ static void restbl_overlay(void) {
     Overlay *served = NULL;
     restbl_done = 0;
     lw_count(LW_FILES, 2 * (uint64_t)noverlay, restbl_progress, NULL);
-    FileSizes fs = {base, gi, calloc(noverlay ? noverlay : 1, sizeof *fs.now), calloc(noverlay ? noverlay : 1,
-                                                                                    sizeof *fs.was)};
-    need(fs.now && fs.was, "mod file sizes");
+    size_t cells = noverlay ? noverlay : 1;
+    FileSizes fs = {base, gi, calloc(cells, sizeof *fs.now), calloc(cells, sizeof *fs.was),
+                    calloc(cells, sizeof *fs.mc_now), calloc(cells, sizeof *fs.mc_was)};
+    need(fs.now && fs.was && fs.mc_now && fs.mc_was, "mod file sizes");
     spread(noverlay, file_sizes, &fs, "restbl files");
     for (size_t k = 0; k < noverlay; k++) {
         Overlay *o = &overlays[k];
@@ -1378,14 +1393,18 @@ static void restbl_overlay(void) {
             Entry e = entry(o->index);
             uint64_t was = mc ? e.size : fs.was[k];
             want = restbl_grow(key, entry_size, was, now, mc);
+            if (mc) want = restbl_grow_mc(key, entry_size, want, fs.mc_was[k], fs.mc_now[k]);
         } else {
             want = restbl_estimate(key, mc ? now * 8 : now);   // a mesh codec file unpacks to several times its size
+            want = restbl_grow_mc(key, 0, want, 0, fs.mc_now[k]);
             estimated += want != 0;
         }
         raised += want && restbl_raise(out, key, want);
     }
     free(fs.now);
     free(fs.was);
+    free(fs.mc_now);
+    free(fs.mc_was);
     int packs = 0, lines = 0, members = restbl_packs(out, base, &packs, &lines);
     raised += char_model_sizes(out);   // Link's model as this session's character
     if (lines > 16) rt_log("RomFS: resource size table: %d more entries of pack members raised", lines - 16);

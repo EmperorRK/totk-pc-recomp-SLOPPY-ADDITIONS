@@ -3,8 +3,7 @@
 // The software keyboard has every language; the menu has every game language except Portugal's Portuguese
 // (English, Russian, Brazilian Portuguese, Simplified Chinese, Traditional Chinese, German, French, Spanish, Italian,
 // Dutch, Japanese, Korean), and Vietnamese.
-// The twelve non-English arrays live in ui_text_langs.c, ui_text_langs_es_it.c, ui_text_langs_cjk.c and
-// ui_text_langs_vi.c, with the macros every array shares in ui_text_langs.h.
+// The twelve non-English arrays live in ui_text_langs.c and ui_text_langs_*.c, two languages a file, with the macros every array shares in ui_text_langs.h.
 #include <ctype.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -184,7 +183,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_FIRST_PERSON_ON] = "First-person camera: on", [UI_FIRST_PERSON_OFF] = "First-person camera: off",
     [UI_MENU_CG_RESET] = "Reset profile to game default", [UI_MENU_CG_RESET_DESC] = "Resets the active SDR or HDR color grading controls back to vanilla defaults.",
     [UI_MENU_CG_COPY_HDR] = "Copy SDR grading to HDR", [UI_MENU_CG_COPY_HDR_DESC] = "Copies compatible tone and color settings from the SDR profile into the HDR profile.",
-    [UI_MENU_CG_PRESET_DEFAULT] = "Game default", [UI_MENU_CG_PRESET_NEUTRAL] = "Neutral", [UI_MENU_CG_PRESET_PUNCHY] = "Punchy", [UI_MENU_CG_PRESET_FILMIC] = "Filmic", [UI_MENU_CG_PRESET_LULU] = "Lulu Preset", [UI_MENU_CG_PRESET_CUSTOM] = "Custom",
+    [UI_MENU_CG_PRESET_DEFAULT] = "Game default", [UI_MENU_CG_PRESET_NEUTRAL] = "Neutral", [UI_MENU_CG_PRESET_PUNCHY] = "Punchy", [UI_MENU_CG_PRESET_FILMIC] = "Filmic", [UI_MENU_CG_PRESET_LULU] = "Lulu Preset", [UI_MENU_CG_PRESET_DAYDREAM] = "Nostalgic Daydream", [UI_MENU_CG_PRESET_CUSTOM] = "Custom",
     [UI_MENU_CG_CURVE] = "Tonemap curve",
     [UI_MENU_CG_CURVE_DESC] = "The curve that maps the scene's brightness to the screen (SDR). Game: the game's own. "
                               "Filmic: a film-like curve with gentler shadows and highlights. AgX: highlights fade "
@@ -351,6 +350,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SHOT_HIDE_HUD_DESC] =
         "Hides hearts, the map and other HUD for the moment a photo is taken, so a screenshot in normal play is "
         "clean too.",
+    [UI_MENU_PAD_PHOTO_FULL] = "Full-size Purah Pad photos",
+    [UI_MENU_PAD_PHOTO_FULL_DESC] =
+        "Also saves each photo you keep in the Purah Pad's album as a picture at the game's resolution, in the "
+        "screenshots folder. The album keeps its own small photo. At 4K a picture takes about 33 MB.",
     [UI_MENU_SHOT_OPEN] = "Open the photo folder",
     [UI_MENU_SHOT_OPEN_DESC] =
         "Shows the screenshots folder next to totk.exe, where photos are saved as PNG files.",
@@ -405,8 +408,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CG_DITHER_OFF] = "Off", [UI_MENU_CG_DITHER_ORD] = "Ordered (Bayer)", [UI_MENU_CG_DITHER_TRI] = "Triangular",
     [UI_MENU_CG_SAVE_PRESET] = "Save user preset",
     [UI_MENU_CG_SAVE_PRESET_DESC] = "Saves the SDR and HDR grading settings as a new file in the color-presets folder "
-                                    "next to totk.ini, under the name shown. Saved preset below loads it back.",
-    [UI_MENU_CAM_MODE] = "Cycle camera mode", [UI_MENU_CAM_MODE_DESC] = "Cycles Free Camera between Off, Free Fly (camera steals input), and Lock View (camera stays put while you play).",
+                                    "next to totk.ini, under the name shown. Color profile lists it from then on.",
+    [UI_MENU_CAM_MODE] = "Fly / lock the view",
+    [UI_MENU_CAM_MODE_DESC] = "Starts the free camera. After that it switches between Free fly, where you steer the camera, and "
+                              "Lock view, where the camera stays and you play on. The view is kept each time.",
     [UI_MENU_CAM_RESET_POSE] = "Reset camera pose", [UI_MENU_CAM_RESET_POSE_DESC] = "Snaps Free Camera back to the current game camera and resets Roll and FOV overrides.",
     [UI_MENU_CAM_ROLL] = "Roll / Dutch angle",
     [UI_MENU_CAM_ROLL_DESC] = "Tilts the horizon, from -180 to +180 degrees. While flying, D-pad left and right (and "
@@ -655,6 +660,20 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                "totk-bench-<date>.txt beside totk.exe (Ctrl+F11). Excludes usernames and paths.",
     [UI_MENU_BENCH_START] = "Run 60 s",
     [UI_MENU_BENCH_STOP] = "Cancel",
+    [UI_MENU_BENCH_FLIGHT] = "Flight over",
+    [UI_MENU_BENCH_FLIGHT_DESC] = "Where the benchmark flight goes. All flies over each place in turn and writes a report for each.",
+    [UI_MENU_BENCH_FLIGHT_ALL] = "All places",
+    [UI_MENU_BENCH_LOOP] = "Repeat the flight",
+    [UI_MENU_BENCH_LOOP_DESC] = "Starts over after the last place until you stop it.",
+    [UI_MENU_BENCH_FLIGHT_RUN] = "Benchmark flight",
+    [UI_MENU_BENCH_FLIGHT_RUN_DESC] = "Flies the camera along the same path at 10:00 under a clear sky, so runs can be compared. Each place "
+                                      "loads for 20 seconds and is measured for 60. Start it while Link stands on the ground in Hyrule, not "
+                                      "in a shrine. He is taken along and put back afterwards. Select it again or press Ctrl+F11 to stop.",
+    [UI_MENU_BENCH_FLIGHT_START] = "Start",
+    [UI_BENCH_FLIGHT_NEEDS_SAVE] = "Load a save first: the benchmark flight needs Link in the world",
+    [UI_BENCH_PLACE_KAKARIKO] = "Kakariko Village",
+    [UI_BENCH_PLACE_LANDING] = "Lookout Landing",
+    [UI_BENCH_PLACE_FOREST] = "Faron forest",
     [UI_BENCH_TOAST_START] = "Benchmark started (60 s) — stay still at Lookout Landing",
     [UI_BENCH_TOAST_DONE] = "Benchmark saved: totk-bench-*.txt beside totk.exe",
     [UI_BENCH_TOAST_DONE_WARMUP] = "Benchmark saved (shader warm-up detected — re-run after warm-up)",
@@ -717,13 +736,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                "above); 0 turns it off. The 3D scene upscalers (Image quality) have their own sharpness.",
     [UI_MENU_COLOR] = "Color",
     [UI_MENU_COLOR_PRESET] = "Color profile",
-    [UI_MENU_COLOR_PRESET_DESC] = "Sets the grading sliders below for the profile in use (SDR, or HDR while HDR "
-                                  "output is on). Game default: the game's own look. Neutral: the game's color grade "
-                                  "off, a clean base for your own grading. Punchy: more contrast and color. Filmic: a "
-                                  "softer film curve that keeps the highlights. Lulu Preset (SDR) adds automatic color "
-                                  "correction, soft bloom and limited sharpening. It also enables FXAA and SMAA High. "
-                                  "Moving a slider makes the profile "
-                                  "Custom. Only the 3D scene changes; the HUD and this menu do not.",
+    [UI_MENU_COLOR_PRESET_DESC] = "Every color preset in one list: the game's own look, the built-in presets and the "
+                                  "files in the color-presets folder next to totk.ini, yours included. Picking one sets "
+                                  "the sliders below; moving a slider makes it Custom. Lulu Preset and Nostalgic "
+                                  "Daydream are for SDR, and Lulu Preset also turns on FXAA and SMAA High. Only the 3D "
+                                  "scene changes; the HUD and this menu do not.",
     [UI_MENU_COLOR_DEFAULT] = "Game's own", [UI_MENU_COLOR_VIVID] = "Vivid (OLED)", [UI_MENU_COLOR_CLARITY] = "Clarity",
     [UI_MENU_COLOR_CUSTOM] = "Custom",
     [UI_MENU_COLOR_BRIGHTNESS] = "Brightness", [UI_MENU_COLOR_BRIGHTNESS_DESC] = "Added to every color; 0 leaves it.",
@@ -1761,20 +1778,29 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "Game versions 1.2.1 and 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Turn on Free camera under Camera, then restart",
     [UI_MENU_FREECAM_PAD] = "Free camera combo",
-    [UI_MENU_FREECAM_PAD_DESC] = "Gamepad buttons pressed together that step the view through three stages: it leaves "
-        "Link and flies, it stays where it was left while Link plays on, and it comes back. While it flies the game "
-        "gets no input: the left stick flies along the view and sideways, the triggers up and down, the right stick "
+    [UI_MENU_FREECAM_PAD_DESC] = "Tap to start flying the camera. Tap again to lock the view where it is and play as Link; "
+        "another tap flies on from the same view. Hold for half a second to go back to the normal camera. While it "
+        "flies the game gets no input: the left stick flies along the view and sideways, the triggers up and down, the right stick "
         "turns, and each press of L or R halves or doubles the speed. Locked, Link walks where the left stick points "
         "on screen. Game versions 1.2.1 and 1.4.3.",
     [UI_MENU_FREECAM_PAD_V143] = "Game versions 1.2.1 and 1.4.3 only",
     [UI_MENU_FREECAM_KEY] = "Free camera key",
-    [UI_MENU_FREECAM_KEY_DESC] = "A key that steps the view through the same stages: it leaves Link and flies, it "
-                                 "stays while Link plays on, and it comes back. While it flies: W A S D fly along the "
+    [UI_MENU_FREECAM_KEY_DESC] = "A key that does the same: tap to fly, tap to lock the view or fly on, hold for half "
+                                 "a second to go back to the normal camera. While it flies: W A S D fly along the "
                                  "view and sideways, the keys bound to ZR and ZL (X and Z by default) up and down, "
                                  "the mouse and the arrow keys turn, and the keys bound to L and R (Q and R) halve or "
                                  "double the speed. Game versions 1.2.1 and 1.4.3. The keys bound to D-pad left and "
                                  "right (1 and 3) roll the view; those bound to D-pad up and down (2 and 4) and the "
                                  "mouse wheel zoom.",
+    [UI_MENU_FREECAM_EXIT_PAD] = "Leave free camera combo",
+    [UI_MENU_FREECAM_EXIT_PAD_DESC] = "Goes straight back to the normal camera, flying or locked. Useful when your free camera button "
+        "cannot be held. Off by default.",
+    [UI_MENU_FREECAM_EXIT_KEY] = "Leave free camera key",
+    [UI_MENU_FREECAM_EXIT_KEY_DESC] = "A key that does the same. Off by default.",
+    [UI_MENU_CAM_LEAVE] = "Leave the free camera",
+    [UI_MENU_CAM_LEAVE_DESC] = "Goes back to the normal camera. In play, hold the free camera button for half a second.",
+    [UI_FREECAM_HINT_FLY] = "Free camera: tap again to lock the view, hold to leave",
+    [UI_FREECAM_HINT_LOCK] = "View locked: tap to fly on, hold to leave",
     [UI_MENU_FREECAM_WARP_PAD] = "Teleport to camera combo",
     [UI_MENU_FREECAM_WARP_PAD_DESC] = "While the free camera flies, gamepad buttons pressed together that put Link where the camera "
         "is and give him back the controls. He keeps the camera's height and falls from there; a far "
@@ -2022,6 +2048,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_ACTOR_CENTRE] = "In the middle of the picture",
     [UI_MENU_ACTOR_GROUND] = "Stay on the ground",
     [UI_MENU_ACTOR_GROUND_DESC] = "On: the actor travels on the floor below the path. Off: at the path's own height.",
+    [UI_MENU_ACTOR_WALK] = "Walk along",
+    [UI_MENU_ACTOR_WALK_DESC] = "On: the actor walks or runs in step with the path's speed. Off: they glide in the pose they have. "
+        "Actors without a walking animation always glide.",
     [UI_MENU_ACTOR_GIVE] = "Give this path to the actor",
     [UI_MENU_ACTOR_GIVE_DESC] = "The actor keeps a copy of the camera path as it is now and travels along it whenever a "
         "camera path plays. Then clear the path and record the camera's own. Up to 8 actors.",
@@ -2621,7 +2650,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "No fall damage", [UI_MENU_NATIVE_FALL_DESC] = "Falls never hurt or knock you down while this is on. Turn it off and falling hurts again.",
     [UI_MENU_NATIVE_STEALTH] = "Stealth mode", [UI_MENU_NATIVE_STEALTH_DESC] = "Enemies do not notice you while this is on. Turn it off and they see you again.",
     [UI_MENU_NATIVE_AMIIBO] = "Unlimited amiibo", [UI_MENU_NATIVE_AMIIBO_DESC] = "Each amiibo can be scanned again on the same day while this is on, instead of once a day. Turn it off and the daily limit returns.",
-    [UI_MENU_NATIVE_GLIDER] = "Glider speed", [UI_MENU_NATIVE_GLIDER_DESC] = "Multiplies the paraglider's forward speed: 1.5x, 2x or 3x.",
+    [UI_MENU_NATIVE_GLIDER] = "Glider speed",
     [UI_MENU_NATIVE_PICKUP] = "Item pickup multiplier", [UI_MENU_NATIVE_PICKUP_DESC] = "Picks up several of an item at once: 2x, 4x or 8x.",
     [UI_MENU_NATIVE_AMIIBO_DROPS] = "Amiibo rare drops", [UI_MENU_NATIVE_AMIIBO_DROPS_DESC] = "Guaranteed: every amiibo scan gives its rare drop (a paraglider fabric, armour or a weapon). Fabrics only: the rare drop is always a paraglider fabric you do not have yet; when you have its fabric, the amiibo gives its usual large drop instead.",
     [UI_MENU_NATIVE_HORSE_STAMINA] = "Infinite horse stamina", [UI_MENU_NATIVE_HORSE_STAMINA_DESC] = "Horse spurs never deplete when galloping. Switch off to restore normal horse stamina.",
@@ -2633,8 +2662,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_QUICKFIRE] = "Quickfire bow", [UI_MENU_NATIVE_QUICKFIRE_DESC] = "Removes the delay between consecutive bow shots.",
     [UI_MENU_NATIVE_SWORD_BEAM] = "Master Sword beam upgrade", [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Doubles Master Sword beam damage.",
     [UI_MENU_NATIVE_NO_SLIP] = "No climbing slip", [UI_MENU_NATIVE_NO_SLIP_DESC] = "Prevents Link from slipping while climbing in rain or on wet surfaces.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Climbing speed 2x", [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Increases Link's wall and ladder climbing speed.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Swimming speed 3x", [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Increases Link's swimming and swim-dash speed.",
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Dive boost", [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Increases skydive speed.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Jump higher", [UI_MENU_NATIVE_JUMP_HIGHER_DESC] = "Increases Link's jump height.",
     [UI_MENU_NATIVE_ALWAYS_RUN] = "Default movement is running", [UI_MENU_NATIVE_ALWAYS_RUN_DESC] = "Makes Link run by default instead of walking.",
@@ -2647,6 +2675,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_BLOOD_MOON] = "Instant Blood Moon", [UI_MENU_NATIVE_BLOOD_MOON_DESC] = "Triggers a Blood Moon on the next world check. Turn off again after it fires.",
     [UI_MENU_NATIVE_SHIELD_SURF] = "Zero shield-surf friction", [UI_MENU_NATIVE_SHIELD_SURF_DESC] = "Shield surfing loses no speed to friction, with every shield, modded ones included. Slopes, collisions and other forces still act on you.",
     [UI_MENU_NATIVE_MASK] = "Majora's Mask everywhere", [UI_MENU_NATIVE_MASK_DESC] = "Monsters that would fall for Majora's Mask see you and leave you alone, as if you wore it. Hit one and it fights back. Bosses still attack.",
+    [UI_MENU_CHEAT_ANIMALS] = "Animals ignore Link", [UI_MENU_CHEAT_ANIMALS_DESC] = "Birds, deer, boar, fish, blupees and other wildlife do not notice you, so they do not run away. Farm animals and dogs ignore you too. Hits, fire and blasts still scare them; bears, wolves, horses and cuccos act as usual.",
     [UI_MENU_NATIVE_FAIRIES] = "Infinite fairies", [UI_MENU_NATIVE_FAIRIES_DESC] = "A fairy that saves Link stays in your pouch.",
     [UI_MENU_NATIVE_NO_FAIRY] = "Fairies do not save Link", [UI_MENU_NATIVE_NO_FAIRY_DESC] = "Link is defeated when his hearts run out, even with fairies in your pouch. The fairies stay there.",
     [UI_MENU_NATIVE_ARROW_MATERIALS] = "Infinite arrow materials", [UI_MENU_NATIVE_ARROW_MATERIALS_DESC] = "A material you put on an arrow is not taken from your pouch. You need at least one of it. Works with Auto-attach to arrows.",
@@ -2677,7 +2706,48 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LINK_DROP] = "Copies of dropped items",
     [UI_MENU_LINK_DROP_DESC] = "When you drop a material Link holds, or a weapon, bow or shield from the inventory, this many extra copies appear in front of him. Copied weapons are new and keep what is fused to them, but not their bonus. 0 is off.",
     [UI_MENU_NATIVE_ATTACK_SPEED] = "Attack speed", [UI_MENU_NATIVE_ATTACK_SPEED_DESC] = "Multiplies melee attack animation speed (1.5x or 2x).",
-    [UI_MENU_NATIVE_DAY_LENGTH] = "Day length", [UI_MENU_NATIVE_DAY_LENGTH_DESC] = "Slows the world clock so days last 2x, 3x or 4x longer (ignored while Time stop is on).",
+    [UI_MENU_NATIVE_DAY_LENGTH] = "Day length", [UI_MENU_NATIVE_DAY_LENGTH_DESC] = "How long a day lasts. 2x to 4x slow the world clock; 1/2 to 1/30 speed it up, so at 1/30 a day passes in under a minute. Ignored while Time stop is on.",
+    [UI_MENU_MOVE_GROUP] = "Movement",
+    [UI_MENU_MOVE_RUN] = "Running speed",
+    [UI_MENU_MOVE_RUN_DESC] = "How fast Link sprints; 1× is the game's speed. Speed meals and armor still add to it.",
+    [UI_MENU_MOVE_WALK] = "Walking speed",
+    [UI_MENU_MOVE_WALK_DESC] = "How fast Link moves on foot without sprinting; 1× is the game's speed.",
+    [UI_MENU_MOVE_CLIMB] = "Climbing speed",
+    [UI_MENU_MOVE_CLIMB_DESC] = "How fast Link climbs walls and ladders; 1× is the game's speed.",
+    [UI_MENU_MOVE_SWIM] = "Swimming speed",
+    [UI_MENU_MOVE_SWIM_DESC] = "How fast Link swims, the dash included; 1× is the game's speed.",
+    [UI_MENU_MOVE_GLIDER_DESC] = "How fast the paraglider flies forward; 1× is the game's speed.",
+    [UI_MENU_MOON_JUMP] = "Moon jump",
+    [UI_MENU_MOON_JUMP_DESC] = "Hold this button and Link rises into the air; let go and he falls. The button keeps its own "
+                               "action too: X is the jump, so holding it after a jump carries on upward.",
+    [UI_MENU_MOON_JUMP_SPEED] = "Moon jump speed",
+    [UI_MENU_MOON_JUMP_SPEED_DESC] = "How fast Link rises during a moon jump, in meters per second.",
+    [UI_MENU_GRAVITY_LINK] = "Link's gravity",
+    [UI_MENU_GRAVITY_LINK_DESC] = "How hard Link is pulled down; 1× is the game's gravity. A jump stays as high, but "
+                                  "lower values make it slow and floating.",
+    [UI_MENU_GRAVITY_WORLD] = "World gravity",
+    [UI_MENU_GRAVITY_WORLD_DESC] = "How hard everything is pulled down: enemies, objects and Link; 1× is the game's "
+                                   "gravity. Below 1× Link moves as in the Water Temple.",
+    [UI_MENU_GLIDER_FLOAT] = "Glider keeps its height",
+    [UI_MENU_GLIDER_FLOAT_DESC] = "The paraglider no longer sinks: it flies level until you put it away or run out of "
+                                  "stamina.",
+    [UI_MENU_LINK_SIZE] = "Link's size",
+    [UI_MENU_LINK_SIZE_DESC] = "Makes Link smaller or larger; 1× is his own size. Very large sizes do not fit through "
+                               "doors and caves.",
+    [UI_MENU_STAMINA_GROUP] = "Stamina",
+    [UI_MENU_STAMINA_ALL] = "Infinite stamina is on, so nothing here applies.",
+    [UI_MENU_STAMINA_DRAIN] = "Stamina use",
+    [UI_MENU_STAMINA_DRAIN_DESC] = "How much stamina every action costs; 1× is the game's cost, 0× makes all of them free.",
+    [UI_MENU_STAMINA_RECOVERY] = "Stamina recovery",
+    [UI_MENU_STAMINA_RECOVERY_DESC] = "How fast the wheel fills up again; 1× is the game's speed, 0× stops it.",
+    [UI_MENU_STAMINA_SPRINT] = "Free sprinting",
+    [UI_MENU_STAMINA_SPRINT_DESC] = "Sprinting uses no stamina; other actions still do.",
+    [UI_MENU_STAMINA_GLIDE] = "Free gliding",
+    [UI_MENU_STAMINA_GLIDE_DESC] = "The paraglider uses no stamina; other actions still do.",
+    [UI_MENU_STAMINA_CLIMB] = "Free climbing",
+    [UI_MENU_STAMINA_CLIMB_DESC] = "Climbing and jumping up a wall use no stamina; other actions still do.",
+    [UI_MENU_STAMINA_SWIM] = "Free swimming",
+    [UI_MENU_STAMINA_SWIM_DESC] = "Swimming and the swim dash use no stamina; other actions still do.",
     [UI_MENU_WORLD_GROUP] = "World",
     [UI_MENU_WORLD_TIME] = "Time of day",
     [UI_MENU_WORLD_TIME_DESC] = "Sets the hour and keeps it there: the sun, moon and light stay put until you pick Game clock again. Hold current time stops the clock where it is now.",
@@ -2691,6 +2761,51 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_WORLD_WEATHER_THUNDER_RAIN] = "Thunder and rain", [UI_MENU_WORLD_WEATHER_SUNSHOWER] = "Sunshower",
     [UI_MENU_WORLD_BLOOD_SKY] = "Blood Moon sky",
     [UI_MENU_WORLD_BLOOD_SKY_DESC] = "Tints the sky the Blood Moon's red, as on the night before one rises. Only the look changes: no Blood Moon happens and no enemies return. 0 % turns it off.",
+    [UI_MENU_WORLD_TIME_MIN] = "Minutes",
+    [UI_MENU_WORLD_TIME_MIN_DESC] = "The minutes past the hour picked in Time of day.",
+    [UI_MENU_WORLD_CLOUDS] = "Cloud pattern",
+    [UI_MENU_WORLD_CLOUDS_DESC] = "Swaps the clouds for another of the patterns they are made from. 0 leaves them to the game.",
+    [UI_MENU_WORLD_CLIMATE] = "Climate",
+    [UI_MENU_WORLD_CLIMATE_DESC] = "Gives the whole world one region's climate: its temperature, wind, sky and the weather it tends to have. "
+                                   "Cold and heat hurt as they do in that region. A weather picked above still wins. Dark woods turns the "
+                                   "sky black and the land dark, day and night.",
+    [UI_MENU_WORLD_CLIMATE_GAME] = "Game climate",
+    [UI_MENU_WORLD_CLIMATE_HYRULE_FIELD] = "Hyrule Field",
+    [UI_MENU_WORLD_CLIMATE_NORTH_HYRULE] = "North Hyrule",
+    [UI_MENU_WORLD_CLIMATE_HEBRA] = "Hebra",
+    [UI_MENU_WORLD_CLIMATE_TABANTA] = "Tabanta",
+    [UI_MENU_WORLD_CLIMATE_SNOWFIELD] = "Snowfield",
+    [UI_MENU_WORLD_CLIMATE_GERUDO_DESERT] = "Gerudo Desert",
+    [UI_MENU_WORLD_CLIMATE_GERUDO_HIGHLANDS] = "Gerudo Highlands",
+    [UI_MENU_WORLD_CLIMATE_GERUDO_SNOW] = "Gerudo Highlands, snow",
+    [UI_MENU_WORLD_CLIMATE_ELDIN] = "Eldin",
+    [UI_MENU_WORLD_CLIMATE_DEATH_MOUNTAIN] = "Death Mountain",
+    [UI_MENU_WORLD_CLIMATE_AKKALA] = "Akkala",
+    [UI_MENU_WORLD_CLIMATE_LANAYRU] = "Lanayru",
+    [UI_MENU_WORLD_CLIMATE_HATENO] = "Hateno",
+    [UI_MENU_WORLD_CLIMATE_FARON] = "Faron",
+    [UI_MENU_WORLD_CLIMATE_SOUTH_NECLUDA] = "South Necluda",
+    [UI_MENU_WORLD_CLIMATE_DARK_WOODS] = "Dark woods (black sky)",
+    [UI_MENU_WORLD_CLIMATE_LOST_WOODS] = "Lost Woods",
+    [UI_MENU_WORLD_CLIMATE_KOROK_FOREST] = "Korok Forest",
+    [UI_MENU_WORLD_CLIMATE_SKY_ISLANDS] = "Sky islands",
+    [UI_MENU_WORLD_CLIMATE_HEBRA_SKY] = "Hebra sky",
+    [UI_MENU_WORLD_CLIMATE_GERUDO_SKY] = "Gerudo sky",
+    [UI_MENU_WORLD_CLIMATE_DEPTHS] = "Depths",
+    [UI_MENU_CAM_SPEED_X] = "Camera speed left and right",
+    [UI_MENU_CAM_SPEED_X_DESC] = "Multiplies how fast the camera turns left and right, with the stick and with the mouse. Applies at once.",
+    [UI_MENU_CAM_SPEED_Y] = "Camera speed up and down",
+    [UI_MENU_CAM_SPEED_Y_DESC] = "Multiplies how fast the camera turns up and down, with the stick and with the mouse. Applies at once.",
+    [UI_MENU_MAP_CURSOR_SPEED] = "Map cursor speed",
+    [UI_MENU_MAP_CURSOR_SPEED_DESC] = "How fast the stick moves the cursor over the Purah Pad map. Applies at once.",
+    [UI_MENU_LENS_FLARE] = "Lens flare strength",
+    [UI_MENU_LENS_FLARE_DESC] = "How bright the sun's lens flare is: 100 % is the game's own, 0 % is none. Applies at once.",
+    [UI_MENU_MENU_FPS] = "Frame limit in menus",
+    [UI_MENU_MENU_FPS_DESC] = "A lower frame limit while the inventory, the map or another of the game's menus is open, to save power.",
+    [UI_MENU_CUTSCENE_FPS] = "Frame limit in cutscenes",
+    [UI_MENU_CUTSCENE_FPS_DESC] = "A lower frame limit while a cutscene plays, for example 30 as on the Switch. It starts about a "
+                                  "second into the scene.",
+    [UI_MENU_FPS_SAME] = "Same as in play",
     [UI_MENU_SPAWN_GROUP] = "Spawn",
     [UI_MENU_SPAWN_CATEGORY] = "Category",
     [UI_MENU_SPAWN_CATEGORY_DESC] = "The kind of actor the Actor row lists. The names are the game's own, from your game files.",
@@ -2807,6 +2922,33 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SUN_SHAFTS] = "Sun rays",
     [UI_MENU_SUN_SHAFTS_DESC] = "Rays of sunlight in the air around the sun, with darker streaks behind trees, cliffs "
                                 "and clouds. They take their color from the sky. 0 turns them off.",
+    [UI_MENU_GRP_WET] = "Rain on surfaces",
+    [UI_MENU_WET] = "Wet surfaces",
+    [UI_MENU_WET_DESC] = "In the rain, ground, stone and grass turn darker and glossier, and they dry slowly after it. "
+                         "Places under a roof and caves stay dry. 0 % is the game's own look.",
+    [UI_MENU_WET_PUDDLES] = "Puddles",
+    [UI_MENU_WET_PUDDLES_DESC] = "How much of the level ground turns into puddles that mirror what stands around them. "
+                                 "They fill while it rains and shrink afterwards. 0 % leaves them out.",
+    [UI_MENU_WET_ALWAYS] = "Always wet",
+    [UI_MENU_WET_ALWAYS_DESC] = "Keeps the world at least this wet in any weather, for photos. 0 % leaves it to the rain.",
+    [UI_MENU_GRP_WATER] = "Water",
+    [UI_MENU_WATER_WAVES] = "Finer waves",
+    [UI_MENU_WATER_WAVES_DESC] = "Adds small waves of several sizes to the sea, lakes and rivers. Reflections and the "
+                                 "view of the bed move with them. 0 % is the game's own water.",
+    [UI_MENU_WATER_CLARITY] = "Clear water",
+    [UI_MENU_WATER_CLARITY_DESC] = "Lets you see deeper into the water, down to the bed. 0 % is the game's own water.",
+    [UI_MENU_WATER_TINT] = "Water tint",
+    [UI_MENU_WATER_TINT_DESC] = "How strongly the color below tints the water. Deep water takes more of it than shallow "
+                                "water. 0 % keeps the game's color.",
+    [UI_MENU_WATER_TINT_COLOR] = "Water tint: color",
+    [UI_MENU_WATER_TINT_COLOR_DESC] = "The color the water is tinted with.",
+    [UI_MENU_WATER_TURQUOISE] = "Turquoise", [UI_MENU_WATER_BROWN] = "Brown",
+    [UI_MENU_WATER_CAUSTICS] = "Light on the bed",
+    [UI_MENU_WATER_CAUSTICS_DESC] = "Moving bands of sunlight on the bed of shallow water, as waves gather the light. "
+                                    "Only where the sun reaches the water. 0 % turns them off.",
+    [UI_MENU_WATER_RAIN] = "Raindrops on water",
+    [UI_MENU_WATER_RAIN_DESC] = "Rings around raindrops on the water near you while it rains, not under bridges and "
+                                "roofs. 0 % turns them off.",
     [UI_MENU_LIGHT_BEAMS] = "Light beams",
     [UI_MENU_LIGHT_BEAMS_DESC] = "Beams of sunlight in the air under trees, past cliffs and through openings, made "
                                  "from the game's own shadows. They show whichever way you look, unlike Sun rays, "
@@ -3026,9 +3168,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CG_BYPASS_HOTKEY] = "Bypass grade hotkey",
     [UI_MENU_CG_BYPASS_HOTKEY_DESC] = "Opens the Keybinds tab, where a key or a gamepad button turns the grade off "
                                       "and on while you play, to compare.",
-    [UI_MENU_CG_USER_PRESET] = "Saved preset",
-    [UI_MENU_CG_USER_PRESET_DESC] = "Loads a preset saved with Save user preset, or put in the color-presets folder "
-                                    "next to totk.ini. A opens the list; pick one to load it.",
     [UI_MENU_CG_HDR_NOTE] = "In HDR the picture goes through the HDR tone mapper; the exposure "
                             "and white balance below apply before it.",
     [UI_MENU_CG_LUT_NONE] = "None",
@@ -3053,8 +3192,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                               "to roll left or right and zoom in or out. Available on game versions 1.2.1 and 1.4.3.",
     [UI_MENU_FC_CONTROLS] = "Move with the left stick or WASD. Look with the right stick or mouse.",
     [UI_MENU_FC_HOTKEY] = "Free camera hotkey",
-    [UI_MENU_FC_HOTKEY_DESC] = "Opens the Keybinds tab, where a gamepad combo or a key steps the free camera through "
-                               "Off, Free fly and Lock view.",
+    [UI_MENU_FC_HOTKEY_DESC] = "Opens the Keybinds tab, where you set the gamepad combo or key that starts, locks and "
+                               "leaves the free camera.",
     [UI_MENU_FC_PATH] = "Camera path",
     [UI_MENU_FC_PATH_DESC] = "A smooth curve through the keyframes you add; Play path flies the camera along it.",
     [UI_MENU_FC_PATH_PLAYING] = "Playing (%d keyframes, %.0f%%)",
@@ -3297,6 +3436,222 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "window. Off: no mouse camera, and the cursor always stays free for other programs, such as a companion app "
         "beside the game. Automatic: the cursor is free while you play with a gamepad; a key press or a click in the "
         "window brings the mouse camera back (the click does not reach the game).",
+    [UI_MENU_FX_BYPASS] = "Compare without effects",
+    [UI_MENU_FX_BYPASS_DESC] = "Shows the game without any of the port's picture effects: color, lighting, shadows, "
+        "reflections, ray tracing, blur, smoothing and the no-cel look. Your settings stay as they are and come back "
+        "when you turn this off. It is never saved. Resolution, upscaling, HDR and options that need a restart are not "
+        "touched.",
+    [UI_MENU_FX_BYPASS_KEY] = "Compare without effects key",
+    [UI_MENU_FX_BYPASS_KEY_DESC] = "Press this key or mouse button in play or free camera to switch every picture "
+        "effect of the port off, and again to bring them back. Delete clears it.",
+    [UI_MENU_FX_BYPASS_PAD] = "Compare without effects button",
+    [UI_MENU_FX_BYPASS_PAD_DESC] = "Gamepad button or combo that switches every picture effect of the port off and "
+        "back on. totk.ini accepts any combo (effects_bypass_pad).",
+    [UI_FX_BYPASS_ON] = "Effects: off (the game's own picture)", [UI_FX_BYPASS_OFF] = "Effects: back on",
+    [UI_MENU_SCENE_SHARPEN] = "Sharpening",
+    [UI_MENU_SCENE_SHARPEN_DESC] = "Sharpens the 3D picture before the HUD is drawn, at every resolution and "
+        "also with DLSS, FSR or TAA. Edges that already have full contrast are left alone, so there are no "
+        "halos. The game's own FXAA runs after it and softens it a little. 0 = off; 30 to 60 suits DLSS and "
+        "TAA.",
+    [UI_MENU_DOCK_GRP_PAINT] = "Paint",
+    [UI_MENU_WATERCOLOR] = "Watercolor",
+    [UI_MENU_WATERCOLOR_DESC] = "Makes the 3D picture look painted: small detail runs together into washes of "
+        "color while outlines stay. The number is the brush size; 0 = off, 4 to 6 is a clear watercolor. The "
+        "HUD is not painted.",
+    [UI_MENU_WATERCOLOR_EDGES] = "Edge sharpness",
+    [UI_MENU_WATERCOLOR_EDGES_DESC] = "How hard the edges of the brush strokes are: low blends them softly, "
+        "high leaves clear edges between patches of color.",
+    [UI_MENU_DOCK_GRP_DEPTH] = "Depth",
+    [UI_MENU_DEPTH_COLOR] = "Color only in focus",
+    [UI_MENU_DEPTH_COLOR_DESC] = "Keeps color around the focus distance and turns everything nearer and "
+        "farther black and white. The focus is the one of Depth of field (Camera page: middle of the picture, "
+        "a set distance or Link), also while Depth of field is off. The number is how gray the rest gets; 0 = "
+        "off.",
+    [UI_MENU_DEPTH_COLOR_RANGE] = "Kept range",
+    [UI_MENU_DEPTH_COLOR_RANGE_DESC] = "How many meters in front of and behind the focus keep their full "
+        "color.",
+    [UI_MENU_DEPTH_COLOR_BLEND] = "Soft edge",
+    [UI_MENU_DEPTH_COLOR_BLEND_DESC] = "Over how many meters color fades out past the kept range. 0 = a hard "
+        "edge.",
+    [UI_MENU_DEPTH_COLOR_DARKEN] = "Darken the rest",
+    [UI_MENU_DEPTH_COLOR_DARKEN_DESC] = "Also darkens what lost its color. 100 % makes it black.",
+    [UI_MENU_DEPTH_FOG] = "Distance fog",
+    [UI_MENU_DEPTH_FOG_DESC] = "Covers the picture with one color from a distance on, more with every meter. "
+        "For a green screen turn on Hard cutoff and set 100 %. This is drawn over the finished picture and is "
+        "not the game's own fog, which has its own slider under Sky and weather. 0 = off.",
+    [UI_MENU_DEPTH_FOG_START] = "Fog starts at",
+    [UI_MENU_DEPTH_FOG_START_DESC] = "The distance from the camera, in meters, where the fog begins or the "
+        "hard cutoff lies.",
+    [UI_MENU_DEPTH_FOG_END] = "Full fog at",
+    [UI_MENU_DEPTH_FOG_END_DESC] = "The distance, in meters, where the fog is at its strongest. Hard cutoff "
+        "does not use it.",
+    [UI_MENU_DEPTH_FOG_CUTOFF] = "Hard cutoff",
+    [UI_MENU_DEPTH_FOG_CUTOFF_DESC] = "Everything past the start gets the fog's full strength at once, with "
+        "nothing in between: a green screen to cut out Link or an object later.",
+    [UI_MENU_DEPTH_FOG_FOCUS] = "Count from the focus",
+    [UI_MENU_DEPTH_FOG_FOCUS_DESC] = "Fog starts at and Full fog at count from the focus distance instead of "
+        "the camera, so the cutoff stays behind what is in focus while the camera or Link moves.",
+    [UI_MENU_DEPTH_FOG_COLOR] = "Fog color",
+    [UI_MENU_DEPTH_FOG_COLOR_DESC] = "The color of the distance fog and of the hard cutoff. Type six digits, "
+        "for example 00B140 for a common chroma key green.",
+    [UI_MENU_DEPTH_FOG_GREEN] = "Set up a green screen",
+    [UI_MENU_DEPTH_FOG_GREEN_DESC] = "Sets Distance fog to 100 %, Hard cutoff on, counting from the focus "
+        "with a start of 2 m, and the color to key green.",
+    [UI_MENU_DEPTH_VIEW] = "Depth view",
+    [UI_MENU_DEPTH_VIEW_DESC] = "Helps to set the distances. Distances: near is white, far is black. Ranges: "
+        "green is where color is kept, red is where the fog reaches. Turn it off when you are done.",
+    [UI_MENU_DEPTH_VIEW_DISTANCE] = "Distances",
+    [UI_MENU_DEPTH_VIEW_RANGES] = "Ranges",
+    [UI_MENU_AUTO_EXPOSURE] = "Adaptive exposure",
+    [UI_MENU_AUTO_EXPOSURE_DESC] = "The picture adapts to the light like an eye: it gets darker in glaring "
+        "places and brighter in dark ones. Works in SDR and HDR. The number is how far it adapts; 0 = off, 30 "
+        "to 50 keeps night looking like night.",
+    [UI_MENU_AUTO_EXPOSURE_TIME] = "Time to adapt",
+    [UI_MENU_AUTO_EXPOSURE_TIME_DESC] = "How many seconds the picture takes to get used to a change of light.",
+    [UI_MENU_AUTO_EXPOSURE_DARKEN] = "Darkest",
+    [UI_MENU_AUTO_EXPOSURE_DARKEN_DESC] = "The most the picture is darkened, in stops: 1 stop is half the "
+        "light. 0 = never darker.",
+    [UI_MENU_AUTO_EXPOSURE_BRIGHTEN] = "Brightest",
+    [UI_MENU_AUTO_EXPOSURE_BRIGHTEN_DESC] = "The most the picture is brightened, in stops: 1 stop is twice "
+        "the light. 0 = never brighter.",
+    [UI_MENU_MOTION_BLUR_OBJECTS] = "Blur moving objects",
+    [UI_MENU_MOTION_BLUR_OBJECTS_DESC] = "Also blurs what moves by itself: a swinging sword, a running enemy, "
+        "Link's arms, a rolling boulder. Off, only the camera's movement blurs and characters stay sharp. "
+        "Without DLSS, FSR or TAA the moving objects are drawn once more to know their motion, which costs a "
+        "little.",
+    [UI_MENU_SCENE_UPSCALER_TAA] = "TAA (built in)",
+    [UI_MENU_TAB_LOOKS] = "Look presets",
+    [UI_MENU_GRP_LOOK_FILES] = "Preset files",
+    [UI_MENU_GRP_LOOK_AUTO] = "Switch by itself",
+    [UI_MENU_GRP_LOOK_CLOCK] = "Day and night on the surface",
+    [UI_MENU_GRP_LOOK_AREAS] = "Other places",
+    [UI_MENU_LOOK_OVERLAID] = "A look preset is showing another value right now. This is your own setting: it "
+                                  "stays saved, and it counts again where no preset applies or when presets stop "
+                                  "switching by themselves (Look presets page).",
+    [UI_MENU_LOOK_LOAD] = "Load a preset",
+    [UI_MENU_LOOK_LOAD_DESC] = "Sets color, light, fog and effects to what a preset file holds. Picture settings "
+                                   "the file does not name go to their defaults. Your settings from before are kept "
+                                   "as the preset \"before last load\".",
+    [UI_MENU_LOOK_NO_FILES] = "No presets yet. Save the picture settings you have now, or put a preset file "
+                                  "somebody shared in the presets folder.",
+    [UI_MENU_LOOK_SAVE] = "Save as a new preset",
+    [UI_MENU_LOOK_SAVE_DESC] = "Saves your picture settings to a small text file you can share: color, light, "
+                                   "fog, depth of field and effects. Resolution, upscaling, HDR brightness and "
+                                   "settings that need a restart are not part of it.",
+    [UI_MENU_LOOK_SAVE_AS] = "Save under a name",
+    [UI_MENU_LOOK_SAVE_AS_DESC] = "Type a name and press Enter. A preset with that name is replaced.",
+    [UI_MENU_LOOK_SAVE_OVER] = "Save over",
+    [UI_MENU_LOOK_SAVE_OVER_DESC] = "Replaces the preset you loaded or saved last with your picture settings as "
+                                        "they are now.",
+    [UI_MENU_LOOK_DELETE] = "Delete",
+    [UI_MENU_LOOK_DELETE_DESC] = "Deletes the preset you loaded or saved last. Press twice.",
+    [UI_MENU_LOOK_AGAIN] = "Press again to delete",
+    [UI_MENU_LOOK_FOLDER] = "Open the presets folder",
+    [UI_MENU_LOOK_FOLDER_DESC] = "The look-presets folder next to totk.exe. A preset is a text file: send it to a "
+                                     "friend, or drop theirs here.",
+    [UI_MENU_LOOK_WEATHER] = "Include the weather",
+    [UI_MENU_LOOK_WEATHER_DESC] = "Presets also save and set the forced weather and the Blood Moon sky (Cheats "
+                                      "page). A preset saved without them leaves the weather alone.",
+    [UI_MENU_LOOK_AUTO] = "Switch presets by themselves",
+    [UI_MENU_LOOK_AUTO_DESC] = "Uses the presets chosen below by time of day and by where Link is, and fades "
+                                   "between them. Your own settings are not changed: turning this off brings them all "
+                                   "back.",
+    [UI_MENU_LOOK_WHERE] = "Link is",
+    [UI_MENU_LOOK_WHERE_DESC] = "The part of the world the game reports and its time of day. This picks the "
+                                    "preset.",
+    [UI_MENU_LOOK_MIX] = "Preset in use",
+    [UI_MENU_LOOK_MIX_DESC] = "The presets in the picture now and how much of each. Numbers are mixed; a setting "
+                                  "with fixed choices changes once, halfway.",
+    [UI_MENU_LOOK_PREVIEW] = "Show now",
+    [UI_MENU_LOOK_PREVIEW_DESC] = "Shows one preset wherever Link is, to check it or to change your own settings "
+                                      "and save them. Goes back to live at the next start.",
+    [UI_MENU_LOOK_LIVE] = "Live",
+    [UI_MENU_LOOK_OWN] = "Your own settings",
+    [UI_MENU_LOOK_AS_FALLBACK] = "Same as the fallback",
+    [UI_MENU_LOOK_MISSING] = "File not found",
+    [UI_MENU_LOOK_NO_WORLD] = "No save loaded",
+    [UI_MENU_LOOK_SURFACE] = "Surface",
+    [UI_MENU_LOOK_FALLBACK] = "Fallback",
+    [UI_MENU_LOOK_FALLBACK_DESC] = "Used everywhere that has no preset of its own.",
+    [UI_MENU_LOOK_DAY] = "Day",
+    [UI_MENU_LOOK_DAY_DESC] = "The surface from the start of the day until night starts.",
+    [UI_MENU_LOOK_NIGHT] = "Night",
+    [UI_MENU_LOOK_NIGHT_DESC] = "The surface from the start of the night until day starts.",
+    [UI_MENU_LOOK_DAY_START] = "Day starts",
+    [UI_MENU_LOOK_DAY_START_DESC] = "In the game's own time. The day preset begins to fade in at this hour.",
+    [UI_MENU_LOOK_NIGHT_START] = "Night starts",
+    [UI_MENU_LOOK_NIGHT_START_DESC] = "In the game's own time. The night preset begins to fade in at this hour.",
+    [UI_MENU_LOOK_FADE] = "Day and night fade",
+    [UI_MENU_LOOK_FADE_DESC] = "How long the change takes in game minutes. One game minute is about one second of "
+                                   "play.",
+    [UI_MENU_LOOK_SKY] = "Sky",
+    [UI_MENU_LOOK_SKY_DESC] = "High up: sky islands, and a dive from them until close to the ground.",
+    [UI_MENU_LOOK_DEPTHS] = "Depths",
+    [UI_MENU_LOOK_DEPTHS_DESC] = "Everywhere in the Depths.",
+    [UI_MENU_LOOK_CAVE] = "Caves",
+    [UI_MENU_LOOK_CAVE_DESC] = "Inside caves and wells on the surface and in the sky.",
+    [UI_MENU_LOOK_SHRINE] = "Shrines",
+    [UI_MENU_LOOK_SHRINE_DESC] = "Inside shrines.",
+    [UI_MENU_LOOK_AREA_FADE] = "Fade between places",
+    [UI_MENU_LOOK_AREA_FADE_DESC] = "Seconds the change takes when Link enters another part of the world. 0 "
+                                        "switches at once.",
+    [UI_MENU_TAB_SHADERS] = "Shader manager",
+    [UI_MENU_SHD_RESET] = "Turn everything back on",
+    [UI_MENU_SHD_RESET_DESC] = "Every group is also on again at each start of the game: nothing on this page is "
+                                   "saved.",
+    [UI_MENU_SHD_OFF_COUNT] = "%d off",
+    [UI_MENU_SHD_READING] = "Reading the game's shaders. This takes a few seconds, once per start.",
+    [UI_MENU_SHD_FAILED] = "The game's shader files could not be read, so nothing can be switched here.",
+    [UI_MENU_SHD_FOUND] = "%s, %d found, %d in use",
+    [UI_MENU_SHD_NONE] = "No such shader in this game version",
+    [UI_MENU_GRP_SHD_WORLD] = "World",
+    [UI_MENU_GRP_SHD_AIR] = "Sky and weather",
+    [UI_MENU_GRP_SHD_FX] = "Effects",
+    [UI_MENU_GRP_SHD_LIGHT] = "Light and surfaces",
+    [UI_MENU_GRP_SHD_CAMERA] = "Camera",
+    [UI_MENU_SHD_GRASS] = "Grass",
+    [UI_MENU_SHD_GRASS_DESC] = "Grass blades, turf and fallen leaves on the ground.",
+    [UI_MENU_SHD_FLOWERS] = "Flowers in the grass",
+    [UI_MENU_SHD_FLOWERS_DESC] = "The petals that grow between the grass.",
+    [UI_MENU_SHD_TREES] = "Distant trees",
+    [UI_MENU_SHD_TREES_DESC] = "Trees and bushes far away. Trees close by are drawn like any other object and "
+                                   "stay.",
+    [UI_MENU_SHD_WATER] = "Water",
+    [UI_MENU_SHD_WATER_DESC] = "The surface of rivers, lakes, the sea and quicksand. Link still swims in it.",
+    [UI_MENU_SHD_RAIN] = "Rain",
+    [UI_MENU_SHD_RAIN_DESC] = "Falling rain and its ripples. It still rains: fire goes out and walls stay "
+                                  "slippery.",
+    [UI_MENU_SHD_SNOW] = "Snowfall",
+    [UI_MENU_SHD_SNOW_DESC] = "Falling and kicked-up snow. Snow lying on the ground stays.",
+    [UI_MENU_SHD_CLOUDS] = "Clouds",
+    [UI_MENU_SHD_CLOUDS_DESC] = "The cloud layer in the sky.",
+    [UI_MENU_SHD_MIST] = "Mist and drifting clouds",
+    [UI_MENU_SHD_MIST_DESC] = "Mist, haze and cloud banks made of particles.",
+    [UI_MENU_SHD_FOG_VOLUME] = "Light in the fog",
+    [UI_MENU_SHD_FOG_VOLUME_DESC] = "The fog that catches sunlight and lamps.",
+    [UI_MENU_SHD_STARS] = "Stars",
+    [UI_MENU_SHD_STARS_DESC] = "Stars in the night sky.",
+    [UI_MENU_SHD_GLOOM] = "Gloom",
+    [UI_MENU_SHD_GLOOM_DESC] = "The red and black smoke, sparks and arms of gloom. Its effect on Link stays.",
+    [UI_MENU_SHD_FIRE] = "Fire",
+    [UI_MENU_SHD_FIRE_DESC] = "Flames. Shaders that fire shares with other effects stay on.",
+    [UI_MENU_SHD_FAR_LIGHTS] = "Far lights",
+    [UI_MENU_SHD_FAR_LIGHTS_DESC] = "Distant fires with their smoke, torches and light pillars, as they are drawn from far away.",
+    [UI_MENU_SHD_SPLASH] = "Splashes and waterfall spray",
+    [UI_MENU_SHD_SPLASH_DESC] = "Spray, rings and foam around water.",
+    [UI_MENU_SHD_PARTICLES] = "All particle effects",
+    [UI_MENU_SHD_PARTICLES_DESC] = "Everything above and all other particles: sparkles, glows, hits, insects.",
+    [UI_MENU_SHD_CEL] = "Cel shading",
+    [UI_MENU_SHD_CEL_DESC] = "The hard light and shadow steps on characters. The same look as the Cel shading "
+                                 "setting, for a quick comparison.",
+    [UI_MENU_SHD_REFLECTION] = "Scenery in reflections",
+    [UI_MENU_SHD_REFLECTION_DESC] = "Land, rocks and buildings in what water and shiny surfaces reflect. Off, only the sky is reflected.",
+    [UI_MENU_SHD_LAMPS] = "Lamp light",
+    [UI_MENU_SHD_LAMPS_DESC] = "Light that lamps, fires and glowing things throw on their surroundings.",
+    [UI_MENU_SHD_LENS_FLARE] = "Lens flare",
+    [UI_MENU_SHD_LENS_FLARE_DESC] = "Flares when looking at the sun and at bright lights.",
+    [UI_MENU_SHD_BLOOM] = "Bloom",
+    [UI_MENU_SHD_BLOOM_DESC] = "The glow around bright areas.",
 };
 
 // The rows with the software keyboard's texts and the game's own menus' (exit_buttons.c) only

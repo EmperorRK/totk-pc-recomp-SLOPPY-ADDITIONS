@@ -84,7 +84,7 @@ _MENU_IDS = re.compile(rb'(?m)^[ \t]*(?:UI_MENU_[A-Z0-9_]+,[ \t]*)+(?://[^\n]*)?
 _COLOR = rb'"COLOR_[A-Z0-9_]+"'
 _COLOR_ROWS = re.compile(rb'(?m)^[ \t]*(?:' + _COLOR + rb'|\{' + _COLOR +
                          rb', "display"\}|\{' + _COLOR + rb', ' + _STRING + rb', ' + _STRING +
-                         rb', LIVE\}),[ \t]*\n')
+                         rb', (?:LIVE|LOOK)\}),[ \t]*\n')
 
 
 def _without_rows(data, start, end, rows):

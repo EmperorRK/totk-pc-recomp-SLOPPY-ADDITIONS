@@ -31,6 +31,7 @@
 #include "platform/platform.h"
 #include "romfs_path.h"
 #include "sha256.h"
+#include "vk_pad_photo.h"
 
 #define TOTK_APPLICATION_ID 0x0100f2c0115b6000ull
 #define FILE_BASE 0x200000000ull
@@ -1537,6 +1538,7 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
             if (save_writer) {
                 plat_inc32(&save_writers);
                 save_touched();
+                vk_pad_photo_kept(path);
             }
             return 0;
         }

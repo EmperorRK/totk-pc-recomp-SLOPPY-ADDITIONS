@@ -25,10 +25,12 @@
 #include "gfx_wsys.h"
 #include "host.h"
 #include "input.h"
+#include "look_presets.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
 #include "problem_report.h"
 #include "screenshot.h"
+#include "shader_groups.h"
 #include "ui/menu.h"
 #include "update.h"
 #include "vk.h"
@@ -37,6 +39,7 @@
 #include "vk_scale.h"
 #include "vk_fg.h"
 #include "vk_prof.h"
+#include "world_tune.h"
 
 #define FRAMES 2
 #define MAX_IMAGES 16
@@ -351,6 +354,7 @@ static void window_settings_live(void) {
     res_fov_live();
     res_dynres_live();
     lens_flare_live();
+    world_tune_live();
     popup_sets_live();
     const char *e = cfg_value("TOTK_VK_PRESENT");
     if (!started || strncmp(e, present, sizeof present - 1)) {
@@ -1411,6 +1415,8 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     if (cy < 0) cy = 0;
     if (cx + cw > w) cw = w - cx;
     if (cy + ch > h) ch = h - cy;
+    shader_groups_tick();
+    look_auto_tick();   // before the readers below see the settings of this frame
     window_settings_live();
     // The menu overlay: laid out before recording (its first frame starts the ImGui back end and uploads the font)
     // The screenshot key and combo (screenshot.c): of a frame-generation pair, the game's own frame is saved, not the

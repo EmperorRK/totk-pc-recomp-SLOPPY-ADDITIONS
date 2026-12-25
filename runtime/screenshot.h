@@ -6,6 +6,8 @@
 
 void screenshot_request(void);                     // from a press; one picture is saved, after the self-timer if set
 int screenshot_pending(char *path, size_t cap);    // asked once per present: 1 to save this one, path is its PNG
+int screenshot_path(char *path, size_t cap, const char *mark);   // screenshots/<time><mark>.png, the folder made
+void screenshot_told(int ok, const char *path);    // logs a failure and tells the player; any thread
 void screenshot_saved(int ok, const char *path);   // after writing it: logs a failure and tells the player
 int screenshot_taking(void);                       // 1 between a present's screenshot_pending and screenshot_saved
 int screenshot_hides_hud(void);                    // 1 while the HUD is left out for a picture about to be taken

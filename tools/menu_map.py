@@ -5,7 +5,8 @@ The menu is a live Dear ImGui UI, so a picture of it would be a screenshot of th
 thing as text instead, read from the source that builds it:
 
   runtime/ui/menu_dock.inc  the plan (kDock): the tabs, their pages, and the headings and rows of each page in order
-  runtime/ui/menu.cpp       the functions that draw the rows (tab_*), which give each row's label and control
+  runtime/ui/menu.cpp       the functions that draw the rows (tab_*), which give each row's label and control, with
+                            the pages it includes (ui/*_tab.inc)
   runtime/ui_text.c     the English label of every row (the first table in the file)
   totk.ini.example      the documented default and comment of each key, where it records one
   docs/settings.md      the full explanation each ini key links to
@@ -488,7 +489,8 @@ def render_tab(tab, pages, labels, defs, anchors, ini, prev_slug, next_slug, ove
 
 def build_pages(overview=OVERVIEW):
     """{path: page text} for the overview and every tab, and the menu keys settings.md does not describe."""
-    src = MENU.read_text(encoding='utf-8') + '\n' + MENU.with_name('coop_menu.cpp').read_text(encoding='utf-8')
+    src = ''.join(p.read_text(encoding='utf-8') for p in [MENU, MENU.with_name('coop_menu.cpp'),
+                                                         *sorted(MENU.parent.glob('*_tab.inc'))])
     labels = english_labels()
     defs = defaults()
     tab_pages = pages_of(src)

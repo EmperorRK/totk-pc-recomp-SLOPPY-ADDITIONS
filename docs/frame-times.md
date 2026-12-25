@@ -96,7 +96,7 @@ The whole-frame captures, for completeness — four separate runs in different s
 
 ## Use your own card's number
 
-1. Turn on the **pipeline profiler**: `TOTK_PERF_OVERLAY=pipeline`, or the *Performance overlay* row on the Performance page.
+1. Turn on the **pipeline profiler**: `TOTK_PERF_OVERLAY=pipeline`, or the *Performance overlay* row on *Graphics › Frame rate*.
 2. Read its total GPU ms at a resolution you care about, at 4K where the reference is: `card_factor = 20.70 / your_gpu_ms`.
 3. `python tools/perf_estimate.py --factor <that>`.
 

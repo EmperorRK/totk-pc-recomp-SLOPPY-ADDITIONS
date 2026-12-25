@@ -1,648 +1,615 @@
-"""Code patch table for the generator: guest instructions replaced in the lifted C, switchable at run time.
+"""The patch table: guest instructions the lifted C replaces, each behind a switch at run time (gen.py --patches).
 
-Lifted code cannot be byte-patched when the game runs, so a patch is applied when the C is generated. A patch file
-(gen.py --patches) has these kinds of lines; `#` starts a comment, fields are separated by whitespace. A plugin image
-path may be a JSON double-quoted string to preserve spaces, `#` and escaped characters:
+The game's code is translated before it runs, so nothing can write other instructions into it later. A patch is lifted
+beside the original instead, `if (rt_patch_on[<set>]) { replacement } else { original }`, and the runtime switches its set.
+tools/exefs_patches.py, tools/exefs_plugins.py and tools/cheats.py add lines for the player's mods and cheats.
 
-  set  <name> <env> <default> [ordered]     a patch set: a run-time switch <env>=0/1, <default> when it is unset
-  site <set> <module> <address> <original> <replacement> [<replacement> ...]
+A table is text with one record a line; `#` starts a comment. Numbers are hexadecimal, addresses are offsets in a module.
 
-  spin <module> <head> <back-edge> [<back-edge> ...]
+Switches and sites
+  set <name> <env> <0|1> [ordered]    a set, its variable in the environment and its state without one
+  site <set> <module> <address> <original> <word>...
+      The words take the place of the original instruction, which gen.py checks. All are lifted at the site's address.
+      Several sets may patch one site: the first in the file that is on wins. All words of a site have to agree on the
+      flags they write. br and ret cannot be patched, and only the last word may leave (bl, b, a conditional branch, ret).
+      A word may also be
+        @page:x<n>             adrp x<n>, <patch page>, for data the runtime shares with the patch
+        @call:<module>+<at>    a call that leaves X30 alone and may change every other register, as an inline hook does
+                               (recomp/flags.py says what happens to the flags). The site's own instruction may follow
+                               it. On the patch page it calls a host function, void f_<address>(Cpu *c).
+      `ordered` is for sets whose order the player chooses, the mods. Where two or more of them patch one site, the site
+      gets a byte, rt_patch_pick[<n>], which the runtime sets to the one that wins (runtime/patches.c rt_patch_picks): 1 for
+      the first in the file, 0 for none.
 
-  hook <module> <function> [<function> ...]
-  hook none
+How functions are lifted
+  spin <module> <head> <branch>...    branches back to the head of a loop that waits for another thread
+                                      (tools/spin_waits.py); each passes rt_spin_gate first, which only costs time
+  hook <module> <function>...         functions whose entry the runtime can watch: they start with FN_ENTER (runtime/cpu.h).
+                                      Without any such line all do, as with gen.py --fn-enter-all
+  hook none                           no function does. They start with FN_ENTER_OFF, which is no code but keeps the shape
+                                      that execution profiles know a function by (docs/pgo.md)
+  entry <module> <address>...         more function starts: places a plugin calls inside a function of the game. The function
+                                      before one runs on into it, so the game notices nothing
+  buildid <module> <id>               the table is for this build of the module only
 
-  plugin <set> <module> <text sha256> <image>
-  expect <set> <module> <offset> <old> <new>
-  stub <module> <offset>
-  seed <module> <offset> [<offset> ...]
-  orig <set> <module> <offset> <function module> <function offset>
-  trampoline <module> <offset> <slot> <callback>
-  code <set> <module> <offset> <old> <new>
-  entry <module> <offset> [<offset> ...]
-  buildid <module> <build id>
-  replace <set> <module> <offset> <original> <symbol> <signature> [calls=<module>+<offset>[,...]]
+Our own functions (docs/native-functions.md, recomp/replace.py)
+  replace <set> <module> <function> <original> <symbol> <signature> [calls=<module>+<at>,...]
+      The C function symbol runs in place of the guest function whose first word is the original, however it is called.
+      The lifted one stays for when the set is off, when our code asks for it, and when another set that is on patches
+      it or a function it calls: a mod always wins.
 
-<address> is a module offset (hex), <original> the instruction word the module has there (checked; a mismatch stops the
-generator), each <replacement> an instruction word (hex) or `@page:x<n>`, which is `adrp x<n>, <patch page>` encoded
-for the site's address. The patch page is the first 4 KiB page after main's image (layout.py leaves the rest of the 2
-MiB-aligned module slot free, and online co-op's host calls have +0x1400..0x1dbf, the page after it, runtime/coop_hooks.c); the runtime commits it and owns its contents. Words in use, by byte offset: +0..15 the
-frame-rate step (runtime/frame_rate.c), +16..55 the output, swapchain and scene sizes (runtime/resolution.c res_init),
-+56..59 the camera's aspect ratio (runtime/resolution.c res_init, set aspect), +60..63 the field-of-view factor
-(runtime/resolution.c res_fov_live, set fov), +64..79 the shadow cascade ends (runtime/resolution.c res_shadow_range,
-set cascade), +92..95 the sun shadow map size (runtime/resolution.c shadow_init, set shadow), +96 the amiibo drop tier
-(set native_amiibo_rare_2), +128..151 the grass map's extent, step and textures (runtime/resolution.c
-res_grass_range, set grass), +152..167 the full map's view bounds (runtime/resolution.c res_init, set mapview),
-+168..187 the grass blade and far grass ring distance factors of 1.4.3 (runtime/resolution.c res_grass_range, set
-grass), +0x280..0x2df the Link and enemies group's host calls and +0x2f0..0x2f7 its two floats (runtime/player_cheats.c,
-sets player_life, player_stamina, player_drop and damage_dealt), +0x400..0x64f the larger Dream Home's host calls (runtime/dream_home.c, set dream_home), +0xc00..0xcff and
-+0xd20..0xd3f Descend's host calls (runtime/descend.c, set descend_own), +0xd40..0xd6f the moved menu
-panels (runtime/ui_layout.c, set ui_layout), +0x770..0x7af the pose menu's host calls on the ability wheel
-(runtime/zgw_wheel.c, set zgw_wheel), +0xd70..0xd7f the head turn's host call (runtime/photo_look.c, set
-photolook), +0xd80..0xd9f the armour effects' host calls (runtime/armor_effects.c, set armor_effects),
-+0xdc0..0xdcf the animation player's host call (runtime/anim_player.c, set anim_player), +0xe90..0xebf
-the ragdoll button's host calls (runtime/ragdoll.c, set ragdoll), +0xe40..0xe5f and
-+0xf00..0xf1f auto-attach's host calls (runtime/auto_attach.c, set auto_attach), +0xec0..0xeef the heap
-watch's host calls (runtime/heap_watch.c, set heapwatch), and from +0xf80 the camera load sites' host call
-(runtime/mouse_direct.c, set mouse_direct). A new set takes words outside these.
-
-The replacement words are lifted at the site's address in place of the original instruction, and the generated C reads
-`if (rt_patch_on[<set>]) { replacement } else { original }`: one byte load and a branch per executed site. Several
-sets may patch one address (cheats that write different values there): `if (a) {..} else if (b) {..} else {..}`, the
-first set in file order wins.
-
-An `ordered` set belongs to something the player puts in an order (a mod of the Mods tab: tools/exefs_patches.py marks
-its sets so). A site that two or more ordered sets patch is contested: the run time, not the file order, picks which
-of them runs. Each contested site gets a byte rt_patch_pick[<n>] (n counts the contested sites, by module name and
-offset), and each of its ordered alternatives tests `rt_patch_pick[<n>] == <j>`, j being the alternative's place
-among the site's ordered sets in file order (1 up; 0 runs none of them): one byte load for the whole group. The
-runtime fills the bytes from the sets that are on and their ranks (runtime/patches.c rt_patch_picks: the lowest rank
-wins, a tie goes to the set later in the file). The other alternatives of a contested site keep their place and
-their rt_patch_on test, so a cheat before the mods' sets still wins while it is on. A site with at most one ordered
-set, and a table without contested sites, is emitted exactly as without the keyword.
-
-The original may be any instruction but br and ret; a replacement's last word may be
-a bl (lifted with the site's return address), a b or b.cond / cbz / tbz (its target joins the function's labels when
-inside it) or a ret; earlier words must not branch. Every alternative of a site writes the same flags. The generator
-writes patches.h (set names, switches, the page address, the contested sites) next to layout.h for the runtime.
-
-A `spin` line names a spin wait found by tools/spin_waits.py: a loop with head <head> that only another thread can end,
-and the direct branches back to it (module offsets). Each back-edge (checked: a b, b.cond, cbz / cbnz or tbz / tbnz to
-<head>) is lifted as `rt_spin_gate(c, <head>); goto <head>`, which keeps every register and only adds time
-(runtime/kernel.c kern_spin_gate).
-
-The plugin lines carry a mod's exlaunch plugin (layout.py plugin<N>), whose init runs at every start
-(runtime/plugin_init.c) and whose hooks are sites of its set (tools/exefs_plugins.py writes them from the plugin service
-run's record; the design follows #845 by itaskaev2):
-  - `plugin`: <module> belongs to the set <set>; it is lifted from <image>, the plugin's image after its init (the
-    service run's plugin<N>.img), whose .text holds the hook stubs and trampolines the NSO file has as zeros. <text
-    sha256> is that .text's hash: the runtime compares it with the .text its own run of the init leaves, and keeps the
-    set off when they differ.
-  - `expect`: one word the init writes into a game module (the hook branches into main's .text); the runtime compares
-    the words its run of the init wrote with these, all or nothing per plugin. `*` for <old> and <new> matches the word
-    by place only: a word of main's .data or .bss that shapes no lifted code and may differ at play.
-  - `stub`: an exlaunch inline-hook entry stub (stur x30; bl impl; ldur x30; b trampoline; .quad callback). Its fourth
-    word is lifted as a `ret`: the generated site calls the stub and runs its own original instruction after it
-    (`@call` below), so the trampoline (the original relocated, b site+4) never runs.
-  - `seed`: function starts of the module the lift must have (the callbacks, the hook impls, branch targets).
-  - `orig`: the plugin calls its replace hook's original through the trampoline at <module>+<offset>; the generator
-    lifts the function at <function module>+<function offset> a second time without the patch on its first word
-    (fo_<address>) and lists that copy at the trampoline's address in <module>'s function table, so the call reaches
-    the original code and not the hook again. The per-site patches further in stay, as on the console, where the
-    trampoline branches back into the function as every plugin left it: another plugin's hook inside the replaced
-    function keeps running (#1643).
-  - `trampoline`: a trampoline in the plugin's own .text that re-bases LR from a runtime slot before entering its
-    callback (`adrp x16,<slot>; add x16,x16,#lo; ldar x30,[x16]; b <callback>`; the four words are checked), ZGW's
-    callback trampoline. The slot holds the continuation the callback returns to. gen.py emits a fixed body for it
-    (Emitter.trampoline_fn) instead of lifting the words: a tail call of the callback would let its `ret` unwind to
-    the hook site's caller instead of back to the continuation.
-  - `code`: one word the init writes into a game module's .text that is new code there rather than one of the hook
-    shapes above (SageWheel's `adrp x17; add x17, x17, #lo; br x17` far jumps into the plugin). gen.py lifts the
-    function holding it a second time with all of the set's code words in place of the module's (fw<set>_<address>,
-    Emitter.code_copy) and starts the function's own C with `if (rt_patch_on[<set>])` and a tail call of that copy,
-    so the copy runs instead of the game's code while the set is on. Inside the copy the new words are lifted as any
-    code: a br or blr whose register the code words before it set to a constant (region_targets) is a b or bl to it,
-    into a plugin through rt_dispatch with that constant, as the one-word branch hooks go. The copy keeps the
-    function's per-site patches; a function with code words of two sets runs the copy of the first set that is on, in
-    file order.
-    tools/exefs_plugins.py writes `entry` lines for the main addresses the new code branches to and seeds for its
-    plugin targets, so each is a function start.
-An `entry` line names addresses of a game module that a plugin calls by pointer although they are no function start
-of the game's code (Zonai Fieldworks calls main+0x481918 of 1.4.3, the second word of a function, skipping its first
-test). gen.py makes each one a function start of the module's lift: the function that held it ends there and runs on
-into it by a tail jump, as at any function boundary, so the game's own path through the code does not change.
-tools/exefs_plugins.py writes them when a service run calls such an address (installer/steps.py lifts again).
-
-A `replace` line runs our own C function <symbol> in place of the whole guest function at <module>+<offset>, whose first
-word is <original> (checked), while the set is on: from direct calls, PLT stubs and pointers alike. The lifted version
-stays in the exe and runs while the set is off, when the runtime asks for it (runtime/replace.h
-rt_replace_lifted), and whenever another set that is on patches a word of the function or of one it calls directly:
-a mod or a cheat always wins over a replacement. recomp/replace.py has the signatures and the generated files,
-docs/native-functions.md the guide. A `buildid` line names the build id (hex, trailing zeros optional) the module must
-have, so a table for another game version stops the generator.
-
-A replacement word `@call:<module>+<offset>` is a call of the function there that writes no x30: every register in
-the Cpu at the call and all read back after it (the callback may change any of them, as exlaunch's hook context
-allows); the flags are published before it and taken back after it, since exlaunch's hook impl saves no NZCV and the
-game code goes on with the flags the callback left (recomp/flags.py plan's hooks). It may stand before the site's last
-word, which is then the original instruction. An offset on the patch page names a host function of the runtime,
-`void f_<address>(Cpu *c)`, which is called as one: with the plain Cpu pointer and the host's calling convention
-(runtime/cpu.h GuestFn), not as the lifted function a plugin's callback is.
-
-A `hook` line names guest functions (module offsets of function starts; gen.py stops on any other address) whose
-entry the runtime watches: their lifted C starts with FN_ENTER (runtime/cpu.h), a load of g_fnprof and a predicted
-branch to fnprof_hit while the runtime sets it. A table with hook lines puts FN_ENTER into these functions only; a table
-without any keeps it in every function, as does gen.py --fn-enter-all (a whole-game function-entry profile).
-`hook none`, for a version whose runtime watches no function, takes the check out of every function and leaves
-FN_ENTER_OFF (runtime/cpu.h) in its place: no instructions, but the branch shape an execution profile trained with the
-check knows the functions by (docs/pgo.md).
+Plugins of mods (runtime/plugin_init.c runs their init at every start; tools/exefs_plugins.py writes these lines)
+  plugin <set> <module> <sha256> <image>
+      The module belongs to the set and is lifted from the image, its memory after the init has run, since the file has
+      zeros where the init writes code. The hash is of that code: the runtime leaves the set off if its own run of the
+      init ends with other code. A path with spaces or `#` is a JSON string.
+  expect <set> <module> <address> <old> <new>
+      A word the init writes into a game module. The runtime wants exactly these, or leaves the set off; `* *` is a word of
+      data whose values may differ.
+  stub <module> <address>
+      The code an inline hook of exlaunch enters by. Its last branch, to the trampoline with the original instruction, is
+      lifted as a ret, because the site itself runs the original after its @call.
+  seed <module> <address>...
+      Function starts of the plugin: callbacks and what the hooks branch to.
+  orig <set> <module> <trampoline> <function module> <function>
+      Through this trampoline a replacing hook calls the original function. A second copy of that function, without the
+      patch on its first word, stands at the trampoline's address. Patches further inside stay, as they do on a console,
+      where the trampoline goes back into the patched function.
+  trampoline <module> <address> <slot> <callback>
+      Four words of ZGW that load LR from a slot and branch to a callback (trampoline_target). Its ret has to go where the
+      slot says, not to the hook's caller, so the lift writes a body of its own for it (recomp/emit.py Emitter.trampoline).
+  code <set> <module> <address> <old> <new>
+      A word of new code the init writes into the game, where it is none of the hooks above. gen.py lifts the function a
+      second time with all the set's words in it, and the first copy goes there while the set is on (recomp/emit.py Version).
 """
 import json
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import replace
+from arm64 import Encodings, bits, branch_target, ones, pc_relative
 
+# The patch page is the first page after main's image, which layout.py leaves free up to the next module. The runtime
+# maps it and owns what is in it. In use, by byte offset; a new set takes others:
+#   +0..15          the frame-rate step (runtime/frame_rate.c)
+#   +16..55         output, swapchain and scene sizes (runtime/resolution.c res_init)
+#   +56..59         the camera's aspect ratio (res_init, set aspect)
+#   +60..63         the field-of-view factor (res_fov_live, set fov)
+#   +64..79         the ends of the shadow cascades (res_shadow_range, set cascade)
+#   +92..95         the size of the sun's shadow map (shadow_init, set shadow)
+#   +96             the amiibo drop tier (set native_amiibo_rare_2)
+#   +128..151       the grass map's extent, step and textures (res_grass_range, set grass)
+#   +152..167       the full map's view bounds (res_init, set mapview)
+#   +168..187       the distance factors of grass blades and the far grass ring on 1.4.3 (res_grass_range, set grass)
+#   +0x280..0x2df   host calls of the cheats for Link and enemies (runtime/player_cheats.c, sets player_life, player_stamina,
+#                   player_drop and damage_dealt), and their two floats at +0x2f0..0x2f7
+#   +0x400..0x64f   host calls of the larger Dream Home (runtime/dream_home.c, set dream_home)
+#   +0x700..0x76f   host calls of the movement settings (runtime/movement.c, sets move_speed and stamina_cost), also
+#                   +0x7b0..0x7bf
+#   +0x770..0x7af   the pose menu's host calls on the ability wheel (runtime/zgw_wheel.c, set zgw_wheel)
+#   +0xc00..0xcff   host calls of Descend (runtime/descend.c, set descend_own), also +0xd20..0xd3f
+#   +0xd40..0xd6f   the moved menu panels (runtime/ui_layout.c, set ui_layout)
+#   +0xd70..0xd7f   the head turn's host call (runtime/photo_look.c, set photolook)
+#   +0xd80..0xd9f   host calls of the armour effects (runtime/armor_effects.c, set armor_effects)
+#   +0xdc0..0xdcf   the animation player's host call (runtime/anim_player.c, set anim_player)
+#   +0xe40..0xe5f   host calls of auto-attach (runtime/auto_attach.c, set auto_attach), also +0xf00..0xf1f
+#   +0xe90..0xebf   host calls of the ragdoll button (runtime/ragdoll.c, set ragdoll)
+#   +0xec0..0xeef   host calls of the heap watch (runtime/heap_watch.c, set heapwatch)
+#   +0xf80..        the camera load sites' host call (runtime/mouse_direct.c, set mouse_direct)
+# Online co-op's host calls are in the page after it, at +0x1400..0x1dbf (runtime/coop_hooks.c).
 PAGE = 0x1000
-PICK_MAX = 255   # ordered sets on one site: rt_patch_pick is a byte, 0 for none
+PICK_MAX = 255   # ordered sets on one site: rt_patch_pick is a byte, and 0 is none
 
 
 class PatchError(ValueError):
     pass
 
 
+# ---------------------------------------------------------------- instructions
+
+TRAMP_LDAR = 0xC8DFFE1E   # ldar x30, [x16], the third word of ZGW's trampoline
+
+
 def adrp(pc, target, rd):
-    imm = (target >> 12) - (pc >> 12)
-    if not -(1 << 20) <= imm < (1 << 20):
+    """The word `adrp x<rd>, target` at pc."""
+    pages = (target >> 12) - (pc >> 12)
+    if not -(1 << 20) <= pages < 1 << 20:
         raise PatchError(f'{pc:#x}: patch page {target:#x} out of ADRP range')
-    imm &= 0x1FFFFF
-    return 0x90000000 | (imm & 3) << 29 | (imm >> 2) << 5 | rd
+    return 0x90000000 | bits(pages, 0, 2) << 29 | bits(pages, 2, 19) << 5 | rd
 
 
+def adrp_add(pc, w, w2):
+    """The address the words `adrp x16, page; add x16, x16, #offset` at pc make; None for other words."""
+    if w & 0x9F00001F != 0x90000010 or w2 & 0xFFC003FF != 0x91000210:
+        return None
+    return pc_relative(w, pc) + bits(w2, 10, 12)
+
+
+def trampoline_target(words, pc):
+    """(slot, callback) of `adrp x16, page; add x16, x16, #offset; ldar x30, [x16]; b callback` at pc, or None."""
+    slot = adrp_add(pc, *words[:2])
+    if slot is None or words[2] != TRAMP_LDAR or words[3] >> 26 != 5:
+        return None
+    return slot, branch_target(words[3], pc + 12)
+
+
+# region_targets follows constants through these instructions. Each function takes (word, address, the registers whose
+# value is known) and changes the registers; a branch gives (kind, target).
+
+def _forgets(w, a, known):
+    known.clear()
+
+
+def _b(w, a, known):
+    if w >> 31:
+        known.clear()   # the callee may change any register
+    return 'bl' if w >> 31 else 'b', branch_target(w & ones(31), a)
+
+
+def _conditional(w, a, known):
+    return 'bcond', branch_target(w, a)
+
+
+def _through_register(w, a, known):
+    target = known.get(bits(w, 5, 5))
+    known.clear()
+    if target is not None:
+        return 'blr' if bits(w, 21, 1) else 'br', target
+
+
+def _adr(w, a, known):
+    if w & 31 != 31:
+        known[w & 31] = pc_relative(w, a) & ones(64)
+
+
+def _add_sub(w, a, known):
+    value, number = known.get(bits(w, 5, 5)), bits(w, 10, 12) << 12 * bits(w, 22, 1)
+    if value is None or w & 31 == 31:   # 31 is SP here, which is never known
+        known.pop(w & 31, None)
+    else:
+        known[w & 31] = value + (-number if bits(w, 30, 1) else number) & ones(64)
+
+
+def _move_wide(w, a, known):
+    rd, opc, shift, number = w & 31, bits(w, 29, 2), 16 * bits(w, 21, 2), bits(w, 5, 16)
+    width = 64 if w >> 31 else 32
+    if opc == 1:   # unallocated
+        known.clear()
+    elif rd == 31:
+        return
+    elif shift >= width:   # unallocated too
+        known.clear()
+    elif opc != 3:   # MOVN, MOVZ
+        known[rd] = (number << shift) ^ (0 if opc else ones(width))
+    elif rd in known:   # MOVK
+        known[rd] = (known[rd] & ~(0xFFFF << shift) | number << shift) & ones(width)
+
+
+FOLLOWED = Encodings([(0x7C000000, 0x14000000, 'b', _b), (0xFF000010, 0x54000000, 'b.cond', _conditional),
+                      (0x7E000000, 0x34000000, 'cbz', _conditional), (0x7E000000, 0x36000000, 'tbz', _conditional),
+                      (0xFFDFFC1F, 0xD61F0000, 'br', _through_register), (0xFFFFFFFF, 0xD503201F, 'nop', lambda *_: None),
+                      (0x1F000000, 0x10000000, 'adr', _adr), (0xBF800000, 0x91000000, 'add', _add_sub),
+                      (0x1F800000, 0x12800000, 'mov', _move_wide), (0, 0, 'any other', _forgets)])
+
+
+def region_targets(words, resets=()):
+    """{address: (kind, target)} of the branches in words, {address: instruction word}: new code a plugin wrote. kind is b,
+    bl or bcond, and br or blr where the words before it say what its register holds. That is only followed through
+    words in a row that move and add constants; another one may write any register. resets: addresses other code
+    branches to, where the registers may hold something else."""
+    found, known, following = {}, {}, None
+    for a in sorted(words):
+        if a != following or a in resets:
+            known.clear()
+        following = a + 4
+        branch = FOLLOWED.translate(words[a], a, known)
+        if branch:
+            found[a] = branch
+    return found
+
+
+# ---------------------------------------------------------------- the table
+
+@dataclass
 class Table:
-    """sets: [(name, env, default)]; sites: {module: {offset: [(set index, [word | ('page', reg)], original)]}} (the
-    alternatives of a site in file order); page; ordered: the indices of the ordered sets. What the generated C takes
-    from here (for_module, picks_for, spins_for, hooks_for, trampolines_for) is in the lift cache's key
-    (recomp/gen.py chunk_key); a new kind of line the Emitter reads must go there too."""
-
-    def __init__(self, sets=(), sites=None, page=0, spins=None, hooks=None, ordered=(), plugins=None, entries=None):
-        self.sets = list(sets)
-        self.entries = entries or {}   # {module: {offset}}: `entry` lines
-        self.sites = sites or {}
-        self.page = page
-        self.spins = spins or {}   # {module: {back-edge offset: head offset}}
-        self.hooks = hooks or {}   # {module: {function offset}}; empty: FN_ENTER in every function
-        self.hooks_off = False     # `hook none`: FN_ENTER_OFF in every function
-        self.ordered = set(ordered)
-        # {module: {'set', 'sha256', 'image', 'expect': [(module, offset, old, new)] (old and new None for `* *`),
-        #  'stubs': {offset},
-        #  'seeds': {offset}, 'origs': {trampoline offset: (function module, function offset)},
-        #  'tramps': {trampoline offset: (slot offset, callback offset)}}}; empty without plugin lines
-        self.plugins = plugins or {}
-        self.pre_init_origs = {}   # {module: {function offset}}: kept by for_pre_init_plugins for main's orig copies
-        self.codes = {}            # {module: {offset: [(set index, new word, old word)]}}: `code` lines
-        self.bases = {}            # {module: base} of the layout load() read
-        self.replaces = []         # [replace.Replacement]: `replace` lines, in file order
-        self.build_ids = {}        # {module: build id}: `buildid` lines
-
-    def plugin_inputs(self, name):
-        """What the lift of module name takes from its plugin lines (for the lift cache's key), or None."""
-        p = self.plugins.get(name)
-        if not p:
-            return None
-        return [p['image'], p['sha256'], sorted(p['stubs']), sorted(p['seeds']), sorted(p['origs'])]
-
-    def codes_for(self, name, base):
-        """{absolute address: [(set index, new word)]} of module name's `code` words, in file order."""
-        return {base + o: [(k, new) for k, new, _ in alts] for o, alts in self.codes.get(name, {}).items()}
-
-    def for_pre_init_plugins(self, names):
-        """Drop plugin post-init state (images, stubs, seeds, trampolines, expect writes and patches on plugin modules)
-        while keeping the game modules' patch sites, codes, entries and orig copies. Used by gen.py --pre-init-plugins
-        during the plugin service run so main's chunks stay identical to the final lift and do not lift or compile
-        twice on updates."""
-        for p in self.plugins.values():
-            for fm, fo in p['origs'].values():
-                self.pre_init_origs.setdefault(fm, set()).add(fo)
-        self.plugins.clear()
-        for name in names:
-            self.sites.pop(name, None)
-            self.codes.pop(name, None)
-            self.spins.pop(name, None)
-            self.entries.pop(name, None)
-
-    def calls_into(self, names):
-        """{module: {function offset}} of the `@call` words in game modules' sites that reach the modules names."""
-        out = {}
-        for mod, sites in self.sites.items():
-            if mod in names:
-                continue
-            for alts in sites.values():
-                for _, words, _ in alts:
-                    for w in words:
-                        if isinstance(w, tuple) and w[0] == 'call' and w[1] in names:
-                            out.setdefault(w[1], set()).add(w[2])
-        return out
-
-    def origs_for(self, name, base):
-        """The absolute addresses of module name's functions that a plugin's `orig` line copies."""
-        originals = {base + fo for p in self.plugins.values() for fm, fo in p['origs'].values() if fm == name}
-        originals.update(base + fo for fo in self.pre_init_origs.get(name, ()))
-        return originals
-
-    def orig_entries(self, name, bases):
-        """{trampoline address in module name: absolute address of the function it reaches} (`orig`)."""
-        p = self.plugins.get(name)
-        if not p:
-            return {}
-        return {bases[name] + t: bases[fm] + fo for t, (fm, fo) in p['origs'].items()}
-
-    def trampolines_for(self, name, base):
-        """{absolute address of module name's trampoline: (absolute slot address, absolute callback address)}
-        (`trampoline`)."""
-        p = self.plugins.get(name)
-        if not p:
-            return {}
-        return {base + o: (base + s, base + c) for o, (s, c) in p['tramps'].items()}
-
-    def replaced_for(self, name, base):
-        """{absolute address of a replaced function of module name: its index in replaces} (`replace`)."""
-        return {base + r.offset: i for i, r in enumerate(self.replaces) if r.module == name}
-
-    def picks(self):
-        """The contested sites, by module name and offset: [(module, offset, [ordered set index in file order])]; the
-        list index is the site's rt_patch_pick byte. An ordered set with a `code` word at a site counts too, after the
-        site's own sets: in its copy of the function the site's other alternatives test the pick, and its own word
-        runs when none matches."""
-        out = []
-        for name in sorted(self.sites):
-            codes = self.codes.get(name, {})
-            for off in sorted(self.sites[name]):
-                sets = [k for k, _, _ in self.sites[name][off] if k in self.ordered]
-                sets += [k for k, _, _ in codes.get(off, ()) if k in self.ordered]
-                if len(sets) > 1:
-                    if len(sets) > PICK_MAX:
-                        raise PatchError(f'{name}+{off:#x}: {len(sets)} ordered sets, at most {PICK_MAX}')
-                    out.append((name, off, sets))
-        return out
-
-    def picks_for(self, name, base):
-        """{absolute address of a contested site: (its pick index, {ordered set index: the value that runs it})}."""
-        return {base + off: (n, {k: j + 1 for j, k in enumerate(sets)})
-                for n, (mod, off, sets) in enumerate(self.picks()) if mod == name}
-
-    def hooks_for(self, name, base):
-        """The absolute addresses of the module's hooked functions, or None when the table has no hook line at all
-        (FN_ENTER in every function)."""
-        if not self.hooks and not self.hooks_off:
-            return None
-        return {base + o for o in self.hooks.get(name, ())}
-
-    def spins_for(self, name, base):
-        """{absolute back-edge address: absolute head address}."""
-        return {base + b: base + h for b, h in self.spins.get(name, {}).items()}
+    """What a patch table says. Offsets are in their module; sets go by their index. What the Emitter takes from here is
+    in inputs_for, and so a new kind of line it reads has to go there."""
+    sets: list = field(default_factory=list)           # [(name, variable in the environment, default)]
+    ordered: set = field(default_factory=set)          # the sets the player orders
+    sites: dict = field(default_factory=dict)          # {module: {offset: [(set, [word], original)]}} in file order; a
+                                                       # word is a number, ('page', register) or ('call', module, offset)
+    codes: dict = field(default_factory=dict)          # {module: {offset: [(set, new word, old word)]}}
+    page: int = 0                                      # the patch page's address
+    spins: dict = field(default_factory=dict)          # {module: {offset of the branch: that of the loop's head}}
+    hooks: dict = field(default_factory=dict)          # {module: {function offset}}
+    hooks_off: bool = False                            # `hook none`
+    entries: dict = field(default_factory=dict)        # {module: {offset}}
+    # {module: {'set', 'sha256', 'image', 'expect': [(module, offset, old, new)], old and new None for `* *`, 'stubs': {offset},
+    # 'seeds': {offset}, 'origs': {trampoline: (module, function)}, 'tramps': {trampoline: (slot, callback)}}}
+    plugins: dict = field(default_factory=dict)
+    pre_init_origs: dict = field(default_factory=dict)   # {module: {function offset}}: the `orig` functions of plugins
+                                                         # that for_pre_init_plugins dropped
+    replaces: list = field(default_factory=list)       # [replace.Replacement] in file order
+    build_ids: dict = field(default_factory=dict)      # {module: build id}
+    bases: dict = field(default_factory=dict)          # {module: base} of the layout
 
     def for_module(self, name, base, bases=None):
-        """{absolute address: [(set index, [words])]} with @page resolved; an @call word becomes ('call', absolute
-        address), or ('host', absolute address) on the patch page, and needs bases ({module: base})."""
-        out = {}
+        """{address: [(set, [word])]} of the module's sites. A word is an instruction, or ('call', address) or, on the patch
+        page, ('host', address). bases: {module: base} for the calls, by default those of the layout."""
+        bases = bases or self.bases
 
-        def word(a, w):
+        def word(w, a):
             if not isinstance(w, tuple):
                 return w
             if w[0] == 'page':
                 return adrp(a, self.page, w[1])
-            known = bases or self.bases
-            if w[1] not in known:
-                raise PatchError(f'{name}+{a - base:#x}: @call into {w[1]}, which is not in the layout')
-            t = known[w[1]] + w[2]
-            return ('host' if self.page and self.page <= t < self.page + PAGE else 'call', t)
+            _, module, offset = w
+            if module not in bases:
+                raise PatchError(f'{name}+{a - base:#x}: @call into {module}, which is not in the layout')
+            target = bases[module] + offset
+            return 'host' if self.page and target & -PAGE == self.page else 'call', target
 
-        for off, alts in self.sites.get(name, {}).items():
-            a = base + off
-            out[a] = [(k, [word(a, w) for w in repl]) for k, repl, _ in alts]
-        return out
+        return {base + offset: [(k, [word(w, base + offset) for w in words]) for k, words, _ in choices]
+                for offset, choices in self.sites.get(name, {}).items()}
+
+    def inputs_for(self, name, base):
+        """What an Emitter (recomp/emit.py) gets from the table, by its arguments, and with it the key of the lift cache."""
+        return {'patched': self.for_module(name, base), 'picks': self.picks_for(name, base), 'codes': self.codes_for(name, base),
+                'spins': self.spins_for(name, base), 'hooks': self.hooks_for(name, base), 'hooks_off': self.hooks_off,
+                'origs': self.origs_for(name, base), 'tramps': self.trampolines_for(name, base),
+                'replaced': self.replaced_for(name, base)}
+
+    def codes_for(self, name, base):
+        """{address: [(set, new word)]}"""
+        return {base + offset: [choice[:2] for choice in choices] for offset, choices in self.codes.get(name, {}).items()}
+
+    def picks(self):
+        """[(module, offset, [ordered set])]: the sites that need an rt_patch_pick byte, by its number. The byte is 1 for
+        the first set of the list. A set with a `code` word there counts, after those of the site: in its copy of the
+        function the others test the byte, and its own word runs if none of them is picked."""
+        picks = []
+        for name, sites in sorted(self.sites.items()):
+            for offset, choices in sorted(sites.items()):
+                sets = [choice[0] for choice in (*choices, *self.codes.get(name, {}).get(offset, ()))
+                        if choice[0] in self.ordered]
+                if len(sets) > PICK_MAX:
+                    raise PatchError(f'{name}+{offset:#x}: {len(sets)} ordered sets, at most {PICK_MAX}')
+                if len(sets) > 1:
+                    picks.append((name, offset, sets))
+        return picks
+
+    def picks_for(self, name, base):
+        """{address: (number of its byte, {set: the value that picks it})}"""
+        return {base + offset: (n, {k: value for value, k in enumerate(sets, 1)})
+                for n, (module, offset, sets) in enumerate(self.picks()) if module == name}
+
+    def spins_for(self, name, base):
+        """{address of the branch: that of the loop's head}"""
+        return {base + branch: base + head for branch, head in self.spins.get(name, {}).items()}
+
+    def hooks_for(self, name, base):
+        """The addresses of the functions the runtime watches; None if it watches all."""
+        if self.hooks or self.hooks_off:
+            return {base + offset for offset in self.hooks.get(name, ())}
+        return None
+
+    def replaced_for(self, name, base):
+        """{address: index in replaces}"""
+        return {base + r.offset: n for n, r in enumerate(self.replaces) if r.module == name}
+
+    def origs_for(self, name, base):
+        """The addresses of the module's functions that need a copy without the patch on their first word."""
+        functions = set(self.pre_init_origs.get(name, ()))
+        for plugin in self.plugins.values():
+            functions.update(offset for module, offset in plugin['origs'].values() if module == name)
+        return {base + offset for offset in functions}
+
+    def orig_entries(self, name, bases):
+        """{address of a trampoline in the plugin: the function whose copy stands there}"""
+        origs = self.plugins[name]['origs'] if name in self.plugins else {}
+        return {bases[name] + at: bases[module] + offset for at, (module, offset) in origs.items()}
+
+    def trampolines_for(self, name, base):
+        """{address: (slot, callback)}, all absolute."""
+        tramps = self.plugins[name]['tramps'] if name in self.plugins else {}
+        return {base + at: (base + slot, base + callback) for at, (slot, callback) in tramps.items()}
+
+    def plugin_inputs(self, name):
+        """What the lift of a plugin takes from its lines, for the lift cache's key; None for a module of the game."""
+        plugin = self.plugins.get(name)
+        return plugin and [plugin['image'], plugin['sha256'], *(sorted(plugin[k]) for k in ('stubs', 'seeds', 'origs'))]
+
+    def for_pre_init_plugins(self, names):
+        """For the lift that runs the plugins names for the first time (gen.py --pre-init-plugins): forgets what is known
+        of them from an earlier run. The lines of the game's modules stay, so that their C is that of the final lift
+        and is not compiled twice."""
+        for plugin in self.plugins.values():
+            for module, offset in plugin['origs'].values():
+                self.pre_init_origs.setdefault(module, set()).add(offset)
+        self.plugins.clear()
+        for of_module in self.sites, self.codes, self.spins, self.entries:
+            for name in names:
+                of_module.pop(name, None)
+
+    def calls_into(self, names):
+        """{module: {function offset}}: what the sites of other modules reach in the modules names by @call."""
+        reached = {}
+        for name, sites in self.sites.items():
+            words = () if name in names else (w for choices in sites.values() for _, words, _ in choices for w in words)
+            for w in words:
+                if isinstance(w, tuple) and w[0] == 'call' and w[1] in names:
+                    reached.setdefault(w[1], set()).add(w[2])
+        return reached
+
+
+# ---------------------------------------------------------------- reading one
+
+class _Reader:
+    """Puts the lines of a patch file into a table. A method per kind of line takes its fields after the kind."""
+
+    def __init__(self, mods):
+        self.table = Table(bases={name: base for name, base, _ in mods})
+        self.index = {}       # {set name: its index}
+        self.where = ''       # file and line, for the errors
+        self.native = False   # reading the table of gen.py --native
+
+    def error(self, why):
+        return PatchError(f'{self.where}: {why}')
+
+    def read(self, name, text, native=False):
+        self.native = native
+        for n, line in enumerate(text.splitlines(), 1):
+            self.where = f'{name}:{n}'
+            fields = self.fields(line)
+            if not fields:
+                continue
+            method, least, most = KINDS.get(fields[0], (None, 0, 0))
+            if method is None or not least <= len(fields) - 1 <= most:
+                raise self.error(f'cannot parse {line!r}')
+            method(self, *fields[1:])
+
+    def fields(self, line):
+        path = re.match(r'\s*plugin(?:\s+\S+){3}\s+(?=")', line)   # a plugin line with its image as a JSON string
+        if not path:
+            return line.partition('#')[0].split()
+        try:
+            image, end = json.JSONDecoder().raw_decode(line, path.end())
+        except json.JSONDecodeError as e:
+            raise self.error(f'invalid quoted plugin image: {e.msg}') from None
+        if not image:
+            raise self.error('empty quoted plugin image')
+        if line[end:].partition('#')[0].strip():
+            raise self.error('unexpected text after quoted plugin image')
+        return [*path[0].split(), image]
+
+    # ---- fields
+
+    def number(self, text, base=16):
+        try:
+            return int(text, base)
+        except ValueError:
+            raise self.error(f'{text!r} is no number') from None
+
+    def set_named(self, name):
+        if name not in self.index:
+            raise self.error(f'unknown set {name}')
+        return self.index[name]
+
+    def module(self, name):
+        if name not in self.table.bases:
+            raise self.error(f'module {name} not in the layout')
+        return name
+
+    def plugin_named(self, name):
+        if name not in self.table.plugins:
+            raise self.error(f'{name} has no plugin line before this one')
+        return self.table.plugins[name]
+
+    def place(self, text):
+        """<module>+<offset>"""
+        module, plus, offset = text.partition('+')
+        if not plus:
+            raise self.error(f'expected <module>+<offset>, not {text!r}')
+        return self.module(module), self.number(offset)
+
+    def word(self, text):
+        if text.startswith('@page:x'):
+            return 'page', self.number(text[7:], 10)
+        if text.startswith('@call:'):
+            return 'call', *self.place(text[6:])
+        return self.number(text)
+
+    def choose(self, places, name, offset, choice):
+        """Adds choice, (set, ..., original word), to those at a place."""
+        choices = places.setdefault(name, {}).setdefault(offset, [])
+        if any(k == choice[0] for k, *_ in choices):
+            raise self.error(f'{name}+{offset:#x} patched twice by set {self.table.sets[choice[0]][0]}')
+        if choices and choices[0][-1] != choice[-1]:
+            raise self.error(f'{name}+{offset:#x} expects {choice[-1]:08x}, an earlier line {choices[0][-1]:08x}')
+        choices.append(choice)
+
+    # ---- lines
+
+    def set(self, name, env, default, order=None):
+        if name in self.index:
+            raise self.error(f'set {name} defined twice')
+        if order not in (None, 'ordered'):
+            raise self.error(f'{order!r} after a set: only `ordered` may stand there')
+        self.index[name] = k = len(self.table.sets)
+        self.table.sets.append((name, env, self.number(default, 10)))
+        if order:
+            self.table.ordered.add(k)
+
+    def site(self, set_name, module, offset, original, *words):
+        self.choose(self.table.sites, self.module(module), self.number(offset),
+                    (self.set_named(set_name), [self.word(w) for w in words], self.number(original)))
+
+    def code(self, set_name, module, offset, old, new):
+        self.choose(self.table.codes, self.module(module), self.number(offset),
+                    (self.set_named(set_name), self.number(new), self.number(old)))
+
+    def spin(self, module, head, *branches):
+        heads = self.table.spins.setdefault(self.module(module), {})
+        for branch in map(self.number, branches):
+            if branch in heads:
+                raise self.error(f'{module}+{branch:#x} is a back-edge twice')
+            heads[branch] = self.number(head)
+
+    def hook(self, module, *functions):
+        if module == 'none' and not functions:
+            self.table.hooks_off = True
+        elif functions:
+            self.table.hooks.setdefault(self.module(module), set()).update(map(self.number, functions))
+        else:
+            raise self.error(f'no function to watch in {module}')
+
+    def entry(self, module, *offsets):
+        self.table.entries.setdefault(self.module(module), set()).update(map(self.number, offsets))
+
+    def buildid(self, module, build_id):
+        self.table.build_ids[self.module(module)] = build_id.lower()
+
+    def replace(self, set_name, module, offset, original, symbol, signature, calls=None):
+        at = self.module(module), self.number(offset)
+        if at in ((r.module, r.offset) for r in self.table.replaces):
+            raise self.error(f'{module}+{offset} is replaced twice')
+        if not replace.SYMBOL.fullmatch(symbol):
+            raise self.error(f'{symbol!r} is no C function name')
+        try:
+            result, arguments = replace.parse_signature(signature)
+        except replace.SignatureError as e:
+            raise self.error(e) from None
+        if calls is not None and not calls.startswith('calls='):
+            raise self.error(f'expected calls=, not {calls!r}')
+        called = [self.place(c) for c in calls[6:].split(',')] if calls else []
+        self.table.replaces.append(replace.Replacement(self.set_named(set_name), *at, self.number(original), symbol, result,
+                                                       arguments, called, self.native))
+
+    def plugin(self, set_name, module, sha256, image):
+        if self.module(module) in self.table.plugins:
+            raise self.error(f'module {module} has two plugin lines')
+        self.table.plugins[module] = {'set': self.set_named(set_name), 'sha256': sha256, 'image': image, 'expect': [],
+                                      'stubs': set(), 'seeds': set(), 'origs': {}, 'tramps': {}}
+
+    def expect(self, set_name, module, offset, old, new):
+        k = self.set_named(set_name)
+        plugin = next((p for p in self.table.plugins.values() if p['set'] == k), None)
+        if plugin is None:
+            raise self.error(f'set {set_name} owns no plugin')
+        if (old == '*') != (new == '*'):
+            raise self.error('`*` for one of old and new only')
+        words = (None, None) if old == '*' else (self.number(old), self.number(new))
+        plugin['expect'].append((self.module(module), self.number(offset), *words))
+
+    def stub(self, module, offset):
+        self.plugin_named(module)['stubs'].add(self.number(offset))
+
+    def seed(self, module, *offsets):
+        self.plugin_named(module)['seeds'].update(map(self.number, offsets))
+
+    def orig(self, set_name, module, trampoline, function_module, function):
+        plugin = self.plugin_named(module)
+        if plugin['set'] != self.set_named(set_name):
+            raise self.error(f'{module} belongs to another set than {set_name}')
+        plugin['origs'][self.number(trampoline)] = self.module(function_module), self.number(function)
+
+    def trampoline(self, module, offset, slot, callback):
+        self.plugin_named(module)['tramps'][self.number(offset)] = self.number(slot), self.number(callback)
+
+
+ANY = 1 << 30
+KINDS = {name: (getattr(_Reader, name), least, most) for name, least, most in (   # the number of fields after the kind
+    ('set', 3, 4), ('site', 5, ANY), ('code', 5, 5), ('spin', 3, ANY), ('hook', 1, ANY), ('entry', 2, ANY), ('buildid', 2, 2),
+    ('replace', 6, 7), ('plugin', 4, 4), ('expect', 5, 5), ('stub', 2, 2), ('seed', 2, ANY), ('orig', 5, 5),
+    ('trampoline', 4, 4))}
 
 
 def load(path, mods, native=None):
-    """Table from a patch file; mods is layout() output [(name, base, size)]. native: (name, text) of a second table read
-    after it, the replacements of gen.py --native; path may then be None."""
-    sets, index, sites, spins, hooks, ordered, plugins, entries, codes = [], {}, {}, {}, {}, set(), {}, {}, {}
-    hooks_off = False
-    bases = {n: (b, s) for n, b, s in mods}
-    replaces, build_ids = [], {}
-    texts = [(path, Path(path).read_text(encoding='utf-8'), False)] if path is not None else []
-    texts += [(*native, True)] if native else []
-    for where, raw, ours in ((f'{name}:{no}', raw, ours) for name, text, ours in texts
-                             for no, raw in enumerate(text.splitlines(), 1)):
-        prefix = raw.split(None, 4)
-        if len(prefix) == 5 and prefix[0] == 'plugin' and prefix[4].startswith('"'):
-            try:
-                image, end = json.JSONDecoder().raw_decode(prefix[4])
-            except json.JSONDecodeError as e:
-                raise PatchError(f'{where}: invalid quoted plugin image: {e.msg}') from None
-            if not image:
-                raise PatchError(f'{where}: empty quoted plugin image')
-            tail = prefix[4][end:].strip()
-            if tail and not tail.startswith('#'):
-                raise PatchError(f'{where}: unexpected text after quoted plugin image')
-            f = prefix[:4] + [image]
-        else:
-            f = raw.split('#', 1)[0].split()
-        if not f:
-            continue
-        if f[0] == 'set' and (len(f) == 4 or len(f) == 5 and f[4] == 'ordered'):
-            if f[1] in index:
-                raise PatchError(f'{where}: set {f[1]} defined twice')
-            index[f[1]] = len(sets)
-            if len(f) == 5:
-                ordered.add(len(sets))
-            sets.append((f[1], f[2], int(f[3])))
-        elif f[0] == 'site' and len(f) >= 6:
-            if f[1] not in index:
-                raise PatchError(f'{where}: unknown set {f[1]}')
-            if f[2] not in bases:
-                raise PatchError(f'{where}: module {f[2]} not in the layout')
-            off, orig = int(f[3], 16), int(f[4], 16)
-            repl = []
-            for w in f[5:]:
-                if w.startswith('@page:x'):
-                    repl.append(('page', int(w[7:])))
-                elif w.startswith('@call:') and '+' in w:
-                    target, at = w[6:].split('+', 1)
-                    if target not in bases:
-                        raise PatchError(f'{where}: @call into {target}, which is not in the layout')
-                    repl.append(('call', target, int(at, 16)))
-                else:
-                    repl.append(int(w, 16))
-            alts = sites.setdefault(f[2], {}).setdefault(off, [])
-            if any(k == index[f[1]] for k, _, _ in alts):
-                raise PatchError(f'{where}: {f[2]}+{off:#x} patched twice by set {f[1]}')
-            if alts and alts[0][2] != orig:
-                raise PatchError(f'{where}: {f[2]}+{off:#x} expects {orig:08x}, an earlier line {alts[0][2]:08x}')
-            alts.append((index[f[1]], repl, orig))
-        elif f[0] == 'spin' and len(f) >= 4:
-            if f[1] not in bases:
-                raise PatchError(f'{where}: module {f[1]} not in the layout')
-            mod, head = spins.setdefault(f[1], {}), int(f[2], 16)
-            for b in f[3:]:
-                b = int(b, 16)
-                if b in mod:
-                    raise PatchError(f'{where}: {f[1]}+{b:#x} is a back-edge twice')
-                mod[b] = head
-        elif f[0] == 'plugin' and len(f) == 5:
-            if f[1] not in index or f[2] not in bases:
-                raise PatchError(f'{where}: unknown set {f[1]} or module {f[2]}')
-            if f[2] in plugins:
-                raise PatchError(f'{where}: module {f[2]} has two plugin lines')
-            plugins[f[2]] = {'set': index[f[1]], 'sha256': f[3], 'image': f[4], 'expect': [], 'stubs': set(),
-                             'seeds': set(), 'origs': {}, 'tramps': {}}
-        elif f[0] in ('expect', 'stub', 'seed', 'orig', 'trampoline'):
-            plugin_line(f, where, index, bases, plugins)
-        elif f[0] == 'code' and len(f) == 6:
-            if f[1] not in index or f[2] not in bases:
-                raise PatchError(f'{where}: unknown set {f[1]} or module {f[2]}')
-            off, old, new = int(f[3], 16), int(f[4], 16), int(f[5], 16)
-            alts = codes.setdefault(f[2], {}).setdefault(off, [])
-            if any(k == index[f[1]] for k, _, _ in alts):
-                raise PatchError(f'{where}: {f[2]}+{off:#x} written twice by set {f[1]}')
-            if alts and alts[0][2] != old:
-                raise PatchError(f'{where}: {f[2]}+{off:#x} expects {old:08x}, an earlier line {alts[0][2]:08x}')
-            alts.append((index[f[1]], new, old))
-        elif f[0] == 'entry' and len(f) >= 3:
-            if f[1] not in bases:
-                raise PatchError(f'{where}: module {f[1]} not in the layout')
-            entries.setdefault(f[1], set()).update(int(o, 16) for o in f[2:])
-        elif f[0] == 'buildid' and len(f) == 3:
-            if f[1] not in bases:
-                raise PatchError(f'{where}: module {f[1]} not in the layout')
-            build_ids[f[1]] = f[2].lower()
-        elif f[0] == 'replace' and len(f) in (7, 8):
-            replaces.append(replace_line(f, where, index, bases, replaces, ours))
-        elif f == ['hook', 'none']:
-            hooks_off = True
-        elif f[0] == 'hook' and len(f) >= 3:
-            if f[1] not in bases:
-                raise PatchError(f'{where}: module {f[1]} not in the layout')
-            hooks.setdefault(f[1], set()).update(int(o, 16) for o in f[2:])
-        else:
-            raise PatchError(f'{where}: cannot parse {raw!r}')
-    base, size = bases['main'][0], bases['main'][1]
-    page = (base + size + PAGE - 1) & ~(PAGE - 1)
-    nxt = min((b for _, b, _ in mods if b > base), default=None)
-    if nxt is not None and page + PAGE > nxt:
-        raise PatchError(f'no room for the patch page after main ({page:#x})')
-    if hooks and hooks_off:
+    """The Table of the patch file path; mods: [(name, base, size)] from recomp/layout.py. native: (name, text) of the table
+    of gen.py --native, read after it; path may be None then."""
+    reader = _Reader(mods)
+    if path is not None:
+        reader.read(path, Path(path).read_text(encoding='utf-8'))
+    if native:
+        reader.read(*native, native=True)
+    table = reader.table
+    if table.hooks and table.hooks_off:
         raise PatchError(f'{path}: `hook none` beside a hooked function')
-    table = Table(sets, sites, page, spins, hooks, ordered, plugins, entries)
-    table.hooks_off = hooks_off
-    table.bases = {n: b for n, (b, _) in bases.items()}
-    table.codes = codes
-    table.replaces, table.build_ids = replaces, build_ids
+    base, size = next((base, size) for name, base, size in mods if name == 'main')
+    table.page = base + size + PAGE - 1 & -PAGE
+    if any(base < other < table.page + PAGE for _, other, _ in mods):
+        raise PatchError(f'no room for the patch page after main ({table.page:#x})')
     return table
 
 
-def replace_line(f, where, index, bases, known, native):
-    """The replace.Replacement of one `replace` line."""
-    if f[1] not in index or f[2] not in bases:
-        raise PatchError(f'{where}: unknown set {f[1]} or module {f[2]}')
-    off, word = int(f[3], 16), int(f[4], 16)
-    if any(r.module == f[2] and r.offset == off for r in known):
-        raise PatchError(f'{where}: {f[2]}+{off:#x} is replaced twice')
-    if not replace.SYMBOL.fullmatch(f[5]):
-        raise PatchError(f'{where}: {f[5]!r} is no C function name')
-    try:
-        ret, args = replace.parse_signature(f[6])
-    except replace.SignatureError as e:
-        raise PatchError(f'{where}: {e}') from None
-    calls = []
-    if len(f) == 8:
-        if not f[7].startswith('calls='):
-            raise PatchError(f'{where}: expected calls=, not {f[7]!r}')
-        for c in f[7][6:].split(','):
-            mod, _, at = c.partition('+')
-            if mod not in bases or not at:
-                raise PatchError(f'{where}: calls= takes <module>+<offset>, not {c!r}')
-            calls.append((mod, int(at, 16)))
-    return replace.Replacement(index[f[1]], f[2], off, word, f[5], ret, args, calls, native)
-
-
-def plugin_line(f, where, index, bases, plugins):
-    """An expect, stub, seed, orig or trampoline line into the plugin entry it belongs to (its `plugin` line comes
-    first)."""
-    def plugin(name):
-        if name not in plugins:
-            raise PatchError(f'{where}: {name} has no plugin line before this one')
-        return plugins[name]
-
-    if f[0] == 'expect' and len(f) == 6:
-        if f[1] not in index or f[2] not in bases:
-            raise PatchError(f'{where}: unknown set {f[1]} or module {f[2]}')
-        owner = [p for p in plugins.values() if p['set'] == index[f[1]]]
-        if not owner:
-            raise PatchError(f'{where}: set {f[1]} owns no plugin')
-        if (f[4] == '*') != (f[5] == '*'):
-            raise PatchError(f'{where}: `*` for one of old and new only')
-        words = (None, None) if f[4] == '*' else (int(f[4], 16), int(f[5], 16))
-        owner[0]['expect'].append((f[2], int(f[3], 16), *words))
-    elif f[0] == 'stub' and len(f) == 3:
-        plugin(f[1])['stubs'].add(int(f[2], 16))
-    elif f[0] == 'seed' and len(f) >= 3:
-        plugin(f[1])['seeds'].update(int(o, 16) for o in f[2:])
-    elif f[0] == 'orig' and len(f) == 6:
-        p = plugin(f[2])
-        if f[1] not in index or p['set'] != index[f[1]] or f[4] not in bases:
-            raise PatchError(f'{where}: orig of set {f[1]} for {f[2]}, which another set owns, or module {f[4]}')
-        p['origs'][int(f[3], 16)] = (f[4], int(f[5], 16))
-    elif f[0] == 'trampoline' and len(f) == 5:
-        plugin(f[1])['tramps'][int(f[2], 16)] = (int(f[3], 16), int(f[4], 16))
-    else:
-        raise PatchError(f'{where}: cannot parse {" ".join(f)!r}')
-
+# ---------------------------------------------------------------- against the module
 
 def check(table, mod, name):
-    """Stops on a site whose original word differs from the module's."""
-    for off, [(_, _, want), *_] in table.sites.get(name, {}).items():
-        a = mod.base + off
-        if not mod.in_text(a):
-            raise PatchError(f'{name}+{off:#x}: patch site outside .text')
-        have = mod.word(a)
+    """Raises PatchError unless the module has what the table expects in it."""
+    def word(offset, what):
+        if not mod.in_text(mod.base + offset):
+            raise PatchError(f'{name}+{offset:#x}: {what} outside .text')
+        return mod.word(mod.base + offset)
+
+    def expect(offset, want, what, hint=''):
+        have = word(offset, what)
         if have != want:
-            raise PatchError(f'{name}+{off:#x}: module has {have:08x}, the patch expects {want:08x}')
-    for off, [(_, _, want), *_] in table.codes.get(name, {}).items():
-        a = mod.base + off
-        if not mod.in_text(a):
-            raise PatchError(f'{name}+{off:#x}: code word outside .text')
-        if mod.word(a) != want:
-            raise PatchError(f'{name}+{off:#x}: module has {mod.word(a):08x}, the code line expects {want:08x}')
-    want = table.build_ids.get(name)
-    if want is not None and mod.nso.build_id.lower().rstrip('0') != want.rstrip('0'):
-        raise PatchError(f'{name}: the build id is {mod.nso.build_id.lower().rstrip("0")}, the patch table is for '
-                         f'{want.rstrip("0")}: another version of the game')
+            raise PatchError(f'{name}+{offset:#x}: module has {have:08x}, the {what} expects {want:08x}{hint}')
+
+    build_id, wanted = (text.lower().rstrip('0') for text in (mod.nso.build_id, table.build_ids.get(name, '')))
+    if name in table.build_ids and build_id != wanted:
+        raise PatchError(f'{name}: the build id is {build_id}, the patch table is for {wanted}: another version of the game')
+    for places, what in (table.sites, 'patch site'), (table.codes, 'code word'):
+        for offset, choices in places.get(name, {}).items():
+            expect(offset, choices[0][-1], what)
     for r in table.replaces:
-        if r.module != name:
-            continue
-        a = mod.base + r.offset
-        if not mod.in_text(a):
-            raise PatchError(f'{name}+{r.offset:#x}: {r.symbol} replaces a function outside .text')
-        if mod.word(a) != r.word:
-            raise PatchError(f'{name}+{r.offset:#x}: module has {mod.word(a):08x}, {r.symbol} expects {r.word:08x}: '
-                             'another version of the game or a wrong address')
-    for b, head in table.spins.get(name, {}).items():
-        a = mod.base + b
-        if not mod.in_text(a) or branch_target(mod.word(a), a) != mod.base + head:
-            raise PatchError(f'{name}+{b:#x}: not a direct branch to the spin wait head {name}+{head:#x}')
-    for o, (s, t) in (table.plugins.get(name) or {}).get('tramps', {}).items():
-        a = mod.base + o
-        if not mod.in_text(a) or not mod.in_text(a + 12):
-            raise PatchError(f'{name}+{o:#x}: trampoline outside .text')
-        w = [mod.word(a + 4 * i) for i in range(4)]
-        if (adrp_add(a, w[0], w[1]) != mod.base + s or w[2] != TRAMP_LDAR or w[3] >> 26 != 5
-                or branch_target(w[3], a + 12) != mod.base + t):
-            raise PatchError(f'{name}+{o:#x}: the words are no trampoline re-basing LR from {mod.base + s:#x} '
-                             f'into {mod.base + t:#x}')
+        if r.module == name:
+            expect(r.offset, r.word, f'replacement {r.symbol}', ': another version of the game or a wrong address')
+    for branch, head in table.spins.get(name, {}).items():
+        if branch_target(word(branch, 'spin wait'), mod.base + branch) != mod.base + head:
+            raise PatchError(f'{name}+{branch:#x}: not a direct branch to the spin wait head {name}+{head:#x}')
+    for at, places in table.trampolines_for(name, mod.base).items():
+        words = [word(at - mod.base + 4 * k, 'trampoline') for k in range(4)]
+        if trampoline_target(words, at) != places:
+            raise PatchError(f'{name}+{at - mod.base:#x}: the words are no trampoline with the slot {places[0]:#x} and the '
+                             f'callback {places[1]:#x}')
 
 
-def branch_target(w, a):
-    """Target of the direct branch w at a (b, b.cond, cbz / cbnz, tbz / tbnz), or None."""
-    if w >> 26 == 0x05:
-        return a + ((((w & 0x3FFFFFF) ^ 0x2000000) - 0x2000000) << 2)
-    if w & 0xFF000010 == 0x54000000 or w & 0x7E000000 == 0x34000000:
-        return a + ((((w >> 5) & 0x7FFFF) ^ 0x40000) - 0x40000 << 2)
-    if w & 0x7E000000 == 0x36000000:
-        return a + ((((w >> 5) & 0x3FFF) ^ 0x2000) - 0x2000 << 2)
-    return None
-
-
-MASK64 = (1 << 64) - 1
-
-
-def _sx(v, bits):
-    return v - (1 << bits) if v >> (bits - 1) & 1 else v
-
-
-# The acquire load ZGW's callback trampoline reads its slot with (ldar x30, [x16]; recomp/lifter.py ldst_excl lifts
-# it as lda64). tools/exefs_plugins.py trampoline_sites matches the trampoline's four words on it.
-TRAMP_LDAR = 0xC8DFFE1E
-
-
-def adrp_add(pc, w, w2):
-    """The address `adrp x16, page; add x16, x16, #lo` at pc builds (w the adrp word, w2 the add word), or None when
-    the words are no such pair. check() verifies a `trampoline` line's slot against it."""
-    if w & 0x9F00001F != 0x90000010 or w2 & 0xFFC003FF != 0x91000210:
-        return None
-    return (pc & ~0xFFF) + (_sx((w >> 5 & 0x7FFFF) << 2 | w >> 29 & 3, 21) << 12) + (w2 >> 10 & 0xFFF)
-
-
-def region_targets(words, resets=()):
-    """{address: (kind, target)} of the branches among words ({address: word}, new code a plugin wrote): b, bl and
-    the conditional ones ('b', 'bl', 'bcond') with their targets, and each br or blr ('br', 'blr') whose register holds
-    a constant there. The constant comes from the words before it in the same run of consecutive words: adrp, adr,
-    add / sub (immediate, 64-bit) of a known register, movz / movn / movk; any other word may write any register and
-    forgets them all, as does a call. A run starts afresh at each address of resets (a branch target, where another
-    path arrives with other values). tools/exefs_plugins.py reads it for seeds and entries, gen.py Emitter.code_copy
-    to lift such a br as a direct branch."""
-    out, regs, prev = {}, {}, None
-    for a in sorted(words):
-        w = words[a]
-        if prev is None or a != prev + 4 or a in resets:
-            regs = {}
-        prev = a
-        rd = w & 31
-        if w & 0x7C000000 == 0x14000000:   # b, bl
-            out[a] = ('bl' if w >> 31 else 'b', a + _sx(w & 0x3FFFFFF, 26) * 4)
-            if w >> 31:
-                regs = {}
-            continue
-        t = branch_target(w, a)
-        if t is not None:
-            out[a] = ('bcond', t)
-            continue
-        if w & 0xFFDFFC1F == 0xD61F0000:   # br, blr
-            rn = w >> 5 & 31
-            if rn in regs:
-                out[a] = ('blr' if w & 0x00200000 else 'br', regs[rn])
-            regs = {}
-            continue
-        if w == 0xD503201F:   # nop
-            continue
-        if w & 0x1F000000 == 0x10000000:   # adr, adrp
-            imm = _sx((w >> 5 & 0x7FFFF) << 2 | w >> 29 & 3, 21)
-            if rd != 31:
-                regs[rd] = ((a & ~0xFFF) + (imm << 12) if w >> 31 else a + imm) & MASK64
-            continue
-        if w & 0xBF800000 == 0x91000000 and w >> 31:   # add / sub (immediate), 64-bit, no flags
-            rn, imm = w >> 5 & 31, (w >> 10 & 0xFFF) << (12 if w >> 22 & 1 else 0)
-            if rn in regs and rd != 31:
-                regs[rd] = (regs[rn] + (-imm if w >> 30 & 1 else imm)) & MASK64
-            else:
-                regs.pop(rd, None)
-            continue
-        if w & 0x1F800000 == 0x12800000 and w >> 29 & 3 != 1:   # movn, movz, movk
-            sf, opc, hw, imm = w >> 31, w >> 29 & 3, w >> 21 & 3, w >> 5 & 0xFFFF
-            if rd == 31:
-                continue
-            if not sf and hw > 1:
-                regs = {}
-                continue
-            mask = MASK64 if sf else 0xFFFFFFFF
-            if opc == 2:
-                regs[rd] = imm << 16 * hw
-            elif opc == 0:
-                regs[rd] = ~(imm << 16 * hw) & mask
-            elif rd in regs:
-                regs[rd] = (regs[rd] & ~(0xFFFF << 16 * hw) | imm << 16 * hw) & mask
-            continue
-        regs = {}
-    return out
-
+# ---------------------------------------------------------------- for the runtime
 
 def header_text(table, marker):
-    lines = [f'// {marker}: code patch sets, generated by recomp/gen.py --patches. Do not edit or commit.',
-             '#pragma once', '', f'#define RT_PATCH_COUNT {len(table.sets)}',
-             f'#define RT_PATCH_PAGE {table.page:#x}ull',
+    """patches.h, the table as the runtime sees it: lists as macros that take a macro for each entry."""
+    def entries(name, rows):
+        return f'#define {name}(X) ' + ' '.join(f'X({", ".join(map(str, row))})' for row in rows)
+
+    def quoted(text):
+        return f'"{text}"'
+
+    lines = [f'// {marker}: code patch sets, generated by recomp/gen.py --patches. Do not edit or commit.', '#pragma once', '',
+             f'#define RT_PATCH_COUNT {len(table.sets)}', f'#define RT_PATCH_PAGE {table.page:#x}ull',
              '// X(index, name, env switch, default)',
-             '#define RT_PATCH_SETS(X) ' + ' '.join(f'X({i}, {n}, "{e}", {d})' for i, (n, e, d) in
-                                                    enumerate(table.sets)), '']
-    if table.plugins:   # none: the header is what it was before plugins
-        names = sorted(table.plugins)
-        writes = [f'X({i}, "{m}", {o:#x}, {old or 0:#010x}u, {new or 0:#010x}u, {int(old is None)})'
-                  for i, n in enumerate(names)
-                  for m, o, old, new in sorted(table.plugins[n]['expect'], key=lambda e: e[:2])]
-        lines += [f'#define RT_PLUGIN_COUNT {len(names)}',
-                  '// X(index, module, its set, SHA-256 of its .text after the init)',
-                  '#define RT_PLUGINS(X) ' + ' '.join(f'X({i}, "{n}", {table.plugins[n]["set"]}, '
-                                                     f'"{table.plugins[n]["sha256"]}")' for i, n in enumerate(names)),
+             entries('RT_PATCH_SETS', ((k, name, quoted(env), default) for k, (name, env, default) in enumerate(table.sets))),
+             '']
+    if table.plugins:
+        plugins = sorted(table.plugins.items())
+        writes = [(n, quoted(module), hex(offset), f'{old or 0:#010x}u', f'{new or 0:#010x}u', int(old is None))
+                  for n, (_, plugin) in enumerate(plugins)
+                  for module, offset, old, new in sorted(plugin['expect'], key=lambda write: write[:2])]
+        lines += [f'#define RT_PLUGIN_COUNT {len(plugins)}', '// X(index, module, its set, SHA-256 of its .text after the init)',
+                  entries('RT_PLUGINS', ((n, quoted(name), plugin['set'], quoted(plugin['sha256']))
+                                         for n, (name, plugin) in enumerate(plugins))),
                   f'#define RT_PLUGIN_WRITE_COUNT {len(writes)}',
                   '// X(plugin index, module, offset, old word, new word, 1: any words, matched by place only): what '
                   'the init writes into game modules',
-                  '#define RT_PLUGIN_WRITES(X) ' + ' '.join(writes),
+                  entries('RT_PLUGIN_WRITES', writes),
                   '// X(module, offset): the hook entries (seed lines) TOTK_PLUGIN_TRACE counts (runtime/plugin_init.c)',
-                  '#define RT_PLUGIN_ROOTS(X) ' + ' '.join(f'X("{n}", {o:#x})' for n in names
-                                                          for o in sorted(table.plugins[n]['seeds'])), '']
+                  entries('RT_PLUGIN_ROOTS', ((quoted(name), hex(offset)) for name, plugin in plugins
+                                              for offset in sorted(plugin['seeds']))), '']
     picks = table.picks()
-    if picks:   # none: the header is what it was before ordered sets
+    if picks:
         lines += [f'#define RT_PATCH_PICK_COUNT {len(picks)}',
                   '// X(index, module, module offset, its ordered sets in the order its C tests them: rt_patch_pick 1 up)',
-                  '#define RT_PATCH_PICKS(X) ' + ' '.join(f'X({i}, "{m}", {o:#x}, {", ".join(map(str, s))})'
-                                                         for i, (m, o, s) in enumerate(picks)), '']
+                  entries('RT_PATCH_PICKS', ((n, quoted(name), hex(offset), *sets)
+                                             for n, (name, offset, sets) in enumerate(picks))), '']
     return '\n'.join(lines)

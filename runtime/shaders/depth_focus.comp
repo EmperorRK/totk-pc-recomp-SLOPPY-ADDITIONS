@@ -1,0 +1,24 @@
+#version 450
+// The focus distance of the depth effects while they follow the middle of the picture (runtime/vk_post.c): what
+// photo_dof.comp center_target picks for the depth of field, eased toward it, so both keep to the same thing.
+layout(local_size_x = 1) in;
+
+layout(binding = 0) uniform sampler2D u_depth;   // the game's linear depth, 0 at the near plane and 1 at the far plane
+layout(binding = 6, std430) buffer Focus { float focus; } st;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // near plane (m), far plane (m), how far to move toward the new distance (0..1; 1: at once), unused
+} pc;
+
+float z_at(vec2 uv) { return texelFetch(u_depth, ivec2(uv * vec2(textureSize(u_depth, 0))), 0).x * (pc.a.y - pc.a.x) + pc.a.x; }
+
+void main() {
+    vec2 off = 12.0 / vec2(textureSize(u_depth, 0));
+    float z[5] = float[](z_at(vec2(0.5)), z_at(vec2(0.5 + off.x, 0.5)), z_at(vec2(0.5 - off.x, 0.5)),
+                         z_at(vec2(0.5, 0.5 + off.y)), z_at(vec2(0.5, 0.5 - off.y)));
+    float lo = z[0], hi = z[0], sum = 0.0;
+    for (int i = 0; i < 5; i++) lo = min(lo, z[i]), hi = max(hi, z[i]), sum += z[i];
+    float target = clamp((sum - lo - hi) / 3.0, 0.5, 2000.0);
+    // eased in 1 / distance, as a lens moves
+    st.focus = !(st.focus > 0.0) || pc.a.z >= 1.0 ? target : 1.0 / mix(1.0 / st.focus, 1.0 / target, pc.a.z);
+}

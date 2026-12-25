@@ -2,7 +2,11 @@
 
 Reads the pinned TkSharp checkout in refs/TkSharp (tools/fetch_refs.sh), publishes tools/tkmerge/totk_tkmerge.csproj
 with .NET 10 NativeAOT (win-x64 on Windows, linux-x64 on Linux), and writes totk_tkmerge.id beside the executable:
-a SHA-256 identity over this script, tools/tkmerge/*, and the pinned TkSharp commit.
+a SHA-256 identity over this script, tools/tkmerge/*, tools/tkformats/*, and the pinned TkSharp commit.
+
+TkSharp's project files ask for the packages SarcLibrary, Tkmm.BymlLibrary and MessageStudio, which are AGPL-3.0;
+tools/tkformats/own_formats.targets puts our own archive, data and message code (tools/tkformats) in their place, and the
+build fails if one of the three is resolved after all.
 
     python tools/build_tkmerge.py [--out DIR] [--id-only] [--llvm DIR --sysroot DIR]
 
@@ -12,6 +16,7 @@ and on every distribution its other binaries run on.
 """
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -21,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TKMERGE = ROOT / "tools" / "tkmerge"
+FORMATS = ROOT / "tools" / "tkformats"
 TKSHARP = ROOT / "refs" / "TkSharp"
 BUILD = ROOT / "build" / "tkmerge"
 WIN = os.name == "nt"
@@ -42,15 +48,25 @@ def compute_id(pin: str) -> str:
     h = hashlib.sha256()
     h.update(f"tksharp:{pin}\n".encode())
     h.update(Path(__file__).read_bytes())
-    for p in sorted(TKMERGE.rglob("*")):
-        if not p.is_file():
-            continue
-        rel = p.relative_to(TKMERGE)
-        if rel.parts[0] in ("bin", "obj"):
-            continue
-        h.update(rel.as_posix().encode() + b"\0")
-        h.update(p.read_bytes())
+    for folder in (TKMERGE, FORMATS):
+        for p in sorted(folder.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(folder)
+            if rel.parts[0] in ("bin", "obj"):
+                continue
+            h.update(rel.as_posix().encode() + b"\0")
+            h.update(p.read_bytes())
     return h.hexdigest()
+
+
+# Packages that must not be in the merger, in lower case: their licence would cover all of it.
+UNWANTED = ("sarclibrary", "tkmm.bymllibrary", "messagestudio", "vyaml")
+
+
+def unwanted_packages(assets: dict) -> list[str]:
+    """The names in UNWANTED that a NuGet project.assets.json resolved."""
+    return sorted({lib.split("/")[0] for lib in assets.get("libraries", {}) if lib.split("/")[0].lower() in UNWANTED})
 
 
 def main() -> int:
@@ -87,6 +103,7 @@ def main() -> int:
         "-p:PublishAot=true",
         "-p:InvariantGlobalization=true",
         f"-p:TkSharpDir={TKSHARP}",
+        f"-p:CustomAfterMicrosoftCommonTargets={FORMATS / 'own_formats.targets'}",
         "-o", str(pub),
     ]
     if args.llvm:
@@ -96,6 +113,10 @@ def main() -> int:
         cmd.append(f"-p:SysRoot={args.sysroot.resolve()}")
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, env=env, check=True)
+
+    found = unwanted_packages(json.loads((TKMERGE / "obj" / "project.assets.json").read_text(encoding="utf-8")))
+    if found:
+        sys.exit(f"the merger was built with {', '.join(found)} (AGPL-3.0): tools/tkformats must take their place")
 
     built = pub / EXE
     if not built.is_file():

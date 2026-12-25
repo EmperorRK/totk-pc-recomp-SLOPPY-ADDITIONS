@@ -53,7 +53,8 @@ results without flooding its context. Setting names and file formats live in [se
 - `--quiet` waits until no other `totk.exe` or `ninja.exe` runs. Every timing you report comes from a `--quiet` run.
 - The log goes to `<dir>\logs\<tag>.log`; the tool prints `<log>: rc=<code>`.
 
-Run one game at a time: two instances share the GPU's memory and the CPU, and both runs' numbers are void.
+Run one game at a time for timings, memory and flicker: two instances share the GPU's memory and the CPU, and both runs'
+numbers are void. A check of what a feature does can run beside another one.
 
 Running `totk.exe` yourself: set `TOTK_ASSUME_FOCUS=1` (an unfocused window otherwise pauses the game),
 `TOTK_INPUT=none` (the user's keyboard and pad stay out) and `TOTK_BACKGROUND_WINDOW=1`. Stop only the process you

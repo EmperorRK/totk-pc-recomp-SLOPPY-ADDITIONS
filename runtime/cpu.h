@@ -42,7 +42,7 @@ _Static_assert(offsetof(Cpu, v) == 512, "v");
 
 typedef void (*GuestFn)(Cpu *);           // a host function the game calls, or any other function on a Cpu
 
-// Calls between lifted functions, and into them (recomp/gen.py fn_head). A lifted function gets the address 128 bytes into
+// Calls between lifted functions, and into them (recomp/emit.py fn_head). A lifted function gets the address 128 bytes into
 // the Cpu, so x0-x30 and sp are within an 8-bit displacement of the register the pointer arrives in, and a call passes that
 // register on as it is. Its pointer has a type of its own: a lifted function called with a plain Cpu pointer, or stored
 // as a GuestFn, does not compile. CPUB(c) is the pointer to pass, rt_cpu(cb) the Cpu again.
