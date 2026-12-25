@@ -224,6 +224,24 @@ class WindowTest(unittest.TestCase):
         used = set(re.findall(r"(?:say|row)\('(\w+)'", code)) | set(re.findall(r"button\('\w*', '(\w+)'", code))
         self.assertEqual({name for name in used if name not in text and not name.endswith('_')}, set())
 
+    def test_every_language_says_the_same(self):
+        english = json.loads((window.TEXT / 'en.json').read_text(encoding='utf-8'))
+        marks = lambda text: sorted(re.findall(r'\{\w+\}', text if isinstance(text, str) else ' '.join(text)))
+        files = sorted(f.stem for f in window.TEXT.glob('*.json') if f.stem != 'en')
+        self.assertEqual(files, sorted(f.stem for f in (ROOT / 'installer/text').glob('*.json') if f.stem != 'en'))
+        for name in files:
+            pairs = json.loads((window.TEXT / f'{name}.json').read_text(encoding='utf-8'), object_pairs_hook=list)
+            text = dict(pairs)
+            self.assertEqual((len(pairs), list(text)), (len(english), list(english)), name)
+            for key, words in english.items():
+                self.assertEqual((type(text[key]), marks(text[key])), (type(words), marks(words)), f'{name} {key}')
+                self.assertTrue(all(text[key]) and (isinstance(words, str) or len(text[key]) == 2), f'{name} {key}')
+
+    def test_the_language_of_the_texts(self):
+        for asked, got in {'de-AT': 'de', 'pt-PT': 'pt-BR', 'zh-TW': 'zh-Hans', 'zh-Hans': 'zh-Hans', 'xx': 'en', '../en': 'en', '': 'en'}.items():
+            self.assertEqual(window.words(asked)['lang'], got, asked)
+        self.assertEqual(window.words('xx', 'nl-NL')['lang'], 'nl')
+
 
 if __name__ == '__main__':
     unittest.main()

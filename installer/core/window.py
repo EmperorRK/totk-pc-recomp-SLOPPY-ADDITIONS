@@ -329,15 +329,30 @@ def own_folder(chosen):
         return chosen
 
 
-def default_language():
+def words(*codes):
+    """Setup's texts in the first of these languages there is a file for. English lies under it, so a text that is not
+    translated yet still shows."""
+    text = read_json(TEXT / 'en.json')
+    for code in codes:
+        start = code.split('-')[0]
+        for name in (code, {'pt': 'pt-BR', 'zh': 'zh-Hans'}.get(start, start)):
+            if name.replace('-', '').isalnum() and (TEXT / f'{name}.json').is_file():
+                return {**text, **read_json(TEXT / f'{name}.json'), 'lang': name}
+    return {**text, 'lang': 'en'}
+
+
+def system_locale():
     if sys.platform == 'win32':
         import ctypes
         name = ctypes.create_unicode_buffer(85)
         ctypes.windll.kernel32.GetUserDefaultLocaleName(name, 85)
-        code = name.value
-    else:
-        code = (os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or '').split('.')[0]
-        code = code.replace('_', '-')
+        return name.value
+    code = (os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG') or '').split('.')[0]
+    return code.replace('_', '-')
+
+
+def default_language():
+    code = system_locale()
     if code in LANGUAGES:
         return code
     start = code.split('-')[0]
@@ -397,13 +412,7 @@ def _view(app, query, body):
 
 @route('GET', '/api/setup/text')
 def _text(app, query, body):
-    """English with the wanted language over it, so a text that is not translated yet still shows."""
-    text = read_json(TEXT / 'en.json')
-    for code in (query.get('lang') or ['en']):
-        for name in (code, code.split('-')[0]):
-            if name.replace('-', '').isalnum() and (TEXT / f'{name}.json').is_file():
-                return 200, {**text, **read_json(TEXT / f'{name}.json'), 'lang': name}
-    return 200, {**text, 'lang': 'en'}
+    return 200, words(*(query.get('lang') or ['en']))
 
 
 @route('GET', '/api/setup/cover')
@@ -535,7 +544,7 @@ def main(argv=None):
     app.opener = opener
 
     def tell(url):
-        text = read_json(TEXT / 'en.json')
+        text = words(system_locale())
         if not pickers.address(text['title'], text['no_window'], url):
             print(text['no_window'], url, file=sys.stderr, flush=True)
     if rebuild:
