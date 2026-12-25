@@ -2,7 +2,7 @@
 'use strict';
 const token = new URLSearchParams(location.search).get('t') || '';
 const page = document.getElementById('page');
-let text = {}, view = null, typing = null, log = null, note = '', opening = false, stopping = false, drawn = '';
+let events = null, text = {}, view = null, typing = null, log = null, note = '', opening = false, stopping = false, drawn = '';
 
 async function call(path, body) {
   const options = { headers: { 'X-Companion-Token': token } };
@@ -91,6 +91,11 @@ function extra([name, on]) {
   return el('label', 'tick', box, say('extra_' + name));
 }
 
+const rebuildWords = {
+  mods: () => [say('mods_head'), say('mods_text')],
+  update: () => [say('update_head'), say('update_text')],
+};
+
 const pages = {
   start: () => [
     head(say('start_head'), view.busy ? say('looking') : say('start_text'),
@@ -111,13 +116,16 @@ const pages = {
   work: () => {
     const stop = button('', stopping ? 'stopping' : 'stop', () => { stopping = true; draw(); act('stop'); });
     stop.disabled = stopping;
-    return [head(say('work_head'), say('work_text'), [stop, logButton()]),
+    return [head(...(view.rebuild ? rebuildWords[view.rebuild]() : [say('work_head'), say('work_text')]), [stop, logButton()]),
       el('dl', 'steps', ...view.parts.map(part)), logBox()];
   },
 
   bad: () => {
     const { reason, file, detail, at_work } = view.problem || { reason: 'unexpected' };
     const [title, words] = text['bad_' + reason] || text.bad_unexpected;
+    if (view.rebuild) return [head(title, words, [button('main', 'again', () => act('install')),
+      view.playable ? button('', 'play_before', () => act('play')) : null, logButton()].filter(Boolean), false),
+      el('dl', '', file ? row('file', file, null, 'warn') : null, detail ? row('detail', detail) : null), logBox()];
     const fromFiles = !at_work;      // before the work the files are the trouble, later mostly the PC
     const fromPlace = ['little_room', 'disk_full', 'folder_refused', 'folder_busy'].includes(reason);
     return [head(title, words, fromFiles
@@ -130,6 +138,8 @@ const pages = {
       detail ? row('detail', detail) : null,
       ...(fromFiles ? ['base', 'update', 'keys'].map(k => row(k, view.files[k] ? say('good') : say('missing'))) : [])), logBox()];
   },
+
+  left: () => [head(say('left_head'), say('left_text'), [])],
 
   done: () => [
     head(say('done_head'), say('done_text'), [button('main', 'play', () => act('play'))]),
@@ -185,6 +195,7 @@ function draw() {
 function show(next) {
   if (!next || !next.page) return;
   view = next;
+  if (view.page === 'left') { events.close(); draw(); window.close(); return; }
   const steps = view.page === 'work' && drawn === 'work' && page.querySelector('.steps');
   // Progress comes several times a second: only the list changes, or a click on Stop could fall between two buttons
   if (steps) steps.replaceChildren(...view.parts.map(part));
@@ -192,7 +203,7 @@ function show(next) {
 }
 
 function listen() {
-  const events = new EventSource('/api/events?t=' + encodeURIComponent(token));
+  events = new EventSource('/api/events?t=' + encodeURIComponent(token));
   let lost = 0;
   events.addEventListener('hello', () => { lost = 0; call('').then(show); });
   events.addEventListener('setup', event => show(JSON.parse(event.data)));

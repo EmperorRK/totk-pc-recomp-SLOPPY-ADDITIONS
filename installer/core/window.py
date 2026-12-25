@@ -1,6 +1,7 @@
 """The Setup window: a page in an app window of the PC's browser, served by the Companion's local server.
 
     python -m installer.core.window [--state DIR] [--new]
+    python -m installer.core.window --rebuild FOLDER [--no-start] [--self-update]
 
 Closing the window while Setup works does not stop the work: starting Setup again shows it.
 """
@@ -15,7 +16,7 @@ from pathlib import Path
 from ..companion import browser, instance, paths, placement, saves, server
 from ..companion.server import Raw, route
 from . import buildparts, checks, find, finishparts, gameparts, modparts, pickers
-from .engine import LOG, Engine, Failed, Stopped, read_json, write_json
+from .engine import LOG, RECORD, Engine, Failed, Stopped, read_json, write_json
 
 NAME = 'TotK Recomp'
 TEXT = Path(__file__).resolve().parent / 'text'
@@ -152,23 +153,117 @@ class Setup:
             except OSError as error:
                 raise Failed('folder_refused', error.strerror or str(error)) from error
             with lock:
-                wrong = checks.problem(self.dest, 'data' not in engine.missing())
+                self.before()
+                there = 'data' not in engine.missing() or gameparts.data_there(self.dest, self.found['version'])
+                wrong = checks.problem(self.dest, there)
                 if wrong:
                     raise Failed(wrong['reason'], wrong['detail'])
                 self.warnings = [{'name': n, 'reason': e.reason, 'detail': e.detail} for n, e in engine.run().items()]
-            try:
-                finishparts.shortcuts(self.dest, self.extras['shortcut'])
-            except OSError as error:            # the game is there all the same
-                self.warnings.append({'name': 'shortcut', 'reason': 'shortcut', 'detail': str(error)})
+            self.after()
         except Stopped:
             page = 'files'
         except Failed as error:
             page, problem = 'bad', {'file': None, 'reason': error.reason, 'detail': error.detail, 'at_work': True}
         except Exception as error:
             page, problem = 'bad', {'file': None, 'reason': 'unexpected', 'detail': f'{type(error).__name__}: {error}', 'at_work': True}
+        page, problem = self.ended(page, problem)
         with self.guard:
             self.page, self.problem, self.engine = page, problem, None
         self.changed()
+
+    def before(self):
+        """Before anything is written; the folder is locked."""
+
+    def after(self):
+        try:
+            finishparts.shortcuts(self.dest, self.extras['shortcut'])
+        except OSError as error:            # the game is there all the same
+            self.warnings.append({'name': 'shortcut', 'reason': 'shortcut', 'detail': str(error)})
+
+    def ended(self, page, problem):
+        """The page after the work, and what it says is wrong."""
+        return page, problem
+
+
+class Rebuild(Setup):
+    """The same for a game that is there: new mods, or a new release (update). It starts by itself, asks nothing, and
+    starts the game when all went well (start)."""
+
+    def __init__(self, state, folder, start=True, update=False):
+        super().__init__(state)
+        self.dest, self.start, self.update, self.left = str(folder), start, update, None
+        self.found = installed(folder)
+        if self.found:
+            self.language = self.found['language']
+        self.extras = {name: all((Path(folder) / file).is_file() for file in part.outputs)
+                       for name, part in (('dlss', finishparts.Dlss()), ('fsr', finishparts.Fsr()))}
+
+    def view(self):
+        return {**super().view(), 'rebuild': 'update' if self.update else 'mods',
+                'playable': (Path(self.dest) / buildparts.GAME).is_file()}
+
+    def remember(self):
+        pass            # the next Setup keeps the player's own choices
+
+    def begin(self):
+        if self.found:
+            self.install()
+        else:
+            self.page, self.problem = 'bad', {'file': self.dest, 'reason': 'no_install', 'detail': '', 'at_work': True}
+
+    def before(self):
+        """The game started this and is about to end: until then its program cannot be replaced."""
+        end = time.monotonic() + 30
+        while held(Path(self.dest) / buildparts.GAME):
+            if self.engine.stopping.is_set():
+                raise Stopped
+            if time.monotonic() > end:
+                raise Failed('game_running', buildparts.GAME)
+            time.sleep(0.2)
+
+    def after(self):
+        pass            # shortcuts the player deleted stay away
+
+    def ended(self, page, problem):
+        if page == 'files':
+            page, problem = 'bad', {'file': None, 'reason': 'rebuild_stopped', 'detail': '', 'at_work': True}
+        if page == 'done' and not self.warnings and (not self.start or play(self.dest)):
+            page, self.left = 'left', time.monotonic()
+        if page == 'bad' and self.update:
+            from ..selfupdate import log_failure, read_status
+            why = f'{problem["reason"]}: {problem["detail"]}\nfull log: {Path(self.dest) / LOG}'
+            log_failure(self.dest, 'install', why.replace('\n', '\n   '), str(read_status(self.dest).get('local') or ''),
+                        buildparts.release_of(self.kit))
+        return page, problem
+
+
+def installed(folder):
+    """What a rebuild has to know about a game that is there, or None. Installs of the earlier Setup count too."""
+    folder = Path(folder)
+    record, parts = read_json(folder / 'totk-install.json'), read_json(folder / RECORD)
+    version = record.get('version')
+    if version not in find.UPDATES:
+        have = read_json(folder / 'romfs/index.json').get('romfs_sha256')
+        version = next((v for v in find.UPDATES if have and find.expected(v)['romfs']['sha256'] == have), None)
+    if not version:
+        return None
+    # The player may have changed the language in the game's menu: what totk.ini says stays
+    language = record.get('lang') if 'settings' in parts else buildparts.language_of(folder / 'totk.ini') or record.get('lang')
+    return {'version': version, 'language': language or 'en-US', 'inputs': record.get('inputs') or {}, 'problems': [],
+            'updates': {}, 'base': None, 'update': None, 'keys': None}
+
+
+def held(program):
+    """Whether a program is running, on Windows, where that keeps it from being replaced."""
+    if sys.platform != 'win32':
+        return False
+    try:
+        with open(program, 'r+b'):
+            return False
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return True
 
 
 EXTRAS = ('dlss', 'fsr', 'shortcut')
@@ -241,9 +336,9 @@ def default_language():
 class App(server.App):
     """The Companion's server with Setup's page. It stays while Setup works, window or not."""
 
-    def __init__(self, state, **more):
+    def __init__(self, state, setup=None, **more):
         super().__init__(state, **more)
-        self.setup, self.picking = Setup(state), threading.Lock()
+        self.setup, self.picking = setup or Setup(state), threading.Lock()
         self.setup.changed = lambda: self.publish('setup', self.setup.view())
 
     def url(self, page='setup'):
@@ -257,6 +352,9 @@ class App(server.App):
         return 'opened'
 
     def should_exit(self):
+        left = getattr(self.setup, 'left', None)
+        if left is not None and time.monotonic() - left > 5:
+            return True         # the rebuild is done and its window had time to close
         return self.setup.page != 'work' and super().should_exit()
 
 
@@ -348,7 +446,7 @@ def _do(app, query, body):
         setup.choose(language=body.get('language'), version=body.get('version'), extras=body.get('extras'))
     elif what in ('start', 'files'):
         setup.go_to(what)
-    elif what == 'play' and setup.page == 'done':
+    elif what == 'play' and (setup.page == 'done' or isinstance(setup, Rebuild) and setup.page == 'bad'):
         if not play(setup.dest):
             return 200, {'failed': True}
     elif what == 'open' and Path(setup.dest).is_dir():
@@ -384,11 +482,19 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog='python -m installer.core.window')
     ap.add_argument('--state', type=Path, default=paths.state_dir().parent / 'setup-window')
     ap.add_argument('--new', action='store_true', help='start another one even when one runs (tests)')
+    ap.add_argument('--rebuild', type=Path, metavar='FOLDER', help='build this game again, as the game itself asks for')
+    ap.add_argument('--no-start', action='store_true', help='with --rebuild: do not start the game afterwards')
+    ap.add_argument('--self-update', action='store_true', help='with --rebuild: a new release goes into the folder')
+    ap.add_argument('--root', type=Path, help='taken for the sake of older releases')
     a = ap.parse_args(argv)
+    rebuild = None
+    if a.rebuild:
+        a.new, a.state = True, a.state.with_name('rebuild-window')
+        rebuild = Rebuild(a.state, a.rebuild.resolve(), not a.no_start, a.self_update)
     a.state.mkdir(parents=True, exist_ok=True)
     if not a.new and instance.hand_over(a.state, 'setup') is not None:
         return 0
-    app = App(a.state)
+    app = App(a.state, rebuild)
     app.serve()
     instance.write(a.state, app.port, app.token, os.getpid())
 
@@ -397,6 +503,8 @@ def main(argv=None):
         return browser.open_window(app.url(page), a.state / 'browser', (x, y, 780, 680))
 
     app.opener = opener
+    if rebuild:
+        rebuild.begin()
     try:
         opener('setup')
         app.run_until_idle()

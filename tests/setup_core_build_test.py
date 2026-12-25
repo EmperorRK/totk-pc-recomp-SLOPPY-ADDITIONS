@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -141,10 +142,45 @@ class BuildTest(unittest.TestCase):
             def progress(self, *_):
                 pass
         kit = Kit(1)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        Job.folder = Path(tmp.name)
+        (Job.folder / 'build-cache').mkdir()
         buildparts.Prompts(kit, '1.4.3').make(Job())
         self.assertEqual(sorted(kit.runs), sorted(2 * buildparts.Prompts.outputs))
         with self.assertRaises(Failed):
             buildparts.Patches(Kit(2), '1.4.3').make(Job())
+
+    def test_game_files_of_an_earlier_setup_stay(self):
+        image, code = b'x' * 5000, b'code'
+        want = {'romfs': {'size': len(image), 'sha256': hashlib.sha256(image).hexdigest()},
+                'exefs_sha256': {'main': hashlib.sha256(code).hexdigest(), 'main.npdm': '-'}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(gameparts, 'expected', lambda version: want):
+            game, source = Path(tmp), {'version': '1.2.1', 'keys': None}
+            for name, data in (('exefs/main', code), ('exefs/main.npdm', b''), ('romfs/romfs.bin', image)):
+                (game / name).parent.mkdir(exist_ok=True)
+                (game / name).write_bytes(data)
+            (game / 'romfs/index.json').write_text(json.dumps({'romfs_sha256': want['romfs']['sha256']}))
+            with mock.patch.object(gameparts.Code, 'outputs', ('exefs/main',)):
+                parts = [gameparts.Code(source), gameparts.Data(source)]
+                self.assertEqual(Engine(game, parts).run(), {})
+                self.assertEqual(Engine(game, parts).missing(), [])
+            (game / 'build-cache/parts.json').unlink()
+            (game / 'romfs/romfs.bin').write_bytes(b'y' * 5000)
+            with self.assertRaises(Failed) as caught:
+                Engine(game, [gameparts.Data(source)]).run()
+            self.assertEqual(caught.exception.reason, 'files_needed')
+
+    def test_own_keys_draw_the_prompts_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game, part = Path(tmp), buildparts.Prompts(None, '1.2.1')
+            (game / 'build-cache').mkdir()
+            (game / 'totk.ini').write_text('[controls]\nbind_a = K\n')
+            self.assertFalse(part.ready(game))
+            (game / part.drawn).write_text(buildparts.own_keys(game))
+            self.assertTrue(part.ready(game))
+            (game / 'totk.ini').write_text('[controls]\nbind_a = L\n')
+            self.assertFalse(part.ready(game))
 
     def test_downloads(self):
         with tempfile.TemporaryDirectory() as tmp:

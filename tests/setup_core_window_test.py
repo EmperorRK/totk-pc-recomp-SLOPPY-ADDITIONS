@@ -125,6 +125,54 @@ class WindowTest(unittest.TestCase):
         with mock.patch.object(pickers, 'folder', side_effect=pickers.NoPicker('x')):
             self.assertTrue(self.call('/pick', {'what': 'folder', 'title': 't'})['none'])
 
+    def rebuild(self, **options):
+        game = self.tmp / 'game'
+        game.mkdir(exist_ok=True)
+        (game / 'totk-install.json').write_text(json.dumps({'version': '1.2.1', 'lang': 'de', 'inputs': {'base': {'name': 'b'}}}))
+        (game / 'totk.ini').write_text('[language]\nlang = pt-BR\n')
+        self.played = []
+        play = mock.patch.object(window, 'play', lambda folder: self.played.append(folder) or True)
+        play.start()
+        self.addCleanup(play.stop)
+        self.app.setup = window.Rebuild(self.tmp / 'state', game, **options)
+        self.app.setup.begin()
+
+    def test_rebuild(self):
+        self.rebuild()
+        self.assertEqual(self.until('left')['language'], 'pt-BR')       # what the player chose in the game
+        self.assertEqual((self.played, self.made), ([str(self.tmp / 'game')], []))
+        self.app.setup.left -= 10
+        self.assertTrue(self.app.should_exit())
+        self.rebuild(start=False)
+        self.until('left')
+        self.assertEqual(self.played, [])
+
+    def test_rebuild_with_trouble(self):
+        self.part.problem = 'compile'
+        self.rebuild(update=True)
+        view = self.until('bad')
+        self.assertEqual((view['problem']['reason'], view['rebuild'], view['playable']), ('compile', 'update', False))
+        self.assertIn('compile: more', (self.tmp / 'game/logs/update-fail.log').read_text())
+        self.call('/do', {'what': 'play'})
+        self.assertEqual(len(self.played), 1)
+        self.part.problem, self.part.optional = 'looks', True
+        self.call('/do', {'what': 'install'})
+        self.assertEqual(self.until('done')['warnings'][0]['reason'], 'looks')      # it has to be read first
+        self.assertEqual(len(self.played), 1)
+
+    def test_rebuild_waits_for_the_game_and_stops(self):
+        with mock.patch.object(window, 'held', lambda program: True):
+            self.rebuild()
+            self.until('work')
+            self.call('/do', {'what': 'stop'})
+            self.assertEqual(self.until('bad')['problem']['reason'], 'rebuild_stopped')
+        self.assertFalse((self.tmp / 'game/one').exists())
+
+    def test_rebuild_of_an_empty_folder(self):
+        self.app.setup = window.Rebuild(self.tmp / 'state', self.tmp)
+        self.app.setup.begin()
+        self.assertEqual(self.until('bad')['problem']['reason'], 'no_install')
+
     def test_only_with_the_token(self):
         self.assertEqual(instance.call(self.app.port, 'wrong', 'GET', '/api/setup')[0], 403)
         self.assertEqual(instance.call(self.app.port, 'wrong', 'POST', '/api/setup/do', {'what': 'install'})[0], 403)

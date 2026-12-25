@@ -123,6 +123,28 @@ class Settings(_Build):
         replace(new, ini)
 
 
+def language_of(ini):
+    """The game language a totk.ini gives, or None."""
+    section, found = '', None
+    try:
+        text = ini.read_text(encoding='utf-8-sig', errors='replace')
+    except OSError:
+        return None
+    for line in text.splitlines():
+        if head := re.match(r'\s*\[(.+?)\]', line):
+            section = head[1].strip().lower()
+        elif section == 'language' and (value := re.match(r'\s*(?:totk_)?lang\s*=\s*["\']?([\w-]+)', line, re.I)):
+            found = value[1]        # the last one counts, as in the game
+    return found
+
+
+def release_of(kit):
+    try:
+        return (Path(kit) / 'VERSION').read_text(encoding='utf-8').strip()
+    except OSError:
+        return ''
+
+
 def with_language(text, language):
     """text with `lang` set in [language]; everything else stays as it is, byte for byte."""
     lines, section, left = text.splitlines(keepends=True), '', {'lang'}
@@ -357,6 +379,15 @@ class Compile(_Code):
         self.put(out / GAME, job.folder / GAME)      # last: a game that is there can start
 
 
+def own_keys(folder):
+    """The lines of totk.ini that give keys and buttons another place."""
+    try:
+        text = (folder / 'totk.ini').read_text(encoding='utf-8-sig', errors='replace')
+    except OSError:
+        return ''
+    return ''.join(line.strip() + '\n' for line in text.splitlines() if re.match(r'\s*(totk_)?bind_\w+\s*=', line, re.I))
+
+
 class _Patches(_Build):
     needs, again = ('data',), threading.Lock()
 
@@ -390,9 +421,16 @@ class Prompts(_Patches):
     """The same with the buttons of other controllers and the keyboard. Without them the game shows its own."""
     name, optional, needs = 'prompts', True, ('data', 'settings')
     outputs = tuple('romfs-patches-' + style for style in PROMPTS)
+    drawn = 'build-cache/prompts-keys.txt'      # the player's own keys, as the pictures show them
+
+    def ready(self, folder):
+        try:
+            return (folder / self.drawn).read_text(encoding='utf-8') == own_keys(folder)
+        except OSError:
+            return False
 
     def make(self, job):
-        done = []
+        done, keys = [], own_keys(job.folder)
 
         def style(name):
             binds = ('--binds', job.folder / 'totk.ini') if name == 'pc' else ()
@@ -401,6 +439,7 @@ class Prompts(_Patches):
             job.progress(len(done), len(PROMPTS), 'styles')
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(style, PROMPTS))
+        (job.folder / self.drawn).write_text(keys, encoding='utf-8')
 
 
 class Looks(_Build):

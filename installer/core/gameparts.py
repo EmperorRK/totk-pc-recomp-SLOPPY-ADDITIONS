@@ -4,7 +4,7 @@ import os
 import shutil
 from pathlib import Path
 
-from .engine import Failed, Part, replace, write_json
+from .engine import Failed, Part, read_json, replace, write_json
 from .find import expected
 from .gamefiles import Keys, Merged, Package, Trouble, code_files, files_of
 
@@ -27,6 +27,11 @@ class _FromGame(Part):
         return self.wanted()
 
     def make(self, job):
+        if self.good(job):          # from an earlier Setup, or a record that was lost
+            job.log('kept what is there')
+            return
+        if not self.source.get('keys'):
+            raise Failed('files_needed')        # a rebuild has only what is in the folder
         try:
             keys = Keys(self.source['keys'])
             with Package(self.source['base'], keys) as base, Package(self.source['update'], keys) as update:
@@ -40,6 +45,14 @@ class Code(_FromGame):
 
     def wanted(self):
         return self.expected['exefs_sha256']
+
+    def good(self, job):
+        folder = job.folder / 'exefs'
+        try:
+            return all(name == 'main.npdm' or hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest
+                       for name, digest in self.wanted().items()) and (folder / 'main.npdm').is_file()
+        except OSError:
+            return False
 
     def take(self, job, base, update):
         files, want = dict(code_files(update.program())), self.wanted()
@@ -62,6 +75,21 @@ class Data(_FromGame):
 
     def wanted(self):
         return self.expected['romfs']
+
+    def good(self, job):
+        image, want, done, digest = job.folder / 'romfs/romfs.bin', self.wanted(), 0, hashlib.sha256()
+        if not data_there(job.folder, self.source['version']):
+            return False
+        with open(image, 'rb', buffering=0) as f:
+            while block := f.read(8 << 20):
+                digest.update(block)
+                done += len(block)
+                job.progress(done, want['size'], 'bytes')
+        if digest.hexdigest() != want['sha256']:
+            return False
+        if read_json(job.folder / 'romfs/index.json').get('romfs_sha256') != want['sha256']:
+            write_json(job.folder / 'romfs/index.json', index_of(image, want))
+        return True
 
     def take(self, job, base, update):
         merged, want = Merged(base.program(), update.program()), self.wanted()
@@ -92,6 +120,14 @@ class Data(_FromGame):
         finally:
             new.unlink(missing_ok=True)
         write_json(folder / 'index.json', index)
+
+
+def data_there(folder, version):
+    """Whether the game data has the right size, without reading it."""
+    try:
+        return (Path(folder) / 'romfs/romfs.bin').stat().st_size == expected(version)['romfs']['size']
+    except OSError:
+        return False
 
 
 def index_of(image, want):

@@ -10,7 +10,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from .buildparts import GAME, WINDOWS, _Build, digest
+from .buildparts import GAME, WINDOWS, _Build, digest, release_of
 from .engine import RECORD, Failed, Part, read_json, replace, write_json
 
 KIT = 'build-kit'
@@ -169,10 +169,7 @@ class Finish(_Build):
         self.source = source
 
     def release(self):
-        try:
-            return (self.kit / 'VERSION').read_text(encoding='utf-8').strip()
-        except OSError:
-            return ''
+        return release_of(self.kit.source)
 
     def key(self):
         return [self.release(), self.language, os.environ.get('APPIMAGE')]
@@ -181,8 +178,8 @@ class Finish(_Build):
         now, record = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), read_json(job.folder / RECORD)
         steps = {OLD_NAMES[name]: {'key': 'own-setup', 'release': self.release(), 'finished': now, 'seconds': entry['seconds']}
                  for name, entry in record.items() if name in OLD_NAMES}
-        inputs = {}
-        for kind in ('base', 'update'):
+        inputs = dict(self.source.get('inputs') or {})      # a rebuild knows them from the install before
+        for kind in () if inputs else ('base', 'update'):
             path = Path(self.source[kind])
             info = path.stat()
             inputs[kind] = {'name': path.name, 'size': info.st_size, 'mtime_ns': info.st_mtime_ns}
@@ -202,7 +199,7 @@ def rebuild_command(tools, folder):
     separator = '\\' if WINDOWS else '/'
     python = separator.join((root, 'python', 'pythonw.exe' if WINDOWS else 'bin/python3'))
     start = ('import os, sys; root = os.path.abspath(sys.argv.pop(1)); sys.path.insert(0, root); '
-             'import runpy; runpy.run_module("installer.gui", None, "__main__", True)')
+             'import runpy; runpy.run_module("installer.core.window", None, "__main__", True)')
     return [python, '-c', start, root, '--root', root, '--rebuild', '.']
 
 
