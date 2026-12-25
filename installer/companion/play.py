@@ -111,7 +111,7 @@ def folders(install):
 
 
 def building(install):
-    """Whether the setup works on this install. It holds the lock of build-cache while its steps run (installer/cli.py);
+    """Whether the setup works on this install. It holds the lock of build-cache while its steps run (installer/core/window.py);
     its window needs a few seconds to get there after the game started it, and the game wrote rebuild.skip just before
     (runtime/cheats.c rebuild_if_needed)."""
     cache = Path(install) / 'build-cache'
