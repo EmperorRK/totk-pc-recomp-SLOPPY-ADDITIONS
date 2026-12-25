@@ -20,6 +20,7 @@
 #include "nvn_api.h"
 #include "nvn_pool_index.h"
 #include "vk.h"
+#include "vk_landing.h"
 #include "vk_pagegen.h"
 #include "vk_exec.h"
 #include "wb_merge_spv.h"
@@ -1388,27 +1389,14 @@ static uint64_t r_read_waits, r_read_ticks, r_read_max;   // shadow_lock: over t
 // ---------------------------------------------------------------- TOTK_SYNC_AHEAD=1 in place (vk_ahead.h)
 // Without shadow storage a GPU write into CPU-visible memory lands in guest memory on the GPU timeline: directly, or
 // through the mirror's write-back at the end of the part that wrote it (vk_mem_mirror_part_end) or of its submission
-// (vk_mem_mirror_end). Once the frame wait returns a frame early those bytes can still be on their way. aw: the writes
-// recorded and not known done, {lo, hi, fence, seq}; pruned when a value completes (aw_prune), bounded: a full list
-// joins a new write with its nearest entry (wider, never narrower, so a reader waits for at least what it must). Used
-// by the invalidates below and the staged mirror syncs.
-// seq: the part (vk_sync_part_seq) whose signal says the bytes are in guest memory: the part a write into an imported
-// pool was recorded in, the part whose end merged or copied a mirror's range back. A reader waits for that part, not
-// the whole value, as MacNativeGames' glue readback waits for its writer's chunk (nvnMemoryPoolInvalidateMappedRange,
-// TOTK_SYNC_LAG). 0: not known (a chunked submission, TOTK_SYNC_AHEAD_PARTS=0): the whole value. Parts are numbered in
-// queue order across values, so the larger of two numbers covers both writes (seq_join).
-// k: AK_PLAIN when a write of the entry reaches guest memory past the value's change mask: a plain write-back, a merge
-// without a mask, a GPU write into a pool without a mirror. Not plain: a word merge that set the mask (wb_merge_record,
-// mode 1), and the note of a GPU write into a mirrored pool (vk_mem_gpu_pending), whose bytes reach guest memory by
-// the merge or the write-back, which have entries of their own. AK_MULTI when the entry also stands for an earlier
-// value still in flight (the same range again, or a join), whose writes no single mask holds.
-#define AW_N 2048
-enum { AK_PLAIN = 1, AK_MULTI = 2 };
-typedef struct { uint64_t lo, hi, fence, seq; int k; } AWrite;
-static PlatMutex aw_lock = PLAT_MUTEX_INIT;   // after every other lock of this file
-static AWrite aw[AW_N];
-static int naw, aw_peak;
-static uint64_t aw_joined;
+// (vk_mem_mirror_end). Once the frame wait returns a frame early those bytes can still be on their way: vk_landing.c
+// knows which, for the invalidates below and the staged mirror syncs. The part of a write (vk_sync_part_seq) is the one
+// it was recorded in for an imported pool, and the one whose end merged or copied the range back for a mirror; it is not
+// known in a chunked submission and with TOTK_SYNC_AHEAD_PARTS=0.
+// A write is plain when it reaches guest memory past the value's change mask: a plain write-back, a merge without a mask,
+// a GPU write into a pool without a mirror. Not plain: a word merge that set the mask (wb_merge_record, mode 1), and the
+// note of a GPU write into a mirrored pool (vk_mem_gpu_pending), as the merge or the write-back is noted as well.
+static PlatMutex aw_lock = PLAT_MUTEX_INIT;   // the counts below; after every other lock of this file
 // Run totals (aw_lock): invalidate waits, staged sync bytes and calls, CPU time of the copies, waits for an earlier
 // write-back into a synced range; of the waits, those for a part before the writer's last (early), and the staged
 // syncs that waited for a write-back of an earlier part of their own value (self)
@@ -1430,67 +1418,6 @@ static int part_on, part_direct;
 
 static uint64_t part_seq_now(void) { return part_on ? vk_sync_part_seq() : 0; }
 int vk_mem_parts_on(void) { return part_seq_now() != 0; }
-static uint64_t seq_join(uint64_t a, uint64_t b) { return !a || !b ? 0 : a > b ? a : b; }
-
-static void aw_prune(uint64_t done) {   // aw_lock
-    int k = 0;
-    for (int i = 0; i < naw; i++)
-        if (aw[i].fence > done) aw[k++] = aw[i];
-    naw = k;
-}
-
-static void aw_put(uint64_t lo, uint64_t hi, uint64_t fence, uint64_t seq, int k) {
-    if (hi <= lo) return;
-    plat_mutex_lock(&aw_lock);
-    for (int i = naw; i-- > 0 && i >= naw - 16;)   // the same range again, as the replay notes it draw after draw
-        if (aw[i].lo == lo && aw[i].hi == hi) {
-            if (fence > aw[i].fence) {
-                int multi = aw[i].fence > vk_sync_fence_done();   // the replaced value still writes it
-                aw[i].fence = fence, aw[i].seq = seq, aw[i].k = multi ? AK_MULTI : k;
-            } else if (fence == aw[i].fence) aw[i].seq = seq_join(aw[i].seq, seq), aw[i].k |= k;
-            else aw[i].k |= AK_MULTI;
-            plat_mutex_unlock(&aw_lock);
-            return;
-        }
-    if (naw == AW_N) aw_prune(vk_sync_fence_done());
-    if (naw == AW_N) {
-        int m = 0;
-        uint64_t best = UINT64_MAX;
-        for (int i = 0; i < naw; i++) {
-            uint64_t d = aw[i].hi < lo ? lo - aw[i].hi : aw[i].lo > hi ? aw[i].lo - hi : 0;
-            if (d < best) best = d, m = i;
-        }
-        if (lo < aw[m].lo) aw[m].lo = lo;
-        if (hi > aw[m].hi) aw[m].hi = hi;
-        if (fence > aw[m].fence) aw[m].fence = fence;
-        aw[m].seq = seq_join(aw[m].seq, seq);
-        aw[m].k = AK_MULTI | AK_PLAIN;
-        aw_joined++;
-    } else {
-        aw[naw++] = (AWrite){lo, hi, fence, seq, k};
-        if (naw > aw_peak) aw_peak = naw;
-    }
-    plat_mutex_unlock(&aw_lock);
-}
-
-static void aw_add(uint64_t lo, uint64_t hi, uint64_t fence, uint64_t seq) { aw_put(lo, hi, fence, seq, AK_PLAIN); }
-
-// aw_lock: the newest value in (done, below) that writes into [lo, hi), 0: none
-static uint64_t aw_writer(uint64_t lo, uint64_t hi, uint64_t done, uint64_t below) {
-    uint64_t w = 0;
-    for (int i = 0; i < naw; i++)
-        if (aw[i].fence > done && aw[i].fence < below && aw[i].fence > w && aw[i].lo < hi && aw[i].hi > lo) w = aw[i].fence;
-    return w;
-}
-
-// aw_lock: the part to wait for so that value w's writes into [lo, hi) are in guest memory, 0: the whole value
-static uint64_t aw_seq(uint64_t lo, uint64_t hi, uint64_t w) {
-    uint64_t q = UINT64_MAX;
-    for (int i = 0; i < naw; i++)
-        if (aw[i].fence == w && aw[i].lo < hi && aw[i].hi > lo) q = q == UINT64_MAX ? aw[i].seq : seq_join(q, aw[i].seq);
-    return q == UINT64_MAX ? 0 : q;
-}
-
 static void ah_time(uint64_t *n, uint64_t *ns, uint64_t *mx, uint64_t dt) {
     plat_mutex_lock(&aw_lock);
     (*n)++, *ns += dt;
@@ -1547,12 +1474,10 @@ static void ahead_read(uint64_t addr, uint64_t size) {
         if (sread[i].at < e->at) e = &sread[i];
     }
     int known = e->addr == addr && e->size == size && e->at + SREAD_AGE >= now;
-    plat_mutex_lock(&aw_lock);
-    aw_prune(done);
-    uint64_t w = aw_writer(addr, addr + size, done, UINT64_MAX), wait = !known && w && w <= g ? w : 0;
-    uint64_t seq = wait ? aw_seq(addr, addr + size, wait) : 0;
-    plat_mutex_unlock(&aw_lock);
-    if (known || !w || wait) *e = (SRead){addr, size, now};
+    // The values the game was told are done. A later one that writes here too is no reason not to wait for these.
+    Landing l = land_newest(addr, addr + size, done, g + 1);
+    uint64_t wait = known ? 0 : l.value, seq = wait ? l.part : 0;
+    if (known || wait || !land_newest(addr, addr + size, done, UINT64_MAX).value) *e = (SRead){addr, size, now};
     plat_mutex_unlock(&shadow_lock);
     if (!wait) return;
     uint64_t t0 = qpc();
@@ -1565,81 +1490,17 @@ static void ahead_read(uint64_t addr, uint64_t size) {
     if (seq && seq < last) ah_time(&ah_rd_early_n, &ah_rd_early_ns, NULL, dt);
 }
 
-// --probe-vkmem: the pending-write list with values no submission has: the newest overlapping writer below a bound,
-// pruning at completion, and a full list joining a write into its nearest entry, which still covers it. The list is
-// restored after. 0: passed, else the failed check.
-int vk_mem_ahead_selftest(void) {
-    static AWrite saved[AW_N];
-    plat_mutex_lock(&aw_lock);
-    int n0 = naw, peak0 = aw_peak, bad = 0;
-    uint64_t joined0 = aw_joined, f = vk_sync_issued() + 1000000, a = 0x10000000;
-    memcpy(saved, aw, sizeof aw);
-    naw = 0;
-    plat_mutex_unlock(&aw_lock);
-    // part numbers: the same range of one value keeps the later part, one write of an unknown part makes the value's
-    // whole wait, a newer value's write replaces the part
-    aw_add(a, a + 0x100, f, 5);
-    aw_add(a, a + 0x100, f, 7);
-    aw_add(a + 0x200, a + 0x300, f, 0);
-    aw_add(a + 0x400, a + 0x500, f, 3);
-    aw_add(a + 0x400, a + 0x500, f + 1, 9);
-    plat_mutex_lock(&aw_lock);
-    if (aw_seq(a, a + 0x10, f) != 7) bad = 8;
-    else if (aw_seq(a, a + 0x300, f) != 0) bad = 9;
-    else if (aw_seq(a + 0x400, a + 0x410, f + 1) != 9 || aw_seq(a + 0x400, a + 0x410, f) != 0) bad = 10;
-    naw = 0;
-    plat_mutex_unlock(&aw_lock);
-    // change-mask flags: a range merged twice by one value stays masked, a plain write of it clears that, a newer
-    // value's merge of a range an unfinished one wrote stands for both (AK_MULTI)
-    aw_put(a, a + 0x100, f, 1, 0);
-    aw_put(a, a + 0x100, f, 2, 0);
-    aw_put(a + 0x200, a + 0x300, f, 1, 0);
-    aw_put(a + 0x200, a + 0x300, f, 2, AK_PLAIN);
-    aw_put(a + 0x400, a + 0x500, f, 1, 0);
-    aw_put(a + 0x400, a + 0x500, f + 1, 2, 0);
-    plat_mutex_lock(&aw_lock);
-    if (bad) {
-    } else if (naw != 3 || aw[0].k != 0) bad = 11;
-    else if (aw[1].k != AK_PLAIN) bad = 12;
-    else if (aw[2].k != AK_MULTI || aw[2].fence != f + 1) bad = 13;
-    naw = 0;
-    plat_mutex_unlock(&aw_lock);
-    aw_add(a, a + 0x100, f, 0);
-    aw_add(a + 0x80, a + 0x200, f + 1, 0);
-    aw_add(a, a + 0x100, f, 0);   // the same range again: no new entry
-    plat_mutex_lock(&aw_lock);
-    if (bad) {
-    } else if (naw != 2) bad = 1;
-    else if (aw_writer(a, a + 0x40, 0, UINT64_MAX) != f) bad = 2;
-    else if (aw_writer(a + 0xc0, a + 0xd0, 0, UINT64_MAX) != f + 1) bad = 3;
-    else if (aw_writer(a + 0xc0, a + 0xd0, 0, f + 1) != f) bad = 4;   // below the value being recorded
-    else if (aw_writer(a + 0x200, a + 0x300, 0, UINT64_MAX)) bad = 5;   // touching, not overlapping
-    if (!bad) {
-        aw_prune(f);
-        if (naw != 1 || aw_writer(a, a + 0x40, f, UINT64_MAX)) bad = 6;
-    }
-    int fill = AW_N - naw;   // the entry check 6 left stays: fill up to exactly AW_N, so only the next add joins
-    plat_mutex_unlock(&aw_lock);
-    for (int i = 0; !bad && i < fill; i++)
-        aw_add(a + 0x1000 * (uint64_t)(i + 1), a + 0x1000 * (uint64_t)(i + 1) + 0x10, f + 2, 0);
-    uint64_t lo = a + 0x1000 * (AW_N + 8);
-    if (!bad) aw_add(lo, lo + 0x10, f + 3, 0);   // full: joined with the nearest
-    plat_mutex_lock(&aw_lock);
-    if (!bad && (naw != AW_N || aw_joined != joined0 + 1 || aw_writer(lo, lo + 0x10, 0, UINT64_MAX) != f + 3)) bad = 7;
-    memcpy(aw, saved, sizeof aw);
-    naw = n0, aw_peak = peak0, aw_joined = joined0;
-    plat_mutex_unlock(&aw_lock);
-    return bad;
-}
-
 void vk_mem_ahead_log(void) {
+    int most;
+    uint64_t joined;
+    land_stats(&most, &joined);
     plat_mutex_lock(&aw_lock);
     rt_log("mem: sync-ahead in place: the game waited for a GPU write it reads %llu times, %.1f ms in all, longest "
            "%.2f ms; mirror syncs staged on the CPU %.1f MiB in %llu prologues, %.1f ms, waited for an earlier "
-           "write-back %llu times, %.1f ms, longest %.2f ms; synced in place %.1f MiB; pending writes at most %d, %llu "
-           "joined", (unsigned long long)ah_rd_waits, qpc_ms(ah_rd_ns), qpc_ms(ah_rd_max), ah_stage_bytes / 1048576.0,
+           "write-back %llu times, %.1f ms, longest %.2f ms; synced in place %.1f MiB; pending writes at most %d, "
+           "joined %llu times", (unsigned long long)ah_rd_waits, qpc_ms(ah_rd_ns), qpc_ms(ah_rd_max), ah_stage_bytes / 1048576.0,
            (unsigned long long)ah_stage_n, qpc_ms(ah_stage_ns), (unsigned long long)ah_ov_waits, qpc_ms(ah_ov_ns),
-           qpc_ms(ah_ov_max), ah_inplace_bytes / 1048576.0, aw_peak, (unsigned long long)aw_joined);
+           qpc_ms(ah_ov_max), ah_inplace_bytes / 1048576.0, most, (unsigned long long)joined);
     rt_log("mem: sync-ahead waits for the writing part: game reads %llu (%.1f ms) and staged syncs %llu (%.1f ms) "
            "waited for a part before their writer's last; staged syncs waited for an earlier part of their own value "
            "%llu times, %.1f ms; parts that merged mirrors back %llu, made GPU writes visible to the CPU %llu",
@@ -1712,7 +1573,7 @@ void vk_mem_gpu_pending(uint64_t addr, uint64_t size) {
     if (vk_ahead_g.lag && size) {
         uint64_t f = vk_exec_recording_fence(), seq = f ? part_seq_now() : 0;
         if (seq) part_direct = 1;   // the part's end makes it visible to the CPU (vk_mem_mirror_part_end)
-        int k = AK_PLAIN;
+        int plain = 1;
         if (mask_wanted()) {   // into a mirror: the merge's or the write-back's entry says how it reaches guest memory
             plat_mutex_lock_shared(&pool_lock);
             const pidx_ent *e = pidx_find(&pool_index, addr, size);
@@ -1721,10 +1582,10 @@ void vk_mem_gpu_pending(uint64_t addr, uint64_t size) {
             // recorded this write against the imported buffer before another one's first use made the mirror.
             if (r && r->kind == POOL_IMPORT && __atomic_load_n(&r->mstate, __ATOMIC_ACQUIRE) == MS_ON &&
                 __atomic_load_n(&r->mk_sub, __ATOMIC_RELAXED) != __atomic_load_n(&msub, __ATOMIC_RELAXED))
-                k = 0;
+                plain = 0;
             plat_mutex_unlock_shared(&pool_lock);
         }
-        aw_put(addr, addr + size, f ? f : vk_sync_issued() + 1, seq, k);
+        land_put(addr, addr + size, f ? f : vk_sync_issued() + 1, seq, plain);
     }
     if (!shadow_on || !size) return;
     uint64_t lo = addr, hi = addr + size;
@@ -2846,8 +2707,8 @@ static int merge_back(VkCommandBuffer cb, uint64_t fence, uint64_t seq) {
     int m = wb_merge_record(cb, snl_merged, fence);
     if (m && vk_ahead_g.lag)
         for (int i = snl_merged; i < nsnl; i++)
-            aw_put(snl[i].r->import_lo + snl[i].off, snl[i].r->import_lo + snl[i].off + snl[i].size, fence, seq,
-                   masks && mask_held(snl[i].r, fence) ? 0 : AK_PLAIN);
+            land_put(snl[i].r->import_lo + snl[i].off, snl[i].r->import_lo + snl[i].off + snl[i].size, fence, seq,
+                     !(masks && mask_held(snl[i].r, fence)));
     if (m && vk_ahead_on)   // the merge writes guest memory when the GPU runs it
         for (int i = snl_merged; i < nsnl; i++) vk_ahead_read(snl[i].r->import_lo + snl[i].off, snl[i].size, AH_WBM, fence);
     if (!m) {   // no range list: copy them plainly
@@ -3048,7 +2909,7 @@ static void rs_take(void) {
 //   after every earlier submission, behind a barrier from all commands' memory writes (vk_mem_mirror_prologue):
 //   in-place storage writes, copies and fills into the imported buffer are done and visible when the copy reads it;
 // - TOTK_SYNC_AHEAD=1 in place copies the range on the CPU instead (stage_ranges), after waiting for the newest earlier
-//   value that writes into it (aw, which lists in-place GPU writes into guest memory as well as write-backs);
+//   value that writes into it (vk_landing.c, which lists in-place GPU writes into guest memory as well as write-backs);
 // - mirror_create stamps mgen after the snapshot of the pool's regions, so CPU writes from then on are synced again;
 // - its generation bump drops every binding resolved to the imported buffer (vk_mem_gen); none outlives a submission
 //   anyway, as vk_mem_mirror_begin bumps it too.
@@ -3181,7 +3042,7 @@ static void free_shadow_stg(void *arg) {
 // TOTK_SYNC_AHEAD=1 in place (vk_ahead_g.msync): the sealed sync ranges a[0..n) are copied out of guest memory into
 // staging now, on the replay thread, and the GPU copies the staging into the mirrors: the frame wait returns only after
 // the replay submitted the value (nvn_sync.c gfx_replay_wait_value), so the GPU gets this frame's bytes even when
-// it runs the copy after the game wrote the next frame's. A range an earlier value still writes back into (aw) would
+// it runs the copy after the game wrote the next frame's. A range an earlier value still writes back into (vk_landing.c) would
 // lose those GPU words, which a copy on the GPU timeline would have read after them. When that value's writes there are
 // all word merges that set its change mask, the range is copied with the merge shader past the words the mask marks
 // (mode 2, change masks above); otherwise the part that wrote them back is waited for first (mirror_lock released
@@ -3209,25 +3070,19 @@ static void stage_ranges(VkCommandBuffer cb, MRange *a, int n, uint64_t fence) {
     while (csmk < n) grow((void **)&smk, &csmk, sizeof *smk);
     int masks = mask_wanted() && WM.ok, nmask = 0, nolder = 0, pq = 0;
     uint64_t fb[MF_N] = {0}, mwords = 0, wold = 0, pdone = 0, landed = 0;
-    plat_mutex_lock(&aw_lock);
-    aw_prune(done);
     for (int i = 0; i < n; i++) {
         smk[i] = 0;
-        if (!naw) continue;
         PoolRec *r = a[i].r;
-        uint64_t lo = r->import_lo + a[i].off, hi = lo + a[i].size, x = 0;
-        int older = 0, plain = 0;
-        for (int j = 0; j < naw; j++) {
-            if (aw[j].lo >= hi || aw[j].hi <= lo) continue;
-            // this value's earlier parts: a part number below the part this prologue precedes, so already submitted
-            if (aw[j].fence == fence && cur && aw[j].seq && aw[j].seq < cur && aw[j].seq > self) self = aw[j].seq;
-            if (aw[j].fence > done && aw[j].fence < fence && aw[j].fence > x) x = aw[j].fence;
-        }
+        uint64_t lo = r->import_lo + a[i].off, hi = lo + a[i].size;
+        // A part before the one this prologue belongs to is submitted already.
+        uint64_t mine = land_part_before(lo, hi, fence, cur);
+        if (mine > self) self = mine;
+        Landing l = land_newest(lo, hi, done, fence);
+        uint64_t x = l.value, q = l.part;
         if (!x) continue;
         // Every part of x that wrote the range is past on the GPU (its merges landed in guest memory; earlier values
         // finished before x's first part): the copy below reads their words, a plain copy is exact, and the CPU's
         // writes after a merge landed reach the mirror too, which a masked copy would leave to the resync.
-        uint64_t q = aw_seq(lo, hi, x);
         if (q) {
             if (!pq) pdone = vk_sync_part_done(), pq = 1;
             if (q <= pdone) {
@@ -3235,17 +3090,11 @@ static void stage_ranges(VkCommandBuffer cb, MRange *a, int n, uint64_t fence) {
                 continue;
             }
         }
-        // Only the newest writer x's words can be masked. Writes of earlier values (an entry of theirs, or one of x's
-        // that stands for one, AK_MULTI) are waited for: the whole value x - 1, which the GPU finishes before any part
-        // of x, so the copy below reads their words from guest memory.
-        for (int j = 0; j < naw; j++) {
-            if (aw[j].lo >= hi || aw[j].hi <= lo || aw[j].fence <= done || aw[j].fence > x) continue;
-            if (aw[j].fence < x || (aw[j].k & AK_MULTI)) older = 1;
-            if (aw[j].fence == x) plain |= (aw[j].k & AK_PLAIN) != 0;
-        }
+        // Only the newest writer x's words can be masked. Writes of earlier values are waited for: the whole value x - 1,
+        // which the GPU finishes before any part of x, so the copy below reads their words from guest memory.
         int why = -1;
         if (!masks) why = MF_N;   // not counted
-        else if (plain) why = MF_PLAIN;
+        else if (l.plain) why = MF_PLAIN;
         else if (!r->kbuf) why = MF_NOMASK;
         else if (!mask_held(r, x)) why = MF_REUSED;
         else if (((a[i].off | a[i].size) & 3) || a[i].size > MERGE_MAX) why = MF_SIZE;
@@ -3255,14 +3104,15 @@ static void stage_ranges(VkCommandBuffer cb, MRange *a, int n, uint64_t fence) {
         }
         if (why < 0) {
             smk[i] = x, nmask++, mwords += a[i].size / 4;
-            if (older && x - 1 > wold) wold = x - 1;
-            nolder += older;
+            if (l.older && x - 1 > wold) wold = x - 1;
+            nolder += l.older;
             continue;
         }
         if (why < MF_N) fb[why]++;
         if (x > w) w = x, wseq = q;
-        else if (x == w) wseq = seq_join(wseq, q);
+        else if (x == w) wseq = !wseq || !q ? 0 : wseq > q ? wseq : q;
     }
+    plat_mutex_lock(&aw_lock);
     if (nmask) ah_mask_n++, ah_mask_ranges += (uint64_t)nmask, ah_mask_words += mwords, ah_mask_older += (uint64_t)nolder;
     for (int k = 0; k < MF_N; k++) ah_mask_fb[k] += fb[k];
     ah_landed += landed;
@@ -3582,7 +3432,7 @@ int vk_mem_mirror_end(VkCommandBuffer cb, uint64_t fence) {
         for (int i = 0; i < nwbl; i++) wbl[i].r->wb_sub = msub;
         if (vk_ahead_g.lag)
             for (int i = 0; i < nwbl; i++)
-                aw_add(wbl[i].r->import_lo + wbl[i].off, wbl[i].r->import_lo + wbl[i].off + wbl[i].size, fence, seq);
+                land_put(wbl[i].r->import_lo + wbl[i].off, wbl[i].r->import_lo + wbl[i].off + wbl[i].size, fence, seq, 1);
         if (vk_ahead_on)
             for (int i = 0; i < nwbl; i++) vk_ahead_read(wbl[i].r->import_lo + wbl[i].off, wbl[i].size, AH_WB, fence);
         mrep.wb_ranges += (uint64_t)nwbl;
@@ -4465,4 +4315,5 @@ void vk_mem_shutdown(void) {
     nphys = 0;
     plat_mutex_unlock(&pool_lock);
     pg_shutdown();
+    land_reset();
 }
