@@ -508,7 +508,6 @@ When a player mod replaces the UI layout archive (`UI/LayoutArchive/Common.Produ
 | `txd_transpose` (default `1`) | `0` turns off the swap of gradient components for gradient texture samples. | Terrain textures turned across the screen show crawling patches again. | Caution |
 | `ub_overlay` (default `1`) | `0` copies each uniform update inside a pass into its buffer at once, ending the pass with a full barrier; `ab` alternates with the `ab` blocks. | With `0` scenes with many updated blocks (the terrain, the sky islands) take longer on the GPU; `TOTK_TRACE=perf` prints how many updates stayed in their pass. | Caution |
 | `ub_overlay_out` (default `1`) | `0` copies each uniform update between passes into its buffer at once, behind a full barrier of its own; `ab` alternates with the `ab` blocks. Needs `ub_overlay`. | With `0` a run of updates before a pass costs a full GPU barrier each; `TOTK_TRACE=perf` prints how many updates between passes were overlaid. | Caution |
-| `ub_reuse` (default `1`) | A uniform block that an update of this submission covers only in part is bound from a merged copy (its bytes, then the updates on top); `1` binds the last copy of the same range again while the newest update over it, the snapshot state and the command buffer are unchanged, and lets the next draw with equal inputs skip its descriptor build; `0` makes a new 64 KiB copy for every binding; `check` makes the new copy beside every reuse and logs the reuses whose bytes differ (on the perf line with `trace = perf`). [More](#ub_reuse) | `0` costs about a millisecond of replay a frame on the sky islands; `check` costs more than `0`. | Safe |
 | `ubo_snapshot` (default `1`) | `0` binds live memory for uniform blocks; `ab` alternates with the `ab` blocks. | Without snapshots late draws read another object's matrix, so objects can be drawn in the wrong place. | Risky |
 | `null_attach` (default `auto`) | `auto` turns it on for AMD's LLPC drivers with dynamic colour blend, where the Ultrahand, Fuse and Ascend target pick breaks without it (#1971); `1` gives the colour slots of a render pass that hold no target, below its last target, a dummy attachment (an `R8_UNORM` image covering the pass, writes masked off, loads and stores `DONT_CARE`) instead of a null image view; the pipelines name that format for those slots. [More](#null_attach) | One or two dummy images per scene resolution (1.4 MiB at 1600x896, at most 24, freed when the device goes); pipelines with empty slots are built again once. | Caution |
 | `vk_no_float64` (default `0`) | `1` clears the 64-bit float feature, so the translator lowers FP64 to FP32. | Shaders change, so the shader cache entries for it are made again; precision of FP64 shaders drops. | Caution |
@@ -613,12 +612,6 @@ Whether the pipeline cache autosave holds back pipeline builds while it copies t
 Percent of the device-local memory budget above which released textures are dropped, 0 to 100; `0` is off. First those the game has overwritten with a later texture and left alone for 30 s, then those that can be uploaded again.
 
 **Effect of changing it.** A low value drops textures sooner and re-uploads them; `0` keeps them and lets the card spill into system memory. Also a slider in the menu.
-
-#### `ub_reuse`
-
-A uniform block that an update of this submission covers only in part is bound from a merged copy (its bytes, then the updates on top); `1` binds the last copy of the same range again while the newest update over it, the snapshot state and the command buffer are unchanged, and lets the next draw with equal inputs skip its descriptor build; `0` makes a new 64 KiB copy for every binding; `check` makes the new copy beside every reuse and logs the reuses whose bytes differ (on the perf line with `trace = perf`).
-
-**Effect of changing it.** `0` costs about a millisecond of replay a frame on the sky islands; `check` costs more than `0`.
 
 #### `null_attach`
 

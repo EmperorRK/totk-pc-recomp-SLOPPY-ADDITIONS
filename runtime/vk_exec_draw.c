@@ -2,8 +2,7 @@
 // vk_exec_op_draw behind vk_exec.c's weak hook. The bind ops fill the VkExec slots; a draw opens the pass, resolves the
 // bound program to translated shaders (the translator's answers come from the bound state), asks vk_pipeline.c for the
 // pipeline, pushes (or allocates) set 0 as VkPipeInfo.bindings says and records the dynamic state, vertex and index
-// buffers and the draw. A dispatch ends the pass and does the same for the compute shader. UPDATE_UB is a buffer copy
-// from transient memory between full barriers.
+// buffers and the draw. A dispatch ends the pass and does the same for the compute shader.
 //
 // Per command buffer the replay keeps transient memory (support buffers, copied uniform ranges, generated indices),
 // descriptor pools, image views and the storage-buffer ranges the GPU may write; all of it is freed, and the ranges are
@@ -46,9 +45,11 @@
 #include "vk_texdesc.h"
 #include "vk_transient.h"
 #include "vk_twin.h"
+#include "vk_ubupdate.h"
 #include "vk_views.h"
 #include "vk_shader_sel.h"
 #include "vk_binds.h"
+#include "vk_bufdesc.h"
 #include "vk_drawstate.h"
 #include "vk_streams.h"
 #include "vk_itempick.h"
@@ -64,7 +65,7 @@
 #define SUP_IN 12             // support_in: viewport size, point size, pcss_depth and pcss_scale per cascade, pcss.x
 #define ONESHOT_WAIT_MS 30000u   // prepare_draw: how long a one-shot draw waits for its pipeline before it is skipped
 
-enum { W_PROGRAM, W_SHADER, W_PIPELINE, W_NO_VS, W_INDEX, W_UB, W_BIND, W_SSBO_ALIGN, W_SSBO_SLOT, W_RESTART, W_INDIRECT, W_PROGRAM_SET, W_COUNT };
+enum { W_PROGRAM, W_SHADER, W_PIPELINE, W_NO_VS, W_INDEX, W_BIND, W_RESTART, W_INDIRECT, W_PROGRAM_SET, W_COUNT };
 
 static void warn_once(int key, const char *fmt, ...) {
     static volatile int32_t seen[W_COUNT];
@@ -84,30 +85,8 @@ typedef struct {
     VkBuffer sup_buf;
     VkDeviceSize sup_off;
     int sup_valid;
-    uint8_t c0[3][VK_C0_BYTES];          // last c0 bank per stage (vertex, fragment, compute) and where it lives
-    VkBuffer c0_buf[3];
-    VkDeviceSize c0_off[3];
-    int c0_valid[3];
-    struct { p_bind_buf ssbo[16], ubo[16]; uint32_t dim[3], binst; } c0_in[3];   // what vk_c0_fill read for c0[k]
     int last_valid;                      // VkExecDraw.last is a draw of this command buffer
 } CbState;
-
-// Uniform updates of the submission being replayed that stay in their pass (op_update_ub, TOTK_UB_OVERLAY): the
-// bookkeeping of vk_uboverlay.h, whose submission it is, and the counts of the perf line.
-static struct {
-    int mode;                  // rt_knob: 0 off, 1 on, 2 ab; -1 unread
-    uint64_t fence;            // the submission the bookkeeping belongs to
-    UboOverlay u;
-    struct { uint64_t updates, kept, kept_out, flushes, copies, binds, merged, reused, mixed, in_pass, out_pass, early; } c;
-} OV = {.mode = -1};
-
-// The inline uniform updates of the submission being replayed (upd_note).
-#define UPD_N 4096
-typedef struct {
-    uint64_t fence;                      // the submission the entries belong to
-    uint32_t n;                          // updates noted in it
-    VkExecUpd u[UPD_N];
-} UpdRing;
 
 // The image and the levels [l0, l1) and layers [a0, a1) a texture's view covers.
 typedef struct { VkImage image; uint32_t l0, l1, a0, a1; } SubRange;
@@ -124,11 +103,6 @@ typedef struct {
 } LastDraw;
 static int bind_inc_mode(void);
 static void keep_wrong(const char *what, uint32_t now, uint32_t kept);
-
-// TOTK_USNAP_BINDS, per stage and uniform slot (ubo_info): the snapshot region the slot's last bind got from the
-// submission's list (raddr, rserial: the bound address and vk_usnap_binds' serial it holds for), and the binding ub_bind
-// last answered "no overlay" for (addr, size) under the overlay list's generation and submission (ovgen, ovfence).
-typedef struct { uint64_t raddr, rserial, addr, size, ovgen, ovfence; int32_t reg; } UbSlot;
 
 #define FK_MAX 32   // TOTK_FB_KEY: texture handles a feedback scan keeps; a shader that samples more scans in full
 
@@ -156,25 +130,19 @@ typedef struct VkExecDraw {
     VkDrawState *state;                  // vk_drawstate.h
     VkStreams *streams;                  // vk_streams.h
     VktdTable *textures;                 // vk_texdesc.h
-    int short_lived;                     // the descriptor being made reads a copy made for this draw alone
+    VkbfTable *buffers;                  // vk_bufdesc.h
     struct { int ok; uint64_t epoch; VkbStamps s; } stamps;   // read_stamps' last answer
-    uint32_t c0_dim[3], c0_binst;        // the dispatch size and base instance of the draw or dispatch being bound
+    uint32_t base_instance;              // of the draw being bound
     uint32_t fb_self, fb_wr;             // the draw being prepared: colour attachments it samples in the feedback layout
                                          // and also writes; colour attachments it writes (feedback_split)
     int fb_pos;                          // with fb_self: its vertex shader reads location 0 as 3 or 4 floats
     uint64_t dispatch;                   // op_dispatch*: the number of the dispatch whose resources are being bound, else 0
     uint64_t wait_frame, wait_left_ns;   // prepare_draw: full-screen pipeline waits left in this frame
-    uint64_t usnap_hits;                 // ubo_info's bindings from the uniform snapshot, until vk_exec_draw_flush
     FbMemo FM[FM_N];
-    UpdRing UPD;
     struct { uint64_t addr; float key[8], out[8]; int valid; } PCSS;   // pcss_cascades' last camera block and answer
     // TOTK_FB_KEY: the last full feedback scan's handles in the shader's resource order, the attachments each one
     // samples, and the shader, pass and slot generation the scan ran under (feedback_scan)
     struct { const GfxShader *fs; uint32_t gen, pass, n; int ok; uint64_t h[FK_MAX]; uint32_t r[FK_MAX]; } FK;
-    // TOTK_USNAP_BINDS (ub_cursor): the submission's bind list and the position of the next OP_BIND_UBO in it (ok 0:
-    // none, or out of step), and per stage and uniform slot what ubo_info may take without a lookup (UbSlot).
-    struct { uint64_t fence, serial; const uint64_t *addr; const int32_t *reg; uint32_t n, i; int mode, ok; } UC;
-    UbSlot US[6][18];
     FbSplitCache *FBS;                   // feedback_split's, allocated at its first split
 } VkExecDraw;
 
@@ -188,7 +156,7 @@ static VkExecDraw *draw_new(VkExec *ex) {
     D->state = vkd_new(bind_inc_mode());
     D->streams = vst_new(bind_inc_mode());
     D->textures = vktd_new();
-    D->UC.fence = UINT64_MAX;   // no submission's
+    D->buffers = vkbf_new();
     return ex->draw = D;
 }
 
@@ -196,8 +164,7 @@ static VkExecDraw *draw_new(VkExec *ex) {
 void vk_exec_draw_flush(VkExec *ex) {
     if (!ex->draw) return;
     VkExecDraw *D = ex->draw;
-    vk_usnap_hits_add(D->usnap_hits);
-    D->usnap_hits = 0;
+    vkbf_flush_counts(D->buffers);
     if (!ex->chunked) {
         VkbCounts c = vkb_take_counts(D->binds);
         uint64_t *to = (uint64_t *)&bind_counts, *from = (uint64_t *)&c;
@@ -210,7 +177,7 @@ void vk_exec_draw_new_cb(VkExec *ex) {
     vk_exec_dirty_all(ex);
     if (!ex->draw) return;
     memset(&ex->draw->B, 0, sizeof ex->draw->B);
-    vkb_forget(ex->draw->binds), vkd_forget(ex->draw->state), vst_forget(ex->draw->streams);
+    vkb_forget(ex->draw->binds), vkd_forget(ex->draw->state), vst_forget(ex->draw->streams), vkbf_forget(ex->draw->buffers);
     ex->draw->FK.ok = 0;   // TOTK_FB_KEY: a new command buffer scans in full once
 }
 
@@ -236,15 +203,13 @@ static VkTransient *cb_res(VkExec *ex) {
     if (!D->cur || D->cur_fence != ex->fence) {
         D->cur = vkt_open(ex->fence), D->cur_fence = ex->fence;   // the one before may be gone already
         memset(&D->B, 0, sizeof D->B);
-        vkb_forget(D->binds), vkd_forget(D->state), vst_forget(D->streams);
+        vkb_forget(D->binds), vkd_forget(D->state), vst_forget(D->streams), vkbf_forget(D->buffers);
     }
     return D->cur;
 }
+VkTransient *vk_exec_transient(VkExec *ex) { return cb_res(ex); }
 
 static uint8_t *scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *off) { return vkt_alloc(cb_res(ex), size, buf, off); }
-
-static int ub_bind(VkExec *ex, uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
-static void ub_written(VkExec *ex, uint64_t addr, uint64_t n);
 
 static void feedback_copies_release(VkCtx *c);
 
@@ -335,390 +300,16 @@ static int nvn_stage_of(int gfx_stage) {
     return gfx_stage == GFX_STAGE_VS ? NVN_STAGE_VS : gfx_stage == GFX_STAGE_FS ? NVN_STAGE_FS : NVN_STAGE_CS;
 }
 
-static VkDescriptorBufferInfo zero_info(uint64_t max) {
-    return (VkDescriptorBufferInfo){vkv_nothing.buf, 0, max < VKV_ZEROS ? max : VKV_ZEROS};
-}
-
-// A buffer descriptor for [addr, addr+size) of guest memory: its backing (a pool's VRAM mirror when it has one) when
-// aligned, a copy in transient memory when the backing is host memory with an unaligned offset. 0 when neither works.
-// written: the shader stores into it (a mirror's range goes back to guest memory at the end of the submission).
-static int bind_range(VkExec *ex, uint64_t addr, uint64_t size, uint64_t align, uint64_t max, int use, int written,
-                      VkDescriptorBufferInfo *out) {
-    VkMemSpan sp;
-    if (!addr || !vk_mem_resolve(addr, 1, &sp)) return 0;
-    uint64_t n = size && size < sp.avail ? size : sp.avail;
-    if (n > max) n = max;
-    if (!n) return 0;
-    if (!written && (use == VK_MUSE_UBO || use == VK_MUSE_SSBO) && ub_bind(ex, addr, n, align, out)) {
-        vk_mem_count(VK_MCLS_SCRATCH, use, n);
-        return 1;
-    }
-    if (sp.offset % align == 0) {
-        VK_MEM_USE(sp, n);
-        VK_AHEAD_READ(sp, addr, n, use);
-        if (written) ub_written(ex, addr, n);
-        *out = (VkDescriptorBufferInfo){sp.buffer, sp.offset, n};
-        if (written)
-            vk_mem_gpu_wrote_shader(&sp, n), vk_usnap_drop_at(addr, n, ex->chunked ? ex->drop_n : 0),
-                vk_exec_ub_foreign(ex, addr, n);
-        vk_mem_count(sp.cls, use, n);
-        VK_MEM_BOUND(sp);
-        return 1;
-    }
-    if (sp.alloc) return 0;
-    VkBuffer b;
-    VkDeviceSize o;
-    ex->draw->short_lived = 1;
-    memcpy(scratch(ex, n, &b, &o), (const void *)(uintptr_t)addr, n);
-    vk_mem_count(sp.cls, VK_MUSE_CPU_READ, n);
-    vk_mem_count(VK_MCLS_SCRATCH, use, n);
-    *out = (VkDescriptorBufferInfo){b, o, n};
-    return 1;
-}
-
-static void c0_table(uint8_t *at, const p_bind_buf b[16]) {
-    for (int r = 0; r < 16; r++) {
-        uint64_t a = b[r].addr;
-        uint32_t n = (uint32_t)b[r].size;
-        memcpy(at + 16 * r, &a, 8);
-        memcpy(at + 16 * r + 8, &n, 4);
-    }
-}
-
-// The driver constant bank c0 as GLSLC-compiled shaders read it. Storage-buffer tables {u64 address, u32 size} every
-// 16 bytes at 0x110 (vertex), 0x510 (fragment), 0x310 (compute): Ryujinx's GlobalToStorage fallback loads each
-// candidate base from here and compares the global pointer against it. Compute: dispatch size at 0x200, the uniform
-// buffer table at 0x210 + 16 r. Graphics: the largest point size (Maxwell's limit, GLSLC clamps gl_PointSize to it) at
-// 0x610, the base instance at 0x644. Other stages: zeros. Unbound slots read zero, since the replay keeps them zero.
-// Layout: nxnative dm/gfx/nvn/nvn_mtl.m (MIT).
-void vk_c0_fill(uint8_t bank[VK_C0_BYTES], int stage, const p_bind_buf ssbo[16], const p_bind_buf ubo[16],
-                const uint32_t dispatch[3], uint32_t base_instance) {
-    memset(bank, 0, VK_C0_BYTES);
-    int base = stage == NVN_STAGE_VS ? 0x110 : stage == NVN_STAGE_FS ? 0x510 : stage == NVN_STAGE_CS ? 0x310 : -1;
-    if (base < 0) return;
-    c0_table(bank + base, ssbo);
-    if (stage == NVN_STAGE_CS) {
-        memcpy(bank + 0x200, dispatch, 12);
-        c0_table(bank + 0x210, ubo);
-        return;
-    }
-    const float max_point = 2047.0f;
-    memcpy(bank + 0x610, &max_point, 4);
-    memcpy(bank + 0x644, &base_instance, 4);
-}
-
-static int c0_on(void) {   // TOTK_FIX_C0=0: c0 reads zeros instead of the driver constants
-    static int on = -1;
-    if (on < 0) {
-        on = cfg_bool("TOTK_FIX_C0");
-    }
-    return on;
-}
-
-// c0 from replay scratch; a bank equal to the stage's previous one reuses its range, so it costs no copy.
-static VkDescriptorBufferInfo c0_info(VkExec *ex, int st) {
-    VkExecDraw *D = ex->draw;
-    int k = st == NVN_STAGE_VS ? 0 : st == NVN_STAGE_FS ? 1 : 2;
-    // vk_c0_fill reads the storage slots, and the uniform slots and dispatch size for compute or the base instance for
-    // graphics: equal inputs give the same bank, so neither the fill nor the 2 KiB compare is needed.
-    if (st == NVN_STAGE_VS || st == NVN_STAGE_FS) {
-        if (D->B.c0_valid[k] && D->B.c0_in[k].binst == D->c0_binst &&
-            MX_EQ(D->B.c0_in[k].ssbo, ex->ssbo[st], sizeof D->B.c0_in[k].ssbo))
-            return (VkDescriptorBufferInfo){D->B.c0_buf[k], D->B.c0_off[k], VK_C0_BYTES};
-        MX_CPY(D->B.c0_in[k].ssbo, ex->ssbo[st], sizeof D->B.c0_in[k].ssbo);
-        D->B.c0_in[k].binst = D->c0_binst;
-    } else {
-        typeof(D->B.c0_in[0]) in;
-        memset(&in, 0, sizeof in);
-        memcpy(in.ssbo, ex->ssbo[st], sizeof in.ssbo);
-        memcpy(in.ubo, ex->ubo[st], sizeof in.ubo), memcpy(in.dim, D->c0_dim, sizeof in.dim);
-        if (D->B.c0_valid[k] && MX_EQ(&in, &D->B.c0_in[k], sizeof in))
-            return (VkDescriptorBufferInfo){D->B.c0_buf[k], D->B.c0_off[k], VK_C0_BYTES};
-        D->B.c0_in[k] = in;
-    }
-    uint8_t tmp[VK_C0_BYTES];
-    vk_c0_fill(tmp, st, ex->ssbo[st], ex->ubo[st], D->c0_dim, D->c0_binst);
-    if (!D->B.c0_valid[k] || MX_NE(tmp, D->B.c0[k], VK_C0_BYTES)) {
-        MX_CPY(scratch(ex, VK_C0_BYTES, &D->B.c0_buf[k], &D->B.c0_off[k]), tmp, VK_C0_BYTES);
-        MX_CPY(D->B.c0[k], tmp, VK_C0_BYTES);
-        D->B.c0_valid[k] = 1;
-    }
-    return (VkDescriptorBufferInfo){D->B.c0_buf[k], D->B.c0_off[k], VK_C0_BYTES};
-}
-
-// The buffer range limits, read once: the device's properties are a cold cache line on every binding of every draw.
-static struct { uint64_t ubo_max, ubo_align, sbo_max, sbo_align; } LIM;
-
-static void limits_init(void) {
-    const VkPhysicalDeviceLimits *l = &vk_ctx()->props.limits;
-    LIM.ubo_align = l->minUniformBufferOffsetAlignment, LIM.sbo_max = l->maxStorageBufferRange;
-    LIM.sbo_align = l->minStorageBufferOffsetAlignment;
-    __atomic_store_n(&LIM.ubo_max, l->maxUniformBufferRange, __ATOMIC_RELEASE);
-}
-
 // Per-object motion (section at the end): while it records a draw again, these replace the uniform bindings of the
 // vertex stage's slots 18-20 (last frame's camera, bones and place) and the fragment stage's slot 3 (its parameters).
 // Per thread: the other chunks' draws go on meanwhile and keep their own bindings.
 static _Thread_local int mo_ovr_on;
 static _Thread_local VkDescriptorBufferInfo mo_ovr[2][32];   // [vertex, fragment][slot]; buffer 0: not replaced
 
-// ---- TOTK_USNAP_BINDS (1 default, 0, ab, check; read per submission by vk_usnap.c, vk.h vk_usnap_binds)
-// A uniform build (ubo_info, slots 3..20) without the two lookups that depend only on the bound address and on state
-// the submission changes rarely:
-// - the snapshot copy: the region of each uniform bind of the submission comes from the snapshot build, which probes
-//   the regions' direct index for every bind of the submit's list in one loop (vk_usnap.c binds_build). The replay
-//   walks the same list in the same order: at each OP_BIND_UBO the next entry must hold the bind's address, else the
-//   list is left for the rest of the submission (ub_cursor). The slot keeps that region (UbSlot.reg), and ubo_info
-//   passes it to vk_usnap_find_reg, which is vk_usnap_find without its index probe; the index is built once per
-//   submission, so the region is the one the probe would find.
-// - the overlay scan: ub_bind's "no overlay touches this binding" holds while the overlay list keeps its generation
-//   (OV.u.gen, bumped by every change of the list and with each new submission) and the binding its address and size;
-//   the slot keeps the last such answer (UbSlot.ovgen, ovfence) and ub_bind is not called again.
-// Neither in a chunk of a chunked replay (the scan's state, per-op drops). check: both lookups as before, compared
-// with what the slot keeps; the differences and the counts go to the log (ubx_log).
-static struct { uint64_t frame, frames, builds, reg, none, checked, differ, ov_differ, desync, binds; } UBX;
-
-static void ubx_log(void) {
-    uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    if (f == UBX.frame) return;
-    UBX.frame = f;
-    if (++UBX.frames % 600) return;
-    double k = UBX.builds ? 100.0 / (double)UBX.builds : 0;
-    rt_log("usnap binds check: %llu uniform builds, %.1f%% with a kept region, %.1f%% with a kept no-overlay answer; "
-           "%llu regions compared, %llu differed, %llu overlays found where the slot kept none; %llu binds walked, "
-           "%llu lists out of step", (unsigned long long)UBX.builds, UBX.reg * k, UBX.none * k,
-           (unsigned long long)UBX.checked, (unsigned long long)UBX.differ, (unsigned long long)UBX.ov_differ,
-           (unsigned long long)UBX.binds, (unsigned long long)UBX.desync);
-    UBX.builds = UBX.reg = UBX.none = UBX.binds = 0;
-}
-
-static void ubx_differ(int overlay, uint64_t addr, uint64_t n) {
-    uint64_t k = overlay ? UBX.ov_differ++ : UBX.differ++;
-    if (k < 8)
-        rt_log("usnap binds check: uniform binding %#llx+%#llx: %s", (unsigned long long)addr, (unsigned long long)n,
-               overlay ? "an overlay holds it where the slot kept none" : "the kept region gives another copy than the lookup");
-}
-
-// check, after the lookup gave found and *bi: what the slot's region gives.
-static void ubx_check(const UbSlot *u, int r, int none, int found, const VkDescriptorBufferInfo *bi, uint64_t addr,
-                      uint64_t n, uint64_t align) {
-    ubx_log();
-    UBX.builds++, UBX.none += (uint64_t)none;
-    if (!r) return;
-    UBX.reg++, UBX.checked++;
-    VkDescriptorBufferInfo b2;
-    int f2 = vk_usnap_peek_reg(u->reg, addr, n, UINT32_MAX, align, &b2);
-    if (f2 != found || (found && (b2.buffer != bi->buffer || b2.offset != bi->offset || b2.range != bi->range)))
-        ubx_differ(0, addr, n);
-}
-
-// OP_BIND_UBO outside a chunk: the next entry of the submission's bind list, its region kept with the slot.
-static void ub_cursor(VkExec *ex, const p_bind_buf *b) {
-    VkExecDraw *D = ex->draw;
-    if (D->UC.fence != ex->fence) {
-        VkUsnapBinds l;
-        D->UC.ok = vk_usnap_binds(&l);
-        D->UC.fence = ex->fence, D->UC.serial = l.serial, D->UC.addr = l.addr, D->UC.reg = l.reg, D->UC.n = l.n;
-        D->UC.i = 0, D->UC.mode = l.mode;
-    }
-    if (!D->UC.ok) return;
-    if (D->UC.mode == 3) UBX.binds++;
-    uint32_t i = D->UC.i++;
-    if (i >= D->UC.n || D->UC.addr[i] != b->addr) {
-        D->UC.ok = 0;
-        if (UBX.desync++ < 8)
-            rt_log("usnap binds: uniform bind %u of submission %llu (%#llx) is not the list's (%u binds): the list is left "
-                   "for the rest of the submission", i, (unsigned long long)ex->fence, (unsigned long long)b->addr, D->UC.n);
-        return;
-    }
-    if (b->stage >= 0 && b->stage < 6 && b->index >= 0 && b->index < 18) {
-        UbSlot *u = &D->US[b->stage][b->index];
-        u->raddr = b->addr, u->rserial = D->UC.serial, u->reg = D->UC.reg[i];
-    }
-}
-
-static VkDescriptorBufferInfo ubo_info(VkExec *ex, int st, int slot) {
+static VkDescriptorBufferInfo ubo_info(VkExec *ex, int st, int slot, int *lasting) {
     if (mo_ovr_on && (st == NVN_STAGE_VS || st == NVN_STAGE_FS) && slot >= 0 && slot < 32 && mo_ovr[st][slot].buffer)
-        return mo_ovr[st][slot];
-    if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
-    uint64_t max = LIM.ubo_max, align = LIM.ubo_align;
-    VkDescriptorBufferInfo bi;
-    if (slot == 0 && c0_on()) return c0_info(ex, st);
-    if (slot == 1 && ex->prog) {   // compiler constants stored after the shader code
-        const uint8_t *code;
-        uint32_t len, c1;
-        if (vks_code(ex, st, &code, &len, &c1)) {
-            if (c1 < len && bind_range(ex, (uint64_t)(uintptr_t)code + c1, len - c1, align, max, VK_MUSE_UBO, 0, &bi))
-                return bi;
-        }
-    } else if (slot >= 3 && slot - 3 < 18) {
-        const p_bind_buf *b = &ex->ubo[st][slot - 3];
-        VkExecDraw *D = ex->draw;
-        // TOTK_USNAP_BINDS (ub_cursor): this submission's side; never in a chunk
-        int um = !ex->chunked && D->UC.fence == ex->fence ? D->UC.mode : 0;
-        UbSlot *u = um && st < 6 ? &D->US[st][slot - 3] : NULL;
-        uint64_t n = b->size < max ? b->size : max;
-        if (b->size) {
-            // ub_bind answers "no overlay" again while the overlay list (OV.u.gen, OV.fence) and the binding stay
-            int none = u && u->ovgen == OV.u.gen && u->ovfence == ex->fence && u->addr == b->addr && u->size == b->size;
-            if (!(none && um == 1)) {
-                if (ub_bind(ex, b->addr, n, align, &bi)) {   // updated in this pass
-                    if (none) ubx_differ(1, b->addr, n);    // check: the memo said none
-                    vk_mem_count(VK_MCLS_SCRATCH, VK_MUSE_UBO, bi.range);
-                    return bi;
-                }
-                if (u) u->addr = b->addr, u->size = b->size, u->ovgen = OV.u.gen, u->ovfence = ex->fence;
-            }
-            // the slot's region only while this submission's list is in step (UC.ok: built, and the walk matched it so
-            // far) and the region was taken from it (rserial: vk_usnap_begin bumps the serial for every submission)
-            int r = u && D->UC.ok && u->rserial == D->UC.serial && u->raddr == b->addr, found;
-            if (r && um == 1) {   // the region the snapshot build gave this bind
-                found = vk_usnap_find_reg(u->reg, b->addr, n, UINT32_MAX, align, &bi, &D->usnap_hits);
-            } else {
-                found = vk_usnap_find(b->addr, n, ex->chunked ? ex->drop_n : UINT32_MAX, align, &bi, &D->usnap_hits);   // as of the submit call
-                if (um == 3) ubx_check(u, r, none, found, &bi, b->addr, n, align);
-            }
-            if (found) {
-                vk_mem_count(VK_MCLS_SCRATCH, VK_MUSE_UBO, bi.range);
-                return bi;
-            }
-        }
-        if (bind_range(ex, b->addr, b->size, align, max, VK_MUSE_UBO, 0, &bi)) return bi;
-    }
-    return zero_info(max);
-}
-
-// 1 when the shader loads the storage buffer's address from a user uniform block (cbuf_slot 3.., NVN uniform slot
-// cbuf_slot - 3, byte offset handle * 4). The Depths terrain reads its vertices through one, about 500 draws a frame;
-// with a zero buffer they collapse and the ground is missing. MacNativeGames resolves these the same way (NVN_RB_SBUFU,
-// games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m @ b75be8cf).
-static int ubo_ptr_res(const GfxShaderRes *r) {
-    return r->cbuf_slot >= 3 && r->cbuf_slot - 3 < 18;
-}
-
-// The inline uniform updates of the submission being replayed, newest last (a ring of UPD_N). op_update_ub writes them
-// into the buffer's GPU copy; guest memory gets them only from the write-back when the submission ends. The terrain
-// rewrites its pointer block this way before every draw, all at one address, so ubo_ptr reads the latest update that
-// covers the pointer, else memory. Payloads stay in the recorded command buffer for the whole replay.
-static void upd_note(VkExec *ex, const p_update_ub *u) {
-    VkExecDraw *D = ex->draw;
-    if (ex->chunked) {   // the scan listed it
-        ex->upd_n++;
-        return;
-    }
-    if (D->UPD.fence != ex->fence) D->UPD.fence = ex->fence, D->UPD.n = 0;
-    D->UPD.u[D->UPD.n++ % UPD_N] = (VkExecUpd){u->dst, u->dst + u->size, u->data};
-}
-
-// 1 when an update of this submission supplied [a, a+n).
-static int upd_read(const VkExec *ex, uint64_t a, void *out, size_t n);
-// coop_core.h: the same for coop_view.c
-int vk_exec_upd_read(const VkExec *ex, uint64_t a, void *out, size_t n) { return upd_read(ex, a, out, n); }
-static int upd_read(const VkExec *ex, uint64_t a, void *out, size_t n) {
-    VkExecDraw *D = ex->draw;
-    const VkExecUpd *u = ex->upd;   // a chunk: the scan's list of the submission, of which upd_n precede this op
-    uint32_t cnt = ex->upd_n, mask = UINT32_MAX;
-    if (!ex->chunked) {
-        if (D->UPD.fence != ex->fence) return 0;
-        u = D->UPD.u, cnt = D->UPD.n, mask = UPD_N - 1;
-    }
-    for (uint32_t i = cnt, end = cnt > UPD_N ? cnt - UPD_N : 0; i-- > end;) {
-        const VkExecUpd *e = &u[i & mask];
-        if (a >= e->hi || a + n <= e->lo) continue;
-        if (a < e->lo || a + n > e->hi) return 0;   // partly covered: memory
-        MX_CPY(out, e->data + (a - e->lo), n);
-        return 1;
-    }
-    return 0;
-}
-
-// Applies the updates of this submission that touch [a, a+n) onto out, oldest first (ub_bind's merged copies).
-static void upd_apply(const VkExec *ex, uint64_t a, uint8_t *out, size_t n) {
-    const UpdRing *U = &ex->draw->UPD;
-    if (U->fence != ex->fence) return;
-    for (uint32_t i = U->n > UPD_N ? U->n - UPD_N : 0; i < U->n; i++) {
-        const VkExecUpd *e = &U->u[i % UPD_N];
-        uint64_t lo = e->lo > a ? e->lo : a, hi = e->hi < a + n ? e->hi : a + n;
-        if (lo < hi) MX_CPY(out + (lo - a), e->data + (lo - e->lo), hi - lo);
-    }
-}
-
-// That address as the bound block holds it at this point of the replay; 0 when the block is unbound or too short. The
-// block has no size field.
-static uint64_t ubo_ptr(const VkExec *ex, int st, const GfxShaderRes *r) {
-    const p_bind_buf *u = &ex->ubo[st][r->cbuf_slot - 3];
-    uint64_t off = (uint64_t)r->handle * 4, a = 0;
-    VkMemSpan sp;
-    if (!u->addr || u->size < off + 8 || upd_read(ex, u->addr + off, &a, 8)) return a;
-    if (vk_mem_resolve(u->addr + off, 8, &sp)) memcpy(&a, (const void *)(uintptr_t)(u->addr + off), 8);
-    return a;
-}
-
-// The binding a storage buffer resource names at this point of the replay, NULL when it names none. *ubo: a compute
-// shader's uniform binding; up holds the binding of an address read from a uniform block (size 0: up to the end of
-// the backing).
-static const p_bind_buf *ssbo_bound(const VkExec *ex, int st, const GfxShaderRes *r, p_bind_buf *up, int *ubo) {
-    int slot = vkb_storage_slot(r, st, ubo);
-    if (slot >= 0 && slot < 16) return *ubo ? &ex->ubo[st][slot] : &ex->ssbo[st][slot];
-    if (!ubo_ptr_res(r)) return NULL;
-    up->addr = ubo_ptr(ex, st, r);
-    return up;
-}
-
-// vk_caps.c: shaders translated for sbuf_align address the buffer from its address rounded down to it.
-static uint64_t sbuf_lead(uint64_t addr) { return vk_caps.sbuf_align ? addr & (vk_caps.sbuf_align - 1) : 0; }
-
-static VkDescriptorBufferInfo ssbo_info(VkExec *ex, int st, const GfxShaderRes *r, int written) {
-    if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
-    uint64_t max = LIM.sbo_max, align = LIM.sbo_align;
-    VkDescriptorBufferInfo bi;
-    int ubo;
-    p_bind_buf up = {0};
-    const p_bind_buf *b = ssbo_bound(ex, st, r, &up, &ubo);
-    if (b) {
-        uint64_t lead = sbuf_lead(b->addr);
-        if (bind_range(ex, b->addr - lead, b->size ? b->size + lead : 0, align, max, ubo ? VK_MUSE_UBO : VK_MUSE_SSBO,
-                       written, &bi)) {
-            if (written && bi.buffer != VK_NULL_HANDLE) vkt_written(cb_res(ex), b->addr - lead, bi.range);
-            return bi;
-        }
-        if (b->addr) warn_once(W_SSBO_ALIGN, "storage buffer %#llx is not backed or not aligned: a zero buffer is bound",
-                               (unsigned long long)b->addr);
-    } else {
-        warn_once(W_SSBO_SLOT, "a storage buffer whose address is at c%d+%#x (stage %d) is not replayed: a zero buffer is bound",
-                  r->cbuf_slot, r->handle * 4, st);
-    }
-    return zero_info(max);
-}
-
-int vk_exec_draw_writes(const VkExec *s, int dispatch, uint64_t (*out)[2], int max) {
-    if (!s->prog) return 0;
-    static const int gfx[] = {NVN_STAGE_VS, NVN_STAGE_FS}, cs[] = {NVN_STAGE_CS};
-    const int *st = dispatch ? cs : gfx, nst = dispatch ? 1 : 2;
-    const GfxShader *sh[2];
-    for (int i = 0; i < nst; i++)
-        if (!vks_known(s->prog_serial, st[i], &sh[i])) return -1;
-    if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
-    int n = 0;
-    for (int i = 0; i < nst; i++) {
-        const GfxShaderRes *r;
-        int nr = sh[i] ? gfx_shader_resources(sh[i], GFX_RES_SSBO, &r) : 0;
-        for (int j = 0; j < nr; j++) {
-            int ubo;
-            p_bind_buf up = {0};
-            const p_bind_buf *b = (r[j].flags & 1) ? ssbo_bound(s, st[i], &r[j], &up, &ubo) : NULL;
-            VkMemSpan sp;
-            if (!b || !b->addr) continue;
-            uint64_t lead = sbuf_lead(b->addr), addr = b->addr - lead, size = b->size ? b->size + lead : 0;
-            if (!vk_mem_resolve(addr, 1, &sp)) continue;
-            uint64_t len = size && size < sp.avail ? size : sp.avail;   // as bind_range binds it
-            if (len > LIM.sbo_max) len = LIM.sbo_max;
-            if (!len) continue;
-            if (n == max) return -1;
-            out[n][0] = addr, out[n][1] = len, n++;
-        }
-    }
-    return n;
+        return *lasting = 1, mo_ovr[st][slot];
+    return vkbf_uniform(ex->draw->buffers, ex, st, slot, lasting);
 }
 
 // The fragment shader a context has translated for the program the scan's state has bound (vks_known, as
@@ -1928,10 +1519,10 @@ static VkDescriptorBufferInfo support_info(VkExec *ex) {
 static int bind_make(VkExec *ex, const VkbItem *it, VkDescSlot *out) {
     VkExecDraw *D = ex->draw;
     int st = it->stage;
-    D->short_lived = 0;
+    int lasting = 1;
     switch (it->kind) {
     case VKB_SUPPORT: out->buffer = support_info(ex); break;
-    case VKB_STORAGE: out->buffer = ssbo_info(ex, st, it->res, it->res->flags & 1); break;
+    case VKB_STORAGE: out->buffer = vkbf_storage(D->buffers, ex, st, it->res, it->res->flags & 1, &lasting); break;
     case VKB_TEXELS: out->view = vkv_nothing.view; break;   // buffer textures are not replayed yet
     case VKB_TEXTURE: case VKB_IMAGE: {
         int image = it->kind == VKB_IMAGE;
@@ -1941,9 +1532,9 @@ static int bind_make(VkExec *ex, const VkbItem *it, VkDescSlot *out) {
         out->image.sampler = info.sampler, out->image.imageView = info.imageView, out->image.imageLayout = info.imageLayout;
         break;
     }
-    default: out->buffer = ubo_info(ex, st, it->slot);
+    default: out->buffer = ubo_info(ex, st, it->slot, &lasting);
     }
-    return !D->short_lived;
+    return lasting;
 }
 
 // Moves after any generation of another module that read_stamps reads has moved; 0 is never a value of it.
@@ -1960,7 +1551,7 @@ static void read_stamps(VkExec *ex, VkbStamps *out) {
         D->stamps.epoch = epoch, D->stamps.ok = 1;
     }
     s->tex[1] = (s->tex[1] & ~0xffffffffull) | ex->fbl_serial;
-    s->buf[2] = OV.u.gen, s->buf[3] = ex->fence;
+    s->buf[2] = vkub_gen(), s->buf[3] = ex->fence;
     // The two stand-ins vk_texdesc.c puts in for whole images: the graded scene and DLSS's output
     const VkTexImage *graded = NULL;
     VkImageView graded_view = VK_NULL_HANDLE;
@@ -2332,7 +1923,7 @@ static void record_resources(VkExec *ex, const VkPipeState *s, const VkPipeInfo 
     vk_mvprev_draw(ex);
     if (shared) plat_mutex_unlock(&mo_lock);
     vkd_record_rest(D->state, ex);
-    vkb_draw(D->binds, ex, info, D->c0_binst, feedback_binding_key(ex));
+    vkb_draw(D->binds, ex, info, D->base_instance, feedback_binding_key(ex));
     const GfxShaderRes *res;
     if (fbl & ex->fb_dirty) {
         feedback_barrier(ex, fbl & ex->fb_dirty);
@@ -2596,9 +2187,9 @@ static int mo_desc(VkExec *ex, const VkPipeInfo *info, MoDraw *q) {
             }
             o->buffer = MQ.sup;
         } else if (b->kind == GFX_RES_UBO) {
-            for (uint32_t k = 0; k < cnt; k++) o[k].buffer = ubo_info(ex, st, r->slot + (int)k);
+            for (uint32_t k = 0; k < cnt; k++) o[k].buffer = ubo_info(ex, st, r->slot + (int)k, &(int){0});
         } else if (b->kind == GFX_RES_SSBO && !(r->flags & 1)) {   // read only: instance data of foliage and such
-            for (uint32_t k = 0; k < cnt; k++) o[k].buffer = ssbo_info(ex, st, r, 0);
+            for (uint32_t k = 0; k < cnt; k++) o[k].buffer = vkbf_storage(ex->draw->buffers, ex, st, r, 0, &(int){0});
         } else if (b->kind == GFX_RES_TEX && b->type != VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
             for (uint32_t k = 0; k < cnt; k++) {
                 int slot = r->slot + (int)k;
@@ -2861,7 +2452,7 @@ static uint32_t mo_skip(void) {
 // which see): a block of another object the address rule found would make motion up. 1 and *out: found (the block itself
 // when it is unchanged, *changed 0); 0: none, the draw keeps this frame's block there.
 static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo *out, int *changed) {
-    uint64_t max = LIM.ubo_max, n = u->size < max ? u->size : max, pa;
+    uint64_t max = vkbf_limits()->uniform_max, n = u->size < max ? u->size : max, pa;
     int how;
     *changed = 0;
     // c9 and c11 keep this frame's block. With the copies the address rule finds for c11 and last frame's c9, the
@@ -2880,9 +2471,9 @@ static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo 
     if (index >= 0 && index < 14) MO.lk[index][found ? how : MVPREV_NONE]++;
     if (!found) return 0;
     // bound at the same address last frame: not written again, this frame's copy
-    if (how == MVPREV_SELF) return vk_usnap_find(pa, n, UINT32_MAX, LIM.ubo_align, out, NULL);
+    if (how == MVPREV_SELF) return vk_usnap_find(pa, n, UINT32_MAX, vkbf_limits()->uniform_align, out, NULL);
     const uint8_t *old, *cur;   // last frame's from last frame's snapshot (vk_usnap_prev), this frame's
-    if (!vk_usnap_prev(pa, n, LIM.ubo_align, out, &old)) return 0;
+    if (!vk_usnap_prev(pa, n, vkbf_limits()->uniform_align, out, &old)) return 0;
     if (vk_mvprev_checking()) {   // the neighbour copy the snapshot took before last frame's was kept: the same bytes?
         const uint8_t *nb = vk_usnap_bytes(pa, n);
         if (nb) MO.pv_cmp++, MO.pv_diff += memcmp(nb, old, n) != 0;
@@ -2959,7 +2550,6 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
     if (t0) MO.ns_part[0] += tp - t0, MO.n_part[0]++;
     uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     if (MQ.frame != frame || MQ.fence != ex->fence || MQ.depth_fmt != z->format) mo_begin(ex, frame);
-    if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
     if (vmemo[vi].of != of) {
         int has, pending = 0;
         const GfxShader *v = vks_shader(ex, NVN_STAGE_VS, VKS_LATER, 1, &has, &pending);
@@ -3127,7 +2717,7 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
     }
     memset(mo_ovr, 0, sizeof mo_ovr);
     for (int bk = 3; bk <= 16; bk++)   // last frame's block, or this frame's where none was found
-        mo_ovr[NVN_STAGE_VS][bk + 15] = bk == 4 ? cam : have >> bk & 1 ? prevb[bk] : ubo_info(ex, NVN_STAGE_VS, bk);
+        mo_ovr[NVN_STAGE_VS][bk + 15] = bk == 4 ? cam : have >> bk & 1 ? prevb[bk] : ubo_info(ex, NVN_STAGE_VS, bk, &(int){0});
     mo_ovr[NVN_STAGE_FS][3] = MQ.par;
     mo_ovr_on = 1;
     int bound = mo_desc(ex, info, q);
@@ -3211,7 +2801,7 @@ int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth
                (unsigned long long)MO.building,
                (unsigned long long)MO.ran, (unsigned long long)MO.dropped, (unsigned long long)MO.why[0],
                (unsigned long long)MO.why[1], (unsigned long long)MO.why[2], (unsigned long long)MO.why[3],
-               (unsigned long long)MO.why[4], (unsigned long long)LIM.ubo_align, (unsigned long long)MO.no_out,
+               (unsigned long long)MO.why[4], (unsigned long long)vkbf_limits()->uniform_align, (unsigned long long)MO.no_out,
                (unsigned long long)MO.storage, (unsigned long long)MO.no_fs, (unsigned long long)MO.other_cam);
     if (!MQ.n) return 0;
     static int exec = -1;
@@ -3381,7 +2971,7 @@ static uint32_t instances_of(int32_t n) { return n > 0 ? (uint32_t)n : 1; }
 static void op_draw(VkExec *ex, const p_draw *d) {
     uint32_t base = (uint32_t)d->base_instance, inst = instances_of(d->instances);
     ex->pick_note = 0;
-    ex->draw->c0_binst = base;
+    vkbf_call(ex->draw->buffers, NULL, ex->draw->base_instance = base);
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
     ex->fr.draws++;
     uint32_t n = (uint32_t)d->count, m = stand_in_indices(ex, d->prim, (uint32_t)d->first, n);
@@ -3434,7 +3024,7 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     if (!bytes) return warn_once(W_INDEX, "index type %d is unknown: draw skipped", d->itype);
     uint32_t base = (uint32_t)d->base_instance, inst = instances_of(d->instances);
     ex->pick_note = 0;
-    ex->draw->c0_binst = base;
+    vkbf_call(ex->draw->buffers, NULL, ex->draw->base_instance = base);
     int restart = restart_for(ex, d->prim, bytes);
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, restart)) return;
     ex->fr.draws++;
@@ -3475,7 +3065,7 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     const uint64_t args = sizeof(VkDrawIndexedIndirectCommand);
     int bytes = index_bytes(d->itype);
     ex->pick_note = 0;
-    ex->draw->c0_binst = 0;
+    vkbf_call(ex->draw->buffers, NULL, ex->draw->base_instance = 0);
     if (bytes < 2) return warn_once(W_INDEX, "indirect draw with index type %d: skipped", d->itype);
     VkMemSpan ib, ip;
     if (!vk_mem_resolve(d->ind, args, &ip) || ip.offset % 4)
@@ -3621,7 +3211,7 @@ static VkPipeline open_dispatch(VkExec *ex, const GfxShader **cs, const VkPipeIn
 static void bind_dispatch(VkExec *ex, VkPipeline p, const VkPipeInfo *info, uint32_t x, uint32_t y, uint32_t z) {
     VkExecDraw *D = ex->draw;
     vkd_record_compute(D->state, ex, p);
-    D->c0_dim[0] = x, D->c0_dim[1] = y, D->c0_dim[2] = z;
+    vkbf_call(D->buffers, (uint32_t[]){x, y, z}, 0);
     D->dispatch = vktw_dispatch();
     vkb_dispatch(D->binds, ex, info);
     D->dispatch = 0;
@@ -3646,9 +3236,10 @@ static void op_dispatch(VkExec *ex, const p_dispatch *d) {
 // The shader finds the group counts in c0, and only the GPU knows them: they are copied there from the arguments, into a
 // c0 nobody else reads.
 static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
-    enum { C0_GROUPS = 0x200 };
     const VkDeviceSize args = sizeof(VkDispatchIndirectCommand);
-    CbState *B = &ex->draw->B;
+    VkbfTable *buffers = ex->draw->buffers;
+    VkBuffer groups;
+    VkDeviceSize at;
     VkMemSpan ip;
     if (ex->prog && (!vk_mem_resolve(d->ind, args, &ip) || ip.offset % 4))
         return warn_once(W_INDIRECT, "indirect dispatch arguments at %#llx are not backed or not aligned: skipped", (unsigned long long)d->ind);
@@ -3658,13 +3249,12 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     if (!p) return;
     VK_MEM_USE(ip, args);
     VK_AHEAD_READ(ip, d->ind, args, VK_MUSE_IND);
-    B->c0_valid[2] = 0;
+    vkbf_take_groups(buffers, &groups, &at);
     bind_dispatch(ex, p, info, 0, 0, 0);
-    if (B->c0_valid[2]) {
-        vkCmdCopyBuffer(ex->cb, ip.buffer, B->c0_buf[2], 1, &(VkBufferCopy){ip.offset, B->c0_off[2] + C0_GROUPS, args});
+    if (vkbf_take_groups(buffers, &groups, &at)) {
+        vkCmdCopyBuffer(ex->cb, ip.buffer, groups, 1, &(VkBufferCopy){ip.offset, at, args});
         ex->recorded++;
         vk_exec_barrier(ex);
-        B->c0_valid[2] = 0;
     }
     VkPassMark *m = dispatch_mark(ex, cs, 0, 0, 0);
     vkCmdDispatchIndirect(ex->cb, ip.buffer, ip.offset);
@@ -3673,179 +3263,6 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
     VK_MEM_BOUND(ip);
     if (vk_dump_armed) vk_dump_dispatch(ex, cs, p, info, &(p_dispatch){0, 0, 0, d->caller});
-}
-
-// ---- uniform updates that stay in their pass (TOTK_UB_OVERLAY)
-// The game rewrites small uniform blocks between draws. A buffer copy at that point needs a barrier, and a barrier ends
-// the pass, some 200 times in a field submission. So the new bytes go into scratch memory only: draws recorded later
-// bind them there (ub_bind), draws recorded earlier still read the old ones, and the copies into the real buffers are
-// recorded together in front of the next full barrier (vk_exec_ub_flush, from vk_exec.c barrier_to). Every GPU reader of
-// the real buffer comes behind such a barrier. With TOTK_UB_OVERLAY_OUT, updates between passes go the same way.
-//
-// Other GPU writes to the same bytes are only in order with command buffer copies, so an update over them is copied at
-// once (ubo_fits), and a shader that writes a range with copies pending gets those first (ub_written).
-static int ub_overlay_on(void) {
-    if (OV.mode < 0) OV.mode = rt_knob("UB_OVERLAY", "1");
-    return RT_KNOB_ON(OV.mode);
-}
-
-static int ub_overlay_out(void) {
-    static int mode = -1;
-    if (mode < 0) mode = rt_knob("UB_OVERLAY_OUT", "1");
-    return RT_KNOB_ON(mode);
-}
-
-static void ub_submission(const VkExec *ex) {
-    if (OV.fence == ex->fence) return;
-    if (OV.u.npending)   // cannot happen: a submission ends with a full barrier
-        rt_log("vk: submission %llu ended with %u uniform updates not copied", (unsigned long long)OV.fence, OV.u.npending);
-    OV.fence = ex->fence;
-    ubo_reset(&OV.u);
-}
-
-// A GPU write of another kind into [addr, addr+n): a transfer (vk_exec_xfer.c) or a storage binding.
-void vk_exec_ub_foreign(VkExec *ex, uint64_t addr, uint64_t n) {
-    if (OV.mode <= 0 || !n || ex->chunked) return;
-    ub_submission(ex);
-    ubo_foreign(&OV.u, addr, addr + n);
-}
-
-int vk_exec_ub_pending(const VkExec *ex) { return OV.fence == ex->fence && OV.u.npending; }
-
-static void ub_barrier(VkExec *ex, VkPipelineStageFlags2 from, VkAccessFlags2 access) {
-    VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = from, .srcAccessMask = access,
-                           .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT, .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT};
-    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb};
-    vkCmdPipelineBarrier2(ex->cb, &di);
-    ex->recorded++;
-}
-
-static void ub_copy(void *ctx, void *src, uint64_t src_off, void *dst, uint64_t dst_off, uint64_t size) {
-    VkExec *ex = ctx;
-    VkBufferCopy cp = {src_off, dst_off, size};
-    vkCmdCopyBuffer(ex->cb, (VkBuffer)src, (VkBuffer)dst, 1, &cp);
-    ex->recorded++;
-}
-
-// The pending copies, behind a barrier against the draws that read the old bytes. They never overlap, so they need none
-// between them. The caller's full barrier follows and makes the bytes visible.
-void vk_exec_ub_flush(VkExec *ex) {
-    if (!vk_exec_ub_pending(ex)) return;
-    ub_barrier(ex, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
-    OV.c.copies += ubo_flush(&OV.u, ub_copy, ex);
-    OV.c.flushes++;
-}
-
-// Merged copies already made, to bind again (TOTK_UB_REUSE). The translator declares every block as 64 KiB, so a binding
-// around a small update needs a copy that large, and most repeat the one before: the other stage of a draw, or the
-// next draws. A copy holds the same bytes as long as these stay: its scratch memory (cbres), the newest update in the
-// range, where the rest came from (from, the snapshot's and the memory map's generation), and the list of updates.
-#define UB_MERGED 256   // by the top 8 bits of a hash
-static struct { uint64_t cbres, addr, n, serial, snap, map; int from; VkBuffer buf; VkDeviceSize off; } ub_merged[UB_MERGED];
-
-static int ub_reuse_on(void) {
-    static int on = -1;
-    if (on < 0) {
-        const char *e = cfg_get("TOTK_UB_REUSE");
-        on = !e || strcmp(e, "0") != 0;
-    }
-    return on;
-}
-
-// Where a binding of [addr, addr+n) finds its bytes if this submission has newer ones than the real buffer: 1 and *out
-// set, else 0.
-static int ub_bind(VkExec *ex, uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
-    if (OV.mode <= 0 || OV.fence != ex->fence) return 0;
-    uint64_t serial, at;
-    void *src;
-    UboHit hit = ubo_lookup(&OV.u, addr, addr + n, align, &serial, &src, &at);
-    if (hit == UBO_MISS) return 0;
-    OV.c.binds++;
-    if (hit == UBO_DIRECT) {
-        *out = (VkDescriptorBufferInfo){(VkBuffer)src, at, n};
-        return 1;
-    }
-    // The bytes as of the submit call, then this submission's updates in order. What a copy or a shader of this
-    // submission wrote is in neither (mixed).
-    VkExecDraw *D = ex->draw;
-    OV.c.merged++;
-    if (ubo_foreign_hits(&OV.u, addr, addr + n)) OV.c.mixed++;
-    VkMemSpan sp;
-    const uint8_t *snap = vk_usnap_bytes(addr, n);
-    int from = snap ? 0 : vk_mem_resolve(addr, n, &sp) ? 1 : 2;
-    int keep = ub_reuse_on() && D->UPD.fence == ex->fence && D->UPD.n <= UPD_N;   // more updates than UPD holds: never again
-    typeof(ub_merged[0]) want = {vkt_serial(cb_res(ex)), addr, n, serial, vk_usnap_gen(), vk_mem_gen(), from, 0, 0};
-    typeof(ub_merged[0]) *m = &ub_merged[(uint32_t)((addr >> 4) + n) * 0x9E3779B1u >> 24];
-    if (keep && m->cbres == want.cbres && m->addr == addr && m->n == n && m->serial == serial && m->snap == want.snap &&
-        m->map == want.map && m->from == from) {
-        OV.c.reused++;
-        *out = (VkDescriptorBufferInfo){m->buf, m->off, n};
-        return 1;
-    }
-    uint8_t *to = scratch(ex, n, &want.buf, &want.off);
-    if (from == 2) memset(to, 0, n);
-    else MX_CPY(to, snap ? snap : (const void *)(uintptr_t)addr, n);
-    upd_apply(ex, addr, to, n);
-    if (keep) *m = want;
-    else D->short_lived = 1;
-    *out = (VkDescriptorBufferInfo){want.buf, want.off, n};
-    return 1;
-}
-
-// In front of a binding the shader writes: its writes have to land behind the updates that came before it.
-static void ub_written(VkExec *ex, uint64_t addr, uint64_t n) {
-    if (OV.mode <= 0 || OV.fence != ex->fence || !ubo_pending_hits(&OV.u, addr, addr + n)) return;
-    int in_pass = ex->in_pass;
-    vk_exec_barrier(ex);   // ends the pass and records the pending copies first (vk_exec_ub_flush)
-    if (in_pass) vk_exec_pass_begin(ex);
-    OV.c.early++;
-}
-
-static void op_update_ub(VkExec *ex, const p_update_ub *u) {
-    if (!u->size) return;
-    uint64_t lo = u->dst, hi = lo + u->size;
-    VkMemSpan sp;
-    if (!vk_mem_resolve(lo, u->size, &sp)) return warn_once(W_UB, "UpdateUniformBuffer to %#llx is not backed: dropped", (unsigned long long)lo);
-    cb_res(ex);
-    int overlay = 0;
-    if (!ex->chunked && ub_overlay_on()) {
-        ub_submission(ex);
-        OV.c.updates++;
-        overlay = (ex->in_pass || ub_overlay_out()) && ubo_fits(&OV.u, lo, hi);
-        if (overlay) OV.c.kept++, OV.c.kept_out += !ex->in_pass;
-        else {
-            if (ex->in_pass) OV.c.in_pass++;
-            else OV.c.out_pass++;
-            ubo_retire(&OV.u, lo, hi);
-        }
-    }
-    if (!overlay) vk_exec_barrier(ex);   // the draws before are done with the old bytes, pending copies are recorded
-    VkBuffer b;
-    VkDeviceSize o;
-    uint8_t *bytes = scratch(ex, u->size, &b, &o);
-    MX_CPY(bytes, u->data, u->size);
-    VK_MEM_PICK(sp, u->size);
-    VK_AHEAD_READ(sp, lo, u->size, VK_MUSE_GPU_WRITE);
-    if (overlay) ubo_put(&OV.u, lo, hi, (void *)b, o, (void *)sp.buffer, sp.offset);
-    else ub_copy(ex, (void *)b, o, (void *)sp.buffer, sp.offset, u->size);
-    vk_mem_gpu_wrote(&sp, u->size);
-    if (!ex->chunked) vk_usnap_drop(lo, u->size);   // in a chunk the scan has dropped it already
-    vk_mem_count(sp.cls, VK_MUSE_GPU_WRITE, u->size);
-    vkt_written(cb_res(ex), lo, u->size);
-    upd_note(ex, u);
-}
-
-// TOTK_TRACE=perf, every 600 submissions: what one submission did on average.
-void vk_exec_ub_perf(void) {
-    static unsigned subs;
-    if (OV.mode <= 0 || ++subs % 600) return;
-    const double k = 1 / 600.0;
-    rt_log("perf: uniform updates per submission %.1f: %.1f kept out of the way (%.1f of them between passes), %.1f copied "
-           "at once in a pass, %.1f outside one; %.1f copies in %.2f flushes, %.2f flushes early for a storage write; "
-           "bindings of updated bytes %.1f, %.1f of them merged (%.1f an earlier copy again, %.1f over other GPU writes)",
-           OV.c.updates * k, OV.c.kept * k, OV.c.kept_out * k, OV.c.in_pass * k, OV.c.out_pass * k, OV.c.copies * k,
-           OV.c.flushes * k, OV.c.early * k, OV.c.binds * k, OV.c.merged * k, OV.c.reused * k, OV.c.mixed * k);
-    memset(&OV.c, 0, sizeof OV.c);
 }
 
 // ---- bind ops
@@ -3980,10 +3397,10 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     switch (op) {
     case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR: case OP_BIND_VSTREAM: case OP_BIND_VBUF:
     case OP_BIND_UBO: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_SAMP: case OP_BIND_IMG:
-        if (op == OP_BIND_UBO && !ex->chunked) ub_cursor(ex, payload);   // TOTK_USNAP_BINDS
+        if (op == OP_BIND_UBO && !ex->chunked) vkbf_bound(ex->draw->buffers, ex, payload);   // TOTK_USNAP_BINDS
         vk_exec_bind(ex, op, payload);
         break;
-    case OP_UPDATE_UB: op_update_ub(ex, payload); break;
+    case OP_UPDATE_UB: vkub_update(ex, payload); break;
     case OP_DRAW: op_draw(ex, payload); break;
     case OP_DRAW_IDX: op_draw_idx(ex, payload); break;
     case OP_DISPATCH: op_dispatch(ex, payload); break;

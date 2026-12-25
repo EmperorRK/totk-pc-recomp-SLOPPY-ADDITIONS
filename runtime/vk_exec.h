@@ -127,7 +127,7 @@ typedef struct VkExecJob {
     uint8_t part;                        // scene_late, DLSS: the slot of this frame's particles (vk_particles.c), 0: none
 } VkExecJob;
 
-// An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_exec_draw.c ubo_ptr reads them).
+// An OP_UPDATE_UB of the submission: [lo, hi) of guest memory takes data (vk_ubupdate.c).
 typedef struct { uint64_t lo, hi; const uint8_t *data; } VkExecUpd;
 
 struct VkExecDraw;   // vk_exec_draw.c: the memos and command buffer state of one recording context
@@ -286,6 +286,7 @@ int vk_exec_barrier_merge_on(void);   // TOTK_BARRIER_MERGE, read once (vk_exec.
 // UpdateUniformBuffer overlays (vk_exec_draw.c): the copies into the real buffers that updates inside a pass left for
 // the next barrier (barrier_to records them first), and a GPU write of another kind into [addr, addr+n) of this
 // submission (a copy, a fill, a storage write), which retires the overlays it touches.
+struct VkTransient *vk_exec_transient(VkExec *ex);   // vk_exec_draw.c: of the command buffer being recorded (vk_transient.h)
 void vk_exec_ub_flush(VkExec *ex);
 int vk_exec_ub_pending(const VkExec *ex);   // overlaid updates of ex's submission wait for their copies
 void vk_exec_ub_foreign(VkExec *ex, uint64_t addr, uint64_t n);
@@ -316,7 +317,7 @@ int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img)
 // The recording threads of the chunked replay as this run read TOTK_REPLAY_WORKERS (0 off), -1 before the first
 // submission read it (the settings menu shows it).
 int vk_exec_replay_workers(void);
-// vk_exec_draw.c, for the state scan of a chunked replay: the storage ranges the shaders of a draw (dispatch 0) or a
+// vk_bufdesc.c, for the state scan of a chunked replay: the storage ranges the shaders of a draw (dispatch 0) or a
 // dispatch at state s write, as {address, size} into out; their count, or -1 when there are more than max or a stage's
 // shader is not known yet (no context has translated it). Reads uniform blocks through s->upd like a chunk.
 int vk_exec_draw_writes(const VkExec *s, int dispatch, uint64_t (*out)[2], int max);

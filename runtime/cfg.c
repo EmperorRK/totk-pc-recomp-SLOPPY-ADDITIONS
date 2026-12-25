@@ -974,7 +974,6 @@ static const char *const known[] = {
     "UBO_SNAPSHOT",
     "UB_OVERLAY",
     "UB_OVERLAY_OUT",
-    "UB_REUSE",
     "UI_LAYOUT",
     "UI_LAYOUT_SITES",
     "ULTRAHAND_PARTS",

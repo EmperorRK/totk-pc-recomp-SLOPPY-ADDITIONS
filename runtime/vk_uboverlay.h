@@ -1,6 +1,6 @@
 // Uniform updates that stay in their pass: which bytes of guest memory a submission has newer in scratch memory than in
 // the real buffer, and which of them still have to be copied there. Bookkeeping only: no Vulkan calls, no logging and no
-// locks, so tests/uboverlay_test.c runs it alone. vk_exec_draw.c does the recording.
+// locks, so tests/uboverlay_test.c runs it alone. vk_ubupdate.c does the recording.
 //
 // The bytes are kept as segments, sorted by address, that never overlap: a new update cuts the older ones back to what
 // it leaves of them. So one segment holds the newest bytes of any address, and the copies of a flush may run in any

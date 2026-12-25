@@ -39,7 +39,7 @@ void coop_view_draw(struct VkExec *ex);   // vk_exec_draw.c: a draw is ready; it
 void coop_view_pass(struct VkExec *ex);   // vk_exec.c: a pass is about to begin; the depth of the one before is complete
 // gfx_present.c: the part (cx, cy, cw, ch) of the game's w x h picture went to the rectangle to of the sw x sh window.
 void coop_view_shown(int w, int h, int cx, int cy, int cw, int ch, const int to[4], int sw, int sh);
-int vk_exec_upd_read(const struct VkExec *ex, uint64_t a, void *out, size_t n);   // vk_exec_draw.c: n bytes at a as the
+int vk_exec_upd_read(const struct VkExec *ex, uint64_t a, void *out, size_t n);   // vk_ubupdate.c: n bytes at a as the
                                                                                   // next draw finds them; 0: as in memory
 
 // ---- the player (mouse_direct.c)
