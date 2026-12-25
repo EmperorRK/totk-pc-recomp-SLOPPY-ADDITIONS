@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -357,7 +358,7 @@ class Compile(_Code):
 
 
 class _Patches(_Build):
-    needs = ('data',)
+    needs, again = ('data',), threading.Lock()
 
     def key(self):
         kit = self.kit.source
@@ -365,8 +366,14 @@ class _Patches(_Build):
                                                    'data') if (p := kit / 'tools' / name).exists()))]
 
     def one(self, job, folder, *arguments):
-        code, last = self.kit.tool(job, 'tools/make_romfs_patches.py', '--version', self.tag, '--romfs', job.folder / 'romfs',
-                                   '--out', job.folder / folder, *arguments)
+        def run():
+            return self.kit.tool(job, 'tools/make_romfs_patches.py', '--version', self.tag, '--romfs', job.folder / 'romfs',
+                                 '--out', job.folder / folder, *arguments)
+        code, last = run()
+        if code:        # a PC short of memory for a moment: once more, one folder at a time
+            job.check()
+            with self.again:
+                code, last = run()
         if code:
             raise Failed('patches', '\n'.join(last[-3:]))
 

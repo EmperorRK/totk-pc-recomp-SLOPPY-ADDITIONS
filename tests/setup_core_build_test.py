@@ -123,6 +123,29 @@ class BuildTest(unittest.TestCase):
                     for called in set(re.findall(r'self\.(\w+)\(', text)):
                         self.assertTrue(hasattr(kind, called), f'{name}.{called}')
 
+    def test_a_failed_patch_folder_gets_a_second_try(self):
+        class Kit:
+            def __init__(self, fails):
+                self.fails, self.runs = fails, []
+
+            def tool(self, job, script, *arguments):
+                self.runs.append(arguments[arguments.index('--out') + 1].name)
+                return (1, ['MemoryError']) if self.runs.count(self.runs[-1]) <= self.fails else (0, [])
+
+        class Job:
+            folder = Path('game')
+
+            def check(self):
+                pass
+
+            def progress(self, *_):
+                pass
+        kit = Kit(1)
+        buildparts.Prompts(kit, '1.4.3').make(Job())
+        self.assertEqual(sorted(kit.runs), sorted(2 * buildparts.Prompts.outputs))
+        with self.assertRaises(Failed):
+            buildparts.Patches(Kit(2), '1.4.3').make(Job())
+
     def test_downloads(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, game = Path(tmp, 'site'), Path(tmp, 'game')
