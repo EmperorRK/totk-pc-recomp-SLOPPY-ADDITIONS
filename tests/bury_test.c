@@ -196,7 +196,6 @@ static void completion(void *arg) {
 static void together(void) {
     uint64_t x = 88172645463325252ull, most = 0;
     for (int i = 0; i < THINGS; i++) things[i] = obj(i % 4);
-    vk_mem_reaper(1);
     PlatThread *t[] = {plat_thread_new(gpu, NULL, "gpu"), plat_thread_new(replacer, (void *)1, "one"), plat_thread_new(replacer, (void *)2, "two"),
                        plat_thread_new(present, NULL, "present"), plat_thread_new(completion, NULL, "completion")};
     Obj *ahead = NULL;
@@ -239,7 +238,6 @@ static void small_cases(void) {
     // Only so many at a time, in the order of their values; one more than the GPU did waits
     Obj *o[40];
     uint64_t v0 = issued;
-    vk_mem_reaper(1);
     for (int i = 0; i < 40; i++) give_up(o[i] = obj(BUFFER), i % 2 ? v0 + 2 : 0);
     CHECK(bury_count() == 40 && !vk_mem_reap(100) && bury_count() == 40);
     issued = timeline = v0 + 1;
@@ -272,10 +270,9 @@ static void small_cases(void) {
     issued = timeline = v0 + 21;
     CHECK(vk_mem_reap(1) == 1 && !o[0]->there && vk_mem_reap(1) == 0 && !o[2]->there && o[3]->there);
     issued = timeline = v0 + 20;
-    vk_mem_reaper(0);
     vk_upload_flush(0), step();
     issued = timeline = v0 + 21, o[0] = o[3];
-    vk_upload_flush(0);
+    vk_mem_collect();
     CHECK(!o[0]->there && !bury_count());
     CHECK(bury_value() == v0 + 22);
     vk_mem_note_fence(v0 + 30), vk_mem_note_fence(v0 + 7);

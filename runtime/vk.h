@@ -572,8 +572,6 @@ void vk_mem_fault_log(void);   // vk_device_fault_report: the deferred-free stat
 void vk_mem_collect(void);                         // frees what has completed
 // The completion thread's collect: up to max finished deferred objects destroyed outside any lock; 1 when more are left.
 int vk_mem_reap(int max);
-// on: the completion thread reaps (vk_mem_reap), and the upload flush retires its batches without the deferred frees.
-void vk_mem_reaper(int on);
 // After a failed allocation, on a thread that may hold the texture lock and the upload lock but no VMA
 // lock: frees the headroom blocks and the completed upload batches and deferred objects, and requests the release
 // of released textures at the next submit (rt_oom_request).
@@ -714,7 +712,7 @@ int vk_sampler_params(int id, samp_par *out);       // parameters of a sampler s
 int rt_write_png_try(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 
-// ---- submission, synchronisation, completion (vk_sync.c, vk_backend.c)
+// ---- submission, synchronisation, completion (vk_sync.c, vk_done.c, vk_backend.c)
 // Fence values are ctx->timeline values: each submission signals the next one, in submit order. A value counts as done
 // once the GPU reached it and the completion thread ran its side effects. Guest or host threads.
 void vk_sync_start(void);                  // vk_init (fatal without a device) and the completion thread; idempotent
@@ -731,7 +729,7 @@ void vk_sync_shutdown(void);               // finish, stop the completion thread
 // unlock. A signal's first synchronization scope is every command earlier in submission order, so it waits for what
 // vkQueueWaitIdle would have waited for at that moment. A failed wait is a lost device (fatal).
 void vk_queue_marker_wait(void);
-// Wait counters for one `waits:` log line every 1800 frames and one at exit (vk_sync.c vk_waits_log): count, sum and
+// Wait counters for one `waits:` log line every 1800 frames and one at exit (vk_waits.c): count, sum and
 // longest, kept with atomics. Each counter is one kind of wait a stall study needs sized in player logs.
 enum {
     VKW_PUBLISH,    // completion thread: from vkWaitSemaphores returning to the `done` store (callbacks + collect)
@@ -755,36 +753,33 @@ void vk_waits_log(uint64_t frame, int final);   // final: the run totals, once (
 void vk_queue_fini_hold(int on);   // gfx_present.c: a pool teardown holds the queue lock (VKW_QL_FINI)
 // The op-stream replay (vk_exec.c): records the command handles of one submission into cb, which the caller has
 // begun and ends. fence is the value this submission will signal. Returns the number of commands recorded into the
-// command buffer it holds at the end (0: that one stays empty and is not submitted). A weak vk_sync.c version accepts
-// empty streams only.
+// command buffer it holds at the end (0: that one stays empty and is not submitted).
 int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t fence);
 // Inside vk_exec_record, outside a render pass: ends the command buffer recorded so far, submits it (after the upload
 // batch) without a signal, and returns a new begun one for the rest of the submission. The submission's timeline value
 // is signalled by its last part, whose signal covers every earlier part in submission order.
 VkCommandBuffer vk_sync_split(void);
 // Part signals: each part of a submission also signals a part number on a second timeline semaphore.
-// vk_sync_part_seq: the number the part being recorded will signal, 0 when parts are not tracked (no semaphore, or a
-// chunked submission after vk_sync_parts_untracked). vk_sync_last_part: the number of a recent value's last part, 0
-// not known. vk_sync_part_wait: until the GPU is past part seq or value fence (0: the part alone), whichever comes
+// vk_sync_part_seq: the number the part being recorded will signal, 0 when parts are not tracked (a chunked
+// submission after vk_sync_parts_untracked). vk_sync_part_wait: until the GPU is past part seq or value fence (0: the part alone), whichever comes
 // first; seq 0 waits for the value; 0 returned: the wait failed.
 uint64_t vk_sync_part_seq(void);
 void vk_sync_parts_untracked(void);
-uint64_t vk_sync_last_part(uint64_t fence);
 int vk_sync_part_wait(uint64_t seq, uint64_t fence);
 // vk_sync_part_done: the highest part number the GPU is past (0: parts not tracked or the query failed).
 uint64_t vk_sync_part_done(void);
 // Inside vk_exec_record: submits cb, a part recorded and ended on another thread, after the upload batch and the
 // mirror copies queued so far, without a signal (the submitting thread, in the order of the submission).
 void vk_sync_part(VkCommandBuffer cb);
-// GPU time of a part recorded on another thread (vk_sync.c "GPU time"): the start timestamp after vkBeginCommandBuffer,
+// GPU time of a part recorded on another thread (vk_gputime.c): the start timestamp after vkBeginCommandBuffer,
 // the pair or -1; the end before vkEndCommandBuffer.
 int vk_sync_ts_open(VkCommandBuffer cb);
 void vk_sync_ts_close(VkCommandBuffer cb, int pair, uint64_t fence);
 // Runs fn(arg) on the completion thread once fence is done on the GPU (event writes, counter reports, sync state).
-// Callbacks run in the order they were added, after those of earlier values; a value already done runs at once there.
+// Callbacks run after those of earlier values, in the order they were added; for a value already done at once there.
 void vk_completion_add(uint64_t fence, void (*fn)(void *), void *arg);
 // The same for a callback that only frees what the GPU no longer uses (no state another thread reads once the value is
-// done): with TOTK_DONE_FIRST it runs after `done` is published, so fence waiters do not wait for the free.
+// done): it runs after `done` is published, so fence waiters do not wait for the free.
 void vk_completion_add_free(uint64_t fence, void (*fn)(void *), void *arg);
 // Completion thread only: the GPU end of the newest timed submission part read so far, on the kern_now_ns clock; 0
 // without calibrated timestamps (TOTK_TRACE=perf or the full overlay turns the timing on).

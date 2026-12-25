@@ -8,7 +8,7 @@
 // never changes threads. rec_submit queues the submission and returns at once (TOTK_REC_ASYNC=1, default; 0: once the
 // recorder submitted it); every other user of the queue waits in vk_queue_lock until the recorder submitted what was
 // queued before (rec_queue_wait), so queue order stays the order of the calls. The submitting thread allocates from
-// the part pool only while the recorder is idle (vk_sync.c claim_slot).
+// the part pool only while the recorder is idle (vk_sync.c take).
 //
 // Every vkCmd* the runtime calls through vk.h goes through the rc_* wrappers below (the macros at the end); the
 // extension commands called through function pointers have rec_* wrappers of their own. TOTK_VK_RECORDER=0 makes every

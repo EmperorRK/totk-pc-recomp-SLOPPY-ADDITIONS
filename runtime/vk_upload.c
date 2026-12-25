@@ -22,7 +22,6 @@ static int is_open;
 static Batch *sent, *spare;     // sent: in order. spare: their command buffers and lists are used again
 static int nsent, csent, nspare, cspare;
 static uint64_t newest, done, submitted;    // atomic
-static int reaped;              // vk_mem_reaper
 
 static void *more(void *p, int *cap, size_t size) {
     *cap = *cap ? *cap * 2 : 16;
@@ -149,12 +148,8 @@ uint64_t vk_upload_flush(int wait) {
         if (r != VK_SUCCESS) lost(r, "wait");
         upload_retire();
     }
-    // The completion thread destroys what is free to go, if it runs: that can take long, and this is the replay's thread
-    if (!__atomic_load_n(&reaped, __ATOMIC_RELAXED)) bury_dig(INT32_MAX);
     return number;
 }
-
-void vk_mem_reaper(int on) { __atomic_store_n(&reaped, on, __ATOMIC_RELAXED); }
 
 int vk_mem_reap(int most) {
     if (!vk_ctx()) return 0;
