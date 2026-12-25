@@ -375,32 +375,6 @@ void pg_gpu_writes(uint64_t lo, uint64_t hi, uint64_t value) {
     __atomic_fetch_add(&stats.thawed, 1, __ATOMIC_RELAXED);
 }
 
-// ---- the frame-ahead check (vk_ahead.c)
-uint32_t vk_mem_ahead_observe(const uint64_t (*iv)[2], int n, uint8_t *untracked) {
-    plat_mutex_lock(&watch);
-    Writer w = writer_begin();
-    for (int i = 0; i < n; i++) {
-        uint64_t lo = iv[i][0] & ~(PG_PAGE_SIZE - 1), hi = (iv[i][1] + PG_PAGE_SIZE - 1) & ~(PG_PAGE_SIZE - 1);
-        untracked[i] = hi <= lo || hi > RT_ADDRESS_LIMIT || !ask_unfrozen(lo, hi, w.gen);
-    }
-    writer_end(w);
-    plat_mutex_unlock(&watch);
-    return pg_now();
-}
-
-uint64_t vk_mem_ahead_written(uint64_t lo, uint64_t hi, uint32_t since, void (*fn)(uint64_t, uint64_t, void *), void *arg) {
-    uint64_t bytes = 0;
-    if (hi > RT_ADDRESS_LIMIT) return 0;
-    for (uint64_t a = lo, end; (a = pg_next(a, hi, since, &end)) < hi; a = end)
-        for (uint64_t b; a < end; a = b) {      // page by page
-            b = (a | (PG_PAGE_SIZE - 1)) + 1;
-            if (b > end) b = end;
-            if (fn) fn(a, b, arg);
-            bytes += b - a;
-        }
-    return bytes;
-}
-
 // ---- the rest
 void pg_stats(PgStats *s) {
     plat_mutex_lock(&watch);

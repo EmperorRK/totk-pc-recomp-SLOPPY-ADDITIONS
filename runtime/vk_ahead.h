@@ -1,51 +1,50 @@
-// TOTK_SYNC_AHEAD=check (vk_ahead.c): measures what answering the frame wait one frame late without shadow storage
-// would race, while the wait stays exact. Off: vk_ahead_on is 0 and every hook is one test of it. The same detector
-// runs with the late wait itself (TOTK_SYNC_AHEAD=1, shadow off) under TOTK_SYNC_AHEAD_CHECK=1.
-// TOTK_SYNC_AHEAD=1 without shadow storage: vk_ahead_g.lag, and the guards of that form (vk_ahead_init).
+// One more frame in flight without shadow storage (TOTK_SYNC_AHEAD=1, nvn_sync.c): the game goes on, and writes to its
+// memory, while the GPU still reads the last frame's from there. vk_ahead_g says which measures against that are on.
+//
+// And a check of it (TOTK_SYNC_AHEAD=check, or TOTK_SYNC_AHEAD_CHECK=1 beside the real thing): what did the game change in
+// memory that the GPU was still to read, and which of the GPU's results did it read too soon? vk_ahead_check.c.
 #pragma once
 #include <stdint.h>
 
-// Classes of GPU-timeline accesses of guest memory a submission makes after its recording: in-place bindings of an
-// imported pool without a mirror (vertex, index, uniform, storage, indirect, copy source), the VRAM mirror's sync copies,
-// the GPU deswizzle of a texture's storage, and the mirror write-backs (plain copies, word merges). BOUND: a binding of
-// a mirrored pool, the bytes the GPU reads from the mirror; not a race of its own, it narrows MSYNC to what N reads.
-enum { AH_VB, AH_IB, AH_UBO, AH_SSBO, AH_IND, AH_COPY, AH_MSYNC, AH_DESWZ, AH_WB, AH_WBM, AH_BOUND, AH_N };
-// Kinds of GPU results the CPU may read back: buffer writes, counter reports, samples-passed reports, event signals.
-enum { AHW_WRITE, AHW_COUNTER, AHW_SAMPLES, AHW_EVENT, AHW_N };
-
-extern int vk_ahead_on;
-// The in-place form's switches, read once by vk_ahead_init; every guard is 0 without lag. A/B: TOTK_SYNC_AHEAD_<NAME>.
-// msync: the mirror syncs copy the synced pages into staging on the CPU at submit (vk_memory.c vk_mem_mirror_prologue);
-// wbmerge: every GPU write into a mirror goes back through the word merge, not only a shader's (vk_wback.c wb_note);
-// deswz: a texture re-uploaded after the CPU rewrote it takes the CPU deswizzle (vk_texture.c upload_gpu); reads: an
-// invalidate of a range not read lately waits for the pending GPU write into it (vk_memory.c game_reads);
-// oneshot: a one-off small target is waited for, up to its value (vk_ahead_oneshot); queries (default 0): so is a
-// samples-passed report; parts: the mirror ranges a part of a submission wrote are merged back at the part's end, and
-// the waits for a GPU write wait for that part, not the whole value (vk_memory.c vk_mem_mirror_part_end); mask (with
-// msync): an earlier value's word merges mark the words they wrote in a change mask, and a staged sync of a range it
-// still writes back into copies past those words on the GPU instead of waiting (vk_mirror.c judge).
-typedef struct { int lag, msync, wbmerge, deswz, reads, oneshot, queries, parts, mask; } VkAheadGuards;
+// Each can be turned off by TOTK_SYNC_AHEAD_<NAME>=0, to compare. All are 0 when the game does not run ahead.
+typedef struct {
+    int lag;            // it does
+    int msync;          // what the game wrote is copied for the mirrors at submit, by the CPU (vk_mirror.c)
+    int wbmerge;        // every GPU write into a mirror goes back word by word, not only a shader's (vk_wback.c wb_note)
+    int deswz;          // a texture that the game writes again and again is read by the CPU, at once (vk_texture.c upload_gpu)
+    int reads;          // the game's reads of what it does not read every frame wait for the GPU (vk_memory.c game_reads)
+    int oneshot;        // so does the frame wait, for small targets that are read back once in a while
+    int queries;        // and for reports of samples passed
+    int parts;          // each part of a submission writes back at its end, and waits are for a part (vk_mem_mirror_part_end)
+    int mask;           // copies go past the words that the last submission is still writing back (vk_mirror.c judge)
+} VkAheadGuards;
 extern VkAheadGuards vk_ahead_g;
-void vk_ahead_init(void);   // vk_memory.c memory_mode, once at device start, shadow mode known: reads TOTK_SYNC_AHEAD
-// The newest value in (lo, hi] whose GPU result the game reads right after the frame wait (0: none): the in-place
-// frame wait waits up to it. Game thread.
-uint64_t vk_ahead_oneshot(uint64_t lo, uint64_t hi);
-void vk_ahead_query(uint64_t fence);   // a samples-passed report into CPU-visible memory, by the value being recorded
-// [addr, addr+size) of guest memory is read (or, for WB and WBM, written) on the GPU timeline by the submission of value
-// fence (0: the one being recorded, else the next one).
-void vk_ahead_read(uint64_t addr, uint64_t size, int cls, uint64_t fence);
-// The GPU writes [addr, addr+size) of CPU-visible memory, or a report lands there, at the completion of value fence
-// (0: as above).
-void vk_ahead_gpu_write(uint64_t addr, uint64_t size, int kind, uint64_t fence);
-void vk_ahead_invalidate(uint64_t addr, uint64_t size);   // nvnMemoryPoolInvalidateMappedRange
-void vk_ahead_small(uint64_t addr, uint64_t gpu_fence);   // the fence write-back of a small target (vk_texture.c)
-// The game's per-frame wait (nvn_sync.c nvnSyncWait at frame_wait_lr): entry checks the previous frame's read set;
-// lag before cpu_synced gives the value a one-frame-late wait would have waited for (lagged == asked: no lag), counted
-// whether or not the GPU had finished asked (behind: it had not, the late wait would have returned early on this
-// machine); done after it records this frame's read set. ok 0: the wait timed out.
+
+void vk_ahead_init(void);               // once, when it is known whether there is shadow storage
+// The game waits for a frame and could go on when `sure` is over. The newest submission up to `asked` that it has to wait
+// for all the same, because it reads the result right away; 0: none.
+uint64_t vk_ahead_oneshot(uint64_t sure, uint64_t asked);
+void vk_ahead_query(uint64_t value);    // this submission reports samples passed
+void vk_ahead_log_guards(void);         // at exit
+
+// ---- the check. Nothing here is called unless vk_ahead_on
+extern int vk_ahead_on;
+void vk_ahead_check_start(void);
+
+// The GPU's uses of the game's memory: as vertices, indices, uniforms, storage, indirect arguments, source of a copy; copied
+// into a mirror, read as a texture, written back as it is or word by word. BOUND: what draws use of a mirror: no use of the
+// game's memory, but it tells which of the bytes copied into the mirror matter.
+enum { AH_VB, AH_IB, AH_UBO, AH_SSBO, AH_IND, AH_COPY, AH_MSYNC, AH_DESWZ, AH_WB, AH_WBM, AH_BOUND, AH_N };
+// value: the submission's; 0: the one being recorded, or else the next
+void vk_ahead_read(uint64_t addr, uint64_t size, int use, uint64_t value);
+enum { AHW_WRITE, AHW_COUNTER, AHW_SAMPLES, AHW_EVENT, AHW_N };         // the GPU's results
+void vk_ahead_gpu_write(uint64_t addr, uint64_t size, int kind, uint64_t value);
+void vk_ahead_invalidate(uint64_t addr, uint64_t size);         // the game is about to read this
+void vk_ahead_small(uint64_t addr, uint64_t value);             // a small target drawn by `value` is written back for it
+
+// Around the frame wait, on the game's thread: at its start; before the results are given to the game, with the submission
+// asked for and the one a late wait lasts for, and whether the GPU was behind; and at its end. ok 0: it timed out.
 void vk_ahead_frame_entry(void);
-void vk_ahead_frame_lag(uint64_t asked, uint64_t lagged, int behind);
+void vk_ahead_frame_lag(uint64_t asked, uint64_t late, int behind);
 void vk_ahead_frame_done(int ok);
-void vk_ahead_log_final(void);   // at exit
-void vk_ahead_log_guards(void);  // at exit: what the in-place form's waits did
-int vk_ahead_selftest(uint64_t addr, uint64_t size);   // --probe-vkmem: 0 passed
+void vk_ahead_log_final(void);          // at exit
