@@ -21,9 +21,9 @@
 #endif
 #define SIGN ((U)1 << (FP_BITS - 1))
 #define SMALLEST_NORMAL ((U)1 << FRACTION)                 // as bits, like the next three
-#define INFINITE (SIGN - SMALLEST_NORMAL)
+#define INF_BITS (SIGN - SMALLEST_NORMAL)
 #define QUIET ((U)1 << (FRACTION - 1))
-#define DEFAULT_NAN (INFINITE | QUIET)
+#define DEFAULT_NAN (INF_BITS | QUIET)
 #define EACH_LANE(i) _Pragma("clang loop unroll(full)") for (int i = 0; i < LANES; i++)
 
 CPU_INLINE U FN(bits)(T x) { return ((union { T value; U bits; }){x}).bits; }
@@ -39,12 +39,12 @@ CPU_INLINE VT FN(vsplat)(VT v, int lane, int Q) { return (VT)(Q || LANES == 2 ? 
 CPU_INLINE T FN(flushed)(T x) {
     U b = FN(bits)(x);
     __asm__("" : "+r"(b));
-    return FN(from)(b & INFINITE ? b : b & SIGN);
+    return FN(from)(b & INF_BITS ? b : b & SIGN);
 }
 CPU_INLINE VT FN(vflushed)(VT v) {
     VU b = (VU)v;
     __asm__("" : "+x"(b));
-    return (VT)(b & ((VU)((b & INFINITE) != 0) | SIGN));
+    return (VT)(b & ((VU)((b & INF_BITS) != 0) | SIGN));
 }
 CPU_INLINE T FN(flush_fz)(const Cpu *c, T x) { return c->fpcr & FPCR_FZ ? FN(flushed)(x) : x; }
 CPU_INLINE VT FN(vflush_fz)(const Cpu *c, VT v) { return c->fpcr & FPCR_FZ ? FN(vflushed)(v) : v; }
@@ -364,14 +364,14 @@ COLD T FN(recpe_any)(const Cpu *c, T x) {
     if (x != x) return FN(nan_of)(c, &x, 1);
     T size = FN(flush_fz)(c, __builtin_elementwise_abs(x)), r;
     int negative = FN(bits)(x) >> (FP_BITS - 1);
-    U limit = INFINITE - 2 * SMALLEST_NORMAL;   // from this on the reciprocal is a denormal number
-    if (FN(bits)(size) == INFINITE) {
+    U limit = INF_BITS - 2 * SMALLEST_NORMAL;   // from this on the reciprocal is a denormal number
+    if (FN(bits)(size) == INF_BITS) {
         r = 0;
     } else if (size == 0) {
-        r = FN(from)(INFINITE);
+        r = FN(from)(INF_BITS);
     } else if (FN(bits)(size) < SMALLEST_NORMAL / 4) {   // more than the largest number: rounded in the FPCR mode
         int mode = fpcr_rounding(c), away = mode == ROUND_N || mode == (negative ? ROUND_M : ROUND_P);
-        r = FN(from)(INFINITE - !away);
+        r = FN(from)(INF_BITS - !away);
     } else if (FN(bits)(size) >= limit) {
         r = c->fpcr & FPCR_FZ ? 0 : FN(reciprocal)(size / TWO_64) / TWO_64;
     } else {
@@ -383,19 +383,19 @@ COLD T FN(rsqrte_any)(const Cpu *c, T x) {
 #pragma STDC FENV_ACCESS ON
     if (x != x) return FN(nan_of)(c, &x, 1);
     T flushed = FN(flush_fz)(c, x);
-    if (FN(bits)(flushed) << 1 == 0) return FN(from)((FN(bits)(x) & SIGN) | INFINITE);
+    if (FN(bits)(flushed) << 1 == 0) return FN(from)((FN(bits)(x) & SIGN) | INF_BITS);
     if (x < 0) return FN(from)(DEFAULT_NAN);
-    if (FN(bits)(x) == INFINITE) return 0;
+    if (FN(bits)(x) == INF_BITS) return 0;
     return FN(root_reciprocal)(x * TWO_64) * (T)0x1p32;   // a denormal number
 }
 
 CPU_INLINE T FN(recpe)(Cpu *c, T x) {
     U size = FN(bits)(x) & ~SIGN;
-    int usual = size - SMALLEST_NORMAL < INFINITE - 3 * SMALLEST_NORMAL;
+    int usual = size - SMALLEST_NORMAL < INF_BITS - 3 * SMALLEST_NORMAL;
     return __builtin_expect(usual, 1) ? FN(reciprocal)(x) : FN(recpe_any)(c, x);
 }
 CPU_INLINE T FN(rsqrte)(Cpu *c, T x) {
-    int usual = FN(bits)(x) - SMALLEST_NORMAL < INFINITE - SMALLEST_NORMAL;   // a normal number above zero
+    int usual = FN(bits)(x) - SMALLEST_NORMAL < INF_BITS - SMALLEST_NORMAL;   // a normal number above zero
     return __builtin_expect(usual, 1) ? FN(root_reciprocal)(x) : FN(rsqrte_any)(c, x);
 }
 
@@ -409,13 +409,13 @@ CPU_INLINE int FN(all_below)(VU v, U limit) {   // unsigned
 }
 CPU_INLINE VT FN(vrecpe)(Cpu *c, VT v) {
     VT r = (VT)ROUND_FRACTION((VU)(1 / (VT)MIDDLE((VU)v, 8)), 8);
-    if (__builtin_expect(!FN(all_below)(((VU)v & ~SIGN) - SMALLEST_NORMAL, INFINITE - 3 * SMALLEST_NORMAL), 0))
+    if (__builtin_expect(!FN(all_below)(((VU)v & ~SIGN) - SMALLEST_NORMAL, INF_BITS - 3 * SMALLEST_NORMAL), 0))
         for (int i = 0; i < LANES; i++) r[i] = FN(recpe)(c, v[i]);
     return r;
 }
 CPU_INLINE VT FN(vrsqrte)(Cpu *c, VT v) {
     VT r = (VT)ROUND_FRACTION((VU)(1 / __builtin_elementwise_sqrt((VT)MIDDLE((VU)v, 7))), 8);
-    if (__builtin_expect(!FN(all_below)((VU)v - SMALLEST_NORMAL, INFINITE - SMALLEST_NORMAL), 0))
+    if (__builtin_expect(!FN(all_below)((VU)v - SMALLEST_NORMAL, INF_BITS - SMALLEST_NORMAL), 0))
         for (int i = 0; i < LANES; i++) r[i] = FN(rsqrte)(c, v[i]);
     return r;
 }
@@ -423,8 +423,8 @@ CPU_INLINE VT FN(vrsqrte)(Cpu *c, VT v) {
 // FRECPX: a power of two near 1/|x|, by inverting the exponent
 CPU_INLINE T FN(recpx)(Cpu *c, T x) {
     if (x != x) return FN(nan_of)(c, &x, 1);
-    U b = FN(bits)(FN(flush_fz)(c, x)), exponent = b & INFINITE;
-    return FN(from)((b & SIGN) | (exponent ? exponent ^ INFINITE : INFINITE - SMALLEST_NORMAL));
+    U b = FN(bits)(FN(flush_fz)(c, x)), exponent = b & INF_BITS;
+    return FN(from)((b & SIGN) | (exponent ? exponent ^ INF_BITS : INF_BITS - SMALLEST_NORMAL));
 }
 
 // ---------------------------------------------------------------- the forms the generator writes with registers
@@ -456,7 +456,7 @@ CPU_INLINE T FN(pair)(Cpu *c, int op, T a, T b) { return FN(op)(c, op, a, b, 0);
 #undef FRACTION
 #undef SIGN
 #undef SMALLEST_NORMAL
-#undef INFINITE
+#undef INF_BITS
 #undef QUIET
 #undef DEFAULT_NAN
 #undef EACH_LANE

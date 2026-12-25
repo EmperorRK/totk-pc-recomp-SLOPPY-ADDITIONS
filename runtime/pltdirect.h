@@ -6,7 +6,7 @@
 // RT_PLT_DIRECT(c, f_<target>, <target>) for the jump. c->pc holds the GOT word the stub loaded, so the guard is the
 // loaded value itself: when it is the bound address the stub tail-calls that function directly; when it lies in the
 // host-function window (a host override or observer the loader bound, runtime/host.h RT_HOSTFN_BASE) it enters
-// hostfn_entry, which dispatch_slow would reach for it; anything else (a GOT word written after the load by a plugin
+// rt_hostfn_entry, which rt_dispatch would reach for it; anything else (a GOT word written after the load by a plugin
 // init or a cheat, a symbol the generator resolved differently) goes through rt_plt_miss, which logs it and takes
 // rt_dispatch. Every value the GOT can hold thus reaches the function rt_dispatch would run.
 //

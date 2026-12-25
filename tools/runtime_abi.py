@@ -54,7 +54,7 @@ PLUGIN_ABI_PATTERNS = (
     'dispatch.c', 'dispatch.h',
     'kernel.c', 'kernel.h',
     'cpu*.h', 'simd*.h', 'simd_lib.c',
-    'host.h', 'hostfn.c',
+    'host.h', 'hostfn.c', 'hostfn.h',
     'patches.c',
     'fs.h', 'fs_host.c', 'romfs_path.h',
     'sha256.c', 'sha256.h',

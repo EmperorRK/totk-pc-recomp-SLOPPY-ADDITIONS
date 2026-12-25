@@ -14,6 +14,7 @@
 
 #include "cpu.h"
 #include "dispatch.h"
+#include "hostfn.h"
 
 // ---- logging and results
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // "[host] <msg>\n" to the log, one write
@@ -82,63 +83,6 @@ void rt_sha256(const void *p, size_t n, uint8_t out[32]);   // BCrypt; fatal if 
 #define RT_ADDRESS_LIMIT (1ull << 39)
 #define RT_KERNEL_BASE 0x7010000000ull
 #define RT_KERNEL_SIZE 0x10000000ull
-#define RT_HOSTFN_BASE 0x7020000000ull
-#define RT_HOSTFN_SIZE 0x100000ull
-
-// ---- AAPCS64 argument access for host functions (section 2.2)
-static inline uint64_t arg_x(const Cpu *c, int i) { return i < 8 ? c->x[i] : LD64(c->sp + 8 * (uint64_t)(i - 8)); }
-static inline void *arg_p(const Cpu *c, int i) { return (void *)(uintptr_t)arg_x(c, i); }
-static inline float arg_s(const Cpu *c, int i) { uint32_t b = (uint32_t)c->v[i]; float f; memcpy(&f, &b, 4); return f; }
-static inline double arg_d(const Cpu *c, int i) { uint64_t b = (uint64_t)c->v[i]; double d; memcpy(&d, &b, 8); return d; }
-static inline void ret_x(Cpu *c, uint64_t v) { c->x[0] = v; }
-static inline void ret_s(Cpu *c, float f) { uint32_t b; memcpy(&b, &f, 4); c->v[0] = b; }
-static inline void ret_d(Cpu *c, double d) { uint64_t b; memcpy(&b, &d, 8); c->v[0] = b; }
-
-// ---- host functions (hostfn.c)
-// Every host function is a GuestFn at a synthetic address RT_HOSTFN_BASE + 16*i. It runs on the calling guest thread,
-// may clobber x0-x18, v0-v7, v16-v31, must preserve x19-x29, sp, v8-v15, tpidr, and returns to the guest BL site with
-// a C return. On entry c->pc holds the function's own synthetic address.
-typedef struct { const char *name; GuestFn fn; } RtHostEntry;
-#define RT_CAT2(a, b) a##b
-#define RT_CAT(a, b) RT_CAT2(a, b)
-// File-scope declarations; fn must be declared before. The loader binds them by symbol name. The entries of every
-// object file meet in one section per kind, which hostfn.c walks: on PE/COFF ".ovr$m", which the linker sorts between
-// hostfn.c's ".ovr$a" and ".ovr$z" markers; on ELF "totk_ovr", which the linker brackets with __start_totk_ovr and
-// __stop_totk_ovr.
-#ifdef _WIN32
-#define RT_HOST_SECTION(kind) section("." #kind "$m")
-#else
-#define RT_HOST_SECTION(kind) section("totk_" #kind)
-#endif
-#define HOST_OVERRIDE(sym, fn) /* replaces sym in every GOT/GLOB_DAT/ABS64 of every module */                  \
-    __attribute__((used, RT_HOST_SECTION(ovr))) static const RtHostEntry RT_CAT(rt_ovr_, __COUNTER__) = {sym, fn}
-#define HOST_OBSERVER(sym, fn) /* JUMP_SLOT only; fn calls rt_original(c) */                                    \
-    __attribute__((used, RT_HOST_SECTION(obs))) static const RtHostEntry RT_CAT(rt_obs_, __COUNTER__) = {sym, fn}
-uint64_t hostfn_register(const char *name, GuestFn fn);    // synthetic address; before hostfn_seal only. The same
-                                                           // (name, fn) pair returns the same address
-GuestFn hostfn_override(const char *name);                 // NULL if none
-GuestFn hostfn_observer(const char *name);                 // NULL if none
-void hostfn_add_override(const char *name, GuestFn fn);    // an override outside the linker table (probes); before
-                                                           // ldr_load
-const char *hostfn_name(uint64_t addr);                    // name registered at a synthetic address, NULL if none
-const char *hostfn_name_of_code(uintptr_t fn);             // name of the host function starting at fn, NULL if none
-void hostfn_seal(void);                                    // build the dispatch table (rt_dispatch_init over every
-                                                           // linked module); idempotent; registration ends here
-uint64_t hostfn_calls(void);                               // host-function calls counted so far, all threads: only
-                                                           // while hostfn_count is on or under TOTK_TRACE=host
-void hostfn_count(int on);                                 // count host-function calls (probes); off by default
-void hostfn_report(void);                                  // call count per host function to stderr, busiest first
-int hostfn_table_size(int observers);                      // linked HOST_OVERRIDE (0) / HOST_OBSERVER (1) entries
-const char *hostfn_table_name(int observers, int i);       // symbol of linked entry i, NULL past the end
-uint64_t rt_original(Cpu *c);                              // inside an observer: call the guest definition with the
-                                                           // current x0..x7, return x0. Uses c->pc, so call it before
-                                                           // anything that changes c->pc (rt_call restores it)
-uint64_t rt_call(Cpu *c, uint64_t fn, int n, ...);         // host -> guest, section 2.3. n <= 8 arguments, each read
-                                                           // as uint64_t: cast every argument. Seals the dispatch
-                                                           // table on first use. Sets x30 = RT_RET_HOST, restores
-                                                           // x30 and pc, returns x0. Does not touch sp
-#define RT_RET_HOST 0x70200ff000ull                        // x30 sentinel inside the host-function window; a jump to
-                                                           // it is a named fatal
 
 // ---- guest memory (memory.c)
 typedef struct { uint64_t base, size; } RtRange;
