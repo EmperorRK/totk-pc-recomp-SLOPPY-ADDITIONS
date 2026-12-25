@@ -1,23 +1,19 @@
-"""Build the shader translator: build/xlate/totk_xlate.exe (Ryujinx 1.3.2 + patches, NativeAOT, SPIR-V for Vulkan).
+"""Build the shader translator, build/xlate/totk_xlate(.exe): Ryujinx's shader translator plus our patches, as one
+native program that turns the game's Maxwell shaders into SPIR-V.
 
-Copies tools/vendor/ryujinx to build/xlate/ryujinx, applies tools/xlate/patches/*.patch there (tools/vendor stays
-byte-identical; 0001-0004 are MNG's, 0005-0013 and 0015-0018 are ours), then runs `dotnet publish`. Needs the .NET 10 SDK, the MSVC build
-tools and vswhere.exe (docs/building.md). Run with .venv. On Linux it builds build/xlate/totk_xlate for linux-x64, which
-NativeAOT links with the system's clang (no MSVC); NativeAOT builds for the OS it runs on only.
+The sources are tools/vendor/ryujinx, patched in a copy, and the program around them in tools/xlate. Needs the .NET 10
+SDK and, on Windows, the MSVC build tools (docs/building.md). A program for Linux has to be built on Linux.
 
-Next to the exe it writes totk_xlate.id: the translator identity, a sha256 over everything the build reads (this script,
-Program.cs, the csproj, the patches, the vendor tree). runtime/gfx_shader.c puts it into every shader cache key, so a
-translator change re-keys the cache without a hand-made KEY_VERSION bump. --id-only writes it for the exe already built
-(the caller vouches that the exe matches the sources).
+    python tools/build_xlate.py [--out DIR] [--id-only] [--llvm DIR] [--sysroot DIR]
 
-  python tools/build_xlate.py [--id-only] [--out DIR]
-
---out builds into DIR instead of build/xlate (a task build dir: totk.exe takes the translator next to it).
+Beside the program goes totk_xlate.id, a hash of everything that decides what the translator answers. The runtime puts
+it in the key of every cached shader (runtime/gfx_shader.c), so a changed translator never meets old answers.
+--id-only writes that file for a program already built; it is up to you that it was built from these sources.
 """
-
 import argparse
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,162 +21,159 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VENDOR = ROOT / "tools" / "vendor" / "ryujinx"
-MNG_VENDOR = ROOT / "refs" / "MacNativeGames" / "vendor" / "ryujinx"
-XLATE = ROOT / "tools" / "xlate"
-BUILD = ROOT / "build" / "xlate"
-WIN = os.name == "nt"
-EXE = "totk_xlate.exe" if WIN else "totk_xlate"
-VSWHERE_DIR = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer"
+VENDOR = ROOT / 'tools' / 'vendor' / 'ryujinx'
+OURS = ROOT / 'tools' / 'xlate'
+PROGRAM_SOURCES = ('Program.cs', 'totk_xlate.csproj')
+PATCH_COUNT = 17
+WINDOWS = os.name == 'nt'
+PROGRAM = 'totk_xlate.exe' if WINDOWS else 'totk_xlate'
+
+# Stands for this script in the identity. Give it a new value when a change to the build below changes what the
+# program answers: every player then translates all shaders again. Other edits here leave it alone.
+RECIPE = '3303dae259efd463c31fe2329f302bf82f86c6fde47d07b54aa58d682047fce4'
 
 
-def tree_hashes(base: Path) -> dict[str, str]:
-    """Hash every source file; src/*/obj and src/*/bin are build output (an IDE restore writes them, the vendor
-    .gitignore ignores them and prepare_sources() drops them), so they are left out."""
-    def build_output(rel: Path) -> bool:
-        return len(rel.parts) > 2 and rel.parts[0] == "src" and rel.parts[2] in ("obj", "bin")
-
-    return {
-        p.relative_to(base).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sorted(base.rglob("*"))
-        if p.is_file() and not build_output(p.relative_to(base))
-    }
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def mng_pin() -> str:
-    """The MacNativeGames commit tools/fetch_refs.sh pins."""
-    for line in (ROOT / "tools" / "fetch_refs.sh").read_text(encoding="utf-8").splitlines():
-        f = line.split()
-        if len(f) >= 4 and f[:2] == ["fetch", "MacNativeGames"]:   # a fifth word asks for the history
-            return f[3]
-    sys.exit("tools/fetch_refs.sh pins no MacNativeGames commit")
+def patches():
+    return sorted((OURS / 'patches').glob('*.patch'))
 
 
-def pinned_blobs() -> dict[str, str]:
-    """Git blob ids of MNG's vendor/ryujinx at the pinned commit. The checkout itself may be newer than the pin or
-    carry CRLF line ends (core.autocrlf), so its files are not compared."""
-    out = subprocess.run(["git", "-C", str(MNG_VENDOR.parent.parent), "ls-tree", "-r", mng_pin(), "vendor/ryujinx"],
-                         capture_output=True, text=True)
-    if out.returncode != 0:
-        sys.exit(f"git ls-tree of the MacNativeGames pin failed: {out.stderr.strip()}")
-    blobs = {}
-    for line in out.stdout.splitlines():
-        meta, path = line.split("\t", 1)
-        blobs[path.removeprefix("vendor/ryujinx/")] = meta.split()[2]
-    return blobs
+def is_build_output(parts):
+    """src/<project>/obj and src/<project>/bin, which an editor leaves behind."""
+    return len(parts) > 2 and parts[0] == 'src' and parts[2] in ('obj', 'bin')
 
 
-def blob_ids(base: Path) -> dict[str, str]:
-    """Git blob ids of the source files tree_hashes() hashes."""
-    ids = {}
-    for rel in tree_hashes(base):
-        data = (base / rel).read_bytes()
-        ids[rel] = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
-    return ids
+def vendor_files():
+    """(path inside the vendored tree, file), in the order the identity hashes them."""
+    for path in sorted(VENDOR.rglob('*')):
+        inside = path.relative_to(VENDOR)
+        if path.is_file() and not is_build_output(inside.parts):
+            yield inside.as_posix(), path
 
 
-def verify_vendor() -> None:
-    """tools/vendor/ryujinx must be byte-identical to MNG's copy at the pinned commit (when refs/ is present)."""
-    if not MNG_VENDOR.is_dir():
-        print("refs/MacNativeGames missing: vendor comparison skipped")
+def identity():
+    """The hash over the build recipe, our program, the patches and the vendored sources."""
+    entries = [('build_xlate.py', RECIPE)]
+    entries += [(p.name, sha256(p)) for p in [*(OURS / name for name in PROGRAM_SOURCES), *patches()]]
+    entries += [(f'vendor/{name}', sha256(path)) for name, path in vendor_files()]
+    return hashlib.sha256(b''.join(f'{name}\0{digest}\n'.encode() for name, digest in entries)).hexdigest()
+
+
+def write_identity(program):
+    value = identity()
+    target = program.with_suffix('.id')
+    target.write_text(value + '\n', encoding='ascii')
+    print(f'translator identity {value[:16]} -> {target}')
+
+
+def check_vendor():
+    """Stop when the vendored tree is no longer the upstream copy it claims to be. The upstream checkout under refs/ may
+    stand at another commit and have other line ends, so its Git objects are compared and not its files."""
+    checkout = ROOT / 'refs' / 'MacNativeGames'
+    if not (checkout / 'vendor' / 'ryujinx').is_dir():
+        print('no refs/MacNativeGames: the vendored translator is not compared with upstream')
         return
-    ours, theirs = blob_ids(VENDOR), pinned_blobs()
-    if ours != theirs:
-        diff = sorted(k for k in ours.keys() | theirs.keys() if ours.get(k) != theirs.get(k))
-        sys.exit(f"tools/vendor/ryujinx differs from MNG in {len(diff)} files, first: {diff[:5]}")
-    print(f"vendor identical to MNG: {len(ours)} files")
+    fetch = (ROOT / 'tools' / 'fetch_refs.sh').read_text(encoding='utf-8')
+    pin = re.search(r'^\s*fetch\s+MacNativeGames\s+\S+\s+(\S+)', fetch, re.M)
+    if not pin:
+        sys.exit('tools/fetch_refs.sh names no MacNativeGames commit')
+    listing = subprocess.run(['git', '-C', str(checkout), 'ls-tree', '-r', f'{pin[1]}:vendor/ryujinx'],
+                             capture_output=True, text=True)
+    if listing.returncode:
+        sys.exit(f'refs/MacNativeGames does not have the pinned commit: {listing.stderr.strip()}')
+    upstream = {}
+    for line in listing.stdout.splitlines():
+        about, name = line.split('\t', 1)
+        upstream[name] = about.split()[2]
+    here = {}
+    for name, path in vendor_files():
+        data = path.read_bytes()
+        here[name] = hashlib.sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
+    different = sorted(name for name, _ in here.items() ^ upstream.items())
+    if different:
+        names = list(dict.fromkeys(different))
+        sys.exit(f'tools/vendor/ryujinx differs from upstream in {len(names)} files: {", ".join(names[:5])} ...')
+    print(f'the vendored translator matches upstream ({len(here)} files)')
 
 
-def prepare_sources() -> Path:
-    src = BUILD / "ryujinx"
-    if BUILD.exists():
-        shutil.rmtree(BUILD / "ryujinx", ignore_errors=True)
-    shutil.copytree(VENDOR, src)
-    for junk in list(src.glob("src/*/obj")) + list(src.glob("src/*/bin")):
-        shutil.rmtree(junk)
-    patches = sorted((XLATE / "patches").glob("*.patch"))
-    if len(patches) != 17:
-        sys.exit(f"expected 17 patches, found {len(patches)}")
-    for patch in patches:
-        # git apply works outside a repository when given a directory; --check first so a failure names the patch.
-        for extra in (["--check"], []):
-            r = subprocess.run(
-                ["git", "apply", *extra, "--whitespace=nowarn", "--directory", str(src.relative_to(BUILD)), str(patch)],
-                cwd=BUILD, capture_output=True, text=True,
-            )
-            if r.returncode != 0:
-                sys.exit(f"patch does not apply: {patch.name}\n{r.stdout}{r.stderr}")
-        print(f"applied {patch.name}")
-    return src
+def patched_sources(build):
+    """A copy of the vendored sources with our patches applied."""
+    tree = build / 'ryujinx'
+    shutil.rmtree(tree, ignore_errors=True)
+    for name, path in vendor_files():
+        target = tree / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    todo = patches()
+    if len(todo) != PATCH_COUNT:
+        sys.exit(f'{len(todo)} patches in tools/xlate/patches, {PATCH_COUNT} expected')
+    for patch in todo:
+        # From the folder above the copy, so that Git does not take the copy for a part of our own repository.
+        done = subprocess.run(['git', 'apply', '--whitespace=nowarn', '--directory', tree.name, str(patch)],
+                              cwd=build, capture_output=True, text=True)
+        if done.returncode:
+            sys.exit(f'{patch.name} does not apply:\n{done.stdout}{done.stderr}')
+    print(f'{len(todo)} patches applied')
+    return tree
 
 
-def identity() -> str:
-    """sha256 over the translator's inputs, in a fixed order: path and content hash of each file."""
-    h = hashlib.sha256()
-    files = [Path(__file__).resolve(), XLATE / "Program.cs", XLATE / "totk_xlate.csproj",
-             *sorted((XLATE / "patches").glob("*.patch"))]
-    for f in files:
-        h.update(f"{f.name}\0{hashlib.sha256(f.read_bytes()).hexdigest()}\n".encode())
-    for rel, digest in tree_hashes(VENDOR).items():
-        h.update(f"vendor/{rel}\0{digest}\n".encode())
-    return h.hexdigest()
+def with_visual_studio(env):
+    """NativeAOT finds the MSVC linker by calling vswhere, which the Visual Studio installer keeps off the PATH."""
+    programs = os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')
+    folder = Path(programs) / 'Microsoft Visual Studio' / 'Installer'
+    if (folder / 'vswhere.exe').is_file():
+        env['PATH'] = f'{folder}{os.pathsep}{env["PATH"]}'
+    elif not shutil.which('vswhere'):
+        sys.exit(f'vswhere.exe is neither in {folder} nor on the PATH: install the MSVC build tools')
 
 
-def write_identity(exe: Path) -> None:
-    ident = identity()
-    exe.with_suffix(".id").write_text(ident + "\n", encoding="ascii")
-    print(f"translator identity {ident[:16]} -> {exe.with_suffix('.id')}")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--id-only", action="store_true", help="write totk_xlate.id for the exe already built")
-    parser.add_argument("--out", type=Path, help="build directory instead of build/xlate")
-    parser.add_argument("--llvm", type=Path, help="Linux: an LLVM directory whose bin/clang and lld link the exe")
-    parser.add_argument("--sysroot", type=Path, help="Linux: link against this sysroot's glibc instead of the host's "
-                                                     "(tools/make_release_linux.py)")
-    a = parser.parse_args()
-    if a.out:
-        global BUILD
-        BUILD = a.out.resolve()
-    if a.id_only:
-        write_identity(BUILD / EXE)
-        return
-    started = time.time()
-    dotnet = shutil.which("dotnet")
-    if not dotnet:
-        sys.exit("missing: dotnet (.NET 10 SDK)")
+def build_program(build, llvm, sysroot):
+    dotnet = shutil.which('dotnet') or sys.exit('dotnet is not on the PATH: install the .NET 10 SDK')
     env = dict(os.environ)
-    if WIN:
-        if not (VSWHERE_DIR / "vswhere.exe").is_file() and not shutil.which("vswhere"):
-            sys.exit(f"missing: vswhere.exe (expected in {VSWHERE_DIR}); NativeAOT cannot link without it")
-        env["PATH"] = str(VSWHERE_DIR) + os.pathsep + env["PATH"]
+    if WINDOWS:
+        with_visual_studio(env)
+    check_vendor()
+    build.mkdir(parents=True, exist_ok=True)
+    tree = patched_sources(build)
+    project, published = build / 'xlate', build / 'publish'
+    for folder in (project, published):
+        shutil.rmtree(folder, ignore_errors=True)
+    project.mkdir()
+    for name in PROGRAM_SOURCES:
+        shutil.copy2(OURS / name, project / name)
 
-    verify_vendor()
-    src = prepare_sources()
-    work = BUILD / "xlate"
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    for name in ("Program.cs", "totk_xlate.csproj"):
-        shutil.copy2(XLATE / name, work / name)
-    out = BUILD / "publish"
-    shutil.rmtree(out, ignore_errors=True)
-    cmd = [
-        dotnet, "publish", str(work / "totk_xlate.csproj"), "-c", "Release", "-r", "win-x64" if WIN else "linux-x64",
-        "-p:PublishAot=true", "-p:InvariantGlobalization=true", f"-p:RyuSrc={src}", "-o", str(out),
-    ]
-    if a.llvm:
-        env["PATH"] = str(a.llvm.resolve() / "bin") + os.pathsep + env["PATH"]
-        cmd += ["-p:CppCompilerAndLinker=clang", "-p:LinkerFlavor=lld"]
-    if a.sysroot:
-        cmd.append(f"-p:SysRoot={a.sysroot.resolve()}")
-    if subprocess.run(cmd, env=env).returncode != 0:
-        sys.exit("dotnet publish failed")
-    exe = BUILD / EXE
-    shutil.copy2(out / EXE, exe)
-    write_identity(exe)
-    print(f"built {exe} ({exe.stat().st_size / 1e6:.1f} MB) in {time.time() - started:.0f} s")
+    settings = {'PublishAot': 'true', 'InvariantGlobalization': 'true', 'RyuSrc': tree}
+    if llvm:
+        env['PATH'] = f'{llvm.resolve() / "bin"}{os.pathsep}{env["PATH"]}'
+        settings |= {'CppCompilerAndLinker': 'clang', 'LinkerFlavor': 'lld'}
+    if sysroot:
+        settings['SysRoot'] = sysroot.resolve()
+    command = [dotnet, 'publish', str(project / 'totk_xlate.csproj'), '-c', 'Release',
+               '-r', 'win-x64' if WINDOWS else 'linux-x64', '-o', str(published)]
+    command += [f'-p:{name}={value}' for name, value in settings.items()]
+    if subprocess.run(command, env=env).returncode:
+        sys.exit('dotnet publish failed')
+    return Path(shutil.copy2(published / PROGRAM, build / PROGRAM))
 
 
-if __name__ == "__main__":
+def main():
+    ap = argparse.ArgumentParser(description='Build the shader translator.')
+    ap.add_argument('--out', type=Path, default=ROOT / 'build' / 'xlate', help='build here instead of build/xlate')
+    ap.add_argument('--id-only', action='store_true', help='write only totk_xlate.id, for a program already built')
+    ap.add_argument('--llvm', type=Path, help='Linux: link with the clang and lld of this LLVM folder')
+    ap.add_argument('--sysroot', type=Path, help="Linux: link against this folder's C library, not this machine's")
+    args = ap.parse_args()
+    build = args.out.resolve()
+    program = build / PROGRAM
+    if not args.id_only:
+        began = time.monotonic()
+        build_program(build, args.llvm, args.sysroot)
+        print(f'built {program}: {program.stat().st_size / 1e6:.1f} MB in {time.monotonic() - began:.0f} s')
+    write_identity(program)
+
+
+if __name__ == '__main__':
     main()
