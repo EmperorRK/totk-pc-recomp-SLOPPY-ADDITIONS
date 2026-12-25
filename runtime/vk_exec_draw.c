@@ -8066,7 +8066,8 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
     // is open. Captured, the hidden walls and the roof that sticks out of the hill shade the ground above. With the
     // camera inside, the game draws the cave with other shaders, and those are captured.
     int solid = ex->draw->B.st.ds.dt && ex->draw->B.st.ds.dw && !rt.hole;
-    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state, solid);
+    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state, solid,
+                       ex->draw->B.st.poly.cull == NVN_FACE_NONE);
 }
 
 static void op_draw(VkExec *ex, const p_draw *d) {

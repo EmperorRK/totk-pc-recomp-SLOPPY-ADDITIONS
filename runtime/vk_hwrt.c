@@ -280,6 +280,7 @@ static struct {
     // does not count them: the compactor numbers triangles by this and finds each one's bytes through its slice.
     uint32_t tri_cursor;
     uint32_t frame_draws;
+    uint32_t frame_plants;    // camera-pass draws of the frame left out because they are grass or flowers
     uint32_t frame_overlay;   // camera-pass draws of the frame left out because they are no solid surface
     // Triangles the frame's draws asked for, whether or not the capture buffer had room: [0..2] the first three camera
     // passes that captured (the last also takes any later one), [3] the cascades. The log line compares them with
@@ -1117,6 +1118,7 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
         H.tri_cursor = 0;
         H.frame_draws = 0;
         H.frame_overlay = 0;
+        H.frame_plants = 0;
         memset(H.want, 0, sizeof H.want);
         H.cam_pass = 0;
         H.frame_capped = 0;
@@ -1134,12 +1136,22 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
 }
 
 void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t vs_ubo_mask,
-                        const VkRtPipeInfo *rt, VkImageView alpha_view, int alpha_state, int solid) {
+                        const VkRtPipeInfo *rt, VkImageView alpha_view, int alpha_state, int solid,
+                        int two_sided) {
     if (!ex || !ex->hwrt_pass_cap || !H.ok) return;
     // Camera-pass draws that are no solid surface are not captured (hwrt_begin in vk_exec_draw.c says which and why).
     // The cascade passes hold casters only.
     if (!solid && ex->hwrt_pass_cap == 1) {
         H.frame_overlay++;
+        return;
+    }
+    // Terrain, or what grows on it (vk_rt_scene.h RT_DRAW_GROUND). The ground is drawn from one side and plants from
+    // both, and plants cast nothing (hwrt_trace.comp says why), so they stay out of the capture: the blades near the
+    // camera, and the half-metre cards with blades painted on them farther away, which stood on the ground as walls
+    // and turned every patch of them black.
+    int ground = !(vs_ubo_mask & (1u << 5 | 1u << 6 | 1u << 7));
+    if (ground && two_sided && ex->hwrt_pass_cap == 1 && !read_snap().cover_casts) {
+        H.frame_plants++;
         return;
     }
     uint64_t tris = tri_upper_bound(prim, count, instances);
@@ -1177,7 +1189,7 @@ void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances
     int alpha = (rt && rt->alpha) || alpha_state;
     uint32_t flags = is_skinned ? RT_DRAW_CHAR : RT_DRAW_STATIC;
     if (alpha) flags |= RT_DRAW_ALPHA;
-    if (!(vs_ubo_mask & (1u << 5 | 1u << 6 | 1u << 7))) flags |= RT_DRAW_GROUND;
+    if (ground) flags |= RT_DRAW_GROUND;
     H.draws_seen++;
     if (alpha_state) H.draws_alpha_state++;
     if (rt && rt->alpha) H.draws_scan_kill++;
@@ -1493,12 +1505,13 @@ static int trace_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *sp) {
         rt_log("vk_hwrt: casters %s: cascade draws %u/%u/%u/%u, tris %u/%u/%u/%u, half-width %.0f/%.0f/%.0f/%.0f m, "
                "refused %u, table full %u; slices %u; xfb %u of %u tris, asked for %llu/%llu/%llu by the camera passes "
                "and %llu by the cascades, %u draws cut at 131072; %u valid triangles the frame before; %u draws that are no "
-               "solid surface left out",
+               "solid surface and %u of plants left out",
                s.casters ? "on" : "off", H.cas_draws[0], H.cas_draws[1], H.cas_draws[2], H.cas_draws[3],
                H.cas_tris[0], H.cas_tris[1], H.cas_tris[2], H.cas_tris[3], (double)H.cas_extent[0],
                (double)H.cas_extent[1], (double)H.cas_extent[2], (double)H.cas_extent[3], H.cas_refused, H.cas_full,
                n_slices, raw_tris, HWRT_MAX_XFB_TRIS, (unsigned long long)H.want[0], (unsigned long long)H.want[1],
-               (unsigned long long)H.want[2], (unsigned long long)H.want[3], H.frame_capped, prev_stats[0], H.frame_overlay);
+               (unsigned long long)H.want[2], (unsigned long long)H.want[3], H.frame_capped, prev_stats[0], H.frame_overlay,
+               H.frame_plants);
 
     if (s.static_cache && (H.frame_idx % 600u) == 30u) {
         uint32_t cells = 0, tris = 0, fullest = 0, dropped = 0;

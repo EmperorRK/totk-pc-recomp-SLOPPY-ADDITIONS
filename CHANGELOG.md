@@ -113,6 +113,8 @@ The latest setup includes the features below. Each dated entry records what chan
   the game's own coarse shadow no longer shows beside the ray-traced one.
 - **No more shade from a cave under your feet:** with ray tracing on, hidden parts of a cave could darken the ground and
   characters above it, as on the hill at the Hateno shrine.
+- **No more black patches in the grass** with ray tracing on: grass some way off is drawn as flat cards, and the rays took
+  them for walls. Leaving plants out of the ray tracing scene also saves graphics card time in grassy places.
 
 ## 1.9.0 — 2026-12-25
 
