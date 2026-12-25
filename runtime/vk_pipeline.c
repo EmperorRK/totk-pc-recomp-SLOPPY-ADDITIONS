@@ -59,14 +59,9 @@
 #include "vk_hwrt.h"
 #include "vk_matlayer.h"
 #include "vk_rt_shader.h"
+#include "vk_spirv.h"
 
 #define LOG_ONCE(...) do { static volatile int32_t once_; if (!plat_xchg32(&once_, 1)) rt_log(__VA_ARGS__); } while (0)
-
-enum { SPV_OP_ENTRY_POINT = 15, SPV_OP_TYPE_INT = 21, SPV_OP_TYPE_FLOAT = 22, SPV_OP_TYPE_VECTOR = 23,
-       SPV_OP_TYPE_POINTER = 32, SPV_OP_CONSTANT = 43, SPV_OP_CONSTANT_COMPOSITE = 44,
-       SPV_OP_CONSTANT_NULL = 46, SPV_OP_FUNCTION = 54, SPV_OP_VARIABLE = 59,
-       SPV_OP_DECORATE = 71, SPV_DEC_BUILTIN = 11, SPV_DEC_LOCATION = 30, SPV_DEC_INDEX = 32, SPV_DEC_BINDING = 33, SPV_DEC_DESCRIPTOR_SET = 34,
-       SPV_SC_OUTPUT = 3 };
 
 #define MAX_BINDINGS 128
 #define PIPE_BUCKETS 4096
@@ -87,7 +82,7 @@ static struct {
     struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4]; double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max; } g;
     int vs_outs_all;                   // TOTK_VS_OUTS: 0 union of paired fragment inputs, 1 (all) all 32 output locations
     int dyn_vi, dyn_clamp, dyn_poly, dyn_blend_en, dyn_blend_eq, dyn_wmask, dyn_a2c;
-    uint32_t spv_mark;                 // nonzero: the value of the constant make_module adds (spirv_mark)
+    uint32_t spv_mark;                 // nonzero: the value of the constant make_module adds (vk_spirv.c mark)
     int f_logic_op, f_depth_clamp, f_fill_non_solid, f_dual_src;
     int pv_last;                       // provokingVertexLast enabled: NVN's default is the last vertex
     VkShaderStageFlags sg32_stages;    // stages that accept requiredSubgroupSize = 32 (0: not available)
@@ -329,7 +324,7 @@ static int ensure_init(void) {
     // or loses the device. Metroid Dread Recomp measured it on a Ryzen 9900X's Radeon iGPU
     // (runtime/snxvk/src_new/nx/gpu/vk/pipeline.c spv_marked, vk_create_module): a copy of the folder at a new path
     // drew right both ways, and one constant more in the SPIR-V body ended it where a changed header word did not. So
-    // with dynamic vertex input off on that driver every module gets one unused constant (spirv_mark), and neither
+    // with dynamic vertex input off on that driver every module gets one unused constant (vk_spirv.c mark), and neither
     // mode's compiled shaders match the other's. The default mode stays unmarked, so the caches of players who never
     // change it stay valid.
     P.spv_mark = vk_caps.amd_prop && !P.dyn_vi && c->has_vertex_input_dynamic_state ? 0x544b0001u : 0;
@@ -709,535 +704,56 @@ int vk_pipeline_set_indep(int on) {
     return was;
 }
 
-// ---- SPIR-V rewrites
+// ---- shader modules (vk_spirv.c)
 
-// Binding decorations b >= 1 become b + off (the fragment stage's share of set 0).
-static uint32_t *spirv_rebind(const uint32_t *w, uint64_t n, uint32_t off) {
-    uint32_t *o = malloc(n * 4);
-    if (!o) return NULL;
-    memcpy(o, w, n * 4);
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = o[i] & 0xffff, len = o[i] >> 16;
-        if (!len || i + len > n) break;
-        if (op == SPV_OP_DECORATE && len >= 4 && o[i + 2] == SPV_DEC_BINDING && o[i + 3] >= 1) o[i + 3] += off;
-        i += len;
-    }
-    return o;
-}
-
-// DescriptorSet decorations become set (the fragment stage's resources move to set 1 with independent layouts).
-static uint32_t *spirv_set(const uint32_t *w, uint64_t n, uint32_t set) {
-    uint32_t *o = malloc(n * 4);
-    if (!o) return NULL;
-    memcpy(o, w, n * 4);
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = o[i] & 0xffff, len = o[i] >> 16;
-        if (!len || i + len > n) break;
-        if (op == SPV_OP_DECORATE && len >= 4 && o[i + 2] == SPV_DEC_DESCRIPTOR_SET) o[i + 3] = set;
-        i += len;
-    }
-    return o;
-}
-
-// Dual-source blending (docs/maxwell.md 5.6): SRC1 blend factors read the fragment shader's colour output 1,
-// which Vulkan takes from Location 0, Index 1. The Output variable at Location 1 moves there, as Ryujinx declares it
-// with DualSourceBlendEnable (CodeGen/Spirv/Declarations.cs); the pipeline is keyed by GKey.dsb, so only pipelines
-// that blend with SRC1 get this module. NULL when the module has no Output at Location 1.
-static uint32_t *spirv_dual_source(const uint32_t *w, uint64_t n, uint64_t *out_n) {
-    uint32_t outs[64];
-    int nout = 0;
-    uint64_t at = 0;
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > n) return NULL;
-        if (op == SPV_OP_VARIABLE && len >= 4 && w[i + 3] == SPV_SC_OUTPUT && nout < 64) outs[nout++] = w[i + 2];
-        i += len;
-    }
-    for (uint64_t i = 5; i < n && !at;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (op == SPV_OP_DECORATE && len == 4 && w[i + 2] == SPV_DEC_LOCATION && w[i + 3] == 1)
-            for (int k = 0; k < nout; k++)
-                if (outs[k] == w[i + 1]) at = i;
-        i += len;
-    }
-    if (!at) return NULL;
-    uint32_t *o = malloc((n + 4) * 4);
-    if (!o) return NULL;
-    memcpy(o, w, (at + 4) * 4);
-    o[at + 3] = 0;
-    o[at + 4] = 4u << 16 | SPV_OP_DECORATE, o[at + 5] = w[at + 1], o[at + 6] = SPV_DEC_INDEX, o[at + 7] = 1;
-    memcpy(o + at + 8, w + at + 4, (n - at - 4) * 4);
-    *out_n = n + 4;
-    return o;
-}
-
-// Adds an Output variable for each Location of `missing` (type and width from io) to a module, declared in the entry
-// point interface and initialised as Maxwell reads an unwritten output: (0, 0, 0, 1), the w as the bits of 1.0f whatever
-// the type (attribute memory is untyped); fewer than 4 components are all zero. Existing scalar, vector and pointer types
-// are reused. NULL when the module does not have the expected layout.
-static uint32_t *spirv_add_outputs(const uint32_t *w, uint64_t n, uint32_t missing, const GfxShaderIo io[32],
-                                   uint64_t *out_n) {
-    uint64_t ep_at = 0, ann_end = 0, fn_at = 0;
-    uint32_t bound = w[3], scalar[3] = {0, 0, 0};          // GFX_TYPE_FLOAT, SINT, UINT
-    struct { uint32_t id, comp, count; } vec[64];
-    struct { uint32_t id, type; } ptr[64];
-    int nvec = 0, nptr = 0;
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > n) return NULL;
-        const uint32_t *a = w + i + 1;
-        if (op == SPV_OP_ENTRY_POINT && !ep_at) ep_at = i;
-        else if (op == SPV_OP_DECORATE || op == 72 || op == 73 || op == 74 || op == 75 || op == 332 || op == 5632 || op == 5633)
-            ann_end = i + len;
-        else if (op == SPV_OP_TYPE_FLOAT && len >= 3 && a[1] == 32) scalar[GFX_TYPE_FLOAT] = a[0];
-        else if (op == SPV_OP_TYPE_INT && len >= 4 && a[1] == 32) scalar[a[2] ? GFX_TYPE_SINT : GFX_TYPE_UINT] = a[0];
-        else if (op == SPV_OP_TYPE_VECTOR && len >= 4 && nvec < 64) vec[nvec].id = a[0], vec[nvec].comp = a[1], vec[nvec++].count = a[2];
-        else if (op == SPV_OP_TYPE_POINTER && len >= 4 && a[1] == SPV_SC_OUTPUT && nptr < 64) ptr[nptr].id = a[0], ptr[nptr++].type = a[2];
-        else if (op == SPV_OP_FUNCTION) { fn_at = i; break; }
-        i += len;
-    }
-    if (!ep_at || !ann_end || !fn_at || ann_end < ep_at || fn_at < ann_end) return NULL;
-    uint32_t types[32 * 40], decs[32 * 4], vars[32], zero[3] = {0, 0, 0}, one[3] = {0, 0, 0};
-    int nt = 0, nd = 0, nv = 0;
-    for (int l = 0; l < 32; l++) {
-        if (!(missing >> l & 1)) continue;
-        int t = io[l].type <= GFX_TYPE_UINT ? io[l].type : GFX_TYPE_FLOAT;
-        uint32_t comps = io[l].comps ? io[l].comps : 4;
-        if (!scalar[t]) {
-            scalar[t] = bound++;
-            if (t == GFX_TYPE_FLOAT) types[nt++] = 3u << 16 | SPV_OP_TYPE_FLOAT, types[nt++] = scalar[t], types[nt++] = 32;
-            else types[nt++] = 4u << 16 | SPV_OP_TYPE_INT, types[nt++] = scalar[t], types[nt++] = 32, types[nt++] = t == GFX_TYPE_SINT;
-        }
-        uint32_t type = scalar[t];
-        if (comps > 1) {
-            int k = 0;
-            while (k < nvec && !(vec[k].comp == type && vec[k].count == comps)) k++;
-            if (k == nvec) {
-                if (nvec == 64) return NULL;
-                vec[nvec].id = bound++, vec[nvec].comp = type, vec[nvec++].count = comps;
-                types[nt++] = 4u << 16 | SPV_OP_TYPE_VECTOR, types[nt++] = vec[k].id, types[nt++] = type, types[nt++] = comps;
-            }
-            type = vec[k].id;
-        }
-        int k = 0;
-        while (k < nptr && ptr[k].type != type) k++;
-        if (k == nptr) {
-            if (nptr == 64) return NULL;
-            ptr[nptr].id = bound++, ptr[nptr++].type = type;
-            types[nt++] = 4u << 16 | SPV_OP_TYPE_POINTER, types[nt++] = ptr[k].id, types[nt++] = SPV_SC_OUTPUT, types[nt++] = type;
-        }
-        uint32_t init = bound++, var = bound++;
-        if (comps == 4) {
-            if (!zero[t]) {
-                zero[t] = bound++, one[t] = bound++;
-                types[nt++] = 4u << 16 | SPV_OP_CONSTANT, types[nt++] = scalar[t], types[nt++] = zero[t], types[nt++] = 0;
-                types[nt++] = 4u << 16 | SPV_OP_CONSTANT, types[nt++] = scalar[t], types[nt++] = one[t], types[nt++] = 0x3f800000;
-            }
-            types[nt++] = 7u << 16 | SPV_OP_CONSTANT_COMPOSITE, types[nt++] = type, types[nt++] = init;
-            types[nt++] = zero[t], types[nt++] = zero[t], types[nt++] = zero[t], types[nt++] = one[t];
-        } else {
-            types[nt++] = 3u << 16 | SPV_OP_CONSTANT_NULL, types[nt++] = type, types[nt++] = init;
-        }
-        types[nt++] = 5u << 16 | SPV_OP_VARIABLE, types[nt++] = ptr[k].id, types[nt++] = var, types[nt++] = SPV_SC_OUTPUT,
-        types[nt++] = init;
-        decs[nd++] = 4u << 16 | SPV_OP_DECORATE, decs[nd++] = var, decs[nd++] = SPV_DEC_LOCATION, decs[nd++] = (uint32_t)l;
-        vars[nv++] = var;
-    }
-    uint64_t total = n + (uint64_t)(nt + nd + nv);
-    uint32_t *o = malloc(total * 4), *p = o;
-    if (!o) return NULL;
-    uint32_t ep_len = w[ep_at] >> 16;
-    memcpy(p, w, 5 * 4), p[3] = bound, p += 5;
-    memcpy(p, w + 5, (ep_at - 5) * 4), p += ep_at - 5;
-    *p++ = (ep_len + (uint32_t)nv) << 16 | SPV_OP_ENTRY_POINT;
-    memcpy(p, w + ep_at + 1, (ep_len - 1) * 4), p += ep_len - 1;
-    memcpy(p, vars, (size_t)nv * 4), p += nv;
-    memcpy(p, w + ep_at + ep_len, (ann_end - ep_at - ep_len) * 4), p += ann_end - ep_at - ep_len;
-    memcpy(p, decs, (size_t)nd * 4), p += nd;
-    memcpy(p, w + ann_end, (fn_at - ann_end) * 4), p += fn_at - ann_end;
-    memcpy(p, types, (size_t)nt * 4), p += nt;
-    memcpy(p, w + fn_at, (n - fn_at) * 4), p += n - fn_at;
-    *out_n = (uint64_t)(p - o);
-    return o;
-}
-
-// Two fixes for what the translator declares but a shader does not use (NULL: nothing to change):
-//  - the fragment shader interlock capability and extension, which Ryujinx adds to every fragment shader when the host
-//    reports interlock support (SpirvGenerator.cs) and vk_device.c does not enable; kept when the shader interlocks;
-//  - the CullDistance[1] member of gl_PerVertex next to ClipDistance[8] (Declarations.cs CreatePerVertexStructType):
-//    9 distances exceed maxCombinedClipAndCullDistances (8 on the RX 9070). Ryujinx never accesses CullDistance; the
-//    member goes when it is the struct's last and no access chain selects it.
-static uint32_t *spirv_fixup(const uint32_t *w, uint64_t n, uint64_t *out_n) {
-    enum { OP_EXTENSION = 10, OP_CAPABILITY = 17, OP_MEMBER_NAME = 6, OP_EXECUTION_MODE = 16, OP_TYPE_ARRAY = 28,
-           OP_TYPE_STRUCT = 30, OP_CONSTANT = 43, OP_MEMBER_DECORATE = 72, OP_ACCESS_CHAIN = 65, OP_IN_BOUNDS_ACCESS_CHAIN = 66,
-           OP_BEGIN_INTERLOCK = 5364, OP_END_INTERLOCK = 5365, CAP_SAMPLE_INTERLOCK = 5363, CAP_PIXEL_INTERLOCK = 5378,
-           CAP_RATE_INTERLOCK = 5372, BUILTIN_CLIP = 3, BUILTIN_CULL = 4 };
-    if (n < 5) return NULL;
-    uint32_t bound = w[3] < (1u << 22) ? w[3] : (1u << 22);
-    uint32_t *val = calloc(bound, sizeof *val), *elem = calloc(bound, sizeof *elem), *len = calloc(bound, sizeof *len),
-             *pointee = calloc(bound, sizeof *pointee), *var_type = calloc(bound, sizeof *var_type);
-    uint32_t *o = NULL;
-    int interlock_used = 0, interlock_declared = 0, cull_ok = 0;
-    uint32_t cull_struct = 0, cull_member = 0, clip_member = ~0u, members = 0, member_types[8] = {0};
-    if (!val || !elem || !len || !pointee || !var_type) goto out;
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
-        if (!l || i + l > n) goto out;
-        const uint32_t *a = w + i + 1;
-        if (op == OP_BEGIN_INTERLOCK || op == OP_END_INTERLOCK) interlock_used = 1;
-        else if (op == OP_EXECUTION_MODE && l >= 3 && a[1] >= 5366 && a[1] <= 5371) interlock_used = 1;
-        else if (op == OP_CAPABILITY && l >= 2 && (a[0] == CAP_PIXEL_INTERLOCK || a[0] == CAP_SAMPLE_INTERLOCK || a[0] == CAP_RATE_INTERLOCK))
-            interlock_declared = 1;
-        else if (op == OP_CONSTANT && l == 4 && a[1] < bound) val[a[1]] = a[2];
-        else if (op == OP_TYPE_ARRAY && l >= 4 && a[0] < bound) elem[a[0]] = a[1], len[a[0]] = a[2] < bound ? val[a[2]] : 0;
-        else if (op == SPV_OP_TYPE_POINTER && l >= 4 && a[0] < bound) pointee[a[0]] = a[2];
-        else if (op == SPV_OP_VARIABLE && l >= 4 && a[1] < bound) var_type[a[1]] = a[0] < bound ? pointee[a[0]] : 0;
-        else if (op == OP_MEMBER_DECORATE && l >= 5 && a[2] == SPV_DEC_BUILTIN && a[3] == BUILTIN_CULL) cull_struct = a[0], cull_member = a[1];
-        else if (op == OP_MEMBER_DECORATE && l >= 5 && a[2] == SPV_DEC_BUILTIN && a[3] == BUILTIN_CLIP) clip_member = a[1];
-        else if (op == OP_TYPE_STRUCT && cull_struct && a[0] == cull_struct && l >= 2) {
-            members = l - 2;
-            for (uint32_t m = 0; m < members && m < 8; m++) member_types[m] = a[1 + m];
-        } else if ((op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN) && l >= 5 && cull_struct && a[2] < bound) {
-            uint32_t t = var_type[a[2]], k = 3;
-            if (t < bound && t && elem[t] == cull_struct) k = 4;   // arrayed per-vertex block
-            if ((t == cull_struct || k == 4) && k + 1 < l && a[k] < bound && val[a[k]] == cull_member) cull_struct = 0;
-        }
-        i += l;
-    }
-    VkCtx *c = vk_ctx();
-    uint32_t limit = c ? c->props.limits.maxCombinedClipAndCullDistances : 8;
-    if (cull_struct && members && members <= 8 && cull_member == members - 1 && clip_member < members) {
-        uint32_t clip_t = member_types[clip_member], cull_t = member_types[cull_member];
-        uint32_t clip_n = clip_t < bound ? len[clip_t] : 0, cull_n = cull_t < bound ? len[cull_t] : 0;
-        cull_ok = clip_n + cull_n > limit && clip_n <= limit;
-    }
-    int strip = interlock_declared && !interlock_used;
-    if (!strip && !cull_ok) goto out;
-    o = malloc(n * 4);
-    if (!o) goto out;
-    uint64_t on = 5;
-    memcpy(o, w, 5 * 4);
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
-        const uint32_t *a = w + i + 1;
-        int drop = 0;
-        if (strip && op == OP_CAPABILITY && (a[0] == CAP_PIXEL_INTERLOCK || a[0] == CAP_SAMPLE_INTERLOCK || a[0] == CAP_RATE_INTERLOCK)) drop = 1;
-        if (strip && op == OP_EXTENSION && l >= 2 && !strncmp((const char *)a, "SPV_EXT_fragment_shader_interlock", (l - 1) * 4)) drop = 1;
-        if (cull_ok && (op == OP_MEMBER_DECORATE || op == OP_MEMBER_NAME) && l >= 3 && a[0] == cull_struct && a[1] == cull_member) drop = 1;
-        if (!drop) {
-            memcpy(o + on, w + i, l * 4);
-            if (cull_ok && op == OP_TYPE_STRUCT && a[0] == cull_struct) o[on] = (l - 1) << 16 | op;   // last member gone
-            on += op == OP_TYPE_STRUCT && cull_ok && a[0] == cull_struct ? l - 1 : l;
-        }
-        i += l;
-    }
-    *out_n = on;
-out:
-    free(val), free(elem), free(len), free(pointee), free(var_type);
-    return o;
-}
-
-// Discard with demote semantics (docs/maxwell.md 3.5). Maxwell's KIL keeps the fragment running as a helper, so the
-// derivatives its 2x2 quad takes afterwards stay defined; the translator emits OpKill, which ends the invocation, and
-// what the quad's other fragments then get from an implicit derivative (OpImageQueryLod, implicit-LOD samples, dFdx) is
-// undefined. Mesa keeps computing after a discard; AMD's Windows compiler does not, and TotK's cloud shader, which
-// discards where the scene is in front and then takes OpImageQueryLod for its noise textures, lost fog in the pixels
-// sharing a quad with a discarded one: a light fringe round every silhouette against clouds (issue #164).
-// Each OpKill whose block is a direct target of a selection header, and which an explicit derivative follows (below),
-// becomes OpDemoteToHelperInvocation plus a branch to that selection's merge block, so the fragment goes on computing
-// and writes nothing. An OpKill anywhere else (the end of a function, a switch case) stays. NULL: nothing to change.
-// Only kills that an OpImageQueryLod, an OpDPdx..OpFwidthCoarse or an OpFunctionCall (whose callee may take one)
-// follows later in the same function change: the cloud shader's fringe came from OpImageQueryLod. A demoted fragment
-// runs the rest of the shader, so demoting every kill made each alpha-tested draw (grass, foliage, hair) pay for its
-// discarded pixels; implicit-LOD samples after a kill, which nearly every alpha-tested shader takes, kept the OpKill
-// they had before demote existed, without a report. Program order stands for "after": a derivative in the other arm
-// of the kill's selection demotes too (harmless), one reached only by a loop's back edge does not (that kill keeps
-// its OpKill, as before demote).
-// On by default on AMD's own drivers, where the fringe shows; other drivers keep the translator's OpKill, their output
-// unchanged. TOTK_DEMOTE=1 or 0 (ini: demote) overrides on any driver that enables shaderDemoteToHelperInvocation
-// (vk_caps.demote, set in vk_device.c create_device); without the feature the module keeps OpKill, since the
-// capability would be invalid.
-static uint64_t demote_mods, demote_kept;   // modules with an OpKill: some kill demoted, every kill kept (atomics)
-
-// Logs the split of modules with an OpKill at each power of two of their count.
-static void demote_note(int demoted) {
-    uint64_t d = demoted ? __atomic_add_fetch(&demote_mods, 1, __ATOMIC_RELAXED) : __atomic_load_n(&demote_mods, __ATOMIC_RELAXED);
-    uint64_t k = demoted ? __atomic_load_n(&demote_kept, __ATOMIC_RELAXED) : __atomic_add_fetch(&demote_kept, 1, __ATOMIC_RELAXED);
-    uint64_t t = d + k;
-    if (!(t & (t - 1)))
-        rt_log("vk_pipeline: discard as demote: %llu shaders with a discard demote it, %llu keep it (no derivative after)",
-               (unsigned long long)d, (unsigned long long)k);
-}
-
-static uint32_t *spirv_demote(const uint32_t *w, uint64_t n, uint64_t *out_n) {
-    enum { OP_EXTENSION = 10, OP_CAPABILITY = 17, OP_FUNCTION_END = 56, OP_FUNCTION_CALL = 57, OP_IMAGE_QUERY_LOD = 105,
-           OP_DPDX = 207, OP_FWIDTH_COARSE = 215, OP_SELECTION_MERGE = 247, OP_LABEL = 248, OP_BRANCH = 249,
-           OP_BRANCH_CONDITIONAL = 250, OP_KILL = 252, OP_DEMOTE = 5380, CAP_DEMOTE = 5379 };
-    static const char ext_name[36] = "SPV_EXT_demote_to_helper_invocation";   // 35 characters and the terminator: 9 words
+// On AMD's own drivers unless TOTK_DEMOTE says otherwise: only their pictures show what a killed fragment leaves behind.
+static int demotes(void) {
     static int on = -1;
     if (on < 0) {
         on = vk_caps.demote && rt_knob("DEMOTE", vk_caps.amd && !vk_caps.mesa ? "1" : "0");
         rt_log("vk_pipeline: discard as demote: %s, for discards a derivative follows (shaderDemoteToHelperInvocation "
                "%d, TOTK_DEMOTE)", on ? "on" : "off", vk_caps.demote);
     }
-    if (!on || n < 5) return NULL;
-    // Pass 1: check the words, count the kills, and note each function's last derivative (or call) by function order.
-    uint64_t kills = 0, nfn = 0, cap_fn = 8, last = 0;
-    uint64_t *fn_deriv = malloc(cap_fn * sizeof *fn_deriv);
-    if (!fn_deriv) return NULL;
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
-        if (!l || i + l > n || (op == OP_CAPABILITY && l >= 2 && w[i + 1] == CAP_DEMOTE)) {   // malformed, or demotes already
-            free(fn_deriv);
-            return NULL;
-        }
-        kills += op == OP_KILL;
-        if (op == OP_IMAGE_QUERY_LOD || (op >= OP_DPDX && op <= OP_FWIDTH_COARSE) || op == OP_FUNCTION_CALL) last = i;
-        if (op == OP_FUNCTION_END) {
-            if (nfn == cap_fn) {
-                uint64_t *g = realloc(fn_deriv, 2 * cap_fn * sizeof *fn_deriv);
-                if (!g) { free(fn_deriv); return NULL; }
-                fn_deriv = g, cap_fn *= 2;
-            }
-            fn_deriv[nfn++] = last, last = 0;
-        }
-        i += l;
-    }
-    if (!kills) { free(fn_deriv); return NULL; }
-    uint32_t bound = w[3] < (1u << 22) ? w[3] : (1u << 22);
-    uint32_t *merge_of = calloc(bound ? bound : 1, sizeof *merge_of);   // label -> merge block of the selection that branches to it
-    uint32_t *o = malloc((n + 12 + 2 * kills) * 4);
-    if (!merge_of || !o) { free(merge_of), free(o), free(fn_deriv); return NULL; }
-    uint64_t on_w = 5, changed = 0, fn = 0;
-    uint32_t cur = 0, pending = 0;
-    int declared = 0;
-    memcpy(o, w, 5 * 4);
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
-        const uint32_t *a = w + i + 1;
-        if (!declared && op != OP_CAPABILITY) {   // capabilities come first, extensions right after them
-            o[on_w++] = 2u << 16 | OP_CAPABILITY, o[on_w++] = CAP_DEMOTE;
-            o[on_w++] = 10u << 16 | OP_EXTENSION;
-            memcpy(o + on_w, ext_name, sizeof ext_name), on_w += 9;
-            declared = 1;
-        }
-        if (op == OP_LABEL && l >= 2) cur = a[0];
-        if (op == OP_BRANCH_CONDITIONAL && l >= 4 && pending) {
-            // The true and the false block lie directly in the selection; a target that is the merge block itself does not.
-            for (int k = 1; k <= 2; k++)
-                if (a[k] < bound && a[k] != pending) merge_of[a[k]] = merge_of[a[k]] ? ~0u : pending;   // two headers: leave it
-        }
-        pending = op == OP_SELECTION_MERGE && l >= 3 ? a[0] : 0;
-        uint32_t m = op == OP_KILL && cur < bound && fn < nfn && fn_deriv[fn] > i ? merge_of[cur] : 0;
-        if (m && m != ~0u && m != cur) {
-            o[on_w++] = 1u << 16 | OP_DEMOTE;
-            o[on_w++] = 2u << 16 | OP_BRANCH, o[on_w++] = m;
-            changed++;
-        } else {
-            memcpy(o + on_w, w + i, l * 4), on_w += l;
-        }
-        fn += op == OP_FUNCTION_END;
-        i += l;
-    }
-    free(merge_of), free(fn_deriv);
-    demote_note(changed != 0);
-    if (!changed) { free(o); return NULL; }
-    *out_n = on_w;
-    return o;
+    return on;
 }
 
-// True when the module declares a GroupNonUniform* or SubgroupBallot-style capability (lane masks assume 32 lanes).
-static int uses_subgroup_ops(const uint32_t *w, uint64_t words) {
-    for (uint64_t i = 5; i < words;) {
-        uint32_t op = w[i] & 0xffff, n = w[i] >> 16;
-        if (!n || i + n > words) return 0;
-        if (op != 17) return 0;   // OpCapability; capabilities come first, stop at the first other instruction
-        uint32_t cap = w[i + 1];
-        if ((cap >= 61 && cap <= 68) || cap == 4423 || cap == 4431) return 1;   // NonUniform*, SubgroupBallotKHR, SubgroupVoteKHR
-        i += n;
+static VkShaderModule make_module(const GfxShader *s, VkspAsk ask) {
+    static uint32_t with_discard, demoted;
+    uint64_t n;
+    const uint32_t *code = gfx_shader_spirv(s, &n);
+    if (!code) return VK_NULL_HANDLE;
+    ask.demote = demotes(), ask.distances = vk_ctx()->props.limits.maxCombinedClipAndCullDistances, ask.mark = P.spv_mark;
+    int told;
+    uint32_t *w = vksp_module(code, n, &ask, &n, &told);
+    if (told & VKSP_NO_OUTPUTS) LOG_ONCE("vk_pipeline: cannot add missing vertex outputs (mask %#x)", ask.outputs);
+    if (told & VKSP_NO_SECOND_SOURCE) LOG_ONCE("vk_pipeline: SRC1 blend factors but the fragment shader writes no colour output 1");
+    if (told & VKSP_DISCARDS) {
+        uint32_t d = __atomic_add_fetch(&demoted, !!(told & VKSP_DEMOTED), __ATOMIC_RELAXED), all = __atomic_add_fetch(&with_discard, 1, __ATOMIC_RELAXED);
+        if (!(all & (all - 1))) rt_log("vk_pipeline: discard as demote: %u of %u shaders with a discard demote it", d, all);
     }
-    return 0;
-}
-
-// Chain {size 32} into a stage create info when the stage uses subgroup ops and the driver allows the pin.
-static void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *rq,
-                           const uint32_t *w, uint64_t words) {
-    if (!(P.sg32_stages & st->stage) || !w || !uses_subgroup_ops(w, words)) return;
-    *rq = (VkPipelineShaderStageRequiredSubgroupSizeCreateInfo){
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, .requiredSubgroupSize = vk_caps.sg_size};
-    st->pNext = rq;
-}
-
-// Phase 10B Hardware RT: the transform-feedback patch. Phase 10A streamed BuiltIn Position alone (XfbStride 16); with
-// `uv_loc` in 0..31 the Output variable at that Location is streamed beside it (XfbBuffer 0 / XfbStride 32 / Offset 16),
-// which is what the alpha cutout interpolates its texture coordinate from. The Location comes from the fragment stage
-// (vk_rt_shader.c): the varying its material texture is sampled with. When the vertex stage does not write it, or the
-// module already streams, only Position is patched (stride 16), exactly as before.
-static uint32_t *spirv_xfb_uv(const uint32_t *w, uint64_t n, uint64_t *out_n, int uv_loc) {
-    if (!vk_hwrt_xfb_enabled() || n < 5) return NULL;
-    enum { OP_EXEC_MODE = 16, OP_CAP = 17, OP_MEM_DEC = 72, CAP_XFB = 53, EM_XFB = 11,
-           DEC_OFFSET = 35, DEC_XFB_BUF = 36, DEC_XFB_STRIDE = 37, OP_TYPE_POINTER2 = 32, OP_TYPE_VECTOR2 = 23,
-           OP_TYPE_FLOAT2 = 22, SC_OUTPUT2 = 3 };
-    uint32_t bound = w[3] < (1u << 22) ? w[3] : (1u << 22);
-    uint32_t entry_id = 0, pos_struct = 0, pos_mem = 0, pos_var = 0, direct_pos_var = 0;
-    int is_vs = 0, has_xfb = 0, has_offset = 0;
-    uint32_t uv_target = 0;
-    uint32_t *type_op = calloc(bound ? bound : 1, sizeof *type_op);
-    uint32_t *type_a1 = calloc(bound ? bound : 1, sizeof *type_a1);
-    uint32_t *type_a2 = calloc(bound ? bound : 1, sizeof *type_a2);
-    uint32_t *var_sc = calloc(bound ? bound : 1, sizeof *var_sc);
-    uint32_t *var_type = calloc(bound ? bound : 1, sizeof *var_type);
-    if (!type_op || !type_a1 || !type_a2 || !var_sc || !var_type) {
-        free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type);
-        return NULL;
-    }
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
-        if (!l || i + l > n) { is_vs = 0; break; }
-        const uint32_t *a = w + i + 1;
-        if (op == SPV_OP_ENTRY_POINT && l >= 3) {
-            if (a[0] == 0) is_vs = 1, entry_id = a[1];
-            else { is_vs = 0; break; }   // not a vertex shader
-        } else if (op == OP_CAP && l >= 2 && a[0] == CAP_XFB) {
-            has_xfb = 1;
-        } else if (op == OP_MEM_DEC && l >= 5 && a[2] == SPV_DEC_BUILTIN && a[3] == 0) {
-            pos_struct = a[0], pos_mem = a[1];
-        } else if (op == SPV_OP_DECORATE && l >= 4 && a[1] == SPV_DEC_BUILTIN && a[2] == 0) {
-            direct_pos_var = a[0];
-        } else if (op == SPV_OP_VARIABLE && l >= 4 && a[1] < bound) {
-            var_sc[a[1]] = a[2], var_type[a[1]] = a[0];
-        } else if (op == SPV_OP_TYPE_POINTER && l >= 4 && a[0] < bound) {
-            type_op[a[0]] = OP_TYPE_POINTER2, type_a1[a[0]] = a[1], type_a2[a[0]] = a[2];
-        } else if (op == OP_TYPE_VECTOR2 && l >= 4 && a[0] < bound) {
-            type_op[a[0]] = OP_TYPE_VECTOR2, type_a1[a[0]] = a[1], type_a2[a[0]] = a[2];
-        } else if (op == OP_TYPE_FLOAT2 && l >= 2 && a[0] < bound) {
-            type_op[a[0]] = OP_TYPE_FLOAT2;
-        } else if (op == OP_MEM_DEC && l >= 5 && a[0] == pos_struct && a[1] == pos_mem && a[2] == DEC_OFFSET) {
-            has_offset = 1;
-        } else if (op == SPV_OP_FUNCTION) {
-            break;
-        }
-        i += l;
-    }
-    // The Position output variable: the one whose pointer type names the built-in output struct, or the variable the
-    // BuiltIn Position decoration sits on.
-    if (pos_struct) {
-        for (uint32_t id = 1; id < bound; id++) {
-            if (var_sc[id] != SC_OUTPUT2 || !var_type[id]) continue;
-            uint32_t pt = var_type[id];
-            if (type_op[pt] == OP_TYPE_POINTER2 && type_a2[pt] == pos_struct) { pos_var = id; break; }
-        }
-    } else {
-        pos_var = direct_pos_var;
-    }
-    // The UV output: an Output variable at that Location whose type is a float vector of 2 to 4 components. The draw
-    // side takes the record size from the same function (vk_rt_shader.c vk_rt_shader_info). Until 2026-12-16 the type
-    // was looked up by the variable's id instead of its type's, so no module ever streamed a UV while the draws of
-    // every textured material were read as 32-byte records: their triangles were made of every other vertex.
-    uv_target = is_vs ? vk_rt_shader_vs_uv_output(w, n, uv_loc) : 0;
-    int have_uv = uv_target && uv_target < bound && uv_target != pos_var;
-    if (!is_vs || has_xfb || !entry_id || (!pos_struct && !direct_pos_var)) {
-        free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type);
-        return NULL;
-    }
-    uint32_t stride = have_uv ? 32u : 16u;
-    uint32_t *o = malloc((n + 40) * 4);
-    if (!o) { free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type); return NULL; }
-    uint64_t on = 5;
-    memcpy(o, w, 5 * 4);
-    int added_cap = 0, added_em = 0, added_dec = 0;
-    for (uint64_t i = 5; i < n;) {
-        uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
-        const uint32_t *a = w + i + 1;
-        if (!added_cap && op != OP_CAP) {
-            o[on++] = (2u << 16) | OP_CAP, o[on++] = CAP_XFB;
-            added_cap = 1;
-        }
-        memcpy(o + on, w + i, l * 4);
-        on += l;
-        if (!added_em && op == SPV_OP_ENTRY_POINT) {
-            o[on++] = (3u << 16) | OP_EXEC_MODE, o[on++] = entry_id, o[on++] = EM_XFB;
-            added_em = 1;
-        }
-        if (!added_dec && pos_struct && op == OP_MEM_DEC && l >= 5 &&
-            a[0] == pos_struct && a[1] == pos_mem && a[2] == SPV_DEC_BUILTIN && a[3] == 0) {
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_BUF, o[on++] = 0;
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_STRIDE, o[on++] = stride;
-            if (!has_offset) {
-                o[on++] = (5u << 16) | OP_MEM_DEC, o[on++] = pos_struct, o[on++] = pos_mem, o[on++] = DEC_OFFSET, o[on++] = 0;
-            }
-            added_dec = 1;
-        } else if (!added_dec && !pos_struct && op == SPV_OP_DECORATE && l >= 4 &&
-                   a[0] == pos_var && a[1] == SPV_DEC_BUILTIN && a[2] == 0) {
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_BUF, o[on++] = 0;
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_XFB_STRIDE, o[on++] = stride;
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = pos_var, o[on++] = DEC_OFFSET, o[on++] = 0;
-            added_dec = 1;
-        }
-        if (have_uv && op == SPV_OP_DECORATE && l >= 4 && a[0] == uv_target && a[1] == SPV_DEC_LOCATION) {
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = uv_target, o[on++] = DEC_XFB_BUF, o[on++] = 0;
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = uv_target, o[on++] = DEC_XFB_STRIDE, o[on++] = stride;
-            o[on++] = (4u << 16) | SPV_OP_DECORATE, o[on++] = uv_target, o[on++] = DEC_OFFSET, o[on++] = 16;
-        }
-        i += l;
-    }
-    free(type_op), free(type_a1), free(type_a2), free(var_sc), free(var_type);
-    if (!added_dec) { free(o); return NULL; }
-    *out_n = on;
-    return o;
-}
-
-static uint32_t *spirv_xfb(const uint32_t *w, uint64_t n, uint64_t *out_n) {
-    return spirv_xfb_uv(w, n, out_n, -1);
-}
-
-// w with one unused OpConstant of value P.spv_mark (a new id, the bound grows by one) placed just before the first
-// OpFunction, where the global types, constants and variables end; its type is a 32-bit integer or float type the
-// module declares. NULL without a mark, without such a type or without a function. Every module of a game shader goes
-// through make_module, so all of them carry it: the full pipelines, the pipeline library stages, compute, and the
-// builds of the boot prewarm and --warm-shaders. Our own keys (pipeline-keys.bin, the shader cache) name the shader
-// input, not the module, so they hold for both modes; the driver's pipeline cache misses once per marked module.
-static uint32_t *spirv_mark(const uint32_t *w, uint64_t n, uint64_t *out_n) {
-    enum { OP_TYPE_INT = 21, OP_TYPE_FLOAT = 22, OP_CONSTANT = 43, OP_FUNCTION = 54 };
-    if (!P.spv_mark || n < 6) return NULL;
-    uint32_t type = 0;
-    uint64_t at = 0;   // the first OpFunction
-    for (uint64_t i = 5; i < n && !at;) {
-        uint32_t len = w[i] >> 16, op = w[i] & 0xffff;
-        if (!len || i + len > n) return NULL;
-        if (op == OP_FUNCTION) at = i;
-        else if (!type && len >= 3 && w[i + 2] == 32 && (op == OP_TYPE_INT || op == OP_TYPE_FLOAT)) type = w[i + 1];
-        i += len;
-    }
-    if (!type || !at) return NULL;
-    uint32_t *m = malloc((n + 4) * sizeof *m);
-    if (!m) return NULL;
-    memcpy(m, w, at * sizeof *m);
-    m[3] = w[3] + 1;
-    m[at] = 4u << 16 | OP_CONSTANT, m[at + 1] = type, m[at + 2] = w[3], m[at + 3] = P.spv_mark;
-    memcpy(m + at + 4, w + at, (n - at) * sizeof *m);
-    *out_n = n + 4;
+    VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)n * sizeof *w, .pCode = w};
+    VkShaderModule m;
+    if (vkCreateShaderModule(P.device, &ci, NULL, &m) != VK_SUCCESS) m = VK_NULL_HANDLE;
+    free(w);
     return m;
 }
 
-static VkShaderModule make_module(const uint32_t *w, uint64_t words) {
-    uint64_t fixed_n = 0;
-    uint32_t *fixed = spirv_fixup(w, words, &fixed_n);
-    if (fixed) w = fixed, words = fixed_n;
-    uint64_t demoted_n = 0;
-    uint32_t *demoted = spirv_demote(w, words, &demoted_n);
-    if (demoted) free(fixed), fixed = demoted, w = demoted, words = demoted_n;
-    uint64_t xfb_n = 0;
-    uint32_t *xfb = spirv_xfb(w, words, &xfb_n);
-    if (xfb) free(fixed), fixed = xfb, w = xfb, words = xfb_n;
-    uint64_t marked_n = 0;
-    uint32_t *marked = spirv_mark(w, words, &marked_n);
-    if (marked) free(fixed), fixed = marked, w = marked, words = marked_n;
-    VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)words * 4, .pCode = w};
-    VkShaderModule m = VK_NULL_HANDLE;
-    VkResult r = vkCreateShaderModule(P.device, &ci, NULL, &m);
-    free(fixed);
-    return r == VK_SUCCESS ? m : VK_NULL_HANDLE;
+// uv: the output ray tracing takes texture coordinates from, over 31: none.
+static VkShaderModule vertex_module(const GfxShader *vs, uint32_t missing, const GfxShaderIo *io, uint32_t uv) {
+    return make_module(vs, (VkspAsk){.outputs = missing, .io = io, .stream = vk_hwrt_xfb_enabled(), .uv = uv < 32 ? (int)uv : -1});
+}
+static VkShaderModule fragment_module(const GfxShader *fs, int second_source, uint32_t set, uint32_t bindings) {
+    return make_module(fs, (VkspAsk){.uv = -1, .second_source = second_source, .set = set, .bindings = bindings});
+}
+
+// A stage with group operations runs with the lane count its masks are for, where the driver lets us say so.
+static void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *size, const GfxShader *s) {
+    uint64_t n;
+    const uint32_t *w = P.sg32_stages & st->stage ? gfx_shader_spirv(s, &n) : NULL;
+    if (!w || !vksp_uses_subgroups(w, n)) return;
+    *size = (VkPipelineShaderStageRequiredSubgroupSizeCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO,
+                                                                 .requiredSubgroupSize = vk_caps.sg_size};
+    st->pNext = size;
 }
 
 // ---- descriptor layouts
@@ -1312,7 +828,7 @@ static int module_binding_missing(const GfxShader *s, const VkDescriptorSetLayou
     for (uint64_t i = 5; w && i < words;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (!len || i + len > words) break;
-        if (op == SPV_OP_DECORATE && len >= 4 && w[i + 2] == SPV_DEC_BINDING) {
+        if (op == 71 && len >= 4 && w[i + 2] == 33) {
             uint32_t want = w[i + 3] + (w[i + 3] >= 1 ? off : 0), j = 0;
             while (j < n && b[j].binding != want) j++;
             if (j == n) return (int)w[i + 3];
@@ -1579,7 +1095,7 @@ static int target_count(const VkPipeState *s) {
 }
 
 // SRC1 blend factors read the fragment shader's second output (dual-source blending); the pipeline then needs a
-// fragment module whose output 1 is Location 0, Index 1 (spirv_dual_source).
+// fragment module whose output 1 is Location 0, Index 1 (vk_spirv.c second_source).
 static int is_src1(unsigned f) { return f >= NVN_BLEND_FUNC_SRC1_COLOR && f <= NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA; }
 // Runs per draw (gkey_fill, target_wmask): only the blend factors of blend-enabled targets are read until one is SRC1,
 // which TotK never sets (0 of 876 pipelines in the field and fight saves).
@@ -1603,7 +1119,7 @@ static int uses_src1(const VkPipeState *s) {
 static uint32_t target_wmask(const VkPipeState *s, int i) {
     uint32_t m = s->chmask.mask >> (4 * i) & 0xf;
     if (s->fs && !(gfx_shader_outputs(s->fs, NULL) >> i & 1)) m = 0;
-    if (i == 1 && s->fs && P.f_dual_src && uses_src1(s)) m = 0;   // output 1 is the second blend source (spirv_dual_source)
+    if (i == 1 && s->fs && P.f_dual_src && uses_src1(s)) m = 0;   // output 1 is the second blend source
     if (!s->color_fmt[i] && vk_caps.null_attach) m = 0;   // an empty slot's dummy attachment (vk_exec.c) takes no writes
     return m;
 }
@@ -1680,67 +1196,28 @@ static uint32_t vs_union_missing(const VkPipeState *s, GfxShaderIo fin[32]) {
     return missing;
 }
 
+// The outputs the vertex shader lacks for this one fragment shader, their types in io.
+static uint32_t pair_missing(const VkPipeState *s, GfxShaderIo io[32]) {
+    GfxShaderIo out[32];
+    uint32_t reads = s->fs ? gfx_shader_inputs(s->fs, io) : 0, writes = gfx_shader_outputs(s->vs, out), missing = 0;
+    for (uint32_t left = reads; left; left &= left - 1) {
+        int i = __builtin_ctz(left);
+        if (io[i].packed) continue;
+        if (!(writes >> i & 1)) missing |= 1u << i;
+        else if (out[i].type != io[i].type)
+            LOG_ONCE("vk_pipeline: varying %d is type %d in the vertex stage, %d in the fragment stage", i, out[i].type, io[i].type);
+    }
+    return missing;
+}
+
 static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Layout *l, uint32_t fs_off) {
     VkShaderModule vm = VK_NULL_HANDLE, fm = VK_NULL_HANDLE;
-    uint64_t vw, fw;
-    const uint32_t *vcode = gfx_shader_spirv(s->vs, &vw);
-    uint32_t *vpatched = NULL, *fpatched = NULL;
-    if (l->set1) {   // independent layouts: outputs from the vertex shader's union, not from this fragment shader
-        GfxShaderIo fin[32];
-        uint32_t missing = vs_union_missing(s, fin);
-        if (missing) {
-            uint64_t n2 = 0;
-            vpatched = spirv_add_outputs(vcode, vw, missing, fin, &n2);
-            if (!vpatched) LOG_ONCE("vk_pipeline: cannot add missing vertex outputs (mask %#x)", missing);
-            else vcode = vpatched, vw = n2;
-        }
-    }
-    if (s->fs) {
-        GfxShaderIo fin[32], vout[32];
-        uint32_t need = gfx_shader_inputs(s->fs, fin), have = gfx_shader_outputs(s->vs, vout), missing = 0;
-        for (int i = 0; i < 32; i++) {
-            if (!(need >> i & 1) || fin[i].packed) continue;
-            if (!(have >> i & 1)) missing |= 1u << i;
-            else if (vout[i].type != fin[i].type)
-                LOG_ONCE("vk_pipeline: varying %d is type %d in the vertex stage, %d in the fragment stage", i, vout[i].type, fin[i].type);
-        }
-        if (missing && !l->set1) {
-            uint64_t n2 = 0;
-            vpatched = spirv_add_outputs(vcode, vw, missing, fin, &n2);
-            if (!vpatched) LOG_ONCE("vk_pipeline: cannot add missing vertex outputs (mask %#x)", missing);
-            else vcode = vpatched, vw = n2;
-        }
-        const uint32_t *fcode = gfx_shader_spirv(s->fs, &fw);
-        if (k->dsb) {
-            uint64_t n2 = 0;
-            uint32_t *d = spirv_dual_source(fcode, fw, &n2);
-            if (d) fcode = fpatched = d, fw = n2;
-            else LOG_ONCE("vk_pipeline: SRC1 blend factors but the fragment shader writes no colour output 1");
-        }
-        if (l->set1 || fs_off) {
-            uint32_t *r = !fcode ? NULL : l->set1 ? spirv_set(fcode, fw, 1) : spirv_rebind(fcode, fw, fs_off);
-            free(fpatched);
-            fcode = fpatched = r;
-        }
-        // A bound colour target outside the shader's output map gets write mask 0 (target_wmask)
-        if (fcode) fm = make_module(fcode, fw);
-    }
-    // Phase 10B: stream the fragment stage's UV varying beside Position (spirv_xfb_uv), before make_module's own
-    // position-only patch can claim the module. The pair's UV location comes from the same scan the draw uses.
-    {
-        VkRtPipeInfo rt;
-        vk_rt_shader_info(s->vs, s->fs, &rt);
-        if (rt.uv_loc < 32) {
-            uint64_t n2 = 0;
-            uint32_t *x = spirv_xfb_uv(vcode, vw, &n2, rt.uv_loc);
-            if (x) {
-                free(vpatched);
-                vpatched = x, vcode = x, vw = n2;
-            }
-        }
-    }
-    vm = make_module(vcode, vw);
-    free(vpatched), free(fpatched);
+    GfxShaderIo io[32];
+    uint32_t missing = l->set1 ? vs_union_missing(s, io) : pair_missing(s, io);
+    VkRtPipeInfo rt;
+    vk_rt_shader_info(s->vs, s->fs, &rt);
+    vm = vertex_module(s->vs, missing, io, rt.uv_loc);
+    if (s->fs) fm = fragment_module(s->fs, k->dsb, l->set1 ? 1 : 0, fs_off);    // a target it does not write has no write mask (target_wmask)
     VkPipeline pipe = VK_NULL_HANDLE;
     if (!vm || (s->fs && !fm)) goto out;
 
@@ -1748,10 +1225,8 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Lay
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vm, .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fm, .pName = "main"}};
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo rqv, rqf;
-    uint64_t sw;
-    const uint32_t *scode = gfx_shader_spirv(s->vs, &sw);   // vcode may be a patched copy that is freed by now
-    pin_subgroup32(&stages[0], &rqv, scode, sw);
-    if (s->fs) pin_subgroup32(&stages[1], &rqf, gfx_shader_spirv(s->fs, &sw), sw);
+    pin_subgroup32(&stages[0], &rqv, s->vs);
+    if (s->fs) pin_subgroup32(&stages[1], &rqf, s->fs);
     VkVertexInputAttributeDescription va[32];
     VkVertexInputBindingDescription vb[17];
     uint32_t na = 0, nb = 0;
@@ -1907,7 +1382,6 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
                                                 .maxDepthBounds = 1.0f};
     VkPipelineColorBlendAttachmentState cba[8];
     VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
-    uint32_t *patched = NULL;
     VkPipeline pipe = VK_NULL_HANDLE;
     if (kind == LIB_VI) {
         if (!P.dyn_vi) {
@@ -1923,39 +1397,16 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
         pi.pVertexInputState = &vi, pi.pInputAssemblyState = &ia;
     } else if (kind == LIB_PR) {
         const PrKey *pk = key;
-        uint64_t vw, sw, n2 = 0;
-        const uint32_t *vcode = gfx_shader_spirv(s->vs, &vw), *scode = vcode;
-        sw = vw;
-        if (pk->missing && (patched = spirv_add_outputs(vcode, vw, pk->missing, pk->fin, &n2))) vcode = patched, vw = n2;
-        else if (pk->missing) LOG_ONCE("vk_pipeline: cannot add missing vertex outputs (mask %#x)", pk->missing);
-        if (pk->uv_loc1) {   // Phase 10B: the pre-rasterization library streams the UV too, or the link disagrees
-            uint64_t xn = 0;
-            uint32_t *x = spirv_xfb_uv(vcode, vw, &xn, (int)pk->uv_loc1 - 1);
-            if (x) {
-                free(patched);
-                patched = x, vcode = x, vw = xn;
-            }
-        }
-        if (!(m = make_module(vcode, vw))) goto out;
+        if (!(m = vertex_module(s->vs, pk->missing, pk->fin, (uint32_t)pk->uv_loc1 - 1u))) goto out;
         st.stage = VK_SHADER_STAGE_VERTEX_BIT, st.module = m;
-        pin_subgroup32(&st, &rq, scode, sw);
+        pin_subgroup32(&st, &rq, s->vs);
         pi.stageCount = 1, pi.pStages = &st, pi.pViewportState = &vp, pi.pRasterizationState = &rs;
         pi.layout = lay;
     } else if (kind == LIB_FS) {
         if (s->fs) {
-            uint64_t fw, sw, n2 = 0;
-            const uint32_t *fcode = gfx_shader_spirv(s->fs, &fw), *scode = fcode;
-            sw = fw;
-            uint32_t *d = NULL;
-            if (k->dsb && fcode) {
-                if ((d = spirv_dual_source(fcode, fw, &n2))) fcode = d, fw = n2;
-                else LOG_ONCE("vk_pipeline: SRC1 blend factors but the fragment shader writes no colour output 1");
-            }
-            patched = fcode ? spirv_set(fcode, fw, 1) : NULL;
-            free(d);
-            if (!patched || !(m = make_module(patched, fw))) goto out;
+            if (!(m = fragment_module(s->fs, k->dsb, 1, 0))) goto out;
             st.stage = VK_SHADER_STAGE_FRAGMENT_BIT, st.module = m;
-            pin_subgroup32(&st, &rq, scode, sw);
+            pin_subgroup32(&st, &rq, s->fs);
             pi.stageCount = 1, pi.pStages = &st;
         }
         pi.pMultisampleState = &ms, pi.pDepthStencilState = &ds;
@@ -1981,7 +1432,6 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
     plat_mutex_unlock_shared(&cache_use);
 out:
     if (m) vkDestroyShaderModule(P.device, m, NULL);
-    free(patched);
     return pipe;
 }
 
@@ -2989,16 +2439,14 @@ static void prebuild_start(void) {
 
 // A compute pipeline for cs in layout l; VK_NULL_HANDLE on failure. Takes cache_use shared, like the graphics builds.
 static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
-    uint64_t words;
-    const uint32_t *code = gfx_shader_spirv(cs, &words);
-    VkShaderModule m = make_module(code, words);
+    VkShaderModule m = make_module(cs, (VkspAsk){.uv = -1});
     if (!m) return VK_NULL_HANDLE;
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo rqc;
     VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
                                       .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
                                       .layout = l->layout};
-    pin_subgroup32(&ci.stage, &rqc, code, words);
+    pin_subgroup32(&ci.stage, &rqc, cs);
     VkPipeline pipe = VK_NULL_HANDLE;
     cache_use_build();
     if (vkCreateComputePipelines(P.device, P.cache, 1, &ci, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
