@@ -44,11 +44,12 @@ class WindowTest(unittest.TestCase):
         self.addCleanup(self.app.httpd.server_close)
         self.addCleanup(self.app.httpd.shutdown)
         self.app.setup.dest = str(self.tmp / 'game')
-        self.part = Pretend()
+        self.part, self.pc = Pretend(), None
         self.answer = {'base': 'b', 'update': 'u', 'keys': 'k', 'version': '1.4.3', 'updates': {'1.2.1': 'o', '1.4.3': 'u'},
                        'problems': []}
         for patch in (mock.patch.object(window.find, 'find', lambda places: dict(self.answer)),
                       mock.patch.object(window.find, 'cover', lambda *a: b'\xff\xd8\xff'),
+                      mock.patch.object(window.checks, 'problem', lambda *a: self.pc),
                       mock.patch.object(window, 'parts_for', lambda setup: [self.part])):
             patch.start()
             self.addCleanup(patch.stop)
@@ -108,6 +109,12 @@ class WindowTest(unittest.TestCase):
         self.answer['problems'] = []
         self.call('/do', {'what': 'again'})
         self.until('files')
+        self.pc = {'reason': 'old_vulkan', 'detail': 'x'}
+        self.call('/do', {'what': 'install'})
+        self.assertEqual(self.until('bad')['problem']['reason'], 'old_vulkan')
+        self.assertFalse((self.tmp / 'game/one').exists())
+        self.pc = None
+        self.call('/do', {'what': 'files'})
         self.part.problem = 'disk_full'
         self.call('/do', {'what': 'install'})
         self.assertEqual(self.until('bad')['problem']['reason'], 'disk_full')

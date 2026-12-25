@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ..companion import browser, instance, paths, placement, saves, server
 from ..companion.server import Raw, route
-from . import find, gameparts, pickers
+from . import buildparts, checks, find, gameparts, pickers
 from .engine import LOG, Engine, Failed, Stopped, read_json, write_json
 
 NAME = 'TotK Recomp'
@@ -30,7 +30,9 @@ LANGUAGES = {      # the game's own codes; None follows the PC. The second value
 
 def parts_for(setup):
     """Every part of a game folder, in the order the window lists them. More follow as they are written."""
-    return [gameparts.Code(setup.found), gameparts.Data(setup.found)]
+    kit, version = buildparts.Kit(setup.kit), setup.found['version']
+    return [gameparts.Code(setup.found), gameparts.Data(setup.found),
+            *(part(kit, version, setup.language) for part in buildparts.ALL)]
 
 
 class Setup:
@@ -45,6 +47,7 @@ class Setup:
         self.language = saved.get('language') if saved.get('language') in LANGUAGES else default_language()
         self.rows, self.engine, self.image, self.warnings = {}, None, None, []
         self.changed = lambda: None
+        self.kit = Path(__file__).resolve().parents[2]
 
     def view(self):
         with self.guard:
@@ -134,6 +137,9 @@ class Setup:
             except OSError as error:
                 raise Failed('folder_refused', error.strerror or str(error)) from error
             with lock:
+                wrong = checks.problem(self.dest, 'data' not in engine.missing())
+                if wrong:
+                    raise Failed(wrong['reason'], wrong['detail'])
                 self.warnings = [{'name': n, 'reason': e.reason, 'detail': e.detail} for n, e in engine.run().items()]
         except Stopped:
             page = 'files'
