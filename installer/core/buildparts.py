@@ -94,6 +94,17 @@ class _Build(Part):
         """The two folders with the player's files, as the tools want them."""
         return '--exefs', job.folder / 'exefs', '--romfs', job.folder / 'romfs'
 
+    @staticmethod
+    def put(source, target):
+        new = target.with_name(target.name + '.new')
+        try:
+            shutil.copy2(source, new)
+            replace(new, target)
+        except PermissionError as error:
+            raise Failed('game_running', target.name) from error
+        finally:
+            new.unlink(missing_ok=True)
+
 
 class Settings(_Build):
     """totk.ini: the release's own with the game language filled in. An existing one keeps everything but the language."""
@@ -343,17 +354,6 @@ class Compile(_Code):
         for name in CODE_FILES:
             self.put(job.folder / self.gen.with_name(self.tag + '-changes') / name, job.folder / 'build-cache' / name)
         self.put(out / GAME, job.folder / GAME)      # last: a game that is there can start
-
-    @staticmethod
-    def put(source, target):
-        new = target.with_name(target.name + '.new')
-        try:
-            shutil.copy2(source, new)
-            replace(new, target)
-        except PermissionError as error:
-            raise Failed('game_running', target.name) from error
-        finally:
-            new.unlink(missing_ok=True)
 
 
 class _Patches(_Build):

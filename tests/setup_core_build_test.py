@@ -3,6 +3,7 @@
     python tests/setup_core_build_test.py
 """
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -112,6 +113,15 @@ class BuildTest(unittest.TestCase):
             for name in ('patch.txt', part.MARK):
                 (made / name).write_text('')
             self.assertTrue(part.ready(folder))
+
+    def test_parts_call_methods_they_have(self):
+        """Some steps run only with certain mods: a wrong name in them shows here, not after an hour."""
+        for module in (buildparts, modparts, finishparts, gameparts):
+            for name, kind in vars(module).items():
+                if isinstance(kind, type) and issubclass(kind, Part) and not name.startswith('_'):
+                    text = ''.join(inspect.getsource(k) for k in kind.__mro__[:-1])
+                    for called in set(re.findall(r'self\.(\w+)\(', text)):
+                        self.assertTrue(hasattr(kind, called), f'{name}.{called}')
 
     def test_downloads(self):
         with tempfile.TemporaryDirectory() as tmp:
