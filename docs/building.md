@@ -302,6 +302,7 @@ change passes these, all run with `.venv`:
 | `tests\flags_check.py` | the function-local flag helpers of `runtime\cpu.h` against its packed ones | no |
 | `tests\fpslim_check.py` | the scalar and vector FP ops of `runtime\simd_fp.h` against those of an earlier commit (`--base`, read from git), bit for bit under every FPCR.FZ/DN/RMode | no |
 | `tests\fpform_check.py` | the `RT_FPFORM` forms of the FP helpers (on in every `build_game.py` build) against the plain ones (`--no-fpform`), bit for bit, under every FPCR.FZ/DN/RMode, at -O1 and -O2; the s2d form relies on the CPU reading a denormal as zero under MXCSR.DAZ, so run it once on each CPU family | no |
+| `tests\fma_check.py` | `runtime\fma.c`, the software FMA of a `--cpu v2` build, against the CPU's own instruction in every rounding mode with DAZ and FTZ on and off, and with planted faults | no |
 | `tests\excl_mt.py` | the exclusive monitor helpers under contention and a value change by another thread, on several threads; ABA (X->Y->X) is reported as the known limit of the compare-and-swap monitor, not checked | no |
 | `tests\jumptables_check.py` | `recomp/jumptables.py` against a Unicorn oracle; must report 0 disagreements, on 1.4.3 too | yes |
 
