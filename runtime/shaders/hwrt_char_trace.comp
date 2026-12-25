@@ -165,6 +165,9 @@ float skin_near(vec3 orig, vec3 dir, vec3 n, float rise, float tmax, vec3 k, boo
         uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
         float same = abs(dot(oct_decode(u_uv.u[tri * 3u].zw), n));
         w = max(w, smoothstep(0.006, 0.02, t) * (1.0 - smoothstep(0.35, 0.75, same)));
+        // Where the light only grazes a cheek the ray hardly climbs at all, and the nose's shadow would stop short of the
+        // jaw and leave a bright strip: a hit well beyond the size of a facet counts too
+        w = max(w, smoothstep(0.02, 0.05, t));
         if (w <= dark) continue;
         if (alpha_keeps(tri,
                         rayQueryGetIntersectionBarycentricsEXT(rq, false), cutout, false)) dark = w;
