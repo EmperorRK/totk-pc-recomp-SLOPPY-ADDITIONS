@@ -36,6 +36,7 @@
 
 #include "cfg.h"
 #include "fs.h"
+#include "fs_table.h"
 #include "host.h"
 #include "loadtime.h"
 #include "input_map.h"
@@ -92,10 +93,10 @@ static char index_dir[2048];         // the directory of romfs-index.bin: the pr
 // The RomFS mount names, under lock: [0] is the first MountRom (the game's), which stays mounted; "" is a free slot.
 static char mount_names[ROMFS_MOUNTS][32];
 static PlatMutex lock = PLAT_MUTEX_INIT;
-static uint64_t handles[NH];         // file index + 1; 0 is free
-static uint32_t handle_ovl[NH];      // overlay slot + 1 of an open handle, 0 = original
-static PlatFile *handle_file[NH];    // the handle's open overlay file, when handle_ovl is set
-static uint8_t handle_audio_cat[NH];  // the open file's sound category (audio_cat.c), AUDIO_CAT_UNKNOWN when not audio
+// An open file: its number, its overlay slot + 1 (0: the original), that overlay's file, and its sound category
+// (audio_cat.c; AUDIO_CAT_UNKNOWN when it is no sound).
+typedef struct { uint64_t index; uint32_t ov; PlatFile *f; uint8_t cat; } RomOpen;
+FS_TABLE(opened, RomOpen, NH);
 static Overlay *overlays;            // sorted by RomFS index after overlay_init
 static size_t noverlay, overlay_cap;
 static int patches_loaded;           // a romfs-patches manifest gave a file (romfs_patches_loaded)
@@ -1102,8 +1103,9 @@ static int restbl_cache_key(uint64_t gi, uint8_t out[32]) {
     if (!plat_exe_path(exe, sizeof exe) || !hash_file_id(&h, exe)) return 0;
     Identity img = identity_of(image);
     hash_identity(&h, image_file, &img);
-    RomFile ge = rom_file(&rom, gi);
-    sha256_update(&h, &ge, sizeof ge);
+    RomFile game = rom_file(&rom, gi);   // the game's own table; not its name's address, which changes every start
+    uint64_t place[2] = {game.offset, game.size};
+    sha256_update(&h, place, sizeof place);
     uint64_t n = nshipped;
     sha256_update(&h, &n, sizeof n);
     for (size_t s = 0; s < nshipped; s++) {
@@ -2712,7 +2714,7 @@ static int folder_of(const char *path, char *out, size_t cap) {
     return !len || romfs_path_valid_relative(out);
 }
 
-int romfs_handle(uint64_t h) { return h > ROMFS_HANDLE_BASE && h < ROMFS_HANDLE_BASE + NH; }
+int romfs_handle(uint64_t h) { return h >= ROMFS_HANDLE_BASE && h < ROMFS_HANDLE_BASE + NH; }
 
 uint32_t romfs_mount(const char *name) {
     fs_init();
@@ -2783,11 +2785,11 @@ void romfs_crash_report(void) {
 }
 
 const char *romfs_handle_name(uint64_t h) {
-    if (!romfs_handle(h)) return NULL;
-    plat_mutex_lock_shared(&lock);
-    uint64_t i = handles[h - ROMFS_HANDLE_BASE];
-    plat_mutex_unlock_shared(&lock);
-    return i ? rom_file(&rom, i - 1).name : NULL;
+    const RomOpen *o = romfs_handle(h) ? fs_table_use(&opened, h - ROMFS_HANDLE_BASE) : NULL;
+    if (!o) return NULL;
+    const char *name = rom_file(&rom, o->index).name;
+    fs_table_done(&opened, h - ROMFS_HANDLE_BASE);
+    return name;
 }
 
 // Files opened and bytes read since the start, for the loading screens' lines (loadtime.c).
@@ -2833,98 +2835,66 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
         if (!ov && image_map) audio_cat_scan_bwav(image_map + e.offset, n, cat);
         else if (n && read_at(ov ? f : image, head, n, ov ? 0 : e.offset) == (int64_t)n) audio_cat_scan_bwav(head, n, cat);
     }
-    plat_mutex_lock(&lock);
-    for (unsigned j = 1; j < NH; j++)
-        if (!handles[j]) {
-            handles[j] = i + 1;
-            handle_ovl[j] = ov;
-            handle_file[j] = f;
-            handle_audio_cat[j] = (uint8_t)cat;
-            *out = ROMFS_HANDLE_BASE + j;
-            plat_mutex_unlock(&lock);
-            __atomic_add_fetch(&g_opened, 1, __ATOMIC_RELAXED);
-            open_note(p, ov);
-            return 0;
-        }
-    plat_mutex_unlock(&lock);
-    rt_fatal("RomFS file handle table full (%d)", NH);
+    int64_t slot = fs_table_add(&opened, &(RomOpen){i, ov, f, (uint8_t)cat});
+    if (slot < 0) rt_fatal("RomFS file handle table full (%d)", NH);
+    *out = ROMFS_HANDLE_BASE + (uint64_t)slot;
+    __atomic_add_fetch(&g_opened, 1, __ATOMIC_RELAXED);
+    open_note(p, ov);
+    return 0;
 }
 
-// The handle's index row (an added file's is empty: its bytes are all in its overlay), and where its bytes come from:
-// the overlay file, or the original's range of the image.
-static int handle_source(uint64_t h, PlatFile **f, uint64_t *base, uint64_t *size) {
-    if (!romfs_handle(h)) return 0;
-    uint64_t j = h - ROMFS_HANDLE_BASE;
-    plat_mutex_lock_shared(&lock);
-    uint64_t i = handles[j];
-    uint32_t ov = handle_ovl[j];
-    PlatFile *of = handle_file[j];
-    plat_mutex_unlock_shared(&lock);
-    if (!i) return 0;
-    if (ov) {
-        *f = of;
-        *base = 0;
-        *size = overlays[ov - 1].size;
-    } else {
-        RomFile e = rom_file(&rom, i - 1);
-        *f = image;
-        *base = e.offset;
-        *size = e.size;
-    }
-    return 1;
+// Where an open file's bytes come from: its overlay's file, or its range of the image.
+typedef struct { PlatFile *f; uint64_t base, size; } Source;
+static Source source_of(const RomOpen *o) {
+    if (o->ov) return (Source){o->f, 0, overlays[o->ov - 1].size};
+    RomFile e = rom_file(&rom, o->index);
+    return (Source){image, e.offset, e.size};
 }
 
 uint32_t romfs_read(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uint64_t size) {
-    PlatFile *f;
-    uint64_t base, fsize;
-    if (!out || offset < 0 || !handle_source(h, &f, &base, &fsize)) return FS_R_INVALID;
-    if ((uint64_t)offset > fsize || (!buffer && size)) return FS_R_INVALID;
-    uint64_t n = size < fsize - (uint64_t)offset ? size : fsize - (uint64_t)offset, done = 0;
-    if (f == image && image_map) {
-        memcpy(buffer, image_map + base + (uint64_t)offset, (size_t)n);
-        done = n;
+    const RomOpen *o = out && offset >= 0 && romfs_handle(h) ? fs_table_use(&opened, h - ROMFS_HANDLE_BASE) : NULL;
+    if (!o) return FS_R_INVALID;
+    Source s = source_of(o);
+    uint64_t at = (uint64_t)offset;
+    if (at > s.size || (!buffer && size)) {
+        fs_table_done(&opened, h - ROMFS_HANDLE_BASE);
+        return FS_R_INVALID;
     }
-    while (done < n) {
-        uint32_t chunk = n - done > READ_CHUNK ? READ_CHUNK : (uint32_t)(n - done);
-        int64_t r = read_at(f, (uint8_t *)buffer + done, chunk, base + (uint64_t)offset + done);
-        if (r <= 0) rt_fatal("RomFS read failure at %#llx", (unsigned long long)(base + offset + done));
-        done += (uint64_t)r;
+    uint64_t n = size < s.size - at ? size : s.size - at;
+    if (s.f == image && image_map) {
+        memcpy(buffer, image_map + s.base + at, (size_t)n);
+    } else {
+        for (uint64_t done = 0; done < n;) {
+            uint32_t part = n - done > READ_CHUNK ? READ_CHUNK : (uint32_t)(n - done);
+            int64_t got = read_at(s.f, (uint8_t *)buffer + done, part, s.base + at + done);
+            if (got <= 0) rt_fatal("RomFS read failure at %#llx", (unsigned long long)(s.base + at + done));
+            done += (uint64_t)got;
+        }
     }
-    *out = done;
-    __atomic_add_fetch(&g_read_bytes, done, __ATOMIC_RELAXED);
-    uint64_t j = h - ROMFS_HANDLE_BASE;
-    if (handle_audio_cat[j] != AUDIO_CAT_UNKNOWN && done) {
-        if (offset == 0) audio_cat_scan_bwav(buffer, done, handle_audio_cat[j]);
-        audio_cat_tag_range((uint64_t)(uintptr_t)buffer, done, handle_audio_cat[j]);
+    int cat = o->cat;
+    fs_table_done(&opened, h - ROMFS_HANDLE_BASE);
+    *out = n;
+    __atomic_add_fetch(&g_read_bytes, n, __ATOMIC_RELAXED);
+    if (cat != AUDIO_CAT_UNKNOWN && n) {
+        if (!at) audio_cat_scan_bwav(buffer, n, cat);
+        audio_cat_tag_range((uint64_t)(uintptr_t)buffer, n, cat);
     }
     return 0;
 }
 
 uint32_t romfs_size(int64_t *out, uint64_t h) {
-    PlatFile *f;
-    uint64_t base, size;
-    if (!out || !handle_source(h, &f, &base, &size)) return FS_R_INVALID;
-    *out = (int64_t)size;
+    const RomOpen *o = out && romfs_handle(h) ? fs_table_use(&opened, h - ROMFS_HANDLE_BASE) : NULL;
+    if (!o) return FS_R_INVALID;
+    *out = (int64_t)source_of(o).size;
+    fs_table_done(&opened, h - ROMFS_HANDLE_BASE);
     return 0;
 }
 
 void romfs_close(uint64_t h) {
-    if (!romfs_handle(h))
+    RomOpen o;
+    if (!romfs_handle(h) || !fs_table_remove(&opened, h - ROMFS_HANDLE_BASE, &o))
         rt_fatal("RomFS: close of invalid file handle %#llx", (unsigned long long)h);
-    uint64_t j = h - ROMFS_HANDLE_BASE;
-    // Validate and free under one lock so concurrent closes of the same handle cannot both pass.
-    plat_mutex_lock(&lock);
-    if (!handles[j]) {
-        plat_mutex_unlock(&lock);
-        rt_fatal("RomFS: close of invalid file handle %#llx", (unsigned long long)h);
-    }
-    PlatFile *of = handle_ovl[j] ? handle_file[j] : NULL;
-    handles[j] = 0;
-    handle_ovl[j] = 0;
-    handle_file[j] = NULL;
-    handle_audio_cat[j] = 0;
-    plat_mutex_unlock(&lock);
-    if (of) plat_file_close(of);
+    if (o.f) plat_file_close(o.f);
 }
 
 // A path with a trailing '/' names a folder only; the mount's root ("<mount>:/") is a folder.

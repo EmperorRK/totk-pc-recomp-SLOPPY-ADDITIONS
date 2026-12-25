@@ -7,6 +7,7 @@ that a planted fault is caught. --deps defaults to the compiler's own folders, t
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,8 @@ WIN = os.name == 'nt'
 TESTS = {
     'restbl': (['restbl.c', 'sarc.c'], False),
     'rom_index': (['rom_index.c'], False),
+    'fs_table': (['fs_table.c'], True),
+    'fs_host': (['fs_table.c', 'sha256.c'], True),
 }
 
 
@@ -27,9 +30,11 @@ def run(name, a, folder):
     sources = [a.use if m == a.module else ROOT / 'runtime' / m for m in modules]
     if platform:
         sources += [ROOT / 'runtime/platform' / f for f in ('common.c', 'win32.c' if WIN else 'linux.c')]
+    if a.module and a.module not in modules:   # a test that includes the module itself finds the copy first
+        shutil.copy(a.use, Path(folder) / a.module)
     exe = Path(folder) / f'{name}_test{".exe" if WIN else ""}'
     cmd = [a.cc, '-std=gnu17', '-O1', '-g', '-Wall', '-fno-strict-aliasing', '-march=x86-64-v3', '-D_WIN32_WINNT=0x0A00',
-           f'-I{ROOT / "runtime"}', f'-I{ROOT / "tests"}', ROOT / 'tests' / f'{name}_test.c', *sources, '-o', exe]
+           f'-I{folder}', f'-I{ROOT / "runtime"}', f'-I{ROOT / "tests"}', ROOT / 'tests' / f'{name}_test.c', *sources, '-o', exe]
     if a.deps:
         cmd += [f'-I{a.deps / "include"}', f'-L{a.deps / "lib"}']
     cmd += ['-lzstd', '-lpthread'] + (['-lwinmm', '-lbcrypt', '-static'] if WIN else ['-lm'])

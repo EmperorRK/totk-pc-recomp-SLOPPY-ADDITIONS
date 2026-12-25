@@ -27,6 +27,7 @@
 
 #include "cfg.h"
 #include "fs.h"
+#include "fs_table.h"
 #include "host.h"
 #include "platform/platform.h"
 #include "romfs_path.h"
@@ -40,18 +41,19 @@
 #define NDIRS 256
 #define NMOUNTS 16
 #define PATH_CAP 1100
+#define IO_PART 0x40000000u   // the largest single read or write
 
 // M_SAVE: the working copy; M_SAVE_RO: the committed save; M_SDCARD: <profile>/sdcard
 enum { M_FREE, M_SAVE, M_TEMP, M_CACHE, M_SAVE_RO, M_SDCARD };
 
 typedef struct { int kind; char name[32]; char root[1024]; } Mount;
-typedef struct { PlatFile *h; int mode, save; } File;   // h NULL = free; save: on a save-data mount
+typedef struct { PlatFile *h; int mode, save; } File;   // save: on a save-data mount, open for writing
 typedef struct { char *name; int kind; uint64_t size; } Listed;
-typedef struct { Listed *e; int n, next, mode, used; } Dir;   // the directory's entries at open; used 0 = free
+typedef struct { Listed *e; int n, mode, next; PlatMutex turn; } Dir;   // the entries at open; next is read under turn
 
 static Mount mounts[NMOUNTS];
-static File files[NFILES];
-static Dir dirs[NDIRS];
+FS_TABLE(files, File, NFILES);
+FS_TABLE(dirs, Dir, NDIRS);
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static char profile[1024], save_root[1100], work_root[1100];
 static volatile int32_t storage_ready;
@@ -1433,6 +1435,13 @@ static void unmount(const char *name) {
     if (!romfs_unmount(name)) rt_fatal("fs: unmount of unknown mount %s", name ? name : "(null)");
 }
 
+// The open host file h names, NULL when there is none; file_done when the call no longer needs it.
+static const File *file_use(uint64_t h) { return h >= FILE_BASE ? fs_table_use(&files, h - FILE_BASE) : NULL; }
+static uint32_t file_done(uint64_t h, uint32_t result) {
+    fs_table_done(&files, h - FILE_BASE);
+    return result;
+}
+
 static uint32_t commit(const char *name) {
     int found = 0, save = 0;
     plat_mutex_lock_shared(&lock);
@@ -1442,25 +1451,16 @@ static uint32_t commit(const char *name) {
     if (!found) return FS_R_PATH_NOT_FOUND;
     if (save) return save_commit();   // durability comes from the staging copy, not the working copy's handles
     int ok = 1;
-    plat_mutex_lock_shared(&lock);
-    for (int i = 0; i < NFILES; i++)
-        if (files[i].h && (files[i].mode & FS_OPEN_WRITE) && !plat_file_fsync(files[i].h)) ok = 0;
-    plat_mutex_unlock_shared(&lock);
+    for (uint64_t h = FILE_BASE; h < FILE_BASE + NFILES; h++) {
+        const File *f = file_use(h);
+        if (!f) continue;
+        if ((f->mode & FS_OPEN_WRITE) && !plat_file_fsync(f->h)) ok = 0;
+        file_done(h, 0);
+    }
     return ok ? 0 : FS_R_INVALID_ARGUMENT;
 }
 
 // ---- files
-static File *file_of(uint64_t h, PlatFile **fh, int *mode) {
-    if (h < FILE_BASE || h >= FILE_BASE + NFILES) return NULL;
-    plat_mutex_lock_shared(&lock);
-    File *f = &files[h - FILE_BASE];
-    PlatFile *v = f->h;
-    if (fh) *fh = f->h;
-    if (mode) *mode = f->mode;
-    plat_mutex_unlock_shared(&lock);
-    return v ? f : NULL;
-}
-
 // Positional reads: bytes read at off, 0 at the end, -1 on an error.
 static int64_t host_read_at(PlatFile *f, void *buf, uint32_t n, uint64_t off) {
     mem_thaw((uintptr_t)buf, n);   // the kernel's write would fail on a frozen page instead of faulting
@@ -1525,43 +1525,36 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
     int err = 0;
     PlatFile *f = plat_fs_open(p, (mode & FS_OPEN_WRITE) != 0, &err);
     if (!f) return fs_result(err);
-    plat_mutex_lock(&lock);
-    for (int i = 0; i < NFILES; i++)
-        if (!files[i].h) {
-            files[i] = (File){f, mode, save_writer};
-            *out = FILE_BASE + (uint64_t)i;
-            plat_mutex_unlock(&lock);
-            if (redirected) {
-                rt_log("fs: quick load: %s read from %s", path, p);
-                plat_inc32(&read_from_hits);
-            }
-            if (save_writer) {
-                plat_inc32(&save_writers);
-                save_touched();
-                vk_pad_photo_kept(path);
-            }
-            return 0;
-        }
-    plat_mutex_unlock(&lock);
-    rt_fatal("fs: host file handle table full (%d)", NFILES);
+    int64_t slot = fs_table_add(&files, &(File){f, mode, save_writer});
+    if (slot < 0) rt_fatal("fs: host file handle table full (%d)", NFILES);
+    *out = FILE_BASE + (uint64_t)slot;
+    if (redirected) {
+        rt_log("fs: quick load: %s read from %s", path, p);
+        plat_inc32(&read_from_hits);
+    }
+    if (save_writer) {
+        plat_inc32(&save_writers);
+        save_touched();
+        vk_pad_photo_kept(path);
+    }
+    return 0;
 }
 
 static uint32_t read_file(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uint64_t size) {
     if (romfs_handle(h)) return romfs_read(out, h, offset, buffer, size);
-    PlatFile *f;
-    int mode;
-    if (!out || offset < 0 || (!buffer && size) || !file_of(h, &f, &mode)) return FS_R_INVALID_ARGUMENT;
-    if (!(mode & FS_OPEN_READ)) return FS_R_OPEN_MODE;
+    const File *f = !out || offset < 0 || (!buffer && size) ? NULL : file_use(h);
+    if (!f) return FS_R_INVALID_ARGUMENT;
+    if (!(f->mode & FS_OPEN_READ)) return file_done(h, FS_R_OPEN_MODE);
     uint64_t done = 0;
     while (done < size) {
-        uint32_t chunk = size - done > 0x40000000 ? 0x40000000 : (uint32_t)(size - done);
-        int64_t n = host_read_at(f, (uint8_t *)buffer + done, chunk, (uint64_t)offset + done);
+        uint32_t part = size - done > IO_PART ? IO_PART : (uint32_t)(size - done);
+        int64_t n = host_read_at(f->h, (uint8_t *)buffer + done, part, (uint64_t)offset + done);
         if (n < 0) rt_fatal("fs: host save read failure");
         if (!n) break;
         done += (uint64_t)n;
     }
     *out = done;
-    return 0;
+    return file_done(h, 0);
 }
 
 // ReadFile without a size out: reading less than size is the sdk's out-of-range (sdk nn::fs::ReadFile(FileHandle,
@@ -1573,51 +1566,47 @@ static uint32_t read_exact(uint64_t h, int64_t off, void *buf, uint64_t size) {
 }
 
 static uint32_t write_file(uint64_t h, int64_t offset, const void *buffer, uint64_t size, const int32_t *option) {
-    PlatFile *f;
-    int mode;
-    File *file = offset < 0 || (!buffer && size) ? NULL : file_of(h, &f, &mode);
-    if (!file) return FS_R_INVALID_ARGUMENT;
-    if (!(mode & FS_OPEN_WRITE)) return FS_R_OPEN_MODE;
+    const File *f = offset < 0 || (!buffer && size) ? NULL : file_use(h);
+    if (!f) return FS_R_INVALID_ARGUMENT;
+    if (!(f->mode & FS_OPEN_WRITE)) return file_done(h, FS_R_OPEN_MODE);
     PlatFileId id;
-    if (!plat_file_id(f, &id)) rt_fatal("fs: host save size");
-    if ((uint64_t)offset + size > id.size && !(mode & FS_OPEN_APPEND)) return FS_R_APPEND_REQUIRED;
-    if (file->save) save_touched();
+    if (!plat_file_id(f->h, &id)) rt_fatal("fs: host save size");
+    if ((uint64_t)offset + size > id.size && !(f->mode & FS_OPEN_APPEND)) return file_done(h, FS_R_APPEND_REQUIRED);
+    if (f->save) save_touched();
     mem_heap_commit((uintptr_t)buffer, size);   // TOTK_HEAP_LAZY: the kernel reads the buffer, so its chunks must exist
     for (uint64_t done = 0; done < size;) {
-        uint32_t chunk = size - done > 0x40000000 ? 0x40000000 : (uint32_t)(size - done);
-        int64_t put = plat_file_pwrite(f, (const uint8_t *)buffer + done, chunk, (uint64_t)offset + done);
+        uint32_t part = size - done > IO_PART ? IO_PART : (uint32_t)(size - done);
+        int64_t put = plat_file_pwrite(f->h, (const uint8_t *)buffer + done, part, (uint64_t)offset + done);
         if (put <= 0) rt_fatal("fs: host save write failure");
         done += (uint64_t)put;
     }
-    if (option && (*option & 1) && !plat_file_fsync(f)) return FS_R_INVALID_ARGUMENT;   // WriteOptionFlag_Flush
-    return 0;
+    int flush = option && (*option & 1);   // WriteOptionFlag_Flush
+    return file_done(h, flush && !plat_file_fsync(f->h) ? FS_R_INVALID_ARGUMENT : 0);
 }
 
 static uint32_t file_size(int64_t *out, uint64_t h) {
     if (romfs_handle(h)) return romfs_size(out, h);
-    PlatFile *f;
+    const File *f = out ? file_use(h) : NULL;
     PlatFileId id;
-    if (!out || !file_of(h, &f, NULL) || !plat_file_id(f, &id)) return FS_R_INVALID_ARGUMENT;
-    *out = (int64_t)id.size;
-    return 0;
+    if (!f) return FS_R_INVALID_ARGUMENT;
+    int ok = plat_file_id(f->h, &id);
+    if (ok) *out = (int64_t)id.size;
+    return file_done(h, ok ? 0 : FS_R_INVALID_ARGUMENT);
 }
 
 static uint32_t set_file_size(uint64_t h, int64_t size) {
-    PlatFile *f;
-    int mode;
-    File *file = size < 0 ? NULL : file_of(h, &f, &mode);
-    if (!file) return FS_R_INVALID_ARGUMENT;
-    if (!(mode & FS_OPEN_WRITE)) return FS_R_OPEN_MODE;
-    if (file->save) save_touched();
-    return fs_result(plat_file_set_size(f, (uint64_t)size));
+    const File *f = size < 0 ? NULL : file_use(h);
+    if (!f) return FS_R_INVALID_ARGUMENT;
+    if (!(f->mode & FS_OPEN_WRITE)) return file_done(h, FS_R_OPEN_MODE);
+    if (f->save) save_touched();
+    return file_done(h, fs_result(plat_file_set_size(f->h, (uint64_t)size)));
 }
 
 static uint32_t flush_file(uint64_t h) {
-    PlatFile *f;
-    int mode;
-    if (!file_of(h, &f, &mode)) return FS_R_INVALID_ARGUMENT;
-    if ((mode & FS_OPEN_WRITE) && !plat_file_fsync(f)) return FS_R_INVALID_ARGUMENT;
-    return 0;
+    const File *f = file_use(h);
+    if (!f) return FS_R_INVALID_ARGUMENT;
+    int ok = !(f->mode & FS_OPEN_WRITE) || plat_file_fsync(f->h);
+    return file_done(h, ok ? 0 : FS_R_INVALID_ARGUMENT);
 }
 
 static void close_file(uint64_t h) {
@@ -1625,21 +1614,11 @@ static void close_file(uint64_t h) {
         romfs_close(h);
         return;
     }
-    if (h < FILE_BASE || h >= FILE_BASE + NFILES)
+    File f;
+    if (h < FILE_BASE || !fs_table_remove(&files, h - FILE_BASE, &f))
         rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
-    // Validate and free under one lock so concurrent closes of the same handle cannot both pass.
-    plat_mutex_lock(&lock);
-    File *slot = &files[h - FILE_BASE];
-    PlatFile *f = slot->h;
-    if (!f) {
-        plat_mutex_unlock(&lock);
-        rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
-    }
-    int save = slot->save;
-    *slot = (File){0};
-    plat_mutex_unlock(&lock);
-    plat_file_close(f);
-    if (save) {
+    plat_file_close(f.h);
+    if (f.save) {
         save_touched();
         plat_dec32(&save_writers);
     }
@@ -1798,29 +1777,26 @@ static uint32_t open_directory(uint64_t *out, const char *path, int mode) {
         listing_free(l.e, l.n);
         return r;
     }
-    plat_mutex_lock(&lock);
-    for (int i = 0; i < NDIRS; i++)
-        if (!dirs[i].used) {
-            dirs[i] = (Dir){l.e, l.n, 0, mode, 1};
-            *out = DIR_BASE + (uint64_t)i;
-            plat_mutex_unlock(&lock);
-            return 0;
-        }
-    plat_mutex_unlock(&lock);
-    rt_fatal("fs: host directory handle table full (%d)", NDIRS);
+    int64_t slot = fs_table_add(&dirs, &(Dir){.e = l.e, .n = l.n, .mode = mode});
+    if (slot < 0) rt_fatal("fs: host directory handle table full (%d)", NDIRS);
+    *out = DIR_BASE + (uint64_t)slot;
+    return 0;
 }
 
-static Dir *dir_of(uint64_t h) {
-    return h >= DIR_BASE && h < DIR_BASE + NDIRS && dirs[h - DIR_BASE].used ? &dirs[h - DIR_BASE] : NULL;
+static Dir *dir_use(uint64_t h) { return h >= DIR_BASE ? fs_table_use(&dirs, h - DIR_BASE) : NULL; }
+static uint32_t dir_done(uint64_t h, uint32_t result) {
+    fs_table_done(&dirs, h - DIR_BASE);
+    return result;
 }
 
 // The argument checks are the sdk's (DirectoryAccessor::Read): max 0 reads nothing, a negative one is refused.
 static uint32_t read_directory(int64_t *count, DirectoryEntry *out, uint64_t h, int64_t max) {
-    Dir *d = dir_of(h);
+    Dir *d = dir_use(h);
     if (!d) return FS_R_INVALID_ARGUMENT;
-    if (!count || (!out && max)) return FS_R_NULLPTR;
-    if (max < 0) return FS_R_INVALID_ARGUMENT;
+    if (!count || (!out && max)) return dir_done(h, FS_R_NULLPTR);
+    if (max < 0) return dir_done(h, FS_R_INVALID_ARGUMENT);
     int64_t n = 0;
+    plat_mutex_lock(&d->turn);
     while (n < max && d->next < d->n) {
         const Listed *e = &d->e[d->next++];
         if (!dir_lists(d, e)) continue;
@@ -1831,38 +1807,36 @@ static uint32_t read_directory(int64_t *count, DirectoryEntry *out, uint64_t h, 
         out[n].size = is_dir ? 0 : (int64_t)e->size;
         n++;
     }
+    plat_mutex_unlock(&d->turn);
     *count = n;
-    return 0;
+    return dir_done(h, 0);
 }
 
 // All the entries the handle lists, wherever its reads stand: the sdk's RomFS directory counts from its first
 // position (its GetEntryCount reads a copy of it).
 static uint32_t entry_count(int64_t *out, uint64_t h) {
-    Dir *d = dir_of(h);
+    Dir *d = dir_use(h);
     if (!d) return FS_R_INVALID_ARGUMENT;
-    if (!out) return FS_R_NULLPTR;
+    if (!out) return dir_done(h, FS_R_NULLPTR);
     int64_t n = 0;
     for (int i = 0; i < d->n; i++) n += dir_lists(d, &d->e[i]);
     *out = n;
-    return 0;
+    return dir_done(h, 0);
 }
 
 static void close_directory(uint64_t h) {
-    if (h < DIR_BASE || h >= DIR_BASE + NDIRS || !dirs[h - DIR_BASE].used)
+    Dir d;
+    if (h < DIR_BASE || !fs_table_remove(&dirs, h - DIR_BASE, &d))
         rt_fatal("fs: close of invalid directory handle %#llx", (unsigned long long)h);
-    plat_mutex_lock(&lock);
-    Dir d = dirs[h - DIR_BASE];
-    dirs[h - DIR_BASE] = (Dir){0};
-    plat_mutex_unlock(&lock);
     listing_free(d.e, d.n);
 }
 
 // ---- the rest of nn::fs an application or a mod calls: each answered as the sdk's own code answers it (read in
 // Ghidra), or as its RomFS does for RomFS paths
 static int open_mode(uint64_t h) {
-    int mode = 0;
     if (romfs_handle(h)) return FS_OPEN_READ;
-    return file_of(h, NULL, &mode) ? mode : 0;
+    const File *f = file_use(h);
+    return f ? (int)file_done(h, (uint32_t)f->mode) : 0;
 }
 
 // QueryRange: no range of a host file or the RomFS is encrypted or speed-emulated, so the 0x40-byte
@@ -2341,7 +2315,6 @@ static int failures, checks;
     do { checks++; if (!(cond)) { failures++; printf("  FAIL: " __VA_ARGS__); putchar('\n'); } } while (0)
 
 static uint64_t U(const void *p) { return (uint64_t)(uintptr_t)p; }
-static int files_open(int i) { return files[i].h != NULL; }
 
 // The override registered for sym, called through its synthetic address with up to 6 arguments. Returns x0.
 static uint64_t fs_call(const char *sym, const uint64_t a[6]) {
@@ -3527,8 +3500,8 @@ int probe_fs(void) {
     probe_romfs_dirs();
     probe_storage();
     int open_files = 0, open_dirs = 0;
-    for (int i = 0; i < NFILES; i++) open_files += files_open(i);
-    for (int i = 0; i < NDIRS; i++) open_dirs += dirs[i].used;
+    for (int i = 0; i < NFILES; i++) open_files += files_slots[i].state != 0;
+    for (int i = 0; i < NDIRS; i++) open_dirs += dirs_slots[i].state != 0;
     CHECK(!open_files && !open_dirs, "handles left open: %d files, %d directories", open_files, open_dirs);
     int kept = 1;
     for (int r = 19; r < 30; r++) kept &= pcpu->x[r] == 0x1900u + r;
