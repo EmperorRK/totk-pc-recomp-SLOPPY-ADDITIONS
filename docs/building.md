@@ -301,6 +301,8 @@ change passes these, all run with `.venv`:
 | `tests\flags_check.py` | the flag, carry, division and bit helpers of `runtime\cpu_int.h` against the definitions of the Arm manual, and with planted faults | no |
 | `tests\fpslim_check.py` | the scalar and vector FP ops of `runtime\simd_fp.h` against those of an earlier commit (`--base`, read from git), bit for bit under every FPCR.FZ/DN/RMode | no |
 | `tests\fma_check.py` | `runtime\fma.c`, the software FMA of a `--cpu v2` build, against the CPU's own instruction in every rounding mode with DAZ and FTZ on and off, and with planted faults | no |
+| `tests\memx_check.py` | the inline compares and copies of the replay (`runtime\memx.h`) against the C library, for every length up to 700 bytes, and with planted faults | no |
+| `tests\patch_switch_check.py` | the switches of the code patch sets (`runtime\patches.c`), with random commands against a model, and with planted faults | no |
 | `tests\excl_mt.py` | the exclusive monitor helpers under contention and a value change by another thread, on several threads; ABA (X->Y->X) is reported as the known limit of the compare-and-swap monitor, not checked | no |
 | `tests\jumptables_check.py` | `recomp/jumptables.py` against a Unicorn oracle; must report 0 disagreements, on 1.4.3 too | yes |
 

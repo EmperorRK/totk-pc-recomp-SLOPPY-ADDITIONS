@@ -1,20 +1,14 @@
-// Code patch sets (recomp/patches.py, gen.py --patches). The generator lifts both the original and the replacement
-// instructions of every patched site, and rt_patch_on[set] picks one when the site runs, so a set is switched at start
-// without touching code, and also while the game runs (rt_patch_switch: the frame-limit setting of the menu). The sets,
-// their environment switches and defaults, and the patch page come from the generated patches.h; without it (C
-// generated without --patches) there are no sets and every site runs the original.
+// The switches of the code patch sets (recomp/patches.py, gen.py --patches). Where a set patches the game's code, the
+// generated C has both the original and the new instructions, and asks each time it runs which to take. So sets can be switched
+// when the game starts and while it runs, without touching code.
 //
-// The patch page is the first 4 KiB page after main's image, inside the module window memory.c reserved: replacement
-// code reaches it with one adrp, as MacNativeGames' data page after main (games/totk/runtime/game_patches.c). Its
-// layout belongs to the sets that use it (frame_rate.c: +0 the 30 Hz ratio, +4 the frame step in seconds, +8 the
-// step in 60 Hz ticks).
+//   rt_patch_on[set]      at a site of one set, or of sets that never meet
+//   rt_patch_pick[site]   at a site several mods patch: the place of the set that runs among the site's sets, counted from 1,
+//                         0 for the original. The mods' order (rt_patch_rank, from mods.c) decides, as it does for files.
 //
-// Contested sites: a site that two or more ordered sets patch (the mods' ExeFS patch files, tools/exefs_patches.py)
-// tests one byte, rt_patch_pick[site], instead of each set's switch. rt_patch_picks fills it from the sets that are on
-// and the ranks their owner gave them (mods.c: the Mods tab's position), so the load order decides which mod's code
-// runs there, as it decides RomFS files and data writes. Generic over what owns a set: a part kind that patches code
-// (stage 2's plugin hooks) ranks its sets the same way.
-// Probe modes never call rt_patches_init: every set stays off.
+// The sets, with the names of their settings and defaults, and the sites of several come from the generated patches.h. Without
+// that file there are none. rt_patches_init also gives patched code its page of data, behind main's image, which code there
+// reaches with one instruction; frame_rate.c describes what is in it. The probe modes do not call it, so all sets are off.
 #include "cfg.h"
 #include "platform/platform.h"
 #include <stdint.h>
@@ -33,146 +27,149 @@
 #ifndef RT_PATCH_PICK_COUNT
 #define RT_PATCH_PICK_COUNT 0
 #endif
+enum { SETS = RT_PATCH_COUNT, SITES = RT_PATCH_PICK_COUNT };
 
-uint8_t rt_patch_on[RT_PATCH_COUNT > 0 ? RT_PATCH_COUNT : 1];   // read by the generated C at every patched site
-uint8_t rt_patch_pick[RT_PATCH_PICK_COUNT > 0 ? RT_PATCH_PICK_COUNT : 1];   // read at every contested site
+uint8_t rt_patch_on[SETS + 1];
+uint8_t rt_patch_pick[SITES + 1];
 
+// ---------------------------------------------------------------- the generated tables (each with an end, as C has no empty ones)
+
+typedef struct {
+    const char *name, *setting;
+    int on;
+} GeneratedSet;
+static const GeneratedSet generated_sets[SETS + 1] = {
 #if RT_PATCH_COUNT
-static const struct { const char *name, *env; int on; } sets[] = {
-#define X(i, n, e, d) {#n, e, d},
+#define X(index, name, setting, on) {#name, setting, on},
     RT_PATCH_SETS(X)
 #undef X
-};
-static void *page;
 #endif
+    {0},
+};
+
 #if RT_PATCH_PICK_COUNT
-#define X(i, m, o, ...) static const int16_t pick_sets_##i[] = {__VA_ARGS__};
+#define X(index, module, offset, ...) static const int16_t sets_of_site_##index[] = {__VA_ARGS__};
 RT_PATCH_PICKS(X)
 #undef X
-static const RtPatchPick gen_picks[] = {
-#define X(i, m, o, ...) {m, o, pick_sets_##i, (int)(sizeof pick_sets_##i / sizeof *pick_sets_##i)},
+#endif
+static const RtPatchPick generated_sites[SITES + 1] = {
+#if RT_PATCH_PICK_COUNT
+#define X(index, module, offset, ...) {module, offset, sets_of_site_##index, sizeof sets_of_site_##index / sizeof(int16_t)},
     RT_PATCH_PICKS(X)
 #undef X
+#endif
+    {0},
 };
-#else
-static const RtPatchPick *const gen_picks = NULL;
-#endif
-static uint16_t gen_rank[RT_PATCH_COUNT > 0 ? RT_PATCH_COUNT : 1];   // rank + 1; 0 unranked
 
-// The table in use: the generated one, or --probe-mods' own (rt_patch_probe_table).
-static int nset = RT_PATCH_COUNT, npick = RT_PATCH_PICK_COUNT;
-static uint8_t *on = rt_patch_on, *pick = rt_patch_pick;
-static uint16_t *rank = gen_rank;
-static const RtPatchPick *picks = gen_picks;
-static const char *const *probe_names;
+// ---------------------------------------------------------------- the tables in use
 
-void rt_patches_init(void) {
-#if RT_PATCH_COUNT
-    if (!plat_mem_commit(RT_PATCH_PAGE, 0x1000))
-        rt_fatal("patches: cannot commit the patch page at %#llx", RT_PATCH_PAGE);
-    page = (void *)(uintptr_t)RT_PATCH_PAGE;
-    char list[2048];   // every set's name and state; the table has grown past 80 sets with the native cheats
-    size_t n = 0;
-    list[0] = 0;
-    for (int i = 0; i < RT_PATCH_COUNT; i++) {
-        const char *e = cfg_get(sets[i].env);
-        // The mods' cheat sets (cheat_<hash>) belong to the cheat files: cheats.c switches them from the cheats of the
-        // enabled mods, so a disabled mod's cheat_<hash> = 1 in totk.ini stays off. Every other set takes its default
-        // from the settings table, the environment or the generated table.
-        int cheat = !strncmp(sets[i].name, "cheat_", 6);
-        // a set with a row in the settings table takes its default from there; the generated default serves the rest
-        rt_patch_on[i] = cheat ? 0
-                        : (uint8_t)(cfg_meta(sets[i].env) ? cfg_bool(sets[i].env)
-                                     : e && *e ? strcmp(e, "0") != 0 : sets[i].on);
-        n += (size_t)snprintf(list + n, sizeof list - n, "%s%s %s", i ? ", " : "", sets[i].name,
-                              rt_patch_on[i] ? "on" : "off");
-        if (n >= sizeof list) n = sizeof list - 1;
-    }
-    rt_log("patches: %s (page %#llx)", list, RT_PATCH_PAGE);
-    rt_patch_picks();   // a set the environment switched on runs at its sites, unranked
-#endif
-}
+enum { BEFORE_ALL = 0x10000 };   // the precedence of rank 0; each rank after it has one less, and a set without a rank 0
+
+static uint32_t generated_precedence[SETS + 1];
+typedef struct {
+    int sets, sites;
+    const char *const *names;   // NULL: those of generated_sets
+    const RtPatchPick *site;
+    uint8_t *on, *pick;
+    uint32_t *precedence;
+} Tables;
+static const Tables generated = {SETS, SITES, NULL, generated_sites, rt_patch_on, rt_patch_pick, generated_precedence};
+static Tables in_use = {SETS, SITES, NULL, generated_sites, rt_patch_on, rt_patch_pick, generated_precedence};
+
+static int is_set(int set) { return set >= 0 && set < in_use.sets; }
 
 const char *rt_patch_name(int set) {
-    if (set < 0 || set >= nset) return NULL;
-    if (probe_names) return probe_names[set];
-#if RT_PATCH_COUNT
-    return sets[set].name;
-#else
-    return NULL;
-#endif
+    if (!is_set(set)) return NULL;
+    return in_use.names ? in_use.names[set] : generated_sets[set].name;
 }
 
 int rt_patch_set(const char *name) {
-    for (int i = 0; i < nset; i++)
-        if (!strcmp(rt_patch_name(i), name)) return i;
-    return -1;
+    int set = in_use.sets;
+    while (--set >= 0 && strcmp(rt_patch_name(set), name)) {}
+    return set;
 }
 
-int rt_patch_enabled(int set) { return set >= 0 && set < nset && on[set]; }
+int rt_patch_enabled(int set) { return is_set(set) && __atomic_load_n(&in_use.on[set], __ATOMIC_RELAXED); }
 
-// The place in p's sets of the one that runs: on, the lowest rank, a tie to the later one; -1 when none is on.
-static int winner(const RtPatchPick *p) {
-    int best = -1;
-    unsigned best_key = 0;
-    for (int j = 0; j < p->nsets; j++) {
-        int s = p->sets[j];
-        if (s < 0 || s >= nset || !on[s]) continue;
-        unsigned key = rank[s] ? rank[s] : 0x10000u;
-        if (best < 0 || key <= best_key) best = j, best_key = key;
+// ---------------------------------------------------------------- sites of several sets
+
+// Of the sets that are on, the one with the highest precedence runs, and of equal ones the last
+static uint8_t pick_for(const RtPatchPick *site) {
+    int best = 0;
+    uint32_t highest = 0;
+    for (int place = 1; place <= site->nsets; place++) {
+        int set = site->sets[place - 1];
+        if (!rt_patch_enabled(set) || in_use.precedence[set] < highest) continue;
+        best = place;
+        highest = in_use.precedence[set];
     }
-    return best;
+    return (uint8_t)best;
 }
 
-// The picks of the contested sites set touches (every site for -1).
-static void repick(int set) {
-    for (int i = 0; i < npick; i++) {
-        int has = set < 0;
-        for (int j = 0; !has && j < picks[i].nsets; j++) has = picks[i].sets[j] == set;
-        if (has) __atomic_store_n(&pick[i], (uint8_t)(winner(&picks[i]) + 1), __ATOMIC_RELAXED);
-    }
+void rt_patch_picks(void) {
+    for (int i = 0; i < in_use.sites; i++) __atomic_store_n(&in_use.pick[i], pick_for(&in_use.site[i]), __ATOMIC_RELAXED);
 }
 
-void rt_patch_disable(int set) {
-    if (set >= 0 && set < nset) on[set] = 0;
-    repick(set);
+void rt_patch_rank(int set, int rank) {
+    int most = BEFORE_ALL - 1;
+    if (is_set(set)) in_use.precedence[set] = (uint32_t)(BEFORE_ALL - (rank < 0 ? 0 : rank > most ? most : rank));
+}
+
+int rt_patch_pick_count(void) { return in_use.sites; }
+
+const RtPatchPick *rt_patch_pick_at(int i) { return i >= 0 && i < in_use.sites ? &in_use.site[i] : NULL; }
+
+int rt_patch_pick_winner(int i) {
+    return rt_patch_pick_at(i) ? __atomic_load_n(&in_use.pick[i], __ATOMIC_RELAXED) - 1 : -1;
+}
+
+// ---------------------------------------------------------------- switching
+
+void rt_patch_switch(int set, int on) {
+    if (!is_set(set)) return;
+    __atomic_store_n(&in_use.on[set], on != 0, __ATOMIC_RELAXED);
+    rt_patch_picks();
     rt_replace_update();
 }
 
-void rt_patch_switch(int set, int value) {
-    if (set < 0 || set >= nset) return;
-    __atomic_store_n(&on[set], (uint8_t)(value != 0), __ATOMIC_RELAXED);
-    repick(set);
-    rt_replace_update();
+void rt_patch_disable(int set) { rt_patch_switch(set, 0); }
+
+// What a set is when the game starts. The sets of cheat files wait for cheats.c, which knows the enabled mods: a setting of
+// that name may be left from a mod that is no longer on. A setting of the settings table has its default there.
+static int on_at_start(const GeneratedSet *set) {
+    if (!strncmp(set->name, "cheat_", 6)) return 0;
+    if (cfg_meta(set->setting)) return cfg_bool(set->setting);
+    const char *value = cfg_get(set->setting);
+    return value && *value ? strcmp(value, "0") != 0 : set->on;
 }
 
-void rt_patch_rank(int set, int r) {
-    if (set >= 0 && set < nset) rank[set] = (uint16_t)(r < 0 ? 1 : r > 0xFFFE ? 0xFFFF : r + 1);
-}
+static void *page;
 
-void rt_patch_picks(void) { repick(-1); }
-int rt_patch_pick_count(void) { return npick; }
-const RtPatchPick *rt_patch_pick_at(int i) { return i >= 0 && i < npick ? &picks[i] : NULL; }
-int rt_patch_pick_winner(int i) { return i >= 0 && i < npick ? (int)__atomic_load_n(&pick[i], __ATOMIC_RELAXED) - 1 : -1; }
+void *rt_patch_page(void) { return page; }
 
-void rt_patch_probe_table(const char *const *names, int n, const RtPatchPick *p, int np) {
-    if (probe_names) {
-        free(on);
-        free(pick);
-        free(rank);
-    }
-    probe_names = NULL;
-    nset = RT_PATCH_COUNT, npick = RT_PATCH_PICK_COUNT;
-    on = rt_patch_on, pick = rt_patch_pick, rank = gen_rank, picks = gen_picks;
-    if (!names) return;
-    on = calloc((size_t)n + 1, 1), pick = calloc((size_t)np + 1, 1), rank = calloc((size_t)n + 1, sizeof *rank);
-    probe_names = names, nset = n, npick = np, picks = p;
-}
-
-void *rt_patch_page(void) {
+void rt_patches_init(void) {
 #if RT_PATCH_COUNT
-    return page;
-#else
-    return NULL;
+    page = (void *)(uintptr_t)RT_PATCH_PAGE;
+    if (!plat_mem_commit(RT_PATCH_PAGE, 0x1000)) rt_fatal("patches: cannot commit the patch page at %#llx", RT_PATCH_PAGE);
+    char line[1000];   // several lines: rt_log cuts off what is longer than 2,047 characters
+    int length = 0;
+    for (int i = 0; i < SETS; i++) {
+        rt_patch_on[i] = (uint8_t)on_at_start(&generated_sets[i]);
+        length += snprintf(line + length, sizeof line - (size_t)length, "%s%s %s", length ? ", " : "", generated_sets[i].name,
+                           rt_patch_on[i] ? "on" : "off");
+        if (i + 1 < SETS && length < 800) continue;
+        if (i + 1 < SETS) rt_log("patches: %s", line);
+        else rt_log("patches: %s (page %#llx)", line, RT_PATCH_PAGE);
+        length = 0;
+    }
+    rt_patch_picks();
 #endif
+}
+
+void rt_patch_probe_table(const char *const *names, int n, const RtPatchPick *site, int sites) {
+    if (in_use.names) free(in_use.on), free(in_use.pick), free(in_use.precedence);
+    in_use = generated;
+    if (!names) return;
+    in_use = (Tables){n, sites, names, site, calloc((size_t)n + 1, 1), calloc((size_t)sites + 1, 1),
+                      calloc((size_t)n + 1, sizeof(uint32_t))};
 }
