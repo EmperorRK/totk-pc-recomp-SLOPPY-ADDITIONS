@@ -124,6 +124,7 @@ TESTS = {
     'diff/atomic':              ('.venv', 'cc', [], 'compiles generated atomic checks for comparison with Unicorn'),
     'diff/simd':                ('.venv', 'cc', [], 'compiles generated SIMD checks for comparison with Unicorn'),
     'diff/symexec':             ('.venv', None, [], ''),
+    'jumptables_rules_test':    ('.venv', 'cc', [], 'assembles small functions with jump tables'),
     # ---- read the game or a build ----
     'diff/lift':                ('.venv', 'exefs+cc', ['--exefs', '<exefs>'],
                                  'samples instructions from the game modules; needs an unpacked exefs'),
