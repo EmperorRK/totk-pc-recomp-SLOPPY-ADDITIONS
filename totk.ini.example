@@ -1437,7 +1437,7 @@
 # (Zelda's model and textures are the ZGW team's work): her skin without its painted lines and highlights, a sharper
 # face, eyes and nails, as the mod patch mod-patches/zgw-clean-skin, which the game uses only when it starts with
 # cel_shading = 0. Unset or 1 (or 2048) for 2048x2048 textures, 4096 for 4096x4096 ones, 0 for none (the setup then
-# removes the patch). The setup's Options & details tick box writes it. Read by the setup; switch the patch off and
+# removes the patch). Read by the setup; switch the patch off and
 # on in the Mods tab.
 # zgw_clean_skin = 1
 # ZGW's treasure chests that turn out to be monsters: normal (as in ZGW), fewer (about half are taken out), more (some
