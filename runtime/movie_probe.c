@@ -393,15 +393,12 @@ int probe_movie(void) {
     }
     printf("probe-movie: %d movies in Event/Movie; decoding %s (%.1f MiB)\n", movies, name, best / 1048576.0);
 
-    CHECK(romfs_mount("probe") == 0, "RomFS mount");
-    char path[512];
-    snprintf(path, sizeof path, "probe:/%s", name);
     uint64_t h, got_bytes;
     int64_t size;
-    CHECK(romfs_open(&h, path, FS_OPEN_READ) == 0 && romfs_size(&size, h) == 0 && size > 0, "open %s", path);
+    CHECK(romfs_open(&h, name) == 0 && romfs_size(&size, h) == 0 && size > 0, "open %s", name);
     uint8_t *data = malloc((size_t)size);
     CHECK(data, "file buffer");
-    CHECK(romfs_read(&got_bytes, h, 0, data, (uint64_t)size) == 0 && got_bytes == (uint64_t)size, "read %s", path);
+    CHECK(romfs_read(&got_bytes, h, 0, data, (uint64_t)size) == 0 && got_bytes == (uint64_t)size, "read %s", name);
     romfs_close(h);
 
     Track t = {0};
