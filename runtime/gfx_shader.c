@@ -24,7 +24,7 @@
 // and new translations are written as loose files as before, until the tool runs again (section "cache pack").
 //
 // Stored inputs: every translation also writes <cache>/in/<input id>.in (magic "TKSI"; stage, the full answers, the
-// control section, the code up to its length, c1), so a pipeline key record (vk_pipeline.c), which names its shaders by
+// control section, the code up to its length, c1), so a pipeline key record (vk_pipekeys.c), which names its shaders by
 // input id, can be translated again under a new translator without guest memory (gfx_shader_load_input,
 // gfx_shader_prewarm).
 //

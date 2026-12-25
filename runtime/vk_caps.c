@@ -129,7 +129,7 @@ void vk_caps_init(VkCtx *c) {
     gfx_shader_set_host(vk_caps.float64, vk_caps.sbuf_align, told, gather, zero_locals != 0);
     if (gather) rt_log("vk caps: gather coordinates biased for %u sub-texel bits (TOTK_GATHER_BIAS)", gather);
     // TOTK_NULL_ATTACH=auto/0/1 (default auto): give empty colour slots below the last bound target a dummy attachment
-    // and format (vk_exec.c null_attach_view, vk_pipeline.c gkey_fill). Read here before any pipeline key is made,
+    // and format (vk_exec.c null_attach_view, vk_pipebuild.c). Read here before any pipeline key is made,
     // because pipeline colour formats depend on it. On AMD's LLPC drivers (Windows RDNA 3/4 proprietary and AMDVLK
     // open-source), monolithic/LTO pipelines drop fragment shader location-1 exports to s_endpgm when slot 0 has
     // VK_FORMAT_UNDEFINED and EDS3 dynamic colour blend enable or equation is active, breaking TotK's Ultrahand, Fuse
