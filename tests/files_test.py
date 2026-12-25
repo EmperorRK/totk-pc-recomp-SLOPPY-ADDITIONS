@@ -18,6 +18,7 @@ WIN = os.name == 'nt'
 # test: the modules it is built with (below runtime/), whether it needs the platform layer
 TESTS = {
     'restbl': (['restbl.c', 'sarc.c'], False),
+    'rom_index': (['rom_index.c'], False),
 }
 
 

@@ -13,7 +13,7 @@
 //
 // Overlays: files listed in a directory's manifest.tsv are served in place of the originals. Each line names a RomFS
 // path, the overlay's size and SHA-256 and the original's SHA-256 ("-" adds a file the RomFS lacks; it is numbered
-// after the RomFS's own files, file_count + k in path order). The directories, in this order: TOTK_ROMFS_PATCHES and
+// after the RomFS's own files, in path order). The directories, in this order: TOTK_ROMFS_PATCHES and
 // TOTK_ROMFS_MODS; unset or "0" = none. A missing path, a size or hash mismatch or a changed original stops the start.
 // An overlay file is opened when the game opens it; its identity (volume, file id, size, last write) is kept from the
 // start check, and an open that finds another file there stops the game.
@@ -44,6 +44,7 @@
 #include "mods.h"
 #include "ov.h"
 #include "romfs_config.h"
+#include "rom_index.h"
 #include "romfs_path.h"
 #include "audio_cat.h"
 #include "platform/platform.h"
@@ -66,9 +67,6 @@
 #define HASH_CHUNK (8u << 20)
 #define ADDED UINT64_MAX             // an added overlay file's index until overlay_init numbers it
 
-typedef struct { uint64_t offset, size; uint32_t name, len; } Entry;
-_Static_assert(sizeof(Entry) == 24, "index entry layout");
-
 typedef struct { uint32_t volume, pad; uint64_t file_id, size, write_time, create_time; } Identity;   // no padding
 // prio: which overlay serves a path two of them give (the higher); romfs-patches 0, the TOTK_ROMFS_MODS manifest 1, a
 // player mod MOD_PRIO. mod: its index in mods_at + 1, 0 for any other overlay.
@@ -86,9 +84,7 @@ typedef struct { uint64_t index, size; char *path, *name; Identity id; int prio,
 _Static_assert(2 * MOD_PATCHES_MAX < MOD_STEP, "a mod's patches stay below the next mod");
 #define SHARED_PRIO(prio) ((prio) > 1 && ((prio) & 1))
 
-static uint8_t *index_bytes;
-static size_t index_size;
-static uint64_t file_count, strings_offset;
+static RomIndex rom;                 // the RomFS's paths and the added ones
 static PlatFile *image;
 static const uint8_t *image_map;
 static char image_file[2048];
@@ -102,20 +98,11 @@ static PlatFile *handle_file[NH];    // the handle's open overlay file, when han
 static uint8_t handle_audio_cat[NH];  // the open file's sound category (audio_cat.c), AUDIO_CAT_UNKNOWN when not audio
 static Overlay *overlays;            // sorted by RomFS index after overlay_init
 static size_t noverlay, overlay_cap;
-static char **added;                 // RomFS paths of the added files, sorted; added[k] is index file_count + k
-static size_t nadded;
 static int patches_loaded;           // a romfs-patches manifest gave a file (romfs_patches_loaded)
 
 static void need(int c, const char *m) {
     if (!c) rt_fatal("RomFS: %s", m);
 }
-
-static Entry entry(uint64_t i) {
-    Entry e;
-    memcpy(&e, index_bytes + 24 + i * 24, 24);
-    return e;
-}
-static const char *entry_name(Entry e) { return (const char *)index_bytes + strings_offset + e.name; }
 
 static double now_s(void) { return (double)plat_now_ns() / 1e9; }
 
@@ -201,44 +188,6 @@ static void verify_image(const char *dir) {
     rt_log("RomFS: image SHA-256 ok");
 }
 
-// ---- index lookup
-static uint64_t lower(const char *name) {
-    uint64_t lo = 0, hi = file_count;
-    while (lo < hi) {
-        uint64_t m = lo + (hi - lo) / 2;
-        if (strcmp(entry_name(entry(m)), name) < 0) lo = m + 1;
-        else hi = m;
-    }
-    return lo;
-}
-
-static size_t added_lower(const char *p) {
-    size_t lo = 0, hi = nadded;
-    while (lo < hi) {
-        size_t m = lo + (hi - lo) / 2;
-        if (strcmp(added[m], p) < 0) lo = m + 1;
-        else hi = m;
-    }
-    return lo;
-}
-
-// The index of RomFS path p (an added file: file_count + k), or UINT64_MAX.
-static uint64_t file_index(const char *p) {
-    uint64_t i = lower(p);
-    if (i < file_count && !strcmp(p, entry_name(entry(i)))) return i;
-    size_t k = added_lower(p);
-    return k < nadded && !strcmp(added[k], p) ? file_count + k : UINT64_MAX;
-}
-
-// 1 when a RomFS file or an added one lies under folder (a path ending in '/').
-static int folder_exists(const char *folder) {
-    size_t n = strlen(folder);
-    uint64_t i = lower(folder);
-    if (i < file_count && !strncmp(entry_name(entry(i)), folder, n)) return 1;
-    size_t k = added_lower(folder);
-    return k < nadded && !strncmp(added[k], folder, n);
-}
-
 // The overlay slot + 1 that replaces RomFS file i, or 0.
 static uint32_t overlay_slot(uint64_t i) {
     size_t lo = 0, hi = noverlay;
@@ -279,17 +228,17 @@ static int overlay_load(const char *dir, int optional, int prio) {
         if (prio == 0 && !strcmp(setting, "shutter_fix") && !cfg_bool("TOTK_SHUTTER_FIX")) continue;
         // The quick menus' Sequence modules (tools/fast_quick_menu.py), read at start like the rest of the overlay.
         if (prio == 0 && !strcmp(setting, "fast_quick_menu") && !cfg_bool("TOTK_FAST_QUICK_MENU")) continue;
-        uint64_t i = lower(name);
-        int known = i < file_count && !strcmp(entry_name(entry(i)), name), add = !strcmp(orig, "-");
+        uint64_t i = rom_find(&rom, name);
+        int known = i != ROM_NONE, add = !strcmp(orig, "-");
         if (!known && !add)
             BAD("RomFS overlay: %s/manifest.tsv names %s, which the RomFS lacks; a new file has \"-\" as its "
                 "original's SHA-256", dir, name);
         if (known && add)
             BAD("RomFS overlay: %s/manifest.tsv adds %s, which the RomFS already has; give its original's SHA-256",
                 dir, name);
-        Entry e = {0};
+        RomFile e = {0};
         if (known) {
-            e = entry(i);
+            e = rom_file(&rom, i);
             sha_range(image, e.offset, e.size, hex, 0);
             if (strcmp(hex, orig)) BAD("RomFS overlay: the original of %s has SHA-256 %s, %s/manifest.tsv says %s",
                                        name, hex, dir, orig);
@@ -340,53 +289,6 @@ bad:
 
 // ---- player mods (mods.c): every file under an enabled mod's RomFS root, by identity (no hash: a texture pack is
 // gigabytes and the player changes it at will; romfs_open still stops on a file that changed after the start)
-static uint32_t *folded;   // open-addressing ASCII-case-folded hash table (entry index + 1); freed after mods_overlay_init
-static uint32_t folded_mask;
-
-static inline uint8_t ascii_low(uint8_t c) { return c >= 'A' && c <= 'Z' ? (uint8_t)(c + 32) : c; }
-
-static uint32_t ascii_hash_ci(const char *s) {
-    uint32_t h = 2166136261u;
-    for (const uint8_t *p = (const uint8_t *)s; *p; p++) h = (h ^ ascii_low(*p)) * 16777619u;
-    return h;
-}
-
-static int ascii_eq_ci(const char *a, const char *b) {
-    const uint8_t *p = (const uint8_t *)a, *q = (const uint8_t *)b;
-    while (*p && *q) {
-        if (ascii_low(*p) != ascii_low(*q)) return 0;
-        p++, q++;
-    }
-    return *p == *q;
-}
-
-// The RomFS index of name, or of the RomFS path equal to it but for case (a mod made on Windows, where an emulator's
-// folder lookup ignores case); UINT64_MAX for a path the RomFS lacks.
-static uint64_t index_any_case(const char *name) {
-    uint64_t i = lower(name);
-    if (i < file_count && !strcmp(entry_name(entry(i)), name)) return i;
-    if (!file_count) return UINT64_MAX;
-    if (!folded) {
-        uint64_t cap = 16;
-        while (cap < file_count * 2) cap <<= 1;
-        folded = calloc((size_t)cap, sizeof *folded);
-        need(folded != NULL, "case-folded index");
-        folded_mask = (uint32_t)(cap - 1);
-        for (uint64_t k = 0; k < file_count; k++) {
-            uint32_t slot = ascii_hash_ci(entry_name(entry(k))) & folded_mask;
-            while (folded[slot]) slot = (slot + 1) & folded_mask;
-            folded[slot] = (uint32_t)k + 1;
-        }
-    }
-    uint32_t slot = ascii_hash_ci(name) & folded_mask;
-    while (folded[slot]) {
-        uint64_t idx = (uint64_t)folded[slot] - 1;
-        if (ascii_eq_ci(entry_name(entry(idx)), name)) return idx;
-        slot = (slot + 1) & folded_mask;
-    }
-    return UINT64_MAX;
-}
-
 static void overlay_push(Overlay o) {
     if (noverlay == overlay_cap) {
         overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
@@ -436,14 +338,8 @@ static void shipped_add(const char *file, int mod, int other) {
 
 // The game's table: the one System/Resource/ResourceSizeTable.*.rsizetable.zs of the RomFS.
 static void restbl_find(void) {
-    for (uint64_t i = lower("System/Resource/ResourceSizeTable."); i < file_count; i++) {
-        const char *n = entry_name(entry(i));
-        if (strncmp(n, "System/Resource/ResourceSizeTable.", 34)) break;
-        if (is_restbl(n) && strlen(n) < sizeof restbl_rel) {
-            snprintf(restbl_rel, sizeof restbl_rel, "%s", n);
-            return;
-        }
-    }
+    const char *n = romfs_find("System/Resource/ResourceSizeTable.", ".rsizetable.zs");
+    if (n && strlen(n) < sizeof restbl_rel) snprintf(restbl_rel, sizeof restbl_rel, "%s", n);
 }
 
 // The tables the overlays carry for this game version, every one of them (overlay_contest keeps one).
@@ -498,8 +394,8 @@ static int mod_walk_cb(const char *leaf, int kind, const PlatFileId *lid, void *
         rt_log("mods: %s: %s is not a RomFS path; left out", m->name, path);
         return 1;
     }
-    uint64_t i = index_any_case(path);
-    if (i == UINT64_MAX && other_version(path)) {
+    uint64_t i = rom_find_any_case(&rom, path);
+    if (i == ROM_NONE && other_version(path)) {
         m->other_version++;
         // Another version's resource size table is no file this game opens; its entries for this mod's files still
         // apply.
@@ -527,9 +423,9 @@ static int mod_walk_cb(const char *leaf, int kind, const PlatFileId *lid, void *
         id = identity_of(f);
         plat_file_close(f);
     }
-    char *copy = strdup(file), *rp = strdup(i == UINT64_MAX ? path : entry_name(entry(i)));
+    char *copy = strdup(file), *rp = strdup(i == ROM_NONE ? path : rom_file(&rom, i).name);
     need(copy && rp, "overlay path copy");
-    overlay_push((Overlay){i == UINT64_MAX ? ADDED : i, id.size, copy, rp, id, w->prio, w->k + 1, lid && !scan_opens()});
+    overlay_push((Overlay){i == ROM_NONE ? ADDED : i, id.size, copy, rp, id, w->prio, w->k + 1, lid && !scan_opens()});
     return 1;
 }
 
@@ -722,9 +618,7 @@ static void mods_overlay_init(void) {
                 mod_walk(k, mod_prio(n, k) + 2 * (p + 1), m->patches[p].romfs, "");
     }
     texpack_yield(first);
-    free(folded);
-    folded = NULL;
-    folded_mask = 0;
+    rom_fold_done(&rom);
 }
 
 static void mods_overlay_log(void) {
@@ -747,39 +641,28 @@ static int overlay_order(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-static int added_order(const void *a, const void *b) {
-    return strcmp((*(Overlay *const *)a)->name, (*(Overlay *const *)b)->name);
-}
-
-// Number the added files in path order after the RomFS's own (file_count + k); overlay_contest left one per path.
+// Numbers the added files after the RomFS's own; overlay_contest left one per path.
 static void added_init(void) {
+    size_t n = 0;
+    const char **paths = malloc((noverlay + 1) * sizeof *paths);
+    need(paths != NULL, "added files");
     for (size_t k = 0; k < noverlay; k++)
-        if (overlays[k].index == ADDED) nadded++;
-    if (!nadded) return;
-    Overlay **list = malloc(nadded * sizeof *list);
-    need(list != NULL, "added files");
-    size_t j = 0;
+        if (overlays[k].index == ADDED) paths[n++] = overlays[k].name;
+    need(rom_index_add(&rom, paths, n), "added files");
+    free(paths);
     for (size_t k = 0; k < noverlay; k++)
-        if (overlays[k].index == ADDED) list[j++] = &overlays[k];
-    qsort(list, nadded, sizeof *list, added_order);
-    added = malloc(nadded * sizeof *added);
-    need(added != NULL, "added files");
-    for (size_t k = 0; k < nadded; k++) {
-        list[k]->index = file_count + k;
-        added[k] = list[k]->name;
-    }
-    free(list);
-    rt_log("RomFS overlay: %zu files added to the RomFS", nadded);
+        if (overlays[k].index == ADDED) overlays[k].index = rom_find_all(&rom, overlays[k].name);
+    if (n) rt_log("RomFS overlay: %zu files added to the RomFS", n);
 }
 
 // RomFS file `rel` as the image holds it, whatever overlays replace it. malloc'd; NULL when it is missing, unreadable
 // or 16 MiB or more (logged with `keeps`, what the game does without it).
 static void *read_original(const char *rel, size_t *n, const char *keeps) {
-    uint64_t i = lower(rel);
-    if (i >= file_count || strcmp(entry_name(entry(i)), rel)) return NULL;
-    uint64_t size = entry(i).size;
+    uint64_t i = rom_find(&rom, rel);
+    if (i == ROM_NONE) return NULL;
+    uint64_t size = rom_file(&rom, i).size;
     void *in = size && size < (16u << 20) ? malloc((size_t)size) : NULL;
-    if (!in || read_at(image, in, (uint32_t)size, entry(i).offset) != (int64_t)size) {
+    if (!in || read_at(image, in, (uint32_t)size, rom_file(&rom, i).offset) != (int64_t)size) {
         free(in);
         rt_log("RomFS: cannot read %s; %s", rel, keeps);
         return NULL;
@@ -791,16 +674,16 @@ static void *read_original(const char *rel, size_t *n, const char *keeps) {
 // RomFS file `rel` as the game would read it: from an overlay that replaces it (*base), else from the image. malloc'd;
 // NULL when it is missing, unreadable or 16 MiB or more (logged with `keeps`, what the game does without it).
 static void *read_served(const char *rel, Overlay **base, size_t *n, const char *keeps) {
-    uint64_t i = lower(rel);
+    uint64_t i = rom_find(&rom, rel);
     *base = NULL;
-    if (i >= file_count || strcmp(entry_name(entry(i)), rel)) {
+    if (i == ROM_NONE) {
         rt_log("RomFS: %s missing; %s", rel, keeps);
         return NULL;
     }
     for (size_t k = 0; k < noverlay; k++)
         if (overlays[k].index == i) *base = &overlays[k];
     PlatFile *f = *base ? open_read((*base)->path) : image;
-    uint64_t off = *base ? 0 : entry(i).offset, size = *base ? (*base)->size : entry(i).size;
+    uint64_t off = *base ? 0 : rom_file(&rom, i).offset, size = *base ? (*base)->size : rom_file(&rom, i).size;
     void *in = size && size < (16u << 20) && f ? malloc((size_t)size) : NULL;
     int ok = in && read_at(f, in, (uint32_t)size, off) == (int64_t)size;
     if (*base && f) plat_file_close(f);
@@ -853,7 +736,7 @@ static int serve_generated(const char *rel, Overlay *base, void *out, size_t out
         }
         char *name = strdup(rel);
         need(name != NULL, "overlay path copy");
-        overlays[noverlay++] = (Overlay){lower(rel), out_n, copy, name, id};
+        overlays[noverlay++] = (Overlay){rom_find(&rom, rel), out_n, copy, name, id};
     }
     if (what) rt_log("RomFS overlay: %s (%zu bytes, %s) replaces %s", file, out_n, what, base ? "the mod's file" : "the original");
     return 1;
@@ -958,7 +841,7 @@ static void packs_close(Packs *ps) {
 // 1 when the RomFS as served has the file rel (a game file or one a mod adds). For the Autobuild import's part check
 // (autobuild.c): the index is built at start and only read here.
 int romfs_file_exists(const char *rel) {
-    return rel && romfs_path_valid_relative(rel) && file_index(rel) != UINT64_MAX;
+    return rel && romfs_path_valid_relative(rel) && rom_find_all(&rom, rel) != ROM_NONE;
 }
 
 // The file z[0..zn) named name, unpacked when the name ends in .zs; frees z. The dictionaries are loaded once, one
@@ -986,11 +869,11 @@ void *romfs_read_plain(const char *rel, size_t *n) {
     Overlay *base;
     size_t zn = 0;
     void *z = NULL;
-    // a file a mod adds (ZGW's own armour packs) has no place in the image: its overlay is numbered file_count + k
-    size_t k = added_lower(rel);
-    if (k < nadded && !strcmp(added[k], rel)) {
+    // a file a mod adds (ZGW's own armour packs) has no place in the image: its number is past the image's files
+    uint64_t i = rom_find_all(&rom, rel);
+    if (i != ROM_NONE && i >= rom.n) {
         for (size_t o = 0; o < noverlay && !z; o++)
-            if (overlays[o].index == file_count + k) {
+            if (overlays[o].index == i) {
                 uint64_t got = 0;
                 z = plat_file_read(overlays[o].path, &got);
                 zn = (size_t)got;
@@ -1008,12 +891,8 @@ void *romfs_read_plain_file(const char *path, size_t *n) {
 }
 
 const char *romfs_find(const char *prefix, const char *suffix) {
-    size_t len = strlen(prefix);
-    for (uint64_t i = 0; i < file_count; i++) {
-        const char *name = entry_name(entry(i));
-        if (!strncmp(name, prefix, len) && ends_with(name, suffix)) return name;
-    }
-    return NULL;
+    uint64_t i = rom_match(&rom, prefix, suffix, 0);
+    return i == ROM_NONE ? NULL : rom_file(&rom, i).name;
 }
 
 // Overlay o (a pack) and the game's copy of it, decompressed; NULL when o cannot be read or unpacked. *orig stays NULL
@@ -1025,7 +904,7 @@ static uint8_t *pack_pair(Packs *ps, const Overlay *o, size_t *n, uint8_t **orig
     free(z);
     *orig = NULL;
     if (!mod || o->index == ADDED) return mod;
-    Entry e = entry(o->index);
+    RomFile e = rom_file(&rom, o->index);
     void *g = e.size < READ_CHUNK ? malloc(e.size ? (size_t)e.size : 1) : NULL;
     if (g && read_at(image, g, (uint32_t)e.size, e.offset) == (int64_t)e.size)
         *orig = pack_unpack(ps, g, (size_t)e.size, orig_n);
@@ -1096,14 +975,14 @@ static void file_sizes(size_t k, void *ctx) {
         fs->mc_now[k] = mc_size_at(f, 0, o->size);
         if (f) plat_file_close(f);
         if (o->index == ADDED) return;
-        Entry e = entry(o->index);
+        RomFile e = rom_file(&rom, o->index);
         fs->mc_was[k] = mc_size_at(image, e.offset, e.size);
         return;
     }
     char key[4200];
     uint32_t entry_size;
     if (o->index == ADDED || !restbl_get(fs->base, restbl_key(o->name, key, sizeof key), &entry_size)) return;
-    Entry e = entry(o->index);
+    RomFile e = rom_file(&rom, o->index);
     fs->was[k] = content_size(image, e.offset, e.size, o->name);
 }
 
@@ -1223,7 +1102,7 @@ static int restbl_cache_key(uint64_t gi, uint8_t out[32]) {
     if (!plat_exe_path(exe, sizeof exe) || !hash_file_id(&h, exe)) return 0;
     Identity img = identity_of(image);
     hash_identity(&h, image_file, &img);
-    Entry ge = entry(gi);
+    RomFile ge = rom_file(&rom, gi);
     sha256_update(&h, &ge, sizeof ge);
     uint64_t n = nshipped;
     sha256_update(&h, &n, sizeof n);
@@ -1326,7 +1205,7 @@ static void restbl_overlay(void) {
     if (!player || !restbl_rel[0]) return;
     static const char keeps[] = "mod files that grew may fail to load";
     double t0 = now_s();
-    uint64_t gi = lower(restbl_rel);
+    uint64_t gi = rom_find(&rom, restbl_rel);
     uint8_t cache_key[32];
     Overlay *served_now = NULL;
     for (size_t k = 0; k < noverlay; k++)
@@ -1334,7 +1213,7 @@ static void restbl_overlay(void) {
     restbl_byml_items = rt_knob("RESTBL_BYML_ITEMS", "1");   // test switch: 0 sizes grown BYML files by bytes alone
     int cached = rt_knob("RESTBL_CACHE", "1") && restbl_cache_key(gi, cache_key);
     if (cached && restbl_cache_use(cache_key, served_now, keeps, t0)) return;
-    Entry ge = entry(gi);
+    RomFile ge = rom_file(&rom, gi);
     void *gz = ge.size < (64u << 20) ? malloc((size_t)ge.size) : NULL;
     Restbl *base = NULL, *out = NULL;
     if (gz && read_at(image, gz, (uint32_t)ge.size, ge.offset) == (int64_t)ge.size) {
@@ -1389,7 +1268,7 @@ static void restbl_overlay(void) {
         uint32_t entry_size, want;
         if (o->index != ADDED) {
             if (!restbl_get(base, key, &entry_size)) continue;   // the game sizes it without the table (streamed)
-            Entry e = entry(o->index);
+            RomFile e = rom_file(&rom, o->index);
             uint64_t was = mc ? e.size : fs.was[k];
             want = restbl_grow(key, entry_size, was, now, mc);
             if (mc) want = restbl_grow_mc(key, entry_size, want, fs.mc_was[k], fs.mc_now[k]);
@@ -1522,8 +1401,7 @@ static int packed_overlay(const char *const *names, size_t nnames,
                          const char *what, const char *keeps) {
     const char *rel = NULL;
     for (size_t i = 0; i < nnames && !rel; i++) {
-        uint64_t k = lower(names[i]);
-        if (k < file_count && !strcmp(entry_name(entry(k)), names[i])) rel = names[i];
+        if (rom_find(&rom, names[i]) != ROM_NONE) rel = names[i];
     }
     void *probe = NULL;
     size_t probe_n = 0;
@@ -1665,8 +1543,8 @@ static void randomizer_overlay(void) {
     if (!r.on) return;
     uint64_t t0 = plat_now_ns();
     size_t n = 0, cap = 0, served = 0;
-    for (uint64_t i = 0; i < file_count; i++) {
-        const char *name = entry_name(entry(i));
+    for (uint64_t i = 0; i < rom.n; i++) {
+        const char *name = rom_file(&rom, i).name;
         if ((strncmp(name, "Banc/MainField/", 15) && strncmp(name, "Banc/MinusField/", 16)) || strstr(name, "/Merged/") ||
             !ends_with(name, ".bcett.byml.zs")) continue;
         if (n == cap) {
@@ -1692,7 +1570,7 @@ static void randomizer_overlay(void) {
             if (!f->z) continue;
             char sub[1200];
             snprintf(sub, sizeof sub, "randomizer/%.*s", (int)(strrchr(f->rel, '/') - f->rel), f->rel);
-            uint64_t index = lower(f->rel);
+            uint64_t index = rom_find(&rom, f->rel);
             base = NULL;
             for (size_t o = 0; o < noverlay; o++)
                 if (overlays[o].index == index) base = &overlays[o];
@@ -1805,13 +1683,8 @@ static void quick_travel_overlay(void) {
 #define RESIDENT_COMMON "Pack/ResidentCommon.pack.zs"
 
 static int find_actorinfo_index(void) {
-    for (uint64_t i = 0; i < file_count; i++) {
-        const char *n = entry_name(entry(i));
-        if (!strncmp(n, ACTORINFO_PATTERN, strlen(ACTORINFO_PATTERN)) &&
-            strstr(n, ".rstbl.byml.zs"))
-            return (int)i;
-    }
-    return -1;
+    uint64_t i = rom_match(&rom, ACTORINFO_PATTERN, ".rstbl.byml.zs", 0);
+    return i == ROM_NONE ? -1 : (int)i;
 }
 
 static void draw_distance_overlay(int actor_grown) {
@@ -1828,7 +1701,7 @@ static void draw_distance_overlay(int actor_grown) {
     } else if (actor_idx < 0) {
         rt_log("draw_distance: no ActorInfo table in RomFS");
     } else {
-        const char *name = entry_name(entry((uint64_t)actor_idx));
+        const char *name = rom_file(&rom, (uint64_t)actor_idx).name;
         void *in = read_served(name, &base, &n, keeps), *out;
         if (in && draw_distance_pack_build(name, 1, in, n, dic, dn, &out, &out_n))
             serve_generated(name, base, out, out_n, "draw_distance", "actor distances", keeps);
@@ -1960,9 +1833,9 @@ static void layout_edit_overlay(void) {
     int hint = cfg_bool("TOTK_HIDE_DIALOGUE_HINT"), hud[HUD_EL_COUNT], any = hint;
     for (int e = 0; e < HUD_EL_COUNT; e++) any |= hud[e] = cfg_bool(hud_elements[e].key);
     if (!any) return;
-    uint64_t i = lower("UI/LayoutArchive/Common.Product.");
-    if (i >= file_count || !is_layout_archive(entry_name(entry(i)))) return;
-    const char *rel = entry_name(entry(i)), *keeps = "the speech bubbles and the HUD keep every element";
+    const char *rel = romfs_find("UI/LayoutArchive/Common.Product.", "");
+    if (!rel || !is_layout_archive(rel)) return;
+    const char *keeps = "the speech bubbles and the HUD keep every element";
     Overlay *base;
     size_t n, rn = 0;
     void *in = read_served(rel, &base, &n, keeps);
@@ -2070,8 +1943,8 @@ static void pt_br_overlay_init(void) {
     char file[2100];
     if (!ov_pt_br_pack_path(file, sizeof file)) return;
     static const char target[] = "Mals/EUen.Product.121.sarc.zs";
-    uint64_t idx = lower(target);
-    if (idx >= file_count || strcmp(entry_name(entry(idx)), target)) return;
+    uint64_t idx = rom_find(&rom, target);
+    if (idx == ROM_NONE) return;
     PlatFile *f = open_read(file);
     if (!f) return;
     Identity id = identity_of(f);
@@ -2707,35 +2580,20 @@ static void load_index(void) {
     char *sep = plat_last_sep(index_dir);
     if (sep) *sep = 0;
     else strcpy(index_dir, ".");
-    uint64_t sz = 0;
-    index_bytes = plat_file_read(path, &sz);
-    if (!index_bytes) rt_fatal("RomFS index %s missing (tools/build_game.py writes it next to totk.exe)", path);
-    need(sz >= 24 && sz < (128 << 20), "index size");
-    index_size = (size_t)sz;
+    uint64_t size = 0;
+    uint8_t *bytes = plat_file_read(path, &size);   // kept: rom reads the paths in it
+    if (!bytes) rt_fatal("RomFS index %s missing (tools/build_game.py writes it next to totk.exe)", path);
     uint8_t d[32];
     char hex[65];
-    rt_sha256(index_bytes, index_size, d);
+    rt_sha256(bytes, (size_t)size, d);
     hex32(d, hex);
     if (strcmp(hex, ROMFS_INDEX_SHA256))
         rt_fatal("RomFS index %s has SHA-256 %s, this build expects %s (rebuild with tools/build_game.py)", path, hex,
                  ROMFS_INDEX_SHA256);
-    need(!memcmp(index_bytes, "TOTKRFS1", 8), "index format");
-    memcpy(&file_count, index_bytes + 8, 8);
-    memcpy(&strings_offset, index_bytes + 16, 8);
-    need(file_count == ROMFS_FILE_COUNT && file_count < 1000000 && strings_offset == 24 + file_count * 24 &&
-         strings_offset < index_size, "index layout");
-    const char *previous = NULL;
-    for (uint64_t i = 0; i < file_count; i++) {
-        Entry e = entry(i);
-        need(e.offset <= ROMFS_IMAGE_SIZE && e.size <= ROMFS_IMAGE_SIZE - e.offset, "file bounds");
-        need(e.name < index_size - strings_offset && e.len > 1 && e.len <= index_size - strings_offset - e.name,
-             "name bounds");
-        const char *name = entry_name(e);
-        need(name[e.len - 1] == 0 && strlen(name) == e.len - 1 && (!previous || strcmp(previous, name) < 0),
-             "sorted paths");
-        previous = name;
-    }
-    rt_log("RomFS index %s: SHA-256 ok, %llu files, %zu bytes", path, (unsigned long long)file_count, index_size);
+    const char *bad = rom_index_open(&rom, bytes, (size_t)size, ROMFS_IMAGE_SIZE);
+    if (bad || rom.n != ROMFS_FILE_COUNT)
+        rt_fatal("RomFS index %s: %s", path, bad ? bad : "another number of files than this build expects");
+    rt_log("RomFS index %s: SHA-256 ok, %llu files, %zu bytes", path, (unsigned long long)rom.n, (size_t)size);
 }
 
 static void init_once(void *param) {
@@ -2770,8 +2628,8 @@ static void init_once(void *param) {
     }
     overlay_init();
     lw_end(LW_FILES);
-    rt_log("RomFS ready: %llu files, %zu overlays, %zu added, %.2f s", (unsigned long long)file_count, noverlay,
-           nadded, now_s() - t0);
+    rt_log("RomFS ready: %llu files, %zu overlays, %zu added, %.2f s", (unsigned long long)rom.n, noverlay,
+           rom.nadded, now_s() - t0);
 #endif
     return;
 }
@@ -2789,14 +2647,14 @@ void fs_trace(const char *what, const char *path) {
     rt_log("fs %8.3f %s %s", now_s() - t0, what, path ? path : "(null)");
 }
 
-uint64_t romfs_file_count(void) { return file_count; }
+uint64_t romfs_file_count(void) { return rom.n; }
 
 const char *romfs_entry(uint64_t i, uint64_t *offset, uint64_t *size) {
-    if (i >= file_count) return NULL;
-    Entry e = entry(i);
-    if (offset) *offset = e.offset;
-    if (size) *size = e.size;
-    return entry_name(e);
+    if (i >= rom.n) return NULL;
+    RomFile f = rom_file(&rom, i);
+    if (offset) *offset = f.offset;
+    if (size) *size = f.size;
+    return f.name;
 }
 
 const char *romfs_image_path(void) { return image_file; }
@@ -2809,7 +2667,7 @@ const char *romfs_overlay(size_t k, const char **file, uint64_t *size, int *is_a
     if (k >= noverlay) return NULL;
     *file = overlays[k].path;
     *size = overlays[k].size;
-    *is_added = overlays[k].index >= file_count;
+    *is_added = overlays[k].index >= rom.n;
     return overlays[k].name;
 }
 
@@ -2929,8 +2787,7 @@ const char *romfs_handle_name(uint64_t h) {
     plat_mutex_lock_shared(&lock);
     uint64_t i = handles[h - ROMFS_HANDLE_BASE];
     plat_mutex_unlock_shared(&lock);
-    if (!i--) return NULL;
-    return i < file_count ? entry_name(entry(i)) : i - file_count < nadded ? added[i - file_count] : NULL;
+    return i ? rom_file(&rom, i - 1).name : NULL;
 }
 
 // Files opened and bytes read since the start, for the loading screens' lines (loadtime.c).
@@ -2946,8 +2803,8 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
     const char *p = relative(path);
     if (!p) return FS_R_PATH_NOT_FOUND;
     p = char_model_file(p);   // Link's model is this session's character's
-    uint64_t i = file_index(p);
-    if (i == UINT64_MAX) return FS_R_PATH_NOT_FOUND;
+    uint64_t i = rom_find_all(&rom, p);
+    if (i == ROM_NONE) return FS_R_PATH_NOT_FOUND;
     uint32_t ov = overlay_slot(i);
     PlatFile *f = NULL;
     if (ov) {
@@ -2970,11 +2827,11 @@ uint32_t romfs_open(uint64_t *out, const char *path, int mode) {
     int cat = audio_cat_from_path(p);
     if (cat != AUDIO_CAT_UNKNOWN && ends_with(p, ".bwav")) {
         uint8_t head[AUDIO_CAT_BWAV_HEAD];
-        Entry e = ov ? (Entry){0} : entry(i);
+        RomFile e = rom_file(&rom, i);
         uint64_t size = ov ? overlays[ov - 1].size : e.size;
         uint32_t n = size < sizeof head ? (uint32_t)size : (uint32_t)sizeof head;
         if (!ov && image_map) audio_cat_scan_bwav(image_map + e.offset, n, cat);
-        else if (n && read_at(ov ? f : image, head, n, e.offset) == (int64_t)n) audio_cat_scan_bwav(head, n, cat);
+        else if (n && read_at(ov ? f : image, head, n, ov ? 0 : e.offset) == (int64_t)n) audio_cat_scan_bwav(head, n, cat);
     }
     plat_mutex_lock(&lock);
     for (unsigned j = 1; j < NH; j++)
@@ -3009,7 +2866,7 @@ static int handle_source(uint64_t h, PlatFile **f, uint64_t *base, uint64_t *siz
         *base = 0;
         *size = overlays[ov - 1].size;
     } else {
-        Entry e = entry(i - 1);
+        RomFile e = rom_file(&rom, i - 1);
         *f = image;
         *base = e.offset;
         *size = e.size;
@@ -3074,87 +2931,33 @@ void romfs_close(uint64_t h) {
 uint32_t romfs_entry_type(int *out, const char *path) {
     if (!out) return FS_R_INVALID;
     const char *p = relative(path);
-    if (p && file_index(p) != UINT64_MAX) {
+    if (p && rom_find_all(&rom, p) != ROM_NONE) {
         *out = FS_ENTRY_FILE;
         return 0;
     }
-    char dir[4096];
-    if (!folder_of(path, dir, sizeof dir - 1)) return FS_R_PATH_NOT_FOUND;
-    size_t n = strlen(dir);
-    dir[n] = '/', dir[n + 1] = 0;
-    if (!n || folder_exists(dir)) {
-        *out = FS_ENTRY_DIRECTORY;
-        return 0;
-    }
-    return FS_R_PATH_NOT_FOUND;
+    char folder[4096];
+    if (!folder_of(path, folder, sizeof folder) || !rom_folder(&rom, folder)) return FS_R_PATH_NOT_FOUND;
+    *out = FS_ENTRY_DIRECTORY;
+    return 0;
 }
 
-// ---- folder listings (romfs_list), made from the sorted index and the sorted added files at each OpenDirectory
-typedef struct { const char *name; uint64_t size; } Child;
-typedef struct { Child *e; size_t n, cap; } Children;
+// ---- folder listings: rom_list with the size each file is served with
+typedef struct { int (*cb)(const char *name, int kind, uint64_t size, void *ctx); void *ctx; } ListCall;
 
-static void child_add(Children *c, const char *name, uint64_t size) {
-    if (c->n == c->cap) {
-        c->cap = c->cap ? c->cap * 2 : 64;
-        c->e = realloc(c->e, c->cap * sizeof *c->e);
-        need(c->e != NULL, "RomFS folder listing");
-    }
-    c->e[c->n++] = (Child){name, size};
-}
-
-static int child_order(const void *a, const void *b) { return strcmp(((const Child *)a)->name, ((const Child *)b)->name); }
-
-// RomFS path p (index row or added file i) under the folder prefix of n bytes: a file right under the folder goes to
-// files with the size it is served with (the overlay's when one replaces or adds it), the first component of a deeper
-// path to dirs as a malloc'd copy, once per run of equal components (paths that share it are adjacent when sorted).
-static void child_of(const char *p, uint64_t i, size_t n, Children *dirs, Children *files, const char **last,
-                     size_t *last_n) {
-    const char *rest = p + n, *slash = strchr(rest, '/');
-    if (!slash) {
-        uint32_t ov = overlay_slot(i);
-        child_add(files, rest, ov ? overlays[ov - 1].size : entry(i).size);
-        return;
-    }
-    size_t len = (size_t)(slash - rest);
-    if (*last && *last_n == len && !memcmp(*last, rest, len)) return;
-    *last = rest, *last_n = len;
-    char *name = malloc(len + 1);
-    need(name != NULL, "RomFS folder listing");
-    memcpy(name, rest, len);
-    name[len] = 0;
-    child_add(dirs, name, 0);
+static int list_one(const char *name, uint64_t i, void *ctx) {
+    const ListCall *l = ctx;
+    if (i == ROM_NONE) return l->cb(name, PLAT_FS_DIR, 0, l->ctx);
+    uint32_t ov = overlay_slot(i);
+    return l->cb(name, PLAT_FS_FILE, ov ? overlays[ov - 1].size : rom_file(&rom, i).size, l->ctx);
 }
 
 uint32_t romfs_list(const char *path, int (*cb)(const char *name, int kind, uint64_t size, void *ctx), void *ctx) {
-    char pre[4096];
-    if (!folder_of(path, pre, sizeof pre - 1)) return FS_R_PATH_NOT_FOUND;
-    size_t n = strlen(pre);
-    if (n) pre[n++] = '/', pre[n] = 0;
-    // a file or a missing folder: the sdk's RomFsFileSystem::DoOpenDirectory answers both with path not found
-    if (n && !folder_exists(pre)) return FS_R_PATH_NOT_FOUND;
-    Children dirs = {0}, files = {0};
-    const char *last = NULL;
-    size_t last_n = 0;
-    for (uint64_t i = lower(pre); i < file_count; i++) {
-        const char *p = entry_name(entry(i));
-        if (strncmp(p, pre, n)) break;
-        child_of(p, i, n, &dirs, &files, &last, &last_n);
-    }
-    last = NULL;
-    for (size_t k = added_lower(pre); k < nadded && !strncmp(added[k], pre, n); k++)
-        child_of(added[k], file_count + k, n, &dirs, &files, &last, &last_n);
-    // the RomFS's folders and the added files' may share a name: sorted, a name given twice is adjacent. Folders come
-    // first, as the sdk's RomFS directory reads them (RomFsFileSystem::DoOpenDirectory's directory, its read).
-    if (dirs.n) qsort(dirs.e, dirs.n, sizeof *dirs.e, child_order);
-    if (files.n) qsort(files.e, files.n, sizeof *files.e, child_order);
-    int go = 1;
-    for (size_t k = 0; k < dirs.n && go; k++)
-        if (!k || strcmp(dirs.e[k].name, dirs.e[k - 1].name)) go = cb(dirs.e[k].name, PLAT_FS_DIR, 0, ctx);
-    for (size_t k = 0; k < files.n && go; k++) go = cb(files.e[k].name, PLAT_FS_FILE, files.e[k].size, ctx);
-    for (size_t k = 0; k < dirs.n; k++) free((void *)dirs.e[k].name);
-    free(dirs.e);
-    free(files.e);
-    return 0;
+    char folder[4096];
+    if (!folder_of(path, folder, sizeof folder)) return FS_R_PATH_NOT_FOUND;
+    ListCall l = {cb, ctx};
+    int r = rom_list(&rom, folder, list_one, &l);
+    need(r >= 0, "RomFS folder listing");
+    return r ? 0 : FS_R_PATH_NOT_FOUND;   // a file too: the sdk's RomFsFileSystem::DoOpenDirectory answers both the same
 }
 
 // ---- overrides
