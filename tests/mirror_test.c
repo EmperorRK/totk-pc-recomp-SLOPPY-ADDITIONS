@@ -124,8 +124,9 @@ static int touched;
 void shadow_touch_first(ShadowPool *p) { p->touched = 1, touched++; }
 
 // ---- the queue
+#include "hazards.h"
 typedef struct { uint32_t at, is; } Word;
-enum { COPY, FILL, SHADER, EXPECT, STORE, PART, END, WAIT };
+enum { COPY, FILL, SHADER, EXPECT, STORE, PART, END, WAIT, BARRIER };
 typedef struct { int what; uint8_t *from, *to; uint64_t n; Word *w; uint32_t k[4]; uint8_t *b[5]; uint64_t size[5]; } Op;
 static Op queue[8192];
 static uint32_t head, tail;
@@ -142,8 +143,38 @@ static void add(VkCommandBuffer cb, Op o) {
     if (l->n == l->room) l->op = realloc(l->op, sizeof *l->op * (size_t)(l->room = l->room ? l->room * 2 : 64));
     l->op[l->n++] = o;
 }
-static void send(List *l) { for (int i = 0; i < l->n; i++) push(l->op[i]); l->n = 0; }
-void rc_vkCmdPipelineBarrier2(VkCommandBuffer cb, const VkDependencyInfo *d) { (void)cb, (void)d; }
+// What needs a barrier (hazards.h), in the order of the queue
+static void words_use(const Op *o, uint64_t access, int flags) {
+    uint32_t lo = UINT32_MAX, hi = 0;
+    for (uint64_t i = 0; i < o->n; i++) lo = o->w[i].at < lo ? o->w[i].at : lo, hi = o->w[i].at >= hi ? o->w[i].at + 1 : hi;
+    if (o->n) hz_use(o->to + lo * 4ull, (hi - lo) * 4ull, HZ_ALL, access, flags | HZ_GAME);
+}
+static int to_guest(const uint8_t *at);
+static void track(const Op *o) {
+    const uint64_t cs = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, rd = VK_ACCESS_2_SHADER_STORAGE_READ_BIT, wr = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    switch (o->what) {
+    case COPY: hz_use(o->from, o->n, HZ_COPY_FROM, 0), hz_use(o->to, o->n, HZ_COPY_TO, HZ_WRITE | (to_guest(o->to) ? HZ_HOST : 0)); break;
+    case FILL: hz_use(o->to, o->n, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, HZ_WRITE); break;
+    case SHADER:
+        for (uint32_t i = 0; i < o->k[0]; i++) {
+            const uint32_t *r = (uint32_t *)o->b[3] + i * 4;
+            const int back = o->k[2] != 2;
+            hz_use(o->b[0] + (back ? r[0] : r[1]) * 4ull, r[2] * 4ull, cs, rd, 0), hz_use(o->b[1] + r[1] * 4ull, r[2] * 4ull, cs, rd, 0);
+            hz_use(o->b[2] + r[0] * 4ull, r[2] * 4ull, cs, wr, HZ_WRITE | (back ? HZ_SAME | HZ_HOST : 0));
+        }
+        if (o->k[2]) hz_use(o->b[4], o->size[4], cs, o->k[2] == 1 ? wr : rd, o->k[2] == 1 ? HZ_WRITE | HZ_SAME : 0);
+        break;
+    case EXPECT: words_use(o, VK_ACCESS_2_MEMORY_READ_BIT, 0); break;
+    case STORE: words_use(o, VK_ACCESS_2_MEMORY_WRITE_BIT, HZ_WRITE); break;
+    case BARRIER: hz_barrier(&(VkMemoryBarrier2){.srcStageMask = o->size[0], .srcAccessMask = o->size[1], .dstStageMask = o->size[2], .dstAccessMask = o->size[3]}); break;
+    }
+}
+static void send(List *l) { for (int i = 0; i < l->n; i++) { track(&l->op[i]); if (l->op[i].what != BARRIER) push(l->op[i]); } l->n = 0; }
+void rc_vkCmdPipelineBarrier2(VkCommandBuffer cb, const VkDependencyInfo *d) {
+    const VkMemoryBarrier2 *b = d->pMemoryBarriers;
+    CHECK(d->memoryBarrierCount == 1);
+    add(cb, (Op){.what = BARRIER, .size = {b->srcStageMask, b->srcAccessMask, b->dstStageMask, b->dstAccessMask}});
+}
 static uint64_t copied_bytes;
 void rc_vkCmdCopyBuffer(VkCommandBuffer cb, VkBuffer from, VkBuffer to, uint32_t n, const VkBufferCopy *r) {
     CHECK(n);
@@ -334,15 +365,29 @@ static void gpu_writes(List *r, int k, uint64_t v, uint32_t part) {
 }
 
 
+static int to_guest(const uint8_t *at) {
+    for (int k = 0; k < POOLS; k++) if (pools[k] && at >= (uint8_t *)pools[k]->g && at < (uint8_t *)(pools[k]->g + pools[k]->pages * W)) return 1;
+    return 0;
+}
+static void stages(VkCommandBuffer cb, uint64_t after, uint64_t written, uint64_t before, uint64_t used) {
+    add(cb, (Op){.what = BARRIER, .size = {after, written, before, used}});
+}
 // As vk_sync.c does it: the part is recorded; then what it needs in front of it; and both go to the queue in that order.
 static void part_ends(List *part, List *also, uint64_t v, uint64_t *seq) {
     static List front;
     VkCommandBuffer cb = (VkCommandBuffer)&front;
     int back = wb_seal(), up = mirror_seal();
+    // vk_mem_mirror_prologue
+    const uint64_t copy = VK_PIPELINE_STAGE_2_COPY_BIT, work = copy | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, wrote = VK_ACCESS_2_MEMORY_WRITE_BIT,
+                   any = VK_ACCESS_2_MEMORY_READ_BIT | wrote;
+    if (up || back) stages(cb, HZ_ALL, wrote, work, any);
     if (up) mirror_copies(cb, v);
+    if (up && back) stages(cb, work, wrote, copy, VK_ACCESS_2_TRANSFER_READ_BIT);
     if (back) wb_keep(cb);
+    if (up || back) stages(cb, work, wrote, HZ_ALL, any);
     send(&front), send(part);
     if (also) send(also);
+    hz_host();
     push((Op){.what = PART, .n = ++*seq});
 }
 

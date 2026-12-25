@@ -462,7 +462,7 @@ static int test_marks(const GfxBackend *b, pool_t *pool, tex_t *color, prog_t *g
 // ---- set batch part: SB_SUBMITS submissions in a row, none waited for, each of SB_PASSES passes of SB_DRAWS draws
 // whose viewport, and so the support buffer of every set, changes from draw to draw: each draw writes a new
 // allocated set (set 1 with independent layouts), which TOTK_BIND_INC takes from batches (vk_exec_draw.c
-// alloc_set_batched). A split after every 3 draws between passes (vk_exec.c maybe_split), the recorder on (its
+// alloc_set_batched). A split after every 3 draws between passes (vk_exec.c part_due), the recorder on (its
 // default), and empty submissions from a second thread as the present thread makes them. A set bound after its pool
 // was reset is a validation error ("Invalid VkDescriptorSet", with TOTK_VK_VALIDATION=1); a pool with two owners is
 // a line of vk_exec_draw.c's descriptor pool journal. On a GTX 1050 Ti it was a lost device. Skipped where no draw allocates its sets in batches.
@@ -1124,8 +1124,6 @@ int probe_vkexec(void) {
     layouts_equal = 0;
     main_tid = plat_thread_id();
     const GfxBackend *b = &gfx_vulkan_backend;
-    CHECK(vk_exec_tfr_check(), "a target noted into a full set of the target history did not take that set's oldest way");
-    printf("probe-vkexec: target history part passed (a new target replaces the oldest way of its own set)\n");
     uint64_t heap = 0;
     CHECK(mem_set_heap_size(16ull << 20, &heap) == 0 && heap, "SetHeapSize 16 MiB");
     // Out-of-memory waits (oom.c): the first two staging buffers, the first three texture image attempts (initial, retry

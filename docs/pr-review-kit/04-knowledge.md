@@ -8,9 +8,9 @@ Before investigating a symptom, or trusting a PR that "fixes" it, look for it he
 A PR that touches these areas must keep them.
 
 - **Queue order.** When anything is submitted, every earlier part is already on the queue. Present, uploads, readbacks
-  from guest threads and the `vkDeviceWaitIdle` sites rely on it. The recorder thread now begins, ends and submits
-  the parts it records; the submitting thread still waits for that submission, so the order holds.
-  `TOTK_REC_END=0` restores the old split.
+  from guest threads and the `vkDeviceWaitIdle` sites rely on it. The recorder thread begins, ends and submits
+  the parts it records, and the submitting thread does not wait for that: `vk_queue_lock` waits instead, until every
+  submission handed to the recorder is on the queue (`vk_rec.c` `rec_queue_wait`). Take the queue only through it.
 - **GPU-written memory is never frozen.** Storage-buffer stores, copies and fills land in imported guest memory
   without a fault or a write-watch bit, so a region only the GPU writes looks idle. Such regions are never frozen
   read-only, and a frozen region is thawed before a GPU write. LAS Recomp never changes the protection of imported
@@ -33,7 +33,7 @@ If a PR touches this code, confirm the fix still holds.
 | gloom damage on clean ground in the Depths with `sync_ahead` | the game read a one-request pixel buffer before the GPU of the frame in flight wrote it | `vk_shadow.c` `shadow_read`, from `nvn_pool.c` `nvn_pool_invalidate` |
 | cloud and fog volumes empty for the session | a one-shot draw skipped instead of waiting for its pipeline | `vk_exec_draw.c` `prepare_draw` |
 | tile rectangles | storage buffers bound by Ryujinx first-use order, not the c0 slot | `vk_exec_draw.c` `ssbo_slot` |
-| black dialog background and loading map | 3D targets rejected, the grading LUT never written | `vk_exec.c` `resolve_target` |
+| black dialog background and loading map | 3D targets rejected, the grading LUT never written | `vk_target.c` `target_of` |
 | streaks on cliffs | primitive restart ignored | `vk_exec_draw.c` `restart_for` |
 | streaky map screen | the newest texture picked at shared storage | `vk_texture.c` `vk_texture_by_id` |
 | dark 16x16 blocks on the ground, sage spirit not drawn | G-buffer feedback loop | `vk_exec_draw.c`, `TOTK_FEEDBACK` |

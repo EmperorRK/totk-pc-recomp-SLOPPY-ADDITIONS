@@ -115,7 +115,7 @@ void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 int64_t frame_step_world_us(void);   // frame_rate.c: world time since the save loaded, -1 before
 uint64_t gfx_presents_shown(void);   // gfx_present.c
-int gfx_frame_gen_live(void);        // vk_backend.c
+int gfx_frame_gen_live(void);        // vk_presenter.c
 int gfx_picture_rect(float out[4]);  // gfx_present.c: the picture in the window, fractions x, y, w, h; 0 before one
 extern const int rt_game_version;
 extern const char rt_port_label[];
@@ -5734,7 +5734,7 @@ static int g_perf_frames;
 static char g_perf_text[96];
 static float g_perf_bottom;   // where this frame's performance overlay ends (perf_draw), 0 none: the mods list goes under it
 
-// Frame generation shows more pictures than the game draws (vk_backend.c present_pair): the presents a second over the
+// Frame generation shows more pictures than the game draws (vk_presenter.c show_pair): the presents a second over the
 // last half second while it runs, else 0. The overlay's frame counts stay the frames the game drew. (PR #1089's
 // shown_tick, by xellow78-lgtm.)
 static double g_shown_fps;

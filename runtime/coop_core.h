@@ -36,7 +36,7 @@ void coop_menu_overlay_draw(uint32_t width, uint32_t height, float scale, const 
 
 // ---- the picture (coop_view.c): where the players' names go and what hides them
 void coop_view_draw(struct VkExec *ex);   // vk_exec_draw.c: a draw is ready; its camera
-void coop_view_pass(struct VkExec *ex);   // vk_exec.c: a pass is about to begin; the depth of the one before is complete
+void coop_view_pass(struct VkExec *ex);   // vk_passes.c: a pass is about to begin; the depth of the one before is complete
 // gfx_present.c: the part (cx, cy, cw, ch) of the game's w x h picture went to the rectangle to of the sw x sh window.
 void coop_view_shown(int w, int h, int cx, int cy, int cw, int ch, const int to[4], int sw, int sh);
 int vk_exec_upd_read(const struct VkExec *ex, uint64_t a, void *out, size_t n);   // vk_ubupdate.c: n bytes at a as the

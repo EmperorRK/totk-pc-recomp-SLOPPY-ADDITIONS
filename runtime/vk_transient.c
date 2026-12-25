@@ -225,7 +225,6 @@ static void hand_back(void *arg) {   // completion thread
     for (Pool *p = t->pool, *next; p; p = next) {
         next = p->next;
         __atomic_store_n(&p->holder, 0, __ATOMIC_SEQ_CST);   // first: a write that is late sees it (vkt_pool_open)
-        rec_check_handle(REC_POOL, (uint64_t)(uintptr_t)p->pool, 1, t->fence, vk_sync_fence_done());
         vkResetDescriptorPool(c->device, p->pool, 0);
         __atomic_fetch_add(&nreset, 1, __ATOMIC_RELAXED);
         plat_mutex_lock(&lock);

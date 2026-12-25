@@ -79,7 +79,6 @@ static uint64_t pending, written, wanted;
 void vk_mem_gpu_pending(uint64_t a, uint64_t n) { __atomic_add_fetch(&pending, a ^ n, __ATOMIC_RELAXED); }
 void vk_gpu_written(uint64_t a, uint64_t n) { __atomic_add_fetch(&written, a ^ n, __ATOMIC_RELAXED); }
 int g_rec_check;
-void rec_check_handle(int k, uint64_t h, int n, uint64_t f, uint64_t g) { (void)k, (void)h, (void)n, (void)f, (void)g; }
 
 typedef struct { uint8_t *p; uint32_t n; uint8_t v; } Piece;
 typedef struct { Piece p[40]; int n; } Pieces;

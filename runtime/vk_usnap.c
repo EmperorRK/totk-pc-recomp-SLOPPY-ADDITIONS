@@ -27,7 +27,7 @@ typedef struct Arena {
     struct Arena *next;
     VkBuffer buffer;
     VmaAllocation alloc;
-    uint64_t size;
+    uint64_t size, since;               // since: the count of arena_get when it came back
     uint8_t *map;                       // quick to write, but mostly the GPU's own memory: slow to read
     uint8_t *ours;                      // so what the CPU reads often, the marked grains, is here, too, at the same places
 } Arena;
@@ -41,6 +41,7 @@ static int scene;                       // it draws the scene
 static PlatMutex lock = PLAT_MUTEX_INIT;        // drops, which come from many threads
 static PlatMutex arena_lock = PLAT_MUTEX_INIT;
 static Arena *idle;
+static uint64_t taken;                  // calls of arena_get
 
 typedef struct { uint64_t lo, hi, by; } Write;
 static Write *writes, newest[256];      // the GPU's, of submissions that may not be over; the last ones, to see repeats
@@ -52,11 +53,17 @@ static struct { uint64_t with, without, bytes, ours, ns, hits, gone, busy, refus
 
 // ---- buffers
 static Arena *arena_get(uint64_t size) {
-    Arena *a, *small = NULL;
+    Arena *a = NULL, *small = NULL;
     plat_mutex_lock(&arena_lock);
-    while ((a = idle) && (idle = a->next, a->size < size)) a->next = small, small = a;
+    taken++;
+    for (Arena **at = &idle; *at;) {
+        Arena *x = *at;
+        if (!a && x->size >= size) *at = x->next, a = x;
+        else if (x->size < size && taken - x->since > 600) *at = x->next, x->next = small, small = x;   // the submissions have outgrown it
+        else at = &x->next;
+    }
     plat_mutex_unlock(&arena_lock);
-    while (small) {                     // the submissions have outgrown it
+    while (small) {
         Arena *next = small->next;
         vmaDestroyBuffer(vk_ctx()->vma, small->buffer, small->alloc), free(small->ours), free(small);
         small = next;
@@ -83,7 +90,7 @@ static Arena *arena_get(uint64_t size) {
 static void arena_back(void *arg) {
     Arena *a = arg;
     plat_mutex_lock(&arena_lock);
-    a->next = idle, idle = a;
+    a->next = idle, a->since = taken, idle = a;
     plat_mutex_unlock(&arena_lock);
 }
 

@@ -14,7 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(c) do { if (!(c)) { printf("line %d: %s\n", __LINE__, #c); fflush(stdout); _Exit(1); } } while (0)
+static void wrong(int line, const char *what) { printf("line %d: %s\n", line, what), fflush(stdout), _Exit(1); }
+#define CHECK(c) ((void)((c) || (wrong(__LINE__, #c), 0)))
 #define GET(x) __atomic_load_n(&(x), __ATOMIC_ACQUIRE)
 #define SET(x, v) __atomic_store_n(&(x), v, __ATOMIC_RELEASE)
 void rt_fatal(const char *f, ...) { va_list a; va_start(a, f); vprintf(f, a); puts(" (fatal)"); fflush(stdout); _Exit(2); }
@@ -58,6 +59,13 @@ int vk_mem_changed_snap(uint64_t at, uint64_t n, uint32_t since, uint32_t epoch,
 uint32_t vk_texture_epoch(void) { return 1; }
 
 // ---- buffers: their handle is their memory. Freed ones are kept for a while, and must not change.
+#ifdef _WIN32
+#define PAGES_NEW(n) _aligned_malloc(n, 4096)
+#define PAGES_FREE _aligned_free
+#else
+#define PAGES_NEW(n) aligned_alloc(4096, ((n) + 4095) & ~4095ull)
+#define PAGES_FREE free
+#endif
 typedef struct { uint8_t *m; uint64_t size; } Buf;
 static Buf gone[256];
 static uint32_t ngone;
@@ -67,7 +75,7 @@ static VkCtx ctx;
 VkCtx *vk_ctx(void) { return &ctx; }
 static VmaAllocation buf_new(uint64_t size, void **map) {
     Buf *b = malloc(sizeof *b);
-    *b = (Buf){_aligned_malloc(size, 4096), size};
+    *b = (Buf){PAGES_NEW(size), size};
     *map = b->m;
     __atomic_add_fetch(&live, 1, __ATOMIC_RELAXED);
     return (VmaAllocation)b;
@@ -80,7 +88,7 @@ VkResult vmaCreateBuffer(VmaAllocator v, const VkBufferCreateInfo *bi, const Vma
 }
 static void gone_check(Buf *b) {
     for (uint64_t i = 0; i < b->size; i += 4) CHECK(*(uint32_t *)(b->m + i) == 0xeeeeeeee);
-    _aligned_free(b->m), b->m = NULL;
+    PAGES_FREE(b->m), b->m = NULL;
 }
 void vmaDestroyBuffer(VmaAllocator v, VkBuffer h, VmaAllocation a) {
     (void)v;
@@ -91,7 +99,7 @@ void vmaDestroyBuffer(VmaAllocator v, VkBuffer h, VmaAllocation a) {
     Buf *g = &gone[ngone++ % 256];
     if (g->m) gone_check(g);
     *g = *b;
-    live--;
+    __atomic_sub_fetch(&live, 1, __ATOMIC_RELAXED);
     plat_mutex_unlock(&mem_lock);
     free(b);
 }
@@ -115,11 +123,14 @@ static void push(Op o) {
     queue[tail & 4095] = o;
     SET(tail, tail + 1);
 }
-void rc_vkCmdPipelineBarrier2(VkCommandBuffer cb, const VkDependencyInfo *d) { (void)cb, (void)d; }
+#include "hazards.h"
+void rc_vkCmdPipelineBarrier2(VkCommandBuffer cb, const VkDependencyInfo *d) { (void)cb; for (uint32_t i = 0; i < d->memoryBarrierCount; i++) hz_barrier(&d->pMemoryBarriers[i]); }
 static int ncopied;
 void rc_vkCmdCopyBuffer(VkCommandBuffer cb, VkBuffer from, VkBuffer to, uint32_t n, const VkBufferCopy *r) {
     (void)cb;
     ncopied++;
+    for (uint32_t i = 0; i < n; i++)
+        hz_use((uint8_t *)from + r[i].srcOffset, r[i].size, HZ_COPY_FROM, 0), hz_use((uint8_t *)to + r[i].dstOffset, r[i].size, HZ_COPY_TO, HZ_WRITE);
     for (; n--; r++) push((Op){COPY, 0, (uint8_t *)from + r->srcOffset, (uint8_t *)to + r->dstOffset, r->size});
 }
 
@@ -232,6 +243,9 @@ static void submit(uint32_t v, int part) {
     vk_mem_shadow_sync(v);
     if (vk_mem_shadow_deferred()) vk_mem_shadow_prologue(NULL, v);
     CHECK(!vk_mem_shadow_deferred());
+    uint8_t *drawn = pool.m.shadow;
+    hz_use(drawn, 16 * 4096, HZ_ALL, VK_ACCESS_2_MEMORY_READ_BIT, HZ_GAME);
+    if (!part) hz_use(drawn, 12 * 4096, HZ_ALL, VK_ACCESS_2_MEMORY_WRITE_BIT, HZ_GAME | HZ_WRITE);
     push((Op){.what = READ, .v = v, .n = !part});
     push((Op){.what = READ_OTHER, .v = k});
     if (!part) push((Op){.what = WRITE, .v = v});

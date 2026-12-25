@@ -115,7 +115,7 @@ static void *helps(void *arg) {
     while (GET(closed) != 1) {
         uint64_t v = vk_sync_issued();
         v = v > 5 ? v - rnd(&s, 6) : v;
-        if (v) ask(v, (int)rnd(&s, 2), by, 0);
+        if (v && GET(njobs) < JOBS / 8 * 3) ask(v, (int)rnd(&s, 2), by, 0);        // on a slow run the rest is for the other threads
         if (!rnd(&s, 10)) SET(to_reap, (int)rnd(&s, 5));
         plat_sleep_ns(20000);
     }

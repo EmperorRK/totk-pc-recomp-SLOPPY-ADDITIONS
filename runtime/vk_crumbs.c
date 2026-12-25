@@ -91,7 +91,7 @@ void vk_crumbs_report(void) {
 // Cost per pass or dispatch: about twenty stores into the ring and two commands, one at the start and one at the end,
 // each a marker write or a checkpoint. Per draw nothing, except that the branch of vk_exec_draw.c prepare_draw that
 // records changed pipeline state also notes the shaders of a pass's first draw. A full barrier already precedes every
-// pass and dispatch (vk_exec.c vk_exec_pass_begin, vk_exec_draw.c op_dispatch), so the end-of-pipe write adds no wait.
+// pass and dispatch (vk_passes.c vk_exec_pass_begin, vk_exec_draw.c op_dispatch), so the end-of-pipe write adds no wait.
 static VkPassMark ring[VK_PASS_MARKS];
 static uint32_t seq;                        // marks made (atomic: the recording threads of a chunked replay)
 

@@ -11,14 +11,14 @@
 // Transparent surfaces, the sky and post-processing come after, untouched.
 //
 // vk_contact_plan decides that in replay order and vk_contact_exec records it, as the first row of vk_fx_hooks
-// (vk_pass.c): a chunked replay's scan plans the march (vk_exec.c scan_fx) and the chunk that holds its op records it.
+// (vk_pass.c): a chunked replay's scan plans the march (vk_chunks.c scan_effects) and the chunk that holds its op records it.
 //
 // Inputs from the game, read where the march is planned from the fragment stage's uniform block c4 bound in the
 // composite pass (guest memory, so it may be one frame newer than the replay): the projection scales c4[7].x and
 // c4[8].y, the far plane c4[14].y, and the first sun cascade's depth row c4[44].xyz, whose negated direction points from
 // a view-space position toward
 // the sun (the G-buffer shaders compare dot(c4[44].xyz, pos) + c4[44].w with the cascade map). The scene colour images
-// get STORAGE usage when the setting is on (vk_texture.c create_tex).
+// get STORAGE usage when the setting is on (vk_teximage.c vkx_spec).
 //
 // Only sunlit pixels are darkened. The composite reads a half-resolution lighting pass (eight targets at half the scene
 // size, the first RGBA8) whose first target's alpha is the sun's visibility: 1 in the sun, 0 in the shadow maps'
@@ -183,7 +183,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             // lighting pass (the cooking scene draws one): keep the sun visibility, or the frame's march finds none.
             // The march takes it (below), so the next frame's first G-buffer pass starts without one. A frame whose
             // march did not run leaves it behind: the frame stamp drops it, because its texture record and pin may be
-            // freed once the submissions of that frame are done (vk_texture.c destroy_tex, nvn_pins_sweep).
+            // freed once the submissions of that frame are done (vk_texture.c tex_drop, nvn_pins_sweep).
             int same = C.sun.img && C.sun_frame == frame_now() && C.scene.image == scene->image &&
                        C.depth.image == depth->image;
             C.scene = *scene, C.depth = *depth;
@@ -257,7 +257,7 @@ void vk_contact_exec(VkExec *ex, const VkExecJob *j) {
     VkImageView up = j->encl.img ? vk_exec_target_view(j->encl.img, VK_FORMAT_R16_SFLOAT, VK_IMAGE_VIEW_TYPE_2D,
                                                        VK_IMAGE_ASPECT_COLOR_BIT, 0, 2, 1, 0)   // layer 2: +Y, up
                                  : VK_NULL_HANDLE;
-    // A full barrier that also takes the images in the feedback layout back to GENERAL (vk_exec.c barrier_to): the
+    // A full barrier that also takes the images in the feedback layout back to GENERAL (vk_passes.c vk_exec_barrier): the
     // G-buffer's linear depth and scene colour are such images once a draw sampled them in their own pass, and the march
     // binds them in GENERAL. A memory barrier alone left them in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT.
     vk_exec_barrier(ex);

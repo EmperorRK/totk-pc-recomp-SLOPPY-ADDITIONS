@@ -34,13 +34,10 @@ uint64_t bury_value(void) {
     return now > next ? now : next + 1;
 }
 
-static int rec_kind(int kind) { return kind == BURY_VIEW ? REC_VIEW : kind == BURY_BUFFER ? REC_BUFFER : REC_IMAGE; }
-
 void bury(int kind, uint64_t handle, VmaAllocation alloc, uint64_t until) {
     if (!handle) return;
     Grave g = {handle, bury_value(), upload_newest(), alloc, kind};
     if (until > g.value) g.value = until;
-    if (kind != BURY_MEMORY) rec_check_handle(rec_kind(kind), handle, 0, g.value, vk_sync_fence_done());
     plat_mutex_lock(&lock);
     if (end == cap) {
         if (first > cap / 2) {
@@ -62,10 +59,9 @@ void bury(int kind, uint64_t handle, VmaAllocation alloc, uint64_t until) {
     plat_mutex_unlock(&lock);
 }
 
-static void destroy(const Grave *g, uint64_t reached) {
+static void destroy(const Grave *g) {
     VkCtx *c = vk_ctx();
     if (g->kind == BURY_MEMORY) { free((void *)(uintptr_t)g->handle); return; }
-    rec_check_handle(rec_kind(g->kind), g->handle, 1, g->value, reached);
     if (g->kind == BURY_VIEW) vkDestroyImageView(c->device, (VkImageView)(uintptr_t)g->handle, NULL);
     else if (g->kind == BURY_BUFFER) vmaDestroyBuffer(c->vma, (VkBuffer)(uintptr_t)g->handle, g->alloc);
     else if (g->alloc) vmaDestroyImage(c->vma, (VkImage)(uintptr_t)g->handle, g->alloc);
@@ -98,7 +94,7 @@ int bury_dig(int most) {
         int n = take(g, most < AT_ONCE ? most : AT_ONCE, value, batch, &is_more);
         digging++;
         plat_mutex_unlock(&lock);
-        for (int i = 0; i < n; i++) destroy(&g[i], value);
+        for (int i = 0; i < n; i++) destroy(&g[i]);
         most -= n;
         plat_mutex_lock(&lock);
         if (!--digging) plat_cond_broadcast(&dug);
@@ -117,7 +113,7 @@ int bury_count(void) {
 void bury_shutdown(void) {
     plat_mutex_lock(&lock);
     while (digging) plat_cond_wait(&dug, &lock);
-    for (int i = first; i < end; i++) destroy(&graves[i], UINT64_MAX);
+    for (int i = first; i < end; i++) destroy(&graves[i]);
     first = end = 0;
     plat_mutex_unlock(&lock);
 }

@@ -1,5 +1,5 @@
 // The bind ops: what the game binds goes into the context, and what that changed is noted. Nothing else is touched, so
-// the state scan of a chunked replay runs them as well (vk_exec.c).
+// the state scan of a chunked replay runs them as well (vk_chunks.c).
 #include <stddef.h>
 #include <string.h>
 

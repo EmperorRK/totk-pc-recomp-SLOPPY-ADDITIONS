@@ -112,7 +112,7 @@ TESTS = {
     'sync_ahead_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production sync-ahead wait selection'),
     'audio_category_check':     ('.venv', 'cc', ['--cc', '<cc>'], 'checks sound categories by name and in reused buffers'),
     'audio_switch_test': ('.venv', 'cc', ['--cc', '<cc>'], 'checks audio-output switching with controlled SDL failures'),
-    'grass_writeback_check':    ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the grass map fence write-back with a simulated GPU'),
+    'texture_tests':            ('system', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'runs the texture modules against models of the game and the GPU'),
     'loadwin_pace':             ('.venv', 'cc', ['--cc', '<cc>'], "the loading window's clock and hearts over made-up starts"),
     'prof_check':               ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'the sampling profiler on a process with known threads'),
     'loadwin_window':           ('.venv', 'cc+gui', ['--cc', '<cc>'], 'opens the loading window and clicks through it'),

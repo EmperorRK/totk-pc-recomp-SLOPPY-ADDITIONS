@@ -802,10 +802,7 @@ static const char *const known[] = {
     "RDOC_DIR",
     "RDOC_DLL",
     "REALTIME",
-    "REC_ASYNC",
     "REC_COPY",
-    "REC_END",
-    "REC_SPIN_US",
     "REEXEC",
     "REFLEX",
     "REFRESH_CAP",
@@ -813,11 +810,8 @@ static const char *const known[] = {
     "REPLACE_CHECK",
     "REPLACE_CHECK_EVERY",
     "REPLAY_ASYNC",
-    "REPLAY_CHECK",
     "REPLAY_CHUNKS",
     "REPLAY_CHUNK_DRAWS",
-    "REPLAY_QUEUE_POOL_FINI",
-    "REPLAY_QUEUE_WRITE_TEXELS",
     "REPLAY_SKEW_US",
     "REPLAY_STATE_CHECK",
     "REPLAY_WORKERS",
@@ -916,9 +910,6 @@ static const char *const known[] = {
     "SPEED_WALK",
     "SPIN",
     "SPIN_HANDOFF_US",
-    "SPLIT_ALT",
-    "SPLIT_ALT_DRAWS",
-    "SPLIT_ALT_US",
     "SPLIT_DRAWS",
     "SPLIT_US",
     "SSGI_BOUNCE",
@@ -1757,7 +1748,7 @@ static const CfgMeta metas[] = {
     {"FOV", "100", "70..140", LIVE},
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
     {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART},   // player_fade.c: the player pack romfs.c serves at start
-    {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
+    {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_sampler.c host_init
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
     // default, neutral, punchy, filmic, lulu, daydream, custom or a file of color-presets/ (Name.ini)
     {"COLOR_PRESET", "default", NULL, LIVE},
@@ -2060,14 +2051,10 @@ static const CfgMeta metas[] = {
     {"REPLAY_CHUNK_DRAWS", "128", "1..100000", RESTART},
     {"REPLAY_STATE_CHECK", "0", "0|1", RESTART},
     {"REPLAY_SKEW_US", "0", "0..100000", RESTART},
-    // vk_exec.c: 1 keeps a submission with fewer than 10 draws per inline uniform update in one stream; ab is on in
+    // vk_chunks.c: 1 keeps a submission with fewer than 10 draws per inline uniform update in one stream; ab is on in
     // the B blocks of TOTK_AB.
     {"SKIP_DENSE_UB_CHUNKS", "1", "0|1|ab", RESTART},
     {"DEPTH_NEAR", "1", "0|1|ab", RESTART},   // vk_frame.c vk_depth_near: the near plane in the effects' depth
-    // With REPLAY_ASYNC: 0 drains the replay queue at nvnMemoryPoolFinalize / nvnTextureWriteTexels as before
-    // (vk_backend.c vk_be_pool_fini, vk_be_write_texels) instead of queueing the teardown or the image write.
-    {"REPLAY_QUEUE_POOL_FINI", "1", "0|1", RESTART},
-    {"REPLAY_QUEUE_WRITE_TEXELS", "1", "0|1", RESTART},
     {"SYNC_AHEAD", "1", "0|1|check", RESTART},
     {"SHADOW_DEFER", "1", "0|1", RESTART},
     {"FREE_CORES", "0", "0|1", RESTART},
@@ -2141,8 +2128,8 @@ static const CfgMeta metas[] = {
     {"WB_MERGE", "1", "0|1", RESTART},
     {"WB_EXACT", "1", "0|1", RESTART},
     {"WB_FAST", "1", "0|1", RESTART},
-    {"WB_GRASS_LAG", "1", "0|1", RESTART},   // vk_texture.c: previous grass cut map; 0 keeps only the newest copy
-    {"WB_EAGER", "1", "0|1|check", RESTART},   // vk_texture.c: part of sync_ahead; 0 and check for comparing
+    {"WB_GRASS_LAG", "1", "0|1", RESTART},   // vk_texback.c: previous grass cut map; 0 keeps only the newest copy
+    {"WB_EAGER", "1", "0|1", RESTART},   // vk_texback.c: part of sync_ahead; 0 for comparing
     {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: AMD GPUs only
     {"PASS_TIMES", "", NULL, RESTART},   // vk_pass_times.c: w<lo>-<hi>, GPU time per pass over those world seconds
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults

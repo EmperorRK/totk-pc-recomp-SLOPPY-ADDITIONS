@@ -54,7 +54,7 @@ void vk_caps_driver(VkPhysicalDevice p) {
 
 // TOTK_GPL=0 turns graphics pipeline libraries off; they are on wherever the driver has fast linking. AMD's RDNA 1/2
 // driver branch had them off for a while: its device losses at boot (issue #5) came with a cold pipeline cache, but
-// their cause was GPU writes past 3D BC images (vk_exec.c, "3D BC render targets"). With that fixed, the RDNA 1/2
+// their cause was GPU writes past 3D BC images (vk_target.c target_of now draws them through stand-ins). With that fixed, the RDNA 1/2
 // driver boots with GPL from a cold cache and fast-links without a failure, while with GPL off every new pipeline is
 // built whole on the draw's path (frames of 0.5-1.2 s on an RX 6600, issue #381). Savage Wind Recomp turns GPL off on
 // RDNA 4 under RADV for a GPU hang at the title screen.
@@ -129,7 +129,7 @@ void vk_caps_init(VkCtx *c) {
     gfx_shader_set_host(vk_caps.float64, vk_caps.sbuf_align, told, gather, zero_locals != 0);
     if (gather) rt_log("vk caps: gather coordinates biased for %u sub-texel bits (TOTK_GATHER_BIAS)", gather);
     // TOTK_NULL_ATTACH=auto/0/1 (default auto): give empty colour slots below the last bound target a dummy attachment
-    // and format (vk_exec.c null_attach_view, vk_pipeline.c gkey_fill). Read here before any pipeline key is made,
+    // and format (vk_standin.c standin_empty, vk_pipeline.c gkey_fill). Read here before any pipeline key is made,
     // because pipeline colour formats depend on it. On AMD's LLPC drivers (Windows RDNA 3/4 proprietary and AMDVLK
     // open-source), monolithic/LTO pipelines drop fragment shader location-1 exports to s_endpgm when slot 0 has
     // VK_FORMAT_UNDEFINED and EDS3 dynamic colour blend enable or equation is active, breaking TotK's Ultrahand, Fuse

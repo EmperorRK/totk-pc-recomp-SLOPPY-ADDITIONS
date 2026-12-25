@@ -11,7 +11,7 @@ typedef struct {
     int lag;            // it does
     int msync;          // what the game wrote is copied for the mirrors at submit, by the CPU (vk_mirror.c)
     int wbmerge;        // every GPU write into a mirror goes back word by word, not only a shader's (vk_wback.c wb_note)
-    int deswz;          // a texture that the game writes again and again is read by the CPU, at once (vk_texture.c upload_gpu)
+    int deswz;          // a texture that the game writes again and again is read by the CPU, at once (vk_texmove.c fill)
     int reads;          // the game's reads of what it does not read every frame wait for the GPU (vk_memory.c game_reads)
     int oneshot;        // so does the frame wait, for small targets that are read back once in a while
     int queries;        // and for reports of samples passed

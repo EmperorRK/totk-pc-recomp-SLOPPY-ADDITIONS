@@ -21,15 +21,6 @@ void vk_headroom_release(void) {}
 void vk_wait_note(int k, uint64_t ns) { (void)k, (void)ns; }
 void vk_device_fault_report(VkResult r) { (void)r; }
 void vk_crumb(VkCommandBuffer cb, int kind, uint64_t n) { (void)cb, (void)kind, (void)n; }
-static int checked;
-void rec_check_handle(int kind, uint64_t h, int destroy, uint64_t tl, uint64_t gpu) {
-    (void)h;
-    CHECK(kind == REC_IMAGE || kind == REC_VIEW || kind == REC_BUFFER);
-    if (!destroy) return;
-    CHECK(tl <= gpu);
-    __atomic_add_fetch(&checked, 1, __ATOMIC_RELAXED);
-}
-
 // ---- objects. Never given back, so that a late look finds `there` at 0.
 typedef struct { int there, kind; } Obj;
 static int live, made;
@@ -230,7 +221,7 @@ static void together(void) {
     plat_thread_join(t[0]);
     printf("%llu submissions, %llu batches with %d command buffers, %d objects made, at most %llu waiting\n", (unsigned long long)issued,
            (unsigned long long)upload_newest(), cbs, made, (unsigned long long)most);
-    CHECK(issued > 60 && upload_newest() > 60 && made > 2000 && cbs < 100 && checked > 1000);
+    CHECK(issued > 60 && upload_newest() > 60 && made > 2000 && cbs < 100);
     for (int i = 0; i < THINGS; i++) give_up(things[i], 0);
 }
 

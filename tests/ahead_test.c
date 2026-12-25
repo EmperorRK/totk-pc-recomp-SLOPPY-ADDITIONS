@@ -197,7 +197,10 @@ static void check(void) {
     pthread_t threads[4];
     pthread_barrier_init(&go, NULL, 5), pthread_barrier_init(&over, NULL, 5);
     for (int t = 0; t < 4; t++) pthread_create(&threads[t], NULL, notes_of, (void *)(intptr_t)t);
-    arena = malloc(ARENA), huge = calloc(1, 40 << 20);
+    // As the game's memory is made: elsewhere Linux says of no page that it is there
+    arena = (uint8_t *)(uintptr_t)(3ull << 36), huge = (uint8_t *)(uintptr_t)(5ull << 36);
+    CHECK(plat_mem_reserve((uintptr_t)arena, ARENA, 0) && plat_mem_commit((uintptr_t)arena, ARENA));
+    CHECK(plat_mem_reserve((uintptr_t)huge, 40 << 20, 0) && plat_mem_commit((uintptr_t)huge, 40 << 20));
     closed = (uint8_t *)(uintptr_t)(1ull << 37);
     CHECK(plat_mem_reserve((uintptr_t)closed, 1 << 20, 0) && plat_mem_commit((uintptr_t)closed, 4096));       // the first page only
     for (int i = 0; i < ARENA; i++) arena[i] = (uint8_t)rnd(256);
