@@ -633,8 +633,8 @@ typedef struct {
     uint8_t fb_usage;              // created with ATTACHMENT_FEEDBACK_LOOP usage (VK_FEEDBACK_LAYOUT, attachable images)
     uint8_t fb_learned;            // a draw sampled it while it was a written attachment of the open pass: its passes
                                    // attach it in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (vk_exec.c vk_exec_pass_begin)
-    uint8_t scale;                 // 1, or TOTK_SHADOW_SCALE for a shadow map made larger than the game's (vk_texture.c
-                                   // shadow_scale_of): width and height above are the larger ones, the game's regions
+    uint8_t scale;                 // 1, or TOTK_SHADOW_SCALE for a shadow map made larger than the game's (vk_teximage.c
+                                   // shadow_scale): width and height above are the larger ones, the game's regions
                                    // are multiplied by it
     uint64_t content_id;           // what the texture holds, the same in every run (vk_texture.c content_id_of); 0: unknown
     uint8_t matl_mark;             // the material layer's mark for content_id (vk_matlayer.h), 0 none; set with it

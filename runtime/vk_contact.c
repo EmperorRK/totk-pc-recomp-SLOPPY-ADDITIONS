@@ -18,7 +18,7 @@
 // c4[8].y, the far plane c4[14].y, and the first sun cascade's depth row c4[44].xyz, whose negated direction points from
 // a view-space position toward
 // the sun (the G-buffer shaders compare dot(c4[44].xyz, pos) + c4[44].w with the cascade map). The scene colour images
-// get STORAGE usage when the setting is on (vk_texture.c create_tex).
+// get STORAGE usage when the setting is on (vk_teximage.c vkx_spec).
 //
 // Only sunlit pixels are darkened. The composite reads a half-resolution lighting pass (eight targets at half the scene
 // size, the first RGBA8) whose first target's alpha is the sun's visibility: 1 in the sun, 0 in the shadow maps'

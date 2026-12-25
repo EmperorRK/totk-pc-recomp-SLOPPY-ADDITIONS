@@ -4747,7 +4747,7 @@ VkResult vk_scratch_buffer(VkDeviceSize size, VkBuffer *buf, VmaAllocation *allo
 
 VkDeviceSize vk_upload_held(void) { return open_active ? open_b.held : 0; }
 
-// Own memory of the game's textures (vk_texture.c create_tex): a pool of its own with blocks of TOTK_TEX_BLOCK_MIB
+// Own memory of the game's textures (vk_teximage.c in_own_memory): a pool of its own with blocks of TOTK_TEX_BLOCK_MIB
 // (default 64; 0 puts textures back in the default pools). In the default pools textures shared 256 MiB blocks with the
 // mirrors and other buffers, and a block went back to the driver only once all of them were gone: on the RX 9070,
 // after 4.5 minutes of roaming the field, 3 of the 9 device-local blocks were 13-27% full, held by 87-223 small

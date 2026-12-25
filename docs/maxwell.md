@@ -141,7 +141,7 @@ Source shorthands:
 | 2.10 | **Texture gather rounding**: Maxwell sub-texel precision differs from AMD/Intel; [More](#m-2-10) | Implementation-defined `subTexelPrecisionBits`. | See [2.10](#m-2-10). | — |
 | 2.11 | **Gather offsets**: `TLD4.PTP` takes four per-texel offsets, possibly from registers. | `ConstOffsets` must be constant. | Ours: `QueryHostSupportsNonConstantTextureOffset() => false` makes Ryujinx emulate register offsets (`tools/xlate/Program.cs`). | RYU-SH `Translation/Optimizations` (TexturePass) |
 | 2.13 | **TXD gradient register order**: TotK's terrain shaders fill the gradient registers of a `TXD` per coordinate (du/dx, du/dy, dv/dx, dv/dy). [More](#m-2-13) | Vulkan's `Grad` takes dPdx (du/dx, dv/dx) and dPdy (du/dy, dv/dy). | See [2.13](#m-2-13). | — |
-| 2.12 | **Depth compare** (`TSC` depth compare + `TIC_4_DEPTH_TEXTURE`), min/max reduction filtering. | `compareEnable`; reduction mode needs `samplerFilterMinmax` and is not allowed with compare. | Ours: reduction dropped when compare is on (`vk_texture.c` `make_sampler`). | G80TEX |
+| 2.12 | **Depth compare** (`TSC` depth compare + `TIC_4_DEPTH_TEXTURE`), min/max reduction filtering. | `compareEnable`; reduction mode needs `samplerFilterMinmax` and is not allowed with compare. | Ours: reduction dropped when compare is on (`vk_sampler.c` `vks_spec`). | G80TEX |
 | 2.13 | **ASTC / BC**: native ASTC; zero ASTC block = error colour on hosts. | AMD and NVIDIA desktop GPUs lack ASTC: decode to RGBA8. yuzu offered ASTC recompression to BC1/BC3 for low VRAM (YZ-2305, PR 10398). | Ours: native upload where the device samples ASTC, else a compute-shader decode (`vk_astc.c`, `TOTK_ASTC`), CPU decode (`tex_astc.c`) as the fallback. | `runtime/vk_astc.c` |
 | 2.14 | **Linear CPU-written textures** (`FLAGS_LINEAR`, small ramps, glyph caches): CPU writes visible to the GPU directly. | Must re-upload or use linear images over host memory. | NXN Mario: sky black without its 64×1 RGBA16F ramps. | NXN |
 
@@ -182,7 +182,7 @@ Source shorthands:
 
 **Maxwell / NVN.** **LOD**: TSC min/max LOD clamp, LOD bias, `TWO_D_NO_MIPMAP` texture type, a min filter without mips stays on the base level; TIC carries its own max anisotropy and aniso quality fields.
 **Vulkan / AMD.** `minLod`/`maxLod`, `mipLodBias` limited by `maxSamplerLodBias`.
-**Emulators / ports.** yuzu: anisotropy heuristics for mods forcing trilinear (YZ-2306, PR 10744). Ours: non-mip filter → `maxLod = minLod + 0.25`, bias clamped (`vk_texture.c` `make_sampler`).
+**Emulators / ports.** yuzu: anisotropy heuristics for mods forcing trilinear (YZ-2306, PR 10744). Ours: non-mip filter → `maxLod = minLod + 0.25`, bias clamped (`vk_sampler.c` `vks_spec`).
 **Source.** G80TEX
 
 <a id="m-2-10"></a>
@@ -402,7 +402,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
    `vk_pipeline.c` `pin_subgroup32` pin stages to 32 lanes with `VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`
    where `subgroupSizeControl` allows it, and otherwise tell the translator the GPU's own size
    (`TOTK_VK_SUBGROUP_PIN=0` forces that). **Fixed.**
-7. **Images aliased onto GPU-only pool memory.** `vk_texture.c` `bind_pool_memory` binds each `VkImage` into its pool
+7. **Images aliased onto GPU-only pool memory.** `vk_teximage.c` `in_pool` binds each `VkImage` into its pool
    allocation; textures are keyed by address plus descriptor, and each new image starts `UNDEFINED` (`init_image`). Two descriptors over the
    same storage, or bytes written through a buffer, do not see each other's data on AMD. Check: count distinct keys per
    address per frame. **Risk** (yuzu PR 10418 class).
@@ -459,7 +459,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     256 barriers a frame there (`vk_exec_draw.c` `feedback_split_budget`): by mossy Zonai walls a frame records 3,000
     to 4,000, which cost a Radeon RX 6600 about 30 ms a frame at 2496x1404 (issue #195). Decals past the limit stay
     unordered on AMD.
-11. **Border colours.** `vk_texture.c` `make_sampler`: custom colour only with `customBorderColorWithoutFormat`, else transparent
+11. **Border colours.** `vk_sampler.c` `vks_spec`: custom colour only with `customBorderColorWithoutFormat`, else transparent
     black; integer formats use the float path. Confirm the RX 9070 reports the feature (grass map needs 0.5).
     **OK if supported.**
 12. **Dual-source blend.** `vk_pipeline.c` `blend_factor` maps SRC1 factors; `Program.cs` `QueryGraphicsState` always passes
@@ -477,7 +477,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 16. **Depth mode and clamp.** `vk_pipeline.c` `create_graphics` (`negativeOneToOne` from `nvn_depth_minus_w`, `depthClampEnable`
     from NVN state). DK3D agrees on the z maths (1.5) and the clamp switch (1.6). **OK.**
 17. **Depth bias argument order.** `vk_exec_draw.c` `record_fixed` (units, clamp, factor); DK3D takes the same three and doubles units for the register (1.7). **OK.**
-18. **Sampler LOD.** `vk_texture.c` `make_sampler`. **OK.**
+18. **Sampler LOD.** `vk_sampler.c` `vks_spec`. **OK.**
 19. **Viewport / scissor arrays.** Single viewport (`vk_exec_draw.c` `record_fixed`), extra scissors logged. Census: 0 differing. **OK.**
 
 20. **Depth-compare sampling in compute** (VUID-vkCmdDispatch-None-06479): one compute shader samples a 4x4 R32F

@@ -2191,12 +2191,12 @@ void vk_dlaa_pass_prep(VkExec *ex) {
 // guide (section 3.5, "Mip-Map Bias") and AMD's FidelityFX FSR 3 upscaler docs ("Mipmap biasing") both ask, so -1 also
 // in place. DLSS took log2(scene / output) alone until issue 264: Quality at 2560x1440 came out visibly softer than
 // DLAA on the cliffs and mountains of the Hateno hill save, and with the -1 it is as sharp. The bias reaches the material
-// samplers only (vk_texture.c dlss_biased), not the global texture_lod_bias. It follows the mode and the upscaler going
+// samplers only (vk_sampler.c vks_spec), not the global texture_lod_bias. It follows the mode and the upscaler going
 // on or off; the engine is fixed for the run.
 static void dlss_mode(void) {
     static char mode[32];
     static unsigned seen;   // the cfg_version read, + 1 (0: never); the present thread alone
-    static float bias;   // what the material samplers have (vk_texture.c starts at 0)
+    static float bias;   // what the material samplers have (vk_sampler.c starts at 0)
     unsigned v = cfg_version();
     if (seen != v + 1) {
         seen = v + 1;

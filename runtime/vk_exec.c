@@ -176,7 +176,7 @@ static int view_format(const tex_t *t, const view_t *v, int blocks, VkFormat *ou
 }
 
 // ---- BC render targets
-// By default, 3D BC textures and 2D BC textures on AMD SC use stand-ins (vk_texture.c create_tex). On RDNA2
+// By default, 3D BC textures and 2D BC textures on AMD SC use stand-ins (vk_teximage.c block_knobs). On RDNA2
 // cards (driver 26.10.1 / 25.10.30.02) rendering through BLOCK_TEXEL_VIEW_COMPATIBLE wrote past a 3D BC4 volume's
 // memory (issue #5) and corrupted a 2D BC1 target (the Lightroot map-unlock capture, 1920x1080 BC1 via 480x270
 // RGBA16UI) into horizontal stripes (issues #340 and #661). Draws into a BC image without block views go to a stand-in:

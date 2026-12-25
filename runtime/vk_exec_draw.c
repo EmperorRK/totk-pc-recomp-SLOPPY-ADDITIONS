@@ -1248,7 +1248,7 @@ static void pcss_cascades(const VkExec *ex, float factor, float out[8]) {
 // compares for its own shadow map texels; with maps TOTK_SHADOW_SCALE times larger, the same offset in UV spans that
 // many more texels and the near cascade shows four separate copies of each edge. Dividing by the scale keeps the game's
 // spacing in texels. The offset is in UV of the shadow map, so the output resolution plays no part. The scale is read
-// once, as vk_texture.c shadow_scale reads it: the maps keep the size they were made with.
+// once, as vk_teximage.c vkx_shadow_scale reads it: the maps keep the size they were made with.
 static const float *shadow_spread_params(void) {
     static float p[4] = {0, 0, 0, 0};
     if (p[0] == 0) {
