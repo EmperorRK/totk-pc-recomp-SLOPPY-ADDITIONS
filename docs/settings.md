@@ -995,7 +995,7 @@ Patch set `native_durability`, 1.2.1 main+0x835F58, main+0x836440 and main+0x1B7
 
 ## DualSense
 
-Options for a PlayStation 5 DualSense controller over USB or Bluetooth (`runtime/input.c`). All are off or untouched by default and have no effect on Xbox, Switch or other controllers. Game audio is never routed to the controller speaker.
+Options for a PlayStation 5 DualSense controller over USB or Bluetooth (`runtime/gamepad_dualsense.c`). All are off or untouched by default and have no effect on Xbox, Switch or other controllers. Game audio is never routed to the controller speaker.
 
 | Setting | What it does | Effect of changing it | Safety |
 | --- | --- | --- | --- |

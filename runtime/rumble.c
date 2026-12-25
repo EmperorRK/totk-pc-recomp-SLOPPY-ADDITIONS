@@ -31,7 +31,7 @@ static void settings(void) {
     set.hd = cfg_bool("TOTK_RUMBLE_HD");
     if (first)
         rt_log("hid: rumble strength %.0f%%, curve %.2f, triggers %s, HD rumble on Switch controllers %s", set.strength * 100,
-               set.curve, input_rumble_triggers_enabled() ? "on" : "off", set.hd ? "on" : "off");
+               set.curve, cfg_bool("TOTK_RUMBLE_TRIGGERS") ? "on" : "off", set.hd ? "on" : "off");
 }
 
 void rumble_settings(void) {

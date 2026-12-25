@@ -3929,7 +3929,7 @@ static void tab_controls(float scale) {
     opt_group(UI_MENU_GRP_MOUSE);
     static const UiTextId mouse_modes[] = {UI_MENU_MOUSE_STICK, UI_MENU_MOUSE_DIRECT};
     opt_choice("TOTK_MOUSE_MODE", UI_MENU_MOUSE_MODE, mouse_modes, 2, UI_MENU_MOUSE_MODE_DESC);
-    {   // the mouse camera and the cursor capture (input.c mouse_camera_mode); 0 on the slider reads "Off"
+    {   // the mouse camera and the cursor capture (input.c mouse_camera); 0 on the slider reads "Off"
         static const UiTextId mouse_camera[] = {UI_MENU_ON, UI_MENU_OFF, UI_MENU_AUTO};
         opt_choice("TOTK_MOUSE_CAMERA", UI_MENU_MOUSE_CAMERA, mouse_camera, 3, UI_MENU_MOUSE_CAMERA_DESC);
         char off_fmt[64], *o = off_fmt;   // the word as a printf format: any '%' in a translation doubled

@@ -343,10 +343,28 @@ def old_parts(runtime):
 
 
 def new_parts():
-    poll = (RUNTIME / 'input.c').read_text(encoding='utf-8')
-    poll = poll[poll.index('static void poll_merged('):]
-    gates = cut(poll, '        HotInput view =', '        // A press or a full-way stick') + cut(poll, '    int off_limits =', '    plat_mutex_unlock(&lock);') \
-        + cut(poll, '    freecam_input_act(', '    if (changed)') + cut(poll, '    hotkeys_act(', '    if (coop_down_token())')
+    # The order input.c has them in (poll); tests/input_check.py checks that
+    gates = """
+    HotInput view = {pad_seen, 0, layout, 0};
+    pressed = hotkeys_run(HOT_VIEW, &view, g_menu || g_block, &b, sl);
+    int off_limits = toggle || g_menu || g_block;
+    HotInput hot = {pad_seen, script_seen, layout, !only && ikb_foreground()};
+    uint64_t flight = freecam_input_step(&hot, trigger_seen, 0.08f * mouse_sens_get(), off_limits, &b, sl, sr);
+    pressed |= hotkeys_run(HOT_OUTFIT, &hot, off_limits, &b, sl);
+    inv_armor_input(&b, sl);
+    pressed |= hotkeys_run(HOT_PLAY, &hot, off_limits, &b, sl);
+    uint8_t chat[CHAT_KEYS];
+    hotkeys_chat(chat);
+    int quick = (b >> B_UP & 1 || sl[1] > 20000 ? QUICK_UP : 0) | (b >> B_DOWN & 1 || sl[1] < -20000 ? QUICK_DOWN : 0) |
+                (b >> B_A & 1 ? QUICK_SEND : 0) | (b >> B_B & 1 ? QUICK_LEAVE : 0);
+    zgw_wheel_input(&b, !off_limits);
+    freecam_input_act(flight);
+    hotkeys_act(pressed);
+    coop_chat_quick_keys(quick);
+    coop_chat_keys(chat, !off_limits);
+    zgw_play_step(b != 0);
+    anim_live();
+"""
     return new_source(), 'uint32_t pressed = 0;', 'hotkeys_take(down);', 'hotkeys_take(NULL);', gates
 
 

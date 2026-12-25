@@ -1,5 +1,5 @@
 // Motion for the game's gyro aiming: from a controller's gyro and accelerometer to the console's six-axis sensor states
-// (motion_fusion.c), with the gyro's error at rest taken out (motion_bias.c). input.c feeds it, ov_input.c hands the
+// (motion_fusion.c), with the gyro's error at rest taken out (motion_bias.c). gamepad_motion.c feeds it, ov_input.c hands the
 // states to the game.
 //
 // Everything is in the controller's own frame as the Switch has it: x to the right, y to the top edge, z out of the

@@ -1,6 +1,6 @@
 // The game's vibration on a PC controller (rumble.c). The game sends each side of its controller two tones many times a
 // second; a Switch controller plays them as they are, any other one has them mixed for its heavy and its light motor.
-// input.c takes the result to the controller.
+// gamepad_rumble.c takes the result to the controller.
 #pragma once
 #include <stdint.h>
 

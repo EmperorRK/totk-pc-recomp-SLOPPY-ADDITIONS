@@ -504,7 +504,7 @@ Online controllers (NES, SNES, N64, Sega Genesis). What each one gets:
   SDL repeats the request only after data that was flowing stops, so the gyro stayed dead until a reconnect. The game
   now notices that no data has come 1.5 s after the sensors were turned on, turns them off and on again (up to six
   times) and logs `input: "<name>" sends no motion data ... turned them off and on again` and, once data comes, `input:
-  motion data arrives after N sensor restart(s)` (`runtime/input.c`, `sensors_stalled`).
+  motion data arrives after N sensor restart(s)` (`runtime/gamepad_motion.c`, `silent`).
 - **HD rumble:** `rumble_hd = 1` (*HD rumble (Switch controllers)* on *Controls › Motion and rumble*, live, on by default) sends the
   game's own vibration values, both bands with their frequencies, to a Pro Controller or a single Joy-Con as a raw
   rumble report (`SDL_SendGamepadEffect`), so it feels as on the Switch. `rumble_strength` scales the amplitudes, 130 %
@@ -533,7 +533,7 @@ Bridges that output a ViGEm DualShock 4 (ProCon2Windows, connectyourpro as teste
 
 A game Steam starts sees Steam's virtual gamepad in place of the controllers Steam Input reads (Steam lists them in
 `SDL_GAMECONTROLLER_IGNORE_DEVICES`), and that virtual pad has no gyro or accelerometer. With `motion = 1` the game
-clears that list before SDL starts (`runtime/input.c`, `steam_reveal`): buttons and sticks still come from the virtual
+clears that list before SDL starts (`runtime/gamepad.c`, `take_steams_list`): buttons and sticks still come from the virtual
 pad, so Steam's remapping applies and nothing is read twice, and when the virtual pad has no sensors the gamepad thread
 opens the real controller behind it for its gyro and accelerometer only (`motion_source`). The log then shows
 `input: motion from "<name>" (<vendor>:<product>), the controller behind Steam Input's virtual gamepad`. This covers the
@@ -553,7 +553,7 @@ own (`gyro_bias_pad` ends in "(under Steam)").
 where the screen and the sensor are one device. The game splits the aim into pitch and yaw by the down the six-axis
 sensor reports; with the device rolled (one grip held lower) its x axis is no longer level, so tilting the screen up or
 down, a turn about that axis, partly counts as a turn about the vertical and the aim moves diagonally (#1721). With the
-switch on, `runtime/motion_fusion.c` `roll_free` hands the fusion each sample as the motion of the same controller
+switch on, `runtime/motion_fusion.c` `slant_out` hands the fusion each sample as the motion of the same controller
 without its roll: the rate about the x axis stays the pitch rate, the rate about the vertical without the x axis's part,
 scaled back to its full size, becomes the yaw rate about the up of a pose pitched like the device and not rolled, and
 the acceleration points along that pose's down with the measured magnitude. Calibration and the drift tracker still see
@@ -566,7 +566,7 @@ Steam overlay and Steam's menus (the Quick Access menu and the Steam menu in Ste
 they are open, and the presses meant for them must not reach the game too (#1462). Steam sets `SteamGameId` for its
 own games and for non-Steam shortcuts; the log then says `input: the gamepad pauses while the window has no focus`.
 `pad_background = 1` keeps the gamepad playing behind other windows under Steam too, `0` pauses it everywhere
-(`runtime/input.c`, `start`; read at start). On Windows the game window is not SDL's, and the gamepad always plays.
+(`runtime/gamepad.c`, `set_background_hint`; read at start). On Windows the game window is not SDL's, and the gamepad always plays.
 
 ## Scripted input
 
@@ -621,11 +621,11 @@ displacements rather than held stick segments. They replay without cursor captur
 the game must be accepting camera input when the event reaches its camera update. Where the mouse acts as the right
 stick (`mouse_mode = stick`, a camera with no direct hook, the game not accepting camera input), a script's `MOUSE`
 lines move the right stick as the mouse would, also without cursor capture or with `input = none`, for 100 ms after
-each line (`mouse_camera` in `runtime/input.c`); spread a turn over lines a frame apart, as a real mouse moves.
+each line (`runtime/mouse_stick.c`); spread a turn over lines a frame apart, as a real mouse moves.
 
 `TOTK_TEST_PAD=<lx>,<ly>,<rx>,<ry>` attaches an SDL virtual gamepad at start whose sticks rest at these raw SDL axis values (-32768 to 32767, down is +y), so a drifting or held stick can be tested without a controller: the values go through the gamepad mapping and `TOTK_STICK_DEADZONE` like a real pad's, and `TOTK_INPUT_RECORD` shows what reached the game.
 
-All SDL gamepad calls run on the gamepad thread (`pad_main` in `runtime/input.c`), which reads the controller every
+All SDL gamepad calls run on the gamepad thread (`runtime/gamepad.c`), which reads the controller every
 2 ms; the game's nn::hid poll takes the state that thread last read and never waits for SDL. SDL's device detection
 (a controller connecting or dropping, a Switch Pro Controller's handshake, HID enumeration after any device change)
 can take hundreds of milliseconds; on the game's thread it froze a frame for that long (#1768, #740).
