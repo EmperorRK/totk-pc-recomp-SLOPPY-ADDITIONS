@@ -95,3 +95,29 @@ int vk_itemtype_of_name(const char *name) {
         if (strstr(rest, LATER[i].word)) return LATER[i].type == SKIP ? VK_ITEM_NONE : LATER[i].type;
     return building ? VK_ITEM_STONE : VK_ITEM_OBJECT;   // walls and floors are stone unless their name says otherwise
 }
+
+int vk_itemtype_readable(const char *file, int type, char *out, size_t cap) {
+    static const char *const BODY[] = {"Skin", "Hair", "Eye", "Face", "Beard"};
+    const char *s = file, *end = s + strcspn(s, ".");   // a dyed variant ends in .<number>
+    for (int again = 1; again;) {
+        again = 0;
+        static const char *const where[] = {"FarTex_", "Far_", "CmnTex_", "MinusObj_"};
+        for (int i = 0; i < 4; i++)
+            if (!strncmp(s, where[i], strlen(where[i]))) s += strlen(where[i]), again = 1;
+    }
+    int body = 0;
+    for (size_t i = 0; i < sizeof BODY / sizeof *BODY; i++) {
+        const char *at = strstr(s, BODY[i]);
+        body |= at && at < end && (type == VK_ITEM_ARMOR || type == VK_ITEM_PEOPLE);
+    }
+    // the map's kind at the end: _Alb, _Nrm, _Spm and so on
+    if (end - s > 4 && end[-4] == '_' && isupper((unsigned char)end[-3]) && !isupper((unsigned char)end[-2])) end -= 4;
+    size_t n = 0;
+    for (const char *c = s; c < end && n + 3 < cap; c++) {
+        int up = isupper((unsigned char)*c), lower = c > s && islower((unsigned char)c[-1]);
+        if (up && lower) out[n++] = ' ';
+        out[n++] = *c == '_' ? ' ' : *c;
+    }
+    if (cap) out[n] = 0;
+    return body;
+}

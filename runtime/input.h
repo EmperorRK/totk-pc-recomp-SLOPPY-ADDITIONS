@@ -158,6 +158,7 @@ int  freecam_back(void);                 // while flying: the camera back to Lin
 int  freecam_teleport(const double pos[3]);   // an input script's TELEPORT: Link to pos at the next pad read
 int  freecam_place(const double eye[3], const double target[3]);   // an input script's CAMERA: the free camera there, on
 int  freecam_hide_hud_active(void);     // 1 when game HUD draws after tonemap should be suppressed
+void vk_itempick_hotkey(void);          // vk_itempick.c: the surface in the middle of the picture to its next gloss (TOTK_GLOSS_PICK_KEY / _PAD)
 void vk_dof_measure_hotkey(void);       // vk_dof.c: lock the DoF focus on the frame's centre (TOTK_DOF_MEASURE_KEY / _PAD)
 void vk_wlight_hotkey(void);            // vk_wlight.c: set down or take away a placed light (TOTK_WORLD_LIGHT_KEY / _PAD)
 void vk_emitters_hotkey(void);          // vk_emitters.c: set down or take away a particle emitter (TOTK_EMITTER_KEY / _PAD)

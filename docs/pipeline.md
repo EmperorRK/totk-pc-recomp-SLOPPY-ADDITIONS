@@ -219,6 +219,14 @@ On characters the composite replaces the painted smoothness ("Adding an effect",
 3 of the material table. A pixel with a material mark belongs to an outfit and takes the armor value. World surfaces
 get no mark: the game's lighting reads slot 0's blue there.
 
+A single surface can have a level of its own, picked with the gloss key (`vk_itempick.c`, `glossy-surfaces.txt`). It is named by
+the content id of its colour texture, wins over its type and takes the same way: the copy samples the level's value
+instead of the type's, and on characters the mark is 144 + level - 1, or, where a material mark is, that mark with the level's
+gloss bits. The key finds the surface with occlusion queries: for one frame `op_draw` and its siblings record each G-buffer
+draw once more in front of itself with the scissor at the middle pixel (`pick_open`), and the last draw in submission order
+that left a sample is the visible one. The G-buffer keeps its content, because the extra draw writes the values the real one
+writes there.
+
 A new control of this kind is a line in `edit_light` once the row of the block is known. What to check: the block is
 found by the address bound at slot 6, so a pass that binds another block with its own copy of the numbers is not
 reached; every term the shaders add is in the table (a 0 % that leaves something behind means a term is missing: the

@@ -41,7 +41,6 @@ void lw_fatal(const char *why) { (void)why; }
 void kern_free_cores_note(void) {}
 unsigned rt_trace;
 int kern_host_track;
-int rt_kwork(void) { return 0; }
 int rt_ab(void) { return 0; }
 typedef struct { int preempt, depth; } Thread;
 static Thread thread;

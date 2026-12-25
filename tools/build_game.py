@@ -708,7 +708,7 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=(), runtime_lib=Non
         return '\n'.join(lines), objs, exe
     rule = 'link'
     if runtime_lib:
-        # Whole archive: the runtime's weak defaults (nvn_procs.c, nvn_api_core.c, vk_sync.c) would otherwise satisfy
+        # Whole archive: the runtime's weak defaults (vk_sync.c) would otherwise satisfy
         # references before the linker pulls the members with the strong definitions, which would stay out of totk.exe.
         rule = 'link_lib'
         lines += ['', 'rule link_lib',

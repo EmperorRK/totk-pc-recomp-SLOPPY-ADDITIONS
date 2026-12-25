@@ -1,5 +1,5 @@
 // The frame limit. The player sets a number of frames per second, or "display" for as many as the monitor shows; the window, loading
-// screens, menus, slow motion and generated frames can each lower it. nvn_api_obj.c holds the frames to it.
+// screens, menus, slow motion and generated frames can each lower it. nvn_window.c holds the frames to it.
 //
 // The game has a rule of its own: it measures its work and asks for a frame every one, two or three 60ths of a second, but never less
 // than two. The patch set fps60 makes that one, so it is on for every limit but 30. With the real-time step nothing else is needed for

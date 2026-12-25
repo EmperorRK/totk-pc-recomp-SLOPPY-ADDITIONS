@@ -259,6 +259,8 @@ CPU_INLINE int shift_by_register(int op, int size, u128 a, u128 b, u128 *r) {
         *r = (u128)_mm_blendv_epi8(left, right, (__m128i)by);
         return 1;
     }
+#else
+    (void)op, (void)size, (void)a, (void)b, (void)r;
 #endif
     return 0;
 }

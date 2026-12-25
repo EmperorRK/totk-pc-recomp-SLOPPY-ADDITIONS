@@ -1,5 +1,6 @@
 """The type of item a texture file name tells (runtime/vk_itemtype_name.c). Compiles the function and asks it for names of
-every group, and checks that the marks of vk_itemtype.h fit what material.glsl reads.
+every group and for the readable names the gloss key shows, and checks that the marks of vk_itemtype.h fit what
+material.glsl reads.
 
     python tests/itemtype_check.py [--cc <clang>]
 """
@@ -28,6 +29,13 @@ NAMES = {
     'RBake_Model_DgnObj_BoxWood_A_01_d0_t0': None, 'Glass_TempleOfTime_Window_A_Alb': None, 'FldObj_IceWall_A_Brk_Nrm': None,
     'CmnTex_0024e9465041a05feda42fd343cc2754': None, 'Sludge_VillageZora_C_Alb': None, 'Sandworks': None, 'Cloud_00': None,
 }
+# type, what the player reads, and whether it is skin, hair or eyes, which take no gloss
+READABLE = {
+    'CmnTex_Builparts_HyruleCastle_GateBridge_Floor_A_Alb': ('stone', 'Builparts Hyrule Castle Gate Bridge Floor A', 0),
+    'Armor_005_Head_Alb.13': ('armor', 'Armor 005 Head', 0), 'Armor_009_Hair_Alb': ('armor', 'Armor 009 Hair', 1),
+    'Armor_1036_Skin_Alb': ('armor', 'Armor 1036 Skin', 1), 'Npc_Fairy_Protection_000_Face_Alb': ('people', 'Npc Fairy Protection 000 Face', 1),
+    'Enemy_Dragon_Darkness_Face_Alb': ('enemy', 'Enemy Dragon Darkness Face', 0), 'FarTex_Wall_A': ('stone', 'Wall A', 0), 'A': ('object', 'A', 0),
+}
 
 
 def main():
@@ -35,22 +43,29 @@ def main():
     ap.add_argument('--cc', default='clang')
     cc = ap.parse_args().cc
     first, count = (int(re.search(rf'{n} = (\d+)', HEADER)[1]) for n in ('VK_ITEM_MARK', 'VK_ITEM_MARKS'))
-    bad = [] if first + count == 256 and f'return mark >= {first};' in GLSL and f'mark - {first} : 0, 3)' in GLSL else ['marks']
+    pick = int(re.search(r'VK_ITEM_PICK_MARK = (\d+)', HEADER)[1])
+    bad = [] if first + count == 256 and f'mark >= {first} || (mark >= {pick} && mark < {pick + 8});' in GLSL and \
+        f'mark >= {first} ? mark - {first} : material_item_mark(mark) ? mark - {pick - count} : 0, 3)' in GLSL else ['marks']
     with tempfile.TemporaryDirectory() as tmp:
         src, exe = Path(tmp) / 'm.c', Path(tmp) / 'm.exe'
         # vk_itemtype.h names two Vulkan handles; the names need no Vulkan
         (Path(tmp) / 'vulkan').mkdir()
         (Path(tmp) / 'vulkan/vulkan.h').write_text('typedef struct VkImageView_T *VkImageView; typedef struct VkImage_T *VkImage;\n')
-        src.write_text('#include <stdio.h>\n#include <string.h>\n#include "vk_itemtype.h"\nint main(void) { char b[512]; while (fgets(b, 512, stdin)) '
-                       '{ b[strcspn(b, "\\r\\n")] = 0; printf("%d\\n", vk_itemtype_of_name(b)); } }\n')
+        src.write_text('#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include "vk_itemtype.h"\nint main(void) { char b[512]; while (fgets(b, 512, stdin)) '
+                       '{ b[strcspn(b, "\\r\\n")] = 0; char *t = strchr(b, \'|\'), o[96]; if (!t) { printf("%d\\n", vk_itemtype_of_name(b)); continue; } '
+                       '*t = 0; int r = vk_itemtype_readable(b, atoi(t + 1), o, sizeof o); printf("%d %s\\n", r, o); } }\n')
         subprocess.run([cc, '-I', tmp, '-I', str(ROOT / 'runtime'), str(src), str(ROOT / 'runtime/vk_itemtype_name.c'), '-o', str(exe)],
                        check=True)
-        out = subprocess.run([str(exe)], input='\n'.join(NAMES) + '\n', capture_output=True, text=True, check=True).stdout.split()
-    for (name, want), got in zip(NAMES.items(), map(int, out), strict=True):
+        ask = [*NAMES, *(f'{n}|{TYPES.index(t)}' for n, (t, _, _) in READABLE.items())]
+        out = subprocess.run([str(exe)], input='\n'.join(ask) + '\n', capture_output=True, text=True, check=True).stdout.splitlines()
+    for (name, want), got in zip(NAMES.items(), map(int, out[:len(NAMES)]), strict=True):
         is_ = TYPES[got] if got < len(TYPES) else None
         if is_ != want:
             bad.append(f'{name}: {is_}, not {want}')
-    print('\n'.join(bad) or f'{len(NAMES)} names, all right')
+    for (name, (_, text, body)), got in zip(READABLE.items(), out[len(NAMES):], strict=True):
+        if got != f'{body} {text}':
+            bad.append(f'{name}: {got}, not {body} {text}')
+    print('\n'.join(bad) or f'{len(NAMES) + len(READABLE)} names, all right')
     return bool(bad)
 
 

@@ -11,7 +11,7 @@
 // the Depths 1/240 s plays and 1/244 s crashes; other places take 1/280 s. The frame limit ends at 240 as well, so the lower limit
 // only matters when a few frames in a row come a little early.
 //
-// Frames count by the time they will be shown at, which the pacer decides (nvn_api_obj.c), not by when they are ready.
+// Frames count by the time they will be shown at, which the pacer decides (nvn_window.c), not by when they are ready.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>

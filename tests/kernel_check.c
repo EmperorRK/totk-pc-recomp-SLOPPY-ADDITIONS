@@ -60,7 +60,6 @@ void ipc_handle_closed(int kind, void *o) { ++*(int *)o; }
 void perf_main_thread(void) {}
 void perf_core_thread(int r) {}
 int64_t frame_step_world_us(void) { return 0; }
-int rt_kwork(void) { return 0; }
 int rt_ab(void) { return 0; }
 void rt_dispatch(CpuB *c) {}
 

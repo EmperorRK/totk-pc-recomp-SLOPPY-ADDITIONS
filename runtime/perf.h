@@ -72,4 +72,3 @@ void prof_write(void);                       // before the program ends in a way
 int rt_ab(void);                             // 1 in a B span
 int rt_knob(const char *name, const char *otherwise);   // the setting TOTK_<name>: 0, 1, or 2 for "ab". Reads it at each call
 #define RT_KNOB_ON(knob) ((knob) == 2 ? rt_ab() : (knob))
-int rt_kwork(void);                          // the knob TOTK_KWORK
