@@ -203,6 +203,11 @@ NEEDS = {
 }
 
 
+def unlisted():
+    files = (p.relative_to(ROOT / 'tests').with_suffix('').as_posix() for p in (ROOT / 'tests').rglob('*.py'))
+    return sorted(name for name in files if name.endswith(('_test', '_check')) and name not in TESTS)
+
+
 # ---- the runs
 
 class Result(NamedTuple):
@@ -280,6 +285,7 @@ def main():
     if args.list:
         for name, (which, needs, _, why) in TESTS.items():
             print(f'{name:30} {which:12} {needs or "-":14} {why}'.rstrip())
+        print(f'\nnot in this table, only to be started by hand: {", ".join(unlisted())}')
         return 0
     names = [n for n in map(str.strip, args.only.split(',')) if n] if args.only else list(TESTS)
     if unknown := [n for n in names if n not in TESTS]:

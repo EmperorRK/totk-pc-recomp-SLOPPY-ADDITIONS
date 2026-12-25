@@ -4,7 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+from runtime_parts import cut
+
 HARNESS = r"""
 #include <assert.h>
 #include <float.h>
@@ -56,10 +57,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cc', default='clang')
     args = parser.parse_args()
-    cfg = (ROOT / 'runtime/cfg.c').read_text()
-    color = (ROOT / 'runtime/vk_color.c').read_text()
-    numeric = cfg[cfg.index('static double default_number('):cfg.index('int cfg_bool(')]
-    reader = color[color.index('static int adjusting('):color.index('static void barrier(')]
+    numeric = cut('cfg.c', 'static double default_number', 'static double to_double', 'double cfg_double')
+    reader = cut('vk_color.c', 'static int adjusting')
     code = HARNESS.replace('NUMERIC_READERS', numeric).replace('COLOR_READER', reader)
     with tempfile.TemporaryDirectory(prefix='totk-color-') as tmp:
         folder = Path(tmp)
