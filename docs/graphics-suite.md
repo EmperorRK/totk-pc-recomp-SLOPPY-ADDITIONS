@@ -135,7 +135,11 @@ Full-resolution **XeGTAO** horizon-based AO with a depth-aware bilateral denoise
 
 ### Anti-aliasing and downscaling
 
-- **SMAA 1x** run pre-HUD at full resolution, off/low/medium/high/ultra.
+- **SMAA 1x** run pre-HUD at full resolution, off/low/medium/high/ultra. Low and medium treat every flat or steep run of
+  an edge by itself. High and ultra also follow a staircase of one- and two-pixel steps (`smaa_diagonal` in
+  `smaa_weight.comp`), lay one line from its first to its last step and give each pixel the area that line cuts off.
+  Against 16x16 supersampled edges at all angles (RMS error of 255, high): 35 without SMAA, 9 with it; 3 to 15 between
+  38 and 52 degrees, where the runs alone reach 17 to 21.
 - **Sharp SSAA downscaler** for when the game resolution exceeds the window: bilinear, Catmull-Rom or **Lanczos-3**.
 - **On:** the **Anti-aliasing** tab (Anti-aliasing and Supersampling); keys `smaa`, `downscaler` and `sharpness`.
 - **Cost:** SMAA shares the 0.56 ms with colour and present; the downscaler only runs when the game resolution
@@ -241,14 +245,19 @@ The change is made in the G-buffer after the game drew its water and before it l
 sun glint and fog follow.
 
 - **Finer waves** (`water_waves`): fourteen sizes of waves from 6 m to 30 cm on top of the game's, each at the speed waves
-  of that length have; they also bend the view of the bed.
+  of that length have; they also bend the view of the bed. Where they are too fine for a pixel, the surface turns a
+  little rougher instead, so far water sparkles less.
 - **Clear water** (`water_clarity`): the same water lets more light of the bed through.
 - **Water tint** (`water_tint`, `water_tint_color`): turquoise, blue, green, brown, violet or red, deeper with the depth.
 - **Light on the bed** (`water_caustics`): sunlight gathered by the waves, computed from their curvature, where the sun
   reaches the water.
+- **Shore foam** (`water_foam`): a ragged rim where the water ends and lines that run in to it, also around rocks, posts
+  and legs standing in the water. It follows the depth of the water, up to 120 m from the camera. Still pools have none.
+- **Light through waves** (`water_glow`): the sun behind a wave shines through the side turned to the camera, the more
+  the lower it stands.
 - **Raindrops on water** (`water_rain`): rings around drops within 40 m while it rains, under an open sky.
 - **On:** the *Water* group on the **Sky and weather** page, each 0 to 100, all 0 by default. `water_debug` shows the
-  light through the water before (red) and now (green) with the depth (blue), or the caustics alone (2).
+  light through the water before (red) and now (green) with the depth (blue), the caustics alone (2), or the foam (red), the light through waves (green) and the roughness (blue) (3).
 - **Cost:** 0.09 ms on an RTX 4090 at 2560x1440 output (a 2133x1199 scene) with every part at 100.
 - **Caveats:** the shape of the surface stays the game's: the waves change how it is lit, not its outline.
 ### Volumetric fog
@@ -839,7 +848,7 @@ the HeapDef, so the range itself is the only lever there is.
 | Sun rays | `sun_shafts` `shafts_debug` |
 | Light beams | `light_beams` `light_beams_debug` |
 | Wet surfaces | `wet_surfaces` `wet_puddles` `wet_always` `wet_debug` |
-| Realistic water | `water_waves` `water_clarity` `water_tint` `water_tint_color` `water_caustics` `water_rain` `water_debug` |
+| Realistic water | `water_waves` `water_clarity` `water_tint` `water_tint_color` `water_caustics` `water_foam` `water_glow` `water_rain` `water_debug` |
 | Volumetric fog | `vfog` `vfog_height` `vfog_start` `vfog_sun` `vfog_lamps` `vfog_tint` `vfog_hue` `vfog_debug` |
 | Cloud shadows | `cloud_shadows` |
 | Sky and environment colour | `sky_brightness` `sky_saturation` `sky_tint` `sky_hue` `env_brightness` `env_saturation` `env_tint` `env_hue` |

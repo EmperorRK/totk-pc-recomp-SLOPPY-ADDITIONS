@@ -16,6 +16,7 @@ jobs:
       - run: python tools/check_links.py
       - run: python tools/menu_map.py --check docs/settings-menu.md
       - run: python tools/check_release_docs.py
+      - run: python tests/platform_symbols_test.py
       - run: python tests/menu_reset_bindings_test.py --out build/menu-reset
       - run: python tests/input_binding_roundtrip_test.py --cc clang --out build/input-bindings
 

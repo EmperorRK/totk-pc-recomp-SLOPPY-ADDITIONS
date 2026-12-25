@@ -9,7 +9,8 @@
 // the pixels it shades, without redrawing the geometry.
 //
 // The mark: 0 nothing known (the shading does what it did without the layer). Else bits 3..7 name the kind (0..31)
-// and bits 0..2 the gloss, 1 (matt) to 7 (mirror); gloss 0 leaves the gloss to the kind.
+// and bits 0..2 the gloss, 1 (matt) to 7 (mirror); gloss 0 leaves the gloss to the kind. 248 to 255 name no kind but a
+// type of item whose gloss the player set (vk_itemtype.h VK_ITEM_MARK).
 //
 // A material map gives the mark per texel instead: material-maps/<texture name>.tga (or <16-digit id>.tga) beside
 // totk.ini, uncompressed 24- or 32-bit, laid out like the texture it belongs to (any size). Red is the kind times
@@ -84,15 +85,24 @@ uint8_t vk_matlayer_mark(uint64_t content_id);
 // 1 + the index of the texture's material map, 0 none.
 uint8_t vk_matlayer_map(uint64_t content_id);
 
-// Texture handles whose id (low 20 bits) is at least VK_MATL_OWN_ID name material map id - VK_MATL_OWN_ID, not a slot
-// of the game's texture pool (vk_exec_draw.c tex_info_full). VK_MATL_LUT_ID is the live 32x3 RGBA32F profile LUT,
+// Texture handles whose id (low 20 bits) is at least VK_MATL_OWN_ID name a texture of ours, not a slot of the game's
+// texture pool (vk_exec_draw.c tex_info_full): VK_MATL_MAP_ID + n is material map n, VK_MATL_TYPE_ID + t the value of
+// item type t (vk_itemtype.h; ids from 0xffefc to 0xffeff are free). VK_MATL_LUT_ID is the live 32x4 RGBA32F profile LUT,
 // VK_MATL_SUN_ID the lighting target's full-size copy with the detailed character shadows (vk_hwrt.c char_frame).
-enum { VK_MATL_OWN_ID = 0xfff00, VK_MATL_MAPS = 254, VK_MATL_LUT_ID = 0xfffff,
-       VK_MATL_SUN_ID = 0xffffe };
+enum { VK_MATL_OWN_ID = 0xffef0, VK_MATL_TYPE_ID = VK_MATL_OWN_ID, VK_MATL_MAP_ID = 0xfff00, VK_MATL_MAPS = 254,
+       VK_MATL_LUT_ID = 0xfffff, VK_MATL_SUN_ID = 0xffffe };
+// A survey numbers textures with every mark up to 254 (TOTK_MATL_SURVEY), so the item types stay out of it.
+int vk_matlayer_survey(void);
 // The view and image of own id (including VK_MATL_LUT_ID); 0 when it has none (not loaded, or failed).
 int vk_matlayer_own_view(int id, VkImageView *view, VkImage *image);
-// Live 32x3 RGBA32F profile LUT image view for compute shaders (vk_ssrt.c); 0 if unavailable.
+// Live 32x4 RGBA32F profile LUT image view for compute shaders (vk_ssrt.c); 0 if unavailable. Rows 0 to 2 hold the kinds'
+// profiles, row 3 in x the gloss of item types 0 to 7 (vk_itemtype.h VK_ITEM_MARK).
 int vk_matlayer_lut_view(VkImageView *view);
+// A shader's reflection text with one more combined texture: binding nb at this texture handle (gfx_shader.c handle_slot
+// makes the slot of it). malloc'd; NULL when res has no texture list.
+char *vk_matlayer_reflection(const char *res, uint32_t nb, int handle);
+// Sets item type type's gloss (vk_itemtype.h) in every shader. Saved with the profiles.
+void vk_matlayer_type_set(int type, float gloss);
 
 // Live material profile accessors (Materials menu page + materials.ini).
 VkMatlProfile vk_matlayer_profile_get(int kind);

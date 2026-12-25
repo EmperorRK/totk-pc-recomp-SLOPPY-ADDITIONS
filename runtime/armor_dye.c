@@ -106,6 +106,20 @@ void armor_dye_look(int look, int value, int own) {
     plat_mutex_unlock(&lock);
 }
 
+void armor_dye_outfit(const char actor[ARMOR_PARTS][ARMOR_ACTOR], const int dye[ARMOR_PARTS], const int look[ARMOR_LOOKS]) {
+    atomic_store(&used, 1);
+    plat_mutex_lock(&lock);
+    for (int p = 0; p < ARMOR_PARTS; p++) {
+        if (!actor[p][0] || dye[p] < 0 || dye[p] >= ARMOR_DYES) continue;
+        memcpy(state.actor[p], actor[p], ARMOR_ACTOR);   // armor_dye_apply drops the wish when Link wears another piece
+        want_dye[p] = state.dye[p] = dye[p];
+    }
+    for (int k = 0; look && k < ARMOR_LOOKS; k++)
+        if (look[k] >= 0) want_look[k].set = 1, want_look[k].value = look[k], want_look[k].own = 1;
+    atomic_store(&wishes, 1);
+    plat_mutex_unlock(&lock);
+}
+
 void armor_dye_shared(void) {
     plat_mutex_lock(&lock);
     if (known && state.zgw) want_shared = 1, atomic_store(&wishes, 1);
@@ -229,7 +243,7 @@ void armor_dye_apply(Cpu *c, const ArmorDyeGame *g) {
     }
     for (int k = 0; k < ARMOR_LOOKS; k++) {
         if (shared) write_look(c, g, &s, k, -1, 0), settle = SETTLE_FRAMES;
-        if (!look[k].set || !s.zgw) continue;
+        if (!look[k].set || !s.zgw || look[k].value > s.most[k]) continue;   // a shared outfit can ask for a color this ZGW lacks
         write_look(c, g, &s, k, look[k].value, look[k].own), settle = SETTLE_FRAMES;
         rt_log("armor dye: ZGW %s %d for %s", look_names[k], look[k].value, look[k].own ? "this outfit" : "every outfit");
     }

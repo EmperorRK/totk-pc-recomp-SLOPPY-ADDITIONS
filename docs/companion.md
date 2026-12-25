@@ -69,6 +69,36 @@ profiles are in `profiles` in the install folder, and the `profile_dir` line of 
 wrote that line yourself with a folder that is not one of the profiles, or set `TOTK_PROFILE_DIR` in the environment,
 the page says so and does not switch.
 
+### Share your mods as a list
+
+**Share mods** beside a profile saves a small `.totkmods` file: the names of the mods that are on, their order, their
+options and, for mods you installed from GameBanana in the companion, where to get them. It holds no mod files, folders of
+your PC or saves.
+
+**Load a mod list** makes a new profile from such a file. The page first compares it with your mods and names the ones you
+miss or have in another version. **Download** gets a missing mod when the list knows its GameBanana page; it stays off in
+your other profiles. Mods still missing are left out: install them later and load the list again. A list made for another
+game version says so. The switches for ZGW's own patches are not part of the list.
+
+### Start a profile directly
+
+**Shortcut** puts a shortcut on your desktop that starts the game with that profile, without opening this window. It keeps
+working after you rename the profile. If it cannot start the game (the game is already running, or the profile was removed),
+the Play page opens and says why.
+
+Steam, Playnite and other launchers can use the shortcut, or this command as a non-Steam game. It runs until the game
+closes. Leave the name out for the profile in use:
+
+- Windows: `<install>\build-kit\python\pythonw.exe -m installer.companion --install "<install>" --play "Profile name"`
+- Linux: `./SLOPPY-ADDITIONS-1.5.0-linux-x86_64.AppImage --companion --install "<install>" --play "Profile name"`
+
+### With a controller
+
+Press a button and the companion's window follows the controller: the D-pad or left stick moves between buttons, the bottom
+face button presses, the right one goes back, the shoulder buttons change the page and the right stick scrolls. Left and
+right change a list you stand on. It listens only while its window is in front. Typing a name, picking a file and the
+question before a removal still need a keyboard or mouse.
+
 ## Start settings
 
 The settings most people choose before they play: resolution, upscaler, frame generation, ray tracing, HDR, draw distance,

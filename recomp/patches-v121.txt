@@ -1432,7 +1432,7 @@ site autobuild_look main aefe04 1e2e1000 1e2703e0   # fmov s0, #1.0 -> fmov s0, 
 # two variants cannot be on together. The TOTK_CHEAT_<EFFECT>_<VALUE> switches are internal to the generated code; the
 # player's setting is the effect's own key (cheat_glider = 0, 1.5, 2 or 3).
 set native_timestop TOTK_CHEAT_TIMESTOP 0
-site native_timestop main b3920c bd403e68 d503201f   # the clock's delta read -> nop: time stands still
+site native_timestop main b3920c bd403e68 1e2703e8   # ldr s8, [x19, #0x3c] -> fmov s8, wzr: the clock steps by zero (a nop would add what the caller left in s8)
 set native_fall_damage TOTK_CHEAT_FALL_DAMAGE 0
 site native_fall_damage main 9e442c 35ffed88 17ffff6c   # cbnz -> b: always take the branch that skips the damage
 set native_stealth TOTK_CHEAT_STEALTH 0
@@ -1618,8 +1618,8 @@ site mapview main 1aac6e8 2d411504 @page:x8 bd409d04 bd40a505 90016108 91078108 
 site mapview main 1aac6f4 2d400d02 @page:x8 bd409902 bd40a103 90016108 91078108   # ldp s2, s3, [x8]
 
 # World time hold (runtime/world_env.c, the Cheats tab's World group "Time of day"): the clock step's load at the Time
-# stop cheat's site becomes `fmov s8, wzr`, so the world clock advances by exactly zero while an hour is held. The
-# cheat's `nop` leaves s8 as the caller had it. The runtime switches the set; it is off by default and sits at the end
+# stop cheat's site becomes `fmov s8, wzr`, so the world clock advances by exactly zero while an hour is held, as with
+# the Time stop cheat, which has the same word. The runtime switches the set; it is off by default and sits at the end
 # of the table, so the sets before it keep their numbers. While it is on, world_env.c switches the Day length set
 # (earlier in the file, so they would win the site) off and back afterwards.
 set world_time_hold TOTK_WORLD_TIME_HOLD 0

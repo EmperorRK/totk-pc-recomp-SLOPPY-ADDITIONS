@@ -1,5 +1,5 @@
 // The parts of platform.h built on its locks rather than on the OS: recursive mutexes, one-time initialisation and
-// events. Every OS shares them.
+// events, and the read counts no OS keeps. Every OS shares them.
 #include "platform.h"
 
 // ---- recursive mutex: owner is the holder's thread id (0 when free); only the holder writes depth.
@@ -97,4 +97,11 @@ int plat_event_wait_ns(PlatEvent *e, uint64_t ns) {
     if (got && !e->manual) e->set = 0;
     plat_mutex_unlock(&e->m);
     return got;
+}
+
+// ---- guest read counts: no OS counts them, so every caller reads zeros.
+
+void plat_mem_read_stats(uint64_t *reads, uint64_t *slow, uint64_t *max_ns, int reset) {
+    (void)reset;
+    *reads = *slow = *max_ns = 0;
 }

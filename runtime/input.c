@@ -42,6 +42,8 @@
 #include "nvn_api.h"
 #include "ui/menu.h"
 #include "vk.h"
+#include "vk_itemtype.h"
+#include "vk_matlayer.h"
 #include "platform/platform.h"
 #include "gameplay_tweaks.h"
 #include "problem_report.h"
@@ -148,7 +150,7 @@ static int pad_now_on;               // a gamepad is open and connected; under l
 // when it starts, as the load ends at another tick in each run.
 // at, hold: ticks, or microseconds of the world clock when timed.
 // stick: 0 a button, 1 and 2 the sticks, 3 MOUSE, 4 WHEEL, 5 and 6 QUICKSAVE and QUICKLOAD, 7 TELEPORT, 8 CAMERA, 9 SPAWN and ACTOR,
-// 10 PAUSE, 11 GOTO (east, north, height), 12 PATH, 13 ANIM, 14 CHEAT, 15 FLIGHT, 16 SET
+// 10 PAUSE, 11 GOTO (east, north, height), 12 PATH, 13 ANIM, 14 CHEAT, 15 FLIGHT, 16 SET, 17 GLOSS (x: the type of item, y: percent)
 // (v: the position, then the camera's target).
 typedef struct { uint64_t at, hold; int bit, stick, timed; int32_t x, y; int logged; double v[6]; char text[400]; } ScriptEv;
 static const struct { const char *name; int bit; } script_buttons[] = {
@@ -227,6 +229,14 @@ static void script_load(void) {
             for (char *k = key; *k; k++) *k = (char)toupper((unsigned char)*k);
             e.stick = 16, e.hold = 1;
             snprintf(e.text, sizeof e.text, "SET %s=%s", strncmp(key, "TOTK_", 5) ? key : key + 5, value);
+        } else if (!strcmp(name, "GLOSS")) {   // GLOSS <type> <percent>: the Materials page's gloss of a type of item
+            char type[32];
+            if (sscanf(line + off, " %31s %ld", type, &a) != 2 || (e.x = vk_itemtype_key_of(type)) < 0) {
+                rt_log("input: script line %d: GLOSS needs <type> <percent>", ln);
+                continue;
+            }
+            e.stick = 17, e.hold = 1, e.y = (int32_t)a;
+            snprintf(e.text, sizeof e.text, "GLOSS %s %d", type, e.y);
         } else if (!strcmp(name, "QUICKSAVE") || !strcmp(name, "QUICKLOAD")) {
             e.stick = name[5] == 'S' ? 5 : 6, e.hold = 1;   // once, as quicksave's keys
             snprintf(e.text, sizeof e.text, "%s", name);
@@ -300,7 +310,7 @@ static void script_apply(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
             const char *eq = strchr(e->text, '=');
             snprintf(key, sizeof key, "TOTK_%.*s", (int)(eq - e->text - 4), e->text + 4);
             cfg_set(key, eq + 1);
-        }
+        } else if (e->stick == 17) vk_matlayer_type_set(e->x, (float)e->y / 100.0f);
         else if (e->stick == 9) {
             int ok = e->text[0] == 'A' ? actor_tools_command(e->text + 6) : spawner_command(e->text + 6);
             if (!ok) rt_log("input: script: refused %s", e->text);
