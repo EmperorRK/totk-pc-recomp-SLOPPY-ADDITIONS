@@ -1,14 +1,14 @@
-// Vulkan surface and swapchain, present blit, 60 Hz vsync thread, focus: the window-system-free half of the window
+// Vulkan surface and swapchain, present blit, focus: the window-system-free half of the window
 // (the other half: gfx_window_win.c with Win32, gfx_window_sdl.c with SDL, through gfx_wsys.h).
 // Swapchain set-up ported from LAS Recomp, runtime/nvn/vulkan/device.c:254-330 (https://github.com/peiikai/LASRecomp @
-// da35b83a9611d046a9a681aae668d7085954d37f, MIT, Copyright (c) 2026 Peiikai). Focus and vsync behaviour from
+// da35b83a9611d046a9a681aae668d7085954d37f, MIT, Copyright (c) 2026 Peiikai). Focus behaviour from
 // MacNativeGames, games/totk/runtime/frontend.m:88-97, 175-176, 350-352 (https://github.com/ly05010419/MacNativeGames @
 // b75be8cfa704df3701e86130c8ced268e79d6b11, MIT, Copyright (c) 2026 MacNativeGames contributors).
 //
-// Threads: the window thread (the back end's) owns the window and never runs guest code. The vsync thread signals the
-// bound system events. Presents come from any host thread (the back end's present worker) and take g_pl; every queue
-// submission takes the recursive queue lock (vk_queue_lock). The swapchain is rebuilt lazily: a resize only marks it
-// dirty (gfx_window_mark_dirty), the next present (or gfx_window_resize) rebuilds it.
+// Threads: the window thread (the back end's) owns the window and never runs guest code. Presents come from any host
+// thread (the back end's present worker) and take g_pl; every queue submission takes the recursive queue lock
+// (vk_queue_lock). The swapchain is rebuilt lazily: a resize only marks it dirty (gfx_window_mark_dirty), the next
+// present (or gfx_window_resize) rebuilds it.
 //
 // The in-game menu (ui/menu.h) draws over the game image in the present's command buffer, after the blit. The window's
 // size and fullscreen state are the settings TOTK_WINDOW_SIZE and TOTK_FULLSCREEN, which the back end applies at start
@@ -44,8 +44,6 @@
 
 #define FRAMES 2
 #define MAX_IMAGES 16
-#define VSYNC_NS 1000000000ull
-#define VSYNC_HZ 60
 
 // ---- queue lock
 // The recorder queues the parts it records and submits them later (vk_rec.c rec_submit): the first lock of a thread
@@ -79,7 +77,7 @@ static volatile int32_t g_dirty;               // the window was resized; swapch
 static volatile int32_t g_restart;             // gfx_window_request_restart: closing the window starts the game again
 static volatile int32_t g_focused = 1;
 static volatile int32_t g_focus_msgs;
-static PlatRMutex g_start_lock;       // gfx_window_start / vsync start
+static PlatRMutex g_start_lock;       // gfx_window_start
 static int g_started;
 
 void gfx_window_mark_dirty(void) { plat_xchg32(&g_dirty, 1); }
@@ -233,79 +231,6 @@ static volatile uint32_t g_rv_newest;
 static uint32_t g_rv_pending[FRAMES];        // per fence slot: the sequence its submission writes
 static struct { int w, h, hdr; VkFormat fmt; uint64_t t_ns, frame; } g_rv_meta[RV_SLOTS];
 static PlatMutex g_rv_read = PLAT_MUTEX_INIT;   // a reader's copy against free_recvid (the device going away)
-
-// ---- vsync
-static PlatMutex g_vs_lock = PLAT_MUTEX_INIT;
-static uint64_t g_vs_ev[16];
-static int g_vs_nev;
-static volatile int32_t *g_vs_ctr[4];
-static int g_vs_nctr;
-static volatile int64_t g_ticks;
-static volatile int64_t g_vs_start_ns;
-static int g_vs_started;
-
-static void vsync_main(void *arg) {
-    (void)arg;
-    plat_thread_priority(PLAT_PRIO_HIGHEST);
-    uint64_t n = 0;
-    for (;;) {
-        uint64_t start = (uint64_t)g_vs_start_ns;
-        uint64_t due = start + (n + 1) * VSYNC_NS / VSYNC_HZ;
-        uint64_t now = kern_now_ns();
-        if (now > due + 100000000ull) {                  // the process stalled: restart the schedule, no catch-up burst
-            g_vs_start_ns = (int64_t)(now - (n + 1) * VSYNC_NS / VSYNC_HZ);
-        } else if (due > now) {
-            plat_wait_ns(due - now);
-        }
-        n++;
-        plat_xchg64(&g_ticks, (int64_t)n);
-        uint64_t ev[16];
-        volatile int32_t *ctr[4];
-        int ne, nc;
-        plat_mutex_lock_shared(&g_vs_lock);
-        ne = g_vs_nev;
-        nc = g_vs_nctr;
-        memcpy(ev, g_vs_ev, sizeof ev);
-        memcpy(ctr, g_vs_ctr, sizeof ctr);
-        plat_mutex_unlock_shared(&g_vs_lock);
-        for (int i = 0; i < nc; i++) plat_inc32(ctr[i]);
-        for (int i = 0; i < ne; i++) kern_signal_system_event(ev[i]);
-    }
-    return;
-}
-
-static void vsync_ensure(void) {
-    plat_rmutex_lock(&g_start_lock);
-    if (!g_vs_started) {
-        g_vs_started = 1;
-        g_vs_start_ns = (int64_t)kern_now_ns();
-        if (!plat_thread_spawn(vsync_main, NULL, "vsync", 0)) rt_fatal("gfx: cannot start the vsync thread");
-    }
-    plat_rmutex_unlock(&g_start_lock);
-}
-
-void gfx_vsync_bind(uint64_t system_event) {
-    plat_mutex_lock(&g_vs_lock);
-    int have = 0;
-    for (int i = 0; i < g_vs_nev; i++) have |= g_vs_ev[i] == system_event;
-    if (!have) {
-        if (g_vs_nev == 16) rt_fatal("gfx: more than 16 vsync events");
-        g_vs_ev[g_vs_nev++] = system_event;
-    }
-    plat_mutex_unlock(&g_vs_lock);
-    vsync_ensure();
-}
-
-void gfx_vsync_bind_counter(volatile int32_t *counter) {
-    plat_mutex_lock(&g_vs_lock);
-    if (g_vs_nctr == 4) rt_fatal("gfx: more than 4 vsync counters");
-    g_vs_ctr[g_vs_nctr++] = counter;
-    plat_mutex_unlock(&g_vs_lock);
-    vsync_ensure();
-}
-
-uint64_t gfx_vsync_ticks(void) { return (uint64_t)plat_cas64(&g_ticks, 0, 0); }
-uint64_t gfx_vsync_time_ns(uint64_t tick) { return (uint64_t)g_vs_start_ns + tick * VSYNC_NS / VSYNC_HZ; }
 
 // ---- focus
 int gfx_window_focused(void) { return g_focused; }
@@ -1723,5 +1648,5 @@ void gfx_window_start(void) {
                g_sc_ext.height, (int)g_sc_fmt);
     }
     plat_rmutex_unlock(&g_start_lock);
-    vsync_ensure();
+    gfx_vsync_start();
 }
