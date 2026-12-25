@@ -1,6 +1,6 @@
 #version 450
-// Detailed character shadows (hwrt_chars), second pass: evens out hwrt_char_trace.comp's few rays a pixel and lays the
-// sun visibility into a full-size copy of the game's half-size lighting target.
+// Detailed character shadows (hwrt_chars), second pass, in two steps: evens out hwrt_char_trace.comp's few rays a pixel
+// and, in the second step, lays the sun visibility into a full-size copy of the game's half-size lighting target.
 //
 // That target's alpha is the sun visibility the lighting composite multiplies the direct sunlight by
 // (hwrt_sunlight.frag). The character draws of the composite read the copy in its place (vk_hwrt.c vk_hwrt_char_draw):
@@ -16,45 +16,59 @@ layout(binding = 4, rgba8) uniform writeonly image2D u_char;   // full size: r s
 
 layout(push_constant) uniform CharFilterPC {
     vec4 p;   // x, y: the scene's size, z: far plane, w: near plane
-    vec4 q;   // x: strength of the sun shadows (0..1), y: 1 write the copy, z: 1 test view 22 (no direct sunlight)
+    vec4 q;   // x: strength of the sun shadows (0..1), y: 1 write the copy, z: 1 test view 22 (no direct sunlight), w: 1 the second step
 } pc;
 
 float lin_z(float d) { return d * (pc.p.z - pc.p.w) + pc.p.w; }
 
+// Close to the camera the first step's pixels cover a few millimetres of skin, less than the grain of the rays. There the
+// second step spreads the kernel out over what the first one has evened, its samples about a millimetre and a half apart.
+int far_step(float z) { return clamp(int(0.0015 * pc.p.y / (z * 0.93) + 0.5), 1, 4); }
+
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy), lim = ivec2(pc.p.xy) - 1;
     if (any(greaterThan(p, lim))) return;
-    vec4 raw = texelFetch(u_raw, p, 0);
+    bool second = pc.q.w > 0.5;
+    vec4 raw = texelFetch(u_raw, p, 0), res = raw;
     vec4 light = pc.q.y > 0.5 ? textureLod(u_light, (vec2(p) + 0.5) / pc.p.xy, 0.0) : vec4(1.0);
-    vec3 res = raw.rgb;
     if (raw.b > 0.0) {
         float z0 = lin_z(texelFetch(u_depth, p, 0).x);
+        int far = far_step(z0), stride = second ? far : 1;
         // Two surfaces of a body a couple of centimetres apart in depth are two surfaces
         float inv_dz = 1.0 / (0.012 + z0 * 0.004);
         // The sun's shadow keeps its edges (5x5); the occlusion is soft by nature and takes the wider kernel, which
         // the grain of its eight rays needs on smooth skin
         const float gs[4] = float[4](1.0, 0.7, 0.3, 0.0), go[4] = float[4](1.0, 0.9, 0.7, 0.45);
-        vec2 acc = vec2(0.0), wsum = vec2(0.0);
-        float known = 0.0;
-        for (int dy = -3; dy <= 3; dy++)
-            for (int dx = -3; dx <= 3; dx++) {
-                ivec2 q = clamp(p + ivec2(dx, dy), ivec2(0), lim);
-                vec4 s = texelFetch(u_raw, q, 0);
-                if (s.b <= 0.0) continue;
-                float dz = (lin_z(texelFetch(u_depth, q, 0).x) - z0) * inv_dz;
-                vec2 w = vec2(gs[abs(dx)] * gs[abs(dy)], go[abs(dx)] * go[abs(dy)]) * exp(-dz * dz);
-                acc += s.rg * w;
-                wsum += w;
-                known += s.a * w.x;
-            }
-        res.rg = acc / max(wsum, vec2(1e-4));
+        if (!second || far > 1) {
+            vec2 acc = vec2(0.0), wsum = vec2(0.0);
+            float known = 0.0, soft = 0.0;
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 3; dx++) {
+                    ivec2 q = clamp(p + ivec2(dx, dy) * stride, ivec2(0), lim);
+                    vec4 s = texelFetch(u_raw, q, 0);
+                    if (s.b <= 0.0) continue;
+                    float dz = (lin_z(texelFetch(u_depth, q, 0).x) - z0) * inv_dz;
+                    float o = go[abs(dx)] * go[abs(dy)];
+                    vec2 w = vec2(second ? o : gs[abs(dx)] * gs[abs(dy)], o) * exp(-dz * dz);
+                    acc += s.rg * w;
+                    wsum += w;
+                    known += s.a * w.x;
+                    soft += 4.0 * s.r * (1.0 - s.r) * w.x;
+                }
+            vec2 even = acc / max(wsum, vec2(1e-4));
+            // The sun takes the wide step only where the shadow's edge is wide. There the pixels' own values lie between
+            // lit and dark, while at a crisp edge each is one or the other: the first step's measure, handed on in blue
+            // (so close to the camera the weight that stands there is 1)
+            if (second) res = vec4(mix(raw.r, even.r, smoothstep(0.10, 0.35, raw.b)), even.g, 1.0, raw.a);
+            else res = vec4(even, far > 1 ? max(soft / max(wsum.x, 1e-4), 1.0 / 255.0) : raw.b, known / max(wsum.x, 1e-4));
+        }
         float sun = mix(1.0, res.r, pc.q.x);
         // Without an answer from the shadow map the game's own shadow stays, the darker of the two. Where the map ends
-        // it answers for some pixels and not for their neighbours: the share that has an answer blends the two shadows,
-        // where a choice per pixel would show as a pattern of dots
-        sun = mix(min(sun, light.a), sun, known / max(wsum.x, 1e-4));
-        light.a = pc.q.z > 0.5 ? 0.0 : mix(light.a, sun, raw.b);
+        // it answers for some pixels and not for their neighbours: the share that has an answer (alpha) blends the two
+        // shadows, where a choice per pixel would show as a pattern of dots
+        sun = mix(min(sun, light.a), sun, res.a);
+        light.a = pc.q.z > 0.5 ? 0.0 : mix(light.a, sun, res.b);
     }
-    imageStore(u_char, p, vec4(res, 1.0));
+    imageStore(u_char, p, res);
     if (pc.q.y > 0.5) imageStore(u_copy, p, light);
 }

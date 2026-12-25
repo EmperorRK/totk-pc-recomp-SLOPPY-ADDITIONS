@@ -2093,7 +2093,8 @@ typedef struct {
 typedef char char_ubo_size_check[(sizeof(CharUbo) == 400u) ? 1 : -1];
 #define CHAR_UBO_RING   8u     // as RT_MAT_META_RING
 #define CHAR_UBO_STRIDE 512u   // over every device's alignment of a uniform block's offset (256 at most)
-enum { CHAR_RAW, CHAR_COPY, CHAR_RES, CHAR_IMGS };   // the trace's output, the lighting target's copy, the filtered signal
+enum { CHAR_RAW, CHAR_COPY, CHAR_RES, CHAR_IMGS };   // the trace's output and in the end the filtered signal, the lighting
+                                                     // target's copy, the filter's first step
 
 // Close shadows on skin (hwrt_char_trace.comp SKIN). TOTK_CHAR_SKIN: 0 to 3, "cycle" for each in turn, a
 // second long, or "ab" for 0 against 2 in the blocks of an A/B run (perf.c rt_ab).
@@ -2199,7 +2200,7 @@ static VkWriteDescriptorSet char_write(uint32_t b, VkDescriptorType t, const VkD
 
 // Traces the characters of the frame trace_frame has just built the scene of. light: 1 when the composite is still to
 // come and the sun shadows are asked for, so the lighting target's copy is wanted (H.ch_light). H.ch_ready: H.ch_view
-// [CHAR_RES] holds this frame's characters.
+// [CHAR_RAW] holds this frame's characters.
 static void char_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *s, int light) {
     if (!s->chars || H.ch_failed || !H.traced || !H.tr_tris) return;
     VkCtx *c = vk_ctx();
@@ -2285,16 +2286,24 @@ static void char_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *s, int li
     mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     span = vk_prof_begin(cb, PROF_RT_DENOISE);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_ch[1]);
-    VkDescriptorImageInfo raw_in = {H.near_samp, H.ch_view[CHAR_RAW], G}, lit = {H.lin_samp, light ? sun : H.tr_depth, G},
-                          copy = {VK_NULL_HANDLE, H.ch_view[CHAR_COPY], G}, res = {VK_NULL_HANDLE, H.ch_view[CHAR_RES], G};
-    VkWriteDescriptorSet wf[5] = {char_write(0, S, &raw_in, NULL), char_write(1, S, &depth, NULL),
-                                  char_write(2, S, &lit, NULL), char_write(3, I, &copy, NULL),
-                                  char_write(4, I, &res, NULL)};
-    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_ch[1], 0, 5, wf);
-    float pc[8] = {(float)W, (float)Hh, j->pc[2], j->fr.znear, s->strength > 1.0f ? 1.0f : s->strength,
-                   light ? 1.0f : 0.0f, s->debug == 22 || s->debug >= 26 ? 1.0f : 0.0f, 0.0f};
-    vkCmdPushConstants(cb, H.l_ch[1], VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
-    vkCmdDispatch(cb, (W + 7u) / 8u, (Hh + 7u) / 8u, 1);
+    // Two steps: the trace's image to CHAR_RES, then back into it, which leaves the result in CHAR_RAW
+    for (int step = 0; step < 2; step++) {
+        VkDescriptorImageInfo raw_in = {H.near_samp, H.ch_view[step ? CHAR_RES : CHAR_RAW], G},
+                              lit = {H.lin_samp, light ? sun : H.tr_depth, G},
+                              copy = {VK_NULL_HANDLE, H.ch_view[CHAR_COPY], G},
+                              res = {VK_NULL_HANDLE, H.ch_view[step ? CHAR_RAW : CHAR_RES], G};
+        VkWriteDescriptorSet wf[5] = {char_write(0, S, &raw_in, NULL), char_write(1, S, &depth, NULL),
+                                      char_write(2, S, &lit, NULL), char_write(3, I, &copy, NULL),
+                                      char_write(4, I, &res, NULL)};
+        rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_ch[1], 0, 5, wf);
+        float pc[8] = {(float)W, (float)Hh, j->pc[2], j->fr.znear, s->strength > 1.0f ? 1.0f : s->strength,
+                       light && step ? 1.0f : 0.0f, s->debug == 22 || s->debug >= 26 ? 1.0f : 0.0f, (float)step};
+        vkCmdPushConstants(cb, H.l_ch[1], VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+        vkCmdDispatch(cb, (W + 7u) / 8u, (Hh + 7u) / 8u, 1);
+        if (!step)
+            mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, CS,
+                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    }
     vk_prof_end(cb, &span, 1);
     mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -2372,7 +2381,7 @@ static void denoise_composite(VkExec *ex, const VkExecJob *j, const HwrtSnap *sp
         {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
         {VK_NULL_HANDLE, scene_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.near_samp, mv_view ? mv_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
-        {H.near_samp, ch ? H.ch_view[CHAR_RES] : depth_view, VK_IMAGE_LAYOUT_GENERAL}};
+        {H.near_samp, ch ? H.ch_view[CHAR_RAW] : depth_view, VK_IMAGE_LAYOUT_GENERAL}};
     VkWriteDescriptorSet w_den[7] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 6, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[6]},
