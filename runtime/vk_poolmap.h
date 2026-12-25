@@ -2,7 +2,7 @@
 // threads, while the game makes and gives up pools.
 //
 // This is the quick way for the common case only. When it has no answer, the caller looks into the index of all pools
-// under its lock (vk_memory.c, nvn_pool_index.h). When it has one, it is the one the index gives.
+// under its lock (vk_pools.c, nvn_pool_index.h). When it has one, it is the one the index gives.
 #ifndef VK_POOLMAP_H
 #define VK_POOLMAP_H
 #include "vk.h"

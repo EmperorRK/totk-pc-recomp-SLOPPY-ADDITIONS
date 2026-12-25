@@ -287,7 +287,7 @@ typedef struct {
     int cls;
     void *pool;   // the imported pool record behind the span (NULL for device memory)
 } VkMemSpan;
-// Traffic census (vk_memory.c vk_mem_census): bytes the replay binds or copies, by pool class and use. Imported pools by
+// Traffic census (vk_census.c): bytes the replay binds or copies, by pool class and use. Imported pools by
 // their CPU access flag; DEVICE is physical memory (directly or through a virtual pool); SCRATCH the replay's transient
 // copies. CPU_READ counts bytes host code reads from pool storage in place of the GPU (misaligned binds, byte indices,
 // counter words); GPU_WRITE what copies, fills, counter reports and uniform updates write.

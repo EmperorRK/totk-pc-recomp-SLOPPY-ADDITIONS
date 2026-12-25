@@ -771,7 +771,6 @@ static const char *const known[] = {
     "PLUGIN_TICK_OFFSET",
     "PLUGIN_TRACE",
     "POINTER_IMAGE",
-    "POOL_FINI_MARKER",
     "PRESENT_READY",
     "PREWARM_WAIT",
     "PREWARM_XLATE",
