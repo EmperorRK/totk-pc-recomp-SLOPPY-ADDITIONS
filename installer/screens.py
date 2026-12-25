@@ -3,7 +3,7 @@
 A game resolution of another shape than 16:9 takes romfs-patches-<w>x<h>, the UI laid out for that shape
 (tools/make_romfs_patches.py --aspect), and the prompts' folder of that shape (romfs-patches-<style>-<w>x<h>). The
 layout depends only on the aspect ratio (tools/ultrawide_layout.py apply), so the setup writes one folder per shape,
-named after the shape's size in ASPECT_SIZES (shape_size); runtime/romfs.c overlay_init maps the game resolution the
+named after the shape's size in ASPECT_SIZES (shape_size); runtime/rom_patches.c rom_patches_load maps the game resolution the
 same way (cfg.c cfg_shape_size). It writes them only for the shapes of the connected displays and the totk.ini
 output_res, and the prompts' ones only for the style totk.ini selects (prompts_style).
 """

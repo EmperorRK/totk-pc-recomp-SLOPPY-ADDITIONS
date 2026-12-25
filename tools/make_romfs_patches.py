@@ -1,6 +1,6 @@
 # Adapted from MacNativeGames games/totk/scripts/make_romfs_patches.py @ ebe621d (MIT, Copyright (c) 2026
 # MacNativeGames contributors).
-"""Build the 60 fps RomFS overlay for TotK 1.1.0, 1.2.1 or 1.4.3 (runtime/romfs.c, TOTK_ROMFS_PATCHES).
+"""Build the 60 fps RomFS overlay for TotK 1.1.0, 1.2.1 or 1.4.3 (runtime/rom_patches.c, TOTK_ROMFS_PATCHES).
 
 UI/LayoutArchive/Common.Product.<110 or 140>.Nin_NX_NVN.blarc.zs: the weapon / shield / material quick menus capture the game
 picture for their background when the panes C_CaptureBG_00, C_CaptureClearBG_00 and P_CaptureClearBG_00 become
@@ -18,7 +18,7 @@ that multiply; the same input is rewired here as 1.4.3 has it, in each pack that
 - Colgera (issue #1789), AI/DungeonBossRito.MoveControlCct.module.ainb: RotateAngularSpeed of node 2 reads the module
   parameter CurRotSpeed instead of node 77 (CurRotSpeed * step rate). At 60 fps Colgera turned at half speed, flew
   circles twice as wide and in phase 2 never came close enough to start its tornado attack.
-The manifest tags these rows with ai_turn_fix, so runtime/romfs.c overlay_load can omit them when
+The manifest tags these rows with ai_turn_fix, so runtime/rom_patches.c load_row can omit them when
 ai_turn_fix = 0 without rebuilding the other overlays. --ai-turn-fix 0 omits them at generation too.
 
 1.2.1 only, the Tenbez Shrine launchers (MAP_FIXES, issue #1215; the code half is the shutter set of
@@ -27,27 +27,27 @@ with MoveDis 3 a Speed of 1.0000001 (0x3f800001, one step above their default 1.
 to scale their speed by the frame rate. 1.4.3 marks them with shouldUseOunceSpeed instead. The file keeps its size, so
 the resource size table holds: the actor Rotate array at 0x13f4 is the same three floats as the one at 0x136c, so its
 reference points there and the new Dynamic map {MoveDis: 3.0, Speed} takes its 20 bytes; both launchers point at it. The
-manifest tags the row with shutter_fix, which runtime/romfs.c omits when shutter_fix = 0. --shutter-fix 0 omits it at
+manifest tags the row with shutter_fix, which runtime/rom_patches.c omits when shutter_fix = 0. --shutter-fix 0 omits it at
 generation too.
 A member whose contents differ from the 1.2.1 one stops the run, as a missing quick-menu member does.
 
 1.2.1 and 1.4.3, faster quick menus (tools/fast_quick_menu.py): the weapon, bow, shield and material menus open
 without their opening animation, and they and the ability wheel close when the d-pad is let go, without waiting for the
 equip to finish. Ten Sequence/*.module.ainb files are edited in place (loose files, stored without compression). The
-manifest tags their rows with fast_quick_menu, which runtime/romfs.c overlay_load leaves out unless fast_quick_menu = 1.
+manifest tags their rows with fast_quick_menu, which runtime/rom_patches.c load_row leaves out unless fast_quick_menu = 1.
 --fast-quick-menu 0 omits them at generation too.
 
 --aspect <w>x<h> (a game resolution of another shape than 16:9, such as 3440x1440 or 1280x800) also lays the UI out
 for that shape (tools/ultrawide_layout.py): menus keep their 16:9 proportions in the middle, full-screen backgrounds
 cover the screen and the HUD moves to the screen's corners (wider) or its top and bottom edges (narrower). totk.exe
-loads that overlay from romfs-patches-<w>x<h> when the game resolution is that size (runtime/romfs.c overlay_init);
+loads that overlay from romfs-patches-<w>x<h> when the game resolution is that size (runtime/rom_patches.c rom_patches_load);
 the camera's side of it is the patch set aspect (recomp/patches-v121.txt, patches-v143.txt).
 --hud 21:9 | 16:9 (with --aspect, a screen wider than that; default full) keeps the HUD within the middle 21:9 or 16:9 of
 the screen instead of its corners (totk.ini hud_width). The folder is romfs-patches-<w>x<h>-hud21x9 or -hud16x9, which
-runtime/romfs.c overlay_init loads in place of romfs-patches-<w>x<h> when hud_width asks for it.
+runtime/rom_patches.c rom_patches_load loads in place of romfs-patches-<w>x<h> when hud_width asks for it.
 
 --prompts xbox | xbox-label: the same overlay with Xbox button icons in the game's prompts, for prompts = xbox
-(runtime/romfs.c overlay_init loads romfs-patches-xbox or romfs-patches-xbox-label in place of romfs-patches). Drawn
+(runtime/rom_patches.c rom_patches_load loads romfs-patches-xbox or romfs-patches-xbox-label in place of romfs-patches). Drawn
 from the game's own files on the player's machine, nothing added (tools/button_icons.py, which needs fontTools):
 - both: L, R, ZL, ZR, Plus, Minus and the d-pad become LB, RB, LT, RT, Menu, View and a cross in the button font
   (scft/External.bfotf, the same font in each Font/Font*.Nin_NX_NVN.bfarc.zs), and L and ZL in the button guide's images
@@ -101,7 +101,7 @@ and -hud<a>x<b> with --hud), and <out>/manifest.tsv (path, size, SHA-256 of the 
 
 The files go into <out>.part-<pid> beside <out>, which is renamed to <out> once complete (publish), so a folder is
 never seen half written and two runs for one folder do not mix their files. Without --background an older <out> is
-removed first (the setup and a source build replace it). --background is the game's (runtime/romfs.c
+removed first (the setup and a source build replace it). --background is the game's (runtime/rom_folders.c
 romfs_folders_prepare, for a folder the settings need and the install lacks): it runs at a lower priority, does
 nothing when <out> has a manifest at its start, and drops its own result when another run finished <out> first, so a
 folder a running game loaded (whose files totk.exe checks again on every open) is never written into. A .part folder
@@ -155,7 +155,7 @@ ap.add_argument('--archive', type=Path,
                 help='a mod\'s UI/LayoutArchive/Common archive (.blarc.zs) to edit instead of the game\'s: an edit '
                      'is made where the mod kept the game\'s value and skipped (listed in the summary) where it changed '
                      'it. The manifest\'s original SHA-256 is the mod file\'s. With --prompts the button icons go '
-                     'on the mod\'s copy too (runtime/romfs.c prompts_mod_files)')
+                     'on the mod\'s copy too (runtime/rom_patches.c prompts_on_mods)')
 ap.add_argument('--mals', type=Path, action='append', default=[],
                 help='with --prompts: a mod\'s Mals/<language>.Product.<n>.sarc.zs to put the diamond\'s letters in '
                      'instead of the game\'s, named as the game\'s file is (repeatable)')
@@ -179,7 +179,7 @@ if HUD_CAP is not None:
     if HUD_CAP >= width / height * 0.99:
         ap.error(f'--hud {args.hud} is not narrower than a {width}x{height} screen (that is --hud full)')
 if not args.out:
-    # Match runtime/romfs.c overlay_init, preserving the default 16:9 overlay.
+    # Match runtime/rom_patches.c rom_patches_load, preserving the default 16:9 overlay.
     name = f'romfs-patches-{args.prompts}' if args.prompts else 'romfs-patches'
     if args.aspect: name += '-' + args.aspect
     if args.hud != 'full': name += '-hud' + args.hud.replace(':', 'x')
@@ -566,9 +566,9 @@ with (args.romfs / 'romfs.bin').open('rb') as image:
     originals = {path: read(path) for path in [ARCHIVE] + prompt_files + ai_packs + map_files + QUICK_MENU}
 unknown = sorted(set(MOD_MALS) - set(MALS if letter_panes else []))
 if unknown: raise SystemExit(f'--mals: {", ".join(unknown)} is not a message archive these prompts change')
-for path, mod in MOD_MALS.items():   # the letters go into the mod's copy (runtime/romfs.c prompts_mod_files)
+for path, mod in MOD_MALS.items():   # the letters go into the mod's copy (runtime/rom_patches.c prompts_on_mods)
     originals[path] = mod.read_bytes()
-if args.archive:   # a mod's copy (runtime/romfs.c layout_overlay); its frame may carry no dictionary or content size
+if args.archive:   # a mod's copy (runtime/rom_patches.c layout_on_mod); its frame may carry no dictionary or content size
     originals[ARCHIVE] = args.archive.read_bytes()
 raw = originals[ARCHIVE]
 info = zstd.get_frame_info(raw)

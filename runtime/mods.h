@@ -4,7 +4,7 @@
 // setup joins RomfsLiteEX's parts into romfs first, installer/romfslite.py). ExeFS patch
 // files (.ips, .pchtxt) for the game's main are patch sets the setup builds into the game (tools/exefs_patches.py),
 // switched with their mod (mods_exefs_switch), and data writes stored into main before the game runs (mods_exefs_data).
-// The list is scanned once at start (romfs.c overlay_init);
+// The list is scanned once at start (rom_patches.c rom_patches_load);
 // its order and switches live in totk.ini [mods] (TOTK_MODS_ORDER: names top first, separated by '|';
 // TOTK_MODS_DISABLED: names switched off; TOTK_MODS_NO_CODE: names used without their code part). The top mod wins
 // whatever two mods change: a file, bytes of main's data, a code site (patches.c rt_patch_picks); the conflict table
@@ -24,7 +24,7 @@ enum {                                 // zgw_play.c
     MOD_PATCH_AUTO_HOOD,               // the hood goes up in rain, snow and cold
     MOD_PATCH_IDLE_POSES,              // a pose now and then while he is left alone
 };
-enum { MOD_PATCHES_MAX = 30 };         // per mod; romfs.c MOD_PRIO leaves this many steps between two mods
+enum { MOD_PATCHES_MAX = 30 };         // per mod
 typedef struct {
     char romfs[2048];                  // UTF-8 path of its RomFS root; "" for one of the port's own code patches
     char id[64], label[128];           // its folder name under mod-patches/ and its menu text
@@ -36,7 +36,7 @@ typedef struct {
     int cel_off;                       // patch.txt when=cel_off: served only when cel shading is off at start
     int code;                          // one of the port's own code patches (MOD_PATCH_POSE_WHEEL, ...), 0 for files
     int idle;                          // cel_off and cel shading was on at start: not served this run
-    uint32_t served, lost;             // romfs.c: files it serves; files another patch of the same mod serves instead
+    uint32_t served, lost;             // rom_mods.c: files it serves; files another patch of the same mod serves instead
 } ModPatch;
 typedef enum {
     MOD_OK,
@@ -83,7 +83,7 @@ typedef struct {
     char code[64];         // its code modules in exefs ("subsdk9", "main, subsdk9"): never loaded
     uint32_t unsupported;  // its ExeFS patch files the port cannot apply (the first one's reason in note)
     ModProblem problem;
-    uint32_t replaced, added, overridden;   // romfs.c: files served (replacing / added), files a higher mod serves
+    uint32_t replaced, added, overridden;   // rom_mods.c: files served (replacing / added), files a higher mod serves
     uint32_t merged;                        // .tkcl archive: files it shares with another enabled archive, served
                                             // merged from both (build-cache/mods-merged/romfs)
     uint32_t other_version;                 // files named for another game version: RomFS *.Product.<n>.* the RomFS
@@ -110,7 +110,7 @@ typedef struct {
     int patch_count;
 } ModInfo;
 
-// What two mods both change, the higher one winning: files (romfs.c), bytes of main's data and code sites
+// What two mods both change, the higher one winning: files (rom_mods.c), bytes of main's data and code sites
 // (mods_exefs_apply). One entry per winner, loser and part, as at start.
 typedef enum { MOD_PART_FILES, MOD_PART_DATA, MOD_PART_CODE, MOD_PARTS } ModPart;
 typedef struct {
@@ -139,7 +139,7 @@ const char *mods_zgw_poses(void);  // the pose list (zgw-pose-wheel.json) of the
 int mods_zgw_on(void);             // 1 when this run plays with ZGW: its folder switched on at start, or its heap policy built in
 ModInfo *mods_at(int i);           // 0 = top of the order; NULL out of range
 // Menu edits (present path). They change the list mods_at shows and write TOTK_MODS_ORDER / TOTK_MODS_DISABLED with
-// cfg_set; romfs.c used the start state, so they apply at the next start.
+// cfg_set; rom_mods.c used the start state, so they apply at the next start.
 void mods_set_enabled(int i, int on);
 void mods_set_no_code(int i, int on);   // "use without its code" (TOTK_MODS_NO_CODE)
 // The switch of its mod patch p (TOTK_MOD_PATCHES_OFF, or TOTK_MOD_PATCHES_ON for one that is off by default); a stale

@@ -2119,7 +2119,7 @@ class MergeMods(Step):
             if src.is_dir():
                 shutil.copytree(src, staging / 'extracted' / m.name)
 
-        # Topmost enabled mod participating in the merge (owns the shared merged RomFS overlay priority in romfs.c).
+        # Topmost enabled mod participating in the merge (owns the shared merged RomFS overlay priority in rom_mods.c).
         order, _, _ = merge.read_ini_mods(dest)
         pos = {name: i for i, name in enumerate(order)}
         participants = [m.name for m in inputs] + [f.name for f in involved_folders]
@@ -2902,7 +2902,7 @@ class PcPrompts(Step):
 SHAPED_FOLDER = re.compile(r'^romfs-patches(?:-(?:%s))?-\d+x\d+(?:-hud(?:16|21)x9)?$'
                            % '|'.join(map(re.escape, screens.PROMPTS_STYLES)))
 # make_romfs_patches.py writes <folder>.part-<pid> and renames it to <folder> when it is complete. A run that was
-# stopped (the PC turned off under a generator the game started, runtime/romfs.c romfs_folders_prepare) leaves its
+# stopped (the PC turned off under a generator the game started, runtime/rom_folders.c romfs_folders_prepare) leaves its
 # folder behind: one whose files did not change for PART_STALE_S is such a leftover, a younger one may belong to a
 # generator running now. SHAPED_FOLDER matches neither.
 PART_FOLDER = re.compile(r'^romfs-patches[\w.-]*\.part-[\w-]+$')
@@ -2947,10 +2947,10 @@ class Shapes(Step):
     PC prompts
     in totk.ini, romfs-patches-<style>-<w>x<h> (that layout with those prompts), for the shapes this player needs:
     those of the connected displays and of the totk.ini output_res, one folder per shape (installer/screens.py; the
-    game maps its resolution to the folder in runtime/romfs.c overlay_init). A setup before this step wrote all 15
+    game maps its resolution to the folder in runtime/rom_patches.c rom_patches_load). A setup before this step wrote all 15
     sizes for every prompts style, 64 folders. The key holds the shapes, prompts style and selected HUD width, so a run after a
     monitor or settings change (or its rebuild mode) writes only these again; the game also starts the generator for a
-    folder its settings need and the install lacks, at start and from its menu (runtime/romfs.c romfs_folders_prepare,
+    folder its settings need and the install lacks, at start and from its menu (runtime/rom_folders.c romfs_folders_prepare,
     make_romfs_patches.py --background), whose unfinished .part folders the clean-up below leaves alone."""
 
     id = 'shapes'

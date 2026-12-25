@@ -462,7 +462,7 @@ int probe_cfg(void) {
           "pad layout: a set layout wins over the labels");
     CHECK(input_pad_layout_pick("xbox_prompts", 0) == PAD_LAYOUT_NINTENDO &&
               input_pad_layout_pick("Xbox_Prompts", 1) == PAD_LAYOUT_NINTENDO,
-          "pad layout: 0.1.9's xbox_prompts keeps the Nintendo positions (only the prompts change, romfs.c overlay_init)");
+          "pad layout: 0.1.9's xbox_prompts keeps the Nintendo positions (only the prompts change, rom_patches.c rom_patches_load)");
     // Gamepad events behind other windows (input_map.c, input.c start)
     CHECK(input_pad_background_pick("auto", 0) && !input_pad_background_pick("auto", 1) &&
               input_pad_background_pick(NULL, 0) && !input_pad_background_pick(NULL, 1),
@@ -534,7 +534,7 @@ int probe_cfg(void) {
     CHECK(!cfg_shape_size(1920, 1080, sz) && !cfg_shape_size(2560, 1440, sz) && !cfg_shape_size(1280, 1024, sz) &&
               !cfg_shape_size(1080, 1920, sz) && !cfg_shape_size(7680, 1440, sz),
           "shape: none for 16:9, narrower than 4:3, portrait and wider than 32:9");
-    // romfs.c shaped_name: the exact size's folder (an older setup wrote every size) wins, else the shape's
+    // rom_folders.c rom_shaped: the exact size's folder (an older setup wrote every size) wins, else the shape's
     {
         char dir[1100], f[1200];
         snprintf(dir, sizeof dir, "%.*scfg-probe-shapes", (int)(cut + 1 - path), path);
@@ -601,7 +601,7 @@ int probe_cfg(void) {
               "HUD: explicit overlay overrides do not request generated layouts or prompts");
         plat_setenv("TOTK_ROMFS_PATCHES", NULL);
         // Without build-cache/rebuild.txt (a source build) nothing starts: the menu's notes keep "run the setup
-        // again" and the start spawns nothing (romfs.c overlay_init)
+        // again" and the start spawns nothing (rom_patches.c rom_patches_load)
         CHECK(!romfs_folders_can_prepare() && !romfs_folders_prepare(5120, 2160, "romfs-patches-pc"),
               "folders: no setup's tools, no generator");
         cfg_set("TOTK_HUD_WIDTH", "full");

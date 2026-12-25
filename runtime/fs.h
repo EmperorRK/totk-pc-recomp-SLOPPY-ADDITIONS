@@ -53,9 +53,9 @@ int romfs_file_exists(const char *rel);                    // rel is in the RomF
 // The button prompts (input_prompts_folder): the folder loaded at start, NULL for the game's own prompts; whether a
 // folder had a manifest at start; and why the folder the settings asked for at start was not loaded (ROMFS_PROMPTS_OK
 // for any other folder: it was not asked for). romfs-patches-pc goes by that name also where romfs-patches-pc-<w>x<h>
-// stands in for it (romfs.c overlay_init).
+// stands in for it (rom_patches.c rom_patches_load).
 // ROMFS_PROMPTS_MODS_MAKING: a RomFS mod replaces some of their files, and the prompts are being put on the mod's copies
-// in the background for the next start (romfs.c prompts_mod_files); ROMFS_PROMPTS_MODS: they cannot be.
+// in the background for the next start (rom_patches.c prompts_on_mods); ROMFS_PROMPTS_MODS: they cannot be.
 enum { ROMFS_PROMPTS_OK, ROMFS_PROMPTS_MISSING, ROMFS_PROMPTS_FAILED, ROMFS_PROMPTS_SHAPE, ROMFS_PROMPTS_MODS,
        ROMFS_PROMPTS_PATCHES, ROMFS_PROMPTS_MODS_MAKING };
 const char *romfs_prompts(void);

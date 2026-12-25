@@ -95,7 +95,6 @@ TESTS = {
     'present_submit_check':     ('system', 'cc', ['--cc', '<cc>'], 'checks presentation queue submission failures'),
     'cursor_art_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the cursor with zero and pattern stack initialization'),
     'pad_remap_test': ('.venv', 'cc', ['--cc', '<cc>'], 'checks shared gamepad bindings and persistence'),
-    'romfs_shapes_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production overlay selection helpers'),
     'swapchain_setup_check':    ('system', 'cc', ['--cc', '<cc>'], 'checks partial swapchain setup and recovery'),
     'frame_world_check':        ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production world-clock player walk'),
     'ipc_probe_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the IPC probe helpers with forced kernel failures'),

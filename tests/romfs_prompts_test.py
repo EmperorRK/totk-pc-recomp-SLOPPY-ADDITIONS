@@ -740,7 +740,7 @@ class PromptsTest(unittest.TestCase):
 
     def test_prompts_go_on_a_mods_archive_and_messages(self):
         # A mod's own Common archive and message archive (ZGW ships both) take the prompts' edits and keep the mod's
-        # members (runtime/romfs.c prompts_mod_files); a mod file may be stored without the game's dictionary.
+        # members (runtime/rom_patches.c prompts_on_mods); a mod file may be stored without the game's dictionary.
         romfs = self.romfs['v121']
         mod = self.base / 'mod-files'
         mod.mkdir()
@@ -896,7 +896,7 @@ class PromptsTest(unittest.TestCase):
         self.assertEqual({p: (self.base / 'reuse' / 'pc' / p).read_bytes() for p in manifest(pc)}, before)
 
     def test_output_appears_whole_and_a_second_writer_keeps_it(self):
-        # The game starts --background runs for a folder it lacks (runtime/romfs.c romfs_folders_prepare): the menu and
+        # The game starts --background runs for a folder it lacks (runtime/rom_folders.c romfs_folders_prepare): the menu and
         # the start, or a restart while the last run goes on, can start two for one folder. Each writes its own
         # <out>.part-<pid>; the first to finish renames it into place, the other drops its own.
         romfs = self.romfs['v121']

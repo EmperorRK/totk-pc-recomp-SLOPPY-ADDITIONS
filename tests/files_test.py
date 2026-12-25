@@ -3,7 +3,7 @@
     python tests/files_test.py --cc <clang> [--deps <folder with include/zstd.h and lib/libzstd.a>] [name ...]
 
 They need no game files. With --module <file.c> --use <copy.c> a changed copy is built in place of a module, to see
-that a planted fault is caught. --deps defaults to the compiler's own folders, then to deps/ as the build uses it.
+that a planted fault is caught; --objects <folder> then keeps the other modules compiled between runs. --deps defaults to the compiler's own folders, then to deps/ as the build uses it.
 """
 import argparse
 import os
@@ -20,6 +20,9 @@ WIN = os.name == 'nt'
 TESTS = {
     'restbl': (['restbl.c', 'sarc.c'], False),
     'rom_index': (['rom_index.c'], False),
+    'overlay': (['overlay.c', 'rom_index.c'], False),
+    'rom_start': (['fs_mount.c', 'rom_files.c', 'rom_mods.c', 'rom_sizes.c', 'rom_patches.c', 'overlay.c', 'rom_index.c', 'restbl.c', 'sarc.c',
+                   'sha256.c'], True),
     'fs_table': (['fs_table.c'], True),
     'fs_mount': (['fs_mount.c'], True),
     'fs_fail': (['fs_fail.c'], True),
@@ -31,6 +34,19 @@ TESTS = {
 }
 
 
+def compiled(base, source, folder):
+    """The object file of a module, from an earlier run or made now."""
+    out = folder / f'{source.stem}.o'
+    if not out.exists():
+        part = folder / f'{source.stem}.{os.getpid()}.part'
+        subprocess.run([str(c) for c in [*base, '-c', source, '-o', part]], check=True, capture_output=True)
+        try:
+            os.replace(part, out)
+        except PermissionError:   # another run made it meanwhile and is reading it
+            part.unlink()
+    return out
+
+
 def run(name, a, folder):
     modules, platform = TESTS[name]
     sources = [a.use if m == a.module else ROOT / 'runtime' / m for m in modules]
@@ -39,10 +55,13 @@ def run(name, a, folder):
     if a.module and a.module not in modules:   # a test that includes the module itself finds the copy first
         shutil.copy(a.use, Path(folder) / a.module)
     exe = Path(folder) / f'{name}_test{".exe" if WIN else ""}'
-    cmd = [a.cc, '-std=gnu17', '-O1', '-g', '-Wall', '-fno-strict-aliasing', '-march=x86-64-v3', '-D_WIN32_WINNT=0x0A00',
-           f'-I{folder}', f'-I{ROOT / "runtime"}', f'-I{ROOT / "tests"}', ROOT / 'tests' / f'{name}_test.c', *sources, '-o', exe]
+    base = [a.cc, '-std=gnu17', '-O1', '-g', '-Wall', '-fno-strict-aliasing', '-march=x86-64-v3', '-D_WIN32_WINNT=0x0A00',
+           f'-I{folder}', f'-I{ROOT / "runtime"}', f'-I{ROOT / "tests"}']
     if a.deps:
-        cmd += [f'-I{a.deps / "include"}', f'-L{a.deps / "lib"}']
+        base += [f'-I{a.deps / "include"}']
+    if a.objects:
+        sources = [m if m == a.use else compiled(base, m, a.objects) for m in sources]
+    cmd = [*base, ROOT / 'tests' / f'{name}_test.c', *sources, '-o', exe] + ([f'-L{a.deps / "lib"}'] if a.deps else [])
     cmd += ['-lzstd', '-lpthread'] + (['-lwinmm', '-lbcrypt', '-static'] if WIN else ['-lm'])
     built = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
     if built.returncode:
@@ -61,6 +80,7 @@ def main():
     ap.add_argument('--deps', type=Path, default=Path(os.environ['TOTK_DEPS']) if 'TOTK_DEPS' in os.environ else None)
     ap.add_argument('--limit', type=int, default=120, help='seconds a test may run')
     ap.add_argument('--module')
+    ap.add_argument('--objects', type=Path)
     ap.add_argument('--use', type=Path)
     a = ap.parse_args()
     if a.deps is None and (ROOT / 'deps/include/zstd.h').exists():

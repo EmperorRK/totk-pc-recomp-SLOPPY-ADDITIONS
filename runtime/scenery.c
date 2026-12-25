@@ -1,6 +1,6 @@
 // Scenery: fog, bloom, light and cloud settings (TOTK_SCENERY_*, read at start) that scale the numbers in the game's
 // environment tables, the way palette mods do, but computed from the files the player has. Each setting is a percent;
-// 100 leaves the game's own value. romfs.c serves a copy of four packs with the values changed (scenery_*_build):
+// 100 leaves the game's own value. rom_made.c serves a copy of four packs with the values changed (scenery_*_build):
 //   Pack/EnvPalette.pack.zs           WorldMgr/ResEnvPalette: the open-world palettes, one per weather and time of day
 //                                     (Prequel_MainField_Bluesky_3_Noon, ..._7_Night): distance fog, bloom, sun light
 //   Pack/CavePalette.pack.zs          WorldMgr/CavePalette: one per cave region: fog, light colour, bloom
@@ -8,7 +8,7 @@
 //                                     ResClimate_StaticPalette (the fog seen from the sky islands), PrequelIndoorPalette
 //                                     (indoor fog and bloom)
 //   Pack/Actor/Player.pack.zs         PointLight/LightObjectParam: the lights Link's own gear gives off
-// A mod's or the merged mods' copy of a pack is the base when one is served (romfs.c read_served), so a palette mod
+// A mod's or the merged mods' copy of a pack is the base when one is served (rom_files.c rom_served), so a palette mod
 // keeps its look and the settings apply on top.
 //
 // Every member of a pack is a BYML v7 table. A float or bool in a table lives in the table's own entry, so the new
@@ -935,7 +935,7 @@ static int build(const char *what, const char *const *dirs, size_t ndirs, int sk
     *out = NULL;
     sky = sky && f[SCENERY_SKY_BIOMES] != 0;
     if (!pack_active(f, dirs, ndirs) && !sky) return 0;
-    if (!in) return 1;   // romfs.c asks whether the pack is needed before reading it
+    if (!in) return 1;   // rom_made.c asks whether the pack is needed before reading it
     PackCtx c = {f, dirs, ndirs, 0, 0, 0, 0, sky};
     return repack(what, in, n, zsdic, zsdic_n, out, out_n, &c);
 }
@@ -950,7 +950,7 @@ int scenery_cave_build(const void *in, size_t n, const void *zsdic, size_t zsdic
     return build("cave palettes", dirs, 1, 0, in, n, zsdic, zsdic_n, out, out_n);
 }
 
-// 1 when sky biomes is on: romfs.c then reads the area maps and sizes the grown pack's resources (restbl_overlay).
+// 1 when sky biomes is on: rom_made.c then reads the area maps and sizes the grown pack's resources (rom_sizes.c rom_sizes_build).
 int scenery_sky_biomes_on(void) { return scenery_factor(SCENERY_SKY_BIOMES) != 0; }
 
 int scenery_bootup_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {

@@ -321,7 +321,7 @@ class HudLayoutTest(unittest.TestCase):
         self.assertEqual(data, full)
 
     def test_cli_archive_rejects_missing_file(self):
-        # --archive with --prompts is allowed: the prompts go on the mod's copy (runtime/romfs.c prompts_mod_files).
+        # --archive with --prompts is allowed: the prompts go on the mod's copy (runtime/rom_patches.c prompts_on_mods).
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / 'output'
             result = subprocess.run([sys.executable, str(TOOL), '--out', str(out), '--archive', str(Path(folder) / 'none')],

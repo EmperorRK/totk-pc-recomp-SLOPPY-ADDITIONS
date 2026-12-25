@@ -572,7 +572,7 @@ typedef enum {
     UI_MENU_OUTPUT_RES_NO_LAYOUT, UI_MENU_OUTPUT_RES_PREPARING, UI_MENU_PROMPTS_PREPARING, UI_MENU_SHAPE_PREPARE_FAILED,
     UI_MENU_PREPARE_RETRY, UI_MENU_PREPARE_RETRY_DESC,
     UI_MENU_PROMPTS_OFF_MODS, UI_MENU_PROMPTS_OFF_PATCHES,
-    // the prompts are being put on a RomFS mod's copies of their files for the next start (romfs.c prompts_mod_files)
+    // the prompts are being put on a RomFS mod's copies of their files for the next start (rom_patches.c prompts_on_mods)
     UI_MENU_PROMPTS_MODS_MAKING,
     // "Restart now" under the prompts while they change after restart, and its confirmation (Cancel: UI_MENU_RESET_NO)
     UI_MENU_RESTART, UI_MENU_RESTART_DESC, UI_MENU_RESTART_CONFIRM, UI_MENU_RESTART_YES, UI_MENU_RESTART_SAVING,

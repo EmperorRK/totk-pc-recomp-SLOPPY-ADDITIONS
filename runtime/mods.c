@@ -4,7 +4,7 @@
 // name for it when it bypasses Atmosphere's RomFS build), <mod>/atmosphere/contents/<title>/romfs,
 // <mod>/contents/<title>/romfs and <mod>/<title>/romfs that exists; the ExeFS and cheats folders likewise. A mod is
 // listed whatever it holds; what the port cannot use is its problem, shown in the menu and logged, and never stops the
-// start. romfs.c serves the RomFS files of the enabled mods, the top one winning a path.
+// start. rom_mods.c serves the RomFS files of the enabled mods, the top one winning a path.
 //
 // The order and the switches are totk.ini keys (cfg.c): TOTK_MODS_ORDER lists names top first, separated by '|' (a
 // Windows file name cannot hold '|'; a folder whose name does on Linux is listed as unusable); a folder it does not name
@@ -13,7 +13,7 @@
 // mods used without their code part (their switch "use without its code"; TOTK_MODS_WITHOUT_CODE = 1 is that switch on
 // for every mod).
 //
-// The order decides every conflict, top mod winning: romfs.c serves the top mod's file, mods_exefs_apply stores the
+// The order decides every conflict, top mod winning: rom_mods.c serves the top mod's file, mods_exefs_apply stores the
 // top mod's data bytes last and ranks each mod's patch sets by its position (rt_patch_rank), so at a code site several
 // mods patch the top one's code runs (patches.c rt_patch_picks). What a mod won or lost goes into one conflict table
 // (mods_conflict), which the menu and the log read.
@@ -39,7 +39,7 @@
 // the recomp no-cel-shading changes for ZGW's Zelda) lives beside totk.exe in mod-patches/<id>/, never in the mods folder, so no
 // reorder, re-merge or mod update moves it below its mod. <id>/patch.txt names the target mod's folder (target=), the
 // menu text (label=) and every file of the target it was made from (source=<RomFS path> TAB <size> TAB <SHA-256>);
-// <id>/romfs holds the files. romfs.c serves them directly above the target while the target is used, the patch is
+// <id>/romfs holds the files. rom_mods.c serves them directly above the target while the target is used, the patch is
 // switched on and every source file still has its size and SHA-256. A patch is on unless its id is in
 // TOTK_MOD_PATCHES_OFF; one with the line default=off is off unless its id is in TOTK_MOD_PATCHES_ON. A patch.txt line when=cel_off (ZgwSkin's)
 // limits it further to runs that start with cel shading off (TOTK_CEL_SHADING = 0): the game picks its files once, at
@@ -47,7 +47,7 @@
 // update) keeps its own files until the setup makes the patch again: a patch made for other files is no fix for these.
 // A mod can have several patches (MOD_PATCHES_MAX); the menu shows their switches under the mod, with desc= as the
 // description. Where two give the same file, the one with the higher order= (then the later folder name) serves it, and
-// romfs.c logs it: whole files are served, never a mix of the two.
+// rom_mods.c logs it: whole files are served, never a mix of the two.
 // The port's own changes to what a mod does (ModPatch.code) stand in the same list: code built into the game instead of
 // files, listed under the mod whose files show it can use them, off by default and switched at once.
 #include <ctype.h>
@@ -493,7 +493,7 @@ static int scan_cb(const char *name, int kind, uint64_t size, void *ctx) {
         nmods++;
         return 1;
     }
-    if (is_packed) {   // kind 0, no roots: romfs.c, cheats.c and the ExeFS code use only MOD_OK mods
+    if (is_packed) {   // kind 0, no roots: rom_mods.c, cheats.c and the ExeFS code use only MOD_OK mods
         m->problem = MOD_PACKED;
         nmods++;
         return 1;
@@ -637,7 +637,7 @@ static const char *const merge_exts[] = {
     ".pack", ".sarc", ".blarc", ".bfarc", ".byml", ".bgyml", ".msbt", ".bfevfl",
 };
 
-// installer/merge.py is_mergeable_path: a file TkSharp merges, except the resource size table (romfs.c merges the
+// installer/merge.py is_mergeable_path: a file TkSharp merges, except the resource size table (rom_sizes.c merges the
 // tables at every start) and textures.
 static int mergeable_path(const char *rel) {
     if (!strncasecmp(rel, "textogo/", 8) || !strncmp(rel, "System/Resource/ResourceSizeTable.", 34)) return 0;

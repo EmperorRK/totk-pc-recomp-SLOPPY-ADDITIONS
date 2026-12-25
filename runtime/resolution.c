@@ -24,7 +24,7 @@
 // System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs (113664 KiB, carved from "Graphics", 201728 KiB). At 2560x1440
 // the shipped size runs out at the title screen. Both heaps grow by the same amount: the shipped size times the output's
 // pixel ratio above 1920x1080 plus the scene's above 1600x900 (MacNativeGames' measurement: a 3440x1440 canvas with a
-// 4620x1935 scene crashed at +258 MiB and loaded at +400 MiB; this formula gives +750 MiB there). romfs.c serves the
+// 4620x1935 scene crashed at +258 MiB and loaded at +400 MiB; this formula gives +750 MiB there). rom_made.c serves the
 // rewritten table (res_heapdef_build) in place of the original; memory.c adds the amount to the application pool, so
 // no other heap shrinks. Without the rewritten table (a RomFS that lacks it, a format this code does not know) the
 // patch sets stay off and the game keeps its own sizes.
@@ -67,7 +67,7 @@ static struct {
     unsigned ow, oh, sw, sh;   // output and scene
     unsigned aw, ah;           // the output TOTK_OUTPUT_RES asks for, before shape_fallback
     int scene_set;             // the scene differs from the game's 5/6 of the output
-    int heapdef_ok;            // romfs.c serves the grown HeapDef
+    int heapdef_ok;            // rom_made.c serves the grown HeapDef
     int on;                    // res_init switched the patch sets on
     unsigned shadow;           // fixed sun shadow map size (TOTK_SHADOW_RES), 0: the game's own
     double dlss_k;             // TOTK_DLSS quality/balanced/performance/ultra_performance: the scene's share of the output, else 0
@@ -254,8 +254,8 @@ static double dlss_share(const char *m) {
     return 0;
 }
 
-// A game resolution that is not 16:9 needs the HUD's layout for its shape (romfs-patches-<w>x<h>, romfs.c
-// overlay_init), which the installer makes but a developer build only has after tools/make_romfs_patches.py --aspect.
+// A game resolution that is not 16:9 needs the HUD's layout for its shape (romfs-patches-<w>x<h>, rom_patches.c
+// rom_patches_load), which the installer makes but a developer build only has after tools/make_romfs_patches.py --aspect.
 // Without it the camera would widen while the 16:9 HUD stretched across the picture, so the game draws the largest
 // 16:9 size that fits inside the asked one and the camera aspect patch stays off (res_init); gfx_present.c shows the
 // picture with bars (present setting aspect). Not when TOTK_ROMFS_PATCHES names the overlay itself or the game version
@@ -657,7 +657,7 @@ static int heapdef_open(const void *in, size_t n, Byml *b, uint32_t *heaps, cons
 // for that room and the application pool has none: it crashed at start (issue #673). So before mem_init sizes the pool,
 // every switched-on mod's HeapDef is read (mods.c mods_peek_romfs: mods_scan needs paths main sets later) and the
 // largest TextureHeap growth over the shipped size counts as TOTK_TEX_HEAP_EXTRA_MB (the larger of the two, at most
-// 4 GiB). romfs.c heapdef_overlay then serves another table grown by that amount in the pack's place: the table of the
+// 4 GiB). rom_made.c heap_sizes then serves another table grown by that amount in the pack's place: the table of the
 // highest switched-on mod below it whose texture heap is not grown, else the game's own, so the other heaps keep the
 // sizes the content that runs needs.
 #define HEAPDEF_REL "System/HeapSize/Product.Nin_NX_NVN.HeapDef.byml.zs"
@@ -715,13 +715,13 @@ static uint64_t mod_tex_heap_kib(void) {
     return MT.kib;
 }
 
-// Only such a table is swapped for the game's own (romfs.c heapdef_overlay): a mod table that changes other heaps
+// Only such a table is swapped for the game's own (rom_made.c heap_sizes): a mod table that changes other heaps
 // keeps them. A table it cannot read stays the base (logged).
 int res_heapdef_tex_grown(const void *in, size_t n) {
     return heapdef_tex_kib(in, n, "the mod's table stays the base") > (int32_t)TEX_HEAP_KIB;
 }
 
-// A table that can stand in for an HD pack's (romfs.c heapdef_overlay): readable, with TextureHeap at most the shipped
+// A table that can stand in for an HD pack's (rom_made.c heap_sizes): readable, with TextureHeap at most the shipped
 // size. A content mod's table (The Second Quest grows RSDB and UI for its own files) is one.
 int res_heapdef_plain(const void *in, size_t n) {
     int32_t th = heapdef_tex_kib(in, n, "it does not stand in for the texture pack's table");
@@ -954,7 +954,7 @@ void res_init(void) {
         rt_log("resolution: the generated C has no output and scene patch sets; the game keeps its own resolution");
         return;
     }
-    fs_init();   // romfs.c serves the grown HeapDef from here on (res_heapdef_served)
+    fs_init();   // rom_made.c serves the grown HeapDef from here on (res_heapdef_served)
     if (res_heap_extra_kib() && !R.heapdef_ok) {   // sizes at or below the shipped ones fit the shipped heaps
         rt_log("resolution: no grown HeapDef table; the game keeps its own resolution");
         return;
@@ -979,7 +979,7 @@ void res_init(void) {
     if (R.live) g_fnprof = 1;   // until the game sets its render size: res_fn_hit, or res_present gives up
     // Another shape than 16:9 (more than 1% off): the camera takes the output's ratio (recomp/patches-v121.txt and
     // patches-v143.txt, set aspect), so a 21:9 output shows more of the world at the sides instead of a stretched 16:9 view. The HUD's layouts
-    // for that shape come from romfs-patches-<w>x<h> (romfs.c overlay_init, tools/make_romfs_patches.py --aspect).
+    // for that shape come from romfs-patches-<w>x<h> (rom_patches.c rom_patches_load, tools/make_romfs_patches.py --aspect).
     double ratio = (double)R.ow / R.oh, game = (double)BASE_W / BASE_H;
     int aspect = rt_patch_set("aspect");
     if (!res_is_16x9(R.ow, R.oh)) {

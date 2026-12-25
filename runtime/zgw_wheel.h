@@ -10,4 +10,4 @@ void zgw_wheel_input(uint64_t *b, int play);
 // unpacked pose pictures. malloc'd; NULL when either is not what it knows. The name is as long as the pose picture's.
 #define ZGW_LOGO_NAME "ZGW_PoseWheel_Logo_001"
 uint8_t *zgw_logo_icon(const uint8_t *title, size_t title_n, const uint8_t *frame, size_t frame_n, size_t *out_n);
-void zgw_wheel_logo_ready(void);   // romfs.c: the icon file is served as UI/Tex/Icon/<ZGW_LOGO_NAME>.bntx
+void zgw_wheel_logo_ready(void);   // rom_made.c: the icon file is served as UI/Tex/Icon/<ZGW_LOGO_NAME>.bntx

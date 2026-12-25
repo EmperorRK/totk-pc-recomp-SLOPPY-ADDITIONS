@@ -4,7 +4,7 @@
 // screen opens (about 165 frames at 30 a second on foot), DmF_SY_WarpOut brings the player back while the screen fades
 // away and after it (about 150 frames, the HUD returns at its end). Their length is only in the files' numbers: the
 // Frames of EventWait, the MoveTime of the camera moves and the FadeFrame of EventTriggerPlayerSetModelWarpEffect.
-// With the setting on, romfs.c serves both files with those numbers divided by DIVIDE. Every event still runs, in the
+// With the setting on, rom_made.c serves both files with those numbers divided by DIVIDE. Every event still runs, in the
 // game's order: the player is stopped, unequipped, kept on a horse or in the water, and released as in the game. The
 // load between them is the game's own.
 //
@@ -13,7 +13,7 @@
 // name holds; the player still fades in.
 //
 // Values of 1 frame or less hand a step over to the next frame and are left alone. A mod's copy of a file is the base
-// when one is served (romfs.c packed_overlay). The numbers change in place, so nothing moves. Both files are the same
+// when one is served (rom_made.c change). The numbers change in place, so nothing moves. Both files are the same
 // in 1.2.1 and 1.4.3.
 #include <math.h>
 #include <string.h>
@@ -180,7 +180,7 @@ static int flow_patch(uint8_t *raw, size_t size, void *ctx) {
 int quick_travel_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
     *out = NULL;
     if (!cfg_bool("TOTK_QUICK_TRAVEL")) return 0;
-    if (!in) return 1;   // romfs.c asks whether the file is needed before reading it
+    if (!in) return 1;   // rom_made.c asks whether the file is needed before reading it
     return pack_zs_rewrite("quick travel: a fast travel event", in, n, zsdic, zsdic_n, out, out_n, flow_patch, NULL);
 }
 #endif

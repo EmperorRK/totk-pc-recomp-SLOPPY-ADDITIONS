@@ -126,7 +126,7 @@ const char *ov_language(void) {
 
 // Imported 1.4.3 Brazilian Portuguese text archive on a pre-1.4.3 install (tools/import_ptbr.py): sits at
 // <exe_dir>/romfs-pt-br/Mals/EUen.Product.121.sarc.zs. Game 1.4.3 already ships Mals/USpt natively, so this returns 0
-// there. When present on 1.2.1, the F1 Game language menu exposes pt-BR and romfs.c mounts it for Mals/EUen whenever
+// there. When present on 1.2.1, the F1 Game language menu exposes pt-BR and rom_patches.c mounts it for Mals/EUen whenever
 // the player picks Portuguese (ov_language() already maps pt/pt-BR to en-GB/EUen on 1.2.1, keeping Celsius and English
 // default voices).
 int ov_pt_br_pack_path(char *buf, size_t n) {

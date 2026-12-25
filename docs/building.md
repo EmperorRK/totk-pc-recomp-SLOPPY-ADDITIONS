@@ -260,9 +260,9 @@ when a setting is described neither in `totk.ini.example` nor in [settings.md](s
 HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
 Set `HUD_TEST_ROMFS` to a verified extracted RomFS directory to include a real-archive comparison against the
 pre-port layout generator; all game-derived temporary data stays under `build/`.
-`python tests/romfs_shapes_check.py --cc <clang>` compiles the production folder-selection and preparation helpers
-to check canonical aliases, capped/full fallback, prompt arguments, the missing 16:9 prompts and generation
-deduplication without game files. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
+`python tests/files_test.py --cc <clang>` runs the unit tests of the file and save modules without game files; its
+`rom_start` starts a small made-up game with mods, prompts, screen shapes and missing folders, and checks which file
+serves each path, the resource size table and the commands that make a folder. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
 publish it once and that a folder with a manifest is kept.
 A change to the faster quick menus (`tools/fast_quick_menu.py`) passes `python tests\fast_quick_menu_check.py --romfs
 build\extracted\<ver>\romfs --version <ver>` on 1.2.1 and 1.4.3. It edits the ten Sequence modules of your own RomFS

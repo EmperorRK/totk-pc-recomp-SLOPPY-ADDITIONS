@@ -1077,7 +1077,7 @@ static void row_window_size(void) {
         set_typed_size("TOTK_WINDOW_SIZE", typed, 640, 360, 7680, 4320);
 }
 
-// ---- the folders the next start needs (romfs.c romfs_folders_missing): a game resolution of another shape needs its
+// ---- the folders the next start needs (rom_folders.c romfs_folders_missing): a game resolution of another shape needs its
 // layout's folder, and Xbox, PlayStation or PC prompts their folder, at that shape too. The setup writes them for the
 // displays it saw and the prompts totk.ini had then (installer/steps.py Prepare, PcPrompts, Shapes). When the
 // resolution, the HUD width, the prompts or the pad layout ask for one it lacks, the generator starts for the next
@@ -1243,7 +1243,7 @@ static void row_output_res(void) {
         snprintf(shown[i], sizeof shown[i], "%d × %d", w, h);   // U+00D7, the multiplication sign
         names[i] = shown[i];
     }
-    // A size of another shape needs that shape's folders (romfs.c overlay_init): the layout, and with Xbox,
+    // A size of another shape needs that shape's folders (rom_patches.c rom_patches_load): the layout, and with Xbox,
     // PlayStation or PC prompts the prompts' one too. Without them the game draws 16:9 with bars or keeps the Switch
     // prompts; folders_tick starts their generator, and the row says they are being made, or that the setup's tools
     // are missing or did not start.
@@ -1262,7 +1262,7 @@ static void row_output_res(void) {
         set_typed_size("TOTK_OUTPUT_RES", typed, 1280, 720, 7680, 4320);
 }
 
-// Offer only caps narrower than the canonical layout, using the same tolerance as romfs.c hud_suffix and Shapes.
+// Offer only caps narrower than the canonical layout, using the same tolerance as rom_folders.c rom_hud_suffix and Shapes.
 // This also keeps a selected 21:9 cap visible after changing to a slightly wider-than-21:9 game resolution.
 static void row_hud_width(void) {
     unsigned w = 0, h = 0, shape[2];
@@ -1901,7 +1901,7 @@ static void tab_lighting(float scale) {
         if (opt_button("##emitter_clear", UI_MENU_EMITTER_CLEAR, UI_MENU_EMITTER_CLEAR_DESC)) vk_emitters_clear();
     }
 
-    // scenery.c: the game's own fog, light and cloud tables, changed when romfs.c serves them at start
+    // scenery.c: the game's own fog, light and cloud tables, changed when rom_made.c serves them at start
     opt_group(UI_MENU_GRP_SCENERY);
     // vk_frame.c: the fog rows of the game's light block, scaled as each frame's uniforms are taken; live
     opt_slider("TOTK_FOG", UI_MENU_SCENERY_FOG, 0, 400, UI_MENU_SCENERY_FOG_DESC, 5, "%.0f %%");
@@ -3749,7 +3749,7 @@ static void row_hud_toggle_key(void) {
 
 // The note under the prompts. The settings name a folder of prompts (input_prompts_folder: the prompts and the pad
 // layout, as a layout that puts A on the right button needs the face buttons named the other way round), but the game
-// reads its fonts and UI archive once at start (romfs.c overlay_init). While the folder in use differs: when the
+// reads its fonts and UI archive once at start (rom_patches.c rom_patches_load). While the folder in use differs: when the
 // install lacks the one asked for (folders_tick looked), that it is being made in the background, or that it is
 // missing (no setup's tools) or could not be made; else why it was left out at start (damaged, a RomFS mod with the
 // same files, which they are being put on for the next start or cannot be, TOTK_ROMFS_PATCHES), else "prompts change after restart", and only then *restart is set: a restart would
@@ -4963,7 +4963,7 @@ static void tab_qol(float scale) {
     opt_toggle("TOTK_HIDE_DIALOGUE_HINT", UI_MENU_HIDE_DIALOGUE_HINT, UI_MENU_HIDE_DIALOGUE_HINT_DESC);
     opt_toggle("TOTK_HIDE_ITEM_SPARKLE", UI_MENU_HIDE_ITEM_SPARKLE, UI_MENU_HIDE_ITEM_SPARKLE_DESC);
 
-    // single HUD elements (romfs.c layout_edit_overlay), applied to the UI layout archive at the next start
+    // single HUD elements (rom_made.c hidden_elements), applied to the UI layout archive at the next start
     opt_group(UI_MENU_GRP_HUD_ELEMENTS);
     opt_toggle("TOTK_HUD_HIDE_CLOCK", UI_MENU_HUD_HIDE_CLOCK, UI_MENU_HUD_HIDE_CLOCK_DESC);
     opt_toggle("TOTK_HUD_HIDE_WEATHER", UI_MENU_HUD_HIDE_WEATHER, UI_MENU_HUD_HIDE_WEATHER_DESC);
@@ -6350,7 +6350,7 @@ static void guides_draw(const MenuTarget *t, float scale) {
 // MODS_OVERLAY_MS of world time after a save loaded (frame_step_world_us), the top right corner lists the switched-on
 // mods in load order, top first, so a player sees at once whether a mod took. Timed by the world clock rather than
 // from the first frame, so a slow boot cannot use up the time before the title shows. A mod in
-// use shows the RomFS files it serves (romfs.c counts, as the Mods tab's rows do); a switched-on mod the scan left off
+// use shows the RomFS files it serves (rom_mods.c counts, as the Mods tab's rows do); a switched-on mod the scan left off
 // (ModInfo.problem, the reason is on its Mods tab row) is listed in amber. Switched-off mods are not listed. It reads
 // mods_at every frame it shows, which is the state at start until the menu edits it, and the menu hides it while open.
 // Under the performance overlay when that is on, which shares the corner. Fades out in its last second.

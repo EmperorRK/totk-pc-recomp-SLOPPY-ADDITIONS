@@ -125,13 +125,13 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   (MacNativeGames' sites); `resolution.c` sets them from `output_res` and `render_scale` and grows the texture heap
   and the application pool to match. When the window is larger than the output, `vk_fsr.c` runs AMD FSR 1 (EASU,
   RCAS) on the present. An `output_res` that is not 16:9 (more than 1% off, `res_is_16x9`) also switches on the
-  `aspect` patch set, which hands the output's ratio to the camera, and `romfs.c` `overlay_init` loads the
+  `aspect` patch set, which hands the output's ratio to the camera, and `rom_patches.c` `rom_patches_load` loads the
   `romfs-patches-<w>x<h>` overlay for it when it exists (`tools/make_romfs_patches.py --aspect`, laid out by
   `tools/ultrawide_layout.py`; installer/steps.py Shapes builds one canonical folder per needed display/output shape,
   chosen by installer/screens.py). A wider layout moves the HUD to the
   screen's corners (`hud_width = 21:9` or `16:9` keeps it in the middle of the screen instead, from the `-hud21x9` or
   `-hud16x9` variant of the folder), a narrower one to its top and bottom edges. Shapes generates a capped variant
-  only when selected, alongside the full layout and selected button prompts. `romfs.c` `shaped_name` checks the exact
+  only when selected, alongside the full layout and selected button prompts. `rom_folders.c` `rom_shaped` checks the exact
   size then its canonical shape; a missing cap falls back to full, while the menu still offers preparation for the cap.
   Without any matching layout the output falls back to 16:9. The `aspect` setting (`fit`, the default; `stretch`) decides what the present does
   when the window's shape differs from the output's: `fit` letterboxes, where a 16:9 game in a wider window used to be

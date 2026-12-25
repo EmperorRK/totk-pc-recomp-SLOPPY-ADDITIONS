@@ -1,7 +1,7 @@
 // Camera speed: TOTK_STICK_SENS (0.1 to 3, default 1, read at start) multiplies the game's own right-stick camera speeds.
 // The game's Options menu offers five camera sensitivities, Very Low to Very High; their turn rates are the array
 // StickSensitivity {0.8, 1.2, 1.6, 2.0, 2.4} in Component/PlayerCameraParam/PlayerCamera.game__component__
-// PlayerCameraParam.bgyml inside Pack/Actor/PlayerCamera.pack.zs. romfs.c serves a copy of that pack with every entry
+// PlayerCameraParam.bgyml inside Pack/Actor/PlayerCamera.pack.zs. rom_made.c serves a copy of that pack with every entry
 // multiplied (cam_pack_build), so the setting raises the camera's top speed as well as its speed at a partial tilt, at
 // any of the five sensitivities. The mouse camera reaches the game as a right-stick deflection (input.c, mouse_camera),
 // which divides it by the same factor (cam_speed_applied), so TOTK_MOUSE_SENS alone sets the mouse's speed.
@@ -99,6 +99,7 @@ int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, 
     float k = cam_speed_wanted();
     *out = NULL;
     if (k == 1.0f) return 0;
+    if (!in) return 1;   // rom_made.c asks whether the pack is needed before reading it
     int ok = 0;
     uint8_t *dics = NULL, *raw = NULL;
     ZSTD_DDict *dd = NULL;

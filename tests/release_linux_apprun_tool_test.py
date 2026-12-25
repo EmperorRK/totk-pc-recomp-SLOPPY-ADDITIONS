@@ -1,6 +1,6 @@
 """The AppImage entry runs the bundled RomFS patch generator for the game (issue 1451).
 
-A Linux AppImage install's build-cache/rebuild.txt names the AppImage file, so the game (runtime/romfs.c
+A Linux AppImage install's build-cache/rebuild.txt names the AppImage file, so the game (runtime/rom_folders.c
 prepare_tools) starts it with --make-romfs-patches first to make a missing patch folder or a mod's UI layout copy.
 AppRun must hand the rest of the arguments to python/bin/python3 tools/make_romfs_patches.py, and every other start to
 -m installer.gui as before.

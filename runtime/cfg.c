@@ -1768,7 +1768,7 @@ static const CfgMeta metas[] = {
     {"FOG", "100", "0..400", LOOK},
     {"FOV", "100", "70..140", LIVE},
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
-    {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART},   // player_fade.c: the player pack romfs.c serves at start
+    {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART},   // player_fade.c: the player pack rom_made.c serves at start
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
     // default, neutral, punchy, filmic, lulu, daydream, custom or a file of color-presets/ (Name.ini)
@@ -1804,11 +1804,11 @@ static const CfgMeta metas[] = {
     {"MODS_OVERLAY", "1", "0|1", LIVE},   // ui/menu.cpp mods_overlay_draw: the list of mods in use, at start   // 1: a mod is used without the code module it cannot run (mods.c)
     {"MOD_HEAP_ROOM", "1", "0|1", RESTART},   // 1: room for content mods in the heaps they fill (mod_heaps.c)
     {"HEAP_WATCH", "1", "0|1", RESTART},      // 1: name a game heap that runs out (heap_watch.c, patch set heapwatch)
-    {"AI_TURN_FIX", "1", "0|1", RESTART},   // romfs.c: 1.2.1 Colgera turn rate
+    {"AI_TURN_FIX", "1", "0|1", RESTART},   // rom_patches.c: 1.2.1 Colgera turn rate
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"CLIMB_FIX", "1", "0|1", RESTART},
     {"AUDIO_DRAIN_FIX", "1", "0|1", RESTART},
-    {"SHUTTER_FIX", "1", "0|1", RESTART},   // patch set shutter; romfs.c: the 1.2.1 Tenbez map mark
+    {"SHUTTER_FIX", "1", "0|1", RESTART},   // patch set shutter; rom_patches.c: the 1.2.1 Tenbez map mark
     {"TRAVEL_FREEZE_FIX", "1", "0|1", RESTART},   // patch set travelfreeze
     {"LIGHTNING_FIX", "1", "0|1", RESTART},
     {"HORSE_SPUR_CHIME_FIX", "1", "0|1", RESTART},
@@ -1862,7 +1862,7 @@ static const CfgMeta metas[] = {
     {"VOLUME_MUSIC", "100", "0..100", LIVE},
     {"VOLUME_SFX", "100", "0..100", LIVE},
     {"VOLUME_VOICE", "100", "0..100", LIVE},
-    {"MUTE_PICKUP_CHIME", "0", "0|1", RESTART},   // sound_mutes.c, written into the sound-link table romfs.c serves
+    {"MUTE_PICKUP_CHIME", "0", "0|1", RESTART},   // sound_mutes.c, written into the sound-link table rom_made.c serves
     {"MUTE_TALK_CUE", "0", "0|1", RESTART},
     {"MUTE_ACTION_CUE", "0", "0|1", RESTART},
     {"MUTE_POUCH_FULL_CUE", "0", "0|1", RESTART},
@@ -1995,7 +1995,7 @@ static const CfgMeta metas[] = {
     {"ANIM_LOOP", "1", "0|1", LIVE},
     {"ANIM_SPEED", "100", "10..300", LIVE},
     {"ANIM_NO_IDLE", "0", "0|1", LIVE},
-    // zgw_play.c: the key and combo of the next ZGW pose, and the favorites they step through; the chest mimics (romfs.c)
+    // zgw_play.c: the key and combo of the next ZGW pose, and the favorites they step through; the chest mimics (rom_made.c)
     {"ZGW_POSE_KEY", "none", NULL, LIVE},
     {"ZGW_POSE_PAD", "none", NULL, LIVE},
     {"ZGW_POSES", "", NULL, LIVE},
@@ -2262,7 +2262,7 @@ static const CfgMeta metas[] = {
     {"SUN_SHAFTS", "0", "0..100", LOOK},
     {"HIDE_LENS_FLARE", "0", "0|1", LOOK},   // lens_flare.c: the patch set hide_lens_flare, switched live
     {"LENS_FLARE", "100", "0..300", LOOK},   // world_tune.c: the patch set lens_flare multiplies its brightness
-    // scenery.c: the environment packs romfs.c serves at start (fog, bloom, light, clouds); 100 / 1 / 0 = the game's own
+    // scenery.c: the environment packs rom_made.c serves at start (fog, bloom, light, clouds); 100 / 1 / 0 = the game's own
     {"SCENERY_SKY_FOG", "100", "25..400", RESTART},
     {"SCENERY_CAVE_FOG", "100", "0..300", RESTART},
     {"SCENERY_INDOOR_FOG", "1", "0|1", RESTART},
@@ -2487,7 +2487,7 @@ static const CfgMeta metas[] = {
     {"DESCEND", "1", "0|1", LIVE},   // the built-in Descend (QOL tab; menu.cpp qol_apply, mods.c descend_apply)
     {"DESCEND_OWN", "0", "0|1", RESTART},   // the port's own Descend, in development (descend.c descend_init)
     {"HIDE_DIALOGUE_HINT", "0", "0|1", RESTART},
-    // romfs.c layout_edit_overlay (hud_elements.h): single HUD elements hidden in the served UI layout archive
+    // rom_made.c hidden_elements (hud_elements.h): single HUD elements hidden in the served UI layout archive
     {"HUD_HIDE_CLOCK", "0", "0|1", RESTART},
     {"HUD_HIDE_WEATHER", "0", "0|1", RESTART},
     {"HUD_HIDE_MINIMAP", "0", "0|1", RESTART},
@@ -2497,13 +2497,13 @@ static const CfgMeta metas[] = {
     {"HUD_HIDE_TEMPERATURE", "0", "0|1", RESTART},
     {"HUD_HIDE_GEAR", "0", "0|1", RESTART},
     {"HUD_HIDE_ABILITY", "0", "0|1", RESTART},
-    {"QUICK_TRAVEL", "0", "0|1", RESTART},   // quick_travel.c: the fast travel events romfs.c serves at start
+    {"QUICK_TRAVEL", "0", "0|1", RESTART},   // quick_travel.c: the fast travel events rom_made.c serves at start
     {"HUD_HIDE_COUNTER", "0", "0|1", RESTART},
     {"HUD_HIDE_PICKUP", "0", "0|1", RESTART},
     {"HIDE_RUPEE_POPUP", "0", "0|1", LIVE},   // gfx_present.c popup_sets_live: the patch sets of these names
     {"HIDE_POE_POPUP", "0", "0|1", LIVE},
-    {"FAST_QUICK_MENU", "0", "0|1", RESTART},   // romfs.c: the quick menus' Sequence modules (tools/fast_quick_menu.py)
-    {"HIDE_ITEM_SPARKLE", "0", "0|1", RESTART},   // sound_mutes.c item_sparkle_build: the effect-link table romfs.c serves
+    {"FAST_QUICK_MENU", "0", "0|1", RESTART},   // rom_patches.c: the quick menus' Sequence modules (tools/fast_quick_menu.py)
+    {"HIDE_ITEM_SPARKLE", "0", "0|1", RESTART},   // sound_mutes.c item_sparkle_build: the effect-link table rom_made.c serves
     {"COORDS", "0", "0|1", LIVE},
     {"COORDS_FEED", "0", "0|1", LIVE},
     {"SAVE_BACKUPS", "3", "1..50", LIVE},        // save_backup.c
@@ -3059,7 +3059,7 @@ static const unsigned SHAPED[][2] = {
 // The folder size of w x h's shape: of SHAPED within 1% of its aspect ratio, the closest, the first of equal ones
 // (5120x2160 takes 2560x1080). The UI layout depends on the aspect ratio alone (tools/ultrawide_layout.py apply), so
 // the setup writes one romfs-patches-<w>x<h> per shape, named after this size (installer/screens.py shape_size, the
-// same rule), and romfs.c overlay_init looks for it. A shape SHAPED does not list but within SHAPE_MIN..SHAPE_MAX (a
+// same rule), and rom_patches.c rom_patches_load looks for it. A shape SHAPED does not list but within SHAPE_MIN..SHAPE_MAX (a
 // phone's 13:6 screen streamed to, say) is its own folder, w x h itself, which the setup and the game's background
 // generator make as they make the listed ones. 0 for 16:9 and outside that range (portrait screens).
 int cfg_shape_size(unsigned w, unsigned h, unsigned out[2]) {

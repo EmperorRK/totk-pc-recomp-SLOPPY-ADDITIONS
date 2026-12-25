@@ -22,6 +22,7 @@
 #include "coop_actors.h"
 #include "input.h"
 #include "coop_core.h"
+#include "rom_files.h"
 
 #define MAIN 0x7000000000ull
 
@@ -174,14 +175,14 @@ static void *bootup_changed(const void *in, size_t n, const void *dicts, size_t 
 
 static int serve_bootup(void) {
     static const char FILE_[] = "Pack/Bootup.Nin_NX_NVN.pack.zs", ELSE[] = "menus stop the world as in the plain game";
-    void *from = NULL, *dicts_from, *out = NULL;
+    void *out = NULL;
     size_t n, dn, out_n = 0;
-    void *in = romfs_read_served(FILE_, &from, &n, ELSE);
-    void *dicts = in ? romfs_read_served("Pack/ZsDic.pack.zs", &dicts_from, &dn, ELSE) : NULL;
+    void *in = rom_served(FILE_, &n, ELSE);
+    void *dicts = in ? rom_served("Pack/ZsDic.pack.zs", &dn, ELSE) : NULL;
     if (dicts && !(out = bootup_changed(in, n, dicts, dn, &out_n))) rt_log("co-op menus: %s is not as expected; %s", FILE_, ELSE);
     free(dicts);
     free(in);
-    return out && romfs_serve_generated(FILE_, from, out, out_n, "coop", "co-op menus", ELSE);
+    return out && rom_make(FILE_, out, out_n, "coop", "co-op menus", ELSE);
 }
 
 // ---- 2. the picture: the scripts that open a menu
@@ -225,20 +226,19 @@ static int serve_scripts(const char *const *names, const char *what) {
     snprintf(otherwise, sizeof otherwise, "the picture behind %s stands still as in the plain game", what);
     for (; *names; names++) {
         snprintf(file, sizeof file, "Sequence/%s.module.ainb", *names);
-        void *from;
         Bytes b = {0};
-        if (!(b.at = romfs_read_served(file, &from, &b.size, otherwise))) return 0;
+        if (!(b.at = rom_served(file, &b.size, otherwise))) return 0;
         if (scene_left_on(&b) != 1) {   // each has exactly one
             rt_log("co-op menus: %s is not as expected; %s", file, otherwise);
             free(b.at);
             return 0;
         }
-        if (!romfs_serve_generated(file, from, b.at, b.size, "coop", "co-op live picture", otherwise)) return 0;
+        if (!rom_make(file, b.at, b.size, "coop", "co-op live picture", otherwise)) return 0;
     }
     return 1;
 }
 
-// romfs.c overlay_init, after the other generated files: the files of a co-op session.
+// rom_patches.c rom_patches_load, after the other generated files: the files of a co-op session.
 void coop_romfs_overlay(void) {
     // the quick lists at the screen's edge, one opened from another; the full-screen menus, and the two that their System
     // page opens (the game has two versions of the options)

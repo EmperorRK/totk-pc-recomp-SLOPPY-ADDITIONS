@@ -7,7 +7,7 @@
 // holds the button until the player picks with A. So the menu, its checks (it stays shut wherever Link cannot whistle)
 // and its poses stay ZGW's own code, whatever its version. The map itself still opens with Minus.
 //
-// The picture is made at start from the logo of the player's own ZGW files (zgw_logo.c, romfs.c zgw_logo_overlay), else it
+// The picture is made at start from the logo of the player's own ZGW files (zgw_logo.c, rom_made.c zgw_logo), else it
 // is ZGW's first pose picture; none ships here.
 //
 // Patch set zgw_wheel (recomp/patches-v121.txt, patches-v143.txt), three host calls in the wheel's screen:

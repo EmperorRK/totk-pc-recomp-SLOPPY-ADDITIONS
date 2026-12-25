@@ -1,13 +1,13 @@
-"""The mods folder served as RomFS overlays (runtime/romfs.c, runtime/mods.c): load order, added files, case, Unicode.
+"""The mods folder served as RomFS overlays (runtime/rom_mods.c, runtime/mods.c): load order, added files, case, Unicode.
 
     .venv\\Scripts\\python tests\\mods_romfs_check.py --exe build\\v121-<tag>\\totk.exe --version v121 [--romfs <dir>]
 
 Builds a mods folder in a temp directory with files of its own bytes at real RomFS paths (from
 build/extracted/<version>/romfs/index.json unless --romfs says otherwise), runs `totk.exe --probe-fs` on it and reads the `mods:` lines of the log.
 --probe-fs compares the bytes it reads through the RomFS with every overlay file, so a wrong winner fails it too.
-A second folder checks the merged resource size table the start writes to the profile (runtime/romfs.c
-restbl_overlay): a grown file's entry, an added file's, a shipped table's and another version's table's. Then the
-table kept across starts (restbl_cache, on by default; runtime/romfs.c restbl_cache_key): served again when nothing
+A second folder checks the merged resource size table the start writes to the profile (runtime/rom_sizes.c
+rom_sizes_build): a grown file's entry, an added file's, a shipped table's and another version's table's. Then the
+table kept across starts (restbl_cache, on by default; runtime/rom_sizes.c input_of): served again when nothing
 changed, built again after a changed mod file, an added or removed mod, another order, a new totk.exe, a damaged key
 or table.
 Needs the extracted RomFS of the version.

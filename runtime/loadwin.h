@@ -17,7 +17,7 @@
 typedef enum {
     LW_START,       // settings, the game's code, mods
     LW_GPU,         // the Vulkan device
-    LW_FILES,       // the RomFS index, its overlays and the mods' files (romfs.c init_once)
+    LW_FILES,       // the RomFS index, its overlays and the mods' files (romfs.c start)
     LW_SHADERS,     // the boot prewarm's shaders (gfx_shader.c gfx_shader_prewarm)
     LW_PIPELINES,   // the boot prewarm's pipelines (vk_pipeline.c vk_pipeline_prewarm)
     LW_GAME,        // the guest's own start, up to the game window

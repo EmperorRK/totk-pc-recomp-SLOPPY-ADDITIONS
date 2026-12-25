@@ -315,19 +315,19 @@ void movie_tick(Cpu *c);                                   // at every present, 
                                                            // decoded movie frames over when due, signals their events
 // ---- camera speed (camera_speed.c): TOTK_STICK_SENS
 float cam_speed_wanted(void);                              // the factor TOTK_STICK_SENS asks for, 0.1 to 3
-float cam_speed_applied(void);                             // the factor in effect: 1 until romfs.c serves the pack
+float cam_speed_applied(void);                             // the factor in effect: 1 until rom_made.c serves the pack
 int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
                                                            // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
                                                            // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
-void cam_pack_served(void);                                // romfs.c serves the multiplied pack
+void cam_pack_served(void);                                // rom_made.c serves the multiplied pack
 int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);
                                                            // a SARC archive's member: its start and size; 0 absent
 int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // camera_speed.c
-// The sound-link table with the sound mutes of the settings applied (sound_mutes.c); romfs.c serves it at start.
+// The sound-link table with the sound mutes of the settings applied (sound_mutes.c); rom_made.c serves it at start.
 int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 // Dream Home shop stock in the served actor pack.
 int house_shop_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-// The effect-link table with the item sparkle hidden (sound_mutes.c); romfs.c serves it at start.
+// The effect-link table with the item sparkle hidden (sound_mutes.c); rom_made.c serves it at start.
 int item_sparkle_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 // A pack unpacked, patch(raw, size, ctx) applied to its SARC archive and packed with the dictionary it came with
 // (scenery.c); malloc'd in *out, 0 when it cannot be read or patch returns 0.
@@ -391,7 +391,7 @@ uint64_t res_heapdef_file_tex_grow_kib(const char *romfs);   // the HeapDef unde
                                                            // TextureHeap by this (KiB); 0 = none (a texture pack's grows)
 int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n, int *actor_grown);   // the HeapDef table (.byml.zs) with
                                                            // the grown heaps, malloc'd; 0 = cannot (logged)
-void res_heapdef_served(void);                             // romfs.c serves the grown table
+void res_heapdef_served(void);                             // rom_made.c serves the grown table
 void res_init(void);                                       // after rt_patches_init: the patch page and the sets
 float res_dlss_lod_bias(void);                             // log2(scene / output) below native: texture LOD bias (<= 0)
 int res_dlss_mode(const char *mode);                       // TOTK_DLSS changed while running: new scene size
@@ -401,9 +401,9 @@ void res_fn_hit(uint64_t addr, uint64_t x0);               // main.c fnprof_hit:
 void res_present(Cpu *c);                                  // nvnQueuePresentTexture: applies a pending scene size
 void res_sizes(unsigned out[2], unsigned scene[2]);      // the output and scene sizes in effect (the game's own
                                                            // until res_init switched the sets on)
-int res_is_16x9(unsigned w, unsigned h);                   // within 1% of 16:9 (the test res_init and romfs.c share)
+int res_is_16x9(unsigned w, unsigned h);                   // within 1% of 16:9 (the test res_init and rom_folders.c share)
 int res_wants_wide_overlay(const unsigned out[2]);         // not 16:9 on a game version with the camera aspect patch
-int romfs_shaped_ready(unsigned w, unsigned h);            // romfs-patches-<w>x<h> has a manifest (romfs.c; works
+int romfs_shaped_ready(unsigned w, unsigned h);            // romfs-patches-<w>x<h> has a manifest (rom_folders.c; works
                                                            // before fs_init)
 int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h);   // the same for <folder>-<w>x<h>, a
                                                            // prompts' folder (romfs-patches-xbox, -xbox-label, -pc)

@@ -1,6 +1,6 @@
 // The game's resource size table, System/Resource/ResourceSizeTable.Product.<n>.Nin_NX_NVN.rsizetable.zs. Before the
 // game loads a resource it makes a heap of the size the table gives for it, so a mod's file that outgrew the original
-// needs a larger entry, and one the game lacks needs its first. romfs.c builds the table a start with mods serves.
+// needs a larger entry, and one the game lacks needs its first. rom_sizes.c builds the table a start with mods serves.
 //
 // Three groups of calls: the table itself, the entry a changed file needs, and both applied to a whole pack.
 #pragma once

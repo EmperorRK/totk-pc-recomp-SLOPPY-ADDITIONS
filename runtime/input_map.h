@@ -113,7 +113,7 @@ int input_pad_background_pick(const char *setting, int under_steam);
 
 // Button prompts (TOTK_PROMPTS): the controller whose buttons the game's prompts show. Nintendo: the game's own. Xbox:
 // LB RB LT RT, Menu, View and a d-pad cross for the other buttons, and the face buttons named by the label of the
-// button the pad layout presses (runtime/romfs.c overlay_init, tools/make_romfs_patches.py --prompts). PlayStation: the
+// button the pad layout presses (runtime/rom_patches.c rom_patches_load, tools/make_romfs_patches.py --prompts). PlayStation: the
 // face buttons as ○ × △ □, L1 R1 L2 R2, Options and Share, likewise on the button the pad layout presses. PC: the key or
 // mouse button the keyboard defaults press each button with, the mouse for the right stick.
 enum { PROMPTS_NINTENDO, PROMPTS_XBOX, PROMPTS_PLAYSTATION, PROMPTS_PC };
@@ -128,7 +128,7 @@ int input_prompts_pick(const char *prompts, const char *pad_layout);
 // circle) and romfs-patches-playstation-xbox (xbox and auto, A on the bottom button is cross). The western layout has
 // one of each of its own (romfs-patches-xbox-western, romfs-patches-playstation-western): A and B keep their letters as
 // with xbox, X and Y are named the other way round as with nintendo. The PC prompts follow no
-// pad: romfs-patches-pc whatever the layout (romfs.c overlay_init serves romfs-patches-pc-<w>x<h> under that name at a
+// pad: romfs-patches-pc whatever the layout (rom_patches.c rom_patches_load serves romfs-patches-pc-<w>x<h> under that name at a
 // game resolution of another shape).
 const char *input_prompts_folder(int prompts, const char *pad_layout);
 // down[pad] != 0 for the gamepad inputs held. Returns the Switch button bits (0..15) the layout's pad table presses.

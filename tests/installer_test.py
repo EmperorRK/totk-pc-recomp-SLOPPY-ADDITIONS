@@ -2051,7 +2051,7 @@ class SharedFilesTest(unittest.TestCase):
                'System/Resource/ResourceSizeTable.Product.121.rsizetable.zs': '9:r2'}
         low = {'Only/low.byml': '4:ll'}
         shared, involved = steps.merge.shared_files([top, mid, low])
-        # the same bytes in two archives are no conflict; each archive's size table goes to the game (restbl_overlay)
+        # the same bytes in two archives are no conflict; each archive's size table goes to the game (rom_sizes.c rom_sizes_build)
         self.assertEqual(shared, ['Pack/A.pack.zs'])
         self.assertEqual(involved, {0, 1})
 

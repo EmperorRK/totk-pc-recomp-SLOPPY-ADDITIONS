@@ -34,7 +34,7 @@ int cfg_is_set(const char *name);
 int cfg_shape_size(unsigned w, unsigned h, unsigned out[2]);
 // The size output_res defaults to on this display (its shape, cfg.c screen_default) while the player set no
 // output_res, also when the default stays 1920x1080 because that shape lacks the prompts' folder. The generator the game
-// starts for missing folders (romfs.c romfs_folders_prepare) makes them for this size, so after a prompts change the
+// starts for missing folders (rom_folders.c romfs_folders_prepare) makes them for this size, so after a prompts change the
 // next start takes the display's shape again. 0 when the player set output_res, a device profile is in use or the
 // display is 16:9.
 int cfg_screen_size(unsigned out[2]);

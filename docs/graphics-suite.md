@@ -542,7 +542,7 @@ The set of options follows [Hyrule Rebeautified](https://gamebanana.com/mods/605
   `Ground.beco`; the sky's area numbers are close to the land's but not the same). Great Sky Island and the skies that
   already follow their region (Hebra, Gerudo, the frost sky) keep their climates. On 1.2.1, 82 of the 107 sky areas
   change. The sky's table in Bootup (`Ecosystem/Sky.ecocat.byml`) gets a new string table for the land's climate
-  names and grows by about 4 KB, so the resource size table is raised for it and for Bootup (`runtime/romfs.c`,
+  names and grows by about 4 KB, so the resource size table is raised for it and for Bootup (`runtime/rom_sizes.c`,
   `Overlay.sized`).
 - **Caveats:** night light and cave light below 100 also darken the fog, so that it does not glow grey against a dark
   landscape. Raised clouds multiply the cloud layers' height; how it looks at every hour is not checked yet. Sky

@@ -59,7 +59,7 @@ players jump straight to a section such as Presets, Tone or Clarity.
 
 These routes follow [menu.cpp](../runtime/ui/menu.cpp) functions `tab_screen`, `tab_general`, `mods_builtin_rows`,
 `tab_color`, `tab_controls`, `tab_keybinds`, `tab_freecam`, `tab_sound` and `tab_texpacks`. See also
-[freecam.c](../runtime/freecam.c) `freecam_hide_hud_active` and [romfs.c](../runtime/romfs.c) `mod_prio`.
+[freecam.c](../runtime/freecam.c) `freecam_hide_hud_active` and [overlay.c](../runtime/overlay.c) `overlay_beats`.
 
 ## Fix misleading behavior first
 
