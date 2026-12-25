@@ -1074,26 +1074,18 @@ int main(int argc,char **argv) {
 }
 '''
 
-def bl_target(address, word):
-    """The target of a bl at address, None for another instruction."""
-    if word >> 26 != 0x25:
-        return None
-    imm = word & 0x3ffffff
-    return address + 4 * (imm - (1 << 26) if imm & (1 << 25) else imm)
-
-
 def check_tables():
-    """Each version's load-site table (runtime/mouse_direct.c) against its patch file: one bl to page +0xf80 a site, the
+    """Each version's load-site table (runtime/mouse_direct.c) against its patch file: one call of the host function at page +0xf80 a site, the
     same original word (a pre-indexed ldr s<t>, [x<n>, #imm]! is the plain ldr s<t>, [x<n>] after its patched mov)."""
     source = (ROOT / 'runtime' / 'mouse_direct.c').read_text()
-    for version, page in (('143', 0x3adf000), ('121', 0x472b000), ('110', 0x472d000)):
+    for version in '143', '121', '110':
         block = re.search(r'load_sites_%s\[\] = \{(.*?)\n\};' % version, source, re.S)[1]
         table = {int(a, 16): int(w, 16) for a, w in re.findall(r'\{0x([0-9a-f]+), 0x([0-9a-f]+),', block)}
         assert len(table) == block.count('{0x'), f'v{version}: a site twice in the table'
         sites = {}
         for line in (ROOT / 'recomp' / f'patches-v{version}.txt').read_text().splitlines():
-            m = re.match(r'site mouse_direct main ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)', line)
-            if m and bl_target(int(m[1], 16), int(m[3], 16)) == page + 0xf80:
+            m = re.match(r'site mouse_direct main ([0-9a-f]+) ([0-9a-f]+) @host:f80\b', line)
+            if m:
                 assert int(m[1], 16) not in sites, f'v{version} {m[1]} twice in the patch file'
                 sites[int(m[1], 16)] = int(m[2], 16)
         assert sites.keys() == table.keys(), (version, sorted(hex(a) for a in set(sites) ^ set(table)))

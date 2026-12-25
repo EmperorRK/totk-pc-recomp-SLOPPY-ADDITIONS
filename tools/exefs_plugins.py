@@ -11,7 +11,7 @@ addresses). The record says what the build expects that start-up to write.
 
 With --mods, --patches, --patches-out and --status, an accepted plugin becomes one `ordered` patch set mod_<hash>
 (recomp/patches.py: a plugin line, its expected writes, stubs, seeds, orig lines, its hook sites and code words)
-appended to the --patches file into --patches-out, and every plugin gets a line of --status (runtime/mods.c reads it
+appended to the --patches file into --patches-out, and every plugin gets a line of --status (runtime/mods_exefs.c reads it
 as build-cache/plugins.status), in the format of tools/exefs_patches.py --status:
 
   <file hash> <content hash> <kind> <built-in sets> <note>
@@ -83,7 +83,7 @@ import patches  # noqa: E402
 ALLOWED_SVCS = {0x01: 'SetHeapSize', 0x06: 'QueryMemory', 0x1E: 'GetSystemTick', 0x27: 'OutputDebugString',
                 0x29: 'GetInfo', 0x74: 'MapProcessMemory', 0x75: 'UnmapProcessMemory'}
 # [ZGW] 18: the program id, answered with TotK's by runtime/svc.c.
-ALLOWED_INFO = {2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 65001}   # 6, 7, 16, 17: runtime/plugin_init.c header
+ALLOWED_INFO = {2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 65001}   # 6, 7, 16, 17: runtime/plugin_env.c, its header
 # Reviewed one by one: SNPrintf and snprintf format into the caller's buffer; GetDisplayVersion is answered by the
 # runtime with the build's game version; mersenne_twister_engine<uint64_t, ...>::_M_gen_rand (Full Inventory
 # Expansion's alias picker) refills the state of the engine object it is given, which lives in the plugin's .bss;
@@ -100,7 +100,7 @@ OS_MUTEX = {'_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi', '_ZN2nn2os9LockMute
 OS_TIME = {'_ZN2nn2os22GetSystemTickFrequencyEv', '_ZN2nn2os16GetCurrentThreadEv'}
 ALLOWED_IMPORTS = SAFE_LIBC | {SNPRINTF, '_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE', MT_GEN_RAND,
                                '_ZN2nn2os15InitializeMutexEPNS0_9MutexTypeEbi', '_ZN2nn2os22GetSystemTickFrequencyEv'}
-# [ZGW] nn::ro::LookupSymbol: answered by runtime/plugin_init.c plugin_import from the loader's export table (it only
+# [ZGW] nn::ro::LookupSymbol: answered by runtime/plugin_env.c imported from the loader's export table (it only
 # reads the name and writes the address it is given), never by the sdk's nn::ro.
 RO_LOOKUP = '_ZN2nn2ro12LookupSymbolEPmPKc'
 ALLOWED_IMPORTS = ALLOWED_IMPORTS | {RO_LOOKUP}
@@ -134,7 +134,7 @@ LANGUAGE = {'_ZN2nn2oe18GetDesiredLanguageEv', '_ZN2nn8settings6detail15GetLangu
 # thread and tick queries (the game's threads use the same ones), the host file functions above and the language
 # (runtime/ov_system.c). Nothing that talks to a service or changes memory mappings.
 REACH_IMPORTS = SAFE_LIBC | {SNPRINTF} | OS_MUTEX | OS_TIME | HOST_FS | LANGUAGE | {RO_LOOKUP}   # [ZGW] RO_LOOKUP
-# [ZGW] ZGW 1.4.3's plugin asks the game's version from its hooks: runtime/plugin_init.c answers GetDisplayVersion with
+# [ZGW] ZGW 1.4.3's plugin asks the game's version from its hooks: runtime/plugin_env.c answers GetDisplayVersion with
 # this build's game version, which is what lets the plugin pick its own offsets table. Served already, to the init and
 # to the game, so the code the hooks reach may call it too.
 REACH_IMPORTS |= {SYM_DISPLAY_VERSION} if 'SYM_DISPLAY_VERSION' in globals() else {'_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE'}
@@ -525,7 +525,7 @@ def check_record(rec, impls, game=frozenset()):
         if w['module'] == 'sdk' and sdk and not sdk['plugin'] and w['offset'] < sdk['data_off']:
             # [ZGW] an inline hook into the sdk's code (ZGW's RomfsLiteEX hooks on nn::fs and its MountSdCard hook):
             # the sdk's nn::fs runs on the host (runtime/fs_host.c), so the hook could never be reached. Left out of
-            # the build; runtime/plugin_init.c check_writes leaves it out at start too and takes the words back.
+            # the build; runtime/plugin_init.c compare leaves it out at start too and takes the words back.
             sdk_skipped.append(where)
             continue
         if w['module'] != 'main' or not main or w['offset'] & 3:
@@ -533,7 +533,7 @@ def check_record(rec, impls, game=frozenset()):
             continue
         if w['offset'] >= main['text_end']:
             # main's .data and .bss: the init runs at every start before the game's constructors and leaves these
-            # words as it left them here (runtime/plugin_init.c check_writes keeps data pages, compared word by word
+            # words as it left them here (runtime/plugin_init.c compare keeps data pages, compared word by word
             # with the expect lines). .rodata holds what the lift read as constants (the jump tables), so no write
             # goes there. A word that makes a pointer into a plugin's .text (a table entry swapped for a plugin
             # function: Zonai Fieldworks, Material Columns) names a function start of that plugin's lift; any other
@@ -652,7 +652,7 @@ def code_flow(rec, hooks):
     way back of a hook that runs the moved words itself (SageWheel keeps the site + 12 of each of its far jumps in its
     .bss). Refused: a branch out of main's and the plugin's .text or into an inline-hook stub (its lift returns at the
     stub's branch to its trampoline), an svc outside REACH_SVCS, and a literal load from words the init wrote (main
-    keeps the game's own bytes at play, runtime/plugin_init.c restore_page)."""
+    keeps the game's own bytes at play, runtime/plugin_init.c take_back)."""
     runs = code_runs(hooks)
     if not runs:
         return []
@@ -1034,7 +1034,7 @@ def plugin_lines(rec, hooks, name, record_dir, module):
     # the upper half of one with a target) shapes no lifted code, and the game may hold another value there at play
     # than in the service run: Self Recall of Zonai Fieldworks takes its storage off a pool size that grows with the
     # resolution's texture heap. Its expect line says `* *`: the start matches it by place only
-    # (runtime/plugin_init.c check_writes), and the word keeps what the init wrote at play.
+    # (runtime/plugin_init.c compare), and the word keeps what the init wrote at play.
     pointers = {o for o, h in own.items() if h['kind'] == 'data' and h.get('target')}
     for w in rec['writes']:
         if w['module'] == 'main' and w['offset'] in own:
@@ -1100,7 +1100,7 @@ def plugin_lines(rec, hooks, name, record_dir, module):
 def plugin_files(mods):
     """[(mod folder name, path in the mod, file)] of the exlaunch plugins of the mods folder (and merged archive
     extracts), by mod name: the subsdk* files of each mod's first ExeFS place (tools/exefs_patches.py EXEFS_PLACES,
-    runtime/mods.c find_root). A replaced main is no plugin."""
+    runtime/mods.c mods_find_part). A replaced main is no plugin."""
     mods = Path(mods)
     roots = [mods]
     merged = mods.parent / 'build-cache' / 'mods-merged'

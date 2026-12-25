@@ -1,9 +1,11 @@
-// Realistic water: five strengths, each 0 by default and live, that change the water the game draws.
+// Realistic water: seven strengths, each 0 by default and live, that change the water the game draws.
 //   TOTK_WATER_WAVES     finer waves of several sizes on top of the game's, and the view of the bed bent by them
 //   TOTK_WATER_CLARITY   how much farther one sees down to the bed
 //   TOTK_WATER_TINT      how strongly TOTK_WATER_TINT_COLOR colours the water
 //   TOTK_WATER_CAUSTICS  sunlight gathered by the waves on the bed
 //   TOTK_WATER_RAIN      rings of raindrops, while it rains (VkFrame.rain) and only under an open sky
+//   TOTK_WATER_FOAM      foam along the shore and around what stands in the water, by the water's depth
+//   TOTK_WATER_GLOW      sunlight through the waves between the eye and the sun
 //
 // Where. The sea, lakes and rivers are not transparents: after the first half-size lighting pass the game draws them
 // into the G-buffer of the finished opaque scene (object class red 51), a second lighting pass follows and the
@@ -33,11 +35,12 @@
 #include "vk_scene.h"
 #include "water_spv.h"
 
-enum { WAVES, CLARITY, TINT, CAUSTICS, RAIN, NK };
+enum { WAVES, CLARITY, TINT, CAUSTICS, RAIN, FOAM, GLOW, NK };
 static struct {
     unsigned seen;
     int k[NK], any, tint, debug;   // percent; TOTK_WATER_DEBUG: 1 the light let through before (red) and now (green) and
-                                   // the depth (blue, 10 m), 2 the caustics
+                                   // the depth (blue, 10 m), 2 the caustics, 3 the foam (red), the light through waves
+                                   // (green) and the roughness (blue)
 } P = {.seen = ~0u};
 
 // TOTK_WATER_TINT_COLOR's colours (linear light), in the order of cfg.c's list
@@ -48,7 +51,8 @@ static const struct { const char *name; float rgb[3]; } TINTS[] = {
 
 static void read_cfg(void) {
     static const char *const KEY[NK] = {"TOTK_WATER_WAVES", "TOTK_WATER_CLARITY", "TOTK_WATER_TINT",
-                                        "TOTK_WATER_CAUSTICS", "TOTK_WATER_RAIN"};
+                                        "TOTK_WATER_CAUSTICS", "TOTK_WATER_RAIN", "TOTK_WATER_FOAM",
+                                        "TOTK_WATER_GLOW"};
     unsigned v = cfg_version();
     if (__atomic_load_n(&P.seen, __ATOMIC_ACQUIRE) == v) return;
     int any = 0;
@@ -145,7 +149,8 @@ int vk_water_plan(const VkExec *ex, int pass, VkExecJob *j) {
 
 // water.comp's uniform block (std140)
 typedef struct {
-    float size[4], proj[4], k[4], cfg[4], tint[4], cam[4], sun_view[4], sun_world[4], splits[4], view[12], m[64];
+    float size[4], proj[4], k[4], cfg[4], tint[4], cam[4], sun_view[4], sun_world[4], splits[4], view[12], m[64], more[4],
+          sun_col[4];
 } WaterUBO;
 enum { UBO_SLOTS = 8, UBO_STRIDE = 1024, NB = 12, B_SCENE = 8, B_NORMAL = 9, B_ALBEDO = 10, B_UBO = 11 };
 
@@ -312,7 +317,7 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     if (j->pc[0] != G.clock || !j->pc[0]) G.time_s = fmod(G.time_s + (dt > 0.1 ? 0.1 : dt), 3600.0);
     G.clock = j->pc[0];
     float rain = (float)k[RAIN] / 100.0f * fminf(fmaxf(j->fr.rain, 0.0f), 1.0f);
-    if (!k[WAVES] && !k[CLARITY] && !k[TINT] && !k[CAUSTICS] && rain < 0.01f) {   // the rings alone, and it is dry
+    if (!k[WAVES] && !k[CLARITY] && !k[TINT] && !k[CAUSTICS] && !k[FOAM] && !k[GLOW] && rain < 0.01f) {   // the rings alone, and it is dry
         plat_mutex_unlock(&G.lock);
         return;
     }
@@ -351,7 +356,9 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
                   .sun_view = {j->fr.sun_view[0], j->fr.sun_view[1], j->fr.sun_view[2], 0},
                   .sun_world = {j->fr.sun_world[0], j->fr.sun_world[1], j->fr.sun_world[2],
                                 light_v && j->fr.sun_ok ? 1.0f : 0.0f},
-                  .splits = {j->fr.shadow_split[0], j->fr.shadow_split[1], j->fr.shadow_split[2], 0}};
+                  .splits = {j->fr.shadow_split[0], j->fr.shadow_split[1], j->fr.shadow_split[2], 0},
+                  .more = {(float)k[FOAM] / 100.0f, (float)k[GLOW] / 100.0f}};
+    if (j->fr.light_ok) memcpy(u.sun_col, j->fr.sun_color, sizeof j->fr.sun_color);
     memcpy(u.view, j->fr.view, sizeof u.view);
     memcpy(u.m, j->fr.shadow_m, sizeof u.m);
     uint32_t slot = G.ubo_slot++ % UBO_SLOTS;
@@ -398,9 +405,10 @@ void vk_water_exec(VkExec *ex, const VkExecJob *j) {
     vk_exec_draw_new_cb(ex);   // the game's bound compute pipeline and descriptors were replaced: bind them again
     if (!G.logged) {
         G.logged = 1;
-        rt_log("vk: realistic water on a %ux%u scene: waves %d, clarity %d, tint %d, caustics %d, rain rings %d (rain %.2f); "
+        rt_log("vk: realistic water on a %ux%u scene: waves %d, clarity %d, tint %d, caustics %d, rain rings %d (rain %.2f), "
+               "foam %d, light through waves %d; "
                "the bed's picture %s, sun visibility %s, shadow maps %s", fw, fh, k[WAVES], k[CLARITY], k[TINT],
-               k[CAUSTICS], k[RAIN], j->fr.rain, bed_ok ? "yes" : "no", light_v ? "yes" : "no", shadow_v ? "yes" : "no");
+               k[CAUSTICS], k[RAIN], j->fr.rain, k[FOAM], k[GLOW], bed_ok ? "yes" : "no", light_v ? "yes" : "no", shadow_v ? "yes" : "no");
     }
     plat_mutex_unlock(&G.lock);
 }

@@ -275,7 +275,7 @@ static const char *no_copy(Check *k, uint64_t pc) {
     return k->text;
 }
 
-// The port's own memcpy (nvn_api_core.c ov_memcpy), which every module's memcpy goes to: the one host function whose
+// The port's own memcpy (nvn_pool.c ov_memcpy), which every module's memcpy goes to: the one host function whose
 // writes are known from its arguments. The first run makes the real call, once, with all it does for the renderer; the
 // later runs only copy. The call may wait and let other threads run on this host thread, so no check is current then.
 __attribute__((noinline)) static int host_memcpy(Check *k, Cpu *c) {

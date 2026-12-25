@@ -28,7 +28,7 @@
 #include "patches.h"
 #include "platform/platform.h"
 
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // camera_speed.c
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // restbl.c
 
 // ---- the effects, by the game's id (its enum ArmorEffectType)
 
@@ -136,9 +136,11 @@ static void texts_load(void) {
     plat_mutex_unlock(&lock);
 }
 
-// Two effects are one row when the player reads the same words: the masks of the monsters are all a disguise.
+// Two effects are one row when the player reads the same words: the masks of the monsters are all a disguise. Climbing
+// faster sideways only is part of climbing faster; the game has no text for it, and ours would repeat the game's row.
 static int same_effect(int a, int b) {
-    if (a == b) return 1;
+    enum { CLIMB = 12, CLIMB_SIDEWAYS = 13 };
+    if (a == b || (a == CLIMB && b == CLIMB_SIDEWAYS) || (a == CLIMB_SIDEWAYS && b == CLIMB)) return 1;
     char x[96], y[96];
     return !strcmp(armor_effect_text(a, x, sizeof x), armor_effect_text(b, y, sizeof y));
 }
@@ -264,6 +266,7 @@ static const ArmorEffectList *piece(const char *actor) {
 
 static ArmorEffectView view;             // under lock
 static _Atomic uint64_t view_ns;         // when the inventory's update last ran with something to draw
+static _Atomic uint64_t view_scr;        // the inventory's screen then
 
 enum {
     SCR_BUTTONS = 0x1e0, SCR_SHOWN_FRAMES = 0x258, SCR_STATE = 0x16e, STATE_OPEN = 2,
@@ -378,37 +381,36 @@ static int pane_place(uint64_t pane, const float map[4], float at[4], float *alp
     return isfinite(at[0]) && isfinite(at[1]) && at[2] > 0 && at[3] > 0;
 }
 
-// What we draw comes a frame or two after the game's own picture was made, so it would trail a moving pane: it goes
-// away while the pane moves and fades in once it stands.
-typedef struct { float x, y; uint64_t since; } Still;
-static float still(Still *s, float x, float y, uint64_t now) {
-    if (fabsf(x - s->x) + fabsf(y - s->y) > 1e-4f) s->x = x, s->y = y, s->since = now;
-    float t = (now - s->since) / 1e9f;
-    return t < .05f ? 0 : t > .15f ? 1 : (t - .05f) / .1f;
-}
-
-// The box of the banner that names the sort order while it is shown, over the grid's left side. base: its background.
-static int banner_box(uint64_t base, const float map[4], float box[4]) {
-    float at[4], a, seen = 1;
+// The box of a window or banner drawn over the grid (sort banner, action window) while it is visible. base: its
+// background pane. Walks the ancestor chain because Pa_ActionWindow_00 hides and fades through N_InOut_00 several
+// levels above P_Base_00.
+static int cover_box(uint64_t base, const float map[4], float box[4]) {
+    float at[4], a;
     if (!pane_place(base, map, at, &a)) return 0;
     uint64_t pane = base;
-    for (int up = 0; up < 5 && pane >= 0x10000 && mem_guest_readable(pane, PANE_MTX); up++, pane = ptr(pane + PANE_PARENT))
-        seen *= *(const uint8_t *)(uintptr_t)(pane + PANE_FLAGS) & 1 ? *(const uint8_t *)(uintptr_t)(pane + PANE_ALPHA) / 255.f : 0;
+    for (int up = 0; up < 24 && pane >= 0x10000 && mem_guest_readable(pane, PANE_MTX); up++, pane = ptr(pane + PANE_PARENT)) {
+        if (!(*(const uint8_t *)(uintptr_t)(pane + PANE_FLAGS) & 1)) return 0;
+        if (*(const uint8_t *)(uintptr_t)(pane + PANE_ALPHA) < 5) return 0;
+    }
     const float *size = (const float *)(uintptr_t)(base + PANE_SIZE);
     const float w = size[0] / 2 * at[2], h = size[1] / 2 * at[3];
+    if (!(w > 0 && h > 0)) return 0;
     box[0] = at[0] - w, box[1] = at[1] - h, box[2] = at[0] + w, box[3] = at[1] + h;
-    return seen > .02f && box[2] > 0;
+    return box[2] > 0 && box[0] < 1 && box[3] > 0 && box[1] < 1;
 }
 
-static void grid_read(Cpu *c, uint64_t scr, const float map[4], uint64_t focus, uint64_t banner, uint64_t now, ArmorEffectView *v) {
-    static Still at_rest;
+static void grid_read(Cpu *c, uint64_t scr, const float map[4], uint64_t focus, uint64_t banner, uint64_t act0, uint64_t act1,
+                      uint64_t now, ArmorEffectView *v) {
+    static uint64_t last_grid_focus;
     uint64_t holder = ptr(ptr(scr + SCR_BUTTONS) + (uint64_t)GAME->grid_list), grid = holder ? ptr(holder + HOLDER_LIST) : 0;
     int rows = s32(grid + GRID_ROWS), cols = s32(grid + GRID_COLS), pages = s32(grid + GRID_PAGES), per = rows * cols;
     uint64_t list = ptr(grid + GRID_PAGE);
     if (!grid || rows <= 0 || cols <= 0 || per > ARMOR_EFFECT_CELLS || pages <= 0 || pages > PAGES_MAX || !list) return;
-    int focused = 0;
-    float first[2] = {0, 0}, alpha = 0, over[4];
-    const int covered = banner_box(banner, map, over);
+    int focused = !focus, action_shown = 0;   // no focus anywhere: it is between two cells while the list scrolls
+    float box[4];
+    if (banner && v->hides < ARMOR_EFFECT_HIDES && cover_box(banner, map, box)) memcpy(v->hide[v->hides++], box, sizeof box);
+    if (act0 && v->hides < ARMOR_EFFECT_HIDES && cover_box(act0, map, box)) memcpy(v->hide[v->hides++], box, sizeof box), action_shown = 1;
+    if (act1 && v->hides < ARMOR_EFFECT_HIDES && cover_box(act1, map, box)) memcpy(v->hide[v->hides++], box, sizeof box), action_shown = 1;
     for (int p = 0; p < pages; p++) {
         uint64_t page = ptr(list + 8ull * (uint64_t)p), cells = page ? ptr(page + PAGE_CELLS) : 0;
         int row = page ? s32(page + PAGE_ROW) : -1;
@@ -417,35 +419,34 @@ static void grid_read(Cpu *c, uint64_t scr, const float map[4], uint64_t focus, 
             uint64_t btn = ptr(cells + 8ull * (uint64_t)i), lyt = btn ? ptr(btn + BTN_LAYOUT) : 0;
             float at[4], a;
             focused |= btn && btn == focus;
-            if (!lyt || !pane_place(ptr(lyt + LYT_ROOT), map, at, &a)) continue;
-            first[0] += at[0], first[1] += at[1];
+            if (!lyt || !pane_place(ptr(lyt + LYT_ROOT), map, at, &a) || a <= 0) continue;
             if (at[1] < -.1f || at[1] > 1.1f || v->cells >= ARMOR_EFFECT_CELLS) continue;
             char name[ARMOR_ACTOR];
             const ArmorEffectList *l = inv_armor_name(c, row * per + i, name) ? piece(name) : NULL;
-            if (a > alpha) alpha = a;
             if (!l || l->n <= l->primary) continue;
-            enum { HALF = 80 };          // a cell and its icons, from its middle
-            if (covered && at[0] - HALF * at[2] < over[2] && at[0] + HALF * at[2] > over[0] &&
-                at[1] - HALF * at[3] < over[3] && at[1] + HALF * at[3] > over[1]) continue;
             ArmorEffectCell *cell = &v->cell[v->cells++];
-            *cell = (ArmorEffectCell){.x = at[0], .y = at[1], .ux = at[2], .uy = at[3], .n = l->n, .shown = l->primary};
+            *cell = (ArmorEffectCell){.x = at[0], .y = at[1], .ux = at[2], .uy = at[3], .alpha = a, .n = l->n, .shown = l->primary};
             memcpy(cell->effect, l->effect, sizeof cell->effect);
         }
     }
-    // a window over the grid (what to do with a piece, how to sort) has the focus on a button of its own
-    v->cell_alpha = still(&at_rest, first[0], first[1], now) * (focused ? alpha : 0);
+    if (focused || action_shown) last_grid_focus = now;
+    // Keep the uncovered cells' icons steady while the Equip/Cancel action window is open over part of the grid, and
+    // bridge brief focus-transition gaps without blinking the grid off.
+    v->cell_alpha = (focused || action_shown || (last_grid_focus && now - last_grid_focus < 150000000ull)) ? 1.f : 0.f;
 }
 
 static void frame_hook(Cpu *c) {
-    static uint64_t scr, bonus, banner;
-    static Still at_rest;
+    static uint64_t scr, bonus, banner, act0, act1;
     static ArmorEffectView v;
     static int ahead;                    // the pouch slot whose piece is asked for next
     uint64_t now = plat_now_ns(), pm = ptr(MOD_MAIN_BASE + GAME->pouch_mgr);
     if (!mem_guest_readable(c->x[19], SCR_SHOWN_FRAMES + 4)) return;
     if (scr != c->x[19] || !bonus) {
         scr = c->x[19], ahead = 0;
-        bonus = menu_ui_find(scr, NULL, "A_Bonus_00"), banner = menu_ui_find(scr, "Pa_SortWindow_00", "P_Base_01");
+        bonus = menu_ui_find(scr, NULL, "A_Bonus_00");
+        banner = menu_ui_find(scr, "Pa_SortWindow_00", "P_Base_01");
+        act0 = menu_ui_find(scr, "Pa_ActionWindow_00", "P_Base_00");
+        act1 = menu_ui_find(scr, "Pa_ActionWindow_00", "P_Base_01");
     }
     if (list_waits) {
         ArmorEffectList worn[ARMOR_PARTS];
@@ -455,33 +456,45 @@ static void frame_hook(Cpu *c) {
     uint64_t node = 0;
     float map[4], at[4], alpha;
     memset(&v, 0, sizeof v);
-    if (*(const uint8_t *)(uintptr_t)(scr + SCR_STATE) != STATE_OPEN || !menu_ui_map(scr, map)) return;
-    if (!menu_ui_focus(on, sizeof on, &node) || strcmp(on, "Pouch_00")) return;
+    if (*(const uint8_t *)(uintptr_t)(scr + SCR_STATE) != STATE_OPEN || !menu_ui_map(scr, map)) {
+        atomic_store(&view_ns, 0);
+        return;
+    }
+    // While the list scrolls nothing has the focus, for as long as the button is held: the icons follow the cells then too.
+    if (menu_ui_focus(on, sizeof on, &node) && strcmp(on, "Pouch_00")) {
+        atomic_store(&view_ns, 0);
+        return;
+    }
     if (s32(pm + POUCH_TAB) == TAB_ARMOR) {
         for (int i = 0; i < 8 && ahead < ARMOR_POUCH_SIZE; i++, ahead++) {   // so the icons are there when the list moves
             char name[ARMOR_ACTOR];
             if (inv_armor_name(c, ahead, name)) piece(name);
         }
-        if (!inv_armor_rows()) grid_read(c, scr, map, ptr(node + NODE_BUTTON), banner, now, &v);
+        if (!inv_armor_rows()) grid_read(c, scr, map, node ? ptr(node + NODE_BUTTON) : 0, banner, act0, act1, now, &v);
     }
     // the grid's window in the layout: below the tabs, above the key hints
     v.clip[0] = -960 * map[0] + map[1], v.clip[1] = 420 * map[2] + map[3], v.clip[2] = map[1], v.clip[3] = -468 * map[2] + map[3];
     if (pane_place(bonus, map, at, &alpha)) {
         enum { FIRST_X = 15, FIRST_Y = 112 };            // the first row's icon, from the list's own origin
         v.x = at[0] + FIRST_X * at[2], v.y = at[1] - FIRST_Y * at[3], v.ux = at[2], v.uy = at[3];
-        v.row_alpha = still(&at_rest, at[0], at[1], now) * alpha;
+        v.row_alpha = alpha;
     }
     plat_mutex_lock(&lock);
     v.rows = view.rows, v.above = view.above;
     memcpy(v.row, view.row, sizeof v.row);
     view = v;
     plat_mutex_unlock(&lock);
+    atomic_store(&view_scr, scr);
     if (v.rows || v.cells) atomic_store(&view_ns, now);
+    else atomic_store(&view_ns, 0);
 }
 
+// The inventory's update can stand still for a quarter of a second while new pieces load, so the last view holds for half
+// a second. It also ends with the last update before the screen closes, so the screen's own state is asked here.
 int armor_effects_live(void) {
-    uint64_t at = atomic_load(&view_ns);
-    return at && plat_now_ns() - at < 100000000ull;
+    uint64_t at = atomic_load(&view_ns), scr = atomic_load(&view_scr);
+    return at && plat_now_ns() - at < 500000000ull && mem_guest_readable(scr + SCR_STATE, 1) &&
+           *(const volatile uint8_t *)(uintptr_t)(scr + SCR_STATE) == STATE_OPEN;
 }
 
 void armor_effects_view(ArmorEffectView *out) {

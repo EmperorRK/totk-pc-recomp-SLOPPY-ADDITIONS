@@ -5,13 +5,14 @@
 The next start must load the newest save, whole. Made-up saves in a temporary folder only.
 """
 import argparse
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import platform_layer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,18 +23,8 @@ def build(args, folder):
     if source.count(marker) != 1:
         raise SystemExit('the save part of fs_host.c ends somewhere else now')
     (folder / 'save_startup.c').write_text(source[:source.index(marker)], encoding='utf-8')
-    exe = folder / ('check.exe' if os.name == 'nt' else 'check')
-    command = [args.cc, '-w', '-O1', '-flto', '-march=x86-64-v3', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
-               f'-I{ROOT / "runtime"}', f'-I{ROOT / "runtime/platform"}', f'-I{folder}']
-    if args.deps:
-        command += [f'-I{args.deps / "include"}', f'-L{args.deps / "lib"}']
-    if os.name == 'nt':
-        command += ['-D_WIN32_WINNT=0x0A00', '-Wl,--exclude-all-symbols']
-    command += [str(ROOT / 'tests/save_held_check.c'), str(ROOT / 'runtime/sha256.c'), '-o', str(exe)]
-    command += ['-lbcrypt', '-lpsapi', '-luser32', '-lwinmm', '-lole32', '-lshell32', '-luuid'] if os.name == 'nt' else \
-               ['-lpthread', '-ldl', '-lm']
-    subprocess.run(command, check=True)
-    return exe
+    deps = [f'-I{args.deps / "include"}', f'-L{args.deps / "lib"}'] if args.deps else []
+    return platform_layer.build(args.cc, ROOT / 'tests/save_held_check.c', folder, ['-w', *deps, ROOT / 'runtime/sha256.c'])
 
 
 def main():

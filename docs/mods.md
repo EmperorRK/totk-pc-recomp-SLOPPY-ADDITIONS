@@ -92,7 +92,10 @@ Mods kept apart in `mods` are combined the way a TKMM merge combines them. When 
 `.tkcl` archives or one of each) change the same pack, archive, map unit or data table, the game finds this at
 start, logs `mods: A: N pack or data files that another enabled mod changes too; the setup merges them ...` and starts the setup's
 merge, the same background merge as for a new archive. The setup combines the changes of every mod to those files;
-the higher mod wins only where both change the same value. Files such as audio, models and textures still use the
+the higher mod wins only where both change the same value. That includes the game's one table of all sounds
+(`SLink2`) and its one table of all effects (`ELink2`), so several mods with sounds or effects of their own work
+together; TKMM itself keeps only the highest mod's table, so keep such mods apart in `mods` instead of merging them in
+TKMM first. Files such as audio, models and textures still use the
 higher mod's whole file. After you edit the files inside a folder mod that is already merged, run setup once to merge
 it again.
 You can also export from [TKMM](https://github.com/TKMM-Team/Tkmm) to an empty folder such as `mods\TKMM`.

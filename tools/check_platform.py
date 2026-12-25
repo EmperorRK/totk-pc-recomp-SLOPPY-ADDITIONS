@@ -1,93 +1,75 @@
-#!/usr/bin/env python3
-"""Fails when runtime code outside runtime/platform/ uses the Win32 API directly.
+"""Fails when shared runtime code talks to Windows itself instead of through runtime/platform/platform.h.
 
-Runtime code goes through runtime/platform/platform.h. The Win32 back ends of the window system are Win32 by design and
-are not scanned: files named *_win.c / *_win.cpp (runtime/ and runtime/ui/), whose SDL counterparts (*_sdl.*) serve
-other hosts. Any other file that still uses Win32 goes into ALLOWED with the reason; a file in ALLOWED that no longer
-matches is noted, so the entry gets removed.
+    python tools/check_platform.py [--root DIR]      (DIR holds runtime/; default: this repository)
 
-Usage: python tools/check_platform.py [--root DIR]   (DIR holds runtime/; default: the repository root)
+Looked at: the .c, .h and .cpp files of runtime/ and the .cpp and .h files of runtime/ui/. Files named *_win.* are the
+Windows side of a pair whose other half (*_sdl.*) serves Linux, so they are left out, and so is runtime/platform/.
+Standard library only.
 """
 import argparse
 import re
 import sys
 from pathlib import Path
 
-# Per-file allowlist of shared files that still use Win32, with the reason. Empty: every shared file is portable.
-ALLOWED = {}
+HEADERS = 'windows winsock2 ws2tcpip synchapi memoryapi processthreadsapi fileapi handleapi libloaderapi winbase winnt'
+# Names of the Windows API and of Microsoft's C library. `*` stands for any ending: the A, W and Ex forms and families.
+NAMES = '''
+    HANDLE HWND DWORD LPVOID WINAPI LARGE_INTEGER FILETIME MAX_PATH SRWLOCK CONDITION_VARIABLE CRITICAL_SECTION INIT_ONCE
+    CreateFile CreateFileA CreateFileW ReadFile WriteFile CloseHandle DeleteFile* MoveFileEx* CreateDirectory*
+    FindFirstFile* GetFileAttributes* GetFileSizeEx SetFilePointerEx SetEndOfFile MapViewOfFile* CreateFileMapping*
+    CreatePipe CreateProcess* TerminateProcess ExitProcess GetModuleFileName* GetModuleHandle* LoadLibrary* FreeLibrary
+    GetProcAddress GetEnvironmentVariable* SetEnvironmentVariable* GetLastError
+    VirtualAlloc* VirtualFree VirtualProtect VirtualQuery GetWriteWatch ResetWriteWatch
+    AddVectoredExceptionHandler RemoveVectoredExceptionHandler
+    CreateThread _beginthread* GetCurrentThread GetCurrentThreadId SetThread* GetThreadContext OpenThread SuspendThread
+    ResumeThread CreateFiber* ConvertThreadToFiber* ConvertFiberToThread SwitchToFiber DeleteFiber SwitchToThread
+    WaitForSingleObject* WaitForMultipleObjects CreateEvent* CreateSemaphore* CreateMutex* CreateWaitableTimer*
+    SetWaitableTimer* InitializeCriticalSection* EnterCriticalSection LeaveCriticalSection AcquireSRWLock*
+    ReleaseSRWLock* WakeConditionVariable WakeAllConditionVariable SleepConditionVariableSRW InitOnceExecuteOnce
+    Interlocked* TlsAlloc FlsAlloc Sleep SleepEx timeBeginPeriod
+    QueryPerformanceCounter QueryPerformanceFrequency GetTickCount* GetSystemTimePreciseAsFileTime GetSystemInfo
+    GetLogicalProcessorInformation* GetActiveProcessorCount BCrypt* MultiByteToWideChar WideCharToMultiByte
+    _aligned_malloc _aligned_free _stricmp _strnicmp _strdup _wfopen _fseeki64 _ftelli64 _putenv _putenv_s localtime_s
+    strtok_s
+'''
+SHARED = ('*.c', '*.h', '*.cpp', 'ui/*.cpp', 'ui/*.h')
 
-INCLUDE = re.compile(r'^\s*#\s*include\s*[<"](windows|winsock2|ws2tcpip|synchapi|memoryapi|processthreadsapi|'
-                     r'fileapi|handleapi|libloaderapi|winbase|winnt)\.h[>"]', re.M)
-CALLS = [
-    "CreateFile[AW]?", "ReadFile", "WriteFile", "CloseHandle", "DeleteFile[AW]?", "MoveFileEx[AW]?", "CreateDirectory[AW]?",
-    "FindFirstFile[AW]?", "GetFileAttributes[AW]?", "GetFileSizeEx", "SetFilePointerEx", "SetEndOfFile",
-    "CreatePipe", "CreateProcess[AW]?", "TerminateProcess", "GetModuleFileName[AW]?", "GetEnvironmentVariable[AW]?",
-    "VirtualAlloc(Ex)?", "VirtualFree", "VirtualProtect", "VirtualQuery", "MapViewOfFile[A-Za-z0-9]*", "CreateFileMapping[AW]?",
-    "GetWriteWatch", "ResetWriteWatch", "AddVectoredExceptionHandler", "RemoveVectoredExceptionHandler",
-    "CreateThread", "_beginthread(ex)?", "GetCurrentThread(Id)?", "SetThreadAffinityMask", "SetThreadDescription",
-    "SetThreadPriority", "WaitForSingleObject(Ex)?", "WaitForMultipleObjects", "CreateEvent[AW]?", "CreateSemaphore[AW]?",
-    "CreateMutex[AW]?", "CreateWaitableTimer(Ex)?[AW]?", "SetWaitableTimer(Ex)?", "Sleep(Ex)?", "SwitchToThread",
-    "QueryPerformanceCounter", "QueryPerformanceFrequency", "GetTickCount(64)?", "GetSystemTimePreciseAsFileTime",
-    "GetSystemInfo", "GetLogicalProcessorInformation(Ex)?", "SRWLOCK", "CONDITION_VARIABLE", "CRITICAL_SECTION",
-    "InitializeCriticalSection[A-Za-z]*", "EnterCriticalSection", "LeaveCriticalSection",
-    "(Acquire|Release)SRWLock(Exclusive|Shared)", "WakeAllConditionVariable", "WakeConditionVariable",
-    "SleepConditionVariableSRW", "InitOnceExecuteOnce", "INIT_ONCE", "Interlocked[A-Za-z0-9]*", "TlsAlloc", "FlsAlloc",
-    "LoadLibrary[AW]?", "GetProcAddress", "FreeLibrary", "HANDLE", "DWORD", "LPVOID", "WINAPI",
-    "SuspendThread", "ResumeThread", "GetThreadContext", "SetThreadContext", "OpenThread", "CreateFiber(Ex)?",
-    "ConvertThreadToFiber(Ex)?", "ConvertFiberToThread", "SwitchToFiber", "DeleteFiber", "BCrypt[A-Za-z]*",
-    "_aligned_malloc", "_aligned_free", "_stricmp", "_strnicmp", "_strdup", "_wfopen", "_fseeki64", "_ftelli64",
-    "localtime_s", "strtok_s", "GetModuleHandle(Ex)?[AW]?", "ExitProcess", "SetEnvironmentVariable[AW]?", "_putenv(_s)?",
-    "GetLastError", "MultiByteToWideChar", "WideCharToMultiByte", "HWND", "LARGE_INTEGER", "FILETIME",
-    "MAX_PATH", "GetActiveProcessorCount", "timeBeginPeriod",
-]
-CALL_RE = re.compile(r"\b(" + "|".join(CALLS) + r")\b")
-
-
-def strip(text):
-    """Blank comments and string literals, keeping line numbers."""
-    def blank(m):
-        return re.sub(r"[^\n]", " ", m.group(0))
-    text = re.sub(r"/\*.*?\*/", blank, text, flags=re.S)
-    text = re.sub(r"//[^\n]*", blank, text)
-    return re.sub(r'"(?:\\.|[^"\\\n])*"', blank, text)
+INCLUDE = re.compile(rf'^\s*#\s*include\s*[<"](?:{"|".join(HEADERS.split())})\.h[>"]')
+NAME = re.compile(r'\b(?:' + '|'.join(re.escape(n).replace(r'\*', r'\w*') for n in NAMES.split()) + r')\b')
+# What is not code: comments and text in quotes.
+NOT_CODE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"', re.DOTALL)
 
 
-def scan(path):
-    raw = path.read_text(encoding="utf-8", errors="replace")
-    hits = [("include", m.group(0).strip()) for m in INCLUDE.finditer(raw)]
-    code = strip(raw)
-    hits += [("call", m.group(1)) for m in CALL_RE.finditer(code)]
-    return hits
+def windows_uses(source):
+    """(line, name) of each use of Windows in a source file."""
+    for number, line in enumerate(source.splitlines(), 1):
+        if INCLUDE.match(line):
+            yield number, line.strip()
+    code = NOT_CODE.sub(lambda text: '\n' * text[0].count('\n') or ' ', source)
+    for number, line in enumerate(code.splitlines(), 1):
+        for name in NAME.findall(line):
+            yield number, name
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
-    ap.add_argument("--runtime", default=None, help="runtime dir (default ROOT/runtime)")
-    a = ap.parse_args()
-    rt = Path(a.runtime) if a.runtime else Path(a.root) / "runtime"
-    bad, remaining = [], {}
-    files = [p for pat in ("*.c", "*.h", "*.cpp", "ui/*.cpp", "ui/*.h") for p in rt.glob(pat)]
-    for p in sorted(files):
-        if p.stem.endswith("_win"):
-            continue
-        hits = scan(p)
-        if p.name in ALLOWED:
-            remaining[p.name] = len(hits)
-        elif hits:
-            bad.append((p.name, hits))
-    for name, hits in bad:
-        kinds = sorted({h[1] for h in hits})
-        print(f"FAIL runtime/{name}: {len(hits)} Win32 uses outside runtime/platform/ ({', '.join(kinds[:8])})")
-    stale = [n for n, c in remaining.items() if c == 0]
-    for n in stale:
-        print(f"note runtime/{n}: allowlisted but no Win32 use left; remove it from ALLOWED")
-    print("remaining Win32 uses per allowlisted file:")
-    for n, c in sorted(remaining.items(), key=lambda kv: (-kv[1], kv[0])):
-        print(f"  {c:5d}  runtime/{n}  ({ALLOWED[n]})")
-    print(f"total {sum(remaining.values())} in {sum(1 for c in remaining.values() if c)} files")
-    return 1 if bad else 0
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--root', type=Path, default=Path(__file__).resolve().parent.parent)
+    runtime = ap.parse_args().root / 'runtime'
+    files = sorted(f for pattern in SHARED for f in runtime.glob(pattern) if not f.stem.endswith('_win'))
+    if not files:
+        sys.exit(f'{runtime}: no source files')
+    failed = 0
+    for path in files:
+        uses = list(windows_uses(path.read_text(encoding='utf-8', errors='replace')))
+        for line, name in uses:
+            print(f'runtime/{path.relative_to(runtime).as_posix()}:{line}: {name}')
+        failed += bool(uses)
+    if failed:
+        print(f'FAIL: {failed} shared files use Windows directly; go through runtime/platform/platform.h')
+        return 1
+    print(f'{len(files)} shared files, none uses Windows directly')
+    return 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main())

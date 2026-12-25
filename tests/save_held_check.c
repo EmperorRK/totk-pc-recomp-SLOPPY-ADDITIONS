@@ -7,10 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
-#include "platform/win32.c"
-#else
-#include "platform/linux.c"
+#include <windows.h>
 #endif
+#include "platform/platform.h"
 
 // Every call that changes a name on the disk: before or after its n-th one the process ends (kill_at 2n or 2n + 1).
 static int kill_at, changes;

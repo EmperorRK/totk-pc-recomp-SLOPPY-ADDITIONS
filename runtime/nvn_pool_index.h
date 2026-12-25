@@ -1,93 +1,75 @@
-// Ported from MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn/nvn_pool_index.h @ b75be8cf (MIT, Copyright (c)
-// 2026 jhaizhou; origin d2r-mobile); code unchanged, the Metal residency note of `res` generalised.
+// Address ranges in order, to find the memory pool around an address: the replay does that for every buffer a draw
+// binds, among the few thousand pools a scene keeps.
+//
+// Entries are sorted by where they start. reach[i] is the furthest any of entries 0 to i goes, so a search starts at the
+// last entry that begins at or below the address and walks back only while some earlier one still reaches far enough;
+// pools that overlap or lie inside each other are found all the same. There is no lock: callers hold their own.
 #pragma once
-/* TOTK: memory pools sorted by guest address.
-   The world scene keeps about 3,200 pools alive, and the replay resolves several dozen buffer addresses per draw
-   (vertex / index / uniform / storage bindings). A linear scan of all pools for each of them was the largest part of
-   the ~87k instructions per draw. Lookups are a binary search on the range start plus a backwards walk that is
-   bounded by a running maximum of the range ends, so a pool nested inside or overlapping another is still found.
-   Not thread-safe: the caller holds the pool mutex for every call. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { uintptr_t lo, hi, base; void *buf; uint64_t gpu; const void *key; int res; } pidx_ent;   // buf, res: back-end data
-typedef struct { pidx_ent *e; uintptr_t *maxhi; int n, cap; } pidx;   // maxhi[i] = largest hi among e[0..i]
+typedef struct {
+    uintptr_t lo, hi;      // the range, hi not included
+    uintptr_t base;        // buf, base, gpu: the back end's, carried along
+    void *buf;
+    uint64_t gpu;
+    const void *key;       // whose range it is
+} pidx_ent;
+typedef struct { pidx_ent *e; uintptr_t *maxhi; int n, cap; } pidx;   // maxhi[i]: the reach described above
 
-static inline void pidx_fix_maxhi(pidx *x, int from) {
-    for (int i = from > 0 ? from : 0; i < x->n; i++) {
-        uintptr_t prev = i ? x->maxhi[i - 1] : 0;
-        x->maxhi[i] = x->e[i].hi > prev ? x->e[i].hi : prev;
-    }
+// Brings maxhi up to date from entry i on, after entries i and later moved or changed.
+static inline void pidx_reach(pidx *x, int i) {
+    uintptr_t far = i ? x->maxhi[i - 1] : 0;
+    for (; i < x->n; i++) x->maxhi[i] = far = x->e[i].hi > far ? x->e[i].hi : far;
 }
-// Number of entries whose range starts at or below addr (index of the first start above it).
+
+// How many entries start at or below addr.
 static inline int pidx_upper(const pidx *x, uintptr_t addr) {
-    int a = 0, b = x->n;
-    while (a < b) { int m = (a + b) >> 1; if (x->e[m].lo <= addr) a = m + 1; else b = m; }
-    return a;
+    const pidx_ent *from = x->e;
+    for (int left = x->n; left > 0;) {           // the answer lies in [from, from + left]
+        int half = (left + 1) / 2;
+        if (from[half - 1].lo <= addr) from += half, left -= half;
+        else left = half - 1;
+    }
+    return (int)(from - x->e);
 }
-// Returns 0 when memory runs out (the index is left unchanged).
+
+// Adds a copy of *v behind the entries that start where it does; 0 without memory, and nothing changed.
 static inline int pidx_insert(pidx *x, const pidx_ent *v) {
     if (x->n == x->cap) {
-        int cap = x->cap ? x->cap * 2 : 64;
-        pidx_ent *e = realloc(x->e, (size_t)cap * sizeof *e); if (!e) return 0; x->e = e;
-        uintptr_t *mh = realloc(x->maxhi, (size_t)cap * sizeof *mh); if (!mh) return 0; x->maxhi = mh;
+        int cap = x->cap ? 2 * x->cap : 64;
+        pidx_ent *e = realloc(x->e, sizeof *e * (size_t)cap);
+        if (e) x->e = e;
+        uintptr_t *m = realloc(x->maxhi, sizeof *m * (size_t)cap);
+        if (m) x->maxhi = m;
+        if (!e || !m) return 0;
         x->cap = cap;
     }
     int at = pidx_upper(x, v->lo);
-    memmove(x->e + at + 1, x->e + at, (size_t)(x->n - at) * sizeof *x->e);
-    x->e[at] = *v; x->n++;
-    pidx_fix_maxhi(x, at);
+    memmove(&x->e[at + 1], &x->e[at], sizeof *x->e * (size_t)(x->n++ - at));
+    x->e[at] = *v;
+    pidx_reach(x, at);
     return 1;
 }
-// Removes the entry registered for key; returns 0 when there is none.
+
+// Takes out key's entry, into *out unless that is NULL; 0 when key has none.
 static inline int pidx_remove(pidx *x, const void *key, pidx_ent *out) {
-    for (int i = 0; i < x->n; i++) {
-        if (x->e[i].key != key) continue;
-        if (out) *out = x->e[i];
-        memmove(x->e + i, x->e + i + 1, (size_t)(x->n - i - 1) * sizeof *x->e); x->n--;
-        pidx_fix_maxhi(x, i);
-        return 1;
-    }
-    return 0;
-}
-// A pool whose range [lo, hi] contains [addr, addr + len], or NULL (same containment test as the old linear scan).
-static inline const pidx_ent *pidx_find(const pidx *x, uintptr_t addr, uint64_t len) {
-    uintptr_t end = addr + (uintptr_t)len;
-    if (end < addr) return NULL;
-    for (int i = pidx_upper(x, addr) - 1; i >= 0 && x->maxhi[i] >= end; i--)
-        if (x->e[i].hi >= end) return &x->e[i];
-    return NULL;
-}
-// The same lookup for callers that update the entry they find (they hold the pool mutex as well).
-static inline pidx_ent *pidx_find_mut(pidx *x, uintptr_t addr, uint64_t len) { return (pidx_ent *)pidx_find(x, addr, len); }
-// 1 when [lo, hi) overlaps a registered range (diagnostic: real NVN pools do not normally overlap).
-static inline int pidx_overlaps(const pidx *x, uintptr_t lo, uintptr_t hi) {
-    int at = pidx_upper(x, lo);
-    if (at > 0 && x->maxhi[at - 1] > lo) return 1;
-    return at < x->n && x->e[at].lo < hi;
+    int at = 0;
+    while (at < x->n && x->e[at].key != key) at++;
+    if (at == x->n) return 0;
+    if (out) *out = x->e[at];
+    memmove(&x->e[at], &x->e[at + 1], sizeof *x->e * (size_t)(--x->n - at));
+    pidx_reach(x, at);
+    return 1;
 }
 
-/* Exact-query memoization, protected by the SAME mutex as the index. The caller
-   must invalidate after every successful insertion/removal, including while the
-   experiment is disabled. It stores indices, not retained resource pointers.
-   Overlapping ranges retain pidx_find's exact selection and zero-length semantics. */
-#define PIDX_QUERY_SLOTS 256
-typedef struct { uintptr_t address; uint64_t length, epoch; int index; } pidx_query;
-typedef struct { pidx_query queries[PIDX_QUERY_SLOTS]; uint64_t epoch, hits, misses; } pidx_query_cache;
-static inline void pidx_query_invalidate(pidx_query_cache *cache) {
-    if (++cache->epoch == 0) { memset(cache->queries, 0, sizeof cache->queries); cache->epoch = 1; }
-}
-static inline pidx_ent *pidx_find_cached(pidx *x, pidx_query_cache *cache, uintptr_t address, uint64_t length) {
-    if (!cache->epoch) cache->epoch = 1;
-    uint64_t hash = (address >> 4) ^ (address >> 20) ^ (length * UINT64_C(0x9e3779b97f4a7c15));
-    pidx_query *q = &cache->queries[hash & (PIDX_QUERY_SLOTS - 1)];
-    if (q->epoch == cache->epoch && q->address == address && q->length == length && q->index < x->n) {
-        cache->hits++;
-        return q->index < 0 ? NULL : &x->e[q->index];
-    }
-    pidx_ent *found = pidx_find_mut(x, address, length);
-    *q = (pidx_query){address, length, cache->epoch, found ? (int)(found - x->e) : -1};
-    cache->misses++;
-    return found;
+// The entry that holds [addr, addr + len], the one starting last where several do, or NULL. An empty range at the very
+// end of an entry still counts as inside it.
+static inline const pidx_ent *pidx_find(const pidx *x, uintptr_t addr, uint64_t len) {
+    uintptr_t end;
+    if (__builtin_add_overflow(addr, (uintptr_t)len, &end)) return NULL;
+    for (int i = pidx_upper(x, addr); i-- > 0 && x->maxhi[i] >= end;)
+        if (x->e[i].hi >= end) return &x->e[i];
+    return NULL;
 }
