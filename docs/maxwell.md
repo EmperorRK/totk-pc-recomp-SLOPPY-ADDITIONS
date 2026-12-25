@@ -239,7 +239,7 @@ Source shorthands:
 
 **Maxwell.** **Discard (`KIL`)** keeps the quad's derivatives valid (demote semantics).
 **Vulkan / AMD.** `OpKill` terminates; later derivatives in the quad undefined.
-**Emulators / ports.** Ryujinx emits `OpKill` (`CodeGen/Spirv/Instructions.cs:508`). Ours: on AMD's own drivers (`vk_caps.amd` without `mesa`) `vk_pipeline.c` `spirv_demote` turns each `OpKill` that a selection header branches to, and that an `OpImageQueryLod`, an explicit derivative or a call follows in its function, into `OpDemoteToHelperInvocation` plus a branch to the selection's merge block; other kills stay `OpKill`, since a demoted fragment runs the rest of the shader and alpha-tested draws paid for every discarded pixel. `TOTK_DEMOTE` (ini `demote`) overrides. TotK's cloud shader discards and then takes `OpImageQueryLod`: with `OpKill` AMD's Windows driver lost fog in the fragments sharing a quad with a discarded one (#164).
+**Emulators / ports.** Ryujinx emits `OpKill` (`CodeGen/Spirv/Instructions.cs:508`). Ours: on AMD's own drivers (`vk_caps.amd` without `mesa`) `vk_spirv.c` turns each `OpKill` that a selection header branches to, and that an `OpImageQueryLod`, an explicit derivative or a call follows in its function, into `OpDemoteToHelperInvocation` plus a branch to the selection's merge block; other kills stay `OpKill`, since a demoted fragment runs the rest of the shader and alpha-tested draws paid for every discarded pixel. `TOTK_DEMOTE` (ini `demote`) overrides. TotK's cloud shader discards and then takes `OpImageQueryLod`: with `OpKill` AMD's Windows driver lost fog in the fragments sharing a quad with a discarded one (#164).
 **Source.** <https://github.com/KhronosGroup/SPIRV-Registry/blob/main/extensions/EXT/SPV_EXT_demote_to_helper_invocation.asciidoc>
 
 <a id="m-3-10"></a>
@@ -307,7 +307,7 @@ Source shorthands:
 
 | # | Maxwell / NVN | Vulkan / AMD | Emulators / ports | Source |
 |---|---|---|---|---|
-| 5.1 | **Provoking vertex: last** (GL convention, NVN default; `SET_PROVOKING_VERTEX` 0x1684, NVN 55 `SetProvokingVertexMode`). [More](#m-5-1) | **First vertex** unless `VK_EXT_provoking_vertex` with `provokingVertexMode = LAST_VERTEX`. | Ours: last-vertex mode where `provokingVertexLast` is available (`vk_pipeline.c` `create_graphics`; check 1). | OGD 0x1684; `runtime/nvn_cmd.c`; |
+| 5.1 | **Provoking vertex: last** (GL convention, NVN default; `SET_PROVOKING_VERTEX` 0x1684, NVN 55 `SetProvokingVertexMode`). [More](#m-5-1) | **First vertex** unless `VK_EXT_provoking_vertex` with `provokingVertexMode = LAST_VERTEX`. | Ours: last-vertex mode where `provokingVertexLast` is available (`vk_pipebuild.c`; check 1). | OGD 0x1684; `runtime/nvn_cmd.c`; |
 | 5.2 | **Primitive restart**: any index value, compared against the raw index for any index size; [More](#m-5-2) | Restart only at all-ones of the index type; | Ryujinx enables it for draw-arrays only on GL (RYU-SU comment). | OGD 0x1644, 0x1648; DK3D `maxwell/gpu_3d_ibo.cpp:21-30` |
 | 5.3 | **Point size**: `SET_POINT_SIZE` (0x1518) when the shader does not write it; GLSLC clamps a written size to a driver constant. | Point size must be written by the shader. | Ryujinx writes the `PointSize` from graphics state at VS start (`Translation/EmitterContext.cs:84-88`); ours reads the `SetPointSize` state from the support buffer (`tools/xlate/hooks.patch`). | NXN |
 | 5.4 | **Line width**, smooth lines (`SET_LINE_WIDTH_FLOAT` 0x13b0, `SET_ANTI_ALIASED_LINE`). | `wideLines`, `VK_EXT_line_rasterization`. | Ours: 1 px, logged. | OGD |
@@ -315,7 +315,7 @@ Source shorthands:
 | 5.6 | **Dual-source blending**: SRC1 factors read the shader's second output. [More](#m-5-6) | Needs fragment output `Location 0, Index 1`. | Ryujinx declares `Index` only when `DualSourceBlendEnable` (`Translation/Translator.cs:196`, `CodeGen/Spirv/Declarations.cs:608-617`). | — |
 | 5.7 | **Alpha-to-coverage** with dither (`SET_ALPHA_TO_COVERAGE_DITHER_CONTROL` 0x12e0), alpha test (fixed function on Maxwell). | A2C without dither; no alpha test. | Ryujinx emulates alpha test and A2C dither in the shader from graphics state; ours passes `AlphaTestOp.Always`, A2C false to the translator (`Program.cs` `QueryGraphicsState`). | OGD 0x12e0, 0x16b4 |
 | 5.8 | **Logic ops** on colour targets. | `logicOp` feature; ignored on float targets. | Ours: in the pipeline key. | OGD 0x19c4 |
-| 5.9 | **Vertex formats**: `*SCALED` 8/16-bit, RGB10A2 SNORM/SCALED, 3-component formats, 32-bit scaled. | No 32-bit SCALED; 3-component formats often unsupported. | Ours: 32-bit scaled read as integers (logged), 3-component widened (`vk_pipeline.c` vertex format table). | — |
+| 5.9 | **Vertex formats**: `*SCALED` 8/16-bit, RGB10A2 SNORM/SCALED, 3-component formats, 32-bit scaled. | No 32-bit SCALED; 3-component formats often unsupported. | Ours: 32-bit scaled read as integers (logged), 3-component widened (`vk_fixedfn.c`). | — |
 | 5.10 | **Transform feedback**, rasterizer discard. | `VK_EXT_transform_feedback`. | Ours: rasterizer discard without XFB = no draw (`nvn_cmd.c`). | OGD 0x0744 |
 | 5.11 | **Depth bounds, sample mask, conservative raster**. | Optional features. | Ours: ignored, logged (`nvn_cmd.c`). | OGD 0x0fa4 |
 | 5.12 | **Blend factors on targets without alpha** (RGBX emulated as RGBA). | Destination alpha reads the stored value. | Ryujinx replaces DST_ALPHA factors on no-alpha targets (`FilterBlendFactor`, RYU-SU). | RYU-SU |
@@ -325,7 +325,7 @@ Source shorthands:
 
 **Maxwell / NVN.** **Provoking vertex: last** (GL convention, NVN default; `SET_PROVOKING_VERTEX` 0x1684, NVN 55 `SetProvokingVertexMode`). Flat-interpolated outputs (instance/particle ids, material indices, flat normals) come from the last vertex.
 **Vulkan / AMD.** **First vertex** unless `VK_EXT_provoking_vertex` with `provokingVertexMode = LAST_VERTEX`.
-**Emulators / ports.** Ours: last-vertex mode where `provokingVertexLast` is available (`vk_pipeline.c` `create_graphics`; check 1). DK3D: `ProvokingVertexLast` (`0x5A1`) is set to 1 at queue setup and per rasterizer state from `DkProvokingVertex` (`maxwell/gpu_3d_base.cpp:76`, `gpu_3d_state.cpp:67`); `DkRasterizerState` defaults to Last (`include/deko3d.h:823`). Confirms last as the hardware-side default.
+**Emulators / ports.** Ours: last-vertex mode where `provokingVertexLast` is available (`vk_pipebuild.c`; check 1). DK3D: `ProvokingVertexLast` (`0x5A1`) is set to 1 at queue setup and per rasterizer state from `DkProvokingVertex` (`maxwell/gpu_3d_base.cpp:76`, `gpu_3d_state.cpp:67`); `DkRasterizerState` defaults to Last (`include/deko3d.h:823`). Confirms last as the hardware-side default.
 **Source.** OGD 0x1684; `runtime/nvn_cmd.c`; DK3D `include/deko3d.h:794-823`
 
 <a id="m-5-2"></a>
@@ -380,10 +380,10 @@ Source shorthands:
 
 Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the grep and short reads showed, not a test result.
 
-1. **Provoking vertex.** Vulkan draws flat outputs from the first vertex, NVN from the last. `vk_pipeline.c` enables
+1. **Provoking vertex.** Vulkan draws flat outputs from the first vertex, NVN from the last. `vk_pipebuild.c` enables
    `provokingVertexLast` and chains `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT{LAST_VERTEX}` in
-   `create_graphics`; without the feature it logs that flat outputs come from the first vertex. **Fixed.**
-2. **Unwritten vertex outputs.** `spirv_add_outputs` (`vk_pipeline.c`) adds outputs initialised to (0, 0, 0, 1) for
+   `vkpb_build`; without the feature it logs that flat outputs come from the first vertex. **Fixed.**
+2. **Unwritten vertex outputs.** `vk_varying.c` finds them and `vk_spirv.c` adds outputs initialised to (0, 0, 0, 1) for
    FS inputs the VS lacks. Our translator never links stages, so Ryujinx's `InitializeVertexOutputs` would initialise
    no user output; our change to the translator initialises the unlinked outputs. **Fixed.**
 3. **Masked clears.** `vk_exec.c` skips colour clears with a partial channel mask (`W_CLEAR_MASK`); `clear_ds` skips stencil
@@ -399,7 +399,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
    SAMPLES_PASSED counts come from Vulkan occlusion queries between RESET and REPORT (`vk_exec_xfer.c`, ~4 queries
    per frame in the field, ~21 in a fight); the game's CPU reads them (guest f_70010c3298) to cull objects.
 6. **Subgroup size.** The translator assumes 32; RDNA4 may run fragment shaders in wave64. `vk_caps.c` and
-   `vk_pipeline.c` `pin_subgroup32` pin stages to 32 lanes with `VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`
+   `vk_pipebuild.c` pin stages to 32 lanes with `VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`
    where `subgroupSizeControl` allows it, and otherwise tell the translator the GPU's own size
    (`TOTK_VK_SUBGROUP_PIN=0` forces that). **Fixed.**
 7. **Images aliased onto GPU-only pool memory.** `vk_texture.c` `bind_pool_memory` binds each `VkImage` into its pool
@@ -474,7 +474,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     `SetPointSize 5` ~14/frame; 4 point VS rely on it. Point size: the translator reads it from the support
     buffer, **fixed**. Line width: 1 px, non-default values logged (`nvn_cmd.c`), **mismatch, minor**.
 15. **Block height.** `nvn_tex.c` truncates like NVN (2.1). DK3D rounds up (`dk_image.cpp:446`); every other step matches. **OK.**
-16. **Depth mode and clamp.** `vk_pipeline.c` `create_graphics` (`negativeOneToOne` from `nvn_depth_minus_w`, `depthClampEnable`
+16. **Depth mode and clamp.** `vk_pipebuild.c` (`negativeOneToOne` from `nvn_depth_minus_w`, `depthClampEnable`
     from NVN state). DK3D agrees on the z maths (1.5) and the clamp switch (1.6). **OK.**
 17. **Depth bias argument order.** `vk_exec_draw.c` `record_fixed` (units, clamp, factor); DK3D takes the same three and doubles units for the register (1.7). **OK.**
 18. **Sampler LOD.** `vk_texture.c` `make_sampler`. **OK.**
