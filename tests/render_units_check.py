@@ -32,6 +32,7 @@ UNITS = {
     'poolmap':   ('vk_poolmap', [[]], []),
     'pools':     ('vk_pools vk_poolmem vk_poolmap', [[]], []),
     'room':      ('vk_room', [[]], ['-Dplat_now_ns=test_now_ns']),
+    'headroom':  ('vk_headroom', [[], ['off']], ['-Dplat_now_ns=test_now_ns']),
     'shadow':    ('vk_shadow vk_shmerge vk_landing', [[]], []),
     'shmerge':   ('vk_shmerge', [[]], []),
     'sync':      ('vk_sync vk_done vk_gputime', [[]], []),
