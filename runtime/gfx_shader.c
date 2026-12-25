@@ -77,6 +77,7 @@ struct GfxShader {
     struct GfxShader *next;
     uint8_t key[32];
     uint8_t iid[32];                                       // input id (see the keys at the top)
+    uint64_t code_id;                                      // first 8 bytes of the code hash; 0 until a program asked
     uint32_t *spirv;
     uint64_t words;
     char *reflection;                                      // the service's .res.json text, parsed into the fields below
@@ -1289,6 +1290,15 @@ static void ans_note(const Req *r, int stage, const uint8_t *control, const uint
 static const GfxShader *get_async_one(Req r, int stage, const uint8_t *control, const uint8_t *code,
                                       const GfxShaderAnswers *a, int *pending);
 
+// The shader of a bound program carries its code's id from here on (shader_groups.c looks draws up by it). One code hash
+// has several translations, each of them belongs to one code hash: every thread stores the same value.
+static void code_id_note(const Req *r, const GfxShader *s) {
+    if (__atomic_load_n(&s->code_id, __ATOMIC_RELAXED)) return;
+    uint64_t id = 0;
+    for (int i = 0; i < 8; i++) id = id << 8 | r->code_hash[i];
+    __atomic_store_n(&((GfxShader *)s)->code_id, id, __ATOMIC_RELAXED);
+}
+
 static const GfxShader *get_one(const Req *r, int stage, const uint8_t *control, const uint8_t *code,
                                 const GfxShaderAnswers *a) {
     GfxShader *s = mem_find(r->key);
@@ -1304,7 +1314,7 @@ const GfxShader *gfx_shader_get(int stage, const uint8_t *control, const uint8_t
     Req r;
     if (!req_init(&r, stage, control, code, code_size, c1, a)) return NULL;
     const GfxShader *s = get_one(&r, stage, control, code, a);
-    if (s) ans_note(&r, stage, control, code, a, s);
+    if (s) code_id_note(&r, s), ans_note(&r, stage, control, code, a, s);
     return s;
 }
 
@@ -1516,7 +1526,7 @@ const GfxShader *gfx_shader_get_async(int stage, const uint8_t *control, const u
     Req r;
     if (!req_init(&r, stage, control, code, code_size, NULL, a)) return NULL;
     const GfxShader *s = get_async_one(r, stage, control, code, a, pending);
-    if (s) ans_note(&r, stage, control, code, a, s);
+    if (s) code_id_note(&r, s), ans_note(&r, stage, control, code, a, s);
     return s;
 }
 
@@ -1600,6 +1610,7 @@ void gfx_shader_counts(uint64_t *keys, uint64_t *translated) { *keys = (uint64_t
 const uint8_t *gfx_shader_key(const GfxShader *s) { return s->key; }
 
 const uint8_t *gfx_shader_input_id(const GfxShader *s) { return s->iid; }
+uint64_t gfx_shader_code_id(const GfxShader *s) { return s ? __atomic_load_n(&s->code_id, __ATOMIC_RELAXED) : 0; }
 
 // By input id: memory, then the disk cache under the current translator, then (xlate 1) a translation from the stored
 // inputs. NULL when none has it; a failed translation is counted as a failure.

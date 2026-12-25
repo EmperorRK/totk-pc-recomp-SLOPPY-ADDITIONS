@@ -1611,7 +1611,6 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "Sin daño por caída",
     [UI_MENU_NATIVE_FALL_DESC] = "Mientras lo tengas puesto, las caídas no te harán daño ni te tirarán al suelo. Si lo apagas, volverás a sentir dolor al caer.",
     [UI_MENU_NATIVE_GLIDER] = "Velocidad de la paravela",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "Multiplica la velocidad de avance de la paravela: 1,5x, 2x o 3x.",
     [UI_MENU_NATIVE_PICKUP] = "Multiplicador de recogida",
     [UI_MENU_NATIVE_PICKUP_DESC] = "Permite recoger varios artículos a la vez: 2, 4 u 8 unidades.",
     [UI_MENU_NATIVE_STEALTH] = "Modo sigiloso",
@@ -1742,10 +1741,9 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Duplica el daño del rayo de la Espada Maestra.",
     [UI_MENU_NATIVE_NO_SLIP] = "Sin resbalar al escalar",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "Evita que el dispositivo de sujeción se deslice durante la escalada en condiciones de lluvia o sobre superficies húmedas.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Velocidad de escalada ×2",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Aumenta la velocidad con la que Link escala muros y utiliza la escalera.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Velocidad de nado x3",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Aumenta la velocidad de natación y la velocidad al nadar rápidamente de Link.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Picado acelerado",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Aumenta la velocidad de caída libre.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Saltar más alto",
@@ -4068,7 +4066,6 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "Nessun danno da caduta",
     [UI_MENU_NATIVE_FALL_DESC] = "Quando è indossato, questo dispositivo impedisce che le cadute provochino lesioni o che si subiscano gli effetti negativi di una caduta. Se lo si spegne, le cadute diventano di nuovo dolorose.",
     [UI_MENU_NATIVE_GLIDER] = "Velocità della paravela",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "Moltiplica la velocità in avanti della paravela: 1,5x, 2x o 3x.",
     [UI_MENU_NATIVE_PICKUP] = "Moltiplicatore per il recupero di oggetti",
     [UI_MENU_NATIVE_PICKUP_DESC] = "Consente di raccogliere più oggetti contemporaneamente: 2, 4 o 8 alla volta.",
     [UI_MENU_NATIVE_STEALTH] = "Modalità furtiva",
@@ -4199,10 +4196,9 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Raddoppia i danni del raggio della spada suprema.",
     [UI_MENU_NATIVE_NO_SLIP] = "Nessuno scivolamento in arrampicata",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "Impedisce allo scalatore di scivolare durante l’arrampicata sotto la pioggia o su superfici bagnate.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Velocità di arrampicata ×2",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Aumenta la velocità con cui Link scala muri e utilizza le scale.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Velocità di nuoto x3",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Aumenta la velocità di nuoto e di corsa in acqua di Link.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Picchiata accelerata",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Aumenta la velocità durante il lancio con il paracadute.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Salto più alto",
@@ -6532,7 +6528,6 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "Geen schade door vallen",
     [UI_MENU_NATIVE_FALL_DESC] = "Als je dit draagt, kun je zonder problemen vallen; je doet geen pijn en komt niet hard neer. Zet het uit en vallen doet weer pijn.",
     [UI_MENU_NATIVE_GLIDER] = "Snelheid van het zweefzeil",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "Vermenigvuldigt de voorwaartse snelheid van het zweefzeil: 1,5x, 2x of 3x.",
     [UI_MENU_NATIVE_PICKUP] = "Oppakvermenigvuldiger",
     [UI_MENU_NATIVE_PICKUP_DESC] = "Kan meerdere exemplaren van een artikel in één keer oppakken: 2x, 4x of 8x.",
     [UI_MENU_NATIVE_STEALTH] = "Sluipmodus",
@@ -6666,10 +6661,9 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Verdubbelt de schade van de straal van het Master Sword.",
     [UI_MENU_NATIVE_NO_SLIP] = "Niet wegglijden bij klimmen",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "Voorkomt dat de klimmer uitglijdt tijdens het klimmen in de regen of op natte oppervlakken.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Klimsnelheid: 2x",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Verhoogt de snelheid waarmee Link muren kan beklimmen en ladders kan op- en afklimmen.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Zwemtempo: 3x",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Verhoogt de zwemsnelheid en de snelheid van Links sprint tijdens het zwemmen.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Duikversnelling",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Verhoogt de snelheid tijdens het parachutespringen.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Hoger springen",

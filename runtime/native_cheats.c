@@ -22,8 +22,10 @@
 #include "cfg.h"
 #include "cheats.h"
 #include "host.h"
+#include "movement.h"
 #include "native_cheats.h"
 #include "player_cheats.h"
+#include "world_tune.h"
 
 typedef struct {
     const char *name;      // the switch as the log names it
@@ -66,8 +68,6 @@ static NativeCheat g_cheats[] = {
     {"quickfire bow", "TOTK_CHEAT_QUICKFIRE", "native_quickfire", "main+0x1D2FE5C", "main+0x23BCD2C", "quickfire bow"},
     {"Master Sword beam upgrade", "TOTK_CHEAT_SWORD_BEAM", "native_sword_beam", "main+0x1E36238", "main+0x24B9C0C", "master sword beam upgrade"},
     {"no climbing slip", "TOTK_CHEAT_NO_SLIP", "native_no_slip", "main+0x1D57248", "main+0x23E23B4", "spider-man mode*"},
-    {"climbing speed 2x", "TOTK_CHEAT_CLIMB_SPEED", "native_climb_speed", "main+0x65B1C8", "main+0x47F7DC", "climbing speed*"},
-    {"swimming speed 3x", "TOTK_CHEAT_SWIM_SPEED", "native_swim_speed", "main+0x65B1E8 and 0x171E90C", "main+0x47F63C and 0x1CFCFDC", "swimming speed*"},
     {"dive boost", "TOTK_CHEAT_DIVE_BOOST", "native_dive_boost", "main+0x1D64AA8", "main+0x23F0864", "dive boost"},
     {"jump higher", "TOTK_CHEAT_JUMP_HIGHER", "native_jump_higher", "main+0x107EA8C", "main+0xBD3788", "jump higher"},
     {"always run", "TOTK_CHEAT_ALWAYS_RUN", "native_always_run", "main+0x1D6AEF0", "main+0x23F6448", "default movement is running"},
@@ -95,9 +95,6 @@ static const char *where_of(const NativeCheat *c) { return RT_V143 && c->where14
 // ---- the multi-value switches (M5): one setting with a list of values, one patch set per value, none for Off. The
 // Cheats tab draws the row as a selector (option_rows.h opt_choice_text); this module switches the set the value names,
 // so the variants of one effect cannot be on together.
-static const char *const g_glider_values[] = {"0", "1.5", "2", "3"};
-static const char *const g_glider_names[] = {"Off", "1.5x", "2x", "3x"};
-static const char *const g_glider_sets[] = {NULL, "native_glider_1_5", "native_glider_2", "native_glider_3"};
 static const char *const g_pickup_values[] = {"0", "2", "4", "8"};
 static const char *const g_pickup_names[] = {"Off", "2x", "4x", "8x"};
 static const char *const g_pickup_sets[] = {NULL, "native_pickup_2", "native_pickup_4", "native_pickup_8"};
@@ -107,9 +104,13 @@ static const char *const g_amiibo_drop_sets[] = {NULL, "native_amiibo_rare_1", "
 static const char *const g_attack_values[] = {"0", "1.5", "2"};
 static const char *const g_attack_names[] = {"Off", "1.5x", "2x"};
 static const char *const g_attack_sets[] = {NULL, "native_attack_speed_1_5", "native_attack_speed_2"};
-static const char *const g_day_values[] = {"0", "2", "3", "4"};
-static const char *const g_day_names[] = {"Normal", "2x", "3x", "4x"};
-static const char *const g_day_sets[] = {NULL, "native_day_length_2", "native_day_length_3", "native_day_length_4"};
+// A day's length against the game's own; the clock's step is multiplied by the inverse (world_tune.h TUNE_CLOCK)
+static const char *const g_day_values[] = {"0", "2", "3", "4", "1/2", "1/5", "1/10", "1/30"};
+static const char *const g_day_names[] = {"Normal", "2x", "3x", "4x", "1/2", "1/5", "1/10", "1/30"};
+#define DAY "native_day_length"
+static const char *const g_day_sets[] = {NULL, DAY, DAY, DAY, DAY, DAY, DAY, DAY};
+#undef DAY
+static const float g_day_speed[] = {1, 1 / 2.f, 1 / 3.f, 1 / 4.f, 2, 5, 10, 30};
 
 typedef struct {
     const char *name;        // the effect as the log names it
@@ -123,12 +124,10 @@ typedef struct {
     int index[8];            // rt_patch_set of each set; index[0] is not used
     int on;                  // the selected value's index
     const char *where143;    // the 1.4.3 offsets, when its table has the sets
+    const float *factors;    // one per value: what the set multiplies by, when the values share one set
 } NativeCheatChoice;
 
 static NativeCheatChoice g_choices[] = {
-    {"glider speed", "TOTK_CHEAT_GLIDER", g_glider_values, g_glider_names, g_glider_sets, 4,
-     "main+0x1D6EDEC, 0x1D6EDF0 and 0x1D6EE0C", "glider speed*",
-     .where143 = "main+0x23F9FA0, 0x23F9FA4 and 0x23F9FC0"},
     {"item pickup multiplier", "TOTK_CHEAT_PICKUP", g_pickup_values, g_pickup_names, g_pickup_sets, 4,
      "main+0x162A408", "item pickup multiplier*",
      .where143 = "main+0x209E6FC"},
@@ -137,8 +136,8 @@ static NativeCheatChoice g_choices[] = {
      .where = "main+0x194DA64, 0x194E17C and 0x1950B60", .where143 = "main+0x1F88F14, 0x1F898B4 and 0x1F8B954"},
     {"attack speed", "TOTK_CHEAT_ATTACK_SPEED", g_attack_values, g_attack_names, g_attack_sets, 3,
      "main+0x62E868", "attack speed*", .where143 = "main+0x41CA28"},
-    {"day length", "TOTK_CHEAT_DAY_LENGTH", g_day_values, g_day_names, g_day_sets, 4,
-     "main+0xB3920C", "*longer days", .where143 = "main+0x68C15C"},
+    {"day length", "TOTK_CHEAT_DAY_LENGTH", g_day_values, g_day_names, g_day_sets, 8,
+     "main+0xB3920C", "*longer days", .where143 = "main+0x68C15C", .factors = g_day_speed},
 };
 enum { NCHOICES = (int)(sizeof g_choices / sizeof *g_choices) };
 
@@ -152,8 +151,13 @@ static int choice_index(const NativeCheatChoice *c, const char *v) {
 
 static void choice_switch_to(NativeCheatChoice *c, int idx, int loud) {
     if (idx < 0 || idx >= c->n || idx == c->on) return;
+    int want = c->index[idx];   // values may share a set, which reads its factor from the patch page
     for (int j = 1; j < c->n; j++)
-        if (c->index[j] >= 0) rt_patch_switch(c->index[j], j == idx);
+        if (c->index[j] >= 0 && c->index[j] != want) rt_patch_switch(c->index[j], 0);
+    if (want >= 0) {
+        if (c->factors) world_tune_store(TUNE_CLOCK, c->factors[idx]);
+        rt_patch_switch(want, 1);
+    }
     c->on = idx;
     if (loud) {
         if (idx == 0)
@@ -209,6 +213,7 @@ static int name_matches(const char *core, const char *want) {
 int native_cheats_hides(const char *name) {
     char core[96];
     cheat_core(name, core, sizeof core);
+    if (movement_hides(core)) return 1;
     for (int i = 0; i < NCHEATS; i++)
         if (g_cheats[i].index >= 0 && name_matches(core, g_cheats[i].mod_match)) return 1;
     for (int i = 0; i < NCHOICES; i++)
@@ -227,6 +232,7 @@ static void log_switch(const NativeCheat *c, int on) {
 }
 
 void native_cheats_init(void) {
+    movement_init();   // before the search for duplicate mod cheats below
     player_cheats_init();
     int live = 0;
     for (int i = 0; i < NCHEATS; i++) {
@@ -347,6 +353,7 @@ void native_cheats_set(int i, int on) {
 
 // A setting changed outside the menu: the frame poll reads the table again when its version moves.
 void native_cheats_frame(void) {
+    movement_frame();
     player_cheats_frame();
     unsigned version = cfg_version();
     if (version == seen) return;

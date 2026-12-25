@@ -100,8 +100,7 @@ static int shot_due(void) {
     return 1;
 }
 
-int screenshot_pending(char *path, size_t cap) {
-    if (!shot_due()) return 0;
+int screenshot_path(char *path, size_t cap, const char *mark) {
     char dir[PLAT_PATH_MAX];
     shot_dir(dir, sizeof dir);
     plat_file_mkdir_p(dir);
@@ -109,15 +108,23 @@ int screenshot_pending(char *path, size_t cap) {
     struct tm tm;
     if (!plat_localtime((int64_t)(ns / 1000000000ull), &tm)) plat_local_time(&tm);
     unsigned ms = (unsigned)(ns / 1000000ull % 1000ull);
-    int n = snprintf(path, cap, "%s/%04d-%02d-%02d_%02d.%02d.%02d.%03u.png", dir, tm.tm_year + 1900,
-                     tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, ms);
-    if (n <= 0 || (size_t)n >= cap) return 0;
+    int n = snprintf(path, cap, "%s/%04d-%02d-%02d_%02d.%02d.%02d.%03u%s.png", dir, tm.tm_year + 1900,
+                     tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, ms, mark);
+    return n > 0 && (size_t)n < cap;
+}
+
+int screenshot_pending(char *path, size_t cap) {
+    if (!shot_due() || !screenshot_path(path, cap, "")) return 0;
     __atomic_store_n(&g_taking, 1, __ATOMIC_RELEASE);
     return 1;
 }
 
 void screenshot_saved(int ok, const char *path) {
     __atomic_store_n(&g_taking, 0, __ATOMIC_RELEASE);
+    screenshot_told(ok, path);
+}
+
+void screenshot_told(int ok, const char *path) {
     if (!ok) rt_log("screenshot: could not write %s", path);
     menu_toast(ok ? UI_SCREENSHOT_SAVED : UI_SCREENSHOT_FAILED, 2500);
 }

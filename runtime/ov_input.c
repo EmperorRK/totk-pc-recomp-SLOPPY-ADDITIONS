@@ -13,6 +13,7 @@
 
 #include "actor_tools.h"
 #include "actors.h"
+#include "animals_calm.h"
 #include "cfg.h"
 #include "gfx.h"
 #include "host.h"
@@ -25,6 +26,9 @@
 #include "true_pause.h"
 #include "world_env.h"
 #include "world_state.h"
+#include "fps_scene.h"
+#include "bench_flight.h"
+#include "look_presets.h"
 
 typedef struct { int64_t sampling; uint64_t buttons; int32_t lx, ly, rx, ry; uint32_t attributes, pad; } NpadState;
 typedef struct { int64_t sampling; int32_t x, y, dx, dy, wx, wy; uint32_t buttons, attributes; } MouseState;
@@ -102,6 +106,7 @@ static void npad_states(Cpu *c, uint32_t want) {
     if (live) {
         s.attributes = ATTR_CONNECTED;
         true_pause_guest(c);      // the pause begins and ends here, before anything below moves Link (true_pause.c)
+        fps_scene_guest();    // what is on screen, for the menu and cutscene frame limits
         input_poll(&s.buttons, &s.lx, &s.ly, &s.rx, &s.ry);
         quicksave_guest(c);   // quick save and load call into the game here, between two of its own calls
         m1_durability_guest(c);   // so does the durability numbers' lookup of the hovered item
@@ -109,11 +114,14 @@ static void npad_states(Cpu *c, uint32_t want) {
         freecam_subject_guest(c); // and who the free camera locks on to
         freecam_warp_guest(c);    // and the free camera's teleport of Link
         menu_cam_guest(c);        // and how far the settings menu's camera is free of walls (menu_cam.c)
+        bench_flight_guest(c);    // and the benchmark flight, which moves Link and the camera (bench_flight.c)
         world_env_guest(c);       // and the World group's time, weather and sky (world_env.c)
         world_state_poll();       // what the hour, the weather and the menus are now, for the particles (world_state.c)
+        look_auto_guest(c);       // and where Link is, for the look presets (look_presets.c)
         spawner_guest(c);         // and the actor spawner's spawns and removals (spawner.c)
         actor_path_guest(c);      // and the actors that travel along a path (actor_path.c)
         actors_guest(c);          // and the reading of the loaded actors, while something shows them (actors.c)
+        animals_calm_guest();     // animals that do not notice Link (animals_calm.c)
         actor_tools_guest(c);     // and what the actor watcher does to one (actor_tools.c)
         vk_reflex_marker(6, vk_reflex_frame());   // VK_LATENCY_MARKER_INPUT_SAMPLE_NV
     }

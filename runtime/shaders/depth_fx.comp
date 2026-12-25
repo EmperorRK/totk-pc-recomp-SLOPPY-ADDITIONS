@@ -1,0 +1,63 @@
+#version 450
+// The depth effects on the finished picture before the HUD (runtime/vk_post.c): colour kept only around the focus
+// distance (TOTK_DEPTH_COLOR), fog or a solid colour behind a distance (TOTK_DEPTH_FOG), and the views to tune them
+// with (TOTK_DEPTH_VIEW).
+//
+// The picture may be larger than the depth and, after DLSS or TAA, steady while the depth still carries the frame's
+// jitter. So each effect's share is worked out at the four depth pixels around the place the jitter puts this pixel at
+// and blended between them, which also smooths a cutoff's edge. Without either there is one depth pixel to read.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 1) uniform sampler2D u_depth;   // the game's linear depth, 0 at the near plane and 1 at the far plane
+layout(binding = 4, rgba16f) uniform writeonly image2D dst;
+layout(binding = 6, std430) readonly buffer Focus { float focus; } st;
+
+layout(push_constant) uniform Params {
+    vec4 size;   // the picture's width and height, this frame's jitter in depth pixels (0 when the picture has it too)
+    vec4 lens;   // near plane, far plane, focus distance (0: the buffer's), 1: the fog starts behind the focus
+    vec4 color;  // the greying's strength, the kept range on either side of the focus, its soft edge (m), darkening
+    vec4 fog;    // strength, start, end (m), 1: a hard cutoff at start
+    vec4 tint;   // the fog's colour, linear; w: the view (0 off, 1 distances, 2 ranges)
+} pc;
+
+// x: how far this place is out of the kept range, y: the fog, z: the distance
+vec3 shares(ivec2 q, float focus) {
+    ivec2 hi = textureSize(u_depth, 0) - 1;
+    float z = texelFetch(u_depth, clamp(q, ivec2(0), hi), 0).x * (pc.lens.y - pc.lens.x) + pc.lens.x;
+    float away = abs(z - focus) - pc.color.y;
+    float grey = pc.color.z > 0.0 ? smoothstep(0.0, 1.0, clamp(away / pc.color.z, 0.0, 1.0)) : step(0.0, away);
+    float from = pc.fog.y + (pc.lens.w > 0.5 ? focus : 0.0);
+    float fog = pc.fog.w > 0.5 ? step(from, z)
+                               : smoothstep(0.0, 1.0, clamp((z - from) / max(pc.fog.z - pc.fog.y, 0.01), 0.0, 1.0));
+    return vec3(grey, fog, z);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= int(pc.size.x) || p.y >= int(pc.size.y)) return;
+    vec4 c = texelFetch(src, p, 0);
+    float focus = pc.lens.z > 0.0 ? pc.lens.z : st.focus;
+    vec2 at = (vec2(p) + 0.5) * vec2(textureSize(u_depth, 0)) / pc.size.xy + pc.size.zw - 0.5;
+    vec2 f = fract(at + 1e-4);
+    ivec2 q = ivec2(floor(at + 1e-4));
+    vec3 s;
+    if (max(f.x, f.y) < 1e-3)
+        s = shares(q, focus);
+    else
+        s = mix(mix(shares(q, focus), shares(q + ivec2(1, 0), focus), f.x),
+                mix(shares(q + ivec2(0, 1), focus), shares(q + ivec2(1, 1), focus), f.x), f.y);
+    if (pc.tint.w > 0.5 && pc.tint.w < 1.5) {   // near is bright, each step darker ten times as far (1 m to 10 km)
+        float g = clamp(1.0 - log2(max(s.z, 1.0)) / log2(10000.0), 0.0, 1.0);
+        imageStore(dst, p, vec4(vec3(g * g), c.a));
+        return;
+    }
+    float grey = s.x * pc.color.x;
+    c.rgb = mix(c.rgb, vec3(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722))) * (1.0 - pc.color.w), grey);
+    c.rgb = mix(c.rgb, pc.tint.rgb, s.y * pc.fog.x);
+    if (pc.tint.w > 1.5) {   // the kept range green, what the fog reaches red
+        c.rgb = mix(c.rgb, vec3(0.02, 0.6, 0.05), 0.45 * (1.0 - s.x));
+        c.rgb = mix(c.rgb, vec3(0.7, 0.02, 0.02), 0.45 * s.y);
+    }
+    imageStore(dst, p, c);
+}

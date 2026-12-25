@@ -134,10 +134,11 @@ int res_ffx_dlls(void) {
 }
 
 // The engine picked at start can run, as far as is known before the device exists: DLSS needs its DLL (dlss_dll), FSR
-// 4 AMD's two libraries (ffx_dlls); FSR 3.1 is built in (vk_fsr3.cpp). Off: nothing to run.
+// 4 AMD's two libraries (ffx_dlls); FSR 3.1 (vk_fsr3.cpp) and TAA (vk_taa.c) are built in. Off: nothing to run.
 static int upscaler_ready(void) {
     int e = vk_upscaler_engine();
-    return e == UPSCALER_DLSS ? res_dlss_dll() : e == UPSCALER_FSR4 ? res_ffx_dlls() : e == UPSCALER_FSR3;
+    return e == UPSCALER_DLSS ? res_dlss_dll() : e == UPSCALER_FSR4 ? res_ffx_dlls()
+                              : e == UPSCALER_FSR3 || e == UPSCALER_TAA;
 }
 
 static uint64_t shadow_kib(void);

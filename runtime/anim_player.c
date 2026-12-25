@@ -24,6 +24,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "actor_walk.h"
 #include "anim_player.h"
 #include "cfg.h"
 #include "garments.h"
@@ -71,6 +72,7 @@ typedef struct Part {
 
 static PlatMutex lock = PLAT_MUTEX_INIT;   // parts
 static Part parts[ANIM_PARTS];
+static Part standing;     // anim_pose: shown in place of the plain standing animation only
 static int busy;          // atomic: a part plays or fades, or idle animations are off: the hook looks at the list
 static int no_idle;       // atomic
 static uint64_t player_ctl, player_at;   // atomic: the player's controller and when it was looked up (plat_now_ms)
@@ -213,6 +215,17 @@ static void fill(Entry *e, int slot, int clip, float frame, float frames, float 
     e->slot = (int8_t)slot, e->bone = -1, e->blend = -1;
 }
 
+// The player stands still with nothing in his hands and nothing going on: Nml_Wait, its cold, hot and tired kinds, and the
+// idle ones that break into them. Not the crouch (Squat), a landing (Nml_Wait_Land) or a turn to talk.
+static int stands_still(const char *name) {
+    static const char *const rest[] = {"Nml_Wait", "Nml_Cold_Wait", "Nml_Hot_Wait", "Nml_Tired_Wait", "Nml_Hot_Wait_Random",
+                                       "Nml_Cold_Wait_Random", "Nml_Wait_LookD"};
+    for (size_t i = 0; i < sizeof rest / sizeof *rest; i++)
+        if (!strcmp(name, rest[i])) return 1;
+    return !strncmp(name, "Random_Nml_Wait", 15) || !strncmp(name, "Random_Nml_Cold_Wait", 20) ||
+           !strncmp(name, "Random_Nml_Hot_Wait", 19);
+}
+
 // The name of the resting animation a random idle one (Random_Nml_Wait_ShakeHand, Nml_Cold_Wait_Random) breaks into
 static int resting_name(const char *name, char *out, size_t cap) {
     const char *r = strstr(name, "Random");
@@ -285,7 +298,7 @@ static void host_list(uint64_t ctl) {
     if (!t || !list || RD(uint32_t, list) > LIST_CAP) return;
 
     static int64_t last_us;
-    static Entry mine[ANIM_PARTS], mine_material;   // the game reads them until its next step
+    static Entry mine[ANIM_PARTS], mine_material, mine_standing;   // the game reads them until its next step
     plat_mutex_lock(&lock);
     int64_t us = frame_step_world_us();
     float dt = us > last_us && us - last_us < 250000 ? (float)(us - last_us) / 1e6f : 0;
@@ -293,6 +306,33 @@ static void host_list(uint64_t ctl) {
     if (__atomic_load_n(&no_idle, __ATOMIC_ACQUIRE)) rest(t, list, dt);
     int looping = cfg_bool("TOTK_ANIM_LOOP"), any = 0;
     float speed = (float)cfg_double("TOTK_ANIM_SPEED") / 100;
+    if (standing.name[0]) {
+        Part *p = &standing;
+        int clip = find_clip(t, 0, p->name);
+        const Entry *like = main_entry(list, 0);
+        any = 1;
+        if (p->missing != (clip < 0)) {
+            p->missing = clip < 0;
+            if (clip < 0) rt_log("animation: the player has no %s now", p->name);
+        }
+        if (clip >= 0 && like && !parts[ANIM_BODY].name[0]) {
+            int still = !p->paused && like->clip < RD(uint32_t, t + 0x90) && stands_still(clip_name(t, like->clip));
+            if (still && p->weight <= 0) p->fresh = 1;   // from its first frame each time he comes to rest
+            p->stopping = !still;
+            p->frames = clip_frames(t, (unsigned)clip);
+            if (advance(p, ANIM_FACE, dt, 1, 1)) {
+                mine_standing = *like;
+                fill(&mine_standing, 0, clip, p->frame, p->frames, p->weight);
+                put(list, ANIM_BODY, &mine_standing, p->weight);
+            } else {
+                p->weight = 0;
+                if (p->paused) p->name[0] = 0;   // faded out for good
+            }
+        } else {
+            p->weight = 0;
+            if (p->paused) p->name[0] = 0;
+        }
+    }
     for (int part = 0; part < ANIM_PARTS; part++) {
         Part *p = &parts[part];
         if (!p->name[0]) continue;
@@ -328,9 +368,14 @@ static void host_list(uint64_t ctl) {
 }
 
 // The sites call these by the names of their guest addresses (recomp/patches.py @call): 1.2.1 with the controller in x19,
-// 1.4.3 with it in x2. The instruction each site had follows the call.
-void f_700472bdc0(Cpu *c) { host_list(c->x[19]); }
-void f_7003adfdc0(Cpu *c) { host_list(c->x[2]); }
+// 1.4.3 with it in x2. The instruction each site had follows the call. An actor on a path gets his walk first, so an
+// animation chosen for Link by hand wins over it.
+static void at_hand_over(uint64_t ctl) {
+    actor_walk_list(ctl);
+    host_list(ctl);
+}
+void f_700472bdc0(Cpu *c) { at_hand_over(c->x[19]); }
+void f_7003adfdc0(Cpu *c) { at_hand_over(c->x[2]); }
 
 // ---- the controls
 
@@ -358,6 +403,20 @@ void anim_stop(int part) {
     plat_mutex_lock(&lock);
     if (parts[part].name[0]) parts[part].stopping = 1, parts[part].paused = 0;
     plat_mutex_unlock(&lock);
+}
+
+void anim_pose(const char *name) {
+    if (set_index() < 0 || strlen(name) >= ANIM_NAME) return;
+    plat_mutex_lock(&lock);
+    if (*name) {
+        standing = (Part){.serial = standing.serial + 1, .weight = standing.weight, .seek = -1, .fresh = 1};
+        snprintf(standing.name, sizeof standing.name, "%s", name);
+    } else {
+        standing.paused = 1;   // no more of it: host_list fades it out and forgets it
+    }
+    plat_mutex_unlock(&lock);
+    if (*name) wake();
+    rt_log("animation: standing still, the player %s%s", *name ? "holds " : "rests as in the game", name);
 }
 
 void anim_pause(int on) {
@@ -492,6 +551,7 @@ int anim_available(void) { return 0; }
 int anim_names(int part, const char *const **names, unsigned *generation) { (void)part; *names = NULL, *generation = 0; return 0; }
 int anim_play(int part, const char *name) { (void)part, (void)name; return 0; }
 void anim_stop(int part) { (void)part; }
+void anim_pose(const char *name) { (void)name; }
 void anim_pause(int on) { (void)on; }
 void anim_set_frame(float frame) { (void)frame; }
 void anim_status(int part, AnimStatus *out) { (void)part; memset(out, 0, sizeof *out); }

@@ -335,8 +335,10 @@ static int path_command(const char *line) {
         return 1;
     }
     if (!strcmp(what, "give"))   // actor_path.c
-        return actor_path_give(!strcmp(who, "link") ? ACTOR_PATH_LINK : !strcmp(who, "middle") ? ACTOR_PATH_CENTRE : ACTOR_PATH_SPAWNED, 1), 1;
-    if (!strcmp(what, "act")) return actor_path_play(1), 1;
+        return actor_path_give(!strcmp(who, "link") ? ACTOR_PATH_LINK : !strcmp(who, "middle") ? ACTOR_PATH_CENTRE : ACTOR_PATH_SPAWNED,
+                               1, !strstr(line, " glide")), 1;
+    if (!strcmp(what, "act")) return actor_path_play(n < 1 || a[0] != 0), 1;
+    if (!strcmp(what, "forget")) return actor_path_forget(), 1;
     return more_command(what, a[0]);
 }
 

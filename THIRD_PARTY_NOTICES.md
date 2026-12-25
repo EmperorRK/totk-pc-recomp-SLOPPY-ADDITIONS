@@ -1,6 +1,6 @@
 # Third-party notices
 
-Code copied or adapted from another project is listed here with its source, the exact commit, its license, and the files it went into. Each copied file keeps its original copyright header.
+Code and files from other projects that are part of this repository or a release, with their source, license and the files that hold them. The permission text of the [MIT License](LICENSE) (`licenses/TotK-Recomp-LICENSE.txt` in a release) applies to every component marked MIT, with the copyright line of its row.
 
 | Component | Source and commit | License | Used in |
 |---|---|---|---|
@@ -40,7 +40,6 @@ Code copied or adapted from another project is listed here with its source, the 
 | libvpx 1.17.0 (MSYS2 `mingw-w64-ucrt-x86_64-libvpx`), static link (`libvpx.a`), no DLL shipped; the release notices must carry its BSD licence text and the WebM Project's `PATENTS` grant | https://chromium.googlesource.com/webm/libvpx, Copyright (c) 2010, The WebM Project authors | BSD-3-Clause | `runtime/ov_movie.c` (VP9 decoding of the `Event/Movie` WebM files) |
 | MacNativeGames TotK resolution patches: output, swapchain and scene size sites and instruction words for 1.2.1 and 1.4.3, the data-page layout, the HeapDef heap names and sizes | https://github.com/ly05010419/MacNativeGames @ `aaf6ba1f494fabaa209d049e528d6f923dfe822a` (`games/totk/runtime/game_patches.c`, `game_patches_v143.c`, `game_version.h`, `games/totk/scripts/make_output_res_overlay.py`), Copyright (c) 2026 MacNativeGames contributors | MIT | `recomp/patches-v121.txt`, `recomp/patches-v143.txt`, `runtime/resolution.c` |
 | AMD FSR SDK ffx-api declarations (`ffx_api.h`, `ffx_api_types.h`, `vk/ffx_api_vk.h`, `upscalers/include/ffx_upscale.h`, trimmed to the declarations used, layouts unchanged) | https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK @ tag `v2.4.0`, Copyright (C) 2026 Advanced Micro Devices, Inc. | MIT | `runtime/ffx_api_min.h` |
-| AMD FSR SDK signed binaries `amd_fidelityfx_loader_vk.dll` and `amd_fidelityfx_upscaler_vk.dll` (not in this repository or the release: the setup's `--fsr` step downloads AMD's copies into the install folder) | https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK @ tag `v2.4.0` (`Kits/FidelityFX/signedbin/`), Copyright (C) 2026 Advanced Micro Devices, Inc. | AMD FSR SDK license (`docs/license.md` of that tag): redistribution in binary form with its notice, no reverse engineering | loaded at run time by `runtime/vk_ffx.c` |
 | AMD FidelityFX Super Resolution 1.0 (`ffx_a.h`, `ffx_fsr1.h`, unmodified; licence text in `runtime/shaders/ffx/LICENSE.txt`) | https://github.com/GPUOpen-Effects/FidelityFX-FSR @ `a21ffb8f6c13233ba336352bdff293894c706575`, Copyright (c) 2021 Advanced Micro Devices, Inc. | MIT | `runtime/shaders/ffx/`, `runtime/shaders/fsr_easu.comp`, `runtime/shaders/fsr_rcas.comp` (compiled into `runtime/fsr_easu_spv.h`, `runtime/fsr_rcas_spv.h`) |
 | AMD Display Library (ADL) declarations: `AdapterInfo`, `ADLSingleSensorData`, `ADLPMLogDataOutput`, the `ADL_PMLOG_*` sensor numbers and the `ADL2_*` function signatures | https://github.com/GPUOpen-LibrariesAndSDKs/display-library @ `84c881cb2136f04287eb3af12de00a9e2867aa9e` (`include/adl_structures.h`, `include/adl_defines.h`, `include/adl_sdk.h`), Copyright (c) 2016 - 2022 Advanced Micro Devices, Inc. | MIT | `runtime/perfmon.c` |
 | Zstandard 1.5.7 (MSYS2 `mingw-w64-ucrt-x86_64-zstd`), static link | https://github.com/facebook/zstd, Copyright (c) Meta Platforms, Inc. and affiliates | BSD-3-Clause | `runtime/resolution.c` (the HeapDef table), `runtime/ov_zstd.c` (the game's zstd frames decoded on the host) |
@@ -63,16 +62,6 @@ A build with the MSYS2 UCRT64 toolchain of `docs/building.md` links these into `
 | GCC runtime (`libstdc++`) | 16.2.0 | GPL-3.0 with the GCC Runtime Library Exception | linked into `totk.exe` |
 | winpthreads (mingw-w64) | 14.0.0 | MIT / BSD | linked into `totk.exe` |
 | libiconv | 1.19 | LGPL-2.1+ | `libiconv-2.dll`, unmodified, next to `totk.exe`: MSYS2's `SDL3.dll` imports it |
-
-## Build-time tools (not distributed)
-
-These tools run on the developer's or player's machine during the build. They are not part of this repository or of any release.
-
-| Tool | Source | License | Purpose |
-|---|---|---|---|
-| hactool (the installer release ships it, see below) | https://github.com/SciresM/hactool @ `1d64a83450e025622f3468c28fc4164dad2c5ef6`, with patches from MacNativeGames | ISC | NCA and update container extraction |
-| Capstone | https://www.capstone-engine.org | BSD-3-Clause | ARM64 disassembly for analysis |
-| Unicorn | https://www.unicorn-engine.org | GPL-2.0 (Python bindings BSD) | Differential testing of the lifter; never linked into the game |
 
 ## Distributed in the installer release
 
@@ -134,6 +123,3 @@ folder's `licenses/` and in each component's own folder.
 | AppImage type-2 runtime (static; includes libfuse and squashfuse), the AppImage's first part; appimagetool packs the folder and is not distributed | https://github.com/AppImage/type2-runtime | MIT; libfuse LGPL-2.1; squashfuse BSD-2-Clause | the AppImage header |
 | MacNativeGames shader variant list | as in the installer release row above | MIT | `data/shader_list.tsv` |
 | Ultimate Ascend 0.16.0 (Descend), emulator release, standard variant: its IPSwitch patch files for game versions 1.2.1 and 1.4.3, which include Ascend Through Depth Ceiling free v1.0.5 by LordCameron (MIT; its licence and notice ship beside them), with one word changed in each (the Depths prompt's message id, `recomp/descend/README.md`) | https://gamebanana.com/mods/734679 (release tag `mod/ultimate-ascend/v0.16.0`, commit `0131e57d39de5cff8cf0c2f60cc9286ffee743f2`; source https://github.com/afiaka87/totk-mods), Copyright (c) 2026 Clay Mullis | MIT | `recomp/descend/` (`121.pchtxt`, `143.pchtxt`, `LICENSE.txt`, `NOTICE.txt`, `ASCEND-LICENSE.txt`, `ASCEND-NOTICE.txt`), turned into the patch set `descend` by `tools/exefs_patches.py` |
-| Bivouac's stamp warp: the order of the calls that send Link to a map stamp (warp manager as scene component 32, target index -1, warpToMarker, the map's close-for-warp GameData bool, the screen's warp-pending byte) and the stamp array's GameData hashes, from `bivouac/src/program/engine/MapStampService.cpp` (`warpToSelectedStamp`); no code copied, the 1.4.3 places found again here | https://github.com/afiaka87/totk-mods @ `d7355883863c6655ffefea8cc2f4573483892739` (`bivouac/`), Copyright (c) 2026 HanSoloBlaster, afiaka87 | MIT | `runtime/map_travel.c` |
-| The actor spawner's create and delete calls: the 1.2.1 addresses of `ActorMgr::requestCreateActorAsync`, the actor manager and `BaseProc::requestDelete`, and the create call's arguments, from `bivouac` `ActorRuntime.cpp` (`requestSpawn`) and `cryonis` `CryonisWorld.cpp` (`spawnPillar`) and `Totk121Offsets.hpp`; no code copied | https://github.com/afiaka87/totk-mods, Copyright (c) 2026 HanSoloBlaster, afiaka87 | MIT | `runtime/spawner.c` |
-| Faster Quick Menu 1.0 (the `fast_quick_menu` setting): which steps of the quick menus' Sequence modules it changes (the open option of `ShortCut_00`, where the menu's body starts in `ShortCutPauseOn`, the equip wait on d-pad release), learned by comparing its files with the game's; no file of the mod is copied or shipped, the port makes its own edits on the player's files | https://gamebanana.com/mods/732618, by Catzy123 | CC BY-NC-ND 4.0 (the mod's files; none are used) | `tools/fast_quick_menu.py` |

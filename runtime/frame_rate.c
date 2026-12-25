@@ -50,6 +50,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "fps_scene.h"
 #include "gfx.h"
 #include "host.h"
 #include "loadtime.h"
@@ -243,7 +244,7 @@ uint64_t frame_step_cap_ns(void) {
     if (hz < LIMIT_MIN_HZ * 0.995) hz = 60;   // display rate unknown (no window yet)
     else if (!limit_hz) hz = refresh_cap_hz(hz);   // TOTK_REFRESH_CAP
     if (hz > LIMIT_MAX_HZ) hz = LIMIT_MAX_HZ;
-    hz = loading_limit(hz);
+    hz = fps_scene_limit(loading_limit(hz));
     double sm = slowmo_scale();
     if (sm < 1.0) {
         // Keep dt * sm >= STEP_MIN_S (1/240 s) so slow-mo stays safely above Havok's crash floor at high refresh rates.
@@ -267,7 +268,7 @@ double frame_step_limit_hz(void) {
     double r = hz ? hz : gfx_window_refresh_hz();
     if (r < LIMIT_MIN_HZ) r = 60;
     else if (!hz) r = refresh_cap_hz(r);
-    r = loading_limit(r);
+    r = fps_scene_limit(loading_limit(r));
     return !realtime_step && r > 60 ? 60 : r > LIMIT_MAX_HZ ? LIMIT_MAX_HZ : r;
 }
 

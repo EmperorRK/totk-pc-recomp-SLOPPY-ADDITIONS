@@ -74,10 +74,12 @@ typedef struct {
     // vk_dlaa_hud_plan, vk_dlaa_exec), or this fork's scene effects (vk_scene_fx.c: G-buffer albedo/normal, object ids,
     // hardware depth, the sky cubemap) and colour grade, or the effects that wait for the finished scene
     // (VK_JOB_SCENE_LATE, vk_scene.c: the sun shafts at the bloom chain's first pass), or the ray-traced sun shadows
-    // that go into the sunlight term before the lighting composite (VK_JOB_SCENE_SUN, vk_scene.c). The chunk that
+    // that go into the sunlight term before the lighting composite (VK_JOB_SCENE_SUN, vk_scene.c), or the
+    // water in the G-buffer before it is lit (VK_JOB_WATER, vk_water.c), the normals kept for the wet surfaces
+    // (VK_JOB_WET_KEEP, vk_wet.c). The chunk that
     // holds the op records it.
     enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
-           VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR };
+           VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP };
 typedef struct VkExecJob {
     const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
     uint32_t pos;                        // vk_exec.c: that op's position (VkExec.pos before it), what run_job matches:
@@ -93,7 +95,13 @@ typedef struct VkExecJob {
     VkExecTarget amb, lamps;             // scene_fx: the lighting pass's third target, layer 0 (the game's ambient
                                          // light plus its own lights' diffuse light), and the quarter-size image
                                          // those lights were rendered into (vk_pass.c vk_pass_is_lamp_light); no
-                                         // img: none in this frame
+                                         // img: none in this frame; water: the first lighting pass's lit scene and
+                                         // linear depth, half size, both without the water
+    VkExecTarget fog_in, fog_t, half_depth; // scene_fx: the lighting pass's second target (R11G11B10F, the light its
+                                         // fog adds), its fifth (RGBA8, alpha: the share of the surface's light the
+                                         // fog lets through) and its eighth (R32F, the linear depth at half size).
+                                         // The composite writes surface * fog_t + fog_in (vk_scene.c vk_scene_plan);
+                                         // no img: none in this frame
     VkExecTarget interior;               // scene_fx: the game's mask of the places it lights as an interior, green 1
                                          // inside (vk_pass.c vk_pass_is_interior_mask); no img: none in this frame
     VkExecTarget albedo, normal;         // scene_fx: G-buffer albedo (slot 1) & packed normal/smoothness (slot 3)

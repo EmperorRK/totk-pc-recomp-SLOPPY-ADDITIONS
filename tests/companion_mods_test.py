@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -21,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from installer import merge  # noqa: E402
-from installer.companion import api_mods, gamebanana, mods, server  # noqa: E402
+from installer.companion import api_mods, gamebanana, mods, saves, server  # noqa: E402
 
 BID = '277178b7dba1b6d4949a84778d4abc58b31b34f5'
 
@@ -274,6 +275,40 @@ class OptionsTest(Base):
         self.assertIn('fullscreen = 0', (self.inst / 'totk.ini').read_text(encoding='utf-8'))
         with self.assertRaises(mods.Refused):
             mods.options(self.inst, 'Missing.tkcl')
+
+    def test_options_are_saved_while_the_game_runs(self):
+        put(self.mods / 'Demo.tkcl')
+        profile = self.inst / 'profile'
+        profile.mkdir(exist_ok=True)
+        skip = self.inst / 'build-cache' / 'rebuild.skip'
+        put(skip, '0123ABCD')
+        os.utime(skip, (1, 1))
+        app = types.SimpleNamespace(install=self.inst, profile=profile)
+        with saves.lock(profile):
+            code, out = api_mods._set_options(app, {}, {'name': 'Demo.tkcl', 'chosen': ['slow']})
+            self.assertEqual((code, out['chosen'], out['rebuild']), (200, ['slow'], True))
+            self.assertEqual(api_mods._state(app, {}, {'order': ['Demo.tkcl'], 'disabled': []})[0], 409)
+        self.assertEqual(merge.read_ini_mod_options(self.inst), {'Demo.tkcl': 'slow'})
+        self.assertFalse(skip.exists())      # a failed merge of the same choice is tried again
+        with saves.lock(self.inst / 'build-cache'):   # the setup is merging
+            self.assertEqual(api_mods._set_options(app, {}, {'name': 'Demo.tkcl', 'chosen': ['fast']})[0], 409)
+
+    def test_option_save_keeps_a_change_the_game_makes_meanwhile(self):
+        put(self.mods / 'Demo.tkcl')
+        ini_file, real, hits = self.inst / 'totk.ini', mods.ini.set_key, []
+
+        def racing(text, *a, **k):
+            if not hits:
+                hits.append(1)
+                ini_file.write_text(ini_file.read_text(encoding='utf-8') + 'late_key = 1\n', encoding='utf-8')
+            return real(text, *a, **k)
+        mods.ini.set_key = racing
+        try:
+            mods.set_options(self.inst, 'Demo.tkcl', ['slow'])
+        finally:
+            mods.ini.set_key = real
+        self.assertIn('late_key = 1', ini_file.read_text(encoding='utf-8'))
+        self.assertEqual(merge.read_ini_mod_options(self.inst), {'Demo.tkcl': 'slow'})
 
     def test_pack_installed_keeps_place_and_switch(self):
         self.mod('Top')

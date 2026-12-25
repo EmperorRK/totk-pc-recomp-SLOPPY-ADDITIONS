@@ -1,0 +1,59 @@
+#version 450
+// Adaptive exposure (runtime/vk_exposure.c, TOTK_AUTO_EXPOSURE), on the finished scene in linear light before the bloom
+// and the tonemap, so it serves SDR and HDR alike. Two passes of this shader:
+// 0: the brightness of the scene, a mean of log2(luminance) over an even grid of 96 x 96 points that counts the middle
+//    of the picture more, and from it the change of exposure to aim at; the exposure in use moves toward that.
+// 1: the scene times 2^(the exposure in use).
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(binding = 0) uniform sampler2D src;
+layout(binding = 4, rgba16f) uniform writeonly image2D dst;
+layout(binding = 6, std430) buffer State {
+    float ev;       // stops added now
+    float mean;     // log2 of the scene's brightness, for the log
+    float target;   // the stops aimed at
+    float started;  // 0: nothing measured yet, take the first target at once
+} st;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // width, height, pass, how far to move toward the target (0..1)
+    vec4 b;   // strength (0..1), the brightness to aim at (log2), the most stops darker, the most stops brighter
+} pc;
+
+shared int s_sum;    // log2 luminance * weight, in 1/64
+shared uint s_weight;
+
+void main() {
+    if (pc.a.z > 0.5) {
+        ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+        if (p.x >= int(pc.a.x) || p.y >= int(pc.a.y)) return;
+        vec4 c = texelFetch(src, p, 0);
+        imageStore(dst, p, vec4(min(c.rgb * exp2(st.ev), vec3(60000.0)), c.a));
+        return;
+    }
+    if (gl_LocalInvocationIndex == 0) s_sum = 0, s_weight = 0;
+    barrier();
+    int sum = 0;
+    uint weight = 0;
+    for (int y = 0; y < 6; y++)
+        for (int x = 0; x < 6; x++) {
+            vec2 uv = (vec2(gl_LocalInvocationID.xy) * 6.0 + vec2(x, y) + 0.5) / 96.0, d = uv - 0.5;
+            vec3 c = textureLod(src, uv, 0.0).rgb;
+            float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            if (!(l >= 0.0)) continue;   // not a number
+            // one lamp or the sun must not decide, nor a black corner: both ends are held
+            float v = clamp(log2(max(l, 1e-6)), -10.0, 6.0);
+            uint w = uint(16.0 * exp(-3.0 * dot(d, d)) + 0.5);
+            sum += int(v * 64.0) * int(w), weight += w;
+        }
+    atomicAdd(s_sum, sum);
+    atomicAdd(s_weight, weight);
+    barrier();
+    if (gl_LocalInvocationIndex != 0 || s_weight == 0) return;
+    float mean = float(s_sum) / (64.0 * float(s_weight));
+    float target = clamp((pc.b.y - mean) * pc.b.x, -pc.b.z, pc.b.w);
+    st.mean = mean;
+    st.target = target;
+    st.ev = st.started < 0.5 ? target : mix(st.ev, target, pc.a.w);
+    st.started = 1.0;
+}

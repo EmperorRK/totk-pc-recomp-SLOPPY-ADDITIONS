@@ -132,6 +132,27 @@ A patch records the size and SHA-256 of every file of the mod it was made from (
 one of those files changes, the game leaves the patch out, logs which file changed, and greys out its switch; the next
 setup run makes it again from the new files.
 
+### ZGW poses on the ability wheel
+
+A change to how ZGW plays, built into the port: it needs no files from the setup and works as soon as you switch it on.
+It is listed under every mod that holds ZGW's pose menu, so also under a merged TKMM folder, and is off by default
+(`zgw-pose-wheel` in `mod_patches_on`).
+
+The ability wheel's Map slot is then called ZGW and shows ZGW's logo, made at start from the title screen in your own ZGW
+files (without one, the first pose picture). Choosing it closes the wheel, keeps your current ability, and opens ZGW's
+pose menu, the one that otherwise opens while you hold the whistle button (D-pad down). You do not need to hold
+anything: `A` picks the pose and `B` leaves. ZGW's own buttons work as before: ZL and ZR change between poses,
+expressions and options, L and R turn the page. ZGW shows a body pose in the Purah Pad's selfie camera only; the next
+patch shows it in play too. Where Link cannot whistle, the menu does not open. The map still opens with Minus.
+
+### ZGW poses in normal play
+
+A second change of the same kind (`zgw-pose-play` in `mod_patches_on`), listed in the same places and off by default. Your
+character holds the body pose you picked in ZGW's pose menu whenever you stand still with nothing in your hands. Walk, jump,
+crouch or draw a weapon and the game's own animations take over; stand still and the pose returns. ZGW keeps a pose
+until you pick it again, which ends it here too. It works however you opened the pose menu. An animation started on the
+Poses page (*F1 › Camera › Poses*, [poses.md](poses.md)) goes before it.
+
 ### Recomp no-cel-shading changes for ZGW's Zelda
 
 Zelda's model and textures are the work of the ZGW team. With cel shading off, the port lights her from the mesh, so

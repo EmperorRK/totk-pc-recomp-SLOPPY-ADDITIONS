@@ -1354,7 +1354,6 @@ const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "坠落无伤害",
     [UI_MENU_NATIVE_FALL_DESC] = "开着的时候摔下来不伤也不倒地。关掉摔了又开始疼。",
     [UI_MENU_NATIVE_GLIDER] = "滑翔帆速度",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "滑翔帆往前走得更快，可以选 1.5 倍、2 倍或 3 倍。",
     [UI_MENU_NATIVE_PICKUP] = "物品拾取倍率",
     [UI_MENU_NATIVE_PICKUP_DESC] = "一次拾取多个同类物品：2 倍、4 倍或 8 倍。",
     [UI_MENU_NATIVE_STEALTH] = "潜行模式",
@@ -1451,10 +1450,9 @@ const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "大师之剑剑气的伤害翻倍。",
     [UI_MENU_NATIVE_NO_SLIP] = "攀爬不打滑",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "下雨或者表面湿的时候爬墙，林克不会再打滑往下溜。",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "攀爬速度 ×2",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "加快林克攀爬墙壁和梯子的速度。",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "游泳速度 ×3",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "加快林克游泳和水中冲刺的速度。",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "俯冲加速",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "加快高空俯冲速度。",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "跳得更高",
@@ -3015,7 +3013,6 @@ const char *const text_zh_hant[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FOOD] = "無限食物",
     [UI_MENU_NATIVE_FOOD_DESC] = "當這個裝置啟動時，食物不會被消耗。關閉它，然後再次使用食物。",
     [UI_MENU_NATIVE_GLIDER] = "滑翔傘速度",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "將滑翔傘的前進速度提高到 1.5 倍、2 倍或 3 倍。",
     [UI_MENU_NATIVE_GROUP] = "內建金手指",
     [UI_MENU_NATIVE_HEALTH] = "無限生命值",
     [UI_MENU_NATIVE_HEALTH_DESC] = "雖然傷害仍然會生效，但只要啟動這個技能，血量條就會立即恢復。關閉這個技能，傷害就會持續生效。",
@@ -3457,10 +3454,9 @@ const char *const text_zh_hant[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "大師之劍劍氣的傷害加倍。",
     [UI_MENU_NATIVE_NO_SLIP] = "攀爬不打滑",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "可防止在雨天或在潮濕的表面上攀爬時，登山扣發生滑動。",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "攀爬速度提高兩倍",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "提升林克攀爬牆壁和梯子的速度。",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "游泳速度提高 3 倍",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "提升林克的游泳速度和水中衝刺速度。",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "俯衝加速",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "提高跳傘速度。",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "跳得更高",
@@ -5545,7 +5541,6 @@ const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "落下によるダメージなし",
     [UI_MENU_NATIVE_FALL_DESC] = "これを装着している間は、転んでも怪我をしたり、体が大きく揺れたりすることはありません。電源を切ると、また転んだときに怪我をするようになります。",
     [UI_MENU_NATIVE_GLIDER] = "パラセールの速度",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "パラセールの前進速度を1.5倍、2倍、3倍にします。",
     [UI_MENU_NATIVE_PICKUP] = "拾うアイテムの倍率",
     [UI_MENU_NATIVE_PICKUP_DESC] = "一度に複数のアイテムをまとめて拾うことができます：2倍、4倍、または8倍。",
     [UI_MENU_NATIVE_STEALTH] = "ステルスモード",
@@ -5680,10 +5675,9 @@ const char *const text_ja[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "マスターソードのビームのダメージを2倍にします。",
     [UI_MENU_NATIVE_NO_SLIP] = "登るときに滑らない",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "雨の中や濡れた場所でのクライミング時に、リンクが滑るのを防ぎます。",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "登る速さ 2 倍",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "リンクの壁や梯子を登る速度が向上します。",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "水泳速度が3倍",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "リンクの泳ぎと水中ダッシュの速度が向上します。",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "ダイブブースト",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "スカイダイビングの速度を上げる。",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "ジャンプ力アップ",
@@ -7765,7 +7759,6 @@ const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "낙하 피해 없음",
     [UI_MENU_NATIVE_FALL_DESC] = "이 장치를 착용하고 있으면 넘어져도 다치거나 넘어지지 않습니다. 장치를 끄면 다시 넘어지면 다칩니다.",
     [UI_MENU_NATIVE_GLIDER] = "패러세일 속도",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "패러세일의 전진 속도를 1.5배, 2배 또는 3배로 높입니다.",
     [UI_MENU_NATIVE_PICKUP] = "아이템 획득량 증가 배율",
     [UI_MENU_NATIVE_PICKUP_DESC] = "한 번에 여러 개의 아이템을 선택할 수 있습니다: 2개, 4개 또는 8개.",
     [UI_MENU_NATIVE_STEALTH] = "스텔스 모드",
@@ -7897,10 +7890,9 @@ const char *const text_ko[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "마스터 소드 빔의 피해를 2배로 늘립니다.",
     [UI_MENU_NATIVE_NO_SLIP] = "등반 중 미끄러짐 없음",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "비가 오거나 표면이 젖은 상태에서 등반할 때, 링크가 미끄러지는 것을 방지합니다.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "등반 속도 2배",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "링크의 벽 오르기 및 사다리 오르기 속도를 증가시킵니다.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "수영 속도 3배 증가",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "링크의 수영 속도와 수영하며 빠르게 달리는 속도를 증가시킵니다.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "다이빙 부스트",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "스카이다이빙 속도를 높여 줍니다.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "더 높이 점프",

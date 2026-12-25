@@ -20,6 +20,16 @@
 //     main+0x1E088FC, 1.4.3 main+0x21CFDE8), which writes NaN (no override) back. Only the sky's palette changes: the
 //     Blood Moon event (its timer, the respawn of enemies and the cutscene) is a different path and is not touched.
 //
+//   - OneShotWmSetClimateForFlowchart calls setClimate(world, type) (1.2.1 main+0x1E08B98, 1.4.3 main+0x21D06DC) and
+//     OneShotWmResetClimateForFlowchart resetClimate(world) (1.2.1 main+0x1E08BF8, 1.4.3 main+0x21D0730): the climate
+//     whose weather chances, temperature, wind and sky the world takes everywhere instead of the area's own (request
+//     buffer +0x1614, 0x34 for none). The types are the game's enum ClimateType (52, 1.2.1 main+0x43EE3B8).
+//     DarkWoodsClimate's black sky is the game's data: its time table gives every hour the palette
+//     Prequel_AlwaysDarkness (exposure 0, no sun, black fog, IsDarkness).
+//   - ExecuteWmSetCloudShape calls setCloudShape(world, seed, x in s0, y in s1) (1.2.1 main+0x1E09908, 1.4.3
+//     main+0x21CD858): the pattern the clouds are made from and its place. The request holds for one frame and has no
+//     reset, so it is asked at every read while a pattern is chosen.
+//
 // Holding the hour: the patch set world_time_hold replaces the clock step's load (1.2.1 main+0xB3920C, 1.4.3
 // main+0x68C15C, the site of the Time stop cheat) with `fmov s8, wzr` (s9 on 1.4.3), so the clock advances by exactly
 // zero. The Time stop cheat's `nop` leaves the register as the caller had it instead.
@@ -48,9 +58,10 @@
 #define WARP_ASK_US 25000000 // after a warp, the periodic weather asks are immediate for this much world time
 
 static const struct Game {
-    uint64_t world_slot, set_time, set_weather, reset_weather, set_blood, reset_blood;
-} g121 = {0x46CDF78, 0x1B576E4, 0x1E0D604, 0x1E0D714, 0x1E0889C, 0x1E088FC},
-  g143 = {0x3A83968, 0x21CD794, 0x21D0798, 0x21D0814, 0x21CFD94, 0x21CFDE8};
+    uint64_t world_slot, set_time, set_weather, reset_weather, set_blood, reset_blood, set_climate, reset_climate,
+        set_clouds;
+} g121 = {0x46CDF78, 0x1B576E4, 0x1E0D604, 0x1E0D714, 0x1E0889C, 0x1E088FC, 0x1E08B98, 0x1E08BF8, 0x1E09908},
+  g143 = {0x3A83968, 0x21CD794, 0x21D0798, 0x21D0814, 0x21CFD94, 0x21CFDE8, 0x21D06DC, 0x21D0730, 0x21CD858};
 
 static const struct Game *game(void) {
     return rt_game_version == 121 ? &g121 : rt_game_version == 143 ? &g143 : 0;
@@ -63,17 +74,38 @@ static int valid(uint64_t p) { return p >= 0x1000000 && p < 0x8000000000ull && !
 // The setting values, in cfg.c's order. "game" leaves the game in charge; "hold" stops the clock where it is.
 static const char *const WEATHERS[] = {"clear", "cloudy", "rain", "heavy_rain", "snow", "heavy_snow", "thunderstorm",
                                        "thunder_rain", "sunshower"};
-enum { TIME_GAME = -2, TIME_HOLD = -1, WEATHER_GAME = -1 };
+enum { TIME_GAME = -2, TIME_HOLD = -1, WEATHER_GAME = -1, CLIMATE_GAME = -1 };
+static const struct { const char *name; int type; } CLIMATES[] = {
+    {"hyrule_field", 0}, {"north_hyrule", 1}, {"hebra", 2}, {"tabanta", 3}, {"snowfield", 4}, {"gerudo_desert", 5},
+    {"gerudo_highlands", 6}, {"gerudo_snow", 17}, {"eldin", 7}, {"death_mountain", 14}, {"akkala", 8}, {"lanayru", 9},
+    {"hateno", 10}, {"faron", 11}, {"south_necluda", 12}, {"dark_woods", 15}, {"lost_woods", 16},
+    {"korok_forest", 18}, {"sky_islands", 20}, {"hebra_sky", 22}, {"gerudo_sky", 45}, {"depths", 21},
+};
 
+// A benchmark flight's fixed hour and weather (world_env_override) stand in for the settings while they are on
+static struct { _Atomic int on; int minute, weather; } over;
+
+// The minute of the day to set, TIME_HOLD or TIME_GAME
 static int want_time(void) {
+    if (over.on) return over.minute;
     const char *v = cfg_value("TOTK_WORLD_TIME");
     if (!v || !*v || !strcmp(v, "game")) return TIME_GAME;
     if (!strcmp(v, "hold")) return TIME_HOLD;
     int h = cfg_int("TOTK_WORLD_TIME");
-    return h >= 0 && h <= 23 ? h : TIME_GAME;
+    int m = cfg_int("TOTK_WORLD_TIME_MIN");
+    return h >= 0 && h <= 23 ? h * 60 + (m < 0 ? 0 : m > 59 ? 59 : m) : TIME_GAME;
+}
+
+static int want_climate(void) {   // its place in CLIMATES
+    if (over.on) return CLIMATE_GAME;
+    const char *v = cfg_value("TOTK_WORLD_CLIMATE");
+    for (int i = 0; v && i < (int)(sizeof CLIMATES / sizeof *CLIMATES); i++)
+        if (!strcmp(v, CLIMATES[i].name)) return i;
+    return CLIMATE_GAME;
 }
 
 static int want_weather(void) {
+    if (over.on) return over.weather;
     const char *v = cfg_value("TOTK_WORLD_WEATHER");
     for (int i = 0; v && i < (int)(sizeof WEATHERS / sizeof *WEATHERS); i++)
         if (!strcmp(v, WEATHERS[i])) return i;
@@ -81,6 +113,7 @@ static int want_weather(void) {
 }
 
 static float want_blood(void) {
+    if (over.on) return 0;
     double r = cfg_double("TOTK_WORLD_BLOOD_SKY") / 100.0;
     return r > 0 ? (float)(r > 1 ? 1 : r) : 0.f;
 }
@@ -103,15 +136,19 @@ static struct {
     uint64_t seen;     // frame_player_actor at the last look (every PLAYER_READS reads)
     uint64_t player;   // the Link the settings were applied for: another one means a new world
     int time, weather; // what was asked last (TIME_GAME / WEATHER_GAME: nothing)
+    int climate, clouds;   // the same (CLIMATE_GAME, 0)
     int time_due;      // a new world: the hour waits until the world has run TIME_SETTLE_US
     int64_t fresh_us;  // frame_step_world_us when the new world was seen (-1: before the first world clock)
     float blood;       // 0: nothing asked
     float pos[3];      // Link's position at the last look
     int has_pos;
     int64_t warp_us;   // frame_step_world_us when the last warp was seen (-1: none)
+    int was_over;      // an override was on, and the clock stood at second before it
+    float second;
+    int over;          // over.on when the hold was last switched
     int hold;          // world_time_hold switched on by us
     unsigned version;  // cfg_version when the hold was last switched
-} st = {0, 0, 0, TIME_GAME, WEATHER_GAME, 0, -1, 0.f, {0, 0, 0}, 0, -1, 0, ~0u};
+} st = {.time = TIME_GAME, .weather = WEATHER_GAME, .climate = CLIMATE_GAME, .fresh_us = -1, .warp_us = -1, .version = ~0u};
 
 // setTime and setBloodyMoonRate take their value in s0: rt_call passes x registers only, so it goes into v0 first. The
 // whole Cpu is put back afterwards, as the reading thread's guest code expects its registers as it left them.
@@ -120,6 +157,11 @@ static void call_float(Cpu *c, uint64_t fn, uint64_t world, float f) {
     memcpy(&bits, &f, 4);
     c->v[0] = bits;
     rt_call(c, MOD_MAIN_BASE + fn, 1, world);
+}
+
+void world_env_override(int minute, int weather) {
+    if (minute >= 0) over.minute = minute, over.weather = weather;
+    over.on = minute >= 0;
 }
 
 static void apply(Cpu *c, const struct Game *g, uint64_t world, int fresh, int shared) {
@@ -138,9 +180,21 @@ static void apply(Cpu *c, const struct Game *g, uint64_t world, int fresh, int s
         st.time = TIME_GAME;   // so the hour below counts as a change and is asked
     }
     if (!st.time_due) {
+        // The clock's second of the day (time manager +0x28, both versions; the step above adds to it), kept while
+        // an override holds another hour
+        if (shared >= 0) st.was_over = 0;   // the session's clock is not ours to put back
+        else if (over.on && !st.was_over && valid(LD64(world + 0x98)))
+            memcpy(&st.second, (const void *)(uintptr_t)(LD64(world + 0x98) + 0x28), 4), st.was_over = 1;
+        else if (!over.on && st.was_over) {
+            st.was_over = 0;
+            if (time < 0 && st.second >= 0 && st.second < 86400.f) {
+                call_float(c, g->set_time, world, st.second);
+                rt_log("world: time back to %02d:%02d", (int)st.second / 3600, (int)st.second / 60 % 60);
+            }
+        }
         if (time >= 0 && time != st.time) {
-            call_float(c, g->set_time, world, (float)time * 3600.f);
-            rt_log("world: time set to %02d:00 and held", time);
+            call_float(c, g->set_time, world, (float)time * 60.f);
+            rt_log("world: time set to %02d:%02d and held", time / 60, time % 60);
         }
         st.time = time;
     }
@@ -160,9 +214,27 @@ static void apply(Cpu *c, const struct Game *g, uint64_t world, int fresh, int s
     }
     st.weather = weather;
 
+    int climate = shared < 0 ? want_climate() : CLIMATE_GAME;   // in a session the area's own, as for the others
+    if (climate != CLIMATE_GAME && (fresh || reapply || climate != st.climate)) {
+        rt_call(c, MOD_MAIN_BASE + g->set_climate, 2, world, (uint64_t)CLIMATES[climate].type);
+        if (climate != st.climate) rt_log("world: climate of %s everywhere", CLIMATES[climate].name);
+    } else if (climate == CLIMATE_GAME && st.climate != CLIMATE_GAME) {
+        rt_call(c, MOD_MAIN_BASE + g->reset_climate, 1, world);
+        rt_log("world: climate back to the area's own");
+    }
+    st.climate = climate;
+
+    int clouds = over.on || shared >= 0 ? 0 : cfg_int("TOTK_WORLD_CLOUDS");
+    if (clouds > 0) {
+        c->v[0] = c->v[1] = 0;
+        rt_call(c, MOD_MAIN_BASE + g->set_clouds, 2, world, (uint64_t)clouds);
+    }
+    if (clouds != st.clouds) rt_log(clouds > 0 ? "world: cloud pattern %d" : "world: the game's own clouds", clouds);
+    st.clouds = clouds;
+
     if (blood > 0 && (fresh || reapply || blood != st.blood)) {
         call_float(c, g->set_blood, world, blood);
-        if (blood != st.blood) rt_log("world: Blood Moon sky at %.0f%%", blood * 100);
+        if (blood != st.blood && !cfg_overlaid("TOTK_WORLD_BLOOD_SKY")) rt_log("world: Blood Moon sky at %.0f%%", blood * 100);
     } else if (blood <= 0 && st.blood > 0) {
         rt_call(c, MOD_MAIN_BASE + g->reset_blood, 1, world);
         rt_log("world: Blood Moon sky off");
@@ -173,13 +245,12 @@ static void apply(Cpu *c, const struct Game *g, uint64_t world, int fresh, int s
 // The Time stop and Day length cheats patch the clock step's site too, earlier in the file, so the first of them that
 // is on would win over the hold: while the hold is on their sets are off, and afterwards each takes its setting's state
 // back. Done again whenever a setting changes and once a second, since the Cheats tab switches its own sets.
-static const char *const SITE_SETS[] = {"native_timestop", "native_day_length_2", "native_day_length_3",
-                                        "native_day_length_4"};
+static const char *const SITE_SETS[] = {"native_timestop", "native_day_length"};
 static void hold_switch(int on, int following) {
     rt_patch_switch(hold_set, on);
     const char *days = cfg_value("TOTK_CHEAT_DAY_LENGTH");
     for (int i = 0; i < (int)(sizeof SITE_SETS / sizeof *SITE_SETS); i++) {
-        int own = i ? days && days[0] == '1' + i && !days[1] : cfg_bool("TOTK_CHEAT_TIMESTOP");
+        int own = i ? days && *days && strcmp(days, "0") : cfg_bool("TOTK_CHEAT_TIMESTOP");
         rt_patch_switch(rt_patch_set(SITE_SETS[i]), on || following ? 0 : own);
     }
 }
@@ -192,13 +263,14 @@ void world_env_guest(Cpu *c) {
     static int previous = -1;
     int shared = __atomic_load_n(&shared_env, __ATOMIC_ACQUIRE);
     unsigned version = cfg_version();
-    if ((shared != previous || version != st.version || ((st.hold || shared >= 0) && st.reads % REAPPLY_READS == 0)) && hold_set >= 0) {
+    if ((shared != previous || version != st.version || st.over != over.on || ((st.hold || shared >= 0) && st.reads % REAPPLY_READS == 0)) && hold_set >= 0) {
         int hold = shared < 0 ? want_time() != TIME_GAME : shared >> 11;
         if (hold || st.hold || shared >= 0 || previous >= 0) hold_switch(hold, shared >= 0);
         previous = shared;
         st.hold = hold;
     }
     st.version = version;
+    st.over = over.on;
     if (st.reads++ % PLAYER_READS == 0) {
         st.seen = frame_player_actor();
         float p[3];

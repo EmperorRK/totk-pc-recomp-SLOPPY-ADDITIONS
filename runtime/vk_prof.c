@@ -79,6 +79,8 @@ static const ScopeMeta SCOPE_META[PROF_SCOPE_COUNT] = {
     [PROF_SKYCOLOR]       = {"Sky and Environment Color", PROF_GRP_SCENE},
     [PROF_VFOG]           = {"Volumetric Fog: March, Apply", PROF_GRP_SCENE},
     [PROF_BEAMS]          = {"Light beams: March, Apply",   PROF_GRP_SCENE},
+    [PROF_WET]            = {"Wet surfaces: Cover, Trace, Apply", PROF_GRP_SCENE},
+    [PROF_WATER]          = {"Realistic water", PROF_GRP_SCENE},
     [PROF_PARTICLES]      = {"Particles: Drips, Draw",      PROF_GRP_SCENE},
     [PROF_RAIN_LENS]      = {"Rain on the lens",            PROF_GRP_SCENE},
     [PROF_WLIGHT]         = {"Placed lights: Shade",        PROF_GRP_SCENE},
@@ -94,6 +96,10 @@ static const ScopeMeta SCOPE_META[PROF_SCOPE_COUNT] = {
 
     [PROF_COLOR_STAGE2]   = {"Colour: Grade + Clarity + LUT",PROF_GRP_COLOR},
     [PROF_COLOR_SDR10]    = {"Colour: 10-bit / HDR10 Encode",PROF_GRP_COLOR},
+    [PROF_EXPOSURE]       = {"Colour: Adaptive Exposure",    PROF_GRP_COLOR},
+    [PROF_DEPTH_FX]       = {"Colour: Depth Effects",        PROF_GRP_COLOR},
+    [PROF_WATERCOLOR]     = {"Colour: Watercolor",           PROF_GRP_COLOR},
+    [PROF_SHARPEN]        = {"Colour: Sharpening",           PROF_GRP_COLOR},
 
     [PROF_SMAA_EDGE]      = {"SMAA: Edge Detection",         PROF_GRP_SMAA},
     [PROF_SMAA_WEIGHT]    = {"SMAA: Blending Weights",       PROF_GRP_SMAA},

@@ -48,7 +48,10 @@
 // A mod can have several patches (MOD_PATCHES_MAX); the menu shows their switches under the mod, with desc= as the
 // description. Where two give the same file, the one with the higher order= (then the later folder name) serves it, and
 // romfs.c logs it: whole files are served, never a mix of the two.
+// The port's own changes to what a mod does (ModPatch.code) stand in the same list: code built into the game instead of
+// files, listed under the mod whose files show it can use them, off by default and switched at once.
 #include <ctype.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1207,7 +1210,52 @@ static int patch_order(const void *a, const void *b) {
     return x->order != y->order ? (x->order > y->order) - (x->order < y->order) : strcmp(x->id, y->id);
 }
 
+// The port's own code patches, given to the mods that can use them.
+static _Atomic unsigned code_live;   // bit ModPatch.code: its mod runs since the start
+static _Atomic unsigned code_on;     // bit ModPatch.code: switched on
+
+int mods_code_patch_on(int code) { return (atomic_load(&code_live) & atomic_load(&code_on)) >> code & 1; }
+
+static const struct { int code; const char *id, *set; } code_patches[] = {   // set: the code sites it needs
+    {MOD_PATCH_POSE_WHEEL, "zgw-pose-wheel", "zgw_wheel"},
+    {MOD_PATCH_POSE_PLAY, "zgw-pose-play", "anim_player"},
+};
+
+static void code_patch_add(ModInfo *m, int code, const char *id) {
+    if (m->patch_count >= MOD_PATCHES_MAX) return;
+    ModPatch *grown = realloc(m->patches, (size_t)(m->patch_count + 1) * sizeof *grown);
+    if (!grown) return;
+    m->patches = grown;
+    ModPatch *p = &m->patches[m->patch_count++];
+    memset(p, 0, sizeof *p);
+    snprintf(p->id, sizeof p->id, "%s", id);
+    snprintf(p->label, sizeof p->label, "%s", id);   // the menu has its own text for it
+    p->code = code;
+    p->default_off = 1;
+    p->want = patch_wanted(p->id, 1);
+    p->state = p->start_state = p->want ? MOD_PATCH_ON : MOD_PATCH_OFF;
+    if (m->enabled && m->problem == MOD_OK) atomic_fetch_or(&code_live, 1u << p->code);
+    if (p->want) atomic_fetch_or(&code_on, 1u << p->code);
+    rt_log("mods: patch %s for %s: %s (built in)", p->id, m->name, p->want ? "on" : "off (its default)");
+}
+
+static void code_patches_scan(void) {
+    for (int i = 0; i < nmods; i++) {
+        ModInfo *m = &mods[i];
+        char path[2200];
+        // ZGW, under whatever name: a merged folder or archive has its pose menu's list and its plugin too
+        if (!m->romfs[0] || !(m->kind & MOD_SUBSDK) || m->without_code ||
+            snprintf(path, sizeof path, "%s/PoseWheel/zgw-pose-wheel.json", m->romfs) >= (int)sizeof path ||
+            !plat_file_exists(path))
+            continue;
+        for (size_t k = 0; k < sizeof code_patches / sizeof *code_patches; k++)
+            if (rt_patch_set(code_patches[k].set) >= 0)   // built for this game version
+                code_patch_add(m, code_patches[k].code, code_patches[k].id);
+    }
+}
+
 static void mod_patches_scan(void) {
+    code_patches_scan();
     char base[2100];
     if (!exe_folder(base, sizeof base) || strlen(base) + 13 >= sizeof base) return;
     strcat(base, "/mod-patches");
@@ -1610,6 +1658,8 @@ void mods_rescan(void) {
     merged_owner_idx = -1;
     merged_pending_count = 0;
     merged_pending_key = 0;
+    atomic_store(&code_live, 0);
+    atomic_store(&code_on, 0);
     scanned = 0;
 }
 
@@ -2004,6 +2054,15 @@ void mods_set_patch(int i, int p, int on) {
     if (i < 0 || i >= nmods || p < 0 || p >= mods[i].patch_count || mods[i].patches[p].state == MOD_PATCH_STALE) return;
     mods[i].patches[p].want = on != 0;
     mods[i].patches[p].state = on ? MOD_PATCH_ON : MOD_PATCH_OFF;
+    int code = mods[i].patches[p].code;
+    if (code) {   // one switch for every mod that lists it: they share the id in totk.ini
+        for (int m = 0; m < nmods; m++)
+            for (int k = 0; k < mods[m].patch_count; k++)
+                if (mods[m].patches[k].code == code)
+                    mods[m].patches[k].want = on != 0, mods[m].patches[k].state = mods[i].patches[p].state;
+        if (on) atomic_fetch_or(&code_on, 1u << code);
+        else atomic_fetch_and(&code_on, ~(1u << code));
+    }
     write_keys();
 }
 
@@ -2017,7 +2076,7 @@ void mods_move(int i, int delta) {
 }
 
 int mods_cel_patch_waiting(void) {
-    int cel_on = cfg_bool("TOTK_CEL_SHADING") != 0;
+    int cel_on = cfg_own_bool("TOTK_CEL_SHADING") != 0;   // not what an effects bypass shows for a moment
     for (int i = 0; i < nmods; i++)
         for (int k = 0; mods[i].enabled && k < mods[i].patch_count; k++) {
             const ModPatch *p = &mods[i].patches[k];
@@ -2034,7 +2093,7 @@ int mods_changed(void) {
             mods[i].no_code != start_no_code[i])
             return 1;
         for (int k = 0; k < mods[i].patch_count; k++)
-            if (mods[i].patches[k].state != mods[i].patches[k].start_state) return 1;
+            if (!mods[i].patches[k].code && mods[i].patches[k].state != mods[i].patches[k].start_state) return 1;
     }
     return 0;
 }

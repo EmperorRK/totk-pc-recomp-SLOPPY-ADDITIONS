@@ -247,13 +247,13 @@ LLVM_LINK_LIBS = ['-lpsapi', '-lbcrypt', '-lws2_32', '-luser32', '-lgdi32', '-ld
 DEFAULT_DEPS = ROOT / 'toolchain' / 'deps-mingw'
 # Runtime sources compiled per install, not in the library: romfs.c includes romfs_config.h, patches.c and ov_zstd.c
 # the patches.h of the player's game version (its patch page is the page after that version's main; ov_zstd.c's host
-# functions sit on it). mouse_direct.c, ov_ability.c, freecam.c, frame_rate.c, garments.c, cloth_fixed.c, inv_cam.c, ui_layout.c, ragdoll.c, anim_player.c, auto_attach.c, m1_wear.c, durability_mult.c,
-# exit_buttons.c, map_travel.c, armor_sets.c, descend.c, dream_home.c, heap_watch.c, photo_look.c, player_cheats.c and armor_effects.c also register host callbacks relative to that version's patch page. plugin_init.c reads the install's own plugin records from
+# functions sit on it). mouse_direct.c, ov_ability.c, freecam.c, frame_rate.c, garments.c, cloth_fixed.c, inv_cam.c, ui_layout.c, ragdoll.c, anim_player.c, actor_walk.c, auto_attach.c, m1_wear.c, durability_mult.c, movement.c,
+# exit_buttons.c, map_travel.c, armor_sets.c, descend.c, dream_home.c, heap_watch.c, photo_look.c, player_cheats.c, armor_effects.c and zgw_wheel.c also register host callbacks relative to that version's patch page. plugin_init.c reads the install's own plugin records from
 # patches.h (RT_PLUGINS, RT_PLUGIN_WRITES): a mod plugin the rebuild built in. A library source that includes one of
 # PER_VERSION_HEADERS stops the library build (library_sources).
 INSTALL_SIDE = {'romfs.c', 'patches.c', 'ov_zstd.c', 'mouse_direct.c', 'ov_ability.c', 'plugin_init.c', 'freecam.c',
-                'm1_wear.c', 'durability_mult.c', 'frame_rate.c', 'garments.c', 'cloth_fixed.c', 'inv_cam.c', 'ui_layout.c', 'ragdoll.c', 'anim_player.c', 'auto_attach.c', 'exit_buttons.c', 'map_travel.c',
-                'armor_sets.c', 'descend.c', 'dream_home.c', 'heap_watch.c', 'photo_look.c', 'player_cheats.c', 'armor_effects.c',
+                'm1_wear.c', 'durability_mult.c', 'frame_rate.c', 'garments.c', 'cloth_fixed.c', 'inv_cam.c', 'ui_layout.c', 'ragdoll.c', 'anim_player.c', 'actor_walk.c', 'auto_attach.c', 'exit_buttons.c', 'map_travel.c',
+                'armor_sets.c', 'descend.c', 'dream_home.c', 'heap_watch.c', 'movement.c', 'photo_look.c', 'player_cheats.c', 'armor_effects.c', 'zgw_wheel.c',
                 'coop_hooks.c', 'coop_drops.c'}   # online co-op: host callbacks on the patch page
 PER_VERSION_HEADERS = ('"patches.h"', '"romfs_config.h"')
 LIB_NAME = 'libtotkrt.a'

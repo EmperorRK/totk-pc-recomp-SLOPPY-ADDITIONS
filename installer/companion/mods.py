@@ -649,7 +649,8 @@ def options(install, name):
     stored = _mod_options(install).get(name)
     chosen = effective(groups, stored)
     return {'name': name, 'title': mod.get('name') or name, 'version': mod.get('version') or '',
-            'groups': groups, 'custom': stored is not None, 'chosen': chosen}
+            'groups': groups, 'custom': stored is not None, 'chosen': chosen,
+            'rebuild': (_mods_keys(install).get('mods_rebuild') or '').lower() != 'off'}
 
 
 def effective(groups, stored):
@@ -672,7 +673,8 @@ def effective(groups, stored):
 
 def set_options(install, name, chosen):
     """Store the chosen options of one archive in mods_options; chosen None restores the author's defaults. Refuses
-    ids the archive does not have, two in a single-choice group and none in a required group."""
+    ids the archive does not have, two in a single-choice group and none in a required group. Works while the game
+    runs: it reads the key only at its start."""
     info = options(install, name)
     if any(ch in name for ch in '|=,\r\n'):
         raise Refused(f'{name} contains a separator of mods_options. Rename it first')
@@ -695,16 +697,40 @@ def set_options(install, name, chosen):
         stored[name] = [i for i in dict.fromkeys(chosen)]
     have = set(_entries(mods_dir(install)))
     value = '|'.join(f'{n}={",".join(ids)}' for n, ids in stored.items() if n in have)
-    path = ini_path(install)
-    try:
-        text = path.read_text(encoding='utf-8')
-    except FileNotFoundError:
-        text = ''
-    text = ini.set_key(text, 'mods_options', value, section='mods')
-    tmp = path.with_name(path.name + '.companion-tmp')
-    tmp.write_text(text, encoding='utf-8', newline='')
-    os.replace(tmp, path)
+    _store_shared(install, 'mods_options', value)
+    # The game does not start the same rebuild twice after a failed or cancelled one (runtime/cheats.c
+    # rebuild_if_needed). Saving options asks for the merge, so let the next start try it.
+    (Path(install) / 'build-cache' / 'rebuild.skip').unlink(missing_ok=True)
     return options(install, name)
+
+
+def _store_shared(install, key, value, tries=5, settle=0.1):
+    """Write one [mods] key while the game may be running. The game writes only the keys changed in its own menu, each
+    time into the file as it is then (runtime/cfg.c cfg_save_to), so both can write it. Only two writes at the same
+    moment could undo each other: start again when the file changed before ours, and look again after it."""
+    path = ini_path(install)
+    tmp = path.with_name(path.name + '.companion-tmp')
+
+    def read():
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return b''
+    for _ in range(tries):
+        try:
+            before = read()
+            text = ini.set_key(before.decode('utf-8'), key, value, section='mods')
+            tmp.write_text(text, encoding='utf-8', newline='')
+            if read() != before:
+                continue
+            os.replace(tmp, path)
+            time.sleep(settle)
+            if (_mods_keys(install).get(key) or '') == value:
+                return
+        except PermissionError:   # Windows: the game has the file open at this moment
+            time.sleep(settle)
+    tmp.unlink(missing_ok=True)
+    raise Refused('totk.ini could not be written. Try again')
 
 
 def pack_installed(install, name):

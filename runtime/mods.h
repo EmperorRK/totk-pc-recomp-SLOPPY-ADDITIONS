@@ -15,9 +15,12 @@
 enum { MOD_ROMFS = 1, MOD_EXEFS = 2, MOD_SUBSDK = 4, MOD_CHEATS = 8, MOD_ARCHIVE = 16 };   // ModInfo.kind bits
 // One mod patch (mods.c, mod patches): files the setup made from a mod's own, served right above that mod
 enum { MOD_PATCH_ON, MOD_PATCH_OFF, MOD_PATCH_STALE };   // ModPatch.state: served, switched off, made from other files
+// The port's own changes to what a mod does (ModPatch.code): code in the game, no files, so they switch at once
+enum { MOD_PATCH_POSE_WHEEL = 1 };     // zgw_wheel.c: ZGW's pose menu in the ability wheel's Map slot
+enum { MOD_PATCH_POSE_PLAY = 2 };      // zgw_wheel.c: the pose picked in it, held in normal play
 enum { MOD_PATCHES_MAX = 30 };         // per mod; romfs.c MOD_PRIO leaves this many steps between two mods
 typedef struct {
-    char romfs[2048];                  // UTF-8 path of its RomFS root
+    char romfs[2048];                  // UTF-8 path of its RomFS root; "" for one of the port's own code patches
     char id[64], label[128];           // its folder name under mod-patches/ and its menu text
     char desc[512];                    // patch.txt desc=, the menu's description; "" the general one
     int order;                         // patch.txt order=, 0 without one: the higher is served above the lower
@@ -25,6 +28,7 @@ typedef struct {
     int want;                          // its switch, kept while the patch is stale
     int default_off;                   // patch.txt default=off: off until the player switches it on
     int cel_off;                       // patch.txt when=cel_off: served only when cel shading is off at start
+    int code;                          // one of the port's own code patches (MOD_PATCH_POSE_WHEEL, ...), 0 for files
     int idle;                          // cel_off and cel shading was on at start: not served this run
     uint32_t served, lost;             // romfs.c: files it serves; files another patch of the same mod serves instead
 } ModPatch;
@@ -134,6 +138,8 @@ void mods_set_no_code(int i, int on);   // "use without its code" (TOTK_MODS_NO_
 // The switch of its mod patch p (TOTK_MOD_PATCHES_OFF, or TOTK_MOD_PATCHES_ON for one that is off by default); a stale
 // patch stays off.
 void mods_set_patch(int i, int p, int on);
+// 1 while code patch `code` (MOD_PATCH_POSE_WHEEL, ...) is switched on and its mod runs since the start; any thread
+int mods_code_patch_on(int code);
 // 0 when the patch folder at path is off by default and not switched on: its material maps stay out too (matl_list.c).
 int mods_patch_maps_used(const char *path);
 void mods_move(int i, int delta);  // -1 up, +1 down; nothing at the ends

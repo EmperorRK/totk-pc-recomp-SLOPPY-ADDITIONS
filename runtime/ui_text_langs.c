@@ -1468,7 +1468,6 @@ const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "Без урона от падения",
     [UI_MENU_NATIVE_FALL_DESC] = "Когда это надето, падения не причиняют боли и не приводят к травмам. Снимите это, и падения снова будут болезненными.",
     [UI_MENU_NATIVE_GLIDER] = "Скорость параплана",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "Увеличивает скорость движения параплана: в 1,5, 2 или 3 раза.",
     [UI_MENU_NATIVE_PICKUP] = "Множитель подбора",
     [UI_MENU_NATIVE_PICKUP_DESC] = "Позволяет одновременно подбирать несколько одинаковых предметов: в 2, 4 или 8 раз больше.",
     [UI_MENU_NATIVE_STEALTH] = "Режим скрытности",
@@ -1566,10 +1565,9 @@ const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Удваивает урон луча Высшего Меча.",
     [UI_MENU_NATIVE_NO_SLIP] = "Без соскальзывания при лазании",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "Предотвращает скольжение стропы при подъеме в дождливую погоду или на влажных поверхностях.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Скорость лазания ×2",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Увеличивает скорость, с которой Линк взбирается по стенам и лестницам.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Скорость плавания ×3",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Увеличивает скорость плавания и скорость передвижения в воде у персонажа Линк.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Ускорение пикирования",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Увеличивает скорость свободного падения.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Прыжок выше",
@@ -3736,7 +3734,6 @@ const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "Sem dano por queda",
     [UI_MENU_NATIVE_FALL_DESC] = "Com este dispositivo, as quedas não causam ferimentos nem te derrubam. Desligue-o e as quedas voltarão a doer.",
     [UI_MENU_NATIVE_GLIDER] = "Velocidade do parapente",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "Multiplica a velocidade do parapente para a frente: 1,5x, 2x ou 3x.",
     [UI_MENU_NATIVE_PICKUP] = "Multiplicador de coleta de itens",
     [UI_MENU_NATIVE_PICKUP_DESC] = "Coleta vários itens de uma só vez: 2x, 4x ou 8x.",
     [UI_MENU_NATIVE_STEALTH] = "Modo furtivo",
@@ -3831,10 +3828,9 @@ const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Dobra o dano do raio da Espada Mestra.",
     [UI_MENU_NATIVE_NO_SLIP] = "Sem escorregões durante a escalada",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "Impede que a alça escorregue durante a escalada em condições de chuva ou em superfícies molhadas.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Velocidade de escalada 2x.",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Aumenta a velocidade com que Link escala paredes e usa a escada.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Velocidade de nado 3x",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Aumenta a velocidade de natação e de deslocamento de Link na água.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Aumento de mergulho",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Aumenta a velocidade da queda livre.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Pular mais alto",
@@ -6093,7 +6089,6 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "Kein Sturzschaden",
     [UI_MENU_NATIVE_FALL_DESC] = "Stürze verletzen Sie nicht und werfen Sie nicht zu Boden, solange dies an ist. Ausschalten, und Stürze verletzen wieder.",
     [UI_MENU_NATIVE_GLIDER] = "Parasegel-Tempo",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "Multipliziert das Vorwärtstempo des Parasegels: 1,5-, 2- oder 3-fach.",
     [UI_MENU_NATIVE_PICKUP] = "Mehr Gegenstände beim Aufheben",
     [UI_MENU_NATIVE_PICKUP_DESC] = "Nimmt mehrere Exemplare eines Artikels auf einmal auf: 2-fach, 4-fach oder 8-fach.",
     [UI_MENU_NATIVE_STEALTH] = "Schleichmodus",
@@ -6225,10 +6220,9 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Verdoppelt den Schaden des Master-Schwert-Strahls.",
     [UI_MENU_NATIVE_NO_SLIP] = "Kein Abrutschen beim Klettern",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "Verhindert, dass sich die Klettersteigschlaufe beim Klettern im Regen oder auf nassen Oberflächen löst.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Klettertempo 2x",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Erhöht Links Klettergeschwindigkeit an Wänden und Leitern.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Schwimmgeschwindigkeit 3x",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Erhöht Links Schwimmgeschwindigkeit und die Geschwindigkeit seines Schwimm-Sprints.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Sturzflug-Boost",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Erhöht die Fallgeschwindigkeit beim Fallschirmspringen.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Höher springen",
@@ -8566,7 +8560,6 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_FALL] = "Aucun dégât de chute",
     [UI_MENU_NATIVE_FALL_DESC] = "Tant que vous le portez, les chutes ne vous blesseront pas et vous ne tomberez pas. Une fois que vous l’enlevez, les chutes vous feront à nouveau mal.",
     [UI_MENU_NATIVE_GLIDER] = "Vitesse de la paravoile",
-    [UI_MENU_NATIVE_GLIDER_DESC] = "Multiplie la vitesse de la paravoile vers l’avant : 1,5x, 2x ou 3x.",
     [UI_MENU_NATIVE_PICKUP] = "Multiplicateur pour la récupération d’objets",
     [UI_MENU_NATIVE_PICKUP_DESC] = "Permet de ramasser plusieurs exemplaires d’un même objet en une seule fois : 2, 4 ou 8 exemplaires.",
     [UI_MENU_NATIVE_STEALTH] = "Mode furtif",
@@ -8698,10 +8691,9 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_NATIVE_SWORD_BEAM_DESC] = "Double les dégâts du rayon de l’Épée de légende.",
     [UI_MENU_NATIVE_NO_SLIP] = "Pas de glissade en escalade",
     [UI_MENU_NATIVE_NO_SLIP_DESC] = "Empêche le système de liaison de glisser lors de l’escalade sous la pluie ou sur des surfaces mouillées.",
-    [UI_MENU_NATIVE_CLIMB_SPEED] = "Vitesse d’escalade ×2",
-    [UI_MENU_NATIVE_CLIMB_SPEED_DESC] = "Augmente la vitesse à laquelle Link escalade les murs et les échelles.",
-    [UI_MENU_NATIVE_SWIM_SPEED] = "Vitesse de nage x3",
-    [UI_MENU_NATIVE_SWIM_SPEED_DESC] = "Augmente la vitesse de nage et la vitesse de déplacement en nageant de Link.",
+
+
+
     [UI_MENU_NATIVE_DIVE_BOOST] = "Piqué accéléré",
     [UI_MENU_NATIVE_DIVE_BOOST_DESC] = "Augmente la vitesse de chute libre.",
     [UI_MENU_NATIVE_JUMP_HIGHER] = "Sauter plus haut",

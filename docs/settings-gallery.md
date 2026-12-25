@@ -11,7 +11,7 @@ it at full resolution. Hardware and installed files can change which rows appear
 
 [Feature table](../README.md#features-at-a-glance) · [Every setting and default](settings-menu.md) · [Controls](controls.md)
 
-**Graphics** · [Display](#display) · [Performance](#performance) · [Image quality](#image-quality) · [Lighting](#lighting) · [Materials](#materials) · [Color & HDR](#color--hdr)
+**Graphics** · [Display](#display) · [Performance](#performance) · [Image quality](#image-quality) · [Lighting](#lighting) · [Materials](#materials) · [Color & HDR](#color--hdr) · [Look presets](#look-presets) · [Shader manager](#shader-manager)
 
 **Play** · [Gameplay & saves](#gameplay--saves) · [Quality of life](#quality-of-life) · [Inventory+](#inventory) · [Controls](#controls) · [Keybinds](#keybinds) · [Camera & photo](#camera--photo)
 
@@ -166,6 +166,22 @@ on, this tones a black-and-white picture.
 
 Choose **Save user preset** to store both SDR and HDR settings under the next available name. Load a saved profile to reuse it.
 
+## Look presets
+
+[![Look presets page](images/tabs/look-presets.png)](images/tabs/look-presets.png)
+
+Save your picture settings under a name, share the small text file and load one somebody shared. Turn on **Switch presets
+by themselves** to use one preset by day, one by night and others in the sky, the Depths, caves and shrines. Your own
+settings come back when you turn it off. [Rows and defaults](settings-menu/graphics.md#look-presets)
+
+## Shader manager
+
+[![Shader manager page](images/tabs/shader-manager.png)](images/tabs/shader-manager.png)
+
+Take grass, water, clouds, gloom, bloom and other groups of the game's own shaders out of the picture to compare or for a
+photo. Nothing here is saved: everything is on again at the next start.
+[Rows and defaults](settings-menu/graphics.md#shader-manager)
+
 ## Gameplay & saves
 
 [![Gameplay & saves page](images/tabs/gameplay--saves.png)](images/tabs/gameplay--saves.png)
@@ -285,7 +301,7 @@ person on and off in play, set **First-person camera key** or **First-person cam
 While the free camera flies, **A** takes a photo, **Y** steps through your colour looks and **X** through the framing
 guides. **Photo size** can save the game's own resolution when that is above your window's, **Photo shape** cuts to square,
 4:5, 9:16, 4:3 or 21:9, and **Self-timer** waits up to 10 seconds. **Clean photos** leaves out the port's own overlays except Inventory+ screens,
-such as the FPS counter. To place the camera exactly, press **L** to halve its speed (**R** doubles it), or hold the left
+such as the FPS counter. **Full-size Purah Pad photos** also saves the photos you keep on the Purah Pad at the game's resolution. To place the camera exactly, press **L** to halve its speed (**R** doubles it), or hold the left
 stick's click or **Left Shift** for slow, fine movement.
 
 ### Let the camera follow Link

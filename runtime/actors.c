@@ -80,6 +80,16 @@ uint64_t actor_part(uint64_t actor, int offset) {
     return p && read_ptr(p + PART_OWNER) == actor ? p : 0;
 }
 
+void actors_each_part(int offset, void (*each)(uint64_t part)) {
+    uint32_t n;
+    uint64_t at = records(&n);
+    for (uint32_t i = 0; at && i < n; i++) {
+        uint32_t id = LD32(at + (uint64_t)i * RECORD + RECORD_ID);
+        uint64_t part = id == ACTOR_NO_ID ? 0 : actor_part(record_actor(at + (uint64_t)i * RECORD, id), offset);
+        if (part) each(part);
+    }
+}
+
 int actor_link_ref(uint64_t link, ActorRef *out) {
     uint32_t n;
     uint64_t at = records(&n), rec = read_ptr(link + LINK_RECORD);

@@ -116,9 +116,10 @@ typedef struct VkFxHook {
 extern const VkFxHook vk_fx_hooks[];
 // The rows a caller names: DLSS's also takes frame generation's HUD copy, which the scan plans at each draw
 // (vk_dlaa_hud_plan) and its exec records.
-enum { VK_FX_HOOK_CONTACT, VK_FX_HOOK_SCENE, VK_FX_HOOK_DLSS, VK_FX_HOOK_CEL, VK_FX_HOOK_MATL, VK_FX_HOOK_CHAR_SUN,
+enum { VK_FX_HOOK_WATER, VK_FX_HOOK_WET, VK_FX_HOOK_CONTACT, VK_FX_HOOK_SCENE, VK_FX_HOOK_DLSS, VK_FX_HOOK_CEL,
+       VK_FX_HOOK_MATL, VK_FX_HOOK_CHAR_SUN,
        VK_FX_HOOK_TONEMAP,
-       VK_FX_HOOK_COLOR_GRADE, VK_FX_HOOK_RAIN_LENS, VK_FX_HOOK_PAD_PHOTO, VK_FX_HOOK_HUD_HIDE, VK_FX_HOOK_SKYCOLOR,
+       VK_FX_HOOK_COLOR_GRADE, VK_FX_HOOK_POST, VK_FX_HOOK_RAIN_LENS, VK_FX_HOOK_PAD_PHOTO, VK_FX_HOOK_HUD_HIDE, VK_FX_HOOK_SKYCOLOR,
        VK_FX_HOOK_ENVCOLOR, VK_FX_HOOK_GAMELIGHTS, VK_FX_HOOKS };
 extern const int vk_fx_nhooks;
 

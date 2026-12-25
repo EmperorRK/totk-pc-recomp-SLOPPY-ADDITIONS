@@ -633,6 +633,25 @@ static void probe_patches(const char *root) {
         CHECK(m && m->patch_count == NMADE && m->patches[1].state == MOD_PATCH_OFF && m->patches[2].state == MOD_PATCH_ON,
               "the switches hold at the next start");
     }
+    // The port's own code patches for ZGW's poses (the higher id is the later one): listed by the mod's files, whatever its name, never a restart
+    if (rt_patch_set("zgw_wheel") >= 0 && rt_patch_set("anim_player") >= 0) {
+        put(root, "Merged/romfs/PoseWheel/zgw-pose-wheel.json");
+        put(root, "Files/romfs/PoseWheel/zgw-pose-wheel.json");
+        put(root, "Merged/exefs/subsdk2");
+        cfg_set("TOTK_MOD_PATCHES_ON", "");
+        mods_rescan();
+        mods_scan();
+        const ModInfo *z = by_name("Merged"), *files = by_name("Files");
+        CHECK(z && z->patch_count == 2 && EQ(z->patches[0].id, "zgw-pose-play") && EQ(z->patches[1].id, "zgw-pose-wheel") &&
+                  z->patches[0].state == MOD_PATCH_OFF && z->patches[1].state == MOD_PATCH_OFF,
+              "the pose patches: under a mod with ZGW's pose menu, off by default");
+        CHECK(files && !files->patch_count, "not under one without its plugin");
+        for (int i = 0; z && z->patch_count == 2 && i < mods_count(); i++)
+            if (mods_at(i) == z) mods_set_patch(i, 1, 1);
+        CHECK(z && z->patch_count == 2 && z->patches[1].state == MOD_PATCH_ON && z->patches[0].state == MOD_PATCH_OFF && !mods_changed(),
+              "one switches without the other and without a restart");
+        CHECK(EQ(cfg_get("TOTK_MOD_PATCHES_ON"), "zgw-pose-wheel"), "mod_patches_on names it");
+    }
     for (int i = 0; i < NMADE; i++) {
         snprintf(path, sizeof path, "%s/%s", base, made[i].id);
         remove_tree(path);

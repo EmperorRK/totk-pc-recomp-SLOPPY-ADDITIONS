@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "bench.h"
+#include "bench_flight.h"
 #include "cfg.h"
 #include "gfx.h"
 #include "host.h"
@@ -31,6 +32,9 @@ static volatile int g_want_start;     // 1: start requested from hotkey/menu
 static volatile int g_want_cancel;    // 1: cancel requested while active
 static volatile uint32_t g_elapsed_ms;
 static volatile uint32_t g_target_ms = 60000;
+static volatile uint64_t g_start_ns;  // of the run under way
+static volatile uint32_t g_runs;      // finished with a report
+static struct { char id[48]; int version; } g_route;   // set before g_want_start; empty for a free run
 
 static struct {
     int running;
@@ -87,10 +91,33 @@ float bench_target_s(void) {
     return __atomic_load_n(&g_target_ms, __ATOMIC_RELAXED) / 1000.0f;
 }
 
+unsigned bench_runs(void) { return __atomic_load_n(&g_runs, __ATOMIC_ACQUIRE); }
+void bench_cancel(void) { __atomic_store_n(&g_want_cancel, 1, __ATOMIC_RELEASE); }
+
+double bench_progress(void) {
+    uint64_t t0 = __atomic_load_n(&g_start_ns, __ATOMIC_ACQUIRE), now = plat_now_ns();
+    uint32_t ms = __atomic_load_n(&g_target_ms, __ATOMIC_RELAXED);
+    if (!bench_is_active() || !ms || now <= t0) return 0;
+    double t = (double)(now - t0) / 1e6 / ms;
+    return t > 1 ? 1 : t;
+}
+
+void bench_start_route(const char *route, int version) {
+    if (bench_is_active()) return;
+    snprintf(g_route.id, sizeof g_route.id, "%s", route);
+    g_route.version = version;
+    __atomic_store_n(&g_want_start, 1, __ATOMIC_RELEASE);
+}
+
 void bench_toggle(void) {
+    if (bench_flight_active()) {   // a flight owns the recorder: the same key stops it all
+        bench_flight_toggle();
+        return;
+    }
     if (__atomic_load_n(&g_active, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&g_want_cancel, 1, __ATOMIC_RELEASE);
     } else {
+        g_route.id[0] = 0;
         __atomic_store_n(&g_want_start, 1, __ATOMIC_RELEASE);
     }
 }
@@ -277,6 +304,10 @@ static void finish_run(uint64_t now_ns) {
     sb_put(&sb, "zgw: %s\n", zgw ? "yes" : "no");
     if (active_mods == 0) sb_put(&sb, "mods: none\n");
     else sb_put(&sb, "mods: %d active%s\n", active_mods, zgw ? " (includes ZGW)" : "");
+    if (g_route.id[0]) {
+        sb_put(&sb, "route: %s\n", g_route.id);
+        sb_put(&sb, "route_version: %d\n", g_route.version);
+    }
     sb_put(&sb, "duration_s: %.1f\n", duration_s);
     sb_put(&sb, "game_frames: %llu\n", (unsigned long long)g_run.game_frames);
     sb_put(&sb, "generated_frames: %llu\n", (unsigned long long)g_run.gen_frames);
@@ -329,11 +360,13 @@ static void finish_run(uint64_t now_ns) {
     g_run.running = 0;
     __atomic_store_n(&g_elapsed_ms, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_active, 0, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&g_runs, 1, __ATOMIC_RELEASE);
 }
 
 void bench_frame(uint64_t frame, uint64_t now_ns, uint64_t interval_ns, const uint64_t *wait_ns) {
     uint64_t auto_f = configured_auto_frame();
     if (auto_f && frame == auto_f && !g_run.running) {
+        g_route.id[0] = 0;
         __atomic_store_n(&g_want_start, 1, __ATOMIC_RELEASE);
     }
 
@@ -344,7 +377,7 @@ void bench_frame(uint64_t frame, uint64_t now_ns, uint64_t interval_ns, const ui
             __atomic_store_n(&g_elapsed_ms, 0, __ATOMIC_RELAXED);
             __atomic_store_n(&g_active, 0, __ATOMIC_RELEASE);
             rt_log("bench: cancelled");
-            menu_toast(UI_BENCH_TOAST_CANCELLED, 3000);
+            if (!g_route.id[0]) menu_toast(UI_BENCH_TOAST_CANCELLED, 3000);
         }
         return;
     }
@@ -361,9 +394,10 @@ void bench_frame(uint64_t frame, uint64_t now_ns, uint64_t interval_ns, const ui
             sample_vram(now_ns);
             __atomic_store_n(&g_target_ms, secs * 1000u, __ATOMIC_RELAXED);
             __atomic_store_n(&g_elapsed_ms, 0, __ATOMIC_RELAXED);
+            __atomic_store_n(&g_start_ns, plat_now_ns(), __ATOMIC_RELEASE);
             __atomic_store_n(&g_active, 1, __ATOMIC_RELEASE);
-            rt_log("bench: started %u s run", secs);
-            menu_toast(UI_BENCH_TOAST_START, 4000);
+            rt_log("bench: started %u s run%s%s", secs, g_route.id[0] ? ", flight " : "", g_route.id);
+            if (!g_route.id[0]) menu_toast(UI_BENCH_TOAST_START, 4000);
             return;   // first present marks t0; intervals accumulate from the next present
         }
     }

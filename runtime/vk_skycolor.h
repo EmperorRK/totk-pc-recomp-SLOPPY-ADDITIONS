@@ -17,4 +17,5 @@ void vk_envcolor_exec(VkExec *ex, const VkExecJob *j);
 int vk_skycolor_wanted(void);
 void vk_skycolor_light(float *c9);
 void vk_skycolor_sun(float rgb[3]);   // the sunlight as the game's shaders now read it, for the effects' own copy
+void vk_skycolor_fog(float rgb[3]);   // a fog layer's colour, likewise
 void vk_skycolor_release(void);

@@ -25,6 +25,8 @@ void anim_stop(int part);                       // back to the game's own
 void anim_pause(int on);                        // the body's; the face goes on
 void anim_set_frame(float frame);               // the body's; pauses it there
 void anim_status(int part, AnimStatus *out);
+void anim_pose(const char *name);               // a pose held while the player stands still, "" for none; a chosen animation
+                                                // (anim_play) goes before it
 void anim_hotkey(void);                         // plays the favorite (TOTK_ANIM_FAVORITE), or stops what plays
 void anim_command(const char *line);            // the input script's ANIM line (docs/controls.md)
 void anim_live(void);                           // once per input poll: follows TOTK_ANIM_NO_IDLE

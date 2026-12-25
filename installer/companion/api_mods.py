@@ -1,7 +1,7 @@
 """The Mods page's calls (mods.py and gamebanana.py do the work).
 
-Changes to the mods folder and totk.ini hold the game's profile lock, so they answer 409 "close the game first"
-while it runs. Unpacking and downloading run as jobs in a thread of their own; the page asks /api/jobs for their
+Changes to the mods folder and the mod order hold the game's profile lock, so they answer 409 "close the game first"
+while it runs. An archive's options can be saved then too: the game reads them at its next start. Unpacking and downloading run as jobs in a thread of their own; the page asks /api/jobs for their
 progress and gets the staged result, which it installs with a second call.
 """
 from contextlib import ExitStack, contextmanager
@@ -64,6 +64,21 @@ def _locked(app):
         for profile in _profiles(app):
             profile.mkdir(parents=True, exist_ok=True)
             stack.enter_context(manager._locked(profile))
+        yield
+
+
+@contextmanager
+def _locked_unless_playing(app):
+    """For a change that may be made while the game runs: take every profile lock that is free, so the game cannot start
+    halfway, and go on without those the game holds. Still refused while the setup builds: it is reading the options."""
+    from . import play
+    play.refuse_while_building(app.install)
+    with ExitStack() as stack:
+        for profile in _profiles(app):
+            try:
+                stack.enter_context(saves.lock(profile))
+            except (saves.Busy, OSError):
+                pass
         yield
 
 
@@ -203,7 +218,7 @@ def _options(app, query, body):
 def _set_options(app, query, body):
     install = _install(app)
     chosen = body.get('chosen')
-    with _locked(app):
+    with _locked_unless_playing(app):
         return 200, mods.set_options(install, str(body.get('name', '')), chosen)
 
 

@@ -12,8 +12,8 @@ enum { ACTOR_PATH_SPAWNED, ACTOR_PATH_LINK, ACTOR_PATH_CENTRE };   // whom: the 
 
 int  actor_path_supported(void);
 // The camera path as it is now becomes that actor's, in place of one it had. The next pad read does it and tells the
-// player with a toast. ground: he keeps to the floor below the path.
-void actor_path_give(int whom, int ground);
+// player with a toast. ground: he keeps to the floor below the path. walk: his legs go with it (actor_walk.c).
+void actor_path_give(int whom, int ground, int walk);
 void actor_path_forget(void);                    // no actor has a path any more
 int  actor_path_count(char *names, size_t cap);  // how many have one, with their names
 void actor_path_play(int on);                    // on their own; they also run whenever the camera path plays

@@ -1,5 +1,6 @@
 // The pass layer: recognition of TotK's render passes and the table of effect hooks (vk_pass.h).
 #include "vk_pass.h"
+#include "vk_post.h"
 #include "vk_matlayer.h"
 #include "vk_color_grade.h"
 #include "vk_dlaa.h"
@@ -13,6 +14,8 @@
 #include "vk_particles.h"
 #include "vk_rain_lens.h"
 #include "vk_scene.h"
+#include "vk_water.h"
+#include "vk_wet.h"
 #include "vk_skycolor.h"
 
 // ---- Recognition
@@ -183,6 +186,10 @@ static int cel_draw(VkExec *ex, VkFxDraw *d) {
 // sees the tonemap draw with the shader it is recorded with, then the HUD hide, which marks that draw too (the colour
 // grade's stand-in has the size of the target it replaces) and skips the HUD's draws after it.
 const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
+    // The water in the G-buffer, between its passes and the second lighting: before everything that reads the lit scene
+    [VK_FX_HOOK_WATER] = {.name = "realistic water", .plan = vk_water_plan, .exec = vk_water_exec, .revive = 1},
+    // A copy of the normals before the composite, for the wet surfaces among the scene effects after it
+    [VK_FX_HOOK_WET] = {.name = "wet surfaces' normals", .plan = vk_wet_plan, .exec = vk_wet_keep, .revive = 1},
     [VK_FX_HOOK_CONTACT] = {.name = "contact shadows", .plan = vk_contact_plan, .exec = vk_contact_exec, .at_flush = 1,
                             .revive = 1},
     [VK_FX_HOOK_SCENE] = {.name = "scene effects", .plan = vk_scene_plan, .exec = vk_scene_exec,
@@ -195,6 +202,8 @@ const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
     [VK_FX_HOOK_TONEMAP] = {.name = "tonemap mark", .draw = vk_scene_tonemap_draw},
     // The game's tonemap draw renders into a stand-in, graded before the HUD once its pass ends (SDR only).
     [VK_FX_HOOK_COLOR_GRADE] = {.name = "colour grade", .draw = vk_color_grade_draw, .pass_end = vk_color_grade_exec},
+    // After the grade's row, so that its pass_end sees the graded picture
+    [VK_FX_HOOK_POST] = {.name = "finished picture", .draw = vk_post_draw, .pass_end = vk_post_tonemap_end},
     // The sky lookup, recoloured once its pass ends, before anything reads it. The environment is changed as the
     // lighting starts and put back after the late effects of the scene stage's row, which are lit by it too.
     [VK_FX_HOOK_SKYCOLOR] = {.name = "sky colour", .draw = vk_skycolor_draw, .pass_end = vk_skycolor_pass_end},
@@ -202,7 +211,7 @@ const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
     [VK_FX_HOOK_GAMELIGHTS] = {.name = "the game's lamps", .draw = vk_gamelights_draw, .scan_draw = vk_gamelights_scan_draw},
     // Drops on the lens over the graded picture, before the HUD.
     [VK_FX_HOOK_RAIN_LENS] = {.name = "rain on the lens", .draw = vk_rain_lens_draw, .pass_end = vk_rain_lens_pass_end},
-    [VK_FX_HOOK_PAD_PHOTO] = {.name = "Purah Pad photo", .draw = vk_pad_photo_draw},
+    [VK_FX_HOOK_PAD_PHOTO] = {.name = "Purah Pad photo", .draw = vk_pad_photo_draw, .pass_end = vk_pad_photo_pass_end},
     [VK_FX_HOOK_HUD_HIDE] = {.name = "HUD hide", .draw = vk_hud_hide_draw, .scan_draw = vk_hud_hide_scan_draw},
 };
 const int vk_fx_nhooks = VK_FX_HOOKS;
@@ -257,6 +266,9 @@ static void revive_opt(VkExecTarget *t) {
 int vk_fx_revive(VkExecJob *j) {
     revive_opt(&j->sun);
     revive_opt(&j->amb);
+    revive_opt(&j->fog_in);
+    revive_opt(&j->fog_t);
+    revive_opt(&j->half_depth);
     revive_opt(&j->lamps);
     revive_opt(&j->interior);
     revive_opt(&j->albedo);

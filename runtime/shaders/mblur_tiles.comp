@@ -1,0 +1,45 @@
+#version 450
+// Object motion blur, the tiles (runtime/vk_mblur.c): how far the fastest thing nearby moves, so that a still pixel
+// beside a moving object knows the object's blur reaches it. Two passes:
+// 0: the picture is cut into tiles as large as the longest blur reaches; each takes its fastest pixel's motion.
+// 1: each tile takes the fastest of itself and its eight neighbours.
+// Motion is kept as half the blur's way in pixels, already scaled and capped.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_in;   // 0: the motion vectors (render pixels, here to last frame); 1: the tiles
+layout(binding = 4, rgba16f) uniform writeonly image2D u_out;
+
+layout(push_constant) uniform Params {
+    vec4 a;   // pass, tile size, half the shutter's share of the way, the longest half way
+    vec4 b;   // the scene's width and height, the tiles across and down
+} pc;
+
+vec2 half_way(vec2 mv) {
+    vec2 v = mv * pc.a.z;
+    float l = length(v);
+    return l > pc.a.w ? v * (pc.a.w / l) : v;
+}
+
+void main() {
+    ivec2 t = ivec2(gl_GlobalInvocationID.xy), n = ivec2(pc.b.zw);
+    if (t.x >= n.x || t.y >= n.y) return;
+    vec2 best = vec2(0.0);
+    if (pc.a.x < 0.5) {
+        int k = int(pc.a.y);
+        ivec2 hi = ivec2(pc.b.xy) - 1;
+        // every second pixel: a thing two pixels small is no blur anyone sees
+        for (int y = 0; y < k; y += 2)
+            for (int x = 0; x < k; x += 2) {
+                vec2 v = texelFetch(u_in, min(t * k + ivec2(x, y), hi), 0).rg;
+                if (dot(v, v) > dot(best, best)) best = v;
+            }
+        best = half_way(best);
+    } else {
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++) {
+                vec2 v = texelFetch(u_in, clamp(t + ivec2(x, y), ivec2(0), n - 1), 0).rg;
+                if (dot(v, v) > dot(best, best)) best = v;
+            }
+    }
+    imageStore(u_out, t, vec4(best, 0.0, 0.0));
+}

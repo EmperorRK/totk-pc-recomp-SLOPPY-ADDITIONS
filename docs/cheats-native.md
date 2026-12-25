@@ -287,7 +287,6 @@ as a selector in the Cheats tab:
 
 | setting | values | sets (1.2.1 sites) |
 |---|---|---|
-| `cheat_glider` | `0`, `1.5`, `2`, `3` | `native_glider_1_5`/`_2`/`_3`: main+0x1D6EDEC, 0x1D6EDF0 and 0x1D6EE0C (the glider's final step) |
 | `cheat_pickup` | `0`, `2`, `4`, `8` | `native_pickup_2`/`_4`/`_8`: main+0x162A408 (the pickup count) |
 
 `runtime/native_cheats.c` switches the set the value names and the others off, so two variants cannot be on together;
@@ -299,6 +298,9 @@ the hidden `TOTK_CHEAT_<EFFECT>_<VALUE>` keys exist only for the generated code.
 | `cheat_fall_damage` | `native_fall_damage` | main+0x9E442C, `35ffed88` → `17ffff6c` (`cbnz` → `b`: always skip the damage) |
 | `cheat_stealth` | `native_stealth` | main+0x695E28 and 0x699360, the noise factor → `1e2703e0` (0.0) |
 
+The climbing, swimming and glider speed cheats (23 to 28 of the 1.2.1 file) were sets with fixed values up to 1.8.0.
+They are free multipliers now, together with running, walking and the stamina costs: `runtime/movement.c`, which
+describes its sites; [settings.md](settings.md), `speed_run` on.
 ## Link and enemies (runtime/player_cheats.c)
 
 The top group of the Cheats tab. Its patch sets are on only while a row needs them; the module switches them once a
@@ -377,7 +379,6 @@ their code:
 |---|---|---|
 | `cheat_timestop` | main+0x68C15C, `bd403e69` → `d503201f` | cheat 54 of the 1.4.3 file |
 | `cheat_stealth` | main+0x4C4D14 (`1e204100`) and 0x4CB9BC (`1e200c20`) → `1e2703e0` | cheat 6 |
-| `cheat_glider` | main+0x23F9FA0, 0x23F9FA4 and 0x23F9FC0, the 1.2.1 words | the same twelve instructions around the glider's clamp |
 | `cheat_pickup` | main+0x209E6FC, `52800021` → `mov w1, #2/4/8` | the same load between the hashes 0x22344481 and 0xe1754905 |
 | `cheat_fall_damage` | main+0x313F20, `34000e68` (`cbz w8, 0x3140ec`) → `d503201f` | the fall state byte +0x56d, stored and compared with 1 as on 1.2.1 |
 
@@ -400,8 +401,6 @@ found by the same instructions around the 1.2.1 site (`xver_match.py`, then by h
 | `cheat_quickfire` | main+0x23BCD2C, `2d1f8260` → `291fa268` | cheat 12 |
 | `cheat_sword_beam` | main+0x24B9C0C, `ldr s0, [x0]` → `fmov s0, #2.0` | the same twelve instructions after the beam's level lookup |
 | `cheat_no_slip` | main+0x23E23B4, `b 0x23e2420` → `b 0x23e23d0` | the climb state 4 path; see below |
-| `cheat_climb_speed` | main+0x47F7DC, `fcsel s8, s9, s0, eq` → `fmov s8, #2.5` | the `+0x1830` bit 5 test after the CharacterExternalPlayerClimb lookup |
-| `cheat_swim_speed` | main+0x47F63C (`fmul s8, s8, s0` → `fmov s8, #3.0`) and 0x1CFCFDC (`fcsel` → `fmov s8, #4.0`) | the `+0xe51` bit 2 block of the same function; the dash step's eight instructions are identical |
 | `cheat_dive_boost` | main+0x23F0864, `bl` → `fmov s0, #3.0` | cheat 25 |
 | `cheat_jump_higher` | main+0xBD3788, `fcsel s1, s2, s1, ne` → `fmov s1, #2.5` | cheat 26 |
 | `cheat_always_run` | main+0x23F6448, `ldrb w8, [x20, #0xad8]` → `mov w8, #1` | cheat 27 |
@@ -493,6 +492,43 @@ masks" test, which stays, so kinds that ignore masks are unchanged.
 Tested on 1.2.1 and 1.4.3 at the Blue Bokoblin camp in I-7 (`TOTK_MAP_TRAVEL_TEST=3215,2075,190`): with the switch on and no
 mask worn, a Bokoblin walks up beside Link and does not attack, as with the real Majora's Mask; when Link swings at it,
 it is alerted and fights back.
+
+## Animals ignore Link (`cheat_animals`)
+
+From a player's request (hunting, photos, blupee farming). Stealth is not enough for it: that cheat only silences Link,
+and a deer also sees him from 50 m. This is the one switch on the tab that is no patch set; `runtime/animals_calm.c`
+changes a table the game has loaded, and the animals' own copies of it.
+
+Every creature has a perception receiver. It asks the physics world what is near it, adds whatever makes a noise in
+earshot, and lets its senses judge what it collected. The question carries a filter, a row of `SubLayerHitMaskSensorCollection` in `Phive/Config/PhiveConfig.byml`
+with one bit for each kind of thing (`PerceptionPlayer` is bit 1, `PerceptionSage` bit 15). The switch takes those two
+bits out of the rows wildlife uses, and puts them back when it goes off:
+
+| row | game | switch on | used for |
+|---|---|---|---|
+| `PerceptionFilterPrey` | `0xe41f` | `0x641d` | everything the animal can notice |
+| `PerceptionFilterPreySight` | `0x8403` | `0x0401` | its sight, on top of that |
+| `PerceptionFilterPreyInAlerted` | `0x1e41f` | `0x1641d` | the first row's stand-in once it is alarmed |
+
+The game reads the row at every question (1.2.1 main+0x67E01C, 1.4.3 near main+0x27A6B3C). That alone hides only a
+silent Link: noises are added without the question. Each sense has a mask of its own too, checked against everything
+collected (1.2.1 main+0x64DC30, 1.4.3 main+0x451FFC) and copied from its row when the animal is made. Hearing and
+intuition use `PerceptionFilterNone`, which monsters share, so that row stays, and the two bits come out of the masks in
+the sight, hearing and intuition of the animals themselves (receiver: component +0x380, row at +0x38, senses from +0x40,
+mask at +0x18 of a sense), ten times a second for animals that are new. The switch therefore works at once and for
+animals already there. The sense for terrors is left alone.
+
+The table is reached from main+0x462E038 on 1.2.1 and main+0x3AD27C8 on 1.4.3; the rows
+are found by their names, and a table that does not look like this one is left alone (the log says so).
+
+The rows belong to deer, boar, foxes, squirrels, blupees, birds, fish, sand seals and wild cattle, and also to cows,
+goats, sheep and dogs, which then ignore Link too. No monster uses them. Bears and wolves (`PerceptionFilterPredator`),
+horses (`PerceptionFilterHorse`) and cuccos (`PerceptionFilterKokko`) have rows of their own and act as usual. Fire,
+blasts and other scares go through `TerrorFilterTable`, which stays as it is.
+
+To test it, use animals the game places itself. Those made with the actor spawner walk off by themselves, with the
+switch on or off. Does near 2416 -425 (minimap numbers): with the switch off the two nearest ran from 10 m to 50 m
+(1.2.1) and from 10 m to 30 m (1.4.3); with it on they stayed where they were while Link walked past.
 
 ## Verifying a switch in one run
 

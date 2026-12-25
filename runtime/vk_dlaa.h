@@ -33,6 +33,11 @@ void vk_dlaa_pass_prep(VkExec *ex);
 // (j), which vk_dlaa_exec makes (vk_exec.c run_job on the chunk that holds the op).
 int vk_dlaa_plan(const VkExec *ex, VkExecJob *j);
 void vk_dlaa_exec(VkExec *ex, const VkExecJob *j);
+// This frame's motion vectors for an effect at the scene's end (vk_mblur.c), of a w x h scene: R16G16F, render pixels
+// from each pixel to last frame's place, camera and objects together, without the jitter. Made here when the upscaler has
+// not made them yet, which then takes these. 0: none this frame.
+int vk_dlaa_scene_motion(VkExec *ex, uint32_t w, uint32_t h, VkImageView *mv);
+int vk_dlaa_resolved_jitter(float jitter[2]);   // 1: the upscaler made this frame's picture; the jitter its scene had
 void vk_dlaa_frame(void);
 // Frame generation (vk_dlaa.c, "frame generation"): vk_dlaa_hud before each draw once its pass has begun
 // (vk_exec_draw.c prepare_draw, while vk_dlaa_fg_on; it leaves a chunk's draws alone), vk_dlaa_sub_end at the end of

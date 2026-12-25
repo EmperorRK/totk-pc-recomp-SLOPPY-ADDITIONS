@@ -1,0 +1,80 @@
+#version 450
+#include "wet_common.glsl"
+// Wet surfaces, pass 3, full size: the lit scene made wet. Water in a rough surface swallows light (each bounce inside it
+// meets the colour again, so a wet stone is darker and more saturated); water on it reflects like a thin sheet of glass,
+// weakly from above and strongly along the ground; the sun draws a glint. Puddles cover the ground's own grain.
+
+// The fog in front of a surface d m away: its light, and in w how much of the surface comes through. The composite put it
+// into the scene colour already, and water on the ground does not darken the air.
+vec4 fog(float d) {
+    vec4 f = vec4(0.0, 0.0, 0.0, 1.0);
+    for (int i = 0; i < 3; i++) {
+        vec4 r = u.fog[2 * i + 1];
+        float t = clamp(d * r.x + r.y, 0.0, 1.0);
+        t = (i < 2 ? pow(t, max(r.z, 1e-3)) : 1.0 - pow(1.0 - t, max(r.z, 1e-3))) * u.fog[2 * i].w;
+        f = vec4(mix(f.rgb, u.fog[2 * i].rgb, t), f.w * (1.0 - t));
+    }
+    return f;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= int(u.size.x) || p.y >= int(u.size.y)) return;
+    int dbg = int(u.cfg.x + 0.5);
+    float d = texelFetch(u_depth, p, 0).x, z = lin_z(d);
+    if (!takes_rain(p, d) || z > 400.0) {
+        if (dbg > 0) imageStore(u_scene_rw, p, vec4(0.0));
+        return;
+    }
+    vec2 at = (vec2(p) + 0.5) * 0.5 - 0.5;
+    ivec2 b = ivec2(floor(at));
+    vec2 f = at - vec2(b);
+    vec4 r = vec4(0.0);
+    float wsum = 1e-5;
+    for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i & 1, i >> 1), s = clamp(b + o, ivec2(0), ivec2(u.part.xy) - 1);
+        float dz = (lin_z(texelFetch(u_depth, min(s * 2, ivec2(u.size.xy) - 1), 0).x) - z) / (0.02 * z + 0.03);
+        float w = (o.x == 0 ? 1.0 - f.x : f.x) * (o.y == 0 ? 1.0 - f.y : f.y) * exp(-dz * dz) + 1e-4;
+        r += texelFetch(u_in, s, 0) * w, wsum += w;
+    }
+    r /= wsum;
+    vec2 uv = (vec2(p) + 0.5) * u.size.zw;
+    vec3 P = view_pos(uv, z), V = normalize(-P), up = vec3(u.view[0].y, u.view[1].y, u.view[2].y);
+    vec4 g = texelFetch(u_normal, p, 0), alb = texelFetch(u_albedo, p, 0);
+    vec3 G = depth_normal(p, P), N = gbuf_normal(g), W = to_world(P) + u.cam.xyz;
+    float open = r.a * (1.0 - smoothstep(180.0, 400.0, z));
+    float face = smoothstep(-0.35, 0.7, dot(N, up));   // rain runs down a wall and misses the underside of a ledge
+    float film = u.wet.x * open * mix(0.25, 1.0, face);
+    float pd = puddle(P, W, G, up, z) * smoothstep(0.35, 0.75, open);
+    float wet = max(film, pd * 0.9);
+    if (dbg == 1) { imageStore(u_scene_rw, p, vec4(film, pd, open, 1.0)); return; }
+    if (dbg == 2) { imageStore(u_scene_rw, p, vec4(r.rgb * r.a, 1.0)); return; }
+    if (wet < 0.004) return;
+
+    float smoothness = float(int(round(g.a * 255.0)) & 252) * 0.004;
+    float metal = float(int(round(alb.a * 255.0)) & 248) / 248.0;
+    float soak = wet * (1.0 - 0.75 * smoothstep(0.4, 0.9, smoothness)) * (1.0 - 0.8 * metal);
+    vec3 dark = pow(clamp(alb.rgb, vec3(0.06), vec3(1.0)), vec3(0.5 * soak + 0.3 * pd));
+    vec3 c = imageLoad(u_scene_rw, p).rgb;
+    vec4 haze = fog(length(P));
+    haze.rgb = min(haze.rgb, c * 0.9);
+    c -= haze.rgb;
+
+    vec3 up_n = normalize(mix(N, up, pd));
+    float nv = clamp(dot(up_n, V), 0.0, 1.0);
+    float rough = mix(mix(max(1.0 - smoothness, 0.1), 0.24, film), 0.03, pd);
+    float f0 = mix(0.04, 0.025, pd);   // a film on a rough ground shines a little more than still water: many small faces lie flat
+    float fr = f0 + (max(1.0 - rough, f0) - f0) * pow(1.0 - nv, 4.0);
+    float k = clamp(fr * wet * mix(0.8, 1.0, pd), 0.0, 0.9);
+    c = c * dark * (1.0 - k) + r.rgb * k * haze.w;
+
+    if (u.sun_view.w > 0.5) {
+        vec3 H = normalize(V + u.sun_view.xyz);
+        float nl = clamp(dot(up_n, u.sun_view.xyz), 0.0, 1.0), nh = clamp(dot(up_n, H), 0.0, 1.0);
+        float a = max(rough * rough, 0.004), a2 = a * a, q = nh * nh * (a2 - 1.0) + 1.0;
+        float spec = min(a2 / (4.0 * 3.14159 * q * q), 40.0) * nl * (0.02 + 0.98 * pow(1.0 - clamp(dot(H, V), 0.0, 1.0), 5.0));
+        c += u.sun_color.rgb * min(spec, 2.0) * wet * textureLod(u_light, uv, 0.0).a * 0.5 * haze.w;
+    }
+    c += haze.rgb;
+    imageStore(u_scene_rw, p, vec4(min(c, vec3(64.0)), 1.0));
+}

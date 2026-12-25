@@ -23,6 +23,15 @@
 # 15, 20, 30 (5 to 60 here) to save power and leave the desktop the PC. Under 15 the game also runs slower until you
 # return. Only matters while assume_focus = 1 keeps the game running out of focus. Live.
 # bg_fps = 0
+# Frame limits of their own for the game's menus (inventory, map, system) and for its cutscenes: 0 (the default) keeps
+# fps_limit, or 30, 45, 60, 90, 120. They only lower the limit. A cutscene counts once the HUD has been gone for a
+# second. Live.
+# menu_fps = 0
+# cutscene_fps = 0
+# Benchmark flight (Frame rate page): the place to fly over, all, kakariko, lookout-landing or faron-forest, and 1 to
+# start over until stopped. The flight itself starts from the menu.
+# bench_flight = all
+# bench_loop = 0
 # Frame queue: the game starts a frame while the previous one waits for its display time, so a frame that runs long
 # still makes its turn. Far fewer dropped frames at the limit for up to one frame more input delay. Takes effect at once.
 # frame_queue = 0
@@ -428,6 +437,12 @@
 # color_bypass_key = none
 # Gamepad button or + combo that toggles color_bypass live (buttons by position plus guide, as freecam_pad), or none.
 # color_bypass_pad = none
+# Key or mouse button (a key name of the bind_ lines below, or none) and gamepad button or + combo that switch every
+# picture effect of the port off, and at the next press back on with the settings as they were: a before/after look at
+# colour, anti-aliasing, lighting, shadows, reflections, ray tracing, blur and the no-cel look together. The switch
+# itself is never saved. Resolution, upscaling, HDR output and the options read at start stay.
+# effects_bypass_key = none
+# effects_bypass_pad = none
 # color_curve = game                 # game, filmic, agx
 # color_game_grade = 1               # 1 = apply the game's built-in saturation grade, 0 = bypass
 # color_output_depth = auto          # auto (10-bit SDR when available), 8bit, 10bit
@@ -659,6 +674,21 @@
 # camera looks, strongest toward the sun. Outdoors only: where the game draws no sun shadows there are none.
 # light_beams = 0
 # light_beams_debug = 0              # 1 = the beams alone, 2 = the shadow maps' answer at each surface
+# Wet surfaces, strength in percent (0 = off): in the rain ground, stone and grass turn darker and glossier, with puddles
+# on level ground that mirror their surroundings. They build up in the first minute of rain and dry over a few minutes.
+# Under roofs and in caves nothing gets wet. Characters stay as the game draws them.
+# wet_surfaces = 0
+# wet_puddles = 60                   # how much of the level ground turns into puddles, percent; 0 = none
+# wet_always = 0                     # keeps the world at least this wet in any weather (percent), for photos
+# wet_debug = 0                      # 1 = film, puddles and open sky as red, green and blue, 2 = the reflections alone
+# Realistic water: the sea, lakes and rivers, each part with its own strength in percent (0 = the game's own water)
+# water_waves = 0                    # finer waves on top of the game's
+# water_clarity = 0                  # how much deeper one sees down to the bed
+# water_tint = 0                     # how strongly water_tint_color colors the water
+# water_tint_color = turquoise       # turquoise, blue, green, brown, violet or red
+# water_caustics = 0                 # bands of sunlight on the bed of shallow water
+# water_rain = 0                     # rings around raindrops while it rains
+# water_debug = 0                    # 1 = light through the water before and now, and its depth; 2 = the caustics alone
 # Placed lights: up to four lights set down in the world with world_light_key (F3) or world_light_pad, each above the
 # character at the moment of the press (at the free camera while that is on). A press while standing at a light
 # takes it away; a fifth replaces the oldest.
@@ -698,9 +728,63 @@
 # the camera's own movement is followed, so a thing that moves by itself is not blurred along its own path.
 # motion_blur = 0
 # motion_blur_debug = 0              # 1 = the blur's direction and length as colours, characters white
+# Sharpening of the 3D picture before the HUD, in percent (0 = off), at every resolution and with DLSS, FSR or TAA
+# (Image quality page, live). fsr_sharpness and sharpness are the upscalers' own and add to it.
+# scene_sharpen = 0
+# Watercolor look (Effects page, live): the brush size in pixels of a 1080-line picture, 0 = off, up to 16. The edge
+# setting says how hard the strokes' edges are, in percent.
+# watercolor = 0
+# watercolor_edges = 50
+# Depth effects (Effects page, live). Colour is kept within depth_color_range metres of the focus and greyed out by
+# depth_color percent past it, over depth_color_blend metres, and darkened by depth_color_darken percent. The focus is
+# the depth of field's (dof_focus_mode, dof_focus_dist), also while that is off.
+# depth_color = 0
+# depth_color_range = 5
+# depth_color_blend = 5
+# depth_color_darken = 0
+# A colour over the finished picture from depth_fog_start to depth_fog_end metres. depth_fog_cutoff = 1 covers
+# everything past the start at once (a green screen: depth_fog = 100, depth_fog_color = "#00B140");
+# depth_fog_focus = 1 counts the metres from the focus instead of the camera.
+# depth_fog = 0
+# depth_fog_start = 20
+# depth_fog_end = 200
+# depth_fog_cutoff = 0
+# depth_fog_focus = 0
+# depth_fog_color = "#B8C4D0"
+# depth_view = off                   # distance (near white, far black) or ranges (green kept, red fogged), for tuning
+# Adaptive exposure (Effects page, live), SDR and HDR: how far the picture adapts to the scene's light, in percent (0 =
+# off), over how many seconds, and the most it may darken or brighten, in stops (1 = half or twice the light).
+# auto_exposure = 0
+# auto_exposure_time = 1.5
+# auto_exposure_darken = 2
+# auto_exposure_brighten = 1.5
+# 1 = motion_blur also blurs what moves by itself, along its own path: enemies, Link's arms, a rolling boulder.
+# motion_blur_objects = 0
 # Hide lens flare (Lighting tab, Atmosphere): 1 = no coloured spots, rings and glare from the sun when the camera faces
 # it. The game's own switch, the one some cutscenes use (1.2.1 main+0xB36BF4, 1.4.3 main+0x68CB38). Applies at once.
 # hide_lens_flare = 0
+# Lens flare strength in percent of the game's own (0 to 300), while hide_lens_flare is 0. Live.
+# lens_flare = 100
+
+# Look presets (F1 > Graphics > Look presets): the picture settings (color, light, fog, depth of field, effects) as text
+# files in the look-presets folder next to totk.exe. look_auto = 1 uses the presets named below by the time of day and by
+# where Link is and fades between them. The settings in this file are never changed by it: 0 brings them all back at once.
+# look_auto = 0
+# The preset of each part of the world: a file name without .txt, or none. The fallback is used wherever none is named;
+# without a fallback your own settings apply there.
+# look_fallback = none
+# look_day = none                    # the surface by day
+# look_night = none                  # the surface by night
+# look_sky = none                    # high up: the sky islands
+# look_depths = none
+# look_cave = none                   # caves and wells
+# look_shrine = none
+# look_day_start = 06:00             # the game's own time: when the day preset starts to fade in
+# look_night_start = 19:00           # when the night preset starts to fade in
+# look_fade = 30                     # game minutes the change between day and night takes (0 to 180); about a second each
+# look_area_fade = 2                 # seconds the change to another part of the world takes (0 to 10)
+# Presets also save and set world_weather and world_blood_sky. A preset without them leaves the weather alone.
+# look_weather = 0
 
 # Fog (Lighting tab, "Fog, light and bloom"): the game's own fog, percent of the game's value. It covers the haze over
 # the land, cave fog and the murk under water. 0 removes it; above 100 the distance fades sooner. Live.
@@ -1036,6 +1120,12 @@
 # five camera sensitivities in the game's Options. Keys bound to the right stick follow it; the mouse keeps mouse_sens.
 # Read at start.
 # stick_sens = 1
+# Camera speed of one axis (0.1 to 3), for the stick and the mouse, on top of stick_sens and mouse_sens: left and right,
+# up and down. Live.
+# cam_speed_x = 1
+# cam_speed_y = 1
+# How fast the stick moves the cursor over the Purah Pad map (0.25 to 4). Live.
+# map_cursor_speed = 1
 # The dead zone of one stick, in place of stick_deadzone for that stick (0 to 50; unset = stick_deadzone). The Controls
 # tab shows each stick's deflection now, so a drifting stick's resting value can be read off.
 # lstick_deadzone = 8
@@ -1104,6 +1194,8 @@
 # screenshot_clean = 1
 # 1 hides the game's HUD for the moment a screenshot is taken.
 # screenshot_hide_hud = 0
+# 1 also saves each photo kept in the Purah Pad's album at the game's resolution, as screenshots/<time>_pad.png.
+# pad_photo_full = 0
 # Mouse camera: on (the default) turns the camera with the mouse and keeps the cursor inside the window while it is
 # in front; off never captures the cursor and has no mouse camera, whatever mouse_sens and the gameplay tweaks ask,
 # so the pointer stays free for other programs (a companion app beside the game); auto frees the cursor while the
@@ -1132,8 +1224,9 @@
 # Free camera (game 1.2.1 and 1.4.3): 1 puts its hook in the game's camera update; 0, the default, runs the game's camera code
 # as shipped and the combo and key below do nothing. Read at start.
 # freecam_patch = 0
-# The gamepad combo that steps it through move, lock and off, buttons by position joined with +, the pad: names of the
-# bind_ lines. While it moves the game gets no input and the view flies: the left stick along
+# The gamepad combo for it, buttons by position joined with +, the pad: names of the bind_ lines. A tap starts it, and
+# each tap after that switches between flying and locked, on the same view; held for half a second it goes back to the
+# game's camera. While it flies the game gets no input and the view flies: the left stick along
 # the view and sideways, the triggers straight up and down, the right stick turns; each press of L halves the speed, of
 # R doubles it. Locked, the view stays and Link walks where the left stick points on screen (docs/controls.md, "Free
 # camera"). none turns the combo off. Default: capture, a Switch Pro Controller's Capture button (Share on an Xbox
@@ -1144,6 +1237,11 @@
 # the keys of ZR and ZL go up and down, those of R and L change the speed, and the mouse turns. none turns it off.
 # Default: none (for example f2).
 # freecam_key = none
+# A combo and a key that only leave the free camera, flying or locked, for a button that cannot be held (docs/controls.md).
+# Written as the two above; the menu offers zl+zr+back and l+r+back (both shoulders or triggers and Minus). Both change
+# while the game runs.
+# freecam_exit_pad = none
+# freecam_exit_key = none
 # Teleport Link to the free camera: while the view flies, a press of this combo or key puts Link where the camera is
 # and gives him back the controls (the free camera switches off). He keeps the camera's height, so he falls from there,
 # and a far place may still be loading when he arrives. The combo is buttons by position joined with +, as freecam_pad;
@@ -1395,6 +1493,32 @@
 # replacement instruction at a fixed offset of its own code, so the switch takes effect at once and needs no rebuild.
 # The Cheats tab of the menu shows the same switches; a game version whose build has no sites for one greys it out.
 # Default: every cheat off.
+# Link's speeds, 0.25 to 5 times the game's (the glider to 10): sprinting, moving on foot without sprinting, climbing walls and ladders,
+# swimming with the dash, and the paraglider forward. The older cheat_climb_speed = 1, cheat_swim_speed = 1 and
+# cheat_glider are read as speed_climb = 2.5, speed_swim = 3 and speed_glider = 4.3, 5.7 or 8.6, what they did.
+# speed_run = 1
+# speed_walk = 1
+# speed_climb = 1
+# speed_swim = 1
+# speed_glider = 1
+# What an action costs in stamina and how fast the wheel refills, 0 to 5 times the game's.
+# stamina_drain = 1
+# stamina_recovery = 1
+# One kind of action without a stamina cost: 1 on, 0 the game's cost.
+# stamina_free_sprint = 0
+# stamina_free_glide = 0
+# stamina_free_climb = 0
+# stamina_free_swim = 0
+# Moon jump: hold this button to rise, off | x | y | b | l | r | zl | zr | lclick | rclick, and the speed in m/s (1 to 50).
+# moon_jump = off
+# moon_jump_speed = 10
+# Gravity, 0 to 5 times the game's: Link's own, and everything's.
+# gravity_link = 1
+# gravity_world = 1
+# The paraglider keeps its height: 1 on, 0 the game's.
+# glider_float = 0
+# Link's size, 0.2 to 5 times his own.
+# link_size = 1
 # Infinite arrows: an arrow use takes no arrow from the inventory (1.2.1 main+0x15D66C0).
 # cheat_arrows = 0
 # Infinite health: the health update writes the maximum into the current health (1.2.1 main+0x64C008).
@@ -1428,9 +1552,6 @@
 # always a paraglider fabric not owned yet (an owned fabric's amiibo gives its large drop instead). 1.2.1
 # main+0x194DA64, 0x194E17C, 0x1950B60; 1.4.3 main+0x1F88F14, 0x1F898B4, 0x1F8B954. Also on the Amiibo tab.
 # cheat_amiibo_drops = 0
-# Glider speed: 0 off, 1.5, 2 or 3 times the paraglider's forward speed (1.2.1 main+0x1D6EDEC, main+0x1D6EDF0,
-# main+0x1D6EE0C).
-# cheat_glider = 0
 # Item pickup multiplier: 0 off, 2, 4 or 8 items at once (1.2.1 main+0x162A408).
 # cheat_pickup = 0
 # Infinite horse stamina: horse spurs never deplete (1.2.1 main+0x1CADA90, 1.4.3 main+0x233765C).
@@ -1451,10 +1572,6 @@
 # cheat_sword_beam = 0
 # No climbing slip: prevents falling on wet surfaces (1.2.1 main+0x1D57248).
 # cheat_no_slip = 0
-# Climbing speed 2x (1.2.1 main+0x65B1C8).
-# cheat_climb_speed = 0
-# Swimming speed 3x (1.2.1 main+0x65B1E8, 0x171E90C).
-# cheat_swim_speed = 0
 # Dive boost: faster skydiving (1.2.1 main+0x1D64AA8).
 # cheat_dive_boost = 0
 # Jump higher (1.2.1 main+0x107EA8C).
@@ -1481,6 +1598,10 @@
 # Majora's Mask everywhere: monsters that honour the mask leave you alone until you hit them, as if you wore it
 # (1.2.1 main+0xAD9AD4 and 0xAD9ADC, 1.4.3 main+0x48ED64 and 0x48ED6C).
 # cheat_mask = 0
+# Animals ignore Link: birds, deer, boar, fish, blupees and other wildlife do not notice Link or a sage with him, and
+# do not run away. Farm animals and dogs ignore them too. Hits, fire and blasts still scare them; bears, wolves, horses
+# and cuccos act as usual. Game 1.2.1 and 1.4.3.
+# cheat_animals = 0
 # Infinite fairies: a fairy that saves Link stays in the pouch (1.2.1 main+0x1701718, 1.4.3 main+0x1CD7FD0).
 # cheat_fairies = 0
 # Fairies do not save Link: he is defeated although he has some (1.2.1 main+0xE48134, 1.4.3 main+0x1D0BF34).
@@ -1490,7 +1611,8 @@
 # cheat_arrow_materials = 0
 # Attack speed multiplier: 0 off, 1.5 or 2 (1.2.1 main+0x62E868, 1.4.3 main+0x41CA28).
 # cheat_attack_speed = 0
-# Day length: 0 normal, 2, 3 or 4 times longer days (1.2.1 main+0xB3920C, 1.4.3 main+0x68C15C).
+# Day length: 0 normal, 2, 3 or 4 times longer days, or 1/2, 1/5, 1/10, 1/30 of a day's length for a faster clock
+# (1.2.1 main+0xB3920C, 1.4.3 main+0x68C15C).
 # cheat_day_length = 0
 #
 # Link and enemies (the top of the Cheats tab; runtime/player_cheats.c; 1.2.1 and 1.4.3). Damage taken: 0 to 10 times
@@ -1507,8 +1629,16 @@
 # where it is) or an hour 0-23, set once and held. Weather: game (the game's forecast) or clear, cloudy, rain,
 # heavy_rain, snow, heavy_snow, thunderstorm, thunder_rain, sunshower, held until set back to game. Blood Moon sky:
 # 0-100 % of the Blood Moon's red sky palette; only the look, the Blood Moon itself does not start. 1.2.1 and 1.4.3.
+# world_time_min: the minutes past the hour of world_time (0-59). Climate: game (each area its own) or one region's for
+# the whole world, its temperature, wind and sky with it: hyrule_field, north_hyrule, hebra, tabanta, snowfield,
+# gerudo_desert, gerudo_highlands, gerudo_snow, eldin, death_mountain, akkala, lanayru, hateno, faron, south_necluda,
+# dark_woods (the sky turns black, day and night), lost_woods, korok_forest, sky_islands, hebra_sky, gerudo_sky,
+# depths. Cloud pattern: 0 the game's own, 1-20 another one.
 # world_time = game
+# world_time_min = 0
 # world_weather = game
+# world_climate = game
+# world_clouds = 0
 # world_blood_sky = 0
 #
 # Actor spawner (the Spawn group of the Cheats tab; docs/spawner.md). How many (1 to 100), the distance in front of Link or

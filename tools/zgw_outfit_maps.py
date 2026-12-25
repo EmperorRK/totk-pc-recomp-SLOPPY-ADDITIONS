@@ -98,6 +98,10 @@ OUTFIT_REGIONS: dict[str, list[tuple[list[tuple[float, float]], str]]] = {
     # Hylian (Armor_001): Lower = cloth trousers (top) + leather boots (bottom); Upper = chainmail (top-left, diagonal
     # seam against tunic), dark teal ribbed cloth (middle-left and right-middle), curved leather shoulder pad & straps
     # (bottom-left/middle), and silver clasp (bottom-right).
+    # The chain links of the hood's cape clasp (HoodCapeAccs). The _Spm mask leaves them cloth (user, 2026-12-25).
+    'Armor_001_Hood_Alb': [
+        ([(0.285, 0.035), (0.369, 0.035), (0.369, 0.121), (0.285, 0.121)], 'metal!'),
+    ],
     'Armor_001_Lower_Alb': [
         ([(0.0, 0.50), (1.0, 0.50), (1.0, 1.0), (0.0, 1.0)], 'leather'),
     ],
@@ -395,6 +399,122 @@ def build_map(base_kind: str, regions: list[tuple[list[tuple[float, float]], str
     return px
 
 
+# Hardware islands in the 512-square UV layout. Each box includes the bevel and the
+# back faces, which the painted specular masks often omit. Coordinates are x0, y0, x1, y1.
+HYLIAN_HARDWARE = {
+    # CapeBTie (both ends and the twisted centre), both cape tips, and their side faces.
+    'Armor_1152_Mant_Alb': [(248, 0, 353, 100), (449, 16, 509, 122)],
+    # Waist buckle and tongue. BeltC shares the sheet below the buckle.
+    'Armor_001_Belt_A_Alb': [(180, 0, 225, 170), (230, 0, 506, 250)],
+    # Chest harness buckle with its right side edge (up to x 389), rivets and the whole pin. The T-shaped piece
+    # below the buckle is the strap's leather loop.
+    'Armor_001_Belt_B_Alb': [(251, 0, 391, 165), (386, 0, 500, 101), (391, 88, 416, 158)],
+    # Lower belt buckle, twin pins and side fittings, down to the fitting's thin end strip.
+    'Armor_001_Belt_C_Alb': [(242, 0, 512, 377), (351, 381, 512, 505)],
+    # Cuff rims and fasteners. The glove and the straps crossing each cuff are leather.
+    'Armor_001_Upper_Alb': [(96, 334, 148, 417)],
+}
+
+
+def hylian_map(base: str) -> np.ndarray:
+    # Preserve the tunic's chainmail and the original cloth/leather boundaries. The
+    # specular texture marks most of the wrist as metal, so use the model layout here.
+    px = build_map(base_kind_of(base), OUTFIT_REGIONS.get(base, []), None)
+    metal = px[..., 0] == round(KIND_ID['metal'] * 255 / 31)
+    for x0, y0, x1, y1 in HYLIAN_HARDWARE[base]:
+        metal[y0:y1, x0:x1] = True
+    if base == 'Armor_001_Upper_Alb':
+        # Recessed leather panel inside the raised rim of both wrist guards.
+        inset = [(114, 345), (124, 345), (136, 347), (134, 361), (133, 376),
+                 (135, 388), (137, 403), (125, 406), (115, 405), (108, 389),
+                 (105, 376), (108, 360)]
+        metal[_fill_poly([(x / 512, y / 512) for x, y in inset])] = False
+
+    # As in gerudo_map, alpha selects a flat metal mark. Interpolating kind IDs
+    # directly would produce a thin silk band between leather and the buckle.
+    # Use the surrounding material under the cutout too, including the leather
+    # beneath the wrist hardware, so filtering keeps the visible strap leather.
+    backing = 'cloth' if base == 'Armor_1152_Mant_Alb' else 'leather'
+    px[..., 0][metal] = round(KIND_ID[backing] * 255 / 31)
+    px[..., 3] = np.where(metal, 0, 255)
+    return px
+
+
+# The undyed Gerudo textures separate gold from the dark fabric and coloured inlays.
+# Reuse that mask across dyes, so yellow dye cannot turn a skirt into metal.
+GERUDO_TRIM = {'Armor_115_Cloth_Alb', 'Armor_115_Accs_Alb'}
+
+# Polished natural stone set in the gold, as x0, y0, x1, y1 in the 512-square layout: whatever is not gold inside.
+GERUDO_STONES = {
+    # The peacock inlay shared by the sash pendants and the shoes, the earring's inlays and its blue drop.
+    'Armor_115_Accs_Alb': [(0, 244, 52, 390), (186, 262, 276, 388), (304, 285, 336, 332)],
+    # The blue drop on the crown.
+    'Armor_115_Cloth_Alb': [(376, 484, 398, 512)],
+}
+STONE_GLOSS = 6  # the plain stone kind is dry rock; this gloss gives a polished one
+
+
+def gerudo_map(base: str, alb: np.ndarray) -> np.ndarray:
+    r, g, b = alb.transpose(2, 0, 1)
+    gold = (r > 45) & (g > r * 0.39) & (g < r * 0.9) & (b < g * 0.65)
+    kind = np.full(r.shape, KIND_ID['cloth'], np.uint8)
+    if base == 'Armor_115_Cloth_Alb':
+        # Shoes use the lower left below the belt. The gold-coloured heels have their own UVs at lower right.
+        y, x = np.indices(r.shape)
+        shoes = (x < 0.34 * r.shape[1]) & (y >= 0.755 * r.shape[0])
+        heels = (x > 0.82 * r.shape[1]) & (y > 0.86 * r.shape[0])
+        kind[shoes | heels] = KIND_ID['leather']
+        gold[heels] = False
+        # The inner side faces of the top collapse onto lines in the 512-square UV layout.
+        # Cover the gold-facing edges by two texels so filtering cannot stripe the rim.
+        rim = [(362, 349), (361, 363), (362, 375), (365, 387), (367, 396), (370, 400),
+               (330, 400), (323, 402), (323, 406), (325, 410), (330, 414), (339, 425),
+               (345, 431), (355, 438), (340, 446), (331, 453), (321, 457)]
+        for (u, v), (end_u, end_v) in zip(rim, rim[1:]):
+            dx, dy = end_u - u, end_v - v
+            left, right = min(u, end_u) - 3, max(u, end_u) + 3
+            top, bottom = min(v, end_v) - 3, max(v, end_v) + 3
+            patch = gold[top:bottom, left:right]
+            iy, ix = np.indices(patch.shape)
+            a, b = ix + left + 0.5 - u, iy + top + 0.5 - v
+            t = np.clip((a * dx + b * dy) / (dx * dx + dy * dy), 0, 1)
+            patch |= (a - t * dx)**2 + (b - t * dy)**2 <= 4
+    # Red stones (the chest stone, the hip and crown emblems) are gem. The pink flag stays cloth.
+    red = (r > 40) & (g < r * 0.5) & (alb[..., 2] < r * 0.75)   # b is reused by the rim loop above
+    stone = np.zeros(r.shape, bool)
+    for x0, y0, x1, y1 in GERUDO_STONES.get(base, []):
+        stone[y0:y1, x0:x1] = ~gold[y0:y1, x0:x1]
+    if base == 'Armor_115_Cloth_Alb':
+        # The skirt pendant's red cabochon, with the highlight painted on it in gold.
+        y, x = np.indices(r.shape)
+        stone |= ((x + 0.5 - 218.4) / 5.2)**2 + ((y + 0.5 - 118.6) / 6.4)**2 <= 1
+        # The shoes' insole takes its colour from a few texels inside the crown's emblem.
+        insole = np.zeros(r.shape, bool)
+        insole[20:33, 285:292] = True
+        kind[insole] = KIND_ID['leather']
+        gold[insole] = red[insole] = False
+    red &= ~stone
+    gold &= ~(red | stone)
+    gloss = np.zeros(r.shape, np.uint8)
+    for mask, name, shine in ((red, 'gem', 0), (stone, 'stone', STONE_GLOSS)):
+        # The mark also runs two texels under the surrounding gold, where alpha shows metal, so filtering at the
+        # gold rim never blends cloth into the stone.
+        near = mask.copy()
+        for _ in range(2):
+            grow = near.copy()
+            grow[1:] |= near[:-1]; grow[:-1] |= near[1:]; grow[:, 1:] |= near[:, :-1]; grow[:, :-1] |= near[:, 1:]
+            near = grow
+        near = mask | (near & gold)
+        kind[near], gloss[near] = KIND_ID[name], shine
+    # The game filters the map. A red transition from cloth (1) to metal (4) would
+    # decode as leather (2) and silk (3). Alpha selects the flat metal mark instead.
+    px = np.zeros((*r.shape, 4), np.uint8)
+    px[..., 0] = np.rint(kind.astype(np.float32) * (255.0 / 31.0)).astype(np.uint8)
+    px[..., 1] = np.rint(gloss.astype(np.float32) * (255.0 / 7.0)).astype(np.uint8)
+    px[..., 3] = np.where(gold, 0, 255)
+    return px
+
+
 def make(tex_dirs: list[Path], out: Path) -> dict[str, int]:
     """Generate zgw-outfits.marks, zgw-outfits.maps, and outfit-*.tga in out."""
     out.mkdir(parents=True, exist_ok=True)
@@ -426,10 +546,12 @@ def make(tex_dirs: list[Path], out: Path) -> dict[str, int]:
             continue
 
         spm_path = by_name.get(base[:-4] + '_Spm.txtg')
-        spm2 = read_spm2(spm_path) if spm_path else None
+        spm2 = read_spm2(spm_path) if spm_path and base not in HYLIAN_HARDWARE else None
         regions = OUTFIT_REGIONS.get(base, [])
 
-        use_map = bool(regions)
+        undyed = by_name.get(base + '.0.txtg') if base in GERUDO_TRIM else None
+        trim = _read_alb(undyed, MAP_N) if undyed else None
+        use_map = bool(regions) or trim is not None or base in HYLIAN_HARDWARE
         if spm2 is not None:
             metal_frac = float((spm2[1] > 128).mean())
             if metal_frac >= 0.95:
@@ -453,8 +575,17 @@ def make(tex_dirs: list[Path], out: Path) -> dict[str, int]:
 
         if use_map:
             tga_name = f'outfit-{base[:-4]}.tga'
-            alb = _read_alb(files[0], MAP_N) if spm2 is not None else None
-            write_tga(out / tga_name, build_map(bkind, regions, spm2, alb))
+            if base in HYLIAN_HARDWARE:
+                pixels = hylian_map(base)
+                # A brushed finish keeps the small buckles readable in shadow.
+                mark_lines.extend(f'{cid} metal 4' for cid in ids)
+            elif trim is not None:
+                pixels = gerudo_map(base, trim)
+                mark_lines.extend(f'{cid} metal 0' for cid in ids)
+            else:
+                alb = _read_alb(files[0], MAP_N) if spm2 is not None else None
+                pixels = build_map(bkind, regions, spm2, alb)
+            write_tga(out / tga_name, pixels)
             for cid in ids:
                 map_lines.append(f'{cid} {tga_name}')
             stats['maps'] += 1

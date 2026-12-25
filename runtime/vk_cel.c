@@ -28,6 +28,7 @@
 #include "gfx.h"
 #include "host.h"
 #include "platform/platform.h"
+#include "shader_groups.h"
 
 // Live setting cache (one atomic load per draw on the hot path).
 static struct {
@@ -42,7 +43,7 @@ int vk_cel_enabled(void) {
         __atomic_store_n(&C.enabled, en, __ATOMIC_RELAXED);
         __atomic_store_n(&C.seen, v, __ATOMIC_RELEASE);
     }
-    return __atomic_load_n(&C.enabled, __ATOMIC_RELAXED);
+    return __atomic_load_n(&C.enabled, __ATOMIC_RELAXED) && !shader_group_off(SG_CEL);   // or the Shader manager page
 }
 
 const GfxShader *vk_cel_select(const GfxShader *fs) {

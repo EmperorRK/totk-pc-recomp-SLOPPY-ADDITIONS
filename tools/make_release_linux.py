@@ -460,6 +460,7 @@ def collect_licenses(out, sysroot):
     lic.mkdir(parents=True, exist_ok=True)
     doc = sysroot / 'usr' / 'share' / 'doc'
     pairs = [
+        (ROOT / 'LICENSE', mr.PROJECT_LICENSE),
         (mr.fetch('llvm-license'), 'llvm-LICENSE.txt'),
         (doc / 'libsdl3-0' / 'copyright', 'SDL3-copyright.txt'),
         (doc / 'libopus0' / 'copyright', 'opus-copyright.txt'),

@@ -2,7 +2,8 @@
 // code patch set it switches live, then the cheats of the mods' cheat files (cheats.c): a heading per mod in the Mods
 // tab's order, a row per cheat in file order and a line per group label of the file; a cheat that cannot be switched
 // here is greyed out with the reason. While code cheats wait for a rebuild, a row on top restarts the game into it.
-// On top, Link and enemies (player_cheats.c), then the World group (world_env.c): time of day, weather and the Blood Moon's sky; then the Spawn group
+// On top, Link and enemies (player_cheats.c), then the World group (world_env.c): time of day, weather and the Blood Moon's sky;
+// the Movement and Stamina groups (movement_rows.cpp: Link's speeds and what his actions cost); then the Spawn group
 // (spawner.c): the actor spawner; and the Randomizer group (randomizer.c).
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 #include "ui/option_rows.h"
 
 extern "C" {
+#include "animals_calm.h"
 #include "cfg.h"
 #include "cheats.h"
 #include "spawner.h"
@@ -47,23 +49,21 @@ static void native_texts(int i, UiTextId *label, UiTextId *desc) {
     case 18: *label = UI_MENU_NATIVE_QUICKFIRE, *desc = UI_MENU_NATIVE_QUICKFIRE_DESC; break;
     case 19: *label = UI_MENU_NATIVE_SWORD_BEAM, *desc = UI_MENU_NATIVE_SWORD_BEAM_DESC; break;
     case 20: *label = UI_MENU_NATIVE_NO_SLIP, *desc = UI_MENU_NATIVE_NO_SLIP_DESC; break;
-    case 21: *label = UI_MENU_NATIVE_CLIMB_SPEED, *desc = UI_MENU_NATIVE_CLIMB_SPEED_DESC; break;
-    case 22: *label = UI_MENU_NATIVE_SWIM_SPEED, *desc = UI_MENU_NATIVE_SWIM_SPEED_DESC; break;
-    case 23: *label = UI_MENU_NATIVE_DIVE_BOOST, *desc = UI_MENU_NATIVE_DIVE_BOOST_DESC; break;
-    case 24: *label = UI_MENU_NATIVE_JUMP_HIGHER, *desc = UI_MENU_NATIVE_JUMP_HIGHER_DESC; break;
-    case 25: *label = UI_MENU_NATIVE_ALWAYS_RUN, *desc = UI_MENU_NATIVE_ALWAYS_RUN_DESC; break;
-    case 26: *label = UI_MENU_NATIVE_ZONAI_DURATION, *desc = UI_MENU_NATIVE_ZONAI_DURATION_DESC; break;
-    case 27: *label = UI_MENU_NATIVE_BUFF_TIMER, *desc = UI_MENU_NATIVE_BUFF_TIMER_DESC; break;
-    case 28: *label = UI_MENU_NATIVE_FREE_UPGRADES, *desc = UI_MENU_NATIVE_FREE_UPGRADES_DESC; break;
-    case 29: *label = UI_MENU_NATIVE_SHOW_SHRINES, *desc = UI_MENU_NATIVE_SHOW_SHRINES_DESC; break;
-    case 30: *label = UI_MENU_NATIVE_SHOW_KOROKS, *desc = UI_MENU_NATIVE_SHOW_KOROKS_DESC; break;
-    case 31: *label = UI_MENU_NATIVE_ZONAI_LIMIT, *desc = UI_MENU_NATIVE_ZONAI_LIMIT_DESC; break;
-    case 32: *label = UI_MENU_NATIVE_BLOOD_MOON, *desc = UI_MENU_NATIVE_BLOOD_MOON_DESC; break;
-    case 33: *label = UI_MENU_NATIVE_SHIELD_SURF, *desc = UI_MENU_NATIVE_SHIELD_SURF_DESC; break;
-    case 34: *label = UI_MENU_NATIVE_MASK, *desc = UI_MENU_NATIVE_MASK_DESC; break;
-    case 35: *label = UI_MENU_NATIVE_FAIRIES, *desc = UI_MENU_NATIVE_FAIRIES_DESC; break;
-    case 36: *label = UI_MENU_NATIVE_NO_FAIRY, *desc = UI_MENU_NATIVE_NO_FAIRY_DESC; break;
-    case 37: *label = UI_MENU_NATIVE_ARROW_MATERIALS, *desc = UI_MENU_NATIVE_ARROW_MATERIALS_DESC; break;
+    case 21: *label = UI_MENU_NATIVE_DIVE_BOOST, *desc = UI_MENU_NATIVE_DIVE_BOOST_DESC; break;
+    case 22: *label = UI_MENU_NATIVE_JUMP_HIGHER, *desc = UI_MENU_NATIVE_JUMP_HIGHER_DESC; break;
+    case 23: *label = UI_MENU_NATIVE_ALWAYS_RUN, *desc = UI_MENU_NATIVE_ALWAYS_RUN_DESC; break;
+    case 24: *label = UI_MENU_NATIVE_ZONAI_DURATION, *desc = UI_MENU_NATIVE_ZONAI_DURATION_DESC; break;
+    case 25: *label = UI_MENU_NATIVE_BUFF_TIMER, *desc = UI_MENU_NATIVE_BUFF_TIMER_DESC; break;
+    case 26: *label = UI_MENU_NATIVE_FREE_UPGRADES, *desc = UI_MENU_NATIVE_FREE_UPGRADES_DESC; break;
+    case 27: *label = UI_MENU_NATIVE_SHOW_SHRINES, *desc = UI_MENU_NATIVE_SHOW_SHRINES_DESC; break;
+    case 28: *label = UI_MENU_NATIVE_SHOW_KOROKS, *desc = UI_MENU_NATIVE_SHOW_KOROKS_DESC; break;
+    case 29: *label = UI_MENU_NATIVE_ZONAI_LIMIT, *desc = UI_MENU_NATIVE_ZONAI_LIMIT_DESC; break;
+    case 30: *label = UI_MENU_NATIVE_BLOOD_MOON, *desc = UI_MENU_NATIVE_BLOOD_MOON_DESC; break;
+    case 31: *label = UI_MENU_NATIVE_SHIELD_SURF, *desc = UI_MENU_NATIVE_SHIELD_SURF_DESC; break;
+    case 32: *label = UI_MENU_NATIVE_MASK, *desc = UI_MENU_NATIVE_MASK_DESC; break;
+    case 33: *label = UI_MENU_NATIVE_FAIRIES, *desc = UI_MENU_NATIVE_FAIRIES_DESC; break;
+    case 34: *label = UI_MENU_NATIVE_NO_FAIRY, *desc = UI_MENU_NATIVE_NO_FAIRY_DESC; break;
+    case 35: *label = UI_MENU_NATIVE_ARROW_MATERIALS, *desc = UI_MENU_NATIVE_ARROW_MATERIALS_DESC; break;
     default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
     }
 }
@@ -71,16 +71,17 @@ static void native_texts(int i, UiTextId *label, UiTextId *desc) {
 // The multi-value switches, in native_cheats.c's choice table order: a selector row (option_rows.h opt_choice_text)
 static void native_choice_texts(int i, UiTextId *label, UiTextId *desc) {
     switch (i) {
-    case 0: *label = UI_MENU_NATIVE_GLIDER, *desc = UI_MENU_NATIVE_GLIDER_DESC; break;
-    case 1: *label = UI_MENU_NATIVE_PICKUP, *desc = UI_MENU_NATIVE_PICKUP_DESC; break;
-    case 2: *label = UI_MENU_NATIVE_AMIIBO_DROPS, *desc = UI_MENU_NATIVE_AMIIBO_DROPS_DESC; break;
-    case 3: *label = UI_MENU_NATIVE_ATTACK_SPEED, *desc = UI_MENU_NATIVE_ATTACK_SPEED_DESC; break;
-    case 4: *label = UI_MENU_NATIVE_DAY_LENGTH, *desc = UI_MENU_NATIVE_DAY_LENGTH_DESC; break;
+    case 0: *label = UI_MENU_NATIVE_PICKUP, *desc = UI_MENU_NATIVE_PICKUP_DESC; break;
+    case 1: *label = UI_MENU_NATIVE_AMIIBO_DROPS, *desc = UI_MENU_NATIVE_AMIIBO_DROPS_DESC; break;
+    case 2: *label = UI_MENU_NATIVE_ATTACK_SPEED, *desc = UI_MENU_NATIVE_ATTACK_SPEED_DESC; break;
+    case 3: *label = UI_MENU_NATIVE_DAY_LENGTH, *desc = UI_MENU_NATIVE_DAY_LENGTH_DESC; break;
     default: *label = UI_MENU_NATIVE_UNAVAILABLE, *desc = UI_MENU_NATIVE_UNAVAILABLE_DESC; break;
     }
 }
 
-// The World group: three settings world_env.c applies on the game thread. The hours are named as a clock shows them.
+void movement_rows(void);   // ui/movement_rows.cpp
+
+// The World group: the settings world_env.c applies on the game thread. The hours are named as a clock shows them.
 static void world_rows(void) {
     opt_group(UI_MENU_WORLD_GROUP);
     static char hours[24][8];
@@ -96,6 +97,11 @@ static void world_rows(void) {
     bool ok = world_env_supported();
     if (!ok) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
     opt_choice_list("TOTK_WORLD_TIME", UI_MENU_WORLD_TIME, values, names, 26, UI_MENU_WORLD_TIME_DESC);
+    const char *hour = cfg_value("TOTK_WORLD_TIME");
+    if (hour && *hour >= '0' && *hour <= '9') {
+        if (!ok) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+        opt_slider("TOTK_WORLD_TIME_MIN", UI_MENU_WORLD_TIME_MIN, 0, 59, UI_MENU_WORLD_TIME_MIN_DESC, 1, "%.0f");
+    }
     static const UiTextId weathers[] = {UI_MENU_WORLD_WEATHER_GAME, UI_MENU_WORLD_WEATHER_CLEAR,
                                         UI_MENU_WORLD_WEATHER_CLOUDY, UI_MENU_WORLD_WEATHER_RAIN,
                                         UI_MENU_WORLD_WEATHER_HEAVY_RAIN, UI_MENU_WORLD_WEATHER_SNOW,
@@ -103,6 +109,20 @@ static void world_rows(void) {
                                         UI_MENU_WORLD_WEATHER_THUNDER_RAIN, UI_MENU_WORLD_WEATHER_SUNSHOWER};
     if (!ok) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
     opt_choice("TOTK_WORLD_WEATHER", UI_MENU_WORLD_WEATHER, weathers, 10, UI_MENU_WORLD_WEATHER_DESC);
+    static const UiTextId climates[] = {   // in cfg.c's order
+        UI_MENU_WORLD_CLIMATE_GAME, UI_MENU_WORLD_CLIMATE_HYRULE_FIELD, UI_MENU_WORLD_CLIMATE_NORTH_HYRULE, UI_MENU_WORLD_CLIMATE_HEBRA,
+        UI_MENU_WORLD_CLIMATE_TABANTA, UI_MENU_WORLD_CLIMATE_SNOWFIELD, UI_MENU_WORLD_CLIMATE_GERUDO_DESERT,
+        UI_MENU_WORLD_CLIMATE_GERUDO_HIGHLANDS, UI_MENU_WORLD_CLIMATE_GERUDO_SNOW, UI_MENU_WORLD_CLIMATE_ELDIN,
+        UI_MENU_WORLD_CLIMATE_DEATH_MOUNTAIN, UI_MENU_WORLD_CLIMATE_AKKALA, UI_MENU_WORLD_CLIMATE_LANAYRU,
+        UI_MENU_WORLD_CLIMATE_HATENO, UI_MENU_WORLD_CLIMATE_FARON, UI_MENU_WORLD_CLIMATE_SOUTH_NECLUDA,
+        UI_MENU_WORLD_CLIMATE_DARK_WOODS, UI_MENU_WORLD_CLIMATE_LOST_WOODS, UI_MENU_WORLD_CLIMATE_KOROK_FOREST,
+        UI_MENU_WORLD_CLIMATE_SKY_ISLANDS, UI_MENU_WORLD_CLIMATE_HEBRA_SKY, UI_MENU_WORLD_CLIMATE_GERUDO_SKY,
+        UI_MENU_WORLD_CLIMATE_DEPTHS};
+    if (!ok) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+    opt_choice("TOTK_WORLD_CLIMATE", UI_MENU_WORLD_CLIMATE, climates, (int)(sizeof climates / sizeof *climates),
+               UI_MENU_WORLD_CLIMATE_DESC);
+    if (!ok) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+    opt_slider("TOTK_WORLD_CLOUDS", UI_MENU_WORLD_CLOUDS, 0, 20, UI_MENU_WORLD_CLOUDS_DESC, 1, "%.0f");
     if (!ok) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
     opt_slider("TOTK_WORLD_BLOOD_SKY", UI_MENU_WORLD_BLOOD_SKY, 0, 100, UI_MENU_WORLD_BLOOD_SKY_DESC, 10, "%.0f %%");
 }
@@ -422,6 +442,7 @@ extern "C" bool tab_cheats(float scale) {
     opt_begin("##cheats", scale);
     link_rows();
     world_rows();
+    movement_rows();
     spawn_rows();
     if (spawner_supported()) spawn_setup_rows();
     random_rows();
@@ -449,6 +470,9 @@ extern "C" bool tab_cheats(float scale) {
                 opt_save_soon();
             }
         }
+        // The one switch here that is no patch set: it changes filters the game has loaded (animals_calm.c)
+        if (!animals_calm_supported()) opt_disable_next(UI_MENU_NATIVE_UNAVAILABLE);
+        opt_toggle("TOTK_CHEAT_ANIMALS", UI_MENU_CHEAT_ANIMALS, UI_MENU_CHEAT_ANIMALS_DESC);
         // The multi-value switches: one selector row per effect; picking a variant switches its set and the others off
         for (int i = 0, nc = native_cheats_choice_count(); i < nc; i++) {
             UiTextId label, text;

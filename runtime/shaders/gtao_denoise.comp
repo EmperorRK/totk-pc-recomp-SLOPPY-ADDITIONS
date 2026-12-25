@@ -2,16 +2,25 @@
 // Edge-Aware Bilateral Denoise & Multi-Bounce Apply for XeGTAO (Milestone 3 — runtime/vk_gtao.c).
 // Filters the raw full-res GTAO visibility with a 5x5 depth-aware cross-bilateral kernel, applies
 // Jimenez multi-bounce colour preservation + soft direct-sun attenuation, and writes in-place to the HDR scene.
+//
+// The scene colour already holds the game's fog: its composite writes surface * T + F, T the share of the surface's
+// light the fog lets through and F the light the fog adds (lighting targets 4 alpha and 1, vk_scene.c vk_scene_plan).
+// Multiplying all of it by the occlusion darkened the fog too: black creases in front of a foggy cave's haze (issue
+// #393) and in distant fields. The occlusion belongs to the surface, so the result is surface * ao * T + F, which is
+// col * ao + F * (1 - ao): the fog's light stays and a pixel hidden by fog keeps its fog.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D u_ao_raw;                 // RG16F: x = raw visibility, y = linear depth
 layout(binding = 1) uniform sampler2D u_sun_vis;                // half-res lighting target: .a = direct sun visibility
 layout(binding = 2, r11f_g11f_b10f) uniform image2D u_scene;    // lit HDR scene colour (modulated in place)
+layout(binding = 3) uniform sampler2D u_fog_in;                // half-res lighting target 1: the light the fog adds (pc.depth.y)
+layout(binding = 4) uniform sampler2D u_fog_t;                 // half-res lighting target 4: .a = the fog's transmittance
+layout(binding = 5) uniform sampler2D u_half_depth;            // half-res lighting target 7: linear depth
 
 layout(push_constant) uniform DenoiseParams {
     vec4 size;   // x: width, y: height, z: inv_w, w: inv_h
     vec4 opt;    // x: strength (0..2), y: zfar, z: has_sun (0/1), w: debug (0=off, 1=AO greyscale)
-    vec4 depth;  // x: the camera's near plane (m), see lin_z
+    vec4 depth;  // x: the camera's near plane (m), see lin_z; y: 1 with the fog's targets bound
 } pc;
 
 // The view depth (m) of a linear depth value. The game stores (depth - near) / (far - near), 0 at the near plane (1 m
@@ -25,6 +34,23 @@ vec3 gtao_multibounce(float vis, vec3 col) {
     vec3 b = -4.7951 * albedo + 0.6417;
     vec3 c =  2.7552 * albedo + 0.6903;
     return clamp(vis * ((vis * a + b) * vis + c), vec3(0.0), vec3(1.0));
+}
+
+// The fog of the half-size texel under px whose depth is nearest to the pixel's (d0, linear depth 0..1): at a
+// silhouette a blend of the near and the far texel's fog would add fog to the near surface or leave out some of the far
+// one. x: the transmittance, yzw: the fog's light. Without the targets, no fog.
+vec4 fog_at(ivec2 px, float d0) {
+    if (pc.depth.y < 0.5) return vec4(1.0, 0.0, 0.0, 0.0);
+    ivec2 hs = textureSize(u_half_depth, 0);
+    ivec2 base = clamp((px - 1) >> 1, ivec2(0), hs - 1);   // the 2x2 half-size texels whose centres surround px
+    ivec2 best = base;
+    float bd = 1e9;
+    for (int i = 0; i < 4; i++) {
+        ivec2 q = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), hs - 1);
+        float dd = abs(texelFetch(u_half_depth, q, 0).r - d0);
+        if (dd < bd) bd = dd, best = q;
+    }
+    return vec4(texelFetch(u_fog_t, best, 0).a, texelFetch(u_fog_in, best, 0).rgb);
 }
 
 void main() {
@@ -81,7 +107,12 @@ void main() {
     }
 
     vec3 col = imageLoad(u_scene, px).rgb;
-    vec3 mb_ao = gtao_multibounce(ao_str, col);
+    vec4 fog = fog_at(px, d0);
+    // The fog's light can be no more than the colour it is part of (rounding, and the half-size texel's own surface)
+    vec3 fog_in = min(fog.yzw, col);
+    // The multi-bounce term guesses the albedo from the colour: the surface's own, without the fog
+    vec3 surf = (col - fog_in) / max(fog.x, 0.05);
+    vec3 mb_ao = gtao_multibounce(ao_str, surf);
     vec3 final_ao = mix(vec3(1.0), mb_ao, sun_att);
-    imageStore(u_scene, px, vec4(max(col * final_ao, vec3(0.0)), 1.0));
+    imageStore(u_scene, px, vec4(max(col * final_ao + fog_in * (1.0 - final_ao), vec3(0.0)), 1.0));
 }

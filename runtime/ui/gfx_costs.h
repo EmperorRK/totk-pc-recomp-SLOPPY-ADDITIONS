@@ -19,6 +19,10 @@ static const char kGfxCostFrameQueue[] =
     "GPU cost: none (overlaps CPU and GPU work; up to one frame more input delay) — on when frames drop at the limit.";
 static const char kGfxCostBgFps[] =
     "GPU cost: lower while the window is in the background — cap it to save power when you switch away.";
+static const char kGfxCostBench[] =
+    "GPU cost: none while it is not running.";
+static const char kGfxCostSceneFps[] =
+    "GPU cost: lower while a menu or cutscene is shown.";
 static const char kGfxCostOperationMode[] =
     "GPU cost: none from the port — the game chooses its own docked or handheld detail from this setting.";
 static const char kGfxCostFullscreen[] =
@@ -97,8 +101,18 @@ static const char kGfxCostSunShafts[] =
     "GPU cost: tiny (~0.05 ms on a fast GPU) — worked out at a quarter of the game's resolution.";
 static const char kGfxCostLensFlare[] =
     "GPU cost: none (switches the game's own lens flare off; on saves its few draws).";
+static const char kGfxCostLensFlareStrength[] =
+    "GPU cost: none (the same draws, brighter or fainter).";
 static const char kGfxCostLightBeams[] =
     "GPU cost: low — worked out at a quarter of the game's resolution.";
+static const char kGfxCostWet[] =
+    "GPU cost: low while it is wet, none while it is dry.";
+static const char kGfxCostWetParam[] =
+    "GPU cost: none (tunes the wet surfaces).";
+static const char kGfxCostWater[] =
+    "GPU cost: low, and only with water in view.";
+static const char kGfxCostWaterParam[] =
+    "GPU cost: none (picks the color).";
 static const char kGfxCostParticles[] =
     "GPU cost: none at 0, else tiny (~0.04 ms with all kinds on a fast GPU) — one draw per kind, at the game's resolution.";
 static const char kGfxCostRainWater[] =
@@ -111,6 +125,22 @@ static const char kGfxCostWorldLightParam[] =
     "GPU cost: none (sets up the next light you place).";
 static const char kGfxCostWorldLightShadows[] =
     "GPU cost: tiny — a light with shadows walks 24 steps through the depth on screen for each pixel it reaches.";
+static const char kGfxCostSharpen[] =
+    "GPU cost: tiny (about 0.07 ms at 4K) — one pass at the output resolution.";
+static const char kGfxCostWatercolor[] =
+    "GPU cost: high (about 4.3 ms at 4K, 1 ms at 1080p) — one pass at the output resolution, about the same for every brush size.";
+static const char kGfxCostWatercolorParam[] =
+    "GPU cost: none on top of Watercolor.";
+static const char kGfxCostDepth[] =
+    "GPU cost: tiny (about 0.11 ms at 4K) — one pass that color in focus, distance fog and the depth view share.";
+static const char kGfxCostDepthParam[] =
+    "GPU cost: none on top of the depth effect it belongs to.";
+static const char kGfxCostAutoExposure[] =
+    "GPU cost: tiny (about 0.14 ms at 4K) — a small measurement and one pass at the game's resolution.";
+static const char kGfxCostAutoExposureParam[] =
+    "GPU cost: none on top of Adaptive exposure.";
+static const char kGfxCostMotionBlurObjects[] =
+    "GPU cost: small (about 0.6 ms at 4K) — less with DLSS, FSR or TAA on, which need the same motion anyway.";
 static const char kGfxCostMotionBlur[] =
     "GPU cost: tiny (~0.07 ms on a fast GPU) — two passes at the game's resolution.";
 static const char kGfxCostCloudShadows[] =
@@ -231,6 +261,11 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_FRAME_GEN", kGfxCostFrameGen},
     {"TOTK_FRAME_QUEUE", kGfxCostFrameQueue},
     {"TOTK_BG_FPS", kGfxCostBgFps},
+    {"##bench_flight", kGfxCostBench},
+    {"TOTK_BENCH_FLIGHT", kGfxCostBench},
+    {"TOTK_BENCH_LOOP", kGfxCostBench},
+    {"TOTK_MENU_FPS", kGfxCostSceneFps},
+    {"TOTK_CUTSCENE_FPS", kGfxCostSceneFps},
     {"TOTK_OPERATION_MODE", kGfxCostOperationMode},
 
     // Lighting tab
@@ -248,8 +283,38 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_SSGI_BOUNCE", kGfxCostSsgiParam},
     {"TOTK_SUN_SHAFTS", kGfxCostSunShafts},
     {"TOTK_MOTION_BLUR", kGfxCostMotionBlur},
+    {"##fx_bypass", kGfxCostAction},
+    {"TOTK_MOTION_BLUR_OBJECTS", kGfxCostMotionBlurObjects},
+    {"TOTK_AUTO_EXPOSURE", kGfxCostAutoExposure},
+    {"TOTK_AUTO_EXPOSURE_TIME", kGfxCostAutoExposureParam},
+    {"TOTK_AUTO_EXPOSURE_DARKEN", kGfxCostAutoExposureParam},
+    {"TOTK_AUTO_EXPOSURE_BRIGHTEN", kGfxCostAutoExposureParam},
+    {"TOTK_DEPTH_COLOR", kGfxCostDepth},
+    {"TOTK_DEPTH_FOG", kGfxCostDepth},
+    {"TOTK_DEPTH_COLOR_RANGE", kGfxCostDepthParam},
+    {"TOTK_DEPTH_COLOR_BLEND", kGfxCostDepthParam},
+    {"TOTK_DEPTH_COLOR_DARKEN", kGfxCostDepthParam},
+    {"TOTK_DEPTH_FOG_START", kGfxCostDepthParam},
+    {"TOTK_DEPTH_FOG_END", kGfxCostDepthParam},
+    {"TOTK_DEPTH_FOG_CUTOFF", kGfxCostDepthParam},
+    {"TOTK_DEPTH_FOG_FOCUS", kGfxCostDepthParam},
+    {"TOTK_DEPTH_VIEW", kGfxCostDepthParam},
+    {"##depth_fog_green", kGfxCostAction},
+    {"TOTK_WATERCOLOR", kGfxCostWatercolor},
+    {"TOTK_WATERCOLOR_EDGES", kGfxCostWatercolorParam},
+    {"TOTK_SCENE_SHARPEN", kGfxCostSharpen},
     {"TOTK_HIDE_LENS_FLARE", kGfxCostLensFlare},
+    {"TOTK_LENS_FLARE", kGfxCostLensFlareStrength},
     {"TOTK_LIGHT_BEAMS", kGfxCostLightBeams},
+    {"TOTK_WET_SURFACES", kGfxCostWet},
+    {"TOTK_WET_PUDDLES", kGfxCostWetParam},
+    {"TOTK_WET_ALWAYS", kGfxCostWetParam},
+    {"TOTK_WATER_WAVES", kGfxCostWater},
+    {"TOTK_WATER_CLARITY", kGfxCostWater},
+    {"TOTK_WATER_TINT", kGfxCostWater},
+    {"TOTK_WATER_CAUSTICS", kGfxCostWater},
+    {"TOTK_WATER_RAIN", kGfxCostWater},
+    {"TOTK_WATER_TINT_COLOR", kGfxCostWaterParam},
     {"TOTK_WORLD_LIGHTS", kGfxCostWorldLights},
     {"TOTK_WORLD_LIGHT_COLOR", kGfxCostWorldLightParam},
     {"TOTK_WORLD_LIGHT_BRIGHTNESS", kGfxCostWorldLightParam},

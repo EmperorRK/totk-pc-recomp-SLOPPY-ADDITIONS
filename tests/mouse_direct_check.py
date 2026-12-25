@@ -15,6 +15,7 @@ HARNESS = r'''
 #include <stdio.h>
 #include "mouse_direct.c"
 const int rt_game_version = TEST_GAME_VERSION;
+void menu_cam_before_camera_step(void) {}
 static int raw_x, raw_y, takes, captured=1, foreground=1, allowed=1, mode=1, patched=1, selecting;
 // mouse_direct.c direct_mode reads the setting again only when the version moves: it moves with `mode`
 unsigned cfg_version(void) { return mode + 2 * patched; }
@@ -914,13 +915,16 @@ int ikb_escape(void) { abort(); }
 int menu_cursor_strip(void) { return 0; }
 int menu_cursor_camera(void) { return 0; }
 int menu_cursor_menu(void) { return 0; }
+void menu_ui_over_poll(void) { abort(); }
 int freecam_available(void) { return 0; }
-void freecam_cycle(void) { abort(); }
+void freecam_switch(void) { abort(); }
+int freecam_leave(void) { abort(); }
 void freecam_pad(const FreecamPad *p) { (void)p;abort(); }
 void freecam_speed_click(int faster) { (void)faster;abort(); }
 void freecam_mouse(double x,double y) { (void)x;(void)y;abort(); }
 void screenshot_request(void) { abort(); }
 void vk_color_bypass_toggle(void) { abort(); }
+void fx_bypass_toggle(void) { abort(); }
 static const char *script_path, *record_path;
 static int capture_test;
 static uint64_t test_tick;

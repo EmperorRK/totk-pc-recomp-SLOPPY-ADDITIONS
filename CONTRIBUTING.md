@@ -148,6 +148,14 @@ work there, so update that list when a Linux gap closes or a new Windows-only fe
 Run `python tools/menu_map.py --check docs/settings-menu.md` and `python tools/check_release_docs.py` before publishing.
 Publishing the release runs `.github/workflows/release-tools.yml`, which attaches the ZGW tool zips.
 
+The releases page shows every release of the newest line (1.8.0, 1.8.1, ...) and only the last release of each older
+line from 1.3 on. When a new line starts (1.9.0), hide the earlier releases of the line before it by turning them into
+drafts: `gh api --method PATCH repos/<owner>/<repo>/releases/<id> -F draft=true`. Never delete a release or its tag: a
+draft keeps its files and notes. Hide a release only after its replacement is published, link to its changelog entry
+instead of its release page, and check that `releases/latest` still names the newest version, because the in-game update
+reads it. Publishing a draft again runs `release-tools.yml`, which rebuilds that release's tool zips: disable the
+workflow first (`gh workflow disable release-tools.yml`) and enable it afterwards.
+
 ## Coding agents
 
 AI-assisted code is welcome. You are responsible for having read and run it, and the pull request says which checks ran on your machine.

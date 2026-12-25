@@ -105,7 +105,7 @@ def gfx_cost_problems():
     def tab_keys(fn_name):
         b = fn_body(fn_name)
         keys = set(re.findall(
-            r'\bopt_(?:toggle|choice_list|choice|slider|button|text_row|typed_row|number_entry|pick_text)\s*\(\s*"([^"]+)"',
+            r'\bopt_(?:toggle|toggle_text|choice_list|choice|slider|button|text_row|typed_row|number_entry|pick_text)\s*\(\s*"([^"]+)"',
             b,
         ))
         for hm in re.finditer(r'\b(rows?_[a-z0-9_]+|folders_retry)\s*\(([^)]*)\)', b):

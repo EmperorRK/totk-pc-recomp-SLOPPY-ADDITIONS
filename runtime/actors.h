@@ -44,6 +44,7 @@ int actors_find(ActorRef r, ActorInfo *out);   // one actor as it is now; 0 when
 // being deleted. Never keep it past the call.
 uint64_t actor_resolve(ActorRef r);
 uint64_t actor_part(uint64_t actor, int offset);   // its component at that offset of its table, 0 when not its own
+void actors_each_part(int offset, void (*each)(uint64_t part));   // that component of every loaded actor that has it
 int actor_link_ref(uint64_t link, ActorRef *out);  // the actor a link in the game's memory names
 void actors_guest(struct Cpu *c);
 

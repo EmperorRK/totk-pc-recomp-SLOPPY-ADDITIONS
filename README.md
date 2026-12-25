@@ -1,7 +1,6 @@
 # TotK Recomp — SLOPPY ADDITIONS
 
-Play *Tears of the Kingdom* as a native x86-64 program with Vulkan. This fork of
-[valentderah's TotK Recomp](https://github.com/valentderah/totk-pc-recomp) adds a free camera, photo mode,
+Play *Tears of the Kingdom* as a native x86-64 program with Vulkan. It has a free camera, photo mode,
 graphics controls, mod merging and gameplay options. [How it works](docs/architecture.md)
 
 [![Latest release](https://img.shields.io/github/v/release/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS?label=latest%20release)][latest-release]
@@ -183,7 +182,7 @@ your antivirus on.
 | | |
 |---|---|
 | **Current release** | [What's in 1.8.0](#whats-in-180) · [Download][latest-release] · [Release history](CHANGELOG.md) |
-| **Stable** | The port itself and everything listed under [From upstream](#from-upstream). |
+| **Stable** | The port itself and everything listed under [Also included](#also-included). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. |
 | **On by default** | The port's fixes, Descend, the higher Ultrahand part limit and muting in the background. First person, flowing garments, DualSense triggers, durability numbers, ray tracing and cheats start off. |
 
@@ -550,10 +549,9 @@ ZGW’s menus and edited dialogue appear in English in every game language. Unch
 selected language, including [Brazilian Portuguese imported on game 1.2.1](docs/mods.md#archive-load-order).
 Let setup merge the messages at the next start.
 
-### From upstream
+### Also included
 
-The fork builds on the [upstream project](https://github.com/valentderah/totk-pc-recomp).
-It includes HDR10, ultrawide display support, anisotropic filtering, gyro and rumble, keyboard and mouse controls,
+It has HDR10, ultrawide display support, anisotropic filtering, gyro and rumble, keyboard and mouse controls,
 surround sound, a 12-language setup and menu, shader preparation, [mods](docs/mods.md) and [cheat files](docs/cheats.md).
 Upscaling options include FSR 1, FSR 3.1, FSR 4 and DLSS, with DLAA for native resolution.
 [Linux availability differs](#linux-experimental).
@@ -572,7 +570,7 @@ numbers mean faster frames. Game 1.4.3 kept its earlier profile.
 | Hyrule Field | 6.2 ms | 5.7 ms |
 | Tall grass | 5.8 ms | 5.0 ms |
 
-[Release notes and test details](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/releases/tag/v1.4.3)
+[Release notes and test details](CHANGELOG.md#143--2026-12-13)
 
 <details>
 <summary>Measurements and test conditions</summary>
@@ -695,17 +693,7 @@ Testers: [docs/tester-guide.md](docs/tester-guide.md). Contributors: [CONTRIBUTI
 If you enjoy SLOPPY ADDITIONS, you can [leave EmperorRK a tip on DonationAlerts](https://www.donationalerts.com/r/emperorrk)
 to support development, testing and documentation. Tips are optional. All features remain free.
 
-You can also [support Valent's original TotK Recomp project](https://www.donationalerts.com/r/valentderah).
+## License
 
-## Credits
-
-The code is under the [MIT License](LICENSE). TotK Recomp builds on the projects below; what was taken from each, with
-its licence, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-- [LAS Recomp](https://github.com/peiikai/LASRecomp)
-- [MacNativeGames](https://github.com/ly05010419/MacNativeGames)
-- [d2r-mobile](https://github.com/jhaizhou-ops/d2r-mobile) and [nxnative](https://github.com/seedds/nxnative)
-- [SavageWindRecomp](https://github.com/Revivedx/SavageWindRecomp)
-- [Ryujinx](https://github.com/Ryujinx/Ryujinx)
-- [deko3d](https://github.com/devkitPro/deko3d)
-- [hactool](https://github.com/SciresM/hactool)
+The code is under the [MIT License](LICENSE). Code from other projects keeps its own licence, listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

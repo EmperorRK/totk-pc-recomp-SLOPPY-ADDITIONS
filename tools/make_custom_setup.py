@@ -225,6 +225,8 @@ def sync_sources(out):
               lambda r: '__pycache__' in r or r.startswith('launcher/'))
     shutil.copy2(ROOT / 'totk.ini.example', out / 'totk.ini.example')
     shutil.copy2(ROOT / 'THIRD_PARTY_NOTICES.md', out / 'THIRD_PARTY_NOTICES.md')
+    import make_release   # noqa: PLC0415 - only this step needs it
+    shutil.copy2(ROOT / 'LICENSE', out / 'licenses' / make_release.PROJECT_LICENSE)   # a base from before it had none
     tkmerge_dir = ROOT / 'build' / 'tkmerge'
     missing = [name for name in ('totk_tkmerge.exe', 'totk_tkmerge.id') if not (tkmerge_dir / name).is_file()]
     if missing:

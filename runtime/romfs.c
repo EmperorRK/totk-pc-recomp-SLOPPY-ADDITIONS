@@ -56,6 +56,7 @@
 #include "randomizer.h"
 #include "scenery.h"
 #include "sha256.h"
+#include "zgw_wheel.h"
 
 #include <zstd.h>
 
@@ -716,7 +717,7 @@ static void mods_overlay_init(void) {
         // Its mod patches, served as the mod's own files one step above them (the mod's counts and conflicts take them);
         // one made for cel shading off waits while cel shading was on at start (mods.c, ModPatch.idle).
         for (int p = 0; m->enabled && (m->kind & MOD_ROMFS) && m->problem == MOD_OK && p < m->patch_count; p++)
-            if (m->patches[p].state == MOD_PATCH_ON && !m->patches[p].idle)
+            if (m->patches[p].state == MOD_PATCH_ON && !m->patches[p].idle && !m->patches[p].code)
                 mod_walk(k, mod_prio(n, k) + 2 * (p + 1), m->patches[p].romfs, "");
     }
     texpack_yield(first);
@@ -733,7 +734,7 @@ static void mods_overlay_log(void) {
                "another game version", m->name, m->replaced + m->added, m->replaced, m->added, m->merged, m->overridden,
                m->other_version);
         for (int p = 0; p < m->patch_count; p++)
-            if (m->patches[p].state == MOD_PATCH_ON && !m->patches[p].idle)
+            if (m->patches[p].state == MOD_PATCH_ON && !m->patches[p].idle && !m->patches[p].code)
                 rt_log("mods: %s: its patch %s serves %u files, %u more left to its other patches", m->name,
                        m->patches[p].id, m->patches[p].served, m->patches[p].lost);
     }
@@ -1070,8 +1071,16 @@ static void spread(size_t n, void (*item)(size_t k, void *ctx), void *ctx, const
 }
 
 // The sizes restbl_overlay's file pass compares, per overlay: now the mod file's as the game unpacks it, was the game's
-// copy's (left 0 for an added file, a mesh codec file and a file the game's table lacks, which restbl_overlay skips).
-typedef struct { const Restbl *base; uint64_t gi, *now, *was; } FileSizes;
+// copy's (left 0 for an added file, a mesh codec file, whose compressed sizes restbl_overlay compares, and a file the
+// game's table lacks, which it skips).
+// mc_now, mc_was: the unpacked sizes a mesh codec file's and the game's copy's headers record, 0 without one.
+typedef struct { const Restbl *base; uint64_t gi, *now, *was, *mc_now, *mc_was; } FileSizes;
+
+static uint64_t mc_size_at(PlatFile *f, uint64_t offset, uint64_t size) {
+    uint8_t h[RESTBL_MC_HEAD];
+    if (!f || size < sizeof h || read_at(f, h, sizeof h, offset) != (int64_t)sizeof h) return 0;
+    return restbl_mc_size(h, sizeof h);
+}
 
 static void file_sizes(size_t k, void *ctx) {
     FileSizes *fs = ctx;
@@ -1083,12 +1092,18 @@ static void file_sizes(size_t k, void *ctx) {
         PlatFile *f = open_read(o->path);
         fs->now[k] = content_size(f, 0, o->size, o->name);
         if (f) plat_file_close(f);
+    } else if (ends_with(o->name, ".mc")) {
+        PlatFile *f = open_read(o->path);
+        fs->mc_now[k] = mc_size_at(f, 0, o->size);
+        if (f) plat_file_close(f);
+        if (o->index == ADDED) return;
+        Entry e = entry(o->index);
+        fs->mc_was[k] = mc_size_at(image, e.offset, e.size);
+        return;
     }
     char key[4200];
     uint32_t entry_size;
-    if (o->index == ADDED || ends_with(o->name, ".mc") || !restbl_get(fs->base, restbl_key(o->name, key, sizeof key),
-                                                                       &entry_size))
-        return;
+    if (o->index == ADDED || !restbl_get(fs->base, restbl_key(o->name, key, sizeof key), &entry_size)) return;
     Entry e = entry(o->index);
     fs->was[k] = content_size(image, e.offset, e.size, o->name);
 }
@@ -1359,9 +1374,10 @@ static void restbl_overlay(void) {
     Overlay *served = NULL;
     restbl_done = 0;
     lw_count(LW_FILES, 2 * (uint64_t)noverlay, restbl_progress, NULL);
-    FileSizes fs = {base, gi, calloc(noverlay ? noverlay : 1, sizeof *fs.now), calloc(noverlay ? noverlay : 1,
-                                                                                    sizeof *fs.was)};
-    need(fs.now && fs.was, "mod file sizes");
+    size_t cells = noverlay ? noverlay : 1;
+    FileSizes fs = {base, gi, calloc(cells, sizeof *fs.now), calloc(cells, sizeof *fs.was),
+                    calloc(cells, sizeof *fs.mc_now), calloc(cells, sizeof *fs.mc_was)};
+    need(fs.now && fs.was && fs.mc_now && fs.mc_was, "mod file sizes");
     spread(noverlay, file_sizes, &fs, "restbl files");
     for (size_t k = 0; k < noverlay; k++) {
         Overlay *o = &overlays[k];
@@ -1377,14 +1393,18 @@ static void restbl_overlay(void) {
             Entry e = entry(o->index);
             uint64_t was = mc ? e.size : fs.was[k];
             want = restbl_grow(key, entry_size, was, now, mc);
+            if (mc) want = restbl_grow_mc(key, entry_size, want, fs.mc_was[k], fs.mc_now[k]);
         } else {
             want = restbl_estimate(key, mc ? now * 8 : now);   // a mesh codec file unpacks to several times its size
+            want = restbl_grow_mc(key, 0, want, 0, fs.mc_now[k]);
             estimated += want != 0;
         }
         raised += want && restbl_raise(out, key, want);
     }
     free(fs.now);
     free(fs.was);
+    free(fs.mc_now);
+    free(fs.mc_was);
     int packs = 0, lines = 0, members = restbl_packs(out, base, &packs, &lines);
     raised += char_model_sizes(out);   // Link's model as this session's character
     if (lines > 16) rt_log("RomFS: resource size table: %d more entries of pack members raised", lines - 16);
@@ -1926,6 +1946,45 @@ static void layout_edit_overlay(void) {
     serve_generated(rel, base, z, zn, "layout", what, keeps);
 }
 
+// The ability wheel's picture of ZGW (zgw_wheel.c): an icon file made from the logo in ZGW's title screen, added beside
+// ZGW's own icons. Only for a mod that brings ZGW's pose pictures; the wheel shows the first of those without it.
+static void zgw_logo_overlay(void) {
+    static const char head[] = "UI/LayoutArchive/Title.Product.", keeps[] = "the ability wheel shows a pose picture for ZGW";
+    static const char frame_name[] = "UI/Tex/Icon/ZGW_PoseWheel_Body_001.bntx.zs";
+    static const char rel[] = "UI/Tex/Icon/" ZGW_LOGO_NAME ".bntx.zs";
+    if (rt_patch_set("zgw_wheel") < 0 || !romfs_mod_file(frame_name)) return;
+    const char *title = NULL;
+    for (size_t k = 0; k < noverlay; k++)
+        if (overlays[k].mod && !strncmp(overlays[k].name, head, sizeof head - 1)) title = overlays[k].path;
+    if (!title) return;
+    double t0 = now_s();
+    Packs ps = {0};
+    packs_open(&ps);
+    uint64_t tz = 0, fz = 0;
+    void *tin = plat_file_read(title, &tz), *fin = plat_file_read(romfs_mod_file(frame_name), &fz);
+    size_t tn = 0, fn = 0, n = 0, size = 0;
+    uint8_t *traw = tin ? pack_unpack(&ps, tin, (size_t)tz, &tn) : NULL, *fraw = fin ? pack_unpack(&ps, fin, (size_t)fz, &fn) : NULL;
+    packs_close(&ps);
+    free(tin), free(fin);
+    uint8_t *at, *out = NULL;
+    if (traw && fraw && layout_member(traw, tn, "timg/__Combined.bntx", &at, &size)) out = zgw_logo_icon(at, size, fraw, fn, &n);
+    free(traw), free(fraw);
+    size_t cap = ZSTD_compressBound(n);
+    void *z = out ? malloc(cap) : NULL;
+    size_t zn = z ? ZSTD_compress(z, cap, out, n, 3) : 0;
+    free(out);
+    if (!z || ZSTD_isError(zn)) {
+        free(z);
+        rt_log("RomFS: no logo made from %s; %s", title, keeps);
+        return;
+    }
+    if (!serve_generated(rel, NULL, z, zn, "layout", NULL, keeps)) return;
+    overlays[noverlay - 1].index = ADDED;
+    overlays[noverlay - 1].sized = 1;   // restbl_overlay gives it an entry, as an icon a mod adds
+    zgw_wheel_logo_ready();
+    rt_log("RomFS overlay: ZGW's logo for the ability wheel, %zu bytes from %s (%.0f ms)", n, title, (now_s() - t0) * 1000);
+}
+
 // 1 when an overlay the port's patches loaded (not a mod's, not TOTK_ROMFS_MODS) replaces the UI layout archive
 // (layout_overlay). Called before overlay_contest, which drops the losers.
 static int port_layout_loaded(void) {
@@ -2102,6 +2161,7 @@ static void overlay_init(void) {
     prompts_mod_serve();
     character_overlay();
     layout_overlay(port_layout, out[0], out[1], wide);
+    zgw_logo_overlay();
     // Before restbl_overlay: sky biomes grows Bootup's sky table, the larger Dream Home the save's list and the randomizer
     // the placement files, and restbl_overlay sizes them (Overlay.sized).
     scenery_overlay();

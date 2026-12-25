@@ -26,6 +26,7 @@
 #include "input_wsys.h"
 #include "layout.h"
 #include "platform/platform.h"
+#include "world_tune.h"
 
 #if __has_include("patches.h")
 #include "patches.h"
@@ -345,13 +346,13 @@ static void orbit_pitch_settle(OrbitTrack *track) {
 // (Horse, ClimbObj, WaterfallClimb: PlayerCamera +0xc9c for pitch against +0xc9c times the yaw factor for yaw), so y
 // is linear with PITCH_GAIN. The cameras with load sites below take degrees instead; this is the fallback for the
 // rest. The ability camera's linear scales are undone in its offset mode, which the load sites leave to the stick.
-static void mouse_stick_add(int32_t dx, int32_t dy, float k, int ability, float *x, float *y) {
-    float v = -dy * k;
+static void mouse_stick_add(int32_t dx, int32_t dy, float k, const float speed[2], int ability, float *x, float *y) {
+    float h = dx * k * speed[0], v = -dy * k * speed[1];
     if (ability) {
-        *x += dx * k * ABILITY_GAIN_X;
+        *x += h * ABILITY_GAIN_X;
         *y += v * ABILITY_GAIN_Y;
     } else {
-        *x += dx * k;
+        *x += h;
         *y += v * PITCH_GAIN;
     }
 }
@@ -400,6 +401,24 @@ static int mouse_shake_step(MouseShake *s, float deg, uint64_t now) {
     return s->side;
 }
 
+// The player's camera speed per axis (TOTK_CAM_SPEED_X, TOTK_CAM_SPEED_Y) times the processed stick, before anything
+// reads it. The free orbit, shield surfing and the wakeboard turn their pitch by the signed square of y, so y takes
+// the root of its factor there: pitch_square is the camera that ran last.
+static int pitch_square = 1;
+static void camera_stick_scale(Cpu *c, unsigned rx, const float speed[2]) {
+    float x, y;
+    if (speed[0] == 1 && speed[1] == 1) return;
+    memcpy(&x, &c->v[rx], sizeof x);
+    memcpy(&y, &c->v[10], sizeof y);
+    x *= speed[0];
+    y *= __atomic_load_n(&pitch_square, __ATOMIC_RELAXED) ? sqrtf(speed[1]) : speed[1];
+    uint32_t xb, yb;
+    memcpy(&xb, &x, sizeof xb);
+    memcpy(&yb, &y, sizeof yb);
+    c->v[rx] = xb;
+    c->v[10] = yb;
+}
+
 // A host call at an instruction site, not an AAPCS64 function replacement. Preserve every guest register except
 // x and s10, which carry the processed camera input (x is s9 in 1.4.3, s11 in 1.2.1: MouseLayout.input_x), and
 // perform the displaced store of x at [x20 + 0x420].
@@ -414,6 +433,9 @@ static void camera_input(Cpu *c) {
     __atomic_store_n(&accepts_mouse, accept, __ATOMIC_RELAXED);
     __atomic_store_n(&last_update, plat_now_ns(), __ATOMIC_RELEASE);
     MouseSample next = {.object = c->x[20], .when = plat_now_ns(), .camera_enabled = accept};
+    float speed[2];
+    world_tune_camera(speed);
+    camera_stick_scale(c, rx, speed);
     memcpy(&next.pad[0], &c->v[rx], sizeof(float));
     memcpy(&next.pad[1], &c->v[10], sizeof(float));
     if (flags & 2) next.pad[0] = -next.pad[0];
@@ -473,11 +495,11 @@ static void camera_input(Cpu *c) {
             float hand = HAND_PER_COUNT * sensitivity / ratio;
             next.motion[0] = fminf(HAND_MAX, fmaxf(-HAND_MAX, dx * hand * (flags & 2 ? -1 : 1)));
             next.motion[1] = fminf(HAND_MAX, fmaxf(-HAND_MAX, -dy * hand * (flags & 4 ? -1 : 1)));
-            next.angle[0] = -dx * DEG_PER_COUNT * sensitivity * (flags & 2 ? -1 : 1);
-            next.angle[1] = dy * DEG_PER_COUNT * sensitivity * (flags & 4 ? -1 : 1);
+            next.angle[0] = -dx * DEG_PER_COUNT * sensitivity * speed[0] * (flags & 2 ? -1 : 1);
+            next.angle[1] = dy * DEG_PER_COUNT * sensitivity * speed[1] * (flags & 4 ? -1 : 1);
             // stick_sens multiplies the game's stick turn rates (camera_speed.c): the mouse divides it out
-            if (accept) mouse_stick_add(dx, dy, STICK_PER_COUNT * sensitivity / (ratio * cam_speed_applied()), ability,
-                                        &x, &y);
+            if (accept) mouse_stick_add(dx, dy, STICK_PER_COUNT * sensitivity / (ratio * cam_speed_applied()), speed,
+                                        ability, &x, &y);
             uint32_t xb, yb;
             memcpy(&xb, &x, sizeof xb);
             memcpy(&yb, &y, sizeof yb);
@@ -526,6 +548,7 @@ static void orbit_begin(Cpu *c) {
     uint64_t object = c->x[0];
     first_person_on_orbit(guest_pointer(object + 0x20));
     step_mark_hooked();
+    __atomic_store_n(&pitch_square, 1, __ATOMIC_RELAXED);
     if (direct_mode()) {
         MouseSample m = sample_read();
         uint64_t input = guest_pointer(object + 0x20);
@@ -1209,6 +1232,7 @@ static void camera_load(Cpu *c) {
         abort();
     }
     step_mark_hooked();
+    __atomic_store_n(&pitch_square, s->mode == MODE_SHIELD || s->mode == MODE_WAKEBOARD, __ATOMIC_RELAXED);
     int mapped = INPUT_CAM_UNCLASSIFIED;
     switch (s->mode) {
     case MODE_AIM:

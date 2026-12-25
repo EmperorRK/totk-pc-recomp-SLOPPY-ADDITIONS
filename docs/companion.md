@@ -250,7 +250,8 @@ colour or a strength. **Options…** beside the archive shows them as the game's
 of* takes one option, a group marked *any of* any number, and a *required* group at least one. **Save options**
 stores the choice in `totk.ini` (`mods_options`), and the setup merges the archive with it at the next start, so the
 merged files are those of the options you chose. **Use the author's defaults** removes your choice. Choose the
-options before the first start after installing an archive to merge it only once.
+options before the first start after installing an archive to merge it only once. You can also choose and save them
+while the game runs: close it and start it again to merge them.
 
 A TKMM *project* folder (a `.tkproj` file or an `options` folder of option groups, as the TKMM editor saves a mod)
 is packed into a `.tkcl` archive when it is installed, so its options can be chosen the same way. One already in the
@@ -262,7 +263,7 @@ the Atmosphere layout or a bare RomFS), a TKMM archive or project, whose version
 as *untested*, and leaves to you, a mod with code modules (`subsdk`), ExeFS patches or a resource size table for
 another game version. The setup merges TKMM archives at the next start, a minute or two. It refuses UltraCam and WiiXLaunch,
 which are Switch plugins the port replaces with its own settings, folders with nothing the game reads, archives with
-paths that leave the folder, and links. Changes to the mods folder and `totk.ini` wait until the game is closed.
+paths that leave the folder, and links. Changes to the mods folder, the order and the switches wait until the game is closed.
 
 ## Builds
 

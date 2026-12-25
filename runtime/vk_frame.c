@@ -33,6 +33,20 @@ float vk_depth_near(float znear) {
     return RT_KNOB_ON(m) && znear > 0.0f ? znear : 0.0f;
 }
 
+static void read_fog(const float *u, float o[6][4]) {
+    double v = cfg_double("TOTK_FOG");   // the edit below is made in the snapshot, not in the guest memory read here
+    float k = (float)((v < 0 ? 0 : v > 400 ? 400 : v) / 100.0);
+    static const uint8_t row[3] = {VK_C9_FOG_NEAR, VK_C9_FOG_FAR, VK_C9_FOG_HEIGHT};
+    for (int i = 0; i < 3; i++) {
+        memcpy(o[2 * i], u + row[i] * 4, sizeof o[0]);
+        o[2 * i][3] = fminf(o[2 * i][3] * k, 1.0f);
+        vk_skycolor_fog(o[2 * i]);   // made in the snapshot too
+        const float *r = u + (row[i] + 1) * 4, *h = u + 28 * 4;
+        if (i < 2) o[2 * i + 1][0] = r[4] * k, o[2 * i + 1][1] = r[3], o[2 * i + 1][2] = r[5];
+        else o[5][0] = h[0], o[5][1] = -h[1], o[5][2] = h[4];
+    }
+}
+
 int vk_frame_read(uint64_t c4, uint64_t c9, VkFrame *f) {
     memset(f, 0, sizeof *f);
     if (!c4 || !mem_guest_readable(c4, VK_C4_BYTES)) return 0;
@@ -69,18 +83,25 @@ int vk_frame_read(uint64_t c4, uint64_t c9, VkFrame *f) {
     f->sun_cube[0] = f->sun_world[0], f->sun_cube[1] = f->sun_world[1], f->sun_cube[2] = -f->sun_world[2];
     if (c9 && mem_guest_readable(c9, VK_C9_BYTES)) {
         memcpy(f->sun_color, (const float *)(uintptr_t)c9 + VK_C9_SUN_COLOR * 4, sizeof f->sun_color);
+        read_fog((const float *)(uintptr_t)c9, f->fog);
         vk_skycolor_sun(f->sun_color);   // this reads guest memory, where the environment colour's change is not made
         f->light_ok = 1;
     }
     return f->ok = 1;
 }
 
+uint32_t vk_frame_env_bytes(void) { return RT_V143 ? VK_C13_BYTES_143 : VK_C13_BYTES; }
+
 void vk_frame_read_env(uint64_t c13, VkFrame *f) {
     // Read in a village by day (2026-12-17); the Lightning Temple has 0.86 for the first
     static const float day[4] = {0.05f, 1.75f, 2.0f, 0.0f};
     memcpy(f->occ_curve, day, sizeof day);
-    if (c13 && mem_guest_readable(c13, VK_C13_BYTES))
-        memcpy(f->occ_curve, (const float *)(uintptr_t)c13 + VK_C13_OCC_CURVE * 4, sizeof f->occ_curve);
+    if (c13 && mem_guest_readable(c13, vk_frame_env_bytes())) {
+        const float *e = (const float *)(uintptr_t)c13;
+        memcpy(f->occ_curve, e + (RT_V143 ? VK_C13_OCC_CURVE_143 : VK_C13_OCC_CURVE) * 4, sizeof f->occ_curve);
+        f->rain = fminf(fmaxf(e[VK_C13_RAIN * 4 + 3], 0.0f) / 0.8f, 1.0f);
+        f->wet = fminf(fmaxf(e[VK_C13_WET * 4 + 3], 0.0f), 1.0f);
+    }
 }
 
 // ---- Live edits of the light block

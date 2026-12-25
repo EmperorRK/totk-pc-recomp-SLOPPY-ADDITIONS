@@ -32,6 +32,15 @@ uint32_t restbl_estimate(const char *key, uint64_t size);
 // grows in proportion.
 uint32_t restbl_grow(const char *key, uint32_t entry, uint64_t old, uint64_t new_size, int scaled);
 
+// A mesh codec file (.mc): its header records the unpacked size, rounded up to 4 KiB, which the compressed one tells
+// little about. restbl_mc_size reads it from the file's first RESTBL_MC_HEAD bytes, 0 when they are no such header.
+// restbl_grow_mc: the entry `want` guessed from the compressed sizes (restbl_grow, restbl_estimate), raised to what the
+// unpacked size `now` needs: entry plus the growth over the game's own copy, unpacked to `was`, or the estimate of the
+// type when the game has none (was 0). `want` stays when now is 0.
+#define RESTBL_MC_HEAD 12
+uint64_t restbl_mc_size(const uint8_t *p, size_t n);
+uint32_t restbl_grow_mc(const char *key, uint32_t entry, uint32_t want, uint64_t was, uint64_t now);
+
 // The items of the BYML table p[0..n) (array items and hash entries, nested ones included); 0 when p is no BYML table
 // this reads. restbl_grow_byml: the entry `grown` (restbl_grow's) raised to entry times the growth of that count when
 // the key names a BYML resource (.byml, .bgyml) that gained items, whose heap holds one object per item (and a quarter
