@@ -635,10 +635,11 @@ static uint32_t merge_hash_string(uint32_t h, const char *s) {
 static const char *const merge_exts[] = {
     ".pack.zs", ".sarc.zs", ".blarc.zs", ".bfarc.zs", ".byml.zs", ".bgyml.zs", ".msbt.zs", ".bfevfl.zs",
     ".pack", ".sarc", ".blarc", ".bfarc", ".byml", ".bgyml", ".msbt", ".bfevfl",
+    ".bslnk.zs", ".belnk.zs", ".bslnk", ".belnk",
 };
 
-// installer/merge.py is_mergeable_path: a file TkSharp merges, except the resource size table (romfs.c merges the
-// tables at every start) and textures.
+// installer/merge.py is_mergeable_path: a file the setup's merge combines, except the resource size table (romfs.c
+// merges the tables at every start) and textures.
 static int mergeable_path(const char *rel) {
     if (!strncasecmp(rel, "textogo/", 8) || !strncmp(rel, "System/Resource/ResourceSizeTable.", 34)) return 0;
     for (size_t k = 0; k < sizeof merge_exts / sizeof *merge_exts; k++)

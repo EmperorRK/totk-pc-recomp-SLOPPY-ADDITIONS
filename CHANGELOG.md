@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Several mods with custom sounds or effects work together:** the game keeps one file for all its sounds and one for all
+  its effects (`SLink2`, `ELink2`), so until now only the highest mod's copy counted. The setup now combines what each mod
+  changed; where two mods change the same value, the higher mod wins. ([details](docs/mods.md#mods-that-change-the-same-files))
 - **Shore foam and light through waves (new):** two more strengths in the Water group (*F1 › Graphics › Sky and weather*,
   `water_foam`, `water_glow`), both off by default. Foam gathers where the water meets the shore and around rocks, posts and
   legs, and waves glow when the sun stands behind them. With *Finer waves* on, water far away also sparkles less.
