@@ -483,7 +483,7 @@ typedef enum {
     UI_MENU_MODS_WITHOUT_CODE,       // printf: the mod's name; its switch "use without its code" (TOTK_MODS_NO_CODE)
     UI_MENU_MODS_WITHOUT_CODE_DESC,
     UI_MENU_MODS_WITHOUT_CODE_ALL,   // why that switch cannot be changed: TOTK_MODS_WITHOUT_CODE=1
-    UI_MENU_MODS_PATCH,              // printf: the patch's label (mods.c, mod patches); its switch under its mod
+    UI_MENU_MODS_PATCH,              // printf: the patch's label (mods_patches.c); its switch under its mod
     UI_MENU_MODS_PATCH_DESC,
     UI_MENU_MODS_PATCH_STALE,        // why that switch cannot be changed: the mod's files changed since the setup
     UI_MENU_MODS_PATCH_CEL_OFF,      // the description of a patch made for cel shading off (patch.txt when=cel_off)

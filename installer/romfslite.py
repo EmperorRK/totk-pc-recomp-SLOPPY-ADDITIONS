@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 TITLE = '0100F2C0115B6000'
-PREFIXES = ('', f'atmosphere/contents/{TITLE}', f'contents/{TITLE}', TITLE)   # as runtime/mods.c find_root
+PREFIXES = ('', f'atmosphere/contents/{TITLE}', f'contents/{TITLE}', TITLE)   # as runtime/mods.c mods_find_part
 PARTS_NAMES = ('RomfsLiteEX', 'RomfsliteEX')
 PLAIN_NAMES = ('romfs', 'RomFS', 'romfslite')
 JOINING = 'romfs.joining'

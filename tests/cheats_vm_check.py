@@ -1,8 +1,8 @@
-"""The data cheat VM of runtime/cheats.c and the opcode tables of tools/cheats.py, without game files.
+"""The cheat machine (runtime/cheat_vm.c) and the opcode tables of tools/cheats.py, without game files.
 
 tools/cheats.py: opcode lengths and which opcodes the VM runs (vm_ok), and how a whole cheat is classified.
-runtime/cheats.c, compiled into a harness with stubs for the rest of the runtime: the same cheats are classified and
-measured opcode by opcode (op_len must give the lengths tools/cheats.py gives), then run on a fake main image and heap:
+runtime/cheats.c and cheat_vm.c, compiled into a harness with stubs for the rest of the runtime: the same cheats are
+classified and measured opcode by opcode (cheat_vm_length must give the lengths tools/cheats.py gives), then run on a fake main image and heap:
 opcode C0 with every operand type, width and condition, its else and the skip over a failed block (nested, and with
 operand words that look like 20000000), and C1-C3.
 
@@ -102,8 +102,11 @@ def check_python():
 HARNESS = r'''
 #include <assert.h>
 #include "cheats.c"
+#define load machine_load
+#include "cheat_vm.c"
+#undef load
 
-// ---- the rest of the runtime, as far as cheats.c reaches it
+// ---- the rest of the runtime, as far as they reach it
 static uint8_t heap[0x1000] __attribute__((aligned(4096)));
 static uint8_t image[0x1000] __attribute__((aligned(4096)));
 const char *cfg_get(const char *name) { (void)name; return NULL; }
@@ -119,29 +122,20 @@ uint32_t mem_query(uint64_t a, RtMemoryInfo *out) {
 }
 void rt_fatal(const char *fmt, ...) { (void)fmt; abort(); }
 void rt_log(const char *fmt, ...) { (void)fmt; }
-void prof_write(void) {}
 int ldr_count(void) { return 0; }
 const RtLoaded *ldr_module(int i) { (void)i; return NULL; }
 int rt_patch_set(const char *name) { (void)name; return -1; }
 int rt_patch_enabled(int set) { (void)set; return 0; }
 void rt_patch_switch(int set, int on) { (void)set; (void)on; }
 void input_poll(uint64_t *b, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) { *b = 0, *lx = *ly = *rx = *ry = 0; }
+void mods_rebuild_start(void) {}
 void mods_scan(void) {}
+const char *mods_main_build_id(void) { return ""; }
 int mods_count(void) { return 0; }
 ModInfo *mods_at(int i) { (void)i; return NULL; }
-int mods_exefs_pending(uint32_t *key) { (void)key; return 0; }
-int ldr_plugins_gone(uint32_t *key) { (void)key; return 0; }
 int plat_exe_path(char *out, size_t cap) { (void)out; (void)cap; return 0; }
-PlatFile *plat_file_open(const char *path) { (void)path; return NULL; }
-void plat_file_close(PlatFile *f) { (void)f; }
-int64_t plat_file_pread(PlatFile *f, void *buf, uint32_t n, uint64_t off) { (void)f; (void)buf; (void)n; (void)off; return -1; }
 uint8_t *plat_file_read(const char *path, uint64_t *size) { (void)path; (void)size; return NULL; }
-int plat_file_write(const char *path, const void *data, size_t n) { (void)path; (void)data; (void)n; return 0; }
-int plat_file_exists(const char *path) { (void)path; return 0; }
-int plat_fs_unlink(const char *path) { (void)path; return 0; }
 int plat_fs_list(const char *dir, int (*cb)(const char *, int, uint64_t, void *), void *ctx) { (void)dir; (void)cb; (void)ctx; return 0; }
-int plat_spawn(const char *const *argv, const char *cwd) { (void)argv; (void)cwd; return 0; }
-_Noreturn void plat_exit(int code) { exit(code); }
 int plat_mem_state(uint64_t addr, uint64_t limit, uint64_t *end) { (void)addr; *end = limit; return PLAT_PROT_RW; }
 int plat_mem_protect(uint64_t addr, uint64_t n, int prot) { (void)addr; (void)n; (void)prot; return 1; }
 
@@ -152,8 +146,10 @@ static Cheat *load(const char *text) {
     char *s = strdup(text);
     parse(s, "t");
     free(s);
-    return &g_cheats[g_n - 1];
+    return &cheats[cheats_n - 1];
 }
+
+static void run(const Cheat *c) { cheat_vm_run(c->words, c->n, 0); }
 
 static uint32_t u32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static uint64_t u64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
@@ -166,7 +162,7 @@ static void cond(const char *setup, const char *op, int want) {
     char text[1024];
     snprintf(text, sizeof text, "[c]\n%s %s%s\n", setup, op, MARKS);
     memset(heap + 0x100, 0, 0x10);
-    run(load(text), 0);
+    run(load(text));
     uint32_t held = u32(heap + 0x100), other = u32(heap + 0x104), end = u32(heap + 0x108);
     if (held != (want ? 1u : 0u) || other != (want ? 0u : 2u) || end != 3) {
         fprintf(stderr, "%s %s: marks %u %u %u, want %d\n", setup, op, held, other, end, want);
@@ -175,7 +171,7 @@ static void cond(const char *setup, const char *op, int want) {
 }
 
 int main(void) {
-    g_main = (uintptr_t)image, g_main_size = sizeof image, g_code_end = g_main;   // no code: nothing is a code cheat
+    cheat_vm_main((uintptr_t)image, sizeof image);   // code_size stays 0: nothing is a code cheat
     for (int k = 0; k < (int)(sizeof cases / sizeof *cases); k++) {
         Cheat *c = load(cases[k].text);
         CheatKind kind = classify(c);
@@ -184,9 +180,9 @@ int main(void) {
             abort();
         }
         for (int i = 0, j = 0; kind == CHEAT_DATA && i < c->n; j++) {
-            int len = op_len(c->words + i, c->n - i);
+            int len = cheat_vm_length(c->words + i, c->n - i);
             if (len != cases[k].lens[j]) {
-                fprintf(stderr, "op_len %s, opcode %d: %d, tools/cheats.py %d\n", cases[k].text, j, len, cases[k].lens[j]);
+                fprintf(stderr, "length of %s, opcode %d: %d, tools/cheats.py %d\n", cases[k].text, j, len, cases[k].lens[j]);
                 abort();
             }
             i += len;
@@ -250,34 +246,34 @@ int main(void) {
     load("[s]\n400A0000 00000000 0000002A C1030A10 C10A0030 C10B0300 C1030020 C10C0300"
          " A4A00410 00000110 A4B00410 00000114 A4C00410 00000118\n");
     memcpy(heap + 0x110, "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", 12);
-    run(&g_cheats[g_n - 1], 0);
+    run(&cheats[cheats_n - 1]);
     assert(u32(heap + 0x110) == 0 && u32(heap + 0x114) == 0x2A && u32(heap + 0x118) == 0);
     // C2: save A and B, clear A, restore A only; clear the saved B, restore B
     load("[m]\n400A0000 00000000 00000007 400B0000 00000000 00000008 C2100C00 C2300C00 C2000400 C2200800 C2000800"
          " A4A00410 00000110 A4B00410 00000114\n");
     memset(heap + 0x110, 0xFF, 8);
-    run(&g_cheats[g_n - 1], 0);
+    run(&cheats[cheats_n - 1]);
     assert(u32(heap + 0x110) == 7 && u32(heap + 0x114) == 0);
     // C3: r[1] into static register 0x80, which stays across runs; static register 0x05 (none sets it) into r[2]
     load("[st]\n40010000 00000000 00000033 40020000 00000000 00000044 C3000801 C3000052 A8200410 00000120\n");
     memset(heap + 0x120, 0xFF, 8);
-    run(&g_cheats[g_n - 1], 0);
-    assert(g_static[0x80] == 0x33 && u64(heap + 0x120) == 0);
+    run(&cheats[cheats_n - 1]);
+    assert(static_reg[0x80] == 0x33 && u64(heap + 0x120) == 0);
     // saved registers start at 0 in each run, like the registers
     load("[z]\nC10A0300 A8A00410 00000128\n");
     memset(heap + 0x128, 0xFF, 8);
-    run(&g_cheats[g_n - 1], 0);
+    run(&cheats[cheats_n - 1]);
     assert(u64(heap + 0x128) == 0);
 
-    int before = g_n;
+    int before = cheats_n;
     load("[first]\rC1030A10\r\r[second]\r\nC2100C00");
-    assert(g_n == before + 2);
-    assert(!strcmp(g_cheats[before].info.name, "first") && g_cheats[before].n == 1);
-    assert(g_cheats[before].words[0] == 0xC1030A10);
-    assert(!strcmp(g_cheats[before + 1].info.name, "second") && g_cheats[before + 1].n == 1);
-    assert(g_cheats[before + 1].words[0] == 0xC2100C00);
+    assert(cheats_n == before + 2);
+    assert(!strcmp(cheats[before].info.name, "first") && cheats[before].n == 1);
+    assert(cheats[before].words[0] == 0xC1030A10);
+    assert(!strcmp(cheats[before + 1].info.name, "second") && cheats[before + 1].n == 1);
+    assert(cheats[before + 1].words[0] == 0xC2100C00);
 
-    puts("cheats_vm_check: runtime/cheats.c ok");
+    puts("cheats_vm_check: the runtime ok");
     return 0;
 }
 '''

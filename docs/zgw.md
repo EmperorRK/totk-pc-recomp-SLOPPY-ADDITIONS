@@ -104,7 +104,7 @@ Two build files, both patched by `tools/zgw` or already patched here:
 
 | File | Change |
 |---|---|
-| `runtime/plugin_init.c` | `GetInfo 18` is answered with TotK's program id; `nn::ro::LookupSymbol` is resolved from the port's own symbol table; a plugin's writes into the system library's code are undone and left out of the check. |
+| `runtime/plugin_env.c`, `runtime/plugin_init.c` | `GetInfo 18` is answered with TotK's program id; `nn::ro::LookupSymbol` is resolved from the port's own symbol table; a plugin's writes into the system library's code are undone and left out of the check. |
 | `tools/exefs_plugins.py` | The plugin checker accepts the above, and knows the relocation forms ZGW's relocator emits. |
 
 ## The relocation forms, and why 1.4.3 needed more
@@ -145,7 +145,7 @@ mod stays off.
 
 ## After a TotK Recomp update
 
-`runtime/plugin_init.c` and `tools/exefs_plugins.py` are fork files. Run `tools/zgw/1-Build-ZGW-Mod.ps1 -Check "<install>"`:
+`runtime/plugin_env.c`, `plugin_init.c`, `plugin_record.c` and `tools/exefs_plugins.py` are fork files. Run `tools/zgw/1-Build-ZGW-Mod.ps1 -Check "<install>"`:
 the build-files line says which of the four states the install is in, and the `Next:` line says what to do. When the port
 is updated past the release this patch was made for, apply `tools/zgw/zgw-port.diff` by hand (or copy the two files from
 `tools/zgw/patch/` over `build-kit\`), then start the game so it rebuilds. The plugin checker is the part most likely to

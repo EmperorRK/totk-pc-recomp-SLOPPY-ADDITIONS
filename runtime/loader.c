@@ -93,8 +93,8 @@ static uint8_t *read_path_verified(const char *path, const char *want, size_t *l
     return p;
 }
 
-// Mod plugins of the layout whose file is gone (their mod was removed): a rebuild without them is due (cheats.c
-// rebuild_if_needed), keyed by their paths.
+// Mod plugins of the layout whose file is gone (their mod was removed): a rebuild without them is due (mods_rebuild.c
+// mods_rebuild_start), keyed by their paths.
 static int plugins_gone;
 static uint32_t plugins_gone_key = 0x811C9DC5u;
 
@@ -208,7 +208,7 @@ static void nso_segment(const uint8_t *raw, const Seg *s, uint8_t *dst, const ch
     }
 }
 
-// The plugin service run's stand-in for rtld (plugin_init.c): an ExeFS NSO's image, read and checked like a module but
+// The plugin service run's stand-in for rtld (plugin_env.c): an ExeFS NSO's image, read and checked like a module but
 // neither relocated, linked nor sealed. Nothing runs it; exlaunch only reads it while it walks the address space.
 uint64_t ldr_nso_size(const char *dir, const char *file, int early) {
     size_t len;
@@ -442,7 +442,7 @@ static Res resolve(Mod *m, uint32_t si, int jump) {
     uint64_t guest = sym_defined(m, si) ? m->pub.base + m->syms[si].value : find_symbol(name, NULL);
     GuestFn f;
     Res r;
-    // A plugin's calls out of its own code are counted by name (plugin_init.c plugin_import), so the plugin check can
+    // A plugin's calls out of its own code are counted by name (plugin_env.c imported), so the plugin check can
     // judge what its init reached. A JUMP_SLOT whose symbol the plugin defines itself is no call out: a plugin built
     // with default visibility calls its own exported functions through its PLT, such as the std::vector<const char*>
     // constructor of Challenge Mode's Enemy Health Regeneration (exefs subsdk8), and it binds to that definition as

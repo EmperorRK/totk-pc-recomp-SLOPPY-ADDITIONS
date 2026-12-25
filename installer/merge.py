@@ -142,7 +142,7 @@ def ptbr_base(dest: Path) -> Path | None:
 
 def mals_locale(rel_posix: str) -> str | None:
     """The locale of a message archive path (Mals/USen.Product.121.sarc.zs -> USen), else None. Four letters, as
-    runtime/mods.c is_mals_path reads them."""
+    runtime/mods_merge.c is_mals_path reads them."""
     if not rel_posix.startswith('Mals/'):
         return None
     name = rel_posix[5:]
@@ -177,7 +177,7 @@ def text_target(dest: Path) -> str:
 
 def folder_needs_text_base(romfs: Path, locale: str) -> bool:
     """True when a folder mod ships message archives (romfs/Mals) but none for <locale>: served as it is, the game never
-    reads its messages, so they are merged onto the game's archive for <locale> (runtime/mods.c folder_needs_text_base).
+    reads its messages, so they are merged onto the game's archive for <locale> (runtime/mods_merge.c folder_needs_text_base).
     A mod that ships its own archive for the language replaces it whole, as before."""
     try:
         names = [n for n in os.listdir(romfs / 'Mals') if mals_locale(f'Mals/{n}')]
@@ -381,7 +381,7 @@ def read_ini_mod_options(dest: Path) -> dict[str, str]:
 
 
 def runtime_key(dest: Path, inputs: list[TkclInput], folders: bool) -> str:
-    """Hash the settings and interleaved load order visible to runtime/mods.c resolve_merged_archives,
+    """Hash the settings and interleaved load order visible to runtime/mods_merge.c mods_merge_resolve,
     plus the imported 1.4.3 PT-BR base Mals size when present on a 1.2.1 install."""
     order, _, _ = read_ini_mods(dest)
     pos = {name: i for i, name in enumerate(order)}

@@ -1,474 +1,354 @@
-// Mouse wheel and keyboard gameplay tweaks with independent live settings.
-// The game's native R + D-pad object rotation and D-pad distance controls remain authoritative.
-#include "gameplay_tweaks.h"
+// The mouse wheel and A / D as controls of their own (gameplay_tweaks.h). Everything ends up as buttons and sticks of
+// the pad, as a player would press them, so the game's own controls and limits hold:
+//  - with an object in Ultrahand the wheel turns it (R + a D-pad tap a notch; C held: the other axis), and with the
+//    right mouse button held it moves it further or nearer (a D-pad tap);
+//  - in an open item strip or wheel it steps through the items (a tap of the right stick), and so do A and D;
+//  - on the map it zooms (the right stick up or down, dying away);
+//  - otherwise it picks a weapon: it opens the strip with D-pad right, steps with the right stick, and leaves it open
+//    until E takes the weapon.
+// Tests: tests/gameplay_tweaks_check.py.
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
 #include "cfg.h"
+#include "gameplay_tweaks.h"
 #include "host.h"
 #include "input.h"
 #include "input_map.h"
 #include "input_wsys.h"
 #include "platform/platform.h"
-#include <limits.h>
-#include <math.h>
-#include <stdlib.h>
-#include <string.h>
 
-#define BIT(x) (1ull << (x))
-#define HOLD_FRAMES 3
-#define GAP_FRAMES 1
-#define MAX_QUEUED 16
-enum { NONE, ROTATE, DISTANCE, ITEMS, MAP_ZOOM, WEAPONS };
-enum { W_IDLE = 0, W_PRIME, W_HOLD, W_GAP, W_WAIT };
-#define WEAPON_PRIME_MIN_NS  75000000ull
-#define WEAPON_PRIME_MAX_NS 135000000ull
-#define WEAPON_HOLD_NS       42000000ull
-#define WEAPON_GAP_NS        36000000ull
+#define ON(b) (1ull << (b))
+#define DPAD (ON(B_LEFT) | ON(B_UP) | ON(B_RIGHT) | ON(B_DOWN))
+#define MENUS (ON(B_PLUS) | ON(B_MINUS))
+#define SHOULDERS (ON(B_L) | ON(B_R) | ON(B_ZL) | ON(B_ZR))
+enum { STICK = 32767, STEPS_MAX = 16 };
 
-static PlatMutex lock = PLAT_MUTEX_INIT;
-static unsigned seen = UINT_MAX;
+static PlatMutex lock = PLAT_MUTEX_INIT;   // for everything below: the window's thread turns the wheel, the game's polls
+
+// ---- the page's settings
 static struct {
-    int available, rotate, c_axis, distance, wheel, keys, map_zoom, weapon_wheel;
-    double rotation_speed, distance_speed, item_speed, map_zoom_speed, weapon_speed;
-} options;
-static struct {
-    int kind, axis, direction, queued, hold, gap, primed, valid;
-    double fraction;
-    uint64_t frame, buttons;
-    int32_t rx;
-} pulse;
-static struct {
-    int active, phase, direction, scroll_dir, queued, polls_in_phase;
-    int confirm_pending;
-    double fraction;
-    uint64_t phase_until_ns, prime_start_ns, last_frame;
-    int32_t rx;
-} weapon;
-static double map_zoom_velocity;
-static int held_a, held_d;
-static int consumed_c, consumed_right;
-static int was_e_down, consumed_e;
-static uint64_t physical_buttons;
+    unsigned version;
+    int read;
+    int on, rotate, c_axis, distance, items, items_ad, map, weapons;
+    double rotate_speed, distance_speed, items_speed, map_speed, weapons_speed;
+} set;
 
-static void clear_weapon_locked(void) { memset(&weapon, 0, sizeof weapon); }
-static void clear_locked(void) { memset(&pulse, 0, sizeof pulse); clear_weapon_locked(); map_zoom_velocity = 0; }
+typedef enum { NOTHING, TURN, MOVE, ITEM, ZOOM, WEAPON } Job;
 
-static void refresh_locked(void) {
+// Turns of the wheel, collected into whole steps
+typedef struct { double part; int way, waiting; } Steps;
+
+// Steps as taps: three frames down, one up
+static struct { Job job; int c_axis; Steps steps; int beat, r_down, tapped; uint64_t frame; int down; } tap;
+static double zoom;   // the stick's push on the map
+
+typedef enum { CLOSED, OPENING, STEP, REST, OPEN } Strip;
+static struct {
+    Strip state;
+    Steps steps;
+    int turned;        // the way the wheel turned last
+    int take;          // E: close it once the steps are done
+    int polls;         // frames in this state
+    uint64_t since;    // when it began, ns
+    uint64_t frame;
+} strip;
+
+static struct { int a, d; } held;                    // instead of the pad's own
+static struct { int c, right, e, e_was; } taken;     // keys kept from the game until they are let go
+static uint64_t pad;                                 // the buttons at the last poll
+
+static void stop_all(void) {
+    memset(&tap, 0, sizeof tap);
+    memset(&strip, 0, sizeof strip);
+    zoom = 0;
+}
+
+static void read_settings(void) {
+    static const struct { const char *key; int *to; } switches[] = {
+        {"TOTK_GAMEPLAY_TWEAKS_ENABLED", &set.on},          {"TOTK_GAMEPLAY_ULTRAHAND_ROTATE", &set.rotate},
+        {"TOTK_GAMEPLAY_ULTRAHAND_C_AXIS", &set.c_axis},    {"TOTK_GAMEPLAY_ULTRAHAND_DISTANCE", &set.distance},
+        {"TOTK_GAMEPLAY_ITEM_WHEEL", &set.items},           {"TOTK_GAMEPLAY_ITEM_AD", &set.items_ad},
+        {"TOTK_GAMEPLAY_MAP_ZOOM", &set.map},               {"TOTK_GAMEPLAY_WEAPON_WHEEL", &set.weapons},
+    };
+    static const struct { const char *key; double *to; } speeds[] = {
+        {"TOTK_GAMEPLAY_ROTATION_SENSITIVITY", &set.rotate_speed}, {"TOTK_GAMEPLAY_DISTANCE_SENSITIVITY", &set.distance_speed},
+        {"TOTK_GAMEPLAY_ITEM_SENSITIVITY", &set.items_speed},      {"TOTK_GAMEPLAY_MAP_ZOOM_SENSITIVITY", &set.map_speed},
+        {"TOTK_GAMEPLAY_WEAPON_SENSITIVITY", &set.weapons_speed},
+    };
     unsigned version = cfg_version();
-    if (seen == version) return;
-    options.available = cfg_bool("TOTK_GAMEPLAY_TWEAKS_ENABLED");
-    options.rotate = cfg_bool("TOTK_GAMEPLAY_ULTRAHAND_ROTATE");
-    options.c_axis = cfg_bool("TOTK_GAMEPLAY_ULTRAHAND_C_AXIS");
-    options.distance = cfg_bool("TOTK_GAMEPLAY_ULTRAHAND_DISTANCE");
-    options.wheel = cfg_bool("TOTK_GAMEPLAY_ITEM_WHEEL");
-    options.keys = cfg_bool("TOTK_GAMEPLAY_ITEM_AD");
-    options.map_zoom = cfg_bool("TOTK_GAMEPLAY_MAP_ZOOM");
-    options.weapon_wheel = cfg_bool("TOTK_GAMEPLAY_WEAPON_WHEEL");
-    options.rotation_speed = cfg_double("TOTK_GAMEPLAY_ROTATION_SENSITIVITY");
-    options.distance_speed = cfg_double("TOTK_GAMEPLAY_DISTANCE_SENSITIVITY");
-    options.item_speed = cfg_double("TOTK_GAMEPLAY_ITEM_SENSITIVITY");
-    options.map_zoom_speed = cfg_double("TOTK_GAMEPLAY_MAP_ZOOM_SENSITIVITY");
-    options.weapon_speed = cfg_double("TOTK_GAMEPLAY_WEAPON_SENSITIVITY");
-    if (!isfinite(options.rotation_speed) || options.rotation_speed < .25 || options.rotation_speed > 4) options.rotation_speed = 1;
-    if (!isfinite(options.distance_speed) || options.distance_speed < .25 || options.distance_speed > 4) options.distance_speed = 1;
-    if (!isfinite(options.item_speed) || options.item_speed < .25 || options.item_speed > 4) options.item_speed = 1;
-    if (!isfinite(options.map_zoom_speed) || options.map_zoom_speed < .25 || options.map_zoom_speed > 4) options.map_zoom_speed = 1;
-    if (!isfinite(options.weapon_speed) || options.weapon_speed < .25 || options.weapon_speed > 4) options.weapon_speed = 1;
-    seen = version;
-    clear_locked();
-}
-
-static int item_menu(uint64_t buttons) {
-    if (buttons & BIT(B_L)) return 0;
-    const uint64_t held = BIT(B_LEFT) | BIT(B_UP) | BIT(B_RIGHT) | BIT(B_DOWN);
-    return input_camera_context() == INPUT_CAM_MENU_WHEEL || (buttons & held) != 0;
-}
-
-static int object_context(uint64_t buttons) {
-    const uint64_t menus = BIT(B_L) | BIT(B_LEFT) | BIT(B_UP) | BIT(B_RIGHT) | BIT(B_DOWN) |
-                           BIT(B_B) | BIT(B_PLUS) | BIT(B_MINUS);
-    return input_camera_context() == INPUT_CAM_ULTRAHAND_OBJECT && !(buttons & menus);
-}
-
-static int map_zoom_allowed(uint64_t buttons) {
-    if (!options.map_zoom) return 0;
-    if (object_context(buttons) || item_menu(buttons)) return 0;
-    if (buttons & (BIT(B_L) | BIT(B_ZL) | BIT(B_ZR) | BIT(B_R))) return 0;
-    int ctx = input_camera_context();
-    if (ctx == INPUT_CAM_AIM || ctx == INPUT_CAM_SCOPE ||
-        ctx == INPUT_CAM_ULTRAHAND_OBJECT || ctx == INPUT_CAM_LOCK_ON) {
-        return 0;
+    if (set.read && set.version == version) return;
+    set.read = 1, set.version = version;
+    for (size_t i = 0; i < sizeof switches / sizeof *switches; i++) *switches[i].to = cfg_bool(switches[i].key);
+    for (size_t i = 0; i < sizeof speeds / sizeof *speeds; i++) {
+        double v = cfg_double(speeds[i].key);
+        *speeds[i].to = v >= 0.25 && v <= 4 ? v : 1;
     }
-    // Only the map menu_cursor.c finds: with menu_cursor = 0 (or on 1.2.1) the map is not read, and a fallback to
-    // "allowed" would push the right stick's Y in free roam, where it tilts the camera.
-    return menu_cursor_map();
+    stop_all();
 }
 
-static int weapon_wheel_allowed(uint64_t buttons, int right_down, int already_active) {
-    if (!options.available || !options.weapon_wheel) return 0;
-    if (right_down) return 0;
+static void enter(void) {
+    plat_mutex_lock(&lock);
+    read_settings();
+}
+
+static int leave(int answer) {
+    plat_mutex_unlock(&lock);
+    return answer;
+}
+
+// ---- what the wheel is for right now
+static int holds_object(uint64_t b) {
+    return input_camera_context() == INPUT_CAM_ULTRAHAND_OBJECT && !(b & (ON(B_L) | DPAD | ON(B_B) | MENUS));
+}
+
+static int in_items(uint64_t b) {
+    return !(b & ON(B_L)) && (b & DPAD || input_camera_context() == INPUT_CAM_MENU_WHEEL);
+}
+
+static int on_map(uint64_t b) {
+    if (!set.map || b & SHOULDERS || holds_object(b) || in_items(b)) return 0;
+    switch (input_camera_context()) {
+    case INPUT_CAM_AIM: case INPUT_CAM_SCOPE: case INPUT_CAM_ULTRAHAND_OBJECT: case INPUT_CAM_LOCK_ON: return 0;
+    // Only the map that menu_cursor.c sees (1.4.3 with the setting on): a guess would tilt the camera in the field
+    default: return menu_cursor_map();
+    }
+}
+
+// Whether the weapon strip may open, or stay open
+static int weapons_ok(uint64_t b, int right_down) {
+    if (!set.on || !set.weapons || right_down || b & (SHOULDERS | DPAD | MENUS)) return 0;
     if (!ikb_captured() || menu_cursor_map() || menu_cursor_pointer()) return 0;
-    const uint64_t forbidden = BIT(B_L) | BIT(B_R) | BIT(B_ZL) | BIT(B_ZR) |
-                               BIT(B_LEFT) | BIT(B_UP) | BIT(B_RIGHT) | BIT(B_DOWN) |
-                               BIT(B_PLUS) | BIT(B_MINUS);
-    if (buttons & forbidden) return 0;
-
-    if (!already_active) {
-        if (menu_cursor_shortcut() == 1 || menu_cursor_strip() || menu_cursor_camera() || menu_cursor_menu())
-            return 0;
+    switch (input_camera_context()) {
+    case INPUT_CAM_FREE_ROAM: case INPUT_CAM_LOCK_ON: case INPUT_CAM_VEHICLE: break;
+    // The open strip itself reads so. But a menu does too, and there D-pad right and the stick would move its cursor
+    case INPUT_CAM_UNCLASSIFIED: case INPUT_CAM_MENU_WHEEL: return strip.state != CLOSED;
+    default: return 0;
     }
+    return strip.state != CLOSED ||
+           !(menu_cursor_shortcut() == 1 || menu_cursor_strip() || menu_cursor_camera() || menu_cursor_menu());
+}
 
-    int ctx = input_camera_context();
-    if (!already_active) {
-        // Opening needs a camera the mouse_direct hooks saw this moment: an unclassified one is also a paused menu,
-        // 1.2.1's menus or any screen menu_cursor.c does not read, where D-pad right and the right stick would move
-        // the menu instead.
-        if (ctx != INPUT_CAM_FREE_ROAM && ctx != INPUT_CAM_LOCK_ON && ctx != INPUT_CAM_VEHICLE)
-            return 0;
-    } else {
-        if (ctx != INPUT_CAM_UNCLASSIFIED && ctx != INPUT_CAM_MENU_WHEEL &&
-            ctx != INPUT_CAM_FREE_ROAM && ctx != INPUT_CAM_LOCK_ON && ctx != INPUT_CAM_VEHICLE)
-            return 0;
-    }
+static Job job_now(int right_down) {
+    if (holds_object(pad)) return right_down && set.distance ? MOVE : set.rotate ? TURN : NOTHING;
+    if (pad & DPAD && set.items && in_items(pad)) return ITEM;
+    return on_map(pad) ? ZOOM : weapons_ok(pad, right_down) ? WEAPON : NOTHING;
+}
+
+// ---- the wheel
+// Adds a turn; 1 when it makes at least one step
+static int turn(Steps *s, double notches) {
+    s->part += notches;
+    int whole = (int)s->part;
+    if (!whole) return 0;
+    s->part -= whole;
+    s->way = whole > 0 ? 1 : -1;
+    s->waiting += abs(whole);
+    if (s->waiting > STEPS_MAX) s->waiting = STEPS_MAX;
     return 1;
 }
 
-int gameplay_tweaks_available(void) {
-    plat_mutex_lock(&lock);
-    refresh_locked();
-    int available = options.available;
-    plat_mutex_unlock(&lock);
-    return available;
+static void strip_go(Strip state, uint64_t now) {
+    strip.state = state;
+    strip.since = now;
+    strip.polls = 0;
 }
 
-int gameplay_tweaks_capture_needed(void) {
-    plat_mutex_lock(&lock);
-    refresh_locked();
-    int active = options.available && (options.rotate || options.distance || options.wheel ||
-                                      options.map_zoom || options.weapon_wheel);
-    plat_mutex_unlock(&lock);
-    return active;
-}
-
-int gameplay_tweaks_map_zoom(void) {
-    plat_mutex_lock(&lock);
-    refresh_locked();
-    int active = options.available && options.map_zoom;
-    plat_mutex_unlock(&lock);
-    return active;
-}
-
-int gameplay_tweaks_strip_wheel(uint64_t buttons) {
-    plat_mutex_lock(&lock);
-    refresh_locked();
-    int active = options.available && (weapon.active || (options.wheel && item_menu(buttons)));
-    plat_mutex_unlock(&lock);
-    return active;
-}
-
-void gameplay_tweaks_init(void) {
-    gameplay_tweaks_available();
-}
-
-void gameplay_tweaks_reset(void) {
-    plat_mutex_lock(&lock);
-    clear_locked();
-    held_a = held_d = 0;
-    physical_buttons = 0;
-    was_e_down = consumed_e = 0;
-    plat_mutex_unlock(&lock);
+static void weapon_turn(double notches) {
+    uint64_t now = plat_now_ns();
+    int way = notches > 0 ? 1 : -1;
+    if (strip.turned == -way) {   // back again: what is still to come is no longer wanted
+        strip.steps.part = strip.steps.waiting = 0;
+        if (strip.state == STEP) strip_go(REST, now);
+    }
+    strip.turned = way;
+    if (!turn(&strip.steps, notches * set.weapons_speed)) return;
+    strip.take = 0;
+    if (strip.state == CLOSED) {
+        strip_go(OPENING, now);
+    } else if (strip.state == OPEN) {
+        strip.steps.waiting--;
+        strip_go(STEP, now);
+    }
 }
 
 void gameplay_tweaks_wheel(double delta, int c_down, int right_down) {
     if (!isfinite(delta) || delta == 0) return;
-    if (delta > MAX_QUEUED) delta = MAX_QUEUED;
-    if (delta < -MAX_QUEUED) delta = -MAX_QUEUED;
-    plat_mutex_lock(&lock);
-    refresh_locked();
-    if (!options.available) {
-        clear_locked();
-        plat_mutex_unlock(&lock);
-        return;
-    }
-    int kind = NONE, axis = 0;
-    double sensitivity = 1;
-    if (object_context(physical_buttons)) {
-        if (right_down && options.distance) {
-            kind = DISTANCE;
-            sensitivity = options.distance_speed;
-        } else if (options.rotate) {
-            kind = ROTATE;
-            axis = options.c_axis && c_down;
-            sensitivity = options.rotation_speed;
+    delta = fmax(-STEPS_MAX, fmin(STEPS_MAX, delta));
+    enter();
+    Job job = set.on ? job_now(right_down) : NOTHING;
+    if (job == NOTHING) {
+        stop_all();
+    } else if (job == WEAPON) {
+        weapon_turn(delta);
+    } else {
+        if (strip.state != CLOSED) memset(&strip, 0, sizeof strip);
+        if (job == ZOOM) {
+            zoom = fmax(-65536, fmin(65536, zoom - delta * set.map_speed * 16000));
+        } else {
+            int c_axis = job == TURN && set.c_axis && c_down;
+            if (tap.job != job || tap.c_axis != c_axis || delta * tap.steps.way < 0) stop_all();
+            tap.job = job;
+            tap.c_axis = c_axis;
+            int idle = !tap.steps.waiting && !tap.beat;
+            double speed = job == TURN ? set.rotate_speed : job == MOVE ? set.distance_speed : set.items_speed;
+            if (turn(&tap.steps, delta * speed) && idle) tap.tapped = 0;   // begin within this frame
         }
-    } else if ((physical_buttons & (BIT(B_LEFT) | BIT(B_UP) | BIT(B_RIGHT) | BIT(B_DOWN))) &&
-               options.wheel && item_menu(physical_buttons)) {
-        kind = ITEMS;
-        sensitivity = options.item_speed;
-    } else if (map_zoom_allowed(physical_buttons)) {
-        kind = MAP_ZOOM;
-        sensitivity = options.map_zoom_speed;
-    } else if (weapon_wheel_allowed(physical_buttons, right_down, weapon.active)) {
-        kind = WEAPONS;
     }
-    if (!kind) {
-        clear_locked();
-        plat_mutex_unlock(&lock);
+    leave(0);
+}
+
+// ---- the pad
+// The tap for this frame: every poll of a frame gets the same
+static void tap_frame(uint64_t frame) {
+    if (tap.tapped && tap.frame == frame) return;
+    tap.tapped = 1;
+    tap.frame = frame;
+    tap.down = 0;
+    int busy = tap.steps.waiting || tap.beat, had_r = tap.r_down;
+    tap.r_down = busy && tap.job == TURN;
+    if (!busy || had_r < tap.r_down) return;   // R goes down a frame before the first tap
+    if (!tap.beat) tap.steps.waiting--, tap.beat = 4;
+    tap.down = --tap.beat > 0;
+}
+
+static void tap_apply(uint64_t frame, int right_down, uint64_t *b, int32_t *rx, int32_t *ry) {
+    int object = holds_object(*b), items = in_items(*b);
+    if ((tap.job == TURN && !(object && set.rotate && !(right_down && set.distance))) ||
+        (tap.job == MOVE && !(object && set.distance && right_down)) || (tap.job == ITEM && !(items && set.items)))
+        stop_all();
+    tap_frame(frame);
+    if (!on_map(*b)) {
+        zoom = 0;
+    } else if (fabs(zoom) > 50) {
+        int32_t push = (int32_t)fmax(-STICK, fmin(STICK, zoom));
+        if (abs(push) > abs(*ry)) *ry = push;
+        zoom *= 0.78;
+        if (fabs(zoom) < 100) zoom = 0;
+    }
+    int forward = tap.steps.way > 0;
+    switch (tap.job) {
+    case TURN:
+        if (tap.r_down) *b |= ON(B_R), *rx = *ry = 0;   // the game turns the object with the right stick too
+        if (tap.down) *b |= tap.c_axis ? ON(forward ? B_DOWN : B_UP) : ON(forward ? B_RIGHT : B_LEFT);
+        return;
+    case MOVE:
+        if (tap.down) *b |= ON(forward ? B_DOWN : B_UP);
+        return;
+    case ITEM:
+        if (!tap.down && !tap.beat && !tap.steps.waiting) break;
+        *rx = tap.down ? STICK * tap.steps.way : 0;
+        *ry = 0;
+        return;
+    default: break;
+    }
+    if (items && set.items_ad && (held.a || held.d)) *rx = STICK * (!!held.d - !!held.a), *ry = 0;
+}
+
+// The strip's next state, once this one has lasted
+static void strip_frame(uint64_t frame) {
+    uint64_t now = plat_now_ns(), ms = (now - strip.since) / 1000000;
+    int done = 0;
+    if (strip.frame != frame) strip.frame = frame, strip.polls++;
+    switch (strip.state) {
+    case OPENING:   // until the game shows it, or it must have
+        done = (ms >= 75 && strip.polls >= 3 && menu_cursor_shortcut() == 1) || (ms >= 135 && strip.polls >= 4);
+        break;
+    case STEP:
+        if (ms >= 42 && strip.polls >= 2) strip_go(REST, now);
+        return;
+    case REST: done = ms >= 36 && strip.polls >= 2; break;
+    default: done = strip.take; break;
+    }
+    if (!done) return;
+    if (strip.steps.waiting && strip.state != OPEN) strip.steps.waiting--, strip_go(STEP, now);
+    else if (strip.take) memset(&strip, 0, sizeof strip);
+    else strip_go(OPEN, now);
+}
+
+void gameplay_tweaks_apply(uint64_t frame, int active, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
+    (void)lx, (void)ly;
+    enter();
+    pad = *buttons;
+    if (!active || !set.on) {
+        stop_all();
+        held.a = held.d = 0;
+        leave(0);
         return;
     }
-    if (kind == MAP_ZOOM) {
-        if (weapon.active) clear_weapon_locked();
-        map_zoom_velocity -= delta * sensitivity * 16000.0;
-        if (map_zoom_velocity > 65536.0) map_zoom_velocity = 65536.0;
-        if (map_zoom_velocity < -65536.0) map_zoom_velocity = -65536.0;
-        plat_mutex_unlock(&lock);
-        return;
+    int right_down = ikb_down(KEY_MOUSE_R);
+    if (strip.state != CLOSED && (pad & ON(B_B) || !weapons_ok(pad, right_down))) memset(&strip, 0, sizeof strip);
+    if (strip.state != CLOSED) strip_frame(frame);
+    if (strip.state != CLOSED) {
+        *buttons |= ON(B_RIGHT);
+        *rx = strip.state == STEP ? STICK * strip.steps.way : 0;
+        *ry = 0;
+    } else {
+        tap_apply(frame, right_down, buttons, rx, ry);
     }
-    if (kind == WEAPONS) {
-        uint64_t now = plat_now_ns();
-        int new_dir = delta > 0 ? 1 : -1;
-        if (weapon.scroll_dir != 0 && new_dir != weapon.scroll_dir) {
-            weapon.fraction = 0;
-            weapon.queued = 0;
-            if (weapon.active && weapon.phase == W_HOLD) {
-                weapon.phase = W_GAP;
-                weapon.rx = 0;
-                weapon.polls_in_phase = 0;
-                weapon.phase_until_ns = now + WEAPON_GAP_NS;
-            }
-        }
-        weapon.scroll_dir = new_dir;
-        weapon.fraction += delta * options.weapon_speed;
-        int steps = (int)trunc(weapon.fraction);
-        if (steps != 0) {
-            weapon.confirm_pending = 0;
-            weapon.fraction -= steps;
-            weapon.direction = steps > 0 ? 1 : -1;
-            weapon.queued += (steps > 0 ? steps : -steps);
-            if (weapon.queued > MAX_QUEUED) weapon.queued = MAX_QUEUED;
-            if (!weapon.active) {
-                weapon.active = 1;
-                weapon.phase = W_PRIME;
-                weapon.polls_in_phase = 0;
-                weapon.prime_start_ns = now;
-                weapon.phase_until_ns = now + WEAPON_PRIME_MAX_NS;
-                weapon.rx = 0;
-            } else if (weapon.phase == W_WAIT) {
-                weapon.phase = W_HOLD;
-                weapon.polls_in_phase = 0;
-                weapon.phase_until_ns = now + WEAPON_HOLD_NS;
-                weapon.rx = 32767 * weapon.direction;
-                if (weapon.queued > 0) weapon.queued--;
-            }
-        }
-        plat_mutex_unlock(&lock);
-        return;
-    }
-    if (weapon.active) clear_weapon_locked();
-    if (kind != pulse.kind || axis != pulse.axis ||
-        (delta > 0 && pulse.direction < 0) || (delta < 0 && pulse.direction > 0)) {
-        clear_locked();
-    }
-    pulse.kind = kind;
-    pulse.axis = axis;
-    pulse.fraction += delta * sensitivity;
-    int steps = (int)trunc(pulse.fraction);
-    if (steps) {
-        pulse.fraction -= steps;
-        pulse.direction = steps > 0 ? 1 : -1;
-        if (!pulse.queued && !pulse.hold && !pulse.gap) pulse.valid = 0;
-        pulse.queued += steps > 0 ? steps : -steps;
-        if (pulse.queued > MAX_QUEUED) pulse.queued = MAX_QUEUED;
-    }
-    plat_mutex_unlock(&lock);
+    leave(0);
+}
+
+// ---- the keys
+// Whether a key is ours now: from the moment it is used here until it is let go
+static int keep(int *is_taken, uint8_t *key, int used) {
+    *is_taken = *key && (*is_taken || used);
+    if (*is_taken) *key = 0;
+    return *is_taken;
 }
 
 void gameplay_tweaks_prepare_keys(uint8_t *down, uint64_t pad_buttons) {
-    plat_mutex_lock(&lock);
-    refresh_locked();
-    held_a = held_d = 0;
-    int c = down[KEY_C], right = down[KEY_MOUSE_R];
-    int e = down[KEY_E];
-    int e_pressed = e && !was_e_down;
-    was_e_down = e;
-    if (!e) consumed_e = 0;
-    if (!c) consumed_c = 0;
-    if (!right) consumed_right = 0;
-    if (options.available) {
-        if (input_camera_context() == INPUT_CAM_ULTRAHAND_OBJECT) {
-            if (options.rotate && options.c_axis && !(options.distance && right) && c) consumed_c = 1;
-            if (options.distance && right) consumed_right = 1;
-            if (pulse.kind == ROTATE && pulse.axis != (options.c_axis && c)) clear_locked();
-        }
-        if (weapon.active && e_pressed) {
-            consumed_e = 1;
-            weapon.confirm_pending = 1;
-        }
-        if (consumed_e) down[KEY_E] = 0;
-        if (consumed_c) down[KEY_C] = 0;
-        if (consumed_right) down[KEY_MOUSE_R] = 0;
-        uint64_t buttons = pad_buttons | input_map_buttons(down);
-        if (options.keys && item_menu(buttons) && !weapon.active) {
-            held_a = down[KEY_A];
-            held_d = down[KEY_D];
-            down[KEY_A] = down[KEY_D] = 0;
-        }
-    } else {
-        consumed_c = consumed_right = consumed_e = 0;
-    }
-    plat_mutex_unlock(&lock);
-}
-
-static void sample_locked(uint64_t frame) {
-    if (pulse.valid && pulse.frame == frame) return;
-    pulse.buttons = 0;
-    pulse.rx = 0;
-    if (pulse.queued || pulse.hold || pulse.gap) {
-        if (pulse.kind == ROTATE) pulse.buttons = BIT(B_R);
-        if (pulse.kind == ROTATE && !pulse.primed) pulse.primed = 1;
-        else if (pulse.gap) pulse.gap--;
-        else {
-            if (!pulse.hold && pulse.queued) {
-                pulse.queued--;
-                pulse.hold = HOLD_FRAMES;
-            }
-            if (pulse.hold) {
-                if (pulse.kind == ROTATE)
-                    pulse.buttons |= pulse.axis ? (pulse.direction > 0 ? BIT(B_DOWN) : BIT(B_UP)) :
-                                                 (pulse.direction > 0 ? BIT(B_RIGHT) : BIT(B_LEFT));
-                else if (pulse.kind == DISTANCE)
-                    pulse.buttons = pulse.direction < 0 ? BIT(B_UP) : BIT(B_DOWN);
-                else pulse.rx = 32767 * pulse.direction;
-                if (!--pulse.hold) pulse.gap = GAP_FRAMES;
-            }
-        }
-    } else pulse.primed = 0;
-    pulse.valid = 1;
-    pulse.frame = frame;
-}
-
-void gameplay_tweaks_apply(uint64_t frame, int active, uint64_t *buttons,
-                           int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry) {
-    (void)lx;
-    (void)ly;
-    plat_mutex_lock(&lock);
-    refresh_locked();
-    physical_buttons = *buttons;
-    if (!active || !options.available) {
-        clear_locked();
-        held_a = held_d = 0;
-        plat_mutex_unlock(&lock);
+    enter();
+    int e = down[KEY_E], c = down[KEY_C], right = down[KEY_MOUSE_R], e_now = e && !taken.e_was;
+    held.a = held.d = 0;
+    taken.e_was = e;
+    if (!set.on) {
+        taken.c = taken.right = taken.e = 0;
+        leave(0);
         return;
     }
-    int right = ikb_down(KEY_MOUSE_R);
-
-    if (weapon.active) {
-        if (!weapon_wheel_allowed(physical_buttons, right, 1) || (physical_buttons & BIT(B_B))) {
-            clear_weapon_locked();
-        }
+    int object = input_camera_context() == INPUT_CAM_ULTRAHAND_OBJECT;
+    if (object && tap.job == TURN && tap.c_axis != (set.c_axis && c)) stop_all();
+    keep(&taken.c, &down[KEY_C], object && set.rotate && set.c_axis && !(set.distance && right));
+    keep(&taken.right, &down[KEY_MOUSE_R], object && set.distance);
+    int takes = strip.state != CLOSED && e_now;
+    if (takes) strip.take = 1;
+    keep(&taken.e, &down[KEY_E], takes);
+    if (set.items_ad && strip.state == CLOSED && in_items(pad_buttons | input_map_buttons(down))) {
+        held.a = down[KEY_A], held.d = down[KEY_D];
+        down[KEY_A] = down[KEY_D] = 0;
     }
+    leave(0);
+}
 
-    if (weapon.active) {
-        uint64_t now = plat_now_ns();
-        if (weapon.last_frame != frame) {
-            weapon.last_frame = frame;
-            weapon.polls_in_phase++;
-        }
-
-        switch (weapon.phase) {
-        case W_PRIME: {
-            uint64_t elapsed = now - weapon.prime_start_ns;
-            int shortcut = (menu_cursor_shortcut() == 1);
-            int ready = (elapsed >= WEAPON_PRIME_MIN_NS && weapon.polls_in_phase >= 3 && shortcut) ||
-                        (elapsed >= WEAPON_PRIME_MAX_NS && weapon.polls_in_phase >= 4);
-            if (ready) {
-                if (weapon.queued > 0) {
-                    weapon.phase = W_HOLD;
-                    weapon.polls_in_phase = 0;
-                    weapon.phase_until_ns = now + WEAPON_HOLD_NS;
-                    weapon.rx = 32767 * weapon.direction;
-                    weapon.queued--;
-                } else if (weapon.confirm_pending) {
-                    clear_weapon_locked();
-                } else {
-                    weapon.phase = W_WAIT;
-                    weapon.polls_in_phase = 0;
-                    weapon.rx = 0;
-                }
-            }
-            break;
-        }
-        case W_HOLD: {
-            if (now >= weapon.phase_until_ns && weapon.polls_in_phase >= 2) {
-                weapon.phase = W_GAP;
-                weapon.polls_in_phase = 0;
-                weapon.phase_until_ns = now + WEAPON_GAP_NS;
-                weapon.rx = 0;
-            }
-            break;
-        }
-        case W_GAP: {
-            if (now >= weapon.phase_until_ns && weapon.polls_in_phase >= 2) {
-                if (weapon.queued > 0) {
-                    weapon.phase = W_HOLD;
-                    weapon.polls_in_phase = 0;
-                    weapon.phase_until_ns = now + WEAPON_HOLD_NS;
-                    weapon.rx = 32767 * weapon.direction;
-                    weapon.queued--;
-                } else if (weapon.confirm_pending) {
-                    clear_weapon_locked();
-                } else {
-                    weapon.phase = W_WAIT;
-                    weapon.polls_in_phase = 0;
-                    weapon.rx = 0;
-                }
-            }
-            break;
-        }
-        case W_WAIT: {
-            if (weapon.confirm_pending) {
-                clear_weapon_locked();
-            }
-            break;
-        }
-        default:
-            clear_weapon_locked();
-            break;
-        }
-    }
-
-    if (weapon.active) {
-        *buttons |= BIT(B_RIGHT);
-        *rx = weapon.rx;
-        *ry = 0;
-    } else {
-        int object = object_context(*buttons), items = item_menu(*buttons);
-        if ((pulse.kind == ROTATE && (!object || !options.rotate || (right && options.distance))) ||
-            (pulse.kind == DISTANCE && (!object || !right || !options.distance)) ||
-            (pulse.kind == ITEMS && (!items || !options.wheel))) {
-            clear_locked();
-        }
-        sample_locked(frame);
-        if (!map_zoom_allowed(*buttons)) {
-            map_zoom_velocity = 0;
-        } else if (fabs(map_zoom_velocity) > 50.0) {
-            int32_t stick_y = (int32_t)map_zoom_velocity;
-            if (stick_y > 32767) stick_y = 32767;
-            if (stick_y < -32767) stick_y = -32767;
-            if (abs(stick_y) > abs(*ry)) *ry = stick_y;
-            map_zoom_velocity *= 0.78;
-            if (fabs(map_zoom_velocity) < 100.0) map_zoom_velocity = 0;
-        }
-        if (pulse.kind == ROTATE || pulse.kind == DISTANCE) {
-            *buttons |= pulse.buttons;
-            // Distance D-pad pulses do not own the look stick. R rotation does,
-            // because the game's rotation mode would otherwise rotate both axes.
-            if (pulse.kind == ROTATE && pulse.buttons) *rx = *ry = 0;
-        } else if (pulse.kind == ITEMS && (pulse.queued || pulse.hold || pulse.gap || pulse.rx)) {
-            *rx = pulse.rx;
-            *ry = 0;
-        } else if (items && options.keys && (held_a || held_d)) {
-            *rx = ((held_d != 0) - (held_a != 0)) * 32767;
-            *ry = 0;
-        }
-    }
+void gameplay_tweaks_reset(void) {
+    plat_mutex_lock(&lock);
+    stop_all();
+    held.a = held.d = taken.e = taken.e_was = 0;
+    pad = 0;
     plat_mutex_unlock(&lock);
 }
+
+// ---- questions
+int gameplay_tweaks_available(void) {
+    enter();
+    return leave(set.on);
+}
+
+int gameplay_tweaks_capture_needed(void) {
+    enter();
+    return leave(set.on && (set.rotate || set.distance || set.items || set.map || set.weapons));
+}
+
+int gameplay_tweaks_map_zoom(void) {
+    enter();
+    return leave(set.on && set.map);
+}
+
+int gameplay_tweaks_strip_wheel(uint64_t buttons) {
+    enter();
+    return leave(set.on && (strip.state != CLOSED || (set.items && in_items(buttons))));
+}
+
+void gameplay_tweaks_init(void) { gameplay_tweaks_available(); }

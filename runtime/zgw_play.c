@@ -1,4 +1,4 @@
-// ZGW patches that change how the mod plays: switches under ZGW in the Mods tab (mods.c code_patches), each off by default
+// ZGW patches that change how the mod plays: switches under ZGW in the Mods tab (mods_patches.c code_patches_scan), each off by default
 // and live. The pose menu on the ability wheel is in zgw_wheel.c, the chest mimics are in randomizer.c.
 //
 // - the body pose picked in ZGW's pose menu, held in normal play (MOD_PATCH_POSE_PLAY)
