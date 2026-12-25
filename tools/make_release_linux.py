@@ -549,7 +549,7 @@ def check_programs(out: Path) -> None:
 
 def check_bundle(out: Path) -> None:
     bad = [p.relative_to(out).as_posix() for p in out.rglob('*')
-           if any(tok in p.name for tok in ('hactool', '_tkinter', 'libtcl', 'libtk', 'libXft', 'sv_ttk'))]
+           if any(tok in p.name for tok in ('hactool', '_tkinter.', 'libtcl', 'libtk', 'libXft', 'sv_ttk'))]
     if bad:
         sys.exit('legacy components found in Linux release: ' + ', '.join(bad[:10]))
 
