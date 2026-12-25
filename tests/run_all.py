@@ -57,6 +57,7 @@ TESTS = {
     'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
     'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),
     'platform_test': ('system', 'cc', ['--cc', '<cc>'], 'runs the platform layer under many threads, and with planted faults'),
+    'settings_test': ('system', 'cc', ['--cc', '<cc>', '--mutants'], 'runs the settings on made-up files and machines, and with planted faults'),
     'playtime_read_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the playtime file with the platform layer'),
     'probe_child_timeout_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks deadlines of probe children with real processes'),
     'linux_spawn_reap_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks on Linux that ended children are reaped'),

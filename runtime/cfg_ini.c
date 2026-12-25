@@ -62,9 +62,7 @@ int ini_read(const IniLine *l, IniSpan *key, IniSpan *value) {
 // "# key = value": the example of a setting that totk.ini.example's lines are.
 static int example(IniSpan text, IniSpan *key) {
     IniSpan value;
-    if (!comment(text)) return 0;
-    text = trimmed((IniSpan){text.at + 1, text.n - 1});
-    return !comment(text) && !(text.n && *text.at == '[') && split(text, key, &value);
+    return comment(text) && split(trimmed((IniSpan){text.at + 1, text.n - 1}), key, &value);
 }
 
 // ---- editing
