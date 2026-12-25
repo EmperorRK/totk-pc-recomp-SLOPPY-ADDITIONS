@@ -71,6 +71,7 @@ TESTS = {
     'installer_test':           ('.venv-py314', None, [], ''),
     'hostcheck_test':           ('.venv-py314', None, [], ''),
     'ncz_test':                 ('.venv-py314', None, [], ''),
+    'files_test': ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the file and save modules into unit tests with clang'),
     'zstd_ranges_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks host decoding against protected synthetic memory'),
     'autobuild_code_check': ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the Autobuild code readers and history rules with clang'),
     'romfs_prompts_test':       ('.venv-py314', None, [], ''),

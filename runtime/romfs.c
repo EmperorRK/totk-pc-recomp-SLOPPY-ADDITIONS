@@ -48,6 +48,7 @@
 #include "audio_cat.h"
 #include "platform/platform.h"
 #include "restbl.h"
+#include "sarc.h"
 #include "dialogue_hint.h"
 #include "dream_home.h"
 #include "hud_elements.h"
@@ -878,15 +879,13 @@ int romfs_serve_generated(const char *rel, void *base, void *out, size_t out_n, 
 
 // ---- the resource size table (restbl.c)
 
-// The decompressed size of a file's bytes as the game unpacks them: the content size its zstd frame records (.zs;
-// the game's files and zstd's own tools write it), four times the bytes for a frame without one, else its size.
+// The size of a file's bytes as the game unpacks them: restbl_zs_size for a .zs, else its own.
 static uint64_t content_size(PlatFile *f, uint64_t off, uint64_t size, const char *rel) {
     if (!ends_with(rel, ".zs") || !f) return size;
     uint8_t head[18];
     uint32_t n = size < sizeof head ? (uint32_t)size : (uint32_t)sizeof head;
     if (read_at(f, head, n, off) != n) return size;
-    unsigned long long c = ZSTD_getFrameContentSize(head, n);
-    return c == ZSTD_CONTENTSIZE_ERROR ? size : c == ZSTD_CONTENTSIZE_UNKNOWN ? size * 4 : c;
+    return restbl_zs_size(head, n, size);
 }
 
 // A table from its zstd bytes; NULL when they are not one.
@@ -900,7 +899,7 @@ static Restbl *restbl_unpack(const void *z, size_t n) {
     return t;
 }
 
-// ---- the members of the mods' packs (restbl_pack_raise). The game loads each member of a pack (Pack/**/*.pack.zs, a
+// ---- the members of the mods' packs (restbl_pack_wants). The game loads each member of a pack (Pack/**/*.pack.zs, a
 // SARC archive compressed with a dictionary of Pack/ZsDic.pack.zs) as a resource of its own, in a heap sized by the
 // member's own entry, so a mod that changes a member and ships no table for it (or an older one) leaves the game's
 // entry. A member that outgrew its entry's slack loads, then its heap runs out: TotK 1.4.3 writes through a null
@@ -945,7 +944,7 @@ static int packs_open(Packs *ps) {
     ps->dctx = ZSTD_createDCtx();
     void *z = read_served("Pack/ZsDic.pack.zs", &base, &n, "the members of the mods' packs keep their entries");
     uint8_t *raw = z ? pack_unpack(ps, z, n, &rn) : NULL;
-    int ok = raw && restbl_sarc_each(raw, rn, pack_dict_add, ps) && ps->n;
+    int ok = raw && sarc_each(raw, rn, pack_dict_add, ps) && ps->n;
     free(z);
     free(raw);
     return ok;
@@ -1654,7 +1653,7 @@ static ZSTD_CDict *placement_dict(Packs *ps, const char *keeps) {   // what the 
     ZSTD_CDict *dict = NULL;
     void *z = read_served("Pack/ZsDic.pack.zs", &base, &zn, keeps);
     uint8_t *raw = z ? pack_unpack(ps, z, zn, &n) : NULL;
-    if (raw) restbl_sarc_each(raw, n, random_dict, &dict);
+    if (raw) sarc_each(raw, n, random_dict, &dict);
     free(z);
     free(raw);
     return dict;
@@ -1948,7 +1947,7 @@ static void find_member(const char *name, const uint8_t *data, size_t size, void
 // The member `want` of the unpacked archive raw[0..rn): its bytes in *at, its size in *size. 0 when missing or twice.
 static int layout_member(uint8_t *raw, size_t rn, const char *want, uint8_t **at, size_t *size) {
     LayoutMember m = {.want = want, .raw = raw};
-    if (!restbl_sarc_each(raw, rn, find_member, &m) || m.count != 1) return 0;
+    if (!sarc_each(raw, rn, find_member, &m) || m.count != 1) return 0;
     *at = raw + m.off, *size = m.size;
     return 1;
 }

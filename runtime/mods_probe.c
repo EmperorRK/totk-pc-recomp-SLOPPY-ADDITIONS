@@ -1,5 +1,5 @@
 // --probe-mods: the mods folder scan, its order and switches (mods.c). Builds a mods folder of its own next to totk.exe,
-// scans it and removes it. Also the resource size table's entries of the members of the mods' packs (restbl_probe.c).
+// scans it and removes it. Also the edits to the screen layouts (layout_probe.c).
 // Needs no game files.
 #include <stdio.h>
 #include <string.h>
@@ -10,7 +10,6 @@
 #include "texpacks.h"
 #include "platform/platform.h"
 #include "plugin_writes.h"
-#include "restbl.h"
 
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; fprintf(stderr, "FAIL mods: %s\n", what); } } while (0)
@@ -773,6 +772,6 @@ int probe_mods(void) {
     probe_patches(root);
     mods_probe_plugins(NULL, NULL);
     printf("mods: %s\n", fails ? "FAIL" : "ok");
-    int table = restbl_probe();
-    return fails || table ? 1 : 0;
+    int layouts = layout_probe();
+    return fails || layouts ? 1 : 0;
 }

@@ -510,6 +510,7 @@ int plugins_heap_known(void);                              // plugin_init.c: eve
 int probe_cfg(void);                                       // cfg_probe.c
 int probe_dpi(void);                                       // dpi_probe_win.c (Windows only)
 int probe_mods(void);                                      // mods_probe.c
+int layout_probe(void);                                    // layout_probe.c, a part of probe_mods
 void discord_init(void);                                   // discord_rpc.c: the Rich Presence thread, game runs only
 void playtime_init(void);                                  // playtime.c: the play time thread, game runs only
 void playtime_save(void);                                  // playtime.c: writes <profile>/playtime.txt; at exit

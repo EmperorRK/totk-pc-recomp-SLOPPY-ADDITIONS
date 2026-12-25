@@ -29,7 +29,7 @@
 
 #include "cfg.h"
 #include "host.h"
-#include "restbl.h"
+#include "sarc.h"
 #endif
 
 // ---- the settings
@@ -694,7 +694,7 @@ static void member_patch(const char *name, const uint8_t *data, size_t size, voi
 
 static int pack_patch(uint8_t *raw, size_t size, void *ctx) {
     PackCtx *c = ctx;
-    if (!restbl_sarc_each(raw, size, member_patch, c)) {
+    if (!sarc_each(raw, size, member_patch, c)) {
         rt_log("scenery: the pack is not a SARC archive; the game keeps its own");
         return 0;
     }
@@ -776,7 +776,7 @@ static void ecocat_find(const char *name, const uint8_t *data, size_t size, void
 // 1 when it did.
 static int sky_biomes_apply(uint8_t **raw, size_t *rn, const Dicts *d) {
     Tables t = {0};
-    if (!restbl_sarc_each(*raw, *rn, ecocat_find, &t) || !t.at[0] || !t.at[1]) {
+    if (!sarc_each(*raw, *rn, ecocat_find, &t) || !t.at[0] || !t.at[1]) {
         rt_log("scenery: sky biomes: Bootup has no Ecosystem/Sky.ecocat.byml and Ground.ecocat.byml; skies stay");
         return 0;
     }
@@ -817,7 +817,7 @@ static int repack_with(const char *what, const void *in, size_t n, const void *z
     size_t rn = 0;
     unsigned long long dn = ZSTD_getFrameContentSize(zsdic, zsdic_n);
     if (dn == ZSTD_CONTENTSIZE_UNKNOWN || dn == ZSTD_CONTENTSIZE_ERROR || dn > MAX_RAW || !(dics = malloc((size_t)dn)) ||
-        ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn || !restbl_sarc_each(dics, (size_t)dn, dict_add, &d)) {
+        ZSTD_decompress(dics, (size_t)dn, zsdic, zsdic_n) != dn || !sarc_each(dics, (size_t)dn, dict_add, &d)) {
         rt_log("%s: cannot read Pack/ZsDic.pack.zs", what);
         goto done;
     }

@@ -21,7 +21,7 @@
 #ifndef PLAYER_FADE_NO_RUNTIME
 #include "cfg.h"
 #include "host.h"
-#include "restbl.h"
+#include "sarc.h"
 #endif
 
 static int u32_at(const uint8_t *p, size_t n, size_t off, uint32_t *v) {
@@ -86,7 +86,7 @@ static void member_patch(const char *name, const uint8_t *data, size_t size, voi
 
 static int pack_patch(uint8_t *raw, size_t size, void *ctx) {
     FadeCtx *c = ctx;
-    if (!restbl_sarc_each(raw, size, member_patch, c)) {
+    if (!sarc_each(raw, size, member_patch, c)) {
         rt_log("player fade: the pack is not a SARC archive; the player fades near the camera as in the game");
         return 0;
     }
