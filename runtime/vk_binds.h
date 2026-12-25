@@ -55,8 +55,6 @@ void vkb_forget_pipelines(VkBinds *b);  // the VkPipeInfos are about to go
 void vkb_draw(VkBinds *b, VkExec *ex, const VkPipeInfo *info, uint32_t base_instance, uint64_t alias);
 void vkb_dispatch(VkBinds *b, VkExec *ex, const VkPipeInfo *info);
 
-// The fragment texture slots the pipeline of the last vkb_draw reads; NULL after vkb_forget.
-const uint64_t *vkb_fragment_textures(const VkBinds *b);
 VkbCounts vkb_take_counts(VkBinds *b);
 
 // The slot whose address c0 of the stage holds where the shader looks for this buffer, -1 for none. *uniform: one of the

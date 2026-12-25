@@ -1098,8 +1098,8 @@ static void clear_ds(VkExec *ex, const p_clear_ds *c) {
 // that may write a storage buffer or image (pass_storage), which only a full barrier makes visible, or the barrier asks for
 // more than those two bits, or the feedback layout is not in use, or a target is a 3D BC stand-in (its texture gets the
 // pass's writes only at the pass end, bc_copy_back). The reads the by-region barrier does not cover end the pass at the
-// draw that makes them (vk_exec_draw.c merge_guard), and so do reads of a target the draw does not write itself
-// (vk_exec_draw.c merge_unwritten_reads): the by-region barrier orders only reads of the pixel a fragment writes, while
+// draw that makes them (vk_passreads.c vkpr_unordered), and so do reads of a target the draw does not write itself
+// (vkpr_kept): the by-region barrier orders only reads of the pixel a fragment writes, while
 // NVN's ORDER_FRAGMENTS orders every pixel (ORDER_FRAGMENTS_TILED is the per-region one). What stays merged is a draw
 // that samples a target it also writes, which Savage Wind runs the same way on every GPU. If such a draw read a
 // neighbouring pixel, it would rely on the driver running the barrier for the whole target, as RADV and the desktop
@@ -1648,7 +1648,7 @@ static void chunk_record(Rec *r, int k) {
     vk_mem_count_local(r->traffic);
     int ts = vk_sync_ts_open(ex->cb);
     copy_state(ex, &c->st);
-    ex->rt_resolved = 0, ex->dirty = VK_EXEC_DIRTY_ALL, ex->tex_serial++, ex->fs_tex_serial++, ex->fb_fs = NULL;
+    ex->rt_resolved = 0, ex->dirty = VK_EXEC_DIRTY_ALL, ex->tex_serial++, ex->fs_tex_serial++;
     vk_exec_draw_new_cb(ex);
     ex->chunked = 1, ex->upd = SC.upd, ex->cond = SC.cond, ex->jobs = SC.jobs, ex->njobs = c->job_end;
     ex->upd_n = c->upd_n, ex->cond_i = c->cond_i, ex->job_i = c->job_i, ex->drop_n = c->drop_n, ex->pos = c->pos;

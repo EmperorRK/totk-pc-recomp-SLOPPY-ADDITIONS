@@ -317,7 +317,7 @@ static void run(const char *setting, int steps) {
             }
             ex->chunked = rnd(8) == 0, renamed = 0;
         }
-        if (rnd(40000) == 0) { vkb_forget_pipelines(b), forgot = 1; CHECK(!vkb_fragment_textures(b)); }
+        if (rnd(40000) == 0) { vkb_forget_pipelines(b), forgot = 1; }
         vk_mem_counting = step % 30000 > 29000;
         moves = 0;
         int quiet = rnd(4) == 0, id = quiet ? last : (int)rnd(4) ? last - last % 10 + (int)rnd(10) : (int)rnd(PIPES);
@@ -351,12 +351,6 @@ static void run(const char *setting, int steps) {
         verify(p, 0, &start);
         CHECK(ex->recorded - r0 == cmds - c0);
         memset(&ex->dirt, 0, sizeof ex->dirt);
-        const uint64_t *tex = vkb_fragment_textures(b);
-        for (uint32_t i = 0; i < p->n_bindings; i++) {
-            const VkPipeBinding *x = &p->bindings[i];
-            for (int k = 0; k < x->count && x->kind == GFX_RES_TEX && x->stage == GFX_STAGE_FS; k++)
-                if (x->res->slot + k < 128) CHECK(tex[(x->res->slot + k) >> 6] >> ((x->res->slot + k) & 63) & 1);
-        }
         // Nothing changed since the draw before: only what is made for every draw may be made, and nothing recorded
         if (quiet && !forgot && !ex->chunked && !vk_mem_counting && step % 20000 > 3000 && !strcmp(setting, "1")) {
             uint64_t each = 0;

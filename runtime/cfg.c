@@ -2126,7 +2126,7 @@ static const CfgMeta metas[] = {
     // The group switches (GROUPS below): a member read takes its group's row when the group is unset (cfg_get)
     {"BIND_INC", "1", "0|1|check", RESTART},
     {"BIND_FAST", "1", "0|1|check|ab", RESTART},
-    {"DRAW_MEMO", "1", "0|1|check|ab", RESTART},
+    {"DRAW_MEMO", "1", "0|1|ab", RESTART},
     {"USNAP_FAST", "1", "0|1|check|ab", RESTART},
     {"REC_COPY", "1", "0|1|check|ab", RESTART},
     {"TEX_MEMO", "1", "0|1", RESTART},
@@ -2987,7 +2987,7 @@ int cfg_recommended_preset(const char *gpu_name, int mon_w, int mon_h, char *lab
 }
 
 // Performance switches that only make sense together are set as one group switch (docs/settings.md). The runtime
-// keeps reading each member under its own key (cfg_get("TOTK_FB_KEY"), rt_knob("FB_KEY")), and the code's
+// keeps reading each member under its own key (rt_knob("DRAWREST")), and the code's
 // comments name the members by those keys; raw_get resolves a member key to its group's, so every member takes the
 // group's value and a member key set in the environment or totk.ini does nothing (the members are not in known[]). A
 // group that keeps a member's name (TOTK_USNAP_FAST) is not listed for that member. A group neither
@@ -2995,7 +2995,6 @@ int cfg_recommended_preset(const char *gpu_name, int mon_w, int mon_h, char *lab
 // each member key with it, so a member's own fallback (rt_knob's def) never applies and one row turns a group on or
 // off by default.
 static const struct { const char *member, *group; } GROUPS[] = {
-    {PREFIX "FB_KEY", PREFIX "DRAW_MEMO"},
     {PREFIX "DRAWREST", PREFIX "DRAW_MEMO"},
     {PREFIX "USNAP_HINT", PREFIX "USNAP_FAST"},
     {PREFIX "USNAP_BINDS", PREFIX "USNAP_FAST"},

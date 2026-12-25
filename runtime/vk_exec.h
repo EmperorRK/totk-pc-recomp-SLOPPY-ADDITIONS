@@ -58,9 +58,9 @@ typedef struct {
     uint64_t passes, draws_seen, draws, clears, copies, dispatches, submits;
     uint64_t barrier_bit[8];                  // the game's Barrier calls that carry NVN barrier bit 0..7 (TOTK_TRACE=gfx)
     uint64_t barrier_merged;                  // the game's Barrier calls the open pass went on through (barrier_merge)
-    uint64_t barrier_undone;                  // passes a draw then ended for a read the merge cannot order (merge_guard)
+    uint64_t barrier_undone;                  // passes a draw then ended for a read the merge cannot order (vkpr_unordered)
     uint64_t undone_color, undone_depth;      // of those, for sampling a colour target / the depth target the draw does
-                                              // not write itself (vk_exec_draw.c merge_unwritten_reads)
+                                              // not write itself (vkpr_kept)
     uint64_t pass_end_rt, pass_end_barrier;   // passes ended by other render targets, by the game's own Barrier (TOTK_TRACE=gfx)
     uint64_t fb_draws, fb_barriers, fb_restarts, fb_layouts;   // feedback loops: draws sampling a written target of
                                                                // their pass, in-pass barriers, pass restarts, layout
@@ -230,14 +230,10 @@ typedef struct VkExec {
     uint32_t fbl_mask;                   // attachments of the open pass in that layout: bit i colour i, bit 8 depth
     uint32_t fb_dirty;                   // attachments of the open pass written by a draw or clear since the pass began
                                          // or the last in-pass barrier
-    const void *fb_fs;                   // feedback_scan's memo: fragment shader, texture bind serial, pass serial
-    uint32_t fb_serial, fb_pass, fb_sampled;
     // barrier_merge (vk_exec.c barrier_merges): bmerge is TOTK_BARRIER_MERGE, read once when the context is reset;
     // pass_storage: a draw of the open pass may write a storage buffer or image; pass_merged: the open pass went on
     // through a game Barrier. Both are cleared by the full barrier of every pass begin (barrier_to).
     uint8_t bmerge, pass_storage, pass_merged;
-    const void *bm_vs;                   // merge_guard's memo: vertex shader, texture bind serial, pass serial, answer
-    uint32_t bm_serial, bm_pass, bm_hit;
     uint32_t tex_serial, fs_tex_serial, pass_serial;    // bumped by texture/image binds, FS texture binds and pass begin
     // TOTK_BIND_INC (vk_exec_draw.c): the slots the bind ops changed since this context's last prepared draw, cleared
     // by that draw; vk_exec_draw_new_cb and copy_state set every bit. pipe_gen: bumped by every write that changes
@@ -377,7 +373,7 @@ void vk_c0_fill(uint8_t bank[VK_C0_BYTES], int stage, const p_bind_buf ssbo[16],
 // vk_exec_draw.c: OP_DRAW, OP_DRAW_IDX, OP_DISPATCH, OP_BIND_* (program, state, vattr, vstream, vbuf, ubo, ssbo, tex,
 // samp, img), OP_UPDATE_UB, OP_DRAW_IDX_IND, OP_DISPATCH_IND. payload: nvn_op_payload of the record.
 void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload);
-void vk_exec_bind(VkExec *ex, uint32_t op, const void *payload);   // a bind op's writes into ex
+void vk_exec_bind(VkExec *ex, uint32_t op, const void *payload);   // vk_bind.c: a bind op's writes into ex
 // The aspect a sampled view of img reads (vk_views.c vkv_spec): stencil for a view in STENCIL depth-stencil mode.
 const VkTexImage *vk_exec_snapshot_of(const VkExec *ex, VkImage image);   // the copy the draw being prepared samples instead, or NULL
 VkImageAspectFlags vk_exec_view_aspect(const VkTexImage *img, const view_t *v, int hv);

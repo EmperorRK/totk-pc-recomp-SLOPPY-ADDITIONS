@@ -19,7 +19,6 @@ typedef struct {
     uint32_t n, first;          // first: items [0, first) are VKB_FIRST
     uint32_t count[2];          // descriptors per set
     Cells reads[2];             // by its VKB_KEPT items
-    uint64_t fragment_tex[2];
     int each;                   // has VKB_EACH items the stamps matter to
     VkbItem item[];
 } Plan;
@@ -84,7 +83,6 @@ void vkb_forget_pipelines(VkBinds *b) {
     b->plans = NULL, b->cap = b->n_plans = 0, b->plan = NULL;
 }
 
-const uint64_t *vkb_fragment_textures(const VkBinds *b) { return b->plan ? b->plan->fragment_tex : NULL; }
 
 VkbCounts vkb_take_counts(VkBinds *b) {
     VkbCounts c = b->c;
@@ -158,8 +156,6 @@ static Plan *plan_new(const VkPipeInfo *info) {
                               .stage = b->stage == GFX_STAGE_VS ? NVN_STAGE_VS : b->stage == GFX_STAGE_FS ? NVN_STAGE_FS : NVN_STAGE_CS};
                 classify(&it, b);
                 if ((it.when == VKB_FIRST) != written) continue;
-                if (it.kind == VKB_TEXTURE || it.kind == VKB_TEXELS)
-                    if (it.stage == NVN_STAGE_FS && within(it.slot, 128)) p->fragment_tex[it.slot >> 6] |= 1ull << (it.slot & 63);
                 if (it.when == VKB_KEPT) {
                     // A cell has room for one descriptor of a draw, and there are cells for the two stages of draws only
                     uint64_t bit = 1ull << (it.cell & 63);
