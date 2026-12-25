@@ -1,4 +1,5 @@
-// --probe-draw-distance: the draw distance rules (draw_distance.c) on tables made here. Needs no game files.
+// --probe-draw-distance: the draw distance rules (draw_distance.c) on small files made here, sound and damaged ones.
+// Needs no game files.
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -6,133 +7,130 @@
 
 #include "host.h"
 
-static int fails;
-#define CHECK(c, what) do { if (!(c)) { fails++; fprintf(stderr, "FAIL draw_distance: %s\n", what); } } while (0)
-#define NEAR(a, b) (fabs((double)(a) - (double)(b)) < 1e-4)
+typedef struct { uint8_t at[1024]; uint32_t n; } File;
 
-static void put32(uint8_t *p, size_t at, uint32_t v) {
-    memcpy(p + at, &v, 4);
+static uint32_t bytes(File *f, const void *data, uint32_t n) {
+    uint32_t at = f->n;
+    memcpy(f->at + at, data, n);
+    f->n = (at + n + 3) & ~3u;
+    return at;
+}
+static uint32_t word(File *f, uint32_t v) { return bytes(f, &v, 4); }
+static void set(File *f, uint32_t at, uint32_t v) { memcpy(f->at + at, &v, 4); }
+static uint32_t bits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
+static float number(const File *f, uint32_t at) { float v; memcpy(&v, f->at + at, 4); return v; }
+
+// A BYML string table; its place
+static uint32_t strings(File *f, const char *const *s, uint32_t n) {
+    uint32_t table = word(f, n << 8 | 0xc2), slots = f->n;
+    f->n += 4 * (n + 1);
+    for (uint32_t i = 0; i < n; i++) set(f, slots + 4 * i, bytes(f, s[i], (uint32_t)strlen(s[i]) + 1) - table);
+    set(f, slots + 4 * n, f->n - table);
+    return table;
 }
 
-static float read_float(const uint8_t *p, size_t at) {
-    float v;
-    memcpy(&v, p + at, 4);
-    return v;
-}
+enum { ACTORS = 5 };   // the types of five elements need padding before their values
+typedef struct { File f; uint32_t keys, names, shown[ACTORS], loaded[ACTORS]; } Actors;
 
-static void entry_bits(uint8_t *p, size_t at, unsigned key, uint8_t type, uint32_t bits) {
-    p[at] = (uint8_t)key;
-    p[at + 1] = (uint8_t)(key >> 8);
-    p[at + 2] = (uint8_t)(key >> 16);
-    p[at + 3] = type;
-    memcpy(p + at + 4, &bits, 4);
-}
-
-static uint32_t f32_bits(float f) {
-    uint32_t bits;
-    memcpy(&bits, &f, 4);
-    return bits;
-}
-
-// A BYML root with three dictionary types and one byte of padding before the offsets.
-static size_t build_actor_table(uint8_t *p, const char *cat, float display, float load) {
-    memset(p, 0, 0x148);
-    memcpy(p, "YB", 2);
-    p[2] = 7;
-    put32(p, 4, 0x40);
-    put32(p, 8, 0x90);
-    put32(p, 12, 0xd8);
-    put32(p, 0x40, 0x3c2);
-    put32(p, 0x44, 0x18);
-    put32(p, 0x48, 0x28);
-    put32(p, 0x4c, 0x38);
-    strcpy((char *)p + 0x58, "Category");
-    strcpy((char *)p + 0x68, "DisplayRadius");
-    strcpy((char *)p + 0x78, "LoadRadius");
-    put32(p, 0x90, 0x1c2);
-    put32(p, 0x94, 8);
-    strcpy((char *)p + 0x98, cat);
-    put32(p, 0xd8, 0x3c0);
-    put32(p, 0xdc, 0x00c1c1c1);
-    for (size_t i = 0; i < 3; i++) {
-        size_t record = 0xeC + 28 * i;
-        put32(p, 0xe0 + 4 * i, (uint32_t)record);
-        put32(p, record, 0x3c1);
-        entry_bits(p, record + 4, 0, 0xa0, 0);
-        entry_bits(p, record + 12, 1, 0xd2, f32_bits(display));
-        entry_bits(p, record + 20, 2, 0xd2, f32_bits(load));
+static Actors actors(const char *category, float shown, float loaded) {
+    static const char *const keys[] = {"Category", "DisplayRadius", "LoadRadius"};
+    static const uint8_t dicts[ACTORS] = {0xc1, 0xc1, 0xc1, 0xc1, 0xc1};
+    Actors a = {0};
+    File *f = &a.f;
+    bytes(f, "YB\7\0", 4);
+    f->n = 16;
+    set(f, 4, a.keys = strings(f, keys, 3));
+    set(f, 8, a.names = strings(f, &category, 1));
+    set(f, 12, word(f, ACTORS << 8 | 0xc0));
+    bytes(f, dicts, sizeof dicts);
+    uint32_t records = f->n;
+    f->n += 4 * ACTORS;
+    for (int i = 0; i < ACTORS; i++) {
+        set(f, records + 4 * (uint32_t)i, word(f, 3 << 8 | 0xc1));
+        word(f, 0u | 0xa0u << 24), word(f, 0);
+        word(f, 1u | 0xd2u << 24), a.shown[i] = word(f, bits(shown));
+        word(f, 2u | 0xd2u << 24), a.loaded[i] = word(f, bits(loaded));
     }
-    return 0x140;
+    return a;
 }
 
-static size_t build_lod_pack(uint8_t *p, uint32_t scale) {
-    memset(p, 0, 0xc0);
-    memcpy(p, "SARC", 4);
-    put32(p, 4, 0xfeff0014);
-    put32(p, 12, 0x80);
-    memcpy(p + 0x14, "SFAT", 4);
-    put32(p, 0x18, 0x1000c);
-    put32(p, 0x24, 0x01000000);
-    put32(p, 0x2c, 0x40);
-    memcpy(p + 0x30, "SFNT", 4);
-    strcpy((char *)p + 0x38, "Component/LODParam/Test.bgyml");
-    memcpy(p + 0x80, "YB", 2);
-    p[0x82] = 7;
-    put32(p, 0x84, 0x10);
-    put32(p, 0x8c, 0x34);
-    put32(p, 0x90, 0x1c2);
-    put32(p, 0x94, 8);
-    strcpy((char *)p + 0x98, "AreaMiddle0DistanceScale");
-    put32(p, 0xb4, 0x1c1);
-    entry_bits(p, 0xb8, 0, 0xd1, scale);
-    return 0xc0;
+typedef struct { File f; uint32_t end, middle; } Pack;   // the place of the member's end and of its number
+
+static Pack lod_pack(const char *member, uint32_t middle) {
+    static const char *const key = "AreaMiddle0DistanceScale";
+    Pack p = {0};
+    File *f = &p.f, table = {0};
+    bytes(&table, "YB\7\0", 4);
+    table.n = 16;
+    set(&table, 4, strings(&table, &key, 1));
+    set(&table, 12, word(&table, 1 << 8 | 0xc1));
+    word(&table, 0u | 0xd1u << 24);
+    uint32_t value = word(&table, middle);
+    bytes(f, "SARC", 4), word(f, 0xfeff0014), word(f, 0), word(f, 0), word(f, 0x100);
+    bytes(f, "SFAT", 4), word(f, 1 << 16 | 12), word(f, 0x65);
+    word(f, 0), word(f, 1 << 24), word(f, 0), p.end = word(f, table.n);
+    bytes(f, "SFNT", 4), word(f, 8), bytes(f, member, (uint32_t)strlen(member) + 1);
+    set(f, 12, f->n);
+    p.middle = bytes(f, table.at, table.n) + value;
+    set(f, 8, f->n);
+    return p;
 }
 
 int probe_draw_distance(void) {
-    uint8_t buf[1024];
-    const char *cats[] = {"MapStatic", "MapMerged", "MapActive", "MapActiveNearOnly",
-                          "ObjectGeneral", "ObjectGeneralActive", "ObjectStatic", "ObjectImmortal", "Cave"};
-    for (size_t i = 0; i < sizeof cats / sizeof *cats; i++) {
-        size_t n = build_actor_table(buf, cats[i], 100.0f, 150.0f);
-        CHECK(draw_distance_patch_actor_table(buf, n, 1) == 3, "subtle changes all three display radii");
-        for (size_t j = 0; j < 3; j++) {
-            CHECK(NEAR(read_float(buf, 0xfc + 28 * j), 120.0f), "each display radius grows");
-            CHECK(NEAR(read_float(buf, 0x104 + 28 * j), 150.0f), "already-wide load radii stay");
+    int bad = 0;
+#define MUST(c) do { if (!(c)) bad++, fprintf(stderr, "FAIL draw_distance: line %d: %s\n", __LINE__, #c); } while (0)
+    static const char *const scenery[] = {"MapStatic", "MapMerged", "MapActive", "MapActiveNearOnly", "ObjectGeneral",
+                                          "ObjectGeneralActive", "ObjectStatic", "ObjectImmortal", "Cave"};
+    static const struct { int preset; float shown, loaded, want_shown, want_loaded; int changed; } radii[] = {
+        {0, 100, 150, 100, 150, 0},            // off
+        {1, 100, 150, 120, 150, 1},            // loaded far enough already
+        {2, 100, 150, 135, 155, 2},
+        {3, 100, 100, 150, 170, 2},
+        {3, 900, 940, 1000, 1020, 2},          // the most there is
+        {3, 900, 1100, 1000, 1100, 1},         // never less than it was
+        {3, 1000, 1010, 1000, 1010, 0},
+        {1, NAN, 150, NAN, 150, 0},
+        {1, 100, INFINITY, 100, INFINITY, 0},
+        {1, -5, 150, -5, 150, 0},
+    };
+    for (size_t r = 0; r < sizeof radii / sizeof *radii; r++) {
+        Actors a = actors(scenery[r % 9], radii[r].shown, radii[r].loaded);
+        MUST(draw_distance_patch_actor_table(a.f.at, a.f.n, radii[r].preset) == ACTORS * radii[r].changed);
+        for (int i = 0; i < ACTORS; i++) {
+            float shown = number(&a.f, a.shown[i]), loaded = number(&a.f, a.loaded[i]);
+            MUST(isnan(shown) ? isnan(radii[r].want_shown) : fabsf(shown - radii[r].want_shown) < 1e-3f);
+            MUST(loaded == radii[r].want_loaded || fabsf(loaded - radii[r].want_loaded) < 1e-3f);
         }
     }
-
-    size_t n = build_actor_table(buf, "MapStatic", 100.0f, 150.0f);
-    CHECK(draw_distance_patch_actor_table(buf, n, 2) == 6, "balanced changes display and load radii");
-    CHECK(NEAR(read_float(buf, 0xfc), 135.0f), "balanced display radius");
-    CHECK(NEAR(read_float(buf, 0x104), 155.0f), "balanced load radius");
-    n = build_actor_table(buf, "MapStatic", 900.0f, 1100.0f);
-    CHECK(draw_distance_patch_actor_table(buf, n, 3) == 3, "extended respects the display cap");
-    CHECK(NEAR(read_float(buf, 0xfc), 1000.0f), "display capped at 1000");
-    CHECK(NEAR(read_float(buf, 0x104), 1100.0f), "existing wider load radius stays");
-    CHECK(!draw_distance_patch_actor_table(buf, n, 0), "off changes nothing");
-
-    n = build_actor_table(buf, "Dynamic", 100.0f, 150.0f);
-    CHECK(!draw_distance_patch_actor_table(buf, n, 1), "dynamic actors are skipped");
-    n = build_actor_table(buf, "MapStatic", NAN, 150.0f);
-    CHECK(!draw_distance_patch_actor_table(buf, n, 1), "nonfinite radii are skipped");
-    put32(buf, 0x94, UINT32_MAX);
-    CHECK(draw_distance_patch_actor_table(buf, n, 1) < 0, "out-of-range category is rejected");
-    n = build_actor_table(buf, "MapStatic", 100.0f, 150.0f);
-    buf[n - 1] = 'x';
-    put32(buf, 0x44, (uint32_t)(n - 1 - 0x40));
-    CHECK(draw_distance_patch_actor_table(buf, n, 1) < 0, "unterminated key is rejected");
-
-    n = build_lod_pack(buf, 5);
-    CHECK(draw_distance_patch_lod_pack(buf, n, 3) == 1, "extended grows the middle LOD band");
-    CHECK(buf[0xbc] == 8, "extended LOD scale");
-    CHECK(!draw_distance_patch_lod_pack(buf, n, 1) && buf[0xbc] == 8, "existing higher LOD scale stays");
-    put32(buf, 0x2c, UINT32_MAX);
-    CHECK(draw_distance_patch_lod_pack(buf, n, 3) < 0, "out-of-range SARC member is rejected");
-
-    if (fails) {
-        fprintf(stderr, "draw_distance probe: %d failures\n", fails);
-        return 1;
+    for (size_t i = 0; i < 9; i++) {
+        Actors a = actors(scenery[i], 100, 100);
+        MUST(draw_distance_patch_actor_table(a.f.at, a.f.n, 1) == 2 * ACTORS);
     }
-    fprintf(stderr, "draw_distance probe: all ok\n");
-    return 0;
+    Actors a = actors("Dynamic", 100, 100);
+    MUST(draw_distance_patch_actor_table(a.f.at, a.f.n, 1) == 0);
+
+    // Damaged tables: a name outside its table, a key without an end, a record outside the file, no BYML at all
+    a = actors("Cave", 100, 100);
+    set(&a.f, a.names + 4, UINT32_MAX);
+    MUST(draw_distance_patch_actor_table(a.f.at, a.f.n, 1) < 0);
+    a = actors("Cave", 100, 100);
+    a.f.at[a.f.n - 1] = 'x';
+    set(&a.f, a.keys + 4, a.f.n - 1 - a.keys);
+    MUST(draw_distance_patch_actor_table(a.f.at, a.f.n, 1) < 0);
+    a = actors("Cave", 100, 100);
+    MUST(draw_distance_patch_actor_table(a.f.at, a.loaded[ACTORS - 1], 1) < 0);
+    MUST(draw_distance_patch_actor_table("no table of any kind", 20, 1) < 0);
+
+    Pack p = lod_pack("Component/LODParam/Test.bgyml", 5);
+    MUST(draw_distance_patch_lod_pack(p.f.at, p.f.n, 0) == 0 && p.f.at[p.middle] == 5);
+    MUST(draw_distance_patch_lod_pack(p.f.at, p.f.n, 3) == 1 && p.f.at[p.middle] == 8);
+    MUST(draw_distance_patch_lod_pack(p.f.at, p.f.n, 1) == 0 && p.f.at[p.middle] == 8);   // further already
+    set(&p.f, p.end, UINT32_MAX);
+    MUST(draw_distance_patch_lod_pack(p.f.at, p.f.n, 3) < 0);
+    p = lod_pack("Component/Other/Test.bgyml", 5);
+    MUST(draw_distance_patch_lod_pack(p.f.at, p.f.n, 3) == 0);
+#undef MUST
+    if (bad) fprintf(stderr, "draw_distance probe: %d failures\n", bad);
+    else fprintf(stderr, "draw_distance probe: all ok\n");
+    return bad != 0;
 }

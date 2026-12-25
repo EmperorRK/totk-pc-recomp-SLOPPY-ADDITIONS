@@ -106,7 +106,7 @@ static void place_image(const Nso *nso, const char *name, uint64_t base) {
     }
 }
 
-// These two are for plugin_init.c, which puts rtld where a plugin's search through memory expects it. Nothing links or runs it.
+// These two are for plugin_env.c, which puts rtld where a plugin's search through memory expects it. Nothing links or runs it.
 uint64_t ldr_nso_size(const char *folder, const char *name, int early) {
     Nso nso;
     char path[1024];
@@ -283,8 +283,8 @@ static void load_module(Module *m, const RtLayoutEntry *entry, const uint8_t *fi
     m->bound = allocated(2ull * m->symbol_count, sizeof *m->bound);
 }
 
-// Plugins whose file is gone, their mod having been removed: the game should be built again without them (cheats.c
-// rebuild_if_needed). Their paths go into the key by which that is asked for once only.
+// Plugins whose file is gone, their mod having been removed: the game should be built again without them (mods_rebuild.c
+// mods_rebuild_start). Their paths go into the key by which that is asked for once only.
 static int gone_count;
 static uint32_t gone_key = 0x811c9dc5;   // FNV-1a
 #define FNV_STEP(hash, byte) (((hash) ^ (byte)) * 0x01000193u)
@@ -327,7 +327,7 @@ static Binding resolve(Module *m, uint32_t symbol, int jump) {
     int defined_here = m->symbols[symbol].section != 0;
     uint64_t guest = defined_here ? m->pub.base + m->symbols[symbol].value : ldr_symbol(name);
     GuestFn override = hostfn_override(name), observer = jump ? hostfn_observer(name) : NULL;
-    // A plugin's calls to other modules are counted by name (plugin_init.c), whatever they reach. Calls to a function of its
+    // A plugin's calls to other modules are counted by name (plugin_env.c), whatever they reach. Calls to a function of its
     // own are no such calls, although a plugin that exports it makes them through the PLT too.
     int counted = jump && m->pub.plugin && ldr_plugin_import && (override || !defined_here);
     Binding b;

@@ -19,7 +19,7 @@ void ldr_load(const char *exefs);
 int ldr_count(void);
 const RtLoaded *ldr_module(int i);
 int ldr_plugin_count(void);
-extern GuestFn ldr_plugin_import;          // if set before ldr_load, all functions a plugin imports go here (plugin_init.c)
+extern GuestFn ldr_plugin_import;          // if set before ldr_load, all functions a plugin imports go here (plugin_env.c)
 // The runtime library is built before a player's mods are known, so it cannot use the number of modules in layout.h
 #define RT_MAX_MODULES 32
 

@@ -3,7 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "cfg.h"
 #include "cheats.h"
+#include "host.h"
+#include "mods.h"
 #include "platform/platform.h"
 #ifdef _WIN32
 #define SEP "\\"
@@ -11,12 +14,24 @@
 #define SEP "/"
 #endif
 
-typedef struct { CheatInfo info; } FixtureCheat;
-static FixtureCheat cheat_storage[2], *g_cheats = cheat_storage;
-static int g_n, pending_patches, removed_plugins;
+static int waiting_cheats, pending_patches, pending_merges, removed_plugins;
 static char g_dir[PLAT_PATH_MAX];
+int cheats_waiting(uint32_t *key) { *key ^= (uint32_t)waiting_cheats; return waiting_cheats; }
 int mods_exefs_pending(uint32_t *key) { *key ^= (uint32_t)pending_patches; return pending_patches; }
+int mods_merge_pending(uint32_t *key) { *key ^= (uint32_t)pending_merges; return pending_merges; }
 int ldr_plugins_gone(uint32_t *key) { *key ^= (uint32_t)removed_plugins; return removed_plugins; }
+int plat_exe_path(char *out, size_t cap) { return g_dir[0] && snprintf(out, cap, "%stotk.exe", g_dir) < (int)cap; }
+
+// Only the start of a rebuild uses these, which tests/cheats_files_check.py checks
+const RtConfig *rt_config(void) { abort(); }
+const char *cfg_value(const char *name) { (void)name; abort(); }
+uint8_t *plat_file_read(const char *path, uint64_t *size) { (void)path; (void)size; abort(); }
+int plat_file_write(const char *path, const void *data, size_t n) { (void)path; (void)data; (void)n; abort(); }
+int plat_spawn(const char *const *argv, const char *cwd) { (void)argv; (void)cwd; abort(); }
+void plat_exit(int code) { exit(code); }
+void prof_write(void) {}
+void rt_log(const char *fmt, ...) { (void)fmt; }
+
 int plat_file_exists(const char *path) {
     FILE *file = fopen(path, "rb");
     if (!file) return 0;
@@ -24,8 +39,6 @@ int plat_file_exists(const char *path) {
     return 1;
 }
 int plat_fs_unlink(const char *path) { return remove(path) ? PLAT_FS_ERROR : PLAT_FS_OK; }
-
-#include "rebuild_functions.c"
 
 static int checks, failures;
 #define CHECK(condition, name) do { \
@@ -62,12 +75,12 @@ int main(int argc, char **argv) {
     pending_patches = 1;
     CHECK(cheats_rebuild_pending(), "pending ExeFS patches still expose the rebuild button");
     pending_patches = 0;
-    g_n = 1;
-    g_cheats[0].info.kind = CHEAT_REBUILD;
+    pending_merges = 1;
+    CHECK(cheats_rebuild_pending(), "a merge that waits exposes the rebuild button");
+    pending_merges = 0;
+    waiting_cheats = 1;
     CHECK(cheats_rebuild_pending(), "a pending code cheat still exposes the rebuild button");
-    g_cheats[0].info.kind = CHEAT_DATA;
-    CHECK(!cheats_rebuild_pending(), "an unrelated data cheat does not require a rebuild");
-    g_n = 0;
+    waiting_cheats = 0;
     removed_plugins = 1;
     if (remove(command)) return 2;
     CHECK(!cheats_rebuild_pending(), "a missing rebuild command leaves the button unavailable");

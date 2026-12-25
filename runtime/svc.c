@@ -83,7 +83,7 @@ static void query_memory(Cpu *c, uint64_t pc) {   // x0 where the answer goes, x
     c->x[1] = 0;
 }
 
-// Only a mod's loader asks for these, and only while its plugins start (plugin_init.c)
+// Only a mod's loader asks for these, and only while its plugins start (plugin_env.c)
 static void process_memory(Cpu *c, uint64_t pc, int unmap) {   // x0 to, x1 the process, x2 from, x3 the size
     if (!rt_process_memory) give_up(c, unmap ? 0x75 : 0x74, pc, "process memory is mapped only in the plugin service run");
     c->x[0] = rt_process_memory(unmap, c->x[0], (uint32_t)c->x[1], c->x[2], c->x[3]);

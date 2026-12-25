@@ -32,7 +32,7 @@ void kern_core_stats(int *held_now, int *held_most);          // how many of the
 void kern_core_stats_reset(void);
 extern void (*volatile svc_test_exit_hook)(unsigned code);    // instead of the end of the program at ExitProcess
 
-// ---- while a mod plugin starts (plugin_init.c)
+// ---- while a mod plugin starts (plugin_env.c)
 extern uint64_t rt_svc_tick_offset;                           // added to GetSystemTick
 extern int (*rt_plugin_svc)(Cpu *c, uint32_t number, uint64_t pc);   // sees each SVC first, with RT_TRACE_PLUGIN. 1: refused,
                                                               // and x0 has the result

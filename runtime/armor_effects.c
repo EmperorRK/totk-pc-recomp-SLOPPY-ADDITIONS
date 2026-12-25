@@ -28,7 +28,7 @@
 #include "patches.h"
 #include "platform/platform.h"
 
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // camera_speed.c
+int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // restbl.c
 
 // ---- the effects, by the game's id (its enum ArmorEffectType)
 

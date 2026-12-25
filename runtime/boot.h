@@ -21,7 +21,7 @@ void rt_boot_event(const char *what, Cpu *c, const char *detail);   // the game 
 typedef struct { uint64_t svcs, threads, host_calls; } RtStats;
 RtStats rt_stats(void);                    // how many so far (svc.c)
 
-// ---- plugins of mods (plugin_init.c), in the order in which they are called
+// ---- plugins of mods (plugin_init.c, plugin_env.c and plugin_record.c), in the order in which they are called
 int plugins_heap_known(void);              // before there is any memory: the port knows how each plugin wants the heap
 void plugins_reserve_rtld(void);
 void plugins_setup(void);                  // before ldr_load

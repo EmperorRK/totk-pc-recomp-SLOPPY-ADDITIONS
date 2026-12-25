@@ -24,5 +24,5 @@ enum {
     RT_TRACE_PRESENT = 1 << 8,
     // These have no name there
     RT_TRACE_HOSTCOUNT = 1 << 9,   // host functions are only counted (hostfn_count)
-    RT_TRACE_PLUGIN = 1 << 10,     // a plugin starts, and its SVCs go through rt_plugin_svc (plugin_init.c)
+    RT_TRACE_PLUGIN = 1 << 10,     // a plugin starts, and its SVCs go through rt_plugin_svc (plugin_env.c)
 };
