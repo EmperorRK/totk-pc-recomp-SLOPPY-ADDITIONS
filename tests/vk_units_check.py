@@ -19,6 +19,7 @@ RUNTIME = ROOT / 'runtime'
 UNITS = {
     'window_win': (['window_ask'], [[]], True, 'nt'),
     'window_sdl': (['window_ask'], [[], ['no_video'], ['no_vulkan']], True, None),
+    'null':       (['gfx_null', 'gfx_backend', 'vk_formats'], [[], ['null'], ['outside']], True, None),
 }
 
 
