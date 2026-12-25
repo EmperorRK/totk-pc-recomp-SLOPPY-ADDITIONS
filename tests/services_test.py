@@ -22,8 +22,10 @@ TESTS = {
     'sound_service': ['snd_mix.c', 'snd_voice.c', 'snd_fx.c'],
     'sound_category': ['audio_cat.c'],
     'opus': [],
+    'ipc': [],
 }
-INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c'}
+INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c',
+            'ipc': 'ipc.c'}
 
 
 def main():
