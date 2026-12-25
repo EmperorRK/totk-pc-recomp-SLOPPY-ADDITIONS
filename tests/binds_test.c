@@ -172,7 +172,7 @@ static void write_set(VkDescriptorSet s, const void *data, uint32_t set) {
     x->n = count_of(cur, set), x->written = 1;
     memcpy(x->d, data, x->n * 24);
 }
-void rec_set_tpl(PFN_vkUpdateDescriptorSetWithTemplate fn, VkCommandBuffer c, VkDevice v, VkDescriptorSet s, VkDescriptorUpdateTemplate t, const void *data, uint32_t bytes, const RecSetOwner *o) { (void)fn, (void)c, (void)v, (void)s, (void)t, (void)data, (void)bytes, (void)o; CHECK(0); }
+void rec_set_tpl(PFN_vkUpdateDescriptorSetWithTemplate fn, VkCommandBuffer c, VkDevice v, VkDescriptorSet s, VkDescriptorUpdateTemplate t, const void *data, uint32_t bytes) { (void)fn, (void)c, (void)v, (void)s, (void)t, (void)data, (void)bytes; CHECK(0); }
 static VKAPI_ATTR void VKAPI_CALL update_tpl(VkDevice v, VkDescriptorSet s, VkDescriptorUpdateTemplate t, const void *data) {
     (void)v;
     CHECK(t == cur->tpl[0] || t == cur->tpl[1]);

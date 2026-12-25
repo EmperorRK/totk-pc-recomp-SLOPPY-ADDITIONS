@@ -236,7 +236,6 @@ void vks_shutdown(void) {
     const VkCtx *c = vk_ctx();
     for (uint32_t i = 0; c && i < samplers.cap; i++) {
         if (!samplers.vals[i]) continue;
-        rec_check_handle(REC_SAMPLER, (uint64_t)(uintptr_t)samplers.vals[i], 1, 0, vk_sync_fence_done());
         vkDestroySampler(c->device, (VkSampler)samplers.vals[i], NULL);
     }
     free(samplers.keys), free(samplers.vals);

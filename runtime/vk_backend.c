@@ -691,7 +691,6 @@ static void replay_log(uint64_t frame, int total) {
 // vk_backend_shutdown.
 void gfx_exit_log(void) {
     static int32_t done;
-    rec_check_log();
     vk_fg_exit_log();
     static int32_t fs_done;
     if (!plat_xchg32(&fs_done, 1)) fs_log(&fs_run, "over the run");

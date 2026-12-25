@@ -4516,8 +4516,6 @@ static void dead_destroy(VkCtx *c, const Dead *d, uint64_t tl) {
         free((void *)(uintptr_t)d->handle);
         return;
     }
-    rec_check_handle(d->kind == DEAD_VIEW ? REC_VIEW : d->kind == DEAD_BUFFER_VMA ? REC_BUFFER : REC_IMAGE, d->handle, 1,
-                     d->tl, tl);
     switch (d->kind) {
     case DEAD_IMAGE: vkDestroyImage(c->device, (VkImage)(uintptr_t)d->handle, NULL); break;
     case DEAD_IMAGE_VMA: vmaDestroyImage(c->vma, (VkImage)(uintptr_t)d->handle, d->alloc); break;
@@ -4922,9 +4920,6 @@ static void defer(int kind, uint64_t handle, VmaAllocation alloc, uint64_t min_t
         defer_ring[i].issued = issued;
         __atomic_store_n(&defer_ring_n, defer_ring_n + 1, __ATOMIC_RELEASE);
     }
-    if (kind != DEAD_HOST)
-        rec_check_handle(kind == DEAD_VIEW ? REC_VIEW : kind == DEAD_BUFFER_VMA ? REC_BUFFER : REC_IMAGE, handle, 0, tl,
-                         vk_sync_fence_done());
     plat_rmutex_unlock(&cmd_lock);
 }
 

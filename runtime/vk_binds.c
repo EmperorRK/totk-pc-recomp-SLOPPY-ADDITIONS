@@ -232,24 +232,18 @@ static void push(VkBinds *b, VkExec *ex, const VkPipeInfo *info, uint32_t set, c
 // The template write of a set nothing uses yet may be left to the recorder thread (TOTK_DESCWRITE).
 static int write_later(void) {
     static int m = -1;
-    if (m < 0) {
-        const char *e = cfg_get("TOTK_DESCWRITE");
-        m = e && !strcmp(e, "check") ? 3 : rt_knob("DESCWRITE", "0");
-    }
-    return m == 3 ? 3 : RT_KNOB_ON(m);
+    if (m < 0) m = rt_knob("DESCWRITE", "0");
+    return RT_KNOB_ON(m);
 }
 
 static VkDescriptorSet new_set(VkBinds *b, VkExec *ex, const VkPipeInfo *info, uint32_t set, const VkDescSlot *d, uint32_t n) {
     VkTransient *t = b->ops->transient(ex);
-    VkDescriptorPool pool = VK_NULL_HANDLE;
-    VkDescriptorSet s = vkt_set(t, set ? info->set_layout1 : info->set_layout, 0, &pool);
+    VkDescriptorSet s = vkt_set(t, set ? info->set_layout1 : info->set_layout, 0, NULL);
     b->c.sets++;
     if (!n) return s;
     VkDevice dev = vk_ctx()->device;
-    int later = info->tpl[set] ? write_later() : 0;
-    if (later) {
-        RecSetOwner own = {vkt_serial(t), vkt_fence(t), pool, later == 3};
-        rec_set_tpl(vk_pipeline_update_tpl_fn(), ex->cb, dev, s, info->tpl[set], d, n * (uint32_t)sizeof *d, &own);
+    if (info->tpl[set] && write_later()) {
+        rec_set_tpl(vk_pipeline_update_tpl_fn(), ex->cb, dev, s, info->tpl[set], d, n * (uint32_t)sizeof *d);
     } else if (info->tpl[set]) {
         vk_pipeline_update_tpl_fn()(dev, s, info->tpl[set], d);
     } else {

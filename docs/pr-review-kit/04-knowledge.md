@@ -8,9 +8,9 @@ Before investigating a symptom, or trusting a PR that "fixes" it, look for it he
 A PR that touches these areas must keep them.
 
 - **Queue order.** When anything is submitted, every earlier part is already on the queue. Present, uploads, readbacks
-  from guest threads and the `vkDeviceWaitIdle` sites rely on it. The recorder thread now begins, ends and submits
-  the parts it records; the submitting thread still waits for that submission, so the order holds.
-  `TOTK_REC_END=0` restores the old split.
+  from guest threads and the `vkDeviceWaitIdle` sites rely on it. The recorder thread begins, ends and submits
+  the parts it records, and the submitting thread does not wait for that: `vk_queue_lock` waits instead, until every
+  submission handed to the recorder is on the queue (`vk_rec.c` `rec_queue_wait`). Take the queue only through it.
 - **GPU-written memory is never frozen.** Storage-buffer stores, copies and fills land in imported guest memory
   without a fault or a write-watch bit, so a region only the GPU writes looks idle. Such regions are never frozen
   read-only, and a frozen region is thawed before a GPU write. LAS Recomp never changes the protection of imported

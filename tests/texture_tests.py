@@ -1,5 +1,5 @@
-"""Builds and runs the tests of the texture layer's modules (runtime/vk_sampler.c, vk_tex*.c) and of the replay's
-counters (vk_samples.c, vk_report.c), all at the same time.
+"""Builds and runs the tests of the texture layer's modules (runtime/vk_sampler.c, vk_tex*.c) of the replay's
+counters (vk_samples.c, vk_report.c) and of the recorder thread (vk_rec.c, vk_callq.c), all at the same time.
 
     python tests/texture_tests.py --cc <clang> --deps <folder with include/vulkan and include/vma> [names]
 
@@ -24,6 +24,8 @@ TESTS = {
     'texback': (['vk_texback.c'], [['192'], ['128']]),   # the side of the grass map: over and at the game's own
     'samples': (['vk_samples.c'], [[]]),
     'report': (['vk_report.c'], [[]]),
+    'callq': (['vk_callq.c'], [[]]),
+    'rec': (['vk_rec.c', 'vk_callq.c'], [['0'], ['1'], ['2']]),   # without the recorder thread, with it, and in turns
 }
 
 
