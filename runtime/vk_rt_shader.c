@@ -34,11 +34,12 @@ enum {
     OP_COMPOSITE_EXTRACT = 81, OP_COMPOSITE_INSERT = 82, OP_COPY_OBJECT = 83, OP_SAMPLED_IMAGE = 86,
     OP_SAMPLE = 87, OP_SAMPLE_EXPLICIT = 88, OP_SAMPLE_DREF = 89, OP_SAMPLE_DREF_EXPLICIT = 90,
     OP_SAMPLE_PROJ = 91, OP_SAMPLE_PROJ_EXPLICIT = 92, OP_FETCH = 95, OP_GATHER = 96, OP_DREF_GATHER = 97,
-    OP_SELECT = 169, OP_KILL = 252, OP_DEMOTE = 5380,
+    OP_SELECT = 169, OP_FORD_EQUAL = 180, OP_KILL = 252, OP_DEMOTE = 5380,
     DEC_LOCATION = 30, DEC_BINDING = 33, SC_INPUT = 1, SC_UNIFORM_CONSTANT = 0,
 };
 
 #define RT_SCAN_MAX_BOUND (1u << 21)
+#define ONE_F 0x3f800000u   // 1.0f
 
 typedef struct {
     const uint32_t *w;
@@ -233,6 +234,22 @@ static int sampled_is_float(Scan *s, uint32_t id, int depth) {
     return st && (st[0] & 0xffff) == OP_TYPE_FLOAT;
 }
 
+// Is this value one component of a plain sample whose coordinate is projected: an Input's components divided by its own
+// w, which is how a fragment stage reads a screen-sized texture at its own pixel?
+static int projected_sample(Scan *s, uint32_t id, int depth) {
+    if (depth > 5 || id >= s->bound || !id) return 0;
+    if (s->mem_val[id]) return projected_sample(s, s->mem_val[id], depth + 1);
+    const uint32_t *ins = s->def[id];
+    if (!ins) return 0;
+    uint32_t op = ins[0] & 0xffff;
+    if (op == OP_COMPOSITE_EXTRACT || op == OP_COPY_OBJECT) return projected_sample(s, ins[3], depth + 1);
+    if ((op != OP_SAMPLE && op != OP_SAMPLE_EXPLICIT) || !sampled_is_float(s, ins[3], 0)) return 0;
+    s->vis_epoch++;
+    Res r = {-1, 0, 0};
+    value_loc(s, ins[4], &r, 0);
+    return r.loc >= 0 && !r.amb && (r.mask & 8u);
+}
+
 void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
     memset(out, 0, sizeof *out);
     out->uv_loc = 0xff, out->uv_off = 0xff, out->stride = 16;
@@ -300,12 +317,18 @@ void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
     }
 
     // Pass 3: the material texture (lowest binding sampled as a float image) and its UV location.
-    int mat_bind = -1, any_kill = 0;
+    int mat_bind = -1, any_kill = 0, hole = 0;
     for (uint64_t i = 5; i < n;) {
         uint32_t op = w[i] & 0xffff, l = w[i] >> 16;
         if (!l || i + l > n) break;
         const uint32_t *a = w + i + 1;
         if (op == OP_KILL || op == OP_DEMOTE) any_kill = 1;
+        if (op == OP_FORD_EQUAL && l >= 5) {
+            uint32_t v = 0;
+            if ((const_u32(&s, a[3], &v) && v == ONE_F && projected_sample(&s, a[2], 0)) ||
+                (const_u32(&s, a[2], &v) && v == ONE_F && projected_sample(&s, a[3], 0)))
+                hole = 1;
+        }
         int plain = op == OP_SAMPLE || op == OP_SAMPLE_EXPLICIT || op == OP_SAMPLE_PROJ || op == OP_SAMPLE_PROJ_EXPLICIT ||
                     op == OP_FETCH || op == OP_GATHER;
         if (plain && l >= 5 && sampled_is_float(&s, a[2], 0)) {
@@ -315,6 +338,7 @@ void vk_rt_shader_fs_scan(const uint32_t *w, uint64_t n, VkRtPipeInfo *out) {
         i += l;
     }
     out->alpha = any_kill ? 1 : 0;
+    out->hole = any_kill && hole;
     if (mat_bind > 0) {
         uint32_t votes[32] = {0};
         for (uint64_t i = 5; i < n;) {
