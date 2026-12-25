@@ -15,7 +15,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer.core import buildparts, finishparts, gameparts, gamefiles, modparts  # noqa: E402
+from installer.core import buildparts, finishparts, gameparts, gamefiles, modparts, shapes  # noqa: E402
 from installer.core.engine import Engine, Failed, Part  # noqa: E402
 
 TEXT = json.loads((ROOT / 'installer/core/text/en.json').read_text(encoding='utf-8'))
@@ -54,7 +54,7 @@ class BuildTest(unittest.TestCase):
         self.assertNotEqual(one, three)
 
     def test_texts(self):
-        parts = [*buildparts.ALL, *modparts.ALL, gameparts.Code, gameparts.Data, finishparts.KitCopy, finishparts.Dlss, finishparts.Fsr,
+        parts = [*buildparts.ALL, shapes.Shapes, *modparts.ALL, gameparts.Code, gameparts.Data, finishparts.KitCopy, finishparts.Dlss, finishparts.Fsr,
                  finishparts.Verify, finishparts.Finish]
         self.assertEqual([p.name for p in parts if 'part_' + p.name not in TEXT], [])
         code = ''.join(p.read_text(encoding='utf-8') for p in (ROOT / 'installer/core').glob('*.py'))
@@ -181,6 +181,40 @@ class BuildTest(unittest.TestCase):
             self.assertTrue(part.ready(game))
             (game / 'totk.ini').write_text('[controls]\nbind_a = L\n')
             self.assertFalse(part.ready(game))
+
+    def test_shapes_of_screens(self):
+        for size, name in (((3440, 1440), (3440, 1440)), ((5120, 2160), (2560, 1080)), ((1280, 800), (1280, 800)),
+                           ((2560, 1440), None), ((1080, 1920), None), ((2000, 1000), (2000, 1000)), ((800, 800), None)):
+            self.assertEqual(shapes.folder_size(*size), name, size)
+        self.assertEqual(shapes.wanted([(3840, 2160)], None), [])
+        self.assertEqual(shapes.wanted([(800, 1280)], None), [(1280, 800)])                 # a Steam Deck
+        self.assertEqual(shapes.wanted([(3440, 1440)], None), [(2560, 1080), (3440, 1440)])  # its own and what the game takes
+        self.assertEqual(shapes.wanted([(2000, 1000)], None), [])          # not in the game's list: 16:9 until it is chosen
+        self.assertEqual(shapes.wanted([], '2000x1000'), [(2000, 1000)])
+
+    def test_shape_folders(self):
+        def one(part, job, folder, *arguments):
+            (job.folder / folder).mkdir()
+            (job.folder / folder / 'manifest.tsv').write_text(' '.join(map(str, arguments)))
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(shapes, 'screens', lambda: self.screens), \
+                mock.patch.object(shapes.Shapes, 'one', one), mock.patch.object(buildparts._Patches, 'key', lambda part: 1):
+            game = Path(tmp)
+            engine = Engine(game, [Given('data'), shapes.Shapes(None, '1.2.1', 'en-US', game)])
+            for name in ('romfs-patches', 'romfs-patches-xbox', 'romfs-patches-mine', 'romfs-patches-xbox-1280x800'):
+                (game / name).mkdir()
+            self.screens = [(5120, 1440)]
+            (game / 'totk.ini').write_text('prompts = pc\nhud_width = "21:9"\nbind_a = K\n')
+            self.assertEqual(engine.run(), {})
+            kept = {'romfs-patches', 'romfs-patches-xbox', 'romfs-patches-mine'}
+            size = '3840x1080'
+            self.assertEqual({p.name for p in game.glob('romfs-patches*')} - kept, {
+                f'romfs-patches-{size}', f'romfs-patches-{size}-hud21x9', f'romfs-patches-pc-{size}', f'romfs-patches-pc-{size}-hud21x9'})
+            self.assertEqual(engine.missing(), [])
+            (game / 'totk.ini').write_text('prompts = pc\nhud_width = "21:9"\nbind_a = L\n')
+            self.assertEqual(engine.missing(), ['shapes'])
+            self.screens = [(1920, 1080)]
+            self.assertEqual(engine.run(), {})
+            self.assertEqual({p.name for p in game.glob('romfs-patches*')}, kept)
 
     def test_downloads(self):
         with tempfile.TemporaryDirectory() as tmp:

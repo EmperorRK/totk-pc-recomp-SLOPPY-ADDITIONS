@@ -123,18 +123,19 @@ class Settings(_Build):
         replace(new, ini)
 
 
-def language_of(ini):
-    """The game language a totk.ini gives, or None."""
-    section, found = '', None
+def setting(ini, name):
+    """What a totk.ini says for a setting, as the game reads it: any section, the last line that says something."""
+    found = None
     try:
-        text = ini.read_text(encoding='utf-8-sig', errors='replace')
+        text = Path(ini).read_text(encoding='utf-8-sig', errors='replace')
     except OSError:
         return None
     for line in text.splitlines():
-        if head := re.match(r'\s*\[(.+?)\]', line):
-            section = head[1].strip().lower()
-        elif section == 'language' and (value := re.match(r'\s*(?:totk_)?lang\s*=\s*["\']?([\w-]+)', line, re.I)):
-            found = value[1]        # the last one counts, as in the game
+        if match := re.match(rf'\s*(?:totk_)?{re.escape(name)}\s*=(.*)', line, re.I):
+            value = match[1].strip()
+            if len(value) > 1 and value[0] == value[-1] == '"':
+                value = value[1:-1]
+            found = value or found
     return found
 
 

@@ -20,7 +20,7 @@ SHORTCUT = 'TotK Recomp SLOPPY ADDITIONS'       # differs from the original proj
 DESKTOP_FILE = 'totk-sloppy-additions.desktop'
 # Our parts under the names the Companion, the mod merge and the problem report look for
 OLD_NAMES = {'code-files': 'extract', 'translate': 'lift', 'compile': 'compile', 'patches': 'romfs_patches',
-             'prompts': 'pc_prompts', 'shaders': 'prepare_shaders', 'kit': 'kit'}
+             'prompts': 'pc_prompts', 'shapes': 'shapes', 'shaders': 'prepare_shaders', 'kit': 'kit'}
 
 
 class KitCopy(Part):
@@ -140,7 +140,7 @@ class Fsr(Download):
 class Verify(Part):
     """Read the game data once more from the disk: a bad disk or memory shows here and not as a crash later."""
     name, heavy = 'verify', True
-    needs, after = ('data',), ('compile', 'patches', 'prompts', 'shaders')
+    needs, after = ('data',), ('compile', 'patches', 'prompts', 'shapes', 'shaders')
 
     def __init__(self, want):
         self.want = want
@@ -161,7 +161,7 @@ class Verify(Part):
 class Finish(_Build):
     """totk-install.json and build-cache/rebuild.txt, the last files: with them the folder is an install."""
     name, needs = 'finish', ('compile', 'patches', 'verify')
-    after = ('kit', 'prompts', 'shaders', 'looks', 'settings', 'dlss', 'fsr', 'mods', 'zgw', 'ground')
+    after = ('kit', 'prompts', 'shapes', 'shaders', 'looks', 'settings', 'dlss', 'fsr', 'mods', 'zgw', 'ground')
     outputs = ('totk-install.json', 'build-cache/rebuild.txt')
 
     def __init__(self, kit, version, language, source):

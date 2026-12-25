@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..companion import browser, instance, paths, placement, saves, server
 from ..companion.server import Raw, route
-from . import buildparts, checks, find, finishparts, gameparts, modparts, pickers
+from . import buildparts, checks, find, finishparts, gameparts, modparts, pickers, shapes
 from .engine import LOG, RECORD, Engine, Failed, Stopped, read_json, write_json
 
 NAME = 'TotK Recomp'
@@ -36,11 +36,11 @@ def parts_for(setup):
     kit = buildparts.Kit(dest / finishparts.KIT if windows else setup.kit, setup.kit)
     parts = [finishparts.KitCopy(setup.kit)] if windows else []
     parts += [gameparts.Code(setup.found), gameparts.Data(setup.found)]
-    for part in (*buildparts.ALL, *modparts.ALL):
+    for part in (*buildparts.ALL, shapes.Shapes, *modparts.ALL):
         if part is modparts.Ground and not (setup.kit / 'tools/ground_bands.py').is_file():
             continue            # a release from before it
-        about_mods = (dest,) if issubclass(part, (buildparts._Code, modparts._ModPatch)) else ()
-        parts.append(part(kit, version, setup.language, *about_mods))
+        place = (dest,) if issubclass(part, (buildparts._Code, modparts._ModPatch, shapes.Shapes)) else ()
+        parts.append(part(kit, version, setup.language, *place))
     parts += [part() for name, part in (('dlss', finishparts.Dlss), ('fsr', finishparts.Fsr)) if setup.extras.get(name)]
     return [*parts, finishparts.Verify(find.expected(version)['romfs']),
             finishparts.Finish(kit, version, setup.language, setup.found)]
@@ -248,7 +248,7 @@ def installed(folder):
     if not version:
         return None
     # The player may have changed the language in the game's menu: what totk.ini says stays
-    language = record.get('lang') if 'settings' in parts else buildparts.language_of(folder / 'totk.ini') or record.get('lang')
+    language = record.get('lang') if 'settings' in parts else buildparts.setting(folder / 'totk.ini', 'lang') or record.get('lang')
     return {'version': version, 'language': language or 'en-US', 'inputs': record.get('inputs') or {}, 'problems': [],
             'updates': {}, 'base': None, 'update': None, 'keys': None}
 
