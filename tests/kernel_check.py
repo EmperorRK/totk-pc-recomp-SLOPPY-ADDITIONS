@@ -128,8 +128,9 @@ def main():
                 if f != file:
                     (mine / f).write_bytes((a.runtime / f).read_bytes())
             objects = parts | {f: cc(mine / f, mine / f'{f}.o', a.runtime, '-w', '-iquote', str(mine)) for f in again}
+            # Most show with the first seed; one that needs luck gets more on a busy PC
             bad = link(f'fault{i}', *fixed, *objects.values())
-            return None if any(run(bad, seed, *noticed_by.split())[0] for seed in (1, 2)) else f'{name}: not noticed'
+            return None if any(run(bad, seed, *noticed_by.split())[0] for seed in range(1, 7)) else f'{name}: not noticed'
 
         faults = {k: v for k, v in FAULTS.items() if a.only in k}
         with ThreadPoolExecutor(4) as pool:

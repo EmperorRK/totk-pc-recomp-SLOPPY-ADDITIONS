@@ -390,11 +390,15 @@ static void stormer(Cpu *c) {
 }
 uint32_t storm_handles[STORMERS];
 
+static void expect_cores(Cpu *c, uint32_t h, uint64_t cores) {
+    expect(!svc(c, GET_CORES, 0, 0, h, 0) && c->x[2] == cores, "a new thread may run on %#llx", (unsigned long long)c->x[2]);
+}
+
 static void storm(Cpu *c, int steps) {
     semaphore = 2, storm_left = STORMERS;
     for (int i = 0; i < 2; i++) svc(c, NEW_EVENT, 0, 0, 0, 0), storm_events[i][0] = (uint32_t)c->x[1], storm_events[i][1] = (uint32_t)c->x[2];
     kern_core_stats_reset();
-    for (int i = 0; i < STORMERS; i++) storm_handles[i] = run(c, stormer, (void *)(uintptr_t)(i | steps << 8), 40 + i % 6, i % 5 == 4 ? 1 : -2), svc(c, SET_CORES, storm_handles[i], 0, 7, 0);
+    for (int i = 0; i < STORMERS; i++) storm_handles[i] = run(c, stormer, (void *)(uintptr_t)(i | steps << 8), 40 + i % 6, i % 5 == 4 ? 1 : -2), expect_cores(c, storm_handles[i], i % 5 == 4 ? 2 : 7), svc(c, SET_CORES, storm_handles[i], 0, 7, 0);
     svc(c, SIGNAL, storm_events[1][0], 0, 0, 0);
     for (int i = 0; i < STORMERS; i++) join(c, storm_handles[i]);
     int now, most;
