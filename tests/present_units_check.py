@@ -1,6 +1,6 @@
-"""The unit tests of the present path and the frame dump: each compiles its files against a pretended driver and clock.
+"""The unit tests of the present path, the upscaler and the frame dump: each compiles its files against a pretended driver and clock.
 
-No game, window or GPU. The modules: texel_image, vk_dump, vsync, frame_ring with present_pixels, low_latency, swapchain,
+No game, window or GPU. The modules: texel_image, vk_dump, vsync, frame_ring with present_pixels, low_latency, swapchain, ngx
 and gfx_present with its copies. --only <name> runs one; --seeds N runs the random parts with that many seeds.
 
 python tests/present_units_check.py --cc <clang> --deps <folder with include/vulkan>
@@ -24,6 +24,8 @@ UNITS = {
     'frame_ring':  (['frame_ring', 'present_pixels'], [[], ['buffer'], ['mapping'], ['image']], False),
     'low_latency': (['low_latency'], [['nv'], ['amd'], ['none']], False),
     'swapchain':   (['swapchain'], [[]], True),
+    'ngx':         (['ngx'], [[]] + [[w] for w in ('path', 'open', 'init', 'extensions', 'params', 'order', 'capabilities', 'dlss', 'driver',
+                                             'folder', 'NVSDK_NGX_VULKAN_CreateFeature', 'NVSDK_NGX_VULKAN_DestroyParameters')], False),
     'present':     (['gfx_present', 'host_copy', 'frame_ring', 'present_pixels'], [[]], True),
 }
 
