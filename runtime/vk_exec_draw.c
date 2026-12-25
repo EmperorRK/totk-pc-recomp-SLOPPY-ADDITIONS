@@ -8073,7 +8073,7 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
             break;
         }
     }
-    // NVN's own alpha test state (nvn_ext.c ColorStateSetAlphaTest): ALWAYS means none.
+    // NVN's own alpha test state (nvn_state.c ColorStateSetAlphaTest): ALWAYS means none.
     int alpha_state = ex->draw->B.st_valid && ex->draw->B.st.color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
     // A draw that does not both test and write depth is no surface of its own: the sky dome around the camera, a
     // decal's box, a blended overlay. Captured, it stands between every pixel and the sun.

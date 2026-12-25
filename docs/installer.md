@@ -272,8 +272,8 @@ lifted too. A change to `recomp/*.py` lifts everything.
 whatever the working folder), one argument per line. On Windows it names the build kit relative to the install folder
 (`build-kit\python\pythonw.exe`, `build-kit`, `--rebuild .`): `totk.exe` takes the program from its own folder and
 starts the command there, so no path of the setup or of the install folder is stored. When an enabled mod has code
-cheats or ExeFS patch files the build lacks, `totk.exe` runs it at start and exits (`runtime/cheats.c`
-`rebuild_if_needed`); the window runs the setup on the folder at once and starts the game again when it succeeds. A
+cheats or ExeFS patch files the build lacks, `totk.exe` runs it at start and exits (`runtime/mods_rebuild.c`
+`mods_rebuild_start`); the window runs the setup on the folder at once and starts the game again when it succeeds. A
 failed or cancelled rebuild offers to start the game with the code it has; `build-cache/rebuild.skip` then keeps the
 same files from starting it again, until "Rebuild the game now" on the Cheats page or the Mods tab. A command that does not start
 at all leaves no `rebuild.skip`, so the next start tries it again. `[mods] mods_rebuild = off` turns it off. A moved

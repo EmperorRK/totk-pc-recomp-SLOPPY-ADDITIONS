@@ -1,6 +1,6 @@
-// Cheats of the mods' Atmosphere cheat files (cheats.c): mods\<mod>\cheats\<build id>.txt of each enabled mod,
-// switched from the menu's Cheats tab. A cheat that writes the game's instructions is a code patch set that tools/cheats.py built into the game
-// (switched with rt_patch_switch); one that writes data runs in the cheat VM every presented frame.
+// The cheats in the mods' cheat files (cheats.c), <mod>/cheats/<build id>.txt as Atmosphere takes them, for the Cheats
+// tab of the settings menu. One that changes the game's instructions was built into the game by tools/cheats.py and is a
+// patch set here; one that changes data runs in the cheat machine (cheat_vm.h), every frame.
 #pragma once
 #include <stdint.h>
 
@@ -9,39 +9,43 @@ extern "C" {
 #endif
 
 typedef enum {
-    CHEAT_HEADING,       // no opcodes: a title or a group label
-    CHEAT_CODE,          // a patch set
-    CHEAT_KEY,           // a patch set on while the buttons are held
-    CHEAT_DATA,          // the cheat VM
-    CHEAT_MASTER,        // {master}: always on
-    CHEAT_RESTORE,       // writes the original instructions back: nothing to do
-    CHEAT_REBUILD,       // writes instructions, but the game was built without this version of it
+    CHEAT_HEADING,       // a title among the cheats: it does nothing
+    CHEAT_CODE,          // instructions: its patch set is on or off
+    CHEAT_KEY,           // instructions, changed while buttons are held
+    CHEAT_DATA,          // runs in the cheat machine
+    CHEAT_MASTER,        // written in {}: always on
+    CHEAT_RESTORE,       // puts the game's own instructions back, which switching a cheat off does already
+    CHEAT_REBUILD,       // instructions that this build of the game does not hold
     CHEAT_UNSUPPORTED,   // note says why
 } CheatKind;
 
 typedef struct {
-    const char *name;     // UTF-8, as in the file
-    const char *mod;      // the mod's folder name; cheats come grouped by mod, in the Mods tab's order
-    const char *note;     // why it is unsupported ("" otherwise)
+    const char *name;     // as the file has it, in UTF-8
+    const char *mod;      // the mod's folder; the cheats of a mod follow each other, the mods in the Mods tab's order
+    const char *note;     // for CHEAT_UNSUPPORTED, else ""
     CheatKind kind;
-    uint32_t buttons;     // CHEAT_KEY: HidNpadButton mask
-    char key[24];         // its setting, TOTK_CHEAT_<hash of "<mod>/<name>">
+    uint32_t buttons;     // for CHEAT_KEY, HidNpadButton bits
+    char key[24];         // the setting that is its switch
 } CheatInfo;
 
-void cheats_init(void);                    // after rt_patches_init: reads the mods' files and their build status
+void cheats_init(void);                    // after rt_patches_init; may start the setup and end the game (mods_rebuild.c)
+void cheats_frame(uint64_t frame);         // at every present
 int cheats_count(void);
-// 1 when a code cheat, ExeFS patch or removed compiled plugin waits for a rebuild and the setup left its command.
+const CheatInfo *cheats_info(int i);       // NULL when there is no cheat i
+int cheats_on(int i);
+void cheats_set(int i, int on);            // at once, and in the settings (which the menu saves)
+const char *cheats_file(void);             // "<build id>.txt": what the files are called for this version of the game
+const char *cheats_buttons(uint32_t mask, char *buf, int n);   // "ZL + D-pad up", written to buf
+
+// ---- mods_rebuild.c: what the mods bring that has to be built into the game
+// How many cheats are CHEAT_REBUILD; mixes which ones into *key
+int cheats_waiting(uint32_t *key);
+// Starts the setup and ends the game when something waits to be built in, or out, and that was not tried before
+void mods_rebuild_start(void);
+// Whether something waits and the setup can be started for it
 int cheats_rebuild_pending(void);
-// The next start retries a rebuild that failed or was cancelled (the menu restarts after it).
+// Lets the next start try again what failed or was cancelled
 void cheats_rebuild_allow(void);
-const CheatInfo *cheats_info(int i);
-int cheats_on(int i);                      // the player's switch (1 for a master cheat)
-void cheats_set(int i, int on);            // switches at once and sets the cheat's setting (the menu saves totk.ini)
-const char *cheats_file(void);             // "<build id>.txt", the name the files have for this game version
-// Every presented frame (the present path): the data cheats' VM and the button state of CHEAT_KEY cheats.
-void cheats_frame(uint64_t frame);
-// The button names of a mask ("ZL + Right stick left"), into buf.
-const char *cheats_buttons(uint32_t mask, char *buf, int n);
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,699 @@
+==== every kind
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+log: cheats: 1 code cheats and 0 ExeFS patch files or plugins differ from the build; no rebuild: no build-cache/rebuild.txt (a build without the setup)
+log: cheats: 0123456789ABCDEF.txt in 2 mods: 15 cheats, 6 on; 1 code, 1 while buttons are held, 6 data, 1 master, 0 restore, 2 headings, 1 wait for a rebuild, 3 not supported (repeated names numbered)
+file 0123456789ABCDEF.txt, 15 cheats, rebuild 0
+outside: 0 0
+0 Mod A/A title: kind 0 on 0 key TOTK_CHEAT_41082D32 buttons  ()
+1 Mod A/No 1 data: kind 3 on 1 key TOTK_CHEAT_81CAB464 buttons  ()
+2 Mod A/Always: kind 4 on 1 key TOTK_CHEAT_E30A0E04 buttons  ()
+3 Mod A/Twice: kind 3 on 0 key TOTK_CHEAT_CE225293 buttons  ()
+4 Mod A/Twice: kind 3 on 1 key TOTK_CHEAT_BEDBE686 buttons  ()
+5 Mod A/Code: kind 1 on 1 key TOTK_CHEAT_00F56214 buttons  ()
+6 Mod A/Held: kind 2 on 1 key TOTK_CHEAT_2C35799E buttons A + B ()
+7 Mod A/Broken: kind 7 on 0 key TOTK_CHEAT_9B8766C0 buttons  (opcode F0000000 is not supported)
+8 Mod A/Short: kind 7 on 0 key TOTK_CHEAT_D39CE875 buttons  (opcode 04100000 is cut short)
+9 Mod A/Lone end: kind 0 on 0 key TOTK_CHEAT_6725F348 buttons  ()
+10 Mod A/Refused by the tool: kind 7 on 0 key TOTK_CHEAT_AD1367DB buttons  (an odd instruction)
+11 Mod A/Constants: kind 3 on 0 key TOTK_CHEAT_50594102 buttons  ()
+12 Mod A/Nine digits: kind 3 on 1 key TOTK_CHEAT_F021ECB1 buttons  ()
+13 Mod A/Its set is missing: kind 6 on 0 key TOTK_CHEAT_41FA6F4F buttons  ()
+14 Mod C/Code: kind 3 on 0 key TOTK_CHEAT_BA4FC3CA buttons  ()
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+patch set cheat_2c35799e 1
+frame 60: 287EAF73 85360007
+patch set cheat_2c35799e 0
+frame 61: 287EAF73 85360007
+frame 62: 287EAF73 85360007
+frame 63: 287EAF73 85360007
+frame 64: 287EAF73 85360007
+frame 65: 287EAF73 85360007
+setting TOTK_CHEAT_81CAB464 = 0
+log: cheats: Mod A/No 1 data off
+setting TOTK_CHEAT_BEDBE686 = 0
+log: cheats: Mod A/Twice off
+patch set cheat_00f56214 0
+setting TOTK_CHEAT_00F56214 = 0
+log: cheats: Mod A/Code off
+setting TOTK_CHEAT_50594102 = 1
+log: cheats: Mod A/Constants on
+setting TOTK_CHEAT_BA4FC3CA = 1
+log: cheats: Mod C/Code on
+patch set cheat_2c35799e 1
+frame 100: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 101: 287EAF73 FB0E3ADE
+frame 102: 287EAF73 FB0E3ADE
+frame 103: 287EAF73 FB0E3ADE
+frame 104: 287EAF73 FB0E3ADE
+frame 105: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 1
+frame 106: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 107: 287EAF73 FB0E3ADE
+setting TOTK_CHEAT_81CAB464 = 1
+log: cheats: Mod A/No 1 data on
+setting TOTK_CHEAT_CE225293 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_BEDBE686 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_2C35799E = 0
+log: cheats: Mod A/Held off
+setting TOTK_CHEAT_F021ECB1 = 0
+log: cheats: Mod A/Nine digits off
+frame 100: 0DBF088C FB0E3ADE
+frame 101: 0DBF088C FB0E3ADE
+frame 102: 0DBF088C FB0E3ADE
+frame 103: 0DBF088C FB0E3ADE
+frame 104: 0DBF088C FB0E3ADE
+frame 105: 0DBF088C FB0E3ADE
+frame 106: 0DBF088C FB0E3ADE
+frame 107: 0DBF088C FB0E3ADE
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== no mods
+log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
+file 0123456789ABCDEF.txt, 0 cheats, rebuild 0
+outside: 0 0
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+frame 60: D7120007 85360007
+frame 61: D7120007 85360007
+frame 62: D7120007 85360007
+frame 63: D7120007 85360007
+frame 64: D7120007 85360007
+frame 65: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== no main
+file , 0 cheats, rebuild 0
+outside: 0 0
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+frame 60: D7120007 85360007
+frame 61: D7120007 85360007
+frame 62: D7120007 85360007
+frame 63: D7120007 85360007
+frame 64: D7120007 85360007
+frame 65: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== code waits, no command
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+log: cheats: 2 code cheats and 0 ExeFS patch files or plugins differ from the build; no rebuild: no build-cache/rebuild.txt (a build without the setup)
+log: cheats: 0123456789ABCDEF.txt in 2 mods: 15 cheats, 6 on; 1 code, 1 while buttons are held, 5 data, 1 master, 0 restore, 2 headings, 2 wait for a rebuild, 3 not supported (repeated names numbered)
+file 0123456789ABCDEF.txt, 15 cheats, rebuild 0
+outside: 0 0
+0 Mod A/A title: kind 0 on 0 key TOTK_CHEAT_41082D32 buttons  ()
+1 Mod A/No 1 data: kind 3 on 1 key TOTK_CHEAT_81CAB464 buttons  ()
+2 Mod A/Always: kind 4 on 1 key TOTK_CHEAT_E30A0E04 buttons  ()
+3 Mod A/Twice: kind 3 on 0 key TOTK_CHEAT_CE225293 buttons  ()
+4 Mod A/Twice: kind 3 on 1 key TOTK_CHEAT_BEDBE686 buttons  ()
+5 Mod A/Code: kind 1 on 1 key TOTK_CHEAT_00F56214 buttons  ()
+6 Mod A/Held: kind 2 on 1 key TOTK_CHEAT_2C35799E buttons A + B ()
+7 Mod A/Broken: kind 7 on 0 key TOTK_CHEAT_9B8766C0 buttons  (opcode F0000000 is not supported)
+8 Mod A/Short: kind 7 on 0 key TOTK_CHEAT_D39CE875 buttons  (opcode 04100000 is cut short)
+9 Mod A/Lone end: kind 0 on 0 key TOTK_CHEAT_6725F348 buttons  ()
+10 Mod A/Refused by the tool: kind 7 on 0 key TOTK_CHEAT_AD1367DB buttons  (an odd instruction)
+11 Mod A/Constants: kind 3 on 0 key TOTK_CHEAT_50594102 buttons  ()
+12 Mod A/Nine digits: kind 3 on 1 key TOTK_CHEAT_F021ECB1 buttons  ()
+13 Mod A/Its set is missing: kind 6 on 0 key TOTK_CHEAT_41FA6F4F buttons  ()
+14 Mod C/New code: kind 6 on 0 key TOTK_CHEAT_02C7A0D0 buttons  ()
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+patch set cheat_2c35799e 1
+frame 60: 287EAF73 85360007
+patch set cheat_2c35799e 0
+frame 61: 287EAF73 85360007
+frame 62: 287EAF73 85360007
+frame 63: 287EAF73 85360007
+frame 64: 287EAF73 85360007
+frame 65: 287EAF73 85360007
+setting TOTK_CHEAT_81CAB464 = 0
+log: cheats: Mod A/No 1 data off
+setting TOTK_CHEAT_BEDBE686 = 0
+log: cheats: Mod A/Twice off
+patch set cheat_00f56214 0
+setting TOTK_CHEAT_00F56214 = 0
+log: cheats: Mod A/Code off
+setting TOTK_CHEAT_50594102 = 1
+log: cheats: Mod A/Constants on
+patch set cheat_2c35799e 1
+frame 100: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 101: 287EAF73 FB0E3ADE
+frame 102: 287EAF73 FB0E3ADE
+frame 103: 287EAF73 FB0E3ADE
+frame 104: 287EAF73 FB0E3ADE
+frame 105: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 1
+frame 106: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 107: 287EAF73 FB0E3ADE
+setting TOTK_CHEAT_81CAB464 = 1
+log: cheats: Mod A/No 1 data on
+setting TOTK_CHEAT_CE225293 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_BEDBE686 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_2C35799E = 0
+log: cheats: Mod A/Held off
+setting TOTK_CHEAT_F021ECB1 = 0
+log: cheats: Mod A/Nine digits off
+frame 100: 0DBF088C FB0E3ADE
+frame 101: 0DBF088C FB0E3ADE
+frame 102: 0DBF088C FB0E3ADE
+frame 103: 0DBF088C FB0E3ADE
+frame 104: 0DBF088C FB0E3ADE
+frame 105: 0DBF088C FB0E3ADE
+frame 106: 0DBF088C FB0E3ADE
+frame 107: 0DBF088C FB0E3ADE
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== code waits, the setup starts
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+write /game/build-cache/rebuild.skip: 1A4C12AC
+log: cheats: 2 code cheats and 0 ExeFS patch files or plugins differ from the build; starting the rebuild: /game/python/pythonw.exe
+start 0: /game/python/pythonw.exe
+start 1: -m
+start 2: setup window
+start in /game/
+profile written
+the game ends with 0
+ended with 0
+==== code waits, the setup does not start
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+write /game/build-cache/rebuild.skip: 1A4C12AC
+log: cheats: 2 code cheats and 0 ExeFS patch files or plugins differ from the build; starting the rebuild: /game/python/pythonw.exe
+start 0: /game/python/pythonw.exe
+start 1: -m
+start 2: setup window
+start in /game/
+unlink /game/build-cache/rebuild.skip
+log: cheats: the rebuild did not start (/game/build-cache/rebuild.txt); the game starts with the code it has
+log: cheats: 0123456789ABCDEF.txt in 2 mods: 15 cheats, 6 on; 1 code, 1 while buttons are held, 5 data, 1 master, 0 restore, 2 headings, 2 wait for a rebuild, 3 not supported (repeated names numbered)
+file 0123456789ABCDEF.txt, 15 cheats, rebuild 1
+outside: 0 0
+0 Mod A/A title: kind 0 on 0 key TOTK_CHEAT_41082D32 buttons  ()
+1 Mod A/No 1 data: kind 3 on 1 key TOTK_CHEAT_81CAB464 buttons  ()
+2 Mod A/Always: kind 4 on 1 key TOTK_CHEAT_E30A0E04 buttons  ()
+3 Mod A/Twice: kind 3 on 0 key TOTK_CHEAT_CE225293 buttons  ()
+4 Mod A/Twice: kind 3 on 1 key TOTK_CHEAT_BEDBE686 buttons  ()
+5 Mod A/Code: kind 1 on 1 key TOTK_CHEAT_00F56214 buttons  ()
+6 Mod A/Held: kind 2 on 1 key TOTK_CHEAT_2C35799E buttons A + B ()
+7 Mod A/Broken: kind 7 on 0 key TOTK_CHEAT_9B8766C0 buttons  (opcode F0000000 is not supported)
+8 Mod A/Short: kind 7 on 0 key TOTK_CHEAT_D39CE875 buttons  (opcode 04100000 is cut short)
+9 Mod A/Lone end: kind 0 on 0 key TOTK_CHEAT_6725F348 buttons  ()
+10 Mod A/Refused by the tool: kind 7 on 0 key TOTK_CHEAT_AD1367DB buttons  (an odd instruction)
+11 Mod A/Constants: kind 3 on 0 key TOTK_CHEAT_50594102 buttons  ()
+12 Mod A/Nine digits: kind 3 on 1 key TOTK_CHEAT_F021ECB1 buttons  ()
+13 Mod A/Its set is missing: kind 6 on 0 key TOTK_CHEAT_41FA6F4F buttons  ()
+14 Mod C/New code: kind 6 on 0 key TOTK_CHEAT_02C7A0D0 buttons  ()
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+patch set cheat_2c35799e 1
+frame 60: 287EAF73 85360007
+patch set cheat_2c35799e 0
+frame 61: 287EAF73 85360007
+frame 62: 287EAF73 85360007
+frame 63: 287EAF73 85360007
+frame 64: 287EAF73 85360007
+frame 65: 287EAF73 85360007
+setting TOTK_CHEAT_81CAB464 = 0
+log: cheats: Mod A/No 1 data off
+setting TOTK_CHEAT_BEDBE686 = 0
+log: cheats: Mod A/Twice off
+patch set cheat_00f56214 0
+setting TOTK_CHEAT_00F56214 = 0
+log: cheats: Mod A/Code off
+setting TOTK_CHEAT_50594102 = 1
+log: cheats: Mod A/Constants on
+patch set cheat_2c35799e 1
+frame 100: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 101: 287EAF73 FB0E3ADE
+frame 102: 287EAF73 FB0E3ADE
+frame 103: 287EAF73 FB0E3ADE
+frame 104: 287EAF73 FB0E3ADE
+frame 105: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 1
+frame 106: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 107: 287EAF73 FB0E3ADE
+setting TOTK_CHEAT_81CAB464 = 1
+log: cheats: Mod A/No 1 data on
+setting TOTK_CHEAT_CE225293 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_BEDBE686 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_2C35799E = 0
+log: cheats: Mod A/Held off
+setting TOTK_CHEAT_F021ECB1 = 0
+log: cheats: Mod A/Nine digits off
+frame 100: 0DBF088C FB0E3ADE
+frame 101: 0DBF088C FB0E3ADE
+frame 102: 0DBF088C FB0E3ADE
+frame 103: 0DBF088C FB0E3ADE
+frame 104: 0DBF088C FB0E3ADE
+frame 105: 0DBF088C FB0E3ADE
+frame 106: 0DBF088C FB0E3ADE
+frame 107: 0DBF088C FB0E3ADE
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== code waits, tried before
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+log: cheats: 2 code cheats and 0 ExeFS patch files or plugins differ from the build; no rebuild: the last rebuild for them failed or was cancelled
+log: cheats: 0123456789ABCDEF.txt in 2 mods: 15 cheats, 6 on; 1 code, 1 while buttons are held, 5 data, 1 master, 0 restore, 2 headings, 2 wait for a rebuild, 3 not supported (repeated names numbered)
+file 0123456789ABCDEF.txt, 15 cheats, rebuild 1
+outside: 0 0
+0 Mod A/A title: kind 0 on 0 key TOTK_CHEAT_41082D32 buttons  ()
+1 Mod A/No 1 data: kind 3 on 1 key TOTK_CHEAT_81CAB464 buttons  ()
+2 Mod A/Always: kind 4 on 1 key TOTK_CHEAT_E30A0E04 buttons  ()
+3 Mod A/Twice: kind 3 on 0 key TOTK_CHEAT_CE225293 buttons  ()
+4 Mod A/Twice: kind 3 on 1 key TOTK_CHEAT_BEDBE686 buttons  ()
+5 Mod A/Code: kind 1 on 1 key TOTK_CHEAT_00F56214 buttons  ()
+6 Mod A/Held: kind 2 on 1 key TOTK_CHEAT_2C35799E buttons A + B ()
+7 Mod A/Broken: kind 7 on 0 key TOTK_CHEAT_9B8766C0 buttons  (opcode F0000000 is not supported)
+8 Mod A/Short: kind 7 on 0 key TOTK_CHEAT_D39CE875 buttons  (opcode 04100000 is cut short)
+9 Mod A/Lone end: kind 0 on 0 key TOTK_CHEAT_6725F348 buttons  ()
+10 Mod A/Refused by the tool: kind 7 on 0 key TOTK_CHEAT_AD1367DB buttons  (an odd instruction)
+11 Mod A/Constants: kind 3 on 0 key TOTK_CHEAT_50594102 buttons  ()
+12 Mod A/Nine digits: kind 3 on 1 key TOTK_CHEAT_F021ECB1 buttons  ()
+13 Mod A/Its set is missing: kind 6 on 0 key TOTK_CHEAT_41FA6F4F buttons  ()
+14 Mod C/New code: kind 6 on 0 key TOTK_CHEAT_02C7A0D0 buttons  ()
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+patch set cheat_2c35799e 1
+frame 60: 287EAF73 85360007
+patch set cheat_2c35799e 0
+frame 61: 287EAF73 85360007
+frame 62: 287EAF73 85360007
+frame 63: 287EAF73 85360007
+frame 64: 287EAF73 85360007
+frame 65: 287EAF73 85360007
+setting TOTK_CHEAT_81CAB464 = 0
+log: cheats: Mod A/No 1 data off
+setting TOTK_CHEAT_BEDBE686 = 0
+log: cheats: Mod A/Twice off
+patch set cheat_00f56214 0
+setting TOTK_CHEAT_00F56214 = 0
+log: cheats: Mod A/Code off
+setting TOTK_CHEAT_50594102 = 1
+log: cheats: Mod A/Constants on
+patch set cheat_2c35799e 1
+frame 100: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 101: 287EAF73 FB0E3ADE
+frame 102: 287EAF73 FB0E3ADE
+frame 103: 287EAF73 FB0E3ADE
+frame 104: 287EAF73 FB0E3ADE
+frame 105: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 1
+frame 106: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 107: 287EAF73 FB0E3ADE
+setting TOTK_CHEAT_81CAB464 = 1
+log: cheats: Mod A/No 1 data on
+setting TOTK_CHEAT_CE225293 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_BEDBE686 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_2C35799E = 0
+log: cheats: Mod A/Held off
+setting TOTK_CHEAT_F021ECB1 = 0
+log: cheats: Mod A/Nine digits off
+frame 100: 0DBF088C FB0E3ADE
+frame 101: 0DBF088C FB0E3ADE
+frame 102: 0DBF088C FB0E3ADE
+frame 103: 0DBF088C FB0E3ADE
+frame 104: 0DBF088C FB0E3ADE
+frame 105: 0DBF088C FB0E3ADE
+frame 106: 0DBF088C FB0E3ADE
+frame 107: 0DBF088C FB0E3ADE
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== code waits, something else tried
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+write /game/build-cache/rebuild.skip: 1A4C12AC
+log: cheats: 2 code cheats and 0 ExeFS patch files or plugins differ from the build; starting the rebuild: /game/python/pythonw.exe
+start 0: /game/python/pythonw.exe
+start 1: -m
+start 2: setup window
+start in /game/
+unlink /game/build-cache/rebuild.skip
+log: cheats: the rebuild did not start (/game/build-cache/rebuild.txt); the game starts with the code it has
+log: cheats: 0123456789ABCDEF.txt in 2 mods: 15 cheats, 6 on; 1 code, 1 while buttons are held, 5 data, 1 master, 0 restore, 2 headings, 2 wait for a rebuild, 3 not supported (repeated names numbered)
+file 0123456789ABCDEF.txt, 15 cheats, rebuild 1
+outside: 0 0
+0 Mod A/A title: kind 0 on 0 key TOTK_CHEAT_41082D32 buttons  ()
+1 Mod A/No 1 data: kind 3 on 1 key TOTK_CHEAT_81CAB464 buttons  ()
+2 Mod A/Always: kind 4 on 1 key TOTK_CHEAT_E30A0E04 buttons  ()
+3 Mod A/Twice: kind 3 on 0 key TOTK_CHEAT_CE225293 buttons  ()
+4 Mod A/Twice: kind 3 on 1 key TOTK_CHEAT_BEDBE686 buttons  ()
+5 Mod A/Code: kind 1 on 1 key TOTK_CHEAT_00F56214 buttons  ()
+6 Mod A/Held: kind 2 on 1 key TOTK_CHEAT_2C35799E buttons A + B ()
+7 Mod A/Broken: kind 7 on 0 key TOTK_CHEAT_9B8766C0 buttons  (opcode F0000000 is not supported)
+8 Mod A/Short: kind 7 on 0 key TOTK_CHEAT_D39CE875 buttons  (opcode 04100000 is cut short)
+9 Mod A/Lone end: kind 0 on 0 key TOTK_CHEAT_6725F348 buttons  ()
+10 Mod A/Refused by the tool: kind 7 on 0 key TOTK_CHEAT_AD1367DB buttons  (an odd instruction)
+11 Mod A/Constants: kind 3 on 0 key TOTK_CHEAT_50594102 buttons  ()
+12 Mod A/Nine digits: kind 3 on 1 key TOTK_CHEAT_F021ECB1 buttons  ()
+13 Mod A/Its set is missing: kind 6 on 0 key TOTK_CHEAT_41FA6F4F buttons  ()
+14 Mod C/New code: kind 6 on 0 key TOTK_CHEAT_02C7A0D0 buttons  ()
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+patch set cheat_2c35799e 1
+frame 60: 287EAF73 85360007
+patch set cheat_2c35799e 0
+frame 61: 287EAF73 85360007
+frame 62: 287EAF73 85360007
+frame 63: 287EAF73 85360007
+frame 64: 287EAF73 85360007
+frame 65: 287EAF73 85360007
+setting TOTK_CHEAT_81CAB464 = 0
+log: cheats: Mod A/No 1 data off
+setting TOTK_CHEAT_BEDBE686 = 0
+log: cheats: Mod A/Twice off
+patch set cheat_00f56214 0
+setting TOTK_CHEAT_00F56214 = 0
+log: cheats: Mod A/Code off
+setting TOTK_CHEAT_50594102 = 1
+log: cheats: Mod A/Constants on
+patch set cheat_2c35799e 1
+frame 100: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 101: 287EAF73 FB0E3ADE
+frame 102: 287EAF73 FB0E3ADE
+frame 103: 287EAF73 FB0E3ADE
+frame 104: 287EAF73 FB0E3ADE
+frame 105: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 1
+frame 106: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 107: 287EAF73 FB0E3ADE
+setting TOTK_CHEAT_81CAB464 = 1
+log: cheats: Mod A/No 1 data on
+setting TOTK_CHEAT_CE225293 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_BEDBE686 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_2C35799E = 0
+log: cheats: Mod A/Held off
+setting TOTK_CHEAT_F021ECB1 = 0
+log: cheats: Mod A/Nine digits off
+frame 100: 0DBF088C FB0E3ADE
+frame 101: 0DBF088C FB0E3ADE
+frame 102: 0DBF088C FB0E3ADE
+frame 103: 0DBF088C FB0E3ADE
+frame 104: 0DBF088C FB0E3ADE
+frame 105: 0DBF088C FB0E3ADE
+frame 106: 0DBF088C FB0E3ADE
+frame 107: 0DBF088C FB0E3ADE
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== code waits, switched off
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+log: cheats: 2 code cheats and 0 ExeFS patch files or plugins differ from the build; no rebuild: mods_rebuild = off
+log: cheats: 0123456789ABCDEF.txt in 2 mods: 15 cheats, 6 on; 1 code, 1 while buttons are held, 5 data, 1 master, 0 restore, 2 headings, 2 wait for a rebuild, 3 not supported (repeated names numbered)
+file 0123456789ABCDEF.txt, 15 cheats, rebuild 1
+outside: 0 0
+0 Mod A/A title: kind 0 on 0 key TOTK_CHEAT_41082D32 buttons  ()
+1 Mod A/No 1 data: kind 3 on 1 key TOTK_CHEAT_81CAB464 buttons  ()
+2 Mod A/Always: kind 4 on 1 key TOTK_CHEAT_E30A0E04 buttons  ()
+3 Mod A/Twice: kind 3 on 0 key TOTK_CHEAT_CE225293 buttons  ()
+4 Mod A/Twice: kind 3 on 1 key TOTK_CHEAT_BEDBE686 buttons  ()
+5 Mod A/Code: kind 1 on 1 key TOTK_CHEAT_00F56214 buttons  ()
+6 Mod A/Held: kind 2 on 1 key TOTK_CHEAT_2C35799E buttons A + B ()
+7 Mod A/Broken: kind 7 on 0 key TOTK_CHEAT_9B8766C0 buttons  (opcode F0000000 is not supported)
+8 Mod A/Short: kind 7 on 0 key TOTK_CHEAT_D39CE875 buttons  (opcode 04100000 is cut short)
+9 Mod A/Lone end: kind 0 on 0 key TOTK_CHEAT_6725F348 buttons  ()
+10 Mod A/Refused by the tool: kind 7 on 0 key TOTK_CHEAT_AD1367DB buttons  (an odd instruction)
+11 Mod A/Constants: kind 3 on 0 key TOTK_CHEAT_50594102 buttons  ()
+12 Mod A/Nine digits: kind 3 on 1 key TOTK_CHEAT_F021ECB1 buttons  ()
+13 Mod A/Its set is missing: kind 6 on 0 key TOTK_CHEAT_41FA6F4F buttons  ()
+14 Mod C/New code: kind 6 on 0 key TOTK_CHEAT_02C7A0D0 buttons  ()
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+patch set cheat_2c35799e 1
+frame 60: 287EAF73 85360007
+patch set cheat_2c35799e 0
+frame 61: 287EAF73 85360007
+frame 62: 287EAF73 85360007
+frame 63: 287EAF73 85360007
+frame 64: 287EAF73 85360007
+frame 65: 287EAF73 85360007
+setting TOTK_CHEAT_81CAB464 = 0
+log: cheats: Mod A/No 1 data off
+setting TOTK_CHEAT_BEDBE686 = 0
+log: cheats: Mod A/Twice off
+patch set cheat_00f56214 0
+setting TOTK_CHEAT_00F56214 = 0
+log: cheats: Mod A/Code off
+setting TOTK_CHEAT_50594102 = 1
+log: cheats: Mod A/Constants on
+patch set cheat_2c35799e 1
+frame 100: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 101: 287EAF73 FB0E3ADE
+frame 102: 287EAF73 FB0E3ADE
+frame 103: 287EAF73 FB0E3ADE
+frame 104: 287EAF73 FB0E3ADE
+frame 105: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 1
+frame 106: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 107: 287EAF73 FB0E3ADE
+setting TOTK_CHEAT_81CAB464 = 1
+log: cheats: Mod A/No 1 data on
+setting TOTK_CHEAT_CE225293 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_BEDBE686 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_2C35799E = 0
+log: cheats: Mod A/Held off
+setting TOTK_CHEAT_F021ECB1 = 0
+log: cheats: Mod A/Nine digits off
+frame 100: 0DBF088C FB0E3ADE
+frame 101: 0DBF088C FB0E3ADE
+frame 102: 0DBF088C FB0E3ADE
+frame 103: 0DBF088C FB0E3ADE
+frame 104: 0DBF088C FB0E3ADE
+frame 105: 0DBF088C FB0E3ADE
+frame 106: 0DBF088C FB0E3ADE
+frame 107: 0DBF088C FB0E3ADE
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== code waits, a scripted run
+patch set cheat_00f56214 1
+patch set cheat_2c35799e 0
+log: cheats: 2 code cheats and 0 ExeFS patch files or plugins differ from the build; no rebuild: a scripted run
+log: cheats: 0123456789ABCDEF.txt in 2 mods: 15 cheats, 6 on; 1 code, 1 while buttons are held, 5 data, 1 master, 0 restore, 2 headings, 2 wait for a rebuild, 3 not supported (repeated names numbered)
+file 0123456789ABCDEF.txt, 15 cheats, rebuild 1
+outside: 0 0
+0 Mod A/A title: kind 0 on 0 key TOTK_CHEAT_41082D32 buttons  ()
+1 Mod A/No 1 data: kind 3 on 1 key TOTK_CHEAT_81CAB464 buttons  ()
+2 Mod A/Always: kind 4 on 1 key TOTK_CHEAT_E30A0E04 buttons  ()
+3 Mod A/Twice: kind 3 on 0 key TOTK_CHEAT_CE225293 buttons  ()
+4 Mod A/Twice: kind 3 on 1 key TOTK_CHEAT_BEDBE686 buttons  ()
+5 Mod A/Code: kind 1 on 1 key TOTK_CHEAT_00F56214 buttons  ()
+6 Mod A/Held: kind 2 on 1 key TOTK_CHEAT_2C35799E buttons A + B ()
+7 Mod A/Broken: kind 7 on 0 key TOTK_CHEAT_9B8766C0 buttons  (opcode F0000000 is not supported)
+8 Mod A/Short: kind 7 on 0 key TOTK_CHEAT_D39CE875 buttons  (opcode 04100000 is cut short)
+9 Mod A/Lone end: kind 0 on 0 key TOTK_CHEAT_6725F348 buttons  ()
+10 Mod A/Refused by the tool: kind 7 on 0 key TOTK_CHEAT_AD1367DB buttons  (an odd instruction)
+11 Mod A/Constants: kind 3 on 0 key TOTK_CHEAT_50594102 buttons  ()
+12 Mod A/Nine digits: kind 3 on 1 key TOTK_CHEAT_F021ECB1 buttons  ()
+13 Mod A/Its set is missing: kind 6 on 0 key TOTK_CHEAT_41FA6F4F buttons  ()
+14 Mod C/New code: kind 6 on 0 key TOTK_CHEAT_02C7A0D0 buttons  ()
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+patch set cheat_2c35799e 1
+frame 60: 287EAF73 85360007
+patch set cheat_2c35799e 0
+frame 61: 287EAF73 85360007
+frame 62: 287EAF73 85360007
+frame 63: 287EAF73 85360007
+frame 64: 287EAF73 85360007
+frame 65: 287EAF73 85360007
+setting TOTK_CHEAT_81CAB464 = 0
+log: cheats: Mod A/No 1 data off
+setting TOTK_CHEAT_BEDBE686 = 0
+log: cheats: Mod A/Twice off
+patch set cheat_00f56214 0
+setting TOTK_CHEAT_00F56214 = 0
+log: cheats: Mod A/Code off
+setting TOTK_CHEAT_50594102 = 1
+log: cheats: Mod A/Constants on
+patch set cheat_2c35799e 1
+frame 100: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 101: 287EAF73 FB0E3ADE
+frame 102: 287EAF73 FB0E3ADE
+frame 103: 287EAF73 FB0E3ADE
+frame 104: 287EAF73 FB0E3ADE
+frame 105: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 1
+frame 106: 287EAF73 FB0E3ADE
+patch set cheat_2c35799e 0
+frame 107: 287EAF73 FB0E3ADE
+setting TOTK_CHEAT_81CAB464 = 1
+log: cheats: Mod A/No 1 data on
+setting TOTK_CHEAT_CE225293 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_BEDBE686 = 1
+log: cheats: Mod A/Twice on
+setting TOTK_CHEAT_2C35799E = 0
+log: cheats: Mod A/Held off
+setting TOTK_CHEAT_F021ECB1 = 0
+log: cheats: Mod A/Nine digits off
+frame 100: 0DBF088C FB0E3ADE
+frame 101: 0DBF088C FB0E3ADE
+frame 102: 0DBF088C FB0E3ADE
+frame 103: 0DBF088C FB0E3ADE
+frame 104: 0DBF088C FB0E3ADE
+frame 105: 0DBF088C FB0E3ADE
+frame 106: 0DBF088C FB0E3ADE
+frame 107: 0DBF088C FB0E3ADE
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== a patch file waits
+log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
+write /game/build-cache/rebuild.skip: 811C9DB2
+log: cheats: 0 code cheats and 1 ExeFS patch files or plugins differ from the build; starting the rebuild: /game/python/pythonw.exe
+start 0: /game/python/pythonw.exe
+start 1: -m
+start 2: setup window
+start in /game/
+profile written
+the game ends with 0
+ended with 0
+==== a merge waits
+log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
+write /game/build-cache/rebuild.skip: 811C9D5C
+log: cheats: 0 code cheats and 2 ExeFS patch files or plugins differ from the build; starting the rebuild: /game/python/pythonw.exe
+start 0: /game/python/pythonw.exe
+start 1: -m
+start 2: setup window
+start in /game/
+profile written
+the game ends with 0
+ended with 0
+==== a plugin is gone
+log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
+write /game/build-cache/rebuild.skip: 811C9D90
+log: cheats: 0 code cheats and 1 ExeFS patch files or plugins differ from the build; starting the rebuild: /game/python/pythonw.exe
+start 0: /game/python/pythonw.exe
+start 1: -m
+start 2: setup window
+start in /game/
+unlink /game/build-cache/rebuild.skip
+log: cheats: the rebuild did not start (/game/build-cache/rebuild.txt); the game starts with the code it has
+file 0123456789ABCDEF.txt, 0 cheats, rebuild 1
+outside: 0 0
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+frame 60: D7120007 85360007
+frame 61: D7120007 85360007
+frame 62: D7120007 85360007
+frame 63: D7120007 85360007
+frame 64: D7120007 85360007
+frame 65: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+unlink /game/build-cache/rebuild.skip
+ended with 0
+==== an absolute program
+log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
+write /game/build-cache/rebuild.skip: 811C9D90
+log: cheats: 0 code cheats and 1 ExeFS patch files or plugins differ from the build; starting the rebuild: C:/p.exe
+start 0: C:/p.exe
+start 1: x
+start in /game/
+profile written
+the game ends with 0
+ended with 0
+==== a command without arguments
+log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
+log: cheats: 0 code cheats and 1 ExeFS patch files or plugins differ from the build; cannot start the rebuild (/game/build-cache/rebuild.txt)
+file 0123456789ABCDEF.txt, 0 cheats, rebuild 1
+outside: 0 0
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+frame 60: D7120007 85360007
+frame 61: D7120007 85360007
+frame 62: D7120007 85360007
+frame 63: D7120007 85360007
+frame 64: D7120007 85360007
+frame 65: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+unlink /game/build-cache/rebuild.skip
+ended with 0

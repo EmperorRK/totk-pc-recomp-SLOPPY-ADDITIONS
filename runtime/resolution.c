@@ -485,7 +485,7 @@ static struct { uint64_t asked, given; int why, low; } TS;
 static unsigned zgw_heap_share(void);
 
 // The larger of TOTK_TEX_HEAP_EXTRA_MB and what an enabled mod's own HeapDef adds to the texture heap (mod_tex_heap_kib),
-// plus the room the mod patches' larger textures take (mods.c mods_patch_tex_kib: ZGW's Zelda with cel shading off,
+// plus the room the mod patches' larger textures take (mods_patches.c mods_patch_tex_kib: ZGW's Zelda with cel shading off,
 // issue #318). That room comes on top: a texture pack's heap is sized for the pack, the setting for what the player
 // adds, and neither knows the patch.
 static uint64_t tex_heap_extra_kib(void) {

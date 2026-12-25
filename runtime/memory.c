@@ -751,7 +751,7 @@ static uint64_t run_start(const uint8_t *p, uint64_t i, uint8_t v) {   // first 
     return i;
 }
 
-// The plugin service run (plugin_init.c) shows rtld, its process-memory aliases and its free pool here.
+// The plugin service run (plugin_env.c) shows rtld, its process-memory aliases and its free pool here.
 void (*mem_query_hook)(uint64_t a, RtMemoryInfo *r);
 
 uint32_t mem_query(uint64_t a, RtMemoryInfo *out) {

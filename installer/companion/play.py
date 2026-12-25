@@ -113,7 +113,7 @@ def folders(install):
 def building(install):
     """Whether the setup works on this install. It holds the lock of build-cache while its steps run (installer/cli.py);
     its window needs a few seconds to get there after the game started it, and the game wrote rebuild.skip just before
-    (runtime/cheats.c rebuild_if_needed)."""
+    (runtime/mods_rebuild.c mods_rebuild_start)."""
     cache = Path(install) / 'build-cache'
     if saves.in_use(cache):
         return True

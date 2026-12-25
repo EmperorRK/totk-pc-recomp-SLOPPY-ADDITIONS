@@ -580,7 +580,7 @@ static uint64_t merge_keys(void) {
 // TOTK_USNAP_BINDS (vk.h vk_usnap_binds): the mode (0 off, 1 on, 2 ab, 3 check; -1 not read), this submission's side
 // (0 off, 1 on, 3 check), the submit's bind list build_fast read (NULL: it walked the stream), and per bind its address
 // and the region the direct index gives it (-1 none). The list is in the order the replay walks the stream: both walk
-// the submission's command buffers in order and enter calls where they stand (nvn_api_cmd.c resolve_deferred,
+// the submission's command buffers in order and enter calls where they stand (nvn_recording.c prepare,
 // vk_exec.c walk). The replay takes a bind's region only when its address equals the one listed at its position, so a
 // list that went out of step costs lookups, not answers.
 static struct {

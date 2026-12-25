@@ -1,74 +1,73 @@
 name: Graphics glitch
-description: Artifacts, missing or broken textures, flicker, wrong colours or shadows.
+description: "Something is drawn wrong: flicker, missing or broken textures, odd shadows or colors."
 labels: [bug, graphics]
 body:
   - type: markdown
     attributes:
       value: |
-        Check the pinned issues at the top of the issue list first: they cover the known glitches on each GPU.
+        Glitches known for certain graphics cards are pinned at the top of the issue list. Look there first, and switch off ReShade and other programs that draw over the game.
 
-        Do not attach or link game files, keys, firmware or builds. Issues that do are closed.
+        Never attach the game, its files, keys or firmware. Reports with them are closed and the files removed.
   - type: checkboxes
-    id: duplicates
+    id: known
     attributes:
-      label: Existing issues
+      label: "Already reported?"
       options:
-        - label: I read the pinned issues and [searched open and closed issues](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue) for this glitch.
+        - label: "I looked through the pinned issues and [searched the others, closed ones too](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue), and did not find this glitch."
           required: true
   - type: input
     id: version
     attributes:
-      label: Version
-      description: Port version and game update (General tab of the settings menu, F1), for example "1.3.5.1, game 1.2.1".
+      label: "Version of the port and of the game"
+      description: "F1 › System › General shows both."
+      placeholder: "1.9.1 with game 1.2.1"
     validations:
       required: true
   - type: input
-    id: last-good
+    id: worked
     attributes:
-      label: Last version that worked
-      description: If an earlier version drew this correctly, which one.
+      label: "Did an earlier version do this right?"
+      description: "If you know the last version that drew it right, name it. It narrows the search down a lot."
   - type: textarea
-    id: system
+    id: picture
     attributes:
-      label: System info
-      description: Paste what Copy system info (F1, Advanced tab) puts on the clipboard. It lists the settings you changed too. On a Steam Deck, add LCD or OLED.
-      render: text
-    validations:
-      required: true
-  - type: textarea
-    id: mods
-    attributes:
-      label: Mods and cheats
-      description: The folders in mods/ with their download links, or "none". Say whether the glitch also shows without them. Turn off ReShade and other overlays that draw into the game before you report.
-    validations:
-      required: true
-  - type: textarea
-    id: screenshot
-    attributes:
-      label: Screenshot or video
-      description: Drag the file into this field. Say where in the game it was taken. Flicker needs a video.
+      label: "Screenshot or video"
+      description: "Drag it into this box. Flicker needs a video. Say where in the game it is, best with the coordinates of the minimap."
     validations:
       required: true
   - type: textarea
     id: details
     attributes:
-      label: What looks wrong and when
-      description: Does it show all the time, in one place, or after some time in play? Does it go away after a restart, or when you change a setting?
-    validations:
-      required: true
-  - type: dropdown
-    id: blocker
-    attributes:
-      label: Can you keep playing?
-      options:
-        - "Yes"
-        - "No, I cannot see enough to play"
+      label: "What is wrong with it?"
+      description: "Is it always there, only in that place, or only after a while? Does it go away after a restart, or when you change a certain setting?"
     validations:
       required: true
   - type: textarea
-    id: log
+    id: mods
     attributes:
-      label: Log
-      description: Drag logs\totk.log from the folder of totk.exe into this field, from the run that showed the glitch. Copy it before you start the game again.
+      label: "Mods and cheats"
+      description: "What is switched on, with links to the mods, or \"none\". Is the glitch there without them?"
+    validations:
+      required: true
+  - type: dropdown
+    id: playable
+    attributes:
+      label: "Can you go on playing?"
+      options:
+        - "Yes"
+        - "No: I cannot see enough"
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        ### The report
+
+        Press **Ctrl+F8** while the glitch is on the screen. The zip it writes into the `reports` folder next to the game has a full-size screenshot, the log, your graphics card, driver and all your settings. With **Problem recorder** on (F1 › System › Problem reports) it also has the last 20 seconds as a video.
+  - type: textarea
+    id: files
+    attributes:
+      label: "Problem report"
+      description: "Drag the zip into this box. If that key does nothing, attach `logs/totk.log` of the run and describe your PC. On a Steam Deck say LCD or OLED. On a laptop say if it was plugged in."
     validations:
       required: true

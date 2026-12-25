@@ -10,7 +10,7 @@ body:
         **How to record:**
         1. Fast-travel to **Lookout Landing** and stand on the central stone plaza facing **north toward Hyrule Castle** (skyview tower behind you, main gate ahead).
         2. Wait 30 seconds after loading so shaders finish warming up.
-        3. Press **Ctrl+F11** (or **F1 → Screen → Community benchmark**) and stay still for **60 seconds**.
+        3. Press **Ctrl+F11** (or **F1 › Graphics › Frame rate › Benchmark**) and stay still for **60 seconds**.
         4. Open `totk-bench-<date>.txt` beside `totk.exe`, check it contains no private info (it excludes usernames, paths and hardware serials), and paste it below or drag the file in.
 
         Nothing is submitted automatically. Reviewed reports are added to the README table with `tools/bench_table.py`.

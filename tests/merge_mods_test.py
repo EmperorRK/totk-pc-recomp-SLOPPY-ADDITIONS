@@ -53,7 +53,7 @@ class MergeDiscoveryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             k = merge.runtime_key(Path(td), inputs, False)
         self.assertEqual(len(k), 8)
-        # Recompute independently matching runtime/mods.c resolve_merged_archives()
+        # Recompute independently matching runtime/mods_merge.c mods_merge_resolve()
         h = 0x811C9DC5
         for b in b'\0\0ZGW-1.0.8.tkcl\x002680077376\x00':
             h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
@@ -139,7 +139,7 @@ class MergeDiscoveryTest(unittest.TestCase):
             self.assertEqual(merge.folder_conflicts(dest)[0], paths)
 
     def test_mergeable_types_match_the_game(self):
-        source = (ROOT / 'runtime/mods.c').read_text(encoding='utf-8')
+        source = (ROOT / 'runtime/mods_merge.c').read_text(encoding='utf-8')
         table = source.split('merge_exts[] = {', 1)[1].split('};', 1)[0]
         self.assertEqual(tuple(re.findall(r'"([^"]+)"', table)), merge.MERGEABLE_EXTS)
 
@@ -327,7 +327,7 @@ class TextBaseLayerTest(unittest.TestCase):
             self.assertEqual(merge.folder_conflicts(dest)[0], [])
 
     def test_runtime_key_matches_c_with_language(self):
-        # runtime/mods.c merge_runtime_key hashes TOTK_LANG first; a language switch changes the key the stamp holds
+        # runtime/mods_merge.c merge_runtime_key hashes TOTK_LANG first; a language switch changes the key the stamp holds
         with tempfile.TemporaryDirectory() as td:
             dest = self.make(td, 'es')
             h = 0x811C9DC5

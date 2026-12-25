@@ -1,21 +1,17 @@
-"""Build the RomFS index the runtime binary-searches (runtime/romfs.c) and its romfs_config.h.
+"""Write the index the runtime finds the game's files with, romfs-index.bin, and romfs_config.h, which ties a build of
+totk.exe to the game image it was made for.
 
-Adapted from MacNativeGames games/totk/scripts/prepare_romfs_backend.py @ b75be8cf (MIT, Copyright (c) 2026
-MacNativeGames contributors).
+    python tools/romfs_index.py --romfs build/extracted/v121/romfs --out build/v121
 
-Input: <romfs>/index.json ({status, romfs_size, romfs_sha256, files: [{path, offset, size}]}) as tools/extract.py
-writes it, and <romfs>/romfs.bin, whose size must match. Output, both in the build directory (never in the repo):
+tools/extract.py leaves the game's files in one image, romfs.bin, and says in index.json where in it each file lies.
+runtime/romfs.c maps romfs-index.bin and looks names up by halving the table, so the rows stand in strcmp's order:
 
-    romfs-index.bin   TOTKRFS1 layout: header <8sQQ (magic, count, strings offset), count 24-byte rows <QQII (offset,
-                      size, name offset, name length including the NUL), then the NUL-terminated names; rows sorted by
-                      the UTF-8 bytes of the path, which is the order strcmp sees
-    romfs_config.h    ROMFS_IMAGE_SIZE, ROMFS_IMAGE_SHA256, ROMFS_INDEX_SHA256, ROMFS_FILE_COUNT
+    header   "TOTKRFS1", the number of files, where the names start (8 bytes each)
+    rows     offset and size in the image (8 bytes each), where among the names its own starts, and that name's length
+             with its closing zero (4 bytes each)
+    names    each path as UTF-8, closed by a zero
 
-Both are rewritten only when their bytes change, so Ninja does not rebuild romfs.c for nothing.
-
-    .venv\\Scripts\\python tools\\romfs_index.py --romfs build\\extracted\\v121\\romfs --out build\\v121
-
-Standard library only.
+Neither file is touched when it would stay the same, or every build would compile romfs.c again.
 """
 import argparse
 import hashlib
@@ -27,83 +23,78 @@ from pathlib import Path
 
 from check_content import GENERATED_MARKER
 
-MAGIC = b'TOTKRFS1'
 HEADER = struct.Struct('<8sQQ')
 ROW = struct.Struct('<QQII')
 
 
-def build_index(manifest):
-    """The index bytes for an index.json manifest; exits on a malformed one."""
-    files = sorted(manifest['files'], key=lambda e: e['path'].encode())
-    size = manifest['romfs_size']
-    strings = bytearray()
-    rows = bytearray()
-    previous = None
-    for item in files:
-        path = item['path']
-        name = path.encode()
-        if not name or name.startswith(b'/') or b'\\' in name or b'\0' in name:
-            sys.exit(f'romfs_index: malformed path in index.json (entry {len(rows) // ROW.size})')
-        if name == previous:
-            sys.exit('romfs_index: duplicate path in index.json')
-        previous = name
-        if item['offset'] < 0 or item['size'] < 0 or item['offset'] + item['size'] > size:
-            sys.exit(f'romfs_index: entry {len(rows) // ROW.size} lies outside the image')
-        rows += ROW.pack(item['offset'], item['size'], len(strings), len(name) + 1)
-        strings += name + b'\0'
-    return HEADER.pack(MAGIC, len(files), HEADER.size + len(rows)) + bytes(rows) + bytes(strings)
+def fail(problem):
+    sys.exit(f'romfs_index: {problem}')
 
 
-def write_if_changed(path, data):
-    if path.exists() and path.read_bytes() == data:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+def pack(files, image_size):
+    """romfs-index.bin for index.json's list of files. Messages name an entry by number: paths are game content."""
+    names, rows = bytearray(), bytearray()
+    last = b''
+    for number, (name, offset, size) in enumerate(sorted((f['path'].encode(), f['offset'], f['size']) for f in files)):
+        if not name or name[:1] == b'/' or b'\\' in name or b'\0' in name:
+            fail(f'index.json: entry {number} has no usable path')
+        if name == last:
+            fail(f'index.json: entry {number} repeats the path before it')
+        if min(offset, size) < 0 or offset + size > image_size:
+            fail(f'index.json: entry {number} lies outside the image')
+        rows += ROW.pack(offset, size, len(names), len(name) + 1)
+        names += name + b'\0'
+        last = name
+    return HEADER.pack(b'TOTKRFS1', len(files), HEADER.size + len(rows)) + rows + names
+
+
+def update(path, data):
+    if not path.is_file() or path.read_bytes() != data:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+def config(headline, **values):
+    lines = [f'// {headline}; do not edit. {GENERATED_MARKER}', '#pragma once']
+    lines += [f'#define ROMFS_{name} ' + (f'"{value}"' if isinstance(value, str) else f'{value}ull')
+              for name, value in values.items()]
+    return ('\n'.join(lines) + '\n').encode()
 
 
 def write(romfs, out):
-    """Write romfs-index.bin and romfs_config.h into out. Returns (file count, index bytes, seconds)."""
-    t0 = time.monotonic()
-    manifest = json.loads((romfs / 'index.json').read_text(encoding='utf-8'))
-    if manifest.get('status') != 'pass':
-        sys.exit(f'romfs_index: {romfs / "index.json"} does not record a verified extraction')
-    image = romfs / 'romfs.bin'
-    if not image.is_file() or image.stat().st_size != manifest['romfs_size']:
-        sys.exit(f'romfs_index: {image} is missing or its size differs from index.json')
-    index = build_index(manifest)
-    count = len(manifest['files'])
-    write_if_changed(out / 'romfs-index.bin', index)
-    config = (f'// RomFS image and index identity, written by tools/romfs_index.py; do not edit. {GENERATED_MARKER}\n'
-              '#pragma once\n'
-              f'#define ROMFS_IMAGE_SIZE {manifest["romfs_size"]}ull\n'
-              f'#define ROMFS_IMAGE_SHA256 "{manifest["romfs_sha256"].lower()}"\n'
-              f'#define ROMFS_INDEX_SHA256 "{hashlib.sha256(index).hexdigest()}"\n'
-              f'#define ROMFS_FILE_COUNT {count}ull\n')
-    write_if_changed(out / 'romfs_config.h', config.encode())
-    return count, len(index), time.monotonic() - t0
+    """Write both files into out for the extracted game in romfs -> (files, bytes of the index, seconds)."""
+    began = time.monotonic()
+    about = json.loads((romfs / 'index.json').read_text(encoding='utf-8'))
+    if about.get('status') != 'pass':
+        fail(f'{romfs / "index.json"} is not from a finished extraction')
+    image, size = romfs / 'romfs.bin', about['romfs_size']
+    if not image.is_file():
+        fail(f'no {image}')
+    if image.stat().st_size != size:
+        fail(f'{image} is not the size index.json gives')
+    index = pack(about['files'], size)
+    update(out / 'romfs-index.bin', index)
+    update(out / 'romfs_config.h',
+           config('RomFS image and index identity, written by tools/romfs_index.py', IMAGE_SIZE=size,
+                  IMAGE_SHA256=about['romfs_sha256'].lower(), INDEX_SHA256=hashlib.sha256(index).hexdigest(),
+                  FILE_COUNT=len(about['files'])))
+    return len(about['files']), len(index), time.monotonic() - began
 
 
 def write_placeholder(out):
-    """romfs_config.h without a RomFS (no extracted game on this machine): totk.exe builds, and fs_init stops with a
-    named fatal."""
+    """romfs_config.h for a machine without the game: totk.exe builds, and says at start that it has no game files."""
     (out / 'romfs-index.bin').unlink(missing_ok=True)
-    config = (f'// No RomFS found by tools/romfs_index.py; do not edit. {GENERATED_MARKER}\n'
-              '#pragma once\n'
-              '#define ROMFS_MISSING 1\n'
-              '#define ROMFS_IMAGE_SIZE 0ull\n'
-              '#define ROMFS_IMAGE_SHA256 ""\n'
-              '#define ROMFS_INDEX_SHA256 ""\n'
-              '#define ROMFS_FILE_COUNT 0ull\n')
-    write_if_changed(out / 'romfs_config.h', config.encode())
+    text = config('No RomFS found by tools/romfs_index.py', IMAGE_SIZE=0, IMAGE_SHA256='', INDEX_SHA256='', FILE_COUNT=0)
+    update(out / 'romfs_config.h', text.replace(b'#pragma once\n', b'#pragma once\n#define ROMFS_MISSING 1\n'))
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--romfs', type=Path, required=True, help='directory with romfs.bin and index.json')
-    ap.add_argument('--out', type=Path, required=True, help='build directory')
+    ap = argparse.ArgumentParser(description="Write the runtime's index of the game's files.")
+    ap.add_argument('--romfs', type=Path, required=True, help='the folder with romfs.bin and index.json')
+    ap.add_argument('--out', type=Path, required=True, help='the build folder')
     args = ap.parse_args()
-    count, size, dt = write(args.romfs.resolve(), args.out.resolve())
-    print(f'romfs index: {count} files, {size:,} bytes, {dt:.1f} s')
+    files, size, seconds = write(args.romfs.resolve(), args.out.resolve())
+    print(f'romfs index: {files} files, {size:,} bytes, {seconds:.1f} s')
 
 
 if __name__ == '__main__':

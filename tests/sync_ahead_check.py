@@ -80,10 +80,12 @@ static void vk_mem_shadow_fence(void) {
     shadow_calls++;
 }
 #define NVN_BLOCKING() ((void)0)
-#define NVN_API(name) static void name(Cpu *c)
+#define NVN_PROC(name) static void name(Cpu *c)
+#define ARG_OBJ(T) ((T *)arg_p(c, 0))
 #define arg_p(c, i) ((void *)(uintptr_t)(c)->x[i])
 #define arg_x(c, i) ((c)->x[i])
 #define ret_x(c, value) ((c)->x[0] = (value))
+static void raise_to(uint64_t *v, uint64_t to) { if (*v < to) *v = to; }
 PRODUCTION
 static uint32_t seed = 0x19ed634b;
 static uint32_t random_word(void) { seed ^= seed << 13; seed ^= seed >> 17; return seed ^= seed << 5; }
@@ -102,8 +104,8 @@ int main(int argc, char **argv) {
     // shadow off: the in-place form, which needs the VRAM mirrors
     int on = enabled == 1 && supported && (shadow || mirror), check = enabled == 2 && supported;
     vk_ahead_on = check || (on && det);
-    assert(pa_fence[0] == (on || check ? 40 : 0));
-    assert(pa_fence[1] == (on || check ? 20 : 0));
+    assert(shown[0] == (on || check ? 40 : 0));
+    assert(shown[1] == (on || check ? 20 : 0));
     assert(qstamp_on == (rt_game_version == 143 && on));   // a refused switch and check leave the game's check
     int relaxed_cases = 0, polls = 0, other_waits = 0, oneshot_cases = 0;
     for (int i = 0; i < 100000; i++) {
@@ -127,7 +129,7 @@ int main(int argc, char **argv) {
         replay_calls = shadow_calls = sync_calls = wait_calls = oneshot_calls = 0;
         entry_calls = lag_calls = done_calls = counter_frames = 0;
         synced = waited = waited_timeout = replay_value = UINT64_MAX;
-        pa_guard = 0;
+        told_done = 0;
         Cpu cpu = {0}; cpu.x[0] = (uintptr_t)&sync; cpu.x[1] = timeout; cpu.x[30] = lr;
         nvnSyncWait(&cpu);
         // once per fenced frame wait with the switch on, at either exit; never for a poll, another wait or check mode
@@ -145,7 +147,7 @@ int main(int argc, char **argv) {
             assert(lag_asked == sync.fence && lag_value == (relaxed ? late : sync.fence));
             assert(done_ok == (initial_done >= target || succeed));
         }
-        assert(pa_guard == (relaxed ? sync.fence : 0));
+        assert(told_done == (relaxed ? sync.fence : 0));
         if (relaxed) assert(replay_value == sync.fence);
         if (!sync.fenced) {
             assert(cpu.x[0] == NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED && !sync_calls && !wait_calls);
@@ -164,11 +166,11 @@ int main(int argc, char **argv) {
     // Raising the guard for an older request must not lower a guard already published by another waiter.
     if (on) {
         sync_t sync = {.fenced = 1, .fence = 35};
-        completed = 25; pa_guard = 39; relaxed = 1; oneshot = 0;
+        completed = 25; told_done = 39; relaxed = 1; oneshot = 0;
         replay_calls = shadow_calls = sync_calls = wait_calls = entry_calls = lag_calls = done_calls = 0;
         Cpu cpu = {0}; cpu.x[0] = (uintptr_t)&sync; cpu.x[1] = UINT64_MAX; cpu.x[30] = site;
         nvnSyncWait(&cpu);
-        assert(pa_guard == 39);
+        assert(told_done == 39);
     }
     printf("sync-ahead version %d enabled %d shadow %d detector %d mirror %d: 100000 wait selections passed (%d relaxed, %d up "
            "to a one-off value)\n", rt_game_version, enabled, shadow, det, mirror, relaxed_cases, oneshot_cases);
@@ -180,9 +182,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--cc", default=shutil.which("clang") or r"C:\msys64\ucrt64\bin\clang.exe")
     args = parser.parse_args()
-    source = (ROOT / "runtime/nvn_api_core.c").read_text()
-    start = source.index("static uint64_t pa_fence[2], pa_guard;")
-    end = source.index("// void nvnEventBuilderSetDefaults", start)
+    source = (ROOT / "runtime/nvn_sync.c").read_text()
+    start = source.index("enum { LATE_OFF")
+    end = source.index("// ---- submits", start)
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="sync-ahead-", dir=ROOT / "build") as directory:
         directory = Path(directory)
