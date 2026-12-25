@@ -20,10 +20,13 @@
 #include "nvn_api.h"
 #include "nvn_pool_index.h"
 #include "vk.h"
+#include "vk_blocks.h"
+#include "vk_bury.h"
 #include "vk_landing.h"
 #include "vk_pagegen.h"
 #include "vk_poolmap.h"
 #include "vk_shadow.h"
+#include "vk_upload.h"
 #include "vk_exec.h"
 #include "wb_merge_spv.h"
 #include "platform/platform.h"
@@ -98,8 +101,13 @@ static void retry_forget(PoolRec *r);    // pool_lock exclusive: off the retry l
 static int shadow_on;                    // imported pools get shadow storage instead (vk_shadow.c)
 static void pool_retiring(PoolRec *r);  // vk_pool_fini: kept until pool_retire (or vk_mem_shutdown)
 static void pool_retire(void *arg);    // completion thread: destroys a finalized pool's record
-static uint64_t retire_value(void);    // the timeline value after which a finalized pool's record may go
-static void grow(void **arr, int *cap, size_t elem);
+
+static void grow(void **arr, int *cap, size_t elem) {
+    *cap = *cap ? *cap * 2 : 16;
+    void *n = realloc(*arr, (size_t)*cap * elem);
+    if (!n) rt_fatal("vk: out of memory (memory bookkeeping)");
+    *arr = n;
+}
 
 static PlatMutex pool_lock = PLAT_MUTEX_INIT;
 // Every change to the index or a page table is made between pm_begin and pm_end, with pool_lock held exclusively.
@@ -459,7 +467,7 @@ static void pool_fini(const pool_t *p, int queued) {
     // work is done, so only the port's work can name it. Freed here, the submission ran with freed memory. A shadow
     // with a deferred copy (TOTK_SHADOW_DEFER) is named by the queue (dq) until the prologue of that submission.
     pool_retiring(r);
-    vk_completion_add_free(retire_value(), pool_retire, r);
+    vk_completion_add_free(bury_value(), pool_retire, r);
 }
 
 void vk_pool_fini(pool_t *p) { pool_fini(p, 0); }
@@ -639,10 +647,6 @@ static void flag_names(uint32_t f, char *buf, size_t n) {
 // run-game saves), at frame 600, and with TOTK_TRACE=perf every 1800 frames.
 
 static void mirror_log(uint64_t frame);
-static int dead_pending(void);
-// Deferrals made off the recording thread while another thread recorded a submission (cmd_lock, defer), the newest
-// one's stamp: the case the stamp from the recording start covers. In the census line and the device fault report.
-static uint64_t n_cross_defer, cross_defer_tl;
 
 static void vram_log(uint64_t frame);
 
@@ -678,11 +682,10 @@ void vk_mem_census(uint64_t frame) {
     }
     plat_mutex_unlock_shared(&pool_lock);
     rt_log("mem: census at frame %llu: import %llu pools %.1f MiB (%d without a GPU buffer), physical %llu pools %.1f MiB, "
-           "virtual %llu pools %.1f MiB of address space; %llu objects deferred off the recording thread during a recording",
+           "virtual %llu pools %.1f MiB of address space",
            (unsigned long long)frame, (unsigned long long)count[POOL_IMPORT], total[POOL_IMPORT] / 1048576.0,
            n_import_failures, (unsigned long long)count[POOL_PHYS], total[POOL_PHYS] / 1048576.0,
-           (unsigned long long)count[POOL_VIRT], total[POOL_VIRT] / 1048576.0,
-           (unsigned long long)__atomic_load_n(&n_cross_defer, __ATOMIC_RELAXED));
+           (unsigned long long)count[POOL_VIRT], total[POOL_VIRT] / 1048576.0);
     // The baseline for the commit a crash report prints: a crash far above it points at growth during play.
     double proc, used, limit;
     plat_commit_info(&proc, &used, &limit);
@@ -1310,9 +1313,8 @@ static uint64_t vma_block_bytes(VkCtx *c) {
 }
 
 // Bytes inside VMA's device-local blocks that no allocation holds, the texture pool's blocks included
-// (tex_pool_free_bytes gives those apart): a heap's statistics cover every block of the heap, custom pools too
+// (blocks_texture_room gives those apart): a heap's statistics cover every block of the heap, custom pools too
 // (VmaBudget::statistics).
-static uint64_t tex_pool_free_bytes(void);
 static uint64_t vma_free_in_blocks(const VkCtx *c) {
     VmaBudget vb[VK_MAX_MEMORY_HEAPS];
     vmaGetHeapBudgets(c->vma, vb);
@@ -1395,7 +1397,7 @@ static int mirror_fits(const VkCtx *c, const MirrorRoom *m, uint64_t n, uint64_t
                 snprintf(why, wn, "its %.1f MiB mirror does not fit the VRAM budget (%.0f of %.0f MiB in use, %.0f "
                          "MiB of it free inside VMA's blocks, %.0f of that in the texture pool's; %s)", n / 1048576.0,
                          m->used / 1048576.0, m->budget / 1048576.0, m->free / 1048576.0,
-                         tex_pool_free_bytes() / 1048576.0,
+                         blocks_texture_room() / 1048576.0,
                          inblock ? "the mirror fits a block" : "no free range of a block takes the mirror");
             return 0;
         }
@@ -2392,14 +2394,6 @@ int vk_mem_mirror_pending(void) {
     return n;
 }
 
-#define STG_BLOCK (64ull << 20)   // staging pool blocks (vk_staging)
-typedef struct { VkBuffer b; VmaAllocation a; } StgFree;
-static void free_shadow_stg(void *arg) {
-    StgFree *f = arg;
-    vmaDestroyBuffer(vk_ctx()->vma, f->b, f->a);
-    free(f);
-}
-
 // TOTK_SYNC_AHEAD=1 in place (vk_ahead_g.msync): the sealed sync ranges a[0..n) are copied out of guest memory into
 // staging now, on the replay thread, and the GPU copies the staging into the mirrors: the frame wait returns only after
 // the replay submitted the value (nvn_sync.c gfx_replay_wait_value), so the GPU gets this frame's bytes even when
@@ -2408,7 +2402,7 @@ static void free_shadow_stg(void *arg) {
 // all word merges that set its change mask, the range is copied with the merge shader past the words the mask marks
 // (mode 2, change masks above); otherwise the part that wrote them back is waited for first (mirror_lock released
 // meanwhile; the sealed entries stay, as only the prologue takes them). That part may be an earlier one of this value
-// (vk_mem_mirror_part_end), already submitted: waited for too. Staging buffers of at most STG_BLOCK / 2, freed when
+// (vk_mem_mirror_part_end), already submitted: waited for too. Staging buffers of at most STAGING_MOST, freed when
 // fence completes. Replay thread, mirror_lock held.
 static void stage_ranges(VkCommandBuffer cb, MRange *a, int n, uint64_t fence) {
     uint64_t done = vk_sync_fence_done(), w = 0, wseq = 0, self = 0, cur = vk_sync_part_seq();
@@ -2514,7 +2508,7 @@ static void stage_ranges(VkCommandBuffer cb, MRange *a, int n, uint64_t fence) {
         n = np + nm2;
     } else np = n;
     uint64_t t0 = qpc(), bytes = 0;
-    const uint64_t lim = STG_BLOCK / 2;
+    const uint64_t lim = STAGING_MOST;
     int i = 0;
     uint64_t at_i = 0;   // bytes of a[i] already staged
     while (i < np) {
@@ -2548,10 +2542,7 @@ static void stage_ranges(VkCommandBuffer cb, MRange *a, int n, uint64_t fence) {
         }
         if (k) vkCmdCopyBuffer(cb, sb, kr->mbuf, (uint32_t)k, mregions);
         vmaFlushAllocation(vk_ctx()->vma, sa, 0, VK_WHOLE_SIZE);
-        StgFree *f = malloc(sizeof *f);
-        if (!f) rt_fatal("vk: out of memory");
-        f->b = sb, f->a = sa;
-        vk_completion_add_free(fence, free_shadow_stg, f);
+        vk_defer_buffer_until(sb, sa, fence);
         bytes += total;
         mrep.upload_copies += (uint64_t)k;
     }
@@ -2600,10 +2591,7 @@ static void stage_ranges(VkCommandBuffer cb, MRange *a, int n, uint64_t fence) {
             g = h;
         }
         vmaFlushAllocation(vk_ctx()->vma, sa, 0, VK_WHOLE_SIZE);
-        StgFree *f = malloc(sizeof *f);
-        if (!f) rt_fatal("vk: out of memory");
-        f->b = sb, f->a = sa;
-        vk_completion_add_free(fence, free_shadow_stg, f);
+        vk_defer_buffer_until(sb, sa, fence);
         bytes += total;
         i = j;
     }
@@ -2887,7 +2875,7 @@ static void mirror_log(uint64_t frame) {
     char inblock[192];
     snprintf(inblock, sizeof inblock, "; in free block space past the VRAM test %lld (%.1f MiB); %.0f MiB free inside "
              "VMA's device-local blocks, %.0f of it in the texture pool's", (long long)m_inblock_n, m_inblock_bytes / M,
-             vma_free_in_blocks(vk_ctx()) / M, tex_pool_free_bytes() / M);
+             vma_free_in_blocks(vk_ctx()) / M, blocks_texture_room() / M);
     rt_log("mem: mirror frame %llu: pools %lld, %.1f MiB device-local; stay imported: budget %lld (%.1f MiB), untracked "
            "%lld, overlapping %lld, failed %lld, retried %lld, made %lld; per frame: submits %.2f, syncs %.1f, upload %.3f MiB in %.1f ranges, "
            "first use %.2f pools %.3f MiB, write-back %.3f MiB in %.1f ranges, merge %.3f MiB in %.1f dispatches "
@@ -2926,7 +2914,7 @@ static void vram_log(uint64_t frame) {
            (unsigned long long)frame, (unsigned long long)blocks, block_bytes / M, (unsigned long long)allocs,
            alloc_bytes / M, (unsigned long long)t.live, (unsigned long long)t.own_live, t.bytes_live / M,
            (unsigned long long)t.released, (unsigned long long)t.own_released, t.bytes_released / M, (long long)m_live_n,
-           m_live_bytes / M, dead_pending());
+           m_live_bytes / M, bury_count());
     vk_texture_released_log(frame);
 }
 
@@ -2980,582 +2968,7 @@ void vk_mem_class_log(const VkPhysicalDeviceProperties *p, const VkPhysicalDevic
     mirror_mode(discrete, host_import);
 }
 
-// ---------------------------------------------------------------- upload batches and deferred destruction
-typedef struct { VkBuffer buf; VmaAllocation alloc; } Staging;
-typedef struct {
-    VkCommandBuffer cb;
-    VkFence fence;
-    uint64_t seq;
-    Staging *stg;
-    int nstg, cap;
-    VkDeviceSize held;   // staging and scratch bytes freed when the batch completes (vk_upload_held)
-} Batch;
-
-enum { DEAD_IMAGE = 1, DEAD_IMAGE_VMA, DEAD_VIEW, DEAD_BUFFER_VMA, DEAD_HOST };   // DEAD_HOST: free(handle)
-typedef struct { int kind; uint64_t handle; VmaAllocation alloc; uint64_t seq, tl; } Dead;
-
-static PlatRMutex cmd_lock;
-static PlatOnce cmd_once = PLAT_ONCE_INIT;
-static VkCommandPool cmd_pool;
-static Batch open_b;
-static int open_active;
-static Batch *inflight;
-static int ninflight, cap_inflight;
-static Batch *spare;                  // completed batches whose command buffer and fence are reused
-static int nspare, cap_spare;
-static uint64_t next_seq, done_seq;   // batches handed out / completed (all batches up to done_seq)
-static Dead *dead;
-static int ndead, cap_dead;
-static uint64_t tl_noted;             // value of the submission being recorded, else of the last one (vk_mem_note_fence)
-static _Thread_local uint64_t tl_noted_here;   // the value this thread noted: it records that submission
-// For the device loss report (vk_mem_fault_log), written under cmd_lock into fixed storage: the newest upload batch
-// submissions and the newest deferred frees.
-#define UPLOAD_RING 8
-#define DEFER_RING 16
-static struct { uint64_t seq; VkFence fence; } upload_ring[UPLOAD_RING];
-static uint64_t upload_ring_n;
-static struct { int kind; uint64_t handle, seq, tl, issued; } defer_ring[DEFER_RING];
-static uint64_t defer_ring_n;
-
-static int reaper_on;                 // vk_mem_reaper: the completion thread destroys the deferred objects
-
-static void cmd_init(void *p) {
-    (void)p;
-    return;
-}
-
-static void grow(void **arr, int *cap, size_t elem) {
-    *cap = *cap ? *cap * 2 : 16;
-    void *n = realloc(*arr, (size_t)*cap * elem);
-    if (!n) rt_fatal("vk: out of memory (upload bookkeeping)");
-    *arr = n;
-}
-
-static void free_staging(VkCtx *c, Batch *b) {
-    for (int i = 0; i < b->nstg; i++) vmaDestroyBuffer(c->vma, b->stg[i].buf, b->stg[i].alloc);
-    b->nstg = 0;
-}
-
-// Batches complete in submission order (one queue): retire from the front while their fences are signalled.
-static void retire(VkCtx *c, int wait_all) {
-    int k = 0;
-    for (; k < ninflight; k++) {
-        Batch *b = &inflight[k];
-        if (wait_all) vkWaitForFences(c->device, 1, &b->fence, VK_TRUE, UINT64_MAX);
-        else if (vkGetFenceStatus(c->device, b->fence) != VK_SUCCESS) break;
-        free_staging(c, b);
-        done_seq = b->seq;
-        if (nspare == cap_spare) grow((void **)&spare, &cap_spare, sizeof *spare);
-        spare[nspare++] = *b;
-    }
-    memmove(inflight, inflight + k, (size_t)(ninflight - k) * sizeof *inflight);
-    ninflight -= k;
-}
-
-// One deferred object whose users the GPU has finished: tl is the timeline value the GPU had reached when it was taken.
-static void dead_destroy(VkCtx *c, const Dead *d, uint64_t tl) {
-    if (d->kind == DEAD_HOST) {
-        free((void *)(uintptr_t)d->handle);
-        return;
-    }
-    rec_check_handle(d->kind == DEAD_VIEW ? REC_VIEW : d->kind == DEAD_BUFFER_VMA ? REC_BUFFER : REC_IMAGE, d->handle, 1,
-                     d->tl, tl);
-    switch (d->kind) {
-    case DEAD_IMAGE: vkDestroyImage(c->device, (VkImage)(uintptr_t)d->handle, NULL); break;
-    case DEAD_IMAGE_VMA: vmaDestroyImage(c->vma, (VkImage)(uintptr_t)d->handle, d->alloc); break;
-    case DEAD_VIEW: vkDestroyImageView(c->device, (VkImageView)(uintptr_t)d->handle, NULL); break;
-    case DEAD_BUFFER_VMA: vmaDestroyBuffer(c->vma, (VkBuffer)(uintptr_t)d->handle, d->alloc); break;
-    }
-}
-
-static void collect_locked(VkCtx *c) {
-    retire(c, 0);
-    uint64_t tl = 0;
-    if (c->timeline) vkGetSemaphoreCounterValue(c->device, c->timeline, &tl);
-    int k = 0;
-    for (int i = 0; i < ndead; i++) {
-        Dead *d = &dead[i];
-        if (d->seq > done_seq || d->tl > tl) { dead[k++] = *d; continue; }
-        dead_destroy(c, d, tl);
-    }
-    ndead = k;
-}
-
-VkCommandBuffer vk_upload_begin(void) {
-    plat_once(&cmd_once, cmd_init, NULL);
-    if (!plat_rmutex_trylock(&cmd_lock)) {
-        uint64_t t0 = plat_now_ns();
-        plat_rmutex_lock(&cmd_lock);
-        vk_wait_note(VKW_UPLOCK, plat_now_ns() - t0);
-    }
-    VkCtx *c = vk_ctx();
-    if (!c) rt_fatal("vk: upload before vk_init");
-    if (open_active) return open_b.cb;
-    if (!cmd_pool) {
-        VkCommandPoolCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-                                      .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-                                      .queueFamilyIndex = c->gfx_family};
-        if (vkCreateCommandPool(c->device, &pi, NULL, &cmd_pool) != VK_SUCCESS) rt_fatal("vk: upload command pool");
-    }
-    retire(c, 0);
-    memset(&open_b, 0, sizeof open_b);
-    if (nspare) {
-        Batch s = spare[--nspare];
-        open_b.cb = s.cb, open_b.fence = s.fence, open_b.stg = s.stg, open_b.cap = s.cap;
-        vkResetCommandBuffer(open_b.cb, 0);
-        vkResetFences(c->device, 1, &open_b.fence);
-    } else {
-        VkCommandBufferAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = cmd_pool,
-                                          .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-        VkFenceCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        if (vkAllocateCommandBuffers(c->device, &ai, &open_b.cb) != VK_SUCCESS ||
-            vkCreateFence(c->device, &fi, NULL, &open_b.fence) != VK_SUCCESS)
-            rt_fatal("vk: upload command buffer");
-    }
-    VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-                                   .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    vkBeginCommandBuffer(open_b.cb, &bi);
-    open_b.seq = ++next_seq;
-    vk_crumb(open_b.cb, VK_CRUMB_UPLOAD, open_b.seq);
-    open_active = 1;
-    return open_b.cb;
-}
-
-void vk_upload_end(void) { plat_rmutex_unlock(&cmd_lock); }
-
-// Staging memory comes from a pool of its own that keeps STG_MIN_BLOCKS blocks from its first use (at boot). In the
-// default pools VMA creates a block under the lock of its memory type (VmaBlockVector::Allocate), so a block made by
-// the headroom thread (vk_headroom.c) or a burst of uploads held every staging allocation of the render thread: one
-// took 47-50 ms, for a few bytes, in the first frame after a save load. Larger buffers than a block go to the default
-// pool.
-#define STG_MIN_BLOCKS 2
-static VmaPool stg_pool;
-static int stg_pool_tried;
-
-typedef struct { const VkBufferCreateInfo *bi; const VmaAllocationCreateInfo *aci; VkBuffer b; VmaAllocation a;
-                 VmaAllocationInfo info; VkResult r; } StgTry;
-static int staging_try(void *arg) {
-    StgTry *t = arg;
-    vk_mem_collect();   // upload batches and deferred objects the GPU finished meanwhile
-    t->r = rt_oom_forced(RT_OOM_STAGING) ? VK_ERROR_OUT_OF_DEVICE_MEMORY
-                                         : vmaCreateBuffer(vk_ctx()->vma, t->bi, t->aci, &t->b, &t->a, &t->info);
-    return t->r == VK_SUCCESS;
-}
-
-// A failed staging buffer waits for memory (rt_oom_wait) before it ends the game: the headroom blocks go and the GPU's
-// finished batches are freed at once, released textures at the next submit (vk_oom_release). The caller may hold the
-// texture lock and cmd_lock (vk_upload_begin), both of which vk_oom_release may take after them, and no VMA lock. The open
-// batch is not submitted: its caller records into it after this returns.
-void *vk_staging(VkDeviceSize size, VkBuffer *buf, VmaAllocation *alloc) {
-    VkCtx *c = vk_ctx();
-    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size ? size : 16,
-                             .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};   // stage_ranges' masked copies read it
-    VmaAllocationCreateInfo aci = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
-                                   .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
-    if (!__atomic_load_n(&stg_pool_tried, __ATOMIC_ACQUIRE)) {
-        plat_once(&cmd_once, cmd_init, NULL);
-        plat_rmutex_lock(&cmd_lock);
-        if (!stg_pool_tried) {
-            uint32_t type;
-            VmaPoolCreateInfo pi = {.blockSize = STG_BLOCK, .minBlockCount = STG_MIN_BLOCKS};
-            if (vmaFindMemoryTypeIndexForBufferInfo(c->vma, &bi, &aci, &type) == VK_SUCCESS) {
-                pi.memoryTypeIndex = type;
-                if (vmaCreatePool(c->vma, &pi, &stg_pool) != VK_SUCCESS) stg_pool = NULL;
-            }
-            rt_log("vk: staging pool %s (%d blocks of %llu MiB kept)", stg_pool ? "created" : "unavailable: default pool",
-                   STG_MIN_BLOCKS, (unsigned long long)(STG_BLOCK >> 20));
-            __atomic_store_n(&stg_pool_tried, 1, __ATOMIC_RELEASE);
-        }
-        plat_rmutex_unlock(&cmd_lock);
-    }
-    if (stg_pool && bi.size <= STG_BLOCK / 2) aci.pool = stg_pool;
-    StgTry st = {.bi = &bi, .aci = &aci};
-    st.r = rt_oom_forced(RT_OOM_STAGING) ? VK_ERROR_OUT_OF_DEVICE_MEMORY
-                                         : vmaCreateBuffer(c->vma, &bi, &aci, &st.b, &st.a, &st.info);
-    if (st.r != VK_SUCCESS) {
-        VkResult first = st.r;
-        if (first == VK_ERROR_OUT_OF_HOST_MEMORY || first == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
-            vk_oom_release();
-            rt_oom_wait("vk: staging buffer", bi.size, staging_try, &st);
-        }
-        if (st.r != VK_SUCCESS)
-            rt_fatal("vk: staging buffer of %llu bytes failed (%d, first %d)", (unsigned long long)size, (int)st.r,
-                     (int)first);
-    }
-    VkBuffer b = st.b;
-    VmaAllocation a = st.a;
-    VmaAllocationInfo info = st.info;
-    *buf = b;
-    if (alloc) *alloc = a;   // the caller destroys it (vmaDestroyBuffer) after vk_upload_flush(1)
-    else {
-        if (open_b.nstg == open_b.cap) grow((void **)&open_b.stg, &open_b.cap, sizeof *open_b.stg);
-        open_b.stg[open_b.nstg++] = (Staging){b, a};
-        open_b.held += bi.size;
-    }
-    return info.pMappedData;
-}
-
-
-// Device-local scratch of the upload batch (the GPU deswizzle's linear copies, the ASTC decoder's blocks and texels):
-// a pool of its own, like staging, so the replay thread neither waits on the default pool's lock while another thread
-// makes a block there (the headroom thread: about 8 ms for 256 MiB) nor makes one itself for a few MiB. One block
-// of SCR_BLOCK is kept from the first use; larger buffers than half a block go to the default pool.
-#define SCR_BLOCK (64ull << 20)
-static VmaPool scr_pool;
-static int scr_pool_tried;
-
-VkResult vk_scratch_buffer(VkDeviceSize size, VkBuffer *buf, VmaAllocation *alloc) {
-    VkCtx *c = vk_ctx();
-    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size ? size : 16,
-                             .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                      VK_BUFFER_USAGE_TRANSFER_DST_BIT};
-    VmaAllocationCreateInfo aci = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    if (!__atomic_load_n(&scr_pool_tried, __ATOMIC_ACQUIRE)) {
-        plat_once(&cmd_once, cmd_init, NULL);
-        plat_rmutex_lock(&cmd_lock);
-        if (!scr_pool_tried) {
-            // two blocks with 8 GiB or more of device-local memory: fight2's first world frame deswizzles about
-            // 280 MiB, more than the GPU finishes while the replay records, and the pool grew by four blocks there
-            VkDeviceSize vram = 0;
-            for (uint32_t h = 0; h < c->mem_props.memoryHeapCount && h < VK_MAX_MEMORY_HEAPS; h++)
-                if (c->mem_props.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT && c->mem_props.memoryHeaps[h].size > vram)
-                    vram = c->mem_props.memoryHeaps[h].size;
-            uint32_t type;
-            VmaPoolCreateInfo pi = {.blockSize = SCR_BLOCK, .minBlockCount = vram >= (8ull << 30) ? 2 : 1};
-            if (vmaFindMemoryTypeIndexForBufferInfo(c->vma, &bi, &aci, &type) == VK_SUCCESS) {
-                pi.memoryTypeIndex = type;
-                if (vmaCreatePool(c->vma, &pi, &scr_pool) != VK_SUCCESS) scr_pool = NULL;
-            }
-            rt_log("vk: upload scratch pool %s (%u blocks of %llu MiB kept)", scr_pool ? "created" : "unavailable: default pool",
-                   (unsigned)pi.minBlockCount, (unsigned long long)(SCR_BLOCK >> 20));
-            __atomic_store_n(&scr_pool_tried, 1, __ATOMIC_RELEASE);
-        }
-        plat_rmutex_unlock(&cmd_lock);
-    }
-    if (scr_pool && bi.size <= SCR_BLOCK / 2) aci.pool = scr_pool;
-    VkResult r = vmaCreateBuffer(c->vma, &bi, &aci, buf, alloc, NULL);
-    if (r == VK_SUCCESS && open_active) open_b.held += bi.size;   // the caller defers its free to the open batch
-    return r;
-}
-
-VkDeviceSize vk_upload_held(void) { return open_active ? open_b.held : 0; }
-
-// Own memory of the game's textures (vk_texture.c create_tex): a pool of its own with blocks of TOTK_TEX_BLOCK_MIB
-// (default 64; 0 puts textures back in the default pools). In the default pools textures shared 256 MiB blocks with the
-// mirrors and other buffers, and a block went back to the driver only once all of them were gone: on the RX 9070,
-// after 4.5 minutes of roaming the field, 3 of the 9 device-local blocks were 13-27% full, held by 87-223 small
-// textures and buffers each, and the full ones had hundreds of free gaps under 1 MiB, so blocks held 800 MiB more than
-// their allocations. Where device memory takes process commit (vk_mem_host_probe) that commit backs nothing. A smaller
-// block, holding textures only, empties sooner and wastes less when it does not. With the pool the same 10-minute route
-// ended with 807 MiB of blocks beyond their allocations instead of 1037, the texture pool's 22 blocks mostly 75-100%
-// full, and the slow frames did not grow.
-// An image of a quarter block or more gets memory of its own (a dedicated allocation) that goes back to the driver
-// with the image; so do images the driver prefers that for, and images the pool's memory type does not take. VMA
-// checks neither for a custom pool (VmaAllocator_T::AllocateMemory takes the pool's type as it is), so the image's
-// requirements are read here first.
-static VmaPool tex_pool;
-static uint32_t tex_type;
-static VkDeviceSize tex_block;
-static int tex_pool_tried;
-
-static void tex_pool_init(VkCtx *c, const VkImageCreateInfo *ci) {
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_rmutex_lock(&cmd_lock);
-    if (!tex_pool_tried) {
-        tex_block = (VkDeviceSize)cfg_int("TOTK_TEX_BLOCK_MIB") << 20;   // schema default 64
-        VmaAllocationCreateInfo aci = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-        VmaPoolCreateInfo pi = {.blockSize = tex_block};
-        if (tex_block && vmaFindMemoryTypeIndexForImageInfo(c->vma, ci, &aci, &tex_type) == VK_SUCCESS) {
-            pi.memoryTypeIndex = tex_type;
-            if (vmaCreatePool(c->vma, &pi, &tex_pool) != VK_SUCCESS) tex_pool = NULL;
-        }
-        if (tex_pool) {
-            vk_headroom_pool(tex_pool, tex_type, tex_block);
-            rt_log("vk: texture pool: blocks of %llu MiB in memory type %u; images of %llu MiB or more get memory of "
-                   "their own (TOTK_TEX_BLOCK_MIB)", (unsigned long long)(tex_block >> 20), tex_type,
-                   (unsigned long long)(tex_block >> 22));
-        } else {
-            rt_log("vk: texture pool %s: textures go to the default pools (TOTK_TEX_BLOCK_MIB)",
-                   tex_block ? "unavailable" : "off");
-        }
-        __atomic_store_n(&tex_pool_tried, 1, __ATOMIC_RELEASE);
-    }
-    plat_rmutex_unlock(&cmd_lock);
-}
-
-// Bytes inside the texture pool's blocks that no texture holds; 0 without the pool (mirror_fits, mirror_log).
-static uint64_t tex_pool_free_bytes(void) {
-    if (!__atomic_load_n(&tex_pool_tried, __ATOMIC_ACQUIRE) || !tex_pool) return 0;
-    VmaStatistics st;
-    vmaGetPoolStatistics(vk_ctx()->vma, tex_pool, &st);
-    return st.blockBytes > st.allocationBytes ? st.blockBytes - st.allocationBytes : 0;
-}
-
-VkResult vk_texture_image(const VkImageCreateInfo *ci, VkImage *img, VmaAllocation *alloc) {
-    VkCtx *c = vk_ctx();
-    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    if (!__atomic_load_n(&tex_pool_tried, __ATOMIC_ACQUIRE)) tex_pool_init(c, ci);
-    if (tex_pool) {
-        VkDeviceImageMemoryRequirements q = {.sType = VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS, .pCreateInfo = ci};
-        VkMemoryDedicatedRequirements dr = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
-        VkMemoryRequirements2 mr = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, .pNext = &dr};
-        vkGetDeviceImageMemoryRequirements(c->device, &q, &mr);
-        if (dr.requiresDedicatedAllocation || dr.prefersDedicatedAllocation || mr.memoryRequirements.size >= tex_block / 4)
-            ai.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
-        else if (mr.memoryRequirements.memoryTypeBits >> tex_type & 1)
-            ai = (VmaAllocationCreateInfo){.usage = VMA_MEMORY_USAGE_UNKNOWN, .pool = tex_pool};   // the pool's type
-    }
-    return vmaCreateImage(c->vma, ci, &ai, img, alloc, NULL);
-}
-
-// Fallback texture allocation when the texture pool and a retry after vk_oom_release() are still out of memory:
-// first tries VMA's default allocator (smaller blocks than the 64 MiB texture pool, still device-preferred),
-// then falls back to system memory (adapted from SavageWindRecomp textures.c create_image, #1592).
-VkResult vk_texture_image_fallback(const VkImageCreateInfo *ci, VkImage *img, VmaAllocation *alloc, int *in_host) {
-    VkCtx *c = vk_ctx();
-    if (in_host) *in_host = 0;
-    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    VkResult r = rt_oom_forced(RT_OOM_IMAGE) ? VK_ERROR_OUT_OF_DEVICE_MEMORY
-                                             : vmaCreateImage(c->vma, ci, &ai, img, alloc, NULL);
-    if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY || r == VK_ERROR_OUT_OF_HOST_MEMORY) {
-        VmaAllocationCreateInfo host_ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST};
-        r = vmaCreateImage(c->vma, ci, &host_ai, img, alloc, NULL);
-        if (r == VK_SUCCESS && in_host) *in_host = 1;
-    }
-    return r;
-}
-
-// At device creation: the staging and scratch pools with their kept blocks, made through a first small buffer each
-// (freed at once), so the first world frame does not allocate them (staging was first used there once the GPU took
-// the early texture uploads).
-void vk_upload_pools_init(void) {
-    VkCtx *c = vk_ctx();
-    if (!c) return;
-    VkBuffer b;
-    VmaAllocation a;
-    vk_staging(16, &b, &a);
-    vmaDestroyBuffer(c->vma, b, a);
-    if (vk_scratch_buffer(16, &b, &a) == VK_SUCCESS) vmaDestroyBuffer(c->vma, b, a);
-}
-
-uint64_t vk_upload_flush(int wait) {
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_rmutex_lock(&cmd_lock);
-    VkCtx *c = vk_ctx();
-    uint64_t seq = next_seq;
-    if (c && open_active) {
-        for (int i = 0; i < open_b.nstg; i++) vmaFlushAllocation(c->vma, open_b.stg[i].alloc, 0, VK_WHOLE_SIZE);
-        vk_crumb(open_b.cb, VK_CRUMB_UPLOAD_END, open_b.seq);
-        vkEndCommandBuffer(open_b.cb);
-        VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &open_b.cb};
-        vk_queue_lock();
-        VkResult r = vkQueueSubmit(c->gfx_queue, 1, &si, open_b.fence);
-        vk_queue_unlock();
-        if (r != VK_SUCCESS) {
-            vk_device_fault_report(r);
-            rt_fatal("vk: upload submit failed (%d)", (int)r);
-        }
-        if (ninflight == cap_inflight) grow((void **)&inflight, &cap_inflight, sizeof *inflight);
-        inflight[ninflight++] = open_b;
-        upload_ring[upload_ring_n % UPLOAD_RING].seq = open_b.seq;
-        upload_ring[upload_ring_n % UPLOAD_RING].fence = open_b.fence;
-        __atomic_store_n(&upload_ring_n, upload_ring_n + 1, __ATOMIC_RELEASE);
-        open_active = 0;
-    }
-    if (c && wait) {
-        // retire stops at a fence that is not VK_SUCCESS, so a lost device must end here: else the loop spins
-        // forever with no report (the completion thread only notices a loss while a submission is pending).
-        while (ninflight && done_seq < seq) {
-            VkResult r = vkWaitForFences(c->device, 1, &inflight[0].fence, VK_TRUE, UINT64_MAX);
-            if (r != VK_SUCCESS) {
-                vk_device_fault_report(r);
-                rt_fatal("vk: upload fence wait failed (%d; device lost?)", (int)r);
-            }
-            retire(c, 0);
-        }
-    }
-    // With the completion thread reaping, the finished deferred objects are its to destroy: here they held the replay
-    // thread and cmd_lock for their vkFreeMemory, the stall the reaper keeps off both.
-    if (c) {
-        if (__atomic_load_n(&reaper_on, __ATOMIC_RELAXED)) retire(c, 0);
-        else collect_locked(c);
-    }
-    plat_rmutex_unlock(&cmd_lock);
-    return seq;
-}
-
-static void defer(int kind, uint64_t handle, VmaAllocation alloc, uint64_t min_tl) {
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_rmutex_lock(&cmd_lock);
-    if (ndead == cap_dead) grow((void **)&dead, &cap_dead, sizeof *dead);
-    // The open batch may record into the object: it counts as the newest user. The GPU must also be past every
-    // submission that names it, including the one being recorded, which may name it and is not submitted yet:
-    // vk_texture.c slot_resolve hands a draw a released entry, and entry_of, sweep_released and the VRAM pressure drop
-    // destroy released entries. tl_noted is that submission's value from the start of its recording (vk_sync.c
-    // vk_sync_submit), whichever thread destroys the object. With the synchronous replay a game thread finalizing a
-    // texture (vk_backend.c vk_be_texture_release) destroys entries while another game thread records; stamped with
-    // the last submitted value, as the recording thread's own fence was the only one seen, the object was freed once
-    // the GPU reached that value, before the submission naming it ran: "write invalid" device faults on NVIDIA. LAS
-    // Recomp and Savage Wind Recomp stamp every deferral with the submission being recorded (runtime/nvn/vulkan/
-    // textures.c defer: vk_pending_seq).
-    // Between recordings tl_noted is the last submitted value N, but the present thread submits the blit of N's image
-    // (and the FSR, colour and HDR compute that reads it: gfx_present.c present_image) after N, with a fence and no
-    // timeline signal. Stamped N, an object freed then (a pool finalized or a texture released after the game's fence
-    // wait) went at the next collect while the blit could still read it. The next value's signal comes after the blit
-    // in queue order: stamp at least that, as retire_value does for pool records.
-    uint64_t tl = tl_noted, issued = vk_sync_issued();
-    if (kind != DEAD_HOST && tl > issued && tl_noted_here != tl) n_cross_defer++, cross_defer_tl = tl;
-    if (tl < issued + 1) tl = issued + 1;
-    if (min_tl > tl) tl = min_tl;   // vk_defer_buffer_until
-    uint64_t seq = open_active ? open_b.seq : next_seq;
-    dead[ndead++] = (Dead){kind, handle, alloc, seq, tl};
-    if (kind != DEAD_HOST) {
-        int i = (int)(defer_ring_n % DEFER_RING);
-        defer_ring[i].kind = kind, defer_ring[i].handle = handle, defer_ring[i].seq = seq, defer_ring[i].tl = tl;
-        defer_ring[i].issued = issued;
-        __atomic_store_n(&defer_ring_n, defer_ring_n + 1, __ATOMIC_RELEASE);
-    }
-    if (kind != DEAD_HOST)
-        rec_check_handle(kind == DEAD_VIEW ? REC_VIEW : kind == DEAD_BUFFER_VMA ? REC_BUFFER : REC_IMAGE, handle, 0, tl,
-                         vk_sync_fence_done());
-    plat_rmutex_unlock(&cmd_lock);
-}
-
-static int dead_pending(void) {
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_rmutex_lock(&cmd_lock);
-    int n = ndead;
-    plat_rmutex_unlock(&cmd_lock);
-    return n;
-}
-
-void vk_defer_image(VkImage img, VmaAllocation alloc) {
-    if (img) defer(alloc ? DEAD_IMAGE_VMA : DEAD_IMAGE, (uint64_t)(uintptr_t)img, alloc, 0);
-}
-void vk_defer_view(VkImageView view) { if (view) defer(DEAD_VIEW, (uint64_t)(uintptr_t)view, NULL, 0); }
-void vk_defer_buffer(VkBuffer buf, VmaAllocation alloc) {
-    if (buf) defer(DEAD_BUFFER_VMA, (uint64_t)(uintptr_t)buf, alloc, 0);
-}
-// A buffer a submission of timeline value tl writes or reads that may not be submitted yet (vk_texture.c eager
-// write-back snapshots): it goes once the GPU has reached tl, whatever vk_mem_note_submit has seen.
-void vk_defer_buffer_until(VkBuffer buf, VmaAllocation alloc, uint64_t tl) {
-    if (buf) defer(DEAD_BUFFER_VMA, (uint64_t)(uintptr_t)buf, alloc, tl);
-}
-void vk_defer_free(void *p) { if (p) defer(DEAD_HOST, (uint64_t)(uintptr_t)p, NULL, 0); }
-
-// The device fault report: no lock, since a thread that holds cmd_lock may be waiting for the report's own lock
-// (vk_upload_flush reports a failed submit with cmd_lock held).
-void vk_mem_fault_log(void) {
-    rt_log("vk: deferred frees at the fault: %d pending, stamp %llu, submitted %llu, done %llu; %llu deferred off the "
-           "recording thread during a recording (newest stamp %llu)",
-           __atomic_load_n(&ndead, __ATOMIC_RELAXED), (unsigned long long)__atomic_load_n(&tl_noted, __ATOMIC_RELAXED),
-           (unsigned long long)vk_sync_issued(), (unsigned long long)vk_sync_fence_done(),
-           (unsigned long long)__atomic_load_n(&n_cross_defer, __ATOMIC_RELAXED),
-           (unsigned long long)__atomic_load_n(&cross_defer_tl, __ATOMIC_RELAXED));
-    VkCtx *c = vk_ctx();
-    uint64_t n = __atomic_load_n(&upload_ring_n, __ATOMIC_ACQUIRE);
-    rt_log("vk: upload batches at the fault: %d in flight, batch %llu open %d, %llu handed out, all up to %llu done",
-           __atomic_load_n(&ninflight, __ATOMIC_RELAXED), (unsigned long long)open_b.seq,
-           __atomic_load_n(&open_active, __ATOMIC_RELAXED), (unsigned long long)__atomic_load_n(&next_seq, __ATOMIC_RELAXED),
-           (unsigned long long)__atomic_load_n(&done_seq, __ATOMIC_RELAXED));
-    for (uint64_t k = n > UPLOAD_RING ? n - UPLOAD_RING : 0; k < n; k++) {
-        uint64_t seq = upload_ring[k % UPLOAD_RING].seq;
-        if (seq <= __atomic_load_n(&done_seq, __ATOMIC_RELAXED)) continue;
-        VkResult r = c ? vkGetFenceStatus(c->device, upload_ring[k % UPLOAD_RING].fence) : VK_SUCCESS;
-        rt_log("vk:   upload batch %llu submitted, fence %s", (unsigned long long)seq,
-               r == VK_SUCCESS ? "signalled" : r == VK_NOT_READY ? "not signalled" : "lost");
-    }
-    static const char *const kinds[] = {"?", "image", "image", "view", "buffer", "host"};
-    n = __atomic_load_n(&defer_ring_n, __ATOMIC_ACQUIRE);
-    for (uint64_t k = n > DEFER_RING ? n - DEFER_RING : 0; k < n; k++) {
-        int i = (int)(k % DEFER_RING), kind = defer_ring[i].kind;
-        rt_log("vk:   deferred free %llu: %s %#llx, stamp %llu (submitted then %llu), upload batch %llu",
-               (unsigned long long)k, kinds[kind >= 0 && kind <= DEAD_HOST ? kind : 0],
-               (unsigned long long)defer_ring[i].handle, (unsigned long long)defer_ring[i].tl,
-               (unsigned long long)defer_ring[i].issued, (unsigned long long)defer_ring[i].seq);
-    }
-}
-
-void vk_mem_note_fence(uint64_t timeline_value) {
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_rmutex_lock(&cmd_lock);
-    if (timeline_value > tl_noted) tl_noted = timeline_value;
-    tl_noted_here = timeline_value;
-    plat_rmutex_unlock(&cmd_lock);
-}
-
-// The later of the submission being recorded (tl_noted, noted from its start: vk_sync.c vk_sync_submit) and the next
-// one to be submitted.
-static uint64_t retire_value(void) {
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_rmutex_lock(&cmd_lock);
-    uint64_t v = vk_sync_issued() + 1;
-    if (tl_noted > v) v = tl_noted;
-    plat_rmutex_unlock(&cmd_lock);
-    return v;
-}
-
-void vk_mem_collect(void) {
-    VkCtx *c = vk_ctx();
-    if (!c) return;
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_rmutex_lock(&cmd_lock);
-    collect_locked(c);
-    plat_rmutex_unlock(&cmd_lock);
-}
-
-// The completion thread's collect (vk_sync.c completion_main, after it published `done`). Under cmd_lock it only
-// retires the finished upload batches and moves up to max finished deferred objects out of the list; it destroys them
-// after the unlock. vkDestroy* and vmaDestroy* of a dedicated allocation (vkFreeMemory) took up to tens of ms a pass
-// on weak machines (#1715, #1768), and under cmd_lock that held vk_upload_begin and, through it, create_tex and every
-// thread waiting for the texture lock behind it. The objects are the ones collect_locked would free: the GPU is past
-// their stamp and their upload batch, both read under cmd_lock, so destroying them after the unlock frees nothing
-// earlier. reap_lock is held through the destroys, so vk_mem_shutdown (which takes it first) never destroys the
-// allocator's pools while one is in flight. Returns 1 when finished objects are left for the next pass.
-static PlatMutex reap_lock = PLAT_MUTEX_INIT;
-static Dead *reap_buf;
-static int reap_cap;
-
-void vk_mem_reaper(int on) { __atomic_store_n(&reaper_on, on, __ATOMIC_RELAXED); }
-
-int vk_mem_reap(int max) {
-    VkCtx *c = vk_ctx();
-    if (!c) return 0;
-    plat_once(&cmd_once, cmd_init, NULL);
-    plat_mutex_lock(&reap_lock);
-    plat_rmutex_lock(&cmd_lock);
-    retire(c, 0);
-    uint64_t tl = 0;
-    if (c->timeline) vkGetSemaphoreCounterValue(c->device, c->timeline, &tl);
-    if (reap_cap < max) {
-        Dead *n = realloc(reap_buf, sizeof *n * (size_t)max);
-        if (!n) rt_fatal("vk: out of memory (deferred frees)");
-        reap_buf = n, reap_cap = max;
-    }
-    int k = 0, n = 0, more = 0;
-    for (int i = 0; i < ndead; i++) {
-        Dead *d = &dead[i];
-        if (d->seq > done_seq || d->tl > tl) dead[k++] = *d;
-        else if (n < max) reap_buf[n++] = *d;
-        else dead[k++] = *d, more = 1;
-    }
-    ndead = k;
-    plat_rmutex_unlock(&cmd_lock);
-    for (int i = 0; i < n; i++) dead_destroy(c, &reap_buf[i], tl);
-    plat_mutex_unlock(&reap_lock);
-    return more;
-}
-
-// Lock order: the texture lock, then cmd_lock (create_tex records under the first), then the headroom lock, which is
-// held only around VMA calls. A caller holding cmd_lock takes it again (recursive) and keeps the fence thread's own
-// collect (vk_sync.c) out meanwhile, so this collects for it.
-void vk_oom_release(void) {
-    rt_oom_request();
-    vk_headroom_release();
-    vk_mem_collect();
-}
-
+// ---------------------------------------------------------------- end
 void vk_mem_stats(VkMemStats *s) {
     memset(s, 0, sizeof *s);
     plat_mutex_lock_shared(&pool_lock);
@@ -3567,7 +2980,7 @@ void vk_mem_stats(VkMemStats *s) {
     }
     plat_mutex_unlock_shared(&pool_lock);
     s->import_failures = (uint64_t)n_import_failures;
-    s->upload_batches = next_seq;
+    s->upload_batches = upload_newest();
 }
 
 void vk_mem_shutdown(void) {
@@ -3579,34 +2992,10 @@ void vk_mem_shutdown(void) {
     vk_queue_unlock();
     merge_release(c);
     vk_texture_shutdown();
-    plat_mutex_lock(&reap_lock);   // no completion-thread destroy in flight from here on (vk_mem_reap)
-    plat_rmutex_lock(&cmd_lock);
-    retire(c, 1);
-    uint64_t keep = tl_noted;
-    tl_noted = 0;
-    for (int i = 0; i < ndead; i++) dead[i].seq = 0, dead[i].tl = 0;   // the device is idle
-    collect_locked(c);
-    tl_noted = keep;
-    for (int i = 0; i < nspare; i++) {
-        vkDestroyFence(c->device, spare[i].fence, NULL);
-        free(spare[i].stg);
-    }
-    nspare = 0;
-    if (cmd_pool) vkDestroyCommandPool(c->device, cmd_pool, NULL);
-    cmd_pool = VK_NULL_HANDLE;
+    bury_shutdown();
+    upload_shutdown();
     shadow_shutdown();
-    if (stg_pool) vmaDestroyPool(c->vma, stg_pool);   // after retire: no staging buffer is left in it
-    stg_pool = NULL;
-    stg_pool_tried = 0;
-    if (scr_pool) vmaDestroyPool(c->vma, scr_pool);   // deferred scratch buffers went with collect_locked above
-    scr_pool = NULL;
-    scr_pool_tried = 0;
-    vk_headroom_pool(NULL, 0, 0);   // frees the headroom's anchor in the texture pool
-    if (tex_pool) vmaDestroyPool(c->vma, tex_pool);   // textures went with vk_texture_shutdown, deferred ones above
-    tex_pool = NULL;
-    tex_pool_tried = 0;
-    plat_rmutex_unlock(&cmd_lock);
-    plat_mutex_unlock(&reap_lock);
+    blocks_shutdown();
     plat_mutex_lock(&pool_lock);
     for (int i = 0; i < pool_index.n; i++) destroy_rec(c, pool_index.e[i].buf);
     pool_index.n = 0;

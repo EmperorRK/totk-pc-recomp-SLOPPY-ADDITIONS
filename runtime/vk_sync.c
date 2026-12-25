@@ -753,6 +753,7 @@ uint64_t vk_sync_submit(const uint64_t *handles, int n) {
                         .pSignalSemaphoreInfos = sig};
     ts_submitted();
     if (recorded && c->has_nv_reflex) vk_reflex_marker(2, lsid.presentID);   // VK_LATENCY_MARKER_RENDERSUBMIT_START_NV
+    vk_mem_note_submit(fence);
     VkResult r = rec_submit(&si);   // by the recorder when it recorded the part
     if (recorded && c->has_nv_reflex) vk_reflex_marker(3, lsid.presentID);   // VK_LATENCY_MARKER_RENDERSUBMIT_END_NV
     if (r != VK_SUCCESS) {

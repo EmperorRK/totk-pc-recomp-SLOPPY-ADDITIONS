@@ -471,7 +471,7 @@ int vk_mem_uma(void);                         // 1: the device class is uma (vk_
 const VmaDeviceMemoryCallbacks *vk_headroom_callbacks(void);
 void vk_headroom_start(void);
 void vk_headroom_stop(void);   // before vmaDestroyAllocator
-// The texture pool (vk_memory.c vk_texture_image) gets its next block ahead too; pool NULL frees the anchor in it.
+// The texture pool (vk_blocks.c vk_texture_image) gets its next block ahead too; pool NULL frees the anchor in it.
 void vk_headroom_pool(VmaPool pool, uint32_t type, VkDeviceSize block);
 void vk_headroom_release(void);   // after a failed allocation: frees the spare blocks and keeps none for a while;
                                  // any thread that holds no VMA lock (takes only the headroom lock)
@@ -516,12 +516,12 @@ void vk_defer_buffer(VkBuffer buf, VmaAllocation alloc);
 // free(p) once the GPU is past the submission being recorded, like the deferrals above: host records that a recording
 // may still read through a pointer taken before another thread dropped them (vk_texture.c destroy_tex).
 void vk_defer_free(void *p);
-// Device-local scratch for the upload batch (storage, transfer src and dst), from a pool of its own (vk_memory.c).
+// Device-local scratch for the upload batch (storage, transfer src and dst), from a pool of its own (vk_blocks.c).
 VkResult vk_scratch_buffer(VkDeviceSize size, VkBuffer *buf, VmaAllocation *alloc);
-// A game texture's image with memory of its own: the texture pool, or a dedicated allocation (vk_memory.c).
+// A game texture's image with memory of its own: the texture pool, or a dedicated allocation (vk_blocks.c).
 VkResult vk_texture_image(const VkImageCreateInfo *ci, VkImage *img, VmaAllocation *alloc);
 // Fallback texture allocation when vk_texture_image and a retry after vk_oom_release() are still out of memory:
-// first bypasses the 64 MiB texture pool (AUTO_PREFER_DEVICE), then falls back to AUTO_PREFER_HOST (vk_memory.c).
+// first bypasses the 64 MiB texture pool (AUTO_PREFER_DEVICE), then falls back to AUTO_PREFER_HOST (vk_blocks.c).
 VkResult vk_texture_image_fallback(const VkImageCreateInfo *ci, VkImage *img, VmaAllocation *alloc, int *in_host);
 // Staging and scratch bytes the open upload batch holds until it completes. Large texture loads submit the batch early
 // (vk_texture.c UPLOAD_HELD_MAX) so the GPU starts on it and its buffers come back before the pools need new blocks.
@@ -575,13 +575,14 @@ int vk_mem_span_live(const VkMemSpan *sp);
 // vk_sync.c, when it starts recording the submission that will signal ctx->timeline with this value: objects destroyed
 // from then on are freed once the timeline reaches it.
 void vk_mem_note_fence(uint64_t timeline_value);
+void vk_mem_note_submit(uint64_t timeline_value);      // right before that submission goes to the queue
 void vk_mem_fault_log(void);   // vk_device_fault_report: the deferred-free state, lock-free
 void vk_mem_collect(void);                         // frees what has completed
-// The completion thread's collect: up to max finished deferred objects destroyed outside cmd_lock; 1 when more are left.
+// The completion thread's collect: up to max finished deferred objects destroyed outside any lock; 1 when more are left.
 int vk_mem_reap(int max);
 // on: the completion thread reaps (vk_mem_reap), and the upload flush retires its batches without the deferred frees.
 void vk_mem_reaper(int on);
-// After a failed allocation, on a thread that may hold the texture lock and the upload lock (cmd_lock) but no VMA
+// After a failed allocation, on a thread that may hold the texture lock and the upload lock but no VMA
 // lock: frees the headroom blocks and the completed upload batches and deferred objects, and requests the release
 // of released textures at the next submit (rt_oom_request).
 void vk_oom_release(void);
@@ -750,8 +751,8 @@ enum {
     VKW_PCOPY,      // pipeline cache saves: the vkGetPipelineCacheData copy
     VKW_PBUILD,     // pipeline builds that waited for cache_use (a save's copy held it)
     VKW_CB,         // completion thread: the callbacks of one wait return (side effects and the frees queued as callbacks)
-    VKW_COLLECT,    // completion thread: one vk_mem_collect pass (the cmd_lock wait and the deferred frees)
-    VKW_UPLOCK,     // vk_upload_begin taken while another thread held cmd_lock: the wait
+    VKW_COLLECT,    // completion thread: one vk_mem_collect pass (the deferred frees)
+    VKW_UPLOCK,     // vk_upload_begin taken while another thread held its lock: the wait
     VKW_GENLOCK,    // vk_guest_written (completion callbacks: GPU writes into guest memory) waiting for gen_lock
     VKW_OQ_READ,    // occlusion query callback: vkGetQueryPoolResults and the host reset of one segment
     VKW_OQ_WRITE,   // occlusion query callback: the counter's write into guest memory (a frozen page faults)

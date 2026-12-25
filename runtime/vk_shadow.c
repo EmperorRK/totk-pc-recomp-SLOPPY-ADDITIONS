@@ -5,6 +5,7 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
+#include "vk_blocks.h"
 #include "vk_landing.h"
 #include "vk_pagegen.h"
 
@@ -130,8 +131,6 @@ void shadow_gpu_end(const ShadowPool *p, uint64_t addr, uint64_t size) {
 // The copies for the GPU go into staging buffers. Getting one can wait for the GPU, so it is done without the lock, for
 // all pages that may be needed.
 
-enum { AT_MOST = 32 << 20 };    // a staging buffer, half a block of their pool
-
 typedef struct { VkBuffer buffer; VmaAllocation alloc; uint8_t *map; uint64_t size, used; } Staging;
 typedef struct { VkBuffer to; int staging, first; } Copy;    // the regions from `first` up to the next one's
 typedef struct { uint64_t lo, hi; } Run;
@@ -190,7 +189,7 @@ static void find_work(void) {
 static void get_staging(uint64_t size) {
     if (nstaging == cstaging) staging = more(staging, &cstaging, sizeof *staging);
     Staging *s = &staging[nstaging];
-    *s = (Staging){.size = size < AT_MOST ? size : AT_MOST};
+    *s = (Staging){.size = size < STAGING_MOST ? size : STAGING_MOST};
     s->map = vk_staging(s->size, &s->buffer, &s->alloc);
     nstaging++;
 }

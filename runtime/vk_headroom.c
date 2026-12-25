@@ -14,7 +14,7 @@
 // its VRAM mirror (vk_memory.c), so while use plus two blocks passes 85% of the budget the anchor goes and nothing new
 // is allocated. The same holds when the system runs short of memory (room), and for HR_HOLD_MS after an allocation
 // failed anywhere (vk_headroom_release).
-// The texture pool (vk_memory.c vk_texture_image) is kept ahead the same way, with its own anchor of half its block.
+// The texture pool (vk_blocks.c vk_texture_image) is kept ahead the same way, with its own anchor of half its block.
 // TOTK_VRAM_HEADROOM=0 turns it off.
 
 #include "cfg.h"
