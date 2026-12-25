@@ -780,7 +780,7 @@ static int build_swapchain(void) {
     int fg_images = vk_fg_engine() != VK_FG_OFF;
     uint32_t count = caps.minImageCount + 1 + (fg_images ? 1u : 0u);
     if (caps.maxImageCount && count > caps.maxImageCount) count = caps.maxImageCount;
-    if (count > 8) count = 8;
+    if (count > 8) count = caps.minImageCount > 8 ? caps.minImageCount : 8;   // enough, but never below the minimum
 
     vk_queue_lock();
     vkDeviceWaitIdle(c->device);
