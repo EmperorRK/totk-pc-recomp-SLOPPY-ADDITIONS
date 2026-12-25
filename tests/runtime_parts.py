@@ -11,6 +11,7 @@ types and variables out of it, by the words they start with, for a test that pre
 """
 import os
 import re
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -47,10 +48,11 @@ def build(folder, name, sources, test, headers={}, flags=()):
     with ThreadPoolExecutor() as pool:
         objects = list(pool.map(compile, [main, *(ROOT / 'runtime' / s for s in sources)]))
     exe = folder / (name + ('.exe' if os.name == 'nt' else ''))
-    link = '-fuse-ld=lld', '-Wl,--error-limit=0', '-o', exe
+    lld = ('-fuse-ld=lld', '-Wl,--error-limit=0') if os.name == 'nt' or shutil.which('ld.lld') else ()
+    link = *lld, '-o', exe
     libraries = () if os.name == 'nt' else ('-lm', '-lpthread')
     done = clang(*objects, *link, *libraries)
-    unknown = sorted(set(re.findall(r'undefined symbol: (\w+)', done.stderr)))
+    unknown = sorted(set(re.findall(r"undefined (?:symbol: |reference to [`'])(\w+)", done.stderr)))
     if done.returncode and unknown:
         stubs = folder / f'{name}-missing.c'
         stubs.write_text(MISSING + ''.join(f'void {s}(void) {{ missing("{s}"); }}\n' for s in unknown), encoding='utf-8')

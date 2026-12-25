@@ -24,7 +24,7 @@
 
 #define PREFIX "TOTK_"
 #define PREFIX_LEN 5
-#define CFG_MAX_KEYS 512
+#define CFG_MAX_KEYS 2048   // "Reset all" enters every setting of the menu, and what does not fit is lost
 
 typedef struct { char *key, *value; int dirty, removed; } CfgEntry;   // key upper-case, without the prefix; value NULL after cfg_reset
 
@@ -3369,6 +3369,7 @@ void cfg_effects_bypass_set(int on) {
 // reader parses a number at once, and the ring lasts a second or more at the rate they change.
 enum { OVER_RING = 32, OVER_TEXTS = 512 };
 typedef struct { const char *value; char (*ring)[16]; unsigned next; } Over;
+_Static_assert(sizeof metas / sizeof *metas + ACTION_COUNT < CFG_MAX_KEYS / 2, "the table of set keys is too small");
 static Over over[sizeof metas / sizeof *metas];
 static int over_on;   // settings overlaid now
 

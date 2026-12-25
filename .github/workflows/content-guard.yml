@@ -29,9 +29,9 @@ jobs:
       - name: Every platform function exists on each system
         if: ${{ !cancelled() }}
         run: python tests/platform_symbols_test.py
-      - name: Resetting key bindings
+      - name: Settings are read, changed, reset and saved
         if: ${{ !cancelled() }}
-        run: python tests/menu_reset_bindings_test.py --out build/menu-reset
+        run: python tests/settings_test.py --cc clang
       - name: Key bindings survive saving and loading
         if: ${{ !cancelled() }}
         run: python tests/input_binding_roundtrip_test.py --cc clang --out build/input-bindings
