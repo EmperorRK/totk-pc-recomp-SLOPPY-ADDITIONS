@@ -1950,7 +1950,7 @@ static const CfgMeta metas[] = {
     {"FREECAM_PATCH", "0", "0|1", RESTART},
     {"FREECAM_PAD", "capture", NULL, LIVE},
     {"FREECAM_KEY", "none", NULL, LIVE},
-    // input.c FCH_EXIT: a combo and key that only leave the free camera, flying or locked
+    // freecam_input.c: a combo and key that only leave the free camera, flying or locked
     {"FREECAM_CYCLE", "0", "0|1", LIVE},
     {"FREECAM_EXIT_PAD", "none", NULL, LIVE},
     {"FREECAM_EXIT_KEY", "none", NULL, LIVE},
@@ -1960,7 +1960,7 @@ static const CfgMeta metas[] = {
     // freecam.c SLOW_MUL: the button and key that slow the flying free camera down while held
     {"FREECAM_SLOW_PAD", "lstick", NULL, LIVE},
     {"FREECAM_SLOW_KEY", "lshift", NULL, LIVE},
-    // input.c freecam_hotkeys_gate: the flying camera's other hotkeys
+    // freecam_input.c: the flying camera's other hotkeys
     {"FREECAM_BACK_PAD", "zl+zr+west", NULL, LIVE},
     {"FREECAM_BACK_KEY", "h", NULL, LIVE},
     {"FREECAM_UNDO_PAD", "zl+zr+east", NULL, LIVE},

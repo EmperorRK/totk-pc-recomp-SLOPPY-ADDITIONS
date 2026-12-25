@@ -975,10 +975,10 @@ offsets below are the ones that version's patch table patches.
 | `spawn_spot` (default `0 0 0`) | runtime/spawner.c start_job: the coordinates for `spawn_place = spot`. | East, north and height as the game's map shows them. | Safe |
 | `spawn_offset_right`, `spawn_offset_up`, `spawn_offset_forward` (default `0`) | runtime/spawner.c start_job: shifts the place, in metres; at coordinates east, up and north. | `-100`-`100`. | Safe |
 | `spawn_health` (default `0`) | runtime/spawner.c keep_health: the life written into a spawned actor. | `1`-`99999`; `0` leaves the actor's own. | Safe |
-| `anim_key` (default `none`) | runtime/input.c: the key that plays the favorite animation or stops the one that plays ([poses.md](poses.md)). | A key name as for the other port hotkeys; `none` for none. | Safe |
-| `anim_pad` (default `none`) | runtime/input.c: the gamepad combo that does the same. | `none`, `l+r+north` or `zl+zr+north`. | Safe |
-| `spawn_again_key` (default `insert`) | runtime/input.c: the key that spawns the last setup again in play. | A key name as for the other port hotkeys; `none` for none. | Safe |
-| `spawn_again_pad` (default `none`) | runtime/input.c: the gamepad combo that spawns the last setup again in play. | `none`, `l+r+north` or `zl+zr+north`. | Safe |
+| `anim_key` (default `none`) | runtime/hotkeys.c: the key that plays the favorite animation or stops the one that plays ([poses.md](poses.md)). | A key name as for the other port hotkeys; `none` for none. | Safe |
+| `anim_pad` (default `none`) | runtime/hotkeys.c: the gamepad combo that does the same. | `none`, `l+r+north` or `zl+zr+north`. | Safe |
+| `spawn_again_key` (default `insert`) | runtime/hotkeys.c: the key that spawns the last setup again in play. | A key name as for the other port hotkeys; `none` for none. | Safe |
+| `spawn_again_pad` (default `none`) | runtime/hotkeys.c: the gamepad combo that spawns the last setup again in play. | `none`, `l+r+north` or `zl+zr+north`. | Safe |
 | `world_time_hold` (default `0`) | Patch set `world_time_hold`, switched by runtime/world_env.c while `world_time` is not `game` (the Time stop and Day length sets of the same site are off meanwhile). | The world code switches this set itself, so a value here is replaced. | Unknown |
 
 #### `cheat_health`

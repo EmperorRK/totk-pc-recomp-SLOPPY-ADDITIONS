@@ -3478,7 +3478,7 @@ static void rows_freecam_slow(void) {
                   on ? taken : menu_text(why));
 }
 
-// The flying camera's other hotkeys (input.c freecam_hotkeys_gate), a combo and a key each.
+// The flying camera's other hotkeys (freecam_input.c), a combo and a key each.
 struct FcCombos {
     const char *values[3], *names[3];
     char shown[2][128], note[64], key_note[64];

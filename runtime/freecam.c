@@ -522,7 +522,7 @@ int freecam_view_go(int slot) {
     return 1;
 }
 
-// The views' two hotkeys (input.c freecam_hotkey_act): the saved view after the one last used, round and round, and
+// The views' two hotkeys (freecam_input.c): the saved view after the one last used, round and round, and
 // saving into the first empty slot, so a press never writes over a view. Both return the slot, -1 when there is none.
 int freecam_view_next(void) {
     int last = view_last;
@@ -566,7 +566,7 @@ float freecam_link_depth(void) {
 
 // ---- Teleport Link to the camera
 //
-// While the camera flies, TOTK_FREECAM_WARP_PAD or TOTK_FREECAM_WARP_KEY (input.c freecam_gate) asks for Link to be put
+// While the camera flies, TOTK_FREECAM_WARP_PAD or TOTK_FREECAM_WARP_KEY (freecam_input.c) asks for Link to be put
 // where the camera is. The input thread only records the camera's position (the telemetry drive() publishes each step)
 // and switches the free camera off, so control goes back to Link at once; the move itself runs on a game thread at the
 // next pad read (freecam_warp_guest), as the map travel's landing does. There is no distance cap: a place far away may
@@ -626,7 +626,7 @@ int freecam_warp_undo(void) {
 
 int freecam_warp_can_undo(void) { return __atomic_load_n(&undo_ready, __ATOMIC_ACQUIRE); }
 
-// The two placements an input script asks for by coordinates (input.c script_load, lines CAMERA and TELEPORT). A
+// The two placements an input script asks for by coordinates (input_script.c, lines CAMERA and TELEPORT). A
 // scripted flight is no way to reach a test view: the camera flies on real time and the script's lines run on the
 // world clock, so a game that runs slow for a moment (a second game on the machine, a long load) ends metres off.
 //
