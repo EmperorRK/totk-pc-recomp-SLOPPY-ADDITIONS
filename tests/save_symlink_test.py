@@ -1,7 +1,6 @@
 """Tests for symlink/junction profile and save directories (#1605, #1044).
 
-Compiles the production plat_fs_* implementation (win32.c on Windows, linux.c
-on POSIX) and the save-transaction tree/commit helpers from runtime/fs_host.c
+Compiles the production platform layer (runtime/platform) and the save-transaction tree/commit helpers from runtime/fs_host.c
 with minimal stubs, then exercises real OS symlinks (POSIX) or NTFS junctions
 (Windows) across plat_fs_is_dir, make_dir, swap_in_inplace, and save_recover.
 
@@ -14,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+import platform_layer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,20 +48,16 @@ static void sync_dir_of(const char *path) { (void)path; }
 #include <time.h>
 
 #include "platform/platform.h"
+#include "cfg.h"
+#include "sha256.h"
 
-uint64_t plat_unix_time_ns(void) {
+// The calls of the save code that this test answers itself: a clock of which no two readings are the same, and no waiting.
+#define plat_unix_time_ns test_unix_time_ns
+#define plat_sleep_ms(ms) ((void)(ms))
+static uint64_t test_unix_time_ns(void) {
     static uint64_t seq;
     return (1767225600ull + ++seq) * 1000000000ull;
 }
-int plat_gmtime(int64_t sec, struct tm *out) {
-    time_t t = (time_t)sec;
-#ifdef _WIN32
-    return gmtime_s(out, &t) == 0;
-#else
-    return gmtime_r(&t, out) != NULL;
-#endif
-}
-
 static void rt_log(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -68,6 +65,9 @@ static void rt_log(const char *fmt, ...) {
     va_end(ap);
     fputc('\n', stderr);
 }
+const int rt_game_version = 143;
+int cfg_int(const char *name) { (void)name; return 3; }
+const char *cfg_get(const char *name) { (void)name; return NULL; }
 static int fatal_hits = 0;
 static _Noreturn void rt_fatal(const char *fmt, ...) {
     va_list ap;
@@ -78,17 +78,8 @@ static _Noreturn void rt_fatal(const char *fmt, ...) {
     fatal_hits++;
     exit(70);
 }
-void plat_sleep_ms(uint32_t ms) { (void)ms; }
 
 #define SAVE_BACKUPS 3
-#ifndef _WIN32
-int plat_fs_set_mtime(const char *path, int64_t sec) { (void)path; (void)sec; return 0; }
-int plat_fs_copy(const char *src, const char *dst) { (void)src; (void)dst; return -1; }
-int plat_file_set_readonly(const char *path, int ro) { (void)path; (void)ro; return 1; }
-int plat_file_write(const char *path, const void *d, size_t n) { (void)path; (void)d; (void)n; return 0; }
-#endif
-
-PLAT_SLICE
 
 static char save_root[1100], work_root[1100];
 static void need(int c, const char *m) { if (!c) rt_fatal("fs: %s", m); }
@@ -307,19 +298,7 @@ def extract_sources():
     fs_dir = between(fs_src, '// ---- host directories', '// ---- save transactions')
     fs_tx_combined = between(fs_src, 'static char tx_root[1100]', '    if (exists(work_root)) {') + '    return;\n}\n'
 
-    if os.name == 'nt':
-        w_src = (ROOT / 'runtime/platform/win32.c').read_text(encoding='utf-8')
-        widen = between(w_src, 'static int widen(', '#define WPATH 2048') + '#define WPATH 2048\n'
-        p_files = between(w_src, 'void plat_file_close(PlatFile *f)', 'int plat_temp_dir(char *out')
-        # Stub out Restart Manager dependency cleanly so the test needs only kernel32.
-        busy_start = p_files.index('// Restart Manager (rstrtmgr.dll')
-        busy_end = p_files.index('int plat_fs_space(', busy_start)
-        p_files = p_files[:busy_start] + 'void plat_fs_busy_reason(const char *d, char *o, size_t c){(void)d;if(c)*o=0;}\n' + p_files[busy_end:]
-        plat_slice = widen + '\n' + p_files
-    else:
-        l_src = (ROOT / 'runtime/platform/linux.c').read_text(encoding='utf-8')
-        plat_slice = between(l_src, 'static int fd_of(PlatFile *f)', 'int plat_temp_dir(char *out')
-    return plat_slice, fs_dir, fs_tx_combined
+    return fs_dir, fs_tx_combined
 
 
 def make_dir_link(link_path: Path, target_path: Path):
@@ -338,10 +317,9 @@ def main():
     if not shutil.which(cc) and not Path(cc).exists():
         sys.exit(f'compiler not found: {args.cc}')
 
-    plat_slice, fs_dir, fs_tx = extract_sources()
+    fs_dir, fs_tx = extract_sources()
     src = (
-        HARNESS.replace('PLAT_SLICE', plat_slice)
-        .replace('FS_DIR_SLICE', fs_dir)
+        HARNESS.replace('FS_DIR_SLICE', fs_dir)
         .replace('FS_TX_SLICE', fs_tx)
     )
 
@@ -351,7 +329,8 @@ def main():
         exe = td_path / ('harness.exe' if os.name == 'nt' else 'harness')
         c_file.write_text(src, encoding='utf-8')
         subprocess.run([cc, '-O2', '-Wall', '-Wextra', '-Wno-unused-function', '-Wno-unused-variable',
-                        '-Wno-unused-but-set-variable', '-I', str(ROOT / 'runtime'), str(c_file), '-o', str(exe)], check=True)
+                        '-Wno-unused-but-set-variable', *platform_layer.flags(td_path), str(c_file), str(ROOT / 'runtime/sha256.c'), *map(str, platform_layer.sources()),
+                        str(td_path / 'stub.c'), '-o', str(exe), *platform_layer.LIBS], check=True)
 
         real_dir = td_path / 'real_dir'
         real_dir.mkdir()

@@ -75,7 +75,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
   run's log live. A run that Windows gave a console of its own (started from Explorer or a shortcut) leaves it, so the
   console window closes; `console = 1` keeps the console and opens no panel. A fatal error or a crash before the game
   window keeps the panel open with the log until the player closes it.
-- OS calls the host makes go through `runtime/platform/` (`platform.h`, `win32.c`), so a Linux or macOS host adds one file instead of touching the rest. The split is not finished: `tools/check_platform.py` lists the Win32 uses left in the other files.
+- OS calls the host makes go through `runtime/platform/` (`platform.h` and the `api_*.h` it is made of). What is the same everywhere is in `plat_<part>.c`, the rest in `plat_<part>_win.c` and `plat_<part>_linux.c`, so another host adds its own set of files instead of touching the rest. `tools/check_platform.py` names the Win32 uses that are left in other files; `tests/platform_test.py` runs the layer under many threads and proves with planted faults that it would notice a broken lock, wait or fault handler.
 
 #### Threads and cores
 
