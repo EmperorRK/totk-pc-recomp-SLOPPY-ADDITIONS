@@ -280,7 +280,8 @@ static struct {
     // does not count them: the compactor numbers triangles by this and finds each one's bytes through its slice.
     uint32_t tri_cursor;
     uint32_t frame_draws;
-    uint32_t frame_overlay;   // camera-pass draws of the frame left out because they do not write depth
+    uint32_t frame_plants;    // camera-pass draws of the frame left out because they are grass or flowers
+    uint32_t frame_overlay;   // camera-pass draws of the frame left out because they are no solid surface
     // Triangles the frame's draws asked for, whether or not the capture buffer had room: [0..2] the first three camera
     // passes that captured (the last also takes any later one), [3] the cascades. The log line compares them with
     // what was captured, which is how an overflow shows and which pass it cut.
@@ -1117,6 +1118,7 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
         H.tri_cursor = 0;
         H.frame_draws = 0;
         H.frame_overlay = 0;
+        H.frame_plants = 0;
         memset(H.want, 0, sizeof H.want);
         H.cam_pass = 0;
         H.frame_capped = 0;
@@ -1134,12 +1136,22 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
 }
 
 void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t vs_ubo_mask,
-                        const VkRtPipeInfo *rt, VkImageView alpha_view, int alpha_state, int solid) {
+                        const VkRtPipeInfo *rt, VkImageView alpha_view, int alpha_state, int solid,
+                        int two_sided) {
     if (!ex || !ex->hwrt_pass_cap || !H.ok) return;
-    // Camera-pass draws without depth write are not captured (hwrt_begin in vk_exec_draw.c says why). The cascade
-    // passes hold casters only.
+    // Camera-pass draws that are no solid surface are not captured (hwrt_begin in vk_exec_draw.c says which and why).
+    // The cascade passes hold casters only.
     if (!solid && ex->hwrt_pass_cap == 1) {
         H.frame_overlay++;
+        return;
+    }
+    // Terrain, or what grows on it (vk_rt_scene.h RT_DRAW_GROUND). The ground is drawn from one side and plants from
+    // both, and plants cast nothing (hwrt_trace.comp says why), so they stay out of the capture: the blades near the
+    // camera, and the half-metre cards with blades painted on them farther away, which stood on the ground as walls
+    // and turned every patch of them black.
+    int ground = !(vs_ubo_mask & (1u << 5 | 1u << 6 | 1u << 7));
+    if (ground && two_sided && ex->hwrt_pass_cap == 1 && !read_snap().cover_casts) {
+        H.frame_plants++;
         return;
     }
     uint64_t tris = tri_upper_bound(prim, count, instances);
@@ -1177,7 +1189,7 @@ void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances
     int alpha = (rt && rt->alpha) || alpha_state;
     uint32_t flags = is_skinned ? RT_DRAW_CHAR : RT_DRAW_STATIC;
     if (alpha) flags |= RT_DRAW_ALPHA;
-    if (!(vs_ubo_mask & (1u << 5 | 1u << 6 | 1u << 7))) flags |= RT_DRAW_GROUND;
+    if (ground) flags |= RT_DRAW_GROUND;
     H.draws_seen++;
     if (alpha_state) H.draws_alpha_state++;
     if (rt && rt->alpha) H.draws_scan_kill++;
@@ -1492,13 +1504,14 @@ static int trace_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *sp) {
     if ((H.frame_idx % 600u) == 30u)
         rt_log("vk_hwrt: casters %s: cascade draws %u/%u/%u/%u, tris %u/%u/%u/%u, half-width %.0f/%.0f/%.0f/%.0f m, "
                "refused %u, table full %u; slices %u; xfb %u of %u tris, asked for %llu/%llu/%llu by the camera passes "
-               "and %llu by the cascades, %u draws cut at 131072; %u valid triangles the frame before; %u draws without "
-               "depth write left out",
+               "and %llu by the cascades, %u draws cut at 131072; %u valid triangles the frame before; %u draws that are no "
+               "solid surface and %u of plants left out",
                s.casters ? "on" : "off", H.cas_draws[0], H.cas_draws[1], H.cas_draws[2], H.cas_draws[3],
                H.cas_tris[0], H.cas_tris[1], H.cas_tris[2], H.cas_tris[3], (double)H.cas_extent[0],
                (double)H.cas_extent[1], (double)H.cas_extent[2], (double)H.cas_extent[3], H.cas_refused, H.cas_full,
                n_slices, raw_tris, HWRT_MAX_XFB_TRIS, (unsigned long long)H.want[0], (unsigned long long)H.want[1],
-               (unsigned long long)H.want[2], (unsigned long long)H.want[3], H.frame_capped, prev_stats[0], H.frame_overlay);
+               (unsigned long long)H.want[2], (unsigned long long)H.want[3], H.frame_capped, prev_stats[0], H.frame_overlay,
+               H.frame_plants);
 
     if (s.static_cache && (H.frame_idx % 600u) == 30u) {
         uint32_t cells = 0, tris = 0, fullest = 0, dropped = 0;
@@ -2093,7 +2106,23 @@ typedef struct {
 typedef char char_ubo_size_check[(sizeof(CharUbo) == 400u) ? 1 : -1];
 #define CHAR_UBO_RING   8u     // as RT_MAT_META_RING
 #define CHAR_UBO_STRIDE 512u   // over every device's alignment of a uniform block's offset (256 at most)
-enum { CHAR_RAW, CHAR_COPY, CHAR_RES, CHAR_IMGS };   // the trace's output, the lighting target's copy, the filtered signal
+enum { CHAR_RAW, CHAR_COPY, CHAR_RES, CHAR_IMGS };   // the trace's output and in the end the filtered signal, the lighting
+                                                     // target's copy, the filter's first step
+
+// Close shadows on skin (hwrt_char_trace.comp SKIN). TOTK_CHAR_SKIN: 0 to 3, "cycle" for each in turn, a
+// second long, or "ab" for 0 against 2 in the blocks of an A/B run (perf.c rt_ab).
+static float char_skin(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = cfg_get("TOTK_CHAR_SKIN");
+        v = !e || !*e ? 2 : !strcmp(e, "cycle") ? 4 : !strcmp(e, "ab") ? 5 : atoi(e) & 3;
+        rt_log("vk_hwrt: close shadows on skin: %d (4: each in turn, 5: A/B)", v);
+    }
+    if (v < 4) return (float)v;
+    if (v == 5) return rt_ab() ? 2.0f : 0.0f;
+    int64_t w = frame_step_world_us();
+    return w < 0 ? 0.0f : (float)(w / 1000000 % 4);
+}
 
 static void char_free(VkCtx *c) {
     for (int i = 0; i < CHAR_IMGS; i++) {
@@ -2184,7 +2213,7 @@ static VkWriteDescriptorSet char_write(uint32_t b, VkDescriptorType t, const VkD
 
 // Traces the characters of the frame trace_frame has just built the scene of. light: 1 when the composite is still to
 // come and the sun shadows are asked for, so the lighting target's copy is wanted (H.ch_light). H.ch_ready: H.ch_view
-// [CHAR_RES] holds this frame's characters.
+// [CHAR_RAW] holds this frame's characters.
 static void char_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *s, int light) {
     if (!s->chars || H.ch_failed || !H.traced || !H.tr_tris) return;
     VkCtx *c = vk_ctx();
@@ -2225,7 +2254,7 @@ static void char_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *s, int li
                  .size = {(float)W, (float)Hh, s->shadow_dist, 1.6f},
                  .alpha = {s->alpha_cut, s->alpha_test ? 1.0f : 0.0f, H.tr_cells ? 1.0f : 0.0f, H.tr_rec_base},
                  .flags = {light ? 1.0f : 0.0f, occ ? 1.0f : 0.0f, shadow ? 1.0f : 0.0f, normal ? 1.0f : 0.0f},
-                 .fade = {18.0f, 28.0f, s->cover_casts ? 1.0f : 0.0f}};
+                 .fade = {18.0f, 28.0f, s->cover_casts ? 1.0f : 0.0f, char_skin()}};
     memcpy(u.vrow, cam->view, sizeof u.vrow);
     memcpy(u.sm, j->fr.shadow_m, sizeof u.sm);
     const uint32_t off = (H.frame_idx % CHAR_UBO_RING) * CHAR_UBO_STRIDE;
@@ -2270,16 +2299,24 @@ static void char_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *s, int li
     mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, CS, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     span = vk_prof_begin(cb, PROF_RT_DENOISE);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.p_ch[1]);
-    VkDescriptorImageInfo raw_in = {H.near_samp, H.ch_view[CHAR_RAW], G}, lit = {H.lin_samp, light ? sun : H.tr_depth, G},
-                          copy = {VK_NULL_HANDLE, H.ch_view[CHAR_COPY], G}, res = {VK_NULL_HANDLE, H.ch_view[CHAR_RES], G};
-    VkWriteDescriptorSet wf[5] = {char_write(0, S, &raw_in, NULL), char_write(1, S, &depth, NULL),
-                                  char_write(2, S, &lit, NULL), char_write(3, I, &copy, NULL),
-                                  char_write(4, I, &res, NULL)};
-    rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_ch[1], 0, 5, wf);
-    float pc[8] = {(float)W, (float)Hh, j->pc[2], j->fr.znear, s->strength > 1.0f ? 1.0f : s->strength,
-                   light ? 1.0f : 0.0f, s->debug == 22 || s->debug >= 26 ? 1.0f : 0.0f, 0.0f};
-    vkCmdPushConstants(cb, H.l_ch[1], VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
-    vkCmdDispatch(cb, (W + 7u) / 8u, (Hh + 7u) / 8u, 1);
+    // Two steps: the trace's image to CHAR_RES, then back into it, which leaves the result in CHAR_RAW
+    for (int step = 0; step < 2; step++) {
+        VkDescriptorImageInfo raw_in = {H.near_samp, H.ch_view[step ? CHAR_RES : CHAR_RAW], G},
+                              lit = {H.lin_samp, light ? sun : H.tr_depth, G},
+                              copy = {VK_NULL_HANDLE, H.ch_view[CHAR_COPY], G},
+                              res = {VK_NULL_HANDLE, H.ch_view[step ? CHAR_RAW : CHAR_RES], G};
+        VkWriteDescriptorSet wf[5] = {char_write(0, S, &raw_in, NULL), char_write(1, S, &depth, NULL),
+                                      char_write(2, S, &lit, NULL), char_write(3, I, &copy, NULL),
+                                      char_write(4, I, &res, NULL)};
+        rec_push(H.push, cb, VK_PIPELINE_BIND_POINT_COMPUTE, H.l_ch[1], 0, 5, wf);
+        float pc[8] = {(float)W, (float)Hh, j->pc[2], j->fr.znear, s->strength > 1.0f ? 1.0f : s->strength,
+                       light && step ? 1.0f : 0.0f, s->debug == 22 || s->debug >= 26 ? 1.0f : 0.0f, (float)step};
+        vkCmdPushConstants(cb, H.l_ch[1], VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+        vkCmdDispatch(cb, (W + 7u) / 8u, (Hh + 7u) / 8u, 1);
+        if (!step)
+            mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, CS,
+                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    }
     vk_prof_end(cb, &span, 1);
     mem_barrier(cb, CS, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | CS,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -2357,7 +2394,7 @@ static void denoise_composite(VkExec *ex, const VkExecJob *j, const HwrtSnap *sp
         {H.near_samp, alb_view ? alb_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
         {VK_NULL_HANDLE, scene_view, VK_IMAGE_LAYOUT_GENERAL},
         {H.near_samp, mv_view ? mv_view : depth_view, VK_IMAGE_LAYOUT_GENERAL},
-        {H.near_samp, ch ? H.ch_view[CHAR_RES] : depth_view, VK_IMAGE_LAYOUT_GENERAL}};
+        {H.near_samp, ch ? H.ch_view[CHAR_RAW] : depth_view, VK_IMAGE_LAYOUT_GENERAL}};
     VkWriteDescriptorSet w_den[7] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 6, .descriptorCount = 1,
          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii_den[6]},

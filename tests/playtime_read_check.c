@@ -5,10 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
-#include "platform/win32.c"
-#else
-#include "platform/linux.c"
+#include <windows.h>
 #endif
+#include "platform/platform.h"
 #include "playtime.c"
 void rt_log(const char *fmt, ...) { (void)fmt; }
 const RtConfig *rt_config(void) { abort(); }

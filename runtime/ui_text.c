@@ -896,6 +896,71 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MATL_DEBUG_DESC] = "Colours every mapped outfit and skin surface by its assigned material kind in 3D "
                                 "so you can verify which parts use Cloth, Leather, Metal, Silk, Latex, Gem, Glass, "
                                 "and so on.",
+    [UI_MENU_MATL_GRP_TYPES] = "Gloss by type of item",
+    [UI_MENU_MATL_TYPES_NOTE] = "0% leaves a type as the game has it. Higher is shinier, up to a mirror at 100%; "
+                                "below 0% is duller.",
+    [UI_MENU_MATL_TYPES_NO_SSR] = "Screen-space reflections are off (Lighting tab): glossy surfaces catch the light "
+                                  "but do not mirror their surroundings.",
+    [UI_MENU_MATL_TYPE_ARMOR] = "Armor and outfits",
+    [UI_MENU_MATL_TYPE_ARMOR_DESC] = "What Link and other characters wear from the armor sets. Works on top of each "
+                                     "outfit's own materials and on textures named in glossy.txt; skin, hair and eyes "
+                                     "stay as they are.",
+    [UI_MENU_MATL_TYPE_WEAPON] = "Weapons, bows and shields",
+    [UI_MENU_MATL_TYPE_WEAPON_DESC] = "Held, carried on the back or lying around.",
+    [UI_MENU_MATL_TYPE_ENEMY] = "Enemies",
+    [UI_MENU_MATL_TYPE_ENEMY_DESC] = "Monsters and bosses, with the armor that is part of their body.",
+    [UI_MENU_MATL_TYPE_PEOPLE] = "People and animals",
+    [UI_MENU_MATL_TYPE_PEOPLE_DESC] = "The clothes of the people you meet, and animals, horses, fish and insects.",
+    [UI_MENU_MATL_TYPE_ITEM] = "Items and materials",
+    [UI_MENU_MATL_TYPE_ITEM_DESC] = "Food, monster parts, gems and other things you pick up.",
+    [UI_MENU_MATL_TYPE_STONE] = "Environment: stone",
+    [UI_MENU_MATL_TYPE_STONE_DESC] = "Rocks, walls, stone floors, pillars, statues and ruins. The ground itself is "
+                                     "Environment: ground.",
+    [UI_MENU_MATL_TYPE_TERRAIN] = "Environment: ground",
+    [UI_MENU_MATL_TYPE_TERRAIN_DESC] = "The terrain: earth, sand, paths, cliffs and cave floors. It is one surface, "
+                                       "so all of it changes together.",
+    [UI_MENU_MATL_TYPE_WOOD] = "Environment: wood",
+    [UI_MENU_MATL_TYPE_WOOD_DESC] = "Planks, beams, tree trunks, crates and other wooden parts.",
+    [UI_MENU_MATL_TYPE_METAL] = "Environment: metal",
+    [UI_MENU_MATL_TYPE_METAL_DESC] = "Iron, gold and other metal parts of buildings and objects.",
+    [UI_MENU_MATL_TYPE_CLOTH] = "Environment: cloth",
+    [UI_MENU_MATL_TYPE_CLOTH_DESC] = "Flags, tents, carpets and curtains.",
+    [UI_MENU_MATL_TYPE_PLANT] = "Environment: plants",
+    [UI_MENU_MATL_TYPE_PLANT_DESC] = "Leaves, bushes, flowers and tree tops.",
+    [UI_MENU_MATL_TYPE_OBJECT] = "Other objects",
+    [UI_MENU_MATL_TYPE_OBJECT_DESC] = "Furniture, machines, Zonai devices and whatever fits no other type.",
+    [UI_MENU_MATL_TYPES_RESET] = "Reset gloss by type",
+    [UI_MENU_MATL_TYPES_RESET_DESC] = "Puts every type of item back to 0%, as the game has it. The materials below "
+                                      "keep their settings.",
+    [UI_MENU_GLOSS_PICK_GRP] = "Glossy surfaces you picked",
+    [UI_MENU_GLOSS_PICK_NOTE] = "Point the middle of the screen at a floor, a wall or a piece of an outfit and press the "
+                                "gloss key: satin, polished, wet, then back to normal. Set the key on Controls, Keybinds.",
+    [UI_MENU_GLOSS_PICK_EMPTY] = "Nothing picked yet.",
+    [UI_MENU_GLOSS_PICK_ROW_DESC] = "How glossy this surface is, everywhere the game uses it. It counts instead of the "
+                                    "slider of its type above. Remove takes it off the list.",
+    [UI_MENU_GLOSS_PICK_REMOVE] = "Remove",
+    [UI_MENU_GLOSS_PICK_SATIN] = "Satin",
+    [UI_MENU_GLOSS_PICK_POLISHED] = "Polished",
+    [UI_MENU_GLOSS_PICK_WET] = "Wet",
+    [UI_MENU_GLOSS_PICK_CLEAR] = "Remove all picked surfaces",
+    [UI_MENU_GLOSS_PICK_CLEAR_DESC] = "Empties the list: every surface you picked goes back to the game's own look or the "
+                                      "slider of its type.",
+    [UI_MENU_GLOSS_PICK_UNNAMED] = "this surface",   // stands in the four notes below while its name is not known
+    [UI_MENU_GLOSS_PICK_KEY] = "Gloss key",
+    [UI_MENU_GLOSS_PICK_KEY_DESC] = "A key or mouse button that makes the surface in the middle of the screen glossy. Each "
+                                    "press goes one step on: satin, polished, wet, back to normal. The Cel shading page "
+                                    "lists what you picked.",
+    [UI_MENU_GLOSS_PICK_PAD] = "Gloss button",
+    [UI_MENU_GLOSS_PICK_PAD_DESC] = "Gamepad button or combo that makes the surface in the middle of the screen glossy, like "
+                                    "the key above; the buttons go by position, joined with +. None by default.",
+    // the gloss key's notes at the top of the picture, %s the surface
+    [UI_MENU_GLOSS_PICK_SATIN_ON] = "Satin: %s",
+    [UI_MENU_GLOSS_PICK_POLISHED_ON] = "Polished: %s",
+    [UI_MENU_GLOSS_PICK_WET_ON] = "Wet: %s",
+    [UI_MENU_GLOSS_PICK_OFF] = "Back to normal: %s",
+    [UI_MENU_GLOSS_PICK_NOTHING] = "This surface can't be made glossy",
+    [UI_MENU_GLOSS_PICK_BODY] = "Skin, hair and eyes have their own settings on the Cel shading page",
+    [UI_MENU_GLOSS_PICK_FULL] = "The list of glossy surfaces is full",
     [UI_MENU_MATL_GRP_MATERIAL] = "Material",
     [UI_MENU_MATL_KIND] = "Edit material",
     [UI_MENU_MATL_KIND_DESC] = "Pick a material kind to tune live. Left and right step through materials; click or "
@@ -2021,6 +2086,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PAUSE_NOW_DESC] = "Freezes Link, enemies, physics, weather, effects and sound where they are. The free camera "
         "and this menu keep working. Press it again to go on. It ends by itself when a place loads. A key and a gamepad "
         "button for it are on the Keybinds page.",
+    [UI_MENU_FREECAM_PAUSE] = "Pause the world with free camera",
+    [UI_MENU_FREECAM_PAUSE_DESC] = "On: the world pauses when the free camera starts to fly and goes on when you lock the "
+        "view or leave. Pause the world, here or with its key or button, lets it go on earlier.",
     [UI_PAUSE_ON] = "World paused", [UI_PAUSE_OFF] = "World running",
     [UI_PAUSE_NOT_NOW] = "The world cannot be paused right now",
     [UI_MENU_GRP_MENU_CAM] = "Camera while this menu is open",
@@ -2990,6 +3058,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_WATER_CAUSTICS] = "Light on the bed",
     [UI_MENU_WATER_CAUSTICS_DESC] = "Moving bands of sunlight on the bed of shallow water, as waves gather the light. "
                                     "Only where the sun reaches the water. 0 % turns them off.",
+    [UI_MENU_WATER_FOAM] = "Shore foam",
+    [UI_MENU_WATER_FOAM_DESC] = "Foam where the water meets the shore, and around rocks, posts and legs standing in it. "
+                                "0 % turns it off.",
+    [UI_MENU_WATER_GLOW] = "Light through waves",
+    [UI_MENU_WATER_GLOW_DESC] = "Waves between you and the sun glow as the light shines through them. Strongest with a "
+                                "low sun, and only where the sun reaches the water. 0 % turns it off.",
     [UI_MENU_WATER_RAIN] = "Raindrops on water",
     [UI_MENU_WATER_RAIN_DESC] = "Rings around raindrops on the water near you while it rains, not under bridges and "
                                 "roofs. 0 % turns them off.",

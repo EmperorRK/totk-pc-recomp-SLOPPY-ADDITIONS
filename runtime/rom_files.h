@@ -34,6 +34,7 @@ void rom_image_stamp(PlatFileId *id);
 int rom_image_read(void *buf, uint64_t n, uint64_t off);  // any thread; 0 when it cannot
 int rom_image_sha(uint64_t off, uint64_t n, char hex[65]);
 const uint8_t *rom_image_map(void);                       // the whole image in memory with TOTK_ROMFS_MMAP=1, else NULL
+PlatFile *rom_image_file(void);                           // the open file; it stays open
 
 // ---- whole files, malloc'd; NULL when missing, unreadable or over 64 MiB. keeps: what the game does without, for the
 // log; NULL for no line

@@ -1,5 +1,5 @@
 // ZGW's pose menu on the ability wheel: the wheel's Map slot shows "ZGW" with ZGW's logo and opens ZGW's pose menu. A
-// patch listed under ZGW in the Mods tab (mods.c MOD_PATCH_POSE_WHEEL), off by default, live. The other ZGW patches are in
+// patch listed under ZGW in the Mods tab (mods.h MOD_PATCH_POSE_WHEEL), off by default, live. The other ZGW patches are in
 // zgw_play.c.
 //
 // ZGW opens its pose menu while the whistle button (D-pad down) is held for about 0.2 s, and picks the pose when it is

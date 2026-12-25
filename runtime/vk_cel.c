@@ -192,10 +192,11 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
     uint32_t glsl = 0, f32 = 0, i32[2] = {0, 0}, id_252[2] = {0, 0}, id_inv252 = 0, bool_t = 0;
     uint64_t f32_end = 0; // word after the OpTypeFloat 32, where a missing OpTypeBool is declared
     uint32_t id_0 = 0, id_1 = 0, id_7_5 = 0, id_75 = 0, id_70 = 0, id_40 = 0, id_16 = 0;
-    uint32_t id_n04 = 0, id_n014 = 0, id_n05 = 0, id_n075 = 0;
+    uint32_t id_n04 = 0, id_n014 = 0, id_n05 = 0, id_n075 = 0, id_6 = 0, id_0_08 = 0;
     const uint32_t b_0 = 0x00000000u, b_1 = 0x3f800000u;
     const uint32_t b_7_5 = f32_bits(7.5f), b_75 = f32_bits(75.0f), b_70 = f32_bits(70.0f);
     const uint32_t b_40 = f32_bits(40.0f), b_16 = f32_bits(16.0f);
+    const uint32_t b_6 = f32_bits(6.0f), b_0_08 = f32_bits(0.08f);
     const uint32_t b_n04 = f32_bits(-0.4f), b_n014 = f32_bits(-0.14f);
     const uint32_t b_n05 = f32_bits(-0.5f), b_n075 = f32_bits(-0.75f);
     const uint32_t b_inv252 = f32_bits(0.0039682541973888874f);
@@ -221,6 +222,8 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
             else if (v == b_70) id_70 = id;
             else if (v == b_40) id_40 = id;
             else if (v == b_16) id_16 = id;
+            else if (v == b_6) id_6 = id;
+            else if (v == b_0_08) id_0_08 = id;
             else if (v == b_n04) id_n04 = id;
             else if (v == b_n014) id_n014 = id;
             else if (v == b_n05) id_n05 = id;
@@ -234,16 +237,20 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
     }
 
     if (!has_fma75 || !id_0 || !id_1) return NULL;
+    // The inventory character's hair shader: the only one with these constants and a stored smoothness. Its highlight is
+    // N.H to the power 6 times the squared smoothness.
+    int hair = id_6 && id_0_08 && id_70 && id_inv252 && (id_252[0] || id_252[1]);
 
     uint32_t *out = malloc(n * sizeof *out);
     uint64_t *add_pos = calloc(bound, sizeof *add_pos);
+    uint64_t *fma_pos = calloc(bound, sizeof *fma_pos);
     uint8_t *add_kind = calloc(bound, 1); // 1: -0.4, 2: -0.14, 3: -0.5, 4: -0.75
     uint8_t *is_fma75 = calloc(bound, 1);
     uint8_t *smooth_bits = calloc(bound, 1); // 1: int(x) & 252, 2: float(int(x) & 252)
     uint32_t *and_c252 = calloc(bound, sizeof *and_c252); // int(x) & 252 -> the matching 252 constant id
     uint32_t *conv_src = calloc(bound, sizeof *conv_src); // float(int(x) & 252) -> its int(x) & 252
-    if (!out || !add_pos || !add_kind || !is_fma75 || !smooth_bits || !and_c252 || !conv_src) {
-        free(out), free(add_pos), free(add_kind), free(is_fma75), free(smooth_bits), free(and_c252), free(conv_src);
+    if (!out || !add_pos || !fma_pos || !add_kind || !is_fma75 || !smooth_bits || !and_c252 || !conv_src) {
+        free(out), free(add_pos), free(fma_pos), free(add_kind), free(is_fma75), free(smooth_bits), free(and_c252), free(conv_src);
         return NULL;
     }
     // Smoothness decodes to rewrite with an eye test: the FMUL's position, its int, float and 252 operands, new ids.
@@ -253,7 +260,7 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
     uint32_t next_id = bound, new_bool = 0;
     memcpy(out, w, n * sizeof *out);
 
-    int edits = 0;
+    int edits = 0, n_hair75 = 0;
     for (uint64_t i = 5; i < n;) {
         uint32_t op = out[i] & 0xffff, len = out[i] >> 16;
         uint32_t *a = out + i + 1;
@@ -263,6 +270,8 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
             a[4] = id_0, a[5] = id_0, a[6] = id_1;
             if (a[1] < bound) is_fma75[a[1]] = 1;
             edits++;
+        } else if (op == SPV_OP_EXT_INST && len == 8 && a[2] == glsl && a[3] == GLSL_FMA && a[1] < bound) {
+            fma_pos[a[1]] = i;
         } else if (op == SPV_OP_FADD && len == 5 && a[0] == f32 && a[1] < bound) {
             uint8_t k = 0;
             if (id_n04 && (a[2] == id_n04 || a[3] == id_n04)) k = 1;
@@ -287,11 +296,12 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
             // hatching (Pause-Menu inventory preview); a constant satin value removes the strokes. 75.0 is the
             // cel-step constant every softened shader has (has_fma75). Eyes are written at exactly 252 and the
             // strokes never reach it, so 252 keeps its full smoothness, as cel_off.frag does: the operand becomes
-            // select(bits == 252, float(bits), 75.0), inserted before the FMUL after this pass.
+            // select(bits == 252, float(bits), 75.0), inserted before the FMUL after this pass. Hair is written at 252 as
+            // well, which made its highlight a mirror's: the hair variant, which draws no eyes, takes 75 throughout.
             int side = a[2] == id_inv252 ? 3 : 2;
             uint32_t conv = a[side];
             n_smooth++;
-            if (n_eye < MAX_EYE && conv_src[conv] && and_c252[conv_src[conv]]) {
+            if (!hair && n_eye < MAX_EYE && conv_src[conv] && and_c252[conv_src[conv]]) {
                 if (!bool_t && !new_bool) new_bool = next_id++;
                 eye[n_eye].pos = i, eye[n_eye].bits = conv_src[conv], eye[n_eye].conv = conv;
                 eye[n_eye].c252 = and_c252[conv_src[conv]];
@@ -332,13 +342,20 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
                     a[2 + side] = id_0;
                     edits++;
                     break;
+                } else if (hair && fma_pos[val] && (slope == id_70 || (slope == id_75 && n_hair75++))) {
+                    // Two hard-edged hair effects -> 0: the flat bright patch, (highlight * light + a) * 70, and the
+                    // thin white backlight rim, the second of the two (x * y + b) * 75. The first of those is the
+                    // edge of the shaded side and stays.
+                    a[2 + side] = id_0;
+                    edits++;
+                    break;
                 }
             }
         }
         i += len;
     }
 
-    free(add_pos), free(add_kind), free(is_fma75), free(smooth_bits), free(and_c252), free(conv_src);
+    free(add_pos), free(fma_pos), free(add_kind), free(is_fma75), free(smooth_bits), free(and_c252), free(conv_src);
     if (!edits) {
         free(out);
         return NULL;
@@ -380,8 +397,8 @@ static const GfxShader *soften_cel_spirv(const GfxShader *s, const uint32_t *w, 
         static volatile int32_t n_soft;
         int32_t c = plat_inc32(&n_soft);
         // A variant with no smoothness decode keeps the game's stroke hatching: the count shows which ones.
-        if (c <= 8) rt_log("vk_cel: prepared smooth variant #%d (%d cel-ramp edits, %d smoothness decodes, %d eye tests)",
-                           c, edits, n_smooth, n_eye);
+        if (c <= 8 || hair) rt_log("vk_cel: prepared smooth variant #%d (%d cel-ramp edits, %d smoothness decodes, %d eye tests%s)",
+                           c, edits, n_smooth, n_eye, hair ? ", hair" : "");
     }
     return res;
 }

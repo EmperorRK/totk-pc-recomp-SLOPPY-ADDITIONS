@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "platform/platform.h"
+
 // ---- nn::fs results. Those with two names are one code of the console for two reasons.
 #define FS_R_PATH_NOT_FOUND 0x202u
 #define FS_R_ALREADY_EXISTS 0x402u
@@ -34,6 +36,9 @@ enum { FS_DIR_DIRECTORIES = 1, FS_DIR_FILES = 2, FS_DIR_NO_FILE_SIZE = (int)0x80
 #define ROMFS_HANDLE_BASE 0x100000000ull
 int romfs_handle(uint64_t h);                              // h is a RomFS file's
 uint32_t romfs_open(uint64_t *out, const char *name);
+// Calls use_it on file number index of the mounted RomFS as it is served (the original's part of the image, or the file a
+// mod gives): size bytes from base of f, open during the call only. Its result; 0 when the file cannot be opened.
+int romfs_with_file(uint64_t index, int (*use_it)(void *ctx, PlatFile *f, uint64_t base, uint64_t size), void *ctx);
 uint32_t romfs_read(uint64_t *out, uint64_t h, int64_t offset, void *buffer, uint64_t size);
 uint32_t romfs_size(int64_t *out, uint64_t h);
 void romfs_close(uint64_t h);

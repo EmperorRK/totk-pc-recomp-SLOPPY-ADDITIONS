@@ -2,39 +2,40 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <errno.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
-static HANDLE fault_handle = INVALID_HANDLE_VALUE;
-static wchar_t fault_pattern[2048];
 static int fault_mode, delivered;
-static int ordinary(const wchar_t *s) { return wcscmp(s, L".") && wcscmp(s, L".."); }
-static HANDLE WINAPI fixture_first(LPCWSTR pattern, LPWIN32_FIND_DATAW data) {
-    HANDLE h = FindFirstFileW(pattern, data);
-    if (fault_mode && !wcscmp(pattern, fault_pattern)) {
-        fault_handle = h;
-        delivered = h != INVALID_HANDLE_VALUE && ordinary(data->cFileName);
-    } else {
-        fault_handle = INVALID_HANDLE_VALUE;
-    }
-    return h;
+static uint64_t fault_folder;   // its number on the disk
+static uint64_t folder_number(HANDLE h) {
+    BY_HANDLE_FILE_INFORMATION i;
+    return GetFileInformationByHandle(h, &i) ? (uint64_t)i.nFileIndexHigh << 32 | i.nFileIndexLow : 0;
 }
-static BOOL WINAPI fixture_next(HANDLE h, LPWIN32_FIND_DATAW data) {
-    if (fault_mode && h == fault_handle && delivered) {
+// Windows gives a folder's entries many at a time. Of the folder with the fault it gives those up to the first real one,
+// and then fails.
+static BOOL WINAPI fixture_information(HANDLE h, FILE_INFO_BY_HANDLE_CLASS what, void *to, DWORD size) {
+    int first = what == FileIdBothDirectoryRestartInfo;
+    if ((!first && what != FileIdBothDirectoryInfo) || !fault_mode || folder_number(h) != fault_folder)
+        return GetFileInformationByHandleEx(h, what, to, size);
+    if (!first) {
         SetLastError(ERROR_ACCESS_DENIED);
         return FALSE;
     }
-    BOOL ok = FindNextFileW(h, data);
-    if (ok && h == fault_handle && ordinary(data->cFileName)) delivered++;
-    return ok;
+    if (!GetFileInformationByHandleEx(h, what, to, size)) return FALSE;
+    for (FILE_ID_BOTH_DIR_INFO *e = to;; e = (void *)((char *)e + e->NextEntryOffset))
+        if (e->FileName[0] != L'.' || !e->NextEntryOffset) {
+            e->NextEntryOffset = 0;
+            delivered++;
+            return TRUE;
+        }
 }
-#define FindFirstFileW fixture_first
-#define FindNextFileW fixture_next
-#include "platform/win32.c"
-#undef FindFirstFileW
-#undef FindNextFileW
+#define GetFileInformationByHandleEx fixture_information
+#include "platform/plat_file_win.c"
+#undef GetFileInformationByHandleEx
 #else
 #include <dirent.h>
 #include <sys/stat.h>
@@ -60,7 +61,7 @@ static int fixture_fstatat(int fd, const char *name, struct stat *st, int flags)
 #define opendir fixture_opendir
 #define readdir fixture_readdir
 #define fstatat fixture_fstatat
-#include "platform/linux.c"
+#include "platform/plat_file_linux.c"
 #undef opendir
 #undef readdir
 #undef fstatat
@@ -73,10 +74,12 @@ static void inject(const char *path, int mode) {
     fault_mode = mode;
     delivered = 0;
 #ifdef _WIN32
-    fault_handle = INVALID_HANDLE_VALUE;
-    wchar_t dir[1800];
-    assert(MultiByteToWideChar(CP_UTF8, 0, path, -1, dir, 1800));
-    swprintf(fault_pattern, 2048, L"%ls\\*", dir);
+    Wide w;
+    assert(widen(path, &w));
+    HANDLE h = CreateFileW(w.s, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    fault_folder = folder_number(h);
+    CloseHandle(h);
+    assert(fault_folder);
 #else
     fault_dir = NULL;
     snprintf(fault_path, sizeof fault_path, "%s", path);

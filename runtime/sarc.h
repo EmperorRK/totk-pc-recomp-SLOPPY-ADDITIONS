@@ -17,6 +17,8 @@ int sarc_open(Sarc *a, const uint8_t *p, size_t size);   // 0 when p is not a wh
 SarcFile sarc_at(const Sarc *a, size_t i);
 // How many members have exactly this name; *f is the first of them.
 size_t sarc_find(const Sarc *a, const char *name, SarcFile *f);
+// Where in p the member lies and how long it is; 0 when there is none, or p is no archive.
+int sarc_member(const uint8_t *p, size_t size, const char *name, size_t *at, size_t *n);
 // each(name, data, size, ctx) for every named member in the archive's order; 0 when sarc_open refuses p, each is then
 // never called.
 int sarc_each(const uint8_t *p, size_t size, void (*each)(const char *name, const uint8_t *data, size_t size, void *ctx),

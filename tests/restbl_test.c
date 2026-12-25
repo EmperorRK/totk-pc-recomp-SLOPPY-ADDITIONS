@@ -209,6 +209,8 @@ static void archives(void) {
     f = sarc_at(&s, 2);
     CHECK(f.size == 5 && !strcmp(f.name, m[2].name) && !memcmp(f.data, "defgh", 5) && !sarc_at(&s, 1).name, "its members");
     CHECK(sarc_find(&s, "one", &f) == 2 && f.size == 3 && !sarc_find(&s, "on", &f), "a member by name");
+    size_t at = 0, len = 0;
+    CHECK(sarc_member(a, n, "one", &at, &len) && a + at == f.data && len == 3 && !sarc_member(a, n, "on", &at, &len), "where a member lies");
     CHECK(sarc_each(a, n, count_member, &sum) && sum == 4009, "each member with a name: %zu", sum);
     for (size_t cut = 0; cut < n; cut++) {   // cut anywhere: refused, and nothing outside the buffer is read
         uint8_t *part = malloc(cut ? cut : 1);
@@ -221,6 +223,7 @@ static void archives(void) {
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         uint8_t was = a[bad[i].at];
         a[bad[i].at] = bad[i].v, sum = 0;
+        CHECK(!sarc_member(a, n, "one", &at, &len), "no member in a broken archive");
         CHECK(!sarc_each(a, n, count_member, &sum) && !sum, "byte %d changed to %d", bad[i].at, bad[i].v);
         a[bad[i].at] = was;
     }

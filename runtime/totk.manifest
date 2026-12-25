@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <!-- Embedded by totk.rc. activeCodePage makes UTF-8 the process code page (Windows 10 1903 and later): the narrow file
-     functions (fopen, CreateFileA, GetModuleFileNameA) and getenv then carry UTF-8, the same encoding platform/win32.c
+     functions (fopen, CreateFileA, GetModuleFileNameA) and getenv then carry UTF-8, the same encoding the platform layer
      and fs_host.c convert with, so an install folder or user profile with a non-ASCII name works.
      dpiAwareness PerMonitorV2 (dpiAware true/pm on Windows 10 before 1607): window, monitor and cursor sizes are physical
      pixels and the swapchain matches the screen. A DPI-unaware process gets them divided by the display scale and its

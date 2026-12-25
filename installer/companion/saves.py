@@ -1,7 +1,7 @@
 """Shared save access for every companion page: the profile lock, a consistent copy of the committed save, the save
 file reader and the backup store listing. Read-only; writers (the save manager, the editor) build on lock().
 
-The lock: the game holds <profile>/.totk.lock from its start to its exit (runtime/platform/win32.c and linux.c
+The lock: the game holds <profile>/.totk.lock from its start to its exit (runtime/platform/plat_file.c
 plat_profile_lock): Windows LockFileEx on one byte at offset 0x7ffffffffffffffe, Linux flock. The companion takes the
 very same lock, so the game and a companion write can never run together: a busy lock means the game (or another
 companion write) runs. Only whether the lock is free is a fact; whether the file exists says nothing.

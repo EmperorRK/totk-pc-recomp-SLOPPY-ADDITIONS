@@ -20,6 +20,7 @@
 #include "rom_files.h"
 #include "rom_start.h"
 #include "romfs_config.h"
+#include "vk_itemtype.h"
 
 enum { OPEN_MAX = 65536, NOTES = 16 };
 
@@ -208,6 +209,19 @@ static PlatFile *open_overlay(const Overlay *o) {
     return f;
 }
 
+int romfs_with_file(uint64_t i, int (*use_it)(void *ctx, PlatFile *f, uint64_t base, uint64_t size), void *ctx) {
+    const Overlay *over = overlay_find(&overlays, i, NULL);
+    if (!over) {
+        RomFile game = rom_file(&rom, i);
+        return use_it(ctx, rom_image_file(), game.offset, game.size);
+    }
+    PlatFile *f = plat_file_open(over->path);   // one that is gone stops the game only when the game itself opens it
+    if (!f) return 0;
+    int r = use_it(ctx, f, 0, over->id.size);
+    plat_file_close(f);
+    return r;
+}
+
 uint32_t romfs_open(uint64_t *out, const char *name) {
     name = char_model_file(name);
     uint64_t i = rom_find_all(&rom, name);
@@ -227,6 +241,7 @@ uint32_t romfs_open(uint64_t *out, const char *name) {
     *out = ROMFS_HANDLE_BASE + (uint64_t)slot;
     __atomic_add_fetch(&total_opened, 1, __ATOMIC_RELAXED);
     note_open(game.name, over);
+    vk_itemtype_opened(i, game.name);
     return 0;
 }
 

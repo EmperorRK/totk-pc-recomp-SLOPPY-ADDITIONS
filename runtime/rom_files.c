@@ -104,6 +104,7 @@ static struct { char path[2048]; PlatFile *f; const uint8_t *map; } image;
 
 const char *rom_image_path(void) { return image.path; }
 const uint8_t *rom_image_map(void) { return image.map; }
+PlatFile *rom_image_file(void) { return image.f; }
 void rom_image_stamp(PlatFileId *id) { rom_need(plat_file_id(image.f, id), "file information"); }
 
 void rom_image_open(const char *path, uint64_t size) {

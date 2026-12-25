@@ -54,6 +54,14 @@ size_t sarc_find(const Sarc *a, const char *name, SarcFile *f) {
     return found;
 }
 
+int sarc_member(const uint8_t *p, size_t size, const char *name, size_t *at, size_t *n) {
+    Sarc a;
+    SarcFile f;
+    if (!sarc_open(&a, p, size) || !sarc_find(&a, name, &f)) return 0;
+    *at = (size_t)(f.data - p), *n = f.size;
+    return 1;
+}
+
 int sarc_each(const uint8_t *p, size_t size, void (*each)(const char *name, const uint8_t *data, size_t size, void *ctx),
               void *ctx) {
     Sarc a;

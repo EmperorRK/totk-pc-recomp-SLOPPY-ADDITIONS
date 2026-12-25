@@ -14,6 +14,8 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import platform_layer
+
 ROOT = Path(__file__).resolve().parents[1]
 WIN = os.name == 'nt'
 # test: the modules it is built with (below runtime/), whether it needs the platform layer
@@ -52,11 +54,10 @@ def run(name, a, folder):
     modules, platform = TESTS[name]
     sources = [a.use if m == a.module else ROOT / 'runtime' / m for m in modules]
     if platform:
-        sources += [ROOT / 'runtime/platform' / f for f in ('common.c', 'win32.c' if WIN else 'linux.c')]
-    if platform and not WIN:   # linux.c asks for a setting in a call no test makes; a test with settings has its own cfg_bool
-        weak = Path(folder) / f'{name}_cfg.c'
-        weak.write_text('__attribute__((weak)) int cfg_bool(const char *k) { (void)k; return 0; }\n')
-        sources.append(weak)
+        sources += platform_layer.sources()
+        if not WIN:   # what the layer's Linux files call outside it; a test with settings has its own cfg_bool
+            (Path(folder) / f'{name}_stub.c').write_text(platform_layer.STUB.replace('int cfg_bool', '__attribute__((weak)) int cfg_bool'), encoding='utf-8')
+            sources.append(Path(folder) / f'{name}_stub.c')
     if a.module and a.module not in modules:   # a test that includes the module itself finds the copy first
         shutil.copy(a.use, Path(folder) / a.module)
     exe = Path(folder) / f'{name}_test{".exe" if WIN else ""}'
@@ -67,7 +68,7 @@ def run(name, a, folder):
     if a.objects:
         sources = [m if m == a.use else compiled(base, m, a.objects) for m in sources]
     cmd = [*base, ROOT / 'tests' / f'{name}_test.c', *sources, '-o', exe] + ([f'-L{a.deps / "lib"}'] if a.deps else [])
-    cmd += ['-lzstd', '-lpthread'] + (['-lwinmm', '-lbcrypt', '-static'] if WIN else ['-lm'])
+    cmd += ['-lzstd', '-lpthread'] + ([*platform_layer.LIBS, '-static'] if WIN else platform_layer.LIBS)
     built = subprocess.run([str(c) for c in cmd], capture_output=True, text=True)
     if built.returncode:
         return 2, f'{name}: not built\n{built.stderr[-3000:]}'

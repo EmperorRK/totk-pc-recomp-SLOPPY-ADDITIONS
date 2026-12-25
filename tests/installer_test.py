@@ -1453,7 +1453,7 @@ class PrepareKeysTest(unittest.TestCase):
 
 
 class PluginsStaleTest(unittest.TestCase):
-    """A plugin the game found stale (build-cache/plugins.stale, runtime/mods.c mods_plugin_off) plans the lift and the
+    """A plugin the game found stale (build-cache/plugins.stale, runtime/mods_exefs.c mods_plugin_off) plans the lift and the
     compile of the game's rebuild: the plugin's service run is in the lift, and only Lift.run clears the file."""
 
     def setUp(self):
