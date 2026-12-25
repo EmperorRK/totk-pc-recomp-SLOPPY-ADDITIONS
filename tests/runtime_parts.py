@@ -5,6 +5,9 @@
 The files are compiled as they are, not cut into pieces, so a test does not depend on how they are written. TEST_C has
 main and those functions of the rest that the test wants to answer. Every other name the linker misses becomes a function
 that reports itself and ends the program with exit code 97.
+
+A file that needs the graphics driver or the menu's library cannot be compiled like that. cut() takes single functions,
+types and variables out of it, by the words they start with, for a test that pretends the rest.
 """
 import os
 import re
@@ -55,3 +58,46 @@ def build(folder, name, sources, test, headers={}, flags=()):
     if done.returncode:
         raise SystemExit(f'{name} does not link:\n{done.stderr[:4000]}')
     return exe
+
+
+TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[{}();]', re.S)
+
+
+def cut(file, *starts):
+    """The definitions in runtime/<file> that begin a line with these words, one after the other, as C text."""
+    text = (ROOT / 'runtime' / file).read_text(encoding='utf-8')
+    parts = []
+    for start in starts:
+        found = [m.start() for m in re.finditer('^' + re.escape(start), text, re.M)]
+        for at in found:
+            end = definition_end(text, at)
+            if end:
+                parts.append(text[at:end])
+                break
+        else:
+            raise SystemExit(f'runtime/{file} has no definition that starts with {start!r}')
+    return '\n'.join(parts) + '\n'
+
+
+def definition_end(text, at):
+    """Where the definition at this place ends, or None for a mere declaration of a function."""
+    if text.startswith('#', at):
+        return text.index('\n', at)
+    braces = parens = 0
+    function = body = False
+    for token in TOKEN.finditer(text, at):
+        kind = token[0]
+        if kind == '(' and not braces:
+            parens += 1
+            function = True
+        elif kind == ')' and not braces:
+            parens -= 1
+        elif kind == '{':
+            braces += 1
+            body = True
+        elif kind == '}':
+            braces -= 1
+            if not braces and function:
+                return token.end()
+        elif kind == ';' and not braces and not parens:
+            return token.end() if body or not function else None
