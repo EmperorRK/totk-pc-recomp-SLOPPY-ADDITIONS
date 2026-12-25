@@ -155,7 +155,9 @@ def main():
     env = dict(os.environ)
     if os.name == 'nt' and MSYS_BIN.exists():
         env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
-    with tempfile.TemporaryDirectory() as tmp:
+    parent = Path(tempfile.gettempdir()) / 'totk-tests'   # as in platform_test.py
+    parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=parent) as tmp:
         src = Path(tmp) / 'excl_mt.c'
         exe = Path(tmp) / ('excl_mt.exe' if os.name == 'nt' else 'excl_mt')
         src.write_text(SRC)

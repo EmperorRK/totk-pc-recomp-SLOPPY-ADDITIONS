@@ -38,7 +38,9 @@ def main():
     ap.add_argument('--source', type=Path, default=ROOT / 'runtime' / 'fma.c')
     a = ap.parse_args()
     text = a.source.read_text('utf-8')
-    with tempfile.TemporaryDirectory() as work:
+    parent = Path(tempfile.gettempdir()) / 'totk-tests'   # as in platform_test.py
+    parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=parent) as work:
         def build(name, source):
             path = Path(work) / f'{name}.c'
             path.write_text(source, 'utf-8')
