@@ -5082,7 +5082,7 @@ static void tab_qol(float scale) {
         opt_toggle("TOTK_ACTOR_WATCHER", UI_MENU_ACTOR_WATCHER, UI_MENU_ACTOR_WATCHER_DESC);
     }
 
-    // popups: the two currencies by patch set (gfx_present.c popup_sets_live), the whole windows by the layout edit
+    // popups: the two currencies by patch set (gfx_present.c patches_follow), the whole windows by the layout edit
     opt_group(UI_MENU_GRP_PICKUP_POPUPS);
     if (rt_patch_set("hide_rupee_popup") >= 0)
         opt_toggle("TOTK_HIDE_RUPEE_POPUP", UI_MENU_HIDE_RUPEE_POPUP, UI_MENU_HIDE_RUPEE_POPUP_DESC);

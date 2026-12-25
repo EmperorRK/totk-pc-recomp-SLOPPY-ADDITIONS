@@ -850,7 +850,7 @@ int main(int argc, char **argv) {
     // The build that wrote the log, at its top: an attached log from another install or version shows at a glance.
     rt_log("version: SLOPPY ADDITIONS fork %s, game %d.%d.%d", rt_port_version, rt_game_version / 100, rt_game_version / 10 % 10,
            rt_game_version % 10);
-    // A restart from the settings menu (gfx_present.c gfx_window_closed) starts this process while the one it replaces
+    // A restart from the settings menu (window_state.c gfx_window_closed) starts this process while the one it replaces
     // is still exiting: its log, RomFS and saves are free once it is gone.
     if (plat_restart_wait(30000) < 0) rt_log("restart: the previous process still runs after 30 s; starting anyway");
     setvbuf(stdout, NULL, _IONBF, 0);

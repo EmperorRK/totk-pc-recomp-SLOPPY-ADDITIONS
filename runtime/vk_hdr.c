@@ -242,7 +242,7 @@ void vk_hdr_shader_swap(uint32_t **spirv, uint64_t *words) {
 // ---- 2. the picture the window texture is copied from
 
 int vk_hdr_track;                 // vk_exec_draw.c calls vk_hdr_draw: set at the first present with TOTK_HDR=1
-static volatile int32_t g_active;   // the swapchain is HDR10 (gfx_present.c vk_hdr_set_active)
+static volatile int32_t g_active;   // the swapchain is HDR10 (swapchain.c vk_hdr_set_active)
 static PlatMutex rec_lock = PLAT_MUTEX_INIT;
 // Per presented window image: what the last draw in replay order copied, and where that draw is. Chunks of a replay
 // record at once, so a draw of an earlier chunk can get here after one of a later chunk.

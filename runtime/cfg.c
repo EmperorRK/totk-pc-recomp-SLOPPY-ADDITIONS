@@ -2505,7 +2505,7 @@ static const CfgMeta metas[] = {
     {"QUICK_TRAVEL", "0", "0|1", RESTART},   // quick_travel.c: the fast travel events romfs.c serves at start
     {"HUD_HIDE_COUNTER", "0", "0|1", RESTART},
     {"HUD_HIDE_PICKUP", "0", "0|1", RESTART},
-    {"HIDE_RUPEE_POPUP", "0", "0|1", LIVE},   // gfx_present.c popup_sets_live: the patch sets of these names
+    {"HIDE_RUPEE_POPUP", "0", "0|1", LIVE},   // gfx_present.c patches_follow: the patch sets of these names
     {"HIDE_POE_POPUP", "0", "0|1", LIVE},
     {"FAST_QUICK_MENU", "0", "0|1", RESTART},   // romfs.c: the quick menus' Sequence modules (tools/fast_quick_menu.py)
     {"HIDE_ITEM_SPARKLE", "0", "0|1", RESTART},   // sound_mutes.c item_sparkle_build: the effect-link table romfs.c serves

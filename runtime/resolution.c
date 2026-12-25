@@ -1041,7 +1041,7 @@ int res_wants_wide_overlay(const unsigned out[2]) {
 // Field of view (TOTK_FOV, percent of the game's own, 70..140, live): the camera's vertical view angle times the factor
 // on page +60 (recomp/patches-v110.txt, patches-v121.txt and patches-v143.txt, set fov). The horizontal angle follows
 // through the aspect ratio. A factor of 1 switches the set off, so the camera code is the game's own. Runs on a settings
-// change (gfx_present.c window_settings_live), the first time at the first present.
+// change (gfx_present.c settings_follow), the first time at the first present.
 //
 // Vert+ (TOTK_VERT_PLUS, off by default; the Display tab's row under the field of view): the camera keeps the game's vertical view angle at every shape, so a shape
 // narrower than 16:9 (16:10, 3:2, 4:3) showed less of the world at the sides than 16:9 does. The factor is then also
@@ -1093,7 +1093,7 @@ void res_fov_live(void) {
 // GPU is slower than the model says, which a PC GPU never is, so the model alone decides. Measured on 1.2.1: a
 // 2867-wide scene stays at 100 %, one wider than about 2970 does not, and a 4267-wide one (5120x1440 at render_scale
 // 83) fits no tier and falls back to 80 % every frame, whatever the GPU's load. 1 (the default) leaves the game's own
-// stepping and the set off. Runs on a settings change (gfx_present.c window_settings_live), like res_fov_live.
+// stepping and the set off. Runs on a settings change (gfx_present.c settings_follow), like res_fov_live.
 // Any scene upscaler (DLSS, FSR 3.1 or FSR 4) holds it at 100 % whatever dynamic_res says, as codexx-dev's pull request
 // #1245 does for its FSR: each tier is a scene of another size, so every step starts the upscaler's history again, and
 // below 100 % the game ends its frame another way (a frame log on 1.4.3: its copy shader scales the scene straight into

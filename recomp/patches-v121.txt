@@ -1745,7 +1745,7 @@ set heapwatch TOTK_HEAP_WATCH 1
 site heapwatch main b6e9bc aa1f03f3 @call:main+472bec0 aa1f03f3   # mov x19, xzr
 site heapwatch main 2a299c0 aa1f03f7 @call:main+472bed0 aa1f03f7   # mov x23, xzr
 
-# Hide lens flare (TOTK_HIDE_LENS_FLARE, Lighting tab; runtime/gfx_present.c lens_flare_live switches it live). The
+# Hide lens flare (TOTK_HIDE_LENS_FLARE, Lighting tab; runtime/gfx_present.c patches_follow switches it live). The
 # environment manager keeps two copies of its request block (main+0xb36bb8: the index at +0x2380, a copy every 0xd20
 # bytes from +0x940) and at each update copies the current one into the other and makes that one current. Bit 43 of
 # the block's first word asks for no lens flare: the event command ExecuteWmSetDisableLensFlare sets it
@@ -1822,7 +1822,7 @@ set texplace TOTK_TEXPLACE_PATCH 1
 site texplace main eb29d4 aa1f03e0 a941aeaa 8b0b0140 d2a0300a 8b0a0000   # mov x0, xzr -> ldp x10, x11, [x21, #0x18]; add x0, x10, x11; movz x10, #0x180, lsl #16; add x0, x0, x10 (+24 MiB)
 site texplace main eb2a54 b9405102 b9405102 4b0203e2                    # ldr w2, [x8, #0x50] -> + neg w2, w2 (allocate NVN pool from top of TextureHeap)
 
-# Rupee and Poe popups (TOTK_HIDE_RUPEE_POPUP, TOTK_HIDE_POE_POPUP, QOL tab; runtime/gfx_present.c popup_sets_live
+# Rupee and Poe popups (TOTK_HIDE_RUPEE_POPUP, TOTK_HIDE_POE_POPUP, QOL tab; runtime/gfx_present.c patches_follow
 # switches them live). The top-right counter (layout NumDisplay_00) opens by itself when a count changes: one function
 # per currency compares or takes the new count and asks for the counter with the currency's icon (main+0xb6778c; icon 1
 # Rupee in main+0xb61d6c, icon 8 MinusRupee, the Poes, in main+0x1a5fe64). Without that one call the count still
