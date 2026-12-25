@@ -2120,7 +2120,7 @@ static const CfgMeta metas[] = {
     {"LOD_GUARD", "1", "0|1", RESTART},
     {"FIX_C0", "1", "0|1", RESTART},
     {"FIX_ZERO", "1", "0|1", RESTART},
-    {"DEMOTE", "", "0|1", RESTART},   // vk_pipeline.c spirv_demote: 1 on AMD's own driver, else 0
+    {"DEMOTE", "", "0|1", RESTART},   // vk_pipeline.c demotes: 1 on AMD's own driver, else 0
     {"SHADER_MEMO", "1", "0|1", RESTART},
     {"MEMX", "1", "0|1|check", RESTART},
     // The group switches (GROUPS below): a member read takes its group's row when the group is unset (cfg_get)

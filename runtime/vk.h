@@ -891,7 +891,7 @@ typedef struct {
     VkDescriptorSetLayout set_layout1;
     int push1;
     uint32_t n_sets;
-    // Descriptor update template per set (vk_pipeline.c make_tpl): reads one VkDescSlot per descriptor, in binding order,
+    // Descriptor update template per set (vk_layout.c): reads one VkDescSlot per descriptor, in binding order,
     // from the start of the set's descriptors. VK_NULL_HANDLE: the set is written with VkWriteDescriptorSet structs.
     VkDescriptorUpdateTemplate tpl[2];
 } VkPipeInfo;
@@ -936,13 +936,14 @@ uint32_t vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s);
 // (malloc, the caller frees).
 typedef struct VkVtxIn VkVtxIn;
 uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s, int valid, VkVtxIn **vi, uint32_t *cmds);
+int vk_pipeline_ready(void);                   // sets the pipelines up at the first call; 0: no device
 int vk_pipeline_vertex_input_dynamic(void);    // 1: vertex input is VK_EXT_vertex_input_dynamic_state
 // Translator answers from the bound state: attr_type from the vertex attribute formats (vs), frag_out_type from the
 // colour target formats (fs). Other fields are left as they are; either pointer may be NULL.
 void vk_pipeline_answers(const VkPipeState *s, GfxShaderAnswers *vs, GfxShaderAnswers *fs);
 int vk_pipeline_tex_type(int nvn_target);      // NVN_TEXTURE_TARGET_* -> GFX_TEX_* (GfxShaderAnswers.tex_type)
 uint32_t vk_pipeline_target_wmask(const VkPipeState *s, int i);   // colour write mask of target i the pipeline uses
-// The sign of the depth bias a volume mask draw gets (vk_pipeline.c, see there), -1 toward smaller depth, 1 toward
+// The sign of the depth bias a volume mask draw gets (vk_fixedfn.c, see there), -1 toward smaller depth, 1 toward
 // larger, 0 for any other draw. vk_pipeline_set_dynamic enables the bias for it, vk_drawstate.c records its values,
 // VOLUME_BIAS_UNITS and VOLUME_BIAS_SLOPE times the sign.
 int vk_pipeline_volume_bias(const VkPipeState *s);
