@@ -171,7 +171,8 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   `ffx_api_min.h` are compiled in. At start the upscaler versions the libraries offer for the device are listed and the
   newest FSR 4 is pinned; without one the scene upscaler stays off (no FSR 3 from the libraries). `vk_device.c` enables
   `VK_KHR_cooperative_matrix` and `VK_EXT_shader_float8` with their features when FSR 4 is picked and the device has
-  them. Both hold one context per output size, made again when it changes.
+  them. FSR 3.1 makes its context again when the output size changes; FSR 4 keeps one that is large enough and tells the
+  library to forget the frames before.
 - Occlusion queries never block the CPU; a result that is not ready counts as visible.
 - ASTC textures are uploaded as they are where the device reports `textureCompressionASTC_LDR`, and decoded by a compute shader everywhere else (`vk_astc.c`, `TOTK_ASTC`; `vk_astc_plan.c` cuts large ones into steps, `astc_tables.c` works out the format's tables). The CPU decoder (`tex_astc*.c`) is the fallback and the test oracle.
 - Pass layer. The effects added to the game's frame find their place by the game's passes, recognised from their targets alone (G-buffer, lighting, composite, linear depth, shadow cascade, sky and enclosure cubes, the bloom chain's first pass: `vk_pass.c`); what an effect remembers across passes stays its own. Each effect that records work at a pass start or at a dispatch or copy is a row of `vk_fx_hooks` (a plan in replay order and an exec): the sequential replay, the chunked replay's scan and its record runner walk that table in the same order, so a new effect is one row. A row may also act on each of the game's draws (skip it, swap its fragment shader, work at the end of its pass: DLSS, cel shading, the colour grade, the HUD hide) and keep state in the scan in op order.
