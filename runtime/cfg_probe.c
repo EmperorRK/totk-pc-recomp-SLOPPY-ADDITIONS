@@ -9,6 +9,7 @@
 #include "fs.h"
 #include "host.h"
 #include "input.h"
+#include "rumble.h"
 #include "input_map.h"
 #include "look_presets.h"
 #include "platform/platform.h"

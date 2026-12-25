@@ -27,6 +27,7 @@
 #include "descend.h"
 #include "host.h"
 #include "input.h"
+#include "rumble.h"
 #include "armor_sets.h"
 #include "inv_cam.h"
 #include "ui_layout.h"
@@ -2674,12 +2675,6 @@ int input_pad_read(uint64_t *buttons, int32_t *lx, int32_t *ly) {
     return ok;
 }
 
-uint16_t rumble_motor(float a, float curve, float strength) {
-    if (!(a > 0) || !(strength > 0)) return 0;
-    float v = powf(a > 1 ? 1 : a, curve) * strength * 65535.0f + 0.5f;
-    return v >= 65535.0f ? 65535 : (uint16_t)v;
-}
-
 int input_pad_layout(void) {
     return (int)plat_cas32(&pad_layout_shown, 0, 0);
 }
@@ -3017,40 +3012,6 @@ static void rumble_hd_watch(void) {
         }
     }
     plat_mutex_unlock(&rq_lock);
-}
-
-// The Switch HD rumble encoding, written from the table and formulas in dekuNukem's Nintendo_Switch_Reverse_Engineering
-// (rumble_data_table.md). Amplitude code k (0..100, 0xC8 / 2 is 1.0, the safe maximum): 2^(k/32) / 8.7 above 0.23,
-// 2^(k/16) / 17 from 0.12, and a quarter octave per step below, 0.011823 at k = 2. Frequency code: 32 * log2(f / 10),
-// the high band (k - 0x60) * 4 over nine bits (0x004..0x1FC, about 81..1253 Hz), the low band k - 0x40 over seven
-// (0x01..0x7F, about 41..626 Hz). The low band's amplitude is (k >> 1) + 0x40 with k's low bit as bit 15, so it lends
-// its top bit to the frequency byte, as the high band's frequency lends its ninth bit to the amplitude byte.
-static int hd_amp_code(float a) {
-    if (!(a > 0)) return 0;
-    if (a > 1) a = 1;
-    float k = a > 0.23f ? 32 * log2f(8.7f * a) : a > 0.12f ? 16 * log2f(17 * a) : 2 + 4 * log2f(a / 0.011823f);
-    int c = (int)lroundf(k);
-    return c < 1 ? (a >= 0.005f) : c > 100 ? 100 : c;
-}
-
-static int hd_freq_code(float f, int lo, int hi) {
-    int c = f > 10 ? (int)lroundf(32 * log2f(f / 10)) : lo;
-    return c < lo ? lo : c > hi ? hi : c;
-}
-
-void rumble_hd_encode(float amp_low, float freq_low, float amp_high, float freq_high, uint8_t out[4]) {
-    int al = hd_amp_code(amp_low), ah = hd_amp_code(amp_high);
-    if (!al && !ah) {
-        memcpy(out, hd_silent, 4);
-        return;
-    }
-    int hf = (hd_freq_code(freq_high, 0x61, 0xdf) - 0x60) * 4;
-    int lf = hd_freq_code(freq_low, 0x41, 0xbf) - 0x40;
-    int lf_amp = (al >> 1) + 0x40 + (al & 1 ? 0x8000 : 0);
-    out[0] = (uint8_t)(hf & 0xff);
-    out[1] = (uint8_t)(ah * 2 + (hf >> 8 & 1));
-    out[2] = (uint8_t)(lf + (lf_amp >> 8 & 0x80));
-    out[3] = (uint8_t)(lf_amp & 0xff);
 }
 
 // SDL gamepad sensor axes (SDL_sensor.h, a gamepad held in front of you): x to the right, y up out of the face (lying
