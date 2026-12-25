@@ -101,9 +101,9 @@ static void look_at_frame(void) {
     unsigned out[2], scene[2];
     res_sizes(out, scene);
     now.frame = frame, now.off = !cfg_bool("TOTK_FXAA"), now.scales = scene_use.upscaled && scene[0] < out[0];
-    static int waited;
-    if (now.off && !found && waited < 3600 && ++waited == 3600)
-        rt_log("fxaa: fxaa = 0 met no draw of the game's FXAA in %d frames: this translator's shaders have other hashes, it stays on", waited);
+    static unsigned waited;
+    if (now.off && !found && ++waited == 3600)
+        rt_log("fxaa: fxaa = 0 met no draw of the game's FXAA in %u frames: this translator's shaders have other hashes, it stays on", waited);
 }
 
 static void tell(int *told, const char *what, const GfxShader *fs) {

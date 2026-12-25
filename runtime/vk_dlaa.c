@@ -199,7 +199,6 @@ static void afresh(int reason) { up.fresh = 1, up.cuts[reason]++; }
 static void picture(VkExec *ex, const SceneTargets *t, const VkExecTarget *to) {
     const VkExecTarget *c = &t->color, *into = to ? to : c;
     VkCommandBuffer cb = ex->cb;
-    const int engine = vk_upscaler_engine();
     vk_exec_barrier(ex);
     SceneSize *s = scene_size(c->width, c->height, into->width, into->height, 1);
     if (!s) {
@@ -216,9 +215,9 @@ static void picture(VkExec *ex, const SceneTargets *t, const VkExecTarget *to) {
     const int moves = scene_motion(ex, s, &a);
     if (scene_use.generated) vk_fg_mark(cb, FG_T_MV1);
     static VkFgScene camera = {.near_m = 0.1f, .far_m = 25000, .fov_y = 0.8727f};   // until the first one is read
-    const int cut = engine != UPSCALER_DLSS || scene_use.generated ? camera_now(&camera) : 0;
+    const int cut = vk_upscaler_engine() != UPSCALER_DLSS || scene_use.generated ? camera_now(&camera) : 0;
     if (s != up.size) afresh(0);
-    if (!moves || (cut > 0 && engine != UPSCALER_DLSS)) afresh(1);
+    if (!moves || cut > 0) afresh(1);
     if (c->image != up.from) afresh(2);
     vk_prof_end(cb, &span, 1);
     if (scene_use.generated && generator_takes(depth, s->w, s->h)) {
@@ -306,7 +305,7 @@ void vk_dlaa_exec(VkExec *ex, const VkExecJob *j) {
     up.particles = j->part;
     if (scene_use.upscaled) {
         picture(ex, &t, given.tex ? &given : NULL);
-        if (given.tex) vk_rain_lens_over(ex, &given);   // drops on the lens stand still, so they come after
+        if (given.tex && scene_use.upscaled) vk_rain_lens_over(ex, &given);   // drops on the lens stand still, so they come after
     } else if (scene_use.generated) {
         scene_for_generator(ex, &t);
     } else {
@@ -332,7 +331,7 @@ void vk_dlaa_hud(VkExec *ex) {
 int vk_dlaa_hud_plan(const VkExec *ex, VkExecJob *j) {
     VkExecTarget t, window;
     const int due = scene_hud_draw(ex, scene_handled(), &t);
-    gen.planned |= scene_window(&window);
+    gen.planned = scene_window(&window);
     if (!due) return 0;
     gen.hdr = vk_hdr_active();
     *j = (VkExecJob){.kind = VK_JOB_FG_HUD, .scene = t};

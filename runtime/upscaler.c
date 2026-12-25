@@ -154,7 +154,7 @@ static int dlss(VkExec *ex, const UpscalerFrame *f) {
     if (read != cfg_version() + 1) {
         read = cfg_version() + 1;
         const int m = dlss_model(), x = cfg_bool("TOTK_DLSS_FIXED_EXPOSURE");
-        if (m != model || x != fixed) model = m, fixed = x, reset = 1, scene_sizes_drop_dlss();
+        if (m != model || x != fixed) model = m, fixed = x, scene_sizes_drop_dlss();
     }
     unsigned error = 0;
     if (!s->dlss) {

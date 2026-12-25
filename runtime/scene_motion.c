@@ -98,7 +98,7 @@ int scene_last_camera(VkDescriptorBufferInfo *block) {
 // The rows of cur transposed on the left, of prev on the right; what turns the left side into the identity turns the
 // right side into the answer's columns. In doubles, and as one matrix: TotK's coordinates run into the thousands, and
 // in floats, by way of the world, far roofs and trees got a motion of half a pixel out of nothing and shimmered like
-// hot air. A camera at rest gives the identity to the last bit.
+// hot air. A camera at rest gives the identity, but for 1e-14.
 int scene_reprojection(const double prev[16], const double cur[16], double to_last[16]) {
     double m[4][8];
     for (int r = 0; r < 4; r++)
