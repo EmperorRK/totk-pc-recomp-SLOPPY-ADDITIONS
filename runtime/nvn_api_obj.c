@@ -733,7 +733,7 @@ NVN_API(nvnQueuePresentTexture) {
     int idx = (int)arg_x(c, 2);
     coop_tick(c);   // coop.c: online co-op, between frames on the presenting guest thread
     char_model_tick(c);   // char_model.c: the drawn character's clothing (single player and co-op)
-    movie_tick(c);   // ov_movie.c: hand over decoded movie frames that are due; needs the core, so before the wait
+    movie_tick(c);   // movie.c: hand over decoded movie frames that are due; needs the core, so before the wait
     res_present(c);  // resolution.c: a DLSS mode change sets the game's render size again, between frames
     NVN_BLOCKING();
     if (o->magic != NVN_WIN_MAGIC || idx < 0 || idx >= o->ntex || idx >= 4 || !o->tex[idx])

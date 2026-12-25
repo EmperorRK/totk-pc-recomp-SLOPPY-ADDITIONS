@@ -23,10 +23,12 @@ TESTS = {
     'sound_category': ['audio_cat.c'],
     'opus': [],
     'ipc': [],
+    'movie_fit': ['movie_fit.c'],
+    'movie': ['movie_fit.c'],
     **{f'system_{name}': [] for name in ('applet', 'account', 'time', 'text', 'nfp')},
 }
 INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c',
-            'ipc': 'ipc.c', **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
+            'ipc': 'ipc.c', 'movie': 'movie.c', **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
 
 
 def main():
@@ -49,13 +51,12 @@ def main():
             command = [args.cc, *flags, str(ROOT / f'tests/{name}_test.c'), *[str(place[m]) for m in TESTS[name]], '-o', str(exe)]
             if name in INCLUDED:
                 command.append(f'-DMODULE="{place[INCLUDED[name]].as_posix()}"')
-            if os.name != 'nt':
-                command.append('-lm')
+            command += ['-static', '-lpthread'] if os.name == 'nt' else ['-lm', '-lpthread']
             built = subprocess.run(command, capture_output=True, text=True)
             if built.returncode:
                 return name, 2, 'NOT BUILT\n' + built.stderr[-3000:]
             try:
-                done = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+                done = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
             except subprocess.TimeoutExpired:
                 return name, 1, f'{name}: does not end'
             return name, 1 if done.returncode else 0, (done.stdout + built.stderr).strip() or f'{name}: exit {done.returncode}'
