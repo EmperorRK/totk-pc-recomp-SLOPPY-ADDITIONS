@@ -97,7 +97,7 @@ from arm64 import Encodings, bits, branch_target, ones, pc_relative
 #   +0xe40..0xe5f   host calls of auto-attach (runtime/auto_attach.c, set auto_attach), also +0xf00..0xf1f
 #   +0xe90..0xebf   host calls of the ragdoll button (runtime/ragdoll.c, set ragdoll)
 #   +0xec0..0xeef   host calls of the heap watch (runtime/heap_watch.c, set heapwatch)
-#   +0xf80..        the camera load sites' host call (runtime/mouse_direct.c, set mouse_direct)
+#   +0xf80..        the camera load sites' host call (runtime/mouse_cameras.c, set mouse_direct)
 # Online co-op's host calls are in the page after it, at +0x1400..0x1dbf (runtime/coop_hooks.c).
 PAGE = 0x1000
 PICK_MAX = 255   # ordered sets on one site: rt_patch_pick is a byte, and 0 is none

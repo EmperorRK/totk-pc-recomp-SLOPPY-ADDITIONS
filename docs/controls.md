@@ -334,7 +334,7 @@ Recall, Autobuild), the horse camera, lock-on, the bow drawn while locked on, cl
 waterfall's turn, shield surfing, the wakeboard and the dialogue cameras take the mouse the same way, at the same
 degrees per count: each turns by
 the stick times its own speeds and the frame time and adds that to a base angle, so the load of the stick it turns by
-gets the gamepad's part only and the load of that base angle gets the mouse's degrees (`camera_load`, two sites per
+gets the gamepad's part only and the load of that base angle gets the mouse's degrees (`runtime/mouse_cameras.c`, two sites per
 axis per camera). Their speeds, time step, slow motion (bullet time) and, for the Purah Pad camera and the abilities,
 the eased curve their pitch moves along do not touch the mouse; their own limits, collision and blends apply to the
 result. Past the pitch limit of the scope or the ability camera the stick moves the camera's distance; the mouse's
@@ -352,7 +352,7 @@ camera turns by the right stick but, in direct mode, not by the mouse (issue #13
 camera steps in a row that ran no direct hook (none of the free orbit, the load sites above or Ultrahand's held-object
 input), the mouse acts as the right stick there, as with `mouse_mode = stick`, until a step runs a direct hook again
 (`mouse: the camera runs no direct hook; the mouse acts as the right stick` and `... runs a direct hook again` in the
-log, the first 6 changes; `camera_unhooked` in `runtime/mouse_direct.c`).
+log, the first 6 changes; `count_hooks` in `runtime/mouse_direct.c`).
 Lock-on keeps pointing the camera at the target; the stick, and so the mouse, adds an offset around that direction,
 which the game limits and lets return: the mouse's degrees are the step's turn the game adds to the offset and judges
 the return by.
