@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
+  camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
+
 ## 1.9.2 — 2026-12-25
 
 In short: Share outfits as picture cards, make any surface glossy, and use several sound and effect mods together.
