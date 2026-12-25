@@ -32,7 +32,7 @@ SHADER_ABI_PATTERNS = (
     'vk.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
     'vk_hwrt.c', 'vk_hwrt.h', 'vk_matlayer.h', 'vk_pass.h', 'vk_pipeline.c',
     'vk_dynamic.c', 'vk_dynamic.h', 'vk_fixedfn.c', 'vk_fixedfn.h', 'vk_layout.c', 'vk_layout.h', 'vk_pipebuild.c',
-    'vk_pipebuild.h', 'vk_pipes.c', 'vk_pipes.h', 'vk_spirv.c', 'vk_spirv.h', 'vk_varying.c', 'vk_varying.h',
+    'vk_pipebuild.h', 'vk_pipes.c', 'vk_pipes.h', 'vk_spirv.c', 'vk_spirv.h', 'vk_varying.c', 'vk_varying.h', 'vk_warm.c',
     'vk_rt_shader.c', 'vk_rt_shader.h',
     'host.h', 'loadwin.h', 'memx.h', 'nvn_hmap.h', 'tex.h',
     'platform/**',

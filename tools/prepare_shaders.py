@@ -54,7 +54,7 @@ NUMBER_TYPES = {'float': 0, 'sint': 1, 'uint': 2}
 DEFAULT_ANSWERS = {'tex': dict.fromkeys(range(32), '2d')}
 FIRST, WARM, REST = range(3)       # order of preparation: title and menus, seen in play, never seen
 ANSWERS_SIZE, RECORD_SIZE = 147, 216
-JOURNAL, JOURNAL_SLOT = 'shader-prepare-journal.bin', 64   # runtime/vk_pipeline.c skip_init
+JOURNAL, JOURNAL_SLOT = 'shader-prepare-journal.bin', 64   # runtime/vk_crashlist.c
 RETRIES = 3
 
 

@@ -49,11 +49,11 @@
 #include "tex.h"
 #include "vk_dynamic.h"
 #include "vk_layout.h"
-#include "vk_matlayer.h"
 #include "vk_pipecache.h"
 #include "vk_pipekeys.h"
 #include "vk_pipes.h"
 #include "vk_varying.h"
+#include "vk_warm.h"
 
 #define LOG_ONCE(...) do { static volatile int32_t once_; if (!plat_xchg32(&once_, 1)) rt_log(__VA_ARGS__); } while (0)
 
@@ -93,7 +93,6 @@ static void open_keys(void) {
     vkpk_open(path);
 }
 
-static void prebuild_start(void);
 
 static int ensure_init(void) {
     if (P.ready) return 1;
@@ -238,7 +237,6 @@ static int ensure_init(void) {
     if (later && P.cache_path[0]) open_keys();
     plat_xchg32(&P.ready, 1);
     plat_mutex_unlock(&P.lock);
-    prebuild_start();
     return 1;
 }
 
@@ -256,8 +254,6 @@ int vk_pipeline_set_indep(int on) {
     plat_mutex_unlock(&P.lock);
     return was;
 }
-
-static double now_ms(void) { return (double)plat_now_ns() / 1e6; }
 
 // ---- lookups. Building in the background is for pipelines that draw; a compute one is built at once, as a dispatch that is
 // left out can change what the game computes.
@@ -284,577 +280,43 @@ VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info) {
     return cs && ensure_init() ? vkps_compute(cs, info) : VK_NULL_HANDLE;
 }
 
-// ---- the building of the pipelines that pipeline-keys.bin names (vk_pipekeys.h), before the game runs
-static struct {
-    int own;            // vk_pipeline_prewarm is at it (prebuild_start)
-    int guest;          // the game runs already: atomic
-} warm;
+// ---- ahead of the draws (vk_warm.h)
 
-static int id_cmp(const void *x, const void *y) { return memcmp(x, y, 32); }
-
-static void warm_builder(void *arg) { (void)arg, vkps_help(&warm.guest); }
-
-static void lb_start(const uint32_t pr_hist[16], const uint32_t fs_hist[4]);
-
-// For the loading window
-static uint64_t prewarm_done(void *ctx) {
-    (void)ctx;
-    VkpsAhead a = vkps_ahead(0);
-    return (uint64_t)a.built + a.failed;
+static int cache_dir(char *dir, size_t n) {     // where the cache's file is and all that goes with it
+    const char *end = plat_last_sep(P.cache_path);
+    if (end) snprintf(dir, n, "%.*s", (int)(end - P.cache_path), P.cache_path);
+    return end != NULL;
 }
 
 void vk_pipeline_prewarm(void) {
     const char *gpu = rt_config()->gpu;
-    uint32_t pr_hist[16] = {0}, fs_hist[4] = {0};   // library state of the recorded pipelines (lb_start)
     if (!later || (gpu && !strcmp(gpu, "null"))) return;
     lw_begin(LW_GPU);
-    if (!cfg_bool("TOTK_PIPE_PREBUILD")) {   // prebuild_start logs the off case
-        int ready = ensure_init();
-        lw_end(LW_GPU);
-        if (ready) lb_start(pr_hist, fs_hist);
-        return;
-    }
-    double t0 = now_ms();
-    warm.own = 1;
     int ready = ensure_init();
     lw_end(LW_GPU);
-    size_t n, m = 0;
-    const VkpkRecord *r = vkpk_known(&n);
-    if (!ready || !n) {
-        rt_log("vk_pipeline: prewarm: no pipeline keys");
-        if (P.ready) lb_start(pr_hist, fs_hist);
-        return;
-    }
-    uint8_t (*ids)[32] = malloc(2 * n * 32);
-    const GfxShader **sh = calloc(2 * n, sizeof *sh);
-    if (!ids || !sh) {
-        free(ids), free(sh);
-        return;
-    }
-    for (size_t i = 0; i < n; i++) {
-        memcpy(ids[m++], r[i].vs, 32);
-        if (r[i].has_fs) memcpy(ids[m++], r[i].fs, 32);
-    }
-    qsort(ids, m, 32, id_cmp);
-    size_t u = 0;
-    for (size_t i = 0; i < m; i++)
-        if (!u || memcmp(ids[u - 1], ids[i], 32)) memcpy(ids[u++], ids[i], 32);
-    int cpus = (int)plat_cpu_usable();
-    const char *pe = cfg_get("TOTK_PREWARM_XLATE");   // no fixed default: half the CPUs, at most 16, when unset
-    int procs = pe && *pe ? atoi(pe) : cpus / 2 > 16 ? 16 : cpus / 2;
-    gfx_shader_prewarm((const uint8_t(*)[32])ids, u, sh, cpus, procs < 1 ? 1 : procs, !vk_cel_enabled());
-    // With cel shading off, map cel-shaded fragment shaders to their smooth companions before building vertex output
-    // unions and pipelines so the active cel-off pipelines are prewarmed instead of unused cel-shaded ones.
-    int matl_on = 0;
-    if (!vk_cel_enabled()) {
-        matl_on = vk_matlayer_on();
-        for (size_t i = 0; i < u; i++) {
-            if (!sh[i] || gfx_shader_stage(sh[i]) != GFX_STAGE_FS) continue;
-            sh[i] = vk_cel_select(sh[i]);
-            if (matl_on) vk_cel_with_marks(sh[i]);   // warm the material composite shader before taking P.lock
-        }
-    }
-    double t1 = now_ms();
-
-    if (P.indep) {   // vertex output unions first: workers may take a job before the queue is complete
-        uint64_t pair = 0, pairs = 0, locations;
-        uint32_t shaders;
-        for (size_t i = 0; i < n; i++) {
-            const uint8_t (*v)[32] = bsearch(r[i].vs, ids, u, 32, id_cmp);
-            const uint8_t (*f)[32] = r[i].has_fs ? bsearch(r[i].fs, ids, u, 32, id_cmp) : NULL;
-            if (!v || !f || !sh[v - ids] || !sh[f - ids]) continue;
-            vkvy_meet(sh[v - ids], sh[f - ids]);
-            pair += (uint64_t)__builtin_popcount(gfx_shader_inputs(sh[f - ids], NULL)), pairs++;
-        }
-        vkvy_counts(&shaders, &locations);
-        rt_log("vk_pipeline: vertex output unions: %u vertex shaders, %.2f locations each; %llu pairs read %.2f each",
-               shaders, shaders ? (double)locations / shaders : 0.0, (unsigned long long)pairs, pairs ? (double)pair / pairs : 0.0);
-    }
-    uint32_t queued = 0, dropped = 0, known = 0;
-    for (size_t i = 0; i < n; i++) {
-        const uint8_t (*v)[32] = bsearch(r[i].vs, ids, u, 32, id_cmp);
-        const uint8_t (*f)[32] = r[i].has_fs ? bsearch(r[i].fs, ids, u, 32, id_cmp) : NULL;
-        const GfxShader *vs = v ? sh[v - ids] : NULL, *fs = f ? sh[f - ids] : NULL;
-        if (!vs || (r[i].has_fs && !fs)) {
-            dropped++;
-            continue;
-        }
-        VkPipeState s = r[i].state;
-        s.vs = vs, s.fs = fs;
-        VkpbKey k;
-        vkpb_key(&s, P.indep, &k);
-        pr_hist[(k.state.clamp & 1) | (k.state.polygon & 3) << 1 | (k.minus_w & 1) << 3]++;
-        fs_hist[k.samples >= 8 ? 3 : k.samples >= 4 ? 2 : k.samples >= 2 ? 1 : 0]++;
-        if (vkps_expect(&k)) queued++;
-        else known++;
-        const GfxShader *mfs = fs && matl_on ? vk_cel_with_marks(fs) : NULL;
-        if (mfs) {
-            VkPipeState ms = s;
-            ms.fs = mfs;
-            VkpbKey mk;
-            vkpb_key(&ms, P.indep, &mk);
-            queued += (uint32_t)vkps_expect(&mk);
-        }
-    }
-    free(ids), free(sh);
-
-    lw_begin(LW_PIPELINES);
-    lw_count(LW_PIPELINES, queued, prewarm_done, NULL);
-    PlatThread *t[64];
-    int nt = 0;
-    for (int i = 0; i < cpus && i < 64 && queued; i++)
-        if ((t[nt] = plat_thread_new(warm_builder, NULL, "pipe prewarm"))) nt++;
-    if (!nt) warm_builder(NULL);
-    for (int i = 0; i < nt; i++)
-        while (!plat_thread_join_ns(t[i], 2000000000u))
-            rt_log("vk_pipeline: prewarm: %llu of %u pipelines, %.0f ms", (unsigned long long)prewarm_done(NULL), queued, now_ms() - t1);
-    VkpsAhead done = vkps_ahead(1);      // with those that the builders of draws took
-    rt_log("vk_pipeline: prewarm: %zu records: %u pipelines built, %u failed, %u already known or impossible, %u dropped "
-           "(shader neither cached nor stored); shaders %.0f ms, pipelines %.0f ms on %d threads, total %.0f ms",
-           n, done.built, done.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
+    if (!ready) return;
+    if (cfg_bool("TOTK_PIPE_PREBUILD")) vkwm_known(P.indep);
+    else rt_log("vk_pipeline: the pipelines of earlier runs are not built ahead (TOTK_PIPE_PREBUILD=0)");
     vkpk_forget();
-    lw_count_end(LW_PIPELINES);
-    lw_end(LW_PIPELINES);
-    lb_start(pr_hist, fs_hist);
+    char dir[sizeof P.cache_path];
+    if (cache_dir(dir, sizeof dir)) vkwm_start(dir);
 }
 
-void vk_pipeline_prewarm_guest(void) {
-    __atomic_store_n(&warm.guest, 1, __ATOMIC_RELAXED);
+void vk_pipeline_prewarm_guest(void) { vkwm_guest_runs(); }
+
+// totk.exe --prepare-shaders (tools/prepare_shaders.py) and --warm-shaders. Neither runs a game. The first translates the
+// shaders listed next to totk.exe; both then build what each shader needs once, so that the driver has it in the cache of
+// its own, where a part that took 30-50 ms is found in 0.1 ms. AMD's driver keeps that cache by the path of the exe and
+// throws old entries out, so the second is worth its few seconds after another folder was prepared.
+static int prepare(const char *what, int translate) {
+    char dir[sizeof P.cache_path];
+    if (!ensure_init() || !cache_dir(dir, sizeof dir)) return fprintf(stderr, "%s: no Vulkan device\n", what), 1;
+    int failed = translate ? gfx_shader_prepare_seed(dir, (int)plat_cpu_usable(), vkwm_translators()) : 0;
+    if (failed || vkwm_prepare(dir) || translate) return failed;
+    return fprintf(stderr, "%s: no shaders in %s/shader-prepared.bin (tools/prepare_shaders.py writes it)\n", what, dir), 1;
 }
-
-// ensure_init's hook: without a prewarm (TOTK_PIPE_PREBUILD=0, or the device came up first elsewhere) the records
-// are not built. Caller holds no lock.
-static void prebuild_start(void) {
-    size_t n;
-    if (warm.own || !vkpk_known(&n)) return;
-    rt_log("vk_pipeline: prebuild off%s; %zu records not built", !cfg_bool("TOTK_PIPE_PREBUILD") ? " (TOTK_PIPE_PREBUILD=0)" : " (no boot prewarm)", n);
-    vkpk_forget();
-}
-
-// ---- stage library prebuild
-// Two places build what a draw would otherwise build while the game waits:
-// - totk.exe --prepare-shaders (lb_warm_prepared), after the translation, on every core: for each prepared variant
-//   (shader-prepared.bin) the pre-rasterization library of a vertex shader, the fragment-shader library of a fragment
-//   shader and the pipeline of a compute shader, each built from a private shader copy and destroyed at once. What
-//   stays is the driver's own disk cache: on AMD a library built again in a later process takes 0.1 ms instead of
-//   55 ms (vertex) / 28 ms (fragment). Our pipeline-cache.bin is not written there:
-//   it would grow by about 10 KB per library (~240 MB) and be read into memory at every boot.
-// - boot (lb_worker), after the pipeline-key prewarm, on cpus/4 threads at PLAT_PRIO_IDLE (the short P.lock
-//   sections and shader loads at normal priority, so a preempted thread never holds the lock the replay needs):
-//   compute pipelines of every recorded and prepared compute shader, kept (vk_pipeline_compute builds compute
-//   synchronously on the replay thread; 163 prepared), and the libraries of the first TOTK_LIB_PREBUILD_KEEP variants
-//   play recorded (priority 0), kept in the table of pipelines with their shaders. KEEP defaults to 0: a kept library costs 140-460 KB
-//   of process memory (10,000 kept took 9 GB in run 1) to save a rebuild the driver cache makes 0.1 ms.
-// Library state: the vertex output union known now (vk_varying.h; the prewarm fills it from pipeline-keys.bin, the
-// preparation has none), the clamp, polygon mode and depth mode most recorded pipelines use (defaults without a key
-// file: clamp 0, fill, -w..w), single-sampled, no dual source; the state dynamic on this GPU is 0 in every key.
-// A draw that meets such a variant in a new pipeline then gets its libraries from the table of pipelines or the driver cache and
-// fast-links (gpl_link). TOTK_LIB_PREBUILD=0 turns the boot part off, =N stops it after N variants;
-// TOTK_LIB_PREBUILD_THREADS sets its thread count.
-#define LB_MAX_THREADS 16
-
-static struct {
-    GfxWarmEnt *e;
-    size_t n;
-    volatile int64_t next;
-    volatile int32_t stop, running;
-    int threads;
-    PlatThread *th[LB_MAX_THREADS];
-    uint8_t clamp, poly, minus_w, samples;             // library state (vk_pipebuild.h)
-    double t0, ms[3];                                  // ms: build time per kind (vertex, fragment, compute)
-    // warmed: driver cache only; nolib: vertex and fragment variants skipped with the graphics pipeline library off
-    // skipped: variants of the skip list (SK below)
-    uint64_t built[3], have[3], fail[3], warmed[3], noshader, nolib, skipped, done;
-    double warm_ms[3];
-    volatile int32_t kept;                                // libraries entered in the table of pipelines so far
-    int32_t keep_n;
-    int idle;                                          // build at PLAT_PRIO_IDLE (boot), normal (preparation)
-    PlatMutex stat;
-} LB = {.stat = PLAT_MUTEX_INIT};
-
-// ---- preparation that outlives a driver crash. A bug in the driver's shader compiler can kill the process inside
-// vkCreate*Pipelines: NVIDIA 615.78.08 on an RTX 5080 crashed on the same vertex library at the same point of every
-// preparation, natively and under Wine, so preparation never finished (issue #30 and a report on PR #60).
-// While lb_warm_prepared builds, slot k of <dir>/shader-prepare-journal.bin holds the variant its worker k has handed to
-// the driver (input id and stage; zeros between variants). The writes go straight to the OS, so they outlast the
-// process, and a run that finishes deletes the file. The next preparation or boot (skip_init) moves the variants a
-// leftover journal names into <dir>/shader-prepare-skip.txt with this GPU and driver version, and preparation and the
-// boot prebuild (lb_worker) skip what that file lists for them. The variants the other workers were building at the
-// crash are skipped along with the culprit; like it, they build at their first draw, where the driver can still crash.
-// Another driver version builds them again, and so does deleting the file. tools/prepare_shaders.py runs the build
-// again (--warm-shaders) after a run that left a journal.
-#define JR_SLOT 64    // bytes per journal slot: input id, stage, zeros
-#define JR_SLOTS 64   // lb_warm_prepared's thread cap
-
-static struct {
-    PlatFile *journal;     // while lb_warm_prepared builds
-    uint8_t (*iid)[32];    // the skip list's variants for this GPU and driver
-    size_t n;
-    int loaded;
-} SK;
-
-static int cache_dir(char *dir, size_t n) {   // the folder of pipeline-cache.bin and shader-prepared.bin
-    snprintf(dir, n, "%s", P.cache_path);
-    char *cut = plat_last_sep(dir);
-    if (!cut) return 0;
-    *cut = 0;
-    return 1;
-}
-
-static void gpu_key(char *out, size_t n) {   // vendor:device:driver version, as the skip list names a GPU and driver
-    const VkPhysicalDeviceProperties *p = &vk_ctx()->props;
-    snprintf(out, n, "%04x:%04x:%08x", p->vendorID, p->deviceID, p->driverVersion);
-}
-
-static const char *stage_name(int st) {
-    return st == GFX_STAGE_VS ? "vertex" : st == GFX_STAGE_FS ? "fragment" : st == GFX_STAGE_CS ? "compute" : "other";
-}
-
-static int hex_digit(int c) {
-    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-}
-
-// A journal a crashed run left into the skip list, then the skip list's variants for this GPU and driver into SK.
-static void skip_init(const char *dir) {
-    if (SK.loaded) return;
-    SK.loaded = 1;
-    char jp[PLAT_PATH_MAX * 2 + 48], sp[PLAT_PATH_MAX * 2 + 48], key[32];
-    snprintf(jp, sizeof jp, "%s/shader-prepare-journal.bin", dir);
-    snprintf(sp, sizeof sp, "%s/shader-prepare-skip.txt", dir);
-    gpu_key(key, sizeof key);
-    uint64_t jn = 0, sn = 0;
-    uint8_t *j = plat_file_read(jp, &jn);
-    char *s = (char *)plat_file_read(sp, &sn);
-    int keep_journal = 0;
-    if (j) {
-        static const char head[] =
-            "# Shader variants the graphics driver was building when the process died during preparation\n"
-            "# (runtime/vk_pipeline.c skip_init): input id, stage, GPU vendor:device:driver version. Preparation skips\n"
-            "# them on that GPU and driver. Delete this file to build them again.\n";
-        size_t cap = (s ? sn : sizeof head) + (jn / JR_SLOT + 1) * 128, len = 0;
-        char *out = malloc(cap);
-        int added = 0;
-        if (out) {
-            len = s ? sn : sizeof head - 1;
-            memcpy(out, s ? s : head, len);
-            if (len && out[len - 1] != '\n') out[len++] = '\n';
-            for (uint64_t o = 0; o + 33 <= jn; o += JR_SLOT) {
-                int set = 0;
-                for (int b = 0; b < 32; b++) set |= j[o + b];
-                if (!set) continue;
-                char hex[65];
-                for (int b = 0; b < 32; b++) snprintf(hex + 2 * b, 3, "%02x", j[o + b]);
-                len += (size_t)snprintf(out + len, cap - len, "%s %s %s\n", hex, stage_name(j[o + 32]), key);
-                added++;
-            }
-            out[len] = 0;   // parsed below as the list's text
-        }
-        if (added && plat_file_write_atomic(sp, out, len)) {
-            rt_log("vk_pipeline: the last shader preparation died while the driver built %d variants; %s now lists them "
-                   "and preparation skips them on this GPU and driver (%s)", added, sp, key);
-            free(s), s = out, sn = len, out = NULL;
-        } else if (added) {
-            rt_log("vk_pipeline: cannot write %s; %s stays for the next run", sp, jp);
-            keep_journal = 1;
-        }
-        free(out);
-        free(j);
-    }
-    if (!keep_journal) plat_file_delete(jp);
-    for (char *line = s, *next; line && *line; line = next) {
-        next = strchr(line, '\n');
-        if (next) *next++ = 0;
-        char hex[65], st[16], k[32];
-        uint8_t iid[32];
-        int ok = line[0] != '#' && sscanf(line, "%64s %15s %31s", hex, st, k) == 3 && strlen(hex) == 64 &&
-                 !strcmp(k, key);
-        for (int b = 0; ok && b < 32; b++) {
-            int hi = hex_digit(hex[2 * b]), lo = hex_digit(hex[2 * b + 1]);
-            if (hi < 0 || lo < 0) ok = 0;
-            else iid[b] = (uint8_t)(hi << 4 | lo);
-        }
-        uint8_t (*grown)[32] = ok ? realloc(SK.iid, (SK.n + 1) * sizeof *SK.iid) : NULL;
-        if (grown) memcpy(grown[SK.n++], iid, 32), SK.iid = grown;
-    }
-    free(s);
-    if (SK.n) rt_log("vk_pipeline: %zu shader variants skipped ahead of play on this GPU and driver (%s)", SK.n, sp);
-}
-
-static int skip_listed(const uint8_t iid[32]) {
-    for (size_t i = 0; i < SK.n; i++)
-        if (!memcmp(SK.iid[i], iid, 32)) return 1;
-    return 0;
-}
-
-static void skip_count(void) {
-    plat_mutex_lock(&LB.stat);
-    LB.skipped++;
-    plat_mutex_unlock(&LB.stat);
-}
-
-// Journal slot `slot`: the variant e its worker hands to the driver next, or zeros (e NULL) when the build returned.
-static void journal_mark(int slot, const GfxWarmEnt *e) {
-    if (!SK.journal || slot < 0 || slot >= JR_SLOTS) return;
-    uint8_t rec[JR_SLOT] = {0};
-    if (e) memcpy(rec, e->iid, 32), rec[32] = e->stage;
-    plat_file_pwrite(SK.journal, rec, sizeof rec, (uint64_t)slot * JR_SLOT);
-}
-
-// Builds what is for one shader, a part of a pipeline with the LB state or a compute pipeline, and counts it. keep 0: into
-// the driver's own cache only.
-static void lb_build(const GfxShader *sh, int keep) {
-    int stage = gfx_shader_stage(sh), kind = stage == GFX_STAGE_VS ? 0 : stage == GFX_STAGE_FS ? 1 : 2;
-    VkpbKey k = {.vs = sh, .part = VKPS_COMPUTE};
-    if (kind < 2) {
-        VkpbKey some = {.vs = kind ? NULL : sh, .fs = kind ? sh : NULL, .apart = 1, .minus_w = LB.minus_w, .samples = LB.samples,
-                        .state = {.clamp = LB.clamp, .polygon = LB.poly}};
-        vkpb_part(&some, kind ? VKPB_FRAGMENT : VKPB_VERTEX, &k);
-    }
-    double ms;
-    int got = vkps_make(&k, keep, LB.idle, &ms);
-    plat_mutex_lock(&LB.stat);
-    if (got == VKPS_CACHED) LB.warmed[kind]++, LB.warm_ms[kind] += ms;
-    else (got == VKPS_KEPT ? LB.built : got == VKPS_THERE ? LB.have : LB.fail)[kind]++, LB.ms[kind] += got == VKPS_KEPT ? ms : 0;
-    plat_mutex_unlock(&LB.stat);
-}
-
-// A vertex or fragment variant with the graphics pipeline library off: no stage library to build ahead.
-static void lb_skip_lib(void) {
-    plat_mutex_lock(&LB.stat);
-    LB.nolib++;
-    plat_mutex_unlock(&LB.stat);
-}
-
-static void lb_report(const char *how) {
-    float mem_used, mem_total, mem_proc;
-    plat_mem_info(&mem_used, &mem_total, &mem_proc);
-    plat_mutex_lock_shared(&LB.stat);
-    rt_log("vk_pipeline: stage library prebuild %s: %llu of %zu variants in %.0f ms; kept: vertex %llu built (avg %.1f ms), "
-           "%llu there; fragment %llu built (avg %.1f ms), %llu there; compute %llu built (avg %.1f ms), %llu there; driver "
-           "cache only: vertex %llu (avg %.1f ms), fragment %llu (avg %.1f ms), compute %llu (avg %.1f ms); %llu failed, %llu not in the shader cache, "
-           "%llu vertex/fragment skipped (graphics pipeline library off), %llu skipped (the driver crashed on them before, "
-           "shader-prepare-skip.txt); process working set %.0f MB", how, (unsigned long long)LB.done, LB.n,
-           now_ms() - LB.t0, (unsigned long long)LB.built[0], LB.built[0] ? LB.ms[0] / LB.built[0] : 0.0,
-           (unsigned long long)LB.have[0], (unsigned long long)LB.built[1], LB.built[1] ? LB.ms[1] / LB.built[1] : 0.0,
-           (unsigned long long)LB.have[1], (unsigned long long)LB.built[2], LB.built[2] ? LB.ms[2] / LB.built[2] : 0.0,
-           (unsigned long long)LB.have[2], (unsigned long long)LB.warmed[0], LB.warmed[0] ? LB.warm_ms[0] / LB.warmed[0] : 0.0,
-           (unsigned long long)LB.warmed[1], LB.warmed[1] ? LB.warm_ms[1] / LB.warmed[1] : 0.0,
-           (unsigned long long)LB.warmed[2], LB.warmed[2] ? LB.warm_ms[2] / LB.warmed[2] : 0.0,
-           (unsigned long long)(LB.fail[0] + LB.fail[1] + LB.fail[2]),
-           (unsigned long long)LB.noshader, (unsigned long long)LB.nolib, (unsigned long long)LB.skipped, (double)mem_proc);
-    plat_mutex_unlock_shared(&LB.stat);
-}
-
-// Boot: compute pipelines and kept libraries, all entered for the process.
-static void lb_worker(void *arg) {
-    (void)arg;
-    plat_thread_priority(PLAT_PRIO_IDLE);
-    for (;;) {
-        size_t i = (size_t)plat_inc64(&LB.next) - 1;
-        if (i >= LB.n || LB.stop) break;
-        if (skip_listed(LB.e[i].iid)) {
-            skip_count();
-            plat_mutex_lock(&LB.stat);
-            LB.done++;
-            plat_mutex_unlock(&LB.stat);
-            continue;
-        }
-        plat_thread_priority(PLAT_PRIO_NORMAL);   // gfx_shader's cache lock, disk reads
-        const GfxShader *sh = gfx_shader_load_input(LB.e[i].iid, 0);
-        plat_thread_priority(PLAT_PRIO_IDLE);
-        if (!sh) {
-            plat_mutex_lock(&LB.stat);
-            LB.noshader++;
-            plat_mutex_unlock(&LB.stat);
-        } else if (gfx_shader_stage(sh) == GFX_STAGE_CS) {
-            lb_build(sh, 1);
-        } else if (gfx_shader_stage(sh) == GFX_STAGE_VS || gfx_shader_stage(sh) == GFX_STAGE_FS) {
-            if (gfx_shader_stage(sh) == GFX_STAGE_FS) sh = vk_cel_select(sh);
-            if (vk_caps.gpl) lb_build(sh, 1);
-            else lb_skip_lib();
-        }
-        plat_mutex_lock(&LB.stat);
-        LB.done++;
-        plat_mutex_unlock(&LB.stat);
-    }
-    if (!plat_dec32(&LB.running)) lb_report(LB.stop ? "stopped" : "done");
-    return;
-}
-
-// The library state from the key file's records (prewarm); defaults without one.
-static void lb_state(const uint32_t pr_hist[16], const uint32_t fs_hist[4]) {
-    // state index: clamp | poly (0 fill, 1 line, 2 point -> VkPolygonMode) << 1 | minus_w << 3 (pr); samples log2 (fs)
-    uint32_t best = 0, bf = 0;
-    for (uint32_t i = 1; i < 16; i++) best = pr_hist[i] > pr_hist[best] ? i : best;
-    for (uint32_t i = 1; i < 4; i++) bf = fs_hist[i] > fs_hist[bf] ? i : bf;
-    if (!pr_hist[best]) best = 8;   // no key file: TotK clips -w..w (all 2706 records of a recorded key file)
-    LB.clamp = (uint8_t)(best & 1), LB.poly = (uint8_t)(best >> 1 & 3), LB.minus_w = (uint8_t)(best >> 3 & 1);
-    LB.samples = (uint8_t)(1u << bf);
-}
-
-// Boot: compute shaders of the warm list (recorded and prepared), then the first KEEP recorded graphics variants.
-static void lb_start(const uint32_t pr_hist[16], const uint32_t fs_hist[4]) {
-    const char *e = cfg_value("TOTK_LIB_PREBUILD"), *ke = cfg_get("TOTK_LIB_PREBUILD_KEEP");
-    const char *te = cfg_get("TOTK_LIB_PREBUILD_THREADS");   // no fixed default: a quarter of the CPUs when unset
-    if (!later || !cfg_bool("TOTK_LIB_PREBUILD")) return;
-    char dir[PLAT_PATH_MAX * 2];
-    if (cache_dir(dir, sizeof dir)) skip_init(dir);
-    GfxWarmEnt *all = NULL;
-    size_t total = gfx_shader_warm_list(&all), n = 0, n_cs = 0;
-    LB.keep_n = ke && *ke ? atoi(ke) : 0;
-    LB.e = malloc((total + 1) * sizeof *LB.e);
-    for (size_t i = 0; LB.e && i < total; i++)
-        if (all[i].stage == GFX_STAGE_CS) LB.e[n++] = all[i];
-    n_cs = n;
-    for (size_t i = 0; LB.e && i < total && (int32_t)(n - n_cs) < LB.keep_n; i++)
-        if (all[i].stage != GFX_STAGE_CS && all[i].prio == 0) LB.e[n++] = all[i];
-    free(all);
-    if (atoi(e) > 1 && (size_t)atoi(e) < n) n = (size_t)atoi(e);   // a count above 1 caps the list; 1 is plain on
-    if (!n) {
-        free(LB.e), LB.e = NULL;
-        return;
-    }
-    LB.n = n;
-    lb_state(pr_hist, fs_hist);
-    LB.idle = 1;
-    int cpus = (int)plat_cpu_usable();
-    int t = te && *te ? atoi(te) : cpus / 4;
-    t = t < 1 ? 1 : t > LB_MAX_THREADS ? LB_MAX_THREADS : t;
-    if ((size_t)t > n) t = (int)n;
-    LB.t0 = now_ms();
-    LB.running = t;
-    int started = 0;
-    for (int i = 0; i < t; i++)
-        if ((LB.th[started] = plat_thread_new(lb_worker, NULL, "lib prebuild"))) started++;
-    plat_add32(&LB.running, started - t);
-    LB.threads = started;
-    rt_log("vk_pipeline: stage library prebuild: %zu compute pipelines and %zu recorded variants' libraries "
-           "(TOTK_LIB_PREBUILD_KEEP %d) on %d idle-priority threads; library state clamp %u, polygon mode %u, depth "
-           "-w..w %u, samples %u", n_cs < n ? n_cs : n, n > n_cs ? n - n_cs : 0, LB.keep_n, started, LB.clamp, LB.poly,
-           LB.minus_w, LB.samples);
-}
-
-static void lb_stop(void) {
-    plat_xchg32(&LB.stop, 1);
-    for (int i = 0; i < LB.threads; i++)
-        if (LB.th[i]) plat_thread_join(LB.th[i]), LB.th[i] = NULL;
-    LB.threads = 0;
-}
-
-// Preparation: one prepared variant at a time into the driver's disk cache (private shader copy, nothing kept). arg is
-// the worker's journal slot.
-static void lb_warm_worker(void *arg) {
-    int slot = (int)(intptr_t)arg;
-    for (;;) {
-        size_t i = (size_t)plat_inc64(&LB.next) - 1;
-        if (i >= LB.n) return;
-        int owned = 0, skip = skip_listed(LB.e[i].iid);
-        const GfxShader *sh = skip ? NULL : gfx_shader_load_private(LB.e[i].iid, &owned);
-        int st = sh ? gfx_shader_stage(sh) : -1;
-        if (sh) journal_mark(slot, &LB.e[i]);   // from here to its clearing below, a crash names this variant
-        if (skip) {
-            skip_count();
-        } else if (!sh) {
-            plat_mutex_lock(&LB.stat);
-            LB.noshader++;
-            plat_mutex_unlock(&LB.stat);
-        } else if (st == GFX_STAGE_CS) {
-            lb_build(sh, 0);
-        } else if (st == GFX_STAGE_VS || st == GFX_STAGE_FS) {
-            if (vk_caps.gpl) lb_build(sh, 0);
-            else lb_skip_lib();
-        }
-        if (sh) journal_mark(slot, NULL);
-        if (owned) gfx_shader_release_private(sh);
-        plat_mutex_lock(&LB.stat);
-        uint64_t d = ++LB.done;
-        plat_mutex_unlock(&LB.stat);
-        if (d % 4000 == 0) lb_report("preparation progress");
-    }
-}
-
-// Preparation: every variant of <dir>/shader-prepared.bin on every core at normal priority.
-static void lb_warm_prepared(const char *dir) {
-    char path[PLAT_PATH_MAX * 2 + 32];
-    snprintf(path, sizeof path, "%s/shader-prepared.bin", dir);
-    uint64_t size = 0;
-    uint8_t *f = plat_file_read(path, &size);
-    size_t n = f && size >= 16 ? (size_t)(size - 16) / 36 : 0;
-    LB.e = n ? calloc(n, sizeof *LB.e) : NULL;
-    for (size_t i = 0; LB.e && i < n; i++)
-        memcpy(LB.e[i].iid, f + 16 + 36 * i + 4, 32), LB.e[i].stage = f[16 + 36 * i], LB.e[i].prio = f[16 + 36 * i + 1];
-    free(f);
-    if (!LB.e) return;
-    skip_init(dir);
-    char jp[PLAT_PATH_MAX * 2 + 48];
-    snprintf(jp, sizeof jp, "%s/shader-prepare-journal.bin", dir);
-    SK.journal = plat_fs_create(jp, NULL);   // skip_init removed a leftover one
-    if (!SK.journal) rt_log("vk_pipeline: cannot create %s: a driver crash in this run will not be recorded", jp);
-    LB.n = n, LB.idle = 0, LB.t0 = now_ms();
-    static const uint32_t no_pr[16], no_fs[4];
-    lb_state(no_pr, no_fs);
-    int cpus = (int)plat_cpu_usable(), k = 0;
-    PlatThread *t[JR_SLOTS];
-    for (int i = 0; i < cpus && i < JR_SLOTS; i++)
-        if ((t[k] = plat_thread_new(lb_warm_worker, (void *)(intptr_t)k, "lib warm"))) k++;
-    if (!k) lb_warm_worker((void *)(intptr_t)0);
-    for (int i = 0; i < k; i++) plat_thread_join(t[i]);
-    if (SK.journal) plat_file_close(SK.journal), SK.journal = NULL, plat_file_delete(jp);   // every build returned
-    lb_report("preparation done");
-    // with gpl off only compute variants are built: say so, rather than count the skipped ones as built
-    unsigned long long skipped = LB.skipped;
-    size_t tried = n - (size_t)skipped;
-    if (LB.nolib)
-        printf("prepare-shaders: %zu variants on %d threads in %.0f ms, %llu vertex/fragment variants skipped (graphics "
-               "pipeline library off, they build at their first draw)\n", tried, k, now_ms() - LB.t0,
-               (unsigned long long)LB.nolib);
-    else
-        printf("prepare-shaders: %zu variants built into the driver cache on %d threads in %.0f ms\n", tried, k,
-               now_ms() - LB.t0);
-    if (skipped)   // installer/steps.py Prepare reads this line
-        printf("prepare-shaders: %llu variants skipped: the graphics driver crashed while building them in an earlier "
-               "run (shader-prepare-skip.txt); they build at their first draw\n", skipped);
-    free(LB.e), LB.e = NULL, LB.n = 0, LB.next = 0, LB.done = 0, LB.skipped = 0;
-}
-
-// totk.exe --prepare-shaders (tools/prepare_shaders.py): the device sets the translator's host answers (they are in every
-// cache key), the seed next to totk.exe is translated on every core, then every prepared variant's stage library or
-// compute pipeline is built once into the driver's disk cache (lb_warm_prepared). No game runs.
-int vk_pipeline_prepare_shaders(void) {
-    if (!ensure_init()) {
-        fprintf(stderr, "prepare-shaders: no Vulkan device\n");
-        return 1;
-    }
-    char dir[PLAT_PATH_MAX * 2];
-    if (!cache_dir(dir, sizeof dir)) return 1;
-    int cpus = (int)plat_cpu_usable();
-    const char *pe = cfg_get("TOTK_PREWARM_XLATE");   // no fixed default: half the CPUs, at most 16, when unset
-    int procs = pe && *pe ? atoi(pe) : cpus / 2 > 16 ? 16 : cpus / 2;
-    int rc = gfx_shader_prepare_seed(dir, cpus, procs < 1 ? 1 : procs);
-    if (!rc) lb_warm_prepared(dir);
-    return rc;
-}
-
-// totk.exe --warm-shaders: every variant of shader-prepared.bin built into the driver's disk cache again from the shader
-// cache, without translating the seed. The AMD cache is keyed to the exe path (a relink keeps it: 29,587 variants in
-// 1.8 s) and holds a limited amount: preparing another build dir evicted this one's libraries, and a library a draw
-// needed then took 40-220 ms in play instead of 0.2 ms. Seconds when the libraries are still there.
-int vk_pipeline_warm_shaders(void) {
-    if (!ensure_init()) {
-        fprintf(stderr, "warm-shaders: no Vulkan device\n");
-        return 1;
-    }
-    char dir[PLAT_PATH_MAX * 2];
-    if (!cache_dir(dir, sizeof dir)) return 1;
-    char prp[PLAT_PATH_MAX * 2 + 32];
-    snprintf(prp, sizeof prp, "%s/shader-prepared.bin", dir);
-    if (!plat_file_exists(prp)) {
-        fprintf(stderr, "warm-shaders: no %s (tools/prepare_shaders.py writes it)\n", prp);
-        return 1;
-    }
-    lb_warm_prepared(dir);
-    return 0;
-}
+int vk_pipeline_prepare_shaders(void) { return prepare("prepare-shaders", 1); }
+int vk_pipeline_warm_shaders(void) { return prepare("warm-shaders", 0); }
 
 // ---- statistics, persistence, teardown
 
@@ -894,7 +356,7 @@ void vk_pipeline_autosave(void) {
 
 void vk_pipeline_shutdown(void) {
     if (!P.ready) return;
-    lb_stop();
+    vkwm_stop();
     vkps_rest();
     vk_pipeline_save();
     plat_mutex_lock(&P.lock);
