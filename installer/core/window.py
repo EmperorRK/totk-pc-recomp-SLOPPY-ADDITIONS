@@ -14,17 +14,17 @@ from pathlib import Path
 
 from ..companion import browser, instance, paths, placement, saves, server
 from ..companion.server import Raw, route
-from . import buildparts, checks, find, finishparts, gameparts, pickers
+from . import buildparts, checks, find, finishparts, gameparts, modparts, pickers
 from .engine import LOG, Engine, Failed, Stopped, read_json, write_json
 
 NAME = 'TotK Recomp'
 TEXT = Path(__file__).resolve().parent / 'text'
-LANGUAGES = {      # the game's own codes; None follows the PC. The second value names the cover's file
+LANGUAGES = {      # the codes the game takes (runtime/ov_system.c); any other stops it. The second value names the cover's file
     'en-GB': ('English (UK)', 'BritishEnglish'), 'en-US': ('English (US)', 'AmericanEnglish'),
-    'fr-FR': ('Français', 'French'), 'fr-CA': ('Français (Canada)', 'CanadianFrench'), 'de-DE': ('Deutsch', 'German'),
-    'it-IT': ('Italiano', 'Italian'), 'es-ES': ('Español (España)', 'Spanish'),
-    'es-MX': ('Español (Latinoamérica)', 'LatinAmericanSpanish'), 'nl-NL': ('Nederlands', 'Dutch'),
-    'ru-RU': ('Русский', 'Russian'), 'ja-JP': ('日本語', 'Japanese'), 'ko-KR': ('한국어', 'Korean'),
+    'fr': ('Français', 'French'), 'fr-CA': ('Français (Canada)', 'CanadianFrench'), 'de': ('Deutsch', 'German'),
+    'it': ('Italiano', 'Italian'), 'es': ('Español (España)', 'Spanish'),
+    'es-419': ('Español (Latinoamérica)', 'LatinAmericanSpanish'), 'nl': ('Nederlands', 'Dutch'),
+    'ru': ('Русский', 'Russian'), 'ja': ('日本語', 'Japanese'), 'ko': ('한국어', 'Korean'),
     'zh-Hans': ('简体中文', 'SimplifiedChinese'), 'zh-Hant': ('繁體中文', 'TraditionalChinese')}
 
 
@@ -35,7 +35,11 @@ def parts_for(setup):
     kit = buildparts.Kit(dest / finishparts.KIT if windows else setup.kit, setup.kit)
     parts = [finishparts.KitCopy(setup.kit)] if windows else []
     parts += [gameparts.Code(setup.found), gameparts.Data(setup.found)]
-    parts += [part(kit, version, setup.language) for part in buildparts.ALL]
+    for part in (*buildparts.ALL, *modparts.ALL):
+        if part is modparts.Ground and not (setup.kit / 'tools/ground_bands.py').is_file():
+            continue            # a release from before it
+        about_mods = (dest,) if issubclass(part, (buildparts._Code, modparts._ModPatch)) else ()
+        parts.append(part(kit, version, setup.language, *about_mods))
     parts += [part() for name, part in (('dlss', finishparts.Dlss), ('fsr', finishparts.Fsr)) if setup.extras.get(name)]
     return [*parts, finishparts.Verify(find.expected(version)['romfs']),
             finishparts.Finish(kit, version, setup.language, setup.found)]
@@ -159,9 +163,9 @@ class Setup:
         except Stopped:
             page = 'files'
         except Failed as error:
-            page, problem = 'bad', {'file': None, 'reason': error.reason, 'detail': error.detail}
+            page, problem = 'bad', {'file': None, 'reason': error.reason, 'detail': error.detail, 'at_work': True}
         except Exception as error:
-            page, problem = 'bad', {'file': None, 'reason': 'unexpected', 'detail': f'{type(error).__name__}: {error}'}
+            page, problem = 'bad', {'file': None, 'reason': 'unexpected', 'detail': f'{type(error).__name__}: {error}', 'at_work': True}
         with self.guard:
             self.page, self.problem, self.engine = page, problem, None
         self.changed()
@@ -228,8 +232,10 @@ def default_language():
     if start == 'zh':
         return 'zh-Hant' if any(p in code for p in ('Hant', 'TW', 'HK', 'MO')) else 'zh-Hans'
     if start == 'es':
-        return 'es-MX'      # every Spanish outside Spain
-    return next((c for c in LANGUAGES if c.startswith(start + '-')), 'en-US') if start != 'en' else 'en-US'
+        return 'es' if code in ('es', 'es-ES') else 'es-419'
+    if start == 'en':
+        return 'en-GB' if code[3:] in ('GB', 'IE', 'AU', 'NZ') else 'en-US'
+    return start if start in LANGUAGES else 'en-US'
 
 
 class App(server.App):

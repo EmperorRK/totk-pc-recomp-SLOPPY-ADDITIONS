@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer.core import buildparts, finishparts, gameparts, gamefiles  # noqa: E402
+from installer.core import buildparts, finishparts, gameparts, gamefiles, modparts  # noqa: E402
 from installer.core.engine import Engine, Failed, Part  # noqa: E402
 
 TEXT = json.loads((ROOT / 'installer/core/text/en.json').read_text(encoding='utf-8'))
@@ -22,13 +22,13 @@ TEXT = json.loads((ROOT / 'installer/core/text/en.json').read_text(encoding='utf
 class BuildTest(unittest.TestCase):
     def test_language(self):
         example = (ROOT / 'totk.ini.example').read_text(encoding='utf-8')
-        new = buildparts.with_language(example, 'ja-JP')
+        new = buildparts.with_language(example, 'ja')
         changed = [(a, b) for a, b in zip(example.splitlines(), new.splitlines()) if a != b]
-        self.assertEqual(changed, [('# locale = en-US', 'locale = ja-JP'), ('# lang = en-US', 'lang = ja-JP')])
-        self.assertEqual(buildparts.with_language(new, 'ja-JP'), new)
+        self.assertEqual(changed, [('# lang = en-US', 'lang = ja')])
+        self.assertEqual(buildparts.with_language(new, 'ja'), new)
         self.assertEqual(buildparts.with_language('[a]\r\nlang = x\r\n[language]\r\nlang = de\r\nlang = fr\r\nz = 1\r\n', 'nl-NL'),
-                         '[a]\r\nlang = x\r\n[language]\r\nlang = nl-NL\r\nz = 1\r\nlocale = nl-NL\r\n')
-        self.assertEqual(buildparts.with_language('a = 1', 'nl-NL'), 'a = 1\n[language]\nlang = nl-NL\nlocale = nl-NL\n')
+                         '[a]\r\nlang = x\r\n[language]\r\nlang = nl-NL\r\nz = 1\r\n')
+        self.assertEqual(buildparts.with_language('a = 1', 'nl-NL'), 'a = 1\n[language]\nlang = nl-NL\n')
 
     def test_hash_follows_content_not_place(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -41,7 +41,7 @@ class BuildTest(unittest.TestCase):
         self.assertNotEqual(one, three)
 
     def test_texts(self):
-        parts = [*buildparts.ALL, gameparts.Code, gameparts.Data, finishparts.KitCopy, finishparts.Dlss, finishparts.Fsr,
+        parts = [*buildparts.ALL, *modparts.ALL, gameparts.Code, gameparts.Data, finishparts.KitCopy, finishparts.Dlss, finishparts.Fsr,
                  finishparts.Verify, finishparts.Finish]
         self.assertEqual([p.name for p in parts if 'part_' + p.name not in TEXT], [])
         code = ''.join(p.read_text(encoding='utf-8') for p in (ROOT / 'installer/core').glob('*.py'))

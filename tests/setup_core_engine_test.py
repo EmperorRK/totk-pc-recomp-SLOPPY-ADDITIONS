@@ -71,6 +71,31 @@ class EngineTest(unittest.TestCase):
         self.run_(*parts(2))
         self.assertEqual(made, ['x'])
 
+    def test_a_part_that_follows_is_looked_at_again(self):
+        """b only comes after a, but its key reads what a made (the mods' merge and the translation)."""
+        def parts(value):
+            b = Pretend('b', after=('a',))
+            b.key = lambda: (self.folder / 'a.out').read_text() if (self.folder / 'a.out').exists() else None
+            return Pretend('a', key=value), b, Pretend('c', ('b',))
+        self.run_(*parts(1))
+        self.run_(*parts(1))
+        self.assertEqual(made, [])
+        self.run_(*parts(2))
+        self.assertEqual(made, ['a', 'b', 'c'])
+        same = parts(2)
+        same[0].ready = lambda folder: False    # a is made again and comes out the same: the others stay
+        self.run_(*same)
+        self.assertEqual(made, ['a'])
+        self.assertEqual([e['state'] for e in self.events if e['name'] == 'c'][-1], 'done')
+
+    def test_ready_and_warn(self):
+        good = Pretend('a')
+        self.run_(good)
+        good.ready = lambda folder: False
+        self.assertEqual((self.run_(good), made), ({}, ['a']))
+        warnings = self.run_(Pretend('w', work=lambda job: job.warn('mods', 'x')))
+        self.assertEqual((made, warnings['w'].reason), (['w'], 'mods'))
+
     def test_failures(self):
         with self.assertRaises(Failed) as caught:
             self.run_(Pretend('a'), Pretend('b', ('a',), work=fail), Pretend('c', ('b',)))

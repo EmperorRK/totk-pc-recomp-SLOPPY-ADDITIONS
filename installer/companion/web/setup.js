@@ -116,12 +116,14 @@ const pages = {
   },
 
   bad: () => {
-    const { reason, file, detail } = view.problem || { reason: 'unexpected' };
+    const { reason, file, detail, at_work } = view.problem || { reason: 'unexpected' };
     const [title, words] = text['bad_' + reason] || text.bad_unexpected;
-    const fromFiles = !view.parts.length;      // before the work the files are the trouble, later mostly the PC
+    const fromFiles = !at_work;      // before the work the files are the trouble, later mostly the PC
+    const fromPlace = ['little_room', 'disk_full', 'folder_refused', 'folder_busy'].includes(reason);
     return [head(title, words, fromFiles
       ? [button('main', 'choose_other', () => pick('files')), button('', 'choose_folder', () => pick('folder')), button('', 'again', () => act('again'))]
-      : [button('main', 'again', () => act('files').then(() => act('install'))), button('', 'back', () => act('files')), logButton()], false),
+      : [...(fromPlace ? [button('main', 'choose_place', () => act('files').then(() => pick('dest')))] : []),
+        button(fromPlace ? '' : 'main', 'again', () => act('files').then(() => act('install'))), button('', 'back', () => act('files')), logButton()], false),
     typing ? pathForm() : null,
     el('dl', '',
       file ? row('file', file, null, 'warn') : null,

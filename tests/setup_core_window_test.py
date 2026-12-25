@@ -74,13 +74,13 @@ class WindowTest(unittest.TestCase):
     def test_install(self):
         self.look()
         self.assertTrue(self.until('files')['cover'])
-        self.assertEqual(self.call('/do', {'what': 'choose', 'version': '1.2.1', 'language': 'ja-JP'})['version'], '1.2.1')
+        self.assertEqual(self.call('/do', {'what': 'choose', 'version': '1.2.1', 'language': 'ja'})['version'], '1.2.1')
         self.assertEqual(self.app.setup.found['update'], 'o')
         self.call('/do', {'what': 'install'})
         self.assertEqual([p['state'] for p in self.until('done')['parts']], ['done'])
         self.assertEqual(self.made, [(str(self.tmp / 'game'), True)])
         self.assertIn('game', json.loads((self.tmp / 'state/setup.json').read_text())['dest'])
-        self.assertEqual(window.Setup(self.tmp / 'state').language, 'ja-JP')
+        self.assertEqual(window.Setup(self.tmp / 'state').language, 'ja')
         self.assertTrue(self.app.should_exit() in (True, False))
 
     def test_stop_and_a_second_setup(self):

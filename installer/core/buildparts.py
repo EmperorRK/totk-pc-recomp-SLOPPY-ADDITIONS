@@ -112,15 +112,15 @@ class Settings(_Build):
 
 
 def with_language(text, language):
-    """text with `locale` and `lang` set in [language]; everything else stays as it is, byte for byte."""
-    lines, section, left = text.splitlines(keepends=True), '', {'locale', 'lang'}
+    """text with `lang` set in [language]; everything else stays as it is, byte for byte."""
+    lines, section, left = text.splitlines(keepends=True), '', {'lang'}
     ending = '\r\n' if '\r\n' in text else '\n'
     out, place = [], None
     for line in lines:
         head = re.match(r'\s*\[(.+?)\]', line)
         if head:
             section = head[1].strip().lower()
-        setting = re.match(r'\s*(#?)\s*(locale|lang)\s*=', line) if section == 'language' else None
+        setting = re.match(r'\s*(#?)\s*(lang)\s*=', line) if section == 'language' else None
         if setting and setting[2] in left:
             line = f'{setting[2]} = {language}{ending}'
             left.discard(setting[2])
@@ -137,49 +137,120 @@ def with_language(text, language):
     return ''.join(out)
 
 
-class Translate(_Build):
-    """The game's ARM code as C."""
-    name, needs, heavy = 'translate', ('code-files',), True
+CODE_FILES = ('cheats.status', 'exefs.status', 'exefs.data', 'plugins.status')     # what is built in, for the game
+CODE_FOLDERS = {'exefs', 'cheats', 'exefs_patches'}
+TITLE = '0100F2C0115B6000'
+EXEFS = ('exefs', f'atmosphere/contents/{TITLE}/exefs', f'contents/{TITLE}/exefs', f'{TITLE}/exefs')
 
-    @property
-    def outputs(self):
-        return ((WORK / 'gen' / self.tag / 'main').as_posix(),)
 
-    def key(self):
-        return [self.version, digest(self.kit.source / 'recomp')]
+def mod_roots(folder):
+    """The folders that hold mods with code: the player's own and what the merge took out of archives."""
+    merged = Path(folder) / 'build-cache/mods-merged'
+    roots = [Path(folder) / 'mods'] + ([merged / 'extracted'] if (merged / 'merge.stamp').is_file() else [])
+    return sorted((mod for root in roots if root.is_dir() for mod in root.iterdir() if mod.is_dir()), key=lambda m: m.name)
 
-    def make(self, job):
-        out = job.folder / WORK / 'gen' / self.tag
+
+def code_files(folder):
+    """The files with code of all mods, on or off: every one is built in, so the switch in the game needs no build."""
+    out = []
+    for mod in mod_roots(folder):
+        for here, folders, files in os.walk(mod):
+            # the game files of a mod can be tens of thousands and hold no code
+            folders[:] = sorted(f for f in folders if not f.lower().startswith('romfs') and f != 'switch-only')
+            if {part.lower() for part in Path(here).relative_to(mod).parts} & CODE_FOLDERS:
+                out += [Path(here, name) for name in sorted(files)]
+    return out
+
+
+def plugins_of(folder):
+    """The plugins (exefs/subsdk*) among them, in the order tools/exefs_plugins.py lists them."""
+    out = []
+    for mod in mod_roots(folder):
+        exefs = next((mod / place for place in EXEFS if (mod / place).is_dir()), None)
+        if exefs:
+            out += [f for f in sorted(exefs.iterdir(), key=lambda f: f.name.lower())
+                    if f.is_file() and f.name.lower().startswith('subsdk')]
+    return out
+
+
+class _Code(_Build):
+    """What translating and compiling share: a mod's plugin has to run once in a build of its own before the last one."""
+
+    def __init__(self, kit, version, language, folder):
+        super().__init__(kit, version, language)
+        self.folder = Path(folder)
+        self.gen, self.out = WORK / 'gen' / self.tag, WORK / self.tag
+        self.left_out = WORK / 'gen' / (self.tag + '-left-out.txt')
+
+    def translate(self, job, mods=True):
+        """C from the game's code, the built-in changes and those of the mods."""
+        folder, parts = job.folder, job.folder / WORK / 'gen' / (self.tag + '-changes')
+        shutil.rmtree(parts, ignore_errors=True)
+        none = parts / 'none/mods'
+        none.mkdir(parents=True)
+        source, exefs = folder / 'mods' if mods and (folder / 'mods').is_dir() else none, folder / 'exefs'
+        self.step(job, 'cheats', 'tools/cheats.py', '--exefs', exefs, '--mods', source, '--patches',
+                  self.kit / f'recomp/patches-{self.tag}.txt', '--out', parts / 'cheats.txt', '--status', parts / 'cheats.status')
+        self.step(job, 'patches', 'tools/exefs_patches.py', '--exefs', exefs, '--mods', source, '--patches',
+                  parts / 'cheats.txt', '--out', parts / 'changes.txt', '--status', parts / 'exefs.status',
+                  '--data', parts / 'exefs.data')
+        changes, plugins = parts / 'changes.txt', plugins_of(folder) if mods else []
+        if plugins:
+            changes = self.try_plugins(job, parts, source, plugins)
+        else:
+            (parts / 'plugins.status').write_text('', encoding='utf-8')
+        self.lift(job, changes, plugins)
+        self.step(job, 'constants', 'tools/exefs_patches.py', '--exefs', exefs, '--status', parts / 'exefs.status',
+                  '--data', parts / 'exefs.data', '--folded', folder / self.gen / 'main/folded.txt')
+        (folder / 'build-cache/plugins.stale').unlink(missing_ok=True)
+
+    def try_plugins(self, job, parts, mods, plugins):
+        """Build the game with the plugins, run the start of each alone and write down what it changes. A start that calls
+        into the middle of a function needs that place translated as a function of its own: again with it."""
+        known, more = set(), parts / 'entries.txt'
+        for _ in range(5):
+            text = (parts / 'changes.txt').read_text(encoding='utf-8')
+            (parts / 'trial.txt').write_text(text + ''.join(sorted(known)), encoding='utf-8')
+            self.lift(job, parts / 'trial.txt', plugins, '--pre-init-plugins')
+            self.build(job)
+            for name in LIBRARIES:
+                self.put(self.kit / 'bin' / name, job.folder / self.out / name)
+            code, last = self.kit.tool(job, 'tools/exefs_plugins.py', '--exe', job.folder / self.out / GAME, '--out',
+                                       parts / 'plugins', '--mods', mods, '--exefs', job.folder / 'exefs', '--patches',
+                                       parts / 'trial.txt', '--patches-out', parts / 'plugins.txt', '--status',
+                                       parts / 'plugins.status', '--entries-out', more)
+            if code not in (0, 1):          # 1: one or more plugins were refused, the status says why
+                raise Failed('translate', '\n'.join(last[-3:]))
+            found = set(more.read_text(encoding='utf-8').splitlines(keepends=True)) if more.is_file() else set()
+            if found <= known:
+                break
+            known |= found
+        return parts / 'plugins.txt'
+
+    def step(self, job, what, script, *arguments):
+        code, last = self.kit.tool(job, script, *arguments)
+        if code:
+            raise Failed('translate', '\n'.join([what, *last[-3:]]))
+
+    def lift(self, job, changes, plugins, *more):
+        out = job.folder / self.gen
         out.mkdir(parents=True, exist_ok=True)
-        code, last = self.kit.tool(job, 'recomp/gen.py', '--exefs', job.folder / 'exefs', '--out', out,
-                                   '--patches', self.kit / f'recomp/patches-{self.tag}.txt')
+        arguments = ['--exefs', job.folder / 'exefs', '--out', out, '--patches', changes, *more]
+        if plugins:
+            arguments += ['--plugins', ','.join(map(str, plugins))]
+        code, last = self.kit.tool(job, 'recomp/gen.py', *arguments)
+        if code:        # a worker can fall to bad memory; what is translated stays
+            job.log('translating again')
+            code, last = self.kit.tool(job, 'recomp/gen.py', *arguments)
         if code:
             raise Failed('translate', '\n'.join(last[-3:]))
 
-
-class Compile(_Build):
-    """The program, linked with the release's runtime library, and what lies beside it."""
-    name, needs, heavy = 'compile', ('translate', 'data'), True
-    outputs = (GAME, 'romfs-index.bin', XLATE[0], *LIBRARIES)
-
-    def library(self):
-        return self.kit / ('runtime/libtotkrt.a' if cpu_level() == 'v3' else 'runtime/libtotkrt-v2.a')
-
-    def profile(self, root):
-        path = root / f'data/pgo-{self.tag}.profdata'
-        return ['--pgo', path] if path.is_file() else []
-
-    def key(self):
-        kit = self.kit.source
-        return [cpu_level(), digest(kit / 'runtime', kit / 'tools/build_game.py', *map(Path, self.profile(kit)[1:])),
-                digest(*(p for name in (*LIBRARIES, *XLATE) if (p := kit / 'bin' / name).is_file()))]
-
-    def make(self, job):
+    def build(self, job):
         level = cpu_level()
         if not level:
             raise Failed('cpu')
-        kit, out = self.kit, job.folder / WORK / self.tag
-        arguments = ['--version', self.tag, '--cpu', level, '--gen', job.folder / WORK / 'gen' / self.tag, '--out', out,
+        kit = self.kit
+        arguments = ['--version', self.tag, '--cpu', level, '--gen', job.folder / self.gen, '--out', job.folder / self.out,
                      *self.paths(job), '--toolchain', kit / 'llvm', '--ninja', kit / 'bin' / NINJA,
                      '--deps', kit / 'runtime/deps', '--runtime-lib', self.library(), '--portable', *self.profile(kit.root)]
         if not WINDOWS:
@@ -195,11 +266,82 @@ class Compile(_Build):
             code, last = kit.tool(job, 'tools/build_game.py', *arguments, '--jobs', max((os.cpu_count() or 4) // 4, 1), line=line)
         if code:
             raise Failed('compile', '\n'.join(last[-3:]))
-        if not (out / GAME).is_file():
+        if not (job.folder / self.out / GAME).is_file():
             raise Failed('output_missing', GAME)
+
+    def without_mods(self, job, error):
+        """The game without the mods' code: better than no game. The next run of Setup tries them again."""
+        self.translate(job, mods=False)
+        (job.folder / self.left_out).write_text(f'{error.reason}\n{error.detail}\n', encoding='utf-8')
+        job.warn('mod_code', error.detail)
+
+    def library(self):
+        return self.kit / ('runtime/libtotkrt.a' if cpu_level() == 'v3' else 'runtime/libtotkrt-v2.a')
+
+    def profile(self, root):
+        path = root / f'data/pgo-{self.tag}.profdata'
+        return ['--pgo', path] if path.is_file() else []
+
+
+class Translate(_Code):
+    """The game's ARM code as C, with the mods' code in it."""
+    name, needs, heavy = 'translate', ('code-files',), True
+
+    @property
+    def after(self):        # the first install has no mods and need not wait for the game data
+        return ('kit', 'data', 'settings', 'mods') if (self.folder / 'mods').is_dir() else ('kit',)
+
+    @property
+    def outputs(self):
+        changes = self.gen.with_name(self.tag + '-changes')
+        return (self.gen / 'main').as_posix(), *((changes / name).as_posix() for name in CODE_FILES)
+
+    def ready(self, folder):
+        return not (folder / 'build-cache/plugins.stale').exists() and not (folder / self.left_out).exists()
+
+    def key(self):
+        kit, files = self.kit.source, code_files(self.folder)
+        listed = [[f.relative_to(self.folder).as_posix(), digest(f)] for f in files]
+        where = str(self.folder.resolve()) if plugins_of(self.folder) else ''   # a build names its plugins by their full path
+        return [self.version, digest(kit / 'recomp', *(kit / 'tools' / name for name in (
+            'cheats.py', 'exefs_patches.py', 'exefs_plugins.py'))), listed, where]
+
+    def make(self, job):
+        (job.folder / self.left_out).unlink(missing_ok=True)
+        try:
+            self.translate(job)
+        except Failed as error:
+            job.check()
+            if not code_files(job.folder):
+                raise
+            self.without_mods(job, error)
+
+
+class Compile(_Code):
+    """The program, linked with the release's runtime library, and what lies beside it."""
+    name, needs, heavy = 'compile', ('translate', 'data'), True
+    outputs = (GAME, 'romfs-index.bin', XLATE[0], *LIBRARIES, 'build-cache/exefs.status', 'build-cache/exefs.data')
+
+    def key(self):
+        kit = self.kit.source
+        return [cpu_level(), digest(kit / 'runtime', kit / 'tools/build_game.py', *map(Path, self.profile(kit)[1:])),
+                digest(*(p for name in (*LIBRARIES, *XLATE) if (p := kit / 'bin' / name).is_file()))]
+
+    def make(self, job):
+        kit, out = self.kit, job.folder / self.out
+        try:
+            self.build(job)
+        except Failed as error:
+            job.check()
+            if error.reason != 'compile' or (job.folder / self.left_out).exists() or not code_files(job.folder):
+                raise
+            self.without_mods(job, error)
+            self.build(job)
         for source in (*(kit / 'bin' / name for name in (*LIBRARIES, *XLATE)), out / 'romfs-index.bin', out / 'totk.sym'):
             if source.is_file():        # the symbols name the place of a crash in a report
                 self.put(source, job.folder / source.name)
+        for name in CODE_FILES:
+            self.put(job.folder / self.gen.with_name(self.tag + '-changes') / name, job.folder / 'build-cache' / name)
         self.put(out / GAME, job.folder / GAME)      # last: a game that is there can start
 
     @staticmethod

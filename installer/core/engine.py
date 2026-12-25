@@ -41,6 +41,7 @@ class Failed(Exception):
 
 class Part:
     """needs: names of parts it is made from. after: parts that only have to be finished first, when there are such.
+    When one of those is made in a run, this part is looked at again before the run ends.
     outputs: paths in the game folder. optional: a failure is a warning, and is tried again
     by the next run. heavy: uses the whole PC or the whole disk."""
     name, needs, after, outputs, optional, heavy = '', (), (), (), False, False
@@ -48,6 +49,10 @@ class Part:
     def key(self):
         """What the part is made from, as JSON values. Must be quick."""
         return None
+
+    def ready(self, folder):
+        """Whether what is there can stay, besides the key and the outputs."""
+        return True
 
     def make(self, job):
         raise NotImplementedError
@@ -70,6 +75,11 @@ class Job:
         if now >= total or t - self._told >= TELL_EVERY:
             self._told = t
             self.engine.say(self.part.name, 'working', now=now, all=total, unit=unit)
+
+    def warn(self, reason, detail=''):
+        """Something of this part had to be left out; the rest of it is good."""
+        self.engine.warnings[self.part.name] = Failed(reason, detail)
+        self.log(f'left out: {reason}: {detail}')
 
     def forget(self, name):
         """Have another part made again by the next run."""
@@ -195,7 +205,7 @@ class Engine:
 
     def _ready(self, part, record):
         return record.get(part.name, {}).get('key') == self._key(part) and \
-            all((self.folder / output).exists() for output in part.outputs)
+            all((self.folder / output).exists() for output in part.outputs) and part.ready(self.folder)
 
     def missing(self):
         """The names of the parts a run would make."""
@@ -233,14 +243,27 @@ class Engine:
             (self.folder / LOG).unlink(missing_ok=True)
         for name in self.parts:
             self.say(name, 'waiting' if name in todo else 'done')
-        waiting, running, trouble = list(todo), {}, None
+        # A part that follows a made one is looked at when its turn comes: the mods' merge may give it new inputs
+        waiting = []
+        for name in self._order():
+            part = self.parts[name]
+            if name in todo or any(n in waiting for n in (*part.needs, *part.after)):
+                waiting.append(name)
+        running, trouble, made = {}, None, set()
         with ThreadPoolExecutor(max_workers=4) as pool:
             while running or (waiting and not trouble):
+                before = len(waiting)
                 for name in list(waiting):
                     needs = (*self.parts[name].needs, *self.parts[name].after)
                     if not trouble and not any(n in waiting or n in running.values() for n in needs):
                         waiting.remove(name)
+                        if name not in todo and not any(n in made for n in self.parts[name].needs) and \
+                                self._ready(self.parts[name], read_json(self.folder / RECORD)):
+                            continue
+                        made.add(name)
                         running[pool.submit(self._make, self.parts[name])] = name
+                if not running and len(waiting) < before:
+                    continue            # only parts that could stay: what waited for them is next
                 for future in wait(running, return_when=FIRST_COMPLETED).done:
                     name, error = running.pop(future), future.exception()
                     if error is None:
