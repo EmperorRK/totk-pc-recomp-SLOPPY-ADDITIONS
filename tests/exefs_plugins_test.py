@@ -24,6 +24,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'recomp'))
 import exefs_plugins as xp  # noqa: E402
+import modcode  # noqa: E402
+import plugin_code as pc  # noqa: E402
+import plugin_hooks as ph  # noqa: E402
+import plugin_record as pr  # noqa: E402
 import emit  # noqa: E402
 import gen  # noqa: E402
 import layout  # noqa: E402
@@ -128,6 +132,7 @@ class Layout(unittest.TestCase):
 
 # ---- records
 MAIN, PLUGIN = 0x7000000000, 0x7005200000
+NOP = modcode.NOP
 SITE_OFF, STUB_OFF, TRAMP_OFF, CB_OFF, IMPL_OFF, THUNK_OFF = 0x1000, 0x4000, 0x2000, 0x66f0, 0x73ec, 0xf00
 MAIN_TEXT, PLUGIN_TEXT = 0x100000, 0x9000
 
@@ -145,11 +150,11 @@ def record(original=0x94000010, trampoline_first=None, stub=None, writes=None, *
     """A record of one inline hook at main+SITE_OFF whose original is `original` (default bl main+SITE_OFF+0x40)."""
     site, stub_at, tramp = MAIN + SITE_OFF, PLUGIN + STUB_OFF, PLUGIN + TRAMP_OFF
     img = bytearray(0x14000)
-    words = stub or [xp.STUR_X30, b(stub_at + 4, PLUGIN + IMPL_OFF, True), xp.LDUR_X30, b(stub_at + 12, tramp)]
+    words = stub or [ph.STUR_X30, b(stub_at + 4, PLUGIN + IMPL_OFF, True), ph.LDUR_X30, b(stub_at + 12, tramp)]
     struct.pack_into('<4IQ', img, STUB_OFF, *words, PLUGIN + CB_OFF)
     if trampoline_first is None:
-        rel = xp.pc_relative(original, site)
-        trampoline_first = (b(tramp, rel[1], True) if rel and rel[0][0] == 'b' else original)
+        call = modcode.branch(original, site)
+        trampoline_first = b(tramp, call.address, True) if call else original
     struct.pack_into('<II', img, TRAMP_OFF, trampoline_first, b(tramp + 4, site + 4))
     rec = {
         'refused': None, 'svcs': {'0x6': 52, '0x1e': 10, '0x27': 18, '0x29': 17, '0x74': 11, '0x75': 7},
@@ -170,6 +175,42 @@ def record(original=0x94000010, trampoline_first=None, stub=None, writes=None, *
 
 
 IMPLS = {PLUGIN + IMPL_OFF: 'exl_inline_hook_impl'}
+
+
+def record_of(rec):
+    return pr.Record(rec, rec['images'], rec.get('pre_images', {}))
+
+
+def read(rec, impls=IMPLS, svcs=xp.HOOK_SVCS):
+    return ph.Reader(record_of(rec), impls, svcs)
+
+
+def shown(record, h):
+    """A hook as a dict of what is set in it, places by name."""
+    out = {'site': f'main+{h.at:#x}', 'original': f'{h.old:#010x}', 'new': f'{h.new:#010x}', 'kind': h.kind}
+    out |= {k: record.name(getattr(h, k)) for k in ('target', 'stub', 'callback', 'trampoline') if getattr(h, k) is not None}
+    out |= {'to': [record.name(at) for at in sorted(h.to)]} if h.to else {}
+    out |= {'back': sorted(h.back)} if h.back else {}
+    return out | ({'relocated': h.relocated} if h.relocated else {})
+
+
+def check_record(rec, impls=IMPLS, game=frozenset(), svcs=xp.HOOK_SVCS):
+    """(hooks as shown, reasons) of a record in the form of record()."""
+    reader = read(rec, impls, svcs)
+    return [shown(reader.record, h) for h in reader.hooks], [*xp.init_reasons(reader.record, game), *reader.reasons]
+
+
+def reach_check(rec, game=frozenset()):
+    reader = read(rec)
+    return xp.hook_reasons(reader.record, reader.hooks, IMPLS, game)[0]
+
+
+def entries(rec):
+    """(places in main, places in plugin0) where the lift must start functions."""
+    reader = read(rec)
+    plugin = reader.record.by_name['plugin0']
+    back, ahead = xp.ways_back(reader.record, reader.hooks, plugin)
+    return back, sorted(at - plugin.base for at in ahead)
 
 
 def far_jump(site, target, reg=17):
@@ -197,7 +238,7 @@ def far_record(target=PLUGIN + THUNK_OFF, back=None):
 
 class Check(unittest.TestCase):
     def reasons(self, rec):
-        return xp.check_record(rec, IMPLS)[1]
+        return check_record(rec, IMPLS)[1]
 
     def refused(self, rec, text):
         r = self.reasons(rec)
@@ -205,17 +246,17 @@ class Check(unittest.TestCase):
         self.assertTrue(any(text in x for x in r), r)
 
     def test_good(self):
-        hooks, reasons = xp.check_record(record(), IMPLS)
+        hooks, reasons = check_record(record(), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(len(hooks), 1)
         self.assertEqual(hooks[0]['callback'], f'plugin0+{CB_OFF:#x}')
         self.assertEqual(hooks[0]['trampoline'], f'plugin0+{TRAMP_OFF:#x}')
 
     def test_good_with_fp_impl(self):   # Magic of the Kingdom: the impl that saves d0..d15 as well
-        self.assertIn('exl_inline_hook_with_fp_impl', xp.HOOK_IMPLS)
-        hooks, reasons = xp.check_record(record(), {PLUGIN + IMPL_OFF: 'exl_inline_hook_with_fp_impl'})
+        self.assertIn('exl_inline_hook_with_fp_impl', ph.HOOK_IMPLS)
+        hooks, reasons = check_record(record(), {PLUGIN + IMPL_OFF: 'exl_inline_hook_with_fp_impl'})
         self.assertEqual(reasons, [])
-        self.assertEqual(hooks[0]['impl'], 'exl_inline_hook_with_fp_impl')
+        self.assertEqual(xp.describe(record_of(record()), read(record()).hooks[0], {PLUGIN + IMPL_OFF: 'x_impl'}).split(' -> ')[2].split(',')[0], 'x_impl')
 
     def test_good_plain_original(self):
         self.assertEqual(self.reasons(record(original=0xAA0003F3)), [])   # mov x19, x0, copied as it is
@@ -223,7 +264,7 @@ class Check(unittest.TestCase):
     def test_call_site_rewrite(self):   # Quick Weapon Durability: bl straight to a thunk of the plugin
         site = MAIN + SITE_OFF
         w = [{'module': 'main', 'offset': SITE_OFF, 'old': 0x94000010, 'new': b(site, PLUGIN + THUNK_OFF, True)}]
-        hooks, reasons = xp.check_record(record(writes=w), IMPLS)
+        hooks, reasons = check_record(record(writes=w), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['kind'], 'call')
         self.assertEqual(hooks[0]['target'], f'plugin0+{THUNK_OFF:#x}')
@@ -232,7 +273,7 @@ class Check(unittest.TestCase):
         site, prologue = MAIN + SITE_OFF, 0xA9BA7BFD   # stp x29, x30, [sp, #-0x60]!
         w = [{'module': 'main', 'offset': SITE_OFF, 'old': prologue, 'new': b(site, PLUGIN + THUNK_OFF),
               'fn_start': True}]
-        hooks, reasons = xp.check_record(record(original=prologue, writes=w), IMPLS)
+        hooks, reasons = check_record(record(original=prologue, writes=w), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['kind'], 'replace')
         self.assertEqual(hooks[0]['trampoline'], f'plugin0+{TRAMP_OFF:#x}')
@@ -240,13 +281,13 @@ class Check(unittest.TestCase):
     def test_branch_inside_function(self):   # a far hook: the plugin's code comes back through an entry
         w = [{'module': 'main', 'offset': SITE_OFF, 'old': 0x94000010, 'new': b(MAIN + SITE_OFF, PLUGIN + THUNK_OFF),
               'fn_start': False}]
-        hooks, reasons = xp.check_record(record(writes=w), IMPLS)
+        hooks, reasons = check_record(record(writes=w), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['kind'], 'branch')
 
     def test_call_into_function_middle(self):   # the target becomes a seed of the plugin's lift
         w = [{'module': 'main', 'offset': SITE_OFF, 'old': 0x94000010, 'new': b(MAIN + SITE_OFF, PLUGIN + 0xf08, True)}]
-        hooks, reasons = xp.check_record(record(writes=w), IMPLS)
+        hooks, reasons = check_record(record(writes=w), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual((hooks[0]['kind'], hooks[0]['target']), ('call', 'plugin0+0xf08'))
 
@@ -258,25 +299,27 @@ class Check(unittest.TestCase):
         self.refused(record(refused='svc 0x40 at plugin0+0x76a0'), 'the run was refused')
 
     def test_svc(self):
-        self.refused(record(svcs={'0x6': 1, '0x40': 1}), 'svc 0x40')
+        self.refused(record(svcs={'0x6': 1, '0x41': 1}), 'svc 0x41')
 
     def test_get_info(self):
-        self.refused(record(get_info={'2': 1, '18': 1}), 'GetInfo id 18')
+        self.refused(record(get_info={'2': 1, '11': 1}), 'GetInfo id 11')
+        self.refused(record(get_info={'19': 1}), 'GetInfo id 19')
+        self.assertEqual(self.reasons(record(get_info={'18': 1})), [])   # ZGW: the program id
 
     def test_import(self):
         self.refused(record(imports={'_ZN2nn2fs8MountRomEPKcPvm': 1}), 'the import _ZN2nn2fs8MountRom')
 
     def test_import_the_game_imports_is_allowed(self):
         rec = record(imports={'_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj': 1})
-        self.assertTrue(xp.check_record(rec, IMPLS)[1])
-        self.assertEqual(xp.check_record(rec, IMPLS, frozenset(rec['imports']))[1], [])
+        self.assertTrue(check_record(rec, IMPLS)[1])
+        self.assertEqual(check_record(rec, IMPLS, frozenset(rec['imports']))[1], [])
 
     def test_game_imports_leave_out_the_loader_and_the_boot_hooks(self):
         names = ['_ZN2nn2ro10LoadModuleEPNS0_6ModuleEPKvPvmi', '__nnmusl_init_dso', 'glslcCompile',
                  '_ZN2nn2os32SetMemoryAllocatorForThreadLocalEPFPvmmEPFvS1_mE']
-        self.assertEqual([n for n in names if not xp.GAME_IMPORTS_LEFT_OUT.search(n)], [])
+        self.assertEqual([n for n in names if not xp.START_ONLY.search(n)], [])
         kept = ['abort', '_ZN2nn2os12CreateThreadEPNS0_10ThreadTypeEPFvPvES3_S3_mi', '_ZN2nn2fs6CommitEPKc']
-        self.assertEqual([n for n in kept if xp.GAME_IMPORTS_LEFT_OUT.search(n)], [])
+        self.assertEqual([n for n in kept if xp.START_ONLY.search(n)], [])
 
     def test_game_imports_of_a_missing_exefs_are_none(self):
         with tempfile.TemporaryDirectory() as d:
@@ -285,14 +328,14 @@ class Check(unittest.TestCase):
 
     def test_write_main_data(self):   # kept as written, compared at every start
         w = [{'module': 'main', 'offset': 0x180008, 'old': 0, 'new': 1}]
-        hooks, reasons = xp.check_record(record(writes=w), IMPLS)
+        hooks, reasons = check_record(record(writes=w), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['kind'], 'data')
         self.assertNotIn('target', hooks[0])
 
     def test_pointer_swap(self):   # a table entry of main's .data now points at a plugin function
         w = [{'module': 'main', 'offset': 0x180010, 'old': 0x00001000, 'new': (PLUGIN + THUNK_OFF) & 0xFFFFFFFF}]
-        hooks, reasons = xp.check_record(record(writes=w), IMPLS)
+        hooks, reasons = check_record(record(writes=w), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['target'], f'plugin0+{THUNK_OFF:#x}')
 
@@ -301,12 +344,15 @@ class Check(unittest.TestCase):
         self.refused(record(writes=w), "a write into main's .rodata: main+0x120000")
 
     def test_write_other_module(self):
-        w = [{'module': 'sdk', 'offset': 0x100, 'old': 0, 'new': 1}]
-        self.refused(record(writes=w), 'a write outside main: sdk+0x100')
+        for module, offset in (('sdk', 0xC0000), ('plugin0', 0x100), ('rtld', 0x100), ('main', 0x102)):
+            w = [{'module': module, 'offset': offset, 'old': 0, 'new': 1}]
+            self.refused(record(writes=w), f'a write outside main: {module}+{offset:#x} 0x00000000 -> 0x00000001')
+        # ZGW hooks the sdk's file functions, which the port has replaced
+        self.assertEqual(check_record(record(writes=[{'module': 'sdk', 'offset': 0x100, 'old': 0, 'new': 1}])), ([], []))
 
     def code(self, rec):
         """The hooks of an accepted record, which must all be new code (recomp/patches.py `code`)."""
-        hooks, reasons = xp.check_record(rec, IMPLS)
+        hooks, reasons = check_record(rec, IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual({h['kind'] for h in hooks}, {'code'})
         return {int(h['site'].split('+')[1], 16): h for h in hooks}
@@ -325,11 +371,10 @@ class Check(unittest.TestCase):
         self.assertEqual(hooks[SITE_OFF + 8]['to'], [f'plugin0+{THUNK_OFF:#x}'])
         self.assertEqual(hooks[SITE_OFF]['back'], [SITE_OFF + 12])
         rec = far_record(back=MAIN + SITE_OFF + 12)
-        hooks, _ = xp.check_record(rec, IMPLS)
-        back, ahead = xp.entries(rec, hooks, 'plugin0')
+        back, ahead = entries(rec)
         self.assertEqual(back, [SITE_OFF + 12])
-        self.assertEqual(xp.reach_check(rec, hooks, IMPLS)[0], [])
-        far = far_record(back=MAIN + SITE_OFF + 12 + xp.BACK_WINDOW + 4)   # too far after the run: not its way back
+        self.assertEqual(reach_check(rec), [])
+        far = far_record(back=MAIN + SITE_OFF + 12 + ph.WAY_BACK + 4)   # too far after the run: not its way back
         self.assertNotIn('back', self.code(far)[SITE_OFF])
 
     def test_far_jump_out_of_the_code(self):
@@ -354,8 +399,8 @@ class Check(unittest.TestCase):
         self.assertEqual(self.code(rec)[SITE_OFF + 4]['to'], [f'plugin0+{CB_OFF:#x}'])
 
     def test_code_svc(self):
-        w = [{'module': 'main', 'offset': SITE_OFF, 'old': 0xAA0003F3, 'new': 0xD4000801}]   # svc #0x40
-        self.refused(record(writes=w), 'the new code has svc 0x40')
+        w = [{'module': 'main', 'offset': SITE_OFF, 'old': 0xAA0003F3, 'new': 0xD4000821}]   # svc #0x41
+        self.refused(record(writes=w), 'the new code has svc 0x41')
 
     def test_code_literal_from_written_words(self):   # main keeps the game's bytes at play
         w = [{'module': 'main', 'offset': SITE_OFF, 'old': 0xAA0003F3, 'new': 0x58000051},   # ldr x17, #8
@@ -379,14 +424,14 @@ class Check(unittest.TestCase):
 
     def test_stub_shape(self):   # not exlaunch's stub: plugin code the site branches to, a far hook
         stub_at = PLUGIN + STUB_OFF
-        words = [0xD503201F, b(stub_at + 4, PLUGIN + IMPL_OFF, True), xp.LDUR_X30, b(stub_at + 12, PLUGIN + TRAMP_OFF)]
-        hooks, reasons = xp.check_record(record(stub=words), IMPLS)
+        words = [0xD503201F, b(stub_at + 4, PLUGIN + IMPL_OFF, True), ph.LDUR_X30, b(stub_at + 12, PLUGIN + TRAMP_OFF)]
+        hooks, reasons = check_record(record(stub=words), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['kind'], 'branch')
 
     def test_stub_impl(self):
         stub_at = PLUGIN + STUB_OFF
-        words = [xp.STUR_X30, b(stub_at + 4, PLUGIN + 0x100, True), xp.LDUR_X30, b(stub_at + 12, PLUGIN + TRAMP_OFF)]
+        words = [ph.STUR_X30, b(stub_at + 4, PLUGIN + 0x100, True), ph.LDUR_X30, b(stub_at + 12, PLUGIN + TRAMP_OFF)]
         self.refused(record(stub=words), 'not exl_inline_hook_impl')
 
     def test_callback_outside(self):
@@ -429,13 +474,13 @@ class Check(unittest.TestCase):
         struct.pack_into('<Q', img, 0xd000, tramp)
         struct.pack_into('<2I', img, 0x5100, 0xD5033BBF, b(tramp + 4, site + 4))
         rec['images']['plugin0'] = bytes(img)
-        hooks, reasons = xp.check_record(rec, IMPLS)
+        hooks, reasons = check_record(rec, IMPLS)
         self.assertEqual(reasons, [])
-        back, ahead = xp.entries(rec, hooks, 'plugin0')
+        back, ahead = entries(rec)
         self.assertEqual(back, [SITE_OFF + 4])
         self.assertEqual(ahead, [0x5100])
 
-    # exlaunch's long forms (tools/exefs_plugins.py relocation_end, returns_to): the trampoline at plugin0+off
+    # exlaunch's long forms (tools/plugin_hooks.py relocations, jumps): the trampoline at plugin0+off
     def long_form(self, original, off, words):
         rec = record(original=original)
         img = bytearray(rec['images']['plugin0'])
@@ -446,14 +491,14 @@ class Check(unittest.TestCase):
 
     def test_trampoline_tbnz_long(self):   # Challenge: tbnz w0, #0 out of the plugin's reach
         site, t = MAIN + SITE_OFF, PLUGIN + TRAMP_OFF
-        words = [0x37000040, 0x14000005, xp.LDR_X17_8, xp.BR_X17, *quad(site + 0x14), b(t + 24, site + 4)]
-        hooks, reasons = xp.check_record(self.long_form(0x370000A0, TRAMP_OFF, words), IMPLS)
+        words = [0x37000040, 0x14000005, pr.LDR_X17_8, pr.BR_X17, *quad(site + 0x14), b(t + 24, site + 4)]
+        hooks, reasons = check_record(self.long_form(0x370000A0, TRAMP_OFF, words), IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['relocated'], '0x37000040 +5 words')
 
     def test_trampoline_backward_unsigned(self):   # Challenge: b.eq back 0x2ec; exlaunch's .quad lacks the sign
         site, t = MAIN + SITE_OFF, PLUGIN + TRAMP_OFF
-        form = [0x54000040, 0x14000005, xp.LDR_X17_8, xp.BR_X17]
+        form = [0x54000040, 0x14000005, pr.LDR_X17_8, pr.BR_X17]
         for target in (site + 0x1FFD14, site - 0x2EC):
             words = [*form, *quad(target), b(t + 24, site + 4)]
             self.assertEqual(self.reasons(self.long_form(0x54FFE8A0, TRAMP_OFF, words)), [], hex(target))
@@ -462,19 +507,19 @@ class Check(unittest.TestCase):
 
     def test_trampoline_long_nop(self):   # the .quad 8-byte aligned by one nop before the form
         site, t = MAIN + SITE_OFF, PLUGIN + TRAMP_OFF + 4
-        form = [0x37000040, 0x14000005, xp.LDR_X17_8, xp.BR_X17, *quad(site + 0x14)]
+        form = [0x37000040, 0x14000005, pr.LDR_X17_8, pr.BR_X17, *quad(site + 0x14)]
         self.assertEqual(self.reasons(self.long_form(0x370000A0, TRAMP_OFF + 4,
-                                                     [xp.NOP, *form, b(t + 28, site + 4)])), [])
+                                                     [NOP, *form, b(t + 28, site + 4)])), [])
         self.refused(self.long_form(0x370000A0, TRAMP_OFF + 4, [*form, b(t + 24, site + 4)]), 'not the original')
 
     def test_trampoline_long_wrong_target(self):
         site, t = MAIN + SITE_OFF, PLUGIN + TRAMP_OFF
-        words = [0x37000040, 0x14000005, xp.LDR_X17_8, xp.BR_X17, *quad(site + 0x18), b(t + 24, site + 4)]
+        words = [0x37000040, 0x14000005, pr.LDR_X17_8, pr.BR_X17, *quad(site + 0x18), b(t + 24, site + 4)]
         self.refused(self.long_form(0x370000A0, TRAMP_OFF, words), 'not the original')
 
     def test_trampoline_bl_long(self):   # ldr x17, #12; adr x30, #16; br x17; .quad, behind a nop here
         site, t = MAIN + SITE_OFF, PLUGIN + TRAMP_OFF
-        words = [xp.NOP, xp.LDR_X17_12, xp.ADR_X30_16, xp.BR_X17, *quad(site + 0x40), b(t + 24, site + 4)]
+        words = [NOP, pr.LDR_X17_12, pr.ADR_X30_16, pr.BR_X17, *quad(site + 0x40), b(t + 24, site + 4)]
         self.assertEqual(self.reasons(self.long_form(0x94000010, TRAMP_OFF, words)), [])
 
     def test_trampoline_adrp_long(self):   # adrp x8: ldr x8, #8; b #12; .quad <page>
@@ -489,19 +534,172 @@ class Check(unittest.TestCase):
 
     def test_trampoline_absolute_return(self):   # back to the site + 4 by ldr x17, #8; br x17; .quad, nop-aligned
         site = MAIN + SITE_OFF
-        words = [0xAA0003F3, xp.NOP, xp.LDR_X17_8, xp.BR_X17, *quad(site + 4)]
+        words = [0xAA0003F3, NOP, pr.LDR_X17_8, pr.BR_X17, *quad(site + 4)]
         self.assertEqual(self.reasons(self.long_form(0xAA0003F3, TRAMP_OFF, words)), [])
         words[-2:] = quad(site + 8)
         self.refused(self.long_form(0xAA0003F3, TRAMP_OFF, words), 'no b to the site + 4')
+
+    def test_every_relocation(self):
+        # each kind of instruction, in each form it can have in a trampoline, with each jump back: all are accepted, and
+        # none is when one of its words is another
+        site, t = MAIN + SITE_OFF, PLUGIN + TRAMP_OFF
+        forms = 0
+        for original in (0xAA0003F3, 0x94000010, 0x97FFFFF0, 0x14000010, 0x54000101, 0xB4000103, 0x35FFFF03, 0x370000A0,
+                         0x3607FF05, 0x10000105, 0x90000008, 0xF0FFFFE9, 0x58000801, 0x18000803, 0x98000803, 0x1C000803,
+                         0x9C000803, 0xD8000800):
+            for at in (t, t + 4):
+                for words, count in ph.relocations(original, site, at):
+                    if None in words:   # too far for this form
+                        continue
+                    form = [w[0] if isinstance(w, tuple) else w for w in words]
+                    for jump in ph.jumps(at + 4 * count, site + 4) if count is not None else [[]]:
+                        whole = form if count is not None and count < len(form) else form + jump
+                        off = at - PLUGIN
+                        self.assertEqual(self.reasons(self.long_form(original, off, whole)), [], f'{original:08X} {whole}')
+                        forms += 1
+                        for i in range(len(whole)):
+                            if i >= len(words) or words[i] != ph.ANY:
+                                bad = [*whole]
+                                bad[i] ^= 1 if i < len(words) and isinstance(words[i], tuple) else 0x40
+                                self.assertNotEqual(self.reasons(self.long_form(original, off, bad)), [], f'{original:08X} {i}')
+        self.assertGreater(forms, 60)
+
+    def test_the_words_of_the_relocations(self):
+        # written out by hand, for an instruction at 0x7012345678 and a trampoline at 0x7056780000 or 4 behind that
+        site, at = 0x7012345678, 0x7056780000
+        back = [0xD28ACF9E, 0xF2A2469E, 0xF2C00E1E, 0xF2E0001E]   # x30 = 0x701234567c
+        exact, half = 0xFFFFFFFF, 0xFFE0001F
+
+        def forms(word, place):
+            return [([w[0] if isinstance(w, tuple) else w for w in words], count)
+                    for words, count in ph.relocations(word, site, place) if None not in words]
+        far = quad(0x70123456B8)
+        self.assertEqual(forms(0x94000010, at)[0], ([NOP, 0x58000071, 0x1000009E, 0xD61F0220, *far], 6))
+        self.assertEqual(forms(0x94000010, at + 4)[0], ([0x58000071, 0x1000009E, 0xD61F0220, *far], 5))
+        self.assertEqual(forms(0x14000010, at)[0], ([0x58000051, 0xD61F0220, *far], 4))
+        self.assertEqual(forms(0x14000010, at + 4)[0], ([NOP, 0x58000051, 0xD61F0220, *far], 5))
+        self.assertEqual(forms(0x30000088, at)[0], ([0x58000048, 0x14000003, *quad(site + 0x11)], 4))
+        near = PLUGIN + 0x2000   # the site 0x70051f0000 is 0x12000 before that
+        found = {str(form): count for form, count in ph.relocations(0x94000010, 0x70051F0000, near)}
+        self.assertIn(str([*ph.constant(30, 0x70051F0004), 0x17FFB80C]), found)
+        self.assertIsNone(found[str([*ph.constant(30, 0x70051F0004), 0x17FFB80C])])
+        self.assertEqual([w for w, _ in ph.constant(30, site + 4)], back)
+        self.assertEqual([m for _, m in ph.constant(30, site + 4)], [exact] * 4)
+        page = ph.constant(9, 0x7012346000, known=2)
+        self.assertEqual(page, [(0xD28C0009, exact), (0xF2A24689, exact), (0xF2C00E09, half), (0xF2E00009, half)])
+        self.assertIn((page, 4), list(ph.relocations(0xB0000009, site, at)))
+        self.assertNotIn(4, [count for words, count in ph.relocations(0x10000009, site, at) if isinstance(words[0], tuple)])
+        # cbz x3, site + 0x20: over the jump back (b -0x12000) to the jump there
+        self.assertIn(([0xB4000043, 0x17FFB800, 0x17FFB806], 1), list(ph.relocations(0xB4000103, 0x70051F0000, near)))
+        for word, test, goals in ((0xB4FFFFE3, 0xB4000043, (site - 4, site + 0x1FFFFC)), (0x370FFFE3, 0x37080043, (site - 4, site + 0xFFFC))):
+            self.assertEqual({tuple(form) for form, _ in forms(word, at)},
+                             {(test, 0x14000005, 0x58000051, 0xD61F0220, *quad(goal)) for goal in goals})
+        any_ = ph.ANY
+        for word, first, size in ((0x58000801, 0x58000041, 8), (0x18000801, 0x18000041, 4), (0x98000801, 0x98000041, 4),
+                                  (0x1C000801, 0x1C000041, 4), (0x5C000801, 0x5C000041, 8), (0x9C000801, 0x9C000041, 16)):
+            want = [[NOP] * n + [first, 0x14000001 + size // 4] + [any_] * (size // 4) for n in range(4) if (4 * n + 8) % size == 0]
+            self.assertEqual([words for words, _ in ph.relocated_literal(word, at)], want)
+        self.assertEqual(list(ph.relocated_literal(0xD8000801, at)), [([], 0)])
+        self.assertEqual(list(ph.relocated_literal(0xDC000801, at)), [])
+
+    def test_literal_sizes(self):
+        # a load at the site from 4 bytes before the second word the init wrote, and what of it lies in that
+        for word, reaches in ((0x18000001, False), (0x58000001, True), (0x98000001, False), (0x1C000001, False),
+                              (0x5C000001, True), (0x9C000001, True), (0xD8000001, False)):
+            w = [{'module': 'main', 'offset': SITE_OFF, 'old': 0xAA0003F3, 'new': word | 3 << 5},
+                 {'module': 'main', 'offset': SITE_OFF + 16, 'old': 0xAA0003F3, 'new': NOP}]
+            self.assertEqual(any('literal' in r for r in self.reasons(record(writes=w))), reaches, f'{word:08X}')
+
+    def test_brk_behind_what_never_goes_on(self):   # ZGW
+        for original, fine in ((0x14000010, True), (0xD63F0100, True), (0xAA0003F3, False)):
+            form = [pr.LDR_X17_8, pr.BR_X17, *quad(MAIN + SITE_OFF + 0x40)] if original == 0x14000010 else [original]
+            self.assertEqual(not self.reasons(self.long_form(original, TRAMP_OFF, [*form, pr.BRK])), fine)
+
+    def test_aimed(self):
+        for word, reach in ((0x94000000, 1 << 27), (0x14000000, 1 << 27), (0x54000001, 1 << 20), (0xB5000003, 1 << 20),
+                            (0x37080003, 1 << 15), (0x58000003, 1 << 20), (0x10000003, 1 << 20), (0x90000003, 1 << 32)):
+            pc_, step = 0x7123456000, 0x1000 if word == 0x90000003 else 4
+            kind = modcode.reference(word, pc_).kind
+            for target in (pc_ - reach, pc_ + reach - step, pc_ + step, pc_ - step, pc_):
+                self.assertEqual(modcode.reference(ph.aimed(word, kind, pc_, target), pc_), (kind, target), f'{word:08X}')
+            self.assertIsNone(ph.aimed(word, kind, pc_, pc_ + reach))
+            self.assertIsNone(ph.aimed(word, kind, pc_, pc_ - reach - step))
 
     def test_replace_hook_adrp_orig(self):   # a function starting with adrp: its Orig trampoline is the long form
         site, t, adrp = MAIN + SITE_OFF, PLUGIN + TRAMP_OFF, 0x90000008
         w = [{'module': 'main', 'offset': SITE_OFF, 'old': adrp, 'new': b(site, PLUGIN + THUNK_OFF), 'fn_start': True}]
         rec = self.long_form(adrp, TRAMP_OFF, [0x58000048, 0x14000003, *quad(site & ~0xFFF), b(t + 16, site + 4)])
         rec['writes'] = w
-        hooks, reasons = xp.check_record(rec, IMPLS)
+        hooks, reasons = check_record(rec, IMPLS)
         self.assertEqual(reasons, [])
         self.assertEqual(hooks[0]['trampoline'], f'plugin0+{TRAMP_OFF:#x}')
+
+
+class Memory(unittest.TestCase):
+    """tools/plugin_record.py on a module made here: 16 words of code, .rodata, .data from 0x80."""
+
+    def module(self, words=(), before=None, tail=b''):
+        img = struct.pack(f'<{len(words)}I', *words).ljust(0x40, b'\0').ljust(0x80, b'r') + tail
+        return pr.Module({'name': 'p', 'plugin': True, 'base': '0x7000001000', 'size': '0x200', 'text_end': '0x3c',
+                          'data_off': '0x80'}, img, before)
+
+    def test_words(self):
+        m = self.module([1, 2], tail=b'12345678abc')
+        self.assertEqual([m.word(m.base + at) for at in (-4, 0, 2, 4, 0x38, 0x3C)], [None, 1, None, 2, 0, None])
+        self.assertEqual([m.has(at) for at in (None, m.base - 1, m.base, m.base + 0x3B, m.base + 0x3C)],
+                         [False, False, True, True, False])
+        self.assertEqual([m.pointer(m.base + at) for at in (-1, 0, 0x80, 0x83, 0x84)],
+                         [None, 2 << 32 | 1, int.from_bytes(b'12345678', 'little'), int.from_bytes(b'45678abc', 'little'), None])
+        self.assertEqual([m.section(at) for at in (0x3B, 0x3C, 0x7F, 0x80)], ['.text', '.rodata', '.rodata', '.data/.bss'])
+        m.nso = SimpleNamespace(data=(0x80, 0x10, 0))
+        self.assertEqual([m.section(at) for at in (0x7F, 0x80, 0x8F, 0x90)], ['.rodata', '.data', '.data', '.bss'])
+
+    def test_jumps(self):
+        base, goal = 0x7000001000, 0x7123456789
+        far = [pr.LDR_X17_8, pr.BR_X17, *quad(goal)]
+        m = self.module([b(base, base + 0x20), NOP + 1, *far, NOP, NOP, *far, NOP])
+        self.assertEqual(m.jumps, {base + 0x20: [base], goal: [base + 8, base + 0x1C, base + 0x20]})
+        self.assertEqual(self.module([NOP, *far]).jumps, {})      # the .quad is not at a multiple of 8
+        self.assertEqual(self.module([NOP] * 12 + far[:3]).jumps, {})   # it ends behind the code
+        self.assertEqual(self.module([pr.LDR_X17_8, NOP, *quad(goal)]).jumps, {})
+        self.assertEqual(self.module(far).jumps, {goal: [base]})
+
+    def test_stored(self):
+        data = struct.pack('<4Q', 9, 5, 7, 5)
+        rodata = int.from_bytes(b'r' * 8, 'little')
+        self.assertEqual(self.module(tail=data).stored, [5, 7, 9, rodata])
+        before = bytes(0x40) + b'r' * 0x40 + struct.pack('<4Q', 9, 0, 8, 5)
+        self.assertEqual(self.module(tail=data + b'half', before=before).stored, [5, 7])
+
+    def test_loaded_slot(self):
+        pc_, load = 0x7000001000, 0xF9400211 | 5 << 10   # ldr x17, [x16, #0x28]
+        self.assertEqual(pr.loaded_slot(0xB0000010, load, pc_, 16, 17), 0x7000002028)
+        for first, second, page, into in ((0x30000010, load, 16, 17), (0xB0000011, load, 16, 17), (0xB0000010, load + 1, 16, 17),
+                                          (NOP, load, 16, 17), (0xB0000010, load ^ 1 << 22, 16, 17), (0xB0000010, load, 17, 17)):
+            self.assertIsNone(pr.loaded_slot(first, second, pc_, page, into))
+
+    def test_meaning(self):
+        rec = record()
+        rec['aliases'] = [{'src': '0x7000001000', 'dst': '0x3000000000', 'size': '0x1000'}]
+        rec['pool'], rec['rtld'] = {'base': '0x2000000000', 'size': '0x100'}, {'base': '0x100', 'size': '0x100'}
+        self.assertEqual([record_of(rec).meaning(v) for v in (PLUGIN + 5, 0x20000000FF, 0x2000000100, 0x1FF, 0x200, 0x3000000FFF,
+                                                              0x3000001000, 7)],
+                         ['plugin0+0x5', 'the alias pool (+0xff)', None, 'the rtld (+0xff)', None, 'an alias of 0x7000001000', None, None])
+
+    def test_load(self):
+        rec = record()
+        rec['modules'][2] |= {'image': 'a.img', 'pre_image': 'b.img', 'base': hex(PLUGIN)}
+        rec['writes'][0]['offset'] = '0x1000'
+        image = rec.pop('images')['plugin0']
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'record.json').write_text(json.dumps(rec))
+            (Path(d) / 'a.img').write_bytes(image)
+            one = pr.Record.load(d)
+            (Path(d) / 'b.img').write_bytes(image[1:])
+            two = pr.Record.load(d)
+        self.assertEqual([(m.base, m.image, m.before) for r in (one, two) for m in r.plugins],
+                         [(PLUGIN, image, None), (PLUGIN, image, image[1:])])
+        self.assertEqual((one.writes[0]['offset'], one.main.image), (0x1000, None))
 
 
 class Diff(unittest.TestCase):
@@ -511,15 +709,19 @@ class Diff(unittest.TestCase):
         struct.pack_into('<Q', img, 0x13450, 0x2345000000)
         c['images']['plugin0'] = bytes(img)
         a['pool'] = c['pool'] = {'base': '0x2000000000', 'size': '0x1000000000'}
-        lines = xp.diff_records(a, c)
+        lines = [line for _, line in pr.differences(record_of(a), record_of(c))]
         self.assertEqual(len(lines), 1)
         self.assertIn('plugin0+0x13450', lines[0])
         self.assertIn('alias pool', lines[0])
-        self.assertEqual(xp.diff_records(a, record()), [])
+        self.assertEqual(pr.differences(record_of(a), record_of(record())), [])
+        img[0x100] = 1   # in its code
+        c['images']['plugin0'] = bytes(img)
+        c['writes'][0]['new'] += 1
+        self.assertEqual([in_code for in_code, _ in pr.differences(record_of(a), record_of(c))], [True, True, False])
 
 
 # ---- the code the hooks reach
-SVC_40, RET_W, NOP = 0xD4000801, 0xD65F03C0, 0xD503201F
+SVC_41, RET_W = 0xD4000821, 0xD65F03C0
 
 
 def code(words, at=0):
@@ -532,25 +734,31 @@ def code(words, at=0):
 class Reach(unittest.TestCase):
     BASE = 0x7005200000
 
+    def plugin(self, img):
+        return pr.Module({'name': 'plugin0', 'plugin': True, 'base': self.BASE, 'size': 0x200, 'text_end': 0x200,
+                          'data_off': 0x200}, img)
+
+    def reach(self, img, calls={}, stubs=()):
+        with mock.patch.object(pc, 'linked', return_value=calls):
+            return pc.reach(self.plugin(img), [self.BASE], stubs)
+
     def test_follows_calls_and_finds_svc(self):
-        # root: bl +0x40; ret.  callee at 0x40: svc 0x40; ret
+        # root: bl +0x40; ret.  callee at 0x40: svc 0x41; ret
         img = bytearray(code([b(self.BASE, self.BASE + 0x40, True), RET_W]))
-        struct.pack_into('<II', img, 0x40, SVC_40, RET_W)
-        svcs, imports, indirect, outside, _ = xp.reach(bytes(img), self.BASE, 0x200, [self.BASE], {})
-        self.assertEqual(svcs, {0x40})
+        struct.pack_into('<II', img, 0x40, SVC_41, RET_W)
+        self.assertEqual(self.reach(bytes(img)).svcs, {0x41})
 
     def test_imports_through_plt(self):
         img = code([b(self.BASE, self.BASE + 0x80, True), RET_W])
-        svcs, imports, _, _, _ = xp.reach(img, self.BASE, 0x200, [self.BASE], {self.BASE + 0x80: 'malloc'})
-        self.assertEqual((svcs, imports), (set(), {'malloc': 1}))
+        found = self.reach(img, {self.BASE + 0x80: 'malloc'})
+        self.assertEqual((found.svcs, found.imports), (set(), {'malloc'}))
 
     def test_own_function_through_plt_is_followed(self):
-        # bl plt; ret.  The PLT stub at 0x80 binds to the plugin's own function at 0x100: svc 0x40; ret
+        # bl plt; ret.  The PLT stub at 0x80 binds to the plugin's own function at 0x100: svc 0x41; ret
         img = bytearray(code([b(self.BASE, self.BASE + 0x80, True), RET_W]))
-        struct.pack_into('<II', img, 0x100, SVC_40, RET_W)
-        svcs, imports, _, _, _ = xp.reach(bytes(img), self.BASE, 0x200, [self.BASE],
-                                          {self.BASE + 0x80: self.BASE + 0x100})
-        self.assertEqual((svcs, imports), ({0x40}, {}))
+        struct.pack_into('<II', img, 0x100, SVC_41, RET_W)
+        found = self.reach(bytes(img), {self.BASE + 0x80: self.BASE + 0x100})
+        self.assertEqual((found.svcs, found.imports), ({0x41}, set()))
 
     def test_plt_slot_of_own_symbol_maps_to_its_code(self):
         # Two PLT stubs (adrp x16, page 0; ldr x17, [x16, #slot]; add x16, x16, #slot; br x17) over GOT slots 0x180
@@ -558,34 +766,35 @@ class Reach(unittest.TestCase):
         def stub(slot):
             return [0x90000010, 0xF9400211 | (slot // 8) << 10, 0x91000210 | slot << 10, 0xD61F0220]
         img = code(stub(0x180) + stub(0x188))
-        nso = mock.Mock(relocs=[(0x180, xp.R_AARCH64_JUMP_SLOT, 1, 0), (0x188, xp.R_AARCH64_JUMP_SLOT, 2, 0)],
+        nso = mock.Mock(relocs=[(0x180, pc.R_AARCH64_JUMP_SLOT, 1, 0), (0x188, pc.R_AARCH64_JUMP_SLOT, 2, 0)],
                         syms=[('', 0, 0, 0, 0), ('malloc', 0x12, 0, 0, 0),
                               ('_ZNSt6vectorIPKcSaIS1_EEC1ESt16initializer_listIS1_ERKS2_', 0x22, 7, 0x40, 8)])
-        self.assertEqual(xp.plt_imports(nso, img, self.BASE, 0x200),
+        plugin = self.plugin(img)
+        plugin.nso = nso
+        self.assertEqual(pc.linked(plugin),
                          {self.BASE: 'malloc', self.BASE + 0x10: self.BASE + 0x40})
 
     def test_stub_returns_at_its_trampoline_branch(self):
         # stur; bl impl; ldur; b trampoline (where an svc sits): the b is the stub's return
-        stub = [xp.STUR_X30, b(self.BASE + 4, self.BASE + 0x40, True), xp.LDUR_X30, b(self.BASE + 12, self.BASE + 0x100)]
+        stub = [ph.STUR_X30, b(self.BASE + 4, self.BASE + 0x40, True), ph.LDUR_X30, b(self.BASE + 12, self.BASE + 0x100)]
         img = bytearray(code(stub))
         struct.pack_into('<I', img, 0x40, RET_W)
-        struct.pack_into('<I', img, 0x100, SVC_40)
-        self.assertEqual(xp.reach(bytes(img), self.BASE, 0x200, [self.BASE], {}, stubs={self.BASE})[0], set())
-        self.assertEqual(xp.reach(bytes(img), self.BASE, 0x200, [self.BASE], {})[0], {0x40})
+        struct.pack_into('<I', img, 0x100, SVC_41)
+        self.assertEqual(self.reach(bytes(img), stubs={self.BASE}).svcs, set())
+        self.assertEqual(self.reach(bytes(img)).svcs, {0x41})
 
     def test_indirect_calls_counted(self):
         img = code([0xD63F0100, RET_W])   # blr x8
-        self.assertEqual(xp.reach(img, self.BASE, 0x200, [self.BASE], {})[2], 1)
+        self.assertEqual(self.reach(img).register_calls, 1)
 
     def test_check_refuses_svc_in_callback(self):
         rec = record()
         img = bytearray(rec['images']['plugin0'])
-        struct.pack_into('<II', img, CB_OFF, SVC_40, RET_W)
+        struct.pack_into('<II', img, CB_OFF, SVC_41, RET_W)
         struct.pack_into('<I', img, IMPL_OFF, RET_W)
         rec['images']['plugin0'] = bytes(img)
-        hooks, _ = xp.check_record(rec, IMPLS)
-        reasons, _ = xp.reach_check(rec, hooks, IMPLS)
-        self.assertTrue(any('svc 0x40' in r for r in reasons), reasons)
+        reasons = reach_check(rec)
+        self.assertTrue(any('svc 0x41' in r for r in reasons), reasons)
 
     def test_check_allows_the_game_imports_in_callbacks(self):
         # callback: bl <PLT stub of a hid import>; ret
@@ -596,15 +805,8 @@ class Reach(unittest.TestCase):
         struct.pack_into('<I', img, IMPL_OFF, RET_W)
         rec['images']['plugin0'] = bytes(img)
         hid = '_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj'
-        hooks, _ = xp.check_record(rec, IMPLS)
-        with tempfile.NamedTemporaryFile(delete=False) as f:
-            rec['modules'][2]['file'] = f.name
-        try:
-            with mock.patch.object(xp, 'Nso'), mock.patch.object(xp, 'plt_imports', return_value={plt_at: hid}):
-                refused, _ = xp.reach_check(rec, hooks, IMPLS)
-                allowed, _ = xp.reach_check(rec, hooks, IMPLS, frozenset({hid}))
-        finally:
-            Path(f.name).unlink()
+        with mock.patch.object(pc, 'linked', return_value={plt_at: hid}):
+            refused, allowed = reach_check(rec), reach_check(rec, frozenset({hid}))
         self.assertEqual(refused, [f'the code its hooks reach calls the import {hid}'])
         self.assertEqual(allowed, [])
 
@@ -614,8 +816,7 @@ class Reach(unittest.TestCase):
         struct.pack_into('<II', img, CB_OFF, 0xD40004C1, RET_W)   # svc 0x26
         struct.pack_into('<I', img, IMPL_OFF, RET_W)
         rec['images']['plugin0'] = bytes(img)
-        hooks, _ = xp.check_record(rec, IMPLS)
-        self.assertEqual(xp.reach_check(rec, hooks, IMPLS)[0], [])
+        self.assertEqual(reach_check(rec), [])
 
     def test_check_allows_output_debug_string(self):
         rec = record()
@@ -623,19 +824,18 @@ class Reach(unittest.TestCase):
         struct.pack_into('<II', img, CB_OFF, 0xD40004E1, RET_W)   # svc 0x27
         struct.pack_into('<I', img, IMPL_OFF, RET_W)
         rec['images']['plugin0'] = bytes(img)
-        hooks, _ = xp.check_record(rec, IMPLS)
-        self.assertEqual(xp.reach_check(rec, hooks, IMPLS)[0], [])
+        self.assertEqual(reach_check(rec), [])
 
 
 # ---- patch lines of the three hook kinds
 class Lines(unittest.TestCase):
     def lines(self, rec):
-        hooks, reasons = xp.check_record(rec, IMPLS)
-        self.assertEqual(reasons, [])
+        self.assertEqual(check_record(rec)[1], [])
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'plugin0.img').write_bytes(rec['images']['plugin0'])
             rec['modules'][2]['image'] = 'plugin0.img'
-            return xp.plugin_lines(rec, xp.hooks_of(hooks, 'plugin0'), 'mod_x', d, 'plugin0')
+            reader = read(rec)
+            return xp.set_lines('mod_x', reader.record, reader.hooks, d, reader.record.by_name['plugin0'])
 
     def test_code(self):   # SageWheel's far jump: code lines, the plugin target a seed, the way back an entry
         rec = far_record(back=MAIN + SITE_OFF + 12)
@@ -677,7 +877,8 @@ class Lines(unittest.TestCase):
                     image = dest / 'plugin0.img'
                     image.write_bytes(rec['images']['plugin0'])
                     rec['modules'][2]['image'] = image.name
-                    lines = xp.plugin_lines(rec, [], 'mod_x', dest, 'plugin0')
+                    whole = record_of(rec)
+                    lines = xp.set_lines('mod_x', whole, [], dest, whole.by_name['plugin0'])
                     patch = dest / 'patches.txt'
                     patch.write_text('set mod_x TOTK_MODPATCH_X 0 ordered\n' + '\n'.join(lines), encoding='utf-8')
                     actual = patches.load(patch, mods).plugins['plugin0']['image']
@@ -731,37 +932,55 @@ class Lines(unittest.TestCase):
         img, row = bytearray(rec['images']['plugin0']), 0x8000
         for k in range(3):
             at = row + 0x18 * k
-            struct.pack_into('<4IQ', img, at, xp.STUR_X30, b(PLUGIN + at + 4, PLUGIN + IMPL_OFF, True), xp.LDUR_X30,
+            struct.pack_into('<4IQ', img, at, ph.STUR_X30, b(PLUGIN + at + 4, PLUGIN + IMPL_OFF, True), ph.LDUR_X30,
                              b(PLUGIN + at + 12, PLUGIN + TRAMP_OFF), PLUGIN + CB_OFF)
         rec['images']['plugin0'] = bytes(img)
         pre = bytearray(img)
         pre[row:row + 0x48] = bytes(0x48)
         rec['pre_images'] = {'plugin0': bytes(pre)}
-        starts = xp.init_code(rec, [], 'plugin0')
+        starts = pc.made_by_init(record_of(rec).by_name['plugin0'])
         self.assertEqual(starts, {PLUGIN + row, PLUGIN + row + 0x18, PLUGIN + row + 0x30, PLUGIN + CB_OFF})
+
+    def test_code_the_init_made(self):
+        base, old = PLUGIN, [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]
+        now = [1, 2, NOP, 0x14000001, NOP, 0xD65F03C0, NOP, 0xD61F0200, 0x94000001, NOP, 0, 1, 0x34000001, NOP]
+        module = pr.Module({'name': 'p', 'plugin': True, 'base': base, 'size': 56, 'text_end': 56, 'data_off': 56},
+                           struct.pack('<14I', *now), struct.pack('<14I', *old))
+        self.assertEqual({at - base for at in pc.made_by_init(module)}, {8, 16, 24, 32, 48})
+        self.assertEqual({at - base for at in pc.made_by_init(module, [base + 16])}, {8, 24, 32, 48})
+        module.before = None
+        self.assertEqual(pc.made_by_init(module), set())
+        stub = [ph.STUR_X30, 0x94000001, ph.LDUR_X30, 0x14000001]
+        for words, want in (([NOP, *stub, *quad(base), NOP], {0, 4, 28}), ([NOP] * 4 + stub, {0}), ([*stub, *quad(base + 4), 0, 1], {0, 4, 28}),
+                            ([*stub, *quad(5), 0, 0], {0})):
+            module = pr.Module({'name': 'p', 'plugin': True, 'base': base, 'size': 32, 'text_end': 32, 'data_off': 32},
+                               struct.pack('<8I', *words), bytes(32))
+            self.assertEqual({at - base for at in pc.made_by_init(module)}, want)
 
     def test_yield_loops_are_spin_waits(self):
         # Zonai Fieldworks' hook wrapper takes a byte lock (plugin+0xe3ff4 on 1.4.3): yield; ldaxrb; stxrb; cbnz; tbnz
         # back to the yield. A loop with a yield and a call in it, or a back branch with no yield, is no spin wait.
         ldaxrb, stxrb = 0x085FFC40, 0x08037C41
-        words = [xp.NOP] * 64
-        words[1:6] = [xp.YIELD, ldaxrb, stxrb, 0x35FFFFC3, 0x3707FF80]   # cbnz w3, -8; tbnz w0, #0, -16
-        words[10:14] = [xp.YIELD, 0x94000100, xp.NOP, 0x17FFFFFD]        # yield; bl; nop; b -12
-        words[20:23] = [xp.NOP, xp.NOP, 0x17FFFFFE]                      # b -8
-        img = struct.pack('<64I', *words)
-        self.assertEqual(xp.yield_spins(img, len(img)), {4: [20]})
+        words = [NOP] * 64
+        words[1:6] = [pc.YIELD, ldaxrb, stxrb, 0x35FFFFC3, 0x3707FF80]   # cbnz w3, -8; tbnz w0, #0, -16
+        words[10:14] = [pc.YIELD, 0x94000100, NOP, 0x17FFFFFD]        # yield; bl; nop; b -12
+        words[20:23] = [NOP, NOP, 0x17FFFFFE]                      # b -8
+        self.assertEqual(pc.waiting_loops(mock.Mock(words=tuple(words))), {4: [20]})
+        far = [NOP] * 200
+        far[1], far[129], far[140] = pc.YIELD, 0x17FFFF80, 0x17FFFF75   # b -512 to the yield; b -556, too far
+        self.assertEqual(pc.waiting_loops(mock.Mock(words=tuple(far))), {4: [516]})
 
     def test_hook_on_main_header_keeps_only_its_expect(self):
         # Challenge Mode's Enemy Health Regeneration on an update its table lacks: a replace hook at main+0x0, whose
         # word 1 is main's module header. The write is checked at start; the lift gets no site, orig or seed for it.
         new = b(MAIN, PLUGIN + THUNK_OFF)
         rec = record(writes=[{'module': 'main', 'offset': 0, 'old': 1, 'new': new}])
-        hook = {'kind': 'replace', 'site': 'main+0x0', 'original': '0x00000001', 'target': f'plugin0+{THUNK_OFF:#x}',
-                'trampoline': f'plugin0+{TRAMP_OFF:#x}'}
+        hook = ph.Hook(0, 1, new, 'replace', target=PLUGIN + THUNK_OFF, trampoline=PLUGIN + TRAMP_OFF)
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'plugin0.img').write_bytes(rec['images']['plugin0'])
             rec['modules'][2]['image'] = 'plugin0.img'
-            out = xp.plugin_lines(rec, [hook], 'mod_x', d, 'plugin0')
+            whole = record_of(rec)
+            out = xp.set_lines('mod_x', whole, [hook], d, whole.by_name['plugin0'])
         self.assertIn(f'expect mod_x main 0 00000001 {new:08x}', out)
         self.assertFalse(any(x.startswith(('site', 'orig', 'seed', 'entry')) for x in out), out)
 
@@ -869,8 +1088,8 @@ class PerPlugin(unittest.TestCase):
             raise xp.subprocess.TimeoutExpired(cmd, kw['timeout'], output=b'started', stderr=None)
         xp.subprocess.run = hang
         self.assertEqual(self.real_run(None, self.d / 'h', 0, 7, 'plugin0'), (None, 'its init did not return within 7 s'))
-        xp.subprocess.run = lambda cmd, **kw: SimpleNamespace(returncode=0xC0000005, stdout='x\nFATAL: access violation '
-                                                              '(0xc0000005) at host 1\n', stderr='')
+        xp.subprocess.run = lambda cmd, **kw: SimpleNamespace(returncode=0xC0000005, stdout=b'x\r\nFATAL: access violation '
+                                                              b'(0xc0000005) at host 1\r\n', stderr=b'')
         code, why = self.real_run(None, self.d / 'c', 0, 7, 'plugin0')
         self.assertEqual(why, 'its init crashed the service run: access violation (0xc0000005) at host 1')
 
@@ -879,11 +1098,11 @@ class PerPlugin(unittest.TestCase):
         rec['modules'].append(dict(rec['modules'][2], name='plugin1', base=PLUGIN + 0x100000, ran=False))
         rec['modules'][2]['ran'] = True
         rec['images']['plugin1'] = rec['images']['plugin0']
-        view = xp.ran_view(rec)
-        self.assertEqual([m['name'] for m in view['modules'] if m['plugin']], ['plugin0'])
-        self.assertEqual(set(view['images']), {'plugin0'})
-        whole = record()   # no "ran": every init ran, the record is its own view
-        self.assertIs(xp.ran_view(whole), whole)
+        seen = record_of(rec)
+        self.assertEqual([[m.name for m in some] for some in (seen.loaded, seen.plugins, seen.readable)],
+                         [['plugin0', 'plugin1'], ['plugin0'], ['plugin0']])
+        self.assertIsNone(seen.code_at(PLUGIN + 0x100000))
+        self.assertEqual([m.name for m in record_of(record()).plugins], ['plugin0'])   # no "ran": all did
 
 
 # ---- the generator on those lines
@@ -920,7 +1139,7 @@ class Generator(unittest.TestCase):
         # the image after the init: a stub at 0x4000 (b to a trampoline at 0x2000), an impl at 0x4100, a callback at
         # 0x4200
         img = bytearray(Nso(str(self.plugin_file)).image)
-        struct.pack_into('<4IQ', img, stub, xp.STUR_X30, b(pb + stub + 4, pb + 0x4100, True), xp.LDUR_X30,
+        struct.pack_into('<4IQ', img, stub, ph.STUR_X30, b(pb + stub + 4, pb + 0x4100, True), ph.LDUR_X30,
                          b(pb + stub + 12, pb + 0x2000), pb + 0x4200)
         struct.pack_into('<I', img, 0x4100, RET_W)
         struct.pack_into('<I', img, 0x4200, RET_W)
@@ -1084,7 +1303,7 @@ class Generator(unittest.TestCase):
         pb = self.bases['plugin0']
         m = self.bases['main'] + FN
         new = b(m, pb + 0x4200)
-        t = self.code_table({FN + 4: xp.NOP}, [f'expect mod_x main {FN:x} aa0003f3 {new:08x}',
+        t = self.code_table({FN + 4: NOP}, [f'expect mod_x main {FN:x} aa0003f3 {new:08x}',
                                                f'site mod_x main {FN:x} aa0003f3 {new:08x}',
                                                f'orig mod_x plugin0 2000 main {FN:x}'])
         mod = gen.open_module('main', self.d / 'exefs/main', self.bases['main'], t)
@@ -1228,7 +1447,7 @@ class Generator(unittest.TestCase):
 
     def test_code_copy_keeps_other_sets_sites(self):
         # a cheat on the function's last word stays in the copy; the plugin's nop over the first word is in it
-        t = self.code_table({FN: xp.NOP}, ['set cheat TOTK_CHEAT 0', f'site cheat main {FN + 4:x} aa1303e0 aa1f03e0'])
+        t = self.code_table({FN: NOP}, ['set cheat TOTK_CHEAT 0', f'site cheat main {FN + 4:x} aa1303e0 aa1f03e0'])
         c = self.emit_code(t)
         copy = c[c.index('static void RT_LIFTED fw0_'):]
         self.assertIn('rt_patch_on[1]', copy)
@@ -1259,8 +1478,8 @@ class Generator(unittest.TestCase):
         self.assertIn(f'__attribute__((musttail)) return f_{m + 0x400:x}(CPUB(c));', self.emit_code(t, {m + 0x400}))
 
     def test_code_line_checks_the_original(self):
-        t = self.code_table({FN: xp.NOP})
-        t.codes['main'][FN] = [(0, xp.NOP, 0x12345678)]
+        t = self.code_table({FN: NOP})
+        t.codes['main'][FN] = [(0, NOP, 0x12345678)]
         with self.assertRaises(patches.PatchError):
             patches.check(t, gen.open_module('main', self.d / 'exefs/main', self.bases['main'], t), 'main')
 
