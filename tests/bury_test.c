@@ -79,7 +79,7 @@ static void push(Op o) {        // queue_lock held
     queue[tail & ((1 << 14) - 1)] = o;
     SET(tail, tail + 1);
 }
-static int stop, held_back;
+static int stop, no_more, held_back;     // no_more: nobody is left who would wait for the GPU
 static void step(void) {
     Op o = queue[head & ((1 << 14) - 1)];
     if (o.use) CHECK(GET(o.use->there));
@@ -93,7 +93,7 @@ static void step(void) {
 static void gpu(void *arg) {
     (void)arg;
     uint32_t r = 1;
-    while (!GET(stop) || GET(head) != GET(tail)) {
+    while (!GET(no_more) || GET(head) != GET(tail)) {
         if (GET(head) == GET(tail) || GET(held_back)) { plat_yield(); continue; }
         r = r * 1664525 + 1013904223;
         if (r >> 20 == 0) plat_sleep_ms(1);
@@ -225,7 +225,9 @@ static void together(void) {
         if (c > most) most = c;
     }
     SET(stop, 1);
-    for (int i = 0; i < 5; i++) plat_thread_join(t[i]);
+    for (int i = 1; i < 5; i++) plat_thread_join(t[i]);
+    SET(no_more, 1);
+    plat_thread_join(t[0]);
     printf("%llu submissions, %llu batches with %d command buffers, %d objects made, at most %llu waiting\n", (unsigned long long)issued,
            (unsigned long long)upload_newest(), cbs, made, (unsigned long long)most);
     CHECK(issued > 60 && upload_newest() > 60 && made > 2000 && cbs < 100 && checked > 1000);

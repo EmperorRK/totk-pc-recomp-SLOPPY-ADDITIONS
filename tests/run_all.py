@@ -100,6 +100,7 @@ TESTS = {
     'cheats_files_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'reads folders of made up cheat files, and starts pretended rebuilds'),
     'mods_list_check':          ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'scans folders of made up mods, orders and switches them, stores their patches'),
     'present_units_check':      ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the present path and the frame dump against a pretended driver'),
+    'render_units_check':       ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the memory, submissions and pipelines of the renderer against a pretended driver'),
     'sha256_check':             ('.venv', 'cc', ['--cc', '<cc>'], 'compares runtime/sha256.c with Python, with the SHA instructions and in plain C'),
     'gameplay_tweaks_check':    ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'plays the wheel and A / D tweaks against a pretended game'),
     'cursor_art_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the cursor with zero and pattern stack initialization'),

@@ -169,6 +169,7 @@ static void run(int keep) {
     VkStreams *v = vst_new(keep);
     uint64_t drawn = 0, asked = 0;
     memset(ex, 0, sizeof *ex);
+    memset(known, 0, sizeof known);
     ex->pipe = objects[0], ex->pass_w = 640, ex->pass_h = 360;
     new_cb(d, v);
     commands = looks = 0;
