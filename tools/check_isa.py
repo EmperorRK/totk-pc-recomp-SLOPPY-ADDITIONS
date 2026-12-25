@@ -50,7 +50,8 @@ def find_objdump():
 
 
 def is_newer(mnemonic, line):
-    return (mnemonic in NEWER or mnemonic.startswith('v') and mnemonic not in OLD_WITH_V
+    # llvm-objdump writes the size of the operands behind the name: mulxq, andnl, movbew.
+    return (mnemonic in NEWER or mnemonic[-1:] in 'bwlq' and mnemonic[:-1] in NEWER or mnemonic.startswith('v') and mnemonic not in OLD_WITH_V
             or WIDE_REGISTER.search(line) is not None)
 
 
