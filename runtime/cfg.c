@@ -1762,7 +1762,7 @@ static const CfgMeta metas[] = {
     {"VERT_PLUS", "0", "0|1", LIVE},   // resolution.c res_fov_live
     {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART},   // player_fade.c: the player pack romfs.c serves at start
     {"ANISO", "game", "game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
-    // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
+    // colour adjustment (vk_color_grade.c); the preset is the menu's, the four values are the former names of COLOR_SDR_*
     // default, neutral, punchy, filmic, lulu, daydream, custom or a file of color-presets/ (Name.ini)
     {"COLOR_PRESET", "default", NULL, LIVE},
     {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE},

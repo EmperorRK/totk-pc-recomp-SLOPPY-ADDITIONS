@@ -1,5 +1,5 @@
 #version 450
-// HDR10 encode on the present (runtime/vk_hdr.c vk_hdr_encode): the game's picture, crop rectangle at offset, linear
+// HDR10 encode on the present (runtime/vk_hdr_pass.c vk_hdr_encode): the game's picture, crop rectangle at offset, linear
 // Rec. 709 with the HUD's white at 1.0 (an sRGB view decodes the 8-bit window texture), into an RGBA16F image of PQ
 // code values in Rec. 2020 that FSR 1 or the blit then scale into the HDR10 swapchain. p.x: nits of 1.0, p.y: the
 // display's peak in nits, p.z: 1 when the source holds sRGB-encoded values in a UNORM format.

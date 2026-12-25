@@ -137,7 +137,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   Without any matching layout the output falls back to 16:9. The `aspect` setting (`fit`, the default; `stretch`) decides what the present does
   when the window's shape differs from the output's: `fit` letterboxes, where a 16:9 game in a wider window used to be
   stretched.
-- HDR (`hdr = 1`, `vk_hdr.c`). The game tonemaps its scene into an r11g11b10f target, upscales it and draws the HUD
+- HDR (`hdr = 1`, `vk_hdr.c`, `vk_hdr_shader.c`, `vk_hdr_pass.c`). The game tonemaps its scene into an r11g11b10f target, upscales it and draws the HUD
   into another float target, and a last draw copies that into the 8-bit sRGB window texture it presents. With HDR on,
   the tonemap's fragment shader (recognised by its constants and resource names, not a hash) runs as
   `shaders/hdr_tonemap.frag`, which keeps highlights up to the display's peak; the present reads the float target the

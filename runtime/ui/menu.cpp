@@ -1506,7 +1506,7 @@ static const char *present_note(void) {
 }
 
 // ---- the tabs
-// Colour adjustment (vk_color.c): a profile writes the four values (STS78721's presets, issue #136); moving one of them
+// Colour adjustment (vk_color_grade.c): a profile writes the four values (STS78721's presets, issue #136); moving one of them
 // makes the profile Custom.
 // Legacy rows_color() retired in favour of tab_color() (Milestone 1 Plan C).
 static void __attribute__((unused)) rows_color(void) {

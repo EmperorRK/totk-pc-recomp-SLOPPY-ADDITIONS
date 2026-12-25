@@ -1,8 +1,8 @@
 #version 450
-// Clean-room HDR tonemap fragment shader for TotK (runtime/vk_hdr.c vk_hdr_shader_swap puts it in place of the
+// Clean-room HDR tonemap fragment shader for TotK (runtime/vk_hdr_shader.c vk_hdr_shader_swap puts it in place of the
 // translated tonemap pass when TOTK_HDR=1).
 //
-// Inputs match the game's translated tonemap shader so vk_hdr.c can remap bindings by name:
+// Inputs match the game's translated tonemap shader so vk_hdr_shader.c can remap bindings by name:
 // - fp_t_tcb_8: bloom (clamped to 10000 as the game does)
 // - fp_t_tcb_A: linear scene radiance
 // - fp_c1.v[0]: tonemap weights, fp_c3.v[0]: saturation grade parameters

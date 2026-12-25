@@ -1,5 +1,5 @@
 #version 450
-// The in-game menu on an HDR10 swapchain (runtime/vk_hdr.c vk_hdr_ui_compose): ImGui drew it into an RGBA8 image,
+// The in-game menu on an HDR10 swapchain (runtime/vk_hdr_pass.c vk_hdr_ui_compose): ImGui drew it into an RGBA8 image,
 // premultiplied sRGB colour over a clear 0; this turns each pixel back into its colour, puts its white at p.x nits and
 // writes the PQ code with its coverage, which the pipeline blends over the picture (in PQ code values, as the menu
 // blends in sRGB code values on an SDR swapchain). PQ: SMPTE ST 2084; Rec. 709 to Rec. 2020: ITU-R BT.2087.

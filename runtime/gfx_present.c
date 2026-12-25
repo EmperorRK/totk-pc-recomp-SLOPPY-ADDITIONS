@@ -1479,7 +1479,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
                      VK_ACCESS_2_TRANSFER_WRITE_BIT);
     }
     // Scene-stage colour grading runs pre-HUD (vk_color_grade.c); on present we only encode PQ (HDR10) or
-    // sRGB + dither for 10-bit SDR float HUD targets (old post-HUD vk_color_record is retired per Plan C).
+    // sRGB + dither for 10-bit SDR float HUD targets.
     VkProfSpan p_enc = vk_prof_present_begin(cb, slot, PROF_COLOR_SDR10);
     VkImage graded = !general ? VK_NULL_HANDLE : g_sc_hdr ? vk_hdr_encode(cb, slot, src, fmt, rect)
                                                          : vk_color_sdr10_encode(cb, slot, src, fmt, rect);
@@ -1659,7 +1659,6 @@ void gfx_window_release_vk(void) {
         menu_vk_release();
         vk_fsr_release();
         vk_scale_release();
-        vk_color_release();
         vk_color_grade_release();
         vk_hdr_release();
         vk_contact_release();

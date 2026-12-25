@@ -100,7 +100,7 @@ void gfx_shader_release_private(const GfxShader *s);
 const GfxShader *gfx_shader_own(const uint32_t *spirv, uint64_t words, const char *res_json);   // never freed; NULL: bad SPIR-V
 const uint32_t *gfx_shader_spirv(const GfxShader *s, uint64_t *words);
 const char *gfx_shader_reflection(const GfxShader *s);    // in the form gfx_shader_own takes
-void vk_hdr_shader_swap(uint32_t **spirv, uint64_t *words);   // vk_hdr.c: every fragment shader on its way into the cache;
+void vk_hdr_shader_swap(uint32_t **spirv, uint64_t *words);   // vk_hdr_shader.c: every fragment shader on its way into the cache;
                                                           // the game's tonemap becomes ours in HDR (malloc'd)
 const GfxShader *vk_cel_make_variant(const GfxShader *s, const char *res_json);   // vk_cel.c: a cel-shaded one with smooth
                                                           // light, NULL for others
