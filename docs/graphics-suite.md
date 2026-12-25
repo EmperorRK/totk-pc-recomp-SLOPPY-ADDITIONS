@@ -127,6 +127,11 @@ Full-resolution **XeGTAO** horizon-based AO with a depth-aware bilateral denoise
   on the **Lighting** tab (Ambient occlusion).
 - **Cost:** 0.97 ms, 6 % of the custom cost.
 - **Caveat:** it is full resolution, unlike the half-resolution SSR/SSGI.
+- **The game's own occlusion** (`game_ao`, percent kept, 100 by default; Lighting tab, Ambient occlusion): the game
+  works out an occlusion of its own at quarter size, copies it into the blue of lighting target 0, and its composite
+  scales the ambient light of most surfaces with it. Players report dark edges and flicker on far buildings at high
+  resolutions from it (issue #435). Below 100 a half-size pass right before the composite pulls it toward none
+  (`vk_game_ao.c`), so XeGTAO or the ray-traced occlusion can take its place.
 
 ### Anti-aliasing and downscaling
 
@@ -828,7 +833,7 @@ the HeapDef, so the range itself is the only lever there is.
 | Free camera | `freecam_patch` `freecam_pad` `freecam_key` `freecam_move_speed` `freecam_turn_speed` `freecam_roll` `freecam_orbit` `freecam_invert_y` `freecam_smooth` `freecam_time_scale` `freecam_time_scope` `freecam_hide_hud` `freecam_fov` `freecam_path_duration` `freecam_path_ease` `freecam_path_even` `freecam_path_loop` `freecam_follow` `freecam_look_at` `freecam_player_look` `freecam_orbit_speed` `freecam_level_flight` `freecam_dolly_zoom` `freecam_sway` `freecam_guides` `freecam_photo_buttons` `freecam_aim_height` `freecam_walls` `freecam_readout` `freecam_flight_smooth` |
 | Screenshots | `screenshot_key` `screenshot_pad` `screenshot_size` `screenshot_crop` `screenshot_timer` `screenshot_clean` `screenshot_hide_hud` `pad_photo_full` |
 | Photo DoF | `dof_enable` `dof_style` `dof_focus_dist` `dof_focus_mode` `dof_aperture` `dof_max_blur` `dof_bokeh_gain` `dof_near_blur` |
-| AO | `gtao_quality` `gtao_strength` `gtao_radius` `gtao_debug` |
+| AO | `gtao_quality` `gtao_strength` `gtao_radius` `gtao_debug` `game_ao` |
 | AA / downscale | `smaa` `downscaler` `sharpness` |
 | Screen-space RT | `ssr_quality` `ssr_strength` `ssgi_quality` `ssgi_bounce` `ssrt_debug` |
 | Sun rays | `sun_shafts` `shafts_debug` |

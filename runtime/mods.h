@@ -17,7 +17,13 @@ enum { MOD_ROMFS = 1, MOD_EXEFS = 2, MOD_SUBSDK = 4, MOD_CHEATS = 8, MOD_ARCHIVE
 enum { MOD_PATCH_ON, MOD_PATCH_OFF, MOD_PATCH_STALE };   // ModPatch.state: served, switched off, made from other files
 // The port's own changes to what a mod does (ModPatch.code): code in the game, no files, so they switch at once
 enum { MOD_PATCH_POSE_WHEEL = 1 };     // zgw_wheel.c: ZGW's pose menu in the ability wheel's Map slot
-enum { MOD_PATCH_POSE_PLAY = 2 };      // zgw_wheel.c: the pose picked in it, held in normal play
+enum {                                 // zgw_play.c
+    MOD_PATCH_POSE_PLAY = 2,           // the pose picked in it, held in normal play
+    MOD_PATCH_FACE_PLAY,               // the expression picked in it, in normal play
+    MOD_PATCH_AUTO_GEAR,               // the gear Link carries hides while nothing is going on
+    MOD_PATCH_AUTO_HOOD,               // the hood goes up in rain, snow and cold
+    MOD_PATCH_IDLE_POSES,              // a pose now and then while he is left alone
+};
 enum { MOD_PATCHES_MAX = 30 };         // per mod; romfs.c MOD_PRIO leaves this many steps between two mods
 typedef struct {
     char romfs[2048];                  // UTF-8 path of its RomFS root; "" for one of the port's own code patches
@@ -129,6 +135,7 @@ uint64_t mods_patch_tex_kib(void);
 const char *mods_dir(void);        // the folder scanned (default: <dir of totk.exe>/mods)
 int mods_count(void);
 int mods_zgw_name(const char *name);   // whether a mod folder or archive name is ZGW's ("ZGW", "ZGW-1.0.8.tkcl")
+const char *mods_zgw_poses(void);  // the pose list (zgw-pose-wheel.json) of the mod the code patches run for; NULL none
 int mods_zgw_on(void);             // 1 when this run plays with ZGW: its folder switched on at start, or its heap policy built in
 ModInfo *mods_at(int i);           // 0 = top of the order; NULL out of range
 // Menu edits (present path). They change the list mods_at shows and write TOTK_MODS_ORDER / TOTK_MODS_DISABLED with

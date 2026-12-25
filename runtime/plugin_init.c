@@ -745,6 +745,15 @@ unsigned plugins_pose_options(void) {
     if (!pose_options || !plat_mem_read(pose_options, v, sizeof v) || v[0] > 1 || v[1] > 63) return 0;
     return v[1] | (v[0] << 6);
 }
+// Every frame ZGW 1.0.8 reads the switches of its hidden gear from the save into that mask, by calling the game function whose
+// address it keeps at +0x1a3018 (manager, uint32_t *out, handle, member) from +0x44348. Returns where that address is
+// kept and in *back where the call returns to, by which the read of the mask is told from its other reads; NULL without
+// a known ZGW.
+uint64_t *plugins_zgw_gear_read(uint64_t *back) {
+    if (!pose_options) return NULL;
+    *back = pose_options - 0x1a2ec4ull + 0x4434cull;
+    return (uint64_t *)(uintptr_t)(pose_options - 0x1a2ec4ull + 0x1a3018ull);
+}
 // ZGW's weapon placement table (plugin image +0xc5550, 116 entries of 0x38 bytes: weapon name pointer,
 // default/vanilla position and rotation). 0 when ZGW did not load.
 uint64_t plugins_zgw_placement_table(void) {

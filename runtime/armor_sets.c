@@ -44,6 +44,7 @@
 #include "host.h"
 #include "input.h"
 #include "layout.h"
+#include "mods.h"
 #include "platform/platform.h"
 #include "spawner.h"
 #include "ui_text.h"
@@ -125,6 +126,7 @@ static _Atomic int browser, sets_enabled;
 static _Atomic int want_pins, want_pins_save, want_next, want_back, want_refresh = 1;
 static _Atomic int want_wear = -1, want_save = -1;
 static _Atomic uint64_t want_hood;   // plat_now_ns of the hood key's press, 0 for none
+static _Atomic int want_hood_up = -1;   // -1 the other way, else 1 up, 0 down
 static _Atomic uint64_t shown_ns;
 
 static const char *const auto_word[ARMOR_AUTO_COUNT] = {"never", "depths", "cold", "hot", "night"};
@@ -149,6 +151,12 @@ static const char *hood_partner(const char *actor) {
         for (int s = 0; s < 2; s++)
             if (!strcmp(hoods[i][s], actor)) return hoods[i][!s];
     return NULL;
+}
+
+static int hood_raised(const char *actor) {
+    for (size_t i = 0; i < sizeof hoods / sizeof *hoods; i++)
+        if (!strcmp(hoods[i][0], actor)) return 1;
+    return 0;
 }
 
 // Whether two names are the same piece: a set saved with the hood up is still worn with it down
@@ -240,11 +248,19 @@ int armor_hood_available(void) { return game && rt_patch_set("armor_sets") >= 0;
 // A key or a combo is set for the hood
 static int armor_hood_bound(void) {
     const char *key = cfg_value("TOTK_HOOD_KEY"), *pad = cfg_value("TOTK_HOOD_PAD");
-    return (*key && strcasecmp(key, "none")) || (*pad && strcasecmp(pad, "none"));
+    return mods_code_patch_on(MOD_PATCH_AUTO_HOOD) || (*key && strcasecmp(key, "none")) || (*pad && strcasecmp(pad, "none"));
 }
 
 void armor_hood_request(void) {
-    if (armor_hood_available()) atomic_store(&want_hood, plat_now_ns());
+    if (!armor_hood_available()) return;
+    atomic_store(&want_hood_up, -1);
+    atomic_store(&want_hood, plat_now_ns());
+}
+
+void armor_hood_put(int up) {
+    if (!armor_hood_available()) return;
+    atomic_store(&want_hood_up, up != 0);
+    atomic_store(&want_hood, plat_now_ns());
 }
 
 // ---- the setting: the patch set follows it
@@ -747,6 +763,7 @@ static int next_set(void) {
 // heat counts its levels from 1, so 1 is comfortable and 2 is the Gerudo Desert at noon. (Death Mountain's burning is
 // fire, a separate resistance, not heat.)
 static _Atomic int temp_heat = -1, temp_cold = -1;
+int armor_cold(void) { return atomic_load(&temp_cold) >= 1; }
 static _Atomic uint64_t temp_ns;   // when the values were last stored (they stop while the game is paused)
 
 static void host_temperature(Cpu *c) {
@@ -928,6 +945,7 @@ static void dye_step(Cpu *c) {
 // The hood key (TOTK_HOOD_KEY / TOTK_HOOD_PAD): writes the partner's name into the worn head's entry and, once the
 // queued write has landed, dresses the head anew. Not in a menu, a dialogue or a loading screen, nor while a change of
 // clothes is landing; a press that finds no chance within a second is dropped.
+// armor_hood_put (zgw_play.c, the hood that follows the weather) waits as long as it takes, and says nothing without a hood.
 #define HOOD_WAIT_NS 1000000000ull
 static struct { const char *to; int entry, frames; } hood;
 static void hood_step(Cpu *c) {
@@ -955,19 +973,21 @@ static void hood_step(Cpu *c) {
             rt_log("armor hood: the game did not take %s in time", hood.to);
             hood.to = NULL;
         }
-    } else if (plat_now_ns() - at > HOOD_WAIT_NS) {
+    } else if (plat_now_ns() - at > HOOD_WAIT_NS && atomic_load(&want_hood_up) < 0) {
         atomic_store(&want_hood, 0);
         rt_log("armor hood: not now; the press is dropped");
     } else if (!job.active && frame_step_world_us() >= 0 && !menu_ui_focus(scr, sizeof scr, &node) && ctx_get(c, &x)) {
+        int up = atomic_load(&want_hood_up);
         atomic_store(&want_hood, 0);
         const char *to = NULL;
         if (worn_index(c, &x, ARMOR_HEAD, &i) && i >= 0 && list_name(c, &x, i, name)) to = hood_partner(name);
+        if (to && up >= 0 && hood_raised(name) == up) to = NULL;   // it is that way already
         if (to) {
             // list_name left the entry's handle at scratch+0x20
             ST64(SCRATCH + 0x60, (uint64_t)(uintptr_t)to);
             rt_call(c, G(game->set_string), 4, x.mgr, SCRATCH + 0x60, SCRATCH + 0x20, (uint64_t)0x25efa387);
             hood.to = to, hood.entry = i, hood.frames = 0;
-        } else {
+        } else if (up < 0) {
             menu_toast(UI_MENU_HOOD_NONE, 2500);
         }
     }
@@ -1119,6 +1139,8 @@ int armor_pouch_snapshot(ArmorPouch *out) { (void)out; return 0; }
 int armor_sets_live(void) { return 0; }
 int armor_hood_available(void) { return 0; }
 void armor_hood_request(void) {}
+void armor_hood_put(int up) { (void)up; }
+int armor_cold(void) { return 0; }
 void armor_sets_state(ArmorState *out) { memset(out, 0, sizeof *out), out->current = out->last = -1; }
 void armor_sets_refresh(void) {}
 void armor_sets_pins(void) {}

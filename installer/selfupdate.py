@@ -37,6 +37,9 @@ Everything lives in <install>/build-cache/update/:
                     a line "== <version> (<date>)". Written by check when a newer release is found and kept after the
                     update, so the first start of the new release can still show it.
     setup/          the staged setup folder (a release folder, layout.is_release) while state is ready
+    setup-2/ ...    used in its place (up to setup-9) when Windows will not delete what an earlier update left in
+                    setup/; every later command tries to delete the leftovers again (clean)
+    stage.txt       the name of the staged folder when it is not setup (stage_folder, runtime/update.c stage_name)
     lock            held while a command runs, so the menu's button and the start's automatic check never overlap
     *.zip.part      a download in progress
 
@@ -59,6 +62,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -78,6 +82,8 @@ FORMAT = 1
 FOLDER = Path('build-cache', 'update')
 STATUS = 'status.json'
 STAGE = 'setup'
+STAGES = (STAGE,) + tuple(f'{STAGE}-{n}' for n in range(2, 10))   # the later ones when an earlier one is stuck
+STAGE_NAME = 'stage.txt'
 NOTES = 'notes.txt'
 NOTES_MAX = 48 << 10             # the menu shows the notes as one description; older releases past this are cut
 ASSET = re.compile(r'-update-windows\.zip$', re.IGNORECASE)   # the small download of releases up to 1.3.7
@@ -240,9 +246,79 @@ def full_asset(release):
                 None)
 
 
+def make_writable(path):
+    """Clear the read-only flag, which stops Windows from deleting a file or folder."""
+    os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE)
+
+
+def unlink(path):
+    """Delete a file, a read-only one too."""
+    try:
+        path.unlink()
+    except PermissionError:
+        make_writable(path)
+        path.unlink()
+
+
+def remove_tree(path):
+    """Delete a folder with everything that can be deleted in it, read-only files too. Returns None once it is gone,
+    else the first error: what Windows said and the file it said it about."""
+    errors = []
+
+    def failed(func, name, exc):
+        if isinstance(exc, FileNotFoundError):
+            return
+        if func in (os.unlink, os.rmdir) and isinstance(exc, PermissionError):
+            try:
+                make_writable(name)
+                func(name)
+                return
+            except OSError as e:
+                exc = e
+        errors.append(exc)
+
+    try:   # first, so a folder that is only partly deleted never passes for a staged release
+        unlink(path / 'VERSION')
+    except OSError:
+        pass   # not there, or the deletion below reports it
+    shutil.rmtree(path, onexc=failed)
+    if not os.path.lexists(path):
+        return None
+    return str(errors[0]) if errors else f'{path} is still there after it was deleted'
+
+
+def stage_folder(dest):
+    """The staged setup's folder: the one stage.txt names, else setup."""
+    base = folder(dest)
+    try:
+        name = (base / STAGE_NAME).read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeDecodeError):
+        name = STAGE
+    return base / (name if name in STAGES else STAGE)
+
+
+def new_stage(dest, local='', latest=''):
+    """A folder name that is free for a new staged setup, recorded in stage.txt: setup, or the next one when something
+    in it cannot be deleted. The reason goes to the failure log, and the update goes on. Raises UpdateError."""
+    base, first = folder(dest), None
+    for name in STAGES:
+        stage = base / name
+        problem = remove_tree(stage)
+        if problem is None:
+            if name == STAGE:
+                (base / STAGE_NAME).unlink(missing_ok=True)
+            else:
+                (base / STAGE_NAME).write_text(name + '\n', encoding='utf-8', newline='\n')
+                log_failure(dest, 'cleanup', f'an earlier update left a folder that cannot be deleted: {first}\n'
+                                             f'   this update goes on in {stage}', local, latest)
+            return stage
+        first = first or problem
+    raise UpdateError(f'the folders earlier updates left cannot be deleted: {first}')
+
+
 def staged_version(dest):
     """The release of the staged setup folder, '' when there is none."""
-    stage = folder(dest) / STAGE
+    stage = stage_folder(dest)
     if not layouts.is_release(stage):
         return ''
     try:
@@ -252,8 +328,8 @@ def staged_version(dest):
 
 
 def clean(dest, keep_stage=False):
-    """Remove what an earlier command left: partial downloads, the zip, and the staged setup unless keep_stage. A file
-    still open (the staged setup's window running) stays for the next run."""
+    """Remove what an earlier command left: partial downloads, the zip, and every staged setup but, with keep_stage, the
+    current one. A file still open (the staged setup's window running) stays for the next run."""
     base = folder(dest)
     if not base.is_dir():
         return
@@ -263,8 +339,15 @@ def clean(dest, keep_stage=False):
                 p.unlink()
             except OSError:
                 pass
+    current = stage_folder(dest) if keep_stage else None
+    for name in STAGES:
+        if base / name != current:
+            remove_tree(base / name)
     if not keep_stage:
-        shutil.rmtree(base / STAGE, ignore_errors=True)
+        try:
+            (base / STAGE_NAME).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # ---- download and stage -----------------------------------------------------------------------------------------
@@ -338,7 +421,7 @@ def unpack(zip_path, stage):
             out = stage.joinpath(*rel.parts)
             out.parent.mkdir(parents=True, exist_ok=True)
             if out.exists() or out.is_symlink():
-                out.unlink()
+                unlink(out)
             with z.open(info) as src, open(out, 'wb') as dst:   # the zip checks each member's CRC as it reads
                 shutil.copyfileobj(src, dst, CHUNK)
 
@@ -371,10 +454,7 @@ def toolchain_problem(stage):
 
 def stage_update(root, dest, zip_path):
     """The staged setup: a hard-linked copy of root (the build kit) with the download over it. Raises UpdateError."""
-    stage = folder(dest) / STAGE
-    shutil.rmtree(stage, ignore_errors=True)
-    if stage.exists():
-        raise UpdateError(f'{stage} is in use')
+    stage = new_stage(dest)
     link_tree(root, stage, layouts.KIT_ITEMS)
     unpack(zip_path, stage)
     if not layouts.is_release(stage):
@@ -527,22 +607,19 @@ def stage_full(root, dest, z, status, fetcher=None):
     if fetcher is not None:
         status.set(state='downloading', done=fetcher.fetched,
                    size=fetcher.fetched + sum(ends[o] - o for o in needed))
-    stage = folder(dest) / STAGE
-    shutil.rmtree(stage, ignore_errors=True)
-    if stage.exists():
-        raise UpdateError(f'{stage} is in use')
+    stage = new_stage(dest, status.fields['local'], status.fields['latest'])
     link_tree(root, stage, layouts.KIT_ITEMS)
     keep = set(by_rel)
     for f in [p for p in stage.rglob('*') if p.is_file()]:
         if f.relative_to(stage).as_posix() not in keep:
-            f.unlink()
+            unlink(f)
     for info, rel in sorted(need, key=lambda m: m[0].header_offset):
         if fetcher is not None:
             fetcher.limit = run_end[info.header_offset]
         out = stage.joinpath(*rel.parts)
         out.parent.mkdir(parents=True, exist_ok=True)
         if out.exists() or out.is_symlink():
-            out.unlink()
+            unlink(out)
         h = hashlib.sha256()
         with z.open(info) as src, open(out, 'wb') as dst:   # the zip checks each member's CRC as it reads
             for block in iter(lambda: src.read(CHUNK), b''):
@@ -672,7 +749,7 @@ def prepare_small(root, dest, asset, status, opener=urllib.request.urlopen):
         stage = stage_update(Path(root), Path(dest), zip_path)
         problem = toolchain_problem(stage)
         if problem:
-            shutil.rmtree(stage, ignore_errors=True)
+            remove_tree(stage)
         return problem
     finally:
         try:
@@ -767,7 +844,7 @@ def apply(dest, pid, popen=subprocess.Popen, wait=wait_for_exit):
     installed = local_release(layouts.kit_folder(dest))
     status = Status(dest, installed)
     status.fields.update({k: v for k, v in read_status(dest).items() if k in status.fields and k != 'local'})
-    stage = folder(dest) / STAGE
+    stage = stage_folder(dest)
     version = staged_version(dest)
     if not version or not updatecheck.newer(installed, version):
         status.set(state='error', error='no staged update newer than this install')

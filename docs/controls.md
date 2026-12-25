@@ -155,7 +155,10 @@ On game 1.2.1 and 1.4.3, one gamepad button or combo, or one key, runs the free 
 So you can go back and forth to correct the framing or change Link's clothes: position, angle, roll and zoom stay. A
 note at the top of the picture says so when a flight starts and at its first lock. *Leave the free camera* on the Free
 camera page, or the optional `freecam_exit_pad` and `freecam_exit_key` (both `none` by default), leave as well, for a
-pad whose button sends no long press.
+pad whose button sends no long press; the menu offers the Home button, among others.
+
+To do it all with taps, turn on *Free camera button also leaves* on the Keybinds tab (`freecam_cycle = 1`): the tap on a
+locked view then goes back to the game's camera, so one button, Home for example, goes through flying, locked and off.
 
 It is off by default: turn on *Free camera* on *Camera › Free camera* (`freecam_patch = 1`) and restart. `freecam_pad`
 defaults to `capture` (a Switch Pro Controller's Capture button, Share on an Xbox Series pad, or the DualSense's mute
@@ -254,6 +257,9 @@ tab and live.
 `anim_key` or `anim_pad` (`none`, `l+r+north` or `zl+zr+north`), both `none` by default, plays the animation saved as
 favorite on the Poses page (Camera tab), or stops the one that plays ([poses.md](poses.md)). Both are on the Keybinds
 tab and live.
+
+`zgw_pose_key` or `zgw_pose_pad` (`none`, `l+r+west` or `zl+zr+west`), both `none` by default, steps through ZGW's poses
+while you play with ZGW ([poses.md](poses.md#zgws-poses)). Both are on the Keybinds tab and live.
 
 `hood_key` or `hood_pad` (`none`, `l+r+east` or `zl+zr+east`), both `none` by default, lowers or raises
 the Hylian Hood in play, on game 1.2.1 and 1.4.3, at every upgrade level and without a visit to Cece in Hateno Village.
@@ -462,8 +468,10 @@ Both settings live under **Port hotkeys** on the **Keybinds** tab and change liv
 or `+`-joined combo of pad names plus `guide`/`home` (for example `guide`, `capture`, `l+r`, or `none`); unlike the
 free camera combo, the buttons keep their own game function. `screenshot_key` takes any key or mouse button from the
 [Remapping](#remapping) list or `none`; while it is set it presses no Switch binding. Screenshots work in play and in
-the free camera, and are ignored while the settings menu or a text entry is open. Note that Steam Input or OS overlays
-may intercept the Home / Guide button or hide Capture/Share unless Steam Input is disabled for the game.
+the free camera, and are ignored while the settings menu or a text entry is open. When `freecam_pad` is the same button,
+it runs the free camera and takes no picture; the same goes for `freecam_exit_pad` while the free camera is on. Note
+that Steam Input or OS overlays may intercept the Home / Guide button or hide Capture/Share unless Steam Input is
+disabled for the game.
 
 ## Gameplay tweaks
 

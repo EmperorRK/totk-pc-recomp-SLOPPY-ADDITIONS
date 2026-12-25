@@ -96,6 +96,8 @@ void armor_sets_pins(void);                      // put the pieces pinned in the
 void armor_sets_pins_save(void);                 // save them, with the pieces worn next to them, as the first empty set
 int armor_hood_available(void);                  // this build can put the worn headgear's hood up and down
 void armor_hood_request(void);                   // input.c, TOTK_HOOD_KEY / _PAD: the hood the other way
+void armor_hood_put(int up);        // up or down by itself: nothing when it is that way already, or without a hood
+int armor_cold(void);                // 1 where Link is cold without protection, by the last reading
 void armor_sets_hotkey(int back);                // input.c: 0 the next set, 1 the outfit worn before
 void armor_sets_wear(int set);                   // the menu: put set 0..ARMOR_SETS-1 on
 void armor_sets_save(int set);                   // the menu: what Link wears becomes that set

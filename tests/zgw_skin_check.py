@@ -229,6 +229,26 @@ class Strokes(unittest.TestCase):
         out = zgw_skin.fill(skin, m)
         self.assertLess(np.abs(out[280:345, 880:1170] - (160, 120, 95)).max(), 3)
 
+    def test_navel_moves_into_its_hollow(self):
+        import zgw_skin
+        y, x = np.mgrid[:2048, :2048]
+        for tone in ((157, 121, 93), (67, 78, 78)):
+            skin = np.full((2048, 2048, 3), tone, np.float32)
+            skin[((x - 1024) / 8.0) ** 2 + ((y - 641) / 6.5) ** 2 <= 1] += 6            # the pale patch
+            skin[((x - 1024) / 4.5) ** 2 + ((y - 636) / 6.0) ** 2 <= 1] = np.array(tone) * 0.66   # the dot
+            m, hits = zgw_skin.find_paint(skin, 20)
+            self.assertEqual(hits, 1)
+            clean = zgw_skin.fill(skin, m)
+            self.assertLess(np.abs(clean[600:670, 990:1060] - tone).max(), 3)
+            out = zgw_skin.shade_navel(clean)
+            lum = out[600:670, 990:1060].mean(2)
+            row, col = np.unravel_index(lum.argmin(), lum.shape)
+            self.assertLessEqual(abs(row + 600 - 627), 1)     # deepest where the mesh and the normal map are
+            self.assertLessEqual(abs(col + 990 - 1024), 1)
+            self.assertEqual(int(out[627, 1024].argmax()), int(np.argmax(tone)))        # the tone keeps its hue
+            self.assertLess(np.abs(out[641:670, 990:1060] - clean[641:670, 990:1060]).max(), 1)   # nothing below it
+            self.assertLess(np.abs(np.diff(lum, axis=0)).max(), 0.2 * np.mean(tone))    # a soft edge
+
     def test_fill_stays_on_the_island(self):
         import zgw_skin
         img = np.zeros((128, 128, 3), np.float32)

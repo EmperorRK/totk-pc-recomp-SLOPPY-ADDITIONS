@@ -15,6 +15,7 @@
 // lists below. Special variants of an enemy (lookouts, riders, ambushes, armies, story bosses) are neither changed nor drawn.
 #include "randomizer.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -113,14 +114,14 @@ typedef struct {
 
 typedef struct {
     Byml b;
-    int key[13];
+    int key[14];
     Placed *a;
     uint32_t n;
     uint32_t *bucket, mask;   // actor index + 1 by hash
 } File;
-enum { K_ACTORS, K_GYAML, K_HASH, K_DYNAMIC, K_SCALE, K_LINKS, K_PRESENCE, K_NAME, K_WATER, K_DST, K_REFERENCE, K_REFERENCES, K_AIGROUPS };
-static const char *const key_names[13] = {"Actors", "Gyaml", "Hash", "Dynamic", "Scale", "Links", "Presence", "Name", "IsInWater",
-                                          "Dst", "Reference", "References", "AiGroups"};
+enum { K_ACTORS, K_GYAML, K_HASH, K_DYNAMIC, K_SCALE, K_LINKS, K_PRESENCE, K_NAME, K_WATER, K_DST, K_REFERENCE, K_REFERENCES, K_AIGROUPS, K_ROTATE };
+static const char *const key_names[14] = {"Actors", "Gyaml", "Hash", "Dynamic", "Scale", "Links", "Presence", "Name", "IsInWater",
+                                          "Dst", "Reference", "References", "AiGroups", "Rotate"};
 
 // The count of the node at off when it is of type and all in the file (entry: bytes per entry behind the head), else 0
 static uint32_t node(const Byml *b, uint32_t off, uint8_t type, uint32_t entry) {
@@ -185,11 +186,11 @@ static void file_close(File *f) {
 static int file_open(File *f, const uint8_t *p, size_t n) {
     memset(f, 0, sizeof *f);
     if (n > (64u << 20) || !byml_open(&f->b, p, n) || f->b.big) return 0;
-    for (int k = 0; k < 13; k++) f->key[k] = -1;
+    for (int k = 0; k < 14; k++) f->key[k] = -1;
     uint32_t keys = node(&f->b, f->b.keys, BY_TABLE, 4);
     for (uint32_t i = 0; i < keys; i++) {
         const char *s = byml_table(&f->b, f->b.keys, i);
-        for (int k = 0; s && k < 13; k++)
+        for (int k = 0; s && k < 14; k++)
             if (!strcmp(s, key_names[k])) f->key[k] = (int)i;
     }
     const uint8_t *e = dict_at(f, f->b.root, f->key[K_ACTORS]);
@@ -512,4 +513,70 @@ int rand_rewrite(const RandPools *p, unsigned on, uint32_t seed, const uint8_t *
     }
     *out = o.p, *out_n = o.n, *counts = c;
     return 1;
+}
+
+// ---- ZGW's chest mimics
+
+#define MIMIC "Enemy_ZGW_ChestMimic"
+
+int zgw_mimics_mode(void) {
+    const char *v = cfg_value("TOTK_ZGW_MIMICS");
+    return !strcmp(v, "fewer") ? MIMICS_FEWER : !strcmp(v, "more") ? MIMICS_MORE : !strcmp(v, "off") ? MIMICS_OFF : 0;
+}
+
+// A wooden crate or barrel that may become a mimic: nothing of its own in it, nothing that waits for it, in the dry, and upright
+static int plain_crate(const File *f, const Placed *a) {
+    size_t n = strlen(a->name);
+    int crate = starts(a->name, "Kibako") && n > 11 && !strcmp(a->name + n - 11, "_Contain_01");
+    if ((!crate && strcmp(a->name, "Barrel") && strcmp(a->name, "Obj_BarrelOld_A_01")) || a->linked || a->held) return 0;
+    static const int none[] = {K_DYNAMIC, K_LINKS, K_PRESENCE, K_NAME, K_WATER};
+    for (size_t i = 0; i < sizeof none / sizeof *none; i++)
+        if (dict_at(f, a->dict, f->key[none[i]])) return 0;
+    const uint8_t *r = dict_at(f, a->dict, f->key[K_ROTATE]);
+    float x[3] = {0};
+    for (uint32_t k = 0; r && r[3] == BY_ARRAY && k < 3; k++) {
+        uint8_t t;
+        uint32_t v;
+        if (byml_at(&f->b, u32le(r + 4), k, &t, &v) && t == 0xd2) memcpy(&x[k], &v, 4);
+    }
+    return cosf(x[0]) * cosf(x[2]) > 0.95f;   // its own up against the world's
+}
+
+int zgw_mimics_change(int mode, uint8_t *b, size_t n) {
+    File f;
+    if (!mode || !file_open(&f, b, n)) return 0;
+    int changed = 0;
+    uint32_t mimic = 0, first = 0;
+    for (uint32_t i = 0; i < f.n && !first; i++)
+        if (f.a[i].name && !strcmp(f.a[i].name, MIMIC)) first = f.a[i].dict, mimic = u32le(dict_at(&f, first, f.key[K_GYAML]) + 4);
+    if (first && mode == MIMICS_MORE) {
+        for (uint32_t i = 0; i < f.n; i++) {
+            const Placed *a = &f.a[i];
+            if (!a->dict || !a->name || !a->hash || !plain_crate(&f, a)) continue;
+            set32(b + (dict_at(&f, a->dict, f.key[K_GYAML]) - b) + 4, mimic);   // the hash makes this dictionary its own
+            changed++;
+        }
+    } else if (first) {   // the list of actors closes up: first a byte for each one's type, then, 4-aligned, their values
+        uint32_t values = f.a[0].slot, types = values - ((f.n + 3) & ~3u), kept = 0;
+        uint8_t *type = malloc(f.n);
+        uint32_t *value = malloc(4 * (size_t)f.n);
+        for (uint32_t i = 0; type && value && i < f.n; i++) {
+            const Placed *a = &f.a[i];
+            if (a->name && !strcmp(a->name, MIMIC) && !a->linked && !a->held && (mode == MIMICS_OFF || mix(a->hash) % 2)) {
+                changed++;
+                continue;
+            }
+            type[kept] = b[types + i], value[kept++] = u32le(b + a->slot);
+        }
+        if (changed) {
+            memset(b + types, 0, ((f.n + 3) & ~3u) + 4 * (size_t)f.n);
+            memcpy(b + types, type, kept);
+            values = types + ((kept + 3) & ~3u);
+            for (uint32_t i = 0; i < kept; i++) set32(b + values + 4 * i, value[i]);
+            set24(b + types - 3, kept);
+        }
+        free(type), free(value);
+    }
+    file_close(&f);
+    return changed;
 }

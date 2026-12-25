@@ -93,6 +93,8 @@ static const char kGfxCostGtaoQuality[] =
     "GPU cost: ~1.0 ms at 4K full-res (RTX 4090) — leave Off on handhelds; Medium/High adds depth in corners and foliage.";
 static const char kGfxCostGtaoParam[] =
     "GPU cost: none (tunes the active XeGTAO pass) — adjust strength or radius to taste once XeGTAO is enabled.";
+static const char kGfxCostGameAo[] =
+    "GPU cost: none (one half-size pass below 100 %) — lower it if far buildings show dark edges or flicker; XeGTAO can take its place.";
 static const char kGfxCostSsrQuality[] =
     "GPU cost: heavy (~3.7 ms at 4K together with SSGI on RTX 4090) — keep Off on handhelds/mid GPUs; lower first if FPS drops.";
 static const char kGfxCostSsrParam[] =
@@ -277,6 +279,7 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_GTAO_QUALITY", kGfxCostGtaoQuality},
     {"TOTK_GTAO_STRENGTH", kGfxCostGtaoParam},
     {"TOTK_GTAO_RADIUS", kGfxCostGtaoParam},
+    {"TOTK_GAME_AO", kGfxCostGameAo},
     {"TOTK_SSR_QUALITY", kGfxCostSsrQuality},
     {"TOTK_SSR_STRENGTH", kGfxCostSsrParam},
     {"TOTK_SSGI_QUALITY", kGfxCostSsgiQuality},
