@@ -15,6 +15,7 @@
 #include "cpu.h"
 #include "dispatch.h"
 #include "hostfn.h"
+#include "memory.h"
 
 // ---- logging and results
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // "[host] <msg>\n" to the log, one write
@@ -78,64 +79,6 @@ void perf_gpu_busy(uint64_t ns);                // GPU busy time of a timed subm
 uint64_t perf_gpu_busy_total(void);             // its running total (the overlay's GPU time per frame)
 #define RT_RESULT(module, desc) ((uint32_t)(module) | ((uint32_t)(desc) << 9))
 void rt_sha256(const void *p, size_t n, uint8_t out[32]);   // BCrypt; fatal if the provider fails
-
-// ---- guest address map (fixed part)
-#define RT_ADDRESS_LIMIT (1ull << 39)
-#define RT_KERNEL_BASE 0x7010000000ull
-#define RT_KERNEL_SIZE 0x10000000ull
-
-// ---- guest memory (memory.c)
-typedef struct { uint64_t base, size; } RtRange;
-typedef struct { RtRange aslr, stack, heap, alias, kernel, hostfn; uint64_t pool; } RtGuestLayout;
-typedef struct { uint64_t base, size; uint32_t state, attr, perm, ipc, device, pad; } RtMemoryInfo;   // Horizon layout
-void mem_init(void);                                       // reserve every region; on a collision re-run the process
-                                                           // (up to 20 times, TOTK_REEXEC), then fatal
-const RtGuestLayout *mem_layout(void);
-void mem_reserve_fixed(uint64_t base, uint64_t size, const char *what);   // startup only: may re-run the process
-uint32_t mem_set_heap_size(uint64_t size, uint64_t *addr);                      // 0x01
-uint32_t mem_set_permission(uint64_t a, uint64_t n, uint32_t perm);             // 0x02
-extern int mem_plugin_writes;   // plugin_init.c plugins_start: a mod plugin is on; read-only module data stays writable
-                                // on the host (mem_set_permission)
-uint32_t mem_set_attribute(uint64_t a, uint64_t n, uint32_t mask, uint32_t at); // 0x03
-uint32_t mem_map(uint64_t dst, uint64_t src, uint64_t n);                       // 0x04
-uint32_t mem_unmap(uint64_t dst, uint64_t src, uint64_t n);                     // 0x05
-uint32_t mem_query(uint64_t a, RtMemoryInfo *out);                              // 0x06
-extern void (*mem_query_hook)(uint64_t a, RtMemoryInfo *r);   // plugin service run only: adjusts mem_query's answer
-uint32_t mem_map_physical(uint64_t a, uint64_t n);                              // 0x2C
-uint32_t mem_unmap_physical(uint64_t a, uint64_t n);                            // 0x2D
-int mem_info(uint32_t id, uint64_t *out);                  // GetInfo memory ids 2-7, 12-17, 21, 22, 28; 0 if not a memory id
-void *mem_kernel_alloc(uint64_t size, uint64_t align);     // zeroed, guest-visible, in the kernel region; align <= 64 KiB
-uint64_t mem_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, uint64_t max);
-                                                           // GetWriteWatch(RESET): fills pages[] (4 KiB addresses)
-                                                           // with the pages of [addr, addr+size) written since the
-                                                           // last call, returns their count (at most max; a page
-                                                           // past max stays reported next time). The range must lie
-                                                           // inside the stack/heap block or the alias region
-                                                           // (write watch); otherwise returns UINT64_MAX
-uint64_t mem_written_peek(uint64_t addr, uint64_t size, uint64_t *pages, uint64_t max);
-                                                           // the same without the reset: the bits stay for the next
-                                                           // mem_written_pages (verify checks only)
-int mem_freeze(uint64_t a);                                // makes the 2 MiB region at a (2 MiB aligned, watched,
-                                                           // committed PAGE_READWRITE) read-only until a write or
-                                                           // mem_thaw thaws it; 1 frozen (or already), 0 refused
-int mem_frozen(uint64_t a);                                // the 2 MiB region of a is frozen: no page in it changed
-                                                           // since its freeze
-void mem_thaw(uint64_t a, uint64_t n);                     // makes the frozen regions over [a, a+n) writable again;
-                                                           // before a kernel write (file read) into guest memory
-void mem_freeze_stats(uint64_t *frozen, uint64_t *freezes, uint64_t *fault_thaws, uint64_t *other_thaws);
-                                                           // regions frozen now; freezes and thaws since the last call
-void mem_kernel_free(void *p, uint64_t size);              // TLR/TLS reuse after thread exit
-int mem_heap_lazy(void);                                   // TOTK_HEAP_LAZY is on (Windows): heap pages commit on first use
-void mem_heap_commit(uint64_t a, uint64_t n);              // commits the not yet committed heap chunks of [a, a+n) before
-                                                           // the kernel reads them; nothing when mem_heap_lazy is 0
-void mem_heap_lazy_stats(uint64_t *faults, uint64_t *ns, uint64_t *committed, uint64_t *size);
-                                                           // TOTK_HEAP_LAZY: first-use faults and their time since
-                                                           // the start, committed heap bytes, heap size
-uint64_t mem_heap_uncommitted(void);                       // heap bytes set by SetHeapSize but not committed yet
-                                                           // (TOTK_HEAP_LAZY): commit the game can still claim
-int mem_guest_readable(uint64_t a, uint64_t n);            // [a, a+n) can be read without a fault: inside a loaded
-                                                           // module or the committed heap answered from the layout,
-                                                           // anything else by plat_mem_readable (an OS query)
 
 // ---- short out-of-memory spells (oom.c)
 enum { RT_OOM_COMMIT, RT_OOM_STAGING, RT_OOM_IMAGE, RT_OOM_CHUNK, RT_OOM_SITES };

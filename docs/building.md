@@ -303,6 +303,7 @@ change passes these, all run with `.venv`:
 | `tests\fma_check.py` | `runtime\fma.c`, the software FMA of a `--cpu v2` build, against the CPU's own instruction in every rounding mode with DAZ and FTZ on and off, and with planted faults | no |
 | `tests\nso_check.py` | the reader of NSO files and its LZ4 (`runtime\nso.c`), on whole, cut and damaged data, against a byte-by-byte model, and with planted faults | no |
 | `tests\dispatch_check.py` | jumps through registers and calls between host and guest (`runtime\dispatch.c`, `runtime\hostfn.c`) on made-up modules, wrong tables and jumps, and with planted faults | no |
+| `tests\memory_check.py` | the guest's memory (`runtime\memory.c`, `runtime\mem_*.c`): random memory SVCs against a model of every page, blocks that freeze while threads write, the pool, and with planted faults | no |
 | `tests\memx_check.py` | the inline compares and copies of the replay (`runtime\memx.h`) against the C library, for every length up to 700 bytes, and with planted faults | no |
 | `tests\patch_switch_check.py` | the switches of the code patch sets (`runtime\patches.c`), with random commands against a model, and with planted faults | no |
 | `tests\excl_mt.py` | the exclusive monitor helpers under contention and a value change by another thread, on several threads; ABA (X->Y->X) is reported as the known limit of the compare-and-swap monitor, not checked | no |

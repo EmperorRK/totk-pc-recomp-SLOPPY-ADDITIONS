@@ -54,6 +54,7 @@ TESTS = {
     'flags_check':              ('.venv', 'cc', [], 'compiles the CPU flag helpers with clang'),
     'nso_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the reader of NSO files on blocks and files made in the test'),
     'dispatch_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks jumps through registers and calls of host functions on made-up modules'),
+    'memory_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the memory SVCs and frozen blocks against a model'),
     'memx_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the inline compares and copies against the C library'),
     'patch_switch_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the patch switches against a model'),
     'fma_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the software fma against the CPU'),

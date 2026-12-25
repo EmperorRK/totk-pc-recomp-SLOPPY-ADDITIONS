@@ -49,7 +49,7 @@ PLUGIN_ABI_PATTERNS = (
     'cfg.c', 'cfg.h',
     'plugin_init.c', 'plugin_writes.h',
     'loader*.c', 'loader.h', 'nso.c', 'nso.h', 'loadwin.c', 'loadwin.h',
-    'memory.c', 'memx.h',
+    'memory.c', 'memory.h', 'mem_*.c', 'mem_*.h', 'memx.h',
     'svc.c',
     'dispatch.c', 'dispatch.h',
     'kernel.c', 'kernel.h',
