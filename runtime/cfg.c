@@ -2700,7 +2700,7 @@ int cfg_recommended_preset(const char *gpu_name, int mon_w, int mon_h, char *lab
 }
 
 // Performance switches that only make sense together are set as one group switch (docs/settings.md). The runtime
-// keeps reading each member under its own key (cfg_get("TOTK_SHADER_KEY"), rt_knob("SHADER_KEY")), and the code's
+// keeps reading each member under its own key (cfg_get("TOTK_FB_KEY"), rt_knob("FB_KEY")), and the code's
 // comments name the members by those keys; raw_get resolves a member key to its group's, so every member takes the
 // group's value and a member key set in the environment or totk.ini does nothing (the members are not in known[]). A
 // group that keeps a member's name (TOTK_USNAP_FAST, TOTK_BIND_FAST) is not listed for that member. A group neither
@@ -2711,14 +2711,12 @@ int cfg_recommended_preset(const char *gpu_name, int mon_w, int mon_h, char *lab
 // check, only under TOTK_BIND_INC=check, where TOTK_BIND_FAST 1 and check both mean check; elsewhere TOTK_BIND_FAST=check
 // runs bind_dirty on (1), so bind_fast's and slot_desc's checks have the sparse path to compare with.
 static const struct { const char *member, *group; } GROUPS[] = {
-    {PREFIX "SHADER_KEY", PREFIX "DRAW_MEMO"},
     {PREFIX "FB_KEY", PREFIX "DRAW_MEMO"},
     {PREFIX "DRAWREST", PREFIX "DRAW_MEMO"},
     {PREFIX "USNAP_HINT", PREFIX "USNAP_FAST"},
     {PREFIX "USNAP_BINDS", PREFIX "USNAP_FAST"},
     {PREFIX "PIPE_KEYGEN", PREFIX "PIPE_KEEP"},
     {PREFIX "PIPE_VI", PREFIX "PIPE_KEEP"},
-    {PREFIX "PROG_OBJ", PREFIX "PROG_TRIM"},
     {PREFIX "DRAWTRIM", PREFIX "PROG_TRIM"},
     {PREFIX "BIND_DIRTY", PREFIX "BIND_FAST"},
     {PREFIX "SLOT_DESC", PREFIX "BIND_FAST"},

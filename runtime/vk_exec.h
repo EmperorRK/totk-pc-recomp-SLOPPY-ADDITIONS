@@ -173,7 +173,7 @@ typedef struct VkExec {
     // begin, color_fmt, depth_fmt and samples; vk_exec_draw.c owns every other field (shaders, prim, y_flip, state
     // objects, vertex input). Every write that changes it bumps pipe_gen.
     VkPipeState pipe;
-    // TOTK_DRAWCUT: the shader answers pipe gives (vk_pipeline_answers), vertex attribute types valid with bit 0 of
+    // The shader answers pipe gives (vk_pipeline_answers), vertex attribute types valid with bit 0 of
     // ans_ok, fragment output types with bit 1. A write that changes pipe.vattr or pipe.color_fmt clears its bit.
     uint8_t ans_ok, ans_attr[16], ans_frag[8];
     // The HUD hide (vk_hud_hide.c): the frame (gfx_counters.frames + 1) whose world tonemap the ops
@@ -246,6 +246,7 @@ typedef struct VkExec {
     uint32_t *oq_seg, oq_nseg, oq_capseg;
     int oq_lost;                         // the segment missed a draw (ring full)
 
+    struct VksSel *sel;                  // vk_shader_sel.c, made at the context's first shader lookup
     struct VkExecDraw *draw;             // vk_exec_draw.c, made on the context's first draw op
 
     // ---- a chunk of a scanned submission (vk_exec.c): the scan's answers, taken in op order

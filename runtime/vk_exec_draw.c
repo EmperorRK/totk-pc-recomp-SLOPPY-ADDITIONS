@@ -44,6 +44,7 @@
 #include "vk_uboverlay.h"
 #include "vk_transient.h"
 #include "vk_views.h"
+#include "vk_shader_sel.h"
 #include "vk_color_grade.h"
 #include "memx.h"
 
@@ -54,9 +55,6 @@
                               // 1408 pcss, 1424 shadow_spread, 1440 pcss_depth and 1456 pcss_scale (translator patches 0010,
                               // 0011, 0017), 1472 HDR (support_fill), 1488..1551 colour grading (vk_color_grade.c)
 #define SUP_IN 12             // support_in: viewport size, point size, pcss_depth and pcss_scale per cascade, pcss.x
-#define NVN_STAGE_VS 0
-#define NVN_STAGE_FS 1
-#define NVN_STAGE_CS 5
 #define ONESHOT_WAIT_MS 30000u   // prepare_draw: how long a one-shot draw waits for its pipeline before it is skipped
 
 enum { W_PROGRAM, W_SHADER, W_PIPELINE, W_NO_VS, W_INDEX, W_UB, W_BIND, W_SSBO_ALIGN, W_SSBO_SLOT, W_RESTART, W_INDIRECT, W_PROGRAM_SET, W_COUNT };
@@ -123,7 +121,7 @@ typedef struct { uint32_t n[2], pn[2]; uint8_t sig[2][DS_SIG_BYTES], psig[2][DS_
 
 // TOTK_BIND_STATS counters (bind_stats).
 typedef struct {
-    uint64_t draws, bind[2], desc[2], push, push_skip, set_new, set_reuse, ac_miss, same_prog, same_all, bind_skip;
+    uint64_t draws, bind[2], desc[2], push, push_skip, set_new, set_reuse, same_prog, same_all, bind_skip;
     uint64_t dirty_pass2;                // TOTK_BIND_DIRTY: draws whose own builds moved a generation kept bindings read
 } BindStats;
 
@@ -251,31 +249,6 @@ typedef struct { uint8_t ok, why; uint16_t sup; uint32_t bytes[2]; } BfInfo;
 // the shader writes, one whose address is not in c0's table (a user uniform block holds it, ssbo_slot -1), or else.
 enum { BFL_NOTGFX, BFL_SPARSE, BFL_SIZE, BFL_ALWAYS_WRITTEN, BFL_ALWAYS_UBOADDR, BFL_ALWAYS, BFL_EMPTY0, BFL_NOTPL, BFL_N };
 typedef struct { uint32_t n, bytes; uint8_t sup, c0, ok, np; RsPtr p[RS_PTRS]; BiMask m; BiTest *t; BiSparse *sp; RsFrag f; BfInfo bf; RsRange r[]; } RsList;
-// (program, stage, answers) -> shader, 4-way set-associative, most recently used first. A miss costs a SHA-256 of the
-// whole shader code (gfx_shader.c req_init), slow on CPUs without SHA instructions: a field frame looks up ~3000 and
-// the 2048-slot direct-mapped table this replaced missed 3% of them on conflicts.
-#define SHADER_SETS 2048
-#define SHADER_WAYS 4
-// wt: WT's give-up count (wt_gone) + 1 when the entry was last learned into WT, 0 never (shader_for).
-typedef struct { uint64_t serial, h; int stage; int used; GfxShaderAnswers a; const GfxShader *s; uint32_t wt; } ShaderEnt;   // h: hash of a
-
-// Which shader of a program serves each NVN stage, and its code length, per program serial (new at every
-// nvnProgramSetShaders): the scan reads two words of every stage's control block, cold guest cache lines, and runs
-// several times a draw. Direct-mapped; a collision only scans again.
-#define STAGEM_N 512
-typedef struct { uint64_t serial; int8_t idx[6]; uint32_t len[6]; } StageMemo;
-
-// Texture and image types of a stage's first 32 slots, each kept with the handle and the generation and slot token it
-// was looked up under: a slot is looked up again, a hash probe, only when the handle changed or its slot may resolve
-// otherwise (slot_still).
-typedef struct { uint64_t tex[32], img[32], ttok[32], itok[32]; uint32_t tgen[32], igen[32]; uint8_t tt[32], it[32]; } AcSlots;
-
-// The slots of (program, stage) whose types its translation reads (gfx_shader_slot_mask), learned from its first
-// shader; ~0u while unknown. The types of other slots select the same shader, so answers_for leaves them zero instead
-// of looking up all 64 handles. Direct-mapped by serial and stage; a collision only relearns.
-#define SLOTM_N 4096
-typedef struct { uint64_t serial; int st; uint32_t m; } SlotMask;
-
 // The inline uniform updates of the submission being replayed (upd_note).
 #define UPD_N 4096
 typedef struct {
@@ -309,63 +282,12 @@ typedef struct {
 } TexMemo;
 _Static_assert(sizeof(TexMemo) == 64, "TexMemo is one cache line");
 
-// The previous draw's shaders and what they were looked up from (prepare_draw).
-typedef struct {
-    const prog_t *prog;
-    uint64_t serial;
-    uint32_t gen, tex_serial;
-    uint64_t pipe_gen;                   // VkExec.pipe_gen when pipe was copied
-    uint64_t tex[2][32], img[2][32];
-    VkPipeState pipe;
-    // TOTK_SHADER_KEY, filled while it is on (sk): the read masks of both stages taken before the lookup, the vertex
-    // attribute types answers_for derived from pipe, the attribute words those types were last confirmed for and the
-    // texture serial at which the masked handles were last compared. Kept apart from pipe and tex_serial, so the whole
-    // state compare keeps its own key.
-    uint32_t mask[2], sk_tex_serial, sk_vattr[16];
-    uint8_t attr_type[16], sk;
-    uint8_t part;                        // TOTK_DRAWTRIM: only what memo_match_sk reads was copied (pipe.color_fmt, the
-                                         // read slots' handles); never compared whole
-} MemoKey;
-typedef struct { int valid, has_fs; MemoKey k; const GfxShader *vs, *fs; } ShaderMemo;
-
 // The pipelines found before, by state: vk_pipeline_graphics_async takes the pipeline cache's lock, which the contexts
 // of a chunked replay would take on every draw whose state differs from the draw before. Direct-mapped. vi: the vertex
 // input vk_pipeline_set_dynamic_delta built for s (TOTK_PIPE_VI), NULL until then; freed when the entry takes another
 // state.
 #define PC_N 1024
 typedef struct { const VkPipeInfo *info; VkPipeState s; VkVtxIn *vi; } PipeCache;
-// A program's last shader pairs, kept per program serial (prepare_draw, TOTK_PROG_OBJ), each with the inputs that
-// chose it: the vertex answers' attribute types, the fragment answers' output types and the texture and image types
-// of each stage's read slots (slot_mask_of). Equal inputs are equal answers, so the pair is what the two shader lookups
-// would return, found without building and hashing the answers or probing the shader table. With the pair, the facts
-// later steps read from the shaders: the fragment shader's texture resources (feedback_scan) and whether either stage
-// may write storage (barrier_merge). Set-associative by serial, the least recently used way replaced: bounded.
-#define PO_SETS 256
-#define PO_WAYS 4
-#define PO_VARS 2
-typedef struct {
-    uint8_t atype[16];                   // GfxShaderAnswers.attr_type of the vertex stage (pipe_answers fills 16)
-    uint8_t ftype[8];                    // GfxShaderAnswers.frag_out_type of the fragment stage
-    uint8_t tt[2][32], it[2][32];        // texture and image types of the read slots, vertex and fragment (others 0)
-} PoKey;
-typedef struct {
-    const GfxShader *vs, *fs;            // vs NULL: an empty way; fs NULL: the program has no fragment stage
-    PoKey k;                             // the inputs the pair was looked up with
-    const GfxShaderRes *ftex;            // the fragment shader's texture resources (feedback_scan)
-    int nftex;
-    uint8_t writes;                      // shader_may_write_storage of either stage
-} PoVar;
-typedef struct {
-    uint64_t serial;                     // 0: an empty way
-    const prog_t *prog;
-    uint64_t use;                        // VkExecDraw.po_tick at the last use
-    uint8_t has[2];                      // the program has a vertex, a fragment stage (prog_stage)
-    uint32_t mask[2];                    // slot_mask_of of each stage when the variants were made
-    PoVar v[PO_VARS];                    // most recently used first
-} ProgObj;
-// TOTK_PROG_OBJ's mode (0 off, 1 on, 2 ab, 3 check; -1 not read) and check mode's counts (po_census).
-static struct { int mode; uint64_t frame, frames, asked, hits, made, checked, differ, facts; } POS = {-1};
-
 // The previous draw's pipeline and the state it was found for (prepare_draw). gen: VkExec.pipe_gen when s was built
 // from VkExec.pipe; kgen: pipe_gen - pipe_dyn then (TOTK_PIPE_KEYGEN). pc: the PC entry whose state equals s in the
 // vertex shader, attribute and stream fields (it was set from s or s from it; NULL: none), whose vi the draw uses.
@@ -383,7 +305,6 @@ typedef struct {
     uint32_t binst, slots_gen, pass_serial, tex_serial;
     const GfxShader *vs, *fs;
     uint8_t sx[4];                       // the state fields a draw sets: prim, restart, feedback, depth_minus_w
-    uint8_t sm_ok;                       // the shader memo (SM) holds this draw's shaders and lookup inputs
     uint8_t fb_ok;                       // VkExec's feedback scan memo (fb_fs ...) holds this draw's scan
     uint32_t vmask, vused;               // vused: the streams its bind_vertex_buffers resolved
     uint64_t vgen;
@@ -407,7 +328,7 @@ typedef struct {
     uint64_t dchk[6];
     uint32_t mism_frame, frame_lines;
 } BiCensus;
-enum { BIM_PIPE, BIM_DYN, BIM_SHADER, BIM_FB, BIM_VB, BIM_DESC, BIM_N };   // check mode's kinds of difference
+enum { BIM_PIPE, BIM_DYN, BIM_FB, BIM_VB, BIM_DESC, BIM_N };   // check mode's kinds of difference
 enum { DK_ALL, DK_INC, DK_DRAWS, DK_BIND, DK_MISM, DK_PASS2 };            // BiCensus.dchk
 static int bind_inc_mode(void);
 static int bind_inc_base(void);
@@ -528,16 +449,8 @@ typedef struct VkExecDraw {
     uint64_t wait_frame, wait_left_ns;   // prepare_draw: full-screen pipeline waits left in this frame
     uint64_t usnap_hits;                 // ubo_info's bindings from the uniform snapshot, until vk_exec_draw_flush
     uint64_t dd_calls, dd_cmds, dd_empty;   // prepare_draw's dynamic state calls for DD, until vk_exec_draw_flush
-    ShaderEnt shader_tab[SHADER_SETS][SHADER_WAYS];
-    StageMemo stagem[STAGEM_N];
-    AcSlots AC[6];
-    SlotMask slotm[SLOTM_N];
     FbMemo FM[FM_N];
     TexMemo TD[TD_N];
-    ShaderMemo SM;
-    ProgObj PO[PO_SETS][PO_WAYS];        // TOTK_PROG_OBJ
-    uint64_t po_tick;
-    const PoVar *pv;                     // the last variant chosen or made; valid for the shaders it names
     PipeMemo PM;
     PipeCache PC[PC_N];
     UpdRing UPD;
@@ -654,28 +567,23 @@ void vk_exec_draw_shutdown(void) {
 int vk_drawcut;
 int vk_drawrest;
 
-// TOTK_SHADER_KEY (memo_match) and TOTK_FB_KEY (feedback_scan): each mode is read once (0 off, 1 on, 2 ab, 3 check)
-// and its side for the submission being recorded (0 off, 1 on, 3 check) is set by vk_exec_drawcut_begin, as
-// vk_drawcut is. What a side records it keeps in fields of its own (MemoKey.sk, VkExecDraw.FK), so an off side pays
+// TOTK_FB_KEY (feedback_scan): its mode is read once (0 off, 1 on, 2 ab, 3 check) and its side for the submission being recorded (0 off, 1 on, 3 check) is set by vk_exec_drawcut_begin, as
+// vk_drawcut is. What a side records it keeps in fields of its own (VkExecDraw.FK), so an off side pays
 // nothing for them and a memo made on one side stays valid on the other.
-static int sk_mode = -1, sk_cur, fk_mode = -1, fk_cur;
+static int fk_mode = -1, fk_cur;
 
 static const char *knob_side(int m) { return m == 3 ? "check" : m == 2 ? "on in the B blocks (TOTK_AB)" : "on"; }
 
-// TOTK_DRAWTRIM (1 default, 0, ab, check): three copies and fetches a draw makes for nothing.
+// TOTK_DRAWTRIM (1 default, 0, ab, check): copies and fetches a draw makes for nothing.
 // - bind_resources with TOTK_DRAWREST and TOTK_BIND_INC on fetches the sampled textures' memo entries ahead only for
 //   the bindings the draw builds again (td_prefetch's skip); the kept ones read no entry.
-// - The shader memo's key made with TOTK_SHADER_KEY on (not check) holds only what memo_match_sk reads: the target
-//   formats of the bound state and the handles of each stage's read slots (all of a stage whose mask is not known),
-//   not the 360-byte state and 1 KiB of handles. Such a key (MemoKey.part) never matches by the whole-state compare,
-//   which would read the rest: a submission or chunk without TOTK_SHADER_KEY looks the shaders up again.
 // - An incremental push (TOTK_BIND_INC, a set some binding of the same pipeline changed) does not copy the pushed
 //   descriptors into DS.psig: the incremental skip reads only the binding changes and DS.pn. psig is marked stale
 //   instead, and a later push equal to the stale bytes is recorded again where the compare would have skipped it:
 //   the same descriptors bound, one more push command.
-// check: does all three as before and counts what the trim would change: prefetches left out, shader memo decisions
-// that differ with the key's other bytes overwritten, and pushes the stale psig would add (DT, logged every 600 frames).
-static struct { int mode; uint64_t frame, frames, pf_all, pf_skip, sk_cmp, sk_differ, push_extra, push_trim; } DT = {-1};
+// check: does both as before and counts what the trim would change: prefetches left out and pushes the stale psig
+// would add (DT, logged every 600 frames).
+static struct { int mode; uint64_t frame, frames, pf_all, pf_skip, push_extra, push_trim; } DT = {-1};
 
 static int drawtrim(void) {
     if (DT.mode < 0) {
@@ -691,10 +599,9 @@ static void dt_log(void) {
     if (f == DT.frame) return;
     DT.frame = f;
     if (++DT.frames % 600) return;
-    rt_log("draw trim check: %llu of %llu texture memo prefetches left out; %llu shader memo decisions compared with a "
-           "trimmed key, %llu differed; %llu incremental pushes would leave psig, %llu pushes it would add",
-           (unsigned long long)DT.pf_skip, (unsigned long long)DT.pf_all, (unsigned long long)DT.sk_cmp,
-           (unsigned long long)DT.sk_differ, (unsigned long long)DT.push_trim, (unsigned long long)DT.push_extra);
+    rt_log("draw trim check: %llu of %llu texture memo prefetches left out; %llu incremental pushes would leave psig, "
+           "%llu pushes it would add", (unsigned long long)DT.pf_skip, (unsigned long long)DT.pf_all,
+           (unsigned long long)DT.push_trim, (unsigned long long)DT.push_extra);
     DT.pf_skip = DT.pf_all = 0;
 }
 
@@ -837,17 +744,11 @@ static void drawcut_perf_lines(void) {
 
 void vk_exec_drawcut_begin(void) {
     static int mode = -1, rest = -1;
-    if (sk_mode < 0) {
-        const char *e = cfg_get("TOTK_SHADER_KEY");
-        sk_mode = e && !strcmp(e, "check") ? 3 : rt_knob("SHADER_KEY", "0");
-        if (sk_mode) rt_log("vk_exec: shader memo keyed on what the lookup reads (TOTK_DRAW_MEMO: shader key) %s", knob_side(sk_mode));
-    }
     if (fk_mode < 0) {
         const char *e = cfg_get("TOTK_FB_KEY");
         fk_mode = e && !strcmp(e, "check") ? 3 : rt_knob("FB_KEY", "0");
         if (fk_mode) rt_log("vk_exec: feedback scan of the changed handles only (TOTK_DRAW_MEMO: feedback key) %s", knob_side(fk_mode));
     }
-    __atomic_store_n(&sk_cur, sk_mode == 3 ? 3 : RT_KNOB_ON(sk_mode), __ATOMIC_RELAXED);
     __atomic_store_n(&fk_cur, fk_mode == 3 ? 3 : RT_KNOB_ON(fk_mode), __ATOMIC_RELAXED);
     if (mode < 0) {
         mode = rt_knob("DRAWCUT", "1");
@@ -876,358 +777,10 @@ void vk_exec_drawcut_begin(void) {
     __atomic_store_n(&vk_mem_counting, !on, __ATOMIC_RELAXED);
 }
 
-// ---- program to shaders
-
-
-static int find_stage_scan(const prog_t *p, int nvn_stage, const uint8_t **ctl, const uint8_t **code, uint32_t *len) {
-    for (uint32_t i = 0; i < p->nstage && i < 6; i++) {
-        const uint8_t *c = p->sd[i].control;
-        if (!c || !p->sd[i].data) continue;
-        uint32_t st;
-        memcpy(&st, c + 0x714, 4);
-        if ((int)st != nvn_stage) continue;
-        memcpy(len, c + 0x704, 4);
-        *ctl = c, *code = (const uint8_t *)(uintptr_t)p->sd[i].data;
-        return 1;
-    }
-    return 0;
-}
-
-
-static int find_stage(VkExecDraw *D, const prog_t *p, int nvn_stage, const uint8_t **ctl, const uint8_t **code, uint32_t *len) {
-    if (!p->serial || (unsigned)nvn_stage >= 6) return find_stage_scan(p, nvn_stage, ctl, code, len);
-    typeof(D->stagem[0]) *m = &D->stagem[p->serial * 0x9E3779B97F4A7C15ull >> 55];
-    if (m->serial != p->serial) {
-        m->serial = p->serial;
-        memset(m->idx, -1, sizeof m->idx);
-        for (uint32_t i = 0; i < p->nstage && i < 6; i++) {
-            const uint8_t *c = p->sd[i].control;
-            if (!c || !p->sd[i].data) continue;
-            uint32_t st;
-            memcpy(&st, c + 0x714, 4);
-            if (st < 6 && m->idx[st] < 0) m->idx[st] = (int8_t)i, memcpy(&m->len[st], c + 0x704, 4);
-        }
-    }
-    int i = m->idx[nvn_stage];
-    if (i < 0) return 0;
-    *ctl = p->sd[i].control, *code = (const uint8_t *)(uintptr_t)p->sd[i].data, *len = m->len[nvn_stage];
-    return 1;
-}
-
-
-// The bound program's serial and stages: TOTK_DRAWCUT takes them from the bind op (p_bind_program, vk_exec.h prog_st),
-// read with the op stream, instead of the program object and its control sections in guest memory, a few cache misses
-// per draw. Vertex, fragment and compute stages; others are looked up in the program.
-static inline uint64_t prog_serial(const VkExec *ex) { return vk_drawcut ? ex->prog_serial : ex->prog->serial; }
-
-static const p_prog_stage *bound_stage(const VkExec *ex, int st) {
-    int k = st == NVN_STAGE_VS ? 0 : st == NVN_STAGE_FS ? 1 : st == NVN_STAGE_CS ? 2 : -1;
-    return vk_drawcut && k >= 0 ? &ex->prog_st[k] : NULL;
-}
-
-// find_stage for the bound program; *c1 (may be NULL) the offset of its compiler constants after the code.
-static int prog_stage(VkExec *ex, int st, const uint8_t **ctl, const uint8_t **code, uint32_t *len, uint32_t *c1) {
-    const p_prog_stage *b = bound_stage(ex, st);
-    if (b) {
-        if (!b->ctl) return 0;
-        *ctl = b->ctl, *code = b->code, *len = b->len;
-        if (c1) *c1 = b->c1;
-        return 1;
-    }
-    if (!find_stage(ex->draw, ex->prog, st, ctl, code, len)) return 0;
-    if (c1) memcpy(c1, *ctl + 0x700, 4);
-    return 1;
-}
-
-// vk_texture_slot_token of the slot a texture or image handle names; an empty handle always resolves to nothing.
-static uint64_t token_of(uint64_t h) { return h ? vk_texture_slot_token((int)(h & 0xfffff)) : 1; }
-
-// A chunk asks for this handle at every op: what it resolves to depends on the op (vk_texture_slot_moves).
-static int slot_moves(const VkExec *ex, uint64_t h) { return ex->chunked && h && vk_texture_slot_moves((int)(h & 0xfffff)); }
-
-// Whether what handle h resolved to under the global generation *egen and its slot token etok (both read before that
-// lookup) still holds at global generation gen: nothing at all changed since, or not its slot (the token, read only when
-// the global generation moved, about every 16 draws). A token hit moves *egen to gen. That stamp is sound only because
-// gen is read first and vk_texture.c publishes a slot's token before the generation that announces it
-// (slots_gen_publish): a token read after gen is at least as new as gen, so a registration or entry change racing with
-// the replay is either before gen (the token misses) or after it (ordered after this draw, gen moves again).
-static int slot_still(uint32_t *egen, uint64_t etok, uint64_t h, uint32_t gen) {
-    if (*egen == gen) return 1;
-    uint64_t t = token_of(h);
-    if (!t || t != etok) return 0;
-    *egen = gen;
-    return 1;
-}
-static int shader_memo_on(void);
-
-
-static uint32_t slotm_idx(uint64_t serial, int st) { return (uint32_t)((serial * 8 + (uint64_t)st) * 0x9E3779B97F4A7C15ull >> 52); }
-
-static uint32_t slot_mask_of(VkExecDraw *D, uint64_t serial, int st) {
-    const typeof(D->slotm[0]) *e = &D->slotm[slotm_idx(serial, st)];
-    return serial && e->serial == serial && e->st == st ? e->m : ~0u;
-}
-
-static void slot_mask_learn(VkExecDraw *D, uint64_t serial, int st, const GfxShader *s) {
-    if (!serial || slot_mask_of(D, serial, st) != ~0u) return;
-    D->slotm[slotm_idx(serial, st)] = (typeof(D->slotm[0])){serial, st, gfx_shader_slot_mask(s)};
-}
-
-// The shader of each (program, stage) a context translated, for the state scan of a chunked replay
-// (vk_exec_draw_writes): which storage buffers a stage writes is a property of its code, the same in every translation.
-// Nothing else reads it: without replay threads (TOTK_REPLAY_WORKERS 0, read at start) TOTK_DRAWCUT leaves it empty.
-// s NULL: the program has no such stage, or it failed to translate. Shared by the contexts and read by the scan without
-// a lock: a writer takes wt_lock and clears the key while it changes the entry, a reader checks the key before and
-// after reading the shader. A program not found holds the chunks after its draw (vk_exec.c scan_writes), so the table
-// is large and set-associative: a field frame in 1.2.1 draws with programs whose serials reach some 25,000 within a
-// minute, and the 4096 direct-mapped entries this replaced missed in nearly every chunk, which then waited for the one
-// before it. A full set gives up its oldest program (the lowest serial).
-#define WT_WAYS 8
-#define WT_SETS (1 << 14)
-static struct { uint64_t key; const GfxShader *s; } WT[WT_SETS][WT_WAYS];
-static PlatMutex wt_lock = PLAT_MUTEX_INIT;
-// Programs WT gave up, under wt_lock. An entry learned while it read n stays in WT while it still reads n: a shader_tab
-// hit learns its entry again only after a give-up anywhere, instead of probing WT's set (two cold lines) every time.
-static uint32_t wt_gone;
-
-static uint64_t wt_key(uint64_t serial, int st) { return serial << 4 | (uint64_t)st << 1 | 1; }
-
-static typeof(WT[0][0]) *wt_set(uint64_t k) { return WT[(k * 0x9E3779B97F4A7C15ull) >> (64 - 14)]; }
-
-static int wt_way(const typeof(WT[0][0]) *set, uint64_t k) {
-    for (int w = 0; w < WT_WAYS; w++)
-        if (__atomic_load_n(&set[w].key, __ATOMIC_ACQUIRE) == k) return w;
-    return -1;
-}
-
-// WT is read only by a chunked replay: with TOTK_DRAWCUT on and no replay workers wt_learn stores nothing.
-static int wt_needed(void) {
-    static int need = -1;
-    if (!vk_drawcut) return 1;
-    if (need < 0) need = cfg_int("TOTK_REPLAY_WORKERS") > 0;
-    return need;
-}
-
-static void wt_learn(uint64_t serial, int st, const GfxShader *s) {
-    if (!wt_needed()) return;
-    uint64_t k = wt_key(serial, st);
-    typeof(WT[0][0]) *set = wt_set(k);
-    if (!serial || wt_way(set, k) >= 0) return;
-    plat_mutex_lock(&wt_lock);
-    if (wt_way(set, k) < 0) {
-        int w = 0;
-        for (int i = 1; i < WT_WAYS; i++)
-            if (set[i].key < set[w].key) w = i;   // an empty way (key 0) first, else the oldest
-        if (set[w].key) __atomic_add_fetch(&wt_gone, 1, __ATOMIC_RELEASE);   // before the key leaves
-        __atomic_store_n(&set[w].key, 0, __ATOMIC_RELEASE);
-        __atomic_store_n(&set[w].s, s, __ATOMIC_RELEASE);
-        __atomic_store_n(&set[w].key, k, __ATOMIC_RELEASE);
-    }
-    plat_mutex_unlock(&wt_lock);
-}
-
-// TOTK_DRAWPLAN_CHECK=1: a shader_tab hit that skipped wt_learn finds its entry in WT (a give-up on another thread
-// between the two reads would count too; the check runs replay on one thread). Skipped while wt_learn stores nothing.
-static int drawplan_check(void);
-static uint64_t wt_checked, wt_bad;
-static void wt_check(uint64_t serial, int st) {
-    if (!wt_needed()) return;
-    uint64_t k = wt_key(serial, st);
-    __atomic_add_fetch(&wt_checked, 1, __ATOMIC_RELAXED);
-    if (serial && wt_way(wt_set(k), k) < 0) __atomic_add_fetch(&wt_bad, 1, __ATOMIC_RELAXED);
-}
-
-static int wt_find(uint64_t serial, int st, const GfxShader **s) {
-    uint64_t k = wt_key(serial, st);
-    const typeof(WT[0][0]) *set = wt_set(k);
-    int w = serial ? wt_way(set, k) : -1;
-    if (w < 0) return 0;
-    *s = __atomic_load_n(&set[w].s, __ATOMIC_ACQUIRE);
-    return __atomic_load_n(&set[w].key, __ATOMIC_ACQUIRE) == k;
-}
-
-static uint8_t type_of_handle(uint64_t h) {   // texture lock held
-    view_t v;
-    int hv;
-    const VkTexImage *img = h ? vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv) : NULL;
-    return img ? (uint8_t)vkv_gfx_type(img, &v, hv) : 0;
-}
-
-// The vertex (st VS) or fragment answers of ex->pipe into a, zeroed: with TOTK_DRAWCUT kept in ex until a write to
-// the fields they derive from (VkExec.ans_ok), since draws look shaders up far more often than the game binds vertex
-// formats or render targets. TOTK_SHADER_MEMO=check computes them again and stops on a difference.
-static void pipe_answers(VkExec *ex, int st, GfxShaderAnswers *a) {
-    int vs = st == NVN_STAGE_VS, bit = vs ? 1 : 2;
-    uint8_t *keep = vs ? ex->ans_attr : ex->ans_frag, *out = vs ? a->attr_type : a->frag_out_type;
-    size_t n = vs ? sizeof ex->ans_attr : sizeof ex->ans_frag;
-    _Static_assert(sizeof ex->ans_attr <= sizeof a->attr_type && sizeof ex->ans_frag <= sizeof a->frag_out_type,
-                   "kept answers fit");
-    if (!vk_drawcut || !(ex->ans_ok & bit)) {
-        vk_pipeline_answers(&ex->pipe, vs ? a : NULL, vs ? NULL : a);
-        if (vk_drawcut) memcpy(keep, out, n), ex->ans_ok |= (uint8_t)bit;
-        return;
-    }
-    memcpy(out, keep, n);
-    if (shader_memo_on() == 2) {
-        GfxShaderAnswers c;
-        memset(&c, 0, sizeof c);
-        vk_pipeline_answers(&ex->pipe, vs ? &c : NULL, vs ? NULL : &c);
-        if (memcmp(vs ? c.attr_type : c.frag_out_type, out, n))
-            rt_fatal("vk_exec: kept %s answers differ from the pipeline state", vs ? "vertex" : "fragment");
-    }
-}
-
-// The texture and image types of stage st's slots in mask, into tt and it, through the per-stage slot memo (AC); other
-// slots are left as they are.
-static void slot_types(VkExec *ex, int st, uint32_t mask, uint8_t tt[32], uint8_t it[32]) {
-    VkExecDraw *D = ex->draw;
-    typeof(D->AC[0]) *c = &D->AC[st];
-    // The generation and tokens are read before the lookups (one that creates an entry changes them) and unlocked: a
-    // registration racing with them is ordered after this draw, and a slot stored under older ones is only looked up
-    // again.
-    uint32_t gen = vk_texture_slots_gen();
-    int locked = 0, check = shader_memo_on() == 2;
-    for (uint32_t m = mask; m; m &= m - 1) {
-        int slot = __builtin_ctz(m);
-        uint64_t h = ex->tex[st][slot], hi = ex->img[st][slot];
-        int tmiss = c->tex[slot] != h || !c->ttok[slot] || slot_moves(ex, h) || !slot_still(&c->tgen[slot], c->ttok[slot], h, gen);
-        int imiss = c->img[slot] != hi || !c->itok[slot] || slot_moves(ex, hi) || !slot_still(&c->igen[slot], c->itok[slot], hi, gen);
-        uint64_t ttk = tmiss ? token_of(h) : 0, itk = imiss ? token_of(hi) : 0;
-        if ((tmiss || imiss || check) && !locked) vk_texture_lock(), locked = 1, D->BS.ac_miss++;
-        if (tmiss) c->tt[slot] = type_of_handle(h), c->tex[slot] = h, c->ttok[slot] = ttk, c->tgen[slot] = gen;
-        if (imiss) c->it[slot] = type_of_handle(hi), c->img[slot] = hi, c->itok[slot] = itk, c->igen[slot] = gen;
-        if (check && (type_of_handle(h) != c->tt[slot] || type_of_handle(hi) != c->it[slot]))   // TOTK_SHADER_MEMO=check
-            rt_fatal("vk_exec: kept texture types of stage %d slot %d differ from a lookup", st, slot);
-        tt[slot] = c->tt[slot], it[slot] = c->it[slot];
-    }
-    if (locked) vk_texture_unlock();
-}
-
-// The answers of stage st for the slots in mask; the types of other slots stay zero.
-static void answers_for(VkExec *ex, int st, const uint8_t *ctl, uint32_t mask, GfxShaderAnswers *a) {
-    memset(a, 0, sizeof *a);
-    if (st == NVN_STAGE_VS || st == NVN_STAGE_FS) pipe_answers(ex, st, a);
-    else
-        for (int k = 0; k < 3; k++) {
-            uint32_t l;
-            memcpy(&l, ctl + 0x748 + 4 * k, 4);
-            a->local[k] = (uint16_t)(l ? l : 1);
-        }
-    slot_types(ex, st, mask, a->tex_type, a->img_type);
-}
-
-// *present: the program has this stage. Returns NULL when it has not or the translation failed. pending (graphics
-// stages, vk_pipeline_async_on): a shader not translated yet is queued and NULL returned with *pending = 1. await: a
-// shader queued earlier is waited for (gfx_shader_await) instead.
-static _Thread_local int sf_mvprev;   // shader_for asks for the vertex shader's last-frame variant (per-object motion)
 // Chunks of one submission note their scene draws for DLSS's motion one at a time: the list, its memos and the
 // last-frame block tables (vk_mvprev.c, vk_mvsurvey.c) are shared; vk_mvobj_execute reads the list once the chunks
 // before DLSS's evaluation are recorded (vk_exec.c run_job).
 static PlatMutex mo_lock = PLAT_MUTEX_INIT;
-
-// A stage's lookup inputs (shader_key) and the lookup (shader_find); shader_for does both. prepare_draw makes both
-// stages' keys before either lookup, so the fragment stage's table set, a cold line, loads while the vertex stage's
-// lookup runs.
-typedef struct {
-    const uint8_t *ctl, *code;
-    uint32_t len;
-    int prog, present;   // prog: a program is bound; present: it has the stage
-    uint64_t serial, h;
-    ShaderEnt *set;      // NULL without a serial
-    GfxShaderAnswers a;
-} ShaderKey;
-
-static void shader_key(VkExec *ex, int st, ShaderKey *k) {
-    VkExecDraw *D = ex->draw;
-    k->prog = ex->prog != NULL, k->present = 0, k->set = NULL, k->h = 0;
-    if (!ex->prog) return;
-    k->serial = prog_serial(ex);
-    if (vk_drawcut && k->serial != ex->prog->serial && shader_memo_on() == 2)   // TOTK_SHADER_MEMO=check
-        warn_once(W_PROGRAM_SET, "program %llu was set again after its bind: draws recorded before keep its stages",
-                  (unsigned long long)k->serial);
-    if (vk_drawrest && st == NVN_STAGE_VS && k->serial) __builtin_prefetch(&D->slotm[slotm_idx(k->serial, NVN_STAGE_FS)]);
-    if (!prog_stage(ex, st, &k->ctl, &k->code, &k->len, NULL)) return;
-    k->present = 1;
-    answers_for(ex, st, k->ctl, slot_mask_of(D, k->serial, st), &k->a);
-    k->a.mvprev = (uint8_t)(sf_mvprev && st == NVN_STAGE_VS);
-    if (k->serial) {
-        k->h = (k->serial * 0x9E3779B97F4A7C15ull ^ (uint64_t)st) ^ nvn_hm_hash(&k->a, sizeof k->a);   // a is zero-padded
-        k->set = D->shader_tab[(k->h ^ k->h >> 29) & (SHADER_SETS - 1)];
-        const char *e = (const char *)&k->set[0];   // the most recently used way, where most lookups end
-        if (vk_drawrest)
-            __builtin_prefetch(e), __builtin_prefetch(e + 64), __builtin_prefetch(e + 128), __builtin_prefetch(e + sizeof *k->set - 1);
-    }
-}
-
-// *missed: the table had no entry and the shader was looked up or translated (its side effects may change another
-// stage's key).
-static const GfxShader *shader_find(VkExec *ex, int st, ShaderKey *k, int *present, int *pending, int await, int *missed) {
-    VkExecDraw *D = ex->draw;
-    *present = 0, *missed = 0;
-    if (pending) *pending = 0;
-    if (!k->prog) return NULL;
-    if (!k->present) {
-        wt_learn(k->serial, st, NULL);
-        return NULL;
-    }
-    *present = 1;
-    uint64_t serial = k->serial, h = k->h;
-    ShaderEnt *set = k->set;
-    if (set) {
-        for (int w = 0; w < SHADER_WAYS && set[w].used; w++) {
-            ShaderEnt *e = &set[w];
-            if (e->serial != serial || e->stage != st || (vk_memx_mode == 1 && e->h != h) || MX_NE(&e->a, &k->a, sizeof k->a)) continue;
-            if (w) {   // to the front
-                ShaderEnt hit = *e;
-                memmove(&set[1], &set[0], w * sizeof *set);
-                set[0] = hit;
-            }
-            uint32_t gone = __atomic_load_n(&wt_gone, __ATOMIC_ACQUIRE);   // before the lookup in wt_learn
-            if (!vk_drawrest || set[0].wt != gone + 1) {   // again after WT gave an entry up, maybe this one
-                wt_learn(serial, st, set[0].s);
-                set[0].wt = gone + 1;
-            } else if (drawplan_check()) {
-                wt_check(serial, st);
-            }
-            return set[0].s;
-        }
-    }
-    *missed = 1;
-    const GfxShaderAnswers *a = &k->a;
-    int gs = st == NVN_STAGE_VS ? GFX_STAGE_VS : st == NVN_STAGE_FS ? GFX_STAGE_FS : GFX_STAGE_CS;
-    const GfxShader *s = await ? gfx_shader_await(gs, k->ctl, k->code, k->len, a)
-                       : pending && (vk_pipeline_async_on() || a->mvprev) ? gfx_shader_get_async(gs, k->ctl, k->code, k->len, a, pending)
-                                                            : gfx_shader_get(gs, k->ctl, k->code, k->len, NULL, a);
-    if (pending && *pending) return NULL;
-    if (s) slot_mask_learn(D, serial, st, s);
-    uint32_t gone = __atomic_load_n(&wt_gone, __ATOMIC_ACQUIRE);
-    wt_learn(serial, st, s);
-    if (!s) warn_once(W_SHADER, "a stage %d shader of program %llu failed to translate: draws with it are skipped", st,
-                      (unsigned long long)serial);
-    else if (set) {   // in front, the least recently used way drops out
-        memmove(&set[1], &set[0], (SHADER_WAYS - 1) * sizeof *set);
-        set[0] = (ShaderEnt){.serial = serial, .h = h, .stage = st, .used = 1, .a = *a, .s = s, .wt = gone + 1};
-    }
-    return s;
-}
-
-static const GfxShader *shader_for(VkExec *ex, int st, int *present, int *pending, int await);
-
-// TOTK_DRAWPLAN_CHECK=1: prepare_draw's paired lookups that both found their table entry, against shader_for in order.
-static uint64_t sp_checked, sp_bad;
-static void shader_pair_check(VkExec *ex, const GfxShader *vs, const GfxShader *fs, int hv, int hf, int wv, int wf) {
-    int hv2, hf2, wv2, wf2;
-    const GfxShader *v2 = shader_for(ex, NVN_STAGE_VS, &hv2, &wv2, 0), *f2 = shader_for(ex, NVN_STAGE_FS, &hf2, &wf2, 0);
-    __atomic_add_fetch(&sp_checked, 1, __ATOMIC_RELAXED);
-    if (v2 != vs || f2 != fs || hv2 != hv || hf2 != hf || wv2 != wv || wf2 != wf) __atomic_add_fetch(&sp_bad, 1, __ATOMIC_RELAXED);
-}
-
-static const GfxShader *shader_for(VkExec *ex, int st, int *present, int *pending, int await) {
-    ShaderKey k;
-    int missed;
-    shader_key(ex, st, &k);
-    return shader_find(ex, st, &k, present, pending, await, &missed);
-}
 
 // ---- descriptors
 
@@ -1472,9 +1025,9 @@ static VkDescriptorBufferInfo ubo_info(VkExec *ex, int st, int slot) {
     VkDescriptorBufferInfo bi;
     if (slot == 0 && c0_on()) return c0_info(ex, st);
     if (slot == 1 && ex->prog) {   // compiler constants stored after the shader code
-        const uint8_t *ctl, *code;
+        const uint8_t *code;
         uint32_t len, c1;
-        if (prog_stage(ex, st, &ctl, &code, &len, &c1)) {
+        if (vks_code(ex, st, &code, &len, &c1)) {
             if (c1 < len && bind_range(ex, (uint64_t)(uintptr_t)code + c1, len - c1, align, max, VK_MUSE_UBO, 0, &bi))
                 return bi;
         }
@@ -1641,7 +1194,7 @@ int vk_exec_draw_writes(const VkExec *s, int dispatch, uint64_t (*out)[2], int m
     const int *st = dispatch ? cs : gfx, nst = dispatch ? 1 : 2;
     const GfxShader *sh[2];
     for (int i = 0; i < nst; i++)
-        if (!wt_find(prog_serial(s), st[i], &sh[i])) return -1;
+        if (!vks_known(s->prog_serial, st[i], &sh[i])) return -1;
     if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
     int n = 0;
     for (int i = 0; i < nst; i++) {
@@ -1665,11 +1218,11 @@ int vk_exec_draw_writes(const VkExec *s, int dispatch, uint64_t (*out)[2], int m
     return n;
 }
 
-// The fragment shader a context has translated for the program the scan's state has bound (wt_find, as
+// The fragment shader a context has translated for the program the scan's state has bound (vks_known, as
 // vk_exec_draw_writes), for the hooks' scan_draw (vk_pass.h); NULL when none has yet.
 const GfxShader *vk_exec_draw_scan_fs(const VkExec *s) {
     const GfxShader *fs = NULL;
-    return s->prog && wt_find(prog_serial(s), NVN_STAGE_FS, &fs) ? fs : NULL;
+    return s->prog && vks_known(s->prog_serial, NVN_STAGE_FS, &fs) ? fs : NULL;
 }
 
 // ---- feedback loops (maxwell.md 1.9, vk.h VkCtx.feedback)
@@ -1724,7 +1277,7 @@ static int td_mode(void) {
     return on;
 }
 
-// The subresource a texture handle samples, per handle, kept while its slot resolves the same (slot_still): a draw's
+// The subresource a texture handle samples, per handle, kept while its slot resolves the same (vks_still): a draw's
 // texture bindings change the whole-scan memo below, but the handles they bind were mostly looked up before, in this
 // pass or an earlier one. Direct-mapped.
 static SubRange sampled_sub(uint64_t h) {   // texture lock held
@@ -1739,12 +1292,12 @@ static SubRange sampled_sub(uint64_t h) {   // texture lock held
 static const RsList *rs_list(const VkExec *ex, const VkPipeInfo *info);
 
 // The attachments of the open pass handle h samples (0 for no handle): its subresource from the FM memo while its slot
-// resolves the same under gen (slot_still), else a lookup, which takes the texture lock into *locked and fills FM.
+// resolves the same under gen (vks_still), else a lookup, which takes the texture lock into *locked and fills FM.
 static uint32_t fb_handle(VkExec *ex, uint64_t h, uint32_t gen, int memo, int *locked) {
     VkExecDraw *D = ex->draw;
     if (!h) return 0;
     typeof(D->FM[0]) *f = &D->FM[(h * 0x9E3779B97F4A7C15ull) >> 51];
-    if (memo && f->h == h && !slot_moves(ex, h) && slot_still(&f->gen, f->tok, h, gen)) {
+    if (memo && f->h == h && !vks_moves(ex, h) && vks_still(&f->gen, f->tok, h, gen)) {
         if (memo == 2) {
             if (!*locked) vk_texture_lock(), *locked = 1;
             SubRange c = sampled_sub(h);
@@ -1753,7 +1306,7 @@ static uint32_t fb_handle(VkExec *ex, uint64_t h, uint32_t gen, int memo, int *l
         }
         return attached_as(ex, &f->r);
     }
-    uint64_t tok = token_of(h);   // before the lookup
+    uint64_t tok = vks_token(h);   // before the lookup
     if (!*locked) vk_texture_lock(), *locked = 1;
     SubRange sr = sampled_sub(h);
     if (tok) *f = (typeof(*f)){.h = h, .tok = tok, .gen = gen, .r = sr};
@@ -1770,23 +1323,6 @@ static struct { uint64_t delta, looked, checked, differ; } FKS;
 // pass's targets, which stay while the pass does. The tex_serial key above, and TOTK_BIND_INC's keep, scan every handle
 // again after a texture bind of a slot the shader reads, though most of its handles stayed. A switch left off records
 // nothing. check: decides as on, then scans in full and logs an answer that differs.
-// The texture resources of fragment shader fs, from the last program object variant when it holds fs (TOTK_PROG_OBJ):
-// the shader's reflection arrays are a cold line on every scan.
-static int prog_obj_mode(void);
-static int fs_textures(const VkExecDraw *D, const GfxShader *fs, const GfxShaderRes **res) {
-    const PoVar *v = D->pv;
-    if (!v || !v->vs || v->fs != fs || !prog_obj_mode()) return gfx_shader_resources(fs, GFX_RES_TEX, res);
-    if (POS.mode == 3) {
-        const GfxShaderRes *r;
-        if (gfx_shader_resources(fs, GFX_RES_TEX, &r) != v->nftex || (v->nftex && r != v->ftex)) {
-            POS.facts++;
-            return gfx_shader_resources(fs, GFX_RES_TEX, res);
-        }
-    }
-    *res = v->ftex;
-    return v->nftex;
-}
-
 static uint32_t feedback_scan(VkExec *ex, const GfxShader *fs) {
     VkExecDraw *D = ex->draw;
     if (ex->fb_fs == fs && ex->fb_serial == ex->fs_tex_serial && ex->fb_pass == ex->pass_serial) return ex->fb_sampled;
@@ -1805,7 +1341,7 @@ static uint32_t feedback_scan(VkExec *ex, const GfxShader *fs) {
     }
     uint32_t kept = ex->fb_sampled;
     const GfxShaderRes *res;
-    int n = fs_textures(D, fs, &res);
+    int n = vks_textures(ex, fs, &res);
     int memo = td_mode(), locked = 0;
     // TOTK_FB_KEY. Not where TOTK_BIND_INC=check compares its keep (keep set): that compare needs the full scan.
     int fk = !ex->chunked ? __atomic_load_n(&fk_cur, __ATOMIC_RELAXED) : 0, fk_hit = 0;
@@ -2685,7 +2221,7 @@ static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int sto
                           VkDescriptorImageInfo *out, VkImage *image, const VkTexImage **ti);
 
 // Sampled-texture descriptors per (handle, resource type, separate), kept while nothing they derive from changed: the
-// slot's resolution and texture entry (slot_still) and the samplers (vk_sampler_gen); the layout is set again on every
+// slot's resolution and texture entry (vks_still) and the samplers (vk_sampler_gen); the layout is set again on every
 // hit from the images in the feedback layout (in_fbl of the image kept with it). The first binding of a slot in a submission (vk_texture_epoch) still makes the slot lookup
 // for its storage check; a re-upload writes the same image, so the descriptor stays. Draws bind the same textures
 // thousands of times a frame (15,000 lookups a frame in the monsters fight); a hit skips the slot lookup, the view key
@@ -2811,12 +2347,12 @@ static void tex_info_lookup(VkExec *ex, const GfxShaderRes *r, uint64_t h, int s
     VkImage image;
     if (h && (h & 0xfffff) >= VK_MATL_OWN_ID)   // a material map (vk_matlayer.c): no pool slot to memo
         return tex_lock(locked), tex_info_full(ex, r, h, storage, separate, out, &image, NULL);
-    if (!h || storage || !td_on || slot_moves(ex, h))
+    if (!h || storage || !td_on || vks_moves(ex, h))
         return tex_lock(locked), tex_info_full(ex, r, h, storage, separate, out, &image, NULL);
     uint32_t gen = vk_texture_slots_gen(), ep = vk_texture_epoch(), sg = vk_sampler_gen();   // before any lookup
     typeof(D->TD[0]) *m = td_entry(D, h, r->type, separate);
     if (m->valid && m->h == h && m->type == r->type && m->separate == separate && m->sgen == sg &&
-        slot_still(&m->gen, m->tok, h, gen)) {
+        vks_still(&m->gen, m->tok, h, gen)) {
         if (m->epoch != ep) {   // the slot's first binding in this submission: only its storage check is due
             td_check(ex, m, h, ep, locked);
             m->epoch = ep;
@@ -2834,7 +2370,7 @@ static void tex_info_lookup(VkExec *ex, const GfxShaderRes *r, uint64_t h, int s
         }
         return;
     }
-    uint64_t tok = token_of(h);   // before the lookup
+    uint64_t tok = vks_token(h);   // before the lookup
     const VkTexImage *ti = NULL;
     tex_lock(locked);
     tex_info_full(ex, r, h, storage, separate, out, &image, &ti);
@@ -3279,7 +2815,7 @@ static void support_fill(uint8_t *b, const float in[SUP_IN]) {
 
 // TOTK_BIND_STATS=1: bindings and descriptors per draw of each stage (Task 2.2's choice of the pushed stage), and how
 // often a draw repeats the previous one, logged every 20000 draws: pushes recorded and skipped, allocated sets written
-// and reused, stage texture-type recomputations (answers_for), draws with the previous draw's program, bound state
+// and reused, stage texture-type lookups (vks_take_lookups), draws with the previous draw's program, bound state
 // and textures (shaders and pipeline would be the same) and those that also have its buffers and viewport (all
 // descriptors would be the same). BS is declared beside DS.
 static int bind_stats_on(void) {
@@ -3291,7 +2827,8 @@ static int bind_stats_on(void) {
     return on;
 }
 
-static void bind_stats(VkExecDraw *D, const VkPipeInfo *info) {
+static void bind_stats(VkExec *ex, const VkPipeInfo *info) {
+    VkExecDraw *D = ex->draw;
     if (!bind_stats_on() || info->bind_point != VK_PIPELINE_BIND_POINT_GRAPHICS) return;
     for (uint32_t i = 0; i < info->n_bindings; i++) {
         const VkPipeBinding *b = &info->bindings[i];
@@ -3305,7 +2842,7 @@ static void bind_stats(VkExecDraw *D, const VkPipeInfo *info) {
         rt_log("vk_exec: per draw: pushes %.3f skipped %.3f, sets written %.3f reused %.3f, texture types %.3f; "
                "same program and state as the draw before %.3f, also same buffers %.3f; descriptor builds skipped %.3f, "
                "dirty second passes %.4f",
-               D->BS.push / d, D->BS.push_skip / d, D->BS.set_new / d, D->BS.set_reuse / d, D->BS.ac_miss / d, D->BS.same_prog / d,
+               D->BS.push / d, D->BS.push_skip / d, D->BS.set_new / d, D->BS.set_reuse / d, (double)vks_take_lookups(ex) / 20000, D->BS.same_prog / d,
                D->BS.same_all / d, D->BS.bind_skip / d, D->BS.dirty_pass2 / d);
     }
 }
@@ -3706,7 +3243,7 @@ static int bind_sig(const VkExec *ex, const VkPipeInfo *info) {
 #define PUT(v) do { uint64_t v_ = (uint64_t)(v); diff |= h[n] ^ v_; h[n++] = v_; } while (0)
     PUT((uintptr_t)info);
     PUT((uintptr_t)ex->prog);
-    PUT(prog_serial(ex));
+    PUT(ex->prog_serial);
     PUT((uint64_t)vk_texture_slots_gen() << 32 | vk_texture_epoch());
     PUT((uint64_t)vk_sampler_gen() << 32 | (uint32_t)ex->nfbl);
     PUT(ex->chunked ? ex->pass_serial : 0);
@@ -3991,7 +3528,7 @@ static const BiTest *bi_plan(VkExec *ex, const VkPipeInfo *info, const uint64_t 
     int f = BT_ALWAYS;
     if (memcmp(gt, L->gt, 4 * sizeof *gt)) f |= BT_TEX;
     if (memcmp(gb, L->gb, 4 * sizeof *gb)) f |= BT_BUF;
-    if (ex->dirt.prog || ex->prog != L->prog || prog_serial(ex) != L->serial) f |= BT_C1;
+    if (ex->dirt.prog || ex->prog != L->prog || ex->prog_serial != L->serial) f |= BT_C1;
     if (D->c0_binst != L->binst) f |= BT_C0;
     *fl = f;
     *sp = l->sp;
@@ -4036,7 +3573,7 @@ static void bw_sets(VkExec *ex, const VkPipeInfo *info, const VkDescSlot *d, con
                     uint32_t n_sets, const uint32_t *lo, const uint32_t *hi) {
     VkExecDraw *D = ex->draw;
     BiWhy *w = &D->BW;
-    uint64_t serial = prog_serial(ex);
+    uint64_t serial = ex->prog_serial;
     for (uint32_t s = 0; s < n_sets && s < 2; s++) {
         if (hi[s] == lo[s]) continue;
         uint64_t h[3] = {14695981039346656037ull, 14695981039346656037ull, 14695981039346656037ull};
@@ -4169,9 +3706,6 @@ void vk_drawplan_check_log(void) {
     rt_log("drawplan check: bind plan %llu items compared (set ranges and bindings), %llu mismatches; uniform snapshot "
            "%llu lookups compared, %llu mismatches", (unsigned long long)plan_checked, (unsigned long long)plan_bad,
            (unsigned long long)uf, (unsigned long long)ub);
-    rt_log("drawplan check: shader table hits without a WT probe %llu, entry missing from WT %llu; paired shader "
-           "lookups %llu, differing from shader_for %llu", (unsigned long long)wt_checked, (unsigned long long)wt_bad,
-           (unsigned long long)sp_checked, (unsigned long long)sp_bad);
     uint64_t rl, rh, rb, gb[5];
     vk_mem_resolve_check_counts(&rl, &rh, &rb, gb);
     uint64_t fr = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
@@ -4281,7 +3815,7 @@ static void sld_fill(VkExec *ex, const VkPipeBinding *b, const GfxShaderRes *r, 
         uint64_t nlog = !differ ? 8 : moved ? SLD.moved++ + 4 : SLD.differ++;
         if (nlog < 8)
             rt_log("slot desc check: program %llu, binding %u (stage %d, %s slot %d): kept %016llx %016llx %016llx, built "
-                   "%016llx %016llx %016llx%s", (unsigned long long)prog_serial(ex), (unsigned)b->binding, st,
+                   "%016llx %016llx %016llx%s", (unsigned long long)ex->prog_serial, (unsigned)b->binding, st,
                    dep == BI_BUF ? "uniform" : "texture", r->slot, (unsigned long long)kd[0].w[0],
                    (unsigned long long)kd[0].w[1], (unsigned long long)kd[0].w[2], (unsigned long long)o[0].w[0],
                    (unsigned long long)o[0].w[1], (unsigned long long)o[0].w[2],
@@ -4320,7 +3854,7 @@ static void bind_resources(VkExec *ex, const VkPipeInfo *info, const uint64_t *b
     VkWriteDescriptorSet *w = ex->draw->w;
     VkBufferView *bv = ex->draw->bv;
     if (info->n_bindings > MAX_BINDINGS) rt_fatal("vk: %u descriptor bindings exceed the replay's %d", info->n_bindings, MAX_BINDINGS);
-    bind_stats(ex->draw, info);
+    bind_stats(ex, info);
     int gfx = info->bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS;
     // TOTK_BIND_INC: a graphics build writes BI's array and per-descriptor census (bgt: a prepared draw's), on builds
     // only the bindings bi_plan names, check builds everything and compares what on would have kept.
@@ -4994,160 +4528,6 @@ static int pipe_skip_mode(void) {
     return mode;
 }
 
-// The previous draw's shaders, kept while its program, bound pipeline state, the vertex and fragment stages' first 32
-// texture and image handles and every slot's resolution (vk_texture_slots_gen, read unlocked: a registration racing
-// with it is ordered after this draw, as answers_for's own check would order it) stay the same: answers_for reads
-// nothing else, so shader_for would return the same shaders. About 65% of field draws repeat them
-// (TOTK_BIND_STATS). TOTK_SHADER_MEMO=0 turns it off; =check looks the shaders up on every hit too, and every slot's
-// texture type in answers_for, and stops on a difference.
-// tex_serial (bumped by every texture and image bind) equal to the key's means the handles were not rebound since
-// they were compared, so the 1 KiB compare is skipped; a rebind to the same handles still matches by the compare.
-
-// mask: slot_mask_of of both stages before the lookup, used when TOTK_SHADER_KEY is on for this submission.
-static void memo_key(VkExec *ex, uint32_t gen, const uint32_t mask[2], MemoKey *k) {
-    k->prog = ex->prog, k->serial = prog_serial(ex), k->gen = gen, k->tex_serial = ex->tex_serial;
-    k->pipe_gen = ex->pipe_gen;
-    // TOTK_DRAWTRIM with TOTK_SHADER_KEY on for this submission: what memo_match_sk reads alone (MemoKey.part)
-    k->part = (uint8_t)(mask && __atomic_load_n(&sk_cur, __ATOMIC_RELAXED) == 1 && drawtrim() == 1);
-    if (k->part) {
-        static const int st[2] = {NVN_STAGE_VS, NVN_STAGE_FS};
-        memcpy(k->pipe.color_fmt, ex->pipe.color_fmt, sizeof k->pipe.color_fmt);
-        for (int i = 0; i < 2; i++) {
-            if (mask[i] == ~0u) {
-                memcpy(k->tex[i], ex->tex[st[i]], sizeof k->tex[i]), memcpy(k->img[i], ex->img[st[i]], sizeof k->img[i]);
-                continue;
-            }
-            for (uint32_t m = mask[i]; m; m &= m - 1) {
-                int slot = __builtin_ctz(m);
-                k->tex[i][slot] = ex->tex[st[i]][slot], k->img[i][slot] = ex->img[st[i]][slot];
-            }
-        }
-    } else {
-        memcpy(k->tex[0], ex->tex[NVN_STAGE_VS], sizeof k->tex[0]), memcpy(k->tex[1], ex->tex[NVN_STAGE_FS], sizeof k->tex[1]);
-        memcpy(k->img[0], ex->img[NVN_STAGE_VS], sizeof k->img[0]), memcpy(k->img[1], ex->img[NVN_STAGE_FS], sizeof k->img[1]);
-        MX_CPY(&k->pipe, &ex->pipe, sizeof k->pipe);
-    }
-    k->sk = mask != NULL;
-    if (!mask) return;
-    GfxShaderAnswers a;
-    memset(&a, 0, sizeof a);
-    pipe_answers(ex, NVN_STAGE_VS, &a);   // with TOTK_DRAWCUT the answers the lookup just kept
-    memcpy(k->attr_type, a.attr_type, sizeof k->attr_type);
-    memcpy(k->sk_vattr, ex->pipe.vattr, sizeof k->sk_vattr);
-    k->mask[0] = mask[0], k->mask[1] = mask[1], k->sk_tex_serial = ex->tex_serial;
-}
-
-static int bind_inc_mode(void);
-static void bi_mismatch(VkExec *ex, int kind, const char *fmt, ...);
-
-// TOTK_SHADER_KEY (1 default, 0, ab, check): the shader memo compares only what the lookup reads. answers_for takes
-// from the bound state the vertex attribute types (vk_pipeline_answers from pipe.vattr) and the fragment output types
-// (from pipe.color_fmt), and the types of the texture and image slots in each stage's read mask (slot_mask_of: ~0u,
-// every slot, while the program's translation is not known yet); shader_key adds the program's serial and stages. The
-// rest of the 360-byte state (blend, depth, stencil, raster, vertex streams and strides) and the handles of slots
-// outside the masks leave the shaders alone, yet the whole-state key misses on every change of them, and TOTK_BIND_INC's
-// keep on every write to pipe (pipe_gen). Attribute words that differ are compared by the types derived from them, and
-// a mask learned by the lookup makes the next draw miss once. Off for chunks (per-op slot resolution). check decides
-// as on and looks both shaders up on every hit the whole-state key would have missed, logging a difference and using
-// the lookup's shaders.
-static struct { uint64_t hits, old_miss, checked, differ, frame, frames; } SK;
-
-// The masked texture and image handles of both stages equal the key's (sk_tex_serial: not rebound since compared).
-static int memo_slots_match(const VkExec *ex, MemoKey *k, int note) {
-    if (k->sk_tex_serial == ex->tex_serial) return 1;
-    static const int st[2] = {NVN_STAGE_VS, NVN_STAGE_FS};
-    for (int i = 0; i < 2; i++) {
-        uint32_t m = k->mask[i];
-        if (m == ~0u) {
-            if (MX_NE(k->tex[i], ex->tex[st[i]], sizeof k->tex[i]) || MX_NE(k->img[i], ex->img[st[i]], sizeof k->img[i])) return 0;
-            continue;
-        }
-        for (; m; m &= m - 1) {
-            int slot = __builtin_ctz(m);
-            if (k->tex[i][slot] != ex->tex[st[i]][slot] || k->img[i][slot] != ex->img[st[i]][slot]) return 0;
-        }
-    }
-    if (note) k->sk_tex_serial = ex->tex_serial;   // the masked handles hold at this serial; the others are not read
-    return 1;
-}
-
-// The TOTK_SHADER_KEY match of key k (program, serial and slot generation already equal). *verify: check mode's hit
-// that the whole-state key would have missed, for the caller to look up.
-static int memo_match_sk(VkExec *ex, MemoKey *k, int km, int *verify) {
-    VkExecDraw *D = ex->draw;
-    if (MX_NE(k->sk_vattr, ex->pipe.vattr, sizeof k->sk_vattr)) {
-        GfxShaderAnswers a;
-        memset(&a, 0, sizeof a);
-        pipe_answers(ex, NVN_STAGE_VS, &a);
-        if (memcmp(a.attr_type, k->attr_type, sizeof k->attr_type)) return 0;
-        memcpy(k->sk_vattr, ex->pipe.vattr, sizeof k->sk_vattr);   // the same types: compared raw next time
-    }
-    if (MX_NE(k->pipe.color_fmt, ex->pipe.color_fmt, sizeof k->pipe.color_fmt)) return 0;
-    if (slot_mask_of(D, k->serial, NVN_STAGE_VS) != k->mask[0] || slot_mask_of(D, k->serial, NVN_STAGE_FS) != k->mask[1])
-        return 0;
-    if (km == 1) return memo_slots_match(ex, k, 1);
-    if (!memo_slots_match(ex, k, 0)) return 0;
-    SK.hits++;
-    int old = !MX_NE(&k->pipe, &ex->pipe, sizeof k->pipe) &&
-              !MX_NE(k->tex[0], ex->tex[NVN_STAGE_VS], sizeof k->tex[0]) && !MX_NE(k->tex[1], ex->tex[NVN_STAGE_FS], sizeof k->tex[1]) &&
-              !MX_NE(k->img[0], ex->img[NVN_STAGE_VS], sizeof k->img[0]) && !MX_NE(k->img[1], ex->img[NVN_STAGE_FS], sizeof k->img[1]);
-    if (!old) SK.old_miss++, *verify = 1;
-    return 1;
-}
-
-// TOTK_BIND_INC: pipe equals the key's while pipe_gen does (no write changed it since the copy), so the 360-byte
-// compare is skipped; check compares anyway and counts a difference the generation missed.
-// TOTK_DRAWTRIM=check: k's bytes a trimmed key would not hold, overwritten (memo_key).
-static void memo_poison(MemoKey *k) {
-    int32_t cf[8];
-    _Static_assert(sizeof cf == sizeof k->pipe.color_fmt, "color_fmt");
-    memcpy(cf, k->pipe.color_fmt, sizeof cf);
-    memset(&k->pipe, 0x5a, sizeof k->pipe);
-    memcpy(k->pipe.color_fmt, cf, sizeof cf);
-    for (int i = 0; i < 2; i++)
-        if (k->mask[i] != ~0u)
-            for (int slot = 0; slot < 32; slot++)
-                if (!(k->mask[i] >> slot & 1)) k->tex[i][slot] = k->img[i][slot] = 0x5a5a5a5a5a5a5a5aull;
-}
-
-static int memo_match(VkExec *ex, uint32_t gen, MemoKey *k, int *verify) {
-    *verify = 0;
-    if (k->prog != ex->prog || k->serial != prog_serial(ex) || k->gen != gen) return 0;
-    int km = !ex->chunked && k->sk ? __atomic_load_n(&sk_cur, __ATOMIC_RELAXED) : 0;
-    if (k->part && km != 1) return 0;   // TOTK_DRAWTRIM: a trimmed key answers memo_match_sk alone
-    if (km == 1 && !k->part && drawtrim() == 3) {   // check: the decision a trimmed key would give
-        MemoKey c = *k;
-        int v2 = 0;
-        memo_poison(&c);
-        int trimmed = memo_match_sk(ex, &c, 1, &v2), r = memo_match_sk(ex, k, 1, verify);
-        dt_log();
-        DT.sk_cmp++, DT.sk_differ += (uint64_t)(trimmed != r);
-        return r;
-    }
-    if (km) return memo_match_sk(ex, k, km, verify);
-    int bim = bind_inc_mode(), same_gen = k->pipe_gen == ex->pipe_gen;
-    if (!(bim == 1 && same_gen && !ex->chunked) && MX_NE(&k->pipe, &ex->pipe, sizeof k->pipe)) {
-        if (bim == 2 && same_gen && !ex->chunked) bi_mismatch(ex, BIM_PIPE, "shader memo: bound state changed without its generation");
-        return 0;
-    }
-    k->pipe_gen = ex->pipe_gen;
-    if (k->tex_serial == ex->tex_serial) return 1;
-    if (MX_NE(k->tex[0], ex->tex[NVN_STAGE_VS], sizeof k->tex[0]) || MX_NE(k->tex[1], ex->tex[NVN_STAGE_FS], sizeof k->tex[1]) ||
-        MX_NE(k->img[0], ex->img[NVN_STAGE_VS], sizeof k->img[0]) || MX_NE(k->img[1], ex->img[NVN_STAGE_FS], sizeof k->img[1]))
-        return 0;
-    k->tex_serial = ex->tex_serial;
-    return 1;
-}
-
-static int shader_memo_on(void) {
-    static int on = -1;
-    if (on < 0) {
-        const char *e = cfg_value("TOTK_SHADER_MEMO");
-        on = !strcmp(e, "check") ? 2 : strcmp(e, "0") != 0;
-    }
-    return on;
-}
-
 // ---- inline compares and copies (memx.h, TOTK_MEMX)
 int vk_memx_mode = -1;
 
@@ -5172,18 +4552,6 @@ static int pipe_memo_on(void) {
     static int on = -1;
     if (on < 0) on = cfg_bool("TOTK_PIPE_MEMO");
     return on;
-}
-
-// barrier_merge (vk_exec.c barrier_merges). A shader that may write a storage buffer or image: a written SSBO (flags
-// bit 0) or any storage image. gfx_shader_resources only reads the shader's parsed arrays.
-static int shader_may_write_storage(const GfxShader *sh) {
-    const GfxShaderRes *r;
-    if (!sh) return 0;
-    if (gfx_shader_resources(sh, GFX_RES_IMG, &r)) return 1;
-    int n = gfx_shader_resources(sh, GFX_RES_SSBO, &r);
-    for (int i = 0; i < n; i++)
-        if (r[i].flags & 1) return 1;
-    return 0;
 }
 
 // barrier_merge: a draw in a pass that went on through a game Barrier whose reads the in-pass by-region barrier
@@ -5417,7 +4785,7 @@ static const RsList *bind_fast_ok(VkExec *ex, const VkPipeInfo *info, const uint
     // The last draw's descriptors hold its linear-depth snapshot binding (tex_info), as bi_plan's BW_FBKEY says.
     if (L->feedback_key != feedback_binding_key(ex)) BF_FAIL(BFW_FBKEY);
     const VkExecDirty *dt = &ex->dirt;
-    if (dt->prog || ex->prog != L->prog || prog_serial(ex) != L->serial || D->c0_binst != L->binst) BF_FAIL(BFW_PROG);
+    if (dt->prog || ex->prog != L->prog || ex->prog_serial != L->serial || D->c0_binst != L->binst) BF_FAIL(BFW_PROG);
     const BiSparse *x = l->sp;
     static const int nst[2] = {NVN_STAGE_VS, NVN_STAGE_FS};
     uint32_t um = ign_ubo ? 0 : ~0u;
@@ -5508,7 +4876,7 @@ static void bind_fast_check(VkExec *ex, const VkPipeInfo *info, const uint64_t g
                                                                     : NULL;
     if (why && BF.f_differ++ < 8)
         rt_log("bind fast check: program %llu: the build of a draw the skip would take changed its %s",
-               (unsigned long long)prog_serial(ex), why);
+               (unsigned long long)ex->prog_serial, why);
 }
 
 // prepare_draw: the descriptors of a prepared graphics draw (bf: its TOTK_BIND_FAST side).
@@ -5527,8 +4895,8 @@ static void bind_draw(VkExec *ex, const VkPipeInfo *info, int bf, const uint64_t
 // check mode: a decision of on would have kept a result that differs from the full path's. Counted; the first of each
 // kind is logged with the marks, generations and counters it was taken under.
 static void bi_mismatch(VkExec *ex, int kind, const char *fmt, ...) {
-    static const char *const name[BIM_N] = {"pipeline state", "recorded dynamic state", "shaders", "feedback scan",
-                                            "vertex buffers", "descriptor"};
+    static const char *const name[BIM_N] = {"pipeline state", "recorded dynamic state", "feedback scan", "vertex buffers",
+                                            "descriptor"};
     static volatile int32_t seen[BIM_N];
     VkExecDraw *D = ex->draw;
     D->BC.mism++, D->BC.mism_total++, D->BC.mism_frame++;
@@ -5621,7 +4989,7 @@ static void bi_log(BiCensus *c) {
 static int popc64(uint64_t v) { return __builtin_popcountll(v); }
 
 // Counts what the draw about to be bound (state s, pipeline info) could keep from the last prepared draw, before
-// bind_resources; gt and gb were read right before it, slots_gen before shader_for. sm_hit: today's shader memo hit.
+// bind_resources; gt and gb were read right before it, slots_gen before vks_pair. sm_hit: its answer.
 static void bi_census(VkExec *ex, const VkPipeInfo *info, const VkPipeState *s, const uint64_t gt[4],
                       const uint64_t gb[4], uint32_t slots_gen, int sm_hit) {
     VkExecDraw *D = ex->draw;
@@ -5650,7 +5018,7 @@ static void bi_census(VkExec *ex, const VkPipeInfo *info, const VkPipeState *s, 
                      gb[3] != L->gb[3], ex->pass_serial != L->pass_serial};
     for (int i = 0; i < BI_MV; i++) c->mv[i] += (uint64_t)mv[i];
     int tmv = mv[0] || mv[1] || mv[2] || mv[3] || mv[4], bmv = mv[5] || mv[6] || mv[7] || mv[8];
-    int prog = dt->prog || ex->prog != L->prog || prog_serial(ex) != L->serial;
+    int prog = dt->prog || ex->prog != L->prog || ex->prog_serial != L->serial;
     int binst = D->c0_binst != L->binst;
     uint32_t du = 0, ds = 0, di = 0, c0d = 0;
     int ndt = 0;
@@ -5682,11 +5050,11 @@ static void bi_census(VkExec *ex, const VkPipeInfo *info, const VkPipeState *s, 
     c->rec[cls] += rec;
     // Step candidates: shaders (the masked slots of both stages), pipeline state (the generation and the per-draw
     // fields), vertex buffers (the streams the state reads), feedback scan (the fragment stage's textures).
-    if (!dt->prog && ex->prog == L->prog && prog_serial(ex) == L->serial && ex->pipe_gen == L->pipe_gen &&
+    if (!dt->prog && ex->prog == L->prog && ex->prog_serial == L->serial && ex->pipe_gen == L->pipe_gen &&
         slots_gen == L->slots_gen) {
         int keep = 1;
         for (int k = 0; k < 2 && keep; k++) {
-            uint32_t sm = slot_mask_of(D, prog_serial(ex), k);
+            uint32_t sm = vks_reads(ex, k);
             keep = !((uint32_t)dt->tex[k][0] & sm) && !(dt->img[k] & sm);
         }
         c->sh_keep += (uint64_t)keep;
@@ -5713,7 +5081,7 @@ static void bi_done(VkExec *ex, const VkPipeInfo *info, const VkPipeState *s, co
                     uint32_t slots_gen, uint64_t ep) {
     VkExecDraw *D = ex->draw;
     BiLast *L = &D->BL;
-    L->info = info, L->prog = ex->prog, L->serial = prog_serial(ex), L->pipe_gen = ex->pipe_gen;
+    L->info = info, L->prog = ex->prog, L->serial = ex->prog_serial, L->pipe_gen = ex->pipe_gen;
     memcpy(L->gt, gt, sizeof L->gt), memcpy(L->gb, gb, sizeof L->gb), L->ep = ep;
     L->feedback_key = feedback_binding_key(ex);
     L->binst = D->c0_binst, L->slots_gen = slots_gen, L->pass_serial = ex->pass_serial, L->tex_serial = ex->tex_serial;
@@ -5721,7 +5089,6 @@ static void bi_done(VkExec *ex, const VkPipeInfo *info, const VkPipeState *s, co
     L->sx[0] = s->prim, L->sx[1] = s->prim_restart, L->sx[2] = s->feedback, L->sx[3] = s->depth_minus_w;
     L->vmask = D->B.vmask, L->vgen = D->B.vgen;
     L->vused = vb_used_on() && D->B.st_valid ? D->B.vmask : VK_PIPE_ALL_BINDINGS;
-    L->sm_ok = (uint8_t)(D->SM.valid && D->SM.vs == s->vs && D->SM.fs == s->fs && D->SM.k.prog == ex->prog);
     L->fb_ok = (uint8_t)(s->fs && ex->fb_fs == s->fs && ex->fb_serial == ex->fs_tex_serial && ex->fb_pass == ex->pass_serial);
     memset(&ex->dirt, 0, sizeof ex->dirt);
     D->B.bi_valid = 1;
@@ -5741,166 +5108,6 @@ static int anv_vs_barrier(void) {
         rt_log("vk_exec: barrier before vertex-stage storage reads in a pass %s", on ? "on" : "off");
     }
     return on;
-}
-
-// ---- program objects (ProgObj, TOTK_PROG_OBJ)
-// TOTK_PROG_OBJ (1 default, 0, ab, check): after the previous-draw shader memo (SM) missed, the bound program's
-// object (ProgObj) gives the shaders when one of its last variants was chosen by inputs equal to the bound state's
-// (po_shaders); otherwise the lookups run and their pair becomes the newest variant (po_learn). Not in a chunk (its
-// slots resolve per op). check: every hit also looks both shaders up and compares (a difference is logged, counted,
-// the lookup's pair used and the program's variants dropped), the facts kept with a variant are compared with the
-// shaders', and a census of the misses that reached the objects goes to the log every 600 frames.
-// Adapted from the program-object part of task/progobj (5da10128): the stage table is no longer kept, the bind op
-// carries it (TOTK_DRAWCUT), and the inputs come from the same slot memo and kept answers as the lookup's.
-static int prog_obj_mode(void) {
-    if (POS.mode < 0) {
-        const char *e = cfg_get("TOTK_PROG_OBJ");
-        POS.mode = e && !strcmp(e, "check") ? 3 : rt_knob("PROG_OBJ", "0");
-        if (POS.mode) rt_log("vk_exec: shaders chosen by program objects (TOTK_PROG_TRIM: program objects) %s", knob_side(POS.mode));
-    }
-    return POS.mode == 3 ? 3 : RT_KNOB_ON(POS.mode);
-}
-
-static void po_census(void) {
-    uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    if (f == POS.frame) return;
-    POS.frame = f;
-    if (++POS.frames % 600) return;
-    rt_log("prog obj check: %llu shader memo misses asked the program objects, %llu found a variant, %llu variants made; "
-           "%llu hits looked up again, %llu differed; %llu kept facts differed from the shaders'",
-           (unsigned long long)POS.asked, (unsigned long long)POS.hits, (unsigned long long)POS.made,
-           (unsigned long long)POS.checked, (unsigned long long)POS.differ, (unsigned long long)POS.facts);
-    POS.asked = POS.hits = POS.made = 0;
-}
-
-_Static_assert(PO_SETS == 256, "po_get indexes the sets with the serial hash's top 8 bits");
-
-// The object of the bound program (serial, ex->prog), made in place of its set's least recently used way when
-// missing, without variants.
-static ProgObj *po_get(VkExecDraw *D, const prog_t *p, uint64_t serial) {
-    ProgObj *set = D->PO[(serial * 0x9E3779B97F4A7C15ull) >> 56], *o = NULL;
-    for (int w = 0; w < PO_WAYS && !o; w++)
-        if (set[w].serial == serial && set[w].prog == p) o = &set[w];
-    if (!o) {
-        o = &set[0];
-        for (int w = 1; w < PO_WAYS; w++)
-            if (set[w].use < o->use) o = &set[w];   // an empty way has use 0
-        memset(o, 0, sizeof *o);
-        o->serial = serial, o->prog = p;
-        o->mask[0] = o->mask[1] = ~0u;
-    }
-    o->use = ++D->po_tick;
-    return o;
-}
-
-// The inputs a variant is chosen by, as the bound state gives them and as the lookups read them: the kept vertex and
-// fragment answers (pipe_answers) and the read slots' types through the slot memo (slot_types, as answers_for).
-static void po_key(VkExec *ex, const ProgObj *o, const uint32_t m[2], PoKey *k) {
-    GfxShaderAnswers a;
-    memset(k, 0, sizeof *k);
-    pipe_answers(ex, NVN_STAGE_VS, &a), memcpy(k->atype, a.attr_type, sizeof k->atype);
-    pipe_answers(ex, NVN_STAGE_FS, &a), memcpy(k->ftype, a.frag_out_type, sizeof k->ftype);
-    static const int st[2] = {NVN_STAGE_VS, NVN_STAGE_FS};
-    for (int i = 0; i < 2; i++)
-        if (o->has[i]) slot_types(ex, st[i], m[i], k->tt[i], k->it[i]);
-}
-
-// After the shader memo missed: the bound program's shaders from its object (1), when one of its variants was chosen
-// under the read masks the lookups would use now (m, slot_mask_of before any lookup) by inputs equal to the bound
-// state's. -1: no such variant (po_learn may add the lookups' pair); 0: off, in a chunk or without a serial.
-static int po_shaders(VkExec *ex, const GfxShader **vs, const GfxShader **fs, int *has_vs, int *has_fs, uint32_t m[2]) {
-    VkExecDraw *D = ex->draw;
-    int mode = !ex->chunked ? prog_obj_mode() : 0;
-    uint64_t serial = mode ? prog_serial(ex) : 0;
-    if (!serial) return 0;
-    m[0] = slot_mask_of(D, serial, NVN_STAGE_VS), m[1] = slot_mask_of(D, serial, NVN_STAGE_FS);
-    if (mode == 3) po_census(), POS.asked++;
-    ProgObj *o = po_get(D, ex->prog, serial);
-    if (!o->v[0].vs || o->mask[0] != m[0] || o->mask[1] != m[1]) return -1;
-    PoKey k;
-    po_key(ex, o, m, &k);
-    for (int i = 0; i < PO_VARS && o->v[i].vs; i++) {
-        if (MX_NE(&o->v[i].k, &k, sizeof k)) continue;
-        if (i) {   // to the front
-            PoVar hit = o->v[i];
-            memmove(&o->v[1], &o->v[0], (size_t)i * sizeof *o->v);
-            o->v[0] = hit;
-        }
-        const PoVar *v = &o->v[0];
-        *vs = v->vs, *fs = v->fs, *has_vs = 1, *has_fs = o->has[1];
-        // the shader table's lookups record the pair for a chunked replay's scan (WT) when one may run
-        wt_learn(serial, NVN_STAGE_VS, v->vs), wt_learn(serial, NVN_STAGE_FS, v->fs);
-        if (mode == 3) {
-            int hv, hf, wv, wf;
-            const GfxShader *v2 = shader_for(ex, NVN_STAGE_VS, &hv, &wv, 0), *f2 = shader_for(ex, NVN_STAGE_FS, &hf, &wf, 0);
-            POS.hits++;
-            if (!wv && !wf) {
-                POS.checked++;
-                if (v2 != *vs || f2 != *fs || hv != 1 || hf != *has_fs) {
-                    if (POS.differ++ < 16)
-                        rt_log("prog obj check: program %llu: the object gives vs %p fs %p (fs %d), the lookup %p %p (%d %d)",
-                               (unsigned long long)serial, (const void *)*vs, (const void *)*fs, *has_fs,
-                               (const void *)v2, (const void *)f2, hv, hf);
-                    *vs = v2, *fs = f2, *has_vs = hv, *has_fs = hf;
-                    memset(o->v, 0, sizeof o->v);
-                    D->pv = NULL;
-                    return 1;
-                }
-            }
-        }
-        D->pv = v;
-        return 1;
-    }
-    return -1;
-}
-
-// prepare_draw, after the lookups found the bound program's shaders (po_shaders gave -1): they become the newest
-// variant of its object, under the inputs the lookups used: the kept answers and the read slots' types as answers_for
-// left them in the slot memo (AC). m: the read masks before the lookups. Kept only when both shaders are there (none
-// still translating or failed) and the lookups did not learn new masks (a program's first translation does); variants
-// made under other masks are dropped.
-static int shader_may_write_storage(const GfxShader *sh);
-static void po_learn(VkExec *ex, const GfxShader *vs, const GfxShader *fs, int has_vs, int has_fs, int waits,
-                     const uint32_t m[2]) {
-    VkExecDraw *D = ex->draw;
-    uint64_t serial = prog_serial(ex);
-    ProgObj *o = po_get(D, ex->prog, serial);
-    if (o->mask[0] != m[0] || o->mask[1] != m[1]) {
-        memset(o->v, 0, sizeof o->v);
-        o->mask[0] = m[0], o->mask[1] = m[1];
-    }
-    if (!has_vs || !vs || waits || (has_fs && !fs)) return;
-    if (slot_mask_of(D, serial, NVN_STAGE_VS) != m[0] || slot_mask_of(D, serial, NVN_STAGE_FS) != m[1]) return;
-    o->has[0] = 1, o->has[1] = (uint8_t)(has_fs != 0);
-    memmove(&o->v[1], &o->v[0], (PO_VARS - 1) * sizeof *o->v);
-    PoVar *v = &o->v[0];
-    memset(v, 0, sizeof *v);
-    GfxShaderAnswers a;
-    pipe_answers(ex, NVN_STAGE_VS, &a), memcpy(v->k.atype, a.attr_type, sizeof v->k.atype);
-    pipe_answers(ex, NVN_STAGE_FS, &a), memcpy(v->k.ftype, a.frag_out_type, sizeof v->k.ftype);
-    static const int st[2] = {NVN_STAGE_VS, NVN_STAGE_FS};
-    for (int i = 0; i < 2; i++)
-        if (o->has[i])
-            for (uint32_t b = m[i]; b; b &= b - 1) {
-                int slot = __builtin_ctz(b);
-                v->k.tt[i][slot] = D->AC[st[i]].tt[slot], v->k.it[i][slot] = D->AC[st[i]].it[slot];
-            }
-    v->vs = vs, v->fs = has_fs ? fs : NULL;
-    v->writes = (uint8_t)(shader_may_write_storage(vs) || shader_may_write_storage(v->fs));
-    v->nftex = v->fs ? gfx_shader_resources(v->fs, GFX_RES_TEX, &v->ftex) : 0;
-    D->pv = v;
-    if (POS.mode == 3) POS.made++;
-}
-
-// barrier_merge's test (shader_may_write_storage of either stage), from the last variant when it holds these shaders.
-static int draw_may_write_storage(VkExecDraw *D, const GfxShader *vs, const GfxShader *fs) {
-    const PoVar *v = D->pv;
-    if (!v || !v->vs || v->vs != vs || v->fs != fs || !prog_obj_mode()) return shader_may_write_storage(vs) || shader_may_write_storage(fs);
-    if (POS.mode == 3 && v->writes != (shader_may_write_storage(vs) || shader_may_write_storage(fs))) {
-        POS.facts++;
-        return shader_may_write_storage(vs) || shader_may_write_storage(fs);
-    }
-    return v->writes;
 }
 
 // TOTK_PIPE_KEYGEN (1 default, 0, ab, check): the pipeline memo (PM) answers a draw whose bound state changed since
@@ -5967,7 +5174,7 @@ static void pk_st_check(const VkExec *ex, const VkPipeState *m, const VkPipeStat
     }
     PK.st_checked++;
     if ((sh != full || pd) && PK.st_short + PK.st_patch < 16)
-        rt_log("pipe keygen check: program %llu: %s%s%s", (unsigned long long)prog_serial(ex),
+        rt_log("pipe keygen check: program %llu: %s%s%s", (unsigned long long)ex->prog_serial,
                sh != full ? "the two-field compare of the recorded state differs from the full compare" : "",
                sh != full && pd ? "; " : "", pd ? "the recorded state patched in two fields is not the full state" : "");
     PK.st_short += (uint64_t)(sh != full), PK.st_patch += (uint64_t)pd;
@@ -6005,89 +5212,12 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
     VkRect2D sc = vk_exec_scissor(ex);
     if (!sc.extent.width || !sc.extent.height) return 0;
     if (!ex->prog) return warn_once(W_PROGRAM, "a draw without a bound program is skipped"), 0;
-    int has_vs, has_fs, vs_wait = 0, fs_wait = 0, memo = shader_memo_on();
-    const GfxShader *vs, *fs;
-    // Before shader_for, whose lookups may bump it. In a chunk per pass too, as in bind_sig.
-    uint32_t gen = memo ? vk_texture_slots_gen() + (ex->chunked ? ex->pass_serial : 0) : 0;
-    int bim = bind_inc_mode(), sm_hit = 0, sk_verify = 0;
+    int bim = bind_inc_mode();
     uint64_t bgt[4], bgb[4];   // TOTK_BIND_INC: G_tex and G_buf right before the descriptors are built
-    uint32_t bsg = bim ? vk_texture_slots_gen() : 0;   // the shaders' slot generation, before shader_for
-    // TOTK_BIND_INC: the shader memo holds the last prepared draw's shaders (BL.sm_ok), and since then no op changed the
-    // program, its serial, the bound state, the slot generation, or a texture or image slot of either stage whose type
-    // the program's translation reads (slot_mask_of; ~0u while unknown): shader_for would answer the same.
-    int sh_keep = 0;
-    if (bim && memo && D->SM.valid && D->B.bi_valid && D->BL.sm_ok && !ex->chunked && !ex->dirt.prog &&
-        ex->prog == D->BL.prog && prog_serial(ex) == D->BL.serial && ex->pipe_gen == D->BL.pipe_gen &&
-        bsg == D->BL.slots_gen) {
-        uint32_t m0 = slot_mask_of(D, prog_serial(ex), NVN_STAGE_VS), m1 = slot_mask_of(D, prog_serial(ex), NVN_STAGE_FS);
-        sh_keep = !((uint32_t)ex->dirt.tex[NVN_STAGE_VS][0] & m0) && !(ex->dirt.img[NVN_STAGE_VS] & m0) &&
-                  !((uint32_t)ex->dirt.tex[NVN_STAGE_FS][0] & m1) && !(ex->dirt.img[NVN_STAGE_FS] & m1);
-    }
-    if (sh_keep && bim == 1) {
-        vs = D->SM.vs, fs = D->SM.fs, has_vs = 1, has_fs = D->SM.has_fs;
-        sm_hit = 1;
-    } else if (memo && D->SM.valid && memo_match(ex, gen, &D->SM.k, &sk_verify)) {
-        vs = D->SM.vs, fs = D->SM.fs, has_vs = 1, has_fs = D->SM.has_fs;
-        sm_hit = 1;
-        if (memo == 2) {
-            int hv, hf, wv, wf;
-            const GfxShader *v2 = shader_for(ex, NVN_STAGE_VS, &hv, &wv, 0), *f2 = shader_for(ex, NVN_STAGE_FS, &hf, &wf, 0);
-            if (v2 != vs || f2 != fs || hf != has_fs || wv || wf)
-                rt_fatal("vk_exec: shader memo of program %llu differs from the lookup", (unsigned long long)ex->prog->serial);
-        } else if (sk_verify) {   // TOTK_SHADER_KEY=check: a hit the whole-state key would have missed
-            int hv, hf, wv, wf;
-            const GfxShader *v2 = shader_for(ex, NVN_STAGE_VS, &hv, &wv, 0), *f2 = shader_for(ex, NVN_STAGE_FS, &hf, &wf, 0);
-            if (!wv && !wf) {
-                SK.checked++;
-                if (v2 != vs || f2 != fs || hf != has_fs) {
-                    if (SK.differ++ < 16)
-                        rt_log("shader key check: program %llu: kept vs %p fs %p (fs %d), the lookup gives %p %p (fs %d)",
-                               (unsigned long long)prog_serial(ex), (const void *)vs, (const void *)fs, has_fs,
-                               (const void *)v2, (const void *)f2, hf);
-                    vs = v2, fs = f2, has_fs = hf, D->SM.valid = 0;
-                }
-            }
-        }
-    } else {
-        D->SM.valid = 0;
-        // TOTK_SHADER_KEY: the read masks the lookups below start from (a lookup that translates learns a new one)
-        int skc = !ex->chunked && __atomic_load_n(&sk_cur, __ATOMIC_RELAXED);
-        uint32_t km[2] = {skc ? slot_mask_of(D, prog_serial(ex), NVN_STAGE_VS) : 0, skc ? slot_mask_of(D, prog_serial(ex), NVN_STAGE_FS) : 0};
-        uint32_t pom[2];   // TOTK_PROG_OBJ: the read masks before the lookups
-        int po = po_shaders(ex, &vs, &fs, &has_vs, &has_fs, pom);
-        if (po > 0) {
-            // the program object's pair (po_shaders)
-        } else if (vk_drawrest) {   // TOTK_DRAWREST
-            ShaderKey kv, kf;   // both keys first: the two table sets load side by side (shader_key)
-            int vmiss, fmiss;
-            shader_key(ex, NVN_STAGE_VS, &kv);
-            shader_key(ex, NVN_STAGE_FS, &kf);
-            vs = shader_find(ex, NVN_STAGE_VS, &kv, &has_vs, &vs_wait, 0, &vmiss);
-            if (vmiss) shader_key(ex, NVN_STAGE_FS, &kf);   // made again after what the vertex lookup changed, as in order
-            fs = shader_find(ex, NVN_STAGE_FS, &kf, &has_fs, &fs_wait, 0, &fmiss);
-            if (drawplan_check() && !vmiss && !fmiss) shader_pair_check(ex, vs, fs, has_vs, has_fs, vs_wait, fs_wait);
-        } else {
-            vs = shader_for(ex, NVN_STAGE_VS, &has_vs, &vs_wait, 0);
-            fs = shader_for(ex, NVN_STAGE_FS, &has_fs, &fs_wait, 0);
-        }
-        if (po < 0) po_learn(ex, vs, fs, has_vs, has_fs, vs_wait || fs_wait, pom);
-        if (memo && vs && !vs_wait && !fs_wait && (!has_fs || fs))
-            memo_key(ex, gen, skc ? km : NULL, &D->SM.k), D->SM.vs = vs, D->SM.fs = fs, D->SM.has_fs = has_fs, D->SM.valid = 1;
-    }
-    if (__atomic_load_n(&sk_cur, __ATOMIC_RELAXED) == 3) {   // TOTK_SHADER_KEY=check
-        uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-        if (f != SK.frame && ++SK.frames % 600 == 0)
-            rt_log("shader key check: %llu memo hits, %llu of them the whole-state key would have missed, %llu looked up, "
-                   "%llu differed", (unsigned long long)SK.hits, (unsigned long long)SK.old_miss,
-                   (unsigned long long)SK.checked, (unsigned long long)SK.differ);
-        SK.frame = f;
-    }
-    if (sh_keep && bim == 2) {
-        D->BC.checked++;
-        if (vs != D->BL.vs || fs != D->BL.fs || vs_wait || fs_wait)
-            bi_mismatch(ex, BIM_SHADER, "vs %p fs %p (kept %p %p), pending %d %d", (const void *)vs, (const void *)fs,
-                        (const void *)D->BL.vs, (const void *)D->BL.fs, vs_wait, fs_wait);
-    }
+    uint32_t bsg = bim ? vk_texture_slots_gen() : 0;   // the shaders' slot generation, before their lookup
+    VksPair pair;
+    int sm_hit = vks_pair(ex, &pair), has_vs = pair.has_vs, has_fs = pair.has_fs, vs_wait = pair.vs_wait, fs_wait = pair.fs_wait;
+    const GfxShader *vs = pair.vs, *fs = pair.fs;
     if (!has_vs) return warn_once(W_NO_VS, "a draw with a program that has no vertex stage is skipped"), 0;
     // A draw into a target the previous frame did not render (or into none) waits for a pending shader or pipeline:
     // one-shot draws (volumes and LUTs generated once, later only sampled) would leave their target empty for the
@@ -6096,8 +5226,8 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
     if (vs_wait || fs_wait) {
         if (!(oneshot = !vk_exec_targets_recent(ex, skip >= 1))) return perf_count(PERF_CNT_SHADER_SKIP), 0;   // skipped until ready
         perf_count(PERF_CNT_ONESHOT_WAIT);
-        if (vs_wait) vs = shader_for(ex, NVN_STAGE_VS, &has_vs, NULL, 1);
-        if (fs_wait) fs = shader_for(ex, NVN_STAGE_FS, &has_fs, NULL, 1);
+        if (vs_wait) vs = vks_shader(ex, NVN_STAGE_VS, VKS_AWAIT, 0, &has_vs, NULL);
+        if (fs_wait) fs = vks_shader(ex, NVN_STAGE_FS, VKS_AWAIT, 0, &has_fs, NULL);
     }
     if (!vs || (has_fs && !fs)) return 0;
     if (draw_skipped(vs, fs)) return perf_count(PERF_CNT_SHADER_SKIP), 0;   // TOTK_SKIP_VS, TOTK_SKIP_FS
@@ -6265,7 +5395,7 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
             int sd = memcmp(&kck, &s, sizeof s) != 0, id = info != kck_info;
             if ((sd || id) && PK.st_differ + PK.info_differ < 16)
                 rt_log("pipe keygen check: program %llu: the memo across dynamic fields gives %s%s%s than the full path",
-                       (unsigned long long)prog_serial(ex), sd ? "another state" : "", sd && id ? " and " : "",
+                       (unsigned long long)ex->prog_serial, sd ? "another state" : "", sd && id ? " and " : "",
                        id ? "another pipeline" : "");
             PK.st_differ += (uint64_t)sd, PK.info_differ += (uint64_t)id;
         }
@@ -6362,7 +5492,7 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
     vk_exec_oq_draw(ex);
     if (bim) bi_done(ex, info, sp, bgt, bgb, bsg, bep);
     // barrier_merge: noted last, in the pass the draw is recorded in (bind_resources may restart the pass, ub_written)
-    if (ex->bmerge && !ex->pass_storage && draw_may_write_storage(D, vs, fs)) ex->pass_storage = 1;
+    if (ex->bmerge && !ex->pass_storage && vks_writes(ex, vs, fs)) ex->pass_storage = 1;
     return 1;
 }
 
@@ -6913,9 +6043,7 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
     if (!__atomic_load_n(&LIM.ubo_max, __ATOMIC_ACQUIRE)) limits_init();
     if (vmemo[vi].of != of) {
         int has, pending = 0;
-        sf_mvprev = 1;
-        const GfxShader *v = shader_for(ex, NVN_STAGE_VS, &has, &pending, 0);
-        sf_mvprev = 0;
+        const GfxShader *v = vks_shader(ex, NVN_STAGE_VS, VKS_LATER, 1, &has, &pending);
         if (!v || pending) {
             MO.building++;
             return;
@@ -7515,7 +6643,7 @@ static void op_dispatch(VkExec *ex, const p_dispatch *d) {
     cb_res(ex);
     vkv_open();
     int present;
-    const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present, NULL, 0);   // synchronous: a skipped dispatch changes results
+    const GfxShader *cs = vks_shader(ex, NVN_STAGE_CS, VKS_NOW, 0, &present, NULL);   // synchronous: a skipped dispatch changes results
     if (!cs || cs_skipped(cs)) return;
     const VkPipeInfo *info = NULL;
     VkPipeline p = vk_pipeline_compute(cs, &info);
@@ -7544,7 +6672,7 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     cb_res(ex);
     vkv_open();
     int present;
-    const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present, NULL, 0);
+    const GfxShader *cs = vks_shader(ex, NVN_STAGE_CS, VKS_NOW, 0, &present, NULL);
     if (!cs || cs_skipped(cs)) return;
     const VkPipeInfo *info = NULL;
     VkPipeline p = vk_pipeline_compute(cs, &info);
