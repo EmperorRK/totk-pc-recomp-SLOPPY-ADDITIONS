@@ -149,8 +149,10 @@ const vec3 SKIN[4] = vec3[4](vec3(0.0), vec3(0.003, 0.016, 2.0), vec3(0.002, 0.0
 
 // How much of the light hits nearer than tmax take from one sun ray over skin. rise: the ray's climb over the smooth
 // surface per metre. Every hit is looked at, since a farther one counts more than the first. Hits count in full by tmax,
-// where sun_ray takes over, so the two meet without an edge.
-float skin_near(vec3 orig, vec3 dir, float rise, float tmax, vec3 k, bool cutout) {
+// where sun_ray takes over, so the two meet without an edge. A low sun hardly climbs over the skin, so there the height says
+// little: a hit also counts where its face looks another way than the skin does (n: the smooth normal), as the chin's
+// underside does over the neck. The next facet of the same limb looks nearly the same way.
+float skin_near(vec3 orig, vec3 dir, vec3 n, float rise, float tmax, vec3 k, bool cutout) {
     rayQueryEXT rq;
     float dark = 0.0;
     rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsNoOpaqueEXT, MASK_LIVE, orig, 0.004, dir, tmax);
@@ -158,8 +160,11 @@ float skin_near(vec3 orig, vec3 dir, float rise, float tmax, vec3 k, bool cutout
         if (rayQueryGetIntersectionTypeEXT(rq, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
         float t = rayQueryGetIntersectionTEXT(rq, false);
         float w = max(smoothstep(k.x, k.y, t * rise), smoothstep(0.6 * tmax, tmax, t));
+        uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+        float same = abs(dot(oct_decode(u_uv.u[tri * 3u].zw), n));
+        w = max(w, smoothstep(0.006, 0.02, t) * (1.0 - smoothstep(0.35, 0.75, same)));
         if (w <= dark) continue;
-        if (alpha_keeps(rayQueryGetIntersectionPrimitiveIndexEXT(rq, false),
+        if (alpha_keeps(tri,
                         rayQueryGetIntersectionBarycentricsEXT(rq, false), cutout, false)) dark = w;
     }
     return dark;
@@ -202,7 +207,7 @@ void main() {
                 float r = sqrt((float(i) + 0.5) / float(rays)) * cone, a = float(i) * 2.39996323 + h0 * 2.0 * PI;
                 vec3 dir = normalize(L + LT * (cos(a) * r) + LB * (sin(a) * r));
                 float one = sun_ray(from, dir, near, fr.size.z, cut, false);
-                if (skin && one > 0.0 && near > 0.006) one -= skin_near(from, dir, rise, near, k, cut);
+                if (skin && one > 0.0 && near > 0.006) one -= skin_near(from, dir, Ns, rise, near, k, cut);
                 lit += one;
             }
             sun = lit / float(rays);
