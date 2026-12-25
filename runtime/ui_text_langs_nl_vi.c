@@ -199,8 +199,7 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "Hoe ver rond de camera gras groeit (in het spel: 62,5 m). Hoger houdt het gras in "
                                  "weiden verder weg zichtbaar in plaats van het pas vlak voor je te laten opgroeien; "
                                  "lager tekent er minder van. Het schuift ook de plek op waar "
-                                 "grassprieten verschijnen: ze reiken de wortel van de waarde verder (twee keer zo ver "
-                                 "bij 400 %), en hoge waarden tekenen meer ver gras, wat CPU- en GPU-tijd kost. Werkt "
+                                 "grassprieten verschijnen: ze reiken de wortel van de waarde verder (1.2.1: max. 1,35x), en hoge waarden tekenen meer ver gras, wat CPU- en GPU-tijd kost. Werkt "
                                  "bij de volgende start.",
     [UI_MENU_DLSS_PRESET] = "DLSS-model",
     [UI_MENU_DLSS_PRESET_DESC] = "Welk DLSS-model draait. Automatisch volgt het advies van NVIDIA per modus: K voor "
@@ -3552,7 +3551,7 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "Cỏ mọc xa đến đâu quanh camera (của game: 62,5 m). Cao hơn thì cỏ ở đồng cỏ xa vẫn "
                                  "còn thay vì chỉ mọc ngay trước mặt bạn; thấp hơn thì vẽ ít cỏ hơn. "
                                  "Nó còn đẩy xa chỗ các ngọn cỏ hiện ra: ngọn cỏ vươn xa gấp căn bậc hai của "
-                                 "giá trị (gấp đôi ở 400 %), và giá trị cao vẽ nhiều cỏ ở xa hơn, tốn thêm thời gian "
+                                 "giá trị (1.2.1: max. 1,35x), và giá trị cao vẽ nhiều cỏ ở xa hơn, tốn thêm thời gian "
                                  "CPU và GPU. Có hiệu lực từ lần khởi động kế tiếp.",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
     [UI_MENU_DLSS_PRESET_DESC] = "Model DLSS nào được chạy. Tự động theo khuyến nghị của NVIDIA cho từng chế độ: K cho DLAA, "

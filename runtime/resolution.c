@@ -929,13 +929,18 @@ static void res_grass_range(void) {
     // factor; the set multiplies that factor by page +168, so the blades reach sqrt(pct / 100) times as far (2x at
     // 400 %). The first far ring's fade-out distances are multiplied by page +172 (page +176.. for the other rings,
     // left at 1), so that ring moves out pct / 100 times (4x at 400 %), as far as the far grass map reaches.
-    float lod = sqrtf(100.0f / (float)pct), lodv[5] = {lod, lod, 1.0f, 1.0f, 1.0f};
+    // On 1.2.1 the blades stop at 1.35x: the game places none further out than about 1.4x whatever the factor and the
+    // map size (measured at 200 and 400 %), and a larger factor ends them there in a hard stepped edge, before they
+    // have faded. The ring keeps its pct / 100.
+    float lod = sqrtf(100.0f / (float)pct);
+    if (!RT_V110 && !RT_V143 && lod < 0.74f) lod = 0.74f;
+    float ring = 100.0f / (float)pct / lod, lodv[5] = {lod, ring, 1.0f, 1.0f, 1.0f};
     if (!RT_V110) memcpy(page + 168, lodv, sizeof lodv);
     rt_patch_switch(set, 1);
     grass_cut_px = t[1];
     rt_log("resolution: grass map %g m, textures %ux%u and %ux%u, blade distance x%.2f, first far ring x%.2f "
            "(TOTK_GRASS_RANGE=%d)",
-           f[0], t[0], t[0], t[1], t[1], RT_V110 ? k : 1.0f / lod, RT_V110 ? 1.0f : 1.0f / (lod * lod), pct);
+           f[0], t[0], t[0], t[1], t[1], RT_V110 ? k : 1.0f / lod, RT_V110 ? 1.0f : 1.0f / (lod * ring), pct);
 }
 
 void res_init(void) {

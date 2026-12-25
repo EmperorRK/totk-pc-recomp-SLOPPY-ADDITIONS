@@ -188,7 +188,7 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE_DESC] = "Hasta qué distancia alrededor de la cámara crece la hierba (en el juego: 62,5 m). "
                                  "Más mantiene visible la hierba de los prados más lejos en lugar de hacerla crecer "
                                  "justo delante de ti; menos dibuja menos hierba. También aleja el punto donde aparecen las briznas: llegan la raíz cuadrada del valor "
-                                 "más lejos (el doble a 400 %), y los valores altos dibujan más hierba lejana, lo que "
+                                 "más lejos (1.2.1: max. 1,35x), y los valores altos dibujan más hierba lejana, lo que "
                                  "cuesta tiempo de CPU y de GPU. Se aplica en el próximo inicio.",
     [UI_MENU_DLSS_PRESET] = "Modelo DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Qué modelo de DLSS se usa. Automático sigue el consejo de NVIDIA para cada modo: K "
@@ -3579,7 +3579,7 @@ const char *const text_it[UI_TEXT_COUNT] = {
                                  "mantiene visibile l'erba dei prati più lontano invece di farla spuntare appena "
                                  "davanti a te; più bassa ne disegna meno. Sposta anche "
                                  "il punto in cui compaiono i fili d'erba: arrivano la radice quadrata del valore più "
-                                 "lontano (il doppio a 400 %), e valori alti disegnano più erba lontana, che costa "
+                                 "lontano (1.2.1: max. 1,35x), e valori alti disegnano più erba lontana, che costa "
                                  "tempo di CPU e GPU. Ha effetto al prossimo avvio.",
     [UI_MENU_DLSS_PRESET] = "Modello DLSS",
     [UI_MENU_DLSS_PRESET_DESC] = "Quale modello DLSS viene usato. Automatico segue il consiglio di NVIDIA per ogni "

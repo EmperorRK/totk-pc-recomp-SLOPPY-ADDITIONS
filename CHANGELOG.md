@@ -90,8 +90,8 @@ The latest setup includes the features below. Each dated entry records what chan
 ## Unreleased
 
 - **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the
-  distant grass behind them, as it already did on 1.4.3: at 400 % blades show up to twice as far away. High values cost
-  CPU and GPU time. The default (100 %) draws what it did before.
+  distant grass behind them, as it already did on 1.4.3. From about 180 % up, blades show 1.35 times as far away; the game
+  places none beyond that. High values cost CPU and GPU time. The default (100 %) draws what it did before.
 - **Shore foam and light through waves (new):** two more strengths in the Water group (*F1 › Graphics › Sky and weather*,
   `water_foam`, `water_glow`), both off by default. Foam gathers where the water meets the shore and around rocks, posts and
   legs, and waves glow when the sun stands behind them. With *Finer waves* on, water far away also sparkles less.
