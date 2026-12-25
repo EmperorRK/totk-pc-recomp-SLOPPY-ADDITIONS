@@ -111,6 +111,8 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Smoother shadows on faces and legs:** *Detailed character shadows* no longer draws the nose's shadow as jagged
   pieces, bands down the shins or a crisp shadow with a haze beside it. The chin's shadow reaches the neck, and on skin
   the game's own coarse shadow no longer shows beside the ray-traced one.
+- **No more shade from a cave under your feet:** with ray tracing on, hidden parts of a cave could darken the ground and
+  characters above it, as on the hill at the Hateno shrine.
 
 ## 1.9.0 — 2026-12-25
 

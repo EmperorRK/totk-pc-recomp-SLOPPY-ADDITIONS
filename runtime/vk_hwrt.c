@@ -280,7 +280,7 @@ static struct {
     // does not count them: the compactor numbers triangles by this and finds each one's bytes through its slice.
     uint32_t tri_cursor;
     uint32_t frame_draws;
-    uint32_t frame_overlay;   // camera-pass draws of the frame left out because they do not write depth
+    uint32_t frame_overlay;   // camera-pass draws of the frame left out because they are no solid surface
     // Triangles the frame's draws asked for, whether or not the capture buffer had room: [0..2] the first three camera
     // passes that captured (the last also takes any later one), [3] the cascades. The log line compares them with
     // what was captured, which is how an overflow shows and which pass it cut.
@@ -1136,8 +1136,8 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
 void vk_hwrt_draw_begin(VkExec *ex, int prim, uint32_t count, uint32_t instances, uint32_t vs_ubo_mask,
                         const VkRtPipeInfo *rt, VkImageView alpha_view, int alpha_state, int solid) {
     if (!ex || !ex->hwrt_pass_cap || !H.ok) return;
-    // Camera-pass draws without depth write are not captured (hwrt_begin in vk_exec_draw.c says why). The cascade
-    // passes hold casters only.
+    // Camera-pass draws that are no solid surface are not captured (hwrt_begin in vk_exec_draw.c says which and why).
+    // The cascade passes hold casters only.
     if (!solid && ex->hwrt_pass_cap == 1) {
         H.frame_overlay++;
         return;
@@ -1492,8 +1492,8 @@ static int trace_frame(VkExec *ex, const VkExecJob *j, const HwrtSnap *sp) {
     if ((H.frame_idx % 600u) == 30u)
         rt_log("vk_hwrt: casters %s: cascade draws %u/%u/%u/%u, tris %u/%u/%u/%u, half-width %.0f/%.0f/%.0f/%.0f m, "
                "refused %u, table full %u; slices %u; xfb %u of %u tris, asked for %llu/%llu/%llu by the camera passes "
-               "and %llu by the cascades, %u draws cut at 131072; %u valid triangles the frame before; %u draws without "
-               "depth write left out",
+               "and %llu by the cascades, %u draws cut at 131072; %u valid triangles the frame before; %u draws that are no "
+               "solid surface left out",
                s.casters ? "on" : "off", H.cas_draws[0], H.cas_draws[1], H.cas_draws[2], H.cas_draws[3],
                H.cas_tris[0], H.cas_tris[1], H.cas_tris[2], H.cas_tris[3], (double)H.cas_extent[0],
                (double)H.cas_extent[1], (double)H.cas_extent[2], (double)H.cas_extent[3], H.cas_refused, H.cas_full,
