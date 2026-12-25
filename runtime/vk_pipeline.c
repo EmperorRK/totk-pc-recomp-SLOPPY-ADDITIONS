@@ -23,7 +23,7 @@
 // binding list and shared by every pipeline with that list; VkPipeInfo.bindings tells the replay which NVN slot feeds
 // each binding.
 //
-// Fragment inputs the vertex stage does not write (stages are translated separately; MNG nvn_mtl.m msl_varyings) get
+// Fragment inputs the vertex stage does not write (stages are translated separately) get
 // outputs added to the vertex module, as Vulkan rejects such pairs, initialised to (0, 0, 0, 1) as Maxwell reads an
 // unwritten output (docs/maxwell.md 1.2). The unwritten components of an output the vertex stage does write
 // start at (0, 0, 0, 1) in the translator (tools/xlate, ComponentsToInitialize).
@@ -37,9 +37,7 @@
 // pipeline-cache.bin next to totk.exe (TOTK_PIPELINE_CACHE overrides the path).
 //
 // Provenance: the pipeline cache file handling follows LAS Recomp runtime/nvn/vulkan/device.c @ da35b83a (MIT, Copyright
-// (c) 2026 Peiikai); the pipeline state the key holds and the varying fix-up follow MacNativeGames
-// games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m pso_key_fill / pso_desc / msl_varyings @ b75be8cf (MIT, Copyright (c)
-// 2026 jhaizhou); the binding conventions are those of Ryujinx's shader translator (MIT, tools/vendor/ryujinx).
+// (c) 2026 Peiikai); the binding conventions are those of Ryujinx's shader translator (MIT, tools/vendor/ryujinx).
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,19 +47,15 @@
 #include "gfx.h"
 #include "host.h"
 #include "loadwin.h"
-#include "memx.h"
-#include "nvn_hmap.h"
 #include "platform/platform.h"
 #include "tex.h"
 #include "vk_dynamic.h"
 #include "vk_layout.h"
 #include "vk_matlayer.h"
-#include "vk_pipebuild.h"
+#include "vk_pipes.h"
 #include "vk_varying.h"
 
 #define LOG_ONCE(...) do { static volatile int32_t once_; if (!plat_xchg32(&once_, 1)) rt_log(__VA_ARGS__); } while (0)
-
-#define PIPE_BUCKETS 4096
 
 // ---- device capabilities and the pipeline cache (set up on first use, under P.lock)
 
@@ -72,15 +66,12 @@ static struct {
     VkPipelineCache cache;
     VklRules sets;
     int indep;                         // stage-independent layouts (vk_caps.gpl): vertex set 0, fragment set 1
-    int gpl;                           // draws whose pipeline is building get a fast-linked one (vk_caps.gpl)
-    struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4]; double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max; } g;
     VkdySet dyn;
     VkpbRules build;
     PFN_vkCmdPushDescriptorSetKHR push;
     PFN_vkUpdateDescriptorSetWithTemplate tpl_update;
     PFN_vkCmdPushDescriptorSetWithTemplateKHR tpl_push;
     char cache_path[PLAT_PATH_MAX * 2];
-    VkPipeStats stats;
 } P = {.lock = PLAT_MUTEX_INIT};
 
 // Builds into P.cache take it shared, a cache save takes it to copy the cache out. Vulkan lets vkGetPipelineCacheData
@@ -92,6 +83,7 @@ static struct {
 // LAS Recomp and Savage Wind Recomp take no lock against builds. Nothing is taken while it is held.
 static PlatMutex cache_use = PLAT_MUTEX_INIT;
 static int cache_lock = 1;    // the autosave takes cache_use (ensure_init decides)
+static int later;             // vk_pipeline_async_enable: draws leave missing pipelines to the builders (vk_pipes.c)
 static int save_quiet = 1;    // TOTK_PIPE_SAVE_QUIET: autosaves in quiet windows (autosave_once)
 
 // A build's take of cache_use: one that waits for a save's copy is timed for the `waits:` line (VKW_PBUILD).
@@ -104,32 +96,12 @@ static void cache_use_build(void) {
 
 static void cache_use_done(void) { plat_mutex_unlock_shared(&cache_use); }
 
-typedef struct Pipe {
-    struct Pipe *next;
-    uint64_t hash;
-    VkPipeInfo info;
-    VkPipeBinding *bindings;
-    int building;                      // a background job owns info.pipeline (under P.lock)
-    struct Job *job;                   // that job while building
-    const VklLayout *lay;              // graphics: the layout it was entered with
-    VkPipeline fast;                   // GPL: the fast-linked pipeline (kept until shutdown: recorded draws use it)
-    uint8_t fast_tried;
-    size_t key_size;
-    uint8_t key[];
-} Pipe;
-
-static Pipe *pipes[PIPE_BUCKETS];
-
 static uint64_t fnv(uint64_t h, const void *p, size_t n) {
     const uint8_t *b = p;
     for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
     return h;
 }
 #define FNV0 0xcbf29ce484222325ull
-
-// Hash of a pipeline table key, 8 bytes per step: a draw hashes its whole key, and byte-wise FNV over it cost more
-// than the lookup. Only the in-memory table uses it; the key file keeps fnv.
-static uint64_t key_hash(const void *k, size_t n) { return nvn_hm_hash(k, (uint32_t)n); }
 
 // The cache file lives next to totk.exe, so every build dir (the main build and each private fork) has its own:
 // forks that shared build\v121's cache broke each other's runs (2026-10-22).
@@ -193,6 +165,7 @@ static void cache_load(VkCtx *c) {
 
 static void keys_open(void);
 static void prebuild_start(void);
+static void built(const VkPipeState *s, const GfxShader *game_fs);
 
 static int ensure_init(void) {
     if (P.ready) return 1;
@@ -208,8 +181,7 @@ static int ensure_init(void) {
     VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pd};
     vkGetPhysicalDeviceProperties2(c->phys, &p2);
     P.indep = vk_caps.gpl;
-    P.gpl = vk_caps.gpl;
-    rt_log(P.gpl ? "vk_pipeline: graphics pipeline library on: a draw whose pipeline is building gets a fast-linked one, "
+    rt_log(vk_caps.gpl ? "vk_pipeline: graphics pipeline library on: a draw whose pipeline is building gets a fast-linked one, "
                    "the optimised build replaces it when done"
                  : "vk_pipeline: graphics pipeline library off: draws wait for or skip pipelines that are building");
     const char *ps = cfg_get("TOTK_PUSH_STAGE"), *vo = cfg_get("TOTK_VS_OUTS");
@@ -321,6 +293,11 @@ static int ensure_init(void) {
     cache_load(c);
     P.build.device = c->device, P.build.cache = P.cache, P.build.enter = cache_use_build, P.build.leave = cache_use_done;
     vkpb_open(&P.build);
+    // What a draw that waits for its pipeline does about the parts (vk_pipes.h): a part takes 0.1 ms from the driver's disk
+    // cache and 5-180 ms without it.
+    const char *own = cfg_get("TOTK_GPL_DRAW_BUILD");
+    vkps_open(&(VkpsRules){.device = c->device, .parts = vk_caps.gpl, .built = built,
+                           .waiting = own && !strcmp(own, "0") ? VKPS_LEAVE : strcmp(cfg_value("TOTK_PIPE_WAIT"), "draw") ? VKPS_SHARE : VKPS_ALONE});
     const char *cl = cfg_get("TOTK_PIPE_CACHE_LOCK");   // auto (default) | 1 | 0, see cache_use
     int cl_auto = !cl || !*cl || !strcmp(cl, "auto");
     if (!cl_auto && strcmp(cl, "0") && strcmp(cl, "1"))
@@ -357,279 +334,8 @@ int vk_pipeline_set_indep(int on) {
     return was;
 }
 
-// ---- pipeline cache table
-
-static Pipe *pipe_find(const void *key, size_t size, uint64_t h) {
-    for (Pipe *p = pipes[h % PIPE_BUCKETS]; p; p = p->next)
-        if (p->hash == h && p->key_size == size && MX_EQ(p->key, key, size)) return p;
-    return NULL;
-}
-
-// Stores a result (a failed one too, so it is not retried every draw). Caller holds P.lock.
-static Pipe *pipe_add(const void *key, size_t size, uint64_t h, VkPipeline pipeline, const VklLayout *l, const VklBindings *B,
-                      VkPipelineBindPoint bp, uint32_t vs_inputs) {
-    Pipe *p = calloc(1, sizeof *p + size);
-    if (!p) return NULL;
-    p->hash = h, p->key_size = size;
-    memcpy(p->key, key, size);
-    p->info = (VkPipeInfo){.pipeline = pipeline, .bind_point = bp, .vs_inputs = vs_inputs, .n_sets = 1};
-    if (l && (p->bindings = malloc(B->n * sizeof *B->b))) {
-        memcpy(p->bindings, B->b, B->n * sizeof *B->b);
-        p->info.bindings = p->bindings, p->info.n_bindings = B->n, p->info.layout = l->all, p->info.n_sets = (uint32_t)l->sets;
-        p->info.set_layout = l->set[0].layout, p->info.push = l->set[0].push, p->info.tpl[0] = l->set[0].fill;
-        p->info.set_layout1 = l->set[1].layout, p->info.push1 = l->set[1].push, p->info.tpl[1] = l->set[1].fill;
-    }
-    Pipe **head = &pipes[h % PIPE_BUCKETS];
-    p->next = *head;
-    *head = p;
-    return p;
-}
-
-// ---- graphics pipelines
-
-static VkPipeline build_whole(const VkpbKey *k, const VklLayout *l, uint32_t raised) {
-    uint64_t t0 = perf_begin();        // counts on the render thread only
-    VkPipeline p = vkpb_build(k, l->all, raised);
-    perf_end(PERF_PIPE, t0);
-    if (p) perf_count(PERF_CNT_PIPE_BUILT);
-    return p;
-}
-
-// ---- graphics pipeline library (vk_caps.gpl)
-// A pipeline is linked from four libraries, each cached by the part of the pipeline key it depends on: vertex input
-// (topology class, vertex attributes without dynamic vertex input), pre-rasterization (vertex shader, the outputs its
-// union adds, static rasterization state), fragment shader (fragment shader, dual-source rewrite, samples) and fragment
-// output (targets, blend, samples). With independent layouts each stage's set depends on its shader alone, so the
-// pre-rasterization library uses {set 0, null} and the fragment shader library {null, set 1}. The fast link runs on the
-// thread of the draw that needs it (no link-time optimisation); the optimised pipeline is the job pipe_miss queued
-// (a monolithic build with the same modules), which replaces the fast one in the Pipe when done. Libraries and fast
-// pipelines live until vk_pipeline_shutdown.
-// Background build signalling, both with P.lock: work_cv wakes the pipeline workers, done_cv wakes threads waiting for a
-// pipeline or a stage library to be published.
-static PlatCond work_cv = PLAT_COND_INIT, done_cv = PLAT_COND_INIT;
-#define LIB_BUCKETS 1024
-typedef struct Lib { struct Lib *next; uint64_t hash; VkPipeline pipe; uint8_t pre, used, building; struct LibJob *job; VkpbKey key; } Lib;
-// pre: built by the boot prebuild ("stage library prebuild" below); used: a draw's link found it; building: a thread
-// builds it or job holds it queued (pipe not set yet); entries live until libs_destroy
-static Lib *libs[LIB_BUCKETS];
-
 static uint64_t qpc(void) { return plat_now_ns(); }
 static double ms_since(uint64_t t0) { return (double)(qpc() - t0) / 1e6; }
-
-// The library entry for key, NULL when absent. Caller holds P.lock.
-static Lib *lib_find(uint64_t h, const VkpbKey *key) {
-    for (Lib *b = libs[h % LIB_BUCKETS]; b; b = b->next)
-        if (b->hash == h && MX_EQ(&b->key, key, sizeof *key)) return b;
-    return NULL;
-}
-
-static VkPipelineLayout lib_layout(int part, const VklLayout *l) {
-    return part == VKPB_VERTEX ? vkl_alone(l, 0) : part == VKPB_FRAGMENT ? vkl_alone(l, 1) : VK_NULL_HANDLE;
-}
-static int lib_shader(int part) { return part == VKPB_VERTEX || part == VKPB_FRAGMENT; }
-
-// Enters a library built with P.lock released; another thread's entry made meanwhile wins and pipe is destroyed.
-// Returns the entered handle. Caller holds P.lock.
-static VkPipeline lib_put(uint64_t h, const VkpbKey *key, VkPipeline pipe) {
-    Lib *b = lib_find(h, key);
-    if (b && b->building) {   // another thread's build publishes the entry
-        if (pipe) vkDestroyPipeline(P.device, pipe, NULL);
-        return VK_NULL_HANDLE;
-    }
-    if (b) {
-        if (pipe) vkDestroyPipeline(P.device, pipe, NULL);
-        return b->pipe;
-    }
-    if (!(b = calloc(1, sizeof *b))) return pipe;
-    b->hash = h, b->pipe = pipe, b->key = *key;
-    b->next = libs[h % LIB_BUCKETS];
-    libs[h % LIB_BUCKETS] = b;
-    return pipe;
-}
-
-// Shader libraries a waiting draw needs (lib_wait): queued here ahead of every pipeline job, so an idle worker builds
-// each at once and the vertex and fragment libraries of one draw build in parallel. A job no worker took is built by
-// the first thread that needs its library (lib_get, lib_wait). Under P.lock.
-typedef struct LibJob { struct LibJob *next; Lib *b; const VklLayout *l; } LibJob;
-static struct {
-    LibJob *head, *tail;
-    int idle;                          // workers asleep on work_cv
-    int running;                       // jobs workers are building
-    int on;                            // TOTK_PIPE_WAIT: 1 workers (default), 0 the drawing thread builds them (draw);
-                                       // set by vk_pipeline_async_enable, before the replay runs
-    uint64_t waits, queued, by_worker, stolen, timeouts;
-} U;
-
-// A building entry for key, NULL when out of memory. Caller holds P.lock and found none.
-static Lib *lib_new(uint64_t h, const VkpbKey *key) {
-    Lib *b = calloc(1, sizeof *b);
-    if (!b) return NULL;
-    b->hash = h, b->building = 1, b->key = *key;
-    b->next = libs[h % LIB_BUCKETS];
-    libs[h % LIB_BUCKETS] = b;
-    return b;
-}
-
-// Builds b (building, not queued) with P.lock released and publishes it; a failed build is entered as VK_NULL_HANDLE.
-static VkPipeline lib_build(Lib *b, const VklLayout *l) {
-    int kind = b->key.part;
-    VkPipelineLayout lay = lib_layout(kind, l);
-    VkPipeline pipe = VK_NULL_HANDLE;
-    if (lay || !lib_shader(kind)) {
-        plat_mutex_unlock(&P.lock);
-        uint64_t t0 = qpc();
-        pipe = vkpb_build(&b->key, lay, 0);
-        double ms = ms_since(t0);
-        plat_mutex_lock(&P.lock);
-        P.g.lib_n[kind]++, P.g.lib_ms[kind] += ms;
-        if (ms > P.g.lib_max[kind]) P.g.lib_max[kind] = ms;
-    }
-    if (!pipe && ++P.g.lib_fail <= 8) rt_log("vk_pipeline: gpl: stage library %d not built", kind);
-    b->pipe = pipe, b->building = 0;
-    plat_cond_broadcast(&done_cv);
-    return pipe;
-}
-
-// Takes b's queued job out of the queue and builds it on this thread. Caller holds P.lock.
-static void lib_steal(Lib *b) {
-    LibJob *j = b->job, **pp = &U.head, *prev = NULL;
-    while (*pp && *pp != j) prev = *pp, pp = &(*pp)->next;
-    if (*pp) *pp = j->next;
-    if (U.tail == j) U.tail = prev;
-    b->job = NULL;
-    lib_build(b, j->l);
-    free(j);
-}
-
-// The library for key. Caller holds P.lock. build 0: only when it is there (VK_NULL_HANDLE and *miss when not); 1: a
-// missing one is built with P.lock released (a failed build is kept too).
-static VkPipeline lib_get(const VkpbKey *key, const VklLayout *l, int build, int *miss) {
-    int kind = key->part;
-    uint64_t h = key_hash(key, sizeof *key);
-    Lib *have = lib_find(h, key);
-    while (have && have->building) {   // being built (wait) or queued (build it here)
-        if (!build) {
-            *miss = 1;
-            return VK_NULL_HANDLE;
-        }
-        if (have->job) U.stolen++, lib_steal(have);
-        else plat_cond_wait(&done_cv, &P.lock);
-    }
-    if (have) {
-        if (have->pre && !have->used) have->used = 1, P.g.pre_used[kind]++;
-        return have->pipe;
-    }
-    VkPipelineLayout lay = lib_layout(kind, l);
-    if (!build || (lib_shader(kind) && !lay)) {
-        *miss = 1;
-        return VK_NULL_HANDLE;
-    }
-    Lib *b = lib_new(h, key);   // entered first, so other threads wait for this build instead of repeating it
-    if (b) return lib_build(b, l);
-    plat_mutex_unlock(&P.lock);
-    uint64_t t0 = qpc();
-    VkPipeline pipe = vkpb_build(key, lay, 0);
-    double ms = ms_since(t0);
-    plat_mutex_lock(&P.lock);
-    if ((have = lib_find(h, key)) && !have->building) {   // another thread built it meanwhile
-        if (pipe) vkDestroyPipeline(P.device, pipe, NULL);
-        return have->pipe;
-    }
-    P.g.lib_n[kind]++, P.g.lib_ms[kind] += ms;
-    if (ms > P.g.lib_max[kind]) P.g.lib_max[kind] = ms;
-    if (!pipe && ++P.g.lib_fail <= 8) rt_log("vk_pipeline: gpl: stage library %d not built", kind);
-    return lib_put(h, key, pipe);
-}
-
-static void libs_destroy(void) {
-    for (int i = 0; i < LIB_BUCKETS; i++) {
-        for (Lib *b = libs[i], *n; b; b = n) {
-            n = b->next;
-            if (b->pipe) vkDestroyPipeline(P.device, b->pipe, NULL);
-            free(b);
-        }
-        libs[i] = NULL;
-    }
-}
-
-// A fast-linked pipeline for k from its stage libraries. Caller holds P.lock.
-// build 0 (drawing thread): links only when the shader libraries exist (vertex input and fragment output libraries,
-// which hold no shader, are built here); *final 0 = not yet, a worker builds them. build 1 (worker): builds the
-// missing libraries and links with P.lock released. VK_NULL_HANDLE with *final 1 when GPL cannot express the pipeline
-// (shared layout, feedback loop) or a build failed.
-static VkPipeline gpl_link(const VkpbKey *k, const VklLayout *l, int build, int *final) {
-    *final = 1;
-    if (l->sets != 2 || k->feedback) return VK_NULL_HANDLE;
-    uint64_t t0 = qpc();
-    int miss = 0;
-    VkPipeline lib[4];
-    VkpbKey part[4];
-    for (int i = 0; i < 4; i++) vkpb_part(k, i, &part[i]);
-    lib[VKPB_VERTEX] = lib_get(&part[VKPB_VERTEX], l, build, &miss);     // shader libraries first: no work when absent
-    lib[VKPB_FRAGMENT] = miss ? VK_NULL_HANDLE : lib_get(&part[VKPB_FRAGMENT], l, build, &miss);
-    if (miss) {
-        if (!build) *final = 0, P.g.defer++;
-        return VK_NULL_HANDLE;
-    }
-    lib[VKPB_INPUTS] = lib_get(&part[VKPB_INPUTS], l, 1, &miss);
-    lib[VKPB_OUTPUT] = lib_get(&part[VKPB_OUTPUT], l, 1, &miss);
-    VkPipeline pipe = VK_NULL_HANDLE;
-    if (lib[0] && lib[1] && lib[2] && lib[3]) {
-        if (build) plat_mutex_unlock(&P.lock);
-        uint64_t t1 = qpc();
-        pipe = vkpb_link(lib, l->all);
-        double ms = ms_since(t1);   // the link alone: library builds are counted apart
-        if (build) plat_mutex_lock(&P.lock);
-        P.g.link_ms += ms;
-        if (ms > P.g.link_max) P.g.link_max = ms;
-    }
-    if (pipe) P.g.links++;
-    else if (!P.g.link_fail++) rt_log("vk_pipeline: gpl: fast link failed; such draws wait or skip as without GPL");
-    double total = ms_since(t0);
-    if (!build && total > 5.0 && P.g.slow++ < 16)
-        rt_log("vk_pipeline: gpl: fast link on the drawing thread took %.1f ms", total);
-    return pipe;
-}
-
-// ---- background graphics pipeline builds (vk_pipeline_async_enable)
-// A miss in vk_pipeline_graphics_async enters the Pipe as building and queues a job; the replay skips draws with it
-// until a worker publishes the handle. The job holds copies of the state and the key. What they point to outlives it:
-// shaders (gfx_shader_get results) live for the process (gfx_shader_drop_memory is the shader probe's, which builds no
-// pipelines), layouts until vk_pipeline_shutdown, which drains the queue first. Workers call vkCreateGraphicsPipelines
-// without P.lock: P.cache is created without VK_PIPELINE_CACHE_CREATE_EXTERNALLY_SYNCHRONIZED_BIT, so the driver
-// synchronises the builds among themselves. vk_pipeline_save still keeps them apart from vkGetPipelineCacheData (see
-// cache_use). Compute pipelines stay synchronous: a skipped
-// dispatch can change what the game computes.
-//
-// Two queues: draws' misses (A.head) and the boot prebuild (A.low, see "pipeline keys" below). Workers take the low
-// queue only when the other is empty and run its jobs at PLAT_PRIO_BELOW_NORMAL, so guest threads win. A draw
-// that finds a prebuild job still queued moves it to the draw queue; one that finds it running raises its worker.
-typedef struct Job {
-    struct Job *next, *prev;           // prev: low queue only
-    Pipe *p;
-    const VklLayout *l;
-    uint32_t fs_off;
-    uint8_t low;                       // in the low queue, or running at below-normal priority
-    uint8_t prebuild, demanded;        // from the key file; a draw asked for it before it was ready
-    int worker;                        // running on A.thread[worker]; -1 queued
-    const GfxShader *key_fs;           // game fragment shader to record in pipeline-keys.bin (NULL uses s.fs)
-    VkPipeState s;
-    VkpbKey k;
-} Job;
-
-#define MAX_WORKERS 4
-
-static struct {
-    int on;                            // set once by vk_pipeline_async_enable, before the replay runs
-    int threads;
-    PlatThread *thread[MAX_WORKERS];
-    uint8_t prio_low[MAX_WORKERS];     // worker runs below normal (under P.lock)
-    Job *head, *tail;                  // draws' misses
-    Job *low, *low_tail;               // prebuild
-    uint32_t inflight;                 // queued or running, both queues
-    int low_running;                   // pool workers running a job taken from the low queue
-    PlatCond idle;           // with P.lock: no job queued or running
-} A = {.idle = PLAT_COND_INIT};
 
 // ---- pipeline keys (pipeline-keys.bin next to the pipeline cache)
 // Every graphics pipeline built in a game run appends a KeyRec: the VkPipeState it was built from with the shader
@@ -637,11 +343,10 @@ static struct {
 // so the record rebuilds the pipeline without guest memory. At the next boot vk_pipeline_prewarm (rt_boot, before the
 // guest runs; TOTK_PIPE_PREBUILD=0 skips it) loads each record's shaders, translating the ones not cached under the
 // current translator from their stored inputs (gfx_shader_prewarm; a record whose shader has neither is dropped),
-// enters each Pipe as building under the key a draw would compute, queues it to the low queue and builds the queue on
-// every core. Records are deduplicated by a hash of their bytes; they are collected under P.lock by the worker that
-// built the pipeline and appended by the present thread (vk_pipeline_autosave) or at exit (vk_pipeline_save). A file
-// with another magic, version or record size is ignored and rewritten. Bump KEYS_VERSION when VkPipeState or the
-// record changes meaning without changing size.
+// and builds each one on every core, under the key a draw would compute (vk_pipes.h vkps_expect). Records are deduplicated
+// by a hash of their bytes; they are collected under P.lock by the thread that built the pipeline (built) and appended by
+// the autosave thread (vk_pipeline_autosave) or at exit (vk_pipeline_save). A file with another magic, version or record
+// size is ignored and rewritten. Bump KEYS_VERSION when VkPipeState or the record changes meaning without changing size.
 #define KEYS_VERSION 3                 // 3: shaders named by input id (gfx_shader.c)
 typedef struct { char magic[8]; uint32_t version, rec_size; } KeysHeader;
 typedef struct {
@@ -660,13 +365,8 @@ static struct {
     uint8_t *file;                     // the file as read at boot, until the prewarm is done with it
     size_t file_n;                     // records in it
     PlatMutex io;                        // one writer
-    // prebuild progress (under P.lock)
-    int loading;                       // the prewarm still queues records
-    int warm;                          // vk_pipeline_prewarm owns the file (prebuild_start leaves it)
+    int warm;                         // vk_pipeline_prewarm owns the file (prebuild_start leaves it)
     int guest;                         // vk_pipeline_prewarm_guest: the guest runs beside the prewarm (atomic)
-    uint32_t left;                     // prebuild jobs queued or running
-    uint32_t built, failed, promoted;
-    double t0;                         // now_ms() when the prebuild started
 } K = {.io = PLAT_MUTEX_INIT};
 
 static uint64_t rec_hash(const KeyRec *r) {
@@ -711,7 +411,7 @@ static void rec_fill(KeyRec *r, const VkPipeState *s, const GfxShader *key_fs) {
 
 // A pipeline was built for a draw: queue its record for the file. Caller holds P.lock.
 static void keys_note(const VkPipeState *s, const GfxShader *key_fs) {
-    if (!A.on || !K.path[0] || K.stopped) return;
+    if (!later || !K.path[0] || K.stopped) return;
     static const uint8_t none[32];
     const GfxShader *fs = key_fs ? key_fs : s->fs;
     if (fs && !memcmp(gfx_shader_input_id(fs), none, 32)) return;   // the runtime's own shader (gfx_shader_own)
@@ -761,7 +461,7 @@ static void keys_flush(void) {
 
 // Reads the key file into K.file and its record hashes into the set. Caller holds P.lock (ensure_init).
 static void keys_open(void) {
-    if (!A.on || !P.cache_path[0]) return;
+    if (!later || !P.cache_path[0]) return;
     snprintf(K.path, sizeof K.path, "%s", P.cache_path);
     char *slash = strrchr(K.path, '\\'), *fslash = strrchr(K.path, '/');
     if (fslash > slash) slash = fslash;
@@ -812,426 +512,56 @@ failed:
 static double now_ms(void) { return (double)plat_now_ns() / 1e6; }
 
 // Caller holds P.lock.
-static void prebuild_report(void) {
-    rt_log("vk_pipeline: prebuild done: %u built, %u failed, %u asked for by a draw first; %.0f ms after the device was "
-           "ready", K.built, K.failed, K.promoted, now_ms() - K.t0);
-}
-
-static void pipe_worker(void *arg) {
-    int me = (int)(intptr_t)arg;
+static void built(const VkPipeState *s, const GfxShader *game_fs) {
     plat_mutex_lock(&P.lock);
-    for (;;) {
-        // With 3 or more workers one never takes low-queue work, so a waiting draw's library starts at once
-        // (not with TOTK_PIPE_WAIT=draw).
-        while (!U.head && !A.head && !(A.low && (A.threads < 3 || !U.on || A.low_running < A.threads - 1))) {
-            U.idle++;
-            plat_cond_wait(&work_cv, &P.lock);
-            U.idle--;
-        }
-        if (U.head) {   // a library a draw waits for
-            LibJob *lj = U.head;
-            if (!(U.head = lj->next)) U.tail = NULL;
-            lj->b->job = NULL;
-            if (A.prio_low[me]) A.prio_low[me] = 0, plat_thread_priority(PLAT_PRIO_NORMAL);
-            U.by_worker++, U.running++;
-            lib_build(lj->b, lj->l);   // releases P.lock while building
-            U.running--;
-            free(lj);
-            continue;
-        }
-        Job *j = A.head;
-        int lowrun = !j;
-        if (j) {
-            if (!(A.head = j->next)) A.tail = NULL;
-        } else {
-            j = A.low;
-            if ((A.low = j->next)) A.low->prev = NULL;
-            else A.low_tail = NULL;
-            A.low_running++;
-        }
-        j->next = j->prev = NULL;
-        j->worker = me;
-        if (j->low != A.prio_low[me]) {   // under P.lock, so a draw raising this thread (promote) is not undone
-            A.prio_low[me] = j->low;
-            plat_thread_priority(j->low ? PLAT_PRIO_BELOW_NORMAL : PLAT_PRIO_NORMAL);
-        }
-        // Step 1 for a job a draw waits for: its stage libraries and the fast link. Step 2, the optimised build, goes to
-        // the head of the low queue, so a burst of new pipelines gets every fast link before any optimised build.
-        if (P.gpl && (!j->prebuild || j->demanded) && !j->p->info.pipeline && !j->p->fast_tried && j->p->lay) {
-            int final;
-            VkPipeline f = gpl_link(&j->k, j->p->lay, 1, &final);   // releases P.lock while building
-            j->p->fast_tried = 1;
-            if (f && !j->p->info.pipeline) {
-                j->p->fast = j->p->info.pipeline = f, P.g.wlinks++;
-                plat_cond_broadcast(&done_cv);
-                j->low = 1, j->worker = -1, P.g.requeued++;
-                j->prev = NULL, j->next = A.low;
-                if (A.low) A.low->prev = j;
-                else A.low_tail = j;
-                A.low = j;
-                A.low_running -= lowrun;
-                continue;
-            } else if (f) {
-                vkDestroyPipeline(P.device, f, NULL);
-            }
-        }
-        plat_mutex_unlock(&P.lock);
-        VkPipeline pipe = build_whole(&j->k, j->l, j->fs_off);
-        plat_mutex_lock(&P.lock);
-        if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
-        if (pipe && j->p->fast) P.g.swaps++;
-        j->p->building = 0;
-        j->p->job = NULL;
-        if (pipe) {
-            P.stats.graphics++, P.stats.async_built++;
-            if (!j->prebuild) keys_note(&j->s, j->key_fs);
-        } else {
-            P.stats.failures++;
-            rt_log("vk_pipeline: graphics pipeline not built: pipeline creation failed");
-        }
-        if (j->prebuild) {
-            if (pipe) K.built++;
-            else K.failed++;
-            K.promoted += j->demanded;
-            if (!--K.left && !K.loading) prebuild_report();
-        }
-        A.low_running -= lowrun;
-        if (!--A.inflight) plat_cond_broadcast(&A.idle);
-        plat_cond_broadcast(&done_cv);
-        if (pipe && (!j->prebuild || j->demanded)) perf_count(PERF_CNT_PIPE_ASYNC);   // a draw waited for it
-        free(j);
-    }
-    return;
-}
-
-// Starts the pool on first use: a quarter of the logical processors, 2 to 4. Caller holds P.lock.
-static int workers_start(void) {
-    if (A.threads) return 1;
-    uint32_t cpus = plat_cpu_usable();
-    int n = cpus / 4 < 2 ? 2 : cpus / 4 > MAX_WORKERS ? MAX_WORKERS : (int)(cpus / 4);
-    for (int i = 0; i < n; i++) {
-        PlatThread *t = plat_thread_new(pipe_worker, (void *)(intptr_t)A.threads, "pipe worker");
-        if (!t) break;
-        A.thread[A.threads++] = t;   // kept: promote() raises a worker running a prebuild job
-    }
-    if (A.threads) rt_log("vk_pipeline: %d background graphics pipeline workers", A.threads);
-    else rt_log("vk_pipeline: cannot start pipeline workers; building synchronously");
-    return A.threads != 0;
-}
-
-static void workers_drain(void) {
-    plat_mutex_lock(&P.lock);
-    K.loading = 0;
-    for (Job *j = A.low, *n; j; j = n) {   // queued prebuild jobs are dropped, not built
-        n = j->next;
-        j->p->building = 0, j->p->job = NULL;
-        A.inflight--, K.left--;
-        free(j);
-    }
-    A.low = A.low_tail = NULL;
-    for (LibJob *j = U.head, *n; j; j = n) {   // queued library jobs too: their entries read as failed builds
-        n = j->next;
-        j->b->job = NULL, j->b->building = 0;
-        free(j);
-    }
-    U.head = U.tail = NULL;
-    while (A.inflight) plat_cond_wait(&A.idle, &P.lock);
-    while (U.running) plat_cond_wait(&done_cv, &P.lock);
+    keys_note(s, game_fs);
     plat_mutex_unlock(&P.lock);
 }
+
+// ---- lookups. Building in the background is for pipelines that draw; a compute one is built at once, as a dispatch that is
+// left out can change what the game computes.
 
 void vk_pipeline_async_enable(void) {
-    U.on = strcmp(cfg_value("TOTK_PIPE_WAIT"), "draw") != 0;
     const char *e = cfg_get("TOTK_PIPE_SYNC");
-    if (e && *e && strcmp(e, "0")) return;
-    A.on = 1;
+    if (!e || !*e || !strcmp(e, "0")) later = 1;
 }
+int vk_pipeline_async_on(void) { return later; }
 
-int vk_pipeline_async_on(void) { return A.on; }
-
-// A draw needs a pipeline a prebuild job owns: the job moves to the draw queue, or its worker to normal priority.
-// Caller holds P.lock.
-static void promote(Pipe *p) {
-    Job *j = p->job;
-    if (!j || !j->low) return;
-    j->low = 0, j->demanded = 1;
-    if (j->worker < 0) {
-        if (j->prev) j->prev->next = j->next;
-        else A.low = j->next;
-        if (j->next) j->next->prev = j->prev;
-        else A.low_tail = j->prev;
-        j->next = j->prev = NULL;
-        if (A.tail) A.tail->next = j;
-        else A.head = j;
-        A.tail = j;
-        plat_cond_signal(&work_cv);
-    } else if (A.prio_low[j->worker]) {
-        A.prio_low[j->worker] = 0;
-        plat_thread_set_priority(A.thread[j->worker], PLAT_PRIO_NORMAL);
-    }
-}
-
-// Enters a missing pipeline: built here (mode 0), or queued for a draw (1) or for the prebuild (2). Failures are
-// entered too. *queued: 1 when a job owns it. Caller holds P.lock.
-static Pipe *pipe_miss(const VkPipeState *s, const GfxShader *key_fs, const VkpbKey *k, uint64_t h, int mode, int *queued) {
-    *queued = 0;
-    const char *why = NULL;
-    char no_layout[VKL_WHY];
-    VklBindings B;
-    const VklLayout *l = NULL;
-    uint32_t fs_off = 0;
-    if (gfx_shader_stage(s->vs) != GFX_STAGE_VS || (s->fs && gfx_shader_stage(s->fs) != GFX_STAGE_FS)) why = "stage mismatch";
-    else if (k->state.topology == VKF_PATCHES) why = "patches need tessellation stages, which are not translated";
-    else if (!(l = vkl_graphics(s->vs, s->fs, P.indep, &B, &fs_off, no_layout))) why = no_layout;
-    VkPipeline pipe = VK_NULL_HANDLE;
-    Job *j = NULL;
-    if (!why && mode && workers_start() && (j = calloc(1, sizeof *j))) {
-        *j = (Job){.l = l, .fs_off = fs_off, .low = mode == 2, .prebuild = mode == 2, .worker = -1,
-                   .key_fs = key_fs, .s = *s, .k = *k};
-    } else if (!why && !(pipe = build_whole(k, l, fs_off))) {
-        why = "pipeline creation failed";
-    }
-    if (why) {
-        P.stats.failures++;
-        rt_log("vk_pipeline: graphics pipeline not built: %s", why);
-    } else if (!j) {
-        P.stats.graphics++;
-        if (mode != 2) keys_note(s, key_fs);
-    }
-    Pipe *p = pipe_add(k, sizeof *k, h, pipe, l, &B, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx_shader_inputs(s->vs, NULL));
-    if (!j || !p) {
-        free(j);
-        return p;
-    }
-    j->p = p;
-    p->building = 1, p->job = j;
-    if (mode == 2) {
-        j->prev = A.low_tail;
-        if (A.low_tail) A.low_tail->next = j;
-        else A.low = j;
-        A.low_tail = j;
-        K.left++;
-    } else {
-        if (A.tail) A.tail->next = j;
-        else A.head = j;
-        A.tail = j;
-    }
-    A.inflight++;
-    plat_cond_signal(&work_cv);
-    *queued = 1;
-    return p;
-}
-
-// A job still in the draw queue goes to the head of the low queue: its pipeline has (or is about to have) a fast-linked
-// one, so the optimised build waits behind other draws' misses. Caller holds P.lock.
-static void job_lower(Job *j) {
-    if (!j || j->worker >= 0 || j->low) return;
-    if (A.head == j) {
-        if (!(A.head = j->next)) A.tail = NULL;
-    } else {
-        Job *q = A.head;
-        while (q && q->next != j) q = q->next;
-        if (!q) return;
-        if (!(q->next = j->next)) A.tail = q;
-    }
-    j->low = 1, P.g.requeued++;
-    j->prev = NULL, j->next = A.low;
-    if (A.low) A.low->prev = j;
-    else A.low_tail = j;
-    A.low = j;
-}
-
-// A draw waits for pipeline s: its missing pre-rasterization and fragment shader libraries go to the head of the
-// worker queues (U), so they build in parallel on idle workers, and this thread sleeps until both are published or
-// end (now_ms) passes. A job no worker took within 1 ms (all busy) is built here. Caller holds P.lock.
-static void lib_wait(const VkpbKey *k, const VklLayout *l, double end) {
-    VkpbKey key[2];
-    vkpb_part(k, VKPB_VERTEX, &key[0]), vkpb_part(k, VKPB_FRAGMENT, &key[1]);
-    U.waits++;
-    Lib *b[2];
-    int queued = 0;
-    for (int i = 0; i < 2; i++) {
-        uint64_t h = key_hash(&key[i], sizeof key[i]);
-        if ((b[i] = lib_find(h, &key[i]))) continue;
-        if (!vkl_alone(l, i)) return;   // gpl_link reports it
-        LibJob *j = calloc(1, sizeof *j);
-        if (!j || !(b[i] = lib_new(h, &key[i]))) {
-            free(j);
-            return;
-        }
-        *j = (LibJob){.b = b[i], .l = l};
-        b[i]->job = j;
-        if (U.tail) U.tail->next = j;
-        else U.head = j;
-        U.tail = j;
-        U.queued++, queued++;
-    }
-    if (queued) plat_cond_broadcast(&work_cv);
-    double steal_at = now_ms() + 1.0;
-    for (;;) {
-        if (!b[0]->building && !b[1]->building) return;
-        double now = now_ms();
-        if (now >= end) {
-            U.timeouts++;
-            return;
-        }
-        Lib *q = b[0]->job ? b[0] : b[1]->job ? b[1] : NULL;
-        if (q && (now >= steal_at || !U.idle)) {
-            U.stolen++;
-            lib_steal(q);   // releases P.lock while building
-            continue;
-        }
-        double until = q && steal_at < end ? steal_at : end;
-        plat_cond_wait_ms(&done_cv, &P.lock, (uint32_t)(until - now) + 1);
-    }
-}
-
-static VkPipeline graphics(const VkPipeState *s, const GfxShader *key_fs, const VkPipeInfo **info, int async,
-                           int *pending, uint32_t wait_ms) {
+VkPipeline vk_pipeline_graphics_async(const VkPipeState *s, const GfxShader *key_fs, const VkPipeInfo **info, int *pending, uint32_t wait_ms) {
     if (info) *info = NULL;
     if (pending) *pending = 0;
-    if (!s->vs || !ensure_init()) return VK_NULL_HANDLE;
-    VkpbKey k;
-    vkpb_key(s, P.indep, &k);
-    uint64_t h = key_hash(&k, sizeof k);
-    plat_mutex_lock(&P.lock);
-    Pipe *p = pipe_find(&k, sizeof k, h);
-    int queued;
-    if (p) {
-        if (!p->building) P.stats.hits++;
-    } else {
-        p = pipe_miss(s, key_fs, &k, h, async, &queued);
-    }
-    // A draw that would wait (wait_ms) gets its missing shader libraries built at once, the vertex and fragment ones in
-    // parallel on idle workers (lib_wait; about 0.12 ms per library from the driver's disk cache, 5-180 ms cold), and
-    // links them here: its own job may queue behind optimised builds of earlier pipelines. The job then only does the
-    // optimised build, from the low queue. Other draws leave the libraries to the job and are skipped meanwhile.
-    // TOTK_PIPE_WAIT=draw builds them on this thread one after the other instead, as before; TOTK_GPL_DRAW_BUILD=0
-    // leaves them to the job.
-    static int draw_build = -1;
-    if (draw_build < 0) {
-        const char *e = cfg_get("TOTK_GPL_DRAW_BUILD");
-        draw_build = !(e && !strcmp(e, "0"));
-        rt_log("vk_pipeline: a draw that waits for its pipeline %s", !draw_build ? "leaves its libraries to its job"
-               : U.on ? "has its libraries built in parallel on the workers, ahead of other jobs"
-                      : "builds its libraries itself (TOTK_PIPE_WAIT=draw)");
-    }
-    double end = wait_ms ? now_ms() + wait_ms : 0;
-    if (p && p->building && P.gpl && !p->info.pipeline && !p->fast_tried && p->lay) {
-        int final = 0, build = wait_ms != 0 && draw_build;
-        uint64_t p0 = perf_begin(), t0 = qpc();
-        if (build && U.on) {
-            job_lower(p->job);   // its worker would only wait for the same libraries; it links them if this draw cannot
-            lib_wait(&k, p->lay, end);   // releases P.lock while waiting
-            build = 0;                                // links here when both libraries exist (gpl_link build 0)
-        } else if (build) {
-            p->fast_tried = 1;   // the job, if a worker takes it meanwhile, goes straight to the optimised build
-        }
-        VkPipeline f = p->info.pipeline ? VK_NULL_HANDLE : gpl_link(&k, p->lay, build, &final);   // build 1 releases P.lock
-        perf_end(PERF_PIPE, p0);
-        if (wait_ms && draw_build) {
-            double ms = ms_since(t0);
-            P.g.dlinks++, P.g.dlink_ms += ms;
-            if (ms > P.g.dlink_max) P.g.dlink_max = ms;
-            if (ms > 5.0 && P.g.slow++ < 16)
-                rt_log("vk_pipeline: gpl: a waiting draw %s its libraries in %.1f ms", U.on ? "got" : "built", ms);
-        }
-        if (final) p->fast_tried = 1;
-        if (f && !p->info.pipeline) {
-            p->fast = p->info.pipeline = f;
-            job_lower(p->job);
-            plat_cond_broadcast(&done_cv);
-        } else if (f) {
-            vkDestroyPipeline(P.device, f, NULL);   // a worker published one while the lock was free
-        }
-    }
-    if (p && p->building && !p->info.pipeline) {
-        promote(p);
-        uint64_t p0 = wait_ms ? perf_begin() : 0;   // the wait counts as the render thread's pipeline time
-        double now;
-        while (p->building && !p->info.pipeline && wait_ms && (now = now_ms()) < end)
-            plat_cond_wait_ms(&done_cv, &P.lock, (uint32_t)(end - now) + 1);
-        if (wait_ms) perf_end(PERF_PIPE, p0);
-        if (wait_ms && !p->building) perf_count(PERF_CNT_PIPE_WAIT);
-    }
-    int wait = p && p->building && !p->info.pipeline;
-    if (wait) P.stats.pending_skips++;
-    VkPipeline pipe = p ? p->info.pipeline : VK_NULL_HANDLE;
-    plat_mutex_unlock(&P.lock);
-    if (wait) {
-        perf_count(PERF_CNT_PIPE_SKIP);
-        if (pending) *pending = 1;
-        return VK_NULL_HANDLE;
-    }
-    if (!p) return VK_NULL_HANDLE;
-    if (info) *info = &p->info;
-    return pipe;
+    return s->vs && ensure_init() ? vkps_graphics(s, key_fs, P.indep, later, wait_ms, info, pending) : VK_NULL_HANDLE;
 }
 
 VkPipeline vk_pipeline_graphics(const VkPipeState *s, const VkPipeInfo **info) {
-    return graphics(s, NULL, info, 0, NULL, 0);
+    if (info) *info = NULL;
+    return s->vs && ensure_init() ? vkps_graphics(s, NULL, P.indep, 0, 0, info, NULL) : VK_NULL_HANDLE;
 }
 
-VkPipeline vk_pipeline_graphics_async(const VkPipeState *s, const GfxShader *key_fs, const VkPipeInfo **info,
-                                      int *pending, uint32_t wait_ms) {
-    return graphics(s, key_fs, info, A.on, pending, wait_ms);
+VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info) {
+    if (info) *info = NULL;
+    return cs && ensure_init() ? vkps_compute(cs, info) : VK_NULL_HANDLE;
 }
 
 // ---- boot prewarm from the key file (comment at "pipeline keys")
 
 static int id_cmp(const void *x, const void *y) { return memcmp(x, y, 32); }
 
-// Builds queued prebuild jobs until the low queue is empty, beside the pipe_worker pool (same bookkeeping).
-static void warm_builder(void *arg) {
-    (void)arg;
-    int lowered = 0;
-    plat_mutex_lock(&P.lock);
-    while (A.low) {
-        if (!lowered && __atomic_load_n(&K.guest, __ATOMIC_RELAXED)) {   // the guest runs: its threads come first
-            plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
-            lowered = 1;
-        }
-        Job *j = A.low;
-        if ((A.low = j->next)) A.low->prev = NULL;
-        else A.low_tail = NULL;
-        j->next = j->prev = NULL;
-        j->low = 0;                    // not on a pool thread: promote() has nothing to raise
-        plat_mutex_unlock(&P.lock);
-        VkPipeline pipe = build_whole(&j->k, j->l, j->fs_off);
-        plat_mutex_lock(&P.lock);
-        if (pipe || !j->p->fast) j->p->info.pipeline = pipe;   // a failed optimised build keeps the fast-linked one
-        if (pipe && j->p->fast) P.g.swaps++;
-        j->p->building = 0;
-        j->p->job = NULL;
-        if (pipe) {
-            P.stats.graphics++, P.stats.async_built++, K.built++;
-        } else {
-            P.stats.failures++, K.failed++;
-            rt_log("vk_pipeline: graphics pipeline not built: pipeline creation failed");
-        }
-        K.promoted += j->demanded;
-        K.left--;
-        if (!--A.inflight) plat_cond_broadcast(&A.idle);
-        plat_cond_broadcast(&done_cv);
-        free(j);
-    }
-    plat_mutex_unlock(&P.lock);
-    return;
-}
+static void warm_builder(void *arg) { (void)arg, vkps_help(&K.guest); }
 
 static void lb_start(const uint32_t pr_hist[16], const uint32_t fs_hist[4]);
 
-// The loading window's count of the boot prewarm's pipelines (loadwin.h lw_count): read without the lock, as a
-// progress figure only.
+// For the loading window
 static uint64_t prewarm_done(void *ctx) {
     (void)ctx;
-    return (uint64_t)__atomic_load_n(&K.built, __ATOMIC_RELAXED) + __atomic_load_n(&K.failed, __ATOMIC_RELAXED);
+    VkpsAhead a = vkps_ahead(0);
+    return (uint64_t)a.built + a.failed;
 }
 
 void vk_pipeline_prewarm(void) {
     const char *gpu = rt_config()->gpu;
     uint32_t pr_hist[16] = {0}, fs_hist[4] = {0};   // library state of the recorded pipelines (lb_start)
-    if (!A.on || (gpu && !strcmp(gpu, "null"))) return;
+    if (!later || (gpu && !strcmp(gpu, "null"))) return;
     lw_begin(LW_GPU);
     if (!cfg_bool("TOTK_PIPE_PREBUILD")) {   // prebuild_start logs the off case
         int ready = ensure_init();
@@ -1296,14 +626,7 @@ void vk_pipeline_prewarm(void) {
                shaders, shaders ? (double)locations / shaders : 0.0, (unsigned long long)pairs, pairs ? (double)pair / pairs : 0.0);
     }
     uint32_t queued = 0, dropped = 0, known = 0;
-    plat_mutex_lock(&P.lock);
-    K.t0 = t1;
-    K.loading = 1;
     for (size_t i = 0; i < n; i++) {
-        if (i && !(i & 255)) {   // the guest's draws may run meanwhile: they get the lock between batches
-            plat_mutex_unlock(&P.lock);
-            plat_mutex_lock(&P.lock);
-        }
         const uint8_t (*v)[32] = bsearch(r[i].vs, ids, u, 32, id_cmp);
         const uint8_t (*f)[32] = r[i].has_fs ? bsearch(r[i].fs, ids, u, 32, id_cmp) : NULL;
         const GfxShader *vs = v ? sh[v - ids] : NULL, *fs = f ? sh[f - ids] : NULL;
@@ -1317,23 +640,17 @@ void vk_pipeline_prewarm(void) {
         vkpb_key(&s, P.indep, &k);
         pr_hist[(k.state.clamp & 1) | (k.state.polygon & 3) << 1 | (k.minus_w & 1) << 3]++;
         fs_hist[k.samples >= 8 ? 3 : k.samples >= 4 ? 2 : k.samples >= 2 ? 1 : 0]++;
-        uint64_t h = key_hash(&k, sizeof k);
-        int q = 0;
-        if (pipe_find(&k, sizeof k, h)) known++;
-        else pipe_miss(&s, NULL, &k, h, 2, &q), queued += (uint32_t)q;
+        if (vkps_expect(&k)) queued++;
+        else known++;
         const GfxShader *mfs = fs && matl_on ? vk_cel_with_marks(fs) : NULL;
         if (mfs) {
             VkPipeState ms = s;
             ms.fs = mfs;
             VkpbKey mk;
             vkpb_key(&ms, P.indep, &mk);
-            uint64_t mh = key_hash(&mk, sizeof mk);
-            int mq = 0;
-            if (!pipe_find(&mk, sizeof mk, mh)) pipe_miss(&ms, NULL, &mk, mh, 2, &mq), queued += (uint32_t)mq;
+            queued += (uint32_t)vkps_expect(&mk);
         }
     }
-    K.loading = 0;
-    plat_mutex_unlock(&P.lock);
     free(ids), free(sh);
 
     lw_begin(LW_PIPELINES);
@@ -1345,12 +662,12 @@ void vk_pipeline_prewarm(void) {
     if (!nt) warm_builder(NULL);
     for (int i = 0; i < nt; i++)
         while (!plat_thread_join_ns(t[i], 2000000000u))
-            rt_log("vk_pipeline: prewarm: %u of %u pipelines, %.0f ms", K.built + K.failed, queued, now_ms() - t1);
+            rt_log("vk_pipeline: prewarm: %llu of %u pipelines, %.0f ms", (unsigned long long)prewarm_done(NULL), queued, now_ms() - t1);
+    VkpsAhead done = vkps_ahead(1);      // with those that the builders of draws took
     plat_mutex_lock(&P.lock);
-    while (K.left) plat_cond_wait(&done_cv, &P.lock);   // jobs a pool worker took
-    rt_log("vk_pipeline: prewarm: %zu records in %s: %u pipelines built, %u failed, %u already built, %u dropped "
+    rt_log("vk_pipeline: prewarm: %zu records in %s: %u pipelines built, %u failed, %u already known or impossible, %u dropped "
            "(shader neither cached nor stored); shaders %.0f ms, pipelines %.0f ms on %d threads, total %.0f ms",
-           n, K.path, K.built, K.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
+           n, K.path, done.built, done.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
     free(K.file);
     K.file = NULL;
     plat_mutex_unlock(&P.lock);
@@ -1376,12 +693,6 @@ static void prebuild_start(void) {
     plat_mutex_unlock(&P.lock);
 }
 
-// The layout of a compute shader; NULL with why on failure. Caller holds P.lock.
-static const VklLayout *compute_layout(const GfxShader *cs, VklBindings *b, char why[VKL_WHY]) {
-    if (gfx_shader_stage(cs) == GFX_STAGE_CS) return vkl_compute(cs, b, why);
-    return snprintf(why, VKL_WHY, "not a compute shader"), NULL;
-}
-
 // ---- stage library prebuild
 // Two places build what a draw would otherwise build while the game waits:
 // - totk.exe --prepare-shaders (lb_warm_prepared), after the translation, on every core: for each prepared variant
@@ -1394,12 +705,12 @@ static const VklLayout *compute_layout(const GfxShader *cs, VklBindings *b, char
 //   sections and shader loads at normal priority, so a preempted thread never holds the lock the replay needs):
 //   compute pipelines of every recorded and prepared compute shader, kept (vk_pipeline_compute builds compute
 //   synchronously on the replay thread; 163 prepared), and the libraries of the first TOTK_LIB_PREBUILD_KEEP variants
-//   play recorded (priority 0), kept in libs[] with their shaders. KEEP defaults to 0: a kept library costs 140-460 KB
+//   play recorded (priority 0), kept in the table of pipelines with their shaders. KEEP defaults to 0: a kept library costs 140-460 KB
 //   of process memory (10,000 kept took 9 GB in run 1) to save a rebuild the driver cache makes 0.1 ms.
 // Library state: the vertex output union known now (vk_varying.h; the prewarm fills it from pipeline-keys.bin, the
 // preparation has none), the clamp, polygon mode and depth mode most recorded pipelines use (defaults without a key
 // file: clamp 0, fill, -w..w), single-sampled, no dual source; the state dynamic on this GPU is 0 in every key.
-// A draw that meets such a variant in a new pipeline then gets its libraries from libs[] or the driver cache and
+// A draw that meets such a variant in a new pipeline then gets its libraries from the table of pipelines or the driver cache and
 // fast-links (gpl_link). TOTK_LIB_PREBUILD=0 turns the boot part off, =N stops it after N variants;
 // TOTK_LIB_PREBUILD_THREADS sets its thread count.
 #define LB_MAX_THREADS 16
@@ -1415,9 +726,9 @@ static struct {
     double t0, ms[3];                                  // ms: build time per kind (vertex, fragment, compute)
     // warmed: driver cache only; nolib: vertex and fragment variants skipped with the graphics pipeline library off
     // skipped: variants of the skip list (SK below)
-    uint64_t built[3], have[3], fail[3], warmed[3], noshader, nolib, skipped, done, cs_draw;
+    uint64_t built[3], have[3], fail[3], warmed[3], noshader, nolib, skipped, done;
     double warm_ms[3];
-    volatile int32_t kept;                                // libraries entered in libs[] so far
+    volatile int32_t kept;                                // libraries entered in the table of pipelines so far
     int32_t keep_n;
     int idle;                                          // build at PLAT_PRIO_IDLE (boot), normal (preparation)
     PlatMutex stat;
@@ -1551,129 +862,22 @@ static void journal_mark(int slot, const GfxWarmEnt *e) {
     plat_file_pwrite(SK.journal, rec, sizeof rec, (uint64_t)slot * JR_SLOT);
 }
 
-VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info) {
-    if (info) *info = NULL;
-    if (!cs || !ensure_init()) return VK_NULL_HANDLE;
-    struct { const GfxShader *cs; uint32_t compute; } k = {cs, 1};
-    uint64_t h = key_hash(&k, sizeof k);
-    plat_mutex_lock(&P.lock);
-    Pipe *p = pipe_find(&k, sizeof k, h);
-    if (p) {
-        P.stats.hits++;
-    } else {
-        const char *why = NULL;
-        char no_layout[VKL_WHY];
-        VklBindings B;
-        const VklLayout *l = compute_layout(cs, &B, no_layout);
-        VkPipeline pipe = VK_NULL_HANDLE;
-        if (!l) {
-            why = no_layout;
-        } else {
-            uint64_t p0 = perf_begin();
-            pipe = vkpb_compute(cs, l->all);
-            perf_end(PERF_PIPE, p0);
-            if (!pipe) why = "pipeline creation failed";
-        }
-        if (why) {
-            P.stats.failures++;
-            rt_log("vk_pipeline: compute pipeline not built: %s", why);
-        } else {
-            P.stats.compute++;
-            LB.cs_draw++;
-        }
-        p = pipe_add(&k, sizeof k, h, pipe, l, &B, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
+// Builds what is for one shader, a part of a pipeline with the LB state or a compute pipeline, and counts it. keep 0: into
+// the driver's own cache only.
+static void lb_build(const GfxShader *sh, int keep) {
+    int stage = gfx_shader_stage(sh), kind = stage == GFX_STAGE_VS ? 0 : stage == GFX_STAGE_FS ? 1 : 2;
+    VkpbKey k = {.vs = sh, .part = VKPS_COMPUTE};
+    if (kind < 2) {
+        VkpbKey some = {.vs = kind ? NULL : sh, .fs = kind ? sh : NULL, .apart = 1, .minus_w = LB.minus_w, .samples = LB.samples,
+                        .state = {.clamp = LB.clamp, .polygon = LB.poly}};
+        vkpb_part(&some, kind ? VKPB_FRAGMENT : VKPB_VERTEX, &k);
     }
-    plat_mutex_unlock(&P.lock);
-    if (!p) return VK_NULL_HANDLE;
-    if (info) *info = &p->info;
-    return p->info.pipeline;
-}
-
-static void lb_lock(void) {
-    plat_thread_priority(PLAT_PRIO_NORMAL);
-    plat_mutex_lock(&P.lock);
-}
-
-static void lb_unlock(void) {
-    plat_mutex_unlock(&P.lock);
-    if (LB.idle) plat_thread_priority(PLAT_PRIO_IDLE);
-}
-
-static void lb_count(int kind, int what, double ms) {   // what: 0 built, 1 already there, 2 failed, 3 cache only
+    double ms;
+    int got = vkps_make(&k, keep, LB.idle, &ms);
     plat_mutex_lock(&LB.stat);
-    if (what == 3) LB.warmed[kind]++, LB.warm_ms[kind] += ms;
-    else (what == 0 ? LB.built : what == 1 ? LB.have : LB.fail)[kind]++, LB.ms[kind] += ms;
+    if (got == VKPS_CACHED) LB.warmed[kind]++, LB.warm_ms[kind] += ms;
+    else (got == VKPS_KEPT ? LB.built : got == VKPS_THERE ? LB.have : LB.fail)[kind]++, LB.ms[kind] += got == VKPS_KEPT ? ms : 0;
     plat_mutex_unlock(&LB.stat);
-}
-
-static void lb_compute(const GfxShader *cs) {
-    struct { const GfxShader *cs; uint32_t compute; } k = {cs, 1};
-    uint64_t h = key_hash(&k, sizeof k);
-    VklBindings B;
-    char why[VKL_WHY];
-    lb_lock();
-    int have = pipe_find(&k, sizeof k, h) != NULL;
-    const VklLayout *l = have ? NULL : compute_layout(cs, &B, why);
-    lb_unlock();
-    if (!l) {
-        lb_count(2, have ? 1 : 2, 0);
-        return;
-    }
-    double t0 = now_ms();
-    VkPipeline pipe = vkpb_compute(cs, l->all);
-    double ms = now_ms() - t0;
-    lb_lock();
-    if (pipe && !pipe_find(&k, sizeof k, h)) {
-        pipe_add(&k, sizeof k, h, pipe, l, &B, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
-        P.stats.compute++;
-    } else if (pipe) {
-        vkDestroyPipeline(P.device, pipe, NULL);
-        have = 1;
-    }
-    lb_unlock();
-    lb_count(2, pipe ? have : 2, ms);
-}
-
-// The pre-rasterization (vertex) or fragment-shader library of one shader with the LB state.
-// keep 0: build into the driver's pipeline cache only (sh is a private copy; the library is destroyed).
-static void lb_library(const GfxShader *sh, int vertex, int keep) {
-    int stat = vertex ? 0 : 1;
-    VkpbKey some = {.vs = vertex ? sh : NULL, .fs = vertex ? NULL : sh, .apart = 1, .minus_w = LB.minus_w, .samples = LB.samples,
-                    .state = {.clamp = LB.clamp, .polygon = LB.poly}}, key;
-    vkpb_part(&some, vertex ? VKPB_VERTEX : VKPB_FRAGMENT, &key);
-    uint64_t h = key_hash(&key, sizeof key);
-    VklBindings B;
-    char why[VKL_WHY];
-    uint32_t raised;
-    VkPipelineLayout lay = VK_NULL_HANDLE;
-    lb_lock();
-    int have = keep && lib_find(h, &key) != NULL;
-    if (!have) {
-        const VklLayout *l = vkl_graphics(vertex ? sh : NULL, vertex ? NULL : sh, 1, &B, &raised, why);
-        if (l) lay = vkl_alone(l, vertex ? 0 : 1);
-    }
-    lb_unlock();
-    if (have || !lay) {
-        lb_count(stat, have ? 1 : 2, 0);
-        return;
-    }
-    double t0 = now_ms();
-    VkPipeline pipe = vkpb_build(&key, lay, 0);
-    double ms = now_ms() - t0;
-    if (!keep) {
-        if (pipe) vkDestroyPipeline(P.device, pipe, NULL);
-        lb_count(stat, pipe ? 3 : 2, ms);
-        return;
-    }
-    lb_lock();
-    have = lib_find(h, &key) != NULL;
-    VkPipeline got = lib_put(h, &key, pipe);
-    if (!have && pipe) {
-        Lib *b = lib_find(h, &key);
-        if (b) b->pre = 1;
-    }
-    lb_unlock();
-    lb_count(stat, !pipe ? 2 : have || got != pipe ? 1 : 0, ms);
 }
 
 // A vertex or fragment variant with the graphics pipeline library off: no stage library to build ahead.
@@ -1725,10 +929,10 @@ static void lb_worker(void *arg) {
             LB.noshader++;
             plat_mutex_unlock(&LB.stat);
         } else if (gfx_shader_stage(sh) == GFX_STAGE_CS) {
-            lb_compute(sh);
+            lb_build(sh, 1);
         } else if (gfx_shader_stage(sh) == GFX_STAGE_VS || gfx_shader_stage(sh) == GFX_STAGE_FS) {
             if (gfx_shader_stage(sh) == GFX_STAGE_FS) sh = vk_cel_select(sh);
-            if (P.gpl) lb_library(sh, gfx_shader_stage(sh) == GFX_STAGE_VS, 1);
+            if (vk_caps.gpl) lb_build(sh, 1);
             else lb_skip_lib();
         }
         plat_mutex_lock(&LB.stat);
@@ -1754,7 +958,7 @@ static void lb_state(const uint32_t pr_hist[16], const uint32_t fs_hist[4]) {
 static void lb_start(const uint32_t pr_hist[16], const uint32_t fs_hist[4]) {
     const char *e = cfg_value("TOTK_LIB_PREBUILD"), *ke = cfg_get("TOTK_LIB_PREBUILD_KEEP");
     const char *te = cfg_get("TOTK_LIB_PREBUILD_THREADS");   // no fixed default: a quarter of the CPUs when unset
-    if (!A.on || !cfg_bool("TOTK_LIB_PREBUILD")) return;
+    if (!later || !cfg_bool("TOTK_LIB_PREBUILD")) return;
     char dir[PLAT_PATH_MAX * 2];
     if (cache_dir(dir, sizeof dir)) skip_init(dir);
     GfxWarmEnt *all = NULL;
@@ -1817,17 +1021,9 @@ static void lb_warm_worker(void *arg) {
             LB.noshader++;
             plat_mutex_unlock(&LB.stat);
         } else if (st == GFX_STAGE_CS) {
-            VklBindings B;
-            char why[VKL_WHY];
-            lb_lock();
-            const VklLayout *l = compute_layout(sh, &B, why);
-            lb_unlock();
-            double t0 = now_ms();
-            VkPipeline pipe = l ? vkpb_compute(sh, l->all) : VK_NULL_HANDLE;
-            if (pipe) vkDestroyPipeline(P.device, pipe, NULL);
-            lb_count(2, pipe ? 3 : 2, now_ms() - t0);
+            lb_build(sh, 0);
         } else if (st == GFX_STAGE_VS || st == GFX_STAGE_FS) {
-            if (P.gpl) lb_library(sh, st == GFX_STAGE_VS, 0);
+            if (vk_caps.gpl) lb_build(sh, 0);
             else lb_skip_lib();
         }
         if (sh) journal_mark(slot, NULL);
@@ -1925,10 +1121,7 @@ int vk_pipeline_warm_shaders(void) {
 // ---- statistics, persistence, teardown
 
 void vk_pipeline_stats(VkPipeStats *s) {
-    plat_mutex_lock_shared(&P.lock);
-    *s = P.stats;
-    vkl_counts(&s->layouts, &s->push_layouts);
-    plat_mutex_unlock_shared(&P.lock);
+    vkps_counts(s);
 }
 
 static PlatMutex save_lock = PLAT_MUTEX_INIT;   // one cache save at a time; shutdown takes it to destroy the cache
@@ -1936,29 +1129,7 @@ static PlatMutex save_lock = PLAT_MUTEX_INIT;   // one cache save at a time; shu
 // One cache save; wait: queue for cache_use (the exit saves) rather than try for it (the autosave).
 static void cache_save(int wait) {
     if (P.ready) keys_flush();
-    if (P.ready && P.gpl) {
-        rt_log("vk_pipeline: gpl: %llu fast links (%llu by workers; avg %.2f ms, max %.2f ms, %llu failed), %llu draws "
-               "lookups found shader libraries missing (left to a worker), %llu optimised pipelines swapped in (%llu queued "
-               "low after their fast link), %llu drawing-thread links over 5 ms; %llu waiting draws built their libraries "
-               "(avg %.2f ms, max %.2f ms)",
-               (unsigned long long)P.g.links, (unsigned long long)P.g.wlinks, P.g.links ? P.g.link_ms / P.g.links : 0.0,
-               P.g.link_max, (unsigned long long)P.g.link_fail, (unsigned long long)P.g.defer,
-               (unsigned long long)P.g.swaps, (unsigned long long)P.g.requeued, (unsigned long long)P.g.slow,
-               (unsigned long long)P.g.dlinks, P.g.dlinks ? P.g.dlink_ms / P.g.dlinks : 0.0, P.g.dlink_max);
-        if (U.waits || U.queued)
-            rt_log("vk_pipeline: gpl: library jobs for waiting draws: %llu queued, %llu built by a worker, %llu by the "
-                   "thread that needed them (no worker free), %llu waits ended at their limit",
-                   (unsigned long long)U.queued, (unsigned long long)U.by_worker, (unsigned long long)U.stolen,
-                   (unsigned long long)U.timeouts);
-        static const char *const kn[4] = {"vertex input", "pre-rasterization", "fragment shader", "fragment output"};
-        for (int i = 0; i < 4; i++)
-            rt_log("vk_pipeline: gpl: %s libraries %llu (avg %.2f ms, max %.2f ms)", kn[i], (unsigned long long)P.g.lib_n[i],
-                   P.g.lib_n[i] ? P.g.lib_ms[i] / P.g.lib_n[i] : 0.0, P.g.lib_max[i]);
-        if (LB.n)
-            rt_log("vk_pipeline: gpl: prebuilt libraries a draw used: pre-rasterization %llu, fragment shader %llu; "
-                   "compute pipelines built on the replay thread %llu", (unsigned long long)P.g.pre_used[VKPB_VERTEX],
-                   (unsigned long long)P.g.pre_used[VKPB_FRAGMENT], (unsigned long long)LB.cs_draw);
-    }
+    if (P.ready) vkps_report();
     gfx_shader_record_flush(1);
     if (!P.ready || !P.cache || !P.cache_path[0]) return;
     // Not under P.lock: holding it through the copy and the file write (about 60 ms on the 1.4.3 fight) stopped every
@@ -2013,7 +1184,7 @@ static void cache_save(int wait) {
     if (locked) plat_mutex_unlock(&cache_use);
     uint64_t copy_ns = qpc() - t1;
     vk_wait_note(VKW_PCOPY, copy_ns);
-    // The copy time is how long a pipeline build (a compute miss on the drawing thread, under P.lock) can wait for
+    // The copy time is how long a pipeline build (a compute miss on the drawing thread) can wait for
     // this save when it holds cache_use; the wait is how long the save waited for builds in flight.
     rt_log("vk_pipeline: cache %s: %.1f MB copied in %.1f ms, after %.1f ms waiting for builds%s%s",
            wait ? "save" : "autosave", (double)size / 1e6, copy_ns / 1e6, (double)(t1 - t0) / 1e6,
@@ -2087,26 +1258,16 @@ void vk_pipeline_autosave(void) {
 void vk_pipeline_shutdown(void) {
     if (!P.ready) return;
     lb_stop();
-    workers_drain();   // jobs point at layouts and Pipe entries freed below
+    vkps_rest();
     vk_pipeline_save();
     plat_mutex_lock(&P.lock);
     vkDeviceWaitIdle(P.device);
-    for (int i = 0; i < PIPE_BUCKETS; i++) {
-        for (Pipe *p = pipes[i], *n; p; p = n) {
-            n = p->next;
-            if (p->info.pipeline) vkDestroyPipeline(P.device, p->info.pipeline, NULL);
-            if (p->fast && p->fast != p->info.pipeline) vkDestroyPipeline(P.device, p->fast, NULL);
-            free(p->bindings), free(p);
-        }
-        pipes[i] = NULL;
-    }
-    libs_destroy();
+    vkps_close();
     vkl_close();
     plat_mutex_lock(&save_lock);   // not while the autosave thread copies it
     if (P.cache) vkDestroyPipelineCache(P.device, P.cache, NULL);
     P.cache = VK_NULL_HANDLE;
     plat_mutex_unlock(&save_lock);
-    memset(&P.stats, 0, sizeof P.stats);
     plat_xchg32(&P.ready, 0);
     plat_mutex_unlock(&P.lock);
 }
