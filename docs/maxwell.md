@@ -158,7 +158,7 @@ Source shorthands:
 
 **Maxwell / NVN.** **Textures filled by the CPU with no NVN flush** (TotK terrain: two 121-layer ASTC 8×8 arrays, 42 MB each; BC4 material textures read back with `ReadTexels` and copied into a 5120×5120 roughness atlas). The CPU and GPU share memory, so no flush is needed on the Switch.
 **Vulkan / AMD.** Host images are copies; must detect CPU writes.
-**Emulators / ports.** NXN write-protects texture pages (`tex_dirty_upload`); zero ASTC decodes magenta, zero BC black. yuzu: small CPU writes into GPU-used pages not invalidated gave slow rain/snow particles and teleport particle corruption (YZ-2306, PR 10942). Ours: `GetWriteWatch` generations (`vk_memory.c`, `mem_written_pages`).
+**Emulators / ports.** NXN write-protects texture pages (`tex_dirty_upload`); zero ASTC decodes magenta, zero BC black. yuzu: small CPU writes into GPU-used pages not invalidated gave slow rain/snow particles and teleport particle corruption (YZ-2306, PR 10942). Ours: `GetWriteWatch` generations (`vk_pagegen.c`, `mem_written_pages`).
 **Source.** NXN-175
 
 <a id="m-2-3"></a>

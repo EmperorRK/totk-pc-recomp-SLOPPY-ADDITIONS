@@ -47,8 +47,6 @@ const pool_t *nvn_pool_find(uint64_t addr, uint64_t len);        // the GPU-visi
 void nvn_guest_written(uint64_t addr, uint64_t size);            // pool storage changed behind the back end's back
 void nvn_pool_invalidate(const pool_t *p, uint64_t off, uint64_t size);   // the CPU is about to read what the GPU wrote
 void nvn_pool_flushed(const pool_t *p, uint64_t off, uint64_t size);      // back end: the CPU wrote this range
-// Flushes since the last call, by kind (pool, buffer) and the pool's CPU access (cached, uncached, none): calls, bytes.
-void nvn_flush_stats(uint64_t out[2][3][2]);
 
 // ---- submits (nvn_sync.c, nvn_recording.c)
 uint64_t nvn_submit_count(void);                 // QueueSubmitCommands calls so far

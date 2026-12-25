@@ -1,5 +1,5 @@
 // Heap meter: how full the game's texture heap is, now and at its fullest since the start. For the menu's Texture packs
-// tab (ui/menu.cpp) and the log (vk_memory.c vk_mem_census): the extra texture heap (TOTK_TEX_HEAP_EXTRA_MB) costs RAM
+// tab (ui/menu.cpp) and the log (vk_census.c): the extra texture heap (TOTK_TEX_HEAP_EXTRA_MB) costs RAM
 // for its whole size whether textures fill it or not, and nothing else tells the player how much a pack really takes.
 //
 // The world's textures live in one NVN memory pool inside the game heap "TextureHeap" (agl::TextureDataMgr). The game

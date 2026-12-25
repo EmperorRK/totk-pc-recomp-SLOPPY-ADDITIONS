@@ -22,7 +22,6 @@ int vkbf_take_groups(VkbfTable *t, VkBuffer *buf, VkDeviceSize *off);
 // and the game's own blocks start at 3.
 VkDescriptorBufferInfo vkbf_uniform(VkbfTable *t, VkExec *ex, int stage, int slot, int *lasting);
 VkDescriptorBufferInfo vkbf_storage(VkbfTable *t, VkExec *ex, int stage, const GfxShaderRes *r, int written, int *lasting);
-void vkbf_bound(VkbfTable *t, VkExec *ex, const p_bind_buf *b);     // every OP_BIND_UBO, in order
 
 typedef struct { uint64_t uniform_max, uniform_align, storage_max, storage_align; } VkbfLimits;
 const VkbfLimits *vkbf_limits(void);

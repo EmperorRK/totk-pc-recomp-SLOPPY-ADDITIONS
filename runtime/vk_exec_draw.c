@@ -252,7 +252,7 @@ void vk_exec_drawcut_begin(void) {
     drawcut_perf_lines();
     int on = side(&cut, "DRAWCUT", "1", "per-draw cuts");
     __atomic_store_n(&vk_drawcut, on, __ATOMIC_RELAXED), __atomic_store_n(&vk_mem_counting, !on, __ATOMIC_RELAXED);
-    __atomic_store_n(&vk_drawrest, side(&rest, "DRAWREST", "0", "addresses by pool range, memos fetched ahead"), __ATOMIC_RELAXED);
+    __atomic_store_n(&vk_drawrest, side(&rest, "DRAWREST", "0", "memos fetched ahead"), __ATOMIC_RELAXED);
 }
 
 // Chunks of one submission note their scene draws for DLSS's motion one at a time: the list, its memos and the
@@ -1355,21 +1355,6 @@ static void bind_ahead(VkExec *ex, const VkbItem *it) {
 }
 
 static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, cb_res};
-
-// TOTK_DRAWPLAN_CHECK=1: vk_usnap_find and the resolve cache compare their quick answers with the slow ones; the counts at
-// exit.
-void vk_drawplan_check_log(void) {
-    static int32_t done;
-    if (!rt_knob("DRAWPLAN_CHECK", "0") || plat_xchg32(&done, 1)) return;
-    uint64_t found, wrong, looked, hits, bad, moved[5];
-    vk_usnap_check_counts(&found, &wrong);
-    vk_mem_resolve_check_counts(&looked, &hits, &bad, moved);
-    rt_log("drawplan check: uniform snapshot: %llu lookups compared, %llu wrong; resolve cache: %llu lookups, %llu hits, %llu "
-           "wrong; pool changes: add %llu, finalize %llu, dying %llu, map %llu, shutdown %llu", (unsigned long long)found,
-           (unsigned long long)wrong, (unsigned long long)looked, (unsigned long long)hits, (unsigned long long)bad,
-           (unsigned long long)moved[0], (unsigned long long)moved[1], (unsigned long long)moved[2],
-           (unsigned long long)moved[3], (unsigned long long)moved[4]);
-}
 
 // ---- draws
 
@@ -2751,7 +2736,6 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         VK_AHEAD_READ(sp, d->ibuf, size, VK_MUSE_IB);
         bind_index(ex, sp.buffer, sp.offset, bytes);
         vk_mem_count(sp.cls, VK_MUSE_IB, size);
-        VK_MEM_BOUND(sp);
     }
     if (pick_open(ex)) {
         vkCmdDrawIndexed(ex->cb, n, inst, 0, d->base_vertex, base);
@@ -2797,8 +2781,6 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     vk_hwrt_draw_end(ex);
     ex->recorded++;
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
-    VK_MEM_BOUND(ip);
-    VK_MEM_BOUND(ib);
 }
 
 // ---- dispatch and uniform buffer updates
@@ -2871,7 +2853,6 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     vk_pass_mark_end(ex->cb, m);
     ex->recorded++;
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
-    VK_MEM_BOUND(ip);
     if (vk_dump_armed) vk_dump_dispatch(ex, cs, p, info, &(p_dispatch){0, 0, 0, d->caller});
 }
 
@@ -2880,7 +2861,6 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     switch (op) {
     case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR: case OP_BIND_VSTREAM: case OP_BIND_VBUF:
     case OP_BIND_UBO: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_SAMP: case OP_BIND_IMG:
-        if (op == OP_BIND_UBO && !ex->chunked) vkbf_bound(ex->draw->buffers, ex, payload);   // TOTK_USNAP_BINDS
         vk_exec_bind(ex, op, payload);
         break;
     case OP_UPDATE_UB: vkub_update(ex, payload); break;

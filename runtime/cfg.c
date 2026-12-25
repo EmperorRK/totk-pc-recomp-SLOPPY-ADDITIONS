@@ -353,7 +353,6 @@ static const char *const known[] = {
     "DOF_STYLE",
     "DOWNSCALER",
     "DRAWCUT",
-    "DRAWPLAN_CHECK",
     "DRAW_DISTANCE",
     "DRAW_MEMO",
     "DREAM_HOME",
@@ -419,7 +418,6 @@ static const char *const known[] = {
     "FLIGHT_FRAMES",
     "FLIGHT_SPIKE_MS",
     "FLIGHT_THUMBS",
-    "FLUSH_SPAN",
     "FOG",
     "FOV",
     "FOV_PATCH",
@@ -672,7 +670,6 @@ static const char *const known[] = {
     "MENU_TEST_SET",
     "MENU_THEME",
     "MINIMAL_LAYOUT",
-    "MIRROR_GAP",
     "MIRROR_LAZY",
     "MODS_DIR",
     "MODS_DISABLED",
@@ -756,7 +753,6 @@ static const char *const known[] = {
     "PCORE",
     "PCSS",
     "PCSS_K",
-    "PERF_CENSUS",
     "PERF_OVERLAY",
     "PERF_SLOW_MS",
     "PIPELINE_CACHE",
@@ -770,7 +766,6 @@ static const char *const known[] = {
     "PLUGIN_TICK_OFFSET",
     "PLUGIN_TRACE",
     "POINTER_IMAGE",
-    "POOL_FINI_MARKER",
     "PRESENT_READY",
     "PREWARM_WAIT",
     "PREWARM_XLATE",
@@ -974,7 +969,6 @@ static const char *const known[] = {
     "UI_LAYOUT_SITES",
     "ULTRAHAND_PARTS",
     "UPSCALER",
-    "USNAP_FAST",
     "VERT_PLUS",
     "VFOG",
     "VFOG_DEBUG",
@@ -1350,7 +1344,6 @@ static const struct { const char *key, *section; } sections[] = {
     {"BIND_INC", "performance"},
     {"BIND_FAST", "performance"},
     {"DRAW_MEMO", "performance"},
-    {"USNAP_FAST", "performance"},
     {"REC_COPY", "performance"},
     {"TEX_MEMO", "performance"},
     {"TEXCHK_PUSH", "performance"},
@@ -2093,8 +2086,8 @@ static const CfgMeta metas[] = {
     // textures and memory
     {"ASTC", "auto", "auto|gpu|native|cpu", RESTART},
     {"MEMORY", "auto", "auto|import|mirror|verify", RESTART},
-    // vk_memory.c lazy granules: 1 copies only the 64 KiB granules of a mirror the replay uses; count and poison test it
-    {"MIRROR_LAZY", "0", "0|1|count|poison", RESTART},
+    // vk_mirror.c: 1 copies only the 64 KiB grains of a mirror that the replay uses
+    {"MIRROR_LAZY", "0", "0|1", RESTART},
     {"TEX_ALIAS", "1", "0|1", RESTART},
     {"TEX_VRAM_PRESSURE", "90", "0..100", RESTART},
     {"TEX_RELEASED_MIB", "256", "0..65536", RESTART},
@@ -2123,7 +2116,6 @@ static const CfgMeta metas[] = {
     {"BIND_INC", "1", "0|1|check", RESTART},
     {"BIND_FAST", "1", "0|1|check|ab", RESTART},
     {"DRAW_MEMO", "1", "0|1|ab", RESTART},
-    {"USNAP_FAST", "1", "0|1|check|ab", RESTART},
     {"REC_COPY", "1", "0|1|check|ab", RESTART},
     {"TEX_MEMO", "1", "0|1", RESTART},
     {"TEXCHK_PUSH", "1", "0|1|check", RESTART},
@@ -2985,15 +2977,12 @@ int cfg_recommended_preset(const char *gpu_name, int mon_w, int mon_h, char *lab
 // Performance switches that only make sense together are set as one group switch (docs/settings.md). The runtime
 // keeps reading each member under its own key (rt_knob("DRAWREST")), and the code's
 // comments name the members by those keys; raw_get resolves a member key to its group's, so every member takes the
-// group's value and a member key set in the environment or totk.ini does nothing (the members are not in known[]). A
-// group that keeps a member's name (TOTK_USNAP_FAST) is not listed for that member. A group neither
+// group's value and a member key set in the environment or totk.ini does nothing (the members are not in known[]). A group neither
 // the environment nor totk.ini sets (or sets empty) takes its metas[] row's default: cfg_get answers the group key and
 // each member key with it, so a member's own fallback (rt_knob's def) never applies and one row turns a group on or
 // off by default.
 static const struct { const char *member, *group; } GROUPS[] = {
     {PREFIX "DRAWREST", PREFIX "DRAW_MEMO"},
-    {PREFIX "USNAP_HINT", PREFIX "USNAP_FAST"},
-    {PREFIX "USNAP_BINDS", PREFIX "USNAP_FAST"},
     {PREFIX "DESCWRITE", PREFIX "REC_COPY"},
     {PREFIX "MAINCOPY", PREFIX "REC_COPY"},
     {PREFIX "ENDHAND", PREFIX "REC_COPY"},

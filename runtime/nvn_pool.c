@@ -213,18 +213,6 @@ NVN_PROC(nvnMemoryPoolMapVirtual) {
 
 // ---- the CPU and the GPU seeing each other's writes
 // The memory is one and the same for both, so the game's flushes matter only for what the back end keeps apart from it.
-static uint64_t flushes[2][3][2];   // as nvn_flush_stats gives them
-static void count_flush(int buffer, const pool_t *p, uint64_t size) {
-    if (!(rt_trace & RT_TRACE_PERF)) return;
-    int access = !p || has(p, NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) ? 2 : has(p, NVN_MEMORY_POOL_FLAGS_CPU_CACHED) ? 0
-               : has(p, NVN_MEMORY_POOL_FLAGS_CPU_UNCACHED) ? 1 : 2;
-    __atomic_fetch_add(&flushes[buffer][access][0], 1, __ATOMIC_RELAXED);
-    __atomic_fetch_add(&flushes[buffer][access][1], size, __ATOMIC_RELAXED);
-}
-void nvn_flush_stats(uint64_t out[2][3][2]) {
-    for (int i = 0; i < 2 * 3 * 2; i++) out[i / 6][i / 2 % 3][i % 2] = __atomic_exchange_n(&flushes[i / 6][i / 2 % 3][i % 2], 0, __ATOMIC_RELAXED);
-}
-
 void nvn_guest_written(uint64_t addr, uint64_t size) {
     if (size) gfx_backend()->guest_written(addr, size);
 }
@@ -247,7 +235,6 @@ void nvn_pool_invalidate(const pool_t *p, uint64_t off, uint64_t size) {
 NVN_PROC(nvnMemoryPoolFlushMappedRange) {
     const pool_t *p = ARG_OBJ(pool_t);
     uint64_t off = arg_x(c, 1), size = arg_x(c, 2);   // a negative offset is far outside too
-    count_flush(0, p, size);
     if (p && off < p->size) nvn_pool_flushed(p, off, inside(p, off, size));
 }
 NVN_PROC(nvnMemoryPoolInvalidateMappedRange) { nvn_pool_invalidate(ARG_OBJ(pool_t), arg_x(c, 1), arg_x(c, 2)); }
@@ -302,7 +289,6 @@ NVN_PROC(nvnBufferFlushMappedRange) {
     if (off > b->size || size > b->size - off)
         rt_fatal("nvn: BufferFlushMappedRange %#llx+%#llx outside the buffer (%#llx bytes)", (unsigned long long)off,
                  (unsigned long long)size, (unsigned long long)b->size);
-    count_flush(1, b->pool, size);
     if (at && !nvn_gpu_only(at)) nvn_guest_written(at + off, size);
 }
 NVN_NOP(nvnBufferInvalidateMappedRange)   // what the GPU writes into a buffer lands in the pool itself

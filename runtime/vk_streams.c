@@ -9,7 +9,6 @@ struct VkStreams {
     int keep, open;             // open: the command buffer has all of them bound
     VkStreamSet s;
     int cls[VST_N];             // for the traffic census
-    void *pool[VST_N];
     uint32_t fresh, lent;       // fresh: s is what the stream's range gives
     uint64_t gen;               // vk_mem_gen fresh holds for
     uint64_t wrong;
@@ -37,12 +36,12 @@ static int put(VkStreams *v, int i, VkBuffer buffer, VkDeviceSize offset, VkDevi
 static int look(VkStreams *v, const VkExec *ex, int i) {
     const NVNbufferRange *r = i < VK_PIPE_ZERO_BINDING ? &ex->vbuf[i] : NULL;
     VkMemSpan sp;
-    v->cls[i] = 0, v->pool[i] = NULL;
+    v->cls[i] = 0;
     if (!r || !r->address || !vk_mem_resolve(r->address, 1, &sp)) return put(v, i, vkv_nothing.buf, 0, VKV_ZEROS);
     VkDeviceSize size = r->size && r->size < sp.avail ? r->size : sp.avail;
     VK_MEM_USE(sp, size);
     VK_AHEAD_READ(sp, r->address, size, VK_MUSE_VB);
-    v->cls[i] = sp.cls, v->pool[i] = sp.pool;
+    v->cls[i] = sp.cls;
     return put(v, i, sp.buffer, sp.offset, size);
 }
 
@@ -52,7 +51,7 @@ void vst_bind(VkStreams *v, VkExec *ex, uint32_t reads) {
     uint32_t changed = 0;
     v->lent = 0;
     if (!v->open) {     // every binding a pipeline may name needs a buffer
-        for (int i = 0; i < VST_N; i++) put(v, i, vkv_nothing.buf, 0, VKV_ZEROS), v->cls[i] = 0, v->pool[i] = NULL, v->s.stride[i] = 0;
+        for (int i = 0; i < VST_N; i++) put(v, i, vkv_nothing.buf, 0, VKV_ZEROS), v->cls[i] = 0, v->s.stride[i] = 0;
         changed = VK_PIPE_ALL_BINDINGS, v->open = 1, v->fresh = 0;
     }
     if (gen != v->gen || !v->keep) v->fresh = 0;
@@ -79,13 +78,12 @@ void vst_bind(VkStreams *v, VkExec *ex, uint32_t reads) {
     ex->recorded++;
     for (uint32_t i = lo; i < lo + n; i++) {
         if (v->cls[i]) vk_mem_count(v->cls[i], VK_MUSE_VB, v->s.size[i]);
-        if (v->pool[i] && vk_mem_census_on) vk_mem_bound_note(v->pool[i]);
     }
 }
 
 void vst_lend(VkStreams *v, VkExec *ex, int i, VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size) {
     put(v, i, buffer, offset, size);
-    v->cls[i] = VK_MCLS_SCRATCH, v->pool[i] = NULL;
+    v->cls[i] = VK_MCLS_SCRATCH;
     v->fresh &= ~(1u << i), v->lent |= 1u << i;
     int fixed = !vk_pipeline_vertex_input_dynamic();
     vkCmdBindVertexBuffers2(ex->cb, (uint32_t)i, 1, &v->s.buffer[i], &v->s.offset[i], &v->s.size[i], fixed ? &v->s.stride[i] : NULL);

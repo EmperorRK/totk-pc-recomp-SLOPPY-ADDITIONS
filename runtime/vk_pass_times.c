@@ -3,7 +3,7 @@
 // each of them (vk_exec.c vk_exec_pass_begin, vk_exec_draw.c op_dispatch), so the GPU runs them one at a time. With the
 // setting on, each mark also writes a timestamp at its start (TOP_OF_PIPE, after a reset of its two queries) and at its
 // end (BOTTOM_OF_PIPE): the difference is the GPU time of that pass alone. The perf line's "gpu avg" times whole
-// submission parts (vk_sync.c "GPU time"); this splits it.
+// submission parts (vk_gputime.c); this splits it.
 //
 // The replay thread copies what a mark was into a ring of snapshots when the mark ends, and asks the completion
 // thread for one callback per submission. That callback reads the timestamps of every snapshot whose submission the

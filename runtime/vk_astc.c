@@ -17,7 +17,7 @@
 //
 // TOTK_ASTC_BAND = 1 (default): a chunk's scratch (blocks, texels and BC3 blocks) stays within BAND_SCRATCH, and a
 // region larger than that is decoded in bands of whole block rows, one after the other, so the scratch comes from the
-// upload scratch pool (vk_memory.c vk_scratch_buffer, buffers up to half its 64 MiB block). A 3000x3000 ASTC 8x8
+// upload scratch pool (vk_blocks.c vk_scratch_buffer, buffers up to half its 64 MiB block). A 3000x3000 ASTC 8x8
 // texture needs 43.9 MiB of scratch in one piece: the default pool made a fresh device allocation for it, 18-27 ms of
 // the render thread on an integrated GPU. 0: chunks of up to 32 MiB of texels and one region in one piece, as before.
 #include <stddef.h>
