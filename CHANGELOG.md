@@ -92,6 +92,8 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Ray-traced ambient light (new):** a slider under Ray tracing on the Lighting tab (`rt_ambient`) takes the light in the
   shade from what surrounds the place instead of one colour, for the world and for characters. It is off by default and
   in no preset, because cards with 8 GB can already run short of memory with ray tracing on.
+- **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
+  camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
 
 ## 1.9.2 — 2026-12-25
 
