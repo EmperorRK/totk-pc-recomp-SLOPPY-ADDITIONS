@@ -279,7 +279,7 @@ static int bc_standin(const VkTexImage *img, uint32_t level, VkFormat fmt, BcSta
     return 1;
 }
 
-// vk_exec_draw.c vk_exec_image_gone: the stand-in of a BC image that goes, freed once the GPU is done with it.
+// vk_views.c vk_exec_image_gone: the stand-in of a BC image that goes, freed once the GPU is done with it.
 void vk_exec_bc_gone(VkImage image) {
     plat_mutex_lock(&bcs_lock);
     for (int i = 0; i < nbcs; i++)

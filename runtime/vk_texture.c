@@ -560,7 +560,7 @@ static Tex *create_tex(const tex_t *t, const TexKey *k, int defer_init) {
         (ff & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) && w >= 640 && (vk_contact_strength() || vk_scene_needs_storage()))
         usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     VkImageCreateFlags flags = ds ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;   // format-reinterpreting views
-    // Cube compatible only for cube targets: the replay makes cube views of nothing else (vk_exec_draw.c get_view checks
+    // Cube compatible only for cube targets: the replay makes cube views of nothing else (vk_views.c vkv_spec checks
     // the image's own view type). The flag on every square array of 6+ layers changed how AMD's Windows driver lays such
     // an image out, and terrain material arrays sampled through it came out in rainbow blocks that moved with the mip
     // level (Savage Wind Recomp issue #59, BotW on an RX 580 and a 7800 XT).

@@ -43,13 +43,13 @@
 #include "vk_matlayer.h"
 #include "vk_uboverlay.h"
 #include "vk_transient.h"
+#include "vk_views.h"
 #include "vk_color_grade.h"
 #include "memx.h"
 
 #define MAX_BINDINGS 128
 #define MAX_DESC 1024
 #define CHUNK_BYTES (4u << 20)
-#define ZERO_BYTES 65536u
 #define SUPPORT_BYTES 1552u   // Ryujinx SupportBuffer (std140): alpha_test, is_bgra[8], viewport_inverse, viewport_size, ...;
                               // 1408 pcss, 1424 shadow_spread, 1440 pcss_depth and 1456 pcss_scale (translator patches 0010,
                               // 0011, 0017), 1472 HDR (support_fill), 1488..1551 colour grading (vk_color_grade.c)
@@ -72,13 +72,6 @@ static void warn_once(int key, const char *fmt, ...) {
     rt_log("vk: %s (logged once)", msg);
 }
 
-typedef struct {
-    VkImage image;
-    VkFormat format;
-    VkImageViewType type;
-    uint32_t aspect, level0, levels, layer0, layers, swz;
-} ViewKey;
-_Static_assert(sizeof(ViewKey) == 40, "ViewKey is hashed as bytes: no padding");
 // State of the command buffer being recorded that the Vulkan command buffer itself holds.
 typedef struct {
     VkPipeline pipe[2];                  // bound per bind point: 0 graphics, 1 compute
@@ -629,136 +622,6 @@ static uint8_t *scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *
 static int ub_bind(VkExec *ex, uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
 static void ub_written(VkExec *ex, uint64_t addr, uint64_t n);
 
-// ---- stand-ins for what a binding names but the game did not bind (zeros, a 1x1 image, the default sampler)
-
-enum { DV_1D, DV_1D_ARRAY, DV_2D, DV_2D_ARRAY, DV_3D, DV_CUBE, DV_CUBE_ARRAY, DV_2D_MS, DV_2D_MS_ARRAY, DV_COUNT };
-
-static struct {
-    int ready;
-    VkBuffer zbuf;
-    VmaAllocation zalloc;
-    VkBufferView zview;
-    VkSampler samp, samp_shadow;
-    struct { VkImage image; VmaAllocation alloc; VkImageView view, sview; } img[DV_COUNT];
-} Z;
-
-static const struct { VkImageType t; VkImageViewType vt; uint32_t layers; VkSampleCountFlagBits s; VkImageCreateFlags f; } dinfo[DV_COUNT] = {
-    {VK_IMAGE_TYPE_1D, VK_IMAGE_VIEW_TYPE_1D, 1, VK_SAMPLE_COUNT_1_BIT, 0},
-    {VK_IMAGE_TYPE_1D, VK_IMAGE_VIEW_TYPE_1D_ARRAY, 1, VK_SAMPLE_COUNT_1_BIT, 0},
-    {VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, 1, VK_SAMPLE_COUNT_1_BIT, 0},
-    {VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1, VK_SAMPLE_COUNT_1_BIT, 0},
-    {VK_IMAGE_TYPE_3D, VK_IMAGE_VIEW_TYPE_3D, 1, VK_SAMPLE_COUNT_1_BIT, 0},
-    {VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_CUBE, 6, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT},
-    {VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_CUBE_ARRAY, 6, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT},
-    {VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D, 1, VK_SAMPLE_COUNT_4_BIT, 0},
-    {VK_IMAGE_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1, VK_SAMPLE_COUNT_4_BIT, 0}};
-
-// A 1x1 stand-in image of view type dinfo[i] in `fmt`, moved to GENERAL by the upload batch (which reaches the queue before
-// the submission that uses it). *sview is the view a storage descriptor takes (a cube becomes a 2D array).
-static void make_dummy(int i, VkFormat fmt, VkImage *image, VmaAllocation *alloc, VkImageView *view, VkImageView *sview) {
-    VkCtx *c = vk_ctx();
-    int ms = dinfo[i].s != VK_SAMPLE_COUNT_1_BIT;
-    VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .flags = dinfo[i].f, .imageType = dinfo[i].t,
-                            .format = fmt, .extent = {1, 1, 1}, .mipLevels = 1, .arrayLayers = dinfo[i].layers,
-                            .samples = dinfo[i].s, .tiling = VK_IMAGE_TILING_OPTIMAL,
-                            .usage = VK_IMAGE_USAGE_SAMPLED_BIT | (ms ? 0 : VK_IMAGE_USAGE_STORAGE_BIT),
-                            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
-    VmaAllocationCreateInfo ia = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-    if (vmaCreateImage(c->vma, &ii, &ia, image, alloc, NULL) != VK_SUCCESS) rt_fatal("vk: stand-in image %d failed", i);
-    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = *image,
-                                .viewType = dinfo[i].vt, .format = fmt,
-                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, dinfo[i].layers}};
-    if (vkCreateImageView(c->device, &vi, NULL, view) != VK_SUCCESS) rt_fatal("vk: stand-in view failed");
-    *sview = *view;
-    if (!ms && (dinfo[i].vt == VK_IMAGE_VIEW_TYPE_CUBE || dinfo[i].vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY)) {
-        vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-        if (vkCreateImageView(c->device, &vi, NULL, sview) != VK_SUCCESS) rt_fatal("vk: stand-in view failed");
-    }
-    VkImageMemoryBarrier2 bar = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                                 .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                 .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                 .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                 .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                 .image = *image, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, dinfo[i].layers}};
-    VkCommandBuffer cb = vk_upload_begin();
-    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &bar};
-    vkCmdPipelineBarrier2(cb, &di);
-    vk_upload_end();
-}
-
-// Storage image stand-ins in the format a shader declares (GfxShaderRes.format: Ryujinx TextureFormat order); Vulkan wants
-// the view format to match the declaration. Created on first use.
-static const VkFormat tex_format[40] = {
-    VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8_UNORM, VK_FORMAT_R8_SNORM, VK_FORMAT_R8_UINT, VK_FORMAT_R8_SINT,
-    VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16_UNORM, VK_FORMAT_R16_SNORM, VK_FORMAT_R16_UINT, VK_FORMAT_R16_SINT,
-    VK_FORMAT_R32_SFLOAT, VK_FORMAT_R32_UINT, VK_FORMAT_R32_SINT, VK_FORMAT_R8G8_UNORM, VK_FORMAT_R8G8_SNORM,
-    VK_FORMAT_R8G8_UINT, VK_FORMAT_R8G8_SINT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16_UNORM, VK_FORMAT_R16G16_SNORM,
-    VK_FORMAT_R16G16_UINT, VK_FORMAT_R16G16_SINT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32_UINT, VK_FORMAT_R32G32_SINT,
-    VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_SNORM, VK_FORMAT_R8G8B8A8_UINT, VK_FORMAT_R8G8B8A8_SINT,
-    VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_UNORM, VK_FORMAT_R16G16B16A16_SNORM, VK_FORMAT_R16G16B16A16_UINT,
-    VK_FORMAT_R16G16B16A16_SINT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_UINT, VK_FORMAT_R32G32B32A32_SINT,
-    VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_A2B10G10R10_UINT_PACK32, VK_FORMAT_B10G11R11_UFLOAT_PACK32};
-static struct { int used, di; VkFormat fmt; VkImage image; VmaAllocation alloc; VkImageView view, sview; } SD[48];
-
-static PlatMutex dummy_lock = PLAT_MUTEX_INIT;   // the contexts make stand-ins on first use
-
-static VkImageView storage_dummy(int di, int code) {
-    VkFormat fmt = code > 0 && code < 40 ? tex_format[code] : VK_FORMAT_R8G8B8A8_UNORM;
-    if (fmt == VK_FORMAT_R8G8B8A8_UNORM || dinfo[di].s != VK_SAMPLE_COUNT_1_BIT) return Z.img[di].sview;
-    VkImageView v = Z.img[di].sview;
-    plat_mutex_lock(&dummy_lock);
-    for (int i = 0; i < 48; i++) {
-        if (!SD[i].used) {
-            SD[i].used = 1, SD[i].di = di, SD[i].fmt = fmt;
-            make_dummy(di, fmt, &SD[i].image, &SD[i].alloc, &SD[i].view, &SD[i].sview);
-            v = SD[i].sview;
-            break;
-        }
-        if (SD[i].di == di && SD[i].fmt == fmt) {
-            v = SD[i].sview;
-            break;
-        }
-    }
-    plat_mutex_unlock(&dummy_lock);
-    return v;
-}
-
-static void dummies_make(void);
-
-static void dummies_init(void) {
-    if (__atomic_load_n(&Z.ready, __ATOMIC_ACQUIRE)) return;
-    plat_mutex_lock(&dummy_lock);
-    if (!Z.ready) dummies_make();
-    plat_mutex_unlock(&dummy_lock);
-}
-
-static void dummies_make(void) {
-    VkCtx *c = vk_ctx();
-    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = ZERO_BYTES,
-                             .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                      VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
-                                      VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT};
-    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
-                                  .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT,
-                                  .requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT};   // the memset below is not flushed
-    VmaAllocationInfo info;
-    if (vmaCreateBuffer(c->vma, &bi, &ai, &Z.zbuf, &Z.zalloc, &info) != VK_SUCCESS) rt_fatal("vk: zero buffer failed");
-    memset(info.pMappedData, 0, ZERO_BYTES);
-    VkBufferViewCreateInfo bv = {.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, .buffer = Z.zbuf,
-                                 .format = VK_FORMAT_R32G32B32A32_SFLOAT, .range = ZERO_BYTES};
-    if (vkCreateBufferView(c->device, &bv, NULL, &Z.zview) != VK_SUCCESS) rt_fatal("vk: zero buffer view failed");
-    samp_par sp;
-    memset(&sp, 0, sizeof sp);
-    sp.lod_max = 1000.0f;
-    Z.samp = vk_sampler_for(&sp);
-    sp.cmp_mode = 1, sp.cmp_func = NVN_DEPTH_FUNC_ALWAYS;
-    Z.samp_shadow = vk_sampler_for(&sp);
-
-    for (int i = 0; i < DV_COUNT; i++)
-        make_dummy(i, VK_FORMAT_R8G8B8A8_UNORM, &Z.img[i].image, &Z.img[i].alloc, &Z.img[i].view, &Z.img[i].sview);
-    __atomic_store_n(&Z.ready, 1, __ATOMIC_RELEASE);
-}
-
 static void twins_release(VkCtx *c);
 static void feedback_copies_release(VkCtx *c);
 
@@ -775,220 +638,15 @@ static void rs_forget(VkExec *ex) {   // the pipeline infos the lists are keyed 
     }
 }
 
-// Releases the stand-ins and the depth twins. The device must be idle; the game path leaves them to process exit like
-// the pipelines.
+// The device must be idle; the game path leaves all this to process exit, like the pipelines.
 void vk_exec_draw_shutdown(void) {
-    if (!Z.ready) return;
     VkCtx *c = vk_ctx();
     twins_release(c);
     feedback_copies_release(c);
-    for (int i = 0; i < DV_COUNT; i++) {
-        if (Z.img[i].sview != Z.img[i].view) vkDestroyImageView(c->device, Z.img[i].sview, NULL);
-        vkDestroyImageView(c->device, Z.img[i].view, NULL);
-        vmaDestroyImage(c->vma, Z.img[i].image, Z.img[i].alloc);
-    }
-    for (int i = 0; i < 48 && SD[i].used; i++) {
-        if (SD[i].sview != SD[i].view) vkDestroyImageView(c->device, SD[i].sview, NULL);
-        vkDestroyImageView(c->device, SD[i].view, NULL);
-        vmaDestroyImage(c->vma, SD[i].image, SD[i].alloc);
-    }
-    memset(SD, 0, sizeof SD);
     vk_exec_contexts(rs_forget);
     vkt_shutdown();
     vk_usnap_shutdown();
-    rec_check_handle(REC_BUFFER_VIEW, (uint64_t)(uintptr_t)Z.zview, 1, 0, vk_sync_fence_done());
-    vkDestroyBufferView(c->device, Z.zview, NULL);
-    vmaDestroyBuffer(c->vma, Z.zbuf, Z.zalloc);
-    memset(&Z, 0, sizeof Z);
-}
-
-// ---- resource types
-
-static VkImageViewType res_view_type(uint16_t t) {
-    int arr = t & 0x100;
-    switch (t & 0xff) {
-    case 1: return arr ? VK_IMAGE_VIEW_TYPE_1D_ARRAY : VK_IMAGE_VIEW_TYPE_1D;
-    case 4: return VK_IMAGE_VIEW_TYPE_3D;
-    case 5: return arr ? VK_IMAGE_VIEW_TYPE_CUBE_ARRAY : VK_IMAGE_VIEW_TYPE_CUBE;
-    default: return arr ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
-    }
-}
-
-static int dummy_index(VkImageViewType vt, int ms) {
-    switch (vt) {
-    case VK_IMAGE_VIEW_TYPE_1D: return DV_1D;
-    case VK_IMAGE_VIEW_TYPE_1D_ARRAY: return DV_1D_ARRAY;
-    case VK_IMAGE_VIEW_TYPE_3D: return DV_3D;
-    case VK_IMAGE_VIEW_TYPE_CUBE: return DV_CUBE;
-    case VK_IMAGE_VIEW_TYPE_CUBE_ARRAY: return DV_CUBE_ARRAY;
-    case VK_IMAGE_VIEW_TYPE_2D_ARRAY: return ms ? DV_2D_MS_ARRAY : DV_2D_ARRAY;
-    default: return ms ? DV_2D_MS : DV_2D;
-    }
-}
-
-// GFX_TEX_* of a bound texture slot (the translator's tex_type / img_type answers).
-static int gfx_type_of(const VkTexImage *img, const view_t *v, int hv) {
-    if (hv && v->set_target) return vk_pipeline_tex_type(v->target);
-    int ms = img->samples > 1;
-    switch (img->view_type) {
-    case VK_IMAGE_VIEW_TYPE_1D: return GFX_TEX_1D;
-    case VK_IMAGE_VIEW_TYPE_1D_ARRAY: return GFX_TEX_1D_ARRAY;
-    case VK_IMAGE_VIEW_TYPE_2D_ARRAY: return ms ? GFX_TEX_2D_MS_ARRAY : GFX_TEX_2D_ARRAY;
-    case VK_IMAGE_VIEW_TYPE_3D: return GFX_TEX_3D;
-    case VK_IMAGE_VIEW_TYPE_CUBE: return GFX_TEX_CUBE;
-    case VK_IMAGE_VIEW_TYPE_CUBE_ARRAY: return GFX_TEX_CUBE_ARRAY;
-    default: return ms ? GFX_TEX_2D_MS : GFX_TEX_2D;
-    }
-}
-
-static VkComponentSwizzle swz_of(uint8_t s) {
-    switch (s) {
-    case NVN_TEXTURE_SWIZZLE_ZERO: return VK_COMPONENT_SWIZZLE_ZERO;
-    case NVN_TEXTURE_SWIZZLE_ONE: return VK_COMPONENT_SWIZZLE_ONE;
-    case NVN_TEXTURE_SWIZZLE_R: return VK_COMPONENT_SWIZZLE_R;
-    case NVN_TEXTURE_SWIZZLE_G: return VK_COMPONENT_SWIZZLE_G;
-    case NVN_TEXTURE_SWIZZLE_B: return VK_COMPONENT_SWIZZLE_B;
-    default: return VK_COMPONENT_SWIZZLE_A;
-    }
-}
-
-// A view in STENCIL mode samples the stencil plane (TextureViewSetDepthStencilMode); otherwise depth wins. The
-// translator declares every sampled image float and the shader takes the raw bits, as for integer formats (nxnative
-// nvn_mtl.m).
-VkImageAspectFlags vk_exec_view_aspect(const VkTexImage *img, const view_t *v, int hv) {
-    if (hv && v->set_dsmode && v->dsmode == NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL && (img->aspect & VK_IMAGE_ASPECT_STENCIL_BIT))
-        return VK_IMAGE_ASPECT_STENCIL_BIT;
-    return img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT     ? VK_IMAGE_ASPECT_DEPTH_BIT
-           : img->aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? VK_IMAGE_ASPECT_STENCIL_BIT
-                                                       : VK_IMAGE_ASPECT_COLOR_BIT;
-}
-
-// Image views of registered textures, kept for their image's lifetime: made per command buffer they were created again
-// every frame (vkCreateImageView took about 8% of the fight replay on the 7900X). Used under the texture lock, as
-// vk_exec_image_gone is (destroy_tex), which hands the views of a destroyed image to the deferred release with it.
-typedef struct ViewNode { struct ViewNode *next; ViewKey k; VkImageView view; } ViewNode;
-static nvn_hmap view_of;                 // ViewKey -> VkImageView
-static nvn_hmap views_by_image;          // VkImage -> its first ViewNode
-
-// An image view of a registered texture for a shader resource of type `rtype` (GfxShaderRes.type); VK_NULL_HANDLE when
-// the image cannot serve it (the caller binds a stand-in). Texture lock held.
-static VkImageView get_view(VkExec *ex, const VkTexImage *img, const view_t *v, int hv, uint16_t rtype, int storage) {
-    VkImageViewType vt = res_view_type(rtype);
-    int ms = (rtype & 0x200) != 0;
-    if ((img->samples > 1) != ms || (storage && ms)) return VK_NULL_HANDLE;
-    if (storage && !(img->usage & VK_IMAGE_USAGE_STORAGE_BIT)) return VK_NULL_HANDLE;
-    int cube = vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
-    int ok = 0;
-    switch (vt) {
-    case VK_IMAGE_VIEW_TYPE_1D:
-    case VK_IMAGE_VIEW_TYPE_1D_ARRAY: ok = img->type == VK_IMAGE_TYPE_1D; break;
-    case VK_IMAGE_VIEW_TYPE_3D: ok = img->type == VK_IMAGE_TYPE_3D; break;
-    case VK_IMAGE_VIEW_TYPE_CUBE:
-    case VK_IMAGE_VIEW_TYPE_CUBE_ARRAY:
-        ok = img->type == VK_IMAGE_TYPE_2D && (img->view_type == VK_IMAGE_VIEW_TYPE_CUBE || img->view_type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY);
-        break;
-    default: ok = img->type == VK_IMAGE_TYPE_2D; break;
-    }
-    if (!ok) return VK_NULL_HANDLE;
-    uint32_t l0 = hv && v->set_levels ? v->base_level : 0;
-    if (l0 >= img->levels) return VK_NULL_HANDLE;
-    uint32_t nl = hv && v->set_levels && v->nlevels ? v->nlevels : img->levels - l0;
-    if (l0 + nl > img->levels) nl = img->levels - l0;
-    if (storage) nl = 1;
-    uint32_t y0 = 0, ny = 1;
-    if (vt != VK_IMAGE_VIEW_TYPE_3D) {
-        y0 = hv && v->set_layers ? v->min_layer : 0;
-        if (y0 >= img->layers) return VK_NULL_HANDLE;
-        uint32_t rest = hv && v->set_layers && v->nlayers ? v->nlayers : img->layers - y0;
-        if (y0 + rest > img->layers) rest = img->layers - y0;
-        if (vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_2D) ny = 1;
-        else if (vt == VK_IMAGE_VIEW_TYPE_CUBE) ny = 6;
-        else if (vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) ny = rest / 6 * 6;
-        else ny = rest;
-        if (!ny || y0 + ny > img->layers) return VK_NULL_HANDLE;
-    }
-    if (storage && cube) vt = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-    uint32_t aspect = vk_exec_view_aspect(img, v, hv);
-    uint8_t sw[4] = {NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_G, NVN_TEXTURE_SWIZZLE_B, NVN_TEXTURE_SWIZZLE_A};
-    if (!storage) {   // MNG nvn_mtl.m tex_swizzle_sel: view selectors replace the texture's, then the format remap
-        memcpy(sw, hv && v->set_swizzle ? v->swz : img->swz, 4);
-        if (img->alpha_one || img->chan[0])
-            for (int i = 0; i < 4; i++) {
-                if (img->alpha_one && sw[i] == NVN_TEXTURE_SWIZZLE_A) sw[i] = NVN_TEXTURE_SWIZZLE_ONE;
-                else if (img->chan[0] && sw[i] >= NVN_TEXTURE_SWIZZLE_R && sw[i] <= NVN_TEXTURE_SWIZZLE_A)
-                    sw[i] = img->chan[sw[i] - NVN_TEXTURE_SWIZZLE_R];
-            }
-    }
-    uint32_t swz = (uint32_t)sw[0] | (uint32_t)sw[1] << 8 | (uint32_t)sw[2] << 16 | (uint32_t)sw[3] << 24;
-    ViewKey k = {img->image, img->format, vt, aspect, l0, nl, y0, ny, swz};
-    if (!view_of.klen) nvn_hm_init(&view_of, sizeof(ViewKey)), nvn_hm_init(&views_by_image, sizeof(VkImage));
-    VkImageView found = (VkImageView)nvn_hm_get(&view_of, &k);
-    if (found) return found;
-    VkImageViewCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img->image, .viewType = vt,
-                                .format = img->format,
-                                .components = {swz_of(sw[0]), swz_of(sw[1]), swz_of(sw[2]), swz_of(sw[3])},
-                                .subresourceRange = {aspect, l0, nl, y0, ny}};
-    VkImageViewUsageCreateInfo use = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
-                                      .usage = VK_IMAGE_USAGE_SAMPLED_BIT};
-    if (img->block_views) ci.pNext = &use;   // the image's COLOR_ATTACHMENT usage is its block views' (vk_texture.c)
-    VkImageView view;
-    if (vkCreateImageView(vk_ctx()->device, &ci, NULL, &view) != VK_SUCCESS) return VK_NULL_HANDLE;
-    if (img->gone) {   // dropped since the lookup: its views were purged and a new one would outlive the image
-        vk_defer_view(view);
-        return view;
-    }
-    ViewNode *n = malloc(sizeof *n);
-    if (!n) rt_fatal("vk: out of memory");
-    *n = (ViewNode){nvn_hm_get(&views_by_image, &img->image), k, view};
-    nvn_hm_put(&views_by_image, &img->image, n);
-    nvn_hm_put(&view_of, &k, (void *)view);
-    return view;
-}
-
-// An attachment view of a registered texture, kept with its sampled views for the image's lifetime: made per command
-// buffer, every render target's views were created again each frame (vkCreateImageView under vk_exec_pass_begin, 2%
-// of the fight replay on the 7900X). Attachment keys carry a swizzle word no sampled key has (those hold four NVN
-// selectors, each below 8). The texture lock guards the tables, as for get_view; vk_exec_pass_begin may already hold it.
-VkImageView vk_exec_target_view(const VkTexImage *img, VkFormat format, VkImageViewType type, uint32_t aspect,
-                                uint32_t level, uint32_t base, uint32_t layers, int blocks) {
-    ViewKey k = {img->image, format, type, aspect, level, 1, base, layers, blocks ? 0xfffffffeu : 0xffffffffu};
-    vk_texture_lock();
-    if (!view_of.klen) nvn_hm_init(&view_of, sizeof(ViewKey)), nvn_hm_init(&views_by_image, sizeof(VkImage));
-    VkImageView view = (VkImageView)nvn_hm_get(&view_of, &k);
-    if (!view) {
-        VkImageViewCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img->image,
-                                    .viewType = type, .format = format, .subresourceRange = {aspect, level, 1, base, layers}};
-        VkImageViewUsageCreateInfo use = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
-                                          .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
-        if (blocks) ci.pNext = &use;   // not the BC image's sampling and transfer usages
-        if (vkCreateImageView(vk_ctx()->device, &ci, NULL, &view) != VK_SUCCESS)
-            rt_fatal("vk: render target view (format %d) could not be created", (int)format);
-        if (img->gone) {   // dropped since resolve_target (get_view)
-            vk_defer_view(view);
-        } else {
-            ViewNode *n = malloc(sizeof *n);
-            if (!n) rt_fatal("vk: out of memory");
-            *n = (ViewNode){nvn_hm_get(&views_by_image, &img->image), k, view};
-            nvn_hm_put(&views_by_image, &img->image, n);
-            nvn_hm_put(&view_of, &k, (void *)view);
-        }
-    }
-    vk_texture_unlock();
-    return view;
-}
-
-void vk_exec_image_gone(VkImage image) {
-    vk_exec_bc_gone(image);
-    vk_hdr_image_gone(image);
-    vk_color_image_gone_vk(image);
-    if (!views_by_image.klen) return;
-    for (ViewNode *n = nvn_hm_del(&views_by_image, &image), *next; n; n = next) {
-        next = n->next;
-        nvn_hm_del(&view_of, &n->k);
-        vk_rt_mat_view_gone(n->view);   // no ray tracing material slot may outlive this view (vk_rt_mat.c)
-        vk_defer_view(n->view);
-        free(n);
-    }
+    vkv_shutdown();
 }
 
 // ---- TOTK_DRAWCUT
@@ -1392,7 +1050,7 @@ static uint8_t type_of_handle(uint64_t h) {   // texture lock held
     view_t v;
     int hv;
     const VkTexImage *img = h ? vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv) : NULL;
-    return img ? (uint8_t)gfx_type_of(img, &v, hv) : 0;
+    return img ? (uint8_t)vkv_gfx_type(img, &v, hv) : 0;
 }
 
 // The vertex (st VS) or fragment answers of ex->pipe into a, zeroed: with TOTK_DRAWCUT kept in ex until a write to
@@ -1578,7 +1236,7 @@ static int nvn_stage_of(int gfx_stage) {
 }
 
 static VkDescriptorBufferInfo zero_info(uint64_t max) {
-    return (VkDescriptorBufferInfo){Z.zbuf, 0, max < ZERO_BYTES ? max : ZERO_BYTES};
+    return (VkDescriptorBufferInfo){vkv_nothing.buf, 0, max < VKV_ZEROS ? max : VKV_ZEROS};
 }
 
 // vk_mem_count, also kept per (class, use) while a graphics build runs (RS).
@@ -2394,15 +2052,11 @@ void vk_exec_feedback_cleared(const VkExec *ex, uint32_t slot) {
         feedback_snap_written();
 }
 
-typedef struct { VkImage image; VmaAllocation alloc; ViewNode *views; } FeedbackRetired;
+typedef struct { VkImage image; VmaAllocation alloc; VkvImage *views; } FeedbackRetired;
 static void feedback_retired_free(void *arg) {
     FeedbackRetired *r = arg;
     VkCtx *c = vk_ctx();
-    for (ViewNode *n = r->views, *next; n; n = next) {
-        next = n->next;
-        vkDestroyImageView(c->device, n->view, NULL);
-        free(n);
-    }
+    vkv_free(r->views);
     vmaDestroyImage(c->vma, r->image, r->alloc);
     free(r);
 }
@@ -2414,10 +2068,7 @@ static void feedback_copy_release(FeedbackCopy *f, uint64_t fence) {
     if (!r) rt_fatal("vk: out of memory");
     *r = (FeedbackRetired){f->img.image, f->alloc, NULL};
     vk_texture_lock();
-    if (views_by_image.klen) {
-        r->views = nvn_hm_del(&views_by_image, &r->image);
-        for (ViewNode *n = r->views; n; n = n->next) nvn_hm_del(&view_of, &n->k);
-    }
+    r->views = vkv_take(r->image);
     vk_texture_unlock();
     if (fence) vk_completion_add(fence, feedback_retired_free, r);
     else feedback_retired_free(r);
@@ -3195,7 +2846,6 @@ static void tex_info_lookup(VkExec *ex, const GfxShaderRes *r, uint64_t h, int s
 
 static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate,
                           VkDescriptorImageInfo *out, VkImage *image, const VkTexImage **ti) {
-    int ms = (r->type & 0x200) != 0;
     *image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
     VkSampler samp = VK_NULL_HANDLE;
@@ -3209,7 +2859,7 @@ static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int sto
         int hv;
         const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
         if (ti) *ti = img;
-        if (img) view = get_view(ex, img, &v, hv, r->type, storage), *image = img->image;
+        if (img) view = vkv_shader(img, &v, hv, r->type, storage), *image = img->image;
         if (img && storage) vk_texture_storage_bound_locked(img);
         if (img && !storage && ex->nfbl && in_fbl(ex, img->image)) layout = VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
         if (!storage && !separate) {
@@ -3221,11 +2871,8 @@ static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int sto
             samp = point ? vk_sampler_point_by_id_locked(sid) : vk_sampler_by_id_locked(sid);
         }
     }
-    if (!view) {
-        int di = dummy_index(res_view_type(r->type), ms);
-        view = storage ? storage_dummy(di, r->format) : Z.img[di].view;
-    }
-    if (!samp) samp = r->type & 0x400 ? Z.samp_shadow : Z.samp;
+    if (!view) view = vkv_no_image(r->type, storage, r->format);
+    if (!samp) samp = r->type & 0x400 ? vkv_nothing.compare : vkv_nothing.sampler;
     *out = (VkDescriptorImageInfo){separate || storage ? VK_NULL_HANDLE : samp, view, layout};
 }
 
@@ -3422,16 +3069,9 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
             int hv = 0;
             const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
             if (img == cg_src) {
-                uint8_t sw[4] = {NVN_TEXTURE_SWIZZLE_R, NVN_TEXTURE_SWIZZLE_G, NVN_TEXTURE_SWIZZLE_B,
-                                 NVN_TEXTURE_SWIZZLE_A};
-                memcpy(sw, hv && v.set_swizzle ? v.swz : img->swz, 4);
-                if (img->alpha_one || img->chan[0])
-                    for (int i = 0; i < 4; i++) {
-                        if (img->alpha_one && sw[i] == NVN_TEXTURE_SWIZZLE_A) sw[i] = NVN_TEXTURE_SWIZZLE_ONE;
-                        else if (img->chan[0] && sw[i] >= NVN_TEXTURE_SWIZZLE_R && sw[i] <= NVN_TEXTURE_SWIZZLE_A)
-                            sw[i] = img->chan[sw[i] - NVN_TEXTURE_SWIZZLE_R];
-                    }
-                VkImageView sv = vk_color_alias_sample_view(res_view_type(r->type), sw);
+                uint8_t sw[4];
+                vkv_swizzle(img, &v, hv, sw);
+                VkImageView sv = vk_color_alias_sample_view(vkv_type(r->type), sw);
                 out->imageView = sv ? sv : cg_view;
                 out->imageLayout = (cg_img && ex->nfbl && in_fbl(ex, cg_img))
                                        ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
@@ -3451,13 +3091,13 @@ static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage,
         const VkTexImage *src = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
         for (uint32_t i = 0; src && i < feedback_nreads; i++)
             if (feedback_reads[i].source == src->image) {
-                VkImageView view = get_view(ex, &feedback_reads[i].copy->img, &v, hv, r->type, 0);
+                VkImageView view = vkv_shader(&feedback_reads[i].copy->img, &v, hv, r->type, 0);
                 if (view) out->imageView = view, out->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
                 break;
             }
     }
     if (!D->twin_dispatch || storage || separate || !h || !(r->type & 0x400)) return;
-    VkImageViewType vt = res_view_type(r->type);
+    VkImageViewType vt = vkv_type(r->type);
     if (vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) return;
     tex_lock(locked);
     const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), NULL, NULL);
@@ -4897,8 +4537,8 @@ static void bind_resources(VkExec *ex, const VkPipeInfo *info, const uint64_t *b
                 kind = 2;
                 for (uint32_t k = 0; k < cnt; k++) {   // buffer textures are not replayed yet
                     o[k].w[0] = 0, o[k].w[1] = 0, o[k].w[2] = 0;
-                    o[k].view = Z.zview;
-                    if (need_w) bv[nd + k] = Z.zview;
+                    o[k].view = vkv_nothing.view;
+                    if (need_w) bv[nd + k] = vkv_nothing.view;
                 }
             } else {
                 kind = 1;
@@ -5277,7 +4917,7 @@ static void bind_vertex_buffers(VkExec *ex) {
     }
     if (!D->B.vb_valid) {   // the command buffer's first bind sets all 17 slots, the zero buffer where nothing resolves
         for (int b = 0; b < 17; b++)
-            D->B.vb[b] = Z.zbuf, D->B.vo[b] = 0, D->B.vsz[b] = ZERO_BYTES, D->B.vstr[b] = b < 16 ? ex->pipe.vstream[b].stride : 0,
+            D->B.vb[b] = vkv_nothing.buf, D->B.vo[b] = 0, D->B.vsz[b] = VKV_ZEROS, D->B.vstr[b] = b < 16 ? ex->pipe.vstream[b].stride : 0,
             D->B.vcls[b] = 0, D->B.vpool[b] = NULL;
         D->B.vres = 0, chg = VK_PIPE_ALL_BINDINGS;
     }
@@ -5289,8 +4929,8 @@ static void bind_vertex_buffers(VkExec *ex) {
     D->B.vgen = gen;
     for (int b = 0; b < 17; b++) {
         if (!(used >> b & 1)) continue;
-        VkBuffer nb = Z.zbuf;
-        VkDeviceSize no = 0, nsz = ZERO_BYTES, nstr = b < 16 ? ex->pipe.vstream[b].stride : 0;
+        VkBuffer nb = vkv_nothing.buf;
+        VkDeviceSize no = 0, nsz = VKV_ZEROS, nstr = b < 16 ? ex->pipe.vstream[b].stride : 0;
         int ncls = 0;
         void *npool = NULL;
         if (b != VK_PIPE_ZERO_BINDING) {
@@ -6349,7 +5989,7 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
     VkExecDraw *D = ex->draw;
     if (ex->render_disabled) return 0;
     cb_res(ex);
-    dummies_init();
+    vkv_open();
     if (ex->pass_noatt) {   // no attachment: the pass covers this draw's viewport or scissor, reopened when it needs more
         uint32_t w, h;
         vk_exec_noatt_dims(ex, &w, &h);
@@ -6968,7 +6608,7 @@ static uint32_t mo_vertex_buffers(VkExec *ex) {
     MQ.vb = mo_grow(MQ.vb, &MQ.cvb, MQ.nvb + 1, sizeof *MQ.vb);
     MoVb *v = &MQ.vb[MQ.nvb];
     for (int b = 0; b < 17; b++) {
-        v->b[b] = Z.zbuf, v->o[b] = 0, v->sz[b] = ZERO_BYTES, v->str[b] = b < 16 ? ex->pipe.vstream[b].stride : 0;
+        v->b[b] = vkv_nothing.buf, v->o[b] = 0, v->sz[b] = VKV_ZEROS, v->str[b] = b < 16 ? ex->pipe.vstream[b].stride : 0;
         if (b == VK_PIPE_ZERO_BINDING) continue;
         if (ex->draw->B.cloth >> b & 1) {
             v->b[b] = ex->draw->B.vb[b];
@@ -7873,7 +7513,7 @@ static void op_dispatch(VkExec *ex, const p_dispatch *d) {
     if (!ex->prog) return warn_once(W_PROGRAM, "a dispatch without a bound program is skipped");
     vk_fx_flush(ex);   // effects planned before this dispatch run first (vk_pass.c)
     cb_res(ex);
-    dummies_init();
+    vkv_open();
     int present;
     const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present, NULL, 0);   // synchronous: a skipped dispatch changes results
     if (!cs || cs_skipped(cs)) return;
@@ -7902,7 +7542,7 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     if (!vk_mem_resolve(d->ind, sizeof(VkDispatchIndirectCommand), &ip) || ip.offset % 4)
         return warn_once(W_INDIRECT, "indirect dispatch arguments at %#llx are not backed or not aligned: skipped", (unsigned long long)d->ind);
     cb_res(ex);
-    dummies_init();
+    vkv_open();
     int present;
     const GfxShader *cs = shader_for(ex, NVN_STAGE_CS, &present, NULL, 0);
     if (!cs || cs_skipped(cs)) return;
