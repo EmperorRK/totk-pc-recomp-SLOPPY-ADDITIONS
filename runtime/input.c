@@ -27,13 +27,13 @@
 #include "descend.h"
 #include "host.h"
 #include "input.h"
+#include "input_script.h"
 #include "rumble.h"
 #include "armor_sets.h"
 #include "inv_cam.h"
 #include "ui_layout.h"
 #include "first_person.h"
 #include "ragdoll.h"
-#include "teleport.h"
 #include "true_pause.h"
 #include "anim_player.h"
 #include "input_map.h"
@@ -136,324 +136,29 @@ typedef struct { uint8_t pd[PAD_COUNT + 1]; int16_t axis[SDL_GAMEPAD_AXIS_COUNT]
 static PadState pad_now;
 static int pad_now_on;               // a gamepad is open and connected; under lock
 
-// TOTK_INPUT_SCRIPT=<file>: lines "<frame> <button> [hold]", "<frame> LSTICK|RSTICK <x> <y> [hold]", "<frame> MOUSE
-// <dx> <dy>" or "<frame> WHEEL <notches>" (+ away from the player), ORed into the real input. Two lines place things
-// by world coordinates, for a test that needs one exact view: "<frame> TELEPORT <x> <y> <z>" puts Link there and
-// "<frame> CAMERA <x> <y> <z> <tx> <ty> <tz>" puts the free camera at x y z looking at tx ty tz, switching it on
-// (freecam.c freecam_teleport, freecam_place).
-// <frame> and its hold are 60 Hz ticks of game time since the first present (frame_step_ticks: presents at 60 fps), so
-// the title menus get the presses at the same game time at any frame limit. A line "@<ms> ..." is timed instead: <ms>
-// and its hold are milliseconds of the world clock (frame_step_world_us, game time since the loaded save's first
-// frame), so it lands at the same game time at any frame rate and load length. A timed event shorter than a frame is
-// applied once. In a script with timed lines (a recording) the untimed ones belong before the world clock: they stop
-// when it starts, as the load ends at another tick in each run.
-// at, hold: ticks, or microseconds of the world clock when timed.
-// stick: 0 a button, 1 and 2 the sticks, 3 MOUSE, 4 WHEEL, 5 and 6 QUICKSAVE and QUICKLOAD, 7 TELEPORT, 8 CAMERA, 9 SPAWN and ACTOR,
-// 10 PAUSE, 11 GOTO (east, north, height), 12 PATH, 13 ANIM, 14 CHEAT, 15 FLIGHT, 16 SET
-// (v: the position, then the camera's target).
-typedef struct { uint64_t at, hold; int bit, stick, timed; int32_t x, y; int logged; double v[6]; char text[400]; } ScriptEv;
-static const struct { const char *name; int bit; } script_buttons[] = {
-    {"A", B_A}, {"B", B_B}, {"X", B_X}, {"Y", B_Y}, {"LCLICK", B_STICK_L}, {"RCLICK", B_STICK_R}, {"L", B_L}, {"R", B_R},
-    {"ZL", B_ZL}, {"ZR", B_ZR}, {"PLUS", B_PLUS}, {"MINUS", B_MINUS}, {"LEFT", B_LEFT}, {"UP", B_UP}, {"RIGHT", B_RIGHT}, {"DOWN", B_DOWN},
-};
-static ScriptEv *script_ev;
-static int script_n, script_state;   // 0 not loaded, 1 loaded
-static int script_mixed;             // the script has timed lines: its untimed ones end where the world clock starts
-static int32_t script_mouse[2];      // one-shot raw counts, consumed by the camera hook; under lock
-static int32_t script_wheel;         // one-shot wheel notches, taken with the real ones (wheel_stick); under lock
-
-static void script_load(void) {
-    script_state = 1;
-    const char *path = cfg_get("TOTK_INPUT_SCRIPT");
-    if (!path || !*path) return;
-    FILE *f = fopen(path, "r");
-    if (!f) { rt_log("input: cannot open TOTK_INPUT_SCRIPT %s", path); return; }
-    char line[256];
-    int cap = 0, ln = 0;
-    while (fgets(line, sizeof line, f)) {
-        ln++;
-        // Editors may save the script as UTF-8 with a BOM; it is not part of the first event's time.
-        if (ln == 1 && !strncmp(line, "\xef\xbb\xbf", 3)) memmove(line, line + 3, strlen(line + 3) + 1);
-        char *h = strchr(line, '#');
-        if (h) *h = 0;
-        char name[32];
-        double at;
-        int off = 0, timed = line[0] == '@';
-        if (sscanf(line + timed, "%lf %31s%n", &at, name, &off) < 2 || at < 0) continue;
-        off += timed;
-        double unit = timed ? 1000.0 : 1.0;   // ms to us, or presents
-        ScriptEv e = {.at = (uint64_t)(at * unit + 0.5), .hold = timed ? 66667 : 4, .bit = -1, .timed = timed};
-        long a, b;
-        double c;
-        // SPAWN <actor> [key=value...]: the actor spawner (spawner.c spawner_command); ACTOR <verb> <name> [x y z]: the
-        // actor watcher's tools on the nearest such actor (actor_tools.c actor_tools_command)
-        if (!strcmp(name, "SPAWN") || !strcmp(name, "ACTOR")) {
-            const char *rest = line + off;
-            while (*rest == ' ' || *rest == '\t') rest++;
-            if (!*rest || *rest == '\n' || *rest == '\r') { rt_log("input: script line %d: %s needs an actor", ln, name); continue; }
-            e.stick = 9, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "%s %s", name, rest);
-            e.text[strcspn(e.text, "\r\n")] = 0;
-        } else if (!strcmp(name, "GOTO")) {   // east north height, as the Teleport page (teleport.c)
-            if (sscanf(line + off, "%lf %lf %lf", &e.v[0], &e.v[1], &e.v[2]) != 3) { rt_log("input: script line %d: GOTO needs east north height", ln); continue; }
-            e.stick = 11, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "%s %.1f %.1f %.1f", name, e.v[0], e.v[1], e.v[2]);
-        } else if (!strcmp(name, "PATH")) {   // a step on the camera path or the actors' (freecam_seq.inc freecam_path_command)
-            e.stick = 12, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "PATH %s", line + off + strspn(line + off, " \t"));
-            e.text[strcspn(e.text, "\r\n")] = 0;
-        } else if (!strcmp(name, "PAUSE")) {   // as a press of the pause key (true_pause.c)
-            e.stick = 10, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "%s", name);
-        } else if (!strcmp(name, "ANIM")) {   // ANIM play|face <name>, stop, pause, ...: the animation player (anim_player.c)
-            const char *rest = line + off;
-            while (*rest == ' ' || *rest == '\t') rest++;
-            e.stick = 13, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "ANIM %s", rest);
-            e.text[strcspn(e.text, "\r\n")] = 0;
-        } else if (!strcmp(name, "CHEAT")) {   // CHEAT heal | kill | enemies | life <n> ...: player_cheats_command
-            e.stick = 14, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "CHEAT%s", line + off);
-            e.text[strcspn(e.text, "\r\n")] = 0;
-        } else if (!strcmp(name, "FLIGHT")) {   // the benchmark flight's start or stop (bench_flight.c)
-            e.stick = 15, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "%s", name);
-        } else if (!strcmp(name, "SET")) {   // SET key=value or SET <setting> <value>: a live setting
-            char key[64], value[96];
-            if (sscanf(line + off, " %63[^= \t]=%95s", key, value) != 2 &&
-                sscanf(line + off, " %63s %95s", key, value) != 2) {
-                rt_log("input: script line %d: SET needs key=value or <setting> <value>", ln);
-                continue;
-            }
-            for (char *k = key; *k; k++) *k = (char)toupper((unsigned char)*k);
-            e.stick = 16, e.hold = 1;
-            snprintf(e.text, sizeof e.text, "SET %s=%s", strncmp(key, "TOTK_", 5) ? key : key + 5, value);
-        } else if (!strcmp(name, "QUICKSAVE") || !strcmp(name, "QUICKLOAD")) {
-            e.stick = name[5] == 'S' ? 5 : 6, e.hold = 1;   // once, as quicksave's keys
-            snprintf(e.text, sizeof e.text, "%s", name);
-        } else if (!strcmp(name, "TELEPORT") || !strcmp(name, "CAMERA")) {
-            int want = name[0] == 'T' ? 3 : 6;
-            if (sscanf(line + off, "%lf %lf %lf %lf %lf %lf", &e.v[0], &e.v[1], &e.v[2], &e.v[3], &e.v[4], &e.v[5]) != want) {
-                rt_log("input: script line %d: %s needs %s", ln, name, want == 3 ? "x y z" : "x y z and the target's x y z");
-                continue;
-            }
-            e.stick = want == 3 ? 7 : 8, e.hold = 1;   // once
-            if (want == 3) snprintf(e.text, sizeof e.text, "%s %.1f %.1f %.1f", name, e.v[0], e.v[1], e.v[2]);
-            else snprintf(e.text, sizeof e.text, "%s %.1f %.1f %.1f to %.1f %.1f %.1f", name, e.v[0], e.v[1], e.v[2], e.v[3], e.v[4], e.v[5]);
-        } else if (!strcmp(name, "WHEEL")) {
-            if (sscanf(line + off, "%ld", &a) != 1) { rt_log("input: script line %d: WHEEL needs notches", ln); continue; }
-            e.stick = 4, e.x = (int32_t)a, e.hold = 1;   // one turn, never held
-            snprintf(e.text, sizeof e.text, "WHEEL %d", e.x);
-        } else if (!strcmp(name, "MOUSE") || !strcmp(name, "LSTICK") || !strcmp(name, "RSTICK")) {
-            int n = sscanf(line + off, "%ld %ld %lf", &a, &b, &c);
-            if (n < 2) { rt_log("input: script line %d: %s needs x y [hold]", ln, name); continue; }
-            e.stick = name[0] == 'M' ? 3 : name[0] == 'L' ? 1 : 2; e.x = (int32_t)a; e.y = (int32_t)b;
-            if (e.stick == 3) e.hold = 1;   // a displacement, never a held speed
-            if (n >= 3 && c > 0) e.hold = (uint64_t)(c * unit + 0.5);
-            snprintf(e.text, sizeof e.text, "%s %d %d", name, e.x, e.y);
-        } else {
-            for (size_t i = 0; i < sizeof script_buttons / sizeof *script_buttons; i++)
-                if (!strcmp(name, script_buttons[i].name)) e.bit = script_buttons[i].bit;
-            if (e.bit < 0) { rt_log("input: script line %d: unknown button %s", ln, name); continue; }
-            if (sscanf(line + off, "%lf", &c) == 1 && c > 0) e.hold = (uint64_t)(c * unit + 0.5);
-            snprintf(e.text, sizeof e.text, "%s", name);
-        }
-        if (script_n == cap) {
-            cap = cap ? cap * 2 : 32;
-            script_ev = realloc(script_ev, (size_t)cap * sizeof *script_ev);
-            if (!script_ev) { script_n = 0; fclose(f); return; }
-        }
-        script_ev[script_n++] = e;
-        script_mixed |= timed;
-    }
-    fclose(f);
-    rt_log("input: script %s, %d events", path, script_n);
-}
-
 // Under lock: the Switch buttons the input script pressed in the last poll, apart from the keys' and the gamepad's, so
 // a gamepad combo can count a scripted press as the gamepad's without counting the keys bound to the same buttons
 static uint64_t script_seen;
 
-static void script_apply(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
-    if (!script_state) script_load();
-    if (!script_n) return;
-    uint64_t fr = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), tick = frame_step_ticks();
-    int64_t w = frame_step_world_us();
-    for (int i = 0; i < script_n; i++) {
-        ScriptEv *e = &script_ev[i];
-        if (e->timed ? w < 0 : script_mixed && w >= 0) continue;
-        uint64_t now = e->timed ? (uint64_t)w : tick;
-        // A one-shot (MOUSE, WHEEL) goes in at the first poll at or after its time: a poll that skips a tick (the
-        // game below 60 fps) would otherwise lose it
-        if (e->stick >= 3 ? e->logged || now < e->at
-                          : now < e->at || (now >= e->at + e->hold && (e->logged || !e->timed))) continue;
-        if (!e->logged) {
-            e->logged = 1;
-            if (e->timed) rt_log("input: script frame %llu at %.1f ms: %s", (unsigned long long)fr, w / 1000.0, e->text);
-            else rt_log("input: script frame %llu tick %llu: %s", (unsigned long long)fr, (unsigned long long)tick, e->text);
-        }
-        if (e->stick == 7) freecam_teleport(e->v);
-        else if (e->stick == 8) freecam_place(e->v, e->v + 3);
-        else if (e->stick == 13) anim_command(e->text + 5);
-        else if (e->stick == 15) bench_flight_toggle();
-        else if (e->stick == 16) {
-            char key[80];
-            const char *eq = strchr(e->text, '=');
-            snprintf(key, sizeof key, "TOTK_%.*s", (int)(eq - e->text - 4), e->text + 4);
-            cfg_set(key, eq + 1);
-        }
-        else if (e->stick == 9) {
-            int ok = e->text[0] == 'A' ? actor_tools_command(e->text + 6) : spawner_command(e->text + 6);
-            if (!ok) rt_log("input: script: refused %s", e->text);
-        } else if (e->stick == 14) {
-            if (!player_cheats_command(e->text + 5)) rt_log("input: script: unknown %s", e->text);
-        } else if (e->stick == 10) true_pause_toggle();
-        else if (e->stick == 12) freecam_path_command(e->text + 5);
-        else if (e->stick == 11) teleport_to((float[3]){(float)e->v[0], (float)e->v[1], (float)e->v[2]});
-        else if (e->stick >= 5) quicksave_request(e->stick == 6);
-        else if (e->stick == 4) script_wheel += e->x;
-        else if (e->stick == 3) {
-            int64_t x = (int64_t)script_mouse[0] + e->x, y = (int64_t)script_mouse[1] + e->y;
-            script_mouse[0] = (int32_t)(x < INT32_MIN ? INT32_MIN : x > INT32_MAX ? INT32_MAX : x);
-            script_mouse[1] = (int32_t)(y < INT32_MIN ? INT32_MIN : y > INT32_MAX ? INT32_MAX : y);
-        } else if (e->stick) { int32_t *s = e->stick == 1 ? sl : sr; s[0] = e->x; s[1] = e->y; }
-        else *b |= 1ull << e->bit;
-    }
-}
-
-// TOTK_INPUT_RECORD=<file>: writes the merged input as TOTK_INPUT_SCRIPT lines, one per button press and per stick
-// segment, so a played session replays as a script. A stick segment ends when an axis moves by more than REC_STICK_STEP.
-// An event that begins on the world clock is written timed ("@<ms>", hold in ms), one before it in ticks
-// (frame_step_ticks). When the world clock starts, held buttons and sticks are cut there and go on as timed events.
-enum { REC_STICK_STEP = 2048 };
-static FILE *rec;
-static int rec_state;                // 0 not opened, 1 recording, -1 off
-static uint64_t rec_down[16];        // tick + 1 at which each button went down, 0 while up
-static int64_t rec_down_w[16];       // the world clock then, -1 before it started
-static uint64_t rec_stick_from[2];   // tick + 1 at which the current non-zero stick segment began
-static int64_t rec_stick_w[2];
-static int32_t rec_stick[2][2];
-static int64_t rec_last_w = -1;      // the world clock at the previous apply
-
-// "<tick> <what> <hold>" or "@<ms> <what> <hold ms>": from tick from and world clock from_w to now.
-static void rec_line(uint64_t from, int64_t from_w, uint64_t fr, int64_t w, const char *what) {
-    if (from_w >= 0 && w >= from_w)
-        fprintf(rec, "@%.1f %s %.1f\n", from_w / 1000.0, what, (w > from_w ? w - from_w : 1000) / 1000.0);
-    else
-        fprintf(rec, "%llu %s %llu\n", (unsigned long long)from, what, (unsigned long long)(fr > from ? fr - from : 1));
-}
-
-static void rec_close_stick(int s, uint64_t fr, int64_t w) {
-    if (!rec_stick_from[s]) return;
-    char what[48];
-    snprintf(what, sizeof what, "%s %d %d", s ? "RSTICK" : "LSTICK", rec_stick[s][0], rec_stick[s][1]);
-    rec_line(rec_stick_from[s] - 1, rec_stick_w[s], fr, w, what);
-    rec_stick_from[s] = 0;
-}
-
-static void rec_flush_all(void) {
-    if (rec_state != 1) return;
-    uint64_t fr = frame_step_ticks() + 1;
-    int64_t w = frame_step_world_us();
-    for (int i = 0; i < 16; i++)
-        if (rec_down[i]) { rec_line(rec_down[i] - 1, rec_down_w[i], fr, w, script_buttons[i].name); rec_down[i] = 0; }
-    rec_close_stick(0, fr, w);
-    rec_close_stick(1, fr, w);
-    fflush(rec);
-}
-
-// Normal shutdown uses plat_exit, which bypasses atexit. Close under the poll lock so late input cannot add tails.
+// Normal shutdown uses plat_exit, which runs no atexit function; the recording calls this from one all the same.
 void input_record_save(void) {
     plat_mutex_lock(&lock);
-    rec_flush_all();
-    if (rec) fclose(rec), rec = NULL;
-    rec_state = -1;
+    record_end();
     plat_mutex_unlock(&lock);
 }
 
-static void rec_apply(uint64_t b, const int32_t sl[2], const int32_t sr[2]) {
-    if (!rec_state) {
-        const char *path = cfg_get("TOTK_INPUT_RECORD");   // no default: not recording when unset
-        rec = path && *path ? fopen(path, "w") : NULL;
-        rec_state = rec ? 1 : -1;
-        if (path && *path && !rec) rt_log("input: cannot open TOTK_INPUT_RECORD %s", path);
-        if (rec) { fprintf(rec, "# Recorded input (TOTK_INPUT_RECORD); frame = 60 Hz ticks of game time, @ms = world clock.\n"); atexit(input_record_save);
-                   rt_log("input: recording to %s", path); }
-    }
-    if (rec_state != 1) return;
-    uint64_t fr = frame_step_ticks();
-    int64_t w = frame_step_world_us();
-    int wrote = 0;
-    if (w >= 0 && rec_last_w < 0) {   // the world clock starts: what is held goes on as timed events from @0
-        for (int i = 0; i < 16; i++)
-            if (rec_down[i]) {
-                rec_line(rec_down[i] - 1, -1, fr, -1, script_buttons[i].name);
-                rec_down[i] = fr + 1, rec_down_w[i] = w;
-                wrote = 1;
-            }
-        for (int s = 0; s < 2; s++)
-            if (rec_stick_from[s]) {
-                rec_close_stick(s, fr, -1);
-                rec_stick_from[s] = fr + 1, rec_stick_w[s] = w;
-                wrote = 1;
-            }
-    }
-    rec_last_w = w;
-    for (int i = 0; i < 16; i++) {
-        int bit = script_buttons[i].bit, down = (b >> bit & 1) != 0;
-        if (down && !rec_down[i]) rec_down[i] = fr + 1, rec_down_w[i] = w;
-        else if (!down && rec_down[i]) {
-            rec_line(rec_down[i] - 1, rec_down_w[i], fr, w, script_buttons[i].name);
-            rec_down[i] = 0;
-            wrote = 1;
-        }
-    }
-    const int32_t *st[2] = {sl, sr};
-    for (int s = 0; s < 2; s++) {
-        int moved = abs(st[s][0] - rec_stick[s][0]) > REC_STICK_STEP || abs(st[s][1] - rec_stick[s][1]) > REC_STICK_STEP ||
-                    ((st[s][0] || st[s][1]) != (rec_stick[s][0] || rec_stick[s][1]));
-        if (!moved) continue;
-        if (rec_stick_from[s]) { rec_close_stick(s, fr, w); wrote = 1; }
-        rec_stick[s][0] = st[s][0]; rec_stick[s][1] = st[s][1];
-        if (st[s][0] || st[s][1]) rec_stick_from[s] = fr + 1, rec_stick_w[s] = w;
-    }
-    if (wrote) fflush(rec);
-}
+static int32_t sum(int64_t a, int64_t b) { return (int32_t)(a + b < INT32_MIN ? INT32_MIN : a + b > INT32_MAX ? INT32_MAX : a + b); }
 
 void input_direct_mouse_sample(int enabled, int32_t *dx, int32_t *dy) {
+    int32_t d[2], real[2] = {0, 0};
     plat_mutex_lock(&lock);
-    // the moving free camera takes the mouse (freecam_gate)
-    enabled = enabled && !g_block && !g_menu && freecam_state() != FREECAM_MOVE;
-    *dx = script_mouse[0]; *dy = script_mouse[1];
-    script_mouse[0] = script_mouse[1] = 0;
-    if (!enabled) { *dx = *dy = 0; }
-    else if (ikb_captured() && ikb_foreground() && input_cursor_allowed()) {
-        int32_t x, y;
-        ikb_mouse_take(&x, &y);
-        int64_t sx = (int64_t)*dx + x, sy = (int64_t)*dy + y;
-        *dx = (int32_t)(sx < INT32_MIN ? INT32_MIN : sx > INT32_MAX ? INT32_MAX : sx);
-        *dy = (int32_t)(sy < INT32_MIN ? INT32_MIN : sy > INT32_MAX ? INT32_MAX : sy);
-    }
-    if (enabled && (*dx || *dy) && rec_state == 1) {
-        char what[80];
-        snprintf(what, sizeof what, "MOUSE %d %d", *dx, *dy);
-        int64_t w = frame_step_world_us();
-        uint64_t tick = frame_step_ticks();
-        rec_line(tick, w, tick + 1, w, what);
-        fflush(rec);
-    }
+    script_mouse_take(d);   // gone also when nobody may have it
+    if (!enabled || g_block || g_menu || freecam_state() == FREECAM_MOVE) d[0] = d[1] = 0;   // the flying camera has the mouse to itself
+    else if (ikb_captured() && ikb_foreground() && input_cursor_allowed()) ikb_mouse_take(&real[0], &real[1]);
+    *dx = sum(d[0], real[0]);
+    *dy = sum(d[1], real[1]);
+    if (*dx || *dy) record_mouse(*dx, *dy);
     plat_mutex_unlock(&lock);
-}
-
-// A turn of the real wheel as a WHEEL line of the recording (one-shot, as a MOUSE line). Under lock.
-static void rec_wheel(int32_t notches) {
-    if (rec_state != 1) return;
-    char what[32];
-    snprintf(what, sizeof what, "WHEEL %d", notches);
-    int64_t w = frame_step_world_us();
-    uint64_t tick = frame_step_ticks();
-    rec_line(tick, w, tick + 1, w, what);
-    fflush(rec);
 }
 
 static float mouse_sens = -1;              // TOTK_MOUSE_SENS, 0 = mouse camera off; live (cfg_version)
@@ -518,14 +223,6 @@ static void walk_get(void) {
 static int mouse_selector;
 int input_direct_mouse_selector_active(void) { return __atomic_load_n(&mouse_selector, __ATOMIC_RELAXED) != 0; }
 
-// A script's MOUSE line within the last 100 ms (under `lock`): mouse_camera then makes a stick of it
-static uint64_t script_mouse_at;
-static int input_script_mouse_recent(void) {
-    uint64_t now = plat_now_ns();
-    if (script_mouse[0] || script_mouse[1]) script_mouse_at = now;
-    return script_mouse_at && now - script_mouse_at < 100000000ull;
-}
-
 // Selector 1 is a radial wheel, 2..4 are distinct horizontal quick lists; only a wheel retains a virtual cursor.
 // Under `lock`.
 static void mouse_camera(int32_t out[2], int selector) {
@@ -560,7 +257,7 @@ static void mouse_camera(int32_t out[2], int selector) {
     }
     // A script's MOUSE lines move the stick as the mouse does, captured or not (in direct mode the camera hook takes
     // them, input_direct_mouse_sample): for 100 ms after one the stick is the mouse's, as while captured
-    int scripted = input_script_mouse_recent();
+    int scripted = script_mouse_lately();
     if (!ikb_captured() && !scripted) {
         ikb_mouse_take(&dx, &dy);
         held[0] = held[1] = 0;
@@ -572,8 +269,9 @@ static void mouse_camera(int32_t out[2], int selector) {
             double dt = age < 0.004 ? 0.004 : age > 0.1 ? 0.1 : age;
             ikb_mouse_take(&dx, &dy);
             if (gamepad_only() || !ikb_captured()) dx = dy = 0;
-            dx += script_mouse[0], dy += script_mouse[1];
-            script_mouse[0] = script_mouse[1] = 0;
+            int32_t script[2];
+            script_mouse_take(script);
+            dx += script[0], dy += script[1];
             input_mouse_stick(dx, dy, dt, mouse_sens_get(), held);
             frame = fr;
             t0 = now;
@@ -1028,8 +726,7 @@ static void wheel_route(uint64_t *bp, int32_t sl[2], int32_t sr[2]) {
     uint64_t b = *bp;
     int32_t real = state > 0 ? ikb_wheel_take() : 0;
     if (gamepad_only()) real = 0;
-    int32_t notches = real + script_wheel;
-    script_wheel = 0;
+    int32_t notches = real + script_wheel_take();
     if (menu_is_open()) notches = 0;
     if (notches && freecam_state() == FREECAM_MOVE) {
         freecam_wheel(notches);
@@ -1037,7 +734,7 @@ static void wheel_route(uint64_t *bp, int32_t sl[2], int32_t sr[2]) {
     }
     if (real && notches) {
         __atomic_store_n(&g_kbm_last, 1, __ATOMIC_RELAXED);   // the pointer comes to a menu the wheel turns in
-        rec_wheel(real);
+        record_wheel(real);
     }
     // A strip is its D-pad direction held with its screen open; with the menu cursor off (the screens not read,
     // menu_cursor_shortcut -1) the buttons alone decide, as for the mouse's selectors
@@ -2469,18 +2166,18 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     }
     // Without the keyboard and mouse poll above (TOTK_INPUT=none in scripted runs, or the window in the background), a
     // script's MOUSE lines still move the right stick wherever the mouse would (mouse_camera)
-    if ((only || !(state > 0 && ikb_foreground())) && input_script_mouse_recent() && !input_direct_mouse_active()) {
+    if ((only || !(state > 0 && ikb_foreground())) && script_mouse_lately() && !input_direct_mouse_active()) {
         int32_t k[2];
         mouse_camera(k, 0);
         pick(&sr[0], &sr[1], k[0], k[1]);
     }
     script_seen = 0;
-    script_apply(&script_seen, sl, sr);
+    script_play(&script_seen, sl, sr);
     b |= script_seen;
     wheel_route(&b, sl, sr);
     gameplay_tweaks_apply(__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), keyboard_items || input_gameplay_active(),
                           &b, &sl[0], &sl[1], &sr[0], &sr[1]);
-    rec_apply(b, sl, sr);
+    record_play(b, sl, sr);
     problem_report_input(b, sl, sr);   // what a problem report lists as the last seconds' input
     // Track L3+R3 before the menu clears the buttons. A hold through menu close is not a new press.
     static int overlay_held;

@@ -89,6 +89,7 @@ TESTS = {
     'settings_doc_check':       ('.venv', None, [], ''),
     'steam_hidden_test':        ('.venv', 'cc', ['--cc', '<cc>'], 'checks Steam Input controller lists'),
     'mouse_direct_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles its checks with clang'),
+    'input_script_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles its checks with clang'),
     'color_float_check':        ('system', 'cc', ['--cc', '<cc>'], 'compiles color settings conversion with clang'),
     'input_map_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the binding map with its checks and planted faults'),
     'input_window_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the window input with a made-up Windows and SDL'),
