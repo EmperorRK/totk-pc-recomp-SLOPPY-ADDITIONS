@@ -27,7 +27,8 @@ static void read_or_make(void *user) {
         uint8_t *file = plat_file_read(path, &bytes);
         if (file && bytes == sizeof uid) memcpy(&uid, file, sizeof uid);
         free(file);
-        if (same(&uid, &none)) rt_fatal("account: %s is not a local account identity (16 bytes)", path);
+        if (same(&uid, &none)) rt_fatal("account: %s is damaged, and your saves belong to the account in it. Put back a copy of the file from a "
+                                          "backup. If you delete it, the game starts a new account that does not see those saves.", path);
     } else {
         while (same(&uid, &none))
             if (!plat_random(&uid, sizeof uid)) rt_fatal("account: no random numbers for a new account");
