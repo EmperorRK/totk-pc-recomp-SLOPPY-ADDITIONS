@@ -286,7 +286,7 @@ A change to the mods' ExeFS patches
 (`tools/exefs_patches.py`, `runtime/mods.c`, the `folded.txt` of `recomp/gen.py`) passes
 `.venv\Scripts\python tests\exefs_patches_test.py`, which makes its own modules and runs `gen.py` on one with a jump
 table (no game files), and `totk.exe --probe-mods`. A change to the cheat VM or the cheat opcode tables
-(`runtime/cheats.c`, `tools/cheats.py`) passes `.venv\Scripts\python tests\cheats_vm_check.py`, which runs both on
+(`runtime/cheats.c`, `runtime/cheat_vm.c`, `tools/cheats.py`) passes `.venv\Scripts\python tests\cheats_vm_check.py`, which runs both on
 cheats of its own with clang from PATH (`--cc` names another). A change to what a generated chunk depends on, or to
 the lift cache of `recomp/gen.py` (`<mod>/lift_cache.json`), passes `.venv\Scripts\python tests\lift_cache_test.py`,
 which lifts a module it makes itself with and without the cache and compares the output (no game files); a new input

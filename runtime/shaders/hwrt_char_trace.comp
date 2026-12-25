@@ -19,6 +19,12 @@
 //     The map is therefore asked at a point moved toward the sun until it has left the body (env_lit): what shades
 //     that point is the world.
 //
+// Skin (material type 12) also takes the shadows the rule above leaves out: a nose stands 1 to 5 cm off the cheek it
+// shades, and near the terminator hits only start to count at up to 30 cm. A ray that runs over a smooth, rounded surface
+// toward the sun rises above it, so the height at which it meets something tells a neighbour facet (a few millimetres)
+// from a nose. Those hits count in part, more the higher they are, and a wider cone hides the corners of the triangles
+// that throw them (skin_near). Hair keeps the plain rule: its strands lie too close together for this.
+//
 // Occlusion. A character is built from shells a few centimetres apart (hwrt_trace.comp has the story of the black
 // blocks they gave): a hit nearer than 30 cm counts in part, less the nearer it is, so that skin darkens softly where
 // it meets skin or cloth and no layer goes black. Hair takes no occlusion, as there.
@@ -50,7 +56,7 @@ layout(set = 0, binding = 8) uniform CharFrame {
     vec4 alpha;     // x: cutoff, y: 1 the cutout test is on, z: 1 the TLAS holds static cells, w: record base
     vec4 flags;     // x: 1 trace the sun, y: 1 trace the occlusion, z: 1 u_shadow holds this frame's cascades,
                     // w: 1 u_normal holds the normals
-    vec4 fade;      // x, y: the view distances over which the detail fades out (m), z: 1 ground cover casts
+    vec4 fade;      // x, y: the view distances over which the detail fades out (m), z: 1 ground cover casts, w: close shadows on skin (0 none, 1 soft to 3 strong)
     vec4 sm[16];    // four rows (x, y, depth, w) a cascade: view space to the shadow map
 } fr;
 layout(set = 1, binding = 0) uniform accelerationStructureEXT u_tlas;
@@ -112,7 +118,9 @@ float map_at(vec3 P) {
         float w = dot(fr.sm[c * 4 + 3], v);
         if (abs(w) < 1e-6) continue;
         vec3 s = vec3(dot(fr.sm[c * 4], v), dot(fr.sm[c * 4 + 1], v), dot(fr.sm[c * 4 + 2], v)) / w;
-        if (any(lessThan(s.xy, vec2(0.02))) || any(greaterThan(s.xy, vec2(0.98))) || s.z <= 0.0 || s.z >= 1.0) continue;
+        // Up to the last texel: a body close to the camera stands at the very edge of the finest cascade, and no other
+        // cascade holds that place
+        if (any(lessThan(s.xy, vec2(0.0005))) || any(greaterThan(s.xy, vec2(0.9995))) || s.z <= 0.0 || s.z >= 1.0) continue;
         return s.z - 0.002 <= textureLod(u_shadow, vec3(s.xy, float(c)), 0.0).r ? 1.0 : 0.0;
     }
     return -1.0;
@@ -133,6 +141,38 @@ float env_lit(vec3 P, vec3 L, float turn) {
         sum += m;
     }
     return sum / 8.0;
+}
+
+// Close shadows on skin by strength (fade.w): the height above the surface at which a hit starts to count and at which it
+// counts in full (m), and how much wider than the sun's cone the rays spread.
+const vec3 SKIN[4] = vec3[4](vec3(0.0), vec3(0.003, 0.016, 2.0), vec3(0.002, 0.009, 1.7), vec3(0.001, 0.005, 1.4));
+
+const float SKIN_CONE = 0.05;   // the widest cone on skin (tangent); hwrt_softness passes it from about 45 % on
+
+// How much of the light hits nearer than tmax take from one sun ray over skin. rise: the ray's climb over the smooth
+// surface per metre. Every hit is looked at, since a farther one counts more than the first. Hits count in full by tmax,
+// where sun_ray takes over, so the two meet without an edge. A low sun hardly climbs over the skin, so there the height says
+// little: a hit also counts where its face looks another way than the skin does (n: the smooth normal), as the chin's
+// underside does over the neck. The next facet of the same limb looks nearly the same way.
+float skin_near(vec3 orig, vec3 dir, vec3 n, float rise, float tmax, vec3 k, bool cutout) {
+    rayQueryEXT rq;
+    float dark = 0.0;
+    rayQueryInitializeEXT(rq, u_tlas, gl_RayFlagsNoOpaqueEXT, MASK_LIVE, orig, 0.004, dir, tmax);
+    while (rayQueryProceedEXT(rq)) {
+        if (rayQueryGetIntersectionTypeEXT(rq, false) != gl_RayQueryCandidateIntersectionTriangleEXT) continue;
+        float t = rayQueryGetIntersectionTEXT(rq, false);
+        float w = max(smoothstep(k.x, k.y, t * rise), smoothstep(0.6 * tmax, tmax, t));
+        uint tri = rayQueryGetIntersectionPrimitiveIndexEXT(rq, false);
+        float same = abs(dot(oct_decode(u_uv.u[tri * 3u].zw), n));
+        w = max(w, smoothstep(0.006, 0.02, t) * (1.0 - smoothstep(0.35, 0.75, same)));
+        // Where the light only grazes a cheek the ray hardly climbs at all, and the nose's shadow would stop short of the
+        // jaw and leave a bright strip: a hit well beyond the size of a facet counts too
+        w = max(w, smoothstep(0.02, 0.05, t));
+        if (w <= dark) continue;
+        if (alpha_keeps(tri,
+                        rayQueryGetIntersectionBarycentricsEXT(rq, false), cutout, false)) dark = w;
+    }
+    return dark;
 }
 
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -157,17 +197,27 @@ void main() {
     float sun = 1.0, known = 0.0;
     if (fr.flags.x > 0.5) {
         vec3 L = normalize(fr.sun.xyz), LT, LB;
-        float ndl = min(dot(N, L), dot(Ns, L));
+        // On skin the smooth normal alone decides: the facet's changes from triangle to triangle and would print them
+        bool skin = c.r == 12 && fr.fade.w > 0.5;
+        vec3 k = SKIN[clamp(int(fr.fade.w + 0.5), 0, 3)];
+        float rise = dot(Ns, L), ndl = skin ? rise : min(dot(N, L), rise);
+        vec3 from = skin ? P + Ns * (0.005 + z * 0.0012) : orig;
+        // Light that skims a cheek stretches the soft edge of the nose's shadow about tenfold. With a wide cone the edge is
+        // crisp beside the nose and a haze further out, which reads as two shadows: skin takes a limited cone
+        float cone = skin ? min(fr.sun.w * k.z, SKIN_CONE) : fr.sun.w;
         build_basis(L, LT, LB);
         if (ndl > -0.5) {
             float near = mix(0.30, 0.005, smoothstep(-0.05, 0.25, ndl));
-            const int RAYS = 6;
+            int rays = skin ? 10 : 6;
             float lit = 0.0;
-            for (int i = 0; i < RAYS; i++) {
-                float r = sqrt((float(i) + 0.5) / float(RAYS)) * fr.sun.w, a = float(i) * 2.39996323 + h0 * 2.0 * PI;
-                lit += sun_ray(orig, normalize(L + LT * (cos(a) * r) + LB * (sin(a) * r)), near, fr.size.z, cut, false);
+            for (int i = 0; i < rays; i++) {
+                float r = sqrt((float(i) + 0.5) / float(rays)) * cone, a = float(i) * 2.39996323 + h0 * 2.0 * PI;
+                vec3 dir = normalize(L + LT * (cos(a) * r) + LB * (sin(a) * r));
+                float one = sun_ray(from, dir, near, fr.size.z, cut, false);
+                if (skin && one > 0.0 && near > 0.006) one -= skin_near(from, dir, Ns, rise, near, k, cut);
+                lit += one;
             }
-            sun = lit / float(RAYS);
+            sun = lit / float(rays);
         }
         float env = fr.flags.z > 0.5 ? env_lit(P, L, h1 * 2.0 * PI) : -1.0;
         if (env >= 0.0) sun = min(sun, env), known = 1.0;
@@ -175,18 +225,22 @@ void main() {
 
     float ao = 1.0;
     if (fr.flags.y > 0.5 && c.r != 11) {
-        vec3 T, B;
-        build_basis(N, T, B);
+        // On skin the rays spread around the smooth normal: around the facet's they would shade each triangle evenly and
+        // step at its edges, which shows as bands down a leg. The few that dip below the facet see nothing
+        bool skin = c.r == 12;
+        vec3 T, B, axis = skin ? Ns : N, from = skin ? P + Ns * (0.006 + z * 0.0012) : orig;
+        build_basis(axis, T, B);
         const int RAYS = 8;
         float occ = 0.0, u2 = fract(h0 * 7.31 + 0.37);
         for (int i = 0; i < RAYS; i++) {
             float a = 2.0 * PI * fract(h0 + (float(i) + 0.5) / float(RAYS));
             float r = sqrt(clamp(fract(u2 + float(i) * 0.61803399), 0.02, 0.96));
-            vec3 dir = normalize(T * (cos(a) * r) + B * (sin(a) * r) + N * sqrt(1.0 - r * r));
+            vec3 dir = normalize(T * (cos(a) * r) + B * (sin(a) * r) + axis * sqrt(1.0 - r * r));
+            if (skin && dot(dir, N) <= 0.02) continue;
             float t;
             uint inst, tri;
             vec2 bc;
-            if (!first_hit(orig, dir, 0.005, fr.size.w, cut, MASK_LIVE, t, inst, tri, bc)) continue;
+            if (!first_hit(from, dir, 0.005, fr.size.w, cut, MASK_LIVE, t, inst, tri, bc)) continue;
             float h = 1.0 - smoothstep(0.0, fr.size.w, t);
             occ += h * h * mix(0.3, 1.0, smoothstep(0.03, 0.30, t));
         }

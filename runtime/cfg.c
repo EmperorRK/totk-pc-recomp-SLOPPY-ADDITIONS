@@ -1815,7 +1815,7 @@ static const CfgMeta metas[] = {
     {"GARMENT_MOTION", "0", "0|1", LIVE},
     {"CLOTH_LOOSE", "0", "0..100", LIVE},   // garments.c, cloth_fixed.c
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
-    {"MODS_MERGE", "auto", "auto|off", RESTART},   // off: the game ignores build-cache/mods-merged (mods.c)
+    {"MODS_MERGE", "auto", "auto|off", RESTART},   // off: the game ignores build-cache/mods-merged (mods_merge.c)
     {"MODS_WITHOUT_CODE", "0", "0|1", RESTART},
     {"MODS_OVERLAY", "1", "0|1", LIVE},   // ui/menu.cpp mods_overlay_draw: the list of mods in use, at start   // 1: a mod is used without the code module it cannot run (mods.c)
     {"MOD_HEAP_ROOM", "1", "0|1", RESTART},   // 1: room for content mods in the heaps they fill (mod_heaps.c)
@@ -2512,7 +2512,7 @@ static const CfgMeta metas[] = {
     {"MAP_TRAVEL", "0", "0|1", LIVE},   // map_travel.c: left stick click + A on a map stamp or pin travels there
     {"MAP_TRAVEL_DEBUG", "0", "0|1", LIVE},   // map_travel.c: logs each A on the map with the hovered icon's type
     {"MAP_ZGW_CHESTS", "0", "0|1", LIVE},   // map_chests.c: ZGW's opened chests drawn on the game's map
-    {"DESCEND", "1", "0|1", LIVE},   // the built-in Descend (QOL tab; menu.cpp qol_apply, mods.c descend_apply)
+    {"DESCEND", "1", "0|1", LIVE},   // the built-in Descend (QOL tab; menu.cpp qol_apply, mods_exefs.c descend_apply)
     {"DESCEND_OWN", "0", "0|1", RESTART},   // the port's own Descend, in development (descend.c descend_init)
     {"HIDE_DIALOGUE_HINT", "0", "0|1", RESTART},
     // romfs.c layout_edit_overlay (hud_elements.h): single HUD elements hidden in the served UI layout archive

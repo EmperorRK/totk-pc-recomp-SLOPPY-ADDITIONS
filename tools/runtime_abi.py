@@ -36,18 +36,18 @@ SHADER_ABI_PATTERNS = (
     'platform/**',
 )
 
-# Runtime sources that can change the plugin service run's record (runtime/plugin_init.c) and the patch sets
+# Runtime sources that can change the plugin service run's record (runtime/plugin_record.c) and the patch sets
 # tools/exefs_plugins.py writes from it: the plugin loader, the emulated kernel and dispatcher, memory aliasing, the
 # svcs the init may call, the modules/plugin bookkeeping, and the host layer under them. Not the graphics, audio,
 # input or UI runtime: a menu or control change does not alter an init. boot.c rt_boot_plugin_init skips
-# mods_exefs_switch, and the calls to mods.c mods_plugin_off in plugin_init.c plugins_start run only at play time.
+# mods_exefs_switch, and the calls to mods_exefs.c mods_plugin_off in plugin_init.c plugins_start run only at play time.
 # The one mods.c path the service run reaches is mods_peek_romfs, through memory.c mem_init sizing the heap pool
 # (mod_heaps.c mod_heaps_extra_bytes); it is left out on the same terms as resolution.c and mod_heaps.c, which size
 # guest pools and were never in this list. installer/steps.py Lift.key fingerprints the actual mod inputs separately.
 PLUGIN_ABI_PATTERNS = (
     'main.c', 'boot.c',
     'cfg.c', 'cfg.h',
-    'plugin_init.c', 'plugin_writes.h',
+    'plugin_env.c', 'plugin_env.h', 'plugin_init.c', 'plugin_record.c', 'plugin_writes.h',
     'loader.c', 'loadwin.c', 'loadwin.h', 'loadwin_panel.h', 'start_clock.c', 'start_clock.h',
     'memory.c', 'memx.h',
     'svc.c',

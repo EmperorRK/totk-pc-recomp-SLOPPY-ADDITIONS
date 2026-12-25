@@ -4,7 +4,7 @@
 // synchronization SVCs (kernel.c), IPC (ipc.c), memory (memory.c), Break, OutputDebugString, GetInfo and ExitProcess. The 21 SVCs
 // TotK has but never reaches on MNG's boot path stop with a named fatal, the caller and the guest backtrace.
 // GetSystemTick, GetInfo 65001 and Map/UnmapProcessMemory are for mod plugins (exlaunch): the game calls none of them,
-// and process memory is mapped only in the plugin service run (plugin_init.c).
+// and process memory is mapped only while a mod plugin starts (plugin_env.c).
 #include <stdio.h>
 #include <string.h>
 

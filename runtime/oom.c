@@ -1,14 +1,13 @@
-// Short out-of-memory spells: a failed allocation waits for memory instead of ending the game.
+// A failed allocation waits for memory instead of ending the game.
 //
-// Windows refuses commit beyond the current limit while it grows a system-managed page file, and on some drivers device
-// memory counts as process commit (vk_memory.c vk_mem_host_probe), so for a moment every allocation of the process can
-// fail and the same request succeeds a little later. The failure sites (memory.c commit, vk_memory.c vk_staging,
-// vk_texture.c create_tex, vk_exec_draw.c transient chunks, nvn_blocks.c) ask the Vulkan back end to give
-// memory back (rt_oom_request: released textures and headroom blocks, at its next submit, where its locks are free) and
-// retry for up to OOM_WAIT_MS before they end the game.
+// Memory can run out for a moment only: Windows refuses to commit more while it enlarges its page file, and some drivers
+// count device memory against the process (vk_memory.c vk_mem_host_probe). So the places that cannot go on without their
+// memory (memory.c, vk_memory.c, vk_texture.c, vk_exec_draw.c, nvn_blocks.c) come here: the Vulkan back end is asked to
+// free what it can spare (rt_oom_req, taken at its next submit, where no lock is in the way), and the allocation is
+// tried again every 10 ms for up to 30 s.
 //
-// TOTK_TEST_OOM=<site>:<n>[,<site>:<n>...] (sites commit, staging, image, chunk) fails the first n attempts at a site, so
-// the wait can be tested without running out of memory; the probes arm it with rt_oom_force.
+// TOTK_TEST_OOM=<site>:<n>,... makes the first n allocations of a site fail (commit, staging, image, chunk), to test the
+// wait on a PC with memory to spare; the probes do the same with rt_oom_force.
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,91 +15,90 @@
 #include "host.h"
 #include "platform/platform.h"
 
-#define OOM_WAIT_MS 30000u
-#define OOM_STEP_MS 10u
-#define OOM_REPORTS 8
-#define OOM_REQUEST_EVERY 100   // retries between two release requests: a second, since a release only frees what is old enough
+enum { GIVE_UP_MS = 30000, STEP_MS = 10, ASK_EVERY_MS = 1000, REPORTS = 8 };
 
 volatile int32_t rt_oom_req;
 
-static const char *const site_name[RT_OOM_SITES] = {"commit", "staging", "image", "chunk"};
-static volatile int32_t force_left[RT_OOM_SITES];
-static volatile int32_t forced_parsed;
-static PlatOnce force_once = PLAT_ONCE_INIT;
-
-static void force_parse(void *arg) {
-    (void)arg;
-    const char *s = cfg_get("TOTK_TEST_OOM");
-    while (s && *s) {
-        const char *colon = strchr(s, ':'), *end = strchr(s, ',');
-        if (!end) end = s + strlen(s);
-        if (colon && colon < end) {
-            for (int i = 0; i < RT_OOM_SITES; i++)
-                if ((size_t)(colon - s) == strlen(site_name[i]) && !strncmp(s, site_name[i], (size_t)(colon - s))) {
-                    int n = atoi(colon + 1);
-                    __atomic_store_n(&force_left[i], n > 0 ? n : 0, __ATOMIC_RELAXED);
-                    rt_log("oom: TOTK_TEST_OOM fails the first %d %s attempts", n, site_name[i]);
-                }
-        }
-        s = *end ? end + 1 : end;
-    }
-    __atomic_store_n(&forced_parsed, 1, __ATOMIC_RELEASE);
-}
-
-int rt_oom_forced(int site) {
-    if (!__atomic_load_n(&forced_parsed, __ATOMIC_ACQUIRE)) plat_once(&force_once, force_parse, NULL);
-    if (__atomic_load_n(&force_left[site], __ATOMIC_RELAXED) <= 0) return 0;
-    return plat_dec32(&force_left[site]) >= 0;
-}
-
-void rt_oom_force(int site, int n) {
-    if (!__atomic_load_n(&forced_parsed, __ATOMIC_ACQUIRE)) plat_once(&force_once, force_parse, NULL);
-    __atomic_store_n(&force_left[site], n, __ATOMIC_RELAXED);
-}
-
-int rt_oom_forced_left(int site) {
-    int n = __atomic_load_n(&force_left[site], __ATOMIC_RELAXED);
-    return n > 0 ? n : 0;
-}
-
 void rt_oom_request(void) { __atomic_store_n(&rt_oom_req, 1, __ATOMIC_RELEASE); }
 
+// ---- the wait
+// "<what> of <bytes> bytes <how it went> (<the PC's memory>)<more>"
+static void report(const char *what, uint64_t bytes, const char *how, const char *more) {
+    double process, used, limit;
+    plat_commit_info(&process, &used, &limit);
+    rt_log("%s of %llu bytes %s (memory commit: this process %.0f MB, the system %.0f of %.0f MB)%s", what,
+           (unsigned long long)bytes, how, process, used, limit, more);
+}
+
 int rt_oom_wait(const char *what, uint64_t bytes, int (*retry)(void *arg), void *arg) {
+    static int32_t waits;
+    int told = __atomic_fetch_add(&waits, 1, __ATOMIC_RELAXED) < REPORTS;   // a long shortage would fill the log
+    if (told) report(what, bytes, "failed", "; waiting up to 30 s for memory");
+    uint64_t begun = plat_now_ms(), waited = 0, asked = 0;
     rt_oom_request();
-    static volatile int32_t reports;
-    int report = plat_inc32(&reports) <= OOM_REPORTS;
-    double proc, used, limit;
-    if (report) {
-        plat_commit_info(&proc, &used, &limit);
-        rt_log("%s of %llu bytes failed (memory commit: this process %.0f MB, the system %.0f of %.0f MB); waiting up "
-               "to %u s for memory", what, (unsigned long long)bytes, proc, used, limit, OOM_WAIT_MS / 1000);
-    }
-    uint64_t t0 = plat_now_ms();
-    for (int n = 1; plat_now_ms() - t0 < OOM_WAIT_MS; n++) {
-        plat_sleep_ms(OOM_STEP_MS);
-        if (retry(arg)) {
-            if (report)
-                rt_log("%s of %llu bytes succeeded after %llu ms", what, (unsigned long long)bytes,
-                       (unsigned long long)(plat_now_ms() - t0));
+    while (waited < GIVE_UP_MS) {
+        plat_sleep_ms(STEP_MS);
+        int got = retry(arg);
+        waited = plat_now_ms() - begun;
+        if (got) {
+            if (told)
+                rt_log("%s of %llu bytes succeeded after %llu ms", what, (unsigned long long)bytes, (unsigned long long)waited);
             return 1;
         }
-        if (n % OOM_REQUEST_EVERY == 0) rt_oom_request();
+        // Only what has been unused for a while can be freed, so asking again helps after a second, not at each try
+        if (waited - asked >= ASK_EVERY_MS) asked = waited, rt_oom_request();
     }
-    plat_commit_info(&proc, &used, &limit);
-    rt_log("%s of %llu bytes still failed after %u s (memory commit: this process %.0f MB, the system %.0f of %.0f MB)",
-           what, (unsigned long long)bytes, OOM_WAIT_MS / 1000, proc, used, limit);
+    report(what, bytes, "still failed after 30 s", "");
     return 0;
 }
 
-typedef struct { void *old, *p; size_t n; } Realloc;
-static int realloc_try(void *arg) {
-    Realloc *r = arg;
-    return (r->p = realloc(r->old, r->n)) != NULL;
+struct resize { void *block; size_t size; };
+
+static int resize_again(void *arg) {
+    struct resize *r = arg;
+    void *moved = realloc(r->block, r->size);
+    if (moved) r->block = moved;
+    return moved != NULL;
 }
 
 void *rt_realloc_wait(void *old, size_t n, const char *what) {
-    void *p = realloc(old, n);
-    if (p || !n) return p;
-    Realloc r = {old, NULL, n};
-    return rt_oom_wait(what, n, realloc_try, &r) ? r.p : NULL;
+    struct resize r = {old, n};
+    if (resize_again(&r)) return r.block;
+    return n && rt_oom_wait(what, n, resize_again, &r) ? r.block : NULL;
+}
+
+// ---- failures on order
+static const char *const sites[RT_OOM_SITES] = {
+    [RT_OOM_COMMIT] = "commit", [RT_OOM_STAGING] = "staging", [RT_OOM_IMAGE] = "image", [RT_OOM_CHUNK] = "chunk"};
+static int32_t to_fail[RT_OOM_SITES];
+static PlatOnce setting_read = PLAT_ONCE_INIT;
+
+static void read_setting(void *arg) {
+    (void)arg;
+    const char *at = cfg_get("TOTK_TEST_OOM");
+    for (size_t len; at && *at; at += len + (at[len] == ',')) {
+        len = strcspn(at, ",");
+        size_t name = strcspn(at, ":,");
+        for (int s = 0; s < RT_OOM_SITES && name < len; s++) {
+            if (strlen(sites[s]) != name || memcmp(at, sites[s], name)) continue;
+            int n = atoi(at + name + 1);
+            __atomic_store_n(&to_fail[s], n, __ATOMIC_RELAXED);
+            rt_log("oom: TOTK_TEST_OOM fails the first %d %s attempts", n, sites[s]);
+        }
+    }
+}
+
+int rt_oom_forced_left(int site) {
+    int left = __atomic_load_n(&to_fail[site], __ATOMIC_RELAXED);
+    return left > 0 ? left : 0;
+}
+
+void rt_oom_force(int site, int n) {
+    plat_once(&setting_read, read_setting, NULL);   // or a later first attempt would read the setting over n
+    __atomic_store_n(&to_fail[site], n, __ATOMIC_RELAXED);
+}
+
+int rt_oom_forced(int site) {
+    plat_once(&setting_read, read_setting, NULL);
+    return rt_oom_forced_left(site) && __atomic_sub_fetch(&to_fail[site], 1, __ATOMIC_RELAXED) >= 0;
 }

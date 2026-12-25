@@ -1319,6 +1319,37 @@ site grass main fe58ec 52802002 @load:w2+88   # mov w2, #0x100 -> w2 = page+136
 site grass main fe5950 52801002 @load:w2+8c   # mov w2, #0x80 -> w2 = page+140
 site grass main 1a30a8c 52a84f48 @load:w8+80   # mov w8, #0x427a0000 -> w8 = page+128
 site grass main 1a30a98 52a83f48 @load:w8+90   # mov w8, #0x41fa0000 -> w8 = page+144
+# Grass distance, the sites of patches-v143.txt (which describes them) at their 1.2.1 places: blade patch selection and
+# its cell builders (0.17 and 0.3 in the clamp's scale tell the blade kinds apart) and the far grass fade rings divide
+# their distances by the view's LOD factor f = [view+0x4c], clamped to at least 0.2454 (main+0x3811c70). Each site
+# multiplies f by page +168. The grass classes' vtables (main+0x4374880..0x4374ec8, 1.4.3 main+0x36bc0a0..0x36bc5c8)
+# agree slot for slot; the class at main+0x4374e08 (main+0xf3ec10, main+0x18ca90c) stays the game's, as on 1.4.3.
+site grass  main 9d9424 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main bbfb64 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 1134ac0 bd404d20 f81f0fea 3c9f0ff0 bd404d20 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 1276174 bd404d20 f81f0fea 3c9f0ff0 bd404d20 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 127dbcc bd404d20 f81f0fea 3c9f0ff0 bd404d20 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 12dc5d0 bd404d20 f81f0fea 3c9f0ff0 bd404d20 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 18c3388 bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 18c4e2c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 18c6c30 bd404d40 f81f0feb 3c9f0ff0 bd404d40 @page:x11 bd40a970 1e300800 3cc107f0 f84107eb
+site grass  main 18c7e20 bd404d08 f81f0fea 3c9f0ff0 bd404d08 @page:x10 bd40a950 1e300908 3cc107f0 f84107ea
+site grass  main 18c807c bd404d44 f81f0feb 3c9f0ff0 bd404d44 @page:x11 bd40a970 1e300884 3cc107f0 f84107eb
+site grass  main 18c9354 bd404d41 f81f0feb 3c9f0ff0 bd404d41 @page:x11 bd40a970 1e300821 3cc107f0 f84107eb
+site grass  main 27dc670 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
+site grass  main 27dc760 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
+site grass  main 27dc86c bd404d00 f81f0fea 3c9f0ff0 bd404d00 @page:x10 bd40a950 1e300800 3cc107f0 f84107ea
+site grass  main 27dcc4c bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
+site grass  main 27dcd3c bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
+site grass  main 27dce2c bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
+site grass  main 27dcf1c bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
+site grass  main 27dd058 bd404d41 f81f0feb 3c9f0ff0 bd404d41 @page:x11 bd40a970 1e300821 3cc107f0 f84107eb
+site grass  main 27dd574 bd404d01 f81f0fea 3c9f0ff0 bd404d01 @page:x10 bd40a950 1e300821 3cc107f0 f84107ea
+site grass  main 27dd9c8 bd404d24 f81f0fea 3c9f0ff0 bd404d24 @page:x10 bd40a950 1e300884 3cc107f0 f84107ea
+site grass  main 27dde6c bd404d42 f81f0feb 3c9f0ff0 bd404d42 @page:x11 bd40a970 1e300842 3cc107f0 f84107eb
+# The first far grass ring moves out linearly: the fade-out pair of ring x23 (table main+0x4374d10, 0x40 per ring) is
+# multiplied by the float at page +172 + 4 * ring, as at main+0xe772a0 on 1.4.3. The fade-in stays the game's.
+site grass  main 27dd95c 2d468500 f81f0fea 3c9f0ff0 2d468500 @page:x10 9102b14a bc777950 1e300800 1e300821 3cc107f0 f84107ea
 
 # A crash after long play (#1005). main+0x1622bec follows an optional reference and only checks it for null, but it can
 # also hold a negative number, which is no address. That now counts as null too. x8 and x9 are written again before

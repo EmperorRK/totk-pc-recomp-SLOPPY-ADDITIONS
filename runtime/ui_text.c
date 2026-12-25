@@ -788,8 +788,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GRASS_RANGE] = "Grass range",
     [UI_MENU_GRASS_RANGE_DESC] = "How far around the camera grass grows (the game's: 62.5 m). Higher keeps the grass "
                                  "in meadows further out instead of growing it in just in front of you; lower draws "
-                                 "less of it. On game version 1.4.3 it also moves where grass blades pop in: blades "
-                                 "reach the square root of the setting as far (twice as far at 400 %), and high values "
+                                 "less of it. It also moves where grass blades pop in: blades "
+                                 "reach the square root of the setting as far (1.2.1: max. 1.35x), and high values "
                                  "draw more far grass, which costs CPU and GPU time. Takes effect at the next start.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
     [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
@@ -1210,8 +1210,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_HUD_SHIELD] = "Shield",
     [UI_MENU_AUTO_ATTACH] = "Auto-attach to arrows",
     [UI_MENU_AUTO_ATTACH_DESC] = "After a shot, puts the material you last attached on the next arrow too. Every arrow "
-                                 "still uses one from your pouch. Pick another material to switch, or remove it to stop. "
-                                 "It also stops when you run out. Off by default. Game versions 1.2.1 and 1.4.3.",
+                                 "still uses one from your pouch. Press A while aiming to take it off or put it on again. "
+                                 "Pick another material to switch. It also stops when you run out. Off by default. Game versions 1.2.1 and 1.4.3.",
     [UI_MENU_DURABILITY_MULT] = "Weapon durability",
     [UI_MENU_DURABILITY_MULT_DESC] = "Weapons, bows and shields wear out this many times slower and still break; 1× is the "
                                      "game's wear. Each item keeps its own count: at 1.5× it loses two uses every three "
