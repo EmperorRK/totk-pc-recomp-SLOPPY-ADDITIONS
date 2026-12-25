@@ -341,7 +341,7 @@ Source shorthands:
 
 **Maxwell / NVN.** **Dual-source blending**: SRC1 factors read the shader's second output.
 **Vulkan / AMD.** Needs fragment output `Location 0, Index 1`.
-**Emulators / ports.** Ryujinx declares `Index` only when `DualSourceBlendEnable` (`Translation/Translator.cs:196`, `CodeGen/Spirv/Declarations.cs:608-617`). Ours: SRC1 factors mapped (`vk_pipeline.c` `blend_factor`) but the translator is always given `false` (`Program.cs` `QueryGraphicsState`) (check 12).
+**Emulators / ports.** Ryujinx declares `Index` only when `DualSourceBlendEnable` (`Translation/Translator.cs:196`, `CodeGen/Spirv/Declarations.cs:608-617`). Ours: SRC1 factors mapped (`vk_fixedfn.c` `blend_factor`) but the translator is always given `false` (`Program.cs` `QueryGraphicsState`) (check 12).
 **Source.** —
 
 ## 6. Known BotW / TotK issues in other projects
@@ -462,7 +462,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 11. **Border colours.** `vk_texture.c` `make_sampler`: custom colour only with `customBorderColorWithoutFormat`, else transparent
     black; integer formats use the float path. Confirm the RX 9070 reports the feature (grass map needs 0.5).
     **OK if supported.**
-12. **Dual-source blend.** `vk_pipeline.c` `blend_factor` maps SRC1 factors; `Program.cs` `QueryGraphicsState` always passes
+12. **Dual-source blend.** `vk_fixedfn.c` `blend_factor` maps SRC1 factors; `Program.cs` `QueryGraphicsState` always passes
     `dualSourceBlendEnable = false`, so no `Index 1` output exists. Log pipelines with SRC1 factors. **Mismatch if used.**
 13. **FMZ / NaN.** Count `FMUL/FFMA/FMUL32I/FFMA32I` words with the `Fmz` field set (`Decoders/InstDecoders.cs:1901`
     bit positions) in `build/v121/shaders/`; FMin/FMax/FClamp NaN results are undefined (3.1). Census (2026-10-22):

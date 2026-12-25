@@ -36,13 +36,10 @@
 // class, depth clip mode, logic op and what is not dynamic on the GPU. The VkPipelineCache persists to
 // pipeline-cache.bin next to totk.exe (TOTK_PIPELINE_CACHE overrides the path).
 //
-// Provenance: the NVN -> Vulkan enum mappings (blend factors and equations, compare functions, stencil ops), the vertex
-// format table with its 3-component fallback and the pipeline cache file handling follow LAS Recomp
-// runtime/nvn/vulkan/exec.c and device.c @ da35b83a (MIT, Copyright (c) 2026 Peiikai); the pipeline state the key holds
-// (program, target formats, blend and write masks, vertex layout, sample count) and the varying fix-up follow
-// MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m pso_key_fill / pso_desc / msl_varyings and its vfmt
-// table @ b75be8cf (MIT, Copyright (c) 2026 jhaizhou); the binding conventions are those of Ryujinx's shader translator
-// (MIT, tools/vendor/ryujinx).
+// Provenance: the pipeline cache file handling follows LAS Recomp runtime/nvn/vulkan/device.c @ da35b83a (MIT, Copyright
+// (c) 2026 Peiikai); the pipeline state the key holds and the varying fix-up follow MacNativeGames
+// games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m pso_key_fill / pso_desc / msl_varyings @ b75be8cf (MIT, Copyright (c)
+// 2026 jhaizhou); the binding conventions are those of Ryujinx's shader translator (MIT, tools/vendor/ryujinx).
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +53,7 @@
 #include "nvn_hmap.h"
 #include "platform/platform.h"
 #include "tex.h"
+#include "vk_dynamic.h"
 #include "vk_hwrt.h"
 #include "vk_layout.h"
 #include "vk_matlayer.h"
@@ -78,23 +76,13 @@ static struct {
     int gpl;                           // draws whose pipeline is building get a fast-linked one (vk_caps.gpl)
     struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4]; double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max; } g;
     int vs_outs_all;                   // TOTK_VS_OUTS: 0 union of paired fragment inputs, 1 (all) all 32 output locations
-    int dyn_vi, dyn_clamp, dyn_poly, dyn_blend_en, dyn_blend_eq, dyn_wmask, dyn_a2c;
+    VkdySet dyn;
     uint32_t spv_mark;                 // nonzero: the value of the constant make_module adds (vk_spirv.c mark)
-    int f_logic_op, f_depth_clamp, f_fill_non_solid, f_dual_src;
     int pv_last;                       // provokingVertexLast enabled: NVN's default is the last vertex
     VkShaderStageFlags sg32_stages;    // stages that accept requiredSubgroupSize = 32 (0: not available)
-    VkDynamicState dyn[32];
-    uint32_t n_dyn;
     PFN_vkCmdPushDescriptorSetKHR push;
     PFN_vkUpdateDescriptorSetWithTemplate tpl_update;
     PFN_vkCmdPushDescriptorSetWithTemplateKHR tpl_push;
-    PFN_vkCmdSetVertexInputEXT set_vi;
-    PFN_vkCmdSetDepthClampEnableEXT set_clamp;
-    PFN_vkCmdSetPolygonModeEXT set_poly;
-    PFN_vkCmdSetColorBlendEnableEXT set_blend_en;
-    PFN_vkCmdSetColorBlendEquationEXT set_blend_eq;
-    PFN_vkCmdSetColorWriteMaskEXT set_wmask;
-    PFN_vkCmdSetAlphaToCoverageEnableEXT set_a2c;
     char cache_path[PLAT_PATH_MAX * 2];
     VkPipeStats stats;
 } P = {.lock = PLAT_MUTEX_INIT};
@@ -261,10 +249,8 @@ static int ensure_init(void) {
         rt_log("vk_pipeline: subgroup size %u-%u, requiredSubgroupSizeStages %#x, pinning %u on %#x", p13.minSubgroupSize,
                p13.maxSubgroupSize, (unsigned)p13.requiredSubgroupSizeStages, vk_caps.sg_size, (unsigned)P.sg32_stages);
     }
-    P.f_logic_op = f2.features.logicOp;
-    P.f_depth_clamp = f2.features.depthClamp;
-    P.f_fill_non_solid = f2.features.fillModeNonSolid;
-    P.f_dual_src = f2.features.dualSrcBlend;
+    vkf_open(&(VkfHas){.fill_modes = f2.features.fillModeNonSolid, .depth_clamp = f2.features.depthClamp, .logic_op = f2.features.logicOp,
+                       .two_sources = f2.features.dualSrcBlend});
 #define PROC(field, name) (P.field = (void *)vkGetDeviceProcAddr(c->device, name))
     PROC(push, "vkCmdPushDescriptorSetKHR");
     // Descriptor update templates (core 1.1; the push variant comes with VK_KHR_push_descriptor on 1.1): the driver
@@ -288,7 +274,7 @@ static int ensure_init(void) {
     const char *dv = cfg_get("TOTK_VK_DYN_VERTEX");   // no fixed default: it depends on the GPU, see above
     int intel_legacy = c->props.vendorID == 0x8086 && c->props.apiVersion <= VK_MAKE_API_VERSION(0, 1, 3, 215);
     int dv_on = dv && *dv ? strcmp(dv, "0") != 0 : !intel_legacy && !vk_caps.intel_igpu_win;
-    P.dyn_vi = dv_on && c->has_vertex_input_dynamic_state && PROC(set_vi, "vkCmdSetVertexInputEXT");
+    if (dv_on && c->has_vertex_input_dynamic_state) PROC(dyn.inputs, "vkCmdSetVertexInputEXT");
     if (!dv_on && c->has_vertex_input_dynamic_state)
         rt_log("vk_pipeline: dynamic vertex input off (%s)",
                dv && *dv      ? "TOTK_VK_DYN_VERTEX=0"
@@ -304,17 +290,17 @@ static int ensure_init(void) {
     // with dynamic vertex input off on that driver every module gets one unused constant (vk_spirv.c mark), and neither
     // mode's compiled shaders match the other's. The default mode stays unmarked, so the caches of players who never
     // change it stay valid.
-    P.spv_mark = vk_caps.amd_prop && !P.dyn_vi && c->has_vertex_input_dynamic_state ? 0x544b0001u : 0;
+    P.spv_mark = vk_caps.amd_prop && !P.dyn.inputs && c->has_vertex_input_dynamic_state ? 0x544b0001u : 0;
     if (P.spv_mark) rt_log("vk_pipeline: AMD's driver with dynamic vertex input off: shader modules marked for this mode");
     P.sets.push_templates = P.tpl_push != NULL;
     vkl_open(&P.sets);
     if (c->has_eds3) {
-        P.dyn_clamp = e3.extendedDynamicState3DepthClampEnable && P.f_depth_clamp && PROC(set_clamp, "vkCmdSetDepthClampEnableEXT");
-        P.dyn_poly = e3.extendedDynamicState3PolygonMode && PROC(set_poly, "vkCmdSetPolygonModeEXT");
-        P.dyn_blend_en = e3.extendedDynamicState3ColorBlendEnable && PROC(set_blend_en, "vkCmdSetColorBlendEnableEXT");
-        P.dyn_blend_eq = e3.extendedDynamicState3ColorBlendEquation && PROC(set_blend_eq, "vkCmdSetColorBlendEquationEXT");
-        P.dyn_wmask = e3.extendedDynamicState3ColorWriteMask && PROC(set_wmask, "vkCmdSetColorWriteMaskEXT");
-        P.dyn_a2c = e3.extendedDynamicState3AlphaToCoverageEnable && PROC(set_a2c, "vkCmdSetAlphaToCoverageEnableEXT");
+        if (e3.extendedDynamicState3DepthClampEnable && f2.features.depthClamp) PROC(dyn.clamp, "vkCmdSetDepthClampEnableEXT");
+        if (e3.extendedDynamicState3PolygonMode) PROC(dyn.polygon, "vkCmdSetPolygonModeEXT");
+        if (e3.extendedDynamicState3ColorBlendEnable) PROC(dyn.blends, "vkCmdSetColorBlendEnableEXT");
+        if (e3.extendedDynamicState3ColorBlendEquation) PROC(dyn.blend, "vkCmdSetColorBlendEquationEXT");
+        if (e3.extendedDynamicState3ColorWriteMask) PROC(dyn.writes, "vkCmdSetColorWriteMaskEXT");
+        if (e3.extendedDynamicState3AlphaToCoverageEnable) PROC(dyn.a2c, "vkCmdSetAlphaToCoverageEnableEXT");
     }
     // TOTK_VK_DYN_A2C=0/1 forces dynamic alpha to coverage off or on. Default off on AMD's Windows driver branch for
     // RDNA 2 and older (vk_caps.amd_sc), which applies alpha to coverage while the dynamic state says off: on an RX 590
@@ -325,31 +311,15 @@ static int ensure_init(void) {
     // vk_dyn_a2c = 0 removed it (issues #970, #992, #419).
     const char *da = cfg_get("TOTK_VK_DYN_A2C");   // no fixed default: it depends on the driver, see above
     int da_on = da && *da ? strcmp(da, "0") != 0 : !vk_caps.amd_sc && !vk_caps.intel_igpu_win;
-    if (!da_on && P.dyn_a2c) {
-        P.dyn_a2c = 0;
+    if (!da_on && P.dyn.a2c) {
+        P.dyn.a2c = NULL;
         rt_log("vk_pipeline: dynamic alpha to coverage off (%s)",
                da && *da        ? "TOTK_VK_DYN_A2C=0"
                : vk_caps.amd_sc ? "AMD's driver for RDNA 2 and older"
                                 : "Intel's Windows driver for integrated GPUs draws coloured noise with it");
     }
 #undef PROC
-    static const VkDynamicState core[] = {
-        VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT, VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT, VK_DYNAMIC_STATE_DEPTH_BIAS,
-        VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK, VK_DYNAMIC_STATE_STENCIL_WRITE_MASK,
-        VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_FRONT_FACE,
-        VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
-        VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_OP,
-        VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE,
-        VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE};
-    P.n_dyn = 0;
-    for (size_t i = 0; i < sizeof core / sizeof *core; i++) P.dyn[P.n_dyn++] = core[i];
-    P.dyn[P.n_dyn++] = P.dyn_vi ? VK_DYNAMIC_STATE_VERTEX_INPUT_EXT : VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE;
-    if (P.dyn_clamp) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT;
-    if (P.dyn_poly) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_POLYGON_MODE_EXT;
-    if (P.dyn_blend_en) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT;
-    if (P.dyn_blend_eq) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT;
-    if (P.dyn_wmask) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT;
-    if (P.dyn_a2c) P.dyn[P.n_dyn++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
+    vkdy_open(&P.dyn);
     cache_load(c);
     const char *cl = cfg_get("TOTK_PIPE_CACHE_LOCK");   // auto (default) | 1 | 0, see cache_use
     int cl_auto = !cl || !*cl || !strcmp(cl, "auto");
@@ -363,7 +333,7 @@ static int ensure_init(void) {
                       : "every 20 s after new pipelines", save_quiet);
     rt_log("vk_pipeline: max push descriptors %u; dynamic vertex input %d, depth clamp %d, polygon mode %d, blend enable %d, "
            "blend equation %d, write mask %d, alpha to coverage %d; cache %s",
-           pd.maxPushDescriptors, P.dyn_vi, P.dyn_clamp, P.dyn_poly, P.dyn_blend_en, P.dyn_blend_eq, P.dyn_wmask, P.dyn_a2c,
+           pd.maxPushDescriptors, !!P.dyn.inputs, !!P.dyn.clamp, !!P.dyn.polygon, !!P.dyn.blends, !!P.dyn.blend, !!P.dyn.writes, !!P.dyn.a2c,
            P.cache_path[0] ? P.cache_path : "<memory only>");
     keys_open();
     plat_xchg32(&P.ready, 1);
@@ -372,303 +342,7 @@ static int ensure_init(void) {
     return 1;
 }
 
-// ---- NVN -> Vulkan mappings (LAS Recomp exec.c blend_factor, blend_op, compare_fn, stencil_op)
-
-static VkBlendFactor blend_factor(unsigned f) {
-    switch (f) {
-    case 1: return VK_BLEND_FACTOR_ZERO;
-    case 2: return VK_BLEND_FACTOR_ONE;
-    case 3: return VK_BLEND_FACTOR_SRC_COLOR;
-    case 4: return VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
-    case 5: return VK_BLEND_FACTOR_SRC_ALPHA;
-    case 6: return VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    case 7: return VK_BLEND_FACTOR_DST_ALPHA;
-    case 8: return VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-    case 9: return VK_BLEND_FACTOR_DST_COLOR;
-    case 10: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
-    case 11: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
-    case 0x10: return VK_BLEND_FACTOR_SRC1_COLOR;
-    case 0x11: return VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
-    case 0x12: return VK_BLEND_FACTOR_SRC1_ALPHA;
-    case 0x13: return VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
-    case 0x61: return VK_BLEND_FACTOR_CONSTANT_COLOR;
-    case 0x62: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR;
-    case 0x63: return VK_BLEND_FACTOR_CONSTANT_ALPHA;
-    case 0x64: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;
-    default: LOG_ONCE("vk_pipeline: unknown NVN blend factor %#x, using ONE", f); return VK_BLEND_FACTOR_ONE;
-    }
-}
-
-static VkBlendOp blend_op(unsigned e) {
-    switch (e) {
-    case 2: return VK_BLEND_OP_SUBTRACT;
-    case 3: return VK_BLEND_OP_REVERSE_SUBTRACT;
-    case 4: return VK_BLEND_OP_MIN;
-    case 5: return VK_BLEND_OP_MAX;
-    default: return VK_BLEND_OP_ADD;
-    }
-}
-
-// NVN_DEPTH_FUNC_* / NVN_STENCIL_FUNC_* are NEVER = 1 .. ALWAYS = 8 in VkCompareOp order.
-static VkCompareOp compare_op(unsigned f) { return f >= 1 && f <= 8 ? (VkCompareOp)(f - 1) : VK_COMPARE_OP_ALWAYS; }
-// NVN_STENCIL_OP_* are KEEP = 1 .. DECR_WRAP = 8 in VkStencilOp order.
-static VkStencilOp stencil_op(unsigned o) { return o >= 1 && o <= 8 ? (VkStencilOp)(o - 1) : VK_STENCIL_OP_KEEP; }
-// NVN_POLYGON_MODE_POINT/LINE/FILL = 0/1/2, VkPolygonMode FILL/LINE/POINT = 0/1/2.
-static VkPolygonMode polygon_mode(unsigned m) {
-    if (!P.f_fill_non_solid || m > 2) return VK_POLYGON_MODE_FILL;
-    return (VkPolygonMode)(2 - m);
-}
-
-VkPrimitiveTopology vk_pipeline_topology(int prim) {
-    switch (prim) {
-    case NVN_DRAW_PRIMITIVE_POINTS: return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-    case NVN_DRAW_PRIMITIVE_LINES: return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-    case NVN_DRAW_PRIMITIVE_LINE_LOOP:
-    case NVN_DRAW_PRIMITIVE_LINE_STRIP: return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
-    case NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP:
-    case NVN_DRAW_PRIMITIVE_QUAD_STRIP: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;   // same triangles, same coverage
-    case NVN_DRAW_PRIMITIVE_TRIANGLE_FAN:
-    case NVN_DRAW_PRIMITIVE_POLYGON: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;
-    case NVN_DRAW_PRIMITIVE_LINES_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_LINE_STRIP_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_TRIANGLES_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_PATCHES: return VK_PRIMITIVE_TOPOLOGY_PATCH_LIST;
-    default: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;   // TRIANGLES; QUADS after the replay's index rewrite
-    }
-}
-
-// Topology class (a pipeline's static topology only fixes the class): 0 point, 1 line, 2 triangle, 3 patch.
-static int topology_class(VkPrimitiveTopology t) {
-    switch (t) {
-    case VK_PRIMITIVE_TOPOLOGY_POINT_LIST: return 0;
-    case VK_PRIMITIVE_TOPOLOGY_LINE_LIST:
-    case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP:
-    case VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY:
-    case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY: return 1;
-    case VK_PRIMITIVE_TOPOLOGY_PATCH_LIST: return 3;
-    default: return 2;
-    }
-}
-
-int vk_pipeline_tex_type(int target) {
-    switch (target) {
-    case NVN_TEXTURE_TARGET_1D: return GFX_TEX_1D;
-    case NVN_TEXTURE_TARGET_3D: return GFX_TEX_3D;
-    case NVN_TEXTURE_TARGET_1D_ARRAY: return GFX_TEX_1D_ARRAY;
-    case NVN_TEXTURE_TARGET_2D_ARRAY: return GFX_TEX_2D_ARRAY;
-    case NVN_TEXTURE_TARGET_2D_MULTISAMPLE: return GFX_TEX_2D_MS;
-    case NVN_TEXTURE_TARGET_2D_MULTISAMPLE_ARRAY: return GFX_TEX_2D_MS_ARRAY;
-    case NVN_TEXTURE_TARGET_CUBEMAP: return GFX_TEX_CUBE;
-    case NVN_TEXTURE_TARGET_CUBEMAP_ARRAY: return GFX_TEX_CUBE_ARRAY;
-    case NVN_TEXTURE_TARGET_BUFFER: return GFX_TEX_BUFFER;
-    default: return GFX_TEX_2D;   // 2D, RECTANGLE
-    }
-}
-
-// Numeric type of a colour format as a shader sees it: GFX_TYPE_*.
-static int format_type(VkFormat f) {
-    switch (f) {
-    case VK_FORMAT_R8_UINT: case VK_FORMAT_R8G8_UINT: case VK_FORMAT_R8G8B8_UINT: case VK_FORMAT_R8G8B8A8_UINT:
-    case VK_FORMAT_R16_UINT: case VK_FORMAT_R16G16_UINT: case VK_FORMAT_R16G16B16_UINT: case VK_FORMAT_R16G16B16A16_UINT:
-    case VK_FORMAT_R32_UINT: case VK_FORMAT_R32G32_UINT: case VK_FORMAT_R32G32B32_UINT: case VK_FORMAT_R32G32B32A32_UINT:
-    case VK_FORMAT_A2B10G10R10_UINT_PACK32: case VK_FORMAT_B8G8R8A8_UINT: case VK_FORMAT_S8_UINT:
-        return GFX_TYPE_UINT;
-    case VK_FORMAT_R8_SINT: case VK_FORMAT_R8G8_SINT: case VK_FORMAT_R8G8B8_SINT: case VK_FORMAT_R8G8B8A8_SINT:
-    case VK_FORMAT_R16_SINT: case VK_FORMAT_R16G16_SINT: case VK_FORMAT_R16G16B16_SINT: case VK_FORMAT_R16G16B16A16_SINT:
-    case VK_FORMAT_R32_SINT: case VK_FORMAT_R32G32_SINT: case VK_FORMAT_R32G32B32_SINT: case VK_FORMAT_R32G32B32A32_SINT:
-    case VK_FORMAT_A2B10G10R10_SINT_PACK32: case VK_FORMAT_B8G8R8A8_SINT:
-        return GFX_TYPE_SINT;
-    default: return GFX_TYPE_FLOAT;
-    }
-}
-
-// Optimal-tiling (o = 1) or buffer (o = 0) features of a core format, cached.
-static VkFormatFeatureFlags format_features(VkFormat f, int optimal) {
-    static VkFormatFeatureFlags known[2][256];
-    static uint8_t have[2][256];
-    VkCtx *c = vk_ctx();
-    if (!c) return 0;
-    if ((unsigned)f < 256 && have[optimal][f]) return known[optimal][f];
-    VkFormatProperties p;
-    vkGetPhysicalDeviceFormatProperties(c->phys, f, &p);
-    VkFormatFeatureFlags r = optimal ? p.optimalTilingFeatures : p.bufferFeatures;
-    if ((unsigned)f < 256) known[optimal][f] = r, have[optimal][f] = 1;
-    return r;
-}
-
-// Vertex attribute formats by NVNformat (LAS Recomp exec.c vertex_format; MNG nvn_mtl.m vfmt for the TotK additions).
-typedef struct { VkFormat vk; uint8_t type; } VtxFmt;
-#define F(v) {VK_FORMAT_##v, GFX_TYPE_FLOAT}
-#define U(v) {VK_FORMAT_##v, GFX_TYPE_UINT}
-#define I(v) {VK_FORMAT_##v, GFX_TYPE_SINT}
-static const VtxFmt vtx_formats[0x9B] = {
-    [0x01] = F(R8_UNORM), [0x02] = F(R8_SNORM), [0x03] = U(R8_UINT), [0x04] = I(R8_SINT), [0x05] = F(R16_SFLOAT),
-    [0x06] = F(R16_UNORM), [0x07] = F(R16_SNORM), [0x08] = U(R16_UINT), [0x09] = I(R16_SINT), [0x0A] = F(R32_SFLOAT),
-    [0x0B] = U(R32_UINT), [0x0C] = I(R32_SINT), [0x0D] = F(R8G8_UNORM), [0x0E] = F(R8G8_SNORM), [0x0F] = U(R8G8_UINT),
-    [0x10] = I(R8G8_SINT), [0x11] = F(R16G16_SFLOAT), [0x12] = F(R16G16_UNORM), [0x13] = F(R16G16_SNORM),
-    [0x14] = U(R16G16_UINT), [0x15] = I(R16G16_SINT), [0x16] = F(R32G32_SFLOAT), [0x17] = U(R32G32_UINT),
-    [0x18] = I(R32G32_SINT), [0x19] = F(R8G8B8_UNORM), [0x1A] = F(R8G8B8_SNORM), [0x1B] = U(R8G8B8_UINT),
-    [0x1C] = I(R8G8B8_SINT), [0x1D] = F(R16G16B16_SFLOAT), [0x1E] = F(R16G16B16_UNORM), [0x1F] = F(R16G16B16_SNORM),
-    [0x20] = U(R16G16B16_UINT), [0x21] = I(R16G16B16_SINT), [0x22] = F(R32G32B32_SFLOAT), [0x23] = U(R32G32B32_UINT),
-    [0x24] = I(R32G32B32_SINT), [0x25] = F(R8G8B8A8_UNORM), [0x26] = F(R8G8B8A8_SNORM), [0x27] = U(R8G8B8A8_UINT),
-    [0x28] = I(R8G8B8A8_SINT), [0x29] = F(R16G16B16A16_SFLOAT), [0x2A] = F(R16G16B16A16_UNORM),
-    [0x2B] = F(R16G16B16A16_SNORM), [0x2C] = U(R16G16B16A16_UINT), [0x2D] = I(R16G16B16A16_SINT),
-    [0x2E] = F(R32G32B32A32_SFLOAT), [0x2F] = U(R32G32B32A32_UINT), [0x30] = I(R32G32B32A32_SINT),
-    [0x3D] = F(A2B10G10R10_UNORM_PACK32), [0x3E] = U(A2B10G10R10_UINT_PACK32), [0x3F] = F(B10G11R11_UFLOAT_PACK32),
-    // *_UI2F / *_I2F: integer data read as float; the 8- and 16-bit ones are Vulkan's SCALED formats
-    [0x51] = F(R8_USCALED), [0x52] = F(R8_SSCALED), [0x53] = F(R16_USCALED), [0x54] = F(R16_SSCALED),
-    [0x57] = F(R8G8_USCALED), [0x58] = F(R8G8_SSCALED), [0x59] = F(R16G16_USCALED), [0x5A] = F(R16G16_SSCALED),
-    [0x5D] = F(R8G8B8_USCALED), [0x5E] = F(R8G8B8_SSCALED), [0x5F] = F(R16G16B16_USCALED), [0x60] = F(R16G16B16_SSCALED),
-    [0x63] = F(R8G8B8A8_USCALED), [0x64] = F(R8G8B8A8_SSCALED), [0x65] = F(R16G16B16A16_USCALED),
-    [0x66] = F(R16G16B16A16_SSCALED),
-    // 32-bit ones have no SCALED format: read as integers (values are not converted; logged when used)
-    [0x55] = U(R32_UINT), [0x56] = I(R32_SINT), [0x5B] = U(R32G32_UINT), [0x5C] = I(R32G32_SINT),
-    [0x61] = U(R32G32B32_UINT), [0x62] = I(R32G32B32_SINT), [0x67] = U(R32G32B32A32_UINT), [0x68] = I(R32G32B32A32_SINT),
-    [0x69] = F(A2B10G10R10_SNORM_PACK32), [0x6A] = I(A2B10G10R10_SINT_PACK32), [0x6B] = F(A2B10G10R10_USCALED_PACK32),
-    [0x6C] = F(A2B10G10R10_SSCALED_PACK32), [0x9A] = F(B8G8R8A8_UNORM),
-};
-#undef F
-#undef U
-#undef I
-
-// 3-component 8/16-bit formats are not vertex formats on every GPU: read 4 components (LAS vertex_format_supported).
-static VkFormat widen(VkFormat f) {
-    switch (f) {
-    case VK_FORMAT_R8G8B8_UNORM: return VK_FORMAT_R8G8B8A8_UNORM;
-    case VK_FORMAT_R8G8B8_SNORM: return VK_FORMAT_R8G8B8A8_SNORM;
-    case VK_FORMAT_R8G8B8_UINT: return VK_FORMAT_R8G8B8A8_UINT;
-    case VK_FORMAT_R8G8B8_SINT: return VK_FORMAT_R8G8B8A8_SINT;
-    case VK_FORMAT_R8G8B8_USCALED: return VK_FORMAT_R8G8B8A8_USCALED;
-    case VK_FORMAT_R8G8B8_SSCALED: return VK_FORMAT_R8G8B8A8_SSCALED;
-    case VK_FORMAT_R16G16B16_SFLOAT: return VK_FORMAT_R16G16B16A16_SFLOAT;
-    case VK_FORMAT_R16G16B16_UNORM: return VK_FORMAT_R16G16B16A16_UNORM;
-    case VK_FORMAT_R16G16B16_SNORM: return VK_FORMAT_R16G16B16A16_SNORM;
-    case VK_FORMAT_R16G16B16_UINT: return VK_FORMAT_R16G16B16A16_UINT;
-    case VK_FORMAT_R16G16B16_SINT: return VK_FORMAT_R16G16B16A16_SINT;
-    case VK_FORMAT_R16G16B16_USCALED: return VK_FORMAT_R16G16B16A16_USCALED;
-    case VK_FORMAT_R16G16B16_SSCALED: return VK_FORMAT_R16G16B16A16_SSCALED;
-    default: return VK_FORMAT_UNDEFINED;
-    }
-}
-
-VkFormat vk_vertex_format(int nvn_format, int *type) {
-    if (type) *type = GFX_TYPE_FLOAT;
-    if (nvn_format <= 0 || nvn_format >= (int)(sizeof vtx_formats / sizeof *vtx_formats)) return VK_FORMAT_UNDEFINED;
-    const VtxFmt *v = &vtx_formats[nvn_format];
-    if (v->vk == VK_FORMAT_UNDEFINED) return VK_FORMAT_UNDEFINED;
-    if (type) *type = v->type;
-    if ((nvn_format >= 0x55 && nvn_format <= 0x68) && v->type != GFX_TYPE_FLOAT)
-        LOG_ONCE("vk_pipeline: 32-bit *_UI2F/*_I2F vertex formats are read as integers (first: %#x)", nvn_format);
-    VkFormat f = v->vk;
-    if (vk_ctx() && !(format_features(f, 0) & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT)) {
-        VkFormat w = widen(f);
-        if (w == VK_FORMAT_UNDEFINED || !(format_features(w, 0) & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT)) {
-            LOG_ONCE("vk_pipeline: vertex format %d (NVN %#x) unsupported", (int)f, nvn_format);
-            return VK_FORMAT_UNDEFINED;
-        }
-        LOG_ONCE("vk_pipeline: vertex format %d unsupported, read as 4 components (first: NVN %#x)", (int)f, nvn_format);
-        f = w;
-    }
-    return f;
-}
-
-// Attachment format of an NVN format (tex_vk_format: the format the images are created with).
-static VkFormat target_format(int nvn_format, int *depth, int *stencil) {
-    TexVkFormat t;
-    if (depth) *depth = 0;
-    if (stencil) *stencil = 0;
-    if (!nvn_format || !tex_vk_format(nvn_format, &t)) return VK_FORMAT_UNDEFINED;
-    if (depth) *depth = t.depth;
-    if (stencil) *stencil = t.stencil;
-    return t.vk;
-}
-
-void vk_pipe_state_defaults(VkPipeState *s) {
-    memset(s, 0, sizeof *s);
-    s->samples = 1;
-    s->prim = NVN_DRAW_PRIMITIVE_TRIANGLES;
-    for (int i = 0; i < 8; i++)
-        s->blend[i] = (blend_st){(uint64_t)i, NVN_BLEND_FUNC_ONE, NVN_BLEND_FUNC_ZERO, NVN_BLEND_FUNC_ONE,
-                                 NVN_BLEND_FUNC_ZERO, NVN_BLEND_EQUATION_ADD, NVN_BLEND_EQUATION_ADD};
-    s->color = (color_st){0, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_ALWAYS};
-    s->chmask.mask = 0xffffffffu;
-    s->ms.enable = 1;
-    s->poly = (poly_st){NVN_FACE_NONE, NVN_FRONT_FACE_CCW, NVN_POLYGON_MODE_FILL, 0};
-    s->ds = (ds_st){0, 1, NVN_DEPTH_FUNC_LESS, 0, NVN_STENCIL_FUNC_ALWAYS, NVN_STENCIL_FUNC_ALWAYS,
-                    NVN_STENCIL_OP_KEEP, NVN_STENCIL_OP_KEEP, NVN_STENCIL_OP_KEEP,
-                    NVN_STENCIL_OP_KEEP, NVN_STENCIL_OP_KEEP, NVN_STENCIL_OP_KEEP};
-}
-
-void vk_pipeline_answers(const VkPipeState *s, GfxShaderAnswers *vs, GfxShaderAnswers *fs) {
-    if (vs)
-        for (int i = 0; i < 16; i++) {
-            va_st a;
-            memcpy(&a, &s->vattr[i], sizeof a);
-            int type = GFX_TYPE_FLOAT;
-            if (a.fmt) vk_vertex_format((int)a.fmt, &type);
-            vs->attr_type[i] = (uint8_t)type;
-        }
-    if (fs)
-        for (int i = 0; i < 8; i++) {
-            VkFormat f = target_format(s->color_fmt[i], NULL, NULL);
-            fs->frag_out_type[i] = (uint8_t)(f == VK_FORMAT_UNDEFINED ? GFX_TYPE_FLOAT : format_type(f));
-        }
-}
-
-// ---- vertex input (pipeline state, or vkCmdSetVertexInputEXT)
-
-typedef struct {
-    uint32_t n_attr, n_bind;
-    VkVertexInputAttributeDescription2EXT a[32];
-    VkVertexInputBindingDescription2EXT b[17];
-} VtxInput;
-
-// An attribute the game left without a format is a fixed one on Maxwell, a single 32-bit component of 0 (deko3d
-// gpu_3d_vbo.cpp binds unused attributes as IsFixed 1x32 float): it reads (0, 0, 0, 1), as Vulkan expands a
-// one-component format. TOTK's foliage shaders scale wind sway by 1 - colour.w; shapes without a vertex colour
-// (Brightbloom stem and leaves) must not sway, or they bend away from the parts that have one (the bulb).
-static VkFormat zero_format(int type) {
-    return type == GFX_TYPE_UINT ? VK_FORMAT_R32_UINT : type == GFX_TYPE_SINT ? VK_FORMAT_R32_SINT : VK_FORMAT_R32_SFLOAT;
-}
-
-// Attributes for the Locations the vertex shader reads; one without a usable NVN attribute reads VK_PIPE_ZERO_BINDING.
-static void vertex_input(const VkPipeState *s, VtxInput *v) {
-    GfxShaderIo io[32];
-    uint32_t used = gfx_shader_inputs(s->vs, io), streams = 0;
-    int zero = 0;
-    memset(v, 0, sizeof *v);
-    for (int l = 0; l < 32; l++) {
-        if (!(used >> l & 1)) continue;
-        VkVertexInputAttributeDescription2EXT *a = &v->a[v->n_attr++];
-        *a = (VkVertexInputAttributeDescription2EXT){.sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT,
-                                                     .location = (uint32_t)l};
-        va_st va = {0};
-        if (l < 16) memcpy(&va, &s->vattr[l], sizeof va);
-        VkFormat f = va.fmt ? vk_vertex_format((int)va.fmt, NULL) : VK_FORMAT_UNDEFINED;
-        if (f != VK_FORMAT_UNDEFINED && va.stream < 16) {
-            a->binding = va.stream, a->format = f, a->offset = va.offset;
-            streams |= 1u << va.stream;
-        } else {
-            a->binding = VK_PIPE_ZERO_BINDING, a->format = zero_format(io[l].type);
-            zero = 1;
-        }
-    }
-    for (uint32_t b = 0; b < 16; b++) {
-        if (!(streams >> b & 1)) continue;
-        uint32_t div = s->vstream[b].divisor;
-        if (div > 1) LOG_ONCE("vk_pipeline: instance divisor %u treated as 1 (no VK_EXT_vertex_attribute_divisor)", div);
-        v->b[v->n_bind++] = (VkVertexInputBindingDescription2EXT){
-            .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT, .binding = b, .stride = s->vstream[b].stride,
-            .inputRate = div ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX, .divisor = 1};
-    }
-    if (zero)
-        v->b[v->n_bind++] = (VkVertexInputBindingDescription2EXT){
-            .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_BINDING_DESCRIPTION_2_EXT, .binding = VK_PIPE_ZERO_BINDING,
-            .stride = 0, .inputRate = VK_VERTEX_INPUT_RATE_VERTEX, .divisor = 1};
-}
-
-int vk_pipeline_vertex_input_dynamic(void) { return ensure_init() && P.dyn_vi; }
+int vk_pipeline_ready(void) { return ensure_init(); }
 
 PFN_vkCmdPushDescriptorSetKHR vk_pipeline_push_fn(void) { return ensure_init() ? P.push : NULL; }
 PFN_vkCmdPushDescriptorSetWithTemplateKHR vk_pipeline_push_tpl_fn(void) { return ensure_init() ? P.tpl_push : NULL; }
@@ -823,93 +497,32 @@ typedef struct {                       // normalized: zero where the state is dy
     uint8_t pad2[2];
 } GKey;
 
-static int blendable(VkFormat f) {
-    return f != VK_FORMAT_UNDEFINED && (format_features(f, 1) & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
-}
-
-static int target_count(const VkPipeState *s) {
-    int n = 0;
-    for (int i = 0; i < 8; i++)
-        if (s->color_fmt[i]) n = i + 1;
-    return n;
-}
-
-// SRC1 blend factors read the fragment shader's second output (dual-source blending); the pipeline then needs a
-// fragment module whose output 1 is Location 0, Index 1 (vk_spirv.c second_source).
-static int is_src1(unsigned f) { return f >= NVN_BLEND_FUNC_SRC1_COLOR && f <= NVN_BLEND_FUNC_ONE_MINUS_SRC1_ALPHA; }
-// Runs per draw (gkey_fill, target_wmask): only the blend factors of blend-enabled targets are read until one is SRC1,
-// which TotK never sets (0 of 876 pipelines in the field and fight saves).
-static int uses_src1(const VkPipeState *s) {
-    for (uint32_t m = s->color.blend_en & 0xffu; m; m &= m - 1) {
-        int i = __builtin_ctz(m);
-        const blend_st *b = &s->blend[i];
-        if ((is_src1(b->src_rgb) || is_src1(b->dst_rgb) || is_src1(b->src_a) || is_src1(b->dst_a)) &&
-            i < target_count(s) && blendable(target_format(s->color_fmt[i], NULL, NULL)))
-            return 1;
-    }
-    return 0;
-}
-
-// Colour write mask of target i: NVN's channel mask, zero for a target outside the fragment shader's output map (SPH
-// omap). Maxwell leaves such a target untouched (nxnative 04-graphics.md, "Targets the fragment shader does not
-// write"); Vulkan writes undefined values, and on AMD they lit grass in front of Link as flat lime. Zeros are wrong
-// too: TOTK's half-res transparency pass binds its linear depth (R32F) as target 7, samples it in the same draws and
-// writes only targets 0-2, 4 and 5; zeroed, the depth that later passes rebuild from it was 0 in tiles, and the fog
-// over distant geometry showed rectangles of clear sky.
-static uint32_t target_wmask(const VkPipeState *s, int i) {
-    uint32_t m = s->chmask.mask >> (4 * i) & 0xf;
-    if (s->fs && !(gfx_shader_outputs(s->fs, NULL) >> i & 1)) m = 0;
-    if (i == 1 && s->fs && P.f_dual_src && uses_src1(s)) m = 0;   // output 1 is the second blend source
-    if (!s->color_fmt[i] && vk_caps.null_attach) m = 0;   // an empty slot's dummy attachment (vk_exec.c) takes no writes
-    return m;
-}
-
-uint32_t vk_pipeline_target_wmask(const VkPipeState *s, int i) { return target_wmask(s, i); }
-
 static void gkey_fill(const VkPipeState *s, GKey *k) {
+    VkfState f;
+    int depth, stencil;
+    vkf_state(s, &f), vkdy_fixed(&f);
+    VkFormat ds = vkf_target(s->depth_fmt, &depth, &stencil);
     memset(k, 0, sizeof *k);
-    k->vs = s->vs, k->fs = s->fs;
-    k->indep = (uint8_t)P.indep;
-    k->n_color = (uint8_t)target_count(s);
-    for (int i = 0; i < k->n_color; i++) k->color[i] = target_format(s->color_fmt[i], NULL, NULL);
-    int d, st;
-    VkFormat df = target_format(s->depth_fmt, &d, &st);
-    k->depth = d ? df : VK_FORMAT_UNDEFINED;
-    k->stencil = st ? df : VK_FORMAT_UNDEFINED;
-    k->samples = s->samples > 1 ? s->samples : 1;
-    k->ss = (k->samples > 1 && s->sample_shading && vk_ctx() && vk_ctx()->has_sample_shading) ? 1 : 0;
-    k->topo_class = (uint8_t)topology_class(vk_pipeline_topology(s->prim));
-    k->minus_w = s->depth_minus_w != 0;
-    k->dsb = s->fs && P.f_dual_src && uses_src1(s);
-    k->fbl = s->fs ? s->feedback : 0;
-    if (!P.dyn_clamp) k->clamp = s->depth_clamp && P.f_depth_clamp;
-    if (!P.dyn_poly) k->poly_mode = (uint8_t)polygon_mode(s->poly.mode);
-    if (!P.dyn_a2c) k->a2c = s->ms.a2c != 0;
-    if (P.f_logic_op && s->color.logic_op != NVN_LOGIC_OP_COPY) k->logic_op = (uint8_t)(s->color.logic_op + 1);
-    for (int i = 0; i < k->n_color; i++) {
-        int on = (s->color.blend_en >> i & 1) && blendable(k->color[i]);
-        if (!P.dyn_blend_en && on) k->blend_en |= (uint8_t)(1u << i);
-        if (!P.dyn_wmask) k->wmask |= target_wmask(s, i) << (4 * i);
-        if (!P.dyn_blend_eq && on) {
-            const blend_st *b = &s->blend[i];
-            uint8_t *o = k->blend[i];
-            o[0] = (uint8_t)blend_factor(b->src_rgb), o[1] = (uint8_t)blend_factor(b->dst_rgb), o[2] = (uint8_t)blend_op(b->eq_rgb);
-            o[3] = (uint8_t)blend_factor(b->src_a), o[4] = (uint8_t)blend_factor(b->dst_a), o[5] = (uint8_t)blend_op(b->eq_a);
-        }
+    k->vs = s->vs, k->fs = s->fs, k->indep = (uint8_t)P.indep;
+    k->depth = depth ? ds : VK_FORMAT_UNDEFINED, k->stencil = stencil ? ds : VK_FORMAT_UNDEFINED;
+    k->samples = s->samples ? s->samples : 1, k->minus_w = !!s->depth_minus_w;
+    k->ss = s->samples > 1 && s->sample_shading && vk_ctx()->has_sample_shading;
+    k->dsb = (uint8_t)vkf_two_sources(s), k->fbl = s->fs ? s->feedback : 0;
+    k->topo_class = f.topology, k->clamp = f.clamp, k->poly_mode = f.polygon, k->a2c = f.a2c, k->logic_op = f.logic;
+    k->n_color = f.targets, k->blend_en = f.blends, k->wmask = f.writes;
+    memcpy(k->blend, f.blend, sizeof k->blend);
+    for (int i = 0; i < f.targets; i++) {
+        k->color[i] = vkf_target(s->color_fmt[i], &depth, &stencil);
+        if (!k->color[i] && vk_caps.null_attach) k->color[i] = VK_EXEC_NULL_ATTACH_FMT;   // of the placeholder (vk_exec.c)
     }
-    if (vk_caps.null_attach)   // empty slots get the dummy attachment's format (vk_exec.c null_attach_view)
-        for (int i = 0; i < k->n_color; i++)
-            if (k->color[i] == VK_FORMAT_UNDEFINED) k->color[i] = VK_EXEC_NULL_ATTACH_FMT;
-    if (!P.dyn_vi) {
-        VtxInput v;
-        vertex_input(s, &v);
-        for (uint32_t i = 0; i < v.n_attr; i++) {
-            uint32_t l = v.a[i].location;
-            k->attr_fmt[l] = v.a[i].format, k->attr_off[l] = v.a[i].offset, k->attr_bind[l] = (uint8_t)v.a[i].binding;
-        }
-        for (uint32_t i = 0; i < v.n_bind; i++)
-            k->rate[v.b[i].binding] = v.b[i].inputRate == VK_VERTEX_INPUT_RATE_INSTANCE ? 2 : 1;
+    if (P.dyn.inputs) return;
+    VkfInputs in;
+    vkf_inputs(s, &in);
+    for (uint32_t i = 0; i < in.n_attr; i++) {
+        const VkVertexInputAttributeDescription2EXT *a = &in.a[i];
+        k->attr_fmt[a->location] = a->format, k->attr_off[a->location] = a->offset, k->attr_bind[a->location] = (uint8_t)a->binding;
     }
+    for (uint32_t i = 0; i < in.n_bind; i++) k->rate[in.b[i].binding] = (uint8_t)(1 + in.b[i].inputRate);
 }
 
 // Independent layouts: the outputs the vertex shader lacks from its union with s->fs's inputs added (vs_outs), types in
@@ -957,7 +570,7 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Vkl
     VkRtPipeInfo rt;
     vk_rt_shader_info(s->vs, s->fs, &rt);
     vm = vertex_module(s->vs, missing, io, rt.uv_loc);
-    if (s->fs) fm = fragment_module(s->fs, k->dsb, l->sets == 2, fs_off);    // a target it does not write has no write mask (target_wmask)
+    if (s->fs) fm = fragment_module(s->fs, k->dsb, l->sets == 2, fs_off);    // a target it does not write has no write mask (vk_fixedfn.c)
     VkPipeline pipe = VK_NULL_HANDLE;
     if (!vm || (s->fs && !fm)) goto out;
 
@@ -970,9 +583,9 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Vkl
     VkVertexInputAttributeDescription va[32];
     VkVertexInputBindingDescription vb[17];
     uint32_t na = 0, nb = 0;
-    if (!P.dyn_vi) {
-        VtxInput v;
-        vertex_input(s, &v);
+    if (!P.dyn.inputs) {
+        VkfInputs v;
+        vkf_inputs(s, &v);
         for (uint32_t i = 0; i < v.n_attr; i++) va[na++] = (VkVertexInputAttributeDescription){v.a[i].location, v.a[i].binding, v.a[i].format, v.a[i].offset};
         for (uint32_t i = 0; i < v.n_bind; i++) vb[nb++] = (VkVertexInputBindingDescription){v.b[i].binding, v.b[i].stride, v.b[i].inputRate};
     }
@@ -1015,8 +628,9 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Vkl
                                               .logicOpEnable = k->logic_op != 0,
                                               .logicOp = k->logic_op ? (VkLogicOp)(k->logic_op - 1) : VK_LOGIC_OP_COPY,
                                               .attachmentCount = k->n_color, .pAttachments = cba};
+    const VkDynamicState *dyn;
     VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-                                           .dynamicStateCount = P.n_dyn, .pDynamicStates = P.dyn};
+                                           .dynamicStateCount = vkdy_list(&dyn), .pDynamicStates = dyn};
     VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = k->n_color,
                                         .pColorAttachmentFormats = (const VkFormat *)k->color,
                                         .depthAttachmentFormat = (VkFormat)k->depth, .stencilAttachmentFormat = (VkFormat)k->stencil};
@@ -1080,8 +694,9 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
         VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT};
     VkGraphicsPipelineLibraryCreateInfoEXT gl = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, .flags = part[kind]};
     VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .pNext = &gl};
+    const VkDynamicState *dyn;
     VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-                                           .dynamicStateCount = P.n_dyn, .pDynamicStates = P.dyn};
+                                           .dynamicStateCount = vkdy_list(&dyn), .pDynamicStates = dyn};
     VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri,
                                        .flags = VK_PIPELINE_CREATE_LIBRARY_BIT_KHR, .pDynamicState = &dy};
     VkShaderModule m = VK_NULL_HANDLE;
@@ -1114,9 +729,9 @@ static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPi
     VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
     VkPipeline pipe = VK_NULL_HANDLE;
     if (kind == LIB_VI) {
-        if (!P.dyn_vi) {
-            VtxInput v;
-            vertex_input(s, &v);
+        if (!P.dyn.inputs) {
+            VkfInputs v;
+            vkf_inputs(s, &v);
             for (uint32_t i = 0; i < v.n_attr; i++)
                 va[i] = (VkVertexInputAttributeDescription){v.a[i].location, v.a[i].binding, v.a[i].format, v.a[i].offset};
             for (uint32_t i = 0; i < v.n_bind; i++)
@@ -2759,230 +2374,6 @@ int vk_pipeline_warm_shaders(void) {
     }
     lb_warm_prepared(dir);
     return 0;
-}
-
-// ---- dynamic state
-
-uint32_t vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s) {
-    if (!ensure_init()) return VK_PIPE_ALL_BINDINGS;
-    const poly_st *pl = &s->poly;
-    const ds_st *d = &s->ds;
-    // The front face maps unchanged: TOTK sets the upper-left window origin, and the y-flipped viewport (y_flip) puts
-    // NDC +y at row 0 as NVN does, so the framebuffer winding Vulkan tests is the one NVN tests (MacNativeGames passes
-    // it to Metal unchanged; LAS Recomp exec.c mirrors it only for the lower-left origin).
-    int front_cw = pl->front == NVN_FRONT_FACE_CW;
-    vkCmdSetCullMode(cb, (VkCullModeFlags)(pl->cull & 3));   // NVN_FACE_* has VkCullModeFlagBits' values
-    vkCmdSetFrontFace(cb, front_cw ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
-    vkCmdSetPrimitiveTopology(cb, vk_pipeline_topology(s->prim));
-    vkCmdSetDepthTestEnable(cb, d->dt);
-    vkCmdSetDepthWriteEnable(cb, d->dw);
-    vkCmdSetDepthCompareOp(cb, compare_op(d->df));
-    vkCmdSetStencilTestEnable(cb, d->st);
-    vkCmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_BIT, stencil_op(d->fail_f), stencil_op(d->zpass_f), stencil_op(d->zfail_f),
-                      compare_op(d->sf_f));
-    vkCmdSetStencilOp(cb, VK_STENCIL_FACE_BACK_BIT, stencil_op(d->fail_b), stencil_op(d->zpass_b), stencil_op(d->zfail_b),
-                      compare_op(d->sf_b));
-    // NVN_POLYGON_OFFSET_ENABLE_* bit of the polygon mode in use: point 1, line 2, fill 4
-    unsigned mode = pl->mode <= NVN_POLYGON_MODE_FILL ? pl->mode : NVN_POLYGON_MODE_FILL;
-    vkCmdSetDepthBiasEnable(cb, (pl->offset_en >> mode & 1) || vk_pipeline_volume_bias(s));
-    vkCmdSetRasterizerDiscardEnable(cb, s->raster_discard != 0);
-    vkCmdSetPrimitiveRestartEnable(cb, s->prim_restart != 0);
-    // The vertex bindings the draw reads: those of its vertex input, set here or made into the pipeline from the same
-    // state by the same vertex_input.
-    uint32_t streams = VK_PIPE_ALL_BINDINGS;
-    if (s->vs) {
-        VtxInput v;
-        vertex_input(s, &v);
-        if (P.dyn_vi) rec_vertex_input(P.set_vi, cb, v.n_bind, v.b, v.n_attr, v.a);
-        streams = 0;
-        for (uint32_t i = 0; i < v.n_bind; i++) streams |= 1u << v.b[i].binding;
-    }
-    if (P.dyn_clamp) rec_bool(P.set_clamp, cb, s->depth_clamp != 0);
-    if (P.dyn_poly) rec_polygon_mode(P.set_poly, cb, polygon_mode(pl->mode));
-    if (P.dyn_a2c) rec_bool((PFN_vkCmdSetDepthClampEnableEXT)P.set_a2c, cb, s->ms.a2c != 0);   // the same signature
-    int n = target_count(s);
-    if (!n) return streams;
-    VkBool32 en[8];
-    VkColorBlendEquationEXT eq[8];
-    VkColorComponentFlags wm[8];
-    for (int i = 0; i < n; i++) {
-        const blend_st *b = &s->blend[i];
-        en[i] = (s->color.blend_en >> i & 1) && blendable(target_format(s->color_fmt[i], NULL, NULL));
-        eq[i] = (VkColorBlendEquationEXT){blend_factor(b->src_rgb), blend_factor(b->dst_rgb), blend_op(b->eq_rgb),
-                                          blend_factor(b->src_a), blend_factor(b->dst_a), blend_op(b->eq_a)};
-        wm[i] = target_wmask(s, i);
-    }
-    if (P.dyn_blend_en) rec_blend_enable(P.set_blend_en, cb, 0, (uint32_t)n, en);
-    if (P.dyn_blend_eq) rec_blend_equation(P.set_blend_eq, cb, 0, (uint32_t)n, eq);
-    if (P.dyn_wmask) rec_write_mask(P.set_wmask, cb, 0, (uint32_t)n, wm);
-    return streams;
-}
-
-// TotK marks the pixels inside its water volumes (seen at puddles) in a quarter-size mask: it draws a volume's front
-// faces with a LEQUAL depth test and no depth write, blending ONE/ONE with reverse subtract into one channel, against a
-// depth it rebuilt at that size from its linear depth. The volume's top face lies on the water surface, so the test
-// compares that surface with itself through two roundings and two sampling positions: on a puddle the face came out
-// up to 7 ulp in front of or behind the rebuilt depth, and up to about 0.6 of a pixel of its depth slope (64 ulp) behind
-// it. The camera's sub-millimetre idle motion moved that pattern every frame and the mask with it: the puddle's
-// reflection, which the mask turns on, flickered over a few hundred pixels a frame, and more with DLAA, whose jitter
-// moves the rebuilt depth but not the volume. Such a draw, when the game sets no polygon offset for it, gets a depth
-// bias toward the viewer of VOLUME_BIAS_UNITS plus VOLUME_BIAS_SLOPE times its depth slope (one pixel of it), so a
-// surface the face lies on counts as inside, as the test's equal case means; a surface farther from the face than a
-// pixel of its slope is decided as before. Only tests whose equal case passes (LEQUAL, GEQUAL) get the bias, toward
-// passing. The same pass also draws state-alike draws with GREATER, whose equal case fails: the volume's back faces
-// into the same channel and, in towns and in rain, another shader's front faces into the red channel. Biasing those
-// toward passing would turn the game's tie the other way, so they are left as the game sets them.
-// TOTK_VOLUME_MASK_BIAS=0 (test) leaves every such draw as the game sets it.
-int vk_pipeline_volume_bias(const VkPipeState *s) {
-    static int knob = -1;
-    if (knob < 0) knob = rt_knob("VOLUME_MASK_BIAS", "1");
-    if (!RT_KNOB_ON(knob)) return 0;
-    const poly_st *pl = &s->poly;
-    const ds_st *d = &s->ds;
-    const blend_st *b = &s->blend[0];
-    unsigned mode = pl->mode <= NVN_POLYGON_MODE_FILL ? pl->mode : NVN_POLYGON_MODE_FILL;
-    if (!d->dt || d->dw || (pl->offset_en >> mode & 1) || !(s->color.blend_en & 1) ||
-        b->eq_rgb != NVN_BLEND_EQUATION_REVERSE_SUB || b->src_rgb != NVN_BLEND_FUNC_ONE || b->dst_rgb != NVN_BLEND_FUNC_ONE)
-        return 0;
-    return d->df == NVN_DEPTH_FUNC_LEQUAL ? -1 : d->df == NVN_DEPTH_FUNC_GEQUAL;
-}
-
-// The values vk_pipeline_set_dynamic records for a state, as the commands take them.
-typedef struct {
-    VkCullModeFlags cull;
-    VkFrontFace front;
-    VkPrimitiveTopology topo;
-    VkBool32 dt, dw, st, bias, discard, restart, clamp, a2c;
-    VkCompareOp df, scmp[2];
-    VkStencilOp sop[2][3];               // fail, pass, depth fail; front, back
-    VkPolygonMode poly;
-    int n;                               // colour attachments en, eq and wm hold
-    VkBool32 en[8];
-    VkColorBlendEquationEXT eq[8];
-    VkColorComponentFlags wm[8];
-} DynVals;
-
-static void dyn_vals(const VkPipeState *s, DynVals *o) {
-    const poly_st *pl = &s->poly;
-    const ds_st *d = &s->ds;
-    memset(o, 0, sizeof *o);
-    o->cull = (VkCullModeFlags)(pl->cull & 3);
-    o->front = pl->front == NVN_FRONT_FACE_CW ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
-    o->topo = vk_pipeline_topology(s->prim);
-    o->dt = d->dt, o->dw = d->dw, o->st = d->st;
-    o->df = compare_op(d->df);
-    o->sop[0][0] = stencil_op(d->fail_f), o->sop[0][1] = stencil_op(d->zpass_f), o->sop[0][2] = stencil_op(d->zfail_f);
-    o->sop[1][0] = stencil_op(d->fail_b), o->sop[1][1] = stencil_op(d->zpass_b), o->sop[1][2] = stencil_op(d->zfail_b);
-    o->scmp[0] = compare_op(d->sf_f), o->scmp[1] = compare_op(d->sf_b);
-    unsigned mode = pl->mode <= NVN_POLYGON_MODE_FILL ? pl->mode : NVN_POLYGON_MODE_FILL;
-    o->bias = (pl->offset_en >> mode & 1) || vk_pipeline_volume_bias(s);
-    o->discard = s->raster_discard != 0, o->restart = s->prim_restart != 0;
-    o->clamp = s->depth_clamp != 0, o->a2c = s->ms.a2c != 0;
-    o->poly = polygon_mode(pl->mode);
-    o->n = target_count(s);
-    for (int i = 0; i < o->n; i++) {
-        const blend_st *b = &s->blend[i];
-        o->en[i] = (s->color.blend_en >> i & 1) && blendable(target_format(s->color_fmt[i], NULL, NULL));
-        o->eq[i] = (VkColorBlendEquationEXT){blend_factor(b->src_rgb), blend_factor(b->dst_rgb), blend_op(b->eq_rgb),
-                                             blend_factor(b->src_a), blend_factor(b->dst_a), blend_op(b->eq_a)};
-        o->wm[i] = target_wmask(s, i);
-    }
-}
-
-// What the replay's command buffer holds, as vk_pipeline_set_dynamic_delta last recorded it: the values, the inputs of
-// the vertex input and the vertex bindings it reads. Invariant while the caller passes valid 1: cb holds DC.v for every
-// dynamic state of P.dyn, colour attachments [0, DC.v.n) included. Per thread: the threads of a chunked replay
-// (vk_exec.c) each record their own command buffers, and a new one starts with valid 0.
-static _Thread_local struct {
-    DynVals v;
-    const GfxShader *vs;
-    uint32_t vattr[16];
-    vs_st vstream[16];
-    uint32_t streams;
-} DC;
-
-// A vertex input kept with a pipeline instance (vk.h vk_pipeline_set_dynamic_delta): the vertex shader it was built for,
-// the bindings it reads and the descriptions, packed (a: n_attr attributes, then n_bind bindings).
-struct VkVtxIn {
-    const GfxShader *vs;
-    uint32_t streams, n_attr, n_bind;
-    VkVertexInputAttributeDescription2EXT a[];
-};
-
-static const VkVertexInputBindingDescription2EXT *vi_binds(const VkVtxIn *k) {
-    return (const VkVertexInputBindingDescription2EXT *)(const void *)(k->a + k->n_attr);
-}
-
-static VkVtxIn *vi_keep(const GfxShader *vs, const VtxInput *v, uint32_t streams) {
-    VkVtxIn *k = malloc(sizeof *k + sizeof v->a[0] * v->n_attr + sizeof v->b[0] * v->n_bind);
-    if (!k) rt_fatal("vk_pipeline: out of memory (vertex input)");
-    k->vs = vs, k->streams = streams, k->n_attr = v->n_attr, k->n_bind = v->n_bind;
-    memcpy(k->a, v->a, sizeof v->a[0] * v->n_attr);
-    memcpy((void *)vi_binds(k), v->b, sizeof v->b[0] * v->n_bind);
-    return k;
-}
-
-uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s, int valid, VkVtxIn **vi, uint32_t *cmds) {
-    *cmds = 0;
-    if (!ensure_init()) return VK_PIPE_ALL_BINDINGS;
-    if (!valid) {   // a new command buffer, or one whose dynamic state someone else set: everything, as before
-        uint32_t streams = vk_pipeline_set_dynamic(cb, s);
-        dyn_vals(s, &DC.v);
-        DC.vs = s->vs, DC.streams = streams;
-        memcpy(DC.vattr, s->vattr, sizeof DC.vattr), memcpy(DC.vstream, s->vstream, sizeof DC.vstream);
-        *cmds = 1;
-        return streams;
-    }
-    DynVals v;
-    dyn_vals(s, &v);
-    const DynVals *o = &DC.v;
-    uint32_t k = 0;
-    if (v.cull != o->cull) vkCmdSetCullMode(cb, v.cull), k++;
-    if (v.front != o->front) vkCmdSetFrontFace(cb, v.front), k++;
-    if (v.topo != o->topo) vkCmdSetPrimitiveTopology(cb, v.topo), k++;
-    if (v.dt != o->dt) vkCmdSetDepthTestEnable(cb, v.dt), k++;
-    if (v.dw != o->dw) vkCmdSetDepthWriteEnable(cb, v.dw), k++;
-    if (v.df != o->df) vkCmdSetDepthCompareOp(cb, v.df), k++;
-    if (v.st != o->st) vkCmdSetStencilTestEnable(cb, v.st), k++;
-    for (int f = 0; f < 2; f++)
-        if (memcmp(v.sop[f], o->sop[f], sizeof v.sop[f]) || v.scmp[f] != o->scmp[f])
-            vkCmdSetStencilOp(cb, f ? VK_STENCIL_FACE_BACK_BIT : VK_STENCIL_FACE_FRONT_BIT, v.sop[f][0], v.sop[f][1],
-                              v.sop[f][2], v.scmp[f]),
-                k++;
-    if (v.bias != o->bias) vkCmdSetDepthBiasEnable(cb, v.bias), k++;
-    if (v.discard != o->discard) vkCmdSetRasterizerDiscardEnable(cb, v.discard), k++;
-    if (v.restart != o->restart) vkCmdSetPrimitiveRestartEnable(cb, v.restart), k++;
-    // The vertex input is made from the vertex shader's inputs and the attribute and stream states alone
-    // (vertex_input): a draw that keeps all three keeps it, and the bindings it reads.
-    if (s->vs != DC.vs || MX_NE(s->vattr, DC.vattr, sizeof DC.vattr) || MX_NE(s->vstream, DC.vstream, sizeof DC.vstream)) {
-        uint32_t streams = VK_PIPE_ALL_BINDINGS;
-        if (s->vs && *vi) {
-            if (P.dyn_vi) rec_vertex_input(P.set_vi, cb, (*vi)->n_bind, vi_binds(*vi), (*vi)->n_attr, (*vi)->a), k++;
-            streams = (*vi)->streams;
-        } else if (s->vs) {
-            VtxInput b;
-            vertex_input(s, &b);
-            if (P.dyn_vi) rec_vertex_input(P.set_vi, cb, b.n_bind, b.b, b.n_attr, b.a), k++;
-            streams = 0;
-            for (uint32_t i = 0; i < b.n_bind; i++) streams |= 1u << b.b[i].binding;
-            *vi = vi_keep(s->vs, &b, streams);
-        }
-        DC.vs = s->vs, DC.streams = streams;
-        MX_CPY(DC.vattr, s->vattr, sizeof DC.vattr), MX_CPY(DC.vstream, s->vstream, sizeof DC.vstream);
-    }
-    if (P.dyn_clamp && v.clamp != o->clamp) rec_bool(P.set_clamp, cb, v.clamp), k++;
-    if (P.dyn_poly && v.poly != o->poly) rec_polygon_mode(P.set_poly, cb, v.poly), k++;
-    if (P.dyn_a2c && v.a2c != o->a2c) rec_bool((PFN_vkCmdSetDepthClampEnableEXT)P.set_a2c, cb, v.a2c), k++;
-    // Attachments past o->n may hold nothing yet in this command buffer: a state with more targets sets all of them.
-    // One with fewer leaves the ones past its count as they were, which no draw of it reads.
-    uint32_t n = (uint32_t)v.n;
-    int all = v.n > o->n;
-    if (n && P.dyn_blend_en && (all || MX_NE(v.en, o->en, n * sizeof *v.en))) rec_blend_enable(P.set_blend_en, cb, 0, n, v.en), k++;
-    if (n && P.dyn_blend_eq && (all || MX_NE(v.eq, o->eq, n * sizeof *v.eq))) rec_blend_equation(P.set_blend_eq, cb, 0, n, v.eq), k++;
-    if (n && P.dyn_wmask && (all || MX_NE(v.wm, o->wm, n * sizeof *v.wm))) rec_write_mask(P.set_wmask, cb, 0, n, v.wm), k++;
-    MX_CPY(&DC.v, &v, sizeof v);   // the invariant now covers [0, v.n) only
-    *cmds = k;
-    return DC.streams;
 }
 
 // ---- statistics, persistence, teardown
