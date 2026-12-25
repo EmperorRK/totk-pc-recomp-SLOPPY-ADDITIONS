@@ -29,6 +29,7 @@
 #include "vk_beams.h"
 #include "vk_exposure.h"
 #include "vk_mblur.h"
+#include "scene_motion.h"
 #include "vk_post.h"
 #include "vk_shafts.h"
 #include "vk_water.h"
@@ -799,6 +800,7 @@ void vk_scene_release(void) {
     vk_mblur_release();
     vk_exposure_release();
     vk_post_release();
+    scene_motion_release();
     vk_taa_release();
     vk_cfx_release();
     vk_beams_release();

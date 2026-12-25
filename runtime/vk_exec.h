@@ -69,8 +69,8 @@ typedef struct {
 } VkExecFrame;
 
 // A record the scan of a chunked replay planned before an op: a contact shadow march (vk_contact.c: vk_contact_plan
-// decides it in replay order, vk_contact_exec records it), or DLSS's copy of the lit scene or its evaluation
-    // (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), frame generation's copy of the picture before the HUD (vk_dlaa.c:
+// decides it in replay order, vk_contact_exec records it), or the scene's depth kept for frame generation or the
+    // upscaler (vk_dlaa.c: vk_dlaa_plan, vk_dlaa_exec), frame generation's copy of the picture before the HUD (vk_dlaa.c:
     // vk_dlaa_hud_plan, vk_dlaa_exec), or this fork's scene effects (vk_scene_fx.c: G-buffer albedo/normal, object ids,
     // hardware depth, the sky cubemap) and colour grade, or the effects that wait for the finished scene
     // (VK_JOB_SCENE_LATE, vk_scene.c: the sun shafts at the bloom chain's first pass), or the ray-traced sun shadows
@@ -79,7 +79,7 @@ typedef struct {
     // (VK_JOB_WET_KEEP, vk_wet.c), the game's own occlusion scaled in its lighting target (VK_JOB_GAME_AO,
     // vk_game_ao.c). The chunk that
     // holds the op records it.
-    enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
+    enum { VK_JOB_CONTACT, VK_JOB_SCENE_DEPTH, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
            VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP,
            VK_JOB_GAME_AO };
 typedef struct VkExecJob {
@@ -89,8 +89,8 @@ typedef struct VkExecJob {
     int kind;                            // VK_JOB_*
     uint8_t hook;                        // vk_exec.c scan_job: the row of vk_fx_hooks that planned it (vk_pass.c)
     int chunk;                           // vk_exec.c: the chunk that holds the op
-    VkExecTarget scene, depth;           // contact: the scene colour and the linear depth; DLSS: the light target to copy
-                                         // (mask) or the scaling pass's target (evaluation; no tex: in place);
+    VkExecTarget scene, depth;           // contact: the scene colour and the linear depth; DLSS: the target of the
+                                         // game's scaling pass (no tex: in place);
                                          // frame generation: the picture to copy; scene_fx: scene colour & linear depth
     VkExecTarget sun;                    // contact: the half-resolution lighting target whose alpha is sun visibility
                                          // (no img: none in this frame); scene_fx: the same target; game_ao: the

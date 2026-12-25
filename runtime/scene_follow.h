@@ -4,10 +4,10 @@
 // chunks of the submission are recorded side by side.
 #pragma once
 #include "vk.h"
+#include "vk_dlaa.h"
 #include "vk_exec.h"
 
-// The narrowest scene the passes are recognised by: Ultra Performance makes 640 wide of a 1080p output, a window less.
-#define SCENE_MIN_W 320u
+#define SCENE_MIN_W DLAA_SCENE_MIN_W
 
 // Who needs the scene followed. Set between two frames; an upscaler that fails takes itself out at once.
 typedef struct {
