@@ -423,7 +423,6 @@ static const char *const known[] = {
     "FLIGHT_FRAMES",
     "FLIGHT_SPIKE_MS",
     "FLIGHT_THUMBS",
-    "FLUSH_SPAN",
     "FOG",
     "FOV",
     "FOV_PATCH",
@@ -676,7 +675,6 @@ static const char *const known[] = {
     "MENU_TEST_SET",
     "MENU_THEME",
     "MINIMAL_LAYOUT",
-    "MIRROR_GAP",
     "MIRROR_LAZY",
     "MODS_DIR",
     "MODS_DISABLED",
@@ -2096,8 +2094,8 @@ static const CfgMeta metas[] = {
     // textures and memory
     {"ASTC", "auto", "auto|gpu|native|cpu", RESTART},
     {"MEMORY", "auto", "auto|import|mirror|verify", RESTART},
-    // vk_memory.c lazy granules: 1 copies only the 64 KiB granules of a mirror the replay uses; count and poison test it
-    {"MIRROR_LAZY", "0", "0|1|count|poison", RESTART},
+    // vk_mirror.c: 1 copies only the 64 KiB grains of a mirror that the replay uses
+    {"MIRROR_LAZY", "0", "0|1", RESTART},
     {"TEX_ALIAS", "1", "0|1", RESTART},
     {"TEX_VRAM_PRESSURE", "90", "0..100", RESTART},
     {"TEX_RELEASED_MIB", "256", "0..65536", RESTART},

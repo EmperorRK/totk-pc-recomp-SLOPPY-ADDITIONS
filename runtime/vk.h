@@ -61,7 +61,7 @@ typedef struct VkCtx {
     // VK_FEEDBACK_RESTART (the pass ends and restarts behind the full barrier).
     int feedback;                           // VK_FEEDBACK_*
     int has_external_memory_host;           // VK_EXT_external_memory_host; without it CPU-visible pools get shadow
-                                            // storage (vk_memory.c mirror_mode), as under Wine
+                                            // storage (vk_memory.c memory_mode), as under Wine
     uint32_t min_imported_host_alignment;   // VK_EXT_external_memory_host
     VkDeviceSize vma_block;                 // VMA's block size for heaps over 1 GiB (TOTK_VMA_BLOCK_MIB, vk_device.c)
     int device_index;                       // index in vkEnumeratePhysicalDevices
@@ -254,7 +254,7 @@ long vk_validation_errors_total(void);             // validation errors since th
 // Guest or host threads; every call needs vk_init(). The first nine have the GfxBackend signatures of gfx.h; vk_backend.c builds
 // gfx_vulkan_backend from them.
 int  vk_pool_init(pool_t *p);              // CPU-visible: guest storage imported (VK_EXT_external_memory_host) as one
-                                           // VkBuffer, or its shadow copy (vk_memory.c mirror_mode); physical:
+                                           // VkBuffer, or its shadow copy (vk_memory.c memory_mode); physical:
                                            // device-local memory; virtual: a 64 KiB page table
 void vk_pool_fini(pool_t *p);              // drops images cut from the pool; waits for the GPU if it used the pool
 // TOTK_REPLAY_ASYNC teardown (vk_backend.c vk_be_pool_fini): the game thread marks the record dying (0: no record), the
@@ -305,7 +305,7 @@ static inline void vk_mem_count(int cls, int use, uint64_t bytes) {
 // vk_mem_count_local(NULL); vk_mem_count_flush adds acc into the census and clears it.
 void vk_mem_count_local(int64_t (*acc)[VK_MUSE_N]);
 void vk_mem_count_flush(int64_t (*acc)[VK_MUSE_N]);
-// VRAM mirror of buffer-bound pools (vk_memory.c). vk_mirror_on: TOTK_MEMORY=mirror|verify, or the
+// VRAM mirror of buffer-bound pools (vk_mirror.c). vk_mirror_on: TOTK_MEMORY=mirror|verify, or the
 // device class is discrete and TOTK_MEMORY is unset or auto; set at device selection. The replay (submitting thread
 // under vk_sync_submit's lock) calls:
 // - VK_MEM_USE(sp, n) at a vertex, index, uniform, storage or indirect binding of a span vk_mem_resolve returned: the
@@ -344,7 +344,7 @@ int vk_mem_pool_info(uint64_t addr, uint64_t *lo, uint64_t *size, uint32_t *flag
 void vk_mem_ahead_log(void);   // TOTK_SYNC_AHEAD=1 in place: the guards' waits and copies over the run, at exit
 int vk_mem_merge_selftest(void);   // --probe-vkmem: the merge shader's change-mask modes on the GPU; 0 passed
 void vk_mem_gpu_wrote(const VkMemSpan *sp, uint64_t size);
-// A shader's storage-buffer write: goes back through the write-back merge (vk_memory.c), which keeps the words the GPU
+// A shader's storage-buffer write: goes back through the write-back merge (vk_wback.c), which keeps the words the GPU
 // did not change.
 void vk_mem_gpu_wrote_shader(const VkMemSpan *sp, uint64_t size);
 // Uniform blocks as of the submit call (vk_usnap.c): vk_exec_record copies the uniform ranges a submission binds before
@@ -442,8 +442,7 @@ void vk_mem_shadow_read_log(void);   // at exit, with TOTK_SYNC_AHEAD: the run t
 void vk_mem_verify_log(void);       // at exit, with TOTK_MEMORY=verify: the run total of the mirror verify counts
 void vk_mem_gpu_pending(uint64_t addr, uint64_t size);
 void vk_gpu_written(uint64_t addr, uint64_t size);
-int vk_mem_flush_add_probe(void);        // --probe-vkexec: the flush range list; 0 or the number of the failed check
-uint64_t vk_mem_mirror_uploaded(void);   // --probe-vkexec: bytes copied into mirrors since the last summary line
+uint64_t vk_mem_mirror_uploaded(void);   // --probe-vkexec: bytes copied into mirrors so far
 // --probe-vkexec: the pool at addr gets its mirror as on a first buffer use of n bytes (0: to the pool's end); 1 when
 // it has one. vk_mem_mirror_lazy: 1 when mirrors keep only the granules used (TOTK_MIRROR_LAZY).
 int vk_mem_mirror_probe(uint64_t addr, uint64_t n);

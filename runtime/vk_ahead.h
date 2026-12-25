@@ -16,17 +16,17 @@ enum { AHW_WRITE, AHW_COUNTER, AHW_SAMPLES, AHW_EVENT, AHW_N };
 extern int vk_ahead_on;
 // The in-place form's switches, read once by vk_ahead_init; every guard is 0 without lag. A/B: TOTK_SYNC_AHEAD_<NAME>.
 // msync: the mirror syncs copy the synced pages into staging on the CPU at submit (vk_memory.c vk_mem_mirror_prologue);
-// wbmerge: every GPU write into a mirror goes back through the word merge, not only a shader's (vk_memory.c gpu_wrote);
+// wbmerge: every GPU write into a mirror goes back through the word merge, not only a shader's (vk_wback.c wb_note);
 // deswz: a texture re-uploaded after the CPU rewrote it takes the CPU deswizzle (vk_texture.c upload_gpu); reads: an
-// invalidate of a range not read lately waits for the pending GPU write into it (vk_memory.c ahead_read);
+// invalidate of a range not read lately waits for the pending GPU write into it (vk_memory.c game_reads);
 // oneshot: a one-off small target is waited for, up to its value (vk_ahead_oneshot); queries (default 0): so is a
 // samples-passed report; parts: the mirror ranges a part of a submission wrote are merged back at the part's end, and
 // the waits for a GPU write wait for that part, not the whole value (vk_memory.c vk_mem_mirror_part_end); mask (with
 // msync): an earlier value's word merges mark the words they wrote in a change mask, and a staged sync of a range it
-// still writes back into copies past those words on the GPU instead of waiting (vk_memory.c stage_ranges).
+// still writes back into copies past those words on the GPU instead of waiting (vk_mirror.c judge).
 typedef struct { int lag, msync, wbmerge, deswz, reads, oneshot, queries, parts, mask; } VkAheadGuards;
 extern VkAheadGuards vk_ahead_g;
-void vk_ahead_init(void);   // vk_memory.c mirror_mode, once at device start, shadow mode known: reads TOTK_SYNC_AHEAD
+void vk_ahead_init(void);   // vk_memory.c memory_mode, once at device start, shadow mode known: reads TOTK_SYNC_AHEAD
 // The newest value in (lo, hi] whose GPU result the game reads right after the frame wait (0: none): the in-place
 // frame wait waits up to it. Game thread.
 uint64_t vk_ahead_oneshot(uint64_t lo, uint64_t hi);

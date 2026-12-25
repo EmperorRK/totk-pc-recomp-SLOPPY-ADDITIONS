@@ -357,7 +357,7 @@ static int create_device(void) {
     uint32_t n_ext = 0;
     for (size_t i = 0; i < sizeof k_required_ext / sizeof *k_required_ext; i++) ext[n_ext++] = k_required_ext[i];
     // VK_EXT_external_memory_host is optional: without it (or with TOTK_VK_NO_HOST_IMPORT=1, which tests that path on
-    // any GPU) CPU-visible pools get shadow storage (vk_memory.c mirror_mode).
+    // any GPU) CPU-visible pools get shadow storage (vk_memory.c memory_mode).
     const char *no_import = cfg_get("TOTK_VK_NO_HOST_IMPORT");
     g_vk.has_external_memory_host = has_ext(ep, ne, VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME) &&
                                    !(no_import && *no_import && strcmp(no_import, "0"));

@@ -1,12 +1,12 @@
 #version 450
-// Word merges of a VRAM mirror (vk_memory.c). One invocation per 32-bit word of the listed ranges; ranges are sorted by
+// Word merges of a VRAM mirror (vk_wback.c). One invocation per 32-bit word of the listed ranges; ranges are sorted by
 // their first invocation (x: word offset in the mirror-side binding, y: word offset in the other side's binding, z:
 // words, w: first invocation). Change-mask bit b covers the pool's word b; wbase is the pool word at x = 0.
-// - Write-back (mode 0, 1: wb_merge_record): copies a word of what the GPU left in the mirror (Post) into the pool's
+// - Write-back (mode 0, 1: merge): copies a word of what the GPU left in the mirror (Post) into the pool's
 //   imported buffer (Dst, guest memory) only where it differs from the snapshot taken before the GPU work (Pre), so
 //   words the GPU did not change keep what the CPU wrote meanwhile. Mode 1 also sets the word's bit in the value's
 //   change mask.
-// - Staged sync (mode 2: stage_masked): copies the CPU's staged words (Post) into the mirror (Dst), except the words an
+// - Staged sync (mode 2: wb_copy_past): copies the CPU's staged words (Post) into the mirror (Dst), except the words an
 //   earlier value's write-back changed (their bit in that value's change mask): the staging read guest memory before
 //   that write-back landed, and the mirror already holds those GPU words.
 layout(local_size_x = 64) in;

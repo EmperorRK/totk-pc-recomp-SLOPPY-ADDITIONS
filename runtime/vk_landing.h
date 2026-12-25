@@ -8,7 +8,7 @@
 
 // The submission `value` writes [lo, hi). part: the number of the part whose end says the bytes are there, 0 when it is
 // not known, so only the whole value tells. Parts are numbered in queue order, across submissions too.
-// plain: the write is not in the submission's change mask (vk_memory.c, "change masks").
+// plain: the write is not in the submission's change mask (vk_wback.c, "masks").
 void land_put(uint64_t lo, uint64_t hi, uint64_t value, uint64_t part, int plain);
 
 typedef struct {
