@@ -70,6 +70,12 @@ int main(void) {
     ArmorEffectList masks[ARMOR_PARTS] = {list(2, "MaskAll", "MaskLynel"), list(1, "NoBurning"), list(1, "MaskBokoblin")};
     CHECK(armor_effects_merge(have, 1, masks, out) == 3 && out[1].effect == ID(MaskAll) && out[1].level == 2 && out[2].effect == ID(NoBurning));
 
+    // climbing faster sideways joins the row of climbing faster, as on ZGW's Ravio's Bunny Suit Ears
+    ArmorEffectList ears[ARMOR_PARTS] = {list(2, "ClimbSpeedUp", "ClimbSpeedUpOnlyHorizontaly"), list(0), list(1, "ClimbSpeedUpOnlyHorizontaly")};
+    ArmorEffectEntry climb[4] = {{ID(ClimbSpeedUp), 1, 0, 0}};
+    CHECK(armor_effects_merge(climb, 1, ears, out) == 1 && out[0].effect == ID(ClimbSpeedUp) && out[0].level == 2);
+    CHECK(list_has(&ears[0], ID(ClimbSpeedUpOnlyHorizontaly)) && !same_effect(ID(ClimbSpeedUp), ID(DecreaseWallJumpStamina)));
+
     // full at the end
     ArmorEffectList many[ARMOR_PARTS];
     for (int p = 0; p < ARMOR_PARTS; p++) {
@@ -91,9 +97,28 @@ int main(void) {
         CHECK(icon < ICONS && (!armor_effect_native(i) || icon >= 0 || (i >= 35 && i <= 39)));
     }
 
-    // a level drawn as four rows at most, and the pane has to stand before anything shows
-    Still s = {0};
-    CHECK(still(&s, .5f, .5f, 1000000000ull) == 0 && still(&s, .5f, .5f, 1200000000ull) == 1 && still(&s, .6f, .5f, 1300000000ull) == 0);
+    // cover_box walks the parent chain and hides the box when any ancestor is invisible or faded out
+    static uint8_t parent[0xb0], child[0xb0];
+    const float map[4] = {1.f / 1920, .5f, -1.f / 1080, .5f};
+    float box[4];
+    *(uint64_t *)(child + PANE_PARENT) = (uintptr_t)parent;
+    *(float *)(child + PANE_SIZE) = 200; *(float *)(child + PANE_SIZE + 4) = 100;
+    child[PANE_FLAGS] = parent[PANE_FLAGS] = 1;
+    child[PANE_ALPHA] = parent[PANE_ALPHA] = 255;
+    float *m = (float *)(child + PANE_MTX);
+    m[0] = 1, m[5] = 1, m[3] = 0, m[7] = 0;
+    CHECK(cover_box((uintptr_t)child, map, box) && fabsf(box[0] - (960 - 100) / 1920.f) < 1e-5f);
+    parent[PANE_ALPHA] = 0;
+    CHECK(!cover_box((uintptr_t)child, map, box));
+    parent[PANE_ALPHA] = 255, parent[PANE_FLAGS] = 0;
+    CHECK(!cover_box((uintptr_t)child, map, box));
+    // the last view goes with the screen, however fresh it is
+    static uint8_t screen[SCR_STATE + 1];
+    CHECK(!armor_effects_live());
+    atomic_store(&view_ns, 1), atomic_store(&view_scr, (uintptr_t)screen);
+    CHECK(!armor_effects_live());
+    screen[SCR_STATE] = STATE_OPEN;
+    CHECK(armor_effects_live());
     printf("%d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
