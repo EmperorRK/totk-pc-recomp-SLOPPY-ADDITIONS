@@ -89,6 +89,20 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+## 1.9.2 — 2026-12-25
+
+In short: Share outfits as picture cards, make any surface glossy, and use several sound and effect mods together.
+
+Highlights:
+
+- **Outfit cards:** a portrait of Link that carries his whole outfit, dyes and ZGW colors in the picture, to share and load.
+- **Sound and effect mods work together:** every mod's own sounds and effects count now, not only the highest mod's.
+- **Gloss:** a slider for each type of item, and a key that makes the surface you look at satin, polished or wet.
+- **ZGW:** four more patches, chest mimics to choose, and poses on a key.
+- **Ray tracing:** smoother shadows on faces and legs, no more shade from hidden caves and no black patches in the grass.
+- **Companion:** share your mods as a list, start a profile from the desktop, and use a controller.
+- **Fixes:** steady armor effect icons, no more square blocks on lava falls, and no white patches on hair in the inventory.
+
 - **Auto-attach on a button:** with *Auto-attach to arrows* on, press A while aiming to take the material off the arrow
   or put the last one on again, without opening the quick menu (*F1 › Game › Gear*, `auto_attach`).
 - **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the
