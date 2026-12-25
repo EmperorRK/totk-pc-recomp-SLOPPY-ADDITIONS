@@ -159,14 +159,23 @@ class Patch:
             self.put(cave, [*(self.m.op() for _ in range(n)), RET])
 
     def large(self, hook):
-        """A cave in pieces: a skip, a load of a literal, a compare, a call or a callback of a function in another gap, and
-        maybe a jump into the next piece."""
+        """A cave in pieces: a skip, a load of a literal, a compare, a call or a callback of a function, and maybe a jump into
+        the next piece. The function lies in another gap, right in front of the cave, or in the cave: in the last two a
+        function starts in the middle of a stretch of new code."""
         rnd, m = self.rnd, self.m
-        target = None
-        if rnd.random() < 0.7 and (leaf := self.room(3)):
+        target = cave = None
+        where = rnd.choice(('none', 'gap', 'gap', 'front', 'inside'))
+        if where == 'front' and (block := self.room(15) or self.room(11)):
+            leaf, cave = block[:3], block[3:]
+        else:
+            leaf = self.room(3) if where == 'gap' else None
+        if leaf:
             self.put(leaf, [m.op(), m.op(), RET])
             target = leaf[0]
-        cave = self.room(12) or self.room(8)
+        cave = cave or self.room(12) or self.room(8)
+        inside = where == 'inside' and cave
+        if inside:
+            target = cave[-3 if len(cave) == 12 else -2]
         if not cave:
             if target:
                 self.words[target], = [m.op()]
@@ -189,7 +198,9 @@ class Patch:
             self.put(piece, [m.op(), branch(piece[1], back)])
         else:
             code.append(branch(at, back))
-        code += [m.op() for _ in range(len(cave) - len(code) - 1)]                # never run, and nothing goes there
+        code += [m.op() for _ in range(len(cave) - len(code) - 1)]                # run only as the function inside
+        if inside:
+            code[-1] = RET
         self.put(cave, [*code, rnd.getrandbits(32)])
 
 
