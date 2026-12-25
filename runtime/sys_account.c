@@ -22,7 +22,7 @@ static void read_or_make(void *user) {
     if (snprintf(path, sizeof path, "%s/account.uid", folder) >= (int)sizeof path) rt_fatal("account: the profile's path is too long");
     plat_file_mkdir_p(folder);
     if (!plat_dir_exists(folder)) rt_fatal("account: cannot create %s", folder);
-    if (plat_file_exists(path) && plat_file_size(path)) {   // an unreadable file (-1) must not be replaced by a new account
+    if (plat_file_exists(path)) {   // also an empty or unreadable one: never replaced by a new account
         uint64_t bytes = 0;
         uint8_t *file = plat_file_read(path, &bytes);
         if (file && bytes == sizeof uid) memcpy(&uid, file, sizeof uid);

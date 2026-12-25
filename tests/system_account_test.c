@@ -29,6 +29,8 @@ int main(void) {
     CHECK(refused(FILE_NAME " is damaged"), "a file cut short");
     put_file(FILE_NAME, "0123456789abcdefg", 17);
     CHECK(refused("is damaged"), "a longer file");
+    put_file(FILE_NAME, "", 0);                  // the file of a PC that lost its power
+    CHECK(refused("is damaged") && files[0].size == 0, "an empty file stays as it is");
     put_file(FILE_NAME, (char[16]){0}, 16);
     CHECK(refused("is damaged"), "a file of zeros");
     put_file(FILE_NAME, "", -1);
@@ -47,14 +49,10 @@ int main(void) {
     account_uid(uid);
     CHECK(!memcmp(uid, "0123456789abcdef", 16) && !log_has("new local"), "the account of the file");
     last_once->state = 0;
-    put_file(FILE_NAME, "", 0);                  // the file of a PC that lost its power
+    files[0].path[0] = 0;
     random_zeros = 2;
     account_uid(uid);
-    CHECK(log_has("new local account in " FILE_NAME) && files[0].size == 16 && !memcmp(files[0].data, uid, 16) && uid[0], "a new account, and its file");
-    files[0].path[0] = 0;
-    last_once->state = 0;
-    account_uid(uid);
-    CHECK(file_at(FILE_NAME) == 0 && !memcmp(files[0].data, uid, 16), "the first start");
+    CHECK(log_has("new local account in " FILE_NAME) && files[0].size == 16 && !memcmp(files[0].data, uid, 16) && uid[0], "the first start: a new account, and its file");
 
     UserHandle h[65], other;
     uint64_t got[3] = {1, 2, 3};
