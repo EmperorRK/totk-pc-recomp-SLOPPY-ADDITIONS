@@ -447,8 +447,8 @@ int frame_step_realtime(void);                             // the real-time step
 uint64_t frame_step_cap_ns(void);                          // with the real-time step: the shortest frame in ns
 double frame_step_limit_hz(void);                         // the frame rate the limit gives (overlay); 0 unknown
 uint64_t frame_bg_period_ns(void);                         // TOTK_BG_FPS while unfocused: the shortest present period, 0 none
-uint32_t fs_save_commit_count(void);                       // fs_host.c: save commits with changes so far (the game saved)
-uint32_t fs_save_load_count(void);                         // fs_host.c: the game's reads of a slot's progress.sav so far
+uint32_t fs_save_commit_count(void);                       // save_live.c: save commits with changes so far (the game saved)
+uint32_t fs_save_load_count(void);                         // save_live.c: the game's reads of a slot's progress.sav so far
 int gfx_world_to_screen(const float world[3], float out[2], float *dist);   // coop_view.c: a world position on the window
                                                            // (fractions), dist from the camera; 0 behind it or no camera
 int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before

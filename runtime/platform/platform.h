@@ -357,7 +357,7 @@ typedef struct { uint64_t volume, file_id, size, write_time, create_time; } Plat
 int plat_file_id(PlatFile *f, PlatFileId *out);
 const void *plat_file_map(PlatFile *f);                   // a read-only view of the whole file, kept until exit; NULL
 
-// ---- the host file system under the game's save data (fs_host.c). Calls that can fail return PLAT_FS_OK (0) or the
+// ---- the host file system under the game's save data (dirtree.c, fs_host.c). Calls that can fail return PLAT_FS_OK (0) or the
 // reason; other processes may open the same files meanwhile.
 enum { PLAT_FS_OK, PLAT_FS_NOT_FOUND, PLAT_FS_EXISTS, PLAT_FS_NOT_EMPTY, PLAT_FS_BUSY, PLAT_FS_XDEV, PLAT_FS_ERROR };
 enum { PLAT_FS_MISSING = -1, PLAT_FS_FILE, PLAT_FS_DIR, PLAT_FS_LINK };   // plat_fs_kind; LINK: a symbolic link or

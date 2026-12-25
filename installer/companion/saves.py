@@ -7,7 +7,7 @@ very same lock, so the game and a companion write can never run together: a busy
 companion write) runs. Only whether the lock is free is a fact; whether the file exists says nothing.
 
 A consistent copy while the game runs (PLAN-companion 3b item 3): the game swaps a finished commit in with renames
-(runtime/fs_host.c "save transactions"), so save/<uid> is always one whole commit, but a copy could straddle a swap.
+(runtime/save_store.h), so save/<uid> is always one whole commit, but a copy could straddle a swap.
 snapshot() records every file's identity (file id, size, modification time) and the folder's, copies, and checks them
 again; any change, or a file that vanished, means a commit landed: it tries again. save-tx/ (the working copy and
 staging) is never read.
@@ -341,7 +341,7 @@ def save_summary(root):
     return [slot_summary(d) for d in sorted(root.glob('slot_*')) if (d / 'progress.sav').is_file()]
 
 
-# ---- the backup store (runtime/fs_host.c "save backup store")
+# ---- the backup store (runtime/save_backup.h)
 
 REASONS = ('commit', 'boot', 'manual', 'pre-edit', 'pre-import', 'pre-restore', 'pre-update')
 
@@ -395,7 +395,7 @@ def backups(profile):
 
 
 def tree_hash(root):
-    """runtime/fs_host.c hash_tree: SHA-256 over sorted relative paths and contents, the root manifest.json and
+    """runtime/dirtree.c tree_hash: SHA-256 over sorted relative paths and contents, the root manifest.json and
     label.txt left out, so a companion copy and the game's own snapshot of one save hash alike."""
     s = hashlib.sha256()
     files = size = 0

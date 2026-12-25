@@ -7,7 +7,7 @@
 // OneShotAutoSaveMgrRequestAutoSave, 1.4.3 main+0x24fed3c): component 10 of the game's root is the AutoSaveMgr,
 // main+0x513ab8 says whether it would autosave now (a cutscene, an event, a fight or a recent autosave say no) and
 // main+0x1f8ed24 queues the request with kind 4, as that node does. The game then writes one of its autosave slots and
-// commits the save; fs_host.c reports the slot folder that commit wrote (fs_save_commits), and quicksave copies it to
+// commits the save; save_live.c reports the slot folder that commit wrote (fs_save_commits), and quicksave copies it to
 // <profile>/quicksave/slot, its name to <profile>/quicksave/slot.txt. A toast at the top of the picture says "Game
 // saved" (ui/menu.cpp menu_toast), or why nothing was saved.
 //

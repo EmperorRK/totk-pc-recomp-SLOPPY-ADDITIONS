@@ -4,34 +4,29 @@
 // handles go to the read-only backend (romfs.c); save, temporary and cache storage are host directories under the
 // profile directory (rt_config()->profile, default build/profile):
 //
-//   <profile>/save/<uid hi><uid lo>/   committed application save data, created on first use as the system launcher
-//                                      does for titles that declare save data
-//   <profile>/save-tx/                 the save mount's working copy and Commit's staging (section "save
-//                                      transactions")
-//   <profile>/save-backup/<time>-<reason>/
-//                                      automatic commit and boot save snapshots (each with manifest.json), plus
-//                                      protected manual/pre-* snapshots; legacy <time>/ folders count as commits
+//   <profile>/save, save-tx, save-backup   the save, its working copy and commits, the backups (save_store.h,
+//                                      save_backup.h); reached through save_live.h
 //   <profile>/temp/                    emptied at start
 //   <profile>/cache/<index>/           cache storage
 //   <profile>/sdcard/                  the SD card a mod plugin mounts (MountSdCard, under any mount name: Zonai
 //                                      Fieldworks keeps its settings and logs there); the game never mounts it
 //
-// The save mount is journaled as on Horizon: changes go to a working copy and become the committed save atomically at
-// Commit; a crash or an Unmount before Commit leaves the previous committed save. Commit returns at once and the copy
-// runs on a background thread (section "save transactions"); fs_save_flush lets the exit paths wait for it. Paths are
-// UTF-8 (platform.h plat_fs_*).
+// The save mount is journaled as on Horizon: changes become the save at Commit, all or none, and are lost without one.
+// Commit returns at once and works on another thread; fs_save_flush lets the exit paths wait for it. Paths are UTF-8
+// (platform.h plat_fs_*).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "cfg.h"
+#include "dirtree.h"
 #include "fs.h"
 #include "fs_table.h"
 #include "host.h"
 #include "platform/platform.h"
 #include "romfs_path.h"
-#include "sha256.h"
+#include "save_live.h"
 #include "vk_pad_photo.h"
 
 #define TOTK_APPLICATION_ID 0x0100f2c0115b6000ull
@@ -48,1154 +43,40 @@ enum { M_FREE, M_SAVE, M_TEMP, M_CACHE, M_SAVE_RO, M_SDCARD };
 
 typedef struct { int kind; char name[32]; char root[1024]; } Mount;
 typedef struct { PlatFile *h; int mode, save; } File;   // save: on a save-data mount, open for writing
-typedef struct { char *name; int kind; uint64_t size; } Listed;
-typedef struct { Listed *e; int n, mode, next; PlatMutex turn; } Dir;   // the entries at open; next is read under turn
+typedef struct { TreeList in; int mode, next; PlatMutex turn; } Dir;   // in: at open; next is read under turn
 
 static Mount mounts[NMOUNTS];
 FS_TABLE(files, File, NFILES);
 FS_TABLE(dirs, Dir, NDIRS);
 static PlatMutex lock = PLAT_MUTEX_INIT;
-static char profile[1024], save_root[1100], work_root[1100];
+static char profile[1024];
 static volatile int32_t storage_ready;
 
 static void need(int c, const char *m) {
     if (!c) rt_fatal("fs: %s", m);
 }
 
-// ---- directory listings: every entry but "." and "..", taken whole before the caller changes the directory.
-typedef struct { Listed *e; int n, cap; } Listing;
-
-static int listing_add(const char *name, int kind, uint64_t size, void *ctx) {
-    Listing *l = ctx;
-    if (l->n == l->cap) {
-        l->cap = l->cap ? l->cap * 2 : 16;
-        l->e = realloc(l->e, (size_t)l->cap * sizeof *l->e);
-        need(l->e != NULL, "directory listing");
-    }
-    l->e[l->n].name = strdup(name);
-    need(l->e[l->n].name != NULL, "directory listing");
-    l->e[l->n].kind = kind, l->e[l->n].size = size;
-    l->n++;
-    return 1;
-}
-
-static int list_dir(const char *dir, Listing *l) {
-    *l = (Listing){0};
-    return plat_fs_list(dir, listing_add, l);
-}
-
-static void listing_free(Listed *e, int n) {
-    for (int i = 0; i < n; i++) free(e[i].name);
-    free(e);
-}
-
-// dir/name in a malloc'd string.
-static char *join(const char *dir, const char *name) {
-    size_t n = strlen(dir), k = strlen(name);
-    char *p = malloc(n + k + 2);
-    need(p != NULL, "path allocation");
-    memcpy(p, dir, n);
-    p[n] = '/';
-    memcpy(p + n + 1, name, k + 1);
-    return p;
-}
-
-// Save in progress: a save-data file open for writing, or save data changed in the last 3 s and not committed yet
-// (TotK writes a slot's files back to back and then commits; between the files nothing is open for a moment).
-static volatile int32_t save_writers, save_dirty;
-static volatile int32_t save_loads;   // fs_save_load_count
-static volatile int64_t save_changed_ns;
-static void save_wait_commit(void);
-static void save_touched(void) {
-    save_wait_commit();   // every change to save data comes here first: none lands in a commit's snapshot
-    plat_xchg64(&save_changed_ns, (int64_t)plat_now_ns());
-    plat_xchg32(&save_dirty, 1);
-}
-int fs_save_busy(void) {
-    if (plat_cas32(&save_writers, 0, 0) > 0) return 1;
-    return plat_cas32(&save_dirty, 0, 0) &&
-           plat_now_ns() - (uint64_t)plat_cas64(&save_changed_ns, 0, 0) < 3000000000ull;
-}
-
-// ---- host directories
-static int make_dir(const char *p) {
-    if (plat_fs_is_dir(p)) return 1;
-    int e = plat_fs_mkdir(p);
-    return !e || (e == PLAT_FS_EXISTS && plat_fs_is_dir(p));
-}
-
-// p and every missing parent.
-static void make_dirs(const char *p) {
-    char buf[1100];
-    need(snprintf(buf, sizeof buf, "%s", p) < (int)sizeof buf, "profile path");
-    for (char *q = buf + 1; *q; q++)
-        if ((*q == '/' || *q == '\\') && q[-1] != ':') {
-            char c = *q;
-            *q = 0;
-            make_dir(buf);
-            *q = c;
-        }
-    if (!make_dir(buf)) rt_fatal("fs: cannot create directory %s", buf);
-}
-
-// The first path remove_tree could not delete and the OS error code, for the message of a fatal.
-static char remove_failed[1100];
-static int remove_error;
-static void remove_note(const char *path) {
-    if (*remove_failed) return;
-    snprintf(remove_failed, sizeof remove_failed, "%s", path);
-    remove_error = plat_fs_os_error();
-}
-
-// Remove a directory tree; a link (symbolic link, junction) is removed as a link, never followed. 0 also when
-// nothing is there.
-static int remove_tree(const char *path) {
-    int kind = plat_fs_kind(path);
-    if (kind == PLAT_FS_MISSING) return 0;
-    if (kind == PLAT_FS_FILE) {
-        if (!plat_fs_unlink(path)) return 0;
-        remove_note(path);
-        return -1;
-    }
-    if (kind == PLAT_FS_LINK) {   // a link to a file goes by unlink, a link to a directory by rmdir
-        if (!plat_fs_unlink(path) || !plat_fs_rmdir(path)) return 0;
-        remove_note(path);
-        return -1;
-    }
-    int bad = 0;
-    if (kind == PLAT_FS_DIR) {
-        Listing l;
-        list_dir(path, &l);
-        for (int i = 0; i < l.n; i++) {
-            char *child = join(path, l.e[i].name);
-            bad |= remove_tree(child);
-            free(child);
-        }
-        listing_free(l.e, l.n);
-    }
-    if (plat_fs_rmdir(path)) {
-        remove_note(path);
-        bad |= -1;
-    }
-    return bad;
-}
-
-// remove_tree, tried again every 50 ms for up to 2 s while another process (the previous run still exiting, a virus
-// scanner, a sync client) holds a file in the tree. The failing path and its OS error stay in remove_failed.
-#define MOVE_TRIES 40   // 2 s, also move_dir's
-static int remove_tree_retry(const char *path) {
-    for (int i = 0;; i++) {
-        *remove_failed = 0;
-        if (!remove_tree(path)) return 0;
-        if (i == MOVE_TRIES) return -1;
-        plat_sleep_ms(50);
-    }
-}
-
-// ---- save transactions
-// The save mount's root is a working copy, made from the newest save when the first save mount appears. Commit copies
-// it to a staging directory, which a rename makes a finished commit, and swaps that in for the committed save:
-//
-//   <profile>/save/<uid>/          committed save: what the next start loads when no finished commit waits
-//   <profile>/save-tx/work/        working copy, the save mount's root; deleted at the last Unmount and at start
-//   <profile>/save-tx/new/         Commit's staging copy of the working copy
-//   <profile>/save-tx/ready-<n>/   a finished commit not swapped in yet: the newest save
-//   <profile>/save-tx/old/         the committed save a Commit replaced, on its way to save-backup
-//
-// Commit: (1) copy work to new and flush every file (FlushFileBuffers) and directory, a file equal to the newest
-// save's as a hard link to it; (2) rename new to ready-<n>, the commit point, and delete the ready-<n> it supersedes;
-// (3) rename save/<uid> to old; (4) rename ready-<n> to save/<uid>; (5) move old to save-backup/<UTC time> and keep
-// the newest three. Every rename is durable (plat_fs_rename). Windows refuses (3) while any file under save/<uid> is
-// open, in this or another process (a virus scanner, Explorer's preview, a sync tool), and a folder an elevated run
-// made can refuse it too. ready-<n> then stays the newest save: later working copies are made from it, and the next
-// Commit and the next start try (3) to (5) again. The game's Commit returns 0 once the steps are queued; a thread runs
-// them (95-135 ms on the game thread before, in the 1.4.3 fight save) while every change to the working copy waits in
-// save_touched, and Unmount and the next Commit wait too. A crash in that time loses this Commit only, and a failed
-// one is logged instead of returned. The recovery rule at start (save_recover):
-//   new present          an unfinished copy: deleted (rollback). An older build renamed save/<uid> away before its
-//                        finished copy: with save/<uid> and ready-<n> absent, new is that copy and becomes save/<uid>;
-//   ready-<n> present    the highest n is the newest save and (3) to (5) run (roll forward); the others are deleted;
-//   save/<uid> absent    with no ready-<n> either, old goes back to save/<uid>.
-// Then old, if present, goes to save-backup, and work (changes no Commit took) is deleted.
-#define SAVE_BACKUPS_DEFAULT 3
-#define SAVE_BOOT_BACKUPS_DEFAULT 10
-#define COPY_CHUNK (1u << 20)
-
-static char tx_root[1100], backup_root[1100], new_root[1100], old_root[1100];
-static char save_uid_hex[33];   // active user UID as 32 lowercase hex digits (manifest.json "user")
-static char ready_root[1100];   // the newest finished commit not swapped in, empty when none
-static unsigned ready_seq;      // the highest ready-<n> this run made or found
-static PlatMutex tx_lock = PLAT_MUTEX_INIT;   // taken before lock, never inside it
-static int save_mounts;                  // M_SAVE mounts: the working copy exists while this is above 0
-
-// Probe hook: Commit stops at its tx_crash_at-th step (from 1) and leaves the disk as a process killed there would.
-static int tx_crash_at, tx_step, tx_dead, probe_inplace;
-static int crashed(void) {
-    if (tx_crash_at && ++tx_step == tx_crash_at) tx_dead = 1;
-    return tx_dead;
-}
-
-static int exists(const char *p) { return plat_fs_kind(p) != PLAT_FS_MISSING; }
-
-// Rename a directory, durably; retried every 50 ms, tries times in all, while another process (a virus scanner, the
-// indexer) holds a file in it. 0 on success, -2 when source and destination are on different filesystems, -1 otherwise.
-static int move_dir(const char *from, const char *to, int tries) {
-    for (int i = 0; i < tries; i++) {
-        int e = plat_fs_rename(from, to, 1);
-        if (!e) return 0;
-        if (e == PLAT_FS_XDEV) return -2;
-        if (e != PLAT_FS_BUSY) return -1;
-        plat_sleep_ms(50);
-    }
-    return -1;
-}
-
-// Copy one file; the source may be open for writing (a save file the game has not closed). 0 on success.
-static int copy_file(const char *src, const char *dst, int durable, uint64_t *bytes) {
-    PlatFile *in = plat_fs_open(src, 0, NULL);
-    if (!in) return -1;
-    PlatFile *out = plat_fs_create(dst, NULL);
-    if (!out) {
-        plat_file_close(in);
-        return -1;
-    }
-    uint8_t *buf = malloc(COPY_CHUNK);
-    need(buf != NULL, "copy buffer");
-    int ok = 1;
-    for (uint64_t at = 0;;) {
-        int64_t got = plat_file_pread(in, buf, COPY_CHUNK, at);
-        if (got < 0) ok = 0;
-        if (!ok || !got) break;
-        if (plat_file_pwrite(out, buf, (uint32_t)got, at) != got) ok = 0;
-        if (!ok) break;
-        at += (uint64_t)got;
-        *bytes += (uint64_t)got;
-    }
-    if (ok && durable) ok = plat_file_fsync(out);
-    free(buf);
-    plat_file_close(in);
-    plat_file_close(out);
-    return ok ? 0 : -1;
-}
-
-// Whether files a and b hold the same bytes; 0 when either cannot be read.
-static int same_file(const char *a, const char *b) {
-    PlatFile *h[2] = {plat_fs_open(a, 0, NULL), plat_fs_open(b, 0, NULL)};
-    PlatFileId ia, ib;
-    int same = h[0] && h[1] && plat_file_id(h[0], &ia) && plat_file_id(h[1], &ib) && ia.size == ib.size;
-    uint8_t *buf = same ? malloc(2 * (size_t)COPY_CHUNK) : NULL;
-    if (same) need(buf != NULL, "compare buffer");
-    for (uint64_t at = 0; same;) {
-        int64_t ga = plat_file_pread(h[0], buf, COPY_CHUNK, at), gb = plat_file_pread(h[1], buf + COPY_CHUNK, COPY_CHUNK, at);
-        if (ga < 0 || ga != gb || memcmp(buf, buf + COPY_CHUNK, (size_t)ga)) same = 0;
-        else if (!ga) break;
-        at += (uint64_t)ga;
-    }
-    free(buf);
-    for (int i = 0; i < 2; i++)
-        if (h[i]) plat_file_close(h[i]);
-    return same;
-}
-
-// The folder of the save (slot_00 ...) whose file the running commit wrote first, for quick save (fs_save_commits):
-// note_changed takes the first path component under new_root of each file copy_tree copies instead of linking.
-static char changed_slot[64], last_slot[64];
-static uint32_t commits;   // commits that changed a file, under tx_lock
-static void note_changed(const char *dst) {
-    size_t n = strlen(new_root);
-    if (changed_slot[0] || !n || strncmp(dst, new_root, n) || dst[n] != '/') return;
-    const char *rel = dst + n + 1, *sl = strchr(rel, '/');
-    size_t len = sl ? (size_t)(sl - rel) : sizeof changed_slot;
-    if (len < sizeof changed_slot) memcpy(changed_slot, rel, len), changed_slot[len] = 0;
-}
-
-// Copy the tree src to dst, which must not exist; links are skipped. durable: every file is flushed, and every
-// directory as far as the file system allows. base (or NULL): the committed save; a file whose bytes equal base's file
-// at the same path becomes a hard link to it instead of a copy (*nunchanged counts equal files even if the link falls back to copying), as committed files are never written in
-// place (the game writes the working copy). A save commit then writes the 3-4 files of the slot the game saved instead
-// of all 82 (300-380 ms of flushes on the game thread). 0 on success.
-static int copy_tree(const char *src, const char *dst, const char *base, int durable, int *nfiles, int *nunchanged,
-                     uint64_t *bytes) {
-    if (plat_fs_mkdir(dst)) return -1;
-    Listing l;
-    if (list_dir(src, &l)) {
-        listing_free(l.e, l.n);
-        return -1;
-    }
-    int bad = 0;
-    for (int i = 0; i < l.n && !bad; i++) {
-        if (l.e[i].kind == PLAT_FS_LINK) continue;
-        char *s = join(src, l.e[i].name), *d = join(dst, l.e[i].name);
-        char *b = base ? join(base, l.e[i].name) : NULL;
-        if (b && !exists(b)) free(b), b = NULL;
-        if (l.e[i].kind == PLAT_FS_DIR) bad = copy_tree(s, d, b, durable, nfiles, nunchanged, bytes);
-        else {
-            int equal = b && same_file(s, b);
-            if (!equal || plat_fs_link(b, d)) bad = copy_file(s, d, durable, bytes);
-            if (equal) ++*nunchanged;   // equal copies count even across volumes
-            else note_changed(d);
-            *nfiles += !bad;
-            if (!bad && durable && crashed()) bad = -1;
-        }
-        free(s);
-        free(d);
-        free(b);
-    }
-    listing_free(l.e, l.n);
-    if (!bad && durable) plat_fs_sync_dir(dst);
-    return bad;
-}
-
-static int listed_cmp(const void *a, const void *b) {
-    return strcmp(((const Listed *)a)->name, ((const Listed *)b)->name);
-}
-
-// Whether paths a and b are one file (hard links of it).
-static int same_inode(const char *a, const char *b) {
-    PlatFile *h[2] = {plat_fs_open(a, 0, NULL), plat_fs_open(b, 0, NULL)};
-    PlatFileId ia, ib;
-    int same = h[0] && h[1] && plat_file_id(h[0], &ia) && plat_file_id(h[1], &ib) && ia.volume == ib.volume &&
-               ia.file_id == ib.file_id;
-    for (int i = 0; i < 2; i++)
-        if (h[i]) plat_file_close(h[i]);
-    return same;
-}
-
-// Whether tree a holds the names and kinds of tree b and each file has identical contents: what copy_tree makes from a
-// working copy whose every file equals base's.
-static int same_tree(const char *a, const char *b) {
-    Listing la, lb;
-    int ea = list_dir(a, &la), eb = list_dir(b, &lb);
-    int same = !ea && !eb && la.n == lb.n;
-    if (same) {
-        qsort(la.e, (size_t)la.n, sizeof *la.e, listed_cmp);
-        qsort(lb.e, (size_t)lb.n, sizeof *lb.e, listed_cmp);
-    }
-    for (int i = 0; same && i < la.n; i++) {
-        same = !strcmp(la.e[i].name, lb.e[i].name) && la.e[i].kind == lb.e[i].kind && la.e[i].kind != PLAT_FS_LINK;
-        if (!same) break;
-        char *pa = join(a, la.e[i].name), *pb = join(b, lb.e[i].name);
-        same = la.e[i].kind == PLAT_FS_DIR ? same_tree(pa, pb) : (same_inode(pa, pb) || same_file(pa, pb));
-        free(pa);
-        free(pb);
-    }
-    listing_free(la.e, la.n);
-    listing_free(lb.e, lb.n);
-    return same;
-}
-
-// ---- save backup store (<profile>/save-backup/<UTC time>-<reason>/ + manifest.json)
-// Categories: commit (including legacy <UTC time> folders with no reason suffix), boot, and protected safety/manual
-// snapshots (manual, pre-edit, pre-import, pre-restore, pre-update). Commit retention prunes only commit entries; boot
-// retention prunes only boot entries; protected and player-named folders are never pruned.
-enum { BK_NONE = 0, BK_COMMIT, BK_BOOT, BK_PROTECTED };
-
-static int save_backups_limit(void) {
-    int n = cfg_int("TOTK_SAVE_BACKUPS");
-    if (n < 1) n = SAVE_BACKUPS_DEFAULT;
-    return n > 50 ? 50 : n;
-}
-
-static int save_boot_backups_limit(void) {
-    const char *v = cfg_get("TOTK_SAVE_BOOT_BACKUPS");
-    if (!v || !*v) return SAVE_BOOT_BACKUPS_DEFAULT;
-    int n = cfg_int("TOTK_SAVE_BOOT_BACKUPS");
-    return n < 0 ? 0 : n > 50 ? 50 : n;
-}
-
-// Parse a backup folder name: YYYYMMDD-HHMMSS-mmm[-NNN][-<reason>]. Returns BK_* (BK_NONE for player-named or invalid
-// folders). *legacy is set to 1 for pre-C03 timestamp-only folders (counted as BK_COMMIT).
-static int backup_parse(const char *s, int *legacy) {
-    if (legacy) *legacy = 0;
-    const char *digits = "0123456789";
-    if (strspn(s, digits) != 8 || s[8] != '-' || strspn(s + 9, digits) != 6 || s[15] != '-' ||
-        strspn(s + 16, digits) != 3) return BK_NONE;
-    int year, month, day, hour, minute, second;
-    if (sscanf(s, "%4d%2d%2d-%2d%2d%2d", &year, &month, &day, &hour, &minute, &second) != 6) return BK_NONE;
-    static const int days[] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    int leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    if (!year || month < 1 || month > 12 || day < 1 || day > days[month] + (month == 2 && leap) ||
-        hour > 23 || minute > 59 || second > 59) return BK_NONE;
-    if (!s[19]) {
-        if (legacy) *legacy = 1;
-        return BK_COMMIT;
-    }
-    if (s[19] != '-' || !s[20]) return BK_NONE;
-    const char *p = s + 20;
-    if (p[0] >= '0' && p[0] <= '9') {
-        // Collisions use -001, -002, ...; older builds used -1, -2, ...
-        size_t n = strspn(p, digits);
-        if (!n || n > 18) return BK_NONE;
-        if (p[0] == '0' && !(n == 3 && strncmp(p, "000", 3) != 0)) return BK_NONE;
-        p += n;
-        if (!*p) {
-            if (legacy) *legacy = 1;
-            return BK_COMMIT;
-        }
-        if (*p != '-') return BK_NONE;
-        p++;
-    }
-    if (!strcmp(p, "commit")) return BK_COMMIT;
-    if (!strcmp(p, "boot")) return BK_BOOT;
-    if (!strcmp(p, "manual") || !strcmp(p, "pre-edit") || !strcmp(p, "pre-import") || !strcmp(p, "pre-restore") ||
-        !strcmp(p, "pre-update")) return BK_PROTECTED;
-    return BK_NONE;
-}
-
-static int backup_name(const char *s) {
-    int k = backup_parse(s, NULL);
-    return k == BK_COMMIT || k == BK_BOOT;
-}
-
-// Only called on validated names. Order equal timestamps by collision number: -1000 follows -999,
-// and older unpadded numbers such as -9 precede -010.
-static unsigned long long backup_number(const char *name) {
-    if (name[19] != '-' || name[20] < '0' || name[20] > '9') return 0;
-    return strtoull(name + 20, NULL, 10);
-}
-
-typedef struct { char name[64]; int kind, legacy; } BackupEntry;
-typedef struct { BackupEntry *e; int n; } BackupList;
-
-static int backup_cmp(const void *a, const void *b) {
-    const char *sa = a, *sb = b;
-    int cmp = strncmp(sa, sb, 19);
-    if (cmp) return cmp;
-    unsigned long long x = backup_number(sa), y = backup_number(sb);
-    return x == y ? strcmp(sa, sb) : x < y ? -1 : 1;
-}
-
-static int backup_entry_cmp(const void *a, const void *b) {
-    return backup_cmp(((const BackupEntry *)a)->name, ((const BackupEntry *)b)->name);
-}
-
-// List all valid snapshot folders in backup_root (oldest first). Returns 0 on success, -1 on listing failure
-// (rotation must neither choose a name nor prune from an incomplete listing).
-static int backup_list(BackupList *out) {
-    out->e = NULL, out->n = 0;
-    Listing l;
-    if (list_dir(backup_root, &l)) {
-        listing_free(l.e, l.n);
-        return -1;
-    }
-    BackupEntry *e = l.n ? malloc((size_t)l.n * sizeof *e) : NULL;
-    if (l.n && !e) { listing_free(l.e, l.n); return -1; }
-    int n = 0;
-    for (int i = 0; i < l.n; i++) {
-        if (l.e[i].kind != PLAT_FS_DIR || strlen(l.e[i].name) >= sizeof e[0].name) continue;
-        int leg = 0, k = backup_parse(l.e[i].name, &leg);
-        if (k != BK_NONE) {
-            strcpy(e[n].name, l.e[i].name);
-            e[n].kind = k, e[n].legacy = leg;
-            n++;
-        }
-    }
-    listing_free(l.e, l.n);
-    if (n > 1) qsort(e, (size_t)n, sizeof *e, backup_entry_cmp);
-    out->e = e, out->n = n;
-    return 0;
-}
-
-static int listed_name_cmp(const void *a, const void *b) {
-    return strcmp(((const Listed *)a)->name, ((const Listed *)b)->name);
-}
-
-// Deterministic SHA-256 over a save directory's relative paths and file contents (ignores timestamps and root
-// manifest.json). Returns 0 on success, -1 on I/O error.
-static int hash_dir_rec(Sha256 *s, const char *dir, const char *rel, int *files, uint64_t *bytes) {
-    Listing l;
-    if (list_dir(dir, &l)) { listing_free(l.e, l.n); return -1; }
-    if (l.n > 1) qsort(l.e, (size_t)l.n, sizeof *l.e, listed_name_cmp);
-    int bad = 0;
-    uint8_t *buf = NULL;
-    for (int i = 0; i < l.n && !bad; i++) {
-        const char *name = l.e[i].name;
-        if (l.e[i].kind == PLAT_FS_LINK) continue;
-        if (!*rel && !strcmp(name, "manifest.json")) continue;
-        size_t rlen = (*rel ? strlen(rel) + 1 : 0) + strlen(name) + 1;
-        char *subrel = malloc(rlen);
-        char *full = join(dir, name);
-        if (!subrel) { free(full); bad = -1; break; }
-        if (*rel) snprintf(subrel, rlen, "%s/%s", rel, name);
-        else strcpy(subrel, name);
-        if (l.e[i].kind == PLAT_FS_DIR) {
-            bad = hash_dir_rec(s, full, subrel, files, bytes);
-        } else {
-            PlatFile *f = plat_file_open(full);
-            PlatFileId id;
-            if (!f || !plat_file_id(f, &id)) {
-                if (f) plat_file_close(f);
-                bad = -1;
-            } else {
-                sha256_update(s, "F", 2);
-                sha256_update(s, subrel, strlen(subrel) + 1);
-                uint8_t szle[8];
-                for (int b = 0; b < 8; b++) szle[b] = (uint8_t)(id.size >> (b * 8));
-                sha256_update(s, szle, 8);
-                if (!buf) buf = malloc(65536);
-                if (!buf) bad = -1;
-                for (uint64_t off = 0; !bad && off < id.size;) {
-                    uint32_t want = id.size - off > 65536 ? 65536 : (uint32_t)(id.size - off);
-                    int64_t got = plat_file_pread(f, buf, want, off);
-                    if (got <= 0) bad = -1;
-                    else sha256_update(s, buf, (size_t)got), off += (uint64_t)got;
-                }
-                plat_file_close(f);
-                if (!bad) (*files)++, *bytes += id.size;
-            }
-        }
-        free(subrel);
-        free(full);
-    }
-    free(buf);
-    listing_free(l.e, l.n);
-    return bad;
-}
-
-static int hash_tree(const char *root, char hex_out[65], int *files_out, uint64_t *bytes_out) {
-    Sha256 s;
-    sha256_init(&s);
-    int files = 0;
-    uint64_t bytes = 0;
-    if (hash_dir_rec(&s, root, "", &files, &bytes)) return -1;
-    uint8_t dig[32];
-    sha256_final(&s, dig);
-    static const char hx[] = "0123456789abcdef";
-    for (int i = 0; i < 32; i++) hex_out[2 * i] = hx[dig[i] >> 4], hex_out[2 * i + 1] = hx[dig[i] & 15];
-    hex_out[64] = 0;
-    if (files_out) *files_out = files;
-    if (bytes_out) *bytes_out = bytes;
-    return 0;
-}
-
-static const char *game_version_str(void) {
-    return rt_game_version == 143 ? "1.4.3" : rt_game_version == 121 ? "1.2.1" : "unknown";
-}
-
-// Write <dir>/manifest.json durably before publishing <dir> into save-backup/. Returns 0 on success.
-static int write_manifest(const char *dir, const char *reason, const char *created_utc, const char *uid_hex,
-                          const char *hash_hex, int files, uint64_t bytes) {
-    char body[1024];
-    int n = snprintf(body, sizeof body,
-                     "{\n"
-                     "  \"format\": 1,\n"
-                     "  \"reason\": \"%s\",\n"
-                     "  \"created_utc\": \"%s\",\n"
-                     "  \"user\": \"%s\",\n"
-                     "  \"game_version\": \"%s\",\n"
-                     "  \"hash\": \"%s\",\n"
-                     "  \"files\": %d,\n"
-                     "  \"size\": %llu\n"
-                     "}\n",
-                     reason, created_utc, uid_hex, game_version_str(), hash_hex, files, (unsigned long long)bytes);
-    if (n <= 0 || n >= (int)sizeof body) return -1;
-    char *path = join(dir, "manifest.json");
-    int ok = plat_file_write(path, body, (size_t)n) && plat_file_flush(path);
-    free(path);
-    return ok ? 0 : -1;
-}
-
-// Minimal JSON string field extractor for manifest.json ("key": "value"). Returns 1 on match.
-static int json_str_field(const char *json, const char *key, char *out, size_t cap) {
-    char pat[64];
-    snprintf(pat, sizeof pat, "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return 0;
-    p += strlen(pat);
-    while (*p == ' ' || *p == '\t' || *p == ':' || *p == '\r' || *p == '\n') p++;
-    if (*p != '"') return 0;
-    p++;
-    size_t n = 0;
-    while (*p && *p != '"' && *p != '\\' && n + 1 < cap) out[n++] = *p++;
-    if (*p != '"') return 0;
-    out[n] = 0;
-    return 1;
-}
-
-// Read a complete snapshot's hash from <dir>/manifest.json for want_uid. Returns 1 when complete and user matches,
-// 0 when missing/invalid or belonging to another user (*wrong_user = 1).
-static int read_manifest_hash(const char *dir, const char *want_uid, char hash_out[65], int *wrong_user) {
-    if (wrong_user) *wrong_user = 0;
-    char *path = join(dir, "manifest.json");
-    uint64_t sz = 0;
-    uint8_t *raw = plat_file_read(path, &sz);
-    free(path);
-    if (!raw || sz == 0 || sz > 16384) { free(raw); return 0; }
-    char *txt = malloc((size_t)sz + 1);
-    if (!txt) { free(raw); return 0; }
-    memcpy(txt, raw, (size_t)sz);
-    txt[sz] = 0;
-    free(raw);
-    int ok = 0;
-    if (strstr(txt, "\"format\"") && strstr(txt, ": 1")) {
-        char user[64] = "", hash[72] = "";
-        if (json_str_field(txt, "user", user, sizeof user) && *want_uid && strcmp(user, want_uid) != 0) {
-            if (wrong_user) *wrong_user = 1;
-        } else if (json_str_field(txt, "hash", hash, sizeof hash) && strlen(hash) == 64) {
-            memcpy(hash_out, hash, 65);
-            ok = 1;
-        }
-    }
-    free(txt);
-    return ok;
-}
-
-// Pick a snapshot folder name "<UTC>[-NNN]-<reason>" sorting strictly after every existing commit/boot snapshot
-// (and avoiding collisions with any folder in backup_root), plus ISO-8601 UTC timestamp for manifest.json.
-static void next_backup_name(const BackupList *bl, const char *reason, char name[64], char created_utc[32]) {
-    uint64_t ns = plat_unix_time_ns();
-    struct tm t;
-    plat_gmtime((int64_t)(ns / 1000000000u), &t);
-    unsigned ms = (unsigned)(ns / 1000000u % 1000u);
-    snprintf(created_utc, 32, "%04d-%02d-%02dT%02d:%02d:%02d.%03uZ", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
-             t.tm_hour, t.tm_min, t.tm_sec, ms);
-    char base[24];
-    snprintf(base, sizeof base, "%04d%02d%02d-%02d%02d%02d-%03u", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday,
-             t.tm_hour, t.tm_min, t.tm_sec, ms);
-    const char *newest = NULL;
-    for (int i = bl->n - 1; i >= 0; i--) {
-        if (bl->e[i].kind == BK_COMMIT || bl->e[i].kind == BK_BOOT) { newest = bl->e[i].name; break; }
-    }
-    unsigned long long seq = 0;
-    if (newest && strncmp(base, newest, 19) <= 0) {
-        snprintf(base, sizeof base, "%.19s", newest);
-        seq = backup_number(newest) + 1;
-    }
-    for (int tries = 0; tries < 1000; tries++, seq++) {
-        if (seq) snprintf(name, 64, "%s-%03llu-%s", base, seq, reason);
-        else snprintf(name, 64, "%s-%s", base, reason);
-        char *probe = join(backup_root, name);
-        int taken = exists(probe);
-        free(probe);
-        if (!taken) return;
-    }
-}
-
-// Prune only snapshots of `kind` (BK_COMMIT or BK_BOOT) beyond `keep`. Protected and other categories stay untouched.
-static void prune_backups(int kind, int keep) {
-    BackupList bl;
-    if (backup_list(&bl)) {
-        rt_log("fs: cannot list save-backup; no backups pruned");
-        return;
-    }
-    int total = 0;
-    for (int i = 0; i < bl.n; i++)
-        if (bl.e[i].kind == kind) total++;
-    for (int i = 0; i < bl.n && total > keep; i++) {
-        if (bl.e[i].kind != kind) continue;
-        char *p = join(backup_root, bl.e[i].name);
-        remove_tree(p);
-        free(p);
-        total--;
-    }
-    free(bl.e);
-}
-
-// Move old to save-backup/<UTC time>-commit with manifest.json and prune only commit backups past TOTK_SAVE_BACKUPS.
-static void rotate_backup(void) {
-    if (!exists(old_root)) return;
-    BackupList bl;
-    if (backup_list(&bl)) {
-        rt_log("fs: cannot list save-backup; the replaced save stays in save-tx/old for a later retry");
-        return;
-    }
-    char name[64], created_utc[32];
-    next_backup_name(&bl, "commit", name, created_utc);
-    free(bl.e);
-    char hash_hex[65] = "";
-    int nfiles = 0;
-    uint64_t nbytes = 0;
-    if (!hash_tree(old_root, hash_hex, &nfiles, &nbytes))
-        write_manifest(old_root, "commit", created_utc, save_uid_hex, hash_hex, nfiles, nbytes);
-    char *dst = join(backup_root, name);
-    if (move_dir(old_root, dst, MOVE_TRIES)) {
-        rt_log("fs: cannot move the replaced save to save-backup; deleted");
-        remove_tree(old_root);
-    }
-    free(dst);
-    prune_backups(BK_COMMIT, save_backups_limit());
-}
-
-// The newest save: the finished commit waiting to be swapped in, else the committed save.
-static const char *newest_save(void) { return *ready_root ? ready_root : save_root; }
-
-// Startup boot snapshot (after journal recovery, before first mount): hash committed save by relative paths and
-// contents, compare with the newest complete snapshot for this user across all reasons, and publish a boot snapshot
-// with manifest.json only when changed. Always cleans up any interrupted staging directory first.
-static void save_boot_snapshot(void) {
-    char staging[1200];
-    snprintf(staging, sizeof staging, "%s/boot-staging", tx_root);
-    if (exists(staging)) remove_tree_retry(staging);
-    int keep = save_boot_backups_limit();
-    if (keep <= 0) return;
-    const char *src = newest_save();
-    if (!exists(src)) return;
-    char cur_hash[65];
-    int nfiles = 0;
-    uint64_t nbytes = 0;
-    if (hash_tree(src, cur_hash, &nfiles, &nbytes) || nfiles == 0) return;
-    BackupList bl;
-    if (backup_list(&bl)) {
-        rt_log("fs: cannot list save-backup; boot snapshot skipped");
-        return;
-    }
-    // Find the newest complete snapshot for this user across all reasons (commit, boot, manual, pre-*).
-    for (int i = bl.n - 1; i >= 0; i--) {
-        char *dir = join(backup_root, bl.e[i].name);
-        char prev_hash[65] = "";
-        int wrong_user = 0, complete = read_manifest_hash(dir, save_uid_hex, prev_hash, &wrong_user);
-        if (!complete && !wrong_user && bl.e[i].legacy) {
-            int lf = 0;
-            uint64_t lb = 0;
-            complete = !hash_tree(dir, prev_hash, &lf, &lb) && lf > 0;
-        }
-        free(dir);
-        if (wrong_user) continue;
-        if (!complete) continue;
-        if (!strcmp(prev_hash, cur_hash)) {
-            rt_log("fs: boot snapshot skipped (save matches %s)", bl.e[i].name);
-            free(bl.e);
-            return;
-        }
-        break;   // newest complete snapshot for this user differs: take a new boot snapshot
-    }
-    char name[64], created_utc[32];
-    next_backup_name(&bl, "boot", name, created_utc);
-    free(bl.e);
-    int cn = 0, clinked = 0;
-    uint64_t cbytes = 0;
-    if (copy_tree(src, staging, src, 1, &cn, &clinked, &cbytes) ||
-        write_manifest(staging, "boot", created_utc, save_uid_hex, cur_hash, nfiles, nbytes)) {
-        rt_log("fs: boot snapshot staging failed; skipped");
-        remove_tree_retry(staging);
-        return;
-    }
-    char *dst = join(backup_root, name);
-    if (move_dir(staging, dst, MOVE_TRIES)) {
-        rt_log("fs: cannot publish boot snapshot %s; skipped", name);
-        remove_tree_retry(staging);
-    } else {
-        rt_log("fs: boot snapshot %s (%d files, %.1f MiB)", name, nfiles, nbytes / 1048576.0);
-        prune_backups(BK_BOOT, keep);
-    }
-    free(dst);
-}
-
-// Steps (3) to (5): swap the finished commit ready_root in for the committed save. 0 on success; on failure
-// ready_root stays the newest save. (3) is tried for 200 ms only: the commit is safe in ready_root, the next Commit
-// or start tries again, and the game's next change to its save data waits for this one.
-#define SWAP_TRIES 4
-static int unlink_retry(const char *p) {
-    for (int i = 0; i < SWAP_TRIES; i++) {
-        int e = plat_fs_unlink(p);
-        if (!e || e == PLAT_FS_NOT_FOUND) return 0;
-        if (e != PLAT_FS_BUSY) return -1;
-        plat_sleep_ms(50);
-    }
-    return -1;
-}
-static const Listed *find_listed(const Listing *l, const char *name) {
-    for (int i = 0; i < l->n; i++)
-        if (l->e[i].kind != PLAT_FS_LINK && !strcmp(l->e[i].name, name)) return &l->e[i];
-    return NULL;
-}
-// Sync dst's contents in place to match src without removing or unlinking dst itself (used when save_root is a
-// symlink/junction or on a different filesystem from save-tx). 0 on success.
-static int sync_tree(const char *src, const char *dst, int durable) {
-    Listing sl, dl;
-    if (list_dir(src, &sl)) return -1;
-    if (list_dir(dst, &dl)) { listing_free(sl.e, sl.n); return -1; }
-    int bad = 0;
-    for (int i = 0; i < dl.n && !bad; i++) {
-        const Listed *keep = find_listed(&sl, dl.e[i].name);
-        if (keep && keep->kind == dl.e[i].kind) continue;
-        char *d = join(dst, dl.e[i].name);
-        bad = dl.e[i].kind == PLAT_FS_DIR ? remove_tree_retry(d) : unlink_retry(d);
-        free(d);
-    }
-    uint64_t bytes = 0;
-    for (int i = 0; i < sl.n && !bad; i++) {
-        if (sl.e[i].kind == PLAT_FS_LINK) continue;
-        char *s = join(src, sl.e[i].name), *d = join(dst, sl.e[i].name);
-        if (sl.e[i].kind == PLAT_FS_DIR) {
-            if (!make_dir(d) || sync_tree(s, d, durable)) bad = -1;
-        } else if (plat_fs_kind(d) != PLAT_FS_FILE || !same_file(s, d)) {
-            int k = plat_fs_kind(d);
-            if (k != PLAT_FS_MISSING) bad = k == PLAT_FS_DIR ? remove_tree_retry(d) : unlink_retry(d);
-            if (!bad && plat_fs_link(s, d)) bad = copy_file(s, d, durable, &bytes);
-            if (!bad && durable && crashed()) bad = -1;
-        }
-        free(s);
-        free(d);
-    }
-    listing_free(sl.e, sl.n);
-    listing_free(dl.e, dl.n);
-    if (!bad && durable) plat_fs_sync_dir(dst);
-    return bad;
-}
-// An applied directory is garbage, but its presence also records that the previous sync finished.
-static int finish_applied(const char *applied, const char *marker) {
-    if (!exists(applied)) return 0;
-    if (exists(marker)) {
-        rotate_backup();
-        if (exists(old_root) || move_dir(marker, old_root, MOVE_TRIES)) return -1;
-        rotate_backup();
-    }
-    return remove_tree_retry(applied);
-}
-// The marker is itself the complete pre-sync backup. Publish it by rename before touching the target.
-static int swap_in_inplace(void) {
-    char marker[1200], staging[1200], applied[1200];
-    snprintf(marker, sizeof marker, "%s/inplace", tx_root);
-    snprintf(staging, sizeof staging, "%s/backup-staging", tx_root);
-    snprintf(applied, sizeof applied, "%s/applied", tx_root);
-    if (finish_applied(applied, marker)) return -1;
-    if (!exists(marker)) {
-        if (remove_tree_retry(staging)) return -1;
-        int n = 0, equal = 0;
-        uint64_t bytes = 0;
-        if (exists(save_root)) {
-            if (copy_tree(save_root, staging, NULL, 1, &n, &equal, &bytes)) return -1;
-        } else if (plat_fs_mkdir(staging)) return -1;
-        if (move_dir(staging, marker, MOVE_TRIES)) return -1;
-    }
-    if (crashed()) return -1;
-    if (!make_dir(save_root) || sync_tree(ready_root, save_root, 1)) {
-        char why[512];
-        plat_fs_busy_reason(save_root, why, sizeof why);
-        rt_log("fs: save commit: the committed save cannot be updated (%s); the commit waits in %s and the next "
-               "Commit or start retries", *why ? why : "a file in it is in use", ready_root);
-        return -1;
-    }
-    if (crashed()) return -1;
-    // Retire the complete staging tree atomically. Recovery only considers ready-* names.
-    if (move_dir(ready_root, applied, MOVE_TRIES)) return -1;
-    *ready_root = 0;
-    if (crashed()) return -1;
-    return finish_applied(applied, marker);
-}
-static int swap_in(void) {
-    if (!*ready_root) return 0;
-    rotate_backup();   // an old left by a failed (5): (3) needs its name
-    char marker[1200];
-    snprintf(marker, sizeof marker, "%s/inplace", tx_root);
-    if (probe_inplace || exists(marker) || plat_fs_kind(save_root) == PLAT_FS_LINK) return swap_in_inplace();
-    int mv = exists(save_root) ? move_dir(save_root, old_root, SWAP_TRIES) : 0;
-    if (mv == -2) return swap_in_inplace();
-    if (mv) {
-        char why[512];
-        plat_fs_busy_reason(save_root, why, sizeof why);
-        rt_log("fs: save commit: the committed save cannot be replaced (%s); the commit waits in %s and the next "
-               "Commit or start retries", *why ? why : "a file in it is in use", ready_root);
-        return -1;
-    }
-    if (crashed()) return -1;
-    mv = move_dir(ready_root, save_root, MOVE_TRIES);
-    if (mv == -2) return swap_in_inplace();
-    if (mv) {
-        rt_log("fs: save commit: cannot move the finished commit to the committed save; it waits in %s", ready_root);
-        move_dir(old_root, save_root, MOVE_TRIES);   // else save/<uid> stays absent and the next start rolls forward
-        return -1;
-    }
-    *ready_root = 0;
-    if (crashed()) return -1;
-    rotate_backup();
-    return 0;
-}
-
-// Only save_commit_locked's ready-%010u names can supersede a finished save. Parse in a
-// wider type because unsigned long is 32 bits on Windows and strtoul saturates on overflow.
-static unsigned ready_number(const char *name) {
-    if (strncmp(name, "ready-", 6) || strspn(name + 6, "0123456789") != 10 || name[16]) return 0;
-    unsigned long long n = strtoull(name + 6, NULL, 10);
-    return n > 0xffffffffu ? 0 : (unsigned)n;
-}
-
-// Startup: the newest finished commit into ready_root; the older ones, which it supersedes, are deleted.
-// Recovery must see every finished commit before selecting or deleting any of them.
-static void ready_scan(void) {
-    Listing l;
-    if (list_dir(tx_root, &l)) {
-        listing_free(l.e, l.n);
-        rt_fatal("fs: cannot list save-tx; save recovery stopped without changing any commits");
-    }
-    *ready_root = 0, ready_seq = 0;
-    for (int i = 0; i < l.n; i++)
-        if (l.e[i].kind == PLAT_FS_DIR && ready_number(l.e[i].name) > ready_seq) ready_seq = ready_number(l.e[i].name);
-    for (int i = 0; i < l.n; i++) {
-        unsigned n = l.e[i].kind == PLAT_FS_DIR ? ready_number(l.e[i].name) : 0;
-        char *p = n ? join(tx_root, l.e[i].name) : NULL;
-        if (n == ready_seq && p) snprintf(ready_root, sizeof ready_root, "%s", p);
-        else if (p) remove_tree(p);
-        free(p);
-    }
-    listing_free(l.e, l.n);
-}
-
-// Startup: finish or roll back an interrupted Commit and drop uncommitted changes (the rule above).
-static void save_recover(void) {
-    const char *did = "nothing to recover";
-    ready_scan();
-    int has_save = exists(save_root);
-    if (exists(new_root) && !has_save && !*ready_root) {
-        if (move_dir(new_root, save_root, MOVE_TRIES)) rt_fatal("fs: cannot complete an interrupted save commit");
-        did = "completed an interrupted commit";
-        has_save = 1;
-    } else if (exists(new_root)) {
-        if (remove_tree(new_root)) rt_fatal("fs: cannot delete an unfinished save commit");
-        did = "rolled back an unfinished commit";
-    }
-    if (!has_save && !*ready_root && exists(old_root)) {
-        if (move_dir(old_root, save_root, MOVE_TRIES)) rt_fatal("fs: cannot roll back an interrupted save commit");
-        did = "rolled back an interrupted commit";
-    } else if (exists(old_root))
-        did = "moved the save an interrupted commit replaced to save-backup";
-    char marker[1200], applied[1200];
-    snprintf(marker, sizeof marker, "%s/inplace", tx_root);
-    snprintf(applied, sizeof applied, "%s/applied", tx_root);
-    if (finish_applied(applied, marker))
-        rt_log("fs: cleanup of a completed in-place commit will be retried");
-    rotate_backup();
-    if (*ready_root)
-        did = swap_in() ? "a finished commit still waits in save-tx; the game loads it from there"
-                        : "completed a finished commit";
-    if (exists(work_root)) {
-        if (remove_tree_retry(work_root))
-            rt_fatal("fs: cannot delete the old save working copy: %s (OS error %d)", remove_failed, remove_error);
-        if (!strcmp(did, "nothing to recover"))
-            did = "deleted the last run's working copy (changes after its last Commit)";
-    }
-    rt_log("host save recovery: %s", did);
-}
-
-// The first save mount: a fresh working copy of the newest save.
-static void work_create(void) {
-    int n = 0, linked = 0;
-    uint64_t bytes = 0;
-    if (remove_tree(work_root) || copy_tree(newest_save(), work_root, NULL, 0, &n, &linked, &bytes))
-        rt_fatal("fs: cannot make the save working copy");
-    rt_log("host save working copy: %d files, %.1f MiB", n, bytes / 1048576.0);
-}
-
-// The last save unmount: changes no Commit took are dropped.
-static void work_discard(void) {
-    if (plat_xchg32(&save_dirty, 0)) rt_log("fs: save unmounted without Commit; changes discarded");
-    if (remove_tree(work_root)) rt_log("fs: save working copy not fully deleted (a file still open?)");
-}
-
-// Commit of the save mount, tx_lock held. Steps (1) to (5) above; a failure before (2) leaves the newest save as it
-// was, one after it leaves the commit waiting in ready_root.
-static uint32_t save_commit_locked(void) {
-    uint64_t t0 = plat_now_ns(), bytes = 0;
-    int nfiles = 0, linked = 0;
-    tx_step = tx_dead = 0;
-    const char *base = exists(newest_save()) ? newest_save() : NULL;
-    changed_slot[0] = 0;
-    if (remove_tree(new_root) || copy_tree(work_root, new_root, base, 1, &nfiles, &linked, &bytes)) {
-        if (tx_dead) return FS_R_INVALID_ARGUMENT;
-        rt_log("fs: save commit: copying the working copy failed; the newest save is unchanged");
-        remove_tree(new_root);
-        return FS_R_INVALID_ARGUMENT;
-    }
-    if (crashed()) return FS_R_INVALID_ARGUMENT;
-    if (base && linked == nfiles && same_tree(new_root, base)) {   // the game rewrote equal bytes: no save, no backup
-        remove_tree(new_root);
-        plat_xchg32(&save_dirty, 0);
-        int waits = swap_in();
-        if (tx_dead) return FS_R_INVALID_ARGUMENT;
-        rt_log("fs commit save: %d files, none changed, in %.0f ms%s", nfiles, (plat_now_ns() - t0) / 1e6,
-               waits ? "; the newest save waits in save-tx" : "");
-        return 0;
-    }
-    char ready[1100];
-    snprintf(ready, sizeof ready, "%s/ready-%010u", tx_root, ready_seq + 1);
-    if (move_dir(new_root, ready, MOVE_TRIES)) {
-        rt_log("fs: save commit: cannot finish the staging copy; the newest save is unchanged");
-        remove_tree(new_root);
-        return FS_R_INVALID_ARGUMENT;
-    }
-    ready_seq++;
-    if (*ready_root) remove_tree(ready_root);   // superseded: the working copy it was made from held all of it
-    snprintf(ready_root, sizeof ready_root, "%s", ready);
-    commits++;
-    memcpy(last_slot, changed_slot, sizeof last_slot);
-    plat_xchg32(&save_dirty, 0);
-    if (crashed()) return FS_R_INVALID_ARGUMENT;
-    int waits = swap_in();
-    if (tx_dead) return FS_R_INVALID_ARGUMENT;
-    rt_log("fs commit save: %d files, %d changed (%.1f MiB written), %d unchanged, in %.0f ms%s", nfiles,
-           nfiles - linked, bytes / 1048576.0, linked, (plat_now_ns() - t0) / 1e6, waits ? "; waits in save-tx" : "");
-    return 0;
-}
-
-// The background commit: commit_pending from the game's Commit until the thread has run save_commit_locked.
-static PlatMutex pend_lock = PLAT_MUTEX_INIT;
-static PlatCond pend_cv = PLAT_COND_INIT;
-static volatile int32_t commit_pending;
-
-static void save_wait_commit(void) {
-    if (!plat_cas32(&commit_pending, 0, 0)) return;
-    plat_mutex_lock(&pend_lock);
-    while (commit_pending) plat_cond_wait(&pend_cv, &pend_lock);
-    plat_mutex_unlock(&pend_lock);
-}
-
-void fs_save_flush(void) { save_wait_commit(); }
-
-// ---- quick save (quicksave.c): the save folder the last commit wrote, copied out of the newest save
-uint32_t fs_save_commits(char *slot, size_t cap) {
-    plat_mutex_lock(&tx_lock);
-    uint32_t n = commits;
-    snprintf(slot, cap, "%s", last_slot);
-    plat_mutex_unlock(&tx_lock);
-    return n;
-}
-
-// The folder slot of the newest save to dst (replaced). 0 on success.
-static int slot_name_ok(const char *slot) {
-    return slot[0] && slot[0] != '.' && !strchr(slot, '/') && !strchr(slot, '\\') && !strchr(slot, ':');
-}
-
-// dst and its .new/.old siblings belong to the quicksave caller, outside the regular save transaction.
-static char *slot_copy_path(const char *dst, const char *suffix) {
-    size_t n = strlen(dst) + strlen(suffix) + 1;
-    char *p = malloc(n);
-    need(p != NULL, "quick save path");
-    snprintf(p, n, "%s%s", dst, suffix);
-    return p;
-}
-
-// A process interrupted between the publication renames leaves the previous complete copy in .old.
-// Never promote .new: it can be an unfinished copy. This relies on the host's durable directory operations,
-// not on a guarantee against power loss on file systems that cannot flush directory entries.
-static int slot_copy_recover_locked(const char *dst, const char *old) {
-    int kind = plat_fs_kind(dst), old_kind = plat_fs_kind(old);
-    if ((kind != PLAT_FS_DIR && kind != PLAT_FS_MISSING) ||
-        (old_kind != PLAT_FS_DIR && old_kind != PLAT_FS_MISSING)) return -1;
-    if (kind == PLAT_FS_MISSING && old_kind == PLAT_FS_DIR) {
-        if (move_dir(old, dst, MOVE_TRIES)) {
-            rt_log("quicksave: the previous copy waits for recovery in %s", old);
-            return -1;
-        }
-    }
-    return 0;
-}
-
-int fs_save_recover_slot(const char *dst) {
-    char *old = slot_copy_path(dst, ".old");
-    plat_mutex_lock(&tx_lock);
-    int bad = slot_copy_recover_locked(dst, old);
-    plat_mutex_unlock(&tx_lock);
-    free(old);
-    return bad;
-}
-
-int fs_save_copy_slot(const char *slot, const char *dst) {
-    if (!*save_root || !slot_name_ok(slot)) return -1;
-    save_wait_commit();
-    plat_mutex_lock(&tx_lock);
-    char *src = join(newest_save(), slot);
-    char *staging = slot_copy_path(dst, ".new"), *old = slot_copy_path(dst, ".old");
-    int n = 0, linked = 0;
-    uint64_t bytes = 0;
-    // Cleanup stays on the copy worker; quick load only restores a missing canonical directory.
-    int bad = !plat_fs_is_dir(src) || slot_copy_recover_locked(dst, old) ||
-              remove_tree(staging) || remove_tree(old) || copy_tree(src, staging, NULL, 1, &n, &linked, &bytes);
-    int moved = 0;
-    if (!bad && exists(dst)) {
-        bad = move_dir(dst, old, MOVE_TRIES);
-        moved = !bad;
-    }
-    if (!bad && move_dir(staging, dst, MOVE_TRIES)) {
-        bad = -1;
-        if (moved && move_dir(old, dst, MOVE_TRIES))
-            rt_log("quicksave: publication failed; the previous copy is preserved in %s", old);
-    }
-    if (bad) {
-        remove_tree(staging);
-    } else if (moved && remove_tree(old)) {
-        rt_log("quicksave: saved; the replaced copy could not be cleaned up: %s", old);
-    }
-    plat_mutex_unlock(&tx_lock);
-    free(src);
-    free(staging);
-    free(old);
-    return bad ? -1 : 0;
-}
-
-
-static uint32_t commit_run(void) {
-    plat_mutex_lock(&tx_lock);
-    uint32_t r = save_commit_locked();
-    plat_dec32(&save_writers);
-    plat_mutex_unlock(&tx_lock);
-    plat_mutex_lock(&pend_lock);
-    commit_pending = 0;
-    plat_mutex_unlock(&pend_lock);
-    plat_cond_broadcast(&pend_cv);
-    return r;
-}
-
-static void commit_main(void *arg) {
-    (void)arg;
-    commit_run();
-    return;
-}
-
-// Save commits that carried changes so far: the game saved (coop.c: the last save point a fallen Link goes back to).
-static volatile int32_t save_commits;
-uint32_t fs_save_commit_count(void) { return (uint32_t)plat_cas32(&save_commits, 0, 0); }
-// The game's read-only opens of a slot's progress.sav: a load reads it (the start's and every later one).
-uint32_t fs_save_load_count(void) { return (uint32_t)plat_cas32(&save_loads, 0, 0); }
-
-static uint32_t save_commit(void) {
-    save_wait_commit();   // the previous Commit
-    static int quiet;
-    if (!plat_cas32(&save_dirty, 0, 0)) {
-        if (!quiet++) rt_log("fs commit save: nothing changed (logged once)");
-        return 0;
-    }
-    plat_inc32(&save_commits);
-    plat_inc32(&save_writers);   // fs_save_busy until the thread is done
-    plat_xchg32(&commit_pending, 1);
-    if (plat_thread_spawn(commit_main, NULL, "save commit", 0)) {
-        return 0;
-    }
-    rt_log("fs: cannot start the save commit thread; committing on the game thread");
-    return commit_run();
-}
-
 // ---- storage roots
+static void need_folder(const char *p) {
+    if (tree_make(p)) rt_fatal("fs: cannot create directory %s", p);
+}
+
 static void storage_init(void *param) {
     (void)param;
     if (!*profile)
         need(snprintf(profile, sizeof profile, "%s", rt_config()->profile) < (int)sizeof profile, "profile path");
     uint64_t uid[2];
-    char p[PATH_CAP];
-    make_dirs(profile);
+    char p[PATH_CAP], user[33];
     account_uid(uid);
-    snprintf(save_uid_hex, sizeof save_uid_hex, "%016llx%016llx", (unsigned long long)uid[1], (unsigned long long)uid[0]);
-    snprintf(p, sizeof p, "%s/save", profile);
-    make_dirs(p);
-    need(snprintf(save_root, sizeof save_root, "%s/save/%s", profile, save_uid_hex) < (int)sizeof save_root,
-         "save path");
-    need(snprintf(tx_root, sizeof tx_root, "%s/save-tx", profile) < (int)sizeof tx_root, "save path");
-    snprintf(work_root, sizeof work_root, "%s/work", tx_root);
-    snprintf(backup_root, sizeof backup_root, "%s/save-backup", profile);
-    make_dirs(tx_root);
-    make_dirs(backup_root);
-    snprintf(new_root, sizeof new_root, "%s/new", tx_root);
-    snprintf(old_root, sizeof old_root, "%s/old", tx_root);
-    save_recover();   // before save_root is created: an absent save_root means a commit to complete
-    save_boot_snapshot();   // after recovery, before mounting the save: skipped if unchanged from newest snapshot
-    make_dirs(save_root);
+    snprintf(user, sizeof user, "%016llx%016llx", (unsigned long long)uid[1], (unsigned long long)uid[0]);
+    save_live_open(profile, user);
     snprintf(p, sizeof p, "%s/temp", profile);
-    remove_tree(p);
-    make_dirs(p);
+    tree_delete(p, 0, NULL);
+    need_folder(p);
     snprintf(p, sizeof p, "%s/cache", profile);
-    make_dirs(p);
+    need_folder(p);
     plat_xchg32(&storage_ready, 1);
-    rt_log("host save storage: %s", save_root);
+    rt_log("host save storage: %s", save_live_committed());
     return;
 }
 
@@ -1290,12 +171,12 @@ static uint32_t host_path_kind(const char *path, char *out, size_t cap, int *kin
 
 static uint32_t host_path(const char *path, char *out, size_t cap) { return host_path_kind(path, out, cap, NULL); }
 
-// A change to save data through a path (create, delete, rename, directories) marks the save as in progress.
-static uint32_t save_change_path(const char *path, char *out, size_t cap) {
+// The path of something a call is about to change (create, delete, rename, directories).
+static uint32_t save_change_path(const char *path, char *out, size_t cap, SaveChange *change) {
     int kind = M_FREE;
     uint32_t r = host_path_kind(path, out, cap, &kind);
     if (!r && kind == M_SAVE_RO) return FS_R_UNSUPPORTED_OPEN;
-    if (!r && kind == M_SAVE) save_touched();
+    if (!r && kind == M_SAVE) save_live_change(change);
     return r;
 }
 
@@ -1319,12 +200,8 @@ static int my_uid(const uint64_t *uid) {
 static uint32_t mount_save(const char *name, const uint64_t *uid) {
     ready();
     if (!my_uid(uid)) return FS_R_TARGET_NOT_FOUND;
-    plat_mutex_lock(&tx_lock);
-    if (!save_mounts) work_create();
-    uint32_t r = mount_add(name, M_SAVE, work_root);
-    if (!r) save_mounts++;
-    else if (!save_mounts) remove_tree(work_root);
-    plat_mutex_unlock(&tx_lock);
+    uint32_t r = mount_add(name, M_SAVE, save_live_mount());
+    if (r) save_live_unmount();
     return r;
 }
 
@@ -1336,7 +213,7 @@ static uint8_t save_exists(uint64_t application, const uint64_t *uid) {
 // Other titles' save data (data-link bonuses) is not present on this host.
 static uint32_t mount_save_ro(const char *name, uint64_t application, const uint64_t *uid) {
     if (!save_exists(application, uid)) return FS_R_TARGET_NOT_FOUND;
-    return mount_add(name, M_SAVE_RO, save_root);
+    return mount_add(name, M_SAVE_RO, save_live_committed());
 }
 
 static uint32_t mount_temp(const char *name) {
@@ -1350,7 +227,7 @@ static uint32_t mount_sdcard(const char *name) {
     ready();
     char p[PATH_CAP];
     snprintf(p, sizeof p, "%s/sdcard", profile);
-    make_dirs(p);
+    need_folder(p);
     return mount_add(name, M_SDCARD, p);
 }
 
@@ -1368,7 +245,7 @@ static uint32_t delete_cache(int index) {
     ready();
     char p[PATH_CAP];
     cache_dir(index, p, sizeof p);
-    return remove_tree(p) ? FS_R_TARGET_NOT_FOUND : 0;
+    return tree_delete(p, 0, NULL) ? FS_R_TARGET_NOT_FOUND : 0;
 }
 
 static uint32_t mount_cache(const char *name, int index) {
@@ -1390,14 +267,14 @@ static uint32_t open_cache_list(uint64_t *out) {
     need(l != NULL, "cache list allocation");
     char p[PATH_CAP];
     snprintf(p, sizeof p, "%s/cache", profile);
-    Listing ls;
-    list_dir(p, &ls);
-    for (int i = 0; i < ls.n; i++) {
+    TreeList ls;
+    tree_list(p, &ls);
+    for (int i = 0; i < ls.count; i++) {
         char *end;
-        long v = strtol(ls.e[i].name, &end, 10);
-        if (ls.e[i].kind == PLAT_FS_DIR && *ls.e[i].name && !*end && v >= 0 && l->count < 64) l->list[l->count++] = (int)v;
+        long v = strtol(ls.entry[i].name, &end, 10);
+        if (ls.entry[i].kind == PLAT_FS_DIR && *ls.entry[i].name && !*end && v >= 0 && l->count < 64) l->list[l->count++] = (int)v;
     }
-    listing_free(ls.e, ls.n);
+    tree_list_free(&ls);
     *out = (uint64_t)(uintptr_t)l;
     return 0;
 }
@@ -1417,21 +294,17 @@ static uint32_t read_cache_list(int *count, CacheStorageInfo *out, uint64_t h, i
 static void close_cache_list(uint64_t h) { free((void *)(uintptr_t)h); }
 
 static void unmount(const char *name) {
-    save_wait_commit();   // else the working copy could go before a Commit queued just now has copied it
-    plat_mutex_lock(&tx_lock);
     plat_mutex_lock(&lock);
     for (int i = 0; i < NMOUNTS; i++)
         if (name && mounts[i].kind && !strcmp(mounts[i].name, name)) {
             int save = mounts[i].kind == M_SAVE;
             mounts[i].kind = M_FREE;
             plat_mutex_unlock(&lock);
-            if (save && !--save_mounts) work_discard();
-            plat_mutex_unlock(&tx_lock);
+            if (save) save_live_unmount();
             rt_log("fs unmount %s", name);
             return;
         }
     plat_mutex_unlock(&lock);
-    plat_mutex_unlock(&tx_lock);
     if (!romfs_unmount(name)) rt_fatal("fs: unmount of unknown mount %s", name ? name : "(null)");
 }
 
@@ -1449,7 +322,7 @@ static uint32_t commit(const char *name) {
         if (name && mounts[i].kind && !strcmp(mounts[i].name, name)) found = 1, save = mounts[i].kind == M_SAVE;
     plat_mutex_unlock_shared(&lock);
     if (!found) return FS_R_PATH_NOT_FOUND;
-    if (save) return save_commit();   // durability comes from the staging copy, not the working copy's handles
+    if (save) return save_live_commit(), 0;   // on its own thread; a failure is logged and the next one tries again
     int ok = 1;
     for (uint64_t h = FILE_BASE; h < FILE_BASE + NFILES; h++) {
         const File *f = file_use(h);
@@ -1520,7 +393,7 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
     if (kind == M_SAVE_RO && (mode & FS_OPEN_WRITE)) return FS_R_UNSUPPORTED_OPEN;
     size_t pl = strlen(path);
     if ((kind == M_SAVE || kind == M_SAVE_RO) && !(mode & FS_OPEN_WRITE) && pl >= 13 && !strcmp(path + pl - 13, "/progress.sav"))
-        plat_inc32(&save_loads);
+        save_live_read();
     int save_writer = kind == M_SAVE && (mode & FS_OPEN_WRITE);
     int err = 0;
     PlatFile *f = plat_fs_open(p, (mode & FS_OPEN_WRITE) != 0, &err);
@@ -1533,8 +406,9 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
         plat_inc32(&read_from_hits);
     }
     if (save_writer) {
-        plat_inc32(&save_writers);
-        save_touched();
+        SaveChange change SAVE_CHANGE = {0};
+        save_live_change(&change);
+        save_live_writing(1);
         vk_pad_photo_kept(path);
     }
     return 0;
@@ -1572,7 +446,8 @@ static uint32_t write_file(uint64_t h, int64_t offset, const void *buffer, uint6
     PlatFileId id;
     if (!plat_file_id(f->h, &id)) rt_fatal("fs: host save size");
     if ((uint64_t)offset + size > id.size && !(f->mode & FS_OPEN_APPEND)) return file_done(h, FS_R_APPEND_REQUIRED);
-    if (f->save) save_touched();
+    SaveChange change SAVE_CHANGE = {0};
+    if (f->save) save_live_change(&change);
     mem_heap_commit((uintptr_t)buffer, size);   // TOTK_HEAP_LAZY: the kernel reads the buffer, so its chunks must exist
     for (uint64_t done = 0; done < size;) {
         uint32_t part = size - done > IO_PART ? IO_PART : (uint32_t)(size - done);
@@ -1598,7 +473,8 @@ static uint32_t set_file_size(uint64_t h, int64_t size) {
     const File *f = size < 0 ? NULL : file_use(h);
     if (!f) return FS_R_INVALID_ARGUMENT;
     if (!(f->mode & FS_OPEN_WRITE)) return file_done(h, FS_R_OPEN_MODE);
-    if (f->save) save_touched();
+    SaveChange change SAVE_CHANGE = {0};
+    if (f->save) save_live_change(&change);
     return file_done(h, fs_result(plat_file_set_size(f->h, (uint64_t)size)));
 }
 
@@ -1617,17 +493,16 @@ static void close_file(uint64_t h) {
     File f;
     if (h < FILE_BASE || !fs_table_remove(&files, h - FILE_BASE, &f))
         rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
+    SaveChange change SAVE_CHANGE = {0};
+    if (f.save) save_live_change(&change), save_live_writing(-1);
     plat_file_close(f.h);
-    if (f.save) {
-        save_touched();
-        plat_dec32(&save_writers);
-    }
 }
 
 static uint32_t create_file(const char *path, int64_t size) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = save_change_path(path, p, sizeof p, &change);
     if (r) return r;
     if (size < 0) return FS_R_INVALID_ARGUMENT;
     int err = 0;
@@ -1641,7 +516,8 @@ static uint32_t create_file(const char *path, int64_t size) {
 static uint32_t delete_file(const char *path) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = save_change_path(path, p, sizeof p, &change);
     if (r) return r;
     if (plat_fs_kind(p) == PLAT_FS_DIR) return FS_R_INVALID_ARGUMENT;   // DeleteFile on a directory
     return fs_result(plat_fs_unlink(p));
@@ -1657,12 +533,13 @@ static uint32_t rename_file(const char *from, const char *to) {
     uint32_t rr = rename_romfs(from, to);
     if (rr) return rr;
     char a[PATH_CAP], b[PATH_CAP];
-    uint32_t r = save_change_path(from, a, sizeof a);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = save_change_path(from, a, sizeof a, &change);
     if (!r) r = host_path(to, b, sizeof b);
     if (r) return r;
     size_t n = strcspn(from, ":");
     if (strcspn(to, ":") != n || strncmp(from, to, n)) return FS_R_INVALID_PATH;   // across mounts
-    if (exists(b)) return FS_R_ALREADY_EXISTS;
+    if (tree_exists(b)) return FS_R_ALREADY_EXISTS;
     return fs_result(plat_fs_rename(a, b, 0));
 }
 
@@ -1685,15 +562,16 @@ _Static_assert(sizeof(DirectoryEntry) == 0x310, "nn::fs::DirectoryEntry");
 static uint32_t create_directory(const char *path) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = save_change_path(path, p, sizeof p, &change);
     if (r) return r;
     return fs_result(plat_fs_mkdir(p));
 }
 
 // A folder, not a file or a mount's root: the host path of what DeleteDirectory and its kin may delete or rename.
-static uint32_t folder_change_path(const char *path, char *p, size_t cap) {
+static uint32_t folder_change_path(const char *path, char *p, size_t cap, SaveChange *change) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
-    uint32_t r = save_change_path(path, p, cap);
+    uint32_t r = save_change_path(path, p, cap, change);
     if (r) return r;
     if (is_root(path)) return FS_R_INVALID_PATH;
     return plat_fs_kind(p) == PLAT_FS_DIR ? 0 : FS_R_PATH_NOT_FOUND;
@@ -1701,15 +579,17 @@ static uint32_t folder_change_path(const char *path, char *p, size_t cap) {
 
 static uint32_t delete_recursive(const char *path) {
     char p[PATH_CAP];
-    uint32_t r = folder_change_path(path, p, sizeof p);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = folder_change_path(path, p, sizeof p, &change);
     if (r) return r;
-    return remove_tree(p) ? FS_R_INVALID_ARGUMENT : 0;
+    return tree_delete(p, 0, NULL) ? FS_R_INVALID_ARGUMENT : 0;
 }
 
 // An empty folder; FS_R_NOT_EMPTY otherwise.
 static uint32_t delete_directory(const char *path) {
     char p[PATH_CAP];
-    uint32_t r = folder_change_path(path, p, sizeof p);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = folder_change_path(path, p, sizeof p, &change);
     return r ? r : fs_result(plat_fs_rmdir(p));
 }
 
@@ -1717,17 +597,18 @@ static uint32_t delete_directory(const char *path) {
 static uint32_t clean_recursive(const char *path) {
     if (romfs_owns(path)) return FS_R_ROMFS_WRITE;
     char p[PATH_CAP];
-    uint32_t r = save_change_path(path, p, sizeof p);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = save_change_path(path, p, sizeof p, &change);
     if (r) return r;
     if (plat_fs_kind(p) != PLAT_FS_DIR) return FS_R_PATH_NOT_FOUND;
-    Listing l;
-    int e = list_dir(p, &l), bad = 0;
-    for (int i = 0; i < l.n && !e; i++) {
-        char *child = join(p, l.e[i].name);
-        bad |= remove_tree(child);
+    TreeList l;
+    int e = tree_list(p, &l), bad = 0;
+    for (int i = 0; i < l.count; i++) {
+        char *child = tree_join(p, l.entry[i].name);
+        bad |= tree_delete(child, 0, NULL);
         free(child);
     }
-    listing_free(l.e, l.n);
+    tree_list_free(&l);
     return e ? fs_result(e) : bad ? FS_R_INVALID_ARGUMENT : 0;
 }
 
@@ -1735,19 +616,20 @@ static uint32_t rename_directory(const char *from, const char *to) {
     uint32_t rr = rename_romfs(from, to);
     if (rr) return rr;
     char a[PATH_CAP], b[PATH_CAP];
-    uint32_t r = folder_change_path(from, a, sizeof a);
+    SaveChange change SAVE_CHANGE = {0};
+    uint32_t r = folder_change_path(from, a, sizeof a, &change);
     if (!r) r = host_path(to, b, sizeof b);
     if (r) return r;
     size_t n = strcspn(from, ":"), k = strlen(a);
     if (strcspn(to, ":") != n || strncmp(from, to, n) || is_root(to)) return FS_R_INVALID_PATH;   // across mounts
-    if (exists(b)) return FS_R_ALREADY_EXISTS;
+    if (tree_exists(b)) return FS_R_ALREADY_EXISTS;
     if (!strncmp(b, a, k) && b[k] == '/') return FS_R_INVALID_PATH;   // into itself
     return fs_result(plat_fs_rename(a, b, 0));
 }
 
 // Whether ReadDirectory lists entry e of directory d: of a kind the open mode asks for, with a name nn::fs can hold
 // (768 bytes).
-static int dir_lists(const Dir *d, const Listed *e) {
+static int dir_lists(const Dir *d, const TreeEntry *e) {
     return strlen(e->name) < 769 && (d->mode & (e->kind == PLAT_FS_DIR ? FS_DIR_DIRECTORIES : FS_DIR_FILES));
 }
 
@@ -1764,20 +646,20 @@ static uint32_t open_directory(uint64_t *out, const char *path, int mode) {
     if (!(mode & (FS_DIR_DIRECTORIES | FS_DIR_FILES)) ||
         (mode & ~(FS_DIR_DIRECTORIES | FS_DIR_FILES | FS_DIR_NO_FILE_SIZE)))
         return FS_R_DIR_OPEN_MODE;
-    Listing l = {0};
+    TreeList l = {0};
     if (rom) {
-        r = romfs_list(path, listing_add, &l);
+        r = romfs_list(path, tree_list_add, &l);
     } else if (plat_fs_kind(p) != PLAT_FS_DIR) {
         r = FS_R_PATH_NOT_FOUND;
     } else {
-        int e = list_dir(p, &l);
+        int e = tree_list(p, &l);
         r = e ? fs_result(e) : 0;
     }
     if (r) {
-        listing_free(l.e, l.n);
+        tree_list_free(&l);
         return r;
     }
-    int64_t slot = fs_table_add(&dirs, &(Dir){.e = l.e, .n = l.n, .mode = mode});
+    int64_t slot = fs_table_add(&dirs, &(Dir){.in = l, .mode = mode});
     if (slot < 0) rt_fatal("fs: host directory handle table full (%d)", NDIRS);
     *out = DIR_BASE + (uint64_t)slot;
     return 0;
@@ -1797,8 +679,8 @@ static uint32_t read_directory(int64_t *count, DirectoryEntry *out, uint64_t h, 
     if (max < 0) return dir_done(h, FS_R_INVALID_ARGUMENT);
     int64_t n = 0;
     plat_mutex_lock(&d->turn);
-    while (n < max && d->next < d->n) {
-        const Listed *e = &d->e[d->next++];
+    while (n < max && d->next < d->in.count) {
+        const TreeEntry *e = &d->in.entry[d->next++];
         if (!dir_lists(d, e)) continue;
         int is_dir = e->kind == PLAT_FS_DIR;
         memset(&out[n], 0, sizeof *out);
@@ -1819,7 +701,7 @@ static uint32_t entry_count(int64_t *out, uint64_t h) {
     if (!d) return FS_R_INVALID_ARGUMENT;
     if (!out) return dir_done(h, FS_R_NULLPTR);
     int64_t n = 0;
-    for (int i = 0; i < d->n; i++) n += dir_lists(d, &d->e[i]);
+    for (int i = 0; i < d->in.count; i++) n += dir_lists(d, &d->in.entry[i]);
     *out = n;
     return dir_done(h, 0);
 }
@@ -1828,7 +710,7 @@ static void close_directory(uint64_t h) {
     Dir d;
     if (h < DIR_BASE || !fs_table_remove(&dirs, h - DIR_BASE, &d))
         rt_fatal("fs: close of invalid directory handle %#llx", (unsigned long long)h);
-    listing_free(d.e, d.n);
+    tree_list_free(&d.in);
 }
 
 // ---- the rest of nn::fs an application or a mod calls: each answered as the sdk's own code answers it (read in
@@ -2500,9 +1382,9 @@ static uint64_t probe_romfs(void) {
 }
 
 // ---- RomFS folders: every listing against an independent scan of the index rows and the overlays
-// The expected entries of RomFS folder rel ("" = root) into dirs and files (Listing, name order not kept): every index
+// The expected entries of RomFS folder rel ("" = root) into dirs and files (TreeList, name order not kept): every index
 // row and every added overlay file under it, a file with the size it is served with.
-static void rom_expect_add(Listing *dirs, Listing *files, const char *name, size_t n, uint64_t i, int added,
+static void rom_expect_add(TreeList *dirs, TreeList *files, const char *name, size_t n, uint64_t i, int added,
                            uint64_t size) {
     const char *rest = name + n, *slash = strchr(rest, '/');
     if (!slash) {
@@ -2515,7 +1397,7 @@ static void rom_expect_add(Listing *dirs, Listing *files, const char *name, size
                 if (!strcmp(romfs_overlay(k, &file, &osize, &is_added), name) && !is_added) size = osize;
             }
         }
-        listing_add(rest, PLAT_FS_FILE, size, files);
+        tree_list_add(rest, PLAT_FS_FILE, size, files);
         return;
     }
     char comp[800];
@@ -2523,16 +1405,16 @@ static void rom_expect_add(Listing *dirs, Listing *files, const char *name, size
     if (len >= sizeof comp) return;
     memcpy(comp, rest, len);
     comp[len] = 0;
-    for (int k = 0; k < dirs->n; k++)
-        if (!strcmp(dirs->e[k].name, comp)) return;
-    listing_add(comp, PLAT_FS_DIR, 0, dirs);
+    for (int k = 0; k < dirs->count; k++)
+        if (!strcmp(dirs->entry[k].name, comp)) return;
+    tree_list_add(comp, PLAT_FS_DIR, 0, dirs);
     (void)i;
 }
 
-static void rom_expect(const char *rel, Listing *dirs, Listing *files) {
+static void rom_expect(const char *rel, TreeList *dirs, TreeList *files) {
     char pre[4200];
     size_t n = (size_t)snprintf(pre, sizeof pre, "%s%s", rel, *rel ? "/" : "");
-    *dirs = (Listing){0}, *files = (Listing){0};
+    *dirs = (TreeList){0}, *files = (TreeList){0};
     uint64_t count = romfs_file_count(), size;
     for (uint64_t i = 0; i < count; i++) {
         const char *name = romfs_entry(i, NULL, &size);
@@ -2553,10 +1435,10 @@ static void rom_expect(const char *rel, Listing *dirs, Listing *files) {
 static int rom_dir_check(const char *mount, const char *rel, int *ndirs, int *nfiles) {
     char path[4300];
     snprintf(path, sizeof path, "%s:/%s", mount, rel);
-    Listing dirs, files;
+    TreeList dirs, files;
     rom_expect(rel, &dirs, &files);
-    int want = dirs.n + files.n, ok = 1, got = 0, seen_file = 0, order = 1;
-    *ndirs = dirs.n, *nfiles = files.n;
+    int want = dirs.count + files.count, ok = 1, got = 0, seen_file = 0, order = 1;
+    *ndirs = dirs.count, *nfiles = files.count;
     uint64_t d = 0;
     int64_t count = -1, n = -1;
     static DirectoryEntry ents[5];
@@ -2567,12 +1449,12 @@ static int rom_dir_check(const char *mount, const char *rel, int *ndirs, int *nf
     while (ok && RES(S_READ_DIRECTORY, U(&n), U(ents), d, 5) == 0 && n > 0) {
         for (int64_t k = 0; k < n; k++) {
             int dir = ents[k].type == FS_ENTRY_DIRECTORY, found = 0;
-            Listing *l = dir ? &dirs : &files;
+            TreeList *l = dir ? &dirs : &files;
             seen_file |= !dir;
             order &= !(dir && seen_file);
-            for (int j = 0; j < l->n && !found; j++)
-                if (!strcmp(l->e[j].name, ents[k].name) && (dir || (uint64_t)ents[k].size == l->e[j].size)) {
-                    int slot = dir ? j : dirs.n + j;
+            for (int j = 0; j < l->count && !found; j++)
+                if (!strcmp(l->entry[j].name, ents[k].name) && (dir || (uint64_t)ents[k].size == l->entry[j].size)) {
+                    int slot = dir ? j : dirs.count + j;
                     found = !used[slot];
                     used[slot] = 1;
                 }
@@ -2586,13 +1468,13 @@ static int rom_dir_check(const char *mount, const char *rel, int *ndirs, int *nf
     if (d) CALL(S_CLOSE_DIRECTORY, d);
     free(used);
     ok &= RES(S_OPEN_DIRECTORY, U(&d), U(path), FS_DIR_DIRECTORIES) == 0 && RES(S_ENTRY_COUNT, U(&count), d) == 0 &&
-          count == dirs.n;
+          count == dirs.count;
     CALL(S_CLOSE_DIRECTORY, d);
     ok &= RES(S_OPEN_DIRECTORY, U(&d), U(path), FS_DIR_FILES | FS_DIR_NO_FILE_SIZE) == 0 &&
-          RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == files.n;
+          RES(S_ENTRY_COUNT, U(&count), d) == 0 && count == files.count;
     CALL(S_CLOSE_DIRECTORY, d);
-    listing_free(dirs.e, dirs.n);
-    listing_free(files.e, files.n);
+    tree_list_free(&dirs);
+    tree_list_free(&files);
     return ok;
 }
 
@@ -2757,39 +1639,17 @@ static void probe_romfs_dirs(void) {
            4 * NDIRS, failures ? "see FAIL lines" : "ok");
 }
 
-// ---- save transactions: restarts, uncommitted and committed changes, a crash at every step of a Commit
-// The process dies here: the save mount goes without Unmount, and the next start runs save_recover and mounts again.
-static int probe_backup_names(char (*names)[64], int cap, int kind) {
-    BackupList bl;
-    if (backup_list(&bl)) return -1;
-    int n = 0;
-    for (int i = 0; i < bl.n && n < cap; i++)
-        if (!kind || bl.e[i].kind == kind) strcpy(names[n++], bl.e[i].name);
-    free(bl.e);
-    return n;
-}
+// ---- the save mount through the game's calls. What a crash leaves and the next start makes of it is
+// tests/save_store_test.c's.
+#define TX_SIZE 4096
+static uint8_t tx_buf[TX_SIZE];
 
-// Simulate a restart without mounting: reset the open save handles and run recovery.
-static void probe_restart(const uint64_t *uid) {
-    plat_mutex_lock(&lock);
-    for (int i = 0; i < NMOUNTS; i++)
-        if (mounts[i].kind == M_SAVE) mounts[i].kind = M_FREE;
-    plat_mutex_unlock(&lock);
-    save_mounts = tx_crash_at = tx_dead = 0;
-    plat_xchg32(&save_dirty, 0);
-    save_recover();
-    CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0, "MountSaveData after a restart");
-}
-
-// Commit through the override, then wait for its background thread, as the checks read the disk next.
+// Commit as the game does it, then wait for its thread: the checks read the disk next.
 static uint32_t tx_commit(void) {
     uint32_t r = RES(S_COMMIT, U("save"));
     fs_save_flush();
     return r;
 }
-
-#define TX_SIZE 4096
-static uint8_t tx_buf[TX_SIZE];
 
 // Fill a save file, created when absent, with byte g through the overrides.
 static int tx_write(const char *path, int g) {
@@ -2817,9 +1677,9 @@ static int tx_read(const char *path) {
     return tx_byte(ok);
 }
 
-// The same, read from the committed save on disk.
+// The same, read from a folder on the disk.
 static int tx_read_disk(const char *dir, const char *name) {
-    char *p = join(dir, name);
+    char *p = tree_join(dir, name);
     PlatFile *f = plat_file_open(p);
     free(p);
     if (!f) return -1;
@@ -2828,294 +1688,37 @@ static int tx_read_disk(const char *dir, const char *name) {
     return tx_byte(ok);
 }
 
-static int tx_read_committed(const char *name) { return tx_read_disk(save_root, name); }
-
-// Hard links of a file of the committed save on disk; 0 when absent.
-static int tx_links_committed(const char *name) {
-    char *p = join(save_root, name);
-    int links = plat_fs_links(p);
-    free(p);
-    return links;
-}
-
-static int count_dirs(const char *dir) {
-    Listing l;
-    list_dir(dir, &l);
-    int n = 0;
-    for (int i = 0; i < l.n; i++) n += l.e[i].kind == PLAT_FS_DIR && l.e[i].name[0] != '.';
-    listing_free(l.e, l.n);
-    return n;
-}
+static int tx_read_committed(const char *name) { return tx_read_disk(save_live_committed(), name); }
 
 static void probe_save_tx(const uint64_t *uid) {
     const char *a = "save:/tx_a.sav", *b = "save:/tx_b.sav";
     uint64_t h = 0;
-    CHECK(tx_write(a, 1) && tx_write(b, 1) && tx_commit() == 0 && tx_read_committed("tx_a.sav") == 1,
-          "Commit of generation 1");
-
-    // A higher number in an unrelated directory must not displace the only finished commit.
-    char *finished = join(tx_root, "ready-0000000002"), *other = join(tx_root, "ready-9");
-    CHECK(!move_dir(save_root, finished, MOVE_TRIES) && !plat_fs_mkdir(other), "stage recovery name check");
-    probe_restart(uid);
-    CHECK(tx_read(a) == 1 && tx_read(b) == 1 && exists(other), "recovery used a noncanonical commit name");
-    CHECK(!remove_tree(other), "clean up recovery name check");
-    free(other);
-    free(finished);
-    CHECK(!ready_number("ready-00000000009") && !ready_number("ready-4294967296") &&
-          !ready_number("ready-0000000000") && !ready_number("ready-0000000003-old") &&
-          ready_number("ready-4294967295") == 0xffffffffu, "ready name bounds");
-
-    // uncommitted changes: the game reads them; the committed save and the next start do not see them
-    CHECK(tx_write(a, 2) && tx_write("save:/tx_c.sav", 2), "uncommitted writes");
-    CHECK(tx_read(a) == 2 && tx_read("save:/tx_c.sav") == 2, "reads do not see the game's uncommitted writes");
-    CHECK(tx_read_committed("tx_a.sav") == 1 && tx_read_committed("tx_c.sav") == -1,
-          "an uncommitted write reached the committed save");
-    probe_restart(uid);
-    CHECK(tx_read(a) == 1 && tx_read("save:/tx_c.sav") == -1, "an uncommitted write survived a restart");
-
-    // committed changes survive a restart; an Unmount without Commit drops changes
-    CHECK(tx_write(a, 3) && tx_write(b, 3) && tx_commit() == 0, "Commit of generation 3");
-    probe_restart(uid);
-    CHECK(tx_read(a) == 3 && tx_read(b) == 3, "a commit lost in a restart");
-    CHECK(tx_write(a, 4), "write before Unmount");
+    char slot[64];
+    CHECK(tx_write(a, 1) && tx_write(b, 1) && fs_save_busy() && tx_commit() == 0 && tx_read_committed("tx_a.sav") == 1 && !fs_save_busy(),
+          "Commit");
+    CHECK(tx_write(a, 2) && tx_write("save:/tx_c.sav", 2) && tx_read(a) == 2 && tx_read_committed("tx_a.sav") == 1 &&
+          tx_read_committed("tx_c.sav") == -1, "changes no Commit took: the game sees them, the committed save does not have them");
     CALL(S_UNMOUNT, U("save"));
-    CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0 && tx_read(a) == 3, "Unmount without Commit kept the change");
+    CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0 && tx_read(a) == 1 && tx_read("save:/tx_c.sav") == -1, "Unmount drops them");
 
-    // a crash at step k of a Commit, k = 1, 2, ... until a Commit completes: the next start sees all of the old
-    // generation or all of the new one
-    int committed = 3, gen = 4, steps = 0, olds = 0, news = 0, mixed = 0;
-    for (int mode = 0; mode < 2; mode++) {
-        probe_inplace = mode;
-        char previous[64][64], cutoff[64] = "";
-        int previous_count = probe_backup_names(previous, 64, BK_COMMIT);
-        if (previous_count > 0) snprintf(cutoff, sizeof cutoff, "%s", previous[previous_count - 1]);
-        for (int k = 1; k < 64; k++) {
-            int next = ++gen, ok = tx_write(a, next) && tx_write(b, next);
-            tx_crash_at = k;
-            uint32_t r = tx_commit();
-            int died = tx_dead;
-            tx_crash_at = 0;
-            if (!died) {
-                steps += k - 1;
-                CHECK(ok && r == 0 && tx_read_committed("tx_a.sav") == next && tx_read_committed("tx_b.sav") == next,
-                      "Commit after the crash points");
-                committed = next;
-                break;
-            }
-            probe_restart(uid);
-            char names[64][64];
-            int count = probe_backup_names(names, 64, BK_COMMIT);
-            for (int i = 0; i < count; i++) {
-                if (strcmp(names[i], cutoff) <= 0) continue;
-                char *folder = join(backup_root, names[i]);
-                int first = tx_read_disk(folder, "tx_a.sav"), second = tx_read_disk(folder, "tx_b.sav");
-                CHECK(first > 0 && first == second, "mixed backup %s after crash step %d", names[i], k);
-                free(folder);
-            }
-            int va = tx_read(a), vb = tx_read(b);
-            if (va == committed && vb == committed) olds++;
-            else if (va == next && vb == next) news++, committed = next;
-            else mixed++;
-            CHECK(ok && va == vb && va == committed && tx_read_committed("tx_a.sav") == va &&
-                  tx_read_committed("tx_b.sav") == vb, "crash at commit step %d: tx_a %d, tx_b %d (old %d, new %d)", k,
-                  va, vb, committed, next);
-            CHECK(!exists(new_root) && !exists(old_root) && !*ready_root, "crash at commit step %d: staging left after "
-                  "recovery", k);
-        }
-    }
-    probe_inplace = 0;
-    CHECK(steps >= 4 && olds && news && !mixed, "crash points: %d (%d old, %d new, %d mixed)", steps, olds, news,
-          mixed);
-    int backups = count_dirs(backup_root);
-    CHECK(backups == SAVE_BACKUPS_DEFAULT, "save-backup holds %d saves", backups);
-
-    CHECK(backup_name("20240229-235959-999") && backup_name("20240229-235959-999-1") &&
-          backup_name("20240229-235959-999-001") && backup_name("20240229-235959-999-commit") &&
-          backup_name("20240229-235959-999-001-boot") && !backup_name("20230229-235959-999") &&
-          !backup_name("20240229-235959-999-") && !backup_name("20240229-235959-999-000") &&
-          backup_parse("20000101-000000-000-manual", NULL) == BK_PROTECTED &&
-          backup_parse("20000101-000000-000-pre-edit", NULL) == BK_PROTECTED &&
-          backup_parse("1-before-update", NULL) == BK_NONE,
-          "save backup timestamp, collision and reason parsing");
-    CHECK(backup_cmp("20240229-235959-999-9", "20240229-235959-999-010") < 0 &&
-          backup_cmp("20240229-235959-999-99999", "20240229-235959-999-100000") < 0 &&
-          backup_cmp("20240229-235959-999-99999", "20240301-000000-000") < 0,
-          "save backup order across a collision or date change");
-    char *manual = join(backup_root, "1-before-update");
-    char *renamed = join(backup_root, "20000101-000000-000-manual");
-    make_dirs(manual);
-    make_dirs(renamed);
-
-    // a Commit writes the changed file and links the unchanged one to the committed save it replaces
-    int kept = committed;
-    CHECK(tx_write(a, ++gen) && tx_commit() == 0 && tx_read_committed("tx_a.sav") == gen &&
-          tx_read_committed("tx_b.sav") == kept && tx_links_committed("tx_b.sav") >= 2 &&
-          tx_links_committed("tx_a.sav") == 1, "Commit of one changed file: tx_a %d links, tx_b %d links",
-          tx_links_committed("tx_a.sav"), tx_links_committed("tx_b.sav"));
-    committed = gen;
-    CHECK(exists(manual) && exists(renamed) && count_dirs(backup_root) == SAVE_BACKUPS_DEFAULT + 2,
-          "save rotation pruned a manual folder or retained too many automatic backups");
-    free(manual);
-    free(renamed);
-
-    // a Commit that changed no byte (the game rewrites its files at start) makes no new save and no backup
-    static char backups_before[64][64], backups_after[64][64];
-    int nbefore = probe_backup_names(backups_before, 64, BK_COMMIT);
-    CHECK(tx_write(a, committed) && tx_commit() == 0 && tx_read_committed("tx_a.sav") == committed &&
-          probe_backup_names(backups_after, 64, BK_COMMIT) == nbefore &&
-          !memcmp(backups_before, backups_after, sizeof backups_before),
-          "a Commit of unchanged bytes made a backup");
-
-    // ---- C03 backup store: manifest, boot snapshots (deduped across all reasons), keep-N per category, recovery
-    {
-        // 1. Empty store + real save: 3 unchanged launches -> exactly 1 boot snapshot with valid manifest.json
-        remove_tree(backup_root);
-        make_dirs(backup_root);
-        save_boot_snapshot();
-        save_boot_snapshot();
-        save_boot_snapshot();
-        char bnames[64][64];
-        int nb = probe_backup_names(bnames, 64, BK_BOOT);
-        CHECK(nb == 1, "three unchanged launches from empty store made %d boot snapshots (want 1)", nb);
-        char cur_hash[65] = "", got_hash[65] = "";
-        int cf = 0, wrong_user = 0;
-        uint64_t cb = 0;
-        CHECK(!hash_tree(save_root, cur_hash, &cf, &cb) && cf >= 2, "hash_tree of committed save");
-        if (nb == 1) {
-            char *bdir = join(backup_root, bnames[0]);
-            CHECK(read_manifest_hash(bdir, save_uid_hex, got_hash, &wrong_user) && !wrong_user &&
-                      !strcmp(got_hash, cur_hash),
-                  "boot snapshot manifest.json hash matches committed save");
-            free(bdir);
-        }
-
-        // 2. Matching latest commit (across all reasons): 0 new boot snapshots
-        remove_tree(backup_root);
-        make_dirs(backup_root);
-        char *fake_commit = join(backup_root, "20260101-000000-000-commit");
-        int cn = 0, cl = 0;
-        uint64_t cby = 0;
-        CHECK(!copy_tree(save_root, fake_commit, NULL, 1, &cn, &cl, &cby) &&
-                  !write_manifest(fake_commit, "commit", "2026-01-01T00:00:00.000Z", save_uid_hex, cur_hash, cf, cb),
-              "seed matching latest commit snapshot");
-        save_boot_snapshot();
-        CHECK(probe_backup_names(bnames, 64, BK_BOOT) == 0,
-              "boot snapshot skipped when latest commit already matches committed save");
-        free(fake_commit);
-
-        // 3. Changed content (even with same file size / same timestamp): takes a new boot snapshot
-        CHECK(tx_write(a, ++gen) && tx_commit() == 0, "commit changed content for boot snapshot test");
-        committed = gen;
-        save_boot_snapshot();
-        CHECK(probe_backup_names(bnames, 64, BK_BOOT) == 1,
-              "changed content produced a boot snapshot");
-        // Unchanged second launch after that boot snapshot -> still 1
-        save_boot_snapshot();
-        CHECK(probe_backup_names(bnames, 64, BK_BOOT) == 1,
-              "repeat unchanged launch did not duplicate boot snapshot");
-
-        // 4. Separate retention limits, legacy commit pruning, and protected categories
-        char *leg = join(backup_root, "20240101-000000-000");
-        char *man = join(backup_root, "20240102-000000-000-manual");
-        char *pe = join(backup_root, "20240103-000000-000-pre-edit");
-        make_dirs(leg);
-        make_dirs(man);
-        make_dirs(pe);
-        cfg_set("TOTK_SAVE_BACKUPS", "2");
-        cfg_set("TOTK_SAVE_BOOT_BACKUPS", "2");
-        // Two more commits + boot snapshots -> commits pruned to 2 (legacy pruned), boots pruned to 2, protected kept
-        for (int i = 0; i < 2; i++) {
-            CHECK(tx_write(a, ++gen) && tx_commit() == 0, "commit %d under keep-2", i);
-            committed = gen;
-            save_boot_snapshot();
-        }
-        CHECK(!exists(leg), "legacy timestamp folder counted as commit and pruned past TOTK_SAVE_BACKUPS=2");
-        CHECK(exists(man) && exists(pe), "manual and pre-edit snapshots protected from commit/boot pruning");
-        CHECK(probe_backup_names(bnames, 64, BK_COMMIT) == 2,
-              "commit backups pruned to TOTK_SAVE_BACKUPS=2 (got %d)", probe_backup_names(bnames, 64, BK_COMMIT));
-        CHECK(probe_backup_names(bnames, 64, BK_BOOT) == 2,
-              "boot snapshots pruned to TOTK_SAVE_BOOT_BACKUPS=2 (got %d)", probe_backup_names(bnames, 64, BK_BOOT));
-
-        // 5. Interrupted boot-staging recovery + boot snapshots off (0)
-        char staging[1200];
-        snprintf(staging, sizeof staging, "%s/boot-staging", tx_root);
-        make_dirs(staging);
-        char *partial = join(staging, "partial.sav");
-        plat_file_write(partial, "bad", 3);
-        free(partial);
-        CHECK(tx_write(a, ++gen) && tx_commit() == 0, "commit before interrupted boot recovery");
-        committed = gen;
-        save_boot_snapshot();
-        CHECK(!exists(staging), "interrupted boot-staging cleaned up on boot snapshot");
-        CHECK(probe_backup_names(bnames, 64, BK_BOOT) == 2, "boot retention kept 2 after recovery");
-        cfg_set("TOTK_SAVE_BOOT_BACKUPS", "0");
-        CHECK(tx_write(a, ++gen) && tx_commit() == 0, "commit with boot snapshots disabled");
-        committed = gen;
-        char before_off[64][64] = {{0}}, after_off[64][64] = {{0}};
-        int nb_off = probe_backup_names(before_off, 64, BK_BOOT);
-        save_boot_snapshot();
-        CHECK(probe_backup_names(after_off, 64, BK_BOOT) == nb_off &&
-                  !memcmp(before_off, after_off, (size_t)nb_off * sizeof before_off[0]),
-              "TOTK_SAVE_BOOT_BACKUPS=0 took no boot snapshot");
-        cfg_set("TOTK_SAVE_BACKUPS", "3");
-        cfg_set("TOTK_SAVE_BOOT_BACKUPS", "10");
-        free(leg);
-        free(man);
-        free(pe);
-    }
-
-    // the background commit: a write right after Commit waits for it and stays out of it; an Unmount right after
-    // Commit waits for it and keeps it
-    int queued = ++gen;
-    CHECK(tx_write(a, queued) && RES(S_COMMIT, U("save")) == 0 && tx_write(a, ++gen) && tx_read(a) == gen &&
-          tx_read_committed("tx_a.sav") == queued, "a write right after Commit: committed tx_a %d, expected %d",
-          tx_read_committed("tx_a.sav"), queued);
+    // Commit returns before it is done: a write after it stays out of it, an Unmount after it waits for it
+    uint32_t commits = fs_save_commit_count(), saves = fs_save_commits(slot, sizeof slot);
+    CHECK(tx_write(a, 3) && RES(S_COMMIT, U("save")) == 0 && tx_write(a, 4) && tx_read(a) == 4 && (fs_save_flush(), tx_read_committed("tx_a.sav") == 3),
+          "a write after Commit: committed %d", tx_read_committed("tx_a.sav"));
     CHECK(RES(S_COMMIT, U("save")) == 0, "Commit before Unmount");
     CALL(S_UNMOUNT, U("save"));
-    CHECK(tx_read_committed("tx_a.sav") == gen && RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0 && tx_read(a) == gen,
-          "an Unmount right after Commit lost it");
-    committed = gen;
-
-    // a file of the committed save held open by another program (a virus scanner, Explorer's preview, a sync tool):
-    // Windows refuses to rename a directory with an open file under it, so the committed save cannot be swapped out.
-    // The game and a restart still see every Commit, and the first start after the file is closed swaps them in.
-    char *held_path = join(save_root, "tx_b.sav");
-    PlatFile *held = plat_fs_open(held_path, 0, NULL);
-    free(held_path);
-    int pending = ++gen;
-    CHECK(held && tx_write(a, pending) && tx_commit() == 0, "Commit with a committed file held open");
-    probe_restart(uid);
-    CHECK(tx_read(a) == pending, "a Commit made while a committed file was held open, after a restart: tx_a %d, "
-          "expected %d", tx_read(a), pending);
-    pending = ++gen;
-    CHECK(tx_write(a, pending) && tx_commit() == 0 && tx_read(a) == pending, "a second Commit while held open");
-    if (held) plat_file_close(held);
-    probe_restart(uid);
-    CHECK(tx_read(a) == pending && tx_read_committed("tx_a.sav") == pending && tx_read_committed("tx_b.sav") == kept,
-          "the held-open Commits after the file was closed and a restart: tx_a %d, on disk %d, expected %d",
-          tx_read(a), tx_read_committed("tx_a.sav"), pending);
-    committed = pending;
+    CHECK(tx_read_committed("tx_a.sav") == 4 && RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0 && tx_read(a) == 4, "an Unmount after Commit");
+    CHECK(tx_write(a, 4) && tx_commit() == 0 && fs_save_commit_count() == commits + 3 && fs_save_commits(slot, sizeof slot) == saves + 2,
+          "a Commit of the same bytes is no new save");
 
     // the read-only mount shows the committed save and refuses changes
-    CHECK(tx_write(a, 99) && RES(S_MOUNT_SAVE_RO, U("ro"), TOTK_APPLICATION_ID, U(uid)) == 0 &&
-          tx_read("ro:/tx_a.sav") == committed && RES(S_OPEN_FILE, U(&h), U("ro:/tx_a.sav"), FS_OPEN_WRITE) ==
-          FS_R_UNSUPPORTED_OPEN && RES(S_CREATE_FILE, U("ro:/x"), 0) == FS_R_UNSUPPORTED_OPEN &&
+    CHECK(tx_write(a, 99) && RES(S_MOUNT_SAVE_RO, U("ro"), TOTK_APPLICATION_ID, U(uid)) == 0 && tx_read("ro:/tx_a.sav") == 4 &&
+          RES(S_OPEN_FILE, U(&h), U("ro:/tx_a.sav"), FS_OPEN_WRITE) == FS_R_UNSUPPORTED_OPEN && RES(S_CREATE_FILE, U("ro:/x"), 0) == FS_R_UNSUPPORTED_OPEN &&
           RES(S_RENAME_FILE, U("save:/tx_a.sav"), U("ro:/y")) == FS_R_INVALID_PATH, "MountSaveDataReadOnly");
     CALL(S_UNMOUNT, U("ro"));
-    CHECK(RES(S_DELETE_FILE, U(a)) == 0 && RES(S_DELETE_FILE, U(b)) == 0 && tx_commit() == 0 &&
-          tx_read_committed("tx_a.sav") == -1, "Commit of deletions");
-    // a run that left read-only folders and files in the working copy (attributes another emulator's save carried):
-    // the next start deletes them and names the failing path if it cannot
-    char *ro_dir = join(work_root, "ro_dir"), *ro_file = join(ro_dir, "ro.sav");
-    CHECK(!plat_fs_mkdir(ro_dir) && plat_file_write(ro_file, "x", 1) && plat_file_set_readonly(ro_file, 1) &&
-          plat_file_set_readonly(ro_dir, 1), "read-only leftovers in the working copy");
-    probe_restart(uid);
-    CHECK(!exists(ro_dir), "the next start deleted a working copy with read-only folders");
-    free(ro_dir);
-    free(ro_file);
-    printf("save tx: uncommitted writes visible to the game and dropped by a restart and by Unmount, commits kept; a "
-           "crash at each of %d commit steps recovers to the old save %d times, the new one %d times, mixed %d "
-           "times; %d backups\n", steps, olds, news, mixed, backups);
+    CHECK(RES(S_DELETE_FILE, U(a)) == 0 && RES(S_DELETE_FILE, U(b)) == 0 && tx_commit() == 0 && tx_read_committed("tx_a.sav") == -1,
+          "Commit of deletions");
+    printf("save: commits, changes without one, a write and an Unmount right after one, the read-only mount: %s\n", failures ? "see FAIL lines" : "ok");
 }
 
 // ---- the folder and file calls on one storage mount (save, temporary, cache, SD card), error paths with them
@@ -3222,53 +1825,19 @@ static void probe_mount_ops(const char *m) {
            "QueryRange, exact reads, timestamps, space, IsMounted (%d steps): %s\n", m, step, ok ? "ok" : "FAIL");
 }
 
-static int quick_copy_byte(const char *dir, const char *name) {
-    char *path = join(dir, name);
-    PlatFile *f = plat_file_open(path);
-    free(path);
-    if (!f) return -1;
-    int ok = independent_read(f, tx_buf, TX_SIZE, 0) == TX_SIZE;
-    plat_file_close(f);
-    return tx_byte(ok);
-}
-
-// Real copy_tree I/O in the probe's temporary profile, interrupted by the existing transaction crash hook.
 static void probe_quicksave_copy(void) {
-    char *dst = join(profile, "probe-quicksave"), *staging = slot_copy_path(dst, ".new");
-    char *old = slot_copy_path(dst, ".old"), *partial = join(staging, "a.sav");
-    CHECK(fs_save_recover_slot(dst) == 0 && !exists(dst), "quick save: no previous copy needs recovery");
-    CHECK(RES(S_CREATE_DIRECTORY, U("save:/probe_quick")) == 0 &&
-          tx_write("save:/probe_quick/a.sav", 81) && tx_write("save:/probe_quick/b.sav", 81) && tx_commit() == 0,
-          "quick save: commit a synthetic two-file slot");
-    CHECK(fs_save_copy_slot("probe_quick", dst) == 0 && quick_copy_byte(dst, "a.sav") == 81 &&
-          quick_copy_byte(dst, "b.sav") == 81, "quick save: copy both files");
-    CHECK(tx_write("save:/probe_quick/a.sav", 82) && tx_write("save:/probe_quick/b.sav", 82) && tx_commit() == 0,
-          "quick save: commit a changed synthetic slot");
-    tx_step = tx_dead = 0;
-    tx_crash_at = 1;
-    int copied = fs_save_copy_slot("probe_quick", dst), interrupted = tx_dead;
-    tx_crash_at = tx_step = tx_dead = 0;
-    CHECK(copied == -1 && interrupted, "quick save: actual copy fails after its first file");
-    CHECK(quick_copy_byte(dst, "a.sav") == 81 && quick_copy_byte(dst, "b.sav") == 81,
-          "quick save: interrupted copy preserves both previous files");
-    CHECK(move_dir(dst, old, MOVE_TRIES) == 0 && plat_fs_mkdir(staging) == 0 &&
-          plat_file_write(partial, "partial", 7), "quick save: interrupted publication with partial staging");
-    CHECK(fs_save_recover_slot(dst) == 0 && quick_copy_byte(dst, "a.sav") == 81 &&
-          quick_copy_byte(dst, "b.sav") == 81 && exists(staging) && !exists(old),
-          "quick save: load recovery restores old and leaves staging cleanup to the worker");
-    CHECK(fs_save_copy_slot("probe_quick", dst) == 0 && quick_copy_byte(dst, "a.sav") == 82 &&
-          quick_copy_byte(dst, "b.sav") == 82 && !exists(staging) && !exists(old),
-          "quick save: worker replaces both files and cleans transaction siblings");
-    CHECK(remove_tree(dst) == 0, "quick save: delete the probe's private destination");
-    free(partial);
-    free(old);
-    free(staging);
+    char *dst = tree_join(profile, "probe-quicksave");
+    for (int g = 81; g < 83; g++)
+        CHECK((g > 81 || RES(S_CREATE_DIRECTORY, U("save:/probe_quick")) == 0) && tx_write("save:/probe_quick/a.sav", g) &&
+              tx_write("save:/probe_quick/b.sav", g) && tx_commit() == 0 && fs_save_copy_slot("probe_quick", dst) == 0 &&
+              fs_save_recover_slot(dst) == 0 && tx_read_disk(dst, "a.sav") == g && tx_read_disk(dst, "b.sav") == g, "quick save %d", g);
+    CHECK(tree_delete(dst, 0, NULL) == 0, "delete the quick save");
     free(dst);
 }
 
 // The selected save and the quicksave deliberately differ; a missing quicksave file must never mix them.
 static void probe_quickload_reads(void) {
-    char *snapshot = join(profile, "probe-quickload"), *a = join(snapshot, "a.sav"), *b = join(snapshot, "b.sav");
+    char *snapshot = tree_join(profile, "probe-quickload"), *a = tree_join(snapshot, "a.sav"), *b = tree_join(snapshot, "b.sav");
     CHECK(RES(S_CREATE_DIRECTORY, U("save:/slot_98")) == 0 &&
           RES(S_CREATE_DIRECTORY, U("save:/slot_98/nested")) == 0 &&
           RES(S_CREATE_DIRECTORY, U("save:/slot_word")) == 0 &&
@@ -3318,7 +1887,7 @@ static void probe_quickload_reads(void) {
     CHECK(tx_read("save:/slot_98/a.sav") == 91 && tx_read("save:/slot_98/b.sav") == 91,
           "quick load: ending the redirect restores ordinary selected-save reads");
     CHECK(tx_commit() == 0 && !fs_save_busy(), "quick load: synthetic save writes leave no pending transaction");
-    CHECK(remove_tree(snapshot) == 0, "quick load: delete the probe's private snapshot");
+    CHECK(tree_delete(snapshot, 0, NULL) == 0, "quick load: delete the probe's private snapshot");
     free(b);
     free(a);
     free(snapshot);
@@ -3328,7 +1897,7 @@ static void probe_storage(void) {
     char tmp[PLAT_PATH_MAX * 3], dir[PLAT_PATH_MAX * 3 + 64];
     need(plat_temp_dir(tmp, sizeof tmp), "temporary directory");
     snprintf(dir, sizeof dir, "%s/totk-probe-fs-%u", tmp, plat_process_id());
-    remove_tree(dir);
+    tree_delete(dir, 0, NULL);
     fs_host_set_profile(dir);
     uint64_t uid[2], other[2], h = 0, h2 = 0, d = 0, l = 0;
     account_uid(uid);
@@ -3473,7 +2042,7 @@ static void probe_storage(void) {
     CALL(S_UNMOUNT, U("sd"));
     CALL(S_UNMOUNT, U("save"));
 
-    int removed = !remove_tree(dir) && !exists(dir);
+    int removed = !tree_delete(dir, 0, NULL) && !tree_exists(dir);
     CHECK(removed, "the temporary profile was not deleted");
     printf("storage: save create/write/commit/reopen, directories, rename/delete, temporary and cache storage in a "
            "temporary profile: %s; profile deleted: %s\n", failures ? "see FAIL lines" : "ok", removed ? "yes" : "no");

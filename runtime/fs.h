@@ -96,18 +96,21 @@ void romfs_crash_report(void);                             // the last RomFS ope
 int fs_host_mounted(const char *name);                     // name is a save, temporary, cache or SD card mount
 void fs_host_set_profile(const char *dir);                 // profile directory; before the first storage mount only
                                                            // (default rt_config()->profile)
-int fs_save_busy(void);                                    // a save is being written: a save file open for writing,
-                                                           // or save data changed in the last 3 s and not committed
-void fs_save_flush(void);                                  // wait for a save Commit still running in the background;
-                                                           // every exit path calls it before the process ends
-uint32_t fs_save_commits(char *slot, size_t cap);          // commits that changed save files; slot: the save folder
-                                                           // (slot_00 ...) the last one wrote first
-// Quick save owns dst and the dst.new/dst.old siblings. 0 on success; recover before checking dst for quick load.
-int fs_save_recover_slot(const char *dst);                 // restores the previous complete copy after interruption
-int fs_save_copy_slot(const char *slot, const char *dst);  // copies and publishes a folder of the newest save
 void fs_save_read_from(const char *dir);                   // quick load: reads of save:/slot_NN/<file> open dir/<file>
                                                            // while dir is set; NULL ends it
 int fs_save_read_from_hits(void);                          // opens redirected since the last fs_save_read_from(dir)
+
+// ---- save_live.c
+int fs_save_busy(void);                                    // a save is being written: a save file open for writing, a
+                                                           // Commit not done, or a change in the last 3 s without one
+void fs_save_flush(void);                                  // waits for a Commit that is not done; every exit path calls
+                                                           // it before the process ends
+uint32_t fs_save_commits(char *slot, size_t cap);          // commits that changed save files; slot: the save folder
+                                                           // (slot_00 ...) the last one wrote first
+// The quick save's folder dst is its caller's, dst.new and dst.old too. 0 on success; recover before looking at dst.
+int fs_save_recover_slot(const char *dst);                 // brings back the last whole copy after a crash
+int fs_save_copy_slot(const char *slot, const char *dst);  // a folder of the newest save, copied to dst
+
 // Failed nn::fs calls (fs_host.c, section "failed calls"): an override that returns a failure notes the call name, the
 // path (or the handle) and the module that asked (c: the guest's registers, NULL for a host caller). open: OpenFile,
 // OpenDirectory or ReadFileAtOnce, whose first distinct paths are logged.

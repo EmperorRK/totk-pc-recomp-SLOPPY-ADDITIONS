@@ -2506,8 +2506,8 @@ static const CfgMeta metas[] = {
     {"HIDE_ITEM_SPARKLE", "0", "0|1", RESTART},   // sound_mutes.c item_sparkle_build: the effect-link table romfs.c serves
     {"COORDS", "0", "0|1", LIVE},
     {"COORDS_FEED", "0", "0|1", LIVE},
-    {"SAVE_BACKUPS", "3", "1..50", LIVE},        // fs_host.c save_backups_limit
-    {"SAVE_BOOT_BACKUPS", "10", "0..50", LIVE},   // fs_host.c save_boot_backups_limit (0 turns boot snapshots off)
+    {"SAVE_BACKUPS", "3", "1..50", LIVE},        // save_backup.c
+    {"SAVE_BOOT_BACKUPS", "10", "0..50", LIVE},   // save_backup.c (0 turns boot snapshots off)
     {"LOD_BIAS", "0", "-1..1", LIVE},
     {"CHEAT_HEALTH", "0", "0|1", LIVE},
     {"CHEAT_DURABILITY", "0", "0|1", LIVE},

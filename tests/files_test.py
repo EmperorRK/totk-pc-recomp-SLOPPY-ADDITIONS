@@ -21,7 +21,11 @@ TESTS = {
     'restbl': (['restbl.c', 'sarc.c'], False),
     'rom_index': (['rom_index.c'], False),
     'fs_table': (['fs_table.c'], True),
-    'fs_host': (['fs_table.c', 'sha256.c'], True),
+    'fs_host': (['fs_table.c', 'sha256.c', 'dirtree.c', 'save_backup.c', 'save_store.c', 'save_live.c'], True),
+    'dirtree': (['sha256.c'], True),
+    'save_backup': (['sha256.c', 'dirtree.c'], True),
+    'save_store': (['sha256.c'], True),
+    'save_live': (['sha256.c', 'dirtree.c', 'save_backup.c', 'save_store.c'], True),
 }
 
 

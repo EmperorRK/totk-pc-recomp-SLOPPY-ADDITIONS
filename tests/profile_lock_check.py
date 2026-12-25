@@ -32,7 +32,8 @@ def main():
             command += ['-I', str(args.deps / 'include'), '-L', str(args.deps / 'lib')]
         if os.name == 'nt':
             command += ['-D_WIN32_WINNT=0x0A00', '-Wl,--exclude-all-symbols']
-        command += [str(ROOT / 'tests/profile_lock_check.c'), '-o', str(exe)]
+        command += [str(ROOT / 'tests/profile_lock_check.c'), *(str(ROOT / 'runtime' / f'{m}.c') for m in
+                    ('fs_table', 'dirtree', 'save_backup', 'save_store', 'save_live', 'sha256')), '-o', str(exe)]
         if os.name == 'nt':
             command += ['-lbcrypt', '-lpsapi', '-luser32', '-lwinmm', '-lole32', '-lshell32', '-luuid']
         else:
