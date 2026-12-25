@@ -475,6 +475,7 @@ static const char *const known[] = {
     "FREECAM_PATH_LOOP",
     "FREECAM_PATH_PLAY_KEY",
     "FREECAM_PATH_PLAY_PAD",
+    "FREECAM_PAUSE",
     "FREECAM_PHOTO_BUTTONS",
     "FREECAM_PLAYER_LOOK",
     "FREECAM_READOUT",
@@ -1268,6 +1269,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FREECAM_FLIGHT_PLAY_PAD", "input"},
     {"FREECAM_FLIGHT_PLAY_KEY", "input"},
     {"HUD_TOGGLE_AUTO", "input"},
+    {"FREECAM_PAUSE", "input"},
     {"HUD_TOGGLE_KEY", "input"},
     {"HUD_TOGGLE_PAD", "input"},
     {"FIRST_PERSON_KEY", "input"},
@@ -1986,6 +1988,8 @@ static const CfgMeta metas[] = {
     // input.c / freecam.c: the manual HUD hide — the key and gamepad combo that hide or show the game HUD for
     // screenshots, and the auto-follow that hides it while the free camera is on (on by default)
     {"HUD_TOGGLE_AUTO", "1", "0|1", LIVE},
+    // true_pause.c camera_asks: the world stands still while the free camera flies
+    {"FREECAM_PAUSE", "0", "0|1", LIVE},
     {"HUD_TOGGLE_KEY", "f12", NULL, LIVE},
     {"HUD_TOGGLE_PAD", "none", NULL, LIVE},
     // input.c / first_person.c first_person_toggle: the key and gamepad combo that turn the first-person camera on

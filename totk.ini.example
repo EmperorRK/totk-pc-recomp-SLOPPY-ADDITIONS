@@ -1322,6 +1322,10 @@
 # Hide the game HUD automatically while the free camera is on, and show it again when it leaves, so a clean shot needs
 # no key at all. On by default. freecam_hide_hud below overrides it when it is not off. Changes while the game runs.
 # hud_toggle_auto = 1
+# 1: the world pauses by itself when the free camera starts to fly, and goes on when the view is locked or the free
+# camera is left. 0, the default: only pause_key, pause_pad and the menu pause it. Games 1.2.1 and 1.4.3. Changes while
+# the game runs.
+# freecam_pause = 0
 # UltraCam-style Free Camera & Photo-Mode Bokeh DoF (Camera tab in F1 menu, live):
 # freecam_roll = 0                  # -180 to 180 deg Dutch angle (D-pad L/R live, keys 1/3)
 # freecam_fov = 0                   # 0 = game default, 15 to 120 deg vertical FOV (Mouse Wheel or D-pad U/D live)

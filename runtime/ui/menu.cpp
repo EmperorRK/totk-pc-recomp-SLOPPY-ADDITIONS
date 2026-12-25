@@ -96,6 +96,7 @@ extern "C" {
 #include "sysinfo.h"
 #include "ui/menu.h"
 #include "ui_text.h"
+#include "vk_itemtype.h"
 #include "vk_matlayer.h"
 #include "vk_prof.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
@@ -2028,7 +2029,47 @@ static const char *matl_kind_text(int kind) {
     }
 }
 
-// Materials: live per-material PBR response tuning backed by the 32x3 RGBA32F LUT in vk_matlayer.c and saved to
+// The Materials page's gloss per type of item (vk_itemtype.h), in percent, saved with the materials.
+static void matl_item_rows(void) {
+    static const struct { int type; UiTextId name, desc; } R[] = {
+        {VK_ITEM_ARMOR, UI_MENU_MATL_TYPE_ARMOR, UI_MENU_MATL_TYPE_ARMOR_DESC},
+        {VK_ITEM_WEAPON, UI_MENU_MATL_TYPE_WEAPON, UI_MENU_MATL_TYPE_WEAPON_DESC},
+        {VK_ITEM_ENEMY, UI_MENU_MATL_TYPE_ENEMY, UI_MENU_MATL_TYPE_ENEMY_DESC},
+        {VK_ITEM_PEOPLE, UI_MENU_MATL_TYPE_PEOPLE, UI_MENU_MATL_TYPE_PEOPLE_DESC},
+        {VK_ITEM_ITEM, UI_MENU_MATL_TYPE_ITEM, UI_MENU_MATL_TYPE_ITEM_DESC},
+        {VK_ITEM_STONE, UI_MENU_MATL_TYPE_STONE, UI_MENU_MATL_TYPE_STONE_DESC},
+        {VK_ITEM_TERRAIN, UI_MENU_MATL_TYPE_TERRAIN, UI_MENU_MATL_TYPE_TERRAIN_DESC},
+        {VK_ITEM_WOOD, UI_MENU_MATL_TYPE_WOOD, UI_MENU_MATL_TYPE_WOOD_DESC},
+        {VK_ITEM_METAL, UI_MENU_MATL_TYPE_METAL, UI_MENU_MATL_TYPE_METAL_DESC},
+        {VK_ITEM_CLOTH, UI_MENU_MATL_TYPE_CLOTH, UI_MENU_MATL_TYPE_CLOTH_DESC},
+        {VK_ITEM_PLANT, UI_MENU_MATL_TYPE_PLANT, UI_MENU_MATL_TYPE_PLANT_DESC},
+        {VK_ITEM_OBJECT, UI_MENU_MATL_TYPE_OBJECT, UI_MENU_MATL_TYPE_OBJECT_DESC},
+    };
+    opt_group_text(menu_text(UI_MENU_MATL_GRP_TYPES));
+    opt_text_str(menu_text(UI_MENU_MATL_TYPES_NOTE));
+    bool any = false;
+    for (const auto &r : R) {
+        float v = roundf(vk_itemtype_gloss(r.type) * 100.0f);
+        char id[32];
+        snprintf(id, sizeof id, "##matl_type_%s", vk_itemtype_key(r.type));
+        if (opt_slider_text(id, menu_text(r.name), &v, 0.0f, -100.0f, 100.0f, menu_text(r.desc), 5.0f, "%.0f %%")) {
+            vk_matlayer_type_set(r.type, v / 100.0f);
+            g_matl_save_at = plat_now_ns() + 400000000ull;
+        }
+        any |= v != 0.0f;
+    }
+    if (any && !strcmp(cfg_stored("TOTK_SSR_QUALITY"), "off"))
+        opt_text_str(menu_text(UI_MENU_MATL_TYPES_NO_SSR), true);
+    if (opt_text_row("##matl_type_reset", menu_text(UI_MENU_MATL_TYPES_RESET),
+                     menu_text(any ? UI_MENU_MATL_RESET : UI_MENU_MATL_AT_DEFAULT), nullptr,
+                     menu_text(UI_MENU_MATL_TYPES_RESET_DESC), false) == 2) {
+        for (const auto &r : R) vk_matlayer_type_set(r.type, 0.0f);
+        vk_matlayer_profile_save();
+        g_matl_save_at = 0;
+    }
+}
+
+// Materials: live per-material PBR response tuning backed by the 32x4 RGBA32F LUT in vk_matlayer.c and saved to
 // materials.ini beside totk.ini. Covers all 17 outfit/skin material kinds plus Hair.
 static void tab_materials(float scale) {
     opt_begin("##materials", scale);
@@ -2042,6 +2083,8 @@ static void tab_materials(float scale) {
                         menu_text(UI_MENU_MATL_DEBUG_DESC), dbg)) {
         vk_matlayer_debug_set(!dbg);
     }
+
+    matl_item_rows();
 
     opt_group_text(menu_text(UI_MENU_MATL_GRP_MATERIAL));
     static int cur_idx = 0;   // 0..17 -> kind 1..18 (Cloth..Hair)
@@ -2554,6 +2597,10 @@ static void rows_freecam(void) {
         opt_button("##cam_pause", UI_MENU_PAUSE_NOW, UI_MENU_PAUSE_NOW_DESC,
                    menu_text(true_pause_active() ? UI_MENU_ON : UI_MENU_OFF)))
         true_pause_toggle();
+    if (true_pause_supported()) {
+        if (!freecam_available()) opt_disable_next(UI_MENU_FREECAM_OFF_NOTE);
+        opt_toggle("TOTK_FREECAM_PAUSE", UI_MENU_FREECAM_PAUSE, UI_MENU_FREECAM_PAUSE_DESC);
+    }
     int fc_supported = rt_game_version == 121 || rt_game_version == 143;
     if (!fc_supported) opt_disable_next(UI_MENU_FREECAM_PAD_V143);
     opt_toggle("TOTK_FREECAM_PATCH", UI_MENU_FREECAM, UI_MENU_FREECAM_DESC);

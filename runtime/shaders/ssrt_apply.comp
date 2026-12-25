@@ -13,7 +13,7 @@ layout(binding = 4, r11f_g11f_b10f) uniform image2D u_scene;    // full-res lit 
 layout(binding = 5) uniform sampler2D u_normal;                 // G-buffer slot 3, packed smoothness in alpha
 layout(binding = 6) uniform sampler2D u_class;                  // G-buffer slot 0: object classes (green 125/253 a
                                                                 // character); the depth view (green 0) when missing
-layout(binding = 7) uniform sampler2D u_matl_lut;               // 32x3 RGBA32F live material profile LUT (depth_v fallback)
+layout(binding = 7) uniform sampler2D u_matl_lut;               // 32x4 RGBA32F live material profile LUT (depth_v fallback)
 
 layout(push_constant) uniform ApplyPC {
     vec4 size;   // x: full_w, y: full_h, z: half_w, w: half_h
@@ -96,7 +96,7 @@ void main() {
         if (is_hair) {
             // Hair carries full smoothness (252) in G-buffer slot 3 just like eyes; never mirror-reflect on hair.
             ssr_w = 0.0;
-        } else if (mark != 0 && !is_eye) {
+        } else if (mark != 0 && !material_item_mark(mark) && !is_eye) {
             MatProfile mp = (textureSize(u_matl_lut, 0).x == 32)
                 ? material_profile_lut(u_matl_lut, mark, 1.0 - smoothness, 0.0)
                 : MatProfile(1.0 - smoothness, 0.0, 0.04, 0.0, 0.10, 0.0, 5.0, 0.0, 1.0, 0.0, 0.0, 0.0);
@@ -104,7 +104,9 @@ void main() {
             ssr_w = clamp(ssr.a, 0.0, 0.85) * gloss;
         } else {
             if (is_char && !is_eye && (aw_bits & 250) == 0 && (packed_alpha & 252) != 252)
-                smoothness = min(smoothness, 0.22);
+                smoothness = 1.0 - material_item_rough(1.0 - min(smoothness, 0.22),
+                                                       textureSize(u_matl_lut, 0).x == 32 && cls_r != 12
+                                                           ? material_item_gloss(u_matl_lut, mark) : 0.0);
             float gloss = smoothstep(0.35, 0.9, smoothness);
             ssr_w = clamp(ssr.a, 0.0, 0.85) * gloss * gloss;
         }

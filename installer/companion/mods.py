@@ -485,9 +485,9 @@ def _clean_name(name):
     return re.sub(r'\s+', ' ', name)[:120] or 'Mod'
 
 
-def stage(install, archive, game_version, title=None):
+def stage(install, archive, game_version, title=None, source=None):
     """Unpack archive into a staging folder and describe what it holds. Returns the stage id and the candidates;
-    nothing is in the mods folder yet."""
+    nothing is in the mods folder yet. source: the GameBanana mod and file it is, for modlist.py."""
     archive = Path(archive)
     folder = mods_dir(install)
     if not archive.is_file():
@@ -524,7 +524,7 @@ def stage(install, archive, game_version, title=None):
             verdict, reasons = recognise(r, install, game_version)
             cands.append({'root': str(r.relative_to(work)), 'inside': rel, 'name': name, 'verdict': verdict,
                           'reasons': reasons, 'parts': describe(r)['parts']})
-        paths.write_json(work / 'stage.json', {'archive': str(archive), 'candidates': cands})
+        paths.write_json(work / 'stage.json', {'archive': str(archive), 'candidates': cands, 'source': source})
         return {'stage': sid, 'candidates': cands, 'installed': sorted(_entries(folder))}
     except BaseException:
         shutil.rmtree(work, ignore_errors=True)
@@ -532,10 +532,11 @@ def stage(install, archive, game_version, title=None):
         raise
 
 
-def install_staged(install, sid, index, name=None, replace=False, keep=False):
+def install_staged(install, sid, index, name=None, replace=False, keep=False, on=True):
     """Move candidate index of a stage into the mods folder (only an 'ok' one). replace moves an installed mod of the
-    same name to mods-removed first. The new mod goes to the top of the order, switched on. keep leaves the rest of
-    the stage for another candidate (a package with several variants). A TKMM project is packed into a .tkcl."""
+    same name to mods-removed first. The new mod goes to the top of the order, switched on unless on is False (a mod
+    fetched for another profile's list). keep leaves the rest of the stage for another candidate (a package with several
+    variants). A TKMM project is packed into a .tkcl."""
     folder = mods_dir(install)
     if not re.fullmatch(r'\d{8}-\d{6}-[0-9a-f]{8}', sid or ''):
         raise Refused('no such stage')
@@ -570,7 +571,9 @@ def install_staged(install, sid, index, name=None, replace=False, keep=False):
     order, disabled = order_and_disabled(install)
     names = set(_entries(folder))
     order = [name] + [n for n in sort_like_game(names, order) if n != name]
-    set_state(install, order, [n for n in disabled if n in names and n != name])
+    set_state(install, order, [n for n in disabled if n in names and n != name] + ([] if on else [name]))
+    from . import modlist
+    modlist.remember_source(install, name, st.get('source'))
     return {'name': name, 'replaced': removed}
 
 
@@ -622,15 +625,23 @@ def pack_project(install, src, dest):
         tmp.unlink(missing_ok=True)
 
 
-def _mod_options(install):
-    """{archive name: [option ids]} of totk.ini [mods] mods_options (A.tkcl=id1,id2|B.tkcl=), as installer/merge.py
+def parse_options(value):
+    """{archive name: [option ids]} of a mods_options value (A.tkcl=id1,id2|B.tkcl=), as installer/merge.py
     read_ini_mod_options; an archive not named uses its author's defaults."""
     out = {}
-    for item in (_mods_keys(install).get('mods_options') or '').split('|'):
+    for item in (value or '').split('|'):
         name, sep, values = item.partition('=')
         if sep and name.strip():
             out[name.strip()] = [x.strip() for x in values.split(',') if x.strip()]
     return out
+
+
+def join_options(options):
+    return '|'.join(f'{name}={",".join(ids)}' for name, ids in options.items())
+
+
+def _mod_options(install):
+    return parse_options(_mods_keys(install).get('mods_options'))
 
 
 def options(install, name):
@@ -696,7 +707,7 @@ def set_options(install, name, chosen):
                 raise Refused(f'"{g["name"]}" needs an option')
         stored[name] = [i for i in dict.fromkeys(chosen)]
     have = set(_entries(mods_dir(install)))
-    value = '|'.join(f'{n}={",".join(ids)}' for n, ids in stored.items() if n in have)
+    value = join_options({n: ids for n, ids in stored.items() if n in have})
     _store_shared(install, 'mods_options', value)
     # The game does not start the same rebuild twice after a failed or cancelled one (runtime/cheats.c
     # rebuild_if_needed). Saving options asks for the merge, so let the next start try it.

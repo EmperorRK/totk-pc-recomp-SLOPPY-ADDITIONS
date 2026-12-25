@@ -7040,6 +7040,10 @@ static int prepare_draw_inner(VkExec *ex, int prim, int32_t count, int restart, 
     } else {
         w0 = t0 ? t0 : wait_ms ? kern_now_ns() : 0;   // the clock is read only for draws that may wait
         p = vk_pipeline_graphics_async(&s, key_fs, &info, &pending, wait_ms);
+        if (pending && fd.fs_meanwhile) {   // the surface as it was, until the changed shader's pipeline is there
+            s.fs = fs = key_fs = fd.fs_meanwhile;
+            p = vk_pipeline_graphics_async(&s, key_fs, &info, &pending, wait_ms);
+        }
         if (t0) {
             uint64_t spent = kern_now_ns() - t0;
             D->wait_left_ns = spent < D->wait_left_ns ? D->wait_left_ns - spent : 0;
