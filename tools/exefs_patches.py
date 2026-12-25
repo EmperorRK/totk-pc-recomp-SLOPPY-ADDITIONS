@@ -67,7 +67,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cheats import TITLE, Main, convert, fnv  # noqa: E402
+from modcode import TITLE, Main, convert, fnv  # noqa: E402
 from nso import (DT_JMPREL, DT_NULL, DT_PLTRELSZ, DT_RELA, DT_RELASZ, DT_RELR, DT_RELRSZ, DT_STRSZ,  # noqa: E402
                  DT_STRTAB, DT_SYMTAB, R_AARCH64_JUMP_SLOT)
 
@@ -268,12 +268,12 @@ def far_convert(main, words):
         if not main.in_text(a):
             raise ValueError(f'main+{a:X} is past the end of the code')
         orig = main.word(a)
-        kind = main.lift(orig, a).kind
+        kind = main.kind(orig, a)
         if kind not in ('op', 'bl', 'b', 'bcond'):
             raise ValueError(f'main+{a:X} is a {kind}, which a patch cannot replace')
-        if main.lift(w, a).kind not in ('op', 'bl', 'b', 'bcond', 'ret'):
-            raise ValueError(f'main+{a:X} gets a {main.lift(w, a).kind}')
-        if main.effect(w, a)[1] != main.effect(orig, a)[1]:
+        if main.kind(w, a) not in ('op', 'bl', 'b', 'bcond', 'ret'):
+            raise ValueError(f'main+{a:X} gets a {main.kind(w, a)}')
+        if main.flags_set(w, a) != main.flags_set(orig, a):
             raise ValueError(f'main+{a:X}: the patch changes the CPU flags differently from the game')
         sites[a] = [w]
     work = [b[1] for a, w in hooks.items() for b in [branch_target(w, a)] if b and b[1] in caves]

@@ -87,7 +87,7 @@ def code_due(install):
     for mod, f in cheats.cheat_files(folder, build) if build else ():
         if mod not in on or mod in due:
             continue
-        for c in cheats.parse(f.read_text(encoding='utf-8-sig', errors='replace'), mod):
+        for c in cheats.parse(cheats.read(f), mod):
             content = cheats.fnv(' '.join(f'{w:08X}' for w in c.words).encode())
             if (c.key, content) not in built and _writes_code(cheats, c.words):
                 due.add(mod)
