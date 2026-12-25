@@ -110,6 +110,9 @@ The latest setup includes the features below. Each dated entry records what chan
   (`zgw_mimics`). *More* uses plain crates and barrels, so no real chest is lost.
 - **ZGW poses on a key:** a key or controller combo steps through ZGW's poses while you play, all of them or the
   favorites you keep on *F1 › Camera › Poses* (`zgw_pose_key`, `zgw_pose_pad`; none by default).
+- **Steady armor effect icons:** the extra effect icons in the armor inventory no longer flicker. They used to vanish while
+  the list scrolled or was sorted, while Equip was open, and during short hitches. Ravio's Bunny Suit Ears (ZGW) no longer
+  list *Climb Speed Up* twice.
 - **Poses with a weapon out:** an animation picked on *F1 › Camera › Poses* now moves the whole body. With a weapon, bow or
   shield in hand only the legs followed it and the upper body stood still; the same went for Link walking a camera path. A
   held ZGW pose now ends when you draw a weapon.
