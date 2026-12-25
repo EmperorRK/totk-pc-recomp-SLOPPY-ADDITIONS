@@ -85,7 +85,7 @@ TESTS = {
     'encodings_test':           ('.venv', None, [], ''),
     'exefs_patches_test':       ('.venv', None, [], ''),
     'directory_enumeration_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks production directory enumeration and commit failures'),
-    'exefs_plugins_test':       ('.venv', None, [], ''),
+    'exefs_plugins_test':       ('.venv', 'cc', [], 'lifts, builds and runs a made-up game with a made-up plugin'),
     'plugin_env_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'runs the inits of made up mod plugins, for the record and at the start'),
     'lift_cache_test':          ('.venv', None, [], ''),
     'replace_test':             ('.venv', 'cc', ['--cc', '<cc>'], 'lifts, builds and runs a made-up ARM64 game with functions of its own replaced'),
