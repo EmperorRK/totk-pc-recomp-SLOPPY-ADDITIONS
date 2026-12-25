@@ -920,7 +920,7 @@ static int sdl_start(void) {
     // SDL drops gamepad button presses and stick movements (and leaves the polled state unchanged) while its own
     // window lacks keyboard focus (SDL_PrivateJoystickShouldIgnoreEvent in SDL_joystick.c; centring and releases
     // pass). That applies where the window is SDL's (Linux); the Win32 window on Windows is not an SDL window. The
-    // game keeps running out of focus by default (TOTK_ASSUME_FOCUS, ov_system.c oe_set_focus), so the gamepad has to
+    // game keeps running out of focus by default (TOTK_ASSUME_FOCUS, sys_applet.c oe_set_focus), so the gamepad has to
     // keep working there (#971). With the setting off the game's main thread waits while unfocused and reads no input,
     // so the hint can stay on for the whole run. A game Steam started is the exception (input_pad_background_pick):
     // Steam's overlay and menus take the focus while they are open, and the presses meant for them reached the game
@@ -2622,7 +2622,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
 
 uint64_t input_buttons_last(void) { return __atomic_load_n(&g_buttons_last, __ATOMIC_RELAXED); }
 
-// Text entry (swkbd_*.c): while it is open the game reads no input, as behind the keyboard applet; after it closes
+// Text entry (textentry_*.c): while it is open the game reads no input, as behind the keyboard applet; after it closes
 // the game reads none until every button and stick direction is released, so the press that closed it stays there.
 // g_block: 0 off, 1 text entry open, 2 closed, waiting for the release. The cursor is released while it is open.
 // When g_block and g_menu last went to 2 (plat_now_ns). The wait for the release ends after RELEASE_WAIT_NS even with

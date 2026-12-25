@@ -65,6 +65,7 @@ Run every row that matches your diff and list the results in the description. Co
 | `runtime/` | `--probe-kernel`, `--probe-vkexec`, `--probe-nvn-tex`, `--probe-shader`, plus the probe for the file you touched (list at the top of `runtime/main.c`) |
 | `tools/tkformats/Xlink*.cs`, `tools/tkmerge/LinkTables.cs` (sound and effect tables) | `dotnet run --project tests/xlink_check -- <game file> [<mod file>...]` for `SLink2` and for `ELink2` |
 | `tools/tkformats/` (the merger's archive, data and message files) | `dotnet run -c Release --project tests/tkformats_check -- <extracted RomFS>`; `python tests\mod_system_check.py`; a ZGW merge before and after with `--index`, compared line by line |
+| sound, movies, the console's services, controller calls, menu texts | `python tests\services_test.py --cc <clang>`: 14 s, needs neither the game nor a build |
 | settings | `totk.exe --probe-cfg`; `python tests\settings_doc_check.py` |
 | button prompts | `.venv-py314\Scripts\python tests\romfs_prompts_test.py` |
 | mods, ExeFS patches | `.venv\Scripts\python tests\exefs_patches_test.py`; `totk.exe --probe-mods` |

@@ -785,9 +785,6 @@ static const char *const known[] = {
     "PRESENT_READY",
     "PREWARM_WAIT",
     "PREWARM_XLATE",
-    "PROBE_MOVIE",
-    "PROBE_MOVIE_BENCH",
-    "PROBE_MOVIE_SHOT",
     "PROBLEM_REC",
     "PROBLEM_REPORT_AT",
     "PROFILE",
@@ -1830,7 +1827,7 @@ static const CfgMeta metas[] = {
     {"HORSE_SPUR_CHIME_FIX", "1", "0|1", RESTART},
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},
     {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
-    {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (ov_system.c)
+    {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (sys_applet.c)
     {"COOP_CHARACTER", "link", "link|zelda|zelda_dress|riju|tulin|purah|teba|yona|mineru", LIVE},   // char_model.c; tools/coop/characters.py, MODELS
     {"ONLINE_TAB", "0", "0|1", RESTART},   // cfg_online: online co-op, which is not finished
     {"COOP_MODE", "off", "off|host|join", RESTART},   // Online tab: off, host:<port>, or join:<host>:<port>
@@ -1874,7 +1871,7 @@ static const CfgMeta metas[] = {
     {"CUTSCENE_FPS", "0", "0|30|45|60|90|120", LIVE},
     // Sound, Controls, Menu
     {"VOLUME", "100", "0..200", LIVE},
-    {"BG_MUTE", "1", "0|1", LIVE},   // audio_mixer.c bg_target, read on each mix
+    {"BG_MUTE", "1", "0|1", LIVE},   // snd_volume.c, read on each frame of sound
     {"VOLUME_MUSIC", "100", "0..100", LIVE},
     {"VOLUME_SFX", "100", "0..100", LIVE},
     {"VOLUME_VOICE", "100", "0..100", LIVE},
@@ -1886,7 +1883,7 @@ static const CfgMeta metas[] = {
     {"MUTE_HEART_REFILL", "0", "0|1", RESTART},
     {"MUTE_HEART_LOSS", "0", "0|1", RESTART},
     {"AUDIO_CHANNELS", "stereo", "auto|stereo|5.1", RESTART},
-    {"AUDIO_DEVICE", "", NULL, LIVE},   // audio_mixer.c output_worker: a device name, empty for the system default
+    {"AUDIO_DEVICE", "", NULL, LIVE},   // snd_out.c follow_devices: a device name, empty for the system default
     {"MOTION", "1", "0|1", LIVE},
     {"GYRO_CALIBRATION", "1", "0|1", LIVE},
     {"GYRO_AUTO_BIAS", "0", "0|1", LIVE},

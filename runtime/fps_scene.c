@@ -2,7 +2,7 @@
 // frame_rate.c asks fps_scene_limit for the limit of what is on screen; a cap only ever lowers the normal limit.
 //
 // What is on screen is looked up once per game pad read (ov_input.c npad_states), a few times a second, from the UI
-// screens that are open (menu_cursor.c menu_ui_open_mask) and from the movie decoder (ov_movie.c):
+// screens that are open (menu_cursor.c menu_ui_open_mask) and from the movie decoder (movie.c):
 //   menu      the inventory and system pages (backdrop PauseMenuBG_00) or the Purah Pad's pages with the big map
 //             (AppMenuBG_00) are open. The map layout AppMap_00 says nothing: the minimap is one too.
 //   cutscene  a movie is being decoded, a cutscene's subtitles (MessageDemo_00) or a name card (DemoNickname_00) are
