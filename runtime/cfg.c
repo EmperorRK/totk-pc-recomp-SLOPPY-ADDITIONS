@@ -819,11 +819,8 @@ static const char *const known[] = {
     "REPLACE_CHECK",
     "REPLACE_CHECK_EVERY",
     "REPLAY_ASYNC",
-    "REPLAY_CHECK",
     "REPLAY_CHUNKS",
     "REPLAY_CHUNK_DRAWS",
-    "REPLAY_QUEUE_POOL_FINI",
-    "REPLAY_QUEUE_WRITE_TEXELS",
     "REPLAY_SKEW_US",
     "REPLAY_STATE_CHECK",
     "REPLAY_WORKERS",
@@ -2072,10 +2069,6 @@ static const CfgMeta metas[] = {
     // the B blocks of TOTK_AB.
     {"SKIP_DENSE_UB_CHUNKS", "1", "0|1|ab", RESTART},
     {"DEPTH_NEAR", "1", "0|1|ab", RESTART},   // vk_frame.c vk_depth_near: the near plane in the effects' depth
-    // With REPLAY_ASYNC: 0 drains the replay queue at nvnMemoryPoolFinalize / nvnTextureWriteTexels as before
-    // (vk_backend.c vk_be_pool_fini, vk_be_write_texels) instead of queueing the teardown or the image write.
-    {"REPLAY_QUEUE_POOL_FINI", "1", "0|1", RESTART},
-    {"REPLAY_QUEUE_WRITE_TEXELS", "1", "0|1", RESTART},
     {"SYNC_AHEAD", "1", "0|1|check", RESTART},
     {"SHADOW_DEFER", "1", "0|1", RESTART},
     {"FREE_CORES", "0", "0|1", RESTART},

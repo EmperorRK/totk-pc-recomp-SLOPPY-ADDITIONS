@@ -1,5 +1,6 @@
 """Builds and runs the tests of the texture layer's modules (runtime/vk_sampler.c, vk_tex*.c) of the replay's
-counters (vk_samples.c, vk_report.c) and of the recorder thread (vk_rec.c, vk_callq.c), all at the same time.
+counters (vk_samples.c, vk_report.c), of the recorder thread (vk_rec.c, vk_callq.c) and of the back end (vk_backend.c,
+vk_presenter.c, vk_replayq.c, vk_shown.c), all at the same time.
 
     python tests/texture_tests.py --cc <clang> --deps <folder with include/vulkan and include/vma> [names]
 
@@ -26,6 +27,10 @@ TESTS = {
     'report': (['vk_report.c'], [[]]),
     'callq': (['vk_callq.c'], [[]]),
     'rec': (['vk_rec.c', 'vk_callq.c'], [['0'], ['1'], ['2']]),   # without the recorder thread, with it, and in turns
+    'shown': (['vk_shown.c'], [[]]),
+    'replayq': (['vk_replayq.c'], [[]]),
+    # without and with the replay thread, and showing pictures only once they are drawn
+    'backend': (['vk_backend.c', 'vk_presenter.c', 'vk_replayq.c', 'vk_shown.c'], [['0', '0'], ['1', '0'], ['0', '1'], ['1', '1']]),
 }
 
 

@@ -371,7 +371,7 @@ int vk_pool_init(pool_t *p) {
 static uint32_t msub;                  // the VRAM mirror section's submission number (defined there)
 static PlatMutex shadow_lock;          // the shadow storage section's lock (defined there)
 
-// queued: the replay thread's half of a teardown vk_pool_fini_begin queued (vk_backend.c vk_be_pool_fini).
+// queued: the replay thread's half of a teardown vk_pool_fini_begin queued (vk_backend.c be_pool_fini).
 static void pool_fini(const pool_t *p, int queued) {
     VkCtx *c = vk_ctx();
     if (!c) return;
@@ -488,7 +488,7 @@ static void pool_fini(const pool_t *p, int queued) {
 
 void vk_pool_fini(pool_t *p) { pool_fini(p, 0); }
 
-// Asynchronous replay, game thread (vk_backend.c vk_be_pool_fini): the record stays in the index for the items queued
+// Asynchronous replay, game thread (vk_backend.c be_pool_fini): the record stays in the index for the items queued
 // before the teardown, marked dying, and the replay thread finishes it with vk_pool_fini_queued in queue order. The
 // generation bump drops every thread's cached hits (vk_mem_resolve), and resolve_locked never caches a dying record, so
 // each later lookup of it is counted. Returns 0 when the pool has no record (nothing to queue), else its range and
@@ -4898,7 +4898,7 @@ static void defer(int kind, uint64_t handle, VmaAllocation alloc, uint64_t min_t
     // vk_texture.c shown_at hands a draw a released entry, and entry_of, the sweep of vk_texage.c and the VRAM pressure drop
     // destroy released entries. tl_noted is that submission's value from the start of its recording (vk_sync.c
     // vk_sync_submit), whichever thread destroys the object. With the synchronous replay a game thread finalizing a
-    // texture (vk_backend.c vk_be_texture_release) destroys entries while another game thread records; stamped with
+    // texture (vk_backend.c be_texture_release) destroys entries while another game thread records; stamped with
     // the last submitted value, as the recording thread's own fence was the only one seen, the object was freed once
     // the GPU reached that value, before the submission naming it ran: "write invalid" device faults on NVIDIA. LAS
     // Recomp and Savage Wind Recomp stamp every deferral with the submission being recorded (runtime/nvn/vulkan/

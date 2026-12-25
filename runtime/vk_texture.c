@@ -847,7 +847,7 @@ void vk_write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, co
     unlock();
 }
 
-// The same in two halves, for a replay that lags behind the game (vk_backend.c vk_be_write_texels). The game's thread
+// The same in two halves, for a replay that lags behind the game (vk_backend.c be_write_texels). The game's thread
 // writes the storage and stages the image's texels; the replay records them when the submissions queued before the
 // write are done. The texels are staged for a mirrored texture too: a render still in the queue may make its image
 // the content. NULL: the image takes none; else *bytes are held until the second half.
@@ -934,11 +934,6 @@ uint64_t vk_texture_last_write(const tex_t *t) {
     uint64_t f = e ? e->back.written : 0;
     unlock();
     return f;
-}
-
-size_t vk_texture_texel_span(const tex_t *t, const view_t *v, const NVNcopyRegion *r, uint64_t row, uint64_t img) {
-    VkcBox b;
-    return vkc_box(&t->d, v, r, row, img, &b) ? vkc_box_bytes(&b) : 0;
 }
 
 // ---------------------------------------------------------------- questions, and the end

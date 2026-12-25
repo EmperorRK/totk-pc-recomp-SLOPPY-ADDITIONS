@@ -77,10 +77,10 @@ void vk_fg_cpu(uint64_t ns);   // time the frame generation recording took on it
 // vk_dlaa.c vk_dlaa_frame, each present before the frame state is cleared: the frame's counts and times.
 void vk_fg_frame(void);
 void vk_fg_exit_log(void);   // vk_backend.c gfx_exit_log: the run's counts and times, once
-// vk_backend.c present_image (testing, TOTK_FG_TEST): 1 = the frame's generated picture, 2 = its picture before the
+// vk_backend.c present (testing, TOTK_FG_TEST): 1 = the frame's generated picture, 2 = its picture before the
 // HUD in place of the window texture (*img, *fmt). 0: the present is left as it is.
 int vk_fg_present_swap(VkImage *img, VkFormat *fmt);
-// vk_backend.c present_image, after vk_dlaa_frame: the picture generated between the last frame and the one just
+// vk_backend.c present, after vk_dlaa_frame: the picture generated between the last frame and the one just
 // ended, when presented is the picture it was generated against (GENERAL, its size, *fmt: RGBA8 holding the window
 // texture's bytes, or RGBA16F holding the float picture's values), else VK_NULL_HANDLE (none made, a test swap, or
 // another texture presented). It stays unwritten until the replay of the frame after next: its blit is on the queue

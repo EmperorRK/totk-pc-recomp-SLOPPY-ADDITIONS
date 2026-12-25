@@ -28,7 +28,7 @@
 // 3. vk_fg_generate at the end of the submission that drew the window texture: the optical flow over the HUD-less
 //    picture, then the interpolation between the last frame and this one, with this frame's window texture as the
 //    picture with the HUD, into an RGBA8 image holding bytes as the window texture does (sRGB transfer function).
-// The present (vk_backend.c present_pair) shows it before the frame, through vk_fg_present_gen (TOTK_FG_TEST shows it, or
+// The present (vk_presenter.c show_pair) shows it before the frame, through vk_fg_present_gen (TOTK_FG_TEST shows it, or
 // the picture before the HUD, in place of the frame instead, for checks only).
 //
 // On an HDR10 swapchain (vk_hdr.c) the present reads the game's float picture, the one the window texture is copied
@@ -385,7 +385,7 @@ extern "C" int vk_fg_wanted(void) {
     if (!started) start();   // turned on in the menu: the contexts now; the first prepare makes them for the scene
     if (!g.live || g.failed) return 0;
     // sync_ahead only moves the game's frame wait; the replay and the presents keep their order, and the replay's
-    // next submission waits until the present thread submitted the blit (vk_backend.c submit_sync, vk_present_drain),
+    // next submission waits until the present thread submitted the blit (vk_backend.c submit, vk_present_drain),
     // so out[] and hl[] alternate safely with it on.
     // HDR output (hdr = 1, read at start) keeps it off for now: the float-picture path below (vk_fg_hudless's hdr,
     // hdr_range, vk_dlaa.c vk_dlaa_sub_end) awaits a test on an HDR display.
