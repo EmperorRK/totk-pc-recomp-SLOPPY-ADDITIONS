@@ -23,6 +23,7 @@ TESTS = {
     'overlay': (['overlay.c', 'rom_index.c'], False),
     'rom_start': (['fs_mount.c', 'rom_files.c', 'rom_mods.c', 'rom_sizes.c', 'rom_patches.c', 'overlay.c', 'rom_index.c', 'restbl.c', 'sarc.c',
                    'sha256.c'], True),
+    'guest_zstd': (['guest_zstd.c'], True),
     'fs_table': (['fs_table.c'], True),
     'fs_mount': (['fs_mount.c'], True),
     'fs_fail': (['fs_fail.c'], True),

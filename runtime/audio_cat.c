@@ -3,7 +3,7 @@
 // The audio renderer only sees sample memory, so the category is learned where the game loads its sounds:
 //   - RomFS opens and reads of Sound/Resource/ files (romfs.c romfs_open / romfs_read): the file name gives the
 //     category (BGM_* music, NV_* and *_Vo_* / *Voice* voices, the rest effects);
-//   - zstd decodes of BARS banks (ov_zstd.c decode): each bank entry's own name (AMTA) goes before the bank's category;
+//   - zstd decodes of BARS banks (guest_zstd.c): each bank entry's own name (AMTA) goes before the bank's category;
 //   - Opus decodes (ov_media.c ov_decode): the decoded PCM inherits the category of the packet it came from.
 // Two tables answer the mixer (audio_mixer.c voice_category):
 //   - DSP-ADPCM coefficient tables, by a hash of their 32 bytes, read from each BWAV channel header. The game copies
