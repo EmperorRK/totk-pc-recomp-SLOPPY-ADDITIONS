@@ -10,14 +10,14 @@
 //   - one descriptor set, set 0, per pipeline; no push constants (Ryujinx's SPIR-V uses none);
 //   - binding 0: the support buffer, one uniform buffer shared by all stages of the pipeline;
 //   - vertex stage: its own bindings 1..n unchanged; fragment stage: its bindings b >= 1 move to b + n (the SPIR-V
-//     Binding decorations are rewritten when the module is created); compute: its own bindings;
+//     Binding decorations are rewritten when the module is created; vk_layout.c makes the layouts); compute: its own bindings;
 //   - descriptor types from the reflection: constant buffers UNIFORM_BUFFER, storage buffers STORAGE_BUFFER, textures
 //     COMBINED_IMAGE_SAMPLER (UNIFORM_TEXEL_BUFFER for buffer textures, SAMPLED_IMAGE for separate ones), images
 //     STORAGE_IMAGE (STORAGE_TEXEL_BUFFER for buffer images), array lengths as descriptor counts;
 //   - set 0 is a push-descriptor set (VK_KHR_push_descriptor) when its descriptors fit maxPushDescriptors (32 on the RX
 //     9070; a pipeline layout may hold one push set only, which rules out a set per stage); larger ones (a vertex and a
 //     fragment stage near the census maxima of 15 and 27) are ordinary sets the replay allocates (VkPipeInfo.push 0).
-//     On a discrete GPU under Mesa's Intel driver no set is pushed (P.no_push, ensure_init).
+//     On a discrete GPU under Mesa's Intel driver no set is pushed (ensure_init).
 // A fixed layout per stage combination (Ryujinx's own back end: a binding per constant buffer, storage buffer, texture
 // and image slot per stage) would hold about 150 descriptors and could never be pushed, so layouts are made per distinct
 // binding list and shared by every pipeline with that list; VkPipeInfo.bindings tells the replay which NVN slot feeds
@@ -57,15 +57,14 @@
 #include "platform/platform.h"
 #include "tex.h"
 #include "vk_hwrt.h"
+#include "vk_layout.h"
 #include "vk_matlayer.h"
 #include "vk_rt_shader.h"
 #include "vk_spirv.h"
 
 #define LOG_ONCE(...) do { static volatile int32_t once_; if (!plat_xchg32(&once_, 1)) rt_log(__VA_ARGS__); } while (0)
 
-#define MAX_BINDINGS 128
 #define PIPE_BUCKETS 4096
-#define LAYOUT_BUCKETS 256
 
 // ---- device capabilities and the pipeline cache (set up on first use, under P.lock)
 
@@ -74,10 +73,8 @@ static struct {
     volatile int32_t ready;
     VkDevice device;
     VkPipelineCache cache;
-    uint32_t max_push;
+    VklRules sets;
     int indep;                         // stage-independent layouts (vk_caps.gpl): vertex set 0, fragment set 1
-    int push_stage;                    // GFX_STAGE_* whose set is pushed with independent layouts
-    int no_push;                       // TOTK_PUSH_STAGE=none (default on ANV): every set comes from the pools
     int gpl;                           // draws whose pipeline is building get a fast-linked one (vk_caps.gpl)
     struct { uint64_t links, wlinks, dlinks, requeued, link_fail, defer, lib_n[4], lib_fail, swaps, slow, pre_used[4]; double link_ms, link_max, lib_ms[4], lib_max[4], dlink_ms, dlink_max; } g;
     int vs_outs_all;                   // TOTK_VS_OUTS: 0 union of paired fragment inputs, 1 (all) all 32 output locations
@@ -89,9 +86,6 @@ static struct {
     VkDynamicState dyn[32];
     uint32_t n_dyn;
     PFN_vkCmdPushDescriptorSetKHR push;
-    int tpl;                           // descriptor update templates on (make_tpl)
-    PFN_vkCreateDescriptorUpdateTemplate tpl_create;
-    PFN_vkDestroyDescriptorUpdateTemplate tpl_destroy;
     PFN_vkUpdateDescriptorSetWithTemplate tpl_update;
     PFN_vkCmdPushDescriptorSetWithTemplateKHR tpl_push;
     PFN_vkCmdSetVertexInputEXT set_vi;
@@ -124,21 +118,6 @@ static void cache_use_build(void) {
     vk_wait_note(VKW_PBUILD, plat_now_ns() - t0);
 }
 
-typedef struct Layout {
-    struct Layout *next;
-    uint64_t hash;
-    VkDescriptorSetLayout set;
-    VkPipelineLayout layout;
-    int push;
-    uint32_t n;
-    VkDescriptorSetLayout set1;        // independent layouts: the fragment set (set 1); VK_NULL_HANDLE otherwise
-    int push1;                         // set 1 is a push-descriptor set
-    uint32_t n0;                       // independent layouts: b[0..n0) are set 0, the rest set 1
-    VkPipelineLayout half[2];          // GPL libraries: {set 0, null}, {null, set 1} (made on first use)
-    VkDescriptorUpdateTemplate tpl[2]; // per set (make_tpl); VK_NULL_HANDLE: written with write structs
-    VkDescriptorSetLayoutBinding b[];
-} Layout;
-
 typedef struct Pipe {
     struct Pipe *next;
     uint64_t hash;
@@ -146,14 +125,13 @@ typedef struct Pipe {
     VkPipeBinding *bindings;
     int building;                      // a background job owns info.pipeline (under P.lock)
     struct Job *job;                   // that job while building
-    const struct Layout *lay;          // graphics: the layout it was entered with
+    const VklLayout *lay;              // graphics: the layout it was entered with
     VkPipeline fast;                   // GPL: the fast-linked pipeline (kept until shutdown: recorded draws use it)
     uint8_t fast_tried;
     size_t key_size;
     uint8_t key[];
 } Pipe;
 
-static Layout *layouts[LAYOUT_BUCKETS];
 static Pipe *pipes[PIPE_BUCKETS];
 
 static uint64_t fnv(uint64_t h, const void *p, size_t n) {
@@ -243,14 +221,12 @@ static int ensure_init(void) {
     VkPhysicalDevicePushDescriptorPropertiesKHR pd = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR};
     VkPhysicalDeviceProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &pd};
     vkGetPhysicalDeviceProperties2(c->phys, &p2);
-    P.max_push = pd.maxPushDescriptors;
     P.indep = vk_caps.gpl;
     P.gpl = vk_caps.gpl;
     rt_log(P.gpl ? "vk_pipeline: graphics pipeline library on: a draw whose pipeline is building gets a fast-linked one, "
                    "the optimised build replaces it when done"
                  : "vk_pipeline: graphics pipeline library off: draws wait for or skip pipelines that are building");
     const char *ps = cfg_get("TOTK_PUSH_STAGE"), *vo = cfg_get("TOTK_VS_OUTS");
-    P.push_stage = ps && !strcmp(ps, "fs") ? GFX_STAGE_FS : GFX_STAGE_VS;
     // Mesa's Intel driver gives a push set new descriptor memory whenever the previous one is still in use by the GPU
     // and copies the whole previous set into it before the writes (Mesa src/intel/vulkan/anv_descriptor_set.c,
     // anv_push_descriptor_set_init, copy_old_descriptors), for the template and the plain push alike. A push per draw
@@ -258,12 +234,14 @@ static int ensure_init(void) {
     // Island at 15-20 fps (#1226). Sets from the pools are written once and kept while the draws repeat them
     // (vk_binds.c), so on a discrete GPU under ANV no set is pushed. Integrated Intel GPUs keep
     // pushing: their copy reads system memory, and the pool path has not been timed there.
-    P.no_push = ps && *ps ? !strcmp(ps, "none") : vk_caps.anv_discrete;
+    int push = ps && *ps ? strcmp(ps, "none") != 0 : !vk_caps.anv_discrete;
+    P.sets = (VklRules){.device = c->device, .most_pushed = push ? pd.maxPushDescriptors : 0,
+                        .pushed_stage = ps && !strcmp(ps, "fs") ? GFX_STAGE_FS : GFX_STAGE_VS};
     P.vs_outs_all = vo && !strcmp(vo, "all");
     if (P.indep) rt_log("vk_pipeline: stage-independent layouts: vertex set 0, fragment set 1, %s; vertex outputs: %s",
-                        P.no_push ? "no set pushed" : P.push_stage == GFX_STAGE_VS ? "vertex set pushed" : "fragment set pushed",
+                        !push ? "no set pushed" : P.sets.pushed_stage == GFX_STAGE_VS ? "vertex set pushed" : "fragment set pushed",
                         P.vs_outs_all ? "all 32 locations" : "union of paired fragment inputs");
-    else if (P.no_push) rt_log("vk_pipeline: no descriptor set pushed, every set comes from the pools");
+    else if (!push) rt_log("vk_pipeline: no descriptor set pushed, every set comes from the pools");
     // vk_device.c enables every feature the GPU reports in this chain, so the query tells what is enabled.
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT e3 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
     VkPhysicalDeviceProvokingVertexFeaturesEXT pvf = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT,
@@ -294,9 +272,8 @@ static int ensure_init(void) {
     // same reason). TOTK_DESC_TEMPLATE=0 keeps the write structs.
     if (!cfg_bool("TOTK_DESC_TEMPLATE")) {
         rt_log("vk_pipeline: descriptor update templates off (TOTK_DESC_TEMPLATE=0)");
-    } else if (c->props.apiVersion >= VK_API_VERSION_1_1 && PROC(tpl_create, "vkCreateDescriptorUpdateTemplate") &&
-               PROC(tpl_destroy, "vkDestroyDescriptorUpdateTemplate") && PROC(tpl_update, "vkUpdateDescriptorSetWithTemplate")) {
-        P.tpl = 1;
+    } else if (c->props.apiVersion >= VK_API_VERSION_1_1 && PROC(sets.create_template, "vkCreateDescriptorUpdateTemplate") &&
+               PROC(sets.destroy_template, "vkDestroyDescriptorUpdateTemplate") && PROC(tpl_update, "vkUpdateDescriptorSetWithTemplate")) {
         if (!PROC(tpl_push, "vkCmdPushDescriptorSetWithTemplateKHR"))
             rt_log("vk_pipeline: vkCmdPushDescriptorSetWithTemplateKHR missing: push sets are written with write structs");
     } else {
@@ -329,6 +306,8 @@ static int ensure_init(void) {
     // change it stay valid.
     P.spv_mark = vk_caps.amd_prop && !P.dyn_vi && c->has_vertex_input_dynamic_state ? 0x544b0001u : 0;
     if (P.spv_mark) rt_log("vk_pipeline: AMD's driver with dynamic vertex input off: shader modules marked for this mode");
+    P.sets.push_templates = P.tpl_push != NULL;
+    vkl_open(&P.sets);
     if (c->has_eds3) {
         P.dyn_clamp = e3.extendedDynamicState3DepthClampEnable && P.f_depth_clamp && PROC(set_clamp, "vkCmdSetDepthClampEnableEXT");
         P.dyn_poly = e3.extendedDynamicState3PolygonMode && PROC(set_poly, "vkCmdSetPolygonModeEXT");
@@ -384,7 +363,7 @@ static int ensure_init(void) {
                       : "every 20 s after new pipelines", save_quiet);
     rt_log("vk_pipeline: max push descriptors %u; dynamic vertex input %d, depth clamp %d, polygon mode %d, blend enable %d, "
            "blend equation %d, write mask %d, alpha to coverage %d; cache %s",
-           P.max_push, P.dyn_vi, P.dyn_clamp, P.dyn_poly, P.dyn_blend_en, P.dyn_blend_eq, P.dyn_wmask, P.dyn_a2c,
+           pd.maxPushDescriptors, P.dyn_vi, P.dyn_clamp, P.dyn_poly, P.dyn_blend_en, P.dyn_blend_eq, P.dyn_wmask, P.dyn_a2c,
            P.cache_path[0] ? P.cache_path : "<memory only>");
     keys_open();
     plat_xchg32(&P.ready, 1);
@@ -692,8 +671,8 @@ static void vertex_input(const VkPipeState *s, VtxInput *v) {
 int vk_pipeline_vertex_input_dynamic(void) { return ensure_init() && P.dyn_vi; }
 
 PFN_vkCmdPushDescriptorSetKHR vk_pipeline_push_fn(void) { return ensure_init() ? P.push : NULL; }
-PFN_vkCmdPushDescriptorSetWithTemplateKHR vk_pipeline_push_tpl_fn(void) { return ensure_init() && P.tpl ? P.tpl_push : NULL; }
-PFN_vkUpdateDescriptorSetWithTemplate vk_pipeline_update_tpl_fn(void) { return ensure_init() && P.tpl ? P.tpl_update : NULL; }
+PFN_vkCmdPushDescriptorSetWithTemplateKHR vk_pipeline_push_tpl_fn(void) { return ensure_init() ? P.tpl_push : NULL; }
+PFN_vkUpdateDescriptorSetWithTemplate vk_pipeline_update_tpl_fn(void) { return ensure_init() && P.tpl_update ? P.tpl_update : NULL; }
 
 int vk_pipeline_set_indep(int on) {
     if (!ensure_init()) return 0;
@@ -756,242 +735,7 @@ static void pin_subgroup32(VkPipelineShaderStageCreateInfo *st, VkPipelineShader
     st->pNext = size;
 }
 
-// ---- descriptor layouts
-
-typedef struct {
-    uint32_t n;
-    VkDescriptorSetLayoutBinding b[MAX_BINDINGS];
-    VkPipeBinding pb[MAX_BINDINGS];
-} Bindings;
-
-static VkDescriptorType descriptor_type(int kind, const GfxShaderRes *r) {
-    int buffer = (r->type & 0xff) == 2;
-    switch (kind) {
-    case GFX_RES_UBO: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    case GFX_RES_SSBO: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    case GFX_RES_TEX:
-        if (buffer) return VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
-        if (r->separate) LOG_ONCE("vk_pipeline: a separate texture handle: bound as SAMPLED_IMAGE");
-        return r->separate ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    default: return buffer ? VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    }
-}
-
-static VkShaderStageFlags stage_bit(int stage) {
-    return stage == GFX_STAGE_VS ? VK_SHADER_STAGE_VERTEX_BIT : stage == GFX_STAGE_FS ? VK_SHADER_STAGE_FRAGMENT_BIT
-                                                                                      : VK_SHADER_STAGE_COMPUTE_BIT;
-}
-
-// One past the highest binding a shader uses (1 with no resources: binding 0 is the support buffer).
-static uint32_t binding_span(const GfxShader *s) {
-    uint32_t span = 1;
-    for (int k = 0; k < GFX_RES_KINDS; k++) {
-        const GfxShaderRes *r;
-        int n = gfx_shader_resources(s, k, &r);
-        for (int i = 0; i < n; i++)
-            if (r[i].binding + (uint32_t)(r[i].count ? r[i].count : 1) > span) span = r[i].binding + (r[i].count ? r[i].count : 1);
-    }
-    return span;
-}
-
-// Adds a stage's resources with bindings b >= 1 moved by off; binding 0 (support buffer) is shared.
-static int add_stage(Bindings *B, const GfxShader *s, uint32_t off) {
-    int stage = gfx_shader_stage(s);
-    VkShaderStageFlags bit = stage_bit(stage);
-    if (!B->n) {
-        B->b[0] = (VkDescriptorSetLayoutBinding){0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, 0, NULL};
-        B->pb[0] = (VkPipeBinding){0, (uint8_t)stage, VK_PIPE_SUPPORT, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, 0, NULL};
-        B->n = 1;
-    }
-    B->b[0].stageFlags |= bit;
-    B->pb[0].stages |= bit;
-    for (int k = 0; k < GFX_RES_KINDS; k++) {
-        const GfxShaderRes *r;
-        int n = gfx_shader_resources(s, k, &r);
-        for (int i = 0; i < n; i++) {
-            if (B->n == MAX_BINDINGS || !r[i].binding) return 0;
-            VkDescriptorType t = descriptor_type(k, &r[i]);
-            uint32_t binding = r[i].binding + off, count = r[i].count ? r[i].count : 1;
-            B->b[B->n] = (VkDescriptorSetLayoutBinding){binding, t, count, bit, NULL};
-            B->pb[B->n] = (VkPipeBinding){(uint16_t)binding, (uint8_t)stage, (uint8_t)k, t, (uint16_t)count, bit, &r[i]};
-            B->n++;
-        }
-    }
-    return 1;
-}
-
-// The first binding a module's resource variables use that the binding list b[0..n) lacks (module bindings >= 1 moved
-// by off), or -1. A reflection that misses a resource would otherwise hand the driver an invalid layout.
-static int module_binding_missing(const GfxShader *s, const VkDescriptorSetLayoutBinding *b, uint32_t n, uint32_t off) {
-    uint64_t words = 0;
-    const uint32_t *w = gfx_shader_spirv(s, &words);
-    for (uint64_t i = 5; w && i < words;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > words) break;
-        if (op == 71 && len >= 4 && w[i + 2] == 33) {
-            uint32_t want = w[i + 3] + (w[i + 3] >= 1 ? off : 0), j = 0;
-            while (j < n && b[j].binding != want) j++;
-            if (j == n) return (int)w[i + 3];
-        }
-        i += len;
-    }
-    return -1;
-}
-
-// Checks both stages of a graphics pipeline against its layout; 0 with why filled when one uses a missing binding.
-static int layout_covers(const VkPipeState *s, const Layout *l, uint32_t fs_off, char *why, size_t cap) {
-    uint32_t nv = l->set1 ? l->n0 : l->n;
-    int m = module_binding_missing(s->vs, l->b, nv, 0);
-    const char *stage = "vertex";
-    if (m < 0 && s->fs) {
-        m = l->set1 ? module_binding_missing(s->fs, l->b + l->n0, l->n - l->n0, 0) : module_binding_missing(s->fs, l->b, l->n, fs_off);
-        stage = "fragment";
-    }
-    if (m >= 0) snprintf(why, cap, "the %s shader uses binding %d, which its reflection and layout lack", stage, m);
-    return m < 0;
-}
-
-// The update template of a set whose bindings are b[0..n): one entry per binding, in order, over the packed array the
-// replay fills from the set's first descriptor, a VkDescSlot per descriptor. The bind point follows the stages (compute
-// layouts hold the compute stage only). VK_NULL_HANDLE when templates are off, for an empty set, for a push set
-// without vkCmdPushDescriptorSetWithTemplateKHR or when creation fails: the replay then writes the set with write
-// structs.
-static VkDescriptorUpdateTemplate make_tpl(const VkDescriptorSetLayoutBinding *b, uint32_t n, VkDescriptorSetLayout sl,
-                                           int push, VkPipelineLayout pl, uint32_t set) {
-    if (!P.tpl || !n || (push && !P.tpl_push)) return VK_NULL_HANDLE;
-    VkDescriptorUpdateTemplateEntry e[MAX_BINDINGS];
-    size_t off = 0;
-    VkShaderStageFlags stages = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        e[i] = (VkDescriptorUpdateTemplateEntry){b[i].binding, 0, b[i].descriptorCount, b[i].descriptorType, off, sizeof(VkDescSlot)};
-        off += sizeof(VkDescSlot) * b[i].descriptorCount;
-        stages |= b[i].stageFlags;
-    }
-    VkDescriptorUpdateTemplateCreateInfo ci = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_UPDATE_TEMPLATE_CREATE_INFO, .descriptorUpdateEntryCount = n,
-        .pDescriptorUpdateEntries = e,
-        .templateType = push ? VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS_KHR : VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET,
-        .descriptorSetLayout = sl,
-        .pipelineBindPoint = stages & VK_SHADER_STAGE_COMPUTE_BIT ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
-        .pipelineLayout = pl, .set = set};
-    VkDescriptorUpdateTemplate t;
-    if (P.tpl_create(P.device, &ci, NULL, &t) != VK_SUCCESS) {
-        LOG_ONCE("vk_pipeline: descriptor update template creation failed: that set is written with write structs");
-        return VK_NULL_HANDLE;
-    }
-    return t;
-}
-
-// Finds or creates the layout of a binding list (sorted here); NULL on failure. Caller holds P.lock.
-// Sorts a binding list by binding and hashes it into *h; the descriptor total, or -1 when a binding repeats.
-static int64_t bindings_sort(Bindings *B, uint64_t *h) {
-    for (uint32_t i = 1; i < B->n; i++)                     // insertion sort by binding; the lists are short
-        for (uint32_t j = i; j > 0 && B->b[j - 1].binding > B->b[j].binding; j--) {
-            VkDescriptorSetLayoutBinding t = B->b[j]; B->b[j] = B->b[j - 1]; B->b[j - 1] = t;
-            VkPipeBinding u = B->pb[j]; B->pb[j] = B->pb[j - 1]; B->pb[j - 1] = u;
-        }
-    int64_t total = 0;
-    for (uint32_t i = 0; i < B->n; i++) {
-        if (i && B->b[i].binding == B->b[i - 1].binding) return -1;
-        uint32_t k[4] = {B->b[i].binding, B->b[i].descriptorType, B->b[i].descriptorCount, B->b[i].stageFlags};
-        *h = fnv(*h, k, sizeof k);
-        total += B->b[i].descriptorCount;
-    }
-    return total;
-}
-
-static Layout *layout_get(Bindings *B) {
-    uint64_t h = FNV0;
-    int64_t total = bindings_sort(B, &h);
-    if (total < 0) return NULL;
-    Layout **head = &layouts[h % LAYOUT_BUCKETS];
-    for (Layout *l = *head; l; l = l->next)
-        if (l->hash == h && l->n == B->n && !memcmp(l->b, B->b, B->n * sizeof *B->b)) return l;
-    Layout *l = calloc(1, sizeof *l + B->n * sizeof *B->b);
-    if (!l) return NULL;
-    l->hash = h, l->n = B->n;
-    memcpy(l->b, B->b, B->n * sizeof *B->b);
-    l->push = !P.no_push && total <= (int64_t)P.max_push;
-    VkDescriptorSetLayoutCreateInfo si = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                          .flags = l->push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0,
-                                          .bindingCount = l->n, .pBindings = l->b};
-    if (vkCreateDescriptorSetLayout(P.device, &si, NULL, &l->set) != VK_SUCCESS) {
-        free(l);
-        return NULL;
-    }
-    VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
-                                     .pSetLayouts = &l->set};
-    if (vkCreatePipelineLayout(P.device, &pi, NULL, &l->layout) != VK_SUCCESS) {
-        vkDestroyDescriptorSetLayout(P.device, l->set, NULL);
-        free(l);
-        return NULL;
-    }
-    l->tpl[0] = make_tpl(l->b, l->n, l->set, l->push, l->layout, 0);
-    l->next = *head;
-    *head = l;
-    P.stats.layouts++;
-    P.stats.push_layouts += (uint64_t)l->push;
-    return l;
-}
-
-// Independent layouts (P.indep): the vertex stage's bindings in set 0, the fragment stage's in set 1 (empty without a
-// fragment shader), each with its own support buffer at binding 0, the pipeline layout created with
-// VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT so stage libraries can use it. Only the P.push_stage set is a
-// push-descriptor set (a layout holds one), when it fits maxPushDescriptors; the other is allocated per draw from the
-// command buffer's pools. On success *B holds both lists, set 0 first, VkPipeBinding.set filled in. Caller holds P.lock.
-static Layout *layout_pair(Bindings *B, Bindings *F) {
-    uint64_t h = fnv(FNV0, "indep", 5);
-    int64_t tv = bindings_sort(B, &h);
-    h = fnv(h, "|", 1);
-    int64_t tf = bindings_sort(F, &h);
-    if (tv < 0 || tf < 0 || B->n + F->n > MAX_BINDINGS) return NULL;
-    uint32_t n0 = B->n, n = B->n + F->n;
-    memcpy(B->b + n0, F->b, F->n * sizeof *F->b);
-    memcpy(B->pb + n0, F->pb, F->n * sizeof *F->pb);
-    for (uint32_t i = n0; i < n; i++) B->pb[i].set = 1;
-    B->n = n;
-    Layout **head = &layouts[h % LAYOUT_BUCKETS];
-    for (Layout *l = *head; l; l = l->next)
-        if (l->hash == h && l->set1 && l->n == n && l->n0 == n0 && !memcmp(l->b, B->b, n * sizeof *B->b)) return l;
-    Layout *l = calloc(1, sizeof *l + n * sizeof *B->b);
-    if (!l) return NULL;
-    l->hash = h, l->n = n, l->n0 = n0;
-    memcpy(l->b, B->b, n * sizeof *B->b);
-    l->push = !P.no_push && P.push_stage == GFX_STAGE_VS && tv <= (int64_t)P.max_push;
-    l->push1 = !P.no_push && P.push_stage == GFX_STAGE_FS && F->n && tf <= (int64_t)P.max_push;
-    VkDescriptorSetLayoutCreateInfo s0 = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                          .flags = l->push ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0,
-                                          .bindingCount = n0, .pBindings = l->b};
-    VkDescriptorSetLayoutCreateInfo s1 = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                          .flags = l->push1 ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR : 0,
-                                          .bindingCount = n - n0, .pBindings = l->b + n0};
-    if (vkCreateDescriptorSetLayout(P.device, &s0, NULL, &l->set) != VK_SUCCESS) {
-        free(l);
-        return NULL;
-    }
-    if (vkCreateDescriptorSetLayout(P.device, &s1, NULL, &l->set1) != VK_SUCCESS) {
-        vkDestroyDescriptorSetLayout(P.device, l->set, NULL);
-        free(l);
-        return NULL;
-    }
-    VkDescriptorSetLayout sets[2] = {l->set, l->set1};
-    VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-                                     .flags = VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT, .setLayoutCount = 2,
-                                     .pSetLayouts = sets};
-    if (vkCreatePipelineLayout(P.device, &pi, NULL, &l->layout) != VK_SUCCESS) {
-        vkDestroyDescriptorSetLayout(P.device, l->set, NULL);
-        vkDestroyDescriptorSetLayout(P.device, l->set1, NULL);
-        free(l);
-        return NULL;
-    }
-    l->tpl[0] = make_tpl(l->b, n0, l->set, l->push, l->layout, 0);
-    l->tpl[1] = make_tpl(l->b + n0, n - n0, l->set1, l->push1, l->layout, 1);
-    l->next = *head;
-    *head = l;
-    P.stats.layouts++;
-    P.stats.push_layouts += (uint64_t)(l->push | l->push1);
-    return l;
-}
+// ---- vertex outputs
 
 // Vertex outputs with independent layouts: each vertex shader declares the union of the inputs of every fragment
 // shader met with it (pipeline-keys.bin at the prewarm, then each pipeline built), so its module does not depend on the
@@ -1043,23 +787,19 @@ static Pipe *pipe_find(const void *key, size_t size, uint64_t h) {
 }
 
 // Stores a result (a failed one too, so it is not retried every draw). Caller holds P.lock.
-static Pipe *pipe_add(const void *key, size_t size, uint64_t h, VkPipeline pipeline, const Layout *l, const Bindings *B,
+static Pipe *pipe_add(const void *key, size_t size, uint64_t h, VkPipeline pipeline, const VklLayout *l, const VklBindings *B,
                       VkPipelineBindPoint bp, uint32_t vs_inputs) {
     Pipe *p = calloc(1, sizeof *p + size);
     if (!p) return NULL;
     p->hash = h, p->key_size = size;
     memcpy(p->key, key, size);
-    if (l && B) {
-        p->bindings = malloc(B->n * sizeof *p->bindings);
-        if (p->bindings) memcpy(p->bindings, B->pb, B->n * sizeof *p->bindings);
+    p->info = (VkPipeInfo){.pipeline = pipeline, .bind_point = bp, .vs_inputs = vs_inputs, .n_sets = 1};
+    if (l && (p->bindings = malloc(B->n * sizeof *B->b))) {
+        memcpy(p->bindings, B->b, B->n * sizeof *B->b);
+        p->info.bindings = p->bindings, p->info.n_bindings = B->n, p->info.layout = l->all, p->info.n_sets = (uint32_t)l->sets;
+        p->info.set_layout = l->set[0].layout, p->info.push = l->set[0].push, p->info.tpl[0] = l->set[0].fill;
+        p->info.set_layout1 = l->set[1].layout, p->info.push1 = l->set[1].push, p->info.tpl[1] = l->set[1].fill;
     }
-    p->info = (VkPipeInfo){pipeline, l ? l->layout : VK_NULL_HANDLE, l ? l->set : VK_NULL_HANDLE, l ? l->push : 0, bp,
-                           p->bindings ? B->n : 0, p->bindings, vs_inputs};
-    p->info.set_layout1 = l ? l->set1 : VK_NULL_HANDLE;
-    p->info.push1 = l ? l->push1 : 0;
-    p->info.n_sets = l && l->set1 ? 2 : 1;
-    if (l) p->info.tpl[0] = l->tpl[0], p->info.tpl[1] = l->tpl[1];
-    p->lay = l;
     Pipe **head = &pipes[h % PIPE_BUCKETS];
     p->next = *head;
     *head = p;
@@ -1210,14 +950,14 @@ static uint32_t pair_missing(const VkPipeState *s, GfxShaderIo io[32]) {
     return missing;
 }
 
-static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Layout *l, uint32_t fs_off) {
+static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const VklLayout *l, uint32_t fs_off) {
     VkShaderModule vm = VK_NULL_HANDLE, fm = VK_NULL_HANDLE;
     GfxShaderIo io[32];
-    uint32_t missing = l->set1 ? vs_union_missing(s, io) : pair_missing(s, io);
+    uint32_t missing = l->sets == 2 ? vs_union_missing(s, io) : pair_missing(s, io);
     VkRtPipeInfo rt;
     vk_rt_shader_info(s->vs, s->fs, &rt);
     vm = vertex_module(s->vs, missing, io, rt.uv_loc);
-    if (s->fs) fm = fragment_module(s->fs, k->dsb, l->set1 ? 1 : 0, fs_off);    // a target it does not write has no write mask (target_wmask)
+    if (s->fs) fm = fragment_module(s->fs, k->dsb, l->sets == 2, fs_off);    // a target it does not write has no write mask (target_wmask)
     VkPipeline pipe = VK_NULL_HANDLE;
     if (!vm || (s->fs && !fm)) goto out;
 
@@ -1284,7 +1024,7 @@ static VkPipeline create_graphics(const VkPipeState *s, const GKey *k, const Lay
                                        .stageCount = s->fs ? 2 : 1, .pStages = stages, .pVertexInputState = &vi,
                                        .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
                                        .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb,
-                                       .pDynamicState = &dy, .layout = l->layout};
+                                       .pDynamicState = &dy, .layout = l->all};
     if (k->fbl & 1) pi.flags |= VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT;
     if (k->fbl & 2) pi.flags |= VK_PIPELINE_CREATE_DEPTH_STENCIL_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT;
     uint64_t p0 = perf_begin();
@@ -1332,16 +1072,6 @@ typedef struct { uint32_t kind; uint8_t n_color, samples, a2c, logic_op, blend_e
 
 static uint64_t qpc(void) { return plat_now_ns(); }
 static double ms_since(uint64_t t0) { return (double)(qpc() - t0) / 1e6; }
-
-static VkPipelineLayout half_layout(Layout *l, int h) {
-    if (l->half[h]) return l->half[h];
-    VkDescriptorSetLayout sets[2] = {h ? VK_NULL_HANDLE : l->set, h ? l->set1 : VK_NULL_HANDLE};
-    VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-                                     .flags = VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT, .setLayoutCount = 2,
-                                     .pSetLayouts = sets};
-    if (vkCreatePipelineLayout(P.device, &pi, NULL, &l->half[h]) != VK_SUCCESS) l->half[h] = VK_NULL_HANDLE;
-    return l->half[h];
-}
 
 // Builds one library from the pipeline's state; key is the library's key (PrKey: fin holds the added outputs).
 static VkPipeline lib_create(int kind, const VkPipeState *s, const GKey *k, VkPipelineLayout lay, const void *key) {
@@ -1467,7 +1197,7 @@ static VkPipeline lib_put(uint64_t h, const void *key, uint32_t size, VkPipeline
 // Shader libraries a waiting draw needs (lib_wait): queued here ahead of every pipeline job, so an idle worker builds
 // each at once and the vertex and fragment libraries of one draw build in parallel. A job no worker took is built by
 // the first thread that needs its library (lib_get, lib_wait). Under P.lock.
-typedef struct LibJob { struct LibJob *next; Lib *b; int kind; Layout *l; VkPipeState s; GKey k; } LibJob;
+typedef struct LibJob { struct LibJob *next; Lib *b; int kind; const VklLayout *l; VkPipeState s; GKey k; } LibJob;
 static struct {
     LibJob *head, *tail;
     int idle;                          // workers asleep on work_cv
@@ -1489,8 +1219,8 @@ static Lib *lib_new(uint64_t h, const void *key, uint32_t size) {
 }
 
 // Builds b (building, not queued) with P.lock released and publishes it; a failed build is entered as VK_NULL_HANDLE.
-static VkPipeline lib_build(Lib *b, int kind, const VkPipeState *s, const GKey *k, Layout *l) {
-    VkPipelineLayout lay = kind == LIB_PR ? half_layout(l, 0) : kind == LIB_FS ? half_layout(l, 1) : VK_NULL_HANDLE;
+static VkPipeline lib_build(Lib *b, int kind, const VkPipeState *s, const GKey *k, const VklLayout *l) {
+    VkPipelineLayout lay = kind == LIB_PR ? vkl_alone(l, 0) : kind == LIB_FS ? vkl_alone(l, 1) : VK_NULL_HANDLE;
     VkPipeline pipe = VK_NULL_HANDLE;
     if (lay || kind == LIB_VI || kind == LIB_FO) {
         plat_mutex_unlock(&P.lock);
@@ -1518,7 +1248,7 @@ static void lib_steal(Lib *b) {
     free(j);
 }
 
-static VkPipeline lib_get(int kind, const VkPipeState *s, const GKey *k, Layout *l, const void *key, uint32_t size,
+static VkPipeline lib_get(int kind, const VkPipeState *s, const GKey *k, const VklLayout *l, const void *key, uint32_t size,
                           int build, int *miss) {
     uint64_t h = key_hash(key, size);
     Lib *have = lib_find(h, key, size);
@@ -1534,7 +1264,7 @@ static VkPipeline lib_get(int kind, const VkPipeState *s, const GKey *k, Layout 
         if (have->pre && !have->used) have->used = 1, P.g.pre_used[kind]++;
         return have->pipe;
     }
-    VkPipelineLayout lay = kind == LIB_PR ? half_layout(l, 0) : kind == LIB_FS ? half_layout(l, 1) : VK_NULL_HANDLE;
+    VkPipelineLayout lay = kind == LIB_PR ? vkl_alone(l, 0) : kind == LIB_FS ? vkl_alone(l, 1) : VK_NULL_HANDLE;
     if (!build || ((kind == LIB_PR || kind == LIB_FS) && !lay)) {
         *miss = 1;
         return VK_NULL_HANDLE;
@@ -1598,10 +1328,9 @@ static void lib_keys(const VkPipeState *s, const GKey *k, ViKey *v, PrKey *pk, F
 // which hold no shader, are built here); *final 0 = not yet, a worker builds them. build 1 (worker): builds the
 // missing libraries and links with P.lock released. VK_NULL_HANDLE with *final 1 when GPL cannot express the pipeline
 // (shared layout, feedback loop) or a build failed.
-static VkPipeline gpl_link(const VkPipeState *s, const GKey *k, const Layout *lc, int build, int *final) {
-    Layout *l = (Layout *)lc;
+static VkPipeline gpl_link(const VkPipeState *s, const GKey *k, const VklLayout *l, int build, int *final) {
     *final = 1;
-    if (!l->set1 || k->fbl) return VK_NULL_HANDLE;
+    if (l->sets != 2 || k->fbl) return VK_NULL_HANDLE;
     uint64_t t0 = qpc();
     ViKey vk_;
     PrKey pk;
@@ -1623,7 +1352,7 @@ static VkPipeline gpl_link(const VkPipeState *s, const GKey *k, const Layout *lc
         VkPipelineLibraryCreateInfoKHR li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, .libraryCount = 4,
                                              .pLibraries = lib};
         VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &li,
-                                           .layout = l->layout};
+                                           .layout = l->all};
         if (build) plat_mutex_unlock(&P.lock);
         uint64_t t1 = qpc();
         if (vkCreateGraphicsPipelines(P.device, VK_NULL_HANDLE, 1, &pi, NULL, &pipe) != VK_SUCCESS) pipe = VK_NULL_HANDLE;
@@ -1656,7 +1385,7 @@ static VkPipeline gpl_link(const VkPipeState *s, const GKey *k, const Layout *lc
 typedef struct Job {
     struct Job *next, *prev;           // prev: low queue only
     Pipe *p;
-    const Layout *l;
+    const VklLayout *l;
     uint32_t fs_off;
     uint8_t low;                       // in the low queue, or running at below-normal priority
     uint8_t prebuild, demanded;        // from the key file; a draw asked for it before it was ready
@@ -2025,26 +1754,19 @@ static void promote(Pipe *p) {
 static Pipe *pipe_miss(const VkPipeState *s, const GfxShader *key_fs, const GKey *k, uint64_t h, int mode, int *queued) {
     *queued = 0;
     const char *why = NULL;
-    Bindings B = {0};
-    Layout *l = NULL;
-    uint32_t span = binding_span(s->vs);
+    char no_layout[VKL_WHY];
+    VklBindings B;
+    const VklLayout *l = NULL;
+    uint32_t fs_off = 0;
     if (gfx_shader_stage(s->vs) != GFX_STAGE_VS || (s->fs && gfx_shader_stage(s->fs) != GFX_STAGE_FS)) why = "stage mismatch";
     else if (k->topo_class == 3) why = "patches need tessellation stages, which are not translated";
-    else if (P.indep) {
-        Bindings F = {0};
-        if (!add_stage(&B, s->vs, 0) || (s->fs && !add_stage(&F, s->fs, 0))) why = "too many bindings";
-        else if (!(l = layout_pair(&B, &F))) why = "descriptor layout creation failed";
-        span = 1;
-    } else if (!add_stage(&B, s->vs, 0) || (s->fs && !add_stage(&B, s->fs, span - 1))) why = "too many bindings";
-    else if (!(l = layout_get(&B))) why = "descriptor layout creation failed";
-    char lack[128];
-    if (!why && !layout_covers(s, l, span - 1, lack, sizeof lack)) why = lack, l = NULL;
+    else if (!(l = vkl_graphics(s->vs, s->fs, P.indep, &B, &fs_off, no_layout))) why = no_layout;
     VkPipeline pipe = VK_NULL_HANDLE;
     Job *j = NULL;
     if (!why && mode && workers_start() && (j = calloc(1, sizeof *j))) {
-        *j = (Job){.l = l, .fs_off = span - 1, .low = mode == 2, .prebuild = mode == 2, .worker = -1,
+        *j = (Job){.l = l, .fs_off = fs_off, .low = mode == 2, .prebuild = mode == 2, .worker = -1,
                    .key_fs = key_fs, .s = *s, .k = *k};
-    } else if (!why && !(pipe = create_graphics(s, k, l, span - 1))) {
+    } else if (!why && !(pipe = create_graphics(s, k, l, fs_off))) {
         why = "pipeline creation failed";
     }
     if (why) {
@@ -2054,7 +1776,7 @@ static Pipe *pipe_miss(const VkPipeState *s, const GfxShader *key_fs, const GKey
         P.stats.graphics++;
         if (mode != 2) keys_note(s, key_fs);
     }
-    Pipe *p = pipe_add(k, sizeof *k, h, pipe, l, l ? &B : NULL, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx_shader_inputs(s->vs, NULL));
+    Pipe *p = pipe_add(k, sizeof *k, h, pipe, l, &B, VK_PIPELINE_BIND_POINT_GRAPHICS, gfx_shader_inputs(s->vs, NULL));
     if (!j || !p) {
         free(j);
         return p;
@@ -2100,7 +1822,7 @@ static void job_lower(Job *j) {
 // A draw waits for pipeline s: its missing pre-rasterization and fragment shader libraries go to the head of the
 // worker queues (U), so they build in parallel on idle workers, and this thread sleeps until both are published or
 // end (now_ms) passes. A job no worker took within 1 ms (all busy) is built here. Caller holds P.lock.
-static void lib_wait(const VkPipeState *s, const GKey *k, Layout *l, double end) {
+static void lib_wait(const VkPipeState *s, const GKey *k, const VklLayout *l, double end) {
     ViKey vk_;
     PrKey pk;
     FsKey fk;
@@ -2114,7 +1836,7 @@ static void lib_wait(const VkPipeState *s, const GKey *k, Layout *l, double end)
     for (int i = 0; i < 2; i++) {
         uint64_t h = key_hash(key[i], size[i]);
         if ((b[i] = lib_find(h, key[i], size[i]))) continue;
-        if (!half_layout(l, i)) return;   // gpl_link reports it
+        if (!vkl_alone(l, i)) return;   // gpl_link reports it
         LibJob *j = calloc(1, sizeof *j);
         if (!j || !(b[i] = lib_new(h, key[i], size[i]))) {
             free(j);
@@ -2183,7 +1905,7 @@ static VkPipeline graphics(const VkPipeState *s, const GfxShader *key_fs, const 
         uint64_t p0 = perf_begin(), t0 = qpc();
         if (build && U.on) {
             job_lower(p->job);   // its worker would only wait for the same libraries; it links them if this draw cannot
-            lib_wait(s, &k, (Layout *)p->lay, end);   // releases P.lock while waiting
+            lib_wait(s, &k, p->lay, end);   // releases P.lock while waiting
             build = 0;                                // links here when both libraries exist (gpl_link build 0)
         } else if (build) {
             p->fast_tried = 1;   // the job, if a worker takes it meanwhile, goes straight to the optimised build
@@ -2438,14 +2160,14 @@ static void prebuild_start(void) {
 }
 
 // A compute pipeline for cs in layout l; VK_NULL_HANDLE on failure. Takes cache_use shared, like the graphics builds.
-static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
+static VkPipeline compute_create(const GfxShader *cs, const VklLayout *l) {
     VkShaderModule m = make_module(cs, (VkspAsk){.uv = -1});
     if (!m) return VK_NULL_HANDLE;
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo rqc;
     VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
                                       .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
-                                      .layout = l->layout};
+                                      .layout = l->all};
     pin_subgroup32(&ci.stage, &rqc, cs);
     VkPipeline pipe = VK_NULL_HANDLE;
     cache_use_build();
@@ -2455,13 +2177,10 @@ static VkPipeline compute_create(const GfxShader *cs, const Layout *l) {
     return pipe;
 }
 
-// The layout of a compute shader in *B; NULL with *why on failure. Caller holds P.lock.
-static Layout *compute_layout(const GfxShader *cs, Bindings *B, const char **why) {
-    Layout *l = NULL;
-    if (gfx_shader_stage(cs) != GFX_STAGE_CS) *why = "not a compute shader";
-    else if (!add_stage(B, cs, 0)) *why = "too many bindings";
-    else if (!(l = layout_get(B))) *why = "descriptor layout creation failed";
-    return l;
+// The layout of a compute shader; NULL with why on failure. Caller holds P.lock.
+static const VklLayout *compute_layout(const GfxShader *cs, VklBindings *b, char why[VKL_WHY]) {
+    if (gfx_shader_stage(cs) == GFX_STAGE_CS) return vkl_compute(cs, b, why);
+    return snprintf(why, VKL_WHY, "not a compute shader"), NULL;
 }
 
 // ---- stage library prebuild
@@ -2644,10 +2363,13 @@ VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info) {
         P.stats.hits++;
     } else {
         const char *why = NULL;
-        Bindings B = {0};
-        Layout *l = compute_layout(cs, &B, &why);
+        char no_layout[VKL_WHY];
+        VklBindings B;
+        const VklLayout *l = compute_layout(cs, &B, no_layout);
         VkPipeline pipe = VK_NULL_HANDLE;
-        if (!why) {
+        if (!l) {
+            why = no_layout;
+        } else {
             uint64_t p0 = perf_begin();
             pipe = compute_create(cs, l);
             perf_end(PERF_PIPE, p0);
@@ -2660,7 +2382,7 @@ VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info) {
             P.stats.compute++;
             LB.cs_draw++;
         }
-        p = pipe_add(&k, sizeof k, h, pipe, l, l ? &B : NULL, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
+        p = pipe_add(&k, sizeof k, h, pipe, l, &B, VK_PIPELINE_BIND_POINT_COMPUTE, 0);
     }
     plat_mutex_unlock(&P.lock);
     if (!p) return VK_NULL_HANDLE;
@@ -2706,11 +2428,11 @@ static uint32_t vs_union_peek(const GfxShader *vs, GfxShaderIo fin[32]) {
 static void lb_compute(const GfxShader *cs) {
     struct { const GfxShader *cs; uint32_t compute; } k = {cs, 1};
     uint64_t h = key_hash(&k, sizeof k);
-    Bindings B = {0};
-    const char *why = NULL;
+    VklBindings B;
+    char why[VKL_WHY];
     lb_lock();
-    Layout *l = pipe_find(&k, sizeof k, h) ? NULL : compute_layout(cs, &B, &why);
-    int have = !l && !why;
+    int have = pipe_find(&k, sizeof k, h) != NULL;
+    const VklLayout *l = have ? NULL : compute_layout(cs, &B, why);
     lb_unlock();
     if (!l) {
         lb_count(2, have ? 1 : 2, 0);
@@ -2759,13 +2481,15 @@ static void lb_library(const GfxShader *sh, int vertex, int keep) {
         key = &fk, size = sizeof fk;
     }
     uint64_t h = key_hash(key, size);
-    Bindings B = {0}, F = {0};
+    VklBindings B;
+    char why[VKL_WHY];
+    uint32_t raised;
     VkPipelineLayout lay = VK_NULL_HANDLE;
     lb_lock();
     int have = keep && lib_find(h, key, size) != NULL;
-    if (!have && add_stage(vertex ? &B : &F, sh, 0)) {
-        Layout *l = layout_pair(&B, &F);
-        if (l) lay = half_layout(l, vertex ? 0 : 1);
+    if (!have) {
+        const VklLayout *l = vkl_graphics(vertex ? sh : NULL, vertex ? NULL : sh, 1, &B, &raised, why);
+        if (l) lay = vkl_alone(l, vertex ? 0 : 1);
     }
     lb_unlock();
     if (have || !lay) {
@@ -2932,10 +2656,10 @@ static void lb_warm_worker(void *arg) {
             LB.noshader++;
             plat_mutex_unlock(&LB.stat);
         } else if (st == GFX_STAGE_CS) {
-            Bindings B = {0};
-            const char *why = NULL;
+            VklBindings B;
+            char why[VKL_WHY];
             lb_lock();
-            Layout *l = compute_layout(sh, &B, &why);
+            const VklLayout *l = compute_layout(sh, &B, why);
             lb_unlock();
             double t0 = now_ms();
             VkPipeline pipe = l ? compute_create(sh, l) : VK_NULL_HANDLE;
@@ -3266,6 +2990,7 @@ uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s,
 void vk_pipeline_stats(VkPipeStats *s) {
     plat_mutex_lock_shared(&P.lock);
     *s = P.stats;
+    vkl_counts(&s->layouts, &s->push_layouts);
     plat_mutex_unlock_shared(&P.lock);
 }
 
@@ -3439,20 +3164,7 @@ void vk_pipeline_shutdown(void) {
         pipes[i] = NULL;
     }
     libs_destroy();
-    for (int i = 0; i < LAYOUT_BUCKETS; i++) {
-        for (Layout *l = layouts[i], *n; l; l = n) {
-            n = l->next;
-            for (int k = 0; k < 2; k++)
-                if (l->tpl[k]) P.tpl_destroy(P.device, l->tpl[k], NULL);
-            vkDestroyPipelineLayout(P.device, l->layout, NULL);
-            for (int h = 0; h < 2; h++)
-                if (l->half[h]) vkDestroyPipelineLayout(P.device, l->half[h], NULL);
-            vkDestroyDescriptorSetLayout(P.device, l->set, NULL);
-            if (l->set1) vkDestroyDescriptorSetLayout(P.device, l->set1, NULL);
-            free(l);
-        }
-        layouts[i] = NULL;
-    }
+    vkl_close();
     plat_mutex_lock(&save_lock);   // not while the autosave thread copies it
     if (P.cache) vkDestroyPipelineCache(P.device, P.cache, NULL);
     P.cache = VK_NULL_HANDLE;
