@@ -1,283 +1,301 @@
-// TOTK_FLIGHT=1 flight recorder: a ring of the last TOTK_FLIGHT_FRAMES (600) presents, one record each (interval,
-// render-thread blocked time per perf kind, event counts) and a 320x180 thumbnail each (gfx_present.c, blitted on the
-// GPU by the present thread). A dump goes to <dir>/<YYYYMMDD-HHMMSS>-f<frame>/: frames.tsv and f<frame>.png per
-// thumbnail, written by a background thread. Triggers: F8 while the game window has focus, a frame interval over
-// TOTK_FLIGHT_SPIKE_MS (100; 0 off; at most one dump per 10 s), and TOTK_FLIGHT_AT=<frame>[,<frame>...]. A dump holds
-// the frames up to FLIGHT_POST presents after the trigger, so the aftermath is in it too. tools/flight_view.py reads it.
-//
-// Records come from perf_present (prof_win.c) on the render thread; the counts are differences of the TOTK_TRACE=perf
-// running totals and of vk_exec_frame. Off, the only cost is the flight_on branch in perf_present and vk_backend.c.
-#include <stdio.h>
+// The flight recorder (flight.h). Each present writes one record into a ring; a trigger lets it run a little longer, so
+// the save also shows what came after, and then hands a copy to a thread that writes
+//   <TOTK_FLIGHT_DIR>/<YYYYMMDD-HHMMSS>-f<frame>/frames.tsv    a line per frame
+//                                               /f<frame>.png   its picture (TOTK_FLIGHT_THUMBS)
+// tools/flight_view.py reads them. All memory is taken at the start: recording and a crash allocate nothing.
+#include "flight.h"
+
 #include <stdlib.h>
 #include <string.h>
 
 #include "cfg.h"
-#include "deflate_fixed.h"
-#include "flight.h"
 #include "gfx.h"
-#include "host.h"
 #include "input.h"
-#include "vk.h"
-#include "vk_exec.h"
 #include "platform/platform.h"
+#include "png_thumb.h"
 
-#define FLIGHT_POST 30                 // presents recorded after the trigger before the dump starts
-#define FLIGHT_SPIKE_GAP_NS 10000000000ull
+enum { AFTER = 30, SPIKE_WARMUP = 30, AT_MAX = 16, ROW_MAX = 640 };
+#define SPIKE_PAUSE_NS 10000000000ull
 
-// Record columns after frame, time and interval: blocked time per PERF_* kind (us), then the counts.
-enum { C_SUBMITS, C_PASSES, C_DRAWS, C_DRAWS_SEEN, C_CLEARS, C_COPIES, C_DISPATCHES, C_XLATED, C_PERF0, C_N = C_PERF0 + PERF_CNT_N };
-static const char *const blocked_names[PERF_N] = {"pace_ms", "fence_ms", "drain_ms", "pipe_ms", "xlate_ms", "tex_ms", "astc_ms"};
-static const char *const count_names[C_N] = {
-    "submits", "passes", "draws", "draws_seen", "clears", "copies", "dispatches", "shaders_xlated",
-    // PERF_CNT_* order (host.h)
-    "pipe_bg_used", "draws_skip_pipe", "tex_up", "tex_reup", "draws_skip_shader", "pipe_waited", "oneshot_waited",
-    "pipe_built", "tex_new", "tex_alias", "wb_done", "wb_skip"};
-_Static_assert(PERF_CNT_N == 12, "count_names follows the PERF_CNT_* list");
-
+// ---- the columns
 typedef struct {
-    uint64_t frame, t_ns;
-    uint32_t interval_us, blocked_us[PERF_N], n[C_N];
-} Rec;
+    uint64_t frame, since_ns;       // since_ns: from the first record
+    uint32_t interval_us, wait_us[PERF_N], exec[PERF_EX_N], shaders, count[PERF_CNT_N];
+} Record;
 
-typedef struct {
-    int n;                      // records, oldest first
-    uint64_t trig_frame, trig_interval_us;
-    const char *why;
-    char dir[PLAT_PATH_MAX];
-    Rec r[];
-} DumpJob;
+static const char *const columns =
+    "frame\tt_ms\tinterval_ms"
+    "\tpace_ms\tfence_ms\tdrain_ms\tpipe_ms\txlate_ms\ttex_ms\tastc_ms"             // PERF_*
+    "\tsubmits\tpasses\tdraws\tdraws_seen\tclears\tcopies\tdispatches"              // PERF_EX_*
+    "\tshaders_xlated"
+    "\tpipe_bg_used\tdraws_skip_pipe\ttex_up\ttex_reup\tdraws_skip_shader\tpipe_waited\toneshot_waited"   // PERF_CNT_*
+    "\tpipe_built\ttex_new\ttex_alias\twb_done\twb_skip"
+    "\tthumb\n";
+_Static_assert(PERF_N == 7 && PERF_EX_N == 7 && PERF_CNT_N == 12, "a new kind needs its column");
+
+// Text without printf, whose float conversion may allocate: a crash writes through this too.
+static char *text(char *p, const char *s) {
+    while (*s) *p++ = *s++;
+    return p;
+}
+
+static char *number(char *p, uint64_t v) {
+    char digits[20];
+    int n = 0;
+    do digits[n++] = (char)('0' + v % 10);
+    while (v /= 10);
+    while (n) *p++ = digits[--n];
+    return p;
+}
+
+// v in units of 1/scale with `places` digits after the point, rounded
+static char *decimal(char *p, uint64_t v, uint64_t scale, int places) {
+    uint64_t ten = places == 1 ? 10 : 100, x = (v * ten + scale / 2) / scale;
+    p = number(p, x / ten);
+    *p++ = '.';
+    if (places == 2) *p++ = (char)('0' + x / 10 % 10);
+    *p++ = (char)('0' + x % 10);
+    return p;
+}
+
+static char *row(char *p, const Record *r, int picture) {
+    p = number(p, r->frame), *p++ = '\t';
+    p = decimal(p, r->since_ns, 1000000, 1), *p++ = '\t';
+    p = decimal(p, r->interval_us, 1000, 2);
+    for (int i = 0; i < PERF_N; i++) *p++ = '\t', p = decimal(p, r->wait_us[i], 1000, 2);
+    for (int i = 0; i < PERF_EX_N; i++) *p++ = '\t', p = number(p, r->exec[i]);
+    *p++ = '\t', p = number(p, r->shaders);
+    for (int i = 0; i < PERF_CNT_N; i++) *p++ = '\t', p = number(p, r->count[i]);
+    *p++ = '\t', *p++ = picture ? '1' : '0', *p++ = '\n';
+    return p;
+}
+
+// The first lines: what caused the save, and the columns' names
+static char *head(char *p, const char *why, uint64_t frame, uint64_t interval_us) {
+    p = text(number(text(text(text(p, "# totk flight dump: "), why), " at frame "), frame), ", interval ");
+    return text(text(decimal(p, interval_us, 1000, 1), " ms\n"), columns);
+}
+
+// ---- state
+typedef struct { const char *why; uint64_t frame, interval_us; } Trigger;
 
 int flight_on;
-static int ring_n, thumbs_on;
-static Rec *ring;
-static uint64_t recorded;          // records written so far
-static uint64_t spike_ns, t0_ns;
-static uint64_t dump_at, trig_frame, trig_interval_us, last_spike_ns;
-static const char *trig_why;
-static uint64_t at_frames[16];
-static int n_at;
-static char base_dir[PLAT_PATH_MAX];
-static uint64_t prev_cnt[PERF_CNT_N], prev_xlated;
-static VkExecFrame prev_exec;
-static volatile uint64_t cost_ns, cost_max_ns;   // render-thread time in flight_frame, for the dump log line
+static int size, pictures;                 // records in the ring; TOTK_FLIGHT_THUMBS
+static Record *ring;
+static uint64_t written;                   // records so far; the newest is ring[(written - 1) % size]
+static uint64_t started_ns, prev_shaders;
+static uint64_t cost_ns, cost_max_ns;      // render-thread time spent here
 
-static unsigned env_u(const char *name, unsigned def) {
-    const char *e = cfg_get(name);
-    return e && *e ? (unsigned)strtoul(e, NULL, 10) : def;
+static char folder[PLAT_PATH_MAX];
+static char crash_folder[PLAT_PATH_MAX + 32], crash_path[PLAT_PATH_MAX + 48];
+static PlatAppend *crash_file;   // open from the start: Windows itself allocates to open a file, and a crash must not
+
+static uint64_t spike_ns, spike_at, at_frame[AT_MAX];
+static int at_n;
+static Trigger pending;                    // why NULL: none
+static uint64_t save_at;                   // the frame that ends the pending recording
+
+// One save at a time: the render thread fills this while busy is 0, the writer empties it
+static struct {
+    int busy, n;
+    Trigger trigger;
+    Record *records;
+    uint8_t *has_picture, *pixels;
+    void *png;
+    char *table;
+    PlatEvent go;
+} save;
+
+// ---- the writer
+static int write_pictures(const char *dir) {
+    int made = 0;
+    // Oldest first, before the ring comes round to them. The newest few may still be on their way: once more after a rest
+    for (int round = 0; round < 2; round++) {
+        if (round) plat_sleep_ms(200);
+        for (int i = round && save.n > 8 ? save.n - 8 : 0; i < save.n; i++) {
+            char path[PLAT_PATH_MAX + 96];
+            uint64_t frame = save.records[i].frame;
+            if (save.has_picture[i] || !vk_thumbs_read(frame, save.pixels)) continue;
+            snprintf(path, sizeof path, "%s/f%06llu.png", dir, (unsigned long long)frame);
+            save.has_picture[i] = (uint8_t)png_write(path, save.pixels, FLIGHT_THUMB_W, FLIGHT_THUMB_H, save.png);
+            made += save.has_picture[i];
+        }
+    }
+    return made;
+}
+
+static void write_save(void) {
+    uint64_t begun = plat_now_ms();
+    const Trigger *t = &save.trigger;
+    char dir[PLAT_PATH_MAX + 64], path[PLAT_PATH_MAX + 80], stamp[32];
+    struct tm now;
+    plat_local_time(&now);
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &now);
+    snprintf(dir, sizeof dir, "%s/%s-f%llu", folder, stamp, (unsigned long long)t->frame);
+    plat_file_mkdir_p(dir);
+    memset(save.has_picture, 0, (size_t)save.n);
+    int made = pictures ? write_pictures(dir) : 0;
+    snprintf(path, sizeof path, "%s/frames.tsv", dir);
+    char *p = head(save.table, t->why, t->frame, t->interval_us);
+    for (int i = 0; i < save.n; i++) p = row(p, &save.records[i], save.has_picture[i]);
+    if (!plat_file_write(path, save.table, (size_t)(p - save.table))) {
+        rt_log("flight: cannot write %s", path);
+        return;
+    }
+    rt_log("flight: dump %s: %s at frame %llu (%.1f ms), frames %llu-%llu, %d thumbnails, written in %llu ms; recorder %.1f us "
+           "per frame (max %.0f us)",
+           dir, t->why, (unsigned long long)t->frame, t->interval_us / 1e3, (unsigned long long)save.records[0].frame,
+           (unsigned long long)save.records[save.n - 1].frame, made, (unsigned long long)(plat_now_ms() - begun),
+           cost_ns / 1e3 / (double)written, cost_max_ns / 1e3);
+}
+
+static void writer(void *arg) {
+    (void)arg;
+    plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
+    for (;;) {
+        plat_event_wait(&save.go);
+        write_save();
+        __atomic_store_n(&save.busy, 0, __ATOMIC_RELEASE);
+    }
+}
+
+// ---- the render thread
+static void trigger(const PerfFrame *f, const char *why) {
+    if (pending.why) return;   // the save under way shows this frame too
+    pending = (Trigger){why, f->number, f->interval / 1000};
+    save_at = f->number + (uint64_t)(AFTER < size / 4 ? AFTER : size / 4);
+}
+
+static void hand_over(void) {
+    if (__atomic_load_n(&save.busy, __ATOMIC_ACQUIRE)) return;   // the one before is still being written: next frame
+    save.n = written < (uint64_t)size ? (int)written : size;
+    int first = (int)((written - (uint64_t)save.n) % (uint64_t)size), to_end = size - first;
+    if (to_end > save.n) to_end = save.n;
+    memcpy(save.records, ring + first, (size_t)to_end * sizeof *ring);
+    memcpy(save.records + to_end, ring, (size_t)(save.n - to_end) * sizeof *ring);
+    save.trigger = pending;
+    pending.why = NULL;
+    __atomic_store_n(&save.busy, 1, __ATOMIC_RELEASE);
+    plat_event_set(&save.go);
+}
+
+void flight_frame(const PerfFrame *f) {
+    uint64_t begun = kern_now_ns(), keys, shaders;
+    if (!written) started_ns = f->now;
+    gfx_shader_counts(&keys, &shaders);
+    Record *r = &ring[written % (uint64_t)size];
+    *r = (Record){.frame = f->number, .since_ns = f->now - started_ns, .interval_us = (uint32_t)(f->interval / 1000),
+                  .shaders = (uint32_t)(shaders - prev_shaders)};
+    prev_shaders = shaders;
+    for (int i = 0; i < PERF_N; i++) r->wait_us[i] = (uint32_t)(f->of.wait[i] / 1000);
+    for (int i = 0; i < PERF_EX_N; i++) r->exec[i] = (uint32_t)f->of.exec[i];
+    for (int i = 0; i < PERF_CNT_N; i++) r->count[i] = (uint32_t)f->of.count[i];
+    __atomic_store_n(&written, written + 1, __ATOMIC_RELEASE);
+
+    static int held;
+    int key = input_flight_key();
+    if (key && !held) trigger(f, "F8");
+    held = key;
+    for (int i = 0; i < at_n; i++)
+        if (at_frame[i] == f->number) trigger(f, "TOTK_FLIGHT_AT");
+    if (spike_ns && f->interval > spike_ns && written > SPIKE_WARMUP && (!spike_at || f->now - spike_at >= SPIKE_PAUSE_NS)) {
+        if (!pending.why) spike_at = f->now;
+        trigger(f, "spike");
+    }
+    if (pending.why && f->number >= save_at) hand_over();
+
+    uint64_t cost = kern_now_ns() - begun;
+    cost_ns += cost;
+    if (cost > cost_max_ns) cost_max_ns = cost;
+}
+
+// ---- a crash, on whichever thread it hit
+const char *flight_crash(void) {
+    static int once;
+    static char piece[16384];   // not on the stack: a stack overflow may be what crashed
+    uint64_t end = __atomic_load_n(&written, __ATOMIC_ACQUIRE);
+    if (!flight_on || !end || !crash_file || __atomic_exchange_n(&once, 1, __ATOMIC_RELAXED)) return NULL;
+    // The render thread may still run: it writes over the oldest record of a full ring, so that one is left out
+    uint64_t first = end < (uint64_t)size ? 0 : end - (uint64_t)size + 1;
+    const Record *last = &ring[(end - 1) % (uint64_t)size];
+    int ok = 1;
+    char *p = head(piece, "crash", last->frame, last->interval_us);
+    for (; first < end; first++) {
+        p = row(p, &ring[first % (uint64_t)size], 0);
+        if (p + ROW_MAX <= piece + sizeof piece && first + 1 < end) continue;
+        ok &= plat_append_write(crash_file, piece, (size_t)(p - piece));
+        p = piece;
+    }
+    crash_file = NULL;   // never closed: the process is about to end, and what was written stays
+    return ok ? crash_folder : NULL;
+}
+
+void flight_end(void) {
+    PlatAppend *file = __atomic_exchange_n(&crash_file, NULL, __ATOMIC_RELAXED);
+    if (file && plat_fs_unlink(crash_path) == PLAT_FS_OK) plat_fs_rmdir(crash_folder);
+}
+
+// ---- start
+static int whole(const char *name, int otherwise) {
+    const char *v = cfg_get(name);
+    return v && *v ? atoi(v) : otherwise;
+}
+
+static void read_frames(const char *list) {
+    char *end;
+    for (; list && at_n < AT_MAX; list = *end == ',' ? end + 1 : end) {
+        unsigned long long v = strtoull(list, &end, 10);
+        if (end == list) return;
+        at_frame[at_n++] = v;
+    }
+}
+
+// TOTK_FLIGHT_DIR, else the folder "flight" beside totk.exe's folder
+static void find_folder(void) {
+    char path[PLAT_PATH_MAX + 16], *sep;
+    const char *set = cfg_get("TOTK_FLIGHT_DIR");
+    if (set && *set) snprintf(path, sizeof path, "%s", set);
+    else if (plat_exe_path(path, PLAT_PATH_MAX) && (sep = plat_last_sep(path))) strcpy(sep, "/../flight");
+    else strcpy(path, "flight");
+    if (!plat_full_path(path, folder, sizeof folder)) snprintf(folder, sizeof folder, "%s", path);
+    char stamp[32];
+    struct tm now;
+    plat_local_time(&now);
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &now);
+    snprintf(crash_folder, sizeof crash_folder, "%s/%s-crash", folder, stamp);   // the start's time: a crash asks no clock
+    snprintf(crash_path, sizeof crash_path, "%s/frames.tsv", crash_folder);
 }
 
 void flight_init(void) {
     if (strcmp(cfg_value("TOTK_FLIGHT"), "1")) return;
-    ring_n = (int)env_u("TOTK_FLIGHT_FRAMES", 600);
-    if (ring_n < 64) ring_n = 64;
-    if (ring_n > 7200) ring_n = 7200;
-    if (!(ring = calloc((size_t)ring_n, sizeof *ring))) { rt_log("flight: no memory for %d records, off", ring_n); return; }
-    spike_ns = (uint64_t)cfg_int("TOTK_FLIGHT_SPIKE_MS") * 1000000ull;
-    for (const char *p = cfg_get("TOTK_FLIGHT_AT"); p && *p && n_at < 16;) {
-        char *end;
-        unsigned long long f = strtoull(p, &end, 10);
-        if (end == p) break;
-        at_frames[n_at++] = f;
-        p = *end == ',' ? end + 1 : end;
+    size = whole("TOTK_FLIGHT_FRAMES", 600);
+    size = size < 64 ? 64 : size > 7200 ? 7200 : size;
+    pictures = whole("TOTK_FLIGHT_THUMBS", 1) != 0;
+    spike_ns = (uint64_t)cfg_int("TOTK_FLIGHT_SPIKE_MS") * 1000000u;
+    read_frames(cfg_get("TOTK_FLIGHT_AT"));
+    find_folder();
+    ring = calloc((size_t)size, sizeof *ring);
+    save.records = malloc((size_t)size * sizeof *ring);
+    save.has_picture = malloc((size_t)size);
+    save.table = malloc(((size_t)size + 2) * ROW_MAX);
+    if (pictures) {
+        save.pixels = malloc(4 * FLIGHT_THUMB_W * FLIGHT_THUMB_H);
+        save.png = malloc(png_scratch(FLIGHT_THUMB_W, FLIGHT_THUMB_H));
     }
-    const char *d = cfg_get("TOTK_FLIGHT_DIR");
-    char tmp[PLAT_PATH_MAX];
-    if (d && *d) snprintf(tmp, sizeof tmp, "%s", d);
-    else {   // <exe dir>/../flight: build/flight for build/v121*/totk.exe
-        char *slash = plat_exe_path(tmp, sizeof tmp) ? plat_last_sep(tmp) : NULL;
-        if (slash) snprintf(slash, sizeof tmp - (size_t)(slash - tmp), "/../flight");
-        else snprintf(tmp, sizeof tmp, "flight");
+    plat_event_init(&save.go, 0, 0);
+    if (!ring || !save.records || !save.has_picture || !save.table || (pictures && (!save.pixels || !save.png)) ||
+        !plat_thread_spawn(writer, NULL, "flight dump", 0)) {
+        rt_log("flight: no memory for %d records, off", size);
+        return;
     }
-    if (!plat_full_path(tmp, base_dir, sizeof base_dir)) snprintf(base_dir, sizeof base_dir, "%s", tmp);
-    thumbs_on = env_u("TOTK_FLIGHT_THUMBS", 1) != 0;
-    if (thumbs_on) vk_thumbs_enable(ring_n);
+    plat_file_mkdir_p(crash_folder);
+    crash_file = plat_append_open(crash_path);
+    if (pictures) vk_thumbs_enable(size);
     flight_on = 1;
-    rt_log("flight: on: last %d frames, %s; dump on F8, on a frame over %llu ms (one per 10 s)%s, to %s", ring_n,
-           thumbs_on ? "thumbnails 320x180" : "no thumbnails", (unsigned long long)(spike_ns / 1000000),
-           spike_ns ? "" : " (spike trigger off)", base_dir);
-    if (thumbs_on)
-        rt_log("flight: memory: records %llu KB, thumbnail ring %llu MB (host-visible)",
-               (unsigned long long)((size_t)ring_n * sizeof *ring >> 10),
-               (unsigned long long)((uint64_t)ring_n * FLIGHT_THUMB_W * FLIGHT_THUMB_H * 4 >> 20));
-}
-
-// ---------------------------------------------------------------- PNG (RGB, Paeth rows, deflate_fixed.c)
-static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n) {
-    uint8_t h[8] = {(uint8_t)(n >> 24), (uint8_t)(n >> 16), (uint8_t)(n >> 8), (uint8_t)n};
-    memcpy(h + 4, type, 4);
-    uint32_t c = crc32_update(crc32_update(0, h + 4, 4), data, n);
-    uint8_t t[4] = {(uint8_t)(c >> 24), (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c};
-    fwrite(h, 1, 8, f);
-    if (n) fwrite(data, 1, n, f);
-    fwrite(t, 1, 4, f);
-}
-
-static uint8_t paeth(int a, int b, int c) {
-    int p = a + b - c, pa = abs(p - a), pb = abs(p - b), pc = abs(p - c);
-    return (uint8_t)(pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
-}
-
-typedef struct { uint8_t *raw, *z; int32_t *head; } PngBufs;
-
-static int write_png(const char *path, const uint8_t *rgba, PngBufs *pb) {
-    const uint32_t w = FLIGHT_THUMB_W, h = FLIGHT_THUMB_H, row = 1 + 3 * w;
-    for (uint32_t y = 0; y < h; y++) {
-        uint8_t *o = pb->raw + (size_t)y * row;
-        o[0] = 4;   // Paeth
-        for (uint32_t x = 0; x < w; x++)
-            for (int c = 0; c < 3; c++) {
-                int v = rgba[4 * ((size_t)y * w + x) + (size_t)c];
-                int a = x ? rgba[4 * ((size_t)y * w + x - 1) + (size_t)c] : 0;
-                int up = y ? rgba[4 * ((size_t)(y - 1) * w + x) + (size_t)c] : 0;
-                int ul = x && y ? rgba[4 * ((size_t)(y - 1) * w + x - 1) + (size_t)c] : 0;
-                o[1 + 3 * x + (uint32_t)c] = (uint8_t)(v - paeth(a, up, ul));
-            }
-    }
-    size_t zn = zlib_fixed(pb->raw, (size_t)row * h, pb->z, pb->head);
-    FILE *f = fopen(path, "wb");
-    if (!f) return 0;
-    static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
-    uint8_t ihdr[13] = {0, 0, (uint8_t)(w >> 8), (uint8_t)w, 0, 0, (uint8_t)(h >> 8), (uint8_t)h, 8, 2, 0, 0, 0};
-    fwrite(sig, 1, 8, f);
-    chunk(f, "IHDR", ihdr, 13);
-    chunk(f, "IDAT", pb->z, (uint32_t)zn);
-    chunk(f, "IEND", NULL, 0);
-    return fclose(f) == 0;
-}
-
-// ---------------------------------------------------------------- dump thread
-static void dump_main(void *arg) {
-    DumpJob *j = arg;
-    uint64_t t_start = plat_now_ms();
-    plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
-    plat_file_mkdir_p(j->dir);
-    if (!plat_dir_exists(j->dir)) {
-        rt_log("flight: cannot create %s", j->dir);
-        free(j);
-        return;
-    }
-    uint8_t *have = calloc((size_t)j->n, 1);
-    int n_thumbs = 0;
-    if (thumbs_on && have) {
-        size_t raw_n = (size_t)(1 + 3 * FLIGHT_THUMB_W) * FLIGHT_THUMB_H;
-        PngBufs pb = {malloc(raw_n), malloc(DEFLATE_FIXED_BOUND(raw_n)), malloc(DEFLATE_FIXED_HEAD_BYTES)};
-        uint8_t *px = malloc((size_t)FLIGHT_THUMB_W * FLIGHT_THUMB_H * 4);
-        // Oldest first: each slot is copied out long before the presents that go on meanwhile reach it again. The newest
-        // few complete only when their present fence has been waited for, so they get a second try.
-        for (int pass = 0; pass < 2 && pb.raw && pb.z && pb.head && px; pass++) {
-            if (pass) plat_sleep_ms(200);
-            for (int i = pass ? (j->n > 8 ? j->n - 8 : 0) : 0; i < j->n; i++) {
-                if (have[i] || !vk_thumbs_read(j->r[i].frame, px)) continue;
-                char path[PLAT_PATH_MAX + 32];
-                snprintf(path, sizeof path, "%s/f%06llu.png", j->dir, (unsigned long long)j->r[i].frame);
-                if (write_png(path, px, &pb)) have[i] = 1, n_thumbs++;
-            }
-        }
-        free(px), free(pb.raw), free(pb.z), free(pb.head);
-    }
-    char path[PLAT_PATH_MAX + 32];
-    snprintf(path, sizeof path, "%s/frames.tsv", j->dir);
-    FILE *f = fopen(path, "w");
-    if (!f) {
-        rt_log("flight: cannot write %s", path);
-        free(have), free(j);
-        return;
-    }
-    fprintf(f, "# totk flight dump: %s at frame %llu, interval %.1f ms\n", j->why, (unsigned long long)j->trig_frame,
-            j->trig_interval_us / 1000.0);
-    fprintf(f, "frame\tt_ms\tinterval_ms");
-    for (int k = 0; k < PERF_N; k++) fprintf(f, "\t%s", blocked_names[k]);
-    for (int k = 0; k < C_N; k++) fprintf(f, "\t%s", count_names[k]);
-    fprintf(f, "\tthumb\n");
-    for (int i = 0; i < j->n; i++) {
-        const Rec *r = &j->r[i];
-        fprintf(f, "%llu\t%.1f\t%.2f", (unsigned long long)r->frame, r->t_ns / 1e6, r->interval_us / 1000.0);
-        for (int k = 0; k < PERF_N; k++) fprintf(f, "\t%.2f", r->blocked_us[k] / 1000.0);
-        for (int k = 0; k < C_N; k++) fprintf(f, "\t%u", r->n[k]);
-        fprintf(f, "\t%d\n", have ? have[i] : 0);
-    }
-    fclose(f);
-    rt_log("flight: dump %s: %s at frame %llu (%.1f ms), frames %llu-%llu, %d thumbnails, written in %llu ms; "
-           "recorder %.1f us per frame (max %.0f us)", j->dir,
-           j->why, (unsigned long long)j->trig_frame, j->trig_interval_us / 1000.0, (unsigned long long)j->r[0].frame,
-           (unsigned long long)j->r[j->n - 1].frame, n_thumbs, (unsigned long long)(plat_now_ms() - t_start),
-           recorded ? cost_ns / 1e3 / (double)recorded : 0.0, cost_max_ns / 1e3);
-    free(have);
-    free(j);
-    return;
-}
-
-static void start_dump(void) {
-    int n = recorded < (uint64_t)ring_n ? (int)recorded : ring_n;
-    DumpJob *j = n ? malloc(sizeof *j + sizeof(Rec) * (size_t)n) : NULL;
-    if (!j) return;
-    j->n = n;
-    j->trig_frame = trig_frame;
-    j->trig_interval_us = trig_interval_us;
-    j->why = trig_why;
-    for (int i = 0; i < n; i++) j->r[i] = ring[(recorded - (uint64_t)n + (uint64_t)i) % (uint64_t)ring_n];
-    struct tm st;
-    plat_local_time(&st);
-    snprintf(j->dir, sizeof j->dir, "%s/%04d%02d%02d-%02d%02d%02d-f%llu", base_dir, st.tm_year + 1900, st.tm_mon + 1,
-             st.tm_mday, st.tm_hour, st.tm_min, st.tm_sec, (unsigned long long)trig_frame);
-    if (!plat_thread_spawn(dump_main, j, "flight dump", 0)) rt_log("flight: cannot start the dump thread"), free(j);
-}
-
-static void trigger(uint64_t frame, uint64_t interval_ns, const char *why) {
-    if (dump_at) return;   // one dump pending at a time; its window covers this frame
-    trig_frame = frame;
-    trig_interval_us = interval_ns / 1000;
-    trig_why = why;
-    dump_at = frame + (FLIGHT_POST < ring_n / 4 ? FLIGHT_POST : (uint64_t)ring_n / 4);
-}
-
-// ---------------------------------------------------------------- per frame (render thread)
-void flight_frame(uint64_t frame, uint64_t now_ns, uint64_t interval_ns, const uint64_t blocked_ns[],
-                  const volatile int64_t counts[]) {
-    uint64_t c0 = kern_now_ns();
-    if (!t0_ns) t0_ns = now_ns;
-    Rec *r = &ring[recorded % (uint64_t)ring_n];
-    r->frame = frame;
-    r->t_ns = now_ns - t0_ns;
-    r->interval_us = (uint32_t)(interval_ns / 1000);
-    for (int k = 0; k < PERF_N; k++) r->blocked_us[k] = (uint32_t)(blocked_ns[k] / 1000);
-    // vk_exec_frame grows until vk_exec_frame_log resets it, which TOTK_TRACE=gfx does right after this call
-    const VkExecFrame *x = &vk_exec_frame;
-    int reset = (rt_trace & RT_TRACE_GFX) != 0;
-    r->n[C_SUBMITS] = (uint32_t)(x->submits - (reset ? 0 : prev_exec.submits));
-    r->n[C_PASSES] = (uint32_t)(x->passes - (reset ? 0 : prev_exec.passes));
-    r->n[C_DRAWS] = (uint32_t)(x->draws - (reset ? 0 : prev_exec.draws));
-    r->n[C_DRAWS_SEEN] = (uint32_t)(x->draws_seen - (reset ? 0 : prev_exec.draws_seen));
-    r->n[C_CLEARS] = (uint32_t)(x->clears - (reset ? 0 : prev_exec.clears));
-    r->n[C_COPIES] = (uint32_t)(x->copies - (reset ? 0 : prev_exec.copies));
-    r->n[C_DISPATCHES] = (uint32_t)(x->dispatches - (reset ? 0 : prev_exec.dispatches));
-    prev_exec = *x;
-    uint64_t keys, xlated;
-    gfx_shader_counts(&keys, &xlated);
-    r->n[C_XLATED] = (uint32_t)(xlated - prev_xlated);
-    prev_xlated = xlated;
-    for (int k = 0; k < PERF_CNT_N; k++) {
-        uint64_t v = (uint64_t)__atomic_load_n(&counts[k], __ATOMIC_RELAXED);
-        r->n[C_PERF0 + k] = (uint32_t)(v - prev_cnt[k]);
-        prev_cnt[k] = v;
-    }
-    recorded++;
-
-    static int key_was;
-    int key = input_flight_key();
-    if (key && !key_was) trigger(frame, interval_ns, "F8");
-    key_was = key;
-    for (int i = 0; i < n_at; i++)
-        if (at_frames[i] == frame) trigger(frame, interval_ns, "TOTK_FLIGHT_AT");
-    if (spike_ns && interval_ns > spike_ns && recorded > 30 && (!last_spike_ns || now_ns - last_spike_ns >= FLIGHT_SPIKE_GAP_NS)) {
-        if (!dump_at) last_spike_ns = now_ns;
-        trigger(frame, interval_ns, "spike");
-    }
-    if (dump_at && frame >= dump_at) {
-        start_dump();
-        dump_at = 0;
-    }
-    uint64_t c = kern_now_ns() - c0;
-    cost_ns += c;
-    if (c > cost_max_ns) cost_max_ns = c;
+    rt_log("flight: on: last %d frames, %s; dump on F8, on a frame over %llu ms (one per 10 s)%s, to %s", size,
+           pictures ? "thumbnails 320x180" : "no thumbnails", (unsigned long long)(spike_ns / 1000000),
+           spike_ns ? "" : " (spike trigger off)", folder);
+    if (pictures)
+        rt_log("flight: memory: records %zu KB, thumbnail ring %zu MB (host-visible)", 2 * (size_t)size * sizeof *ring >> 10,
+               (size_t)size * 4 * FLIGHT_THUMB_W * FLIGHT_THUMB_H >> 20);
 }

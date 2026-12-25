@@ -31,9 +31,9 @@
   `.venv-py314\Scripts\python tools\make_romfs_patches.py --version <ver> --prompts pc --out build\<dir>\romfs-patches-pc`,
   then restart the game.
 - Installer: `tests\installer_gui_test.py` (event model, form, catalogs, cancel, display scale).
-- Shaders: `tools\shader_census.py --version <ver> --translate`, `tools\xlate_smoke.py`. A translator patch
-  (`tools/xlate/patches/`) needs `build/xlate` rebuilt and changes shader hashes: anything keyed to a shader hash
-  breaks with it.
+- Shaders: `tools\shader_census.py --version <ver> --translate`, `tools\xlate_smoke.py`. A change to the
+  translator (`tools/xlate/`) needs `build/xlate` rebuilt and changes shader hashes: anything keyed to a shader hash
+  breaks with it. One that gives the same bytes keeps its identity (`tools/build_xlate.py` `SAME_ANSWERS`).
 
 ## GPU portability
 

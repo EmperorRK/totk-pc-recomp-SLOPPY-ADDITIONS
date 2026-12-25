@@ -238,6 +238,13 @@ class MapTest(unittest.TestCase):
         hood = next(p for p in pieces if p['id'] == 'Armor_001_Head')
         self.assertEqual((hood['set'], len(hood['levels'])), ('Hylian set', 5))
         self.assertTrue(any(src['type'] == 'shop' for src in hood['sources']))
+        # The game's two Hylian Hoods share a name, so the lowered one is listed only when a mod renames it.
+        self.assertFalse(any(src['type'] == 'convert' for p in pieces for src in p['sources']))
+        by_id = {p['id']: p for p in pieces}
+        self.assertEqual([(s['type'], s['name']) for s in by_id['Armor_006_Upper']['sources']], [('quest', 'Restoring the Zora Armor')])
+        self.assertIn('RepairArmor', [q['id'] for q in book['quests']['quests']])
+        self.assertEqual([(s['type'], s['place']) for s in by_id['Armor_115_Head']['sources']], [('prize', 'Yiga Clan Hideout')])
+        self.assertEqual([p['name'] for p in pieces if not p['sources']], [])
         self.assertTrue(any(src['type'] == 'chest' for p in pieces for src in p['sources']))
         objects = api_map.object_route(app, {}, {'v': view['fingerprint']})[1]['objects']
         self.assertGreater(len(objects), 300)              # Hyrule Compendium entries placed on the map
@@ -548,6 +555,27 @@ class MapTest(unittest.TestCase):
         self.assertEqual(book.outfit_state(save, outfits), {'pieces': {'Armor_001_Head': [1, 1], 'Armor_005_Upper': [-1, -1]},
                                                              'materials': {'Item_Ore_F': 7}})
         self.assertEqual(book.save_position(save), [10.5, 20.0, -30.0])
+
+    def test_renamed_hood_says_who_makes_it(self):
+        book = api_map.map_catalog
+        row = lambda a, other, **more: {'__RowId': a, 'PouchCategory': 'Armor', 'BuyingPrice': 70, 'ConversionTargetActor': other, **more}
+        rows = [row('Armor_001_Head', 'Armor_1152_Head'), row('Armor_1152_Head', 'Armor_001_Head', FakeActorName='Armor_001_Head')]
+        rf = SimpleNamespace(files={}, find=lambda *a: [])
+        town = {'name': 'Hateno Village', 'kind': 'City', 'x': 0, 'y': 0, 'z': 0}
+        for lowered in ('Hylian Royal Hood', 'Hylian Hood'):
+            names = {'ActorMsg/PouchContent.msbt': {'Armor_001_Head_Name': 'Hylian Hood', 'Armor_1152_Head_Name': lowered},
+                     'ActorMsg/Npc.msbt': {book.CONVERTER + '_Name': 'Cece'}}
+            with patch.object(book, '_table', return_value=rows), patch.object(book, '_names', lambda m, path: names.get(path, {})):
+                sets = book.outfits(rf, None, [town], {book.CONVERTER: [(10, 0, 10)]})['sets']
+            pieces = {p['id']: p for s in sets for p in s['pieces']}
+            self.assertEqual((pieces['Armor_001_Head']['price'], pieces['Armor_001_Head']['sources']), (70, []))
+            if lowered == 'Hylian Hood':
+                self.assertEqual(list(pieces), ['Armor_001_Head'])
+                continue
+            hood = pieces['Armor_1152_Head']
+            self.assertIsNone(hood['price'])
+            self.assertEqual(hood['sources'], [{'type': 'convert', 'who': 'Cece', 'place': 'Hateno Village',
+                                                'points': [[10.0, 0.0, 10.0]], 'of': 'Armor_001_Head', 'ofName': 'Hylian Hood'}])
 
     def test_place_cache_follows_map(self):
         app = self.isolated()

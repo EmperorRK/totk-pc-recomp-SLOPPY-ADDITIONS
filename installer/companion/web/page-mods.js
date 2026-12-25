@@ -8,19 +8,6 @@
   let staged = null;     // the last unpacked package, shown on the Installed tab until installed or dismissed
   let gb = { page: 1, sort: 'default', q: '', list: [], open: null };
 
-  async function wait(get, id, line) {
-    for (;;) {
-      const j = await get('/api/jobs?id=' + id);
-      if (j.state === 'running') {
-        line.textContent = j.label + (j.total ? ` ${Math.floor(100 * j.done / j.total)} %` : '…');
-        await new Promise(r => setTimeout(r, 400));
-        continue;
-      }
-      if (j.state === 'failed') throw new Error(j.error);
-      return j.result;
-    }
-  }
-
   function installedTab(c, m, redraw) {
     const { h, post, get } = c;
     const msg = h('p', null);
@@ -51,7 +38,7 @@
               msg.replaceChildren(line);
               try {
                 const { job } = await post('/api/mods/pack', { name: r.name });
-                const res = await wait(get, job, line);
+                const res = await Companion.job(job, line);
                 say('ok', `Packed into ${res.name}; the folder went to mods-removed.`);
                 setTimeout(redraw, 1200);
               } catch (e) { say('bad', e.message); }
@@ -71,7 +58,7 @@
       msg.replaceChildren(line);
       try {
         const { job } = await post('/api/mods/stage', { path });
-        staged = await wait(get, job, line);
+        staged = await Companion.job(job, line);
         msg.replaceChildren();
         redraw();
       } catch (e) { say('bad', e.message); }
@@ -155,7 +142,7 @@
           const others = cands.some((y, j) => j !== i && y.verdict === 'ok' && !staged.done.includes(j));
           try {
             const r = await post('/api/mods/install', { stage: staged.stage, index: i, name: name.value, replace, keep: others });
-            if (r.job) await wait(c.get, r.job, msg);
+            if (r.job) await Companion.job(r.job, msg);
             if (others) { staged.done.push(i); staged.installed.push(name.value); redraw(); }
             else { staged = null; redraw(); }
           } catch (e) { msg.replaceChildren(h('span', { class: 'bad' }, e.message)); }
@@ -236,7 +223,7 @@
               msg.replaceChildren(line);
               try {
                 const { job } = await post('/api/gb/fetch', { mod: x.id, file: f.id });
-                staged = await wait(get, job, line);
+                staged = await Companion.job(job, line);
                 gb.open = null; tab = 'installed'; redraw();
               } catch (err) { msg.replaceChildren(h('span', { class: 'bad' }, err.message)); e.target.disabled = false; }
             } }, 'Download and check')))))),

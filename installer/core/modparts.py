@@ -187,6 +187,8 @@ class Merge(_Build):
                 return
             if kind == 'progress' and event.get('total_items'):
                 job.progress(min(event['done_items'], event['total_items']), event['total_items'], 'files')
+            elif kind == 'warning':         # the merge goes on without that file or table
+                job.log(' '.join(f'{k}={v}' for k, v in event.items() if k != 'type'))
             elif kind == 'done':
                 report = event
         if job.run(command, line, cwd=self.kit.root, env=self.kit.environment) or not report:

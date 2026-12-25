@@ -961,7 +961,18 @@ Companion.page('map', {
         function piece(p) {
           const o = own ? own[p.id] : null, ever = o ? o[0] : -1, max = p.levels.length - 1;
           const nextLv = p.levels[ever + 1];
-          const src = p.sources.map(x => x.type === 'chest' ?
+          // A piece made from another one: who does it, and what to do next while the save does not have it.
+          const convert = x => {
+            const from = own ? own[x.of] : null, has = from && from[1] >= 0;
+            return h('div', { class: 'cm-src' }, '◇ ' + x.who + (x.place ? ', ' + x.place : '') + ' · made from the ' + x.ofName + ', keeps its upgrades',
+              own && ever < 0 ? h('div', { class: has ? 'ok' : '' }, has ? 'You carry the ' + x.ofName + ': wear it and talk to ' + x.who + '.' :
+                from && from[0] >= 0 ? 'You have owned the ' + x.ofName + ' but do not carry it now.' : 'Get the ' + x.ofName + ' first.') : '');
+          };
+          const quest = x => h('div', { class: 'cm-src' }, '◇ Quest ', h('button', { class: 'cm-link', title: 'Open this quest', onclick: () => {
+            st.questOpen = x.id; st.questSearch = ''; st.questFilter = 'all'; st.tab = 'quests'; layout();
+          } }, x.name), ' · ' + x.how);
+          const src = p.sources.map(x => x.type === 'convert' ? convert(x) : x.type === 'quest' ? quest(x) :
+            x.type === 'prize' ? h('div', { class: 'cm-src' }, '◇ ' + (x.place ? x.place + ' · ' : '') + x.how) : x.type === 'chest' ?
             h('button', { class: 'cm-link', title: 'Show this chest', onclick: () => {
               const chest = (st.places || []).find(c => c.id === x.id);
               if (chest) { if (!enabled.has(chest.cat)) setCats([...enabled, chest.cat]); select(chest); }

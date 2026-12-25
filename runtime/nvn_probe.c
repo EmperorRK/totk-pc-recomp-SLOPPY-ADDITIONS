@@ -1,1350 +1,886 @@
-// totk.exe --probe-nvn: the NVN front end and the null back end, called the way the
-// game calls them: through the real nvnp_* procs with a synthetic Cpu (AAPCS64 arguments in x0..x7 and v0..v7), on the
-// guest main thread, on the null back end whatever TOTK_GPU says. Checks, in order:
-//   - pool, buffer, texture, sampler, sync and event objects against MacNativeGames' semantics (hle_nvn.c), the
-//     texture storage sizes against the original-SDK goldens of MNG tests/texture_auto_layout/probe.c;
-//   - every op kind recorded through the CommandBuffer procs and parsed back with nvn_op_first/next/payload, and
-//     CallCommands inlining a recording;
-//   - the null back end's CPU-visible side effects (event write and add, counter report, buffer copy, uniform update,
-//     in stream order across handles) landing in guest memory at submit, and not before;
-//   - TOTK_MAINCOPY's calls by reference, in its check mode: retirement while called, replay through the call, a copy of
-//     a copy holding a call, nesting past the limit, one copy called twice, recordings dropped by BeginRecording or
-//     Initialize, an asynchronous replay clone with a deferred bind, a changed called copy found; freed counts balance;
-//   - the proc table: every name of nvn_procs.inc resolves to its own synthetic address, an unknown name to NULL;
-//   - named fatal stubs stop with their name, each in a child process (this executable again, TOTK_PROBE_NVN_CHILD).
-// The 40 layout goldens themselves are run by --probe-nvn-tex against nvn_tex.c; here four of them go through the procs.
-// Ported in part from MacNativeGames games/totk/tests/texture_auto_layout/probe.c @ b75be8cf (MIT, Copyright (c) 2026
-// jhaizhou; origin d2r-mobile): the golden metadata, which holds no game bytes.
+// totk.exe --probe-nvn: the NVN front end in the finished program, with the null back end whatever TOTK_GPU says.
+//
+// Every proc is called the way the game does it, by the address nvn_proc_address gives for its name and with the
+// arguments in a Cpu, on the guest's main thread:
+//   objects      what a setter or a builder was given comes back from the getters, on the built object too;
+//   records      each command alone in a recording: the record it leaves, read as a back end reads it;
+//   effects      what a submit writes to memory, in order, and never before the submit;
+//   recordings   random recordings that call and copy each other while their memory ends, each with a number of event
+//                increments known beforehand; the event must show it after every submit, in every way of keeping
+//                recordings, and nothing may be left over at the end;
+//   stops        procs without an implementation and wrong uses end the program with their name, in child processes.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "gfx.h"
-#include "host.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
 
-#define CHILD_ENV "TOTK_PROBE_NVN_CHILD"
+static int checks, failed;
+#define CHECK(ok, ...) do { checks++; if (!(ok) && failed++ < 40) { printf("  FAIL %s:%d: ", __func__, __LINE__); printf(__VA_ARGS__); putchar('\n'); } } while (0)
+#define ULL(v) ((unsigned long long)(v))
 
-#define NVN_PROC(n) void nvnp_##n(Cpu *c);
-#include "nvn_procs.inc"
-#undef NVN_PROC
-
-typedef struct { const char *name; void (*fn)(Cpu *); } ProcRow;
-static const ProcRow procs[] = {
-#define NVN_PROC(n) {#n, nvnp_##n},
-#include "nvn_procs.inc"
-#undef NVN_PROC
-};
-#define NPROCS ((int)(sizeof procs / sizeof *procs))
-
-// The named fatal stubs checked in child processes: proc names that no task implements (NvRm interop of the NVX
-// extension), so the check does not go stale when the stub list shrinks.
-static const char *const fatal_procs[] = {"nvnSyncGetNvRmSyncNVX", "nvnTextureGetNvRmSurfaceNVX"};
-#define NFATAL ((int)(sizeof fatal_procs / sizeof *fatal_procs))
-
-static int failures, checks, n_objects, n_ops, n_effects;
-#define CHECK(cond, ...) \
-    do { checks++; if (!(cond)) { failures++; printf("  FAIL: " __VA_ARGS__); putchar('\n'); } } while (0)
-
-// ---- calling a proc
-static Cpu cpu;
-static uint64_t call(void (*f)(Cpu *), const uint64_t a[8]) {
-    memcpy(cpu.x, a, 8 * sizeof *a);
-    f(&cpu);
-    return cpu.x[0];
+// ---- calls
+static Cpu *cpu;                                 // the guest main thread's
+static uint64_t call(const char *name, int n, const uint64_t *args) {
+    char full[96];
+    snprintf(full, sizeof full, "nvn%s", name);
+    uint64_t at = nvn_proc_address(full);
+    if (!at) rt_fatal("probe-nvn: no proc %s", full);
+    for (int i = 0; i < 9; i++) cpu->x[i] = i < n ? args[i] : 0xbad0bad0bad00000ull + (unsigned)i;
+    cpu->pc = at;
+    rt_dispatch(CPUB(cpu));
+    return cpu->x[0];
 }
-#define CALL(n, ...) call(nvnp_##n, (const uint64_t[8]){__VA_ARGS__})
-#define U(p) ((uint64_t)(uintptr_t)(p))
-#define I(x) ((uint64_t)(int64_t)(x))
-static void fv(int i, float f) {   // a float argument: low 32 bits of vi
-    uint32_t b;
-    memcpy(&b, &f, 4);
-    cpu.v[i] = b;
-}
-
-// ---- the objects, in place like the game's (each type is its NVN reserved size)
-#define OBJ(T, n) static T n __attribute__((aligned(16)))
-OBJ(NVNdevice, dev);
-OBJ(NVNdeviceBuilder, devb);
-OBJ(NVNmemoryPool, pool);        // CPU-visible, game storage
-OBJ(NVNmemoryPool, gpool);       // physical, CPU_NO_ACCESS: GPU window
-OBJ(NVNmemoryPool, vpool);       // virtual
-OBJ(NVNmemoryPoolBuilder, poolb);
-OBJ(NVNqueue, queue);
-OBJ(NVNqueueBuilder, queueb);
-static uint8_t *pmem, *gmem;
-static const uint64_t PROBE_POOL_SIZE = 0x40000, PROBE_GPOOL_SIZE = 0x20000;
-
-static pool_t *P(void) { return (pool_t *)(void *)&pool; }
-static pool_t *G(void) { return (pool_t *)(void *)&gpool; }
-
-// ---- pools
-static uint64_t make_pool(NVNmemoryPool *p, void *storage, uint64_t size, uint32_t flags) {
-    CALL(nvnMemoryPoolBuilderSetDefaults, U(&poolb));
-    CALL(nvnMemoryPoolBuilderSetDevice, U(&poolb), U(&dev));
-    CALL(nvnMemoryPoolBuilderSetStorage, U(&poolb), U(storage), size);
-    CALL(nvnMemoryPoolBuilderSetFlags, U(&poolb), flags);
-    return (uint8_t)CALL(nvnMemoryPoolInitialize, U(p), U(&poolb));
-}
-
-static void probe_device_and_pools(void) {
-    CALL(nvnDeviceBuilderSetDefaults, U(&devb));
-    CHECK((uint8_t)CALL(nvnDeviceInitialize, U(&dev), U(&devb)) == 1, "DeviceInitialize");
-    int abi[2] = {0, 0};
-    CALL(nvnDeviceGetInteger, U(&dev), 0, U(&abi[0]));
-    CALL(nvnDeviceGetInteger, U(&dev), 1, U(&abi[1]));
-    CHECK(abi[0] == 55 && abi[1] >= 15, "device ABI %d.%d", abi[0], abi[1]);
-
-    pmem = mem_kernel_alloc(PROBE_POOL_SIZE, 0x1000);
-    gmem = mem_kernel_alloc(PROBE_GPOOL_SIZE, 0x1000);
-    CHECK((uint8_t)make_pool(&pool, pmem, PROBE_POOL_SIZE, NVN_MEMORY_POOL_FLAGS_CPU_CACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED) == 1,
-          "CPU-visible pool");
-    CHECK(P()->magic == NVN_POOL_MAGIC && P()->mem == pmem && P()->size == PROBE_POOL_SIZE, "pool fields");
-    CHECK(CALL(nvnMemoryPoolGetFlags, U(&pool)) == (NVN_MEMORY_POOL_FLAGS_CPU_CACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED),
-          "pool flags");
-    CHECK(CALL(nvnMemoryPoolMap, U(&pool)) == U(pmem) && CALL(nvnMemoryPoolGetBufferAddress, U(&pool)) == U(pmem),
-          "pool map and address are the guest storage");
-    CHECK(CALL(nvnMemoryPoolGetSize, U(&pool)) == PROBE_POOL_SIZE, "pool size");
-    CHECK(nvn_pool_find(U(pmem) + 0x100, 0x200) == P() && !nvn_pool_find(U(pmem) + PROBE_POOL_SIZE - 8, 16), "pool index");
-    n_objects += 6;
-
-    // refused: no storage, PHYSICAL | VIRTUAL, a size that is not a 64 KiB multiple (MNG totk_vpool.c)
-    static NVNmemoryPool bad;
-    CHECK(make_pool(&bad, NULL, 0x10000, NVN_MEMORY_POOL_FLAGS_CPU_CACHED) == 0, "a pool without storage is refused");
-    CHECK(make_pool(&bad, gmem, PROBE_GPOOL_SIZE, NVN_MEMORY_POOL_FLAGS_PHYSICAL | NVN_MEMORY_POOL_FLAGS_VIRTUAL) == 0,
-          "PHYSICAL | VIRTUAL is refused");
-    CHECK(make_pool(&bad, gmem, 0x1800, NVN_MEMORY_POOL_FLAGS_PHYSICAL | NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) == 0,
-          "a physical pool of 0x1800 bytes is refused");
-    n_objects += 3;
-
-    // a CPU-invisible physical pool lives in the GPU window, has no CPU view, and is not in the host address space
-    CHECK((uint8_t)make_pool(&gpool, gmem, PROBE_GPOOL_SIZE, NVN_MEMORY_POOL_FLAGS_PHYSICAL | NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS |
-                                                       NVN_MEMORY_POOL_FLAGS_GPU_CACHED) == 1, "physical pool");
-    CHECK(nvn_gpu_only(U(G()->mem)) && G()->game_mem == gmem && G()->span == PROBE_GPOOL_SIZE, "physical pool placed in the GPU window");
-    CHECK(CALL(nvnMemoryPoolMap, U(&gpool)) == 0, "a CPU_NO_ACCESS pool has no CPU view");
-    CHECK(CALL(nvnMemoryPoolGetBufferAddress, U(&gpool)) == U(G()->mem), "GPU address of the physical pool");
-
-    // a virtual pool: requests are validated before any mapping changes
-    CHECK((uint8_t)make_pool(&vpool, NULL, PROBE_POOL_SIZE, NVN_MEMORY_POOL_FLAGS_VIRTUAL | NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) == 1,
-          "virtual pool");
-    nvn_mapping_t map[2] = {{(const NVNmemoryPool *)&gpool, 0, 0x10000, 0x10000}, {NULL, 0, 0x10000, 0x10000}};
-    CHECK((uint8_t)CALL(nvnMemoryPoolMapVirtual, U(&vpool), 1, U(map)) == 1, "map 64 KiB into the virtual pool");
-    CHECK((uint8_t)CALL(nvnMemoryPoolMapVirtual, U(&vpool), 2, U(map)) == 1, "map then unmap");
-    nvn_mapping_t bad_map[3] = {{(const NVNmemoryPool *)&gpool, 0, 0x100, 0x10000},          // unaligned
-                                {(const NVNmemoryPool *)&gpool, 0, 0x30000, 0x20000},        // past the virtual pool
-                                {(const NVNmemoryPool *)&pool, 0, 0, 0x10000}};              // source is not physical
-    for (int i = 0; i < 3; i++)
-        CHECK((uint8_t)CALL(nvnMemoryPoolMapVirtual, U(&vpool), 1, U(&bad_map[i])) == 0, "invalid mapping request %d accepted", i);
-    n_objects += 9;
-
-    // Finalize returns a GPU window range, so the pool can be initialized again
-    uint64_t gva = U(((pool_t *)(void *)&vpool)->mem);
-    CALL(nvnMemoryPoolFinalize, U(&vpool));
-    CHECK(((pool_t *)(void *)&vpool)->magic == 0 && !nvn_gpu_only(U(((pool_t *)(void *)&vpool)->mem)), "virtual pool finalized");
-    CHECK((uint8_t)make_pool(&vpool, NULL, PROBE_POOL_SIZE, NVN_MEMORY_POOL_FLAGS_VIRTUAL | NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) == 1 &&
-              U(((pool_t *)(void *)&vpool)->mem) == gva, "the freed window range is reused");
-    CALL(nvnMemoryPoolFinalize, U(&vpool));
-    n_objects += 2;
-}
-
-// ---- buffers
-OBJ(NVNbufferBuilder, bufb);
-OBJ(NVNbuffer, buf);
-OBJ(NVNbuffer, gbuf);
-
-static void probe_buffers(void) {
-    CALL(nvnBufferBuilderSetDevice, U(&bufb), U(&dev));
-    CALL(nvnBufferBuilderSetDefaults, U(&bufb));
-    CALL(nvnBufferBuilderSetStorage, U(&bufb), U(&pool), 0x100, 0x200);
-    CHECK((uint8_t)CALL(nvnBufferInitialize, U(&buf), U(&bufb)) == 1, "BufferInitialize");
-    CHECK(CALL(nvnBufferGetAddress, U(&buf)) == U(pmem) + 0x100 && CALL(nvnBufferMap, U(&buf)) == U(pmem) + 0x100,
-          "buffer address and map are pool storage + offset (MNG hle_nvn.c:237, 248)");
-    CHECK(CALL(nvnBufferGetSize, U(&buf)) == 0x200 && CALL(nvnBufferGetMemoryOffset, U(&buf)) == 0x100 &&
-              CALL(nvnBufferGetMemoryPool, U(&buf)) == U(&pool), "buffer size, offset and pool");
-    CALL(nvnBufferFlushMappedRange, U(&buf), 0, 0x200);
-
-    CALL(nvnBufferBuilderSetStorage, U(&bufb), U(&pool), I(PROBE_POOL_SIZE - 0x100), 0x200);
-    CHECK((uint8_t)CALL(nvnBufferInitialize, U(&buf), U(&bufb)) == 0, "a buffer past the end of its pool is refused");
-    CALL(nvnBufferBuilderSetStorage, U(&bufb), U(&pool), 0x100, 0x200);
-    CALL(nvnBufferInitialize, U(&buf), U(&bufb));
-    CALL(nvnBufferFinalize, U(&buf));
-    CHECK(((const uint32_t *)(const void *)&buf)[0] == 0, "BufferFinalize clears the object");
-
-    CALL(nvnBufferBuilderSetStorage, U(&bufb), U(&gpool), 0x1000, 0x400);
-    CHECK((uint8_t)CALL(nvnBufferInitialize, U(&gbuf), U(&bufb)) == 1, "buffer in a GPU-window pool");
-    CHECK(CALL(nvnBufferMap, U(&gbuf)) == 0 && CALL(nvnBufferGetAddress, U(&gbuf)) == U(G()->mem) + 0x1000,
-          "a GPU-window buffer has no CPU view and a window address");
-    n_objects += 7;
-}
-
-// ---- textures and views
-OBJ(NVNtextureBuilder, texb);
-OBJ(NVNtexture, tex1);
-OBJ(NVNtexture, tex2);
-OBJ(NVNtexture, tex3);
-OBJ(NVNtextureView, view);
-
-static void set_tex(int fmt, int w, int h, int levels, uint64_t off) {
-    CALL(nvnTextureBuilderSetDevice, U(&texb), U(&dev));
-    CALL(nvnTextureBuilderSetDefaults, U(&texb));
-    CALL(nvnTextureBuilderSetTarget, U(&texb), NVN_TEXTURE_TARGET_2D);
-    CALL(nvnTextureBuilderSetSize2D, U(&texb), I(w), I(h));
-    CALL(nvnTextureBuilderSetLevels, U(&texb), I(levels));
-    CALL(nvnTextureBuilderSetFormat, U(&texb), I(fmt));
-    CALL(nvnTextureBuilderSetStorage, U(&texb), U(&pool), off);
-}
-
-// Four of the 40 original-SDK goldens of MNG texture_auto_layout/probe.c: {format, width, height, levels, size}
-static const struct { int format, width, height, levels; uint64_t size; } layout_goldens[] = {
-    {0x25, 40, 9, 6, 6144}, {0x25, 40, 128, 8, 37888}, {0x48, 160, 160, 8, 57344}, {0x48, 160, 516, 10, 222208}};
-
-static void probe_textures(void) {
-    for (size_t i = 0; i < sizeof layout_goldens / sizeof *layout_goldens; i++) {
-        set_tex(layout_goldens[i].format, layout_goldens[i].width, layout_goldens[i].height, layout_goldens[i].levels, 0);
-        uint64_t size = CALL(nvnTextureBuilderGetStorageSize, U(&texb));
-        CHECK(size == layout_goldens[i].size, "storage size of %#x %dx%d: %llu, expected %llu", layout_goldens[i].format,
-              layout_goldens[i].width, layout_goldens[i].height, (unsigned long long)size,
-              (unsigned long long)layout_goldens[i].size);
-        CHECK(CALL(nvnTextureBuilderGetStorageAlignment, U(&texb)) == 512, "storage alignment");
-        n_objects += 2;
+#define P(p) ((uint64_t)(uintptr_t)(p))
+#define CALL(name, ...) call(name, (int)(sizeof (uint64_t[]){__VA_ARGS__} / 8), (const uint64_t[]){__VA_ARGS__})
+static void floats(float a, float b, float c) {   // the next call's float arguments
+    const float f[] = {a, b, c};
+    for (int i = 0; i < 3; i++) {
+        uint32_t bits;
+        memcpy(&bits, &f[i], 4);
+        cpu->v[i] = bits;
     }
+}
+static float float_result(void) {
+    float f;
+    uint32_t bits = (uint32_t)cpu->v[0];
+    memcpy(&f, &bits, 4);
+    return f;
+}
 
-    set_tex(NVN_FORMAT_RGBA8, 40, 128, 8, 0x1000);
-    CHECK((uint8_t)CALL(nvnTextureInitialize, U(&tex1), U(&texb)) == 1, "TextureInitialize");
-    const tex_t *t1 = (const tex_t *)(const void *)&tex1;
-    CHECK(t1->magic == NVN_TEX_MAGIC && t1->serial && t1->mem == pmem + 0x1000 && t1->L.size == 37888, "texture fields");
-    CHECK(CALL(nvnTextureGetWidth, U(&tex1)) == 40 && CALL(nvnTextureGetHeight, U(&tex1)) == 128 &&
-              CALL(nvnTextureGetDepth, U(&tex1)) == 1 && CALL(nvnTextureGetStorageSize, U(&tex1)) == 37888, "texture queries");
-    CHECK(CALL(nvnTextureGetStorageClass, U(&tex1)) == CALL(nvnTextureBuilderGetStorageClass, U(&texb)), "storage class");
+// ---- the objects all parts use
+enum { POOL_SIZE = 0x40000, EVENT_AT = 0x100, DATA_AT = 0x1000, TEXELS_AT = 0x10000 };
+static NVNdevice device;
+static NVNqueue queue;
+static NVNmemoryPool pool;
+static NVNevent event;
+static NVNtexture texture;
+static NVNcommandBuffer cb;
+static uint8_t *memory;                          // the pool's
+static uint8_t *control;                         // 64 KiB of control memory
+static volatile uint32_t *counter;               // the event's value
+
+static void set_up(void) {
+    NVNdeviceBuilder db;
+    NVNqueueBuilder qb;
+    NVNmemoryPoolBuilder mb;
+    NVNeventBuilder eb;
+    NVNtextureBuilder tb;
+    CALL("DeviceBuilderSetDefaults", P(&db));
+    CHECK(CALL("DeviceInitialize", P(&device), P(&db)) == 1, "no device");
+    CALL("QueueBuilderSetDefaults", P(&qb));
+    CALL("QueueBuilderSetDevice", P(&qb), P(&device));
+    CHECK(CALL("QueueInitialize", P(&queue), P(&qb)) == 1, "no queue");
+    memory = mem_kernel_alloc(POOL_SIZE, 0x1000);
+    control = mem_kernel_alloc(0x10000, 0x10000);
+    CALL("MemoryPoolBuilderSetDefaults", P(&mb));
+    CALL("MemoryPoolBuilderSetDevice", P(&mb), P(&device));
+    CALL("MemoryPoolBuilderSetFlags", P(&mb), NVN_MEMORY_POOL_FLAGS_CPU_CACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED);
+    CALL("MemoryPoolBuilderSetStorage", P(&mb), P(memory), POOL_SIZE);
+    CHECK(CALL("MemoryPoolInitialize", P(&pool), P(&mb)) == 1, "no pool");
+    CALL("EventBuilderSetDefaults", P(&eb));
+    CALL("EventBuilderSetStorage", P(&eb), P(&pool), EVENT_AT);
+    CHECK(CALL("EventInitialize", P(&event), P(&eb)) == 1, "no event");
+    counter = (volatile uint32_t *)(void *)(memory + EVENT_AT);
+    CALL("TextureBuilderSetDefaults", P(&tb));
+    CALL("TextureBuilderSetDevice", P(&tb), P(&device));
+    CALL("TextureBuilderSetTarget", P(&tb), NVN_TEXTURE_TARGET_2D);
+    CALL("TextureBuilderSetSize2D", P(&tb), 64, 64);
+    CALL("TextureBuilderSetFormat", P(&tb), NVN_FORMAT_RGBA8);
+    CALL("TextureBuilderSetStorage", P(&tb), P(&pool), TEXELS_AT);
+    CHECK(CALL("TextureInitialize", P(&texture), P(&tb)) == 1, "no texture");
+    CHECK(CALL("CommandBufferInitialize", P(&cb), P(&device)) == 1, "no command buffer");
+}
+
+// ---- objects
+typedef struct { const char *object, *what; uint64_t value; } Kept;
+// Set<what>(object, value), then Get<what>(object) == value.
+static void kept(const char *object, void *o, const char *what, uint64_t value) {
+    char set[96], get[96];
+    snprintf(set, sizeof set, "%sSet%s", object, what);
+    snprintf(get, sizeof get, "%sGet%s", object, what);
+    CALL(set, P(o), value);
+    uint64_t got = CALL(get, P(o));
+    CHECK(got == value, "%s: %#llx, was set to %#llx", get, ULL(got), ULL(value));
+}
+#define IS(value, name, ...) do { uint64_t got_ = CALL(name, __VA_ARGS__), want_ = (value); \
+    CHECK(got_ == want_, "%s: %#llx, expected %#llx", name, ULL(got_), ULL(want_)); } while (0)
+#define IS_FLOAT(value, name, ...) do { CALL(name, __VA_ARGS__); float got_ = float_result(), want_ = (value); \
+    CHECK(got_ == want_, "%s: %g, expected %g", name, got_, want_); } while (0)
+// Get(object, &out...) fills n ints.
+static void outs(const char *name, const void *o, int n, const int32_t *want) {
+    int32_t out[4] = {-77, -77, -77, -77};
+    uint64_t a[5] = {P(o), P(&out[0]), P(&out[1]), P(&out[2]), P(&out[3])};
+    call(name, n + 1, a);
+    for (int i = 0; i < 4; i++)
+        CHECK(out[i] == (i < n ? want[i] : -77), "%s: value %d is %d", name, i, out[i]);
+}
+#define OUTS(name, o, ...) outs(name, o, (int)(sizeof (int32_t[]){__VA_ARGS__} / 4), (const int32_t[]){__VA_ARGS__})
+
+static void device_and_memory(void) {
+    int32_t v = 0;
+    CALL("DeviceGetInteger", P(&device), 0, P(&v));
+    CHECK(v == 55, "NVN version %d, the game asks for 55", v);
+    CALL("DeviceGetInteger", P(&device), 1, P(&v));
+    CHECK(v == 15, "NVN minor version %d, the game asks for 15", v);
+    uint64_t handle = CALL("DeviceGetTextureHandle", P(&device), 0x12345, 0x678);
+    CHECK(NVN_HANDLE_TEX(handle) == 0x12345 && NVN_HANDLE_SAMP(handle) == 0x678, "texture handle %#llx", ULL(handle));
+
+    NVNdeviceBuilder db;
+    NVNqueueBuilder qb;
+    CALL("DeviceBuilderSetDefaults", P(&db));
+    kept("DeviceBuilder", &db, "Flags", 5);
+    CALL("QueueBuilderSetDefaults", P(&qb));
+    static const Kept of_queue[] = {{"", "Flags", 3}, {"", "CommandMemorySize", 0x20000}, {"", "ComputeMemorySize", 0x40000},
+                                    {"", "ControlMemorySize", 0x8000}, {"", "CommandFlushThreshold", 0x1000}, {"", "Device", 0x1234560}};
+    for (size_t i = 0; i < sizeof of_queue / sizeof *of_queue; i++) kept("QueueBuilder", &qb, of_queue[i].what, of_queue[i].value);
+    CALL("QueueBuilderSetQueueMemory", P(&qb), P(memory), 0x3000);
+    IS(P(memory), "QueueBuilderGetMemory", P(&qb));
+    IS(0x3000, "QueueBuilderGetMemorySize", P(&qb));
+
+    NVNmemoryPoolBuilder mb;
+    CALL("MemoryPoolBuilderSetDefaults", P(&mb));
+    kept("MemoryPoolBuilder", &mb, "Device", P(&device));
+    kept("MemoryPoolBuilder", &mb, "Flags", NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_PHYSICAL);
+    CALL("MemoryPoolBuilderSetStorage", P(&mb), P(control), 0x10000);
+    IS(P(control), "MemoryPoolBuilderGetMemory", P(&mb));
+    IS(0x10000, "MemoryPoolBuilderGetSize", P(&mb));
+    NVNmemoryPool hidden;                        // the CPU may not look: it gets an address no host memory stands for
+    CHECK(CALL("MemoryPoolInitialize", P(&hidden), P(&mb)) == 1, "no GPU pool");
+    uint64_t at = CALL("MemoryPoolGetBufferAddress", P(&hidden));
+    CHECK(nvn_gpu_only(at) && nvn_gpu_only(at + 0xffff), "a GPU pool at %#llx", ULL(at));
+    IS(0, "MemoryPoolMap", P(&hidden));
+    CHECK(nvn_pool_find(at + 0x8000, 0x8000) == (const pool_t *)(const void *)&hidden, "the GPU pool is not found by address");
+    CHECK(!nvn_pool_find(at + 0x8000, 0x8001), "a range past the end of a pool is found");
+    CALL("MemoryPoolFinalize", P(&hidden));
+    CHECK(!nvn_pool_find(at, 1), "a finalized pool is found");
+
+    IS(P(memory), "MemoryPoolMap", P(&pool));
+    IS(P(memory), "MemoryPoolGetBufferAddress", P(&pool));
+    IS(POOL_SIZE, "MemoryPoolGetSize", P(&pool));
+    CHECK(nvn_pool_find(P(memory), POOL_SIZE) == (const pool_t *)(const void *)&pool, "the pool is not found by address");
+
+    NVNbufferBuilder bb;
+    NVNbuffer buffer;
+    CALL("BufferBuilderSetDefaults", P(&bb));
+    kept("BufferBuilder", &bb, "Device", P(&device));
+    CALL("BufferBuilderSetStorage", P(&bb), P(&pool), DATA_AT, 0x800);
+    IS(P(&pool), "BufferBuilderGetMemoryPool", P(&bb));
+    IS(DATA_AT, "BufferBuilderGetMemoryOffset", P(&bb));
+    IS(0x800, "BufferBuilderGetSize", P(&bb));
+    CHECK(CALL("BufferInitialize", P(&buffer), P(&bb)) == 1, "no buffer");
+    IS(P(memory) + DATA_AT, "BufferGetAddress", P(&buffer));
+    IS(P(memory) + DATA_AT, "BufferMap", P(&buffer));
+    IS(0x800, "BufferGetSize", P(&buffer));
+    IS(P(&pool), "BufferGetMemoryPool", P(&buffer));
+    IS(DATA_AT, "BufferGetMemoryOffset", P(&buffer));
+    CALL("BufferFinalize", P(&buffer));
+
+    NVNtexturePool tp;
+    NVNsamplerPool sp;
+    CALL("TexturePoolInitialize", P(&tp), P(&pool), 0x2000, 300);
+    IS(P(&pool), "TexturePoolGetMemoryPool", P(&tp));
+    IS(0x2000, "TexturePoolGetMemoryOffset", P(&tp));
+    IS(300, "TexturePoolGetSize", P(&tp));
+    CALL("SamplerPoolInitialize", P(&sp), P(&pool), 0x3000, 400);
+    IS(P(&pool), "SamplerPoolGetMemoryPool", P(&sp));
+    IS(0x3000, "SamplerPoolGetMemoryOffset", P(&sp));
+    IS(400, "SamplerPoolGetSize", P(&sp));
+
+    // A virtual pool shows what is mapped into it.
+    NVNmemoryPool physical, virtual;
+    CALL("MemoryPoolBuilderSetFlags", P(&mb), NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_PHYSICAL);
+    CALL("MemoryPoolBuilderSetStorage", P(&mb), P(control), 0x10000);
+    CHECK(CALL("MemoryPoolInitialize", P(&physical), P(&mb)) == 1, "no physical pool");
+    CALL("MemoryPoolBuilderSetFlags", P(&mb), NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL);
+    CALL("MemoryPoolBuilderSetStorage", P(&mb), 0, 0x40000);
+    CHECK(CALL("MemoryPoolInitialize", P(&virtual), P(&mb)) == 1, "no virtual pool");
+    nvn_mapping_t map = {.physical_pool = &physical, .virtual_offset = 0x20000, .size = 0x10000};
+    IS(1, "MemoryPoolMapVirtual", P(&virtual), 1, P(&map));
+    CALL("MemoryPoolFinalize", P(&virtual));
+    CALL("MemoryPoolFinalize", P(&physical));
+}
+
+static void textures(void) {
+    NVNtextureBuilder tb;
+    NVNtexture t;
+    CALL("TextureBuilderSetDefaults", P(&tb));
+    static const Kept fields[] = {{"", "Flags", NVN_TEXTURE_FLAGS_MINIMAL_LAYOUT}, {"", "Target", NVN_TEXTURE_TARGET_2D_ARRAY},
+        {"", "Width", 40}, {"", "Height", 50}, {"", "Depth", 3}, {"", "Levels", 4}, {"", "Format", NVN_FORMAT_RGBA8},
+        {"", "Samples", 0}, {"", "Stride", 0}, {"", "DepthStencilMode", 0}, {"", "PackagedTextureData", 0}};
+    for (size_t i = 0; i < sizeof fields / sizeof *fields; i++) kept("TextureBuilder", &tb, fields[i].what, fields[i].value);
+    CALL("TextureBuilderSetSwizzle", P(&tb), 4, 3, 2, 5);
+    OUTS("TextureBuilderGetSwizzle", &tb, 4, 3, 2, 5);
+    CALL("TextureBuilderSetStorage", P(&tb), P(&pool), 0x4000);
+    IS(P(&pool), "TextureBuilderGetMemoryPool", P(&tb));
+    IS(0x4000, "TextureBuilderGetMemoryOffset", P(&tb));
+    uint64_t size = CALL("TextureBuilderGetStorageSize", P(&tb));
+    CHECK(size && size % CALL("TextureBuilderGetStorageAlignment", P(&tb)) == 0, "storage size %#llx", ULL(size));
+    CHECK(CALL("TextureInitialize", P(&t), P(&tb)) == 1, "no texture");
+    for (size_t i = 0; i < 9; i++) {             // the texture knows all of them but the packaged data
+        char get[64];
+        snprintf(get, sizeof get, "TextureGet%s", fields[i].what);
+        IS(fields[i].value, get, P(&t));
+    }
+    OUTS("TextureGetSwizzle", &t, 4, 3, 2, 5);
+    IS(size, "TextureGetStorageSize", P(&t));
+    IS(P(memory) + 0x4000, "TextureGetTextureAddress", P(&t));
+    IS(1, "TextureCompare", P(&t), P(&t));
+    IS(0, "TextureCompare", P(&t), P(&texture));
+
+    // Two textures at one place: the later one is the live one, and the earlier ending does not change that.
+    NVNtexture later;
     tex_t live;
-    CHECK(nvn_tex_live_at(pmem + 0x1000, &live) && live.serial == t1->serial, "the live texture table resolves the storage");
+    CALL("TextureInitialize", P(&later), P(&tb));
+    uint64_t newest = ((const tex_t *)(const void *)&later)->serial;
+    CHECK(((const tex_t *)(const void *)&t)->pool_flags == ((const pool_t *)(const void *)&pool)->flags, "the pool flags in a texture");
+    CHECK(newest > ((const tex_t *)(const void *)&t)->serial, "serials do not rise");
+    CALL("TextureFinalize", P(&t));
+    CHECK(nvn_tex_live_at(memory + 0x4000, &live) && live.serial == newest, "the live texture at a place");
+    CALL("TextureFinalize", P(&later));
+    CHECK(!nvn_tex_live_at(memory + 0x4000, &live), "a texture is live after its end");
 
-    // a second texture and a third, in the other pools of the layout
-    set_tex(NVN_FORMAT_RGBA_DXT5_SRGB, 160, 160, 8, 0x10000);
-    CHECK((uint8_t)CALL(nvnTextureInitialize, U(&tex2), U(&texb)) == 1, "BC3 texture");
-    CHECK(CALL(nvnTextureGetStorageSize, U(&tex2)) == 57344, "BC3 160x160 storage size");
-    CHECK(CALL(nvnTextureCompare, U(&tex1), U(&tex1)) == 1 && CALL(nvnTextureCompare, U(&tex1), U(&tex2)) == 0, "TextureCompare");
+    // Packaged data lands in the storage.
+    static uint8_t packed[0x10000];
+    for (size_t i = 0; i < sizeof packed; i++) packed[i] = (uint8_t)(i * 7 + i / 256);
+    CHECK(size <= sizeof packed, "the test texture grew");
+    CALL("TextureBuilderSetPackagedTextureData", P(&tb), P(packed));
+    CALL("TextureInitialize", P(&t), P(&tb));
+    CHECK(!memcmp(memory + 0x4000, packed, size), "packaged texels in the storage");
+    CALL("TextureFinalize", P(&t));
 
-    // packaged texture data is copied into the pool storage at Initialize
-    set_tex(NVN_FORMAT_RGBA8, 4, 4, 1, 0x20000);
-    uint64_t need = CALL(nvnTextureBuilderGetStorageSize, U(&texb));
-    static uint8_t pkg[4096];
-    CHECK(need > 0 && need <= sizeof pkg, "packaged texture size %llu", (unsigned long long)need);
-    for (size_t i = 0; i < sizeof pkg; i++) pkg[i] = (uint8_t)(i * 7 + 3);
-    CALL(nvnTextureBuilderSetPackagedTextureData, U(&texb), U(pkg));
-    CHECK(CALL(nvnTextureBuilderGetPackagedTextureData, U(&texb)) == U(pkg), "packaged data pointer");
-    CHECK((uint8_t)CALL(nvnTextureInitialize, U(&tex3), U(&texb)) == 1, "packaged texture");
-    CHECK(!memcmp(pmem + 0x20000, pkg, (size_t)need), "packaged data copied into the pool storage");
-
-    // views: levels and layers, and the byte offset of a level (hand-derived in nvn_tex_probe.c)
-    CALL(nvnTextureViewSetDefaults, U(&view));
-    CALL(nvnTextureViewSetLevels, U(&view), 1, 3);
-    CALL(nvnTextureViewSetLayers, U(&view), 2, 4);
-    int layers[2] = {0, 0};
-    CHECK((uint8_t)CALL(nvnTextureViewGetLayers, U(&view), U(&layers[0]), U(&layers[1])) == 1 && layers[0] == 2 && layers[1] == 4,
-          "view layers");
-    CALL(nvnTextureViewSetLayers, U(&view), 0, 1);
-    CHECK(CALL(nvnTextureGetViewOffset, U(&tex1), U(&view)) == 24576, "offset of level 1 of the RGBA8 40x128 texture");
-    CHECK(CALL(nvnTextureGetViewOffset, U(&tex1), 0) == 0, "no view, no offset");
-    // depth-stencil mode: unset reads DEPTH and false; STENCIL is kept, read back and compared
-    OBJ(NVNtextureView, sview);
-    int dsm = -1;
-    CALL(nvnTextureViewSetDefaults, U(&sview));
-    CHECK((uint8_t)CALL(nvnTextureViewGetDepthStencilMode, U(&sview), U(&dsm)) == 0 && dsm == NVN_TEXTURE_DEPTH_STENCIL_MODE_DEPTH,
-          "default view depth-stencil mode");
-    CHECK((uint8_t)CALL(nvnTextureViewCompare, U(&sview), U(&view)) == 0, "views with other levels compare unequal");
-    OBJ(NVNtextureView, sview2);
-    CALL(nvnTextureViewSetDefaults, U(&sview2));
-    CALL(nvnTextureViewSetDepthStencilMode, U(&sview), NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL);
-    CHECK((uint8_t)CALL(nvnTextureViewGetDepthStencilMode, U(&sview), U(&dsm)) == 1 && dsm == NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL,
-          "view depth-stencil mode STENCIL");
-    CHECK((uint8_t)CALL(nvnTextureViewCompare, U(&sview), U(&sview2)) == 0, "a STENCIL view differs from a default one");
-    CALL(nvnTextureViewSetDepthStencilMode, U(&sview2), NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL);
-    CHECK((uint8_t)CALL(nvnTextureViewCompare, U(&sview), U(&sview2)) == 1, "two STENCIL views compare equal");
-    CHECK(((const view_t *)(const void *)&sview)->set_dsmode && ((const view_t *)(const void *)&sview)->dsmode == 1 &&
-              !((const view_t *)(const void *)&sview)->set_levels, "STENCIL view bits");
-
-    // descriptor pools
-    OBJ(NVNtexturePool, tp);
-    CHECK((uint8_t)CALL(nvnTexturePoolInitialize, U(&tp), U(&pool), 0x30000, 16) == 1, "texture pool");
-    CALL(nvnTexturePoolRegisterTexture, U(&tp), 3, U(&tex1), 0);
-
-    CALL(nvnTextureFinalize, U(&tex3));
-    CHECK(((const tex_t *)(const void *)&tex3)->magic == 0 && !nvn_tex_live_at(pmem + 0x20000, &live), "TextureFinalize");
-    n_objects += 15;
+    NVNtextureView view, same;
+    CALL("TextureViewSetDefaults", P(&view));
+    int32_t out[2];
+    IS(0, "TextureViewGetLevels", P(&view), P(&out[0]), P(&out[1]));   // not set
+    CALL("TextureViewSetLevels", P(&view), 2, 3);
+    CALL("TextureViewSetLayers", P(&view), 1, 2);
+    CALL("TextureViewSetFormat", P(&view), NVN_FORMAT_RGBA8_SRGB);
+    CALL("TextureViewSetTarget", P(&view), NVN_TEXTURE_TARGET_2D);
+    CALL("TextureViewSetSwizzle", P(&view), 5, 4, 3, 2);
+    CALL("TextureViewSetDepthStencilMode", P(&view), 0);
+    OUTS("TextureViewGetLevels", &view, 2, 3);
+    OUTS("TextureViewGetLayers", &view, 1, 2);
+    OUTS("TextureViewGetFormat", &view, NVN_FORMAT_RGBA8_SRGB);
+    OUTS("TextureViewGetTarget", &view, NVN_TEXTURE_TARGET_2D);
+    OUTS("TextureViewGetSwizzle", &view, 5, 4, 3, 2);
+    OUTS("TextureViewGetDepthStencilMode", &view, 0);
+    same = view;
+    IS(1, "TextureViewCompare", P(&view), P(&same));
+    CALL("TextureViewSetLevels", P(&same), 2, 2);
+    IS(0, "TextureViewCompare", P(&view), P(&same));
 }
 
-// ---- samplers
-OBJ(NVNsamplerBuilder, sampb);
-OBJ(NVNsampler, samp);
-
-static void probe_samplers(void) {
-    CALL(nvnSamplerBuilderSetDevice, U(&sampb), U(&dev));
-    CALL(nvnSamplerBuilderSetDefaults, U(&sampb));
-    uint32_t mn = 99, mg = 99, ws = 99, wt = 99, wr = 99;
-    CALL(nvnSamplerBuilderGetMinMagFilter, U(&sampb), U(&mn), U(&mg));
-    CALL(nvnSamplerBuilderGetWrapMode, U(&sampb), U(&ws), U(&wt), U(&wr));
-    CHECK(mn == NVN_MIN_FILTER_NEAREST_MIPMAP_LINEAR && mg == NVN_MAG_FILTER_LINEAR && ws == NVN_WRAP_MODE_REPEAT &&
-              wt == NVN_WRAP_MODE_REPEAT && wr == NVN_WRAP_MODE_REPEAT, "sampler defaults are the GL ones");
-
-    CALL(nvnSamplerBuilderSetMinMagFilter, U(&sampb), NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR, NVN_MAG_FILTER_NEAREST);
-    CALL(nvnSamplerBuilderSetWrapMode, U(&sampb), NVN_WRAP_MODE_CLAMP, NVN_WRAP_MODE_MIRROR_CLAMP, NVN_WRAP_MODE_REPEAT);
-    fv(0, 0.5f);
-    fv(1, 7.f);
-    CALL(nvnSamplerBuilderSetLodClamp, U(&sampb));
-    fv(0, -1.5f);
-    CALL(nvnSamplerBuilderSetLodBias, U(&sampb));
-    fv(0, 4.f);
-    CALL(nvnSamplerBuilderSetMaxAnisotropy, U(&sampb));
-    float border[4] = {0.25f, 0.5f, 0.75f, 1.f};
-    CALL(nvnSamplerBuilderSetBorderColor, U(&sampb), U(border));
-    CALL(nvnSamplerBuilderSetReductionFilter, U(&sampb), 1);
-    CHECK((uint8_t)CALL(nvnSamplerInitialize, U(&samp), U(&sampb)) == 1, "SamplerInitialize");
-    const samp_t *s = (const samp_t *)(const void *)&samp;
-    CHECK(s->magic == NVN_SAMP_MAGIC && s->p.minf == NVN_MIN_FILTER_LINEAR_MIPMAP_LINEAR && s->p.magf == NVN_MAG_FILTER_NEAREST &&
-              s->p.ws == NVN_WRAP_MODE_CLAMP && s->p.wt == NVN_WRAP_MODE_MIRROR_CLAMP && s->p.wr == NVN_WRAP_MODE_REPEAT,
-          "sampler filters and wrap modes");
-    CHECK(s->p.lod_min == 0.5f && s->p.lod_max == 7.f && s->p.lod_bias == -1.5f && s->p.aniso == 4.f &&
-              !memcmp(s->p.border, border, 16), "sampler LOD, anisotropy and border");
-    CHECK(CALL(nvnSamplerGetReductionFilter, U(&samp)) == 1 && CALL(nvnSamplerBuilderGetReductionFilter, U(&sampb)) == 1,
-          "reduction filter");
-    OBJ(NVNsamplerPool, sp);
-    CHECK((uint8_t)CALL(nvnSamplerPoolInitialize, U(&sp), U(&pool), 0x31000, 8) == 1, "sampler pool");
-    CALL(nvnSamplerPoolRegisterSampler, U(&sp), 2, U(&samp));
-    CALL(nvnSamplerFinalize, U(&samp));
-    CHECK(((const samp_t *)(const void *)&samp)->magic == 0, "SamplerFinalize");
-    CALL(nvnSamplerInitialize, U(&samp), U(&sampb));
-    n_objects += 6;
+static void samplers(void) {
+    NVNsamplerBuilder sb;
+    NVNsampler s;
+    CALL("SamplerBuilderSetDefaults", P(&sb));
+    CALL("SamplerBuilderSetMinMagFilter", P(&sb), 5, 1);
+    CALL("SamplerBuilderSetWrapMode", P(&sb), 1, 2, 4);
+    CALL("SamplerBuilderSetCompare", P(&sb), 1, 3);
+    floats(-2, 9.5f, 0), CALL("SamplerBuilderSetLodClamp", P(&sb));
+    floats(0.25f, 0, 0), CALL("SamplerBuilderSetLodBias", P(&sb));
+    floats(8, 0, 0), CALL("SamplerBuilderSetMaxAnisotropy", P(&sb));
+    static const float border[4] = {0.5f, 1, 0, 0.25f};
+    CALL("SamplerBuilderSetBorderColor", P(&sb), P(border));
+    CHECK(CALL("SamplerInitialize", P(&s), P(&sb)) == 1, "no sampler");
+    for (int built = 0; built < 2; built++) {
+        const void *o = built ? (const void *)&s : &sb;
+        char name[64];
+#define OF(what) (snprintf(name, sizeof name, built ? "SamplerGet%s" : "SamplerBuilderGet%s", what), name)
+        OUTS(OF("MinMagFilter"), o, 5, 1);
+        OUTS(OF("WrapMode"), o, 1, 2, 4);
+        OUTS(OF("Compare"), o, 1, 3);
+        float clamp[2], colour[4];
+        CALL(OF("LodClamp"), P(o), P(&clamp[0]), P(&clamp[1]));
+        CHECK(clamp[0] == -2 && clamp[1] == 9.5f, "%s: %g to %g", name, clamp[0], clamp[1]);
+        IS_FLOAT(0.25f, OF("LodBias"), P(o));
+        IS_FLOAT(8, OF("MaxAnisotropy"), P(o));
+        CALL(OF("BorderColor"), P(o), P(colour));
+        CHECK(!memcmp(colour, border, sizeof border), "%s", name);
+#undef OF
+    }
+    NVNsampler other;
+    IS(1, "SamplerCompare", P(&s), P(&s));
+    CALL("SamplerBuilderSetWrapMode", P(&sb), 1, 2, 3);
+    CALL("SamplerInitialize", P(&other), P(&sb));
+    IS(0, "SamplerCompare", P(&s), P(&other));
 }
 
-// ---- sync and events
-OBJ(NVNsync, syncs);
-OBJ(NVNsync, sync_future);
-OBJ(NVNsync, sync_cmd);         // CommandBufferFenceSync's sync (record_all, probe_null_effects)
-OBJ(NVNevent, ev);
-OBJ(NVNevent, ev2);
-OBJ(NVNeventBuilder, evb);
-
-static void probe_sync_events(void) {
-    CHECK((uint8_t)CALL(nvnSyncInitialize, U(&syncs), U(&dev)) == 1, "SyncInitialize");
-    CHECK(CALL(nvnSyncWait, U(&syncs), 1000) == NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED, "a sync never fenced times out at once");
-    CALL(nvnSyncInitialize, U(&sync_cmd), U(&dev));
-    CALL(nvnSyncInitialize, U(&sync_future), U(&dev));
-    sync_t *sf = (sync_t *)(void *)&sync_future;
-    sf->fenced = 1;
-    sf->fence = nvn_fence_last() + 100;
-    CHECK(CALL(nvnSyncWait, U(&sync_future), 1000000) == NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED,
-          "a fence value that was never submitted is never reached");
-    CALL(nvnSyncFinalize, U(&sync_future));
-    CHECK(sf->magic == 0, "SyncFinalize");
-
-    CALL(nvnEventBuilderSetDefaults, U(&evb));
-    CALL(nvnEventBuilderSetStorage, U(&evb), U(&pool), 0);
-    CHECK((uint8_t)CALL(nvnEventInitialize, U(&ev), U(&evb)) == 1, "EventInitialize");
-    CHECK(((const ev_t *)(const void *)&ev)->val == (volatile uint32_t *)pmem, "the event value lives in pool storage");
-    CHECK((uint32_t)CALL(nvnEventGetValue, U(&ev)) == 0, "a new event reads 0");
-    CALL(nvnEventSignal, U(&ev), NVN_EVENT_SIGNAL_MODE_WRITE, 7);
-    CHECK((uint32_t)CALL(nvnEventGetValue, U(&ev)) == 7 && *(uint32_t *)pmem == 7, "EventSignal WRITE");
-    CALL(nvnEventSignal, U(&ev), NVN_EVENT_SIGNAL_MODE_ADD, 3);
-    CHECK((uint32_t)CALL(nvnEventGetValue, U(&ev)) == 10, "EventSignal ADD");
-    CALL(nvnEventSignal, U(&ev), NVN_EVENT_SIGNAL_MODE_WRITE, 0);
-
-    CALL(nvnEventBuilderSetStorage, U(&evb), U(&gpool), 0);
-    CHECK((uint8_t)CALL(nvnEventInitialize, U(&ev2), U(&evb)) == 0, "an event in a GPU-window pool is refused");
-    CALL(nvnEventFinalize, U(&ev2));
-
-    // QueueBuilder defaults, then the queue
-    CALL(nvnQueueBuilderSetDevice, U(&queueb), U(&dev));
-    CALL(nvnQueueBuilderSetDefaults, U(&queueb));
-    CHECK(CALL(nvnQueueBuilderGetQueueMemorySize, U(&queueb)) == ((65536u + 262144u + 16384u + 4095) & ~4095u), "queue memory size");
-    CHECK((uint8_t)CALL(nvnQueueInitialize, U(&queue), U(&queueb)) == 1, "QueueInitialize");
-
-    OBJ(NVNwindow, win);
-    uint8_t before[sizeof win];
-    memcpy(before, &win, sizeof win);
-    CALL(nvnWindowFinalize, U(&win));
-    CHECK(!memcmp(before, &win, sizeof win), "WindowFinalize is a no-op");
-    n_objects += 11;
+static void states(void) {
+    NVNblendState blend;
+    CALL("BlendStateSetDefaults", P(&blend));
+    CALL("BlendStateSetBlendTarget", P(&blend), 3);
+    CALL("BlendStateSetBlendFunc", P(&blend), 5, 6, 7, 8);
+    CALL("BlendStateSetBlendEquation", P(&blend), 2, 3);
+    IS(3, "BlendStateGetBlendTarget", P(&blend));
+    OUTS("BlendStateGetBlendFunc", &blend, 5, 6, 7, 8);
+    OUTS("BlendStateGetBlendEquation", &blend, 2, 3);
+    NVNcolorState colour;
+    CALL("ColorStateSetDefaults", P(&colour));
+    CALL("ColorStateSetBlendEnable", P(&colour), 2, 0xffffff01);   // an NVNboolean is the low byte
+    CALL("ColorStateSetBlendEnable", P(&colour), 3, 0xffffff00);
+    IS(1, "ColorStateGetBlendEnable", P(&colour), 2);
+    IS(0, "ColorStateGetBlendEnable", P(&colour), 3);
+    NVNchannelMaskState mask;
+    CALL("ChannelMaskStateSetDefaults", P(&mask));
+    CALL("ChannelMaskStateSetChannelMask", P(&mask), 5, 1, 0, 0, 1);
+    uint8_t on[4];
+    CALL("ChannelMaskStateGetChannelMask", P(&mask), 5, P(&on[0]), P(&on[1]), P(&on[2]), P(&on[3]));
+    CHECK(on[0] == 1 && !on[1] && !on[2] && on[3] == 1, "channel mask %d %d %d %d", on[0], on[1], on[2], on[3]);
+    NVNdepthStencilState depth;
+    CALL("DepthStencilStateSetDefaults", P(&depth));
+    kept("DepthStencilState", &depth, "DepthTestEnable", 1);
+    kept("DepthStencilState", &depth, "DepthWriteEnable", 0);
+    kept("DepthStencilState", &depth, "DepthFunc", 7);
+    kept("DepthStencilState", &depth, "StencilTestEnable", 1);
+    CALL("DepthStencilStateSetStencilFunc", P(&depth), NVN_FACE_BACK, 4);
+    IS(4, "DepthStencilStateGetStencilFunc", P(&depth), NVN_FACE_BACK);
+    NVNpolygonState poly;
+    CALL("PolygonStateSetDefaults", P(&poly));
+    kept("PolygonState", &poly, "CullFace", 1);
+    kept("PolygonState", &poly, "FrontFace", 1);
+    kept("PolygonState", &poly, "PolygonMode", 1);
+    kept("PolygonState", &poly, "PolygonOffsetEnables", 5);
+    NVNmultisampleState ms;
+    CALL("MultisampleStateSetDefaults", P(&ms));
+    kept("MultisampleState", &ms, "Samples", 4);
+    kept("MultisampleState", &ms, "AlphaToCoverageEnable", 1);
+    kept("MultisampleState", &ms, "AlphaToCoverageDither", 1);
+    kept("MultisampleState", &ms, "SampleLocationsEnable", 1);
+    NVNvertexStreamState stream;
+    CALL("VertexStreamStateSetDefaults", P(&stream));
+    kept("VertexStreamState", &stream, "Stride", 28);
+    kept("VertexStreamState", &stream, "Divisor", 2);
 }
 
-// ---- recording every op kind and parsing it back
-OBJ(NVNcommandBuffer, cmd);
-OBJ(NVNcommandBuffer, cmd2);
-OBJ(NVNprogram, prog);
-static uint8_t *ctlmem1, *ctlmem2, *ctlmem3;
-
-static uint32_t expect[128];
-static int nexpect;
-#define REC(op, call) do { call; expect[nexpect++] = (op); } while (0)
-
-static void begin(NVNcommandBuffer *c, uint8_t *ctl, uint64_t cmd_off) {
-    CHECK((uint8_t)CALL(nvnCommandBufferInitialize, U(c), U(&dev)) == 1, "CommandBufferInitialize");
-    CALL(nvnCommandBufferAddCommandMemory, U(c), U(&pool), cmd_off, 0x4000);
-    CALL(nvnCommandBufferAddControlMemory, U(c), U(ctl), 0x1000);
-    CALL(nvnCommandBufferBeginRecording, U(c));
+static void syncs(void) {
+    NVNsync sync;
+    CHECK(CALL("SyncInitialize", P(&sync), P(&device)) == 1, "no sync");
+    CALL("QueueFenceSync", P(&queue), P(&sync), NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
+    uint64_t r = CALL("SyncWait", P(&sync), 1000000);
+    CHECK(r == NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED || r == NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED, "wait for a done sync: %llu", ULL(r));
+    nvn_sync_fence((sync_t *)(void *)&sync, nvn_fence_last() + 1000);
+    IS(NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED, "SyncWait", P(&sync), 1000000);
+    CALL("SyncFinalize", P(&sync));
+    CALL("EventSignal", P(&event), NVN_EVENT_SIGNAL_MODE_WRITE, 40);
+    CALL("EventSignal", P(&event), NVN_EVENT_SIGNAL_MODE_ADD, 2);
+    IS(42, "EventGetValue", P(&event));
+    CHECK(*counter == 42, "the event's memory holds %u", *counter);
 }
 
-static uint64_t record_all(void) {
-    NVNcommandBuffer *c = &cmd;
-    begin(c, ctlmem1, 0x32000);
-    static const float rgba[4] = {0.1f, 0.2f, 0.3f, 0.4f};
-    static const uint8_t ub_data[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-    const NVNtexture *colors[1] = {&tex1};
-    NVNcopyRegion rg = {1, 2, 3, 4, 5, 1}, rg2 = {6, 7, 8, 9, 10, 1};
-    float vp[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-    uint32_t attr[2] = {0x11223344, 0x55667788};
-    struct { uint32_t stride, divisor; } stream[2] = {{16, 0}, {32, 1}};
-    NVNbufferRange vb[2] = {{0x1000, 0x100}, {0x2000, 0x200}};
-    uint8_t blend[8] = {1, 2, 3, 4, 5, 6, 7, 8}, poly[4] = {9, 10, 11, 12};
-    uint64_t handles[3] = {0x300005, 0x400006, 0x500007};
-    cpu.x[30] = 0x7000001234ull;
-    OBJ(NVNtexturePool, tp2);
-    OBJ(NVNsamplerPool, sp2);
-    CALL(nvnTexturePoolInitialize, U(&tp2), U(&pool), 0x30000, 16);
-    CALL(nvnSamplerPoolInitialize, U(&sp2), U(&pool), 0x31000, 8);
-    CALL(nvnProgramInitialize, U(&prog), U(&dev));
-    CALL(nvnTextureViewSetDefaults, U(&view));
-    CALL(nvnTextureViewSetLevels, U(&view), 1, 3);
+// ---- records
+static void begin(NVNcommandBuffer *b, uint8_t *ctl, uint64_t ctl_size) {
+    CALL("CommandBufferAddCommandMemory", P(b), P(&pool), 0x20000, 0x10000);
+    CALL("CommandBufferAddControlMemory", P(b), P(ctl), ctl_size);
+    CALL("CommandBufferBeginRecording", P(b));
+}
+static uint64_t end(NVNcommandBuffer *b) { return CALL("CommandBufferEndRecording", P(b)); }
 
-    REC(OP_SIGNAL_EVENT, CALL(nvnCommandBufferSignalEvent, U(c), U(&ev), NVN_EVENT_SIGNAL_MODE_ADD, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 0x55));
-    REC(OP_REPORT_COUNTER, CALL(nvnCommandBufferReportCounter, U(c), NVN_COUNTER_TYPE_SAMPLES_PASSED, 0xaabb00));
-    REC(OP_RESET_COUNTER, CALL(nvnCommandBufferResetCounter, U(c), NVN_COUNTER_TYPE_SAMPLES_PASSED));
-    REC(OP_COPY_B2B, CALL(nvnCommandBufferCopyBufferToBuffer, U(c), 0x1000, 0x2000, 0x40, 0));
-    REC(OP_UPDATE_UB, CALL(nvnCommandBufferUpdateUniformBuffer, U(c), 0x3000, 0x100, 0x10, 8, U(ub_data)));
-    REC(OP_SET_RT, CALL(nvnCommandBufferSetRenderTargets, U(c), 1, U(colors), 0, U(&tex2), 0));
-    REC(OP_CLEAR_COLOR, CALL(nvnCommandBufferClearColor, U(c), 2, U(rgba), 0xf));
-    fv(0, 0.25f);
-    REC(OP_CLEAR_DS, CALL(nvnCommandBufferClearDepthStencil, U(c), 1, 5, 0xff));
-    REC(OP_VIEWPORTS, CALL(nvnCommandBufferSetViewports, U(c), 1, 2, U(vp)));
-    REC(OP_SCISSOR, CALL(nvnCommandBufferSetScissor, U(c), 1, 2, 3, 4));
-    fv(0, 0.125f);
-    fv(1, 0.875f);
-    REC(OP_DEPTH_RANGE, CALL(nvnCommandBufferSetDepthRange, U(c)));
-    REC(OP_BIND_PROGRAM, CALL(nvnCommandBufferBindProgram, U(c), U(&prog), 3));
-    REC(OP_BIND_STATE, CALL(nvnCommandBufferBindBlendState, U(c), U(blend)));
-    REC(OP_BIND_STATE, CALL(nvnCommandBufferBindPolygonState, U(c), U(poly)));
-    REC(OP_BIND_VATTR, CALL(nvnCommandBufferBindVertexAttribState, U(c), 2, U(attr)));
-    REC(OP_BIND_VSTREAM, CALL(nvnCommandBufferBindVertexStreamState, U(c), 2, U(stream)));
-    REC(OP_BIND_VBUF, CALL(nvnCommandBufferBindVertexBuffers, U(c), 1, 2, U(vb)));
-    REC(OP_BIND_UBO, CALL(nvnCommandBufferBindUniformBuffer, U(c), NVN_SHADER_STAGE_FRAGMENT, 3, 0x6000, 0x80));
-    REC(OP_BIND_SSBO, CALL(nvnCommandBufferBindStorageBuffer, U(c), NVN_SHADER_STAGE_COMPUTE, 1, 0x7000, 0x90));
-    REC(OP_BIND_TEX, CALL(nvnCommandBufferBindTexture, U(c), NVN_SHADER_STAGE_FRAGMENT, 2, 0x300005));
-    REC(OP_BIND_TEX, CALL(nvnCommandBufferBindTexturesDeferred, U(c), NVN_SHADER_STAGE_VERTEX, 0, 3, U(handles)));
-    REC(OP_BIND_SAMP, CALL(nvnCommandBufferBindSeparateSampler, U(c), NVN_SHADER_STAGE_FRAGMENT, 4, 0x100000));
-    REC(OP_BIND_IMG, CALL(nvnCommandBufferBindImage, U(c), NVN_SHADER_STAGE_COMPUTE, 1, 7));
-    REC(OP_STENCIL, CALL(nvnCommandBufferSetStencilRef, U(c), NVN_FACE_FRONT, 9));
-    fv(0, 1.5f);
-    fv(1, 2.5f);
-    fv(2, 3.5f);
-    REC(OP_POLY_OFFSET, CALL(nvnCommandBufferSetPolygonOffsetClamp, U(c)));
-    REC(OP_DRAW, CALL(nvnCommandBufferDrawArrays, U(c), NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 6));
-    REC(OP_DRAW_IDX, CALL(nvnCommandBufferDrawElementsInstanced, U(c), NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 12,
-                          0x8000, I(-3), 2, 5));
-    REC(OP_DISPATCH, CALL(nvnCommandBufferDispatchCompute, U(c), 8, 4, 2));
-    REC(OP_BARRIER, CALL(nvnCommandBufferBarrier, U(c), 3));
-    REC(OP_SET_TEX_POOL, CALL(nvnCommandBufferSetTexturePool, U(c), U(&tp2)));
-    REC(OP_SET_SAMP_POOL, CALL(nvnCommandBufferSetSamplerPool, U(c), U(&sp2)));
-    REC(OP_COPY_B2T, CALL(nvnCommandBufferCopyBufferToTexture, U(c), 0x9000, U(&tex1), U(&view), U(&rg), 0));
-    REC(OP_COPY_STRIDE, CALL(nvnCommandBufferSetCopyRowStride, U(c), 256));
-    REC(OP_BLEND_COLOR, CALL(nvnCommandBufferSetBlendColor, U(c), U(rgba)));
-    REC(OP_COPY_T2B, CALL(nvnCommandBufferCopyTextureToBuffer, U(c), U(&tex1), 0, U(&rg), 0xa000, 0));
-    REC(OP_COPY_T2T, CALL(nvnCommandBufferCopyTextureToTexture, U(c), U(&tex1), 0, U(&rg), U(&tex2), 0, U(&rg2), 0));
-    REC(OP_CLEAR_TEX, CALL(nvnCommandBufferClearTexture, U(c), U(&tex2), 0, U(&rg2), U(rgba), 0xf));
-    REC(OP_DEPTH_CLAMP, CALL(nvnCommandBufferSetDepthClamp, U(c), 1));
-    REC(OP_RENDER_ENABLE, CALL(nvnCommandBufferSetRenderEnable, U(c), 0));
-    REC(OP_RASTER_DISCARD, CALL(nvnCommandBufferSetRasterizerDiscard, U(c), 1));
-    REC(OP_RENDER_COND, CALL(nvnCommandBufferSetRenderEnableConditional, U(c), 1, 0xb000));
-    REC(OP_PRIM_RESTART, CALL(nvnCommandBufferSetPrimitiveRestart, U(c), 1, 0xffff));
-    REC(OP_DRAW_IDX_IND, CALL(nvnCommandBufferDrawElementsIndirect, U(c), NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_INT,
-                              0x8000, 0xc000));
-    REC(OP_DISPATCH_IND, CALL(nvnCommandBufferDispatchComputeIndirect, U(c), 0xc100));
-    REC(OP_CLEAR_BUF, CALL(nvnCommandBufferClearBuffer, U(c), 0xc200, 0x40, 0xdeadbeef));
-    REC(OP_CLEAR_BUF, CALL(nvnCommandBufferReportValue, U(c), 0x1234, 0xc300));
-    static const int thresholds[4] = {1, 2, 3, 4};
-    CALL(nvnCommandBufferSetColorReductionEnable, U(c), 1);   // hints: nothing recorded
-    CALL(nvnCommandBufferSetColorReductionThresholds, U(c), 0, U(thresholds));
-    REC(OP_COPY_T2T, CALL(nvnCommandBufferDownsample, U(c), U(&tex1), U(&tex2)));
-    REC(OP_FENCE_SYNC, CALL(nvnCommandBufferFenceSync, U(c), U(&sync_cmd), NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0));
-    CHECK((uint8_t)CALL(nvnCommandBufferIsRecording, U(c)) == 1, "IsRecording while recording");
-    uint64_t h = CALL(nvnCommandBufferEndRecording, U(c));
-    CHECK((uint8_t)CALL(nvnCommandBufferIsRecording, U(c)) == 0, "IsRecording after EndRecording");
-    return h;
+static uint32_t ops_seen[OP_COUNT_];
+// Runs one command alone in a recording and gives its record's payload. The next call ends that recording.
+static const void *alone(uint32_t op, const char *name, int n, const uint64_t *rest) {
+    static const uint64_t nothing[64];
+    char full[64];
+    uint64_t a[9] = {P(&cb)};
+    memcpy(a + 1, rest, sizeof *rest * (size_t)n);
+    snprintf(full, sizeof full, "CommandBuffer%s", name);
+    cpu->x[30] = 0x1122334455ull;                 // where the game calls from; dispatches note it
+    begin(&cb, control, 0x1000);
+    call(full, n + 1, a);
+    uint64_t handle = end(&cb);
+    const op_hdr *h = nvn_op_first(handle);
+    CHECK(h->op == OP_BEGIN, "%s: a recording starts with %s", name, nvn_op_name(h->op));
+    h = nvn_op_next(h);
+    int right = h->op == op && nvn_op_next(h)->op == OP_END && h->size % 8 == 0;
+    CHECK(right, "%s: record %s of %u bytes, then %s; expected one %s", name, nvn_op_name(h->op), h->size,
+          h->op == OP_END ? "nothing" : nvn_op_name(nvn_op_next(h)->op), nvn_op_name(op));
+    ops_seen[op]++;
+    return right ? nvn_op_payload(h) : nothing;
+}
+#define RECORDS(T, OP, name, args, ok) do { const uint64_t a_[] = {NVN_ARGS args}; \
+    const T *p = alone(OP, name, (int)(sizeof a_ / 8), a_); (void)p; CHECK(ok, "%s: %s", name, #ok); } while (0)
+#define NVN_ARGS(...) __VA_ARGS__
+
+static void records(void) {
+    const tex_t *tex = (const tex_t *)(const void *)&texture;
+    const uint64_t at = P(memory) + DATA_AT;
+    static const float f4[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    static const int32_t i4[4] = {1, 2, 30, 40};
+    const NVNcopyRegion part = {1, 2, 0, 8, 16, 1};
+    NVNtextureView view;
+    CALL("TextureViewSetDefaults", P(&view));
+    CALL("TextureViewSetFormat", P(&view), NVN_FORMAT_RGBA8_SRGB);
+    NVNtexture other = texture;                  // another texture to the recordings, which go by the serial
+    ((tex_t *)(void *)&other)->serial += 7000;
+    const NVNtexture *targets[2] = {&texture, &texture};
+    const NVNtextureView *views[2] = {NULL, &view};
+
+    RECORDS(p_set_rt, OP_SET_RT, "SetRenderTargets", (2, P(targets), P(views), P(&texture), 0),
+            p->n == 2 && p->color[0] == p->color[1] && p->color[0] != tex && p->color[0]->serial == tex->serial &&
+            !p->has_cview[0] && p->has_cview[1] && p->cview[1].format == NVN_FORMAT_RGBA8_SRGB && p->depth && !p->has_dview);
+    RECORDS(p_clear_color, OP_CLEAR_COLOR, "ClearColor", (1, P(f4), 15), p->index == 1 && p->mask == 15 && !memcmp(p->rgba, f4, 16));
+    floats(0.5f, 0, 0);
+    RECORDS(p_clear_ds, OP_CLEAR_DS, "ClearDepthStencil", (1, 7, 0xff),
+            p->depth == 0.5f && p->depth_mask == 1 && p->stencil == 7 && p->stencil_mask == 0xff);
+    RECORDS(p_clear_tex, OP_CLEAR_TEX, "ClearTexture", (P(&texture), P(&view), P(&part), P(f4), 3),
+            p->tex->serial == tex->serial && p->has_view && !p->is_uint && p->r.width == 8 && p->mask == 3 && p->c.f[3] == 4);
+    RECORDS(p_clear_tex, OP_CLEAR_TEX, "ClearTextureui", (P(&texture), 0, P(&part), P(i4), 3), !p->has_view && p->is_uint && p->c.u[2] == 30);
+    RECORDS(p_viewports, OP_VIEWPORTS, "SetViewport", (1, 2, 30, 40), p->first == 0 && p->n == 1 && p->v[0][0] == 1 && p->v[0][3] == 40);
+    RECORDS(p_viewports, OP_VIEWPORTS, "SetViewports", (3, 2, P(f4)), p->first == 3 && p->n == 2 && p->v[1][0] == 5 && p->v[1][3] == 8);
+    RECORDS(p_scissor, OP_SCISSOR, "SetScissor", (1, 2, 30, 40), p->x == 1 && p->y == 2 && p->w == 30 && p->h == 40);
+    RECORDS(p_scissor, OP_SCISSOR, "SetScissors", (0, 1, P(i4)), p->x == 1 && p->y == 2 && p->w == 30 && p->h == 40);
+    floats(0.25f, 0.75f, 0);
+    RECORDS(p_depth_range, OP_DEPTH_RANGE, "SetDepthRange", (0), p->n == 0.25f && p->f == 0.75f);
+    RECORDS(p_depth_range, OP_DEPTH_RANGE, "SetDepthRanges", (0, 1, P(f4)), p->n == 1 && p->f == 2);
+
+    NVNdepthStencilState depth;
+    CALL("DepthStencilStateSetDefaults", P(&depth));
+    CALL("DepthStencilStateSetDepthTestEnable", P(&depth), 1);
+    static const struct { const char *name; int kind; size_t size; } state[] = {
+        {"BindBlendState", NVN_STATE_BLEND, sizeof(blend_st)}, {"BindColorState", NVN_STATE_COLOR, sizeof(color_st)},
+        {"BindChannelMaskState", NVN_STATE_CHMASK, sizeof(chmask_st)}, {"BindMultisampleState", NVN_STATE_MS, sizeof(ms_st)},
+        {"BindPolygonState", NVN_STATE_POLY, sizeof(poly_st)}, {"BindDepthStencilState", NVN_STATE_DS, sizeof(ds_st)}};
+    for (size_t i = 0; i < sizeof state / sizeof *state; i++)
+        RECORDS(p_bind_state, OP_BIND_STATE, state[i].name, (P(f4)), p->kind == state[i].kind && !memcmp(p->bytes, f4, state[i].size));
+    floats(3, 0, 0);
+    RECORDS(p_bind_state, OP_BIND_STATE, "SetPointSize", (0), p->kind == NVN_STATE_POINT_SIZE && *(const float *)(const void *)p->bytes == 3);
+    RECORDS(p_flag, OP_DEPTH_CLAMP, "SetDepthClamp", (0x101), p->value == 1);
+    RECORDS(p_flag, OP_RENDER_ENABLE, "SetRenderEnable", (0x100), p->value == 0);
+    RECORDS(p_flag, OP_RASTER_DISCARD, "SetRasterizerDiscard", (1), p->value == 1);
+    RECORDS(p_render_cond, OP_RENDER_COND, "SetRenderEnableConditional", (1, at), p->mode == 1 && p->addr == at);
+    RECORDS(p_prim_restart, OP_PRIM_RESTART, "SetPrimitiveRestart", (1, 0xffff), p->enable == 1 && p->index == 0xffff);
+    RECORDS(p_blend_color, OP_BLEND_COLOR, "SetBlendColor", (P(f4)), !memcmp(p->rgba, f4, 16));
+    RECORDS(p_stencil, OP_STENCIL, "SetStencilValueMask", (3, 0x55), p->face == 3 && p->which == 0 && p->value_mask == 0x55);
+    RECORDS(p_stencil, OP_STENCIL, "SetStencilMask", (1, 0x66), p->face == 1 && p->which == 1 && p->mask == 0x66);
+    RECORDS(p_stencil, OP_STENCIL, "SetStencilRef", (2, 0x77), p->face == 2 && p->which == 2 && p->ref == 0x77);
+    floats(1.5f, -2, 0.5f);
+    RECORDS(p_poly_offset, OP_POLY_OFFSET, "SetPolygonOffsetClamp", (0), p->factor == 1.5f && p->units == -2 && p->clamp == 0.5f);
+
+    // A program of a fragment and a vertex stage, in that order; the control section says which is which.
+    static uint8_t fragment[0x800], vertex[0x800];
+    const uint32_t kinds[] = {NVN_SHADER_STAGE_FRAGMENT, NVN_SHADER_STAGE_VERTEX}, length = 0x140;
+    memcpy(fragment + 0x714, &kinds[0], 4);
+    memcpy(vertex + 0x714, &kinds[1], 4);
+    memcpy(vertex + 0x704, &length, 4);
+    const NVNshaderData stages[2] = {{.data = at, .control = fragment}, {.data = at + 0x100, .control = vertex}};
+    NVNprogram program;
+    CHECK(CALL("ProgramInitialize", P(&program), P(&device)) == 1, "no program");
+    IS(1, "ProgramSetShaders", P(&program), 2, P(stages));
+    RECORDS(p_bind_program, OP_BIND_PROGRAM, "BindProgram", (P(&program), 0x1f),
+            (const void *)p->prog == &program && p->serial == p->prog->serial && p->stages == 0x1f && p->st[0].ctl == vertex &&
+            P(p->st[0].code) == at + 0x100 && p->st[0].len == length && p->st[1].ctl == fragment && !p->st[2].ctl);
+    CALL("ProgramFinalize", P(&program));
+
+    static const uint32_t attributes[2] = {0x1234, 0x5678}, streams[4] = {28, 0, 32, 1};
+    const NVNbufferRange ranges[2] = {{at, 0x100}, {at + 0x200, 0x80}};
+    static uint64_t handles[4] = {0x100001, 0x200002, 0x300003, 0x400004};
+    RECORDS(p_bind_vattr, OP_BIND_VATTR, "BindVertexAttribState", (2, P(attributes)), p->n == 2 && p->st[1] == 0x5678);
+    RECORDS(p_bind_vstream, OP_BIND_VSTREAM, "BindVertexStreamState", (2, P(streams)), p->n == 2 && p->st[1].stride == 32 && p->st[1].divisor == 1);
+    RECORDS(p_bind_vbuf, OP_BIND_VBUF, "BindVertexBuffer", (4, at, 0x40), p->first == 4 && p->n == 1 && p->r[0].address == at && p->r[0].size == 0x40);
+    RECORDS(p_bind_vbuf, OP_BIND_VBUF, "BindVertexBuffers", (1, 2, P(ranges)), p->first == 1 && p->n == 2 && p->r[1].address == at + 0x200);
+    RECORDS(p_bind_buf, OP_BIND_UBO, "BindUniformBuffer", (1, 5, at, 0x90), p->stage == 1 && p->index == 5 && p->addr == at && p->size == 0x90);
+    RECORDS(p_bind_buf, OP_BIND_UBO, "BindUniformBuffers", (0, 7, 1, P(ranges)), p->index == 7 && p->addr == at && p->size == 0x100);
+    RECORDS(p_bind_buf, OP_BIND_SSBO, "BindStorageBuffer", (5, 6, at, 0x90), p->stage == 5 && p->index == 6 && p->size == 0x90);
+    static const struct { const char *one, *many, *deferred; uint32_t op; } bind[] = {
+        {"BindTexture", "BindTextures", "BindTexturesDeferred", OP_BIND_TEX}, {"BindImage", "BindImages", "BindImagesDeferred", OP_BIND_IMG},
+        {"BindSeparateTexture", "BindSeparateTextures", "BindSeparateTexturesDeferred", OP_BIND_TEX},
+        {"BindSeparateSampler", "BindSeparateSamplers", "BindSeparateSamplersDeferred", OP_BIND_SAMP}};
+    for (size_t i = 0; i < sizeof bind / sizeof *bind; i++) {
+        RECORDS(p_bind_handles, bind[i].op, bind[i].one, (1, 3, 0x9abc), p->stage == 1 && p->first == 3 && p->n == 1 && !p->src && p->h[0] == 0x9abc);
+        RECORDS(p_bind_handles, bind[i].op, bind[i].many, (0, 2, 4, P(handles)), p->first == 2 && p->n == 4 && !p->src && !memcmp(p->h, handles, 32));
+        RECORDS(p_bind_handles, bind[i].op, bind[i].deferred, (0, 2, 4, P(handles)), p->n == 4 && p->src == P(handles));
+    }
+    NVNtexturePool tp;
+    NVNsamplerPool sp;
+    RECORDS(p_set_pool, OP_SET_TEX_POOL, "SetTexturePool", (P(&tp)), (const void *)p->pool == &tp);
+    RECORDS(p_set_pool, OP_SET_SAMP_POOL, "SetSamplerPool", (P(&sp)), (const void *)p->pool == &sp);
+
+    RECORDS(p_draw, OP_DRAW, "DrawArrays", (4, 10, 6), p->prim == 4 && p->first == 10 && p->count == 6 && p->instances == 1 && !p->base_instance);
+    RECORDS(p_draw, OP_DRAW, "DrawArraysInstanced", (5, 0, 4, 2, 100), p->prim == 5 && p->base_instance == 2 && p->instances == 100);
+    RECORDS(p_draw_idx, OP_DRAW_IDX, "DrawElements", (4, 1, 36, at), p->itype == 1 && p->count == 36 && p->ibuf == at && !p->base_vertex);
+    RECORDS(p_draw_idx, OP_DRAW_IDX, "DrawElementsBaseVertex", (4, 1, 36, at, (uint32_t)-5), p->base_vertex == -5 && p->instances == 1);
+    RECORDS(p_draw_idx, OP_DRAW_IDX, "DrawElementsInstanced", (4, 1, 36, at, 5, 6, 7), p->base_vertex == 5 && p->base_instance == 6 && p->instances == 7);
+    RECORDS(p_draw_idx_ind, OP_DRAW_IDX_IND, "DrawElementsIndirect", (4, 2, at, at + 64), p->itype == 2 && p->ibuf == at && p->ind == at + 64);
+    RECORDS(p_dispatch, OP_DISPATCH, "DispatchCompute", (8, 9, 10), p->x == 8 && p->y == 9 && p->z == 10 && p->caller == 0x1122334455ull);
+    RECORDS(p_dispatch_ind, OP_DISPATCH_IND, "DispatchComputeIndirect", (at), p->ind == at && p->caller == 0x1122334455ull);
+
+    RECORDS(p_copy_b2t, OP_COPY_B2T, "CopyBufferToTexture", (at, P(&texture), P(&view), P(&part), 2),
+            p->src == at && p->tex->serial == tex->serial && p->has_view && p->r.height == 16 && p->flags == 2);
+    RECORDS(p_copy_b2t, OP_COPY_T2B, "CopyTextureToBuffer", (P(&texture), 0, P(&part), at, 0), p->src == at && !p->has_view && p->r.xoffset == 1);
+    RECORDS(p_copy_t2t, OP_COPY_T2T, "CopyTextureToTexture", (P(&texture), 0, P(&part), P(&other), P(&view), P(&part), 1),
+            p->src->serial == tex->serial && p->dst->serial == tex->serial + 7000 && !p->has_sv && p->has_dv && p->sr.width == 8 && p->dr.yoffset == 2 && p->flags == 1);
+    RECORDS(p_copy_t2t, OP_COPY_T2T, "Downsample", (P(&texture), P(&texture)), p->sr.width == 64 && p->dr.height == 64);
+    RECORDS(p_copy_stride, OP_COPY_STRIDE, "SetCopyRowStride", (256), p->stride == 256);
+    RECORDS(p_copy_b2b, OP_COPY_B2B, "CopyBufferToBuffer", (at, at + 0x100, 0x40, 0), p->src == at && p->dst == at + 0x100 && p->size == 0x40);
+    RECORDS(p_clear_buf, OP_CLEAR_BUF, "ClearBuffer", (at, 0x80, 0xaabbccdd), p->addr == at && p->size == 0x80 && p->value == 0xaabbccdd);
+    RECORDS(p_clear_buf, OP_CLEAR_BUF, "ReportValue", (99, at), p->addr == at && p->size == 4 && p->value == 99);
+    RECORDS(p_update_ub, OP_UPDATE_UB, "UpdateUniformBuffer", (at, 0x1000, 0x20, 12, P(f4)), p->dst == at + 0x20 && p->size == 12 && !memcmp(p->data, f4, 12));
+    RECORDS(p_barrier, OP_BARRIER, "Barrier", (0x15), p->bits == 0x15);
+    RECORDS(p_signal_event, OP_SIGNAL_EVENT, "SignalEvent", (P(&event), NVN_EVENT_SIGNAL_MODE_ADD, 0, 0, 5), p->val == counter && p->mode == NVN_EVENT_SIGNAL_MODE_ADD && p->value == 5);
+    RECORDS(p_reset_counter, OP_RESET_COUNTER, "ResetCounter", (1), p->type == 1);
+    RECORDS(p_report_counter, OP_REPORT_COUNTER, "ReportCounter", (0, at), p->type == 0 && p->addr == at);
+    NVNsync sync;
+    RECORDS(p_fence_sync, OP_FENCE_SYNC, "FenceSync", (P(&sync), 0, 0), (const void *)p->sync == &sync);
+    for (uint32_t op = OP_CALL + 1; op < OP_COUNT_; op++) CHECK(ops_seen[op], "no command here records %s", nvn_op_name(op));
+    CHECK(!strcmp(nvn_op_name(OP_DRAW_IDX), "DRAW_IDX") && !strcmp(nvn_op_name(OP_COUNT_), "?"), "names of ops");
+
+    // The copy of a texture in a recording outlives the texture, and is freed a while after the recording.
+    uint64_t live, freed, live_after, freed_after;
+    begin(&cb, control, 0x1000);
+    end(&cb);
+    nvn_pins_sweep(nvn_submit_count() + 3 * NVN_PIN_AGE, NULL, 0);
+    nvn_pins_stats(&live, &freed);
+    NVNtexture passing;
+    NVNtextureBuilder tb;
+    CALL("TextureBuilderSetDefaults", P(&tb));
+    CALL("TextureBuilderSetSize2D", P(&tb), 16, 16);
+    CALL("TextureBuilderSetFormat", P(&tb), NVN_FORMAT_RGBA8);
+    CALL("TextureBuilderSetStorage", P(&tb), P(&pool), 0x8000);
+    CALL("TextureInitialize", P(&passing), P(&tb));
+    const uint64_t a[] = {P(&passing), 0, P(&part), P(f4), 15};
+    const tex_t *copy = ((const p_clear_tex *)alone(OP_CLEAR_TEX, "ClearTexture", 5, a))->tex;
+    CALL("TextureFinalize", P(&passing));
+    memset(&passing, 0xee, sizeof passing);
+    CHECK(copy && copy->d.width == 16, "a recording's copy of a texture that ended");
+    nvn_pins_sweep(nvn_submit_count() + 6 * NVN_PIN_AGE, NULL, 0);
+    nvn_pins_stats(&live_after, &freed_after);
+    CHECK(live_after == live + 1 && freed_after == freed, "%llu texture copies while a recording has one more than %llu", ULL(live_after), ULL(live));
+    begin(&cb, control, 0x1000);
+    end(&cb);
+    uint64_t gone = nvn_submit_count();
+    nvn_pins_sweep(gone + NVN_PIN_AGE - 1, NULL, 0);
+    nvn_pins_stats(&live_after, &freed_after);
+    CHECK(live_after == live + 1, "a texture copy is freed before its time");
+    nvn_pins_sweep(gone + 2 * NVN_PIN_AGE + 1, &copy, 1);
+    nvn_pins_stats(&live_after, &freed_after);
+    CHECK(live_after == live + 1, "a texture copy the replay keeps is freed");
+    nvn_pins_sweep(gone + 4 * NVN_PIN_AGE, NULL, 0);
+    nvn_pins_stats(&live_after, &freed_after);
+    CHECK(live_after == live && freed_after == freed + 1, "%llu texture copies are left, %llu before", ULL(live_after), ULL(live));
 }
 
-static const float *as_f(const void *p) { return p; }
+// ---- effects
+static void submit(uint64_t handle) { CALL("QueueSubmitCommands", P(&queue), 1, P(&handle)); }
 
-static void parse_all(uint64_t h) {
-    CHECK(h && nvn_handle_live(h), "the recording handle is live");
-    const op_hdr *o = nvn_op_first(h);
-    CHECK(o->op == OP_BEGIN, "a recording starts with OP_BEGIN");
-    uint64_t bytes = 0;
-    int idx = 0, seen_state = 0, seen_tex = 0;
-    uint8_t kinds[OP_COUNT_] = {0};
-    const tex_t *t1 = (const tex_t *)(const void *)&tex1, *t2 = (const tex_t *)(const void *)&tex2;
-    for (; o->op != OP_END; o = nvn_op_next(o)) {
-        bytes += o->size;
-        CHECK(o->size >= 8 && !(o->size & 7) && o->op < OP_COUNT_, "op header op %u size %u", o->op, o->size);
-        if (o->op == OP_BEGIN) continue;
-        CHECK(o->op != OP_JUMP && o->op != OP_CALL, "a handle holds no OP_JUMP or OP_CALL");
-        if (idx >= nexpect || o->op != expect[idx]) {
-            CHECK(0, "op %d is %s, expected %s", idx, nvn_op_name(o->op), idx < nexpect ? nvn_op_name(expect[idx]) : "(end)");
-            return;
+static void effects(void) {
+    uint32_t *w = (uint32_t *)(void *)(memory + DATA_AT);
+    const uint64_t at = P(w);
+    static const uint32_t first[4] = {10, 20, 30, 40}, second[2] = {50, 60};
+    memset(w, 0, 0x400);
+    *counter = 5;
+    begin(&cb, control, 0x1000);
+    CALL("CommandBufferUpdateUniformBuffer", P(&cb), at, 0x100, 0, 16, P(first));
+    CALL("CommandBufferCopyBufferToBuffer", P(&cb), at, at + 0x100, 16, 0);      // has the first values
+    CALL("CommandBufferUpdateUniformBuffer", P(&cb), at, 0x100, 4, 8, P(second));
+    CALL("CommandBufferClearBuffer", P(&cb), at + 0x200, 12, 0x01010101);
+    CALL("CommandBufferReportCounter", P(&cb), NVN_COUNTER_TYPE_TIMESTAMP, at + 0x300);
+    CALL("CommandBufferSignalEvent", P(&cb), P(&event), NVN_EVENT_SIGNAL_MODE_ADD, 0, 0, 3);
+    NVNsync sync;
+    CALL("SyncInitialize", P(&sync), P(&device));
+    CALL("CommandBufferFenceSync", P(&cb), P(&sync), 0, 0);
+    uint64_t handle = end(&cb);
+    CHECK(!w[0] && !w[64] && !w[128] && *counter == 5, "recording wrote to memory");
+    uint64_t before = nvn_submit_count();
+    submit(handle);
+    CHECK(nvn_submit_count() == before + 1, "submits are not counted");
+    CHECK(w[0] == 10 && w[1] == 50 && w[2] == 60 && w[3] == 40, "uniform updates: %u %u %u %u", w[0], w[1], w[2], w[3]);
+    CHECK(!memcmp(w + 64, first, 16), "a copy between two updates: %u %u %u %u", w[64], w[65], w[66], w[67]);
+    CHECK(w[128] == 0x01010101 && w[130] == 0x01010101 && !w[131], "buffer fill");
+    CHECK(((const NVNcounterData *)(const void *)(w + 192))->timestamp, "no timestamp");
+    CHECK(*counter == 8, "event value %u", *counter);
+    const sync_t *s = (const sync_t *)(const void *)&sync;
+    CHECK(s->fenced == 1 && s->fence == nvn_fence_last(), "a recorded sync has fence %llu of %llu", ULL(s->fence), ULL(nvn_fence_last()));
+    submit(handle);
+    CHECK(*counter == 11, "event value %u after a second submit", *counter);
+
+    // Uniform buffer binds in replay order, through a call by reference.
+    static const uint8_t large[0x400];
+    NVNcommandBuffer outer;
+    nvn_rec_force(1, 0, 0);
+    CALL("CommandBufferInitialize", P(&outer), P(&device));
+    begin(&cb, control, 0x1000);
+    CALL("CommandBufferBindUniformBuffer", P(&cb), 0, 2, at + 0x100, 0x10);
+    CALL("CommandBufferUpdateUniformBuffer", P(&cb), at, 0x1000, 0, sizeof large, P(large));   // worth a call
+    handle = end(&cb);
+    begin(&outer, control + 0x1000, 0x1000);
+    CALL("CommandBufferBindUniformBuffer", P(&outer), 0, 1, at, 0x10);
+    CALL("CommandBufferCallCommands", P(&outer), 1, P(&handle));
+    CALL("CommandBufferBindUniformBuffer", P(&outer), 0, 3, at + 0x200, 0x10);
+    handle = end(&outer);
+    const p_bind_buf *binds;
+    uint32_t n = 0;
+    nvn_submit_ubo_log(1);
+    submit(handle);
+    CHECK(nvn_submit_ubo_binds(&handle, 1, &binds, &n) && n == 3 && binds[0].index == 1 && binds[1].index == 2 && binds[2].index == 3,
+          "%u uniform buffer binds listed, expected 3", n);
+    CHECK(!nvn_submit_ubo_binds(&handle, 1, &binds, &n), "the list is given out twice");
+    nvn_submit_ubo_log(0);
+    nvn_rec_force(0, 0, 0);
+    CALL("CommandBufferFinalize", P(&outer));
+}
+
+// The handles of deferred binds are those the array holds at the submit. While an earlier submission waits for the
+// replay thread, it keeps the ones it had.
+static void deferred(void) {
+    static uint64_t array[2] = {1, 2};
+    nvn_rec_counts start, before, after;
+    CALL("CommandBufferAddControlMemory", P(&cb), P(control), 0x10000);
+    nvn_rec_stats(&start);
+    begin(&cb, control, 0x1000);
+    CALL("CommandBufferBindTexturesDeferred", P(&cb), 0, 0, 2, P(array));
+    uint64_t handle = end(&cb), first, second, third;
+#define HANDLE_0(of) (((const p_bind_handles *)nvn_op_payload(nvn_op_next(nvn_op_first(of))))->h[0])
+    array[0] = 3;
+    submit(handle);
+    CHECK(HANDLE_0(handle) == 3, "a deferred bind has handle %llu", ULL(HANDLE_0(handle)));
+
+    NVNcommandBuffer into;                       // a copy of it reads the array as well
+    CALL("CommandBufferInitialize", P(&into), P(&device));
+    begin(&into, control + 0x2000, 0x1000);
+    CALL("CommandBufferCopyCommands", P(&into), 1, P(&handle));
+    first = end(&into);
+    array[0] = 6;
+    submit(first);
+    CHECK(HANDLE_0(first) == 6 && HANDLE_0(handle) == 3, "a deferred bind copied along has handle %llu", ULL(HANDLE_0(first)));
+    CALL("CommandBufferFinalize", P(&into));
+
+    nvn_rec_force(0, 0, 1);                      // from here on a recording read after its end is a mismatch
+    nvn_rec_hold_replay(1);
+    array[0] = 4;
+    nvn_submit_prepare_async(&handle, &first, 1);
+    array[0] = 5;
+    nvn_submit_prepare_async(&handle, &second, 1);
+    CHECK(first != second && HANDLE_0(first) == 4 && HANDLE_0(second) == 5, "two waiting submissions have handles %llu and %llu",
+          ULL(HANDLE_0(first)), ULL(HANDLE_0(second)));
+    begin(&cb, control, 0x1000);                 // the game reuses the memory while both still wait
+    CHECK(!nvn_handle_live(handle), "a handle lives on after its memory was added again");
+    nvn_rec_stats(&before);
+    nvn_rec_check(first);
+    nvn_rec_check(second);
+    nvn_rec_stats(&after);
+    CHECK(after.mismatches == before.mismatches && HANDLE_0(first) == 4 && HANDLE_0(second) == 5, "a waiting submission lost its records");
+    CALL("CommandBufferBindTexturesDeferred", P(&cb), 0, 0, 2, P(array));
+    handle = end(&cb);
+    nvn_rec_hold_replay(0);
+    nvn_submit_prepare_async(&handle, &third, 1);
+    CHECK(third == handle, "a recording no submission waits with was copied");
+    CALL("CommandBufferAddControlMemory", P(&cb), P(control), 0x10000);
+    static const uint64_t none[1];
+    nvn_submit_prepare_async(none, &third, 0);   // lets go of what the replay is done with
+    nvn_rec_stats(&after);
+    uint64_t made = after.handed + after.copied + after.clones - start.handed - start.copied - start.clones;
+    CHECK(made == 4 && after.freed - start.freed == made, "%llu recordings made, %llu freed", ULL(made), ULL(after.freed - start.freed));
+    nvn_rec_force(0, 0, 0);
+#undef HANDLE_0
+}
+
+// ---- recordings
+static uint64_t random_state;
+static uint32_t below(uint32_t n) {
+    random_state ^= random_state << 13;
+    random_state ^= random_state >> 7;
+    random_state ^= random_state << 17;
+    return (uint32_t)(random_state >> 24) % n;
+}
+
+// Command buffers record into slots of control memory. A slot's recordings end when it is added again.
+enum { WRITERS = 5, PLACES = 24, PLACE = 0x400, HANDLES = 64 };
+typedef struct { uint64_t handle; uint32_t adds, deep; int place; } Made;
+static void model(int by_ref, int hand_over, uint64_t seed) {
+    static NVNcommandBuffer writer[WRITERS];
+    static Made made[HANDLES], now[WRITERS];
+    static uint32_t filler[256];
+    int nmade = 0, recording[WRITERS] = {0}, taken[PLACES] = {0};
+    uint32_t total = 0;
+    nvn_rec_counts before, after;
+    nvn_rec_force(by_ref, hand_over, 1);
+    CALL("CommandBufferAddControlMemory", P(&cb), P(control), 0x10000);   // ends what the parts before left
+    nvn_rec_stats(&before);
+    random_state = seed;
+    memset(now, 0, sizeof now);
+    for (int i = 0; i < WRITERS; i++) {
+        CALL("CommandBufferInitialize", P(&writer[i]), P(&device));
+        now[i].place = -1;
+    }
+    *counter = 0;
+    for (int step = 0; step < 6000; step++) {
+        int i = (int)below(WRITERS);
+        uint64_t b = P(&writer[i]);
+        if (!recording[i]) {
+            int place = (int)below(PLACES);
+            if (taken[place]) continue;          // another writer's
+            if (now[i].place >= 0) taken[now[i].place] = 0;
+            taken[place] = 1;
+            for (int k = 0; k < nmade; k++)
+                if (made[k].place == place) made[k--] = made[--nmade];
+            begin(&writer[i], control + 0x1000 + place * PLACE, PLACE);
+            recording[i] = 1;
+            now[i] = (Made){.place = place};
+            continue;
         }
-        idx++;
-        kinds[o->op]++;
-        const void *a = nvn_op_payload(o);
-        switch (o->op) {
-        case OP_SIGNAL_EVENT: {
-            const p_signal_event *p = a;
-            CHECK(p->val == (volatile uint32_t *)pmem && p->mode == NVN_EVENT_SIGNAL_MODE_ADD && p->value == 0x55, "SIGNAL_EVENT payload");
-            break;
-        }
-        case OP_REPORT_COUNTER: {
-            const p_report_counter *p = a;
-            CHECK(p->type == NVN_COUNTER_TYPE_SAMPLES_PASSED && p->addr == 0xaabb00, "REPORT_COUNTER payload");
-            break;
-        }
-        case OP_RESET_COUNTER: CHECK(((const p_reset_counter *)a)->type == NVN_COUNTER_TYPE_SAMPLES_PASSED, "RESET_COUNTER payload"); break;
-        case OP_COPY_B2B: {
-            const p_copy_b2b *p = a;
-            CHECK(p->src == 0x1000 && p->dst == 0x2000 && p->size == 0x40, "COPY_B2B payload");
-            break;
-        }
-        case OP_UPDATE_UB: {
-            const p_update_ub *p = a;
-            static const uint8_t want[8] = {1, 2, 3, 4, 5, 6, 7, 8};
-            CHECK(p->dst == 0x3010 && p->size == 8 && !memcmp(p->data, want, 8) && o->size == 8 + 16 + 8, "UPDATE_UB payload");
-            break;
-        }
-        case OP_SET_RT: {
-            const p_set_rt *p = a;
-            CHECK(p->n == 1 && p->color[0] && p->color[0] != t1 && p->color[0]->serial == t1->serial && p->depth &&
-                      p->depth != t2 && p->depth->serial == t2->serial && !p->has_cview[0] && !p->has_dview,
-                  "SET_RT payload: textures are pinned host copies");
-            break;
-        }
-        case OP_CLEAR_COLOR: {
-            const p_clear_color *p = a;
-            CHECK(p->index == 2 && p->mask == 0xf && p->rgba[0] == 0.1f && p->rgba[3] == 0.4f, "CLEAR_COLOR payload");
-            break;
-        }
-        case OP_CLEAR_DS: {
-            const p_clear_ds *p = a;
-            CHECK(p->depth == 0.25f && p->depth_mask == 1 && p->stencil == 5 && p->stencil_mask == 0xff, "CLEAR_DS payload");
-            break;
-        }
-        case OP_VIEWPORTS: {
-            const p_viewports *p = a;
-            CHECK(p->first == 1 && p->n == 2 && p->v[0][0] == 1 && p->v[0][3] == 4 && p->v[1][0] == 5 && p->v[1][3] == 8, "VIEWPORTS payload");
-            break;
-        }
-        case OP_SCISSOR: {
-            const p_scissor *p = a;
-            CHECK(p->x == 1 && p->y == 2 && p->w == 3 && p->h == 4, "SCISSOR payload");
-            break;
-        }
-        case OP_DEPTH_RANGE: CHECK(as_f(a)[0] == 0.125f && as_f(a)[1] == 0.875f, "DEPTH_RANGE payload"); break;
-        case OP_BIND_PROGRAM: {
-            const p_bind_program *p = a;
-            CHECK(p->prog == (const prog_t *)(const void *)&prog && p->stages == 3, "BIND_PROGRAM payload");
-            break;
-        }
-        case OP_BIND_STATE: {
-            const p_bind_state *p = a;
-            if (seen_state++ == 0) CHECK(p->kind == 0 && p->bytes[0] == 1 && p->bytes[7] == 8, "BIND_STATE blend payload");
-            else CHECK(p->kind == 4 && p->bytes[0] == 9 && p->bytes[3] == 12, "BIND_STATE polygon payload");
-            break;
-        }
-        case OP_BIND_VATTR: {
-            const p_bind_vattr *p = a;
-            CHECK(p->first == 0 && p->n == 2 && p->st[0] == 0x11223344 && p->st[1] == 0x55667788, "BIND_VATTR payload");
-            break;
-        }
-        case OP_BIND_VSTREAM: {
-            const p_bind_vstream *p = a;
-            CHECK(p->n == 2 && p->st[0].stride == 16 && p->st[1].stride == 32 && p->st[1].divisor == 1, "BIND_VSTREAM payload");
-            break;
-        }
-        case OP_BIND_VBUF: {
-            const p_bind_vbuf *p = a;
-            CHECK(p->first == 1 && p->n == 2 && p->r[0].address == 0x1000 && p->r[1].size == 0x200, "BIND_VBUF payload");
-            break;
-        }
-        case OP_BIND_UBO: {
-            const p_bind_buf *p = a;
-            CHECK(p->stage == NVN_SHADER_STAGE_FRAGMENT && p->index == 3 && p->addr == 0x6000 && p->size == 0x80, "BIND_UBO payload");
-            break;
-        }
-        case OP_BIND_SSBO: {
-            const p_bind_buf *p = a;
-            CHECK(p->stage == NVN_SHADER_STAGE_COMPUTE && p->index == 1 && p->addr == 0x7000 && p->size == 0x90, "BIND_SSBO payload");
-            break;
-        }
-        case OP_BIND_TEX: {
-            const p_bind_handles *p = a;
-            if (seen_tex++ == 0)
-                CHECK(p->stage == NVN_SHADER_STAGE_FRAGMENT && p->first == 2 && p->n == 1 && p->h[0] == 0x300005 && p->src == 0,
-                      "BIND_TEX immediate payload");
-            else
-                CHECK(p->stage == NVN_SHADER_STAGE_VERTEX && p->first == 0 && p->n == 3 && p->h[2] == 0x500007 && p->src != 0,
-                      "BIND_TEX deferred payload keeps the game's array pointer");
-            break;
-        }
-        case OP_BIND_SAMP: {
-            const p_bind_handles *p = a;
-            CHECK(p->first == 4 && p->n == 1 && p->h[0] == 0x100000, "BIND_SAMP payload");
-            break;
-        }
-        case OP_BIND_IMG: {
-            const p_bind_handles *p = a;
-            CHECK(p->stage == NVN_SHADER_STAGE_COMPUTE && p->first == 1 && p->n == 1 && p->h[0] == 7, "BIND_IMG payload");
-            break;
-        }
-        case OP_STENCIL: {
-            const p_stencil *p = a;
-            CHECK(p->face == NVN_FACE_FRONT && p->ref == 9 && p->which == 2, "STENCIL payload");
-            break;
-        }
-        case OP_POLY_OFFSET: {
-            const p_poly_offset *p = a;
-            CHECK(p->factor == 1.5f && p->units == 2.5f && p->clamp == 3.5f, "POLY_OFFSET payload");
-            break;
-        }
-        case OP_DRAW: {
-            const p_draw *p = a;
-            CHECK(p->prim == NVN_DRAW_PRIMITIVE_TRIANGLES && p->first == 0 && p->count == 6 && p->instances == 1, "DRAW payload");
-            break;
-        }
-        case OP_DRAW_IDX: {
-            const p_draw_idx *p = a;
-            CHECK(p->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT && p->count == 12 && p->base_vertex == -3 && p->base_instance == 2 &&
-                      p->instances == 5 && p->ibuf == 0x8000, "DRAW_IDX payload");
-            break;
-        }
-        case OP_DISPATCH: {
-            const p_dispatch *p = a;
-            CHECK(p->x == 8 && p->y == 4 && p->z == 2 && p->caller == 0x7000001234ull, "DISPATCH payload");
-            break;
-        }
-        case OP_BARRIER: CHECK(((const p_barrier *)a)->bits == 3, "BARRIER payload"); break;
-        case OP_SET_TEX_POOL:
-        case OP_SET_SAMP_POOL: CHECK(((const p_set_pool *)a)->pool != NULL, "SET_*_POOL payload"); break;
-        case OP_COPY_B2T: {
-            const p_copy_b2t *p = a;
-            CHECK(p->src == 0x9000 && p->tex && p->tex->serial == t1->serial && p->has_view && p->view.set_levels && p->view.base_level == 1 &&
-                      p->r.xoffset == 1 && p->r.width == 4 && p->r.height == 5, "COPY_B2T payload");
-            break;
-        }
-        case OP_COPY_STRIDE: CHECK(((const p_copy_stride *)a)->stride == 256, "COPY_STRIDE payload"); break;
-        case OP_BLEND_COLOR: CHECK(((const p_blend_color *)a)->rgba[2] == 0.3f, "BLEND_COLOR payload"); break;
-        case OP_COPY_T2B: {
-            const p_copy_b2t *p = a;
-            CHECK(p->src == 0xa000 && p->tex && p->tex->serial == t1->serial && !p->has_view && p->r.width == 4, "COPY_T2B payload");
-            break;
-        }
-        case OP_COPY_T2T: {
-            const p_copy_t2t *p = a;
-            if (p->flags == NVN_COPY_FLAGS_LINEAR_FILTER_BIT) {   // Downsample: whole level 0 of each, filtered
-                CHECK(p->src && p->src->serial == t1->serial && p->dst && p->dst->serial == t2->serial && !p->has_sv && !p->has_dv &&
-                          p->sr.width == 40 && p->sr.height == 128 && p->dr.width == 160 && p->dr.height == 160 && p->sr.depth == 1,
-                      "Downsample payload");
-                break;
-            }
-            CHECK(p->src && p->src->serial == t1->serial && p->dst && p->dst->serial == t2->serial && p->sr.width == 4 && p->dr.width == 9,
-                  "COPY_T2T payload");
-            break;
-        }
-        case OP_CLEAR_TEX: {
-            const p_clear_tex *p = a;
-            CHECK(p->tex && p->tex->serial == t2->serial && !p->is_uint && p->mask == 0xf && p->c.f[1] == 0.2f && p->r.xoffset == 6, "CLEAR_TEX payload");
-            break;
-        }
-        case OP_DEPTH_CLAMP: CHECK(((const p_flag *)a)->value == 1, "DEPTH_CLAMP payload"); break;
-        case OP_RENDER_ENABLE: CHECK(((const p_flag *)a)->value == 0, "RENDER_ENABLE payload"); break;
-        case OP_RASTER_DISCARD: CHECK(((const p_flag *)a)->value == 1, "RASTER_DISCARD payload"); break;
-        case OP_RENDER_COND: {
-            const p_render_cond *p = a;
-            CHECK(p->mode == 1 && p->addr == 0xb000, "RENDER_COND payload");
-            break;
-        }
-        case OP_PRIM_RESTART: {
-            const p_prim_restart *p = a;
-            CHECK(p->enable == 1 && p->index == 0xffff, "PRIM_RESTART payload");
-            break;
-        }
-        case OP_DRAW_IDX_IND: {
-            const p_draw_idx_ind *p = a;
-            CHECK(p->prim == NVN_DRAW_PRIMITIVE_TRIANGLES && p->itype == NVN_INDEX_TYPE_UNSIGNED_INT && p->ibuf == 0x8000 && p->ind == 0xc000,
-                  "DRAW_IDX_IND payload");
-            break;
-        }
-        case OP_DISPATCH_IND: CHECK(((const p_dispatch_ind *)a)->ind == 0xc100, "DISPATCH_IND payload"); break;
-        case OP_CLEAR_BUF: {
-            const p_clear_buf *p = a;
-            CHECK((p->addr == 0xc200 && p->size == 0x40 && p->value == 0xdeadbeef) ||
-                      (p->addr == 0xc300 && p->size == 4 && p->value == 0x1234), "CLEAR_BUF payload (ClearBuffer, ReportValue)");
-            break;
-        }
-        case OP_FENCE_SYNC: CHECK(((const p_fence_sync *)a)->sync == (sync_t *)(void *)&sync_cmd, "FENCE_SYNC payload"); break;
-        default: CHECK(0, "unexpected op %s", nvn_op_name(o->op)); break;
+        uint32_t what = below(20);
+        if (what < 8) {
+            uint32_t add = below(100);
+            CALL("CommandBufferSignalEvent", b, P(&event), NVN_EVENT_SIGNAL_MODE_ADD, 0, 0, add);
+            now[i].adds += add;
+        } else if (what < 11) {                  // makes some large enough to go by reference or fill a block
+            uint32_t n = below(20) ? 1 : 100 + below(900);   // now and then enough to fill a block
+            for (uint32_t size = n > 1 ? 1000 : 4 * below(256); n; n--)
+                CALL("CommandBufferUpdateUniformBuffer", b, P(memory) + DATA_AT, 0x1000, 0, size, P(filler));
+        } else if (what == 11) {
+            const NVNtexture *t = &texture;
+            CALL("CommandBufferSetRenderTargets", b, 1, P(&t), 0, 0, 0);
+        } else if (what < 15 && nmade) {
+            const Made *m = &made[below((uint32_t)nmade)];
+            if (m->deep > 40 || m->adds > 1u << 24 || nvn_handle_bytes(m->handle) > 200000) continue;
+            const uint64_t handles[2] = {m->handle, m->handle};
+            uint32_t n = 1 + below(2);
+            CALL(what < 14 ? "CommandBufferCallCommands" : "CommandBufferCopyCommands", b, n, P(handles));
+            now[i].adds += n * m->adds;
+            if (now[i].deep <= m->deep) now[i].deep = m->deep + 1;
+        } else if (what == 15 && !below(4)) {    // thrown away: what it called has to survive that, and end some time
+            CALL("CommandBufferInitialize", b, P(&device));
+            recording[i] = 0;
+        } else if (what == 16 && nmade < HANDLES) {
+            now[i].handle = end(&writer[i]);
+            made[nmade++] = now[i];
+            recording[i] = 0;
+        } else if (nmade) {
+            const Made *m = &made[below((uint32_t)nmade)];
+            submit(m->handle);
+            total += m->adds;
+            if (*counter == total) continue;
+            CHECK(0, "seed %llu step %d: event value %u, expected %u", ULL(seed), step, *counter, total);
+            total = *counter;
         }
     }
-    bytes += o->size;   // OP_END
-    CHECK(idx == nexpect, "%d of %d ops parsed", idx, nexpect);
-    CHECK(bytes == nvn_handle_bytes(h), "the copy holds %llu bytes, the walk %llu", (unsigned long long)nvn_handle_bytes(h),
-          (unsigned long long)bytes);
-    int missing = 0;
-    for (uint32_t k = OP_SIGNAL_EVENT; k < OP_COUNT_; k++) missing += !kinds[k];
-    CHECK(!missing, "%d op kinds were not recorded", missing);
-    n_ops = OP_COUNT_ - OP_SIGNAL_EVENT;
+    checks++;
+    for (int i = 0; i < WRITERS; i++) CALL("CommandBufferFinalize", P(&writer[i]));
+    CALL("CommandBufferAddControlMemory", P(&cb), P(control + 0x1000), PLACES * PLACE);   // ends all there is
+    for (int k = 0; k < nmade; k++) CHECK(!nvn_handle_live(made[k].handle), "a recording outlives its memory");
+    CALL("CommandBufferInitialize", P(&cb), P(&device));
+    nvn_rec_stats(&after);
+    uint64_t begun = after.handed + after.copied + after.clones - before.handed - before.copied - before.clones;
+    CHECK(begun == after.freed - before.freed, "%llu recordings made, %llu freed", ULL(begun), ULL(after.freed - before.freed));
+    CHECK(after.mismatches == before.mismatches, "%llu recordings changed after they were made", ULL(after.mismatches - before.mismatches));
+    CHECK((after.called > before.called) == by_ref, "%llu calls by reference", ULL(after.called - before.called));
+    CHECK((after.handed > before.handed) == hand_over, "%llu blocks handed over", ULL(after.handed - before.handed));
+    nvn_rec_force(0, 0, 0);
 }
 
-// A recording naming tex3 as its render target; *pin: the texture pin in its SET_RT payload.
-static uint64_t record_target(uint8_t *ctl, const tex_t **pin) {
-    const NVNtexture *colors[1] = {&tex3};
-    begin(&cmd2, ctl, 0x3a000);
-    CALL(nvnCommandBufferSetRenderTargets, U(&cmd2), 1, U(colors), 0, 0, 0);
-    uint64_t h = CALL(nvnCommandBufferEndRecording, U(&cmd2));
-    *pin = NULL;
-    for (const op_hdr *o = nvn_op_first(h); o->op != OP_END; o = nvn_op_next(o))
-        if (o->op == OP_SET_RT) *pin = ((const p_set_rt *)nvn_op_payload(o))->color[0];
-    return h;
+static void change_is_noticed(void) {            // the check mode itself: a recording is overwritten
+    nvn_rec_counts before, after;
+    nvn_rec_force(1, 0, 1);
+    begin(&cb, control, 0x1000);
+    CALL("CommandBufferBarrier", P(&cb), 1);
+    uint64_t handle = end(&cb);
+    nvn_rec_stats(&before);
+    p_barrier *p = (p_barrier *)(uintptr_t)nvn_op_payload(nvn_op_next(nvn_op_first(handle)));
+    p->bits = 2;
+    printf("(the next lines about a changed recording are part of the test)\n");
+    submit(handle);
+    p->bits = 1;
+    nvn_rec_stats(&after);
+    CHECK(after.mismatches > before.mismatches, "a changed recording goes unnoticed");
+    nvn_rec_force(0, 0, 0);
 }
 
-// Texture pins are freed NVN_PIN_AGE submits after the last recording copy naming them is released, unless the replay
-// keeps them as its current render targets; a texture named again gets a new pin.
-static void probe_pins(void) {
-    uint8_t *ctl = mem_kernel_alloc(0x1000, 16);
-    set_tex(NVN_FORMAT_RGBA8, 16, 16, 1, 0x20000);
-    CHECK((uint8_t)CALL(nvnTextureInitialize, U(&tex3), U(&texb)) == 1, "pin probe texture");
-    uint64_t serial = ((const tex_t *)(const void *)&tex3)->serial;
-    uint64_t live0, freed0, live, freed;
-    nvn_pins_stats(&live0, &freed0);
-    const tex_t *pin;
-    uint64_t h = record_target(ctl, &pin);
-    nvn_pins_stats(&live, &freed);
-    CHECK(pin && pin->serial == serial && live == live0 + 1, "a recording naming a new texture makes one pin");
-    uint64_t s = nvn_submit_count();
-    nvn_pins_sweep(s + 10 * NVN_PIN_AGE, NULL, 0);
-    nvn_pins_stats(&live, &freed);
-    CHECK(live == live0 + 1 && freed == freed0 && nvn_handle_live(h), "a pin a live recording names stays");
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl), 0x1000);   // retires h: the pin has no copy left
-    CHECK(!nvn_handle_live(h), "the pin's recording is retired");
-    nvn_pins_sweep(s + NVN_PIN_AGE - 1, NULL, 0);
-    nvn_pins_stats(&live, &freed);
-    CHECK(live == live0 + 1 && freed == freed0, "a pin stays NVN_PIN_AGE submits after its last copy went");
-    nvn_pins_sweep(s + NVN_PIN_AGE, &pin, 1);
-    nvn_pins_stats(&live, &freed);
-    CHECK(live == live0 + 1 && freed == freed0, "the replay's current render target is kept");
-    nvn_pins_sweep(s + 2 * NVN_PIN_AGE, NULL, 0);
-    nvn_pins_stats(&live, &freed);
-    CHECK(live == live0 && freed == freed0 + 1, "an unnamed, unkept pin is freed (live %llu of %llu, freed %llu of %llu)",
-          (unsigned long long)live, (unsigned long long)live0, (unsigned long long)freed, (unsigned long long)freed0 + 1);
-    h = record_target(ctl, &pin);
-    nvn_pins_stats(&live, &freed);
-    CHECK(pin && pin->serial == serial && live == live0 + 1, "naming the texture again makes a new pin");
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl), 0x1000);
-    CALL(nvnCommandBufferFinalize, U(&cmd2));
-    CALL(nvnTextureFinalize, U(&tex3));
-}
-
-static void probe_commands(void) {
-    ctlmem1 = mem_kernel_alloc(0x1000, 16);
-    ctlmem2 = mem_kernel_alloc(0x1000, 16);
-    ctlmem3 = mem_kernel_alloc(0x1000, 16);
-    uint64_t h = record_all();
-    parse_all(h);
-
-    // CallCommands inlines the called recording at the call position
-    begin(&cmd2, ctlmem2, 0x34000);
-    CALL(nvnCommandBufferBarrier, U(&cmd2), 1);
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&h));
-    CALL(nvnCommandBufferBarrier, U(&cmd2), 2);
-    uint64_t h2 = CALL(nvnCommandBufferEndRecording, U(&cmd2));
-    int n = 0, barriers = 0, inner = 0, forbidden = 0;
-    for (const op_hdr *o = nvn_op_first(h2); o->op != OP_END; o = nvn_op_next(o)) {
-        forbidden += o->op == OP_CALL || o->op == OP_JUMP;
-        if (o->op != OP_BEGIN) n++;
-        if (o->op == OP_BARRIER) barriers++;
-        inner++;
-    }
-    CHECK(!forbidden && n == nexpect + 2 && barriers == 3 && inner == nexpect + 3, "CallCommands inlined: %d ops (expected %d), %d barriers",
-          n, nexpect + 2, barriers);
-    CHECK(nvn_op_first(h2)->op == OP_BEGIN && nvn_op_next(nvn_op_first(h2))->op == OP_BARRIER, "the first op before the call stays first");
-
-    // adding the control memory again retires the recordings made in it
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctlmem2), 0x1000);
-    CHECK(!nvn_handle_live(h2) && nvn_handle_live(h), "reusing control memory retires only the handles recorded in it");
-
-    // a buffer that only called a recording is not empty: the call takes control memory and no command memory
-    CALL(nvnCommandBufferAddCommandMemory, U(&cmd2), U(&pool), 0x34000, 0x4000);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&h));
-    uint64_t used = CALL(nvnCommandBufferGetCommandMemoryUsed, U(&cmd2));
-    uint64_t ctl_used = CALL(nvnCommandBufferGetControlMemoryUsed, U(&cmd2));
-    CHECK(used == 0 && ctl_used > 0, "a call takes control memory only: command %llu, control %llu bytes",
-          (unsigned long long)used, (unsigned long long)ctl_used);
-    CALL(nvnCommandBufferEndRecording, U(&cmd2));
-    CALL(nvnCommandBufferFinalize, U(&cmd2));
-    probe_pins();
-    n_objects += 5;
-}
-
-// ---- the null back end's side effects, at submit and in stream order
-static void probe_null_effects(void) {
-    // layout in the CPU-visible pool; offsets are bytes from pmem
-    enum { OFF_COUNTER_A = 0x100, OFF_COUNTER_B = 0x200, OFF_UB = 0x300, OFF_DST = 0x400, OFF_B2B_DST = 0x500 };
-    uint8_t *ev_val = pmem;
-    static const uint8_t d1[16] = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f};
-    static const uint8_t d2[8] = {0xe0, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe6, 0xe7};
-    uint8_t keep[16];
-    memset(pmem + OFF_COUNTER_B, 0xaa, 16);
-    memset(pmem + OFF_B2B_DST, 0x5c, 16);
-    memcpy(keep, pmem + OFF_B2B_DST, 16);
-    *(uint32_t *)ev_val = 0;
-    uint64_t base = U(pmem), gbase = U(G()->mem);
-
-    NVNcommandBuffer *c = &cmd;
-    begin(c, ctlmem3, 0x36000);
-    CALL(nvnCommandBufferResetCounter, U(c), NVN_COUNTER_TYPE_SAMPLES_PASSED);
-    CALL(nvnCommandBufferSignalEvent, U(c), U(&ev), NVN_EVENT_SIGNAL_MODE_WRITE, NVN_EVENT_SIGNAL_LOCATION_TOP, 0, 0x11);
-    CALL(nvnCommandBufferSignalEvent, U(c), U(&ev), NVN_EVENT_SIGNAL_MODE_ADD, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 5);
-    CALL(nvnCommandBufferUpdateUniformBuffer, U(c), base + OFF_UB, 64, 4, 16, U(d1));
-    CALL(nvnCommandBufferCopyBufferToBuffer, U(c), base + OFF_UB + 4, base + OFF_DST, 16, 0);
-    CALL(nvnCommandBufferReportCounter, U(c), NVN_COUNTER_TYPE_TIMESTAMP, base + OFF_COUNTER_A);
-    CALL(nvnCommandBufferReportCounter, U(c), NVN_COUNTER_TYPE_SAMPLES_PASSED, base + OFF_COUNTER_B);
-    // GPU-window addresses hold no host memory: these have no effect and must not stop the run
-    CALL(nvnCommandBufferCopyBufferToBuffer, U(c), base + OFF_UB + 4, gbase + 0x10, 16, 0);
-    CALL(nvnCommandBufferCopyBufferToBuffer, U(c), gbase + 0x10, base + OFF_B2B_DST, 16, 0);
-    CALL(nvnCommandBufferReportCounter, U(c), NVN_COUNTER_TYPE_TIMESTAMP, gbase + 0x20);
-    CALL(nvnCommandBufferUpdateUniformBuffer, U(c), gbase, 64, 8, 8, U(d2));
-    CALL(nvnCommandBufferDrawArrays, U(c), NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3);   // ignored
-    CALL(nvnCommandBufferBarrier, U(c), 1);
-    CALL(nvnCommandBufferFenceSync, U(c), U(&sync_cmd), NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
-    uint64_t ha = CALL(nvnCommandBufferEndRecording, U(c));
-
-    begin(&cmd2, ctlmem2, 0x38000);
-    CALL(nvnCommandBufferUpdateUniformBuffer, U(&cmd2), base + OFF_DST, 64, 0, 8, U(d2));   // after the first copy
-    CALL(nvnCommandBufferSignalEvent, U(&cmd2), U(&ev), NVN_EVENT_SIGNAL_MODE_WRITE, NVN_EVENT_SIGNAL_LOCATION_TOP, 0, 0x99);
-    uint64_t hb = CALL(nvnCommandBufferEndRecording, U(&cmd2));
-
-    CHECK(*(uint32_t *)ev_val == 0 && !pmem[OFF_UB + 4] && !pmem[OFF_DST] && pmem[OFF_COUNTER_B] == 0xaa,
-          "recording has no side effects");
-    // record_all and the call that inlined it recorded a FenceSync of sync_cmd too, and neither was submitted
-    CHECK(CALL(nvnSyncWait, U(&sync_cmd), 1000) == NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED,
-          "a CommandBufferFenceSync recorded but not submitted leaves the sync unsignaled");
-
-    uint64_t t0 = rt_ticks(), subs = nvn_submit_count(), fence0 = nvn_fence_last();
-    uint64_t hs[2] = {ha, hb};
-    CALL(nvnQueueSubmitCommands, U(&queue), 2, U(hs));
-    uint64_t t1 = rt_ticks();
-    CALL(nvnQueueFenceSync, U(&queue), U(&syncs), NVN_SYNC_CONDITION_ALL_GPU_COMMANDS_COMPLETE, 0);
-    uint64_t wait = CALL(nvnSyncWait, U(&syncs), 1000000000ull);
-    CHECK(wait == NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED || wait == NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED, "SyncWait after the submit: %llu",
-          (unsigned long long)wait);
-    CHECK(nvn_submit_count() == subs + 1 && nvn_fence_last() == fence0 + 1 && gfx_backend()->fence_done() == nvn_fence_last(),
-          "one submit advances the fence once (%llu -> %llu)", (unsigned long long)fence0, (unsigned long long)nvn_fence_last());
-    const sync_t *sc = (const sync_t *)(const void *)&sync_cmd;
-    uint64_t wait_cmd = CALL(nvnSyncWait, U(&sync_cmd), 1000000000ull);
-    CHECK(sc->fenced == 1 && sc->fence == nvn_fence_last() &&
-              (wait_cmd == NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED || wait_cmd == NVN_SYNC_WAIT_RESULT_CONDITION_SATISFIED),
-          "CommandBufferFenceSync: the submit fenced the sync at its value (fenced %u, fence %llu of %llu), SyncWait %llu",
-          sc->fenced, (unsigned long long)sc->fence, (unsigned long long)nvn_fence_last(), (unsigned long long)wait_cmd);
-
-    // event: WRITE 0x11, ADD 5, then handle 2's WRITE 0x99
-    CHECK((uint32_t)CALL(nvnEventGetValue, U(&ev)) == 0x99, "event value %#x after the stream, expected 0x99", *(uint32_t *)ev_val);
-    // uniform update lands at buffer + offset, nothing around it moves
-    CHECK(!memcmp(pmem + OFF_UB + 4, d1, 16) && !pmem[OFF_UB + 3] && !pmem[OFF_UB + 20], "uniform update");
-    // buffer copy in stream order: handle 1's copy, then handle 2's update over its first 8 bytes
-    CHECK(!memcmp(pmem + OFF_DST, d2, 8) && !memcmp(pmem + OFF_DST + 8, d1 + 8, 8) && !pmem[OFF_DST + 16],
-          "buffer copy and later update in stream order");
-    // counters: NVNcounterData {counter, timestamp}; the null GPU reports 0 and a timestamp in 19.2 MHz ticks
-    uint64_t ca[2], cb[2];
-    memcpy(ca, pmem + OFF_COUNTER_A, 16);
-    memcpy(cb, pmem + OFF_COUNTER_B, 16);
-    CHECK(ca[0] == 0 && ca[1] + 1 >= t0 && ca[1] <= t1 + 1, "timestamp counter {%llu, %llu} outside [%llu, %llu]", (unsigned long long)ca[0],
-          (unsigned long long)ca[1], (unsigned long long)t0, (unsigned long long)t1);
-    CHECK(cb[0] == 0 && cb[1] + 1 >= t0 && cb[1] <= t1 + 1, "samples-passed counter {%llu, %llu}", (unsigned long long)cb[0],
-          (unsigned long long)cb[1]);
-    CHECK(!memcmp(pmem + OFF_B2B_DST, keep, 16), "a copy out of the GPU window left the target alone");
-    n_effects = 7;
-
-    CALL(nvnCommandBufferFinalize, U(&cmd2));
-    CALL(nvnCommandBufferFinalize, U(&cmd));
-    n_objects += 2;
-}
-
-// ---- TOTK_MAINCOPY: calls by reference, run in its check mode (every called copy hashed at the call and verified at
-// submit and in the replay; a mismatch counts)
-static nvn_maincopy_counts mc_now(void) {
-    nvn_maincopy_counts m;
-    nvn_maincopy_stats(&m);
-    return m;
-}
-
-// The OP_CALL records at the top level of a copy: how many, and how many name target.
-static int mc_calls(uint64_t h, uint64_t target, int *naming) {
-    int n = 0;
-    *naming = 0;
-    for (const op_hdr *o = nvn_op_first(h); o->op != OP_END; o = nvn_op_next(o))
-        if (o->op == OP_CALL) n++, *naming += ((const p_jump *)nvn_op_payload(o))->target == target;
-    return n;
-}
-
-// A call by reference is one OP_CALL naming the called copy. The copy outlives the reuse of its control memory while a
-// copy or a recording in progress calls it, the null back end replays through the call, and the copy is freed with the
-// last caller.
-static void probe_call_by_ref(void) {
-    enum { OFF = 0x600 };
-    static uint8_t d[320];   // an UpdateUniformBuffer payload over nvn_api_cmd.c CALL_MIN_BYTES
-    for (int i = 0; i < (int)sizeof d; i++) d[i] = (uint8_t)(i * 7 + 1);
-    uint8_t *ctl_a = mem_kernel_alloc(0x1000, 16), *ctl_b = mem_kernel_alloc(0x1000, 16);
-    uint64_t base = U(pmem);
-    nvn_maincopy_force(1, 1);
-    nvn_maincopy_counts m0 = mc_now(), m;
-
-    begin(&cmd, ctl_a, 0x3c000);
-    CALL(nvnCommandBufferUpdateUniformBuffer, U(&cmd), base + OFF, 0x200, 0, sizeof d, U(d));
-    uint64_t ha = CALL(nvnCommandBufferEndRecording, U(&cmd));
-    begin(&cmd2, ctl_b, 0x3e000);
-    CALL(nvnCommandBufferBarrier, U(&cmd2), 1);
-    uint64_t used0 = CALL(nvnCommandBufferGetCommandMemoryUsed, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    uint64_t used = CALL(nvnCommandBufferGetCommandMemoryUsed, U(&cmd2));
-    uint64_t hb = CALL(nvnCommandBufferEndRecording, U(&cmd2));
-    m = mc_now();
-    const op_hdr *o = nvn_op_next(nvn_op_first(hb)), *call_op = nvn_op_next(o);
-    CHECK(m.ref_calls == m0.ref_calls + 1 && o->op == OP_BARRIER && call_op->op == OP_CALL &&
-              ((const p_jump *)nvn_op_payload(call_op))->target == ha && nvn_op_next(call_op)->op == OP_END,
-          "a call by reference is one OP_CALL naming the called handle");
-    CHECK(used == used0, "a call by reference takes no command memory: %llu bytes, %llu before it", (unsigned long long)used,
-          (unsigned long long)used0);
-
-    memset(pmem + OFF, 0, sizeof d);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);   // retires ha
-    m = mc_now();
-    CHECK(!nvn_handle_live(ha) && nvn_handle_live(hb) && m.freed == m0.freed,
-          "a retired handle's copy stays while a copy calls it (freed %llu of %llu)", (unsigned long long)m.freed,
-          (unsigned long long)m0.freed);
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hb));
-    CHECK(!memcmp(pmem + OFF, d, sizeof d), "the replay follows the call into the retired handle's records");
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);   // retires hb, the last caller of ha
-    m = mc_now();
-    CHECK(m.freed == m0.freed + 2, "the caller's copy and the copy it called are freed together (%llu of %llu)",
-          (unsigned long long)m.freed, (unsigned long long)m0.freed + 2);
-
-    // a recording dropped before EndRecording gives its refs back
-    CALL(nvnCommandBufferBeginRecording, U(&cmd));
-    CALL(nvnCommandBufferUpdateUniformBuffer, U(&cmd), base + OFF, 0x200, 0, sizeof d, U(d));
-    ha = CALL(nvnCommandBufferEndRecording, U(&cmd));
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    CALL(nvnCommandBufferFinalize, U(&cmd2));
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);   // retires ha, which nothing calls any more
-    m = mc_now();
-    CHECK(m.freed == m0.freed + 3, "a call in a finalized recording keeps nothing (%llu of %llu)",
-          (unsigned long long)m.freed, (unsigned long long)m0.freed + 3);
-    CALL(nvnCommandBufferFinalize, U(&cmd));
-}
-
-// The cases the risk study left unprobed. mc_made counts the copies each case makes: every case ends with all of them
-// freed (freed counts balance), and no check-mode mismatch.
-static uint8_t mc_data[320];   // an UpdateUniformBuffer payload over nvn_api_cmd.c CALL_MIN_BYTES
-static uint64_t mc_made;
-
-static void mc_setup(NVNcommandBuffer *c, uint8_t *ctl, uint64_t cmd_off) {
-    CHECK((uint8_t)CALL(nvnCommandBufferInitialize, U(c), U(&dev)) == 1, "CommandBufferInitialize");
-    CALL(nvnCommandBufferAddCommandMemory, U(c), U(&pool), cmd_off, 0x4000);
-    CALL(nvnCommandBufferAddControlMemory, U(c), U(ctl), 0x1000);
-}
-
-static uint64_t mc_end(NVNcommandBuffer *c) {
-    mc_made++;
-    return CALL(nvnCommandBufferEndRecording, U(c));
-}
-
-// A copy that goes by reference: a 320-byte uniform update at pool offset off and, with ev_add, an event add of 1.
-static uint64_t mc_record(NVNcommandBuffer *c, uint64_t off, int ev_add) {
-    CALL(nvnCommandBufferBeginRecording, U(c));
-    CALL(nvnCommandBufferUpdateUniformBuffer, U(c), U(pmem) + off, 0x200, 0, sizeof mc_data, U(mc_data));
-    if (ev_add)
-        CALL(nvnCommandBufferSignalEvent, U(c), U(&ev), NVN_EVENT_SIGNAL_MODE_ADD, NVN_EVENT_SIGNAL_LOCATION_BOTTOM, 0, 1);
-    return mc_end(c);
-}
-
-static void mc_balance(const nvn_maincopy_counts *m0, const char *what) {
-    nvn_maincopy_counts m = mc_now();
-    CHECK(m.freed - m0->freed == mc_made && m.mismatches == m0->mismatches,
-          "%s: %llu copies freed of %llu made, %llu check mismatches", what, (unsigned long long)(m.freed - m0->freed),
-          (unsigned long long)mc_made, (unsigned long long)(m.mismatches - m0->mismatches));
-}
-
-static void probe_call_cases(void) {
-    enum { OFF = 0x2000, STEP = 0x200 };   // pool offsets of the cases' updates, past probe_call_by_ref's
-    for (int i = 0; i < (int)sizeof mc_data; i++) mc_data[i] = (uint8_t)(i * 13 + 5);
-    uint8_t *ctl_a = mem_kernel_alloc(0x1000, 16), *ctl_b = mem_kernel_alloc(0x1000, 16);
-    uint8_t *ctl_c = mem_kernel_alloc(0x1000, 16), *ctl_x = mem_kernel_alloc(0x1000, 16);
-    volatile uint32_t *ev_val = (volatile uint32_t *)pmem;
-    nvn_maincopy_force(1, 1);
-    mc_setup(&cmd, ctl_a, 0x3a000);
-    mc_setup(&cmd2, ctl_b, 0x3c000);
-    nvn_maincopy_counts m0, m;
-    int n, naming;
-
-    // 1. CopyCommands of a copy that holds an OP_CALL: the record goes over naming the same copy, with a ref of its own
-    m0 = mc_now(), mc_made = 0;
-    memset(pmem + OFF, 0, sizeof mc_data);
-    uint64_t ha = mc_record(&cmd, OFF, 0);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    uint64_t hb = mc_end(&cmd2);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_c), 0x1000);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCopyCommands, U(&cmd2), 1, U(&hb));
-    uint64_t hc = mc_end(&cmd2);
-    n = mc_calls(hc, ha, &naming);
-    CHECK(n == 1 && naming == 1 && nvn_op_next(nvn_op_first(hc))->op == OP_CALL,
-          "CopyCommands of a copy holding a call copies the OP_CALL record (%d calls, %d naming the called copy)", n,
-          naming);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);    // retires ha
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);   // retires hb, one of ha's two callers
-    m = mc_now();
-    CHECK(m.freed == m0.freed + 1 && !nvn_handle_live(hb) && nvn_handle_live(hc),
-          "the copy of a copy keeps the called copy after the first caller is freed (freed %llu)",
-          (unsigned long long)(m.freed - m0.freed));
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hc));
-    CHECK(!memcmp(pmem + OFF, mc_data, sizeof mc_data), "the copy of a copy replays through the call");
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_c), 0x1000);   // retires hc, the last caller
-    mc_balance(&m0, "CopyCommands of a copy holding a call");
-
-    // 2. Nesting: levels 1 to 4 call the level below by reference; level 5 would nest 5 deep, so it inlines level 4,
-    // whose body brings level 4's call of level 3 along
-    m0 = mc_now(), mc_made = 0;
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);
-    uint64_t hl[6];
-    hl[0] = mc_record(&cmd, OFF, 0);
-    for (int i = 1; i < 6; i++) {
-        CALL(nvnCommandBufferBeginRecording, U(&cmd));
-        CALL(nvnCommandBufferUpdateUniformBuffer, U(&cmd), U(pmem) + OFF + (uint64_t)i * STEP, 0x200, 0, sizeof mc_data,
-             U(mc_data));
-        CALL(nvnCommandBufferCallCommands, U(&cmd), 1, U(&hl[i - 1]));
-        hl[i] = mc_end(&cmd);
-    }
-    m = mc_now();
-    int to4, to3;
-    n = mc_calls(hl[5], hl[4], &to4);
-    mc_calls(hl[5], hl[3], &to3);
-    CHECK(m.ref_calls == m0.ref_calls + 4 && n == 1 && !to4 && to3 == 1,
-          "a call 5 deep is inlined: %llu calls by reference (expected 4), level 5 holds %d calls, %d naming level 4, %d "
-          "level 3", (unsigned long long)(m.ref_calls - m0.ref_calls), n, to4, to3);
-    memset(pmem + OFF, 0, 6 * STEP);
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hl[5]));
-    int levels = 0;
-    for (int i = 0; i < 6; i++) levels += !memcmp(pmem + OFF + (size_t)i * STEP, mc_data, sizeof mc_data);
-    CHECK(levels == 6, "the replay goes through all 5 levels: %d of 6 updates landed", levels);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);   // retires all six
-    mc_balance(&m0, "nesting past the limit");
-
-    // 3. One copy called twice by one caller: two records, two refs, replayed twice, one repeat in the submission
-    m0 = mc_now(), mc_made = 0;
-    ha = mc_record(&cmd, OFF, 1);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    CALL(nvnCommandBufferBarrier, U(&cmd2), 1);
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    hb = mc_end(&cmd2);
-    n = mc_calls(hb, ha, &naming);
-    *ev_val = 0;
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);   // retires ha: hb's two records keep it
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hb));
-    m = mc_now();
-    CHECK(n == 2 && naming == 2 && *ev_val == 2 && m.repeats == m0.repeats + 1,
-          "a copy called twice: %d records naming it, replayed %u times, %llu repeats counted (expected 1)", naming,
-          *ev_val, (unsigned long long)(m.repeats - m0.repeats));
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);   // retires hb
-    mc_balance(&m0, "a copy called twice by one caller");
-
-    // 4. BeginRecording while recording drops the first recording's call; Initialize over a recording command buffer
-    // gives its call's ref back too
-    m0 = mc_now(), mc_made = 0;
-    ha = mc_record(&cmd, OFF, 0);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));   // logs the second Begin, drops the call
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    hb = mc_end(&cmd2);
-    n = mc_calls(hb, ha, &naming);
-    CHECK(n == 1 && naming == 1, "BeginRecording while recording: the new recording holds %d calls", n);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);
-    m = mc_now();
-    CHECK(m.freed == m0.freed, "the called copy stays for the new recording's call (freed %llu)",
-          (unsigned long long)(m.freed - m0.freed));
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);
-    mc_balance(&m0, "BeginRecording while recording");
-    m0 = mc_now(), mc_made = 0;
-    ha = mc_record(&cmd, OFF, 0);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    mc_setup(&cmd2, ctl_b, 0x3c000);   // Initialize over the recording (logged); its buffer is dropped, not freed
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);
-    mc_balance(&m0, "Initialize over a recording command buffer");
-
-    // 5. Asynchronous replay: a caller with a deferred bind, submitted again while the replay still reads it, gets a
-    // clone; the clone resolves its own bind and holds its own ref on the called copy
-    m0 = mc_now(), mc_made = 0;
-    static uint64_t th[2] = {0x300005, 0x400006};
-    ha = mc_record(&cmd, OFF, 1);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferBindTexturesDeferred, U(&cmd2), NVN_SHADER_STAGE_FRAGMENT, 0, 2, U(th));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    hb = mc_end(&cmd2);
-    nvn_probe_hold_replay(1);
-    uint64_t out1 = 0, out2 = 0;
-    nvn_submit_prepare_async(&hb, &out1, 1);
-    th[0] = 0x300007;
-    nvn_submit_prepare_async(&hb, &out2, 1);
-    const p_bind_handles *b1 = nvn_op_payload(nvn_op_next(nvn_op_first(hb)));
-    const p_bind_handles *b2 = out2 ? nvn_op_payload(nvn_op_next(nvn_op_first(out2))) : b1;
-    n = out2 && out2 != hb ? mc_calls(out2, ha, &naming) : (naming = 0);
-    CHECK(out1 == hb && out2 != hb && b1->h[0] == 0x300005 && b2->h[0] == 0x300007 && n == 1 && naming == 1,
-          "a submission while the replay reads the caller gets a clone with its own bind (%#llx, the caller %#llx) "
-          "and the call (%d records naming the called copy)", (unsigned long long)b2->h[0],
-          (unsigned long long)b1->h[0], naming);
-    *ev_val = 0;
-    gfx_backend()->submit(&out1, 1);
-    gfx_backend()->submit(&out2, 1);
-    CHECK(*ev_val == 2, "the caller and its clone both replay through the call (%u)", *ev_val);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);
-    m = mc_now();
-    CHECK(m.freed == m0.freed, "while the replay reads them the caller, its clone and the called copy stay (freed %llu)",
-          (unsigned long long)(m.freed - m0.freed));
-    nvn_probe_hold_replay(0);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_x), 0x1000);   // a release sweeps the replayed copies
-    mc_made++;   // the clone
-    mc_balance(&m0, "asynchronous replay clone with a deferred bind and a call");
-
-    // 6. The check mode finds a called copy whose records changed: at submit and in the replay
-    m0 = mc_now(), mc_made = 0;
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);
-    ha = mc_record(&cmd, OFF, 0);
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCallCommands, U(&cmd2), 1, U(&ha));
-    hb = mc_end(&cmd2);
-    p_update_ub *u = (p_update_ub *)(uintptr_t)nvn_op_payload(nvn_op_next(nvn_op_first(ha)));
-    u->data[7] ^= 0x40;
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hb));
-    m = mc_now();
-    uint64_t found = m.mismatches - m0.mismatches;
-    u->data[7] ^= 0x40;
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hb));
-    m = mc_now();
-    CHECK(found == 2 && m.mismatches == m0.mismatches + 2,
-          "a changed called copy is found at submit and in the replay (%llu mismatches, expected 2), and not once "
-          "restored (%llu)", (unsigned long long)found, (unsigned long long)(m.mismatches - m0.mismatches - found));
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);
-    m = mc_now();
-    CHECK(m.freed - m0.freed == mc_made, "the check case's copies are freed: %llu of %llu",
-          (unsigned long long)(m.freed - m0.freed), (unsigned long long)mc_made);
-
-    CALL(nvnCommandBufferFinalize, U(&cmd2));
-    CALL(nvnCommandBufferFinalize, U(&cmd));
-    nvn_maincopy_force(0, 0);
-}
-
-// ---- TOTK_ENDHAND: EndRecording hands a recording buffer its records fill over as the copy, run in its check mode (each
-// handed-over copy hashed at EndRecording and compared at every call, submit, replay and free; a mismatch counts)
-static nvn_endhand_counts eh_now(void) {
-    nvn_endhand_counts e;
-    nvn_endhand_stats(&e);
-    return e;
-}
-
-static const cmd_t *eh_obj(const NVNcommandBuffer *c) { return (const cmd_t *)(const void *)c; }
-
-// Barriers until the records fill three quarters of the command buffer's recording buffer: enough to go over.
-static void eh_fill(NVNcommandBuffer *c) {
-    const cmd_t *o = eh_obj(c);
-    while ((size_t)(o->cur - o->seg) < (size_t)(o->end - o->seg) / 4 * 3) CALL(nvnCommandBufferBarrier, U(c), 1);
-}
-
-// The handle of a recording handed over lies just past the copy's prefix at the start of the old buffer.
-static int eh_in(uint64_t handle, const uint8_t *buf) { return handle > U(buf) && handle - U(buf) <= 256; }
-
-static void probe_end_hand(void) {
-    static NVNcommandBuffer twin;
-    uint8_t *ctl_a = mem_kernel_alloc(0x1000, 16), *ctl_b = mem_kernel_alloc(0x1000, 16);
-    nvn_endhand_force(1, 1);
-    mc_setup(&cmd, ctl_a, 0x3a000);
-    mc_setup(&cmd2, ctl_b, 0x3c000);
-    nvn_endhand_counts e0 = eh_now(), e;
-
-    // 1. A recording that fills its buffer goes over: the handle lies in the old buffer, the command buffer goes on in
-    // another one
-    CALL(nvnCommandBufferBeginRecording, U(&cmd));
-    eh_fill(&cmd);
-    const uint8_t *seg0 = eh_obj(&cmd)->seg;
-    uint64_t ha = CALL(nvnCommandBufferEndRecording, U(&cmd));
-    e = eh_now();
-    CHECK(e.handed == e0.handed + 1 && e.live == e0.live + 1 && eh_in(ha, seg0) && eh_obj(&cmd)->seg != seg0 &&
-              nvn_handle_live(ha),
-          "a full recording buffer goes over as the copy (%llu handed over, the handle %s the old buffer)",
-          (unsigned long long)(e.handed - e0.handed), eh_in(ha, seg0) ? "in" : "not in");
-
-    // 2. A small recording is copied, and the command buffer keeps its buffer
-    const uint8_t *seg1 = eh_obj(&cmd)->seg;
-    uint64_t hb = mc_record(&cmd, 0x2000, 0);
-    e = eh_now();
-    CHECK(e.copied == e0.copied + 1 && e.handed == e0.handed + 1 && eh_obj(&cmd)->seg == seg1 && !eh_in(hb, seg1),
-          "a small recording is copied and the buffer stays (%llu copied)", (unsigned long long)(e.copied - e0.copied));
-
-    // 3. The handed-over copy replays, is copied by CopyCommands and passes the check each time
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&ha));
-    CALL(nvnCommandBufferBeginRecording, U(&cmd2));
-    CALL(nvnCommandBufferCopyCommands, U(&cmd2), 1, U(&ha));
-    uint64_t hc = CALL(nvnCommandBufferEndRecording, U(&cmd2));
-    e = eh_now();
-    CHECK(e.checks >= e0.checks + 3 && e.mismatches == e0.mismatches && nvn_handle_bytes(hc) == nvn_handle_bytes(ha),
-          "a handed-over copy is verified at submit, in the replay and at CopyCommands (%llu checks, %llu mismatches)",
-          (unsigned long long)(e.checks - e0.checks), (unsigned long long)(e.mismatches - e0.mismatches));
-
-    // 4. A copy of the command buffer object holds the buffer its original then hands over: at its BeginRecording it
-    // finds the copy's prefix instead of its tag, leaves the buffer alone and records into another one
-    memcpy(&twin, &cmd, sizeof twin);
-    const uint8_t *shared = eh_obj(&cmd)->seg;
-    CALL(nvnCommandBufferBeginRecording, U(&cmd));
-    eh_fill(&cmd);
-    uint64_t hd = CALL(nvnCommandBufferEndRecording, U(&cmd));
-    CALL(nvnCommandBufferBeginRecording, U(&twin));   // logs the lost buffer
-    CALL(nvnCommandBufferBarrier, U(&twin), 1);
-    uint64_t he = CALL(nvnCommandBufferEndRecording, U(&twin));
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hd));
-    e = eh_now();
-    CHECK(eh_in(hd, shared) && e.lost == e0.lost + 1 && eh_obj(&twin)->seg != shared && !eh_in(he, shared) &&
-              e.mismatches == e0.mismatches,
-          "a copied command buffer object leaves the handed-over buffer alone (%llu lost, %llu mismatches)",
-          (unsigned long long)(e.lost - e0.lost), (unsigned long long)(e.mismatches - e0.mismatches));
-    CALL(nvnCommandBufferFinalize, U(&twin));
-
-    // 5. Adding the control memory again frees the handed-over copies; their blocks pass the check at the free
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);    // ha, hb, hd, and the object copy's he
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctl_b), 0x1000);   // hc
-    e = eh_now();
-    CHECK(e.live == e0.live && e.mismatches == e0.mismatches && !nvn_handle_live(ha) && !nvn_handle_live(hd),
-          "the handed-over copies are freed with their control memory (%llu still live)",
-          (unsigned long long)(e.live - e0.live));
-
-    // 6. The check finds a handed-over copy whose records changed: at submit and in the replay
-    CALL(nvnCommandBufferBeginRecording, U(&cmd));
-    eh_fill(&cmd);
-    uint64_t hf = CALL(nvnCommandBufferEndRecording, U(&cmd));
-    p_barrier *b = (p_barrier *)(uintptr_t)nvn_op_payload(nvn_op_next(nvn_op_first(hf)));
-    e0 = eh_now();
-    b->bits ^= 0x40;
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hf));
-    e = eh_now();
-    uint64_t found = e.mismatches - e0.mismatches;
-    b->bits ^= 0x40;
-    CALL(nvnQueueSubmitCommands, U(&queue), 1, U(&hf));
-    CALL(nvnCommandBufferAddControlMemory, U(&cmd), U(ctl_a), 0x1000);
-    e = eh_now();
-    CHECK(found == 2 && e.mismatches == e0.mismatches + 2 && e.live == e0.live - 1,
-          "a changed handed-over copy is found at submit and in the replay (%llu mismatches, expected 2), and not once "
-          "restored or freed (%llu)", (unsigned long long)found,
-          (unsigned long long)(e.mismatches - e0.mismatches - found));
-
-    CALL(nvnCommandBufferFinalize, U(&cmd2));
-    CALL(nvnCommandBufferFinalize, U(&cmd));
-    nvn_endhand_force(0, 0);
-}
-
-static void probe_main(Cpu *unused) {
-    (void)unused;
-    probe_device_and_pools();
-    probe_buffers();
-    probe_textures();
-    probe_samplers();
-    probe_sync_events();
-    probe_commands();
-    probe_null_effects();
-    probe_call_by_ref();
-    probe_call_cases();
-    probe_end_hand();
-    CALL(nvnQueueFinalize, U(&queue));
-    CALL(nvnDeviceFinalize, U(&dev));
+// The game's own out-of-memory callback is not needed, but a command buffer without memory has to work, and the
+// questions about memory have to add up.
+static void command_memory(void) {
+    NVNcommandBuffer b;
+    CALL("CommandBufferInitialize", P(&b), P(&device));
+    begin(&b, control, 0x1000);
+    IS(0x10000, "CommandBufferGetCommandMemorySize", P(&b));
+    IS(0x1000, "CommandBufferGetControlMemorySize", P(&b));
+    uint64_t before = CALL("CommandBufferGetCommandMemoryUsed", P(&b));
+    CALL("CommandBufferDrawArrays", P(&b), 4, 0, 3);
+    uint64_t used = CALL("CommandBufferGetCommandMemoryUsed", P(&b));
+    CHECK(used > before, "a draw uses no command memory");
+    IS(0x10000 - used, "CommandBufferGetCommandMemoryFree", P(&b));
+    IS(1, "CommandBufferIsRecording", P(&b));
+    uint64_t handle = end(&b);
+    IS(0, "CommandBufferIsRecording", P(&b));
+    CHECK(handle && nvn_handle_live(handle), "no live recording");
+    CALL("CommandBufferFinalize", P(&b));
+    CHECK(nvn_handle_live(handle), "a recording ends with its command buffer");
 }
 
 // ---- the proc table
-static void probe_proc_table(void) {
-    int dup = 0;
-    uint64_t addr[NPROCS];
-    for (int i = 0; i < NPROCS; i++) {
-        addr[i] = nvn_proc_address(procs[i].name);
-        const char *reg = addr[i] ? hostfn_name(addr[i]) : NULL;
-        char want[160];
-        snprintf(want, sizeof want, "nvn:%s", procs[i].name);
-        CHECK(addr[i] && reg && !strcmp(reg, want), "proc %s resolves to %s", procs[i].name, reg ? reg : "nothing");
-    }
-    for (int i = 0; i < NPROCS; i++)
-        for (int k = i + 1; k < NPROCS; k++) dup += addr[i] && addr[i] == addr[k];
-    CHECK(dup == 0, "%d procs share a synthetic address", dup);
-    CHECK(NPROCS >= 534, "the proc list has %d names, the loader asks for 534", NPROCS);
-    CHECK(nvn_proc_address("nvnNoSuchProc") == 0 && nvn_proc_address("") == 0 && nvn_proc_address(NULL) == 0,
-          "an unknown name returns NULL");
-    // nvnDeviceGetProcAddress(device, name), the way the loader calls it
-    CHECK(CALL(nvnDeviceGetProcAddress, U(&dev), U("nvnBufferGetSize")) == nvn_proc_address("nvnBufferGetSize") &&
-              CALL(nvnDeviceGetProcAddress, U(&dev), U("nvnNoSuchProc")) == 0, "nvnDeviceGetProcAddress");
+static void proc_table(void) {
+    IS(nvn_proc_address("nvnBufferGetSize"), "DeviceGetProcAddress", P(&device), P("nvnBufferGetSize"));
+    IS(0, "DeviceGetProcAddress", P(&device), P("nvnNoSuchProc"));
+    CHECK(!nvn_proc_address("") && !nvn_proc_address(NULL), "an address without a name");
+    uint64_t a = nvn_proc_address("nvnBufferGetSize"), b = nvn_proc_address("nvnBufferGetAddress");
+    CHECK(a && b && a != b && !strcmp(hostfn_name(a), "nvn:nvnBufferGetSize"), "names of the addresses");
 }
 
-// ---- named fatal stubs, each in a child process
-static uint32_t run_child(const char *mode, char *out, size_t cap) {
-    int code = plat_run_self(CHILD_ENV, mode, out, cap, 0);
-    if (code < 0) rt_fatal("probe-nvn: cannot start the %s child", mode);
-    return (uint32_t)code;
+// ---- stops
+#define CHILD "TOTK_PROBE_NVN_CHILD"
+static const struct { const char *test, *says; } stops[] = {
+    {"SyncGetNvRmSyncNVX", "NVN nvnSyncGetNvRmSyncNVX is not implemented"},
+    {"CommandBufferDrawTexture", "NVN nvnCommandBufferDrawTexture is not implemented"},
+    {"ended", "is not a live recording"},
+    {"property", "unsupported NVN device property"},
+};
+static const char *child;
+static void stop_here(Cpu *c) {
+    cpu = c;
+    set_up();
+    if (!strcmp(child, "ended")) {
+        begin(&cb, control, 0x1000);
+        uint64_t handle = end(&cb);
+        begin(&cb, control, 0x1000);
+        submit(handle);
+    } else if (!strcmp(child, "property")) CALL("DeviceGetInteger", P(&device), 0x7fff, P(&checks));
+    else CALL(child, P(&device));
+    printf("%s went on\n", child);
 }
-
-static int run_as_child(const char *name) {
-    for (int i = 0; i < NPROCS; i++)
-        if (!strcmp(procs[i].name, name)) {
-            procs[i].fn(&cpu);
-            printf("child %s: the call returned\n", name);
-            return 0;
-        }
-    rt_fatal("probe-nvn: no proc %s", name);
-}
-
-static void probe_children(void) {
+static void children(void) {
     static char out[16384];
-    for (int i = 0; i < NFATAL; i++) {
-        uint32_t code = run_child(fatal_procs[i], out, sizeof out);
-        char want[160];
-        snprintf(want, sizeof want, "NVN %s is not implemented", fatal_procs[i]);
-        CHECK(code == 70 && strstr(out, "FATAL: ") && strstr(out, want), "child %s: exit %u, output: %s", fatal_procs[i], code, out);
-        const char *line = strstr(out, "FATAL: ");
-        int len = line ? (int)strcspn(line, "\r\n") : 0;
-        printf("fatal stub %-30s child exit %u: %.*s\n", fatal_procs[i], code, len, line ? line : "(no FATAL line)");
+    for (size_t i = 0; i < sizeof stops / sizeof *stops; i++) {
+        out[0] = 0;
+        int code = plat_run_self(CHILD, stops[i].test, out, sizeof out, 0);
+        CHECK(code == 70 && strstr(out, stops[i].says), "%s: exit code %d, output: %s", stops[i].test, code, out);
     }
+}
+
+static void on_main(Cpu *c) {
+    cpu = c;
+    set_up();
+    proc_table();
+    device_and_memory();
+    textures();
+    samplers();
+    states();
+    syncs();
+    records();
+    effects();
+    deferred();
+    command_memory();
+    for (int way = 0; way < 4; way++)
+        for (uint64_t seed = 1; seed <= 3; seed++) model(way & 1, way >> 1, seed * 0x9e3779b97f4a7c15ull + (uint64_t)way);
+    change_is_noticed();
+    CALL("QueueFinish", P(&queue));
+    CALL("QueueFinalize", P(&queue));
+    CALL("DeviceFinalize", P(&device));
 }
 
 int probe_nvn(void) {
-    const char *child = getenv(CHILD_ENV);
-    if (child && *child) return run_as_child(child);
-    // The probe checks the null back end whatever TOTK_GPU says; the choice is made once, at the first object call.
-    ((RtConfig *)rt_config())->gpu = "null";
-    rt_fpcr_threshold(&cpu);   // the FP result check threshold of a fresh Cpu (cpu.h): a zeroed one is wrong, not slow
+    ((RtConfig *)rt_config())->gpu = "null";     // chosen once, at the first object
     nvn_procs_register();
     hostfn_seal();
-    kern_run_on_guest_main(probe_main);
-    probe_proc_table();
-    probe_children();
-    if (failures) {
-        printf("probe-nvn: FAILED (%d of %d checks)\n", failures, checks);
-        return 1;
+    child = getenv(CHILD);
+    if (child && *child) {
+        kern_run_on_guest_main(stop_here);
+        return 0;
     }
-    printf("probe-nvn: passed (%d checks: %d object cases, %d op kinds recorded and parsed, %d procs resolved, %d side effects on the %s "
-           "back end, %d fatal stubs in child processes)\n", checks, n_objects, n_ops, NPROCS, n_effects, gfx_backend()->name, NFATAL);
-    return 0;
+    kern_run_on_guest_main(on_main);
+    children();
+    if (failed) printf("probe-nvn: FAILED, %d of %d checks\n", failed, checks);
+    else printf("probe-nvn: passed (%d checks)\n", checks);
+    return failed != 0;
 }

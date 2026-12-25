@@ -1,7 +1,7 @@
 """The Play page's calls (play.py does the work)."""
 import threading
 
-from . import api_map, play, profiles, ready, saves, startset
+from . import api_map, modlist, play, profiles, quickstart, ready, saves, startset
 from .api_mods import _guard, _install
 from .server import Raw, route
 
@@ -49,6 +49,17 @@ def _start(app, query, body):
         app.data['game'] = play.safe_start(install) if safe else play.start(install)
         app.data['safe'] = safe
     return 200, {'ok': True}
+
+
+@route('GET', '/api/play/problem')
+def _problem(app, query, body):
+    return 200, {'problem': quickstart.problem(app.state)}
+
+
+@route('POST', '/api/play/shortcut')
+@_guard
+def _shortcut(app, query, body):
+    return 200, {'name': quickstart.shortcut(_install(app), str(body.get('id', '')))}
 
 
 def _no_setup(app):
@@ -169,9 +180,36 @@ def _select(app, query, body):
 def _create(app, query, body):
     install, copy = _install(app), body.get('saves') == 'copy'
     pid = play.create(install, body.get('name'), copy_saves=copy, with_mods=body.get('mods') != 'none')
+    _keep_marks(app, install, copy, pid)
+    return 200, {'id': pid}
+
+
+def _keep_marks(app, install, copy, pid):
     if copy:   # the copied playthrough keeps its map marks; a new game starts without any
         with app.lock:
             api_map.copy_marks(app.state, profiles.profile_of(install), install / play.FOLDER / pid)
+
+
+# ---- mod lists to share
+
+@route('GET', '/api/play/share')
+@_guard
+def _share(app, query, body):
+    return 200, modlist.share(_install(app), (query.get('id') or [''])[0])
+
+
+@route('POST', '/api/play/load/check')
+@_guard
+def _check_list(app, query, body):
+    return 200, modlist.compare(_install(app), body.get('list'))
+
+
+@route('POST', '/api/play/load')
+@_guard
+def _load_list(app, query, body):
+    install, copy = _install(app), body.get('saves') == 'copy'
+    pid = modlist.create(install, body.get('list'), body.get('name'), copy_saves=copy)
+    _keep_marks(app, install, copy, pid)
     return 200, {'id': pid}
 
 

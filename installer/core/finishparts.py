@@ -4,7 +4,9 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import time
 import urllib.request
@@ -18,6 +20,7 @@ KIT_ITEMS = ('python', 'llvm', 'runtime', 'bin', 'recomp', 'tools', 'data', 'ins
              'THIRD_PARTY_NOTICES.md', 'LICENSE', 'totk.ini.example', 'release-files.json')
 SHORTCUT = 'TotK Recomp SLOPPY ADDITIONS'       # differs from the original project's, whose game may be here too
 DESKTOP_FILE = 'totk-sloppy-additions.desktop'
+COMPANION, COMPANION_FILE = 'TotK Companion', 'totk-companion.desktop'
 # Our parts under the names the Companion, the mod merge and the problem report look for
 OLD_NAMES = {'code-files': 'extract', 'translate': 'lift', 'compile': 'compile', 'patches': 'romfs_patches',
              'prompts': 'pc_prompts', 'shapes': 'shapes', 'shaders': 'prepare_shaders', 'kit': 'kit'}
@@ -206,68 +209,119 @@ def rebuild_command(tools, folder):
 # ---- shortcuts, made by the window after an install; a rebuild leaves them alone
 
 def shortcuts(folder, desktop=True):
-    """Start menu entry and, when wanted, one on the desktop. Returns the paths; raises OSError."""
-    return (_windows_links if WINDOWS else _linux_links)(Path(folder), desktop)
-
-
-def _linux_links(folder, desktop):
-    quoted = str(folder / GAME).replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`').replace('$', '\\$').replace('%', '%%')
-    text = (f'[Desktop Entry]\nType=Application\nName={SHORTCUT}\nExec="{quoted}"\nPath={folder}\n'
-            'Icon=totk-setup\nCategories=Game;\nTerminal=false\n')
-    data = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
-    places = [data / 'applications']
+    """The game and the Companion in the Start menu and, when wanted, the game on the desktop. Returns the paths; raises
+    OSError."""
+    folder = Path(folder).absolute()
+    icon, companion = _icon(folder), companion_command(folder)
+    wanted = [(_menu, SHORTCUT, DESKTOP_FILE, [folder / GAME])]
+    if companion:
+        wanted.append((_menu, COMPANION, COMPANION_FILE, companion))
     if desktop:
-        places.append(_linux_desktop())
-    made = []
-    for place in places:
-        place.mkdir(parents=True, exist_ok=True)
-        path = place / DESKTOP_FILE
-        path.write_text(text, encoding='utf-8')
-        path.chmod(0o755)
-        made.append(path)
-    return made
+        wanted.append((_desktop, SHORTCUT, DESKTOP_FILE, [folder / GAME]))
+    return [_shortcut(place(), label, file, command, folder, icon) for place, label, file, command in wanted]
 
 
-def _linux_desktop():
-    config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'user-dirs.dirs'
+def desktop_shortcut(folder, label, command):
+    """One more shortcut on the desktop, which runs command. Its path; raises OSError."""
+    folder = Path(folder).absolute()
+    return _shortcut(_desktop(), label, label + '.desktop', command, folder, _icon(folder))
+
+
+def companion_command(folder):
+    """The program and arguments that open the Companion for this game, or None: a checkout of the source has none."""
+    folder = Path(folder).absolute()
+    if WINDOWS:
+        python, page = folder / KIT / 'python/pythonw.exe', folder / KIT / 'installer/companion/__main__.py'
+        return [python, '-m', 'installer.companion', '--install', folder] if python.is_file() and page.is_file() else None
+    image = os.environ.get('APPIMAGE')
+    return [image, '--companion', '--install', folder] if image and Path(image).is_file() else None
+
+
+def _shortcut(place, label, file, command, folder, icon):
+    place.mkdir(parents=True, exist_ok=True)
+    if WINDOWS:
+        return _link(place / (label + '.lnk'), command, folder, icon)
+    path, new = place / file, place / (file + '.new')
+    new.write_text(desktop_entry(label, command, folder, icon), encoding='utf-8', newline='\n')
+    new.chmod(0o755)
+    replace(new, path)
+    return path
+
+
+def desktop_entry(label, command, folder, icon):
+    """A Linux desktop file. An argument is quoted for the command line first, then every value for the file itself."""
+    def value(text):
+        return str(text).replace('\\', '\\\\').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '\\r')
+
+    def argument(text):
+        return '"' + re.sub(r'(["`$\\])', r'\\\1', str(text)).replace('%', '%%') + '"'
+    # Through env: a desktop looks for the first program before it turns %% back into %, and leaves out an entry
+    # whose program it does not find.
+    line = ' '.join(['/usr/bin/env', '--', *map(argument, command)])
+    return (f'[Desktop Entry]\nType=Application\nName={value(label)}\nExec={value(line)}\nPath={value(folder)}\n'
+            f'Icon={value(icon)}\nCategories=Game;\nTerminal=false\n')
+
+
+def _icon(folder):
+    """Windows takes the picture inside the game's program. On Linux the game folder gets one: the AppImage is not
+    there any more when the menu wants to draw it."""
+    if WINDOWS:
+        return folder / GAME
+    source, icon = Path(__file__).resolve().parents[2] / 'runtime/totk.png', folder / 'totk.png'
+    try:
+        shutil.copyfile(source, icon)
+    except OSError:
+        pass
+    return icon if icon.is_file() else 'applications-games'
+
+
+def _menu():
+    if WINDOWS:
+        return _known_folder('A77F5D77-2E2B-44C3-A6A2-ABA601054A51')            # the Start menu's programs
+    data = Path(os.environ.get('XDG_DATA_HOME') or '')
+    return (data if data.is_absolute() else Path.home() / '.local/share') / 'applications'
+
+
+def _desktop():
+    if WINDOWS:
+        return _known_folder('B4BFCC3A-DB2C-424C-B029-7FE99A87C641')
+    config, place = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'user-dirs.dirs', None
     try:
         for line in config.read_text(encoding='utf-8').splitlines():
             if line.startswith('XDG_DESKTOP_DIR='):
-                return Path(line.partition('=')[2].strip().strip('"').replace('$HOME', str(Path.home())))
+                place = Path(line.partition('=')[2].strip().strip('"').replace('$HOME', str(Path.home())))
     except OSError:
         pass
-    return Path.home() / 'Desktop'
+    place = place or Path.home() / 'Desktop'
+    if place == Path.home():            # how a player without a desktop folder has it set
+        raise FileNotFoundError('desktop')
+    return place
 
 
-def _windows_links(folder, desktop):
-    from .pickers import com_call, com_guid
-    from ctypes import byref, c_int, c_void_p, c_wchar_p
-    ole, shell = ctypes.OleDLL('ole32'), ctypes.OleDLL('shell32')
-    ole.CoTaskMemFree.argtypes, ole.CoTaskMemFree.restype = (c_void_p,), None
-
-    def known(guid):
-        found = c_wchar_p()
-        shell.SHGetKnownFolderPath(com_guid(guid), 0, None, byref(found))
-        path = Path(found.value)
+def _known_folder(name):
+    from .pickers import com_guid
+    ole, shell, found = ctypes.OleDLL('ole32'), ctypes.OleDLL('shell32'), ctypes.c_wchar_p()
+    shell.SHGetKnownFolderPath(com_guid(name), 0, None, ctypes.byref(found))
+    try:
+        return Path(found.value)
+    finally:
         ole.CoTaskMemFree(found)
-        return path
-    places = [known('A77F5D77-2E2B-44C3-A6A2-ABA601054A51')]            # the Start menu's programs
-    if desktop:
-        places.append(known('B4BFCC3A-DB2C-424C-B029-7FE99A87C641'))
-    return [_link(ole, place / f'{SHORTCUT}.lnk', folder, com_call, com_guid) for place in places]
 
 
-def _link(ole, path, folder, call, guid):
+def _link(path, command, folder, icon):
     from ctypes import byref, c_int, c_ulong, c_void_p, c_wchar_p
-    link, file = c_void_p(), c_void_p()
+    from .pickers import com_call as call, com_guid as guid
+    ole, link, file = ctypes.OleDLL('ole32'), c_void_p(), c_void_p()
+    program, *arguments = map(str, command)
     ole.CoInitializeEx(None, 2)
     try:
         ole.CoCreateInstance(guid('00021401-0000-0000-C000-000000000046'), None, 1,
                              guid('000214F9-0000-0000-C000-000000000046'), byref(link))
-        # IShellLinkW: 9 working folder, 17 icon, 20 program; IPersistFile: 6 save
-        call(link, 20, str(folder / GAME), types=(c_wchar_p,))
+        # IShellLinkW: 9 working folder, 11 arguments, 17 icon, 20 program; IPersistFile: 6 save
+        call(link, 20, program, types=(c_wchar_p,))
+        call(link, 11, subprocess.list2cmdline(arguments), types=(c_wchar_p,))
         call(link, 9, str(folder), types=(c_wchar_p,))
-        call(link, 17, str(folder / GAME), 0, types=(c_wchar_p, c_int))
+        call(link, 17, str(icon), 0, types=(c_wchar_p, c_int))
         call(link, 0, guid('0000010b-0000-0000-C000-000000000046'), byref(file), types=(c_void_p, c_void_p))
         call(file, 6, str(path), 1, types=(c_wchar_p, c_int))
         return path

@@ -1,108 +1,90 @@
 name: Performance
-description: Low frame rate, freezes, hitches, stutter or long loading.
+description: "Low frame rate, stutter, freezes, or long loading."
 labels: [performance]
 body:
   - type: markdown
     attributes:
       value: |
-        Check the pinned issues at the top of the issue list first.
+        A short hitch the first time you see a place or an effect is normal: its shaders are being built. Please report it when the same place hitches again.
 
-        Shaders the setup did not prepare are built the first time they are needed, so a short hitch the first time an area or effect shows is expected. Report it when it happens again in the same place.
-
-        Do not attach or link game files, keys, firmware or builds. Issues that do are closed.
+        Never attach the game, its files, keys or firmware. Reports with them are closed and the files removed.
   - type: checkboxes
-    id: duplicates
+    id: known
     attributes:
-      label: Existing issues
+      label: "Already reported?"
       options:
-        - label: I read the pinned issues and [searched open and closed issues](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue) for this problem.
+        - label: "I looked through the pinned issues and [searched the others, closed ones too](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue), and did not find this problem."
           required: true
   - type: input
     id: version
     attributes:
-      label: Version
-      description: Port version and game update (General tab of the settings menu, F1), for example "1.3.5.1, game 1.2.1".
+      label: "Version of the port and of the game"
+      description: "F1 › System › General shows both."
+      placeholder: "1.9.1 with game 1.2.1"
     validations:
       required: true
   - type: input
-    id: last-good
+    id: worked
     attributes:
-      label: Last version that ran better
-      description: If an earlier version was faster in the same place, which one.
-  - type: textarea
-    id: system
+      label: "Did an earlier version do this right?"
+      description: "If you know the last version that ran better in the same place, name it. It narrows the search down a lot."
+  - type: dropdown
+    id: kind
     attributes:
-      label: System info
-      description: Paste what Copy system info (F1, Advanced tab) puts on the clipboard. It lists the settings you changed too. On a Steam Deck, add LCD or OLED.
-      render: text
+      label: "What is the problem?"
+      options:
+        - "The frame rate is always too low"
+        - "It freezes or hitches, again and again in the same place"
+        - "The frame rate is fine but movement is not smooth"
+        - "It gets slower the longer I play"
+        - "Loading takes too long"
     validations:
       required: true
   - type: dropdown
     id: machine
     attributes:
-      label: Machine
+      label: "What do you play on?"
       options:
-        - Desktop PC
-        - Laptop, on mains power
-        - Laptop, on battery
-        - Steam Deck
-        - Other handheld PC
-    validations:
-      required: true
-  - type: textarea
-    id: mods
-    attributes:
-      label: Mods and cheats
-      description: The folders in mods/ with their download links, or "none".
-    validations:
-      required: true
-  - type: dropdown
-    id: kind
-    attributes:
-      label: What kind of problem?
-      options:
-        - The frame rate is low all the time
-        - Short freezes or hitches that come back in the same place
-        - The frame rate is fine, but motion is not smooth
-        - It gets slower the longer I play
-        - Loading takes long
+        - "Desktop PC"
+        - "Laptop, plugged in"
+        - "Laptop, on battery"
+        - "Steam Deck"
+        - "Another handheld"
     validations:
       required: true
   - type: textarea
     id: where
     attributes:
-      label: Where and what you were doing
-      description: For example "Lookout Landing, walking to the tower", "the Depths below Hyrule Castle", "fighting a Talus in the Sky". How long into the session it started.
+      label: "Where, and how bad is it?"
+      description: "The place and what you do there, how long you had been playing, and the numbers: press F10 until the full panel shows (or click both sticks), wait a minute there, and note the frame rate, the mean and the longest frame time."
+      placeholder: "Lookout Landing, walking to the tower: 38 fps, mean 26 ms, longest 90 ms"
     validations:
       required: true
   - type: textarea
-    id: overlay
+    id: mods
     attributes:
-      label: Performance overlay
-      description: Press F10 twice (or both stick clicks) for the full panel. Stay a minute in the place and write down the frame rate, the mean and the longest frame time, or attach a screenshot of the panel.
+      label: "Mods and cheats"
+      description: "What is switched on, with links to the mods, or \"none\"."
     validations:
       required: true
   - type: markdown
     attributes:
       value: |
-        ### Recording the log
+        ### The report
 
-        1. In the settings menu (F1), Advanced tab, Diagnostics: turn on Performance log. For freezes and hitches, also turn on Flight recorder. Restart the game: both take effect at the next start.
-        2. Play at least three minutes in the place where it happens. The log gets a frame-time summary every 60 s, and a line for every frame over 50 ms that names what the frame waited for.
-        3. With the flight recorder on, press F8 right after a hitch. It also saves on its own after every frame longer than the freeze threshold (100 ms), at most once per 10 s.
-        4. Close the game with Quit game in the menu or the window's close button. Do not end it from Task Manager: the last summary is written when the game exits.
-        5. Copy `logs\totk.log` from the folder of `totk.exe` before you start the game again.
-        6. Each flight recorder save is a folder; the log line `flight: dump` names it. Zip the folders and attach them.
-        7. Turn both off again afterwards: they cost a little frame time.
+        1. Play for at least three minutes in the place where it happens. The log gets a summary every minute and a line for each frame that took over 50 ms, with what it waited for.
+        2. Still there, press **Ctrl+F8**. The zip in the `reports` folder next to the game has that log, your system and all your settings.
+
+        **For freezes and hitches** we also need to see single frames. Switch on **Flight recorder** (F1 › System › Advanced › Diagnostics) and restart. It saves a folder by itself whenever a frame takes longer than the freeze threshold, and when you press F8. The line `flight: dump` in the log says where. Zip those folders and attach them. Switch it off again afterwards: it costs a little time in every frame.
   - type: textarea
-    id: log
+    id: files
     attributes:
-      label: Log
-      description: Drag totk.log into this field.
+      label: "Problem report"
+      description: "Drag the zip into this box."
     validations:
       required: true
   - type: textarea
     id: flight
     attributes:
-      label: Flight recorder saves
-      description: Drag the zipped folders into this field, for freezes and hitches.
+      label: "Flight recorder folders"
+      description: "For freezes and hitches: the zipped folders."

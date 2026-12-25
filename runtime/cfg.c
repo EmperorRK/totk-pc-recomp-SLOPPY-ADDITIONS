@@ -475,6 +475,7 @@ static const char *const known[] = {
     "FREECAM_PATH_LOOP",
     "FREECAM_PATH_PLAY_KEY",
     "FREECAM_PATH_PLAY_PAD",
+    "FREECAM_PAUSE",
     "FREECAM_PHOTO_BUTTONS",
     "FREECAM_PLAYER_LOOK",
     "FREECAM_READOUT",
@@ -524,6 +525,8 @@ static const char *const known[] = {
     "GAME_AO",
     "GARMENT_MOTION",
     "GLIDER_FLOAT",
+    "GLOSS_PICK_KEY",
+    "GLOSS_PICK_PAD",
     "GPL",
     "GPL_DRAW_BUILD",
     "GPU",
@@ -1023,6 +1026,8 @@ static const char *const known[] = {
     "WATER_CAUSTICS",
     "WATER_CLARITY",
     "WATER_DEBUG",
+    "WATER_FOAM",
+    "WATER_GLOW",
     "WATER_RAIN",
     "WATER_TINT",
     "WATER_TINT_COLOR",
@@ -1266,6 +1271,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"FREECAM_FLIGHT_PLAY_PAD", "input"},
     {"FREECAM_FLIGHT_PLAY_KEY", "input"},
     {"HUD_TOGGLE_AUTO", "input"},
+    {"FREECAM_PAUSE", "input"},
     {"HUD_TOGGLE_KEY", "input"},
     {"HUD_TOGGLE_PAD", "input"},
     {"FIRST_PERSON_KEY", "input"},
@@ -1284,6 +1290,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"ANIM_SPEED", "input"},
     {"DOF_MEASURE_KEY", "input"},
     {"DOF_MEASURE_PAD", "input"},
+    {"GLOSS_PICK_KEY", "input"},
+    {"GLOSS_PICK_PAD", "input"},
     {"WORLD_LIGHT_KEY", "input"},
     {"WORLD_LIGHT_PAD", "input"},
     {"EMITTER_KEY", "input"},
@@ -1554,6 +1562,8 @@ static const struct { const char *key, *section; } sections[] = {
     {"WATER_CAUSTICS", "display"},
     {"WATER_CLARITY", "display"},
     {"WATER_DEBUG", "display"},
+    {"WATER_FOAM", "display"},
+    {"WATER_GLOW", "display"},
     {"WATER_RAIN", "display"},
     {"WATER_TINT", "display"},
     {"WATER_TINT_COLOR", "display"},
@@ -1982,6 +1992,8 @@ static const CfgMeta metas[] = {
     // input.c / freecam.c: the manual HUD hide — the key and gamepad combo that hide or show the game HUD for
     // screenshots, and the auto-follow that hides it while the free camera is on (on by default)
     {"HUD_TOGGLE_AUTO", "1", "0|1", LIVE},
+    // true_pause.c camera_asks: the world stands still while the free camera flies
+    {"FREECAM_PAUSE", "0", "0|1", LIVE},
     {"HUD_TOGGLE_KEY", "f12", NULL, LIVE},
     {"HUD_TOGGLE_PAD", "none", NULL, LIVE},
     // input.c / first_person.c first_person_toggle: the key and gamepad combo that turn the first-person camera on
@@ -2008,6 +2020,9 @@ static const CfgMeta metas[] = {
     {"ZGW_MIMICS", "normal", "normal|fewer|more|off", RESTART},
     {"DOF_MEASURE_KEY", "f5", NULL, LIVE},
     {"DOF_MEASURE_PAD", "none", NULL, LIVE},
+    // input.c / vk_itempick.c: the key and gamepad combo that step the gloss of the surface in the middle of the picture
+    {"GLOSS_PICK_KEY", "none", NULL, LIVE},
+    {"GLOSS_PICK_PAD", "none", NULL, LIVE},
     // input.c / vk_wlight.c: the key and gamepad combo that set down or take away a placed light
     {"WORLD_LIGHT_KEY", "f3", NULL, LIVE},
     {"WORLD_LIGHT_PAD", "none", NULL, LIVE},
@@ -2321,7 +2336,9 @@ static const CfgMeta metas[] = {
     {"WATER_TINT_COLOR", "turquoise", "turquoise|blue|green|brown|violet|red", LOOK},
     {"WATER_CAUSTICS", "0", "0..100", LOOK},
     {"WATER_RAIN", "0", "0..100", LOOK},
-    {"WATER_DEBUG", "0", "0..2", LIVE},
+    {"WATER_FOAM", "0", "0..100", LOOK},
+    {"WATER_GLOW", "0", "0..100", LOOK},
+    {"WATER_DEBUG", "0", "0..3", LIVE},
     // vk_skycolor.c: percent; 0 = the game's own cloud shadows
     {"CLOUD_SHADOWS", "0", "0..150", LOOK},
     // vk_skycolor.c: percent, and degrees of hue (0 red, 120 green, 240 blue)
@@ -3334,7 +3351,7 @@ static const struct { const char *key, *value; } BYPASSED[] = {
     {"PARTICLES_FIREFLIES", "0"}, {"PARTICLES_BUTTERFLIES", "0"}, {"PARTICLES_LEAVES", "0"}, {"PARTICLES_ASH", "0"},
     {"PARTICLES_SNOW", "0"},  {"EMITTERS", "0"},       {"RAIN_LENS", "0"},       {"RAIN_DRIPS", "0"},
     {"WET_SURFACES", "0"},    {"WATER_WAVES", "0"},    {"WATER_CLARITY", "0"},   {"WATER_TINT", "0"},
-    {"WATER_CAUSTICS", "0"},  {"WATER_RAIN", "0"},
+    {"WATER_CAUSTICS", "0"},  {"WATER_RAIN", "0"},     {"WATER_FOAM", "0"},    {"WATER_GLOW", "0"},
 };
 static int effects_bypass;
 

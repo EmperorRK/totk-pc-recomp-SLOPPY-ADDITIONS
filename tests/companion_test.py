@@ -227,16 +227,30 @@ class BrowserTest(unittest.TestCase):
 class ShortcutTest(unittest.TestCase):
     def test_linux_desktop_entry_quotes_paths(self):
         from installer.core import finishparts
+        text = finishparts.desktop_entry('A', ['/opt/My $Game', '100%'], '/opt/My $Game', 'i')
+        self.assertIn('Exec=/usr/bin/env -- "/opt/My \\\\$Game" "100%%"\n', text)
+        self.assertIn('Path=/opt/My $Game\n', text)
+
+    def test_the_menu_gets_the_game_and_the_companion_the_desktop_the_game(self):
+        from installer.core import finishparts
         with tempfile.TemporaryDirectory() as t:
-            xdg = Path(t) / 'data'
-            game = Path(t) / 'Tot K $x %d'
-            with mock.patch.dict(os.environ, {'XDG_DATA_HOME': str(xdg)}):
-                made = finishparts._linux_links(game, desktop=False)
-            self.assertEqual(len(made), 1)
-            entry = made[0].read_text(encoding='utf-8')
-            self.assertIn(r'\$x', entry)
-            self.assertIn('%%d', entry)
-            self.assertIn(f'Path={game}', entry)
+            menu, desk, made = Path(t) / 'menu', Path(t) / 'desk', []
+            with mock.patch.multiple(finishparts, _menu=lambda: menu, _desktop=lambda: desk, WINDOWS=True,
+                                     companion_command=lambda folder: ['companion'],
+                                     _link=lambda path, command, *rest: made.append((path, command[0]))):
+                finishparts.shortcuts(Path(t), True)
+            game = Path(t) / finishparts.GAME
+            self.assertEqual(made, [(menu / f'{finishparts.SHORTCUT}.lnk', game),
+                                    (menu / f'{finishparts.COMPANION}.lnk', 'companion'),
+                                    (desk / f'{finishparts.SHORTCUT}.lnk', game)])
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows shortcuts')
+    def test_a_windows_shortcut_holds_its_command(self):
+        from installer.core import finishparts
+        with tempfile.TemporaryDirectory() as t:
+            link = finishparts._link(Path(t) / 'Zelda é.lnk', [sys.executable, '--install', r'C:\My Games\TotK'], t, sys.executable)
+            data = link.read_bytes()
+            self.assertIn(r'--install "C:\My Games\TotK"'.encode('utf-16-le'), data)
 
 
 class PathsTest(unittest.TestCase):
