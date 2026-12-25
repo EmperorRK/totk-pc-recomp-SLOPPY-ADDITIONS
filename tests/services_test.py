@@ -29,12 +29,26 @@ TESTS = {
     'textentry_sdl': ['textentry.c'],
     'graphics_start': [],
     'ability_target': [],
+    'controller': [],
+    'motion': ['motion_fusion.c'],
+    'menu_gate': ['input_map.c'],
+    'ui_catalog': ['ui_text.c', 'ui_text_langs.c', 'ui_text_langs_de_fr.c', 'ui_text_langs_es_it.c', 'ui_text_langs_ja_ko.c',
+                   'ui_text_langs_nl_vi.c', 'ui_text_langs_zh.c'],
     **{f'system_{name}': [] for name in ('applet', 'account', 'time', 'text', 'nfp')},
 }
 INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c',
             'ipc': 'ipc.c', 'movie': 'movie.c', 'textentry': 'sys_keyboard.c', 'textentry_sdl': 'textentry_sdl.c',
-            'graphics_start': 'ov_gfx.c', 'ability_target': 'ov_ability.c',
+            'graphics_start': 'ov_gfx.c', 'ability_target': 'ov_ability.c', 'controller': 'ov_input.c',
             **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
+
+# A function too deep in its file to link: its text alone goes into the test as PIECE.
+PIECES = {'motion': ('input.c', 'void input_motion_axes(')}
+
+
+def function_text(path, start):
+    text = path.read_text(encoding='utf-8')
+    begin = text.index('\n' + start) + 1
+    return text[begin:text.index('\n}\n', begin) + 3]
 
 
 def main():
@@ -57,6 +71,10 @@ def main():
             command = [args.cc, *flags, str(ROOT / f'tests/{name}_test.c'), *[str(place[m]) for m in TESTS[name]], '-o', str(exe)]
             if name in INCLUDED:
                 command.append(f'-DMODULE="{place[INCLUDED[name]].as_posix()}"')
+            if name in PIECES:
+                piece = Path(temp) / (name + '_piece.h')
+                piece.write_text(function_text(ROOT / 'runtime' / PIECES[name][0], PIECES[name][1]), encoding='utf-8')
+                command.append(f'-DPIECE="{piece.as_posix()}"')
             command += ['-static', '-lpthread'] if os.name == 'nt' else ['-lm', '-lpthread']
             built = subprocess.run(command, capture_output=True, text=True)
             if built.returncode:
