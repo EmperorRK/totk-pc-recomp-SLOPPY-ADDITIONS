@@ -1,23 +1,12 @@
-// Draws, binds and dispatches of the Vulkan op-stream replay: the strong
-// vk_exec_op_draw behind vk_exec.c's weak hook. The bind ops fill the VkExec slots; a draw opens the pass, resolves the
-// bound program to translated shaders (the translator's answers come from the bound state), asks vk_pipeline.c for the
-// pipeline, pushes (or allocates) set 0 as VkPipeInfo.bindings says and records the dynamic state, vertex and index
-// buffers and the draw. A dispatch ends the pass and does the same for the compute shader.
+// The strong vk_exec_op_draw behind vk_exec.c's weak hook: binds, draws and dispatches of the op-stream replay. A bind fills
+// the slots of VkExec. A draw opens the pass, finds the shaders of the bound program and the pipeline for the bound state,
+// and records what differs from the draw before: descriptors, the state that commands set, vertex and index buffers. A
+// dispatch closes the pass. Each of those steps has its file; here they come together, along with the draws that read
+// their own targets, and the ones that are drawn again for the motion of objects.
 //
-// Per command buffer the replay keeps transient memory (support buffers, copied uniform ranges, generated indices),
-// descriptor pools, image views and the storage-buffer ranges the GPU may write; all of it is freed, and the ranges are
-// reported with vk_gpu_written, from one completion callback once the submission's fence is done (the write watch
-// does not see GPU writes). The memos and per-command-buffer state belong to one recording context (VkExecDraw); the
-// tables the contexts of a chunked replay share (stand-ins, views) take their own locks.
-//
-// Provenance: the op semantics (bind ops, program and slot conventions, draw and dispatch flow, vertex streams with a
-// zeroed buffer for unbound ones) follow MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m:7409-7460,
-// 9365-9488, 9489-9921, 10013-10079 @ b75be8cf (MIT, Copyright (c) 2026 jhaizhou); the uniform-buffer spans, texture and
-// sampler descriptor lookups and the dispatch flow follow LAS Recomp runtime/nvn/vulkan/exec.c:1851-1908, 2300-2516
-// @ da35b83a (MIT, Copyright (c) 2026 Peiikai). The support buffer layout is Ryujinx's SupportBuffer.cs (MIT).
-#include <math.h>
+// What a draw remembers of the ones before is in VkExecDraw, one for each thread that records, so it takes no lock. What
+// a command buffer uses lives until its fence (vk_transient.h).
 #include <stdarg.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,22 +15,16 @@
 #include "garments.h"
 #include "cfg.h"
 #include "host.h"
-#include "input.h"
-#include "nvn_api.h"
 #include "nvn_hmap.h"
 #include "vk.h"
 #include "vk_exec.h"
 #include "coop_core.h"
 #include "platform/platform.h"
 #include "vk_dlaa.h"
-#include "vk_scene.h"
 #include "vk_hwrt.h"
-#include "vk_rt_mat.h"
 #include "vk_rt_shader.h"
 #include "vk_msaa.h"
 #include "vk_pass.h"
-#include "vk_matlayer.h"
-#include "vk_uboverlay.h"
 #include "vk_texdesc.h"
 #include "vk_transient.h"
 #include "vk_twin.h"
@@ -54,40 +37,24 @@
 #include "vk_passreads.h"
 #include "vk_skip.h"
 #include "vk_streams.h"
+#include "vk_support.h"
 #include "vk_itempick.h"
 #include "vk_color_grade.h"
-#include "memx.h"
 
-#define MAX_BINDINGS 128
-#define MAX_DESC 1024
-#define CHUNK_BYTES (4u << 20)
-#define SUPPORT_BYTES 1552u   // Ryujinx SupportBuffer (std140): alpha_test, is_bgra[8], viewport_inverse, viewport_size, ...;
-                              // 1408 pcss, 1424 shadow_spread, 1440 pcss_depth and 1456 pcss_scale (all four:
-                              // tools/xlate/totk/SunShadow.cs), 1472 HDR (support_fill), 1488..1551 colour grading (vk_color_grade.c)
-#define SUP_IN 12             // support_in: viewport size, point size, pcss_depth and pcss_scale per cascade, pcss.x
-#define ONESHOT_WAIT_MS 30000u   // prepare_draw: how long a one-shot draw waits for its pipeline before it is skipped
+enum { MAX_BINDINGS = 128, MAX_DESC = 1024 };      // of a draw that is drawn again
 
 enum { W_PROGRAM, W_SHADER, W_PIPELINE, W_NO_VS, W_INDEX, W_RESTART, W_INDIRECT, W_PROGRAM_SET, W_COUNT };
 
-static void warn_once(int key, const char *fmt, ...) {
-    static volatile int32_t seen[W_COUNT];
-    if (__atomic_exchange_n(&seen[key], 1, __ATOMIC_RELAXED)) return;
-    char msg[256];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(msg, sizeof msg, fmt, ap);
-    va_end(ap);
-    rt_log("vk: %s (logged once)", msg);
+static void warn_once(int what, const char *format, ...) {
+    static int32_t said[W_COUNT];
+    if (__atomic_exchange_n(&said[what], 1, __ATOMIC_RELAXED)) return;
+    char text[256];
+    va_list list;
+    va_start(list, format);
+    vsnprintf(text, sizeof text, format, list);
+    va_end(list);
+    rt_log("vk: %s (said once)", text);
 }
-
-// State of the command buffer being recorded that the Vulkan command buffer itself holds.
-typedef struct {
-    uint8_t support[SUPPORT_BYTES];      // last support buffer and where it lives
-    float sup_in[SUP_IN];                // the support_fill arguments it was filled from
-    VkBuffer sup_buf;
-    VkDeviceSize sup_off;
-    int sup_valid;
-} CbState;
 
 static int bind_inc_mode(void);
 
@@ -109,7 +76,7 @@ typedef struct {
 typedef struct VkExecDraw {
     VkTransient *cur;                       // resources of the submission being recorded
     uint64_t cur_fence;
-    CbState B;
+    VksuKept support;                    // vk_support.h
     VkBinds *binds;                      // vk_binds.h
     VkDrawState *state;                  // vk_drawstate.h
     VkStreams *streams;                  // vk_streams.h
@@ -123,7 +90,6 @@ typedef struct VkExecDraw {
     int fb_pos;                          // with fb_self: its vertex shader reads location 0 as 3 or 4 floats
     uint64_t dispatch;                   // op_dispatch*: the number of the dispatch whose resources are being bound, else 0
     uint64_t wait_frame, wait_left_ns;   // prepare_draw: full-screen pipeline waits left in this frame
-    struct { uint64_t addr; float key[8], out[8]; int valid; } PCSS;   // pcss_cascades' last camera block and answer
     FbSplitCache *FBS;                   // feedback_split's, allocated at its first split
 } VkExecDraw;
 
@@ -158,7 +124,7 @@ void vk_exec_draw_flush(VkExec *ex) {
 void vk_exec_draw_new_cb(VkExec *ex) {
     vk_exec_dirty_all(ex);
     if (!ex->draw) return;
-    memset(&ex->draw->B, 0, sizeof ex->draw->B);
+    vksu_forget(&ex->draw->support);
     vkb_forget(ex->draw->binds), vkd_forget(ex->draw->state), vst_forget(ex->draw->streams), vkbf_forget(ex->draw->buffers);
 }
 
@@ -168,15 +134,16 @@ void vk_exec_draw_shaders(const VkExec *ex, const GfxShader **vs, const GfxShade
     *fs = st ? st->fs : NULL;
 }
 
-// Marks a dispatch about to be recorded (vk.h vk_pass_mark_begin); the caller ends it after the dispatch.
+// A dispatch's mark for the case that the device is lost in it (vk.h); to be ended behind it.
 static VkPassMark *dispatch_mark(VkExec *ex, const GfxShader *cs, uint32_t x, uint32_t y, uint32_t z) {
-    VkPassMark *m = vk_pass_mark_begin(ex->cb, VK_MARK_DISPATCH, ex->fence);
-    if (m) {
-        m->first[0] = cs, m->first[1] = m->last[0] = m->last[1] = NULL;
-        m->draws = 0, m->ncolor = 0, m->step = ex->mark_dispatches++;
-        m->w = x, m->h = y, m->d = z;
-    }
-    return m;
+    VkPassMark *mark = vk_pass_mark_begin(ex->cb, VK_MARK_DISPATCH, ex->fence);
+    if (!mark) return NULL;
+    memset(mark->first, 0, sizeof mark->first), memset(mark->last, 0, sizeof mark->last);
+    mark->first[0] = cs;
+    mark->ncolor = 0, mark->draws = 0;
+    mark->w = x, mark->h = y, mark->d = z;
+    mark->step = ex->mark_dispatches++;
+    return mark;
 }
 
 // The transient resources of the command buffer being recorded (vk_transient.h).
@@ -184,7 +151,7 @@ static VkTransient *cb_res(VkExec *ex) {
     VkExecDraw *D = ex->draw;
     if (!D->cur || D->cur_fence != ex->fence) {
         D->cur = vkt_open(ex->fence), D->cur_fence = ex->fence;   // the one before may be gone already
-        memset(&D->B, 0, sizeof D->B);
+        vksu_forget(&D->support);
         vkb_forget(D->binds), vkd_forget(D->state), vst_forget(D->streams), vkbf_forget(D->buffers);
     }
     return D->cur;
@@ -262,10 +229,6 @@ static PlatMutex mo_lock = PLAT_MUTEX_INIT;
 
 // ---- descriptors
 
-static int nvn_stage_of(int gfx_stage) {
-    return gfx_stage == GFX_STAGE_VS ? NVN_STAGE_VS : gfx_stage == GFX_STAGE_FS ? NVN_STAGE_FS : NVN_STAGE_CS;
-}
-
 // Per-object motion (section at the end): while it records a draw again, these replace the uniform bindings of the
 // vertex stage's slots 18-20 (last frame's camera, bones and place) and the fragment stage's slot 3 (its parameters).
 // Per thread: the other chunks' draws go on meanwhile and keep their own bindings.
@@ -285,17 +248,14 @@ const GfxShader *vk_exec_draw_scan_fs(const VkExec *s) {
     return s->prog && vks_known(s->prog_serial, NVN_STAGE_FS, &fs) ? fs : NULL;
 }
 
-// ---- feedback loops (maxwell.md 1.9, vk.h VkCtx.feedback)
-// TotK's G-buffer and terrain shaders sample targets of the pass that renders them, at their own pixel, after earlier
-// draws of the pass wrote them (albedo, normals, R32F linear depth). Maxwell reads see those writes; in Vulkan the read
-// is undefined without a barrier, and on the RX 9070 it showed as dark screen-aligned blocks on the island ground
-// and hid Tulin's sage spirit. Before a draw whose fragment shader samples an attachment of
-// the open pass that a draw or clear of the pass wrote since the pass began or the last barrier:
-// - VK_FEEDBACK_LAYOUT: the image is learned (VkTexImage.fb_learned; it has the feedback usage since its creation), the
-//   pass restarts once with it in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT, and from then on its passes attach it in that
-//   layout, its descriptors carry that layout, the draws that sample it use a pipeline with the feedback flag
-//   (VkPipeState.feedback) and a by-region barrier precedes such a draw.
-// - VK_FEEDBACK_RESTART: the pass ends and restarts behind the full barrier (vk_exec_pass_begin).
+// ---- draws that read their own targets (docs/maxwell.md 1.9)
+// TotK's ground and decals sample the albedo, normals and linear depth of the pass they are drawn into, at their own pixel.
+// Maxwell gives them what earlier draws wrote there. Vulkan promises nothing without a barrier: on an RX 9070 the island
+// ground had dark blocks and Tulin's spirit was missing. What is done about it depends on the device (VkCtx.feedback):
+//   VK_FEEDBACK_LAYOUT   the target is attached in the layout made for this from the next pass on, and once at the
+//                        first such draw the pass is begun again for it. Its readers then need a barrier for their own
+//                        pixel only (vkpr_order) and a pipeline that knows (VkPipeState.feedback).
+//   VK_FEEDBACK_RESTART  the pass is closed and begun again, behind a full barrier, for each reader of something new.
 // R32F linear depth needs a snapshot when the draw also writes it. A barrier orders earlier draws, but cannot order
 // samples against writes of other fragments of this draw. On the RTX 3070, captures of the shrine's soft material
 // blend point to those new depths selecting an empty G-buffer, producing flickering black blocks. Keep the normal
@@ -640,76 +600,66 @@ static uint32_t feedback_snapshot(VkExec *ex, const GfxShader *fs, uint32_t mask
     return copied;
 }
 
-// Before the pipeline lookup: snapshot writable linear depth, then order the remaining feedback attachments.
-// Returns attachments still sampled directly in the feedback layout (the pipeline flag and vkpr_order).
-static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
-    // The snapshot tables (feedback_copies, feedback_reads) and their counters are one recording context's. The
-    // contexts of a chunked replay (TOTK_REPLAY_WORKERS) record at the same time, and a chunk starts with every image in
-    // GENERAL and re-begins the pass it lands in, so a chunk keeps the barrier and layout handling and takes no
-    // snapshots; its descriptors must not read another context's bindings either.
-    int snap = !ex->chunked;
-    if (snap) {
-        feedback_window();
-        feedback_nreads = 0;
-    }
-    int mode = vk_ctx()->feedback;
-    if (mode == VK_FEEDBACK_OFF || !fs || !ex->in_pass) return 0;
-    // No attachment written since the last barrier and none in the feedback layout: the scan can only matter to the
-    // snapshot, which a draw that reads and writes its own linear depth needs even as the first writer after a barrier.
-    if (!ex->fb_dirty && !ex->fbl_mask && !(snap && feedback_snapshot_possible(ex))) return 0;
-    uint32_t m = vkpr_sampled(ex->draw->reads, ex, NVN_STAGE_FS, fs);
-    if (snap) m &= ~feedback_snapshot(ex, fs, m);
-    uint32_t d = m & ex->fb_dirty;
-    if (d) ex->fr.fb_draws++;
-    if (ex->pass_samples > 1) {
-        // MSAA companion images are attached instead of 1x targets: no Vulkan feedback loop exists, but if a decal
-        // or water draw samples a 1x target that earlier MSAA draws wrote to, flush MSAA -> 1x so it sees fresh data.
-        if (d) {
-            vk_exec_pass_end(ex);
-            vk_msaa_flush(ex);
-            vk_exec_pass_begin(ex);
-            ex->fr.fb_restarts++;
-        }
-        return 0;
-    }
-    if (d & ~(mode == VK_FEEDBACK_LAYOUT ? ex->fbl_mask : 0)) {
-        if (mode == VK_FEEDBACK_LAYOUT)
-            for (uint32_t i = 0; i < 9; i++) {
-                const VkExecTarget *t = i < 8 ? &ex->color[i] : &ex->depth;
-                if ((d >> i & 1) && t->img && t->img->fb_usage) ((VkTexImage *)t->img)->fb_learned = 1;
-            }
-        vk_exec_pass_end(ex);
-        vk_exec_pass_begin(ex);   // learned targets now in the feedback layout; the full barrier cleared fb_dirty
-        ex->fr.fb_restarts++;
-    }
-    return mode == VK_FEEDBACK_LAYOUT ? m & ex->fbl_mask : 0;
+enum { DEPTH_TARGET = 1u << 8 };        // in the masks of a pass's targets; bit i is colour target i
+
+// The targets are to be read as they are now: what follows starts behind a full barrier.
+static void begin_again(VkExec *ex, int resolve) {
+    vk_exec_pass_end(ex);
+    if (resolve) vk_msaa_flush(ex);
+    vk_exec_pass_begin(ex);
+    ex->fr.fb_restarts++;
 }
 
-// Marks the attachments the draw with state s writes: colour targets with a nonzero effective write mask, depth with
-// depth writes or the stencil test on. With fbl, the draw's sampled attachments in the feedback layout, nonzero it
-// returns every colour target the draw writes (feedback_split needs them); otherwise it skips the targets already
-// marked and returns 0.
+// Sees to it that a draw with fs reads what was drawn before it, ahead of the search for its pipeline. Returns the targets
+// that it reads in the feedback layout.
+static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
+    int copies = !ex->chunked;          // they are kept for one thread; the chunks of a submission do without
+    if (copies) feedback_window(), feedback_nreads = 0;
+    int way = vk_ctx()->feedback;
+    if (way == VK_FEEDBACK_OFF || !ex->in_pass || !fs) return 0;
+    // With nothing written and nothing in the layout only a copy can be due: a draw that writes the depth it reads wants
+    // one even as the first of its pass.
+    if (!ex->fb_dirty && !ex->fbl_mask && !(copies && feedback_snapshot_possible(ex))) return 0;
+    uint32_t reads = vkpr_sampled(ex->draw->reads, ex, NVN_STAGE_FS, fs);
+    if (copies) reads &= ~feedback_snapshot(ex, fs, reads);
+    uint32_t news = reads & ex->fb_dirty;
+    if (news) ex->fr.fb_draws++;
+    if (ex->pass_samples > 1) {         // it is drawn into other images (vk_msaa.c), which only have to be resolved
+        if (news) begin_again(ex, 1);
+        return 0;
+    }
+    if (way != VK_FEEDBACK_LAYOUT) {
+        if (news) begin_again(ex, 0);
+        return 0;
+    }
+    if (news & ~ex->fbl_mask) {
+        for (uint32_t left = news; left; left &= left - 1) {
+            int target = __builtin_ctz(left);
+            const VkTexImage *image = target < 8 ? ex->color[target].img : ex->depth.img;
+            if (image && image->fb_usage) ((VkTexImage *)image)->fb_learned = 1;
+        }
+        begin_again(ex, 0);             // with those in the layout
+    }
+    return reads & ex->fbl_mask;
+}
+
+// Notes what a draw with state s writes. The colour targets among it are the answer if it reads a target in the feedback
+// layout (fbl): feedback_split asks for them.
 static uint32_t feedback_written(VkExec *ex, const VkPipeState *s, uint32_t fbl) {
     if (vk_ctx()->feedback == VK_FEEDBACK_OFF) return 0;
-    if (!ex->chunked && feedback_pass_snap.copy && feedback_snap_writes()) {
-        // This draw's snapshot bindings are the ones feedback_prepare just recorded (feedback_reads).
-        int reads_snap = 0;
-        for (uint32_t k = 0; k < feedback_nreads; k++)
-            if (feedback_reads[k].copy == feedback_pass_snap.copy) reads_snap = 1;
-        if (!reads_snap)
-            for (uint32_t i = 0; i < ex->pass_ncolor; i++)
-                if (ex->color[i].image == feedback_pass_snap.image && vk_pipeline_target_wmask(s, (int)i)) {
-                    feedback_snap_written();
-                    break;
-                }
+    uint32_t known = fbl ? 0 : ex->fb_dirty, colors = 0;        // no need to ask about what is noted already
+    VkImage kept = !ex->chunked && feedback_pass_snap.copy && feedback_snap_writes() ? feedback_pass_snap.image : VK_NULL_HANDLE;
+    for (uint32_t i = 0; kept && i < feedback_nreads; i++)
+        if (feedback_reads[i].copy == feedback_pass_snap.copy) kept = VK_NULL_HANDLE;   // a reader's own writes leave the copy as it is
+    for (uint32_t i = 0; i < ex->pass_ncolor; i++) {
+        VkImage image = ex->color[i].image;
+        if (!image || (known >> i & 1 && image != kept) || !vk_pipeline_target_wmask(s, (int)i)) continue;
+        colors |= 1u << i;
+        if (image == kept) feedback_snap_written(), kept = VK_NULL_HANDLE;
     }
-    if (ex->depth.image && !(ex->fb_dirty & 0x100) && ((s->ds.dt && s->ds.dw) || s->ds.st)) ex->fb_dirty |= 0x100;
-    uint32_t w = 0;
-    for (uint32_t i = 0; i < ex->pass_ncolor; i++)
-        if (ex->color[i].image && (fbl || !(ex->fb_dirty >> i & 1)) && vk_pipeline_target_wmask(s, (int)i))
-            w |= 1u << i;
-    ex->fb_dirty |= w;
-    return fbl ? w : 0;
+    ex->fb_dirty |= colors;
+    if (ex->depth.image && ((s->ds.dt && s->ds.dw) || s->ds.st)) ex->fb_dirty |= DEPTH_TARGET;
+    return fbl ? colors : 0;
 }
 
 // ---- feedback within one draw
@@ -1115,193 +1065,7 @@ int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img)
     return hit;
 }
 
-static float pcss_factor(void);
-static void pcss_cascades(const VkExec *ex, float factor, float out[8]);
-
-// What support_fill reads: viewport size, point size, the soft shadows' per-cascade factors (pcss_cascades) and their
-// strength (pcss_factor).
-static void support_in(const VkExec *ex, float in[SUP_IN]) {
-    float k = ex->pass_scale > 1 ? (float)ex->pass_scale : 1.0f;
-    in[0] = ex->in_pass && ex->has_vp ? ex->vp[0][2] * k : (float)ex->pass_w;
-    in[1] = ex->in_pass && ex->has_vp ? ex->vp[0][3] * k : (float)ex->pass_h;
-    in[2] = ex->point_size > 0 ? ex->point_size : 1.0f;
-    in[11] = pcss_factor();
-    pcss_cascades(ex, in[11], in + 3);
-}
-
-// TOTK_PCSS (percent, 0 = off): the pcss field of the support buffer, which the translator (totk/SunShadow.cs) reads in every
-// explicit-LOD compare on a 2D array texture (the sun cascades). x: penumbra width in UV per unit of light-space depth
-// between receiver and blocker (0 keeps the game's single compare), y and z: the narrowest and widest disc radius,
-// w: the blocker search radius, all in UV of the second cascade's map (pcss_cascades scales them for the others).
-// Radii are in UV, so they hold at any TOTK_SHADOW_SCALE.
-// TOTK_PCSS_K overrides the depth-to-penumbra factor at 100 percent, for tuning.
-//
-// pcss_factor is x, read again when a setting changed. It is one of support_in's values, so a bound support buffer is
-// filled again when it moves; the radii are fixed.
-static float pcss_factor(void) {
-    static unsigned seen = ~0u;
-    static uint32_t bits;   // the factor's float bits
-    unsigned v = cfg_version();
-    uint32_t b;
-    float f;
-    if (__atomic_load_n(&seen, __ATOMIC_ACQUIRE) != v) {
-        int pct = cfg_int("TOTK_PCSS");
-        pct = pct < 0 ? 0 : pct > 200 ? 200 : pct;
-        const char *k = cfg_get("TOTK_PCSS_K");
-        // 0.025 at 100 percent: in play on 1.4.3 the penumbra reaches the widest radius (pcss.z) at a factor of about
-        // 0.05, so 200 percent is the softest the radius allows and the slider spreads below it. With 0.5 every setting
-        // from about 20 percent up hit that radius and looked the same.
-        float k100 = k && *k ? (float)atof(k) : 0.025f;
-        f = k100 * (float)pct / 100.0f;
-        memcpy(&b, &f, 4);
-        if (__atomic_exchange_n(&bits, b, __ATOMIC_RELAXED) != b)
-            rt_log("vk: soft shadows (PCSS) at %d%% (depth factor %g)", pct, f);
-        __atomic_store_n(&seen, v, __ATOMIC_RELEASE);
-    }
-    b = __atomic_load_n(&bits, __ATOMIC_RELAXED);
-    memcpy(&f, &b, 4);
-    return f;
-}
-
-// The pcss_depth and pcss_scale fields (totk/SunShadow.cs): per sun cascade, what turns the pcss values into that
-// cascade's. The pcss radii are in UV of whichever cascade map a pixel reads, and the game's cascades differ a lot in
-// how much ground a UV spans: the measured cascades (1.4.3, Gerudo and Hyrule Field) end at about 4 to 8, 27 to 31, 120
-// and 450 m, and each map spans 3.5 to 5 times the ground of the one before. With the same UV radius everywhere a shadow
-// turned that much softer at every cascade step, a step that moves with the camera (issue #1291). The pcss values keep
-// their meaning in the second cascade, which holds most of the shadows on screen (from a few metres in front of Link
-// to about 30 m) and so is the softness players chose with pcss; the other cascades are measured against it.
-//
-// The lighting shaders read the cascades from the camera block c4 (fragment stage, 0x940 bytes, the block
-// runtime/vk_contact.c reads): rows 42 + 4c to 45 + 4c take a view-space position to cascade c's map as a projective
-// matrix (u, v, depth, w; the first cascade's w row is 0 0 0 1, the others' are not: the far maps are warped to give
-// more texels near the camera), and row 58 holds the distances where the cascades end. For each cascade the
-// derivatives of its u, v and depth along the ground are taken at the view axis (view space looks along -z) where the
-// cascade begins and where it ends, and averaged geometrically over those two points:
-//   scale = s_c / s_1, with s the geometric mean of |du/dp| and |dv/dp| (UV per metre): the search and widest radius
-//           cover the same ground as in the second cascade;
-//   depth = (s_c / d_c) / (s_1 / d_1), with d = |d depth/dp| (depth per metre): the same penumbra per metre between
-//           blocker and receiver.
-// The narrowest radius stays in texels (the shader keeps it), so the far cascades come back to about the game's own
-// filter. A draw without that block, or with values that do not make a cascade, gets 1 everywhere: the same UV values in
-// every cascade, as before this field.
-static int pcss_measure(const float *u, int c, float dist, float *s, float *d) {
-    const float *m = u + 4 * (42 + 4 * c);   // rows u, v, depth, w
-    float p[3] = {0, 0, -dist}, h[4];
-    for (int r = 0; r < 4; r++) h[r] = m[4 * r] * p[0] + m[4 * r + 1] * p[1] + m[4 * r + 2] * p[2] + m[4 * r + 3];
-    if (!(h[3] > 1e-6f)) return 0;
-    float len[3];
-    for (int r = 0; r < 3; r++) {   // d(h_r / h_3)/dp = (row_r - (h_r / h_3) row_w) / h_3
-        float q = h[r] / h[3], g[3];
-        for (int k = 0; k < 3; k++) g[k] = (m[4 * r + k] - q * m[12 + k]) / h[3];
-        len[r] = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
-    }
-    *s = sqrtf(len[0] * len[1]), *d = len[2];
-    return *s > 1e-7f && *s < 1e4f && *d > 1e-7f && *d < 1e4f;
-}
-
-static void pcss_measure_all(const float *u, float out[8]) {
-    const float *end = u + 4 * 58;
-    float s[4], d[4];
-    for (int c = 0; c < 4; c++) {
-        float near = c ? end[c - 1] : 0.0f, far = end[c];
-        if (!(far > near) || !(far < 1e5f)) return;
-        float s0, d0, s1, d1;
-        if (!pcss_measure(u, c, c ? near : 0.5f * far, &s0, &d0) || !pcss_measure(u, c, far, &s1, &d1)) return;
-        s[c] = sqrtf(s0 * s1), d[c] = sqrtf(d0 * d1);
-    }
-    float r[8];
-    for (int c = 0; c < 4; c++) {
-        float sc = s[c] / s[1], dc = (s[c] / d[c]) / (s[1] / d[1]);
-        if (!(sc > 1e-4f && sc < 1e2f) || !(dc > 1e-3f && dc < 1e3f)) return;
-        r[c] = dc, r[4 + c] = sc;
-    }
-    memcpy(out, r, sizeof r);
-    static volatile int32_t logged;
-    if (!__atomic_exchange_n(&logged, 1, __ATOMIC_RELAXED))
-        rt_log("vk: soft shadows per cascade (cascades end at %.1f, %.1f, %.1f and %.1f m): ground scale %.3f, 1, %.3f, "
-               "%.3f; penumbra factor %.3f, 1, %.3f, %.3f", end[0], end[1], end[2], end[3], out[4], out[6], out[7], out[0],
-               out[2], out[3]);
-}
-
-// support_in asks for every draw that binds the support buffer, and the camera
-// block changes once a frame: the answer is kept with the block's address and its first cascade's u row and cascade
-// ends, which move whenever the camera or the sun does.
-static void pcss_cascades(const VkExec *ex, float factor, float out[8]) {
-    for (int i = 0; i < 8; i++) out[i] = 1.0f;
-    if (!(factor > 0)) return;
-    const p_bind_buf *b = &ex->ubo[NVN_STAGE_FS][1];
-    if (!b->addr || b->size != 0x940) return;
-    const float *u = (const float *)(uintptr_t)b->addr;
-    float key[8];
-    memcpy(key, u + 4 * 42, 16), memcpy(key + 4, u + 4 * 58, 16);
-    VkExecDraw *D = ex->draw;
-    if (D && D->PCSS.valid && D->PCSS.addr == b->addr && !memcmp(key, D->PCSS.key, sizeof key)) {
-        memcpy(out, D->PCSS.out, sizeof D->PCSS.out);
-        return;
-    }
-    pcss_measure_all(u, out);
-    if (D) D->PCSS.addr = b->addr, memcpy(D->PCSS.key, key, sizeof key), memcpy(D->PCSS.out, out, sizeof D->PCSS.out), D->PCSS.valid = 1;
-}
-
-// The shadow_spread field of the support buffer: the factor the translator (totk/SunShadow.cs) applies to the lighting shaders' sun
-// shadow filter offset (element 56 .xy of their lighting block), 1 / TOTK_SHADOW_SCALE. The game spaces its four
-// compares for its own shadow map texels; with maps TOTK_SHADOW_SCALE times larger, the same offset in UV spans that
-// many more texels and the near cascade shows four separate copies of each edge. Dividing by the scale keeps the game's
-// spacing in texels. The offset is in UV of the shadow map, so the output resolution plays no part. The scale is read
-// once, as vk_texture.c shadow_scale reads it: the maps keep the size they were made with.
-static const float *shadow_spread_params(void) {
-    static float p[4] = {0, 0, 0, 0};
-    if (p[0] == 0) {
-        int scale = cfg_int("TOTK_SHADOW_SCALE");
-        scale = scale < 1 ? 1 : scale > 4 ? 4 : scale;
-        p[0] = 1.0f / (float)scale;
-    }
-    return p;
-}
-
-static void support_fill(uint8_t *b, const float in[SUP_IN]) {
-    float w = in[0], h = in[1], point_size = in[2];
-    memset(b, 0, SUPPORT_BYTES);
-    float inv[4] = {w > 0 ? 2.0f / w : 0, h > 0 ? 2.0f / h : 0, 0, 0}, size[4] = {w, h, 0, 0};
-    memcpy(b + 144, inv, 16);
-    memcpy(b + 160, size, 16);
-    const float one = 1.0f;
-    memcpy(b + 1392, &point_size, 4);   // point_size (tools/xlate/hooks.patch): vertex shaders that write none output it
-    const float pcss[4] = {in[11], 0.35f / 960.0f, 5.0f / 960.0f, 4.0f / 960.0f};
-    memcpy(b + 1408, pcss, 16);   // pcss (totk/SunShadow.cs): soft sun shadows in the cascade compares
-    memcpy(b + 1424, shadow_spread_params(), 16);    // shadow_spread (totk/SunShadow.cs): sun shadow filter width
-    memcpy(b + 1440, in + 3, 32);   // pcss_depth and pcss_scale (totk/SunShadow.cs): soft shadows per cascade
-    for (int i = 0; i < 73; i++) memcpy(b + 192 + 16 * i, &one, 4);   // render scale 1: the host renders at guest size
-    if (vk_hdr_wanted()) {   // read by the HDR tonemap only (shaders/hdr_tonemap.frag), which declares it past the translator's
-        float hdr[4];
-        vk_hdr_support(hdr);
-        memcpy(b + 1472, hdr, 16);
-    }
-    {   // the colour grade's parameters, read by the graded SDR tonemap (vk_color_grade.c vk_color_support)
-        float cg[16];
-        vk_color_support(cg);
-        memcpy(b + 1488, cg, 64);
-    }
-}
-
 // ---- what vk_binds.c asks
-
-// The support buffer, a new one only when its contents changed: support_fill reads nothing but in.
-static VkDescriptorBufferInfo support_info(VkExec *ex) {
-    CbState *B = &ex->draw->B;
-    float in[SUP_IN];
-    support_in(ex, in);
-    if (!B->sup_valid || MX_NE(in, B->sup_in, sizeof in)) {
-        uint8_t bytes[SUPPORT_BYTES];
-        support_fill(bytes, in);
-        if (!B->sup_valid || MX_NE(bytes, B->support, SUPPORT_BYTES)) {
-            MX_CPY(scratch(ex, SUPPORT_BYTES, &B->sup_buf, &B->sup_off), bytes, SUPPORT_BYTES);
-            MX_CPY(B->support, bytes, SUPPORT_BYTES);
-        }
-        MX_CPY(B->sup_in, in, sizeof in), B->sup_valid = 1;
-    }
-    return (VkDescriptorBufferInfo){B->sup_buf, B->sup_off, SUPPORT_BYTES};
-}
 
 // What the bound state makes of one descriptor.
 static int bind_make(VkExec *ex, const VkbItem *it, VkDescSlot *out) {
@@ -1309,7 +1073,7 @@ static int bind_make(VkExec *ex, const VkbItem *it, VkDescSlot *out) {
     int st = it->stage;
     int lasting = 1;
     switch (it->kind) {
-    case VKB_SUPPORT: out->buffer = support_info(ex); break;
+    case VKB_SUPPORT: out->buffer = vksu_block(&D->support, ex); break;
     case VKB_STORAGE: out->buffer = vkbf_storage(D->buffers, ex, st, it->res, it->res->flags & 1, &lasting); break;
     case VKB_TEXELS: out->view = vkv_nothing.view; break;   // buffer textures are not replayed yet
     case VKB_TEXTURE: case VKB_IMAGE: {
@@ -1430,18 +1194,14 @@ static void bind_cloth(VkExec *ex) {
     }
 }
 
-// TOTK_PIPE_SKIP: which draws are skipped, rather than waited for, while their shaders or pipeline build.
-// strict (0): only draws whose pass targets were all rendered in the previous presented frame; a pass with a target
-//   that was not counts as one-shot and waits.
-// any (1): also draws in a pass with at least one target rendered in the previous frame (a per-frame depth
-//   buffer or g-buffer with a colour target the frame before did not use: half-resolution effect buffers in fights).
-//   Passes with none (volumes, LUTs, shadow layers seen for the first time) still wait. A recent depth buffer
-//   alone does not qualify new colour targets or, with pipe_icon_wait, square D32 passes with two or more
-//   colour targets (including item captures, see vk_exec.c vk_exec_targets_recent).
-// fullscreen (2, default): as any, and full-screen draws into such passes are skipped instead of waiting from their
-//   budget. A full-screen pass whose stage libraries are cold in the driver cache took 86 ms on average (up to 194 ms)
-//   in a fight on an RX 9070: three frames in a row each spent the 50 ms budget, and some of the draws were skipped
-//   after all. Skipping costs the pass for the frames until the pipeline is ready.
+// TOTK_PIPE_SKIP: which draws are left out while their shaders or pipeline are made; the others wait for them. Something
+// that is drawn every frame may be missing for a few, something drawn once and kept may not.
+//   strict      only those whose targets were all drawn to in the frame before
+//   any         those with at least one such target: the effects of a fight draw into buffers that come and go, but share
+//               a depth buffer with everything else
+//   fullscreen  the default: as any, and with full-screen draws too. They may wait for 50 ms of a frame otherwise, and
+//               in a fight on an RX 9070 with a cold driver cache they took 86 ms on average, 194 ms at most: three
+//               frames in a row were late and the draws were missing all the same.
 static int pipe_skip_mode(void) {
     static int mode = -1;
     if (mode >= 0) return mode;
@@ -1583,14 +1343,14 @@ static void give_back(VkExec *ex, const Borrowed *b) {
 // A pipeline for a state met for the first time; NULL: the draw is left out. wide: few vertices over much of the pass, a
 // full-screen effect or a tile that would show as a black area; such draws may wait for 50 ms of every frame.
 static const VkPipeInfo *find_pipeline(VkExec *ex, const VkPipeState *s, const GfxShader *key_fs, int once, int wide, int32_t count) {
-    enum { WIDE_NS = 50000000 };
+    enum { WIDE_NS = 50000000, ONCE_MS = 30000 };
     VkExecDraw *D = ex->draw;
     const VkPipeInfo *info = NULL;
     const char *why = NULL;
     uint32_t ms = 0;
     int pending = 0;
     if (once > 0) {
-        ms = ONESHOT_WAIT_MS, why = "one-shot, shader";
+        ms = ONCE_MS, why = "one-shot, shader";
     } else if (wide && pipe_skip_mode() < 2) {
         uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
         if (D->wait_frame != frame) D->wait_frame = frame, D->wait_left_ns = WIDE_NS;
@@ -1606,7 +1366,7 @@ static const VkPipeInfo *find_pipeline(VkExec *ex, const VkPipeState *s, const G
         perf_count(PERF_CNT_ONESHOT_WAIT);
         why = "one-shot";
         if (!t0) t0 = kern_now_ns();
-        p = vk_pipeline_graphics_async(s, key_fs, &info, &pending, ONESHOT_WAIT_MS);
+        p = vk_pipeline_graphics_async(s, key_fs, &info, &pending, ONCE_MS);
     }
     double waited = t0 ? (double)(kern_now_ns() - t0) / 1e6 : 0;
     static int logged;
@@ -1785,8 +1545,7 @@ static struct {
     uint32_t ndesc, cdesc;
     NVNbufferRange vin[17];      // the vertex ranges MQ.vb[nvb - 1] was resolved from, under vk_mem_gen vgen
     uint64_t vgen;
-    float sup_in[SUP_IN];        // the support buffer last filled for the list and its inputs
-    VkDescriptorBufferInfo sup;
+    VksuKept support;
     float par_in[4];             // the fragment shader's parameters last written and their inputs
     VkDescriptorBufferInfo par;
     VkDescriptorSetLayout aset_layout[2];   // the last allocated set per set number, with its descriptors
@@ -1835,7 +1594,7 @@ static void mo_begin(VkExec *ex, uint64_t frame) {
     memset(MF, 0, sizeof MF);
     MQ.frame = frame, MQ.fence = ex->fence, MQ.depth_fmt = ex->depth.format;
     memset(MQ.vin, 0, sizeof MQ.vin);
-    MQ.vgen = 0, MQ.sup.buffer = MQ.par.buffer = VK_NULL_HANDLE;
+    MQ.vgen = 0, MQ.par.buffer = VK_NULL_HANDLE, vksu_forget(&MQ.support);
     memset(MQ.aset, 0, sizeof MQ.aset);
 }
 
@@ -1883,18 +1642,9 @@ static int mo_desc(VkExec *ex, const VkPipeInfo *info, MoDraw *q) {
         const GfxShaderRes *r = b->res;
         uint32_t cnt = b->count ? b->count : 1;
         VkDescSlot *o = &d[nd];
-        int st = nvn_stage_of(b->stage);
+        int st = b->stage == GFX_STAGE_VS ? NVN_STAGE_VS : NVN_STAGE_FS;     // it is a draw
         if (b->kind == VK_PIPE_SUPPORT) {
-            float in[SUP_IN];
-            support_in(ex, in);
-            if (!MQ.sup.buffer || memcmp(in, MQ.sup_in, sizeof in)) {
-                VkBuffer sb;
-                VkDeviceSize so;
-                support_fill(scratch(ex, SUPPORT_BYTES, &sb, &so), in);
-                MQ.sup = (VkDescriptorBufferInfo){sb, so, SUPPORT_BYTES};
-                memcpy(MQ.sup_in, in, sizeof in);
-            }
-            o->buffer = MQ.sup;
+            o->buffer = vksu_block(&MQ.support, ex);
         } else if (b->kind == GFX_RES_UBO) {
             for (uint32_t k = 0; k < cnt; k++) o[k].buffer = ubo_info(ex, st, r->slot + (int)k, &(int){0});
         } else if (b->kind == GFX_RES_SSBO && !(r->flags & 1)) {   // read only: instance data of foliage and such
@@ -2147,65 +1897,66 @@ static int mo_relax(void) {
     return on;
 }
 
-// The banks mo_prev_block leaves at this frame's block (TOTK_MVPREV_SKIP, bit n: cn; default c9 and c11, see there).
-static uint32_t mo_skip(void) {
-    static long skip = -2;
-    if (skip == -2) {
-        const char *e = cfg_get("TOTK_MVPREV_SKIP");
-        skip = e && *e ? strtol(e, NULL, 16) : 1L << 9 | 1L << 11;
+// Settings of the tests that name banks: hex, bit n is cn.
+enum { BANKS_SKIP, BANKS_TRUST, BANKS_ONLY, BANKS_EXACT, BANKS_SETTINGS };
+static uint32_t mo_banks(int which) {
+    static const struct { const char *name; uint32_t otherwise; } S[BANKS_SETTINGS] = {
+        [BANKS_SKIP] = {"TOTK_MVPREV_SKIP", 1u << 9 | 1u << 11},        // keep this frame's block (mo_prev_block says why)
+        [BANKS_TRUST] = {"TOTK_MVPREV_TRUST", 0},                       // the copy found is taken without a look at it
+        [BANKS_ONLY] = {"TOTK_MVOBJ_ONLY", ~0u},                        // only draws whose position reads no others, but for c4
+        [BANKS_EXACT] = {"TOTK_MVOBJ_EXACT", 0},                        // only draws whose position reads just these
+    };
+    static struct { int read; uint32_t banks; } kept[BANKS_SETTINGS];
+    if (!kept[which].read) {
+        const char *own = cfg_get(S[which].name);
+        kept[which].banks = own && *own ? (uint32_t)strtoul(own, NULL, 16) : S[which].otherwise, kept[which].read = 1;
     }
-    return (uint32_t)skip;
+    return kept[which].banks;
 }
 
-// Last frame's copy of a block, accepted when it is this frame's block a little changed (mo_similar,
-// which see): a block of another object the address rule found would make motion up. 1 and *out: found (the block itself
-// when it is unchanged, *changed 0); 0: none, the draw keeps this frame's block there.
+// Where the block bound at u (binding index: bank - 3) was last frame, for the vertex shader that draws again. 1: it is in
+// *out, and *changed says whether it is another now; 0: not known, and the draw keeps this frame's.
+//
+// Finding it goes by addresses (vk_mvprev_find), and an address may have had another object's block a frame ago. So what is
+// found is taken only if it could be the same thing a little later (mo_similar). That does not help with c9 and c11 of the
+// draws that read c4 c7 c9 c11 (walls, cliffs, arches): under a still camera the copies gave them several pixels of motion,
+// 34 % of the picture (TOTK_MV_CHECK, those draws alone). Without c11 it was 0.8 %, but c9 still changed in 120 draws of
+// every frame, and with Link stopped at a cliff 40-77 % of the picture got 1-3 pixels, one way and then the other. Without
+// both the runs with turns are as good. Why their copies are wrong is not known.
 static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo *out, int *changed) {
-    uint64_t max = vkbf_limits()->uniform_max, n = u->size < max ? u->size : max, pa;
-    int how;
+    const VkbfLimits *limits = vkbf_limits();
+    uint32_t bank = (uint32_t)index + 3;
+    uint64_t was, size = u->size < limits->uniform_max ? u->size : limits->uniform_max;
+    int how = MVPREV_NONE, counted = index >= 0 && index < 14;
     *changed = 0;
-    // c9 and c11 keep this frame's block. With the copies the address rule finds for c11 and last frame's c9, the
-    // c4 c7 c9 c11 draws (walls, cliffs, arches) got several pixels of motion under a still camera (TOTK_MV_CHECK,
-    // those draws alone: 34 % of the picture moving; with c11 kept, 0.8 %). With c11 kept, their c9 still changes every
-    // frame while nothing moves (the check's per-draw line: about 120 such draws a frame changed in c9 alone), the
-    // object scale the picture shows is 0.6-0.8 of theirs, and with Link stopped against a cliff 40-77 % of the picture
-    // got 1-3 px of motion that flipped direction, three times the warp error of the camera's vectors. With c9 kept too,
-    // the turning run is as good (object warp error 0.46 of the camera's). Why their copies are wrong is not known.
-    // TOTK_MVPREV_SKIP=<hex bank mask> (test) replaces the default a00 (bit n: cn).
-    if (mo_skip() >> (index + 3) & 1) return 0;
-    uint64_t c0 = __builtin_ia32_rdtsc();
-    int found = vk_mvprev_find(index, u->addr, u->size, &pa, &how);
-    uint64_t c1 = __builtin_ia32_rdtsc();
-    MO.cyc[0] += c1 - c0, MO.ncyc++, MO.big += n;
-    if (index >= 0 && index < 14) MO.lk[index][found ? how : MVPREV_NONE]++;
-    if (!found) return 0;
-    // bound at the same address last frame: not written again, this frame's copy
-    if (how == MVPREV_SELF) return vk_usnap_find(pa, n, UINT32_MAX, vkbf_limits()->uniform_align, out, NULL);
-    const uint8_t *old, *cur;   // last frame's from last frame's snapshot (vk_usnap_prev), this frame's
-    if (!vk_usnap_prev(pa, n, vkbf_limits()->uniform_align, out, &old)) return 0;
-    if (vk_mvprev_checking()) {   // the neighbour copy the snapshot took before last frame's was kept: the same bytes?
-        const uint8_t *nb = vk_usnap_bytes(pa, n);
-        if (nb) MO.pv_cmp++, MO.pv_diff += memcmp(nb, old, n) != 0;
+    if (mo_banks(BANKS_SKIP) >> bank & 1) return 0;
+
+    uint64_t t0 = __builtin_ia32_rdtsc();
+    if (!vk_mvprev_find(index, u->addr, u->size, &was, &how)) how = MVPREV_NONE;
+    uint64_t t1 = __builtin_ia32_rdtsc();
+    MO.cyc[0] += t1 - t0, MO.ncyc++, MO.big += size;
+    if (counted) MO.lk[index][how]++;
+    if (how == MVPREV_NONE) return 0;
+    // At the same address, and nobody wrote there since: what is there now is right
+    if (how == MVPREV_SELF) return vk_usnap_find(was, size, UINT32_MAX, limits->uniform_align, out, NULL);
+
+    const uint8_t *then, *now = vk_usnap_bytes(u->addr, size);
+    if (!vk_usnap_prev(was, size, limits->uniform_align, out, &then)) return 0;
+    if (vk_mvprev_checking()) {     // this frame's snapshot may have the old place too: are the two the same?
+        const uint8_t *neighbour = vk_usnap_bytes(was, size);
+        MO.pv_cmp += neighbour != NULL, MO.pv_diff += neighbour && memcmp(neighbour, then, size);
     }
-    cur = vk_usnap_bytes(u->addr, n);
-    uint64_t c2 = __builtin_ia32_rdtsc();
-    MO.cyc[1] += c2 - c1;
-    if (!cur) return 0;
-    static long trust = -2;   // TOTK_MVPREV_TRUST=<hex bank mask> (test): the copy found is taken without the check
-    if (trust == -2) {
-        const char *e = cfg_get("TOTK_MVPREV_TRUST");
-        trust = e && *e ? strtol(e, NULL, 16) : 0;
-    }
-    if (trust >> (index + 3) & 1) {
-        *changed = memcmp(cur, old, n) != 0;
-        return 1;
-    }
-    int matrix = RT_KNOB_ON(mo_relax()) && (index == 2 || index == 4);   // c5 bones, c7 place
-    uint64_t cn = matrix && index == 4 && n > 48 ? 48 : n;               // the place: its 3x4 matrix alone
-    int r = mo_similar(cur, old, cn, changed, matrix ? (how == MVPREV_SIDE ? 2 : 1) : 0);
-    MO.cyc[2] += __builtin_ia32_rdtsc() - c2;
-    if (!r && index >= 0 && index < 14) MO.lk[index][4]++;
-    return r;
+    uint64_t t2 = __builtin_ia32_rdtsc();
+    MO.cyc[1] += t2 - t1;
+    if (!now) return 0;
+    if (mo_banks(BANKS_TRUST) >> bank & 1) return *changed = memcmp(now, then, size) != 0, 1;
+    // Bones and places are matrices, which may move further than other blocks change. Of a place only the matrix counts.
+    enum { MATRIX = 48 };
+    int relax = (bank == 5 || bank == 7) && RT_KNOB_ON(mo_relax()) ? how == MVPREV_SIDE ? 2 : 1 : 0;
+    int same = mo_similar(now, then, relax && bank == 7 && size > MATRIX ? MATRIX : size, changed, relax);
+    MO.cyc[2] += __builtin_ia32_rdtsc() - t2;
+    if (counted && !same) MO.lk[index][4]++;
+    return same;
 }
 
 // mo_prev_block once per block and list: many draws share their blocks (the scene's c14, a model's c7 and c9 across
@@ -2226,6 +1977,49 @@ static int mo_prev_cached(int index, const p_bind_buf *u, VkDescriptorBufferInfo
     return r;
 }
 
+// What is known of a vertex shader: whether what it draws can move by itself. Told by the banks (bit n: cn) its position
+// comes from.
+enum { CAMERA = 4, BONES = 5, PLACE = 7 };
+typedef struct {
+    const GfxShader *of, *again;        // the game's; the same code that gives last frame's position as well
+    uint32_t banks;
+    enum { MO_UNKNOWN, MO_STAYS, MO_CAMERA, MO_MOVES } use;     // reads no object's bank; no position from one worth it
+} MoShader;
+
+// Asked for every draw of the scene, most of which stay: a table, so that their resources are not read each time.
+static MoShader *mo_shader(const GfxShader *of) {
+    static MoShader table[4096];
+    MoShader *s = &table[(uint64_t)(uintptr_t)of * 0x9E3779B97F4A7C15ull >> 52];
+    if (s->of == of) return s;
+    const GfxShaderRes *blocks;
+    int n = gfx_shader_resources(of, GFX_RES_UBO, &blocks);
+    *s = (MoShader){.of = of, .use = MO_STAYS};
+    for (int i = 0; i < n; i++)
+        if (blocks[i].slot >= 3 && blocks[i].slot <= 16 && blocks[i].slot != CAMERA) s->use = MO_UNKNOWN;
+    return s;
+}
+
+// Finds out the rest; 0: the translator is still at it.
+static int mo_shader_again(VkExec *ex, MoShader *s) {
+    static int without_camera = -1, all;
+    if (without_camera < 0) all = rt_knob("MVOBJ_ALL", "0"), without_camera = rt_knob("MVOBJ_NOC4", "0");      // both for tests
+    int has, pending = 0;
+    const GfxShader *again = vks_shader(ex, NVN_STAGE_VS, VKS_LATER, 1, &has, &pending);
+    if (!again || pending) return 0;
+    GfxShaderIo io[32];
+    int gives = (gfx_shader_outputs(again, io) & ~gfx_shader_outputs(s->of, io)) != 0;
+    s->again = again;
+    s->banks = gives ? gfx_shader_mvprev_banks(again) & 0x1fff8 : 0;
+    // An object's own blocks are its bones, its place and c6. Terrain and grass have c14 to c16 instead and gained nothing:
+    // while turning, an object warp error of 0.112 against 0.113 with the camera's motion (TOTK_MV_CHECK), for half of all the
+    // draws. A position without the scene's camera has a view of its own, at a new address every frame: last frame's is
+    // not found, and without the camera's motion the error was 6.2 pixels instead of 1.7.
+    uint32_t own = s->banks & (all ? ~(1u << CAMERA) : 1u << BONES | 1u << 6 | 1u << PLACE);
+    s->use = own && (s->banks >> CAMERA & 1 || without_camera) ? MO_MOVES : MO_CAMERA;
+    vk_mvprev_want(s->use == MO_MOVES ? (s->banks & ~(1u << CAMERA) & ~mo_banks(BANKS_SKIP)) >> 3 : 0);
+    return 1;
+}
+
 static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSize ib_off, uint64_t t0) {
     VkExecDraw *D = ex->draw;
     const VkPipeState *st = vkd_recorded(D->state);
@@ -2236,75 +2030,25 @@ static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSi
     // solid geometry only, which tests and writes the scene depth: effects, particles and screen quads write none, and
     // drawn again they would put their motion on the surfaces behind them (DLSS takes those from the surface)
     if (!st->ds.dt || !st->ds.dw) return;
-    // per vertex shader, kept: whether it reads a user bank besides the camera's (c4), so may move on its own; its
-    // variant (the translation of the same code and answers) with the banks the position depends on; whether the
-    // filters below take it (pass); and the binding indices whose last-frame blocks it looks up (look, bit n: index n =
-    // bank n + 3). The memo comes first: most scene draws are not candidates, and the shader's resource list was read for
-    // each of them.
-    static struct { const GfxShader *of, *vs; uint32_t banks, look; uint8_t reads, pass; } vmemo[4096];
-    const GfxShader *of = st->vs;
-    uint32_t vi = (uint32_t)((uintptr_t)of * 0x9E3779B97F4A7C15ull >> 52);
-    if (vmemo[vi].of == of && !vmemo[vi].reads) return;
-    if (vmemo[vi].of != of) {
-        const GfxShaderRes *ur;
-        int nu = gfx_shader_resources(of, GFX_RES_UBO, &ur), reads = 0;
-        for (int i = 0; i < nu; i++) reads |= ur[i].slot >= 3 && ur[i].slot <= 16 && ur[i].slot != 4;
-        if (!reads) {
-            vmemo[vi].of = of, vmemo[vi].vs = NULL, vmemo[vi].banks = vmemo[vi].look = 0, vmemo[vi].reads = 0;
-            return;
-        }
-    }
+    MoShader *shader = mo_shader(st->vs);
+    if (shader->use == MO_STAYS) return;
     MO.cand++;
     uint64_t tp = t0 ? kern_now_ns() : 0;
     if (t0) MO.ns_part[0] += tp - t0, MO.n_part[0]++;
     uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
     if (MQ.frame != frame || MQ.fence != ex->fence || MQ.depth_fmt != z->format) mo_begin(ex, frame);
-    if (vmemo[vi].of != of) {
-        int has, pending = 0;
-        const GfxShader *v = vks_shader(ex, NVN_STAGE_VS, VKS_LATER, 1, &has, &pending);
-        if (!v || pending) {
-            MO.building++;
-            return;
-        }
-        GfxShaderIo io[32];
-        uint32_t extra = gfx_shader_outputs(v, io) & ~gfx_shader_outputs(of, io);
-        uint32_t banks = extra ? gfx_shader_mvprev_banks(v) & 0x1fff8u : 0;
-        // a position without the scene camera (c4) has a view of its own (c8 c9 c10 [c13]: its c8 is at a new address
-        // every frame, last frame's is never found): drawn again it would get this frame's view and no camera motion
-        // (TOTK_MV_CHECK while turning: 6.2 px end-point error against the camera vectors' 1.7)
-        static int noc4 = -1;
-        if (noc4 < 0) noc4 = rt_knob("MVOBJ_NOC4", "0");   // TOTK_MVOBJ_NOC4=1 (test): drawn again all the same
-        // only positions that read an object's own blocks: bones (c5), place (c7) or c6. The rest (terrain and grass:
-        // c14 c15 c16, with or without c9) measured no better than the camera's motion (TOTK_MV_CHECK, turning, those
-        // draws alone: object warp error 0.112 against the camera's 0.113, the object part 0.4 of what the picture
-        // shows) and were half the draws checked and listed. TOTK_MVOBJ_ALL=1 (test) takes them again.
-        static int all = -1;
-        if (all < 0) all = rt_knob("MVOBJ_ALL", "0");
-        int pass = banks & ~(1u << 4) && (banks >> 4 & 1 || noc4) && (all || banks & (1u << 5 | 1u << 6 | 1u << 7));
-        uint32_t look = pass ? (banks & ~(1u << 4) & ~mo_skip()) >> 3 : 0;   // binding index = bank - 3
-        vmemo[vi].of = of, vmemo[vi].vs = v, vmemo[vi].banks = banks, vmemo[vi].look = look;
-        vmemo[vi].reads = 1, vmemo[vi].pass = (uint8_t)pass;
-        vk_mvprev_want(look);
+    if (shader->use == MO_UNKNOWN && !mo_shader_again(ex, shader)) {
+        MO.building++;
+        return;
     }
-    if (!vmemo[vi].pass) {
+    if (shader->use == MO_CAMERA) {
         MO.no_out++;
         return;
     }
-    const GfxShader *vs = vmemo[vi].vs;
-    uint32_t banks = vmemo[vi].banks;
-    // TOTK_MVOBJ_ONLY=<hex bank mask> (test): only draws whose position reads no bank outside the mask (bit n: cn)
-    static long only = -2;
-    if (only == -2) {
-        const char *e = cfg_get("TOTK_MVOBJ_ONLY");
-        only = e && *e ? strtol(e, NULL, 16) : -1;
-    }
-    if (only >= 0 && banks & ~(uint32_t)only & ~(1u << 4)) return;
-    static long exact = -2;   // TOTK_MVOBJ_EXACT=<hex bank mask> (test): only draws with exactly these position banks
-    if (exact == -2) {
-        const char *e = cfg_get("TOTK_MVOBJ_EXACT");
-        exact = e && *e ? strtol(e, NULL, 16) : -1;
-    }
-    if (exact >= 0 && banks != (uint32_t)exact) return;
+    const GfxShader *vs = shader->again;
+    uint32_t banks = shader->banks;
+    if (banks & ~(mo_banks(BANKS_ONLY) | 1u << CAMERA)) return;
+    if (mo_banks(BANKS_EXACT) && banks != mo_banks(BANKS_EXACT)) return;
     mo_mask_note(banks, st->vs);
     // last frame's camera and blocks; held still when none of the position's blocks changed (most of the scenery)
     VkDescriptorBufferInfo cam, prevb[17];
