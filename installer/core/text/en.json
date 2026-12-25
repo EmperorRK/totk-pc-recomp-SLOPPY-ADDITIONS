@@ -17,6 +17,10 @@
  "files": "Files",
  "dest": "Install in",
  "language": "Language",
+ "fonts": "Fonts",
+ "choose_firmware": "Choose the firmware folder",
+ "fonts_missing": "Chinese and Korean text needs fonts from your console. They are in its firmware: a folder with many .nca files.",
+ "fonts_wrong": "That folder holds no firmware. It should be a folder with many .nca files.",
  "change": "Change",
  "version": "Version",
  "work_head": "Installing",
@@ -50,6 +54,7 @@
  "part_kit": "Build tools",
  "part_dlss": "NVIDIA DLSS",
  "part_fsr": "AMD FSR 4",
+ "part_fonts": "Fonts",
  "part_verify": "Checking the game data",
  "part_finish": "Finishing",
  "part_shortcut": "Shortcut",
@@ -129,6 +134,9 @@
  "bad_mod_code": ["The code of your mods was left out", "The game was built without it, and those mods stay off. The log says which one did not work."],
  "bad_zgw": ["The ZGW changes could not be made", "ZGW itself works. Only its look without cel shading is missing."],
  "bad_ground": ["The ground of a texture pack was not corrected", "The pack works, but may show faint lines on the ground."],
+ "bad_fonts_needed": ["The fonts for Chinese and Korean are missing", "The game stops without them. Run Setup again with your console's firmware folder, or choose another language."],
+ "bad_firmware": ["The fonts could not be read", "The firmware folder is not complete, or a file in it is damaged. The game stops with Chinese or Korean text until they are there."],
+ "bad_firmware_keys": ["The keys do not fit the firmware", "The fonts could not be read. Make the keys file from your console again, or choose older firmware."],
  "bad_shortcut": ["The shortcut could not be made", "Start the game from its folder."],
  "bad_unexpected": ["Something went wrong", "Setup did not expect this. The log says more."]
 }

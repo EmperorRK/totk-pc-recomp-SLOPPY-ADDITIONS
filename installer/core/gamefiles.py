@@ -24,7 +24,7 @@ REASONS = ('not_a_package', 'damaged', 'keys_unreadable', 'keys_no_header_key', 
 UNIT = 0x200             # the size sectors and section borders are counted in
 HEADER = 0xC00
 BLOCK = 4 << 20          # how much is read at a time
-PROGRAM, CONTROL = 0, 2  # an archive's content type
+PROGRAM, CONTROL, DATA = 0, 2, 4      # an archive's content type
 PLAIN, COUNTER, COUNTER_PATCH = 1, 3, 4   # a section's encryption
 TABLE_NODE = 0x4000      # one page of an update's lookup tables
 

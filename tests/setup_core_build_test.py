@@ -15,7 +15,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer.core import buildparts, finishparts, gameparts, gamefiles, modparts, shapes  # noqa: E402
+from installer.core import buildparts, finishparts, fontparts, gameparts, gamefiles, modparts, shapes  # noqa: E402
 from installer.core.engine import Engine, Failed, Part  # noqa: E402
 
 TEXT = json.loads((ROOT / 'installer/core/text/en.json').read_text(encoding='utf-8'))
@@ -170,6 +170,27 @@ class BuildTest(unittest.TestCase):
             with self.assertRaises(Failed) as caught:
                 Engine(game, [gameparts.Data(source)]).run()
             self.assertEqual(caught.exception.reason, 'files_needed')
+
+    def test_fonts(self):
+        def font(start=0x00010000, mask=0x12345678, more=0):
+            words = (0x7F9A0218, 8, start, 5)
+            return b''.join((word ^ mask).to_bytes(4, 'big') for word in words) + bytes(more)
+        self.assertTrue(fontparts.is_font(font()) and fontparts.is_font(font(0x4F54544F, 7)))
+        self.assertFalse(fontparts.is_font(font(5)) or fontparts.is_font(font(more=1)) or fontparts.is_font(b''))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            part, engine = fontparts.Fonts(None, None), lambda part: Engine(tmp, [part]).run()
+            self.assertEqual(engine(part)['fonts'].reason, 'fonts_needed')
+            (tmp / 'prod.keys').write_text('header_key = ' + '00' * 32)
+            (tmp / 'firmware').mkdir()
+            (tmp / 'firmware' / 'a.nca').write_bytes(bytes(0xC00))
+            self.assertEqual(engine(fontparts.Fonts(tmp / 'firmware', tmp / 'prod.keys'))['fonts'].reason, 'firmware_keys')
+            for name in part.outputs:
+                (tmp / name).parent.mkdir(exist_ok=True)
+                (tmp / name).write_bytes(font())
+            self.assertEqual(engine(part), {})          # an earlier Setup's stay
+            (tmp / part.outputs[2]).write_bytes(b'broken')
+            self.assertTrue(fontparts.there(tmp))
 
     def test_own_keys_draw_the_prompts_again(self):
         with tempfile.TemporaryDirectory() as tmp:

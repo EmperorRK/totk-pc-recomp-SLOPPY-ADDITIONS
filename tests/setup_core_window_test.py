@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from installer.companion import instance  # noqa: E402
 from installer.core import pickers, window  # noqa: E402
+from installer.core import fontparts  # noqa: E402
 from installer.core.engine import Failed, Part  # noqa: E402
 
 
@@ -82,6 +83,25 @@ class WindowTest(unittest.TestCase):
         self.assertIn('game', json.loads((self.tmp / 'state/setup.json').read_text())['dest'])
         self.assertEqual(window.Setup(self.tmp / 'state').language, 'ja')
         self.assertTrue(self.app.should_exit() in (True, False))
+
+    def test_fonts_for_chinese_and_korean(self):
+        self.look()
+        self.assertIsNone(self.until('files')['fonts'])
+        self.assertEqual(self.call('/do', {'what': 'choose', 'language': 'ko'})['fonts'], 'missing')
+        empty, firmware = self.tmp / 'empty', self.tmp / 'Firmware' / '18'
+        empty.mkdir()
+        self.call('/path', {'what': 'firmware', 'path': str(empty)})
+        self.assertEqual(self.call()['fonts'], 'wrong')
+        (firmware / '0a.nca').mkdir(parents=True)
+        (firmware / '0a.nca' / '00').write_bytes(b'x')
+        (firmware / '0b.nca').write_bytes(b'x')
+        self.assertEqual(len(fontparts.archives(firmware)), 2)
+        self.call('/path', {'what': 'firmware', 'path': str(firmware)})
+        self.assertEqual(self.call()['fonts'], 'firmware')
+        # Beside the game files it is found without being asked for
+        self.app.setup.firmware = None
+        self.look()
+        self.assertEqual(self.until('files')['firmware'], str(firmware))
 
     def test_stop_and_a_second_setup(self):
         self.part.gate = threading.Event()

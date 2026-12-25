@@ -15,7 +15,7 @@ from pathlib import Path
 
 from ..companion import browser, instance, paths, placement, saves, server
 from ..companion.server import Raw, route
-from . import buildparts, checks, find, finishparts, gameparts, modparts, pickers, shapes
+from . import buildparts, checks, find, finishparts, fontparts, gameparts, modparts, pickers, shapes
 from .engine import LOG, RECORD, Engine, Failed, Stopped, read_json, write_json
 
 NAME = 'TotK Recomp'
@@ -41,6 +41,8 @@ def parts_for(setup):
             continue            # a release from before it
         place = (dest,) if issubclass(part, (buildparts._Code, modparts._ModPatch, shapes.Shapes)) else ()
         parts.append(part(kit, version, setup.language, *place))
+    if setup.language in fontparts.NEED or setup.firmware:
+        parts.append(fontparts.Fonts(setup.firmware, setup.found.get('keys')))
     parts += [part() for name, part in (('dlss', finishparts.Dlss), ('fsr', finishparts.Fsr)) if setup.extras.get(name)]
     return [*parts, finishparts.Verify(find.expected(version)['romfs']),
             finishparts.Finish(kit, version, setup.language, setup.found)]
@@ -59,7 +61,7 @@ class Setup:
         self.extras = {**default_extras(), **{k: bool(v) for k, v in (saved.get('extras') or {}).items() if k in EXTRAS}}
         self.rows, self.engine, self.image, self.warnings = {}, None, None, []
         self.changed = self.watch = lambda *_: None
-        self.firmware = None
+        self.firmware = saved.get('firmware')
         self.kit = Path(__file__).resolve().parents[2]
 
     def view(self):
@@ -69,11 +71,20 @@ class Setup:
                     'language': self.language, 'languages': {k: v[0] for k, v in LANGUAGES.items()},
                     'extras': self.extras, 'version': found.get('version'), 'versions': list(found.get('updates') or {}),
                     'files': {k: found.get(k) for k in ('base', 'update', 'keys')}, 'problem': self.problem,
-                    'cover': bool(self.image), 'parts': list(self.rows.values()), 'warnings': self.warnings}
+                    'fonts': self.fonts(), 'firmware': self.firmware, 'cover': bool(self.image), 'parts': list(self.rows.values()), 'warnings': self.warnings}
+
+    def fonts(self):
+        """Where the fonts of a Chinese or Korean game come from: there, firmware, wrong (that folder is none) or missing.
+        None when the language does without."""
+        if self.page != 'files' or self.language not in fontparts.NEED:
+            return None
+        if self.firmware:
+            return 'firmware' if fontparts.archives(self.firmware) else 'wrong'
+        return 'there' if fontparts.there(self.dest) else 'missing'
 
     def remember(self):
         write_json(self.state / 'setup.json', {'places': self.places, 'dest': self.dest, 'language': self.language,
-                                               'extras': self.extras})
+                                               'extras': self.extras, 'firmware': self.firmware})
 
     # ---- what the player does
 
@@ -89,8 +100,10 @@ class Setup:
             image = None
             if found['base'] and found['keys']:
                 image = find.cover(found['base'], found['keys'], LANGUAGES[self.language][1])
+            firmware = self.firmware or fontparts.beside(places)
             with self.guard:
                 self.places, self.found, self.image = [str(p) for p in places], found, image
+                self.firmware = firmware
                 self.problem = found['problems'][0] if found['problems'] else None
                 self.page = 'bad' if self.problem else 'files'
                 self.remember()
@@ -102,12 +115,14 @@ class Setup:
                 self.busy = False
             self.changed()
 
-    def choose(self, dest=None, language=None, version=None, extras=None):
+    def choose(self, dest=None, language=None, version=None, extras=None, firmware=None):
         with self.guard:
             if self.page == 'work':
                 return
             if dest:
                 self.dest = str(own_folder(dest))
+            if firmware:
+                self.firmware = str(firmware)
             if language in LANGUAGES:
                 self.language = language
             for name, on in (extras or {}).items():
@@ -405,7 +420,7 @@ def _pick(app, query, body):
         else:
             start = setup.places[0] if setup.places else None
             start = start if start and os.path.isdir(start) else os.path.dirname(start or '')
-            chosen = (pickers.folder if what == 'folder' else pickers.files)(title, start)
+            chosen = (pickers.folder if what in ('folder', 'firmware') else pickers.files)(title, start)
     except pickers.NoPicker as error:
         return 200, {'none': True, 'why': str(error)}
     finally:
@@ -426,8 +441,8 @@ def _path(app, query, body):
 
 def use(setup, what, chosen):
     if chosen:
-        if what == 'dest':
-            setup.choose(dest=chosen[0])
+        if what in ('dest', 'firmware'):
+            setup.choose(**{what: chosen[0]})
         else:
             if what == 'files':     # one at a time is fine: the new ones join what was chosen before
                 chosen = list(dict.fromkeys([*chosen, *(p for p in setup.places if os.path.isfile(p))]))

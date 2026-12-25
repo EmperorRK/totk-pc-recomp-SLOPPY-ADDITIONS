@@ -51,7 +51,7 @@ function head(title, words, buttons, dim = true) {
 async function pick(what) {
   if (opening) return;
   opening = true; note = ''; draw();
-  const answer = await call('/pick', { what, title: say(what === 'dest' ? 'dest' : what === 'folder' ? 'choose_folder' : 'choose_files') });
+  const answer = await call('/pick', { what, title: say({ dest: 'dest', folder: 'choose_folder', firmware: 'choose_firmware' }[what] || 'choose_files') });
   opening = false;
   if (answer.none) { typing = what; note = say('no_picker'); }
   draw();
@@ -104,13 +104,16 @@ const pages = {
     el('dl', '', row('base', say('base_what')), row('update', say('update_what')), row('keys', say('keys_what')))],
 
   files: () => [
-    head(say('files_head', { version: view.version }), view.busy ? say('looking') : say('files_text'), [button('main', 'install', () => act('install'))]),
+    head(say('files_head', { version: view.version }), view.busy ? say('looking') : say('files_text'),
+      [['missing', 'wrong'].includes(view.fonts) ? button('main', 'choose_firmware', () => pick('firmware')) : button('main', 'install', () => act('install'))]),
     typing ? pathForm() : null,
     el('dl', '',
       row('files', view.places.join('\n'), button('link', 'change', () => act('start'), 'files')),
       view.versions.length > 1 ? row('version', choice('version', view.versions.map(v => [v, v]), view.version)) : null,
       row('dest', view.dest, button('link', 'change', () => pick('dest'), 'dest')),
       row('language', choice('language', Object.entries(view.languages), view.language)),
+      ['missing', 'wrong'].includes(view.fonts) ? row('fonts', say('fonts_' + view.fonts), null, 'warn')
+        : view.fonts === 'firmware' ? row('fonts', view.firmware, button('link', 'change', () => pick('firmware'), 'fonts')) : null,
       row('extras', Object.entries(view.extras).map(extra)))],
 
   work: () => {
