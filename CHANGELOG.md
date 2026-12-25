@@ -101,7 +101,9 @@ Highlights:
 - **ZGW:** four more patches, chest mimics to choose, and poses on a key.
 - **Ray tracing:** smoother shadows on faces and legs, no more shade from hidden caves and no black patches in the grass.
 - **Companion:** share your mods as a list, start a profile from the desktop, and use a controller.
-- **Fixes:** steady armor effect icons, no more square blocks on lava falls, and no white patches on hair in the inventory.
+- **Auto-attach on a button:** press A while aiming to take the material off the arrow or put it back on.
+- **Fixes:** the dream home shop goes past 15 rooms, steady armor effect icons, no more square blocks on lava falls, and
+  no white patches on hair in the inventory.
 
 - **Bigger dream home, fixed:** the shop still stopped at 15 rooms. With *Bigger dream home* on it now sells, previews and
   takes out rooms up to 128, and every room you take out appears. Your saves need no change.
