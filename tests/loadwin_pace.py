@@ -1,22 +1,20 @@
-"""Build tests/loadwin_pace.c and run the loading window's estimate and hearts through every pair of emulated starts.
+"""Build tests/loadwin_pace.c and run the loading window's clock and hearts through every pair of made-up starts.
 
     python tests/loadwin_pace.py [--cc path/to/clang] [--csv DIR]
 
-The harness compiles runtime/loadwin.c and runtime/loadwin_win.c as they are, so it runs on Windows only (the panel
-draws with GDI); elsewhere it says so and passes. --csv writes each pair's trace (t, share, shown, quarters, part,
-left).
+--csv writes each pair's trace (t, share, shown, quarters, part, left), to compare two versions.
 """
 import argparse
 import os
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MSYS_BIN = Path(r'C:\msys64\ucrt64\bin')
-FIRST = ['none', 'warm', 'cold', 'pipes', 'slowgame', 'slow4']
-SECOND = ['warm', 'cold', 'pipes', 'slowgame', 'slow4']
+STARTS = ['warm', 'cold', 'pipes', 'slowgame', 'slow4']
 
 
 def main():
@@ -24,9 +22,6 @@ def main():
     ap.add_argument('--cc', help='clang (default: from MSYS2 UCRT64 or PATH)')
     ap.add_argument('--csv', type=Path, help='folder for the traces')
     args = ap.parse_args()
-    if os.name != 'nt':
-        print('loadwin_pace: Windows only (the panel draws with GDI); nothing to run here')
-        return 0
     env = dict(os.environ)
     if MSYS_BIN.exists():
         env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
@@ -37,19 +32,19 @@ def main():
     work = ROOT / 'build' / 'test' / 'loadwin'
     work.mkdir(parents=True, exist_ok=True)
     exe = work / 'loadwin_pace.exe'
-    subprocess.check_call([cc, '-O1', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'runtime'),
-                           str(ROOT / 'tests' / 'loadwin_pace.c'), str(ROOT / 'runtime' / 'ui_text.c'), '-o', str(exe),
-                           '-lgdi32', '-luser32', '-ldwmapi'], env=env)
+    sources = [ROOT / 'tests/loadwin_pace.c', ROOT / 'runtime/start_clock.c', ROOT / 'runtime/hearts.c']
+    subprocess.check_call([cc, '-std=gnu17', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'runtime'),
+                           *map(str, sources), '-o', str(exe), *([] if os.name == 'nt' else ['-lm'])], env=env)
     if args.csv:
         args.csv.mkdir(parents=True, exist_ok=True)
-    failed = 0
-    for a in FIRST:
-        for b in SECOND:
-            cmd = [str(exe), a, b] + ([str(args.csv / f'{a}_{b}.csv')] if args.csv else [])
-            r = subprocess.run(cmd, env=env, capture_output=True, text=True)
-            print(r.stdout, end='')
-            failed += r.returncode != 0
-    print(f'loadwin_pace: {len(FIRST) * len(SECOND) - failed} of {len(FIRST) * len(SECOND)} pairs ok')
+    pairs = [(a, b) for a in ['none', *STARTS] for b in STARTS]
+    with ThreadPoolExecutor(6) as pool:
+        runs = list(pool.map(lambda p: subprocess.run([str(exe), *p, *([str(args.csv / f'{p[0]}_{p[1]}.csv')] if args.csv else [])],
+                                                      env=env, capture_output=True, text=True), pairs))
+    for r in runs:
+        print(r.stdout, end='')
+    failed = sum(r.returncode != 0 for r in runs)
+    print(f'loadwin_pace: {len(pairs) - failed} of {len(pairs)} pairs ok')
     return 1 if failed else 0
 
 

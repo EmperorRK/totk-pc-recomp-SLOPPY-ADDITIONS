@@ -1,278 +1,209 @@
-// Discord Rich Presence: "Playing TotK Recomp" with the elapsed play time in the player's Discord status, through
-// the local IPC of a running Discord client (platform.h's plat_ipc_*). Nothing leaves the machine but the activity
-// itself, and nothing is sent while TOTK_DISCORD_RPC is off (the default: the status is information about the
-// player's session). TOTK_DISCORD_APP_ID names the application whose name and artwork Discord shows — the default
-// is the project's own application, registered as "TotK Recomp"; a player who wants their own name or
-// art registers an application at discord.com/developers and puts its id in totk.ini — and TOTK_DISCORD_IMAGE the
-// key of its uploaded art asset. A run that plays with ZGW (mods.c mods_zgw_on) shows TOTK_DISCORD_ZGW_IMAGE instead, the
-// key of the ZGW logo uploaded to the same application, and "ZGW" as the status's second line.
+// Discord Rich Presence: while TOTK_DISCORD_RPC is on, the player's Discord status says that they play, which game
+// update and port version, whether ZGW runs, and since when. It goes over the local pipe of a Discord client on this
+// machine (platform.h plat_ipc_*, frames in discord_wire.c); nothing is sent while the setting is off, its default.
 //
-// One host thread owns the connection and never holds a virtual core (kernel.c: host work runs without one). It
-// re-reads the settings when cfg_version changes (a menu change reaches it within half a second), connects to the
-// first of Discord's discord-ipc-0..9 pipes that answers, and writes the activity again every 60 s: that write is
-// the keep-alive, and one that fails closes the connection and tries again 15 s later. Discord clears the status by
-// itself when the process ends and the pipe closes, so there is no shutdown path. Every answer frame is read and
-// discarded: unread, they would fill the pipe's buffer and block the client's writes.
+// TOTK_DISCORD_APP_ID is the application whose name and pictures Discord shows, TOTK_DISCORD_IMAGE the key of its
+// picture, TOTK_DISCORD_ZGW_IMAGE the picture of a run with ZGW. The id is never logged.
 //
-// The protocol is the documented IPC one (discord-rpc's src/rpc_connection.h): a frame is <opcode u32 little
-// endian><length u32><length bytes of JSON>, with Handshake 0, Frame 1, Close 2, Ping 3 and Pong 4. The handshake
-// (opcode 0) carries {"v":1,"client_id":...} and is answered by a Ready frame (opcode 1); every command,
-// SET_ACTIVITY here, is a frame (opcode 1) answered by one, and a Ping the client sends is echoed as a Pong. A
-// client that speaks another numbering (an early arRPC did) answers the handshake with a Close. --probe-discord
-// runs the same exchange once, without the game and without the setting being on.
+// One host thread owns everything. Twice a second it compares what the status should be with what the client was told:
+//   - off: no connection. Discord removes the status when the connection ends, so ending the process needs no call.
+//   - another application id: a new connection, because the handshake names the application.
+//   - another picture, or ZGW found after the first status: the status again, on the same connection.
+//   - nothing changed for a minute: the status again, which also shows whether the client is still there.
+// In between it reads what the client sent, so its pings are answered and its pipe never fills up.
+//
+// --probe-discord shows the status for ten seconds without the game and whatever the setting says.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cfg.h"
+#include "discord_wire.h"
 #include "host.h"
 #include "mods.h"
 #include "platform/platform.h"
 
-enum { OP_HANDSHAKE = 0, OP_FRAME = 1, OP_CLOSE = 2, OP_PING = 3, OP_PONG = 4 };
+enum { LOOK_MS = 500, ANSWER_MS = 2000, REPEAT_MS = 60000, RETRY_MS = 15000, PIPES = 10 };
 
-#define APP_ID_CAP 24    // a Discord snowflake: at most 20 digits
-#define IMAGE_KEY_CAP 64
-#define ANSWER_CAP 8192  // the Ready frame carries the client's config; a few KiB
+// ---- what to show
+typedef struct { char app[24], image[64], zgw_image[64]; } Settings;
 
-// A settings value that fits the JSON below without escaping: the app id is digits, an asset key letters, digits,
-// '_' and '-' (what Discord's developer portal accepts for an asset key).
-static int valid_app_id(const char *s) {
-    size_t n = strlen(s);
-    if (!n || n > 20) return 0;
-    for (const char *p = s; *p; p++)
-        if (*p < '0' || *p > '9') return 0;
-    return 1;
+static int is_id(const char *s) { return *s && strlen(s) <= 20 && strspn(s, "0123456789") == strlen(s); }
+
+static int is_key(const char *s) {   // what Discord's developer pages accept as the name of a picture
+    static const char ok[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+    return *s && strlen(s) < sizeof((Settings *)0)->image && strspn(s, ok) == strlen(s);
 }
 
-static int valid_image_key(const char *s) {
-    size_t n = strlen(s);
-    if (!n || n >= IMAGE_KEY_CAP) return 0;
-    for (const char *p = s; *p; p++)
-        if ((*p < 'a' || *p > 'z') && (*p < 'A' || *p > 'Z') && (*p < '0' || *p > '9') && *p != '_' && *p != '-')
-            return 0;
-    return 1;
-}
-
-// The setting's value, or its default when the value does not fit the protocol (logged: the player sees why their
-// own app does not show). Called on the presence thread and by the probe, after cfg_version changed or once.
-static void read_setting(const char *name, char *out, size_t cap, int (*valid)(const char *)) {
-    const char *v = cfg_value(name);
-    if (valid(v)) {
-        snprintf(out, cap, "%s", v);
-        return;
+// One setting into out. A value Discord cannot take is replaced by the default, and the log says so (without the value).
+static void setting(const char *key, int (*good)(const char *), char *out, size_t cap) {
+    const char *v = cfg_value(key);
+    if (!good(v)) {
+        v = cfg_meta(key)->def;
+        rt_log("discord: %s is not something Discord accepts; the default is used", key + strlen("TOTK_"));
     }
-    snprintf(out, cap, "%s", cfg_meta(name)->def);
-    rt_log("discord: %s does not fit what the Rich Presence protocol takes; using %s", name + strlen("TOTK_"), out);
+    snprintf(out, cap, "%s", v);
 }
 
-static void le32(uint8_t *at, uint32_t v) {
-    at[0] = (uint8_t)v, at[1] = (uint8_t)(v >> 8), at[2] = (uint8_t)(v >> 16), at[3] = (uint8_t)(v >> 24);
+static Settings settings_now(void) {
+    Settings s = {0};
+    setting("TOTK_DISCORD_APP_ID", is_id, s.app, sizeof s.app);
+    setting("TOTK_DISCORD_IMAGE", is_key, s.image, sizeof s.image);
+    setting("TOTK_DISCORD_ZGW_IMAGE", is_key, s.zgw_image, sizeof s.zgw_image);
+    return s;
 }
 
-static int write_frame(PlatIpc *p, uint32_t op, const char *json) {
-    uint8_t head[8];
-    le32(head, op);
-    le32(head + 4, (uint32_t)strlen(json));
-    return plat_ipc_write(p, head, sizeof head) && plat_ipc_write(p, json, strlen(json));
-}
-
-// One frame off the wire, its 8-byte header in as many reads as the peer made, then its payload; a payload longer
-// than cap-1 fills buf with its first cap-1 bytes and the rest is still consumed. *op gets the opcode; buf is
-// NUL-terminated. 1 on a whole frame, 0 when the deadline passed before any bytes arrived, -1 when the connection
-// broke or an incomplete frame timed out. Partial frame state is local, so that connection cannot be reused safely.
-static int read_one_frame(PlatIpc *p, uint32_t *op, char *buf, size_t cap, uint64_t deadline) {
-    uint8_t head[8];
-    size_t got = 0;
-    while (got < sizeof head) {
-        uint64_t now = plat_now_ms();
-        uint32_t left = deadline > now ? (uint32_t)(deadline - now) : 0;
-        int n = plat_ipc_read(p, head + got, sizeof head - got, left);
-        if (n < 0) return -1;
-        if (!n) {
-            if (plat_now_ms() >= deadline) return got ? -1 : 0;
-            continue;
-        }
-        got += (size_t)n;
-    }
-    *op = head[0] | head[1] << 8 | head[2] << 16 | (uint32_t)head[3] << 24;
-    uint32_t len = head[4] | head[5] << 8 | head[6] << 16 | (uint32_t)head[7] << 24;
-    size_t taken = 0;
-    char discard[1024];
-    while (taken < len) {
-        // Keep each fragment after the previous one. Once the retained prefix is full, consume the suffix elsewhere
-        // so the next frame stays aligned without overwriting the bytes the caller will use.
-        size_t room = taken < cap - 1 ? cap - 1 - taken : 0;
-        size_t chunk = room ? room : sizeof discard;
-        size_t want = len - taken > chunk ? chunk : len - taken;
-        uint64_t now = plat_now_ms();
-        uint32_t left = deadline > now ? (uint32_t)(deadline - now) : 0;
-        int n = plat_ipc_read(p, room ? buf + taken : discard, want, left);
-        if (n < 0) return -1;
-        if (!n) {
-            if (plat_now_ms() >= deadline) return -1;
-            continue;
-        }
-        taken += (size_t)n;
-    }
-    buf[taken < cap - 1 ? taken : cap - 1] = 0;
-    return 1;
-}
-
-// The next frame that is not a Ping: a Ping the client sent to see we are alive is echoed as a Pong with its own
-// payload, a Close (the client told us it is done) counts as a broken connection so the caller connects again
-// later. Same return values as read_one_frame; the deadline covers the whole exchange.
-static int read_frame(PlatIpc *p, uint32_t *op, char *buf, size_t cap, uint32_t ms) {
-    uint64_t deadline = plat_now_ms() + ms;
-    for (;;) {
-        int r = read_one_frame(p, op, buf, cap, deadline);
-        if (r != 1) return r;
-        if (*op == OP_PING) {
-            uint8_t head[8];
-            size_t n = strlen(buf);
-            le32(head, OP_PONG);
-            le32(head + 4, (uint32_t)n);
-            if (!plat_ipc_write(p, head, sizeof head) || !plat_ipc_write(p, buf, n)) return -1;
-            continue;
-        }
-        if (*op == OP_CLOSE) return -1;
-        return 1;
-    }
-}
-
-// The first of Discord's pipes that completes a handshake. NULL when no client is running or none answered in time;
-// the caller tries again later.
-static PlatIpc *connect_client(const char *app_id) {
-    for (int i = 0; i < 10; i++) {
-        char name[32], json[160];
-        snprintf(name, sizeof name, "discord-ipc-%d", i);
-        PlatIpc *p = plat_ipc_connect(name);
-        if (!p) continue;
-        snprintf(json, sizeof json, "{\"v\":1,\"client_id\":\"%s\"}", app_id);
-        if (!write_frame(p, OP_HANDSHAKE, json)) {
-            plat_ipc_close(p);
-            continue;
-        }
-        uint32_t op = 0;
-        char answer[ANSWER_CAP];
-        if (read_frame(p, &op, answer, sizeof answer, 2000) == 1 && op == OP_FRAME) return p;   // the Ready event
-        plat_ipc_close(p);   // this pipe answered but not with a Ready frame in 2 s: the next may belong to a client
-    }
-    return NULL;
-}
-
-static uint32_t next_nonce(void) {
-    static volatile int32_t n;
-    return (uint32_t)plat_inc32(&n);
-}
-
-// The activity as one SET_ACTIVITY frame: the game update and the port version as the details line ("Game 1.4.3 ·
-// Recomp 0.3.7": both the details and the art's hover text show only the version number (no -custom or +commit), and the dot goes
-// as a JSON escape), the process's start as the timestamp Discord counts the elapsed time from, and the application's
-// art asset. 1 when the client answered or no answer bytes arrived before the 2 s deadline (the next drain can take
-// a later whole frame), 0 when the connection broke or a partial answer timed out and lost its frame boundary.
-// zgw adds "ZGW" as the state line and in the art's hover text; the caller passes the ZGW art as image then.
-static int send_activity(PlatIpc *p, const char *image, int zgw) {
-    char json[512];
+// The status as Discord's SET_ACTIVITY command. 0 when it does not fit out.
+static int status_json(char *out, size_t cap, const char *image, int zgw) {
+    static uint32_t serial;   // the presence thread or the probe, never both
+    char details[128], hover[128];
     int v = rt_game_version;
-    uint64_t start = (plat_unix_time_ns() - plat_process_uptime_ns()) / 1000000000ull;
-    snprintf(json, sizeof json,
-             "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%u\",\"args\":{\"pid\":%lu,\"activity\":{\"details\":\"Game "
-             "%d.%d.%d \\u00b7 Recomp %s\",%s\"timestamps\":{\"start\":%llu},\"assets\":{\"large_image\":\"%s\","
-             "\"large_text\":\"%sTotK Recomp %s\"}}}}",
-             next_nonce(), (unsigned long)plat_process_id(), v / 100, v / 10 % 10, v % 10, rt_port_label,
-             zgw ? "\"state\":\"ZGW\"," : "", (unsigned long long)start, image, zgw ? "ZGW \\u00b7 " : "",
-             rt_port_label);
-    if (!write_frame(p, OP_FRAME, json)) return 0;
-    uint32_t op = 0;
-    char answer[ANSWER_CAP];
-    return read_frame(p, &op, answer, sizeof answer, 2000) >= 0;
+    snprintf(details, sizeof details, "Game %d.%d.%d \xc2\xb7 Recomp %s", v / 100, v / 10 % 10, v % 10, rt_port_label);
+    snprintf(hover, sizeof hover, "%sTotK Recomp %s", zgw ? "ZGW \xc2\xb7 " : "", rt_port_label);
+    unsigned long long since = (plat_unix_time_ns() - plat_process_uptime_ns()) / 1000000000u;
+    int n = snprintf(out, cap, "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"%u\",\"args\":{\"pid\":%u,\"activity\":{\"details\":",
+                     ++serial, plat_process_id());
+    if (n < 0 || (size_t)n >= cap) return 0;
+    size_t at = (size_t)n;
+    if (!discord_json_string(out, cap, &at, details)) return 0;
+    n = snprintf(out + at, cap - at, "%s,\"timestamps\":{\"start\":%llu},\"assets\":{\"large_image\":\"%s\",\"large_text\":",
+                 zgw ? ",\"state\":\"ZGW\"" : "", since, image);
+    if (n < 0 || (size_t)n >= cap - at) return 0;
+    at += (size_t)n;
+    if (!discord_json_string(out, cap, &at, hover)) return 0;
+    n = snprintf(out + at, cap - at, "}}}}");
+    return n > 0 && (size_t)n < cap - at;
+}
+
+// ---- the connection
+typedef struct {
+    PlatIpc *pipe;        // NULL: none
+    DiscordDecoder in;
+} Client;
+
+static void hang_up(Client *c) {
+    if (c->pipe) plat_ipc_close(c->pipe);
+    c->pipe = NULL;
+}
+
+static int say(Client *c, uint32_t op, const char *text) {
+    uint8_t frame[DISCORD_TEXT_KEEP + 16];
+    size_t n = discord_encode(frame, sizeof frame, op, text);
+    if (n && plat_ipc_write(c->pipe, frame, n)) return 1;
+    hang_up(c);
+    return 0;
+}
+
+// Reads what the client sent and answers its pings, until a message came (1; its text is in c->in) or ms passed (0). A
+// client that said goodbye, left or sent nonsense is hung up on (0, c->pipe NULL).
+static int hear(Client *c, uint32_t ms) {
+    uint64_t end = plat_now_ms() + ms;
+    while (c->pipe) {
+        uint8_t piece[512];
+        uint64_t now = plat_now_ms();
+        // Never past the end of a frame: what follows one stays in the pipe for the next call
+        size_t left = c->in.seen < 8 ? 8 - c->in.seen : c->in.length + 8 - c->in.seen;
+        if (!left) left = 8;
+        int n = plat_ipc_read(c->pipe, piece, left < sizeof piece ? left : sizeof piece, end > now ? (uint32_t)(end - now) : 0);
+        if (n < 0) return hang_up(c), 0;
+        if (!n) {
+            if (plat_now_ms() >= end) return 0;
+            continue;
+        }
+        size_t used;
+        DiscordStep step = discord_decode(&c->in, piece, (size_t)n, &used);
+        if (step == DISCORD_LOST) return hang_up(c), 0;
+        if (step == DISCORD_NEED_MORE) continue;
+        if (c->in.op == DISCORD_MESSAGE) return 1;
+        if (c->in.op == DISCORD_PING) say(c, DISCORD_PONG, c->in.text);
+        else if (c->in.op == DISCORD_BYE) hang_up(c);
+    }
+    return 0;
+}
+
+// Connects to the first client that accepts the application. Each client (Discord, its test versions, several users)
+// listens on the first free one of ten names.
+static int call(Client *c, const char *app) {
+    char hello[96];
+    snprintf(hello, sizeof hello, "{\"v\":1,\"client_id\":\"%s\"}", app);
+    for (int i = 0; i < PIPES; i++) {
+        char name[24];
+        snprintf(name, sizeof name, "discord-ipc-%d", i);
+        *c = (Client){.pipe = plat_ipc_connect(name)};
+        if (c->pipe && say(c, DISCORD_HELLO, hello) && hear(c, ANSWER_MS)) return 1;
+        hang_up(c);
+    }
+    return 0;
+}
+
+static int show(Client *c, const Settings *s, int zgw) {
+    char json[1024];
+    return status_json(json, sizeof json, zgw ? s->zgw_image : s->image, zgw) && say(c, DISCORD_MESSAGE, json);
 }
 
 // ---- the presence thread
-
-static void discord_main(void *arg) {
+static void presence(void *arg) {
     (void)arg;
-    unsigned seen = 0;
-    char app_id[APP_ID_CAP], image[IMAGE_KEY_CAP], zgw_image[IMAGE_KEY_CAP];
-    read_setting("TOTK_DISCORD_APP_ID", app_id, sizeof app_id, valid_app_id);
-    read_setting("TOTK_DISCORD_IMAGE", image, sizeof image, valid_image_key);
-    read_setting("TOTK_DISCORD_ZGW_IMAGE", zgw_image, sizeof zgw_image, valid_image_key);
-    int zgw = mods_zgw_on();   // 0 until mods_scan has run, if this thread starts first: the loop sends again then
-    PlatIpc *ipc = NULL;
-    uint64_t retry_at = 0, send_at = 0;
-    int said_no_client = 0;
-    for (;;) {
-        unsigned v = cfg_set_version();
-        if (v != seen) {   // the settings changed (the menu writes them): pick the new ones up at once
-            seen = v;
-            read_setting("TOTK_DISCORD_APP_ID", app_id, sizeof app_id, valid_app_id);
-            read_setting("TOTK_DISCORD_IMAGE", image, sizeof image, valid_image_key);
-            read_setting("TOTK_DISCORD_ZGW_IMAGE", zgw_image, sizeof zgw_image, valid_image_key);
-            if (ipc) plat_ipc_close(ipc), ipc = NULL;   // the new app id needs a new handshake; the image is resent
-            said_no_client = 0;
-        }
+    static Client client;
+    Settings want = settings_now(), told = {0};
+    unsigned read_at = cfg_set_version();
+    int told_zgw = -1, said_alone = 0;
+    uint64_t call_at = 0, show_at = 0;
+    for (;; plat_sleep_ms(LOOK_MS)) {
+        unsigned version = cfg_set_version();
+        if (version != read_at) want = settings_now(), read_at = version, call_at = 0, said_alone = 0;
         if (!cfg_bool("TOTK_DISCORD_RPC")) {
-            if (ipc) plat_ipc_close(ipc), ipc = NULL;
-            plat_sleep_ms(500);
+            hang_up(&client);
             continue;
         }
-        if (!ipc && plat_now_ms() >= retry_at) {
-            ipc = connect_client(app_id);
-            if (!ipc) {
-                retry_at = plat_now_ms() + 15000;
-                if (!said_no_client)
-                    rt_log("discord: no client is running; trying again every 15 s while the setting is on");
-                said_no_client = 1;
-            } else {
-                rt_log("discord: connected (app %s)", app_id);
-                send_at = 0;
-                said_no_client = 0;
-            }
+        if (client.pipe) {
+            while (hear(&client, 0)) {}   // answers to the status: nothing in them is needed
+            if (!client.pipe) rt_log("discord: the client is gone; trying again"), call_at = plat_now_ms() + RETRY_MS;
+            else if (strcmp(want.app, told.app)) hang_up(&client), call_at = 0;
         }
-        if (mods_zgw_on() != zgw) zgw = mods_zgw_on(), send_at = 0;   // the mod scan finished after the first send
-        if (ipc && plat_now_ms() >= send_at) {
-            if (send_activity(ipc, zgw ? zgw_image : image, zgw)) {
-                send_at = plat_now_ms() + 60000;
-            } else {
-                rt_log("discord: the connection broke; reconnecting");
-                plat_ipc_close(ipc);
-                ipc = NULL;
-                retry_at = plat_now_ms() + 15000;
+        if (!client.pipe) {
+            if (plat_now_ms() < call_at) continue;
+            if (!call(&client, want.app)) {
+                call_at = plat_now_ms() + RETRY_MS;
+                if (!said_alone) rt_log("discord: no client is running; trying again every %d s while the setting is on", RETRY_MS / 1000);
+                said_alone = 1;
+                continue;
             }
+            rt_log("discord: connected");
+            said_alone = 0, show_at = 0;
         }
-        plat_sleep_ms(500);
+        int zgw = mods_zgw_on();   // 0 until the mods are read, which can be after the first status
+        if (zgw != told_zgw || memcmp(&want, &told, sizeof want)) show_at = 0;
+        if (plat_now_ms() < show_at) continue;
+        if (show(&client, &want, zgw)) {
+            told = want, told_zgw = zgw, show_at = plat_now_ms() + REPEAT_MS;
+        } else {
+            hang_up(&client);
+            call_at = plat_now_ms() + RETRY_MS;
+            rt_log("discord: the connection broke; trying again");
+        }
     }
 }
 
 void discord_init(void) {
-    if (!plat_thread_spawn(discord_main, NULL, "discord", 0)) rt_log("discord: cannot start the presence thread");
+    if (!plat_thread_spawn(presence, NULL, "discord", 0)) rt_log("discord: cannot start the presence thread");
 }
 
-// ---- --probe-discord: the exchange above without the game and the setting; needs no game files
-
+// ---- --probe-discord. TOTK_DISCORD_PROBE_ZGW=1 shows the status of a run with ZGW, as no mods are read here.
 int probe_discord(void) {
-    static int fails;
-#define CHECK(c, what) do { if (!(c)) { fails++; fprintf(stderr, "FAIL discord: %s\n", what); } } while (0)
-    char app_id[APP_ID_CAP], image[IMAGE_KEY_CAP], zgw_image[IMAGE_KEY_CAP];
-    read_setting("TOTK_DISCORD_APP_ID", app_id, sizeof app_id, valid_app_id);
-    read_setting("TOTK_DISCORD_IMAGE", image, sizeof image, valid_image_key);
-    read_setting("TOTK_DISCORD_ZGW_IMAGE", zgw_image, sizeof zgw_image, valid_image_key);
-    // TOTK_DISCORD_PROBE_ZGW=1 shows the ZGW status: the probe runs without the mod scan
-    const char *pz = getenv("TOTK_DISCORD_PROBE_ZGW");
-    int zgw = pz && *pz == '1';
-    PlatIpc *p = connect_client(app_id);
-    if (!p) {
-        fprintf(stderr, "discord: probe skipped: no client on discord-ipc-0..9\n");
+    static Client client;
+    const char *z = getenv("TOTK_DISCORD_PROBE_ZGW");
+    Settings s = settings_now();
+    if (!call(&client, s.app)) {
+        fprintf(stderr, "discord: probe skipped: no client on discord-ipc-0..%d\n", PIPES - 1);
         return 0;
     }
-    fprintf(stderr, "discord: connected (app %s)\n", app_id);
-    CHECK(send_activity(p, zgw ? zgw_image : image, zgw), "SET_ACTIVITY written and answered");
-    fprintf(stderr, "discord: activity set; the status shows it for ten seconds, then the connection closes\n");
-    plat_sleep_ms(10000);
-    plat_ipc_close(p);
-    fprintf(stderr, "discord: probe %s\n", fails ? "FAILED" : "passed");
-    return fails != 0;
-#undef CHECK
+    int ok = show(&client, &s, z && *z == '1') && hear(&client, ANSWER_MS);
+    if (!ok) fprintf(stderr, "FAIL discord: the status was not answered\n");
+    else fprintf(stderr, "discord: the status shows for ten seconds, then the connection closes\n");
+    if (ok) plat_sleep_ms(10000);
+    hang_up(&client);
+    fprintf(stderr, "discord: probe %s\n", ok ? "passed" : "FAILED");
+    return !ok;
 }

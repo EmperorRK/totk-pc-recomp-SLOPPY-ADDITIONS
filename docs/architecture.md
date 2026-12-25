@@ -63,15 +63,16 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
   Simplified Chinese, German, French, Spanish, Italian, Dutch, Japanese, Korean,
   Vietnamese). The Chinese, Japanese and Korean glyphs
   come from a system font (`plat_font_path`) merged into the font atlas.
-- Loading window (`loadwin.c`, `loadwin_win.c`). A game run shows a panel in the middle of the screen from the start
+- Loading window (`loadwin.c` its state, `start_clock.c` the times, `hearts.c` the hearts, `loadwin_win.c` the window). A game run shows a panel in the middle of the screen from the start
   until the game window opens: a row of twelve hearts filling a quarter at a time with the share of the whole start (the
   next quarter sweeps in between; the one being filled beats; a white flash runs along the row when the game window
   opens), the stage, the counted work of the boot prewarm (shaders, pipelines) and of the mods' files' size-table pass,
   the time left, and about how long until the game starts. The share and that time come from the recent starts'
   timeline, when each stage began and ended (`<profile>/loading-time.txt`, the mean of the last start and the one kept
   before): a stage slower than then moves the end later, so the hearts keep filling ever more slowly while it runs and
-  catch up when it ends (`loadwin.c` `time_left`); without the file, fixed shares of the stages fill the hearts.
-  `tests/loadwin_pace.c` runs the estimator and the hearts through emulated starts. The panel's Details button shows the
+  catch up when it ends (`start_clock.c` `to_window`); without the file, fixed shares of the stages fill the hearts.
+  `tests/loadwin_pace.c` runs the clock and the hearts through made-up starts, `tests/loadwin_window.c` clicks through the
+  real window. The panel's Details button shows the
   run's log live. A run that Windows gave a console of its own (started from Explorer or a shortcut) leaves it, so the
   console window closes; `console = 1` keeps the console and opens no panel. A fatal error or a crash before the game
   window keeps the panel open with the log until the player closes it.
@@ -175,7 +176,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
 - ASTC textures are uploaded as they are where the device reports `textureCompressionASTC_LDR`, and decoded by a compute shader everywhere else (`vk_astc.c`, `TOTK_ASTC`). The CPU decoder (`tex_astc*.c`) is the fallback and the test oracle.
 - Pass layer. The effects added to the game's frame find their place by the game's passes, recognised from their targets alone (G-buffer, lighting, composite, linear depth, shadow cascade, sky and enclosure cubes, the bloom chain's first pass: `vk_pass.c`); what an effect remembers across passes stays its own. Each effect that records work at a pass start or at a dispatch or copy is a row of `vk_fx_hooks` (a plan in replay order and an exec): the sequential replay, the chunked replay's scan and its record runner walk that table in the same order, so a new effect is one row. A row may also act on each of the game's draws (skip it, swap its fragment shader, work at the end of its pass: DLSS, cel shading, the colour grade, the HUD hide) and keep state in the scan in op order.
 - Draw state. A draw whose program, bound state and textures repeat reuses the previous draw's shaders and skips rebuilding its descriptor sets; descriptor sets are written through update templates (`vk_exec_draw.c`, `vk_pipeline.c`).
-- Allocation: Vulkan Memory Allocator. Debugging: Vulkan validation layers, per-pass frame dumps (`TOTK_DUMP`, `vk_dump.c`) and a flight recorder (`TOTK_FLIGHT`). RenderDoc hides `VK_EXT_external_memory_host` from the application, so under it CPU-visible pools get shadow storage, as on any GPU without the extension; captures on that path are untested.
+- Allocation: Vulkan Memory Allocator. Debugging: Vulkan validation layers, per-pass frame dumps (`TOTK_DUMP`, `vk_dump.c`) and a flight recorder (`TOTK_FLIGHT`, `flight.c`; a crash writes its last frames too). RenderDoc hides `VK_EXT_external_memory_host` from the application, so under it CPU-visible pools get shadow storage, as on any GPU without the extension; captures on that path are untested.
 
 Maxwell behaviour the back end has to match, and the TotK bugs other ports fixed: [maxwell.md](maxwell.md).
 

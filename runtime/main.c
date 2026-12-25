@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "flight.h"
 #include "fs.h"
 #include "host.h"
 #include "layout.h"
@@ -574,6 +575,8 @@ static void crash_handler(const PlatCrash *x) {
                     (unsigned long long)crash_other.addr);
         rt_log_raw("\n", 1);
     }
+    const char *flight = flight_crash();
+    if (flight) rt_logf("  the last frames' times are in %s\n", flight);
     fflush(stderr);
     __atomic_store_n(&done, 1, __ATOMIC_RELEASE);
     lw_fatal(NULL);   // a crash before the game window: the loading window shows it until the player closes it
