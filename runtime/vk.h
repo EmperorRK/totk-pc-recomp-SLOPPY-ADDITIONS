@@ -8,6 +8,7 @@
 #pragma clang diagnostic pop
 #include "nvn_obj.h"   // pool_t, tex_t, view_t, samp_par, NVNcopyRegion (memory and textures block)
 #include "gfx.h"       // GfxShader, GfxShaderRes, GfxShaderAnswers (pipelines block)
+#include "png.h"
 #include "vk_ahead.h"  // TOTK_SYNC_AHEAD=check hooks (vk_ahead_on)
 
 // Required (device choice fails without them): Vulkan 1.3; VK_KHR_swapchain, VK_KHR_push_descriptor,
@@ -753,10 +754,6 @@ VkSampler vk_sampler_by_id(int id);                 // VK_NULL_HANDLE for an emp
 VkSampler vk_sampler_for(const samp_par *s);        // cached by content
 int vk_sampler_params(int id, samp_par *out);       // parameters of a sampler slot; 0 for an empty slot
 
-// 8-bit RGBA PNG with stored deflate blocks (boot.c); rt_write_png_try returns 1 on success, rt_write_png stops with
-// rt_fatal when the file cannot be written.
-int rt_write_png_try(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
-void rt_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 
 // ---- submission, synchronisation, completion (vk_sync.c, vk_backend.c)
 // Fence values are ctx->timeline values: each submission signals the next one, in submit order. A value counts as done

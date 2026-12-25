@@ -65,16 +65,15 @@ def extract_function(text, name):
 
 
 def gating_check(work, table):
-    # Compile the real patches.c and frame_step_init/step_store; stub only config and platform memory boundaries.
+    # Compile the real patches.c and frame_step_init/publish; stub only config and platform memory boundaries.
     cfg = (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8')
     for key in ('CLIMB_FIX', 'HIGHFPS_FIX', 'REALTIME'):
         assert '{"' + key + '", "1", "0|1"' in cfg, key
     source = (ROOT / 'runtime' / 'patches.c').read_text(encoding='utf-8')
     source = NL.join(x for x in source.splitlines() if not x.startswith('#include'))
-    frame = (ROOT / 'runtime' / 'frame_rate.c').read_text(encoding='utf-8')
+    frame = (ROOT / 'runtime' / 'frame_step.c').read_text(encoding='utf-8')
     # Keep the real patch API declarations, including the ordered-site types and forward declarations.
-    host = (ROOT / 'runtime' / 'host.h').read_text(encoding='utf-8')
-    patch_api = host[host.index('void rt_patches_init(void);'):host.index('void frame_step_init(void);')]
+    patch_api = (ROOT / 'runtime' / 'patch_sets.h').read_text(encoding='utf-8').replace('#pragma once', '')
     pre = '''#include <assert.h>
 #include <stdint.h>
 #include <stdatomic.h>
@@ -100,27 +99,28 @@ static void rt_log(const char *s, ...) { (void)s; }
     macro = '#define RT_PATCH_COUNT %d' % len(table.sets) + NL
     macro += '#define RT_PATCH_PAGE ((uintptr_t)test_page)' + NL
     macro += '#define RT_PATCH_SETS(X) ' + ' '.join('X(%d,%s,"%s",%d)' % (i, *s) for i, s in enumerate(table.sets)) + NL
-    frame_pre = '''static _Atomic uint64_t *step_word;
-static _Atomic uint32_t *step_interval;
-static double step_now;
-#define STEP_FIRST_S (1.0/60.0)
-static int realtime_step;
+    frame_pre = '''typedef struct { float in_30ths, seconds, in_60ths; } StepPage;
+static uint8_t *values;
+static double step;
+#define USUAL (1.0/60)
+#define TICK (1.0/60)
+static int real_time;
 static const int rt_game_version = 110;
-static void garment_init(const void *step) { (void)step; }
+static void garment_init(void *p) { (void)p; }
 static void cloth_fixed_init(void) {}
-static void frame_limit_live(void) {}
+static void frame_limit_look(void) {}
 void rt_replace_update(void) {}
 '''
     main = '''int main(void) {
  for (int i=-1;i<8;i++) {
   real_on=i<0?-1:!!(i&1); climb_on=i<0?-1:!!(i&2); high_on=i<0?-1:!!(i&4);
-  memset(test_page,0x5a,sizeof test_page); step_word=NULL; step_interval=NULL;
+  memset(test_page,0x5a,sizeof test_page); values=NULL;
   rt_patches_init(); frame_step_init();
   assert(rt_patch_enabled(rt_patch_set("climb"))==((real_on!=0)&&(climb_on!=0)));
   assert(rt_patch_enabled(rt_patch_set("gears"))==(high_on!=0));
   // The cloth patch reads the page too, so it holds a step either way: 1/60 s, or 1/30 s without the real-time step
   float v[3], s=real_on?1.f/60.f:1.f/30.f;
-  assert(step_word && realtime_step==(real_on!=0));
+  assert(values && real_time==(real_on!=0));
   memcpy(v,test_page,sizeof v);
   assert(v[0]==s*30.f && v[1]==s && v[2]==s*60.f);
   for (size_t j=sizeof v;j<sizeof test_page;j++) assert(test_page[j]==0x5a);
@@ -130,7 +130,7 @@ void rt_replace_update(void) {}
 }
 '''
     c = work / 'gating.c'
-    c.write_text(pre + patch_api + macro + source + frame_pre + extract_function(frame, 'step_store') + NL +
+    c.write_text(pre + patch_api + macro + source + frame_pre + extract_function(frame, 'publish') + NL +
                  extract_function(frame, 'frame_step_init') + NL + main, encoding='utf-8')
     exe = work / ('gating.exe' if os.name == 'nt' else 'gating')
     subprocess.run([compiler(), '-std=gnu11', '-O1', '-UNDEBUG', str(c), '-o', str(exe)], check=True)

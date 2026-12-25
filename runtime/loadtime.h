@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-// Once per presented frame, on the presenting guest thread (frame_rate.c frame_step_present).
+// Once per presented frame, on the presenting guest thread (frame_step.c frame_step_present).
 void loadtime_frame(void);
 // The loading fade is visible, excluding the HUD confirmation period.
 int loadtime_active(void);

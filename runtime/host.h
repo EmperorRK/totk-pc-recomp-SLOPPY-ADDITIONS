@@ -1,377 +1,45 @@
-// Interface of the host runtime: guest memory, modules, kernel, IPC, file system and boot.
+// All that parts of the runtime use of each other. Each header below is about one subject; this one is for files that need several.
 //
-// Guest addresses are host addresses. Every guest-visible region lies below 2^39 (IPC buffer descriptors carry 39
-// address bits). Fixed parts of the guest address map:
-//   modules           MOD_<X>_BASE from layout.h, from 0x70_0000_0000
-//   kernel region     RT_KERNEL_BASE, 256 MiB: TLR, TLS blocks, host objects the guest reads (mem_kernel_alloc)
-//   host functions    RT_HOSTFN_BASE, 1 MiB, never accessible: synthetic addresses of host functions
-// The stack, heap and alias regions are placed at start-up (mem_layout).
+// An address of the game is the same number in the host, so its memory can be used directly. All of it is below 2^39, since the
+// messages to services have no more bits for an address. The modules begin at 0x7000000000 (layout.h). memory.h has the rest.
 #pragma once
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
+#include "boot.h"
 #include "cpu.h"
 #include "dispatch.h"
+#include "frame_rate.h"
+#include "game_files.h"
 #include "hostfn.h"
+#include "log.h"
 #include "memory.h"
+#include "modules.h"
+#include "oom.h"
+#include "patch_sets.h"
+#include "perf.h"
+#include "resolution.h"
 #include "threads.h"
 
-// ---- logging and results
-void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // "[host] <msg>\n" to the log, one write
-// The log is stderr plus, in a game run whose stderr is not a file, logs\totk.log next to totk.exe (main.c log_open).
-// rt_logf and rt_log_raw write to both without the prefix and the newline: crash reports, fatal errors, guest output.
-void rt_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-void rt_vlogf(const char *fmt, va_list ap);
-void rt_log_raw(const char *p, size_t n);
-const char *rt_log_path(void);                  // the log file, NULL when this run writes none
-enum { RT_TRACE_SVC = 1, RT_TRACE_HOSTCALL = 2, RT_TRACE_IPC = 4, RT_TRACE_FS = 8, RT_TRACE_GFX = 16, RT_TRACE_PERF = 32,
-       RT_TRACE_SCHED = 64, RT_TRACE_AUDIO = 128, RT_TRACE_PRESENT = 256,
-       RT_TRACE_HOSTCOUNT = 512,     // no TOTK_TRACE name of its own: hostfn_count switches it (host.h)
-       RT_TRACE_PLUGIN = 1024 };     // no name either: the plugin service run (plugin_init.c) sees every SVC through
-                                     // rt_plugin_svc while it runs a plugin's init
-extern unsigned rt_trace;                       // from TOTK_TRACE=svc,host,ipc,fs,gfx,perf,sched,audio,present (or all)
-// prof_win.c: TOTK_PROFILE=<path> sampling profiler; TOTK_TRACE=perf frame timing (waits of the render thread)
-// PERF_TEX: texture uploads on the render thread (deswizzle, decode, staging), PERF_ASTC included
-enum { PERF_PACE, PERF_FENCE, PERF_DRAIN, PERF_PIPE, PERF_XLATE, PERF_TEX, PERF_ASTC, PERF_N };
-void prof_start(void);
-void prof_write(void);                          // idempotent; boot.c calls it before _exit
-uint64_t perf_begin(void);                      // start time of a wait; pair with perf_end
-void perf_end(int kind, uint64_t t0);           // counts render-thread time only
-void perf_replay(uint64_t t0);                  // replay (NVN -> Vulkan recording) time on any thread, waits inside it included
-void perf_replay_thread(void);                  // the calling thread replays for the render thread: perf_end counts its waits
-void perf_main_thread(void);                    // the calling thread is the guest main thread (TOTK_PROFILE_MAIN)
-// The calling thread is one every frame goes through: on a hybrid CPU it prefers the P-cores (main.c, TOTK_PCORE);
-// the first thread of each role logs it.
-enum { PCORE_MAIN, PCORE_RENDER, PCORE_REPLAY, PCORE_RECORDER, PCORE_PRESENT, PCORE_N };
-void perf_core_thread(int role);
-// Events per 60-frame window: graphics pipelines finished by the background workers, draws skipped while pending,
-// first texture uploads and re-uploads after CPU writes, draws skipped while a shader translates in the background,
-// draws that waited for their pending pipeline and got it, draws into a target the previous frame did not render that
-// waited for their pending shader or pipeline instead of being skipped (vk_exec_draw.c prepare_draw). The rest feed only
-// the flight recorder (flight.c): graphics pipelines created on any thread, texture images created, images created at an
-// address where a live image of another descriptor already starts, write-backs done and skipped because the CPU
-// rewrote the storage after the GPU render (vk_texture.c vk_texture_write_back).
-enum { PERF_CNT_PIPE_ASYNC, PERF_CNT_PIPE_SKIP, PERF_CNT_TEX_UP, PERF_CNT_TEX_REUP, PERF_CNT_SHADER_SKIP,
-       PERF_CNT_PIPE_WAIT, PERF_CNT_ONESHOT_WAIT, PERF_CNT_PIPE_BUILT, PERF_CNT_TEX_NEW, PERF_CNT_TEX_ALIAS,
-       PERF_CNT_WB, PERF_CNT_WB_SKIP, PERF_CNT_N };
-void perf_count(int kind);
-void perf_present(uint64_t frame);
-void perf_summary_flush(void);                  // prints the frame-time summary of the running period (exit); the 60 s lines come from perf_present
-void gfx_exit_log(void);                        // back end's lines for the exit summary (weak no-op in prof_win.c)
-void perf_gpu_wait(uint64_t t0);                // a wait for a GPU fence ended (any thread; the render thread's also counts as PERF_FENCE)
-// GPU side of the 60-frame perf line, filled by the graphics back end when it set perf_gpu_stats. gpu_ns: GPU busy time
-// since the previous call (timestamp queries, overlaps counted once), have_gpu 0 when the device has no timestamps.
-typedef struct {
-    int have_gpu, have_vram, vram_exact;
-    uint64_t gpu_ns, gpu_parts, gpu_missed;     // busy time, submission parts timed, parts left untimed
-    uint64_t vram_used, vram_budget;
-    int have_idle;                              // calibrated timestamps: the idle split below is filled
-    uint64_t idle_ns, starved_ns, queued_ns;    // GPU idle between timed parts; of it, before the part was submitted; submit to start
-    uint64_t idle_gaps, max_gap_ns;             // gaps over 0.5 ms; the longest
-} PerfGpu;
-extern void (*perf_gpu_stats)(PerfGpu *out);
-// The performance overlay (perfmon.c): mode 0 off, 1 fps, 2 full. While it is on, perf_present hands every frame to
-// perfmon_frame; full also takes the event counts (perf_count) and the GPU timestamps as TOTK_TRACE=perf does.
-void perf_set_overlay(int mode);
-int perf_gpu_timing(void);                      // GPU timestamps wanted: TOTK_TRACE=perf or the full overlay
-void perf_gpu_busy(uint64_t ns);                // GPU busy time of a timed submission part (vk_sync.c, any thread)
-uint64_t perf_gpu_busy_total(void);             // its running total (the overlay's GPU time per frame)
-#define RT_RESULT(module, desc) ((uint32_t)(module) | ((uint32_t)(desc) << 9))
-void rt_sha256(const void *p, size_t n, uint8_t out[32]);   // BCrypt; fatal if the provider fails
+#define RT_RESULT(module, description) ((uint32_t)(description) << 9 | (uint32_t)(module))   // how the Switch numbers its errors
+void rt_sha256(const void *data, size_t n, uint8_t out[32]);
 
-// ---- short out-of-memory spells (oom.c)
-enum { RT_OOM_COMMIT, RT_OOM_STAGING, RT_OOM_IMAGE, RT_OOM_CHUNK, RT_OOM_SITES };
-extern volatile int32_t rt_oom_req;                        // set by rt_oom_request; vk_texture_new_submit takes it
-void rt_oom_request(void);                                 // asks the Vulkan back end to give memory back at its next
-                                                           // submit (released textures, headroom blocks); any thread,
-                                                           // any lock held
-int rt_oom_wait(const char *what, uint64_t bytes, int (*retry)(void *arg), void *arg);
-                                                           // after a failed allocation: requests a release, then calls
-                                                           // retry every 10 ms for up to 30 s; 1 once retry returned 1,
-                                                           // 0 after the wait (the caller ends the game). Logs the
-                                                           // first 8 with the commit numbers
-void *rt_realloc_wait(void *old, size_t n, const char *what);   // realloc, NULL only after rt_oom_wait gave up
-int rt_oom_forced(int site);                               // 1: fail this attempt at site (TOTK_TEST_OOM=<site>:<n>,
-                                                           // sites commit, staging, image, chunk; or rt_oom_force)
-void rt_oom_force(int site, int n);                        // probes: fail the next n attempts at site
-int rt_oom_forced_left(int site);                          // forced failures still to come at site
+// ---- services (ipc.c and others)
+int ipc_svc(Cpu *c, uint32_t number);                  // 1 if it is one for services
+void ipc_handle_closed(int kind, void *object);        // the last handle to a session or a transfer memory was closed
+void fs_init(void);                                    // the game's files; more than once does no harm
+void account_uid(uint64_t out[2]);                     // the player's account, always the same one for a profile
+uint32_t fs_save_commit_count(void);                   // how often the game saved, and loaded (fs_host.c)
+uint32_t fs_save_load_count(void);
 
-// ---- modules (loader.c)
-typedef struct {
-    const char *name; uint64_t base, size, text_end, data_off;   // text_end, data_off: offsets from base
-    uint64_t init, init_array, init_array_size, ctor_flag;  // absolute guest addresses; init_array_size in bytes
-    int plugin;                                             // a mod's code module (layout plugin<N>), not a game module
-} RtLoaded;
-void ldr_load(const char *exefs_dir);                      // load, relocate (overrides applied), seal; once
-extern GuestFn ldr_plugin_import;                          // set before ldr_load (plugin_init.c): every JUMP_SLOT
-                                                           // import of a plugin binds to this observer
-// The module tables of the runtime library: it is built once per release (tools/build_game.py --make-runtime-lib),
-// before an install's layout (recomp/layout.py) adds its mod plugins after sdk, so they do not use that MOD_COUNT.
-#define RT_MAX_MODULES 32
-int ldr_count(void);
-int ldr_plugins_gone(uint32_t *key);                       // layout plugins whose file is gone; mixes their paths into key
-const RtLoaded *ldr_module(int i);                         // order: main, subsdk0, sdk
-uint64_t ldr_symbol(const char *name);                     // exported definition, 0 if none
-uint64_t ldr_plt_stub(const char *module, const char *name); // PLT stub whose GOT slot holds name, 0 if none
-const char *ldr_describe(uint64_t a, char *buf, int n);    // "main+0x1234 (symbol+0x10)", "host <name>", or the address;
-                                                           // a mod plugin with its mod: "plugin0 (Zonai Fieldworks)+0x10"
-const char *ldr_label(uint64_t a, int *plugin);            // the name of the module holding a ("main", "plugin0 (<mod>)"),
-                                                           // NULL outside every module; plugin: it is a mod's plugin
-int ldr_plugin_count(void);                                // mod plugins loaded
-uint64_t ldr_nso_size(const char *dir, const char *file, int early);   // verified size; early returns 0 on read/hash failure
-void ldr_map_image(const char *dir, const char *file, uint64_t base, uint64_t *text_end, uint64_t *data_off);
-                                                           // its segments at base (reserved by the caller), not
-                                                           // linked: the plugin service run's rtld (plugin_init.c)
-uint8_t *ldr_read_verified(const char *dir, const char *file, size_t *len);   // whole file, SHA-256 checked against
-                                                           // modules.c (fatal on mismatch); free() it
-uint8_t *ldr_read_checked(const char *dir, const char *file, size_t *len, int *matches);
-                                                           // whole file, fatal only when it cannot be read; matches:
-                                                           // its SHA-256 is modules.c's. For files read for a few
-                                                           // values, not run (main.npdm); free() it
+// ---- between two frames, on the game's thread that presents them
+void movie_tick(Cpu *c);
+void coop_tick(Cpu *c);
 
-// Written by tools/build_game.py into build/<version>/modules.c.
-typedef struct { const char *file, *sha256; } RtFileHash;
-extern const RtFileHash rt_exefs_sha256[];                 // tools/data/expected-<version>.json "exefs_sha256"
-extern const int rt_exefs_sha256_count;
-extern const char rt_default_exefs[], rt_default_romfs[], rt_default_profile[];
-extern const int rt_game_version;                          // the game build: 110 (1.1.0), 121 (1.2.1) or 143 (1.4.3)
-extern const char rt_port_label[];                         // the version players see: 1.5.0, no -custom or +commit
-extern const char rt_port_version[];                       // VERSION at the build's root: 0.1.0, 0.1.0+973c626 in a release
-#define RT_V110 (rt_game_version == 110)                    // 1.1.0: its own boot constants and data slots
-#define RT_V143 (rt_game_version >= 143)
-
-// ---- SVCs (svc.c)
-typedef struct { uint64_t svcs, threads, host_calls; } RtStats;
-RtStats rt_stats(void);                                    // host_calls: hostfn_calls()
-
-// ---- IPC (ipc.c)
-int ipc_svc(Cpu *c, uint32_t imm);                         // 0x15, 0x1F, 0x21, 0x22; 1 if handled
-void ipc_handle_closed(int kind, void *obj);               // CloseHandle on a KERN_SESSION/KERN_TMEM handle
-
-// ---- file system (romfs.c / fs_host.c)
-void fs_init(void);                                        // idempotent; paths from rt_config()
-
-// ---- account (ov_system.c)
-void account_uid(uint64_t out[2]);                         // the local user's nn::account::Uid {lo, hi}, persistent in
-                                                           // <profile>/account.uid; fs_host.c names save data after it
-
-// ---- movies (ov_movie.c)
-void coop_tick(Cpu *c);                                    // coop.c: online co-op (TOTK_COOP), at every present
-void movie_tick(Cpu *c);                                   // at every present, on the presenting guest thread: hands
-                                                           // decoded movie frames over when due, signals their events
-// ---- camera speed (camera_speed.c): TOTK_STICK_SENS
-float cam_speed_wanted(void);                              // the factor TOTK_STICK_SENS asks for, 0.1 to 3
-float cam_speed_applied(void);                             // the factor in effect: 1 until romfs.c serves the pack
-int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-                                                           // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
-                                                           // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
-void cam_pack_served(void);                                // romfs.c serves the multiplied pack
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);
-                                                           // a SARC archive's member: its start and size; 0 absent
-int sarc_member(const uint8_t *p, size_t n, const char *name, size_t *at, size_t *size);   // camera_speed.c
-// The sound-link table with the sound mutes of the settings applied (sound_mutes.c); romfs.c serves it at start.
-int sound_mutes_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-// Dream Home shop stock in the served actor pack.
-int house_shop_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-// The effect-link table with the item sparkle hidden (sound_mutes.c); romfs.c serves it at start.
-int item_sparkle_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-// A pack unpacked, patch(raw, size, ctx) applied to its SARC archive and packed with the dictionary it came with
-// (scenery.c); malloc'd in *out, 0 when it cannot be read or patch returns 0.
-int pack_zs_rewrite(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
-                    size_t *out_n, int (*patch)(uint8_t *raw, size_t size, void *ctx), void *ctx);
-// The same with whole members replaced; every other member stays where it is.
-typedef struct { const char *name; const void *data; size_t n; } PackMember;
-int pack_zs_replace(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
-                    size_t *out_n, const PackMember *members, int count);
-// The same for a file that grows: patch may free *raw and put a longer malloc'd buffer there.
-int zs_rewrite(const char *what, const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out,
-               size_t *out_n, int (*patch)(uint8_t **raw, size_t *size, void *ctx), void *ctx);
-// ---- game resolution (resolution.c): TOTK_OUTPUT_RES, TOTK_RENDER_SCALE
-uint64_t res_grass_heap_extra_kib(void);                   // TOTK_GRASS_RANGE: added to the HeapDef grass heap; 0 = none
-uint64_t res_grass_heap_extra_bytes(void);                 // the same, added to the application pool, 2 MiB steps
-uint32_t res_grass_cut_px(void);                          // TOTK_GRASS_RANGE: side of the grass cut map (128 at 100)
-// ---- draw distance (draw_distance.c): TOTK_DRAW_DISTANCE
-uint64_t draw_distance_actor_heap_extra_kib(void);         // added to ActorInstanceHeap and Actor; 0 = off
-uint64_t draw_distance_actor_heap_extra_bytes(void);       // the same, added to the application pool, 2 MiB steps
-int draw_distance_pack_build(const char *rel, int is_actor, const void *in, size_t n,
-                             const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-                                                            // builds the patched pack (actor or LOD), malloc'd
-int draw_distance_patch_actor_table(void *data, size_t n, int preset); // --probe-draw-distance
-int draw_distance_patch_lod_pack(void *data, size_t n, int preset);   // --probe-draw-distance
-int probe_draw_distance(void);                             // --probe-draw-distance
-// ---- heap room for content mods (mod_heaps.c): TOTK_MOD_HEAP_ROOM
-typedef struct { const char *heap; uint32_t kib; } ModHeapRoom;
-const ModHeapRoom *mod_heaps_rooms(int *n);                // the heaps grown and by how much; *n = 0 when off
-uint64_t mod_heaps_extra_kib(void);                        // their sum, added to the HeapDef heaps; 0 = off
-uint64_t mod_heaps_extra_bytes(void);                      // pool share: base rooms + 16 MiB for learned room
-int mod_heaps_learn(const char *name);                     // a crash followed this heap's failure: more room next start
-int mod_heaps_restbl_learned(void (*raise)(const char *key, int count, void *ctx), void *ctx);   // learned resources
-const char *mod_heaps_learned_file(void);                  // <profile>/mods/heap-room.txt; NULL when unknown
-// ---- heap watch (heap_watch.c): the game's heaps that ran out
-void heap_watch_init(void);                                // after rt_patches_init: the out-of-memory site's host call
-void heap_watch_crash_report(void);                        // the crash report's line: which heap ran out, how often
-// ---- heap meter (heap_meter.c): how full the game's texture heap is
-void heap_meter_frame(void);                               // the render thread, each frame: samples twice a second
-int heap_meter_tex(uint64_t *used, uint64_t *peak, uint64_t *size);   // bytes; 0 = no texture heap yet, or 1.1.0
-void heap_meter_log(uint64_t frame);                       // the census's line
-void heap_meter_tree(uint64_t heap);                       // TOTK_HEAP_TREE=1: logs the tree this game heap is in
-uint64_t res_heap_extra_bytes(void);                       // added to the application pool (mem_init), 2 MiB steps
-uint64_t res_heap_extra_kib(void);                         // added to the HeapDef texture heap and its parent; 0 = none
-uint64_t res_coop_pool_extra_bytes(void);                  // co-op: room in the application pool per other player
-uint64_t res_actor_heap_extra_kib(void);                   // HeapDef "Actor" and "ActorInstanceHeap" growth: draw distance + co-op
-uint64_t res_actor_heap_extra_bytes(void);                 // the same, added to the application pool and the heap cap
-uint64_t res_tex_heap_extra_bytes(void);                   // TOTK_TEX_HEAP_EXTRA_MB: the growth of the texture heap
-uint64_t res_tex_heap_pool_bytes(void);                    // what that growth adds to the application pool and the heap
-                                                           // cap (mem_init), ZGW's share included, 2 MiB steps; 0 = none
-// Why the texture heap got less than it asked for (res_tex_heap_status): the setting held to the heap budget left by
-// the resolution, shadow map and grass range; that cap cutting an enabled pack's own larger request too; the 4 GiB
-// pool of game 1.1.0 and 1.2.1's texture loader; the largest growth the game takes; the PC's memory (heap_guard.c).
-enum { RES_TEX_FULL, RES_TEX_BUDGET, RES_TEX_SLIDER, RES_TEX_POOL32, RES_TEX_LIMIT, RES_TEX_MEMORY };
-int res_tex_heap_status(uint64_t *asked_kib, uint64_t *given_kib);   // RES_TEX_*; KiB this start asked and got
-int res_tex_heap_low_memory(void);                         // 1: packs and patches need more than this PC can spare
-int res_heapdef_tex_grown(const void *in, size_t n);       // the HeapDef table (.byml.zs) grows TextureHeap over the
-                                                           // shipped size (an HD texture pack's)
-int res_heapdef_plain(const void *in, size_t n);           // a readable HeapDef table whose TextureHeap is not
-                                                           // grown (a content mod's)
-uint64_t res_heapdef_file_tex_grow_kib(const char *romfs);   // the HeapDef under the RomFS root romfs grows
-                                                           // TextureHeap by this (KiB); 0 = none (a texture pack's grows)
-int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n, int *actor_grown);   // the HeapDef table (.byml.zs) with
-                                                           // the grown heaps, malloc'd; 0 = cannot (logged)
-void res_heapdef_served(void);                             // romfs.c serves the grown table
-void res_init(void);                                       // after rt_patches_init: the patch page and the sets
-float res_dlss_lod_bias(void);                             // log2(scene / output) below native: texture LOD bias (<= 0)
-int res_dlss_mode(const char *mode);                       // TOTK_DLSS changed while running: new scene size
-int res_dlss_dll(void);                                    // the DLSS library is next to the executable
-int res_ffx_dlls(void);                                    // AMD's two FSR 4 libraries are (Windows; 0 elsewhere)
-void res_fn_hit(uint64_t addr, uint64_t x0);               // main.c fnprof_hit: catches the renderer at start
-void res_present(Cpu *c);                                  // nvnQueuePresentTexture: applies a pending scene size
-void res_sizes(unsigned out[2], unsigned scene[2]);      // the output and scene sizes in effect (the game's own
-                                                           // until res_init switched the sets on)
-int res_is_16x9(unsigned w, unsigned h);                   // within 1% of 16:9 (the test res_init and romfs.c share)
-int res_wants_wide_overlay(const unsigned out[2]);         // not 16:9 on a game version with the camera aspect patch
-int romfs_shaped_ready(unsigned w, unsigned h);            // romfs-patches-<w>x<h> has a manifest (romfs.c; works
-                                                           // before fs_init)
-int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h);   // the same for <folder>-<w>x<h>, a
-                                                           // prompts' folder (romfs-patches-xbox, -xbox-label, -pc)
-void res_wanted(unsigned out[2]);                          // the output size TOTK_OUTPUT_RES asks for
-void res_asked(unsigned out[2]);                           // the same before a missing shaped layout made it 16:9
-void res_fov_live(void);                                   // TOTK_FOV to the camera (set fov); on a settings change
-void res_dynres_live(void);                                // TOTK_DYNAMIC_RES to the game (set fixres); on a settings change
-// ---- code patches (patches.c) and the frame step (frame_rate.c)
-void rt_patches_init(void);                                // after ldr_load: switches from the environment, the patch
-                                                           // page committed; logs the sets
-int rt_patch_set(const char *name);                        // index of a set of generated patches.h, -1 if absent
-int rt_patch_enabled(int set);                             // the set is on (0 for -1)
-void rt_patch_disable(int set);                            // before the guest starts: a set needs another that is off
-void rt_patch_switch(int set, int on);                     // at run time (live settings): each site takes the new code
-                                                           // the next time it runs
-void *rt_patch_page(void);                                 // the page the patched code reads (NULL without the table)
-// Contested sites (recomp/patches.py `ordered`): a site two or more ordered sets patch runs the one that is on with the
-// lowest rank (a tie: the one later in the patch file); rt_patch_pick[] holds its place, 1 up, 0 for none.
-typedef struct {
-    const char *module;                                    // "main"
-    uint32_t offset;                                       // the site's module offset
-    const int16_t *sets;                                   // its ordered sets, in the order its C tests them
-    int nsets;
-} RtPatchPick;
-void rt_patch_rank(int set, int rank);                     // an ordered set's rank (0 first: the Mods tab's position);
-                                                           // unranked sets come after every ranked one
-void rt_patch_picks(void);                                 // every contested site's pick from the sets on and their
-                                                           // ranks; rt_patch_switch of an ordered set redoes its sites
-int rt_patch_pick_count(void);
-const RtPatchPick *rt_patch_pick_at(int i);                // NULL out of range
-int rt_patch_pick_winner(int i);                           // the place in its sets of the set that runs there, -1 none
-const char *rt_patch_name(int set);                        // NULL out of range
-// Our own functions in place of lifted ones (replace.c, docs/native-functions.md)
-void rt_replace_init(void);                                // after every init that switches patch sets
-void rt_replace_update(void);                              // a patch set was switched
-// --probe-mods: a set table of its own (names, n sets, its contested sites), every set off and unranked; names NULL
-// returns to the generated table.
-void rt_patch_probe_table(const char *const *names, int n, const RtPatchPick *picks, int npicks);
-void frame_step_init(void);                                // after rt_patches_init: the real-time step's first value
-int frame_step_realtime(void);                             // the real-time step is on: presents ignore the interval
-uint64_t frame_step_cap_ns(void);                          // with the real-time step: the shortest frame in ns
-double frame_step_limit_hz(void);                         // the frame rate the limit gives (overlay); 0 unknown
-uint64_t frame_bg_period_ns(void);                         // TOTK_BG_FPS while unfocused: the shortest present period, 0 none
-uint32_t fs_save_commit_count(void);                       // fs_host.c: save commits with changes so far (the game saved)
-uint32_t fs_save_load_count(void);                         // fs_host.c: the game's reads of a slot's progress.sav so far
-int gfx_world_to_screen(const float world[3], float out[2], float *dist);   // coop_view.c: a world position on the window
-                                                           // (fractions), dist from the camera; 0 behind it or no camera
-int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before
-                                                           // (TOTK_FPS_LIMIT, live)
-double frame_step_now_s(void);                             // the step the game reads now (s): the one the frame being presented ran with
-uint64_t frame_step_ticks(void);                           // game time since the first present in 60 Hz ticks (input scripts)
-int frame_step_player_pos(float xyz[3]);
-void menu_toast_value(int text, double value, int ms);           // the same with a printf format taking value (menu.cpp)
-void menu_toast_name(int text, const char *name, int ms);           // the same with a printf format taking name (menu.cpp)
-void menu_toast(int text, int ms);                             // a short ui_text line at the top of the picture (menu.cpp)                   // live Player actor position (1.1.0 / 1.2.1 / 1.4.3)
-// In-launch A/B measurement: TOTK_AB=<seconds> splits the world clock (frame_step_world_us) into blocks of that much
-// game time in the order A B B A (repeated), or B A A B with TOTK_AB_ORDER=baab; rt_ab() is 1 in the B blocks, 0 in A
-// blocks, before the world clock and without TOTK_AB. A route's heavy stretches fall into the same blocks every run, so
-// one block order alone is biased by the scene; a pair of runs, one per order, cancels that (tools/ab_summary.py). rt_knob(name, def) reads the switch
-// TOTK_<name> once per call (def when unset): 0 off, 2 for "ab" (on in the B blocks only), 1 for anything else;
-// callers keep it and test it with RT_KNOB_ON. The perf line counts the B frames of its window (tools/ab_summary.py
-// compares the windows that are wholly A or wholly B).
-int rt_ab(void);
-int rt_knob(const char *name, const char *def);
-#define RT_KNOB_ON(mode) ((mode) == 2 ? rt_ab() : (mode))
-int rt_kwork(void);   // TOTK_KWORK, read once (perf.c): 0 off, 1 on, 2 "ab"; test with RT_KNOB_ON
-void frame_step_present(uint64_t display_ns, int interval); // nvnQueuePresentTexture: the frame's display time and
-                                                           // present interval (60 Hz ticks)
-// ---- boot (boot.c, main.c)
-typedef struct {
-    const char *exefs, *romfs, *profile;
-    int boot;
-    double seconds;
-    const char *shot, *gpu;
-    const char *plugin_init;   // --plugin-init DIR: the plugin service run writes its record there (plugin_init.c)
-} RtConfig;
-                                                           // romfs: directory with romfs.bin and index.json;
-                                                           // frames: --frames N (0 = no limit); shot: --shot
-                                                           // PATH; gpu: TOTK_GPU
-const RtConfig *rt_config(void);
-void rt_boot_event(const char *what, Cpu *c, const char *detail);   // checkpoint log; "nvn" ends --boot
-void rt_boot(void);                                        // boot.c
-void rt_boot_plugin_init(void);                            // boot.c: --plugin-init, the plugin service run
-void plugins_reserve_rtld(void);                           // plugin_init.c: after path selection, before the loading window
-void plugin_init_setup(void);                              // plugin_init.c: before ldr_load
-void plugin_init_run(Cpu *c, const RtLoaded *sdk);         // plugin_init.c: from the module-init callback; exits
-void plugins_setup(void);                                  // plugin_init.c: rt_boot, before ldr_load; nothing
-                                                           // without a plugin in the build
-uint64_t plugins_import_caller(void);                      // plugin_init.c: the plugin's return address of the
-                                                           // import call running on this thread, 0 outside one
-int plugins_start(Cpu *c, const RtLoaded *sdk);            // plugin_init.c: from the module-init callback, before
-                                                           // the game's constructors; 1 when it ran sdk's DT_INIT
-                                                           // (a plugin's init ran after it)
-unsigned plugins_pose_options(void);                         // ZGW visibility bits and equipment placement
-uint64_t *plugins_zgw_gear_read(uint64_t *back);            // how ZGW reads its hidden gear from the save, NULL without it (plugin_init.c)
-uint64_t plugins_zgw_placement_table(void);                  // ZGW's 116-entry sheathed weapon placement table, 0 if no ZGW
-int plugins_has_zgw_heap(void);                           // a known ZGW heap policy is compiled in, before mod selection
-int plugins_heap_known(void);                              // plugin_init.c: every plugin in the build is a ZGW
-                                                           // build whose heap layout mode the port holds at 0 (or
-                                                           // there is none); static, callable before mem_init
-// Modes of totk.exe. main.c has run mem_init and parsed the paths; each mode calls ldr_load itself if it needs the
-// modules, registers its host functions, then seals (hostfn_seal, or implicitly at the first rt_call). Return the
-// process exit code.
-int probe_cfg(void);                                       // cfg_probe.c
-int probe_dpi(void);                                       // dpi_probe_win.c (Windows only)
-int probe_mods(void);                                      // mods_probe.c
-void discord_init(void);                                   // discord_rpc.c: the Rich Presence thread, game runs only
-void playtime_init(void);                                  // playtime.c: the play time thread, game runs only
-void playtime_save(void);                                  // playtime.c: writes <profile>/playtime.txt; at exit
-int playtime_get(uint64_t *total_s, uint64_t *session_s); // playtime.c: all runs and this one; 0 without a profile
-int probe_playtime(void);                                  // playtime.c: the file, the ticks and the save
-int probe_discord(void);                                   // discord_rpc.c
-int probe_loader(void), probe_kernel(void), probe_ipc(void), probe_services(void), probe_fs(void);
-int probe_gfx_abi(void);                                   // gfx_abi_probe.c
-int probe_vkdevice(void);                                 // vk_device.c
-int probe_nvn(void), probe_nvn_tex(void);                  // nvn_probe.c, nvn_tex_probe.c
-int probe_window(void);                                    // gfx_window_probe.c
-int probe_shader(void);                                    // gfx_shader.c
-int probe_census_dir(char *dir, size_t n);                 // gfx_shader_probe.c: build/<version>/shaders for the probes
-int probe_vkmem(void), probe_vkexec(void), probe_astc(void);                 // tex_probe.c, vk_exec_probe.c, astc_probe.c
-int probe_movie(void);                                     // movie_probe.c: host VP9 movie::Decoder on one RomFS movie
-int vk_pipeline_prepare_shaders(void);                     // vk_pipeline.c: --prepare-shaders (tools/prepare_shaders.py)
-int vk_pipeline_warm_shaders(void);                        // vk_pipeline.c: --warm-shaders (tools/build_game.py)
+// ---- on the screen
+int gfx_world_to_screen(const float world[3], float out[2], float *distance);   // out: parts of the window's size; 0 behind the camera
+void menu_toast(int text, int ms);                     // a line at the top for a moment, one of ui_text.h
+void menu_toast_value(int text, double value, int ms);   // with a number or a name in it
+void menu_toast_name(int text, const char *name, int ms);

@@ -32,7 +32,7 @@ SHADER_ABI_PATTERNS = (
     'vk.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
     'vk_hwrt.c', 'vk_hwrt.h', 'vk_matlayer.h', 'vk_pass.h', 'vk_pipeline.c',
     'vk_rt_shader.c', 'vk_rt_shader.h',
-    'host.h', 'loadwin.h', 'memx.h', 'nvn_hmap.h', 'tex.h',
+    'host.h', 'boot.h', 'modules.h', 'log.h', 'loadwin.h', 'memx.h', 'nvn_hmap.h', 'tex.h',
     'platform/**',
 )
 
@@ -55,7 +55,7 @@ PLUGIN_ABI_PATTERNS = (
     'kernel.c', 'kernel.h', 'kern_*.c', 'kern_int.h', 'threads.h',
     'cpu*.h', 'simd*.h', 'simd_lib.c',
     'host.h', 'hostfn.c', 'hostfn.h',
-    'patches.c',
+    'patches.c', 'patch_sets.h', 'modules.h', 'boot.h', 'log.h', 'oom.h',
     'fs.h', 'fs_host.c', 'romfs_path.h',
     'sha256.c', 'sha256.h',
     'ui_text.c', 'ui_text.h', 'utf16.h',

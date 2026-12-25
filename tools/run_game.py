@@ -162,7 +162,7 @@ def profile_copy(dest, save):
         shutil.copytree(SAVES / save, users[0])
 
 
-WORLD_CLOCK = b'world clock starts'   # runtime/frame_rate.c logs it at the first world frame after a save loads
+WORLD_CLOCK = b'world clock starts'   # runtime/frame_step.c logs it at the first world frame after a save loads
 STUCK_RC = 124
 
 

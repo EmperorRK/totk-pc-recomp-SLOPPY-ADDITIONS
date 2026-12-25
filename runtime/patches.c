@@ -8,7 +8,7 @@
 //
 // The sets, with the names of their settings and defaults, and the sites of several come from the generated patches.h. Without
 // that file there are none. rt_patches_init also gives patched code its page of data, behind main's image, which code there
-// reaches with one instruction; frame_rate.c describes what is in it. The probe modes do not call it, so all sets are off.
+// reaches with one instruction; frame_step.c describes what is in it. The probe modes do not call it, so all sets are off.
 #include "cfg.h"
 #include "platform/platform.h"
 #include <stdint.h>
