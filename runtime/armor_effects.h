@@ -10,11 +10,12 @@
 extern "C" {
 #endif
 
-enum { ARMOR_EFFECT_COUNT = 72, ARMOR_EFFECT_CELLS = 64, ARMOR_EFFECT_ROWS = 24, ARMOR_PIECE_EFFECTS = ARMOR_FX + 1 };
+enum { ARMOR_EFFECT_COUNT = 72, ARMOR_EFFECT_CELLS = 64, ARMOR_EFFECT_ROWS = 24, ARMOR_PIECE_EFFECTS = ARMOR_FX + 1, ARMOR_EFFECT_HIDES = 3 };
 
 typedef struct {
     float x, y;                             // the cell's middle, in fractions of the picture from the top left
     float ux, uy;                           // one unit of the 1920 x 1080 layout there, right and down
+    float alpha;                            // the cell's own opacity (0..1)
     int n, shown;                           // its effects, and how many of them the game's own icon shows (0 or 1)
     uint8_t effect[ARMOR_PIECE_EFFECTS];    // ids, in the order of armor_effect_word
 } ArmorEffectCell;
@@ -24,9 +25,10 @@ typedef struct {
 } ArmorEffectRow;
 
 typedef struct {
-    int cells;
+    int cells, hides;
     ArmorEffectCell cell[ARMOR_EFFECT_CELLS];
     float clip[4];                          // the grid's window: x0 y0 x1 y1, fractions of the picture
+    float hide[ARMOR_EFFECT_HIDES][4];      // popups over the grid (sort banner, action window): x0 y0 x1 y1
     float cell_alpha;
     // the list beside Link: rows the game does not draw, after `above` rows of its own
     int rows, above;
