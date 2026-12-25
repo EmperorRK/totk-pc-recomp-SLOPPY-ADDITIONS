@@ -140,6 +140,9 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Make the surface you look at glossy:** set a *Gloss key* or *Gloss button* (*Controls › Keybinds*, none by default), point
   the middle of the screen at a floor, a wall or a piece of an outfit and press it: satin, polished, wet, then back to
   normal. The Cel shading page lists what you picked, and `glossy-surfaces.txt` keeps it.
+- **Companion, every armor piece says how to get it:** three cards under Outfits had no source. ZGW's Hylian Royal Hood
+  now says that Cece in Hateno Village makes it from the Hylian Hood, with a hint when you carry one. The Zora Armor links
+  to its quest, and the Lightning Helm names the Yiga training that has it as a prize.
 
 ## 1.9.1 — 2026-12-25
 
