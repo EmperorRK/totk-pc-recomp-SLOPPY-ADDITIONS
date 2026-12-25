@@ -1,0 +1,383 @@
+"""Read the player's own game files: the code (ExeFS) and the data (RomFS) of a base game and its update.
+
+    with Package(path, keys) as base, Package(update_path, keys) as update:
+        for name, data in code_files(update.program()): ...
+        for block in Merged(base.program(), update.program()).data(): ...
+
+Everything is read in place and decrypted on the way through: no unpacked copy of either package is written, so the
+only large file of an install is the finished game data. The formats are those of the public documentation of the console's
+file formats (packages PFS0 and HFS0, content archives NCA3, the update's two lookup tables).
+
+Problems raise Trouble with a reason, one of REASONS; the text for the player is the caller's. Key values never appear
+in an exception or its text.
+"""
+import bisect
+import hashlib
+import struct
+from pathlib import Path
+
+from . import aes
+
+REASONS = ('not_a_package', 'damaged', 'compressed', 'keys_unreadable', 'keys_no_header_key', 'keys_wrong',
+           'keys_too_old', 'ticket_missing', 'ticket_personal', 'no_program', 'several_programs')
+UNIT = 0x200             # the size sectors and section borders are counted in
+HEADER = 0xC00
+BLOCK = 4 << 20          # how much is read at a time
+PROGRAM = 0              # an archive's content type
+PLAIN, COUNTER, COUNTER_PATCH = 1, 3, 4   # a section's encryption
+TABLE_NODE = 0x4000      # one page of an update's lookup tables
+
+
+class Trouble(Exception):
+    def __init__(self, reason, detail=''):
+        super().__init__(f'{reason}: {detail}' if detail else reason)
+        self.reason, self.detail = reason, detail
+
+
+class Keys:
+    """The keys file, lines of `name = hex`."""
+
+    def __init__(self, path):
+        self._values = {}
+        try:
+            text = Path(path).read_text(encoding='utf-8-sig')
+        except (OSError, UnicodeDecodeError):
+            raise Trouble('keys_unreadable') from None
+        for line in text.splitlines():
+            name, sign, value = line.partition('=')
+            if not sign:
+                continue
+            try:
+                self._values[name.strip().lower()] = bytes.fromhex(value.strip())
+            except ValueError:
+                continue
+        if len(self._values.get('header_key', b'')) != 32:
+            raise Trouble('keys_no_header_key')
+
+    def header(self):
+        return self._values['header_key']
+
+    def numbered(self, name, generation):
+        value = self._values.get(f'{name}_{generation:02x}', b'')
+        if len(value) != 16:
+            raise Trouble('keys_too_old', f'generation {generation + 1}')
+        return value
+
+
+def _exact(file, position, size):
+    file.seek(position)
+    data = file.read(size)
+    if len(data) != size:
+        raise Trouble('damaged', 'the file ends early')
+    return data
+
+
+def _listing(file, start, limit):
+    """{name: (position, size)} of the PFS0 or HFS0 at start, None when there is neither."""
+    head = _exact(file, start, 16)
+    magic, count, names_size = struct.unpack('<4sII', head[:12])
+    width = {b'PFS0': 0x18, b'HFS0': 0x40}.get(magic)
+    if width is None:
+        return None
+    if count > 0x10000 or names_size > 1 << 24:
+        raise Trouble('damaged', 'package index')
+    table = _exact(file, start + 16, count * width + names_size)
+    names, body = table[count * width:], start + 16 + len(table)
+    found = {}
+    for i in range(count):
+        offset, size, name_at = struct.unpack_from('<QQI', table, i * width)
+        name = names[name_at:].split(b'\0', 1)[0].decode('utf-8', 'replace')
+        if body + offset + size > limit:
+            raise Trouble('damaged', f'{name} lies past the end of the file')
+        found[name] = (body + offset, size)
+    return found
+
+
+class Package:
+    """An NSP or XCI."""
+
+    def __init__(self, path, keys):
+        self.path, self.keys = Path(path), keys
+        self.file = open(self.path, 'rb')
+        try:
+            self.kind, self.entries = self._open()
+        except BaseException:
+            self.file.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.file.close()
+
+    def _open(self):
+        size = self.path.stat().st_size
+        if size < 0x200:
+            raise Trouble('not_a_package')
+        found = _listing(self.file, 0, size)
+        if found is not None:
+            return 'nsp', found
+        # A cartridge image, with or without the 0x1000 bytes of its key area in front
+        for start in (0, 0x1000):
+            if size > start + 0x200 and _exact(self.file, start + 0x100, 4) == b'HEAD':
+                root_at = struct.unpack('<Q', _exact(self.file, start + 0x130, 8))[0]
+                root = _listing(self.file, start + root_at, size)
+                if not root or 'secure' not in root:
+                    raise Trouble('damaged', 'cartridge index')
+                inner = _listing(self.file, root['secure'][0], size)
+                if inner is None:
+                    raise Trouble('damaged', 'cartridge index')
+                return 'xci', inner
+        raise Trouble('not_a_package')
+
+    def archives(self):
+        """Every content archive; the names of compressed ones end in .ncz."""
+        if any(name.lower().endswith('.ncz') for name in self.entries):
+            raise Trouble('compressed')
+        return [Archive(self, name, *place) for name, place in self.entries.items() if name.lower().endswith('.nca')]
+
+    def program(self):
+        """The one archive with the game's code and data."""
+        programs = [a for a in self.archives() if a.content == PROGRAM]
+        if len(programs) != 1:
+            raise Trouble('several_programs' if programs else 'no_program')
+        return programs[0]
+
+    def title_key(self, rights, generation):
+        """The key a ticket in the package carries for the archive with these rights."""
+        place = self.entries.get(rights.hex() + '.tik')
+        if place is None:
+            raise Trouble('ticket_missing')
+        ticket = _exact(self.file, place[0], min(place[1], 0x400))
+        # The signature's length depends on its type; the ticket's own fields follow it
+        body = {0: 0x240, 1: 0x140, 2: 0x80}.get((struct.unpack_from('<I', ticket)[0] - 0x10000) % 3)
+        if len(ticket) < body + 0x170 or ticket[body + 0x160:body + 0x170] != rights:
+            raise Trouble('damaged', 'ticket')
+        if ticket[body + 0x141]:
+            raise Trouble('ticket_personal')
+        return aes.ecb(self.keys.numbered('titlekek', generation), ticket[body + 0x40:body + 0x50])
+
+    def damaged_archive(self, progress=None):
+        """The name of the first archive whose bytes do not give the checksum it is named after, else None."""
+        total, done = sum(size for _, size in self.entries.values()), 0
+        for name, (position, size) in self.entries.items():
+            digest, end = hashlib.sha256(), position + size
+            while position < end:
+                block = _exact(self.file, position, min(BLOCK, end - position))
+                digest.update(block)
+                position += len(block)
+                done += len(block)
+                if progress:
+                    progress(done, total)
+            if name.lower().endswith('.nca') and not name.lower().startswith(digest.hexdigest()[:32]):
+                return name
+        return None
+
+
+class Archive:
+    """One content archive (NCA3) of a package."""
+
+    def __init__(self, package, name, position, size):
+        self.package, self.name, self.position, self.size = package, name, position, size
+        keys = package.keys
+        head = aes.xts(keys.header(), _exact(package.file, position, HEADER), 0, UNIT)
+        if head[0x200:0x204] != b'NCA3':
+            raise Trouble('keys_wrong')
+        self.head, self.content = head, head[0x205]
+        self.title = struct.unpack_from('<Q', head, 0x210)[0]
+        # Two fields hold the key generation, the later one for consoles since 3.0.1; 0 and 1 are both the first keys
+        self.generation = max(head[0x206], head[0x220], 1) - 1
+        self._key = None
+
+    def key(self):
+        if self._key is None:
+            rights = self.head[0x230:0x240]
+            if any(rights):
+                self._key = self.package.title_key(rights, self.generation)
+            else:
+                area = ('application', 'ocean', 'system')[min(self.head[0x207], 2)]
+                self._key = aes.ecb(self.package.keys.numbered('key_area_key_' + area, self.generation),
+                                    self.head[0x320:0x330])
+        return self._key
+
+    def sections(self):
+        found = []
+        for i in range(4):
+            start, end = struct.unpack_from('<II', self.head, 0x240 + 16 * i)
+            if end > start:
+                info = self.head[0x400 + UNIT * i:0x600 + UNIT * i]
+                if hashlib.sha256(info).digest() != self.head[0x280 + 32 * i:0x2A0 + 32 * i]:
+                    raise Trouble('damaged', f'{self.name}: section header')
+                found.append(Section(self, info, start * UNIT, (end - start) * UNIT))
+        return found
+
+    def code(self):
+        return self._one(lambda s: not s.is_data)
+
+    def data(self):
+        return self._one(lambda s: s.is_data)
+
+    def _one(self, wanted):
+        """The first matching section: an archive's code comes before its logo, the other package of files."""
+        for section in self.sections():
+            if wanted(section):
+                return section
+        raise Trouble('no_program', self.name)
+
+
+class Section:
+    def __init__(self, archive, info, start, size):
+        self.archive, self.info, self.start, self.size = archive, info, start, size
+        self.is_data, self.encryption = info[2] == 0, info[4]
+        if self.encryption not in (PLAIN, COUNTER, COUNTER_PATCH):
+            raise Trouble('damaged', f'{archive.name}: encryption {self.encryption}')
+        self.prefix = info[0x140:0x148][::-1]
+        self._cipher = None
+
+    @property
+    def is_patch(self):
+        return self.encryption == COUNTER_PATCH
+
+    def read(self, offset, size, prefix=None):
+        """size bytes at offset of the section, decrypted; prefix replaces the counter's first half."""
+        if offset < 0 or offset + size > self.size:
+            raise Trouble('damaged', f'{self.archive.name}: read past a section')
+        skip = offset % 16
+        at = self.start + offset - skip
+        raw = _exact(self.archive.package.file, self.archive.position + at, skip + size)
+        if self.encryption != PLAIN:
+            if self._cipher is None:
+                self._cipher = aes.Counter(self.archive.key())
+            raw = self._cipher.decrypt(prefix or self.prefix, at, raw)
+        return raw[skip:]
+
+
+def _hashed(read, offset, size, block, hashes, what):
+    """Yield the blocks of read's bytes offset..offset+size, each checked against its hash in hashes.
+
+    A last block shorter than block is hashed as it is in a package of files and filled with zeros in game data; both are
+    accepted, as the two cannot be confused."""
+    for i, at in enumerate(range(0, size, block)):
+        data = read(offset + at, min(block, size - at))
+        want = hashes[32 * i:32 * i + 32]
+        if hashlib.sha256(data).digest() != want and \
+                (len(data) == block or hashlib.sha256(data.ljust(block, b'\0')).digest() != want):
+            raise Trouble('damaged', what)
+        yield data
+
+
+def code_files(archive):
+    """[(name, bytes)] of the archive's code, every block checked."""
+    section = archive.code()
+    master, block, _, table_at, table_size, body_at, body_size = struct.unpack_from('<32sIIQQQQ', section.info, 8)
+    table = section.read(table_at, table_size)
+    if hashlib.sha256(table).digest() != master or not block:
+        raise Trouble('damaged', f'{archive.name}: code')
+    body = b''.join(_hashed(section.read, body_at, body_size, block, table, f'{archive.name}: code'))
+    magic, count, names_size = struct.unpack_from('<4sII', body)
+    if magic != b'PFS0':
+        raise Trouble('damaged', f'{archive.name}: code')
+    names_at = 16 + 24 * count
+    files_at, files = names_at + names_size, []
+    for i in range(count):
+        offset, size, name = struct.unpack_from('<QQI', body, 16 + 24 * i)
+        name = body[names_at + name:files_at].split(b'\0', 1)[0].decode('ascii')
+        files.append((name, body[files_at + offset:files_at + offset + size]))
+    return files
+
+
+class _Table:
+    """One of an update's lookup tables: entries sorted by position, for finding the one that covers a position."""
+
+    def __init__(self, section, place, layout):
+        offset, size = place
+        raw = section.read(offset, size)
+        pages, self.end = struct.unpack_from('<4xIQ', raw)
+        self.rows = []
+        for page in range(1, pages + 1):
+            count = struct.unpack_from('<4xI', raw, page * TABLE_NODE)[0]
+            first = page * TABLE_NODE + 16
+            self.rows += layout.iter_unpack(raw[first:first + count * layout.size])
+        self.starts = [row[0] for row in self.rows]
+        if not self.rows or self.starts != sorted(self.starts):
+            raise Trouble('damaged', 'update table')
+
+    def pieces(self, position, size):
+        """(row, position, size) for each row that position..position+size touches."""
+        i, end = bisect.bisect_right(self.starts, position) - 1, position + size
+        if i < 0 or end > self.end:
+            raise Trouble('damaged', 'read past the update table')
+        while position < end:
+            stop = min(self.starts[i + 1] if i + 1 < len(self.starts) else self.end, end)
+            yield self.rows[i], position, stop - position
+            position, i = stop, i + 1
+
+
+class Merged:
+    """The game data of the base game with the update applied. With update None, the base game's alone."""
+
+    def __init__(self, base, update=None):
+        self.base = base.data()
+        self.patch = update.data() if update else None
+        self.moves = self.counters = None
+        if self.patch:
+            if not self.patch.is_patch:
+                raise Trouble('no_program', 'the update holds no update data')
+            moves = struct.unpack_from('<QQ', self.patch.info, 0x100)
+            counters = struct.unpack_from('<QQ', self.patch.info, 0x120)
+            self.moves = _Table(self.patch, moves, struct.Struct('<QQI'))        # position, source, from the update?
+            self.counters = _Table(self.patch, counters, struct.Struct('<QII'))  # position, unused, counter part
+        elif self.base.is_patch:
+            raise Trouble('no_program', 'an update without its base game')
+        info = (self.patch or self.base).info
+        magic, _, self.master_size, _ = struct.unpack_from('<4sIII', info, 8)
+        if magic != b'IVFC':
+            raise Trouble('damaged', 'game data header')
+        self.levels = [struct.unpack_from('<QQI', info, 0x18 + 24 * i) for i in range(6)]   # position, size, log2 block
+        self.master = info[0xC8:0xE8]
+        self.size = self.levels[5][1]
+
+    def read(self, position, size):
+        if not self.moves:
+            return self.base.read(position, size)
+        out = []
+        for (start, source, from_update), at, length in self.moves.pieces(position, size):
+            at += source - start
+            out.append(self._patch_bytes(at, length) if from_update else self.base.read(at, length))
+        return b''.join(out)
+
+    def _patch_bytes(self, position, size):
+        return b''.join(self.patch.read(at, length, self.patch.prefix[:4] + struct.pack('>I', row[2]))
+                        for row, at, length in self.counters.pieces(position, size))
+
+    def data(self, progress=None):
+        """Yield the finished game data (romfs.bin) in order. Each level of hashes is checked by the one above it."""
+        hashes = self.read(self.levels[0][0], self.levels[0][1])
+        if hashlib.sha256(hashes.ljust(self.master_size, b'\0')[:max(self.master_size, len(hashes))]).digest() \
+                != self.master:
+            raise Trouble('damaged', 'game data hashes')
+        for position, size, bits in self.levels[1:5]:
+            hashes = b''.join(self._checked(position, size, 1 << bits, hashes))
+        position, size, bits = self.levels[5]
+        done = 0
+        for block in self._checked(position, size, 1 << bits, hashes):
+            yield block
+            done += len(block)
+            if progress:
+                progress(done, size)
+
+    def _checked(self, position, size, block, hashes):
+        """The level's bytes, BLOCK at a time, every hash block checked."""
+        step = max(BLOCK // block, 1) * block
+        for at in range(0, size, step):
+            data = self.read(position + at, min(step, size - at))
+            view, first = memoryview(data), 32 * (at // block)
+            for i, start in enumerate(range(0, len(data), block)):
+                piece = view[start:start + block]
+                digest = hashlib.sha256(piece)
+                if len(piece) < block:
+                    digest.update(bytes(block - len(piece)))
+                if digest.digest() != hashes[first + 32 * i:first + 32 * i + 32]:
+                    raise Trouble('damaged', f'game data at {at + start}')
+            yield data
