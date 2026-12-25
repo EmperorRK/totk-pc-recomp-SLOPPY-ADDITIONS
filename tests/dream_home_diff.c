@@ -106,8 +106,8 @@ EXPORT const char *host_check(uint8_t *mem) {
     memset(&c, 0, sizeof c);                                                                                           \
     LOOP((c.x[o] += STRIDE, c.x[i]++, fn(&c)), c.x[i] * STRIDE == c.x[o] ? c.x[i] : ~0u, c.x[o] == HOUSE_BASE * STRIDE)
     OFFSET(23, 21, host_off23_21); OFFSET(25, 20, host_off25_20); OFFSET(26, 20, host_off26_20);
-    memset(&c, 0, sizeof c);
-    LOOP((c.x[22] += STRIDE, host_off22(&c)), c.x[22] / STRIDE, c.x[22] == HOUSE_BASE * STRIDE);
+#define BYTES(r) memset(&c, 0, sizeof c); LOOP((c.x[r] += STRIDE, host_off##r(&c)), c.x[r] / STRIDE, c.x[r] == HOUSE_BASE * STRIDE)
+    BYTES(22); BYTES(26); BYTES(28);
     memset(&c, 0, sizeof c), c.x[22] = room(ctrl, 0);
     LOOP((c.x[22] += STRIDE, c.x[21]++, host_pointer22(&c)), c.x[22] == room(ctrl, (unsigned)c.x[21]) ? c.x[21] : ~0u,
          c.x[21] == HOUSE_BASE);
