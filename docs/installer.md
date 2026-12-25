@@ -123,6 +123,10 @@ reads what it writes to `build-cache/update/status.json`; it never waits for it.
   checked the same way, and offered as a full download when the kit lacks a file its `update-manifest.json` expects.
   A member replaces its file by unlinking it first, so the kit's own copy is never written through the link, and a
   member name that would leave the folder fails the download.
+  What an earlier update left in `setup` is deleted first, read-only files too. When Windows still refuses (a file in
+  use, no permission), the release is staged in `setup-2` (up to `setup-9`) instead, `build-cache/update/stage.txt`
+  names that folder for `apply` and the game, and the failure log gets Windows' reason and the file. Every later
+  command tries to delete the leftovers again.
 - `apply`, which "Install now" and the automatic update start from the staged setup itself, waits until the game's
   process has exited and starts the staged setup's window in its rebuild mode on the install folder
   (`installer/gui.py --rebuild DIR --self-update`). From there it is an ordinary update by a setup folder: the check

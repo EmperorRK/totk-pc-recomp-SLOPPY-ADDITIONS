@@ -24,6 +24,13 @@ void rand_pools_ready(RandPools *p);            // after the last file: the draw
 int rand_rewrite(const RandPools *p, unsigned switches, uint32_t seed, const uint8_t *b, size_t n, uint8_t **out, size_t *out_n,
                  RandCounts *counts);
 
+// ZGW's chest mimics (TOTK_ZGW_MIMICS), changed in place in the unpacked placement file b[0..n): taken out, half of them
+// taken out, or the plain crates and barrels of a file that has mimics turned into more. The file keeps its length. Returns
+// how many changed, 0 for a file without mimics. Any thread.
+enum { MIMICS_FEWER = 1, MIMICS_MORE, MIMICS_OFF };
+int zgw_mimics_mode(void);                      // 0 for ZGW's own
+int zgw_mimics_change(int mode, uint8_t *b, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

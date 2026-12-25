@@ -153,6 +153,29 @@ crouch or draw a weapon and the game's own animations take over; stand still and
 until you pick it again, which ends it here too. It works however you opened the pose menu. An animation started on the
 Poses page (*F1 › Camera › Poses*, [poses.md](poses.md)) goes before it.
 
+### More ZGW patches
+
+These are listed in the same places, off by default, and work at once unless noted. The names in brackets are the ones
+`mod_patches_on` uses.
+
+- **ZGW expressions in normal play** (`zgw-face-play`): your character keeps the expression you picked in ZGW's pose menu,
+  also in conversations and cutscenes. Pick it again to stop.
+- **Poses when left alone** (`zgw-idle-poses`): after 20 seconds of standing without a button pressed she takes one of ZGW's
+  poses at random, holds it for 12 seconds, and takes another one 15 seconds later. A button or a step ends it.
+- **Gear hides by itself** (`zgw-auto-gear`): weapon, bow, shield, sheaths, pouch and battery are not drawn while you explore. They
+  return when you draw a weapon, bow or shield or an enemy comes within 20 metres (a chest mimic does not give itself
+  away), and hide again 5 seconds after that. What you hid in ZGW's own menu stays hidden, and your choice there is not
+  changed. This works with ZGW 1.0.8.
+- **Hood follows the weather** (`zgw-auto-hood`): the Hylian Hood goes up in rain and snow and wherever Link is cold
+  without protection, and down when that is over. Each change of the weather moves it once, so the hood key
+  ([controls.md](controls.md)) keeps its say in between. The change is part of your save, as with the key.
+- **Chest mimics** (`zgw_mimics` in `totk.ini`, applies at the next start): *Fewer* takes out about half of ZGW's chests
+  that turn out to be monsters, *Off* all of them. *More* also turns some plain crates and barrels in the areas that already have
+  mimics into them, about a third more in all. Real chests are never touched, so no treasure is lost. Which ones change is the same at every start.
+
+A key or controller combo can also step through ZGW's poses in play, all of them or your favorites:
+[poses.md](poses.md#zgws-poses).
+
 ### Recomp no-cel-shading changes for ZGW's Zelda
 
 Zelda's model and textures are the work of the ZGW team. With cel shading off, the port lights her from the mesh, so

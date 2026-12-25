@@ -19,7 +19,7 @@ const char rt_port_version[] = "1.3.8-custom+abc";
 static char g_dir[1024];
 static uint64_t g_now_ns = 1000000000ull;
 static int g_auto, g_toast = -1, g_spawns, g_spawn_fails;
-static char g_spawned[64];
+static char g_spawned[64], g_spawn_root[64];
 static int g_failed;
 
 #define CHECK(cond, ...)                                                                                              \
@@ -72,6 +72,7 @@ int plat_file_write(const char *path, const void *data, size_t n) {
 int plat_spawn(const char *const *argv, const char *dir) {
     (void)dir;
     snprintf(g_spawned, sizeof g_spawned, "%s", argv[4]);   // python -c BOOT root <command> ...
+    snprintf(g_spawn_root, sizeof g_spawn_root, "%s", argv[3]);
     g_spawns++;
     return !g_spawn_fails;
 }
@@ -209,6 +210,20 @@ int main(int argc, char **argv) {
     CHECK(log && count(log, "  install failed  (") == 1 && strstr(log, "this game is still 1.3.8-custom+abc"),
           "the unfinished install: %s", log ? log : "(none)");
     free(log);
+
+    // the install runs from the staged folder stage.txt names, and from setup when it names none or anything else
+    static const char *const stages[][2] = {{"setup-2\n", "build-cache/update/setup-2"},
+                                            {"setup-2", "build-cache/update/setup-2"},
+                                            {"../../x\n", "build-cache/update/setup"},
+                                            {"setup-22\n", "build-cache/update/setup"},
+                                            {"", "build-cache/update/setup"}};
+    for (size_t i = 0; i < sizeof stages / sizeof *stages; i++) {
+        put("build-cache/update/stage.txt", stages[i][0]);
+        g_spawn_root[0] = 0;
+        CHECK(update_install_arm() && update_on_exit(), "the install starts (%d)", (int)i);
+        CHECK(!strcmp(g_spawned, "apply") && !strcmp(g_spawn_root, stages[i][1]), "%s from %s, not %s", g_spawned,
+              g_spawn_root, stages[i][1]);
+    }
 
     // a command that did not start says why
     g_spawn_fails = 1;

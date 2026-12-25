@@ -32,6 +32,7 @@
 #include "vk_post.h"
 #include "vk_shafts.h"
 #include "vk_water.h"
+#include "vk_game_ao.h"
 #include "vk_wet.h"
 #include "vk_skycolor.h"
 #include "vk_vfog.h"
@@ -803,6 +804,7 @@ void vk_scene_release(void) {
     vk_beams_release();
     vk_water_release();
     vk_wet_release();
+    vk_game_ao_release();
     vk_vfog_release();
     vk_skycolor_release();
     vk_particles_release();

@@ -651,6 +651,10 @@
 # gtao_strength = 100                # 0 to 200 %
 # gtao_radius = 1.0                  # 0.2 to 3.0 m
 # gtao_debug = 0                     # 1 = render denoised AO factor in greyscale
+# The game's own ambient occlusion, percent of it kept (Lighting tab, live): the game works it out at quarter size, and
+# at high resolutions it can leave dark edges and flicker on far buildings. 0 turns it off, so XeGTAO or the ray-traced
+# ambient occlusion can take its place; 100 is the game as it is.
+# game_ao = 100
 # Pre-HUD SMAA anti-aliasing and sharp SSAA downscale filter (Screen tab, live):
 # smaa = off                         # off, low, medium, high, ultra (runs before HUD)
 # Hardware Vulkan MSAA (Screen tab, live; yields when DLSS/FSR temporal upscaler is active):
@@ -1238,9 +1242,12 @@
 # the keys of ZR and ZL go up and down, those of R and L change the speed, and the mouse turns. none turns it off.
 # Default: none (for example f2).
 # freecam_key = none
+# 1: a tap of that combo or key on a locked view leaves the free camera, so one button goes through fly, lock and off.
+# 0, the default: it flies on from the same view, and only holding the button leaves. Changes while the game runs.
+# freecam_cycle = 0
 # A combo and a key that only leave the free camera, flying or locked, for a button that cannot be held (docs/controls.md).
-# Written as the two above; the menu offers zl+zr+back and l+r+back (both shoulders or triggers and Minus). Both change
-# while the game runs.
+# Written as the two above; the menu offers guide (the Home button), capture, rstick, lstick+rstick, zl+zr+back and
+# l+r+back (back is Minus). The same button as freecam_pad does nothing here. Both change while the game runs.
 # freecam_exit_pad = none
 # freecam_exit_key = none
 # Teleport Link to the free camera: while the view flies, a press of this combo or key puts Link where the camera is
@@ -1422,6 +1429,10 @@
 # removes the patch). The setup's Options & details tick box writes it. Read by the setup; switch the patch off and
 # on in the Mods tab.
 # zgw_clean_skin = 1
+# ZGW's treasure chests that turn out to be monsters: normal (as in ZGW), fewer (about half are taken out), more (some
+# plain crates and barrels in the same areas become mimics too; real chests are never touched) or off (none). The Mods tab shows it
+# under ZGW. Read at start. Default: normal.
+# zgw_mimics = normal
 # 1: the resource size table merged from the mods' files at start is kept in <profile>/mods/ and served again at the
 # next start when no mod file, shipped table, the mod list or order, the game files or totk.exe changed (a file counts
 # as changed when its size, write time or file id did). It saves the merge at start. A tool that rewrites a mod file
@@ -1757,6 +1768,16 @@
 # animations. Default: 0.
 # anim_no_idle = 0
 
+# ZGW's poses in play (game 1.2.1 and 1.4.3, with ZGW): a key or a gamepad combo that steps through them. The character
+# holds the pose whenever she stands still; after the last one she stands as in the game again. The key is a key name of
+# the bind_ lines, the combo none, l+r+west or zl+zr+west; the game does not see its buttons while they are held
+# together. The Keybinds tab sets them.
+# zgw_pose_key = none
+# zgw_pose_pad = none
+# The favorites among them, by number: 001|014. The key and the poses when left alone (a switch under ZGW on the Mods
+# tab) use only these; empty: all of ZGW's poses. The Poses page (Camera) sets it. Default: empty.
+# zgw_poses = 001|014
+
 # Hood up / down (game 1.2.1 and 1.4.3): lowers or raises the Hylian Hood with a key or a gamepad combo, in play, as
 # Cece in Hateno Village does. The key is a key name of the bind_ lines; none by default. The combo is none, l+r+east or
 # zl+zr+east; the game does not see its buttons while they are held together. Both change while the game runs; the
@@ -1870,6 +1891,11 @@
 # by itself in the Depths or at night. Kept in the profile folder (armor-sets.txt). Game versions 1.2.1 and 1.4.3.
 # Off by default; changes while the game runs take effect at once.
 # armor_sets = 0
+# Outfits page (Game > Outfits): what the code and the picture card of a shared outfit carry beside its pieces, and the
+# creator's name on them (empty: none). outfit_colors are ZGW's skin, hair, eye and nail colors.
+# outfit_dyes = 1
+# outfit_colors = 1
+# outfit_creator = Link
 # For tests: the height below which armor_sets counts Link as in the Depths (default -250).
 # armor_depths_y = -250
 # Travel to map stamps: on the map, hold the left stick click (Left Ctrl) and press A on a stamp or pin to fast-travel

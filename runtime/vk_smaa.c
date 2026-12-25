@@ -1,7 +1,7 @@
 // Pre-HUD SMAA 1x Morphological Anti-Aliasing (Milestone 4A).
 // 3-pass compute pipeline running strictly on 16F scene alias A after Stage 2 colour grading and BEFORE HUD:
 //   Pass 1 (smaa_edge.comp):   perceptual edge detection with local contrast adaptation -> RG8
-//   Pass 2 (smaa_weight.comp): pattern + diagonal search & exact analytical trapezoid area -> RGBA8
+//   Pass 2 (smaa_weight.comp): the line behind each run or staircase, the area it cuts off -> RGBA8
 //   Pass 3 (smaa_blend.comp):  subpixel bilinear neighborhood blend in linear light -> A (alpha = 1.0)
 #include "vk_smaa.h"
 
@@ -257,7 +257,7 @@ void vk_smaa_exec(VkExec *ex, VkImage scene_img, VkImageView scene_view,
     // Quality preset parameters (Low / Medium / High / Ultra)
     static const float q_thresh[5] = {0, 0.14f, 0.09f, 0.065f, 0.045f};
     static const float q_steps[5]  = {0, 4.0f,  8.0f,  16.0f,  32.0f};
-    static const float q_diag[5]   = {0, 0.0f,  0.0f,  8.0f,   16.0f};
+    static const float q_diag[5]   = {0, 0.0f,  0.0f,  16.0f,  32.0f};   // edges each way: two to a pixel of slope
 
     // 1. Pass 1: Edge detection (C -> edge_img)
     VkProfSpan p_e = vk_prof_begin(cb, PROF_SMAA_EDGE);

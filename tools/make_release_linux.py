@@ -291,7 +291,28 @@ def runtime_lib(out, llvm, sysroot, pgo):
     with Image.open(ROOT / 'runtime' / 'totk.ico') as ico:
         ico.size = max(ico.ico.sizes())
         ico.convert('RGBA').save(rt / 'totk.png')
+    for name in ('libtotkrt.a', 'libtotkrt-v2.a'):
+        check_platform_symbols(rt / name)
     return build
+
+
+def missing_platform_symbols(nm_output):
+    """The plat_* functions (runtime/platform/platform.h) a library's objects use and none of them defines, from
+    nm's output."""
+    used, defined = set(), set()
+    for kind, name in re.findall(r'\b([A-Za-z]) (plat_\w+)\s*$', nm_output, re.M):
+        (used if kind == 'U' else defined).add(name)
+    return sorted(used - defined)
+
+
+def check_platform_symbols(lib):
+    """Stop on a platform function only Windows has: nothing else here links a game, so it would first show as
+    "undefined symbol" on the player's PC, at the end of the setup."""
+    r = subprocess.run(['nm', str(lib)], capture_output=True, text=True, check=True)
+    if ' T plat_' not in r.stdout:
+        sys.exit(f'{lib.name}: nm lists no platform functions, so they cannot be checked')
+    if missing := missing_platform_symbols(r.stdout):
+        sys.exit(f'{lib.name}: not defined for Linux: {", ".join(missing)}')
 
 
 def used_sysroot_files(out, llvm, sysroot, rtlib_build):

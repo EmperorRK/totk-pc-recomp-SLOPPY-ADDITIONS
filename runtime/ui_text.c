@@ -486,6 +486,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GTAO_RAD] = "GTAO world radius",
     [UI_MENU_GTAO_RAD_DESC] = "How far around each point, in meters, the ambient occlusion looks for surfaces that "
                               "block light: 0.2 to 4.0 m. Larger darkens wider areas.",
+    [UI_MENU_GAME_AO] = "Game's own ambient occlusion",
+    [UI_MENU_GAME_AO_DESC] = "How much of the game's own ambient occlusion stays. Worked out at quarter size, it can "
+                             "leave dark edges and flicker on far buildings at high resolutions. 0 % turns it off; XeGTAO "
+                             "or ray-traced ambient occlusion can take its place. Applies at once.",
     [UI_MENU_SMAA] = "Anti-aliasing (SMAA)",
     [UI_MENU_SMAA_DESC] = "Smooths jagged edges of the 3D scene with SMAA before the HUD is drawn, so text and icons "
                           "stay sharp. High and Ultra also find diagonal edges. Applies at once.",
@@ -1801,6 +1805,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CAM_LEAVE_DESC] = "Goes back to the normal camera. In play, hold the free camera button for half a second.",
     [UI_FREECAM_HINT_FLY] = "Free camera: tap again to lock the view, hold to leave",
     [UI_FREECAM_HINT_LOCK] = "View locked: tap to fly on, hold to leave",
+    [UI_FREECAM_HINT_LOCK_CYCLE] = "View locked: tap again to leave the free camera",
+    [UI_MENU_FREECAM_CYCLE] = "Free camera button also leaves",
+    [UI_MENU_FREECAM_CYCLE_DESC] = "Each tap of the free camera button or key takes the next step: fly, lock the view, back to "
+        "the normal camera. Off, a tap on a locked view flies on instead. Holding the button always leaves.",
     [UI_MENU_FREECAM_WARP_PAD] = "Teleport to camera combo",
     [UI_MENU_FREECAM_WARP_PAD_DESC] = "While the free camera flies, gamepad buttons pressed together that put Link where the camera "
         "is and give him back the controls. He keeps the camera's height and falls from there; a far "
@@ -1981,6 +1989,21 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_RAGDOLL_KEY] = "Ragdoll key",
     [UI_MENU_RAGDOLL_KEY_DESC] = "A key or mouse button that makes Link go limp and tumble. It does no damage by itself, "
         "and he gets up on his own. None by default; while it is set it presses no other button. Game 1.2.1 and 1.4.3.",
+    [UI_MENU_GRP_ZGW_POSES] = "ZGW poses",
+    [UI_MENU_ZGW_POSE_FAVORITE] = "Favorite pose",
+    [UI_MENU_ZGW_POSE_FAVORITE_DESC] = "Adds the ZGW pose your character holds now to your favorites, or takes it out. Step through the poses with the "
+                                       "next pose key or button (Keybinds). With favorites, they and the poses when left alone "
+                                       "use only those; without, all of ZGW's poses.",
+    [UI_MENU_ZGW_POSE_NONE] = "She holds no ZGW pose now. Press the next pose key or button first (Keybinds).",
+    [UI_MENU_ZGW_POSE_CLEAR] = "Forget the favorite poses",
+    [UI_MENU_ZGW_POSE_CLEAR_DESC] = "Empties the list, so all of ZGW's poses are used again.",
+    [UI_MENU_ZGW_POSE_KEY] = "Next ZGW pose key",
+    [UI_MENU_ZGW_POSE_KEY_DESC] = "A key or mouse button that steps through your favorite ZGW poses, or through all of them without favorites (Camera, "
+                                  "Poses). Your character holds the pose whenever she stands still; after the last one she stands as in the "
+                                  "game again. None by default; while it is set it presses no other button.",
+    [UI_MENU_ZGW_POSE_PAD] = "Next ZGW pose button",
+    [UI_MENU_ZGW_POSE_PAD_DESC] = "Gamepad combo that steps through the ZGW poses, as the key does. The game does not see the combo's buttons "
+                                  "while they are held together. Off by default.",
     [UI_MENU_HOOD_KEY] = "Hood up / down key",
     [UI_MENU_HOOD_KEY_DESC] = "A key or mouse button that lowers or raises the Hylian Hood, in play, as Cece in Hateno Village "
         "does. None by default. Game 1.2.1 and 1.4.3.",
@@ -2613,6 +2636,27 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MODS_POSE_PLAY] = "ZGW poses in normal play",
     [UI_MENU_MODS_POSE_PLAY_DESC] = "Your character holds the body pose you picked in ZGW's pose menu whenever you stand still, "
                                     "not only in the selfie camera. Pick the pose again to stop. Applies at once.",
+    [UI_MENU_MODS_FACE_PLAY] = "ZGW expressions in normal play",
+    [UI_MENU_MODS_FACE_PLAY_DESC] = "Your character keeps the expression you picked in ZGW's pose menu, not only in the selfie "
+                                    "camera. It stays in conversations and cutscenes too. Pick it again to stop. Applies at once.",
+    [UI_MENU_MODS_IDLE_POSES] = "Poses when left alone",
+    [UI_MENU_MODS_IDLE_POSES_DESC] = "Leave your character standing for 20 seconds and she takes one of ZGW's poses, then another "
+                                     "one now and then. Any button or step ends it. With favorite poses (Camera, Poses) she uses "
+                                     "only those. Applies at once.",
+    [UI_MENU_MODS_AUTO_GEAR] = "Gear hides by itself",
+    [UI_MENU_MODS_AUTO_GEAR_DESC] = "Weapon, bow, shield, sheaths, pouch and battery disappear while you explore. They return when you draw "
+                                    "something or an enemy comes within 20 metres, and hide again 5 seconds after that. What you hide in "
+                                    "ZGW's own menu stays hidden. Only the look changes. Applies at once.",
+    [UI_MENU_MODS_AUTO_HOOD] = "Hood follows the weather",
+    [UI_MENU_MODS_AUTO_HOOD_DESC] = "The Hylian Hood goes up in rain, snow and cold, and down when that is over. In between, the hood key "
+                                    "(Keybinds) still moves it. Other headgear stays as it is. Applies at once.",
+    [UI_MENU_ZGW_MIMICS] = "Chest mimics",
+    [UI_MENU_ZGW_MIMICS_DESC] = "How many of ZGW's treasure chests turn out to be monsters. Fewer takes out about half. More also turns "
+                                "some plain crates and barrels in the same areas into mimics; real chests are never touched. Off takes out all of them. "
+                                "Applies at the next start.",
+    [UI_MENU_ZGW_MIMICS_NORMAL] = "As in ZGW",
+    [UI_MENU_ZGW_MIMICS_FEWER] = "Fewer",
+    [UI_MENU_ZGW_MIMICS_MORE] = "More",
     [UI_MENU_MODS_PATCH_STALE] = "The mod's files changed since the setup made this patch. Run the setup again to "
                                  "make it for the new files.",
     [UI_MENU_MODS_PATCH_CEL_OFF] = "Made by the setup from your own copy of the mod above, for Cel shading off "
@@ -3520,6 +3564,67 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "Without DLSS, FSR or TAA the moving objects are drawn once more to know their motion, which costs a "
         "little.",
     [UI_MENU_SCENE_UPSCALER_TAA] = "TAA (built in)",
+    [UI_MENU_TAB_OUTFITS] = "Outfits",
+    [UI_MENU_GRP_OUTFIT_SHARE] = "Share your outfit",
+    [UI_MENU_GRP_OUTFIT_GET] = "Get an outfit",
+    [UI_MENU_GRP_OUTFIT_CARDS] = "Outfit cards",
+    [UI_MENU_OUTFIT_NAME] = "Name",
+    [UI_MENU_OUTFIT_NAME_DESC] = "What the outfit is called on its card and in its code. Left alone, it takes the name of a piece.",
+    [UI_MENU_OUTFIT_CREATOR] = "Creator",
+    [UI_MENU_OUTFIT_CREATOR_DESC] = "Your name on the outfits you share. Empty: none. It is remembered for the next ones.",
+    [UI_MENU_OUTFIT_NOTE] = "Note",
+    [UI_MENU_OUTFIT_NOTE_DESC] = "A line that goes with the outfit.",
+    [UI_MENU_OUTFIT_DYES] = "Include the dyes",
+    [UI_MENU_OUTFIT_DYES_DESC] = "The code and the card carry each piece's dye. Whoever loads them can still leave the dyes out.",
+    [UI_MENU_OUTFIT_COLORS] = "Include skin, hair, eyes and nails",
+    [UI_MENU_OUTFIT_COLORS_DESC] = "The code and the card carry ZGW's body colors. Whoever loads them can still leave the colors out.",
+    [UI_MENU_OUTFIT_MAKE] = "Make an outfit card",
+    [UI_MENU_OUTFIT_MAKE_DESC] = "Takes a portrait of Link and writes the outfit into the bottom edge of the picture. Others load the outfit from the picture alone. Taken with the inventory open, the card shows the pieces you are trying on. Do not crop the bottom edge or the sides.",
+    [UI_MENU_OUTFIT_CODE] = "Copy its code",
+    [UI_MENU_OUTFIT_CODE_DESC] = "Puts the outfit on the clipboard as a line of text to paste into any chat.",
+    [UI_MENU_OUTFIT_PICK_CODE_DESC] = "Puts this outfit on the clipboard as a line of text, with everything it came with.",
+    [UI_MENU_OUTFIT_SET_CODE_DESC] = "Puts this set on the clipboard as a line of text to paste into any chat. A set has no dyes; Game, Outfits shares those too.",
+    [UI_MENU_OUTFIT_PASTE] = "Paste from the clipboard",
+    [UI_MENU_OUTFIT_PASTE_DESC] = "Reads an outfit you copied: a code, also inside a longer message, a card's file, or a card's picture from Discord with Copy image.",
+    [UI_MENU_OUTFIT_FILE] = "Open a card",
+    [UI_MENU_OUTFIT_FILE_DESC] = "Pick a card's picture you downloaded. It joins the cards below.",
+    [UI_MENU_OUTFIT_FOLDER] = "Open the outfits folder",
+    [UI_MENU_OUTFIT_FOLDER_DESC] = "The outfits folder next to totk.exe. Every card put there shows below.",
+    [UI_MENU_OUTFIT_READ] = "Outfit loaded",
+    [UI_MENU_OUTFIT_NONE_FOUND] = "No outfit found. A cropped card cannot be read.",
+    [UI_MENU_OUTFIT_CARD_MADE] = "Outfit card saved",
+    [UI_MENU_OUTFIT_CODE_COPIED] = "The outfit's code is on the clipboard",
+    [UI_MENU_OUTFIT_COPIED] = "The card is on the clipboard: paste it with Ctrl+V",
+    [UI_MENU_OUTFIT_DRAG] = "Drag the card from the folder into the chat",
+    [UI_MENU_OUTFIT_TRY_READY] = "Open the inventory's armor tab to see it on Link",
+    [UI_MENU_OUTFIT_LEFT_OUT] = "%.0f of the outfit's pieces are not in the inventory",
+    [UI_MENU_OUTFIT_BY] = "by %s",
+    [UI_MENU_OUTFIT_NOT_HERE] = "not in this game",
+    [UI_MENU_OUTFIT_NEEDS_ZGW] = "This outfit has pieces of ZGW that this game does not have.",
+    [UI_MENU_OUTFIT_NEEDS_MOD] = "This outfit has pieces of a mod or a game version that this game does not have.",
+    [UI_MENU_OUTFIT_NEEDS_PLUS] = "Turn on Inventory+ to share the outfit Link wears.",
+    [UI_MENU_OUTFIT_NEEDS_SAVE] = "Load a save first",
+    [UI_MENU_OUTFIT_NEEDS_TRY] = "Needs Try on armor (Game, Inventory)",
+    [UI_MENU_OUTFIT_NEEDS_SETS] = "Needs Armor sets (Game, Gear)",
+    [UI_MENU_OUTFIT_USE_DYES] = "Use its dyes",
+    [UI_MENU_OUTFIT_USE_DYES_DESC] = "Wearing the outfit also dyes your pieces like it. Off: they keep their own dyes.",
+    [UI_MENU_OUTFIT_USE_COLORS] = "Use its skin, hair, eyes and nails",
+    [UI_MENU_OUTFIT_USE_COLORS_DESC] = "Wearing the outfit also gives it these ZGW colors, for this outfit only.",
+    [UI_MENU_OUTFIT_TRY] = "Try it on",
+    [UI_MENU_OUTFIT_TRY_DESC] = "The inventory's Link shows the outfit, pieces you do not have included. There ZR puts the pieces you have on.",
+    [UI_MENU_OUTFIT_WEAR] = "Put it on",
+    [UI_MENU_OUTFIT_WEAR_DESC] = "Puts on the pieces you have. The others stay as they are.",
+    [UI_MENU_OUTFIT_SET] = "Save as an armor set",
+    [UI_MENU_OUTFIT_SET_DESC] = "Keeps the pieces as the next free set, without dyes and colors.",
+    [UI_MENU_OUTFIT_COPY] = "Copy the card",
+    [UI_MENU_OUTFIT_COPY_DESC] = "Puts the picture's file on the clipboard, so that Ctrl+V attaches it in a chat or copies it into a folder.",
+    [UI_MENU_OUTFIT_DISCORD] = "Share on Discord",
+    [UI_MENU_OUTFIT_DISCORD_DESC] = "Puts the card on the clipboard and opens the Discord server. Start a post in #outfit-cards, or in the 18+ outfit forum for cards that show ZGW bodies, and paste it with Ctrl+V. Nothing is sent by itself.",
+    [UI_MENU_OUTFIT_DELETE] = "Delete the card",
+    [UI_MENU_OUTFIT_DELETE_DESC] = "Deletes the picture from the outfits folder.",
+    [UI_MENU_OUTFIT_CARD] = "Card",
+    [UI_MENU_OUTFIT_CARD_DESC] = "Choose a card to see what is in it, try it on or put it on.",
+    [UI_MENU_OUTFIT_NO_CARDS] = "No cards yet. Make one above, or put the ones you downloaded into the outfits folder.",
     [UI_MENU_TAB_LOOKS] = "Look presets",
     [UI_MENU_GRP_LOOK_FILES] = "Preset files",
     [UI_MENU_GRP_LOOK_AUTO] = "Switch by itself",

@@ -50,6 +50,7 @@
 #include "player_cheats.h"
 #include "spawner.h"
 #include "ui_text.h"
+#include "zgw_play.h"
 #include "zgw_wheel.h"
 
 enum { STICK_MAX = 32767, STICK_DIR = 16384, TRIGGER_ON = 16384, RESCAN_MS = 1000 };
@@ -1526,6 +1527,32 @@ static int anim_key(void) {
     return key;
 }
 
+// TOTK_ZGW_POSE_PAD and TOTK_ZGW_POSE_KEY (live): the combo and the key of the next ZGW pose, none by default. Under lock.
+static uint32_t zgw_pose_pad_mask(void) {
+    static unsigned seen;
+    static int read;
+    static uint32_t mask;
+    unsigned v = cfg_version();
+    if (read && v == seen) return mask;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_ZGW_POSE_PAD");
+    mask = *s && strcasecmp(s, "none") ? input_pad_combo("TOTK_ZGW_POSE_PAD", s) : 0;
+    return mask;
+}
+
+static int zgw_pose_key(void) {
+    static unsigned seen;
+    static int read, key;
+    unsigned v = cfg_version();
+    if (read && v == seen) return key;
+    read = 1, seen = v;
+    const char *s = cfg_value("TOTK_ZGW_POSE_KEY");
+    key = !*s || !strcasecmp(s, "none") ? KEY_NONE : input_key_id(s);
+    if (key == KEY_NONE && *s && strcasecmp(s, "none"))
+        rt_log("input: TOTK_ZGW_POSE_KEY=%s is not a key name (docs/controls.md)", s);
+    return key;
+}
+
 // TOTK_DOF_MEASURE_PAD (live): gamepad combo that locks the depth of field focus on the centre of the frame, none by
 // default. Under lock.
 static uint32_t dof_measure_pad_mask(void) {
@@ -1738,6 +1765,9 @@ static void freecam_hotkeys_gate(int layout, int act) {
         int combo = fch_mask[i] && pad_combo_down(fch_mask[i], layout) == fch_mask[i];
         int key = keys && fch_key[i] != KEY_NONE && ikb_down(fch_key[i]);
         int fresh_pad = combo && !(pad_held & bit), fresh_key = key && !(key_held & bit);
+        // Set to the free camera's own button or key, the exit would leave at the press that is to lock the view
+        if (i == FCH_EXIT && fch_mask[i] == freecam_pad_mask()) fresh_pad = 0;
+        if (i == FCH_EXIT && fch_key[i] == freecam_key()) fresh_key = 0;
         pad_held = combo ? pad_held | bit : pad_held & ~bit;
         key_held = key ? key_held | bit : key_held & ~bit;
         if (act && (((i == FCH_EXIT ? on : flying) && (fresh_pad || fresh_key)) || (i == FCH_UNDO && fresh_key))) g_fch_press |= bit;
@@ -1804,6 +1834,7 @@ static void freecam_gate(uint64_t *b, int32_t sl[2], int32_t sr[2], int blocked)
     if (g_fch_press >> FCH_EXIT & 1) {
         g_fch_press &= ~(1u << FCH_EXIT);
         exit_mute = freecam_leave();
+        pad_press.armed = key_press.armed = 0;   // the exit may share buttons with the combo: its release is no tap now
     }
     // Track shortcut edges through the menu and text entry, including their release wait. Leave their inputs
     // intact and stop the last flight command until play resumes.
@@ -1891,6 +1922,7 @@ static void freecam_gate(uint64_t *b, int32_t sl[2], int32_t sr[2], int blocked)
 // The screenshot key and combo (screenshot.c): a press of either asks for the next presented frame, in play and in the
 // free camera. The key reaches no binding while it is set (cleared in the foreground keyboard poll); the combo is the
 // gamepad's as the free camera's is (Home counts) and the buttons keep their own function, unlike the free camera's.
+// The free camera's own button, and while it is on the one that leaves it, take no picture: Home can be all of them.
 // act: no menu or text entry is open. Under lock.
 static void input_screenshot_gate(int key_down, int act) {
     static int key_held, combo_held;
@@ -1903,7 +1935,10 @@ static void input_screenshot_gate(int key_down, int act) {
         if (pad_seen[p]) raw |= 1u << p;   // Home has no Switch button; the input script cannot press any of them
     }
     int combo = act && mask && raw == mask;
-    if (combo && !combo_held) screenshot_request();
+    freecam_hotkeys_read();
+    int freecam_takes = freecam_available() &&
+                        (mask == freecam_pad_mask() || (mask == fch_mask[FCH_EXIT] && freecam_state() != FREECAM_OFF));
+    if (combo && !combo_held && !freecam_takes) screenshot_request();
     combo_held = combo;
 }
 
@@ -2007,14 +2042,14 @@ static int input_ragdoll_gate(int key_down, int act, uint64_t *b) {
     return fire;
 }
 
-// The favorite animation (anim_player.c anim_hotkey), pressed as the ragdoll button is
-static int input_anim_gate(int key_down, int act, uint64_t *b) {
-    static int key_held, combo_held, latched;
+// The favorite animation (anim_player.c anim_hotkey) and the next ZGW pose (zgw_play.c), pressed as the ragdoll button is
+typedef struct { int key_held, combo_held, latched; } Press;
+static int input_pose_gate(Press *s, uint32_t mask, int key_down, int act, uint64_t *b) {
     int fire = 0;
     key_down = act && key_down;
-    if (key_down && !key_held) fire = 1;
-    key_held = key_down;
-    uint32_t mask = anim_pad_mask(), raw = 0;
+    if (key_down && !s->key_held) fire = 1;
+    s->key_held = key_down;
+    uint32_t raw = 0;
     int layout = pad_layout_get();
     uint64_t mask_buttons = 0;
     for (int p = PAD_SOUTH; mask && p <= PAD_GUIDE; p++) {
@@ -2025,11 +2060,11 @@ static int input_anim_gate(int key_down, int act, uint64_t *b) {
         if (pad_seen[p] || (p < PAD_COUNT && script_seen & input_map_pad_buttons(one, layout))) raw |= 1u << p;
     }
     int combo = act && mask && raw == mask;
-    if (combo && !combo_held) fire = 1;
-    combo_held = combo;
-    if (combo) latched = 1;
-    else if (!raw) latched = 0;
-    if (latched) *b &= ~mask_buttons;
+    if (combo && !s->combo_held) fire = 1;
+    s->combo_held = combo;
+    if (combo) s->latched = 1;
+    else if (!raw) s->latched = 0;
+    if (s->latched) *b &= ~mask_buttons;
     return fire;
 }
 
@@ -2226,6 +2261,7 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     int anim = 0, anim_key_down = 0;
     uint8_t chat_down[CHAT_KEYS] = {0};
     int hood = 0, hood_key_down = 0;
+    int zgw_pose = 0, zgw_pose_down = 0;
     int spawn_again = 0, sa_key_down = 0;
     int pause = 0, pa_key_down = 0;
     plat_mutex_lock(&lock);
@@ -2331,6 +2367,9 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
             // The favorite animation's key reaches no binding while it is set; checked with its combo below
             int an_key = anim_key();
             if (an_key != KEY_NONE) { anim_key_down = down[an_key]; down[an_key] = 0; }
+            // and the key of the next ZGW pose
+            int zp_key = zgw_pose_key();
+            if (zp_key != KEY_NONE) { zgw_pose_down = down[zp_key]; down[zp_key] = 0; }
             // The chat keys reach no binding while there is somebody to talk to (coop_chat.c)
             for (int k = 0; k < CHAT_KEYS && coop_chat_ready(); k++) {
                 int ck = chat_key(k);
@@ -2462,7 +2501,9 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     inv_armor_input(&b, sl);
     fp_toggle = input_first_person_gate(fp_key_down, !toggle && !g_menu && !g_block, &b);
     ragdoll = input_ragdoll_gate(rag_key_down, !toggle && !g_menu && !g_block, &b);
-    anim = input_anim_gate(anim_key_down, !toggle && !g_menu && !g_block, &b);
+    static Press anim_press, zgw_press;
+    anim = input_pose_gate(&anim_press, anim_pad_mask(), anim_key_down, !toggle && !g_menu && !g_block, &b);
+    zgw_pose = input_pose_gate(&zgw_press, zgw_pose_pad_mask(), zgw_pose_down, !toggle && !g_menu && !g_block, &b);
     hood = input_hood_gate(hood_key_down, !toggle && !g_menu && !g_block, &b);
     spawn_again = input_spawn_again_gate(sa_key_down, !toggle && !g_menu && !g_block);
     pause = input_pause_gate(pa_key_down, !toggle && !g_menu && !g_block, &b, sl);
@@ -2494,6 +2535,8 @@ static void poll_merged(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx
     if (hood) armor_hood_request();
     if (pause) true_pause_toggle();
     if (anim) anim_hotkey();
+    if (zgw_pose) zgw_pose_next();
+    zgw_play_step(b != 0);
     anim_live();
     // the setting moves the armor sets' patch set (armor_sets_live), so it is looked at every poll
     if (armor_sets_live()) {
