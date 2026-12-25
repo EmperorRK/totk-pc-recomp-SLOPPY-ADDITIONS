@@ -8,15 +8,16 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 enum { ROMFS_NEED_LAYOUT = 1, ROMFS_NEED_PROMPTS = 2, ROMFS_NEED_SHAPED_PROMPTS = 4 };
-enum { ROMFS_PROMPTS_FAILED = 1, ROMFS_PROMPTS_MODS, ROMFS_PROMPTS_PATCHES };
+enum { ROMFS_PROMPTS_FAILED = 1, ROMFS_PROMPTS_MODS, ROMFS_PROMPTS_PATCHES, ROMFS_PROMPTS_MODS_MAKING };
 enum {
     UI_MENU_PROMPTS_PREPARING, UI_MENU_SHAPE_PREPARE_FAILED, UI_MENU_PROMPTS_MISSING,
     UI_MENU_PROMPTS_OFF_SHAPE, UI_MENU_PROMPTS_FAILED, UI_MENU_PROMPTS_OFF_MODS,
-    UI_MENU_PROMPTS_OFF_PATCHES, UI_MENU_PROMPTS_RESTART
+    UI_MENU_PROMPTS_OFF_PATCHES, UI_MENU_PROMPTS_RESTART, UI_MENU_PROMPTS_MODS_MAKING
 };
-static const char *notes[] = {"preparing", "start failed", "missing", "missing shape", "failed", "mods", "patches", "restart"};
+static const char *notes[] = {"preparing", "start failed", "missing", "missing shape", "failed", "mods", "patches", "restart", "making"};
 static const char *menu_text(int id) { return notes[id]; }
 static std::atomic<uint64_t> clock_ns{1000000000ull};
 static unsigned version;
@@ -29,7 +30,7 @@ static std::mutex read_gate;
 static std::condition_variable read_wake;
 [[maybe_unused]] static bool block_read, read_entered, release_read;
 static uint64_t plat_now_ns() { return clock_ns; }
-static unsigned cfg_version() { return version; }
+static unsigned cfg_set_version() { return version; }
 static const char *cfg_value(const char *key) {
     if (!strcmp(key, "TOTK_PAD_LAYOUT")) return "xbox";
     if (!strcmp(key, "TOTK_OUTPUT_RES")) return resolution;
@@ -164,7 +165,6 @@ static void fresh() {
     }
 #endif
     g_folders = {};
-    g_folders.seen = ~0u;
     clock_ns = 1000000000ull;
     version = 0;
     choice = "pc";
@@ -182,8 +182,8 @@ static int menu_tick() {
     for (;;) {
         int waiting = folders_tick(false);
 #if HAS_FOLDER_WORKER
-        bool cache_due = g_folders.missing && g_folders.started > 0 &&
-            !std::strcmp(g_folders.asked, g_folders.request) && clock_ns >= g_folders.check_at;
+        bool cache_due = g_folders.missing && g_folders.run == Folders::UNDER_WAY && g_folders.ran() &&
+            clock_ns >= g_folders.look_at;
         if (cache_due && std::chrono::steady_clock::now() < deadline) {
             std::this_thread::yield();
             continue;
