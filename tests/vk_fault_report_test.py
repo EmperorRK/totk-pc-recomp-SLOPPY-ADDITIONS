@@ -32,7 +32,7 @@ typedef int PlatMutex;
 #define vk_sync_stall_log()
 #define vk_present_fault_log()
 #define vk_mem_fault_log()
-#define vk_exec_pool_journal_log()
+#define vkt_report()
 #define ab_report(a, b)
 #define rt_log(...) do { printf(__VA_ARGS__); puts(""); } while (0)
 typedef struct { VkDevice device; int has_device_fault; } VkCtx;

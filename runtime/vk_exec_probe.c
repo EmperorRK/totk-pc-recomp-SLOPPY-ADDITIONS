@@ -15,6 +15,7 @@
 #include "nvn_api.h"
 #include "nvn_tex.h"
 #include "vk.h"
+#include "vk_transient.h"
 #include "vk_exec.h"
 #include "platform/platform.h"
 
@@ -470,8 +471,6 @@ static int test_marks(const GfxBackend *b, pool_t *pool, tex_t *color, prog_t *g
 #define SB_DRAWS 6
 
 uint64_t vk_exec_split_set(int draws, int us);                 // vk_exec.c
-void vk_exec_draw_counts(uint64_t *batches, int *stale, uint64_t *journal);   // vk_exec_draw.c
-int vk_exec_pool_journal_selftest(void);                                     // vk_exec_draw.c
 
 static volatile int sb_stop;
 static volatile int32_t sb_empty;
@@ -488,9 +487,8 @@ static void sb_present(void *arg) {
 
 static int test_batches(const GfxBackend *b, prog_t *prog, const pool_t *pool, tex_t *color) {
     static _Alignas(8) uint8_t stream[16384];
-    uint64_t batches0, journal0;
-    int stale0;
-    vk_exec_draw_counts(&batches0, &stale0, &journal0);
+    uint64_t batches0, taken0, reset0;
+    vkt_counts(&batches0, &taken0, &reset0);
     long errors0 = vk_validation_errors_total();
     uint64_t parts0 = vk_exec_split_set(3, 0);
     sb_stop = 0;
@@ -523,15 +521,13 @@ static int test_batches(const GfxBackend *b, prog_t *prog, const pool_t *pool, t
     b->finish();
     int split_us = cfg_int("TOTK_SPLIT_US");
     sb_parts = (int)(vk_exec_split_set(cfg_int("TOTK_SPLIT_DRAWS") > 0 ? cfg_int("TOTK_SPLIT_DRAWS") : 0, split_us) - parts0);
-    uint64_t batches, journal;
-    int stale;
-    vk_exec_draw_counts(&batches, &stale, &journal);
+    uint64_t batches, taken, reset;
+    vkt_counts(&batches, &taken, &reset);
     long errors = vk_validation_errors_total() - errors0;
-    CHECK(!errors && stale == stale0, "%ld validation errors and %d doubly owned descriptor pool lines (vk_exec: ...) over %d "
-          "submissions of batched sets", errors, stale - stale0, SB_SUBMITS);
-    // Each submission that drew made a CbRes and took at least one pool, and the pools of the earlier ones were reset.
-    CHECK(journal - journal0 >= 2 * SB_SUBMITS, "the descriptor pool journal took %llu events over %d submissions",
-          (unsigned long long)(journal - journal0), SB_SUBMITS);
+    CHECK(!errors, "%ld validation errors over %d submissions of batched sets", errors, SB_SUBMITS);
+    // Each submission that drew took at least one pool, and all but the last few were reset behind their fences.
+    CHECK(taken - taken0 >= SB_SUBMITS && reset > reset0, "%llu descriptor pools taken and %llu reset over %d submissions",
+          (unsigned long long)(taken - taken0), (unsigned long long)(reset - reset0), SB_SUBMITS);
     sb_batches = (int)(batches - batches0);
     sb_skipped = !sb_batches;
     CHECK(sb_skipped || sb_parts >= SB_SUBMITS, "%d parts over %d submissions: the replay did not split", sb_parts, SB_SUBMITS);
@@ -687,8 +683,6 @@ static int test_draw(const GfxBackend *b, uint8_t *guest, int *n_drawn, int *n_t
     }
     if (test_marks(b, &pool, &color, hit, cs_prog)) return 1;
     if (test_batches(b, hit, &pool, &color)) return 1;
-    int conflicts = vk_exec_pool_journal_selftest();
-    CHECK(conflicts == 2, "the descriptor pool owner check found %d of 2 conflicts", conflicts);
     b->texture_release(&color);
     b->pool_fini(&pool);
     free(pairs), free(cs), free(e), free(jobs);
@@ -1227,10 +1221,8 @@ int probe_vkexec(void) {
            "there find the other pool before and after its Finalize)\n");
     printf("probe-vkexec: out-of-memory part passed (2 failed staging buffers waited for, 1 failed texture image retried, "
            "1 failed draw-data chunk waited for)\n");
-    printf("probe-vkexec: pool owner part passed (a pool handed to a second CbRes and reset by one that no longer held it: "
-           "2 conflicts logged with the journal)\n");
     // The device loss report on a working device, as a device loss calls it: breadcrumbs, pass marks, deferred frees and
-    // the descriptor pool journal must come out without a crash. Last: the report runs once per process.
+    // the descriptor pools must come out without a crash. Last: the report runs once per process.
     printf("probe-vkexec: device loss report follows (a test: the device is not lost)\n");
     fflush(stdout);
     vk_device_fault_report(VK_ERROR_DEVICE_LOST);

@@ -40,7 +40,7 @@ void rec_stats_log(void);             // TOTK_TRACE=perf: packets, bytes, drains
 // as a hazard when the object can go before the part ran. rec_check_log: the counts by kind and packet, at exit, and
 // the TOTK_DESCWRITE=check counts (also on the TOTK_TRACE=perf vk_rec line) when that check ran.
 // vk_texture.c and vk_exec_draw.c report samplers and texel buffer views (kept until shutdown) and descriptor pools (at
-// their reset in cb_done) the same way.
+// their reset in hand_back (vk_transient.c)) the same way.
 enum { REC_IMAGE, REC_VIEW, REC_BUFFER, REC_SAMPLER, REC_BUFFER_VIEW, REC_POOL, REC_KINDS };
 void rec_check_handle(int kind, uint64_t handle, int destroy, uint64_t tl, uint64_t gpu);
 void rec_check_log(void);
@@ -53,9 +53,9 @@ void rec_push(PFN_vkCmdPushDescriptorSetKHR fn, VkCommandBuffer cb, VkPipelineBi
 // vkUpdateDescriptorSetWithTemplate of an allocated set that cb binds next (TOTK_DESCWRITE): a packet ahead of the
 // bind when the recorder records cb, so the driver's descriptor write runs on the recorder; at once otherwise. The set
 // must be freshly allocated for cb's submission and written only here: nothing else touches it before the bind.
-// own: the set's pool and the CbRes (vk_exec_draw.c) holding it, serial and value. With own->check
+// own: the set's pool and the VkTransient holding it, serial and value. With own->check
 // (TOTK_DESCWRITE=check) the recorder checks them against the descriptor pool journal around the write; with
-// TOTK_REC_CHECK the packet names the pool, which cb_done reports as it resets it (rec_check_handle, REC_POOL).
+// TOTK_REC_CHECK the packet names the pool, which hand_back (vk_transient.c) reports as it resets it (rec_check_handle, REC_POOL).
 typedef struct { uint64_t serial, fence; VkDescriptorPool pool; int check; } RecSetOwner;
 void rec_set_tpl(PFN_vkUpdateDescriptorSetWithTemplate fn, VkCommandBuffer cb, VkDevice dev, VkDescriptorSet set,
                  VkDescriptorUpdateTemplate tpl, const void *data, uint32_t bytes,   // data: bytes read by tpl

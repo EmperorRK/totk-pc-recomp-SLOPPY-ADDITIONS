@@ -17,6 +17,7 @@
 #include "host.h"
 #include "memx.h"
 #include "vk.h"
+#include "vk_transient.h"
 #include "platform/platform.h"
 
 #define RING_WORDS (1u << 21)   // 16 MiB: a part of a submission is ~1-2 MiB of packets in the town
@@ -789,7 +790,7 @@ void rec_push_tpl(PFN_vkCmdPushDescriptorSetWithTemplateKHR fn, VkCommandBuffer 
 }
 
 // chk: the producer's command buffer, the value of its part (rec_begin) and the set's owner, with TOTK_DESCWRITE=check
-// (set_tpl_check) or TOTK_REC_CHECK (its pool then is a word of the packet that rec_check_handle finds when cb_done
+// (set_tpl_check) or TOTK_REC_CHECK (its pool then is a word of the packet that rec_check_handle finds when hand_back
 // resets the pool); else NULL. The recorder confirms it records cb, so part is the value of the part it records.
 typedef struct { VkCommandBuffer cb; uint64_t part; RecSetOwner own; } A_SetTplChk;
 typedef struct { PFN_vkUpdateDescriptorSetWithTemplate fn; VkDevice dev; VkDescriptorSet set;
@@ -817,48 +818,48 @@ void rec_set_tpl(PFN_vkUpdateDescriptorSetWithTemplate fn, VkCommandBuffer cb, V
 // TOTK_DESCWRITE=check, on the recorder around each template write it makes: the conditions that make the delayed write
 // land in the set the producer allocated, before any GPU use of it and before its pool's reset. A violation is counted
 // by kind (rec_stats_log, rec_check_log) and the first 8 are logged with the set, its pool and their owners; the first
-// one about the pool also logs the descriptor pool journal. Each check is two lock-free probes of the journal's owner
+// one about the pool also logs who holds the pools. Each check is two lock-free probes of the pools'
 // table and a full fence, so every write is checked; nothing here allocates.
 enum { SC_CB, SC_PART, SC_POOL, SC_DONE, SC_DURING, SC_KINDS };
 static const char *const sc_name[SC_KINDS] = {
     "the recorder records another command buffer than the producer's",
-    "the producer's part has another value than the set's CbRes",
-    "the journal does not give the pool to the set's CbRes before the write (reset, handed on or destroyed)",
-    "the GPU reached the CbRes value before the write",
+    "the producer's part has another value than the set's command buffer",
+    "the pool no longer belongs to the set's command buffer before the write (reset or handed on)",
+    "the GPU reached the command buffer's value before the write",
     "the pool's reset began or it changed hands during the write",
 };
 static struct { uint64_t n, unknown, v[SC_KINDS]; } SC;   // written by the recorder only
-static int32_t sc_logged, sc_journal;
+static int32_t sc_logged, sc_report;
 
 static void sc_bump(uint64_t *x) { __atomic_store_n(x, __atomic_load_n(x, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED); }
 
 static void sc_violation(int kind, const A_SetTplChk *k, VkDescriptorSet set, uint64_t holder) {
     sc_bump(&SC.v[kind]);
     if (++sc_logged > 8) return;
-    rt_log("vk_rec: descwrite check (TOTK_REC_COPY=check): VIOLATION %d: %s; set %#llx, pool %#llx, CbRes %llu (value %llu), the journal's "
-           "holder CbRes %llu; recording command buffer %p, the producer's %p (part value %llu); GPU done %llu, "
+    rt_log("vk_rec: descwrite check (TOTK_REC_COPY=check): VIOLATION %d: %s; set %#llx, pool %#llx, command buffer %llu (value %llu), the pool's "
+           "holder %llu; recording command buffer %p, the producer's %p (part value %llu); GPU done %llu, "
            "submitted %llu", sc_logged, sc_name[kind], (unsigned long long)(uintptr_t)set,
            (unsigned long long)(uintptr_t)k->own.pool, (unsigned long long)k->own.serial,
            (unsigned long long)k->own.fence, (unsigned long long)holder, (void *)r_cb, (void *)k->cb,
            (unsigned long long)k->part, (unsigned long long)vk_sync_fence_done(), (unsigned long long)vk_sync_issued());
-    if ((kind == SC_POOL || kind == SC_DURING) && !sc_journal++) vk_exec_pool_journal_log();
+    if ((kind == SC_POOL || kind == SC_DURING) && !sc_report++) vkt_report();
 }
 
-// Before the write (after 0): every condition; returns the journal's answer for the pool (vk_exec_pool_held). After it
-// (after 1, held: the answer before): the pool still held, so no reset overlapped the write. cb_done marks a reset
+// Before the write (after 0): every condition; returns vkt_pool_open's answer. After it
+// (after 1, held: the answer before): the pool still held, so no reset overlapped the write. hand_back marks a reset
 // before making it with a sequentially consistent store; the fence here orders the write before the second probe.
 static int set_tpl_check(const A_SetTplChk *k, VkDescriptorSet set, int after, int held) {
     uint64_t holder = 0;
     if (after) {
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
-        if (held == 1 && vk_exec_pool_held((uint64_t)(uintptr_t)k->own.pool, k->own.serial, &holder) != 1)
+        if (held == 1 && vkt_pool_open((uint64_t)(uintptr_t)k->own.pool, k->own.serial, &holder) != 1)
             sc_violation(SC_DURING, k, set, holder);
         return held;
     }
     sc_bump(&SC.n);
     if (k->cb != r_cb) sc_violation(SC_CB, k, set, 0);
     if (k->own.fence != k->part) sc_violation(SC_PART, k, set, 0);
-    held = vk_exec_pool_held((uint64_t)(uintptr_t)k->own.pool, k->own.serial, &holder);
+    held = vkt_pool_open((uint64_t)(uintptr_t)k->own.pool, k->own.serial, &holder);
     if (held == 0) sc_violation(SC_POOL, k, set, holder);
     else if (held < 0) sc_bump(&SC.unknown);
     if (vk_sync_fence_done() >= k->own.fence) sc_violation(SC_DONE, k, set, holder);
@@ -871,7 +872,7 @@ static int set_tpl_check_text(char *buf, size_t size) {
     if (!n) return 0;
     for (int i = 0; i < SC_KINDS; i++) all += v[i] = __atomic_load_n(&SC.v[i], __ATOMIC_RELAXED);
     snprintf(buf, size, "descwrite check: %llu writes checked, %llu violations (command buffer %llu, part value %llu, "
-             "pool not held %llu, GPU done %llu, reset during the write %llu), %llu pools unknown to the journal",
+             "pool not held %llu, GPU done %llu, reset during the write %llu), %llu unknown pools",
              (unsigned long long)n, (unsigned long long)all, (unsigned long long)v[SC_CB],
              (unsigned long long)v[SC_PART], (unsigned long long)v[SC_POOL], (unsigned long long)v[SC_DONE],
              (unsigned long long)v[SC_DURING], (unsigned long long)__atomic_load_n(&SC.unknown, __ATOMIC_RELAXED));

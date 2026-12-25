@@ -601,13 +601,6 @@ int vk_mem_span_live(const VkMemSpan *sp);
 // from then on are freed once the timeline reaches it.
 void vk_mem_note_fence(uint64_t timeline_value);
 void vk_mem_fault_log(void);   // vk_device_fault_report: the deferred-free state, lock-free
-// vk_device_fault_report: the last descriptor pool events (vk_exec_draw.c journal: CbRes made, pools handed out and
-// reset), lock-free.
-void vk_exec_pool_journal_log(void);
-// TOTK_DESCWRITE=check, any thread, lock-free: 1 when CbRes serial holds descriptor pool `pool` in the journal and the
-// pool's reset has not begun; 0 when not (*owner: the CbRes the journal names, 0 for none or a destroyed pool); -1 when
-// the journal does not know the pool (its owner table filled up).
-int vk_exec_pool_held(uint64_t pool, uint64_t serial, uint64_t *owner);
 void vk_mem_collect(void);                         // frees what has completed
 // The completion thread's collect: up to max finished deferred objects destroyed outside cmd_lock; 1 when more are left.
 int vk_mem_reap(int max);

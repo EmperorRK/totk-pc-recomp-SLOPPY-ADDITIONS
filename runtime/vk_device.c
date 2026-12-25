@@ -15,6 +15,7 @@
 #include "vk_fg.h"
 #include "vk_ffx.h"
 #include "vk_fsr3.h"
+#include "vk_transient.h"
 
 static VkCtx g_vk;
 static int g_ready;
@@ -679,7 +680,7 @@ void vk_device_fault_report(VkResult r) {
     vk_sync_stall_log();
     vk_present_fault_log();
     vk_mem_fault_log();
-    vk_exec_pool_journal_log();
+    vkt_report();
     VkCtx *c = vk_ctx();
     PFN_vkGetDeviceFaultInfoEXT get =
         c && c->has_device_fault ? (PFN_vkGetDeviceFaultInfoEXT)vkGetDeviceProcAddr(c->device, "vkGetDeviceFaultInfoEXT")
