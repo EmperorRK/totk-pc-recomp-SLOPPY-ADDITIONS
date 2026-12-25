@@ -97,6 +97,22 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(Engine(folder, [Given('data'), part]).run(), {})
             self.assertFalse(own.parent.exists())
 
+    def test_a_removed_ground_patch_is_missed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            part = modparts.Ground(buildparts.Kit(ROOT), '1.2.1', 'en-US', folder)
+            file = folder / 'mods/Pack/romfs' / part.FILE
+            file.parent.mkdir(parents=True)
+            file.write_bytes(b'x')
+            (folder / part.CHECKED).parent.mkdir()
+            (folder / part.CHECKED).write_text(json.dumps({'Pack': {'from': [], 'made': True}}))
+            self.assertFalse(part.ready(folder))
+            made = folder / part.place('Pack')
+            made.mkdir(parents=True)
+            for name in ('patch.txt', part.MARK):
+                (made / name).write_text('')
+            self.assertTrue(part.ready(folder))
+
     def test_downloads(self):
         with tempfile.TemporaryDirectory() as tmp:
             site, game = Path(tmp, 'site'), Path(tmp, 'game')

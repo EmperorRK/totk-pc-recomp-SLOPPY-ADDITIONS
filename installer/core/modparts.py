@@ -310,6 +310,11 @@ class Ground(_ModPatch):
         tools = self.kit.source / 'tools'
         return [out, digest(tools / 'ground_bands.py', tools / 'txtg.py')] if out else None
 
+    def ready(self, folder):
+        checked = read_json(folder / self.CHECKED)
+        return all((folder / self.place(name) / 'patch.txt').is_file() for name in self.packs()
+                   if checked.get(name, {}).get('made') and not self.theirs(folder / self.place(name)))
+
     def place(self, name):
         return f'{PATCHES}/ground-bands-{merge.fnv32(name.encode()):08x}'
 
