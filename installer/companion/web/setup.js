@@ -153,7 +153,7 @@ const pages = {
 function part(p) {
   let words = say(p.state), share = null;
   if (p.state === 'working' && p.all) {
-    const size = n => p.unit === 'bytes' ? (n / 1e9).toFixed(1) : Math.round(n);
+    const size = n => p.unit === 'bytes' ? (n / 1e9).toLocaleString(text.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : Math.round(n);
     words = say('of', { now: size(p.now), all: size(p.all), unit: say('unit_' + p.unit) });
     share = 100 * p.now / p.all;
   }
