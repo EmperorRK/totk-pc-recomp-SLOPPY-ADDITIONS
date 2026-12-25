@@ -89,6 +89,8 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Auto-attach on a button:** with *Auto-attach to arrows* on, press A while aiming to take the material off the arrow
+  or put the last one on again, without opening the quick menu (*F1 › Game › Gear*, `auto_attach`).
 - **Several mods with custom sounds or effects work together:** the game keeps one file for all its sounds and one for all
   its effects (`SLink2`, `ELink2`), so until now only the highest mod's copy counted. The setup now combines what each mod
   changed; where two mods change the same value, the higher mod wins. ([details](docs/mods.md#mods-that-change-the-same-files))

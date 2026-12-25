@@ -1853,8 +1853,9 @@
 # durability_mult = 1
 # Auto-attach to arrows: after a shot, the material last attached goes on the next arrow too, and again when the bow
 # comes out. Every arrow still uses one from the pouch; putting the bow away gives an unused one back. Picking another
-# material switches, removing it stops, and so does running out. Game versions 1.2.1 and 1.4.3. Changes while the game
-# runs take effect at once.
+# material switches, removing it stops, and so does running out. A while aiming (ZR held, not on a horse, where A spurs)
+# takes the material off and puts the last one on again. Game versions 1.2.1 and 1.4.3. Changes while the game runs take
+# effect at once.
 # auto_attach = 0
 # Hidden fuses: what is fused to the weapon or the shield Link carries is not drawn, so they keep their own look. The
 # fused material still gives its attack power and effects. Magic rods keep showing their gem. Weapons and shields on the
