@@ -197,7 +197,8 @@ def _install_staged(app, query, body):
     project is packed into a .tkcl first, which takes a while: that install runs as a job."""
     install = _install(app)
     sid, index = str(body.get('stage', '')), int(body.get('index', -1))
-    args = (install, sid, index, body.get('name') or None, bool(body.get('replace')), bool(body.get('keep')))
+    args = (install, sid, index, body.get('name') or None, bool(body.get('replace')), bool(body.get('keep')),
+            not body.get('off'))
 
     def work(progress=None):
         with _locked(app):
@@ -268,5 +269,6 @@ def _gb_fetch(app, query, body):
         parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=parent, prefix='download-') as tmp:
             path = gamebanana.download(info, file_id, tmp, progress)
-            return mods.stage(install, path, install_game_version(install), title=info['name'])
+            return mods.stage(install, path, install_game_version(install), title=info['name'],
+                              source={'mod': int(body['mod']), 'file': file_id})
     return _job(work, f'Downloading {info["name"]}')

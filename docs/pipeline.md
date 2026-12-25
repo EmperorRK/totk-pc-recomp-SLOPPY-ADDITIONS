@@ -205,6 +205,20 @@ cube is filtered from, is lit by those rows, so a cube that stays changed feeds 
 therefore changes the block and the cube as the first lighting pass starts and puts both back where the bloom chain
 starts.
 
+The gloss of a surface is changed as the game draws it into the G-buffer, by type of item (`vk_itemtype.c`, the Materials
+page, `type_<name>.gloss` in `materials.ini`). A draw's type comes from the file names of its textures: `romfs_open` notes each
+`TexToGo` file whose name tells a type (`vk_itemtype_name.c`), a worker works out the content id its texture will have
+in memory, and the draw hook looks up the ids of the bound textures. The terrain has no names; it is the draw whose texture
+arrays have 64 layers or more. A type whose value is not 0 draws with a copy of the game's fragment shader that moves the
+smoothness in slot 3's alpha. So the game's own light, the reflections and the wet surfaces all read one changed value, and no
+pass is added. A value of 0 for every type leaves every shader as it was. Left alone: hair, skin and eyes, the sea,
+draws that blend into slot 0 or 3 (decals), and surfaces whose textures only carry a number (`CmnTex_<hash>`).
+
+On characters the composite replaces the painted smoothness ("Adding an effect", 6), so there the copy also writes a mark,
+248 + type, into slot 0's blue where no material mark is; `material.glsl` `material_item_gloss` finds the type's value in row
+3 of the material table. A pixel with a material mark belongs to an outfit and takes the armor value. World surfaces
+get no mark: the game's lighting reads slot 0's blue there.
+
 A new control of this kind is a line in `edit_light` once the row of the block is known. What to check: the block is
 found by the address bound at slot 6, so a pass that binds another block with its own copy of the numbers is not
 reached; every term the shaders add is in the table (a 0 % that leaves something behind means a term is missing: the

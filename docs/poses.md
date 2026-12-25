@@ -15,7 +15,9 @@ such as ZGW adds for Zelda. The names are the game files' own.
 4. **Stop** gives Link back to the game.
 
 You still control Link while an animation plays, so he slides along if you walk, and falls, fights and takes damage as
-always. An animation shows the body only: an attack hits nothing, and a held item appears only if Link holds one. The
+always. The whole body follows the animation, also with a weapon, a shield or a bow in hand. A few clips move only the
+legs, because the game plays them under another one for the arms: the names with *Lower*, *Charge_Move*, *Lsword_Charge_Wait*,
+*Squat_Bow_Turn* and *Squat_LockBattle_Turn*. An animation shows the body only: an attack hits nothing, and a held item appears only if Link holds one. The
 game does not animate him while the world is stopped (in its own menus), so a new pose shows when it goes on.
 
 **Save as favorite** keeps the chosen animation for **Favorite animation key** and **Favorite animation button** under
@@ -45,7 +47,8 @@ standing or crouching animation instead, which also keeps a scene still for a lo
 
 Each step the game's animation controller hands a list of clips, with a weight and a frame each, to the function that
 puts them on the skeleton. `runtime/anim_player.c` changes that list for the player: the body's entries, or the face's,
-give way to one with the chosen clip. The game's state machine runs on beside it, so stopping needs nothing put back. The
+give way to one with the chosen clip. The body has four slots, and while the game shows something in the one of the upper
+body (as with a weapon drawn) the first moves the legs only, so the chosen clip goes into each slot in use. The game's state machine runs on beside it, so stopping needs nothing put back. The
 file's first comment has the addresses and layouts.
 
 Small corrections the game adds on top of other animations (names starting with `A_`) are left out of the list, as they
@@ -58,3 +61,6 @@ The input script's `ANIM` line ([controls.md](controls.md#scripted-input)) drive
 @6000 ANIM frame 12
 @8000 ANIM stop
 ```
+
+`ANIM pose <name>` holds a clip while the player stands still with empty hands (without a name it lets go), and
+`ANIM log <seconds>` writes the clips of the player's list to the log twice a second, as the game made it and as it is shown.

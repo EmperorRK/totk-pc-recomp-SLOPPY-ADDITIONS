@@ -385,6 +385,10 @@ void main() {
     int mark = int(round(texelFetch(fp_t_class, ao_px, 0).b * 255.0));
     if (hair > 0.0 || abs(type_f - 13.0) < 0.3 || (skin_type > 0.0 && (nw_bits & 252) == 252)) mark = 0;
     int kind = material_kind(mark);
+    // A type of item without a material of its own: where the painted smoothness was replaced above, the type's gloss
+    // starts from that satin; elsewhere the smoothness itself was changed as it was drawn (vk_itemtype.c gloss_spirv).
+    if (material_item_mark(mark) && skin_type == 0.0 && m_val == 0.0 && is_sss == 0.0 && (nw_bits & 252) != 252)
+        rough = material_item_rough(rough, material_item_gloss(fp_t_matl_lut, mark));
     MatProfile mp = material_profile_lut(fp_t_matl_lut, mark, rough, metallic);
     if (mark != 0) rough = mp.rough;
     if (kind != 0) {
