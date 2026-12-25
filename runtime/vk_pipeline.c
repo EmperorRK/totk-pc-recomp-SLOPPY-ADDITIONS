@@ -36,9 +36,7 @@
 // class, depth clip mode, logic op and what is not dynamic on the GPU. The VkPipelineCache persists to
 // pipeline-cache.bin next to totk.exe (TOTK_PIPELINE_CACHE overrides the path).
 //
-// Provenance: the pipeline cache file handling follows LAS Recomp runtime/nvn/vulkan/device.c @ da35b83a (MIT, Copyright
-// (c) 2026 Peiikai); the binding conventions are those of Ryujinx's shader translator (MIT, tools/vendor/ryujinx).
-#include <errno.h>
+// The binding conventions are those of Ryujinx's shader translator (MIT, tools/vendor/ryujinx).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +50,8 @@
 #include "vk_dynamic.h"
 #include "vk_layout.h"
 #include "vk_matlayer.h"
+#include "vk_pipecache.h"
+#include "vk_pipekeys.h"
 #include "vk_pipes.h"
 #include "vk_varying.h"
 
@@ -63,7 +63,6 @@ static struct {
     PlatMutex lock;
     volatile int32_t ready;
     VkDevice device;
-    VkPipelineCache cache;
     VklRules sets;
     int indep;                         // stage-independent layouts (vk_caps.gpl): vertex set 0, fragment set 1
     VkdySet dyn;
@@ -74,98 +73,27 @@ static struct {
     char cache_path[PLAT_PATH_MAX * 2];
 } P = {.lock = PLAT_MUTEX_INIT};
 
-// Builds into P.cache take it shared, a cache save takes it to copy the cache out. Vulkan lets vkGetPipelineCacheData
-// run alongside builds into a cache created without the EXTERNALLY_SYNCHRONIZED bit, but Intel's Windows driver
-// (101.7085, Iris Xe) faults in it (igvk64.dll, reading 0x170) when the first autosave meets the boot's pipeline
-// builds (#681). The exit saves always take it; the autosave takes it only where cache_lock says so
-// (TOTK_PIPE_CACHE_LOCK: auto, the default, is on for Intel's drivers, vendor 0x8086, Arc included; 1 everywhere; 0
-// nowhere), since a build on the drawing thread (a compute miss) waited for the whole copy, up to 55 ms for 120 MB.
-// LAS Recomp and Savage Wind Recomp take no lock against builds. Nothing is taken while it is held.
-static PlatMutex cache_use = PLAT_MUTEX_INIT;
-static int cache_lock = 1;    // the autosave takes cache_use (ensure_init decides)
 static int later;             // vk_pipeline_async_enable: draws leave missing pipelines to the builders (vk_pipes.c)
-static int save_quiet = 1;    // TOTK_PIPE_SAVE_QUIET: autosaves in quiet windows (autosave_once)
 
-// A build's take of cache_use: one that waits for a save's copy is timed for the `waits:` line (VKW_PBUILD).
-static void cache_use_build(void) {
-    if (plat_mutex_trylock_shared(&cache_use)) return;
-    uint64_t t0 = plat_now_ns();
-    plat_mutex_lock_shared(&cache_use);
-    vk_wait_note(VKW_PBUILD, plat_now_ns() - t0);
-}
-
-static void cache_use_done(void) { plat_mutex_unlock_shared(&cache_use); }
-
-static uint64_t fnv(uint64_t h, const void *p, size_t n) {
-    const uint8_t *b = p;
-    for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
-    return h;
-}
-#define FNV0 0xcbf29ce484222325ull
-
-// The cache file lives next to totk.exe, so every build dir (the main build and each private fork) has its own:
-// forks that shared build\v121's cache broke each other's runs (2026-10-22).
-static void cache_path_init(void) {
-    const char *cfg_path = cfg_get("TOTK_PIPELINE_CACHE");
-    if (cfg_path && *cfg_path && strlen(cfg_path) < sizeof P.cache_path) {
-        strcpy(P.cache_path, cfg_path);
-        return;
-    }
+// The cache's file is next to totk.exe unless told otherwise, so that every folder with a game has its own, and the other
+// files of the pipelines and shaders are next to it.
+static void choose_path(void) {
+    const char *own = cfg_get("TOTK_PIPELINE_CACHE");
+    char exe[sizeof P.cache_path], *end;
     P.cache_path[0] = 0;
-    char exe[PLAT_PATH_MAX * 2];
-    int n = plat_exe_path(exe, sizeof exe);
-    if (!n || n >= sizeof exe) return;
-    char *cut = plat_last_sep(exe);
-    if (!cut) return;
-    *cut = 0;
-    snprintf(P.cache_path, sizeof P.cache_path, "%s/pipeline-cache.bin", exe);
+    if (own && *own) snprintf(P.cache_path, sizeof P.cache_path, "%s", own);
+    else if (plat_exe_path(exe, sizeof exe) && (end = plat_last_sep(exe))) snprintf(P.cache_path, sizeof P.cache_path, "%.*s/pipeline-cache.bin", (int)(end - exe), exe);
 }
 
-// Cache data whose header names another device or driver is dropped before Vulkan sees it.
-// The driver's serialized size of P.cache when it was last written to the file, or after the load: a save whose size
-// query returns no more than this is skipped, as LASRecomp's vk_pipeline_cache_save does. Without it every start
-// rewrote the whole file (66 MB on the 1.4.3 fairy save) once, since the prewarm's pipelines, all found in the loaded
-// cache, counted as new; and each autosave rewrote it for the few new pipelines (about 57 KB a save in one 97-save
-// session, 5.7 GB written). The caches only grow, so an equal size means nothing new.
-static size_t saved_size;
-
-static void cache_load(VkCtx *c) {
-    cache_path_init();
-    void *data = NULL;
-    size_t size = 0;
-    FILE *f = P.cache_path[0] ? fopen(P.cache_path, "rb") : NULL;
-    if (f) {
-        fseek(f, 0, SEEK_END);
-        long len = ftell(f);
-        fseek(f, 0, SEEK_SET);
-        if (len > (long)sizeof(VkPipelineCacheHeaderVersionOne) && (data = malloc((size_t)len)) &&
-            fread(data, 1, (size_t)len, f) == (size_t)len)
-            size = (size_t)len;
-        fclose(f);
-        VkPipelineCacheHeaderVersionOne h;
-        if (size) memcpy(&h, data, sizeof h);
-        if (size && (h.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE || h.vendorID != c->props.vendorID ||
-                     h.deviceID != c->props.deviceID || memcmp(h.pipelineCacheUUID, c->props.pipelineCacheUUID, VK_UUID_SIZE))) {
-            rt_log("vk_pipeline: %s was written by another device or driver; starting empty", P.cache_path);
-            size = 0;
-        }
-    }
-    if (size) rt_log("vk_pipeline: cache read: %.1f MB", (double)size / 1e6);
-    VkPipelineCacheCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size,
-                                    .pInitialData = size ? data : NULL};
-    if (vkCreatePipelineCache(c->device, &ci, NULL, &P.cache) != VK_SUCCESS) {
-        ci.initialDataSize = 0, ci.pInitialData = NULL;
-        if (vkCreatePipelineCache(c->device, &ci, NULL, &P.cache) != VK_SUCCESS) P.cache = VK_NULL_HANDLE;
-    }
-    free(data);
-    size_t now = 0;   // the driver's own size for the loaded data, which need not equal the file's
-    if (P.cache && ci.initialDataSize && vkGetPipelineCacheData(c->device, P.cache, &now, NULL) == VK_SUCCESS)
-        saved_size = now;
+static void open_keys(void) {
+    const char *end = plat_last_sep(P.cache_path);
+    char path[sizeof P.cache_path + 32];
+    snprintf(path, sizeof path, "%.*spipeline-keys.bin", end ? (int)(end + 1 - P.cache_path) : 0, P.cache_path);
+    gfx_shader_record_at(path);         // shader-answers.bin next to it
+    vkpk_open(path);
 }
 
-static void keys_open(void);
 static void prebuild_start(void);
-static void built(const VkPipeState *s, const GfxShader *game_fs);
 
 static int ensure_init(void) {
     if (P.ready) return 1;
@@ -290,29 +218,24 @@ static int ensure_init(void) {
     }
 #undef PROC
     vkdy_open(&P.dyn);
-    cache_load(c);
-    P.build.device = c->device, P.build.cache = P.cache, P.build.enter = cache_use_build, P.build.leave = cache_use_done;
+    choose_path();
+    // Whether a save while the game runs keeps builds waiting: where the driver needs it (vk_pipecache.c), as a draw can be
+    // held up for the whole copy, 55 ms for 120 MB
+    const char *hold = cfg_get("TOTK_PIPE_CACHE_LOCK");
+    int hold_back = hold && (!strcmp(hold, "0") || !strcmp(hold, "1")) ? *hold == '1' : c->props.vendorID == 0x8086;
+    P.build.device = c->device, P.build.enter = vkpc_enter, P.build.leave = vkpc_leave;
+    P.build.cache = vkpc_open(c, P.cache_path, hold_back, rt_knob("PIPE_SAVE_QUIET", "1"));
     vkpb_open(&P.build);
     // What a draw that waits for its pipeline does about the parts (vk_pipes.h): a part takes 0.1 ms from the driver's disk
     // cache and 5-180 ms without it.
     const char *own = cfg_get("TOTK_GPL_DRAW_BUILD");
-    vkps_open(&(VkpsRules){.device = c->device, .parts = vk_caps.gpl, .built = built,
+    vkps_open(&(VkpsRules){.device = c->device, .parts = vk_caps.gpl, .built = vkpk_note,
                            .waiting = own && !strcmp(own, "0") ? VKPS_LEAVE : strcmp(cfg_value("TOTK_PIPE_WAIT"), "draw") ? VKPS_SHARE : VKPS_ALONE});
-    const char *cl = cfg_get("TOTK_PIPE_CACHE_LOCK");   // auto (default) | 1 | 0, see cache_use
-    int cl_auto = !cl || !*cl || !strcmp(cl, "auto");
-    if (!cl_auto && strcmp(cl, "0") && strcmp(cl, "1"))
-        rt_log("vk_pipeline: TOTK_PIPE_CACHE_LOCK=%s is not auto, 0 or 1: auto", cl), cl_auto = 1;
-    cache_lock = cl_auto ? c->props.vendorID == 0x8086 : !strcmp(cl, "1");
-    save_quiet = rt_knob("PIPE_SAVE_QUIET", "1") != 0;
-    rt_log("vk_pipeline: cache autosave %s builds (TOTK_PIPE_CACHE_LOCK=%s), %s (TOTK_PIPE_SAVE_QUIET=%d)",
-           cache_lock ? "holds back" : "runs beside", cl_auto ? "auto" : cl,
-           save_quiet ? "at exit, and after 3 s without a new pipeline and 30 min since the last save, or after 32 min"
-                      : "every 20 s after new pipelines", save_quiet);
     rt_log("vk_pipeline: max push descriptors %u; dynamic vertex input %d, depth clamp %d, polygon mode %d, blend enable %d, "
-           "blend equation %d, write mask %d, alpha to coverage %d; cache %s",
+           "blend equation %d, write mask %d, alpha to coverage %d; saves %s builds",
            pd.maxPushDescriptors, !!P.dyn.inputs, !!P.dyn.clamp, !!P.dyn.polygon, !!P.dyn.blends, !!P.dyn.blend, !!P.dyn.writes, !!P.dyn.a2c,
-           P.cache_path[0] ? P.cache_path : "<memory only>");
-    keys_open();
+           hold_back ? "hold back" : "run beside");
+    if (later && P.cache_path[0]) open_keys();
     plat_xchg32(&P.ready, 1);
     plat_mutex_unlock(&P.lock);
     prebuild_start();
@@ -334,189 +257,7 @@ int vk_pipeline_set_indep(int on) {
     return was;
 }
 
-static uint64_t qpc(void) { return plat_now_ns(); }
-static double ms_since(uint64_t t0) { return (double)(qpc() - t0) / 1e6; }
-
-// ---- pipeline keys (pipeline-keys.bin next to the pipeline cache)
-// Every graphics pipeline built in a game run appends a KeyRec: the VkPipeState it was built from with the shader
-// pointers zeroed and the shaders named by their gfx_shader input ids instead, which do not depend on the translator,
-// so the record rebuilds the pipeline without guest memory. At the next boot vk_pipeline_prewarm (rt_boot, before the
-// guest runs; TOTK_PIPE_PREBUILD=0 skips it) loads each record's shaders, translating the ones not cached under the
-// current translator from their stored inputs (gfx_shader_prewarm; a record whose shader has neither is dropped),
-// and builds each one on every core, under the key a draw would compute (vk_pipes.h vkps_expect). Records are deduplicated
-// by a hash of their bytes; they are collected under P.lock by the thread that built the pipeline (built) and appended by
-// the autosave thread (vk_pipeline_autosave) or at exit (vk_pipeline_save). A file with another magic, version or record
-// size is ignored and rewritten. Bump KEYS_VERSION when VkPipeState or the record changes meaning without changing size.
-#define KEYS_VERSION 3                 // 3: shaders named by input id (gfx_shader.c)
-typedef struct { char magic[8]; uint32_t version, rec_size; } KeysHeader;
-typedef struct {
-    uint8_t vs[32], fs[32];            // gfx_shader_input_id of each stage; fs all zero with has_fs 0
-    uint32_t has_fs, pad;
-    VkPipeState s;                     // vs, fs zero
-} KeyRec;
-static struct {
-    char path[PLAT_PATH_MAX * 2];
-    int stopped;                       // under P.lock: no more writes until the next boot checks the tail
-    int header_ok;                     // the file exists with our header: append
-    uint64_t *seen;                    // open addressing set of record hashes (0 empty)
-    uint32_t seen_cap, seen_n;
-    KeyRec *pend;                      // records not written yet
-    uint32_t pend_n, pend_cap;
-    uint8_t *file;                     // the file as read at boot, until the prewarm is done with it
-    size_t file_n;                     // records in it
-    PlatMutex io;                        // one writer
-    int warm;                         // vk_pipeline_prewarm owns the file (prebuild_start leaves it)
-    int guest;                         // vk_pipeline_prewarm_guest: the guest runs beside the prewarm (atomic)
-} K = {.io = PLAT_MUTEX_INIT};
-
-static uint64_t rec_hash(const KeyRec *r) {
-    uint64_t h = fnv(FNV0, r, sizeof *r);
-    return h ? h : 1;
-}
-
-// 1 if h was new. Caller holds P.lock.
-static int seen_add(uint64_t h) {
-    if ((K.seen_n + 1) * 2 > K.seen_cap) {
-        uint32_t cap = K.seen_cap ? K.seen_cap * 2 : 4096;
-        uint64_t *t = calloc(cap, sizeof *t);
-        if (!t) return 1;
-        for (uint32_t i = 0; i < K.seen_cap; i++) {
-            if (!K.seen[i]) continue;
-            uint32_t j = (uint32_t)K.seen[i] & (cap - 1);
-            while (t[j]) j = (j + 1) & (cap - 1);
-            t[j] = K.seen[i];
-        }
-        free(K.seen);
-        K.seen = t, K.seen_cap = cap;
-    }
-    uint32_t j = (uint32_t)h & (K.seen_cap - 1);
-    while (K.seen[j]) {
-        if (K.seen[j] == h) return 0;
-        j = (j + 1) & (K.seen_cap - 1);
-    }
-    K.seen[j] = h;
-    K.seen_n++;
-    return 1;
-}
-
-static void rec_fill(KeyRec *r, const VkPipeState *s, const GfxShader *key_fs) {
-    const GfxShader *fs = key_fs ? key_fs : s->fs;
-    memset(r, 0, sizeof *r);
-    memcpy(r->vs, gfx_shader_input_id(s->vs), 32);
-    if (fs) memcpy(r->fs, gfx_shader_input_id(fs), 32), r->has_fs = 1;
-    r->s = *s;
-    r->s.vs = r->s.fs = NULL;
-    r->s.prim_restart = 0;   // dynamic state: the same pipeline either way
-}
-
-// A pipeline was built for a draw: queue its record for the file. Caller holds P.lock.
-static void keys_note(const VkPipeState *s, const GfxShader *key_fs) {
-    if (!later || !K.path[0] || K.stopped) return;
-    static const uint8_t none[32];
-    const GfxShader *fs = key_fs ? key_fs : s->fs;
-    if (fs && !memcmp(gfx_shader_input_id(fs), none, 32)) return;   // the runtime's own shader (gfx_shader_own)
-    KeyRec r;
-    rec_fill(&r, s, fs);
-    if (!seen_add(rec_hash(&r))) return;
-    if (K.pend_n == K.pend_cap) {
-        uint32_t cap = K.pend_cap ? K.pend_cap * 2 : 64;
-        KeyRec *t = realloc(K.pend, cap * sizeof *t);
-        if (!t) return;
-        K.pend = t, K.pend_cap = cap;
-    }
-    K.pend[K.pend_n++] = r;
-}
-
-// Appends the pending records (present thread or exit; never the render thread).
-static void keys_flush(void) {
-    if (!K.path[0]) return;
-    plat_mutex_lock(&K.io);
-    plat_mutex_lock(&P.lock);
-    KeyRec *r = K.pend;
-    uint32_t n = K.stopped ? 0 : K.pend_n;
-    K.pend = NULL, K.pend_n = K.pend_cap = 0;
-    plat_mutex_unlock(&P.lock);
-    if (n) {
-        FILE *f = fopen(K.path, K.header_ok ? "ab" : "wb");
-        int ok = f != NULL;
-        if (ok && !K.header_ok) {
-            KeysHeader h = {{'T', 'O', 'T', 'K', 'P', 'K', 'E', 'Y'}, KEYS_VERSION, sizeof(KeyRec)};
-            ok = fwrite(&h, sizeof h, 1, f) == 1;
-        }
-        if (ok) ok = fwrite(r, sizeof *r, n, f) == n;
-        if (ok) ok = plat_file_sync(f);   // appended records on the disk before the next append
-        if (f) ok = !fclose(f) && ok;
-        if (ok) K.header_ok = 1;
-        else {
-            // Later appends would turn a partial tail into a misaligned record in the middle of the file.
-            plat_mutex_lock(&P.lock);
-            K.stopped = 1;
-            plat_mutex_unlock(&P.lock);
-            rt_log("vk_pipeline: cannot write %s; key recording stopped for this run", K.path);
-        }
-    }
-    free(r);
-    plat_mutex_unlock(&K.io);
-}
-
-// Reads the key file into K.file and its record hashes into the set. Caller holds P.lock (ensure_init).
-static void keys_open(void) {
-    if (!later || !P.cache_path[0]) return;
-    snprintf(K.path, sizeof K.path, "%s", P.cache_path);
-    char *slash = strrchr(K.path, '\\'), *fslash = strrchr(K.path, '/');
-    if (fslash > slash) slash = fslash;
-    snprintf(slash ? slash + 1 : K.path, sizeof K.path - (size_t)(slash ? slash + 1 - K.path : 0), "pipeline-keys.bin");
-    gfx_shader_record_at(K.path);   // shader-answers.bin next to it (gfx_shader.c)
-    FILE *f = fopen(K.path, "rb");
-    if (!f && errno == ENOENT) return;
-    KeysHeader h;
-    long len;
-    if (!f || fseek(f, 0, SEEK_END) || (len = ftell(f)) < 0 || fseek(f, 0, SEEK_SET)) goto failed;
-    if (len >= (long)sizeof h && fread(&h, sizeof h, 1, f) != 1) goto failed;
-    if (len < (long)sizeof h || memcmp(h.magic, "TOTKPKEY", 8) ||
-        h.version != KEYS_VERSION || h.rec_size != sizeof(KeyRec)) {
-        fclose(f);
-        rt_log("vk_pipeline: %s has another format or version; it is rewritten", K.path);
-        return;
-    }
-    size_t n = ((size_t)len - sizeof h) / sizeof(KeyRec);
-    if (n) {
-        K.file = malloc(n * sizeof(KeyRec));
-        if (!K.file || fread(K.file, sizeof(KeyRec), n, f) != n) goto failed;
-    }
-    fclose(f);
-    K.file_n = n;
-    K.header_ok = 1;
-    for (size_t i = 0; i < n; i++) seen_add(rec_hash((const KeyRec *)K.file + i));
-
-    // Keep the complete prefix in place. Rewriting it with "wb" could lose it on a second interrupted write.
-    size_t whole = sizeof h + n * sizeof(KeyRec);
-    if (whole != (size_t)len) {
-        if (plat_file_truncate(K.path, whole))
-            rt_log("vk_pipeline: trimmed incomplete tail of %s to %zu bytes", K.path, whole);
-        else {
-            K.stopped = 1;
-            rt_log("vk_pipeline: cannot trim %s; key recording stopped for this run", K.path);
-        }
-    }
-    return;
-
-failed:
-    if (f) fclose(f);
-    free(K.file);
-    K.file = NULL;
-    K.stopped = 1;
-    rt_log("vk_pipeline: cannot read %s; key recording stopped for this run", K.path);
-}
-
 static double now_ms(void) { return (double)plat_now_ns() / 1e6; }
-
-// Caller holds P.lock.
-static void built(const VkPipeState *s, const GfxShader *game_fs) {
-    plat_mutex_lock(&P.lock);
-    keys_note(s, game_fs);
-    plat_mutex_unlock(&P.lock);
-}
 
 // ---- lookups. Building in the background is for pipelines that draw; a compute one is built at once, as a dispatch that is
 // left out can change what the game computes.
@@ -543,11 +284,15 @@ VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info) {
     return cs && ensure_init() ? vkps_compute(cs, info) : VK_NULL_HANDLE;
 }
 
-// ---- boot prewarm from the key file (comment at "pipeline keys")
+// ---- the building of the pipelines that pipeline-keys.bin names (vk_pipekeys.h), before the game runs
+static struct {
+    int own;            // vk_pipeline_prewarm is at it (prebuild_start)
+    int guest;          // the game runs already: atomic
+} warm;
 
 static int id_cmp(const void *x, const void *y) { return memcmp(x, y, 32); }
 
-static void warm_builder(void *arg) { (void)arg, vkps_help(&K.guest); }
+static void warm_builder(void *arg) { (void)arg, vkps_help(&warm.guest); }
 
 static void lb_start(const uint32_t pr_hist[16], const uint32_t fs_hist[4]);
 
@@ -570,16 +315,16 @@ void vk_pipeline_prewarm(void) {
         return;
     }
     double t0 = now_ms();
-    K.warm = 1;
+    warm.own = 1;
     int ready = ensure_init();
     lw_end(LW_GPU);
-    if (!ready || !K.file_n) {
-        rt_log("vk_pipeline: prewarm: no pipeline keys (%s)", K.path[0] ? K.path : "<none>");
+    size_t n, m = 0;
+    const VkpkRecord *r = vkpk_known(&n);
+    if (!ready || !n) {
+        rt_log("vk_pipeline: prewarm: no pipeline keys");
         if (P.ready) lb_start(pr_hist, fs_hist);
         return;
     }
-    const KeyRec *r = (const KeyRec *)K.file;
-    size_t n = K.file_n, m = 0;
     uint8_t (*ids)[32] = malloc(2 * n * 32);
     const GfxShader **sh = calloc(2 * n, sizeof *sh);
     if (!ids || !sh) {
@@ -634,7 +379,7 @@ void vk_pipeline_prewarm(void) {
             dropped++;
             continue;
         }
-        VkPipeState s = r[i].s;
+        VkPipeState s = r[i].state;
         s.vs = vs, s.fs = fs;
         VkpbKey k;
         vkpb_key(&s, P.indep, &k);
@@ -664,33 +409,26 @@ void vk_pipeline_prewarm(void) {
         while (!plat_thread_join_ns(t[i], 2000000000u))
             rt_log("vk_pipeline: prewarm: %llu of %u pipelines, %.0f ms", (unsigned long long)prewarm_done(NULL), queued, now_ms() - t1);
     VkpsAhead done = vkps_ahead(1);      // with those that the builders of draws took
-    plat_mutex_lock(&P.lock);
-    rt_log("vk_pipeline: prewarm: %zu records in %s: %u pipelines built, %u failed, %u already known or impossible, %u dropped "
+    rt_log("vk_pipeline: prewarm: %zu records: %u pipelines built, %u failed, %u already known or impossible, %u dropped "
            "(shader neither cached nor stored); shaders %.0f ms, pipelines %.0f ms on %d threads, total %.0f ms",
-           n, K.path, done.built, done.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
-    free(K.file);
-    K.file = NULL;
-    plat_mutex_unlock(&P.lock);
+           n, done.built, done.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
+    vkpk_forget();
     lw_count_end(LW_PIPELINES);
     lw_end(LW_PIPELINES);
     lb_start(pr_hist, fs_hist);
 }
 
 void vk_pipeline_prewarm_guest(void) {
-    __atomic_store_n(&K.guest, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&warm.guest, 1, __ATOMIC_RELAXED);
 }
 
 // ensure_init's hook: without a prewarm (TOTK_PIPE_PREBUILD=0, or the device came up first elsewhere) the records
 // are not built. Caller holds no lock.
 static void prebuild_start(void) {
-    plat_mutex_lock(&P.lock);
-    if (K.file && !K.warm) {
-        rt_log("vk_pipeline: prebuild off%s; %zu records not built",
-               !cfg_bool("TOTK_PIPE_PREBUILD") ? " (TOTK_PIPE_PREBUILD=0)" : " (no boot prewarm)", K.file_n);
-        free(K.file);
-        K.file = NULL;
-    }
-    plat_mutex_unlock(&P.lock);
+    size_t n;
+    if (warm.own || !vkpk_known(&n)) return;
+    rt_log("vk_pipeline: prebuild off%s; %zu records not built", !cfg_bool("TOTK_PIPE_PREBUILD") ? " (TOTK_PIPE_PREBUILD=0)" : " (no boot prewarm)", n);
+    vkpk_forget();
 }
 
 // ---- stage library prebuild
@@ -1124,127 +862,26 @@ void vk_pipeline_stats(VkPipeStats *s) {
     vkps_counts(s);
 }
 
-static PlatMutex save_lock = PLAT_MUTEX_INIT;   // one cache save at a time; shutdown takes it to destroy the cache
-
-// One cache save; wait: queue for cache_use (the exit saves) rather than try for it (the autosave).
-static void cache_save(int wait) {
-    if (P.ready) keys_flush();
-    if (P.ready) vkps_report();
+// The game ends its process without shutting down the device, so this runs when the window closes or the game exits.
+void vk_pipeline_save(void) {
+    if (P.ready) vkps_report(), vkpk_write();
     gfx_shader_record_flush(1);
-    if (!P.ready || !P.cache || !P.cache_path[0]) return;
-    // Not under P.lock: holding it through the copy and the file write (about 60 ms on the 1.4.3 fight) stopped every
-    // pipeline lookup of the replay, a freeze at each 20 s autosave. Only the copy takes cache_use, so no pipeline is
-    // being built into P.cache while the driver reads it.
-    plat_mutex_lock(&save_lock);
-    if (!P.cache) {   // vk_pipeline_shutdown destroyed it
-        plat_mutex_unlock(&save_lock);
-        return;
-    }
-    uint64_t t0 = qpc();
-    int locked = wait || cache_lock;
-    if (wait) {
-        plat_mutex_lock(&cache_use);
-    } else if (locked) {
-        // The autosave never queues for cache_use: a queued exclusive request on an SRW lock holds back new shared
-        // ones, so the drawing thread's next build would wait for a worker's build to end. It tries for about 2 s
-        // and otherwise saves on its next round.
-        int got = 0;
-        for (int i = 0; i < 1000 && !(got = plat_mutex_trylock(&cache_use)); i++) plat_sleep_ms(2);
-        if (!got) {
-            rt_log("vk_pipeline: cache save put off, pipelines were being built for %.0f ms", ms_since(t0));
-            plat_mutex_unlock(&save_lock);
-            return;
-        }
-    }
-    uint64_t t1 = qpc();
-    size_t size = 0;
-    void *data = NULL;
-    int ok = 0, short_n = 0;
-    // Without cache_use builds may grow the cache between the size query and the copy: the copy gets 1/16 more room
-    // and, when that is not enough (VK_INCOMPLETE), up to 3 more tries; data that never fit is not written, so the file
-    // keeps the last whole copy (Savage Wind Recomp device.c pc_write sizes it the same way).
-    for (int tries = 0; tries < 4 && !ok; tries++) {
-        size_t need = 0;
-        if (vkGetPipelineCacheData(P.device, P.cache, &need, NULL) != VK_SUCCESS || !need) break;
-        if (!tries && need <= saved_size) {   // nothing new since the last write or the load
-            if (locked) plat_mutex_unlock(&cache_use);
-            rt_log("vk_pipeline: cache %s skipped: %.1f MB, not grown since the last write", wait ? "save" : "autosave",
-                   (double)need / 1e6);
-            plat_mutex_unlock(&save_lock);
-            return;
-        }
-        size = locked ? need : need + need / 16;
-        free(data);
-        if (!(data = malloc(size))) break;
-        VkResult r = vkGetPipelineCacheData(P.device, P.cache, &size, data);
-        if (r == VK_SUCCESS) ok = 1;
-        else if (r == VK_INCOMPLETE) short_n++;
-        else break;
-    }
-    if (locked) plat_mutex_unlock(&cache_use);
-    uint64_t copy_ns = qpc() - t1;
-    vk_wait_note(VKW_PCOPY, copy_ns);
-    // The copy time is how long a pipeline build (a compute miss on the drawing thread) can wait for
-    // this save when it holds cache_use; the wait is how long the save waited for builds in flight.
-    rt_log("vk_pipeline: cache %s: %.1f MB copied in %.1f ms, after %.1f ms waiting for builds%s%s",
-           wait ? "save" : "autosave", (double)size / 1e6, copy_ns / 1e6, (double)(t1 - t0) / 1e6,
-           locked ? "" : " (builds not held back)", ok ? "" : short_n ? ": the cache kept growing, not written" : ": failed");
-    if (short_n) rt_log("vk_pipeline: cache copy came up short %d times (VK_INCOMPLETE)", short_n);
-    if (ok && !plat_file_write_atomic(P.cache_path, data, size)) rt_log("vk_pipeline: cannot write %s", P.cache_path);
-    else if (ok) saved_size = size;
-    free(data);
-    plat_mutex_unlock(&save_lock);
+    if (P.ready) vkpc_save();
 }
 
-void vk_pipeline_save(void) { cache_save(1); }
-
-// The game never shuts the device down (boot.c and the window end the process), so the cache is saved at exit (the
-// window closed, the guest's ExitProcess) and, as a safety copy, while it runs. TOTK_PIPE_SAVE_QUIET=1 (default) saves
-// in a quiet window: 3 s without a new pipeline and SAVE_MIN_MS since the last save (the first counts from the autosave
-// thread's start), or SAVE_CAP_MS since it whatever the builds do; a save during a burst of builds is the one a build
-// meets. Every save writes the whole cache (vkGetPipelineCacheData has no delta), 56-66 MB on 1.4.3 and over 300 MB on
-// NVIDIA (#1708), while a session adds a few MB to it, so the running saves are rare. The cache file matters little
-// to the next start: the driver keeps its own disk cache of compiled pipelines, and on machine A (RX 9070) the start's
-// prewarm took 7.8 s without pipeline-cache.bin and 8.1 s with it. A crash loses at most those minutes of cache data,
-// not the pipelines: their keys are appended every 2 s and the next start's prewarm builds them again before play.
-// 0 saves every 20 s after new pipelines, as before. The 500 ms poll is the resolution of "without a new pipeline".
-#define SAVE_MIN_MS 1800000ull
-#define SAVE_CAP_MS 1920000ull
-static void autosave_once(void) {
-    static uint64_t last_n, last_ms, last_keys, seen_n, last_new_ms;
-    if (!P.ready) return;
-    uint64_t now = plat_now_ms();
-    if (*(volatile uint32_t *)&K.pend_n && now - last_keys >= 2000) last_keys = now, keys_flush();
-    gfx_shader_record_flush(0);
-    if (!save_quiet) {
-        if (now - last_ms < 20000) return;
-        VkPipeStats s;
-        vk_pipeline_stats(&s);
-        if (s.graphics + s.compute == last_n) return;
-        last_n = s.graphics + s.compute, last_ms = now;
-        cache_save(0);
-        return;
-    }
-    VkPipeStats s;
-    vk_pipeline_stats(&s);
-    uint64_t n = s.graphics + s.compute;
-    if (!last_ms) last_ms = now;
-    if (n != seen_n) seen_n = n, last_new_ms = now;
-    if (n == last_n) return;
-    uint64_t since = now - last_ms;
-    if (since < SAVE_CAP_MS && (since < SAVE_MIN_MS || now - last_new_ms < 3000)) return;
-    last_n = n, last_ms = now;
-    cache_save(0);
-}
-
-// On its own thread: the save (vkGetPipelineCacheData and the file write, about 60 ms) and the key appends (a flush to
-// the disk each) ran on the present thread, and the render thread waited for it to take the next frame.
+// The keys go to the disk every other second, the cache when it is time (vkpc_tick). On a thread of its own, as both wait
+// for the disk.
 static void autosave_main(void *arg) {
     (void)arg;
     plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
-    for (;;) {
+    for (unsigned n = 0;; n++) {
         plat_sleep_ms(500);
-        autosave_once();
+        if (!P.ready) continue;
+        if (!(n & 3)) vkpk_write();
+        gfx_shader_record_flush(0);
+        VkPipeStats s;
+        vk_pipeline_stats(&s);
+        vkpc_tick(plat_now_ms(), s.graphics + s.compute);
     }
 }
 
@@ -1264,10 +901,7 @@ void vk_pipeline_shutdown(void) {
     vkDeviceWaitIdle(P.device);
     vkps_close();
     vkl_close();
-    plat_mutex_lock(&save_lock);   // not while the autosave thread copies it
-    if (P.cache) vkDestroyPipelineCache(P.device, P.cache, NULL);
-    P.cache = VK_NULL_HANDLE;
-    plat_mutex_unlock(&save_lock);
+    vkpc_close();
     plat_xchg32(&P.ready, 0);
     plat_mutex_unlock(&P.lock);
 }
