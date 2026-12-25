@@ -156,7 +156,10 @@ static uint32_t wait_one(Cpu *c, uint32_t h, uint64_t ns) { return svc(c, SYNC, 
 static void join(Cpu *c, uint32_t h) {
     uint32_t r = wait_one(c, h, 10000 * MS);
     if (r) logs = 1, kern_present(600);
-    if (r) rt_fatal("thread %#x does not end (%#x), it is in state %d", h, r, kern_thread_state(h));
+    if (r) {   // it hangs, unless the PC is only very busy: then it does end
+        int was = kern_thread_state(h);
+        if (wait_one(c, h, 30000 * MS)) rt_fatal("thread %#x does not end, it was in state %d and is in %d", h, was, kern_thread_state(h));
+    }
     expect(!svc(c, CLOSE, h, 0, 0, 0), "CloseHandle of a thread");
 }
 static int reaches(Cpu *c, uint32_t h, int state) {

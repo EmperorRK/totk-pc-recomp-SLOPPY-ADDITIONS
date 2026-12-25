@@ -191,8 +191,9 @@ int probe_loader(void) {
     Module *all;
     int count = loader_modules(&all);
     printf("modules of %s:\n", folder);
-    expect(count == GAME_MODULES, "loader", "not three modules");
-    for (int i = 0; i < count && count == GAME_MODULES; i++) {
+    int ours = count - ldr_plugin_count() == GAME_MODULES;   // the plugins of mods come after them
+    expect(ours, "loader", "not three modules of the game");
+    for (int i = 0; i < GAME_MODULES && ours; i++) {
         expect(!strcmp(all[i].pub.name, known_name[i]), all[i].pub.name, "another module was expected here");
         check_facts(&all[i], all, &known[i]);
         check_constants(&all[i], folder);

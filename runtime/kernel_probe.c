@@ -33,6 +33,7 @@ enum { EXIT_PROCESS = 0x07, CREATE_THREAD = 0x08, START_THREAD = 0x09, EXIT_THRE
 enum { READERS = 6, READS = 20000 };
 typedef struct { uint64_t first, last; int backwards; } Reader;
 static uint64_t stub_of_tick;   // in main, for the SDK's function
+static uint64_t reader_entry;   // read_ticks as the game sees it
 
 static uint32_t svc(Cpu *c, uint32_t number, uint64_t x1, uint64_t x2, uint64_t x3) {
     c->x[1] = x1, c->x[2] = x2, c->x[3] = x3;
@@ -58,7 +59,6 @@ static void read_ticks(Cpu *c) {
 
 static void game_code(Cpu *c) {
     enum { STACK = 1 << 16 };
-    uint64_t entry = hostfn_register("probe-kernel: reads ticks", read_ticks);
     Reader readers[READERS] = {0};
     uint32_t threads[READERS];
     kern_core_stats_reset();
@@ -66,7 +66,7 @@ static void game_code(Cpu *c) {
     for (int i = 0; i < READERS; i++) {
         c->x[4] = 44;
         c->x[5] = (uint64_t)(i % 3);
-        uint32_t result = svc(c, CREATE_THREAD, entry, (uintptr_t)&readers[i], (uintptr_t)mem_kernel_alloc(STACK, 16) + STACK);
+        uint32_t result = svc(c, CREATE_THREAD, reader_entry, (uintptr_t)&readers[i], (uintptr_t)mem_kernel_alloc(STACK, 16) + STACK);
         threads[i] = (uint32_t)c->x[1];
         if (result || svc_with(c, START_THREAD, threads[i])) rt_fatal("probe-kernel: thread %d does not start (%#x)", i, result);
     }
@@ -269,6 +269,8 @@ int probe_kernel(void) {
     sleeps();
     refused_memory();
     crash_reports();
+    reader_entry = hostfn_register("probe-kernel: reads ticks", read_ticks);
+    hostfn_seal();
     hostfn_count(1);
     kern_run_on_guest_main(on_main_thread);
     printf(failed ? "probe-kernel: FAILED (%d failures)\n" : "probe-kernel: passed\n", failed);
