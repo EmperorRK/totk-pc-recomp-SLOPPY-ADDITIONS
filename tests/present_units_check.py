@@ -1,7 +1,7 @@
 """The unit tests of the present path, the upscaler and the frame dump: each compiles its files against a pretended driver and clock.
 
 No game, window or GPU. The modules: texel_image, vk_dump, vsync, frame_ring with present_pixels, low_latency, swapchain, ngx,
-scene_follow, cam_jitter and game_fxaa for both game versions, upscaler, scene_motion, vk_dlaa, frame generation with FSR 3.1, and gfx_present with its copies. --only <name> runs one; --seeds N runs the random parts with that many seeds.
+scene_follow, cam_jitter and game_fxaa for both game versions, upscaler, scene_motion, mv_measure, vk_mvcheck, vk_dlaa, frame generation with FSR 3.1, and gfx_present with its copies. --only <name> runs one; --seeds N runs the random parts with that many seeds.
 
 python tests/present_units_check.py --cc <clang> --deps <folder with include/vulkan>
 """
@@ -31,6 +31,8 @@ UNITS = {
     'cam_jitter:143': (['cam_jitter'], [[]], False),
     'upscaler':    (['upscaler'], [[], ['dlss'], ['fsr3'], ['fsr4'], ['taa'], ['nonsense'], ['fsr3', 'camera alone']], False),
     'scene_motion': (['scene_motion'], [[], ['off']], False),
+    'mv_measure':  (['mv_measure'], [[]], False),
+    'mvcheck':     (['vk_mvcheck', 'mv_measure', 'texel_image'], [[], ['off'], ['often'], ['memory']], False),
     'game_fxaa:121': (['game_fxaa'], [[], ['refuse'], ['unknown'], ['small'], ['first']], False),
     'game_fxaa:143': (['game_fxaa'], [[], ['refuse'], ['unknown'], ['small'], ['first']], False),
     'dlaa':        (['vk_dlaa'], [[], ['engine'], ['memory'], ['debug']], False),
