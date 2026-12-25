@@ -396,7 +396,7 @@ int main(int argc, char **argv) {
 }
 '''
 
-FAULTS = [   # file, what is broken, the text, its replacement
+FAULTS = [   # file (/ the only system that shows it), what is broken, the text, its replacement
     ('mouse', 'Escape is a choice', 'plat_cas32(&wish, FREE_FOR_MENU, HOLD)', 'plat_xchg32(&wish, FREE_BY_CHOICE)'),
     ('mouse', 'a second Escape gives a chosen freedom to the menu', 'plat_cas32(&wish, FREE_FOR_MENU, HOLD)', 'plat_xchg32(&wish, FREE_FOR_MENU)'),
     ('mouse', 'the cursor key only lets go', 'wish == HOLD ? FREE_BY_CHOICE : HOLD', 'FREE_BY_CHOICE'),
@@ -404,8 +404,8 @@ FAULTS = [   # file, what is broken, the text, its replacement
     ('mouse', 'old movement stays', 'plat_xchg32(&moved_x, 0);\n        plat', 'plat'),
     ('mouse', 'every look counts as taking hold', 'if (now && !held)', 'if (now)'),
     ('mouse', 'the tweaks go on', 'if (!now) gameplay_tweaks_reset();', ''),
-    ('mouse', 'parts of a count are lost', '*part -= whole;', '*part = 0;'),
-    ('mouse', 'a hair is missing', 'trunc(*part + copysign(1e-3, *part))', 'trunc(*part)'),
+    ('mouse/sdl', 'parts of a count are lost', '*part -= whole;', '*part = 0;'),
+    ('mouse/sdl', 'a hair is missing', 'trunc(*part + copysign(1e-3, *part))', 'trunc(*part)'),
     ('mouse', 'the way moved counts only when held', 'count_up(&travel, &part_travel, fabs(dx) + fabs(dy));\n    if (!held) return;',
      'if (!held) return;\n    count_up(&travel, &part_travel, fabs(dx) + fabs(dy));'),
     ('mouse', 'the way moved goes back', 'fabs(dx) + fabs(dy)', 'dx + dy'),
@@ -489,17 +489,18 @@ def main():
 
         def noticed(fault):
             index, (which, what, good, bad) = fault
+            which, _, only = which.partition('/')
             text = (RUNTIME / f'input_{which}.c').read_text(encoding='utf-8')
             if text.count(good) != 1:
                 return f'fault "{what}": its text is in the source {text.count(good)} times'
             broken = folder / f'broken{index}.c'
             broken.write_text(text.replace(good, bad), encoding='utf-8')
-            tried = systems if which == 'mouse' else [which]
+            tried = [only] if only else systems if which == 'mouse' else [which]
             if any(subprocess.run([str(build(s, CHECKS, sources={which: broken}))], capture_output=True, timeout=60).returncode for s in tried):
                 return None
             return f'fault not noticed: {which}, {what}'
 
-        faults = [f for f in enumerate(FAULTS) if f[1][0] == 'mouse' or f[1][0] in systems]
+        faults = [f for f in enumerate(FAULTS) if f[1][0] == 'mouse' or f[1][0].split('/')[-1] in systems]
         if not args.against:
             with ThreadPoolExecutor(6) as pool:
                 missed = [m for m in pool.map(noticed, faults) if m]
