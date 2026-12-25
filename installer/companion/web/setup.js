@@ -82,6 +82,15 @@ function choice(name, options, value) {
   return select;
 }
 
+function extra([name, on]) {
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = on;
+  box.dataset.id = 'extra_' + name;
+  box.onchange = () => act('choose', { extras: { [name]: box.checked } });
+  return el('label', 'tick', box, say('extra_' + name));
+}
+
 const pages = {
   start: () => [
     head(say('start_head'), view.busy ? say('looking') : say('start_text'),
@@ -96,7 +105,8 @@ const pages = {
       row('files', view.places.join('\n'), button('link', 'change', () => act('start'), 'files')),
       view.versions.length > 1 ? row('version', choice('version', view.versions.map(v => [v, v]), view.version)) : null,
       row('dest', view.dest, button('link', 'change', () => pick('dest'), 'dest')),
-      row('language', choice('language', Object.entries(view.languages), view.language)))],
+      row('language', choice('language', Object.entries(view.languages), view.language)),
+      row('extras', Object.entries(view.extras).map(extra)))],
 
   work: () => {
     const stop = button('', stopping ? 'stopping' : 'stop', () => { stopping = true; draw(); act('stop'); });
@@ -120,15 +130,15 @@ const pages = {
   },
 
   done: () => [
-    head(say('done_head'), say('done_text'), [button('main', 'open', () => act('open'))]),
-    el('dl', '', row('folder', [view.dest, el('br'), el('span', 'dim', say('own_use'))]),
+    head(say('done_head'), say('done_text'), [button('main', 'play', () => act('play'))]),
+    el('dl', '', row('folder', [view.dest, el('br'), el('span', 'dim', say('own_use'))], button('link', 'open', () => act('open'), 'folder')),
       ...view.warnings.map(w => row('part_' + w.name, (text['bad_' + w.reason] || text.bad_unexpected)[0], button('link', 'again', () => act('install'), 'part_' + w.name), 'warn')))],
 };
 
 function part(p) {
   let words = say(p.state), share = null;
   if (p.state === 'working' && p.all) {
-    const size = n => p.unit === 'bytes' ? (n / 1e9).toFixed(1) : n;
+    const size = n => p.unit === 'bytes' ? (n / 1e9).toFixed(1) : Math.round(n);
     words = say('of', { now: size(p.now), all: size(p.all), unit: say('unit_' + p.unit) });
     share = 100 * p.now / p.all;
   }
@@ -159,7 +169,7 @@ function draw() {
   const at = document.activeElement?.dataset?.id, typed = document.getElementById('path')?.value;
   const scroll = page.querySelector('pre')?.scrollTop;
   page.replaceChildren(...pages[view.page]().filter(Boolean));
-  if (view.busy || opening) for (const b of page.querySelectorAll('button, select')) b.disabled = true;
+  if (view.busy || opening) for (const b of page.querySelectorAll('button, select, input')) b.disabled = true;
   const field = document.getElementById('path');
   if (field && typed !== undefined) { field.value = typed; if (!at) field.focus(); } else if (field) field.focus();
   if (scroll) page.querySelector('pre').scrollTop = scroll;

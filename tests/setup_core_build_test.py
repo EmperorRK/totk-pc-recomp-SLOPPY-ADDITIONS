@@ -2,7 +2,9 @@
 
     python tests/setup_core_build_test.py
 """
+import hashlib
 import json
+import os
 import re
 import sys
 import tempfile
@@ -11,7 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer.core import buildparts, gameparts, gamefiles  # noqa: E402
+from installer.core import buildparts, finishparts, gameparts, gamefiles  # noqa: E402
+from installer.core.engine import Engine, Failed, Part  # noqa: E402
 
 TEXT = json.loads((ROOT / 'installer/core/text/en.json').read_text(encoding='utf-8'))
 
@@ -38,11 +41,73 @@ class BuildTest(unittest.TestCase):
         self.assertNotEqual(one, three)
 
     def test_texts(self):
-        parts = [*buildparts.ALL, gameparts.Code, gameparts.Data]
+        parts = [*buildparts.ALL, gameparts.Code, gameparts.Data, finishparts.KitCopy, finishparts.Dlss, finishparts.Fsr,
+                 finishparts.Verify, finishparts.Finish]
         self.assertEqual([p.name for p in parts if 'part_' + p.name not in TEXT], [])
         code = ''.join(p.read_text(encoding='utf-8') for p in (ROOT / 'installer/core').glob('*.py'))
         reasons = {*gamefiles.REASONS, *re.findall(r"Failed\('(\w+)'", code), *re.findall(r"'reason': '(\w+)'", code)}
         self.assertEqual([r for r in reasons if 'bad_' + r not in TEXT], [])
+
+    def test_kit_keeps_the_time_of_unchanged_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, game = Path(tmp, 'release'), Path(tmp, 'game')
+            (source / 'tools').mkdir(parents=True)
+            game.mkdir()
+            for name, text in (('VERSION', '1'), ('tools/same.py', 'x'), ('tools/other.py', 'a')):
+                (source / name).write_text(text)
+            part = finishparts.KitCopy(source)
+            Engine(game, [part]).run()
+            old = {n: (game / 'build-kit' / n).stat().st_mtime_ns for n in ('tools/same.py', 'tools/other.py')}
+            (source / 'VERSION').write_text('2')
+            (source / 'tools/other.py').write_text('b')
+            for name in old:
+                os.utime(source / name, ns=(10 ** 18, 10 ** 18))
+            buildparts.digest.cache_clear()
+            Engine(game, [part]).run()
+            new = {n: (game / 'build-kit' / n).stat().st_mtime_ns for n in old}
+            self.assertEqual(new['tools/same.py'], old['tools/same.py'])
+            self.assertEqual((new['tools/other.py'], (game / 'build-kit/tools/other.py').read_text()), (10 ** 18, 'b'))
+            self.assertEqual(sorted(p.name for p in game.iterdir()), ['build-cache', 'build-kit'])
+
+    def test_downloads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site, game = Path(tmp, 'site'), Path(tmp, 'game')
+            site.mkdir()
+            game.mkdir()
+            (site / 'a.dll').write_bytes(b'good')
+            class One(finishparts.Dlss):
+                site = Path(tmp, 'site').as_uri() + '/'
+                files = (('a.dll', 4, hashlib.sha256(b'good').hexdigest()),)
+            self.assertEqual(Engine(game, [One()]).run(), {})
+            (game / 'a.dll').write_bytes(b'the player has a newer one')
+            (game / 'build-cache/parts.json').unlink()
+            self.assertEqual(Engine(game, [One()]).run(), {})
+            self.assertEqual((game / 'a.dll').read_bytes()[:3], b'the')
+            (game / 'a.dll').unlink()
+            (site / 'a.dll').write_bytes(b'evil')
+            self.assertEqual(Engine(game, [One()]).run()['dlss'].reason, 'download_other')
+            (site / 'a.dll').unlink()
+            self.assertEqual(Engine(game, [One()]).run()['dlss'].reason, 'download')
+            self.assertEqual([p.name for p in game.iterdir() if p.suffix], [])
+
+    def test_changed_data_is_made_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = Path(tmp)
+            class Data(Part):
+                name, outputs = 'data', ('romfs/romfs.bin',)
+                def make(self, job):
+                    (game / 'romfs').mkdir(exist_ok=True)
+                    (game / 'romfs/romfs.bin').write_bytes(b'data')
+            parts = lambda: [Data(), finishparts.Verify({'size': 4, 'sha256': hashlib.sha256(b'data').hexdigest()})]
+            Engine(game, parts()).run()
+            (game / 'romfs/romfs.bin').write_bytes(b'dota')
+            record = json.loads((game / 'build-cache/parts.json').read_text())
+            del record['verify']
+            (game / 'build-cache/parts.json').write_text(json.dumps(record))
+            with self.assertRaises(Failed):
+                Engine(game, parts()).run()
+            Engine(game, parts()).run()
+            self.assertEqual((game / 'romfs/romfs.bin').read_bytes(), b'data')
 
     def test_this_pc_has_a_level(self):
         self.assertIn(buildparts.cpu_level(), ('v2', 'v3'))

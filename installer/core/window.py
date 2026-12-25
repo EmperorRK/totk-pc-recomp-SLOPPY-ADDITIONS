@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ..companion import browser, instance, paths, placement, saves, server
 from ..companion.server import Raw, route
-from . import buildparts, checks, find, gameparts, pickers
+from . import buildparts, checks, find, finishparts, gameparts, pickers
 from .engine import LOG, Engine, Failed, Stopped, read_json, write_json
 
 NAME = 'TotK Recomp'
@@ -29,10 +29,16 @@ LANGUAGES = {      # the game's own codes; None follows the PC. The second value
 
 
 def parts_for(setup):
-    """Every part of a game folder, in the order the window lists them. More follow as they are written."""
-    kit, version = buildparts.Kit(setup.kit), setup.found['version']
-    return [gameparts.Code(setup.found), gameparts.Data(setup.found),
-            *(part(kit, version, setup.language) for part in buildparts.ALL)]
+    """Every part of a game folder, in the order the window lists them. On Windows the tools go into the game folder and
+    work from there; on Linux they stay in the AppImage."""
+    windows, version, dest = sys.platform == 'win32', setup.found['version'], Path(setup.dest)
+    kit = buildparts.Kit(dest / finishparts.KIT if windows else setup.kit, setup.kit)
+    parts = [finishparts.KitCopy(setup.kit)] if windows else []
+    parts += [gameparts.Code(setup.found), gameparts.Data(setup.found)]
+    parts += [part(kit, version, setup.language) for part in buildparts.ALL]
+    parts += [part() for name, part in (('dlss', finishparts.Dlss), ('fsr', finishparts.Fsr)) if setup.extras.get(name)]
+    return [*parts, finishparts.Verify(find.expected(version)['romfs']),
+            finishparts.Finish(kit, version, setup.language, setup.found)]
 
 
 class Setup:
@@ -45,6 +51,7 @@ class Setup:
         self.places = [p for p in saved.get('places', []) if os.path.exists(p)]
         self.dest = saved.get('dest') or str(default_folder())
         self.language = saved.get('language') if saved.get('language') in LANGUAGES else default_language()
+        self.extras = {**default_extras(), **{k: bool(v) for k, v in (saved.get('extras') or {}).items() if k in EXTRAS}}
         self.rows, self.engine, self.image, self.warnings = {}, None, None, []
         self.changed = lambda: None
         self.kit = Path(__file__).resolve().parents[2]
@@ -54,12 +61,13 @@ class Setup:
             found = self.found or {}
             return {'page': self.page, 'busy': self.busy, 'places': self.places, 'dest': self.dest,
                     'language': self.language, 'languages': {k: v[0] for k, v in LANGUAGES.items()},
-                    'version': found.get('version'), 'versions': list(found.get('updates') or {}),
+                    'extras': self.extras, 'version': found.get('version'), 'versions': list(found.get('updates') or {}),
                     'files': {k: found.get(k) for k in ('base', 'update', 'keys')}, 'problem': self.problem,
                     'cover': bool(self.image), 'parts': list(self.rows.values()), 'warnings': self.warnings}
 
     def remember(self):
-        write_json(self.state / 'setup.json', {'places': self.places, 'dest': self.dest, 'language': self.language})
+        write_json(self.state / 'setup.json', {'places': self.places, 'dest': self.dest, 'language': self.language,
+                                               'extras': self.extras})
 
     # ---- what the player does
 
@@ -88,7 +96,7 @@ class Setup:
                 self.busy = False
             self.changed()
 
-    def choose(self, dest=None, language=None, version=None):
+    def choose(self, dest=None, language=None, version=None, extras=None):
         with self.guard:
             if self.page == 'work':
                 return
@@ -96,6 +104,9 @@ class Setup:
                 self.dest = str(own_folder(dest))
             if language in LANGUAGES:
                 self.language = language
+            for name, on in (extras or {}).items():
+                if name in self.extras:
+                    self.extras[name] = bool(on)
             if version and self.found and version in self.found['updates']:
                 self.found.update(version=version, update=self.found['updates'][version])
             self.remember()
@@ -141,6 +152,10 @@ class Setup:
                 if wrong:
                     raise Failed(wrong['reason'], wrong['detail'])
                 self.warnings = [{'name': n, 'reason': e.reason, 'detail': e.detail} for n, e in engine.run().items()]
+            try:
+                finishparts.shortcuts(self.dest, self.extras['shortcut'])
+            except OSError as error:            # the game is there all the same
+                self.warnings.append({'name': 'shortcut', 'reason': 'shortcut', 'detail': str(error)})
         except Stopped:
             page = 'files'
         except Failed as error:
@@ -150,6 +165,24 @@ class Setup:
         with self.guard:
             self.page, self.problem, self.engine = page, problem, None
         self.changed()
+
+
+EXTRAS = ('dlss', 'fsr', 'shortcut')
+
+
+def default_extras():
+    """What suits this PC. Without an entry the window does not offer it."""
+    out = {'shortcut': True}
+    if sys.platform == 'win32':
+        try:
+            names = ' '.join(name for name, _, _ in checks.graphics()).upper()
+        except OSError:
+            names = ''
+        if 'RTX' in names:
+            out['dlss'] = True
+        if 'AMD' in names or 'RADEON' in names:
+            out['fsr'] = True
+    return out
 
 
 def default_folder():
@@ -306,14 +339,29 @@ def _do(app, query, body):
     elif what == 'again':
         threading.Thread(target=setup.look, args=(list(setup.places),), daemon=True).start()
     elif what == 'choose':
-        setup.choose(language=body.get('language'), version=body.get('version'))
+        setup.choose(language=body.get('language'), version=body.get('version'), extras=body.get('extras'))
     elif what in ('start', 'files'):
         setup.go_to(what)
+    elif what == 'play' and setup.page == 'done':
+        if not play(setup.dest):
+            return 200, {'failed': True}
     elif what == 'open' and Path(setup.dest).is_dir():
         open_folder(setup.dest)
     else:
         return 400, {'error': 'what'}
     return 200, setup.view()
+
+
+def play(folder):
+    import subprocess
+    game = Path(folder) / buildparts.GAME
+    options = {'creationflags': subprocess.DETACHED_PROCESS} if sys.platform == 'win32' else {'start_new_session': True}
+    try:
+        subprocess.Popen([str(game)], cwd=str(folder), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, **options)
+        return True
+    except OSError:
+        return False
 
 
 def open_folder(folder):

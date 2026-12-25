@@ -3,10 +3,12 @@
 folder(title, start) and files(title, start) return a list of paths, empty when the player closed the window, and raise
 NoPicker when the system has none: the page then lets the player type the path.
 """
+import ctypes
 import os
 import shutil
 import subprocess
 import sys
+import uuid
 
 
 class NoPicker(Exception):
@@ -61,18 +63,21 @@ _PICK_FOLDERS, _FILE_SYSTEM, _MULTIPLE = 0x20, 0x40, 0x200
 _PATH = 0x80058000 - (1 << 32)           # SIGDN_FILESYSPATH
 
 
+def com_guid(text):
+    return ctypes.create_string_buffer(uuid.UUID(text).bytes_le, 16)
+
+
+def com_call(this, slot, *args, types=(), result=getattr(ctypes, 'HRESULT', ctypes.c_long)):
+    """Call function number slot of a Windows component; a failure raises OSError."""
+    table = ctypes.cast(this, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    return ctypes.WINFUNCTYPE(result, ctypes.c_void_p, *types)(table[slot])(this, *args)
+
+
 def _windows(title, start, folders):
-    import ctypes
-    import uuid
     from ctypes import byref, c_int, c_ulong, c_void_p, c_wchar_p
     ole, shell, user = ctypes.OleDLL('ole32'), ctypes.OleDLL('shell32'), ctypes.WinDLL('user32')
-    guid = lambda text: ctypes.create_string_buffer(uuid.UUID(text).bytes_le, 16)
+    guid, call = com_guid, com_call
     ole.CoTaskMemFree.argtypes, ole.CoTaskMemFree.restype = (c_void_p,), None
-
-    def call(this, slot, *args, types=(), result=ctypes.HRESULT):
-        table = ctypes.cast(this, ctypes.POINTER(ctypes.POINTER(c_void_p))).contents
-        return ctypes.WINFUNCTYPE(result, c_void_p, *types)(table[slot])(this, *args)
-
     release = lambda this: call(this, _RELEASE, result=c_ulong)
     dialog, items = c_void_p(), c_void_p()
     ole.CoInitializeEx(None, 2)

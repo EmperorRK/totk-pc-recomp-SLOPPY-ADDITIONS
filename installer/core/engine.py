@@ -40,9 +40,10 @@ class Failed(Exception):
 
 
 class Part:
-    """needs: names of parts. outputs: paths in the game folder. optional: a failure is a warning, and is tried again
+    """needs: names of parts it is made from. after: parts that only have to be finished first, when there are such.
+    outputs: paths in the game folder. optional: a failure is a warning, and is tried again
     by the next run. heavy: uses the whole PC or the whole disk."""
-    name, needs, outputs, optional, heavy = '', (), (), False, False
+    name, needs, after, outputs, optional, heavy = '', (), (), (), False, False
 
     def key(self):
         """What the part is made from, as JSON values. Must be quick."""
@@ -69,6 +70,10 @@ class Job:
         if now >= total or t - self._told >= TELL_EVERY:
             self._told = t
             self.engine.say(self.part.name, 'working', now=now, all=total, unit=unit)
+
+    def forget(self, name):
+        """Have another part made again by the next run."""
+        self.engine._record(name, None)
 
     def log(self, text):
         self.engine.log(f'[{self.part.name}] {text}')
@@ -210,7 +215,7 @@ class Engine:
             if name in open_:
                 raise ValueError(f'{name} needs itself')
             open_.append(name)
-            for need in self.parts[name].needs:
+            for need in (*self.parts[name].needs, *(n for n in self.parts[name].after if n in self.parts)):
                 add(need)
             open_.remove(name)
             order.append(name)
@@ -232,7 +237,7 @@ class Engine:
         with ThreadPoolExecutor(max_workers=4) as pool:
             while running or (waiting and not trouble):
                 for name in list(waiting):
-                    needs = self.parts[name].needs
+                    needs = (*self.parts[name].needs, *self.parts[name].after)
                     if not trouble and not any(n in waiting or n in running.values() for n in needs):
                         waiting.remove(name)
                         running[pool.submit(self._make, self.parts[name])] = name

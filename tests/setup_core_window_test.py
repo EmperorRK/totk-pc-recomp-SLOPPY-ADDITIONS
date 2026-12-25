@@ -44,12 +44,13 @@ class WindowTest(unittest.TestCase):
         self.addCleanup(self.app.httpd.server_close)
         self.addCleanup(self.app.httpd.shutdown)
         self.app.setup.dest = str(self.tmp / 'game')
-        self.part, self.pc = Pretend(), None
+        self.part, self.pc, self.made = Pretend(), None, []
         self.answer = {'base': 'b', 'update': 'u', 'keys': 'k', 'version': '1.4.3', 'updates': {'1.2.1': 'o', '1.4.3': 'u'},
                        'problems': []}
         for patch in (mock.patch.object(window.find, 'find', lambda places: dict(self.answer)),
                       mock.patch.object(window.find, 'cover', lambda *a: b'\xff\xd8\xff'),
                       mock.patch.object(window.checks, 'problem', lambda *a: self.pc),
+                      mock.patch.object(window.finishparts, 'shortcuts', lambda *a: self.made.append(a)),
                       mock.patch.object(window, 'parts_for', lambda setup: [self.part])):
             patch.start()
             self.addCleanup(patch.stop)
@@ -77,6 +78,7 @@ class WindowTest(unittest.TestCase):
         self.assertEqual(self.app.setup.found['update'], 'o')
         self.call('/do', {'what': 'install'})
         self.assertEqual([p['state'] for p in self.until('done')['parts']], ['done'])
+        self.assertEqual(self.made, [(str(self.tmp / 'game'), True)])
         self.assertIn('game', json.loads((self.tmp / 'state/setup.json').read_text())['dest'])
         self.assertEqual(window.Setup(self.tmp / 'state').language, 'ja-JP')
         self.assertTrue(self.app.should_exit() in (True, False))

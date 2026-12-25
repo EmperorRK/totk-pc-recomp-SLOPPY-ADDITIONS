@@ -15,9 +15,10 @@ WINDOWS = sys.platform == 'win32'
 EXE = '.exe' if WINDOWS else ''
 GAME = 'totk' + EXE
 WORK = Path('build-cache', 'work')      # generated C and objects, kept for the next build
+XLATE = ('totk_xlate' + EXE, 'totk_xlate.id')
 LIBRARIES = ('SDL3.dll', 'libopus-0.dll') if WINDOWS else ('libSDL3.so.0',)
 NINJA = 'totk_ninja.exe' if WINDOWS else 'ninja'
-PROMPTS = ('xbox', 'xbox-label', 'playstation', 'playstation-xbox', 'pc')
+PROMPTS = ('xbox', 'xbox-label', 'xbox-western', 'playstation', 'playstation-xbox', 'playstation-western', 'pc')
 SKIPPED = ('__pycache__', '.pytest_cache')
 
 
@@ -54,17 +55,21 @@ def cpu_level():
 
 
 class Kit:
-    """The tools of a release and how to start them."""
+    """The tools of a release and how to start them. source: where they come from, when root is the game folder's copy of
+    them that does not exist yet; what a part is made from is read there."""
 
-    def __init__(self, root):
-        self.root = Path(root)
-        bundled = self.root / 'python' / ('python.exe' if WINDOWS else 'bin/python3')
-        self.python = bundled if bundled.is_file() else Path(sys.executable)
+    def __init__(self, root, source=None):
+        self.root, self.source = Path(root), Path(source or root)
         self.environment = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'TOTK_', 'CCC_', 'CPATH'))}
         self.environment.update(PYTHONDONTWRITEBYTECODE='1', PYTHONNOUSERSITE='1', PYTHONUTF8='1', PYTHONUNBUFFERED='1')
 
     def __truediv__(self, path):
         return self.root / path
+
+    @property
+    def python(self):
+        bundled = self.root / 'python' / ('python.exe' if WINDOWS else 'bin/python3')
+        return bundled if bundled.is_file() else Path(sys.executable)
 
     def tool(self, job, script, *arguments, line=None):
         """Run one of the kit's Python tools; returns its exit code and its last lines."""
@@ -80,6 +85,8 @@ class Kit:
 
 
 class _Build(Part):
+    after = ('kit',)
+
     def __init__(self, kit, version, language='en-US'):
         self.kit, self.version, self.tag, self.language = kit, version, tag(version), language
 
@@ -139,7 +146,7 @@ class Translate(_Build):
         return ((WORK / 'gen' / self.tag / 'main').as_posix(),)
 
     def key(self):
-        return [self.version, digest(self.kit / 'recomp')]
+        return [self.version, digest(self.kit.source / 'recomp')]
 
     def make(self, job):
         out = job.folder / WORK / 'gen' / self.tag
@@ -153,19 +160,19 @@ class Translate(_Build):
 class Compile(_Build):
     """The program, linked with the release's runtime library, and what lies beside it."""
     name, needs, heavy = 'compile', ('translate', 'data'), True
-    outputs = (GAME, 'totk_xlate' + EXE, *LIBRARIES)
+    outputs = (GAME, 'romfs-index.bin', XLATE[0], *LIBRARIES)
 
     def library(self):
         return self.kit / ('runtime/libtotkrt.a' if cpu_level() == 'v3' else 'runtime/libtotkrt-v2.a')
 
-    def profile(self):
-        path = self.kit / f'data/pgo-{self.tag}.profdata'
+    def profile(self, root):
+        path = root / f'data/pgo-{self.tag}.profdata'
         return ['--pgo', path] if path.is_file() else []
 
     def key(self):
-        kit = self.kit
-        return [cpu_level(), digest(kit / 'runtime', kit / 'tools/build_game.py', *map(Path, self.profile()[1:])),
-                digest(*(p for name in (*LIBRARIES, 'totk_xlate' + EXE) if (p := kit / 'bin' / name).is_file()))]
+        kit = self.kit.source
+        return [cpu_level(), digest(kit / 'runtime', kit / 'tools/build_game.py', *map(Path, self.profile(kit)[1:])),
+                digest(*(p for name in (*LIBRARIES, *XLATE) if (p := kit / 'bin' / name).is_file()))]
 
     def make(self, job):
         level = cpu_level()
@@ -174,7 +181,7 @@ class Compile(_Build):
         kit, out = self.kit, job.folder / WORK / self.tag
         arguments = ['--version', self.tag, '--cpu', level, '--gen', job.folder / WORK / 'gen' / self.tag, '--out', out,
                      *self.paths(job), '--toolchain', kit / 'llvm', '--ninja', kit / 'bin' / NINJA,
-                     '--deps', kit / 'runtime/deps', '--runtime-lib', self.library(), '--portable', *self.profile()]
+                     '--deps', kit / 'runtime/deps', '--runtime-lib', self.library(), '--portable', *self.profile(kit.root)]
         if not WINDOWS:
             arguments += ['--sysroot', kit / 'llvm/sysroot']
 
@@ -190,8 +197,9 @@ class Compile(_Build):
             raise Failed('compile', '\n'.join(last[-3:]))
         if not (out / GAME).is_file():
             raise Failed('output_missing', GAME)
-        for name in (*LIBRARIES, 'totk_xlate' + EXE):
-            self.put(kit / 'bin' / name, job.folder / name)
+        for source in (*(kit / 'bin' / name for name in (*LIBRARIES, *XLATE)), out / 'romfs-index.bin', out / 'totk.sym'):
+            if source.is_file():        # the symbols name the place of a crash in a report
+                self.put(source, job.folder / source.name)
         self.put(out / GAME, job.folder / GAME)      # last: a game that is there can start
 
     @staticmethod
@@ -210,7 +218,7 @@ class _Patches(_Build):
     needs = ('data',)
 
     def key(self):
-        kit = self.kit
+        kit = self.kit.source
         return [self.tag, digest(*(p for name in ('make_romfs_patches.py', 'button_icons.py', 'fast_quick_menu.py', 'ultrawide_layout.py',
                                                    'data') if (p := kit / 'tools' / name).exists()))]
 
@@ -251,7 +259,7 @@ class Looks(_Build):
     name, optional, outputs = 'looks', True, ('color-luts', 'color-presets')
 
     def key(self):
-        return digest(self.kit / 'tools/color_looks.py')
+        return digest(self.kit.source / 'tools/color_looks.py')
 
     def make(self, job):
         code, last = self.kit.tool(job, 'tools/color_looks.py', '--dest', job.folder)
@@ -265,7 +273,7 @@ class Shaders(_Build):
     outputs = ('shader-prepared.bin', 'shader-cache/shader-cache.pack')
 
     def key(self):
-        return digest(self.kit / 'data/shader_list.tsv')
+        return digest(self.kit.source / 'data/shader_list.tsv')
 
     def make(self, job):
         code, last = self.kit.tool(job, 'tools/prepare_shaders.py', job.folder, '--version', self.tag, *self.paths(job),
