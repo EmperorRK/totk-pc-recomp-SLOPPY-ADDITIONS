@@ -355,11 +355,24 @@ class App(server.App):
 
     def __init__(self, state, setup=None, **more):
         super().__init__(state, **more)
-        self.setup, self.picking = setup or Setup(state), threading.Lock()
+        self.setup, self.picking, self.telling = setup or Setup(state), threading.Lock(), False
         self.setup.changed = lambda: self.publish('setup', self.setup.view())
 
     def url(self, page='setup'):
         return f'http://127.0.0.1:{self.port}/setup.html?t={self.token}'
+
+    def without_window(self, tell, wait=25):
+        """When no page shows up (no browser, or one that hangs), tell(address) says where it is and waits for the player."""
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            if self.ever_connected:
+                return
+            time.sleep(0.2)
+        self.telling = True         # the server stays for as long as the message is up
+        try:
+            tell(self.url())
+        finally:
+            self.started, self.telling = time.monotonic(), False
 
     def show(self, page):
         if self.window_count():
@@ -372,7 +385,7 @@ class App(server.App):
         left = getattr(self.setup, 'left', None)
         if left is not None and time.monotonic() - left > 5:
             return True         # the rebuild is done and its window had time to close
-        return self.setup.page != 'work' and super().should_exit()
+        return self.setup.page != 'work' and not self.telling and super().should_exit()
 
 
 # ---- the page's calls
@@ -520,8 +533,15 @@ def main(argv=None):
         return browser.open_window(app.url(page), a.state / 'browser', (x, y, 780, 680))
 
     app.opener = opener
+
+    def tell(url):
+        text = read_json(TEXT / 'en.json')
+        if not pickers.address(text['title'], text['no_window'], url):
+            print(text['no_window'], url, file=sys.stderr, flush=True)
     if rebuild:
         rebuild.begin()
+    else:
+        threading.Thread(target=app.without_window, args=(tell,), daemon=True).start()
     try:
         opener('setup')
         app.run_until_idle()

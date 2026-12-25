@@ -2,6 +2,7 @@
 
 folder(title, start) and files(title, start) return a list of paths, empty when the player closed the window, and raise
 NoPicker when the system has none: the page then lets the player type the path.
+address(title, text, url) shows a page's address for the player to open by hand.
 """
 import ctypes
 import os
@@ -28,16 +29,35 @@ def _pick(title, start, folders):
     return (_windows if sys.platform == 'win32' else _linux)(title, start, folders)
 
 
+def address(title, text, url):
+    """Returns when the player closed the message, False when nothing could show it."""
+    if sys.platform == 'win32':
+        user = ctypes.WinDLL('user32')
+        user.MessageBoxW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint)
+        return user.MessageBoxW(None, f'{text}\n\n{url}', title, 0x10040) != 0        # information, in front
+    # A field to copy from. zenity would read < and & in the text as markup; ours has none
+    try:
+        return _desktop(['zenity', '--entry', '--title', title, '--text', text, '--entry-text', url],
+                        ['kdialog', '--title', title, '--inputbox', text, url]) is not None
+    except NoPicker:
+        return False
+
+
 # ---- Linux
 
 def _linux(title, start, folders):
-    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
-        raise NoPicker('no display')
     start = start or os.path.expanduser('~')
     zenity = ['zenity', '--file-selection', '--title', title, '--filename', start.rstrip('/') + '/', '--separator', '\n']
     zenity += ['--directory'] if folders else ['--multiple']
     kdialog = ['kdialog', '--title', title] + (['--getexistingdirectory', start] if folders else
                                                ['--getopenfilename', start, '--multiple', '--separate-output'])
+    return _desktop(zenity, kdialog)
+
+
+def _desktop(zenity, kdialog):
+    """The lines one of the two programs answers, none when it was closed; the desktop's own program first."""
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+        raise NoPicker('no display')
     kde = 'KDE' in os.environ.get('XDG_CURRENT_DESKTOP', '').upper()
     for command in (kdialog, zenity) if kde else (zenity, kdialog):
         if not shutil.which(command[0]):

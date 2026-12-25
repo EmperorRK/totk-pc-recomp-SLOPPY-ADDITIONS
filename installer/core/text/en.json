@@ -89,6 +89,7 @@
  "detail": "Details",
  "type_path": "Type or paste the path",
  "use": "Use it",
+ "no_window": "Setup could not open its window. Open this address in a browser on this PC:",
  "no_picker": "This PC has no window for choosing files, so type the path.",
  "path_missing": "There is nothing at that path.",
  "gone": "Setup has ended. Close this window and start Setup again.",

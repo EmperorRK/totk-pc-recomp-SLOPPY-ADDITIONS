@@ -193,6 +193,19 @@ class WindowTest(unittest.TestCase):
         self.app.setup.begin()
         self.assertEqual(self.until('bad')['problem']['reason'], 'no_install')
 
+    def test_without_a_browser(self):
+        app, told = self.app, []
+
+        def tell(url):
+            app.started -= 1000         # long past the time a server without a window ends
+            told.append((url, app.should_exit()))
+        app.without_window(tell, wait=0.3)
+        self.assertEqual(told, [(app.url(), False)])
+        self.assertFalse(app.should_exit())
+        app.ever_connected = True
+        app.without_window(tell, wait=0.3)
+        self.assertEqual(len(told), 1)
+
     def test_only_with_the_token(self):
         self.assertEqual(instance.call(self.app.port, 'wrong', 'GET', '/api/setup')[0], 403)
         self.assertEqual(instance.call(self.app.port, 'wrong', 'POST', '/api/setup/do', {'what': 'install'})[0], 403)
