@@ -11,7 +11,7 @@
 // upscaling modes (which change while the game runs) and the dynamic resolution tiers need no new context; the backend's
 // per-frame rings are guarded against more frames in flight than they hold (wait_ring).
 //
-// Everything is recorded into the replay's command buffer by vk_dlaa.c evaluate, on the replay thread, after it drained
+// Everything is recorded into the replay's command buffer by upscaler.c upscaler_run, on the replay thread, after it drained
 // the recorder thread; the SDK binds pipelines and descriptor sets of its own, so vk_dlaa.c makes the next draw bind
 // everything again.
 #include "vk_fsr3.h"

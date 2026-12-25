@@ -3050,7 +3050,7 @@ class ColorLooks(Step):
 
 # ---- 7. NVIDIA DLSS
 
-# NVIDIA's DLSS library, which NGX loads from the folder of totk.exe (runtime/vk_dlaa.c). The setup does not ship it:
+# NVIDIA's DLSS library, which NGX loads from the folder of totk.exe (runtime/ngx.c). The setup does not ship it:
 # with --dlss it downloads NVIDIA's own copy from the DLSS SDK repository (NVIDIA RTX SDK license) at a pinned tag and
 # checks its hash. The game runs without it; dlaa and the DLSS modes then do nothing.
 DLSS_DLL = 'nvngx_dlss.dll'

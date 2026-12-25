@@ -1724,10 +1724,10 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
 }
 
 // ---- per-object motion
-// The camera pass (vk_dlaa.c mv_pass) gives everything the camera's motion, so a character that moves with the camera,
+// The camera pass (scene_motion.c) gives everything the camera's motion, so a character that moves with the camera,
 // or on its own, gets the wrong one and DLSS throws its history away there. Each solid scene draw whose position reads
 // an object's own uniform blocks (bones c5, place c7, c6; mvobj_draw_ says which are left out and why) is therefore
-// drawn a second time (listed during the replay, MQ, and recorded by mv_pass) with its vertex shader's last-frame
+// drawn a second time (listed during the replay, MQ, and recorded by scene_motion.c) with its vertex shader's last-frame
 // variant (totk/PreviousPosition.cs: the position again from last frame's blocks, bound at slot bank + 15, and last
 // frame's camera, written to a spare output) and the fragment shader of vk_mvobj_fs.h, which writes last frame's window
 // position minus this frame's. The draw keeps everything else of the original: vertex and index buffers, the other
@@ -2528,7 +2528,7 @@ int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth
     for (int i = 0; i < 16 && MF[i].n && fo < (int)sizeof fm_last - 40; i++)
         fo += snprintf(fm_last + fo, sizeof fm_last - fo, " %#x/%#x:%u", MF[i].mask, MF[i].chg, MF[i].n);
     if (!fo) fm_last[0] = 0;
-    // only draws with the scene camera block (vk_dlaa.c mv_pass's): last frame's camera they get is that block's, and
+    // only draws with the scene camera block (scene_motion.c's): last frame's camera they get is that block's, and
     // a draw of another view would move by the difference between the two views
     int kept = 0;
     for (int i = 0; i < MQ.n; i++)

@@ -13,7 +13,7 @@
 // into the chunks that hold their places, one after the other, and step 3 follows the last chunk, so the state below
 // is only ever used by one thread at a time):
 // 1. vk_fg_prepare at the scene's end: the SDK dilates the scene's depth and the camera motion vectors (made there by
-//    vk_dlaa.c mv_pass, at the scene's size), and reconstructs the previous frame's depth from them. With a scene
+//    scene_motion.c, at the scene's size), and reconstructs the previous frame's depth from them. With a scene
 //    upscaler (FSR 3.1, FSR 4; not beside DLSS yet, vk_dlaa_frame) it runs where the upscaler does, on the upscaler's
 //    depth and motion vectors, and the pictures of steps 2 and 3 are the upscaled ones.
 // 2. vk_fg_hudless before the HUD's first draw: the game's float picture, drawn texel for texel into an
@@ -388,7 +388,7 @@ extern "C" int vk_fg_wanted(void) {
     // next submission waits until the present thread submitted the blit (vk_backend.c submit_sync, vk_present_drain),
     // so out[] and hl[] alternate safely with it on.
     // HDR output (hdr = 1, read at start) keeps it off for now: the float-picture path below (vk_fg_hudless's hdr,
-    // hdr_range, vk_dlaa.c vk_dlaa_sub_end) awaits a test on an HDR display.
+    // hdr_range, vk_dlaa.c) awaits a test on an HDR display.
     if (g.hdr) {
         if (!g.hdr_said) g.hdr_said = true, rt_log("fg: frame generation off while HDR output (hdr = 1)");
         return 0;

@@ -263,7 +263,7 @@ Source shorthands:
 
 **Maxwell.** **Registers read before any write** on a path (paths the structurizer adds included) have no defined value in the game's code; UltraTears reports 0 from the NVIDIA driver.
 **Vulkan / AMD.** An `OpVariable` without an initializer loads an undefined value; Mesa folds undefined values freely.
-**Emulators / ports.** Ours: on Mesa drivers (RADV, ANV, NVK; `vk_caps_driver`) every function-local variable starts at 0 (`OpConstantNull`, job flag `zero_locals`; `TOTK_ZERO_LOCALS` overrides). Elsewhere the load stays undefined: a zero start on every driver, as once tried, made the whole picture shake by about 0.9 output pixels a frame with DLSS or DLAA on an RTX 4080 SUPER (#612). It also moved the SPIR-V hash of the game's FXAA shader out of `FXAA_FS` (`vk_dlaa.c` `vk_dlaa_skip_draw`), the likely cause of the shake; that path is not traced.
+**Emulators / ports.** Ours: on Mesa drivers (RADV, ANV, NVK; `vk_caps_driver`) every function-local variable starts at 0 (`OpConstantNull`, job flag `zero_locals`; `TOTK_ZERO_LOCALS` overrides). Elsewhere the load stays undefined: a zero start on every driver, as once tried, made the whole picture shake by about 0.9 output pixels a frame with DLSS or DLAA on an RTX 4080 SUPER (#612). It also moved the SPIR-V hash of the game's FXAA shader out of `FXAA_FS` (`game_fxaa.c` `vk_dlaa_skip_draw`), the likely cause of the shake; that path is not traced.
 **Source.** —
 
 ## 4. Memory model

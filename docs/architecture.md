@@ -150,7 +150,9 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   (`vk_fg_wanted`); its HDR path interpolates that float target instead of the window texture: the
   FidelityFX SDK takes it as scRGB, the picture before the HUD is a copy of the same target taken before the HUD's
   first draw, and the generated frame is an RGBA16F image the same compute pass encodes.
-- DLAA (`vk_dlaa.c`, `dlaa`, off by default). NVIDIA DLSS at the scene's own size, through the driver's NGX core loaded
+- Upscalers (`vk_dlaa.c` puts the parts in order: `scene_follow.c` tells where the game is in its frame, `cam_jitter.c` shifts
+  the scene, `scene_motion.c` makes its motion, `upscaler.c` runs the engine, `game_fxaa.c` leaves out the draws the result replaces).
+  DLAA (`dlaa`, off by default): NVIDIA DLSS at the scene's own size, through the driver's NGX core loaded
   at run time (no SDK code compiled in). It runs on the R11G11B10F light target right before the bloom chain's first
   pass, so post effects and the HUD read the anti-aliased picture. The scene's draws get a sub-pixel Halton viewport
   jitter; camera motion vectors are reprojected from the scene depth through this and last frame's view-projection of
@@ -159,9 +161,9 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   reads an object's own uniform blocks (bones c5, place c7, c6) are drawn a second time with a vertex shader variant
   that computes last frame's position from last frame's blocks (the game writes them into two copies that take turns;
   the uniform snapshot keeps both) and writes the difference into the motion image. `TOTK_MV_CHECK` measures the
-  vectors against the picture, `TOTK_DLAA_TIMES` times the passes on the GPU. `fxaa` switches the game's own FXAA pass.
+  vectors against the picture; the profile (`vk_prof.c`) times the passes on the GPU. `fxaa` switches the game's own FXAA pass.
 - AMD FSR (`scene_upscaler = fsr3` or `fsr4`). The same frame, jitter and motion vectors (with the per-object pass)
-  go to AMD's FSR instead of DLSS: `vk_dlaa.c` `evaluate` calls `fsr_evaluate` where it would call NGX, and everything
+  go to AMD's FSR instead of DLSS: `upscaler.c` `upscaler_run` calls it where it would call NGX (`ngx.c`), and everything
   around it is shared, including the texture bias (log2(scene / output) - 1, which AMD's and NVIDIA's guides both ask for, on the repeating linear-mipmapped material samplers), `fsr_sharpness` (FSR's own RCAS in
   place of the FXAA's sharpening), the skip of the game's FXAA and of its copy of the scene onto itself, and the dynamic
   resolution held at 100 %. The camera's planes and field of view come from the scene camera block (`vk_fg.cpp`

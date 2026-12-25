@@ -13,7 +13,7 @@
 // through the game's shadow maps, and its environment cube.
 //
 // Upscalers and frame generation: where DLSS or FSR runs after this point its input holds the particles, so they are
-// drawn with the scene's jitter, and once more into the motion vector image as the last step of vk_dlaa.c mv_pass
+// drawn with the scene's jitter, and once more into the motion vector image as the last step of scene_motion.c
 // (vk_particles_motion). Where DLAA already ran before the effects they are drawn over its picture, without jitter.
 // The numbers of a frame are fixed when its late job is planned (vk_particles_plan) and live in a slot the jobs name
 // (VkExecJob.part), so the chunks of a parallel replay may record in any order.

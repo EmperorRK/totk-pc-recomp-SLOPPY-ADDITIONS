@@ -8,7 +8,7 @@
 // log and the menu say so): FSR 3.1 is scene_upscaler = fsr3, built from the SDK 1.1.4 sources (vk_fsr3.cpp), not a
 // fallback of this DLL. Every context is created with the pinned version (ffxOverrideVersion).
 //
-// What FSR 4 gets is what FSR 3.1 gets (vk_dlaa.c fsr_evaluate): the R11G11B10F light target as linear HDR colour, the
+// What FSR 4 gets is what FSR 3.1 gets (upscaler.c upscaler_run): the R11G11B10F light target as linear HDR colour, the
 // D32F scene depth (standard direction, the far plane finite), motion vectors at the render size in render pixels
 // pointing from this frame's position to last frame's without the jitter (motionVectorScale 1), the jitter the scene
 // was drawn with, the camera's planes and field of view. That is FSR's own convention: its guide derives the

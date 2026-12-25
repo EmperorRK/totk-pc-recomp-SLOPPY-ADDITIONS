@@ -129,7 +129,7 @@ static Arena *arena_get(uint64_t need) {
     if (!a) rt_fatal("vk_usnap: out of memory");
     a->size = need < ARENA_MIN ? ARENA_MIN : (need + (1u << 20) - 1) & ~(uint64_t)((1u << 20) - 1);
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = a->size,
-                             // transfer source: DLAA copies the camera block out (vk_dlaa.c mv_pass)
+                             // transfer source: DLAA copies the camera block out (scene_motion.c)
                              .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                                       VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     // Device-local through the BAR when the device has it (the GPU reads constants on every draw), else host memory.

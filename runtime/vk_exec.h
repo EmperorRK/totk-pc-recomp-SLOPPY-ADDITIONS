@@ -308,7 +308,7 @@ static inline void vk_exec_dirty_all(VkExec *ex) {
     ex->pipe_gen++, ex->fbl_serial++;
 }
 // vk_exec_draw.c: the fragment stage of the draw being recorded samples img through one of its bound combined
-// textures (OP_BIND_TEX, the handles vk_texdesc.c swaps; vk_dlaa.c vk_dlaa_skip_draw). Takes the texture lock.
+// textures (OP_BIND_TEX, the handles vk_texdesc.c swaps; game_fxaa.c vk_dlaa_skip_draw). Takes the texture lock.
 int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img);
 // The recording threads of the chunked replay as this run read TOTK_REPLAY_WORKERS (0 off), -1 before the first
 // submission read it (the settings menu shows it).

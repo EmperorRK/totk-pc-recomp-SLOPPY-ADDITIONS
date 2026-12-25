@@ -39,7 +39,7 @@ void vk_fg_menu(int open);
 // What the scene end hands over: this frame's depth and camera motion, and the camera.
 typedef struct {
     VkImage depth, mv;          // D32F scene depth (level 0, layer 0) and RG16F camera motion, w x h, GENERAL: last
-                                // frame's window position minus this frame's, scene pixels (vk_dlaa.c mv_pass)
+                                // frame's window position minus this frame's, scene pixels (scene_motion.c)
     uint32_t w, h;              // the scene's size
     float jx, jy;               // the jitter the scene was drawn with, as the scene upscaler gets it (0 without one):
                                 // the depth carries it, the motion does not
@@ -50,7 +50,7 @@ typedef struct {
     int reset;                  // no history: no camera motion this frame, or a cut (vk_fg_camera)
 } VkFgScene;
 // The camera from the scene's uniform block rows 0-10 (view 3x4, view-projection, projection, row-major, as in
-// vk_dlaa.c note_camera's block), the NVN depth mode (minus_w: clip z -w..w) and the viewport depth range dr: fills s's
+// cam_jitter.c's block), the NVN depth mode (minus_w: clip z -w..w) and the viewport depth range dr: fills s's
 // camera fields. Returns 1 at a cut against the last call (over 10 m or 35 degrees, as Savage Wind's frame
 // generation tests it), else 0.
 int vk_fg_camera(const float *rows, int minus_w, const float dr[2], VkFgScene *s);
