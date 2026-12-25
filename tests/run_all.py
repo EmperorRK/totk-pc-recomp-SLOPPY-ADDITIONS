@@ -90,6 +90,7 @@ TESTS = {
     'steam_hidden_test':        ('.venv', 'cc', ['--cc', '<cc>'], 'checks Steam Input controller lists'),
     'mouse_direct_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles its checks with clang'),
     'color_float_check':        ('system', 'cc', ['--cc', '<cc>'], 'compiles color settings conversion with clang'),
+    'input_map_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the binding map with its checks and planted faults'),
     'input_motion_source_test': ('.venv', 'cc', [], 'compiles the production motion-source selector'),
     'cheats_vm_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles runtime/cheats.c into a harness with clang'),
     'present_submit_check':     ('system', 'cc', ['--cc', '<cc>'], 'checks presentation queue submission failures'),

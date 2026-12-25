@@ -18,7 +18,7 @@ jobs:
       - run: python tools/check_release_docs.py
       - run: python tests/platform_symbols_test.py
       - run: python tests/menu_reset_bindings_test.py --out build/menu-reset
-      - run: python tests/input_binding_roundtrip_test.py --cc clang --out build/input-bindings
+      - run: python tests/input_map_check.py --cc clang
 
   installer:
     runs-on: windows-latest
