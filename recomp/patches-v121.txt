@@ -140,7 +140,7 @@ site fov main 1252194 bd413e60 f81f0fea @page:x10 bd413e60 bd403d48 1e280800 f84
 # (main+0x867ae4), the packaged texture loader's SetStorage offset and data source (main+0xad43f0, main+0xad440c) and
 # the two copy-and-flush helpers (main+0xad40f0, main+0x867974) all use 64-bit offsets, the delta of a pool inside its
 # parent pool included (+0x128 and the parent's +0x18, read as words before). The flush range masks keep all 64 bits
-# (the 32- and 34-bit masks dropped the high part). It lifts the 4 GiB pool limit (resolution.c tex_heap_extra_kib).
+# (the 32- and 34-bit masks dropped the high part). It lifts the 4 GiB pool limit (heap_growth.c reach_kib).
 # With it off, pooloff below keeps the unsigned 32-bit offsets. Every original word was checked against the 1.2.1 main
 # and every replacement disassembled.
 set pool64   TOTK_POOL64_PATCH   1
@@ -1300,7 +1300,7 @@ spin sdk 4576a8 4576cc   # 10 instructions; only reads
 
 # Size of the sun's shadow map. main+0xcebdf4 works it out every frame: 960 at most in the field, down to about 400
 # near the ground, which looks blocky, and every change makes leaf shadows jump. The size comes from page +92 instead,
-# just before it is rounded up to a multiple of 8 (runtime/resolution.c shadow_init).
+# just before it is rounded up to a multiple of 8 (runtime/resolution.c tell_shadow_size).
 site shadow main cec22c 11001d6b @load:w11+5c 11001d6b   # add w11, w11, #7 -> w11 = page+92; add w11, w11, #7
 
 # How far the sun's shadows reach (issue #606). The shadow parameters of the scene do not count on 1.2.1: the game's
@@ -1312,7 +1312,7 @@ site cascade main cec36c bc29d945 @page:x3 bd404070 1e269011 1e311a10 1e3008b0 b
 
 # How far grass grows. Blades stand on a square map around the camera. Its constructor (from main+0xfe58b4) and
 # main+0x1a30a28 load the map's extent in metres, its step and its two texture sizes as constants; they come from page
-# +128 to +144, scaled together (runtime/resolution.c res_grass_range).
+# +128 to +144, scaled together (runtime/resolution.c tell_grass).
 site grass main fe58b4 52a84f48 @load:w8+80   # mov w8, #0x427a0000 -> w8 = page+128
 site grass main fe58c0 52a80f48 @load:w8+84   # mov w8, #0x407a0000 -> w8 = page+132
 site grass main fe58ec 52802002 @load:w2+88   # mov w2, #0x100 -> w2 = page+136
@@ -1816,7 +1816,7 @@ site ragdoll main 1d74a4c 910003e1 @host:eb0   # mov x1, sp -> bl page+0xeb0
 # explicitly to pool A + pool B + 24 MiB (leaving the rest of ゲームグラフィックス free) and negating the NVN pool's
 # alignment (sead::ExpHeap::tryAlloc reverse direction) places the NVN pool at the top of the sub-heap and keeps the
 # small CPU-side texture objects at the bottom, right next to the manager. The runtime switches the set off unless the
-# growth is past 6400 MiB (runtime/resolution.c texplace_on). Appended last so every set above keeps its
+# growth is past 6400 MiB (runtime/heap_growth.c heap_texture_far). Appended last so every set above keeps its
 # number.
 set texplace TOTK_TEXPLACE_PATCH 1
 site texplace main eb29d4 aa1f03e0 a941aeaa 8b0b0140 d2a0300a 8b0a0000   # mov x0, xzr -> ldp x10, x11, [x21, #0x18]; add x0, x10, x11; movz x10, #0x180, lsl #16; add x0, x0, x10 (+24 MiB)

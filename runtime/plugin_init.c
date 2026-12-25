@@ -167,7 +167,7 @@ static void compare(int plugin, uint8_t **before, char *why, size_t cap) {
 // 3008 MiB died in mode 1 (3016, 3520 and 4032 MiB) and ran in mode 0. ZGW reads Heap.ini only from its MountSdCard
 // hook, which is left out here (the sdk's nn::fs runs on the host, compare), so the limit is always its default.
 // Writing 0 there after the init (hold_zgw_heap_mode) keeps ZGW at mode 0. Then nothing caps the heap: memory.c
-// cap_pool and resolution.c heap_budget_kib keep their old limits only for a build with a plugin not listed here
+// cap_pool and heap_growth.c budget keep their old limits only for a build with a plugin not listed here
 // (plugins_heap_known).
 // Only populated after the matching plugin passed validation and started.
 // ZGW 1.0.8 commits the six visibility bits and placement at +0x42320
@@ -199,7 +199,7 @@ uint64_t plugins_zgw_placement_table(void) {
 // hook trampolines hold pointers into the plugin), so the hash depends on where the plugin loads. A second plugin
 // listed before ZGW (TotK House Limit in a player's report, Discord 2026-12-16) moves ZGW up by its size, the hash
 // changes, and ZGW counted as unknown: its heap mode was left alone and the texture heap growth of a 4K texture pack
-// went past the 32-bit pool limit (resolution.c tex_heap_extra_kib), so the game crashed at start or ran out of
+// went past the 32-bit pool limit (heap_growth.c settle_textures), so the game crashed at start or ran out of
 // texture heap. One file serves every game update, so one entry covers 1.2.1 and 1.4.3.
 static const struct { const char *file_sha256; uint64_t limit_off; const char *name; } zgw_heap_tab[] = {
     {"6eeb3835655b1bd7f7add44d6f465553d3b9ef8663051c7e996b00cc3f57f4d8", 0xc505c, "ZGW 1.0.8"},

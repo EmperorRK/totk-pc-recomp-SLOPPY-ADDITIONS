@@ -72,6 +72,7 @@ Run every row that matches your diff and list the results in the description. Co
 | `tools/ground_bands.py` (4K pack ground colours) | `python tests\ground_bands_test.py`; a run with the pack above open snow, screenshots before and after |
 | `tools/txtg.py`, `tools/imgops.py`, `tools/zgw_skin.py` (ZGW clean skin) | `python tests\zgw_skin_check.py`; a run with the generated mod above ZGW, cel shading off, screenshots before and after |
 | `runtime/quick_travel.c` (quick fast travel) | `python tests\quick_travel_check.py --cc <clang> <the two event files>` |
+| `runtime/resolution.c`, `runtime/heap_growth.c`, `runtime/heap_table.c` (game resolution, heap sizes) | `clang -std=gnu11 -Iruntime tests/resolution_test.c runtime/resolution.c runtime/heap_growth.c runtime/heap_table.c -lzstd -o <out>`, then run it |
 | `runtime/armor_dye.c` (dye outfit) | `clang -std=gnu11 -Iruntime tests/armor_dye_test.c -o <out>`, then run it |
 | `runtime/armor_preview.c` (try on armor) | `clang -std=gnu11 -Iruntime tests/armor_preview_test.c -o <out>`, then run it |
 | `runtime/outfit_code.c` (outfit codes and cards) | `clang -std=gnu11 -Iruntime tests/outfit_code_test.c -o <out>`, then run it; a card made in the game, read back after a JPEG copy |

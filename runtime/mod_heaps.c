@@ -8,7 +8,7 @@
 //
 // With mod_heap_room = 1 (the default) and at least one switched-on mod with RomFS files, the port adds the room below
 // to the heaps such mods fill, on top of whatever the served HeapDef holds (a mod's own raise stays and gets the room
-// too). resolution.c res_heapdef_build writes the sizes, romfs.c heapdef_overlay serves the table, and memory.c grows
+// too). heap_growth.c res_heapdef_build writes the sizes, romfs.c heapdef_overlay serves the table, and memory.c grows
 // the application pool and the heap region by the same amount, so no other heap shrinks. The heaps:
 //   RSDB     the resident data tables (weapons, armour, actors: ResidentCommon, RSDB/*.rstbl): standalone item packs
 //   UI       layouts, icons and message files of new items and menus
@@ -27,7 +27,7 @@
 // deleting the file forgets it. memory.c mem_init sizes the pool before main() knows the profile (--profile comes
 // later), so the pool always holds LEARN_POOL_KIB for learned room (mod_heaps_extra_bytes) and the file is read at the
 // first call once the profile is set (learned_load: res_heapdef_build, the resource size table, the crash report);
-// mem_init's own budget calls (resolution.c decide) see the base rooms only.
+// mem_init's own budget calls (heap_growth.c heap_growth_settle) see the base rooms only.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,7 +94,7 @@ static void learned_read(void) {
 static int is_resource(const char *name) { return strchr(name, '/') != NULL; }
 
 // Decided once, on the first call (memory.c mem_init sizes the pool before the mods are scanned, so the switched-on
-// mods with RomFS files are peeked at the way resolution.c mod_tex_heap_kib does).
+// mods with RomFS files are peeked at the way heap_table.c heap_table_mods_kib does).
 static int active(void) {
     static int on = -1;
     if (on < 0) {
@@ -115,7 +115,7 @@ static int learned_load(void) {
     static int done;
     char path[2200];
     if (!active()) return 0;
-    if (done || !learned_path(path, sizeof path)) return 1;   // mem_init's calls (resolution.c decide) come before it
+    if (done || !learned_path(path, sizeof path)) return 1;   // mem_init's calls (heap_growth.c heap_growth_settle) come before it
     done = 1;
     learned_read();
     uint32_t left = LEARN_POOL_KIB;

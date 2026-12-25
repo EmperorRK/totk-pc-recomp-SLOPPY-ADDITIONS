@@ -67,7 +67,7 @@ static uint64_t heap_size, alias_bytes;
 static int pool_explicit, pool_capped;   // TOTK_APP_POOL set; cap_pool has run
 
 // What the texture heap extra (tex_heap_extra_mb, a mod's HeapDef) adds to the pool and the heap region: exactly what the
-// grown heaps take (resolution.c res_tex_heap_pool_bytes).
+// grown heaps take (heap_growth.c res_tex_heap_pool_bytes).
 static uint64_t tex_pool_bytes(void) { return res_tex_heap_pool_bytes(); }
 static uint8_t *alias_pages;        // 1 per mapped 4 KiB page of the alias region
 typedef struct { uint64_t dst, src, size; } StackMap;
@@ -363,12 +363,12 @@ void mem_init(void) {
 
     // totk.ini is read here, once the fixed windows are claimed and before the first setting: the stack and heap block
     // below and the pool size depend on the texture heap extra, which reads tex_heap_extra_mb, mods_dir and
-    // mods_disabled from it (resolution.c mod_tex_heap_kib decides once, on this first call: read earlier, a switched-off
+    // mods_disabled from it (heap_table.c heap_table_mods_kib decides once, on this first call: read earlier, a switched-off
     // HD pack still grew the texture heap, #1670), on TOTK_APP_POOL and on the resolution settings.
     cfg_init();
 
     // Stack and heap block, then the alias region above it, both searched below the module window.
-    // Call res_heap_extra_bytes() first so resolution.c decide() settles tex_cap_kib before tex_pool_bytes() reads it.
+    // The first of these calls settles every growth for the run (heap_growth.c).
     uint64_t low = 0, alias = 0;
     uint64_t res_extra = res_heap_extra_bytes();
     uint64_t grass_extra = res_grass_heap_extra_bytes();
@@ -464,7 +464,7 @@ uint32_t mem_set_heap_size(uint64_t size, uint64_t *addr) {
     plat_mutex_lock(&lock);
     cap_pool();
     // Every request is logged: the game sizes its heap from the pool (GetInfo 6/7) and a refusal aborts its startup, so
-    // the heap-growth wall (resolution.c HEAP_GROWTH_MAX_KIB) is read off these lines.
+    // the heap-growth wall (heap_growth.c budget) is read off these lines.
     rt_log("memory: SetHeapSize %#llx (%llu MiB): heap region %#llx, pool %#llx, image %#llx, alias in use %#llx%s",
            (unsigned long long)size, (unsigned long long)(size >> 20), (unsigned long long)L.heap.size,
            (unsigned long long)L.pool, (unsigned long long)image_bytes(), (unsigned long long)alias_bytes,

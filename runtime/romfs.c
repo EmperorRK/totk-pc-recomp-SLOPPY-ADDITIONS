@@ -1445,8 +1445,8 @@ static void restbl_overlay(void) {
 // their parents grow; so do the heaps content mods fill (mod_heaps.c) and the actor heaps of draw_distance. The base is
 // an overlay that replaces the table (a mod's heap sizes stay), else the RomFS original; the grown table is written to
 // <profile>/resolution/ and served in the base's place. A served mod table whose own TextureHeap is grown (an HD
-// texture pack's, resolution.c res_heapdef_tex_grown) is not the base: its growth is already in the amount
-// (resolution.c mod_tex_heap_kib). In its place the table of the highest switched-on mod below it that changes other
+// texture pack's, heap_table.c res_heapdef_tex_grown) is not the base: its growth is already in the amount
+// (heap_table.c heap_table_mods_kib). In its place the table of the highest switched-on mod below it that changes other
 // heaps only grows by the amount (plain_mod_heapdef: with the pack above The Second Quest, the default order for
 // HDPacks.com's "4kTextures", the game's own sizes for RSDB and UI were too small for that mod's files and the game
 // crashed loading a save), else the RomFS original; either is served in the pack's place. A mod table that changes
@@ -2279,7 +2279,7 @@ static void index_path(char *out, size_t cap) {
 }
 
 // The folder of romfs-index.bin. Works before fs_init: index_dir is not set that early (cfg_init, res_init and
-// resolution.c decide run first), so the index path is worked out again here.
+// resolution.c settle run first), so the index path is worked out again here.
 static void index_folder(char *dir, size_t cap) {
     index_path(dir, cap);
     char *sep = plat_last_sep(dir);
