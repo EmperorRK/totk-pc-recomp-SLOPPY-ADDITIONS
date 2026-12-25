@@ -86,7 +86,7 @@ uint8_t vk_matlayer_mark(uint64_t content_id);
 uint8_t vk_matlayer_map(uint64_t content_id);
 
 // Texture handles whose id (low 20 bits) is at least VK_MATL_OWN_ID name a texture of ours, not a slot of the game's
-// texture pool (vk_exec_draw.c tex_info_full): VK_MATL_MAP_ID + n is material map n, VK_MATL_TYPE_ID + t the value of
+// texture pool (vk_texdesc.c): VK_MATL_MAP_ID + n is material map n, VK_MATL_TYPE_ID + t the value of
 // item type t (vk_itemtype.h; ids from 0xffefc to 0xffeff are free), VK_MATL_PICK_ID + l - 1 that of level l of the picked
 // surfaces (vk_itempick.h). VK_MATL_LUT_ID is the live 32x4 RGBA32F profile LUT,
 // VK_MATL_SUN_ID the lighting target's full-size copy with the detailed character shadows (vk_hwrt.c char_frame).

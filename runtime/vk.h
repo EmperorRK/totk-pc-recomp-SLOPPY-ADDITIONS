@@ -675,7 +675,7 @@ int vk_texture_slot_of_locked(VkImage image);   // the pool slot naming img, -1 
 // 1 when slot id's entry had its freshness check in this submission, so vk_texture_by_id_locked would only look it up.
 // No lock: a context of a chunked replay asks before taking the texture lock.
 int vk_texture_slot_checked(int id);
-// TOTK_TEXCHK_PUSH (vk_exec_draw.c tex_info_lookup), texture lock held, right after the vk_texture_by_id_locked that
+// TOTK_TEXCHK_PUSH (vk_texdesc.c), texture lock held, right after the vk_texture_by_id_locked that
 // returned img and ran its storage check: whether a descriptor memo of it may skip its later storage checks.
 // VK_TEXCHK_NONE: the check does nothing for it (not mirrored, or GPU-owned, which is never undone).
 // VK_TEXCHK_REGIONS: mirrored, CPU-owned and uploaded: a later check finds a change only on a page of

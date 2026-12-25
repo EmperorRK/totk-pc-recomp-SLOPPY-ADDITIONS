@@ -1345,7 +1345,7 @@ int vk_mem_changed_snap(uint64_t addr, uint64_t size, uint32_t since, uint32_t e
     return untracked ? -1 : changed;
 }
 
-// TOTK_TEXCHK_PUSH (vk_exec_draw.c tex_info_lookup): whether the 2 MiB regions r0 .. r0+n-1 were snapped in epoch,
+// TOTK_TEXCHK_PUSH (vk_texdesc.c): whether the 2 MiB regions r0 .. r0+n-1 were snapped in epoch,
 // are write-watched and carry no page stamped after since, without the lock. A stamp is written under gen_lock before
 // snap_regions publishes the region's snap_at with release, so a reader that loads snap_at == epoch with acquire sees
 // every stamp of that snapshot in reg_max; reg_max only grows (every stamp is the newest generation). A stamp racing

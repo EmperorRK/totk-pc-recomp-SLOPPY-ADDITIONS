@@ -9,7 +9,7 @@
 // descriptor pools, image views and the storage-buffer ranges the GPU may write; all of it is freed, and the ranges are
 // reported with vk_gpu_written, from one completion callback once the submission's fence is done (the write watch
 // does not see GPU writes). The memos and per-command-buffer state belong to one recording context (VkExecDraw); the
-// tables the contexts of a chunked replay share (stand-ins, depth twins, views) take their own locks.
+// tables the contexts of a chunked replay share (stand-ins, views) take their own locks.
 //
 // Provenance: the op semantics (bind ops, program and slot conventions, draw and dispatch flow, vertex streams with a
 // zeroed buffer for unbound ones) follow MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m:7409-7460,
@@ -43,7 +43,9 @@
 #include "vk_pass.h"
 #include "vk_matlayer.h"
 #include "vk_uboverlay.h"
+#include "vk_texdesc.h"
 #include "vk_transient.h"
+#include "vk_twin.h"
 #include "vk_views.h"
 #include "vk_shader_sel.h"
 #include "vk_binds.h"
@@ -114,24 +116,6 @@ typedef struct { VkImage image; uint32_t l0, l1, a0, a1; } SubRange;
 #define FM_N 8192
 typedef struct { uint64_t h, tok; uint32_t gen; SubRange r; } FbMemo;
 
-// Sampled-texture descriptors per (handle, resource type, separate) (tex_info_lookup). One cache line, fetched
-// ahead by bind_ahead. The layout is not kept: a hit sets it from image (in_fbl).
-// TOTK_TEXCHK_PUSH (tex_info_lookup's td_check): wg is the entry's write generation after its last full storage check
-// (vk_texture_push_base); push packs VK_TEXCHK_* (bits 0-1), the number of 2 MiB regions of its storage minus one
-// (2-3), the low 7 bits of the submission of its last full check (4-10) and the first region (11-28, address >> 21).
-#define TD_N 8192
-typedef struct {
-    uint64_t h, tok;
-    uint32_t gen, epoch, sgen;
-    uint16_t type;
-    uint8_t separate, valid;
-    VkImage image;
-    VkSampler sampler;
-    VkImageView view;
-    uint32_t wg, push;
-} TexMemo;
-_Static_assert(sizeof(TexMemo) == 64, "TexMemo is one cache line");
-
 // The last prepared draw of the command buffer, as far as the steps after the shaders ask what changed since.
 typedef struct {
     uint32_t slots_gen;
@@ -171,17 +155,17 @@ typedef struct VkExecDraw {
     VkBinds *binds;                      // vk_binds.h
     VkDrawState *state;                  // vk_drawstate.h
     VkStreams *streams;                  // vk_streams.h
+    VktdTable *textures;                 // vk_texdesc.h
     int short_lived;                     // the descriptor being made reads a copy made for this draw alone
     struct { int ok; uint64_t epoch; VkbStamps s; } stamps;   // read_stamps' last answer
     uint32_t c0_dim[3], c0_binst;        // the dispatch size and base instance of the draw or dispatch being bound
     uint32_t fb_self, fb_wr;             // the draw being prepared: colour attachments it samples in the feedback layout
                                          // and also writes; colour attachments it writes (feedback_split)
     int fb_pos;                          // with fb_self: its vertex shader reads location 0 as 3 or 4 floats
-    int twin_dispatch;                   // op_dispatch*: the resources being bound are a dispatch's
+    uint64_t dispatch;                   // op_dispatch*: the number of the dispatch whose resources are being bound, else 0
     uint64_t wait_frame, wait_left_ns;   // prepare_draw: full-screen pipeline waits left in this frame
     uint64_t usnap_hits;                 // ubo_info's bindings from the uniform snapshot, until vk_exec_draw_flush
     FbMemo FM[FM_N];
-    TexMemo TD[TD_N];
     UpdRing UPD;
     struct { uint64_t addr; float key[8], out[8]; int valid; } PCSS;   // pcss_cascades' last camera block and answer
     // TOTK_FB_KEY: the last full feedback scan's handles in the shader's resource order, the attachments each one
@@ -203,6 +187,7 @@ static VkExecDraw *draw_new(VkExec *ex) {
     D->binds = vkb_new(&bind_ops);
     D->state = vkd_new(bind_inc_mode());
     D->streams = vst_new(bind_inc_mode());
+    D->textures = vktd_new();
     D->UC.fence = UINT64_MAX;   // no submission's
     return ex->draw = D;
 }
@@ -261,7 +246,6 @@ static uint8_t *scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *
 static int ub_bind(VkExec *ex, uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
 static void ub_written(VkExec *ex, uint64_t addr, uint64_t n);
 
-static void twins_release(VkCtx *c);
 static void feedback_copies_release(VkCtx *c);
 
 static void forget_pipelines(VkExec *ex) {   // they go with the device
@@ -277,7 +261,7 @@ static void forget_pipelines(VkExec *ex) {   // they go with the device
 // The device must be idle; the game path leaves all this to process exit, like the pipelines.
 void vk_exec_draw_shutdown(void) {
     VkCtx *c = vk_ctx();
-    twins_release(c);
+    vktw_shutdown();
     feedback_copies_release(c);
     vk_exec_contexts(forget_pipelines);
     vkt_shutdown();
@@ -297,35 +281,6 @@ static int fk_mode = -1, fk_cur;
 
 static const char *knob_side(int m) { return m == 3 ? "check" : m == 2 ? "on in the B blocks (TOTK_AB)" : "on"; }
 
-// TOTK_TEXCHK_PUSH (0 default, 1, ab, check): the storage check a texture descriptor memo hit makes at a slot's first
-// binding in a submission (tex_info_lookup's td_check) runs only where the write-watch stamps say the texture may have
-// changed. Today that check looks the slot up (vk_texture_by_id_locked: two cold lines, the slot and its entry) and
-// asks the page table under its lock, about 1,300 times a frame on the fort, nearly always to find nothing. With push
-// the memo keeps the entry's write generation after its last full check and the 2 MiB regions its storage spans; the
-// hit skips the check when each region was snapped in this submission, is write-watched and has no page stamped
-// since (vk_memory.c vk_mem_snap_clean), or when the check does nothing for the entry (not mirrored, GPU-owned).
-// Everything else takes today's check: a stamped region, a region not snapped yet, an untracked one, an entry never
-// uploaded, and every 64 submissions an entry was bound, so its liveness (vk_texture.c dead_candidate) holds. Every
-// path that changes a texture's bytes ends in a page stamp (vk_memory.c stamp_page); every path that changes the entry
-// moves the slot token and misses the memo, as before. The chunked replay keeps today's check. check: push decides,
-// and where it skipped, today's check runs too; an upload it makes is counted as missed (the stamp was there before the
-// decision) or late (stamped after it) and the first few are logged. Counts under TOTK_TRACE=perf every 60 frames.
-enum { TPW_SKIP_CLEAN, TPW_SKIP_NONE, TPW_PULL, TPW_LIVE, TPW_UNSNAPPED, TPW_UNTRACKED, TPW_WRITTEN, TPW_N };
-static struct {
-    int mode, cur;   // cur: the side of the submission being recorded (0 off, 1 on, 3 check)
-    uint64_t n[TPW_N], cmp, missed, late;   // the replay thread's context only (td_check skips chunks)
-} TP = {-1};
-
-static int texchk_mode(void) {
-    if (TP.mode < 0) {
-        const char *e = cfg_get("TOTK_TEXCHK_PUSH");
-        int m = e && !strcmp(e, "check") ? 3 : rt_knob("TEXCHK_PUSH", "1");
-        if (m) rt_log("vk_exec: texture storage checks only where the write-watch stamps moved (TOTK_TEXCHK_PUSH) %s", knob_side(m));
-        TP.mode = m;
-    }
-    return TP.mode;
-}
-
 // TOTK_TRACE=perf: the counts of the texture checks and the descriptors, every 60 frames.
 static uint64_t perf_frame;
 static void drawcut_perf_lines(void) {
@@ -335,18 +290,7 @@ static void drawcut_perf_lines(void) {
     if (f / 60 == perf_frame / 60 || f <= perf_frame) return;
     double fr = (double)(f - perf_frame);
     perf_frame = f;
-    if (TP.mode > 0) {
-        uint64_t *n = TP.n, due = 0;
-        for (int i = 0; i < TPW_N; i++) due += n[i];
-        rt_log("perf: frame %llu: texchk push: %.1f first bindings a frame with a storage check due, skipped %.1f "
-               "(clean %.1f, nothing to check %.1f), checked %.1f (never uploaded %.1f, liveness %.1f, region not "
-               "snapped %.1f, untracked %.1f, region written %.1f); check: %.1f compared a frame, %llu missed, %llu late",
-               (unsigned long long)f, due / fr, (n[TPW_SKIP_CLEAN] + n[TPW_SKIP_NONE]) / fr, n[TPW_SKIP_CLEAN] / fr,
-               n[TPW_SKIP_NONE] / fr, (due - n[TPW_SKIP_CLEAN] - n[TPW_SKIP_NONE]) / fr, n[TPW_PULL] / fr,
-               n[TPW_LIVE] / fr, n[TPW_UNSNAPPED] / fr, n[TPW_UNTRACKED] / fr, n[TPW_WRITTEN] / fr, TP.cmp / fr,
-               (unsigned long long)TP.missed, (unsigned long long)TP.late);
-        memset(TP.n, 0, sizeof TP.n), TP.cmp = 0;
-    }
+    vktd_perf_line(f, fr);
     VkbCounts c = bind_counts;
     memset(&bind_counts, 0, sizeof bind_counts);
     rt_log("perf: frame %llu: descriptors a frame: %.1f draws, %.1f of them left as they were; %.1f read, %.1f made, %.2f "
@@ -375,8 +319,6 @@ void vk_exec_drawcut_begin(void) {
     }
     __atomic_store_n(&vk_drawrest, RT_KNOB_ON(rest), __ATOMIC_RELAXED);
     int on = RT_KNOB_ON(mode);
-    int tp = texchk_mode();
-    TP.cur = tp == 3 ? 3 : RT_KNOB_ON(tp);
     drawcut_perf_lines();
     __atomic_store_n(&vk_drawcut, on, __ATOMIC_RELAXED);
     __atomic_store_n(&vk_mem_counting, !on, __ATOMIC_RELAXED);
@@ -797,13 +739,6 @@ const GfxShader *vk_exec_draw_scan_fs(const VkExec *s) {
 //   layout, its descriptors carry that layout, the draws that sample it use a pipeline with the feedback flag
 //   (VkPipeState.feedback) and a by-region barrier precedes such a draw.
 // - VK_FEEDBACK_RESTART: the pass ends and restarts behind the full barrier (vk_exec_pass_begin).
-static int in_fbl(const VkExec *ex, VkImage img) {
-    for (int i = 0; i < ex->nfbl; i++)
-        if (ex->fbl_img[i] == img) return 1;
-    return 0;
-}
-
-
 static SubRange sub_of(const VkTexImage *img, const view_t *v, int hv) {
     SubRange r = {img->image, 0, img->levels, 0, img->layers};
     if (hv && v->set_levels) r.l0 = v->base_level, r.l1 = v->base_level + (v->nlevels ? v->nlevels : img->levels);
@@ -826,16 +761,6 @@ static uint32_t attached_as(const VkExec *ex, const SubRange *r) {
         m |= 1u << i;
     }
     return m;
-}
-
-// TOTK_TEX_MEMO (tex_info, feedback_scan): 0 off, 1 on, 2 (=check) computes every hit again and stops on a difference.
-static int td_mode(void) {
-    static int on = -1;
-    if (on < 0) {
-        const char *e = cfg_value("TOTK_TEX_MEMO");
-        on = !strcmp(e, "check") ? 2 : strcmp(e, "0") != 0;
-    }
-    return on;
 }
 
 // The subresource a texture handle samples, per handle, kept while its slot resolves the same (vks_still): a draw's
@@ -902,7 +827,7 @@ static uint32_t feedback_scan(VkExec *ex, const GfxShader *fs) {
     uint32_t kept = ex->fb_sampled;
     const GfxShaderRes *res;
     int n = vks_textures(ex, fs, &res);
-    int memo = td_mode(), locked = 0;
+    int memo = vktd_keeps(), locked = 0;
     // TOTK_FB_KEY. Not where TOTK_BIND_INC=check compares its keep (keep set): that compare needs the full scan.
     int fk = !ex->chunked ? __atomic_load_n(&fk_cur, __ATOMIC_RELAXED) : 0, fk_hit = 0;
     uint32_t fk_m = 0;
@@ -1315,7 +1240,7 @@ static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
     // The snapshot tables (feedback_copies, feedback_reads) and their counters are one recording context's. The
     // contexts of a chunked replay (TOTK_REPLAY_WORKERS) record at the same time, and a chunk starts with every image in
     // GENERAL and re-begins the pass it lands in, so a chunk keeps the barrier and layout handling and takes no
-    // snapshots; its tex_info must not read another context's bindings either.
+    // snapshots; its descriptors must not read another context's bindings either.
     int snap = !ex->chunked;
     if (snap) {
         feedback_window();
@@ -1787,347 +1712,11 @@ static int feedback_split(VkExec *ex, const p_draw_idx *d, int host_readable) {
     return 1;
 }
 
-static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate,
-                          VkDescriptorImageInfo *out, VkImage *image, const VkTexImage **ti);
-
-// Sampled-texture descriptors per (handle, resource type, separate), kept while nothing they derive from changed: the
-// slot's resolution and texture entry (vks_still) and the samplers (vk_sampler_gen); the layout is set again on every
-// hit from the images in the feedback layout (in_fbl of the image kept with it). The first binding of a slot in a submission (vk_texture_epoch) still makes the slot lookup
-// for its storage check; a re-upload writes the same image, so the descriptor stays. Draws bind the same textures
-// thousands of times a frame (15,000 lookups a frame in the monsters fight); a hit skips the slot lookup, the view key
-// with its hash probe and the sampler lookup. Storage images, which note their binding per submission, are
-// not kept. Direct-mapped; the texture lock only for the lookups (tex_lock). TOTK_TEX_MEMO=0 turns it off; =check computes every hit again and stops
-// on a difference.
-// The texture lock, taken on the first lookup that needs it (*locked): a memo hit needs none, and the contexts of a
-// chunked replay take it from several threads.
-static void tex_lock(int *locked) {
-    if (!*locked) vk_texture_lock(), *locked = 1;
-}
-
-static TexMemo *td_entry(VkExecDraw *D, uint64_t h, uint16_t type, int separate) {
-    return &D->TD[(h * 0x9E3779B97F4A7C15ull ^ (uint64_t)type << 7 ^ (uint64_t)separate) >> 51];
-}
-
-// The memo entry of a texture whose descriptor is about to be made, a cold line: several are fetched side by side.
-static void bind_ahead(VkExec *ex, const VkbItem *it) {
-    uint64_t h = ex->tex[it->stage][it->slot];
-    if (!h || !vk_drawrest || !td_mode()) return;
-    const char *e = (const char *)td_entry(ex->draw, h, it->res->type, it->res->separate);
-    __builtin_prefetch(e), __builtin_prefetch(e + sizeof(TexMemo) - 1);
-}
-
-// TOTK_TEXCHK_PUSH: the memo's push fields from the entry img that a full storage check of submission ep just saw
-// (texture lock held). No image, an entry never uploaded, a storage past the address limit or over 4 regions: pull.
-static void tp_fill(TexMemo *m, const VkTexImage *img, uint32_t ep) {
-    uint32_t wg = 0, st = VK_TEXCHK_PULL, r0 = 0, nr = 1;
-    uint64_t a, sz;
-    if (img) st = (uint32_t)vk_texture_push_base(img, &wg, &a, &sz);
-    if (st == VK_TEXCHK_REGIONS && !sz) st = VK_TEXCHK_NONE;   // vk_mem_changed_snap: an empty range never changed
-    if (st == VK_TEXCHK_REGIONS) {
-        uint64_t lo = a & ~0xfffull, hi = (a + sz + 0xfff) & ~0xfffull;   // the pages make_fresh_snap asks about
-        uint64_t q0 = lo >> 21, q1 = (hi - 1) >> 21;
-        if (hi > RT_ADDRESS_LIMIT || q1 - q0 > 3) st = VK_TEXCHK_PULL;
-        else r0 = (uint32_t)q0, nr = (uint32_t)(q1 - q0 + 1);
-    }
-    m->wg = wg;
-    m->push = st | (nr - 1) << 2 | (ep & 127) << 4 | r0 << 11;
-}
-
-// TOTK_TEXCHK_PUSH: whether the memo hit m, bound first in submission ep, may skip its storage check (TPW_SKIP_*), or
-// why it may not. m->epoch is still the submission it was bound last in. The liveness rule: a full check when the entry
-// was not bound for 64 submissions or its last full check is 64 old; as each skipped binding follows the last by under
-// 64, the distance to the last full check stays under 64, and its low 7 bits tell it exactly.
-static int tp_decide(const TexMemo *m, uint32_t ep) {
-    uint32_t p = m->push, st = p & 3;
-    if (st == VK_TEXCHK_PULL) return TPW_PULL;
-    if (ep - m->epoch >= 64 || ((ep - (p >> 4)) & 127) >= 64) return TPW_LIVE;
-    if (st == VK_TEXCHK_NONE) return TPW_SKIP_NONE;
-    int c = vk_mem_snap_clean(p >> 11, ((p >> 2) & 3) + 1, m->wg, ep);
-    return c == VK_SNAP_CLEAN ? TPW_SKIP_CLEAN : c == VK_SNAP_UNSNAPPED ? TPW_UNSNAPPED
-                                              : c == VK_SNAP_UNTRACKED  ? TPW_UNTRACKED : TPW_WRITTEN;
-}
-
-// TOTK_TEXCHK_PUSH=check: push skipped the check of handle h (why) with gdec the newest page generation before the
-// decision; today's check runs as tex_info_lookup always ran it. An upload it makes is a push miss when the newest stamp
-// on the storage is not newer than gdec, else late: stamped after the decision, which a check at that moment misses too.
-static void tp_verify(TexMemo *m, uint64_t h, int why, uint32_t gdec, int *locked) {
-    static volatile int32_t logged_miss, logged_late;
-    int id = (int)(h & 0xfffff);
-    TP.cmp++;
-    if (vk_texture_slot_checked(id)) return;
-    tex_lock(locked);
-    uint32_t u0 = vk_texture_uploads_here();
-    const VkTexImage *img = vk_texture_by_id_locked(id, NULL, NULL);
-    if (!img || vk_texture_uploads_here() == u0) return;
-    uint32_t wg;
-    uint64_t a, sz;
-    int st = vk_texture_push_base(img, &wg, &a, &sz);
-    uint32_t newest = vk_mem_newest(a, sz);
-    int late = newest > gdec;
-    late ? TP.late++ : TP.missed++;
-    if (__atomic_fetch_add(late ? &logged_late : &logged_miss, 1, __ATOMIC_RELAXED) >= (late ? 4 : 8)) return;
-    rt_log("texchk check: frame %llu: %s: slot %d texture %#llx (%llu bytes, %ux%u) skipped as %s, today's check "
-           "uploaded it; memo generation %u, entry now %u (state %d), newest stamp %u, generation at the decision %u, "
-           "regions %u+%u",
-           (unsigned long long)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), late ? "late" : "MISSED", id,
-           (unsigned long long)a, (unsigned long long)sz, img->width, img->height,
-           why == TPW_SKIP_NONE ? "nothing to check" : "clean", m->wg, wg, st, newest, gdec, m->push >> 11,
-           ((m->push >> 2) & 3) + 1);
-}
-
-// The storage check of a memo hit at the slot's first binding in submission ep (tex_info_lookup): today's
-// vk_texture_by_id_locked, which checks the slot's entry once per submission; with TOTK_TEXCHK_PUSH on, only where
-// tp_decide finds a reason.
-static void td_check(VkExec *ex, TexMemo *m, uint64_t h, uint32_t ep, int *locked) {
-    int tp = ex->chunked ? 0 : TP.cur, id = (int)(h & 0xfffff);
-    if (tp) {
-        uint32_t gdec = tp == 3 ? vk_mem_gen_now() : 0;   // before the decision reads the regions
-        int why = tp_decide(m, ep);
-        TP.n[why]++;
-        if (why <= TPW_SKIP_NONE) {
-            if (tp == 3) tp_verify(m, h, why, gdec, locked);
-            return;
-        }
-    }
-    // The push fields are kept on push's side only: the off side (A blocks under ab) does exactly today's work, and the
-    // first binding on push's side after it finds them stale (liveness) and takes the full check.
-    if (!vk_texture_slot_checked(id)) {   // another context may have made it
-        tex_lock(locked);
-        const VkTexImage *img = vk_texture_by_id_locked(id, NULL, NULL);
-        if (tp) tp_fill(m, img, ep);
-    } else if (tp) {   // the entry was checked in this submission already: only the liveness moves
-        m->push = (m->push & ~(127u << 4)) | (ep & 127) << 4;
-    }
-}
-
-static void tex_info_lookup(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate,
-                            VkDescriptorImageInfo *out, int *locked) {
-    VkExecDraw *D = ex->draw;
-    int td_on = td_mode();
-    VkImage image;
-    if (h && (h & 0xfffff) >= VK_MATL_OWN_ID)   // a material map (vk_matlayer.c): no pool slot to memo
-        return tex_lock(locked), tex_info_full(ex, r, h, storage, separate, out, &image, NULL);
-    if (!h || storage || !td_on || vks_moves(ex, h))
-        return tex_lock(locked), tex_info_full(ex, r, h, storage, separate, out, &image, NULL);
-    uint32_t gen = vk_texture_slots_gen(), ep = vk_texture_epoch(), sg = vk_sampler_gen();   // before any lookup
-    typeof(D->TD[0]) *m = td_entry(D, h, r->type, separate);
-    if (m->valid && m->h == h && m->type == r->type && m->separate == separate && m->sgen == sg &&
-        vks_still(&m->gen, m->tok, h, gen)) {
-        if (m->epoch != ep) {   // the slot's first binding in this submission: only its storage check is due
-            td_check(ex, m, h, ep, locked);
-            m->epoch = ep;
-        }
-        *out = (VkDescriptorImageInfo){m->sampler, m->view,
-                                       m->image && ex->nfbl && in_fbl(ex, m->image) ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
-                                                                                     : VK_IMAGE_LAYOUT_GENERAL};
-        if (td_on == 2) {
-            VkDescriptorImageInfo full;
-            tex_lock(locked);
-            tex_info_full(ex, r, h, storage, separate, &full, &image, NULL);
-            if (full.sampler != out->sampler || full.imageView != out->imageView || full.imageLayout != out->imageLayout)
-                rt_fatal("vk_exec: texture descriptor memo of handle %#llx type %#x differs from a lookup",
-                         (unsigned long long)h, r->type);
-        }
-        return;
-    }
-    uint64_t tok = vks_token(h);   // before the lookup
-    const VkTexImage *ti = NULL;
-    tex_lock(locked);
-    tex_info_full(ex, r, h, storage, separate, out, &image, &ti);
-    *m = (typeof(*m)){.h = h, .tok = tok, .gen = gen, .epoch = ep, .sgen = sg, .type = r->type,
-                      .separate = (uint8_t)separate, .valid = 1, .image = image, .sampler = out->sampler,
-                      .view = out->imageView};
-    if (TP.cur && !ex->chunked) tp_fill(m, ti, ep);   // else push stays 0: VK_TEXCHK_PULL
-}
-
-static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate,
-                          VkDescriptorImageInfo *out, VkImage *image, const VkTexImage **ti) {
-    *image = VK_NULL_HANDLE;
-    VkImageView view = VK_NULL_HANDLE;
-    VkSampler samp = VK_NULL_HANDLE;
-    VkImageLayout layout = VK_IMAGE_LAYOUT_GENERAL;
-    if (h && (h & 0xfffff) >= VK_MATL_OWN_ID) {   // one of the material layer's own maps, sampled like the texture beside it
-        if (ti) *ti = NULL;
-        if (!storage && vk_matlayer_own_view((int)(h & 0xfffff), &view, image) && !separate)
-            samp = vk_sampler_by_id_locked((int)(h >> 20 & 0xfff));
-    } else if (h) {
-        view_t v;
-        int hv;
-        const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
-        if (ti) *ti = img;
-        if (img) view = vkv_shader(img, &v, hv, r->type, storage), *image = img->image;
-        if (img && storage) vk_texture_storage_bound_locked(img);
-        if (img && !storage && ex->nfbl && in_fbl(ex, img->image)) layout = VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
-        if (!storage && !separate) {
-            // A depth texture sampled without a compare reads one texel on the Switch, whatever the sampler's filter:
-            // blending neighbouring depths puts reconstructed positions in mid-air at object edges (shadow masks).
-            int sid = (int)(h >> 20 & 0xfff);
-            int point = img && (img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) && !(r->type & 0x400) &&
-                        vk_exec_view_aspect(img, &v, hv) != VK_IMAGE_ASPECT_STENCIL_BIT;
-            samp = point ? vk_sampler_point_by_id_locked(sid) : vk_sampler_by_id_locked(sid);
-        }
-    }
-    if (!view) view = vkv_no_image(r->type, storage, r->format);
-    if (!samp) samp = r->type & 0x400 ? vkv_nothing.compare : vkv_nothing.sampler;
-    *out = (VkDescriptorImageInfo){separate || storage ? VK_NULL_HANDLE : samp, view, layout};
-}
-
-// ---- depth twins: colour images under a compare sampler in a compute shader
-// TotK's compute passes sample an R32_SFLOAT texture through a shadow sampler. Maxwell compares any single-channel
-// float or unorm texel; Vulkan only formats with SAMPLED_IMAGE_DEPTH_COMPARISON (VUID-vkCmdDispatch-None-06479), which
-// AMD's drivers do not give R32_SFLOAT, so the result there is undefined. Such an image gets a depth twin of the same
-// size and bits (R32_SFLOAT -> D32_SFLOAT, R16_UNORM -> D16_UNORM), copied through a buffer right before each dispatch
-// that samples it (a dispatch is outside any render pass), and the dispatch samples the twin. Draws keep the colour
-// image: a copy cannot go inside their pass. Design: Savage Wind Recomp runtime/nvn/vulkan/exec.c depth_twin_update
-// (https://github.com/Revivedx/SavageWindRecomp, MIT); the code is ours. TOTK_DEPTH_TWIN=0: off.
-#define TWINS 8
-typedef struct { VkImage src, img; VmaAllocation mem; VkImageView view[2]; uint32_t w, h, layers; VkFormat fmt; } Twin;
-static PlatMutex twin_lock = PLAT_MUTEX_INIT;   // the table and the copy buffer: contexts recording chunks share them
-static Twin twins[TWINS];
-static unsigned twin_next;
-static VkBuffer twin_buf;
-static VmaAllocation twin_buf_mem;
-static VkDeviceSize twin_buf_cap;
-
-static void twin_free(void *arg) {   // completion thread, after the last submission that may sample it
-    Twin *t = arg;
-    VkCtx *c = vk_ctx();
-    for (int k = 0; k < 2; k++)
-        if (t->view[k]) vkDestroyImageView(c->device, t->view[k], NULL);
-    vmaDestroyImage(c->vma, t->img, t->mem);
-    free(t);
-}
-
-typedef struct { VkBuffer buf; VmaAllocation mem; } TwinBuf;
-static void twin_buf_free(void *arg) {   // completion thread, after the last submission that may copy through it
-    TwinBuf *b = arg;
-    vmaDestroyBuffer(vk_ctx()->vma, b->buf, b->mem);
-    free(b);
-}
-
-static VkFormat twin_format(const VkTexImage *img) {
-    static int on = -1;
-    if (on < 0) on = rt_knob("DEPTH_TWIN", "1");
-    if (!on || (img->aspect & VK_IMAGE_ASPECT_DEPTH_BIT) || img->samples > 1 || img->depth > 1) return VK_FORMAT_UNDEFINED;
-    VkFormat df = img->format == VK_FORMAT_R32_SFLOAT ? VK_FORMAT_D32_SFLOAT
-                : img->format == VK_FORMAT_R16_UNORM  ? VK_FORMAT_D16_UNORM : VK_FORMAT_UNDEFINED;
-    if (!df) return df;
-    static int compares[2] = {-1, -1};   // per source format: the driver compares it as it is
-    int i = df == VK_FORMAT_D16_UNORM;
-    if (compares[i] < 0) {
-        VkFormatProperties3 p3 = {.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
-        VkFormatProperties2 p2 = {.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2, .pNext = &p3};
-        vkGetPhysicalDeviceFormatProperties2(vk_ctx()->phys, img->format, &p2);
-        compares[i] = (p3.optimalTilingFeatures & VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT) != 0;
-        rt_log("vk_exec: %s under a compare sampler: %s", i ? "R16_UNORM" : "R32_SFLOAT",
-               compares[i] ? "compared by the driver" : "sampled through a depth twin in compute passes");
-    }
-    return compares[i] ? VK_FORMAT_UNDEFINED : df;
-}
-
-static void twins_release(VkCtx *c) {
-    for (int i = 0; i < TWINS; i++) {
-        for (int k = 0; k < 2; k++)
-            if (twins[i].view[k]) vkDestroyImageView(c->device, twins[i].view[k], NULL);
-        if (twins[i].img) vmaDestroyImage(c->vma, twins[i].img, twins[i].mem);
-    }
-    memset(twins, 0, sizeof twins);
-    if (twin_buf) vmaDestroyBuffer(c->vma, twin_buf, twin_buf_mem);
-    twin_buf = VK_NULL_HANDLE, twin_buf_mem = NULL, twin_buf_cap = 0;
-}
-
-// The twin of img holding img's current texels, the copies recorded into ex->cb; NULL when img needs none or it cannot
-// be made.
-static Twin *twin_update(VkExec *ex, const VkTexImage *img) {
-    VkFormat df = twin_format(img);
-    if (!df) return NULL;
-    VkCtx *c = vk_ctx();
-    uint32_t bpp = df == VK_FORMAT_D32_SFLOAT ? 4 : 2, layers = img->layers ? img->layers : 1;
-    VkDeviceSize bytes = (VkDeviceSize)img->width * img->height * layers * bpp;
-    if (bytes > (64u << 20)) return NULL;
-    if (bytes > twin_buf_cap) {   // one copy buffer, grown; the old one goes after the submission being recorded
-        VkDeviceSize want = twin_buf_cap ? twin_buf_cap * 2 : 1u << 16;
-        while (want < bytes) want *= 2;
-        VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = want,
-                                 .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
-        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-        VkBuffer nb;
-        VmaAllocation nm;
-        if (vmaCreateBuffer(c->vma, &bi, &ai, &nb, &nm, NULL) != VK_SUCCESS) return NULL;
-        if (twin_buf) {
-            TwinBuf *old = malloc(sizeof *old);
-            if (!old) rt_fatal("vk: out of memory (depth twin)");
-            *old = (TwinBuf){twin_buf, twin_buf_mem};
-            vk_completion_add_free(vk_sync_issued() + 1, twin_buf_free, old);
-        }
-        twin_buf = nb, twin_buf_mem = nm, twin_buf_cap = want;
-    }
-    Twin *t = NULL;
-    for (int i = 0; i < TWINS && !t; i++)
-        if (twins[i].img && twins[i].src == img->image && twins[i].w == img->width && twins[i].h == img->height &&
-            twins[i].layers == layers && twins[i].fmt == df)
-            t = &twins[i];
-    if (!t) {
-        t = &twins[twin_next++ % TWINS];
-        if (t->img) {   // the submission being recorded may still sample the replaced twin
-            Twin *old = malloc(sizeof *old);
-            if (!old) rt_fatal("vk: out of memory (depth twin)");
-            *old = *t;
-            vk_completion_add_free(vk_sync_issued() + 1, twin_free, old);
-        }
-        *t = (Twin){.src = img->image, .w = img->width, .h = img->height, .layers = layers, .fmt = df};
-        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = df,
-                                .extent = {img->width, img->height, 1}, .mipLevels = 1, .arrayLayers = layers,
-                                .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
-                                .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
-        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-        if (vmaCreateImage(c->vma, &ci, &ai, &t->img, &t->mem, NULL) != VK_SUCCESS) {
-            *t = (Twin){0};
-            return NULL;
-        }
-        for (int k = 0; k < 2; k++) {
-            VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t->img,
-                                        .viewType = k ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D, .format = df,
-                                        .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, k ? layers : 1}};
-            if (vkCreateImageView(c->device, &vi, NULL, &t->view[k]) != VK_SUCCESS) t->view[k] = VK_NULL_HANDLE;
-        }
-        static int nlog;
-        if (nlog++ < 8)
-            rt_log("vk_exec: depth twin %ux%ux%u %s for a compute pass's compare sampler", img->width, img->height,
-                   layers, df == VK_FORMAT_D32_SFLOAT ? "D32_SFLOAT" : "D16_UNORM");
-    }
-    // The source's earlier writes and the twin's earlier readers before the copies; the twin's old texels are dropped.
-    VkMemoryBarrier2 m0 = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                           .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                           .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT};
-    VkImageMemoryBarrier2 ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                                .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT, .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                .image = t->img, .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, layers}};
-    VkDependencyInfo d0 = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &m0,
-                           .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &ib};
-    vkCmdPipelineBarrier2(ex->cb, &d0);
-    VkBufferImageCopy src = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, layers},
-                             .imageExtent = {img->width, img->height, 1}};
-    vkCmdCopyImageToBuffer(ex->cb, img->image, VK_IMAGE_LAYOUT_GENERAL, twin_buf, 1, &src);
-    VkMemoryBarrier2 m1 = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                           .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                           .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT};
-    VkDependencyInfo d1 = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &m1};
-    vkCmdPipelineBarrier2(ex->cb, &d1);
-    VkBufferImageCopy dst = {.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, layers},
-                             .imageExtent = {img->width, img->height, 1}};
-    vkCmdCopyBufferToImage(ex->cb, twin_buf, t->img, VK_IMAGE_LAYOUT_GENERAL, 1, &dst);
-    // The twin's texels before the dispatch; the source's next writers and the buffer's next copy after these copies.
-    VkMemoryBarrier2 m2 = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                           .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                           .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT};
-    VkDependencyInfo d2 = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &m2};
-    vkCmdPipelineBarrier2(ex->cb, &d2);
-    ex->recorded += 5;
-    return t;
+// The copy of a target that the draw being prepared samples in its place (feedback_prepare).
+const VkTexImage *vk_exec_snapshot_of(const VkExec *ex, VkImage image) {
+    for (uint32_t i = 0; !ex->chunked && i < feedback_nreads; i++)
+        if (feedback_reads[i].source == image) return &feedback_reads[i].copy->img;
+    return NULL;
 }
 
 int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img) {
@@ -2145,63 +1734,6 @@ int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img)
     }
     vk_texture_unlock();
     return hit;
-}
-
-// The image descriptor of slot h; in a dispatch, a compare-sampled colour image the driver cannot compare is swapped
-// for its depth twin; in a pass larger than it, the scene's light target, once DLSS scaled it this frame, for DLSS's
-// output (vk_dlaa.c).
-static void tex_info(VkExec *ex, const GfxShaderRes *r, uint64_t h, int storage, int separate, int stage,
-                     VkDescriptorImageInfo *out, int *locked) {
-    VkExecDraw *D = ex->draw;
-    tex_info_lookup(ex, r, h, storage, separate, out, locked);
-    if (h && !storage) {   // a sample of the scene the colour grade replaced reads its stand-in (vk_color_grade.c)
-        const VkTexImage *cg_src = NULL;
-        VkImageView cg_view = VK_NULL_HANDLE;
-        VkImage cg_img = VK_NULL_HANDLE;
-        vk_color_alias_get_active(&cg_src, &cg_view, &cg_img);
-        if (cg_src && cg_view) {
-            tex_lock(locked);
-            view_t v;
-            int hv = 0;
-            const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
-            if (img == cg_src) {
-                uint8_t sw[4];
-                vkv_swizzle(img, &v, hv, sw);
-                VkImageView sv = vk_color_alias_sample_view(vkv_type(r->type), sw);
-                out->imageView = sv ? sv : cg_view;
-                out->imageLayout = (cg_img && ex->nfbl && in_fbl(ex, cg_img))
-                                       ? VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
-                                       : VK_IMAGE_LAYOUT_GENERAL;
-            }
-        }
-    }
-    if (h && !storage && vk_dlaa_swap_img && ex->in_pass && ex->pass_w > vk_dlaa_swap_img->width + 1) {
-        tex_lock(locked);
-        if (vk_texture_by_id_locked((int)(h & 0xfffff), NULL, NULL) == vk_dlaa_swap_img)
-            out->imageView = vk_dlaa_swap_view, out->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    }
-    if (!ex->chunked && stage == NVN_STAGE_FS && !storage && h && feedback_nreads) {
-        tex_lock(locked);
-        view_t v;
-        int hv;
-        const VkTexImage *src = vk_texture_by_id_locked((int)(h & 0xfffff), &v, &hv);
-        for (uint32_t i = 0; src && i < feedback_nreads; i++)
-            if (feedback_reads[i].source == src->image) {
-                VkImageView view = vkv_shader(&feedback_reads[i].copy->img, &v, hv, r->type, 0);
-                if (view) out->imageView = view, out->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-                break;
-            }
-    }
-    if (!D->twin_dispatch || storage || separate || !h || !(r->type & 0x400)) return;
-    VkImageViewType vt = vkv_type(r->type);
-    if (vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) return;
-    tex_lock(locked);
-    const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), NULL, NULL);
-    plat_mutex_lock(&twin_lock);
-    Twin *t = img ? twin_update(ex, img) : NULL;
-    VkImageView v = t ? t->view[vt == VK_IMAGE_VIEW_TYPE_2D_ARRAY] : VK_NULL_HANDLE;
-    plat_mutex_unlock(&twin_lock);
-    if (v) out->imageView = v, out->imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 }
 
 static float pcss_factor(void);
@@ -2402,11 +1934,10 @@ static int bind_make(VkExec *ex, const VkbItem *it, VkDescSlot *out) {
     case VKB_STORAGE: out->buffer = ssbo_info(ex, st, it->res, it->res->flags & 1); break;
     case VKB_TEXELS: out->view = vkv_nothing.view; break;   // buffer textures are not replayed yet
     case VKB_TEXTURE: case VKB_IMAGE: {
-        int image = it->kind == VKB_IMAGE, locked = 0;
+        int image = it->kind == VKB_IMAGE;
         uint64_t h = it->when == VKB_FIXED || it->slot < 0 || it->slot >= (image ? 32 : 128) ? 0 : image ? ex->img[st][it->slot] : ex->tex[st][it->slot];
         VkDescriptorImageInfo info = {0};
-        tex_info(ex, it->res, h, image, it->res->separate, st, &info, &locked);
-        if (locked) vk_texture_unlock();
+        vktd_make(D->textures, ex, &(VktdAsk){it->res, h, image, st, D->dispatch}, &info);
         out->image.sampler = info.sampler, out->image.imageView = info.imageView, out->image.imageLayout = info.imageLayout;
         break;
     }
@@ -2430,7 +1961,7 @@ static void read_stamps(VkExec *ex, VkbStamps *out) {
     }
     s->tex[1] = (s->tex[1] & ~0xffffffffull) | ex->fbl_serial;
     s->buf[2] = OV.u.gen, s->buf[3] = ex->fence;
-    // The two stand-ins tex_info puts in for whole images: the graded scene and DLSS's output
+    // The two stand-ins vk_texdesc.c puts in for whole images: the graded scene and DLSS's output
     const VkTexImage *graded = NULL;
     VkImageView graded_view = VK_NULL_HANDLE;
     vk_color_alias_get_active(&graded, &graded_view, NULL);
@@ -2438,6 +1969,10 @@ static void read_stamps(VkExec *ex, VkbStamps *out) {
     s->tex[2] = (uint64_t)(uintptr_t)vk_dlaa_swap_img ^ (uint64_t)(uintptr_t)graded * 0x9e3779b97f4a7c15ull;
     s->tex[3] = (scaled ? (uint64_t)(uintptr_t)vk_dlaa_swap_view | 1 : 0) ^ (uint64_t)(uintptr_t)graded_view << 1;
     *out = *s;
+}
+
+static void bind_ahead(VkExec *ex, const VkbItem *it) {
+    if (vk_drawrest) vktd_prefetch(ex->draw->textures, it->res, ex->tex[it->stage][it->slot]);
 }
 
 static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, cb_res};
@@ -3065,12 +2600,10 @@ static int mo_desc(VkExec *ex, const VkPipeInfo *info, MoDraw *q) {
         } else if (b->kind == GFX_RES_SSBO && !(r->flags & 1)) {   // read only: instance data of foliage and such
             for (uint32_t k = 0; k < cnt; k++) o[k].buffer = ssbo_info(ex, st, r, 0);
         } else if (b->kind == GFX_RES_TEX && b->type != VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
-            int locked = 0;   // tex_info takes the texture lock for the lookups that need it
             for (uint32_t k = 0; k < cnt; k++) {
                 int slot = r->slot + (int)k;
-                tex_info(ex, r, slot >= 0 && slot < 128 ? ex->tex[st][slot] : 0, 0, r->separate, st, &o[k].image, &locked);
+                vktd_make(ex->draw->textures, ex, &(VktdAsk){r, slot >= 0 && slot < 128 ? ex->tex[st][slot] : 0, 0, st, 0}, &o[k].image);
             }
-            if (locked) vk_texture_unlock();
         } else {
             return 0;
         }
@@ -3782,13 +3315,9 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
             if (r[i].binding != rt.tex_binding || r[i].slot < 0 || r[i].slot >= 128) continue;
             uint64_t h = ex->tex[NVN_STAGE_FS][r[i].slot];
             if (!h) break;
-            int locked = 0;
             VkDescriptorImageInfo o;
-            memset(&o, 0, sizeof o);
-            // Stage -1: the RT alpha test reads the texture outside the draw, so a fragment-read feedback snapshot
-            // (tex_info's NVN_STAGE_FS path) must not redirect or copy it.
-            tex_info(ex, &r[i], h, 0, r[i].separate, -1, &o, &locked);
-            if (locked) vk_texture_unlock();
+            // Stage -1: the RT alpha test reads the texture outside the draw, not the copy made for the draw.
+            vktd_make(ex->draw->textures, ex, &(VktdAsk){&r[i], h, 0, -1, 0}, &o);
             av = o.imageView;
             break;
         }
@@ -4093,9 +3622,9 @@ static void bind_dispatch(VkExec *ex, VkPipeline p, const VkPipeInfo *info, uint
     VkExecDraw *D = ex->draw;
     vkd_record_compute(D->state, ex, p);
     D->c0_dim[0] = x, D->c0_dim[1] = y, D->c0_dim[2] = z;
-    D->twin_dispatch = 1;
+    D->dispatch = vktw_dispatch();
     vkb_dispatch(D->binds, ex, info);
-    D->twin_dispatch = 0;
+    D->dispatch = 0;
 }
 
 static void op_dispatch(VkExec *ex, const p_dispatch *d) {

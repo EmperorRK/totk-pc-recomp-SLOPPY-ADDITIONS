@@ -314,7 +314,7 @@ int vk_dlaa_available(void) { return vk_dlaa_wanted() && N.available; }
 // the game's tonemap (guest fs 7e114c4330dc212a) reads the light target and writes the output-sized target itself,
 // over DLSS's picture, so the jittered scene reached the screen and the whole picture shook. So from DLSS's evaluation
 // to the frame's end, draws in passes larger than the light target sample DLSS's output in its place
-// (vk_dlaa_swap_img, applied by vk_exec_draw.c tex_info): whichever shader scales, it scales DLSS's picture.
+// (vk_dlaa_swap_img, applied by vk_texdesc.c): whichever shader scales, it scales DLSS's picture.
 static struct {
     VkExecTarget color, depth;   // the armed pair, valid in the frame it was armed
     int armed, done, gbuf;       // this frame: armed on the light target, DLAA ran, the G-buffer was drawn
@@ -2430,7 +2430,7 @@ int vk_dlaa_skip_draw(VkExec *ex, const GfxShader **fsp) {
     // pixel, fragment shader e6f7ae35b8479ef3 with this build's translator) or, at a 1920x1080 scene and 2560x1440
     // output (#1658), with its FXAA shader (ba11c29f17450462), in a pass without depth. The upscaler addresses its
     // source in the scene's pixels (constant bank 3), so DLSS's output-sized picture swapped in
-    // (tex_info) showed only its top-left part, the scene's share of the output (two thirds at DLSS quality), over
+    // (vk_texdesc.c) showed only its top-left part, the scene's share of the output (two thirds at DLSS quality), over
     // the whole screen (#1106). DLSS already wrote its picture into that pass's target
     // (evaluate), so on 1.2.1 a draw there that samples the light target is skipped instead; the HUD drawn later into
     // the same target samples other textures and stays. On 1.4.3 a tonemap can be the draw that scales (the comment

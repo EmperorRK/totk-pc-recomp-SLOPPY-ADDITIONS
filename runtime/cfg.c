@@ -2131,7 +2131,7 @@ static const CfgMeta metas[] = {
     {"USNAP_FAST", "1", "0|1|check|ab", RESTART},
     {"REC_COPY", "1", "0|1|check|ab", RESTART},
     {"TEX_MEMO", "1", "0|1", RESTART},
-    {"TEXCHK_PUSH", "1", "0|1|check|ab", RESTART},
+    {"TEXCHK_PUSH", "1", "0|1|check", RESTART},
     {"DESC_TEMPLATE", "1", "0|1", RESTART},
     {"FEEDBACK_R32_COPY", "1", "0|1|2", RESTART},
     {"FEEDBACK_SNAP_WRITES", "1", "0|1", RESTART},

@@ -311,7 +311,7 @@ static inline void vk_exec_dirty_all(VkExec *ex) {
     ex->pipe_gen++, ex->fbl_serial++;
 }
 // vk_exec_draw.c: the fragment stage of the draw being recorded samples img through one of its bound combined
-// textures (OP_BIND_TEX, the handles tex_info swaps; vk_dlaa.c vk_dlaa_skip_draw). Takes the texture lock.
+// textures (OP_BIND_TEX, the handles vk_texdesc.c swaps; vk_dlaa.c vk_dlaa_skip_draw). Takes the texture lock.
 int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img);
 // The recording threads of the chunked replay as this run read TOTK_REPLAY_WORKERS (0 off), -1 before the first
 // submission read it (the settings menu shows it).
@@ -378,6 +378,7 @@ void vk_c0_fill(uint8_t bank[VK_C0_BYTES], int stage, const p_bind_buf ssbo[16],
 void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload);
 void vk_exec_bind(VkExec *ex, uint32_t op, const void *payload);   // a bind op's writes into ex
 // The aspect a sampled view of img reads (vk_views.c vkv_spec): stencil for a view in STENCIL depth-stencil mode.
+const VkTexImage *vk_exec_snapshot_of(const VkExec *ex, VkImage image);   // the copy the draw being prepared samples instead, or NULL
 VkImageAspectFlags vk_exec_view_aspect(const VkTexImage *img, const view_t *v, int hv);
 VkImageView vk_exec_target_view(const VkTexImage *img, VkFormat format, VkImageViewType type, uint32_t aspect,
                                 uint32_t level, uint32_t base, uint32_t layers, int blocks);   // kept for the image's life
