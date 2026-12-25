@@ -643,10 +643,6 @@ const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO] = "Память шейдеров",
     [UI_MENU_SHADER_MEMO_DESC] = "Экономит время ЦП на каждой отрисовке: шейдеры отрисовки запоминаются, пока игра их "
                                  "не сменит. Выключайте только чтобы проверить, не вызывает ли оно проблем с графикой.",
-    [UI_MENU_PIPE_MEMO] = "Память конвейера",
-    [UI_MENU_PIPE_MEMO_DESC] = "Экономит время ЦП на каждой отрисовке: конвейер предыдущей отрисовки используется "
-                               "снова, пока его состояние повторяется. Выключайте только чтобы проверить, не вызывает "
-                               "ли оно проблем с графикой.",
     [UI_MENU_TEX_MEMO] = "Память привязок текстур",
     [UI_MENU_TEX_MEMO_DESC] = "Экономит время ЦП на каждой отрисовке: привязки текстур запоминаются между "
                               "отрисовками. Выключайте только чтобы проверить, не вызывает ли оно проблем с графикой.",
@@ -2642,9 +2638,6 @@ const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO] = "Memória de shaders",
     [UI_MENU_SHADER_MEMO_DESC] = "Poupa tempo de CPU por desenho: os shaders que um desenho usa ficam guardados até o "
                                  "jogo trocá-los. Desligue só para testar se causa um problema gráfico.",
-    [UI_MENU_PIPE_MEMO] = "Memória de pipeline",
-    [UI_MENU_PIPE_MEMO_DESC] = "Poupa tempo de CPU por desenho: o pipeline do desenho anterior é reaproveitado "
-                               "enquanto o estado se repete. Desligue só para testar se causa um problema gráfico.",
     [UI_MENU_TEX_MEMO] = "Memória de bindings de textura",
     [UI_MENU_TEX_MEMO_DESC] = "Poupa tempo de CPU por desenho: os vínculos de texturas ficam guardados entre "
                               "desenhos. Desligue só para testar se causa um problema gráfico.",
@@ -5287,10 +5280,6 @@ const char *const text_de[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: die Shader eines Aufrufs bleiben gemerkt, bis das "
                                  "Spiel sie wechselt. Nur ausschalten, um zu prüfen, ob es einen Grafikfehler "
                                  "verursacht.",
-    [UI_MENU_PIPE_MEMO] = "Pipeline-Merker",
-    [UI_MENU_PIPE_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: die Pipeline des vorigen Aufrufs wird "
-                               "weiterverwendet, solange ihr Zustand gleich bleibt. Nur ausschalten, um zu prüfen, ob "
-                               "es einen Grafikfehler verursacht.",
     [UI_MENU_TEX_MEMO] = "Texturbindungs-Merker",
     [UI_MENU_TEX_MEMO_DESC] = "Spart CPU-Zeit pro Zeichenaufruf: Texturbindungen bleiben zwischen Aufrufen gemerkt. "
                               "Nur ausschalten, um zu prüfen, ob es einen Grafikfehler verursacht.",
@@ -7743,10 +7732,6 @@ const char *const text_fr[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO_DESC] = "Économise du temps CPU à chaque dessin : les shaders d'un dessin sont mémorisés "
                                  "jusqu'à ce que le jeu les change. Ne le désactivez que pour vérifier s'il cause un "
                                  "problème graphique.",
-    [UI_MENU_PIPE_MEMO] = "Mémo des pipelines",
-    [UI_MENU_PIPE_MEMO_DESC] = "Économise du temps CPU à chaque dessin : le pipeline du dessin précédent est "
-                               "réutilisé tant que son état se répète. Ne le désactivez que pour vérifier s'il cause "
-                               "un problème graphique.",
     [UI_MENU_TEX_MEMO] = "Mémo des liaisons de textures",
     [UI_MENU_TEX_MEMO_DESC] = "Économise du temps CPU à chaque dessin : les liaisons de textures sont mémorisées d'un "
                               "dessin à l'autre. Ne le désactivez que pour vérifier s'il cause un problème graphique.",

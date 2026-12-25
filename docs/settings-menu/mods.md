@@ -9,7 +9,7 @@
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | **Installed mods** | | | | |
-| Mods list at start | [`mods_overlay`](../../totk.ini.example#L1408) | on/off | 1 | 1, the default: from the start through the title screen until 10 seconds into the game, the top right corner lists the switched-on mods in load order with the files each one serves, and in amber the ones the game could not use (the Mods tab says why). |
+| Mods list at start | [`mods_overlay`](../../totk.ini.example#L1403) | on/off | 1 | 1, the default: from the start through the title screen until 10 seconds into the game, the top right corner lists the switched-on mods in load order with the files each one serves, and in amber the ones the game could not use (the Mods tab says why). |
 | **Built-in fixes** (closed until opened) | | | | |
 | Game speed follows the clock | [`realtime`](../../totk.ini.example#L45) | on/off | 1 | Real-time frame step: game speed follows the clock instead of the frame count. |
 | Flowing garments | [`garment_motion`](../settings.md#clothing) | on/off | 0 | Flowing garments (game 1.4.3). |
@@ -22,7 +22,7 @@
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | **Memory** | | | | |
-| Extra texture heap | [`tex_heap_extra_mb`](../../totk.ini.example#L1443) | slider | 0 | Extra room in MiB (0 to 16384) for the heap the world's textures stream into, for HD texture packs. |
+| Extra texture heap | [`tex_heap_extra_mb`](../../totk.ini.example#L1438) | slider | 0 | Extra room in MiB (0 to 16384) for the heap the world's textures stream into, for HD texture packs. |
 | Compress ASTC to BC3 | [`astc_bc`](../../totk.ini.example#L182) | choice | 1 | With astc = gpu: re-encode the decoded ASTC textures to BC3, a quarter of the video memory, textures slightly blockier, 0 or 1. |
 
 ---

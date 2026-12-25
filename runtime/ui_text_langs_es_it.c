@@ -820,10 +820,6 @@ const char *const text_es[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO_DESC] = "Ahorra tiempo de CPU por dibujado: los shaders que usa un dibujado se recuerdan "
                                  "hasta que el juego los cambia. Desactívalo solo para comprobar si causa un problema "
                                  "gráfico.",
-    [UI_MENU_PIPE_MEMO] = "Memoria de pipelines",
-    [UI_MENU_PIPE_MEMO_DESC] = "Ahorra tiempo de CPU por dibujado: se reutiliza la pipeline del dibujado anterior "
-                               "mientras su estado se repite. Desactívalo solo para comprobar si causa un problema "
-                               "gráfico.",
     [UI_MENU_TEX_MEMO] = "Memoria de enlaces de texturas",
     [UI_MENU_TEX_MEMO_DESC] = "Ahorra tiempo de CPU por dibujado: los enlaces de texturas se recuerdan entre "
                               "dibujados. Desactívalo solo para comprobar si causa un problema gráfico.",
@@ -3266,9 +3262,6 @@ const char *const text_it[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO] = "Memo degli shader",
     [UI_MENU_SHADER_MEMO_DESC] = "Risparmia tempo CPU per disegno: gli shader di un disegno sono ricordati finché il "
                                  "gioco non li cambia. Disattivalo solo per verificare se causa un problema grafico.",
-    [UI_MENU_PIPE_MEMO] = "Memo delle pipeline",
-    [UI_MENU_PIPE_MEMO_DESC] = "Risparmia tempo CPU per disegno: la pipeline del disegno precedente è riusata finché "
-                               "il suo stato si ripete. Disattivalo solo per verificare se causa un problema grafico.",
     [UI_MENU_TEX_MEMO] = "Memo dei binding delle texture",
     [UI_MENU_TEX_MEMO_DESC] = "Risparmia tempo CPU per disegno: i collegamenti delle texture sono ricordati tra un "
                               "disegno e l'altro. Disattivalo solo per verificare se causa un problema grafico.",
@@ -5716,10 +5709,6 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: de shaders van een opdracht worden onthouden "
                                  "tot het spel ze wisselt. Zet het alleen uit om te testen of het een grafisch "
                                  "probleem veroorzaakt.",
-    [UI_MENU_PIPE_MEMO] = "Pipelinegeheugen",
-    [UI_MENU_PIPE_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: de pipeline van de vorige opdracht wordt "
-                               "hergebruikt zolang de toestand gelijk blijft. Zet het alleen uit om te testen of het "
-                               "een grafisch probleem veroorzaakt.",
     [UI_MENU_TEX_MEMO] = "Geheugen textuurbindingen",
     [UI_MENU_TEX_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: textuurkoppelingen worden tussen opdrachten "
                               "onthouden. Zet het alleen uit om te testen of het een grafisch probleem veroorzaakt.",

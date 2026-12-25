@@ -2448,9 +2448,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO] = "Shader memo",
     [UI_MENU_SHADER_MEMO_DESC] = "Saves CPU time per draw: the shaders a draw uses are remembered until the game "
                                  "changes them. Turn it off only to test whether it causes a graphics problem.",
-    [UI_MENU_PIPE_MEMO] = "Pipeline memo",
-    [UI_MENU_PIPE_MEMO_DESC] = "Saves CPU time per draw: the previous draw's pipeline is reused while its state "
-                               "repeats. Turn it off only to test whether it causes a graphics problem.",
     [UI_MENU_TEX_MEMO] = "Texture binding memo",
     [UI_MENU_TEX_MEMO_DESC] = "Saves CPU time per draw: texture bindings are remembered between draws. Turn it off "
                               "only to test whether it causes a graphics problem.",

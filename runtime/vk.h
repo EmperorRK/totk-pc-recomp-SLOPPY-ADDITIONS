@@ -923,19 +923,15 @@ VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info);
 // vk_pipeline_vertex_input_dynamic(), else from VkPipeState.vstream). Returns the vertex bindings (bit per binding) the
 // state's vertex input reads, whether set here or made into the pipeline.
 uint32_t vk_pipeline_set_dynamic(VkCommandBuffer cb, const VkPipeState *s);
-// The replay's variant (one thread, TOTK_DYN_DELTA): valid 1 says every graphics pipeline bound in cb since the last call
+// The replay's variant (one thread): valid 1 says every graphics pipeline bound in cb since the last call
 // was one of vk_pipeline_graphics*'s, which all declare the same dynamic states, and nothing else set them, so cb still
 // holds what that call recorded (Vulkan keeps dynamic state across such binds for the life of the command buffer);
 // then only the commands whose values differ are recorded. valid 0 (a new command buffer, or one whose state another
 // recorder changed) records everything. *cmds: the commands recorded (valid 0: 1). Returns as vk_pipeline_set_dynamic.
-// vi (may be NULL): the vertex input kept with the caller's pipeline instance, whose vertex shader, attribute and
-// stream states equal s's (vk_exec_draw.c PipeCache.vi). When the vertex input is due and *vi holds one for s->vs, it
-// is recorded from there instead of built; when *vi is NULL the built one is kept into it (malloc, the caller frees).
-// vi_check: build it anyway, compare, count a difference and record the built one.
+// *vi: the vertex input the caller keeps with the state (vk_drawstate.c), NULL until the first time it is recorded
+// (malloc, the caller frees).
 typedef struct VkVtxIn VkVtxIn;
-uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s, int valid, VkVtxIn **vi, int vi_check,
-                                       uint32_t *cmds);
-void vk_pipeline_vi_log(void);   // vi_check's counts, every 600 calls of the caller's census (vk_exec_draw.c)
+uint32_t vk_pipeline_set_dynamic_delta(VkCommandBuffer cb, const VkPipeState *s, int valid, VkVtxIn **vi, uint32_t *cmds);
 int vk_pipeline_vertex_input_dynamic(void);    // 1: vertex input is VK_EXT_vertex_input_dynamic_state
 // Translator answers from the bound state: attr_type from the vertex attribute formats (vs), frag_out_type from the
 // colour target formats (fs). Other fields are left as they are; either pointer may be NULL.
@@ -943,9 +939,8 @@ void vk_pipeline_answers(const VkPipeState *s, GfxShaderAnswers *vs, GfxShaderAn
 int vk_pipeline_tex_type(int nvn_target);      // NVN_TEXTURE_TARGET_* -> GFX_TEX_* (GfxShaderAnswers.tex_type)
 uint32_t vk_pipeline_target_wmask(const VkPipeState *s, int i);   // colour write mask of target i the pipeline uses
 // The sign of the depth bias a volume mask draw gets (vk_pipeline.c, see there), -1 toward smaller depth, 1 toward
-// larger, 0 for any other draw. vk_pipeline_set_dynamic enables the bias for it; vk_exec_draw.c prepare_draw decides it
-// where the draw's state changes and record_fixed sets the values, VOLUME_BIAS_UNITS and VOLUME_BIAS_SLOPE times the
-// sign.
+// larger, 0 for any other draw. vk_pipeline_set_dynamic enables the bias for it, vk_drawstate.c records its values,
+// VOLUME_BIAS_UNITS and VOLUME_BIAS_SLOPE times the sign.
 int vk_pipeline_volume_bias(const VkPipeState *s);
 #define VOLUME_BIAS_UNITS 16.0f
 #define VOLUME_BIAS_SLOPE 1.0f

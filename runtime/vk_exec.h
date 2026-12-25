@@ -172,7 +172,6 @@ typedef struct VkExec {
     uint32_t st_vmask[2], st_wmask[2], st_ref[2];   // OP_STENCIL per face (0 front, 1 back): compare mask, write mask, ref
     float point_size;                    // OP_BIND_STATE kind 6: NVN point size for the support buffer; 0 = never set = 1
     p_poly_offset poly_offset;           // OP_POLY_OFFSET: depth bias factor, units, clamp
-    int8_t volume_bias;                  // the sign of the volume bias recorded in place of poly_offset: set by prepare_draw, used by record_fixed
     p_prim_restart prim_restart;         // OP_PRIM_RESTART: applied to indexed strip and fan draws (op_draw_idx)
     float blend_color[4];                // OP_BLEND_COLOR
     int64_t copy_stride;                 // OP_COPY_STRIDE: row stride of buffer <-> texture copies (vk_exec_xfer.c)
@@ -242,11 +241,8 @@ typedef struct VkExec {
     // pipe (the state object and vertex input binds, OP_DEPTH_CLAMP, OP_RASTER_DISCARD, the target formats of
     // resolve_rt, copy_state); an equal value says pipe holds what it held then. fbl_serial: bumped whenever the images
     // in the feedback layout (fbl_img, nfbl) may have changed. Outside the copied state: each context counts its own.
-    // pipe_dyn: the part of pipe_gen's bumps that changed only fields the pipeline key leaves out (pipe.ds, and pipe.poly
-    // with its polygon mode unchanged: vk_pipeline.c gkey_fill reads neither), so pipe_gen - pipe_dyn moves with every
-    // write a pipeline may depend on (TOTK_PIPE_KEYGEN, vk_exec_draw.c prepare_draw).
     VkExecDirty dirt;
-    uint64_t pipe_gen, pipe_dyn;
+    uint64_t pipe_gen;
     uint32_t fbl_serial;
 
     // ---- vk_exec_xfer.c: the occlusion query of the open pass and the queries closed since the last report or reset

@@ -620,9 +620,6 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_SHADER_MEMO] = "Ghi nhớ bộ đổ bóng",
     [UI_MENU_SHADER_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: shader của lần vẽ được ghi nhớ cho tới khi game "
                                  "đổi chúng. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
-    [UI_MENU_PIPE_MEMO] = "Ghi nhớ đường ống",
-    [UI_MENU_PIPE_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: pipeline của lần vẽ trước được dùng lại khi trạng "
-                               "thái lặp lại. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_TEX_MEMO] = "Ghi nhớ liên kết họa tiết",
     [UI_MENU_TEX_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: liên kết texture được ghi nhớ giữa các lần vẽ. Chỉ "
                               "tắt để thử xem nó có gây lỗi hình ảnh không.",
