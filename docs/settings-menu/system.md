@@ -10,55 +10,55 @@
 |---|---|---|---|---|
 | **Volume** | | | | |
 | Volume | [`volume`](../settings.md#scheduling-and-host) | slider | 100 | Master volume (0 to 200 percent), applied live. |
-| Music volume | [`volume_music`](../../totk.ini.example#L1012) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
-| SFX volume | [`volume_sfx`](../../totk.ini.example#L1013) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
-| Voice volume | [`volume_voice`](../../totk.ini.example#L1014) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
-| Mute in the background | [`bg_mute`](../../totk.ini.example#L1017) | on/off | 1 | Fade the sound out while another window is in front or the game is minimised (1, the default), and back in when you return. |
+| Music volume | [`volume_music`](../../totk.ini.example#L1016) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| SFX volume | [`volume_sfx`](../../totk.ini.example#L1017) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| Voice volume | [`volume_voice`](../../totk.ini.example#L1018) | slider | 100 | Music, sound effects and voices (characters, creatures, Link) in percent, on top of volume. |
+| Mute in the background | [`bg_mute`](../../totk.ini.example#L1021) | on/off | 1 | Fade the sound out while another window is in front or the game is minimised (1, the default), and back in when you return. |
 | **Device** | | | | |
-| Output device | [`audio_device`](../../totk.ini.example#L1044) | choice | default | Output device: its name as the Sound tab of the menu lists it (SDL's name, e.g. Speakers (Realtek(R) Audio)), or empty / default for the system default device, which follows the Windows default. |
-| Speakers | [`audio_channels`](../../totk.ini.example#L1040) | choice | stereo | Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). |
+| Output device | [`audio_device`](../../totk.ini.example#L1048) | choice | default | Output device: its name as the Sound tab of the menu lists it (SDL's name, e.g. Speakers (Realtek(R) Audio)), or empty / default for the system default device, which follows the Windows default. |
+| Speakers | [`audio_channels`](../../totk.ini.example#L1044) | choice | stereo | Speakers: stereo, 5.1 or auto (5.1 when the Windows speaker setup has six or more channels, stereo otherwise). |
 | **Turn off a sound** | | | | |
-| Mute pickup chime | [`mute_pickup_chime`](../../totk.ini.example#L1021) | on/off | 0 | Mute the item pickup chime (1 = muted): weapons, items and small keys. |
-| Mute talk cue | [`mute_talk_cue`](../../totk.ini.example#L1023) | on/off | 0 | Mute the cue when you press A to talk to someone (1 = muted). |
-| Mute action cue | [`mute_action_cue`](../../totk.ini.example#L1026) | on/off | 0 | Mute the cue of every other A-button action (1 = muted): open, examine, take, sit, pray and the rest. |
-| Mute dialogue clicks | [`mute_dialogue_cue`](../../totk.ini.example#L1031) | on/off | 0 | Mute the dialogue clicks (1 = muted): A to go on to the next line of a conversation, and choosing a reply. |
-| Mute pouch-full cue | [`mute_pouch_full_cue`](../../totk.ini.example#L1029) | on/off | 0 | Mute the refusal sound when an item cannot be picked up because its pouch is full (1 = muted), the weapon, bow and shield pouches included. |
-| Mute heart refill sounds | [`mute_heart_refill`](../../totk.ini.example#L1034) | on/off | 0 | Mute the sound of hearts filling up (1 = muted), extra hearts and broken hearts coming back included. |
-| Mute heart loss sounds | [`mute_heart_loss`](../../totk.ini.example#L1037) | on/off | 0 | Mute the sound of hearts broken by gloom (1 = muted). |
+| Mute pickup chime | [`mute_pickup_chime`](../../totk.ini.example#L1025) | on/off | 0 | Mute the item pickup chime (1 = muted): weapons, items and small keys. |
+| Mute talk cue | [`mute_talk_cue`](../../totk.ini.example#L1027) | on/off | 0 | Mute the cue when you press A to talk to someone (1 = muted). |
+| Mute action cue | [`mute_action_cue`](../../totk.ini.example#L1030) | on/off | 0 | Mute the cue of every other A-button action (1 = muted): open, examine, take, sit, pray and the rest. |
+| Mute dialogue clicks | [`mute_dialogue_cue`](../../totk.ini.example#L1035) | on/off | 0 | Mute the dialogue clicks (1 = muted): A to go on to the next line of a conversation, and choosing a reply. |
+| Mute pouch-full cue | [`mute_pouch_full_cue`](../../totk.ini.example#L1033) | on/off | 0 | Mute the refusal sound when an item cannot be picked up because its pouch is full (1 = muted), the weapon, bow and shield pouches included. |
+| Mute heart refill sounds | [`mute_heart_refill`](../../totk.ini.example#L1038) | on/off | 0 | Mute the sound of hearts filling up (1 = muted), extra hearts and broken hearts coming back included. |
+| Mute heart loss sounds | [`mute_heart_loss`](../../totk.ini.example#L1041) | on/off | 0 | Mute the sound of hearts broken by gloom (1 = muted). |
 
 ## Language
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Menu language | [`menu_lang`](../../totk.ini.example#L978) | choice | en | Language of the settings menu and the overlay: en, ru, pt-BR, zh-Hans, de, fr, es, it, nl, ja, ko or vi, or the @language of a translation file in the lang folder (docs/translating.md). |
-| Game language | [`lang`](../../totk.ini.example#L972) | choice | en-US | Language: a Windows locale such as de-DE, or a Switch code (en-US, ja, zh-Hant, ...). |
+| Menu language | [`menu_lang`](../../totk.ini.example#L982) | choice | en | Language of the settings menu and the overlay: en, ru, pt-BR, zh-Hans, de, fr, es, it, nl, ja, ko or vi, or the @language of a translation file in the lang folder (docs/translating.md). |
+| Game language | [`lang`](../../totk.ini.example#L976) | choice | en-US | Language: a Windows locale such as de-DE, or a Switch code (en-US, ja, zh-Hant, ...). |
 
 ## Menu look
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Menu theme | [`menu_theme`](../../totk.ini.example#L958) | choice | default | Settings menu colour palette: default (black pyramid: charcoal stone on royal blue with gold accents), zonai (deep slate with emerald and gold), sheikah (midnight navy with cyan and amber), blood_moon (obsidian with crimson and warm ivory), light (warm parchment with dark ink), rk (the Ryan Keijzer channel logo: outline black and hair brown with the logo's teal), or custom (your own colours from menu_colors). |
+| Menu theme | [`menu_theme`](../../totk.ini.example#L962) | choice | default | Settings menu colour palette: default (black pyramid: charcoal stone on royal blue with gold accents), zonai (deep slate with emerald and gold), sheikah (midnight navy with cyan and amber), blood_moon (obsidian with crimson and warm ivory), light (warm parchment with dark ink), rk (the Ryan Keijzer channel logo: outline black and hair brown with the logo's teal), or custom (your own colours from menu_colors). |
 | Menu font | [`menu_font`](../settings.md#paths-and-files) | choice |  | The font that draws the menu: a .ttf or .otf file from the fonts folder next to totk.exe, by file name (or pick it on the General tab). |
 | **Background picture** | | | | |
-| Background image | [`menu_bg`](../../totk.ini.example#L950) | choice | off | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
-| ↳ Fit | [`menu_bg_fit`](../../totk.ini.example#L951) | choice | cover | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
-| ↳ Darken | [`menu_bg_dim`](../../totk.ini.example#L952) | slider | 40 | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
-| ↳ Blur | [`menu_bg_blur`](../../totk.ini.example#L953) | slider | 0 | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
+| Background image | [`menu_bg`](../../totk.ini.example#L954) | choice | off | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
+| ↳ Fit | [`menu_bg_fit`](../../totk.ini.example#L955) | choice | cover | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
+| ↳ Darken | [`menu_bg_dim`](../../totk.ini.example#L956) | slider | 40 | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
+| ↳ Blur | [`menu_bg_blur`](../../totk.ini.example#L957) | slider | 0 | Settings menu background: a picture of your own behind the menu (F1 / Esc) while it is open. |
 
 ## General
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
 | **Updates** | | | | |
-| Automatic updates | [`auto_update`](../../totk.ini.example#L1000) | on/off | 0 | 1: each start asks GitHub for a newer release of this port and downloads its small update in the background; the start after that installs it (the setup window rebuilds the game, then starts it again). |
-| Discord Rich Presence | [`discord_rpc`](../../totk.ini.example#L984) | on/off | 0 | Rich Presence: "Playing TotK Recomp" with the play time in your Discord status while the game runs, through the local IPC of a running Discord client. |
+| Automatic updates | [`auto_update`](../../totk.ini.example#L1004) | on/off | 0 | 1: each start asks GitHub for a newer release of this port and downloads its small update in the background; the start after that installs it (the setup window rebuilds the game, then starts it again). |
+| Discord Rich Presence | [`discord_rpc`](../../totk.ini.example#L988) | on/off | 0 | Rich Presence: "Playing TotK Recomp" with the play time in your Discord status while the game runs, through the local IPC of a running Discord client. |
 | Keep running out of focus | [`assume_focus`](../../totk.ini.example#L298) | on/off | 1 | 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is in front again. |
 
 ## Problem reports
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Problem recorder | [`problem_rec`](../../totk.ini.example#L1695) | on/off | 0 | Problem recorder: keeps the last 20 seconds of picture (854x480, 15 frames a second) and sound in memory, so a problem report (Ctrl+F8, or F1 > Advanced > Save problem report) holds a video of what went wrong. |
+| Problem recorder | [`problem_rec`](../../totk.ini.example#L1699) | on/off | 0 | Problem recorder: keeps the last 20 seconds of picture (854x480, 15 frames a second) and sound in memory, so a problem report (Ctrl+F8, or F1 > Advanced > Save problem report) holds a video of what went wrong. |
 
 ## Advanced
 
@@ -101,11 +101,11 @@
 | Dynamic alpha to coverage | [`vk_dyn_a2c`](../../totk.ini.example#L262) | choice | 1 | Dynamic alpha to coverage, 0 or 1. |
 | Pin subgroup size | [`vk_subgroup_pin`](../../totk.ini.example#L267) | on/off | 1 | Pin the shader subgroup size to 32 when the GPU allows it. |
 | **Diagnostics** (closed until opened) | | | | |
-| Trace | [`trace`](../../totk.ini.example#L1687) | row | perf | Extra lines in the log, comma separated: svc, host, ipc, fs, gfx, perf, sched, audio, present or all. |
-| Flight recorder | [`flight`](../../totk.ini.example#L1690) | on/off | 0 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
-| Freeze threshold (ms) | [`flight_spike_ms`](../../totk.ini.example#L1691) | slider | 100 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
-| GPU pass marks | [`pass_crumbs`](../../totk.ini.example#L1699) | choice | 1 | GPU pass marks: after a GPU crash (device lost) the log names the render pass or dispatch the GPU had started and the last one it finished. |
-| Input record | [`input_record`](../../totk.ini.example#L1360) | row | input.txt | Write the input of this run to a file that replays as a script (docs/controls.md, "Scripted input"). |
+| Trace | [`trace`](../../totk.ini.example#L1691) | row | perf | Extra lines in the log, comma separated: svc, host, ipc, fs, gfx, perf, sched, audio, present or all. |
+| Flight recorder | [`flight`](../../totk.ini.example#L1694) | on/off | 0 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
+| Freeze threshold (ms) | [`flight_spike_ms`](../../totk.ini.example#L1695) | slider | 100 | Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of totk.exe when a frame takes longer than flight_spike_ms (0 to 60000). |
+| GPU pass marks | [`pass_crumbs`](../../totk.ini.example#L1703) | choice | 1 | GPU pass marks: after a GPU crash (device lost) the log names the render pass or dispatch the GPU had started and the last one it finished. |
+| Input record | [`input_record`](../../totk.ini.example#L1364) | row | input.txt | Write the input of this run to a file that replays as a script (docs/controls.md, "Scripted input"). |
 
 ---
 

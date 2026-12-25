@@ -651,6 +651,10 @@
 # gtao_strength = 100                # 0 to 200 %
 # gtao_radius = 1.0                  # 0.2 to 3.0 m
 # gtao_debug = 0                     # 1 = render denoised AO factor in greyscale
+# The game's own ambient occlusion, percent of it kept (Lighting tab, live): the game works it out at quarter size, and
+# at high resolutions it can leave dark edges and flicker on far buildings. 0 turns it off, so XeGTAO or the ray-traced
+# ambient occlusion can take its place; 100 is the game as it is.
+# game_ao = 100
 # Pre-HUD SMAA anti-aliasing and sharp SSAA downscale filter (Screen tab, live):
 # smaa = off                         # off, low, medium, high, ultra (runs before HUD)
 # Hardware Vulkan MSAA (Screen tab, live; yields when DLSS/FSR temporal upscaler is active):
@@ -1887,6 +1891,11 @@
 # by itself in the Depths or at night. Kept in the profile folder (armor-sets.txt). Game versions 1.2.1 and 1.4.3.
 # Off by default; changes while the game runs take effect at once.
 # armor_sets = 0
+# Outfits page (Game > Outfits): what the code and the picture card of a shared outfit carry beside its pieces, and the
+# creator's name on them (empty: none). outfit_colors are ZGW's skin, hair, eye and nail colors.
+# outfit_dyes = 1
+# outfit_colors = 1
+# outfit_creator = Link
 # For tests: the height below which armor_sets counts Link as in the Depths (default -250).
 # armor_depths_y = -250
 # Travel to map stamps: on the map, hold the left stick click (Left Ctrl) and press A on a stamp or pin to fast-travel

@@ -22,9 +22,11 @@ Windows is the supported platform. Each release also has an experimental, untest
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-## What's in 1.9.0
+## What's in 1.9.1
 
 [Full changelog](CHANGELOG.md) · [Compatibility requests](ROADMAP.md#compatibility-requests)
+
+1.9.1 repairs Setup on Linux and in-game updates that got stuck. New since 1.8.0:
 
 - **[A new settings menu](docs/menu.md):** tabs along the top, one page per subject, and the game in view while you change it.
 - **[Fog, sky, water and weather](docs/settings-menu/graphics.md#sky-and-weather)** you can shape: volumetric fog, wet ground,
@@ -35,7 +37,7 @@ Windows is the supported platform. Each release also has an experimental, untest
 - **[Movement, dyes and teleport](docs/settings-menu/game.md):** set Link's speeds and size, dye any outfit, save your own places.
 
 > [!NOTE]
-> Update with Setup or from inside the game. The first update to 1.9.0 builds the game's code again, which takes about as long
+> Update with Setup or from inside the game. The first update from 1.8.0 or earlier builds the game's code again, which takes about as long
 > as a first install.
 
 <details>
@@ -64,7 +66,7 @@ Windows is the supported platform. Each release also has an experimental, untest
 > **F1 → Graphics → Ray tracing**, choose **Low** and restart. Then switch levels while playing.
 > [Compare the levels](docs/settings-gallery.md#hardware-ray-tracing)
 
-**Settings gallery** · [Released 1.9.0 menu](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/v1.9.0/docs/settings-gallery.md) · [Current development menu](docs/settings-gallery.md)
+**Settings gallery** · [Released 1.9.1 menu](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/v1.9.1/docs/settings-gallery.md) · [Current development menu](docs/settings-gallery.md)
 
 Press **Ctrl+F** to search every page.
 
@@ -187,7 +189,7 @@ your antivirus on.
 
 | | |
 |---|---|
-| **Current release** | [What's in 1.9.0](#whats-in-190) · [Download][latest-release] · [Release history](CHANGELOG.md) |
+| **Current release** | [What's in 1.9.1](#whats-in-191) · [Download][latest-release] · [Release history](CHANGELOG.md) |
 | **Stable** | The port itself and everything listed under [Also included](#also-included). |
 | **Experimental** | The graphics suite: expect visual bugs, and read the [known issues](docs/graphics-suite.md#known-issues) before turning anything on. |
 | **On by default** | The port's fixes, Descend, the higher Ultrahand part limit and muting in the background. First person, flowing garments, DualSense triggers, durability numbers, ray tracing and cheats start off. |

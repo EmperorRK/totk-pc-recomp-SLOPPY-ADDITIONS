@@ -188,6 +188,7 @@ const char *search_aliases(const char *key) {
         {"TOTK_DRAW_DISTANCE", "view distance lod pop in pop-in draw distance"},
         {"TOTK_GRASS_RANGE", "grass foliage distance"},
         {"TOTK_GTAO_QUALITY", "ambient occlusion ao gtao"},
+        {"TOTK_GAME_AO", "ambient occlusion ao ssao game black lines distant buildings"},
         {"TOTK_RT_PRESET", "ray tracing raytracing rtx rt rtgi global illumination preset"},
         {"TOTK_HWRT", "ray tracing raytracing rtx rt rtao"},
         {"TOTK_SSR_QUALITY", "reflections ssr"},

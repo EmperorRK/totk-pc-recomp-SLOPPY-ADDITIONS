@@ -134,6 +134,13 @@ static unsigned char *shrink(const unsigned char *src, int sw, int sh, int dw, i
     return dst;
 }
 
+unsigned char *menu_image_shrink(const unsigned char *rgba, int w, int h, int to_w, int to_h) { return shrink(rgba, w, h, to_w, to_h); }
+
+unsigned char *menu_image_load(const unsigned char *data, size_t n, int *w, int *h) {
+    int channels;
+    return n < 0x7fffffff ? stbi_load_from_memory(data, (int)n, w, h, &channels, 4) : NULL;   // stb_image's own malloc is free()'s
+}
+
 // One box pass of radius r along a line of n pixels, stride apart (4 channels), edges clamped, into tmp then back.
 static void box_line(unsigned char *line, size_t stride, int n, int r, unsigned char *tmp) {
     unsigned sum[4] = {0, 0, 0, 0};
@@ -384,7 +391,7 @@ VkDescriptorSet menu_texture(MenuTextureId id, const MenuTarget *t, const unsign
         if (!tex_upload(t, pixels, width, height, tex)) {
             tex_free(tex);
             tex.failed = true;
-            rt_log("menu: upload of the %s texture failed", id == MENU_TEX_ART ? "letters and signs" : id == MENU_TEX_EFFECTS ? "effects" : "armor");
+            rt_log("menu: upload of the %s texture failed", id == MENU_TEX_ART ? "letters and signs" : id == MENU_TEX_EFFECTS ? "effects" : id == MENU_TEX_OUTFITS ? "outfit cards" : "armor");
         }
     }
     return tex.set;

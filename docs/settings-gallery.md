@@ -299,6 +299,12 @@ Open the inventory, then this menu, and choose **Edit with the mouse**. Drag a p
 to stretch it and save the result. **Layout** switches between your layouts and the game's own.
 [How to edit a layout](inventory-plus.md#move-and-stretch-the-inventorys-panels)
 
+### Outfits
+
+[![Outfits page](images/tabs/outfits.png)](images/tabs/outfits.png)
+
+Make an outfit card, a portrait of Link that carries the outfit in the strip along its bottom edge, or copy the outfit as an `OUTFIT1:` code. The name, creator and note go along, and so do the dyes and ZGW's body colors if you choose. Paste a card or code, or pick one from the outfits folder, then try it on in the inventory, put it on or save it as an armor set. *Share on Discord* copies the card for the server's outfit forums. [Rows and defaults](settings-menu/game.md#outfits) · [Guide](outfits.md)
+
 ### HUD
 
 [![HUD page](images/tabs/hud.png)](images/tabs/hud.png)
