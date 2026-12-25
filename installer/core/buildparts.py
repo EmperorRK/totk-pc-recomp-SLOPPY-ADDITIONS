@@ -359,7 +359,8 @@ class Compile(_Code):
 
     def key(self):
         kit = self.kit.source
-        return [cpu_level(), digest(kit / 'runtime', kit / 'tools/build_game.py', *map(Path, self.profile(kit)[1:])),
+        # The release too: the program holds the version the menu shows and the update check compares
+        return [cpu_level(), release_of(kit), digest(kit / 'runtime', kit / 'tools/build_game.py', *map(Path, self.profile(kit)[1:])),
                 digest(*(p for name in (*LIBRARIES, *XLATE) if (p := kit / 'bin' / name).is_file()))]
 
     def make(self, job):
@@ -372,6 +373,10 @@ class Compile(_Code):
                 raise
             self.without_mods(job, error)
             self.build(job)
+        if (job.folder / XLATE[0]).is_file() and digest(job.folder / XLATE[0]) != digest(kit / 'bin' / XLATE[0]):
+            # Another shader translator reads none of the old one's results: they would only take space
+            shutil.rmtree(job.folder / 'shader-cache', ignore_errors=True)
+            (job.folder / 'shader-prepared.bin').unlink(missing_ok=True)
         for source in (*(kit / 'bin' / name for name in (*LIBRARIES, *XLATE)), out / 'romfs-index.bin', out / 'totk.sym'):
             if source.is_file():        # the symbols name the place of a crash in a report
                 self.put(source, job.folder / source.name)
@@ -457,12 +462,20 @@ class Looks(_Build):
 
 
 class Shaders(_Build):
-    """Every shader made ready for this PC's graphics driver, so the game does not stop for them later."""
-    name, needs, heavy, optional = 'shaders', ('compile',), True, True
+    """Every shader made ready for this PC's graphics driver, so the game does not stop for them later.
+
+    The finished program makes them, but they do not depend on all of it: a mod with code or a release with another menu
+    keeps them."""
+    name, needs, after, heavy, optional = 'shaders', ('code-files', 'data'), ('compile',), True, True
     outputs = ('shader-prepared.bin', 'shader-cache/shader-cache.pack')
 
     def key(self):
-        return digest(self.kit.source / 'data/shader_list.tsv')
+        kit = self.kit.source
+        about = kit / 'runtime/shader-abi.sha256'       # one hash over what shaders and pipelines are made with
+        return digest(about if about.is_file() else kit / 'runtime', kit / 'data/shader_list.tsv',
+                      *(p for name in XLATE if (p := kit / 'bin' / name).is_file()),
+                      *(p for name in ('prepare_shaders.py', 'shader_census.py', 'pack_shader_cache.py')
+                        if (p := kit / 'tools' / name).is_file()))
 
     def make(self, job):
         code, last = self.kit.tool(job, 'tools/prepare_shaders.py', job.folder, '--version', self.tag, *self.paths(job),

@@ -82,6 +82,36 @@ class BuildTest(unittest.TestCase):
             self.assertEqual((new['tools/other.py'], (game / 'build-kit/tools/other.py').read_text()), (10 ** 18, 'b'))
             self.assertEqual(sorted(p.name for p in game.iterdir()), ['build-cache', 'build-kit'])
 
+    def test_shaders_stay_when_only_the_program_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kit, game = Path(tmp, 'kit'), Path(tmp, 'game')
+            for name in ('runtime/shader-abi.sha256', 'runtime/menu.c', 'data/shader_list.tsv', 'bin/' + buildparts.XLATE[0], 'VERSION'):
+                (kit / name).parent.mkdir(parents=True, exist_ok=True)
+                (kit / name).write_text('1')
+            part = buildparts.Shaders(buildparts.Kit(kit), '1.2.1', 'en-US')
+            self.assertNotIn('compile', part.needs)
+            self.assertIn('compile', part.after)
+            keys = []
+            for name in ('', 'runtime/menu.c', 'runtime/shader-abi.sha256', 'bin/' + buildparts.XLATE[0], 'data/shader_list.tsv'):
+                if name:
+                    (kit / name).write_text('2')
+                buildparts.digest.cache_clear()
+                keys.append(part.key())
+            self.assertEqual(keys[0], keys[1])
+            self.assertEqual(len(set(keys)), 4)
+
+    def test_a_new_version_alone_links_the_program_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp)
+            (kit / 'runtime').mkdir()
+            part = buildparts.Compile(buildparts.Kit(kit), '1.2.1', 'en-US', kit)
+            keys = []
+            for version in '12':
+                (kit / 'VERSION').write_text(version)
+                buildparts.digest.cache_clear()
+                keys.append(part.key())
+            self.assertNotEqual(*keys)
+
     def test_a_patch_folder_of_the_player_stays(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
