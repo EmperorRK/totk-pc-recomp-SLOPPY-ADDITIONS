@@ -392,12 +392,11 @@ static void outside(void *arg) {
     uint64_t seed = 77 + (uint64_t)n;
     char p[1300];
     profile_path(p, sizeof p, "outside", n, 0);
-    for (int k = 0; k < 14; k++) {
+    for (int k = 0; k < 14 || (last < 2 && k < 100); k++) {   // a busy computer gets to fewer saves in the time
         Process r = run("on", p, n % MODES, last + 1, 0);
-        plat_sleep_ms(20 + t_rand(&seed) % 700);
+        plat_sleep_ms(20 + t_rand(&seed) % 700 + (k > 14 ? 100 * (k - 14) : 0));
         stop(r);
         int code = ended(r);
-        __atomic_store_n(&job_code[n * 20 + k], code, __ATOMIC_RELAXED);
         r = run("look", p, n % MODES, 0, 0);   // in a process of its own: the test's switches are one for all threads
         int g = ended(r) - 100;
         CHECK(code == KILLED && g >= last, "profile %d, time %d: exit %d, generation %d after %d", n, k, code, g, last);
@@ -417,8 +416,8 @@ static void any_moment(int unused) {
         t[i] = plat_thread_new(outside, (void *)(intptr_t)i, "outside");
     }
     for (int i = 0; i < 8; i++) plat_thread_join(t[i]), saves += job[i].step;
-    CHECK(saves > 12, "%d saves", saves);
-    printf("ended from outside: 112 times during %d saves\n", saves);
+    CHECK(saves > 15, "%d saves", saves);
+    printf("ended from outside, over and over, during %d saves\n", saves);
 }
 
 // ---- changes to the disk that fail: the save stays whole, the next commit makes up for it
