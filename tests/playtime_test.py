@@ -111,9 +111,9 @@ class Player:
         exists = self.file.name in self.on_disk
         if profile is None:
             profile = self.folder.as_posix()
-            if self.fail == 'open' or self.held == self.file or (exists and found is None):
+            if self.fail == 'open' or self.held == self.file or (exists and found is None and platform_layer.WIN):
                 pass                                    # it is there and cannot be read
-            elif not exists:
+            elif not exists or found is None:           # Linux: the platform layer opens files only, a folder is none
                 self.known = True
             elif self.fail == 'read' and found:
                 pass

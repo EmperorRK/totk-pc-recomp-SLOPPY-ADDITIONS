@@ -56,8 +56,8 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         temp = Path(temp).resolve()
         mount, base = temp / 'a mount', temp / 'player'
-        files = {mount / 'AppRun': APPRUN, mount / 'installer/__init__.py': '', mount / 'probe.py': PYTHON3,
-                 mount / 'python/bin/python3': f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{(mount / "probe.py").as_posix()}" '
+        files = {mount / 'AppRun': APPRUN, mount / 'installer/__init__.py': '', temp / 'probe/probe.py': PYTHON3,
+                 mount / 'python/bin/python3': f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" "{(temp / "probe/probe.py").as_posix()}" '
                                                f'"{mount.as_posix()}" "$@"\n'}
         # MSYS2_ARG_CONV_EXCL: Git Bash leaves arguments that look like paths alone
         env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')} | {'PYTHONUSERBASE': str(base), 'MSYS2_ARG_CONV_EXCL': '*'}

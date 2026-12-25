@@ -31,6 +31,7 @@ GUARDED = {
 NEWER = frozenset('''
     andn bextr blsi blsmsk blsr bzhi lzcnt mulx pdep pext rorx sarx shlx shrx movbe adcx adox
     aesdec aesdeclast aesenc aesenclast aesimc aeskeygenassist pclmulqdq
+    pclmullqlqdq pclmulhqlqdq pclmullqhqdq pclmulhqhqdq
     sha1msg1 sha1msg2 sha1nexte sha1rnds4 sha256msg1 sha256msg2 sha256rnds2 rdrand rdseed
 '''.split())
 OLD_WITH_V = ('verr', 'verw')
