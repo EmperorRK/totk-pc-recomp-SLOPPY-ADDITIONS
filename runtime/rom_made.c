@@ -366,6 +366,8 @@ void rom_made_rest(void) {
     hidden_elements();
     change(NAMES("Pack/Actor/Npc_AncientAssistant003.pack.zs"), house_shop_build, "house", "Dream Home room stock",
            "the shop keeps its stock");
+    change(NAMES("Event/EventFlow/Npc_AncientAssistant003.110.bfevfl.zs", "Event/EventFlow/Npc_AncientAssistant003.bfevfl.zs"),
+           dream_home_flow_build, "house", "Dream Home shop's room limit", "the shop gives out 15 rooms at most");
     change(NAMES(PLAYER), player_fade_build, "camera", "player stays visible near the camera",
            "the player fades near the camera as in the game");
     change(NAMES("Event/EventFlow/DmF_SY_WarpIn.110.bfevfl.zs", "Event/EventFlow/DmF_SY_WarpIn.bfevfl.zs"),

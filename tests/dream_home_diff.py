@@ -2,6 +2,7 @@
 
 usage: dream_home_diff.py <main> [<main> ...]     (needs unicorn; main of 1.2.1 or 1.4.3, read only)
 
+Every loop over the rooms that counts in bytes must be one of the patch sites or lie in the code they replace.
 Each function takes the place of a stretch of the game's code. For random houses the test runs that stretch in Unicorn
 and the function here, then compares where they go on, the registers used from there on and the whole controller. The C
 part also fills a house with 128 rooms and walks every loop over it.
@@ -9,6 +10,7 @@ part also fills a house with 128 rooms and walks every loop over it.
 import argparse
 import ctypes
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -57,6 +59,21 @@ AGAIN = [('find20', {121: (0x15a4eb4, 20, {0x15a4ed8: (1,), 0x15a51a8: ()}),
 # 1.4.3 returns "none" from two places in each lookup, the second one past the instruction that clears w0
 SAME = {0x1b45160: 0x1b4515c, 0x1b458e0: 0x1b458dc, 0x1b45c90: 0x1b45c5c}
 
+# the controller's constructor on 1.4.3 makes the first 15 rooms in a loop; host_init copies one of them for the others
+MAKES_ROOMS = {0x19592d8}
+
+
+def loops_covered(image):
+    """Every loop over the rooms that counts in bytes (cmp x, #15 * 0xa8) is a site or lies in code we replace."""
+    text = (ROOT / f'recomp/patches-v{VERSION}.txt').read_text(encoding='utf-8')
+    sites = {int(at, 16) for at in re.findall(r'^site dream_home main (\w+)', text, re.M)}
+    replaced = [(s[VERSION][0], min(s[VERSION][2])) for _, s in list(INLINE.items()) + AGAIN if VERSION in s]
+    size = image.text[1] & ~3
+    loops = [4 * i for i, (word,) in enumerate(struct.iter_unpack('<I', image.image[:size]))
+             if word & 0xfffffc1f == 0xf1000000 | 15 * 0xa8 << 10 | 31]
+    left = [at for at in loops if at not in sites | MAKES_ROOMS and not any(a <= at < b for a, b in replaced)]
+    assert len(loops) > 4 and not left, f'1.{VERSION}: these loops still end at 15 rooms: {[hex(at) for at in left]}'
+
 
 def branch(name, regs):
     """Which of the ends the site's last instruction takes after the function: 0 the first, 1 the second."""
@@ -89,6 +106,7 @@ def check(main):
     global VERSION
     image = Nso(main)
     VERSION = BUILDS[image.build_id[:16]]
+    loops_covered(image)
     late = VERSION == 143
     # The connections' load loop: 1.2.1 has turned x19 into the list's address (add x19, x19, #0x9f8), 1.4.3 still reads
     # the list from the controller (ldr w10, [x19, #0x9f8]). link_ctrl in dream_home.c and host_check rely on it.
@@ -210,6 +228,8 @@ def check(main):
               f'{sum(VERSION in s for _, s in list(INLINE.items()) + AGAIN)} stretches of code, {ROUNDS} houses each: '
               'the same as the game\'s; 128 rooms filled, counted, found and cleared')
         ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(dll._handle))
+        k.VirtualFree.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint]
+        assert k.VirtualFree(SPACE, 0, 0x8000)   # the next version's house goes to the same address
 
 
 # Where the replaced code finds the links of the rooms' pieces, as the code before it put them

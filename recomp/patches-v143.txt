@@ -1780,6 +1780,7 @@ site dream_home main 1b47288 52800068 1400002f   # ... yes
 site dream_home main 1b47370 f1003e9f @call:main+3adf540 f1003e9f   # step: previews to actors
 site dream_home main 1b47a88 71003e9f @call:main+3adf540 71003e9f   # step: actors to wait for
 site dream_home main 1b47aec 71003eff @call:main+3adf570 71003eff   # step: actors to previews
+site dream_home main 1b47e48 f127635f @call:main+3adf650 f127635f   # step: rooms just taken out, whose piece is to make
 site dream_home main 1b47b94 71003d3f 7102453f   # step: a connection's first room
 site dream_home main 1b47ba0 71003d1f 7102451f   # step: its second room
 site dream_home main 1b48300 71003eff @call:main+3adf570 71003eff   # step: previews to make

@@ -370,7 +370,12 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             return 0;
         }
         if (is_gbuffer(ex, &g)) {
-            vk_color_alias_begin_frame();
+            // The exec helper owns the scan-only alias flag and handles sequential/direct resets.
+            int due = ex->plan_pass_start ? vk_exec_color_alias_reset_plan(ex) : 0;
+            if (due) {
+                memset(j, 0, sizeof *j);
+                j->kind = VK_JOB_COLOR_ALIAS_RESET;
+            }
             __atomic_store_n(&S.after_tonemap, 0, __ATOMIC_RELEASE);
             S.pending = 0;
             S.late_c4 = 0;
@@ -393,7 +398,7 @@ int vk_scene_plan(const VkExec *ex, int pass, VkExecJob *j) {
             // are drawn once, before the first lighting pass, and stay those of the frame.
             if (!S.lit) S.lamps = S.interior = (VkExecTarget){0};
             S.cam_done = 0;
-            return 0;
+            return due;
         }
         // The standalone full-size R32F linearise pass right after a six-slot G-buffer pass
         if (vk_pass_is_linear_depth(ex, &S.scene)) {
@@ -709,6 +714,10 @@ static int vk_scene_any_fx_active(void) {
 }
 
 void vk_scene_exec(VkExec *ex, const VkExecJob *j) {
+    if (j && j->kind == VK_JOB_COLOR_ALIAS_RESET) {
+        vk_color_alias_begin_frame();
+        return;
+    }
     if (j && j->kind == VK_JOB_SCENE_LATE) {
         vk_exec_barrier(ex);
         for (size_t i = 0; i < sizeof late / sizeof late[0]; i++) late[i].exec(ex, j);
