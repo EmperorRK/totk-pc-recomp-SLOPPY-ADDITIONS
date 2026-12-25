@@ -3,7 +3,7 @@
 - Interference: thread A loads X exclusively, thread B stores to it with its own exclusive pairs, then A stores
   exclusive. On ARM that store fails whenever B stored. Run for the 32-bit, 64-bit and 128-bit pair forms:
   - X->Y (B changes the value once) must fail, and fails the test if it succeeds.
-  - X->Y->X (ABA, B puts the old value back) is reported, not checked. The monitor in runtime/cpu.h (EXCL, stxp128)
+  - X->Y->X (ABA, B puts the old value back) is reported, not checked. The monitor in runtime/cpu_atomic.h (stxN, stxp128)
     is a compare-and-swap against the loaded value, so it cannot see a store that left the value as it was. A store
     generation that would see it was closed in PR #868: no TotK symptom traces to ABA, and its host-wide counter on
     every successful store exclusive is one cache line all cores contend for. A succeeding ABA store is printed as
