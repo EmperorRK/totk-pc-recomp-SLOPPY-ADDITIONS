@@ -18,7 +18,7 @@ HARNESS = r'''
 #include <string.h>
 
 enum { NVN_FORMAT_RGBA8 = 1, NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET = 2 };
-enum { EAGER_OFF, EAGER_ON, EAGER_CHECK, WB_SMALL_DEFAULT = 65536, WB_RUN = 16 };
+enum { EAGER_OFF, EAGER_ON, WB_SMALL_DEFAULT = 65536, WB_RUN = 16 };
 static int wb_eager = EAGER_ON, small_pending, wb_trace, vk_ahead_on;
 static int wb_grass_lag = 1;
 #define RT_KNOB_ON(mode) (mode)
@@ -56,11 +56,13 @@ static int nowned = 1;
 static uint64_t max_owned;
 
 // A frame number stands in for the contents of a tightly packed map.
+typedef struct { unsigned n; } VkcBox;
 typedef struct {
-    struct { unsigned row, wb, img, nz; } g;
-    struct { unsigned ib, slice; uint8_t *stg; } t;
-    int r;
-} EagerPart;
+    VkcBox box;
+    struct { unsigned comp; } form;
+    unsigned row, slice;
+    uint8_t *map;
+} VktRead;
 SNAPSHOT
 static uint64_t guard;
 static uint64_t nvn_sync_ahead_guard(void) { return guard; }
@@ -78,7 +80,7 @@ static int vk_mem_changed(uint64_t addr, uint64_t size, uint32_t since, uint32_t
 #define VK_SUCCESS 0
 static int invalidate_result;
 #define vmaInvalidateAllocation(...) invalidate_result
-static int storage_texels(const tex_t *t, const void *g, const void *r, uint8_t *mem, int write, int fast) {
+static int vkc_box_store(const tex_t *t, const VkcBox *b, uint8_t *mem, size_t row, size_t img, int write, int fast) {
     assert(t == &map.t && write);
     guest = *mem;
     generation++;
@@ -97,7 +99,7 @@ PRODUCTION
 
 static void render(unsigned frame) {
     static struct EagerSnap snapshots[2];
-    static EagerPart parts[2];
+    static VktRead parts[2];
     gfx_counters.frames = map.run_frame = frame;
     map.gpu_fence = map.wr_fence = guard = frame * 2;
     map.gpu_gen = generation;
@@ -108,7 +110,7 @@ static void render(unsigned frame) {
     if (!map.eager) map.eager = &snapshots[slot];
     assert(map.eager != map.previous);
     pixels[slot] = frame;
-    parts[slot] = (EagerPart){.g = {.row=1, .wb=1, .img=1, .nz=1}, .t = {.slice=1, .stg=&pixels[slot]}};
+    parts[slot] = (VktRead){.box = {.n=1}, .row=1, .slice=1, .map=&pixels[slot]};
     *map.eager = (struct EagerSnap){.frame=frame, .value=guard, .gen=generation, .np=1, .p=&parts[slot]};
 }
 
@@ -165,10 +167,6 @@ int main(void) {
     eager_rotate_grass(&other);
     assert(other.eager == map.eager);
     other.t.d = map.t.d;
-    wb_eager = EAGER_CHECK;
-    eager_rotate_grass(&other);
-    assert(other.eager == map.eager);
-    wb_eager = EAGER_ON;
     wb_grass_lag = 0;
     eager_rotate_grass(&other);
     assert(other.eager == map.eager);

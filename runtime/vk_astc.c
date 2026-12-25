@@ -7,8 +7,7 @@
 //
 // TOTK_ASTC = auto (default): native when the device reports textureCompressionASTC_LDR and the format's features,
 // else gpu. gpu: compute decode into RGBA8 (runtime/shaders/astc_decode.comp). native: like auto, but logs when the
-// device cannot. cpu: astc_decode_ldr_mt on the uploading thread, as before. check: gpu, and every upload is also
-// decoded on the CPU and compared (waits for the GPU; for testing only).
+// device cannot. cpu: astc_decode_ldr_mt on the uploading thread, as before.
 //
 // The decode is recorded into the upload batch (vk_memory.c) in chunks of at most 32 MiB of texels: a chunk's raw
 // blocks go from staging to a device-local scratch buffer, its dispatches write RGBA8 texels behind them, and a
@@ -349,7 +348,7 @@ static int create_bc_pipeline(VkCtx *c) {
 static int native_device(VkCtx *c) { return c->has_astc_ldr; }
 
 static const char *mode_name(int m) {
-    return m == VK_ASTC_CPU ? "cpu" : m == VK_ASTC_GPU ? "gpu" : m == VK_ASTC_NATIVE ? "native" : "check";
+    return m == VK_ASTC_CPU ? "cpu" : m == VK_ASTC_GPU ? "gpu" : "native";
 }
 
 int vk_astc_mode(void) {
@@ -364,14 +363,14 @@ int vk_astc_mode(void) {
     if (G.mode < 0) {
         const char *e = cfg_value("TOTK_ASTC");
         int want = !strcmp(e, "auto") ? -1 : !strcmp(e, "cpu") ? VK_ASTC_CPU : !strcmp(e, "gpu") ? VK_ASTC_GPU
-                 : !strcmp(e, "native") ? VK_ASTC_NATIVE : !strcmp(e, "check") ? VK_ASTC_CHECK : -2;
-        if (want == -2) rt_log("vk: TOTK_ASTC=%s is not cpu, gpu, native, check or auto: auto", e), want = -1;
+                 : !strcmp(e, "native") ? VK_ASTC_NATIVE : -2;
+        if (want == -2) rt_log("vk: TOTK_ASTC=%s is not cpu, gpu, native or auto: auto", e), want = -1;
         if ((want == -1 || want == VK_ASTC_NATIVE) && native_device(c)) m = VK_ASTC_NATIVE;
         else {
             if (want == VK_ASTC_NATIVE) rt_log("vk: TOTK_ASTC=native: the device lacks textureCompressionASTC_LDR; gpu");
-            m = want == VK_ASTC_CPU ? VK_ASTC_CPU : want == VK_ASTC_CHECK ? VK_ASTC_CHECK : VK_ASTC_GPU;
+            m = want == VK_ASTC_CPU ? VK_ASTC_CPU : VK_ASTC_GPU;
         }
-        if ((m == VK_ASTC_GPU || m == VK_ASTC_CHECK || m == VK_ASTC_NATIVE) && !G.pipe && !G.failed &&
+        if (m != VK_ASTC_CPU && !G.pipe && !G.failed &&
             !create_pipeline(c)) {
             G.failed = 1;
             rt_log("vk: ASTC compute decoder unavailable on %s: ASTC decodes on the CPU", c->props.deviceName);
@@ -398,7 +397,7 @@ int vk_astc_native(VkFormat astc_format) {
 
 int vk_astc_gpu(void) {
     int m = vk_astc_mode();
-    if (m == VK_ASTC_GPU || m == VK_ASTC_CHECK) return 1;
+    if (m == VK_ASTC_GPU) return 1;
     if (m != VK_ASTC_NATIVE) return 0;
     plat_mutex_lock_shared(&g_lock);   // native mode, a format the device lacks: the decoder when it exists
     int ok = G.pipe != VK_NULL_HANDLE;

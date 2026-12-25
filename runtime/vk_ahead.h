@@ -17,7 +17,7 @@ extern int vk_ahead_on;
 // The in-place form's switches, read once by vk_ahead_init; every guard is 0 without lag. A/B: TOTK_SYNC_AHEAD_<NAME>.
 // msync: the mirror syncs copy the synced pages into staging on the CPU at submit (vk_memory.c vk_mem_mirror_prologue);
 // wbmerge: every GPU write into a mirror goes back through the word merge, not only a shader's (vk_memory.c gpu_wrote);
-// deswz: a texture re-uploaded after the CPU rewrote it takes the CPU deswizzle (vk_texture.c upload_gpu); reads: an
+// deswz: a texture re-uploaded after the CPU rewrote it takes the CPU deswizzle (vk_texmove.c fill); reads: an
 // invalidate of a range not read lately waits for the pending GPU write into it (vk_memory.c vk_mem_shadow_read);
 // oneshot: a one-off small target is waited for, up to its value (vk_ahead_oneshot); queries (default 0): so is a
 // samples-passed report; parts: the mirror ranges a part of a submission wrote are merged back at the part's end, and
