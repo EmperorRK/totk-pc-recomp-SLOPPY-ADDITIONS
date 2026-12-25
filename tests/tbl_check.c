@@ -1,4 +1,4 @@
-// runtime/simd.h sv_tbl (TBL/TBX) against the byte loop it replaces: for 1-4 table registers, TBL and TBX, the 8- and
+// runtime/simd.h sv_tbl (TBL/TBX) against a byte loop: for 1-4 table registers, TBL and TBX, the 8- and
 // 16-byte forms, every index byte value in every lane position, with random tables, destinations and other index
 // bytes, and with register numbers that wrap past V31 or alias the destination. Built and run by tests/tbl_check.py,
 // also with RT_VLOCALS (registers split between the local array and the Cpu). Prints the first mismatches and exits
@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "simd.h"
+#include "cpu.h"
 
 static uint64_t rng = 0x9E3779B97F4A7C15ull;
 static uint64_t next(void) {
@@ -14,7 +14,7 @@ static uint64_t next(void) {
     return rng;
 }
 
-// The byte loop sv_tbl had before the PSHUFB form, on a plain register file.
+// The manual's definition, byte by byte, on a plain register file.
 static void ref_tbl(u128 *v, int Q, int len, int tbx, int d, int n, int m) {
     uint8_t tab[64], idx[16], o[16], r[16] = {0};
     for (int i = 0; i <= len; i++) memcpy(tab + 16 * i, &v[(n + i) & 31], 16);

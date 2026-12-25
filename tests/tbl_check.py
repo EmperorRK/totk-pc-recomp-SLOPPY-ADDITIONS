@@ -1,7 +1,6 @@
 """Build and run tests/tbl_check.c: runtime/simd.h's TBL/TBX against the byte loop, exhaustively over index bytes.
 
-Builds for x86-64-v3 and v2 (the PSHUFB form) and plain x86-64 (the byte loop, which has no SSSE3), at -O0 and -O1,
-each with and without RT_VLOCALS.
+Builds for x86-64-v3 and v2, at -O0 and -O1, each with and without RT_VLOCALS.
 
 Usage: tbl_check.py
 """
@@ -22,11 +21,11 @@ def main():
     env = dict(os.environ)
     if os.name == 'nt' and MSYS_BIN.exists():
         env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
-    for march in ('x86-64-v3', 'x86-64-v2', 'x86-64'):
+    for march in ('x86-64-v3', 'x86-64-v2'):
         for opt in ('-O0', '-O1'):
             for vl in ([], ['-DRT_VLOCALS=1']):
                 subprocess.check_call([compiler(), opt, f'-march={march}', '-fno-strict-aliasing', *vl,
-                                       '-I', str(ROOT / 'runtime'), str(ROOT / 'tests' / 'tbl_check.c'),
+                                       '-I', str(ROOT / 'runtime'), str(ROOT / 'tests' / 'tbl_check.c'), str(ROOT / 'runtime' / 'simd_lib.c'),
                                        '-o', str(exe)], env=env)
                 print(march, opt, 'vlocals' if vl else 'plain', end=': ', flush=True)
                 if subprocess.run([str(exe)], env=env).returncode:

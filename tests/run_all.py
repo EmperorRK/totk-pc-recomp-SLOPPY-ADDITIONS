@@ -53,7 +53,6 @@ TESTS = {
     # ---- no game files, no build ----
     'flags_check':              ('.venv', 'cc', [], 'compiles the CPU flag helpers with clang'),
     'fma_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the software fma against the CPU'),
-    'fpform_check':             ('.venv', 'cc', [], 'compiles the FP helpers in both forms with clang'),
     'vk_fault_report_test':     ('system', 'cc+vkheaders', ['--cc', '<cc>'], 'checks device loss with a mock driver'),
     'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
     'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),

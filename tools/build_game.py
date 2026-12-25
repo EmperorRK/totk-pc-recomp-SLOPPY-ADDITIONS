@@ -1321,10 +1321,6 @@ def main():
                     help='how lifted functions call each other (runtime/cpu.h RT_LIFTED_ABI): 0 the plain Cpu pointer, '
                          '1 the pointer 128 bytes in, 2 (default) that with the System V convention on Windows; for A/B '
                          'builds of one lift')
-    ap.add_argument('--fpform', action=argparse.BooleanOptionalAction, default=True,
-                    help='compile the generated code with RT_FPFORM: cheaper exact forms of the FP result check and '
-                         'FPCR tests (runtime/simd_fp.h, runtime/simd.h), bit-identical results; on by default, '
-                         '--no-fpform builds the plain forms for A/B builds')
     ap.add_argument('--fpnative', action=argparse.BooleanOptionalAction, default=True,
                     help='compile the generated code with RT_FPNATIVE: skip FP result checks for IEEE add/sub/mul/div/'
                          'sqrt/madd/abd (runtime/simd_fp.h); on by default, --no-fpnative keeps the exact checks for '
@@ -1354,8 +1350,6 @@ def main():
         set_pgo(args.pgo, out)
     elif args.gen_o2:
         GEN_FLAGS[GEN_FLAGS.index('-O1')] = '-O2'
-    if args.fpform:   # exact forms of runtime/simd_fp.h and simd.h, bit for bit the plain ones (tests/fpform_check.py)
-        GEN_FLAGS.append('-DRT_FPFORM')
     if args.fpnative:
         GEN_FLAGS.append('-DRT_FPNATIVE')
     extracted = None if args.exefs and args.romfs else work_dir() / 'extracted' / args.version

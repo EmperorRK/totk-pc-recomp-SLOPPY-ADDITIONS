@@ -99,14 +99,13 @@ omfs`): no build step reads it, and
    .venv\Scripts\python tools\build_game.py --version <ver>
    ```
 
-   Two bit-identical speedups are on by default: `gen.py` binds each PLT stub of a game module to
+   Two speedups are on by default: `gen.py` binds each PLT stub of a game module to
    the function its symbol resolves to, so a call through the PLT skips `rt_dispatch` while the GOT holds that
-   function (`runtime/pltdirect.h`; at boot `rt_plt_check` logs a `plt-direct:` line per module), and `build_game.py`
-   compiles the generated code with `RT_FPFORM`, cheaper exact forms of the FP result check and FPCR tests
-   (`runtime/simd_fp.h`). `build_game.py` also compiles with `RT_FPNATIVE` by default, skipping the FP result check for
-   IEEE add, sub, mul, nmul, div, abd, sqrt and madd (relying on host IEEE NaN bit patterns and round-to-nearest
-   `FPCR.RMode`, while keeping `FMINMAX`, `MULX`, `RECPS` and `RSQRTS` exact). `gen.py --no-plt-direct`,
-   `build_game.py --no-fpform` and `build_game.py --no-fpnative` turn them off for A/B builds.
+   function (`runtime/pltdirect.h`; at boot `rt_plt_check` logs a `plt-direct:` line per module), with the same
+   results, and `build_game.py` compiles with `RT_FPNATIVE`, which skips the check of FP results
+   (`runtime/simd_fp.h`) for add, sub, mul, nmul, div, abd, sqrt and madd: the host's answers are Arm's there but for the
+   bits of NaNs and results at the edge of the tiny ones, under the rounding mode the game uses. `gen.py --no-plt-direct`
+   and `build_game.py --no-fpnative` turn them off for A/B builds.
    `build_game.py --lifted-abi 0` compiles the same generated C with the calls between lifted functions as they were
    before `RT_LIFTED_ABI` (`runtime/cpu.h`), `1` with the new pointer but the platform's calling convention.
 
@@ -301,13 +300,12 @@ change passes these, all run with `.venv`:
 | `tests\diff\symexec.py` | the symbolic execution behind the jump tables (`recomp/symexec.py`), every rule in random sequences | no |
 | `tests\flags_check.py` | the flag, carry, division and bit helpers of `runtime\cpu_int.h` against the definitions of the Arm manual, and with planted faults | no |
 | `tests\fpslim_check.py` | the scalar and vector FP ops of `runtime\simd_fp.h` against those of an earlier commit (`--base`, read from git), bit for bit under every FPCR.FZ/DN/RMode | no |
-| `tests\fpform_check.py` | the `RT_FPFORM` forms of the FP helpers (on in every `build_game.py` build) against the plain ones (`--no-fpform`), bit for bit, under every FPCR.FZ/DN/RMode, at -O1 and -O2; the s2d form relies on the CPU reading a denormal as zero under MXCSR.DAZ, so run it once on each CPU family | no |
 | `tests\fma_check.py` | `runtime\fma.c`, the software FMA of a `--cpu v2` build, against the CPU's own instruction in every rounding mode with DAZ and FTZ on and off, and with planted faults | no |
 | `tests\excl_mt.py` | the exclusive monitor helpers under contention and a value change by another thread, on several threads; ABA (X->Y->X) is reported as the known limit of the compare-and-swap monitor, not checked | no |
 | `tests\jumptables_check.py` | `recomp/jumptables.py` against a Unicorn oracle; must report 0 disagreements, on 1.4.3 too | yes |
 
 A `--cpu v2` build passes the same differential tests with `--cflags=-march=x86-64-v2`; they compile `runtime/fma.c`
-too, so they check the software fma the v2 build links rather than the C runtime's.
+and `runtime/simd_lib.c` too, so they check the software fma the v2 build links rather than the C runtime's.
 
 Runtime probes, each a mode of `totk.exe` (the list is at the top of `runtime/main.c`): `--probe-kernel`,
 `--probe-vkexec`, `--probe-nvn-tex` and `--probe-shader` cover most runtime changes. `--probe-shader` and the draw

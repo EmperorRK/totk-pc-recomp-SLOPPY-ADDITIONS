@@ -8,21 +8,29 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "simd.h"
+#include "cpu.h"
+
+static uint32_t bits32(float x) { uint32_t b; memcpy(&b, &x, 4); return b; }
+static uint64_t bits64(double x) { uint64_t b; memcpy(&b, &x, 8); return b; }
+static float float_of(uint32_t b) { float x; memcpy(&x, &b, 4); return x; }
+static double double_of(uint64_t b) { double x; memcpy(&x, &b, 8); return x; }
 
 #define CAT2(a, b) a##b
 #define CAT(a, b) CAT2(a, b)
 
 #define OPS(X) X(FOP_ADD) X(FOP_SUB) X(FOP_MUL) X(FOP_MULX) X(FOP_NMUL) X(FOP_DIV) X(FOP_ABD) X(FOP_SQRT) \
                X(FOP_MADD) X(FOP_RECPS) X(FOP_RSQRTS) X(FOP_MAX) X(FOP_MIN) X(FOP_MAXNM) X(FOP_MINNM)
+// The driver's numbers for them, as each side may have its own
+#define NUMBER(o) T_##o,
+enum { OPS(NUMBER) T_COUNT };
 
 #ifdef FPSLIM_SIDE
 // Each op is a constant at its call, as in the lifted code, so the call compiles to the fast path the lifted code has.
 #define P(name) CAT(FPSLIM_SIDE, name)
-#define OPCASE_S(o) case o: return fb_s(op_s(c, o, fv_s(a), fv_s(b), fv_s(d)));
-#define OPCASE_D(o) case o: return fb_d(op_d(c, o, fv_d(a), fv_d(b), fv_d(d)));
-#define VOPCASE_S(o) case o: r = vop_s(c, o, x, y, z); break;
-#define VOPCASE_D(o) case o: r = vop_d(c, o, x, y, z); break;
+#define OPCASE_S(o) case T_##o: return bits32(op_s(c, o, float_of(a), float_of(b), float_of(d)));
+#define OPCASE_D(o) case T_##o: return bits64(op_d(c, o, double_of(a), double_of(b), double_of(d)));
+#define VOPCASE_S(o) case T_##o: r = vop_s(c, o, x, y, z); break;
+#define VOPCASE_D(o) case T_##o: r = vop_d(c, o, x, y, z); break;
 uint32_t P(op_s)(Cpu *c, int op, uint32_t a, uint32_t b, uint32_t d) {
     switch (op) { OPS(OPCASE_S) }
     return 0;
@@ -131,7 +139,7 @@ static void vec(Cpu *c, int op, const uint32_t *va, const uint32_t *vb, const ui
 
 static void run(Cpu *c, int n) {
     uint64_t fpcr = c->fpcr;
-    for (int op = FOP_ADD; op <= FOP_MINNM; op++) {
+    for (int op = 0; op < T_COUNT; op++) {
         // every pair of edge values (both signs), as scalars and in every lane of a vector; the third operand random
         for (size_t i = 0; i < NES * 2; i++)
             for (size_t j = 0; j < NES * 2; j++) {
@@ -157,7 +165,7 @@ static void run(Cpu *c, int n) {
             }
         // MADD (a + b * d): the pairs above put edge values in the addend and the first factor; here also in both
         // factors and in the addend with the second factor
-        if (op == FOP_MADD)
+        if (op == T_FOP_MADD)
             for (size_t i = 0; i < NES * 2; i++)
                 for (size_t j = 0; j < NES * 2; j++) {
                     uint32_t e = ES[i / 2] ^ (uint32_t)(i & 1) << 31, g = ES[j / 2] ^ (uint32_t)(j & 1) << 31;

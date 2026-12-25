@@ -196,7 +196,7 @@ class Replace(unittest.TestCase):
             objs = compile_all(jobs)
             unseen, self.reasons = ours.check_symbols(native_build.nm_tool(CC))
             jobs = [(p, gen_flags) for p in sorted((gen / 'main').glob('*.c'))]
-            jobs += [(p, rt_flags) for p in (gen / 'replace.c', rt / 'replace.c', rt / 'patches.c', rt / 'fma.c', *platform_layer.sources())][1:]
+            jobs += [(p, rt_flags) for p in (gen / 'replace.c', rt / 'replace.c', rt / 'patches.c', rt / 'fma.c', rt / 'simd_lib.c', *platform_layer.sources())][1:]
             jobs += [(HERE / 'harness.c', rt_flags + ['-ffp-contract=off', '-I', work] + ['-DCHECKER'] * ours.check), (work / 'image.c', rt_flags)]
             shutil.copy(gen / 'replace.c', work / 'bridges.c')   # its object must not take runtime/replace.c's name here
             jobs.append((work / 'bridges.c', rt_flags))
