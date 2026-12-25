@@ -211,6 +211,7 @@ int main(int argc, char **argv) {
     }
     setting = "1", vk_caps.amd = 1, no_buffer = nv_none = vk_pass_times_on = 0, nv_ways = 0;
     run(1, 1, 8000, trace);   // more marks than records
+    CHECK(vk_pass_mark_record(newest) && !vk_pass_mark_record(newest - VK_PASS_MARKS), "a record whose slot a later mark took");
     CHECK(strstr(said, "no vkGetQueueCheckpointDataNV entry point"), "a driver that cannot be asked");
     char small[40];
     memset(small, 7, sizeof small);

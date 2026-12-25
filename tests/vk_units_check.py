@@ -21,6 +21,7 @@ UNITS = {
     'window_sdl': (['window_ask'], [[], ['no_video'], ['no_vulkan']], True, None),
     'null':       (['gfx_null', 'gfx_backend', 'vk_formats'], [[], ['null'], ['outside']], True, None),
     'crumbs':     (['vk_crumbs'], [[]], True, None),
+    'caps':       (['vk_caps'], [[]], True, None),
 }
 
 

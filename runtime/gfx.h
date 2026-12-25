@@ -1,166 +1,168 @@
-// Interface of the graphics layer: window, shader service, back ends and the NVN front end.
+// The graphics layer as the rest of the runtime sees it: window, shaders, back end and the front end of the game's
+// graphics API (NVN). Every group names the file that has it.
 #pragma once
 #include <stdint.h>
 #include "host.h"
 #include "nvn_obj.h"
 
-// ---- moved from ov.h
-enum { OE_MSG_FOCUS_STATE_CHANGED = 15, OE_MSG_OPERATION_MODE_CHANGED = 30, OE_MSG_PERFORMANCE_MODE_CHANGED = 31 };
-void oe_push_message(uint32_t message);                   // ov_system.c
-void oe_set_focus(int in_focus);                          // ov_system.c: GetCurrentFocusState; TOTK_ASSUME_FOCUS pins 1
-typedef struct { uint64_t alloc, free, realloc, user; } OvNvAllocator;
+// ---- the console's system, as far as graphics is concerned (ov_system.c, ov_gfx.c)
+enum { OE_MSG_FOCUS_STATE_CHANGED = 15 };
+void oe_push_message(uint32_t message);   // the game reads it with its next look at the system's messages
+void oe_set_focus(int in_focus);          // what the game is told of its focus; TOTK_ASSUME_FOCUS holds it at 1
+typedef struct { uint64_t alloc, free, realloc, user; } OvNvAllocator;   // guest functions
 typedef struct { OvNvAllocator graphics, devtools; uint64_t memory, memory_size; int initialized; } OvNvState;
-const OvNvState *ov_nv_state(void);                        // ov_gfx.c
+const OvNvState *ov_nv_state(void);       // what the game gave the driver at its start
 
-// ---- GPU address window for CPU-invisible pools (section 3.1)
-#define RT_GPU_VA_BASE 0x8000000000ull                     // 2^39, never mapped on the host
+// Addresses of pools the CPU cannot see. Nothing of the process is ever there.
+#define RT_GPU_VA_BASE 0x8000000000ull
 #define RT_GPU_VA_SIZE (64ull << 30)
 
-// ---- window, vsync, focus (gfx_present.c and the window back end, gfx_wsys.h; vk_device.c). Host threads only; never run guest code.
-void gfx_window_start(void);                               // window thread, Vulkan device, swapchain; idempotent
-void gfx_vsync_bind(uint64_t system_event);                // nn::vi vsync event; signalled at 60 Hz
-uint64_t gfx_vsync_ticks(void);                            // ticks since start
-uint64_t gfx_vsync_time_ns(uint64_t tick);                 // kern_now_ns() time of a tick (pacing)
-double gfx_window_refresh_hz(void);                        // refresh rate of the window's monitor; 0 unknown
+// ---- window and pictures (gfx_present.c, swapchain.c, window_state.c, vsync.c; the system's part: gfx_wsys.h). Never on
+// a thread that runs guest code, except where a line says so.
+void gfx_window_start(void);                   // window, Vulkan device and swapchain; again: nothing
 int gfx_window_focused(void);
-uint64_t gfx_presents_shown(void);   // gfx_present.c: presents queued since the start (two a frame with frame generation)
-int gfx_frame_gen_live(void);        // vk_backend.c: the last frame was shown with a generated picture before it
-int gfx_picture_rect(float out[4]);   // where the last present put the picture, fractions of the swapchain (x, y, w, h); 0 before one
-void gfx_present_hold(int on);      // 1: the window keeps its last picture, nothing new is presented (quick load)
-// NVIDIA Reflex (gfx_present.c, VK_NV_low_latency2): the NVN front end and the input service mark a frame's stages.
-// The markers and the sleep return at once with Reflex off or unsupported.
-void vk_reflex_marker(int marker, uint64_t present_id);   // present_id: the frame's (vk_reflex_frame_begin)
-uint64_t vk_reflex_frame_begin(void);   // SIMULATION_START: the new frame's present ID
-uint64_t vk_reflex_frame(void);         // the ID of the frame the game simulates now
-void vk_reflex_sleep(void);             // before SIMULATION_START: the driver's latency sleep
-// AMD Anti-Lag 2 (gfx_present.c, VK_AMD_anti_lag): the driver paces the CPU from the INPUT call to the PRESENT call of a
-// frame. Both return at once unless reflex = auto turned Anti-Lag on at device creation (vk_device.c create_device).
-void vk_antilag_input(uint64_t frame);     // before the frame's input and simulation; may sleep
-void vk_antilag_present(uint64_t frame);   // right before the frame's vkQueuePresentKHR
+double gfx_window_refresh_hz(void);            // of the monitor the window is on, 0 unknown
+int gfx_picture_rect(float out[4]);            // where the last picture is in the window: x, y, w, h as parts of 1; 0: none yet
+uint64_t gfx_presents_shown(void);             // pictures shown so far, those of frame generation too
+int gfx_frame_gen_live(void);                  // vk_presenter.c: the last frame had a generated picture before it
+void gfx_present_hold(int on);                 // 1: the window keeps its picture (quick load)
+// The console's 60 Hz clock, which the game paces itself by.
+void gfx_vsync_start(void);                    // again: nothing; binding starts it too
+void gfx_vsync_bind(uint64_t system_event);    // the guest event it signals
+uint64_t gfx_vsync_ticks(void);
+uint64_t gfx_vsync_time_ns(uint64_t tick);     // on the clock of kern_now_ns
+// Low latency (low_latency.c): NVIDIA Reflex or AMD Anti-Lag 2, as the device was made (vk_device.c); without either all
+// return at once. For the threads that go through a frame's stages.
+void vk_reflex_sleep(void);                         // before a frame starts: waits as long as the driver wants
+uint64_t vk_reflex_frame_begin(void);               // a new frame; its number
+uint64_t vk_reflex_frame(void);                     // the number of the frame the game works on
+void vk_reflex_marker(int marker, uint64_t frame);  // VK_LATENCY_MARKER_*_NV
+void vk_antilag_input(uint64_t frame);              // before the frame's input is read; may wait
 
-// ---- shader service client (gfx_shader.c)
+// ---- shaders (gfx_shader.c): the game's Maxwell programs as SPIR-V, from memory, from disk or freshly translated
 enum { GFX_STAGE_VS, GFX_STAGE_TCS, GFX_STAGE_TES, GFX_STAGE_GS, GFX_STAGE_FS, GFX_STAGE_CS };
-enum { GFX_TEX_1D = 1, GFX_TEX_1D_ARRAY, GFX_TEX_BUFFER, GFX_TEX_2D, GFX_TEX_2D_ARRAY, GFX_TEX_2D_MS,
-       GFX_TEX_2D_MS_ARRAY, GFX_TEX_3D, GFX_TEX_CUBE, GFX_TEX_CUBE_ARRAY };   // gfx_shader.c tex_names order
 enum { GFX_TYPE_FLOAT, GFX_TYPE_SINT, GFX_TYPE_UINT };
-typedef struct {                                           // the translator's answers (Program.cs Accessor)
-    uint8_t tex_type[32], img_type[32], img_format[32];    // per c2 slot; 0 = not asked; types are GFX_TEX_*,
-                                                           // img_format is Ryujinx TextureFormat
-    uint8_t attr_type[32], frag_out_type[8];               // GFX_TYPE_*
-    uint16_t local[3]; uint32_t shared_bytes;
-    uint8_t depth_minus_w;
-    uint8_t mvprev;                                        // VS: also write last frame's position (totk/PreviousPosition.cs,
-                                                           // vk_mvprev.c); packed as bit 7 of the depth_minus_w byte
+enum {   // the order of gfx_shader.c tex_names; 0 is "not asked"
+    GFX_TEX_1D = 1, GFX_TEX_1D_ARRAY, GFX_TEX_BUFFER, GFX_TEX_2D, GFX_TEX_2D_ARRAY, GFX_TEX_2D_MS, GFX_TEX_2D_MS_ARRAY,
+    GFX_TEX_3D, GFX_TEX_CUBE, GFX_TEX_CUBE_ARRAY
+};
+// A program alone does not say everything a translation needs; this is what the state at the draw adds.
+typedef struct {
+    uint8_t tex_type[32], img_type[32];   // by slot in c2: GFX_TEX_*
+    uint8_t img_format[32];               // by slot in c2: the translator's texture format
+    uint8_t attr_type[32], frag_out_type[8];   // GFX_TYPE_*
+    uint16_t local[3];                    // compute: the group's size
+    uint32_t shared_bytes;                // compute: shared memory
+    uint8_t depth_minus_w;                // clip space reaches from -w, not from 0
+    uint8_t mvprev;                       // vertices: also write where the vertex was a frame ago (totk/PreviousPosition.cs,
+                                          // vk_mvprev.c); stored as bit 7 of the byte of depth_minus_w
 } GfxShaderAnswers;
-typedef struct GfxShader GfxShader;                        // SPIR-V words + parsed reflection; owned by the cache
+typedef struct GfxShader GfxShader;       // belongs to the cache unless a function says otherwise
+
+// The shader of a program with these answers. NULL: it cannot be translated, which is counted and not tried again.
 const GfxShader *gfx_shader_get(int stage, const uint8_t *control, const uint8_t *code, uint64_t code_size,
-                                const uint8_t *c1, const GfxShaderAnswers *a);   // blocks; NULL on failure (counted)
-// As gfx_shader_get with c1 inside the code, but a shader in neither cache is queued to a background translation and
-// NULL returned with *pending = 1 until it is ready. A failed translation stays failed (*pending = 0).
+                                const uint8_t *c1, const GfxShaderAnswers *a);   // waits for a translation
+// Without waiting: NULL with *pending 1 while a translation in the background is under way. c1 is in the code.
 const GfxShader *gfx_shader_get_async(int stage, const uint8_t *control, const uint8_t *code, uint64_t code_size,
                                       const GfxShaderAnswers *a, int *pending);
-// As gfx_shader_get_async, but a shader queued for translation is moved to the front of the queue and waited for.
-// NULL when the translation failed.
+// The same request when it cannot wait any longer: goes to the front of the queue and waits.
 const GfxShader *gfx_shader_await(int stage, const uint8_t *control, const uint8_t *code, uint64_t code_size,
                                   const GfxShaderAnswers *a);
-uint64_t gfx_shader_async_done(void);                      // translations finished by the background worker
-void gfx_shader_counts(uint64_t *keys, uint64_t *translated);   // distinct keys in memory, translations done (TOTK_TRACE=perf)
-// Translator answers for this device (vk_caps.c): shaderFloat64, storage offset rounding, subgroup size per vs/fs/cs.
+uint64_t gfx_shader_async_done(void);     // translations the background has finished
+void gfx_shader_counts(uint64_t *keys, uint64_t *translated);   // shaders in memory; translations made (TOTK_TRACE=perf)
+uint64_t gfx_shader_failures(void);       // translations that failed
+// What translations must know of the GPU, once before the first (vk_caps.c decides it): 64-bit floats, the storage
+// buffer alignment (0: any), lanes of vertex, fragment and compute shaders, bits to move gathers by, variables from 0.
 void gfx_shader_set_host(int float64, uint32_t sbuf_align, const uint32_t subgroup[3], uint32_t gather_bits, int zero_locals);
-const uint8_t *gfx_shader_key(const GfxShader *s);          // the 32-byte cache key (stable while the translator is)
-const uint8_t *gfx_shader_input_id(const GfxShader *s);     // the 32-byte input id (stable across translators)
-uint64_t gfx_shader_code_id(const GfxShader *s);            // names the game's own code, whatever the answers; 0 unknown
-// By input id from memory or disk; xlate 1 also translates it from its stored inputs. NULL if absent.
-const GfxShader *gfx_shader_load_input(const uint8_t iid[32], int xlate);
-// Boot prewarm: out[i] = gfx_shader_load_input(iids[i], 1) on `threads` threads with up to `procs` translators, then
-// every other stored input not cached under this translator is translated. Logs progress and the total.
+
+// Names of a shader. The key goes with one translator, the input id with the program and its answers in all of them.
+const uint8_t *gfx_shader_key(const GfxShader *s);        // 32 bytes
+const uint8_t *gfx_shader_input_id(const GfxShader *s);   // 32 bytes
+uint64_t gfx_shader_code_id(const GfxShader *s);          // the game's code alone, with any answers; 0 unknown
+
+// Shaders before they are needed.
+const GfxShader *gfx_shader_load_input(const uint8_t iid[32], int xlate);   // from the cache; xlate 1: or translated from its stored input
+// out[i] is the shader of iids[i]; then every other stored input this translator has not done. Logs how far it is.
 void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **out, int threads, int procs, int cel_off);
-// Answers met in play: from this call on, every (program, answers) a gfx_shader_get* call resolves is appended
-// to shader-answers.bin, and its program to shader-programs.bin, in the directory of `keys_path` (pipeline-keys.bin).
+// From this call on, each program and its answers met in play are noted beside keys_path (shader-programs.bin,
+// shader-answers.bin).
 void gfx_shader_record_at(const char *keys_path);
-void gfx_shader_record_flush(int force);                   // appends pending records; without force at most every 2 s
-// Translates every recorded (program, answers) on `threads` threads with up to `procs` translators (TOTK_TEST_PREPARE_SHADERS).
-void gfx_shader_prepare_recorded(int threads, int procs);
-// totk.exe --prepare-shaders: translates <dir>/seed-answers.bin + seed-programs.bin (tools/prepare_shaders.py) and
-// writes <dir>/shader-prepared.bin (stage, priority, input id per variant). 0 on success.
-int gfx_shader_prepare_seed(const char *dir, int threads, int procs);
-typedef struct { uint8_t iid[32]; uint8_t stage, prio; } GfxWarmEnt;   // prio 0: met in play; 1..3: prepared
-size_t gfx_shader_warm_list(GfxWarmEnt **out);              // malloc'd; recorded first, then prepared; needs recording on
-// Disk-cache load the caller owns (*owned 1: release it), or the memory cache's entry (*owned 0). NULL if not cached.
-const GfxShader *gfx_shader_load_private(const uint8_t iid[32], int *owned);
+void gfx_shader_record_flush(int force);                  // to disk; force 0: at most every 2 s
+void gfx_shader_prepare_recorded(int threads, int procs); // translates all that was noted (TOTK_TEST_PREPARE_SHADERS)
+int gfx_shader_prepare_seed(const char *dir, int threads, int procs);   // totk.exe --prepare-shaders: the list of
+                                                          // tools/prepare_shaders.py in dir -> shader-prepared.bin; 0 done
+typedef struct { uint8_t iid[32]; uint8_t stage, prio; } GfxWarmEnt;    // prio 0: met in play, 1 to 3: prepared
+size_t gfx_shader_warm_list(GfxWarmEnt **out);            // those met in play first; the caller frees it
+const GfxShader *gfx_shader_load_private(const uint8_t iid[32], int *owned);   // *owned 1: release it; 0: the cache's
 void gfx_shader_release_private(const GfxShader *s);
+
+// Shaders of our own, and changed ones of the game.
+const GfxShader *gfx_shader_own(const uint32_t *spirv, uint64_t words, const char *res_json);   // never freed; NULL: bad SPIR-V
 const uint32_t *gfx_shader_spirv(const GfxShader *s, uint64_t *words);
-const char *gfx_shader_reflection(const GfxShader *s);   // its .res.json text, as gfx_shader_own takes it
-// A shader of the runtime's own (SPIR-V and a .res.json text as the translator writes them), outside the cache and
-// never freed; its key is the sha256 of both. NULL when the SPIR-V is malformed.
-const GfxShader *gfx_shader_own(const uint32_t *spirv, uint64_t words, const char *res_json);
-// vk_hdr.c: with TOTK_HDR=1, replaces a fragment shader's SPIR-V (malloc'd, *words long) by the HDR tonemap when it is
-// the game's tonemap; gfx_shader.c calls it for every fragment shader entering the cache.
-void vk_hdr_shader_swap(uint32_t **spirv, uint64_t *words);
-// vk_cel.c: builds a smooth (non-cel) companion fragment shader for cel-shaded game shaders; NULL for all others.
-const GfxShader *vk_cel_make_variant(const GfxShader *s, const char *res_json);
-const GfxShader *gfx_shader_cel_off(const GfxShader *s);
+const char *gfx_shader_reflection(const GfxShader *s);    // in the form gfx_shader_own takes
+void vk_hdr_shader_swap(uint32_t **spirv, uint64_t *words);   // vk_hdr.c: every fragment shader on its way into the cache;
+                                                          // the game's tonemap becomes ours in HDR (malloc'd)
+const GfxShader *vk_cel_make_variant(const GfxShader *s, const char *res_json);   // vk_cel.c: a cel-shaded one with smooth
+                                                          // light, NULL for others
+const GfxShader *gfx_shader_cel_off(const GfxShader *s);  // that variant
 int gfx_shader_is_tonemap(const GfxShader *s);
-uint64_t gfx_shader_failures(void);                         // failed translations; feeds GfxStats.shader_failures
-// Reflection: parsed once per shader from the translator's .res.json and the SPIR-V before it enters the cache.
+
+// What a shader reads and writes, worked out once.
 enum { GFX_RES_UBO, GFX_RES_SSBO, GFX_RES_TEX, GFX_RES_IMG, GFX_RES_KINDS };
 typedef struct {
-    uint16_t set, binding;      // as the SPIR-V decorates them: set 0, bindings from 1 per shader (0: support buffer)
-    int16_t slot;               // UBO: c[slot]; SSBO: storage buffer index; TEX: c2 combined slot (handle at 0x20 + 8 slot)
-                                // or, separate, texture slot (0x168 + 8 slot); IMG: image slot (0x120 + 8 slot); -1: other
-    uint16_t type;              // TEX/IMG: Ryujinx SamplerType: 1 1D, 2 buffer, 3 2D, 4 3D, 5 cube | 0x100 array,
-                                // 0x200 multisample, 0x400 shadow
-    uint8_t format;             // IMG: declared format as a GfxShaderAnswers.img_format code, 0 unknown
-    uint8_t flags;              // SSBO: 1 written; TEX/IMG: Ryujinx TextureUsageFlags (4 image store, 8 coherent)
-    int8_t cbuf_slot;           // TEX/IMG: constant buffer of the handle (-1: bound texture buffer); SSBO: of its address
-    uint16_t handle;            // TEX/IMG: raw handle (word offset; separate: texture | sampler << 14); SSBO: address offset
-    uint16_t count;             // descriptors (array length)
-    uint8_t separate;           // TEX: texture and sampler handles are separate
+    uint16_t set, binding;   // in the SPIR-V: set 0, from 1 in each shader (0 is the translator's own buffer)
+    int16_t slot;            // where the game puts it, -1 elsewhere. UBO: c[slot]. SSBO: its number. TEX: slot of the
+                             // handle in c2, at 0x20 + 8 slot (0x168 + 8 slot when separate). IMG: at 0x120 + 8 slot
+    uint16_t type;           // TEX, IMG: 1 1D, 2 buffer, 3 2D, 4 3D, 5 cube; plus 0x100 array, 0x200 multisample, 0x400 shadow
+    uint8_t format;          // IMG: as GfxShaderAnswers.img_format, 0 unknown
+    uint8_t flags;           // SSBO: 1 written. TEX, IMG: 4 written, 8 coherent
+    int8_t cbuf_slot;        // the constant buffer with the handle (SSBO: the address); -1: the bound texture buffer
+    uint16_t handle;         // SSBO: where in it the address is. TEX, IMG: the word; separate: texture | sampler << 14
+    uint16_t count;          // how many, for an array
+    uint8_t separate;        // TEX: texture and sampler have a handle each
 } GfxShaderRes;
-typedef struct { uint8_t type, comps, packed; } GfxShaderIo;   // GFX_TYPE_*, components, 1 with a Component decoration
-int gfx_shader_stage(const GfxShader *s);                   // GFX_STAGE_VS, GFX_STAGE_FS or GFX_STAGE_CS
-int gfx_shader_resources(const GfxShader *s, int kind, const GfxShaderRes **res);   // count of GFX_RES_* kind; array in *res
-uint32_t gfx_shader_slot_mask(const GfxShader *s);                    // texture/image slots whose type its translation read
-uint32_t gfx_shader_inputs(const GfxShader *s, GfxShaderIo io[32]);    // Input Locations (VS attributes, FS varyings) as a mask
+typedef struct { uint8_t type, comps, packed; } GfxShaderIo;   // GFX_TYPE_*, components; packed: it starts at a later component
+int gfx_shader_stage(const GfxShader *s);
+int gfx_shader_resources(const GfxShader *s, int kind, const GfxShaderRes **res);   // how many of a GFX_RES_* kind
+uint32_t gfx_shader_slot_mask(const GfxShader *s);        // the texture slots whose type the translation went by
+uint32_t gfx_shader_inputs(const GfxShader *s, GfxShaderIo io[32]);    // the locations as a mask
 uint32_t gfx_shader_outputs(const GfxShader *s, GfxShaderIo io[32]);
-uint32_t gfx_shader_mvprev_banks(const GfxShader *s);   // a last-frame variant: the banks (bit n: cn) its position reads   // Output Locations (VS varyings, FS colour targets)
-void gfx_shader_local_size(const GfxShader *s, uint32_t local[3]);     // CS: the LocalSize execution mode; 1, 1, 1 otherwise
+uint32_t gfx_shader_mvprev_banks(const GfxShader *s);     // with answers.mvprev: bit n, last frame's position reads c[n]
+void gfx_shader_local_size(const GfxShader *s, uint32_t local[3]);     // compute; 1, 1, 1 for others
 
-// ---- back end (gfx_null.c, vk_*.c). Called by the NVN front end (nvn_*.c) on guest threads.
+// ---- back end (gfx_backend.c chooses: gfx_null.c or vk_backend.c). The front end calls it on the game's threads.
 typedef struct {
     const char *name;
-    int  (*pool_init)(pool_t *p);                          // 0 fails MemoryPoolInitialize
+    // Objects as the game makes and drops them. pool_init: 0 refuses the pool.
+    int  (*pool_init)(pool_t *p);
     void (*pool_fini)(pool_t *p);
-    int  (*pool_map_virtual)(pool_t *v, int n, const void *requests);   // NVNmappingRequest[n], 0x28 bytes each
+    int  (*pool_map_virtual)(pool_t *v, int n, const void *requests);   // n NVNmappingRequest of 0x28 bytes
     void (*texture_register)(int id, const tex_t *t, const view_t *v);
     void (*sampler_register)(int id, const samp_par *s);
     void (*texture_release)(const tex_t *t);
     void (*program_release)(const prog_t *p);
-    uint64_t (*submit)(const uint64_t *handles, int n);    // replays; returns this submission's fence value
-    int  (*fence_wait)(uint64_t value, uint64_t timeout_ns);   // 1 reached; caller has given its core up
-    uint64_t (*fence_done)(void);                          // highest value whose side effects are written
-    // Queues the present and returns at once; the host present goes out at at_ns (kern_now_ns clock), at once when that
-    // has passed or at_ns is 0.
-    void (*present)(const tex_t *t, const int crop[4], uint64_t at_ns);
+    // Work. A submission's number is the fence to wait for; it counts as done when what it wrote is there to read.
+    uint64_t (*submit)(const uint64_t *handles, int n);
+    int  (*fence_wait)(uint64_t value, uint64_t timeout_ns);   // 1: done. The caller has given its core away
+    uint64_t (*fence_done)(void);                              // the highest one done
+    void (*present)(const tex_t *t, const int crop[4], uint64_t at_ns);   // returns at once; shown at at_ns (kern_now_ns), 0: now
     void (*finish)(void);
+    // Texels, and memory the CPU and the GPU both touch.
     void (*read_texels)(const tex_t *t, const view_t *v, const NVNcopyRegion *r, uint8_t *dst, uint64_t row, uint64_t img);
     void (*write_texels)(const tex_t *t, const view_t *v, const NVNcopyRegion *r, const uint8_t *src, uint64_t row, uint64_t img);
-    void (*guest_written)(uint64_t addr, uint64_t size);   // host wrote pool storage (3.2)
-    void (*guest_read)(uint64_t addr, uint64_t size);      // the CPU reads pool storage: GPU-written texels go there first
-    // The CPU waited for fence: small render targets written by work up to it go to their storage (vk_texture.c
-    // vk_texture_write_back_small).
-    void (*cpu_synced)(uint64_t fence);
+    void (*guest_written)(uint64_t addr, uint64_t size);       // the CPU wrote there
+    void (*guest_read)(uint64_t addr, uint64_t size);          // the CPU is about to read there
+    void (*cpu_synced)(uint64_t fence);                        // the CPU has waited for it and may read small targets now
 } GfxBackend;
 extern const GfxBackend gfx_null_backend, gfx_vulkan_backend;
-const GfxBackend *gfx_backend(void);                       // TOTK_GPU=null|vulkan (default vulkan)
+const GfxBackend *gfx_backend(void);      // TOTK_GPU: vulkan (default) or null
 
-// ---- NVN front end (nvn_table.c)
-void nvn_procs_register(void);                             // hostfn_register every proc; before hostfn_seal (ov_gfx.c)
-uint64_t nvn_proc_address(const char *name);               // synthetic host address of a proc, 0 for an unknown name
+// ---- front end (nvn_table.c)
+void nvn_procs_register(void);            // all functions of the API, before hostfn_seal (ov_gfx.c)
+uint64_t nvn_proc_address(const char *name);   // what the game calls for that name; 0 unknown
 
-// ---- statistics and frames (nvn_api_*.c, vk_*.c; boot.c prints them)
+// ---- counters (gfx_backend.c)
 typedef struct { uint64_t frames, nvn_calls, nvn_distinct, unimplemented, validation_errors, shader_failures,
                  draws_skipped; } GfxStats;
 GfxStats gfx_stats(void);
-void rt_frame_presented(const tex_t *t, uint64_t n);       // boot.c: --frames N ends the run after the Nth present
-                                                           // (saves --shot first through read_texels)
+void rt_frame_presented(const tex_t *t, uint64_t n);   // boot.c: after each picture; --frames and --shot act on it
