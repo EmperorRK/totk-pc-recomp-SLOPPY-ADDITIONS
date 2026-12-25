@@ -16,6 +16,7 @@ const OvNvState *ov_nv_state(void);       // what the game gave the driver at it
 // Addresses of pools the CPU cannot see. Nothing of the process is ever there.
 #define RT_GPU_VA_BASE 0x8000000000ull
 #define RT_GPU_VA_SIZE (64ull << 30)
+_Static_assert(RT_GPU_VA_BASE >= RT_ADDRESS_LIMIT, "addresses of the GPU alone lie above all of the game's memory");
 
 // ---- window and pictures (gfx_present.c, swapchain.c, window_state.c, vsync.c; the system's part: gfx_wsys.h). Never on
 // a thread that runs guest code, except where a line says so.

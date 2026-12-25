@@ -256,7 +256,7 @@ void vk_exec_drawcut_begin(void) {
 }
 
 // Chunks of one submission note their scene draws for DLSS's motion one at a time: the list, its memos and the
-// last-frame block tables (vk_mvprev.c, vk_mvsurvey.c) are shared; vk_mvobj_execute reads the list once the chunks
+// last-frame block tables (vk_mvprev.c) are shared; vk_mvobj_execute reads the list once the chunks
 // before DLSS's evaluation are recorded (vk_exec.c run_job).
 static PlatMutex mo_lock = PLAT_MUTEX_INIT;
 
@@ -1614,7 +1614,6 @@ static void record_resources(VkExec *ex, const VkPipeState *s, const VkPipeInfo 
     vk_dlaa_draw(ex);
     int shared = ex->chunked && vk_objmv_wanted();
     if (shared) plat_mutex_lock(&mo_lock);
-    vk_mvsurvey_draw(ex);
     vk_mvprev_draw(ex);
     if (shared) plat_mutex_unlock(&mo_lock);
     vkd_record_rest(D->state, ex);

@@ -356,7 +356,6 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     vk_scene_present();
     vk_itempick_tick();
     vk_dlaa_frame();
-    vk_mvsurvey_frame();
     vk_mvprev_frame();
     vk_mem_census(frame);
     // One more `waits:` line when the world clock starts, so the windows after it hold play only, not the load.

@@ -52,10 +52,6 @@ void vk_dlaa_sub_end(VkExec *ex);
 void vk_dlaa_draw(VkExec *ex);
 void vk_dlaa_scan_draw(const VkExec *ex);   // a chunked replay's scan, at each draw: the camera note of vk_dlaa_draw
 void vk_dlaa_viewport(VkExec *ex, VkViewport *v);
-// vk_mvsurvey.c (TOTK_MV_SURVEY): notes the uniform blocks of each scene draw, beside vk_dlaa_draw; each present
-// compares them with the previous frames' and logs a summary now and then.
-void vk_mvsurvey_draw(VkExec *ex);
-void vk_mvsurvey_frame(void);
 void vk_mvprev_draw(VkExec *ex);   // vk_mvprev.c: notes the scene draw's object and bone blocks
 // Per-object motion (vk_exec_draw.c): the moving scene draws are listed again during the replay with
 // their vertex shader's last-frame variant; vk_dlaa.c mv_pass records them over the camera motion into ex->cb (and
