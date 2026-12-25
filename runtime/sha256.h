@@ -1,16 +1,15 @@
-// SHA-256 (FIPS 180-4), streaming. Uses the x86 SHA extensions when the CPU has them, portable C otherwise.
+// SHA-256 as FIPS 180-4 defines it, for data that comes in pieces (sha256_init, _update, _final) or in one (sha256).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 typedef struct {
-    uint32_t h[8];
-    uint64_t bytes;      // message bytes so far
-    uint8_t buf[64];     // a partial block
-    uint32_t used;
+    uint64_t total;       // bytes taken so far; the last total % 64 of them wait in tail
+    uint32_t state[8];
+    uint8_t tail[64];
 } Sha256;
 
 void sha256_init(Sha256 *s);
 void sha256_update(Sha256 *s, const void *data, size_t n);
 void sha256_final(Sha256 *s, uint8_t out[32]);
-void sha256(const void *data, size_t n, uint8_t out[32]);   // the three above in one call
+void sha256(const void *data, size_t n, uint8_t out[32]);

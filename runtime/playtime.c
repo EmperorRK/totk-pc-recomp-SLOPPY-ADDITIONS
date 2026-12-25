@@ -1,19 +1,15 @@
-// Play time: how long the player has spent in the game, across runs, shown on the Game tab of the settings menu
-// (ui/menu.cpp tab_game). The game itself keeps no play time a player can see, and the Switch's own play log is not
-// there to read, so the port counts it.
+// How long the player has played, over all runs, for the Game tab of the settings menu (ui/menu.cpp tab_game). The game
+// counts it nowhere a player can see.
 //
-// One host thread (it never holds a virtual core, as discord_rpc.c's) wakes every second and adds the time since its
-// last wake when the window has the focus (gfx_window_focused) and the game presented at least one frame meanwhile
-// (gfx_stats). So the shader prewarm before the first frame, a window left in the background and a hung game do not
-// count; loading screens and the game's own menus do, as they present frames. One wake adds at most TICK_CAP_MS, so a
-// machine that slept with the game open adds two seconds, not the night.
+// A thread wakes every second. The second counts when the window has the focus and the game has shown a frame since the
+// last wake: so loading screens and menus count, but not the shader preparation before the first frame, a game that
+// hangs, or one left in the background. A PC that slept wakes up to a very long second, which counts as two.
 //
-// The total lives in <profile>/playtime.txt, next to account.uid and the saves, so it stays with them when the
-// install is updated or moved. It is plain text, "total_seconds <n>", written atomically (plat_file_write_atomic)
-// every SAVE_EVERY_MS while it grows and once more when the game exits (playtime_save from boot.c, svc.c and
-// gfx_present.c, next to prof_write); a crash loses at most SAVE_EVERY_MS. A file that does not read as that is kept
-// as playtime.txt.bad and the count starts again from zero. If reading or keeping that copy fails, counting stays off
-// for this run so a later write cannot replace the unread total. A scripted run (--seconds) reads the total and adds nothing.
+// The total is kept beside the saves, so it moves with them: <profile>/playtime.txt holds "total_seconds <n>". It is
+// written every half minute while it grows, and when the game ends (boot.c, svc.c and gfx_present.c call playtime_save),
+// so a crash costs half a minute at most. Nothing may ever lose a player's number: a file that reads otherwise is copied to
+// playtime.txt.bad before a new count begins, and when that fails, or the file cannot be read, nothing is counted this
+// run. A scripted run (--seconds) shows the total and does not count.
 #include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,226 +20,211 @@
 #include "host.h"
 #include "platform/platform.h"
 
-#define TICK_MS 1000
-#define TICK_CAP_MS 2000
-#define SAVE_EVERY_MS 30000
-#define TOTAL_CAP_S (100ull * 365 * 24 * 3600)   // a hundred years: anything larger is a damaged file
+enum { WAKE_MS = 1000, LONGEST_MS = 2 * WAKE_MS, WRITE_EVERY_MS = 30000 };
+#define TOTAL_CAP_S (100ull * 365 * 24 * 3600)   // a hundred years; a file that says more is damaged
 
-static PlatMutex lock = PLAT_MUTEX_INIT;   // the totals and the file
-static uint64_t total_ms, session_ms, saved_ms;
-static int loaded;                         // 1 once read (or found missing), -1 when the counter is unavailable
-static char path[1100];
+static PlatMutex lock = PLAT_MUTEX_INIT;   // for everything below
+static struct {
+    enum { UNREAD, COUNTING, OFF } state;
+    uint64_t before_ms, now_ms;            // played in earlier runs, and in this one
+    uint64_t written_s;                    // what the file says
+    char file[1100];
+} play;
 
-// The seconds of a playtime.txt: "total_seconds <n>", a line end or nothing after it, a UTF-8 byte order mark before it
-// (an editor may add one). 1 when the file reads so and n is at most TOTAL_CAP_S.
+// ---- the file
+// Reads the n bytes of a playtime.txt: one line "total_seconds <n>" and nothing else. An editor may have put a byte order
+// mark before it, and any line end after it, or none.
 static int parse(const uint8_t *b, uint64_t n, uint64_t *seconds) {
-    if (n >= 3 && !memcmp(b, "\xEF\xBB\xBF", 3)) b += 3, n -= 3;
-    static const char key[] = "total_seconds";
-    size_t k = sizeof key - 1;
-    if (n <= k || memcmp(b, key, k) || (b[k] != ' ' && b[k] != '\t')) return 0;
-    b += k, n -= k;
-    while (n && (*b == ' ' || *b == '\t')) b++, n--;
-    if (!n || *b < '0' || *b > '9') return 0;
-    uint64_t s = 0;
-    do {
-        unsigned digit = *b - '0';
-        if (s > (TOTAL_CAP_S - digit) / 10) return 0;
-        s = s * 10 + digit;
-        b++, n--;
-    } while (n && *b >= '0' && *b <= '9');
-    if (n && *b == '\r') b++, n--;
-    if (n && *b == '\n') b++, n--;
-    if (n) return 0;   // the whole file must be one record, including bytes beyond a NUL or a line end
-    *seconds = s;
+    static const char mark[] = "\xEF\xBB\xBF", key[] = "total_seconds";
+    const uint8_t *end = b + n;
+    if (n >= 3 && !memcmp(b, mark, 3)) b += 3;
+    if ((size_t)(end - b) < sizeof key || memcmp(b, key, sizeof key - 1)) return 0;
+    const uint8_t *gap = b += sizeof key - 1;
+    while (b < end && (*b == ' ' || *b == '\t')) b++;
+    const uint8_t *number = b;
+    uint64_t v = 0;
+    for (; b < end && *b >= '0' && *b <= '9'; b++)
+        if ((v = v * 10 + (*b - '0')) > TOTAL_CAP_S) return 0;
+    if (number == gap || b == number) return 0;
+    if (b < end && *b == '\r') b++;
+    if (b < end && *b == '\n') b++;
+    if (b < end) return 0;
+    *seconds = v;
     return 1;
 }
 
-// Holding lock. dir: the profile directory.
-static void load(const char *dir) {
-    if (loaded) return;
-    if (!dir || !*dir || snprintf(path, sizeof path, "%s/playtime.txt", dir) >= (int)sizeof path) {
-        loaded = -1;
+// Holding lock. The file's bytes, malloc'd; NULL when it cannot be read, with *missing 1 when there is none.
+static uint8_t *read_file(uint64_t *n, int *missing) {
+    int err = 0;
+    PlatFileId id = {0};
+    uint8_t *b = NULL;
+    PlatFile *f = plat_fs_open(play.file, 0, &err);
+    *missing = !f && err == PLAT_FS_NOT_FOUND;
+    if (!f) return NULL;
+    if (plat_file_id(f, &id) && id.size <= INT32_MAX && (b = malloc((size_t)id.size + 1)) && id.size &&
+        plat_file_pread(f, b, (uint32_t)id.size, 0) != (int64_t)id.size) {
+        free(b);
+        b = NULL;
+    }
+    plat_file_close(f);
+    *n = id.size;
+    return b;
+}
+
+// Holding lock. The total so far, from the profile's folder.
+static void load(const char *profile) {
+    uint64_t n = 0, seconds = 0;
+    int missing;
+    if (play.state != UNREAD) return;
+    play.state = OFF;
+    if (!profile || !*profile || snprintf(play.file, sizeof play.file, "%s/playtime.txt", profile) >= (int)sizeof play.file) {
         rt_log("playtime: no profile directory; play time is not counted");
         return;
     }
-    loaded = 1;
-    uint64_t n = 0, s = 0;
-    int err;
-    PlatFile *f = plat_fs_open(path, 0, &err);
-    if (!f) {
-        if (err == PLAT_FS_NOT_FOUND) {
-            rt_log("playtime: no %s yet; counting from zero", path);
-            return;
-        }
-        loaded = -1;
-        rt_log("playtime: cannot read %s; play time is not counted", path);
-        return;
+    uint8_t *text = read_file(&n, &missing);
+    if (missing) {
+        play.state = COUNTING;
+        rt_log("playtime: no %s yet; counting from zero", play.file);
+    } else if (!text) {
+        rt_log("playtime: cannot read %s; play time is not counted", play.file);
+    } else if (parse(text, n, &seconds)) {
+        play.state = COUNTING;
+        play.before_ms = seconds * 1000;
+        play.written_s = seconds;
+        rt_log("playtime: %" PRIu64 " h %02" PRIu64 " min played before this run (%s)", seconds / 3600, seconds / 60 % 60,
+               play.file);
+    } else {
+        char copy[sizeof play.file + 8];
+        snprintf(copy, sizeof copy, "%s.bad", play.file);
+        if (plat_file_write_atomic(copy, text, (size_t)n)) play.state = COUNTING;
+        rt_log("playtime: %s does not read as \"total_seconds <n>\"; %s", play.file, play.state == COUNTING
+                   ? "kept as playtime.txt.bad, counting from zero"
+                   : "could not keep a copy; play time is not counted");
     }
-    PlatFileId id;
-    uint8_t *b = NULL;
-    if (plat_file_id(f, &id) && id.size < (1ull << 30)) {
-        n = id.size;
-        b = malloc((size_t)n + 1);
-        if (b && n && plat_file_pread(f, b, (uint32_t)n, 0) != (int64_t)n) free(b), b = NULL;
-    }
-    plat_file_close(f);
-    if (!b) {
-        loaded = -1;
-        rt_log("playtime: cannot read %s; play time is not counted", path);
-        return;
-    }
-    b[n] = 0;
-    if (parse(b, n, &s)) {
-        free(b);
-        total_ms = saved_ms = s * 1000;
-        rt_log("playtime: %llu h %02llu min played before this run (%s)", (unsigned long long)(s / 3600),
-               (unsigned long long)(s / 60 % 60), path);
-        return;
-    }
-    char bad[1110];
-    snprintf(bad, sizeof bad, "%s.bad", path);
-    int kept = plat_file_write_atomic(bad, b, (size_t)n);   // the whole file, for the player to recover the number
-    free(b);
-    if (!kept) loaded = -1;
-    rt_log("playtime: %s does not read as \"total_seconds <n>\"; %s", path,
-           kept ? "kept as playtime.txt.bad, counting from zero" : "could not keep a copy; play time is not counted");
+    free(text);
 }
 
 // Holding lock.
-static void save_locked(void) {
-    if (loaded != 1 || total_ms / 1000 == saved_ms / 1000) return;
+static void write_total(void) {
     char text[48];
-    int n = snprintf(text, sizeof text, "total_seconds %" PRIu64 "\n", total_ms / 1000);
-    if (plat_file_write_atomic(path, text, (size_t)n)) saved_ms = total_ms;
-    else rt_log("playtime: cannot write %s", path);
+    uint64_t seconds = (play.before_ms + play.now_ms) / 1000;
+    if (play.state != COUNTING || seconds == play.written_s) return;
+    int n = snprintf(text, sizeof text, "total_seconds %" PRIu64 "\n", seconds);
+    if (plat_file_write_atomic(play.file, text, (size_t)n)) play.written_s = seconds;
+    else rt_log("playtime: cannot write %s", play.file);
 }
 
 void playtime_save(void) {
     plat_mutex_lock(&lock);
-    save_locked();
+    write_total();
     plat_mutex_unlock(&lock);
 }
 
 int playtime_get(uint64_t *total_s, uint64_t *session_s) {
     plat_mutex_lock(&lock);
-    int ok = loaded == 1;
-    *total_s = total_ms / 1000;
-    *session_s = session_ms / 1000;
+    int known = play.state == COUNTING;
+    *total_s = (play.before_ms + play.now_ms) / 1000;
+    *session_s = play.now_ms / 1000;
     plat_mutex_unlock(&lock);
-    return ok;
+    return known;
 }
 
-// Holding lock: the time since the last tick, d ms, when the game was played meanwhile; the file every SAVE_EVERY_MS.
-static void tick_locked(uint64_t now, uint64_t d, int playing, uint64_t *last_save) {
-    if (d > TICK_CAP_MS) d = TICK_CAP_MS;
-    if (playing) total_ms += d, session_ms += d;
-    if (now - *last_save >= SAVE_EVERY_MS) save_locked(), *last_save = now;
+// ---- the count
+// Holding lock. A wake at now, ms after the last one.
+static void tick_locked(uint64_t now, uint64_t ms, int playing, uint64_t *last_write) {
+    if (playing) play.now_ms += ms < LONGEST_MS ? ms : LONGEST_MS;
+    if (now - *last_write < WRITE_EVERY_MS) return;
+    *last_write = now;
+    write_total();
 }
 
-static void playtime_main(void *arg) {
+static void count(void *arg) {
     (void)arg;
+    uint64_t woke = plat_now_ms(), wrote = woke, shown = gfx_stats().frames;
     plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
-    uint64_t last = plat_now_ms(), last_save = last, frames = gfx_stats().frames;
     for (;;) {
-        plat_sleep_ms(TICK_MS);
-        uint64_t now = plat_now_ms(), f = gfx_stats().frames;
-        int playing = f != frames && gfx_window_focused();
+        plat_sleep_ms(WAKE_MS);
+        uint64_t now = plat_now_ms(), frames = gfx_stats().frames;
+        int playing = frames != shown && gfx_window_focused();
         plat_mutex_lock(&lock);
-        tick_locked(now, now - last, playing, &last_save);
+        tick_locked(now, now - woke, playing, &wrote);
         plat_mutex_unlock(&lock);
-        last = now, frames = f;
+        woke = now, shown = frames;
     }
 }
 
-// The file is read at once, so the Game tab shows the total from the first frame. A scripted run (--seconds: benches,
-// menu shots, input scripts) shows it but adds nothing: those runs are not play.
 void playtime_init(void) {
-    static int32_t started;
-    if (plat_xchg32(&started, 1)) return;
+    const RtConfig *cfg = rt_config();
     plat_mutex_lock(&lock);
-    load(rt_config()->profile);
-    int on = loaded == 1;
+    int first = play.state == UNREAD;
+    load(cfg->profile);   // now, so the Game tab has the total from the first frame on
+    int counts = first && play.state == COUNTING;
     plat_mutex_unlock(&lock);
-    if (!on) return;
-    if (rt_config()->seconds > 0) {
-        rt_log("playtime: a scripted run (--seconds); play time is shown, not counted");
-        return;
-    }
-    if (!plat_thread_spawn(playtime_main, NULL, "playtime", 0))
+    if (!counts) return;
+    if (cfg->seconds > 0) rt_log("playtime: a scripted run (--seconds); play time is shown, not counted");
+    else if (!plat_thread_spawn(count, NULL, "playtime", 0))
         rt_log("playtime: cannot start its thread; play time is not counted");
 }
 
-// --probe-playtime: the file's parsing, a missing, a valid and a damaged file, the periodic save and the tick's cap, in
-// a directory next to totk.exe. Needs no game files.
-static int fails;
-#define CHECK(c, what) do { if (!(c)) { fails++; fprintf(stderr, "FAIL playtime: %s\n", what); } } while (0)
+// ---- --probe-playtime: the file as it may be found, and a count that is written and read again, in a folder beside
+// totk.exe. Needs no game files.
+static void reset(void) { memset(&play, 0, sizeof play); }
 
-static void reset(void) { total_ms = session_ms = saved_ms = 0, loaded = 0, path[0] = 0; }
-
-static int file_is(const char *p, const char *want) {
+static int file_is(const char *path, const char *want) {
     uint64_t n = 0;
-    uint8_t *b = plat_file_read(p, &n);
-    int ok = b && n == strlen(want) && !memcmp(b, want, n);
-    free(b);
-    return ok;
+    if (!*want) return plat_file_size(path) == 0;
+    char *text = (char *)plat_file_read(path, &n);
+    int same = text && n == strlen(want) && !memcmp(text, want, (size_t)n);
+    free(text);
+    return same;
 }
 
 int probe_playtime(void) {
-    uint64_t s = 0;
-    CHECK(parse((const uint8_t *)"total_seconds 42\n", 17, &s) && s == 42, "a line with LF");
-    CHECK(parse((const uint8_t *)"total_seconds 42\r\n", 18, &s) && s == 42, "a line with CRLF");
-    CHECK(parse((const uint8_t *)"total_seconds 42", 16, &s) && s == 42, "no line end");
-    CHECK(parse((const uint8_t *)"\xEF\xBB\xBFtotal_seconds 7\n", 19, &s) && s == 7, "a byte order mark");
-    CHECK(!parse((const uint8_t *)"total_seconds 42x", 17, &s), "a character after the number");
-    CHECK(!parse((const uint8_t *)"total_seconds -1\n", 17, &s), "a negative number");
-    CHECK(!parse((const uint8_t *)"total_seconds 3153600001\n", 25, &s), "over a hundred years");
-    CHECK(!parse((const uint8_t *)"seconds 42\n", 11, &s), "another key");
-    CHECK(!parse((const uint8_t *)"", 0, &s), "an empty file");
-
-    char dir[1024];
-    if (!plat_exe_path(dir, sizeof dir)) return 1;
-    char *cut = plat_last_sep(dir);
-    if (!cut) return 1;
-    strcpy(cut + 1, "playtime-probe");
-    plat_file_mkdir_p(dir);
-    char file[1100], bad[1110];
-    snprintf(file, sizeof file, "%s/playtime.txt", dir);
-    snprintf(bad, sizeof bad, "%s.bad", file);
-    plat_file_delete(file);
-    plat_file_delete(bad);
-
-    uint64_t total, session, last_save = 0;
-    reset();
-    load(dir);
-    CHECK(playtime_get(&total, &session) && total == 0, "a missing file counts from zero");
-    tick_locked(1000, 1000, 1, &last_save);
-    tick_locked(2000, 1000, 0, &last_save);
-    CHECK(plat_file_size(file) < 0, "nothing is written before SAVE_EVERY_MS");
-    tick_locked(2000 + 3600000, 3600000, 1, &last_save);   // a machine that slept: one tick adds TICK_CAP_MS, and saves
-    playtime_get(&total, &session);
-    CHECK(total == 3 && session == 3, "played ticks count, an idle one does not, a long one is capped");
-    CHECK(file_is(file, "total_seconds 3\n"), "the save after SAVE_EVERY_MS writes the total");
-
-    reset();
-    load(dir);
-    playtime_get(&total, &session);
-    CHECK(total == 3 && session == 0, "the next run reads the total back");
-
-    static const char *const damaged[] = {
-        "total_seconds twelve\n", "total_seconds 42\nextra", "total_seconds -18446744073709551615\n",
+    static const struct { const char *text; int64_t seconds; } texts[] = {   // -1: damaged
+        {"total_seconds 42\n", 42}, {"total_seconds 42\r\n", 42}, {"total_seconds 42", 42}, {"total_seconds\t 42", 42},
+        {"\xEF\xBB\xBFtotal_seconds 7\n", 7}, {"total_seconds 3153600000\n", 3153600000}, {"total_seconds 3153600001\n", -1},
+        {"total_seconds 42x", -1}, {"total_seconds -1\n", -1}, {"total_seconds42\n", -1}, {"total_seconds \n", -1},
+        {"total_seconds twelve\n", -1}, {"total_seconds 42\nextra", -1}, {"total_seconds 99999999999999999999\n", -1},
+        {"seconds 42\n", -1}, {"", -1},
     };
-    for (size_t i = 0; i < sizeof damaged / sizeof *damaged; i++) {
-        CHECK(plat_file_write_atomic(file, damaged[i], strlen(damaged[i])), "write the damaged probe file");
-        reset();
-        load(dir);
-        playtime_get(&total, &session);
-        CHECK(total == 0, "a damaged file counts from zero");
-        CHECK(file_is(bad, damaged[i]), "a damaged file is kept whole as playtime.txt.bad");
-    }
+    int bad = 0;
+#define MUST(c, ...) do { if (!(c)) bad++, fprintf(stderr, "FAIL playtime: " __VA_ARGS__), fputc('\n', stderr); } while (0)
+    char folder[1024], file[1100], copy[1110];
+    uint64_t total, session, wrote = 0;
+    if (!plat_exe_path(folder, sizeof folder - 16) || !plat_last_sep(folder)) return 1;
+    strcpy(plat_last_sep(folder) + 1, "playtime-probe");
+    plat_file_mkdir_p(folder);
+    snprintf(file, sizeof file, "%s/playtime.txt", folder);
+    snprintf(copy, sizeof copy, "%s.bad", file);
 
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) {
+        int64_t want = texts[i].seconds;
+        plat_file_delete(copy);
+        MUST(plat_file_write_atomic(file, texts[i].text, strlen(texts[i].text)), "cannot write %s", file);
+        reset();
+        load(folder);
+        MUST(playtime_get(&total, &session) && total == (uint64_t)(want < 0 ? 0 : want) && !session,
+             "text %zu gives %" PRIu64 " s", i, total);
+        MUST(want < 0 ? file_is(copy, texts[i].text) : !plat_file_exists(copy), "text %zu: the copy of a damaged file", i);
+    }
+    plat_file_delete(copy);
     plat_file_delete(file);
-    plat_file_delete(bad);
     reset();
-    fprintf(stderr, "playtime: %s (%d failures)\n", fails ? "FAILED" : "ok", fails);
-    return fails ? 1 : 0;
+    load(folder);
+    MUST(playtime_get(&total, &session) && !total, "no file counts from zero");
+    tick_locked(1000, 1000, 1, &wrote);
+    tick_locked(2000, 1000, 0, &wrote);
+    MUST(!plat_file_exists(file), "nothing is written in the first half minute");
+    tick_locked(3602000, 3600000, 1, &wrote);
+    playtime_get(&total, &session);
+    MUST(total == 3 && session == 3, "a second played, one not, a night asleep: %" PRIu64 " s", total);
+    MUST(file_is(file, "total_seconds 3\n"), "the total is written");
+    reset();
+    load(folder);
+    MUST(playtime_get(&total, &session) && total == 3 && !session, "the next run reads it");
+#undef MUST
+    plat_file_delete(file);
+    reset();
+    fprintf(stderr, "playtime: %s (%d failures)\n", bad ? "FAILED" : "ok", bad);
+    return bad != 0;
 }

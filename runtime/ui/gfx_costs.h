@@ -190,7 +190,7 @@ static const char kGfxCostAaSummary[] =
 static const char kGfxCostFxaa[] =
     "GPU cost: very low (~0.1-0.2 ms) — turn Off when using DLAA, SMAA or MSAA to avoid extra blur.";
 static const char kGfxCostSmaa[] =
-    "GPU cost: low (<0.6 ms at 4K with color grading and present on RTX 4090) — best lightweight AA when DLAA is off.";
+    "GPU cost: low (<0.6 ms at 4K with color grading and present on RTX 4090) — best lightweight AA on its own; on top of DLAA it smooths moving edges, for a slightly softer picture.";
 static const char kGfxCostMsaa[] =
     "GPU cost: very high (~8.5 ms at 4K 4x on RTX 4090, largest hit in the fork) — prefer DLAA or SMAA unless you have huge headroom.";
 static const char kGfxCostMsaaShading[] =
@@ -318,6 +318,8 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_WATER_CLARITY", kGfxCostWater},
     {"TOTK_WATER_TINT", kGfxCostWater},
     {"TOTK_WATER_CAUSTICS", kGfxCostWater},
+    {"TOTK_WATER_FOAM", kGfxCostWater},
+    {"TOTK_WATER_GLOW", kGfxCostWater},
     {"TOTK_WATER_RAIN", kGfxCostWater},
     {"TOTK_WATER_TINT_COLOR", kGfxCostWaterParam},
     {"TOTK_WORLD_LIGHTS", kGfxCostWorldLights},

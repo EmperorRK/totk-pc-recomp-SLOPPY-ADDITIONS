@@ -1,160 +1,149 @@
-"""Condense the TOTK_TRACE=perf and TOTK_TRACE=sched lines of a game log over a frame window.
+"""Condenses what a game log measured (TOTK_TRACE=perf, and sched for the threads) over a range of frames.
 
     python tools/perf_summary.py build/v121/logs/fight.log 1560 2600
     python tools/perf_summary.py --frametime before.log after.log
 
---frametime compares the runtime's 60-second reports and final partial periods in log order. Each 1% low
-belongs to its own period. These reports have no frame bounds, so this mode takes only log paths.
+The first form lists every window after the first frame up to the last one (defaults: 1560, the end) and closes with
+SUMMARY lines: frame rate, GPU, memory, and the dirty census when the log has one. The census part answers what a
+device-local copy of the buffer pools would cost: data to upload per frame and per submit, by pool class.
 
-`mem: dirty` lines (vk_memory.c dirty census) are summarised per pool class (CPU_CACHED, CPU_UNCACHED, other): what
-a device-local mirror of buffer-bound pools would upload per frame and per submit, FlushMappedRange use, mirror size.
+--frametime prints the one-minute reports of each log side by side. Every report has its own 1% low, which cannot be
+worked out again from window averages, and it names no frames: this form takes logs only.
 """
-import re
+import argparse
 import statistics
 import sys
+from collections import Counter
 
-PERF = re.compile(r'perf: frame (\d+): interval avg ([\d.]+) ms max ([\d.]+) ms \(([\d.]+) fps\); render thread blocked: '
-                  r'pacing (\d+)%.*?pipeline build (\d+)%.*?texture (\d+)%')
-FRAME_COUNT = re.compile(r'; ab \d+/(\d+);')
-GPU = re.compile(r'perf: frame (\d+): gpu avg (?:([\d.]+) ms|n/a).*?fence wait per frame: render thread ([\d.]+) ms, '
-                 r'other threads ([\d.]+) ms; vram (?:([\d.]+) of ([\d.]+) MiB|n/a).*?ram working set ([\d.]+) MiB, '
-                 r'private ([\d.]+) MiB; bound: (\w+)')
-SCHED = re.compile(r'sched: frame (\d+): (.*)')
-THREAD = re.compile(r'sched: (render )?(0x[0-9a-f]+) (p\d+ m\d+) run (\d+)% core (\d+)% host (\d+)% sleep (\d+)% '
-                    r'sync (\d+)% cv (\d+)% lock (\d+)% addr (\d+)% cpu (\d+)% blocks (\d+) preempted (\d+)')
-RWAIT = re.compile(r'sched: render wait (\d): (.*)')
-DIRTY = re.compile(r'mem: dirty frame (\d+): (.*)')
-DIRTY_FRAMES = re.compile(r'mem: dirty frames KiB [\w/]+:(.*)')
-MEMCLASS = re.compile(r'mem: (class .*)')
-CLASSES = ('cached', 'uncached', 'other')
+import perflog
+
+POOLS = ('cached', 'uncached', 'other')   # the order of the triples in a census line
+KIB_PER_MIB = 1024
 
 
-def dirty_fields(text):
-    """`key a/b/c` and `key x` pairs of a `mem: dirty frame` line -> {key: [floats]}."""
-    return {k: [float(x) for x in v.split('/')] for k, v in re.findall(r'(\w+) ([\d.]+(?:/[\d.]+)*)(?=[ ;]|$)', text)}
+def show(value, digits=0):
+    return 'n/a' if value is None else f'{value:.{digits}f}'
 
 
-def p95(v):
-    v = sorted(v)
-    return v[min(len(v) - 1, int(0.95 * len(v)))] if v else 0.0
+def percentile95(values):
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))] if ordered else 0.0
 
 
-def dirty_summary(lines, frames):
-    """lines: [(frame, fields)] of the window; frames: per-frame eager KiB triples."""
-    if not lines:
-        return
-    n = sum(f['frames'][0] for _, f in lines)
+class Census:
+    """The dirty census reports of the range. Per-frame figures are averaged by the frames each report covers."""
 
-    def avg(key, i):   # frame-weighted mean of a per-frame value
-        return sum(f[key][i] * f['frames'][0] for _, f in lines if key in f) / n
+    def __init__(self):
+        self.reports = []
+        self.frames = []   # one [cached, uncached, other] in KiB per frame
 
-    for i, c in enumerate(CLASSES):
-        per = [t[i] / 1024 for t in frames]
-        print(f'SUMMARY dirty {c}: eager MiB/frame avg {avg("eager_mib", i):.3f} p95 {p95(per):.3f} '
-              f'max {max(per, default=0):.3f}; lazy avg {avg("lazy_mib", i):.3f}; first use avg {avg("first_mib", i):.3f}; '
-              f'FlushMappedRange pool {avg("flush_pool_calls", i):.1f} calls {avg("flush_pool_mib", i):.3f} MiB, '
-              f'buffer {avg("flush_buf_calls", i):.1f} calls {avg("flush_buf_mib", i):.3f} MiB per frame')
-    tot = [sum(t) / 1024 for t in frames]
-    subs = avg('submits_per_frame', 0)
-    last = lines[-1][1]
-    print(f'SUMMARY dirty all: eager MiB/frame avg {sum(avg("eager_mib", i) for i in range(3)):.3f} p95 {p95(tot):.3f} '
-          f'max {max(tot, default=0):.3f}; submits/frame {subs:.2f}; per submit avg '
-          f'{sum(f["avg_mib"][0] * f["frames"][0] for _, f in lines) / n:.3f} MiB max '
-          f'{max(f["max_mib"][0] for _, f in lines):.3f} MiB')
-    mirror = ', '.join(f'{c} {int(last["live_pools"][i])} pools {last["live_mib"][i]:.1f} MiB (ever '
-                       f'{int(last["ever_pools"][i])} / {last["ever_mib"][i]:.1f} MiB)' for i, c in enumerate(CLASSES))
-    print(f'SUMMARY mirror at frame {lines[-1][0]}: {mirror}; untracked {last["untracked_mib"][0]:.1f} MiB')
-    print(f'SUMMARY dirty census cost: {avg("queries_per_frame", 0):.1f} write-watch queries, '
-          f'{avg("scan_ms_per_frame", 0):.3f} ms per frame')
+    def mean(self, field, pool=0):
+        total = sum(r['frames'][0] for _, r in self.reports)
+        return sum(r[field][pool] * r['frames'][0] for _, r in self.reports if field in r) / total
+
+    def print(self):
+        if not self.reports:
+            return
+        for i, pool in enumerate(POOLS):
+            mib = [f[i] / KIB_PER_MIB for f in self.frames]
+            print(f'SUMMARY dirty {pool}: eager MiB/frame avg {self.mean("eager_mib", i):.3f} p95 {percentile95(mib):.3f} '
+                  f'max {max(mib, default=0):.3f}; lazy avg {self.mean("lazy_mib", i):.3f}; '
+                  f'first use avg {self.mean("first_mib", i):.3f}; '
+                  f'FlushMappedRange pool {self.mean("flush_pool_calls", i):.1f} calls '
+                  f'{self.mean("flush_pool_mib", i):.3f} MiB, buffer {self.mean("flush_buf_calls", i):.1f} calls '
+                  f'{self.mean("flush_buf_mib", i):.3f} MiB per frame')
+        mib = [sum(f) / KIB_PER_MIB for f in self.frames]
+        eager = sum(self.mean('eager_mib', i) for i in range(len(POOLS)))
+        print(f'SUMMARY dirty all: eager MiB/frame avg {eager:.3f} p95 {percentile95(mib):.3f} '
+              f'max {max(mib, default=0):.3f}; submits/frame {self.mean("submits_per_frame"):.2f}; '
+              f'per submit avg {self.mean("avg_mib"):.3f} MiB max {max(r["max_mib"][0] for _, r in self.reports):.3f} MiB')
+        frame, last = self.reports[-1]
+        pools = ', '.join(f'{pool} {last["live_pools"][i]:.0f} pools {last["live_mib"][i]:.1f} MiB '
+                          f'(ever {last["ever_pools"][i]:.0f} / {last["ever_mib"][i]:.1f} MiB)'
+                          for i, pool in enumerate(POOLS))
+        print(f'SUMMARY mirror at frame {frame}: {pools}; untracked {last["untracked_mib"][0]:.1f} MiB')
+        print(f'SUMMARY dirty census cost: {self.mean("queries_per_frame"):.1f} write-watch queries, '
+              f'{self.mean("scan_ms_per_frame"):.3f} ms per frame')
 
 
-def frametime_reports(path):
-    # perf.c ft_report computes the low from individual frame times. Window averages cannot recover it.
-    found = False
-    with open(path, encoding='utf-8', errors='replace') as log:
-        for line in log:
-            report = line.partition('frametime: ')[2]
-            if report.startswith(('60 s: ', 'exit: ')) and '1% low ' in report:
-                print(f'SUMMARY {path}: {report.rstrip()}')
-                found = True
-    if not found:
-        print(f'SUMMARY {path}: no frametime reports')
+def print_event(kind, frame, r):
+    if kind == 'window':
+        print(f'perf {frame}: {show(r["fps"], 1)} fps max {show(r["longest"], 2)} pacing {show(r["pacing"])}% '
+              f'pipe {show(r["pipeline"])}% tex {show(r["texture"])}%')
+    elif kind == 'gpu':
+        print(f'  gpu {frame}: {show(r["gpu"], 2)} ms, fence wait render {show(r["render_wait"], 2)} '
+              f'other {show(r["other_wait"], 2)} ms, vram {show(r["vram"])} MiB, ram ws {show(r["resident"])} '
+              f'private {show(r["private"])} MiB, bound {r["bound"]}')
+    elif kind == 'sched':
+        print(f'  sched {frame}: {r}')
+    elif kind == 'thread':
+        states = ' '.join(f'{s} {show(r[s])}' for s in perflog.THREAD_STATES)
+        print(f'    {"render " if r["render"] else ""}{r["handle"]} {r["place"]} {states} blk {show(r["blocks"])} '
+              f'pre {show(r["preempted"])}')
+    elif kind == 'wait':
+        thread, rank, what = r
+        print(f'    {thread} wait {rank}: {what}')
+
+
+def summarize(path, first, last):
+    windows, gpu, census = {}, [], Census()
+    for kind, frame, record in perflog.events(path):
+        if kind == 'text':
+            print(record)
+            continue
+        if frame is None or not first < frame <= last:
+            continue
+        print_event(kind, frame, record)
+        if kind == 'window':
+            windows[frame] = record
+        elif kind == 'gpu':
+            gpu.append((frame, record))
+        elif kind == 'dirty':
+            census.reports.append((frame, record))
+        elif kind == 'dirty_frames':
+            census.frames += record
+
+    if windows:
+        # A window is a number of frames, not a stretch of time: all frames over all time is the harmonic mean of the
+        # rates, weighted by the frames.
+        rates = [w['fps'] for w in windows.values()]
+        mean = statistics.harmonic_mean(rates, weights=[w['frames'] for w in windows.values()])
+        print(f'SUMMARY frames {first}-{last}: mean fps {mean:.1f}, min window fps {min(rates):.1f}, '
+              f'max frame {max(w["longest"] for w in windows.values()):.1f} ms')
+    if gpu:
+        timed = [(r['gpu'], windows[f]['frames'] if f in windows else perflog.WINDOW_FRAMES)
+                 for f, r in gpu if r['gpu'] is not None]
+        busy = f'gpu mean {sum(ms * n for ms, n in timed) / sum(n for _, n in timed):.2f} ms' if timed else 'gpu n/a'
+        # The budget moves with what other programs hold: name the one that applied at the peak.
+        peak = max((r for _, r in gpu if r['vram'] is not None), key=lambda r: r['vram'], default=None)
+        vram = f'vram max {peak["vram"]:.0f} of {peak["budget"]:.0f} MiB' if peak else 'vram n/a'
+        bound = ', '.join(f'{k} {n}' for k, n in sorted(Counter(r['bound'] for _, r in gpu).items()))
+        print(f'SUMMARY gpu: {busy}, {vram}, ram ws max {max(r["resident"] for _, r in gpu):.0f} MiB, '
+              f'private max {max(r["private"] for _, r in gpu):.0f} MiB; bound windows: {bound}')
+    census.print()
+
+
+def periods(paths):
+    for path in paths:
+        reports = [text for kind, _, text in perflog.events(path) if kind == 'period']
+        for text in reports or ['no frametime reports']:
+            print(f'SUMMARY {path}: {text}')
 
 
 def main():
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    if sys.argv[1] == '--frametime':
-        if len(sys.argv) < 3:
-            sys.exit(__doc__)
-        for path in sys.argv[2:]:
-            frametime_reports(path)
-        return
-    lo = int(sys.argv[2]) if len(sys.argv) > 2 else 1560
-    hi = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9
-    fr, fps, mx, gpu, vram, ram, bound = None, [], [], [], [], [], {}
-    frame_counts, gpu_counts = [], []
-    interval_frame = None
-    dirty, dframes, dlast = [], [], None
-    for line in open(sys.argv[1], encoding='utf-8', errors='replace'):
-        if line.startswith('run_game:'):
-            print(line.rstrip())
-        elif m := MEMCLASS.search(line):
-            print(m[1])
-        elif m := DIRTY.search(line):
-            dlast = int(m[1])
-            if lo < dlast <= hi:
-                dirty.append((dlast, dirty_fields(m[2])))
-        elif m := DIRTY_FRAMES.search(line):
-            if dlast is not None and lo < dlast <= hi:
-                dframes += [tuple(float(x) for x in t.split('/')) for t in m[1].split()]
-        elif m := PERF.search(line):
-            f = int(m[1])
-            if lo < f <= hi:
-                interval_frame = f
-                fps.append(float(m[4]))
-                count = FRAME_COUNT.search(line)
-                frame_counts.append(int(count[1]) if count else 60)   # assume full windows when older logs omit the count
-                mx.append(float(m[3]))
-                print(f'perf {f}: {m[4]} fps max {m[3]} pacing {m[5]}% pipe {m[6]}% tex {m[7]}%')
-        elif m := GPU.search(line):
-            f = int(m[1])
-            if lo < f <= hi:
-                if m[2]:
-                    gpu.append(float(m[2]))
-                    # perf_gpu_line divides busy time by the preceding interval's frame count.
-                    gpu_counts.append(frame_counts[-1] if f == interval_frame else 60)
-                if m[5]:
-                    vram.append((float(m[5]), float(m[6])))
-                ram.append((float(m[7]), float(m[8])))
-                bound[m[9]] = bound.get(m[9], 0) + 1
-                print(f'  gpu {f}: {m[2] or "n/a"} ms, fence wait render {m[3]} other {m[4]} ms, '
-                      f'vram {m[5] or "n/a"} MiB, ram ws {m[7]} private {m[8]} MiB, bound {m[9]}')
-        elif m := SCHED.search(line):
-            fr = int(m[1])
-            if lo < fr <= hi:
-                print(f'  sched {fr}: {m[2]}')
-        elif (m := THREAD.search(line)) and fr and lo < fr <= hi:
-            print(f'    {m[1] or ""}{m[2]} {m[3]} run {m[4]} core {m[5]} host {m[6]} sleep {m[7]} sync {m[8]} cv {m[9]} '
-                  f'lock {m[10]} addr {m[11]} cpu {m[12]} blk {m[13]} pre {m[14]}')
-        elif (m := RWAIT.search(line)) and fr and lo < fr <= hi:
-            print(f'    rw{m[1]}: {m[2]}')
-    if fps:
-        # Windows contain frames, not equal durations: total frames / total time is the weighted harmonic mean.
-        mean_fps = statistics.harmonic_mean(fps, weights=frame_counts)
-        print(f'SUMMARY frames {lo}-{hi}: mean fps {mean_fps:.1f}, min window fps {min(fps):.1f}, '
-              f'max frame {max(mx):.1f} ms')
-    if ram:
-        g = f'gpu mean {statistics.fmean(gpu, weights=gpu_counts):.2f} ms' if gpu else 'gpu n/a'
-        v = 'vram n/a'
-        if vram:
-            used, budget = max(vram, key=lambda sample: sample[0])
-            v = f'vram max {used:.0f} of {budget:.0f} MiB'
-        b = ', '.join(f'{k} {n}' for k, n in sorted(bound.items()))
-        print(f'SUMMARY gpu: {g}, {v}, ram ws max {max(w for w, _ in ram):.0f} MiB, '
-              f'private max {max(p for _, p in ram):.0f} MiB; bound windows: {b}')
-    dirty_summary(dirty, dframes)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--frametime', nargs='+', metavar='LOG', help='compare the one-minute reports of these logs')
+    ap.add_argument('log', nargs='?')
+    ap.add_argument('first', nargs='?', type=int, default=1560, help='windows after this frame (default 1560)')
+    ap.add_argument('last', nargs='?', type=int, default=10**9, help='up to this frame (default: the end)')
+    a = ap.parse_args()
+    if bool(a.frametime) == bool(a.log):
+        ap.error('give one log with a frame range, or --frametime with logs')
+    if a.frametime:
+        periods(a.frametime)
+    else:
+        summarize(a.log, a.first, a.last)
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

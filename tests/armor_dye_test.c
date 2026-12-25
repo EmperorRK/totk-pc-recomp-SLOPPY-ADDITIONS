@@ -153,6 +153,18 @@ int main(void) {
     armor_dye_look(ARMOR_LOOK_SKIN, 18, 0), frames(30);
     check(val(200, "Skin") == 2, "a number past the highest is refused");
 
+    const char shared[ARMOR_PARTS][ARMOR_ACTOR] = {"Armor_002_Head", "Armor_002_Upper", "Armor_022_Lower"};
+    armor_dye_outfit(shared, (int[]){4, 6, -1}, (int[]){-1, 3, 200, -1});
+    game.worn[1] = 3, frames(40);
+    check(val(100, "ColorVariation") == name_hash("White") && val(103, "ColorVariation") == name_hash("Purple"), "a shared outfit's dyes, once its pieces are on");
+    check(val(301, "Hair") == 3 && val(301, "OverrideHair") == 1 && val(200, "Hair") == 0, "its hair color is this outfit's own");
+    check(val(200, "Skin") == 2 && !s.own[ARMOR_LOOK_SKIN] && s.look[ARMOR_LOOK_EYE] == 0, "no color where it has none or this ZGW lacks it");
+    game.worn[1] = 1, frames(10);
+    const uint32_t before = val(101, "ColorVariation");
+    armor_dye_outfit(shared, (int[]){-1, 1, -1}, NULL), frames(40);
+    check(val(101, "ColorVariation") == before && val(103, "ColorVariation") == name_hash("Purple"), "a piece that is not there dyes no other");
+    game.worn[1] = 3, frames(10);
+
     zgw = 0, rereads[0] = 0, frames(30);
     int queued = nqueue;
     armor_dye_look(ARMOR_LOOK_HAIR, 3, 0), frames(30);

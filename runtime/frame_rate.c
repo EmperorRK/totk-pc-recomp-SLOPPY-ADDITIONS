@@ -23,12 +23,12 @@
 // Havok body's shape at body+0x78 as null or garbage (issues #29 and #92, 240 Hz monitors with fps_limit = display).
 // Steps drawn from 1/252..1/230 s crash the Depths load there in seconds; 1/240..1/230 s plays. The frame limit
 // stops at 240 too (LIMIT_MAX_HZ), so the floor only catches the average dipping under 1/240 s at that limit: a
-// present late by less than a period keeps the pacer's phase (nvn_api_obj.c, pace), so the next display interval is
+// present late by less than a period keeps the pacer's phase (nvn_window.c display_time), so the next display interval is
 // shorter than the period. No limit makes the game run slower than the clock.
 //
 // The sample is the display time the pacer gives each present (nvnQueuePresentTexture), so the step follows the
 // frames as shown, pacing waits included. With the step on, the pacer ignores the game's interval and holds a frame
-// only to the frame limit (nvn_api_obj.c present_period): the controller's 2 or 3 vsyncs would only add latency. The
+// only to the frame limit (nvn_window.c frame_period): the controller's 2 or 3 vsyncs would only add latency. The
 // vsync event stays at 60 Hz whatever the limit: the game does not wait for it each frame (1.4.3 shows its title at 144
 // fps with the event at 60 Hz).
 // One 64-bit and one 32-bit store per present; the guest reads the floats on its own threads, and each stays finite

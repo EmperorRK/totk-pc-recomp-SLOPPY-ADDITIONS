@@ -1,14 +1,14 @@
-"""Git worktrees for agent tasks: .worktrees/<tag> on branch task/<tag>, linked to the main checkout's ignored data.
+"""A second checkout per task: .worktrees/<tag> on branch task/<tag>, sharing the main checkout's ignored data.
 
-  worktree.py new <tag> [--base REF]       create the worktree (from dev by default) and the links, print its path
-  worktree.py list                         worktrees with branch, ahead/behind dev, dirty or not
-  worktree.py remove <tag> [--delete-branch] [--force]
+    python tools/worktree.py new <tag> [--base REF]                    make it (from main) and print its path
+    python tools/worktree.py list                                      every worktree, its branch and its state
+    python tools/worktree.py remove <tag> [--delete-branch] [--force]
 
-A worktree holds tracked files only. build/, generated/, refs/, toolchain/, .venv/, .venv-py314/, game/, and the local
-agent setup .claude/ and notes/ of the main checkout appear in it as directory junctions, config.local.toml and
-CLAUDE.local.md as hard links. Nothing is copied.
-`remove` deletes the links first (os.rmdir / os.unlink never follow a junction), checks that none is left, and only
-then lets git delete the worktree. Stdlib only.
+Git puts only tracked files into a worktree. The builds, the toolchain, the Python environments and the local settings
+of the main checkout appear in it as links (LINK_DIRS as junctions, LINK_FILES as hard links), so nothing is copied.
+
+That makes deleting dangerous: whatever walks into a junction deletes the shared data. `remove` therefore takes every
+link away by itself first, looks again, and leaves the rest to git only when none is left.
 """
 import argparse
 import os
@@ -19,131 +19,110 @@ from pathlib import Path
 
 LINK_DIRS = ['build', 'generated', 'refs', 'toolchain', '.venv', '.venv-py314', 'game', '.claude', 'notes']
 LINK_FILES = ['config.local.toml', 'CLAUDE.local.md']
-# Task branches start from and merge into dev; main moves only at a release.
-BASE_BRANCH = 'dev'
-TAG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]*$')
+BASE_BRANCH = 'main'
+TAG = re.compile(r'[A-Za-z0-9][\w.-]*', re.ASCII)
 
 
-def git(cwd, *args, check=True):
-    r = subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True)
-    if check and r.returncode:
-        sys.exit(f'git {" ".join(args)} failed: {(r.stderr or r.stdout).strip()}')
-    return r
+def run_git(where, *args):
+    return subprocess.run(['git', '-C', str(where), *args], capture_output=True, text=True)
 
 
-def main_checkout(start):
-    """The main checkout: the parent of the shared .git directory, whichever worktree `start` is in."""
-    common = git(start, 'rev-parse', '--path-format=absolute', '--git-common-dir').stdout.strip()
-    return Path(common).resolve().parent
+def git(where, *args):
+    """Output of a git command that has to work."""
+    done = run_git(where, *args)
+    if done.returncode:
+        sys.exit(f'git {" ".join(args)}: {(done.stderr or done.stdout).strip()}')
+    return done.stdout.strip()
 
 
-def is_link(p):
-    """True for a junction or symlink."""
-    return os.path.islink(p) or os.path.isjunction(p)
+def main_checkout():
+    """The checkout that owns .git, also when this script runs from one of its worktrees."""
+    here = Path(__file__).resolve().parent
+    return Path(git(here, 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve().parent
 
 
-def make_junction(target, link):
+def is_dir_link(path):
+    return os.path.isjunction(path) or os.path.islink(path)
+
+
+def link_dir(target, link):
     if os.name == 'nt':
-        import _winapi
-        _winapi.CreateJunction(str(target), str(link))
+        from _winapi import CreateJunction   # needs no administrator rights, a symlink does
+        CreateJunction(str(target), str(link))
     else:
-        os.symlink(target, link, target_is_directory=True)
+        link.symlink_to(target, target_is_directory=True)
 
 
-def drop_link(p):
-    """Remove one link without touching what it points at. A real directory or file is left alone."""
-    if os.path.isjunction(p) or os.path.islink(p):
-        os.rmdir(p) if os.path.isjunction(p) else os.unlink(p)
-        return True
-    return False
+def drop_link(path):
+    """Removes a junction or symlink, never what it leads to. Anything else stays; returns whether it was a link."""
+    if os.path.isjunction(path):
+        os.rmdir(path)
+    elif os.path.islink(path):
+        os.unlink(path)
+    else:
+        return False
+    return True
 
 
-def link_data(main, wt):
-    made = []
+def share_data(main, tree):
+    shared = []
     for name in LINK_DIRS:
-        src, dst = main / name, wt / name
-        if not src.is_dir() or os.path.lexists(dst):
-            continue
-        make_junction(src, dst)
-        made.append(name)
+        if (main / name).is_dir() and not os.path.lexists(tree / name):
+            link_dir(main / name, tree / name)
+            shared.append(name)
     for name in LINK_FILES:
-        src, dst = main / name, wt / name
-        if not src.is_file() or os.path.lexists(dst):
-            continue
-        os.link(src, dst)
-        made.append(name)
-    return made
+        if (main / name).is_file() and not os.path.lexists(tree / name):
+            os.link(main / name, tree / name)
+            shared.append(name)
+    return shared
 
 
-def unlink_data(wt):
-    """Remove the links of a worktree. A file link goes by os.unlink: it only drops one name of the data."""
+def unshare_data(tree):
     for name in LINK_DIRS:
-        drop_link(wt / name)
+        drop_link(tree / name)
     for name in LINK_FILES:
-        p = wt / name
-        if os.path.lexists(p) and not is_link(p):
-            os.unlink(p)    # a hard link looks like a plain file; its data survives under the main checkout's name
-    left = [n for n in LINK_DIRS if is_link(wt / n)]
+        # A hard link is one of two names of the file: this takes the name in the worktree only.
+        (tree / name).unlink(missing_ok=True)
+    left = [name for name in LINK_DIRS if is_dir_link(tree / name)]
     if left:
-        sys.exit(f'links still present in {wt}: {left}; not removing the worktree')
+        sys.exit(f'{tree} still has links to shared data ({", ".join(left)}); the worktree stays')
 
 
-def wt_path(main, tag):
-    return main / '.worktrees' / tag
+def new(main, a):
+    if not TAG.fullmatch(a.tag):
+        sys.exit(f'{a.tag!r} is no tag: letters, digits, dot, dash and underscore')
+    tree = main / '.worktrees' / a.tag
+    if tree.exists():
+        sys.exit(f'{tree} exists')
+    git(main, 'worktree', 'add', str(tree), '-b', f'task/{a.tag}', a.base)
+    shared = share_data(main, tree)
+    print(tree)   # alone on standard output, for scripts
+    print(f'shared: {", ".join(shared) or "nothing"}', file=sys.stderr)
 
 
-def cmd_new(a):
-    if not TAG_RE.match(a.tag):
-        sys.exit(f'bad tag {a.tag!r}')
-    main = main_checkout(Path(__file__).resolve().parent)
-    wt = wt_path(main, a.tag)
-    if wt.exists():
-        sys.exit(f'{wt} exists')
-    git(main, 'worktree', 'add', str(wt), '-b', f'task/{a.tag}', a.base)
-    made = link_data(main, wt)
-    print(wt)
-    print('linked: ' + ', '.join(made), file=sys.stderr)
+def show(main, a):
+    for block in git(main, 'worktree', 'list', '--porcelain').split('\n\n'):
+        fields = dict(line.partition(' ')[::2] for line in block.splitlines())
+        tree = fields['worktree']
+        branch = fields.get('branch', '(detached)').removeprefix('refs/heads/')
+        counts = run_git(tree, 'rev-list', '--left-right', '--count', f'{BASE_BRANCH}...HEAD')
+        behind, ahead = counts.stdout.split() if counts.returncode == 0 else '??'
+        state = 'dirty' if run_git(tree, 'status', '--porcelain').stdout.strip() else 'clean'
+        print(f'{Path(tree)}  {branch}  ahead {ahead} behind {behind}  {state}')
 
 
-def worktrees(main):
-    out, cur = [], {}
-    for line in git(main, 'worktree', 'list', '--porcelain').stdout.splitlines() + ['']:
-        if not line:
-            if cur:
-                out.append(cur)
-            cur = {}
-        else:
-            k, _, v = line.partition(' ')
-            cur[k] = v
-    return out
-
-
-def cmd_list(a):
-    main = main_checkout(Path(__file__).resolve().parent)
-    for w in worktrees(main):
-        path = Path(w['worktree'])
-        branch = w.get('branch', '(detached)').removeprefix('refs/heads/')
-        r = git(path, 'rev-list', '--left-right', '--count', f'{BASE_BRANCH}...HEAD', check=False)
-        behind, ahead = r.stdout.split() if r.returncode == 0 else ('?', '?')
-        dirty = bool(git(path, 'status', '--porcelain', check=False).stdout.strip())
-        print(f'{path}  {branch}  ahead {ahead} behind {behind}  {"dirty" if dirty else "clean"}')
-
-
-def cmd_remove(a):
-    main = main_checkout(Path(__file__).resolve().parent)
-    wt = wt_path(main, a.tag)
-    branch = f'task/{a.tag}'
-    if not wt.is_dir():
-        sys.exit(f'{wt} not found')
-    if git(wt, 'status', '--porcelain').stdout.strip() and not a.force:
-        sys.exit(f'{wt} has uncommitted changes; commit them or pass --force')
-    if a.delete_branch and not a.force:
-        merged = git(main, 'branch', '--merged', BASE_BRANCH, '--format=%(refname:short)').stdout.split()
-        if branch not in merged:
-            sys.exit(f'{branch} is not merged into {BASE_BRANCH}; pass --force to delete it anyway')
-    unlink_data(wt)
-    git(main, 'worktree', 'remove', *(['--force'] if a.force else []), str(wt))
-    print(f'removed {wt}')
+def remove(main, a):
+    tree, branch = main / '.worktrees' / a.tag, f'task/{a.tag}'
+    if not tree.is_dir():
+        sys.exit(f'{tree} not found')
+    if not a.force:
+        if git(tree, 'status', '--porcelain'):
+            sys.exit(f'{tree} has uncommitted changes; commit them or pass --force')
+        if a.delete_branch and run_git(main, 'merge-base', '--is-ancestor', branch, BASE_BRANCH).returncode:
+            sys.exit(f'{branch} is not merged into {BASE_BRANCH}; --force deletes it anyway')
+    unshare_data(tree)
+    git(main, 'worktree', 'remove', *(['--force'] if a.force else []), str(tree))
+    print(f'removed {tree}')
     if a.delete_branch:
         git(main, 'branch', '-D', branch)
         print(f'deleted branch {branch}')
@@ -151,19 +130,20 @@ def cmd_remove(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest='cmd', required=True)
-    p = sub.add_parser('new')
+    commands = ap.add_subparsers(dest='command', required=True)
+    p = commands.add_parser('new', help='make a worktree')
     p.add_argument('tag')
-    p.add_argument('--base', default=BASE_BRANCH)
-    p.set_defaults(fn=cmd_new)
-    sub.add_parser('list').set_defaults(fn=cmd_list)
-    p = sub.add_parser('remove')
+    p.add_argument('--base', default=BASE_BRANCH, help=f'what the branch starts from (default {BASE_BRANCH})')
+    p.set_defaults(run=new)
+    p = commands.add_parser('list', help='show all worktrees')
+    p.set_defaults(run=show)
+    p = commands.add_parser('remove', help='take a worktree away, shared data stays')
     p.add_argument('tag')
-    p.add_argument('--delete-branch', action='store_true')
-    p.add_argument('--force', action='store_true')
-    p.set_defaults(fn=cmd_remove)
+    p.add_argument('--delete-branch', action='store_true', help='the branch too, when it is merged')
+    p.add_argument('--force', action='store_true', help='also with uncommitted or unmerged work')
+    p.set_defaults(run=remove)
     a = ap.parse_args()
-    a.fn(a)
+    a.run(main_checkout(), a)
 
 
 if __name__ == '__main__':

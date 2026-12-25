@@ -42,7 +42,7 @@ comma separated, or "-": the runtime switches them off while the mod is on, so t
 or data file with data writes is `data <bytes>`, the bytes its data lines hold: the runtime keeps the mod's patches off
 when the data file does not hold them all.
 
---data gets one line per run of data bytes of the code and data files, tab separated (runtime/mods.c reads it):
+--data gets one line per run of data bytes of the code and data files, tab separated (runtime/mods_exefs.c reads it):
 
   <file hash> <content hash> <offset in main, hex> <bytes, hex> [base|text]
 
@@ -73,7 +73,7 @@ from nso import (DT_JMPREL, DT_NULL, DT_PLTRELSZ, DT_RELA, DT_RELASZ, DT_RELR, D
 
 NSO_HEADER = 0x100
 EXEFS_PLACES = ('exefs', f'atmosphere/contents/{TITLE}/exefs', f'contents/{TITLE}/exefs', f'{TITLE}/exefs')
-RUN_MAX = 256   # bytes per line of the data file (runtime/mods.c reads lines of at most 1024 characters)
+RUN_MAX = 256   # bytes per line of the data file (runtime/mods_exefs.c reads lines of at most 1024 characters)
 # The built-in Descend (descend_lines): its patch files, its set and the file hash of its status and data lines, FNV-1a
 # 32 of "descend" (runtime/mods.c DESCEND_KEY), which no "<mod>/<path>" name of a mod's file gives in practice.
 DESCEND_DIR = Path(__file__).resolve().parent.parent / 'recomp' / 'descend'
@@ -94,7 +94,7 @@ def _mod_dirs(mods):
 
 def patch_files(mods):
     """[(mod folder name, path in the mod, file)] of the folders of mods, by name: the .ips and .pchtxt files of the
-    first exefs place that exists (runtime/mods.c find_root) and of atmosphere/exefs_patches/<name>/."""
+    first exefs place that exists (runtime/mods.c mods_find_part) and of atmosphere/exefs_patches/<name>/."""
     out = []
     for mod in _mod_dirs(mods):
         folders = []
@@ -256,7 +256,7 @@ def far_convert(main, words):
       every target a branch of it reaches outside its own run, in a cave or in the game's code (the return after a hook
       lands inside a game function, which then ends there and runs on into it by a tail jump);
     - cave words: {offset: word} of every word the file writes into main's zero gaps, code and the data its literal loads
-      read: the runtime stores them into the loaded main too (runtime/mods.c mods_exefs_data, `text` lines), since the
+      read: the runtime stores them into the loaded main too (runtime/mods_exefs.c mods_exefs_data, `text` lines), since the
       lifted code reads a literal from guest memory.
     ValueError for code that runs off a cave into bytes the file does not write, a branch out of main's code, or a
     site the rules refuse."""
@@ -488,7 +488,7 @@ def descend_lines(m, md, bid, folder):
     """(patch table lines, data lines, status line) of the built-in Descend: the recomp/descend file for main's build
     (Ultimate Ascend's, with the prompt fix its README names) as the patch set `descend`, switch TOTK_DESCEND, on by
     default and not `ordered`, since no mod position ranks it. Its file hash is DESCEND_KEY whatever the file's name,
-    so the runtime finds its data lines without knowing the game version (runtime/mods.c descend_apply). None when no
+    so the runtime finds its data lines without knowing the game version (runtime/mods_exefs.c descend_apply). None when no
     file is for this build; a file the rules refuse stops the build, as the port's own patch table would."""
     for f in descend_files(folder):
         raw = f.read_bytes()
@@ -637,7 +637,7 @@ def main():
     ap.add_argument('--patches', type=Path, help='the patch file so far')
     ap.add_argument('--out', type=Path, help='the patch file with the mods\' ExeFS patches added')
     ap.add_argument('--status', type=Path, required=True)
-    ap.add_argument('--data', type=Path, help='the data writes of the mods\' patch files (runtime/mods.c reads them)')
+    ap.add_argument('--data', type=Path, help='the data writes of the mods\' patch files (runtime/mods_exefs.c reads them)')
     ap.add_argument('--folded', type=Path, help='after the lift: <gen>/main/folded.txt; checks --status and --data '
                                                 'against it instead of building')
     ap.add_argument('--descend', type=Path, default=DESCEND_DIR,

@@ -25,6 +25,9 @@ int armor_dye_state(ArmorDyeState *out);        // the menu's rows, each time th
 void armor_dye_wear(int part, int dye);         // dye a worn piece; ARMOR_PARTS: all of them
 void armor_dye_look(int look, int value, int own);   // own 0: for every outfit, 1: for the pieces worn now
 void armor_dye_shared(void);                    // the pieces worn now go back to the shared colors
+// A shared outfit's colors, for the pieces of it Link wears once the change of clothes has landed (any thread). dye: -1
+// leaves a piece's own; look, NULL or -1 a value: as it is, else for this outfit only.
+void armor_dye_outfit(const char actor[ARMOR_PARTS][ARMOR_ACTOR], const int dye[ARMOR_PARTS], const int look[ARMOR_LOOKS]);
 int armor_dye_used(void);                       // the menu asked at least once: the per-frame hook is needed
 
 #ifdef __cplusplus

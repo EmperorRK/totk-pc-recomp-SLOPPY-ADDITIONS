@@ -15,7 +15,9 @@ typedef struct {
     uint8_t stride;       // transform-feedback bytes per vertex the patch writes (16, or 32 with a UV)
     uint8_t uv_off;       // XFB byte offset of the UV output (0xff: not captured)
     uint8_t has_tex;      // tex_binding is valid
-    uint16_t reserved;
+    uint8_t hole;         // the fragment stage discards wherever a mask sampled at the pixel's screen position reads 1:
+                          // cave geometry, which the game lets through only where the ground is open
+    uint8_t reserved;
 } VkRtPipeInfo;
 
 // Fills *out from the fragment stage's SPIR-V (the alpha texture and the varying its UV comes from) and the vertex

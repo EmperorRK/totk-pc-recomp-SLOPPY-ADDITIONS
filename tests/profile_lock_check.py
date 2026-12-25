@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import time
 
+import platform_layer
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -22,22 +24,9 @@ def main():
         if source.count(marker) != 1:
             raise RuntimeError('save startup source boundary changed')
         (folder / 'save_startup.c').write_text(source[:source.index(marker)], encoding='utf-8')
-        exe = folder / ('check.exe' if os.name == 'nt' else 'check')
-        command = [args.cc, '-O2', '-flto', '-march=x86-64-v3', '-ffunction-sections', '-fdata-sections',
-                   '-Wl,--gc-sections', '-I', str(ROOT / 'runtime'), '-I', str(ROOT / 'runtime/platform'),
-                   '-I', str(folder)]
-        if 'plat_profile_lock(' in (ROOT / 'runtime/platform/platform.h').read_text():
-            command += ['-DPROFILE_LOCK_AVAILABLE']
-        if args.deps:
-            command += ['-I', str(args.deps / 'include'), '-L', str(args.deps / 'lib')]
-        if os.name == 'nt':
-            command += ['-D_WIN32_WINNT=0x0A00', '-Wl,--exclude-all-symbols']
-        command += [str(ROOT / 'tests/profile_lock_check.c'), '-o', str(exe)]
-        if os.name == 'nt':
-            command += ['-lbcrypt', '-lpsapi', '-luser32', '-lwinmm', '-lole32', '-lshell32', '-luuid']
-        else:
-            command += ['-lpthread', '-ldl', '-lm']
-        subprocess.run(command, check=True)
+        extra = ['-I', args.deps / 'include', '-L', args.deps / 'lib'] if args.deps else ()
+        extra = [*extra, ROOT / 'runtime/sha256.c']
+        exe = platform_layer.build(args.cc, ROOT / 'tests/profile_lock_check.c', folder, extra)
         profile = folder / 'profile'
         owner = subprocess.Popen([str(exe), str(profile), 'owner'], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

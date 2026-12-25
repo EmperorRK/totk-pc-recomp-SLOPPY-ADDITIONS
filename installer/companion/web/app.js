@@ -140,5 +140,16 @@ const Companion = (() => {
     drawStatus();
     if (!location.hash) location.hash = '#/home'; else show();
   });
-  return { page, setHidden, api, get, post, pickPath, h, withToken, refreshStatus: drawStatus };
+  // Waits for a job of the companion and shows its progress in line. Its result, or its error thrown.
+  async function job(id, line) {
+    for (;;) {
+      const j = await get('/api/jobs?id=' + id);
+      if (j.state === 'failed') throw new Error(j.error);
+      if (j.state !== 'running') return j.result;
+      line.textContent = j.label + (j.total ? ` ${Math.floor(100 * j.done / j.total)} %` : '…');
+      await new Promise(r => setTimeout(r, 400));
+    }
+  }
+
+  return { page, job, setHidden, api, get, post, pickPath, h, withToken, refreshStatus: drawStatus };
 })();

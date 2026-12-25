@@ -1,44 +1,43 @@
 name: Feature request
-description: Suggest a new feature, graphics option, cheat, quality-of-life tweak or tool.
+description: An idea for the graphics, the gameplay, the menu, the tools, or anything else.
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
       value: |
-        Feature suggestions are welcome. Check the [Roadmap](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/main/ROADMAP.md) first to see if it is already planned or in progress.
-
-        New features in this fork arrive off by default. Do not attach or link game files, keys, firmware or builds.
+        The [roadmap](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/main/ROADMAP.md) shows what is planned and what is being made. New features start switched off, so an idea does not have to suit everybody.
   - type: checkboxes
-    id: duplicates
+    id: known
     attributes:
-      label: Existing issues and roadmap
+      label: "Already there?"
       options:
-        - label: I [searched open and closed issues](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue) and checked the [Roadmap](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/main/ROADMAP.md) for this idea.
+        - label: "It is not on the roadmap, and I found no [issue](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/issues?q=is%3Aissue) about it."
           required: true
   - type: dropdown
     id: area
     attributes:
-      label: Area
+      label: "What is it for?"
       options:
-        - Graphics suite
-        - Free camera and photo mode
-        - Native cheats
-        - Quality of life and gameplay
-        - Settings menu and keybinds
-        - Mod support and tools
-        - Installer and updater
-        - Something else
+        - "Graphics"
+        - "Free camera and photos"
+        - "Cheats"
+        - "Gameplay and comfort"
+        - "Settings menu and controls"
+        - "Mods and tools"
+        - "TotK Companion"
+        - "Setup and updates"
+        - "Something else"
     validations:
       required: true
   - type: textarea
-    id: request
+    id: idea
     attributes:
-      label: What you want and why
-      description: Describe the feature, how you would use it, and what problem it solves or improves.
+      label: "What would you like, and what for?"
+      description: "How it should work, and what is better with it than now."
     validations:
       required: true
   - type: textarea
     id: examples
     attributes:
-      label: Examples or references (optional)
-      description: Links to a similar Switch mod, another port's option, or screenshots of what you have in mind.
+      label: "Examples"
+      description: "A mod, another game or port that has it, a picture. Do not attach mod or game files."

@@ -26,6 +26,7 @@
 #include "nvn_tex.h"
 #include "tex.h"
 #include "vk.h"
+#include "vk_itemtype.h"
 #include "vk_matlayer.h"
 #include "vk_scene.h"
 #include "vk_dlaa.h"
@@ -1527,6 +1528,7 @@ static void upload(Tex *e) {
         e->pub.content_id = idlog || vk_matlayer_on() ? content_id_of(e, &lv, &nb) : 0;
         e->pub.matl_mark = e->pub.content_id ? vk_matlayer_mark(e->pub.content_id) : 0;
         e->pub.matl_map = e->pub.content_id ? vk_matlayer_map(e->pub.content_id) : 0;
+        e->pub.item_gen = 0;
         if (idlog && e->pub.content_id) {
             const uint8_t *p = (const uint8_t *)t->mem + nvn_tex_level_offset(d, lv);
             rt_log("texid: %016llx fmt %#x %ux%u levels %u layers %u: level %u, %u bytes, first %02x%02x%02x%02x%02x%02x%02x%02x",
@@ -1539,6 +1541,20 @@ static void upload(Tex *e) {
     e->n_up++;
     tex_uploads_here++;
     perf_end(PERF_TEX, p0);
+}
+
+// The id is made here when the upload left it out (nothing asked for ids then). The answer is looked up again after more
+// of the opened files are known.
+uint8_t vk_texture_item_locked(const VkTexImage *img) {
+    Tex *e = (Tex *)img;   // pub is its first member
+    uint32_t g = vk_itemtype_gen();
+    if (e->pub.item_gen == g) return e->pub.item;
+    unsigned lv;
+    uint32_t nb;
+    if (!e->pub.content_id && !e->pub.gpu_owned && e->uploaded) e->pub.content_id = content_id_of(e, &lv, &nb);
+    e->pub.item = vk_itemtype_of_id(e->pub.content_id);
+    e->pub.item_gen = g;
+    return e->pub.item;
 }
 
 // Whether e's storage fills no 4 KiB page of its own, so the write tracking can only see writes to pages it shares.

@@ -1,7 +1,7 @@
 """What the Play page says before the game starts: whether the start rebuilds the game for the mods, how old the last
 save backup is, and whether a newer release waits.
 
-rebuild_due() answers as the game does at its start (runtime/cheats.c rebuild_if_needed): a mod's ExeFS patch, plugin or
+rebuild_due() answers as the game does at its start (runtime/mods_rebuild.c mods_rebuild_start): a mod's ExeFS patch, plugin or
 code cheat the build does not have, a merge that is not made yet, or a built plugin whose mod is gone. It only reads.
 The rebuild and the update are the setup's own (build-cache/rebuild.txt, installer/selfupdate.py), started from here.
 """
@@ -96,7 +96,7 @@ def code_due(install):
 
 
 def merge_due(install):
-    """Whether the game asks for a merge at its start (runtime/mods.c resolve_merged_archives). Looser than
+    """Whether the game asks for a merge at its start (runtime/mods_merge.c mods_merge_resolve). Looser than
     merge.merge_is_current, which decides whether the setup merges again once it runs."""
     install = Path(install)
     _, disabled, mode = merge.read_ini_mods(install)
