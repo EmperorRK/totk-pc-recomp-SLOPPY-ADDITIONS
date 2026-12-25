@@ -906,7 +906,7 @@ static int sdl_start(void) {
     // SDL drops gamepad button presses and stick movements (and leaves the polled state unchanged) while its own
     // window lacks keyboard focus (SDL_PrivateJoystickShouldIgnoreEvent in SDL_joystick.c; centring and releases
     // pass). That applies where the window is SDL's (Linux); the Win32 window on Windows is not an SDL window. The
-    // game keeps running out of focus by default (TOTK_ASSUME_FOCUS, ov_system.c oe_set_focus), so the gamepad has to
+    // game keeps running out of focus by default (TOTK_ASSUME_FOCUS, sys_applet.c oe_set_focus), so the gamepad has to
     // keep working there (#971). With the setting off the game's main thread waits while unfocused and reads no input,
     // so the hint can stay on for the whole run. A game Steam started is the exception (input_pad_background_pick):
     // Steam's overlay and menus take the focus while they are open, and the presses meant for them reached the game

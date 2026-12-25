@@ -23,9 +23,10 @@ TESTS = {
     'sound_category': ['audio_cat.c'],
     'opus': [],
     'ipc': [],
+    **{f'system_{name}': [] for name in ('applet', 'account', 'time', 'text', 'nfp')},
 }
 INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c',
-            'ipc': 'ipc.c'}
+            'ipc': 'ipc.c', **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
 
 
 def main():

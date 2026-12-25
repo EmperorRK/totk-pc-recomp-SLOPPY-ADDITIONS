@@ -657,7 +657,7 @@ typedef struct {
 
 // The locale of the message archive the game reads (Mals/<locale>.Product.<n>.sarc.zs) for TOTK_LANG, as
 // installer/merge.py game_locale and LANG_TO_MALS have it: unset or unknown is USen, and Portuguese on a build before
-// 1.4.3 reads EUen (ov_system.c ov_language), which the imported Portuguese text replaces when it is there.
+// 1.4.3 reads EUen (sys_text.c ov_language), which the imported Portuguese text replaces when it is there.
 static const char *game_mals_locale(void) {
     static const char *const map[][2] = {
         {"en-US", "USen"}, {"en-GB", "EUen"}, {"ja", "JPja"}, {"fr", "EUfr"}, {"fr-CA", "USfr"}, {"de", "EUde"},

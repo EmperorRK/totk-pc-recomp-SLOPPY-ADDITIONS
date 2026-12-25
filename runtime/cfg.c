@@ -1816,7 +1816,7 @@ static const CfgMeta metas[] = {
     {"HORSE_SPUR_CHIME_FIX", "1", "0|1", RESTART},
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},
     {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
-    {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (ov_system.c)
+    {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (sys_applet.c)
     {"COOP_CHARACTER", "link", "link|zelda|zelda_dress|riju|tulin|purah|teba|yona|mineru", LIVE},   // char_model.c; tools/coop/characters.py, MODELS
     {"ONLINE_TAB", "0", "0|1", RESTART},   // cfg_online: online co-op, which is not finished
     {"COOP_MODE", "off", "off|host|join", RESTART},   // Online tab: off, host:<port>, or join:<host>:<port>

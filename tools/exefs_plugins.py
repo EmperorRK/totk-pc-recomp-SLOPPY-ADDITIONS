@@ -132,7 +132,7 @@ LANGUAGE = {'_ZN2nn2oe18GetDesiredLanguageEv', '_ZN2nn8settings6detail15GetLangu
 # The imports the code the hooks reach may call while the game runs (reach()). Each reviewed for what it touches: the
 # libc ones above (the caller's buffers and the game's heap), SNPrintf (the caller's buffer), the sdk's mutexes and
 # thread and tick queries (the game's threads use the same ones), the host file functions above and the language
-# (runtime/ov_system.c). Nothing that talks to a service or changes memory mappings.
+# (runtime/sys_text.c). Nothing that talks to a service or changes memory mappings.
 REACH_IMPORTS = SAFE_LIBC | {SNPRINTF} | OS_MUTEX | OS_TIME | HOST_FS | LANGUAGE | {RO_LOOKUP}   # [ZGW] RO_LOOKUP
 # [ZGW] ZGW 1.4.3's plugin asks the game's version from its hooks: runtime/plugin_init.c answers GetDisplayVersion with
 # this build's game version, which is what lets the plugin pick its own offsets table. Served already, to the init and

@@ -1,16 +1,19 @@
-// Shared by the system overrides: runtime/ov_system.c, ov_input.c and ov_gfx.c, and their probe.
-// oe_push_message, oe_set_focus and ov_nv_state are in gfx.h (the window posts focus messages, the NVN layer
-// allocates through the recorded callbacks).
+// What the console's services know about the player's PC, for the rest of the port. What the window and the renderer
+// use of them is in gfx.h.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
 
 #include "gfx.h"
 
-// ---- ov_system.c
-int ov_handheld(void);                     // TOTK_OPERATION_MODE=handheld (default docked); fatal on another value
-const char *ov_language(void);             // the game's language, a Switch language code ("en-US", "zh-Hans", ...)
-int ov_pt_br_pack_path(char *buf, size_t n);   // 1 when pre-1.4.3 has <exe_dir>/romfs-pt-br/Mals/EUen.Product.121.sarc.zs
-int ov_pt_br_pack_active(void);            // 1 when that imported 1.4.3 PT-BR pack is present and Portuguese is selected
-const char *ov_shared_font_dir(char *buf, size_t n);   // TOTK_SHARED_FONTS, else <romfs>/../../firmware/shared-fonts
-uint64_t ov_bfttf_size(const uint8_t *p, uint64_t len); // decoded font size of a BFTTF image, 0 if it is not one
+// ---- sys_applet.c
+int ov_handheld(void);                                     // 1: the game is told it runs in handheld mode
+
+// ---- sys_text.c
+const char *ov_language(void);                             // the game's language as the console writes it: "en-US", "zh-Hans"
+// The imported Portuguese text of 1.4.3 for an earlier game: 1 when it is there, with its path; 1 when it is there and
+// the player chose Portuguese.
+int ov_pt_br_pack_path(char *path, size_t room);
+int ov_pt_br_pack_active(void);
+const char *ov_shared_font_dir(char *path, size_t room);   // the folder with the console's fonts; returns path
+uint64_t ov_bfttf_size(const uint8_t *file, uint64_t bytes);   // of the font in one of the console's font files; 0: not one
