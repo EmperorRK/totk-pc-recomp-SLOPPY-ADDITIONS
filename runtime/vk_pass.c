@@ -208,7 +208,7 @@ const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
     [VK_FX_HOOK_CHAR_SUN] = {.name = "character sun shadows", .draw = vk_hwrt_char_draw},
     [VK_FX_HOOK_TONEMAP] = {.name = "tonemap mark", .draw = vk_scene_tonemap_draw},
     // The game's tonemap draw renders into a stand-in, graded before the HUD once its pass ends (SDR only).
-    [VK_FX_HOOK_COLOR_GRADE] = {.name = "colour grade", .draw = vk_color_grade_draw, .pass_end = vk_color_grade_exec},
+    [VK_FX_HOOK_COLOR_GRADE] = {.name = "colour grade", .draw = vk_color_grade_draw, .scan_draw = vk_color_grade_scan_draw, .pass_end = vk_color_grade_exec},
     // After the grade's row, so that its pass_end sees the graded picture
     [VK_FX_HOOK_POST] = {.name = "finished picture", .draw = vk_post_draw, .pass_end = vk_post_tonemap_end},
     // The sky lookup, recoloured once its pass ends, before anything reads it. The environment is changed as the
@@ -228,7 +228,12 @@ void vk_fx_pass_begin(VkExec *ex) {
         const VkFxHook *k = &vk_fx_hooks[i];
         if (k->pass_prep) k->pass_prep(ex);
         VkExecJob j;
-        if (k->plan && !ex->chunked && k->plan(ex, 1, &j)) k->exec(ex, &j);
+        if (k->plan && !ex->chunked) {
+            ex->plan_pass_start = 1;
+            int due = k->plan(ex, 1, &j);
+            ex->plan_pass_start = 0;
+            if (due) k->exec(ex, &j);
+        }
     }
 }
 
@@ -238,7 +243,11 @@ void vk_fx_flush(VkExec *ex) {
         if (!k->at_flush || !k->plan) continue;
         if (k->flush_prep) k->flush_prep(ex);
         VkExecJob j;
-        if (!ex->chunked && k->plan(ex, 0, &j)) k->exec(ex, &j);
+        if (!ex->chunked) {
+            ex->plan_pass_start = 0;
+            int due = k->plan(ex, 0, &j);
+            if (due) k->exec(ex, &j);
+        }
     }
 }
 

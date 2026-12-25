@@ -89,6 +89,29 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+## 1.9.2 — 2026-12-25
+
+In short: Share outfits as picture cards, make any surface glossy, and use several sound and effect mods together.
+
+Highlights:
+
+- **Outfit cards:** a portrait of Link that carries his whole outfit, dyes and ZGW colors in the picture, to share and load.
+- **Sound and effect mods work together:** every mod's own sounds and effects count now, not only the highest mod's.
+- **Gloss:** a slider for each type of item, and a key that makes the surface you look at satin, polished or wet.
+- **ZGW:** four more patches, chest mimics to choose, and poses on a key.
+- **Ray tracing:** smoother shadows on faces and legs, no more shade from hidden caves and no black patches in the grass.
+- **Companion:** share your mods as a list, start a profile from the desktop, and use a controller.
+- **Auto-attach on a button:** press A while aiming to take the material off the arrow or put it back on.
+- **Fixes:** the HUD no longer drops out, the dream home shop goes past 15 rooms, steady armor effect icons, no more square
+  blocks on lava falls, and no white patches on hair in the inventory.
+
+- **Bigger dream home, fixed:** the shop still stopped at 15 rooms. With *Bigger dream home* on it now sells, previews and
+  takes out rooms up to 128, and every room you take out appears. Your saves need no change.
+- **The HUD no longer drops out:** with a color profile, SMAA or another picture effect on, the hearts, the map and the rest
+  of the HUD could vanish for a moment, and the wheel menus and photo mode could show glitches, mostly on processors with
+  many cores. Found and fixed by DedoGamingONE (#394).
+- **Auto-attach on a button:** with *Auto-attach to arrows* on, press A while aiming to take the material off the arrow
+  or put the last one on again, without opening the quick menu (*F1 › Game › Gear*, `auto_attach`).
 - **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the
   distant grass behind them, as it already did on 1.4.3. From about 180 % up, blades show 1.35 times as far away; the game
   places none beyond that. High values cost CPU and GPU time. The default (100 %) draws what it did before.

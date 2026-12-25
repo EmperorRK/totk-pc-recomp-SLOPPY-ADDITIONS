@@ -16,11 +16,18 @@
 // The hold step deletes a made material that is not on the arrow yet when it ends (main+0x15c4708 / main+0x1b64b58).
 // A bow that shoots several arrows at once ends it some frames after the shot, so a request made in between is lost:
 // FRAME makes it again when the bow has no made material left and BOUND did not come.
+//
+// A while aiming (ZR held) takes the material off and puts the last one on again, without the quick menu. Off is what the
+// menu does for its plain arrow: take_off(pouch manager, kind, the kind's equipped index, -1, 0, 1), 1.2.1 main+0x1a699c8,
+// 1.4.3 main+0x20a9a28, whose request PICK sees with an empty name. On is the next arrow's request. The press still reaches
+// the game. On a horse A is the spur, and with a direction held the quick menu is open: neither counts.
 #include <stdint.h>
 #include <string.h>
 
 #include "cfg.h"
 #include "host.h"
+#include "input.h"
+#include "input_map.h"
 #include "layout.h"
 #include "platform/platform.h"
 
@@ -48,18 +55,23 @@
 #define EQUIPPED 0x90b81999u    // the index of a kind's equipped item
 #define LIST_MAX 2048
 #define SETTLE_FRAMES 3         // from the shot, the bow coming out or the last request to the next one
+#define PRESS_FRAMES 30         // a press waits this long for a request under way
+#define ACTOR_PARTS 0x228       // the player's actor: its components, and among them the rider's
+#define PART_RIDER 0x410
+#define RIDER_STATE 0x38        // 1 while he rides
 #define TRIES 20                // requests for one arrow, so a material the game cannot make is not asked for forever
 
 // The game's functions and data, per version; the GameData calls are those of runtime/armor_sets.c
 static const struct Game {
-    uint64_t pouch_mgr, gmd_slot, element, get_string, get_int, can_attach, use_item;
-} g143 = {0x3a81678, 0x395dff0, 0x0282ed8, 0x06e8e88, 0x019f9d4, 0x0711000, 0x20afab4},
-  g121 = {0x46cbc98, 0x462e3d8, 0x0942fe8, 0x0d44600, 0x0882864, 0x0ce4b10, 0x19af024};
+    uint64_t pouch_mgr, gmd_slot, element, get_string, get_int, can_attach, use_item, take_off;
+} g143 = {0x3a81678, 0x395dff0, 0x0282ed8, 0x06e8e88, 0x019f9d4, 0x0711000, 0x20afab4, 0x20a9a28},
+  g121 = {0x46cbc98, 0x462e3d8, 0x0942fe8, 0x0d44600, 0x0882864, 0x0ce4b10, 0x19af024, 0x1a699c8};
 static const struct Game *game;
 #define G(a) (MOD_MAIN_BASE + (a))
 
 static PlatMutex lock = PLAT_MUTEX_INIT;   // the sites run on different game threads
 static char material[64];                  // the material to attach again, "" for none
+static char kept[64];                      // the last one picked, for the button to put on again
 static unsigned picks, shots, bounds;      // requests, shots and materials put on an arrow, as seen
 static uint64_t bow;                       // the component of the bow the last request went to
 
@@ -84,6 +96,7 @@ static void host_pick(Cpu *c) {
     if (n == sizeof material) n = 0;
     plat_mutex_lock(&lock);
     memcpy(material, s, n), material[n] = 0;
+    if (n) memcpy(kept, material, sizeof kept);
     picks++, bow = c->x[0];
     plat_mutex_unlock(&lock);
     if (trace()) rt_log("auto attach: request for '%.*s'", (int)n, s);
@@ -149,10 +162,33 @@ static int find_material(Cpu *c, uint64_t pm, uint64_t mgr, const char *want) {
     return -1;
 }
 
+static int riding(uint64_t eu) {
+    uint64_t actor = 0, parts = 0, rider = 0;
+    uint32_t state = 0;
+    return plat_mem_read(eu + 0x18, &actor, 8) && actor && plat_mem_read(actor + ACTOR_PARTS, &parts, 8) && parts &&
+           plat_mem_read(parts + PART_RIDER, &rider, 8) && rider && plat_mem_read(rider + RIDER_STATE, &state, 4) && state == 1;
+}
+
+// A fresh press of A while ZR is held, by the buttons the game got
+static int aim_press(void) {
+    static uint64_t before;
+    uint64_t b = input_buttons_last(), fresh = b & ~before;
+    before = b;
+    const uint64_t directions = 1ull << B_UP | 1ull << B_DOWN | 1ull << B_LEFT | 1ull << B_RIGHT;
+    return (fresh >> B_A & 1) && (b >> B_ZR & 1) && !(b & directions);
+}
+
+static void take_off(Cpu *c, uint64_t pm, uint64_t mgr) {
+    int equipped = read_int(c, mgr, pouch(pm, KIND_MATERIAL), EQUIPPED);
+    rt_call(c, G(game->take_off), 6, pm, (uint64_t)KIND_MATERIAL, (uint64_t)(uint32_t)equipped, (uint64_t)0xffffffffu,
+            (uint64_t)0, (uint64_t)1);
+}
+
 static void step(Cpu *c) {
     static unsigned pick_seen, shot_seen, bound_seen, age, tries;
     static int loaded;   // the arrow on the bow has had its request, by hand or from here
     static int waiting;  // and the material is not on it yet
+    static int press;    // frames left for a press of the button to take effect, 0 for none
     char want[sizeof material];
     plat_mutex_lock(&lock);
     memcpy(want, material, sizeof want);
@@ -162,13 +198,36 @@ static void step(Cpu *c) {
     if (p != pick_seen) pick_seen = p, loaded = waiting = 1, age = 0;
     if (b != bound_seen) bound_seen = b, waiting = 0;
     if (s != shot_seen) shot_seen = s, loaded = 0, age = tries = 0;
-    if (!want[0]) return;
+    if (aim_press()) press = PRESS_FRAMES;
+    else if (press) press--;
+    if (!want[0] && !press) return;
     uint64_t pm = LD64(G(game->pouch_mgr)), slot = LD64(G(game->gmd_slot)), mgr = slot ? LD64(slot) : 0;
-    if (!pm || !mgr || !LD64(pm + 0x480)) { loaded = 0, age = tries = 0; return; }
+    if (!pm || !mgr || !LD64(pm + 0x480)) { loaded = press = 0, age = tries = 0; return; }
     if (!(rt_call(c, G(game->can_attach), 0) & 1)) {   // put away: the game took it off
-        loaded = 0, age = tries = 0;
+        loaded = press = 0, age = tries = 0;
         return;
     }
+    if (press && !LD8(pm + PM_WAITING)) {
+        press = 0;
+        if (riding(LD64(pm + 0x480))) {
+            if (trace()) rt_log("auto attach: button, riding");
+        } else if (want[0]) {
+            if (trace()) rt_log("auto attach: button, %s off", want);
+            plat_mutex_lock(&lock);
+            if (picks == p) material[0] = 0;
+            plat_mutex_unlock(&lock);
+            take_off(c, pm, mgr);
+            return;
+        } else {   // on again: the request below makes it
+            plat_mutex_lock(&lock);
+            if (picks == p) memcpy(material, kept, sizeof material);
+            memcpy(want, material, sizeof want);
+            plat_mutex_unlock(&lock);
+            loaded = waiting = 0, tries = 0, age = SETTLE_FRAMES;
+            if (trace()) rt_log("auto attach: button, %s on", want[0] ? want : "nothing");
+        }
+    }
+    if (!want[0]) return;
     if (++age < SETTLE_FRAMES) return;
     // deleted before it was on the arrow
     if (loaded && waiting && tries < TRIES && bow_empty(component)) loaded = 0;
