@@ -17,7 +17,7 @@
 
 // ---- logging and results
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // "[host] <msg>\n" to the log, one write
-// The log is stderr plus, in a game run whose stderr is not a file, logs\totk.log next to totk.exe (main.c log_open).
+// The log is stderr plus, in a game run whose stderr is not a file, logs\totk.log next to totk.exe (logfile.c).
 // rt_logf and rt_log_raw write to both without the prefix and the newline: crash reports, fatal errors, guest output.
 void rt_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void rt_vlogf(const char *fmt, va_list ap);
@@ -396,7 +396,7 @@ float res_dlss_lod_bias(void);                             // log2(scene / outpu
 int res_dlss_mode(const char *mode);                       // TOTK_DLSS changed while running: new scene size
 int res_dlss_dll(void);                                    // the DLSS library is next to the executable
 int res_ffx_dlls(void);                                    // AMD's two FSR 4 libraries are (Windows; 0 elsewhere)
-void res_fn_hit(uint64_t addr, uint64_t x0);               // main.c fnprof_hit: catches the renderer at start
+void res_fn_hit(uint64_t addr, uint64_t x0);               // guest_calls.c fnprof_hit: catches the renderer at start
 void res_present(Cpu *c);                                  // nvnQueuePresentTexture: applies a pending scene size
 void res_sizes(unsigned out[2], unsigned scene[2]);      // the output and scene sizes in effect (the game's own
                                                            // until res_init switched the sets on)
@@ -503,7 +503,7 @@ int plugins_has_zgw_heap(void);                           // a known ZGW heap po
 int plugins_heap_known(void);                              // plugin_init.c: every plugin in the build is a ZGW
                                                            // build whose heap layout mode the port holds at 0 (or
                                                            // there is none); static, callable before mem_init
-// Modes of totk.exe. main.c has run mem_init and parsed the paths; each mode calls ldr_load itself if it needs the
+// Modes of totk.exe (cmdline.c). main.c has run mem_init and parsed the paths; each mode calls ldr_load itself if it needs the
 // modules, registers its host functions, then seals (hostfn_seal, or implicitly at the first rt_call). Return the
 // process exit code.
 int probe_cfg(void);                                       // cfg_probe.c

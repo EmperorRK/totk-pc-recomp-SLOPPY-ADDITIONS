@@ -129,7 +129,7 @@ static inline void rt_fpcr_sync(Cpu *c) {
 }
 #endif
 // MSR FPCR (recomp/lifter.py): the first guest write of a directed rounding mode (FPCR.RMode, bits 22-23) is logged
-// once with the caller (main.c rt_fpcr_rmode), to learn whether the game ever leaves round-to-nearest. A test of the
+// once with the caller (guest_calls.c rt_fpcr_rmode), to learn whether the game ever leaves round-to-nearest. A test of the
 // value just stored, at the MSR sites only.
 void rt_fpcr_rmode(uint64_t fpcr, uint64_t lr);
 #define RT_FPCR_NOTE(c, lr) \

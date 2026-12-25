@@ -38,7 +38,7 @@ differs from upstream TotK Recomp's, so an upstream install on the same machine 
 - RecompLauncher and the command-line setup create no shortcuts: the launcher starts the game itself.
 - Moving the install folder breaks the shortcuts; running the setup window on the new folder makes new ones.
 
-The install folder (`main.c` `portable_paths()` reads this layout; it stays portable):
+The install folder (`runtime/cmdline.c` `cmdline_folders()` reads this layout; it stays portable):
 
 ```
 <install folder>/

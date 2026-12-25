@@ -739,13 +739,13 @@ static void test_platform(void) {
     CHECK(over[N / 2] < 500000, "plat_sleep_ns(1 ms) median overshoot %.3f ms (want < 0.5)", over[N / 2] / 1e6);
 }
 
-// ---- crash report (main.c crash_handler): a child faults on a guest thread with known values in rbx and x19; the
+// ---- crash report (crash.c): a child faults on a guest thread with known values in rbx and x19; the
 // report must hold the host registers, the faulting instruction's bytes and the memory both values point at.
 #define CRASH_CHILD_ENV "TOTK_PROBE_KERNEL_CRASH_CHILD"
 static uint64_t crash_host_words[6] = {0, 0, 0x5ca1ab1e0c0de001ull, 0, 0, 0};
 static uint64_t crash_guest_words[6] = {0, 0, 0x5ca1ab1e0c0de002ull, 0, 0, 0};
 
-// The compound shape note (main.c crash_compound_shape, 1.2.1): a shape of 3 records whose child 0 has no shape, child
+// The compound shape note (crash.c parts_shape, 1.2.1): a shape of 3 records whose child 0 has no shape, child
 // 1 has one but its live bit is clear, child 2 is live and filled.
 static uint64_t crash_shape[0x1a0 / 8], crash_records[3 * 0x78 / 8], crash_child_shape;
 

@@ -114,7 +114,7 @@ RT_FLAGS = ['-O2', '-g', '-Wall', '-fno-strict-aliasing', '-march=x86-64-v3']
 
 
 def set_cpu(cpu):
-    """Target x86-64-v3 (the default) or x86-64-v2. RT_CPU_LEVEL lets runtime/main.c's self-test check the same
+    """Target x86-64-v3 (the default) or x86-64-v2. RT_CPU_LEVEL lets runtime/selftest.c check the same
     instruction set the build was compiled for."""
     march = f'-march=x86-64-{cpu}'
     GEN_FLAGS[GEN_FLAGS.index('-march=x86-64-v3')] = march
@@ -1188,9 +1188,9 @@ def mib(n):
     return f'{n / (1 << 20):,.1f} MiB'
 
 
-# ---- compact host symbol map for the crash reporter (runtime/main.c crash_sym_load)
+# ---- compact host symbol map for the crash reporter (runtime/crash.c names_load)
 # Extracted from lld's totk.map (both COFF "Address Size Align" and ELF "VMA LMA Size Align") right after link, leaving
-# out the ~300k lifted game functions (which main.c resolves from the linked module tables to main+0x...). The first
+# out the ~300k lifted game functions (which crash.c resolves from the linked module tables to main+0x...). The first
 # line carries the RVAs of main and hostfn_name so the crash handler refuses a stale totk.sym from another build.
 _SYM_ELF_LINE = re.compile(r'^\s*([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+\d+( +)(\S.*)$')
 _SYM_COFF_LINE = re.compile(r'^\s*([0-9a-f]+)\s+([0-9a-f]+)\s+\d+( +)(\S.*)$')

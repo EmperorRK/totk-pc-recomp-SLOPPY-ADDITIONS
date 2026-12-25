@@ -1,0 +1,1560 @@
+== 7
+FATAL: abort (0xc0000007) at host 00000001400060B8 (totk+0xbe614), executing address 0x200000ffde
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  (totk.sym does not match this executable)
+  in host code, function at totk+0x6000 = host nvnQueueFinish
+  rax 0000002000000127  rcx 0000000000014191  rdx cc1326ac00000005  rbx 000000200000000b
+  rsp 000000200000000b  rbp 000000200000000e  rsi 000000200000ffd5  rdi 000000200000ffb9
+  r8  000000200000010b  r9  000000000001e4c0  r10 000000200000ffc8  r11 0000002000000160
+  r12 000000200000001f  r13 000000200000011b  r14 000000200000001f  r15 0000002000000102
+  host code at rip-32: f8 1d 42 67 8c b1 d6 fb 20 45 6a 8f b4 d9 fe 23 48 6d 92 b7 dc 01 26 4b 70 95 ba df 04 29 4e 73 | 98 bd e2 07 2c 51 76 9b c0 e5 0a 2f 54 79 9e c3 e8 0d 32 57 7c a1 c6 eb 10 35 5a 7f a4 c9 ee 13
+  host frame  0: totk+0x1005036 in lifted function f_7100000300 = 0x7100000300 (main+0x300)
+  host frame  1: totk+0x3f3c
+  host frame  2: totk+0x2de5
+  host frame  3: totk+0x10007c7 in lifted function f_7100000640 = 0x7100000640 (main+0x640)
+  host frame  4: totk+0x4f = host nvnQueueFinish
+  host frame  5: totk+0x79fb
+  host frame  6: totk+0x100539c in lifted function f_71000002c0 = 0x71000002c0 (main+0x2c0)
+  host frame  7: totk+0x1003c6b in lifted function f_7100000400 = 0x7100000400 (main+0x400)
+  host frame  8: totk+0x2d12
+  x0  000000200000ffb1  x1  f87937cc00000005  x2  0000002000000136  x3  000000200000ffb5
+  x4  000000200000ffc9  x5  000000200000015b  x6  000000200000ffe1  x7  000000200000ffde
+  x8  0000002000000151  x9  000000200000ffcd  x10 0000002000000148  x11 0000002000000122
+  x12 0000002000000158  x13 0000002000000152  x14 3d920ae800000005  x15 0000002000000019
+  x16 0000002000000124  x17 0000002000000159  x18 000000200000001b  x19 000000000001d730
+  x20 0000002000002000  x21 0000002000000038  x22 0000002000000103  x23 000000200000015b
+  x24 000000200000ffcf  x25 273cebb800000005  x26 000000200000ffc8  x27 000000200000014a
+  x28 000000200000000d  x29 0000002000001000  x30 0000007000e056d4  sp  000000200000ffb0
+  pc  0000007100000040  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0x73aa9bfc66f5ffd5 (main+0xf5ffd5)
+  guest frame  1: 0x741c64f4bebfe0b7 (main+0xbfe0b7)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000110 rax x11 x16  68687c7884c883f2 8d6170621fbf7e73 *abceb4644a9fdbcb c31b9fe7c6d30201 1c6f4f5b8e8b9bd1 3d3aa5fc97819fed 7527274da2c13a30 9232ef93da5a326d
+  000000200000ffc0 rsi          786b6d6171670078 6376796f6b657878 *796664676a776d67 67746a6e61686a6e 796f78797a75616a 69667a666a6b6678 7700786c786c7571 6973616e71777a61
+  000000200000ffa8 rdi          71006d6777636170 6c61766f70007574 *746a7a696968796f 786b6d6171670078 6376796f6b657878 796664676a776d67 67746a6e61686a6e 796f78797a75616a
+  00000020000000f8 r8           113b2638bac656b7 287c8e728a438281 *3f26e7281ab36910 68687c7884c883f2 8d6170621fbf7e73 abceb4644a9fdbcb c31b9fe7c6d30201 1c6f4f5b8e8b9bd1
+  000000200000ffb8 r10 x4 x9 x24 x26 746a7a696968796f 786b6d6171670078 *6376796f6b657878 796664676a776d67 67746a6e61686a6e 796f78797a75616a 69667a666a6b6678 7700786c786c7571
+  0000002000000150 r11          e5f92e9d94d72697 5e609452399c9d31 *45ca8aa9ef50741d 7e4db3b744afecd1 1754e4b3ac2b1f67 6a6755e866f35ac7 c3c16fadc8106e92 0caa409ec664ac66
+  0000002000000008 r12 r14 x15 x18 eb502af8c49d4cb9 4d6f04c17cec4f00 *598a7b8362912963 db37aeb51ec2bc24 92368c47d8886d46 e36b6f9ccea7785d 9850a30b2ecb6ba5 988e48fd6597c8e2
+  0000002000000108 r13          3f26e7281ab36910 68687c7884c883f2 *8d6170621fbf7e73 abceb4644a9fdbcb c31b9fe7c6d30201 1c6f4f5b8e8b9bd1 3d3aa5fc97819fed 7527274da2c13a30
+  00000020000000f0 r15 x22      308e6fb95ddf3736 113b2638bac656b7 *287c8e728a438281 3f26e7281ab36910 68687c7884c883f2 8d6170621fbf7e73 abceb4644a9fdbcb c31b9fe7c6d30201
+  000000200000ffa0 x0 x3 sp     737700776e797571 71006d6777636170 *6c61766f70007574 746a7a696968796f 786b6d6171670078 6376796f6b657878 796664676a776d67 67746a6e61686a6e
+  0000002000000120 x2           abceb4644a9fdbcb c31b9fe7c6d30201 *1c6f4f5b8e8b9bd1 3d3aa5fc97819fed 7527274da2c13a30 9232ef93da5a326d e5f92e9d94d72697 5e609452399c9d31
+  0000002000000148 x5 x12 x17 x23 9232ef93da5a326d e5f92e9d94d72697 *5e609452399c9d31 45ca8aa9ef50741d 7e4db3b744afecd1 1754e4b3ac2b1f67 6a6755e866f35ac7 c3c16fadc8106e92
+  0000002000000140 x8 x13       7527274da2c13a30 9232ef93da5a326d *e5f92e9d94d72697 5e609452399c9d31 45ca8aa9ef50741d 7e4db3b744afecd1 1754e4b3ac2b1f67 6a6755e866f35ac7
+  0000002000000138 x10 x27      3d3aa5fc97819fed 7527274da2c13a30 *9232ef93da5a326d e5f92e9d94d72697 5e609452399c9d31 45ca8aa9ef50741d 7e4db3b744afecd1 1754e4b3ac2b1f67
+  0000002000001ff0 x20          7b78e3078231fa79 b6c4740efbc80d74 *00000070045e1218 11f10f76f7550980 d82c068841106916 2f54c39dc2bcbd7e 4585904c58ae5428 0822d520611fef31
+  0000002000000028 x21          92368c47d8886d46 e36b6f9ccea7785d *9850a30b2ecb6ba5 988e48fd6597c8e2 26b686e5917b8fb8 cd04c7658738ff49 d05c3b214d1d8bf5 87b878cfc8428a4e
+  0000002000000ff0 x29          e3c896bdaa83c896 b6f624eb82911a48 *0000002000001020 73aa9bfc66f5ffd5 52c79f0e2b0cb63b fab4a01a0fe2dfd3 0000002000001020 741c64f4bebfe0b7
+  compound shape 0x2000002000 (holder 0x2000000000): 63 children, 61 records at 0x2000003000, live bits: aa51ca55 1f10ca02
+    child   0: shape 0x1230 "xz"
+    child   1: shape 0x2460 (off) "x"
+    child   2: shape 0x1230 "asqvcjmozvnxmlhmyfsglaevjipsw"
+    child   3: shape 0 (off) "wo"
+    child   4: shape 0x2460 "inqua"
+    child   5: shape 0x2460 (off) "wqnasi"
+    child   6: shape 0x1230 "wqnasi"
+    child   7: shape 0x2460 (off) "zdnyyeabczucne"
+    child   8: shape 0x1230 (off) ""
+    child   9: shape 0 "ow"
+    child  10: shape 0x2460 (off) ""
+    child  11: shape 0x1230 "ugzfsvzulmhvnwsqzbszznpkaysylgvk"
+    child  12: shape 0x1230 (off) "vltq"
+    child  13: shape 0 (off) "iwwegbpl"
+    child  14: shape 0 "hjpfbe"
+    child  15: shape 0x1230 "oimu"
+    child  16: shape 0 "rditiikjrkvvmsiicrdekmnznzpknprg"
+    child  17: shape 0 (off) ""
+    child  18: shape 0x1230 (off) "hwhbloqtegmfkgsqfcgbsqrpctnuwlze"
+    child  19: shape 0x2460 (off) "fsrujstcssyldvstqs"
+    child  20: shape 0x2460 "ucfjkxi"
+    child  21: shape 0x2460 (off) "jekgbciskc"
+    child  22: shape 0x1230 "srrlmenwjcwsl"
+    child  23: shape 0x1230 (off) ""
+    child  24: shape 0x1230 (off) "zocjbssjxdjilteziikktdpzjpaw"
+    child  25: shape 0x2460 "hxpartdiosfdkl"
+    child  26: shape 0 (off) "hkeobimqjjjwumyyzheagxr"
+    child  27: shape 0 "rjrkvyxykiq"
+    child  28: shape 0 (off) "dybqannfesdfunjcrpex"
+    child  29: shape 0x2460 ""
+    child  30: shape 0 (off) ""
+    child  31: shape 0x2460 "ldmtipkegesqcptmrbmqtkuhixdqmsop"
+    child  32: shape 0 (off) "lbxkzqtymeps"
+    child  33: shape 0x1230 "wo"
+    child  34: shape 0 (off) "vwtqvynzpruvtjjt"
+    child  35: shape 0x2460 (off) "uuqxsfasokbdvnvhfzzyjwdphxezblfl"
+    child  36: shape 0x2460 (off) "jekgbciskc"
+    child  37: shape 0x2460 (off) "azwqnasi"
+    child  38: shape 0x2460 (off) "qjscpveqoqisncizjmizpiehaq"
+    child  39: shape 0 (off) "lo"
+    child  40: shape 0x1230 (off) "iwwegbpl"
+    child  41: shape 0 "jmizpiehaq"
+    child  42: shape 0x2460 (off) "abgylfozlfugxykwsmma"
+    child  43: shape 0x2460 "zwqnasi"
+    child  44: shape 0x1230 (off) "asi"
+    child  45: shape 0x1230 (off) "bjuqouidqvdhptlnipuxaemhfawfinhs"
+    child  46: shape 0 "rcmyfi"
+    child  47: shape 0x2460 ""
+    child  48: shape 0x2460 (off) ""
+    child  49: shape 0 (off) "avitadhligeegagjrpk"
+    child  50: shape 0x2460 (off) "cssiktp"
+    child  51: shape 0 (off) "zwmifdkfwv"
+    child  52: shape 0 "zruuwkinmhnwtbr"
+    child  53: shape 0 (off) "jhgtasuucrt"
+    child  54: shape 0x1230 (off) ""
+    child  55: shape 0x2460 (off) "rf"
+    child  56: shape 0 ""
+    child  57: shape 0x2460 "icvaioxejgljqwmdovpsayozxofhqfpr"
+    child  58: shape 0x2460 "wivjvpzi"
+    child  59: shape 0x1230 "hmpwodxcrckyg"
+    child  60: shape 0x1230 "qnasi"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 93
+FATAL: access violation (0xc0000005) at host 0000000000000000 (totk+0x50112), executing address 0x7bc882400000005
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  rax 0000002000000152  rcx 000000200000001b  rdx 09cf549400000005  rbx 0000002000000127
+  rsp 0000002000000110  rbp 0000000000005198  rsi 0000002000000109  rdi 0000000000004e67
+  r8  000000200000015c  r9  0000002000000012  r10 0000002000000105  r11 59a16aa400000005
+  r12 000000200000013f  r13 0000002000000158  r14 9999974000000005  r15 0000002000000132
+  (2 frames in other modules left out)
+  x0  0000002000000156  x1  0000000000000b64  x2  000000200000015b  x3  000000200000010d
+  x4  0000002000000103  x5  0000002000000010  x6  0000000000002ad2  x7  0000002000000101
+  x8  0000002000000108  x9  0000002000000130  x10 000000200000014b  x11 0000002000000129
+  x12 0000002000000143  x13 0000002000000116  x14 0000002000000111  x15 000000200000ffd9
+  x16 0000002000000138  x17 000000200000012b  x18 000000200000012b  x19 0000002000000113
+  x20 0000002000002000  x21 0000002000000038  x22 000000200000013d  x23 00000000000151fd
+  x24 000000200000fff2  x25 0000002000000024  x26 000000000000de24  x27 0000002000000131
+  x28 00000000000129a6  x29 0000002000001000  x30 0000007000e056d4  sp  0000002000000120
+  pc  0000000000007000  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0xe52f17e2eb1c3f26 (main+0x1c3f26)
+  guest frame  1: 0xbfd28e0e997c3478 (main+0x7c3478)
+  guest frame  2: 0x19de0aeff0daa058 (main+0xdaa058)
+  guest frame  3: 0x51be5a5261f9730b (main+0xf9730b)
+  guest frame  4: 0xd838861c76b8ccf (main+0x6b8ccf)
+  guest frame  5: 0x4b6d24492a853472 (main+0x853472)
+  guest frame  6: 0xfef2145605e01d5e (main+0xe01d5e)
+  guest frame  7: 0x1b4bdf970d4bdd2d (main+0x4bdd2d)
+  guest frame  8: 0x357b7b017148edbd (main+0x48edbd)
+  guest frame  9: 0x8dd69a0ba50324b8 (main+0x324b8)
+  guest frame 10: 0xa90e77d2a2ccb7ad (main+0xccb7ad)
+  guest frame 11: 0x68b821bbae10b1a1 (main+0x10b1a1)
+  guest frame 12: 0x98574a90a1d2f518 (main+0xd2f518)
+  guest frame 13: 0xde89527a7a4b9b0 (main+0xa4b9b0)
+  guest frame 14: 0x31e4627c891d842b (main+0x1d842b)
+  guest frame 15: 0x1cce18586fd9a704 (main+0xd9a704)
+  guest frame 16: 0x2b3cf76f26eb3f7e (main+0xeb3f7e)
+  guest frame 17: 0xf5f6201e7dab234 (main+0xdab234)
+  guest frame 18: 0x6809acfc9817a52d (main+0x17a52d)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000140 rax x0       1fc83e0479a848f9 36d89b50e100672c *475c8c53d41b1002 95cf80d70e1416ad c0bd601a81c59e2c c355dd0286509075 367eeb261e322c14 5d6a66ed7d43a865
+  0000002000000008 rcx          ca83397eb2efa4b5 a692f92b8c4b4548 *0a961de5fa10df07 69e2ab26e69b40e2 ade9112600e8970f 28546c623bb4b113 a1af61795235373d 94dbe5b14df8a4b0
+  0000002000000110 rbx sp       1855e61e8e480f88 1bc97ccad1332972 *461ca5d89acf894c c36581de0948ce87 65ef6212591070fa 6ab555d75a4e7072 1fc83e0479a848f9 36d89b50e100672c
+  0000002000000100 rsp x13 x14 x19 cec1f8c35ab33f15 a91893d2055d7c7e *1855e61e8e480f88 1bc97ccad1332972 461ca5d89acf894c c36581de0948ce87 65ef6212591070fa 6ab555d75a4e7072
+  00000020000000f8 rsi x3 x8    3c117554ffccbfd8 cec1f8c35ab33f15 *a91893d2055d7c7e 1855e61e8e480f88 1bc97ccad1332972 461ca5d89acf894c c36581de0948ce87 65ef6212591070fa
+  0000002000000148 r8 r13 x2    36d89b50e100672c 475c8c53d41b1002 *95cf80d70e1416ad c0bd601a81c59e2c c355dd0286509075 367eeb261e322c14 5d6a66ed7d43a865 3ed41ae1dc57898a
+  0000002000000000 r9 x5        f2b8a6d68d2e67e9 ca83397eb2efa4b5 *a692f92b8c4b4548 0a961de5fa10df07 69e2ab26e69b40e2 ade9112600e8970f 28546c623bb4b113 a1af61795235373d
+  00000020000000f0 r10 x4 x7    4c881e95d76a8ec3 3c117554ffccbfd8 *cec1f8c35ab33f15 a91893d2055d7c7e 1855e61e8e480f88 1bc97ccad1332972 461ca5d89acf894c c36581de0948ce87
+  0000002000000128 r12 x16 x22  c36581de0948ce87 65ef6212591070fa *6ab555d75a4e7072 1fc83e0479a848f9 36d89b50e100672c 475c8c53d41b1002 95cf80d70e1416ad c0bd601a81c59e2c
+  0000002000000120 r15 x9 x27   461ca5d89acf894c c36581de0948ce87 *65ef6212591070fa 6ab555d75a4e7072 1fc83e0479a848f9 36d89b50e100672c 475c8c53d41b1002 95cf80d70e1416ad
+  0000002000000138 x10          6ab555d75a4e7072 1fc83e0479a848f9 *36d89b50e100672c 475c8c53d41b1002 95cf80d70e1416ad c0bd601a81c59e2c c355dd0286509075 367eeb261e322c14
+  0000002000000118 x11 x17 x18  1bc97ccad1332972 461ca5d89acf894c *c36581de0948ce87 65ef6212591070fa 6ab555d75a4e7072 1fc83e0479a848f9 36d89b50e100672c 475c8c53d41b1002
+  0000002000000130 x12          65ef6212591070fa 6ab555d75a4e7072 *1fc83e0479a848f9 36d89b50e100672c 475c8c53d41b1002 95cf80d70e1416ad c0bd601a81c59e2c c355dd0286509075
+  0000002000001ff0 x20          ce1ab0ce0a627765 d53eb7f47975a1ba *00000070045e1218 c22e6a6f30423a2b 634d0234912721f1 ec6bb204a68ba8e4 8b3ede4a267911c0 f8279dce52927c15
+  0000002000000028 x21          ade9112600e8970f 28546c623bb4b113 *a1af61795235373d 94dbe5b14df8a4b0 8c8b04756ba51760 0b335e52b881ef65 0eff9316f8a1a13c e261a8d661f4f4a6
+  0000002000000010 x25          a692f92b8c4b4548 0a961de5fa10df07 *69e2ab26e69b40e2 ade9112600e8970f 28546c623bb4b113 a1af61795235373d 94dbe5b14df8a4b0 8c8b04756ba51760
+  0000002000000ff0 x29          743fa699b9ae2336 2f44da43a2889b03 *0000002000001020 e52f17e2eb1c3f26 c5481edbb5b15835 68988dbcedb6290c 0000002000001040 bfd28e0e997c3478
+  guest stack sp+0x00: 461ca5d89acf894c c36581de0948ce87 65ef6212591070fa 6ab555d75a4e7072
+  guest stack sp+0x20: 1fc83e0479a848f9 36d89b50e100672c 475c8c53d41b1002 95cf80d70e1416ad
+  guest stack sp+0x40: c0bd601a81c59e2c c355dd0286509075 367eeb261e322c14 5d6a66ed7d43a865
+  guest stack sp+0x60: 3ed41ae1dc57898a 9d3063b7041be770 423d0273ba277a60 a87b6d63dc1ff399
+  compound shape 0x2000002000 (holder 0x2000000000): 63 children, 61 records at 0x2000003000, live bits: dbb0d429 643516c1
+    child   0: shape 0x1230 "kezfclkzguluvvantpbfoyirphdk"
+    child   1: shape 0x1230 (off) "jbpxsfxlz"
+    child   2: shape 0 (off) "ejpsrmjrwccvrxkyolfakgeim"
+    child   3: shape 0x1230 "rxxxtgtyrdswvwnciwztrwgmhgbkn"
+    child   4: shape 0x1230 (off) "qdbc"
+    child   5: shape 0 "tpbfoyirphdk"
+    child   6: shape 0x2460 (off) "xcwtlloid"
+    child   7: shape 0x2460 (off) "swlqfjleknqyvmfpleso"
+    child   8: shape 0 (off) "vdhytdlamsnlca"
+    child   9: shape 0x1230 (off) "iiosqjzrnlmheazqmxycnts"
+    child  10: shape 0x1230 "qbelgqplcodigcvgexojyjvjtkztmwxm"
+    child  11: shape 0 (off) "zwbiwyxxzoz"
+    child  12: shape 0x2460 "vmjfyizfe"
+    child  13: shape 0x1230 (off) "bc"
+    child  14: shape 0 "xzuunnhhxtfxoaxsjshxsbcaobngeccu"
+    child  15: shape 0x2460 "dlksz"
+    child  16: shape 0 (off) "isaunckgelouzfahsdhmezvdl"
+    child  17: shape 0x2460 (off) "sqthhoijly"
+    child  18: shape 0 (off) "adr"
+    child  19: shape 0x1230 (off) "vfgaumxlyhevwjwodamkryypipc"
+    child  20: shape 0 ""
+    child  21: shape 0 "lsypaarehddsahjfzdhwdickffkdknmn"
+    child  22: shape 0 (off) "jfmjppojykgdhekygtisiibpe"
+    child  23: shape 0 "fzoqi"
+    child  24: shape 0 "xhlnjpotzmuenlpgmljlt"
+    child  25: shape 0x1230 "ozklwnvjarclxfzayjrjculnkwjdiebr"
+    child  26: shape 0x2460 (off) "ysrnzkcdmbaqnrqrgrnjry"
+    child  27: shape 0x1230 "ukzsgigamynrmgaihlc"
+    child  28: shape 0 "xuwtsd"
+    child  29: shape 0x2460 (off) ""
+    child  30: shape 0x1230 "avishef"
+    child  31: shape 0x2460 "q"
+    child  32: shape 0 "dmxzwralxnrzkxzvuqfqymsntlzhrjtj"
+    child  33: shape 0 (off) "exojyjvjtkztmwxmifbtsd"
+    child  34: shape 0 (off) "p"
+    child  35: shape 0 (off) "dhaoqxnyc"
+    child  36: shape 0 (off) "b"
+    child  37: shape 0x1230 (off) "q"
+    child  38: shape 0x2460 "zwbiwyxxzoz"
+    child  39: shape 0 "smzjsmdvjpntqxolhrl"
+    child  40: shape 0x1230 (off) "zmdfrclwpkfciitd"
+    child  41: shape 0x1230 "pxlubtzkbxqptsomvmjfyizfe"
+    child  42: shape 0x1230 "zxknvzkbvrkbyerkzwzislxkvglcrbxr"
+    child  43: shape 0x2460 (off) "qbjckgkncqehqa"
+    child  44: shape 0x1230 "zmdfrclwpkfciitd"
+    child  45: shape 0 (off) "dqdbc"
+    child  46: shape 0x1230 (off) "fzoqi"
+    child  47: shape 0x1230 (off) "grnjry"
+    child  48: shape 0x1230 "kgfwoprsipxcdg"
+    child  49: shape 0x1230 (off) ""
+    child  50: shape 0 "bxfjdtdofswdijdkydl"
+    child  51: shape 0 (off) ""
+    child  52: shape 0 "tqatarbzblmgywjffzoqi"
+    child  53: shape 0x1230 "vxlbqjcqvubvsognhrnkzlhztlfz"
+    child  54: shape 0 (off) "zei"
+    child  55: shape 0 (off) "qbelgqplcodigcvgexojyjvjtkztmwxm"
+    child  56: shape 0x1230 (off) "vfgaumxlyhevwjwodamkryypipc"
+    child  57: shape 0 (off) ""
+    child  58: shape 0 "kgxsykgiykcyusmz"
+    child  59: shape 0x2460 (off) "sxzliqyay"
+    child  60: shape 0x1230 (off) "hyhectdwmrssisyn"
+  <files>
+  <heaps>
+  <cores>
+  the last frames' times are in C:\game\logs\flight.csv
+<window>
+<exit 71>
+== 169
+FATAL: illegal instruction (0xc0000006) at host 00000001400051A9 (outside every module)
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  rax 8c4c126400000005  rcx 0000002000000151  rdx 0000002000000112  rbx 0000002000000132
+  rsp 000000200000001a  rbp 0000002000000022  rsi 0000002000000114  rdi 0000002000000144
+  r8  0000002000000140  r9  0000002000000123  r10 000000200000012e  r11 0000002000000023
+  r12 000000200000011c  r13 0000000000007945  r14 0000002000000141  r15 000000200000ffbd
+  host code at rip-32: cd f2 17 3c 61 86 ab d0 f5 1a 3f 64 89 ae d3 f8 1d 42 67 8c b1 d6 fb 20 45 6a 8f b4 d9 fe 23 48 | 6d 92 b7 dc 01 26 4b 70 95 ba df 04 29 4e 73 98 bd e2 07 2c 51 76 9b c0 e5 0a 2f 54 79 9e c3 e8
+  host frame  0: totk+0x81fe
+  host frame  1: totk+0x13dc
+  host frame  2: totk+0x1039 = host nvnQueueFinish
+  host frame  3: totk+0x7b7c
+  host frame  4: totk+0x100002a = host nvnQueueFinish
+  host frame  5: totk+0x1007bc7
+  host frame  6: totk+0x1003d13 in lifted function f_7100000c40 = 0x7100000c40 (main+0xc40)
+  host frame  7: totk+0x85e7
+  host frame  8: totk+0x4eb5
+  host frame  9: totk+0x4b = host nvnQueueFinish
+  host frame 10: totk+0x1007c3a = host nvnQueueFinish
+  x0  0000002000000155  x1  0000002000000151  x2  0000002000000121  x3  e43384a400000005
+  x4  6c03f96000000005  x5  0000002000000120  x6  0000002000000140  x7  000000200000014f
+  x8  000000200000010b  x9  0000002000000001  x10 0000002000000113  x11 000000000001483f
+  x12 000000200000015f  x13 3a5ac93c00000005  x14 b3e352c800000005  x15 0000002000000148
+  x16 0000002000000017  x17 000000200000fffc  x18 000000200000013e  x19 000000000000ee52
+  x20 0000002000002000  x21 0000002000000038  x22 000000000001d72e  x23 0000002000000146
+  x24 000000000000ee9e  x25 000000200000001f  x26 0000002000000119  x27 0000002000000148
+  x28 000000200000ffeb  x29 0000002000001000  x30 0000007000e056d4  sp  0000002000000010
+  pc  0000000000007000 (0x7000 (main+0x7000))  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0x4a1ba9d2f0970197 (main+0x970197)
+  guest frame  1: 0xef6c12609694e3a5 (main+0x94e3a5)
+  guest frame  2: 0x6cd22166fd7e4d7b (main+0x7e4d7b)
+  guest frame  3: 0xcd07f7cafb790020 (main+0x790020)
+  guest frame  4: 0xa6d2726798608ac1 (main+0x608ac1)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000140 rcx x0 x1    5c5518068ae0e4cf 60642d73e0e0de92 *e6bf45cb78036173 3ecd9171fae911e5 cd176bd2d1afdba5 e8c8bf147a7a45ca 3bf757ebdc6e5b6a 5d14589814d2d5d9
+  0000002000000100 rdx rsi x10  9dd573e68e39cfce 6658ba80e1f3dbf1 *fbb01b2ed2efd371 8ccb63315bbe3194 f33d7f3f2e824106 64052b9b4f86f87b 10dd0d61a179976c 4457a9daa70a8ed0
+  0000002000000120 rbx          f33d7f3f2e824106 64052b9b4f86f87b *10dd0d61a179976c 4457a9daa70a8ed0 5c5518068ae0e4cf 60642d73e0e0de92 e6bf45cb78036173 3ecd9171fae911e5
+  0000002000000008 rsp x25      bfced08383028cc9 ef39852fb95e7d64 *2ead76825c3f4462 16e55bb837ddefa8 9a0b44bc83b3f861 fa81938e8f420c73 986321aa0d227fc9 fc379974f7429b85
+  0000002000000010 rbp r11      ef39852fb95e7d64 2ead76825c3f4462 *16e55bb837ddefa8 9a0b44bc83b3f861 fa81938e8f420c73 986321aa0d227fc9 fc379974f7429b85 e67098d79765961f
+  0000002000000130 rdi r8 r14 x6 x23 10dd0d61a179976c 4457a9daa70a8ed0 *5c5518068ae0e4cf 60642d73e0e0de92 e6bf45cb78036173 3ecd9171fae911e5 cd176bd2d1afdba5 e8c8bf147a7a45ca
+  0000002000000110 r9 x2 x5     fbb01b2ed2efd371 8ccb63315bbe3194 *f33d7f3f2e824106 64052b9b4f86f87b 10dd0d61a179976c 4457a9daa70a8ed0 5c5518068ae0e4cf 60642d73e0e0de92
+  0000002000000118 r10          8ccb63315bbe3194 f33d7f3f2e824106 *64052b9b4f86f87b 10dd0d61a179976c 4457a9daa70a8ed0 5c5518068ae0e4cf 60642d73e0e0de92 e6bf45cb78036173
+  0000002000000108 r12 x26      6658ba80e1f3dbf1 fbb01b2ed2efd371 *8ccb63315bbe3194 f33d7f3f2e824106 64052b9b4f86f87b 10dd0d61a179976c 4457a9daa70a8ed0 5c5518068ae0e4cf
+  000000200000ffa8 r15          62006f6f79726a67 73666d707a6e7074 *68706a68656e7468 6177740079007a6e 66796776796e6b65 71786d6d71007476 7670710076696170 786d6e7966767a61
+  0000002000000138 x7 x15 x27   4457a9daa70a8ed0 5c5518068ae0e4cf *60642d73e0e0de92 e6bf45cb78036173 3ecd9171fae911e5 cd176bd2d1afdba5 e8c8bf147a7a45ca 3bf757ebdc6e5b6a
+  00000020000000f8 x8           3957a4c73619fedd 9dd573e68e39cfce *6658ba80e1f3dbf1 fbb01b2ed2efd371 8ccb63315bbe3194 f33d7f3f2e824106 64052b9b4f86f87b 10dd0d61a179976c
+  0000002000000148 x12          60642d73e0e0de92 e6bf45cb78036173 *3ecd9171fae911e5 cd176bd2d1afdba5 e8c8bf147a7a45ca 3bf757ebdc6e5b6a 5d14589814d2d5d9 e0eaf80f9a4ea154
+  0000002000000000 x16 sp       bcb7cc8a00e42877 bfced08383028cc9 *ef39852fb95e7d64 2ead76825c3f4462 16e55bb837ddefa8 9a0b44bc83b3f861 fa81938e8f420c73 986321aa0d227fc9
+  0000002000000128 x18          64052b9b4f86f87b 10dd0d61a179976c *4457a9daa70a8ed0 5c5518068ae0e4cf 60642d73e0e0de92 e6bf45cb78036173 3ecd9171fae911e5 cd176bd2d1afdba5
+  0000002000001ff0 x20          f921475f346468ca 91330395caeaf957 *00000070045e1218 a57c7828e5cc95ce 2bd0c3afe5a6b28f d40e8b190529247a fe65409ca1e4be22 8b49848d56edcac1
+  0000002000000028 x21          9a0b44bc83b3f861 fa81938e8f420c73 *986321aa0d227fc9 fc379974f7429b85 e67098d79765961f 0269d076fcfc99d1 45c417d795b7f099 df20cd18881bfd58
+  0000002000000ff0 x29          eeae8ad925099de7 a694ff4390e51aea *0000002000001020 4a1ba9d2f0970197 83731131943d0a4d 23c241f10b36d626 0000002000001040 ef6c12609694e3a5
+  guest stack sp+0x00: ef39852fb95e7d64 2ead76825c3f4462 16e55bb837ddefa8 9a0b44bc83b3f861
+  guest stack sp+0x20: fa81938e8f420c73 986321aa0d227fc9 fc379974f7429b85 e67098d79765961f
+  guest stack sp+0x40: 0269d076fcfc99d1 45c417d795b7f099 df20cd18881bfd58 0536c8e1b8c851bf
+  guest stack sp+0x60: afa678674bf4c6ad dabda06af30930fd b1baa34cf72ad4b2 5c230d5d92c664a6
+  compound shape 0x2000002000 (holder 0x2000000000): 70 children, 68 records at 0x2000003000, live bits: b9fe4308 9538837b 1b88e721
+    child   0: shape 0x2460 (off) "orxonclxydwshxojloxzv"
+    child   1: shape 0x1230 (off) ""
+    child   2: shape 0x1230 (off) "altts"
+    child   3: shape 0x2460 "sbkanpse"
+    child   4: shape 0x1230 (off) ""
+    child   5: shape 0 (off) "rqblqzeyhk"
+    child   6: shape 0x2460 (off) "vzlrrmdtxjlhvkkebmixhgculkqiybg"
+    child   7: shape 0 (off) "vhtwpqhyggulmytxonsgloghv"
+    child   8: shape 0x1230 "pgj"
+    child   9: shape 0x1230 "qxsheajm"
+    child  10: shape 0x1230 (off) "tvrzppfyztbnjwnpzefty"
+    child  11: shape 0x2460 (off) ""
+    child  12: shape 0x2460 (off) "jxgjfozjyttihzexjdhyuxxcfsncetvz"
+    child  13: shape 0 (off) ""
+    child  14: shape 0x2460 "srfbeuzztkzxvrspugnzjd"
+    child  15: shape 0x1230 (off) "uhqbsbelpbcgiict"
+    child  16: shape 0x1230 (off) ""
+    child  17: shape 0x2460 "fneyuilysaxsyhfqlekuxyvkubrqaovx"
+    child  18: shape 0 ""
+    child  19: shape 0 ""
+    child  20: shape 0x2460 "tflqzhqjzpgj"
+    child  21: shape 0x2460 "oy"
+    child  22: shape 0x2460 "kasgnkcr"
+    child  23: shape 0x1230 "jdhyuxxcfsncetvzbdkgdlxxij"
+    child  24: shape 0x2460 "vdokuthtflqzhqjzpgj"
+    child  25: shape 0x2460 (off) "ugvrpveuowhrajbyzcwslepxtjbrsuk"
+    child  26: shape 0 (off) ""
+    child  27: shape 0x1230 "qzhqjzpgj"
+    child  28: shape 0x2460 "rtx"
+    child  29: shape 0 "komgdvkrqm"
+    child  30: shape 0x1230 (off) "cvhjrnamq"
+    child  31: shape 0 "wn"
+    child  32: shape 0x1230 ""
+    child  33: shape 0x2460 ""
+    child  34: shape 0x1230 (off) "hnkjiu"
+    child  35: shape 0x1230 "iyjioffgbrkotetvymxxlqjykdpalset"
+    child  36: shape 0x2460 "uvgem"
+    child  37: shape 0x2460 ""
+    child  38: shape 0x1230 "txdjabausxwn"
+    child  39: shape 0 (off) "hqjzpgj"
+    child  40: shape 0x1230 "wtgi"
+    child  41: shape 0 "cqgoyz"
+    child  42: shape 0x1230 (off) ""
+    child  43: shape 0x2460 (off) "dokuthtflqzhqjzpgj"
+    child  44: shape 0 (off) "ugnzjd"
+    child  45: shape 0x2460 (off) "tfm"
+    child  46: shape 0x2460 (off) "cogteghgnmuvclutlmxba"
+    child  47: shape 0x1230 "ykeilhsinfeufcvwnfzfdyxmmsnbkdfz"
+    child  48: shape 0x1230 (off) "lekuxyvkubrqaovxyatgfjgwqqizclzu"
+    child  49: shape 0x1230 (off) "onsgloghv"
+    child  50: shape 0 (off) "mglhoeteauvlddksdhbeadmcc"
+    child  51: shape 0 "gdhgrea"
+    child  52: shape 0 "okuthtflqzhqjzpgj"
+    child  53: shape 0x2460 "cgrgiuum"
+    child  54: shape 0 (off) ""
+    child  55: shape 0x1230 (off) ""
+    child  56: shape 0x1230 "cmsnadxljevxbvb"
+    child  57: shape 0x2460 (off) "thtflqzhqjzpgj"
+    child  58: shape 0x2460 ""
+    child  59: shape 0 (off) "zefty"
+    child  60: shape 0x2460 "jzpgj"
+    child  61: shape 0x1230 (off) "dwhmswsqulmdafee"
+    child  62: shape 0 (off) "yecewixijiskjnsvemgrafltsfxgb"
+    child  63: shape 0x1230 ""
+    child  64: shape 0 "rtx"
+    child  65: shape 0 (off) ""
+    child  66: shape 0x2460 (off) "xeesrwvfbnmsicttuhqbsbelpbcgiict"
+    child  67: shape 0x2460 (off) "xoygbqprotpidanteqzvuviy"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 53
+FATAL: abort (0xc0000007) at host 0000000140001D5D (totk+0x1a6f), executing address 0x200000ffd7
+  C++ type .?AVbad_alloc@std@@
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  in host code, function at totk+0x1d00
+  rax 000000200000013a  rcx 0000002000000128  rdx 000000200000014e  rbx 0000000000012d78
+  rsp bc76443c00000005  rbp 0000002000000141  rsi 0000002000000108  rdi 0000002000000154
+  r8  2500455000000005  r9  000000000000c8cf  r10 0000002000000124  r11 000000000000b771
+  r12 000000000000c4b3  r13 0000000000005948  r14 000000200000ffc8  r15 0000002000000105
+  host code at rip-32: d1 f6 1b 40 65 8a af d4 f9 1e 43 68 8d b2 d7 fc 21 46 6b 90 b5 da ff 24 49 6e 93 b8 dd 02 27 4c | 71 96 bb e0 05 2a 4f 74 99 be e3 08 2d 52 77 9c c1 e6 0b 30 55 7a 9f c4 e9 0e 33 58 7d a2 c7 ec
+  host frame  0: totk+0x7450 = host nvnQueueFinish
+  host frame  1: totk+0x4d80
+  host frame  2: totk+0x5b = host nvnQueueFinish
+  host frame  3: totk+0x53 = host nvnQueueFinish
+  host frame  4: totk+0x5b = host nvnQueueFinish
+  host frame  5: totk+0x1fef
+  host frame  6: nvoglv64.dll+0xefcd4
+  host frame  7: totk+0x1001b17 in lifted function f_7100000e40 = 0x7100000e40 (main+0xe40)
+  host frame  8: totk+0x1004ee4 in lifted function f_71000008c0 = 0x71000008c0 (main+0x8c0)
+  host frame  9: totk+0x10083a6
+  host frame 10: ucrtbase.dll+0x3252c
+  host frame 11: ucrtbase.dll+0x4a2f
+  host frame 12: totk+0x2292
+  host frame 13: totk+0x1002ded in lifted function f_7100000b80 = 0x7100000b80 (main+0xb80)
+  host frame 14: totk+0x1ed1
+  host frame 15: totk+0x2529
+  host frame 16: totk+0x340c = host nvnQueueFinish
+  host frame 17: totk+0x10008ec in lifted function f_7100000640 = 0x7100000640 (main+0x640)
+  (3 frames in other modules left out)
+  x0  000000200000013c  x1  000000200000ffee  x2  c9888a5000000005  x3  0000002000000113
+  x4  0000002000000019  x5  000000200000ffb1  x6  000000200000ffb4  x7  0000002000000159
+  x8  0000002000000150  x9  000000200000015e  x10 0000002000000019  x11 000000200000013a
+  x12 0000000000014a18  x13 00000000000038cb  x14 000000200000015e  x15 0000002000000131
+  x16 000000200000013f  x17 0000002000000111  x18 000000200000ffbf  x19 0000002000000159
+  x20 0000002000002000  x21 0000002000000038  x22 0000002000000154  x23 000000200000000d
+  x24 0000002000000117  x25 000000200000ffd2  x26 0000002000000137  x27 000000200000011e
+  x28 8b3ff01400000005  x29 0000002000001000  x30 0000007000e056d4  sp  0000002000000120
+  pc  0000000000007000  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0xb0cd6c06e96f45a7 (main+0x6f45a7)
+  guest frame  1: 0x5466f7f021e8a22a (main+0xe8a22a)
+  guest frame  2: 0x80dc8b0a55b60e8 (main+0x5b60e8)
+  guest frame  3: 0xe870edb5e8debdd8 (main+0xdebdd8)
+  guest frame  4: 0x5e320c8708552179 (main+0x552179)
+  guest frame  5: 0x5916d413b906b701 (main+0x6b701)
+  guest frame  6: 0x2a9e563a4b48f13 (main+0xb48f13)
+  guest frame  7: 0xee6b3ee64e3935ea (main+0x3935ea)
+  guest frame  8: 0xd6752c2b809dd30d (main+0x9dd30d)
+  guest frame  9: 0xcba5b62626b1cd80 (main+0xb1cd80)
+  guest frame 10: 0xec4689f2ba26dd76 (main+0x26dd76)
+  guest frame 11: 0x973b690b2528af7f (main+0x28af7f)
+  guest frame 12: 0x24a216182576003c (main+0x76003c)
+  guest frame 13: 0x1506c22634f93b8c (main+0xf93b8c)
+  guest frame 14: 0xce00f86cebe19444 (main+0xe19444)
+  guest frame 15: 0xca640b89e53ca758 (main+0x3ca758)
+  guest frame 16: 0x4ce80448290f9591 (main+0xf9591)
+  guest frame 17: 0x99500ce00beea0be (main+0xeea0be)
+  guest frame 18: 0xac155cb493164660 (main+0x164660)
+  guest frame 19: 0x678dab966207e4e4 (main+0x7e4e4)
+  guest frame 20: 0x4e951586149dcc4a (main+0x9dcc4a)
+  guest frame 21: 0xb7bb8ef32aa4e85d (main+0xa4e85d)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000128 rax x0 x11 x16 46c0a1f4196b4b3d f0a7c5704ea2ba1d *1f52e5778206a3d5 6a7d452c63e97d2b 557333ecc6e86ccd 375df55863aeaf18 580718286989199d 0a5832337e9aead2
+  0000002000000118 rcx          a933e7c9378c9e01 8d684ca2aadcaf2e *46c0a1f4196b4b3d f0a7c5704ea2ba1d 1f52e5778206a3d5 6a7d452c63e97d2b 557333ecc6e86ccd 375df55863aeaf18
+  0000002000000138 rdx          1f52e5778206a3d5 6a7d452c63e97d2b *557333ecc6e86ccd 375df55863aeaf18 580718286989199d 0a5832337e9aead2 44fec3204a71d33b c8b87d6e4e05b5be
+  0000002000000130 rbp          f0a7c5704ea2ba1d 1f52e5778206a3d5 *6a7d452c63e97d2b 557333ecc6e86ccd 375df55863aeaf18 580718286989199d 0a5832337e9aead2 44fec3204a71d33b
+  00000020000000f8 rsi          82d1f1acc7e71769 6ffb3e0eed0e88a7 *f5547fe2c80ea992 e40a0ec577e3ecd7 a933e7c9378c9e01 8d684ca2aadcaf2e 46c0a1f4196b4b3d f0a7c5704ea2ba1d
+  0000002000000140 rdi x8 x22   6a7d452c63e97d2b 557333ecc6e86ccd *375df55863aeaf18 580718286989199d 0a5832337e9aead2 44fec3204a71d33b c8b87d6e4e05b5be 9303e7867e3c24bc
+  0000002000000110 r10 sp       e40a0ec577e3ecd7 a933e7c9378c9e01 *8d684ca2aadcaf2e 46c0a1f4196b4b3d f0a7c5704ea2ba1d 1f52e5778206a3d5 6a7d452c63e97d2b 557333ecc6e86ccd
+  000000200000ffb8 r14          716272716e77746e 7868746472677675 *7200677079000079 6861687200676761 6c71787268697276 76776f796d64706a 7776736e7a6c6874 716b666765736262
+  00000020000000f0 r15          98f0c711b623dd70 82d1f1acc7e71769 *6ffb3e0eed0e88a7 f5547fe2c80ea992 e40a0ec577e3ecd7 a933e7c9378c9e01 8d684ca2aadcaf2e 46c0a1f4196b4b3d
+  0000002000000100 x3 x17 x24   6ffb3e0eed0e88a7 f5547fe2c80ea992 *e40a0ec577e3ecd7 a933e7c9378c9e01 8d684ca2aadcaf2e 46c0a1f4196b4b3d f0a7c5704ea2ba1d 1f52e5778206a3d5
+  0000002000000008 x4 x10       21e2567b43f3e616 65a55295fc194f98 *dbc0fbd524cf9ce5 e63f77b00c42f101 faa2cd006a977234 5b6514fad8ba3db9 55006887ad3f2b0e 421643ec529b14c7
+  000000200000ffa0 x5 x6        797a6a766f667966 776e65746d7a6b62 *6277736a6466656d 716272716e77746e 7868746472677675 7200677079000079 6861687200676761 6c71787268697276
+  0000002000000148 x7 x9 x14 x19 557333ecc6e86ccd 375df55863aeaf18 *580718286989199d 0a5832337e9aead2 44fec3204a71d33b c8b87d6e4e05b5be 9303e7867e3c24bc dbe3e8c985187ccf
+  0000002000000120 x15 x26      8d684ca2aadcaf2e 46c0a1f4196b4b3d *f0a7c5704ea2ba1d 1f52e5778206a3d5 6a7d452c63e97d2b 557333ecc6e86ccd 375df55863aeaf18 580718286989199d
+  000000200000ffa8 x18          776e65746d7a6b62 6277736a6466656d *716272716e77746e 7868746472677675 7200677079000079 6861687200676761 6c71787268697276 76776f796d64706a
+  0000002000001ff0 x20          30abd9fa95a4494b 4929dfe3c796b516 *00000070045e1218 8d713a6d22b6e20b 58d3166d9cc984fd 9a9c5ab68fcceea3 41f43198d8fdd1ea 839b160ca02d7c34
+  0000002000000028 x21          faa2cd006a977234 5b6514fad8ba3db9 *55006887ad3f2b0e 421643ec529b14c7 5cce58bbb3fdf0b9 e84dd031004dd9a5 f1894145c0e78592 6ab97ac19dc57512
+  000000200000ffc0 x25          7868746472677675 7200677079000079 *6861687200676761 6c71787268697276 76776f796d64706a 7776736e7a6c6874 716b666765736262 776a63666e637779
+  0000002000000108 x27          f5547fe2c80ea992 e40a0ec577e3ecd7 *a933e7c9378c9e01 8d684ca2aadcaf2e 46c0a1f4196b4b3d f0a7c5704ea2ba1d 1f52e5778206a3d5 6a7d452c63e97d2b
+  0000002000000ff0 x29          181ff8272f70a07a 264f91e4d5218fb2 *0000002000001020 b0cd6c06e96f45a7 f5eeeeff094c9baf 9aaba80ceb65b392 0000002000001040 5466f7f021e8a22a
+  guest stack sp+0x00: 8d684ca2aadcaf2e 46c0a1f4196b4b3d f0a7c5704ea2ba1d 1f52e5778206a3d5
+  guest stack sp+0x20: 6a7d452c63e97d2b 557333ecc6e86ccd 375df55863aeaf18 580718286989199d
+  guest stack sp+0x40: 0a5832337e9aead2 44fec3204a71d33b c8b87d6e4e05b5be 9303e7867e3c24bc
+  guest stack sp+0x60: dbe3e8c985187ccf adb05f8d7601d70c 9a009a2d1995eef5 d0bf2270cb98772c
+  compound shape 0x2000002000 (holder 0x2000000000): 64 children, 62 records at 0x2000003000, live bits: 8f6c6455 14ad9ab0
+    child   0: shape 0x2460 "cshnswlzwprlhhpnppvd"
+    child   1: shape 0x1230 (off) "kfwwcvubirhxnrowcccygkymcpt"
+    child   2: shape 0x1230 "pgnwoegxkkntojhhcfxwtxisetlfzyhs"
+    child   3: shape 0x2460 (off) "tmfjxas"
+    child   4: shape 0x2460 "qrrlsubckdpshcgyayo"
+    child   5: shape 0x2460 (off) ""
+    child   6: shape 0x1230 "hguate"
+    child   7: shape 0 (off) "coshodnrdf"
+    child   8: shape 0x1230 (off) "mdhrrsxwtpgbssuoesbnkgrfyxdnqccn"
+    child   9: shape 0 (off) "kwdlhajsowceofmdkhfravjkobswogmn"
+    child  10: shape 0x2460 ""
+    child  11: shape 0x1230 (off) "nahoxgywyrtrywxacshnswlzwprlhhpn"
+    child  12: shape 0x2460 (off) "qirozbqbwtqdkgngwxqlayllnwhktlkp"
+    child  13: shape 0x2460 "otayimztdcsgqvoomuonvhneakmqlro"
+    child  14: shape 0x2460 "ponmqlqsbndmyqvcffuzctmyyhrequgy"
+    child  15: shape 0 (off) "xrvpjkwfby"
+    child  16: shape 0 (off) "pdwwnxrcsmyaacjocoshodnrdf"
+    child  17: shape 0x2460 (off) "qywcnfcjw"
+    child  18: shape 0x2460 ""
+    child  19: shape 0 "senhjaimtlpiocuzqirozbqbwtqdkgng"
+    child  20: shape 0x1230 (off) ""
+    child  21: shape 0x1230 ""
+    child  22: shape 0x1230 "ezrvlvlu"
+    child  23: shape 0x2460 (off) "kqywcnfcjw"
+    child  24: shape 0x2460 "rxsogsxaexwplvwootayimztdcsgqvoo"
+    child  25: shape 0 "wcnfcjw"
+    child  26: shape 0x1230 "druijmeoumeprxgpezbqxtztqsslzmde"
+    child  27: shape 0 "rfwnekrzeprvkxqmoehztdawrbdxihbk"
+    child  28: shape 0 (off) "fkqywcnfcjw"
+    child  29: shape 0x1230 (off) ""
+    child  30: shape 0 (off) "ywcnfcjw"
+    child  31: shape 0x2460 "zkatunftypwvgqesm"
+    child  32: shape 0x2460 (off) "hnqtt"
+    child  33: shape 0x1230 (off) "rfwnekrzeprvkxqmoehztdawrbdxihbk"
+    child  34: shape 0x1230 (off) "zkatunftypwvgqesm"
+    child  35: shape 0x2460 (off) "dsgqfyxxtxnivfipqwqlwfufpzzyogos"
+    child  36: shape 0x2460 "xrvpjkwfby"
+    child  37: shape 0x2460 "yialbstvwp"
+    child  38: shape 0x2460 (off) "xzuceshd"
+    child  39: shape 0x1230 "umvlwplncelcwbv"
+    child  40: shape 0x1230 (off) "bfqbqrjoonemjvugqcwqhzvuidxmet"
+    child  41: shape 0x2460 ""
+    child  42: shape 0x1230 (off) "rbndwkobnclvkzxahrxglo"
+    child  43: shape 0x1230 ""
+    child  44: shape 0x1230 "afgaqgadw"
+    child  45: shape 0 (off) ""
+    child  46: shape 0x2460 (off) "exwel"
+    child  47: shape 0x2460 "tbpvguohthmxcbs"
+    child  48: shape 0x2460 "llse"
+    child  49: shape 0x1230 (off) "vwbbsegfkqywcnfcjw"
+    child  50: shape 0 "jhnybreijnmelnzltmfjxas"
+    child  51: shape 0 "bggncceariapdnxioqsjqiedeutpfw"
+    child  52: shape 0 (off) "bgjkrtq"
+    child  53: shape 0x2460 "njbzzdqkbvaziqlyddqmctd"
+    child  54: shape 0x1230 (off) "ffuzctmyyhrequgynczmmhkwdknfsfal"
+    child  55: shape 0x1230 "nczmmhkwdknfsfaleuylcnjibazfljav"
+    child  56: shape 0x1230 (off) "bl"
+    child  57: shape 0 (off) "ybjdxcxedhefdra"
+    child  58: shape 0x1230 ""
+    child  59: shape 0 (off) "jckijvbqgnud"
+    child  60: shape 0 "bsegfkqywcnfcjw"
+    child  61: shape 0x1230 (off) ""
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 216
+FATAL: abort (0xc0000007) at host 00000001400017E0 (totk+0xff5a6), writing address 0x2000000022
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  in host code: ours_20+0 (totk+0x17e0)
+  rax 000000200000ffb9  rcx 20f85bb000000005  rdx 1d48c30400000005  rbx 0000002000000123
+  rsp 000000200000000f  rbp 7aca24f400000005  rsi 000000200000011c  rdi 5e84087c00000005
+  r8  0000002000000019  r9  000000000000092a  r10 000000200000000e  r11 0000002000000116
+  r12 0000002000000142  r13 0000002000000011  r14 f3f8a7bc00000005  r15 0000002000000151
+  host code at rip-32: c0 e5 0a 2f 54 79 9e c3 e8 0d 32 57 7c a1 c6 eb 10 35 5a 7f a4 c9 ee 13 38 5d 82 a7 cc f1 16 3b | 60 85 aa cf f4 19 3e 63 88 ad d2 f7 1c 41 66 8b b0 d5 fa 1f 44 69 8e b3 d8 fd 22 47 6c 91 b6 db
+  host frame  0: totk+0x5a = host nvnQueueFinish
+  host frame  1: ucrtbase.dll+0x55e2b
+  host frame  2: totk+0x44 = host nvnQueueFinish
+  host frame  3: ucrtbase.dll+0xc7843
+  host frame  4: outside every module+0x802cf
+  host frame  5: ucrtbase.dll+0xd95ab
+  host frame  6: totk+0x4283 ours_170+0x65
+  host frame  7: totk+0x1002c7a in lifted function f_7100000b00 = 0x7100000b00 (main+0xb00)
+  host frame  8: totk+0x5785 ours_200+0x598
+  host frame  9: totk+0x1005dc0 in lifted function f_7100000100 = 0x7100000100 (main+0x100)
+  host frame 10: ucrtbase.dll+0x1e012
+  host frame 11: totk+0x658c ours_250+0x2f
+  host frame 12: nvoglv64.dll+0xf396a
+  host frame 13: outside every module+0x5b985
+  host frame 14: outside every module+0x2004d
+  host frame 15: totk+0x6d50 ours_270+0x2
+  host frame 16: totk+0x27ba ours_700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000+0x1a0
+  host frame 17: nvoglv64.dll+0x46106
+  host frame 18: totk+0x5092 ours_190+0x36c = host nvnQueueFinish
+  host frame 19: totk+0x192f
+  host frame 20: totk+0x7639
+  host frame 21: totk+0x1000a0a in lifted function f_7100000d00 = 0x7100000d00 (main+0xd00)
+  host frame 22: totk+0x6083 ours_230+0x119 = host nvnQueueFinish
+  host frame 23: totk+0x1004aea in lifted function f_7100000480 = 0x7100000480 (main+0x480)
+  host frame 24: totk+0x1cf8 ours_40+0xbb = host nvnQueueFinish
+  host frame 25: outside every module+0x8559b
+  host frame 26: totk+0x4053 ours_160+0x1 = host nvnQueueFinish
+  host frame 27: totk+0x1034 ours_00+0x34 = host nvnQueueFinish
+  host frame 28: ucrtbase.dll+0x6f6eb
+  host frame 29: totk+0x100449c in lifted function f_7100000e80 = 0x7100000e80 (main+0xe80)
+  x0  0000002000000011  x1  000000200000ffb6  x2  0000002000000024  x3  0000002000000134
+  x4  0000002000000018  x5  0000002000000016  x6  0000002000000160  x7  0000002000000149
+  x8  0000002000000129  x9  000000200000010b  x10 a5f2ff8400000005  x11 0000002000000000
+  x12 93da793400000005  x13 5345664400000005  x14 000000200000012c  x15 43ca0e6400000005
+  x16 000000200000fff6  x17 0000002000000123  x18 0000002000000144  x19 0000002000000006
+  x20 0000002000002000  x21 0000002000000038  x22 000000200000014c  x23 0000002000000120
+  x24 7f5a9ca800000005  x25 0000000000014b30  x26 0000002000000150  x27 0000002000000133
+  x28 0000002000000137  x29 0000002000001000  x30 0000007000e056d4  sp  3949275400000000
+  pc  0000007100000040  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0x8b42b0eb30954cd (main+0x954cd)
+  guest frame  1: 0xb98550d6760182f3 (main+0x182f3)
+  guest frame  2: 0xa694226f755a3ff8 (main+0x5a3ff8)
+  guest frame  3: 0x8f2991fcd0133c22 (main+0x133c22)
+  guest frame  4: 0xad79437405d3ee20 (main+0xd3ee20)
+  guest frame  5: 0xa01f1e1658990d32 (main+0x990d32)
+  guest frame  6: 0xf01e5d60bfe793c9 (main+0xe793c9)
+  guest frame  7: 0x65d2281446f3db1 (main+0x6f3db1)
+  guest frame  8: 0xa0a1834ff74190b3 (main+0x4190b3)
+  guest frame  9: 0xcd0e21be517756bb (main+0x7756bb)
+  guest frame 10: 0x671f31d21e62a17d (main+0x62a17d)
+  guest frame 11: 0x92b1518e739499a (main+0x39499a)
+  guest frame 12: 0x8c576995dc42f343 (main+0x42f343)
+  guest frame 13: 0xfc1e924239848c63 (main+0x848c63)
+  guest frame 14: 0x1446d4fa34f04c3f (main+0xf04c3f)
+  guest frame 15: 0x3463dff5630f389d (main+0xf389d)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  000000200000ffa8 rax          6e006c6a6b746b6d 6d656365746f6400 *726a65656174676c 767072736c767664 7372777270636879 77676e62706c7675 00767869707a716a 656e687369636a74
+  0000002000000110 rbx x17 x23  58e24c24c0d39c34 45a8abff5dbc15d2 *06a94d7ea1cb944a 3d54322e883d38df 733ea73354acc7c9 96b80d85ebc571ef dc2dbc919219e67b c87440751a83f848
+  0000002000000108 rsi          c7989287f6d02d0d 58e24c24c0d39c34 *45a8abff5dbc15d2 06a94d7ea1cb944a 3d54322e883d38df 733ea73354acc7c9 96b80d85ebc571ef dc2dbc919219e67b
+  0000002000000008 r8 x4        0d5d08468591cbf1 557bc48c36e02acd *3f49b034f051bf1d b7fe1249fe389f04 20d35ae2c038f8a8 64a71a15352f34a4 be3eb213b0d63367 b58bf815b7e3b1ea
+  0000002000000100 r11          e07121549a348dbd c7989287f6d02d0d *58e24c24c0d39c34 45a8abff5dbc15d2 06a94d7ea1cb944a 3d54322e883d38df 733ea73354acc7c9 96b80d85ebc571ef
+  0000002000000130 r12 x18      733ea73354acc7c9 96b80d85ebc571ef *dc2dbc919219e67b c87440751a83f848 190969a6d716468d ac99c478c1664d0a 690128a24d539c6a 64882369a261de3b
+  0000002000000000 r13 x0 x5    098f20a85ff6995f 0d5d08468591cbf1 *557bc48c36e02acd 3f49b034f051bf1d b7fe1249fe389f04 20d35ae2c038f8a8 64a71a15352f34a4 be3eb213b0d63367
+  0000002000000140 r15 x26      dc2dbc919219e67b c87440751a83f848 *190969a6d716468d ac99c478c1664d0a 690128a24d539c6a 64882369a261de3b a2a04cd1f60fa096 ea3a6dbe057bd505
+  000000200000ffa0 x1           667362636d726879 6e006c6a6b746b6d *6d656365746f6400 726a65656174676c 767072736c767664 7372777270636879 77676e62706c7675 00767869707a716a
+  0000002000000010 x2           557bc48c36e02acd 3f49b034f051bf1d *b7fe1249fe389f04 20d35ae2c038f8a8 64a71a15352f34a4 be3eb213b0d63367 b58bf815b7e3b1ea 1e6d1c314a0b2b84
+  0000002000000120 x3 x27 x28   06a94d7ea1cb944a 3d54322e883d38df *733ea73354acc7c9 96b80d85ebc571ef dc2dbc919219e67b c87440751a83f848 190969a6d716468d ac99c478c1664d0a
+  0000002000000150 x6           190969a6d716468d ac99c478c1664d0a *690128a24d539c6a 64882369a261de3b a2a04cd1f60fa096 ea3a6dbe057bd505 413fd2ab93f830fc c671fd163f2aa3bd
+  0000002000000138 x7 x22       96b80d85ebc571ef dc2dbc919219e67b *c87440751a83f848 190969a6d716468d ac99c478c1664d0a 690128a24d539c6a 64882369a261de3b a2a04cd1f60fa096
+  0000002000000118 x8 x14       45a8abff5dbc15d2 06a94d7ea1cb944a *3d54322e883d38df 733ea73354acc7c9 96b80d85ebc571ef dc2dbc919219e67b c87440751a83f848 190969a6d716468d
+  00000020000000f8 x9           47fca633919a4345 e07121549a348dbd *c7989287f6d02d0d 58e24c24c0d39c34 45a8abff5dbc15d2 06a94d7ea1cb944a 3d54322e883d38df 733ea73354acc7c9
+  0000002000001ff0 x20          3349c35837f51190 fba6878a1b89c023 *00000070045e1218 0347f7f26a5183c0 be54591926eeb7c9 ed1558d44670939b 42af5e2ca9d67037 dbc190abad1744ca
+  0000002000000028 x21          20d35ae2c038f8a8 64a71a15352f34a4 *be3eb213b0d63367 b58bf815b7e3b1ea 1e6d1c314a0b2b84 f1974309c00c9373 e63a65b4bd586434 fe851c05b5ada579
+  0000002000000ff0 x29          73b98a6cd43e587d 7d54c82c4ed2f502 *0000002000001020 08b42b0eb30954cd 1ebd3c7ad1cd21be 3c654f6d61c23a1b 0000002000001040 b98550d6760182f3
+  compound shape 0x2000002000 (holder 0x2000000000): 48 children, 47 records at 0x2000003000, live bits: 0de7ba3a 26d9b543
+    child   0: shape 0x2460 (off) "mgutsrqwfv"
+    child   1: shape 0x1230 "ci"
+    child   2: shape 0x1230 (off) "bvbwebwsdazug"
+    child   3: shape 0 "xw"
+    child   4: shape 0x2460 "apxwtuybekqcbceexqojafkuixi"
+    child   5: shape 0x2460 "egdkpvtnlceekkmajzqyubhd"
+    child   6: shape 0x1230 (off) ""
+    child   7: shape 0x1230 (off) "oceqphgc"
+    child   8: shape 0 (off) "ifudjvymicqccrgmendjcynlcflxwngx"
+    child   9: shape 0x2460 "qjfchvyoujxoaggxraonrvfvtj"
+    child  10: shape 0 (off) "xbjijwhydbxpjsmlxjilsgiko"
+    child  11: shape 0 ""
+    child  12: shape 0 "xqojafkuixi"
+    child  13: shape 0 "ejryobxck"
+    child  14: shape 0x2460 (off) "tgcyyzsufyx"
+    child  15: shape 0x1230 "qiqpjandq"
+    child  16: shape 0x1230 "fnkfreagjdvvtglguhlrr"
+    child  17: shape 0 "llikrloyevfhhanbblkarqmldwxpolvx"
+    child  18: shape 0x1230 "rzdqqsboxjxxmmehkosvmnuaqsbr"
+    child  19: shape 0x1230 (off) "ovvmyotlrpcjxxayt"
+    child  20: shape 0x2460 (off) "kmgkciqlkhljjcugvhftmenfgycnedli"
+    child  21: shape 0 "myyiivdfbzxmoazxtgcyyzsufyx"
+    child  22: shape 0x1230 "uhroanykpamyncn"
+    child  23: shape 0x2460 "omwxtyu"
+    child  24: shape 0x1230 "ctccsoxqclpcgfopumwtekvmslabuzhp"
+    child  25: shape 0x2460 (off) "mgutsrqwfv"
+    child  26: shape 0x2460 "ukra"
+    child  27: shape 0 "uewuizhacupfxqn"
+    child  28: shape 0x2460 (off) "thjefhv"
+    child  29: shape 0x2460 (off) "hazqb"
+    child  30: shape 0x1230 (off) "rywpoobyvtoqxwyb"
+    child  31: shape 0x2460 (off) ""
+    child  32: shape 0x2460 "jpbrxdet"
+    child  33: shape 0x2460 "umwtekvmslabuzhpsksppmfvqliyd"
+    child  34: shape 0x2460 (off) "hazqb"
+    child  35: shape 0 (off) "kpyczvhzqcxqxj"
+    child  36: shape 0x1230 (off) "jmscqpukpcmuoajilriesxwgtqgaocto"
+    child  37: shape 0 (off) "jandq"
+    child  38: shape 0 "jssulnlhbdolsrseyfbvggylplkheor"
+    child  39: shape 0 (off) "qxuqekrvdkv"
+    child  40: shape 0x2460 ""
+    child  41: shape 0x1230 (off) "ud"
+    child  42: shape 0 "gtquslflcwapfnyuxtkzizaidepscuox"
+    child  43: shape 0x1230 (off) "uawwjszpkpfrcmswapxwtuybekqcbcee"
+    child  44: shape 0x2460 "sgocaiajdvzmn"
+    child  45: shape 0x2460 "xtkzizaidepscuoxwuofozqqihxioppp"
+    child  46: shape 0 (off) "dq"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 89
+FATAL: access violation (0xc0000005) at host 000000014000004F (totk+0x83ce8), executing address 0x200000012d
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  in host code, function at totk+0 = host nvnQueueFinish
+  rax 000000200000014a  rcx 0000002000000124  rdx 0000000000009eb4  rbx 000000000001b12b
+  rsp 000000200000ffec  rbp 0000002000000013  rsi 000000200000ffc4  rdi 0000002000000150
+  r8  000000000001d082  r9  000000000000d0f0  r10 000000000000f70d  r11 0000002000000129
+  r12 0000002000000012  r13 0000002000000109  r14 000000200000ffea  r15 000000200000000f
+  host code at rip-0: | 6b 90 b5 da ff 24 49 6e 93 b8 dd 02 27 4c 71 96 bb e0 05 2a 4f 74 99 be e3 08 2d 52 77 9c c1 e6
+  host frame  0: totk+0x10055a9 in lifted function f_71000005c0 = 0x71000005c0 (main+0x5c0)
+  host frame  1: nvoglv64.dll+0x9b52a
+  host frame  2: totk+0x1004c5c in lifted function f_7100000200 = 0x7100000200 (main+0x200)
+  host frame  3: totk+0x1008995
+  host frame  4: totk+0x8ce9 = host nvnQueueFinish
+  host frame  5: totk+0x1001b16 in lifted function f_7100000c80 = 0x7100000c80 (main+0xc80)
+  host frame  6: totk+0x1004ac3 in lifted function f_7100000c40 = 0x7100000c40 (main+0xc40)
+  host frame  7: totk+0x4f15 ours_210+0x364
+  host frame  8: totk+0x56 = host nvnQueueFinish
+  host frame  9: outside every module+0x9b1ba
+  host frame 10: nvoglv64.dll+0x16cb2
+  host frame 11: totk+0x10069e6 in lifted function f_7100000d80 = 0x7100000d80 (main+0xd80)
+  host frame 12: totk+0x10020e2 in lifted function f_7100000000 = 0x7100000000 (main+0)
+  host frame 13: totk+0x57 = host nvnQueueFinish
+  host frame 14: nvoglv64.dll+0x3e21c
+  host frame 15: ucrtbase.dll+0xec61a
+  host frame 16: totk+0x1006034 in lifted function f_7100000cc0 = 0x7100000cc0 (main+0xcc0)
+  host frame 17: totk+0x4642 ours_180+0xe6
+  host frame 18: totk+0x1005c98 in lifted function f_7100000400 = 0x7100000400 (main+0x400)
+  host frame 19: ucrtbase.dll+0x9a377
+  host frame 20: ucrtbase.dll+0xfa8b9
+  host frame 21: totk+0x3c0d ours_140+0x2 = host nvnQueueFinish
+  host frame 22: ucrtbase.dll+0x67a38
+  x0  000000200000015c  x1  0000000000002b93  x2  000000200000010c  x3  0000002000000147
+  x4  0000000000015c75  x5  0000002000000123  x6  0000002000000134  x7  000000200000011b
+  x8  0000000000005b7b  x9  0000002000000109  x10 000000200000012d  x11 0000000000017d53
+  x12 000000200000ffd5  x13 000000200000011b  x14 0000000000010408  x15 0000002000000126
+  x16 000000200000fff1  x17 0000000000003703  x18 000000200000013b  x19 000000200000ffb6
+  x20 0000002000002000  x21 0000002000000038  x22 0000002000000004  x23 0000002000000157
+  x24 0000002000000116  x25 000000200000ffc7  x26 0000002000000159  x27 0000002000000119
+  x28 0000002000000118  x29 0000002000001000  x30 0000007000e056d4  sp  0000002000000150
+  pc  0000000000007000 (0x7000 (main+0x7000))  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0xdf585319eb3e0d99 (main+0x3e0d99)
+  guest frame  1: 0x1b94e524a76dbf09 (main+0x6dbf09)
+  guest frame  2: 0x4b2f9de96880cd9a (main+0x80cd9a)
+  guest frame  3: 0xfa6a1c8f084394b9 (main+0x4394b9)
+  guest frame  4: 0x482e7cb21a35b413 (main+0x35b413)
+  guest frame  5: 0x4c31691005125b33 (main+0x125b33)
+  guest frame  6: 0xfe84c2be95dc0fa3 (main+0xdc0fa3)
+  guest frame  7: 0x97b5b5d21363ff8d (main+0x63ff8d)
+  guest frame  8: 0x79615a9fd950d1de (main+0x50d1de)
+  guest frame  9: 0x9351d05b65aee8e5 (main+0xaee8e5)
+  guest frame 10: 0x4913df55f1ee3a75 (main+0xee3a75)
+  guest frame 11: 0xd3110ea987799784 (main+0x799784)
+  guest frame 12: 0x262c456b94af764f (main+0xaf764f)
+  guest frame 13: 0x5bd1e75a027946f9 (main+0x7946f9)
+  guest frame 14: 0x8e9a7114c64a38ae (main+0x4a38ae)
+  guest frame 15: 0x475d97c3fbb08d40 (main+0xb08d40)
+  guest frame 16: 0x61cede527355624d (main+0x55624d)
+  guest frame 17: 0x6991bf17d18ffddb (main+0x8ffddb)
+  guest frame 18: 0x89d73e0f18639c7f (main+0x639c7f)
+  guest frame 19: 0xe8780783c214c0f7 (main+0x14c0f7)
+  guest frame 20: 0x928713425827fc51 (main+0x27fc51)
+  guest frame 21: 0xde6fb94e83ed3e89 (main+0xed3e89)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000138 rax          af92ca1af87af595 f3c025555d624d31 *9f9a5dacabb1e8d5 c6c217d49629a09e c33bc212b1d317c5 614d0f03cd5a72f0 e9198d5100baca55 5f6a7a7a3c146dbe
+  0000002000000110 rcx x5 x15   931b6a7ca5248c10 a9a03a30286f1bb3 *80d6cfd34f9d8dc9 6abb6ac771ccf4e6 264ed21c8b9e2ab1 af92ca1af87af595 f3c025555d624d31 9f9a5dacabb1e8d5
+  0000002000000000 rbp r12      6e748a4643322768 6d8c097ea709118b *6c60350297fa9203 d2013363b1bdbe1d 0f9ff3cd832b51e5 347cbd6f5813adac 61a3e3beca4e25bd 00042fc7c236696c
+  000000200000ffb0 rsi x25      656d656500637265 6e637a006f736c74 *76637a756a007775 72006170706d6164 676c6c7673687763 636c7a7962636564 6e780077697a7665 7265687277626a65
+  0000002000000140 rdi x23 sp   f3c025555d624d31 9f9a5dacabb1e8d5 *c6c217d49629a09e c33bc212b1d317c5 614d0f03cd5a72f0 e9198d5100baca55 5f6a7a7a3c146dbe c9465ac917c3ce87
+  0000002000000118 r11 x10      a9a03a30286f1bb3 80d6cfd34f9d8dc9 *6abb6ac771ccf4e6 264ed21c8b9e2ab1 af92ca1af87af595 f3c025555d624d31 9f9a5dacabb1e8d5 c6c217d49629a09e
+  00000020000000f8 r13 x2 x9    c3d79b77c64fae00 de47ff7db5ef60f1 *fed191a165553419 931b6a7ca5248c10 a9a03a30286f1bb3 80d6cfd34f9d8dc9 6abb6ac771ccf4e6 264ed21c8b9e2ab1
+  0000002000000148 x0 x26       9f9a5dacabb1e8d5 c6c217d49629a09e *c33bc212b1d317c5 614d0f03cd5a72f0 e9198d5100baca55 5f6a7a7a3c146dbe c9465ac917c3ce87 1a0995dfedd088de
+  0000002000000130 x3           264ed21c8b9e2ab1 af92ca1af87af595 *f3c025555d624d31 9f9a5dacabb1e8d5 c6c217d49629a09e c33bc212b1d317c5 614d0f03cd5a72f0 e9198d5100baca55
+  0000002000000120 x6           80d6cfd34f9d8dc9 6abb6ac771ccf4e6 *264ed21c8b9e2ab1 af92ca1af87af595 f3c025555d624d31 9f9a5dacabb1e8d5 c6c217d49629a09e c33bc212b1d317c5
+  0000002000000108 x7 x13 x27 x28 fed191a165553419 931b6a7ca5248c10 *a9a03a30286f1bb3 80d6cfd34f9d8dc9 6abb6ac771ccf4e6 264ed21c8b9e2ab1 af92ca1af87af595 f3c025555d624d31
+  000000200000ffc0 x12          76637a756a007775 72006170706d6164 *676c6c7673687763 636c7a7962636564 6e780077697a7665 7265687277626a65 75646177646c6669 006b666b7a006e6b
+  0000002000000128 x18          6abb6ac771ccf4e6 264ed21c8b9e2ab1 *af92ca1af87af595 f3c025555d624d31 9f9a5dacabb1e8d5 c6c217d49629a09e c33bc212b1d317c5 614d0f03cd5a72f0
+  000000200000ffa0 x19          006167777a64756c 657970006d706475 *656d656500637265 6e637a006f736c74 76637a756a007775 72006170706d6164 676c6c7673687763 636c7a7962636564
+  0000002000001ff0 x20          be429ab94be80c96 7a095472672b2310 *00000070045e1218 3c021822c8b4e48e 15dbeb20f9ea78a6 3070dc7dd7abaff7 6ad0e63805ec3e77 a0337608f322c9fe
+  0000002000000028 x21          347cbd6f5813adac 61a3e3beca4e25bd *00042fc7c236696c 59ae55ea01887cb3 87f84063261446d0 bb9cb6358c956d52 0bd971342642b845 efd070ee00bd0131
+  0000002000000100 x24          de47ff7db5ef60f1 fed191a165553419 *931b6a7ca5248c10 a9a03a30286f1bb3 80d6cfd34f9d8dc9 6abb6ac771ccf4e6 264ed21c8b9e2ab1 af92ca1af87af595
+  0000002000000ff0 x29          386f2ef4128e9670 95ab6d86f4170048 *0000002000001020 df585319eb3e0d99 e3bfb3783d749241 87e776910794ea33 0000002000001040 1b94e524a76dbf09
+  guest stack sp+0x00: c6c217d49629a09e c33bc212b1d317c5 614d0f03cd5a72f0 e9198d5100baca55
+  guest stack sp+0x20: 5f6a7a7a3c146dbe c9465ac917c3ce87 1a0995dfedd088de d2d6fc3242187f99
+  guest stack sp+0x40: 176aab20c47fd23b c64f65310dc5e7a7 5dbd397ce5a67f64 8280a9f63c025f3c
+  guest stack sp+0x60: 554f7de1f305bd41 843bb573ec4d3b57 98e9f215a93bdc82 ab6c2ca147bb065f
+  compound shape 0x2000002000 (holder 0x2000000000): 59 children, 57 records at 0x2000003000, live bits: 20766361 f6288a59
+    child   0: shape 0x2460 "n"
+    child   1: shape 0x1230 (off) ""
+    child   2: shape 0x2460 (off) "jgbbvimxzjgooyrjomyrrpgiunqka"
+    child   3: shape 0 (off) "qhv"
+    child   4: shape 0x1230 (off) "lsfgcdr"
+    child   5: shape 0 "wkfitoaxyn"
+    child   6: shape 0x1230 "kfk"
+    child   7: shape 0x1230 (off) ""
+    child   8: shape 0x1230 "laaujsrglgms"
+    child   9: shape 0x1230 "sxdduuidbi"
+    child  10: shape 0x2460 (off) "fjqekvuuclyuuppinzcaeottccfjucfa"
+    child  11: shape 0x1230 (off) "kn"
+    child  12: shape 0x1230 (off) "ch"
+    child  13: shape 0x1230 "gftkunoeknvgog"
+    child  14: shape 0x2460 "wfpxldhcluouypgqvnvsmhujknqynkep"
+    child  15: shape 0x1230 (off) "vnvsmhujknqynkepxgnuxwzosrthrayg"
+    child  16: shape 0x2460 (off) "vhxnnbvwoojgearpywfwnyfikthfrxsm"
+    child  17: shape 0x2460 "drnffxrmwd"
+    child  18: shape 0 "tiukk"
+    child  19: shape 0x1230 (off) ""
+    child  20: shape 0x1230 "aouvkttgmgrtsthb"
+    child  21: shape 0x2460 "rifldwadukn"
+    child  22: shape 0x2460 "yplkakxmiyimprnivfme"
+    child  23: shape 0x2460 (off) "pbddrzcwo"
+    child  24: shape 0x2460 (off) "hx"
+    child  25: shape 0x1230 (off) ""
+    child  26: shape 0x1230 (off) "vcfufteaooh"
+    child  27: shape 0x1230 (off) "hruvtbtj"
+    child  28: shape 0x2460 (off) "ktkflfwosvnyfkfbwynhtnrmwbkbqrsb"
+    child  29: shape 0x2460 ""
+    child  30: shape 0x2460 (off) "spfxlcadz"
+    child  31: shape 0x1230 (off) "yd"
+    child  32: shape 0 ""
+    child  33: shape 0x2460 (off) "erifldwadukn"
+    child  34: shape 0x1230 (off) "tt"
+    child  35: shape 0 "ncyfcdtsyvh"
+    child  36: shape 0x2460 "oaqiavdnsbrhjworfiqlseh"
+    child  37: shape 0 (off) "wrbdzkq"
+    child  38: shape 0 "wadukn"
+    child  39: shape 0x1230 (off) ""
+    child  40: shape 0x1230 (off) "dg"
+    child  41: shape 0 ""
+    child  42: shape 0x2460 (off) ""
+    child  43: shape 0 "v"
+    child  44: shape 0 (off) "ch"
+    child  45: shape 0x1230 (off) "nbdthqodjbbxkgkuxmqbkfvovn"
+    child  46: shape 0 (off) "rcasn"
+    child  47: shape 0x1230 "wuolwvkh"
+    child  48: shape 0 (off) "ctg"
+    child  49: shape 0 (off) "kwwxne"
+    child  50: shape 0x2460 (off) "mxjahzahvgpi"
+    child  51: shape 0x2460 "pyidutxdla"
+    child  52: shape 0x1230 (off) "vjmftykl"
+    child  53: shape 0 "btwvrhzryde"
+    child  54: shape 0x1230 (off) "rmzpqhvufdud"
+    child  55: shape 0 (off) "kn"
+    child  56: shape 0 (off) "jkokvnmiivvdlohamiadnf"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 233
+FATAL: access violation (0xc0000005) at host 0000000141001F6A (nvoglv64.dll+0xafdac), writing address 0x2000000116
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  rax 0000002000000150  rcx 0000002000000147  rdx 000000200000013e  rbx 000000200000000e
+  rsp 0000002000000004  rbp 0000002000000162  rsi 000000200000012a  rdi 000000000000bfd7
+  r8  000000200000ffca  r9  000000200000fff4  r10 0000002000000113  r11 0000002000000120
+  r12 000000000001d581  r13 9a559a9000000005  r14 0000002000000111  r15 000000200000ffca
+  host code at rip-32: b2 d7 fc 21 46 6b 90 b5 da ff 24 49 6e 93 b8 dd 02 27 4c 71 96 bb e0 05 2a 4f 74 99 be e3 08 2d | 52 77 9c c1 e6 0b 30 55 7a 9f c4 e9 0e 33 58 7d a2 c7 ec 11 36 5b 80 a5 ca ef 14 39 5e 83 a8 cd
+  host frame  0: totk+0x1000a54 in lifted function f_7100000880 = 0x7100000880 (main+0x880)
+  host frame  1: totk+0x16bf
+  host frame  2: nvoglv64.dll+0xab972
+  host frame  3: totk+0x343c = host nvnQueueFinish
+  host frame  4: nvoglv64.dll+0xedb47
+  host frame  5: ucrtbase.dll+0xf8124
+  host frame  6: totk+0x1000c8f in lifted function f_7100000000 = 0x7100000000 (main+0)
+  host frame  7: ucrtbase.dll+0xeb8a5
+  x0  0000002000000110  x1  000000200000ffe6  x2  000000000001f16f  x3  000000200000fffc
+  x4  000000200000013f  x5  0000002000000118  x6  000000200000014f  x7  000000200000011e
+  x8  0000002000000014  x9  000000200000012b  x10 0000002000000004  x11 000000200000011f
+  x12 0000002000000142  x13 0000002000000129  x14 8b14f98800000005  x15 952c3a0400000005
+  x16 0000002000000122  x17 0000002000000153  x18 0000002000000145  x19 6293851000000005
+  x20 0000002000002000  x21 0000002000000038  x22 2376eed400000005  x23 bd90c8a800000005
+  x24 7736999c00000005  x25 0000002000000143  x26 0000002000000140  x27 0000002000000159
+  x28 0000002000000108  x29 0000002000001000  x30 0000007000e056d4  sp  0000002000000110
+  pc  0000000000007000 (0x7000 (main+0x7000))  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0x9e84ed66f5792b63 (main+0x792b63)
+  guest frame  1: 0x334c9cf6bc803487 (main+0x803487)
+  guest frame  2: 0x53baf1ca74168061 (main+0x168061)
+  guest frame  3: 0x4351daf98ad8ef3e (main+0xd8ef3e)
+  guest frame  4: 0xf122385e63b5027f (main+0xb5027f)
+  guest frame  5: 0x1a9db9073542e9fb (main+0x42e9fb)
+  guest frame  6: 0xeff037275b790fe2 (main+0x790fe2)
+  guest frame  7: 0x3adc9386280a2b1b (main+0xa2b1b)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000140 rax x17      16cda6f948448f4d c83906ac3fd3d6f6 *00559dc4601763b7 6d0e6abccefa0c64 bd1f82440859956a 8086b416dce0a8c0 b7346eacf54f4dc1 a05323d778de74b3
+  0000002000000130 rcx x12 x18 x25 x26 ffe909cb7f8eee01 ef8f5ca7cd4a3c98 *16cda6f948448f4d c83906ac3fd3d6f6 00559dc4601763b7 6d0e6abccefa0c64 bd1f82440859956a 8086b416dce0a8c0
+  0000002000000128 rdx x4       f9a79212ce4f968b ffe909cb7f8eee01 *ef8f5ca7cd4a3c98 16cda6f948448f4d c83906ac3fd3d6f6 00559dc4601763b7 6d0e6abccefa0c64 bd1f82440859956a
+  0000002000000150 rbp          00559dc4601763b7 6d0e6abccefa0c64 *bd1f82440859956a 8086b416dce0a8c0 b7346eacf54f4dc1 a05323d778de74b3 179f47368bb2b618 666e73c774751dce
+  0000002000000118 rsi x9 x13   a85484ccebfc107c 4e8fd995e09f0437 *f9a79212ce4f968b ffe909cb7f8eee01 ef8f5ca7cd4a3c98 16cda6f948448f4d c83906ac3fd3d6f6 00559dc4601763b7
+  000000200000ffb8 r8 r15       75786f76636c6373 777965766e6e6571 *6c6c6b0064666c61 006661726e006d67 65746f636b636362 6b61787266776471 707767646671006a 73686f716d6e776d
+  0000002000000100 r10 r14 x0 sp 9c79033ad574c118 20c4da9add726037 *4e5bdb575c2a0bf2 a85484ccebfc107c 4e8fd995e09f0437 f9a79212ce4f968b ffe909cb7f8eee01 ef8f5ca7cd4a3c98
+  0000002000000110 r11 x16      4e5bdb575c2a0bf2 a85484ccebfc107c *4e8fd995e09f0437 f9a79212ce4f968b ffe909cb7f8eee01 ef8f5ca7cd4a3c98 16cda6f948448f4d c83906ac3fd3d6f6
+  0000002000000108 x5 x7 x11    20c4da9add726037 4e5bdb575c2a0bf2 *a85484ccebfc107c 4e8fd995e09f0437 f9a79212ce4f968b ffe909cb7f8eee01 ef8f5ca7cd4a3c98 16cda6f948448f4d
+  0000002000000138 x6           ef8f5ca7cd4a3c98 16cda6f948448f4d *c83906ac3fd3d6f6 00559dc4601763b7 6d0e6abccefa0c64 bd1f82440859956a 8086b416dce0a8c0 b7346eacf54f4dc1
+  0000002000000000 x8           faed9a8d97a62982 9b35d6873462bb61 *8a4cc5b9077c9fb1 ac04129be47349ff b61de14261d1d477 1fe47d2c0c009b8c 759a1fcd929fc5d1 ab1548c716125ee1
+  0000002000001ff0 x20          f69f9eb222f918c1 3d8829b1e682d8f6 *00000070045e1218 f94492f963adef9a 09fb3dee6e6f474a 8ac0e495f628b54a 0f42bab8b7abf1ab 138ff6f73ff5fe2a
+  0000002000000028 x21          1fe47d2c0c009b8c 759a1fcd929fc5d1 *ab1548c716125ee1 b10c9ce2bc3d1b60 339dde01f272a22b 07d94c44bbb6bd04 721935f3bbae830f 042c4aa18e9a2eab
+  0000002000000148 x27          c83906ac3fd3d6f6 00559dc4601763b7 *6d0e6abccefa0c64 bd1f82440859956a 8086b416dce0a8c0 b7346eacf54f4dc1 a05323d778de74b3 179f47368bb2b618
+  00000020000000f8 x28          caf145a0c2ee0a5a 9c79033ad574c118 *20c4da9add726037 4e5bdb575c2a0bf2 a85484ccebfc107c 4e8fd995e09f0437 f9a79212ce4f968b ffe909cb7f8eee01
+  0000002000000ff0 x29          b4ad072a9b057046 4e1cda0d73f1c89e *0000002000001020 9e84ed66f5792b63 9d04c35e0d126b8b 3ad7b1a57551c5b5 0000002000001040 334c9cf6bc803487
+  guest stack sp+0x00: 4e5bdb575c2a0bf2 a85484ccebfc107c 4e8fd995e09f0437 f9a79212ce4f968b
+  guest stack sp+0x20: ffe909cb7f8eee01 ef8f5ca7cd4a3c98 16cda6f948448f4d c83906ac3fd3d6f6
+  guest stack sp+0x40: 00559dc4601763b7 6d0e6abccefa0c64 bd1f82440859956a 8086b416dce0a8c0
+  guest stack sp+0x60: b7346eacf54f4dc1 a05323d778de74b3 179f47368bb2b618 666e73c774751dce
+  compound shape 0x2000002000 (holder 0x2000000000): 34 children, 33 records at 0x2000003000, live bits: 679e5d8e 7b124afd
+    child   0: shape 0x2460 (off) ""
+    child   1: shape 0x2460 "plyldnkfbvcm"
+    child   2: shape 0x1230 "tyruhnwnkbxftnwczwa"
+    child   3: shape 0x2460 "sflyuwwpgkqeqbymjaq"
+    child   4: shape 0x2460 (off) "dtblwuomwdjcqsfhdvpdlgsinrvfbkni"
+    child   5: shape 0 (off) ""
+    child   6: shape 0x1230 (off) "fbgudailqvbfd"
+    child   7: shape 0x2460 "hqicunwmocgyzjll"
+    child   8: shape 0x2460 "fcspsgwhv"
+    child   9: shape 0x2460 (off) "laywsoeaq"
+    child  10: shape 0x1230 "bwybwsc"
+    child  11: shape 0 "avieutclnznmdxktuhacoeo"
+    child  12: shape 0x2460 "krhcfnopicjmojvonqajydxvydvistks"
+    child  13: shape 0 (off) "bnsr"
+    child  14: shape 0x1230 "sjnv"
+    child  15: shape 0x2460 (off) "smdxaqbetzbvdaojnyb"
+    child  16: shape 0 (off) "stxnrptzmqsfdwxpytmobxsiuadclmze"
+    child  17: shape 0x1230 "oep"
+    child  18: shape 0 "ronqozsqueerezxmcuhmqhatvljfhjvm"
+    child  19: shape 0x1230 "jkbbq"
+    child  20: shape 0 "xuv"
+    child  21: shape 0 (off) ""
+    child  22: shape 0x1230 (off) "sgsseg"
+    child  23: shape 0x1230 "uvivoyxvcuyo"
+    child  24: shape 0x1230 "mnuseqglvdypvlsfgo"
+    child  25: shape 0 "wsqlrwhk"
+    child  26: shape 0 "ilpxkcpdcy"
+    child  27: shape 0 (off) "fkjr"
+    child  28: shape 0 (off) "nsvmjcra"
+    child  29: shape 0x2460 "nyb"
+    child  30: shape 0x1230 "fcfmogohxzstkncppyfksrnymmjswxho"
+    child  31: shape 0 (off) "ajmhesykyttdpphxap"
+    child  32: shape 0x2460 "nqajydxvydvistkshqicunwmocgyzjll"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 97
+FATAL: illegal instruction (0xc0000006) at host 0000000141000559 (totk+0xa5af3), reading address 0x2000000015
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  in lifted function f_7100000a00 = 0x7100000a00 (main+0xa00), host +0 into it
+  x0  0000002000000125  x1  0000002000000162  x2  0000000000019829  x3  000000000001c055
+  x4  0000002000000155  x5  000000000000f718  x6  00000000000175ea  x7  000000200000ffd1
+  x8  0000002000000131  x9  000000200000014b  x10 0000002000000144  x11 0000002000000007
+  x12 0000002000000001  x13 000000200000ffef  x14 0000002000000131  x15 000000200000010f
+  x16 000000200000ffca  x17 000000000000366c  x18 0000002000000133  x19 000000000001665f
+  x20 0000002000002000  x21 0000002000000038  x22 0000002000000153  x23 0000002000000156
+  x24 e619ca2c00000005  x25 000000000001168e  x26 000000200000011b  x27 7548746000000005
+  x28 000000200000fff5  x29 0000002000001004  x30 0000007000e056d4  sp  0000002000000150
+  pc  0000000000007000  lr 0x7000e056d4 (main+0xe056d4)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000110 x0           9d9062c1776c9300 8cf1be6379f73730 *0c617adde50186cf 1d0f97f6a1c5a728 a48ff2092781b543 25d9e094bc22eb4e 4acf57b395ee43c1 cc15d9f3174fe782
+  0000002000000150 x1           c9f502d3130c8066 68633d9c6b551695 *1f2eb232342fca69 9c912cb20de75794 0e925dd20050eb69 f18e7311e3c48243 619f9fe4cbdd8a36 6889ca3bc51e4f47
+  0000002000000140 x4 x22 x23 sp 4acf57b395ee43c1 cc15d9f3174fe782 *c9f502d3130c8066 68633d9c6b551695 1f2eb232342fca69 9c912cb20de75794 0e925dd20050eb69 f18e7311e3c48243
+  000000200000ffc0 x7           7978616f72686b00 786a6a666e770076 *770071626b657475 6c00636965696662 726c77737a6e616e 636e7a616f637961 006f6163706a7a63 6a617670766b747a
+  0000002000000120 x8 x14 x18   0c617adde50186cf 1d0f97f6a1c5a728 *a48ff2092781b543 25d9e094bc22eb4e 4acf57b395ee43c1 cc15d9f3174fe782 c9f502d3130c8066 68633d9c6b551695
+  0000002000000138 x9           25d9e094bc22eb4e 4acf57b395ee43c1 *cc15d9f3174fe782 c9f502d3130c8066 68633d9c6b551695 1f2eb232342fca69 9c912cb20de75794 0e925dd20050eb69
+  0000002000000130 x10          a48ff2092781b543 25d9e094bc22eb4e *4acf57b395ee43c1 cc15d9f3174fe782 c9f502d3130c8066 68633d9c6b551695 1f2eb232342fca69 9c912cb20de75794
+  00000020000000f8 x15          b54b4f32384ad0b0 be3cf108fe761f3a *555f9504a565c4e2 9d9062c1776c9300 8cf1be6379f73730 0c617adde50186cf 1d0f97f6a1c5a728 a48ff2092781b543
+  000000200000ffb8 x16          697a626b6f746f77 7978616f72686b00 *786a6a666e770076 770071626b657475 6c00636965696662 726c77737a6e616e 636e7a616f637961 006f6163706a7a63
+  0000002000001ff0 x20          def2c5e3c8dbe235 2f7319768bbe1e64 *00000070045e1218 475bbbbc98d090c8 b1c01a482a63ca3d a766878c756ba1d1 acacd55c4705e408 511bc495b003302b
+  0000002000000028 x21          255764dda9bc8271 f006f406ab1a3c69 *435a942be334050f cf0875789968ccae 911dc988b136e8f1 5cca056ee46c7178 1124b5f8ca018a33 d4f2e0bfc12ce71b
+  0000002000000108 x26          555f9504a565c4e2 9d9062c1776c9300 *8cf1be6379f73730 0c617adde50186cf 1d0f97f6a1c5a728 a48ff2092781b543 25d9e094bc22eb4e 4acf57b395ee43c1
+  0000002000000ff0 x29          b00f1e3e60cdb0fc cadc48ff51f936be *0000002000001020 ea05dbabecfa72b3 a6d1893e2cee1e29 4a4aa4e7d4d868e4 0000002000001040 631036f78b8aa9e6
+  guest stack sp+0x00: c9f502d3130c8066 68633d9c6b551695 1f2eb232342fca69 9c912cb20de75794
+  guest stack sp+0x20: 0e925dd20050eb69 f18e7311e3c48243 619f9fe4cbdd8a36 6889ca3bc51e4f47
+  guest stack sp+0x40: 6c1059c7b1cf2184 8ba87495aa7a008a 449afaab1e83fd12 6fe3cf7d369e5847
+  guest stack sp+0x60: 360af130fdd1cdc7 3b8946a922fb5a51 f444c5aefce8323e 9edb365efc155706
+  compound shape 0x2000002000 (holder 0x2000000000): 41 children, 41 records at 0x2000003000, live bits: 96ea46f1 d243a329
+    child   0: shape 0 "h"
+    child   1: shape 0x1230 (off) "r"
+    child   2: shape 0 (off) "r"
+    child   3: shape 0 (off) "fxncjdqxlq"
+    child   4: shape 0x1230 "fxncjdqxlq"
+    child   5: shape 0x1230 "qeb"
+    child   6: shape 0 "jnosjxctf"
+    child   7: shape 0x1230 "ly"
+    child   8: shape 0 (off) "eqbvhrmblgotsomznxtgkkucpeovehfv"
+    child   9: shape 0 "czjpcao"
+    child  10: shape 0x1230 "wgbgbdwmollbk"
+    child  11: shape 0x1230 (off) "saaacwscsmpaktomymoghcmckkgmpgcq"
+    child  12: shape 0x1230 (off) "rwoo"
+    child  13: shape 0 (off) "yulsafkat"
+    child  14: shape 0x1230 ""
+    child  15: shape 0x2460 (off) "nbzhixgfmtetm"
+    child  16: shape 0x2460 (off) "insldxiynalneqsxd"
+    child  17: shape 0x2460 ""
+    child  18: shape 0x1230 (off) "rgclmewigyhqwhauwksjbslcwxsqqbsm"
+    child  19: shape 0x2460 "cywtlfxxjqqxdkcvbqsofujbyfodimoj"
+    child  20: shape 0 (off) "erqbhlsuqacdotacahu"
+    child  21: shape 0x2460 "lqakibkgmi"
+    child  22: shape 0x1230 "chslqmknisfmlztoxvnnyfnj"
+    child  23: shape 0 "mmxfzxrwakrgpszgebnmuiurrmkxzizq"
+    child  24: shape 0x1230 (off) "egkshdapvbsvyjsvtgmmiflrzprkvbyt"
+    child  25: shape 0x2460 ""
+    child  26: shape 0 ""
+    child  27: shape 0x1230 (off) ""
+    child  28: shape 0 "do"
+    child  29: shape 0x1230 (off) ""
+    child  30: shape 0x2460 (off) "iymwtzosaxnilnevlqakibkgmi"
+    child  31: shape 0x2460 ""
+    child  32: shape 0x2460 ""
+    child  33: shape 0x1230 (off) "ejfxw"
+    child  34: shape 0 (off) "vtrjdoq"
+    child  35: shape 0x2460 "yqymwwupcfylgfvfvpcakmvlsbwzlpls"
+    child  36: shape 0x1230 (off) ""
+    child  37: shape 0 ""
+    child  38: shape 0 (off) ""
+    child  39: shape 0 (off) "clxukxhgykahhxlapkyoxaokmotvbvyq"
+    child  40: shape 0x2460 "vkvwsypumzectoulqh"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 132
+FATAL: abort (0xc0000007) at host 0000000140002A25 (ucrtbase.dll+0x190), executing address 0x200000000c
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  rax 0000002000000109  rcx df6be48c00000005  rdx 000000200000011f  rbx 000000200000012b
+  rsp 000000200000ffbc  rbp 000000200000000b  rsi 0000002000000159  rdi e58ffab000000005
+  r8  0000002000000142  r9  0000002000000160  r10 11596ffc00000005  r11 00000000000174b4
+  r12 0000002000000107  r13 947a8f1800000005  r14 0000002000000014  r15 0000002000000156
+  host code at rip-32: b9 de 03 28 4d 72 97 bc e1 06 2b 50 75 9a bf e4 09 2e 53 78 9d c2 e7 0c 31 56 7b a0 c5 ea 0f 34 | 59 7e a3 c8 ed 12 37 5c 81 a6 cb f0 15 3a 5f 84 a9 ce f3 18 3d 62 87 ac d1 f6 1b 40 65 8a af d4
+  (6 frames in other modules left out)
+  x0  0000002000000129  x1  0000000000005e95  x2  0000002000000002  x3  0651eb4000000005
+  x4  0000002000000121  x5  0000002000000110  x6  000000000000530e  x7  0000002000000117
+  x8  000000200000014e  x9  000000200000015a  x10 000000200000ffc5  x11 0000002000000152
+  x12 0000002000000149  x13 0000002000000157  x14 0000002000000140  x15 0000002000000140
+  x16 0000002000000129  x17 c192ba7800000005  x18 0000002000000001  x19 000000200000013d
+  x20 0000002000002000  x21 0000002000000038  x22 000000200000ffd5  x23 0000000000017d3a
+  x24 0000002000000002  x25 0000002000000121  x26 000000200000fff5  x27 0498dc3800000005
+  x28 0000002000000104  x29 0000002000001004  x30 0000007000e056d4  sp  0000002000000150
+  pc  0000000000007000 (0x7000 (main+0x7000))  lr 0x7000e056d4 (main+0xe056d4)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  00000020000000f8 rax          5943c305e952e290 326ab4a61d273fbb *b3ca6776db2a3dd1 6b1120cfaae4d25b f054406480a9f133 cefdc70d77b5e48a ea5f5b4212065aa9 4a0edcf7706115c5
+  0000002000000108 rdx          b3ca6776db2a3dd1 6b1120cfaae4d25b *f054406480a9f133 cefdc70d77b5e48a ea5f5b4212065aa9 4a0edcf7706115c5 46cfa208d9615ed8 4890b13149555416
+  0000002000000118 rbx x0 x16   f054406480a9f133 cefdc70d77b5e48a *ea5f5b4212065aa9 4a0edcf7706115c5 46cfa208d9615ed8 4890b13149555416 716d330aae048235 7773c62fb64b1553
+  000000200000ffa8 rsp          006e6262786c7774 746a787479667063 *757269706e707800 6570716a776b6a75 6d697464626a6567 6d77767968720075 62696b00786c7575 646e64796b776700
+  0000002000000148 rsi x9       716d330aae048235 7773c62fb64b1553 *5e7338551b0f5303 9ec67abc96940878 8c9da2f7a20b9ca7 ee00feb47597f394 c24862cba2ebf5d6 5892ea79f7f415da
+  0000002000000130 r8 x14 x15   4a0edcf7706115c5 46cfa208d9615ed8 *4890b13149555416 716d330aae048235 7773c62fb64b1553 5e7338551b0f5303 9ec67abc96940878 8c9da2f7a20b9ca7
+  0000002000000150 r9           7773c62fb64b1553 5e7338551b0f5303 *9ec67abc96940878 8c9da2f7a20b9ca7 ee00feb47597f394 c24862cba2ebf5d6 5892ea79f7f415da 1a198e3f61f41c1f
+  00000020000000f0 r12 x28      6129a076c4dcc21a 5943c305e952e290 *326ab4a61d273fbb b3ca6776db2a3dd1 6b1120cfaae4d25b f054406480a9f133 cefdc70d77b5e48a ea5f5b4212065aa9
+  0000002000000000 r14          3808c0d4594858d0 5c2611409db2bc89 *9971b03720298d27 aa078494fd7c19ef 5675f105e7181344 42d67fdfecc3c291 0317e1a101d5c198 85348d7ed4ec4e38
+  0000002000000140 r15 x11 x13 sp 4890b13149555416 716d330aae048235 *7773c62fb64b1553 5e7338551b0f5303 9ec67abc96940878 8c9da2f7a20b9ca7 ee00feb47597f394 c24862cba2ebf5d6
+  0000002000000110 x4 x25       6b1120cfaae4d25b f054406480a9f133 *cefdc70d77b5e48a ea5f5b4212065aa9 4a0edcf7706115c5 46cfa208d9615ed8 4890b13149555416 716d330aae048235
+  0000002000000100 x5 x7        326ab4a61d273fbb b3ca6776db2a3dd1 *6b1120cfaae4d25b f054406480a9f133 cefdc70d77b5e48a ea5f5b4212065aa9 4a0edcf7706115c5 46cfa208d9615ed8
+  0000002000000138 x8 x12       46cfa208d9615ed8 4890b13149555416 *716d330aae048235 7773c62fb64b1553 5e7338551b0f5303 9ec67abc96940878 8c9da2f7a20b9ca7 ee00feb47597f394
+  000000200000ffb0 x10          746a787479667063 757269706e707800 *6570716a776b6a75 6d697464626a6567 6d77767968720075 62696b00786c7575 646e64796b776700 6668627466766173
+  0000002000000128 x19          ea5f5b4212065aa9 4a0edcf7706115c5 *46cfa208d9615ed8 4890b13149555416 716d330aae048235 7773c62fb64b1553 5e7338551b0f5303 9ec67abc96940878
+  0000002000001ff0 x20          e893019c8f014a8c 894675e5a6826c33 *00000070045e1218 15a0459fe5ab7de3 5aec6977a1f6d493 8f7bd4b04912252b 8dad0cb7ec521c43 98b55b5febdc90f1
+  0000002000000028 x21          42d67fdfecc3c291 0317e1a101d5c198 *85348d7ed4ec4e38 d7d523c575b9691a ba62ffab93290ba4 5b3481ab25b9e5e0 aa2b9e2f7b8443e8 1da588f1cc16b5dc
+  000000200000ffc0 x22          6570716a776b6a75 6d697464626a6567 *6d77767968720075 62696b00786c7575 646e64796b776700 6668627466766173 6464756770707268 6d637168796e796a
+  0000002000000ff0 x29          80aab6e219a3c340 d1d2c8b2059341a5 *0000002000001020 981b118caed12d42 9c80725f02c7e3be bed96de176fe0f4f 0000002000001040 406e7ab194cbe9ea
+  guest stack sp+0x00: 7773c62fb64b1553 5e7338551b0f5303 9ec67abc96940878 8c9da2f7a20b9ca7
+  guest stack sp+0x20: ee00feb47597f394 c24862cba2ebf5d6 5892ea79f7f415da 1a198e3f61f41c1f
+  guest stack sp+0x40: 5e4613a59dcf9b41 c8acf68ab810ac49 f3e3097576cba74a 1ed5b3ebdc099818
+  guest stack sp+0x60: cd9ec86b2a2b7054 5fde1e55d03400db c9d421abe79fe912 c55ec21cf4fed962
+  compound shape 0x2000002000 (holder 0x2000000000): 42 children, 40 records at 0x2000003000, live bits: b92568ca 18ba2fb8
+    child   0: shape 0 (off) "jjaisgnatagdkioejtqdmaltwlogbokl"
+    child   1: shape 0x1230 "fuqgvedqnaxvtemk"
+    child   2: shape 0 (off) ""
+    child   3: shape 0x1230 "mzmshbroeukfztzaay"
+    child   4: shape 0x1230 (off) ""
+    child   5: shape 0x1230 (off) "pove"
+    child   6: shape 0 "yhqcm"
+    child   7: shape 0x2460 "fpxkuhqxox"
+    child   8: shape 0x1230 (off) "cm"
+    child   9: shape 0 (off) "ebcd"
+    child  10: shape 0x1230 (off) "skwyhmspuym"
+    child  11: shape 0x2460 "fyvbvubckpuc"
+    child  12: shape 0x1230 (off) "znit"
+    child  13: shape 0x2460 "fmzupjgapbywvljxdyxyddgswbquevfl"
+    child  14: shape 0x2460 "fyvbvubckpuc"
+    child  15: shape 0 (off) "thilnzjshepfyxrpwsabipenpljhgjuz"
+    child  16: shape 0x2460 "kmofrvqwmvfhd"
+    child  17: shape 0x1230 (off) ""
+    child  18: shape 0 ""
+    child  19: shape 0 (off) "jts"
+    child  20: shape 0x1230 (off) ""
+    child  21: shape 0x1230 "fpxkuhqxox"
+    child  22: shape 0x1230 (off) ""
+    child  23: shape 0x2460 (off) "brmw"
+    child  24: shape 0 "pziwhcdhwyge"
+    child  25: shape 0x2460 (off) "dyxyddgswbquevflcrbombgyblaw"
+    child  26: shape 0x1230 (off) "guddjynyhqcm"
+    child  27: shape 0x1230 ""
+    child  28: shape 0x1230 "nd"
+    child  29: shape 0x2460 "pqykdhkwkzmljxuzcx"
+    child  30: shape 0 (off) "zaqptegrudqvfxomvrcjmezjhrefvuqz"
+    child  31: shape 0x2460 "vifmrhpai"
+    child  32: shape 0x1230 (off) ""
+    child  33: shape 0x1230 (off) "bhfhrppguddjynyhqcm"
+    child  34: shape 0x2460 (off) "vh"
+    child  35: shape 0x2460 "crbombgyblaw"
+    child  36: shape 0x1230 ""
+    child  37: shape 0 "hnndhnazij"
+    child  38: shape 0 (off) "ycwhznazarbltnplcezsnofiokt"
+    child  39: shape 0x2460 "znit"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 65
+FATAL: illegal instruction (0xc0000006) at host 0000000140003ED1 (ucrtbase.dll+0xb94ca), reading address 0x10c39
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  rax 0000002000000149  rcx 0000000000019fb2  rdx 0000002000000110  rbx 0000002000000121
+  rsp 0000002000000016  rbp 0000002000000124  rsi 000000200000010f  rdi 000000200000014d
+  r8  845ae8a000000005  r9  0000002000000141  r10 0000000000000e87  r11 6c49b25000000005
+  r12 0000002000000162  r13 00000000000179a6  r14 000000200000001c  r15 0000002000000129
+  host code at rip-32: 95 ba df 04 29 4e 73 98 bd e2 07 2c 51 76 9b c0 e5 0a 2f 54 79 9e c3 e8 0d 32 57 7c a1 c6 eb 10 | 35 5a 7f a4 c9 ee 13 38 5d 82 a7 cc f1 16 3b 60 85 aa cf f4 19 3e 63 88 ad d2 f7 1c 41 66 8b b0
+  host frame  0: totk+0x10009b3 in lifted function f_7100000240 = 0x7100000240 (main+0x240)
+  host frame  1: totk+0x1007bb2
+  host frame  2: totk+0x1006958 in lifted function f_7100000bc0 = 0x7100000bc0 (main+0xbc0)
+  host frame  3: totk+0x5d7e ours_200+0x163
+  host frame  4: totk+0x1186 ours_20+0x1
+  x0  0000002000000014  x1  0000002000000127  x2  0000002000000110  x3  0000002000000152
+  x4  0000002000000139  x5  0000002000000021  x6  a0bc2e0000000005  x7  0000002000000114
+  x8  0000002000000119  x9  0000002000000156  x10 000000200000012c  x11 0000002000000020
+  x12 000000200000015f  x13 0000002000000013  x14 0000002000000158  x15 0000002000000125
+  x16 e2bd244000000005  x17 0000002000000121  x18 17d7a6e000000005  x19 0000002000000111
+  x20 0000002000002000  x21 0000002000000038  x22 000000200000014a  x23 b8f6ad0800000005
+  x24 0000002000000003  x25 000000200000ffb7  x26 0000002000000132  x27 000000200000010a
+  x28 0000000000006243  x29 0000002000001000  x30 0000007000e056d4  sp  0000002000000150
+  pc  0000007100000040  lr 0x7000e056d4 (main+0xe056d4)
+  guest frame  0: 0xc051b962ea09dd4d (main+0x9dd4d)
+  guest frame  1: 0x4120f1acf8140174 (main+0x140174)
+  guest frame  2: 0x74180fc33c67d923 (main+0x67d923)
+  guest frame  3: 0xee6ea7fdf3005ace (main+0x5ace)
+  guest frame  4: 0xac3131950ef5a7ac (main+0xf5a7ac)
+  guest frame  5: 0x55ca06bd286043bd (main+0x6043bd)
+  guest frame  6: 0x1f2d92cf4c1b943 (main+0xc1b943)
+  guest frame  7: 0x7b2ebb353bf2cecb (main+0xf2cecb)
+  guest frame  8: 0xcc39052488428a8 (main+0x8428a8)
+  guest frame  9: 0xb9341438e6b081f7 (main+0xb081f7)
+  guest frame 10: 0xb355168ccbe5120 (main+0xbe5120)
+  guest frame 11: 0x562da0409beefcd6 (main+0xeefcd6)
+  guest frame 12: 0x7a2626894ade7d97 (main+0xde7d97)
+  guest frame 13: 0x2c4ace8d247994b1 (main+0x7994b1)
+  guest frame 14: 0xb9decba4345a75bd (main+0x5a75bd)
+  guest frame 15: 0x49b78f4741b8f4a5 (main+0xb8f4a5)
+  guest frame 16: 0xa8354da142d12f25 (main+0xd12f25)
+  guest frame 17: 0x89bbf29d4dcebfc7 (main+0xcebfc7)
+  guest frame 18: 0x4baba77d1530636a (main+0x30636a)
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000138 rax rdi x22  4fbd87ada982146a ed93903ab6bc6d82 *182becd768d6ebd0 bc2a56d61f82ff44 d1c35176814c1855 27aa277899da6d87 d0b2b131dc342599 50f3d172f35ff2be
+  0000002000000100 rdx x2 x7 x19 3f6929dedb592615 f8288577a72682bf *73ba82ac314e773f feadad9632d8c83d de38cdb28c72a4b7 52bee43ae1e1d920 ad897454b8f68af9 4fbd87ada982146a
+  0000002000000110 rbx rbp x1 x15 x17 73ba82ac314e773f feadad9632d8c83d *de38cdb28c72a4b7 52bee43ae1e1d920 ad897454b8f68af9 4fbd87ada982146a ed93903ab6bc6d82 182becd768d6ebd0
+  0000002000000000 rsp x0 x13   57e0dce58b49a764 3ac6e77c64a59f92 *12399e0eda0f6666 8380b95afec9fda2 f30aa0ba3390bcf8 63eac8256416305c b27aaee629ebe0ba 3901009d5f3c9583
+  00000020000000f8 rsi x27      ed7e7f45725f49f1 3f6929dedb592615 *f8288577a72682bf 73ba82ac314e773f feadad9632d8c83d de38cdb28c72a4b7 52bee43ae1e1d920 ad897454b8f68af9
+  0000002000000130 r9           ad897454b8f68af9 4fbd87ada982146a *ed93903ab6bc6d82 182becd768d6ebd0 bc2a56d61f82ff44 d1c35176814c1855 27aa277899da6d87 d0b2b131dc342599
+  0000002000000150 r12          bc2a56d61f82ff44 d1c35176814c1855 *27aa277899da6d87 d0b2b131dc342599 50f3d172f35ff2be 4f6f0df1b1beb255 464577d053ab80d4 0ebd931aba090f91
+  0000002000000008 r14          3ac6e77c64a59f92 12399e0eda0f6666 *8380b95afec9fda2 f30aa0ba3390bcf8 63eac8256416305c b27aaee629ebe0ba 3901009d5f3c9583 f49ef34137ea8cc0
+  0000002000000118 r15 x10      feadad9632d8c83d de38cdb28c72a4b7 *52bee43ae1e1d920 ad897454b8f68af9 4fbd87ada982146a ed93903ab6bc6d82 182becd768d6ebd0 bc2a56d61f82ff44
+  0000002000000140 x3 x9 sp     ed93903ab6bc6d82 182becd768d6ebd0 *bc2a56d61f82ff44 d1c35176814c1855 27aa277899da6d87 d0b2b131dc342599 50f3d172f35ff2be 4f6f0df1b1beb255
+  0000002000000128 x4           52bee43ae1e1d920 ad897454b8f68af9 *4fbd87ada982146a ed93903ab6bc6d82 182becd768d6ebd0 bc2a56d61f82ff44 d1c35176814c1855 27aa277899da6d87
+  0000002000000010 x5 x11       12399e0eda0f6666 8380b95afec9fda2 *f30aa0ba3390bcf8 63eac8256416305c b27aaee629ebe0ba 3901009d5f3c9583 f49ef34137ea8cc0 6b87a5f384af626b
+  0000002000000108 x8           f8288577a72682bf 73ba82ac314e773f *feadad9632d8c83d de38cdb28c72a4b7 52bee43ae1e1d920 ad897454b8f68af9 4fbd87ada982146a ed93903ab6bc6d82
+  0000002000000148 x12 x14      182becd768d6ebd0 bc2a56d61f82ff44 *d1c35176814c1855 27aa277899da6d87 d0b2b131dc342599 50f3d172f35ff2be 4f6f0df1b1beb255 464577d053ab80d4
+  0000002000001ff0 x20          5f331a3ad1108ab9 5ac90668fd722f14 *00000070045e1218 1df72e545960e3e1 422b5da9657f80e0 cc8ddb4efd6bd96a a43d18ce3ca24bc4 8c798c60bc7f9677
+  0000002000000028 x21          63eac8256416305c b27aaee629ebe0ba *3901009d5f3c9583 f49ef34137ea8cc0 6b87a5f384af626b d912c788841060df faf9a6ea38054178 416b217abe6d4e71
+  000000200000ffa0 x25          7a64626962006d61 726b726170006f74 *6f6f6c747764647a 6c70767a6b676e73 6864696666666164 6f6a6e776a616177 7670637162647576 6c7366617a6c6661
+  0000002000000120 x26          de38cdb28c72a4b7 52bee43ae1e1d920 *ad897454b8f68af9 4fbd87ada982146a ed93903ab6bc6d82 182becd768d6ebd0 bc2a56d61f82ff44 d1c35176814c1855
+  0000002000000ff0 x29          cd8f5f1625cf47cc f619db1adf735fe4 *0000002000001020 c051b962ea09dd4d 998930277004ee8a 3ebfed8d9fca701d 0000002000001040 4120f1acf8140174
+  guest stack sp+0x00: bc2a56d61f82ff44 d1c35176814c1855 27aa277899da6d87 d0b2b131dc342599
+  guest stack sp+0x20: 50f3d172f35ff2be 4f6f0df1b1beb255 464577d053ab80d4 0ebd931aba090f91
+  guest stack sp+0x40: 1978a028fd8ee562 7844380637a79d00 ab24f4f13a0e035b ba5739624e2e741b
+  guest stack sp+0x60: b21d24f3d5a38fad 5d5103d14943df66 82d7794ab033db4f d2210e6828ae1369
+  compound shape 0x2000002000 (holder 0x2000000000): 5000 children, 43 records at 0x2000003000, live bits: bf1ab9ae 5fd63fe8 a2998dab 73725954 f5d1caa2 ad976386 00eacca1 440b161c 6f7bf4ae 0bb2774a 9713010b be5b1b71 7d35cd73 ee2e5b0d a134adda d8e091b8 5ab7728a 3fd52901 058a886b de9fd219 ffca6d85 c839d45d 0a5242d6 87b12df6 46b6ebb7 95e2abd8 96efc93e 412dda8e ee40b619 d115557a 90d09b7d 41ef891b
+    child   0: shape 0x1230 (off) "hnlduqjaxcekfmomrjh"
+    child   1: shape 0x2460 "v"
+    child   2: shape 0x1230 "xexpzmfmxzfnbrwdhnlduqjaxcekfmom"
+    child   3: shape 0x2460 "hnlduqjaxcekfmomrjh"
+    child   4: shape 0x2460 (off) "esrtnzgkuzxiouneihyzhshtiogor"
+    child   5: shape 0x2460 "moeeignwtswsndzkusnbpa"
+    child   6: shape 0x1230 (off) "lqdo"
+    child   7: shape 0 "li"
+    child   8: shape 0x2460 "o"
+    child   9: shape 0x1230 (off) "kcdvp"
+    child  10: shape 0 (off) ""
+    child  11: shape 0 "howe"
+    child  12: shape 0 "beihlavhrcyd"
+    child  13: shape 0 ""
+    child  14: shape 0x1230 (off) "cyd"
+    child  15: shape 0 "mwbeihlavhrcyd"
+    child  16: shape 0x2460 (off) "xnev"
+    child  17: shape 0x1230 "wvmykhttwdnimkvdwxtpatejt"
+    child  18: shape 0 (off) "gzubrbeerlwgxnsgxtnuzmalwnsixyth"
+    child  19: shape 0x2460 "ajfkiyxoihbcelppp"
+    child  20: shape 0 "dkvsjwszqkcv"
+    child  21: shape 0x2460 (off) ""
+    child  22: shape 0x2460 (off) "zw"
+    child  23: shape 0 (off) "t"
+    child  24: shape 0 ""
+    child  25: shape 0 "cowmxtzjmbjqaxftli"
+    child  26: shape 0x2460 "mwbeihlavhrcyd"
+    child  27: shape 0x1230 "ssfpznaxmbqa"
+    child  28: shape 0x2460 "oijggvtaspfzgt"
+    child  29: shape 0x2460 "wsqpzhhoiexjq"
+    child  30: shape 0 (off) "moeeignwtswsndzkusnbpa"
+    child  31: shape 0x2460 "wcv"
+    child  32: shape 0x2460 (off) "aqbnosnl"
+    child  33: shape 0x2460 (off) "wshofwhryxgeykajlybzsxeplfuqhpxr"
+    child  34: shape 0x1230 (off) ""
+    child  35: shape 0x1230 "lnyxd"
+    child  36: shape 0 (off) "mhzcxklkkdbtybkkbadvxcph"
+    child  37: shape 0x1230 "sowcqebj"
+    child  38: shape 0x1230 "usajybitmexzckfsgzubrbeerlwgxnsg"
+    child  39: shape 0x1230 ""
+    child  40: shape 0x2460 ""
+    child  41: shape 0 "xczyvevnmulokhgtpnuoihtswbmkvicf"
+    child  42: shape 0 "zinwsaq"
+  <files>
+  <heaps>
+  <cores>
+<window>
+<exit 71>
+== 3 another2
+FATAL: abort (0xc0000007) at host 000000014100737E (totk+0x26343), writing address 0x2000000133
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  in host code, function at totk+0x1007300
+  rax 0000002000000112  rcx 000000000000bd4f  rdx 0000002000000140  rbx 0000002000000156
+  rsp 0000002000000149  rbp 0000002000000027  rsi 000000200000001f  rdi a58c030000000005
+  r8  0000002000000000  r9  000000200000015a  r10 000000200000015a  r11 348266d000000005
+  r12 0000002000000017  r13 0000000000002319  r14 000000200000ffd9  r15 48cf0a8800000005
+  host code at rip-32: 96 bb e0 05 2a 4f 74 99 be e3 08 2d 52 77 9c c1 e6 0b 30 55 7a 9f c4 e9 0e 33 58 7d a2 c7 ec 11 | 36 5b 80 a5 ca ef 14 39 5e 83 a8 cd f2 17 3c 61 86 ab d0 f5 1a 3f 64 89 ae d3 f8 1d 42 67 8c b1
+  host frame  0: totk+0x10006e5 in lifted function f_7100000000 = 0x7100000000 (main+0)
+  host frame  1: totk+0x1007277 in lifted function f_7100000380 = 0x7100000380 (main+0x380)
+  host frame  2: totk+0x11cf ours_10+0x2
+  host frame  3: nvoglv64.dll+0x70297
+  host frame  4: totk+0x100272d in lifted function f_7100000680 = 0x7100000680 (main+0x680)
+  host frame  5: outside every module+0x16496
+  host frame  6: totk+0x40 = host nvnQueueFinish
+  host frame  7: outside every module+0x522c7
+  host frame  8: nvoglv64.dll+0x9ba59
+  host frame  9: totk+0x1003812 in lifted function f_71000006c0 = 0x71000006c0 (main+0x6c0)
+  host frame 10: totk+0x10068ac in lifted function f_7100000300 = 0x7100000300 (main+0x300)
+  host frame 11: totk+0x100281a in lifted function f_7100000680 = 0x7100000680 (main+0x680)
+  host frame 12: totk+0x49 = host nvnQueueFinish
+  host frame 13: totk+0x10014c0 in lifted function f_7100000a80 = 0x7100000a80 (main+0xa80)
+  host frame 14: totk+0x8788
+  host frame 15: outside every module+0xd4a6f
+  host frame 16: totk+0x100453e in lifted function f_71000009c0 = 0x71000009c0 (main+0x9c0)
+  host frame 17: totk+0x3fa9 ours_140+0x2
+  host frame 18: totk+0x1003764 in lifted function f_71000006c0 = 0x71000006c0 (main+0x6c0)
+  host frame 19: totk+0x2346 ours_60+0x5e7
+  host frame 20: ucrtbase.dll+0x76bbb
+  host frame 21: totk+0x7a06
+  host frame 22: totk+0x1003985 in lifted function f_7100000ac0 = 0x7100000ac0 (main+0xac0)
+  host frame 23: totk+0x44 = host nvnQueueFinish
+  host frame 24: nvoglv64.dll+0x40e7
+  host frame 25: totk+0x7167
+  host frame 26: nvoglv64.dll+0x51ac8
+  host frame 27: totk+0x40 = host nvnQueueFinish
+  host frame 28: ucrtbase.dll+0x5914
+  host frame 29: totk+0x1532 ours_20+0x2
+  (3 frames in other modules left out)
+  not on a guest thread
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000100 rax          3802952de680a35d 94e0e5f67aab20ab *e32d00d59ba4007a 1b382dc876fb70b5 e688de5fff6ddf48 6a7188cf2e562860 decec064c01a5688 8217193f34ad2410
+  0000002000000130 rdx          decec064c01a5688 8217193f34ad2410 *49200e9e877a3f68 fcf5b2f0a40bb217 6360b81d56e6b632 8bccd78ddc5b9d49 e65a39923ce648e0 a5116407bd1926b2
+  0000002000000140 rbx          49200e9e877a3f68 fcf5b2f0a40bb217 *6360b81d56e6b632 8bccd78ddc5b9d49 e65a39923ce648e0 a5116407bd1926b2 3f407307cb0d6012 d64348c4007280ea
+  0000002000000138 rsp          8217193f34ad2410 49200e9e877a3f68 *fcf5b2f0a40bb217 6360b81d56e6b632 8bccd78ddc5b9d49 e65a39923ce648e0 a5116407bd1926b2 3f407307cb0d6012
+  0000002000000010 rbp          143e4099879a9dbb 21f492021a3e087a *81f3f65dbb53ce27 1ac838902fb383e3 1bbae6f85e41ed07 f6a571599ecc9dd4 5c61b8361827a0e4 2123c1d24ceabe27
+  0000002000000008 rsi          8d5afaf8b9b7b98f 143e4099879a9dbb *21f492021a3e087a 81f3f65dbb53ce27 1ac838902fb383e3 1bbae6f85e41ed07 f6a571599ecc9dd4 5c61b8361827a0e4
+  0000002000000148 r9 r10       fcf5b2f0a40bb217 6360b81d56e6b632 *8bccd78ddc5b9d49 e65a39923ce648e0 a5116407bd1926b2 3f407307cb0d6012 d64348c4007280ea a0f6eaabd9896ce5
+  0000002000000000 r12          db4c1c2a1805c699 8d5afaf8b9b7b98f *143e4099879a9dbb 21f492021a3e087a 81f3f65dbb53ce27 1ac838902fb383e3 1bbae6f85e41ed07 f6a571599ecc9dd4
+  <files>
+  <heaps>
+  <cores>
+  meanwhile 2 other threads faulted, the first: thread 8, access violation at outside every module+0x77, writing address 0x18
+<window>
+<exit 71>
+== 4 at-a-lock
+FATAL: access violation (0xc0000005) at host 0000000140000052 (totk+0x67008), reading address 0x200000ffe2
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  in host code, function at totk+0 = host nvnQueueFinish
+  rax 0000002000000152  rcx 00000000000017af  rdx 0000002000000149  rbx 0000000000001061
+  rsp 5377c15c00000005  rbp 0000002000000117  rsi 0000002000000022  rdi 000000000000aa42
+  r8  0000002000000019  r9  0000002000000121  r10 000000200000010a  r11 69c74a3400000005
+  r12 0000002000000140  r13 ddb1b47000000005  r14 000000200000fff2  r15 0000002000000110
+  host code at rip-0: | da ff 24 49 6e 93 b8 dd 02 27 4c 71 96 bb e0 05 2a 4f 74 99 be e3 08 2d 52 77 9c c1 e6 0b 30 55
+  host frame  0: totk+0x5c = host nvnQueueFinish
+  host frame  1: outside every module+0x832e2
+  not on a guest thread
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000140 rax          d4a19449cd8cfe1a a2c48199f21e926d *4346163de52212cc 00f186be73eb5d03 beb64dd8294093ef 5b20b8f3df3ed7ba f585cf3243d410e7 3bcccc4ddad3b621
+  0000002000000138 rdx          f15f3c6e8de20347 d4a19449cd8cfe1a *a2c48199f21e926d 4346163de52212cc 00f186be73eb5d03 beb64dd8294093ef 5b20b8f3df3ed7ba f585cf3243d410e7
+  0000002000000100 rbp r15      342193fe8fb05b26 3ff12643e22d3244 *c4bc9f7e956d6058 b742fe2f612c3464 175a1460127a5e28 c01c8e5514761f88 6df6e422b436679a f15f3c6e8de20347
+  0000002000000010 rsi          624a312384ee498c af5a4c62ec1210b4 *1804e4f3942f4aa6 38240dfed9287d3c 0de6c821fa1b50dd 5fd03d46c20c9108 6b2c1ce8ebc36a63 22087257dd0ff28b
+  0000002000000008 r8           a55706383cf15e59 624a312384ee498c *af5a4c62ec1210b4 1804e4f3942f4aa6 38240dfed9287d3c 0de6c821fa1b50dd 5fd03d46c20c9108 6b2c1ce8ebc36a63
+  0000002000000110 r9           c4bc9f7e956d6058 b742fe2f612c3464 *175a1460127a5e28 c01c8e5514761f88 6df6e422b436679a f15f3c6e8de20347 d4a19449cd8cfe1a a2c48199f21e926d
+  00000020000000f8 r10          36108252d0a8ca95 342193fe8fb05b26 *3ff12643e22d3244 c4bc9f7e956d6058 b742fe2f612c3464 175a1460127a5e28 c01c8e5514761f88 6df6e422b436679a
+  0000002000000130 r12          6df6e422b436679a f15f3c6e8de20347 *d4a19449cd8cfe1a a2c48199f21e926d 4346163de52212cc 00f186be73eb5d03 beb64dd8294093ef 5b20b8f3df3ed7ba
+  <files>
+  (the crash report of thread 7 did not finish in 30 s)
+<exit 71 after 30 s>
+== 10 itself
+FATAL: abort (0xc0000007) at host 000000014100550F (totk+0x40584), executing address 0x1f8f9
+  memory commit: this process 1234 MB, the system 20001 of 32000 MB
+  in lifted function f_71000001c0 = 0x71000001c0 (main+0x1c0), host +0x1 into it
+  rax 0000000000013232  rcx 000000200000015a  rdx 000000200000ffde  rbx 0000000000015f38
+  rsp 0000002000000108  rbp 000000200000ffe4  rsi 000000200000015b  rdi 0000002000000108
+  r8  0000002000000019  r9  fd32ff9000000005  r10 000000200000ffe7  r11 000000200000013c
+  r12 000000200000ffe7  r13 0000000000018026  r14 000000200000013f  r15 000000200000011e
+  host code at rip-32: 8b b0 d5 fa 1f 44 69 8e b3 d8 fd 22 47 6c 91 b6 db 00 25 4a 6f 94 b9 de 03 28 4d 72 97 bc e1 06 | 2b 50 75 9a bf e4 09 2e 53 78 9d c2 e7 0c 31 56 7b a0 c5 ea 0f 34 59 7e a3 c8 ed 12 37 5c 81 a6
+  host frame  0: totk+0x7464 = host nvnQueueFinish
+  host frame  1: ucrtbase.dll+0x26609
+  host frame  2: totk+0x54 = host nvnQueueFinish
+  host frame  3: totk+0x10048c8 in lifted function f_7100000940 = 0x7100000940 (main+0x940)
+  host frame  4: totk+0x100771b
+  host frame  5: totk+0x8518
+  host frame  6: totk+0x4d = host nvnQueueFinish
+  host frame  7: ucrtbase.dll+0xf86b9
+  host frame  8: totk+0x10a2 ours_00+0xa2 = host nvnQueueFinish
+  host frame  9: totk+0x10040e7 in lifted function f_7100000a00 = 0x7100000a00 (main+0xa00)
+  host frame 10: outside every module+0x38a04
+  host frame 11: ucrtbase.dll+0xfea5c
+  host frame 12: totk+0x43 = host nvnQueueFinish
+  host frame 13: totk+0x1003fd0 in lifted function f_71000008c0 = 0x71000008c0 (main+0x8c0)
+  host frame 14: totk+0x41 = host nvnQueueFinish
+  host frame 15: outside every module+0xc724b
+  host frame 16: totk+0x4c7d = host nvnQueueFinish
+  host frame 17: ucrtbase.dll+0x9d6f7
+  not on a guest thread
+  memory at the register values (8-byte words from value-16, * the value's word):
+  0000002000000148 rcx rsi      83a05d8ec395d16e 86ac46fd438c3a62 *bccfa2e5ff4ddd5f cddfc77ab660554a a17aaf7ba82001e9 3823f93415822ee8 9901df83f314fd6e 9e5a932f7cf4eed3
+  00000020000000f8 rsp rdi      ec66c91ea5e4e3d9 1cd889e686d6aadd *405ca90d52399fdb 0c1459727223a68c 627fe195de52c982 4041546882c5586d c61bb0787830e67a cce7bb9468e0cf08
+  0000002000000008 r8           31494eb84c4a3a18 3994d76073e95474 *03baaba4d90f4113 9f697878a8562fa2 ec480b91d6e75d50 b9f11517a234a1dd d1d009d19b8a4642 c4f07412de6a2660
+  0000002000000128 r11 r14      c61bb0787830e67a cce7bb9468e0cf08 *89150d89a1203b92 15adb95077f57646 83a05d8ec395d16e 86ac46fd438c3a62 bccfa2e5ff4ddd5f cddfc77ab660554a
+  0000002000000108 r15          405ca90d52399fdb 0c1459727223a68c *627fe195de52c982 4041546882c5586d c61bb0787830e67a cce7bb9468e0cf08 89150d89a1203b92 15adb95077f57646
+  <files>
+  (the crash report faulted itself: access violation at host 0000000140000043; the report ends here)
+<exit 71>
+== sums
+a1f25426 1
+5a1569d6 2
+05b272e7 3
+29eb2f9c 4
+e4ac0295 5
+5b62c7bc 6
+fdd013cc 8
+394fd8a4 9
+830d9cc9 10
+40a57669 11
+8403c748 12
+d09e9e7e 13
+d781b69e 14
+3ca00994 15
+37aa5196 16
+eaad4661 17
+cbc4bafc 18
+876ba703 19
+7a0e0bd3 20
+597cb179 21
+b9a8583f 22
+12656f51 23
+fe142459 24
+5119eb6e 25
+76537cff 26
+39c4afc7 27
+3131d05a 28
+3a00d1c6 29
+d83c8519 30
+73420108 31
+3c1fbfe5 32
+d5122379 33
+f909dd56 34
+1b2e9a54 35
+6cc926a1 36
+f92dd2f4 37
+b794d93f 38
+94b36bf7 39
+9cca0774 40
+f34eaf53 41
+2a1e62f0 42
+bfd7d46f 43
+f7830bf8 44
+e90bee22 45
+4738d55a 46
+b2ccf897 47
+51289fde 48
+42ad5abe 49
+467e9e6f 50
+12555313 51
+177b318b 52
+4141c519 54
+bffcfbdb 55
+4b07646b 56
+d0c2df5d 57
+7de37713 58
+69a6fdf1 59
+4c4d1b15 60
+66d91772 61
+e574570d 62
+9f623487 63
+1319efb5 64
+f949f1cd 66
+219db258 67
+c792db2b 68
+6d490e5e 69
+47bf0e93 70
+1f71622a 71
+d0aa5e53 72
+05766482 73
+d37f70d8 74
+57261269 75
+c7956b5f 76
+f2ed2ece 77
+8d7bf1be 78
+9a20a6eb 79
+e046ad3d 80
+69f7fcfd 81
+9c66ee2d 82
+3c43af05 83
+14cc88fe 84
+b7f20b9b 85
+6996e278 86
+b586ee4a 87
+b1a704e5 88
+4c0ffcce 90
+853b107e 91
+60bd3cbc 92
+fe3cf912 94
+74edf4d1 95
+4a50c442 96
+1eebe813 98
+7ec5a7c9 99
+86dd76b3 100
+c8b6eea3 101
+a9b24634 102
+a40e435f 103
+e0dfffec 104
+9f0efadf 105
+37346b42 106
+8f07b884 107
+f9e4b382 108
+b368d658 109
+04fc2b21 110
+8ffd24c9 111
+e8833df1 112
+b01e173a 113
+23dd3e0e 114
+9d5cb306 115
+1b146067 116
+8e94f186 117
+889ac901 118
+9f6a48f9 119
+f1b6cd4b 120
+e0498daf 121
+a50bd3be 122
+b0a7b2d4 123
+ca113f52 124
+f22c27c9 125
+169c009a 126
+b989b1a8 127
+c9b683c5 128
+76d3677a 129
+f9bebe7f 130
+2bd701bd 131
+a4521378 133
+57fd745a 134
+bb19e26b 135
+fb524f95 136
+ce4069b5 137
+c84174f5 138
+b418661e 139
+cc08607a 140
+a92716c2 141
+a3507af8 142
+590352ba 143
+df52c8e2 144
+2eb25f5b 145
+0aefc0a7 146
+c204c004 147
+a9d0a4c4 148
+e6f8985d 149
+a33c245f 150
+257a2b87 151
+a14d6d8b 152
+005064dc 153
+f5f42b7f 154
+c9013413 155
+a85245da 156
+fb5599a0 157
+5efe8662 158
+aa1cd055 159
+085c1692 160
+7fbcf2af 161
+0a17e72d 162
+b3ca9564 163
+0973b166 164
+787f0925 165
+43831f8d 166
+814815c1 167
+507e45cc 168
+d90e0d3a 170
+53a79ad9 171
+fc1f3130 172
+f359e11f 173
+a6bb998e 174
+eee76b15 175
+4cf3d2a0 176
+347af39b 177
+050071c5 178
+7f0c87b9 179
+41b273a7 180
+aebc08b3 181
+58a8369f 182
+deb5589f 183
+44e591fe 184
+808cf654 185
+e82a3387 186
+1b69da48 187
+7adc8e2a 188
+42d80de6 189
+dfd48c23 190
+f348f028 191
+68c3204d 192
+b3238a71 193
+0608312f 194
+41f53420 195
+669b22d4 196
+329f04e5 197
+512f0379 198
+8d8c403a 199
+0d5f22ac 200
+8def8acc 201
+d6dfc725 202
+fed81bab 203
+ef44a044 204
+b5cd21db 205
+143e9d27 206
+124ebf30 207
+e5c74459 208
+5c7575c4 209
+0d57a103 210
+f8e55107 211
+0daede28 212
+5650f0ff 213
+128f81b0 214
+e434f3ae 215
+57199eea 217
+8afd4fae 218
+e3f1473d 219
+57e9b26a 220
+90d9d5fc 221
+9163fa47 222
+05d314d2 223
+1aaef1ef 224
+938beb6d 225
+d2320ed6 226
+96e7c7a0 227
+83a47b66 228
+c7f396ea 229
+ea2882c4 230
+da5c6678 231
+cc1efcb1 232
+0232a976 234
+5d924195 235
+312778b7 236
+4eee348a 237
+842db4bf 238
+34e6673f 239
+3b188649 240
+01eceb71 300 another
+20cc2cbb 300 another2
+7328aacc 300 itself
+4970dada 301 another
+66d5c35c 301 another2
+1859b321 301 itself
+fc2fcd85 302 another
+c89fb2c3 302 another2
+a01f0ab5 302 itself
+ccd11863 303 another
+0529768b 303 another2
+e4f6e846 303 itself
+9dee4fb9 304 another
+7129f01f 304 another2
+fd1363a0 304 itself
+d49a5d58 305 another
+d3e988ee 305 another2
+1b7b29fd 305 itself
+e516f8ea 306 another
+405275ca 306 another2
+d35f354f 306 itself
+131698c9 307 another
+f20f2529 307 another2
+a0ce6904 307 itself
+f87129c2 308 another
+1c046be6 308 another2
+4129feb6 308 itself
+c5c5b53c 309 another
+6a490e82 309 another2
+4ea37fa8 309 itself

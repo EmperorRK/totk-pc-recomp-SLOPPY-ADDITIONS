@@ -1,6 +1,6 @@
 """Which save profile the companion uses.
 
-The game's profile folder (runtime/main.c portable_paths): TOTK_PROFILE_DIR when set (relative to the install folder),
+The game's profile folder (runtime/cmdline.c cmdline_folders): TOTK_PROFILE_DIR when set (relative to the install folder),
 else totk.ini's profile_dir, which the Play page writes (play.py), else <install>/profile. Under RecompLauncher (RECOMPLAUNCHER=1) the install is <release>/game, so the same rule gives
 <release>/game/profile (recomplauncher.json "saves"); a launcher that moves saves elsewhere later is found through its
 TOTK_PROFILE_DIR in the same way.

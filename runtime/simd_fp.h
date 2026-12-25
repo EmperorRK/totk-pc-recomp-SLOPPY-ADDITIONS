@@ -294,7 +294,7 @@ SI T FN(rd)(Cpu *c, int op, T a, T b, T d) {
 // RT_FPNATIVE (on in tools/build_game.py builds, off with --no-fpnative): skips the NaN / smallest-normal result check
 // for standard IEEE ops (ADD, SUB, MUL, NMUL, DIV, ABD, SQRT, MADD), returning the host result directly. Safe because
 // MXCSR.FTZ|DAZ mirrors FPCR.FZ (cpu.h rt_fpcr_sync), the game stays in round-to-nearest (cpu.h RT_FPCR_NOTE /
-// main.c rt_fpcr_rmode logs if guest code ever sets a directed FPCR.RMode), and game logic does not depend on ARM
+// guest_calls.c rt_fpcr_rmode logs if guest code ever sets a directed FPCR.RMode), and game logic does not depend on ARM
 // NaN payload/default-NaN bit patterns or pre-rounding tininess at +-MINN. FMINMAX, MULX, RECPS and RSQRTS stay on
 // the exact ARM paths.
 #ifndef FPNATIVE_OP

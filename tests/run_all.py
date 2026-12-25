@@ -99,6 +99,7 @@ TESTS = {
     'cheats_vm_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles runtime/cheats.c into a harness with clang'),
     'cheats_files_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'reads folders of made up cheat files, and starts pretended rebuilds'),
     'mods_list_check':          ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'scans folders of made up mods, orders and switches them, stores their patches'),
+    'program_units_check':      ('.venv', 'cc', ['--cc', '<cc>'], 'the start, command line, log, crash report and self-test against a pretended program'),
     'present_units_check':      ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the present path and the frame dump against a pretended driver'),
     'render_units_check':       ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the memory, submissions and pipelines of the renderer against a pretended driver'),
     'sha256_check':             ('.venv', 'cc', ['--cc', '<cc>'], 'compares runtime/sha256.c with Python, with the SHA instructions and in plain C'),

@@ -26,7 +26,7 @@ from pathlib import Path
 # such as vk_dof.c, vk_ssrt.c, vk_gtao.c, vk_color_grade.c, vk_matlayer.c, vk_exec_draw.c) are never built or warmed
 # by --prepare-shaders, so edits to them keep the prepared shaders.
 SHADER_ABI_PATTERNS = (
-    'main.c',
+    'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c',
     'cfg.c', 'cfg.h',
     'gfx.h', 'gfx_shader.c',
     'vk.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
@@ -45,7 +45,7 @@ SHADER_ABI_PATTERNS = (
 # (mod_heaps.c mod_heaps_extra_bytes); it is left out on the same terms as resolution.c and mod_heaps.c, which size
 # guest pools and were never in this list. installer/steps.py Lift.key fingerprints the actual mod inputs separately.
 PLUGIN_ABI_PATTERNS = (
-    'main.c', 'boot.c',
+    'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c', 'boot.c',
     'cfg.c', 'cfg.h',
     'plugin_env.c', 'plugin_env.h', 'plugin_init.c', 'plugin_record.c', 'plugin_writes.h',
     'loader.c', 'loadwin.c', 'loadwin.h', 'loadwin_panel.h', 'start_clock.c', 'start_clock.h',

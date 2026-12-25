@@ -94,7 +94,7 @@ RANGE_BLOCK = 8 << 20            # the most one range request asks for: few requ
 DOWNLOAD_TIMEOUT = 30.0
 CHUNK = 1 << 20
 PROGRESS_SECONDS = 0.5
-FAIL_LOG = Path('logs', 'update-fail.log')   # in the install folder, beside totk.log (runtime/main.c log_open)
+FAIL_LOG = Path('logs', 'update-fail.log')   # in the install folder, beside totk.log (runtime/logfile.c log_file_open)
 FAIL_LOG_MAX = 256 << 10         # past this the oldest half of the log goes
 WAIT_SECONDS = 120.0             # how long apply waits for the game to exit
 
