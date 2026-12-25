@@ -549,7 +549,7 @@ static int test_textures(pool_t *tpool, pool_t *phys) {
 
     // a slot of a finalized texture follows the live texture of its texel format at the same storage (MNG hle_nvn.c);
     // a live texture of another format there holds another texture's texels and leaves the slot alone
-    // (vk_texture.c slot_resolve)
+    // (vk_texture.c shown_at)
     vk_texture_register(5, &b, NULL);
     vk_texture_release(&b);
     tex_t b2 = make_tex(tpool, 0x40000, 0x42, 16, 12, 1, 4);

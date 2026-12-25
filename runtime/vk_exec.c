@@ -188,7 +188,7 @@ typedef struct { VkImage bc, img; VmaAllocation alloc; VkFormat fmt; uint32_t le
 #define BC_STANDINS 128   // one per level drawn: 3D volumes at the logo plus 2D BC targets (map captures, etc.)
 static BcStandIn bcs[BC_STANDINS];
 static int nbcs;
-static PlatMutex bcs_lock = PLAT_MUTEX_INIT;   // the replay adds and reads; destroy_tex (any thread) removes
+static PlatMutex bcs_lock = PLAT_MUTEX_INIT;   // the replay adds and reads; tex_drop (any thread) removes
 
 enum { HOLD_TEX, HOLD_DLSS, HOLD_WRITES, HOLD_N };
 static void scan_hold(int why);
@@ -1384,7 +1384,7 @@ static int walk(VkExec *ex, const op_hdr *h, int depth, const op_hdr *stop) {
 // The scan resolves render targets without creating images and revives finalized ones at their op (vk_texture_revive);
 // a chunk, which the scan is ahead of, asks for a texture slot as of its own op (VkExec.pos, vk_exec_replay_pos).
 // A texture that has no entry yet is made by the chunk that reaches it, and only that chunk has its position: its
-// content from a live texture at the storage (vk_texture.c alias_copy) goes at that op. A later chunk sampling it first
+// content from a live texture at the storage (vk_texfirst.c vkf_take) goes at that op. A later chunk sampling it first
 // would follow another texture at the storage or copy over what the earlier chunk renders, so the chunks after the
 // first use wait until that chunk is recorded (SC.holds). TotK makes a few such targets a frame: thumbnails, and depth
 // targets whose size follows the camera; a wrong one darkened the whole scene for some frames.

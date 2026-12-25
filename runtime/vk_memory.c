@@ -478,7 +478,7 @@ static void pool_fini(const pool_t *p, int queued) {
     // The record, its buffers and its memory outlive the submission being recorded, of any pool kind. The wait above
     // covers submitted work only. With the synchronous replay another game thread may be recording right now, and that
     // recording may already name this pool: a mirrored pool's sync copies and write-backs, an import pool's buffer
-    // through a texture upload or a released cache entry (vk_texture.c slot_resolve), a physical pool's memory under
+    // through a texture upload or a released cache entry (vk_texture.c shown_at), a physical pool's memory under
     // the images vk_texture_range_gone just deferred to that submission. The game frees a pool only once its own GPU
     // work is done, so only the port's work can name it. Freed here, the submission ran with freed memory. A shadow
     // with a deferred copy (TOTK_SHADOW_DEFER) is named by the queue (dq) until the prologue of that submission.
@@ -4897,7 +4897,7 @@ static void defer(int kind, uint64_t handle, VmaAllocation alloc, uint64_t min_t
     if (ndead == cap_dead) grow((void **)&dead, &cap_dead, sizeof *dead);
     // The open batch may record into the object: it counts as the newest user. The GPU must also be past every
     // submission that names it, including the one being recorded, which may name it and is not submitted yet:
-    // vk_texture.c slot_resolve hands a draw a released entry, and entry_of, sweep_released and the VRAM pressure drop
+    // vk_texture.c shown_at hands a draw a released entry, and entry_of, the sweep of vk_texage.c and the VRAM pressure drop
     // destroy released entries. tl_noted is that submission's value from the start of its recording (vk_sync.c
     // vk_sync_submit), whichever thread destroys the object. With the synchronous replay a game thread finalizing a
     // texture (vk_backend.c vk_be_texture_release) destroys entries while another game thread records; stamped with

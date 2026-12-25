@@ -29,6 +29,7 @@ enum { LATELY = 16 };       // frames within which a returned target is one the 
 typedef struct VkbShot {
     uint64_t value, frame;   // the submission that writes it, the frame of the draw
     uint32_t gen;            // the storage's page generation at the draw; 0: something else wrote the image as well
+    uint8_t old;             // the game wrote into the image since (vkb_edited)
     int n;
     VktRead r[];             // one for each level and layer
 } VkbShot;
@@ -44,7 +45,7 @@ static uint64_t shots_due;     // the newest value that drew something a shot is
 static VkbItem *with_shots;
 
 // What was returned lately, by address: the game makes its textures anew all the time.
-static struct { uint64_t addr, frame; } lately[64];
+static struct { uint64_t addr, until; } lately[64];
 
 static struct {
     int ready, exact, whole_gobs, shots, lag;
@@ -107,7 +108,7 @@ int vkb_holds_newest(const VkbItem *i) { return i->ahead && !rewritten(i); }
 
 static int returned_lately(uint64_t addr, uint64_t frame) {
     for (size_t k = 0; k < sizeof lately / sizeof *lately; k++)
-        if (lately[k].addr == addr) return lately[k].frame + LATELY >= frame;
+        if (lately[k].addr == addr) return lately[k].until >= frame;
     return 0;
 }
 
@@ -115,9 +116,9 @@ static void note_returned(uint64_t addr, uint64_t frame) {
     size_t at = 0;
     for (size_t k = 0; k < sizeof lately / sizeof *lately; k++) {
         if (lately[k].addr == addr) { at = k; break; }
-        if (lately[k].frame < lately[at].frame) at = k;
+        if (lately[k].until < lately[at].until) at = k;
     }
-    lately[at].addr = addr, lately[at].frame = frame;
+    lately[at].addr = addr, lately[at].until = frame + LATELY;
 }
 
 // ---------------------------------------------------------------- the list
@@ -241,7 +242,7 @@ static int shot_put(const VkbItem *i, const VkbShot *z) {
 static int follows(const VkbItem *i, uint64_t value) { return i->returned && value <= i->returned + KEEP_UP; }
 
 // The newest shot has the newest texels.
-static int shot_current(const VkbItem *i) { return i->shot[0] && i->shot[0]->value == i->value && i->value == i->written; }
+static int shot_current(const VkbItem *i) { return i->shot[0] && !i->shot[0]->old && i->shot[0]->value == i->value && i->value == i->written; }
 
 void vkb_record(VkCommandBuffer cb, uint64_t value) {
     if (!cb || __atomic_load_n(&shots_due, __ATOMIC_ACQUIRE) < value) return;
@@ -260,7 +261,7 @@ void vkb_record(VkCommandBuffer cb, uint64_t value) {
         if (i->shot[0] && i->shot[0]->value > vk_sync_fence_done()) shot_free(i->shot[0]), i->shot[0] = NULL;
         if (!i->shot[0]) i->shot[0] = shot_new(i);
         VkbShot *z = i->shot[0];
-        z->value = value, z->frame = i->frame, z->gen = i->written == value ? i->gen : 0;
+        z->value = value, z->frame = i->frame, z->old = 0, z->gen = i->written == value ? i->gen : 0;
         if (!z->n) continue;
         if (!open++) vkt_wait(cb, VKT_ANY, VKT_COPY_READ);
         shot_copy(cb, i, z);
@@ -307,6 +308,10 @@ void vkb_stored(VkbItem *i) {
     uint64_t value = vk_exec_recording_fence();
     if (i->shot[0] && i->shot[0]->value < value) i->shot[0]->gen = 0;   // a later draw does not make that shot whole again
     stamp(i, value);
+}
+
+void vkb_edited(VkbItem *i) {
+    if (i->shot[0]) i->shot[0]->old = 1, i->shot[0]->gen = 0;
 }
 
 void vkb_gone(VkbItem *i) {

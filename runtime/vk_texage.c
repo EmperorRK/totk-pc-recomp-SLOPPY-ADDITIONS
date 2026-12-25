@@ -3,7 +3,7 @@
 // Two kinds go without loss.
 //   Taken over: the game has placed another texture on the storage since, so on the Switch the texels are gone as well.
 //     It must be released for TAKEN_MS and unused by draws for QUIET submissions, for a slot of a finalized texture may
-//     still show it (vk_texture.c slot_resolve). In a field the game took 19000 back within a second, 2 later than that
+//     still show it (vk_texture.c shown_at). In a field the game took 19000 back within a second, 2 later than that
 //     and none after 30 seconds, while 1.9 of the 2.0 GiB they held were leftovers of this kind.
 //   Refilled: the CPU wrote the content and the storage still has it. It costs an upload, so it must be released for
 //     REFILL_MS: without a wait a fight made 500 of them anew in 10 seconds.

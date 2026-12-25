@@ -26,6 +26,7 @@ typedef struct VkbItem {
 
 void vkb_drawn(VkbItem *i, int mirrored);    // by the submission being recorded
 void vkb_stored(VkbItem *i);                 // the same for a shader's or a compute pass's writes: the storage stays behind
+void vkb_edited(VkbItem *i);                 // the game's WriteTexels went into the image: no copy made before has it
 int vkb_holds_newest(const VkbItem *i);      // the storage lacks its texels, and the CPU wrote nothing there since
 void vkb_gone(VkbItem *i);
 

@@ -222,7 +222,7 @@ const GfxShader *vk_cel_with_marks(const GfxShader *s);   // material variant of
 void vk_present_flip(void);
 int vk_present_is_immediate(void);   // the swapchain's actual mode after any fallback
 // 1 when a present submission whose blit may still run reads img (its fence not yet waited for and the timeline short
-// of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c destroy_tex asks it.
+// of the value after it); *frame gets that present's frame. Lock-free: vk_texture.c tex_drop asks it.
 int vk_present_reads(VkImage img, uint64_t *frame);
 void vk_present_fault_log(void);   // vk_device_fault_report: the present slots' sources and fences, lock-free
 void vk_sync_stall_log(void);      // vk_device_fault_report: how long the timeline made no progress
@@ -532,10 +532,10 @@ uint64_t vk_upload_flush(int wait);
 // Deferred destruction: freed once the upload batches recorded so far and the timeline value last noted have completed.
 void vk_defer_image(VkImage img, VmaAllocation alloc);   // alloc NULL: vkDestroyImage only
 void vk_defer_view(VkImageView view);
-void vk_exec_image_gone(VkImage image);   // destroy_tex, texture lock held: the replay's views of image go with it
+void vk_exec_image_gone(VkImage image);   // tex_drop, texture lock held: the replay's views of image go with it
 void vk_defer_buffer(VkBuffer buf, VmaAllocation alloc);
 // free(p) once the GPU is past the submission being recorded, like the deferrals above: host records that a recording
-// may still read through a pointer taken before another thread dropped them (vk_texture.c destroy_tex).
+// may still read through a pointer taken before another thread dropped them (vk_texture.c tex_drop).
 void vk_defer_free(void *p);
 // Device-local scratch for the upload batch (storage, transfer src and dst), from a pool of its own (vk_memory.c).
 VkResult vk_scratch_buffer(VkDeviceSize size, VkBuffer *buf, VmaAllocation *alloc);
@@ -641,7 +641,7 @@ typedef struct {
     uint8_t matl_map;              // 1 + its material map (vk_matlayer.h vk_matlayer_map), 0 none; set with it
     uint8_t item;                  // what vk_itemtype_of_id says about it: its type and picked level, as of item_gen
     uint32_t item_gen;             // vk_itemtype_gen when item was looked up (vk_texture_item_locked), 0 not since the upload
-    uint8_t gone;                  // the entry was dropped (vk_texture.c destroy_tex, under the texture lock): image and
+    uint8_t gone;                  // the entry was dropped (vk_texture.c tex_drop, under the texture lock): image and
                                    // record live until the submission being recorded is done, and nothing may be cached
                                    // by its image handle, which the driver can hand out again after that
 } VkTexImage;
@@ -725,7 +725,7 @@ uint64_t vk_texture_dirty_fence(uint64_t addr, uint64_t size);   // newest recor
 void vk_texture_write_back(uint64_t addr, uint64_t size);   // writes those images back into their storage (waits)
 void vk_texture_range_gone(uint64_t lo, uint64_t size, VmaAllocation alloc);   // vk_pool_fini: drop the images there
 void vk_texture_stats(uint64_t *images, uint64_t *uploads, uint64_t *reuploads);
-// Entries now, live and released (TextureFinalize, kept until sweep_released), with the bytes of their own memory
+// Entries now, live and released (TextureFinalize, kept until vk_texage.c lets them go), with the bytes of their own memory
 // (images not bound into pool memory).
 typedef struct { uint64_t live, released, own_live, own_released, bytes_live, bytes_released; } VkTexCensus;
 void vk_texture_census(VkTexCensus *s);

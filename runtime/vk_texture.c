@@ -1,18 +1,17 @@
-// Vulkan textures of the graphics layer: a VkImage cache keyed by storage
-// GPU address plus descriptor, uploads again when page write generations (vk_memory.c) show the storage written,
-// ReadTexels / WriteTexels, the texture descriptor slots. The kind of image and its
-// memory: vk_teximage.c; where texels lie: vk_texcopy.c; moving them: vk_texmove.c; what the GPU drew back into
-// memory: vk_texback.c; samplers: vk_sampler.c.
+// The game's textures as Vulkan images: which image stands for a texture object, when it needs the storage's texels again,
+// and what a slot of the texture pool shows.
 //
-// Behaviour ported from MacNativeGames games/totk/third_party/d2r_gfx/gfx/nvn @ b75be8cf (MIT, Copyright (c) 2026
-// jhaizhou; origin d2r-mobile): which textures mirror their pool memory (nvn_mtl.m tex_mirrored, 3347-3362), the
-// "GPU-owned" rule that stops re-uploads once the GPU rendered into a mirrored texture (nvn_mtl.m tex_mtl, 3366-3372),
-// and the live texture at a storage address that a slot of a finalized texture follows (hle_nvn.c:373-393).
+// A texture is a description of bytes in memory, and several descriptions of the same bytes live side by side: a target and
+// its sRGB twin, the targets of one frame on the storage of another's, a map read through other components. Each description
+// gets an image. So everything here hangs on the storage address (Place): the images there, and the slots that name a texture
+// there. What the bytes would show on the Switch through a description that has no image of its own is worked out among
+// them (shown_at, entry_of).
 //
-// Every image lives in VK_IMAGE_LAYOUT_GENERAL. Uploads are recorded into the upload batch of vk_memory.c; the replay
-// submits it (vk_upload_flush) before a submission that samples the textures.
-#include <math.h>
-#include <stdarg.h>
+// The rest is elsewhere. The kind of image and its memory: vk_teximage.c. Its first moment: vk_texfirst.c. Where texels lie, and
+// their way in and out: vk_texcopy.c, vk_texmove.c. What the GPU drew, back into memory: vk_texback.c. Which released
+// ones go: vk_texage.c. Samplers: vk_sampler.c. All images stay in VK_IMAGE_LAYOUT_GENERAL. Uploads go into the batch of vk_memory.c,
+// which the replay submits before what samples them (vk_upload_flush).
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,152 +24,247 @@
 #include "nvn_tex.h"
 #include "tex.h"
 #include "vk.h"
+#include "vk_exec.h"
 #include "vk_itemtype.h"
 #include "vk_matlayer.h"
 #include "vk_sampler.h"
 #include "vk_texage.h"
 #include "vk_texback.h"
+#include "vk_texfirst.h"
 #include "vk_teximage.h"
 #include "vk_texmove.h"
-#include "vk_exec.h"
 #include "platform/platform.h"
 
-typedef struct {
-    uint64_t addr;
-    nvn_texdesc d;
-    uint8_t has_layout, layout[8], pad[7];
-} TexKey;
+// A place in a chunked replay, whose chunks are recorded at the same time: an op of a submission. NOW: outside of one, or the
+// state all chunks agree on.
+typedef struct { uint32_t submit, op; } Moment;
+#define NOW UINT32_MAX
 
 typedef struct Tex {
-    VkTexImage pub;               // first: vk_texture_get hands out &pub
-    TexKey key;
-    tex_t t;                      // the newest texture object seen with this key
+    VkTexImage pub;               // first: callers hold &pub
+    tex_t t;                      // the newest texture object of this description
     TexVkFormat f;
-    VmaAllocation alloc;          // own memory; NULL when bound into pool memory
-    VmaAllocation bound_to;       // the pool memory it is bound into
-    uint32_t wgen;                // page generation of the last upload check
-    VkaItem age;                  // released or not, and its place in line (vk_texage.h); age.bound: submit_epoch of the
-                                  // last check from a draw binding
-    int uploaded;
-    uint32_t rev_epoch, rev_pos;  // the state scan made it live in that submission at that op (vk_texture_revive)
-    uint32_t own_epoch, own_pos;  // a chunk made it GPU-owned in that submission at that op (vk_texture_gpu_written)
-    uint32_t n_up;                // uploads of this entry (vk_texture_debug)
-    int last_ch;                  // last vk_mem_changed result of make_fresh: 1 written, 0 clean, -1 not tracked
-    struct Tex *next_at;          // other entries at the same storage address
-    uint64_t wr_seq;              // order of the newest GPU write into its image among all entries (gpu_written_seq),
-                                  // or of the one whose content alias_copy took; 0: never written by the GPU
-    VkbItem back;                 // the GPU's writes, and what the storage lacks of them (vk_texback.h)
+    VmaAllocation own, pool;      // the image's memory: its own, or the pool's it lies on
+    struct Place *place;
+    struct Tex *next;             // at the same place, newest first
+    int at;                       // in texs
+    uint8_t filled;               // it was uploaded once, or got its texels from another image
+    uint32_t seen;                // the page generation of the storage it was last compared with
+    int change;                   // what that compare said: 1 written, 0 not, -1 not tracked (vk_texture_debug)
+    uint32_t fills;
+    Moment revived;               // the replay's scan took it back into use there (vk_texture_revive)
+    Moment drawn;                 // a chunk drew into it for the first time there
+    uint64_t newest;              // order of the last GPU write to its texels among all textures, 0 none
+    VkaItem age;                  // released or not; age.bound: the submission of the last look at the storage for a draw
+    VkbItem back;                 // the GPU's writes, and whether the storage has them
 } Tex;
 
-// A slot keeps what vk_texture_by_id resolved for it, so a draw binding skips the key lookup and the address chain: the
-// entry (ce), valid while the generation of its address (agen) is still cgen, the view and has_view handed out with it,
-// and the submit_epoch of the last freshness check through the slot (cepoch). Hot fields first: a lookup that hits
-// touches one or two cache lines.
+typedef struct Place {
+    uint64_t addr;
+    Tex *tex;
+    int slot;                     // the first of the slots that name a texture here, -1 none
+    uint32_t revived;             // the last submission whose scan revived a texture here
+} Place;
+
+// A texture slot of the game's descriptor pool. The answer to a lookup stays with it until something changes at the place.
 typedef struct {
-    struct Tex *ce;               // NULL: nothing cached (registered since, or never resolved)
-    uint32_t cgen;                // agen of the slot's address when ce was resolved
-    uint32_t cepoch;
-    view_t cview;
-    uint8_t chas_view, used, has_view;
-    view_t v;
+    Place *place;                 // NULL: never registered
+    Tex *shows;                   // the answer, NULL when it has to be worked out
+    view_t shown;                 // the view that goes with it
+    uint8_t has_shown, has_view;
+    int next, prev;               // slots at the same place, -1 none
+    view_t view;                  // as registered
     tex_t t;
-} TexSlot;
-static PlatRMutex tex_lock;
-static PlatOnce tex_once = PLAT_ONCE_INIT;
-static nvn_hmap by_key = {.klen = sizeof(TexKey)};
-static nvn_hmap by_addr = {.klen = 8};
-static TexSlot *tslots;
-static int ntslots;
-static uint64_t n_uploads, n_reuploads;
-// Re-uploads since the last perf line (tex_lock): all, and those of textures a WriteTexels wrote since their last upload.
-// TOTK_TEX_ALIAS (default on; =0: a new image over live storage starts empty): a new descriptor over the storage of a
-// live image that the GPU wrote gets that image's content (alias_copy). Counts since the last log line.
-static int tex_alias = -1;
-static uint64_t n_alias_copied, n_alias_upload, n_alias_uninit;
-static uint32_t submit_epoch = 1;   // bumped per queue submit: draw bindings check a texture's storage once per submit
-static uint64_t gpu_written_seq;   // GPU writes into any texture so far: Tex.wr_seq
-// Bumped whenever the entry a slot resolves to can change: an entry created or destroyed, released or taken back into
-// use (the slot lookup and the follow of a finalized slot read only by_key, by_addr and the released flags).
-static uint32_t tex_gen = 1;
-// Bumped with tex_gen and whenever a slot is registered: what vk_texture_by_id returns for any slot may have changed.
+} Slot;
+
+// What threads may ask about a slot without the lock.
+typedef struct {
+    uint64_t token;               // a new number whenever the slot may show something else, 0: never registered
+    uint32_t checked;             // the submission in which its texture was compared with the storage
+    uint32_t moves;               // the last submission in which the answer depends on the op
+} Says;
+
+enum { SLOTS = 1 << 20, BLOCK = 1024 };
+static Slot *blocks[SLOTS / BLOCK];   // slots stay where they are
+static int nslots;                    // the highest registered + 1
+static Says *says;
+static uint64_t serial = 1;           // of tokens
+static uint64_t own_serial = 1;       // the token of our own images (vk_texture_own_changed)
 static uint32_t slots_gen = 1;
-static uint64_t n_checks;    // draw-binding storage checks (make_fresh_snap) since the last perf line
-// tex_gen per storage address (hashed): a slot resolves through the entries at its own address only (slot_resolve), so
-// a slot's resolution stays valid while its address's generation does. TotK finalizes and initializes transient
-// textures every frame: about 90 tex_gen and 160 slots_gen bumps per frame in the monsters fight, one every 16 draws,
-// which emptied every cache keyed on the global generations.
-#define AGEN_N 4096
-static uint32_t agen[AGEN_N];
-static uint32_t arev[AGEN_N];   // per storage address (hashed): the submit_epoch of the state scan's last revival there
-// Per slot id, for vk_texture_slot_token without the lock: the registration serial (bits 16-47; 0: never registered)
-// and the address generation index (bits 0-15), one word so a reader gets a consistent pair. Fixed-size (slot ids are
-// 20 bits), unlike tslots, which moves when it grows.
-static uint64_t *sinfo;
-static uint32_t *sepoch;   // per slot: the submit_epoch its entry was checked in (vk_texture_slot_checked), 0 none
-static uint32_t reg_serial;
+static uint32_t submit = 1;           // counts the submissions: a texture's storage is looked at once in each
 
-static uint32_t agen_idx(uint64_t addr) { return (uint32_t)(addr * 0x9E3779B97F4A7C15ull >> 52); }
+static nvn_hmap places = {.klen = 8};
+static Tex **texs;
+static int ntexs, room;
+static uint64_t writes;               // Tex.newest
+static int take_over = -1;            // TOTK_TEX_ALIAS
 
-// slots_gen is read without the lock (vk_texture_slots_gen), and the replay's per-slot memos (vk_exec_draw.c
-// slot_still) take "generation moved, slot token unchanged" as "this slot still resolves the same" and stamp the new
-// generation into the memo. So a writer publishes the slot token parts it changes (sinfo, agen) first and the generation
-// last, with release order: a reader that loads the new generation (acquire) also sees the new token. Bumped the other
-// way round, a reader between the two stores saw the new generation with the old token, stamped its stale answer (a
-// view of the slot's old texture, an old texture type) as current, and kept it until the next bump, across
-// submissions too. Callers hold tex_lock, the only writer.
-static void slots_gen_publish(void) { __atomic_store_n(&slots_gen, slots_gen + 1, __ATOMIC_RELEASE); }
+static struct { uint64_t uploads, again, looks, taken, filled, empty, saved; } stat;
+static _Thread_local uint32_t uploads_here;
 
-static void tex_gen_bump(uint64_t addr) {
-    if (!++tex_gen) tex_gen = 1;
-    uint32_t *g = &agen[agen_idx(addr)];
-    __atomic_store_n(g, *g + 1, __ATOMIC_RELEASE);
-    slots_gen_publish();   // after agen: see slots_gen_publish
-    vk_bind_epoch_bump();   // after the generation it covers
-}
+// ---------------------------------------------------------------- the lock
+static PlatRMutex tex_lock;
+static PlatOnce once = PLAT_ONCE_INIT;
+static volatile int32_t ready;
+static _Thread_local int holds;       // how often this thread has it (entry_of)
+static _Thread_local uint32_t let_go; // how often entry_of gave it away on this thread
 
-static volatile int32_t tex_ready;
 static void drop_released(VkaItem *i);
-static void tex_init(void *p) {
+static void init(void *p) {
     (void)p;
     vka_init(drop_released);
-    __atomic_store_n(&tex_ready, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&ready, 1, __ATOMIC_RELEASE);
 }
-static _Thread_local int tex_depth;   // how often this thread holds tex_lock (entry_of releases it for a wait)
-static _Thread_local uint32_t tex_settles;   // entry_of waits of this thread (vk_texture_by_id_locked)
+
 static void lock(void) {
-    if (!__atomic_load_n(&tex_ready, __ATOMIC_ACQUIRE)) plat_once(&tex_once, tex_init, NULL);
+    if (!__atomic_load_n(&ready, __ATOMIC_ACQUIRE)) plat_once(&once, init, NULL);
     plat_rmutex_lock(&tex_lock);
-    tex_depth++;
+    holds++;
 }
+
+// For what the game's threads call: how long another thread's upload or GPU wait held them up goes into the `waits:` line.
+static void lock_timed(void) {
+    if (__atomic_load_n(&ready, __ATOMIC_ACQUIRE) && plat_rmutex_trylock(&tex_lock)) {
+        holds++;
+        return;
+    }
+    uint64_t t = plat_now_ns();
+    lock();
+    vk_wait_note(VKW_TEX, plat_now_ns() - t);
+}
+
 static void unlock(void) {
-    tex_depth--;
+    holds--;
     plat_rmutex_unlock(&tex_lock);
 }
-// vk_texture_register and vk_texture_release, which game threads reach from nvnTexturePoolRegisterTexture,
-// nvnTextureFinalize and a re-initialize: a lock another thread holds (through an upload or a GPU wait) is timed for the
-// `waits:` line (VKW_TEX). An uncontended take costs what lock() does.
-static void lock_counted(void) {
-    if (!__atomic_load_n(&tex_ready, __ATOMIC_ACQUIRE)) plat_once(&tex_once, tex_init, NULL);
-    if (!plat_rmutex_trylock(&tex_lock)) {
-        uint64_t t0 = plat_now_ns();
-        plat_rmutex_lock(&tex_lock);
-        vk_wait_note(VKW_TEX, plat_now_ns() - t0);
+
+void vk_texture_lock(void) { lock(); }
+void vk_texture_unlock(void) { unlock(); }
+
+// ---------------------------------------------------------------- places and slots
+static Slot *slot_at(int id) {
+    if (id < 0 || id >= SLOTS || !blocks[id / BLOCK]) return NULL;
+    Slot *s = &blocks[id / BLOCK][id % BLOCK];
+    return s->place ? s : NULL;
+}
+
+static Place *place_at(uint64_t addr) { return nvn_hm_get(&places, &addr); }
+
+static Place *place_make(uint64_t addr) {
+    Place *p = place_at(addr);
+    if (p) return p;
+    if (!(p = malloc(sizeof *p))) rt_fatal("vk: out of memory for a texture");
+    *p = (Place){.addr = addr, .slot = -1};
+    nvn_hm_put(&places, &addr, p);
+    return p;
+}
+
+static void place_left(Place *p) {
+    if (p->tex || p->slot >= 0) return;
+    nvn_hm_del(&places, &p->addr);
+    free(p);
+}
+
+// Whoever keeps an answer (vk_shader_sel.c, vk_texdesc.c) goes by "the generation moved but not the slot's token: still good" and
+// notes the new generation. So the tokens go first and the generation after them. The other way round, a reader in between
+// kept the old image under the new generation until the next change.
+static void announce(void) {
+    __atomic_store_n(&slots_gen, slots_gen + 1, __ATOMIC_RELEASE);
+    vk_bind_epoch_bump();
+}
+
+static void slot_forget(int id) {
+    blocks[id / BLOCK][id % BLOCK].shows = NULL;
+    __atomic_store_n(&says[id].checked, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&says[id].token, ++serial, __ATOMIC_RELEASE);
+}
+
+// A texture came or went at the place, or is in use again or no longer: its slots may show something else.
+static void place_changed(const Place *p) {
+    if (p->slot < 0) return;
+    for (int id = p->slot; id >= 0; id = blocks[id / BLOCK][id % BLOCK].next) slot_forget(id);
+    announce();
+}
+
+void vk_texture_register(int id, const tex_t *t, const view_t *v) {
+    if (id < 0 || id >= SLOTS) rt_fatal("vk: texture slot %d out of range", id);
+    lock_timed();
+    Slot **b = &blocks[id / BLOCK];
+    if (!*b && !(*b = calloc(BLOCK, sizeof **b))) rt_fatal("vk: out of memory for texture slots");
+    if (!says) {
+        Says *all = calloc(SLOTS, sizeof *all);
+        if (!all) rt_fatal("vk: out of memory for texture slots");
+        __atomic_store_n(&says, all, __ATOMIC_RELEASE);
     }
-    tex_depth++;
+    Slot *s = &(*b)[id % BLOCK];
+    Place *p = place_make((uintptr_t)t->mem), *was = s->place;
+    if (was != p) {
+        if (was) {
+            if (s->prev >= 0) blocks[s->prev / BLOCK][s->prev % BLOCK].next = s->next;
+            else was->slot = s->next;
+            if (s->next >= 0) blocks[s->next / BLOCK][s->next % BLOCK].prev = s->prev;
+            place_left(was);
+        }
+        s->prev = -1, s->next = p->slot;
+        if (p->slot >= 0) blocks[p->slot / BLOCK][p->slot % BLOCK].prev = id;
+        p->slot = id;
+        s->place = p;
+    }
+    s->t = *t;
+    s->has_view = v != NULL;
+    s->view = v ? *v : (view_t){0};
+    if (id >= nslots) nslots = id + 1;
+    __atomic_store_n(&says[id].moves, p->revived, __ATOMIC_RELEASE);
+    slot_forget(id);
+    announce();
+    unlock();
 }
 
-static uint32_t umax(uint32_t a, uint32_t b) { return a > b ? a : b; }
-static uint32_t mip(uint32_t v, unsigned lv) { return umax(v >> lv, 1); }
+uint32_t vk_texture_slots_gen(void) { return __atomic_load_n(&slots_gen, __ATOMIC_ACQUIRE); }
+uint32_t vk_texture_epoch(void) { return __atomic_load_n(&submit, __ATOMIC_RELAXED); }
 
-static void make_key(const tex_t *t, TexKey *k) {
-    memset(k, 0, sizeof *k);
-    k->addr = (uintptr_t)t->mem;
-    k->d = t->d;
-    k->has_layout = t->has_layout;
-    memcpy(k->layout, t->layout, 8);
+static const Says *says_of(int id) {
+    const Says *all = __atomic_load_n(&says, __ATOMIC_ACQUIRE);
+    return all && id >= 0 && id < SLOTS ? &all[id] : NULL;
 }
 
-// Keys equal apart from the descriptor's swizzle selectors: the same storage, format and geometry.
+// An image of ours behind a handle that names no slot (vk_matlayer.h VK_MATL_SUN_ID) was made anew.
+void vk_texture_own_changed(void) {
+    lock();
+    __atomic_add_fetch(&own_serial, 1, __ATOMIC_RELEASE);
+    announce();
+    unlock();
+}
+
+uint64_t vk_texture_slot_token(int id) {
+    if (id == VK_MATL_SUN_ID) return __atomic_load_n(&own_serial, __ATOMIC_ACQUIRE);
+    const Says *s = says_of(id);
+    return s ? __atomic_load_n(&s->token, __ATOMIC_ACQUIRE) : 0;
+}
+
+int vk_texture_slot_checked(int id) {
+    const Says *s = says_of(id);
+    return s && __atomic_load_n(&s->checked, __ATOMIC_ACQUIRE) == vk_texture_epoch();
+}
+
+int vk_texture_slot_moves(int id) {
+    const Says *s = says_of(id);
+    return s && __atomic_load_n(&s->moves, __ATOMIC_ACQUIRE) == vk_texture_epoch();
+}
+
+// ---------------------------------------------------------------- descriptions
+static uint32_t mip(uint32_t v, unsigned lv) { return v >> lv ? v >> lv : 1; }
+
+static int same_layout(const tex_t *a, const tex_t *b) { return a->has_layout == b->has_layout && !memcmp(a->layout, b->layout, sizeof a->layout); }
+static int same(const tex_t *a, const tex_t *b) { return !memcmp(&a->d, &b->d, sizeof a->d) && same_layout(a, b); }
+
+// The same but for the order of the components.
+static int same_texels(const tex_t *a, const tex_t *b) {
+    nvn_texdesc d = a->d;
+    d.swizzle_r = b->d.swizzle_r, d.swizzle_g = b->d.swizzle_g, d.swizzle_b = b->d.swizzle_b, d.swizzle_a = b->d.swizzle_a;
+    return !memcmp(&d, &b->d, sizeof d) && same_layout(a, b);
+}
+
 // The colour format without its sRGB decode: a target and its sRGB view share one texel layout (slot_resolve).
 static int linear_format(int f) {
     switch (f) {
@@ -189,230 +283,8 @@ static void selectors(const nvn_texdesc *d, uint8_t out[4]) {
     memcpy(out, named[0] | named[1] | named[2] | named[3] ? named : usual, 4);
 }
 
-static int same_but_swizzle(const TexKey *a, const TexKey *b) {
-    TexKey x = *a, y = *b;
-    x.d.swizzle_r = x.d.swizzle_g = x.d.swizzle_b = x.d.swizzle_a = 0;
-    y.d.swizzle_r = y.d.swizzle_g = y.d.swizzle_b = y.d.swizzle_a = 0;
-    return !memcmp(&x, &y, sizeof x);
-}
-
-// ---------------------------------------------------------------- images
-// UNDEFINED -> GENERAL; new depth / stencil images start cleared (LAS textures.c: the game copies depth
-// without stencil, and the stencil of those images must not be whatever the memory held).
-// The transition (with the depth clear after it) runs in the upload batch, ahead of the submission being recorded, and
-// first waits for all earlier work on the queue: the new image's memory may be pool memory other targets share, or
-// memory a released image had, and earlier passes may still use it. With no source stage, NVIDIA drivers ran it while
-// those passes were still on the GPU, and the targets they left for later passes came back as tile-sized blocks of
-// garbage: when Ascend starts or the ability wheel closes, new targets are made, and the half-size lighting buffer
-// flashed the scene purple and white for a frame or two.
-static void init_image(Tex *e, VkCommandBuffer cb) {
-    VkImageMemoryBarrier2 ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                                .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
-                                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                .image = e->pub.image, .subresourceRange = {e->pub.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS}};
-    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &ib};
-    vkCmdPipelineBarrier2(cb, &di);
-    if (e->f.depth || e->f.stencil) {
-        VkClearDepthStencilValue zero = {0.0f, 0};
-        VkImageSubresourceRange rg = {e->pub.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
-        vkCmdClearDepthStencilImage(cb, e->pub.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &rg);
-        vkt_wait(cb, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VKT_ANY);
-    } else if (vk_fix_zero() && !e->bound_to && !e->pub.mirrored && !vkx_block_format(e->f.vk)) {
-        // GPU-only storage that got memory of its own starts at zero, as the pool it stands for (vk_memory.c
-        // alloc_physical). Images aliasing pool memory are not cleared: that would erase what other textures rendered
-        // there; mirrored images are uploaded from their storage on first use.
-        VkClearColorValue zero = {0};
-        VkImageSubresourceRange rg = {e->pub.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
-        vkCmdClearColorImage(cb, e->pub.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &rg);
-        vkt_wait(cb, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VKT_ANY);
-    }
-}
-
-// A one-stream replay split into parts (vk_exec.c maybe_split) submits the upload batch ahead of the part being
-// recorded, but after the parts of the same submission already on the queue. A new image's first transition there
-// lands after what those parts rendered, not ahead of the whole submission as without parts: a new depth image is
-// cleared to zero there (init_image), and some drivers initialise compression metadata in the transition itself (AMD's
-// Windows driver zeroed 97% of a live RGBA16F 800x448 image that way). Both wipe the images sharing the new image's
-// pool memory. On a GTX 1080 Ti a half-resolution RGBA16F target rendered in one part and read in the next came back
-// with black blocks (issue #168); with no parts, or with that target in its own memory, it never did. At New Serenne
-// Stable with a part every 8 draws, an RTX 4090 saw 130 of 400 such images changed, the bytes zeroed.
-// So the transition keeps the content of the colour images at the same pool memory that the submission wrote: they
-// are copied out before it and back after it, in the same batch, which leaves them as the submission without parts
-// had them (its transition came before those writes). Images only earlier submissions wrote lose their content in
-// both cases, as before.
-enum { KEEP_MAX = 8 };
-typedef struct { VkImage img; VkBuffer buf; VkBufferImageCopy *g; uint32_t n; } Kept;
-static uint64_t n_kept_imgs, n_kept_imgs_bytes;
-static volatile int32_t n_kept_logged;
-
-// Copies of the first levels and layers of a colour image, one behind the other in a buffer of *bytes. NULL: the
-// image's format stands in for another one, and its blocks have no size to go by.
-static VkBufferImageCopy *whole_copies(const Tex *e, uint32_t levels, uint32_t layers, uint64_t *bytes) {
-    VkcForm f;
-    if (!vkc_form(e->t.d.format, &e->f, &f) || f.stands_in) return NULL;
-    VkcShape s = {e->pub.width, e->pub.height, e->pub.depth, levels, layers};
-    uint32_t n = levels * layers;
-    VkcPart *p = malloc(n * sizeof *p);
-    VkBufferImageCopy *g = malloc(n * sizeof *g);
-    if (!p || !g) rt_fatal("vk: out of memory for the copies of an image");
-    *bytes = vkc_parts(&s, f.image, 1, p);
-    for (uint32_t i = 0; i < n; i++) g[i] = vkc_copy(&p[i], f.image, VK_IMAGE_ASPECT_COLOR_BIT);
-    free(p);
-    return g;
-}
-
-static int keep_shared(Tex *e, VkCommandBuffer cb, Kept *kept) {
-    uint64_t fence = vk_exec_recording_fence();
-    int part = vk_exec_part_mark();
-    if (!e->bound_to || !fence || !part) return 0;
-    VkDevice dev = vk_ctx()->device;
-    VkMemoryRequirements rq;
-    vkGetImageMemoryRequirements(dev, e->pub.image, &rq);
-    uint64_t lo = e->pub.addr, hi = lo + rq.size, bytes = 0;
-    int n = 0;
-    const Tex *first = NULL;
-    for (uint32_t i = 0; i < by_key.cap && n < KEEP_MAX; i++) {
-        Tex *a = by_key.vals[i];
-        // first written in a part already on the queue: one first written in this part has that write after the
-        // batch, and may not have had its first transition yet when it was made in this part (alias_copy records it
-        // inline)
-        if (!a || a == e || a->bound_to != e->bound_to || a->back.written != fence || a->back.part >= part || a->f.depth ||
-            a->f.stencil || a->pub.samples > 1)
-            continue;
-        VkMemoryRequirements ar;
-        vkGetImageMemoryRequirements(dev, a->pub.image, &ar);
-        if (a->pub.addr >= hi || a->pub.addr + ar.size <= lo) continue;
-        Kept k = {.img = a->pub.image, .n = a->pub.levels * a->pub.layers};
-        uint64_t total;
-        if (!(k.g = whole_copies(a, a->pub.levels, a->pub.layers, &total))) continue;
-        if (!(k.buf = vk_exec_inline_buffer(total))) {   // goes with the submission
-            free(k.g);
-            continue;
-        }
-        if (!n) first = a, vkt_wait(cb, VKT_ANY, VKT_COPY_READ);
-        vkCmdCopyImageToBuffer(cb, k.img, VK_IMAGE_LAYOUT_GENERAL, k.buf, k.n, k.g);
-        kept[n++] = k;
-        bytes += total;
-    }
-    if (n) {
-        n_kept_imgs += (uint64_t)n, n_kept_imgs_bytes += bytes;
-        const Tex *a = first;
-        vkx_log(&n_kept_logged, "texture %#llx (%ux%u fmt %#x) made after a part of its submission was submitted: "
-                    "kept %d images at its memory (%.2f MiB), the first %#llx (%ux%u fmt %#x)", (unsigned long long)e->pub.addr,
-                    e->pub.width, e->pub.height, e->t.d.format, n, bytes / 1048576.0, (unsigned long long)a->pub.addr,
-                    a->pub.width, a->pub.height, a->t.d.format);
-    }
-    return n;
-}
-
-static void keep_restore(VkCommandBuffer cb, Kept *kept, int n) {
-    if (!n) return;
-    vkt_wait(cb, VKT_ANY, VKT_COPY_WRITE);
-    for (Kept *k = kept; k < kept + n; k++) {
-        vkCmdCopyBufferToImage(cb, k->buf, k->img, VK_IMAGE_LAYOUT_GENERAL, k->n, k->g);
-        free(k->g);
-    }
-    vkt_wait(cb, VKT_COPY_WRITE, VKT_ANY);
-}
-
-// The first transition of a new image, in the upload batch, which runs ahead of the submission being recorded. A chunk
-// of a chunked replay records it into its own command buffer at its op instead when the image is bound into pool
-// memory: the chunks before it may be on the GPU already, and a clear of the new image (its depth) there would land on
-// what they rendered into the same storage for the chunks after them to read. The inventory and the quick weapon menu
-// render the items' icons into new targets at the storage the frame's other targets share, and a black strip showed
-// right of the quick menu for a frame where its new depth targets were cleared.
-static void init_new(Tex *e) {
-    int reopen = 0;
-    VkCommandBuffer cb = e->bound_to && vk_exec_replay_pos() != UINT32_MAX ? vk_exec_inline_begin(&reopen) : VK_NULL_HANDLE;
-    if (cb) {
-        init_image(e, cb);
-        vk_exec_inline_end(reopen);
-        return;
-    }
-    cb = vk_upload_begin();
-    Kept kept[KEEP_MAX];
-    int n = keep_shared(e, cb, kept);
-    init_image(e, cb);   // its first barrier waits for the copies out
-    keep_restore(cb, kept, n);
-    vk_upload_end();
-}
-
-// The entry for texture t and its image, whose first transition is still to be recorded (init_new, alias_copy).
-static Tex *create_tex(const tex_t *t, const TexKey *k) {
-    static volatile int32_t n_unmapped, n_unsupported;
-    TexVkFormat f;
-    if (!vk_ctx() || t->d.target == NVN_TEXTURE_TARGET_BUFFER) return NULL;
-    if (!tex_vk_format(t->d.format, &f)) {
-        vkx_log(&n_unmapped, "texture format %#x has no Vulkan format: %s", t->d.format, f.reason);
-        return NULL;
-    }
-    if (!tex_vk_format_supported(&f)) {
-        vkx_log(&n_unsupported, "texture format %#x: VkFormat %d lacks features %#x", t->d.format, (int)f.vk, (unsigned)f.need);
-        return NULL;
-    }
-    VkxSpec s;
-    VkxImage im;
-    if (!vkx_create(t, &f, &s, &im)) return NULL;
-    Tex *e = calloc(1, sizeof *e);
-    if (!e) rt_fatal("vk: out of memory for a texture");
-    e->key = *k, e->t = *t, e->f = f;
-    e->alloc = im.own, e->bound_to = im.pool;
-    e->age = (VkaItem){.addr = k->addr, .size = t->L.size, .own = im.own != NULL};
-    e->pub = (VkTexImage){.image = im.image, .format = s.ci.format, .type = s.ci.imageType, .view_type = s.view, .aspect = s.aspect,
-                          .usage = s.usage, .width = s.ci.extent.width, .height = s.ci.extent.height, .depth = s.ci.extent.depth,
-                          .levels = s.ci.mipLevels, .layers = s.ci.arrayLayers, .samples = s.ci.samples, .addr = k->addr,
-                          .alpha_one = f.alpha_one, .mirrored = (uint8_t)vkx_mirrored(t), .bound = im.pool != NULL,
-                          .block_views = s.block_views, .fb_usage = s.loop, .scale = s.scale};
-    memcpy(e->pub.chan, f.chan, sizeof f.chan);
-    selectors(&t->d, e->pub.swz);
-    e->back = (VkbItem){.tex = {&e->pub, &e->t, &e->f}, .addr = k->addr, .size = t->L.size};
-    return e;
-}
-
-static void destroy_tex(Tex *e) {
-    vkb_gone(&e->back);
-    tex_gen_bump(e->key.addr);
-    nvn_hm_del(&by_key, &e->key);
-    Tex *head = nvn_hm_get(&by_addr, &e->key.addr);
-    if (head == e) {
-        if (e->next_at) nvn_hm_put(&by_addr, &e->key.addr, e->next_at);
-        else nvn_hm_del(&by_addr, &e->key.addr);
-    } else {
-        for (Tex *p = head; p; p = p->next_at)
-            if (p->next_at == e) { p->next_at = e->next_at; break; }
-    }
-    vka_gone(&e->age);
-    // Another thread may hold &e->pub, taken under the lock and used after it (vk_texture_get, vk_texture_by_id: render
-    // targets for a whole pass, vk_exec.c resolve_target, vk_texture_storage_bound_locked writes through it). Freed
-    // here, that thread read a stale VkImage from freed memory, made views of it and cached them by that handle. The
-    // record goes with the image, once the submission being recorded is done; gone keeps views of it out of the caches.
-    e->pub.gone = 1;
-    // The image of a present whose blit may still run: deferred frees cover it (vk_memory.c defer stamps at least the
-    // value after the blit), logged so a device loss report shows whether the game does this
-    uint64_t pf;
-    if (vk_present_reads(e->pub.image, &pf)) {
-        static uint64_t n;   // (under the texture lock) logged the 1st, 2nd, 4th, 8th... time
-        n++;
-        if (!(n & (n - 1)))
-            rt_log("vk: texture %#llx freed while the present of frame %llu may still read its image (%llu times)",
-                   (unsigned long long)e->key.addr, (unsigned long long)pf, (unsigned long long)n);
-    }
-    vk_exec_image_gone(e->pub.image);
-    vk_defer_image(e->pub.image, e->alloc);
-    vk_defer_free(e);
-}
-
-static void drop_released(VkaItem *i) { destroy_tex((Tex *)((char *)i - offsetof(Tex, age))); }
-
 // ---------------------------------------------------------------- uploads
-// Uploads made by this thread (vk_texture_uploads_here): TOTK_TEXCHK_PUSH=check tells whether a storage check it ran
-// uploaded.
-static _Thread_local uint32_t tex_uploads_here;
-uint32_t vk_texture_uploads_here(void) { return tex_uploads_here; }
+uint32_t vk_texture_uploads_here(void) { return uploads_here; }
 
 // The content id of a texture the game loaded from a file (VkTexImage.content_id): a hash of one small mip as its bytes
 // lie in the texture's storage, with that mip's size. The storage address, by which the rest of this file knows a
@@ -457,9 +329,9 @@ static void upload(Tex *e) {
     if (!nvn_fmt_bpb(d->format, NULL, NULL) || !t->mem) return;
     uint64_t p0 = perf_begin();
     VktTex x = e->back.tex;
-    vkt_fill(&x, e->uploaded);
-    if (e->uploaded) n_reuploads++, perf_count(PERF_CNT_TEX_REUP);
-    else n_uploads++, perf_count(PERF_CNT_TEX_UP);
+    vkt_fill(&x, e->filled);
+    if (e->filled) stat.again++, perf_count(PERF_CNT_TEX_REUP);
+    else stat.uploads++, perf_count(PERF_CNT_TEX_UP);
     {
         static int idlog = -1;   // TOTK_TEXID_LOG=1 (test): every upload's content id, to check it against the files
         if (idlog < 0) idlog = rt_knob("TEXID_LOG", "0");
@@ -476,9 +348,9 @@ static void upload(Tex *e) {
                    p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
         }
     }
-    e->uploaded = 1;
-    e->n_up++;
-    tex_uploads_here++;
+    e->filled = 1;
+    e->fills++;
+    uploads_here++;
     perf_end(PERF_TEX, p0);
 }
 
@@ -490,245 +362,234 @@ uint8_t vk_texture_item_locked(const VkTexImage *img) {
     if (e->pub.item_gen == g) return e->pub.item;
     unsigned lv;
     uint32_t nb;
-    if (!e->pub.content_id && !e->pub.gpu_owned && e->uploaded) e->pub.content_id = content_id_of(e, &lv, &nb);
+    if (!e->pub.content_id && !e->pub.gpu_owned && e->filled) e->pub.content_id = content_id_of(e, &lv, &nb);
     e->pub.item = vk_itemtype_of_id(e->pub.content_id);
     e->pub.item_gen = g;
     return e->pub.item;
 }
 
-// A mirrored texture is uploaded on first use and again when its storage pages carry a newer write generation.
-static void make_fresh(Tex *e) {
+// ---------------------------------------------------------------- the storage's texels
+// The image gets the texels of the storage, on first use and again after the CPU wrote there, until the GPU draws into it:
+// from then on the image is the newer one. in_draw: a binding of the submission being replayed. All of those see the memory as one
+// look at its start found it (vk_mem_changed_snap), for on the Switch too the GPU reads what the CPU still writes; what the look
+// missed the next submission sees.
+static void refresh(Tex *e, int in_draw) {
     if (!e->pub.mirrored || e->pub.gpu_owned) return;
     uint64_t size = e->t.L.size;
-    if (!e->uploaded) {
-        vk_mem_changed(e->pub.addr, size, 0, &e->wgen);   // resets the write bits before the storage is read
-        upload(e);
-        return;
-    }
-    uint32_t now;
-    int ch = vk_mem_changed(e->pub.addr, size, e->wgen, &now);
-    e->wgen = now;
-    e->last_ch = ch;
-    if (ch) upload(e);   // 1 written, -1 not tracked: both upload again
+    uint32_t since = e->filled ? e->seen : 0;
+    int change = in_draw ? vk_mem_changed_snap(e->pub.addr, size, since, submit, &e->seen) : vk_mem_changed(e->pub.addr, size, since, &e->seen);
+    stat.looks += (uint64_t)in_draw;
+    if (e->filled) e->change = change;
+    if (!e->filled || change) upload(e);
 }
 
-// make_fresh for draw bindings: the page check answers from this submission's write-watch snapshot (vk_memory.c
-// vk_mem_changed_snap) instead of a system call per texture. A write the snapshot of the texture's region missed (made
-// after it, during this replay) keeps its write-watch bit and is caught by the next submission's snapshot.
-static void make_fresh_snap(Tex *e) {
-    if (!e->pub.mirrored || e->pub.gpu_owned) return;
-    uint32_t now;
-    n_checks++;
-    int ch = vk_mem_changed_snap(e->pub.addr, e->t.L.size, e->uploaded ? e->wgen : 0, submit_epoch, &now);
-    e->wgen = now;
-    if (!e->uploaded) { upload(e); return; }
-    e->last_ch = ch;
-    if (ch) upload(e);
+static void refresh_once(Tex *e) {
+    if (e->filled && e->age.bound == submit) return;
+    refresh(e, 1);
+    e->age.bound = submit;
 }
 
-// ---------------------------------------------------------------- aliases (TOTK_TEX_ALIAS)
-// The new entry e can take src's content texel for texel: colour, one sample, the same shape and storage layout, and
-// image formats of one block size.
-static int alias_compatible(const Tex *e, const Tex *src) {
-    const VkTexImage *p = &e->pub, *q = &src->pub;
-    if (e->f.depth || e->f.stencil || src->f.depth || src->f.stencil || p->samples > 1 || q->samples > 1) return 0;
-    if (p->type != q->type || p->width != q->width || p->height != q->height || p->depth != q->depth) return 0;
-    if (e->t.L.size != src->t.L.size || nvn_tex_is_linear(&e->t.d) != nvn_tex_is_linear(&src->t.d)) return 0;
-    VkcForm a, b;
-    return vkc_form(e->t.d.format, &e->f, &a) && vkc_form(src->t.d.format, &src->f, &b) && !a.stands_in && !b.stands_in &&
-           !memcmp(&a.image, &b.image, sizeof a.image);
+int vk_texture_push_base(const VkTexImage *img, uint32_t *wg, uint64_t *addr, uint64_t *size) {
+    const Tex *e = (const Tex *)img;
+    *wg = e->seen, *addr = img->addr, *size = e->t.L.size;
+    if (!img->mirrored || img->gpu_owned) return VK_TEXCHK_NONE;
+    return e->filled ? VK_TEXCHK_REGIONS : VK_TEXCHK_PULL;
 }
 
-// Whether e is live at op pos of a chunked replay: the state scan is ahead of the chunks, and an entry it revived at a
-// later op is still released for this one. Two 4K targets at one address, RGBA8 and R8 with memory of their own, were
-// swapped whenever the scan got past the second's SET_RT before a chunk sampling the storage got its turn, and large
-// parts of the scene flickered. UINT32_MAX: the state now.
-static int live_at(const Tex *e, uint32_t pos) {
-    return !e->age.released && !(e->rev_epoch == submit_epoch && e->rev_pos > pos);
-}
+// ---------------------------------------------------------------- textures
+static int is_later(Moment m, uint32_t op) { return m.submit == submit && m.op > op; }
 
-// src holds content the storage bytes do not, at op pos of a chunked replay (UINT32_MAX: the state now): the GPU wrote
-// it and, for a mirrored texture, it was not written back and the CPU has not rewritten the storage since (the new
-// entry's upload then reads the newer bytes). A chunk at a later op that rendered src first does not count: in replay
-// order that render comes after the new entry's first use.
-static int alias_has_gpu_content(const Tex *src, uint32_t pos) {
-    if (!src->pub.gpu_owned || (src->own_epoch == submit_epoch && src->own_pos > pos)) return 0;
-    return !src->pub.mirrored || vkb_holds_newest(&src->back);
-}
+// In use at op. The scan is ahead of the chunks: what it took back at a later op is still released for this one. Two 4K targets
+// at one address changed places whenever the scan got past the second before a chunk that reads the first had its turn, and
+// large parts of the scene flickered.
+static int is_live(const Tex *e, uint32_t op) { return !e->age.released && !is_later(e->revived, op); }
 
-// Maxwell reads the same bytes through both descriptors: src's content goes into the new image e at the replay's
-// current position, before any later command of the submission uses e. Through a buffer, since bound images share
-// their memory and image copies may not overlap; e leaves UNDEFINED between the two halves, so its first transition
-// cannot clobber src's bytes before they are read. 0 when no replay is recording (e is then not initialised yet).
-static int alias_copy(Tex *e, const Tex *src) {
-    uint32_t levels = e->pub.levels < src->pub.levels ? e->pub.levels : src->pub.levels;
-    uint32_t layers = e->pub.layers < src->pub.layers ? e->pub.layers : src->pub.layers, n = levels * layers;
-    int reopen;
-    VkCommandBuffer cb = vk_exec_inline_begin(&reopen);
-    if (!cb) return 0;
-    uint64_t total;
-    VkBufferImageCopy *rg = whole_copies(e, levels, layers, &total);
-    VkBuffer buf = rg ? vk_exec_inline_buffer(total) : VK_NULL_HANDLE;
-    if (!buf) {
-        free(rg);
-        vk_exec_inline_end(reopen);
-        return 0;
-    }
-    vkt_wait(cb, VKT_ANY, VKT_COPY_READ);
-    vkCmdCopyImageToBuffer(cb, src->pub.image, VK_IMAGE_LAYOUT_GENERAL, buf, n, rg);
-    VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                           .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                           .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT};
-    VkImageMemoryBarrier2 ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-                                .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT, .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                .image = e->pub.image,
-                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS}};
-    VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &mb,
-                           .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &ib};
-    vkCmdPipelineBarrier2(cb, &di);
-    vkCmdCopyBufferToImage(cb, buf, e->pub.image, VK_IMAGE_LAYOUT_GENERAL, n, rg);
-    vkt_wait(cb, VKT_COPY_WRITE, VKT_ANY);
-    vk_exec_inline_end(reopen);
-    free(rg);
-    return 1;
-}
-
-static void entry_live(Tex *e) {
+static void use_again(Tex *e) {
     if (!e->age.released) return;
     vka_back(&e->age);
-    tex_gen_bump(e->key.addr);
+    place_changed(e->place);
 }
 
-// A live colour entry at e's storage of e's size, as of op pos: the new entry may take its content (alias_copy).
-static int alias_candidate(const TexKey *k, const tex_t *t, uint32_t pos) {
-    for (const Tex *p = nvn_hm_get(&by_addr, &k->addr); p; p = p->next_at)
-        if (live_at(p, pos) && !p->f.depth && !p->f.stencil && p->t.L.size == t->L.size) return 1;
-    return 0;
-}
-
-static Tex *entry_of(const tex_t *t) {
-    TexKey k;
-    make_key(t, &k);
-    Tex *e = nvn_hm_get(&by_key, &k);
-    uint32_t pos = vk_exec_replay_pos();
-    // A chunk of a chunked replay makes the entry as of its own op: whether it takes the content of a texture at its
-    // storage (alias_copy) depends on what the chunks before it render there, and those may still be recording on
-    // other threads. Taken from a render they had not recorded yet, the new image got the storage's old bytes instead:
-    // on an RX 7800 XT the grass near Link was missing in 3 of 29 launches with 4 threads (a map texture drawn once
-    // per tile, kept from then on). With a live colour texture of its size at the storage, the chunk waits until the
-    // chunks before it are recorded, the texture lock released for the wait (as often as this thread holds it).
-    if (!e && pos != UINT32_MAX && tex_alias != 0 && alias_candidate(&k, t, pos) && vk_exec_chunk_behind()) {
-        tex_t own = *t;   // t may point into tslots, which a registration moves while the lock is released
-        t = &own;
-        int d = tex_depth;
-        for (int i = 0; i < d; i++) unlock();
-        vk_exec_chunk_settle();
-        for (int i = 0; i < d; i++) lock();
-        tex_settles++;
-        if ((e = nvn_hm_get(&by_key, &k))) {   // another chunk made it meanwhile
-            entry_live(e);
-            e->t = *t;
-            return e;
-        }
+// Without a place, and its image without a first moment.
+static Tex *tex_make(const tex_t *t) {
+    static volatile int32_t n_unmapped, n_unsupported;
+    TexVkFormat f;
+    VkxSpec s;
+    VkxImage im;
+    if (!vk_ctx() || t->d.target == NVN_TEXTURE_TARGET_BUFFER) return NULL;
+    if (!tex_vk_format(t->d.format, &f)) {
+        vkx_log(&n_unmapped, "texture format %#x has no Vulkan format: %s", t->d.format, f.reason);
+        return NULL;
     }
-    if (!e) {
-        if (tex_alias < 0) {
-            tex_alias = cfg_bool("TOTK_TEX_ALIAS");
-            rt_log("vk: texture aliases: %s", tex_alias ? "a new image takes the live image's content" : "a new image starts empty");
-        }
-        if (!(e = create_tex(t, &k))) return NULL;
-        perf_count(PERF_CNT_TEX_NEW);
-        // released entries of another descriptor at this address are replaced by the new one; a live one holding
-        // GPU-written content is the alias source, preferring the one that differs only in swizzle (same_but_swizzle)
-        int alias = 0;
-        Tex *src = NULL;
-        for (Tex *p = nvn_hm_get(&by_addr, &k.addr), *nx; p; p = nx) {
-            nx = p->next_at;
-            if (p->age.released) { destroy_tex(p); continue; }
-            alias = 1;
-            if (!live_at(p, pos)) continue;   // the scan revives it at a later op: released at this chunk's
-            if (tex_alias && (!src || (same_but_swizzle(&p->key, &k) && !same_but_swizzle(&src->key, &k))) &&
-                alias_compatible(e, p) && alias_has_gpu_content(p, pos))
-                src = p;
-        }
-        if (alias) perf_count(PERF_CNT_TEX_ALIAS);
-        if (src && alias_copy(e, src)) {
-            n_alias_copied++;
-            e->wr_seq = src->wr_seq;
-            if (e->pub.mirrored) {   // the content is src's GPU render, newer than the storage bytes
-                vk_mem_changed(e->pub.addr, e->t.L.size, 0, &e->wgen);
-                e->uploaded = 1;
-                e->pub.gpu_owned = 1;
-            }
-        } else {
-            init_new(e);
-            if (alias && e->pub.mirrored) n_alias_upload++;
-            else if (alias) n_alias_uninit++;
-        }
-        e->next_at = nvn_hm_get(&by_addr, &k.addr);
-        nvn_hm_put(&by_addr, &k.addr, e);
-        nvn_hm_put(&by_key, &k, e);
-        vka_made(&e->age);
-        tex_gen_bump(k.addr);
+    if (!tex_vk_format_supported(&f)) {
+        vkx_log(&n_unsupported, "texture format %#x: VkFormat %d lacks features %#x", t->d.format, (int)f.vk, (unsigned)f.need);
+        return NULL;
     }
-    entry_live(e);
-    e->t = *t;
+    if (!vkx_create(t, &f, &s, &im)) return NULL;
+    Tex *e = calloc(1, sizeof *e);
+    if (!e) rt_fatal("vk: out of memory for a texture");
+    uint64_t addr = (uintptr_t)t->mem;
+    e->t = *t, e->f = f, e->own = im.own, e->pool = im.pool;
+    e->pub = (VkTexImage){
+        .image = im.image, .addr = addr, .mirrored = (uint8_t)vkx_mirrored(t), .bound = im.pool != NULL,
+        .format = s.ci.format, .type = s.ci.imageType, .view_type = s.view, .aspect = s.aspect, .usage = s.usage,
+        .width = s.ci.extent.width, .height = s.ci.extent.height, .depth = s.ci.extent.depth, .scale = s.scale,
+        .levels = s.ci.mipLevels, .layers = s.ci.arrayLayers, .samples = s.ci.samples,
+        .alpha_one = f.alpha_one, .chan = {f.chan[0], f.chan[1], f.chan[2], f.chan[3]},
+        .block_views = s.block_views, .fb_usage = s.loop,
+    };
+    selectors(&t->d, e->pub.swz);
+    e->age = (VkaItem){.addr = addr, .size = t->L.size, .own = im.own != NULL};
+    e->back = (VkbItem){.tex = {&e->pub, &e->t, &e->f}, .addr = addr, .size = t->L.size};
     return e;
 }
 
-// vk_dump: upload bookkeeping of an image vk_texture_get / vk_texture_by_id returned. pages_written: whether its
-// storage pages were written since the last check (1, 0, -1 not tracked); the query leaves that check's state alone.
-void vk_texture_debug(const VkTexImage *img, uint32_t *uploads, int *last_change, int *pages_written) {
-    lock();
-    const Tex *e = (const Tex *)img;   // pub is the first member
-    uint32_t now;
-    *uploads = e->n_up;
-    *last_change = e->last_ch;
-    *pages_written = e->pub.mirrored && e->uploaded ? vk_mem_changed(e->pub.addr, e->t.L.size, e->wgen, &now) : 0;
-    unlock();
+static void tex_drop(Tex *e) {
+    static uint64_t in_present;
+    uint64_t frame;
+    Place *p = e->place;
+    // Threads hold &pub longer than the lock: a pass its targets, for one. When the record went here, one of them read a stale handle
+    // out of freed memory, made a view of it and kept that. So it goes when the image does, and `gone` keeps its views
+    // out of the caches until then.
+    e->pub.gone = 1;
+    Tex **q = &p->tex;
+    while (*q != e) q = &(*q)->next;
+    *q = e->next;
+    texs[e->at] = texs[--ntexs], texs[e->at]->at = e->at;
+    vkb_gone(&e->back);
+    vka_gone(&e->age);
+    place_changed(p);
+    place_left(p);
+    // An image a present may still read from: vk_memory.c keeps it until the GPU is past that, but a report on a lost device
+    // should say whether the game does this.
+    if (vk_present_reads(e->pub.image, &frame) && ++in_present && !(in_present & (in_present - 1)))   // the 1st, 2nd, 4th, 8th...
+        rt_log("vk: texture %#llx freed while the present of frame %llu may still read its image (%llu times)", (unsigned long long)e->pub.addr,
+               (unsigned long long)frame, (unsigned long long)in_present);
+    vk_exec_image_gone(e->pub.image);
+    vk_defer_image(e->pub.image, e->own);
+    vk_defer_free(e);   // with the image
 }
 
-// age.placed changes on creation and on taking a released entry back. A reused address or Vulkan handle
-// cannot make a later frame sample another target in place of the one that was recorded.
-VkTextureRef vk_texture_ref(const VkTexImage *img) {
-    lock();
-    VkTextureRef ref = {img->addr, ((const Tex *)img)->age.placed};
-    unlock();
-    return ref;
-}
+static void drop_released(VkaItem *i) { tex_drop((Tex *)((char *)i - offsetof(Tex, age))); }
 
-const VkTexImage *vk_texture_resolve_locked(VkTextureRef ref) {
-    if (!ref.use_seq) return NULL;
-    for (Tex *e = nvn_hm_get(&by_addr, &ref.addr); e; e = e->next_at)
-        if (e->age.placed == ref.use_seq && !e->age.released) return &e->pub;
+static Tex *tex_find(const tex_t *t) {
+    const Place *p = place_at((uintptr_t)t->mem);
+    for (Tex *e = p ? p->tex : NULL; e; e = e->next)
+        if (same(&e->t, t)) return e;
     return NULL;
+}
+
+// The storage does not have what this image shows at op. A draw recorded for a later op comes after whatever happens at this one.
+static int shows_more(const Tex *e, uint32_t op) {
+    if (!e->pub.gpu_owned || is_later(e->drawn, op)) return 0;
+    return !e->pub.mirrored || vkb_holds_newest(&e->back);
+}
+
+// The first moment of e, new at its place: it shows what the bytes are at op. That may be in another image there, in the memory
+// itself, or nowhere.
+static void tex_start(Tex *e, uint32_t op) {
+    Tex *from = NULL;
+    int shared = 0;
+    for (Tex *o = e->next, *next; o; o = next) {
+        next = o->next;
+        if (o->age.released) {   // e takes its place
+            tex_drop(o);
+            continue;
+        }
+        shared = 1;
+        if (!take_over || !is_live(o, op) || !vkf_alike(&e->back.tex, &o->back.tex) || !shows_more(o, op)) continue;
+        if (!from || (same_texels(&o->t, &e->t) && !same_texels(&from->t, &e->t))) from = o;
+    }
+    if (shared) perf_count(PERF_CNT_TEX_ALIAS);
+    if (from && vkf_take(&e->back.tex, &from->back.tex)) {
+        stat.taken++;
+        e->newest = from->newest;
+        if (e->pub.mirrored) e->filled = e->pub.gpu_owned = 1;   // newer than the storage
+        return;
+    }
+    if (shared && e->pub.mirrored) stat.filled++;
+    else if (shared) stat.empty++;
+    // Images on the same pool memory that an earlier part of the submission drew into (vk_texfirst.h).
+    uint64_t value = vk_exec_recording_fence();
+    int part = vk_exec_part_mark(), n = 0;
+    VktTex *before = NULL;
+    if (e->pool && value && part) {
+        if (!(before = malloc((size_t)ntexs * sizeof *before))) rt_fatal("vk: out of memory for a texture");
+        for (int i = 0; i < ntexs; i++) {
+            const Tex *o = texs[i];
+            if (o != e && o->pool == e->pool && o->back.written == value && o->back.part < part) before[n++] = o->back.tex;
+        }
+    }
+    stat.saved += (uint64_t)vkf_start(&e->back.tex, before, n);
+    free(before);
+}
+
+// Whether a new texture's start depends on what is drawn before op.
+static int start_depends(const tex_t *t, uint32_t op) {
+    const Place *p = place_at((uintptr_t)t->mem);
+    for (const Tex *e = p ? p->tex : NULL; e; e = e->next)
+        if (is_live(e, op) && !e->f.depth && !e->f.stencil && e->t.L.size == t->L.size) return 1;
+    return 0;
+}
+
+// The texture of t, in use. NULL: Vulkan has nothing for it.
+// A chunk may have to let the lock go, as often as this thread has it: what t starts with can be a draw of a chunk before it that
+// is still being recorded elsewhere. Started without it, the image kept the old bytes: on an RX 7800 XT the grass near Link was
+// missing in 3 of 29 starts, for a map that is drawn once.
+static Tex *entry_of(const tex_t *t) {
+    uint32_t op = vk_exec_replay_pos();
+    tex_t mine;
+    Tex *e = tex_find(t);
+    if (!e && op != NOW && take_over && start_depends(t, op) && vk_exec_chunk_behind()) {
+        mine = *t, t = &mine;   // a slot's own may change meanwhile
+        int n = holds;
+        for (int i = 0; i < n; i++) unlock();
+        vk_exec_chunk_settle();
+        for (int i = 0; i < n; i++) lock();
+        let_go++;
+        e = tex_find(t);
+    }
+    if (!e) {
+        if (take_over < 0) {
+            take_over = cfg_bool("TOTK_TEX_ALIAS");
+            rt_log("vk: texture aliases: %s", take_over ? "a new image takes the live image's content" : "a new image starts empty");
+        }
+        if (!(e = tex_make(t))) return NULL;
+        perf_count(PERF_CNT_TEX_NEW);
+        if (ntexs == room && !(texs = realloc(texs, (size_t)(room = room ? room * 2 : 1024) * sizeof *texs))) rt_fatal("vk: out of memory for a texture");
+        texs[e->at = ntexs++] = e;
+        e->place = place_make(e->pub.addr);
+        e->next = e->place->tex, e->place->tex = e;
+        tex_start(e, op);
+        vka_made(&e->age);
+        place_changed(e->place);
+    }
+    use_again(e);
+    e->t = *t;
+    return e;
 }
 
 const VkTexImage *vk_texture_get(const tex_t *t) {
     if (!t || !t->mem) return NULL;
     lock();
     Tex *e = entry_of(t);
-    if (e) make_fresh(e);
+    if (e) refresh(e, 0);
     unlock();
     return e ? &e->pub : NULL;
 }
 
-// The replay's state scan (vk_exec.c): the entry vk_texture_get would return, neither created nor made current; the
-// recording does that. It is revived here, in replay order, and remembers the op it happened at: a chunk may bind a
-// finalized target's slot before the chunk that renders it reached its SET_RT, or long after the scan went past a later
-// target at the same storage, and slot_resolve has to answer as the replay would at the chunk's own op (live_at).
-const VkTexImage *vk_texture_revive(const tex_t *t, uint32_t pos) {
+// The state scan of a chunked replay asks for a target at op. It gets the texture without its making or its texels, which are for the
+// chunk that records the op, but a released one is in use from here on, for the chunks at op and behind.
+const VkTexImage *vk_texture_revive(const tex_t *t, uint32_t op) {
     if (!t || !t->mem) return NULL;
-    TexKey k;
-    make_key(t, &k);
     lock();
-    Tex *e = nvn_hm_get(&by_key, &k);
+    Tex *e = tex_find(t);
     if (e && e->age.released) {
-        e->rev_epoch = submit_epoch, e->rev_pos = pos;
-        __atomic_store_n(&arev[agen_idx(k.addr)], submit_epoch, __ATOMIC_RELEASE);
-        entry_live(e);
+        Place *p = e->place;
+        e->revived = (Moment){submit, op};
+        p->revived = submit;
+        for (int id = p->slot; id >= 0; id = blocks[id / BLOCK][id % BLOCK].next) __atomic_store_n(&says[id].moves, submit, __ATOMIC_RELEASE);
+        use_again(e);
     }
     unlock();
     return e ? &e->pub : NULL;
@@ -740,13 +601,11 @@ void vk_texture_gpu_written(const tex_t *t) {
     lock();
     Tex *e = entry_of(t);
     if (e) {
-        make_fresh(e);   // a partial render keeps what the storage held before
-        if (!e->pub.gpu_owned) {   // entry_of's alias choice of a chunk at an earlier op leaves this render out
-            uint32_t pos = vk_exec_replay_pos();
-            e->own_epoch = pos == UINT32_MAX ? 0 : submit_epoch, e->own_pos = pos;
-        }
+        refresh(e, 0);   // what the draw leaves alone
+        uint32_t op = vk_exec_replay_pos();
+        if (!e->pub.gpu_owned) e->drawn = op == NOW ? (Moment){0, 0} : (Moment){submit, op};
         e->pub.gpu_owned = 1;
-        e->wr_seq = ++gpu_written_seq;
+        e->newest = ++writes;
         vkb_drawn(&e->back, e->pub.mirrored);
     }
     unlock();
@@ -754,273 +613,159 @@ void vk_texture_gpu_written(const tex_t *t) {
 
 void vk_texture_release(const tex_t *t) {
     if (!t || !t->mem) return;
-    TexKey k;
-    make_key(t, &k);
-    lock_counted();
-    Tex *e = nvn_hm_get(&by_key, &k);
+    lock_timed();
+    Tex *e = tex_find(t);
     if (e && !e->age.released) {
-        tex_gen_bump(k.addr);
-        VmaAllocationInfo own = {0};
-        if (e->alloc) vmaGetAllocationInfo(vk_ctx()->vma, e->alloc, &own);
-        vka_release(&e->age, own.size, e->pub.mirrored && !e->pub.gpu_owned && !e->back.ahead);   // e may be gone
+        VmaAllocationInfo a = {0};
+        if (e->own) vmaGetAllocationInfo(vk_ctx()->vma, e->own, &a);
+        place_changed(e->place);
+        vka_release(&e->age, a.size, e->pub.mirrored && !e->pub.gpu_owned && !e->back.ahead);   // e may be gone
     }
     unlock();
 }
 
 void vk_texture_range_gone(uint64_t lo, uint64_t size, VmaAllocation alloc) {
     lock();
-    Tex **list = malloc(sizeof *list * (size_t)(by_key.n + 1));
-    int n = 0;
-    for (uint32_t i = 0; i < by_key.cap; i++) {
-        Tex *e = by_key.vals[i];
-        if (e && ((e->key.addr >= lo && e->key.addr - lo < size) || (alloc && e->bound_to == alloc))) list[n++] = e;
+    for (int i = ntexs; i-- > 0;) {   // tex_drop puts the last one, which was looked at, in its place
+        Tex *e = texs[i];
+        if (e->pub.addr - lo < size || (alloc && e->pool == alloc)) tex_drop(e);
     }
-    for (int i = 0; i < n; i++) destroy_tex(list[i]);
-    free(list);
     unlock();
 }
 
-// ---------------------------------------------------------------- descriptor slots
-void vk_texture_register(int id, const tex_t *t, const view_t *v) {
-    if (id < 0 || id >= (1 << 20)) rt_fatal("vk: texture slot %d out of range", id);
-    lock_counted();
-    if (id >= ntslots) {
-        int n = ntslots ? ntslots : 1024;
-        while (n <= id) n *= 2;
-        TexSlot *s = realloc(tslots, sizeof *s * (size_t)n);
-        if (!s) rt_fatal("vk: out of memory for texture slots");
-        memset(s + ntslots, 0, sizeof *s * (size_t)(n - ntslots));
-        tslots = s, ntslots = n;
-    }
-    if (!sinfo) {
-        uint64_t *p = calloc(1 << 20, sizeof *p);
-        uint32_t *q = calloc(1 << 20, sizeof *q);
-        if (!p || !q) rt_fatal("vk: out of memory for texture slot tokens");
-        __atomic_store_n(&sepoch, q, __ATOMIC_RELEASE);
-        __atomic_store_n(&sinfo, p, __ATOMIC_RELEASE);
-    }
-    TexSlot *s = &tslots[id];
-    s->t = *t;
-    s->used = 1;
-    s->ce = NULL;
-    if (!++reg_serial) reg_serial = 1;
-    __atomic_store_n(&sinfo[id], (uint64_t)reg_serial << 16 | agen_idx((uintptr_t)t->mem), __ATOMIC_RELEASE);
-    s->has_view = v != NULL;
-    if (v) s->v = *v;
-    else memset(&s->v, 0, sizeof s->v);
-    slots_gen_publish();   // after the slot's token (sinfo): see slots_gen_publish
-    vk_bind_epoch_bump();   // after the generation it covers
-    unlock();
-}
-
-// The entry slot s resolves to at op pos, and the view and has_view a caller gets with it (the slot's, with the
-// descriptor's swizzle when the entry is another descriptor at the same storage). NULL when the slot names no texture.
-static Tex *slot_resolve(TexSlot *s, view_t *view, int *has_view, uint32_t pos) {
-    *view = s->v;
-    *has_view = s->has_view;
-    TexKey k;
-    make_key(&s->t, &k);
-    Tex *e = nvn_hm_get(&by_key, &k);
-    if (!e || !live_at(e, pos)) {   // MNG hle_nvn.c: a finalized slot follows the live texture at its storage
-        // Prefer the live entry that differs from the slot descriptor only in its swizzle: transient render targets
-        // share storage, and the newest one at the address is usually another size. The map screen samples its
-        // 2250x1080 map target through an (R,G,B,1) descriptor and followed a 960x60 target at the same address.
-        // Only an entry of the slot's texel format follows (sRGB aside): Maxwell reads the storage through the slot
-        // descriptor's format, and an entry of another format holds another texture's texels. The quick menu samples
-        // its 768x432 RGB10A2 scene capture through a slot whose entry was released; after a fuse the Autobuild
-        // thumbnail of the fused object, RGBA8 at the same storage, was the live entry, and the menu drew it behind
-        // the wheel (the object's silhouette, or garbled colours). Without such an entry the released one keeps the
-        // slot: its image holds what was last written through that descriptor.
-        // Another live entry of the format takes the slot only when the GPU wrote it after the released one (wr_seq),
-        // the newest written of them: the storage holds what was written last. A shrine monk's message box renders the
-        // glow of each phrase into a 435x113 R8 target and finalizes it, and before the last phrase another UI filter
-        // left a live 386x71 R8 target at the same storage; the glow slot followed it, and the 386x71 image read the
-        // 435x113 render in its own block layout: rectangles of shuffled 64x64 blocks around the monk's last words.
-        Tex *own = e, *any = NULL;
-        e = NULL;
-        for (Tex *p = nvn_hm_get(&by_addr, &k.addr); p; p = p->next_at) {
-            if (!live_at(p, pos) || linear_format(p->key.d.format) != linear_format(k.d.format)) continue;
-            if (same_but_swizzle(&p->key, &k)) { e = p; break; }
-            if (!any || p->wr_seq > any->wr_seq) any = p;
-        }
-        if (!e) e = any && (!own || any->wr_seq >= own->wr_seq) ? any : own;
-    }
-    TexSlot copy;   // entry_of may release the lock (a chunk's wait), and a registration then moves tslots
-    if (!e && s->t.mem) copy = *s, s = &copy, e = entry_of(&s->t);
-    // A followed texture is another descriptor at the same storage: its image holds the content, but sampling takes the
-    // slot descriptor's swizzle. The UI renders text into RGBA8 and samples it through a (A,A,A,A) descriptor; with the
-    // render target's RGBA swizzle the text blur saw R = 1 everywhere and drew solid boxes behind tips and labels.
-    if (e && !(s->has_view && s->v.set_swizzle)) {
-        uint8_t sw[4];
-        selectors(&s->t.d, sw);
-        if (memcmp(sw, e->pub.swz, 4)) {
-            if (!s->has_view) memset(view, 0, sizeof *view);
-            memcpy(view->swz, sw, 4);
-            view->set_swizzle = 1;
-            *has_view = 1;
-        }
-    }
-    return e;
-}
-
-void vk_texture_lock(void) { lock(); }
-void vk_texture_unlock(void) { unlock(); }
-uint32_t vk_texture_slots_gen(void) { return __atomic_load_n(&slots_gen, __ATOMIC_ACQUIRE); }   // slots_gen_publish
-
-// An image of ours behind a handle that names no pool slot (vk_matlayer.h VK_MATL_SUN_ID) was made anew: its token and
-// the generation change, so every memo looks it up again.
-static uint64_t own_serial = 1;
-void vk_texture_own_changed(void) {
+// A target remembered over frames by its address and its place in the order of making and returning: neither a new texture at the
+// address nor a handle the driver gives out again can pass for it.
+VkTextureRef vk_texture_ref(const VkTexImage *img) {
     lock();
-    __atomic_add_fetch(&own_serial, 1, __ATOMIC_RELEASE);
-    slots_gen_publish();
-    unlock();
-}
-
-uint64_t vk_texture_slot_token(int id) {
-    if (id == VK_MATL_SUN_ID) return __atomic_load_n(&own_serial, __ATOMIC_ACQUIRE);
-    const uint64_t *si = __atomic_load_n(&sinfo, __ATOMIC_ACQUIRE);
-    if (!si || id < 0 || id >= (1 << 20)) return 0;
-    uint64_t v = __atomic_load_n(&si[id], __ATOMIC_ACQUIRE);
-    return v ? (v >> 16) << 32 | __atomic_load_n(&agen[v & 0xffff], __ATOMIC_ACQUIRE) : 0;
-}
-
-const VkTexImage *vk_texture_by_id(int id, view_t *view, int *has_view) {
-    lock();
-    const VkTexImage *r = vk_texture_by_id_locked(id, view, has_view);
+    VkTextureRef r = {.addr = img->addr, .use_seq = ((const Tex *)img)->age.placed};
     unlock();
     return r;
 }
 
-// Find the pool slot for an attachment being sampled by a replacement shader. Only the image's own view
-// qualifies. A different mip, format or swizzle could turn ordinary target data into spurious material marks.
-// The caller holds the texture lock and caches the result, checking again on reuse.
-int vk_texture_slot_of_locked(VkImage image) {
-    for (int id = 0; id < ntslots; id++) {
-        if (!tslots[id].used || tslots[id].has_view) continue;
-        TexKey k;
-        make_key(&tslots[id].t, &k);
-        Tex *e = nvn_hm_get(&by_key, &k);
-        if (e && e->pub.image == image) return id;
-    }
-    return -1;
+const VkTexImage *vk_texture_resolve_locked(VkTextureRef r) {
+    const Place *p = r.use_seq ? place_at(r.addr) : NULL;
+    for (const Tex *e = p ? p->tex : NULL; e; e = e->next)
+        if (e->age.placed == r.use_seq) return e->age.released ? NULL : &e->pub;
+    return NULL;
 }
 
+// ---------------------------------------------------------------- what a slot shows
+// Games finalize a texture and go on sampling its slot, which on the Switch shows whatever the storage holds by then. That is, of the
+// images there at op:
+//   its own, while in use. Else one in use of the same texel format, for the slot reads the bytes in its format: with another one the
+//     quick menu, which samples its 768x432 RGB10A2 picture of the scene, showed the Autobuild thumbnail drawn there since.
+//   Of those the one that differs in nothing but the component order: the map screen reads its map as (R,G,B,1), and followed a
+//     smaller target at the address.
+//   Or else the one drawn last, if later than the slot's own: a monk's last words showed as shuffled blocks when the glow behind
+//     them followed an older target of another size.
+//   Its own though released, with what was last drawn through it.
+static Tex *shown_at(const Place *p, const tex_t *t, uint32_t op) {
+    Tex *own = NULL, *last = NULL;
+    for (Tex *e = p->tex; e; e = e->next) {
+        int is_own = same(&e->t, t);
+        if (is_own) own = e;
+        if (is_own && is_live(e, op)) return e;
+    }
+    for (Tex *e = p->tex; e; e = e->next) {
+        if (!is_live(e, op) || linear_format(e->t.d.format) != linear_format(t->d.format)) continue;
+        if (same_texels(&e->t, t)) return e;
+        if (!last || e->newest > last->newest) last = e;
+    }
+    return last && (!own || last->newest >= own->newest) ? last : own;
+}
+
+static Tex *resolve(const Slot *s, uint32_t op, view_t *view, uint8_t *has_view) {
+    *view = s->view, *has_view = s->has_view;
+    Tex *e = shown_at(s->place, &s->t, op);
+    uint8_t order[4];
+    selectors(&s->t.d, order);
+    if (!e && s->t.mem) e = entry_of(&s->t);   // s may name another texture afterwards
+    // Another description's image has the texels, but the slot reads them in its own component order: the UI draws text into RGBA8
+    // and samples it as (A,A,A,A), and without this the text had solid boxes behind it.
+    if (e && !(*has_view && view->set_swizzle) && memcmp(order, e->pub.swz, sizeof order)) {
+        if (!*has_view) *view = (view_t){0};
+        memcpy(view->swz, order, sizeof order);
+        view->set_swizzle = 1;
+        *has_view = 1;
+    }
+    return e;
+}
+
+// The answer is kept, but for a place where the scan of this submission took a texture back into use: there it depends on the op.
+// So is the storage's being looked at, once in a submission for all bindings.
 const VkTexImage *vk_texture_by_id_locked(int id, view_t *view, int *has_view) {
-    if (id < 0 || id >= ntslots || !tslots[id].used) return NULL;
-    TexSlot *s = &tslots[id];
-    uint32_t idx = sinfo[id] & 0xffff, g = agen[idx];
-    uint32_t pos = arev[idx] == submit_epoch ? vk_exec_replay_pos() : UINT32_MAX;
-    if (pos != UINT32_MAX) {   // what the storage holds depends on the op: chunks at other ops share no answer in s
-        view_t v;
-        int hv;
-        Tex *f = slot_resolve(s, &v, &hv, pos);
-        s = &tslots[id];   // slot_resolve may have released the lock
-        if (f && (!f->uploaded || f->age.bound != submit_epoch)) {
-            make_fresh_snap(f);
-            f->age.bound = submit_epoch;
-        }
-        if (view) *view = has_view ? v : s->v;
-        if (has_view) *has_view = view ? hv : s->has_view;
-        return f ? &f->pub : NULL;
+    Slot *s = slot_at(id);
+    if (!s) return NULL;
+    uint32_t op = says[id].moves == submit ? vk_exec_replay_pos() : NOW;
+    view_t v;
+    uint8_t has;
+    Tex *e = op == NOW ? s->shows : NULL;
+    if (e) {
+        if (view) *view = has_view ? s->shown : s->view;
+        if (has_view) *has_view = view ? s->has_shown : s->has_view;
+        if (says[id].checked == submit) return &e->pub;
+        refresh_once(e);
+    } else {
+        uint32_t before = let_go;
+        e = resolve(s, op, &v, &has);
+        if (view) *view = has_view ? v : s->view;
+        if (has_view) *has_view = view ? has : s->has_view;
+        if (!e) return NULL;
+        refresh_once(e);
+        if (op != NOW || before != let_go) return &e->pub;   // the slot may be another texture's by now
+        s->shows = e, s->shown = v, s->has_shown = has;
     }
-    if (!s->ce || s->cgen != g) {   // resolved again: an entry at its address was created, dropped or released, or the
-        view_t v;                   // slot registered (s->ce cleared); an empty result is not kept: image creation may
-        int hv;                     // succeed later
-        uint32_t settles = tex_settles;
-        Tex *r = slot_resolve(s, &v, &hv, UINT32_MAX);   // entry_of may create an entry and bump g: g read before it
-        s = &tslots[id];
-        if (settles != tex_settles) {   // the lock was released for a wait: the slot may be another texture by now
-            if (r && (!r->uploaded || r->age.bound != submit_epoch)) make_fresh_snap(r), r->age.bound = submit_epoch;
-            if (view) *view = has_view ? v : s->v;
-            if (has_view) *has_view = view ? hv : s->has_view;
-            return r ? &r->pub : NULL;
-        }
-        s->ce = r;
-        s->cview = v, s->chas_view = (uint8_t)hv;
-        s->cgen = g;
-        s->cepoch = 0;
-        __atomic_store_n(&sepoch[id], 0, __ATOMIC_RELAXED);
-    }
-    Tex *e = s->ce;
-    // Bindings of one submit share one check, answered from the submit's write-watch snapshot (guest writes during a
-    // replay race the GPU read on hardware too). After one check an entry is either uploaded or never uploads (not
-    // mirrored, GPU-owned or no CPU layout), so a slot that checked its entry in this submit has nothing left to do.
-    if (e && s->cepoch != submit_epoch) {
-        if (!e->uploaded || e->age.bound != submit_epoch) {
-            make_fresh_snap(e);
-            e->age.bound = submit_epoch;
-        }
-        s->cepoch = submit_epoch;
-        __atomic_store_n(&sepoch[id], submit_epoch, __ATOMIC_RELEASE);
-    }
-    if (view) *view = has_view ? s->cview : s->v;
-    if (has_view) *has_view = view ? s->chas_view : s->has_view;
-    return e ? &e->pub : NULL;
+    __atomic_store_n(&says[id].checked, submit, __ATOMIC_RELEASE);
+    return &e->pub;
 }
 
-// vk_dump: the swizzle selectors of the descriptor registered in slot id; 0 when the slot is empty.
-int vk_texture_slot_swz(int id, uint8_t swz[4]) {
+const VkTexImage *vk_texture_by_id(int id, view_t *view, int *has_view) {
     lock();
-    int ok = id >= 0 && id < ntslots && tslots[id].used;
-    if (ok) {
-        const nvn_texdesc *d = &tslots[id].t.d;
-        swz[0] = (uint8_t)d->swizzle_r, swz[1] = (uint8_t)d->swizzle_g, swz[2] = (uint8_t)d->swizzle_b;
-        swz[3] = (uint8_t)d->swizzle_a;
-    }
+    const VkTexImage *img = vk_texture_by_id_locked(id, view, has_view);
     unlock();
-    return ok;
+    return img;
 }
 
-uint32_t vk_texture_epoch(void) { return __atomic_load_n(&submit_epoch, __ATOMIC_RELAXED); }
-
-int vk_texture_slot_moves(int id) {
-    const uint64_t *si = __atomic_load_n(&sinfo, __ATOMIC_ACQUIRE);
-    if (!si || id < 0 || id >= (1 << 20)) return 0;
-    uint64_t v = __atomic_load_n(&si[id], __ATOMIC_RELAXED);
-    return __atomic_load_n(&arev[v & 0xffff], __ATOMIC_ACQUIRE) == __atomic_load_n(&submit_epoch, __ATOMIC_RELAXED);
+// The slot through which a replacement shader samples an attachment: one that names the image as it is, for another level, format or
+// component order could make marks out of ordinary target data. The caller keeps the answer and looks again when it uses it.
+int vk_texture_slot_of_locked(VkImage image) {
+    int found = -1;
+    for (int i = 0; i < ntexs; i++) {
+        if (texs[i]->pub.image != image) continue;
+        for (int id = texs[i]->place->slot; id >= 0;) {
+            const Slot *s = &blocks[id / BLOCK][id % BLOCK];
+            if (!s->has_view && same(&s->t, &texs[i]->t) && (found < 0 || id < found)) found = id;
+            id = s->next;
+        }
+    }
+    return found;
 }
 
-int vk_texture_push_base(const VkTexImage *img, uint32_t *wg, uint64_t *addr, uint64_t *size) {
-    const Tex *e = (const Tex *)img;   // pub is the first member
-    *wg = e->wgen, *addr = e->pub.addr, *size = e->t.L.size;
-    if (!e->pub.mirrored || e->pub.gpu_owned) return VK_TEXCHK_NONE;   // make_fresh and make_fresh_snap return at once
-    return e->uploaded ? VK_TEXCHK_REGIONS : VK_TEXCHK_PULL;
-}
-
-int vk_texture_slot_checked(int id) {
-    const uint32_t *e = __atomic_load_n(&sepoch, __ATOMIC_ACQUIRE);
-    return e && id >= 0 && id < (1 << 20) &&
-           __atomic_load_n(&e[id], __ATOMIC_ACQUIRE) == __atomic_load_n(&submit_epoch, __ATOMIC_RELAXED);
+// ---------------------------------------------------------------- a submission begins
+static void perf_line(uint64_t frame) {
+    uint64_t looks, queries, untracked;
+    vk_mem_snap_stats(&looks, &queries, &untracked);
+    rt_log("perf: frame %llu: new textures on storage in use: %llu took an image's texels, %llu the storage's, %llu none; %llu images saved over a "
+           "start; storage looks for draws %llu (textures %llu), write-watch queries %llu, untracked %llu", (unsigned long long)frame,
+           (unsigned long long)stat.taken, (unsigned long long)stat.filled, (unsigned long long)stat.empty, (unsigned long long)stat.saved,
+           (unsigned long long)looks, (unsigned long long)stat.looks, (unsigned long long)queries, (unsigned long long)untracked);
+    vkt_fill_log(frame);
+    stat.taken = stat.filled = stat.empty = stat.saved = stat.looks = 0;
 }
 
 void vk_texture_new_submit(void) {
+    static uint64_t second;
     lock();
-    if (!++submit_epoch) submit_epoch = 1;
+    __atomic_store_n(&submit, submit + 1 ? submit + 1 : 1, __ATOMIC_RELAXED);
     vks_new_submit();
     vk_bind_epoch_bump();
-    vka_submit(submit_epoch, plat_now_ms());
-    if (__atomic_load_n(&rt_oom_req, __ATOMIC_RELAXED) && __atomic_exchange_n(&rt_oom_req, 0, __ATOMIC_ACQUIRE)) {
+    vka_submit(submit, plat_now_ms());
+    if (__atomic_load_n(&rt_oom_req, __ATOMIC_RELAXED) && plat_xchg32(&rt_oom_req, 0)) {
         vka_out_of_memory();
         vk_headroom_release();
     }
-    static uint64_t log_at;
-    uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) / 60;
-    if ((rt_trace & RT_TRACE_PERF) && f != log_at && tex_alias > 0) {
-        log_at = f;
-        rt_log("perf: frame %llu: texture aliases: content copied %llu, filled from storage %llu, left uninitialised %llu; "
-               "images kept over a new image's first transition after a part %llu (%.2f MiB)",
-               (unsigned long long)f * 60, (unsigned long long)n_alias_copied, (unsigned long long)n_alias_upload,
-               (unsigned long long)n_alias_uninit, (unsigned long long)n_kept_imgs, n_kept_imgs_bytes / 1048576.0);
-        n_alias_copied = n_alias_upload = n_alias_uninit = n_kept_imgs = n_kept_imgs_bytes = 0;
-        vkt_fill_log(f * 60);
-        uint64_t ck, calls, untr;
-        vk_mem_snap_stats(&ck, &calls, &untr);
-        rt_log("perf: frame %llu: binding storage checks %llu (texture %llu), write-watch snapshot queries %llu, untracked %llu",
-               (unsigned long long)f * 60, (unsigned long long)ck, (unsigned long long)n_checks, (unsigned long long)calls,
-               (unsigned long long)untr);
-        n_checks = 0;
-    }
+    uint64_t s = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) / 60;
+    if ((rt_trace & RT_TRACE_PERF) && s != second) perf_line((second = s) * 60);
     unlock();
 }
 
@@ -1044,7 +789,7 @@ static int read_texels(const tex_t *t, const VkcBox *b, uint8_t *dst, int in_sto
     if (e && in_storage && e->pub.mirrored && !e->pub.gpu_owned) {
         ok = vkc_box_store(t, b, dst, b->row, b->img, 0, 0);
     } else if (e) {
-        make_fresh(e);
+        refresh(e, 0);
         ok = image_read(e, b, dst);
     }
     unlock();
@@ -1095,6 +840,7 @@ void vk_write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, co
     if (image_takes(e) && vkt_write_plan(&x, &b, &w)) {
         vkt_write_stage(&w, src);
         vkt_write_record(&e->pub, &w);
+        vkb_edited(&e->back);
         vk_upload_flush(1);
         vmaDestroyBuffer(vk_ctx()->vma, w.buf, w.mem);
     }
@@ -1131,6 +877,7 @@ void vk_write_texels_queued(VkTexWrite *w) {
     int used = image_takes(e) && w->box.level < e->pub.levels;
     if (used) {
         vkt_write_record(&e->pub, w);
+        vkb_edited(&e->back);
         vk_defer_buffer(w->buf, w->mem);   // with the batch, which is still open: tex_lock is held
     }
     unlock();
@@ -1194,32 +941,48 @@ size_t vk_texture_texel_span(const tex_t *t, const view_t *v, const NVNcopyRegio
     return vkc_box(&t->d, v, r, row, img, &b) ? (b.n - 1) * b.img + (b.hb - 1) * b.row + b.wb : 0;
 }
 
-// ---------------------------------------------------------------- statistics and shutdown
-void vk_texture_stats(uint64_t *images, uint64_t *uploads, uint64_t *reuploads) {
+// ---------------------------------------------------------------- questions, and the end
+int vk_texture_slot_swz(int id, uint8_t swz[4]) {
     lock();
-    if (images) *images = by_key.n;
-    if (uploads) *uploads = n_uploads;
-    if (reuploads) *reuploads = n_reuploads;
+    const Slot *s = slot_at(id);
+    if (s) {
+        const nvn_texdesc *d = &s->t.d;
+        const uint8_t named[4] = {d->swizzle_r, d->swizzle_g, d->swizzle_b, d->swizzle_a};
+        memcpy(swz, named, sizeof named);
+    }
+    unlock();
+    return s != NULL;
+}
+
+// *pages_written: the storage was written since the last compare (1, 0, or -1 not tracked), which this does not count as one.
+void vk_texture_debug(const VkTexImage *img, uint32_t *uploads, int *last_change, int *pages_written) {
+    const Tex *e = (const Tex *)img;
+    uint32_t now;
+    lock();
+    *uploads = e->fills, *last_change = e->change;
+    *pages_written = img->mirrored && e->filled ? vk_mem_changed(img->addr, e->t.L.size, e->seen, &now) : 0;
     unlock();
 }
 
-void vk_texture_census(VkTexCensus *s) {
-    VkCtx *c = vk_ctx();
-    memset(s, 0, sizeof *s);
+void vk_texture_stats(uint64_t *images, uint64_t *uploads, uint64_t *reuploads) {
     lock();
-    for (uint32_t i = 0; i < by_key.cap; i++) {
-        const Tex *e = by_key.vals[i];
-        if (!e) continue;
-        uint64_t bytes = 0;
-        if (e->alloc && c) {
-            VmaAllocationInfo ai;
-            vmaGetAllocationInfo(c->vma, e->alloc, &ai);
-            bytes = ai.size;
-        }
-        if (e->age.released) s->released++, s->own_released += e->alloc != NULL, s->bytes_released += bytes;
-        else s->live++, s->own_live += e->alloc != NULL, s->bytes_live += bytes;
+    if (images) *images = (uint64_t)ntexs;
+    if (uploads) *uploads = stat.uploads;
+    if (reuploads) *reuploads = stat.again;
+    unlock();
+}
+
+void vk_texture_census(VkTexCensus *c) {
+    uint64_t n[2] = {0}, own[2] = {0}, bytes[2] = {0};   // in use, released
+    lock();
+    for (int i = 0; i < ntexs; i++) {
+        int k = texs[i]->age.released;
+        VmaAllocationInfo a = {0};
+        if (texs[i]->own) vmaGetAllocationInfo(vk_ctx()->vma, texs[i]->own, &a);
+        n[k]++, own[k] += texs[i]->own != NULL, bytes[k] += a.size;
     }
     unlock();
+    *c = (VkTexCensus){.live = n[0], .released = n[1], .own_live = own[0], .own_released = own[1], .bytes_live = bytes[0], .bytes_released = bytes[1]};
 }
 
 void vk_texture_released_log(uint64_t frame) {
@@ -1230,18 +993,14 @@ void vk_texture_released_log(uint64_t frame) {
 
 void vk_texture_shutdown(void) {
     lock();
-    Tex **list = malloc(sizeof *list * (size_t)(by_key.n + 1));
-    int n = 0;
-    for (uint32_t i = 0; i < by_key.cap; i++)
-        if (by_key.vals[i]) list[n++] = by_key.vals[i];
-    for (int i = 0; i < n; i++) destroy_tex(list[i]);
-    free(list);
+    while (ntexs) tex_drop(texs[ntexs - 1]);
     vks_shutdown();
-    free(by_key.keys), free(by_key.vals), free(by_addr.keys), free(by_addr.vals);
-    by_key = (nvn_hmap){.klen = sizeof(TexKey)};
-    by_addr = (nvn_hmap){.klen = 8};
-    free(tslots);
-    tslots = NULL, ntslots = 0;
-    if (sinfo) memset(sinfo, 0, sizeof *sinfo << 20), memset(sepoch, 0, sizeof *sepoch << 20);   // no slot is registered: tokens 0
+    for (uint32_t i = 0; i < places.cap; i++) free(places.vals[i]);
+    free(places.keys), free(places.vals), free(texs);
+    places = (nvn_hmap){.klen = 8};
+    texs = NULL, room = 0;
+    for (int i = 0; i < SLOTS / BLOCK; i++) free(blocks[i]), blocks[i] = NULL;
+    for (int i = 0; i < nslots; i++) says[i] = (Says){0};
+    nslots = 0;
     unlock();
 }

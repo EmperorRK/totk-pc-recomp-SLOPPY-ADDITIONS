@@ -183,7 +183,7 @@ int vk_contact_plan(const VkExec *ex, int pass, VkExecJob *j) {
             // lighting pass (the cooking scene draws one): keep the sun visibility, or the frame's march finds none.
             // The march takes it (below), so the next frame's first G-buffer pass starts without one. A frame whose
             // march did not run leaves it behind: the frame stamp drops it, because its texture record and pin may be
-            // freed once the submissions of that frame are done (vk_texture.c destroy_tex, nvn_pins_sweep).
+            // freed once the submissions of that frame are done (vk_texture.c tex_drop, nvn_pins_sweep).
             int same = C.sun.img && C.sun_frame == frame_now() && C.scene.image == scene->image &&
                        C.depth.image == depth->image;
             C.scene = *scene, C.depth = *depth;
