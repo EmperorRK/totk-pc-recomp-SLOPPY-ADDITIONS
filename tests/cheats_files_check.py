@@ -107,6 +107,7 @@ def fixed():
         'code waits, something else tried': dict(late, **command, **{'game/build-cache/rebuild.skip': '12345678'}),
         'code waits, switched off': dict(late, **command, **{'settings.txt': on + 'TOTK_MODS_REBUILD off\nspawns 1\n'}),
         'code waits, a scripted run': dict(late, **command, **{'settings.txt': on + 'seconds 5\nspawns 1\n'}),
+        'a command, and nothing waits': waiting,
         'a patch file waits': dict(waiting, **{'settings.txt': 'exefs 1\nspawns 1\n'}),
         'a merge waits': dict(waiting, **{'settings.txt': 'merge 2\nspawns 1\n'}),
         'a plugin is gone': dict(waiting, **{'settings.txt': 'gone 1\n'}),
