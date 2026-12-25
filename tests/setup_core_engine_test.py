@@ -60,8 +60,11 @@ class EngineTest(unittest.TestCase):
         parts = lambda key=1: (Pretend('c', ('b',)), Pretend('b', ('a',), key), Pretend('a'), Pretend('x'))
         self.run_(*parts())
         self.assertEqual([n for n in made if n != 'x'], ['a', 'b', 'c'])
+        (self.folder / 'logs').mkdir(exist_ok=True)
+        (self.folder / 'logs/setup.log').write_text('old')
         self.run_(*parts())
         self.assertEqual(made, [])
+        self.assertTrue((self.folder / 'logs/setup.log').exists())
         self.run_(*parts(2))                    # b changed: b and what needs it
         self.assertEqual(made, ['b', 'c'])
         (self.folder / 'x.out').unlink()

@@ -223,8 +223,9 @@ class Engine:
     def run(self):
         """Make what is missing. Returns {part: Failed} of the optional parts that did not work; raises Failed or
         Stopped. The caller holds the folder's lock."""
-        (self.folder / LOG).unlink(missing_ok=True)
         todo, self.warnings = self.missing(), {}
+        if todo:        # a run with nothing to do keeps the log of the last one that worked
+            (self.folder / LOG).unlink(missing_ok=True)
         for name in self.parts:
             self.say(name, 'waiting' if name in todo else 'done')
         waiting, running, trouble = list(todo), {}, None
