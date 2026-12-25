@@ -16,6 +16,7 @@
 // The save counts rooms without the gap, 0 to 127 (slot_of and saved_of): load and save turn the indices over where a
 // connection names its rooms. The room table in the save is made longer by runtime/house_schema.c, and both parts are
 // on together or not at all (dream_home_schema_served): the game does not save a house whose table has another length.
+// The shop has a 15 of its own in its event flow, raised by runtime/house_flow.c.
 #include "dream_home.h"
 
 #include <stdint.h>
@@ -24,6 +25,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "house_flow.h"
 #include "house_schema.h"
 #include "layout.h"
 
@@ -386,9 +388,30 @@ void dream_home_schema_served(int served) {
 
 int dream_home_refused(void) { return refused; }
 
+static int flow_patch(uint8_t *raw, size_t size, void *ctx) {
+    (void)ctx;
+    int changed = house_flow_patch(raw, size);
+    if (changed > 0) rt_log("dream home: the shop gives out up to %d rooms (%d checks)", HOUSE_ROOMS, changed);
+    else rt_log("dream home: %s; the shop keeps the limit it has", changed ? "the shop's event cannot be read"
+                                                                          : "no check for 15 rooms in the shop's event");
+    return changed > 0;
+}
+
+int dream_home_flow_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
+    *out = NULL;
+    if (!rt_patch_enabled(rt_patch_set("dream_home"))) return 0;
+    if (!in) return 1;
+    return pack_zs_rewrite("dream home: the shop's event", in, n, zsdic, zsdic_n, out, out_n, flow_patch, NULL);
+}
+
 #else
 
 int dream_home_schema_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
+    (void)in, (void)n, (void)zsdic, (void)zsdic_n, (void)out_n;
+    *out = NULL;
+    return 0;
+}
+int dream_home_flow_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n) {
     (void)in, (void)n, (void)zsdic, (void)zsdic_n, (void)out_n;
     *out = NULL;
     return 0;
