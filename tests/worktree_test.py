@@ -123,11 +123,11 @@ class Repository:
         for name in *DIRS, *FILES:
             need(os.path.lexists(path / name) == (name in self.dirs or name in self.files), f'{name} in a new worktree')
 
-    def work(self):
+    def work(self, kind=None):
         if not self.trees:
             return self.new()
         tree, r = self.r.choice(list(self.trees.values())), self.r
-        kind = r.choice(['file', 'commit', 'commit', 'data', 'data', 'clean'])
+        kind = kind or r.choice(['file', 'commit', 'commit', 'data', 'data', 'clean'])
         if kind == 'file':
             self.write(tree['path'] / f'note {r.random()}', 'x')
             tree['dirty'] = True
@@ -161,11 +161,24 @@ class Repository:
             self.tool('remove', 'never-was', fails='there is no such worktree')
             return
         tag = r.choice(list(self.trees))
-        force, branch = r.random() < 0.3, r.random() < 0.5
+        self.remove_this(tag, r.random() < 0.3, r.random() < 0.5)
+
+    def remove_this(self, tag, force, branch):
         why = not force and ('it has changes' if self.trees[tag]['dirty'] else branch and not self.is_merged(tag) and 'its branch is not merged')
         self.tool('remove', tag, *(['--force'] if force else []), *(['--delete-branch'] if branch else []), fails=why, at=None)
         if not why:
             self.gone(tag, branch)
+
+    def refused_then_forced(self, kind):
+        """Work that only --force may throw away: a change ('file') or an unmerged branch ('commit')."""
+        while not self.trees:
+            self.new()
+        while not any(tree['dirty'] if kind == 'file' else not tree['dirty'] and not self.is_merged(tag) for tag, tree in self.trees.items()):
+            self.work(kind)
+        tag = next(tag for tag, tree in self.trees.items() if (tree['dirty'] if kind == 'file' else not tree['dirty'] and not self.is_merged(tag)))
+        self.remove_this(tag, False, kind == 'commit')
+        self.check()
+        self.remove_this(tag, True, kind == 'commit')
 
     def by_hand(self):
         if not self.trees:
@@ -224,6 +237,10 @@ def life(seed, steps):
             done.append(step)
             getattr(repository, step)()
             repository.check()
+        kind = ('file', 'commit')[seed % 2]
+        done.append(f'refused, then forced ({kind})')
+        repository.refused_then_forced(kind)
+        repository.check()
         return None
     except Wrong as e:
         return f'seed {seed}, after {", ".join(done)}: {e}'
