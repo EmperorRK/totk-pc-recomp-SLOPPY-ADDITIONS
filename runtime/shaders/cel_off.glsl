@@ -313,10 +313,12 @@ void main() {
     // smudges. The shadows are in tcb_28.w. Of the term only its dark end stays, as a guard where it says that no sun
     // reaches the pixel at all.
     if (sun_full()) pre28.z = textureLod(fp_t_tcb_28, uv_pix, 0.0).w;
-    // Both of the game's terms hold its shadow map's coarse shadow as well, which would lie beside the traced one as a
-    // second, blurred shadow. Up to where the traced detail fades out (hwrt_char_trace.comp fade) its answer stands alone:
-    // it has the map's shadow of the world in it, and the sun's angle comes from the normal below.
-    float traced = sun_full() ? 1.0 - smoothstep(18.0, 28.0, z_lin) : 0.0;
+    // On skin (material type 12, see type_f below) both of the game's terms bring its shadow map's coarse shadow along,
+    // which would lie beside the traced one as a second, blurred shadow. Up to where the traced detail fades out
+    // (hwrt_char_trace.comp fade) its answer stands alone there: it has the map's shadow of the world in it, and the sun's
+    // angle comes from the normal below. Hair keeps the terms: without them light breaks through its strands in stripes.
+    bool on_skin = abs(gl_FragCoord.z * 255.0 - 223.5) < 2.4;
+    float traced = sun_full() && on_skin ? 1.0 - smoothstep(18.0, 28.0, z_lin) : 0.0;
     float sun_hard = clamp(min(pre28.z, mix(pre28.x * c13.m[33].z, 1.0, traced)), 0.0, 1.0);
     float sun_vis = soft_sun(uv_half, sun_hard, z_lin) * mix(smoothstep(0.0, 0.10, pre2C.x), 1.0, traced);
 
