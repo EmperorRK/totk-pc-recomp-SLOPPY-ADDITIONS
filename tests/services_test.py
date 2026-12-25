@@ -20,8 +20,10 @@ TESTS = {
     'sound_mix': ['snd_mix.c', 'snd_voice.c', 'snd_fx.c'],
     'sound_out': [],
     'sound_service': ['snd_mix.c', 'snd_voice.c', 'snd_fx.c'],
+    'sound_category': ['audio_cat.c'],
+    'opus': [],
 }
-INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c'}
+INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c'}
 
 
 def main():
@@ -32,7 +34,7 @@ def main():
     parser.add_argument('names', nargs='*')
     args = parser.parse_args()
     flags = ['-O2', '-std=gnu11', '-g', '-march=x86-64-v3', '-DRT_CPU_LEVEL=3', '-fno-strict-aliasing', '-Wall', '-Wno-unused-function',
-             '-I', str(ROOT / 'tests'), '-I', str(ROOT / 'tests/fake_sdl'), '-I', str(ROOT / 'runtime')]
+             '-I', str(ROOT / 'tests'), '-I', str(ROOT / 'tests/fake'), '-I', str(ROOT / 'runtime')]
     if os.name == 'nt':
         flags += ['-D_WIN32_WINNT=0x0A00']
     with tempfile.TemporaryDirectory(prefix='services-test-') as temp:

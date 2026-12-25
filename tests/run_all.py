@@ -100,7 +100,6 @@ TESTS = {
     'frame_world_check':        ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production world-clock player walk'),
     'fs_flush_failure_test': ('.venv', 'cc', [], 'compiles guest file operations with injected flush failures'),
     'sync_ahead_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production sync-ahead wait selection'),
-    'audio_category_check':     ('.venv', 'cc', ['--cc', '<cc>'], 'checks sound categories by name and in reused buffers'),
     'services_test':            ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the sound engine and the system services, each with its own test'),
     'grass_writeback_check':    ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the grass map fence write-back with a simulated GPU'),
     'loadwin_pace':             ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the loading window into a harness'),
