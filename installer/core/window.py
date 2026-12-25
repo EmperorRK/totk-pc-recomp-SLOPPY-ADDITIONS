@@ -199,7 +199,7 @@ class Rebuild(Setup):
                        for name, part in (('dlss', finishparts.Dlss()), ('fsr', finishparts.Fsr()))}
 
     def view(self):
-        return {**super().view(), 'rebuild': 'update' if self.update else 'mods',
+        return {**super().view(), 'rebuild': 'update' if self.update else 'mods', 'starts': self.start,
                 'playable': (Path(self.dest) / buildparts.GAME).is_file()}
 
     def remember(self):

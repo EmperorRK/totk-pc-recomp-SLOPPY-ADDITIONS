@@ -23,6 +23,7 @@
  "work_text": "You can keep using the PC. If you stop, what is done is kept.",
  "mods_head": "Building the game again",
  "mods_text": "Your mods changed the game's code. The game starts when this is done.",
+ "mods_text_only": "Your mods changed the game's code. You can play when this is done.",
  "update_head": "Updating the game",
  "update_text": "The new release goes into your game folder. Your settings, saves and mods stay.",
  "left_head": "Done",

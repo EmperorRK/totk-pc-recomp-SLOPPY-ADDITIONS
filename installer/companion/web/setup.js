@@ -92,7 +92,7 @@ function extra([name, on]) {
 }
 
 const rebuildWords = {
-  mods: () => [say('mods_head'), say('mods_text')],
+  mods: () => [say('mods_head'), say(view.starts ? 'mods_text' : 'mods_text_only')],
   update: () => [say('update_head'), say('update_text')],
 };
 
