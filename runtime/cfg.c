@@ -2153,8 +2153,8 @@ static const CfgMeta metas[] = {
     {"WB_MERGE", "1", "0|1", RESTART},
     {"WB_EXACT", "1", "0|1", RESTART},
     {"WB_FAST", "1", "0|1", RESTART},
-    {"WB_GRASS_LAG", "1", "0|1", RESTART},   // vk_texture.c: previous grass cut map; 0 keeps only the newest copy
-    {"WB_EAGER", "1", "0|1", RESTART},   // vk_texture.c: part of sync_ahead; 0 for comparing
+    {"WB_GRASS_LAG", "1", "0|1", RESTART},   // vk_texback.c: previous grass cut map; 0 keeps only the newest copy
+    {"WB_EAGER", "1", "0|1", RESTART},   // vk_texback.c: part of sync_ahead; 0 for comparing
     {"PASS_CRUMBS", "", "0|1", RESTART},   // vk_crumbs.c pass marks; unset: AMD GPUs only
     {"PASS_TIMES", "", NULL, RESTART},   // vk_pass_times.c: w<lo>-<hi>, GPU time per pass over those world seconds
     {"ADDR_REPORT", "0", "0|1", RESTART},   // vk_device.c GPU address map for device faults

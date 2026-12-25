@@ -517,7 +517,7 @@ When a player mod replaces the UI layout archive (`UI/LayoutArchive/Common.Produ
 | `volume_mask_bias` (default `1`) | `0` leaves the game's water volume mask draws (a volume's front faces tested LEQUAL without depth writes, blended ONE/ONE with reverse subtract) without the depth bias toward the viewer that `vk_pipeline.c` gives them; `ab` alternates with `TOTK_AB`. [More](#volume_mask_bias) | Puddles and still water then flicker again where the volume's top face lies on the water surface; a test setting. | Caution |
 | `vram_headroom` (default `1`) | `0` turns off the spare half-block of video memory that a background thread keeps per memory type. | Texture allocations on the render thread can wait for a new block again. | Caution |
 | `vs_outs` | `all` declares all 32 vertex shader output locations; otherwise only the union of the paired fragment inputs. | Larger vertex shaders and new pipelines; unwritten outputs read the same as before. | Caution |
-| `wb_eager` (default `1`) | With `sync_ahead` on, `1` copies small GPU-drawn targets that the game reads back to CPU-readable memory at the end of the frame that drew them, so the write-back at a fence wait does not wait for the GPU; `0` waits as before; `check` reads both ways and compares. [More](#wb_eager) | With `0` the game thread stalls about every ninth frame while the copy queues behind the frame on the GPU, which takes back part of the frame-ahead gain. | Caution |
+| `wb_eager` (default `1`) | With `sync_ahead` on, `1` copies small GPU-drawn targets that the game reads back to CPU-readable memory at the end of the frame that drew them, so the write-back at a fence wait does not wait for the GPU; `0` waits as before. [More](#wb_eager) | With `0` the game thread stalls about every ninth frame while the copy queues behind the frame on the GPU, which takes back part of the frame-ahead gain. | Caution |
 | `wb_exact` (default `1`) | `0` decides write-back of GPU-written textures by page only. | A target that shares a page with data the CPU writes can go unwritten, so a name label next to the reticle can blink. | Caution |
 | `wb_fast` (default `1`) | Read tightly packed texture data directly from staging and write complete aligned blocks together when copying GPU results back to game memory. Restart after changing this setting. | Set `0` to restore the intermediate buffer and row-by-row writes when investigating graphics issues. Both modes return the same set of textures to the game. | Caution |
 | `wb_grass_lag` (default `1`) | With `sync_ahead` and `wb_eager` on, keep the previous frame's grass cut map so a fence wait can return it after replay has recorded the next one. `0` keeps only the newest copy. Read at start. | With `0`, a GPU-bound run waits for the exact frame about every 17th frame again. The extra copy is 64 KiB at the default grass size and up to 256 KiB when grass range grows the map. | Caution |
@@ -627,9 +627,9 @@ Percent of the device-local memory budget above which released textures are drop
 
 #### `wb_eager`
 
-With `sync_ahead` on, `1` copies small GPU-drawn targets that the game reads back to CPU-readable memory at the end of the frame that drew them, so the write-back at a fence wait does not wait for the GPU; `0` waits as before; `check` reads both ways and compares. Without `sync_ahead` it does nothing.
+With `sync_ahead` on, `1` copies small GPU-drawn targets that the game reads back to CPU-readable memory at the end of the frame that drew them, so the write-back at a fence wait does not wait for the GPU; `0` waits as before. Without `sync_ahead` it does nothing.
 
-**Effect of changing it.** With `0` the game thread stalls about every ninth frame while the copy queues behind the frame on the GPU, which takes back part of the frame-ahead gain. `check` is slow and for testing.
+**Effect of changing it.** With `0` the game thread stalls about every ninth frame while the copy queues behind the frame on the GPU, which takes back part of the frame-ahead gain.
 
 #### `wb_merge`
 

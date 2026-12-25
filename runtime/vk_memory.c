@@ -4943,7 +4943,7 @@ void vk_defer_view(VkImageView view) { if (view) defer(DEAD_VIEW, (uint64_t)(uin
 void vk_defer_buffer(VkBuffer buf, VmaAllocation alloc) {
     if (buf) defer(DEAD_BUFFER_VMA, (uint64_t)(uintptr_t)buf, alloc, 0);
 }
-// A buffer a submission of timeline value tl writes or reads that may not be submitted yet (vk_texture.c eager
+// A buffer a submission of timeline value tl writes or reads that may not be submitted yet (vk_texback.c eager
 // write-back snapshots): it goes once the GPU has reached tl, whatever vk_mem_note_submit has seen.
 void vk_defer_buffer_until(VkBuffer buf, VmaAllocation alloc, uint64_t tl) {
     if (buf) defer(DEAD_BUFFER_VMA, (uint64_t)(uintptr_t)buf, alloc, tl);
