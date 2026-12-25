@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the
+  distant grass behind them, as it already did on 1.4.3. From about 180 % up, blades show 1.35 times as far away; the game
+  places none beyond that. High values cost CPU and GPU time. The default (100 %) draws what it did before.
 - **Several mods with custom sounds or effects work together:** the game keeps one file for all its sounds and one for all
   its effects (`SLink2`, `ELink2`), so until now only the highest mod's copy counted. The setup now combines what each mod
   changed; where two mods change the same value, the higher mod wins. ([details](docs/mods.md#mods-that-change-the-same-files))
