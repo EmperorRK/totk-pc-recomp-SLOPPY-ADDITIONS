@@ -1,54 +1,42 @@
-"""Run every test in tests/ through one command, and say what each one needed.
+"""Runs the tests of this folder, several at once, and says of each whether it passed, failed or cannot run here.
 
-The tests were written to be run one at a time (each header says how). This keeps that layout and adds the two
-things it lacked: one entry point, and a report that separates a failure from a test that could not run here.
-
-    python tests/run_all.py                 # the ones that need no game files: fast, safe in a loop
-    python tests/run_all.py --all           # also the ones that read game files or a built totk.exe
-    python tests/run_all.py --only ncz_test,spin_waits_test
+    python tests/run_all.py                          all that need no game files and no built game
+    python tests/run_all.py --all                    these too
+    python tests/run_all.py --only ncz_test,diff/simd
     python tests/run_all.py --list
 
-Each test declares its interpreter (.venv for the lifter, .venv-py314 for the extraction tools) and what it
-needs. A need that cannot be met is SKIP with the reason, never a failure: a missing game dump is not a broken
-build. Exit is 0 when nothing failed, 1 when something did.
-
-No third-party imports: this runs before any venv is trusted.
+A test is a program of its own, which can be started by itself as its first lines say. TESTS lists them with what each
+needs. When something is missing on this PC, the test is skipped and the reason printed; that is no failure. A test that
+fails next to others is run once more by itself, as many of them measure time, and the report says when that helped. The
+exit code is 1 when a test failed. Uses the standard library only, so any Python can start it.
 """
-
 import argparse
-from contextlib import nullcontext
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import tomllib
-from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 WIN = os.name == 'nt'
-MSYS_BIN = Path(r'C:\msys64\ucrt64\bin')     # clang/gcc for flags_check and excl_mt
+MSYS_BIN = Path(r'C:\msys64\ucrt64\bin')
+DOT_EXE = '.exe' if WIN else ''
 
-
-# The needs that only --all meets: game files, a build, the embeddable Python, a desktop. A compiler (cc) is not one.
+# Only --all runs what needs one of these
 GAME_NEEDS = {'exefs', 'exe', 'romfs', 'embed', 'gui'}
+# These measure time or start the game: nothing else runs beside them
+ALONE = {'platform_test', 'prof_check', 'perf_check', 'mods_romfs_check', 'installer_e2e', 'installer_gui_test', 'loadwin_window'}
 
-
-def interp(venv):
-    """The requested venv, this interpreter if absent, or its standalone base for user-site tests."""
-    if venv == 'system':
-        return Path(getattr(sys, '_base_executable', None) or sys.executable)
-    d = ROOT / venv
-    p = d / ('Scripts/python.exe' if WIN else 'bin/python')
-    return p if p.exists() else Path(sys.executable)
-
-
-# name: (venv, needs, args, why the need is there)
-#   venv: .venv | .venv-py314 | system (the standalone base interpreter)
-#   needs: None | needs joined by '+' (exefs | exe | romfs | embed | gui | cc | ninja)
-#   name: the script below tests/, without .py (diff/simd is tests/diff/simd.py)
+# name of the script here, without .py: (Python, needs, arguments, what it does or why it needs that)
+#   Python: a virtual environment of this checkout, or 'system', the Python that such an environment was made from
+#   needs: None, or names from NEEDS joined with '+'. <name> in an argument becomes what was found for that need
+#   <out> in an argument: a folder of this run in build/, which does not exist yet and is deleted afterwards
 TESTS = {
     # ---- no game files, no build ----
     'flags_check':              ('.venv', 'cc', [], 'compiles the CPU flag helpers with clang'),
@@ -57,14 +45,11 @@ TESTS = {
     'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
     'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),
     'platform_test': ('system', 'cc', ['--cc', '<cc>'], 'runs the platform layer under many threads, and with planted faults'),
-    'playtime_read_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the playtime file with the platform layer'),
-    'probe_child_timeout_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks deadlines of probe children with real processes'),
-    'linux_spawn_reap_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks on Linux that ended children are reaped'),
+    'playtime_test': ('.venv', 'cc', ['--cc', '<cc>'], 'plays, breaks and locks the file of the play time against a model'),
     'build_tools_test':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles functions for old and new processors'),
     'build_command_test':       ('.venv', 'ninja', [], 'checks command arguments through Ninja'),
     'extract_skip_base_romfs_test': ('.venv-py314', None, [], ''),
     'log_reports_test':         ('.venv', None, [], ''),
-    'playtime_parse_test': ('.venv', 'cc', [], 'compiles the production playtime parser'),
     'pack_shader_cache_test':   ('.venv', None, [], ''),
     'spin_waits_test':          ('.venv', None, [], ''),
     'prof_report_test':         ('.venv', None, [], ''),
@@ -100,7 +85,8 @@ TESTS = {
     'present_submit_check':     ('system', 'cc', ['--cc', '<cc>'], 'checks presentation queue submission failures'),
     'sha256_check':             ('.venv', 'cc', ['--cc', '<cc>'], 'compares runtime/sha256.c with Python, with the SHA instructions and in plain C'),
     'gameplay_tweaks_check':    ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'plays the wheel and A / D tweaks against a pretended game'),
-    'cursor_art_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the cursor with zero and pattern stack initialization'),
+    'cursor_art_test':          ('.venv', 'cc', ['--cc', '<cc>'], 'paints the mouse pointer at every size and looks at it'),
+    'swapchain_test':           ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the swapchain code with a pretended driver that fails at random'),
     'pad_remap_test': ('.venv', 'cc', ['--cc', '<cc>'], 'checks shared gamepad bindings and persistence'),
     'romfs_shapes_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the production overlay selection helpers'),
     'swapchain_setup_check':    ('system', 'cc', ['--cc', '<cc>'], 'checks partial swapchain setup and recovery'),
@@ -138,220 +124,196 @@ TESTS = {
 }
 
 
-def load_work_dir():
-    """[work] dir from config.local.toml, so a game test finds the extracted files."""
-    cfg = ROOT / 'config.local.toml'
-    if not cfg.exists():
-        return ROOT / 'build'
+# ---- what a test may need
+
+def first(paths):
+    return next((p for p in paths if p.is_file()), None)
+
+
+def on_path(name):
+    found = shutil.which(name)
+    return Path(found) if found else None
+
+
+def work_dir():
+    """The folder for big files that config.local.toml names, else build/."""
     try:
-        with open(cfg, 'rb') as f:
-            d = tomllib.load(f).get('work', {}).get('dir')
-        return Path(d) if d else ROOT / 'build'
-    except Exception:
+        return Path(tomllib.loads((ROOT / 'config.local.toml').read_text(encoding='utf-8'))['work']['dir'] or ROOT / 'build')
+    except (OSError, ValueError, KeyError, TypeError):
         return ROOT / 'build'
-
-
-def find_exefs():
-    work = load_work_dir()
-    for c in (work / 'exefs-v143', work / 'extracted' / 'v143' / 'exefs',
-              ROOT / 'build' / 'extracted' / 'v143' / 'exefs'):
-        if (c / 'main').exists():
-            return c
-    return None
-
-
-def find_exe():
-    """A built totk[.exe]: the plain v143 tree, else the newest variant (v143-heropath, ...)."""
-    name = 'totk.exe' if WIN else 'totk'
-    if (ROOT / 'build' / 'v143' / name).exists():
-        return ROOT / 'build' / 'v143' / name
-    builds = sorted(ROOT.glob('build/v143-*/' + name),
-                    key=lambda p: p.stat().st_mtime, reverse=True)
-    return builds[0] if builds else None
-
-
-def find_romfs():
-    """The extracted romfs of v143: its index.json names the real file paths."""
-    cands = [ROOT / 'build' / 'extracted' / 'v143' / 'romfs', load_work_dir() / 'romfs']
-    gui = ROOT / 'build' / 'build_gui.json'         # the GUI builder remembers where it built from
-    if gui.exists():
-        try:
-            r = json.loads(gui.read_text(encoding='utf-8')).get('romfs')
-            if r:
-                cands.append(Path(r))
-        except Exception:
-            pass
-    for c in cands:
-        if (c / 'index.json').exists():
-            return c
-    return None
-
-
-def find_embed():
-    for c in (ROOT / 'build' / 'py314-embed',):
-        if (c / ('python.exe' if WIN else 'bin/python3')).exists():
-            return c
-    return None
 
 
 def find_cc():
-    """The compiler the differential harness uses: CC, MSYS2 UCRT64, or clang on PATH."""
-    cc = os.environ.get('CC')
-    if cc:
-        found = shutil.which(cc)
-        return Path(found) if found else None
-    c = MSYS_BIN / 'clang.exe'
-    if WIN and c.exists():
-        return c
-    w = shutil.which('clang')
-    return Path(w) if w else None
+    if os.environ.get('CC'):
+        return on_path(os.environ['CC'])
+    return (first([MSYS_BIN / 'clang.exe']) if WIN else None) or on_path('clang')
+
+
+def find_ninja():
+    return (first([MSYS_BIN / 'ninja.exe']) if WIN else None) or on_path('ninja')
 
 
 def find_deps():
-    """The folder with the build's headers (include/vulkan, include/vma): DEPS, the default of tools/build_game.py, or MSYS2."""
-    env = os.environ.get('DEPS')
-    for c in ([Path(env)] if env else []) + [ROOT / 'toolchain' / 'deps-mingw', MSYS_BIN.parent]:
-        if (c / 'include' / 'vulkan' / 'vulkan.h').is_file():
-            return c
-    return None
+    named = [Path(os.environ['DEPS'])] if os.environ.get('DEPS') else []
+    header = first(folder / 'include/vulkan/vulkan.h' for folder in [*named, ROOT / 'toolchain/deps-mingw', MSYS_BIN.parent])
+    return header and header.parents[2]
 
 
-def resolve(needs):
-    """({placeholder: what the arg takes}, or the reasons the needs cannot be met here)."""
-    if needs is None:
-        return {}, None
-    vals, missing = {}, []
-    for need in needs.split('+'):
-        if need == 'exefs':
-            p = find_exefs()
-            if p is None: missing.append('no unpacked exefs (run tools/extract.py)')
-            else: vals['<exefs>'] = str(p)
-        elif need == 'exe':
-            p = find_exe()
-            if p is None: missing.append('no built build/v143/totk' + ('.exe' if WIN else ''))
-            else: vals['<exe>'] = str(p)
-        elif need == 'romfs':
-            p = find_romfs()
-            if p is None: missing.append('no extracted romfs index (run tools/extract.py)')
-            else: vals['<romfs>'] = str(p)
-        elif need == 'embed':
-            p = find_embed()
-            if p is None: missing.append('no build/py314-embed (tools/make_release.py makes it)')
-            else: vals['<embed>'] = str(p)
-        elif need == 'cc':
-            p = find_cc()
-            if p is None: missing.append('no clang (MSYS2 UCRT64 on Windows)')
-            else: vals['<cc>'] = str(p)
-        elif need == 'deps':
-            p = find_deps()
-            if p is None: missing.append('no folder with the Vulkan headers (set DEPS)')
-            else: vals['<deps>'] = str(p)
-        elif need == 'vkheaders':
-            if '<cc>' not in vals: continue
-            probe = subprocess.run([vals['<cc>'], '-E', '-x', 'c', '-'], capture_output=True,
-                                   input=b'#include <vulkan/vulkan_core.h>\n#ifndef VK_EXT_device_fault\n#error old headers\n#endif\n')
-            if probe.returncode: missing.append('no Vulkan headers with VK_EXT_device_fault')
-        elif need == 'ninja':
-            p = MSYS_BIN / 'ninja.exe'
-            if not (WIN and p.is_file()):
-                found = shutil.which('ninja')
-                p = Path(found) if found else None
-            if p is None: missing.append('no Ninja on PATH or in MSYS2 UCRT64')
-        elif need == 'gui':
-            missing.append('drives a window; run it by hand on a desktop session')
-        else:
-            return {}, f'unknown need {need!r}'
-    return vals, ('; '.join(missing) if missing else None)
+def find_vulkan():
+    """The compiler itself, when it finds Vulkan headers that are new enough."""
+    cc, source = find_cc(), '#include <vulkan/vulkan_core.h>\n#ifndef VK_EXT_device_fault\n#error old\n#endif\n'
+    return cc if cc and not subprocess.run([str(cc), '-E', '-x', 'c', '-'], input=source, capture_output=True, text=True).returncode else None
 
 
-def run_one(name, all_ok, timeout, verbose):
-    venv, needs, args, why = TESTS[name]
-    if not (ROOT / 'tests' / f'{name}.py').exists():
-        return 'SKIP', 0.0, 'not on this branch', ''
-    if needs is not None and not all_ok and set(needs.split('+')) & GAME_NEEDS:
-        return 'SKIP', 0.0, f'needs {needs}: {why} (--all)', ''
-    value, reason = resolve(needs)
-    if reason:
-        return 'SKIP', 0.0, reason, ''
-    argv = [str(interp(venv)), str(ROOT / 'tests' / f'{name}.py')]
-    for a in args:                              # fill each placeholder with its need's value
-        s = a
-        for k, v in value.items():
-            s = s.replace(k, v)
-        argv.append(s)
-    env = dict(os.environ)
-    if MSYS_BIN.is_dir():                       # flags_check and excl_mt compile C
-        env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
-    # Keep temporary test programs inside one subfolder of the system temp directory so an antivirus exclusion
-    # can cover all test harnesses without excluding the whole temp directory.
-    base_temp = Path(tempfile.gettempdir())
-    test_temp = base_temp if base_temp.name == 'totk-tests' else base_temp / 'totk-tests'
-    test_temp.mkdir(exist_ok=True)
-    for var in ('TEMP', 'TMP', 'TMPDIR'):
-        env[var] = str(test_temp)
-    t0 = time.time()
+def find_exefs():
+    main = first(folder / 'main' for folder in (work_dir() / 'exefs-v143', work_dir() / 'extracted/v143/exefs', ROOT / 'build/extracted/v143/exefs'))
+    return main and main.parent
+
+
+def find_exe():
+    others = sorted(ROOT.glob(f'build/v143-*/totk{DOT_EXE}'), key=lambda p: -p.stat().st_mtime)
+    return first([ROOT / f'build/v143/totk{DOT_EXE}', *others])
+
+
+def find_romfs():
+    folders = [ROOT / 'build/extracted/v143/romfs', work_dir() / 'romfs']
+    try:                                       # the window of tools/build_gui.py keeps where it last built from
+        folders.append(Path(json.loads((ROOT / 'build/build_gui.json').read_text(encoding='utf-8'))['romfs']))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    index = first(folder / 'index.json' for folder in folders)
+    return index and index.parent
+
+
+def find_embed():
+    python = first([ROOT / 'build/py314-embed' / ('python.exe' if WIN else 'bin/python3')])
+    return python and ROOT / 'build/py314-embed'
+
+
+NEEDS = {
+    'cc': (find_cc, 'no clang: MSYS2 UCRT64, PATH or CC'),
+    'ninja': (find_ninja, 'no Ninja: MSYS2 UCRT64 or PATH'),
+    'deps': (find_deps, 'no folder with include/vulkan: set DEPS'),
+    'vkheaders': (find_vulkan, 'the compiler finds no Vulkan headers with VK_EXT_device_fault'),
+    'exefs': (find_exefs, 'no unpacked ExeFS of 1.4.3: tools/extract.py makes it'),
+    'romfs': (find_romfs, 'no RomFS of 1.4.3 with index.json: tools/extract.py makes it'),
+    'exe': (find_exe, f'no build/v143/totk{DOT_EXE}'),
+    'embed': (find_embed, 'no build/py314-embed: tools/make_release.py makes it'),
+    'gui': (lambda: None, 'opens windows: start it by hand'),
+}
+
+
+# ---- the runs
+
+class Result(NamedTuple):
+    name: str
+    state: str                                 # PASS, FAIL or SKIP
+    seconds: float = 0
+    note: str = ''
+    output: str = ''
+
+
+def python(which):
+    if which == 'system':
+        return getattr(sys, '_base_executable', None) or sys.executable
+    own = ROOT / which / ('Scripts/python.exe' if WIN else 'bin/python')
+    return str(own) if own.is_file() else sys.executable
+
+
+def environment():
+    """Every test puts its programs into one folder, which a virus scanner can be told to leave alone."""
+    temp = Path(tempfile.gettempdir())
+    temp = temp if temp.name == 'totk-tests' else temp / 'totk-tests'
+    temp.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, 'TEMP': str(temp), 'TMP': str(temp), 'TMPDIR': str(temp)}
+    if MSYS_BIN.is_dir():
+        env['PATH'] = f'{MSYS_BIN}{os.pathsep}{env.get("PATH", "")}'
+    return env
+
+
+def why_not(name, with_game, found):
+    """Why this test cannot run here, or None."""
+    needs = set((TESTS[name][1] or '').split('+')) - {''}
+    if not (ROOT / f'tests/{name}.py').is_file():
+        return 'its file is not in this checkout'
+    if needs & GAME_NEEDS and not with_game:
+        return f'only with --all: {TESTS[name][3]}'
+    return '; '.join(NEEDS[need][1] for need in sorted(needs) if not found[need]) or None
+
+
+def run(name, found, env, limit):
+    which, _, args, _ = TESTS[name]
+    start = time.monotonic()
+    folder = None
+    if '<out>' in args:
+        (ROOT / 'build').mkdir(exist_ok=True)
+        folder = tempfile.mkdtemp(prefix='test-', dir=ROOT / 'build')
+    values = {f'<{need}>': str(value) for need, value in found.items()} | {'<out>': f'{folder}/run'}
     try:
-        # Harnesses that retain their generated source require a fresh output directory. Own it here so a
-        # repeated test run neither reuses stale artifacts nor accumulates directories under build/.
-        scratch = None
-        if '<out>' in args:
-            (ROOT / 'build').mkdir(exist_ok=True)
-            scratch = tempfile.TemporaryDirectory(prefix='test-', dir=ROOT / 'build')
-        with scratch if scratch is not None else nullcontext() as folder:
-            command = [a.replace('<out>', str(Path(folder) / 'run')) for a in argv] if folder else argv
-            r = subprocess.run(command, cwd=str(ROOT), env=env, capture_output=True,
-                               text=True, encoding='utf-8', errors='replace', timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return 'FAIL', time.time() - t0, f'timed out after {timeout}s', ''
-    dt = time.time() - t0
-    out = (r.stdout or '') + (r.stderr or '')
-    if r.returncode == 0:
-        return 'PASS', dt, '', out if verbose else ''
-    tail = '\n'.join(out.strip().splitlines()[-12:])
-    return 'FAIL', dt, f'exit {r.returncode}', tail
+        done = subprocess.run([python(which), str(ROOT / f'tests/{name}.py'), *(values.get(a, a) for a in args)], cwd=ROOT, env=env, timeout=limit,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', errors='replace')
+        state, note, output = ('FAIL', f'exit {done.returncode}', done.stdout) if done.returncode else ('PASS', '', done.stdout)
+    except subprocess.TimeoutExpired as late:
+        state, note, output = 'FAIL', f'stopped after {limit} s', (late.output or b'').decode('utf-8', 'replace')
+    finally:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
+    return Result(name, state, time.monotonic() - start, note, output)
+
+
+def report(result, verbose):
+    print(f'{result.state}  {result.name:30} {result.seconds:6.1f} s  {result.note}'.rstrip(), flush=True)
+    lines = result.output.strip().splitlines()
+    for line in lines if verbose else lines[-12:] if result.state == 'FAIL' else []:
+        print(f'      {line}')
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--all', action='store_true', help='also run the tests that read game files or a build')
-    ap.add_argument('--only', help='comma-separated test names')
-    ap.add_argument('--list', action='store_true', help='list the tests and their needs')
-    ap.add_argument('--timeout', type=int, default=1800, help='per test, seconds (default 1800)')
-    ap.add_argument('-v', '--verbose', action='store_true', help='print every test\'s output')
-    a = ap.parse_args()
-
-    if a.list:
-        for n in TESTS:
-            venv, needs, _, why = TESTS[n]
-            print(f'{n:26} {venv:12} {needs or "-":9} {why}')
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--all', action='store_true', help='also what needs game files, a built game or a desktop')
+    parser.add_argument('--only', help='these tests, with commas between them')
+    parser.add_argument('--list', action='store_true', help='show the tests and what they need, and run none')
+    parser.add_argument('--jobs', type=int, default=max(1, min(4, (os.cpu_count() or 1) // 4)), help='how many at once (default: %(default)s)')
+    parser.add_argument('--timeout', type=int, default=1800, help='seconds for one test (default: %(default)s)')
+    parser.add_argument('-v', '--verbose', action='store_true', help='print what every test says')
+    args = parser.parse_args()
+    if args.list:
+        for name, (which, needs, _, why) in TESTS.items():
+            print(f'{name:30} {which:12} {needs or "-":14} {why}'.rstrip())
         return 0
+    names = [n for n in map(str.strip, args.only.split(',')) if n] if args.only else list(TESTS)
+    if unknown := [n for n in names if n not in TESTS]:
+        parser.error(f'no such test: {", ".join(unknown)}')
 
-    names = list(TESTS)
-    if a.only:
-        want = [s.strip() for s in a.only.split(',') if s.strip()]
-        missing = [w for w in want if w not in TESTS]
-        if missing:
-            print(f'unknown test(s): {", ".join(missing)}', file=sys.stderr)
-            return 2
-        names = want
-
-    print(f'{len(names)} test(s), cwd {ROOT}')
-    rows, failed = [], 0
-    for n in names:
-        status, dt, note, out = run_one(n, a.all, a.timeout, a.verbose)
-        failed += status == 'FAIL'
-        rows.append((n, status, dt, note))
-        line = f'  {status:4} {n:26} {dt:6.1f}s'
-        print(line + (f'  {note}' if note else ''))
-        if out:
-            print('\n'.join('       ' + s for s in out.splitlines()))
-
-    print()
-    counts = {k: sum(1 for r in rows if r[1] == k) for k in ('PASS', 'FAIL', 'SKIP')}
-    print(f'{counts["PASS"]} passed, {counts["FAIL"]} failed, {counts["SKIP"]} skipped')
-    if failed:
-        print('failed: ' + ', '.join(r[0] for r in rows if r[1] == 'FAIL'))
-    return 1 if failed else 0
+    found = {need: find() for need, (find, _) in NEEDS.items()}
+    reasons = {name: why_not(name, args.all, found) for name in names}
+    env, results = environment(), [Result(name, 'SKIP', note=why) for name, why in reasons.items() if why]
+    together = [n for n in names if not reasons[n] and n not in ALONE]
+    again = []
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for result in pool.map(lambda n: run(n, found, env, args.timeout), together):
+            if result.state == 'FAIL' and args.jobs > 1:
+                again.append(result)
+            else:
+                results.append(result)
+                report(result, args.verbose)
+    for name in [n for n in names if not reasons[n] and n in ALONE]:
+        results.append(run(name, found, env, args.timeout))
+        report(results[-1], args.verbose)
+    for before in again:
+        result = run(before.name, found, env, args.timeout)
+        if result.state == 'PASS':
+            result = result._replace(note=f'only by itself; next to others: {before.note}')
+        results.append(result)
+        report(result, args.verbose)
+    for result in results:
+        if result.state == 'SKIP':
+            report(result, False)
+    of = {state: [r.name for r in results if r.state == state] for state in ('PASS', 'FAIL', 'SKIP')}
+    print(f'\n{len(of["PASS"])} passed, {len(of["FAIL"])} failed, {len(of["SKIP"])} skipped')
+    if of['FAIL']:
+        print('failed:', ', '.join(of['FAIL']))
+    return 1 if of['FAIL'] else 0
 
 
 if __name__ == '__main__':
