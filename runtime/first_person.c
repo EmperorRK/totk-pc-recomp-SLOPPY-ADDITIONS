@@ -512,8 +512,8 @@ void first_person_camera_hook(uint64_t cam) {
 
 // Follow Link's facing (first_person_view = facing).
 //
-// The view is not taken over: the follow adds a small yaw to the game's own orbit each step (mouse_direct.c
-// orbit_angles), the same place the direct mouse turns it, so mouse and stick look, camera collision and the
+// The view is not taken over: the follow adds a small yaw to the game's own orbit each step (mouse_orbit.c
+// mouse_orbit_angles), the same place the direct mouse turns it, so mouse and stick look, camera collision and the
 // drift-free first-person mount all keep working. The pull is an exponential ease toward Link's facing:
 //   - it scales with Link's horizontal speed (none while he stands, full from FOLLOW_FULL_MPS), so a player standing
 //     still can look around freely;
