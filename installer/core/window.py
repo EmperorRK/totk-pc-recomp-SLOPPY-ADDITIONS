@@ -58,7 +58,8 @@ class Setup:
         self.language = saved.get('language') if saved.get('language') in LANGUAGES else default_language()
         self.extras = {**default_extras(), **{k: bool(v) for k, v in (saved.get('extras') or {}).items() if k in EXTRAS}}
         self.rows, self.engine, self.image, self.warnings = {}, None, None, []
-        self.changed = lambda: None
+        self.changed = self.watch = lambda *_: None
+        self.firmware = None
         self.kit = Path(__file__).resolve().parents[2]
 
     def view(self):
@@ -139,6 +140,7 @@ class Setup:
     def _event(self, event):
         with self.guard:
             self.rows[event['name']] = {k: v for k, v in event.items() if k != 'event'}
+            self.watch(event)
         self.changed()
 
     def _work(self, engine):
