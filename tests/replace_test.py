@@ -26,6 +26,7 @@ for d in ('tests', 'tests/diff', 'tools', 'recomp'):
     sys.path.insert(0, str(ROOT / d))
 import build_game  # noqa: E402
 import native_build  # noqa: E402
+import platform_layer  # noqa: E402
 import replace  # noqa: E402
 from common import compiler  # noqa: E402
 
@@ -195,8 +196,7 @@ class Replace(unittest.TestCase):
             objs = compile_all(jobs)
             unseen, self.reasons = ours.check_symbols(native_build.nm_tool(CC))
             jobs = [(p, gen_flags) for p in sorted((gen / 'main').glob('*.c'))]
-            jobs += [(p, rt_flags) for p in (gen / 'replace.c', rt / 'replace.c', rt / 'patches.c', rt / 'fma.c',
-                                             rt / 'platform' / ('win32.c' if os.name == 'nt' else 'posix.c'))][1:]
+            jobs += [(p, rt_flags) for p in (gen / 'replace.c', rt / 'replace.c', rt / 'patches.c', rt / 'fma.c', *platform_layer.sources())][1:]
             jobs += [(HERE / 'harness.c', rt_flags + ['-ffp-contract=off', '-I', work] + ['-DCHECKER'] * ours.check), (work / 'image.c', rt_flags)]
             shutil.copy(gen / 'replace.c', work / 'bridges.c')   # its object must not take runtime/replace.c's name here
             jobs.append((work / 'bridges.c', rt_flags))
@@ -206,8 +206,7 @@ class Replace(unittest.TestCase):
                          (rt / 'replace_check.c', rt_flags)]
             objs += compile_all(jobs)
         exe = work / ('t.exe' if os.name == 'nt' else 't')
-        libs = ['-luser32', '-lole32', '-lshell32', '-lpsapi', '-lbcrypt', '-lwinmm'] if os.name == 'nt' else ['-lm', '-lpthread', '-ldl']
-        run(CC, '-fuse-ld=lld', *objs, *libs, '-o', exe)
+        run(CC, '-fuse-ld=lld', *objs, *platform_layer.LIBS, '-o', exe)
         return exe
 
     def modes(self, exe, *modes):

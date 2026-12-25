@@ -4,7 +4,7 @@ Writes build/<version>/build.ninja and runs MSYS2 UCRT64 Ninja on it. Ninja keep
 recompiled only when it, a header it includes or its flags change.
 
 On Linux the same steps make build/<version>/totk with the clang, lld and ninja on PATH (or the clang and lld in --toolchain DIR/bin): the
-runtime's *_sdl.* and platform/linux.c take the place of its *_win.*, platform/win32.c and totk.rc, the libraries are
+runtime's *_sdl.* and platform/*_linux.c take the place of its *_win.* and totk.rc, the libraries are
 the system's (Vulkan, SDL3, Opus, libvpx, zstd; libstdc++ static), and the executable finds a libSDL3.so.0 beside it
 first (rpath $ORIGIN). docs/building.md lists the packages.
 
@@ -177,7 +177,7 @@ PORTABLE = False
 
 def set_pgo(pgo, out):
     """--pgo gen: instrument the generated code and the runtime; totk.exe adds its counts to
-    out/pgo/default_<id>.profraw every minute and at exit (runtime/platform win32.c), across runs. --pgo FILE: compile
+    out/pgo/default_<id>.profraw every minute and at exit (runtime/platform plat_process_win.c), across runs. --pgo FILE: compile
     with that merged profile (tools/pgo.py merge). Functions the profile never saw run are optimised for size."""
     global PGO_INPUT
     GEN_FLAGS[GEN_FLAGS.index('-O1')] = '-O2'
@@ -411,12 +411,12 @@ RUNTIME = ROOT / 'runtime'   # --runtime: a copy of runtime/ lets a task build w
 
 
 def other_os(name):
-    """A runtime file for another OS: Win32 ones (*_win.*, platform/win32.c, totk.rc) off Windows, the SDL window's
-    (*_sdl.*) and platform/linux.c on Windows."""
+    """A runtime file for another OS: Win32 ones (*_win.*, totk.rc) off Windows, the SDL window's (*_sdl.*)
+    and the platform layer's *_linux.c on Windows."""
     stem = name.rsplit('.', 1)[0]
     if WIN:
-        return stem.endswith('_sdl') or name == 'linux.c'
-    return stem.endswith('_win') or name in ('win32.c', 'totk.rc')
+        return stem.endswith(('_sdl', '_linux'))
+    return stem.endswith('_win') or name == 'totk.rc'
 
 
 def runtime_sources(skip=()):
@@ -462,7 +462,7 @@ def install_stamp(out, runtime_lib):
 
 
 def runtime_object(out, src):
-    """obj/runtime/<path below runtime>.o, so platform/win32.c cannot collide with a top-level win32.c."""
+    """obj/runtime/<path below runtime>.o, so a file in platform/ cannot collide with a top-level one of its name."""
     src = Path(src)
     rel = src.relative_to(RUNTIME) if src.is_relative_to(RUNTIME) else Path(src.name)
     return out / 'obj' / 'runtime' / rel.with_suffix('.o')

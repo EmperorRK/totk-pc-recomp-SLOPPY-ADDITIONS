@@ -900,7 +900,7 @@ void vk_dlaa_pending_jitter(float px[2]) {
 // with the camera). DLSS takes a mask of where to trust this frame's colour over the history (NGX
 // "DLSS.Input.Bias.Current.Color.Mask"). It is made from the picture itself, at no cost on the CPU: the light target is
 // copied when the transparents start (the pass that arms DLAA, vk_dlaa_plan) and compared with what DLSS gets
-// (runtime/dlaa_mask_spv.h, tools/make_dlaa_mask.py): the share of a pixel's colour that changed, from MASK_THR on,
+// (runtime/shaders/dlaa_mask.comp): the share of a pixel's colour that changed, from MASK_THR on,
 // times MASK_GAIN. Off by default (TOTK_DLSS_REACTIVE=1 turns it on, TOTK_DLAA_MASKDEBUG=1 shows the mask instead of
 // the picture): the pass that arms also draws the sky and blended fog layers over the solid scene, and the mask
 // covered the sky, sunlit trees and roofs and a wide fog region besides the particles (seen with MASKDEBUG at 19:45 in

@@ -8,9 +8,10 @@ extern "C" {
 // 1 when this build has the addresses (game 1.2.1 and 1.4.3).
 int true_pause_supported(void);
 // Pauses or resumes (input.c, TOTK_PAUSE_KEY / _PAD, and the menu's row). Any thread; the game takes it at its next pad
-// read, and refuses it (with a line on the picture) while no save is loaded or the game itself is paused.
+// read, and refuses it (with a line on the picture) while no save is loaded or the game itself is paused. Ending a pause
+// the free camera made (TOTK_FREECAM_PAUSE) holds until the free camera is opened again.
 void true_pause_toggle(void);
-// Resumes if it is paused; for whatever is about to move Link or replace the world (quick load, a teleport).
+// Resumes if it is paused, whoever asked for it; for whatever is about to move Link or replace the world (quick load, a teleport).
 void true_pause_end(void);
 // 1 from the moment the world stands still until the game was told to go on.
 int true_pause_active(void);

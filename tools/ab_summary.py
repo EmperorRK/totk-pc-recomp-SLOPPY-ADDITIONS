@@ -1,85 +1,95 @@
-"""In-launch A/B summary of a TOTK_AB run (runtime/prof_win.c rt_ab): per perf window of 60 presents wholly in an A or a
-B block, the frame interval, the replay time and, when logged, the CPU time per frame of the guest main thread and of the worker threads (not the render or replay thread); their means per frame on each side, and B - A.
-Given several logs (tools/ab_series.py passes them as abba, baab of pair 1, then of pair 2, ...), it then prints per
-metric the estimate of each pair (the mean of its two runs' B - A), their mean, the order bias (half the abba run's
-B - A minus the baab run's, averaged over the pairs) and "resolved" when every pair has the same sign.
+"""Compares the two sides of a switch that alternated inside one run (TOTK_AB, runtime/perf.c rt_ab).
 
-usage: ab_summary.py <log> [<log> ...] [--skip <seconds>]
+    python tools/ab_summary.py <log> [<log> ...] [--skip <seconds>]
+
+Only windows that lie wholly on side A or side B count; those across a change of side and those in the first --skip
+seconds of world clock do not. For each side: frame interval, replay time and, where the log has them, the CPU time a
+frame takes on the game's main thread and on its workers (render and replay thread left out). Then B - A.
+
+Several logs are read as pairs, each an A B B A run followed by its B A A B run, as tools/ab_series.py makes them. The
+mean of a pair cancels what the route itself does to the two sides; the "order bias" is how much that was. A difference
+is "resolved" when every pair has the same sign.
 """
 import argparse
-import re
 import sys
 
-LINE = re.compile(r'perf: frame (\d+): interval avg ([0-9.]+) ms .*replay avg ([0-9.]+) ms; ab (\d+)/(\d+); world (-?[0-9.]+) s(?:; main avg ([0-9.]+) ms; workers avg ([0-9.]+) ms)?')
+import perflog
+
+METRICS = ('interval', 'replay', 'main', 'workers')
 
 
-def summarize(path, skip):
-    """Prints one log's A and B sides and B - A; returns B - A per metric (interval, replay, main, workers; main and
-    workers None when the log has no chain numbers), or None when the log has no whole A and B windows."""
-    side = {0: [], 1: []}
-    for line in open(path, encoding='utf-8', errors='replace'):
-        m = LINE.search(line)
-        if not m or float(m.group(6)) < skip:
+def frame_mean(windows, metric):
+    """Mean per frame over the windows that have the metric, or None."""
+    known = [w for w in windows if w[metric] is not None]
+    frames = sum(w['frames'] for w in known)
+    return sum(w[metric] * w['frames'] for w in known) / frames if frames else None
+
+
+def read_sides(path, skip):
+    sides = {'A': [], 'B': []}
+    for kind, _, w in perflog.events(path):
+        if kind != 'window' or w['frames_b'] is None or w['world'] is None or w['world'] < skip:
             continue
-        b, n = int(m.group(4)), int(m.group(5))
-        if b and b != n:
-            continue   # a window across a block edge
-        chain = (float(m.group(7)), float(m.group(8))) if m.group(7) else None
-        side[1 if b else 0].append((n, float(m.group(2)), float(m.group(3)), chain))
-    if not side[0] or not side[1]:
+        if w['frames_b'] == 0:
+            sides['A'].append(w)
+        elif w['frames_b'] == w['frames']:
+            sides['B'].append(w)
+    return sides
+
+
+def compare(path, skip):
+    """Prints one log. Returns B - A per metric (None where a side lacks it), or None without two sides."""
+    sides = read_sides(path, skip)
+    if not all(sides.values()):
         print('no whole A and B windows (TOTK_AB unset, or the run too short)')
         return None
+    means = {}
+    for name, windows in sides.items():
+        m = means[name] = {metric: frame_mean(windows, metric) for metric in METRICS}
+        seconds = sum(w['frames'] * w['interval'] for w in windows) / 1000
+        cpu = '' if m['main'] is None else f', main {m["main"]:5.2f} ms, workers {m["workers"]:5.2f} ms'
+        print(f'{name}: {len(windows):3d} windows ({seconds:5.1f} s), interval {m["interval"]:6.2f} ms '
+              f'({1000 / m["interval"]:5.1f} fps), replay {m["replay"]:5.2f} ms{cpu}')
+    a, b = means['A'], means['B']
+    delta = {k: None if a[k] is None or b[k] is None else b[k] - a[k] for k in METRICS}
+    replay = f'{100 * delta["replay"] / a["replay"]:+.1f}%' if a['replay'] else 'n/a: A is zero'
+    print(f'B - A: interval {delta["interval"]:+.2f} ms ({100 * delta["interval"] / a["interval"]:+.1f}%), '
+          f'replay {delta["replay"]:+.2f} ms ({replay})')
+    if delta['main'] is not None:
+        print(f'B - A: main {delta["main"]:+.2f} ms, workers {delta["workers"]:+.2f} ms '
+              '(CPU time per frame; thread cycles)')
+    return delta
 
-    def means(w):   # per frame over the side's frames: each window weighs its frames
-        frames = sum(x[0] for x in w)
-        return sum(x[0] * x[1] for x in w) / frames, sum(x[0] * x[2] for x in w) / frames, sum(x[0] * x[1] for x in w) / 1000
 
-    def chain_means(w):   # main and workers CPU per frame, over the windows that carry them; None when none does
-        c = [x for x in w if x[3]]
-        frames = sum(x[0] for x in c)
-        if not frames:
-            return None
-        return sum(x[0] * x[3][0] for x in c) / frames, sum(x[0] * x[3][1] for x in c) / frames
-
-    ch = [chain_means(side[0]), chain_means(side[1])]
-    for k, name in ((0, 'A'), (1, 'B')):
-        iv, rp, secs = means(side[k])
-        extra = f', main {ch[k][0]:5.2f} ms, workers {ch[k][1]:5.2f} ms' if ch[k] else ''
-        print(f'{name}: {len(side[k]):3d} windows ({secs:5.1f} s), interval {iv:6.2f} ms ({1000 / iv:5.1f} fps), replay {rp:5.2f} ms{extra}')
-    (ia, ra, _), (ib, rb, _) = means(side[0]), means(side[1])
-    replay_change = f'{100 * (rb - ra) / ra:+.1f}%' if ra else 'n/a: A is zero'
-    print(f'B - A: interval {ib - ia:+.2f} ms ({100 * (ib - ia) / ia:+.1f}%), replay {rb - ra:+.2f} ms ({replay_change})')
-    d = {'interval': ib - ia, 'replay': rb - ra, 'main': None, 'workers': None}
-    if ch[0] and ch[1]:
-        print(f'B - A: main {ch[1][0] - ch[0][0]:+.2f} ms, workers {ch[1][1] - ch[0][1]:+.2f} ms (CPU time per frame; thread cycles)')
-        d['main'], d['workers'] = ch[1][0] - ch[0][0], ch[1][1] - ch[0][1]
-    return d
+def compare_pairs(deltas):
+    pairs = list(zip(deltas[::2], deltas[1::2]))
+    print(f'pairs: {len(pairs)} (abba + baab each)')
+    for metric in METRICS:
+        if any(d[metric] is None for d in deltas):
+            continue
+        effect = [(abba[metric] + baab[metric]) / 2 for abba, baab in pairs]
+        bias = sum(abba[metric] - baab[metric] for abba, baab in pairs) / 2 / len(pairs)
+        same_sign = min(effect) > 0 or max(effect) < 0
+        print(f'B - A {metric:8s}: {sum(effect) / len(effect):+.2f} ms, pairs {" ".join(f"{e:+.2f}" for e in effect)}, '
+              f'order bias {bias:+.2f}, {"resolved" if same_sign else "not resolved"}')
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('logs', nargs='+', help='one log, or the abba and baab logs of each pair in order')
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('logs', nargs='+', help='one log, or the two logs of each pair in order')
     ap.add_argument('--skip', type=float, default=10, help='seconds of world clock left out after the load')
     a = ap.parse_args()
-    runs = []
+    deltas = []
     for path in a.logs:
         if len(a.logs) > 1:
             print(f'== {path}')
-        runs.append(summarize(path, a.skip))
-    if len(a.logs) == 1:
-        return 0 if runs[0] else 1
-    if len(runs) % 2 or any(r is None for r in runs):
+        deltas.append(compare(path, a.skip))
+    if len(deltas) == 1:
+        return 0 if deltas[0] else 1
+    if len(deltas) % 2 or None in deltas:
         print('pairs: need an even number of logs, each with whole A and B windows')
         return 1
-    print(f'pairs: {len(runs) // 2} (abba + baab each)')
-    for k in ('interval', 'replay', 'main', 'workers'):
-        if any(r[k] is None for r in runs):
-            continue
-        pairs = [(runs[i][k] + runs[i + 1][k]) / 2 for i in range(0, len(runs), 2)]
-        bias = sum((runs[i][k] - runs[i + 1][k]) / 2 for i in range(0, len(runs), 2)) / len(pairs)
-        resolved = all(p < 0 for p in pairs) or all(p > 0 for p in pairs)
-        print(f'B - A {k:8s}: {sum(pairs) / len(pairs):+.2f} ms, pairs ' + ' '.join(f'{p:+.2f}' for p in pairs)
-              + f', order bias {bias:+.2f}, {"resolved" if resolved else "not resolved"}')
+    compare_pairs(deltas)
     return 0
 
 

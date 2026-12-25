@@ -49,6 +49,7 @@
 #include "vk_binds.h"
 #include "vk_drawstate.h"
 #include "vk_streams.h"
+#include "vk_itempick.h"
 #include "vk_color_grade.h"
 #include "memx.h"
 
@@ -1414,8 +1415,14 @@ static uint32_t feedback_written(VkExec *ex, const VkPipeState *s, uint32_t fbl)
 // indexed draw, and pieces overlap: where they do, the later piece has to read what the earlier one wrote, as with
 // blending. Vulkan orders such a read only behind a barrier, so on an RTX 5070 the later piece read the earlier one's
 // result in some 16x16 pixel tiles and the floor under it in others: tile and dirt swapping in screen-aligned squares
-// that changed from frame to frame. Depth-writing draws (such as cave/terrain meshes, shader 7952156a8ff8a724, which
-// otherwise split into 6,000-7,200 barriers a frame) are not decals and are recorded whole.
+// that changed from frame to frame.
+//
+// Some depth-writing draws blend the same way: the foot of a lava fall (FldObj_DeathMtLavaFall_B_06, fragment shader
+// d924b49c451e7047) mixes albedo, normal and glow with what it reads, and its three overlapping pieces swapped in
+// squares. Such a draw is split when it has at most FB_SPLIT_DEPTH_TRIS triangles in at most FB_SPLIT_DEPTH_RUNS runs.
+// Cave and terrain meshes (shader 7952156a8ff8a724, up to 900 runs a draw and 6,000-7,200 barriers a frame) write
+// depth too and are recorded whole for that cost. While a draw writes depth, a nearer piece covers a
+// farther one that it never meets in 3D, so every run gets a barrier.
 //
 // feedback_split records such a draw as runs of pieces in draw order, a piece being the triangles joined through
 // shared vertex indices, with a feedback_barrier between runs. With the depth test on and LESS, LEQUAL or EQUAL a
@@ -1437,7 +1444,7 @@ static uint32_t feedback_written(VkExec *ex, const VkPipeState *s, uint32_t fbl)
 // would be split again at every draw); positions that are not write-watched over that size give a barrier per run.
 enum {
     FB_SPLIT_MAX = 4096, FB_SPLIT_SCAN = 256, FB_SPLIT_TRIS = 1 << 16, FB_SPLIT_UNWATCHED_TRIS = 1 << 12,
-    FB_SPLIT_EPS_DIV = 4096
+    FB_SPLIT_EPS_DIV = 4096, FB_SPLIT_DEPTH_TRIS = 1 << 10, FB_SPLIT_DEPTH_RUNS = 8
 };
 
 static uint32_t find_root(uint32_t *par, uint32_t a) {
@@ -1672,21 +1679,23 @@ static int feedback_split_budget(uint32_t need) {
 }
 
 // The indexed draw being recorded (op_draw_idx), its indices bound: when its fragment shader samples a colour target
-// it writes (D->fb_self), depth writes are off (decal draws), and it is a list of triangles whose indices the CPU can
-// read, records it as runs of pieces with a feedback_barrier between them, as the comment above says. Returns 0 when
-// it does not, and the caller records the draw whole.
+// it writes (D->fb_self), and it is a list of triangles whose indices the CPU can read, with depth writes off (decal
+// draws) or few pieces, records it as runs of pieces with a feedback_barrier between them, as the comment above says.
+// Returns 0 when it does not, and the caller records the draw whole.
 static int feedback_split(VkExec *ex, const p_draw_idx *d, int host_readable) {
     VkExecDraw *D = ex->draw;
     const VkPipeState *st = vkd_recorded(D->state);
-    if (!D->fb_self || !feedback_split_cap() || (st->ds.dt && st->ds.dw) || d->prim != NVN_DRAW_PRIMITIVE_TRIANGLES ||
+    if (!D->fb_self || !feedback_split_cap() || d->prim != NVN_DRAW_PRIMITIVE_TRIANGLES ||
         d->instances > 1 || !host_readable || d->count < 6 || (uint32_t)d->count / 3 > FB_SPLIT_TRIS)
         return 0;
     if (!D->FBS && !(D->FBS = calloc(1, sizeof *D->FBS))) return 0;
     static const uint32_t isize[3] = {1, 2, 4};
     uint32_t ntri = (uint32_t)d->count / 3;
+    int dw = st->ds.dt && st->ds.dw;
+    if (dw && ntri > FB_SPLIT_DEPTH_TRIS) return 0;
     uint64_t ib_bytes = (uint64_t)d->count * isize[d->itype];
     int df = st->ds.df;
-    uint32_t batched = D->fb_pos && ex->depth.image && st->ds.dt &&
+    uint32_t batched = !dw && D->fb_pos && ex->depth.image && st->ds.dt &&
                        (df == NVN_DEPTH_FUNC_LESS || df == NVN_DEPTH_FUNC_EQUAL || df == NVN_DEPTH_FUNC_LEQUAL);
     va_st va;
     memcpy(&va, &ex->pipe.vattr[0], sizeof va);
@@ -1764,7 +1773,9 @@ static int feedback_split(VkExec *ex, const p_draw_idx *d, int host_readable) {
             ends = tmp_end;
         }
     }
-    if (nbatch < 2 || nbatch > FB_SPLIT_MAX || !ends || !feedback_split_budget(nbatch - 1)) return free(tmp_end), 0;
+    if (nbatch < 2 || nbatch > (dw ? FB_SPLIT_DEPTH_RUNS : FB_SPLIT_MAX) || !ends ||
+        !feedback_split_budget(nbatch - 1))
+        return free(tmp_end), 0;
     for (uint32_t r = 0, start = 0; r < nbatch; start = ends[r++]) {
         if (r) feedback_barrier(ex, D->fb_self);
         vkCmdDrawIndexed(ex->cb, 3 * (ends[r] - start), 1, 3 * start, d->base_vertex, (uint32_t)d->base_instance);
@@ -2838,6 +2849,17 @@ static int prepare_with(VkExec *ex, int prim, int32_t count, int restart, Borrow
         else ex->fr.undone_depth++;
     }
     const VkPipeInfo *info = vkd_known(D->state);
+    if (!info && fd.fs_meanwhile) {     // the surface as it was, until the changed shader's pipeline is there
+        int pending = 0;
+        vk_pipeline_graphics_async(s, key_fs, &info, &pending, 0);
+        if (pending) {
+            draw.fs = fd.fs = key_fs = fd.fs_meanwhile;
+            s = vkd_state(D->state, ex, &draw);
+            info = vkd_known(D->state);
+        } else if (info) {
+            vkd_found(D->state, info);
+        }
+    }
     if (!info) {
         int wide = count <= 6 && 2ull * area.extent.width * area.extent.height >= (uint64_t)ex->pass_w * ex->pass_h;
         if (!(info = find_pipeline(ex, s, key_fs, sh.once, wide, count))) return 0;
@@ -3775,8 +3797,37 @@ static void hwrt_begin(VkExec *ex, int prim, uint32_t count, uint32_t inst) {
     int alpha_state = st->color.alpha_func != NVN_ALPHA_FUNC_ALWAYS;
     // A draw that does not both test and write depth is no surface of its own: the sky dome around the camera, a
     // decal's box, a blended overlay. Captured, it stands between every pixel and the sun.
-    int solid = st->ds.dt && st->ds.dw;
-    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state, solid);
+    // Nor is a cave seen from outside (rt.hole): the game draws the whole cave and lets it through only where the ground
+    // is open. Captured, the hidden walls and the roof that sticks out of the hill shade the ground above. With the
+    // camera inside, the game draws the cave with other shaders, and those are captured.
+    int solid = st->ds.dt && st->ds.dw && !rt.hole;
+    vk_hwrt_draw_begin(ex, prim, count, inst, hwrt_vs_ubo_mask(vs), &rt, av, alpha_state, solid,
+                       st->poly.cull == NVN_FACE_NONE);
+}
+
+// The gloss key's frame (vk_itempick.h): a noted draw is recorded once more in front of itself, cut down to the pixel in
+// the middle of its view, inside an occlusion query. pick_open: 1 when the caller is to record that draw now and
+// call pick_close.
+static int pick_open(VkExec *ex) {
+    if (!ex->pick_note || ex->oq_open >= 0) {   // a query of the game's is open: Vulkan allows one of a type at a time
+        ex->pick_note = 0;
+        return 0;
+    }
+    VkViewport v = vkd_viewport(ex);
+    VkRect2D r = {{(int32_t)(v.x + v.width / 2), (int32_t)(v.y + v.height / 2)}, {1, 1}};
+    if (r.offset.x < 0 || r.offset.y < 0) return ex->pick_note = 0;
+    vkCmdSetScissorWithCount(ex->cb, 1, &r);
+    vk_itempick_begin(ex->cb, ex->pick_note);
+    ex->recorded += 2;
+    return 1;
+}
+
+static void pick_close(VkExec *ex) {
+    vk_itempick_end(ex->cb, ex->pick_note);
+    VkRect2D r = vk_exec_scissor(ex);
+    vkCmdSetScissorWithCount(ex->cb, 1, &r);
+    ex->recorded += 3;
+    ex->pick_note = 0;
 }
 
 // Vulkan has neither quads nor line loops. A quad is two triangles, a loop a strip that ends at its first vertex.
@@ -3800,11 +3851,16 @@ static uint32_t instances_of(int32_t n) { return n > 0 ? (uint32_t)n : 1; }
 
 static void op_draw(VkExec *ex, const p_draw *d) {
     uint32_t base = (uint32_t)d->base_instance, inst = instances_of(d->instances);
+    ex->pick_note = 0;
     ex->draw->c0_binst = base;
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, 0)) return;
     ex->fr.draws++;
     uint32_t n = (uint32_t)d->count, m = stand_in_indices(ex, d->prim, (uint32_t)d->first, n);
     int surface = !m || d->prim == NVN_DRAW_PRIMITIVE_QUADS;
+    if (!m && pick_open(ex)) {
+        vkCmdDraw(ex->cb, n, inst, (uint32_t)d->first, base);
+        pick_close(ex);
+    }
     if (surface) hwrt_begin(ex, d->prim, n, inst);
     if (m) vkCmdDrawIndexed(ex->cb, m, inst, 0, 0, base);
     else vkCmdDraw(ex->cb, n, inst, (uint32_t)d->first, base);
@@ -3848,6 +3904,7 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     int bytes = index_bytes(d->itype);
     if (!bytes) return warn_once(W_INDEX, "index type %d is unknown: draw skipped", d->itype);
     uint32_t base = (uint32_t)d->base_instance, inst = instances_of(d->instances);
+    ex->pick_note = 0;
     ex->draw->c0_binst = base;
     int restart = restart_for(ex, d->prim, bytes);
     if (d->count <= 0 || !prepare_draw(ex, d->prim, d->count, restart)) return;
@@ -3868,9 +3925,13 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
         vk_mem_count(sp.cls, VK_MUSE_IB, size);
         VK_MEM_BOUND(sp);
     }
+    if (pick_open(ex)) {
+        vkCmdDrawIndexed(ex->cb, n, inst, 0, d->base_vertex, base);
+        pick_close(ex);
+    }
     hwrt_begin(ex, d->prim, n, inst);
-    // Not split into runs while the scene capture's transform feedback is active around the draw
-    if (vk_hwrt_xfb_enabled() || !feedback_split(ex, d, !sp.alloc)) {
+    // Its runs append their triangles to a scene capture in the order the whole draw would
+    if (!feedback_split(ex, d, !sp.alloc)) {
         vkCmdDrawIndexed(ex->cb, n, inst, 0, d->base_vertex, base);
         ex->recorded++;
     }
@@ -3884,6 +3945,7 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     enum { MOST_COUNTED = 49152, AHEAD = 0x10000 };     // for those who want a number all the same
     const uint64_t args = sizeof(VkDrawIndexedIndirectCommand);
     int bytes = index_bytes(d->itype);
+    ex->pick_note = 0;
     ex->draw->c0_binst = 0;
     if (bytes < 2) return warn_once(W_INDEX, "indirect draw with index type %d: skipped", d->itype);
     VkMemSpan ib, ip;
@@ -3898,6 +3960,10 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     VK_AHEAD_READ(ip, d->ind, args, VK_MUSE_IND);
     VK_AHEAD_READ(ib, d->ibuf, ib.avail < AHEAD ? ib.avail : AHEAD, VK_MUSE_IB);
     bind_index(ex, ib.buffer, ib.offset, bytes);
+    if (pick_open(ex)) {
+        vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, (uint32_t)args);
+        pick_close(ex);
+    }
     hwrt_begin(ex, d->prim, MOST_COUNTED, 1);
     vkCmdDrawIndexedIndirect(ex->cb, ip.buffer, ip.offset, 1, (uint32_t)args);
     vk_hwrt_draw_end(ex);

@@ -163,6 +163,9 @@ int actor_path_playing(void) {
     return p;
 }
 
+static int running;   // atomic: as of the last pad read
+int actor_path_running(void) { return __atomic_load_n(&running, __ATOMIC_ACQUIRE); }
+
 static void put(Cpu *c, const Game *g, Track *t, double second) {
     FcKey at, next;
     double end = t->plan.seconds, ahead = fmin(second + 0.05, end), from = ahead - 0.05;
@@ -201,6 +204,7 @@ void actor_path_guest(Cpu *c) {
     const Game *g = game();
     if (!g) return;
     if (__atomic_load_n(&give_whom, __ATOMIC_ACQUIRE) < 0 && !__atomic_load_n(&count, __ATOMIC_ACQUIRE)) {
+        __atomic_store_n(&running, 0, __ATOMIC_RELEASE);
         actor_walk_end_step();
         return;
     }
@@ -226,6 +230,7 @@ void actor_path_guest(Cpu *c) {
         else if (!true_pause_active()) put(c, g, t, fmin(second, t->plan.seconds));
     }
     if (playing && (!count || second > longest)) playing = 0;
+    __atomic_store_n(&running, count && (pi.playing ? !pi.paused : playing), __ATOMIC_RELEASE);
     plat_mutex_unlock(&lock);
     if (!true_pause_active()) actor_walk_end_step();
 }

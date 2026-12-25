@@ -1,12 +1,14 @@
 #version 450
 // The game's water (runtime/vk_water.c), changed in the G-buffer right after the game drew it and before it is lit, so
-// the game's own lighting, reflections and sun glint follow. Four things, each with a strength of its own:
+// the game's own lighting, reflections and sun glint follow. Six things, each with a strength of its own:
 //  - waves: finer waves with their own slopes on top of the game's normal;
 //  - clarity and tint: the game's water shader wrote the lit bed below, dimmed by the water between, into the scene
 //    colour, and the water's own colour into the albedo. How much light the water let through is the ratio of that
 //    and the bed's picture it read (the half-size lighting), so both can be weighed anew, and the bed bent by the waves;
 //  - caustics: the bed brightens where waves focus the sunlight;
-//  - rain rings under an open sky.
+//  - rain rings under an open sky;
+//  - foam where the water is shallow: along the shore and around what stands in it;
+//  - light through waves: the sun behind a wave shines through the side turned to the eye.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D u_depth;        // full size linear depth, the water's surface in it
 layout(binding = 1) uniform sampler2D u_normal;       // G-buffer slot 3
@@ -31,6 +33,8 @@ layout(binding = 11, std140) uniform WaterUBO {
     vec4 splits;    // xyz: the view depths where cascades 1, 2 and 3 begin
     vec4 view[3];   // world to view rows
     vec4 m[16];     // four rows for each cascade: view space to the shadow map
+    vec4 more;      // strengths 0..1: x shore foam, y light through waves
+    vec4 sun_col;   // rgb: the sun's light, 0 when it is not known
 } u;
 #include "drops.glsl"
 #include "open_sky.glsl"
@@ -58,14 +62,20 @@ vec3 pack_n(vec3 n, float z) {
     return vec3(min(abs(n.xy) / (2.0 * root), vec2(1.0)), float(bits | (n.x > 0.0 ? 2 : 0) | (n.y > 0.0 ? 1 : 0)) / 255.0);
 }
 
+// A smoothness for the normal's alpha, whose two lowest bits stay the game's
+float with_smooth(float old, float s) {
+    return float((int(clamp(s, 0.0, 1.0) * 255.0 + 0.5) & 252) | (int(old * 255.0 + 0.5) & 3)) / 255.0;
+}
+
 // The slope of the added waves at p (m): 14 wave trains from 6 m down to 30 cm, turned against each other and running at
 // the speed waves of their length have, their crests bent by a slow noise so that no line of them runs straight. A wave
-// smaller than a few pixels (px, m) is left out.
-vec2 waves(vec2 p, float t, float px) {
+// smaller than a few pixels (px, m) is left out; z is how much their slopes vary inside the pixel for that (the mean
+// square), which the caller turns into a rougher surface.
+vec3 waves(vec2 p, float t, float px) {
     vec2 bend = vec2(vnoise(p * 0.11 + 0.03 * t), vnoise(p * 0.11 - 0.025 * t + 19.0)) * 5.0 +
                 vec2(vnoise(p * 0.53 - 0.07 * t), vnoise(p * 0.53 + 0.06 * t + 47.0)) * 0.9;
     vec2 q = p + bend, sum = vec2(0.0);
-    float len = 6.0, ang = 0.7, high = 0.6;
+    float lost = 0.0, len = 6.0, ang = 0.7, high = 0.6;
     for (int i = 0; i < 14; i++) {
         float seen = 1.0 - smoothstep(0.12, 0.4, px / len);
         if (seen > 0.0) {
@@ -73,9 +83,10 @@ vec2 waves(vec2 p, float t, float px) {
             float w = 6.2831853 / len, a = dot(dir, q) * w - sqrt(9.8 * w) * t + 1.7 * float(i);
             sum += dir * (cos(a) * exp(sin(a) - 0.6) * high * seen);   // narrow crests, wide troughs
         }
+        lost += 0.3 * high * high * (1.0 - seen * seen);
         len *= 0.795, ang += 2.399, high = min(high * 1.12, 1.0);
     }
-    return sum;
+    return vec3(sum, lost);
 }
 
 // How much the waves above gather the sunlight on a bed the light reaches after h metres of water: the inverse of the
@@ -92,6 +103,41 @@ float caustic(vec2 p, float h, float t, float px) {
         ang += 2.399, len *= 0.86;
     }
     return min(1.0 / max(abs(a * d - b * b), 0.12), 6.0);
+}
+
+// Foam's web of bubbles at p (m), 0..1, the most on the walls between cells: how much nearer the nearest of the points
+// strewn over a grid is than the second nearest. t moves the points.
+float web(vec2 p, float t) {
+    ivec2 c = ivec2(floor(p));
+    vec2 f = p - floor(p);
+    float a = 9.0, b = 9.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            ivec2 i = c + ivec2(x, y);
+            float r = corner(i), s = corner(i + ivec2(131, 71));
+            vec2 o = vec2(x, y) + 0.5 + 0.38 * vec2(sin(6.2831853 * r + t), cos(6.2831853 * s + 1.13 * t)) - f;
+            float d = dot(o, o);
+            if (d < a) b = a, a = d;
+            else b = min(b, d);
+        }
+    }
+    return 1.0 - clamp((sqrt(b) - sqrt(a)) * 1.9, 0.0, 1.0);
+}
+
+// How much of the surface at p (m) is foam, over h metres of water: a ragged rim where the water ends, and lines that
+// run in to it and break up on the way. px: the metres a pixel covers there.
+float shore(vec2 p, float h, float t, float px) {
+    float n = vnoise(p * 0.45 + 0.05 * t), n2 = vnoise(p * 1.7 - 0.09 * t + 23.0);
+    float rim = 0.9 * (1.0 - smoothstep(0.0, 0.10 + 0.22 * n * n2, h + 0.03 * sin(0.9 * t + 6.0 * n)));
+    float ph = h * 4.2 + 1.6 * n + 0.35 * n2 + 0.22 * t, f = fract(ph);
+    float line = smoothstep(0.0, 0.07, f) * pow(1.0 - f, 3.0) * (1.0 - smoothstep(0.12, 0.62, h)) * smoothstep(0.15, 0.6, n2 + 0.35);
+    float a = max(rim, 0.75 * line);
+    if (a <= 0.01) return 0.0;
+    vec2 q = p + 0.12 * vec2(n2, vnoise(p * 1.9 + 51.0));
+    float w = max(web(q * 3.1, 0.7 * t), 0.85 * web(q * 7.3 + 9.0, 1.1 * t));
+    w *= 0.78 + 0.3 * mix(vnoise(p * 19.0 + 0.4 * t), 0.5, smoothstep(0.01, 0.04, px));   // small bubbles in it
+    w = mix(w, 0.5, smoothstep(0.04, 0.16, px));   // the web is finer than a pixel: its mean
+    return smoothstep(0.95 - a, 1.65 - a, w) * smoothstep(0.0, 0.15, a);
 }
 
 void main() {
@@ -118,7 +164,15 @@ void main() {
 
     // The new normal: the game's own waves a little steeper, the added ones, the rain's rings
     vec2 slope = vec2(0.0);
-    if (u.k.x > 0.0) slope += waves(W.xz, t, sqrt(px * px_far)) * (0.045 * u.k.x);
+    float rough = 1.0 - gn.w;
+    if (u.k.x > 0.0) {
+        vec3 w = waves(W.xz, t, sqrt(px * px_far));
+        float high = 0.045 * u.k.x * level;
+        slope += w.xy * (0.045 * u.k.x);
+        // Waves too fine for the pixel still scatter the light: a wider, softer path of the sun in place of sparkles.
+        // Still pools stay smooth, which is what tells them apart for the passes after this one
+        if (sea) rough = max(rough, min(pow(pow(rough, 4.0) + 2.0 * w.z * high * high, 0.25), 0.34));
+    }
     if (u.cfg.x > 0.0 && z < 40.0) {
         float open = u.cfg.w > 0.5 ? climb(P + up * 0.2, up, 0.5, 14) : 1.0;
         slope += rings(W.xz, z, u.cfg.x, t) * (0.8 * open);
@@ -132,8 +186,10 @@ void main() {
     vec3 V = normalize(-P);
     float nvv = dot(nv, V);
     if (nvv < 0.02) nv = normalize(nv + V * (0.02 - nvv));
-    imageStore(u_normal_out, p, (u.k.x > 0.0 || u.cfg.x > 0.0) ? vec4(pack_n(nv, gn.z), gn.w) : gn);
-    if (!sea || u.tint.w < 0.5 || (u.k.x + u.k.y + u.k.z + u.k.w) <= 0.0) {
+    vec4 gnew = (u.k.x > 0.0 || u.cfg.x > 0.0) ? vec4(pack_n(nv, gn.z), gn.w) : gn;
+    if (!sea || u.tint.w < 0.5 || (u.k.x + u.k.y + u.k.z + u.k.w + u.more.x + u.more.y) <= 0.0) {
+        if (rough > 1.0 - gn.w) gnew.w = with_smooth(gn.w, 1.0 - rough);
+        imageStore(u_normal_out, p, gnew);
         imageStore(u_albedo_out, p, ga);
         return;
     }
@@ -153,6 +209,20 @@ void main() {
         if (zt > z) at = to, zb = zt;
     }
     vec3 bed = textureLod(u_bed, at, 0.0).rgb;
+    // Foam by the depth of the water. The bed's picture has half the size: of the texels around, the farthest one, so
+    // that what stands in front of the water gets no rim
+    float foam = 0.0;
+    if (u.more.x > 0.0 && level > 0.3 && z < 120.0) {
+        vec4 four = textureGather(u_bed_depth, uv);
+        float zf = lin_z(max(max(four.x, four.y), max(four.z, four.w)));
+        if (zf > z * 0.996 - 0.03) {
+            float hf = max(W.y - u.cam.y - to_world(view_pos(uv, zf)).y, 0.0);
+            foam = shore(W.xz, hf, t, sqrt(px * px_far)) * u.more.x * smoothstep(0.3, 0.7, level) * (1.0 - smoothstep(60.0, 120.0, z));
+        }
+    }
+    if (foam > 0.0) rough = mix(rough, 0.75, foam);
+    if (rough > 1.0 - gn.w) gnew.w = with_smooth(gn.w, 1.0 - rough);
+    imageStore(u_normal_out, p, gnew);
     // Clearer water: the same water lets through what a thinner layer would
     float clear = 1.0 - 0.8 * u.k.y, now = through > 0.0 ? pow(through, clear) : 0.0;
     now = mix(now, max(now, exp(-0.22 * h)), u.k.y * smoothstep(0.0, 0.02, bl));
@@ -170,7 +240,21 @@ void main() {
     vec3 lit = bed * now * light * mix(vec3(1.0), far, u.k.z);
     float cl = dot(color, L);
     color = mix(color, u.tint.rgb * (cl / max(dot(u.tint.rgb, L), 0.05)), u.k.z * 0.85 * (1.0 - smoothstep(0.25, 0.6, dot(ga.rgb, L))));
-    if (u.cfg.z > 0.5) lit = u.cfg.z < 1.5 ? vec3(through, now, h * 0.1) : vec3(light * 0.4), color = vec3(0.0);
+    float glow = 0.0;
+    if (u.more.y > 0.0 && u.sun_world.w > 0.5) {
+        vec3 D = normalize(W - u.cam.xyz), S = u.sun_world.xyz;
+        vec2 dh = D.xz / max(length(D.xz), 1e-3), sh = S.xz / max(length(S.xz), 1e-3);
+        // The side of the wave turned to the eye, the more the lower the sun stands behind it; nothing through a film
+        float face = smoothstep(-0.08, 0.42, dot(N.xz, -dh)), back = 0.5 + 0.5 * dot(dh, sh);
+        glow = face * back * back * back * (1.0 - 0.6 * S.y) * smoothstep(0.02, 0.2, S.y) * smoothstep(0.1, 1.2, h) *
+               textureLod(u_light, uv, 0.0).a * level * (1.0 - smoothstep(150.0, 400.0, z)) * u.more.y;
+        lit += mix(vec3(0.05, 0.36, 0.30), u.tint.rgb, u.k.z) * u.sun_col.rgb * (0.24 * glow);
+    }
+    // Foam hides the bed and scatters all the light that falls on it
+    lit *= 1.0 - 0.9 * foam;
+    color = mix(color, vec3(0.60, 0.64, 0.66), 0.9 * foam);
+    if (u.cfg.z > 2.5) lit = vec3(foam, glow, rough) * 0.4, color = vec3(0.0);
+    else if (u.cfg.z > 0.5) lit = u.cfg.z < 1.5 ? vec3(through, now, h * 0.1) : vec3(light * 0.4), color = vec3(0.0);
     imageStore(u_scene, p, vec4(lit, 1.0));
     imageStore(u_albedo_out, p, vec4(to_srgb(clamp(color, vec3(0.0), vec3(1.0))), ga.a));
 }

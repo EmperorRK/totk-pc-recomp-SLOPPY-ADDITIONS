@@ -1,8 +1,9 @@
-// The Win32 front end of folder_pick.h: the shell's folder dialog (IFileOpenDialog with FOS_PICKFOLDERS), owned by the
-// game window, on a thread of its own so the present thread that draws the menu keeps running.
+// folder_pick.h with the dialogs of the Windows shell. Each runs on a thread of its own, so the game goes on drawing the
+// menu behind it; it belongs to the game's window, which takes no clicks meanwhile.
 #include <windows.h>
 #include <shobjidl.h>
-#include <stdlib.h>
+
+#include <memory>
 #include <string>
 
 extern "C" {
@@ -12,97 +13,105 @@ extern "C" {
 #include "platform/platform.h"
 }
 
-struct PickReq {
-    std::string start;
+namespace {
+
+struct Request {
+    std::string start, name, patterns;   // no patterns: a folder is wanted
     FolderPickDone done;
     void *ctx;
-    std::string name, patterns;   // file_pick: the type list's name and "zip;7z"; empty for a folder
 };
 
-static std::wstring wide(const std::string &utf8) {
-    int n = MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, NULL, 0);
-    std::wstring w(n > 0 ? n : 1, L'\0');
-    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, &w[0], n);
-    w.resize(wcslen(w.c_str()));
+// A COM interface, released at the end of its block
+template <class T> struct Com {
+    T *p = nullptr;
+    ~Com() { if (p) p->Release(); }
+    T *operator->() const { return p; }
+};
+
+std::wstring wide(const std::string &s) {
+    std::wstring w(s.size(), 0);   // UTF-16 never has more units than UTF-8 has bytes
+    w.resize((size_t)MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], (int)w.size()));
     return w;
 }
 
-static std::string utf8(const wchar_t *w) {
-    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
-    std::string s(n > 0 ? n : 1, '\0');
-    if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, NULL, NULL);
-    s.resize(strlen(s.c_str()));
+std::string narrow(const wchar_t *w) {
+    std::string s(3 * wcslen(w), 0);   // nor UTF-8 more than three bytes for a unit
+    s.resize((size_t)WideCharToMultiByte(CP_UTF8, 0, w, (int)wcslen(w), &s[0], (int)s.size(), nullptr, nullptr));
     return s;
 }
 
-// The dialog wants an absolute folder that exists; anything else leaves it at the shell's last folder.
-static void set_start(IFileOpenDialog *d, const std::string &start) {
-    wchar_t full[MAX_PATH * 2];
-    if (start.empty() || !GetFullPathNameW(wide(start).c_str(), MAX_PATH * 2, full, NULL)) return;
-    IShellItem *item = NULL;
-    if (SUCCEEDED(SHCreateItemFromParsingName(full, NULL, IID_PPV_ARGS(&item)))) {
-        d->SetFolder(item);
-        item->Release();
+// "zip;7z" as the dialog wants it: "*.zip;*.7z"
+std::wstring filter(const std::string &patterns) {
+    std::string out;
+    for (size_t from = 0, to; from < patterns.size(); from = to + 1) {
+        to = patterns.find(';', from);
+        if (to == std::string::npos) to = patterns.size();
+        if (to > from) out += (out.empty() ? "*." : ";*.") + patterns.substr(from, to - from);
     }
+    return wide(out);
 }
 
-static void pick_main(void *arg) {
-    PickReq *r = (PickReq *)arg;
-    std::string chosen;
-    HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    IFileOpenDialog *d = NULL;
-    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d));
-    if (SUCCEEDED(hr)) {
-        FILEOPENDIALOGOPTIONS opt = 0;
-        d->GetOptions(&opt);
-        if (r->patterns.empty()) {
-            d->SetOptions(opt | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-        } else {
-            d->SetOptions(opt | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST);
-            std::string spec;   // "*.zip;*.7z"
-            for (size_t at = 0; at <= r->patterns.size();) {
-                size_t end = r->patterns.find(';', at);
-                if (end == std::string::npos) end = r->patterns.size();
-                if (end > at) spec += (spec.empty() ? "*." : ";*.") + r->patterns.substr(at, end - at);
-                at = end + 1;
-            }
-            std::wstring wn = wide(r->name), ws = wide(spec);
-            COMDLG_FILTERSPEC types[] = {{wn.c_str(), ws.c_str()}};
-            d->SetFileTypes(1, types);
-        }
-        set_start(d, r->start);
-        hr = d->Show(gfx_window_handle());
-        IShellItem *item = NULL;
-        if (SUCCEEDED(hr) && SUCCEEDED(hr = d->GetResult(&item))) {
-            PWSTR path = NULL;
-            if (SUCCEEDED(hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                chosen = utf8(path);
-                CoTaskMemFree(path);
-            }
-            item->Release();
-        }
-        d->Release();
+// Opens the dialog at a folder that exists; at any other the shell keeps to the last one used
+void open_at(IFileOpenDialog *dialog, const std::string &start) {
+    char full[PLAT_PATH_MAX];
+    Com<IShellItem> folder;
+    if (start.empty() || !plat_full_path(start.c_str(), full, sizeof full)) return;
+    std::wstring path = wide(full);
+    for (wchar_t &c : path)
+        if (c == L'/') c = L'\\';   // the shell takes no other
+    if (SUCCEEDED(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&folder.p)))) dialog->SetFolder(folder.p);
+}
+
+HRESULT ask(const Request &r, std::string &chosen) {
+    Com<IFileOpenDialog> dialog;
+    HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog.p));
+    if (FAILED(hr)) return hr;
+    FILEOPENDIALOGOPTIONS options = 0;
+    dialog->GetOptions(&options);
+    options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+    dialog->SetOptions(options | (r.patterns.empty() ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
+    if (!r.patterns.empty()) {
+        std::wstring name = wide(r.name), spec = filter(r.patterns);
+        COMDLG_FILTERSPEC type = {name.c_str(), spec.c_str()};
+        dialog->SetFileTypes(1, &type);
     }
-    if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_CANCELLED)) rt_log("folder_pick: the folder dialog failed (0x%08lx)", (unsigned long)hr);
-    r->done(chosen.empty() ? NULL : chosen.c_str(), r->ctx);
-    if (SUCCEEDED(co)) CoUninitialize();
+    open_at(dialog.p, r.start);
+    Com<IShellItem> item;
+    wchar_t *path = nullptr;
+    if (FAILED(hr = dialog->Show(gfx_window_handle())) || FAILED(hr = dialog->GetResult(&item.p)) ||
+        FAILED(hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+        return hr;
+    chosen = narrow(path);
+    CoTaskMemFree(path);
+    return S_OK;
+}
+
+void dialog_thread(void *arg) {
+    std::unique_ptr<Request> r((Request *)arg);
+    std::string chosen;
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    HRESULT hr = ask(*r, chosen);
+    if (FAILED(hr) && hr != HRESULT_FROM_WIN32(ERROR_CANCELLED))
+        rt_log("folder_pick: the folder dialog failed (0x%08lx)", (unsigned long)hr);
+    r->done(chosen.empty() ? nullptr : chosen.c_str(), r->ctx);
+    if (SUCCEEDED(com)) CoUninitialize();
+}
+
+void begin(Request *r, const char *thread) {
+    if (plat_thread_spawn(dialog_thread, r, thread, 0)) return;
+    rt_log("folder_pick: cannot start the dialog thread");
+    r->done(nullptr, r->ctx);
     delete r;
 }
 
+std::string text(const char *s) { return s ? s : ""; }
+
+}   // namespace
+
 extern "C" void folder_pick(const char *start, FolderPickDone done, void *ctx) {
-    PickReq *r = new PickReq{start ? start : "", done, ctx};
-    if (!plat_thread_spawn(pick_main, r, "folder dialog", 0)) {
-        rt_log("folder_pick: cannot start the dialog thread");
-        done(NULL, ctx);
-        delete r;
-    }
+    begin(new Request{text(start), "", "", done, ctx}, "folder dialog");
 }
 
 extern "C" void file_pick(const char *start, const char *name, const char *patterns, FolderPickDone done, void *ctx) {
-    PickReq *r = new PickReq{start ? start : "", done, ctx, name ? name : "", patterns && *patterns ? patterns : "*"};
-    if (!plat_thread_spawn(pick_main, r, "file dialog", 0)) {
-        rt_log("folder_pick: cannot start the dialog thread");
-        done(NULL, ctx);
-        delete r;
-    }
+    begin(new Request{text(start), text(name), patterns && *patterns ? patterns : "*", done, ctx}, "file dialog");
 }

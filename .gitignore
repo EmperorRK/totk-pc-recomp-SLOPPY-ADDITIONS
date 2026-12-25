@@ -84,3 +84,5 @@ tools/tkformats/bin/
 tools/tkformats/obj/
 tests/tkformats_check/bin/
 tests/tkformats_check/obj/
+tests/xlink_check/bin/
+tests/xlink_check/obj/

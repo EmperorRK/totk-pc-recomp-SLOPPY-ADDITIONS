@@ -20,7 +20,9 @@ NINJA, SHELL = shutil.which('ninja'), shutil.which('sh')
 @unittest.skipUnless(NINJA, 'no Ninja on PATH')
 class CommandTest(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(prefix='build command ')
+        parent = Path(tempfile.gettempdir()) / 'totk-tests'   # as in platform_test.py
+        parent.mkdir(exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(prefix='build command ', dir=parent)
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
         self.probe = self.folder / 'arguments.py'

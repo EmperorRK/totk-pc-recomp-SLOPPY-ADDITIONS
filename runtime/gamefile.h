@@ -64,6 +64,16 @@ static inline int byml_get(const Byml *b, uint32_t off, const char *key, uint8_t
     return 0;
 }
 
+// Where the 32 bits of that value stand in the file, to change them in place; 0 when the dictionary lacks key.
+static inline size_t byml_place(const Byml *b, uint32_t off, const char *key, uint8_t *type) {
+    uint32_t v;
+    if (!byml_get(b, off, key, type, &v)) return 0;
+    for (size_t e = off + 4;; e += 8) {
+        const char *k = byml_table(b, b->keys, byml_u24(b, b->p + e));
+        if (k && !strcmp(k, key)) return e + 4;
+    }
+}
+
 static inline const char *byml_str(const Byml *b, uint32_t off, const char *key) {
     uint8_t t;
     uint32_t v;

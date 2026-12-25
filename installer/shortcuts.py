@@ -133,12 +133,18 @@ def companion_entry(game: Path, icon: str):
     cmd = companion_command(game)
     if not cmd:
         return None
+    return desktop_entry(COMPANION_NAME, [cmd[0], *cmd[1]], icon, 'Game;Utility;',
+                         f'Saves, mods, the map and bug reports for {NAME}')
+
+
+def desktop_entry(name: str, command: list, icon, categories: str = 'Game;', comment: str = '') -> bytes:
+    """A Linux .desktop file that runs command, each argument quoted as the Exec key asks."""
     quote = lambda v: '"' + ''.join('\\' + c if c in '\\"$\x60' else c for c in str(v)).replace('%', '%%') + '"'
     field = lambda v: str(v).replace('\\', '\\\\').replace('\n', '\\n')
-    exec_line = ' '.join(quote(a) for a in [cmd[0], *cmd[1]])
-    return (f'[Desktop Entry]\nType=Application\nName={COMPANION_NAME}\n'
-            f'Comment=Saves, mods, the map and bug reports for {field(NAME)}\n'
-            f'Exec={field(exec_line)}\nIcon={field(icon)}\nTerminal=false\nCategories=Game;Utility;\n').encode()
+    return (f'[Desktop Entry]\nType=Application\nName={field(name)}\n'
+            + (f'Comment={field(comment)}\n' if comment else '')
+            + f'Exec={field(" ".join(map(quote, command)))}\nIcon={field(icon)}\n'
+              f'Terminal=false\nCategories={categories}\n').encode()
 
 
 def create_shortcuts(game_dir: Path, *, start_menu: bool, desktop: bool) -> list[str]:

@@ -59,6 +59,17 @@ EFFECTS = {
 }
 ARMOR_NAMES, MATERIAL_NAMES, MATERIAL_COUNTS = (murmur3('Pouch.Armor.Content.Name'), murmur3('Pouch.Material.Content.Name'),
                                                 murmur3('Pouch.Material.Content.StockNum'))
+# Cece in Hateno's clothes shop raises and lowers the hood of the Hylian Hood Link wears. The two forms are actors of
+# their own that name each other (PouchActorInfo ConversionTargetActor); who does it is only in her event flow.
+CONVERTER = 'Npc_HatenoVillage019_SisterA'
+# Two pieces that no chest or shop has: the event flows of their givers hand them over. Yona repairs the Zora Armor in the
+# quest RepairArmor; the Lightning Helm is the top prize of the Yiga arena (SecretBase_MiniGame), whose host stands in the
+# Yiga Clan Hideout (location Assassin).
+GIFTS = {
+    'Armor_006_Upper': {'type': 'quest', 'id': 'RepairArmor', 'how': 'bring Yona an ancient arowana'},
+    'Armor_115_Head': {'type': 'prize', 'location': 'Assassin',
+                       'how': 'wear the Yiga set and beat nine fighters within a minute of training'},
+}
 SAVE_POS = murmur3('PlayerStatus.SavePos')
 
 
@@ -405,6 +416,23 @@ def outfits(rf, messages, places, shops):
             price = (armor.get(item, {}).get('BuyingPrice') or 0) + offset
             attach(item, {'type': 'shop', 'who': who, 'place': place, 'points': pts, 'price': price if price > 0 else None,
                           'currency': 'poe' if currency == 'MinusRupee' else 'rupee', 'rebuy': rebuy, 'later': later})
+    # The lowered hood names the raised one as the actor it stands for (FakeActorName). The game gives both one name, so
+    # it is only listed when a mod renames it, as ZGW does. No shop sells it.
+    ids = {rec['id'] for rec in pieces}
+    for rec in pieces:
+        row = armor[rec['id']]
+        of = row.get('ConversionTargetActor')
+        if of in ids and row.get('FakeActorName') == of:
+            rec['price'] = None
+            pts = [point(t) for t in shops.get(CONVERTER, [])[:1]]
+            attach(rec['id'], {'type': 'convert', 'who': npc.get(f'{CONVERTER}_Name') or 'Cece', 'points': pts,
+                               'place': near(pts[0], True) if pts else '', 'of': of, 'ofName': label(of)})
+    spots = _names(messages, 'LocationMsg/Location.msbt')
+    for actor, gift in GIFTS.items():
+        if actor in by_actor:
+            by_actor[actor]['price'] = None
+            attach(actor, {**gift, 'place': spots.get(gift['location'], '')} if 'location' in gift else
+                   {**gift, 'name': _names(messages, f'ChallengeMsg/Info_{gift["id"]}.msbt').get('Name', gift['id'])})
     for p in places:
         if p.get('kind') == 'Chest' and str(p.get('reward', '')).startswith('Armor_'):
             pt = (p['x'], p['y'], p['z'])

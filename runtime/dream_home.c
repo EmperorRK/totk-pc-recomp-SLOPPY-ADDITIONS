@@ -379,7 +379,7 @@ int dream_home_schema_build(const void *in, size_t n, const void *zsdic, size_t 
 void dream_home_schema_served(int served) {
     int set = rt_patch_set("dream_home");
     if (set < 0 || !cfg_bool("TOTK_DREAM_HOME") || (served && rt_patch_enabled(set))) return;
-    rt_patch_switch(set, 0);   // off already when a mod patches its sites (mods.c mods_exefs_apply)
+    rt_patch_switch(set, 0);   // off already when a mod patches its sites (mods_exefs.c mods_exefs_apply)
     refused = 1;
     rt_log("dream home: off for this start, the house keeps the game's %d rooms", HOUSE_BASE);
 }

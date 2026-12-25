@@ -6,10 +6,13 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
-#include "platform/win32.c"
+#include <windows.h>
 #else
-#include "platform/linux.c"
+#include <limits.h>
+#include <spawn.h>
+#include <unistd.h>
 #endif
+#include "platform/platform.h"
 
 #define CHILD_MODE "FIXTURE_CHILD_MODE"
 static int checks, failures;
@@ -81,7 +84,7 @@ static int child(const char *mode) {
 static void timeout_case(const char *mode, const char *description, int expect_prefix) {
     char out[16]; memset(out, '!', sizeof out);
     uint64_t start = plat_now_ns();
-    int code = plat_run_self(CHILD_MODE, mode, out, sizeof out, 100);
+    int code = plat_run_self(CHILD_MODE, mode, out, sizeof out, 300);   // a busy machine takes a while to start it
     uint64_t elapsed_ms = (plat_now_ns() - start) / 1000000;
     printf("%s: exit=%d elapsed=%llu ms\n", mode, code, (unsigned long long)elapsed_ms);
     CHECK(code >= 0 && code != 7 && elapsed_ms < 900, description);

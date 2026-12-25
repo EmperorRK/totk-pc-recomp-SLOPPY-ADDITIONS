@@ -46,7 +46,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
     V8-V15, whose low halves AAPCS64 has the callee preserve. K is 8 by default; K = 0 keeps every V register in the `Cpu`.
 - Coverage oracle: MacNativeGames' NSO rewriter lists every site where game code touches the OS (SVCs, TLS reads, counter reads, `x18`, exclusive windows, jump tables): 68,968 sites in 1.4.3 `main`. The lifter must handle every one.
 - Memory: guest address equals host address, all below 2^39 (IPC encodes 39-bit addresses). The heap, stacks and the alias region are reserved with `MEM_WRITE_WATCH`, so the graphics back end can ask which pages the CPU wrote since the last upload (`runtime/memory.c`).
-- Lifted functions call each other with a pointer 128 bytes into the `Cpu`, which reaches X0-X30 and SP with short displacements, and on Windows with the System V calling convention, which has no callee-saved vector registers and no shadow space (`runtime/cpu.h`, `RT_LIFTED_ABI`). The pointer has its own type, `CpuB *`; host functions keep `Cpu *` and the platform's convention, and `rt_dispatch` is where the two meet. The one place where lifted code calls a host function by name is an `@call` onto the patch page (`recomp/patches.py`), which `recomp/gen.py` emits as a host call.
+- Lifted functions call each other with a pointer 128 bytes into the `Cpu`, which reaches X0-X30 and SP with short displacements, and on Windows with the System V calling convention, which has no callee-saved vector registers and no shadow space (`runtime/cpu.h`, `RT_LIFTED_ABI`). The pointer has its own type, `CpuB *`; host functions keep `Cpu *` and the platform's convention, and `rt_dispatch` is where the two meet. The one place where lifted code calls a host function by name is an `@call` or `@host` onto the patch page (`recomp/patches.py`), which `recomp/gen.py` emits as a host call.
 - Indirect branches go through `rt_dispatch` (`runtime/dispatch.c`), which looks the target up in the address table and tail-calls it.
 - Testing: LAS Recomp's differential harness, every lifted instruction class checked against Unicorn (test-only, never linked into the game).
 
@@ -63,19 +63,20 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
   Simplified Chinese, German, French, Spanish, Italian, Dutch, Japanese, Korean,
   Vietnamese). The Chinese, Japanese and Korean glyphs
   come from a system font (`plat_font_path`) merged into the font atlas.
-- Loading window (`loadwin.c`, `loadwin_win.c`). A game run shows a panel in the middle of the screen from the start
+- Loading window (`loadwin.c` its state, `start_clock.c` the times, `hearts.c` the hearts, `loadwin_win.c` the window). A game run shows a panel in the middle of the screen from the start
   until the game window opens: a row of twelve hearts filling a quarter at a time with the share of the whole start (the
   next quarter sweeps in between; the one being filled beats; a white flash runs along the row when the game window
   opens), the stage, the counted work of the boot prewarm (shaders, pipelines) and of the mods' files' size-table pass,
   the time left, and about how long until the game starts. The share and that time come from the recent starts'
   timeline, when each stage began and ended (`<profile>/loading-time.txt`, the mean of the last start and the one kept
   before): a stage slower than then moves the end later, so the hearts keep filling ever more slowly while it runs and
-  catch up when it ends (`loadwin.c` `time_left`); without the file, fixed shares of the stages fill the hearts.
-  `tests/loadwin_pace.c` runs the estimator and the hearts through emulated starts. The panel's Details button shows the
+  catch up when it ends (`start_clock.c` `to_window`); without the file, fixed shares of the stages fill the hearts.
+  `tests/loadwin_pace.c` runs the clock and the hearts through made-up starts, `tests/loadwin_window.c` clicks through the
+  real window. The panel's Details button shows the
   run's log live. A run that Windows gave a console of its own (started from Explorer or a shortcut) leaves it, so the
   console window closes; `console = 1` keeps the console and opens no panel. A fatal error or a crash before the game
   window keeps the panel open with the log until the player closes it.
-- OS calls the host makes go through `runtime/platform/` (`platform.h`, `win32.c`), so a Linux or macOS host adds one file instead of touching the rest. The split is not finished: `tools/check_platform.py` lists the Win32 uses left in the other files.
+- OS calls the host makes go through `runtime/platform/` (`platform.h` and the `api_*.h` it is made of). What is the same everywhere is in `plat_<part>.c`, the rest in `plat_<part>_win.c` and `plat_<part>_linux.c`, so another host adds its own set of files instead of touching the rest. `tools/check_platform.py` names the Win32 uses that are left in other files; `tests/platform_test.py` runs the layer under many threads and proves with planted faults that it would notice a broken lock, wait or fault handler.
 
 #### Threads and cores
 
@@ -91,9 +92,9 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   and the switch happens at SVC 0x36. `TOTK_ASYNC_PREEMPT=2` keeps those two without interrupting. The interruption is
   Win32 (SuspendThread, SetThreadContext); another host needs a signal handler there, as MacNativeGames has.
 - Host work gives the core back. Queue submits, presents, GPU waits, shader translation, `nn::fs` calls and NVN memory pool setup run without a core (`NVN_BLOCKING`, `kern_core_away`), as the Switch blocks those threads in IPC, so a thread blocked in the driver or on a file does not hold up guest threads.
-- Spin waits. Loops that only another thread can end (857 in 1.4.3, 864 in 1.2.1, found by `tools/spin_waits.py`, the
-  nxnative search) send their back-edges through `rt_spin_gate`, which pauses the core once per pass and hands it to a
-  waiter after 50 us of polling (`TOTK_SPIN`, `TOTK_SPIN_HANDOFF_US`).
+- Spin waits. Loops that only another thread can end (964 in 1.4.3, 987 in 1.2.1, the `spin` lines of the patch tables,
+  found by `tools/spin_waits.py`) send their back-edges through `rt_spin_gate`, which pauses the core once per pass and
+  hands it to a waiter after 50 us of polling (`TOTK_SPIN`, `TOTK_SPIN_HANDOFF_US`).
 - `free_cores = 1` (`TOTK_FREE_CORES=1`) turns the gate off, for experiments only: the game crashes or hangs, usually
   at start, because its job workers all report core 0 and share per-core memory (#212).
 
@@ -119,7 +120,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   recorded behind one barrier when the pass ends (`vk_exec_draw.c` `op_update_ub`, `TOTK_UB_OVERLAY`). A copy at the
   update itself would end the pass with a full barrier, which the terrain paid before most of its draws.
 - Driver data. The NVN driver keeps a per-stage constant bank (c0) that shaders read for things like point size, dispatch size and base instance. The back end fills it the way the driver does.
-- Shaders: the Ryujinx translator 1.3.2 with MacNativeGames' patches and ours (`tools/xlate/patches/`), built with .NET 10 NativeAOT as `totk_xlate.exe` and run as a separate process. Its SPIR-V goes to Vulkan directly. `tools/prepare_shaders.py` and `totk.exe --prepare-shaders` translate and compile the variants of MacNativeGames' shared list ahead of play (29,587 for 1.4.3); the rest are translated on first use and cached on disk.
+- Shaders: the Ryujinx translator 1.3.2 with our changes (`tools/xlate/totk/`, and `hooks.patch` for the places that call them), built with .NET 10 NativeAOT as `totk_xlate.exe` and run as a separate process. Its SPIR-V goes to Vulkan directly. `tools/prepare_shaders.py` and `totk.exe --prepare-shaders` translate and compile the variants of MacNativeGames' shared list ahead of play (29,587 for 1.4.3); the rest are translated on first use and cached on disk.
 - Pipelines: `VK_EXT_graphics_pipeline_library` where the driver has it. Shader stages are compiled ahead into libraries; a draw that meets a new state links them at once (fast link), and an optimised pipeline replaces the linked one when a background thread finishes it. Pipeline keys seen in play are saved and built at boot. A draw whose pipeline is not ready is skipped when one of its pass's targets was rendered in the previous frame, and waits otherwise, so one-shot passes are never lost; a full-screen draw is skipped as well rather than waiting (`TOTK_PIPE_SKIP`); the stage libraries a waiting draw needs are built on idle workers in parallel (`TOTK_PIPE_WAIT`). Without the extension, a missing pipeline is built on a worker and the draw waits or is skipped by the same rule.
 - Resolution. Patch sets make the game read its output, swapchain and scene sizes from the patch page
   (MacNativeGames' sites); `resolution.c` sets them from `output_res` and `render_scale` and grows the texture heap
@@ -154,7 +155,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   pass, so post effects and the HUD read the anti-aliased picture. The scene's draws get a sub-pixel Halton viewport
   jitter; camera motion vectors are reprojected from the scene depth through this and last frame's view-projection of
   the scene camera block (constant bank c4), in double precision on the CPU. Per-object motion (`dlaa_objmv`,
-  `vk_mvprev.c`, the per-object section of `vk_exec_draw.c`, translator patch 0015): solid scene draws whose position
+  `vk_mvprev.c`, the per-object section of `vk_exec_draw.c`, `tools/xlate/totk/PreviousPosition.cs`): solid scene draws whose position
   reads an object's own uniform blocks (bones c5, place c7, c6) are drawn a second time with a vertex shader variant
   that computes last frame's position from last frame's blocks (the game writes them into two copies that take turns;
   the uniform snapshot keeps both) and writes the difference into the motion image. `TOTK_MV_CHECK` measures the
@@ -175,7 +176,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
 - ASTC textures are uploaded as they are where the device reports `textureCompressionASTC_LDR`, and decoded by a compute shader everywhere else (`vk_astc.c`, `TOTK_ASTC`). The CPU decoder (`tex_astc*.c`) is the fallback and the test oracle.
 - Pass layer. The effects added to the game's frame find their place by the game's passes, recognised from their targets alone (G-buffer, lighting, composite, linear depth, shadow cascade, sky and enclosure cubes, the bloom chain's first pass: `vk_pass.c`); what an effect remembers across passes stays its own. Each effect that records work at a pass start or at a dispatch or copy is a row of `vk_fx_hooks` (a plan in replay order and an exec): the sequential replay, the chunked replay's scan and its record runner walk that table in the same order, so a new effect is one row. A row may also act on each of the game's draws (skip it, swap its fragment shader, work at the end of its pass: DLSS, cel shading, the colour grade, the HUD hide) and keep state in the scan in op order.
 - Draw state. A draw whose program, bound state and textures repeat reuses the previous draw's shaders and skips rebuilding its descriptor sets; descriptor sets are written through update templates (`vk_exec_draw.c`, `vk_pipeline.c`).
-- Allocation: Vulkan Memory Allocator. Debugging: Vulkan validation layers, per-pass frame dumps (`TOTK_DUMP`, `vk_dump.c`) and a flight recorder (`TOTK_FLIGHT`). RenderDoc hides `VK_EXT_external_memory_host` from the application, so under it CPU-visible pools get shadow storage, as on any GPU without the extension; captures on that path are untested.
+- Allocation: Vulkan Memory Allocator. Debugging: Vulkan validation layers, per-pass frame dumps (`TOTK_DUMP`, `vk_dump.c`) and a flight recorder (`TOTK_FLIGHT`, `flight.c`; a crash writes its last frames too). RenderDoc hides `VK_EXT_external_memory_host` from the application, so under it CPU-visible pools get shadow storage, as on any GPU without the extension; captures on that path are untested.
 
 Maxwell behaviour the back end has to match, and the TotK bugs other ports fixed: [maxwell.md](maxwell.md).
 
