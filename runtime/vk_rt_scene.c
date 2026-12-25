@@ -117,6 +117,7 @@ static struct {
 
     VkDeviceSize min_scratch;
     uint64_t last_bake_frame;   // of any cell
+    uint32_t n_cells;           // of the cells, how many this run has (vk_rt_scene_init)
     RtStaticCell cells[RT_STATIC_CELLS];
 } RS;
 
@@ -148,8 +149,9 @@ static void rs_barrier(VkCommandBuffer cb, VkPipelineStageFlags2 ss, VkAccessFla
     vkCmdPipelineBarrier2(cb, &d);
 }
 
-int vk_rt_scene_init(VkCtx *c) {
+int vk_rt_scene_init(VkCtx *c, uint32_t cells) {
     if (!c || RS.ok) return RS.ok;
+    RS.n_cells = cells;
     RS.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
     if (!RS.push) return 0;
 
@@ -278,7 +280,7 @@ int vk_rt_scene_init(VkCtx *c) {
     RS.next_bda = rs_bda(c, RS.next_buf);
     memset(cp, 0, (size_t)RT_STATIC_CELLS * RT_CNT_STRIDE);
     RS.cnt_ptr = (const uint32_t *)cp;
-    for (uint32_t k = 0; k < RT_STATIC_CELLS; k++) {
+    for (uint32_t k = 0; k < RS.n_cells; k++) {
         RtStaticCell *cl = &RS.cells[k];
         if (!rs_make_buf(c, cell_vert_bytes, vert_usage, VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0,
                          &cl->vert_buf, &cl->vert_alloc, NULL) ||
@@ -341,10 +343,10 @@ int vk_rt_scene_init(VkCtx *c) {
         return 0;
     }
 
-    double tot_mb = ((double)RT_STATIC_CELLS * (double)(cell_vert_bytes + cell_sz.accelerationStructureSize) +
+    double tot_mb = ((double)RS.n_cells * (double)(cell_vert_bytes + cell_sz.accelerationStructureSize) +
                      (double)cell_vert_bytes) / 1048576.0;
     rt_log("vk_rt_scene: static cell cache ready (%u cells of %.0f m, %u triangles each, %.1f MiB VRAM, %u TLAS instances)",
-           RT_STATIC_CELLS, RT_CELL_SIZE, RT_CELL_MAX_TRIS, tot_mb, RT_TLAS_MAX_INST);
+           RS.n_cells, RT_CELL_SIZE, RT_CELL_MAX_TRIS, tot_mb, RT_TLAS_MAX_INST);
     return RS.ok = 1;
 }
 
@@ -359,7 +361,7 @@ void vk_rt_scene_release(VkCtx *c) {
     if (RS.tlas_buf) vmaDestroyBuffer(c->vma, RS.tlas_buf, RS.tlas_alloc);
     if (RS.inst_buf) vmaDestroyBuffer(c->vma, RS.inst_buf, RS.inst_alloc);
     if (RS.slice_buf) vmaDestroyBuffer(c->vma, RS.slice_buf, RS.slice_alloc);
-    for (uint32_t k = 0; k < RT_STATIC_CELLS; k++) {
+    for (uint32_t k = 0; k < RS.n_cells; k++) {
         RtStaticCell *cl = &RS.cells[k];
         if (cl->blas && c->vkDestroyAccelerationStructureKHR) c->vkDestroyAccelerationStructureKHR(c->device, cl->blas, NULL);
         if (cl->blas_buf) vmaDestroyBuffer(c->vma, cl->blas_buf, cl->blas_alloc);
@@ -427,20 +429,20 @@ void vk_rt_scene_upload_slices(VkCtx *c, const VkSceneCam *cam, VkBuffer *buf_ou
 }
 
 static int find_cell_slot(int32_t cx, int32_t cz) {
-    for (uint32_t k = 0; k < RT_STATIC_CELLS; k++)
+    for (uint32_t k = 0; k < RS.n_cells; k++)
         if (RS.cells[k].assigned && RS.cells[k].cx == cx && RS.cells[k].cz == cz) return (int)k;
     return -1;
 }
 
 // A slot for a new column: a free one, else the cell farthest from the camera's column (the longest unbaked of
 // several), which is emptied. Cells of the nine columns around the camera are never taken, so -1 is possible only if
-// RT_STATIC_CELLS were below nine.
+// there were fewer than nine slots (RT_STATIC_CELLS_MIN).
 static int claim_cell_slot(int32_t pcx, int32_t pcz) {
-    for (uint32_t k = 0; k < RT_STATIC_CELLS; k++)
+    for (uint32_t k = 0; k < RS.n_cells; k++)
         if (!RS.cells[k].assigned) return (int)k;
     int best = -1;
     int32_t best_dist = 1;
-    for (uint32_t k = 0; k < RT_STATIC_CELLS; k++) {
+    for (uint32_t k = 0; k < RS.n_cells; k++) {
         const RtStaticCell *cl = &RS.cells[k];
         int32_t dx = cl->cx > pcx ? cl->cx - pcx : pcx - cl->cx, dz = cl->cz > pcz ? cl->cz - pcz : pcz - cl->cz;
         int32_t dist = dx > dz ? dx : dz;
@@ -690,7 +692,7 @@ void vk_rt_scene_update_and_build(VkCommandBuffer cb, const VkSceneCam *cam, con
 
     uint32_t active_cells = 0;
     if (static_cache_on && cam->valid) {
-        for (uint32_t k = 0; k < RT_STATIC_CELLS && n_inst < RT_TLAS_MAX_INST; k++) {
+        for (uint32_t k = 0; k < RS.n_cells && n_inst < RT_TLAS_MAX_INST; k++) {
             RtStaticCell *cl = &RS.cells[k];
             if (!cl->populated) continue;
             float dx = cl->origin[0] - cam->cam_world[0];
@@ -750,7 +752,7 @@ void vk_rt_scene_cache_stats(uint32_t *cells, uint32_t *tris, uint32_t *fullest,
     VkCtx *c = vk_ctx();
     if (c && RS.ok && RS.cnt_ptr) {
         vmaInvalidateAllocation(c->vma, RS.cnt_alloc, 0, VK_WHOLE_SIZE);
-        for (uint32_t k = 0; k < RT_STATIC_CELLS; k++) {
+        for (uint32_t k = 0; k < RS.n_cells; k++) {
             if (!RS.cells[k].populated || RS.cells[k].last_used_frame != RS.frame) continue;
             const uint32_t *cn = cell_counters(k);
             uint32_t held = cn[0] < RT_CELL_MAX_TRIS ? cn[0] : RT_CELL_MAX_TRIS;

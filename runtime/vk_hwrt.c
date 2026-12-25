@@ -41,7 +41,12 @@
 // 780,000 triangles in four outdoor scenes and 1,130,000 at the Lightning Temple's entrance (2026-12-16, the count
 // in the "vk_hwrt: casters" log line); the cascades add 500,000 or more. A draw that finds the buffer full is not
 // captured, and the terrain pass is the last camera pass, so an overflow takes the ground out first.
-#define HWRT_MAX_XFB_TRIS   1572864u
+//
+// That is the full size. A graphics card short of memory gets half (hwrt_short_of_memory): room for the camera's passes
+// in the four outdoor scenes above, too little at the Lightning Temple's entrance, where far ground then casts nothing.
+#define HWRT_FULL_TRIS      1572864u
+#define HWRT_SMALL_TRIS     786432u
+#define HWRT_MAX_XFB_TRIS   (H.max_tris)
 #define HWRT_XFB_BYTES      ((VkDeviceSize)HWRT_MAX_XFB_TRIS * 96ull)
 #define HWRT_XFB_STRIDE_MAX 32u
 #define HWRT_RT_UV_BYTES    ((VkDeviceSize)HWRT_MAX_BLAS_TRIS * 48ull)  // 3 x vec4: UV0 + packed normal
@@ -256,9 +261,12 @@ int vk_hwrt_wanted(void) {
     return s.mode != 0 && (s.strength > 0.0f || s.debug > 0);
 }
 
+static PlatMutex init_lock = PLAT_MUTEX_INIT;   // the first use sets ray tracing up once
+
 static struct {
-    PlatMutex lock;
     int tried, ok, logged_init, logged_world, logged_cells;
+    uint32_t max_tris;               // triangles the buffers have room for: HWRT_FULL_TRIS or HWRT_SMALL_TRIS
+    int no_memory;                   // init_hwrt stopped because an allocation failed
     int frame_started;
     // The frame has been traced and its triangles are still in the buffer: the game can draw more of its G-buffer after
     // the lighting pass and light again, and that second trace needs the first part of the scene as well.
@@ -416,7 +424,7 @@ static struct {
     VmaAllocation raw_alloc;
     VkImageView raw_view;
     uint32_t hw, hh;
-} H = {.lock = PLAT_MUTEX_INIT};
+} H;
 
 static uint64_t buf_bda(VkCtx *c, VkBuffer b) {
     VkBufferDeviceAddressInfo ai = {.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = b};
@@ -555,8 +563,11 @@ static int ensure_raw_img(VkCtx *c, uint32_t w, uint32_t h) {
     return 1;
 }
 
-static int init_hwrt(VkCtx *c) {
+static void hwrt_free(VkCtx *c);
+
+static int init_hwrt(VkCtx *c, int small) {
     H.tried = 1;
+    H.max_tris = small ? HWRT_SMALL_TRIS : HWRT_FULL_TRIS;
     if (!vk_hwrt_supported()) return 0;
 
     H.push = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(c->device, "vkCmdPushDescriptorSetKHR");
@@ -601,6 +612,7 @@ static int init_hwrt(VkCtx *c) {
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.rt_uv_buf, &H.rt_uv_alloc, NULL)) {
         rt_log("vk_hwrt: failed to allocate XFB/RT vertex buffers");
+        H.no_memory = 1;
         return 0;
     }
     if (H.readback_ptr) memset(H.readback_ptr, 0, HWRT_STATS_BYTES);
@@ -616,8 +628,9 @@ static int init_hwrt(VkCtx *c) {
     vk_rt_mv_init(c);
 
     // 2. Initialize persistent world-space static BLAS cache & multi-instance TLAS (vk_rt_scene.c)
-    if (!vk_rt_scene_init(c)) {
+    if (!vk_rt_scene_init(c, small ? RT_STATIC_CELLS_MIN : RT_STATIC_CELLS)) {
         rt_log("vk_hwrt: vk_rt_scene_init failed");
+        H.no_memory = 1;
         return 0;
     }
 
@@ -660,6 +673,7 @@ static int init_hwrt(VkCtx *c) {
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                   VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE, 0, &H.scratch_buf, &H.scratch_alloc, NULL)) {
         rt_log("vk_hwrt: failed to allocate BLAS/scratch buffers");
+        H.no_memory = 1;
         return 0;
     }
 
@@ -786,6 +800,38 @@ static int init_hwrt(VkCtx *c) {
            blas_sz.accelerationStructureSize / 1048576.0,
            (scratch_need + align) / 1048576.0, HWRT_XFB_BYTES / 1048576.0, HWRT_RT_UV_BYTES / 1048576.0);
     return H.ok = 1;
+}
+
+// Should ray tracing take the smaller buffers (about 330 instead of 540 MiB)? When the memory the system lets the game
+// use is small as a whole, since most of the game's textures are loaded after ray tracing is set up, or when the full
+// size would leave little of it now. A player's 8 GB card with other programs open had a budget of 4.7 GB, nearly all
+// of it in use, and long frames.
+#define HWRT_FULL_NEED   (540ull << 20)
+#define HWRT_ROOM_AFTER  (512ull << 20)
+#define HWRT_SMALL_UNDER (6144ull << 20)
+static int hwrt_short_of_memory(void) {
+    uint64_t used = 0, budget = 0;
+    int exact = 0;
+    if (!vk_mem_vram(&used, &budget, &exact)) return 0;
+    int small = budget < HWRT_SMALL_UNDER || used + HWRT_FULL_NEED + HWRT_ROOM_AFTER > budget;
+    rt_log("vk_hwrt: %.0f of %.0f MiB of graphics memory in use before ray tracing: %s buffers", used / 1048576.0,
+           budget / 1048576.0, small ? "the smaller" : "full-size");
+    return small;
+}
+
+// init_hwrt with the size that fits, and once more with the smaller one when the full size could not be allocated. A
+// failed attempt gives back what it had made; nothing recorded names it yet.
+static void hwrt_setup(VkCtx *c) {
+    int small = hwrt_short_of_memory();
+    if (init_hwrt(c, small)) return;
+    int again = H.no_memory && !small;
+    hwrt_free(c);
+    H.tried = 1;
+    if (!again) return;
+    rt_log("vk_hwrt: trying again with the smaller buffers");
+    if (init_hwrt(c, 1)) return;
+    hwrt_free(c);
+    H.tried = 1;
 }
 
 static void mem_barrier(VkCommandBuffer cb, VkPipelineStageFlags2 ss, VkAccessFlags2 sa,
@@ -956,10 +1002,42 @@ static void watch_hits(uint32_t hits, uint32_t far, uint32_t tris) {
     H.w_hits += (t - H.w_hits) * 0.2f;
 }
 
+// Ray tracing switched off in the menu gives its memory back; switched on again, the next G-buffer pass sets it up anew.
+// Only the player's own setting counts: the A/B switch and the effects bypass turn it off for moments. After OFF_FRAMES
+// frames without it no recording still names its objects, and once the GPU is past what was submitted by then, nothing
+// it runs does.
+#define OFF_FRAMES 90u
+static void free_when_off(void) {
+    static uint32_t off;
+    static uint64_t fence;
+    if (!H.tried || read_snap().mode || parse_mode(cfg_own_value("TOTK_HWRT"))) {
+        off = 0;
+        return;
+    }
+    if (off < OFF_FRAMES) {
+        if (++off == OFF_FRAMES) fence = vk_sync_issued() + 1;
+        return;
+    }
+    VkCtx *c = vk_ctx();
+    if (!c || vk_sync_fence_done() < fence) return;
+    uint64_t before = 0, after = 0, budget = 0;
+    int exact = 0;
+    vk_mem_vram(&before, &budget, &exact);
+    plat_mutex_lock(&init_lock);
+    hwrt_free(c);
+    plat_mutex_unlock(&init_lock);
+    off = 0;
+    vk_texture_own_changed();   // the replay's descriptor memos may hold a view that is gone
+    vk_mem_vram(&after, &budget, &exact);
+    rt_log("vk_hwrt: ray tracing is off: its memory is free again (graphics memory in use %.0f MiB, before %.0f MiB)",
+           after / 1048576.0, before / 1048576.0);
+}
+
 void vk_hwrt_frame_reset(uint32_t w, uint32_t h) {
     trail_add('r', w, h);
     H.frame_started = 0;
     H.cap_kept = 0;
+    free_when_off();
 }
 
 // Goes on with the capture of a frame that has been traced already (H.cap_kept): what its second G-buffer draws is added
@@ -1079,9 +1157,9 @@ int vk_hwrt_pass_prepare(VkExec *ex) {
     VkCtx *c = vk_ctx();
     if (!c) return 0;
     if (!H.tried) {
-        plat_mutex_lock(&H.lock);
-        if (!H.tried) init_hwrt(c);
-        plat_mutex_unlock(&H.lock);
+        plat_mutex_lock(&init_lock);
+        if (!H.tried) hwrt_setup(c);
+        plat_mutex_unlock(&init_lock);
     }
     if (!H.ok) return 0;
     trail_add(cap == 1 ? 'g' : 'c', ex->pass_w, ex->pass_h);
@@ -1259,9 +1337,9 @@ static int hwrt_begin(const VkExecJob *j, HwrtSnap *out) {
     VkCtx *c = vk_ctx();
     if (!c) return 0;
     if (!H.tried) {
-        plat_mutex_lock(&H.lock);
-        if (!H.tried) init_hwrt(c);
-        plat_mutex_unlock(&H.lock);
+        plat_mutex_lock(&init_lock);
+        if (!H.tried) hwrt_setup(c);
+        plat_mutex_unlock(&init_lock);
     }
     if (!H.ok) return 0;
     *out = s;
@@ -2541,9 +2619,9 @@ void vk_hwrt_alpha_stats(uint64_t *draws, uint64_t *alpha_state, uint64_t *scan_
     if (flagged) *flagged = H.draws_flagged;
 }
 
-void vk_hwrt_release(void) {
-    VkCtx *c = vk_ctx();
-    if (!c || !H.tried) return;
+// Destroys all of ray tracing's objects but the material heap, which other threads tell about released textures at any
+// time (vk_rt_mat_view_gone) and which is small. The GPU is done with them.
+static void hwrt_free(VkCtx *c) {
     free_raw_img(c);
     if (H.p_comp) vkDestroyPipeline(c->device, H.p_comp, NULL);
     if (H.p_trace) vkDestroyPipeline(c->device, H.p_trace, NULL);
@@ -2584,9 +2662,15 @@ void vk_hwrt_release(void) {
     if (H.readback_buf) vmaDestroyBuffer(c->vma, H.readback_buf, H.readback_alloc);
     if (H.stats_buf) vmaDestroyBuffer(c->vma, H.stats_buf, H.stats_alloc);
     if (H.xfb_buf) vmaDestroyBuffer(c->vma, H.xfb_buf, H.xfb_alloc);
+    if (H.cam_buf) vmaDestroyBuffer(c->vma, H.cam_buf, H.cam_alloc);
     vk_rt_scene_release(c);
-    vk_rt_mat_release(c);
     vk_rt_mv_release(c);
     memset(&H, 0, sizeof H);
-    H.lock = (PlatMutex)PLAT_MUTEX_INIT;
+}
+
+void vk_hwrt_release(void) {
+    VkCtx *c = vk_ctx();
+    if (!c) return;
+    if (H.tried) hwrt_free(c);
+    vk_rt_mat_release(c);
 }

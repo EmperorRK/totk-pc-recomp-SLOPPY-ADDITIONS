@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Ray tracing uses less graphics memory:** turning it off in the menu now gives its memory (about 540 MB) back at once;
+  before, that took a restart. On a card with little memory to spare it uses smaller buffers, about 330 MB, so there is
+  more left for textures. In the largest views, far ground may then cast no ray-traced shadow.
 - **Auto-attach on a button:** with *Auto-attach to arrows* on, press A while aiming to take the material off the arrow
   or put the last one on again, without opening the quick menu (*F1 › Game › Gear*, `auto_attach`).
 - **Grass range reaches further on game 1.2.1:** *Grass range* now also moves the spot where grass blades pop in and the

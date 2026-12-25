@@ -13,6 +13,7 @@ typedef struct VkSceneCam VkSceneCam;
 #define RT_MAX_DRAW_SLICES 16384u
 // Nine cells surround the camera; the rest keep the columns just left, for a camera that turns back.
 #define RT_STATIC_CELLS    12u
+#define RT_STATIC_CELLS_MIN 9u   // on a graphics card short of memory: only those around the camera
 #define RT_CELL_SIZE       64.0f
 #define RT_CELL_MAX_TRIS   131072u
 #define RT_TLAS_MAX_INST   (1u + RT_STATIC_CELLS)
@@ -29,7 +30,7 @@ typedef struct VkSceneCam VkSceneCam;
 // made it flicker.
 #define RT_DRAW_GROUND     16u
 
-int  vk_rt_scene_init(VkCtx *c);
+int  vk_rt_scene_init(VkCtx *c, uint32_t cells);   // cells: RT_STATIC_CELLS_MIN to RT_STATIC_CELLS
 void vk_rt_scene_release(VkCtx *c);
 void vk_rt_scene_frame_begin(void);
 // One per transform-feedback slice: which triangles a draw streamed (numbered across the frame), where its records start
