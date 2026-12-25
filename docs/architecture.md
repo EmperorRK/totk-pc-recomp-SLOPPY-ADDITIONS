@@ -113,8 +113,8 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
 - Recorder thread. The Vulkan calls the replay makes into its command buffer are made by a thread of their own (`vk_rec.c`, after Savage Wind Recomp and LAS Recomp): each `vkCmd*` copies its arguments into a packet of a ring and the recorder makes the calls in order; calls into other command buffers are made at once; the recorder also ends the command buffer, and the submit waits until it has. In the town on an RX 9070 the replay takes 17% less time on the submitting thread. It is off by default on AMD GPUs, where the driver loses the device or hangs the GPU at startup with it (`TOTK_VK_RECORDER=1` forces it on, `=0` makes every call on the submitting thread).
 - Uniform snapshot. The game rewrites per-object uniform blocks on other threads soon after it submits the frame
   that reads them, while the replay still records it. At the start of a submission's replay every uniform range it
-  binds from CPU-written pools is copied, and the draws bind the copy (`vk_usnap.c`, after MacNativeGames'
-  `TOTK_UBO_SNAPSHOT`); without it, late draws read another object's matrix.
+  binds from CPU-written pools is copied, in pieces of 256 bytes (`vk_usnap.c`, `vk_grains.c`), and the draws bind the
+  copy (`TOTK_UBO_SNAPSHOT`); without it, late draws read another object's matrix.
 - Uniform updates. `nvnCommandBufferUpdateUniformBuffer` between the draws of a pass is replayed as an overlay: the
   bytes go to scratch memory, later bindings of the range bind them, and the copies into the game's buffers are
   recorded behind one barrier when the pass ends (`vk_exec_draw.c` `op_update_ub`, `TOTK_UB_OVERLAY`). A copy at the

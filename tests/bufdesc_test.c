@@ -18,7 +18,7 @@
 #include <string.h>
 
 #define CHECK(c) do { if (!(c)) { printf("line %d, step %d: %s\n", __LINE__, step, #c); fflush(stdout); _Exit(1); } } while (0)
-enum { STEPS = 1000000, SIZE = 64 << 10, DEEP = 56 << 10, SCRATCH = 32 << 20, PART = 4096, MOST = 2048, PLAN = 400 };
+enum { STEPS = 1000000, SIZE = 64 << 10, DEEP = 56 << 10, SCRATCH = 32 << 20, PART = 4096, MOST = 2048 };
 static int step, mode;
 
 static uint64_t x = 88172645463325252ull;
@@ -84,22 +84,8 @@ static int find(uint64_t a, uint64_t n, uint64_t align, VkDescriptorBufferInfo *
     return 1;
 }
 int vk_usnap_find(uint64_t a, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *o, uint64_t *h) { CHECK(at == (ex->chunked ? ex->drop_n : UINT32_MAX)); int f = find(a, n, align, o); *h += (uint64_t)f; return f; }
-static int by_list;
-static int32_t reg_of(uint64_t a);
-int vk_usnap_find_reg(int32_t r, uint64_t a, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *o, uint64_t *h) {
-    CHECK(mode != 1 && mode != 2 && at == UINT32_MAX && r == reg_of(a) && !ex->chunked);
-    by_list++, *h += 1;
-    return find(a, n, align, o);
-}
-int vk_usnap_peek_reg(int32_t r, uint64_t a, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *o) { (void)at; CHECK(r == reg_of(a)); return find(a, n, align, o); }
 static uint64_t hits;
 void vk_usnap_hits_add(uint64_t n) { hits += n; }
-static uint64_t plan_addr[PLAN];
-static int32_t plan_reg[PLAN];
-static uint64_t plan_serial = 1;
-int vk_usnap_binds(VkUsnapBinds *b) { *b = (VkUsnapBinds){plan_addr, plan_reg, PLAN, mode == 1 ? 0 : mode == 2 ? 3 : 1, plan_serial}; return mode != 1; }
-
-static int32_t reg_of(uint64_t a) { return (int32_t)((a - BASE) / PART * 8 + plan_serial % 7); }     // numbered anew every time
 
 // ---- commands
 static void full_barrier(void) { reads_done++, writes_done++, copies_done++; }
@@ -171,9 +157,8 @@ int main(int argc, char **argv) {
     VkbfTable *t = vkbf_new();
     static uint8_t payload[4 << 20];
     static VkExecUpd chunk_list[20000];
-    static p_bind_buf plan[PLAN];
     struct { VkDescriptorBufferInfo d; uint64_t fence, ub, us; p_bind_buf b; int slot; } last = {0};
-    uint32_t used_payload = 0, planned = 0;
+    uint32_t used_payload = 0;
     int stored = 0, banks = 0, again = 0, zeros = 0, unaligned = 0, pointers = 0, chunks = 0;
     ex->prog = (const prog_t *)1, ex->fence = 1;
     for (int i = 0; i < SIZE; i++) real[i] = truth[i] = (uint8_t)rnd(256);
@@ -182,22 +167,19 @@ int main(int argc, char **argv) {
         if (k < 3 || !step || used > SCRATCH / 2 || used_payload > sizeof payload - 8192) {     // the next submission
             vk_exec_barrier(ex);
             CHECK(!vk_exec_ub_pending(ex) && !memcmp(real, truth, SIZE));
-            ex->fence++, serial++, used = 0, used_payload = 0, plan_serial++, planned = 0, ex->upd_n = 0, ex->upd = chunk_list;
+            ex->fence++, serial++, used = 0, used_payload = 0, ex->upd_n = 0, ex->upd = chunk_list;
             ex->chunked = !rnd(4), ex->drop_n = rnd(100), chunks += ex->chunked;
             for (int i = 0; i < 300; i++) { uint32_t a = rnd(SIZE); real[a] = truth[a] = (uint8_t)rnd(256); }     // the game's CPU
             memcpy(before, real, SIZE), memset(foreign, 0, SIZE);
             int copies = rnd(4) != 0;
             for (int i = 0; i < SIZE / PART; i++) usnap_gen += (uint64_t)copies, part_copied[i] = copies && rnd(3);
-            for (int i = 0; i < PLAN; i++) plan[i] = some_buffer(stages[rnd(3)], (int)rnd(18)), plan_addr[i] = plan[i].addr, plan_reg[i] = reg_of(plan[i].addr);
             vkbf_forget(t), vkbf_flush_counts(t);
             continue;
         }
         int st = stages[rnd(3)];
         if (k < 150) {
-            p_bind_buf b = planned < PLAN && rnd(200) ? plan[planned] : some_buffer(st, (int)rnd(18));
-            planned++;
+            p_bind_buf b = some_buffer(st, (int)rnd(18));
             ex->ubo[b.stage][b.index] = b;
-            vkbf_bound(t, ex, &b);
         } else if (k < 170) {
             int i = (int)rnd(16);
             ex->ssbo[st][i] = some_buffer(st, i);
@@ -329,10 +311,9 @@ int main(int argc, char **argv) {
         }
     }
     for (int i = 0; i < 600; i++) vk_exec_ub_perf();
-    printf("mode %d: %d copies, %d stores, %d banks, %d zeros, %d unaligned, %d kept ones read again, %d by the list, %d pointers, %d chunks, %d mixed, %llu copied blocks\n%s\n",
-           mode, cmd_copies, stored, banks, zeros, unaligned, again, by_list, pointers, chunks, mixed, (unsigned long long)hits, said);
+    printf("mode %d: %d copies, %d stores, %d banks, %d zeros, %d unaligned, %d kept ones read again, %d pointers, %d chunks, %d mixed, %llu copied blocks\n%s\n",
+           mode, cmd_copies, stored, banks, zeros, unaligned, again, pointers, chunks, mixed, (unsigned long long)hits, said);
     CHECK(stored > 1000 && banks > 1000 && zeros > 1000 && unaligned > 100 && again > 1000 && pointers > 1000 && chunks > 100 && hits > 1000);
-    CHECK((mode == 0 || mode == 3) == (by_list > 1000));
     puts("ok");
     return 0;
 }

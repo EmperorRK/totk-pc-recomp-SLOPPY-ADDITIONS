@@ -349,21 +349,6 @@ void vk_usnap_end(uint64_t fence);
 // NULL: counted here with an atomic add, for callers outside the per-draw path.
 int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *out, uint64_t *hits);
 void vk_usnap_hits_add(uint64_t n);
-// TOTK_USNAP_BINDS (vk_usnap.c, default 1): a snapshot built by TOTK_USNAP_FAST from the submit's uniform bind list also
-// gets the region of each bind, in op order, from its direct index, the one vk_usnap_find would probe for that address
-// during the replay. vk_usnap_binds: that list for the submission being replayed (0, n 0: none); mode, set either way:
-// 0 off, 1 on, 3 check, this submission's side; serial: numbers the submissions (every vk_usnap_begin, the list built
-// or not), so a region taken in an older one is never used.
-typedef struct { const uint64_t *addr; const int32_t *reg; uint32_t n; int mode; uint64_t serial; } VkUsnapBinds;
-int vk_usnap_binds(VkUsnapBinds *b);
-// vk_usnap_find from a region of the list above instead of the index probe; the same answer for the same address.
-int vk_usnap_find_reg(int32_t reg, uint64_t addr, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *out,
-                      uint64_t *hits);
-// The same answer with no counter touched (TOTK_USNAP_BINDS=check compares it with vk_usnap_find).
-int vk_usnap_peek_reg(int32_t reg, uint64_t addr, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *out);
-// TOTK_DRAWPLAN_CHECK: lookups compared with the binary search over the run, and those that differed
-void vk_usnap_check_counts(uint64_t *finds, uint64_t *bad);
-void vk_drawplan_check_log(void);   // vk_exec_draw.c: the TOTK_DRAWPLAN_CHECK counts, once at exit (gfx_exit_log)
 // TOTK_DRAWREST (1 default, 0, ab), the side of the submission being recorded (vk_exec_draw.c vk_exec_drawcut_begin):
 // the replay's paired shader lookups and memo prefetches, the pipeline's copies of its bindings' reflection entries and set ranges.
 extern int vk_drawrest;
@@ -382,8 +367,7 @@ typedef struct { uint64_t v __attribute__((aligned(64))); uint8_t pad[56]; } VkB
 extern VkBindEpoch vk_bind_epoch;
 static inline void vk_bind_epoch_bump(void) { __atomic_add_fetch(&vk_bind_epoch.v, 1, __ATOMIC_RELEASE); }
 void vk_usnap_shutdown(void);
-// At exit: vk_usnap_begin's time per snapshot and the fast path's counts (TOTK_USNAP_FAST), and its check's mismatches.
-void vk_usnap_exit_log(void);                     // vk_exec_draw_shutdown: frees the arenas
+void vk_usnap_exit_log(void);
 // The replay drew into the scene depth (vk_mvprev.c): with the per-object motion, this submission's arena is kept as
 // the last-frame copy until the next scene submission's fence.
 void vk_usnap_scene(void);

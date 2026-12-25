@@ -1356,15 +1356,6 @@ static void bind_ahead(VkExec *ex, const VkbItem *it) {
 
 static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, cb_res};
 
-// TOTK_DRAWPLAN_CHECK=1: vk_usnap_find compares its quick answers with the slow ones; the counts at exit.
-void vk_drawplan_check_log(void) {
-    static int32_t done;
-    if (!rt_knob("DRAWPLAN_CHECK", "0") || plat_xchg32(&done, 1)) return;
-    uint64_t found, wrong;
-    vk_usnap_check_counts(&found, &wrong);
-    rt_log("drawplan check: uniform snapshot: %llu lookups compared, %llu wrong", (unsigned long long)found, (unsigned long long)wrong);
-}
-
 // ---- draws
 
 // A private, submission-lived stream. The skinning shader still consumes
@@ -2870,7 +2861,6 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     switch (op) {
     case OP_BIND_PROGRAM: case OP_BIND_STATE: case OP_BIND_VATTR: case OP_BIND_VSTREAM: case OP_BIND_VBUF:
     case OP_BIND_UBO: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_SAMP: case OP_BIND_IMG:
-        if (op == OP_BIND_UBO && !ex->chunked) vkbf_bound(ex->draw->buffers, ex, payload);   // TOTK_USNAP_BINDS
         vk_exec_bind(ex, op, payload);
         break;
     case OP_UPDATE_UB: vkub_update(ex, payload); break;

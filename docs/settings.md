@@ -697,9 +697,7 @@ The tables that the per-object motion reads for every scene draw (`runtime/vk_mv
 | `replay_chunks` (default `0`) | Most chunks a submission is cut into when `replay_workers` is set; `0` uses twice the number of recording threads. | Fewer chunks leave threads idle at the end of a submission, more add scan and submit work per chunk; no effect while `replay_workers` is `0`. | Caution |
 | `replay_chunk_draws` (default `128`) | Least draws a chunk of the chunked replay holds before it may end at a pass. | Small values make many short chunks, large ones leave big submissions on few threads; no effect while `replay_workers` is `0`. | Caution |
 | `replay_state_check` (default `0`) | `1` compares the replay state after the last chunk of a chunked submission with the state of the scan and logs differences. | Adds a comparison per submission and log lines on a mismatch; no effect while `replay_workers` is `0`. | Caution |
-| `drawplan_check` (default `0`) | `1` checks the per-draw lookups against the slower ones they replace: each pipeline binding's copy of its shader reflection entry, set ranges and texture mask, the uniform snapshot's direct index against a binary search, the paired vertex and fragment shader lookups against the lookups in order, and the shader table hits that skip the chunk scan's table against that table; the mismatch counts go to the log at exit. [More](#drawplan_check) | Adds a comparison per binding of every draw, a second lookup per uniform binding, and a second shader lookup per draw; frames get slower. | Caution |
 | `draw_memo` (default `1`) | How guest addresses are resolved. [More](#draw_memo) | Less render-thread work per draw. The resolve cache takes up to 21 MiB (32 threads at most). | Caution |
-| `usnap_fast` (default `1`) | In three parts. [More](#usnap_fast) | Same snapshot and descriptors; less render-thread work before each replay and per uniform descriptor built; `check` costs much more. | Caution |
 | `bind_fast` (default `1`) | Keeps descriptors from draw to draw and makes only those that changed. [More](#bind_fast) | Less work per draw on the render thread; a change that was missed would keep a stale descriptor (a wrong picture or a lost device), which `check` would name first. | Caution |
 | `rec_copy` (default `1`) | In three parts. [More](#rec_copy) | Less render-thread work per new descriptor set and more on the recorder thread, which can fall behind on a CPU without a spare core; two copies of the called commands and the copy of large recordings leave the game's recording threads; a handed-over buffer may be up to half empty while its recording lives. | Caution |
 | `skip_dense_ub_chunks` (default `1`) | With `replay_workers` above 0, a submission with fewer than 10 draws per inline uniform update stays in one stream, since a chunked replay restarts the pass at each update; `0` chunks every submission of at least `2 * replay_chunk_draws` draws, as before; `ab` applies the rule in the B blocks of `ab` (`TOTK_AB`). | On a GPU-bound PC the single stream records fewer passes; on a CPU-bound PC it gives up the recording threads. The `vk: replay` log line names the mode; no effect while `replay_workers` is `0`. | Caution |
@@ -732,23 +730,11 @@ MiB of system memory kept free for Windows, other programs and the game's own he
 
 **Effect of changing it.** A larger value keeps fewer released textures and spare blocks when the system runs short; a smaller one lets the game use more before it holds back.
 
-#### `drawplan_check`
-
-`1` checks the per-draw lookups against the slower ones they replace: each pipeline binding's copy of its shader reflection entry, set ranges and texture mask, the uniform snapshot's direct index against a binary search, the paired vertex and fragment shader lookups against the lookups in order, and the shader table hits that skip the chunk scan's table against that table; the mismatch counts go to the log at exit.
-
-**Effect of changing it.** Adds a comparison per binding of every draw, a second lookup per uniform binding, and a second shader lookup per draw; frames get slower.
-
 #### `draw_memo`
 
 The memo entries a draw reads are fetched ahead, and binding reflection and set ranges come from copies made with the pipeline. `1` (the default) turns this on and `0` turns it off; `ab` is `1` in the B blocks of `ab` (`TOTK_AB`) and `0` in the A blocks. `drawplan_check` checks it.
 
 **Effect of changing it.** Less render-thread work per draw. The resolve cache takes up to 21 MiB (32 threads at most).
-
-#### `usnap_fast`
-
-In three parts. The uniform snapshot is built from the uniform binds the submit already walked, with less sorting and lookup work, and a bound block's copy is found through a direct index of the regions. A 1024-entry hint table of the region last found per address serves the submissions still built the old way (a fast build that failed). Each uniform bind gets its snapshot region when the snapshot is built and the replay takes it at the bind instead of probing the index; each uniform slot also keeps the overlay scan's last "none". `1` (the default) turns both on and `0` turns them off; `ab` is `1` in the B blocks of `ab` (`TOTK_AB`) and `0` in the A blocks. `check` builds the snapshot both ways and compares the region tables and copied bytes (counts at exit), compares the hint with the search (a `TOTK_USNAP_FAST=check (usnap hint)` line every 600 submissions) and the kept regions with a lookup (a `usnap binds check:` line every 600 frames). The bind regions are not used in chunks of a chunked replay.
-
-**Effect of changing it.** Same snapshot and descriptors; less render-thread work before each replay and per uniform descriptor built; `check` costs much more.
 
 #### `bind_fast`
 
