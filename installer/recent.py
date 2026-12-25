@@ -15,17 +15,13 @@ SOURCES = (*FILES, 'firmware')
 FIELDS = ('dest', *SOURCES)
 
 
-def _base_dir() -> Path:
-    if sys.platform == 'win32':
-        root = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
-        return Path(root) / 'TotK Recomp'
-    root = os.environ.get('XDG_STATE_HOME') or str(Path.home() / '.local' / 'state')
-    return Path(root) / 'totk-recomp'
-
-
 def path() -> Path:
     override = os.environ.get(ENV)
-    return Path(override) if override else _base_dir() / 'setup.json'
+    if override:
+        return Path(override)
+    if sys.platform == 'win32':
+        return Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local') / 'TotK Recomp' / 'setup.json'
+    return Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'totk-recomp' / 'setup.json'
 
 
 def usable(name: str, value) -> str | None:
@@ -54,22 +50,8 @@ def _read_json(file_path: Path) -> dict:
 
 
 def read() -> dict:
-    """Read the saved setup record, falling back to the new Setup window's state when absent."""
-    data = _read_json(path())
-    if data or os.environ.get(ENV):
-        return data
-    alt = _read_json(_base_dir() / 'setup-window' / 'setup.json')
-    if not alt:
-        return {}
-    merged: dict = {}
-    if isinstance(alt.get('dest'), str):
-        merged['dest'] = alt['dest']
-    if isinstance(alt.get('firmware'), str):
-        merged['firmware'] = alt['firmware']
-    for place in alt.get('places') or ():
-        if isinstance(place, str) and place.lower().endswith('.keys') and 'keys' not in merged:
-            merged['keys'] = place
-    return merged
+    """Return everything recorded, whether it still exists or not."""
+    return _read_json(path())
 
 
 def load() -> dict[str, str]:

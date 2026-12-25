@@ -39,6 +39,7 @@ class WindowTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        self.enterContext(mock.patch.dict(os.environ, {window.recent.ENV: str(self.tmp / 'recent.json')}))
         self.app = window.App(self.tmp / 'state')
         self.app.serve()
         threading.Thread(target=self.app.httpd.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True).start()
@@ -83,6 +84,25 @@ class WindowTest(unittest.TestCase):
         self.assertIn('game', json.loads((self.tmp / 'state/setup.json').read_text())['dest'])
         self.assertEqual(window.Setup(self.tmp / 'state').language, 'ja')
         self.assertTrue(self.app.should_exit() in (True, False))
+
+    def test_an_update_starts_with_what_the_earlier_setup_knew(self):
+        game, base = self.tmp / 'old game', self.tmp / 'base.nsp'
+        game.mkdir()
+        base.write_text('')
+        (game / 'totk-install.json').write_text(json.dumps({'version': '1.2.1', 'lang': 'nl'}))
+        window.recent.save(game, {'base': str(base), 'keys': str(self.tmp / 'gone.keys')})
+        setup = window.Setup(self.tmp / 'other')
+        self.assertEqual((setup.dest, setup.places, setup.language), (str(game), [str(base)], 'nl'))
+
+    def test_the_companion_finds_the_last_game(self):
+        self.answer['keys'] = str(self.tmp / 'prod.keys')
+        (self.tmp / 'prod.keys').write_text('')
+        self.look()
+        self.until('files')
+        self.call('/do', {'what': 'install'})
+        self.until('done')
+        self.assertEqual({k: window.recent.read().get(k) for k in ('dest', 'keys', 'base')},
+                         {'dest': str(self.tmp / 'game'), 'keys': self.answer['keys'], 'base': None})
 
     def test_fonts_for_chinese_and_korean(self):
         self.look()

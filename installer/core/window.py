@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+from .. import recent
 from ..companion import browser, instance, paths, placement, saves, server
 from ..companion.server import Raw, route
 from . import buildparts, checks, find, finishparts, fontparts, gameparts, modparts, pickers, shapes
@@ -53,7 +54,7 @@ class Setup:
 
     def __init__(self, state):
         self.state, self.guard = Path(state), threading.RLock()
-        saved = read_json(self.state / 'setup.json')
+        saved = read_json(self.state / 'setup.json') or earlier()
         self.page, self.found, self.problem, self.busy = 'start', None, None, False
         self.places = [p for p in saved.get('places', []) if os.path.exists(p)]
         self.dest = saved.get('dest') or str(default_folder())
@@ -192,6 +193,7 @@ class Setup:
         """Before anything is written; the folder is locked."""
 
     def after(self):
+        recent.save(self.dest, {**{kind: self.found.get(kind) for kind in recent.FILES}, 'firmware': self.firmware})
         try:
             finishparts.shortcuts(self.dest, self.extras['shortcut'])
         except OSError as error:            # the game is there all the same
@@ -268,6 +270,16 @@ def installed(folder):
     language = record.get('lang') if 'settings' in parts else buildparts.setting(folder / 'totk.ini', 'lang') or record.get('lang')
     return {'version': version, 'language': language or 'en-US', 'inputs': record.get('inputs') or {}, 'problems': [],
             'updates': {}, 'base': None, 'update': None, 'keys': None}
+
+
+def earlier():
+    """What the Setup before this one remembered: a player who updates sees their own game folder and files again."""
+    last = recent.load()
+    if not last:
+        return {}
+    game = installed(last['dest']) if 'dest' in last else None
+    return {'dest': last.get('dest'), 'places': [last[kind] for kind in recent.FILES if kind in last],
+            'firmware': last.get('firmware'), 'language': game and game['language']}
 
 
 def held(program):
