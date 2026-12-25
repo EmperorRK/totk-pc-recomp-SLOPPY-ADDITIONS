@@ -25,10 +25,13 @@ TESTS = {
     'ipc': [],
     'movie_fit': ['movie_fit.c'],
     'movie': ['movie_fit.c'],
+    'textentry': ['textentry.c'],
+    'textentry_sdl': ['textentry.c'],
     **{f'system_{name}': [] for name in ('applet', 'account', 'time', 'text', 'nfp')},
 }
 INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 'ov_opus.c',
-            'ipc': 'ipc.c', 'movie': 'movie.c', **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
+            'ipc': 'ipc.c', 'movie': 'movie.c', 'textentry': 'sys_keyboard.c', 'textentry_sdl': 'textentry_sdl.c',
+            **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
 
 
 def main():
@@ -56,7 +59,7 @@ def main():
             if built.returncode:
                 return name, 2, 'NOT BUILT\n' + built.stderr[-3000:]
             try:
-                done = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+                done = subprocess.run([str(exe)], capture_output=True, encoding='utf-8', errors='replace', timeout=30)
             except subprocess.TimeoutExpired:
                 return name, 1, f'{name}: does not end'
             return name, 1 if done.returncode else 0, (done.stdout + built.stderr).strip() or f'{name}: exit {done.returncode}'

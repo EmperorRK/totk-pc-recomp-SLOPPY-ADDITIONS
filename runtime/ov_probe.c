@@ -1,4 +1,4 @@
-// --probe-services: every override of sys_*.c, ov_input.c, ov_opus.c, swkbd.c and
+// --probe-services: every override of sys_*.c, ov_input.c, ov_opus.c, sys_keyboard.c and
 // ov_gfx.c called the way guest code calls it: by its synthetic address through rt_call / rt_dispatch, with AAPCS64
 // arguments, on the guest main thread. Checks that each one matches a relocation of the loaded modules, then the
 // values: language, operation mode, notification messages, account, time round trips, controllers, codec state,
@@ -915,10 +915,10 @@ static void probe_media_gfx(void) {
            "vsync event %s\n", display, layer, window, vsync ? "bound (auto-clear)" : "FAILED");
 }
 
-// ---- software keyboard (swkbd.c): ShowKeyboardArg built by the SDK's own setters, as the horse naming does
+// ---- software keyboard (sys_keyboard.c): ShowKeyboardArg built by the SDK's own setters, as the horse naming does
 enum { KB_TYPE = 0x00, KB_DISABLED = 0x1c, KB_HEADER = 0x24, KB_GUIDE = 0x1a8, KB_MAX_LEN = 0x3ac, KB_MIN_LEN = 0x3b0,
        KB_UTF8 = 0x3bd, KB_INIT_LEN = 0x3c4, STRING_SIZE = 0x7d4, SWKBD_CANCELED = 0x29f };
-#define ARG_WORK (RT_V143 ? 0x518 : 0x4d0)   // SDK 20.5 grew KeyboardConfig (swkbd.c)
+#define ARG_WORK (RT_V143 ? 0x518 : 0x4d0)   // SDK 20.5 grew KeyboardConfig (sys_keyboard.c)
 #define ARG_WORK_SIZE (ARG_WORK + 8)
 #define ARG_SIZE (RT_V143 ? 0x548 : 0x500)
 
@@ -966,7 +966,7 @@ static void probe_swkbd(void) {
     str[0] = U(out), str[1] = STRING_SIZE;
     uint64_t w = U(work), ws = 0x1000;
 
-    // the SDK setters write where swkbd.c reads
+    // the SDK setters write where sys_keyboard.c reads
     rt_call(gc, make, 2, U(arg), 2);
     rt_call(gc, header, 2, U(arg), U(u16("Hdr")));
     rt_call(gc, guide, 2, U(arg), U(u16("Gd")));
@@ -975,7 +975,7 @@ static void probe_swkbd(void) {
     int32_t init_len;
     memcpy(&init_len, arg + KB_INIT_LEN, 4);
     CHECK(u16_is((uint16_t *)(arg + KB_HEADER), "Hdr") && u16_is((uint16_t *)(arg + KB_GUIDE), "Gd") && init_len == 5,
-          "ShowKeyboardArg layout: header, guide or initial text not where swkbd.c reads them");
+          "ShowKeyboardArg layout: header, guide or initial text not where sys_keyboard.c reads them");
 
     const char *def = ui_text(UI_SWKBD_DEFAULT_NAME);
     const KbCase cases[] = {

@@ -1,6 +1,6 @@
 """Run the real SDL text-window tests without game files, in a graphical desktop session.
 
-python tests/swkbd_sdl_check.py --cc clang --deps /path/to/deps
+python tests/textentry_sdl_check.py --cc clang --deps /path/to/deps
 On Windows, add --sdl-dll /path/to/SDL3.dll (or put its folder on PATH).
 """
 import argparse
@@ -19,12 +19,12 @@ def main():
     parser.add_argument('--deps', type=Path, required=True, help='SDL3 include/ and lib/ directory')
     parser.add_argument('--sdl-dll', type=Path)
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix='totk-swkbd-sdl-') as temp:
+    with tempfile.TemporaryDirectory(prefix='totk-textentry-sdl-') as temp:
         folder = Path(temp)
         exe = folder / ('check.exe' if os.name == 'nt' else 'check')
         command = [args.cc, '-O2', '-march=x86-64-v3', '-ffunction-sections', '-fdata-sections',
                    '-Wl,--gc-sections', '-I', str(ROOT / 'runtime'), '-I', str(args.deps / 'include'),
-                   str(ROOT / 'tests/swkbd_sdl_check.c'), '-L', str(args.deps / 'lib'), '-lSDL3', '-o', str(exe)]
+                   str(ROOT / 'tests/textentry_sdl_check.c'), '-L', str(args.deps / 'lib'), '-lSDL3', '-o', str(exe)]
         if os.name == 'nt':
             command += ['-Wl,--exclude-all-symbols']
         subprocess.run(command, check=True)

@@ -3,10 +3,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include "host.h"
-#undef HOST_OVERRIDE
-#define HOST_OVERRIDE(sym, fn)
-#include "swkbd.c"
-#include "swkbd_sdl.c"
+#include "textentry.c"
+#include "textentry_sdl.c"
 
 static const char *actions;
 static int failures, checks;
@@ -21,19 +19,20 @@ SDL_Window *gfx_window_sdl(void) { return (SDL_Window *)(uintptr_t)1; }
 
 void gfx_window_sdl_run(void (*fn)(void *), void *arg) {
     fn(arg);
-    assert(g_box && g_box->win && g_box->ren);
+    assert(box.window && box.paint);
+    const SDL_WindowID own = SDL_GetWindowID(box.window);
     // Each command goes through the backend's event entry point for the real window.
-    for (const char *p = actions; *p && g_box; p++) {
+    for (const char *p = actions; *p && box.window; p++) {
         SDL_Event e = {0};
         switch (*p) {
         case 't':
             e.type = SDL_EVENT_TEXT_INPUT;
-            e.text.windowID = g_box->id;
+            e.text.windowID = own;
             e.text.text = p + 1;
             swkbd_sdl_event(&e);
             e = (SDL_Event){0};
             e.type = SDL_EVENT_KEY_DOWN;
-            e.key.windowID = g_box->id;
+            e.key.windowID = own;
             e.key.scancode = SDL_SCANCODE_RETURN;
             swkbd_sdl_event(&e);
             return;
@@ -47,24 +46,22 @@ void gfx_window_sdl_run(void (*fn)(void *), void *arg) {
         case 'x': e.type = SDL_EVENT_KEY_DOWN; e.key.scancode = SDL_SCANCODE_ESCAPE; break;
         default: assert(0);
         }
-        if (e.type == SDL_EVENT_KEY_DOWN) e.key.windowID = g_box->id;
-        if (e.type == SDL_EVENT_TEXT_INPUT) e.text.windowID = g_box->id;
+        if (e.type == SDL_EVENT_KEY_DOWN) e.key.windowID = own;
+        if (e.type == SDL_EVENT_TEXT_INPUT) e.text.windowID = own;
         swkbd_sdl_event(&e);
     }
 }
 
 static void check(const char *name, const char *initial, const char *input, const char *expected,
                   int max, int numeric, uint32_t disabled, int confirmed) {
-    SwkbdRequest r = {.max_len = max, .min_len = 0, .numeric = numeric, .disabled = disabled};
-    size_t k = swkbd_utf8_to_utf16(initial, r.initial, KB_LIMIT);
-    r.initial[k] = 0;
-    uint16_t out[KB_LIMIT + 1];
-    size_t n = 0;
+    TextEntry e = {.most = max, .digits = numeric, .closed = disabled};
+    text_type(&e, initial);
+    e.fresh = e.n > 0;
     actions = input;
     // Text events do not confirm themselves: the fixture closes through Enter after dispatch.
-    int result = text_entry_run(&r, out, KB_LIMIT, &n);
-    char got[KB_LIMIT * 3 + 1];
-    swkbd_utf16_to_utf8(out, n, got, sizeof got);
+    int result = text_ask(&e);
+    char got[TEXT_MOST * 3 + 1];
+    text_utf8(e.text, result ? e.n : 0, got, sizeof got);
     checks++;
     if (result != confirmed || strcmp(got, expected)) {
         failures++;
@@ -94,6 +91,6 @@ int main(void) {
     check("rejected controller letter", "123", "ao", "123", 9, 1, 0, 1);
     check("cancel initial", "Horse", "x", "", 9, 0, 0, 0);
     SDL_Quit();
-    printf("swkbd SDL: %d checks, %d failures\n", checks, failures);
+    printf("text entry SDL: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }
