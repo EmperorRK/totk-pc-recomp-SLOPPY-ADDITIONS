@@ -802,11 +802,11 @@ static int init_hwrt(VkCtx *c, int small) {
     return H.ok = 1;
 }
 
-// Should ray tracing take the smaller buffers (about 330 instead of 540 MiB)? When the memory the system lets the game
+// Should ray tracing take the smaller buffers (about 290 instead of 480 MiB)? When the memory the system lets the game
 // use is small as a whole, since most of the game's textures are loaded after ray tracing is set up, or when the full
 // size would leave little of it now. A player's 8 GB card with other programs open had a budget of 4.7 GB, nearly all
 // of it in use, and long frames.
-#define HWRT_FULL_NEED   (540ull << 20)
+#define HWRT_FULL_NEED   (480ull << 20)
 #define HWRT_ROOM_AFTER  (512ull << 20)
 #define HWRT_SMALL_UNDER (6144ull << 20)
 static int hwrt_short_of_memory(void) {

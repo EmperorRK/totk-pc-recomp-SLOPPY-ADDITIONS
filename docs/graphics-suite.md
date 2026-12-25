@@ -590,10 +590,10 @@ is too coarse for.
 - `hwrt = rtao | shadows | both`. Ray tracing is set up when the game starts, so turning it on from off needs a
   restart; started with it on, the four values of `hwrt` and every level switch at once. The strength, softness and
   shadow reach are live.
-- **Memory:** ray tracing takes about 540 MiB of graphics memory at its first use, whatever the level. `off` gives it
+- **Memory:** ray tracing takes about 480 MiB of graphics memory at its first use, whatever the level. `off` gives it
   back after 90 frames, and turning it on again in the same run sets it up anew (`free_when_off` in
   `runtime/vk_hwrt.c`). When the system gives the game less than 6 GiB of graphics memory, or the full size would leave
-  less than 512 MiB of it, the buffers are smaller, about 330 MiB: room for 786,432 instead of 1,572,864 captured
+  less than 512 MiB of it, the buffers are smaller, about 290 MiB: room for 786,432 instead of 1,572,864 captured
   triangles, and nine static cells instead of twelve. In the largest views the ground farthest away then casts nothing.
   The log says which size a run has. `TOTK_VRAM_LIMIT_MIB` tries it on a large card.
 - **On:** the **Lighting** tab (Hardware ray tracing); keys `rt_preset`, `hwrt`, `hwrt_strength`, `hwrt_softness`,
