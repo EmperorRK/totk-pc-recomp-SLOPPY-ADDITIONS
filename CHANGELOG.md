@@ -89,6 +89,8 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
+  45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
 - **Free camera with one button:** turn on *Free camera button also leaves* (Keybinds tab, `freecam_cycle`, off by
   default) and each tap goes one step on: fly, lock the view, back to the game's camera. *Leave free camera combo* now
   also offers the Home button, Capture and the stick clicks. A button the free camera uses no longer takes a screenshot
@@ -101,15 +103,35 @@ The latest setup includes the features below. Each dated entry records what chan
   (`zgw_mimics`). *More* uses plain crates and barrels, so no real chest is lost.
 - **ZGW poses on a key:** a key or controller combo steps through ZGW's poses while you play, all of them or the
   favorites you keep on *F1 › Camera › Poses* (`zgw_pose_key`, `zgw_pose_pad`; none by default).
-- **Zelda's navel sits in its hollow with Cel shading off:** ZGW draws it as a grey dot over a pale patch, a little below
-  the hollow in her body's shape, so smooth lighting showed two marks. The recomp no-cel-shading changes for ZGW's Zelda now
-  shade the hollow itself, on all 18 skin tones. Run Setup again to rebuild her skin. Her original model is the ZGW team's work.
+- **The game's own ambient occlusion can be turned down or off** (Lighting tab, Ambient occlusion, `game_ao`), so XeGTAO or the ray-traced occlusion can take its place (issue #435).
+- **Time stop always stops the clock:** the cheat left out the length of the clock's step instead of making it zero, which
+  relied on a leftover number being zero. It is now always zero.
+- **Outfit cards and codes** (Game › Outfits): make a portrait of Link that carries his outfit inside the picture, or
+  copy the outfit as a line of text. Others load it from the picture, a copied image or the text. Dyes and ZGW's skin,
+  hair, eye and nail colors go along if you want. A loaded outfit can be tried on in the inventory, put on or saved as an
+  armor set. Share cards in the Discord server's outfit forums, where a bot reads every card.
+
+## 1.9.1 — 2026-12-25
+
+In short: Setup works on Linux again, and updates from inside the game no longer get stuck.
+
+Highlights:
+
+- **Linux:** Setup finishes again. 1.9.0 stopped at its last step with "link failed" on every Linux PC.
+- **In-game updates:** a leftover folder that Windows will not delete no longer blocks them.
+- **Clearer reports:** when an update does fail, `logs/update-fail.log` names the file and the reason.
+- **ZGW's Zelda with Cel shading off:** one navel in the right place instead of two marks.
+- **Checks:** a Linux package with this fault can no longer be built.
+
+- **Setup finishes on Linux again:** 1.9.0 stopped at its last step on every Linux PC with "link failed" and
+  "undefined symbol: plat_mem_read_stats". Run the 1.9.1 AppImage over the same folder; saves and settings stay.
 - **In-game updates no longer get stuck on a leftover folder:** the update stopped with "setup is in use" every time when
   Windows would not delete what an earlier update left behind. Read-only files are now deleted, anything else that
-  is stuck is left aside while the update goes on, and `logs/update-fail.log` names the file and Windows' reason.
-- **The game's own ambient occlusion can be turned down or off** (Lighting tab, Ambient occlusion, `game_ao`), so XeGTAO or the ray-traced occlusion can take its place (issue #435).
-- **Time stop adds exactly nothing to the clock:** the cheat left out the step's length instead of making it zero, so a
-  leftover number could be added to the world's time while it should stand still.
+  is stuck is left aside while the update goes on, and `logs/update-fail.log` names the file and Windows' reason. An
+  update that is stuck now needs one full Setup of 1.9.1.
+- **Zelda's navel sits in its hollow with Cel shading off:** ZGW draws it as a grey dot over a pale patch, a little below
+  the hollow in her body's shape, so smooth lighting showed two marks. The recomp no-cel-shading changes for ZGW's Zelda now
+  shade the hollow itself, on all 18 skin tones. Her original model is the ZGW team's work.
 
 ## 1.9.0 — 2026-12-25
 

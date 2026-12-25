@@ -135,7 +135,11 @@ Full-resolution **XeGTAO** horizon-based AO with a depth-aware bilateral denoise
 
 ### Anti-aliasing and downscaling
 
-- **SMAA 1x** run pre-HUD at full resolution, off/low/medium/high/ultra.
+- **SMAA 1x** run pre-HUD at full resolution, off/low/medium/high/ultra. Low and medium treat every flat or steep run of
+  an edge by itself. High and ultra also follow a staircase of one- and two-pixel steps (`smaa_diagonal` in
+  `smaa_weight.comp`), lay one line from its first to its last step and give each pixel the area that line cuts off.
+  Against 16x16 supersampled edges at all angles (RMS error of 255, high): 35 without SMAA, 9 with it; 3 to 15 between
+  38 and 52 degrees, where the runs alone reach 17 to 21.
 - **Sharp SSAA downscaler** for when the game resolution exceeds the window: bilinear, Catmull-Rom or **Lanczos-3**.
 - **On:** the **Anti-aliasing** tab (Anti-aliasing and Supersampling); keys `smaa`, `downscaler` and `sharpness`.
 - **Cost:** SMAA shares the 0.56 ms with colour and present; the downscaler only runs when the game resolution

@@ -23,8 +23,8 @@
 | Faster quick menus | [`fast_quick_menu`](../settings.md#fast_quick_menu) | on/off | 0 | Faster quick menus: the weapon, bow, shield and material menus open without their opening animation, and they and the ability wheel close as soon as the d-pad is let go, without waiting for the equip to finish, close to Breath of the Wild's speed. |
 | Exit to Desktop in the game's menus | [`exit_buttons`](../settings.md#input) | on/off | 0 | Exit to Desktop in the game's own menus, 1.4.3 only. |
 | **Less clutter** | | | | |
-| Sparkle on items | [`hide_item_sparkle`](../../totk.ini.example#L1928) | on/off | 0 | Hide item sparkle: the glint on items lying on the ground goes (1 = hidden); the items stay and can still be picked up. |
-| Quest hint in speech bubbles | [`hide_dialogue_hint`](../../totk.ini.example#L1937) | on/off | 0 | Hide the red quest icon and its shadow in NPC speech bubbles. |
+| Sparkle on items | [`hide_item_sparkle`](../../totk.ini.example#L1933) | on/off | 0 | Hide item sparkle: the glint on items lying on the ground goes (1 = hidden); the items stay and can still be picked up. |
+| Quest hint in speech bubbles | [`hide_dialogue_hint`](../../totk.ini.example#L1942) | on/off | 0 | Hide the red quest icon and its shadow in NPC speech bubbles. |
 
 ## Teleport
 
@@ -65,6 +65,10 @@ _This page's rows are actions or are built at run time, so there are no ini keys
 | Leg armor height | [`inv_cam_legs_height`](../../totk.ini.example#L1811) | slider | 0 | Armour shots: zoom in percent (50 to 200, higher is closer) and how far above or below the middle of the piece the camera points, in centimetres (-40 to 40), for head, body and leg armour. |
 | **Find armor** | | | | |
 | Armor browser | [`armor_browser`](../settings.md#gameplay-and-inventory) | on/off | 0 | Armor browser groups owned pieces by series in Inventory+ and searches names and effects. |
+
+## Outfits
+
+_This page's rows are actions or are built at run time, so there are no ini keys to list._
 
 ## HUD
 

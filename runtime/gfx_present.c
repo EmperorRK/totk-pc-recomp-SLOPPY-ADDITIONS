@@ -29,6 +29,7 @@
 #include "nvn_api.h"
 #include "platform/platform.h"
 #include "problem_report.h"
+#include "outfit_card.h"
 #include "screenshot.h"
 #include "shader_groups.h"
 #include "ui/menu.h"
@@ -1295,13 +1296,14 @@ static void photo_record(VkCommandBuffer cb, VkImage src, int general, const int
 // shape is cut out of that part, so black bars beside the picture never count as part of it.
 static int save_photo(const char *path, const uint8_t *in, int w, int h, const int pic[4]) {
     int cut[4] = {0, 0, w, h}, c[4];
-    if (screenshot_crop(pic[2], pic[3], c)) cut[0] = pic[0] + c[0], cut[1] = pic[1] + c[1], cut[2] = c[2], cut[3] = c[3];
+    const int card = screenshot_card();
+    if (card ? outfit_card_rect(pic[2], pic[3], c) : screenshot_crop(pic[2], pic[3], c)) cut[0] = pic[0] + c[0], cut[1] = pic[1] + c[1], cut[2] = c[2], cut[3] = c[3];
     uint8_t *px = malloc((size_t)cut[2] * (size_t)cut[3] * 4);
     if (!px) return 0;
     for (int y = 0; y < cut[3]; y++)
         sc_to_rgba8(in + ((size_t)(cut[1] + y) * (size_t)w + (size_t)cut[0]) * 4, px + (size_t)y * (size_t)cut[2] * 4,
                     (size_t)cut[2], g_sc_fmt, g_sc_hdr, 0);
-    int ok = rt_write_png_try(path, px, (uint32_t)cut[2], (uint32_t)cut[3]);
+    int ok = card ? outfit_card_write(path, px, cut[2], cut[3]) : rt_write_png_try(path, px, (uint32_t)cut[2], (uint32_t)cut[3]);
     free(px);
     if (ok) rt_log("gfx: shot %s (%dx%d)", path, cut[2], cut[3]);
     return ok;
@@ -1442,6 +1444,10 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     // buffer and want the window as it is, so together with one of them the picture keeps the overlays.
     int inv = shot && overlay && menu_overlay_photo();
     int early = cap && shot && overlay && !g_capture && !menu_shot && !report_shot && screenshot_clean();
+    if (shot && !early && screenshot_card()) {   // an outfit card without its caption, or with the menu in it, is none
+        screenshot_saved(0, shot_path);
+        shot = 0;
+    }
     int thumb = pair != 1 && g_th_n && ensure_thumbs();   // the flight recorder keeps the game's frames
     int vid = pair != 1 && problem_rec_due(kern_now_ns()) && ensure_recvid();
 

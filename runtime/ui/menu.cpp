@@ -44,6 +44,7 @@ static int g_font_bad;
 #include "menu_palette.h"   // the menu's custom colour palette (a C header, its own guards)
 #include "ui/amiibo_page.h"
 #include "ui/autobuild_page.h"
+#include "ui/outfits_page.h"
 #include "ui/actor_page.h"
 #include "ui/armor_effects_ui.h"
 #include "ui/game_hud.h"
@@ -839,7 +840,7 @@ extern "C" void menu_vk_release(void) {
 // (ui/menu_dock.inc kDock), not the function's.
 enum { TAB_DISPLAY, TAB_PERFORMANCE, TAB_IMAGE, TAB_LIGHTING, TAB_MATERIALS, TAB_COLOR, TAB_LOOKS, TAB_SHADERS,
        TAB_GAMEPLAY, TAB_ONLINE, TAB_PLAYERS, TAB_TRADE, TAB_CONNECTION, TAB_QOL, TAB_INVENTORY, TAB_CONTROLS, TAB_KEYBINDS, TAB_CAMERA,
-       TAB_MODS, TAB_TEXPACKS, TAB_AUTOBUILD, TAB_AMIIBO, TAB_ACTORS, TAB_CHEATS,
+       TAB_MODS, TAB_TEXPACKS, TAB_AUTOBUILD, TAB_AMIIBO, TAB_ACTORS, TAB_OUTFITS, TAB_CHEATS,
        TAB_GENERAL, TAB_COMPANION, TAB_SOUND, TAB_ADVANCED, TAB_COUNT };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 64 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
@@ -964,6 +965,7 @@ static void test_apply_sets(uint64_t frame) {
                        s.look[1], s.own[1] ? " own" : "", s.look[2], s.own[2] ? " own" : "", s.look[3], s.own[3] ? " own" : "");
             else rt_log("armor dye: test: nothing read yet");
         }
+        else if (!strcmp(t.key, "TOTK_OUTFIT_TEST")) outfits_test(t.value);   // the Outfits page without the menu (ui/outfits_page.cpp)
         else if (!strcmp(t.key, "TOTK_SCREENSHOT_TEST")) screenshot_request();   // a press of the screenshot button
         else if (!strcmp(t.key, "TOTK_CAM_VIEW_TEST")) {   // the saved views' two menu buttons: save:N, go:N (N 1..5)
             const char *n = strchr(t.value, ':');
@@ -4822,6 +4824,7 @@ static void rows_armor_sets(void) {
         cur != was)
         armor_sets_auto(pick, which[cur]);
     if (opt_button("##armor_save", UI_MENU_ARMOR_SAVE, UI_MENU_ARMOR_SAVE_DESC)) armor_sets_save(pick);
+    if (opt_button("##armor_code", UI_MENU_OUTFIT_CODE, UI_MENU_OUTFIT_SET_CODE_DESC)) outfit_share_set(pick);
     if (opt_button("##armor_clear", UI_MENU_ARMOR_CLEAR, UI_MENU_ARMOR_CLEAR_DESC)) armor_sets_clear(pick);
 }
 
@@ -5056,6 +5059,7 @@ static const UiTextId kTabNames[TAB_COUNT] = {
     UI_MENU_TAB_QOL,      UI_MENU_TAB_INVENTORY,   UI_MENU_TAB_CONTROLS,  UI_MENU_TAB_KEYBINDS,
     UI_MENU_TAB_CAMERA_PHOTO,
     UI_MENU_TAB_MODS,     UI_MENU_TAB_TEXPACKS,    UI_MENU_TAB_AUTOBUILD, UI_MENU_TAB_AMIIBO,    UI_MENU_TAB_ACTORS,
+    UI_MENU_TAB_OUTFITS,
     UI_MENU_TAB_CHEATS,
     UI_MENU_TAB_GENERAL,  UI_MENU_TAB_COMPANION,   UI_MENU_TAB_SOUND,     UI_MENU_TAB_ADVANCED};
 static int g_tab_request = -1;  // show this page (kDock) at the next layout; -1 none
@@ -5501,6 +5505,7 @@ static void draw_page(int tab, float scale) {
     case TAB_MODS: tab_mods(scale); break;
     case TAB_TEXPACKS: tab_texpacks(scale); break;
     case TAB_AUTOBUILD: tab_autobuild(scale); break;
+    case TAB_OUTFITS: tab_outfits(scale); break;
     case TAB_AMIIBO: tab_amiibo(scale); break;
     case TAB_ACTORS: tab_actors(scale); break;
     case TAB_CHEATS:
@@ -6517,18 +6522,19 @@ static void m1_durability_draw(const MenuTarget *t, float scale) {
 
 // Inventory+'s screens go into a draw list of their own, drawn over the foreground list: a clean photo keeps them and
 // leaves the other overlays out (menu_overlay_photo_draw). Emptied at the first use in a frame, as ImGui does with its own.
-static ImDrawList *g_inv_list;
-static int g_inv_list_frame = -1;
-static ImDrawList *inv_draw_list(void) {
-    if (!g_inv_list) g_inv_list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
-    if (g_inv_list_frame != ImGui::GetFrameCount()) {
-        g_inv_list_frame = ImGui::GetFrameCount();
-        g_inv_list->_ResetForNewFrame();
-        g_inv_list->PushTextureID(ImGui::GetIO().Fonts->TexID);
-        g_inv_list->PushClipRectFullScreen();
+struct PhotoList { ImDrawList *list; int frame; };
+static PhotoList g_inv_list = {nullptr, -1}, g_card_list = {nullptr, -1};   // card: an outfit card's caption, in its photo only
+static ImDrawList *photo_draw_list(PhotoList &l) {
+    if (!l.list) l.list = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
+    if (l.frame != ImGui::GetFrameCount()) {
+        l.frame = ImGui::GetFrameCount();
+        l.list->_ResetForNewFrame();
+        l.list->PushTextureID(ImGui::GetIO().Fonts->TexID);
+        l.list->PushClipRectFullScreen();
     }
-    return g_inv_list;
+    return l.list;
 }
+static ImDrawList *inv_draw_list(void) { return photo_draw_list(g_inv_list); }
 
 // The pin keys and the pinned parts, beside the set rows' hint in the strip under the pouch grid.
 static void armor_pins_draw(const MenuTarget *t) {
@@ -7013,8 +7019,12 @@ static void coords_draw(float scale) {
     dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 235), text);
 }
 
+static const MenuTarget *g_target;
+const MenuTarget *menu_target(void) { return g_target; }
+
 extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
     *shot = NULL;
+    g_target = t;
     coords_feed_tick();   // runs with every present, whether or not anything is drawn
     update_tick();   // the toast when a background update download is ready
     cheats_frame(frame);   // the data cheats and the buttons of the cheats that need them held
@@ -7027,6 +7037,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     amiibo_tick();
     autobuild_tick();   // the Autobuild test hooks (TOTK_TEST_AUTOBUILD)
     actor_page_tick();
+    outfits_tick();   // an outfit card under way
     qol_apply();
     bool open = g_open.load(std::memory_order_relaxed);
     int coop_shown = coop_menu_overlay_begin();   // ui/coop_overlay.cpp: names, messages or a panel to draw
@@ -7042,7 +7053,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             open = true;
         } else if (!g_perf_mode && !coop_shown && !toast_live() && !coords_live() && !m1_durability_frames() && !armor_overlay_live() &&
                    !inv_armor_tab() && !inv_armor_pins() && !mods_overlay_live() && !guides_live() && !path_overlay_live() && !flight_overlay_live() && !map_chests_live() && !armor_effects_live() &&
-                   !game_hud_live()) {
+                   !game_hud_live() && !screenshot_card()) {
             layout_edit_stop();
             return 0;
         }
@@ -7140,8 +7151,9 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (!open && inv_armor_pins()) armor_pins_draw(t);
     if (!open) map_chests_draw(t);
     coords_draw(scale);
+    if (screenshot_card() && screenshot_taking()) outfit_card_draw(photo_draw_list(g_card_list), (int)t->width, (int)t->height);
     ImGui::Render();
-    if (g_inv_list_frame == ImGui::GetFrameCount()) ImGui::GetDrawData()->AddDrawList(g_inv_list);
+    if (g_inv_list.frame == ImGui::GetFrameCount()) ImGui::GetDrawData()->AddDrawList(g_inv_list.list);
     if (open && !layout_edit_on()) dock_hide(ImGui::GetDrawData());
     if (open) g_save_pending = opt_save_tick(0) | folders_wait | matl_save_tick(0);
     g_cost_ns += plat_now_ns() - t0;
@@ -7175,7 +7187,8 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
 }
 
 extern "C" int menu_overlay_photo(void) {
-    return g_ctx_ok && g_vk_ok && g_inv_list && g_inv_list_frame == ImGui::GetFrameCount() && g_inv_list->VtxBuffer.Size > 0;
+    const PhotoList &l = screenshot_card() ? g_card_list : g_inv_list;
+    return g_ctx_ok && g_vk_ok && l.list && l.frame == ImGui::GetFrameCount() && l.list->VtxBuffer.Size > 0;
 }
 
 // A second set of vertex buffers in this frame: the back end has four (vk_up), enough for two frames in flight.
@@ -7188,7 +7201,7 @@ extern "C" void menu_overlay_photo_draw(VkCommandBuffer cb) {
     d.DisplaySize = all->DisplaySize;
     d.FramebufferScale = all->FramebufferScale;
     d.OwnerViewport = all->OwnerViewport;
-    d.AddDrawList(g_inv_list);
+    d.AddDrawList(screenshot_card() ? g_card_list.list : g_inv_list.list);
     ImGui_ImplVulkan_RenderDrawData(&d, cb);
 }
 

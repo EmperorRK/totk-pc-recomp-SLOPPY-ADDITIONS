@@ -12,7 +12,7 @@ and how to install it.
 | [Photo controls](../README.md#free-camera-and-photo-mode) | Lock focus with F5 or [teleport to the free camera](settings-gallery.md#teleport-to-the-camera) with T |
 | [Lighting and colour](../README.md#lighting-and-colour) | [Placed lights](settings-gallery.md#placed-lights), fog, light beams, motion blur, clouds and SDR film effects |
 | [Settings gallery](settings-gallery.md) | Every F1 page on `main` and the [1.8.0 release gallery](https://github.com/EmperorRK/totk-pc-recomp-SLOPPY-ADDITIONS/blob/v1.8.0/docs/settings-gallery.md) |
-| [What's in 1.9.0](../README.md#whats-in-190) | Recent highlights. [CHANGELOG.md](../CHANGELOG.md) has each release's changes |
+| [What's in 1.9.1](../README.md#whats-in-191) | Recent highlights. [CHANGELOG.md](../CHANGELOG.md) has each release's changes |
 | [Windows and Linux downloads](../README.md#installing) | Choose the Windows setup or experimental Linux AppImage and [update an existing install](../README.md#updating) |
 | [Texture packs](mods.md#hd-texture-packs) | Import HDPacks, run it alongside ZGW and check which mod wins a conflict |
 | [Menu themes](settings-gallery.md#menu-themes) and [backgrounds](settings-gallery.md#menu-backgrounds) | Pick a colour theme or your own colours and font, or a picture of your own with fit, brightness and blur |
@@ -22,6 +22,7 @@ and how to install it.
 | [settings-menu.md](settings-menu.md) | The F1 menu's window and tab list, one page per tab (generated from the source) |
 | [settings-menu/](settings-menu/) | One page per tab: its rows in order, each ini key linked to its explanation in `settings.md` or its line in `totk.ini.example` (generated) |
 | [mods.md](mods.md) | Installing RomFS, ExeFS and TKMM mods, code plugins and HD texture packs |
+| [outfits.md](outfits.md) | Sharing outfits: picture cards and codes, with dyes and ZGW's body colors |
 | [autobuild-codes.md](autobuild-codes.md) | Sharing Zonai builds: share codes and `.cai` files in and out of your Autobuild History |
 | [cheats.md](cheats.md) | Atmosphère cheat files, and how they sit beside the port's own switches |
 | [zgw.md](zgw.md) | Running the ZGW mod: which builds work and what the build-file patch changes (the step-by-step guide is [tools/zgw/README.md](../tools/zgw/README.md)) |

@@ -739,6 +739,9 @@ static const char *const known[] = {
     "ONLINE_TAB",
     "OPERATION_MODE",
     "OPTREF_GUARD",
+    "OUTFIT_COLORS",
+    "OUTFIT_CREATOR",
+    "OUTFIT_DYES",
     "OUTPUT_RES",
     "PAD_BACKGROUND",
     "PAD_LAYOUT",
@@ -1645,6 +1648,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"MENU_SPLIT", "display"},
     {"ARMOR_BROWSER", "cheats"},
     {"ARMOR_PREVIEW", "cheats"},
+    {"OUTFIT_COLORS", "cheats"}, {"OUTFIT_CREATOR", "cheats"}, {"OUTFIT_DYES", "cheats"},
     {"INVENTORY_PLUS", "cheats"},
     {"UI_LAYOUT", "display"},
     {"INV_CAM", "input"},
@@ -2480,6 +2484,10 @@ static const CfgMeta metas[] = {
     {"AUTO_ATTACH", "0", "0|1", LIVE},   // auto_attach.c: the last material goes on the next arrow
     {"ARMOR_PREVIEW", "0", "0|1", LIVE},
     {"ARMOR_SETS", "0", "0|1", LIVE},
+    // ui/outfits_page.cpp: what an outfit's code or card carries beside the pieces, and the name under it
+    {"OUTFIT_DYES", "1", "0|1", LIVE},
+    {"OUTFIT_COLORS", "1", "0|1", LIVE},
+    {"OUTFIT_CREATOR", "", NULL, LIVE},
     {"FULL_SET_BONUS", "0", "0|star1|any", RESTART},
     {"MAP_TRAVEL", "0", "0|1", LIVE},   // map_travel.c: left stick click + A on a map stamp or pin travels there
     {"MAP_TRAVEL_DEBUG", "0", "0|1", LIVE},   // map_travel.c: logs each A on the map with the hovered icon's type

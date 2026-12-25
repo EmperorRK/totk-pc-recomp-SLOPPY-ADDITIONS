@@ -1891,6 +1891,11 @@
 # by itself in the Depths or at night. Kept in the profile folder (armor-sets.txt). Game versions 1.2.1 and 1.4.3.
 # Off by default; changes while the game runs take effect at once.
 # armor_sets = 0
+# Outfits page (Game > Outfits): what the code and the picture card of a shared outfit carry beside its pieces, and the
+# creator's name on them (empty: none). outfit_colors are ZGW's skin, hair, eye and nail colors.
+# outfit_dyes = 1
+# outfit_colors = 1
+# outfit_creator = Link
 # For tests: the height below which armor_sets counts Link as in the Depths (default -250).
 # armor_depths_y = -250
 # Travel to map stamps: on the map, hold the left stick click (Left Ctrl) and press A on a stamp or pin to fast-travel

@@ -1065,11 +1065,6 @@ int plat_mem_read(uint64_t addr, void *out, size_t n) {
     return addr >= 0x10000 && guarded_copy(out, (const void *)(uintptr_t)addr, n);   // a null pointer costs no fault
 }
 
-void plat_mem_read_stats(uint64_t *reads, uint64_t *slow, uint64_t *max_ns, int reset) {   // not counted here
-    (void)reset;
-    *reads = *slow = *max_ns = 0;
-}
-
 // The display mode's own size: physical pixels whatever the process's DPI awareness and the display scale
 int plat_screen_size(int *w, int *h) {
     DEVMODEW dm = {.dmSize = sizeof dm};
