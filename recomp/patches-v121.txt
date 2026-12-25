@@ -1278,9 +1278,9 @@ site autobuild main aefe50 f9401668 f9401668 b40003c8   # ldr x8, [x19, #0x28] -
 # (main+0x226f29c). The switch is set to 1 only by its constructor (main+0xf31ce8, from the engine's init
 # main+0xf31530), so the game stays silent until it is restarted. By this reading the guard fires only when the audio
 # frames come evenly, 5 ms apart, through 300 updates in a row at more than 200 a second: that is the mixer pacing its
-# render thread by its own timer (runtime/audio_mixer.c, audio_mixer_pace_ns), with audio = none or while a device takes
+# render thread by its own timer (runtime/snd_out.c, snd_out_pace), with audio = none or while a device takes
 # nothing. While a device paces the rendering the frames come in bursts after each device period: on Linux with
-# PipeWire's 1024-frame periods 76% of the frames were measured 4 ms after the one before (audren.c, gap_ns), two of
+# PipeWire's 1024-frame periods 76% of the frames were measured 4 ms after the one before (snd_service.c, gap_ns), two of
 # them fall between two updates several times a second, and the game kept its sound in every run. On Windows gap_ns is 0
 # and the frames of a burst are rendered back to back: read from the code, not measured here. A device with periods of
 # 240 frames or less was not tried and may pace as evenly as the timer. The count and the switch have not been read in a

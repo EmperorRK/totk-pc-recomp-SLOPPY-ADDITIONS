@@ -1860,7 +1860,7 @@ static const CfgMeta metas[] = {
     {"CUTSCENE_FPS", "0", "0|30|45|60|90|120", LIVE},
     // Sound, Controls, Menu
     {"VOLUME", "100", "0..200", LIVE},
-    {"BG_MUTE", "1", "0|1", LIVE},   // audio_mixer.c bg_target, read on each mix
+    {"BG_MUTE", "1", "0|1", LIVE},   // snd_volume.c, read on each frame of sound
     {"VOLUME_MUSIC", "100", "0..100", LIVE},
     {"VOLUME_SFX", "100", "0..100", LIVE},
     {"VOLUME_VOICE", "100", "0..100", LIVE},
@@ -1872,7 +1872,7 @@ static const CfgMeta metas[] = {
     {"MUTE_HEART_REFILL", "0", "0|1", RESTART},
     {"MUTE_HEART_LOSS", "0", "0|1", RESTART},
     {"AUDIO_CHANNELS", "stereo", "auto|stereo|5.1", RESTART},
-    {"AUDIO_DEVICE", "", NULL, LIVE},   // audio_mixer.c output_worker: a device name, empty for the system default
+    {"AUDIO_DEVICE", "", NULL, LIVE},   // snd_out.c follow_devices: a device name, empty for the system default
     {"MOTION", "1", "0|1", LIVE},
     {"GYRO_CALIBRATION", "1", "0|1", LIVE},
     {"GYRO_AUTO_BIAS", "0", "0|1", LIVE},

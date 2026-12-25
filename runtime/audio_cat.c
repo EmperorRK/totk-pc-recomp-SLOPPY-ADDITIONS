@@ -5,7 +5,7 @@
 //     category (BGM_* music, NV_* and *_Vo_* / *Voice* voices, the rest effects);
 //   - zstd decodes of BARS banks (ov_zstd.c decode): each bank entry's own name (AMTA) goes before the bank's category;
 //   - Opus decodes (ov_media.c ov_decode): the decoded PCM inherits the category of the packet it came from.
-// Two tables answer the mixer (audio_mixer.c voice_category):
+// Two tables answer the mixer (snd_volume.c classify):
 //   - DSP-ADPCM coefficient tables, by a hash of their 32 bytes, read from each BWAV channel header. The game copies
 //     these coefficients next to the voice, so a voice's own table names its sound wherever its samples live;
 //   - guest address ranges of loaded or decoded audio, newest first, for PCM voices (Opus output).
