@@ -1,7 +1,7 @@
 """The unit tests of the present path, the upscaler and the frame dump: each compiles its files against a pretended driver and clock.
 
 No game, window or GPU. The modules: texel_image, vk_dump, vsync, frame_ring with present_pixels, low_latency, swapchain, ngx,
-scene_follow, and gfx_present with its copies. --only <name> runs one; --seeds N runs the random parts with that many seeds.
+scene_follow, cam_jitter for both game versions, and gfx_present with its copies. --only <name> runs one; --seeds N runs the random parts with that many seeds.
 
 python tests/present_units_check.py --cc <clang> --deps <folder with include/vulkan>
 """
@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / 'runtime'
 
-# test: the files under test, the argument lists of its runs, whether it also takes `random <seed>`
+# test, or test:game version, which it is compiled for: the files under test, the argument lists of its runs, whether it also takes `random <seed>`
 UNITS = {
     'texel_image': (['texel_image'], [[]], False),
     'dump':        (['vk_dump', 'texel_image'], [[]], False),
@@ -27,6 +27,8 @@ UNITS = {
     'ngx':         (['ngx'], [[]] + [[w] for w in ('path', 'open', 'init', 'extensions', 'params', 'order', 'capabilities', 'dlss', 'driver',
                                              'folder', 'NVSDK_NGX_VULKAN_CreateFeature', 'NVSDK_NGX_VULKAN_DestroyParameters')], False),
     'scene_follow': (['scene_follow'], [[]], False),
+    'cam_jitter:121': (['cam_jitter'], [[]], False),
+    'cam_jitter:143': (['cam_jitter'], [[]], False),
     'present':     (['gfx_present', 'host_copy', 'frame_ring', 'present_pixels'], [[]], True),
 }
 
@@ -34,10 +36,11 @@ UNITS = {
 def check(name, args, folder):
     """One unit: (passed, what it printed)."""
     parts, runs, seeded = UNITS[name]
-    exe = folder / (name + ('.exe' if os.name == 'nt' else ''))
+    name, _, game = name.partition(':')
+    exe = folder / (name + game + ('.exe' if os.name == 'nt' else ''))
     build = subprocess.run(
         [args.cc, '-std=gnu11', '-O1', '-g', '-Wall', '-Werror', '-Wno-unused-function', '-fno-strict-aliasing', '-march=x86-64-v3',
-         '-D_WIN32_WINNT=0x0A00', '-DRT_CPU_LEVEL=3', '-DRT_LIFTED_ABI=2', f'-I{RUNTIME}', f'-I{args.deps}/include', f'-I{args.deps}/include/vma',
+         '-D_WIN32_WINNT=0x0A00', '-DRT_CPU_LEVEL=3', '-DRT_LIFTED_ABI=2', f'-I{RUNTIME}', f'-I{args.deps}/include', f'-I{args.deps}/include/vma', *([f'-DGAME={game}'] if game else []),
          str(ROOT / f'tests/{name}_test.c'), *(str(RUNTIME / f'{p}.c') for p in parts), '-lm', '-o', str(exe)],
         capture_output=True, text=True)
     if build.returncode:
