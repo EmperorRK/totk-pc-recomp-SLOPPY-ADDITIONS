@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
+  while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
+
 ## 1.9.2 — 2026-12-25
 
 In short: Share outfits as picture cards, make any surface glossy, and use several sound and effect mods together.
@@ -122,6 +125,7 @@ Highlights:
   `water_foam`, `water_glow`), both off by default. Foam gathers where the water meets the shore and around rocks, posts and
   legs, and waves glow when the sun stands behind them. With *Finer waves* on, water far away also sparkles less.
   ([details](docs/graphics-suite.md#realistic-water))
+||||||| parent of 6fbb37268 (A waiting save held open by another program no longer hides the newer one)
 - **Smoother slanted edges with SMAA:** *High* and *Ultra* now draw one straight line through the small stairs of an edge near
   45 degrees, such as roofs, ropes and fences. Until now they made such edges a little rougher than *Medium* did.
 - **SMAA with DLAA:** the SMAA cost note no longer says to keep DLAA off. The two work together: SMAA smooths the edges DLAA

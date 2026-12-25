@@ -206,10 +206,11 @@ static int remove_tree_retry(const char *path) {
 // the newest three. Every rename is durable (plat_fs_rename). Windows refuses (3) while any file under save/<uid> is
 // open, in this or another process (a virus scanner, Explorer's preview, a sync tool), and a folder an elevated run
 // made can refuse it too. ready-<n> then stays the newest save: later working copies are made from it, and the next
-// Commit and the next start try (3) to (5) again. The game's Commit returns 0 once the steps are queued; a thread runs
-// them (95-135 ms on the game thread before, in the 1.4.3 fight save) while every change to the working copy waits in
-// save_touched, and Unmount and the next Commit wait too. A crash in that time loses this Commit only, and a failed
-// one is logged instead of returned. The recovery rule at start (save_recover):
+// Commit and the next start try (3) to (5) again. They wait too while a superseded ready-<n> cannot be deleted. The
+// game's Commit returns 0 once the steps are queued; a thread runs them (95-135 ms on the game thread before, in the
+// 1.4.3 fight save) while every change to the working copy waits in save_touched, and Unmount and the next Commit wait
+// too. A crash in that time loses this Commit only, and a failed one is logged instead of returned. The recovery rule at
+// start (save_recover):
 //   new present          an unfinished copy: deleted (rollback). An older build renamed save/<uid> away before its
 //                        finished copy: with save/<uid> and ready-<n> absent, new is that copy and becomes save/<uid>;
 //   ready-<n> present    the highest n is the newest save and (3) to (5) run (roll forward); the others are deleted;
@@ -872,8 +873,38 @@ static int swap_in_inplace(void) {
     if (crashed()) return -1;
     return finish_applied(applied, marker);
 }
+// Only save_commit_locked's ready-%010u names can supersede a finished save. Parse in a
+// wider type because unsigned long is 32 bits on Windows and strtoul saturates on overflow.
+static unsigned ready_number(const char *name) {
+    if (strncmp(name, "ready-", 6) || strspn(name + 6, "0123456789") != 10 || name[16]) return 0;
+    unsigned long long n = strtoull(name + 6, NULL, 10);
+    return n > 0xffffffffu ? 0 : (unsigned)n;
+}
+
+// Deletes the finished commits that ready_root supersedes. 0 when none is left. One of them can stay, half deleted, while
+// another program holds a file in it; ready_root must then keep its own name, or the next start would find only that one
+// and load it as the newest save.
+static int drop_superseded(void) {
+    Listing l;
+    int bad = list_dir(tx_root, &l);
+    for (int i = 0; i < l.n; i++) {
+        unsigned n = l.e[i].kind == PLAT_FS_DIR ? ready_number(l.e[i].name) : 0;
+        if (!n || n >= ready_seq) continue;   // ready_root has the number ready_seq
+        char *p = join(tx_root, l.e[i].name);
+        bad |= remove_tree(p);
+        free(p);
+    }
+    listing_free(l.e, l.n);
+    return bad;
+}
+
 static int swap_in(void) {
     if (!*ready_root) return 0;
+    if (drop_superseded()) {
+        rt_log("fs: save commit: an older finished commit cannot be deleted (a file in it is in use); the newest waits in %s "
+               "and the next Commit or start retries", ready_root);
+        return -1;
+    }
     rotate_backup();   // an old left by a failed (5): (3) needs its name
     char marker[1200];
     snprintf(marker, sizeof marker, "%s/inplace", tx_root);
@@ -899,14 +930,6 @@ static int swap_in(void) {
     if (crashed()) return -1;
     rotate_backup();
     return 0;
-}
-
-// Only save_commit_locked's ready-%010u names can supersede a finished save. Parse in a
-// wider type because unsigned long is 32 bits on Windows and strtoul saturates on overflow.
-static unsigned ready_number(const char *name) {
-    if (strncmp(name, "ready-", 6) || strspn(name + 6, "0123456789") != 10 || name[16]) return 0;
-    unsigned long long n = strtoull(name + 6, NULL, 10);
-    return n > 0xffffffffu ? 0 : (unsigned)n;
 }
 
 // Startup: the newest finished commit into ready_root; the older ones, which it supersedes, are deleted.
@@ -1013,7 +1036,6 @@ static uint32_t save_commit_locked(void) {
         return FS_R_INVALID_ARGUMENT;
     }
     ready_seq++;
-    if (*ready_root) remove_tree(ready_root);   // superseded: the working copy it was made from held all of it
     snprintf(ready_root, sizeof ready_root, "%s", ready);
     commits++;
     memcpy(last_slot, changed_slot, sizeof last_slot);
