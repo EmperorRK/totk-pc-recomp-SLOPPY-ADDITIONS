@@ -29,9 +29,9 @@ static int nq;
 void vk_completion_add(uint64_t f, void (*fn)(void *), void *arg) { CHECK(nq < 8192); queue[nq].fence = f, queue[nq].fn = fn, queue[nq++].arg = arg; }
 static void finish(uint64_t upto) {
     int i = 0;
-    done = upto;
     for (; i < nq && queue[i].fence <= upto; i++) now += rnd(2000), queue[i].fn(queue[i].arg);
     memmove(queue, queue + i, sizeof *queue * (size_t)(nq - i)), nq -= i;
+    done = upto;               // told once all is written, as vk_sync.c does
 }
 #define AT(i) ((uintptr_t)&mem[i])
 
@@ -128,6 +128,7 @@ static void times(void) {
         mem[2 * read].timestamp = mem[2 * read + 1].timestamp = 0;
     }
 
+    CHECK(!mem[100].timestamp && vk_counter_timestamp(AT(100), 0));   // nothing was ever reported there
     CHECK(wraps > 1000 && exact > 1000 && n > 50000);
     finish(fence);
 }

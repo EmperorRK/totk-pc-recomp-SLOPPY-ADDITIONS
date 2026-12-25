@@ -121,15 +121,20 @@ uint64_t vk_counter_timestamp(uint64_t addr, uint64_t t) {
     uint64_t b = __atomic_load_n(&bound, __ATOMIC_ACQUIRE);
     if (!b) return t;
     told.reads++;
-    if (!t) told.zero++;
-    else if (t > b) told.after++;
-    else if (to_come(find(addr))) told.unfinished++;
-    else return t;
+    if (to_come(find(addr))) {
+        told.unfinished++;
+        return b;
+    }
+    // Read again: the report may have been written between the caller's read and the look at its submission, and t be the
+    // time of the report before it.
+    t = __atomic_load_n(&((const NVNcounterData *)(uintptr_t)addr)->timestamp, __ATOMIC_ACQUIRE);
+    if (t && t <= b) return t;
+    if (t) told.after++; else told.zero++;
     return b;
 }
 
 void vk_counter_log(void) {
     if (told.reads)
-        rt_log("sync-ahead: of %llu GPU times the game read, %llu were not written yet, %llu too new and %llu about to be replaced; it got the newest at its frame wait",
+        rt_log("sync-ahead: of %llu GPU times the game read, %llu were empty, %llu too new and %llu still to come; it got the newest at its frame wait",
                (unsigned long long)told.reads, (unsigned long long)told.zero, (unsigned long long)told.after, (unsigned long long)told.unfinished);
 }
