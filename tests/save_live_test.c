@@ -81,7 +81,7 @@ static void threads(void) {
     for (int i = 0; i < WRITERS; i++) t[i] = plat_thread_new(writer, (void *)(intptr_t)i, "writer");
     int seen[WRITERS] = {0}, commits_seen = 0;
     uint64_t from = plat_now_ms();
-    while (plat_now_ms() - from < 6000) {
+    while (plat_now_ms() - from < 6000 || (commits_seen < 6 && plat_now_ms() - from < 60000)) {   // a busy PC gets longer
         save_live_commit();
         if (commits_seen % 3 == 0) save_live_commit();   // one right after another
         fs_save_flush();

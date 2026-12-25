@@ -53,6 +53,10 @@ def run(name, a, folder):
     sources = [a.use if m == a.module else ROOT / 'runtime' / m for m in modules]
     if platform:
         sources += [ROOT / 'runtime/platform' / f for f in ('common.c', 'win32.c' if WIN else 'linux.c')]
+    if platform and not WIN:   # linux.c asks for a setting in a call no test makes; a test with settings has its own cfg_bool
+        weak = Path(folder) / f'{name}_cfg.c'
+        weak.write_text('__attribute__((weak)) int cfg_bool(const char *k) { (void)k; return 0; }\n')
+        sources.append(weak)
     if a.module and a.module not in modules:   # a test that includes the module itself finds the copy first
         shutil.copy(a.use, Path(folder) / a.module)
     exe = Path(folder) / f'{name}_test{".exe" if WIN else ""}'

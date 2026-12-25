@@ -1,4 +1,8 @@
 // Whole folders (runtime/dirtree.c, built into this file, its disk calls able to fail).
+#ifndef _WIN32
+#define _GNU_SOURCE
+#include <unistd.h>
+#endif
 #include "platform/platform.h"
 #define T_HOST
 #include "files_test.h"
