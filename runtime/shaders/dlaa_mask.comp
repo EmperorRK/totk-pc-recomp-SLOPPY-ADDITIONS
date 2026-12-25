@@ -1,0 +1,23 @@
+#version 450
+// The reactive mask for DLSS (vk_dlaa.c, "reactive mask"): how much of each pixel's colour the transparents changed.
+// Particles, smoke and sparks have no motion vectors of their own, and where the mask is high DLSS trusts this frame's
+// colour over its history. 0 where nothing was drawn over the solid scene.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D before;   // the light target when the transparents start
+layout(binding = 1) uniform sampler2D after;    // the light target as DLSS gets it
+layout(binding = 2, r8) uniform writeonly image2D mask;
+layout(push_constant) uniform P {
+    vec2 size;         // in pixels
+    float threshold;   // the share of change that still counts as none
+    float gain;
+} pc;
+
+float brightest(vec3 c) { return max(max(c.r, c.g), c.b); }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(p), pc.size))) return;
+    vec3 a = texelFetch(before, p, 0).rgb, b = texelFetch(after, p, 0).rgb;
+    float changed = brightest(abs(b - a)) / max(max(brightest(a), brightest(b)), 1e-4);
+    imageStore(mask, p, vec4(clamp((changed - pc.threshold) * pc.gain, 0.0, 1.0)));
+}

@@ -89,6 +89,9 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Several mods with custom sounds or effects work together:** the game keeps one file for all its sounds and one for all
+  its effects (`SLink2`, `ELink2`), so until now only the highest mod's copy counted. The setup now combines what each mod
+  changed; where two mods change the same value, the higher mod wins. ([details](docs/mods.md#mods-that-change-the-same-files))
 - **Shore foam and light through waves (new):** two more strengths in the Water group (*F1 › Graphics › Sky and weather*,
   `water_foam`, `water_glow`), both off by default. Foam gathers where the water meets the shore and around rocks, posts and
   legs, and waves glow when the sun stands behind them. With *Finer waves* on, water far away also sparkles less.
@@ -130,10 +133,16 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Pause with the free camera:** turn on *Pause the world with free camera* (*F1 › Camera › Free camera*,
   `freecam_pause`, off by default) and the world stops as soon as the free camera flies, and goes on when you lock the
   view or leave. A pause you made yourself stays.
-- **Gloss by type of item:** the Materials page has a gloss slider for each kind of thing: armor and outfits, weapons,
+- **Gloss by type of item:** *F1 › Graphics › Cel shading* has a gloss slider for each kind of thing: armor and outfits, weapons,
   enemies, people and animals, items, and the environment's stone, ground, wood, metal, cloth and plants, with one more for
   other objects. 0 % leaves a type as the game has it, which is where all of them start. Higher makes it shinier, lower
   duller, and it changes while you look. With screen-space reflections on, glossy stone also mirrors its surroundings.
+- **Make the surface you look at glossy:** set a *Gloss key* or *Gloss button* (*Controls › Keybinds*, none by default), point
+  the middle of the screen at a floor, a wall or a piece of an outfit and press it: satin, polished, wet, then back to
+  normal. The Cel shading page lists what you picked, and `glossy-surfaces.txt` keeps it.
+- **Companion, every armor piece says how to get it:** three cards under Outfits had no source. ZGW's Hylian Royal Hood
+  now says that Cece in Hateno Village makes it from the Hylian Hood, with a hint when you carry one. The Zora Armor links
+  to its quest, and the Lightning Helm names the Yiga training that has it as a prize.
 - **Smoother shadows on faces and legs:** *Detailed character shadows* no longer draws the nose's shadow as jagged
   pieces, bands down the shins or a crisp shadow with a haze beside it. The chin's shadow reaches the neck, and on skin
   the game's own coarse shadow no longer shows beside the ray-traced one.

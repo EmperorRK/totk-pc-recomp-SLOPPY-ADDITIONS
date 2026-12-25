@@ -1,4 +1,4 @@
-// --probe-gfx-abi: every host object of nvn_obj.h fits the storage nvn.h reserves
+// --probe-gfx-abi: every host object of nvn_obj.h fits the storage nvn_types.h reserves
 // for its NVN type, the layouts the game reads directly (NVNtextureView, the command buffer's inline fast-path
 // fields) sit where TOTK's NVN 55 code expects them, and the GPU address window lies above every guest region.
 // The same facts are static assertions in nvn_obj.h; this mode prints the sizes so a change shows its margin.

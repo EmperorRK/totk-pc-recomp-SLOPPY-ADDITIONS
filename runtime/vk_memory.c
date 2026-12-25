@@ -518,7 +518,7 @@ void vk_pool_fini_queued(const pool_t *key) { pool_fini(key, 1); }
 
 uint64_t vk_mem_dying_resolves(void) { return (uint64_t)__atomic_load_n(&n_dying_resolves, __ATOMIC_RELAXED); }
 
-// Requests were checked by the front end (nvn_api_core.c, MNG totk_vpool.c); apply them in order.
+// Requests were checked by the front end (nvn_pool.c nvnMemoryPoolMapVirtual); apply them in order.
 int vk_pool_map_virtual(pool_t *v, int n, const void *requests) {
     const nvn_mapping_t *rq = requests;
     plat_mutex_lock(&pool_lock);
@@ -1762,7 +1762,7 @@ static void shadow_copy_newer(PoolRec *r, uint32_t since) {
     if (run) shadow_copy(r, run, hi, 0);
 }
 
-// TOTK_SYNC_AHEAD (nvn_api_core.c): the game may have been told a value is done (at most the guard) that the GPU still
+// TOTK_SYNC_AHEAD (nvn_sync.c): the game may have been told a value is done (at most the guard) that the GPU still
 // runs, and then write memory that value reads. The CPU copies its writes into a shadow, so while the guard is not done
 // a shadow with any reader in flight must not be written by the CPU: that reader may be the guarded value or an older
 // one (the parts of one submission share a value), and a pool records only its newest reader. A shadow with no reader
@@ -3824,7 +3824,7 @@ static void free_shadow_stg(void *arg) {
 
 // TOTK_SYNC_AHEAD=1 in place (vk_ahead_g.msync): the sealed sync ranges a[0..n) are copied out of guest memory into
 // staging now, on the replay thread, and the GPU copies the staging into the mirrors: the frame wait returns only after
-// the replay submitted the value (nvn_api_core.c gfx_replay_wait_value), so the GPU gets this frame's bytes even when
+// the replay submitted the value (nvn_sync.c gfx_replay_wait_value), so the GPU gets this frame's bytes even when
 // it runs the copy after the game wrote the next frame's. A range an earlier value still writes back into (aw) would
 // lose those GPU words, which a copy on the GPU timeline would have read after them. When that value's writes there are
 // all word merges that set its change mask, the range is copied with the merge shader past the words the mask marks

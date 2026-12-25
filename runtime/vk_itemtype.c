@@ -15,6 +15,7 @@
 #include "platform/platform.h"
 #include "vk.h"
 #include "vk_exec.h"
+#include "vk_itempick.h"
 #include "vk_matlayer.h"
 #include "vk_pass.h"
 
@@ -40,6 +41,7 @@ static struct {
     uint32_t at[FILES];          // open addressing by file number: 1 + the place in order
     uint32_t order[FILES_MAX];   // the file numbers as they were first opened
     uint8_t type[FILES_MAX];
+    char *name[FILES_MAX];       // the file's name without folder and .txtg; written before the worker reads the file
     uint32_t n, done;
     int worker;                  // the thread was started
     PlatMutex lock;
@@ -48,6 +50,7 @@ static struct {
 static struct {
     uint64_t id[IDS];   // written once, after its type
     uint8_t type[IDS];
+    const char *name[IDS];
     uint32_t n;
 } T;
 static uint32_t gen = 1;
@@ -62,25 +65,40 @@ uint32_t vk_itemtype_gen(void) { return __atomic_load_n(&gen, __ATOMIC_ACQUIRE);
 
 static uint32_t id_slot(uint64_t id) { return (uint32_t)(id * 0x9E3779B97F4A7C15ull >> 48); }
 
-uint8_t vk_itemtype_of_id(uint64_t id) {
-    if (!id) return VK_ITEM_NONE;
+static uint32_t row_of(uint64_t id) {   // IDS when no noted file has it
     uint64_t have;
-    for (uint32_t i = id_slot(id); (have = __atomic_load_n(&T.id[i], __ATOMIC_ACQUIRE)); i = (i + 1) & (IDS - 1))
-        if (have == id) return __atomic_load_n(&T.type[i], __ATOMIC_RELAXED);
-    return VK_ITEM_NONE;
+    for (uint32_t i = id_slot(id); id && (have = __atomic_load_n(&T.id[i], __ATOMIC_ACQUIRE)); i = (i + 1) & (IDS - 1))
+        if (have == id) return i;
+    return IDS;
+}
+
+uint8_t vk_itemtype_of_id(uint64_t id) {
+    uint32_t i = row_of(id);
+    int type = i < IDS ? __atomic_load_n(&T.type[i], __ATOMIC_RELAXED) : VK_ITEM_NONE;
+    return (uint8_t)((type < VK_ITEM_TYPES ? type : 15) | vk_itempick_level(id) << 4);
+}
+
+int vk_itemtype_name_of_id(uint64_t id, char *out, size_t cap) {
+    uint32_t i = row_of(id);
+    const char *s = i < IDS ? __atomic_load_n(&T.name[i], __ATOMIC_ACQUIRE) : NULL;
+    if (!s) return 0;
+    return vk_itemtype_readable(s, __atomic_load_n(&T.type[i], __ATOMIC_RELAXED), out, cap) ? 2 : 1;
 }
 
 // The worker only. Two files of one content but different names: the type nearer to a character wins.
-static void id_add(uint64_t id, uint8_t type) {
+static void id_add(uint64_t id, uint8_t type, const char *name) {
     uint32_t i = id_slot(id);
     while (T.id[i] && T.id[i] != id) i = (i + 1) & (IDS - 1);
     if (T.id[i]) {
-        if (type < T.type[i]) __atomic_store_n(&T.type[i], type, __ATOMIC_RELAXED);
+        if (type < T.type[i]) {
+            __atomic_store_n(&T.type[i], type, __ATOMIC_RELAXED);
+            __atomic_store_n(&T.name[i], name, __ATOMIC_RELEASE);
+        }
         return;
     }
     if (T.n >= IDS_MAX) return;
     T.n++;
-    T.type[i] = type;
+    T.type[i] = type, T.name[i] = name;
     __atomic_store_n(&T.id[i], id, __ATOMIC_RELEASE);
 }
 
@@ -146,15 +164,16 @@ static void worker(void *unused) {
     for (;;) {
         if (F.done == F.n) {
             if (read) __atomic_add_fetch(&gen, 1, __ATOMIC_RELEASE), read = 0;
-            if (!told++) rt_log("vk_itemtype: %u texture files known by their type (%u of them unreadable)", F.n, bad);
+            if (!told++) rt_log("vk_itemtype: %u texture files known by their name (%u of them unreadable)", F.n, bad);
             plat_cond_wait(&F.more, &F.lock);
             continue;
         }
         uint32_t file = F.order[F.done];
         uint8_t type = F.type[F.done];
+        const char *name = F.name[F.done];
         plat_mutex_unlock(&F.lock);
         uint64_t id = 0;
-        if (romfs_with_file(file, txtg_id, &id)) id_add(id, type);
+        if (romfs_with_file(file, txtg_id, &id)) id_add(id, type, name);
         else bad++;
         if (++read == 256) __atomic_add_fetch(&gen, 1, __ATOMIC_RELEASE), read = 0;   // the picture follows in steps
         plat_mutex_lock(&F.lock);
@@ -166,13 +185,15 @@ void vk_itemtype_opened(uint64_t index, const char *rel) {
     size_t n = strlen(rel);
     if (strncasecmp(rel, "TexToGo/", 8) || n < 13 || strcasecmp(rel + n - 5, ".txtg") || index >= UINT32_MAX) return;
     int type = vk_itemtype_of_name(rel);
-    if (type == VK_ITEM_NONE) return;
+    if (type == VK_ITEM_NONE && strstr(rel, "RBake")) return;   // baked light: 11,000 files, and nobody's surface
     plat_once(&once, init, NULL);
     plat_mutex_lock(&F.lock);
     uint32_t i = (uint32_t)index * 0x9E3779B1u >> 16;
     while (F.at[i] && F.order[F.at[i] - 1] != (uint32_t)index) i = (i + 1) & (FILES - 1);
     if (!F.at[i] && F.n < FILES_MAX) {
         F.order[F.n] = (uint32_t)index, F.type[F.n] = (uint8_t)type;
+        const char *base = strrchr(rel, '/') + 1;
+        if ((F.name[F.n] = strdup(base))) F.name[F.n][strlen(base) - 5] = 0;
         F.at[i] = ++F.n;
         if (F.worker) plat_cond_signal(&F.more);
     }
@@ -181,13 +202,16 @@ void vk_itemtype_opened(uint64_t index, const char *rel) {
 
 // ---- The live values
 
+// The types' values, then those of the picked surfaces' levels (vk_itempick.h).
+enum { VALUES = VK_ITEM_TYPES + VK_PICK_LEVELS - 1 };
 static struct {
     float gloss[VK_ITEM_TYPES];
-    int on;   // a value is not 0
+    int types_on;   // a type's value is not 0
+    int on;         // or a surface is picked
     PlatMutex lock;
-    VkImage img;   // VK_ITEM_TYPES layers of one texel (value, mark / 255)
+    VkImage img;   // VALUES layers of one texel (value, mark / 255, gloss bits for a mark that is there)
     VmaAllocation alloc;
-    VkImageView view[VK_ITEM_TYPES];
+    VkImageView view[VALUES];
     int state;   // 0 not made, 1 ready, 2 failed
     int dirty;
 } V = {.lock = PLAT_MUTEX_INIT};
@@ -205,23 +229,42 @@ void vk_itemtype_set(int type, float g) {
     plat_once(&once, init, NULL);
     plat_mutex_lock(&V.lock);
     __atomic_store(&V.gloss[type], &g, __ATOMIC_RELAXED);
-    int on = 0;
-    for (int t = 0; t < VK_ITEM_TYPES; t++) on |= V.gloss[t] != 0;
+    V.types_on = 0;
+    for (int t = 0; t < VK_ITEM_TYPES; t++) V.types_on |= V.gloss[t] != 0;
+    int learn = V.types_on;
     V.dirty = 1;
+    __atomic_store_n(&V.on, V.types_on || vk_itempick_any(), __ATOMIC_RELEASE);
     plat_mutex_unlock(&V.lock);
-    if (on) {
-        plat_mutex_lock(&F.lock);
-        int start = !F.worker;
-        F.worker = 1;
-        plat_mutex_unlock(&F.lock);
-        if (start && !plat_thread_new(worker, NULL, "texture types")) rt_log("vk_itemtype: no thread for the texture types");
-    }
-    __atomic_store_n(&V.on, on, __ATOMIC_RELEASE);
+    if (learn) vk_itemtype_learn();
+}
+
+void vk_itemtype_learn(void) {
+    plat_once(&once, init, NULL);
+    plat_mutex_lock(&F.lock);
+    int start = !F.worker;
+    F.worker = 1;
+    plat_mutex_unlock(&F.lock);
+    if (start && !plat_thread_new(worker, NULL, "texture types")) rt_log("vk_itemtype: no thread for the texture types");
+}
+
+int vk_itemtype_learned(void) {
+    plat_once(&once, init, NULL);
+    plat_mutex_lock(&F.lock);
+    int all = F.worker && F.done == F.n;
+    plat_mutex_unlock(&F.lock);
+    return all;
+}
+
+void vk_itemtype_picks_changed(void) {
+    plat_mutex_lock(&V.lock);
+    __atomic_store_n(&V.on, V.types_on || vk_itempick_any(), __ATOMIC_RELEASE);
+    plat_mutex_unlock(&V.lock);
+    __atomic_add_fetch(&gen, 1, __ATOMIC_RELEASE);   // the textures ask again (vk_texture.c vk_texture_item_locked)
 }
 
 int vk_itemtype_on(void) { return __atomic_load_n(&V.on, __ATOMIC_ACQUIRE); }
 
-static uint16_t half_of(float f) {   // f within -1..1; the smallest values become 0
+static uint16_t half_of(float f) {   // f within -8..8; the smallest values become 0
     uint32_t u;
     memcpy(&u, &f, 4);
     int e = (int)(u >> 23 & 255) - 112;
@@ -232,16 +275,16 @@ static uint16_t half_of(float f) {   // f within -1..1; the smallest values beco
 static void sync_values(void) {
     VkCtx *c = vk_ctx();
     if (!c || V.state == 2) return;
-    const VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, VK_ITEM_TYPES};
+    const VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, VALUES};
     if (!V.state) {
         V.state = 2;
         VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                                 .format = VK_FORMAT_R16G16B16A16_SFLOAT, .extent = {1, 1, 1}, .mipLevels = 1,
-                                .arrayLayers = VK_ITEM_TYPES, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .arrayLayers = VALUES, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
                                 .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
         VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
         if (vmaCreateImage(c->vma, &ci, &ai, &V.img, &V.alloc, NULL) != VK_SUCCESS) return;
-        for (uint32_t t = 0; t < VK_ITEM_TYPES; t++) {
+        for (uint32_t t = 0; t < VALUES; t++) {
             VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = V.img,
                                         .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = ci.format,
                                         .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, t, 1}};
@@ -252,8 +295,14 @@ static void sync_values(void) {
     if (!V.dirty) return;
     VkCommandBuffer cb = vk_upload_begin();
     VkBuffer buf;
-    uint32_t *dst = vk_staging(8 * VK_ITEM_TYPES, &buf, NULL);
+    uint32_t *dst = vk_staging(8 * VALUES, &buf, NULL);
     if (dst) {
+        static const float BITS[VK_PICK_LEVELS] = {0, 4, 6, 7};   // the gloss of a material mark, 1 to 7 (vk_matlayer.h)
+        for (int l = 1; l < VK_PICK_LEVELS; l++) {
+            int t = VK_ITEM_TYPES + l - 1;
+            dst[2 * t] = half_of(vk_itempick_value(l)) | (uint32_t)half_of((float)(VK_ITEM_PICK_MARK + l - 1) / 255.0f) << 16;
+            dst[2 * t + 1] = half_of(BITS[l]);
+        }
         for (int t = 0; t < VK_ITEM_TYPES; t++) {
             float mark = V.gloss[t] != 0 && t < VK_ITEM_MARKS ? (float)(VK_ITEM_MARK + t) / 255.0f : 0;
             dst[2 * t] = half_of(V.gloss[t]) | (uint32_t)half_of(mark) << 16, dst[2 * t + 1] = 0;
@@ -266,7 +315,7 @@ static void sync_values(void) {
                                    .image = V.img, .subresourceRange = all};
         VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &b};
         vkCmdPipelineBarrier2(cb, &di);
-        VkBufferImageCopy r = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, VK_ITEM_TYPES}, .imageExtent = {1, 1, 1}};
+        VkBufferImageCopy r = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, VALUES}, .imageExtent = {1, 1, 1}};
         vkCmdCopyBufferToImage(cb, buf, V.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
         b.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT, b.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         b.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, b.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
@@ -277,12 +326,12 @@ static void sync_values(void) {
     vk_upload_end();
 }
 
-int vk_itemtype_own_view(int type, VkImageView *view, VkImage *image) {
-    if (type < 0 || type >= VK_ITEM_TYPES) return 0;
+int vk_itemtype_own_view(int value, VkImageView *view, VkImage *image) {
+    if (value < 0 || value >= VALUES) return 0;
     plat_mutex_lock(&V.lock);
     sync_values();
     int ok = V.state == 1;
-    if (ok) *view = V.view[type], *image = V.img;
+    if (ok) *view = V.view[value], *image = V.img;
     plat_mutex_unlock(&V.lock);
     return ok;
 }
@@ -311,7 +360,9 @@ static uint32_t put(Emit *e, uint32_t op, uint32_t type, int n, uint32_t a, uint
 
 // w with one change: where the fragment entry point returns, the smoothness in alpha of the output at Location 3 moves by
 // the value v in x of a new 1x1 texture at binding nb (set 0), and blue of the output at Location 0 becomes the mark in
-// its y on a character pixel that has none. The smoothness is bits 2..7 of the 8-bit alpha; the two flag bits stay.
+// its y on a character pixel that has none, or, where z is above 0, the material mark there takes z as its gloss (the low
+// three bits, vk_matlayer.h): a picked part of an outfit keeps its material. The smoothness is bits 2..7 of the 8-bit
+// alpha; the two flag bits stay.
 //   v > 0: s + v * max(TOP - s, 0), so a shinier surface keeps its shine; v < 0: s * (1 + v); v = 0: s
 // TOP is step 58 of 63. A character's step 63 means eyes and nails (cel_off.glsl), and above 0.925 a surface of class
 // green 32 counts as still water (water.comp).
@@ -364,7 +415,7 @@ static uint32_t *gloss_spirv(const uint32_t *w, uint64_t n, uint32_t nb, uint64_
         goto out;
     uint32_t vt = id[ptr[1]].pointee, ft = id[vt].comp;
     if ((var[0] && id[ptr[0]].pointee != vt) || id[vt].count != 4 || !id[ft].f32) goto out;
-    o = malloc((n + 160 + 400ull * returns) * 4);   // at most 99 words of types and constants, 309 per return
+    o = malloc((n + 200 + 500ull * returns) * 4);   // at most 111 words of types and constants, 391 per return
     if (!o) goto out;
     Emit e = {o, bound, first_dec};
     memcpy(o, w, first_dec * 4);
@@ -384,8 +435,8 @@ static uint32_t *gloss_spirv(const uint32_t *w, uint64_t n, uint32_t nb, uint64_
     } else {
         si_t = id[uc_ptr].pointee;
     }
-    enum { ZERO, HALF, ONE, QUARTER, FOUR, C255, INV63, C63, INV255, TOP, G1, G2, HUMAN, REACH, SEA, N_CONST };
-    static const float CV[N_CONST] = {0, 0.5f, 1, 0.25f, 4, 255, 1.0f / 63, 63, 1.0f / 255, 58.0f / 63, 125, 253, 12, 1.5f, 51};
+    enum { ZERO, HALF, ONE, QUARTER, FOUR, C255, INV63, C63, INV255, TOP, G1, G2, HUMAN, REACH, SEA, KINDS, EIGHT, INV8, N_CONST };
+    static const float CV[N_CONST] = {0, 0.5f, 1, 0.25f, 4, 255, 1.0f / 63, 63, 1.0f / 255, 58.0f / 63, 125, 253, 12, 1.5f, 51, 143.5f, 8, 0.125f};
     uint32_t c[N_CONST];
     for (int i = 0; i < N_CONST; i++) {
         c[i] = e.next++, o[e.k++] = 4u << 16 | OP_CONSTANT, o[e.k++] = ft, o[e.k++] = c[i];
@@ -426,7 +477,12 @@ static uint32_t *gloss_spirv(const uint32_t *w, uint64_t n, uint32_t nb, uint64_
                 uint32_t person = LESS(off, c[HALF]), body = AND(person, NEAR(red, c[HUMAN], c[REACH]));
                 uint32_t ours = AND(NOT(body), NOT(NEAR(red, c[SEA], c[HALF])));
                 uint32_t bare = AND(AND(person, ours), LESS(blue, OP2(OP_FMUL, c[HALF], c[INV255])));
-                uint32_t r0 = put(&e, OP_COMPOSITE_INSERT, vt, 3, PICK(bare, mark, blue), c0, 2, 0);
+                // marks from 144 are the item types' own and finer skin, which are no kind with a gloss
+                uint32_t have = EXT1(EXT_FLOOR, OP2(OP_FADD, OP2(OP_FMUL, blue, c[C255]), c[HALF])), z = PART(t, 2);
+                uint32_t kind = OP2(OP_FMUL, EXT1(EXT_FLOOR, OP2(OP_FMUL, have, c[INV8])), c[EIGHT]);
+                uint32_t marked = AND(AND(person, ours), AND(LESS(c[HALF], have), LESS(have, c[KINDS])));
+                uint32_t kept = PICK(AND(marked, LESS(c[ZERO], z)), OP2(OP_FMUL, OP2(OP_FADD, kind, z), c[INV255]), blue);
+                uint32_t r0 = put(&e, OP_COMPOSITE_INSERT, vt, 3, PICK(bare, mark, kept), c0, 2, 0);
                 o[e.k++] = 3u << 16 | OP_STORE, o[e.k++] = var[0], o[e.k++] = r0;
                 a2 = PICK(ours, a2, alpha);
             }
@@ -502,12 +558,17 @@ static const Slots *slots_of(const GfxShader *fs) {
     return m;
 }
 
-// The type of the bound draw. A texture of a kind of actor decides alone (an enemy's straps share a cloth texture with
-// the scenery); else the first texture that tells a type does. *at: a slot with a texture, for its sampler.
-static int draw_type(VkExec *ex, const Slots *m, int *at) {
+int vk_itemtype_can(const GfxShader *fs) { return copy_of(fs) != NULL; }
+
+// What the bound draw is made of. A picked texture decides first; its level goes into *level. For the type, a texture of a
+// kind of actor decides alone (an enemy's straps share a cloth texture with the scenery); else the first texture that
+// tells a type does. *at: a slot with a texture, for its sampler. id (NULL: not asked for): the first texture that comes
+// from a noted file, which is the surface's colour as a rule, else the first with an id at all.
+static int draw_type(VkExec *ex, const Slots *m, int *at, int *level, uint64_t *id) {
     enum { GROUND_LAYERS = 64 };   // the terrain's arrays have 121 layers, nothing else in a G-buffer draw is near that
     int type = VK_ITEM_NONE;
-    *at = -1;
+    *at = -1, *level = VK_PICK_NONE;
+    if (id) *id = 0;
     vk_texture_lock();
     for (int i = 0; i < m->n; i++) {
         uint64_t h = ex->tex[1][m->slot[i]];   // 1: NVN's fragment stage (vk_exec_draw.c NVN_STAGE_FS)
@@ -515,12 +576,15 @@ static int draw_type(VkExec *ex, const Slots *m, int *at) {
         const VkTexImage *img = vk_texture_by_id_locked((int)(h & 0xfffff), NULL, NULL);
         if (!img) continue;
         if (img->layers >= GROUND_LAYERS) {
-            type = VK_ITEM_TERRAIN, *at = m->slot[i];
+            type = VK_ITEM_TERRAIN, *level = VK_PICK_NONE, *at = m->slot[i];
+            if (id) *id = 0;
             break;
         }
         if (m->slot[i] < OWN_MAPS) continue;
         if (*at < 0) *at = m->slot[i];
-        int t = m->slot[i] < 24 ? vk_texture_item_locked(img) : VK_ITEM_NONE;
+        int code = m->slot[i] < 24 ? vk_texture_item_locked(img) : 15, t = (code & 15) < VK_ITEM_TYPES ? code & 15 : VK_ITEM_NONE;
+        if (code >> 4 && !*level) *level = code >> 4;
+        if (id && m->slot[i] < 24 && (!*id || (row_of(*id) == IDS && row_of(img->content_id) < IDS))) *id = img->content_id;
         if (t < VK_ITEM_OBJECT ? t < type : type == VK_ITEM_NONE) type = t;
     }
     vk_texture_unlock();
@@ -528,20 +592,25 @@ static int draw_type(VkExec *ex, const Slots *m, int *at) {
 }
 
 int vk_itemtype_draw(VkExec *ex, VkFxDraw *d) {
-    if (!vk_itemtype_on() || vk_matlayer_survey() || !d->has_fs || !d->fs || ex->pass_ncolor < 4) return 0;
+    int on = vk_itemtype_on(), armed = vk_itempick_armed();
+    if (!(on || armed) || vk_matlayer_survey() || !d->has_fs || !d->fs || ex->pass_ncolor < 4) return 0;
     VkPassGbuf g;
     if (!vk_pass_gbuffer(ex, &g) || !g.obj_id || !g.albedo || !g.normal) return 0;
     // A draw that blends into the classes or the normals uses the alpha it writes as a weight, and one that does not
     // write the smoothness has nothing to change.
     if (ex->pipe.color.blend_en & 9 || !(ex->pipe.chmask.mask >> 15 & 1)) return 0;
     const Slots *m = slots_of(d->fs);
-    int at, type = m->n ? draw_type(ex, m, &at) : VK_ITEM_NONE;
-    if (type == VK_ITEM_NONE || vk_itemtype_gloss(type) == 0) return 0;
+    int at = -1, level = VK_PICK_NONE, type = VK_ITEM_NONE;
+    uint64_t id = 0;
+    if (m->n) type = draw_type(ex, m, &at, &level, armed ? &id : NULL);
+    if (armed) ex->pick_note = vk_itempick_note(ex, id, type, d->fs);
+    if (at < 0 || (!level && (type == VK_ITEM_NONE || vk_itemtype_gloss(type) == 0))) return 0;
     const GfxShader *v = copy_of(d->fs);
     if (!v) return 0;
     d->fs_meanwhile = d->fs;
     d->fs = v;
     d->texture_slot2 = SLOT;
-    d->texture2 = (ex->tex[1][at] & ~0xfffffull) | (uint64_t)(VK_MATL_TYPE_ID + type);   // the texture's sampler
+    uint32_t own = (uint32_t)(level ? VK_MATL_PICK_ID + level - 1 : VK_MATL_TYPE_ID + type);
+    d->texture2 = (ex->tex[1][at] & ~0xfffffull) | own;   // the texture's sampler
     return 0;
 }

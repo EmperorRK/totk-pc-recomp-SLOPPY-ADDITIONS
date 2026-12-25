@@ -1284,7 +1284,7 @@ static void probe_children(void) {
     printf("account: UID %016llx%016llx in %s/account.uid, the same in a second run: %s\n",
            (unsigned long long)probe_uid[1], (unsigned long long)probe_uid[0], rt_config()->profile, same ? "yes" : "NO");
 
-    // nvnBootstrapLoader returns the synthetic address of a proc (nvn_procs.c), 0 for an unknown name
+    // nvnBootstrapLoader returns the synthetic address of a proc (nvn_table.c), 0 for an unknown name
     code = run_child("nvn", NULL, out, sizeof out);
     unsigned long long known = 0, expected = 0, unknown = 1;
     p = strstr(out, "child nvn: ");
@@ -1328,7 +1328,7 @@ int probe_services(void) {
     CHECK(obs_bound == NOBS, "%d of %d observers match a JUMP_SLOT", obs_bound, NOBS);
 
     // Every linked override is either probed here or belongs to another probe or owner (nn::fs: fs probe, fibers: kernel probe,
-    // movie::Decoder: --probe-movie, memcpy: the graphics write-back in nvn_api_core.c).
+    // movie::Decoder: --probe-movie, memcpy: the graphics write-back in nvn_pool.c).
     int linked = hostfn_table_size(0), others = 0;
     for (int i = 0; i < linked; i++) {
         const char *n = hostfn_table_name(0, i);

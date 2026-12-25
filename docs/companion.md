@@ -242,8 +242,9 @@ and the armor pieces owned. **Quests** lists the 253 quests of the
 adventure log by kind, with giver, region and steps; with a save it shows which are done, in progress (up to the
 current step, which also appears on the map as a Quest Objective) or can be started, and what a locked quest
 needs. **Outfits** lists every armor piece by set with its effect, the shops and Bargainer statues that sell it,
-the chests that hold it (click to show the chest) and the materials of the next upgrade, counted against your
-pouch. **Objects** shows where each Hyrule Compendium entry (creatures, monsters, materials, equipment) is
+the chests that hold it (click to show the chest), who makes it from another piece (ZGW's Hylian Royal Hood is the
+Hylian Hood with the hood down, changed by Cece), the quest or challenge that gives it and the materials of the next
+upgrade, counted against your pouch. **Objects** shows where each Hyrule Compendium entry (creatures, monsters, materials, equipment) is
 placed: turn entries on to draw them as coloured dots.
 
 ### Hero's Path and live tracking

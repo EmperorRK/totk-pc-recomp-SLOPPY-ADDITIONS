@@ -280,6 +280,13 @@ measures the distance to whatever is in the centre of the frame and locks the fo
 and switches *Focus mode* to Manual, with a short note at the top of the picture. The *Measure focus
 distance* row does the same from the menu, and *Reset focus distance* returns the distance to 8 m.
 
+`gloss_pick_key` or `gloss_pick_pad` (both `none` by default, *Controls › Keybinds*) makes the surface in the middle of the
+picture glossy: a floor, a wall, a piece of an outfit. Each press goes one step on: satin, polished, wet, and back to the
+game's own look. A note names the surface. It changes everywhere the game uses the same texture and is kept in
+`glossy-surfaces.txt` beside `totk.ini`; *Graphics › Cel shading* lists the picked surfaces with their levels. On the
+ground the key steps the *ground* slider of that page, as all ground types are one surface to the game. Skin, hair, eyes, most
+grass and water stay as they are.
+
 Press **F3** to place a light above Link or at the free camera. Press it again there to remove the light.
 Under **Keybinds**, change **Place light key** (`world_light_key`) or assign **Place light button**
 (`world_light_pad`). The controller shortcut starts off. Choose Capture, L + R + D-pad left or ZL + ZR +
@@ -598,7 +605,8 @@ own games and for non-Steam shortcuts; the log then says `input: the gamepad pau
 <frame> CAMERA <x> <y> <z> <tx> <ty> <tz>  # the free camera at x y z, looking at tx ty tz, once
 @<ms> CAMERA <x> <y> <z> <tx> <ty> <tz>
 @<ms> SET <setting> <value>                 # a live setting, once: two states of one view in one run
-@<ms> GLOSS <type> <percent>                # the Materials page's gloss of a type of item (vk_itemtype.c KEYS), not saved
+@<ms> GLOSS <type> <percent>                # the Cel shading page's gloss of a type of item (vk_itemtype.c KEYS), not saved
+@<ms> GLOSSPICK                               # what the gloss key does to the surface in the middle of the picture (vk_itempick.c), saved
 @<ms> SPAWN <actor> [weapon=<actor>] [shield=..] [bow=..] [fuse=..] [count=<n>]
 @<ms> SPAWN remove                         # the actor spawner (docs/spawner.md); remove takes its actors away
 @<ms> PAUSE                                # as the pause key: the world stops, or goes on

@@ -21,8 +21,9 @@ struct MatProfile {
 // are skin (kind 6) and 200 to 247 thin skin (kind 7), each with 48 levels (vk_matlayer.h VK_MATL_FINE_SKIN).
 bool material_fine_skin(int mark) { return mark >= 152 && mark < 248; }
 
-// Marks 248 to 255 name no material but a type of item whose gloss the player set (vk_itemtype.h VK_ITEM_MARK).
-bool material_item_mark(int mark) { return mark >= 248; }
+// Marks 248 to 255 name no material but a type of item whose gloss the player set (vk_itemtype.h VK_ITEM_MARK), 144 to 151 a
+// surface the player picked, by its level (vk_itempick.h).
+bool material_item_mark(int mark) { return mark >= 248 || (mark >= 144 && mark < 152); }
 int material_kind(int mark) { return material_item_mark(mark) ? 0 : material_fine_skin(mark) ? 6 + (mark - 152) / 48 : mark >> 3; }
 
 // The gloss set for the pixel's type of item, -1 (rough) to 1 (mirror), 0 as it is: row 3 of the LUT. A pixel with a
@@ -30,7 +31,7 @@ int material_kind(int mark) { return material_item_mark(mark) ? 0 : material_fin
 float material_item_gloss(sampler2D lut, int mark) {
     int kind = material_kind(mark);
     if (mark == 0 || kind == 6 || kind == 7 || kind == 18) return 0.0;
-    return texelFetch(lut, ivec2(material_item_mark(mark) ? mark - 248 : 0, 3), 0).x;
+    return texelFetch(lut, ivec2(mark >= 248 ? mark - 248 : material_item_mark(mark) ? mark - 136 : 0, 3), 0).x;
 }
 float material_item_rough(float rough, float gloss) {
     return gloss == 0.0 ? rough : gloss > 0.0 ? mix(rough, min(rough, 0.08), gloss) : mix(rough, 1.0, -gloss);

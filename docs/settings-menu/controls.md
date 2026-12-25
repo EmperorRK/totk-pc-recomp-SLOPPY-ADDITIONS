@@ -54,23 +54,23 @@
 
 | Row | ini key | Control | Default | What it does |
 |---|---|---|---|---|
-| Gameplay tweaks | [`gameplay_tweaks_enabled`](../../totk.ini.example#L1495) | on/off | 0 |  |
+| Gameplay tweaks | [`gameplay_tweaks_enabled`](../../totk.ini.example#L1500) | on/off | 0 |  |
 | **Ultrahand** | | | | |
-| Ultrahand wheel rotation | [`gameplay_ultrahand_rotate`](../../totk.ini.example#L1496) | on/off | 1 |  |
-| Ultrahand C rotation axis | [`gameplay_ultrahand_c_axis`](../../totk.ini.example#L1497) | on/off | 1 |  |
-| Ultrahand rotation sensitivity | [`gameplay_rotation_sensitivity`](../../totk.ini.example#L1505) | slider | 1 |  |
-| Ultrahand wheel distance | [`gameplay_ultrahand_distance`](../../totk.ini.example#L1498) | on/off | 1 |  |
-| Ultrahand distance sensitivity | [`gameplay_distance_sensitivity`](../../totk.ini.example#L1506) | slider | 1 |  |
+| Ultrahand wheel rotation | [`gameplay_ultrahand_rotate`](../../totk.ini.example#L1501) | on/off | 1 |  |
+| Ultrahand C rotation axis | [`gameplay_ultrahand_c_axis`](../../totk.ini.example#L1502) | on/off | 1 |  |
+| Ultrahand rotation sensitivity | [`gameplay_rotation_sensitivity`](../../totk.ini.example#L1510) | slider | 1 |  |
+| Ultrahand wheel distance | [`gameplay_ultrahand_distance`](../../totk.ini.example#L1503) | on/off | 1 |  |
+| Ultrahand distance sensitivity | [`gameplay_distance_sensitivity`](../../totk.ini.example#L1511) | slider | 1 |  |
 | **Weapon and quick menus** | | | | |
-| Weapon wheel selection | [`gameplay_weapon_wheel`](../../totk.ini.example#L1499) | on/off | 1 |  |
-| Weapon wheel sensitivity | [`gameplay_weapon_sensitivity`](../../totk.ini.example#L1500) | slider | 1 |  |
-| Quick menu wheel selection | [`gameplay_item_wheel`](../../totk.ini.example#L1501) | on/off | 1 |  |
-| Quick menu wheel sensitivity | [`gameplay_item_sensitivity`](../../totk.ini.example#L1507) | slider | 1 |  |
-| Quick menu A / D navigation | [`gameplay_item_ad`](../../totk.ini.example#L1502) | on/off | 1 |  |
+| Weapon wheel selection | [`gameplay_weapon_wheel`](../../totk.ini.example#L1504) | on/off | 1 |  |
+| Weapon wheel sensitivity | [`gameplay_weapon_sensitivity`](../../totk.ini.example#L1505) | slider | 1 |  |
+| Quick menu wheel selection | [`gameplay_item_wheel`](../../totk.ini.example#L1506) | on/off | 1 |  |
+| Quick menu wheel sensitivity | [`gameplay_item_sensitivity`](../../totk.ini.example#L1512) | slider | 1 |  |
+| Quick menu A / D navigation | [`gameplay_item_ad`](../../totk.ini.example#L1507) | on/off | 1 |  |
 | **Map** | | | | |
 | Map cursor speed | [`map_cursor_speed`](../settings.md#input) | slider | 1 | How fast the stick moves the cursor over the Purah Pad map (0.25 to 4). |
-| Smooth map zoom | [`gameplay_map_zoom`](../../totk.ini.example#L1503) | on/off | 1 |  |
-| Map zoom sensitivity | [`gameplay_map_zoom_sensitivity`](../../totk.ini.example#L1504) | slider | 1 |  |
+| Smooth map zoom | [`gameplay_map_zoom`](../../totk.ini.example#L1508) | on/off | 1 |  |
+| Map zoom sensitivity | [`gameplay_map_zoom_sensitivity`](../../totk.ini.example#L1509) | slider | 1 |  |
 
 ## Keybinds
 
@@ -110,26 +110,28 @@
 | Hide / show HUD key | [`hud_toggle_key`](../../totk.ini.example#L1300) | key | f12 | Hide / show the game HUD (hearts, minimap, icons, text) for clean screenshots: a press of the key or the gamepad combo below flips it, in play and in the free camera, with or without the free camera itself. |
 | Lock focus button | [`dof_measure_pad`](../../totk.ini.example#L1305) | choice | none | Lock the depth of field focus on the centre of the frame (Manual focus, the distance measured): a key and a gamepad combo, as for the HUD toggle above. |
 | Lock focus key | [`dof_measure_key`](../../totk.ini.example#L1304) | key | f5 | Lock the depth of field focus on the centre of the frame (Manual focus, the distance measured): a key and a gamepad combo, as for the HUD toggle above. |
-| Place light button | [`world_light_pad`](../../totk.ini.example#L1309) | choice | none | Set down a placed light above the character, or take away the one the character stands at (world_lights above): a key and a gamepad combo, as for the HUD toggle above. |
-| Place light key | [`world_light_key`](../../totk.ini.example#L1308) | key | f3 | Set down a placed light above the character, or take away the one the character stands at (world_lights above): a key and a gamepad combo, as for the HUD toggle above. |
-| Place particles button | [`emitter_pad`](../../totk.ini.example#L1313) | choice | none | Set down a spot that gives off particles at Link's feet, or take away the one he stands at (emitters above): a key and a gamepad combo, as for the HUD toggle above. |
-| Place particles key | [`emitter_key`](../../totk.ini.example#L1312) | key | none | Set down a spot that gives off particles at Link's feet, or take away the one he stands at (emitters above): a key and a gamepad combo, as for the HUD toggle above. |
-| Next armor set (controller) | [`armor_next_pad`](../../totk.ini.example#L1320) | choice | none | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
-| Next armor set | [`armor_next_key`](../../totk.ini.example#L1318) | key | f4 | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
-| Previous outfit (controller) | [`armor_back_pad`](../../totk.ini.example#L1321) | choice | none | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
-| Previous outfit | [`armor_back_key`](../../totk.ini.example#L1319) | key | f2 | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
-| First-person camera button | [`first_person_pad`](../../totk.ini.example#L1751) | choice | none | Turn the first-person camera on or off with a key or a gamepad combo, in play (the setting above flips and is saved, with a short note at the top of the picture). |
-| First-person camera key | [`first_person_key`](../../totk.ini.example#L1750) | key | none | Turn the first-person camera on or off with a key or a gamepad combo, in play (the setting above flips and is saved, with a short note at the top of the picture). |
-| Ragdoll button | [`ragdoll_pad`](../../totk.ini.example#L1758) | choice | none | Ragdoll button (game 1.2.1 and 1.4.3): makes Link go limp and tumble the way he was moving, with a key or a gamepad combo. |
-| Ragdoll key | [`ragdoll_key`](../../totk.ini.example#L1757) | key | none | Ragdoll button (game 1.2.1 and 1.4.3): makes Link go limp and tumble the way he was moving, with a key or a gamepad combo. |
-| Hood up / down button | [`hood_pad`](../../totk.ini.example#L1792) | choice | none | Hood up / down (game 1.2.1 and 1.4.3): lowers or raises the Hylian Hood with a key or a gamepad combo, in play, as Cece in Hateno Village does. |
-| Hood up / down key | [`hood_key`](../../totk.ini.example#L1791) | key | none | Hood up / down (game 1.2.1 and 1.4.3): lowers or raises the Hylian Hood with a key or a gamepad combo, in play, as Cece in Hateno Village does. |
+| Gloss button | [`gloss_pick_pad`](../../totk.ini.example#L1310) | choice | none | Make the surface in the middle of the picture glossy: each press goes from satin to polished to wet and back to the game's look (the Cel shading page lists the picked surfaces, glossy-surfaces.txt keeps them): a key and a gamepad combo, as above. |
+| Gloss key | [`gloss_pick_key`](../../totk.ini.example#L1309) | key | none | Make the surface in the middle of the picture glossy: each press goes from satin to polished to wet and back to the game's look (the Cel shading page lists the picked surfaces, glossy-surfaces.txt keeps them): a key and a gamepad combo, as above. |
+| Place light button | [`world_light_pad`](../../totk.ini.example#L1314) | choice | none | Set down a placed light above the character, or take away the one the character stands at (world_lights above): a key and a gamepad combo, as for the HUD toggle above. |
+| Place light key | [`world_light_key`](../../totk.ini.example#L1313) | key | f3 | Set down a placed light above the character, or take away the one the character stands at (world_lights above): a key and a gamepad combo, as for the HUD toggle above. |
+| Place particles button | [`emitter_pad`](../../totk.ini.example#L1318) | choice | none | Set down a spot that gives off particles at Link's feet, or take away the one he stands at (emitters above): a key and a gamepad combo, as for the HUD toggle above. |
+| Place particles key | [`emitter_key`](../../totk.ini.example#L1317) | key | none | Set down a spot that gives off particles at Link's feet, or take away the one he stands at (emitters above): a key and a gamepad combo, as for the HUD toggle above. |
+| Next armor set (controller) | [`armor_next_pad`](../../totk.ini.example#L1325) | choice | none | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
+| Next armor set | [`armor_next_key`](../../totk.ini.example#L1323) | key | f4 | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
+| Previous outfit (controller) | [`armor_back_pad`](../../totk.ini.example#L1326) | choice | none | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
+| Previous outfit | [`armor_back_key`](../../totk.ini.example#L1324) | key | f2 | Armor sets (armor_sets below): put the next saved set on, and put back the outfit worn before the last change (pressed again, it swaps back). |
+| First-person camera button | [`first_person_pad`](../../totk.ini.example#L1756) | choice | none | Turn the first-person camera on or off with a key or a gamepad combo, in play (the setting above flips and is saved, with a short note at the top of the picture). |
+| First-person camera key | [`first_person_key`](../../totk.ini.example#L1755) | key | none | Turn the first-person camera on or off with a key or a gamepad combo, in play (the setting above flips and is saved, with a short note at the top of the picture). |
+| Ragdoll button | [`ragdoll_pad`](../../totk.ini.example#L1763) | choice | none | Ragdoll button (game 1.2.1 and 1.4.3): makes Link go limp and tumble the way he was moving, with a key or a gamepad combo. |
+| Ragdoll key | [`ragdoll_key`](../../totk.ini.example#L1762) | key | none | Ragdoll button (game 1.2.1 and 1.4.3): makes Link go limp and tumble the way he was moving, with a key or a gamepad combo. |
+| Hood up / down button | [`hood_pad`](../../totk.ini.example#L1797) | choice | none | Hood up / down (game 1.2.1 and 1.4.3): lowers or raises the Hylian Hood with a key or a gamepad combo, in play, as Cece in Hateno Village does. |
+| Hood up / down key | [`hood_key`](../../totk.ini.example#L1796) | key | none | Hood up / down (game 1.2.1 and 1.4.3): lowers or raises the Hylian Hood with a key or a gamepad combo, in play, as Cece in Hateno Village does. |
 | Pause the world button | [`pause_pad`](../../totk.ini.example#L1293) | choice | none | True pause: a press of this combo or key stops Link, enemies, physics, weather, effects and sound where they are, and the next press lets them go on. |
 | Pause the world key | [`pause_key`](../../totk.ini.example#L1294) | key | none | True pause: a press of this combo or key stops Link, enemies, physics, weather, effects and sound where they are, and the next press lets them go on. |
 | Favorite animation button | [`anim_pad`](../settings.md#native-cheats) | choice | none | A key or a gamepad combo that plays the favorite, or stops the animation that plays. |
 | Favorite animation key | [`anim_key`](../settings.md#native-cheats) | key | none | A key or a gamepad combo that plays the favorite, or stops the animation that plays. |
-| Next ZGW pose button | [`zgw_pose_pad`](../../totk.ini.example#L1782) | choice | none | ZGW's poses in play (game 1.2.1 and 1.4.3, with ZGW): a key or a gamepad combo that steps through them. |
-| Next ZGW pose key | [`zgw_pose_key`](../../totk.ini.example#L1781) | key | none | ZGW's poses in play (game 1.2.1 and 1.4.3, with ZGW): a key or a gamepad combo that steps through them. |
+| Next ZGW pose button | [`zgw_pose_pad`](../../totk.ini.example#L1787) | choice | none | ZGW's poses in play (game 1.2.1 and 1.4.3, with ZGW): a key or a gamepad combo that steps through them. |
+| Next ZGW pose key | [`zgw_pose_key`](../../totk.ini.example#L1786) | key | none | ZGW's poses in play (game 1.2.1 and 1.4.3, with ZGW): a key or a gamepad combo that steps through them. |
 | Spawn again | [`spawn_again_pad`](../settings.md#native-cheats) | choice | none | See the linked settings reference. |
 | Spawn again | [`spawn_again_key`](../settings.md#native-cheats) | key | insert | See the linked settings reference. |
 | Bypass grade button | [`color_bypass_pad`](../../totk.ini.example#L440) | choice | none | Gamepad button or + combo that toggles color_bypass live (buttons by position plus guide, as freecam_pad), or none. |

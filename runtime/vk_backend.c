@@ -8,7 +8,7 @@
 // texture teardown, texel writes) first waits until the queued blit was submitted (vk_present_drain).
 //
 // Back-edge pacing: the present thread submits the blit at once, then holds the host present (vkQueuePresentKHR) until
-// the frame's display time from the pacer (nvn_api_obj.c), so present-to-present intervals stay even whatever the
+// the frame's display time from the pacer (nvn_window.c), so present-to-present intervals stay even whatever the
 // replay took. The blit is already on the queue, so the wait blocks no submission.
 //
 // Frame generation (vk_fg.cpp, frame_gen = fsr3): a frame that comes with a generated picture (the one between the
@@ -52,6 +52,7 @@
 #include "vk_scene.h"
 #include "vk_dlaa.h"
 #include "vk_fg.h"
+#include "vk_itempick.h"
 #include "vk_prof.h"
 
 #define WEAK __attribute__((weak))
@@ -353,6 +354,7 @@ static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uin
     vk_prof_frame_end(vk_sync_issued(), frame);
     vk_color_alias_begin_frame();
     vk_scene_present();
+    vk_itempick_tick();
     vk_dlaa_frame();
     vk_mvsurvey_frame();
     vk_mvprev_frame();
@@ -453,7 +455,7 @@ int vk_replay_async(void) {
     return on;
 }
 
-// The front end's view (nvn_api_core.c, nvn_api_cmd.c): replay is asynchronous only on this back end.
+// The front end's view (nvn_sync.c, nvn_recording.c): replay is asynchronous only on this back end.
 int gfx_replay_async(void) { return gfx_backend() == &gfx_vulkan_backend && vk_replay_async(); }
 
 // ---- Queued pool teardown and texel writes
@@ -532,7 +534,7 @@ uint64_t gfx_replayed_submits(void) {
     return v;
 }
 
-// TOTK_SYNC_AHEAD (nvn_api_core.c nvnSyncWait): waits until the replay thread submitted value v, so every shadow copy
+// TOTK_SYNC_AHEAD (nvn_sync.c nvnSyncWait): waits until the replay thread submitted value v, so every shadow copy
 // of v was made before the game writes memory v reads. The caller has given its core up.
 void gfx_replay_wait_value(uint64_t v) {
     if (!gfx_replay_async()) return;

@@ -1,18 +1,11 @@
-# Copy to config.local.toml (ignored by git) and point it at your own files.
+# Where your own game files are, for building from source (docs/building.md). Copy this file to config.local.toml, which
+# git ignores, and fill in your paths. Single quotes keep backslashes as they are.
 
 [input]
-# Base game 1.0.0, title id 0100F2C0115B6000, as NSP or XCI.
-base = 'C:\Games\TotK\base.nsp'
-# Cumulative update NSPs, title id 0100F2C0115B6800. Each is identified by its code hash; 1.4.3 and 1.2.1 are supported.
-# Leave the list empty for 1.0.0 only.
-updates = ['C:\Games\TotK\update-1.4.3.nsp']
-# Keys dumped from your own console. Never printed or copied by the tools.
-keys = 'C:\Switch\prod.keys'
-# Optional: a firmware NCA directory (an unpacked firmware, or an emulator's installed registered/ directory).
-# tools/extract_fonts.py takes the system shared fonts from it; the game needs them only with Chinese or Korean text.
-# The installer asks for the same folder (--firmware) when the language needs those fonts.
-# firmware = 'C:\Switch\firmware'
+base = 'C:\Games\TotK\base.nsp'                   # the game as sold, version 1.0.0 (0100F2C0115B6000), NSP or XCI
+updates = ['C:\Games\TotK\update-1.4.3.nsp']      # updates (0100F2C0115B6800), NSP: 1.2.1, 1.4.3 or both; [] for none
+keys = 'C:\Switch\prod.keys'                      # from your own console; the tools never show or copy it
+# firmware = 'C:\Switch\firmware'                 # NCA files of the firmware, for its Chinese and Korean fonts only
 
 [work]
-# Extracted files, generated C and builds go here. Allow about 60 GB.
-dir = 'build'
+dir = 'build'                                     # extracted files, generated code and builds: about 60 GB

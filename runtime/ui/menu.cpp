@@ -97,6 +97,7 @@ extern "C" {
 #include "ui/menu.h"
 #include "ui_text.h"
 #include "vk_itemtype.h"
+#include "vk_itempick.h"
 #include "vk_matlayer.h"
 #include "vk_prof.h"
 // host.h and vk.h pull in cpu.h, which is C only: the functions the menu needs from them, as declared there.
@@ -2069,6 +2070,30 @@ static void matl_item_rows(void) {
     }
 }
 
+// The Materials page's list of the surfaces picked with the gloss key (vk_itempick.h).
+static void matl_pick_rows(void) {
+    static VkItemPick list[VK_PICKS_MAX];
+    int n = vk_itempick_list(list, VK_PICKS_MAX);
+    opt_group_text(menu_text(UI_MENU_GLOSS_PICK_GRP));
+    opt_text_str(menu_text(UI_MENU_GLOSS_PICK_NOTE));
+    if (!n) return opt_text_str(menu_text(UI_MENU_GLOSS_PICK_EMPTY));
+    const char *levels[VK_PICK_LEVELS] = {menu_text(UI_MENU_GLOSS_PICK_REMOVE), menu_text(UI_MENU_GLOSS_PICK_SATIN),
+                                          menu_text(UI_MENU_GLOSS_PICK_POLISHED), menu_text(UI_MENU_GLOSS_PICK_WET)};
+    for (int i = 0; i < n; i++) {
+        char id[40], unnamed[32];
+        snprintf(id, sizeof id, "##matl_pick_%016llx", (unsigned long long)list[i].id);
+        snprintf(unnamed, sizeof unnamed, "%016llx", (unsigned long long)list[i].id);
+        int level = list[i].level;
+        if (opt_pick_text(id, list[i].name[0] ? list[i].name : unnamed, levels, VK_PICK_LEVELS, &level,
+                          menu_text(UI_MENU_GLOSS_PICK_ROW_DESC), nullptr))
+            vk_itempick_set(list[i].id, level);
+    }
+    if (!strcmp(cfg_stored("TOTK_SSR_QUALITY"), "off")) opt_text_str(menu_text(UI_MENU_MATL_TYPES_NO_SSR), true);
+    if (opt_text_row("##matl_pick_clear", menu_text(UI_MENU_GLOSS_PICK_CLEAR), menu_text(UI_MENU_GLOSS_PICK_REMOVE), nullptr,
+                     menu_text(UI_MENU_GLOSS_PICK_CLEAR_DESC), false) == 2)
+        vk_itempick_clear();
+}
+
 // Materials: live per-material PBR response tuning backed by the 32x4 RGBA32F LUT in vk_matlayer.c and saved to
 // materials.ini beside totk.ini. Covers all 17 outfit/skin material kinds plus Hair.
 static void tab_materials(float scale) {
@@ -2085,6 +2110,7 @@ static void tab_materials(float scale) {
     }
 
     matl_item_rows();
+    matl_pick_rows();
 
     opt_group_text(menu_text(UI_MENU_MATL_GRP_MATERIAL));
     static int cur_idx = 0;   // 0..17 -> kind 1..18 (Cloth..Hair)
@@ -3280,6 +3306,7 @@ static const char *key_taken(const char *setting, char *note, size_t size) {
         {"TOTK_ANIM_KEY", UI_MENU_ANIM_KEY},
         {"TOTK_ZGW_POSE_KEY", UI_MENU_ZGW_POSE_KEY},
         {"TOTK_DOF_MEASURE_KEY", UI_MENU_DOF_MEASURE_KEY},
+        {"TOTK_GLOSS_PICK_KEY", UI_MENU_GLOSS_PICK_KEY},
         {"TOTK_WORLD_LIGHT_KEY", UI_MENU_WLIGHT_KEY},
         {"TOTK_EMITTER_KEY", UI_MENU_EMITTER_KEY},
         {"TOTK_ARMOR_NEXT_KEY", UI_MENU_ARMOR_NEXT_KEY},
@@ -3316,7 +3343,7 @@ static int port_key_taken(const char *setting) {
         "TOTK_EMITTER_KEY", "TOTK_ANIM_KEY", "TOTK_ZGW_POSE_KEY",
         "TOTK_COOP_CHAT_KEY", "TOTK_COOP_LOCAL_KEY", "TOTK_COOP_PRIVATE_KEY",
         "TOTK_COOP_TEAM_KEY",
-        "TOTK_SPAWN_AGAIN_KEY",
+        "TOTK_SPAWN_AGAIN_KEY", "TOTK_GLOSS_PICK_KEY",
     };
     const char *cur = cfg_value(setting);
     int key = !*cur || !strcasecmp(cur, "none") ? KEY_NONE : input_key_id(cur);
@@ -3385,6 +3412,7 @@ static const char *pad_taken(const char *setting, char *note, size_t size) {
         {"TOTK_ANIM_PAD", UI_MENU_ANIM_PAD},
         {"TOTK_ZGW_POSE_PAD", UI_MENU_ZGW_POSE_PAD},
         {"TOTK_DOF_MEASURE_PAD", UI_MENU_DOF_MEASURE_PAD},
+        {"TOTK_GLOSS_PICK_PAD", UI_MENU_GLOSS_PICK_PAD},
         {"TOTK_WORLD_LIGHT_PAD", UI_MENU_WLIGHT_PAD},
         {"TOTK_EMITTER_PAD", UI_MENU_EMITTER_PAD},
         {"TOTK_ARMOR_NEXT_PAD", UI_MENU_ARMOR_NEXT_PAD},
@@ -3634,6 +3662,12 @@ static void row_dof_measure_key(void) {
     static char note[64];
     binds_key_row("TOTK_DOF_MEASURE_KEY", UI_MENU_DOF_MEASURE_KEY, UI_MENU_DOF_MEASURE_KEY_DESC,
                   key_taken("TOTK_DOF_MEASURE_KEY", note, sizeof note));
+}
+
+static void row_gloss_pick_key(void) {
+    static char note[64];
+    binds_key_row("TOTK_GLOSS_PICK_KEY", UI_MENU_GLOSS_PICK_KEY, UI_MENU_GLOSS_PICK_KEY_DESC,
+                  key_taken("TOTK_GLOSS_PICK_KEY", note, sizeof note));
 }
 
 static void row_world_light_key(void) {
@@ -4111,6 +4145,18 @@ static void tab_keybinds(float scale) {
     }
     row_dof_measure_key();
     {
+        static const char *const combos[] = {"none", "capture", "l+r+dpad_down", "zl+zr+dpad_down"};
+        static char lr[128], zlzr[128], note[64];
+        snprintf(lr, sizeof lr, "%s + %s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R),
+                 binds_pad_label(PAD_DPAD_DOWN));
+        snprintf(zlzr, sizeof zlzr, "%s + %s + %s", binds_pad_label(PAD_ZL), binds_pad_label(PAD_ZR),
+                 binds_pad_label(PAD_DPAD_DOWN));
+        const char *names[4] = {menu_text(UI_MENU_OFF), binds_pad_label(PAD_CAPTURE), lr, zlzr};
+        opt_choice_list("TOTK_GLOSS_PICK_PAD", UI_MENU_GLOSS_PICK_PAD, combos, names, 4, UI_MENU_GLOSS_PICK_PAD_DESC,
+                        -1, pad_taken("TOTK_GLOSS_PICK_PAD", note, sizeof note));
+    }
+    row_gloss_pick_key();
+    {
         static const char *const combos[] = {"none", "capture", "l+r+dpad_left", "zl+zr+dpad_left"};
         static char lr[128], zlzr[128], note[64];
         snprintf(lr, sizeof lr, "%s + %s + %s", binds_pad_label(PAD_L), binds_pad_label(PAD_R),
@@ -4197,7 +4243,7 @@ static void tab_keybinds(float scale) {
             "FREECAM_FLIGHT_PLAY_PAD", "FREECAM_FLIGHT_PLAY_KEY",
             "COLOR_BYPASS_PAD", "EFFECTS_BYPASS_PAD", "EFFECTS_BYPASS_KEY",
             "COLOR_BYPASS_KEY", "QUICKSAVE_KEY", "QUICKLOAD_KEY", "CURSOR_KEY", "WALK_KEY",
-            "HUD_TOGGLE_KEY", "HUD_TOGGLE_PAD", "DOF_MEASURE_KEY", "DOF_MEASURE_PAD",
+            "HUD_TOGGLE_KEY", "HUD_TOGGLE_PAD", "DOF_MEASURE_KEY", "DOF_MEASURE_PAD", "GLOSS_PICK_KEY", "GLOSS_PICK_PAD",
             "WORLD_LIGHT_KEY", "WORLD_LIGHT_PAD", "ARMOR_NEXT_KEY", "ARMOR_BACK_KEY", "ARMOR_NEXT_PAD", "ARMOR_BACK_PAD",
             "FIRST_PERSON_KEY", "FIRST_PERSON_PAD", "RAGDOLL_KEY", "RAGDOLL_PAD", "HOOD_KEY", "HOOD_PAD", "ANIM_KEY", "ANIM_PAD",
             "ZGW_POSE_KEY", "ZGW_POSE_PAD",

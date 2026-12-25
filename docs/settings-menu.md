@@ -49,7 +49,7 @@ stick move between rows, left and right step a value (hold to speed up), and `Es
 | [Companion](settings-menu/companion.md) | [Companion app](settings-menu/companion.md#companion-app) · [Live map](settings-menu/companion.md#live-map) |
 | [System](settings-menu/system.md) | [Sound](settings-menu/system.md#sound) · [Language](settings-menu/system.md#language) · [Menu look](settings-menu/system.md#menu-look) · [General](settings-menu/system.md#general) · [Problem reports](settings-menu/system.md#problem-reports) · [Advanced](settings-menu/system.md#advanced) |
 
-8 tabs, 44 pages, 538 settings. Cheats shows the cheats of the installed cheat file and Installed mods the installed
+8 tabs, 44 pages, 540 settings. Cheats shows the cheats of the installed cheat file and Installed mods the installed
 mods, so both depend on what is installed rather than on the source. Rows that only do something (a button, a list to
 load from) have no ini key and are not listed here.
 

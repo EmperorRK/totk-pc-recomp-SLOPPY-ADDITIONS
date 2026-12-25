@@ -15,8 +15,11 @@ static int fixture_pthread_create(pthread_t *thread, const pthread_attr_t *attri
     return pthread_create(thread, attributes, fn, arg);
 }
 #define pthread_create fixture_pthread_create
-#include "platform/linux.c"
+#include "platform/plat_thread_linux.c"
 #undef pthread_create
+#include <dirent.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int checks, failures;
 
