@@ -32,7 +32,7 @@ static int modules_added;
 
 // Owners in the map: blocks of the same kind that belong to different things stay apart. A moved stack has the address it came
 // from for an owner.
-enum { OF_HOST, BELOW_HEAP, OF_HEAP, OF_ALIAS, OF_KERNEL, OF_HOST_FUNCTIONS, OF_MODULE /* and its number */ };
+enum { OF_HOST, BELOW_HEAP, OF_MAIN_THREAD, OF_HEAP, OF_ALIAS, OF_KERNEL, OF_HOST_FUNCTIONS, OF_MODULE /* and its number */ };
 
 static int inside(uint64_t a, uint64_t n, RtRange r) { return a >= r.base && n <= r.size && a - r.base <= r.size - n; }
 
@@ -289,9 +289,23 @@ static uint32_t check_move(uint64_t to, uint64_t from, uint64_t n) {
 
 static void *host(uint64_t a) { return (void *)(uintptr_t)a; }
 
+// The kernel makes the main thread's stack itself, at a place the SDK then avoids
+void mem_main_stack(uint64_t at, uint64_t n) {
+    lock_map();
+    pages_commit(at, n, "the main thread's stack");
+    put(at, at + n, (MemKind){STACK, READ_WRITE, 0, OF_MAIN_THREAD});
+    plat_mutex_unlock(&map_lock);
+}
+
+static int main_stack_in(uint64_t a, uint64_t n) {
+    if (!n || a + n < a || a + n > RT_ADDRESS_LIMIT) return 0;
+    MEM_BLOCKS(&map, b, a, a + n) if (b.kind.state == STACK && b.kind.owner == OF_MAIN_THREAD) return 1;
+    return 0;
+}
+
 uint32_t mem_map(uint64_t to, uint64_t from, uint64_t n) {
     lock_map();
-    uint32_t result = check_move(to, from, n);
+    uint32_t result = main_stack_in(to, n) ? WRONG_STATE : check_move(to, from, n);
     if (!result && (!is_all(to, n, FREE) || !is_all(from, n, NORMAL))) result = WRONG_REGION;
     if (!result) {
         pages_commit(to, n, "a stack");

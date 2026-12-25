@@ -116,7 +116,6 @@ _Static_assert(offsetof(RtThread, preempt) == 0, "host.h kern_preempt_pending re
 _Static_assert(offsetof(RtThread, host_depth) == sizeof(int), "host.h kern_host_depth reads the second int");
 static RtThread *g_all, *g_wait, *g_main;
 static uint64_t g_next_id = 0x51, g_wseq, g_created;
-static uint64_t g_main_stack;
 
 static void lock(void) { plat_mutex_lock(&G); }
 static void unlock(void) { plat_mutex_unlock(&G); }
@@ -1699,8 +1698,7 @@ uint32_t kern_main_thread(Cpu **cpu) {
     if (g_main) rt_fatal("kern_main_thread: the main thread already runs on another host thread");
     const RtGuestLayout *L = mem_layout();
     uint64_t stack = L->stack.base + L->stack.size - MAIN_STACK;
-    if (!plat_mem_commit(stack, MAIN_STACK))
-        rt_fatal("kernel: commit the main thread stack at %#llx failed", (unsigned long long)stack);
+    mem_main_stack(stack, MAIN_STACK);
     RtThread *t = thr_new(MAIN_PRIO, MAIN_CORE, 7);
     t->started = 1;
     t->is_main = 1;
@@ -1714,18 +1712,11 @@ uint32_t kern_main_thread(Cpu **cpu) {
     t->hthr = self;
     thr_link(t);
     g_main = t;
-    g_main_stack = stack;
     core_take(t);
     unlock();
     tcur = t;
     *cpu = t->cpu;
     return t->handle;
-}
-
-void kern_main_stack(uint64_t *base, uint64_t *size) {
-    uint64_t b = __atomic_load_n(&g_main_stack, __ATOMIC_ACQUIRE);
-    *base = b;
-    *size = b ? MAIN_STACK : 0;
 }
 
 static void guest_main(void *p) {

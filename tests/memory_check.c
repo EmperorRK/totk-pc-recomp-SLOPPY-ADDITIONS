@@ -379,6 +379,22 @@ static void rest(void) {
         mem_set_heap_size(4 * MB, NULL);
     }
 
+    // the main thread's stack, which the kernel makes
+    uint64_t end = g->stack.base + g->stack.size, at = end - MB;
+    result("the heap for a stack", mem_set_heap_size(8 * MB, NULL), 0);
+    mem_main_stack(at, MB);
+    RtMemoryInfo below_it, itself, above_it;
+    mem_query(at - 1, &below_it), mem_query(at + 5, &itself), mem_query(end, &above_it);
+    expect(itself.base == at && itself.size == MB && itself.state == 0xb && itself.perm == 3 && !itself.attr && below_it.base + below_it.size == at && !below_it.state &&
+           above_it.base == end && !above_it.state, "the main thread's stack");
+    *(volatile char *)(uintptr_t)at = 1, *(volatile char *)(uintptr_t)(end - 1) = 1;
+    result("a stack over it", mem_map(at - PG, g->heap.base, 2 * PG), 0xd401);
+    result("a stack in it", mem_map(at + PG, g->heap.base, PG), 0xd401);
+    result("a stack under it", mem_map(at - PG, g->heap.base, PG), 0);
+    result("that one unmapped", mem_unmap(at - PG, g->heap.base, PG), 0);
+    result("it unmapped", mem_unmap(at, g->heap.base, MB), 0xd401);
+    result("no heap", mem_set_heap_size(0, NULL), 0);
+
     // the kernel region
     enum { BLOCKS = 300 };
     static struct { uint8_t *p; uint64_t size; } b[BLOCKS];

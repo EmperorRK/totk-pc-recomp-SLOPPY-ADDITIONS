@@ -30,6 +30,7 @@ uint32_t mem_set_attribute(uint64_t a, uint64_t n, uint32_t mask, uint32_t value
 uint32_t mem_map(uint64_t to, uint64_t from, uint64_t n);
 uint32_t mem_unmap(uint64_t to, uint64_t from, uint64_t n);
 uint32_t mem_query(uint64_t a, RtMemoryInfo *out);
+void mem_main_stack(uint64_t at, uint64_t n);                 // for the kernel: memory for it, which counts as a stack
 uint32_t mem_map_physical(uint64_t a, uint64_t n);
 uint32_t mem_unmap_physical(uint64_t a, uint64_t n);
 int mem_info(uint32_t id, uint64_t *out);                     // GetInfo; 0 if the id is not about memory

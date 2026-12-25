@@ -35,6 +35,8 @@ FAULTS = {   # name: file, its line, the wrong one
     'the wrong stack unmapped': ('memory.c', ' || stack.kind.owner != from', ''),
     'a part of a stack unmapped': ('memory.c', ' || stack.end != to + n', ''),
     'the old place stays readable': ('memory.c', 'pages_protect(from, n, PLAT_PROT_NONE', 'pages_protect(from, n, PLAT_PROT_READ'),
+    'a stack over the main one': ('memory.c', 'main_stack_in(to, n) ? WRONG_STATE : ', ''),
+    'the main stack has no memory': ('memory.c', 'pages_commit(at, n, "the main thread\'s stack");', ''),
     'a final permission changed': ('memory.c', 'open &= !(b.kind.attr & PERMISSION_LOCKED);', ';'),
     'plugins cannot write': ('memory.c', 'perm == READ && mem_plugin_writes', '0 && mem_plugin_writes'),
     'the pool always held down': ('memory.c', 'rt_game_version != 121 || ', ''),

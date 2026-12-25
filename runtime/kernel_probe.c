@@ -643,8 +643,9 @@ static void test_exit_process(Cpu *c) {
 static void probe_main(Cpu *c) {
     Cpu *again;
     uint32_t me = kern_main_thread(&again);
-    uint64_t mb, ms;
-    kern_main_stack(&mb, &ms);
+    RtMemoryInfo stack;
+    mem_query(c->sp - 1, &stack);
+    uint64_t mb = stack.base, ms = stack.size;
     printf("main thread %#x: prio 44 core 0, guest stack %#llx+%#llx, sp %#llx, TLR %#llx (+0x1F8 -> %#llx)\n", me,
            (unsigned long long)mb, (unsigned long long)ms, (unsigned long long)c->sp, (unsigned long long)c->tpidrro,
            (unsigned long long)LD64(c->tpidrro + 0x1F8));
