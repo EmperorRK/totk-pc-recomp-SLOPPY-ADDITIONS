@@ -24,6 +24,7 @@ UNITS = {
     'device':     (['vk_device'], [[]], True, None),
     'fault':      ([], [[str(n)] for n in range(10)], True, None),
     'caps':       (['vk_caps'], [[]], True, None),
+    'astc':       (['vk_astc', 'vk_astc_plan', 'vk_astc_time', 'astc_tables', 'tex_astc'], [[]], True, None),
 }
 
 

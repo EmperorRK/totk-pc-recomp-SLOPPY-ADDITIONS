@@ -623,7 +623,7 @@ With `sync_ahead` on, `1` copies small GPU-drawn targets that the game reads bac
 
 #### `astc_band`
 
-ASTC textures decoded on the GPU: each step of the decode keeps its scratch buffer (blocks, RGBA8 texels and, with `astc_bc`, BC3 blocks) within 20 MiB, and a texture level larger than that is decoded in bands of whole block rows, one after the other, with the same texels. The scratch then comes from the upload scratch pool instead of a fresh device allocation per texture. `0` decodes up to 32 MiB of texels, or one whole level, in one step, as before. Read at start.
+ASTC textures decoded on the GPU: each step of the decode keeps its scratch buffer (blocks, RGBA8 texels and, with `astc_bc`, BC3 blocks) within 20 MiB, and a texture level larger than that is decoded in bands of whole block rows, one after the other, with the same texels. The scratch then comes from the upload scratch pool instead of a fresh device allocation per texture. `0` decodes a level in one piece, however large. Read at each texture load.
 
 **Effect of changing it.** A 3000x3000 ASTC 8x8 texture needed 43.9 MiB of scratch in one piece; its allocation took 18-27 ms of the render thread on an integrated GPU. On, a large texture records a few more barriers and copies.
 
