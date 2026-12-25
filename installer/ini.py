@@ -1,190 +1,212 @@
-"""totk.ini: set the game language and keep everything else (keys and syntax as runtime/cfg.c reads them).
+"""Read and update totk.ini settings without disturbing unrelated lines or comments."""
+from __future__ import annotations
 
-A new file starts from totk.ini.example, whose lines are all commented defaults. The language goes into `lang`
-(a Switch language code, runtime/ov_system.c): the last active `lang = ...` line is rewritten in place, else the commented
-`# lang = ...` line of the example is activated, else the line is added to [language] (created at the end if
-missing). Choosing auto removes every active language override and keeps the locale setting.
-Other lines, comments and line order stay as they are.
-"""
 import os
 import re
-from io import StringIO
+import uuid
 from pathlib import Path
-from uuid import uuid4
 
-# runtime/ov_system.c: the codes TOTK_LANG offers. Each language appears once, under the code the game accepts.
-LANGUAGES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko',
-             'zh-Hans', 'zh-Hant')
-LANGUAGE_CHOICES = LANGUAGES + ('auto',)   # installer-only; omit LANG in the runtime INI
-# Older installer builds wrote these two codes; they are read as the canonical ones and rewritten on the next install.
+LANGUAGES = (
+    'ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419',
+    'nl', 'pt', 'pt-BR', 'ru', 'ko', 'zh-Hans', 'zh-Hant',
+)
+LANGUAGE_CHOICES = (*LANGUAGES, 'auto')
 ALIASES = {'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant'}
-# Their text falls back to the Switch shared fonts (runtime/ov_system.c), which the fonts step extracts from the
-# firmware folder when the player gives one.
 NEED_SHARED_FONTS = ('ko', 'zh-Hans', 'zh-Hant')
+ZGW_SKIN_OFF = ('0', 'off', 'no', 'false')
 
-ACTIVE = re.compile(r'^(\s*)(?:totk_)?lang(\s*=\s*)(.*?)(\s*)$', re.IGNORECASE)
-COMMENTED = re.compile(r'^\s*[#;]\s*(?:totk_)?lang\s*=.*$', re.IGNORECASE)
-SECTION = re.compile(r'^\s*\[(.*)\]\s*$')
-
-
-def canonical_language(lang):
-    """The code LANGUAGES lists for lang: an alias of an older installer build is mapped, anything else is kept."""
-    return ALIASES.get(lang, lang)
+_SECTION_RE = re.compile(r'^\s*\[([^\]]*)\]\s*$')
+_LANG_ACTIVE_RE = re.compile(r'^([ \t]*)(?:totk_)?lang([ \t]*=[ \t]*)(.*?)([ \t]*)$', re.IGNORECASE)
+_LANG_COMMENT_RE = re.compile(r'^\s*[#;]\s*(?:totk_)?lang\s*=', re.IGNORECASE)
 
 
-def set_language(text, lang):
-    """text with `lang = <lang>` (an alias written as its canonical code); see the module docstring."""
-    lang = canonical_language(lang)
-    # Keep the terminator on each line, including a missing final one. StringIO with newline='' recognizes
-    # the same CR, LF and CRLF boundaries as the game without translating them on Windows.
-    lines = list(StringIO(text, newline=''))
-    if lang == 'auto':
-        return ''.join(line for line in lines if not ACTIVE.match(line))
-
-    def ending(line):
-        return line[len(line.rstrip('\r\n')):]
-
-    eol = (ending(lines[0]) if lines else '') or '\n'
-    for i in range(len(lines) - 1, -1, -1):
-        m = ACTIVE.match(lines[i].rstrip('\r\n'))
-        if m:
-            lines[i] = f'{m.group(1)}lang{m.group(2)}{lang}{ending(lines[i])}'
-            return ''.join(lines)
-    for i, line in enumerate(lines):
-        if COMMENTED.match(line.rstrip('\r\n')):
-            lines[i] = f'lang = {lang}{ending(lines[i])}'
-            return ''.join(lines)
-    for i, line in enumerate(lines):
-        m = SECTION.match(line.rstrip('\r\n'))
-        if m and m.group(1).strip().lower() == 'language':
-            if not ending(line):
-                lines[i] += eol
-            lines.insert(i + 1, f'lang = {lang}{ending(line) or eol}')
-            return ''.join(lines)
-    if lines and not ending(lines[-1]):
-        lines[-1] += eol
-    if lines and lines[-1].strip():
-        lines.append(eol)
-    return ''.join(lines) + f'[language]{eol}lang = {lang}{eol}'
+def _split_lines(text: str) -> list[tuple[str, str]]:
+    """Split text into (body, line_ending) pairs preserving CR, LF and CRLF."""
+    out: list[tuple[str, str]] = []
+    pos, n = 0, len(text)
+    while pos < n:
+        end = pos
+        while end < n and text[end] not in '\r\n':
+            end += 1
+        nl = end
+        if nl < n:
+            if text[nl] == '\r' and nl + 1 < n and text[nl + 1] == '\n':
+                nl += 2
+            else:
+                nl += 1
+        out.append((text[pos:end], text[end:nl]))
+        pos = nl
+    return out
 
 
-def get_language(text):
-    for line in reversed(text.splitlines()):
-        m = ACTIVE.match(line)
-        if m:
-            value = m.group(3)
-            if len(value) >= 2 and value[0] == value[-1] == '"':
-                value = value[1:-1]
-            if value:   # cfg.c add ignores empty values, including an empty quoted string
-                return value
+def _unquote(raw: str) -> str:
+    if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
+        return raw[1:-1]
+    return raw
+
+
+def canonical_language(code):
+    """Map legacy Chinese codes to the canonical game language tags."""
+    return ALIASES.get(code, code)
+
+
+def get_language(text: str) -> str | None:
+    """Return the last non-empty active lang value in totk.ini text, or None."""
+    for body, _ in reversed(_split_lines(text)):
+        match = _LANG_ACTIVE_RE.match(body)
+        if match:
+            val = _unquote(match.group(3))
+            if val:
+                return val
     return None
 
 
-def set_key(text, key, value, section=None):
-    """Set key = value in totk.ini text: rewrite the last active line, else uncomment the example line, else append."""
-    active = re.compile(rf'^(\s*)(?:totk_)?{re.escape(key)}(\s*=\s*)(.*?)(\s*)$', re.IGNORECASE)
-    commented = re.compile(rf'^\s*[#;]\s*(?:totk_)?{re.escape(key)}\s*=.*$', re.IGNORECASE)
+def set_language(text: str, lang: str) -> str:
+    """Set lang in totk.ini text, or remove active lang overrides when lang == 'auto'."""
+    lang = canonical_language(lang)
+    rows = _split_lines(text)
+    if lang == 'auto':
+        return ''.join(body + eol for body, eol in rows if not _LANG_ACTIVE_RE.match(body))
+
+    default_eol = (rows[0][1] if rows else '') or '\n'
+
+    for idx in range(len(rows) - 1, -1, -1):
+        body, eol = rows[idx]
+        match = _LANG_ACTIVE_RE.match(body)
+        if match:
+            rows[idx] = (f'{match.group(1)}lang{match.group(2)}{lang}', eol)
+            return ''.join(b + e for b, e in rows)
+
+    for idx, (body, eol) in enumerate(rows):
+        if _LANG_COMMENT_RE.match(body):
+            rows[idx] = (f'lang = {lang}', eol)
+            return ''.join(b + e for b, e in rows)
+
+    for idx, (body, eol) in enumerate(rows):
+        match = _SECTION_RE.match(body)
+        if match and match.group(1).strip().lower() == 'language':
+            use_eol = eol or default_eol
+            rows[idx] = (body, use_eol)
+            rows.insert(idx + 1, (f'lang = {lang}', use_eol))
+            return ''.join(b + e for b, e in rows)
+
+    if rows and not rows[-1][1]:
+        rows[-1] = (rows[-1][0], default_eol)
+    if rows and rows[-1][0].strip():
+        rows.append(('', default_eol))
+    rows.append(('[language]', default_eol))
+    rows.append((f'lang = {lang}', default_eol))
+    return ''.join(b + e for b, e in rows)
+
+
+def set_key(text: str, key: str, value: str, section: str | None = None) -> str:
+    """Update the last active occurrence of key, uncomment a commented one, or add it."""
+    esc = re.escape(key)
+    active_re = re.compile(rf'^([ \t]*)(?:totk_)?{esc}([ \t]*=[ \t]*)(.*?)([ \t]*)$', re.IGNORECASE)
+    comment_re = re.compile(rf'^\s*[#;]\s*(?:totk_)?{esc}\s*=', re.IGNORECASE)
     lines = text.splitlines()
-    for i in range(len(lines) - 1, -1, -1):
-        m = active.match(lines[i])
-        if m:
-            lines[i] = f'{m.group(1)}{key}{m.group(2)}{value}'
+
+    for idx in range(len(lines) - 1, -1, -1):
+        match = active_re.match(lines[idx])
+        if match:
+            lines[idx] = f'{match.group(1)}{key}{match.group(2)}{value}'
             return '\n'.join(lines) + '\n'
-    for i, line in enumerate(lines):
-        if commented.match(line):
-            lines[i] = f'{key} = {value}'
+
+    for idx, line in enumerate(lines):
+        if comment_re.match(line):
+            lines[idx] = f'{key} = {value}'
             return '\n'.join(lines) + '\n'
+
     if section:
-        for i, line in enumerate(lines):
-            m = SECTION.match(line)
-            if m and m.group(1).strip().lower() == section.lower():
-                lines.insert(i + 1, f'{key} = {value}')
+        wanted = section.lower()
+        for idx, line in enumerate(lines):
+            match = _SECTION_RE.match(line)
+            if match and match.group(1).strip().lower() == wanted:
+                lines.insert(idx + 1, f'{key} = {value}')
                 return '\n'.join(lines) + '\n'
         if lines and lines[-1].strip():
             lines.append('')
-        lines += [f'[{section}]', f'{key} = {value}']
+        lines.extend([f'[{section}]', f'{key} = {value}'])
     else:
         lines.append(f'{key} = {value}')
     return '\n'.join(lines) + '\n'
 
 
-def apply_preset(text, settings):
-    """Write every key/value of a device preset dict into totk.ini text without touching unrelated lines."""
+def apply_preset(text: str, settings: dict | None) -> str:
+    """Apply every key/value in settings under [display] while keeping other keys intact."""
     for key, value in (settings or {}).items():
         text = set_key(text, key, value, section='display')
     return text
 
 
-def read_language(dest, *, automatic=False):
-    """Read an override, or auto when requested and a readable INI has no active override."""
+def read_language(dest: Path | str, *, automatic: bool = False) -> str | None:
+    """Read the language override in <dest>/totk.ini, or 'auto' when automatic=True and unset."""
     try:
-        text = (Path(dest) / 'totk.ini').read_text(encoding='utf-8-sig')
+        content = (Path(dest) / 'totk.ini').read_text(encoding='utf-8-sig')
     except (OSError, UnicodeDecodeError):
         return None
-    value = get_language(text)
-    return "auto" if automatic and value is None else canonical_language(value)
+    found = get_language(content)
+    if found is None and automatic:
+        return 'auto'
+    return canonical_language(found)
 
 
-def installed_language(dest, state):
-    """For updates, prefer the player's current supported language to the install record."""
+def installed_language(dest: Path | str, state: dict) -> str | None:
+    """Prefer the player's current totk.ini language over the stored install record."""
     current = read_language(dest, automatic=True)
-    return current if current in LANGUAGE_CHOICES else canonical_language(state.get('lang'))
+    if current in LANGUAGE_CHOICES:
+        return current
+    return canonical_language(state.get('lang'))
 
 
-def write(dest, lang, example=None, preset=None, force_preset=False):
-    """Write dest/totk.ini with lang; an existing file keeps its other lines.
-
-    preset: optional {key: value} mapping applied when creating a new totk.ini, or also on an existing file when
-    force_preset is True (one-click "Reset to recommended"). Returns the path.
-    """
-    path = Path(dest) / 'totk.ini'
-    existed = path.is_file()
-    if existed:
-        raw = path.read_bytes()
+def write(dest: Path | str, lang: str, example: Path | str | None = None,
+          preset: dict | None = None, force_preset: bool = False) -> Path:
+    """Atomically write <dest>/totk.ini with lang and optional device preset."""
+    target = Path(dest) / 'totk.ini'
+    exists = target.is_file()
+    if exists:
+        original = target.read_bytes()
     elif example and Path(example).is_file():
-        raw = Path(example).read_bytes()
+        original = Path(example).read_bytes()
     else:
-        raw = b''
-    bom = b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b''
-    text = raw.decode('utf-8-sig')
-    with_preset = bool(preset) and (not existed or force_preset)
-    if existed and not with_preset and lang != 'auto' and get_language(text) == canonical_language(lang):
-        return path
-    new_text = set_language(text, lang)
-    if with_preset:
-        new_text = apply_preset(new_text, preset)
-    new = bom + new_text.encode('utf-8')
-    if existed and new == raw:
-        return path
-    # Stage beside the destination without claiming another writer's totk.ini.tmp.
-    tmp = path.with_name(f'totk.ini.{uuid4().hex}.tmp')
-    staged = tmp.open('xb')
+        original = b''
+
+    bom = b'\xef\xbb\xbf' if original.startswith(b'\xef\xbb\xbf') else b''
+    body = original.decode('utf-8-sig')
+    use_preset = bool(preset) and (not exists or force_preset)
+
+    if exists and not use_preset and lang != 'auto' and get_language(body) == canonical_language(lang):
+        return target
+
+    updated = set_language(body, lang)
+    if use_preset:
+        updated = apply_preset(updated, preset)
+    payload = bom + updated.encode('utf-8')
+    if exists and payload == original:
+        return target
+
+    staging = target.with_name(f'totk.ini.{uuid.uuid4().hex}.tmp')
     try:
-        with staged:
-            if existed and os.name == 'posix':
-                os.fchmod(staged.fileno(), path.stat().st_mode & 0o777)
-            staged.write(new)
-        os.replace(tmp, path)
+        with staging.open('xb') as handle:
+            if exists and os.name == 'posix':
+                os.fchmod(handle.fileno(), target.stat().st_mode & 0o777)
+            handle.write(payload)
+        os.replace(staging, target)
     except OSError:
-        tmp.unlink(missing_ok=True)
+        staging.unlink(missing_ok=True)
         raise
-    return path
+    return target
 
 
-# The zgw_clean_skin values that switch off the recomp no-cel-shading changes for ZGW's Zelda (steps.py, ZgwSkin).
-ZGW_SKIN_OFF = ('0', 'off', 'no', 'false')
-
-
-def zgw_skin_value(dest):
-    """<dest>/totk.ini's last zgw_clean_skin value, lower case, or None without the key or the file. The key is read in
-    any section, as the game reads totk.ini."""
+def zgw_skin_value(dest: Path | str) -> str | None:
+    """Return the last active zgw_clean_skin value in <dest>/totk.ini (lower case), or None."""
     try:
-        text = (dest / 'totk.ini').read_text(encoding='utf-8', errors='replace')
+        content = (Path(dest) / 'totk.ini').read_text(encoding='utf-8', errors='replace')
     except OSError:
         return None
-    value = None
-    for line in text.splitlines():
-        m = re.match(r'^\s*(?:totk_)?zgw_clean_skin\s*=\s*(\S*)', line, re.IGNORECASE)
-        if m:
-            value = m.group(1).lower()
-    return value
+    result = None
+    for line in content.splitlines():
+        match = re.match(r'^\s*(?:totk_)?zgw_clean_skin\s*=\s*(\S*)', line, re.IGNORECASE)
+        if match:
+            result = match.group(1).lower()
+    return result

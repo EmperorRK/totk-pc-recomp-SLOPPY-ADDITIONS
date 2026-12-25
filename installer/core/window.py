@@ -517,6 +517,51 @@ def open_folder(folder):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def selftest():
+    """Verify every language catalog and serve Setup's page and API over loopback without opening a browser."""
+    import http.client
+    import json
+    import tempfile
+
+    english = read_json(TEXT / 'en.json')
+    if not english:
+        raise RuntimeError('missing en.json')
+    langs = sorted(p.stem for p in TEXT.glob('*.json'))
+    with tempfile.TemporaryDirectory(prefix='totk-setup-selftest-') as tmp:
+        app = App(Path(tmp))
+        app.serve()
+        worker = threading.Thread(target=app.httpd.serve_forever, kwargs={'poll_interval': 0.1}, daemon=True)
+        worker.start()
+        try:
+            def fetch(path):
+                conn = http.client.HTTPConnection('127.0.0.1', app.port, timeout=10)
+                try:
+                    conn.request('GET', path, headers={'Host': f'127.0.0.1:{app.port}'})
+                    resp = conn.getresponse()
+                    return resp.status, resp.read()
+                finally:
+                    conn.close()
+
+            status, data = fetch(f'/setup.html?t={app.token}')
+            if status != 200 or b'setup.js' not in data:
+                raise RuntimeError(f'setup.html check failed: status={status}')
+            status, data = fetch(f'/api/setup?t={app.token}')
+            view = json.loads(data.decode('utf-8'))
+            if status != 200 or view.get('page') != 'start':
+                raise RuntimeError(f'unexpected initial view: {status} {view.get("page")!r}')
+            for lang in langs:
+                status, data = fetch(f'/api/setup/text?lang={lang}&t={app.token}')
+                catalog = json.loads(data.decode('utf-8'))
+                missing = set(english) - set(catalog)
+                if status != 200 or missing:
+                    raise RuntimeError(f'{lang}.json failed: status={status} missing={sorted(missing)[:5]}')
+        finally:
+            app.httpd.shutdown()
+            app.httpd.server_close()
+    print(f'setup selftest ok: {len(langs)} languages')
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='python -m installer.core.window')
     ap.add_argument('--state', type=Path, default=paths.state_dir().parent / 'setup-window')
@@ -525,7 +570,10 @@ def main(argv=None):
     ap.add_argument('--no-start', action='store_true', help='with --rebuild: do not start the game afterwards')
     ap.add_argument('--self-update', action='store_true', help='with --rebuild: a new release goes into the folder')
     ap.add_argument('--root', type=Path, help='taken for the sake of older releases')
+    ap.add_argument('--selftest', action='store_true', help='check all languages and the local server, then exit')
     a = ap.parse_args(argv)
+    if a.selftest:
+        return selftest()
     rebuild = None
     if a.rebuild:
         a.new, a.state = True, a.state.with_name('rebuild-window')

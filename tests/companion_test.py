@@ -225,41 +225,18 @@ class BrowserTest(unittest.TestCase):
 
 
 class ShortcutTest(unittest.TestCase):
-    def test_command_needs_the_kit(self):
-        from installer import shortcuts
+    def test_linux_desktop_entry_quotes_paths(self):
+        from installer.core import finishparts
         with tempfile.TemporaryDirectory() as t:
-            game = Path(t)
-            if os.name == 'nt':
-                self.assertIsNone(shortcuts.companion_command(game))
-                (game / 'build-kit' / 'python').mkdir(parents=True)
-                (game / 'build-kit' / 'python' / 'pythonw.exe').write_bytes(b'')
-                self.assertIsNone(shortcuts.companion_command(game), 'a kit without the companion')
-                main = game / 'build-kit' / 'installer' / 'companion' / '__main__.py'
-                main.parent.mkdir(parents=True)
-                main.write_text('', encoding='utf-8')
-                exe, args = shortcuts.companion_command(game)
-                self.assertEqual(exe.name, 'pythonw.exe')
-                self.assertEqual(args, ['-m', 'installer.companion', '--install', str(game)])
-
-    def test_linux_entry_quotes(self):
-        from installer import shortcuts
-        with tempfile.TemporaryDirectory() as t:
-            app = Path(t) / 'Tot K $x.AppImage'
-            app.write_bytes(b'')
-            old = os.environ.get('APPIMAGE')
-            os.environ['APPIMAGE'] = str(app)
-            try:
-                if os.name == 'nt':
-                    return
-                entry = shortcuts.companion_entry(Path(t) / 'game %d', 'icon').decode()
-            finally:
-                if old is None:
-                    del os.environ['APPIMAGE']
-                else:
-                    os.environ['APPIMAGE'] = old
-            self.assertIn('--companion', entry)
-            self.assertIn('\\$x', entry)
-            self.assertIn('game %%d', entry)
+            xdg = Path(t) / 'data'
+            game = Path(t) / 'Tot K $x %d'
+            with mock.patch.dict(os.environ, {'XDG_DATA_HOME': str(xdg)}):
+                made = finishparts._linux_links(game, desktop=False)
+            self.assertEqual(len(made), 1)
+            entry = made[0].read_text(encoding='utf-8')
+            self.assertIn(r'\$x', entry)
+            self.assertIn('%%d', entry)
+            self.assertIn(f'Path={game}', entry)
 
 
 class PathsTest(unittest.TestCase):

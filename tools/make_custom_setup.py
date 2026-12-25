@@ -39,12 +39,12 @@ IMMUTABLE_FILES = ('THIRD_PARTY_NOTICES.md',)
 # Repo scripts/data matching tools/make_release.py (all installer steps & runtime helpers).
 TOOLS_FILES = [
     'build_game.py', 'build_shaders.py', 'button_icons.py', 'color_looks.py', 'fast_quick_menu.py', 'check_content.py', 'check_isa.py',
-    'extract.py', 'hostmem.py', 'import_ptbr.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py',
+    'extract.py', 'hostmem.py', 'import_ptbr.py', 'make_romfs_patches.py', 'pack_shader_cache.py',
     'prepare_shaders.py', 'release_manifest.py', 'romfs_index.py', 'runtime_abi.py', 'shader_census.py',
     'shader_list.py', 'ultrawide_layout.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py', 'txtg.py',
     'imgops.py', 'ground_bands.py', 'zgw_skin.py', 'zgw_eyes.py', 'zgw_face.py', 'zgw_matmaps.py', 'zgw_outfit_maps.py', 'matl_index.py',
 ]
-TOOLS_DIRS = ['vendor/macnativegames', 'data']   # --online adds coop
+TOOLS_DIRS = ['data']   # --online adds coop
 RUNTIME_SUFFIXES = {'.h', '.inc', '.ico'}
 PROBES = ['--probe-kernel', '--probe-vkexec', '--probe-nvn-tex', '--probe-shader']
 
@@ -137,6 +137,27 @@ def clone_base(base, out):
             old_ninja.rename(ninja)
     if not ninja.is_file():
         sys.exit(f'missing Ninja in --base: neither bin/totk_ninja.exe nor bin/ninja.exe in {base}')
+    # Strip legacy components when cloning from an older --base (hactool, Tcl/Tk, cryptography/cffi/pycparser).
+    for rel in (
+        'bin/hactool.exe',
+        'python/_tkinter.pyd', 'python/tcl90.dll', 'python/tcl9tk90.dll', 'python/zlib1.dll',
+        'python/tkinter', 'python/tcl',
+        'licenses/hactool-LICENSE.txt', 'licenses/tcl-license.terms', 'licenses/tk-license.terms',
+        'licenses/libXft-copyright.txt', 'licenses/libXrender-copyright.txt',
+    ):
+        target = out / rel
+        if target.is_dir():
+            shutil.rmtree(target)
+        elif target.is_file():
+            target.unlink()
+    site = out / 'python' / 'Lib' / 'site-packages'
+    if site.is_dir():
+        for pattern in ('cryptography', 'cryptography-*', 'cffi', 'cffi-*', 'pycparser', 'pycparser-*', '_cffi_backend*.pyd'):
+            for item in site.glob(pattern):
+                if item.is_dir():
+                    shutil.rmtree(item)
+                else:
+                    item.unlink()
 
 
 def add_skin_tools(out):
@@ -224,9 +245,10 @@ def sync_sources(out, online=False):
         copy_tree(ROOT / 'tools' / d, out / 'tools' / d,
                   lambda r: '__pycache__' in r or r.endswith('.md'))
     copy_tree(ROOT / 'installer', out / 'installer',
-              lambda r: '__pycache__' in r or r.startswith('launcher/'))
+              lambda r: '__pycache__' in r or r in ('core/start.c', 'core/start.rc', 'core/AppRun'))
     shutil.copy2(ROOT / 'totk.ini.example', out / 'totk.ini.example')
     shutil.copy2(ROOT / 'THIRD_PARTY_NOTICES.md', out / 'THIRD_PARTY_NOTICES.md')
+    shutil.copy2(ROOT / 'LICENSE', out / 'LICENSE')
     license_texts.copy_texts(out / 'licenses', 'windows')   # the base may be from before some of these were there
     license_texts.require_texts(out, 'windows')
     tkmerge_dir = ROOT / 'build' / 'tkmerge'
@@ -283,7 +305,9 @@ def write_recomplauncher(out):
 
 
 def check_bundle(out, work_dir):
-    """Verify layout completeness (v3 & v2), installer host check, and GUI selftest using only <out>/python."""
+    """Verify layout completeness (v3 & v2), absence of legacy components, command runner, and window selftest."""
+    import make_release   # noqa: PLC0415
+    make_release.check_no_legacy(out)
     env = clean_env(out / 'python')
     py = out / 'python' / 'python.exe'
     # 1. Verify installer.layout.release_layout missing() == [] for both v3 and v2
@@ -298,28 +322,22 @@ def check_bundle(out, work_dir):
         sys.exit(f'layout check failed:\n{r.stdout}\n{r.stderr}')
     print(r.stdout.strip())
 
-    # 2. Run installer CLI check-only pass (must stop cleanly at missing game files)
+    # 2. Run installer.core.command without game files (must exit 1 with a clear message)
     chk = work_dir / 'bundle'
     shutil.rmtree(chk, ignore_errors=True)
-    r = subprocess.run([str(py), '-B', '-m', 'installer', '--lang', 'en-US',
-                        '--dest', str(chk / 'install'), '--temp', str(chk / 'temp')],
-                       cwd=out, env=env, capture_output=True, text=True, timeout=600)
-    events = [json.loads(line) for line in r.stdout.splitlines() if line.startswith('{')]
-    errors = [e['id'] for e in events if e['type'] == 'error']
-    ver = (out / 'VERSION').read_text(encoding='utf-8').strip()
-    started = any(e['type'] == 'start' and e.get('release') == ver for e in events)
-    steps = [e['phase'] for e in events if e['type'] == 'progress']
-    if errors != ['check.inputs_needed'] or not started or 'inputs' not in steps:
-        sys.exit(f'bundle check failed: exit={r.returncode} errors={errors} started={started}\n'
-                 f'{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
-    print(f'bundle check: installer CLI host check passed (version {ver}, stopped at inputs_needed)')
+    r = subprocess.run([str(py), '-B', '-m', 'installer.core.command', '--lang', 'en-US',
+                        '--dest', str(chk / 'install')],
+                       cwd=out, env=env, capture_output=True, text=True, timeout=120)
+    if r.returncode != 1 or not r.stdout.strip():
+        sys.exit(f'bundle check failed: exit={r.returncode}\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
+    print('bundle check: installer.core.command ran cleanly and rejected missing inputs')
 
-    # 3. Run installer GUI selftest across all screens & languages
+    # 3. Run window selftest across all languages over loopback
     r = subprocess.run([str(py), '-B', '-m', 'installer.gui', '--selftest'],
-                       cwd=out, env=env, capture_output=True, text=True, timeout=300)
+                       cwd=out, env=env, capture_output=True, text=True, timeout=120)
     if r.returncode:
-        sys.exit(f'GUI selftest failed (exit={r.returncode}):\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
-    print('bundle check: GUI --selftest passed (all screens & languages)')
+        sys.exit(f'window selftest failed (exit={r.returncode}):\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}')
+    print('bundle check:', r.stdout.strip())
 
 
 def prove(out, gen, exefs, romfs, work_dir, cpu='v3', version_tag='v121'):

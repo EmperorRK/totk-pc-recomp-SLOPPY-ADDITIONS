@@ -1,49 +1,54 @@
-"""Extract the Switch system shared fonts (nn::pl) from the user's firmware into build/extracted/firmware/shared-fonts.
+"""Extract verified Switch shared fonts (nn::pl) from a firmware folder into build/extracted/firmware/shared-fonts.
 
-TotK needs them only with Simplified Chinese, Korean or Traditional Chinese text: those font archives fall back to the
-Standard shared font (runtime/ov_system.c). The fonts come from the system data NCAs 0100000000000810..814 of a
-firmware NCA directory (an unpacked firmware, or an emulator's installed `registered` directory such as
-%APPDATA%\\Ryujinx\\bis\\system\\Contents\\registered). The keys file named in config.local.toml decrypts them; key
-values are never printed. Every NCA FS header, all six IVFC levels and each BFTTF header are verified
-(tools/vendor/macnativegames/extract_shared_fonts.py).
-
-Runs under .venv-py314:  python tools\\extract_fonts.py --firmware <dir>   (or set input.firmware in config.local.toml)
+Uses installer/core/fontparts.py directly; key values are never printed.
 """
+from __future__ import annotations
+
 import argparse
 import sys
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-VENDOR = ROOT / 'tools' / 'vendor' / 'macnativegames'
-# The vendored scripts import each other by bare module name, so their directory goes on the path before importing them.
-sys.path.insert(0, str(VENDOR))
-import extract_shared_fonts  # noqa: E402
+sys.path.insert(0, str(ROOT))
+
+from installer.core import fontparts  # noqa: E402
+from installer.core.engine import Engine, Failed  # noqa: E402
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--config', type=Path, default=ROOT / 'config.local.toml')
-    parser.add_argument('--firmware', type=Path, help='firmware NCA directory (default: input.firmware of the config)')
-    parser.add_argument('--out', type=Path, help='default: <work dir>/extracted/firmware/shared-fonts')
-    args = parser.parse_args()
-    config = tomllib.loads(args.config.read_text(encoding='utf-8'))
-    firmware = args.firmware or config['input'].get('firmware')
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('--config', type=Path, default=ROOT / 'config.local.toml')
+    ap.add_argument('--firmware', type=Path, help='firmware NCA folder (default: input.firmware of config)')
+    ap.add_argument('--keys', type=Path, help='prod.keys (default: input.keys of config)')
+    ap.add_argument('--out', type=Path, help='output shared-fonts folder')
+    args = ap.parse_args(argv)
+
+    cfg = tomllib.loads(args.config.read_text(encoding='utf-8')) if args.config.is_file() else {}
+    inp = cfg.get('input') or {}
+    firmware = args.firmware or (Path(inp['firmware']) if inp.get('firmware') else None)
+    keys = args.keys or (Path(inp['keys']) if inp.get('keys') else None)
     if not firmware:
-        sys.exit('error: give --firmware <NCA directory> or set input.firmware in config.local.toml')
-    out = args.out or ROOT / config.get('work', {}).get('dir', 'build') / 'extracted' / 'firmware' / 'shared-fonts'
-    if (out / 'manifest.json').is_file():
+        sys.exit('error: pass --firmware <folder> or set input.firmware in config.local.toml')
+    if not keys:
+        sys.exit('error: pass --keys <prod.keys> or set input.keys in config.local.toml')
+
+    out = (args.out or ROOT / cfg.get('work', {}).get('dir', 'build') / 'extracted' / 'firmware' / 'shared-fonts').resolve()
+    dest = out.parent
+    dest.mkdir(parents=True, exist_ok=True)
+    if fontparts.there(dest):
         print(f'{out} already holds verified shared fonts')
-        return
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # The vendored script's own command line; the keys path goes in, the key values stay in that process.
-    sys.argv = ['extract_shared_fonts.py', '--keys', config['input']['keys'], '--firmware', str(firmware),
-                '--output', str(out)]
-    extract_shared_fonts.main()
+        return 0
+    try:
+        warnings = Engine(dest, [fontparts.Fonts(firmware, keys)]).run()
+    except Failed as err:
+        sys.exit(f'error: {err.reason}: {err.detail}')
+    if warnings:
+        err = next(iter(warnings.values()))
+        sys.exit(f'error: {err.reason}: {err.detail}')
+    print(f'extracted shared fonts into {out}')
+    return 0
 
 
 if __name__ == '__main__':
-    try:
-        main()
-    except ValueError as error:
-        sys.exit(f'error: {error}')
+    sys.exit(main())

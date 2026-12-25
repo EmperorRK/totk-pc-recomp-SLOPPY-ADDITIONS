@@ -1,4 +1,4 @@
-"""Unit tests for installer/merge.py (discovery, FNV-1a stamp key, calibration) and guilogic.Model live ETA."""
+"""Unit tests for installer/merge.py (discovery, FNV-1a stamp key, calibration)."""
 import os
 import sys
 import tempfile
@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from installer import merge  # noqa: E402
-from installer.guilogic import Catalog, Model  # noqa: E402
 
 
 class MergeDiscoveryTest(unittest.TestCase):
@@ -316,33 +315,6 @@ class TextBaseLayerTest(unittest.TestCase):
             for b in b'es\0\0ZGW\0folder\0':
                 h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
             self.assertEqual(merge.runtime_key(dest, [], True), f'{h:08X}')
-
-
-class LiveEtaTest(unittest.TestCase):
-    def test_byte_weighted_eta_progression(self):
-        cat = Catalog('en')
-        m = Model()
-        m.apply({'type': 'step', 'step': 'merge_mods', 'state': 'started', 't': 0.0})
-        m.apply({'type': 'progress', 'step': 'merge_mods', 'phase': 'merge',
-                 'done': 10, 'total': 1000, 'unit': 'files',
-                 'bytes_done': 10_000_000, 'bytes_total': 1_000_000_000, 'est_s': 50.0, 't': 0.5})
-        # Early (<2.5s and <3%): estimating
-        self.assertEqual(m.eta_text(cat), cat('ui.eta_estimating'))
-
-        # Advance smoothly at 20 MB/s (50s total)
-        m.apply({'type': 'progress', 'step': 'merge_mods', 'phase': 'merge',
-                 'done': 200, 'total': 1000, 'unit': 'files',
-                 'bytes_done': 200_000_000, 'bytes_total': 1_000_000_000, 'est_s': 50.0, 't': 10.0})
-        eta = m.eta_seconds()
-        self.assertIsNotNone(eta)
-        self.assertGreater(eta, 30.0)
-        self.assertLess(eta, 50.0)
-        self.assertIn('remaining', m.eta_text(cat).lower())
-
-        # Done clears ETA
-        m.apply({'type': 'step', 'step': 'merge_mods', 'state': 'done', 'seconds': 48.0, 't': 48.0})
-        self.assertIsNone(m.eta_seconds())
-        self.assertEqual(m.eta_text(cat), '')
 
 
 if __name__ == '__main__':

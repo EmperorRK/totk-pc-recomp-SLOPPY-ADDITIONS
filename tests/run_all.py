@@ -68,9 +68,11 @@ TESTS = {
     'worktree_test':            ('.venv', None, [], ''),
     'quicksave_preservation_test': ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles quicksave publication and recovery with injected faults'),
     'run_game_test':            ('.venv', None, [], ''),
-    'installer_test':           ('.venv-py314', None, [], ''),
-    'hostcheck_test':           ('.venv-py314', None, [], ''),
-    'ncz_test':                 ('.venv-py314', None, [], ''),
+    'setup_core_reader_test':   ('.venv-py314', None, [], ''),
+    'setup_core_engine_test':   ('.venv-py314', None, [], ''),
+    'setup_core_build_test':    ('.venv-py314', None, [], ''),
+    'setup_core_window_test':   ('.venv-py314', None, [], ''),
+    'setup_core_command_test':  ('.venv-py314', None, [], ''),
     'zstd_ranges_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks host decoding against protected synthetic memory'),
     'autobuild_code_check': ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the Autobuild code readers and history rules with clang'),
     'romfs_prompts_test':       ('.venv-py314', None, [], ''),
@@ -122,10 +124,6 @@ TESTS = {
                                  'replays the modules through Unicorn; needs an unpacked exefs'),
     'mods_romfs_check':         ('.venv', 'exe+romfs', ['--exe', '<exe>', '--version', 'v143', '--romfs', '<romfs>'],
                                  'runs the built totk.exe against a mod layout, on the extracted romfs'),
-    'installer_e2e':            ('.venv-py314', 'embed', [],
-                                 'the release launcher runs installer on the embeddable Python'),
-    'installer_gui_test':       ('.venv-py314', 'gui', [],
-                                 'drives the installer window; needs an interactive desktop'),
 }
 
 

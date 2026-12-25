@@ -28,7 +28,17 @@ jobs:
         with:
           python-version: "3.14"
       - run: python -m pip install -r tools/requirements-installer.txt
-      - run: python tests/installer_test.py
+      - run: python tests/setup_core_reader_test.py
+      - run: python tests/setup_core_engine_test.py
+      - run: python tests/setup_core_build_test.py
+      - run: python tests/setup_core_window_test.py
+      - run: python tests/setup_core_command_test.py
+      - run: python tests/merge_mods_test.py
+      - run: python tests/romfslite_test.py
+      - run: python tests/test_import_ptbr.py
+      - run: python tests/companion_test.py
+      - run: python tests/companion_play_test.py
+      - run: python tests/companion_map_test.py
       - run: python tests/zgw_skin_check.py
       - run: python tests/color_looks_test.py
       - run: python tests/ground_bands_test.py

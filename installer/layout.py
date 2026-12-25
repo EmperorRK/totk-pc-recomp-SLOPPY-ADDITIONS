@@ -1,41 +1,6 @@
-"""Where the installer finds what it runs: the one place that maps the release folder and a repository checkout.
+"""Locate tools, libraries and metadata in a release folder or a source checkout."""
+from __future__ import annotations
 
-Release (docs/installer.md "Release layout"), root = the unpacked folder:
-
-    python/python.exe       runs every tool (numpy, lz4, cryptography, compression.zstd); its ._pth puts .., ../tools
-                            and ../recomp on sys.path, so `python -m installer` imports from the release folder
-    recomp/, tools/         the lifter and the scripts; recomp/patches-<v>.txt, tools/data/expected-v<version>.json for
-                            each supported update (SUPPORTED)
-    llvm/                   llvm-mingw (bin/clang.exe)
-    runtime/                libtotkrt.a and libtotkrt-v2.a (x86-64-v3 / v2), the headers, install-side sources (romfs.c,
-                            patches.c, ov_zstd.c) and totk.ico; runtime/deps/ holds
-                            include/ + lib/ of Vulkan, SDL3, Opus, libvpx and VMA (build_game.py --deps)
-    bin/                    totk_xlate.exe (+ totk_xlate.id), hactool.exe, totk_ninja.exe, SDL3.dll, libopus-0.dll
-    data/shader_list.tsv    the MacNativeGames shader list
-    data/pgo-<v>.profdata   the execution profile the update's code is compiled with (tools/pgo.py);
-                            without one the game is built at -O1
-    totk.ini.example
-    VERSION                 the release version, one line
-
-Build kit (Windows release): the setup copies the release folder without TotK-Setup.exe into <install>/build-kit
-(KIT_ITEMS, steps.py Kit) and runs every later step from it, so the game's rebuild for its mods
-(build-cache/rebuild.txt, relative to the install folder) needs neither the setup folder nor its path: the setup can be
-deleted and the install folder moved. The kit is a release folder itself (release_layout). The temp folder with the
-rebuild's working state (gen/, build/, the lift cache) is <install>/build-cache/work (TEMP_IN_DEST), so it moves
-with the install and survives a newer setup's kit.
-
-Linux release (the AppImage's folder, docs/installer.md "Linux release"): python/bin/python3 (python-build-standalone,
-with tkinter), llvm/ with clang, lld and llvm-ar plus llvm/sysroot (the glibc headers and libraries the game links
-against), runtime/deps/ with include/ and the static Opus, libvpx and zstd, bin/ without .exe and with libSDL3.so.0.
-
-Dev mode, root = a repository checkout (no python/python.exe): build/py314-embed/py/python.exe (the embeddable
-Python the release ships, with the same packages), else this Python; toolchain/llvm-mingw-*/ and toolchain/deps-mingw;
-runtime/ as the sources with build/install-rtlib/libtotkrt.a and libtotkrt-v2.a (tools/build_game.py --make-runtime-lib
---out build/install-rtlib, once per --cpu); MSYS2 UCRT64 ninja.exe; toolchain/hactool; build/xlate/totk_xlate.exe; the shader list from
-refs/MacNativeGames; build/pgo/pgo-<v>.profdata when there is one; build/install-temp/<install name>-<hash>. The
-version is VERSION with -dev and the commit: 0.1.0-dev+973c626. Dev mode and the Linux release install no build kit:
-the repository, or the AppImage file, is what the rebuild runs. On Linux, dev mode takes clang, lld and ninja from PATH and the system's libraries (no deps folder, no SDL3 copy).
-"""
 import hashlib
 import os
 import shutil
@@ -46,23 +11,18 @@ from pathlib import Path
 
 WIN = os.name == 'nt'
 EXE = '.exe' if WIN else ''
-# Ninja ships renamed on Windows: Discord recognises games by exe name and shows a running ninja.exe as another
-# game (Mark of the Ninja) in the player's status while setup compiles.
 NINJA_NAME = 'totk_ninja.exe' if WIN else 'ninja'
 UCRT = Path(r'C:\msys64\ucrt64\bin')
-SUPPORTED = ('1.2.1', '1.4.3', '1.1.0')   # updates the installer builds; the check identifies the player's by hash
-KIT = 'build-kit'   # the build kit's folder in the install folder
-# What the build kit holds of a release folder (tools/make_release.py writes them): all but TotK-Setup.exe. licenses/
-# and THIRD_PARTY_NOTICES.md go along with the binaries they cover.
-KIT_ITEMS = ('python', 'llvm', 'runtime', 'bin', 'recomp', 'tools', 'data', 'installer', 'licenses',
-             'THIRD_PARTY_NOTICES.md', 'totk.ini.example', 'VERSION')
-# The temp folder inside the install folder, for a layout that names none (every release); the check step does not
-# count it when it requires an empty install folder. Linux keeps the name its installs already use.
+SUPPORTED = ('1.2.1', '1.4.3', '1.1.0')
+KIT = 'build-kit'
+KIT_ITEMS = (
+    'python', 'llvm', 'runtime', 'bin', 'recomp', 'tools', 'data', 'installer',
+    'licenses', 'THIRD_PARTY_NOTICES.md', 'LICENSE', 'totk.ini.example', 'VERSION',
+)
 TEMP_IN_DEST = Path('build-cache', 'work') if WIN else Path('.setup-temp')
 
 
-def version_tag(version):
-    """'1.4.3' -> 'v143': the version name of build_game.py, make_romfs_patches.py and the patch tables."""
+def version_tag(version: str) -> str:
     return 'v' + version.replace('.', '')
 
 
@@ -71,173 +31,194 @@ class Layout:
     root: Path
     dev: bool
     release: str
-    python: Path          # runs the tools
+    python: Path
     tools: Path
     recomp: Path
-    llvm: Path            # llvm-mingw tree; on Linux the tree with bin/clang (a release's, or the system's /usr)
-    deps: Path | None     # include/ and lib/ for the link; None: the system's (Linux dev mode)
-    runtime: Path         # runtime headers and install-side sources
-    runtime_lib: Path     # libtotkrt.a
+    llvm: Path
+    deps: Path | None
+    runtime: Path
+    runtime_lib: Path
     ninja: Path
-    hactool: Path
-    xlate: Path           # totk_xlate.exe; a totk_xlate.id beside it is copied too
-    dlls: tuple = field(default_factory=tuple)
-    shader_list: Path | None = None   # None: dev, read from refs/MacNativeGames through git
+    xlate: Path
+    dlls: tuple[Path, ...] = field(default_factory=tuple)
+    shader_list: Path | None = None
     ini_example: Path | None = None
     temp: Path | None = None
-    sysroot: Path | None = None       # Linux release: what the game links against, instead of the host's
-    runtime_lib_v2: Path | None = None   # libtotkrt-v2.a: the runtime for CPUs without AVX2 (build_game.py --cpu v2)
-    pgo_dir: Path | None = None       # pgo-<v>.profdata (tools/pgo.py); None: no profiles
-    tkmerge: Path | None = None       # totk_tkmerge[.exe] (native .tkcl merger); optional when absent
+    sysroot: Path | None = None
+    runtime_lib_v2: Path | None = None
+    pgo_dir: Path | None = None
+    tkmerge: Path | None = None
 
     @property
-    def clang(self):
+    def clang(self) -> Path:
         return self.llvm / 'bin' / ('clang' + EXE)
 
-    def runtime_lib_for(self, cpu):
-        """The prebuilt runtime library for cpu (v2 or v3). None in dev mode when it was not built: the runtime is
-        then compiled from the sources in runtime/ instead."""
-        lib = self.runtime_lib_v2 if cpu == 'v2' else self.runtime_lib
-        if lib and lib.is_file():
-            return lib
-        return None if self.dev else lib
+    def runtime_lib_for(self, cpu: str) -> Path | None:
+        chosen = self.runtime_lib_v2 if cpu == 'v2' else self.runtime_lib
+        if chosen and chosen.is_file():
+            return chosen
+        return None if self.dev else chosen
 
-    def pgo(self, version):
-        """The execution profile build_game.py --pgo compiles the update's code with, None without one (the game is
-        then built at -O1)."""
-        p = self.pgo_dir / f'pgo-{version_tag(version)}.profdata' if self.pgo_dir else None
-        return p if p and p.is_file() else None
+    def pgo(self, version: str) -> Path | None:
+        if not self.pgo_dir:
+            return None
+        candidate = self.pgo_dir / f'pgo-{version_tag(version)}.profdata'
+        return candidate if candidate.is_file() else None
 
-    def patches(self, version):
-        """The code patch table for recomp/gen.py."""
+    def patches(self, version: str) -> Path:
         return self.recomp / f'patches-{version_tag(version)}.txt'
 
-    def expected(self, version):
-        """The expected hashes of the update."""
+    def expected(self, version: str) -> Path:
         return self.tools / 'data' / f'expected-v{version}.json'
 
-    def missing(self, cpu='v3'):
-        """Paths the steps need that do not exist. cpu picks the runtime library the host will use."""
-        lib = self.runtime_lib_for(cpu)
-        need = [self.python, self.tools / 'extract.py', self.tools / 'ncz.py', self.tools / 'build_game.py',
-                self.tools / 'prepare_shaders.py',
-                self.tools / 'pack_shader_cache.py', self.tools / 'make_romfs_patches.py', self.tools / 'ultrawide_layout.py',
-                self.tools / 'button_icons.py',
-                self.tools / 'fast_quick_menu.py',
-                self.tools / 'vendor' / 'macnativegames' / 'extract_shared_fonts.py',
-                self.recomp / 'gen.py',
-                self.clang,
-                *((self.deps / 'include', self.deps / 'lib') if self.deps else ()), self.runtime, *([lib] if lib else ()),
-                self.ninja, self.hactool,
-                self.xlate, *self.dlls, *(f(v) for v in SUPPORTED for f in (self.patches, self.expected))]
+    def missing(self, cpu: str = 'v3') -> list[str]:
+        """List required kit paths that are absent for the given CPU level."""
+        rt_lib = self.runtime_lib_for(cpu)
+        required: list[Path] = [
+            self.python,
+            self.tools / 'build_game.py',
+            self.tools / 'prepare_shaders.py',
+            self.tools / 'pack_shader_cache.py',
+            self.tools / 'make_romfs_patches.py',
+            self.tools / 'ultrawide_layout.py',
+            self.tools / 'button_icons.py',
+            self.tools / 'fast_quick_menu.py',
+            self.recomp / 'gen.py',
+            self.root / 'installer' / 'core' / 'window.py',
+            self.clang,
+            self.runtime,
+            self.ninja,
+            self.xlate,
+            *self.dlls,
+        ]
+        if self.deps:
+            required.extend([self.deps / 'include', self.deps / 'lib'])
+        if rt_lib:
+            required.append(rt_lib)
+        for ver in SUPPORTED:
+            required.extend([self.patches(ver), self.expected(ver)])
         if self.shader_list:
-            need.append(self.shader_list)
+            required.append(self.shader_list)
         if self.sysroot:
-            need.append(self.sysroot)
-        return [str(p) for p in need if not p.exists()]
+            required.append(self.sysroot)
+        return [str(p) for p in required if not p.exists()]
 
 
-def release_python(root):
-    return root / 'python' / ('python.exe' if WIN else 'bin/python3')
+def release_python(root: Path | str) -> Path:
+    return Path(root) / 'python' / ('python.exe' if WIN else 'bin/python3')
 
 
-def is_release(root):
+def is_release(root: Path | str) -> bool:
     return release_python(root).is_file()
 
 
-def release_layout(root):
-    version = root / 'VERSION'
+def release_layout(root: Path | str) -> Layout:
+    base = Path(root)
+    ver_file = base / 'VERSION'
+    rel = ver_file.read_text(encoding='utf-8').strip() if ver_file.is_file() else 'unknown'
+    dlls = (base / 'bin' / 'SDL3.dll', base / 'bin' / 'libopus-0.dll') if WIN else (base / 'bin' / 'libSDL3.so.0',)
     return Layout(
-        root=root, dev=False,
-        release=version.read_text(encoding='utf-8').strip() if version.is_file() else 'unknown',
-        python=release_python(root),
-        tools=root / 'tools', recomp=root / 'recomp',
-        llvm=root / 'llvm', deps=root / 'runtime' / 'deps', runtime=root / 'runtime',
-        runtime_lib=root / 'runtime' / 'libtotkrt.a',
-        runtime_lib_v2=root / 'runtime' / 'libtotkrt-v2.a',
-        ninja=root / 'bin' / NINJA_NAME, hactool=root / 'bin' / ('hactool' + EXE),
-        xlate=root / 'bin' / ('totk_xlate' + EXE),
-        tkmerge=root / 'bin' / ('totk_tkmerge' + EXE),
-        dlls=(root / 'bin' / 'SDL3.dll', root / 'bin' / 'libopus-0.dll') if WIN else (root / 'bin' / 'libSDL3.so.0',),
-        shader_list=root / 'data' / 'shader_list.tsv', ini_example=root / 'totk.ini.example',
-        pgo_dir=root / 'data',   # a Linux release built with make_release_linux.py --no-pgo carries none
-        # None: the install folder's TEMP_IN_DEST (temp_for). Windows: the rebuild's working state stays with the install
-        # and its build kit. Linux: the AppImage is mounted read-only, and on a Steam Deck /home is often too full for
-        # the generated C while the install folder is on the SD card
+        root=base,
+        dev=False,
+        release=rel,
+        python=release_python(base),
+        tools=base / 'tools',
+        recomp=base / 'recomp',
+        llvm=base / 'llvm',
+        deps=base / 'runtime' / 'deps',
+        runtime=base / 'runtime',
+        runtime_lib=base / 'runtime' / 'libtotkrt.a',
+        runtime_lib_v2=base / 'runtime' / 'libtotkrt-v2.a',
+        ninja=base / 'bin' / NINJA_NAME,
+        xlate=base / 'bin' / ('totk_xlate' + EXE),
+        tkmerge=base / 'bin' / ('totk_tkmerge' + EXE),
+        dlls=dlls,
+        shader_list=base / 'data' / 'shader_list.tsv',
+        ini_example=base / 'totk.ini.example',
+        pgo_dir=base / 'data',
         temp=None,
-        sysroot=None if WIN else root / 'llvm' / 'sysroot')
+        sysroot=None if WIN else base / 'llvm' / 'sysroot',
+    )
 
 
-def dev_layout(root):
-    if not WIN:
-        return dev_layout_posix(root)
-    commit = subprocess.run(['git', '-C', str(root), 'rev-parse', '--short', 'HEAD'], capture_output=True,
-                            text=True).stdout.strip()
-    embed = root / 'build' / 'py314-embed' / 'py' / ('python' + EXE)
-    trees = sorted(p.parent.parent for p in (root / 'toolchain').glob('llvm-mingw-*/llvm-mingw-*/bin/clang' + EXE))
-    deps = root / 'toolchain' / 'deps-mingw'
-    semver = (root / 'VERSION').read_text(encoding='utf-8').strip()
+def _git_short(root: Path) -> str:
+    res = subprocess.run(['git', '-C', str(root), 'rev-parse', '--short', 'HEAD'],
+                         capture_output=True, text=True)
+    return res.stdout.strip() if res.returncode == 0 else ''
+
+
+def dev_layout(root: Path | str) -> Layout:
+    base = Path(root)
+    semver = (base / 'VERSION').read_text(encoding='utf-8').strip()
+    rel = f'{semver}-dev+{_git_short(base) or "unknown"}'
+    if WIN:
+        embed = base / 'build' / 'py314-embed' / 'py' / 'python.exe'
+        llvm_trees = sorted(p.parent.parent for p in (base / 'toolchain').glob('llvm-mingw-*/llvm-mingw-*/bin/clang.exe'))
+        deps = base / 'toolchain' / 'deps-mingw'
+        return Layout(
+            root=base,
+            dev=True,
+            release=rel,
+            python=embed if embed.is_file() else Path(sys.executable),
+            tools=base / 'tools',
+            recomp=base / 'recomp',
+            llvm=llvm_trees[-1] if llvm_trees else base / 'toolchain' / 'llvm-mingw-missing',
+            deps=deps,
+            runtime=base / 'runtime',
+            runtime_lib=base / 'build' / 'install-rtlib' / 'libtotkrt.a',
+            runtime_lib_v2=base / 'build' / 'install-rtlib' / 'libtotkrt-v2.a',
+            ninja=UCRT / 'ninja.exe',
+            xlate=base / 'build' / 'xlate' / 'totk_xlate.exe',
+            tkmerge=base / 'build' / 'tkmerge' / 'totk_tkmerge.exe',
+            dlls=tuple(sorted((deps / 'bin').glob('*.dll'))),
+            shader_list=None,
+            ini_example=base / 'totk.ini.example',
+            temp=base / 'build' / 'install-temp',
+            pgo_dir=base / 'build' / 'pgo',
+        )
+    clang = shutil.which('clang')
+    ninja = shutil.which('ninja')
     return Layout(
-        root=root, dev=True, release=f'{semver}-dev+{commit or "unknown"}',
-        python=embed if embed.is_file() else Path(sys.executable),
-        tools=root / 'tools', recomp=root / 'recomp',
-        llvm=trees[-1] if trees else root / 'toolchain' / 'llvm-mingw-missing', deps=deps,
-        runtime=root / 'runtime', runtime_lib=root / 'build' / 'install-rtlib' / 'libtotkrt.a',
-        runtime_lib_v2=root / 'build' / 'install-rtlib' / 'libtotkrt-v2.a',
-        ninja=UCRT / ('ninja' + EXE), hactool=root / 'toolchain' / 'hactool' / ('hactool' + EXE),
-        xlate=root / 'build' / 'xlate' / ('totk_xlate' + EXE),
-        tkmerge=root / 'build' / 'tkmerge' / ('totk_tkmerge' + EXE),
-        dlls=tuple(sorted((deps / 'bin').glob('*.dll'))),
-        shader_list=None, ini_example=root / 'totk.ini.example', temp=root / 'build' / 'install-temp',
-        pgo_dir=root / 'build' / 'pgo')
+        root=base,
+        dev=True,
+        release=rel,
+        python=Path(sys.executable),
+        tools=base / 'tools',
+        recomp=base / 'recomp',
+        llvm=Path(clang).parent.parent if clang else base / 'toolchain' / 'clang-missing',
+        deps=None,
+        runtime=base / 'runtime',
+        runtime_lib=base / 'build' / 'install-rtlib' / 'libtotkrt.a',
+        runtime_lib_v2=base / 'build' / 'install-rtlib' / 'libtotkrt-v2.a',
+        ninja=Path(ninja) if ninja else base / 'toolchain' / 'ninja-missing',
+        xlate=base / 'build' / 'xlate' / 'totk_xlate',
+        tkmerge=base / 'build' / 'tkmerge' / 'totk_tkmerge',
+        shader_list=None,
+        ini_example=base / 'totk.ini.example',
+        temp=base / 'build' / 'install-temp',
+    )
 
 
-def dev_commit(root):
-    return subprocess.run(['git', '-C', str(root), 'rev-parse', '--short', 'HEAD'], capture_output=True,
-                          text=True).stdout.strip()
+def find(root: Path | str | None = None) -> Layout:
+    base = Path(root or Path(__file__).resolve().parent.parent).resolve()
+    return release_layout(base) if is_release(base) else dev_layout(base)
 
 
-def dev_layout_posix(root):
-    clang, ninja = shutil.which('clang'), shutil.which('ninja')
-    semver = (root / 'VERSION').read_text(encoding='utf-8').strip()
-    return Layout(
-        root=root, dev=True, release=f'{semver}-dev+{dev_commit(root) or "unknown"}',
-        python=Path(sys.executable), tools=root / 'tools', recomp=root / 'recomp',
-        llvm=Path(clang).parent.parent if clang else root / 'toolchain' / 'clang-missing', deps=None,
-        runtime=root / 'runtime', runtime_lib=root / 'build' / 'install-rtlib' / 'libtotkrt.a',
-        runtime_lib_v2=root / 'build' / 'install-rtlib' / 'libtotkrt-v2.a',
-        ninja=Path(ninja) if ninja else root / 'toolchain' / 'ninja-missing',
-        hactool=root / 'toolchain' / 'hactool' / 'hactool', xlate=root / 'build' / 'xlate' / 'totk_xlate',
-        tkmerge=root / 'build' / 'tkmerge' / 'totk_tkmerge',
-        shader_list=None, ini_example=root / 'totk.ini.example', temp=root / 'build' / 'install-temp')
-
-
-def find(root=None):
-    """The layout of root (default: the folder above this package)."""
-    root = Path(root or Path(__file__).resolve().parent.parent).resolve()
-    return release_layout(root) if is_release(root) else dev_layout(root)
-
-
-def uses_kit(layout):
-    """True when the setup installs a build kit (Windows release); dev mode and the Linux AppImage run from where they
-    are."""
+def uses_kit(layout: Layout) -> bool:
     return WIN and not layout.dev
 
 
-def kit_folder(dest):
+def kit_folder(dest: Path | str) -> Path:
     return Path(dest) / KIT
 
 
-def temp_folder(base, dest):
-    """One temp folder per install folder below a shared base (dev mode, --temp), so two installs never share
-    generated files."""
-    # Parent directories differing only in case are separate on POSIX; Windows aliases keep their existing tag.
-    destination = str(dest)
-    tag = hashlib.sha256((destination.lower() if WIN else destination).encode()).hexdigest()[:8]
-    return base / f'{dest.name or "root"}-{tag}'
+def temp_folder(base: Path | str, dest: Path | str) -> Path:
+    target = Path(dest)
+    key = str(target).lower() if WIN else str(target)
+    digest = hashlib.sha256(key.encode('utf-8')).hexdigest()[:8]
+    return Path(base) / f'{target.name or "root"}-{digest}'
 
 
-def temp_for(layout, dest, override=None):
-    """The temp folder of a run on dest: below --temp or the layout's, else TEMP_IN_DEST in the install folder."""
+def temp_for(layout: Layout, dest: Path | str, override: Path | str | None = None) -> Path:
     base = override or layout.temp
-    return temp_folder(Path(base).resolve(), dest) if base else dest / TEMP_IN_DEST
+    return temp_folder(Path(base).resolve(), dest) if base else Path(dest) / TEMP_IN_DEST

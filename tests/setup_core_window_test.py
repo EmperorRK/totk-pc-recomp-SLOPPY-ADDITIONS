@@ -228,7 +228,7 @@ class WindowTest(unittest.TestCase):
         english = json.loads((window.TEXT / 'en.json').read_text(encoding='utf-8'))
         marks = lambda text: sorted(re.findall(r'\{\w+\}', text if isinstance(text, str) else ' '.join(text)))
         files = sorted(f.stem for f in window.TEXT.glob('*.json') if f.stem != 'en')
-        self.assertEqual(files, sorted(f.stem for f in (ROOT / 'installer/text').glob('*.json') if f.stem != 'en'))
+        self.assertEqual(files, ['de', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pt-BR', 'ru', 'vi', 'zh-Hans'])
         for name in files:
             pairs = json.loads((window.TEXT / f'{name}.json').read_text(encoding='utf-8'), object_pairs_hook=list)
             text = dict(pairs)

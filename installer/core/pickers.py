@@ -20,13 +20,13 @@ def folder(title, start=None):
     return _pick(title, start, True)
 
 
-def files(title, start=None):
-    return _pick(title, start, False)
+def files(title, start=None, multiple=True):
+    return _pick(title, start, False, multiple=multiple)
 
 
-def _pick(title, start, folders):
+def _pick(title, start, folders, multiple=True):
     start = str(start) if start and os.path.isdir(start) else None
-    return (_windows if sys.platform == 'win32' else _linux)(title, start, folders)
+    return (_windows if sys.platform == 'win32' else _linux)(title, start, folders, multiple=multiple)
 
 
 def address(title, text, url):
@@ -45,12 +45,13 @@ def address(title, text, url):
 
 # ---- Linux
 
-def _linux(title, start, folders):
+def _linux(title, start, folders, multiple=True):
     start = start or os.path.expanduser('~')
     zenity = ['zenity', '--file-selection', '--title', title, '--filename', start.rstrip('/') + '/', '--separator', '\n']
-    zenity += ['--directory'] if folders else ['--multiple']
-    kdialog = ['kdialog', '--title', title] + (['--getexistingdirectory', start] if folders else
-                                               ['--getopenfilename', start, '--multiple', '--separate-output'])
+    zenity += ['--directory'] if folders else (['--multiple'] if multiple else [])
+    kdialog = ['kdialog', '--title', title] + (
+        ['--getexistingdirectory', start] if folders else
+        (['--getopenfilename', start, '--multiple', '--separate-output'] if multiple else ['--getopenfilename', start]))
     return _desktop(zenity, kdialog)
 
 
@@ -93,7 +94,7 @@ def com_call(this, slot, *args, types=(), result=getattr(ctypes, 'HRESULT', ctyp
     return ctypes.WINFUNCTYPE(result, ctypes.c_void_p, *types)(table[slot])(this, *args)
 
 
-def _windows(title, start, folders):
+def _windows(title, start, folders, multiple=True):
     from ctypes import byref, c_int, c_ulong, c_void_p, c_wchar_p
     ole, shell, user = ctypes.OleDLL('ole32'), ctypes.OleDLL('shell32'), ctypes.WinDLL('user32')
     guid, call = com_guid, com_call
@@ -106,7 +107,8 @@ def _windows(title, start, folders):
                              guid('d57c7288-d4ad-4768-be02-9d969532d960'), byref(dialog))
         options = c_ulong()
         call(dialog, _GET_OPTIONS, byref(options), types=(c_void_p,))
-        call(dialog, _SET_OPTIONS, options.value | _FILE_SYSTEM | (_PICK_FOLDERS if folders else _MULTIPLE), types=(c_ulong,))
+        flags = _FILE_SYSTEM | (_PICK_FOLDERS if folders else (_MULTIPLE if multiple else 0))
+        call(dialog, _SET_OPTIONS, options.value | flags, types=(c_ulong,))
         call(dialog, _SET_TITLE, title, types=(c_wchar_p,))
         if start:
             item = c_void_p()
