@@ -145,6 +145,13 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Companion, every armor piece says how to get it:** three cards under Outfits had no source. ZGW's Hylian Royal Hood
   now says that Cece in Hateno Village makes it from the Hylian Hood, with a hint when you carry one. The Zora Armor links
   to its quest, and the Lightning Helm names the Yiga training that has it as a prize.
+- **Smoother shadows on faces and legs:** *Detailed character shadows* no longer draws the nose's shadow as jagged
+  pieces, bands down the shins or a crisp shadow with a haze beside it. The chin's shadow reaches the neck, and on skin
+  the game's own coarse shadow no longer shows beside the ray-traced one.
+- **No more shade from a cave under your feet:** with ray tracing on, hidden parts of a cave could darken the ground and
+  characters above it, as on the hill at the Hateno shrine.
+- **No more black patches in the grass** with ray tracing on: grass some way off is drawn as flat cards, and the rays took
+  them for walls. Leaving plants out of the ray tracing scene also saves graphics card time in grassy places.
 
 ## 1.9.1 — 2026-12-25
 
