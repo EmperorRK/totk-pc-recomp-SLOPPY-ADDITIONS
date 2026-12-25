@@ -27,6 +27,7 @@
 #include "host.h"
 #include "input.h"
 #include "look_presets.h"
+#include "low_latency.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
 #include "present_pixels.h"
@@ -156,6 +157,8 @@ double gfx_window_refresh_hz(void) { return plat_cas32(&g_rate_mhz, 0, 0) / 1000
 
 // ---- swapchain and present state (g_pl)
 static PlatRMutex g_pl;
+void vk_present_lock(void) { plat_rmutex_lock(&g_pl); }
+void vk_present_unlock(void) { plat_rmutex_unlock(&g_pl); }
 static VkSwapchainKHR g_sc;
 static VkFormat g_sc_fmt;
 static int g_sc_hdr;                        // HDR10 (TOTK_HDR, vk_hdr.c): PQ code values in Rec. 2020
@@ -180,12 +183,11 @@ static VmaAllocation g_cap_alloc;
 static uint8_t *g_cap_ptr;
 static VkDeviceSize g_cap_size;
 static int g_cap_w, g_cap_h, g_cap_valid;
-// vk_present_blit submitted the blits of swapchain images g_flip_idx[0 .. g_flip_n), oldest first; vk_present_flip
-// presents the oldest. Two only with frame generation's pair (vk_present_blit_pair): the generated picture, then the
-// game's frame.
+// Swapchain images whose blit is submitted and whose present is not, oldest first. Two only with frame generation's pair
+// (vk_present_blit_pair): the generated picture, then the game's frame.
+typedef struct { uint32_t image; int generated; uint64_t frame; } Flip;
+static Flip g_flip[2];
 static int g_flip_n;
-static uint32_t g_flip_idx[2];
-static int g_flip_gen[2];          // that blit shows a generated picture: its present carries no present ID
 static volatile int64_t g_shown;   // presents queued since the start (gfx_presents_shown)
 static int g_overlay_on;           // the pair's generated picture laid the menu out: the game's frame draws it again
 static int g_fg_images = -1;       // the swapchain was built with frame generation's extra image (build_swapchain)
@@ -215,8 +217,6 @@ unsigned gfx_window_focus_messages(void) { return (unsigned)g_focus_msgs; }
 
 // Present path (g_pl held): a settings change (cfg_version) reaches the window thread, which applies a changed size or
 // fullscreen; a changed TOTK_VK_PRESENT rebuilds the swapchain at this present.
-static void reflex_apply_locked(void);
-
 // Hide lens flare (TOTK_HIDE_LENS_FLARE, Lighting tab): the patch set hide_lens_flare (recomp/patches-v121.txt) keeps
 // the game's own "lens flare off" request set; rt_patches_init gives it the saved value, this follows the menu.
 static void lens_flare_live(void) {
@@ -251,7 +251,7 @@ static void window_settings_live(void) {
     unsigned v = cfg_version();
     // Every present: Reflex follows the frame limit, and with fps_limit = display the window measures the monitor's
     // rate after the swapchain is made, with no settings change to announce it. Unchanged, it returns at once.
-    if (started) reflex_apply_locked();
+    if (started) low_latency_follow();
     if (started && v == seen) return;
     seen = v;
     res_fov_live();
@@ -278,216 +278,8 @@ static void window_settings_live(void) {
     // frame_gen switched in the menu: the swapchain is built again with its image count
     if (started && g_fg_images >= 0 && (vk_fg_engine() != VK_FG_OFF) != g_fg_images) plat_xchg32(&g_dirty, 1);
     if (started) gfx_window_apply_settings();
-    reflex_apply_locked();
     started = 1;
 }
-
-// ---- NVIDIA Reflex Low Latency (VK_NV_low_latency2)
-static PFN_vkSetLatencySleepModeNV g_reflex_set_mode;
-static PFN_vkLatencySleepNV g_reflex_sleep;
-static PFN_vkSetLatencyMarkerNV g_reflex_marker;
-static VkSemaphore g_reflex_sem;
-static uint64_t g_reflex_val;
-// Present IDs (VK_KHR_present_id, VK_NV_low_latency2): each frame gets its ID once, when the game acquires its window
-// texture (SIMULATION_START, vk_reflex_frame_begin), and the frame carries it to its input sample, its submissions
-// (vk_reflex_submit_id: the game thread's current frame, or the frame a replay or present thread set for the work it
-// does) and its present (PresentJob.pid, vk_reflex_present_frame, flip_locked), so the driver can match every marker
-// of a frame to the present of that frame.
-static uint64_t g_reflex_frame_next;            // the last ID handed out
-static uint64_t g_reflex_frame;                 // the frame the game simulates now
-static _Thread_local uint64_t t_reflex_submit;  // the frame whose work this thread submits; 0: g_reflex_frame
-static uint64_t g_blit_pid, g_flip_pid[2];      // the frame of the blit being made and of each present waiting (g_pl)
-static uint64_t g_last_pid;                     // the last present ID presented (g_pl): present IDs only go up
-static int g_reflex_mode = -1;   // 0=off, 1=on, 2=boost
-static uint32_t g_reflex_min_us = 1;
-
-static int reflex_mode_from_cfg(void) {
-    const char *v = cfg_value("TOTK_REFLEX");
-    if (!v || !strcmp(v, "off") || !strcmp(v, "0")) return 0;
-    if (!strcmp(v, "boost") || !strcmp(v, "2")) return 2;
-    return 1;
-}
-
-static void reflex_apply_locked(void) {
-    VkCtx *c = vk_ctx();
-    if (!c || !c->has_nv_reflex || !g_sc) return;
-    if (!g_reflex_set_mode) {
-        g_reflex_set_mode = (PFN_vkSetLatencySleepModeNV)vkGetDeviceProcAddr(c->device, "vkSetLatencySleepModeNV");
-        g_reflex_sleep = (PFN_vkLatencySleepNV)vkGetDeviceProcAddr(c->device, "vkLatencySleepNV");
-        g_reflex_marker = (PFN_vkSetLatencyMarkerNV)vkGetDeviceProcAddr(c->device, "vkSetLatencyMarkerNV");
-    }
-    if (!g_reflex_set_mode) return;
-    if (!g_reflex_sem) {
-        VkSemaphoreTypeCreateInfo ti = {
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
-            .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
-            .initialValue = 0
-        };
-        VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &ti};
-        if (vkCreateSemaphore(c->device, &si, NULL, &g_reflex_sem) != VK_SUCCESS) return;
-    }
-    int mode = reflex_mode_from_cfg();
-    uint32_t min_us = 0;
-    // The driver's sleep holds frames to the same rate as the pacer (frame_rate.c frame_step_limit_hz): the setting,
-    // the monitor's rate for fps_limit = display, 60 without the real-time step. cfg_int would read "display" as the
-    // setting's default, 60, and Reflex would hold a 144 Hz monitor to 60 fps.
-    double hz = frame_step_limit_hz();
-    if (hz > 0) min_us = (uint32_t)(1e6 / hz);
-    if (mode == g_reflex_mode && min_us == g_reflex_min_us) return;
-    g_reflex_mode = mode;
-    g_reflex_min_us = min_us;
-    VkLatencySleepModeInfoNV mi = {
-        .sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV,
-        .lowLatencyMode = mode > 0 ? VK_TRUE : VK_FALSE,
-        .lowLatencyBoost = mode == 2 ? VK_TRUE : VK_FALSE,
-        .minimumIntervalUs = min_us
-    };
-    VkResult r = g_reflex_set_mode(c->device, g_sc, &mi);
-    rt_log("REFLEX: NVIDIA Reflex Low Latency -> %s (minInterval=%u us, VK_NV_low_latency2=%s)",
-           mode == 2 ? "ON + BOOST" : mode == 1 ? "ON" : "OFF", min_us, r == VK_SUCCESS ? "OK" : "ERR");
-}
-
-int vk_has_reflex(void) {
-    VkCtx *c = vk_ctx();
-    return c && c->has_nv_reflex;
-}
-
-// TOTK_TRACE=perf, every LAT_EVERY presents: the time from a frame's start (its window texture acquired) to its
-// present call on the host, with Reflex off or on, and with Reflex on the driver's own reports of the same frames
-// (vkGetLatencyTimingsNV): how many came back with every marker matched to their present, and their simulation start
-// to GPU render end. The frame's start is kept by its ID, so it also shows that a present carries its frame's ID.
-#define LAT_RING 64
-#define LAT_EVERY 600
-static struct { uint64_t id, start_ns; } g_lat_start[LAT_RING];
-static struct { uint64_t n, ns, presents; } g_lat;
-static PFN_vkGetLatencyTimingsNV g_reflex_timings;
-
-uint64_t vk_reflex_frame_begin(void) {
-    uint64_t id = __atomic_add_fetch(&g_reflex_frame_next, 1, __ATOMIC_RELAXED);
-    __atomic_store_n(&g_reflex_frame, id, __ATOMIC_RELAXED);
-    if (rt_trace & RT_TRACE_PERF) g_lat_start[id % LAT_RING].start_ns = kern_now_ns(), g_lat_start[id % LAT_RING].id = id;
-    return id;
-}
-
-// g_pl held, after the present of frame pid
-static void latency_note(VkCtx *c, uint64_t pid) {
-    if (!(rt_trace & RT_TRACE_PERF) || !pid) return;
-    if (g_lat_start[pid % LAT_RING].id == pid) g_lat.n++, g_lat.ns += kern_now_ns() - g_lat_start[pid % LAT_RING].start_ns;
-    if (++g_lat.presents % LAT_EVERY) return;
-    char drv[200] = "";
-    if (g_reflex_mode > 0 && g_sc) {
-        if (!g_reflex_timings) g_reflex_timings = (PFN_vkGetLatencyTimingsNV)vkGetDeviceProcAddr(c->device, "vkGetLatencyTimingsNV");
-        static VkLatencyTimingsFrameReportNV rep[64];
-        VkGetLatencyMarkerInfoNV gi = {.sType = VK_STRUCTURE_TYPE_GET_LATENCY_MARKER_INFO_NV};
-        if (g_reflex_timings) {
-            g_reflex_timings(c->device, g_sc, &gi);   // the count first
-            if (gi.timingCount > 64) gi.timingCount = 64;
-            for (uint32_t i = 0; i < gi.timingCount; i++)
-                rep[i] = (VkLatencyTimingsFrameReportNV){.sType = VK_STRUCTURE_TYPE_LATENCY_TIMINGS_FRAME_REPORT_NV};
-            gi.pTimings = rep;
-            if (gi.timingCount) g_reflex_timings(c->device, g_sc, &gi);
-            uint32_t full = 0;
-            double sum = 0;
-            for (uint32_t i = 0; i < gi.timingCount; i++) {
-                const VkLatencyTimingsFrameReportNV *r = &rep[i];
-                if (r->simStartTimeUs && r->simEndTimeUs && r->renderSubmitStartTimeUs && r->presentStartTimeUs &&
-                    r->gpuRenderEndTimeUs > r->simStartTimeUs)
-                    full++, sum += (double)(r->gpuRenderEndTimeUs - r->simStartTimeUs);
-            }
-            snprintf(drv, sizeof drv, "; driver reports: %u of %u frames with every marker, simulation start to GPU render "
-                     "end %.2f ms", full, gi.timingCount, full ? sum / full / 1000.0 : 0.0);
-        }
-    }
-    rt_log("reflex: frame start to present %.2f ms over %llu frames (reflex %s%s)%s", g_lat.n ? g_lat.ns / 1e6 / g_lat.n : 0.0,
-           (unsigned long long)g_lat.n, g_reflex_mode == 2 ? "boost" : g_reflex_mode == 1 ? "on" : "off",
-           c->has_amd_antilag ? ", anti-lag on" : "", drv);
-    g_lat.n = g_lat.ns = 0;
-}
-
-uint64_t vk_reflex_frame(void) { return __atomic_load_n(&g_reflex_frame, __ATOMIC_RELAXED); }
-
-void vk_reflex_submit_frame(uint64_t id) { t_reflex_submit = id; }
-
-uint64_t vk_reflex_submit_id(void) { return t_reflex_submit ? t_reflex_submit : vk_reflex_frame(); }
-
-// The present thread, before the blit of frame id: the present of that blit carries id.
-void vk_reflex_present_frame(uint64_t id) {
-    // g_blit_pid feeds flip_locked's VkPresentIdKHR (Reflex) and latency_note (TOTK_TRACE=perf); with neither, the
-    // present skips the lock
-    VkCtx *c = vk_ctx();
-    if (!vk_has_reflex() && !(c && c->has_amd_antilag) && !(rt_trace & RT_TRACE_PERF)) return;
-    plat_rmutex_lock(&g_pl);
-    g_blit_pid = id;
-    plat_rmutex_unlock(&g_pl);
-}
-
-void vk_reflex_marker(int marker, uint64_t pid) {
-    VkCtx *c = vk_ctx();
-    if (!c || !c->has_nv_reflex || !g_reflex_marker || g_reflex_mode <= 0 || !g_sc || !pid) return;
-    plat_rmutex_lock(&g_pl);
-    if (g_sc && g_reflex_marker) {
-        VkSetLatencyMarkerInfoNV mi = {
-            .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
-            .presentID = pid,
-            .marker = (VkLatencyMarkerNV)marker
-        };
-        g_reflex_marker(c->device, g_sc, &mi);
-    }
-    plat_rmutex_unlock(&g_pl);
-}
-
-void vk_reflex_sleep(void) {
-    VkCtx *c = vk_ctx();
-    if (!c || !c->has_nv_reflex || !g_reflex_sleep || !g_reflex_sem || g_reflex_mode <= 0 || !g_sc) return;
-    uint64_t val = __atomic_add_fetch(&g_reflex_val, 1, __ATOMIC_RELAXED);
-    VkLatencySleepInfoNV si = {
-        .sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_INFO_NV,
-        .signalSemaphore = g_reflex_sem,
-        .value = val
-    };
-    // vkLatencySleepNV uses the swapchain, which Vulkan wants externally synchronised with the acquire and the present
-    // (they run under g_pl on the present thread). The wait for the semaphore stays outside the lock.
-    VkResult r = VK_ERROR_INITIALIZATION_FAILED;
-    plat_rmutex_lock(&g_pl);
-    if (g_sc) r = g_reflex_sleep(c->device, g_sc, &si);
-    plat_rmutex_unlock(&g_pl);
-    if (r == VK_SUCCESS) {
-        VkSemaphoreWaitInfo wi = {
-            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
-            .semaphoreCount = 1,
-            .pSemaphores = &g_reflex_sem,
-            .pValues = &val
-        };
-        vkWaitSemaphores(c->device, &wi, 100000000ULL);
-    }
-}
-
-// ---- AMD Anti-Lag 2 (VK_AMD_anti_lag)
-static PFN_vkAntiLagUpdateAMD g_antilag_update;
-
-// The INPUT call runs on the game thread (nvnWindowAcquireTexture), the PRESENT call on the present thread (flip_one,
-// g_pl held): both carry the frame's ID, as the spec asks of a frame's two calls. The first call of either thread loads
-// the entry point; the atomics keep that load race-free.
-static void antilag_update(VkAntiLagStageAMD stage, uint64_t frame) {
-    VkCtx *c = vk_ctx();
-    if (!c || !c->has_amd_antilag || !frame) return;
-    PFN_vkAntiLagUpdateAMD fn = __atomic_load_n(&g_antilag_update, __ATOMIC_ACQUIRE);
-    if (!fn) {
-        fn = (PFN_vkAntiLagUpdateAMD)vkGetDeviceProcAddr(c->device, "vkAntiLagUpdateAMD");
-        if (!fn) return;
-        __atomic_store_n(&g_antilag_update, fn, __ATOMIC_RELEASE);
-    }
-    // the driver holds frames to the pacer's frame limit, as Reflex's minimum interval does (0: no limit known)
-    double hz = frame_step_limit_hz();
-    VkAntiLagPresentationInfoAMD pi = {
-        .sType = VK_STRUCTURE_TYPE_ANTI_LAG_PRESENTATION_INFO_AMD, .stage = stage, .frameIndex = frame};
-    VkAntiLagDataAMD d = {.sType = VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD, .mode = VK_ANTI_LAG_MODE_ON_AMD,
-                          .maxFPS = hz > 0 ? (uint32_t)(hz + 0.5) : 0, .pPresentationInfo = &pi};
-    fn(c->device, &d);
-}
-
-void vk_antilag_input(uint64_t frame) { antilag_update(VK_ANTI_LAG_STAGE_INPUT_AMD, frame); }
-void vk_antilag_present(uint64_t frame) { antilag_update(VK_ANTI_LAG_STAGE_PRESENT_AMD, frame); }
 
 // ---- swapchain
 static const char *g_present_got = "";   // the TOTK_VK_PRESENT value of the mode the swapchain got; "" before one
@@ -504,7 +296,6 @@ static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd) {
     // Enough for every mode the spec has; the driver decides the order, so a small fixed buffer could silently drop the
     // one that was asked for (adaptive was missed this way on a surface that listed it past the sixteenth entry).
     VkPresentModeKHR m[32];
-    uint32_t total = n;
     if (n > 32) n = 32;
     if (n) vkGetPhysicalDeviceSurfacePresentModesKHR(pd, g_surface, &n, m);
     VkPresentModeKHR got = VK_PRESENT_MODE_FIFO_KHR;
@@ -534,42 +325,22 @@ static void exclusive_lost(void) {
     plat_xchg32(&g_dirty, 1);
 }
 
-// Queues the present of the oldest blit vk_present_blit left waiting (g_pl held).
+// Queues the present of the oldest blit left waiting (g_pl held).
 static void flip_one(void) {
     if (!g_flip_n) return;
-    uint32_t idx = g_flip_idx[0];
-    uint64_t frame_pid = g_flip_pid[0];
-    int generated = g_flip_gen[0];
-    g_flip_idx[0] = g_flip_idx[1], g_flip_pid[0] = g_flip_pid[1], g_flip_gen[0] = g_flip_gen[1];
+    const Flip f = g_flip[0];
+    g_flip[0] = g_flip[1];
     g_flip_n--;
     if (!g_sc) return;
-    VkCtx *c = vk_ctx();
-    uint64_t pid = 0;
-    VkPresentIdKHR pid_info = {0};
-    // A generated picture goes out between two frames whose IDs follow each other: no ID is left for it, and the
-    // game's frame after it keeps the one its markers were set with (the rule of PR #1089)
-    int with_id = c && c->has_nv_reflex && !generated;
-    if (with_id) {
-        // The frame's own ID; a present without one (a probe, a skipped frame's neighbour) takes the next free value,
-        // as present IDs must grow on a swapchain
-        pid = frame_pid > g_last_pid ? frame_pid : g_last_pid + 1;
-        g_last_pid = pid;
-        pid_info.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR;
-        pid_info.swapchainCount = 1;
-        pid_info.pPresentIds = &pid;
-        vk_reflex_marker(4, pid);   // VK_LATENCY_MARKER_PRESENT_START_NV
-    }
-    if (!generated) vk_antilag_present(frame_pid);
-    VkPresentInfoKHR pi = {.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-                           .pNext = with_id ? &pid_info : NULL,
-                           .waitSemaphoreCount = 1,
-                           .pWaitSemaphores = &g_render_done[idx], .swapchainCount = 1, .pSwapchains = &g_sc,
-                           .pImageIndices = &idx};
+    const uint64_t id = low_latency_present_begin(f.frame, f.generated);
+    const VkPresentIdKHR with_id = {.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR, .swapchainCount = 1, .pPresentIds = &id};
+    const VkPresentInfoKHR what = {.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .pNext = id ? &with_id : NULL,
+                                   .waitSemaphoreCount = 1, .pWaitSemaphores = &g_render_done[f.image],
+                                   .swapchainCount = 1, .pSwapchains = &g_sc, .pImageIndices = &f.image};
     vk_queue_lock();
-    VkResult r = vkQueuePresentKHR(c->gfx_queue, &pi);
+    const VkResult r = vkQueuePresentKHR(vk_ctx()->gfx_queue, &what);
     vk_queue_unlock();
-    if (with_id) vk_reflex_marker(5, pid);   // VK_LATENCY_MARKER_PRESENT_END_NV
-    if (c && !generated) latency_note(c, pid ? pid : frame_pid);
+    low_latency_present_end(f.frame, id, f.generated);
     vk_device_fault_report(r);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) plat_xchg32(&g_dirty, 1);
     if (r == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) exclusive_lost();
@@ -610,6 +381,7 @@ static void destroy_swapchain_locked(VkCtx *c) {
         g_sc_img[i] = VK_NULL_HANDLE;
     }
     g_sc_n = 0;
+    low_latency_swapchain(VK_NULL_HANDLE);
     release_exclusive(c);
     if (g_sc) vkDestroySwapchainKHR(c->device, g_sc, NULL);
     g_sc = VK_NULL_HANDLE;
@@ -760,10 +532,7 @@ static int build_swapchain(void) {
             said = g_sc_n, rt_log("gfx: swapchain of %u images (minimum %u; one more for frame generation's pair)", g_sc_n,
                                   caps.minImageCount);
     }
-    // The Reflex sleep mode belongs to the swapchain: a new one (resize, fullscreen, out of date) starts with low
-    // latency off, so the mode is set on it again even though the setting did not change.
-    g_reflex_mode = -1;
-    reflex_apply_locked();
+    low_latency_swapchain(g_sc);
     return 1;
 }
 
@@ -1213,9 +982,7 @@ static int present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w,
     __atomic_store_n(&g_src[slot].tl_after, vk_sync_issued() + 1, __ATOMIC_RELAXED);
     __atomic_store_n(&g_src[slot].busy, 1, __ATOMIC_RELEASE);
     if (g_flip_n == 2) flip_one();   // (not reached: every blit but a pair's second flushes the waiting ones)
-    g_flip_pid[g_flip_n] = g_blit_pid;   // the frame this blit shows (vk_reflex_present_frame)
-    g_flip_gen[g_flip_n] = pair == 1;
-    g_flip_idx[g_flip_n++] = idx;
+    g_flip[g_flip_n++] = (Flip){idx, pair == 1, low_latency_blit_frame()};
     done = 1;
     if (!defer) flip_locked();
     g_frame++;
@@ -1322,11 +1089,7 @@ void gfx_window_release_vk(void) {
         vk_hdr_release();
         vk_contact_release();
         vk_scene_release();
-        if (g_reflex_sem) {
-            vkDestroySemaphore(c->device, g_reflex_sem, NULL);
-            g_reflex_sem = VK_NULL_HANDLE;
-        }
-        g_reflex_mode = -1;
+        low_latency_release();
         free_capture();
         frame_ring_free(&g_thumbs);
         frame_ring_free(&g_video);

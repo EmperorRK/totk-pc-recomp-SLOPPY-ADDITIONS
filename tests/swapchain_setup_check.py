@@ -50,6 +50,7 @@ static void vkDestroySemaphore(int device, int sem, void *alloc) {
 static void vkDestroyImageView(int device, int view, void *alloc) { assert(view > 0); --views; }
 static void vkDestroySwapchainKHR(int device, int sc, void *alloc) { assert(sc && released == 1); destroyed++; }
 // Exclusive fullscreen goes back while the swapchain is still alive
+static void low_latency_swapchain(int sc) { assert(!sc && !destroyed); }
 static void release_exclusive(VkCtx *c) { assert(g_sc && !destroyed); released++; }
 
 PRODUCTION
