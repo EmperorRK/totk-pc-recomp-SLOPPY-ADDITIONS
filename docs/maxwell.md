@@ -450,7 +450,11 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     records such a draw as runs of pieces (triangles joined through shared vertex indices), with a colour-only
     by-region barrier before each run whose bounds meet an earlier piece's. **Fixed with the feedback-loop layout.**
     Without it (`TOTK_FEEDBACK` restarts the pass instead) nothing is split, and the pieces of one draw stay
-    unordered: **open** on such GPUs. With `hwrt` on the draw is not split either (the scene capture keeps transform feedback active around it).
+    unordered: **open** on such GPUs. With `hwrt` on, draws are split too, also inside the scene
+    capture's transform feedback, which allows barriers and appends the runs in order.
+    The foot of a lava fall (`FldObj_DeathMtLavaFall_B_06`, fragment shader d924b49c451e7047) blends the same way while
+    it writes depth, and its three pieces swapped in squares on an RTX 4090 and an RX 9060 XT. `feedback_split` therefore
+    also takes depth-writing draws of at most 1,024 triangles and 8 runs; cave and terrain meshes are over that and stay whole.
     On AMD every barrier inside a pass waits for the GPU to drain, so `feedback_split = auto` stops splitting at
     256 barriers a frame there (`vk_exec_draw.c` `feedback_split_budget`): by mossy Zonai walls a frame records 3,000
     to 4,000, which cost a Radeon RX 6600 about 30 ms a frame at 2496x1404 (issue #195). Decals past the limit stay

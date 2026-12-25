@@ -316,6 +316,8 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_WATER_CLARITY", kGfxCostWater},
     {"TOTK_WATER_TINT", kGfxCostWater},
     {"TOTK_WATER_CAUSTICS", kGfxCostWater},
+    {"TOTK_WATER_FOAM", kGfxCostWater},
+    {"TOTK_WATER_GLOW", kGfxCostWater},
     {"TOTK_WATER_RAIN", kGfxCostWater},
     {"TOTK_WATER_TINT_COLOR", kGfxCostWaterParam},
     {"TOTK_WORLD_LIGHTS", kGfxCostWorldLights},

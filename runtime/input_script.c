@@ -24,6 +24,8 @@
 #include "spawner.h"
 #include "teleport.h"
 #include "true_pause.h"
+#include "vk_itemtype.h"
+#include "vk_matlayer.h"
 
 static const struct { const char *name; int bit; } button_names[] = {   // recordings list the buttons in this order
     {"A", B_A}, {"B", B_B}, {"X", B_X}, {"Y", B_Y}, {"LCLICK", B_STICK_L}, {"RCLICK", B_STICK_R}, {"L", B_L}, {"R", B_R}, {"ZL", B_ZL},
@@ -75,15 +77,27 @@ static void do_set(const Line *l) {
     char key[80], value[96];
     if (setting(rest_of(l), key, value)) cfg_set(key, value);
 }
+static int gloss(const char *rest, float *share) {   // <type of item> <percent>; the type, or -1
+    char type[32];
+    long percent;
+    if (sscanf(rest, "%31s %ld", type, &percent) != 2) return -1;
+    *share = (float)percent / 100;
+    return vk_itemtype_key_of(type);
+}
+static void do_gloss(const Line *l) {
+    float share;
+    int type = gloss(rest_of(l), &share);
+    vk_matlayer_type_set(type, share);
+}
 
-enum { TEXT = -1, SETTING = -2 };   // what must follow a word, when it is not that many numbers
+enum { TEXT = -1, SETTING = -2, GLOSS = -3 };   // what must follow a word, when it is not that many numbers
 static const struct { const char *word; void (*once)(const Line *); int needs; const char *what; } words[] = {
     {"MOUSE", do_mouse, 2, "x y"}, {"WHEEL", do_wheel, 1, "notches"},
     {"TELEPORT", do_teleport, 3, "x y z"}, {"CAMERA", do_camera, 6, "x y z and the target's x y z"},
     {"GOTO", do_goto, 3, "east north height"}, {"PAUSE", do_pause, 0, ""}, {"FLIGHT", do_flight, 0, ""},
     {"QUICKSAVE", do_save, 0, ""}, {"QUICKLOAD", do_load, 0, ""},
     {"SPAWN", do_spawn, TEXT, "an actor"}, {"ACTOR", do_actor, TEXT, "an actor"}, {"SET", do_set, SETTING, "key=value or <setting> <value>"},
-    {"PATH", do_path, 0, ""}, {"ANIM", do_anim, 0, ""}, {"CHEAT", do_cheat, 0, ""}};
+    {"PATH", do_path, 0, ""}, {"ANIM", do_anim, 0, ""}, {"GLOSS", do_gloss, GLOSS, "<type> <percent>"}, {"CHEAT", do_cheat, 0, ""}};
 
 static int numbers(const char *s, double *v, int room) {
     int n = 0;
@@ -98,6 +112,7 @@ static int numbers(const char *s, double *v, int room) {
 static int read_line(char *s, int number, Line *l) {
     char word[32], key[80], value[96];
     double when, v[7] = {0};
+    float share;
     int used = 0;
     s[strcspn(s, "#\r\n")] = 0;
     for (size_t n = strlen(s); n && isspace((unsigned char)s[n - 1]);) s[--n] = 0;
@@ -118,7 +133,8 @@ static int read_line(char *s, int number, Line *l) {
         const int needs = words[i].needs;
         l->once = words[i].once;
         // More numbers are no mistake: a recording gives MOUSE and WHEEL a length like all others
-        int right = needs == TEXT ? *rest != 0 : needs == SETTING ? setting(rest, key, value) : n >= needs;
+        int right = needs == TEXT ? *rest != 0 : needs == SETTING ? setting(rest, key, value)
+                    : needs == GLOSS ? gloss(rest, &share) >= 0 : n >= needs;
         if (!right) rt_log("input: script line %d: %s needs %s", number, word, words[i].what);
         return right;
     }

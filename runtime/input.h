@@ -119,6 +119,7 @@ void freecam_warp_guest(struct Cpu *c);    // freecam.c: moves Link to the free 
 enum { FREECAM_OFF, FREECAM_MOVE, FREECAM_LOCK };   // locked: it stays where it is and Link moves again
 int freecam_available(void);   // game 1.2.1 or 1.4.3 with the freecam patch set on
 int freecam_state(void);
+unsigned freecam_flight(void);  // counts up each time it goes from off to on; 0 before the first time
 void freecam_set_state(int state);
 void freecam_switch(void);     // off to move, then move and lock in turns (freecam_cycle: move, lock, off), with a note; logs
 int  freecam_leave(void);      // off from move or lock; 0 when it is off already

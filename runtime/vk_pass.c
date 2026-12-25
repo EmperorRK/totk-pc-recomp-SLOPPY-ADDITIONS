@@ -1,6 +1,7 @@
 // The pass layer: recognition of TotK's render passes and the table of effect hooks (vk_pass.h).
 #include "vk_pass.h"
 #include "vk_post.h"
+#include "vk_itemtype.h"
 #include "vk_matlayer.h"
 #include "vk_color_grade.h"
 #include "vk_dlaa.h"
@@ -202,6 +203,8 @@ const VkFxHook vk_fx_hooks[VK_FX_HOOKS] = {
                          .draw = dlaa_draw, .scan_draw = dlaa_scan_draw},
     [VK_FX_HOOK_CEL] = {.name = "cel shading", .draw = cel_draw},
     [VK_FX_HOOK_MATL] = {.name = "material layer", .draw = vk_matlayer_draw, .scan_draw = vk_matlayer_scan_draw},
+    // After the material layer: it changes the shader that row gave a marked draw, and marks only what has no mark
+    [VK_FX_HOOK_ITEMTYPE] = {.name = "gloss per type of item", .draw = vk_itemtype_draw},
     [VK_FX_HOOK_CHAR_SUN] = {.name = "character sun shadows", .draw = vk_hwrt_char_draw},
     [VK_FX_HOOK_TONEMAP] = {.name = "tonemap mark", .draw = vk_scene_tonemap_draw},
     // The game's tonemap draw renders into a stand-in, graded before the HUD once its pass ends (SDR only).

@@ -57,6 +57,8 @@ int bench_flight_toggle(void) { act("flight;"); return 1; }
 void quicksave_request(int load) { act("quick %d;", load); }
 void freecam_path_command(const char *s) { act("path %s;", s); }
 void anim_command(const char *s) { act("anim %s;", s); }
+int vk_itemtype_key_of(const char *key) { return !strcmp(key, "wood") ? 7 : !strcmp(key, "armor") ? 0 : -1; }
+void vk_matlayer_type_set(int type, float gloss) { act("gloss %d %g;", type, gloss); }
 int spawner_command(const char *s) { act("spawn %s;", s); return strncmp(s, "Bad", 3) != 0; }
 int actor_tools_command(const char *s) { act("actor %s;", s); return 1; }
 int player_cheats_command(const char *s) { act("cheat %s;", s + strspn(s, " ")); return 1; }
@@ -77,7 +79,7 @@ static void at_ms(double t) { clock_us = (int64_t)(t * 1000); play(); }
 static const char script[] = "\xef\xbb\xbf" "10 A\r\n 20 ZL 2 # comment\n# whole line\n\n30 LSTICK -5 70000 3\n31 RSTICK 6 -7\n40 MOUSE 100 -50 9\n40.6 MOUSE 20 5\n41 MOUSE 3 0\n"
     "50 WHEEL -2\n50 MINUS 2\n60 NOPE\n60 LSTICK 5\n60 TELEPORT 1 2\n60 WHEEL\n60 SPAWN\n60 SET x\n-3 B\nfoo A\n70 QUICKSAVE\n71 QUICKLOAD\n72 PAUSE\n73 FLIGHT\n"
     "74 SPAWN Enemy_A count=3 far\n75 ACTOR freeze Bird 1 2\n76 PATH play 1 2 # way\n77 ANIM play  Dance\n78 CHEAT life 5\n79 SET fov=2\n80 SET totk_Sharp 0.5\n81 GOTO 1.5 -2 3\n"
-    "82 TELEPORT 1 2 3.5\n83 CAMERA 1 2 3 4 5 6\n84 SPAWN Bad\n85 PLUS 0\n1000 X 5000\n@0 Y 10\n@100 A 50.5\n@200 LSTICK 1 2\n@300 GOTO 9 9 9\n@400 LSTICK 5 5 100\n@450 LSTICK 6 6\n@600 SET a_b = c\n";
+    "82 TELEPORT 1 2 3.5\n83 CAMERA 1 2 3 4 5 6\n83 GLOSS wood -45\n83 GLOSS armor 100\n60 GLOSS jelly 5\n60 GLOSS wood\n84 SPAWN Bad\n85 PLUS 0\n1000 X 5000\n@0 Y 10\n@100 A 50.5\n@200 LSTICK 1 2\n@300 GOTO 9 9 9\n@400 LSTICK 5 5 100\n@450 LSTICK 6 6\n@600 SET a_b = c\n";
 
 int main(int argc, char **argv) {
     (void)argc;
@@ -85,7 +87,7 @@ int main(int argc, char **argv) {
     write_file(script_path, script);
     int32_t m[2];
     at_tick(9); CHECK(!b && l[0] == 1 && r[1] == 4);
-    CHECK(strstr(told, "line 12: unknown button NOPE") && strstr(told, "LSTICK needs x y") && strstr(told, "TELEPORT needs x y z") && strstr(told, "WHEEL needs") && strstr(told, "SPAWN needs an actor") && strstr(told, "SET needs key=value"));
+    CHECK(strstr(told, "line 12: unknown button NOPE") && strstr(told, "LSTICK needs x y") && strstr(told, "TELEPORT needs x y z") && strstr(told, "WHEEL needs") && strstr(told, "SPAWN needs an actor") && strstr(told, "GLOSS needs <type> <percent>") && strstr(told, "SET needs key=value"));
     at_tick(10); CHECK(b == 1ull << B_A && l[0] == 1 && l[1] == 2 && strstr(told, "input: script frame 0 tick 10: A\n"));
     at_tick(13); CHECK(b == 1ull << B_A && !*told); at_tick(14); CHECK(!b);
     at_tick(21); CHECK(b == 1ull << B_ZL); at_tick(22); CHECK(!b);
@@ -99,7 +101,7 @@ int main(int argc, char **argv) {
     at_tick(70); DID("quick 0;"); at_tick(71); DID("quick 1;"); at_tick(72); DID("pause;"); at_tick(73); DID("flight;");
     at_tick(74); DID("spawn Enemy_A count=3 far;"); at_tick(75); DID("actor freeze Bird 1 2;"); at_tick(76); DID("path play 1 2;"); at_tick(77); DID("anim play  Dance;");
     at_tick(78); DID("cheat life 5;"); at_tick(80); DID("set TOTK_FOV=2;set TOTK_SHARP=0.5;"); at_tick(81); DID("goto 1.5 -2 3;");
-    at_tick(83); DID("teleport 1 2 3.5;camera 1 2 3 4 5 6;"); at_tick(84); DID("spawn Bad;"); CHECK(strstr(told, "refused SPAWN Bad"));
+    at_tick(83); DID("teleport 1 2 3.5;camera 1 2 3 4 5 6;gloss 7 -0.45;gloss 0 1;"); at_tick(84); DID("spawn Bad;"); CHECK(strstr(told, "refused SPAWN Bad"));
     at_tick(88); CHECK(b == 1ull << B_PLUS); at_tick(90); CHECK(!b && !*did);
     at_tick(1000); CHECK(b == 1ull << B_X);
     at_ms(0); CHECK(b == 1ull << B_Y); at_ms(9.9); CHECK(b == 1ull << B_Y); at_ms(10); CHECK(!b);   // the clock ends what went by ticks
@@ -138,7 +140,7 @@ int main(int argc, char **argv) {
     snprintf(script_path, sizeof script_path, "%s.txt", argv[1]); snprintf(record_path, sizeof record_path, "%s.rec", argv[1]);
     seed = strtoull(argv[2], NULL, 10) * 7919;
     static const char *const lines[] = {"A", "ZR 9", "PLUS 0.5", "LSTICK 100 -200", "RSTICK -32767 5 30", "MOUSE 4 -5", "MOUSE 1000 2000 3", "WHEEL 2", "WHEEL -1", "TELEPORT 1 2 3",
-        "CAMERA 1 2 3 4 5 6.5", "GOTO 5 6 7", "PAUSE", "FLIGHT", "QUICKSAVE", "QUICKLOAD", "SPAWN A b=1", "SPAWN Bad", "ACTOR log X", "PATH play", "ANIM stop", "CHEAT heal", "SET a=b", "SET TOTK_X y",
+        "CAMERA 1 2 3 4 5 6.5", "GOTO 5 6 7", "PAUSE", "FLIGHT", "QUICKSAVE", "QUICKLOAD", "SPAWN A b=1", "SPAWN Bad", "ACTOR log X", "PATH play", "ANIM stop", "GLOSS wood 45", "GLOSS stone 1", "GLOSS armor", "CHEAT heal", "SET a=b", "SET TOTK_X y",
         "junk", "LSTICK 3", "WHEEL", "DOWN 100", "LCLICK 40 # x", "TELEPORT 1 2"};
     FILE *f = fopen(script_path, "wb");
     const int clocked = any(3) != 0;
@@ -209,6 +211,8 @@ FAULTS = [
     ('a stick has the length of a button', '        length = v[2];\n', ''),
     ('any number of numbers is enough', ': n >= needs;', ': 1;'),
     ('nothing is an actor', 'needs == TEXT ? *rest != 0', 'needs == TEXT ? 1'),
+    ('any type has a gloss', 'gloss(rest, &share) >= 0', '1'),
+    ('gloss is no percent', '(float)percent / 100', '(float)percent'),
     ('any setting is one', 'needs == SETTING ? setting(rest, key, value)', 'needs == SETTING ? 1'),
     ('settings need their prefix', 'strncmp(name, "TOTK_", 5) ? "TOTK_" : ""', '""'),
     ('settings have two prefixes', 'strncmp(name, "TOTK_", 5) ? "TOTK_" : ""', '"TOTK_"'),
@@ -248,11 +252,14 @@ def main():
         folder = Path(temp)
         source = (RUNTIME / 'input_script.c').read_text(encoding='utf-8')
 
+        (folder / 'vulkan').mkdir()   # two of the headers name a few of its types
+        (folder / 'vulkan/vulkan.h').write_text('#pragma once\ntypedef void *VkCommandBuffer, *VkDevice, *VkImage, *VkImageView, *VkPipeline, *VkBuffer, *VkDescriptorSet;\ntypedef int VkFormat;\n')
+
         def build(name, body, code):
             main, exe = folder / f'{name}.c', folder / f'{name}.exe'
             main.write_text(body.replace('SOURCE\n', code + '\n'), encoding='utf-8')
             done = subprocess.run([args.cc, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-Wno-unused-parameter', '-Wno-unused-function', '-Wno-ignored-attributes',
-                                   '-D_GNU_SOURCE', '-D_CRT_SECURE_NO_WARNINGS', '-Dstrcasecmp=_stricmp' if os.name == 'nt' else '-DNO', '-I', str(RUNTIME), str(main), '-o', str(exe)],
+                                   '-D_GNU_SOURCE', '-D_CRT_SECURE_NO_WARNINGS', '-Dstrcasecmp=_stricmp' if os.name == 'nt' else '-DNO', '-I', str(RUNTIME), '-I', str(folder), str(main), '-o', str(exe)],
                                   capture_output=True, text=True)
             if done.returncode:
                 raise SystemExit(f'{name} does not compile:\n{done.stderr[:3000]}')

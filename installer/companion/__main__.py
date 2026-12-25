@@ -1,9 +1,12 @@
-"""python -m installer.companion [--page NAME] [--install DIR] [--profile DIR] [--new] [--selftest]
+"""python -m installer.companion [--page NAME] [--install DIR] [--profile DIR] [--play [PROFILE]] [--new]
+                                 [--selftest]
 
 --page      the page to show: home, start, saves, report, mods, map, editor (default home)
 --install   the game install folder; default: the install this kit sits in (<install>/build-kit), else the last
             install the setup made (installer/recent.py)
 --profile   the save profile folder; default: found from the install (installer/companion/profiles.py)
+--play      start the game without a window, with this profile (its name) or the one in use, and stay until the game
+            closes, so Steam or Playnite sees it running (quickstart.py). A refused start opens the Play page.
 --new       start a new companion even when one runs (tests)
 --selftest  start the server without a window, call it once and stop; exit code 0 when it answered
 
@@ -14,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import browser, instance, paths, placement, play, server
+from . import browser, instance, paths, placement, play, quickstart, server
 
 
 def default_install():
@@ -34,6 +37,7 @@ def main(argv=None):
     ap.add_argument('--page', default='home')
     ap.add_argument('--install')
     ap.add_argument('--profile')
+    ap.add_argument('--play', nargs='?', const='', metavar='PROFILE')
     ap.add_argument('--new', action='store_true')
     ap.add_argument('--selftest', action='store_true')
     a = ap.parse_args(argv)
@@ -44,9 +48,14 @@ def main(argv=None):
     state.mkdir(parents=True, exist_ok=True)
     if a.selftest:
         return selftest(state)
+    install = Path(a.install).resolve() if a.install else default_install()
+    if a.play is not None:
+        game = quickstart.run(install, a.play, state)
+        if game:
+            return game.wait()
+        a.page = 'home'
     if not a.new and instance.hand_over(state, a.page) is not None:
         return 0
-    install = Path(a.install).resolve() if a.install else default_install()
     app = server.App(state, install=install, profile=a.profile)
     app.serve()
     instance.write(state, app.port, app.token, os.getpid())
