@@ -88,6 +88,19 @@ class BuildTest(unittest.TestCase):
             self.assertEqual((new['tools/other.py'], (game / 'build-kit/tools/other.py').read_text()), (10 ** 18, 'b'))
             self.assertEqual(sorted(p.name for p in game.iterdir()), ['build-cache', 'build-kit'])
 
+    def test_kit_leaves_out_what_an_older_release_left(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, game = Path(tmp, 'release'), Path(tmp, 'game')
+            (source / 'runtime').mkdir(parents=True)
+            game.mkdir()
+            for name in ('VERSION', 'runtime/new.c', 'runtime/old.c'):
+                (source / name).write_text('1')
+            (source / 'release-files.json').write_text(json.dumps({'files': {'VERSION': {}, 'runtime/new.c': {}}}))
+            Engine(game, [finishparts.KitCopy(source)]).run()
+            kit = game / 'build-kit'
+            self.assertEqual(sorted(p.relative_to(kit).as_posix() for p in kit.rglob('*') if p.is_file()),
+                             ['VERSION', 'release-files.json', 'runtime/new.c'])
+
     def test_shaders_stay_when_only_the_program_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             kit, game = Path(tmp, 'kit'), Path(tmp, 'game')
