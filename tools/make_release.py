@@ -1,47 +1,39 @@
-"""Assemble the Windows release folder and optional zip archives for TotK Recomp Setup.
+"""Puts the unpacked Windows release of Setup together, and packs it.
 
-    python tools/make_release.py --out build/release/TotK-Setup [--zip ...] [--update-zip ...]
+    python tools/make_release.py --out build/release/TotK-Setup [--zip FILE] [--update-zip FILE]
     python tools/make_release.py --out build/release/TotK-Setup --prove [--cpu v3|v2]
 
-Every third-party download is pinned by SHA-256 and cached under toolchain/release-dl/.
-The assembled folder ships the web-based Setup (installer/core/) without Tcl/Tk, sv_ttk,
-hactool, cryptography/cffi/pycparser, or vendored extraction scripts.
+Every download is pinned by its SHA-256 (PINS) and kept under toolchain/. The folder has what Setup needs on a PC without
+any tools: Python, clang, Ninja, the libraries, the compiled runtime and the sources of ours that each installation
+builds. --prove builds a game with an existing folder and runs its probes. What Linux shares with this is in release_common.py.
 """
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tarfile
-import time
-import urllib.error
-import urllib.request
 import zipfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLS = Path(__file__).resolve().parent
+sys.path[:0] = [str(TOOLS), str(TOOLS.parent)]
 import build_game  # noqa: E402
 import build_tkmerge  # noqa: E402
 import build_xlate  # noqa: E402
-import check_content  # noqa: E402
 import license_texts  # noqa: E402
 import pgo  # noqa: E402
 import release_manifest  # noqa: E402
-import runtime_abi  # noqa: E402
 import shader_list  # noqa: E402
-
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 from installer.layout import KIT_ITEMS  # noqa: E402
+from release_common import MAIN_ROOT, ROOT, Downloads, Package, copy_files, copy_tree, mib, run, sha256_file  # noqa: E402
 
-MAIN_ROOT = (ROOT / 'build').resolve().parent
-DL = MAIN_ROOT / 'toolchain' / 'release-dl'
-WORK = MAIN_ROOT / 'toolchain' / 'release-work'
-PGO_DIR = MAIN_ROOT / 'build' / 'pgo'
+WORK = MAIN_ROOT / 'toolchain/release-work'
+CHECK = MAIN_ROOT / 'build/release-check'
+PGO_DIR = MAIN_ROOT / 'build/pgo'
 
 MSYS2_BASE = 'https://repo.msys2.org/mingw/ucrt64/'
 SDL_VERSION = '3.4.22'
@@ -139,8 +131,6 @@ TOOLS_FILES = [
     'zgw_eyes.py', 'zgw_face.py', 'zgw_matmaps.py', 'zgw_outfit_maps.py', 'zgw_skin.py',
 ]
 TOOLS_DIRS = ['data']
-RUNTIME_SUFFIXES = {'.h', '.inc', '.ico'}
-PROBES = ['--probe-kernel', '--probe-vkexec', '--probe-nvn-tex', '--probe-shader']
 
 FORBIDDEN_WIN = (
     'bin/hactool.exe',
@@ -169,100 +159,22 @@ RECOMPLAUNCHER_CMD = (
 
 UPDATE_EXPECT = ('python/', 'llvm/', 'runtime/deps/', 'bin/SDL3.dll', 'bin/libopus-0.dll')
 
-
-def sha256_file(path: Path | str) -> str:
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        while block := f.read(1 << 20):
-            h.update(block)
-    return h.hexdigest()
+DOWNLOADS = Downloads(PINS, MAIN_ROOT / 'toolchain/release-dl', WORK, CACHE_NAMES)
+fetch, unpack = DOWNLOADS.fetch, DOWNLOADS.unpack
 
 
-def fetch(name: str) -> Path:
-    """Return the verified local path for a pinned download, fetching and resuming if needed."""
-    url, expected = PINS[name]
-    DL.mkdir(parents=True, exist_ok=True)
-    fname = CACHE_NAMES.get(name) or Path(url.split('?')[0]).name.replace('%7E', '~')
-    dest = DL / fname
-    if dest.is_file():
-        if sha256_file(dest) == expected:
-            return dest
-        print(f'{dest}: hash mismatch, re-downloading')
-        dest.unlink()
-
-    part = dest.with_name(dest.name + '.part')
-    offset = part.stat().st_size if part.is_file() else 0
-    print(f'download {url}' + (f' (from {offset})' if offset else ''))
-    req = urllib.request.Request(url, headers={'Range': f'bytes={offset}-'} if offset else {})
-    try:
-        with urllib.request.urlopen(req) as resp:
-            if offset and resp.status != 206:
-                offset = 0
-            with open(part, 'ab' if offset else 'wb') as out_f:
-                shutil.copyfileobj(resp, out_f)
-    except urllib.error.HTTPError as err:
-        if err.code != 416:
-            raise
-    part.replace(dest)
-    actual = sha256_file(dest)
-    if actual != expected:
-        dest.unlink()
-        sys.exit(f'{dest}: sha256 {actual} != expected {expected}; removed')
-    return dest
+def clean_env(*folders):
+    """The environment of a PC without tools: Windows itself, and folders in front of it on PATH."""
+    windows = os.environ.get('SystemRoot', r'C:\Windows')
+    kept = 'SYSTEMROOT SYSTEMDRIVE TEMP TMP USERPROFILE LOCALAPPDATA APPDATA COMSPEC PATHEXT NUMBER_OF_PROCESSORS'.split()
+    path = os.pathsep.join([*map(str, folders), rf'{windows}\System32', windows])
+    return {name: value for name, value in os.environ.items() if name.upper() in kept} | {'PATH': path}
 
 
-def unpack(name: str) -> Path:
-    """Unpack a pinned archive under toolchain/release-work/<name>, keyed by its SHA-256."""
-    target = WORK / name
-    marker = target / '.unpacked'
-    key = PINS[name][1]
-    if marker.is_file() and marker.read_text(encoding='utf-8') == key:
-        return target
-    shutil.rmtree(target, ignore_errors=True)
-    target.mkdir(parents=True)
-    archive = fetch(name)
-    if archive.suffix == '.zip':
-        with zipfile.ZipFile(archive) as zf:
-            zf.extractall(target)
-    else:
-        with tarfile.open(archive) as tf:
-            tf.extractall(target, filter='data')
-    marker.write_text(key, encoding='utf-8')
-    return target
-
-
-def copy_tree(src: Path, dst: Path, skip=lambda rel: False) -> None:
-    for item in sorted(src.rglob('*')):
-        rel = item.relative_to(src)
-        if item.is_dir() or skip(rel.as_posix()):
-            continue
-        out_path = dst / rel
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(item, out_path)
-
-
-def clean_env(*path_dirs) -> dict[str, str]:
-    sys_root = os.environ.get('SystemRoot', r'C:\Windows')
-    allow = {
-        'SYSTEMROOT', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'USERPROFILE',
-        'LOCALAPPDATA', 'APPDATA', 'COMSPEC', 'PATHEXT', 'NUMBER_OF_PROCESSORS',
-    }
-    env = {k: v for k, v in os.environ.items() if k.upper() in allow}
-    env['PATH'] = os.pathsep.join([*(str(Path(d)) for d in path_dirs), rf'{sys_root}\System32', sys_root])
-    return env
-
-
-def run(cmd, **kw):
-    print('+', ' '.join(str(x) for x in cmd), flush=True)
-    return subprocess.run([str(x) for x in cmd], check=True, **kw)
-
-
-def mib(num_bytes: int) -> str:
-    return f'{num_bytes / (1 << 20):.1f} MiB'
-
-
-def dir_size(path: Path) -> int:
-    return sum(p.stat().st_size for p in Path(path).rglob('*') if p.is_file())
+def package(out):
+    return Package(out, CHECK, python='python/python.exe', ninja='bin/totk_ninja.exe', game='totk.exe',
+                   libraries=('SDL3.dll', 'libopus-0.dll'), env=clean_env(out / 'llvm/bin', out / 'bin', out / 'python'),
+                   python_options=('-B',), start_in=out, python_env=clean_env(out / 'python'))
 
 
 def version() -> str:
@@ -270,13 +182,6 @@ def version() -> str:
     if res.returncode or not res.stdout.strip():
         sys.exit('failed to determine git short commit')
     return (ROOT / 'VERSION').read_text(encoding='utf-8').strip() + '+' + res.stdout.strip()
-
-
-def lifted_version() -> str:
-    for tag in ('v121', 'v143'):
-        if (MAIN_ROOT / 'generated' / tag / 'layout.json').is_file():
-            return tag
-    sys.exit('neither generated/v121 nor generated/v143 exists; extract and lift one game version first')
 
 
 def profiles() -> dict[str, Path]:
@@ -331,115 +236,69 @@ def build_python(out: Path) -> None:
     print(res.stdout.strip())
 
 
-def build_llvm(out: Path) -> Path:
-    src = unpack('llvm-mingw') / f'llvm-mingw-{LLVM_VERSION}-ucrt-x86_64'
-    dst = out / 'llvm'
-
-    def skip(rel: str) -> bool:
-        head = rel.split('/', 1)[0]
-        if head in LLVM_DROP_TOP:
-            return True
-        if head == 'bin':
-            return rel.split('/', 1)[1] not in LLVM_KEEP_BIN
-        if head == 'lib':
-            if rel.startswith('lib/clang/') and '/include/' in rel:
-                return False
-            return not rel.endswith('/lib/windows/libclang_rt.builtins-x86_64.a')
-        return Path(rel).suffix.lower() in LLVM_DROP_EXT or rel.startswith('include/ddk/')
-
-    copy_tree(src, dst, skip)
-    return dst
+def llvm_keeps(name):
+    """Whether the file name of the llvm-mingw archive goes along: the compiler for 64-bit Windows and what it reads."""
+    top, _, rest = name.partition('/')
+    if top == 'bin':
+        return rest in LLVM_KEEP_BIN
+    if top == 'lib':   # clang's own headers, and of its libraries the one with the helper functions
+        return (rest.startswith('clang/') and '/include/' in rest) or name.endswith('/lib/windows/libclang_rt.builtins-x86_64.a')
+    return top not in LLVM_DROP_TOP and not name.startswith('include/ddk/') and Path(name).suffix.lower() not in LLVM_DROP_EXT
 
 
-def check_helpers() -> None:
-    xl_id = MAIN_ROOT / 'build' / 'xlate' / 'totk_xlate.id'
-    have = xl_id.read_text(encoding='ascii').strip() if xl_id.is_file() else 'none'
-    want = build_xlate.identity()
-    if have != want:
-        sys.exit(f'build/xlate is stale ({have[:16]} != {want[:16]}): run tools/build_xlate.py')
-
-    tm_dir = MAIN_ROOT / 'build' / 'tkmerge'
-    if (tm_dir / 'totk_tkmerge.exe').is_file() and (tm_dir / 'totk_tkmerge.id').is_file():
-        have_tm = (tm_dir / 'totk_tkmerge.id').read_text(encoding='utf-8').strip()
-        want_tm = build_tkmerge.compute_id(build_tkmerge.tksharp_pin())
-        if have_tm != want_tm:
-            sys.exit(f'build/tkmerge is stale ({have_tm[:16]} != {want_tm[:16]}): run tools/build_tkmerge.py')
+def build_llvm(out):
+    copy_tree(unpack('llvm-mingw') / f'llvm-mingw-{LLVM_VERSION}-ucrt-x86_64', out / 'llvm', lambda name: not llvm_keeps(name))
+    return out / 'llvm'
 
 
-def build_bin(out: Path) -> None:
-    bin_dir = out / 'bin'
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    for name in ('totk_xlate.exe', 'totk_xlate.id'):
-        shutil.copy2(MAIN_ROOT / 'build' / 'xlate' / name, bin_dir / name)
-    tm_dir = MAIN_ROOT / 'build' / 'tkmerge'
-    if (tm_dir / 'totk_tkmerge.exe').is_file() and (tm_dir / 'totk_tkmerge.id').is_file():
-        for name in ('totk_tkmerge.exe', 'totk_tkmerge.id'):
-            shutil.copy2(tm_dir / name, bin_dir / name)
-    sdl_dll = unpack('sdl3-dll') / 'SDL3.dll'
-    if sha256_file(sdl_dll) != SDL3_DLL_SHA256:
-        sys.exit(f'{sdl_dll}: unexpected SDL3.dll hash')
-    shutil.copy2(sdl_dll, bin_dir / 'SDL3.dll')
-    shutil.copy2(unpack('opus') / 'ucrt64' / 'bin' / 'libopus-0.dll', bin_dir / 'libopus-0.dll')
-    shutil.copy2(unpack('ninja') / 'ninja.exe', bin_dir / 'totk_ninja.exe')
+def our_programs():
+    """The two helpers that are built apart, as {file: its name}. One of older sources stops the release; totk_tkmerge may be absent."""
+    found = {}
+    for folder, name, wanted, needed in (('xlate', 'totk_xlate', build_xlate.identity, True),
+                                         ('tkmerge', 'totk_tkmerge', lambda: build_tkmerge.compute_id(build_tkmerge.tksharp_pin()), False)):
+        files = [MAIN_ROOT / 'build' / folder / f'{name}{end}' for end in ('.exe', '.id')]
+        if not needed and not all(file.is_file() for file in files):
+            continue
+        have, wanted = files[1].read_text(encoding='utf-8').strip() if files[1].is_file() else 'none', wanted()
+        if have != wanted:
+            sys.exit(f'build/{folder} is stale ({have[:16]} != {wanted[:16]}): run tools/build_{folder}.py')
+        found |= {file: file.name for file in files}
+    return found
 
 
-def build_deps(out: Path) -> None:
-    deps = out / 'runtime' / 'deps'
-    (deps / 'include').mkdir(parents=True, exist_ok=True)
-    (deps / 'lib').mkdir(parents=True, exist_ok=True)
-
-    sdl = unpack('sdl3-devel') / f'SDL3-{SDL_VERSION}' / 'x86_64-w64-mingw32'
-    copy_tree(sdl / 'include', deps / 'include')
-    shutil.copy2(sdl / 'lib' / 'libSDL3.dll.a', deps / 'lib')
-
-    pkgs = (
-        ('opus', ('opus',), ('libopus.dll.a',)),
-        ('libvpx', ('vpx',), ('libvpx.a',)),
-        ('vulkan-headers', ('vulkan', 'vk_video'), ()),
-        ('vulkan-loader', (), ('libvulkan-1.dll.a',)),
-        ('vma', ('vma',), ()),
-    )
-    for pkg, inc_dirs, libs in pkgs:
-        base = unpack(pkg) / 'ucrt64'
-        for sub in inc_dirs:
-            copy_tree(base / 'include' / sub, deps / 'include' / sub)
-        for lib in libs:
-            shutil.copy2(base / 'lib' / lib, deps / 'lib')
-
-    zstd_root = unpack('zstd') / 'ucrt64'
-    for hdr in ('zstd.h', 'zstd_errors.h'):
-        shutil.copy2(zstd_root / 'include' / hdr, deps / 'include')
-    shutil.copy2(zstd_root / 'lib' / 'libzstd.a', deps / 'lib')
+def build_bin(out):
+    sdl = unpack('sdl3-dll') / 'SDL3.dll'
+    if sha256_file(sdl) != SDL3_DLL_SHA256:
+        sys.exit(f'{sdl}: unexpected SDL3.dll hash')
+    copy_files([*our_programs().items(), (sdl, 'SDL3.dll'), (unpack('opus') / 'ucrt64/bin/libopus-0.dll', 'libopus-0.dll'),
+                (unpack('ninja') / 'ninja.exe', 'totk_ninja.exe')], out / 'bin')
 
 
-def runtime_lib(out: Path, llvm: Path, pgo_map: dict[str, Path]) -> None:
-    tag = lifted_version()
-    gen = MAIN_ROOT / 'generated' / tag
-    rt = out / 'runtime'
-    newest = sorted(pgo_map.items())[-1:]
-    for cpu, lib_name in (('v3', 'libtotkrt.a'), ('v2', 'libtotkrt-v2.a')):
-        work_dir = MAIN_ROOT / 'build' / 'release-check' / f'rtlib-{cpu}'
-        run([
-            sys.executable, ROOT / 'tools' / 'build_game.py',
-            '--make-runtime-lib', '--toolchain', llvm, '--cpu', cpu,
-            '--version', tag, '--deps', out / 'runtime' / 'deps',
-            '--ninja', out / 'bin' / 'totk_ninja.exe',
-            '--gen', gen, '--out', work_dir,
-            *(['--pgo', newest[0][1]] if newest else []),
-        ], env=clean_env(llvm / 'bin', out / 'bin'))
-        shutil.copy2(work_dir / 'libtotkrt.a', rt / lib_name)
+# What the link of a game takes from each MSYS2 package: folders and files of include/, files of lib/
+DEPENDENCIES = {
+    'opus': (['opus'], ['libopus.dll.a']),
+    'libvpx': (['vpx'], ['libvpx.a']),
+    'vulkan-headers': (['vulkan', 'vk_video'], []),
+    'vulkan-loader': ([], ['libvulkan-1.dll.a']),
+    'vma': (['vma'], []),
+    'zstd': (['zstd.h', 'zstd_errors.h'], ['libzstd.a']),
+}
 
-    shutil.copy2(ROOT / 'runtime' / 'tex_astc.c', rt / 'tex_astc.c')
-    for path in sorted((ROOT / 'runtime').rglob('*')):
-        if path.is_file() and path.suffix in RUNTIME_SUFFIXES:
-            rel = path.relative_to(ROOT / 'runtime')
-            if rel.parts[0] == 'deps':
-                continue
-            (rt / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, rt / rel)
-    for name in sorted(build_game.INSTALL_SIDE):
-        shutil.copy2(ROOT / 'runtime' / name, rt / name)
-    runtime_abi.write_abi_files(ROOT / 'runtime', rt)
+
+def build_deps(out):
+    include, lib = out / 'runtime/deps/include', out / 'runtime/deps/lib'
+    sdl = unpack('sdl3-devel') / f'SDL3-{SDL_VERSION}/x86_64-w64-mingw32'
+    copy_tree(sdl / 'include', include)
+    copy_files([(sdl / 'lib/libSDL3.dll.a', 'libSDL3.dll.a')], lib)
+    for name, (headers, libraries) in DEPENDENCIES.items():
+        root = unpack(name) / 'ucrt64'
+        copy_files([(root / 'lib' / file, file) for file in libraries], lib)
+        for header in headers:
+            source = root / 'include' / header
+            if source.is_dir():
+                copy_tree(source, include / header)
+            else:
+                copy_files([(source, header)], include)
 
 
 def copy_astcenc(out: Path) -> None:
@@ -484,26 +343,15 @@ def write_recomplauncher(out: Path) -> None:
     (out / 'recomplauncher.cmd').write_text(body, encoding='ascii', newline='\r\n')
 
 
-def build_launcher(out: Path, llvm: Path, release: str | None = None) -> None:
-    """Compile TotK-Setup.exe from installer/core/start.c + start.rc using llvm."""
-    work = MAIN_ROOT / 'build' / 'release-check' / 'launcher'
+def build_launcher(out, llvm, release=None):
+    """TotK-Setup.exe from installer/core/start.c, with the icon and the version."""
+    work, source = CHECK / 'launcher', ROOT / 'installer/core'
     work.mkdir(parents=True, exist_ok=True)
-    (work / build_game.VERSION_HEADER).write_text(
-        build_game.version_header(release or version()), encoding='ascii'
-    )
-    env = clean_env(llvm / 'bin')
-    res_obj = work / 'start_rc.o'
-    run([
-        llvm / 'bin' / 'llvm-windres.exe',
-        '-I', ROOT / 'runtime', '-I', work, '-O', 'coff',
-        ROOT / 'installer' / 'core' / 'start.rc', '-o', res_obj,
-    ], env=env)
-    run([
-        llvm / 'bin' / 'clang.exe',
-        '-Os', '-municode', '-mwindows', '-Wall', '-Wl,-s',
-        ROOT / 'installer' / 'core' / 'start.c', res_obj,
-        '-o', out / 'TotK-Setup.exe',
-    ], env=env)
+    (work / build_game.VERSION_HEADER).write_text(build_game.version_header(release or version()), encoding='ascii')
+    env, resources = clean_env(llvm / 'bin'), work / 'start_rc.o'
+    run([llvm / 'bin/llvm-windres.exe', '-I', ROOT / 'runtime', '-I', work, '-O', 'coff', source / 'start.rc', '-o', resources], env=env)
+    run([llvm / 'bin/clang.exe', '-Os', '-municode', '-mwindows', '-Wall', '-Wl,-s', source / 'start.c', resources,
+         '-o', out / 'TotK-Setup.exe'], env=env)
 
 
 def collect_licenses(out: Path) -> None:
@@ -535,78 +383,37 @@ def collect_licenses(out: Path) -> None:
         (lic / 'astcenc-LICENSE.txt').write_bytes(tf.extractfile('astc-encoder-5.7.1/LICENSE.txt').read())
 
 
-def check_folder(out: Path) -> None:
-    hits = []
-    count = 0
-    for item in sorted(out.rglob('*')):
-        if item.is_file():
-            count += 1
-            for problem in check_content.problems_for(item, allow_large=True):
-                hits.append(f'{item.relative_to(out)}: {problem}')
-    if hits:
-        sys.exit('game-derived content detected in release folder:\n' + '\n'.join(hits))
-    print(f'check_content: {count} files, 0 hits')
-
-
 def check_no_legacy(out: Path) -> None:
     present = [rel for rel in FORBIDDEN_WIN if (out / rel).exists()]
     if present:
         sys.exit('legacy components still present in release folder: ' + ', '.join(present))
 
 
-def check_bundle(out: Path) -> None:
-    check_no_legacy(out)
-    env = clean_env(out / 'python')
-    py = out / 'python' / 'python.exe'
-    res = subprocess.run(
-        [str(py), '-B', '-c',
-         'import sys; from pathlib import Path; import installer.layout as L; '
-         'lay = L.release_layout(Path(".")); '
-         'm3, m2 = lay.missing("v3"), lay.missing("v2"); '
-         'print("layout:", lay.release, "missing_v3:", m3, "missing_v2:", m2); '
-         'sys.exit(1 if (m3 or m2) else 0)'],
-        cwd=out, env=env, capture_output=True, text=True, timeout=60,
-    )
-    if res.returncode:
-        sys.exit(f'layout check failed:\n{res.stdout}\n{res.stderr}')
-    print(res.stdout.strip())
+class Zip:
+    """A zip file whose bytes only depend on what goes in: all files have the oldest date a zip can have, which also is
+    what tools/build_game.py knows a release by."""
 
-    chk = MAIN_ROOT / 'build' / 'release-check' / 'bundle'
-    shutil.rmtree(chk, ignore_errors=True)
-    res = subprocess.run(
-        [str(py), '-B', '-m', 'installer.core.command', '--lang', 'en-US', '--dest', str(chk / 'install')],
-        cwd=out, env=env, capture_output=True, text=True, timeout=120,
-    )
-    if res.returncode != 1 or not res.stdout.strip():
-        sys.exit(f'command check failed: rc={res.returncode}\n{res.stdout[-1000:]}\n{res.stderr[-1000:]}')
-    print('bundle check: installer.core.command ran and rejected missing inputs cleanly')
+    def __init__(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path, self.file, self.count = path, zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6), 0
 
-    res = subprocess.run(
-        [str(py), '-B', '-m', 'installer.gui', '--selftest'],
-        cwd=out, env=env, capture_output=True, text=True, timeout=120,
-    )
-    if res.returncode:
-        sys.exit(f'window selftest failed (rc={res.returncode}):\n{res.stdout[-1000:]}\n{res.stderr[-1000:]}')
-    print(res.stdout.strip())
+    def add(self, name, data):
+        entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+        entry.compress_type, entry.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+        self.file.writestr(entry, data, compresslevel=6)
+        self.count += 1
+
+    def close(self):
+        self.file.close()
+        return f'{self.path}: {mib(self.path.stat().st_size)}'
 
 
-def sizes(out: Path) -> None:
-    rows = [(p.name, dir_size(p) if p.is_dir() else p.stat().st_size) for p in sorted(out.iterdir())]
-    for name, total in rows:
-        print(f'  {name:26} {mib(total):>12}')
-    print(f'  {"total":26} {mib(sum(v for _, v in rows)):>12}')
-
-
-def write_zip(out: Path, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for item in sorted(out.rglob('*')):
-            if item.is_file():
-                info = zipfile.ZipInfo((Path(out.name) / item.relative_to(out)).as_posix(), (1980, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
-                zf.writestr(info, item.read_bytes(), compresslevel=6)
-    print(f'{path}: {mib(path.stat().st_size)}')
+def write_zip(out, path):
+    packed = Zip(path)
+    for file in sorted(out.rglob('*')):
+        if file.is_file():
+            packed.add(f'{out.name}/{file.relative_to(out).as_posix()}', file.read_bytes())
+    print(packed.close())
 
 
 def update_entries(out: Path):
@@ -633,104 +440,59 @@ def update_entries(out: Path):
             yield root / rel
 
 
-def write_update_zip(out: Path, path: Path) -> None:
-    out, path = Path(out), Path(path)
+def write_update_zip(out, path):
+    """The small download for an update within the game: update_entries, and in update-manifest.json what it counts on
+    finding in the installed release (UPDATE_EXPECT)."""
+    out = Path(out)
     manifest = release_manifest.load(out)
     if manifest is None:
         sys.exit(f'{out}: missing {release_manifest.NAME}')
-    files = list(update_entries(out))
-    expect = {
-        rel: info for rel, info in manifest['files'].items()
-        if any(rel == prefix or rel.startswith(prefix) for prefix in UPDATE_EXPECT)
-    }
-    record = {'format': 1, 'version': manifest['version'], 'expect': expect}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for item in files:
-            info = zipfile.ZipInfo(item.relative_to(out).as_posix(), (1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, item.read_bytes(), compresslevel=6)
-        meta = zipfile.ZipInfo('update-manifest.json', (1980, 1, 1, 0, 0, 0))
-        meta.compress_type = zipfile.ZIP_DEFLATED
-        meta.external_attr = 0o644 << 16
-        zf.writestr(meta, json.dumps(record, indent=1, sort_keys=True) + '\n', compresslevel=6)
-    print(f'{path}: {mib(path.stat().st_size)}, {len(files) + 1} files (update download)')
+    record = {'format': 1, 'version': manifest['version'],
+              'expect': {name: info for name, info in manifest['files'].items() if name.startswith(UPDATE_EXPECT)}}
+    packed = Zip(Path(path))
+    for file in update_entries(out):
+        packed.add(file.relative_to(out).as_posix(), file.read_bytes())
+    packed.add('update-manifest.json', json.dumps(record, indent=1, sort_keys=True) + '\n')
+    print(f'{packed.close()}, {packed.count} files (update download)')
 
 
-def prove(out: Path, cpu: str = 'v3') -> None:
-    out = out.resolve()
-    tag = lifted_version()
-    gen = MAIN_ROOT / 'generated' / tag
-    ext = MAIN_ROOT / 'build' / 'extracted' / tag
-    chk = MAIN_ROOT / 'build' / 'release-check'
-    env = clean_env(out / 'python', out / 'llvm' / 'bin', out / 'bin')
-    pgo_file = out / 'data' / f'pgo-{tag}.profdata'
-    t0 = time.time()
-    run([
-        out / 'python' / 'python.exe', out / 'tools' / 'build_game.py',
-        '--toolchain', out / 'llvm', '--cpu', cpu,
-        '--deps', out / 'runtime' / 'deps', '--runtime', out / 'runtime',
-        '--runtime-lib', out / 'runtime' / ('libtotkrt-v2.a' if cpu == 'v2' else 'libtotkrt.a'),
-        '--ninja', out / 'bin' / 'totk_ninja.exe',
-        '--version', tag, '--gen', gen, '--out', chk,
-        '--exefs', ext / 'exefs', '--romfs', ext / 'romfs', '--profile', chk / 'profile',
-        *(['--pgo', pgo_file] if pgo_file.is_file() else []),
-    ], env=env)
-    print(f'prove: compiled in {time.time() - t0:.0f} s')
-    for dll in ('SDL3.dll', 'libopus-0.dll'):
-        shutil.copy2(out / 'bin' / dll, chk / dll)
-    failed = []
-    for probe in PROBES:
-        res = subprocess.run([str(chk / 'totk.exe'), probe], cwd=chk, env=clean_env(chk),
-                             capture_output=True, text=True, timeout=900)
-        tail = (res.stdout.strip().splitlines() or res.stderr.strip().splitlines() or [''])[-1]
-        print(f'{probe}: exit {res.returncode}: {tail}')
-        if res.returncode:
-            failed.append(probe)
-    if failed:
-        sys.exit(f'probes failed: {failed}')
-
-
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--out', type=Path, required=True, help='output release folder (replaced)')
-    ap.add_argument('--zip', type=Path, help='write full release zip')
-    ap.add_argument('--update-zip', type=Path, help='write small update zip')
-    ap.add_argument('--prove', action='store_true', help='compile and probe an existing release folder')
-    ap.add_argument('--cpu', choices=('v2', 'v3'), default='v3', help='CPU target for --prove')
-    args = ap.parse_args(argv)
-
-    out = args.out.resolve()
-    if args.prove:
-        prove(out, args.cpu)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--out', type=Path, required=True, help='output release folder (replaced)')
+    parser.add_argument('--zip', type=Path, help='write full release zip')
+    parser.add_argument('--update-zip', type=Path, help='write small update zip')
+    parser.add_argument('--prove', action='store_true', help='compile and probe an existing release folder')
+    parser.add_argument('--cpu', choices=('v2', 'v3'), default='v3', help='CPU target for --prove')
+    a = parser.parse_args(argv)
+    out = a.out.resolve()
+    release = package(out)
+    if a.prove:
+        release.prove(CHECK, a.cpu, run_env=clean_env(CHECK))
         return 0
 
-    check_helpers()
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-
+    our_programs()   # out of date ones should stop it before the long part
+    release.start_anew()
     build_python(out)
     llvm = build_llvm(out)
     build_bin(out)
     build_deps(out)
-    pgo_map = profiles()
-    runtime_lib(out, llvm, pgo_map)
-    build_sources(out, pgo_map)
+    trained = profiles()
+    release.build_runtime(llvm, trained)
+    build_sources(out, trained)
     copy_astcenc(out)
     write_recomplauncher(out)
     build_launcher(out, llvm)
     collect_licenses(out)
     license_texts.require_texts(out, 'windows')
     release_manifest.write_manifest(out, KIT_ITEMS, (out / 'VERSION').read_text(encoding='utf-8').strip())
-    check_folder(out)
-    check_bundle(out)
-    sizes(out)
-    if args.zip:
-        write_zip(out, args.zip.resolve())
-    if args.update_zip:
-        write_update_zip(out, args.update_zip.resolve())
+    release.check_content()
+    check_no_legacy(out)
+    release.check_setup()
+    release.print_sizes()
+    if a.zip:
+        write_zip(out, a.zip.resolve())
+    if a.update_zip:
+        write_update_zip(out, a.update_zip.resolve())
     return 0
 
 
