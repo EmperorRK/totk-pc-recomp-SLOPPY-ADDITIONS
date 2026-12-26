@@ -10,7 +10,7 @@
 //   - no 32-lane pin (no subgroupSizeControl, 32 outside min..max, or TOTK_VK_SUBGROUP_PIN=0): stages run at the
 //     device's subgroupSize (SPIR-V 1.3 without a required size) and the translator is told that size.
 //     TOTK_VK_SUBGROUP=<n> pins n instead of 32 where the driver allows it.
-// The defaults (Float64, no storage rounding, 32 everywhere) leave the shader cache keys as they were (gfx_shader.c).
+// The defaults (Float64, no storage rounding, 32 everywhere) leave the shader cache keys as they were (gfx_program.c).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

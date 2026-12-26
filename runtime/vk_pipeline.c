@@ -16,6 +16,7 @@
 
 #include "cfg.h"
 #include "gfx.h"
+#include "gfx_met.h"
 #include "host.h"
 #include "loadwin.h"
 #include "platform/platform.h"
@@ -97,7 +98,7 @@ static void set_up(const VkCtx *c) {
     if (later && folder[0]) {
         char keys[sizeof folder + 32];
         snprintf(keys, sizeof keys, "%s/pipeline-keys.bin", folder);
-        gfx_shader_record_at(keys);     // its own file is next to it
+        gfxmet_open(keys);              // its own files are next to it
         vkpk_open(keys);
     }
 
@@ -188,7 +189,7 @@ void vk_pipeline_stats(VkPipeStats *s) { vkps_counts(s); }
 
 void vk_pipeline_save(void) {           // the game's process ends without vk_pipeline_shutdown, so also when the window closes
     if (is_ready) vkps_report(), vkpk_write(), vkpc_save();
-    gfx_shader_record_flush(1);
+    gfxmet_write();
 }
 
 static void keep_saved(void *unused) {  // a thread, as all of it waits for the disk
@@ -199,8 +200,7 @@ static void keep_saved(void *unused) {  // a thread, as all of it waits for the 
         if (!is_ready) continue;
         VkPipeStats s;
         vkps_counts(&s);
-        if (turn % 4 == 0) vkpk_write();
-        gfx_shader_record_flush(0);
+        if (turn % 4 == 0) vkpk_write(), gfxmet_write();
         vkpc_tick(plat_now_ms(), s.graphics + s.compute);
     }
 }

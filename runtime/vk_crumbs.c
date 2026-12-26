@@ -157,7 +157,7 @@ const VkPassMark *vk_pass_mark_record(uint32_t id) {
     return id && m->id == id ? m : NULL;
 }
 
-// The first 8 bytes of the shader's input id (gfx_shader.c), the start of its stored input's name <cache>/in/<id>.in.
+// The first 8 bytes of the shader's input id (gfx_program.h), the start of its stored input's name <cache>/in/<id>.in.
 static unsigned long long shader_id(const GfxShader *s) {
     if (!s) return 0;
     const uint8_t *iid = gfx_shader_input_id(s);

@@ -420,7 +420,7 @@ static void mark(Mod *m, uint32_t value) {
     }
 }
 
-// gfx_shader.c checks what it reads from files; this keeps a wrong length from leading anywhere.
+// gfx_reflect.c checks what it reads from files; this keeps a wrong length from leading anywhere.
 static int whole(const uint32_t *w, uint64_t n) {
     if (n < HEADER || w[BOUND] > MOST_IDS) return 0;
     uint64_t i = HEADER;

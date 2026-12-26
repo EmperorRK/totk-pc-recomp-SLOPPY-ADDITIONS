@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "gfx_met.h"
 #include "host.h"
 #include "loadwin.h"
 #include "platform/platform.h"
@@ -57,7 +58,9 @@ void gfx_shader_prewarm(const uint8_t (*id)[32], size_t n, const GfxShader **out
 }
 static GfxWarmEnt entry[100];
 static size_t entries;
-size_t gfx_shader_warm_list(GfxWarmEnt **out) { *out = malloc(sizeof entry), memcpy(*out, entry, sizeof entry); return entries; }
+static const char *dir;
+size_t gfxmet_all(GfxWarmEnt **out) { *out = malloc(sizeof entry), memcpy(*out, entry, sizeof entry); return entries; }
+size_t gfxmet_prepared(const char *d, GfxWarmEnt **out) { CHECK(!strcmp(d, dir)), *out = NULL; return entries ? gfxmet_all(out) : 0; }
 int vk_cel_enabled(void) { return cel; }
 int vk_matlayer_on(void) { return layers; }
 const GfxShader *vk_cel_select(const GfxShader *s) { int n = no_of(s); CHECK(gfx_shader_stage(s) == GFX_STAGE_FS); return !cel && n < 100 && n % 2 ? (const GfxShader *)&sh[n + 100] : s; }
@@ -142,7 +145,7 @@ static int made(int no) { int n = 0; for (int i = 0; i < n_make; i++) n += no_of
 static void finish(void) { while (n_make < 1 || __atomic_load_n(&at_once, __ATOMIC_SEQ_CST)) plat_sleep_ms(1); plat_sleep_ms(60); }
 
 int main(void) {
-    const char *dir = getenv("TEMP") ? getenv("TEMP") : "/tmp";
+    dir = getenv("TEMP") ? getenv("TEMP") : "/tmp";
     for (int i = 0; i < 300; i++) sh[i].no = own[i].no = i;
     int cpus = (int)plat_cpu_usable();
 
@@ -228,13 +231,8 @@ int main(void) {
     CLEAN(), entries = 0, vkwm_start(dir), vkwm_stop(), CHECK(!n_make);
 
     // a preparation
-    char file[700];
-    snprintf(file, sizeof file, "%s/shader-prepared.bin", dir);
-    CLEAN(), plat_file_delete(file), CHECK(!vkwm_prepare(dir) && !opened);
-    static uint8_t data[16 + 36 * 90 + 20];
-    for (int i = 0; i < 90; i++) data[16 + 36 * i] = (uint8_t)gfx_shader_stage((const GfxShader *)&sh[i]), id_of(i, &data[16 + 36 * i + 4]);
-    plat_file_write(file, data, 16), CHECK(!vkwm_prepare(dir));
-    plat_file_write(file, data, sizeof data);
+    CLEAN(), entries = 0, CHECK(!vkwm_prepare(dir) && !opened);
+    for (; entries < 90; entries++) id_of((int)entries, entry[entries].iid), entry[entries].stage = (uint8_t)gfx_shader_stage((const GfxShader *)&sh[entries]);
     for (int gpl = 0; gpl < 2; gpl++) {
         CLEAN(), cel = 0, vk_caps.gpl = gpl, absent[2] = absent[3] = crashed[6] = crashed[5] = 1;
         CHECK(vkwm_prepare(dir) == 1 && opened == 1);
@@ -245,7 +243,6 @@ int main(void) {
         CHECK(journal_n == 2 * n_make && !journal);
         for (int i = 0; i < n_make; i++) CHECK(!make[i].keep && !make[i].idle && make[i].prio == PLAT_PRIO_NORMAL);
     }
-    plat_file_delete(file);
     printf("ok\n");
     return 0;
 }

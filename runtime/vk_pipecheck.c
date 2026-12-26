@@ -7,85 +7,8 @@
 
 #include "gfx.h"
 #include "host.h"
-#include "platform/platform.h"
+#include "probe_census.h"
 #include "vk.h"
-
-typedef struct { const char *at; size_t n; } Text;          // in the census, not ended by 0
-typedef struct { Text key, stage, c1, source; uint32_t local[3]; } Job;
-typedef struct { char folder[PLAT_PATH_MAX * 2]; char *text; Job *job; size_t jobs; } Census;
-
-static int is(Text t, const char *s) { return t.n == strlen(s) && !memcmp(t.at, s, t.n); }
-
-static const char *text_at(const char *p, Text *t) {        // p: its opening quote; returns what comes after the closing one
-    const char *end = p + 1;
-    while (*end && *end != '"') end += end[0] == '\\' && end[1] ? 2 : 1;
-    *t = (Text){p + 1, (size_t)(end - p - 1)};
-    return *end ? end + 1 : end;
-}
-
-// jobs.json: {id: {"job": {"key": .., "stage": .., "c1": .., "local": [..]}, "source": ..}, ..}. Only the names count, not how
-// deep they are; "key" is a job's first.
-static int census_open(Census *c) {
-    char path[sizeof c->folder + 16];
-    if (!probe_census_dir(c->folder, sizeof c->folder)) return 0;
-    snprintf(path, sizeof path, "%s/jobs.json", c->folder);
-    uint64_t n;
-    char *raw = (char *)plat_file_read(path, &n);
-    if (!raw || !(c->text = malloc(n + 1))) return free(raw), 0;
-    memcpy(c->text, raw, n), c->text[n] = 0, free(raw);
-    size_t room = 0;
-    for (const char *p = c->text; (p = strchr(p, '"'));) {
-        Text name, value = {0};
-        p = text_at(p, &name), p += strspn(p, " \r\n");
-        if (*p != ':') continue;
-        p++, p += strspn(p, " \r\n");
-        const char *list = *p == '[' ? p + 1 : NULL;
-        if (*p == '"') p = text_at(p, &value);
-        if (is(name, "key")) {
-            if (c->jobs == room) {
-                Job *more = realloc(c->job, (room = room ? room * 2 : 4096) * sizeof *more);
-                if (!more) return 0;
-                c->job = more;
-            }
-            c->job[c->jobs++] = (Job){.key = value, .local = {1, 1, 1}};
-        }
-        Job *j = c->jobs ? &c->job[c->jobs - 1] : NULL;
-        if (!j) continue;
-        if (is(name, "stage")) j->stage = value;
-        if (is(name, "c1")) j->c1 = value;
-        if (is(name, "source")) j->source = value;
-        if (is(name, "local") && list)
-            for (int i = 0; i < 3; i++) j->local[i] = (uint32_t)strtoul(list, (char **)&list, 10), list += strspn(list, ", \r\n");
-    }
-    return c->jobs != 0;
-}
-
-static unsigned digit(char c) { return (unsigned)(c <= '9' ? c - '0' : (c | 32) - 'a' + 10); }
-
-// The job's shader, from what the game would hand over: its code, for a drawing stage behind a header, the constants it
-// was compiled with at its end, and a control block that says where those are.
-static const GfxShader *shader_of(const Census *c, const Job *j) {
-    static uint8_t constants[8192];
-    int stage = is(j->stage, "vs") ? GFX_STAGE_VS : is(j->stage, "ps") ? GFX_STAGE_FS : GFX_STAGE_CS;
-    char path[sizeof c->folder + 128];
-    uint64_t body;
-    snprintf(path, sizeof path, "%s/code/%.*s.code", c->folder, (int)j->key.n, j->key.at);
-    uint8_t *read = plat_file_read(path, &body);
-    uint32_t header = stage == GFX_STAGE_CS ? 0 : 0x30, n = (uint32_t)(j->c1.n / 2), size = header + (uint32_t)body;
-    uint8_t *code = read && n <= sizeof constants && n <= size ? calloc(1, size) : NULL;
-    const GfxShader *s = NULL;
-    if (code) {
-        uint8_t control[0x880] = {0};
-        const uint32_t place[2] = {size - n, size};
-        GfxShaderAnswers answers = {0};
-        memcpy(code + header, read, body), memcpy(control + 0x700, place, sizeof place);
-        for (uint32_t i = 0; i < n; i++) constants[i] = (uint8_t)(digit(j->c1.at[2 * i]) << 4 | digit(j->c1.at[2 * i + 1]));
-        for (int i = 0; stage == GFX_STAGE_CS && i < 3; i++) answers.local[i] = (uint16_t)j->local[i];
-        s = gfx_shader_get(stage, control, code, size, constants, &answers);
-    }
-    free(code), free(read);
-    return s;
-}
 
 static int format_for(int type, int is_signed, int is_unsigned, int is_float) {
     return type == GFX_TYPE_SINT ? is_signed : type == GFX_TYPE_UINT ? is_unsigned : is_float;
@@ -134,8 +57,8 @@ static int commands(const VkPipeState *s, VkPipeline pipeline) {
 
 typedef struct { int asked, built, untranslated, lost, unwritten, recorded; } Tally;
 
-static void try_draw(const Census *c, const Job *v, const Job *f, Tally *t) {
-    const GfxShader *vs = shader_of(c, v), *fs = shader_of(c, f);
+static void try_draw(const Census *c, const CensusJob *v, const CensusJob *f, Tally *t) {
+    const GfxShader *vs = census_shader(c, v), *fs = census_shader(c, f);
     t->asked++;
     if (!vs || !fs) { t->untranslated++; return; }
     t->unwritten += (gfx_shader_inputs(fs, NULL) & ~gfx_shader_outputs(vs, NULL)) != 0;
@@ -149,8 +72,8 @@ static void try_draw(const Census *c, const Job *v, const Job *f, Tally *t) {
     if (!t->recorded) t->recorded = commands(&s, p);
 }
 
-static void try_compute(const Census *c, const Job *j, Tally *t) {
-    const GfxShader *cs = shader_of(c, j);
+static void try_compute(const Census *c, const CensusJob *j, Tally *t) {
+    const GfxShader *cs = census_shader(c, j);
     const VkPipeInfo *info, *again;
     t->asked++;
     if (!cs) { t->untranslated++; return; }
@@ -160,10 +83,10 @@ static void try_compute(const Census *c, const Job *j, Tally *t) {
     t->lost += vk_pipeline_compute(cs, &again) != p || again != info;
 }
 
-static int pair(const Job *v, const Job *f) { return is(v->stage, "vs") && v->source.n == f->source.n && !memcmp(v->source.at, f->source.at, f->source.n); }
+static int pair(const CensusJob *v, const CensusJob *f) { return census_is(v->stage, "vs") && v->source.n == f->source.n && !memcmp(v->source.at, f->source.at, f->source.n); }
 
 // A vertex shader of the file that f is from: the nth, counted round.
-static const Job *partner(const Census *c, const Job *f, size_t nth) {
+static const CensusJob *partner(const Census *c, const CensusJob *f, size_t nth) {
     size_t all = 0;
     for (size_t i = 0; i < c->jobs; i++) all += (size_t)pair(&c->job[i], f);
     for (size_t i = 0, left = all ? nth % all : 0; all; i++)
@@ -174,10 +97,10 @@ static const Job *partner(const Census *c, const Job *f, size_t nth) {
 // Takes want jobs of a stage from all over the census.
 static void sample(const Census *c, const char *stage, int want, Tally *t) {
     size_t of_stage = 0, seen = 0;
-    for (size_t i = 0; i < c->jobs; i++) of_stage += is(c->job[i].stage, stage);
+    for (size_t i = 0; i < c->jobs; i++) of_stage += census_is(c->job[i].stage, stage);
     for (size_t i = 0; i < c->jobs && t->asked < want; i++) {
-        const Job *j = &c->job[i], *v;
-        if (!is(j->stage, stage) || seen++ < (size_t)t->asked * of_stage / (size_t)want) continue;
+        const CensusJob *j = &c->job[i], *v;
+        if (!census_is(j->stage, stage) || seen++ < (size_t)t->asked * of_stage / (size_t)want) continue;
         if (stage[0] == 'c') try_compute(c, j, t);
         else if ((v = partner(c, j, i))) try_draw(c, v, j, t);
     }

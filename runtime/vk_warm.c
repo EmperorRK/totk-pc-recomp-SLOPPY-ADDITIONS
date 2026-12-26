@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "gfx_met.h"
 #include "host.h"
 #include "loadwin.h"
 #include "platform/platform.h"
@@ -223,7 +224,7 @@ void vkwm_start(const char *dir) {
     if (!cfg_bool("TOTK_LIB_PREBUILD") || L.list) return;
     vkcl_open(dir, &vk_ctx()->props);
     GfxWarmEnt *all = NULL;
-    size_t total = gfx_shader_warm_list(&all), n = 0, compute;
+    size_t total = gfxmet_all(&all), n = 0, compute;
     GfxWarmEnt *list = malloc((total + 1) * sizeof *list);
     if (list) {
         for (size_t i = 0; i < total; i++) if (all[i].stage == GFX_STAGE_CS) list[n++] = all[i];
@@ -244,19 +245,9 @@ void vkwm_stop(void) {
 }
 
 int vkwm_prepare(const char *dir) {
-    enum { HEAD = 16, RECORD = 36 };            // of gfx_shader_prepare_seed: stage, priority, two zeros, the input id
-    char path[PLAT_PATH_MAX * 2 + 32];
-    snprintf(path, sizeof path, "%s/shader-prepared.bin", dir);
-    uint64_t size = 0;
-    uint8_t *f = plat_file_read(path, &size);
-    size_t n = size > HEAD ? (size_t)(size - HEAD) / RECORD : 0;
-    GfxWarmEnt *list = f ? calloc(n + 1, sizeof *list) : NULL;
-    for (size_t i = 0; list && i < n; i++) {
-        const uint8_t *r = f + HEAD + i * RECORD;
-        list[i].stage = r[0], list[i].prio = r[1], memcpy(list[i].iid, r + 4, 32);
-    }
-    free(f);
-    if (!list || !n) return free(list), 0;
+    GfxWarmEnt *list;
+    size_t n = gfxmet_prepared(dir, &list);
+    if (!n) return 0;
     vkcl_open(dir, &vk_ctx()->props);
     vkcl_begin(dir);
     begin(list, n, 1, (int)plat_cpu_usable());
