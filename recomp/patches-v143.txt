@@ -1810,7 +1810,7 @@ site dream_home main 1b48300 71003eff @call:main+3adf570 71003eff   # step: prev
 site dream_home main 1b496b8 71003edf @call:main+3adf560 71003edf   # step: rooms in the building area
 site dream_home main 1b4909c 394002a8 @call:main+3adf4c0 140000d3   # step: the two rooms of a connection
 site dream_home main 1b494a8 71003f1f @call:main+3adf580 71003f1f   # step: connections of the next room
-site dream_home main 218e008 528001e1 52801001   # the room counter's limit
+site dream_home main 218e008 528001e1 52800401   # the room counter's limit, as the shop's (HOUSE_BUILD)
 site dream_home main d4041c f2c01009 f2c08009   # writes to Vector3 arrays the game data takes in a frame, 128 -> 1024: "done" stores 4 a room
 
 # The player looks at the free camera with the head (runtime/photo_look.c head_pass_hook): the skeleton world-matrix

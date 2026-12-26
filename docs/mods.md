@@ -17,10 +17,12 @@ delete it. The places are in `teleports.txt` next to `totk.exe`, one a line: eas
 ## Bigger dream home
 
 *F1 › Game › Quality of life › Building › Bigger dream home* (`dream_home = 1`, off by default) gives your house in
-Tarrey Town room for 128 rooms instead of 15, on game 1.2.1 and 1.4.3. It is part of the port, so no mod is needed.
+Tarrey Town room for 32 rooms instead of 15, on game 1.2.1 and 1.4.3. It is part of the port, so no mod is needed.
 Restart the game after changing it.
 
-- Buy rooms, take them out of storage and place them as in the game; the shopkeeper says the house is full at 128.
+- Buy rooms, take them out of storage and place them as in the game; the shopkeeper says the house is full at 32.
+  With more, the game loses rooms or stops while you build. A house that already has more, from a save editor or a
+  mod, loads as it is; do not start building on it.
 - The shop stocks 99 of most rooms. The racks, the stable and the picture room keep the game's numbers, because what
   you put there is saved separately. A mod that changes the shop keeps its own stock.
 - **Keep it on once your house has more than 15 rooms.** With it off, the game reads only the first 15 and the next

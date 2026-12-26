@@ -55,7 +55,7 @@ SETTINGS = (
      (('full', "To the screen's edges"), ('21:9', '21:9'), ('16:9', '16:9'))),
     ('Game', 'audio_channels', 'Speakers', '', 'stereo', (('stereo', 'Stereo'), ('auto', 'Automatic'), ('5.1', '5.1'))),
     ('Game', 'dream_home', 'Bigger dream home',
-     'Up to 128 rooms. Keep it on once the house has more than 15: with it off the game drops the rest', '0', ON_OFF),
+     'Up to 32 rooms. Keep it on once the house has more than 15: with it off the game drops the rest', '0', ON_OFF),
 )
 AUTOMATIC = {'output_res': 'Fit the screen', 'lang': 'Automatic'}
 # runtime/vk_hwrt.c RT_LEVELS: the menu's ray tracing row stands for these keys
