@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WIN = os.name == 'nt'
-MSYS_BIN = Path(r'C:\msys64\ucrt64\bin')     # clang/gcc for flags_check and excl_mt
+MSYS_BIN = Path(r'C:\msys64\ucrt64\bin')     # clang/gcc for flags_check
 
 
 # The needs that only --all meets: game files, a build, the embeddable Python, a desktop. A compiler (cc) is not one.
@@ -61,7 +61,10 @@ TESTS = {
     'patch_switch_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the patch switches against a model'),
     'fma_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the software fma against the CPU'),
     'vk_fault_report_test':     ('system', 'cc+vkheaders', ['--cc', '<cc>'], 'checks device loss with a mock driver'),
-    'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
+    'excl_mt': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the exclusive loads and stores step by step and with many threads'),
+    'fp_ops_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the FP operations against exact results in whole numbers'),
+    'fcmp_cond_check': ('.venv', 'cc', ['--cc', '<cc>'], 'compiles lifted FCMP instructions and the branches behind them'),
+    'tbl_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the table lookups with every index in every lane'),
     'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),
     'platform_test': ('system', 'cc', ['--cc', '<cc>'], 'runs the platform layer under many threads, and with planted faults'),
     'playtime_read_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks the playtime file with the platform layer'),
@@ -291,7 +294,7 @@ def run_one(name, all_ok, timeout, verbose):
             s = s.replace(k, v)
         argv.append(s)
     env = dict(os.environ)
-    if MSYS_BIN.is_dir():                       # flags_check and excl_mt compile C
+    if MSYS_BIN.is_dir():                       # flags_check compiles C
         env['PATH'] = str(MSYS_BIN) + os.pathsep + env.get('PATH', '')
     # Keep temporary test programs inside one subfolder of the system temp directory so an antivirus exclusion
     # can cover all test harnesses without excluding the whole temp directory.

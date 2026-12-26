@@ -304,7 +304,9 @@ change passes these, all run with `.venv`:
 | `tests\diff\func.py` | whole functions as the generator emits them, loops, jump tables and calls included (calls go to a stub that checks the registers at the call) | yes |
 | `tests\diff\symexec.py` | the symbolic execution behind the jump tables (`recomp/symexec.py`), every rule in random sequences | no |
 | `tests\flags_check.py` | the flag, carry, division and bit helpers of `runtime\cpu_int.h` against the definitions of the Arm manual, and with planted faults | no |
-| `tests\fpslim_check.py` | the scalar and vector FP ops of `runtime\simd_fp.h` against those of an earlier commit (`--base`, read from git), bit for bit under every FPCR.FZ/DN/RMode | no |
+| `tests\fp_ops_check.py` | the scalar and vector FP operations of `runtime\simd_fp.h` against exact results rounded once, in whole numbers, under every FPCR.FZ/DN/RMode; also as the game is built (`RT_FPNATIVE`), and for `--cpu v2` | no |
+| `tests\fcmp_cond_check.py` | lifted FCMP and FCMPE with every condition behind them (`recomp/flags.py` `fcmp_cond`) against the order of the two numbers | no |
+| `tests\tbl_check.py` | TBL and TBX with every index in every lane, with the registers in the Cpu and in C locals | no |
 | `tests\fma_check.py` | `runtime\fma.c`, the software FMA of a `--cpu v2` build, against the CPU's own instruction in every rounding mode with DAZ and FTZ on and off, and with planted faults | no |
 | `tests\nso_check.py` | the reader of NSO files and its LZ4 (`runtime\nso.c`), on whole, cut and damaged data, against a byte-by-byte model, and with planted faults | no |
 | `tests\dispatch_check.py` | jumps through registers and calls between host and guest (`runtime\dispatch.c`, `runtime\hostfn.c`) on made-up modules, wrong tables and jumps, and with planted faults | no |
@@ -314,7 +316,7 @@ change passes these, all run with `.venv`:
 | `tests\svc_check.py` | the table of SVCs (`runtime\svc.c`): which part serves each one and with which arguments, the results, the SVCs that end the game with a message; versions with a planted fault have to fail |
 | `tests\memx_check.py` | the inline compares and copies of the replay (`runtime\memx.h`) against the C library, for every length up to 700 bytes, and with planted faults | no |
 | `tests\patch_switch_check.py` | the switches of the code patch sets (`runtime\patches.c`), with random commands against a model, and with planted faults | no |
-| `tests\excl_mt.py` | the exclusive monitor helpers under contention and a value change by another thread, on several threads; ABA (X->Y->X) is reported as the known limit of the compare-and-swap monitor, not checked | no |
+| `tests\excl_mt.py` | exclusive loads and stores of every size: their rules one by one, then counters, a lock and the ARMv8.1 minima and maxima on several threads; that a value changed and changed back goes unnoticed is reported as the known limit of the compare-and-swap monitor, not judged | no |
 | `tests\jumptables_check.py` | `recomp/jumptables.py` against a Unicorn oracle; must report 0 disagreements, on 1.4.3 too | yes |
 
 A `--cpu v2` build passes the same differential tests with `--cflags=-march=x86-64-v2`; they compile `runtime/fma.c`
