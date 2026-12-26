@@ -29,7 +29,7 @@ SHADER_ABI_PATTERNS = (
     'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c',
     'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'gfx.h', 'gfx_shader.c',
-    'gfx_ahead.c', 'gfx_met.c', 'gfx_met.h', 'gfx_program.c', 'gfx_program.h', 'gfx_reflect.c', 'gfx_reflect.h',
+    'gfx_ahead.c', 'gfx_gradients.c', 'gfx_gradients.h', 'gfx_met.c', 'gfx_met.h', 'gfx_program.c', 'gfx_program.h', 'gfx_reflect.c', 'gfx_reflect.h',
     'gfx_store.c', 'gfx_store.h', 'gfx_translator.c', 'gfx_translator.h', 'sha256.c', 'sha256.h',
     'vk.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
     'vk_hwrt.c', 'vk_hwrt.h', 'vk_matlayer.h', 'vk_pass.h', 'vk_pipeline.c',
