@@ -641,7 +641,7 @@ def size_of(paths):
     return sum(p.stat().st_size for p in paths if p.is_file())
 
 
-# The Switch system shared fonts (runtime/ov_system.c): TotK falls back to them for Chinese, Korean and Traditional
+# The Switch system shared fonts (runtime/sys_text.c): TotK falls back to them for Chinese, Korean and Traditional
 # Chinese text. tools/vendor/macnativegames/extract_shared_fonts.py writes these names.
 SHARED_FONTS = 'shared-fonts'
 FONT_LANGUAGES = (*ini.NEED_SHARED_FONTS, 'auto')   # Automatic can resolve to Chinese or Korean.

@@ -27,7 +27,7 @@
 #include "vk.h"
 #include "platform/platform.h"
 
-int swkbd_sdl_event(const SDL_Event *e);   // swkbd_sdl.c: the text entry window's events
+int swkbd_sdl_event(const SDL_Event *e);   // textentry_sdl.c: the text entry window's events
 
 static SDL_Window *g_win;
 static uint32_t g_ev_base;               // SDL_RegisterEvents: the user events below

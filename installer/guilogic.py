@@ -157,7 +157,7 @@ def default_game_language(ui):
     still starts with English: that game text needs the Switch shared fonts (ini.NEED_SHARED_FONTS), which the setup
     extracts only from a firmware folder, and the game stops when they are missing; the player can still pick it.
     A Brazilian Portuguese window starts with pt-BR: 1.4.3 has that text, and on an older build, which lacks it, the
-    game reads pt-BR as en-US (runtime/ov_system.c ov_language)."""
+    game reads pt-BR as en-US (runtime/sys_text.c ov_language)."""
     return GAME_LANGUAGE_FOR_UI.get(ui, 'en-US')
 
 

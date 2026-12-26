@@ -335,7 +335,7 @@ static void window_main(void *arg) {
         // An IME switched on over the game attaches to this window and then shows its candidate window and eats the keys
         // it composes, although there is nothing here to type into (a Chinese IME takes Shift, the B button by default).
         // Detaching the game's window leaves the software keyboard alone: its edit box sits in a window of its own
-        // (swkbd_win.c) and gets the IME it needs.
+        // (textentry_win.c) and gets the IME it needs.
         ImmAssociateContext(g_hwnd, NULL);
         // The frame was measured at the system DPI; the window may have opened on a monitor at another scale.
         plat_xchg32(&g_dpi, (int32_t)GetDpiForWindow(g_hwnd));
