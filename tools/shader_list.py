@@ -2,7 +2,7 @@
 games/totk/assets/shader_list.tsv; its docs/shader-list.md describes the rows).
 
 MacNativeGames drops V rows its own renderer can do without: default variants, and variants that differ only in the
-types of vertex inputs or color outputs. Our shader answers (runtime/gfx_shader.c) still tell those apart, so such a
+types of vertex inputs or color outputs. Our shader answers (runtime/gfx_program.h) still tell those apart, so such a
 row names a variant our game asks for: the current list alone would miss most of them, and each one missed is a stutter
 in play. A row nobody asks for costs one translation. So history() also returns every V row that was ever dropped. The
 list itself never goes into this repository.

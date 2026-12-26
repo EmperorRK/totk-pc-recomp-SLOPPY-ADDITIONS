@@ -1,6 +1,6 @@
 // HD texture packs (texpacks.c), for the menu's Texture packs tab: which mods in the mods folder are texture packs, and
 // the import of a pack's downloaded archive into the mods folder. A pack is a mod whose own HeapDef table grows the
-// texture heap (resolution.c res_heapdef_file_tex_grow_kib), as packs made for the emulators' 8 GB memory option do.
+// texture heap (heap_table.c res_heapdef_file_tex_grow_kib), as packs made for the emulators' 8 GB memory option do.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

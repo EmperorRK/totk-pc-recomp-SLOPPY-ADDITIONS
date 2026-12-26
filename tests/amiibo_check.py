@@ -1,4 +1,4 @@
-"""Check the amiibo reader (runtime/amiibo.c) and the list of files on its menu page (runtime/ui/amiibo_page.cpp).
+"""Check the amiibo reader (runtime/amiibo.c). Its menu page has tests/menu_amiibo_folder_test.cpp (menu_parts_test.py).
 
 python tests/amiibo_check.py --cc clang [--against <folder with another amiibo.c and amiibo.h>]
 Uses made-up files; no real figure is needed. With --against both readers go through the same random use.
@@ -148,75 +148,6 @@ int main(void) {
 }
 '''
 
-# The page's two functions that list a folder, on a file system that fails after the first file (a network folder that
-# goes away). They must end the list there: the plain ++ of the C++ library would throw through the frame instead.
-PAGE = r'''
-#include <algorithm>
-#include <cctype>
-#include <cstdio>
-#include <cstring>
-#include <filesystem>
-#include <string>
-#include <string_view>
-#include <vector>
-static bool broken;
-namespace fake {
-using std::filesystem::path;
-using std::filesystem::directory_options;
-static const char *const names[] = {"first.bin", "Second.NFC", "folder", "notes.txt", "third.bin"};
-struct Entry {
-    fake::path p;
-    const fake::path &path() const { return p; }
-    bool is_directory(std::error_code &) const { return p.filename() == "folder"; }
-};
-static bool exists(const path &, std::error_code &) { return true; }
-static bool is_directory(const path &, std::error_code &) { return true; }
-struct directory_iterator {
-    int at = 5;
-    Entry e;
-    directory_iterator() = default;
-    directory_iterator(const path &, directory_options, std::error_code &) : at(0) { e.p = names[0]; }
-    const Entry &operator*() const { return e; }
-    bool operator!=(const directory_iterator &o) const { return at != o.at; }
-    directory_iterator &operator++() { std::error_code ec; increment(ec); if (ec) throw std::filesystem::filesystem_error("fake", ec); return *this; }
-    void increment(std::error_code &ec) {
-        if (broken) { ec = std::make_error_code(std::errc::io_error); return; }
-        if (++at < 5) e.p = names[at];
-    }
-    friend directory_iterator begin(directory_iterator i) { return i; }
-    friend directory_iterator end(const directory_iterator &) { return {}; }
-};
-}
-namespace fs = fake;
-enum UiTextId { UI_MENU_AMIIBO_READY, UI_MENU_AMIIBO_NO_DIR };
-struct FileEntry { std::string name; bool is_dir; };
-static std::string g_current_dir = "made-up/folder";
-static std::vector<FileEntry> g_entries;
-static int g_selected_entry, rebuilds;
-static UiTextId g_status_id;
-static void set_status(UiTextId, const std::string & = std::string()) {}
-void amiibo_request_font_rebuild(void) { rebuilds++; }
-FUNCTIONS
-static void collect(void *to, const char *name) { *static_cast<std::string *>(to) += std::string(name) + " "; }
-int main() {
-    for (int round = 0; round < 3; round++) {
-        broken = round == 1;
-        std::string listed, collected;
-        try {
-            refresh_dir();
-            amiibo_collect_filenames(collect, &collected);
-        } catch (const std::exception &e) { printf("page: %s went through\n", e.what()); return 1; }
-        for (const auto &entry : g_entries) listed += entry.name + " ";
-        if (listed != (broken ? ".. first.bin " : ".. folder Second.NFC first.bin third.bin ") ||
-            collected != (broken ? "first.bin " : "first.bin Second.NFC third.bin ")) {
-            printf("page: listed %s, collected %s\n", listed.c_str(), collected.c_str());
-            return 1;
-        }
-    }
-    return rebuilds != 3;
-}
-'''
-
 FAULTS = [
     ('any size is read', 'if (bytes != CHIP_BYTES) return', 'if (0) return'),
     ('any chip is read', 'if (memcmp(chip + AT_CONTAINER', 'if (0 && memcmp(chip + AT_CONTAINER'),
@@ -258,26 +189,10 @@ def main():
     args = parser.parse_args()
     source = RUNTIME / 'amiibo.c'
     text = source.read_text(encoding='utf-8')
-    page = (RUNTIME / 'ui/amiibo_page.cpp').read_text(encoding='utf-8')
-    env = dict(os.environ, PATH=str(Path(args.cc).parent) + os.pathsep + os.environ['PATH'])   # the C++ library's DLL
-
-    def function(signature):
-        at = page.index(signature)
-        return page[at:page.index('\n}', at) + 2] + '\n'
-
-    functions = ''.join(map(function, ('static bool iequals(', 'static void refresh_dir(', 'void amiibo_collect_filenames(')))
     with tempfile.TemporaryDirectory(prefix='totk-amiibo-') as temp:
         folder = Path(temp)
         if subprocess.run([str(build(args.cc, folder, 'checks', CHECKS, [source]))], timeout=60).returncode:
             raise SystemExit('the reader failed its checks')
-        if subprocess.run([str(build(args.cc, folder, 'page', PAGE.replace('FUNCTIONS', functions)))], timeout=60, env=env).returncode:
-            raise SystemExit('the page failed its checks')
-        for i in range(functions.count('it.increment(ec)')):   # and either loop with the plain ++ must not pass
-            parts = functions.split('it.increment(ec)')
-            worse = 'it.increment(ec)'.join(parts[:i + 1]) + '++it' + 'it.increment(ec)'.join(parts[i + 1:])
-            if not subprocess.run([str(build(args.cc, folder, f'page{i}', PAGE.replace('FUNCTIONS', worse)))], timeout=60, env=env,
-                                  capture_output=True).returncode:
-                raise SystemExit('the page check does not notice a throwing loop')
 
         def noticed(number):
             what, good, bad = FAULTS[number]

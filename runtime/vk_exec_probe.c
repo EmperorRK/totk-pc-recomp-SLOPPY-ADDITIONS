@@ -1,10 +1,8 @@
-// totk.exe --probe-vkexec: the Vulkan replay, through gfx_vulkan_backend. Sync part: empty
-// submissions get consecutive fence values; fence_wait and fence_done agree; completion callbacks run in submit order on
-// the completion thread; a guest-memory word a callback writes is visible once fence_wait returns; finish drains every
-// submission; a present of a cleared vk_texture.c image (layout GENERAL) reads back exactly through the swapchain
-// capture. Clear part: a hand-built op stream (SET_RT to an RGBA8 and a D32 texture, whole-target clears,
-// then scissored clears) through submit reads back exactly with read_texels. Pass marks part (test_marks): the GPU's
-// buffer marks and the ring records name the last pass of a submission, and the device-lost report text says so.
+// totk.exe --probe-vkexec: small recordings with known results through the whole Vulkan back end, as the game's front end
+// would hand them over. Each part makes its own pools and textures, checks every byte or texel, and stops at the first
+// thing that is wrong. At the end validation must have been silent, and the report of a lost device is tried, too.
+#include <setjmp.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,1226 +12,619 @@
 #include "host.h"
 #include "nvn_api.h"
 #include "nvn_tex.h"
+#include "platform/platform.h"
+#include "probe_census.h"
 #include "vk.h"
 #include "vk_exec.h"
-#include "platform/platform.h"
+#include "vk_transient.h"
 
-#define SUBMITS 100
-#define TAIL 10
-#define TEX_W 256
-#define TEX_H 144
-#define CHECK(cond, ...)                                                                                                \
-    do {                                                                                                               \
-        if (!(cond)) {                                                                                                 \
-            printf("probe-vkexec: FAILED: ");                                                                          \
-            printf(__VA_ARGS__);                                                                                       \
-            printf("\n");                                                                                              \
-            return 1;                                                                                                  \
-        }                                                                                                              \
-    } while (0)
+void vk_exec_draw_shutdown(void);
+void vk_exec_xfer_shutdown(void);
+uint64_t vk_exec_split_set(int draws, int us);
 
-static uint32_t main_tid;
-static uint64_t ran[SUBMITS + TAIL + 8];
-static long nran, on_main;
+#define KIB 1024u
+#define SECOND 1000000000ull
+#define LL(x) ((unsigned long long)(x))
 
-static void note(void *arg) {   // completion thread
-    if (nran < (long)(sizeof ran / sizeof ran[0])) ran[nran] = (uint64_t)(uintptr_t)arg;
-    nran++;
-    if (plat_thread_id() == main_tid) on_main++;
+static const GfxBackend *const gpu = &gfx_vulkan_backend;
+static uint8_t *heap;                   // 16 MiB of guest memory; only one part runs at a time, so all begin at its start
+static jmp_buf part_failed;
+static char said[2048];                 // what a part has to tell
+
+// ---- checks
+__attribute__((format(printf, 2, 3))) static void need(int ok, const char *wrong, ...) {
+    if (ok) return;
+    va_list a;
+    va_start(a, wrong);
+    printf("probe-vkexec: FAILED: "), vprintf(wrong, a), printf("\n");
+    va_end(a);
+    longjmp(part_failed, 1);
 }
-
-typedef struct { volatile uint32_t *word; uint32_t value; } WordWrite;
-static void write_word(void *arg) {
-    const WordWrite *w = arg;
-    *w->word = w->value;
+__attribute__((format(printf, 1, 2))) static void tell(const char *text, ...) {
+    va_list a;
+    size_t n = strlen(said);
+    va_start(a, text);
+    vsnprintf(said + n, sizeof said - n, text, a);
+    va_end(a);
 }
-
-static long ran_now(void) { return __atomic_load_n(&nran, __ATOMIC_ACQUIRE); }
-
-static int test_sync(const GfxBackend *b, uint8_t *guest, uint64_t *first, uint64_t *last) {
-    // An empty recording as the front end hands it over: {OP_BEGIN, OP_END}.
-    static op_hdr empty[2] = {{OP_BEGIN, sizeof(op_hdr)}, {OP_END, sizeof(op_hdr)}};
-    uint64_t handles[2] = {(uint64_t)(uintptr_t)empty, (uint64_t)(uintptr_t)empty};
-    uint64_t prev = b->fence_done();
-    *first = prev + 1;
-    for (int i = 0; i < SUBMITS; i++) {
-        vk_completion_add(prev + 1, note, (void *)(uintptr_t)(prev + 1));   // queued before the value exists, as vk_exec.c does
-        uint64_t f = b->submit(i % 3 ? handles : NULL, i % 3);
-        CHECK(f == prev + 1, "submission %d got fence %llu after %llu", i, (unsigned long long)f, (unsigned long long)prev);
-        CHECK(b->fence_done() <= f, "fence_done %llu ahead of the newest submission %llu",
-              (unsigned long long)b->fence_done(), (unsigned long long)f);
-        CHECK(!b->fence_wait(f + 1, 0), "fence_wait of a value never submitted returned 1");
-        if (i % 10 == 9) {
-            CHECK(b->fence_wait(f, 5000000000ull), "fence_wait(%llu) timed out", (unsigned long long)f);
-            CHECK(b->fence_done() >= f, "fence_done %llu after fence_wait(%llu)", (unsigned long long)b->fence_done(),
-                  (unsigned long long)f);
-            CHECK(ran_now() == i + 1, "%ld callbacks ran after fence_wait of submission %d", ran_now(), i);
-        }
-        prev = f;
-    }
-    // A guest-memory word written by a completion callback is visible to the waiter.
-    volatile uint32_t *word = (volatile uint32_t *)(guest + 0x1000);
-    *word = 0;
-    static WordWrite ww;
-    ww = (WordWrite){word, 0x5EC0DE01u};
-    vk_completion_add(prev + 1, write_word, &ww);
-    uint64_t f = b->submit(NULL, 0);
-    CHECK(f == prev + 1, "word submission got fence %llu", (unsigned long long)f);
-    CHECK(b->fence_wait(f, 5000000000ull), "fence_wait of the word submission timed out");
-    CHECK(*word == 0x5EC0DE01u, "guest word is %#x after fence_wait", *word);
-    prev = f;
-    // finish drains everything.
-    for (int i = 0; i < TAIL; i++) {
-        vk_completion_add(prev + 1, note, (void *)(uintptr_t)(prev + 1));
-        prev = b->submit(handles, 2);
-    }
-    b->finish();
-    CHECK(b->fence_done() == prev, "fence_done %llu after finish, newest %llu", (unsigned long long)b->fence_done(),
-          (unsigned long long)prev);
-    CHECK(ran_now() == SUBMITS + TAIL, "%ld of %d callbacks ran after finish", ran_now(), SUBMITS + TAIL);
-    for (int i = 0; i < SUBMITS + TAIL; i++) {
-        uint64_t want = *first + (uint64_t)i + (i >= SUBMITS);   // the word submission sits between the two runs
-        CHECK(ran[i] == want, "callback %d ran for fence %llu, expected %llu", i, (unsigned long long)ran[i],
-              (unsigned long long)want);
-    }
-    CHECK(!on_main, "%ld callbacks ran on the submitting thread", on_main);
-    *last = prev;
-    return 0;
+static void same_bytes(const char *what, const void *is, const void *should, size_t n) {
+    const uint8_t *a = is, *b = should;
+    if (!memcmp(a, b, n)) return;
+    for (size_t i = 0; i < n; i++) need(a[i] == b[i], "%s: byte %#zx is %02x, not %02x", what, i, a[i], b[i]);
 }
-
-static uint8_t to_byte(float f) { return (uint8_t)(f * 255.0f + 0.5f); }
-
-static int test_present(const GfxBackend *b, uint8_t *guest, int *w_out, int *h_out) {
-    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0x100000, .size = 0x100000,
-                   .game_mem = guest + 0x100000};
-    CHECK(b->pool_init(&pool), "pool_init of a CPU-visible pool");
-    tex_t t;
-    memset(&t, 0, sizeof t);
-    t.magic = NVN_TEX_MAGIC;
-    t.d.target = NVN_TEXTURE_TARGET_2D, t.d.format = NVN_FORMAT_RGBA8, t.d.width = TEX_W, t.d.height = TEX_H;
-    t.d.depth = 1, t.d.levels = 1;
-    nvn_tex_layout(&t.d, &t.L);
-    CHECK(t.L.size <= pool.size, "texture storage %#llx exceeds the pool", (unsigned long long)t.L.size);
-    t.pool = &pool, t.off = 0, t.mem = pool.mem, t.serial = 1;
-    const VkTexImage *img = vk_texture_get(&t);
-    CHECK(img && img->format == VK_FORMAT_R8G8B8A8_UNORM, "vk_texture_get of an RGBA8 texture");
-    vk_texture_gpu_written(&t);   // the clear below is its content, not the storage
-    const float rgba[4] = {0.2f, 0.4f, 0.6f, 1.0f};
-    VkClearColorValue cv;
-    memcpy(cv.float32, rgba, sizeof cv.float32);
-    VkImageSubresourceRange rng = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    VkCommandBuffer cb = vk_upload_begin();
-    vkCmdClearColorImage(cb, img->image, VK_IMAGE_LAYOUT_GENERAL, &cv, 1, &rng);
-    vk_upload_end();
-
-    uint64_t frames = gfx_stats().frames;
-    // the exact colour check needs the bilinear blit: FSR's approximate reciprocals move a flat colour by 1/255
-    plat_setenv("TOTK_UPSCALER", "bilinear");
-    plat_setenv("TOTK_MODS_OVERLAY", "0");   // the mods list at start would cover the top right corner
-    vk_present_capture(1);
-    const int crop[4] = {0, 0, TEX_W, TEX_H};
-    b->present(&t, crop, 0);
-    b->finish();   // the queued present is submitted and, with capture on, read back
-    const uint8_t *px;
-    int w, h;
-    VkFormat fmt;
-    CHECK(vk_present_captured(&px, &w, &h, &fmt), "the present was not captured");
-    CHECK(gfx_stats().frames == frames + 1, "frame counter %llu after one present from %llu",
-          (unsigned long long)gfx_stats().frames, (unsigned long long)frames);
-    uint8_t want[4] = {0, 0, 0, 255};
-    if (fmt == VK_FORMAT_B8G8R8A8_UNORM) want[0] = to_byte(rgba[2]), want[1] = to_byte(rgba[1]), want[2] = to_byte(rgba[0]);
-    else if (fmt == VK_FORMAT_R8G8B8A8_UNORM) want[0] = to_byte(rgba[0]), want[1] = to_byte(rgba[1]), want[2] = to_byte(rgba[2]);
-    else CHECK(0, "swapchain format %d is not UNORM RGBA/BGRA", (int)fmt);
-    uint32_t wv, black = 0xff000000u;   // opaque black in both byte orders
-    memcpy(&wv, want, 4);
-    int r[4];   // the picture's rectangle; black bars around it when the window's shape differs (gfx_present.c)
-    gfx_fit_rect(TEX_W, TEX_H, w, h, r);
-    const uint32_t *p = (const uint32_t *)px;
-    for (long k = 0, n = (long)w * h; k < n; k++) {
-        int x = (int)(k % w), y = (int)(k / w);
-        uint32_t e = x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3] ? wv : black;
-        CHECK(p[k] == e, "presented pixel %ld (%d, %d) is %08x, expected %08x", k, x, y, p[k], e);
-    }
-    vk_present_capture(0);
-    b->texture_release(&t);
-    b->pool_fini(&pool);
-    *w_out = w, *h_out = h;
-    return 0;
+static void all_bytes(const char *what, const uint8_t *is, uint8_t should, size_t n) {
+    for (size_t i = 0; i < n; i++) need(is[i] == should, "%s: byte %#zx is %02x, not %02x", what, i, is[i], should);
 }
+static void fill(uint8_t *at, uint32_t seed, size_t n) { for (size_t i = 0; i < n; i++) at[i] = (uint8_t)(i * (2 * seed + 1) + (i >> 8) * 11 + seed); }
 
-// ---- clear part: a hand-built op stream through submit, read back with read_texels.
-
-static uint8_t *put(uint8_t *p, uint32_t op, const void *payload, uint32_t n) {
-    op_hdr h = {op, (uint32_t)((sizeof h + n + 7) & ~7u)};
-    memset(p, 0, h.size);
-    memcpy(p, &h, sizeof h);
-    if (n) memcpy(p + sizeof h, payload, n);
-    return p + h.size;
+// ---- pools and textures
+enum { CPU_POOL = 0x22, GPU_POOL = 0x189 };     // flags: the CPU sees it, uncached for the GPU; only the GPU, compressible
+static uint32_t heap_used;
+static void pool_new(pool_t *p, uint32_t flags, uint32_t size) {
+    uint8_t *at = heap + heap_used;
+    heap_used += size;
+    *p = (pool_t){.magic = NVN_POOL_MAGIC, .flags = flags, .mem = flags == GPU_POOL ? (uint8_t *)(uintptr_t)RT_GPU_VA_BASE : at, .size = size, .game_mem = at};
+    need(heap_used <= 16 << 20 && gpu->pool_init(p), "a pool of %u KiB with flags %#x is refused", size / KIB, flags);
 }
+static uint64_t addr(const void *p) { return (uint64_t)(uintptr_t)p; }
 
-static void init_tex(tex_t *t, pool_t *pool, int64_t off, int format) {
-    memset(t, 0, sizeof *t);
-    t->magic = NVN_TEX_MAGIC;
-    t->d.target = NVN_TEXTURE_TARGET_2D, t->d.format = format, t->d.width = TEX_W, t->d.height = TEX_H;
-    t->d.depth = 1, t->d.levels = 1;
+static void tex_new(tex_t *t, pool_t *pool, uint32_t off, uint32_t room, int format, int w, int h) {
+    static uint64_t serial = 100;
+    *t = (tex_t){.magic = NVN_TEX_MAGIC, .pool = pool, .pool_flags = (uint16_t)pool->flags, .off = off, .mem = pool->mem + off, .serial = ++serial};
+    t->d.target = NVN_TEXTURE_TARGET_2D, t->d.format = format, t->d.width = w, t->d.height = h, t->d.depth = t->d.levels = 1;
     nvn_tex_layout(&t->d, &t->L);
-    t->pool = pool, t->pool_flags = (uint16_t)pool->flags, t->off = off, t->mem = pool->mem + off, t->serial = 100 + (uint64_t)off;
+    need(t->L.size <= room, "a texture of %dx%d takes %#llx bytes", w, h, LL(t->L.size));
+}
+static NVNcopyRegion all_of(const tex_t *t) { return (NVNcopyRegion){0, 0, 0, t->d.width, t->d.height, 1}; }
+static void texels(const tex_t *t, void *out) {         // of 4 bytes
+    const NVNcopyRegion r = all_of(t);
+    gpu->read_texels(t, NULL, &r, out, t->d.width * 4, (int64_t)t->d.width * t->d.height * 4);
+}
+static uint32_t rgba8(const float c[4]) {
+    uint32_t v = 0;
+    for (int i = 0; i < 4; i++) v |= (uint32_t)(c[i] * 255.0f + 0.5f) << (8 * i);
+    return v;
+}
+static const float BLUISH[4] = {0.2f, 0.4f, 0.6f, 1.0f}, RED[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+
+// ---- recordings
+typedef struct { _Alignas(8) uint8_t at[16 * KIB]; uint32_t n; } Ops;
+static Ops ring[64], *rec = ring;       // the last ones stay: the replay may still read them when submit returns
+static void op(uint32_t kind, const void *payload, size_t size) {
+    op_hdr h = {kind, (uint32_t)((sizeof h + size + 7) & ~(size_t)7)};
+    need(rec->n + h.size <= sizeof rec->at, "a recording is too long");
+    memset(rec->at + rec->n, 0, h.size), memcpy(rec->at + rec->n, &h, sizeof h);
+    if (size) memcpy(rec->at + rec->n + sizeof h, payload, size);
+    rec->n += h.size;
+}
+#define OP(kind, type, ...) op(kind, &(type){__VA_ARGS__}, sizeof(type))
+static void begin(void) { rec = &ring[(rec - ring + 1) % 64], rec->n = 0, op(OP_BEGIN, NULL, 0); }
+static void waits(uint64_t value) { need(gpu->fence_wait(value, 20 * SECOND), "submission %llu is not over after 20 s", LL(value)); }
+static uint64_t submit(void) { return gpu->submit(&(uint64_t){addr(rec->at)}, 1); }
+static uint64_t run(void) { op(OP_END, NULL, 0); uint64_t v = submit(); waits(v); return v; }
+
+static void op_target(const tex_t *color, const tex_t *depth) { OP(OP_SET_RT, p_set_rt, .n = 1, .color = {color}, .depth = depth); }
+static void op_clear(const float c[4]) { OP(OP_CLEAR_COLOR, p_clear_color, 0, 0xf, {c[0], c[1], c[2], c[3]}); }
+static void op_copy(const void *from, const void *to, uint64_t n) { OP(OP_COPY_B2B, p_copy_b2b, addr(from), addr(to), n); }
+static void op_fill(const void *at, uint32_t value, uint64_t n) { OP(OP_CLEAR_BUF, p_clear_buf, addr(at), n, value); }
+static void op_texture(uint32_t kind, const tex_t *t, const void *buffer) { OP(kind, p_copy_b2t, .src = addr(buffer), .tex = t, .r = all_of(t)); }
+static void op_barrier(void) { OP(OP_BARRIER, p_barrier, 0, 0); }
+
+// ---- submissions, fence values and what is called when they are over
+static struct { uint64_t of[256]; int n, wrong_thread; uint32_t main; } called;
+static void on_over(void *arg) {
+    if (called.n < 256) called.of[called.n] = addr(arg);
+    called.wrong_thread += plat_thread_id() == called.main;
+    __atomic_add_fetch(&called.n, 1, __ATOMIC_RELEASE);
+}
+static void store_word(void *arg) { *(volatile uint32_t *)arg = 0x5ec0de01; }
+
+static void part_submissions(void) {
+    static const op_hdr nothing[2] = {{OP_BEGIN, sizeof(op_hdr)}, {OP_END, sizeof(op_hdr)}};
+    const uint64_t two[2] = {addr(nothing), addr(nothing)}, before = gpu->fence_done();
+    enum { MOST = 111 };
+    called.n = called.wrong_thread = 0, called.main = plat_thread_id();
+    for (int i = 1; i <= MOST; i++) {
+        const uint64_t value = before + (uint64_t)i;
+        vk_completion_add(value, on_over, (void *)(uintptr_t)value);            // asked for before there is a submission
+        const uint64_t got = gpu->submit(i % 3 ? two : NULL, i % 3);
+        need(got == value, "submission %d has value %llu, not %llu", i, LL(got), LL(value));
+        need(gpu->fence_done() <= value && !gpu->fence_wait(value + 1, 0), "a submission counts as over that was never made");
+        if (i % 10) continue;
+        waits(value);
+        need(gpu->fence_done() >= value, "value %llu was waited for, but %llu is the newest that is over", LL(value), LL(gpu->fence_done()));
+        need(__atomic_load_n(&called.n, __ATOMIC_ACQUIRE) == i, "%d calls after waiting for submission %d", called.n, i);
+    }
+    volatile uint32_t *word = (volatile uint32_t *)(heap + 4 * KIB);
+    *word = 0;
+    vk_completion_add(before + MOST + 1, store_word, (void *)word);
+    waits(gpu->submit(NULL, 0));
+    need(*word == 0x5ec0de01, "the word that the end of a submission stores is %#x after the wait", *word);
+    for (int i = 0; i < 9; i++) gpu->submit(two, 2);
+    gpu->finish();
+    need(gpu->fence_done() == before + MOST + 10, "%llu is over after finish, not %llu", LL(gpu->fence_done()), LL(before + MOST + 10));
+    need(called.n == MOST && !called.wrong_thread, "%d of %d calls, %d of them on the submitting thread", called.n, MOST, called.wrong_thread);
+    for (int i = 0; i < MOST; i++) need(called.of[i] == before + 1 + (uint64_t)i, "call %d is that of submission %llu", i, LL(called.of[i]));
+    tell("%d submissions, their calls in order", MOST + 10);
 }
 
-// Pixel of the RGBA8 target after the stream: the scissored second clear inside the rectangle, the first elsewhere.
-#define SC_X 40
-#define SC_Y 24
-#define SC_W 64
-#define SC_H 32
-
-static int test_clear(const GfxBackend *b, uint8_t *guest, int *n_inside) {
-    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0x400000, .size = 0x200000,
-                   .game_mem = guest + 0x400000};
-    CHECK(b->pool_init(&pool), "pool_init of a CPU-visible pool for the clear part");
-    static tex_t color, depth;   // payload texture pointers live as long as the submission
-    init_tex(&color, &pool, 0, NVN_FORMAT_RGBA8);
-    init_tex(&depth, &pool, 0x100000, NVN_FORMAT_DEPTH32F);
-    CHECK(color.L.size <= 0x100000 && depth.L.size <= 0x100000, "clear-part textures exceed their pool halves");
-
-    static _Alignas(8) uint8_t stream[4096];
-    uint8_t *p = stream;
-    p = put(p, OP_BEGIN, NULL, 0);
-    p_set_rt rt;
-    memset(&rt, 0, sizeof rt);
-    rt.n = 1, rt.color[0] = &color, rt.depth = &depth;
-    p = put(p, OP_SET_RT, &rt, sizeof rt);
-    const p_clear_color c0 = {0, 0xf, {0.2f, 0.4f, 0.6f, 1.0f}};
-    p = put(p, OP_CLEAR_COLOR, &c0, sizeof c0);   // whole target outside a pass: vkCmdClearColorImage
-    const p_clear_ds d0 = {0.5f, 1, 0, 0xff};
-    p = put(p, OP_CLEAR_DS, &d0, sizeof d0);      // vkCmdClearDepthStencilImage
-    const p_scissor sc = {SC_X, SC_Y, SC_W, SC_H};
-    p = put(p, OP_SCISSOR, &sc, sizeof sc);
-    const p_clear_color c1 = {0, 0xf, {1.0f, 0.0f, 0.0f, 1.0f}};
-    p = put(p, OP_CLEAR_COLOR, &c1, sizeof c1);   // scissored: a pass and vkCmdClearAttachments
-    const p_clear_ds d1 = {0.25f, 1, 0, 0xff};
-    p = put(p, OP_CLEAR_DS, &d1, sizeof d1);
-    const p_scissor full = {0, 0, 1 << 20, 1 << 20};
-    p = put(p, OP_SCISSOR, &full, sizeof full);   // leaves the replay's scissor unbounded for later submissions
-    p = put(p, OP_END, NULL, 0);
-    CHECK(p <= stream + sizeof stream, "op stream overflow");
-
-    uint64_t handle = (uint64_t)(uintptr_t)stream;
-    uint64_t f = b->submit(&handle, 1);
-    CHECK(b->fence_wait(f, 5000000000ull), "fence_wait of the clear submission timed out");
-
-    static uint32_t px[TEX_W * TEX_H];
-    static float dpx[TEX_W * TEX_H];
-    NVNcopyRegion r = {0, 0, 0, TEX_W, TEX_H, 1};
-    b->read_texels(&color, NULL, &r, (uint8_t *)px, TEX_W * 4, TEX_W * TEX_H * 4);
-    b->read_texels(&depth, NULL, &r, (uint8_t *)dpx, TEX_W * 4, TEX_W * TEX_H * 4);
-    const uint8_t out_b[4] = {to_byte(0.2f), to_byte(0.4f), to_byte(0.6f), 255}, in_b[4] = {255, 0, 0, 255};
-    uint32_t out_v, in_v;
-    memcpy(&out_v, out_b, 4), memcpy(&in_v, in_b, 4);
-    int inside = 0;
-    for (int y = 0; y < TEX_H; y++)
-        for (int x = 0; x < TEX_W; x++) {
-            int in = x >= SC_X && x < SC_X + SC_W && y >= SC_Y && y < SC_Y + SC_H;
-            inside += in;
-            uint32_t want = in ? in_v : out_v;
-            float dwant = in ? 0.25f : 0.5f;
-            CHECK(px[y * TEX_W + x] == want, "colour texel (%d,%d) is %08x, expected %08x", x, y, px[y * TEX_W + x], want);
-            CHECK(dpx[y * TEX_W + x] == dwant, "depth texel (%d,%d) is %g, expected %g", x, y, dpx[y * TEX_W + x], dwant);
+// ---- a picture on the window
+static void part_present(void) {
+    pool_t pool;
+    tex_t t;
+    pool_new(&pool, CPU_POOL, KIB * KIB), tex_new(&t, &pool, 0, KIB * KIB, NVN_FORMAT_RGBA8, 256, 144);
+    begin(), op_target(&t, NULL), op_clear(BLUISH), run();
+    plat_setenv("TOTK_UPSCALER", "bilinear");           // others may be off by one in an even colour
+    plat_setenv("TOTK_MODS_OVERLAY", "0");
+    const uint64_t frames = gfx_stats().frames;
+    const uint8_t *px;
+    int w, h, at[4];
+    VkFormat format;
+    vk_present_capture(1);
+    gpu->present(&t, (const int[4]){0, 0, 256, 144}, 0);
+    gpu->finish();
+    need(vk_present_captured(&px, &w, &h, &format), "the picture did not come back from the window");
+    need(gfx_stats().frames == frames + 1, "%llu frames were counted for one picture", LL(gfx_stats().frames - frames));
+    need(format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_R8G8B8A8_UNORM, "the window's format is %d", (int)format);
+    uint32_t color = rgba8(BLUISH);
+    if (format == VK_FORMAT_B8G8R8A8_UNORM) color = (color & 0xff00ff00) | (color & 0xff) << 16 | (color >> 16 & 0xff);
+    gfx_fit_rect(256, 144, w, h, at);                   // black around it
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            uint32_t is, should = x >= at[0] && x < at[0] + at[2] && y >= at[1] && y < at[1] + at[3] ? color : 0xff000000;
+            memcpy(&is, px + ((size_t)y * (size_t)w + (size_t)x) * 4, 4);
+            need(is == should, "pixel %d, %d of the window is %08x, not %08x", x, y, is, should);
         }
-    b->texture_release(&color);
-    b->texture_release(&depth);
-    b->pool_fini(&pool);
-    *n_inside = inside;
+    vk_present_capture(0);
+    gpu->texture_release(&t), gpu->pool_fini(&pool);
+    tell("%dx%d exact", w, h);
+}
+
+// ---- clears: a whole target, and what a scissor leaves of one
+static void part_clears(void) {
+    enum { W = 256, H = 144, X = 40, Y = 24, SW = 64, SH = 32 };
+    static uint32_t color[W * H];
+    static float depth[W * H];
+    pool_t pool;
+    static tex_t c, d;
+    pool_new(&pool, CPU_POOL, 2 * KIB * KIB);
+    tex_new(&c, &pool, 0, KIB * KIB, NVN_FORMAT_RGBA8, W, H), tex_new(&d, &pool, KIB * KIB, KIB * KIB, NVN_FORMAT_DEPTH32F, W, H);
+    begin(), op_target(&c, &d);
+    op_clear(BLUISH), OP(OP_CLEAR_DS, p_clear_ds, 0.5f, 1, 0, 0xff);
+    OP(OP_SCISSOR, p_scissor, X, Y, SW, SH);
+    op_clear(RED), OP(OP_CLEAR_DS, p_clear_ds, 0.25f, 1, 0, 0xff);
+    OP(OP_SCISSOR, p_scissor, 0, 0, 1 << 20, 1 << 20);          // later recordings go on with the last one
+    run();
+    texels(&c, color), texels(&d, depth);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            const int in = x >= X && x < X + SW && y >= Y && y < Y + SH, i = y * W + x;
+            need(color[i] == rgba8(in ? RED : BLUISH), "colour %d, %d is %08x, not %08x", x, y, color[i], rgba8(in ? RED : BLUISH));
+            need(depth[i] == (in ? 0.25f : 0.5f), "depth %d, %d is %g", x, y, (double)depth[i]);
+        }
+    gpu->texture_release(&c), gpu->texture_release(&d), gpu->pool_fini(&pool);
+    tell("colour and depth of %dx%d", W, H);
+}
+
+// ---- draws and dispatches, with shaders of the game
+enum { DW = 256, DH = 144, ATTRIBUTES = 8, STRIDE = ATTRIBUTES * 16, TARGET_ROOM = 256 * KIB };
+static struct {
+    pool_t pool;
+    tex_t color, second;
+    uint8_t *vertices, *uniforms, *indices, *arguments, *copied;        // in the pool
+    prog_t *drawn, *compute;            // a pair that draws something; the last compute shader
+    uint32_t picture[DW * DH];          // what it draws
+} d;
+
+static void op_program(prog_t *p, int stages) { p_bind_program b; nvn_bind_program(&b, p, stages), op(OP_BIND_PROGRAM, &b, sizeof b); }
+static void op_viewport(float w) { OP(OP_VIEWPORTS, p_viewports, .n = 1, .v = {{0, 0, w, DH, 0, 1}}); }
+static void op_triangle(void) { OP(OP_DRAW, p_draw, NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3, 0, 0); }
+
+// Everything that a draw of the triangle needs, its target cleared
+static void begin_draw(prog_t *p) {
+    p_bind_vattr attributes = {.n = ATTRIBUTES};
+    for (uint32_t i = 0; i < ATTRIBUTES; i++) memcpy(&attributes.st[i], &(va_st){NVN_FORMAT_RGBA32F, 16 * i, 0}, sizeof(va_st));
+    begin(), op_target(&d.color, NULL), op_clear(BLUISH), op_viewport(DW), op_program(p, 3);
+    op(OP_BIND_VATTR, &attributes, sizeof attributes);
+    OP(OP_BIND_VSTREAM, p_bind_vstream, .n = 1, .st = {{STRIDE, 0}});
+    OP(OP_BIND_VBUF, p_bind_vbuf, .n = 1, .r = {{addr(d.vertices), 3 * STRIDE}});
+    for (int i = 0; i < 8; i++) OP(OP_BIND_UBO, p_bind_buf, i / 4, i % 4, addr(d.uniforms), 4 * KIB);
+}
+
+static void draw_open(void) {
+    static const float corner[3][2] = {{-0.8f, -0.8f}, {0.8f, -0.8f}, {0.0f, 0.8f}};
+    pool_new(&d.pool, CPU_POOL, 768 * KIB);
+    uint8_t *at = d.pool.mem + 2 * TARGET_ROOM;
+    tex_new(&d.color, &d.pool, 0, TARGET_ROOM, NVN_FORMAT_RGBA8, DW, DH), tex_new(&d.second, &d.pool, TARGET_ROOM, TARGET_ROOM, NVN_FORMAT_RGBA8, DW, DH);
+    d.vertices = at, d.uniforms = at + 64 * KIB, d.indices = at + 128 * KIB, d.arguments = at + 132 * KIB, d.copied = at + 136 * KIB;
+    float *v = (float *)d.vertices, *u = (float *)d.uniforms;
+    for (int i = 0; i < 3 * STRIDE / 4; i++) v[i] = i % 4 == 3 ? 1.0f : 0.5f;
+    for (int i = 0; i < 3; i++) v[i * STRIDE / 4] = corner[i][0], v[i * STRIDE / 4 + 1] = corner[i][1], v[i * STRIDE / 4 + 2] = 0;
+    for (int i = 0; i < 4096; i++) u[i] = i % 16 % 5 ? 0.0f : 1.0f;     // matrices that change nothing, one behind the other
+    memcpy(d.indices, (const uint32_t[3]){0, 1, 2}, 12);
+}
+
+static int differs(const uint32_t *px, const uint32_t *from, uint32_t color) {  // from NULL: from an even colour
+    int n = 0;
+    for (int i = 0; i < DW * DH; i++) n += px[i] != (from ? from[i] : color);
+    return n;
+}
+
+typedef struct { const CensusShader *s[2]; } Pair;
+// Whether the fragment shader of the pair compares with a depth texture (GfxShaderRes type 0x400)
+static int compares_depth(const prog_t *p, const CensusShader *fs) {
+    uint32_t at[2];                     // its constants and its length (probe_census.c census_program)
+    const uint8_t *control = p->sd[1].control, *code = (const uint8_t *)(uintptr_t)p->sd[1].data;
+    memcpy(at, control + 0x700, sizeof at);
+    const GfxShader *s = gfx_shader_get(fs->stage, control, code, at[1], code + at[0], &(GfxShaderAnswers){0});
+    const GfxShaderRes *r = NULL;
+    for (int i = s ? gfx_shader_resources(s, GFX_RES_TEX, &r) : 0; i-- > 0;) if (r[i].type & 0x400) return 1;
     return 0;
 }
 
-// ---- draw part: the pipeline self-test, then a hand-built stream that clears an RGBA8 target, binds a census
-// vertex + fragment pair and draws one triangle; a census compute shader is dispatched. The census (probe_census_dir,
-// tools/shader_census.py) is read the way vk_pipeline_selftest reads it: a pair is a fragment shader and a vertex
-// shader of the same source file.
-
-void vk_exec_draw_shutdown(void);   // vk_exec_draw.c: the stand-in resources; the device must be idle
-void vk_exec_xfer_shutdown(void);   // vk_exec_xfer.c: the occlusion query pool; the device must be idle
-
-typedef struct { const char *key, *c1, *src; size_t c1_len, src_len; int stage; uint32_t local[3]; } DrawEnt;
-
-static const char *dr_field(const char *from, const char *to, const char *name, size_t *len) {
-    char pat[32];
-    snprintf(pat, sizeof pat, "\"%s\": \"", name);
-    const char *p = strstr(from, pat);
-    if (!p || p >= to) return NULL;
-    p += strlen(pat);
-    const char *e = memchr(p, '"', (size_t)(to - p));
-    if (!e) return NULL;
-    *len = (size_t)(e - p);
-    return p;
-}
-
-static int dr_cmp(const void *x, const void *y) {
-    const DrawEnt *a = x, *b = y;
-    size_t n = a->src_len < b->src_len ? a->src_len : b->src_len;
-    int c = memcmp(a->src, b->src, n);
-    if (c) return c;
-    if (a->src_len != b->src_len) return a->src_len < b->src_len ? -1 : 1;
-    return a->stage - b->stage;
-}
-
-static int dr_parse(const char *jobs, DrawEnt *out, int max) {
+static int find_pairs(const Census *c, Pair *pairs) {           // the shaders of one file that go together
     int n = 0;
-    for (const char *p = jobs; n < max && (p = strstr(p, "\"job\": {")); p += 8) {
-        const char *end = strstr(p, "\"origin\": ");
-        if (!end) break;
-        size_t kl, sl, cl, rl;
-        const char *k = dr_field(p, end, "key", &kl), *s = dr_field(p, end, "stage", &sl), *c = dr_field(p, end, "c1", &cl),
-                   *r = dr_field(p, end, "source", &rl);
-        if (!k || !s || !c || !r || kl != 64) continue;
-        DrawEnt *e = &out[n++];
-        e->key = k, e->c1 = c, e->c1_len = cl / 2, e->src = r, e->src_len = rl;
-        e->stage = !strncmp(s, "vs", sl) ? GFX_STAGE_VS : !strncmp(s, "ps", sl) ? GFX_STAGE_FS : GFX_STAGE_CS;
-        e->local[0] = e->local[1] = e->local[2] = 1;
-        const char *l = strstr(p, "\"local\": [");
-        if (l && l < end) {
-            l += 10;
-            for (int i = 0; i < 3; i++) {
-                while (*l == ' ' || *l == '\n' || *l == '\r' || *l == ',') l++;
-                e->local[i] = (uint32_t)strtoul(l, (char **)&l, 10);
-            }
-        }
+    for (int i = 0, end; i < c->n; i = end) {
+        int vs = 0, fs = 0;
+        for (end = i; end < c->n && c->shader[end].source_len == c->shader[i].source_len &&
+                      !memcmp(c->shader[end].source, c->shader[i].source, (size_t)c->shader[i].source_len); end++) vs += c->shader[end].stage == GFX_STAGE_VS;
+        const CensusShader *first_vs = NULL;
+        for (int k = i; k < end && !first_vs; k++) if (c->shader[k].stage == GFX_STAGE_VS) first_vs = &c->shader[k];
+        for (int k = i; k < end && first_vs; k++) if (c->shader[k].stage == GFX_STAGE_FS) pairs[n++] = (Pair){{first_vs + fs++ % vs, &c->shader[k]}};
     }
     return n;
 }
 
-static char *dr_read(const char *path, long *size) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char *b = malloc((size_t)n + 1);
-    if (b && fread(b, 1, (size_t)n, f) != (size_t)n) free(b), b = NULL;
-    fclose(f);
-    if (b) b[n] = 0, *size = n;
-    return b;
-}
-
-static int dr_hex(char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
-
-// A program of one census shader as the game hands it to NVN: control section, code with its 0x30-byte header.
-static prog_t *dr_prog(const char *root, const DrawEnt *e[], int n) {
-    static uint64_t serial = 0x7000;
-    prog_t *p = calloc(1, sizeof *p);
-    p->magic = NVN_PROG_MAGIC, p->serial = ++serial;
-    for (int i = 0; i < n; i++) {
-        char path[PLAT_PATH_MAX * 2 + 128];
-        snprintf(path, sizeof path, "%s/code/%.64s.code", root, e[i]->key);
-        long body;
-        char *raw = dr_read(path, &body);
-        if (!raw) return free(p), NULL;
-        size_t skip = e[i]->stage == GFX_STAGE_CS ? 0 : 0x30, total = skip + (size_t)body;
-        uint8_t *code = calloc(1, total), *ctl = calloc(1, 0x880);
-        memcpy(code + skip, raw, (size_t)body);
-        free(raw);
-        uint32_t c1_off = (uint32_t)(total - e[i]->c1_len), length = (uint32_t)total;
-        uint32_t nvn_stage = e[i]->stage == GFX_STAGE_VS ? 0 : e[i]->stage == GFX_STAGE_FS ? 1 : 5;
-        memcpy(ctl + 0x700, &c1_off, 4), memcpy(ctl + 0x704, &length, 4), memcpy(ctl + 0x714, &nvn_stage, 4);
-        if (nvn_stage == 5) memcpy(ctl + 0x748, e[i]->local, 12);
-        p->sd[i].data = (uint64_t)(uintptr_t)code, p->sd[i].control = ctl;
-        p->nstage++;
+static void part_draws(void) {
+    static uint32_t other[DW * DH];
+    enum { TRIES = 150 };
+    Census c;
+    need(!vk_pipeline_selftest(), "the self-test of the pipelines");
+    need(census_open(&c), "no build/v%d/shaders/jobs.json above the exe (tools/shader_census.py makes it)", rt_game_version);
+    Pair *pairs = malloc(sizeof *pairs * (size_t)c.n);
+    int n = pairs ? find_pairs(&c, pairs) : 0, tries = 0, changed = 0;
+    need(n > 0, "the census has no vertex and fragment shader of one file");
+    draw_open();
+    for (; tries < TRIES && tries < n && !changed; tries++) {   // many need a texture or a constant to draw anything
+        const Pair *p = &pairs[(int64_t)tries * n / (n < TRIES ? n : TRIES)];
+        need((d.drawn = census_program(&c, p->s, 2)) != NULL, "the code of shader %.16s or %.16s", p->s[0]->key, p->s[1]->key);
+        if (compares_depth(d.drawn, p->s[1])) continue;     // its texture here has colours
+        begin_draw(d.drawn), op_triangle(), run();
+        texels(&d.color, d.picture), changed = differs(d.picture, NULL, rgba8(BLUISH));
     }
-    return p;
-}
-
-#define DR_ATTRS 8
-#define DR_STRIDE (DR_ATTRS * 16)
-
-static int layouts_equal;   // texels compared equal between the two layouts (0: not compared)
-static int ind_draw_texels, ind_dispatches;   // indirect draws' texels compared, indirect dispatches run
-
-// The draw part's stream up to the draw: target cleared, viewport, program, three RGBA32F vertices at 0x80000 of the
-// pool, identity uniforms at 0x90000.
-static uint8_t *draw_prefix(uint8_t *q, prog_t *prog, const pool_t *pool, tex_t *color) {
-    q = put(q, OP_BEGIN, NULL, 0);
-    p_set_rt rt;
-    memset(&rt, 0, sizeof rt);
-    rt.n = 1, rt.color[0] = color;
-    q = put(q, OP_SET_RT, &rt, sizeof rt);
-    const p_clear_color c0 = {0, 0xf, {0.2f, 0.4f, 0.6f, 1.0f}};
-    q = put(q, OP_CLEAR_COLOR, &c0, sizeof c0);
-    p_viewports vp;
-    memset(&vp, 0, sizeof vp);
-    vp.n = 1, vp.v[0][2] = TEX_W, vp.v[0][3] = TEX_H, vp.v[0][5] = 1.0f;
-    q = put(q, OP_VIEWPORTS, &vp, sizeof vp);
-    p_bind_program bp;
-    nvn_bind_program(&bp, prog, 3);
-    q = put(q, OP_BIND_PROGRAM, &bp, sizeof bp);
-    p_bind_vattr va;
-    memset(&va, 0, sizeof va);
-    va.n = DR_ATTRS;
-    for (int a = 0; a < DR_ATTRS; a++) {
-        va_st s = {NVN_FORMAT_RGBA32F, (uint32_t)(16 * a), 0};
-        memcpy(&va.st[a], &s, sizeof s);
+    need(changed, "none of %d pairs of shaders draws anything", tries);
+    if (vk_caps.gpl) {                  // descriptor sets laid out for both stages together
+        const int was = vk_pipeline_set_indep(0);
+        waits(submit()), texels(&d.color, other);
+        vk_pipeline_set_indep(was);
+        need(!differs(other, d.picture, 0), "%d pixels are others with one layout for both stages", differs(other, d.picture, 0));
     }
-    q = put(q, OP_BIND_VATTR, &va, sizeof va);
-    p_bind_vstream vs;
-    memset(&vs, 0, sizeof vs);
-    vs.n = 1, vs.st[0].stride = DR_STRIDE;
-    q = put(q, OP_BIND_VSTREAM, &vs, sizeof vs);
-    p_bind_vbuf vb;
-    memset(&vb, 0, sizeof vb);
-    vb.n = 1, vb.r[0].address = (uint64_t)(uintptr_t)pool->mem + 0x80000, vb.r[0].size = 3 * DR_STRIDE;
-    q = put(q, OP_BIND_VBUF, &vb, sizeof vb);
-    for (int stage = 0; stage < 2; stage++)
-        for (int i = 0; i < 4; i++) {
-            p_bind_buf bu = {stage, i, (uint64_t)(uintptr_t)pool->mem + 0x90000, 4096};
-            q = put(q, OP_BIND_UBO, &bu, sizeof bu);
-        }
-    return q;
-}
-
-// ---- pass marks part (vk_crumbs.c): one submission with a pass of 2 draws into the draw part's target, a dispatch and
-// a pass of 3 draws into a second target. Once its fence is done, the buffer marks must name the last pass as both
-// started and finished, the ring records must hold what the three were, and vk_pass_marks_format (the text
-// vk_device_fault_report logs) must name it. Without VK_AMD_buffer_marker or with TOTK_PASS_CRUMBS=0 it is skipped:
-// NVIDIA's checkpoints can only be read once the device is lost.
-static char marks_text[2048];
-static int marks_skipped;
-
-static int test_marks(const GfxBackend *b, pool_t *pool, tex_t *color, prog_t *gfx, prog_t *cs) {
-    uint32_t s0, f0;
-    if (!vk_pass_marks_read(&s0, &f0)) {
-        marks_skipped = 1;
-        return 0;
+    // The counts from a buffer that the GPU itself writes just before
+    for (uint32_t count = 3; count != UINT32_MAX; count = count ? 0 : UINT32_MAX) {
+        memcpy(d.arguments, (const uint32_t[5]){count, 1}, 20), memset(d.copied, 0, 20);
+        begin_draw(d.drawn), op_copy(d.arguments, d.copied, 20), op_barrier();
+        OP(OP_DRAW_IDX_IND, p_draw_idx_ind, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_INT, addr(d.indices), addr(d.copied));
+        run(), texels(&d.color, other);
+        const int wrong = differs(other, count ? d.picture : NULL, rgba8(BLUISH));
+        need(!wrong, "%d pixels are wrong of a draw with %u vertices from a buffer", wrong, count);
     }
-    static tex_t second;
-    init_tex(&second, pool, 0x40000, NVN_FORMAT_RGBA8);
-    CHECK(0x40000 + second.L.size <= 0x80000, "pass-marks target exceeds its pool slot");
-    static _Alignas(8) uint8_t stream[8192];
-    uint8_t *q = draw_prefix(stream, gfx, pool, color);
-    const p_draw d = {NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3, 0, 0};
-    for (int i = 0; i < 2; i++) q = put(q, OP_DRAW, &d, sizeof d);
-    p_bind_program bc, bg;
-    nvn_bind_program(&bc, cs, 1 << 5);
-    q = put(q, OP_BIND_PROGRAM, &bc, sizeof bc);
-    const p_dispatch dp = {2, 1, 1, 0};
-    q = put(q, OP_DISPATCH, &dp, sizeof dp);
-    nvn_bind_program(&bg, gfx, 3);
-    q = put(q, OP_BIND_PROGRAM, &bg, sizeof bg);
-    p_set_rt rt;
-    memset(&rt, 0, sizeof rt);
-    rt.n = 1, rt.color[0] = &second;
-    q = put(q, OP_SET_RT, &rt, sizeof rt);
-    for (int i = 0; i < 3; i++) q = put(q, OP_DRAW, &d, sizeof d);
-    q = put(q, OP_END, NULL, 0);
-    CHECK(q <= stream + sizeof stream, "pass-marks op stream overflow");
-    uint64_t handle = (uint64_t)(uintptr_t)stream;
-    uint64_t f = b->submit(&handle, 1);
-    CHECK(b->fence_wait(f, 20000000000ull), "fence_wait of the pass-marks submission timed out");
-    uint32_t started = 0, finished = 0;
-    vk_pass_marks_read(&started, &finished);
-    CHECK(started && started == finished, "after the fence the GPU last started mark %u and finished mark %u (before "
-          "the submission: %u and %u)", started, finished, s0, f0);
-    const VkPassMark *p1 = vk_pass_mark_record(finished), *dm = vk_pass_mark_record(finished - 1),
-                     *p0 = vk_pass_mark_record(finished - 2);
-    CHECK(p1 && p1->kind == VK_MARK_PASS && p1->fence == f && p1->step == 1,
-          "the last finished mark %u is not pass 1 of submission %llu", finished, (unsigned long long)f);
-    CHECK(p1->w == TEX_W && p1->h == TEX_H && p1->d == 1 && p1->ncolor == 1 &&
-              p1->color[0] == VK_FORMAT_R8G8B8A8_UNORM && p1->depth == VK_FORMAT_UNDEFINED,
-          "pass 1 has %ux%u, %u layers, %u colour targets, format %d, depth %d", p1->w, p1->h, p1->d, p1->ncolor,
-          (int)p1->color[0], (int)p1->depth);
-    CHECK(p1->draws == 3 && p1->first[0] && p1->first[1] && p1->first[0] == p1->last[0] && p1->first[1] == p1->last[1],
-          "pass 1 has %u draws (3 expected) and shaders %p %p ... %p %p", p1->draws, (const void *)p1->first[0],
-          (const void *)p1->first[1], (const void *)p1->last[0], (const void *)p1->last[1]);
-    CHECK(dm && dm->kind == VK_MARK_DISPATCH && dm->fence == f && dm->step == 0 && dm->w == 2 && dm->h == 1 &&
-              dm->d == 1 && dm->first[0],
-          "the mark before pass 1 is not dispatch 0 of 2x1x1 groups of submission %llu", (unsigned long long)f);
-    CHECK(p0 && p0->kind == VK_MARK_PASS && p0->fence == f && p0->step == 0 && p0->draws == 2 &&
-              p0->first[0] == p1->first[0],
-          "the mark before the dispatch is not pass 0 of submission %llu with 2 draws", (unsigned long long)f);
-    vk_pass_marks_format("VK_AMD_buffer_marker", started, finished, marks_text, sizeof marks_text);
-    char want[128];
-    snprintf(want, sizeof want, "last finished %u: pass 1 of submission %llu: %ux%u, 1 layer, colour formats %d, ",
-             finished, (unsigned long long)f, TEX_W, TEX_H, (int)VK_FORMAT_R8G8B8A8_UNORM);
-    CHECK(strstr(marks_text, want) && strstr(marks_text, ", 3 draws; first vs "),
-          "the report text lacks \"%s\" or the draw count:\n%s", want, marks_text);
-    b->texture_release(&second);
-    return 0;
+    int computes = 0;
+    for (int i = 0; i < c.n && computes < 4; i++) {
+        const CensusShader *s = &c.shader[(i + computes * (c.n / 4)) % c.n];
+        if (s->stage != GFX_STAGE_CS) continue;
+        need((d.compute = census_program(&c, &s, 1)) != NULL, "the code of shader %.16s", s->key);
+        memcpy(d.arguments, (const uint32_t[3]){1, 1, 1}, 12), memset(d.copied, 0, 12);
+        begin(), op_program(d.compute, 1 << 5), OP(OP_DISPATCH, p_dispatch, 1, 1, 1);
+        op_copy(d.arguments, d.copied, 12), op_barrier(), OP(OP_DISPATCH_IND, p_dispatch_ind, addr(d.copied));
+        run(), computes++;
+    }
+    need(computes, "the census has no compute shader");
+    free(pairs), census_close(&c);
+    tell("pair %d of shaders changes %d pixels, also %sfrom a buffer; %d compute shaders", tries, changed, vk_caps.gpl ? "with one layout and " : "", computes);
 }
 
-// ---- set batch part: SB_SUBMITS submissions in a row, none waited for, each of SB_PASSES passes of SB_DRAWS draws
-// whose viewport, and so the support buffer of every set, changes from draw to draw: each draw writes a new
-// allocated set (set 1 with independent layouts), which TOTK_BIND_INC takes from batches (vk_exec_draw.c
-// alloc_set_batched). A split after every 3 draws between passes (vk_exec.c maybe_split), the recorder on (its
-// default), and empty submissions from a second thread as the present thread makes them. A set bound after its pool
-// was reset is a validation error ("Invalid VkDescriptorSet", with TOTK_VK_VALIDATION=1); a pool with two owners is
-// a line of vk_exec_draw.c's descriptor pool journal. On a GTX 1050 Ti it was a lost device. Skipped where no draw allocates its sets in batches.
-#define SB_SUBMITS 60
-#define SB_PASSES 4
-#define SB_DRAWS 6
+// ---- which pass the GPU is in, for the report of a lost device: two draws, a dispatch, and three into another target
+static void is_mark(const VkPassMark *m, const char *name, int kind, uint64_t value, uint32_t step, uint32_t w, uint32_t h) {
+    need(m && m->kind == kind && m->fence == value && m->step == step && m->w == w && m->h == h && m->d == 1 && m->first[0],
+         "the mark of the %s: kind %d, submission %llu, number %u, %ux%ux%u", name, m ? m->kind : -1, LL(m ? m->fence : 0), m ? m->step : 0,
+         m ? m->w : 0, m ? m->h : 0, m ? m->d : 0);
+}
+static void part_marks(void) {
+    uint32_t begun = 0, ended = 0;
+    char line[160], report[1024];
+    if (!vk_pass_marks_read(&begun, &ended)) { tell("skipped: no VK_AMD_buffer_marker, or TOTK_PASS_CRUMBS=0"); return; }
+    begin_draw(d.drawn), op_triangle(), op_triangle();
+    op_program(d.compute, 1 << 5), OP(OP_DISPATCH, p_dispatch, 2, 1, 1);
+    op_program(d.drawn, 3), op_target(&d.second, NULL), op_triangle(), op_triangle(), op_triangle();
+    const uint64_t value = run();
+    vk_pass_marks_read(&begun, &ended);
+    need(ended && begun == ended, "the submission is over, but mark %u has begun and %u is the last to end", begun, ended);
+    const VkPassMark *last = vk_pass_mark_record(ended), *first = vk_pass_mark_record(ended - 2);
+    is_mark(last, "last pass", VK_MARK_PASS, value, 1, DW, DH);
+    is_mark(vk_pass_mark_record(ended - 1), "dispatch", VK_MARK_DISPATCH, value, 0, 2, 1);
+    is_mark(first, "first pass", VK_MARK_PASS, value, 0, DW, DH);
+    need(first->draws == 2 && last->draws == 3, "%u and %u draws, not 2 and 3", first->draws, last->draws);
+    need(last->ncolor == 1 && last->color[0] == VK_FORMAT_R8G8B8A8_UNORM && !last->depth, "the targets of the last pass");
+    for (int i = 0; i < 2; i++) need(last->first[i] && last->first[i] == last->last[i] && last->first[i] == first->first[i], "the shaders of the passes");
+    vk_pass_marks_format("VK_AMD_buffer_marker", begun, ended, report, sizeof report);
+    snprintf(line, sizeof line, "last finished %u: pass 1 of submission %llu: %dx%d, 1 layer, colour formats %d, ", ended, LL(value), DW, DH, (int)VK_FORMAT_R8G8B8A8_UNORM);
+    need(strstr(report, line) && strstr(report, ", 3 draws; first vs "), "the report lacks \"%s\" or the draws:\n%s", line, report);
+    tell("the report reads:\n%s", report);
+}
 
-uint64_t vk_exec_split_set(int draws, int us);                 // vk_exec.c
-void vk_exec_draw_counts(uint64_t *batches, int *stale, uint64_t *journal);   // vk_exec_draw.c
-int vk_exec_pool_journal_selftest(void);                                     // vk_exec_draw.c
-
-static volatile int sb_stop;
-static volatile int32_t sb_empty;
-static int sb_batches, sb_parts, sb_skipped;
-
-static void sb_present(void *arg) {
+// ---- many sets of descriptors at once, in submissions of several parts, while another thread submits as well. A pool
+// that is emptied too early is an error of validation, and was a lost device on a GTX 1050 Ti.
+static struct { int stop, made; } empties;      // none of the submissions is waited for
+static void submits_empties(void *arg) {
     (void)arg;
-    while (!__atomic_load_n(&sb_stop, __ATOMIC_ACQUIRE)) {
-        vk_sync_submit(NULL, 0);
-        plat_inc32(&sb_empty);
-        plat_sleep_ns(200000);
-    }
+    for (; !__atomic_load_n(&empties.stop, __ATOMIC_ACQUIRE); empties.made++) vk_sync_submit(NULL, 0), plat_sleep_ns(200000);
 }
-
-static int test_batches(const GfxBackend *b, prog_t *prog, const pool_t *pool, tex_t *color) {
-    static _Alignas(8) uint8_t stream[16384];
-    uint64_t batches0, journal0;
-    int stale0;
-    vk_exec_draw_counts(&batches0, &stale0, &journal0);
-    long errors0 = vk_validation_errors_total();
-    uint64_t parts0 = vk_exec_split_set(3, 0);
-    sb_stop = 0;
-    PlatThread *t = plat_thread_new(sb_present, NULL, "probe present");
-    CHECK(t, "no thread for the empty submissions");
-    uint64_t f = 0;
-    for (int s = 0; s < SB_SUBMITS; s++) {
-        uint8_t *q = draw_prefix(stream, prog, pool, color);
-        for (int p = 0; p < SB_PASSES; p++) {
-            for (int d = 0; d < SB_DRAWS; d++) {
-                p_viewports vp;
-                memset(&vp, 0, sizeof vp);
-                vp.n = 1, vp.v[0][2] = (float)(TEX_W - (s * SB_PASSES * SB_DRAWS + p * SB_DRAWS + d) % 97), vp.v[0][3] = TEX_H;
-                vp.v[0][5] = 1.0f;
-                q = put(q, OP_VIEWPORTS, &vp, sizeof vp);
-                const p_draw dr = {NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3, 0, 0};
-                q = put(q, OP_DRAW, &dr, sizeof dr);
-            }
-            const p_barrier bar = {0, 0};
-            q = put(q, OP_BARRIER, &bar, sizeof bar);
+static void part_sets(void) {
+    enum { SUBMISSIONS = 60, PASSES = 4, DRAWS = 6 };
+    uint64_t batches, pools, emptied, batches2, pools2, emptied2;
+    const long errors = vk_validation_errors_total();
+    vkt_counts(&batches, &pools, &emptied);
+    const uint64_t parts = vk_exec_split_set(3, 0);
+    empties.stop = empties.made = 0;
+    PlatThread *t = plat_thread_new(submits_empties, NULL, "probe submits");
+    if (t) {
+        for (int i = 0; i < SUBMISSIONS * PASSES * DRAWS; i++) {
+            if (i % (PASSES * DRAWS) == 0) begin_draw(d.drawn);
+            op_viewport((float)(DW - i % 97)), op_triangle();       // another viewport: other constants, so another set
+            if (i % DRAWS == DRAWS - 1) op_barrier();
+            if (i % (PASSES * DRAWS) == PASSES * DRAWS - 1) op(OP_END, NULL, 0), submit();
         }
-        q = put(q, OP_END, NULL, 0);
-        CHECK(q <= stream + sizeof stream, "set batch op stream overflow");
-        uint64_t handle = (uint64_t)(uintptr_t)stream;
-        f = b->submit(&handle, 1);   // the replay records it before submit returns: the stream is free again
+        __atomic_store_n(&empties.stop, 1, __ATOMIC_RELEASE);
+        plat_thread_join(t);
     }
-    __atomic_store_n(&sb_stop, 1, __ATOMIC_RELEASE);
-    plat_thread_join(t);
-    CHECK(b->fence_wait(f, 20000000000ull), "fence_wait of the last set batch submission timed out");
-    b->finish();
-    int split_us = cfg_int("TOTK_SPLIT_US");
-    sb_parts = (int)(vk_exec_split_set(cfg_int("TOTK_SPLIT_DRAWS") > 0 ? cfg_int("TOTK_SPLIT_DRAWS") : 0, split_us) - parts0);
-    uint64_t batches, journal;
-    int stale;
-    vk_exec_draw_counts(&batches, &stale, &journal);
-    long errors = vk_validation_errors_total() - errors0;
-    CHECK(!errors && stale == stale0, "%ld validation errors and %d doubly owned descriptor pool lines (vk_exec: ...) over %d "
-          "submissions of batched sets", errors, stale - stale0, SB_SUBMITS);
-    // Each submission that drew made a CbRes and took at least one pool, and the pools of the earlier ones were reset.
-    CHECK(journal - journal0 >= 2 * SB_SUBMITS, "the descriptor pool journal took %llu events over %d submissions",
-          (unsigned long long)(journal - journal0), SB_SUBMITS);
-    sb_batches = (int)(batches - batches0);
-    sb_skipped = !sb_batches;
-    CHECK(sb_skipped || sb_parts >= SB_SUBMITS, "%d parts over %d submissions: the replay did not split", sb_parts, SB_SUBMITS);
-    return 0;
+    gpu->finish();
+    const int draws = cfg_int("TOTK_SPLIT_DRAWS"), split = (int)(vk_exec_split_set(draws > 0 ? draws : 0, cfg_int("TOTK_SPLIT_US")) - parts);
+    vkt_counts(&batches2, &pools2, &emptied2);
+    need(t != NULL, "no thread for the empty submissions");
+    need(vk_validation_errors_total() == errors, "%ld validation errors", vk_validation_errors_total() - errors);
+    need(pools2 - pools >= SUBMISSIONS && emptied2 > emptied, "%llu pools were taken and %llu emptied", LL(pools2 - pools), LL(emptied2 - emptied));
+    if (batches2 == batches) { tell("skipped: no draw takes its sets several at a time (TOTK_BIND_INC)"); return; }
+    need(split >= SUBMISSIONS, "%d parts of %d submissions", split, SUBMISSIONS);
+    tell("%d draws in %d parts, %llu batches of sets, %d submissions between them", SUBMISSIONS * PASSES * DRAWS, split, LL(batches2 - batches), empties.made);
+}
+static void draw_close(void) { gpu->texture_release(&d.color), gpu->texture_release(&d.second), gpu->pool_fini(&d.pool); }
+
+// ---- copies between buffers and textures, events and counters
+static void part_copies(void) {
+    enum { W = 64, BYTES = W * W * 4 };
+    static uint32_t px[W * W];
+    static tex_t a, b, c;
+    static sync_t sync;
+    pool_t pool;
+    pool_new(&pool, CPU_POOL, KIB * KIB);
+    uint8_t *m = pool.mem, *image = m + 8 * KIB, *back = m + 32 * KIB, *back2 = m + 64 * KIB;
+    volatile uint32_t *event = (volatile uint32_t *)(m + 96 * KIB);
+    NVNcounterData *time = (NVNcounterData *)(m + 100 * KIB), *samples = time + 1;
+    tex_new(&a, &pool, 256 * KIB, 128 * KIB, NVN_FORMAT_RGBA8, W, W), tex_new(&b, &pool, 384 * KIB, 128 * KIB, NVN_FORMAT_RGBA8, W, W);
+    tex_new(&c, &pool, 512 * KIB, 128 * KIB, NVN_FORMAT_RGBA8, W, W);
+    fill(m, 3, 4 * KIB), fill(image, 18, BYTES);
+    *event = 0, *time = *samples = (NVNcounterData){99, 0};
+    begin(), op_copy(m, m + 4 * KIB, 4 * KIB);
+    op_texture(OP_COPY_B2T, &a, image), op_texture(OP_COPY_T2B, &a, back);
+    OP(OP_COPY_T2T, p_copy_t2t, .src = &a, .dst = &b, .sr = all_of(&a), .dr = all_of(&b)), op_texture(OP_COPY_T2B, &b, back2);
+    OP(OP_CLEAR_TEX, p_clear_tex, .tex = &c, .r = all_of(&c), .mask = 0xf, .c.f = {BLUISH[0], BLUISH[1], BLUISH[2], BLUISH[3]});
+    OP(OP_SIGNAL_EVENT, p_signal_event, event, NVN_EVENT_SIGNAL_MODE_WRITE, 7);
+    OP(OP_FENCE_SYNC, p_fence_sync, &sync);             // the front end's: the replay goes past it
+    OP(OP_SIGNAL_EVENT, p_signal_event, event, NVN_EVENT_SIGNAL_MODE_ADD, 5);
+    OP(OP_REPORT_COUNTER, p_report_counter, NVN_COUNTER_TYPE_TIMESTAMP, addr(time));
+    OP(OP_RESET_COUNTER, p_reset_counter, NVN_COUNTER_TYPE_SAMPLES_PASSED);
+    OP(OP_REPORT_COUNTER, p_report_counter, NVN_COUNTER_TYPE_SAMPLES_PASSED, addr(samples));
+    run();
+    same_bytes("buffer to buffer", m + 4 * KIB, m, 4 * KIB);
+    same_bytes("into a texture and back", back, image, BYTES), same_bytes("from texture to texture", back2, image, BYTES);
+    texels(&a, px), same_bytes("texels read by the CPU", px, image, BYTES);
+    texels(&c, px);
+    for (int i = 0; i < W * W; i++) need(px[i] == rgba8(BLUISH), "texel %d of a cleared texture is %08x", i, px[i]);
+    need(*event == 12, "the event is %u after a 7 and 5 more", *event);
+    need(!sync.fenced && !sync.fence, "the replay touched a sync object");
+    need(!time->counter && time->timestamp, "the time is reported as %llu, %llu", LL(time->counter), LL(time->timestamp));
+    need(!samples->counter && samples->timestamp, "no draw, but the samples are %llu, %llu", LL(samples->counter), LL(samples->timestamp));
+    gpu->texture_release(&a), gpu->texture_release(&b), gpu->texture_release(&c), gpu->pool_fini(&pool);
+    tell("%u bytes", 4 * KIB + 2 * BYTES);
 }
 
-static int test_draw(const GfxBackend *b, uint8_t *guest, int *n_drawn, int *n_tries, int *n_cs) {
-    char root[PLAT_PATH_MAX * 2], path[PLAT_PATH_MAX * 2 + 64];
-    CHECK(probe_census_dir(root, sizeof root), "no build/v%d/shaders/jobs.json above the exe (run tools/shader_census.py)",
-          rt_game_version);
-    snprintf(path, sizeof path, "%s/jobs.json", root);
-    long size;
-    char *jobs = dr_read(path, &size);
-    DrawEnt *e = malloc(sizeof *e * 20000);
-    int n = jobs && e ? dr_parse(jobs, e, 20000) : 0;
-    CHECK(n > 0, "no census entries");
-    qsort(e, (size_t)n, sizeof *e, dr_cmp);
-    int (*pairs)[2] = malloc(sizeof *pairs * (size_t)n), np = 0, *cs = malloc(sizeof *cs * (size_t)n), nc = 0;
-    for (int i = 0; i < n;) {
-        int j = i, v0 = -1, nv = 0, nf = 0;
-        for (; j < n && e[j].src_len == e[i].src_len && !memcmp(e[j].src, e[i].src, e[i].src_len); j++) {
-            if (e[j].stage == GFX_STAGE_VS && v0 < 0) v0 = j;
-            nv += e[j].stage == GFX_STAGE_VS;
-            if (e[j].stage == GFX_STAGE_CS) cs[nc++] = j;
-        }
-        for (int k = i; k < j && nv; k++)
-            if (e[k].stage == GFX_STAGE_FS) pairs[np][0] = v0 + nf++ % nv, pairs[np][1] = k, np++;
-        i = j;
-    }
-    CHECK(np > 0 && nc > 0, "census has %d pairs and %d compute shaders", np, nc);
-
-    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0x700000, .size = 0xC0000,
-                   .game_mem = guest + 0x700000};
-    CHECK(b->pool_init(&pool), "pool_init of a CPU-visible pool for the draw part");
-    static tex_t color;
-    init_tex(&color, &pool, 0, NVN_FORMAT_RGBA8);
-    CHECK(color.L.size <= 0x80000, "draw-part target exceeds its pool slot");
-    // Vertex data at 0x80000: three vertices of DR_ATTRS RGBA32F attributes, attribute 0 the position. Uniform data at
-    // 0x90000: identity matrices back to back, so that a vertex shader multiplying the position by one passes it through.
-    float *vtx = (float *)(pool.mem + 0x80000);
-    static const float pos[3][4] = {{-0.8f, -0.8f, 0.0f, 1.0f}, {0.8f, -0.8f, 0.0f, 1.0f}, {0.0f, 0.8f, 0.0f, 1.0f}};
-    for (int v = 0; v < 3; v++)
-        for (int a = 0; a < DR_ATTRS; a++)
-            for (int c = 0; c < 4; c++) vtx[(v * DR_ATTRS + a) * 4 + c] = a == 0 ? pos[v][c] : c == 3 ? 1.0f : 0.5f;
-    float *ub = (float *)(pool.mem + 0x90000);
-    for (int m = 0; m < 256; m++)
-        for (int i = 0; i < 16; i++) ub[m * 16 + i] = i % 5 == 0 ? 1.0f : 0.0f;
-
-    const uint8_t clear_b[4] = {to_byte(0.2f), to_byte(0.4f), to_byte(0.6f), 255};
-    uint32_t clear_v;
-    memcpy(&clear_v, clear_b, 4);
-    static uint32_t px[TEX_W * TEX_H];
-    static _Alignas(8) uint8_t stream[8192];
-    int tries = 0, drawn = 0;
-    prog_t *hit = NULL;
-    for (int t = 0; t < 150 && !drawn; t++) {
-        const int *pr = pairs[(long long)t * np / (np < 150 ? np : 150)];
-        if (t && pr == pairs[(long long)(t - 1) * np / (np < 150 ? np : 150)]) continue;
-        const DrawEnt *both[2] = {&e[pr[0]], &e[pr[1]]};
-        prog_t *prog = dr_prog(root, both, 2);
-        CHECK(prog, "census code file of %.16s is missing", both[0]->key);
-        tries++;
-        uint8_t *q = draw_prefix(stream, prog, &pool, &color);
-        const p_draw d = {NVN_DRAW_PRIMITIVE_TRIANGLES, 0, 3, 0, 0};
-        q = put(q, OP_DRAW, &d, sizeof d);
-        q = put(q, OP_END, NULL, 0);
-        CHECK(q <= stream + sizeof stream, "draw op stream overflow");
-        uint64_t handle = (uint64_t)(uintptr_t)stream;
-        uint64_t f = b->submit(&handle, 1);
-        CHECK(b->fence_wait(f, 20000000000ull), "fence_wait of the draw submission timed out");
-        const NVNcopyRegion r = {0, 0, 0, TEX_W, TEX_H, 1};
-        b->read_texels(&color, NULL, &r, (uint8_t *)px, TEX_W * 4, TEX_W * TEX_H * 4);
-        int diff = 0;
-        for (int k = 0; k < TEX_W * TEX_H; k++) diff += px[k] != clear_v;
-        if (diff) drawn = diff, hit = prog;
-        if (diff && vk_caps.gpl) {   // the same draw through the shared set 0 layout: texel-equal
-            static uint32_t px2[TEX_W * TEX_H];
-            int was = vk_pipeline_set_indep(0);
-            f = b->submit(&handle, 1);
-            CHECK(b->fence_wait(f, 20000000000ull), "fence_wait of the shared-layout draw timed out");
-            b->read_texels(&color, NULL, &r, (uint8_t *)px2, TEX_W * 4, TEX_W * TEX_H * 4);
-            vk_pipeline_set_indep(was);
-            int ne = 0;
-            for (int k = 0; k < TEX_W * TEX_H; k++) ne += px[k] != px2[k];
-            CHECK(!ne, "%d of %d texels differ between independent and shared layouts", ne, TEX_W * TEX_H);
-            layouts_equal = TEX_W * TEX_H;
-        }
-    }
-    CHECK(drawn, "none of %d census pairs changed a pixel of the cleared target", tries);
-
-    // DrawElementsIndirect (OP_DRAW_IDX_IND) with the pair that drew: indices {0, 1, 2} at 0xA0000; the arguments are
-    // copied by the GPU (COPY_B2B, barrier) to 0xA0200 right before the draw, so the replay must read them on the GPU.
-    // {3, 1, 0, 0, 0} draws the same triangle (texel-equal to the direct draw); count 0 draws nothing.
-    uint32_t *ix = (uint32_t *)(pool.mem + 0xA0000), *args = (uint32_t *)(pool.mem + 0xA0100);
-    ix[0] = 0, ix[1] = 1, ix[2] = 2;
-    for (int pass = 0; pass < 2; pass++) {
-        const uint32_t want[5] = {pass ? 0u : 3u, 1, 0, 0, 0};
-        memcpy(args, want, sizeof want);
-        memset(pool.mem + 0xA0200, 0, 20);
-        uint8_t *q = draw_prefix(stream, hit, &pool, &color);
-        const p_copy_b2b cp = {(uint64_t)(uintptr_t)args, (uint64_t)(uintptr_t)(pool.mem + 0xA0200), 20};
-        q = put(q, OP_COPY_B2B, &cp, sizeof cp);
-        const p_barrier bar = {0, 0};
-        q = put(q, OP_BARRIER, &bar, sizeof bar);
-        const p_draw_idx_ind di = {NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_INT, (uint64_t)(uintptr_t)ix,
-                                   (uint64_t)(uintptr_t)(pool.mem + 0xA0200)};
-        q = put(q, OP_DRAW_IDX_IND, &di, sizeof di);
-        q = put(q, OP_END, NULL, 0);
-        uint64_t handle = (uint64_t)(uintptr_t)stream;
-        uint64_t f = b->submit(&handle, 1);
-        CHECK(b->fence_wait(f, 20000000000ull), "fence_wait of the indirect draw timed out");
-        static uint32_t pxi[TEX_W * TEX_H];
-        const NVNcopyRegion r = {0, 0, 0, TEX_W, TEX_H, 1};
-        b->read_texels(&color, NULL, &r, (uint8_t *)pxi, TEX_W * 4, TEX_W * TEX_H * 4);
-        int ne = 0;
-        for (int k = 0; k < TEX_W * TEX_H; k++) ne += pxi[k] != (pass ? clear_v : px[k]);
-        CHECK(!ne, "indirect draw with count %u: %d of %d texels differ from the %s", want[0], ne, TEX_W * TEX_H,
-              pass ? "cleared target" : "direct draw");
-        ind_draw_texels += TEX_W * TEX_H;
-    }
-
-    // Compute: a few census compute shaders, one dispatch each, resources unbound (zero buffers and stand-in images).
-    int dispatched = 0;
-    prog_t *cs_prog = NULL;
-    for (int t = 0; t < 4 && t < nc; t++) {
-        const DrawEnt *one[1] = {&e[cs[(long long)t * nc / (nc < 4 ? nc : 4)]]};
-        prog_t *prog = dr_prog(root, one, 1);
-        CHECK(prog, "census code file of %.16s is missing", one[0]->key);
-        cs_prog = prog;
-        uint8_t *q = stream;
-        q = put(q, OP_BEGIN, NULL, 0);
-        p_bind_program bp;
-        nvn_bind_program(&bp, prog, 1 << 5);
-        q = put(q, OP_BIND_PROGRAM, &bp, sizeof bp);
-        const p_dispatch dp = {1, 1, 1, 0};
-        q = put(q, OP_DISPATCH, &dp, sizeof dp);
-        // DispatchComputeIndirect: group counts {1, 1, 1} copied by the GPU to 0xA0500 first
-        const uint32_t groups[3] = {1, 1, 1};
-        memcpy(pool.mem + 0xA0400, groups, sizeof groups);
-        memset(pool.mem + 0xA0500, 0, sizeof groups);
-        const p_copy_b2b cp = {(uint64_t)(uintptr_t)(pool.mem + 0xA0400), (uint64_t)(uintptr_t)(pool.mem + 0xA0500), 12};
-        q = put(q, OP_COPY_B2B, &cp, sizeof cp);
-        const p_barrier bar = {0, 0};
-        q = put(q, OP_BARRIER, &bar, sizeof bar);
-        const p_dispatch_ind dpi = {(uint64_t)(uintptr_t)(pool.mem + 0xA0500), 0};
-        q = put(q, OP_DISPATCH_IND, &dpi, sizeof dpi);
-        q = put(q, OP_END, NULL, 0);
-        uint64_t handle = (uint64_t)(uintptr_t)stream;
-        uint64_t f = b->submit(&handle, 1);
-        CHECK(b->fence_wait(f, 20000000000ull), "fence_wait of the dispatch submission timed out");
-        dispatched++;
-        ind_dispatches++;
-    }
-    if (test_marks(b, &pool, &color, hit, cs_prog)) return 1;
-    if (test_batches(b, hit, &pool, &color)) return 1;
-    int conflicts = vk_exec_pool_journal_selftest();
-    CHECK(conflicts == 2, "the descriptor pool owner check found %d of 2 conflicts", conflicts);
-    b->texture_release(&color);
-    b->pool_fini(&pool);
-    free(pairs), free(cs), free(e), free(jobs);
-    *n_drawn = drawn, *n_tries = tries, *n_cs = dispatched;
-    return 0;
-}
-
-// ---- xfer part: copies, texture clear, event and counter through submit.
-
-#define XF_W 64
-#define XF_H 64
-#define XF_BYTES (XF_W * XF_H * 4)
-
-// Texture in the xfer pool at `off`.
-static int xf_tex(tex_t *t, pool_t *pool, int64_t off, uint64_t serial) {
-    init_tex(t, pool, off, NVN_FORMAT_RGBA8);
-    t->d.width = XF_W, t->d.height = XF_H;
-    nvn_tex_layout(&t->d, &t->L);
-    t->serial = serial;
-    return t->L.size <= 0x20000;
-}
-
-static int xf_submit(const GfxBackend *b, uint8_t *stream, uint8_t *end) {
-    end = put(end, OP_END, NULL, 0);
-    (void)stream;
-    uint64_t handle = (uint64_t)(uintptr_t)stream;
-    uint64_t f = b->submit(&handle, 1);
-    return b->fence_wait(f, 5000000000ull);
-}
-
-static int test_xfer(const GfxBackend *b, uint8_t *guest, int *bytes) {
-    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0x800000, .size = 0x100000,
-                   .game_mem = guest + 0x800000};
-    CHECK(b->pool_init(&pool), "pool_init of a CPU-visible pool for the xfer part");
-    uint8_t *m = pool.mem;
-    static tex_t ta, tb, tc;
-    CHECK(xf_tex(&ta, &pool, 0x40000, 201) && xf_tex(&tb, &pool, 0x60000, 202) && xf_tex(&tc, &pool, 0x80000, 203),
-          "xfer textures exceed their pool slots");
-    // Linear buffers: B2B source 0x0, target 0x1000 (4 KiB); texture source 0x2000, read-backs 0x6000 and 0xA000.
-    for (int i = 0; i < 4096; i++) m[i] = (uint8_t)(i * 7 + 3), m[0x1000 + i] = 0;
-    uint32_t *img = (uint32_t *)(m + 0x2000);
-    for (int i = 0; i < XF_W * XF_H; i++) img[i] = 0x01010101u * (uint32_t)(i & 0xff) + (uint32_t)i * 0x00010000u;
-    memset(m + 0x6000, 0, XF_BYTES), memset(m + 0xA000, 0, XF_BYTES);
-    volatile uint32_t *event = (volatile uint32_t *)(m + 0xE000);
-    NVNcounterData *ctr = (NVNcounterData *)(m + 0xE100), *sp = (NVNcounterData *)(m + 0xE200);
-    *event = 0, ctr->counter = 99, ctr->timestamp = 0;
-    sp->counter = 99, sp->timestamp = 0;
-
-    static _Alignas(8) uint8_t stream[4096];
-    uint8_t *p = stream;
-    p = put(p, OP_BEGIN, NULL, 0);
-    const p_copy_b2b bb = {(uint64_t)(uintptr_t)m, (uint64_t)(uintptr_t)(m + 0x1000), 4096};
-    p = put(p, OP_COPY_B2B, &bb, sizeof bb);
-    p_copy_b2t up;
-    memset(&up, 0, sizeof up);
-    up.src = (uint64_t)(uintptr_t)(m + 0x2000), up.tex = &ta, up.r = (NVNcopyRegion){0, 0, 0, XF_W, XF_H, 1};
-    p = put(p, OP_COPY_B2T, &up, sizeof up);
-    p_copy_b2t down = up;
-    down.src = (uint64_t)(uintptr_t)(m + 0x6000);
-    p = put(p, OP_COPY_T2B, &down, sizeof down);
-    p_copy_t2t tt;
-    memset(&tt, 0, sizeof tt);
-    tt.src = &ta, tt.dst = &tb, tt.sr = tt.dr = up.r;
-    p = put(p, OP_COPY_T2T, &tt, sizeof tt);
-    down.tex = &tb, down.src = (uint64_t)(uintptr_t)(m + 0xA000);
-    p = put(p, OP_COPY_T2B, &down, sizeof down);
-    p_clear_tex ct;
-    memset(&ct, 0, sizeof ct);
-    ct.tex = &tc, ct.r = (NVNcopyRegion){0, 0, 0, XF_W, XF_H, 1}, ct.mask = 0xf;
-    ct.c.f[0] = 0.2f, ct.c.f[1] = 0.4f, ct.c.f[2] = 0.6f, ct.c.f[3] = 1.0f;
-    p = put(p, OP_CLEAR_TEX, &ct, sizeof ct);
-    const p_signal_event ev1 = {event, NVN_EVENT_SIGNAL_MODE_WRITE, 7}, ev2 = {event, NVN_EVENT_SIGNAL_MODE_ADD, 5};
-    p = put(p, OP_SIGNAL_EVENT, &ev1, sizeof ev1);
-    // CommandBufferFenceSync's record: the replay passes over it (the front end signals the sync at submit)
-    static sync_t fs_sync;
-    const p_fence_sync fs = {&fs_sync};
-    p = put(p, OP_FENCE_SYNC, &fs, sizeof fs);
-    p = put(p, OP_SIGNAL_EVENT, &ev2, sizeof ev2);
-    const p_report_counter rc = {NVN_COUNTER_TYPE_TIMESTAMP, (uint64_t)(uintptr_t)ctr};
-    p = put(p, OP_REPORT_COUNTER, &rc, sizeof rc);
-    // Samples passed: a reset, no draw, a report: {0, time} through the occlusion-query path.
-    const p_reset_counter rs = {NVN_COUNTER_TYPE_SAMPLES_PASSED};
-    p = put(p, OP_RESET_COUNTER, &rs, sizeof rs);
-    const p_report_counter rsp = {NVN_COUNTER_TYPE_SAMPLES_PASSED, (uint64_t)(uintptr_t)sp};
-    p = put(p, OP_REPORT_COUNTER, &rsp, sizeof rsp);
-    CHECK(p <= stream + sizeof stream - sizeof(op_hdr), "xfer op stream overflow");
-    CHECK(xf_submit(b, stream, p), "fence_wait of the xfer submission timed out");
-
-    for (int i = 0; i < 4096; i++) CHECK(m[0x1000 + i] == m[i], "B2B byte %d is %02x, expected %02x", i, m[0x1000 + i], m[i]);
-    for (int i = 0; i < XF_W * XF_H; i++) {
-        CHECK(((uint32_t *)(m + 0x6000))[i] == img[i], "B2T then T2B texel %d is %08x, expected %08x", i,
-              ((uint32_t *)(m + 0x6000))[i], img[i]);
-        CHECK(((uint32_t *)(m + 0xA000))[i] == img[i], "T2T then T2B texel %d is %08x, expected %08x", i,
-              ((uint32_t *)(m + 0xA000))[i], img[i]);
-    }
-    static uint32_t px[XF_W * XF_H];
-    const NVNcopyRegion r = {0, 0, 0, XF_W, XF_H, 1};
-    b->read_texels(&ta, NULL, &r, (uint8_t *)px, XF_W * 4, XF_BYTES);
-    for (int i = 0; i < XF_W * XF_H; i++) CHECK(px[i] == img[i], "read_texels of the copied texture, texel %d is %08x", i, px[i]);
-    b->read_texels(&tc, NULL, &r, (uint8_t *)px, XF_W * 4, XF_BYTES);
-    const uint8_t cl[4] = {to_byte(0.2f), to_byte(0.4f), to_byte(0.6f), 255};
-    uint32_t clv;
-    memcpy(&clv, cl, 4);
-    for (int i = 0; i < XF_W * XF_H; i++) CHECK(px[i] == clv, "CLEAR_TEX texel %d is %08x, expected %08x", i, px[i], clv);
-    CHECK(*event == 12, "event word is %u after WRITE 7 and ADD 5", *event);
-    CHECK(!fs_sync.fenced && !fs_sync.fence, "the replay left the FENCE_SYNC record's sync alone");
-    CHECK(ctr->counter == 0 && ctr->timestamp != 0, "counter report is {%llu, %llu}", (unsigned long long)ctr->counter,
-          (unsigned long long)ctr->timestamp);
-    CHECK(sp->counter == 0 && sp->timestamp != 0, "samples-passed report after a reset and no draw is {%llu, %llu}",
-          (unsigned long long)sp->counter, (unsigned long long)sp->timestamp);
-    b->texture_release(&ta);
-    b->texture_release(&tb);
-    b->texture_release(&tc);
-    b->pool_fini(&pool);
-    *bytes = 4096 + 2 * XF_BYTES;
-    return 0;
-}
-
-// c0 as vk_c0_fill builds it (CPU only): compute storage and uniform tables, dispatch size, unbound slots zero; the
-// vertex stage's point size clamp and base instance.
-static int test_c0(void) {
-    static p_bind_buf ssbo[16], ubo[16];
+// ---- the driver's constant bank, which the CPU fills: tables of buffers, and words of one stage
+static void part_bank(void) {
+    static p_bind_buf storage[16], uniform[16];
     static uint8_t bank[VK_C0_BYTES];
-    ssbo[1] = (p_bind_buf){5, 1, 0x12340000, 0x400};
-    ubo[4] = (p_bind_buf){5, 4, 0x55660000, 0x100};
-    const uint32_t dim[3] = {3, 2, 1};
-    uint32_t u[4];
-    uint64_t a;
-    vk_c0_fill(bank, 5, ssbo, ubo, dim, 7);
-    memcpy(u, bank + 0x200, 12);
-    CHECK(u[0] == 3 && u[1] == 2 && u[2] == 1, "c0 dispatch size is %u %u %u", u[0], u[1], u[2]);
-    memcpy(&a, bank + 0x320, 8), memcpy(u, bank + 0x328, 4);
-    CHECK(a == 0x12340000 && u[0] == 0x400, "c0 0x320 (storage slot 1) is {%#llx, %#x}", (unsigned long long)a, u[0]);
-    memcpy(&a, bank + 0x250, 8), memcpy(u, bank + 0x258, 4);
-    CHECK(a == 0x55660000 && u[0] == 0x100, "c0 0x250 (uniform slot 4) is {%#llx, %#x}", (unsigned long long)a, u[0]);
-    for (int i = 0; i < 16; i++) CHECK(!bank[0x310 + i], "c0 0x310 (unbound storage slot 0) byte %d is %02x", i, bank[0x310 + i]);
-    CHECK(!bank[0x644] && !bank[0x610], "c0 of a compute stage has graphics words");
-    vk_c0_fill(bank, 0, ssbo, ubo, dim, 61);
-    float ps;
-    memcpy(&ps, bank + 0x610, 4), memcpy(u, bank + 0x644, 4);
-    CHECK(ps == 2047.0f && u[0] == 61, "vertex c0: point size %g at 0x610, base instance %u at 0x644", ps, u[0]);
-    memcpy(&a, bank + 0x120, 8);
-    CHECK(a == 0x12340000 && !bank[0x200], "vertex c0: storage slot 1 at 0x120 is %#llx", (unsigned long long)a);
-    return 0;
+    struct { uint64_t at; uint32_t size; } e;
+    const uint32_t groups[3] = {3, 2, 1};
+    float point;
+    uint32_t instance;
+    storage[1] = (p_bind_buf){5, 1, 0x12340000, 0x400}, uniform[4] = (p_bind_buf){5, 4, 0x55660000, 0x100};
+    vk_c0_fill(bank, 5, storage, uniform, groups, 7);
+    same_bytes("the groups of a dispatch", bank + 0x200, groups, sizeof groups);
+    memcpy(&e, bank + 0x320, 12), need(e.at == 0x12340000 && e.size == 0x400, "storage buffer 1 is at %#llx, %#x", LL(e.at), e.size);
+    memcpy(&e, bank + 0x250, 12), need(e.at == 0x55660000 && e.size == 0x100, "uniform buffer 4 is at %#llx, %#x", LL(e.at), e.size);
+    all_bytes("a buffer that is not bound", bank + 0x310, 0, 16);
+    need(!bank[0x610] && !bank[0x644], "a compute shader has words of a vertex shader");
+    vk_c0_fill(bank, 0, storage, uniform, groups, 61);
+    memcpy(&point, bank + 0x610, 4), memcpy(&instance, bank + 0x644, 4), memcpy(&e, bank + 0x120, 12);
+    need(point == 2047.0f && instance == 61, "the largest point is %g, the first instance %u", (double)point, instance);
+    need(e.at == 0x12340000 && !bank[0x200], "storage buffer 1 of a vertex shader is at %#llx", LL(e.at));
 }
 
-// A texture in a physical pool's memory that nothing wrote reads zero, as Switch pool memory starts zeroed
-// (TOTK_FIX_ZERO; the driver may return zeros without it, then this is a guard).
-static int test_zero(const GfxBackend *b, uint8_t *guest, int *bytes) {
-    pool_t phys = {.magic = NVN_POOL_MAGIC, .flags = 0x189, .mem = (uint8_t *)(uintptr_t)RT_GPU_VA_BASE, .size = 0x100000,
-                   .game_mem = guest + 0xA00000};
-    pool_t cpu = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0x800000, .size = 0x100000, .game_mem = guest + 0x800000};
-    CHECK(b->pool_init(&phys), "pool_init of a physical pool");
-    CHECK(b->pool_init(&cpu), "pool_init of a CPU-visible pool for the zero part");
+// ---- memory that only the GPU sees: it begins as zeros, and is filled and copied from
+static void part_gpu_memory(void) {
+    enum { BYTES = 64 * 64 * 4 };
     static tex_t t;
-    init_tex(&t, &phys, 0, NVN_FORMAT_RGBA8);
-    t.d.width = 64, t.d.height = 64;
-    nvn_tex_layout(&t.d, &t.L);
-    t.serial = 301;
-    memset(cpu.mem, 0xab, 64 * 64 * 4);
-    static _Alignas(8) uint8_t stream[512];
-    uint8_t *p = put(stream, OP_BEGIN, NULL, 0);
-    p_copy_b2t down;
-    memset(&down, 0, sizeof down);
-    down.src = (uint64_t)(uintptr_t)cpu.mem, down.tex = &t, down.r = (NVNcopyRegion){0, 0, 0, 64, 64, 1};
-    p = put(p, OP_COPY_T2B, &down, sizeof down);
-    CHECK(xf_submit(b, stream, p), "fence_wait of the zero submission timed out");
-    for (int i = 0; i < 64 * 64 * 4; i++) CHECK(!cpu.mem[i], "unwritten texel byte %d of a physical-pool texture is %02x", i, cpu.mem[i]);
-    b->texture_release(&t);
-    b->pool_fini(&cpu);
-    b->pool_fini(&phys);
-    *bytes = 64 * 64 * 4;
-    return 0;
+    pool_t mine, seen;
+    pool_new(&mine, GPU_POOL, KIB * KIB), pool_new(&seen, CPU_POOL, KIB * KIB);
+    uint8_t *m = seen.mem;
+    tex_new(&t, &mine, 0, 256 * KIB, NVN_FORMAT_RGBA8, 64, 64);
+    memset(m, 0xab, BYTES), memset(m + 64 * KIB, 0x11, 4 * KIB);
+    begin(), op_texture(OP_COPY_T2B, &t, m);
+    op_fill(mine.mem + 512 * KIB, 0xa5a5a5a5, 64), op_copy(mine.mem + 512 * KIB, m + 32 * KIB, 64);
+    op_fill(m + 64 * KIB, 0xdeadbeef, 64), op_fill(m + 64 * KIB, 0x1234, 4);        // as ReportValue: the later one stays
+    run();
+    all_bytes("a texture that nothing was written to", m, 0, BYTES), all_bytes("a fill the CPU cannot see", m + 32 * KIB, 0xa5, 64);
+    for (int i = 0; i < 16; i++) { uint32_t w; memcpy(&w, m + 64 * KIB + i * 4, 4), need(w == (i ? 0xdeadbeef : 0x1234), "word %d of a fill is %#x", i, w); }
+    all_bytes("behind a fill", m + 64 * KIB + 64, 0x11, 4 * KIB - 64);
+    gpu->texture_release(&t), gpu->pool_fini(&seen), gpu->pool_fini(&mine);
+    tell("TOTK_FIX_ZERO=%s", cfg_value("TOTK_FIX_ZERO"));
 }
 
-// ClearBuffer / ReportValue (OP_CLEAR_BUF), Downsample (a linear OP_COPY_T2T to half size) and the stencil view
-// aspect. Fills: 64 bytes in a CPU-visible pool, a 4-byte report over the first word in the same submission (GPU order:
-// the report wins), and 64 bytes in a CPU-invisible physical pool copied out with COPY_B2B. Downsample: a 64x64 RGBA8
-// texture to 32x32, each texel the 2x2 average within 1. Stencil: views of a D24S8 texture pick the stencil aspect in
-// STENCIL mode and depth otherwise, and a stencil-aspect sampled view of the image is created.
-static int test_nvnx(const GfxBackend *b, uint8_t *guest, int *bytes) {
-    pool_t cpu = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0x800000, .size = 0x100000, .game_mem = guest + 0x800000};
-    pool_t phys = {.magic = NVN_POOL_MAGIC, .flags = 0x189, .mem = (uint8_t *)(uintptr_t)RT_GPU_VA_BASE, .size = 0x100000,
-                   .game_mem = guest + 0xA00000};
-    CHECK(b->pool_init(&cpu) && b->pool_init(&phys), "pool_init of the nvnx pools");
-    uint8_t *m = cpu.mem;
-    memset(m, 0x11, 0x400);
-    static tex_t src, dst;
-    init_tex(&src, &cpu, 0x40000, NVN_FORMAT_RGBA8);
-    src.d.width = 64, src.d.height = 64, src.serial = 401;
-    nvn_tex_layout(&src.d, &src.L);
-    init_tex(&dst, &cpu, 0x60000, NVN_FORMAT_RGBA8);
-    dst.d.width = 32, dst.d.height = 32, dst.serial = 402;
-    nvn_tex_layout(&dst.d, &dst.L);
-    CHECK(src.L.size <= 0x20000 && dst.L.size <= 0x20000, "downsample textures exceed their pool slots");
-    uint8_t *img = m + 0x1000, *out = m + 0x8000;
-    for (int i = 0; i < 64 * 64 * 4; i++) img[i] = (uint8_t)((i * 37 + (i >> 8) * 11) & 0xff);
-    memset(out, 0, 32 * 32 * 4);
-
-    static _Alignas(8) uint8_t stream[2048];
-    uint8_t *p = put(stream, OP_BEGIN, NULL, 0);
-    const p_clear_buf f1 = {(uint64_t)(uintptr_t)m, 64, 0xdeadbeefu, 0}, rv = {(uint64_t)(uintptr_t)m, 4, 0x1234u, 0};
-    p = put(p, OP_CLEAR_BUF, &f1, sizeof f1);
-    p = put(p, OP_CLEAR_BUF, &rv, sizeof rv);
-    const p_clear_buf f2 = {RT_GPU_VA_BASE + 0x100, 64, 0xa5a5a5a5u, 0};
-    p = put(p, OP_CLEAR_BUF, &f2, sizeof f2);
-    const p_copy_b2b back = {RT_GPU_VA_BASE + 0x100, (uint64_t)(uintptr_t)(m + 0x200), 64};
-    p = put(p, OP_COPY_B2B, &back, sizeof back);
-    p_copy_b2t up;
-    memset(&up, 0, sizeof up);
-    up.src = (uint64_t)(uintptr_t)img, up.tex = &src, up.r = (NVNcopyRegion){0, 0, 0, 64, 64, 1};
-    p = put(p, OP_COPY_B2T, &up, sizeof up);
-    p_copy_t2t ds;   // as nvnCommandBufferDownsample records it
-    memset(&ds, 0, sizeof ds);
-    ds.src = &src, ds.dst = &dst, ds.sr = (NVNcopyRegion){0, 0, 0, 64, 64, 1}, ds.dr = (NVNcopyRegion){0, 0, 0, 32, 32, 1};
-    ds.flags = NVN_COPY_FLAGS_LINEAR_FILTER_BIT;
-    p = put(p, OP_COPY_T2T, &ds, sizeof ds);
-    p_copy_b2t down;
-    memset(&down, 0, sizeof down);
-    down.src = (uint64_t)(uintptr_t)out, down.tex = &dst, down.r = (NVNcopyRegion){0, 0, 0, 32, 32, 1};
-    p = put(p, OP_COPY_T2B, &down, sizeof down);
-    CHECK(xf_submit(b, stream, p), "fence_wait of the nvnx submission timed out");
-
-    uint32_t w0;
-    memcpy(&w0, m, 4);
-    CHECK(w0 == 0x1234u, "ReportValue word after the fill is %#x", w0);
-    for (int i = 1; i < 16; i++) {
-        uint32_t w;
-        memcpy(&w, m + 4 * i, 4);
-        CHECK(w == 0xdeadbeefu, "ClearBuffer word %d is %#x", i, w);
+// ---- half the size, by averages; and the two planes of a depth and stencil texture
+static void part_downsample(void) {
+    static tex_t big, half, ds;
+    pool_t pool;
+    pool_new(&pool, CPU_POOL, KIB * KIB);
+    uint8_t *in = pool.mem, *out = in + 32 * KIB;
+    tex_new(&big, &pool, 256 * KIB, 128 * KIB, NVN_FORMAT_RGBA8, 64, 64), tex_new(&half, &pool, 384 * KIB, 128 * KIB, NVN_FORMAT_RGBA8, 32, 32);
+    fill(in, 18, 64 * 64 * 4);
+    begin(), op_texture(OP_COPY_B2T, &big, in);
+    OP(OP_COPY_T2T, p_copy_t2t, .src = &big, .dst = &half, .sr = all_of(&big), .dr = all_of(&half), .flags = NVN_COPY_FLAGS_LINEAR_FILTER_BIT);
+    op_texture(OP_COPY_T2B, &half, out), run();
+    for (int i = 0; i < 32 * 32 * 4; i++) {
+        const uint8_t *q = in + (i / 128 * 2 * 64 + i / 4 % 32 * 2) * 4 + i % 4;
+        const int off = abs(out[i] * 4 - (q[0] + q[4] + q[256] + q[260]));
+        need(off <= 6, "byte %d of the half is %u, not %.2f", i, out[i], (q[0] + q[4] + q[256] + q[260]) / 4.0);     // by one and what rounds
     }
-    CHECK(m[64] == 0x11, "ClearBuffer wrote past its 64 bytes (%02x)", m[64]);
-    for (int i = 0; i < 64; i++) CHECK(m[0x200 + i] == 0xa5, "physical-pool fill byte %d is %02x", i, m[0x200 + i]);
-    int worst = 0;
-    for (int y = 0; y < 32; y++)
-        for (int x = 0; x < 32; x++)
-            for (int ch = 0; ch < 4; ch++) {
-                int sum = 0;
-                for (int dy = 0; dy < 2; dy++)
-                    for (int dx = 0; dx < 2; dx++) sum += img[((2 * y + dy) * 64 + 2 * x + dx) * 4 + ch];
-                int d = abs(out[(y * 32 + x) * 4 + ch] - (sum + 2) / 4);
-                if (d > worst) worst = d;
-            }
-    CHECK(worst <= 1, "downsampled texel off the 2x2 average by %d", worst);
-
-    static tex_t dsx;
-    init_tex(&dsx, &cpu, 0x80000, NVN_FORMAT_DEPTH24_STENCIL8);
-    dsx.d.width = 64, dsx.d.height = 64, dsx.serial = 403;
-    nvn_tex_layout(&dsx.d, &dsx.L);
-    const VkTexImage *di = vk_texture_get(&dsx);
-    CHECK(di && (di->aspect & VK_IMAGE_ASPECT_STENCIL_BIT) && (di->aspect & VK_IMAGE_ASPECT_DEPTH_BIT), "D24S8 image with both aspects");
-    view_t sv, dv;
-    memset(&sv, 0, sizeof sv), memset(&dv, 0, sizeof dv);
-    sv.set_dsmode = 1, sv.dsmode = NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL;
-    dv.set_dsmode = 1, dv.dsmode = NVN_TEXTURE_DEPTH_STENCIL_MODE_DEPTH;
-    CHECK(vk_exec_view_aspect(di, &sv, 1) == VK_IMAGE_ASPECT_STENCIL_BIT && vk_exec_view_aspect(di, &dv, 1) == VK_IMAGE_ASPECT_DEPTH_BIT &&
-              vk_exec_view_aspect(di, &sv, 0) == VK_IMAGE_ASPECT_DEPTH_BIT, "view aspects of a D24S8 texture");
-    VkImageViewCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = di->image,
-                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = di->format,
-                                .subresourceRange = {VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 1}};
+    tex_new(&ds, &pool, 512 * KIB, 128 * KIB, NVN_FORMAT_DEPTH24_STENCIL8, 64, 64);
+    const VkTexImage *img = vk_texture_get(&ds);
+    const VkImageAspectFlags D = VK_IMAGE_ASPECT_DEPTH_BIT, S = VK_IMAGE_ASPECT_STENCIL_BIT;
+    need(img && (img->aspect & (D | S)) == (D | S), "the image of a D24S8 texture lacks a plane");
+    view_t depth = {.set_dsmode = 1, .dsmode = NVN_TEXTURE_DEPTH_STENCIL_MODE_DEPTH}, stencil = {.set_dsmode = 1, .dsmode = NVN_TEXTURE_DEPTH_STENCIL_MODE_STENCIL};
+    need(vk_exec_view_aspect(img, &depth, 1) == D && vk_exec_view_aspect(img, &stencil, 1) == S && vk_exec_view_aspect(img, &stencil, 0) == D, "the planes of the views");
+    VkImageViewCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = img->image, .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                .format = img->format, .subresourceRange = {S, 0, 1, 0, 1}};
     VkImageView view = VK_NULL_HANDLE;
-    CHECK(vkCreateImageView(vk_ctx()->device, &ci, NULL, &view) == VK_SUCCESS, "stencil-aspect view of the D24S8 image");
+    need(vkCreateImageView(vk_ctx()->device, &ci, NULL, &view) == VK_SUCCESS, "a view of the stencil");
     vkDestroyImageView(vk_ctx()->device, view, NULL);
-    b->texture_release(&src);
-    b->texture_release(&dst);
-    b->texture_release(&dsx);
-    b->pool_fini(&cpu);
-    b->pool_fini(&phys);
-    *bytes = 64 + 64 + 32 * 32 * 4;
-    return 0;
+    gpu->texture_release(&big), gpu->texture_release(&half), gpu->texture_release(&ds), gpu->pool_fini(&pool);
 }
 
-// VRAM mirror (vk_memory.c; skipped in import mode): a pool given its mirror as on a first buffer use, after which
-// buffer copies and fills read and write the mirror. The first use copies the whole pool; CPU writes between
-// submissions reach the mirror through write watch; GPU writes reach guest memory by the fence, and only the bytes
-// written: CPU bytes beside a GPU fill keep their values.
-static int mirror_retried;   // test_mirror: the retry check ran (TOTK_MEM_MIRROR_RETRY on)
-
-static int test_mirror(const GfxBackend *b, uint8_t *guest, int *bytes) {
-    *bytes = 0;
-    if (!vk_mirror_on) return 0;
-    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0xC00000, .size = 0x100000,
-                   .game_mem = guest + 0xC00000};
-    CHECK(b->pool_init(&pool), "pool_init of a CPU-visible pool for the mirror part");
+// ---- pools with a copy in video memory (vk_mirror.c)
+static uint64_t uploaded_by(uint64_t before) {          // a submission's uploads count from the next one on
+    waits(submit());
+    return vk_mem_mirror_uploaded() - before;
+}
+static void part_mirror(void) {
+    pool_t pool;
+    if (!vk_mirror_on) { tell("skipped: the pools have no copies in this mode"); return; }
+    pool_new(&pool, CPU_POOL, KIB * KIB);
     uint8_t *m = pool.mem;
-    for (int i = 0; i < 4096; i++) m[i] = (uint8_t)(i * 13 + 1);
-    memset(m + 0x1000, 0xEE, 0x5000);
-    CHECK(vk_mem_mirror_probe((uint64_t)(uintptr_t)m, 0), "the pool got no VRAM mirror");
-    static _Alignas(8) uint8_t stream[1024];
-    uint64_t a = (uint64_t)(uintptr_t)m;
-    // 1: B2B in the mirror after its first-use copy, and a fill; both written back.
-    uint8_t *p = put(stream, OP_BEGIN, NULL, 0);
-    const p_copy_b2b c1 = {a, a + 0x1000, 4096};
-    const p_clear_buf f1 = {a + 0x2000, 0x800, 0x5a5a5a5au, 0};
-    p = put(p, OP_COPY_B2B, &c1, sizeof c1);
-    p = put(p, OP_CLEAR_BUF, &f1, sizeof f1);
-    CHECK(xf_submit(b, stream, p), "fence_wait of the first mirror submission timed out");
-    for (int i = 0; i < 4096; i++) CHECK(m[0x1000 + i] == m[i], "mirror B2B byte %d is %02x, expected %02x", i, m[0x1000 + i], m[i]);
-    for (int i = 0; i < 0x800; i++) CHECK(m[0x2000 + i] == 0x5a, "mirror fill byte %d is %02x", i, m[0x2000 + i]);
-    for (int i = 0x800; i < 0x1000; i++) CHECK(m[0x2000 + i] == 0xEE, "byte %#x past the mirror fill is %02x", i, m[0x2000 + i]);
-    // 2: the CPU rewrites the source; the next submission copies the new bytes.
-    for (int i = 0; i < 4096; i++) m[i] = (uint8_t)(i * 7 + 5);
-    p = put(stream, OP_BEGIN, NULL, 0);
-    const p_copy_b2b c2 = {a, a + 0x3000, 4096};
-    p = put(p, OP_COPY_B2B, &c2, sizeof c2);
-    CHECK(xf_submit(b, stream, p), "fence_wait of the second mirror submission timed out");
-    for (int i = 0; i < 4096; i++)
-        CHECK(m[0x3000 + i] == m[i], "B2B byte %d after a CPU write is %02x, expected %02x (write not mirrored)", i,
-              m[0x3000 + i], m[i]);
-    // 3: CPU bytes in the page of a GPU fill, written before the submission, survive the write-back.
-    memset(m + 0x4000, 0x11, 0x800);
-    p = put(stream, OP_BEGIN, NULL, 0);
-    const p_clear_buf f3 = {a + 0x4800, 0x800, 0x77777777u, 0};
-    p = put(p, OP_CLEAR_BUF, &f3, sizeof f3);
-    CHECK(xf_submit(b, stream, p), "fence_wait of the third mirror submission timed out");
-    for (int i = 0; i < 0x800; i++) CHECK(m[0x4000 + i] == 0x11, "CPU byte %#x beside a fill is %02x", i, m[0x4000 + i]);
-    for (int i = 0; i < 0x800; i++) CHECK(m[0x4800 + i] == 0x77, "fill byte %#x is %02x", i, m[0x4800 + i]);
-    // 4: two small flushes at the ends of the pool copy their own pages, not what lies between them.
-    int fl_bad = vk_mem_flush_add_probe();
-    CHECK(!fl_bad, "flush range list check %d failed", fl_bad);
-    p = put(stream, OP_BEGIN, NULL, 0);
-    const p_copy_b2b c4 = {a, a + 0x3000, 4096};
-    p = put(p, OP_COPY_B2B, &c4, sizeof c4);
-    CHECK(xf_submit(b, stream, p), "fence_wait of the mirror submission before the flushes timed out");
-    uint64_t up0 = vk_mem_mirror_uploaded();
-    nvn_pool_flushed(&pool, 0x6000, 0x1000);
-    nvn_pool_flushed(&pool, 0xF0000, 0x1000);
-    p = put(stream, OP_BEGIN, NULL, 0);
-    p = put(p, OP_COPY_B2B, &c4, sizeof c4);
-    CHECK(xf_submit(b, stream, p), "fence_wait of the mirror submission after the flushes timed out");
-    // A submission's copies reach the counter with the next one, and c4's own write-back adds its destination page.
-    CHECK(xf_submit(b, stream, p), "fence_wait of the mirror submission that counts the flushes timed out");
-    uint64_t up = vk_mem_mirror_uploaded() - up0;
-    if (!rt_knob("FLUSH_SPAN", "0"))
-        CHECK(up >= 0x2000 && up < 0x10000, "two flushed pages copied %#llx bytes, 0xeb000 would be the span",
-              (unsigned long long)up);
-    b->pool_fini(&pool);
-    *bytes = 4096 + 0x1000 + 4096 + 0x1000;
-    // 6 (lazy mirrors, TOTK_MIRROR_LAZY): a first use of one granule copies that granule, not the pool; a granule
-    // first used later starts from guest memory, with the CPU writes it took while the mirror skipped it.
-    if (vk_mem_mirror_lazy()) {
-        pool_t lp = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0xD00000, .size = 0x100000,
-                     .game_mem = guest + 0xD00000};
-        CHECK(b->pool_init(&lp), "pool_init of a CPU-visible pool for the lazy mirror part");
-        uint8_t *l = lp.mem;
-        uint64_t la = (uint64_t)(uintptr_t)l;
-        for (int i = 0; i < 4096; i++) l[i] = (uint8_t)(i * 5 + 1);
-        memset(l + 0x30000, 0x21, 0x1000);
-        CHECK(vk_mem_mirror_probe(la, 0x1000), "the lazy pool got no VRAM mirror");
-        uint64_t lu0 = vk_mem_mirror_uploaded();
-        const p_copy_b2b c7 = {la, la + 0x2000, 4096};
-        p = put(stream, OP_BEGIN, NULL, 0);
-        p = put(p, OP_COPY_B2B, &c7, sizeof c7);
-        CHECK(xf_submit(b, stream, p), "fence_wait of the first lazy mirror submission timed out");
-        for (int i = 0; i < 4096; i++)
-            CHECK(l[0x2000 + i] == l[i], "lazy mirror B2B byte %d is %02x, expected %02x", i, l[0x2000 + i], l[i]);
-        memset(l + 0x30800, 0x42, 0x800);   // into granule 3, not used yet: its mirror bytes are not kept
-        const p_copy_b2b c8 = {la + 0x30000, la + 0x4000, 4096};
-        p = put(stream, OP_BEGIN, NULL, 0);
-        p = put(p, OP_COPY_B2B, &c8, sizeof c8);
-        CHECK(xf_submit(b, stream, p), "fence_wait of the lazy mirror submission reading granule 3 timed out");
-        for (int i = 0; i < 4096; i++)
-            CHECK(l[0x4000 + i] == (i < 0x800 ? 0x21 : 0x42), "byte %#x copied from a granule first used late is %02x",
-                  i, l[0x4000 + i]);
-        CHECK(xf_submit(b, stream, p), "fence_wait of the lazy mirror submission that counts the uploads timed out");
-        uint64_t lu = vk_mem_mirror_uploaded() - lu0;
-        CHECK(lu >= 0x20000 && lu < 0x40000, "two used granules uploaded %#llx bytes, 0x20000 to 0x40000 expected "
-              "(0x100000: the whole pool)", (unsigned long long)lu);
-        b->pool_fini(&lp);
-        *bytes += 4096 + 4096;
+    memset(m, 0xee, 64 * KIB), fill(m, 6, 4 * KIB);
+    need(vk_mem_mirror_probe(addr(m), 0), "the pool gets no copy");
+    begin(), op_copy(m, m + 4 * KIB, 4 * KIB), op_fill(m + 8 * KIB, 0x5a5a5a5a, 2 * KIB), run();
+    same_bytes("copied in the mirror", m + 4 * KIB, m, 4 * KIB);
+    all_bytes("filled in the mirror", m + 8 * KIB, 0x5a, 2 * KIB), all_bytes("behind that", m + 10 * KIB, 0xee, 2 * KIB);
+    fill(m, 9, 4 * KIB);                // the GPU has to see what the CPU writes from now on
+    begin(), op_copy(m, m + 12 * KIB, 4 * KIB), run();
+    same_bytes("what the CPU wrote since", m + 12 * KIB, m, 4 * KIB);
+    memset(m + 16 * KIB, 0x11, 2 * KIB);        // and the CPU's bytes beside what the GPU writes stay
+    begin(), op_fill(m + 18 * KIB, 0x77777777, 2 * KIB), run();
+    all_bytes("the CPU's half of a page", m + 16 * KIB, 0x11, 2 * KIB), all_bytes("the GPU's half of it", m + 18 * KIB, 0x77, 2 * KIB);
+    // Two pages far from each other go up, not what is between them
+    begin(), op_copy(m, m + 12 * KIB, 4 * KIB), run();
+    uint64_t before = vk_mem_mirror_uploaded();
+    nvn_pool_flushed(&pool, 24 * KIB, 4 * KIB), nvn_pool_flushed(&pool, 960 * KIB, 4 * KIB);
+    waits(submit());
+    uint64_t bytes = uploaded_by(before);
+    need(bytes >= 8 * KIB && bytes < 64 * KIB, "two flushed pages brought %llu KiB up", LL(bytes / KIB));
+    gpu->pool_fini(&pool), heap_used = 0;
+
+    if (vk_mem_mirror_lazy()) {         // of a pool only the pieces of 64 KiB that are used
+        pool_new(&pool, CPU_POOL, KIB * KIB), m = pool.mem;
+        fill(m, 2, 4 * KIB), memset(m + 192 * KIB, 0x21, 4 * KIB);
+        need(vk_mem_mirror_probe(addr(m), 4 * KIB), "the pool gets no copy piece by piece");
+        before = vk_mem_mirror_uploaded();
+        begin(), op_copy(m, m + 8 * KIB, 4 * KIB), run();
+        same_bytes("copied in the first piece", m + 8 * KIB, m, 4 * KIB);
+        memset(m + 194 * KIB, 0x42, 2 * KIB);           // into a piece that nobody uses yet
+        begin(), op_copy(m + 192 * KIB, m + 16 * KIB, 4 * KIB), run();
+        all_bytes("a piece used later", m + 16 * KIB, 0x21, 2 * KIB), all_bytes("and what the CPU wrote there", m + 18 * KIB, 0x42, 2 * KIB);
+        bytes = uploaded_by(before);
+        need(bytes >= 128 * KIB && bytes < 256 * KIB, "two pieces of 64 KiB brought %llu KiB up", LL(bytes / KIB));
+        gpu->pool_fini(&pool), heap_used = 0, tell("piece by piece, too");
     }
-    // 5:a pool refused its mirror for room is used in place: a fill lands in guest memory, submitted without a wait.
-    // The retry pass gives it its mirror between submissions; a copy in the next submission reads the mirror, which
-    // must start from guest memory after the fill (its whole-range copy runs after it in queue order).
-    pool_t rp = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0xD00000, .size = 0x100000,
-                 .game_mem = guest + 0xD00000};
-    CHECK(b->pool_init(&rp), "pool_init of a CPU-visible pool for the mirror retry");
-    uint8_t *q = rp.mem;
-    uint64_t qa = (uint64_t)(uintptr_t)q;
-    for (int i = 0; i < 4096; i++) q[i] = (uint8_t)(i * 11 + 3);
-    memset(q + 0x1000, 0, 0x5000);
-    int st = vk_mem_mirror_retry_probe(qa, 0);
-    if (!st) { b->pool_fini(&rp); return 0; }   // TOTK_MEM_MIRROR_RETRY=0
-    CHECK(st == 1, "the refused pool is not waiting for a retry (%d)", st);
-    p = put(stream, OP_BEGIN, NULL, 0);
-    const p_clear_buf f5 = {qa + 0x1000, 0x1000, 0x3c3c3c3cu, 0};
-    p = put(p, OP_CLEAR_BUF, &f5, sizeof f5);
-    p = put(p, OP_END, NULL, 0);
-    uint64_t handle = (uint64_t)(uintptr_t)stream;
-    uint64_t f5v = b->submit(&handle, 1);
-    // The retry pass runs between submissions, as in vk_mem_mirror_begin: with the replay queued, after the fill was
-    // recorded and handed to the GPU, not after the GPU ran it.
-    for (int spin = 0; vk_sync_issued() < f5v && spin < 5000; spin++) plat_sleep_ms(1);
-    CHECK(vk_sync_issued() >= f5v, "the fill submission was not submitted within 5 s");
-    CHECK(vk_mem_mirror_retry_probe(qa, 1) == 2, "the retry pass did not give the refused pool its mirror");
-    static _Alignas(8) uint8_t stream2[1024];
-    p = put(stream2, OP_BEGIN, NULL, 0);
-    const p_copy_b2b c5 = {qa + 0x1000, qa + 0x3000, 0x1000}, c6 = {qa, qa + 0x5000, 4096};
-    p = put(p, OP_COPY_B2B, &c5, sizeof c5);
-    p = put(p, OP_COPY_B2B, &c6, sizeof c6);
-    CHECK(xf_submit(b, stream2, p), "fence_wait of the submission after the mirror retry timed out");
-    for (int i = 0; i < 0x1000; i++)
-        CHECK(q[0x3000 + i] == 0x3c, "byte %#x copied from the retried mirror is %02x: the mirror missed the in-place fill",
-              i, q[0x3000 + i]);
-    for (int i = 0; i < 4096; i++)
-        CHECK(q[0x5000 + i] == q[i], "CPU byte %d copied from the retried mirror is %02x, expected %02x", i, q[0x5000 + i],
-              q[i]);
-    b->pool_fini(&rp);
-    *bytes += 0x1000 + 4096;
-    mirror_retried = 1;
-    return 0;
+
+    // One that there was no room for: used where it is, until it gets its copy, which begins with what the GPU wrote
+    pool_new(&pool, CPU_POOL, KIB * KIB), m = pool.mem;
+    memset(m, 0, 64 * KIB), fill(m, 5, 4 * KIB);
+    const int state = vk_mem_mirror_retry_probe(addr(m), 0);
+    if (state) {
+        need(state == 1, "the refused pool is in state %d", state);
+        begin(), op_fill(m + 4 * KIB, 0x3c3c3c3c, 4 * KIB), op(OP_END, NULL, 0);
+        const uint64_t value = submit();
+        for (int ms = 0; vk_sync_issued() < value && ms < 5000; ms++) plat_sleep_ms(1);        // recorded, but not over
+        need(vk_sync_issued() >= value, "the fill does not get to the GPU");
+        need(vk_mem_mirror_retry_probe(addr(m), 1) == 2, "the refused pool gets no copy later");
+        begin(), op_copy(m + 4 * KIB, m + 12 * KIB, 4 * KIB), op_copy(m, m + 20 * KIB, 4 * KIB), run();
+        all_bytes("the fill of before", m + 12 * KIB, 0x3c, 4 * KIB), same_bytes("the CPU's bytes of before", m + 20 * KIB, m, 4 * KIB);
+        tell("%sa refused pool, too", *said ? "; " : "");
+    }
+    gpu->pool_fini(&pool);
 }
 
-// A pool of zero bytes (TotK makes some now and then; MacNativeGames hit one on 1.2.1) initialises as an empty pool: no
-// Vulkan buffer or memory (a buffer or import of 0 bytes is invalid usage) and no pool index entry, so a lookup at its
-// address still finds the pool that starts there, before and after the empty pool's Finalize.
-static int test_empty_pool(const GfxBackend *b, uint8_t *guest) {
-    pool_t pool = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0xE00000, .size = 0x100000,
-                   .game_mem = guest + 0xE00000};
-    pool_t empty = {.magic = NVN_POOL_MAGIC, .flags = 0x22, .mem = guest + 0xE00000, .size = 0,
-                    .game_mem = guest + 0xE00000};
-    CHECK(b->pool_init(&pool), "pool_init of a CPU-visible pool for the empty-pool part");
-    long errors = vk_validation_errors_total();
-    CHECK(b->pool_init(&empty), "pool_init of a zero-byte pool");
-    uint64_t a = (uint64_t)(uintptr_t)pool.mem;
-    VkMemSpan whole, at, after;
-    CHECK(vk_mem_resolve(a + 16, 16, &whole) && whole.buffer, "the pool beside an empty pool is not resolved");
-    CHECK(vk_mem_resolve(a, 0, &at) && at.buffer == whole.buffer && at.offset == whole.offset - 16,
-          "a lookup at the start of a pool finds the empty pool there");
-    CHECK(vk_validation_errors_total() == errors, "the zero-byte pool raised %ld validation errors",
-          vk_validation_errors_total() - errors);
-    b->pool_fini(&empty);
-    CHECK(vk_mem_resolve(a + 16, 16, &after) && after.buffer == whole.buffer,
-          "the empty pool's Finalize took the pool beside it out of the index");
-    b->pool_fini(&pool);
-    return 0;
+// ---- a pool of no bytes at the start of another, as the game makes some: no object of Vulkan, and never found
+static void part_empty_pool(void) {
+    pool_t pool;
+    VkMemSpan inside, start;
+    const long errors = vk_validation_errors_total();
+    pool_new(&pool, CPU_POOL, KIB * KIB);
+    pool_t empty = {.magic = NVN_POOL_MAGIC, .flags = CPU_POOL, .mem = pool.mem, .game_mem = pool.game_mem};
+    const uint64_t at = addr(pool.mem);
+    need(gpu->pool_init(&empty), "a pool of no bytes is refused");
+    need(vk_mem_resolve(at + 16, 16, &inside) && inside.buffer, "the pool around it is not found");
+    need(vk_mem_resolve(at, 0, &start) && start.buffer == inside.buffer && start.offset + 16 == inside.offset, "its start is another pool's");
+    gpu->pool_fini(&empty);
+    need(vk_mem_resolve(at + 16, 16, &start) && start.buffer == inside.buffer, "the pool around it went with it");
+    need(vk_validation_errors_total() == errors, "%ld validation errors", vk_validation_errors_total() - errors);
+    gpu->pool_fini(&pool);
+}
+
+// ----
+static const struct { const char *name; void (*run)(void); } parts[] = {
+    {"submissions", part_submissions}, {"present", part_present}, {"clears", part_clears}, {"draws", part_draws}, {"marks", part_marks},
+    {"sets", part_sets}, {"end of the draws", draw_close}, {"copies", part_copies}, {"constant bank", part_bank}, {"GPU memory", part_gpu_memory},
+    {"downsample and planes", part_downsample}, {"mirrors", part_mirror}, {"empty pool", part_empty_pool}};
+
+static int run_part(int i) {
+    if (setjmp(part_failed)) { printf("probe-vkexec: in part \"%s\"\n", parts[i].name); return 0; }
+    // The draws' pool stays for the parts behind them
+    if (parts[i].run != part_marks && parts[i].run != part_sets && parts[i].run != draw_close) heap_used = 0;
+    *said = 0;
+    parts[i].run();
+    if (parts[i].run != draw_close) printf("probe-vkexec: %s passed%s%s\n", parts[i].name, *said ? ": " : "", said);
+    fflush(stdout);
+    return 1;
 }
 
 int probe_vkexec(void) {
-    vk_hdr_off();   // the present checks read 8-bit swapchain pixels
+    static const struct { int site, times; const char *name; } scarce[] = {
+        {RT_OOM_STAGING, 2, "staging buffers"},
+        {RT_OOM_IMAGE, 3, "images"},    // at first, after giving memory back, and in the textures' own pool: then it goes elsewhere
+        {RT_OOM_CHUNK, 1, "chunks for the data of draws"}};
+    uint64_t at = 0;
+    vk_hdr_off();                       // the picture is compared in 8 bits
     plat_setenv("TOTK_COLOR_OUTPUT_DEPTH", "8bit");
-    layouts_equal = 0;
-    main_tid = plat_thread_id();
-    const GfxBackend *b = &gfx_vulkan_backend;
-    CHECK(vk_exec_tfr_check(), "a target noted into a full set of the target history did not take that set's oldest way");
-    printf("probe-vkexec: target history part passed (a new target replaces the oldest way of its own set)\n");
-    uint64_t heap = 0;
-    CHECK(mem_set_heap_size(16ull << 20, &heap) == 0 && heap, "SetHeapSize 16 MiB");
-    // Out-of-memory waits (oom.c): the first two staging buffers, the first three texture image attempts (initial, retry
-    // after vk_oom_release, and fallback outside the texture pool before falling back to system memory) and the first
-    // draw-data chunk fail; every part below passes through the wait, retry or fallback that follows.
-    rt_oom_force(RT_OOM_STAGING, 2), rt_oom_force(RT_OOM_IMAGE, 3), rt_oom_force(RT_OOM_CHUNK, 1);
-    uint8_t *guest = (uint8_t *)(uintptr_t)heap;
-    uint64_t first = 0, last = 0;
-    int w = 0, h = 0, inside = 0, xfer_bytes = 0;
-    int bad = test_sync(b, guest, &first, &last) || test_present(b, guest, &w, &h);
-    int sync_bad = bad;
-    if (!bad) bad = test_clear(b, guest, &inside);
-    int draw_bad = 0, drawn = 0, tries = 0, dispatched = 0;
-    if (!bad) bad = draw_bad = vk_pipeline_selftest() || test_draw(b, guest, &drawn, &tries, &dispatched);
-    if (!bad) bad = test_xfer(b, guest, &xfer_bytes);
-    int zero_bytes = 0;
-    if (!bad) bad = test_c0() || test_zero(b, guest, &zero_bytes);
-    int nvnx_bytes = 0, mirror_bytes = 0;
-    if (!bad) bad = test_nvnx(b, guest, &nvnx_bytes);
-    if (!bad) bad = test_mirror(b, guest, &mirror_bytes);
-    if (!bad) bad = test_empty_pool(b, guest);
-    b->finish();
-    vk_pipeline_shutdown();   // the pipelines and the draw part's stand-ins go before the device
-    vk_exec_draw_shutdown();
-    vk_exec_xfer_shutdown();
-    vk_backend_shutdown();
-    long errors = vk_validation_errors_total();
+    if (mem_set_heap_size(16ull << 20, &at) || !at) { printf("probe-vkexec: FAILED: no 16 MiB of guest memory\n"); return 1; }
+    heap = (uint8_t *)(uintptr_t)at;
+    for (int i = 0; i < 3; i++) rt_oom_force(scarce[i].site, scarce[i].times);  // the parts run into them, and must not notice
+
+    int good = 1;
+    for (size_t i = 0; good && i < sizeof parts / sizeof *parts; i++) good = run_part((int)i);
+    gpu->finish();
+    vk_pipeline_shutdown(), vk_exec_draw_shutdown(), vk_exec_xfer_shutdown(), vk_backend_shutdown();
+
+    const long errors = vk_validation_errors_total();
     char validation[64];
     vk_validation_summary(validation, errors);
-    int oom_left[3] = {rt_oom_forced_left(RT_OOM_STAGING), rt_oom_forced_left(RT_OOM_IMAGE), rt_oom_forced_left(RT_OOM_CHUNK)};
-    if (!bad && !errors && (oom_left[0] || oom_left[1] || oom_left[2])) {
-        printf("probe-vkexec: FAILED (forced allocation failures never reached: staging %d, image %d, chunk %d)\n",
-               oom_left[0], oom_left[1], oom_left[2]);
-        return 1;
+    for (int i = 0; good && i < 3; i++) {
+        const int left = rt_oom_forced_left(scarce[i].site);
+        if (left) good = 0, printf("probe-vkexec: FAILED: %d times without memory for %s never came\n", left, scarce[i].name);
     }
-    if (bad || errors) {
-        printf("probe-vkexec: FAILED (%s, %s)\n",
-               sync_bad ? "a sync check failed" : draw_bad ? "a draw check failed" : bad ? "a clear or xfer check failed" : "checks passed", validation);
-        return 1;
-    }
-    printf("probe-vkexec: sync part passed (%d submissions, fences %llu..%llu, %d completion callbacks in submit order "
-           "on the completion thread, guest word visible after fence_wait, finish drained, present %dx%d exact, "
-           "%s)\n",
-           SUBMITS + TAIL + 1, (unsigned long long)first, (unsigned long long)last, SUBMITS + TAIL, w, h, validation);
-    printf("probe-vkexec: clear part passed (RGBA8 + D32 %dx%d: image clears outside a pass, scissored attachment "
-           "clears in a pass on %d texels, read back exact, %s)\n",
-           TEX_W, TEX_H, inside, validation);
-    printf("probe-vkexec: draw part passed (pipeline self-test; one triangle of census pair %d changed %d of %d texels of the "
-           "cleared RGBA8 target; %d census compute shaders dispatched; %s)\n",
-           tries, drawn, TEX_W * TEX_H, dispatched, validation);
-    if (layouts_equal)
-        printf("probe-vkexec: layout part passed (the same draw through independent sets 0 and 1 and the shared set 0: "
-               "%d of %d texels equal)\n", layouts_equal, TEX_W * TEX_H);
-    else
-        printf("probe-vkexec: layout part skipped (no graphics pipeline library: shared set 0 only)\n");
-    printf("probe-vkexec: xfer part passed (B2B between CPU-visible pools, B2T + T2B round trip and T2T of a %dx%d RGBA8 "
-           "texture exact, CLEAR_TEX exact, event WRITE + ADD, timestamp and samples-passed reports in guest memory after "
-           "fence_wait, %d bytes compared, %s)\n",
-           XF_W, XF_H, xfer_bytes, validation);
-    printf("probe-vkexec: indirect part passed (DrawElementsIndirect with GPU-copied arguments: count 3 texel-equal to the "
-           "direct draw, count 0 draws nothing, %d texels compared; %d census compute shaders dispatched indirectly)\n",
-           ind_draw_texels, ind_dispatches);
-    printf("probe-vkexec: nvnx part passed (ClearBuffer then ReportValue in GPU order, a CPU-invisible pool fill copied out, "
-           "Downsample 64x64 -> 32x32 within 1 of the 2x2 average, stencil view aspect of D24S8, %d bytes compared)\n",
-           nvnx_bytes);
-    printf("probe-vkexec: c0 and zero parts passed (c0 tables, dispatch size, point size and base instance at their offsets, "
-           "unbound slots zero; %d bytes of an unwritten physical-pool texture read zero, TOTK_FIX_ZERO=%s)\n",
-           zero_bytes, cfg_value("TOTK_FIX_ZERO"));
-    if (vk_mirror_on)
-        printf("probe-vkexec: mirror part passed (B2B and fill in a VRAM mirror written back by the fence, a CPU write "
-               "between submissions mirrored, CPU bytes beside a fill kept%s, %d bytes compared)\n",
-               mirror_retried ? ", a pool refused for room and retried starts from the GPU's in-place fill" : "",
-               mirror_bytes);
-    else
-        printf("probe-vkexec: mirror part skipped (memory mode import)\n");
-    if (marks_skipped)
-        printf("probe-vkexec: pass marks part skipped (no VK_AMD_buffer_marker, or TOTK_PASS_CRUMBS=0)\n");
-    else
-        printf("probe-vkexec: pass marks part passed (pass, dispatch, pass in one submission: the GPU's last started and "
-               "finished mark is the last pass, ring records exact); the report reads:\n%s\n", marks_text);
-    if (sb_skipped)
-        printf("probe-vkexec: set batch part skipped (no draw allocated its descriptor sets in batches: TOTK_BIND_INC off "
-               "or every set pushed)\n");
-    else
-        printf("probe-vkexec: set batch part passed (%d submissions of %d draws, each writing a new set: %d batches, %d "
-               "parts, %d empty submissions from a second thread, no stale pool, %s)\n",
-               SB_SUBMITS, SB_PASSES * SB_DRAWS, sb_batches, sb_parts, sb_empty,
-               validation);
-    printf("probe-vkexec: empty pool part passed (a zero-byte pool at the start of another: no Vulkan objects, lookups "
-           "there find the other pool before and after its Finalize)\n");
-    printf("probe-vkexec: out-of-memory part passed (2 failed staging buffers waited for, 1 failed texture image retried, "
-           "1 failed draw-data chunk waited for)\n");
-    printf("probe-vkexec: pool owner part passed (a pool handed to a second CbRes and reset by one that no longer held it: "
-           "2 conflicts logged with the journal)\n");
-    // The device loss report on a working device, as a device loss calls it: breadcrumbs, pass marks, deferred frees and
-    // the descriptor pool journal must come out without a crash. Last: the report runs once per process.
-    printf("probe-vkexec: device loss report follows (a test: the device is not lost)\n");
+    if (!good || errors) { printf("probe-vkexec: FAILED (%s)\n", validation); return 1; }
+    // Last, as it is made once only. Nothing is lost; it must come through on a device in any state.
+    printf("probe-vkexec: a report of a lost device follows, as a test\n");
     fflush(stdout);
     vk_device_fault_report(VK_ERROR_DEVICE_LOST);
-    printf("probe-vkexec: device loss report part passed\n");
+    printf("probe-vkexec: all parts passed (%s)\n", validation);
     return 0;
 }

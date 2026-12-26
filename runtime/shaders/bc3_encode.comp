@@ -1,89 +1,126 @@
-// RGBA8 texels to BC3 blocks on the GPU, one invocation per 4x4 block: the second pass of the ASTC decode when
-// TOTK_ASTC_BC is on (vk_astc.c), so a decoded ASTC texture takes 8 bits per texel in video memory instead of 32.
-// Texels past the right or bottom edge repeat the last column or row.
+// RGBA8 texels to BC3 blocks, one lane a block: after astc_decode.comp for GPUs with little memory (vk_astc.c,
+// TOTK_ASTC_BC), a quarter of the size. The bytes are taken as they are, so an sRGB texture stays one. Texels past the
+// right and bottom edge repeat the last ones.
 //
-// Colour: the BC1 four-colour block of the box around the block's colours, its diagonal turned to the sign of the
-// colours' covariance and inset by 1/16 of the range (the bounding-box method of stb_dxt and of yuzu's BC1 recompression),
-// then each texel takes the nearest of the four palette entries along that axis. Alpha: the eight-value BC3 alpha
-// block between the block's smallest and largest alpha. The bytes are what the texels hold, so an sRGB image keeps
-// sRGB-encoded values, as BC3_SRGB expects.
-// Compiled to runtime/bc3_encode_spv.h by tools/build_shaders.py; vk_astc.c records the dispatch.
+// Alpha: the block's highest and lowest value and the six between them. Colours: two ends of 5, 6 and 5 bits and the two
+// colours at a third and two thirds between them. The ends start on the line through the colours' mean along which they
+// spread most; the places the texels then get say which ends would have fitted them best (least squares), and the better
+// of the two pairs stays.
 #version 450
 
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(std430, set = 0, binding = 0) readonly buffer Texels { uint px[]; };
-layout(std430, set = 0, binding = 1) writeonly buffer Blocks { uvec4 blk[]; };
+layout(std430, set = 0, binding = 0) readonly buffer Texels { uint texels[]; };
+layout(std430, set = 0, binding = 1) writeonly buffer Blocks { uvec4 blocks[]; };
 
 layout(push_constant) uniform Params {
-    uint in_base;    // first texel of slice 0 (index into px)
-    uint out_base;   // first block of slice 0 (uvec4 index into blk)
-    uint width, height;
-    uint bx;         // blocks per row
-    uint bslice;     // blocks per slice
+    uint first_texel, first_block;   // of the region
+    uint width, height;              // texels
+    uint across, slice;              // blocks in a row, blocks in a slice
 } pc;
 
-vec4 texel(uint x, uint y, uint z) {
-    x = min(x, pc.width - 1u), y = min(y, pc.height - 1u);
-    return unpackUnorm4x8(px[pc.in_base + (z * pc.height + y) * pc.width + x]) * 255.0;
+vec3 colour[16];
+
+struct Ends { uint packed0, packed1, places; float error; };   // places: 2 bits a texel, 0 at the first end to 3 at the second
+
+uint pack565(vec3 c) {
+    uvec3 v = uvec3(clamp(c, 0.0, 255.0) * vec3(31.0, 63.0, 31.0) / 255.0 + 0.5);
+    return v.r << 11 | v.g << 5 | v.b;
 }
 
-uint to565(vec3 c) {
-    uvec3 q = uvec3(round(clamp(c, 0.0, 255.0) * vec3(31.0, 63.0, 31.0) / 255.0));
-    return q.r << 11 | q.g << 5 | q.b;
+vec3 unpack565(uint v) {   // as the GPU's sampler widens them
+    uvec3 c = uvec3(v >> 11, v >> 5, v) & uvec3(31u, 63u, 31u);
+    return vec3(c << uvec3(3u, 2u, 3u) | c >> uvec3(2u, 4u, 2u));
 }
 
-vec3 from565(uint v) {
-    return vec3(float(v >> 11 & 31u) * 255.0 / 31.0, float(v >> 5 & 63u) * 255.0 / 63.0, float(v & 31u) * 255.0 / 31.0);
+Ends fit(vec3 from, vec3 to) {
+    Ends o = Ends(pack565(from), pack565(to), 0u, 0.0);
+    vec3 first = unpack565(o.packed0), line = unpack565(o.packed1) - first;
+    float scale = 3.0 / max(dot(line, line), 1.0);
+    for (int i = 0; i < 16; i++) {
+        vec3 d = colour[i] - first;
+        float place = floor(clamp(dot(d, line) * scale, 0.0, 3.0) + 0.5);
+        d -= line * (place / 3.0);
+        o.places |= uint(place) << (2 * i);
+        o.error += dot(d, d);
+    }
+    return o;
+}
+
+// The ends for which the texels, each at its place, have the least error. False when all are at one place.
+bool best_ends(uint places, out vec3 from, out vec3 to) {
+    float aa = 0.0, ab = 0.0, bb = 0.0;
+    vec3 a = vec3(0.0), b = vec3(0.0);
+    for (int i = 0; i < 16; i++) {
+        float t = float(places >> (2 * i) & 3u) / 3.0, s = 1.0 - t;
+        aa += s * s, ab += s * t, bb += t * t;
+        a += s * colour[i], b += t * colour[i];
+    }
+    float det = aa * bb - ab * ab;
+    from = to = vec3(0.0);
+    if (det < 0.01) return false;
+    from = (a * bb - b * ab) / det, to = (b * aa - a * ab) / det;
+    return true;
+}
+
+uvec2 colours() {
+    vec3 mean = vec3(0.0);
+    for (int i = 0; i < 16; i++) mean += colour[i];
+    mean /= 16.0;
+    mat3 spread = mat3(0.0);
+    for (int i = 0; i < 16; i++) {
+        vec3 d = colour[i] - mean;
+        spread += mat3(d * d.x, d * d.y, d * d.z);
+    }
+    vec3 own = vec3(spread[0].x, spread[1].y, spread[2].z);
+    vec3 line = own.y >= max(own.x, own.z) ? spread[1] : own.x >= own.z ? spread[0] : spread[2];
+    float size = dot(line, line);
+    if (size < 1e-3) return uvec2(pack565(mean) * 0x10001u, 0u);
+    for (int i = 0; i < 4; i++) line = normalize(spread * normalize(line));
+    float low = 0.0, high = 0.0;
+    for (int i = 0; i < 16; i++) {
+        float at = dot(colour[i] - mean, line);
+        low = min(low, at), high = max(high, at);
+    }
+    float inset = (high - low) / 16.0;   // few texels are at the very ends
+    Ends best = fit(mean + line * (high - inset), mean + line * (low + inset));
+    vec3 from, to;
+    if (best_ends(best.places, from, to)) {
+        Ends other = fit(from, to);
+        if (other.error < best.error) best = other;
+    }
+    // The format's numbers for places 0 1 2 3 are 0 2 3 1. The larger end comes first, as BC1's four colours want it.
+    uint high_bits = best.places >> 1 & 0x55555555u, low_bits = best.places & 0x55555555u;
+    uint numbers = (high_bits ^ low_bits) << 1 | high_bits;
+    if (best.packed0 >= best.packed1) return uvec2(best.packed0 | best.packed1 << 16, best.packed0 == best.packed1 ? 0u : numbers);
+    return uvec2(best.packed1 | best.packed0 << 16, numbers ^ 0x55555555u);
+}
+
+uvec2 alphas(uint alpha[16]) {
+    uint high = 0u, low = 255u;
+    for (int i = 0; i < 16; i++) high = max(high, alpha[i]), low = min(low, alpha[i]);
+    uvec2 o = uvec2(high | low << 8, 0u);
+    if (high == low) return o;
+    uint range = high - low;
+    for (int i = 0; i < 16; i++) {
+        uint place = ((high - alpha[i]) * 14u + range) / (2u * range);       // 0 highest to 7 lowest
+        uint number = place == 0u ? 0u : place == 7u ? 1u : place + 1u;
+        int at = 16 + 3 * i;                                                 // number 5 lies across the two words
+        if (at < 32) o.x |= number << at;
+        if (at > 29) o.y |= at < 32 ? number >> (32 - at) : number << (at - 32);
+    }
+    return o;
 }
 
 void main() {
-    uvec3 id = gl_GlobalInvocationID;
-    uint by = (pc.height + 3u) / 4u;
-    if (id.x >= pc.bx || id.y >= by) return;
-    vec4 t[16];
-    vec4 lo = vec4(255.0), hi = vec4(0.0), mean = vec4(0.0);
+    uvec3 at = gl_GlobalInvocationID;
+    if (at.x >= pc.across || at.y * 4u >= pc.height) return;
+    uint alpha[16];
     for (uint i = 0u; i < 16u; i++) {
-        t[i] = texel(id.x * 4u + (i & 3u), id.y * 4u + (i >> 2), id.z);
-        lo = min(lo, t[i]), hi = max(hi, t[i]), mean += t[i];
+        uvec2 t = min(at.xy * 4u + uvec2(i & 3u, i >> 2), uvec2(pc.width, pc.height) - 1u);
+        uint v = texels[pc.first_texel + (at.z * pc.height + t.y) * pc.width + t.x];
+        colour[i] = vec3(uvec3(v, v >> 8, v >> 16) & 255u);
+        alpha[i] = v >> 24;
     }
-    mean /= 16.0;
-
-    // alpha: a0 > a1 selects the eight-value mode; index 0 is a0, 1 is a1, 2..7 the six steps from a0 to a1
-    uint a0 = uint(hi.a), a1 = uint(lo.a);
-    uvec2 ab = uvec2(a0 | a1 << 8, 0u);
-    if (a0 > a1) {
-        float range = float(a0 - a1);
-        for (uint i = 0u; i < 16u; i++) {
-            uint s = uint(clamp(round((float(a0) - t[i].a) * 7.0 / range), 0.0, 7.0));   // 0 = a0 .. 7 = a1
-            uint code = s == 0u ? 0u : s == 7u ? 1u : s + 1u;
-            uint bit = 16u + 3u * i;
-            if (bit < 32u) ab.x |= code << bit;
-            if (bit + 3u > 32u) ab.y |= code >> (32u - min(bit, 32u)) << (bit > 32u ? bit - 32u : 0u);
-        }
-    }
-
-    // colour: the box diagonal along the covariance of red and blue with green
-    vec3 cmin = lo.rgb, cmax = hi.rgb;
-    float crg = 0.0, cbg = 0.0;
-    for (uint i = 0u; i < 16u; i++) {
-        vec3 d = t[i].rgb - mean.rgb;
-        crg += d.r * d.g, cbg += d.b * d.g;
-    }
-    if (crg < 0.0) { float s = cmin.r; cmin.r = cmax.r; cmax.r = s; }
-    if (cbg < 0.0) { float s = cmin.b; cmin.b = cmax.b; cmax.b = s; }
-    vec3 inset = (cmax - cmin) / 16.0;
-    uint c0 = to565(cmax - inset), c1 = to565(cmin + inset);
-    uint idx = 0u;
-    if (c0 != c1) {
-        if (c0 < c1) { uint s = c0; c0 = c1; c1 = s; }   // c0 > c1: the four-colour mode
-        vec3 e0 = from565(c0), e1 = from565(c1), axis = e1 - e0;
-        float len2 = max(dot(axis, axis), 1e-6);
-        for (uint i = 0u; i < 16u; i++) {
-            uint s = uint(clamp(round(dot(t[i].rgb - e0, axis) / len2 * 3.0), 0.0, 3.0));   // 0 = e0 .. 3 = e1
-            uint code = s == 0u ? 0u : s == 3u ? 1u : s + 1u;   // palette order e0, e1, 2/3 e0 + 1/3 e1, 1/3 e0 + 2/3 e1
-            idx |= code << (2u * i);
-        }
-    }
-    blk[pc.out_base + id.z * pc.bslice + id.y * pc.bx + id.x] = uvec4(ab.x, ab.y, c0 | c1 << 16, idx);
+    blocks[pc.first_block + at.z * pc.slice + at.y * pc.across + at.x] = uvec4(alphas(alpha), colours());
 }

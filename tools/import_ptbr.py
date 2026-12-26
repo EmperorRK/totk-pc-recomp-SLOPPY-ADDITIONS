@@ -14,7 +14,7 @@ only their modified/added lines in English.
 
 Usage:
     python tools/import_ptbr.py --dest "<1.2.1 install>" --source "<1.4.3 install, folder, .sarc.zs, or update NSP>"
-                                [--keys "<prod.keys>"] [--base "<1.0.0 base NSP/XCI>"] [--hactool "<hactool>"]
+                                [--keys "<prod.keys>"] [--base "<1.0.0 base NSP/XCI>"]
     python tools/import_ptbr.py --dest "<1.2.1 install>" --remove
 """
 from __future__ import annotations
@@ -23,10 +23,8 @@ import argparse
 import json
 import os
 import re
-import shutil
 import struct
 import sys
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -182,133 +180,35 @@ def _find_uspt_in_dir(folder: Path) -> Path | None:
     return candidates[-1][1]
 
 
-def _default_hactool(dest: Path) -> Path | None:
-    exe = 'hactool.exe' if os.name == 'nt' else 'hactool'
-    for cand in (
-        ROOT / 'toolchain' / 'hactool' / exe,
-        ROOT / 'bin' / exe,
-        dest / 'bin' / exe,
-        dest / 'build-kit' / 'bin' / exe,
-    ):
-        if cand.is_file():
-            return cand
-    found = shutil.which(exe)
-    return Path(found) if found else None
+def _extract_uspt_from_update(update_path: Path, keys_path: Path, base_path: Path | None) -> bytes:
+    """Mals/USpt.Product.*.sarc.zs of a 1.4.x update (NSP, NSZ), read with the Setup's own reader. The text is new in
+    1.4, so the update holds all of it; the base game is only read when it does not."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from installer.core.gamefiles import Keys, Merged, Package, Trouble  # noqa: E402
 
-
-def _maybe_unpack_nsz(source: Path, dest_nsp: Path, *, is_update: bool) -> Path:
-    """If source is an NSZ or XCZ container, unpack it to dest_nsp via tools/ncz.py and return dest_nsp."""
-    try:
-        import ncz  # noqa: E402
-    except ImportError as e:
-        if source.suffix.lower() in ('.nsz', '.xcz'):
-            raise RuntimeError(
-                'Unpacking .nsz/.xcz requires Python 3.14 (compression.zstd) and cryptography'
-            ) from e
-        return source
-    found = ncz.compressed(source)
-    if found is None:
-        return source
-    if is_update and found[0] != 'nsz':
-        raise ValueError(f'{source.name} is an XCZ; a TotK update must be an NSP or NSZ')
-    ncz.unpack(source, dest_nsp)
-    return dest_nsp
-
-
-def _extract_uspt_from_update(
-    update_path: Path,
-    keys_path: Path,
-    base_path: Path | None,
-    hactool_path: Path,
-) -> bytes:
-    """Extract Mals/USpt.Product.*.sarc.zs from a 1.4.x Switch update NSP/XCI/NSZ using hactool."""
-    tools_dir = str(Path(__file__).resolve().parent)
-    if tools_dir not in sys.path:
-        sys.path.insert(0, tools_dir)
-    import extract as ext  # noqa: E402
-
-    with tempfile.TemporaryDirectory(prefix='totk-ptbr-') as tmp_str:
-        tmp = Path(tmp_str)
-        update_path = _maybe_unpack_nsz(update_path, tmp / 'update.nsp', is_update=True)
-        if base_path is not None:
-            base_path = _maybe_unpack_nsz(base_path, tmp / 'base.nsp', is_update=False)
-
-        hactool_keys = tmp / 'hactool.keys'
-        ext.hactool_prod_keys(keys_path, hactool_keys)
-        title_keys = tmp / 'title.keys'
-
-        if base_path is not None:
-            tickets, inputs = ext.program_ncas(base_path, update_path, keys_path)
-            update_source, update_rec, update_hdr = inputs[1]
-            base_source, base_rec, _ = inputs[0]
-        else:
-            # Inspect the update NSP alone for its Program NCA and title key, matching extract.program_ncas:
-            # container entries, common tickets, then the single BKTR Program NCA and its decrypted header.
-            tickets = {}
-            update_source = update_path
-            base_source = base_rec = None
-            if str(ext.VENDOR) not in sys.path:
-                sys.path.insert(0, str(ext.VENDOR))
-            import extract_exefs  # noqa: E402
-            keyset = extract_exefs.load_keys(keys_path)
-            with update_path.open('rb') as f:
-                kind, entries = extract_exefs.container_entries(f, update_path.stat().st_size)
-                extract_exefs.require(kind == 'nsp', f'{update_path.name} is not an NSP; a TotK update must be an NSP')
-                tickets.update(extract_exefs.common_tickets(f, entries))
-                update_rec, update_hdr = extract_exefs.program_nca(
-                    extract_exefs.nca_inventory(f, entries, keyset), update=True)
-                rights = update_hdr[0x230:0x240]
-                extract_exefs.require(rights == bytes(16) or rights in tickets,
-                                      'Missing common ticket for the update Program NCA')
-
-        fd = os.open(title_keys, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            for rights, key in tickets.items():
-                f.write(f'{rights.hex()} = {key.hex()}\n')
-        env = dict(os.environ, MNG_TITLE_KEYS=str(title_keys))
-
-        update_nca = tmp / 'update.nca'
-        ext.copy_range(update_source, ext.record_offset(update_rec), update_rec['size'], update_nca)
-
-        sections = [i for i in range(4) if update_hdr[0x400 + i * 512 + 4] == 4]
-        if len(sections) != 1:
-            raise ValueError(f'{update_path} does not look like a TotK Switch update (expected one BKTR section)')
-        sec_flag = f'--section{sections[0]}dir'
-        romfs_out = tmp / 'romfs'
-        romfs_out.mkdir()
-
-        # Fast path: --basefake --onlyupdated extracts only files added/updated by the patch (USpt is 100% new in 1.4+).
-        cmd = [
-            str(hactool_path), '-x', '--disablekeywarns', '--suppresskeys', '-k', str(hactool_keys),
-            '--basefake', '--onlyupdated', f'{sec_flag}={romfs_out}', str(update_nca),
-        ]
-        code, log = ext.run_hactool(cmd, env)
-        found = _find_uspt_in_dir(romfs_out)
-        if found is not None:
-            return found.read_bytes()
-
-        # Fallback: full BKTR merge with --basenca if the user provided --base.
-        if base_path is None or base_source is None or base_rec is None:
-            raise ValueError(
-                f'Could not extract Mals/USpt from {update_path.name} with --basefake alone (hactool exit {code}). '
-                'Pass --base "<1.0.0 base game NSP/XCI>" as well, or point --source at a 1.4.3 TotK Recomp install.'
-            )
-        shutil.rmtree(romfs_out)
-        romfs_out.mkdir()
-        base_nca = tmp / 'base.nca'
-        ext.copy_range(base_source, ext.record_offset(base_rec), base_rec['size'], base_nca)
-        cmd = [
-            str(hactool_path), '-x', '--disablekeywarns', '--suppresskeys', '-k', str(hactool_keys),
-            f'--basenca={base_nca}', '--onlyupdated', f'{sec_flag}={romfs_out}', str(update_nca),
-        ]
-        code, log = ext.run_hactool(cmd, env)
-        found = _find_uspt_in_dir(romfs_out)
+    def text_of(base, update):
+        found = Merged(base, update).file(USPT_RE.match)
         if found is None:
-            raise ValueError(
-                f'Mals/USpt.Product.*.sarc.zs was not found in {update_path.name} (hactool exit {code}). '
-                'Make sure the update file is TotK 1.4.0 or newer (1.4.3 recommended).'
-            )
-        return found.read_bytes()
+            raise ValueError(f'{update_path.name} does not contain Mals/USpt (it must be update 1.4.0 or newer; '
+                             '1.4.3 is recommended)')
+        return found[1]
+
+    try:
+        keys = Keys(keys_path)
+        with Package(update_path, keys) as package:
+            update = package.program()
+            if not update.data_is_patch():
+                raise ValueError(f'{update_path.name} is not an update of the game')
+            try:
+                return text_of(None, update)
+            except Trouble as e:
+                if e.reason != 'no_program' or base_path is None:
+                    raise
+            with Package(base_path, keys) as base:
+                return text_of(base.program(), update)
+    except Trouble as e:
+        raise ValueError(f'Could not read {update_path.name}: {e}') from e
 
 
 def _default_keys(source: Path, dest: Path | None) -> Path | None:
@@ -332,7 +232,6 @@ def _load_source_uspt(
     *,
     keys: Path | None = None,
     base: Path | None = None,
-    hactool: Path | None = None,
     dest: Path | None = None,
 ) -> tuple[bytes, str]:
     """Return (compressed_bytes, description) for Mals/USpt from any supported source."""
@@ -351,10 +250,7 @@ def _load_source_uspt(
             resolved_keys = keys if (keys is not None and keys.is_file()) else _default_keys(source, dest)
             if resolved_keys is None or not resolved_keys.is_file():
                 raise ValueError('--keys <prod.keys> is required when extracting from a Switch update file')
-            ht = hactool or (_default_hactool(dest) if dest else None)
-            if ht is None or not ht.is_file():
-                raise FileNotFoundError('hactool was not found; pass --hactool <path>')
-            return _extract_uspt_from_update(source, resolved_keys, base, ht), source.name
+            return _extract_uspt_from_update(source, resolved_keys, base), source.name
         raise ValueError(f'Unsupported source file: {source.name} (expected .sarc.zs, romfs.bin, .nsp, .xci, .nsz, or a folder)')
 
     if source.is_dir():
@@ -389,7 +285,6 @@ def import_ptbr(
     *,
     keys: Path | None = None,
     base: Path | None = None,
-    hactool: Path | None = None,
 ) -> dict[str, object]:
     """Validate and install 1.4.3 Brazilian Portuguese Mals into a 1.2.1 TotK Recomp install."""
     dest = dest.resolve()
@@ -404,7 +299,7 @@ def import_ptbr(
     zsdic = _read_zsdic(romfs_bin, dest_index)
     base_euen = _parse_sarc(_zstd_decompress(_read_romfs_entry(romfs_bin, dest_index, TARGET_MALS_121), zsdic))
 
-    uspt_raw, src_desc = _load_source_uspt(source, keys=keys, base=base, hactool=hactool, dest=dest)
+    uspt_raw, src_desc = _load_source_uspt(source, keys=keys, base=base, dest=dest)
     try:
         uspt_sarc = _parse_sarc(_zstd_decompress(uspt_raw, zsdic))
     except Exception as e:
@@ -466,8 +361,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--source', type=Path,
                     help='Path to a 1.4.3 TotK Recomp install, romfs.bin, unpacked 1.4.3 RomFS, USpt.Product.*.sarc.zs, or 1.4.3 update NSP/NSZ/XCI')
     ap.add_argument('--keys', type=Path, help='Path to prod.keys (only needed when --source is a Switch NSP/NSZ/XCI)')
-    ap.add_argument('--base', type=Path, help='Optional path to 1.0.0 base game NSP/XCI (fallback if --basefake is not enough)')
-    ap.add_argument('--hactool', type=Path, help='Optional path to hactool executable')
+    ap.add_argument('--base', type=Path, help='Optional path to 1.0.0 base game NSP/XCI, for an update that lacks part of the text')
+    ap.add_argument('--hactool', type=Path, help=argparse.SUPPRESS)     # no longer used; older commands may still name it
     ap.add_argument('--status', type=Path, help='Optional JSON status output path for the in-game menu')
     ap.add_argument('--remove', action='store_true', help='Remove the imported Brazilian Portuguese archive from --dest')
     args = ap.parse_args(argv)
@@ -484,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _write_status(args.status, 'running', args.source.name)
     try:
-        info = import_ptbr(args.dest, args.source, keys=args.keys, base=args.base, hactool=args.hactool)
+        info = import_ptbr(args.dest, args.source, keys=args.keys, base=args.base)
     except Exception as e:
         _write_status(args.status, 'failed', str(e))
         print(f'ERROR: {e}', file=sys.stderr)

@@ -1,4 +1,4 @@
-"""What each frame really waited for, from a TOTK_CRIT recording (runtime/kernel.c crit_frame).
+"""What each frame really waited for, from a TOTK_CRIT recording (runtime/kern_trace.c).
 
     python tools/crit_path.py <crit.bin> [--top N]
 
@@ -14,7 +14,7 @@ import struct
 import sys
 from collections import Counter, defaultdict
 
-# The file: CRIT_HEADER, the thread rows, then the records of CritEv in runtime/kernel.c.
+# The file: CRIT_HEADER, the thread rows, then the records of CritEv in runtime/kern_trace.c.
 CRIT_HEADER = struct.Struct('<4sII')
 THREAD_ROW = struct.Struct('<IiII')         # handle, priority, flags, host thread id
 EVENT = struct.Struct('<QQIIHHI')           # time, object, a, b, kind, state, padding

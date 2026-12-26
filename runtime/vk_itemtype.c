@@ -498,7 +498,7 @@ out:
     return o;
 }
 
-enum { SLOT = 30, HANDLE = 68 };   // the value's fragment texture slot and the handle that names it (gfx_shader.c handle_slot)
+enum { SLOT = 30, HANDLE = 68 };   // the value's fragment texture slot and the handle that names it (gfx_reflect.c slot_of)
 
 // The copy of fs, made once and kept; NULL when fs cannot be patched (its surfaces then stay as the game has them).
 static const GfxShader *copy_of(const GfxShader *fs) {
@@ -607,6 +607,8 @@ int vk_itemtype_draw(VkExec *ex, VkFxDraw *d) {
     if (at < 0 || (!level && (type == VK_ITEM_NONE || vk_itemtype_gloss(type) == 0))) return 0;
     const GfxShader *v = copy_of(d->fs);
     if (!v) return 0;
+    // Weapons, enemies and what people wear are shaded as characters, where the material view paints a gloss without a material.
+    if (type <= VK_ITEM_PEOPLE) vk_matlayer_debug_gloss();
     d->fs_meanwhile = d->fs;
     d->fs = v;
     d->texture_slot2 = SLOT;

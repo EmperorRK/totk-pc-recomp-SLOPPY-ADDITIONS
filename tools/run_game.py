@@ -28,7 +28,7 @@ QUIET_LOCK = ROOT / 'build' / '.gpu-run.lock'
 MAX_RUNS = int(os.environ.get('TOTK_MAX_RUNS', '3'))   # a 16 GB graphics card holds no more
 GAME = 'totk.exe' if os.name == 'nt' else 'totk'
 BUILDERS = ('ninja.exe', 'totk_ninja.exe')
-LOADED = b'world clock starts'   # runtime/frame_rate.c, at the first world frame after a save has loaded
+LOADED = b'world clock starts'   # runtime/frame_step.c, at the first world frame after a save has loaded
 NEVER_LOADED = 124               # exit code of a run stopped before that
 
 

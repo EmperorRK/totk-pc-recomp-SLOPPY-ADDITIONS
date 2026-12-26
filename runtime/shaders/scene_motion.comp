@@ -1,0 +1,30 @@
+#version 450
+// Where each pixel of the scene was last frame, as far as the camera's own movement goes (runtime/scene_motion.c). The
+// result points from here to there in scene pixels, right and down, between places without the frame's shift. What moves
+// by itself is drawn over it afterwards.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_depth;    // 0 near .. 1 far
+layout(binding = 4, rg16f) uniform writeonly image2D o_motion;
+
+layout(push_constant, row_major) uniform Params {
+    mat4 to_last;   // clip space now to clip space of the last frame, depth -w .. w
+    vec2 size;      // of the scene
+    vec2 shift;     // of this frame's scene
+} pc;
+
+// The game's viewports are upside down for Vulkan: the top row of pixels is y = 1
+vec2 to_clip(vec2 pixel) { return vec2(2.0, -2.0) * pixel / pc.size + vec2(-1.0, 1.0); }
+vec2 to_pixel(vec2 clip) { return (clip * vec2(0.5, -0.5) + 0.5) * pc.size; }
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(vec2(at), pc.size))) return;
+    float depth = texelFetch(u_depth, at, 0).r;
+    vec2 here = vec2(at) + 0.5 - pc.shift;
+    vec4 last = pc.to_last * vec4(to_clip(here), 2.0 * depth - 1.0, 1.0);
+    // Nothing real is on the near plane: the scope fills the strips its frame covers with depth 0, and carried along as a
+    // surface they left columns of old picture beside it
+    bool real = depth > 1e-5 && last.w > 1e-6;
+    imageStore(o_motion, at, vec4(real ? to_pixel(last.xy / last.w) - here : vec2(0.0), 0.0, 0.0));
+}

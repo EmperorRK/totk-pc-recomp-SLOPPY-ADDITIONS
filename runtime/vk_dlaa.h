@@ -1,82 +1,63 @@
-// DLAA (vk_dlaa.c): the scene upscaler, NVIDIA DLSS, AMD FSR 3.1 (vk_fsr3.cpp) or AMD FSR 4 (vk_ffx.c, Windows), behind
-// scene_upscaler (dlaa = 1 without it: DLSS).
+// The scene's upscaler and frame generation in the game's frame (vk_dlaa.c). The name is from the first of them, NVIDIA's
+// DLAA: DLSS from a scene as large as the output. cfg.h has what the menu asks about the upscaler.
 #pragma once
 #include "vk.h"
 
-// The narrowest scene the DLSS pass and the motion passes recognise by its D32F depth: Ultra Performance at a 1080p
-// output renders 640 wide, smaller windows less.
-#define DLAA_SCENE_MIN_W 320u
-
-int vk_dlaa_wanted(void);   // DLSS is the scene upscaler picked at start (the device may still lack it)
-// vk_device.c: NGX's instance and device extensions join the lists (room for max names); vk_dlaa_init after the
-// device exists brings NGX up and checks that DLSS is available.
-void vk_dlaa_instance_exts(const char **ext, uint32_t *n, uint32_t max);
-void vk_dlaa_device_exts(const VkExtensionProperties *have, uint32_t nhave, const char **ext, uint32_t *n, uint32_t max);
-void vk_dlaa_init(void);
-// 1 when dlaa is on and NGX came up with DLSS (after vk_dlaa_init): a DLSS mode's smaller scene is scaled up by DLSS.
-int vk_dlaa_available(void);
-// 1 when the per-object motion runs (the upscaler's half after vk_dlaa_init, frame generation's live): DLSS with NGX
-// up (vk_dlaa_available), FSR 3.1 picked as the scene upscaler, FSR 4 picked and offered for the device
-// (vk_ffx_available), or frame generation following the scene with its objects (vk_fg_objects_on: TOTK_FG_OBJECTS,
-// default 1).
-int vk_objmv_wanted(void);
-int vk_fg_objects_on(void);
-// The DLSS row of vk_fx_hooks (vk_pass.c), asked at each pass start once the pass's targets are resolved and before
-// its barrier: arms the frame on the scene's light target or, at the first quarter-width pass after it, runs DLAA on
-// that target. Each present ends the frame (vk_dlaa_frame).
 typedef struct VkExec VkExec;
 typedef struct VkExecJob VkExecJob;
-// Before the plan at every pass start, chunked or not (the hook's pass_prep): takes the jitter back off the uniform
-// snapshots after the DLSS point (cam_unjitter).
+
+// The narrowest scene the game's passes are recognised by: Ultra Performance makes 640 wide of a 1080p output, a small
+// window less.
+#define DLAA_SCENE_MIN_W 320u
+
+// ---- start (vk_device.c)
+int vk_dlaa_wanted(void);            // DLSS is the upscaler picked at start
+int vk_dlaa_available(void);         // and came up, once vk_dlaa_init ran
+void vk_dlaa_instance_exts(const char **ext, uint32_t *n, uint32_t max);   // what DLSS or FSR 4 need, added to the lists
+void vk_dlaa_device_exts(const VkExtensionProperties *have, uint32_t nhave, const char **ext, uint32_t *n, uint32_t max);
+void vk_dlaa_init(void);             // the device exists
+
+// ---- the replay
+// The row of vk_fx_hooks (vk_pass.c). plan: at each pass start, in the order of the game's commands; 1 with a record due
+// before that pass, which exec makes on the thread that records there. pass_prep: before the plan, on every thread.
 void vk_dlaa_pass_prep(VkExec *ex);
-// The decision, in replay order on the replay thread or a chunked replay's scan: 1 with the record due before this pass
-// (j), which vk_dlaa_exec makes (vk_exec.c run_job on the chunk that holds the op).
 int vk_dlaa_plan(const VkExec *ex, VkExecJob *j);
 void vk_dlaa_exec(VkExec *ex, const VkExecJob *j);
-// This frame's motion vectors for an effect at the scene's end (vk_mblur.c), of a w x h scene: R16G16F, render pixels
-// from each pixel to last frame's place, camera and objects together, without the jitter. Made here when the upscaler has
-// not made them yet, which then takes these. 0: none this frame.
-int vk_dlaa_scene_motion(VkExec *ex, uint32_t w, uint32_t h, VkImageView *mv);
-int vk_dlaa_resolved_jitter(float jitter[2]);   // 1: the upscaler made this frame's picture; the jitter its scene had
-void vk_dlaa_frame(void);
-// Frame generation (vk_dlaa.c, "frame generation"): vk_dlaa_hud before each draw once its pass has begun
-// (vk_exec_draw.c prepare_draw, while vk_dlaa_fg_on; it leaves a chunk's draws alone), vk_dlaa_sub_end at the end of
-// each submission's replay with no pass open (vk_exec.c vk_exec_record). A chunked replay's scan asks vk_dlaa_hud_plan
-// at each draw instead, after vk_dlaa_plan: 1 with the copy due before that draw (j), which vk_dlaa_exec records.
+// 1 skips the draw; or *fs is another shader for it (game_fxaa.c)
+int vk_dlaa_skip_draw(VkExec *ex, const GfxShader **fs);
+
+void vk_dlaa_draw(VkExec *ex);              // each draw, before its state is recorded
+void vk_dlaa_scan_draw(const VkExec *ex);   // and in the scan of a chunked replay
+void vk_dlaa_viewport(VkExec *ex, VkViewport *v);   // a viewport on its way into the command buffer
+// Frame generation, while vk_dlaa_fg_on: at each draw, in a chunked replay the scan's (1 with a record due), and at the
+// end of each submission, no pass open
 extern int vk_dlaa_fg_on;
 void vk_dlaa_hud(VkExec *ex);
 int vk_dlaa_hud_plan(const VkExec *ex, VkExecJob *j);
 void vk_dlaa_sub_end(VkExec *ex);
-// vk_exec_draw.c, each draw before its fixed state is recorded: notes the scene camera block (vk_dlaa_draw), and moves
-// the viewport of the scene's draws by the frame's jitter (vk_dlaa_viewport, when the viewport is recorded).
-void vk_dlaa_draw(VkExec *ex);
-void vk_dlaa_scan_draw(const VkExec *ex);   // a chunked replay's scan, at each draw: the camera note of vk_dlaa_draw
-void vk_dlaa_viewport(VkExec *ex, VkViewport *v);
-// vk_mvsurvey.c (TOTK_MV_SURVEY): notes the uniform blocks of each scene draw, beside vk_dlaa_draw; each present
-// compares them with the previous frames' and logs a summary now and then.
-void vk_mvsurvey_draw(VkExec *ex);
-void vk_mvsurvey_frame(void);
-void vk_mvprev_draw(VkExec *ex);   // vk_mvprev.c: notes the scene draw's object and bone blocks
-// Per-object motion (vk_exec_draw.c): the moving scene draws are listed again during the replay with
-// their vertex shader's last-frame variant; vk_dlaa.c mv_pass records them over the camera motion into ex->cb (and
-// leaves every binding of the replay to be set again; draws whose camera block is not cam are left out).
-// vk_dlaa_prev_camera: last frame's camera block and this frame's jitter, 0 when there is no history.
-int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth, VkFormat depth_fmt, uint32_t w,
-                     uint32_t h);
-void vk_dlaa_pending_jitter(float px[2]);   // the scene's jitter while its upscaler has yet to run, else 0 0
-int vk_dlaa_scales(void);                  // 1 while the upscaler runs after the tonemap, on a smaller picture
-int vk_dlaa_prev_camera(VkDescriptorBufferInfo *out, float jitter[2]);
-// nvn_pool.c ov_memcpy, after a 64-byte copy on the game's thread: the camera jitter of 1.4.3 (vk_dlaa.c).
-void vk_dlaa_camera_copied(uint64_t lr, uint64_t dst, uint64_t off);
-void vk_dlaa_game_present(void);   // vk_backend.c, each of the game's presents, on its thread
-// vk_mvcheck.c (TOTK_MV_CHECK, test): mv_pass hands it the motion image after the camera pass and, after the object
-// pass, the motion image again and the scene light target it ran on; it measures how well the vectors fit the picture.
+
+void vk_dlaa_frame(void);                   // each present, between two frames of the replay
+void vk_dlaa_game_present(void);            // each present of the game, on its thread
+void vk_dlaa_camera_copied(uint64_t from, uint64_t to, uint64_t at);   // nvn_pool.c: the game's thread copied 64 bytes (cam_jitter.c)
+
+// ---- for the other effects. Pixels are the scene's, right and down
+int vk_dlaa_scales(void);                       // the upscaler works on a smaller scene, after the tonemap
+void vk_dlaa_pending_jitter(float px[2]);       // how far the scene is shifted that has yet to be upscaled, else 0 0
+int vk_dlaa_resolved_jitter(float px[2]);       // 1: the frame's picture is made; how far its scene, and depth, are shifted
+// The motion of the frame's pixels, R16G16F: from each to where it was last frame, both without the shift, objects and all.
+// Made now if the upscaler has not come yet. For effects at the end of a scene of w x h. 0: there is none
+int vk_dlaa_scene_motion(VkExec *ex, uint32_t w, uint32_t h, VkImageView *mv);
+
+// What moves by itself (vk_mvprev.c; object_motion.c draws it)
+int vk_objmv_wanted(void);                      // somebody reads its motion
+int vk_fg_objects_on(void);                     // frame generation does
+int vk_dlaa_prev_camera(VkDescriptorBufferInfo *block, float shift[2]);   // the last frame's camera, this frame's shift; 0: none
+void vk_mvprev_draw(VkExec *ex);                // notes the uniform blocks of a draw for the next frame
+
+// ---- tests
+// TOTK_MV_CHECK (vk_mvcheck.c): how well the motion explains the picture. After the camera's part, after the objects', and
+// the upscaler's picture
 void vk_mvcheck_camera(VkCommandBuffer cb, VkImage mv, uint32_t w, uint32_t h, float jx, float jy);
 void vk_mvcheck_final(VkCommandBuffer cb, uint64_t fence, VkImage mv, VkImage cimg, VkFormat cfmt, uint32_t level,
                       uint32_t layer, uint32_t w, uint32_t h, float jx, float jy);
-const char *vk_mvobj_frame_masks(void);   // vk_exec_draw.c: the last motion list, per position and changed banks
-void vk_mvcheck_output(VkCommandBuffer cb, VkImage out, uint32_t ow, uint32_t oh);   // after DLSS on a check frame
-// vk_pass.c's draw hook, once a draw's fragment shader is known: 1 skips the draw (the game's FXAA while TOTK_FXAA is
-// 0, its scaling draw when DLSS wrote the scaled picture). It may replace *fs: a copy in place of the game's FXAA at the
-// scene size while an upscaler scales the frame or TOTK_FXAA is 0.
-int vk_dlaa_skip_draw(VkExec *ex, const GfxShader **fs);
+void vk_mvcheck_output(VkCommandBuffer cb, VkImage out, uint32_t ow, uint32_t oh);

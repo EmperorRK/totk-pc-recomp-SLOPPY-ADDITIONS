@@ -1,11 +1,9 @@
-# Packages of the release's bundled Python 3.14.9 (tools/make_release.py): what the installer steps import.
-# numpy: recomp/gen.py, tools/color_looks.py. lz4: recomp/nso.py, tools/shader_census.py. cryptography, cffi, pycparser: tools/extract.py and the vendored extract scripts.
+# Packages bundled in the release Python 3.14 (tools/make_release.py, tools/make_release_linux.py).
+# numpy: recomp/gen.py, tools/color_looks.py, tools/txtg.py.
+# lz4: recomp/nso.py, tools/shader_census.py.
 # fonttools: tools/button_icons.py (make_romfs_patches.py --prompts).
-# pillow: tools/txtg.py (BC7 decode, astcenc's image files) for tools/zgw_skin.py.
+# pillow: tools/txtg.py (BC7 decode, astcenc image I/O) for tools/zgw_skin.py.
 numpy==2.5.4
 lz4==4.4.5
-cryptography==50.0.2
 fonttools==4.68.0
-cffi==2.1.1
-pycparser==3.11
 pillow==13.0.0

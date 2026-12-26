@@ -1,11 +1,7 @@
 
-// The in-game menu core: Dear ImGui state, the event queue the window adapter fills, gamepad navigation, the Vulkan back
-// end on our device and the menu's pages. Free of any window system (menu.h). ImGui runs on the present path only,
-// under gfx_present.c's present lock; the event functions only queue.
-//
-// The Vulkan set-up follows LAS Recomp's runtime/nvn/vulkan/imgui_glue.cpp (https://github.com/peiikai/LASRecomp @
-// da35b83a9611d046a9a681aae668d7085954d37f, MIT, Copyright (c) 2026 Peiikai): dynamic rendering into the swapchain
-// image, an internal descriptor pool, vertex buffers rotated over more frames than are in flight.
+// The in-game menu: its look, its pages and what is drawn over the game. The parts it stands on have files of their own:
+// input (menu_input), glyphs (menu_fonts), Dear ImGui's Vulkan side (menu_backend). It knows no window system (menu.h).
+// Dear ImGui is used on the present path only, under gfx_present.c's present lock.
 //
 // The look (the colour themes, the rounding and spacing, the tabs and pages of menu_dock.inc) is ours; the pages are
 // rows of option_rows.cpp.
@@ -15,12 +11,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #ifdef _WIN32
 #include <windows.h>   // the fonts folder listing (menu_font_list)
 #else
@@ -29,20 +23,19 @@
 #endif
 
 #include "imgui.h"
-#include "imgui_internal.h"   // SetFocusID, NavCursorVisible
+#include "imgui_internal.h"   // the popup stack, a window's place among the others, its measured width
 #include "backends/imgui_impl_vulkan.h"
-// A private copy of stb_truetype, the parser Dear ImGui builds its font atlas with, to check a system font before the
-// atlas gets it (font_usable). Its asserts only mark the font bad here.
-static int g_font_bad;
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#define STBTT_assert(x) ((x) ? (void)0 : (void)(g_font_bad = 1))
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-function"
-#include "imstb_truetype.h"
-#pragma clang diagnostic pop
 #include "menu_palette.h"   // the menu's custom colour palette (a C header, its own guards)
 #include "ui/amiibo_page.h"
+#include "ui/choices.h"
+#include "ui/menu_backend.h"
+#include "ui/menu_folders.h"
+#include "ui/menu_fonts.h"
+#include "ui/menu_input.h"
+#include "ui/menu_script.h"
+#include "ui/menu_toast.h"
+#include "ui/mod_text.h"
+#include "ui/rate_meter.h"
 #include "ui/autobuild_page.h"
 #include "ui/outfits_page.h"
 #include "ui/actor_page.h"
@@ -115,7 +108,7 @@ void res_sizes(unsigned out[2], unsigned scene[2]);
 double frame_step_limit_hz(void);
 int64_t frame_step_world_us(void);   // frame_rate.c: world time since the save loaded, -1 before
 uint64_t gfx_presents_shown(void);   // gfx_present.c
-int gfx_frame_gen_live(void);        // vk_backend.c
+int gfx_frame_gen_live(void);        // vk_presenter.c
 int gfx_picture_rect(float out[4]);  // gfx_present.c: the picture in the window, fractions x, y, w, h; 0 before one
 extern const int rt_game_version;
 extern const char rt_port_label[];
@@ -152,158 +145,18 @@ bool amiibo_check_font_rebuild(void);  // ui/amiibo_page.cpp; check and clear fo
 #include "ui/own_cfg.h"   // from here on cfg_value and its kin are the player's own values
 extern "C" void autobuild_tick(void);   // autobuild.c
 }
-
-// Roboto Medium (Apache-2.0, ui/fonts/LICENSE-Roboto.txt) with Latin, Vietnamese and Cyrillic glyphs.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wc23-extensions"   // #embed in C++
-static const unsigned char roboto_ttf[] = {
-#embed "fonts/Roboto-Medium.ttf"
-};
-#pragma clang diagnostic pop
-
-// ---- open state, any thread
-static std::atomic<int> g_open;     // the menu is open
-static std::atomic<int> g_reset;    // opened or closed since the last laid-out frame: drop stale input
-
-// g_open, the input block and the log line change together under open_lock, so they cannot disagree when the window thread
-// (F1, Esc), the polling thread (combo) and the present path (Continue, B) race.
-static PlatMutex open_lock = PLAT_MUTEX_INIT;
-
-// want 0 or 1 sets the state; -1 flips it. Returns the new state.
-static int change_open(int want) {
-    plat_mutex_lock(&open_lock);
-    int open = want < 0 ? !g_open.load() : want;
-    if (g_open.load() != open) {
-        g_open.store(open);
-        g_reset.store(1);
-        input_menu(open);
-        rt_log("menu: %s", open ? "open" : "closed");
-    }
-    plat_mutex_unlock(&open_lock);
-    return open;
-}
-
-static void set_open(int open) { change_open(open); }
-
-static int g_failed_flag();
-extern "C" int menu_is_open(void) { return g_open.load(std::memory_order_relaxed); }
-extern "C" int menu_takes_text(void) { return menu_is_open() || coop_chat_typing(); }
-extern "C" void menu_toggle(void) {
-    if (!g_failed_flag()) change_open(-1);
-}
-
-// ---- events from the window adapter, queued while the menu is open; the present path hands them to ImGui
-enum { EV_KEY, EV_POS, EV_BUTTON, EV_WHEEL, EV_FOCUS, EV_CHAR, EV_CHAR16, EV_MAX = 256 };
-struct Ev { int type, a, b; float x, y; };
-static PlatMutex ev_lock = PLAT_MUTEX_INIT;
-static Ev ev_q[EV_MAX];
-static int ev_n;
-
-static void push(Ev e) {
-    if (!menu_is_open() && coop_chat_typing() < 2) return;
-    plat_mutex_lock(&ev_lock);
-    if (e.type == EV_POS && ev_n && ev_q[ev_n - 1].type == EV_POS) ev_q[ev_n - 1] = e;   // only the newest position
-    else if (ev_n < EV_MAX) ev_q[ev_n++] = e;
-    plat_mutex_unlock(&ev_lock);
-}
-
-extern "C" void menu_event_key(int key, int down) { push({EV_KEY, key, down, 0, 0}); }
-extern "C" void menu_event_mouse_pos(float x, float y) { push({EV_POS, 0, 0, x, y}); }
-extern "C" void menu_event_mouse_button(int button, int down) { push({EV_BUTTON, button, down, 0, 0}); }
-extern "C" void menu_event_wheel(float dx, float dy) { push({EV_WHEEL, 0, 0, dx, dy}); }
-extern "C" void menu_event_focus(int focused) { push({EV_FOCUS, focused, 0, 0, 0}); }
-extern "C" void menu_event_char(unsigned c) { push({EV_CHAR, (int)c, 0, 0, 0}); }
-extern "C" void menu_event_char16(unsigned u) { push({EV_CHAR16, (int)u, 0, 0, 0}); }
-
-static void drain_events(ImGuiIO &io) {
-    Ev q[EV_MAX];
-    plat_mutex_lock(&ev_lock);
-    int n = ev_n;
-    for (int i = 0; i < n; i++) q[i] = ev_q[i];
-    ev_n = 0;
-    plat_mutex_unlock(&ev_lock);
-    for (int i = 0; i < n; i++) {
-        const Ev &e = q[i];
-        switch (e.type) {
-        case EV_KEY:
-            io.AddKeyEvent((ImGuiKey)e.a, e.b != 0);
-            // the modifier state ImGui reads (io.KeyCtrl, Ctrl+F, Ctrl+Up on a mod row) comes from its own keys
-            if (e.a == ImGuiKey_LeftCtrl) io.AddKeyEvent(ImGuiMod_Ctrl, e.b != 0);
-            if (e.a == ImGuiKey_LeftShift) io.AddKeyEvent(ImGuiMod_Shift, e.b != 0);
-            break;
-        case EV_CHAR: io.AddInputCharacter((unsigned)e.a); break;
-        case EV_CHAR16: io.AddInputCharacterUTF16((ImWchar16)e.a); break;
-        case EV_POS: io.AddMousePosEvent(e.x, e.y); break;
-        case EV_BUTTON: io.AddMouseButtonEvent(e.a, e.b != 0); break;
-        case EV_WHEEL: io.AddMouseWheelEvent(e.x, e.y); break;
-        case EV_FOCUS: io.AddFocusEvent(e.a != 0); break;
-        }
-    }
-}
-
-// ---- gamepad navigation: the Switch buttons of our SDL3 gamepad to ImGui's gamepad keys. Nintendo layout: A (east)
-// activates, B (south) cancels.
-static const struct { int bit; ImGuiKey key; } pad_keys[] = {
-    {B_A, ImGuiKey_GamepadFaceDown}, {B_B, ImGuiKey_GamepadFaceRight}, {B_X, ImGuiKey_GamepadFaceUp},
-    {B_Y, ImGuiKey_GamepadFaceLeft}, {B_L, ImGuiKey_GamepadL1}, {B_R, ImGuiKey_GamepadR1},
-    {B_ZL, ImGuiKey_GamepadL2}, {B_ZR, ImGuiKey_GamepadR2}, {B_LEFT, ImGuiKey_GamepadDpadLeft},
-    {B_UP, ImGuiKey_GamepadDpadUp}, {B_RIGHT, ImGuiKey_GamepadDpadRight}, {B_DOWN, ImGuiKey_GamepadDpadDown},
-    {B_STICK_R, ImGuiKey_GamepadR3},
-};
-static uint64_t pad_prev;   // buttons at the last frame; a button held when the menu opened counts once released
-static int stick_dir = -1;  // the D-pad button the left stick holds, -1 none
-
-// The left stick moves the cursor as the D-pad does (ImGui's own stick handling only scrolls the page): past half way
-// it holds the D-pad direction of its larger axis, kept until that axis falls under 0.35; ImGui repeats a held one.
-static int stick_to_dpad(int32_t lx, int32_t ly) {
-    float x = lx / 32767.0f, y = ly / 32767.0f;   // y up
-    float along = stick_dir == B_LEFT ? -x : stick_dir == B_RIGHT ? x : stick_dir == B_UP ? y : stick_dir == B_DOWN ? -y : 0;
-    if (stick_dir >= 0 && along > 0.35f) return stick_dir;
-    if (fmaxf(fabsf(x), fabsf(y)) < 0.5f) return -1;
-    return fabsf(x) > fabsf(y) ? (x < 0 ? B_LEFT : B_RIGHT) : (y > 0 ? B_UP : B_DOWN);
-}
-
-static void pad_events(ImGuiIO &io, int reset) {
-    uint64_t b;
-    int32_t lx, ly;
-    int have = input_pad_read(&b, &lx, &ly);
-    if (have) io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    else io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
-    stick_dir = stick_to_dpad(lx, ly);
-    if (stick_dir >= 0) b |= 1ull << stick_dir;
-    if (reset) {
-        pad_prev = b;
-        return;
-    }
-    for (const auto &k : pad_keys) {
-        uint64_t m = 1ull << k.bit;
-        if ((b ^ pad_prev) & m) io.AddKeyEvent(k.key, (b & m) != 0);
-    }
-    pad_prev = b;
-}
-
-// ---- ImGui and its Vulkan back end (present path)
-static int g_ctx_ok;              // context made
-static std::atomic<int> g_failed; // set-up failed for good (the menu stays closed)
-static int g_failed_flag() { return g_failed.load(std::memory_order_relaxed); }
-static int g_vk_ok;               // back end initialised for g_vk_fmt
-static VkFormat g_vk_fmt;
-static float g_font_scale;        // the scale of the uploaded font atlas; 0 when none is uploaded
-static char g_font_lang[16];      // the menu language whose system font the atlas merged first (menu_text_lang)
-static char g_font_file[128];     // the TOTK_MENU_FONT the atlas was last built for ("" the built-in Roboto)
-static float g_style_scale;       // the scale the style was last sized for
+static void set_open(int open) { menu_set_open(open != 0); }
+static float g_style_scale;       // the scale the style in use was sized for
 static int g_style_theme = -1;    // the palette index g_base_style holds
 static unsigned g_style_cfg_ver;  // the cfg_version the style was (re)built at; a colour edit bumps it
-static ImGuiStyle g_base_style;   // the menu's style at 1080 lines
-static uint64_t g_last_ns;
-static uint64_t g_cost_ns, g_cost_frames;   // CPU time of layout and recording while open, logged per 600 frames
+static ImGuiStyle g_base_style;   // the same style before sizing: as it is on a window of 1080 lines
 
-// Sizes are tuned for 1080 lines and follow the window's height. Under 720 lines at 100% display scale they stay at the
-// 720 size; that floor grows with the window's DPI, so a small window on a 150% or 200% display (sizes are physical
-// pixels) still gets text as large as the display scale asks for.
-static float menu_scale(uint32_t h) {
-    float least = 720.0f * (float)gfx_window_dpi() / 96.0f;
-    return ((float)h >= least ? (float)h : least) / 1080.0f;
+// How large everything is drawn, 1 on a window of 1080 lines. It follows the window down to 720 lines and no further, so
+// that a small window stays readable. Those 720 are lines at a display scale of 100 %: windows are measured in real
+// pixels, and at 200 % the same small window has 1440 of them.
+static float menu_scale(uint32_t window_lines) {
+    const float smallest = 720.0f * (float)gfx_window_dpi() / 96.0f;
+    return fmaxf((float)window_lines, smallest) / 1080.0f;
 }
 
 enum MenuTheme {
@@ -614,227 +467,22 @@ static void menu_colors_apply(const uint32_t pal[MENU_PALETTE_SLOTS]) {
 
 static void dock_fit(void);   // ui/menu_dock.inc: the tabs this game offers
 
-static void make_context(void) {
+// Dear ImGui itself, without a look yet: the first frame gives it one (menu_overlay_frame).
+static void start_imgui(void) {
     dock_fit();
     ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
-    io.IniFilename = nullptr;
-    io.LogFilename = nullptr;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+    io.ConfigFlags = ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
     io.BackendPlatformName = "totk_menu";
-    g_style_theme = menu_theme_current();
-    style_init(g_base_style, g_style_theme);
-    ImGui::GetStyle() = g_base_style;
-    g_style_cfg_ver = cfg_set_version();
-    g_ctx_ok = 1;
+    io.IniFilename = io.LogFilename = nullptr;   // it writes no files of its own beside the game
 }
 
-static void vk_down(void) {
-    if (!g_vk_ok) return;
-    menu_bg_release();   // its descriptor set comes from the back end's pool
-    ImGui_ImplVulkan_Shutdown();
-    g_vk_ok = 0;
-    g_font_scale = 0;
-}
-
-static int vk_up(const MenuTarget *t) {
-    if (g_vk_ok && g_vk_fmt == t->format) return 1;
-    if (g_vk_ok) {   // the swapchain changed format: pipelines for the new one
-        vk_queue_lock();
-        vkQueueWaitIdle(t->queue);
-        vk_queue_unlock();
-        vk_down();
-    }
-    ImGui_ImplVulkan_InitInfo ii = {};
-    ii.ApiVersion = VK_API_VERSION_1_3;
-    ii.Instance = t->instance;
-    ii.PhysicalDevice = t->phys;
-    ii.Device = t->device;
-    ii.QueueFamily = t->queue_family;
-    ii.Queue = t->queue;
-    ii.DescriptorPoolSize = 16;
-    ii.MinImageCount = 2;
-    ii.ImageCount = 4;   // vertex buffers rotate per recorded frame: more than gfx_present.c's 2 frames in flight
-    ii.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
-    ii.UseDynamicRendering = true;
-    g_vk_fmt = t->format;
-    ii.PipelineRenderingCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
-    ii.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
-    ii.PipelineRenderingCreateInfo.pColorAttachmentFormats = &g_vk_fmt;
-    if (!ImGui_ImplVulkan_Init(&ii)) return 0;
-    g_vk_ok = 1;
-    return 1;
-}
-
-// Roboto Medium (Latin with Latin Extended-A for the French oe and the Vietnamese letters Latin-1 lacks:
-// 0x0100-0x01B0, the combining marks 0x0300-0x0323 and 0x1EA0-0x1EF9; Cyrillic, dashes and quotes) at 26 px per
-// 1080 lines, with the glyphs of the Japanese, Korean and Chinese language names merged in from a system font when
-// there is one (each language is named in its own script). A catalog row also holds menu text (Japanese, Korean,
-// Simplified Chinese), so every string of the row goes into the builder: the merged font must cover the whole menu
-// of that language, not only its name. Made again when the window height changes; the old texture goes after the
-// queue is idle (CreateFontsTexture).
-static const ImWchar kRanges[] = {0x0020, 0x01B0, 0x0300, 0x0323, 0x0400, 0x052F, 0x1EA0, 0x1EF9, 0x2010, 0x2027, 0x2039, 0x203A, 0};   // 2039/203A: the ‹ › of link rows and search results
-static const struct { const char *lang; UiTextId name; } kCjk[] = {
-    {"ja", UI_MENU_LANGNAME_JA}, {"ko", UI_MENU_LANGNAME_KO}, {"zh-Hans", UI_MENU_LANGNAME_ZH_HANS},
-    {"zh-Hant", UI_MENU_LANGNAME_ZH_HANT},
-};
-
-static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-
-// 1 when Dear ImGui can take this font file: more than the 100 bytes AddFontFromMemoryTTF asserts on, every table of its
-// directory inside the file (stb_truetype reads tables without bounds checks, so a cut-off file faults when the glyphs
-// are made), and stb_truetype parses it. ImGui asserts on a font it cannot parse, and an assert ends the process with
-// 0xc0000409 and no line in the log.
-static int font_usable(const uint8_t *d, uint64_t n) {
-    if (!d || n <= 100 || n > INT_MAX) return 0;
-    int off = stbtt_GetFontOffsetForIndex(d, 0);
-    if (off < 0 || (uint64_t)off + 12 > n) return 0;
-    uint32_t tables = (uint32_t)d[off + 4] << 8 | d[off + 5];
-    if ((uint64_t)off + 12 + 16ull * tables > n) return 0;
-    for (uint32_t i = 0; i < tables; i++) {
-        const uint8_t *r = d + off + 12 + 16 * i;
-        if ((uint64_t)be32(r + 8) + be32(r + 12) > n) return 0;
-    }
-    stbtt_fontinfo fi;
-    g_font_bad = 0;
-    return stbtt_InitFont(&fi, d, off) && !g_font_bad;
-}
-
-extern "C" int menu_font_check(void) {
-    uint64_t n = sizeof roboto_ttf;
-    uint8_t *bad = (uint8_t *)malloc(n);
-    if (!bad) return 0;
-    memcpy(bad, roboto_ttf, n);
-    uint32_t tables = (uint32_t)bad[4] << 8 | bad[5];
-    for (uint32_t i = 0; i < tables; i++)
-        if (!memcmp(bad + 12 + 16 * i, "cmap", 4)) memset(bad + 12 + 16 * i, 0, 4);   // no character map
-    int ok = font_usable(roboto_ttf, n) && !font_usable(roboto_ttf, 4096) && !font_usable(roboto_ttf, 100) &&
-             !font_usable(bad, n);
-    memset(bad, 0, 4);             // an unknown font tag
-    ok = ok && !font_usable(bad, n);
-    free(bad);
-    return ok;
-}
-
-// The glyphs of every string of a catalog row (ui_text_visit), for the font that draws that language.
-static void add_row_glyphs(void *ctx, const char *text) {
-    static_cast<ImFontGlyphRangesBuilder *>(ctx)->AddText(text);
-}
-
-static int fonts_up(float scale) {
-    enum { N = sizeof kCjk / sizeof *kCjk };
-    ImFontAtlas *fa = ImGui::GetIO().Fonts;
-    fa->Clear();
-    // A whole pixel size. stb_truetype lays a glyph out at the size it is handed, and 26 * (1440 / 1080) = 34.67 puts
-    // every horizontal stem on a 0.67 pixel edge, which draws as a thin, washed-out line: on a 1440-line window with a
-    // 125% display (the usual 2K desktop) the whole menu reads light and fuzzy. Rounded, the stems keep their weight
-    // and every row gets the same line height. Oversampling stays on automatic (2 across under 36 px, 1 above), as it
-    // was.
-    const float px = floorf(26.0f * scale + 0.5f);
-    ImFontConfig fc;
-    fc.FontDataOwnedByAtlas = false;
-    // The player's font (TOTK_MENU_FONT, a .ttf or .otf in the fonts folder) draws the menu when the font parser
-    // reads it; the built-in Roboto otherwise. The CJK system fonts merge over it below, as over Roboto. The buffer
-    // stays alive until the atlas texture is built, like the system font data.
-    const char *font_file = cfg_value("TOTK_MENU_FONT");
-    if (!font_file) font_file = "";
-    uint8_t *user_data = NULL;
-    uint64_t user_size = 0;
-    const void *base = roboto_ttf;
-    int base_size = (int)sizeof roboto_ttf;
-    const char *base_name = "built-in Roboto";
-    if (*font_file) {
-        char path[512];
-        snprintf(path, sizeof path, "fonts/%s", font_file);
-        user_data = plat_file_read(path, &user_size);
-        if (!user_data || !font_usable(user_data, user_size)) {
-            rt_log("menu: menu font %s left out: the font parser cannot read it (%llu bytes); using the built-in font",
-                   path, (unsigned long long)(user_data ? user_size : 0));
-            free(user_data);
-            user_data = NULL;
-        } else {
-            base = user_data;
-            base_size = (int)user_size;
-            base_name = font_file;
-        }
-    }
-    fa->AddFontFromMemoryTTF((void *)base, base_size, px, &fc, kRanges);
-    uint8_t *data[N] = {};
-    ImVector<ImWchar> ranges[N];
-    // The menu's own language first: Dear ImGui keeps the glyph that reached the atlas first ("Don't overwrite existing
-    // glyphs", imgui_draw.cpp). Japanese merged first drew every code point the Japanese and the Simplified Chinese
-    // fonts share (直, 者, 每, 骨 ...) in its Japanese shape in a Simplified Chinese menu.
-    const char *lang = menu_text_lang();
-    int order[N];
-    int n = 0;
-    for (int i = 0; i < N; i++)
-        if (!strcmp(kCjk[i].lang, lang)) order[n++] = i;
-    for (int i = 0; i < N; i++)
-        if (strcmp(kCjk[i].lang, lang)) order[n++] = i;
-    int merged = 0;
-    for (int pos = 0; pos < N; pos++) {
-        const int i = order[pos];
-        char path[512];
-        uint64_t size = 0;
-        if (!plat_font_path(kCjk[i].lang, path, sizeof path) || !(data[i] = plat_file_read(path, &size))) continue;
-        if (!font_usable(data[i], size)) {
-            rt_log("menu: system font %s left out: the font parser cannot read it (%llu bytes)", path,
-                   (unsigned long long)size);
-            free(data[i]);
-            data[i] = NULL;
-            continue;
-        }
-        merged++;
-        ImFontGlyphRangesBuilder b;
-        b.AddText(ui_text_in("en", kCjk[i].name));
-        ui_text_visit(kCjk[i].lang, add_row_glyphs, &b);
-        // Text the menu shows that no catalog row holds: a mod's cheat names and its folder name,
-        // both read from disk at runtime. Their glyphs would otherwise fall back to the missing-glyph box.
-        for (int k = 0; k < cheats_count(); k++)
-            if (const CheatInfo *ci = cheats_info(k); ci && ci->name) b.AddText(ci->name);
-        for (int k = 0; k < mods_count(); k++)
-            if (const ModInfo *mi = mods_at(k); mi) b.AddText(mi->name);
-        // Add amiibo filenames so they display correctly in the menu
-        amiibo_collect_filenames(add_row_glyphs, &b);
-        
-        b.BuildRanges(&ranges[i]);
-        ImFontConfig mc;
-        mc.MergeMode = true;
-        mc.FontDataOwnedByAtlas = false;
-        fa->AddFontFromMemoryTTF(data[i], (int)size, px, &mc, ranges[i].Data);
-    }
-    vk_queue_lock();   // the upload submits on the queue and waits for it
-    int ok = ImGui_ImplVulkan_CreateFontsTexture();
-    vk_queue_unlock();
-    const int tex_w = fa->TexWidth, tex_h = fa->TexHeight;
-    fa->ClearInputData();   // the glyphs are in the texture: the font files and the pixels are not needed again
-    fa->ClearTexData();
-    for (uint8_t *d : data) free(d);
-    free(user_data);
-    rt_log("menu: font atlas at %.1f px (26 x %.3f), texture %dx%d, base font %s, menu language %s first, language "
-           "names from %d of %d system fonts",
-           px, scale, tex_w, tex_h, base_name, lang, merged, (int)N);
-    g_font_scale = ok ? scale : 0;
-    snprintf(g_font_lang, sizeof g_font_lang, "%s", lang);   // a catalog code, "zh-Hans" the longest
-    // The file the atlas was built for, the one TOTK_MENU_FONT asked for even when the parser refused it: the
-    // reapply hook rebuilds only when the setting itself changes, not every frame after a bad file.
-    snprintf(g_font_file, sizeof g_font_file, "%s", font_file);
-    return ok;
-}
-
-extern "C" void menu_vk_release(void) {
-    if (g_ctx_ok) vk_down();
-}
-
-// ---- test hooks
-// TOTK_MENU_TEST=<frame>[:<frames per page>]: at that presented frame the menu opens on its first tab; each tab stays
-// <frames per page> frames (default 30) and its last frame's swapchain image goes to TOTK_MENU_TEST_DIR (default: the
-// working directory) as menu-test-<frame>-<page>.png; after the last tab the menu closes.
+static void reset_all(void);
+// ---- the test script (menu_script.h): TOTK_MENU_TEST and TOTK_MENU_TEST_SET, and beside them
 // TOTK_MENU_TEST_QUERY=<words>[|<words>...]: after the last page, one more shot per query, of the search results.
 // TOTK_MENU_TEST_FOCUS=<row id> (such as ##update_notes or TOTK_AUTO_UPDATE): on each tab that has that row, the cursor
 // goes to it, so the page scrolls to it and the description pane shows its text.
-// TOTK_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TOTK_ prefix
-// optional) at that presented frame; changes live settings with no input, menu open or not. totk.ini is written only by
+// Among the keys of TOTK_MENU_TEST_SET some are no settings: totk.ini is written only by
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note). PICK_<key>=<value>
 // sets a choice row's key as a pick from its list does, so the row's change handler runs on its next draw (a level row
 // that writes other settings); the menu has to be open on the row's page then.
@@ -844,51 +492,16 @@ enum { TAB_DISPLAY, TAB_PERFORMANCE, TAB_IMAGE, TAB_LIGHTING, TAB_MATERIALS, TAB
        TAB_GAMEPLAY, TAB_ONLINE, TAB_PLAYERS, TAB_TRADE, TAB_CONNECTION, TAB_QOL, TAB_INVENTORY, TAB_CONTROLS, TAB_KEYBINDS, TAB_CAMERA,
        TAB_MODS, TAB_TEXPACKS, TAB_AUTOBUILD, TAB_AMIIBO, TAB_ACTORS, TAB_OUTFITS, TAB_CHEATS,
        TAB_GENERAL, TAB_COMPANION, TAB_SOUND, TAB_ADVANCED, TAB_COUNT };
-enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 64 };
-struct TestSet { uint64_t frame; char key[64], value[64]; };
-static struct {
-    int parsed;
-    uint64_t at;          // TOTK_MENU_TEST frame; 0 none
-    uint64_t per_page;
-    uint64_t opened;      // the frame the hook opened the menu; 0 not yet
-    int page;             // the tab being shot; -1 none
-    TestSet sets[TEST_SETS];
-    int n_sets, next_set; // TOTK_MENU_TEST_SET, in frame order
-} g_test = {0, 0, 0, 0, -1, {}, 0, 0};
+static MenuScript g_test;
 
-static void test_parse(void) {
-    g_test.parsed = 1;
-    if (const char *e = cfg_get("TOTK_MENU_TEST")) {
-        long long at = atoll(e), per = 0;
-        if (const char *c = strchr(e, ':')) per = atoll(c + 1);
-        g_test.at = at > 0 ? (uint64_t)at : 0;
-        g_test.per_page = per > 0 ? (uint64_t)per : TEST_PAGE_FRAMES;
-    }
-    const char *s = cfg_get("TOTK_MENU_TEST_SET");
-    while (s && *s) {   // groups "<frame>:<key>=<value>,..." separated by ';'
-        char *end;
-        unsigned long long f = strtoull(s, &end, 10);
-        if (*end != ':') break;
-        s = end + 1;
-        while (*s && *s != ';' && g_test.n_sets < TEST_SETS) {
-            size_t n = strcspn(s, ",;");
-            const char *eq = (const char *)memchr(s, '=', n);
-            if (eq) {
-                TestSet &t = g_test.sets[g_test.n_sets++];
-                t.frame = f;
-                int kn = (int)(eq - s), vn = (int)(s + n - eq - 1);
-                snprintf(t.key, sizeof t.key, "%s%.*s", strncmp(s, "TOTK_", 5) ? "TOTK_" : "", kn, s);
-                snprintf(t.value, sizeof t.value, "%.*s", vn, eq + 1);
-            }
-            s += n;
-            if (*s == ',') s++;
-        }
-        while (*s && *s != ';') s++;
-        if (*s == ';') s++;
-    }
-    if (g_test.at || g_test.n_sets)
-        rt_log("menu: test hook: open at frame %llu, %llu frames per page, %d settings changes",
-               (unsigned long long)g_test.at, (unsigned long long)g_test.per_page, g_test.n_sets);
+static void test_read_once(void) {
+    static bool read;
+    if (read) return;
+    read = true;
+    g_test.read(cfg_get("TOTK_MENU_TEST"), cfg_get("TOTK_MENU_TEST_SET"));
+    if (g_test.at || g_test.changes())
+        rt_log("menu: test hook: open at frame %llu, %llu frames per page, %zu settings changes", (unsigned long long)g_test.at,
+               (unsigned long long)g_test.per_page, g_test.changes());
 }
 
 // MENU_KEY=<key name> in TOTK_MENU_TEST_SET: a key or button of the menu (ImGui::GetKeyName, "DownArrow", "GamepadFaceLeft")
@@ -917,8 +530,8 @@ static int g_prof_shot_req;
 static char g_prof_shot_path[512];
 
 static void test_apply_sets(uint64_t frame) {
-    for (; g_test.next_set < g_test.n_sets && g_test.sets[g_test.next_set].frame <= frame; g_test.next_set++) {
-        const TestSet &t = g_test.sets[g_test.next_set];
+    while (g_test.due(frame)) {
+        const TestSet &t = g_test.take();
         rt_log("menu: test hook: frame %llu: %s=%s", (unsigned long long)frame, t.key, t.value);
         if (!strcmp(t.key, "TOTK_SAVE")) rt_log("menu: test hook: cfg_save %s", cfg_save() ? "wrote" : "failed");
         else if (!strncmp(t.key, "TOTK_PICK_", 10)) {
@@ -927,6 +540,16 @@ static void test_apply_sets(uint64_t frame) {
             opt_test_pick(key, t.value);
         }
         else if (!strcmp(t.key, "TOTK_FX_BYPASS_TEST")) fx_bypass_toggle();   // the effects bypass key without a keyboard
+        else if (!strcmp(t.key, "TOTK_RESET_TEST")) reset_all();   // "Reset all settings" after its question
+        else if (!strcmp(t.key, "TOTK_PRESET_TEST")) {   // the look presets' buttons: save:<name>, load:<name>, delete:<name>
+            const std::string what = t.value;
+            const size_t colon = std::min(what.find(':'), what.size());
+            const char *name = what.c_str() + std::min(colon + 1, what.size());
+            const int ok = !what.compare(0, colon, "save") ? look_preset_save(name) :
+                           !what.compare(0, colon, "load") ? look_preset_load(name) :
+                           !what.compare(0, colon, "delete") ? look_preset_delete(name) : 0;
+            rt_log("menu: test hook: look preset %s %s", what.c_str(), ok ? "done" : "failed");
+        }
         else if (!strcmp(t.key, "TOTK_ARMOR_TEST")) {
             // the armor sets' menu rows without the menu: save:N, wear:N, clear:N, name:N:<text>,
             // auto:N:<never, depths, cold, hot or night> (N 1..9; a value cannot hold a comma or a semicolon), next, back
@@ -999,31 +622,12 @@ static void test_apply_sets(uint64_t frame) {
             snprintf(g_prof_shot_path, sizeof g_prof_shot_path, "%s/%s", dir ? dir : ".", t.value);
             g_prof_shot_req = 1;
         }
-        else cfg_set(t.key, t.value);
+        else cfg_set(t.key, t.value);   // any other key is a setting
     }
-}
-
-// ---- the lists the Screen and Game tabs build
-enum { MAX_GPUS = 8 };
-static char g_gpu_names[MAX_GPUS][VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
-static int g_gpu_n = -1;   // -1: not listed yet
-
-// The Vulkan devices in vkEnumeratePhysicalDevices order, which TOTK_GPU_INDEX counts in (vk_device.c pick_device).
-static void list_gpus(VkInstance inst) {
-    if (g_gpu_n >= 0) return;
-    VkPhysicalDevice pd[MAX_GPUS];
-    uint32_t n = MAX_GPUS;
-    if (vkEnumeratePhysicalDevices(inst, &n, pd) < 0) n = 0;   // VK_INCOMPLETE keeps the first MAX_GPUS
-    for (uint32_t i = 0; i < n; i++) {
-        VkPhysicalDeviceProperties p;
-        vkGetPhysicalDeviceProperties(pd[i], &p);
-        snprintf(g_gpu_names[i], sizeof g_gpu_names[i], "%s", p.deviceName);
-    }
-    g_gpu_n = (int)n;
 }
 
 // A size typed as <width>x<height> (opt_typed_row) for key: set when both fit lo..hi, rounded down to even numbers
-// (the game resolution keeps them even, resolution.c decide); otherwise a toast says nothing changed.
+// (the game resolution keeps them even, resolution.c read_output); otherwise a toast says nothing changed.
 static void set_typed_size(const char *key, const char *typed, int lo_w, int lo_h, int hi_w, int hi_h) {
     int w = 0, h = 0;
     char tail;
@@ -1037,376 +641,7 @@ static void set_typed_size(const char *key, const char *typed, int lo_w, int lo_
     opt_save_soon();
 }
 
-// Window sizes: the common 16:9 sizes that fit the monitor, the 1920x1080 default and the current size.
-static const int kSizes[][2] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800},
-                                {3840, 2160}};
-enum { MAX_SIZES = sizeof kSizes / sizeof *kSizes + 1 };
-
-static void row_window_size(void) {
-    // The window size is not used while the game fills the screen, so say that rather than leaving a row that looks live
-    // and does nothing when it is stepped.
-    if (gfx_cfg_fullscreen())
-        opt_disable_next(UI_MENU_WINDOW_SIZE_FULLSCREEN);
-    int sz[MAX_SIZES][2], n = 0, mw = 0, mh = 0, cw = 0, ch = 0;
-    int have = gfx_window_monitor_size(&mw, &mh);
-    int cur_ok = sscanf(cfg_value("TOTK_WINDOW_SIZE"), "%dx%d", &cw, &ch) == 2;
-    bool listed = false;
-    for (size_t i = 0; i < sizeof kSizes / sizeof *kSizes; i++) {
-        int w = kSizes[i][0], h = kSizes[i][1];
-        bool cur = cur_ok && w == cw && h == ch;
-        if (have && (w > mw || h > mh) && !cur && !(w == 1920 && h == 1080)) continue;
-        listed |= cur;
-        sz[n][0] = w, sz[n][1] = h, n++;
-    }
-    if (cur_ok && !listed) {   // the current size where its area puts it
-        int at = n;
-        while (at > 0 && (long)sz[at - 1][0] * sz[at - 1][1] > (long)cw * ch) at--;
-        memmove(sz[at + 1], sz[at], sizeof sz[0] * (n - at));
-        sz[at][0] = cw, sz[at][1] = ch, n++;
-    }
-    char vals[MAX_SIZES][24], shown[MAX_SIZES][32];
-    const char *pv[MAX_SIZES], *pn[MAX_SIZES];
-    for (int i = 0; i < n; i++) {
-        snprintf(vals[i], sizeof vals[i], "%dx%d", sz[i][0], sz[i][1]);
-        snprintf(shown[i], sizeof shown[i], "%d × %d", sz[i][0], sz[i][1]);   // U+00D7, the multiplication sign
-        pv[i] = vals[i];
-        pn[i] = shown[i];
-    }
-    opt_choice_list("TOTK_WINDOW_SIZE", UI_MENU_WINDOW_SIZE, pv, pn, n, UI_MENU_WINDOW_SIZE_DESC);
-    // any other size typed in; gfx_present.c takes 640x360 to 7680x4320
-    if (gfx_cfg_fullscreen()) opt_disable_next(UI_MENU_WINDOW_SIZE_FULLSCREEN);
-    char typed[24];
-    if (opt_typed_row("##window_size_typed", UI_MENU_WINDOW_SIZE_TYPED, UI_MENU_WINDOW_SIZE_TYPED_DESC,
-                      cfg_value("TOTK_WINDOW_SIZE"), "x", typed, sizeof typed))
-        set_typed_size("TOTK_WINDOW_SIZE", typed, 640, 360, 7680, 4320);
-}
-
-// ---- the folders the next start needs (romfs.c romfs_folders_missing): a game resolution of another shape needs its
-// layout's folder, and Xbox, PlayStation or PC prompts their folder, at that shape too. The setup writes them for the
-// displays it saw and the prompts totk.ini had then (installer/steps.py Prepare, PcPrompts, Shapes). When the
-// resolution, the HUD width, the prompts or the pad layout ask for one it lacks, the generator starts for the next
-// start (romfs_folders_prepare: child processes, the menu does not wait), once per request: a request stays the same
-// for SETTLE_NS first, so stepping through the sizes starts none for the ones passed. The notes under the resolution
-// and the prompts say so (row_output_res, prompts_note); when it could not start they say that and offer a retry. The
-// file checks run when the request changes; a worker watches a request being made once a second.
-enum { SETTLE_NS = 1500000000 };
-// One persistent worker sleeps when idle. It never holds its lock across file checks; menu frames only try the
-// cached result once a second. A new request cancels the old result even if its file check was already in flight.
-static struct {
-    PlatMutex lock;
-    PlatCond wake;
-    bool started, active;
-    unsigned serial, result_serial, w, h;
-    const char *want;
-    int missing;
-} g_folder_check = {PLAT_MUTEX_INIT, PLAT_COND_INIT, false, false, 0, 0, 0, 0, nullptr, 0};
-
-static void folders_check_worker(void *) {
-    plat_mutex_lock(&g_folder_check.lock);
-    for (;;) {
-        while (!g_folder_check.active) plat_cond_wait(&g_folder_check.wake, &g_folder_check.lock);
-        unsigned serial = g_folder_check.serial, w = g_folder_check.w, h = g_folder_check.h;
-        const char *want = g_folder_check.want;
-        plat_mutex_unlock(&g_folder_check.lock);
-        int missing = romfs_folders_missing(w, h, want);
-        plat_mutex_lock(&g_folder_check.lock);
-        if (serial != g_folder_check.serial) continue;
-        g_folder_check.missing = missing;
-        g_folder_check.result_serial = serial;
-        if (!missing) g_folder_check.active = false;
-        uint64_t next = plat_now_ns() + 1000000000ull;
-        while (g_folder_check.active && serial == g_folder_check.serial) {
-            uint64_t at = plat_now_ns();
-            if (at >= next) break;
-            plat_cond_wait_ns(&g_folder_check.wake, &g_folder_check.lock, next - at);
-        }
-    }
-}
-
-static void folders_check_cancel(void) {
-    plat_mutex_lock(&g_folder_check.lock);
-    g_folder_check.serial++;
-    g_folder_check.active = false;
-    plat_cond_signal(&g_folder_check.wake);
-    plat_mutex_unlock(&g_folder_check.lock);
-}
-
-static bool folders_check_begin(unsigned w, unsigned h, const char *want) {
-    plat_mutex_lock(&g_folder_check.lock);
-    if (!g_folder_check.started) {
-        if (!plat_thread_spawn(folders_check_worker, nullptr, "folder-check", 0)) {
-            plat_mutex_unlock(&g_folder_check.lock);
-            rt_log("menu: could not start the folder completion worker");
-            return false;
-        }
-        g_folder_check.started = true;
-    }
-    g_folder_check.serial++;
-    g_folder_check.w = w, g_folder_check.h = h, g_folder_check.want = want;
-    g_folder_check.active = true;
-    plat_cond_signal(&g_folder_check.wake);
-    plat_mutex_unlock(&g_folder_check.lock);
-    return true;
-}
-
-static struct {
-    unsigned seen;            // cfg_version of the last look at the settings
-    char request[160];        // output_res|hud_width|prompts folder in the settings
-    unsigned w, h;
-    const char *want;         // input_prompts_folder of the settings (a string literal), NULL for the game's own
-    int missing;              // ROMFS_NEED_* for request
-    uint64_t at;              // plat_now_ns from which request starts; 0 none waiting
-    char asked[160];          // the request started last
-    int started;              // for asked: 1 running, -1 failed to start
-    uint64_t check_at;        // next completion check while the menu is open
-} g_folders = {~0u, "", 0, 0, nullptr, 0, 0, "", 0, 0};
-
-static void folders_start(void) {
-    g_folders.at = 0;
-    snprintf(g_folders.asked, sizeof g_folders.asked, "%s", g_folders.request);
-    g_folders.started = romfs_folders_prepare(g_folders.w, g_folders.h, g_folders.want) ? 1 : -1;
-    if (g_folders.started > 0 && !folders_check_begin(g_folders.w, g_folders.h, g_folders.want))
-        g_folders.started = -1;
-    g_folders.check_at = plat_now_ns() + 1000000000ull;
-}
-
-// On every frame the menu lays out (now: start a waiting request at once, as the menu closes). 1 while a request
-// waits.
-static int folders_tick(bool now) {
-    unsigned v = cfg_set_version();
-    if (v != g_folders.seen) {
-        g_folders.seen = v;
-        const char *layout = cfg_value("TOTK_PAD_LAYOUT");
-        const char *want = input_prompts_folder(input_prompts_pick(cfg_get("TOTK_PROMPTS"), layout), layout);
-        // Without an output_res the display's shape: the default falls back to 1920x1080 while that shape lacks the
-        // prompts' folder, and the folders made for it bring the shape back at the next start (cfg_screen_size).
-        unsigned s[2] = {0, 0};
-        if (!cfg_screen_size(s) && sscanf(cfg_value("TOTK_OUTPUT_RES"), "%ux%u", &s[0], &s[1]) != 2) s[0] = s[1] = 0;
-        char request[sizeof g_folders.request];
-        snprintf(request, sizeof request, "%ux%u|%s|%s", s[0], s[1], cfg_value("TOTK_HUD_WIDTH"), want ? want : "");
-        if (strcmp(request, g_folders.request)) {
-            folders_check_cancel();
-            snprintf(g_folders.request, sizeof g_folders.request, "%s", request);
-            unsigned w = s[0], h = s[1];
-            g_folders.w = w, g_folders.h = h, g_folders.want = want;
-            g_folders.missing = w && h ? romfs_folders_missing(w, h, want) : 0;
-            g_folders.at = g_folders.missing && strcmp(request, g_folders.asked) && romfs_folders_can_prepare()
-                               ? plat_now_ns() + SETTLE_NS : 0;
-            // Returning to the last launched request resumes its watcher without starting its generator twice.
-            if (g_folders.missing && !strcmp(request, g_folders.asked) && g_folders.started > 0 &&
-                !folders_check_begin(w, h, want))
-                g_folders.started = -1;
-        }
-    }
-    // Closed-menu frames do no completion work. The worker keeps watching, so reopening can take its cached result.
-    if (!now && g_folders.missing && g_folders.started > 0 &&
-        !strcmp(g_folders.asked, g_folders.request) && plat_now_ns() >= g_folders.check_at) {
-        if (plat_mutex_trylock(&g_folder_check.lock)) {
-            if (g_folder_check.result_serial == g_folder_check.serial) g_folders.missing = g_folder_check.missing;
-            plat_mutex_unlock(&g_folder_check.lock);
-            g_folders.check_at = plat_now_ns() + 1000000000ull;
-        }
-    }
-    if (!g_folders.at || (!now && plat_now_ns() < g_folders.at)) return g_folders.at != 0;
-    folders_start();
-    return 0;
-}
-
-// What happens to the folders of the request in the settings that need (a mask of ROMFS_NEED_*): 0 none missing or
-// no tools to make them, 1 being made (or about to start), -1 the generator did not start.
-static int folders_state(int need) {
-    if (!(g_folders.missing & need)) return 0;
-    if (g_folders.at) return 1;
-    return g_folders.started && !strcmp(g_folders.asked, g_folders.request) ? g_folders.started : 0;
-}
-
-// The retry under a row whose folders did not start.
-static void folders_retry(const char *id, int need) {
-    if (folders_state(need) < 0 && opt_button(id, UI_MENU_PREPARE_RETRY, UI_MENU_PREPARE_RETRY_DESC)) folders_start();
-}
-
-// The game resolution (resolution.c): 16:9 sizes from its smallest, 1280x720 (for weak GPUs), up, the common 21:9 and
-// 32:9 monitor sizes (7680x2160: the 57-inch dual-4K ones), the 16:10 screens of the Steam Deck, handhelds and laptops, the 3:2 screens of laptops and
-// tablets (Surface, Framework), the 4:3 screens of CRT monitors and iPads and the 19.5:9 and 20:9 screens of phones a
-// game is streamed to (the camera and the HUD follow another shape, resolution.c res_init; the installer lays the HUD
-// out for each, installer/screens.py ASPECT_SIZES), and the current value when it is another size: any shape from 4:3
-// to 32:9 gets a layout of its own (cfg.c cfg_shape_size).
-static void row_output_res(void) {
-    static const char *const vals[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3200x1800", "3840x2160",
-                                       "2560x1080", "3440x1440", "3840x1600", "5120x2160", "3840x1080", "5120x1440", "7680x2160",
-                                       "1280x800", "1680x1050", "1920x1200", "2560x1600",
-                                       "1920x1280", "2160x1440", "2256x1504", "2880x1920", "3000x2000",
-                                       "1440x1080", "1600x1200", "2048x1536", "2732x2048",
-                                       "2340x1080", "3120x1440", "2400x1080", "3200x1440"};
-    enum { N = sizeof vals / sizeof *vals };
-    char shown[N][32];
-    const char *names[N];
-    for (int i = 0; i < N; i++) {
-        int w = 0, h = 0;
-        sscanf(vals[i], "%dx%d", &w, &h);
-        snprintf(shown[i], sizeof shown[i], "%d × %d", w, h);   // U+00D7, the multiplication sign
-        names[i] = shown[i];
-    }
-    // A size of another shape needs that shape's folders (romfs.c overlay_init): the layout, and with Xbox,
-    // PlayStation or PC prompts the prompts' one too. Without them the game draws 16:9 with bars or keeps the Switch
-    // prompts; folders_tick starts their generator, and the row says they are being made, or that the setup's tools
-    // are missing or did not start.
-    const int need = ROMFS_NEED_LAYOUT | ROMFS_NEED_SHAPED_PROMPTS;
-    int state = folders_state(need);
-    const char *note = !(g_folders.missing & need) ? nullptr
-                       : state > 0                 ? menu_text(UI_MENU_OUTPUT_RES_PREPARING)
-                       : state < 0                 ? menu_text(UI_MENU_SHAPE_PREPARE_FAILED)
-                                                   : menu_text(UI_MENU_OUTPUT_RES_NO_LAYOUT);
-    opt_choice_list("TOTK_OUTPUT_RES", UI_MENU_OUTPUT_RES, vals, names, N, UI_MENU_OUTPUT_RES_DESC, -1, note);
-    folders_retry("##shape_prepare", need);
-    // any other size typed in, in the range resolution.c decide takes
-    char typed[24];
-    if (opt_typed_row("##output_res_typed", UI_MENU_OUTPUT_RES_TYPED, UI_MENU_OUTPUT_RES_TYPED_DESC,
-                      cfg_value("TOTK_OUTPUT_RES"), "x", typed, sizeof typed))
-        set_typed_size("TOTK_OUTPUT_RES", typed, 1280, 720, 7680, 4320);
-}
-
-// Offer only caps narrower than the canonical layout, using the same tolerance as romfs.c hud_suffix and Shapes.
-// This also keeps a selected 21:9 cap visible after changing to a slightly wider-than-21:9 game resolution.
-static void row_hud_width(void) {
-    unsigned w = 0, h = 0, shape[2];
-    if (sscanf(cfg_value("TOTK_OUTPUT_RES"), "%ux%u", &w, &h) != 2 || !h) return;
-    shape[0] = w, shape[1] = h;
-    cfg_shape_size(w, h, shape);
-    double aspect = (double)shape[0] / shape[1];
-    if (16.0 / 9 >= aspect * 0.99) return;
-    const char *vals[3] = {"full", "21:9", "16:9"}, *names[3] = {menu_text(UI_MENU_HUD_WIDTH_FULL), "21:9", "16:9"};
-    int n = 21.0 / 9 < aspect * 0.99 ? 3 : 2;
-    if (n == 2) vals[1] = vals[2], names[1] = names[2];
-    opt_choice_list("TOTK_HUD_WIDTH", UI_MENU_HUD_WIDTH, vals, names, n, UI_MENU_HUD_WIDTH_DESC);
-}
-
-// The 3D scene upscaler (vk_dlaa.c): off, NVIDIA DLSS, AMD FSR 3.1 or AMD FSR 4. An engine that cannot run here is
-// left out of the steps, and the note under the value says why; a totk.ini that names it anyway shows it, with the
-// same note. FSR 4 is Windows only (AMD ships no Linux libraries): elsewhere it is left out without a note.
-// Returns the value the settings name ("off", "dlss", "fsr3", "fsr4"; without scene_upscaler, dlaa = 1 is "dlss").
-static const char *row_scene_upscaler(void) {
-    enum { N = 5 };
-    static const char *const all[N] = {"off", "dlss", "fsr3", "fsr4", "taa"};
-    static const int engines[N] = {UPSCALER_OFF, UPSCALER_DLSS, UPSCALER_FSR3, UPSCALER_FSR4, UPSCALER_TAA};
-    static const UiTextId ids[N] = {UI_MENU_SCENE_UPSCALER_OFF, UI_MENU_SCENE_UPSCALER_DLSS, UI_MENU_SCENE_UPSCALER_FSR3,
-                                    UI_MENU_SCENE_UPSCALER_FSR4, UI_MENU_SCENE_UPSCALER_TAA};
-    const char *now = cfg_scene_upscaler();
-    const char *vals[N], *names[N];
-    static char note[256];
-    note[0] = 0;
-    int n = 0, cur = -1;
-    for (int i = 0; i < N; i++) {
-        int why = vk_upscaler_missing(engines[i]);
-        if (why && (why != UPSCALER_MISSING_OS || !strcmp(now, all[i]))) {
-            UiTextId t = engines[i] == UPSCALER_FSR4
-                             ? (why == UPSCALER_MISSING_DLL  ? UI_MENU_SCENE_UPSCALER_NO_FSR4_DLL
-                                : why == UPSCALER_MISSING_OS ? UI_MENU_SCENE_UPSCALER_NO_FSR4_OS
-                                                             : UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU)
-                         : why == UPSCALER_MISSING_DLL ? UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL
-                                                       : UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU;
-            size_t k = strlen(note);
-            snprintf(note + k, sizeof note - k, "%s%s", k ? "; " : "", menu_text(t));
-        }
-        if (why && strcmp(now, all[i])) continue;
-        if (!strcmp(now, all[i])) cur = n;
-        vals[n] = all[i], names[n] = menu_text(ids[i]), n++;
-    }
-    opt_choice_list("TOTK_SCENE_UPSCALER", UI_MENU_SCENE_UPSCALER, vals, names, n, UI_MENU_SCENE_UPSCALER_DESC, cur,
-                    note[0] ? note : nullptr);
-    return cfg_scene_upscaler();
-}
-
-static void row_render_scale(void) {
-    static const char *const vals[] = {"game", "50", "67", "75", "100", "125", "150", "200"};
-    enum { N = sizeof vals / sizeof *vals };
-    char shown[N][32];
-    const char *names[N];
-    names[0] = menu_text(UI_MENU_RENDER_SCALE_GAME);
-    for (int i = 1; i < N; i++) {
-        snprintf(shown[i], sizeof shown[i], "%s %%", vals[i]);
-        names[i] = shown[i];
-    }
-    opt_choice_list("TOTK_RENDER_SCALE", UI_MENU_RENDER_SCALE, vals, names, N, UI_MENU_RENDER_SCALE_DESC);
-    // any percentage resolution.c decide takes (25..400), typed or stepped; "game" shows and steps from the game's
-    // own 83 % (5/6), so a step from it moves to 82 or 84 % rather than to the bottom of the range
-    const char *rs = cfg_value("TOTK_RENDER_SCALE");
-    opt_number_entry("##render_scale_exact", "TOTK_RENDER_SCALE", UI_MENU_RENDER_SCALE_EXACT,
-                     UI_MENU_RENDER_SCALE_EXACT_DESC, 25, 400, strcmp(rs, "game") ? atoi(rs) : 83, "%d %%");
-}
-
-static void row_shadow_res(void) {
-    static const char *const vals[] = {"game", "256", "512", "768", "1024", "1536", "2048"};
-    enum { N = sizeof vals / sizeof *vals };
-    const char *names[N];
-    names[0] = menu_text(UI_MENU_SHADOW_RES_GAME);
-    for (int i = 1; i < N; i++) names[i] = vals[i];
-    opt_choice_list("TOTK_SHADOW_RES", UI_MENU_SHADOW_RES, vals, names, N, UI_MENU_SHADOW_RES_DESC);
-}
-
-static void row_shadow_scale(void) {
-    static const char *const vals[] = {"1", "2", "3", "4"};
-    static const char *const names[] = {"960 (1x)", "1920 (2x)", "2880 (3x)", "3840 (4x)"};
-    opt_choice_list("TOTK_SHADOW_SCALE", UI_MENU_SHADOW_SCALE, vals, names, 4, UI_MENU_SHADOW_SCALE_DESC);
-}
-
-static void row_shadow_range(void) {
-    static const char *const vals[] = {"100", "150", "200", "300"};
-    static const char *const names[] = {"160 m (1x)", "240 m (1.5x)", "320 m (2x)", "480 m (3x)"};
-    opt_choice_list("TOTK_SHADOW_RANGE", UI_MENU_SHADOW_RANGE, vals, names, 4, UI_MENU_SHADOW_RANGE_DESC);
-}
-
-static void row_grass_range(void) {
-    static const char *const vals[] = {"50", "100", "150", "200", "300", "400"};
-    static const char *const names[] = {"31 m (0.5x)", "62 m (1x)",  "94 m (1.5x)",
-                                        "125 m (2x)",  "188 m (3x)", "250 m (4x)"};
-    opt_choice_list("TOTK_GRASS_RANGE", UI_MENU_GRASS_RANGE, vals, names, 6, UI_MENU_GRASS_RANGE_DESC);
-}
-
-// TOTK_DRAW_DISTANCE (draw_distance.c): the static actors' draw radii and the LOD middle band, with the actor heaps
-// grown to hold the extra actors (resolution.c res_heapdef_build)
-static void row_draw_distance(void) {
-    static const char *const vals[] = {"off", "subtle", "balanced", "extended"};
-    const char *names[4] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DRAW_DISTANCE_SUBTLE),
-                            menu_text(UI_MENU_DRAW_DISTANCE_BALANCED), menu_text(UI_MENU_DRAW_DISTANCE_EXTENDED)};
-    opt_choice_list("TOTK_DRAW_DISTANCE", UI_MENU_DRAW_DISTANCE, vals, names, 4, UI_MENU_DRAW_DISTANCE_DESC);
-}
-
-static void row_gpu(void) {
-    const char *vals[MAX_GPUS + 1], *names[MAX_GPUS + 1];
-    char idx[MAX_GPUS][4];
-    vals[0] = "";
-    names[0] = menu_text(UI_MENU_GPU_AUTO);
-    for (int i = 0; i < g_gpu_n; i++) {
-        snprintf(idx[i], sizeof idx[i], "%d", i);
-        vals[i + 1] = idx[i];
-        names[i + 1] = g_gpu_names[i];
-    }
-    opt_choice_list("TOTK_GPU_INDEX", UI_MENU_GPU, vals, names, g_gpu_n + 1, UI_MENU_GPU_DESC);
-}
-
-// The game language: one entry per Mals language file the running game build ships (ui_text_game_langs), each under
-// its own name. A code that names no entry exactly (older "en", "fr-CA" on a build without it) selects the first entry
-// of the same catalog language.
-static void row_game_lang(void) {
-    UiGameLang langs[16];
-    // On 1.2.1, expose Portuguese (Brazil) in the selector when the user imported 1.4.3's USpt archive.
-    int lang_ver = (rt_game_version < 143 && ov_pt_br_pack_path(NULL, 0)) ? 143 : rt_game_version;
-    int n = ui_text_game_langs(lang_ver, langs, 16);
-    const char *vals[17], *names[17];
-    vals[0] = "";
-    names[0] = menu_text(UI_MENU_GAME_LANG_AUTO);
-    const char *now = cfg_value("TOTK_LANG");
-    int cur = *now ? -1 : 0;
-    for (int i = 1; i <= n; i++) {
-        vals[i] = langs[i - 1].code;
-        names[i] = menu_text(langs[i - 1].name);
-        if (*now && !strcmp(now, vals[i])) cur = i;
-    }
-    for (int i = 1; i <= n && *now && cur < 0; i++)
-        if (!strcmp(ui_text_lang(now), ui_text_lang(vals[i]))) cur = i;
-    opt_choice_list("TOTK_LANG", UI_MENU_GAME_LANG, vals, names, n + 1, UI_MENU_GAME_LANG_DESC, cur);
-}
+#include "ui/screen_tab.inc"
 
 // Game 1.2.1 only: import (or remove) 1.4.3 Brazilian Portuguese text from the player's own 1.4.3 files
 // (ptbr_import.c, tools/import_ptbr.py). Game 1.4.3 already ships Mals/USpt natively, so nothing is drawn there.
@@ -1484,58 +719,6 @@ static void row_fps_limit() {
                      "%d FPS");
 }
 
-// The menu's name of a TOTK_VK_PRESENT mode (gfx_window_present_mode); NULL for another.
-static const char *present_name(const char *mode) {
-    static const struct { const char *mode; UiTextId name; } names[] = {
-        {"mailbox", UI_MENU_PRESENT_MAILBOX}, {"fifo", UI_MENU_PRESENT_VSYNC}, {"immediate", UI_MENU_PRESENT_IMMEDIATE},
-        {"adaptive", UI_MENU_PRESENT_ADAPTIVE},
-    };
-    for (const auto &n : names)
-        if (!strcmp(n.mode, mode)) return menu_text(n.name);
-    return nullptr;
-}
-
-// "in use: VSync" under the Presentation value when the swapchain got another mode than the setting (a driver without
-// mailbox gets fifo); NULL when they agree or before the first swapchain.
-static const char *present_note(void) {
-    const char *got = gfx_window_present_mode(), *name = present_name(got);
-    if (!*got || !strcmp(got, cfg_value("TOTK_VK_PRESENT")) || !name) return nullptr;
-    static char note[96];
-    snprintf(note, sizeof note, menu_text(UI_MENU_PRESENT_IN_USE), name);
-    return note;
-}
-
-// ---- the tabs
-// Colour adjustment (vk_color.c): a profile writes the four values (STS78721's presets, issue #136); moving one of them
-// makes the profile Custom.
-// Legacy rows_color() retired in favour of tab_color() (Milestone 1 Plan C).
-static void __attribute__((unused)) rows_color(void) {
-    static const struct { const char *name, *b, *c, *s, *g; } presets[] = {
-        {"default", "0", "100", "100", "1"}, {"vivid", "0", "115", "135", "0.95"}, {"clarity", "2", "110", "115", "1"}};
-    static const UiTextId names[] = {UI_MENU_COLOR_DEFAULT, UI_MENU_COLOR_VIVID, UI_MENU_COLOR_CLARITY,
-                                     UI_MENU_COLOR_CUSTOM};
-    opt_group(UI_MENU_COLOR);
-    if (opt_choice("TOTK_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 4, UI_MENU_COLOR_PRESET_DESC)) {
-        const char *p = cfg_stored("TOTK_COLOR_PRESET");
-        for (const auto &e : presets)
-            if (!strcmp(p, e.name)) {
-                cfg_set("TOTK_COLOR_BRIGHTNESS", e.b), cfg_set("TOTK_COLOR_CONTRAST", e.c);
-                cfg_set("TOTK_COLOR_SATURATION", e.s), cfg_set("TOTK_COLOR_GAMMA", e.g);
-                cfg_save();
-            }
-    }
-    bool moved = opt_slider("TOTK_COLOR_BRIGHTNESS", UI_MENU_COLOR_BRIGHTNESS, -30, 30, UI_MENU_COLOR_BRIGHTNESS_DESC, 1,
-                            "%+.0f %%");
-    moved |= opt_slider("TOTK_COLOR_CONTRAST", UI_MENU_COLOR_CONTRAST, 70, 150, UI_MENU_COLOR_CONTRAST_DESC, 5, "%.0f %%");
-    moved |= opt_slider("TOTK_COLOR_SATURATION", UI_MENU_COLOR_SATURATION, 50, 200, UI_MENU_COLOR_SATURATION_DESC, 5,
-                        "%.0f %%");
-    moved |= opt_slider("TOTK_COLOR_GAMMA", UI_MENU_COLOR_GAMMA, 0.8f, 1.2f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
-    if (moved && strcmp(cfg_stored("TOTK_COLOR_PRESET"), "custom")) {
-        cfg_set("TOTK_COLOR_PRESET", "custom");
-        cfg_save();
-    }
-}
-
 static void go_to(int tab, const char *key);
 
 // A page's confirmation opens at the level of the menu's window, where it is drawn (BeginPopupModal looks it up there).
@@ -1547,16 +730,17 @@ static void ask_popup(const char *id) {
 }
 static void hotkey_summary(const char *pad_setting, const char *key_setting, char *out, size_t cap);
 
-// Recommended for this PC (cfg.c cfg_recommended_preset): the row names the profile, its description lists the
+// Recommended for this PC (cfg_device.c cfg_recommended_preset): the row names the profile, its description lists the
 // values it would change before anything is applied, and applying it says whether totk.ini took them.
 static void row_device_preset(void) {
     int mw = 0, mh = 0;
     gfx_window_monitor_size(&mw, &mh);
-    const char *gpu = g_gpu_n > 0 ? g_gpu_names[0] : "";
+    const std::vector<std::string> &cards = graphics_cards();
+    const char *gpu = cards.empty() ? "" : cards[0].c_str();
     const char *gi = cfg_get("TOTK_GPU_INDEX");
     if (gi && *gi) {
         int idx = atoi(gi);
-        if (idx >= 0 && idx < g_gpu_n) gpu = g_gpu_names[idx];
+        if (idx >= 0 && idx < (int)cards.size()) gpu = cards[idx].c_str();
     }
     char preset_lbl[96], changes[1024], desc[1536];
     cfg_recommended_preset(gpu, mw, mh, preset_lbl, sizeof preset_lbl, 0);
@@ -1587,7 +771,7 @@ static void tab_display(float scale) {
     static const UiTextId window_mode[] = {UI_MENU_WM_WINDOWED, UI_MENU_WM_BORDERLESS, UI_MENU_WM_EXCLUSIVE};
     opt_choice("TOTK_FULLSCREEN", UI_MENU_WINDOW_MODE, window_mode, 3, UI_MENU_WINDOW_MODE_DESC, window_mode_note());
     row_window_size();
-    // in cfg.c's value order (mailbox|fifo|immediate|adaptive): opt_choice pairs names and values by position
+    // in cfg_table.c's value order (mailbox|fifo|immediate|adaptive): opt_choice pairs names and values by position
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE,
                                        UI_MENU_PRESENT_ADAPTIVE};
     opt_choice("TOTK_VK_PRESENT", UI_MENU_PRESENT, present, 4, UI_MENU_PRESENT_DESC, present_note());
@@ -1687,11 +871,11 @@ static void rows_upscaling(void) {
                                         UI_MENU_DLSS_PERFORMANCE, UI_MENU_DLSS_ULTRA};
         opt_choice("TOTK_DLSS", UI_MENU_DLSS, dlss, 5, UI_MENU_DLSS_DESC);
     }
-    if (!strcmp(engine, "fsr3") || !strcmp(engine, "fsr4"))   // FSR's own sharpening (vk_dlaa.c fsr_evaluate)
+    if (!strcmp(engine, "fsr3") || !strcmp(engine, "fsr4"))   // FSR's own sharpening (upscaler.c upscaler_run)
         opt_slider("TOTK_FSR_SHARPNESS", UI_MENU_FSR_SHARPNESS, 0, 100, UI_MENU_FSR_SHARPNESS_DESC, 5, "%.0f %%");
     if (!strcmp(engine, "dlss")) {   // DLSS's model, its characters' mask and its other switches (FSR has none)
         static const UiTextId preset[] = {UI_MENU_DLSS_PRESET_DEFAULT, UI_MENU_DLSS_PRESET_K, UI_MENU_DLSS_PRESET_J,
-                                          UI_MENU_DLSS_PRESET_M, UI_MENU_DLSS_PRESET_L};   // cfg.c's order
+                                          UI_MENU_DLSS_PRESET_M, UI_MENU_DLSS_PRESET_L};   // cfg_table.c's order
         opt_choice("TOTK_DLSS_PRESET", UI_MENU_DLSS_PRESET, preset, 5, UI_MENU_DLSS_PRESET_DESC);
         static const UiTextId chars[] = {UI_MENU_DLSS_CHARS_OFF, UI_MENU_DLSS_CHARS_LIGHT, UI_MENU_DLSS_CHARS_MEDIUM,
                                          UI_MENU_DLSS_CHARS_FULL};
@@ -1908,7 +1092,7 @@ static void tab_lighting(float scale) {
         if (opt_button("##emitter_clear", UI_MENU_EMITTER_CLEAR, UI_MENU_EMITTER_CLEAR_DESC)) vk_emitters_clear();
     }
 
-    // scenery.c: the game's own fog, light and cloud tables, changed when romfs.c serves them at start
+    // scenery.c: the game's own fog, light and cloud tables, changed when rom_made.c serves them at start
     opt_group(UI_MENU_GRP_SCENERY);
     // vk_frame.c: the fog rows of the game's light block, scaled as each frame's uniforms are taken; live
     opt_slider("TOTK_FOG", UI_MENU_SCENERY_FOG, 0, 400, UI_MENU_SCENERY_FOG_DESC, 5, "%.0f %%");
@@ -2031,6 +1215,42 @@ static const char *matl_kind_text(int kind) {
     }
 }
 
+// What a material does to a surface, in a few words.
+static const char *matl_look_text(int kind) {
+    static const UiTextId T[] = {
+        UI_MENU_MATL_LOOK_GLOSS, UI_MENU_MATL_LOOK_CLOTH, UI_MENU_MATL_LOOK_LEATHER, UI_MENU_MATL_LOOK_SILK,
+        UI_MENU_MATL_LOOK_METAL, UI_MENU_MATL_LOOK_FUR, UI_MENU_MATL_LOOK_SKIN, UI_MENU_MATL_LOOK_THIN_SKIN,
+        UI_MENU_MATL_LOOK_RUBBER, UI_MENU_MATL_LOOK_LATEX, UI_MENU_MATL_LOOK_PLASTIC, UI_MENU_MATL_LOOK_GEM,
+        UI_MENU_MATL_LOOK_GLASS, UI_MENU_MATL_LOOK_SCALES, UI_MENU_MATL_LOOK_WET, UI_MENU_MATL_LOOK_STONE,
+        UI_MENU_MATL_LOOK_BONE, UI_MENU_MATL_LOOK_EMISSIVE};
+    static_assert(sizeof T / sizeof *T == VK_MATL_KIND_HAIR, "a text per colour of the material view");
+    return menu_text(T[kind]);
+}
+
+// A colour's name in the material view: the material's, with a capital where the catalog has it in lower case.
+static void matl_color_name(int kind, char *out, size_t cap) {
+    snprintf(out, cap, "%s", kind ? matl_kind_text(kind) : menu_text(UI_MENU_MATL_KIND_GLOSS));
+    if (out[0] >= 'a' && out[0] <= 'z') out[0] -= 'a' - 'A';
+}
+
+// The material view's colours, a row each: what the material does, A takes it to the sliders below. The kind picked, 0 none.
+static int matl_color_rows(void) {
+    int picked = 0;
+    opt_group_text(menu_text(UI_MENU_MATL_GRP_COLORS));
+    opt_text_str(menu_text(UI_MENU_MATL_COLORS_NOTE));
+    for (int k = 1; k <= VK_MATL_KIND_HAIR; k++) {
+        const int kind = k % VK_MATL_KIND_HAIR;   // the gloss without a material comes last
+        char id[32], name[96];
+        snprintf(id, sizeof id, "##matl_color_%d", kind);
+        matl_color_name(kind, name, sizeof name);
+        if (opt_swatch_row(id, name, matl_look_text(kind),
+                           menu_text(kind ? UI_MENU_MATL_COLOR_DESC : UI_MENU_MATL_COLOR_GLOSS_DESC),
+                           vk_matlayer_debug_color(kind)) == 2 && kind)
+            picked = kind;
+    }
+    return picked;
+}
+
 // The Materials page's gloss per type of item (vk_itemtype.h), in percent, saved with the materials.
 static void matl_item_rows(void) {
     static const struct { int type; UiTextId name, desc; } R[] = {
@@ -2109,12 +1329,14 @@ static void tab_materials(float scale) {
                         menu_text(UI_MENU_MATL_DEBUG_DESC), dbg)) {
         vk_matlayer_debug_set(!dbg);
     }
+    static int cur_idx = 0;   // 0..17 -> kind 1..18 (Cloth..Hair)
+    if (dbg || opt_capturing())
+        if (int kind = matl_color_rows()) cur_idx = kind - 1, opt_focus_key("##matl_kind");
 
     matl_item_rows();
     matl_pick_rows();
 
     opt_group_text(menu_text(UI_MENU_MATL_GRP_MATERIAL));
-    static int cur_idx = 0;   // 0..17 -> kind 1..18 (Cloth..Hair)
     const int n_kinds = VK_MATL_KIND_COUNT - 1;
     const char *kind_names[VK_MATL_KIND_COUNT];
     for (int i = 0; i < n_kinds; i++) kind_names[i] = matl_kind_text(i + 1);
@@ -2758,17 +1980,19 @@ static void rows_freecam(void) {
     opt_slider("TOTK_DOF_BOKEH_GAIN", UI_MENU_DOF_BOKEH, 0, 100, UI_MENU_DOF_BOKEH_DESC, 5, "%.0f %%");
 }
 
-// Play time across runs (playtime.c), read only. Hidden while it is not counted (no profile directory).
+// The time played, in all and since this start (playtime.c). Without a profile folder it is not counted and not shown.
 static void row_play_time(void) {
-    uint64_t total, session;
-    if (!playtime_get(&total, &session)) return;
-    char value[64], run[64], note[96];
-    snprintf(value, sizeof value, menu_text(UI_MENU_PLAY_TIME_HM), (unsigned long long)(total / 3600),
-             (unsigned)(total / 60 % 60));
-    snprintf(run, sizeof run, menu_text(UI_MENU_PLAY_TIME_HM), (unsigned long long)(session / 3600),
-             (unsigned)(session / 60 % 60));
-    snprintf(note, sizeof note, menu_text(UI_MENU_PLAY_TIME_SESSION), run);
-    opt_text_row("##play_time", menu_text(UI_MENU_PLAY_TIME), value, note, menu_text(UI_MENU_PLAY_TIME_DESC), false);
+    uint64_t all, now;
+    if (!playtime_get(&all, &now)) return;
+    const auto hours = [](uint64_t seconds) {
+        char text[64];
+        snprintf(text, sizeof text, menu_text(UI_MENU_PLAY_TIME_HM), (unsigned long long)(seconds / 3600),
+                 (unsigned)(seconds % 3600 / 60));
+        return std::string(text);
+    };
+    char since[96];
+    snprintf(since, sizeof since, menu_text(UI_MENU_PLAY_TIME_SESSION), hours(now).c_str());
+    opt_text_row("##play_time", menu_text(UI_MENU_PLAY_TIME), hours(all).c_str(), since, menu_text(UI_MENU_PLAY_TIME_DESC), false);
 }
 
 // Updates (update.c, installer/selfupdate.py), under tab_general's Automatic updates row: what the last check found
@@ -2932,7 +2156,7 @@ static void row_menu_presets(void) {
 // The General tab's font row: a .ttf or .otf from the fonts folder next to totk.exe, or the built-in Roboto when
 // TOTK_MENU_FONT is empty. The folder is read once a second while the tab shows, so a file copied in while the menu is
 // open appears without reopening it. A chosen file that is gone keeps its name as the value with a note; a file the
-// font parser cannot read falls back to the built-in font with a log line (fonts_up).
+// font parser cannot read falls back to the built-in font with a log line (ui/menu_fonts.cpp menu_fonts_build).
 enum { MAX_MENU_FONTS = 64 };
 
 static int menu_font_list(char names[][128], int max) {
@@ -3188,31 +2412,26 @@ static void tab_companion(float scale) {
     opt_end();
 }
 
-// The output device row: System default (TOTK_AUDIO_DEVICE unset) and the playback devices SDL lists, by name. The list
-// is read again when the tab comes into view and once a second while it shows, so a device plugged in or out appears
-// without reopening the menu. A chosen device that is unplugged keeps its name as the value; the mixer plays on the
-// system default meanwhile (snd_out.c follow_devices).
-enum { MAX_AUDIO_DEVICES = 16 };
-static char g_audio_names[MAX_AUDIO_DEVICES][AUDIO_DEVICE_NAME_MAX];
-static int g_audio_n;
-
+// The devices to play on, by the names SDL knows them by (TOTK_AUDIO_DEVICE). While the row is on the screen they are
+// asked for once a second, so headphones plugged in show up. One that is gone stays named as the choice: the game plays
+// on the system's default until it is back (snd_out.c follow_devices).
 static void row_audio_device(void) {
-    static int last_frame = -2;
-    static double next_list;
-    int frame = ImGui::GetFrameCount();
-    double now = ImGui::GetTime();
-    if ((frame != last_frame && frame != last_frame + 1) || now >= next_list) {
-        g_audio_n = audio_output_devices(g_audio_names, MAX_AUDIO_DEVICES);
-        next_list = now + 1.0;
+    static char devices[16][AUDIO_DEVICE_NAME_MAX];
+    static int found, last_drawn = -2;
+    static double ask_again;
+    const int picture = ImGui::GetFrameCount();
+    const bool was_on_screen = picture - last_drawn <= 1;
+    last_drawn = picture;
+    if (!was_on_screen || ImGui::GetTime() >= ask_again) {
+        found = audio_output_devices(devices, (int)std::size(devices));
+        ask_again = ImGui::GetTime() + 1;
     }
-    last_frame = frame;
-    const char *vals[MAX_AUDIO_DEVICES + 1], *names[MAX_AUDIO_DEVICES + 1];
-    vals[0] = "";
-    names[0] = menu_text(UI_MENU_AUDIO_DEVICE_DEFAULT);
-    for (int i = 0; i < g_audio_n; i++) vals[i + 1] = names[i + 1] = g_audio_names[i];
-    int cur = strcmp(cfg_value("TOTK_AUDIO_DEVICE"), "default") ? -1 : 0;   // "default" in totk.ini is the first row
-    opt_choice_list("TOTK_AUDIO_DEVICE", UI_MENU_AUDIO_DEVICE, vals, names, g_audio_n + 1, UI_MENU_AUDIO_DEVICE_DESC,
-                    cur);
+    Choices list;
+    list.add("", menu_text(UI_MENU_AUDIO_DEVICE_DEFAULT));
+    for (int i = 0; i < found; i++) list.add(devices[i], devices[i]);
+    const bool by_word = !strcmp(cfg_value("TOTK_AUDIO_DEVICE"), "default");   // the other way to write "none chosen"
+    opt_choice_list("TOTK_AUDIO_DEVICE", UI_MENU_AUDIO_DEVICE, list.values(), list.names(), list.count(),
+                    UI_MENU_AUDIO_DEVICE_DESC, by_word ? 0 : -1);
 }
 
 static void tab_sound(float scale) {
@@ -3241,26 +2460,24 @@ static void tab_sound(float scale) {
 // page. layout_dock takes it from ImGui's popup stack at the start of each frame, so every popup counts alike.
 static bool g_modal;
 
-// The note under the layout: Automatic with a gamepad connected, the layout it picked ("in use: Xbox"). NULL otherwise.
+// "in use: Xbox": which layout Automatic chose for the pad that is connected. Null without one, or when the player chose.
 static const char *pad_layout_note(void) {
-    int got = input_pad_layout();
-    if (got < 0 || strcmp(cfg_value("TOTK_PAD_LAYOUT"), "auto")) return nullptr;
+    const int layout = input_pad_layout();
+    if (strcmp(cfg_value("TOTK_PAD_LAYOUT"), "auto") || layout < 0) return nullptr;
+    const UiTextId name = layout == PAD_LAYOUT_XBOX ? UI_MENU_PAD_LAYOUT_XBOX : UI_MENU_PAD_LAYOUT_NINTENDO;
     static char note[96];
-    snprintf(note, sizeof note, menu_text(UI_MENU_PAD_LAYOUT_IN_USE),
-             menu_text(got == PAD_LAYOUT_XBOX ? UI_MENU_PAD_LAYOUT_XBOX : UI_MENU_PAD_LAYOUT_NINTENDO));
+    snprintf(note, sizeof note, menu_text(UI_MENU_PAD_LAYOUT_IN_USE), menu_text(name));
     return note;
 }
 
-// The action a key presses, or -1: the walk key is a key of its own, but Shift is B in the default bindings, and a
-// walk key that also presses something walks and does that something at the same time. The bindings come from a
-// snapshot, and every key of an action is looked at: binds_refresh rebuilds the live table on the polling thread while
-// the menu draws, and an action may hold more than the two keys its cells show.
+// The first action that key presses in these bindings, -1 for none. All of an action's keys count, not just the two its
+// row shows.
 static int key_action(const InputMap *m, int key) {
-    for (int a = 0; a < ACTION_COUNT; a++) {
+    int action = 0;
+    for (; action < ACTION_COUNT; action++) {
         uint8_t keys[INPUT_BINDING_MAX];
-        int n = input_map_keys_of(m, a, keys, INPUT_BINDING_MAX);
-        for (int i = 0; i < n; i++)
-            if (keys[i] == key) return a;
+        const int n = input_map_keys_of(m, action, keys, INPUT_BINDING_MAX);
+        if (n > 0 && memchr(keys, key, (size_t)n)) return action;
     }
     return -1;
 }
@@ -3476,16 +2693,20 @@ static void hotkey_summary(const char *pad_setting, const char *key_setting, cha
     else snprintf(out, cap, "%s", menu_text(UI_MENU_OFF));
 }
 
-// The walk key as the handful of keys a player is likely to pick. "none" rather than an empty value closes it: an
-// unset key falls back to the default in the settings table, the same as a fresh installation. totk.ini takes any name
-// input_map.c knows (walks of the keyboard sticks, not of the gamepad). A key the current bindings also use says which
-// action it presses.
+// The key that makes Link walk: a few likely ones to pick from; totk.ini takes any that input_map.c has a name for. "Off"
+// is written as "none", because leaving the setting out means its default. Its note names an action the same key
+// presses, as Shift does in the bindings the game comes with: Link then walks and does that.
 static void row_walk_key(void) {
-    static const char *const keys[] = {"none", "lshift", "lalt", "lctrl", "tab", "capslock"};
-    const char *names[sizeof keys / sizeof *keys] = {menu_text(UI_MENU_OFF), "Shift", "Alt", "Ctrl", "Tab", "Caps Lock"};
-    static char note[64];
-    opt_choice_list("TOTK_WALK_KEY", UI_MENU_WALK_KEY, keys, names, sizeof keys / sizeof *keys, UI_MENU_WALK_KEY_DESC,
-                    -1, key_taken("TOTK_WALK_KEY", note, sizeof note));
+    Choices list;
+    list.add("none", menu_text(UI_MENU_OFF));
+    list.add("lshift", "Shift");
+    list.add("lalt", "Alt");
+    list.add("lctrl", "Ctrl");
+    list.add("tab", "Tab");
+    list.add("capslock", "Caps Lock");
+    char note[64];
+    opt_choice_list("TOTK_WALK_KEY", UI_MENU_WALK_KEY, list.values(), list.names(), list.count(), UI_MENU_WALK_KEY_DESC, -1,
+                    key_taken("TOTK_WALK_KEY", note, sizeof note));
 }
 
 // The cursor key (input.c input_cursor_key, input_win.c and input_sdl.c): F9 by default, any key or mouse button,
@@ -3834,36 +3055,6 @@ static void row_hud_toggle_key(void) {
                   key_taken("TOTK_HUD_TOGGLE_KEY", note, sizeof note));
 }
 
-// The note under the prompts. The settings name a folder of prompts (input_prompts_folder: the prompts and the pad
-// layout, as a layout that puts A on the right button needs the face buttons named the other way round), but the game
-// reads its fonts and UI archive once at start (romfs.c overlay_init). While the folder in use differs: when the
-// install lacks the one asked for (folders_tick looked), that it is being made in the background, or that it is
-// missing (no setup's tools) or could not be made; else why it was left out at start (damaged, a RomFS mod with the
-// same files, which they are being put on for the next start or cannot be, TOTK_ROMFS_PATCHES), else "prompts change after restart", and only then *restart is set: a restart would
-// bring the prompts asked for. NULL when they match.
-static const char *prompts_note(bool *restart) {
-    *restart = false;
-    const char *layout = cfg_value("TOTK_PAD_LAYOUT"), *used = romfs_prompts();
-    const char *want = input_prompts_folder(input_prompts_pick(cfg_get("TOTK_PROMPTS"), layout), layout);
-    if (want == used || (want && used && !strcmp(want, used))) return nullptr;
-    // A game resolution of another shape needs a folder of its own for the prompts (<folder>-<w>x<h>, one per shape).
-    // The setup writes it for the shapes of the displays it saw and the prompts totk.ini had then; at another shape
-    // the shape is the reason, not a damaged install.
-    int need = g_folders.missing & (ROMFS_NEED_PROMPTS | ROMFS_NEED_SHAPED_PROMPTS), state = folders_state(need);
-    if (state > 0) return menu_text(UI_MENU_PROMPTS_PREPARING);
-    if (state < 0) return menu_text(UI_MENU_SHAPE_PREPARE_FAILED);
-    if (need & ROMFS_NEED_PROMPTS) return menu_text(UI_MENU_PROMPTS_MISSING);
-    if (need) return menu_text(UI_MENU_PROMPTS_OFF_SHAPE);
-    // ROMFS_PROMPTS_MISSING and _SHAPE: the folder the start lacked is there now, or the resolution needs another one
-    switch (romfs_prompts_off(want)) {
-    case ROMFS_PROMPTS_FAILED: return menu_text(UI_MENU_PROMPTS_FAILED);
-    case ROMFS_PROMPTS_MODS: return menu_text(UI_MENU_PROMPTS_OFF_MODS);
-    case ROMFS_PROMPTS_MODS_MAKING: *restart = true; return menu_text(UI_MENU_PROMPTS_MODS_MAKING);
-    case ROMFS_PROMPTS_PATCHES: return menu_text(UI_MENU_PROMPTS_OFF_PATCHES);
-    default: *restart = true; return menu_text(UI_MENU_PROMPTS_RESTART);
-    }
-}
-
 // The confirmation of "Restart now", over the menu; Cancel has the cursor first. The bottom row offers it on every
 // tab, the prompts note and the cheats rebuild open it too. Restart writes totk.ini, then closes the game as Quit does
 // and starts it again (gfx_window_request_restart). From the General tab's Install now (restart_update) it asks to
@@ -3871,43 +3062,50 @@ static const char *prompts_note(bool *restart) {
 // totk.ini cannot be written, as a changed setting would not come back. From the Cheats tab (restart_rebuild) Restart
 // also lets the next start rebuild for cheats whose last rebuild failed (cheats_rebuild_allow).
 static bool restart_rebuild;
-static void restart_confirm(void) {
+
+// A question in the middle of the window, opened with ask_popup. No has the cursor, and Esc or B is a No. trouble, when
+// there is one, stands under the question in red; ready false greys out Yes.
+enum Answer { NOT_YET, NO, YES };
+static Answer ask(const char *id, UiTextId question, const char *trouble, UiTextId yes, UiTextId no, bool ready) {
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    if (!ImGui::BeginPopupModal("##restart_confirm", nullptr,
-                                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize))
-        return;
-    ImGui::TextUnformatted(menu_text(restart_update ? UI_MENU_UPDATE_CONFIRM : UI_MENU_RESTART_CONFIRM));
-    bool saving = fs_save_busy() != 0;
-    if (saving || !cfg_last_save_ok())
-        ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "%s",
-                           menu_text(saving ? UI_MENU_RESTART_SAVING : UI_MENU_SAVE_FAILED));
+    if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration)) return NOT_YET;
+    ImGui::TextUnformatted(menu_text(question));
+    if (trouble) ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "%s", trouble);
     ImGui::Spacing();
-    const char *yes = menu_text(restart_update ? UI_MENU_UPDATE_YES : UI_MENU_RESTART_YES);
-    const char *no = menu_text(UI_MENU_RESET_NO);
-    const ImGuiStyle &st = ImGui::GetStyle();
-    float bw = fmaxf(ImGui::CalcTextSize(yes).x, ImGui::CalcTextSize(no).x) + st.FramePadding.x * 4;
-    bool close = ImGui::Button(no, ImVec2(bw, 0));
+    const float widest = std::max(ImGui::CalcTextSize(menu_text(yes)).x, ImGui::CalcTextSize(menu_text(no)).x);
+    const ImVec2 size(widest + 4 * ImGui::GetStyle().FramePadding.x, 0);
+    Answer answer = NOT_YET;
+    if (ImGui::Button(menu_text(no), size)) answer = NO;
     if (ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
     ImGui::SameLine();
-    ImGui::BeginDisabled(saving);
-    if (ImGui::Button(yes, ImVec2(bw, 0)) && cfg_save()) {
+    ImGui::BeginDisabled(!ready);
+    if (ImGui::Button(menu_text(yes), size)) answer = YES;
+    ImGui::EndDisabled();
+    for (const ImGuiKey back : {ImGuiKey_Escape, ImGuiKey_GamepadFaceRight})
+        if (ImGui::IsKeyPressed(back, false)) answer = NO;
+    if (answer == NO) ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+    return answer;
+}
+
+static void restart_confirm(void) {
+    const bool saving = fs_save_busy() != 0;
+    const char *trouble = saving               ? menu_text(UI_MENU_RESTART_SAVING)
+                          : !cfg_last_save_ok() ? menu_text(UI_MENU_SAVE_FAILED)
+                                                : nullptr;
+    const Answer answer = ask("##restart_confirm", restart_update ? UI_MENU_UPDATE_CONFIRM : UI_MENU_RESTART_CONFIRM, trouble,
+                              restart_update ? UI_MENU_UPDATE_YES : UI_MENU_RESTART_YES, UI_MENU_RESET_NO, !saving);
+    if (answer == NO) {
+        opt_focus_key(restart_update ? "##update_install" : g_asked_from);   // back on the row it came from
+        restart_rebuild = restart_update = false;
+    } else if (answer == YES && cfg_save()) {   // the question stays open until the game closes
         if (restart_update) {
             if (update_install_arm()) gfx_window_request_close();   // gfx_window_closed starts the install
-        } else {
-            if (restart_rebuild) cheats_rebuild_allow();
-            gfx_window_request_restart();
+            return;
         }
+        if (restart_rebuild) cheats_rebuild_allow();
+        gfx_window_request_restart();
     }
-    ImGui::EndDisabled();
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
-        close = true;
-    if (close) {
-        ImGui::CloseCurrentPopup();
-        restart_rebuild = false;
-        opt_focus_key(restart_update ? "##update_install" : g_asked_from);   // back on the row it came from
-        restart_update = false;
-    }
-    ImGui::EndPopup();
 }
 
 // Quick save (quicksave.c, 1.4.3 only) and the keys it listens to, which are set on Keybinds: the row says where.
@@ -3987,22 +3185,15 @@ static void tab_controls(float scale) {
     opt_group(UI_MENU_GRP_MOTION);
     opt_toggle("TOTK_MOTION", UI_MENU_MOTION, UI_MENU_MOTION_DESC);
     opt_toggle("TOTK_GYRO_CALIBRATION", UI_MENU_GYRO_CALIBRATION, UI_MENU_GYRO_CALIBRATION_DESC);
-    if (input_gyro_calibration_enabled()) {
-        // The row exists only while the switch is on: with the bias not applied there is nothing to calibrate and no
-        // state to show.
-        char pad[128] = "";
-        int st = input_motion_calib_state(pad, sizeof pad);
-        char status[192] = "";
-        if (st == MOTION_CALIB_COLLECTING)
-            snprintf(status, sizeof status, "%s", menu_text(UI_MENU_GYRO_CALIBRATE_WAIT));
-        else if (st == MOTION_CALIB_DONE)
-            snprintf(status, sizeof status, menu_text(UI_MENU_GYRO_CALIBRATED), pad);
-        else if (st == MOTION_CALIB_FAILED)
-            snprintf(status, sizeof status, "%s", menu_text(UI_MENU_GYRO_CALIBRATE_FAILED));
-        else if (st == MOTION_CALIB_MOVED)
-            snprintf(status, sizeof status, "%s", menu_text(UI_MENU_GYRO_CALIBRATE_MOVED));
-        if (opt_button("##gyro_calib", UI_MENU_GYRO_CALIBRATE, UI_MENU_GYRO_CALIBRATE_DESC, status))
-            input_motion_calibrate();
+    if (input_gyro_calibration_enabled()) {   // switched off, the game does not use what a calibration finds
+        char pad[128] = "", said[192] = "";
+        switch (input_motion_calib_state(pad, sizeof pad)) {
+        case MOTION_CALIB_COLLECTING: snprintf(said, sizeof said, "%s", menu_text(UI_MENU_GYRO_CALIBRATE_WAIT)); break;
+        case MOTION_CALIB_MOVED: snprintf(said, sizeof said, "%s", menu_text(UI_MENU_GYRO_CALIBRATE_MOVED)); break;
+        case MOTION_CALIB_FAILED: snprintf(said, sizeof said, "%s", menu_text(UI_MENU_GYRO_CALIBRATE_FAILED)); break;
+        case MOTION_CALIB_DONE: snprintf(said, sizeof said, menu_text(UI_MENU_GYRO_CALIBRATED), pad); break;
+        }
+        if (opt_button("##gyro_calib", UI_MENU_GYRO_CALIBRATE, UI_MENU_GYRO_CALIBRATE_DESC, said)) input_motion_calibrate();
     }
     opt_toggle("TOTK_GYRO_AUTO_BIAS", UI_MENU_GYRO_AUTO_BIAS, UI_MENU_GYRO_AUTO_BIAS_DESC);
     opt_toggle("TOTK_GYRO_ROLL_FREE", UI_MENU_GYRO_ROLL_FREE, UI_MENU_GYRO_ROLL_FREE_DESC);
@@ -4283,7 +3474,6 @@ static void tab_keybinds(float scale) {
 // The Menu tab's two rows (the menu language and Discord Rich Presence) moved into General, next to the game's own
 // language; a tab of its own for two rows was not worth the space in the tab bar.
 
-static void reset_all(void);
 static void reset_confirm(void) {
     // the confirmation, over the menu; Cancel has the cursor first
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -4312,64 +3502,63 @@ static void reset_confirm(void) {
     }
 }
 
-// ---- Advanced: the testing and troubleshooting keys, the bug report helpers and the reset of every setting
+// ---- Advanced: how the game's work is spread over the PC, fixes that can be switched off to look for a fault, what helps
+// with a report, and the reset of every setting
 
-// A thread count with no fixed default: Automatic (unset), then the common counts.
+// How many threads a job gets; not set, the port decides from the number of cores.
 static void row_threads(const char *key, UiTextId label, UiTextId desc) {
-    static const char *const vals[] = {"", "1", "2", "4", "6", "8", "12", "16", "24", "32", "48", "64"};
-    enum { N = sizeof vals / sizeof *vals };
-    const char *names[N];
-    names[0] = menu_text(UI_MENU_AUTO);
-    for (int i = 1; i < N; i++) names[i] = vals[i];
-    opt_choice_list(key, label, vals, names, N, desc);
+    Choices list;
+    list.add("", menu_text(UI_MENU_AUTO));
+    list.add({"1", "2", "4", "6", "8", "12", "16", "24", "32", "48", "64"});
+    opt_choice_list(key, label, list.values(), list.names(), list.count(), desc);
 }
 
-// The chunked replay's recording threads: Off, then the counts; the note under the value is what this run uses, which
-// a change replaces only after a restart.
+// The threads that record the game's drawing side by side. They are made at the start, so the note says how many work
+// now, which is not what a changed row says.
 static void row_replay_workers(void) {
-    static const char *const vals[] = {"0", "2", "3", "4", "6", "8", "12", "16"};
-    enum { N = sizeof vals / sizeof *vals };
-    const char *names[N];
-    names[0] = menu_text(UI_MENU_OFF);
-    for (int i = 1; i < N; i++) names[i] = vals[i];
-    static char now[64];
-    char n[16];
-    int w = vk_exec_replay_workers();
-    snprintf(n, sizeof n, "%d", w);
-    if (w >= 0) snprintf(now, sizeof now, menu_text(UI_MENU_REPLAY_WORKERS_NOW), w ? n : menu_text(UI_MENU_OFF));
-    opt_choice_list("TOTK_REPLAY_WORKERS", UI_MENU_REPLAY_WORKERS, vals, names, N, UI_MENU_REPLAY_WORKERS_DESC, -1,
-                    w >= 0 ? now : nullptr);
+    Choices list;
+    list.add("0", menu_text(UI_MENU_OFF));
+    list.add({"2", "3", "4", "6", "8", "12", "16"});
+    char note[64] = "";
+    if (const int now = vk_exec_replay_workers(); now >= 0)
+        snprintf(note, sizeof note, menu_text(UI_MENU_REPLAY_WORKERS_NOW),
+                 now ? std::to_string(now).c_str() : menu_text(UI_MENU_OFF));
+    opt_choice_list("TOTK_REPLAY_WORKERS", UI_MENU_REPLAY_WORKERS, list.values(), list.names(), list.count(),
+                    UI_MENU_REPLAY_WORKERS_DESC, -1, *note ? note : nullptr);
 }
 
-// A free-text key shown as Off (unset) / On (value set): On writes on_value, any set value reads as On.
+// A setting that takes any text, as a switch: On writes on_value, and whatever else totk.ini has there is On too.
 static void row_set_or_not(const char *key, UiTextId label, UiTextId desc, const char *on_value) {
-    const char *vals[] = {"", on_value}, *names[] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_ON)};
-    opt_choice_list(key, label, vals, names, 2, desc, *cfg_value(key) ? 1 : 0);
+    Choices list;
+    list.add("", menu_text(UI_MENU_OFF));
+    list.add(on_value, menu_text(UI_MENU_ON));
+    opt_choice_list(key, label, list.values(), list.names(), list.count(), desc, *cfg_value(key) != 0);
 }
 
+// The Vulkan SDK is installed: its validation layer is what TOTK_VK_VALIDATION switches on.
 static bool validation_layer_present(void) {
-    static int have = -1;
-    if (have < 0) {
+    static const bool present = [] {
         uint32_t n = 0;
-        vkEnumerateInstanceLayerProperties(&n, nullptr);
-        VkLayerProperties *l = (VkLayerProperties *)calloc(n ? n : 1, sizeof *l);
-        if (l && vkEnumerateInstanceLayerProperties(&n, l) >= 0)
-            for (uint32_t i = 0; i < n && have <= 0; i++) have = !strcmp(l[i].layerName, "VK_LAYER_KHRONOS_validation");
-        free(l);
-        if (have < 0) have = 0;
-    }
-    return have != 0;
+        if (vkEnumerateInstanceLayerProperties(&n, nullptr) != VK_SUCCESS) return false;
+        std::vector<VkLayerProperties> layers(n);
+        if (vkEnumerateInstanceLayerProperties(&n, layers.data()) < 0) return false;
+        layers.resize(n);
+        return std::any_of(layers.begin(), layers.end(), [](const VkLayerProperties &l) {
+            return !strcmp(l.layerName, "VK_LAYER_KHRONOS_validation");
+        });
+    }();
+    return present;
 }
 
 // Every setting the menu shows back to its default (the environment's keys stay), written to totk.ini.
-// C on purpose: tests/menu_reset_bindings_test.py compiles this body as C against cfg.c.
+// Plain C on purpose: tests/settings_menu_test.py compiles this body with the settings.
 static void reset_all(void) {
     // Left alone: Dream Home sizes the house save arrays at start, and turning it off with more rooms than the game's
     // own limit costs the rooms past it (its description says so). Its own row still turns it off.
     static const char *const keep[] = {"DREAM_HOME"};
     int metas = 0;
     while (cfg_meta_at(metas)) metas++;
-    // cfg.c's whole table, however long, then the Controls tab's bindings
+    // cfg_table.c's whole table, however long, then the Controls tab's bindings
     const char **keys = (const char **)malloc(sizeof *keys * (size_t)(metas + ACTION_COUNT));
     if (!keys) return;
     int n = 0;
@@ -4443,12 +3632,9 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_LOD_GUARD", UI_MENU_LOD_GUARD, UI_MENU_LOD_GUARD_DESC);
     opt_toggle("TOTK_FIX_C0", UI_MENU_FIX_C0, UI_MENU_FIX_C0_DESC);
     opt_toggle("TOTK_FIX_ZERO", UI_MENU_FIX_ZERO, UI_MENU_FIX_ZERO_DESC);
-    opt_toggle("TOTK_BIND_SKIP", UI_MENU_BIND_SKIP, UI_MENU_BIND_SKIP_DESC);
     opt_toggle("TOTK_SHADER_MEMO", UI_MENU_SHADER_MEMO, UI_MENU_SHADER_MEMO_DESC);
-    opt_toggle("TOTK_PIPE_MEMO", UI_MENU_PIPE_MEMO, UI_MENU_PIPE_MEMO_DESC);
     opt_toggle("TOTK_TEX_MEMO", UI_MENU_TEX_MEMO, UI_MENU_TEX_MEMO_DESC);
     opt_toggle("TOTK_DESC_TEMPLATE", UI_MENU_DESC_TEMPLATE, UI_MENU_DESC_TEMPLATE_DESC);
-    opt_toggle("TOTK_PUSH_SKIP", UI_MENU_PUSH_SKIP, UI_MENU_PUSH_SKIP_DESC);
     opt_slider("TOTK_SPLIT_DRAWS", UI_MENU_SPLIT_DRAWS, 0, 1000, UI_MENU_SPLIT_DRAWS_DESC, 8, "%.0f");
 
     opt_group(UI_MENU_GROUP_VULKAN);
@@ -4464,21 +3650,16 @@ static void tab_advanced(float scale) {
     opt_toggle("TOTK_FLIGHT", UI_MENU_FLIGHT, UI_MENU_FLIGHT_DESC);
     opt_slider("TOTK_FLIGHT_SPIKE_MS", UI_MENU_FLIGHT_SPIKE_MS, 20, 1000, UI_MENU_FLIGHT_SPIKE_MS_DESC, 10, "%.0f");
     opt_choice("TOTK_PASS_CRUMBS", UI_MENU_PASS_CRUMBS, dyn, 3, UI_MENU_PASS_CRUMBS_DESC);   // vk_crumbs.c pass marks
-    static char rec_path[600];   // the recording goes beside the log
-    if (!rec_path[0]) {
-        char dir[512];
-        snprintf(rec_path, sizeof rec_path, "%s/input-record.txt", sysinfo_log_folder(dir, sizeof dir) ? dir : ".");
-    }
-    row_set_or_not("TOTK_INPUT_RECORD", UI_MENU_INPUT_RECORD, UI_MENU_INPUT_RECORD_DESC, rec_path);
-    if (opt_button("##open_log", UI_MENU_OPEN_LOG, UI_MENU_OPEN_LOG_DESC, action_value(log_note, UI_MENU_OPEN_LOG))) {
-        char dir[512];
-        bool ok = sysinfo_log_folder(dir, sizeof dir) && plat_open_folder(dir);
-        if (!ok) action_done(log_note, false);   // success shows as the opened folder
-    }
-    if (opt_button("##copy_info", UI_MENU_COPY_INFO, UI_MENU_COPY_INFO_DESC,
-                   action_value(copy_note, UI_MENU_COPY_INFO_DONE))) {
-        static char text[16384];
-        action_done(copy_note, sysinfo_text(text, sizeof text) > 0 && plat_clipboard_set(text));
+    char dir[512];
+    const bool log_there = sysinfo_log_folder(dir, sizeof dir) != 0;
+    const std::string record = std::string(log_there ? dir : ".") + "/input-record.txt";   // beside the log
+    row_set_or_not("TOTK_INPUT_RECORD", UI_MENU_INPUT_RECORD, UI_MENU_INPUT_RECORD_DESC, record.c_str());
+    if (opt_button("##open_log", UI_MENU_OPEN_LOG, UI_MENU_OPEN_LOG_DESC, action_value(log_note, UI_MENU_OPEN_LOG)) &&
+        !(log_there && plat_open_folder(dir)))
+        action_done(log_note, false);   // a folder that opens says enough
+    if (opt_button("##copy_info", UI_MENU_COPY_INFO, UI_MENU_COPY_INFO_DESC, action_value(copy_note, UI_MENU_COPY_INFO_DONE))) {
+        std::vector<char> report(16384);
+        action_done(copy_note, sysinfo_text(report.data(), report.size()) > 0 && plat_clipboard_set(report.data()));
     }
     bool ask = opt_button("##reset", UI_MENU_RESET, UI_MENU_RESET_DESC);
     opt_end();
@@ -5063,7 +4244,7 @@ static void tab_qol(float scale) {
     opt_toggle("TOTK_HIDE_DIALOGUE_HINT", UI_MENU_HIDE_DIALOGUE_HINT, UI_MENU_HIDE_DIALOGUE_HINT_DESC);
     opt_toggle("TOTK_HIDE_ITEM_SPARKLE", UI_MENU_HIDE_ITEM_SPARKLE, UI_MENU_HIDE_ITEM_SPARKLE_DESC);
 
-    // single HUD elements (romfs.c layout_edit_overlay), applied to the UI layout archive at the next start
+    // single HUD elements (rom_made.c hidden_elements), applied to the UI layout archive at the next start
     opt_group(UI_MENU_GRP_HUD_ELEMENTS);
     opt_toggle("TOTK_HUD_HIDE_CLOCK", UI_MENU_HUD_HIDE_CLOCK, UI_MENU_HUD_HIDE_CLOCK_DESC);
     opt_toggle("TOTK_HUD_HIDE_WEATHER", UI_MENU_HUD_HIDE_WEATHER, UI_MENU_HUD_HIDE_WEATHER_DESC);
@@ -5086,7 +4267,7 @@ static void tab_qol(float scale) {
         opt_toggle("TOTK_ACTOR_WATCHER", UI_MENU_ACTOR_WATCHER, UI_MENU_ACTOR_WATCHER_DESC);
     }
 
-    // popups: the two currencies by patch set (gfx_present.c popup_sets_live), the whole windows by the layout edit
+    // popups: the two currencies by patch set (gfx_present.c patches_follow), the whole windows by the layout edit
     opt_group(UI_MENU_GRP_PICKUP_POPUPS);
     if (rt_patch_set("hide_rupee_popup") >= 0)
         opt_toggle("TOTK_HIDE_RUPEE_POPUP", UI_MENU_HIDE_RUPEE_POPUP, UI_MENU_HIDE_RUPEE_POPUP_DESC);
@@ -5097,7 +4278,7 @@ static void tab_qol(float scale) {
     opt_end();
 }
 
-// Inventory+: every inventory option on one page under one switch (TOTK_INVENTORY_PLUS; cfg.c INVENTORY_MEMBERS reads
+// Inventory+: every inventory option on one page under one switch (TOTK_INVENTORY_PLUS; cfg.c INVENTORY reads
 // them as off while it is off). The rows keep their own settings, so totk.ini files from before the page still apply.
 static void tab_inventory(float scale) {
     opt_begin("##inventory", scale);
@@ -5238,95 +4419,27 @@ static void tab_mods(float scale) {
     opt_toggle("TOTK_MODS_OVERLAY", UI_MENU_MODS_OVERLAY, UI_MENU_MODS_OVERLAY_DESC);
     static std::vector<int> expanded;   // the mods (by id) whose options are listed
     bool mimics_shown = false;
-    int n = mods_count();
+    const int n = mods_count();
     if (!n) opt_text(UI_MENU_MODS_NONE);
+    // Every row says "after restart" once the next start would be another than this one: a switch or a place in the order
+    // can change which mod wins for all of them.
     const char *after = mods_changed() ? menu_text(UI_MENU_AFTER_RESTART) : nullptr;
+    const auto row_id = [](int place) { return "##mod" + std::to_string(place); };
     for (int i = 0; i < n; i++) {
         const ModInfo *m = mods_at(i);
-        char id[32], desc[4096];
-        snprintf(id, sizeof id, "##mod%d", i);
-        char over[2048] = "", other[512] = "";
-        // what it won or lost to another mod, files, data and code alike (the conflict table, as at start)
-        static const UiTextId lost[MOD_PARTS] = {UI_MENU_MODS_OVERRIDDEN, UI_MENU_MODS_DATA_OVERRIDDEN,
-                                                 UI_MENU_MODS_CODE_OVERRIDDEN},
-                              won[MOD_PARTS] = {UI_MENU_MODS_OVERRIDES_FILES, UI_MENU_MODS_OVERRIDES_DATA,
-                                                UI_MENU_MODS_OVERRIDES_CODE};
-        for (int c = 0; c < mods_conflict_count(); c++) {
-            const ModConflict *e = mods_conflict_at(c);
-            bool lose = e->loser == m->id;
-            if (!lose && e->winner != m->id) continue;
-            const ModInfo *them = mods_by_id(lose ? e->winner : e->loser);
-            if (!them) continue;
-            size_t at = strlen(over);
-            if (at) at += (size_t)snprintf(over + at, sizeof over - at, "\n\n");
-            if (at < sizeof over)
-                snprintf(over + at, sizeof over - at, menu_text(lose ? lost[e->part] : won[e->part]), e->count,
-                         them->name);
+        const bool unused = m->enabled && m->problem != MOD_OK;
+        const int did = opt_text_row(row_id(i).c_str(), m->name, menu_text(m->enabled ? UI_MENU_ON : UI_MENU_OFF),
+                                     unused ? menu_text(UI_MENU_MODS_UNUSED) : after, mod_description(*m).c_str(), true);
+        const int step = did == 3 ? -1 : did == 4 ? 1 : 0;   // up, down
+        if (step && i + step >= 0 && i + step < n) {
+            mods_move(i, step);
+            opt_focus_key(row_id(i + step).c_str());   // the cursor goes with it
+            opt_save_soon();
+            continue;   // another mod is in this place now; what belongs under it comes with the next picture
         }
-        if (m->other_version) snprintf(other, sizeof other, menu_text(UI_MENU_MODS_OTHER_VERSION), m->other_version);
-        char cheat[256] = "";
-        if (m->kind & MOD_CHEATS) {   // its cheats as read at start, or the file they come from
-            int count = 0;
-            for (int j = 0; j < cheats_count(); j++)
-                count += !strcmp(cheats_info(j)->mod, m->name) && cheats_info(j)->kind != CHEAT_HEADING;
-            if (count) snprintf(cheat, sizeof cheat, menu_text(UI_MENU_MODS_CHEATS), count);
-            else snprintf(cheat, sizeof cheat, menu_text(UI_MENU_MODS_CHEATS_FILE), cheats_file());
-        }
-        char code[512] = "", problem[768] = "", skipped[512] = "", left[512] = "", plugin[512] = "";
-        if (m->plugin_off[0])   // its plugin's start differed from the build (plugin_init.c)
-            snprintf(plugin, sizeof plugin, menu_text(UI_MENU_MODS_PLUGIN_OFF), m->plugin_off);
-        else if (m->plugin_hooks && m->problem == MOD_OK)
-            snprintf(plugin, sizeof plugin, menu_text(UI_MENU_MODS_PLUGIN_ON), m->plugin_hooks);
-        else if (m->plugin_note[0] && m->problem != MOD_PLUGIN)   // used without its code: the refusal stays visible
-            snprintf(plugin, sizeof plugin, menu_text(UI_MENU_MODS_PLUGIN_REFUSED), m->plugin_file, m->plugin_note);
-        if (m->code[0] && m->problem != MOD_PLUGIN)   // used without its code
-            snprintf(skipped, sizeof skipped, menu_text(UI_MENU_MODS_CODE_SKIPPED), m->code);
-        if (m->unsupported && m->problem != MOD_EXEFS_UNSUPPORTED)
-            snprintf(left, sizeof left, menu_text(UI_MENU_MODS_EXEFS_SKIPPED), m->unsupported, m->note);
-        if (m->nsets && m->overrides[0])
-            snprintf(code, sizeof code, menu_text(UI_MENU_MODS_REPLACES_BUILTIN), m->nsets, m->overrides);
-        else if (m->nsets || m->ndata)
-            snprintf(code, sizeof code, menu_text(UI_MENU_MODS_EXEFS_ON), m->nsets + m->ndata);
-        switch (m->problem) {
-        case MOD_EMPTY: snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_EMPTY)); break;
-        case MOD_PLUGIN:
-            if (m->plugin_note[0]) {   // the build refused its plugin, and says why
-                int n = snprintf(problem, sizeof problem, menu_text(UI_MENU_MODS_PLUGIN_REFUSED), m->plugin_file,
-                                 m->plugin_note);
-                if (n >= 0 && n < (int)sizeof problem)
-                    snprintf(problem + n, sizeof problem - n, " %s", menu_text(UI_MENU_MODS_PLUGIN_STAYS_OFF));
-            } else {
-                snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_SUBSDK));
-            }
-            break;
-        case MOD_EXEFS_LATER: snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_EXEFS_LATER)); break;
-        case MOD_EXEFS_UNSUPPORTED:
-            snprintf(problem, sizeof problem, menu_text(UI_MENU_MODS_EXEFS_UNSUPPORTED), m->note);
-            break;
-        case MOD_EXEFS_OTHER: snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_EXEFS_OTHER)); break;
-        case MOD_BAD_NAME: snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_BAD_NAME)); break;
-        case MOD_MERGE_LATER: snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_MERGE_LATER)); break;
-        case MOD_PARTS_LATER: snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_PARTS_LATER)); break;
-        case MOD_PACKED: snprintf(problem, sizeof problem, "%s", menu_text(UI_MENU_MODS_PACKED)); break;
-        default: break;
-        }
-        int k = snprintf(desc, sizeof desc, menu_text(UI_MENU_MODS_ROW_DESC), m->replaced, m->added);
-        const char *parts[] = {over, other, cheat, code, plugin, skipped, left, problem,
-                               menu_text(UI_MENU_MODS_MOVE_HINT)};
-        for (const char *part : parts)
-            if (*part && k >= 0 && k < (int)sizeof desc) k += snprintf(desc + k, sizeof desc - k, "\n\n%s", part);
-        const char *note = m->enabled && m->problem != MOD_OK ? menu_text(UI_MENU_MODS_UNUSED) : after;
-        int s = opt_text_row(id, m->name, menu_text(m->enabled ? UI_MENU_ON : UI_MENU_OFF), note, desc, true);
-        if (s == 2 || s == -1 || s == 1) {
+        if (did && !step) {
             mods_set_enabled(i, !m->enabled);
             opt_save_soon();
-        } else if ((s == 3 && i > 0) || (s == 4 && i + 1 < n)) {
-            int to = s == 3 ? i - 1 : i + 1;
-            mods_move(i, to - i);
-            snprintf(id, sizeof id, "##mod%d", to);
-            opt_focus_key(id);   // the cursor follows the mod
-            opt_save_soon();
-            continue;   // m is the moved mod's neighbour now; its switch row comes next frame
         }
         // A mod's TKMM options fold under one "Configure" row, so a long option list does not push the other mods
         // down; a choice of one in a group says so, the others are switches.
@@ -5363,15 +4476,16 @@ static void tab_mods(float scale) {
                 mods_select_option(i, -1))
                 opt_save_soon();
         }
-        // under a mod with code the port cannot run (a code module, an ExeFS patch file it cannot apply): its switch
-        // "use without its code"; mods_without_code = 1 holds it on for every mod
-        if (m->code[0] || m->unsupported) {
-            char nid[32], label[320];
-            snprintf(nid, sizeof nid, "##modnc%d", i);
+        // A mod whose code the port cannot run is off as a whole. This switch uses its other files all the same;
+        // TOTK_MODS_WITHOUT_CODE does that for every mod, and then there is nothing to switch here.
+        if (m->unsupported || m->code[0]) {
+            const bool for_all = cfg_bool("TOTK_MODS_WITHOUT_CODE") != 0;
+            char label[320];
             snprintf(label, sizeof label, menu_text(UI_MENU_MODS_WITHOUT_CODE), m->name);
-            bool all = cfg_bool("TOTK_MODS_WITHOUT_CODE") != 0;
-            if (all) opt_disable_next(UI_MENU_MODS_WITHOUT_CODE_ALL);
-            if (opt_toggle_text(nid, label, menu_text(UI_MENU_MODS_WITHOUT_CODE_DESC), all || m->no_code) && !all) {
+            if (for_all) opt_disable_next(UI_MENU_MODS_WITHOUT_CODE_ALL);
+            const bool pressed = opt_toggle_text(("##modnc" + std::to_string(i)).c_str(), label,
+                                                 menu_text(UI_MENU_MODS_WITHOUT_CODE_DESC), for_all || m->no_code);
+            if (pressed && !for_all) {
                 mods_set_no_code(i, !m->no_code);
                 opt_save_soon();
             }
@@ -5546,7 +4660,7 @@ static void tab_texpacks(float scale) {
 
     opt_group(UI_MENU_TP_MEMORY_GROUP);
     opt_text(UI_MENU_TP_MEMORY_NOTE);
-    // What this start asked of the texture heap against what it got (resolution.c res_tex_heap_status): a pack that
+    // What this start asked of the texture heap against what it got (heap_growth.c res_tex_heap_status): a pack that
     // gets less than it asks for runs out of room in play, and the game answers with its Blood Moon over and over.
     {
         uint64_t asked = 0, given = 0;
@@ -5705,7 +4819,8 @@ static void quit_confirm(float scale) {
 // How many pages the menu test hook goes through.
 static int menu_pages(void) { return (int)kDock.size(); }
 
-// a changed setting still waits for its write to totk.ini (opt_save_tick) or for its folders to start (folders_tick)
+// Something still has to be done after the menu closes: write totk.ini (opt_save_tick, matl_save_tick) or start on the
+// folders of the next start (folders_tick).
 static int g_save_pending;
 
 // When a 1440p copy of the 4K pack is done (texpacks.c scale_main), the 4K pack is switched off once and totk.ini
@@ -5727,39 +4842,7 @@ static void menu_texpacks_frame(void) {
     g_save_pending = 1;   // closed menu: written on the next frame; open: by opt_save_tick
 }
 
-// ---- the performance overlay (TOTK_PERF_OVERLAY), in the top right corner. "fps": the frame rate over the presents of
-// the last half second. "full": a panel of perfmon.c's numbers: the machine's load and temperatures, the frame rate and
-// frame times with a graph, the render thread's waits and the picture chain. Off, it costs a cfg_version load per present.
-static unsigned g_perf_ver = ~0u;
-static int g_perf_mode;                  // 0 off, 1 fps, 2 full
-static std::atomic<int> g_perf_save;     // F10 changed the mode: totk.ini is written on the present thread
-static uint64_t g_perf_last_ns, g_perf_win_ns, g_perf_max_ns;
-static int g_perf_frames;
-static char g_perf_text[96];
-static float g_perf_bottom;   // where this frame's performance overlay ends (perf_draw), 0 none: the mods list goes under it
-
-// Frame generation shows more pictures than the game draws (vk_backend.c present_pair): the presents a second over the
-// last half second while it runs, else 0. The overlay's frame counts stay the frames the game drew. (PR #1089's
-// shown_tick, by xellow78-lgtm.)
-static double g_shown_fps;
-
-static void shown_tick(uint64_t now) {
-    static uint64_t t0, n0;
-    uint64_t n = gfx_presents_shown();
-    int live = gfx_frame_gen_live();
-    if (!live || !t0 || now - t0 > 2000000000ull) {
-        t0 = now, n0 = n;
-        if (!live) g_shown_fps = 0;
-    } else if (now - t0 >= 500000000ull) {
-        g_shown_fps = (double)(n - n0) * 1e9 / (double)(now - t0);
-        t0 = now, n0 = n;
-    }
-}
-
-static int perf_mode_of(const char *s) {
-    return !strcmp(s, "pipeline") ? 3 : !strcmp(s, "full") ? 2 : !strcmp(s, "fps") ? 1 : 0;
-}
-
+#include "ui/menu_perf.inc"
 extern "C" void menu_perf_cycle(void) {
     static const char *const modes[] = {"off", "fps", "full", "pipeline"};
     cfg_set("TOTK_PERF_OVERLAY", modes[(perf_mode_of(cfg_value("TOTK_PERF_OVERLAY")) + 1) % 4]);
@@ -5799,269 +4882,6 @@ extern "C" void menu_problem_report(void) {
     int was_open = menu_is_open();
     if (was_open) set_open(0);
     problem_report_request(was_open);
-}
-
-// The device the game renders on, for perfmon's GPU counters (by LUID), NVML (by name) and ADL (by PCI bus, else
-// name); once, before full mode.
-static void perf_gpu_once(const MenuTarget *t) {
-    static bool done;
-    if (done) return;
-    done = true;
-    uint32_t ne = 0;
-    vkEnumerateDeviceExtensionProperties(t->phys, NULL, &ne, NULL);
-    VkExtensionProperties *ep = (VkExtensionProperties *)calloc(ne ? ne : 1, sizeof *ep);
-    bool has_bus = false;
-    if (ep && vkEnumerateDeviceExtensionProperties(t->phys, NULL, &ne, ep) >= 0)
-        for (uint32_t i = 0; i < ne && !has_bus; i++) has_bus = !strcmp(ep[i].extensionName, VK_EXT_PCI_BUS_INFO_EXTENSION_NAME);
-    free(ep);
-    VkPhysicalDevicePCIBusInfoPropertiesEXT bus = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PCI_BUS_INFO_PROPERTIES_EXT};
-    VkPhysicalDeviceIDProperties id = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES, has_bus ? &bus : nullptr};
-    VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &id};
-    vkGetPhysicalDeviceProperties2(t->phys, &p2);
-    VkPhysicalDeviceMemoryProperties mp;
-    vkGetPhysicalDeviceMemoryProperties(t->phys, &mp);
-    uint64_t vram = 0;
-    for (uint32_t h = 0; h < mp.memoryHeapCount; h++)
-        if (mp.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) vram += mp.memoryHeaps[h].size;
-    perfmon_set_gpu(p2.properties.deviceName, id.deviceLUIDValid ? id.deviceLUID : NULL, has_bus ? (int)bus.pciBus : -1,
-                    (float)(vram >> 20));
-}
-
-static void perf_tick(uint64_t now, const MenuTarget *t) {
-    if (cfg_set_version() != g_perf_ver) {
-        g_perf_ver = cfg_set_version();
-        int m = perf_mode_of(cfg_value("TOTK_PERF_OVERLAY"));
-        if (m != g_perf_mode) {
-            g_perf_last_ns = 0, g_perf_text[0] = 0;
-            if (m >= 2) perf_gpu_once(t);
-            perfmon_mode(m >= 2 ? 2 : m);
-            vk_prof_set_enabled(m == 3);
-        }
-        g_perf_mode = m;
-    }
-    if (g_perf_mode) shown_tick(now);
-    if (g_perf_mode != 1) return;
-    uint64_t d = now - g_perf_last_ns;
-    if (!g_perf_last_ns || d > 2000000000ull) {   // first frame, or a stall the window should not average in
-        g_perf_win_ns = g_perf_max_ns = 0;
-        g_perf_frames = 0;
-    } else {
-        g_perf_win_ns += d;
-        g_perf_frames++;
-        if (d > g_perf_max_ns) g_perf_max_ns = d;
-        if (g_perf_win_ns >= 500000000ull) {
-            double drawn = g_perf_frames * 1e9 / g_perf_win_ns;
-            if (g_shown_fps > 0) snprintf(g_perf_text, sizeof g_perf_text, menu_text(UI_PERF_LINE_FPS_GEN), drawn, g_shown_fps);
-            else snprintf(g_perf_text, sizeof g_perf_text, menu_text(UI_PERF_LINE_FPS), drawn);
-            g_perf_win_ns = g_perf_max_ns = 0;
-            g_perf_frames = 0;
-        }
-    }
-    g_perf_last_ns = now;
-}
-
-// The panel keeps its width while the numbers change: every column is as wide as the widest text it can show, measured
-// on samples of 8s (Roboto's digits share one width), and the numbers are right-aligned in it.
-struct PerfCol { UiTextId fmt; float sample; };
-
-static float perf_text_w(UiTextId fmt, float v) {
-    char b[64];
-    snprintf(b, sizeof b, menu_text(fmt), v);
-    return ImGui::CalcTextSize(b).x;
-}
-
-// A fixed column as wide as the widest of the formats (with their samples) and labels given.
-static void perf_column(const char *id, const PerfCol *cols, int n, const UiTextId *labels = nullptr, int nl = 0) {
-    float w = ImGui::CalcTextSize(menu_text(UI_MENU_OV_NONE)).x;
-    for (int i = 0; i < n; i++) w = fmaxf(w, perf_text_w(cols[i].fmt, cols[i].sample));
-    for (int i = 0; i < nl; i++) w = fmaxf(w, ImGui::CalcTextSize(menu_text(labels[i])).x);
-    ImGui::TableSetupColumn(id, ImGuiTableColumnFlags_WidthFixed, w);
-}
-
-static void perf_right(const char *s, bool dim) {
-    float pad = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(s).x;
-    if (pad > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
-    if (dim) ImGui::TextDisabled("%s", s);
-    else ImGui::TextUnformatted(s);
-}
-
-// One cell of the full panel's table: fmt (a catalog format, one number) with v, or "-" when the machine gives none.
-static void perf_cell(UiTextId fmt, float v) {
-    ImGui::TableNextColumn();
-    if (v < 0) return perf_right(menu_text(UI_MENU_OV_NONE), true);
-    char b[64];
-    snprintf(b, sizeof b, menu_text(fmt), v);
-    perf_right(b, false);
-}
-
-static void perf_label(UiTextId label, const ImVec4 &c) {
-    ImGui::TableNextColumn();
-    ImGui::TextColored(c, "%s", menu_text(label));
-}
-
-static float perf_gb(float mb) { return mb < 0 ? -1 : mb / 1024; }
-
-// The picture lines: the window, the game image the present shows and the 3D scene it holds (resolution.c), the
-// temporal upscaler that scales the scene (vk_dlaa.c) with its mode, how the present scales the image to the window
-// (gfx_present.c, the last present), the frame limit, the presentation mode in use and, with frame generation, the
-// pictures shown a second.
-static void perf_picture(const MenuTarget *t, const ImVec4 &c) {
-    unsigned out[2], scene[2];
-    res_sizes(out, scene);
-    char v[8][64];
-    snprintf(v[0], sizeof v[0], menu_text(UI_MENU_OV_FMT_SIZE), t->width, t->height);
-    snprintf(v[1], sizeof v[1], menu_text(UI_MENU_OV_FMT_SIZE), (unsigned)t->image_w, (unsigned)t->image_h);
-    snprintf(v[2], sizeof v[2], menu_text(UI_MENU_OV_FMT_SCENE), scene[0], scene[1], scene[0] * 100.0 / out[0]);
-    if (t->scaler == 2) {
-        int s = cfg_int("TOTK_SHARPNESS");
-        snprintf(v[3], sizeof v[3], menu_text(UI_MENU_OV_FMT_FSR), s < 0 ? 0 : s > 100 ? 100 : s);
-    } else {
-        // FSR enlarges only (vk_fsr_record): an image larger than the window is shrunk by the blit even with FSR selected
-        int down = t->scaler == 1 && !strcmp(cfg_value("TOTK_UPSCALER"), "fsr") &&
-                   (t->image_w > (int)t->width || t->image_h > (int)t->height);
-        snprintf(v[3], sizeof v[3], "%s",
-                 menu_text(down ? UI_MENU_OV_SCALE_DOWN : t->scaler ? UI_MENU_OV_SCALE_BILINEAR : UI_MENU_OV_SCALE_NONE));
-    }
-    double hz = frame_step_limit_hz();
-    snprintf(v[4], sizeof v[4], "%s", menu_text(UI_MENU_OV_NONE));
-    if (hz > 0) snprintf(v[4], sizeof v[4], menu_text(UI_MENU_OV_FPS), hz);
-    const char *pm = present_name(gfx_window_present_mode());
-    snprintf(v[5], sizeof v[5], "%s", pm ? pm : menu_text(UI_MENU_OV_NONE));
-    // the temporal upscaler that ran (vk_dlaa.c: it ran and has not failed) and its mode, after the scene it scales; the
-    // line is left out while none runs, so the overlay without one has the same lines as before the setting existed
-    int up = vk_upscaler_running();
-    if (up) {
-        const char *m = cfg_value("TOTK_DLSS");
-        UiTextId mt = !strcmp(m, "quality")             ? UI_MENU_DLSS_QUALITY
-                    : !strcmp(m, "balanced")            ? UI_MENU_DLSS_BALANCED
-                    : !strcmp(m, "performance")         ? UI_MENU_DLSS_PERFORMANCE
-                    : !strcmp(m, "ultra_performance") ? UI_MENU_DLSS_ULTRA
-                                                        : UI_MENU_DLSS_DLAA;
-        snprintf(v[6], sizeof v[6], "%s, %s",
-                 menu_text(up == UPSCALER_TAA    ? UI_MENU_SCENE_UPSCALER_TAA
-                           : up == UPSCALER_FSR4 ? UI_MENU_SCENE_UPSCALER_FSR4
-                           : up == UPSCALER_FSR3 ? UI_MENU_SCENE_UPSCALER_FSR3
-                                                 : UI_MENU_SCENE_UPSCALER_DLSS),
-                 menu_text(mt));
-    }
-    // with frame generation: the pictures shown a second, of which the FPS row above counts the ones the game drew
-    if (g_shown_fps > 0) snprintf(v[7], sizeof v[7], menu_text(UI_MENU_OV_FPS), g_shown_fps);
-    static const UiTextId labels[8] = {UI_MENU_OV_WINDOW, UI_MENU_OV_OUTPUT,  UI_MENU_OV_SCENE,    UI_MENU_OV_SCALING,
-                                       UI_MENU_OV_LIMIT,  UI_MENU_OV_PRESENT, UI_MENU_OV_UPSCALER, UI_MENU_OV_SHOWN};
-    int order[8], n = 0;
-    order[n++] = 0, order[n++] = 1, order[n++] = 2;
-    if (up) order[n++] = 6;
-    order[n++] = 3, order[n++] = 4, order[n++] = 5;
-    if (g_shown_fps > 0) order[n++] = 7;
-    if (!ImGui::BeginTable("##perfp", 2, ImGuiTableFlags_SizingFixedFit)) return;
-    float vw = 0;
-    for (int i = 0; i < n; i++) vw = fmaxf(vw, ImGui::CalcTextSize(v[order[i]]).x);
-    ImGui::TableSetupColumn("##p0", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("##p1", ImGuiTableColumnFlags_WidthFixed, vw);
-    for (int i = 0; i < n; i++) {
-        perf_label(labels[order[i]], c);
-        ImGui::TableNextColumn();
-        perf_right(v[order[i]], false);
-    }
-    ImGui::EndTable();
-}
-
-static void perf_full_draw(const MenuTarget *t, float scale) {
-    float w = (float)t->width;
-    PerfStats s;
-    perfmon_snapshot(&s);
-    ImGui::SetNextWindowPos(ImVec2(w - 12 * scale, 12 * scale), ImGuiCond_Always, ImVec2(1, 0));
-    ImGui::SetNextWindowBgAlpha(0.55f);
-    ImGui::Begin("##perf", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
-                                        ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
-                                        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
-    // under the menu while it is open (the settings stay readable), else over everything
-    if (g_open.load(std::memory_order_relaxed)) ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
-    else ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
-    ImGui::SetWindowFontScale(0.75f);
-    const ImVec4 gpu_c(0.45f, 0.80f, 0.55f, 1), cpu_c(0.40f, 0.65f, 0.95f, 1), ram_c(0.85f, 0.55f, 0.80f, 1),
-        fps_c(0.92f, 0.93f, 0.95f, 1), wait_c(0.87f, 0.58f, 0.30f, 1), pic_c(0.58f, 0.68f, 0.92f, 1);
-    // the port version and the game update first, so a screenshot in a bug report carries both; formatted once per
-    // menu language
-    static char ver[96];
-    static const char *ver_fmt;
-    if (ver_fmt != menu_text(UI_MENU_VERSION)) {
-        ver_fmt = menu_text(UI_MENU_VERSION);
-        char game[16];
-        snprintf(game, sizeof game, "%d.%d.%d", rt_game_version / 100, rt_game_version / 10 % 10, rt_game_version % 10);
-        snprintf(ver, sizeof ver, ver_fmt, rt_port_label, game);
-    }
-    ImGui::TextDisabled("%s", ver);
-    if (ImGui::BeginTable("##perft", 4, ImGuiTableFlags_SizingFixedFit)) {
-        static const UiTextId labels[] = {UI_MENU_OV_GPU, UI_MENU_OV_VRAM, UI_MENU_OV_CPU, UI_MENU_OV_RAM,
-                                          UI_MENU_OV_FPS_LABEL, UI_MENU_OV_FRAME_LABEL};
-        static const PerfCol c1[] = {{UI_MENU_OV_FMT_PCT, 100}, {UI_MENU_OV_FMT_GB, 888.8f}, {UI_MENU_OV_FMT_FPS, 888},
-                                     {UI_MENU_OV_FRAME_MS, 888.8f}};
-        static const PerfCol c2[] = {{UI_MENU_OV_FMT_TEMP, 188}, {UI_MENU_OV_FMT_GB_OF, 888.8f}, {UI_MENU_OV_LOW1, 888},
-                                     {UI_MENU_OV_MAX_MS, 8888.8f}};
-        static const PerfCol c3[] = {{UI_MENU_OV_FMT_POWER, 888}, {UI_MENU_OV_FMT_MHZ, 8888}, {UI_MENU_OV_GAME_PCT, 100},
-                                     {UI_MENU_OV_GAME_GB, 888.8f}, {UI_MENU_OV_LOW01, 888}};
-        perf_column("##c0", nullptr, 0, labels, 6);
-        perf_column("##c1", c1, 4);
-        perf_column("##c2", c2, 4);
-        perf_column("##c3", c3, 5);
-        perf_label(UI_MENU_OV_GPU, gpu_c);
-        perf_cell(UI_MENU_OV_FMT_PCT, s.gpu_pct);
-        perf_cell(UI_MENU_OV_FMT_TEMP, s.gpu_temp_c);
-        perf_cell(UI_MENU_OV_FMT_POWER, s.gpu_power_w);
-        perf_label(UI_MENU_OV_VRAM, gpu_c);
-        perf_cell(UI_MENU_OV_FMT_GB, perf_gb(s.vram_used_mb));
-        perf_cell(UI_MENU_OV_FMT_GB_OF, perf_gb(s.vram_total_mb));
-        perf_cell(UI_MENU_OV_FMT_MHZ, s.gpu_clock_mhz);
-        perf_label(UI_MENU_OV_CPU, cpu_c);
-        perf_cell(UI_MENU_OV_FMT_PCT, s.cpu_total_pct);
-        perf_cell(UI_MENU_OV_FMT_TEMP, s.cpu_temp_c);
-        perf_cell(UI_MENU_OV_GAME_PCT, s.cpu_game_pct);
-        perf_label(UI_MENU_OV_RAM, ram_c);
-        perf_cell(UI_MENU_OV_FMT_GB, perf_gb(s.ram_used_mb));
-        perf_cell(UI_MENU_OV_FMT_GB_OF, perf_gb(s.ram_total_mb));
-        perf_cell(UI_MENU_OV_GAME_GB, perf_gb(s.ram_game_mb));
-        ImGui::TableNextRow(ImGuiTableRowFlags_None, 6 * scale);   // a gap between the machine and the frames
-        // the frames: the rate over the last second with the lows over the last ten seconds, then the frame times
-        perf_label(UI_MENU_OV_FPS_LABEL, fps_c);
-        perf_cell(UI_MENU_OV_FMT_FPS, s.fps);
-        perf_cell(UI_MENU_OV_LOW1, s.low1_fps);
-        perf_cell(UI_MENU_OV_LOW01, s.low01_fps);
-        perf_label(UI_MENU_OV_FRAME_LABEL, fps_c);
-        perf_cell(UI_MENU_OV_FRAME_MS, s.frame_ms_avg);
-        perf_cell(UI_MENU_OV_MAX_MS, s.frame_ms_max);
-        ImGui::TableNextColumn();
-        ImGui::EndTable();
-    }
-    float top = s.frame_ms_max > 40 ? s.frame_ms_max : 40;
-    // as wide as the panel the tables size; the plot does not count toward that width, so the panel can still shrink
-    ImGuiWindow *win = ImGui::GetCurrentWindow();
-    float max_x = win->DC.CursorMaxPos.x;
-    ImGui::PlotLines("##ft", s.frame_ms, PERF_HISTORY, 0, nullptr, 0, top, ImVec2(-FLT_MIN, 44 * scale));
-    win->DC.CursorMaxPos.x = max_x;
-    // per frame, averaged over the last half second; the labels' column stretches, so the numbers end at the panel's
-    // right edge, and the table still asks for no more than its widest label and number
-    if (ImGui::BeginTable("##perfw", 2, ImGuiTableFlags_SizingFixedFit)) {
-        static const PerfCol c1[] = {{UI_MENU_OV_FMT_MS, 888.88f}, {UI_MENU_OV_PER_FRAME, 888.8f}};
-        ImGui::TableSetupColumn("##w0", ImGuiTableColumnFlags_WidthStretch);
-        perf_column("##w1", c1, 2);
-        perf_label(UI_MENU_OV_REPLAY, wait_c);
-        perf_cell(UI_MENU_OV_FMT_MS, s.replay_ms);
-        perf_label(UI_MENU_OV_GPU_TIME, wait_c);
-        perf_cell(UI_MENU_OV_FMT_MS, s.gpu_ms);
-        perf_label(UI_MENU_OV_PIPE_WAIT, wait_c);
-        perf_cell(UI_MENU_OV_FMT_MS, s.pipe_wait_ms);
-        perf_label(UI_MENU_OV_SHADER_WAIT, wait_c);
-        perf_cell(UI_MENU_OV_FMT_MS, s.xlate_ms);
-        perf_label(UI_MENU_OV_TEX_UPLOADS, wait_c);
-        perf_cell(UI_MENU_OV_PER_FRAME, s.tex_uploads);
-        ImGui::EndTable();
-    }
-    perf_picture(t, pic_c);
-    if (s.gpu_name[0]) ImGui::TextDisabled("%s", s.gpu_name);
-    if (s.cpu_name[0]) ImGui::TextDisabled("%s", s.cpu_name);
-    g_perf_bottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
-    ImGui::End();
 }
 
 static ImU32 prof_bar_col(float ms) {
@@ -6176,7 +4996,7 @@ static void perf_pipeline_draw(const MenuTarget *t, float scale) {
     ImGui::Begin("##perf_pipe", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                              ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
                                              ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
-    if (g_open.load(std::memory_order_relaxed)) ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
+    if (menu_is_open()) ImGui::BringWindowToDisplayBack(ImGui::GetCurrentWindow());
     else ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
     ImGui::SetWindowFontScale(fscale);
 
@@ -6324,88 +5144,6 @@ static void perf_pipeline_draw(const MenuTarget *t, float scale) {
     ImGui::PopStyleVar(3);
 }
 
-static void perf_draw(const MenuTarget *t, float scale) {
-    g_perf_bottom = 0;
-    if (g_perf_mode == 3) return perf_pipeline_draw(t, scale);
-    if (g_perf_mode == 2) return perf_full_draw(t, scale);
-    float w = (float)t->width;
-    if (!g_perf_mode || !g_perf_text[0]) return;
-    // with the menu open: under its window
-    ImDrawList *dl = g_open.load(std::memory_order_relaxed) ? ImGui::GetBackgroundDrawList() : ImGui::GetForegroundDrawList();
-    ImVec2 sz = ImGui::CalcTextSize(g_perf_text);
-    float pad = 6 * scale;
-    ImVec2 p(w - 12 * scale - sz.x - pad * 2, 12 * scale);   // the top right corner: the game's HUD leaves it empty
-    dl->AddRectFilled(p, ImVec2(p.x + sz.x + pad * 2, p.y + sz.y + pad * 2), IM_COL32(0, 0, 0, 150), 4 * scale);
-    dl->AddText(ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, 235), g_perf_text);
-    g_perf_bottom = p.y + sz.y + pad * 2;
-}
-
-// ---- a toast: one short line of ui_text at the top centre of the picture, over the game, for a few seconds and fading
-// out in its last half second (quick save's "Game saved", quicksave.c). Any thread sets it; the overlay draws it.
-static std::atomic<int> g_toast_text{-1};
-static std::atomic<uint64_t> g_toast_until{0};
-static std::atomic<bool> g_toast_has_value{false};
-static std::atomic<double> g_toast_value{0.0};   // formatted into the text when g_toast_has_value (menu_toast_value)
-static PlatMutex g_toast_name_lock = PLAT_MUTEX_INIT;
-static char g_toast_name[128];                   // formatted into the text when not empty (menu_toast_name)
-static void toast_set_name(const char *name) {
-    plat_mutex_lock(&g_toast_name_lock);
-    snprintf(g_toast_name, sizeof g_toast_name, "%s", name);
-    plat_mutex_unlock(&g_toast_name_lock);
-}
-extern "C" void menu_toast_name(int text, const char *name, int ms) {
-    toast_set_name(name);
-    g_toast_until.store(plat_now_ns() + (uint64_t)(ms > 0 ? ms : 1) * 1000000ull, std::memory_order_relaxed);
-    g_toast_has_value.store(false, std::memory_order_relaxed);
-    g_toast_text.store(text, std::memory_order_release);
-}
-extern "C" void menu_toast(int text, int ms) {
-    toast_set_name("");
-    g_toast_until.store(plat_now_ns() + (uint64_t)(ms > 0 ? ms : 1) * 1000000ull, std::memory_order_relaxed);
-    g_toast_has_value.store(false, std::memory_order_relaxed);
-    g_toast_text.store(text, std::memory_order_release);
-}
-extern "C" void menu_toast_value(int text, double value, int ms) {
-    toast_set_name("");
-    g_toast_until.store(plat_now_ns() + (uint64_t)(ms > 0 ? ms : 1) * 1000000ull, std::memory_order_relaxed);
-    g_toast_value.store(value, std::memory_order_relaxed);
-    g_toast_has_value.store(true, std::memory_order_relaxed);
-    g_toast_text.store(text, std::memory_order_release);
-}
-
-static bool toast_live(void) {
-    return g_toast_text.load(std::memory_order_acquire) >= 0 &&
-           plat_now_ns() < g_toast_until.load(std::memory_order_relaxed);
-}
-
-static void toast_draw(const MenuTarget *t, float scale) {
-    int id = g_toast_text.load(std::memory_order_acquire);
-    uint64_t now = plat_now_ns(), until = g_toast_until.load(std::memory_order_relaxed);
-    if (id < 0 || id >= UI_TEXT_COUNT || now >= until) return;
-    double left_ms = (until - now) / 1e6;
-    float a = left_ms < 500 ? (float)(left_ms / 500) : 1.0f;
-    const char *text = ui_text((UiTextId)id);
-    char formatted[256], name[128];
-    plat_mutex_lock(&g_toast_name_lock);
-    snprintf(name, sizeof name, "%s", g_toast_name);
-    plat_mutex_unlock(&g_toast_name_lock);
-    if (name[0]) {
-        snprintf(formatted, sizeof formatted, text, name);
-        text = formatted;
-    } else if (g_toast_has_value.load(std::memory_order_relaxed)) {
-        snprintf(formatted, sizeof formatted, text, g_toast_value.load(std::memory_order_relaxed));
-        text = formatted;
-    }
-    ImDrawList *dl = ImGui::GetForegroundDrawList();
-    ImFont *font = ImGui::GetFont();
-    float size = ImGui::GetFontSize() * 1.25f, pad = 10 * scale;
-    ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0, text);
-    ImVec2 p((t->width - sz.x) / 2 - pad, 48 * scale);   // under the top edge, between the hearts and the corner
-    ImVec2 q(p.x + sz.x + 2 * pad, p.y + sz.y + 2 * pad);
-    dl->AddRectFilled(p, q, IM_COL32(0, 0, 0, (int)(160 * a)), 6 * scale);
-    dl->AddText(font, size, ImVec2(p.x + pad, p.y + pad), IM_COL32(255, 255, 255, (int)(240 * a)), text);
-}
-
 // ---- framing help while the free camera flies: the guide lines of TOTK_FREECAM_GUIDES and, with a crop set, the part
 // of the picture a photo keeps (screenshot.c), the rest darkened. Never in the photo itself, clean or not.
 static bool guides_live(void) {
@@ -6414,7 +5152,7 @@ static bool guides_live(void) {
 }
 
 static void guides_draw(const MenuTarget *t, float scale) {
-    if (g_open.load(std::memory_order_relaxed) || !guides_live()) return;
+    if (menu_is_open() || !guides_live()) return;
     float r[4] = {0, 0, 1, 1};
     gfx_picture_rect(r);
     int w = (int)(r[2] * t->width + 0.5f), h = (int)(r[3] * t->height + 0.5f), cut[4];
@@ -6452,7 +5190,7 @@ static void guides_draw(const MenuTarget *t, float scale) {
 // MODS_OVERLAY_MS of world time after a save loaded (frame_step_world_us), the top right corner lists the switched-on
 // mods in load order, top first, so a player sees at once whether a mod took. Timed by the world clock rather than
 // from the first frame, so a slow boot cannot use up the time before the title shows. A mod in
-// use shows the RomFS files it serves (romfs.c counts, as the Mods tab's rows do); a switched-on mod the scan left off
+// use shows the RomFS files it serves (rom_mods.c counts, as the Mods tab's rows do); a switched-on mod the scan left off
 // (ModInfo.problem, the reason is on its Mods tab row) is listed in amber. Switched-off mods are not listed. It reads
 // mods_at every frame it shows, which is the state at start until the menu edits it, and the menu hides it while open.
 // Under the performance overlay when that is on, which shares the corner. Fades out in its last second.
@@ -6465,7 +5203,7 @@ static bool mods_overlay_live(void) {
 }
 
 static void mods_overlay_draw(const MenuTarget *t, float scale) {
-    if (g_open.load(std::memory_order_relaxed) || !mods_overlay_live()) return;
+    if (menu_is_open() || !mods_overlay_live()) return;
     int64_t world = frame_step_world_us();
     double left_ms = world < 0 ? MODS_OVERLAY_MS : MODS_OVERLAY_MS - world / 1e3;
     float a = left_ms < 1000 ? (float)(left_ms / 1000) : 1.0f;
@@ -7095,6 +5833,47 @@ static void map_chests_draw(const MenuTarget *t) {
     dl->PopClipRect();
 }
 
+// The material view's legend at the right edge: the colours on the picture now, each with its material and what that does.
+// Under the menu's windows, which stand on the left.
+static bool matl_legend_live(void) { return vk_matlayer_debug_kinds() >= 0; }
+
+static void matl_legend_draw(const MenuTarget *t, float scale) {
+    const int kinds = vk_matlayer_debug_kinds();
+    if (kinds < 0) return;
+    struct Row { char name[96]; const char *look; ImU32 color; } rows[VK_MATL_KIND_HAIR];
+    ImFont *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize() * 0.8f, small = size * 0.8f, pad = 10 * scale, box = size * 1.3f, gap = 7 * scale;
+    const char *title = menu_text(UI_MENU_MATL_LEGEND), *none = menu_text(UI_MENU_MATL_LEGEND_NONE);
+    float w = font->CalcTextSizeA(size, FLT_MAX, 0, title).x;
+    int n = 0;
+    for (int k = 1; k <= VK_MATL_KIND_HAIR; k++) {
+        const int kind = k % VK_MATL_KIND_HAIR;
+        if (!(kinds >> kind & 1)) continue;
+        Row &r = rows[n++];
+        matl_color_name(kind, r.name, sizeof r.name);
+        r.look = matl_look_text(kind);
+        r.color = vk_matlayer_debug_color(kind);
+        w = std::max(w, box + gap + std::max(font->CalcTextSizeA(size, FLT_MAX, 0, r.name).x,
+                                             font->CalcTextSizeA(small, FLT_MAX, 0, r.look).x));
+    }
+    if (!n) w = std::max(w, font->CalcTextSizeA(small, FLT_MAX, 0, none).x);
+    const float line = size + small, h = size + gap + (n ? n * (line + gap) - gap : small);
+    const float x = t->width - w - pad - 24 * scale;
+    float y = std::max(pad, (t->height - h) / 2);
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    dl->AddRectFilled(ImVec2(x - pad, y - pad), ImVec2(x + w + pad, y + h + pad), IM_COL32(0, 0, 0, 190), 6 * scale);
+    dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 255, 255, 255), title);
+    y += size + gap;
+    if (!n) dl->AddText(font, small, ImVec2(x, y), IM_COL32(200, 200, 200, 255), none);
+    for (int i = 0; i < n; i++, y += line + gap) {
+        const ImVec2 a(x, y + (line - box) / 2), b(x + box, a.y + box);
+        dl->AddRectFilled(a, b, rows[i].color, 3 * scale);
+        dl->AddRect(a, b, IM_COL32(255, 255, 255, 120), 3 * scale, 0, scale);   // the dark colours stand out from the panel
+        dl->AddText(font, size, ImVec2(b.x + gap, y), IM_COL32(255, 255, 255, 235), rows[i].name);
+        dl->AddText(font, small, ImVec2(b.x + gap, y + size), IM_COL32(200, 200, 200, 235), rows[i].look);
+    }
+}
+
 static void coords_draw(float scale) {
     if (!coords_live()) return;
     static float xyz[3];
@@ -7118,64 +5897,42 @@ static void coords_draw(float scale) {
 static const MenuTarget *g_target;
 const MenuTarget *menu_target(void) { return g_target; }
 
-extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
-    *shot = NULL;
-    g_target = t;
-    coords_feed_tick();   // runs with every present, whether or not anything is drawn
-    update_tick();   // the toast when a background update download is ready
-    cheats_frame(frame);   // the data cheats and the buttons of the cheats that need them held
-    native_cheats_frame();   // the port's own switches: a setting changed outside the menu, followed
-    menu_texpacks_frame();
-    if (!g_test.parsed) test_parse();
-    if (g_test.next_set < g_test.n_sets && frame >= g_test.sets[g_test.next_set].frame) test_apply_sets(frame);
-    if (g_perf_save.exchange(0)) cfg_save();
-    perf_tick(plat_now_ns(), t);
-    amiibo_tick();
-    autobuild_tick();   // the Autobuild test hooks (TOTK_TEST_AUTOBUILD)
-    actor_page_tick();
-    outfits_tick();   // an outfit card under way
-    qol_apply();
-    bool open = g_open.load(std::memory_order_relaxed);
-    int coop_shown = coop_menu_overlay_begin();   // ui/coop_overlay.cpp: names, messages or a panel to draw
-    if (!open) {
-        // closed: the last change goes to totk.ini now, and the folders it needs start being made
-        if (g_save_pending) g_save_pending = opt_save_tick(1) | folders_tick(true) | matl_save_tick(1);
-        if (g_test.at && !g_test.opened && frame >= g_test.at) {
-            g_test.opened = frame;
-            g_test.page = 0;
-            g_tab_request = 0;
-            if (const char *row = cfg_get("TOTK_MENU_TEST_FOCUS")) opt_focus_key(row);
-            set_open(1);
-            open = true;
-        } else if (!g_perf_mode && !coop_shown && !toast_live() && !coords_live() && !m1_durability_frames() && !armor_overlay_live() &&
-                   !inv_armor_tab() && !inv_armor_pins() && !mods_overlay_live() && !guides_live() && !path_overlay_live() && !flight_overlay_live() && !map_chests_live() && !armor_effects_live() &&
-                   !game_hud_live() && !screenshot_card()) {
-            layout_edit_stop();
-            return 0;
+// The test script's own pictures: the last one of a page is saved (*shot), then the next page opens, then the searches,
+// then the menu closes.
+static void test_turn_page(uint64_t frame, const char **shot) {
+    if (!g_test.page_ends(frame)) return;
+    static std::string path;   // the present path reads it after this frame
+    const char *dir = cfg_get("TOTK_MENU_TEST_DIR");
+    path = std::string(dir ? dir : ".") + "/menu-test-" + std::to_string(frame) + "-" + std::to_string(g_test.page) + ".png";
+    *shot = path.c_str();
+    std::vector<std::string> searches;
+    if (const char *q = cfg_get("TOTK_MENU_TEST_QUERY"))
+        for (const char *end; *q; q = *end ? end + 1 : end) {
+            end = q + strcspn(q, "|");
+            searches.emplace_back(q, end);
         }
+    const int next = ++g_test.page - menu_pages();   // from 0: the searches
+    if (next < 0) {
+        g_tab_request = g_test.page;
+        if (const char *row = cfg_get("TOTK_MENU_TEST_FOCUS")) opt_focus_key(row);
+    } else if (next < (int)searches.size()) {
+        snprintf(g_query, sizeof g_query, "%s", searches[next].c_str());
+    } else {
+        g_test.page = -1;
+        g_query[0] = 0;
+        set_open(0);   // the next frame lays out nothing
     }
-    if (g_failed_flag()) {
-        set_open(0);
-        return 0;
-    }
-    uint64_t t0 = plat_now_ns();
-    if (!g_ctx_ok) make_context();
-    float scale = menu_scale(t->height);
-    // Check if amiibo page requested font rebuild (e.g., after refreshing directory with new files)
-    bool amiibo_rebuild = amiibo_check_font_rebuild();
-    // The atlas also follows the menu language: fonts_up merges that language's system font first, so its glyphs win
-    // on the code points two fonts share; and the base font follows TOTK_MENU_FONT (g_font_file records the file the
-    // atlas was built for, a refused one included, so a bad file does not rebuild every frame). A string compare per
-    // menu frame; the game's frame path never gets here.
-    const char *font_cfg = cfg_value("TOTK_MENU_FONT");
-    if (!font_cfg) font_cfg = "";
-    bool font_stale = g_font_scale != scale || strcmp(g_font_lang, menu_text_lang()) != 0 ||
-                      strcmp(g_font_file, font_cfg) != 0;
-    if (!vk_up(t) || ((font_stale || amiibo_rebuild) && !fonts_up(scale))) {
+}
+
+// Everything a picture of the menu needs before its first row: Dear ImGui, its Vulkan side, glyphs and a style that fit
+// the window. After a failure the menu stays closed for good; the game goes on without it.
+static bool ready_to_draw(const MenuTarget *t, float scale) {
+    if (!ImGui::GetCurrentContext()) start_imgui();
+    const bool new_names = amiibo_check_font_rebuild();   // the amiibo page found files whose names may need more glyphs
+    if (!menu_backend_up(*t) || ((new_names || menu_fonts_stale(scale)) && !menu_fonts_build(scale))) {
         rt_log("menu: Dear ImGui Vulkan back end set-up failed; the menu stays closed");
-        g_failed.store(1);
-        set_open(0);
-        return 0;
+        menu_give_up();
+        return false;
     }
     int theme = menu_theme_current();
     // The custom theme draws from TOTK_MENU_COLORS, which the colour rows edit in place: rebuild the style whenever
@@ -7184,47 +5941,98 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (g_style_scale != scale || g_style_theme != theme ||
         (theme == MENU_THEME_CUSTOM && g_style_cfg_ver != cfg_ver)) {
         style_init(g_base_style, theme);
-        ImGui::GetStyle() = g_base_style;
-        ImGui::GetStyle().ScaleAllSizes(scale);
+        ImGuiStyle sized = g_base_style;
+        sized.ScaleAllSizes(scale);
+        ImGui::GetStyle() = sized;
         g_style_scale = scale;
         g_style_theme = theme;
         g_style_cfg_ver = cfg_ver;
     }
-    list_gpus(t->instance);
+    return true;
+}
+
+// What the menu costs the present path, in the log once per 600 pictures: layout and recording.
+static uint64_t g_cost_ns;
+struct CostOf {
+    const uint64_t since = plat_now_ns();
+    ~CostOf() { g_cost_ns += plat_now_ns() - since; }
+};
+
+extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const char **shot) {
+    *shot = nullptr;
+    g_target = t;
+    coords_feed_tick();   // runs with every present, whether or not anything is drawn
+    update_tick();   // the toast when a background update download is ready
+    cheats_frame(frame);   // cheats that write data, and those that wait for a button
+    native_cheats_frame();   // the port's own switches: a setting changed outside the menu, followed
+    menu_texpacks_frame();
+    test_read_once();
+    test_apply_sets(frame);
+    if (g_perf_save.exchange(0)) cfg_save();
+    perf_tick(plat_now_ns(), t);
+    amiibo_tick();
+    autobuild_tick();   // the Autobuild test hooks (TOTK_TEST_AUTOBUILD)
+    actor_page_tick();
+    outfits_tick();   // an outfit card under way
+    qol_apply();
+    bool open = menu_is_open();
+    int coop_shown = coop_menu_overlay_begin();   // ui/coop_overlay.cpp: names, messages or a panel to draw
+    if (!open) {
+        if (g_save_pending) g_save_pending = opt_save_tick(1) | folders_tick(true) | matl_save_tick(1);
+        if (g_test.at && !g_test.opened && frame >= g_test.at) {
+            g_test.opened = frame;
+            g_tab_request = g_test.page = 0;
+            if (const char *row = cfg_get("TOTK_MENU_TEST_FOCUS")) opt_focus_key(row);
+            set_open(1);
+            open = true;
+        } else if (!g_perf_mode && !coop_shown && !toast_live() && !coords_live() && !m1_durability_frames() && !armor_overlay_live() &&
+                   !inv_armor_tab() && !inv_armor_pins() && !mods_overlay_live() && !guides_live() && !path_overlay_live() && !flight_overlay_live() && !map_chests_live() && !armor_effects_live() &&
+                   !game_hud_live() && !matl_legend_live() && !screenshot_card()) {
+            layout_edit_stop();
+            return 0;
+        }
+    }
+    if (menu_gave_up()) {
+        set_open(0);
+        return 0;
+    }
+    const CostOf layout;
+    const float scale = menu_scale(t->height);
+    if (!ready_to_draw(t, scale)) return 0;
     ImGuiIO &io = ImGui::GetIO();
-    int reset = g_reset.exchange(0);
-    if (reset) {
+    io.DisplaySize = ImVec2((float)t->width, (float)t->height);
+    static uint64_t last_layout;
+    const bool fresh = menu_open_changed();
+    if (fresh) {   // what was held, open or running before has nothing to do with this time
+        last_layout = 0;
+        g_modal = false;
         io.ClearInputKeys();
         io.ClearInputMouse();
-        g_last_ns = 0;
+        if (!ImGui::GetCurrentContext()->OpenPopupStack.empty()) ImGui::ClosePopupToLevel(0, false);
         if (g_tab_request >= 0) g_focus_page = g_tab_request;   // opening on a given tab: its first row has the cursor
         else opt_focus_restore();   // reopening: the cursor and the scroll stay where the player left them
-        if (GImGui->OpenPopupStack.Size) ImGui::ClosePopupToLevel(0, false);   // a confirmation left open on closing
-        g_modal = false;
     }
-    io.DisplaySize = ImVec2((float)t->width, (float)t->height);
-    double dt = g_last_ns ? (t0 - g_last_ns) / 1e9 : 1 / 60.0;
-    io.DeltaTime = (float)(dt < 1e-4 ? 1e-4 : dt > 0.1 ? 0.1 : dt);
-    g_last_ns = t0;
+    // A picture that took long (a loading screen) counts as a tenth of a second, so nothing held repeats many times over.
+    const double passed = last_layout ? (double)(layout.since - last_layout) / 1e9 : 1.0 / 60;
+    io.DeltaTime = (float)std::clamp(passed, 0.0001, 0.1);
+    last_layout = layout.since;
     static bool typed;   // a chat message is typed over the game: the keyboard is its own
     bool typing = !open && coop_chat_typing();
     if (typing != typed) typed = typing, io.ClearInputKeys();
     if (typing) {
-        drain_events(io);
+        menu_input_feed(io);
     } else if (!open) {   // the overlay alone: no input reaches ImGui
     } else if (g_test.page < 0) {
-        drain_events(io);
-        pad_events(io, reset);
-    } else {   // the test hook's pages: the user's input in a background test window must not change settings
-        plat_mutex_lock(&ev_lock);
-        ev_n = 0;
-        plat_mutex_unlock(&ev_lock);
+        menu_input_feed(io);
+        menu_input_feed_pad(io, fresh);
+    } else {   // the script's pages: a hand on the mouse meanwhile must not change a setting
+        menu_input_drop();
         test_keys_frame(io);
         if (g_test_page >= 0) g_tab_request = g_test_page, g_test_page = -1;
     }
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();
-    int folders_wait = open ? folders_tick(false) : 0;   // before the rows, whose notes it sets
+    const bool folders_wait = open && folders_tick(false);   // before the rows, which show how it goes
     if (!open) layout_edit_stop();
     if (open && layout_edit_on()) {   // the layout editor in the menu's place: the game's own menu stays in full view
         if (!layout_edit_frame(scale)) set_open(0);
@@ -7236,6 +6044,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     flight_overlay_draw(t, scale);
     game_hud_draw(t, scale);   // behind the menu: enemy health, stamina and the like
     guides_draw(t, scale);   // under the other overlays
+    matl_legend_draw(t, scale);
     coop_menu_overlay_draw(t->width, t->height, scale, shot);
     perf_draw(t, scale);
     mods_overlay_draw(t, scale);
@@ -7252,39 +6061,16 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (g_inv_list.frame == ImGui::GetFrameCount()) ImGui::GetDrawData()->AddDrawList(g_inv_list.list);
     if (open && !layout_edit_on()) dock_hide(ImGui::GetDrawData());
     if (open) g_save_pending = opt_save_tick(0) | folders_wait | matl_save_tick(0);
-    g_cost_ns += plat_now_ns() - t0;
     if (g_prof_shot_req) {
         g_prof_shot_req = 0;
         *shot = g_prof_shot_path;
     }
-    if (g_test.page >= 0 && frame >= g_test.opened + g_test.per_page * (uint64_t)(g_test.page + 1)) {
-        static char path[512];   // this frame's image goes to a file; then the next tab, or the menu closes
-        const char *dir = cfg_get("TOTK_MENU_TEST_DIR");
-        snprintf(path, sizeof path, "%s/menu-test-%llu-%d.png", dir ? dir : ".", (unsigned long long)frame, g_test.page);
-        *shot = path;
-        // TOTK_MENU_TEST_QUERY=<words>[|<words>...]: after the pages, one more shot per query, of its search results
-        const char *queries = cfg_get("TOTK_MENU_TEST_QUERY");
-        int nq = 0;
-        for (const char *q = queries; q && *q; nq++) q = strchr(q, '|') ? strchr(q, '|') + 1 : q + strlen(q);
-        if (++g_test.page == menu_pages() + nq) {
-            g_test.page = -1;
-            g_query[0] = 0;
-            set_open(0);   // the next frame lays out nothing
-        } else if (g_test.page < menu_pages()) {
-            g_tab_request = g_test.page;
-            if (const char *row = cfg_get("TOTK_MENU_TEST_FOCUS")) opt_focus_key(row);
-        } else {
-            const char *q = queries;
-            for (int i = menu_pages(); i < g_test.page; i++) q = strchr(q, '|') + 1;
-            snprintf(g_query, sizeof g_query, "%.*s", (int)strcspn(q, "|"), q);
-        }
-    }
+    test_turn_page(frame, shot);
     return ImGui::GetDrawData()->TotalVtxCount > 0;
 }
-
 extern "C" int menu_overlay_photo(void) {
     const PhotoList &l = screenshot_card() ? g_card_list : g_inv_list;
-    return g_ctx_ok && g_vk_ok && l.list && l.frame == ImGui::GetFrameCount() && l.list->VtxBuffer.Size > 0;
+    return menu_backend_ready() && l.list && l.frame == ImGui::GetFrameCount() && l.list->VtxBuffer.Size > 0;
 }
 
 // A second set of vertex buffers in this frame: the back end has four (vk_up), enough for two frames in flight.
@@ -7302,11 +6088,13 @@ extern "C" void menu_overlay_photo_draw(VkCommandBuffer cb) {
 }
 
 extern "C" void menu_overlay_draw(VkCommandBuffer cb) {
-    uint64_t t0 = plat_now_ns();
-    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cb);
-    g_cost_ns += plat_now_ns() - t0;
-    if (++g_cost_frames == 600) {
-        rt_log("menu: %.3f ms CPU per open frame (layout and recording, mean of 600)", g_cost_ns / 600 / 1e6);
-        g_cost_ns = g_cost_frames = 0;
+    {
+        const CostOf recording;
+        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cb);
     }
+    static int pictures;
+    if (++pictures < 600) return;
+    rt_log("menu: %.3f ms CPU per open frame (layout and recording, mean of 600)", (double)g_cost_ns / 1e6 / pictures);
+    pictures = 0;
+    g_cost_ns = 0;
 }

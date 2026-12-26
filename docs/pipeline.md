@@ -246,7 +246,7 @@ chunked replay's scan and the job runner.
 | Normals kept (`VK_JOB_WET_KEEP`) | right before the composite, while surfaces are wet | the bed seen through the water | the copy of the normals `vk_wet.c` reads at the scene stage |
 | Scene stage (`VK_JOB_SCENE_FX`) | right after the composite | opaque geometry, lit | the rows of `stages[]` in `vk_scene.c`: MSAA edge resolve, hardware ray tracing, ambient occlusion, placed lights, screen-space reflections and GI, wet surfaces, depth of field |
 | Late stage (`VK_JOB_SCENE_LATE`) | at the first pass of the bloom chain | the finished scene: sky, water, transparents | the rows of `late[]` in `vk_scene.c`: volumetric fog, particles, adaptive exposure, light beams, sun rays, motion blur (with moving objects it asks `vk_dlaa.c` for the frame's motion vectors, which are then made here) |
-| Scaling | where the game scales the scene | | DLSS, FSR and TAA (`vk_dlaa.c`) |
+| Scaling | where the game scales the scene | | DLSS, FSR and TAA (`upscaler.c`, at the point `vk_dlaa.c` finds) |
 | Tonemap | the game's tonemap draw | | HDR tonemap swap, the colour grade's stand-in |
 | Before the HUD | when the tonemap's pass ends | the tonemapped picture | colour grade stage 2 with the film look (SDR only), then the rows of `rows[]` in `vk_post.c`: depth effects, watercolor, sharpening (SDR and HDR; the last two wait for the upscaler's picture when it comes after the tonemap) |
 | Over the picture | when the tonemap's pass ends, after the grade and `vk_post.c`; over the upscaler's output where that runs later | the graded picture | rain on the lens (`vk_rain_lens.c`) |
@@ -264,7 +264,7 @@ Below native (a scene smaller than the output: a DLSS or FSR mode, or the game's
 at the scene size before the scaling pass, on 1.2.1 and 1.4.3 alike (frame dumps at DLSS Quality, 2560x1440, Hateno
 hill, issue 317): the tonemap (fragment shader `38c57aecdb73d1b8`) writes a scratch target of the scene's size and the
 FXAA (`74315e0de33fa4ec`) draws it back into the light target without depth, which the upscaler then reads. While an
-upscaler scales, or with `fxaa = 0`, that FXAA draw gets a plain copy in its place (`vk_dlaa.c` `vk_dlaa_skip_draw`).
+upscaler scales, or with `fxaa = 0`, that FXAA draw gets a plain copy in its place (`game_fxaa.c` `vk_dlaa_skip_draw`).
 
 A job carries what its stage may read (`VkExecJob` in `runtime/vk_exec.h`): the scene colour, the linear and hardware
 depth, albedo, normal, object classes, the lighting target, the environment cube when it is fresh, the shadow cascades
@@ -279,7 +279,7 @@ depth, albedo, normal, object classes, the lighting target, the environment cube
 3. A uniform row that is not named: add it to `vk_frame.h` and the tables above.
 4. Give it a profiler scope (`runtime/vk_prof.h`, `SCOPE_META` in `vk_prof.c`) and measure it with
    `perf_overlay = pipeline`: the `vk_prof: at exit` lines give its average and peak.
-5. The setting: `runtime/cfg.c` (`known[]` in strcmp order, the section map, the defaults), `runtime/ui/menu.cpp`,
+5. The setting: one row in `runtime/cfg_table.c`, `runtime/ui/menu.cpp`,
    `runtime/ui_text.c` and `.h`, `totk.ini.example`, a cost note in `runtime/ui/gfx_costs.h` (only for a setting on a
    Graphics tab), then `python tools/menu_map.py --write docs/settings-menu.md`.
 6. An effect that reads the smoothness (slot 3 alpha) treats painted character surfaces as rough: where slot 0 marks a

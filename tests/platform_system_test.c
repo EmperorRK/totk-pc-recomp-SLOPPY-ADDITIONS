@@ -1,6 +1,9 @@
 // Stress test of the platform layer's processes, pipes and system information. Usage and exit codes as
 // platform_sync_test.c; tests/platform_test.py runs it, also with planted faults. It starts itself as its children, in
 // the way that the environment variable PLATFORM_CHILD or the first argument names. "show" prints what the system says.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE   // RTLD_NEXT
+#endif
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +15,9 @@
 #define write_out(p, n) _write(1, p, n)
 #else
 #include <dirent.h>
+#include <dlfcn.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -360,6 +365,14 @@ static int file_is(const char *path, const char *want, double seconds) {
         plat_inc64(&progress);
     }
 }
+#ifndef _WIN32
+// In the place of the library's: no thread starts while no_threads is set
+static volatile int32_t no_threads;
+int pthread_create(pthread_t *t, const pthread_attr_t *with, void *(*fn)(void *), void *arg) {
+    typedef int (*Create)(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+    return no_threads ? EAGAIN : ((Create)dlsym(RTLD_NEXT, "pthread_create"))(t, with, fn, arg);
+}
+#endif
 static void test_spawn(void) {
     char me[PLAT_PATH_MAX], folder[PLAT_PATH_MAX], note[PLAT_PATH_MAX + 40];
     full_self(me, sizeof me);
@@ -387,8 +400,15 @@ static void test_spawn(void) {
     const char *missing[] = {"no/such/program", NULL}, *none[] = {NULL}, *good[] = {me, "code", "0", NULL};
     CHECK(!plat_spawn(missing, folder) && !plat_spawn(none, folder) && !plat_spawn(good, "no such folder"), "started nothing");
 #ifndef _WIN32
+    // Nobody could ask for its status: then it must not start
+    snprintf(note, sizeof note, "%s/orphan", folder);
+    const char *orphan[] = {me, "write", note, NULL};
+    plat_xchg32(&no_threads, 1);
+    int started = plat_spawn(orphan, folder);
+    plat_xchg32(&no_threads, 0);
+    CHECK(!started, "started without a thread that waits for it");
     for (int i = 0; i < 200 && unasked_children(); i++) plat_sleep_ms(10);
-    CHECK(!unasked_children(), "an ended child stays in the process table");
+    CHECK(!unasked_children() && !plat_file_exists(note), "an ended child stays in the process table");
 #endif
     // the restart: the second waits for the first, which holds the lock
     const char *restart[] = {me, "restart", folder, NULL};

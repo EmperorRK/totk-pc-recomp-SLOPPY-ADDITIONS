@@ -790,18 +790,10 @@ const char *const text_nl[UI_TEXT_COUNT] = {
                                          "grote mistige vlakken niet meer een beeld lang donkerder of lichter terwijl "
                                          "de camera beweegt. Uit: DLSS schat de belichting zelf, zoals voorheen. "
                                          "Werkt meteen.",
-    [UI_MENU_BIND_SKIP] = "Herhaalde bindingen overslaan",
-    [UI_MENU_BIND_SKIP_DESC] = "Bespaart CPU-tijd per tekenopdracht: ongewijzigde resourcekoppelingen worden niet "
-                               "opnieuw opgebouwd. Zet het alleen uit om te testen of het een grafisch probleem "
-                               "veroorzaakt.",
     [UI_MENU_SHADER_MEMO] = "Shadergeheugen",
     [UI_MENU_SHADER_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: de shaders van een opdracht worden onthouden "
                                  "tot het spel ze wisselt. Zet het alleen uit om te testen of het een grafisch "
                                  "probleem veroorzaakt.",
-    [UI_MENU_PIPE_MEMO] = "Pipelinegeheugen",
-    [UI_MENU_PIPE_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: de pipeline van de vorige opdracht wordt "
-                               "hergebruikt zolang de toestand gelijk blijft. Zet het alleen uit om te testen of het "
-                               "een grafisch probleem veroorzaakt.",
     [UI_MENU_TEX_MEMO] = "Geheugen textuurbindingen",
     [UI_MENU_TEX_MEMO_DESC] = "Bespaart CPU-tijd per tekenopdracht: textuurkoppelingen worden tussen opdrachten "
                               "onthouden. Zet het alleen uit om te testen of het een grafisch probleem veroorzaakt.",
@@ -809,10 +801,6 @@ const char *const text_nl[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Bespaart CPU-tijd per tekenopdracht: resourcekoppelingen gaan in een vooraf "
                                    "klaargezette vorm naar het stuurprogramma (Vulkan-descriptorsjablonen). Zet het "
                                    "alleen uit om te testen of het een grafisch probleem veroorzaakt.",
-    [UI_MENU_PUSH_SKIP] = "Herhaalde push descriptors overslaan",
-    [UI_MENU_PUSH_SKIP_DESC] = "Bespaart CPU-tijd per tekenopdracht: een opdracht stuurt haar resourcekoppelingen "
-                               "(push descriptors) niet opnieuw als ze niet veranderd zijn. Zet het alleen uit om te "
-                               "testen of het een grafisch probleem veroorzaakt.",
     [UI_MENU_SPLIT_DRAWS] = "Vroege GPU-indiening",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Dient GPU-werk tussen passen in delen in, elke N draws, zodat de GPU eerder begint; "
                                  "0 zet het uit.",
@@ -4071,15 +4059,9 @@ const char *const text_vi[UI_TEXT_COUNT] = {
                                          "khung hình: trong cảnh tối (Depths) các vùng sương lớn không còn tối hoặc sáng đi "
                                          "một khung hình khi camera di chuyển. Tắt: DLSS tự ước lượng phơi sáng, như trước. "
                                          "Áp dụng ngay.",
-    [UI_MENU_BIND_SKIP] = "Bỏ qua liên kết lặp lại",
-    [UI_MENU_BIND_SKIP_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: các liên kết tài nguyên không đổi sẽ không dựng "
-                               "lại. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_SHADER_MEMO] = "Ghi nhớ bộ đổ bóng",
     [UI_MENU_SHADER_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: shader của lần vẽ được ghi nhớ cho tới khi game "
                                  "đổi chúng. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
-    [UI_MENU_PIPE_MEMO] = "Ghi nhớ đường ống",
-    [UI_MENU_PIPE_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: pipeline của lần vẽ trước được dùng lại khi trạng "
-                               "thái lặp lại. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_TEX_MEMO] = "Ghi nhớ liên kết họa tiết",
     [UI_MENU_TEX_MEMO_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: liên kết texture được ghi nhớ giữa các lần vẽ. Chỉ "
                               "tắt để thử xem nó có gây lỗi hình ảnh không.",
@@ -4087,9 +4069,6 @@ const char *const text_vi[UI_TEXT_COUNT] = {
     [UI_MENU_DESC_TEMPLATE_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: liên kết tài nguyên được đưa cho driver theo "
                                    "bố cục chuẩn bị trước (Vulkan descriptor template). Chỉ tắt để thử xem nó có gây "
                                    "lỗi hình ảnh không.",
-    [UI_MENU_PUSH_SKIP] = "Bỏ qua push descriptor lặp lại",
-    [UI_MENU_PUSH_SKIP_DESC] = "Tiết kiệm thời gian CPU mỗi lần vẽ: lần vẽ không gửi lại liên kết tài nguyên (push "
-                               "descriptor) nếu chúng không đổi. Chỉ tắt để thử xem nó có gây lỗi hình ảnh không.",
     [UI_MENU_SPLIT_DRAWS] = "Gửi GPU sớm",
     [UI_MENU_SPLIT_DRAWS_DESC] = "Gửi công việc GPU theo từng phần sau mỗi N lệnh vẽ giữa các lượt vẽ để GPU bắt đầu sớm hơn; 0 là tắt.",
     [UI_MENU_VK_VALIDATION] = "Lớp kiểm tra",

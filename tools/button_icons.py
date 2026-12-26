@@ -367,37 +367,40 @@ def playstation_icons(g: FontCutouts, adv: dict[int, int], layout: str = 'ninten
     return out
 
 
+def _ini_keys(ini_text: str) -> dict[str, list[str]]:
+    """The keyboard and mouse keys each ``bind_`` line of a settings file names, by button.
+
+    The last line of a button that says anything counts.
+    """
+    found: dict[str, list[str]] = {}
+    for line in ini_text.lstrip('\ufeff').splitlines():
+        setting, _, value = line.partition('=')
+        button = setting.strip().upper().removeprefix('TOTK_')
+        value = value.strip()
+        if value[:1] == value[-1:] == '"' and len(value) > 1:
+            value = value[1:-1]
+        if not button.startswith('BIND_') or not value:
+            continue
+        inputs = [part.strip().lower() for part in value.split(',')]
+        keys = [part.removeprefix('key:').strip() for part in inputs if part.startswith('key:')]
+        found[button.removeprefix('BIND_')] = [key for key in keys if key not in ('', 'default')]
+    return found
+
+
 def pc_binds(ini_text: str | None = None, text: bool = False) -> dict[str, str]:
-    """Resolve effective keyboard/mouse bindings from ``totk.ini`` over defaults."""
-    binds = dict(PC_BINDS)
-    if text:
-        binds.update(PC_TEXT_KEYS)
-    raw_lines: dict[str, str] = {}
-    for line in (ini_text or '').lstrip('\ufeff').splitlines():
-        m = re.match(r'^\s*(?:totk_)?bind_(\w+)\s*=(.*)$', line, re.IGNORECASE)
-        if not m:
-            continue
-        val = m.group(2).strip()
-        if len(val) >= 2 and val[0] == val[-1] == '"':
-            val = val[1:-1]
-        if val:
-            raw_lines[m.group(1).upper()] = val
-    for action, val in raw_lines.items():
-        if action not in binds:
-            continue
-        keys = [
-            tok.strip()[4:].strip().lower()
-            for tok in val.split(',')
-            if tok.strip().lower().startswith('key:')
-        ]
-        keys = [k for k in keys if k != 'default']
-        if text and action in PC_TEXT_KEYS:
-            non_mouse = [k for k in keys if not k.startswith('mouse_')]
-            if non_mouse:
-                keys = non_mouse
-        if keys:
-            binds[action] = keys[0]
-    return binds
+    """The one key to show for each button: the player's first, else the usual one.
+
+    ``text`` asks for the prompts inside sentences. There a button of PC_TEXT_KEYS shows a
+    keyboard key when it has one, also if a mouse button comes first.
+    """
+    typed = PC_TEXT_KEYS if text else {}
+    shown = {**PC_BINDS, **typed}
+    for button, keys in _ini_keys(ini_text or '').items():
+        if button in typed:
+            keys = sorted(keys, key=lambda name: name.startswith('mouse_'))
+        if button in shown and keys:
+            shown[button] = keys[0]
+    return shown
 
 
 def font_advances(blob: bytes) -> dict[int, int]:
@@ -407,11 +410,52 @@ def font_advances(blob: bytes) -> dict[int, int]:
     return {cp: hmtx[name][0] for cp, name in tt.getBestCmap().items()}
 
 
+def _cap_text(key: str) -> str:
+    """What is printed on the cap of ``key``."""
+    return PC_LABELS.get(key) or key.upper()
+
+
 def pc_letter(key: str) -> str:
-    """Return the single character shown inside the action-prompt diamond for ``key``."""
-    if key in PC_LETTER_LABELS:
-        return PC_LETTER_LABELS[key]
-    return PC_LABELS.get(key, key.upper())[0]
+    """The one character that stands for ``key`` inside the action-prompt diamond."""
+    return PC_LETTER_LABELS.get(key) or _cap_text(key)[0]
+
+
+def _space_picture(pen, g: FontCutouts, x: float, y: float, w: float, h: float) -> None:
+    """The bracket of a space bar, cut out of the cap at (x, y) of size w by h."""
+    left, right = x + w * 0.22, x + w - w * 0.22
+    low, high = y + h * 0.36, y + h * 0.60
+    line = h * 0.09
+    _draw_poly(ReverseContourPen(pen), [
+        (left, low), (right, low), (right, high), (right - line, high),
+        (right - line, low + line), (left + line, low + line), (left + line, high), (left, high),
+    ])
+
+
+def _shift_picture(pen, g: FontCutouts, x: float, y: float, w: float, h: float) -> None:
+    """An arrow up with the word SHIFT below it, cut out of the cap at (x, y) of size w by h."""
+    middle, foot = x + w * 0.5, y + h * 0.46
+    head, stem, wing = foot + h * 0.18, w * 0.09, w * 0.20
+    _draw_poly(ReverseContourPen(pen), [
+        (middle - stem, foot), (middle + stem, foot), (middle + stem, head),
+        (middle + wing, head), (middle, y + h * 0.86), (middle - wing, head), (middle - stem, head),
+    ])
+    g.cut_text(pen, 'SHIFT', middle, y + h * 0.25, h * 0.21, w * 0.84)
+
+
+# Keys that show a picture instead of their name.
+PC_PICTURES = {'space': _space_picture, 'lshift': _shift_picture, 'rshift': _shift_picture}
+# Height of the name on a cap, as a part of the cap, by the number of letters; longer ones get the last.
+PC_NAME_HEIGHTS = (0.52, 0.36, 0.26)
+
+# The arrows beside the mouse: how the arrow that points up is turned (its new x and y axes),
+# and where it stands, in steps to the side of the mouse and in units of height.
+MOUSE_ARROW = ((-1.0, -0.6), (1.0, -0.6), (0.0, 0.8))
+MOUSE_ARROWS = {
+    'up': ((1, 0), (0, 1), 1, 110.0),
+    'down': ((-1, 0), (0, -1), 1, -110.0),
+    'left': ((0, 1), (-1, 0), -1, 0.0),
+    'right': ((0, -1), (1, 0), 1, 0.0),
+}
 
 
 def pc_icons(g: FontCutouts, adv: dict[int, int], binds: dict[str, str] = PC_BINDS) -> dict[int, tuple[int, object]]:
@@ -457,43 +501,18 @@ def pc_icons(g: FontCutouts, adv: dict[int, int], binds: dict[str, str] = PC_BIN
                              cx + h * 0.06, split_y + h * 0.36, h * 0.06)
 
     def draw_keycap(pen, x0: float, y0: float, x1: float, y1: float, key: str) -> None:
+        wide, high = x1 - x0, y1 - y0
+        middle = (x0 + x1) * 0.5, (y0 + y1) * 0.5
         if key in PC_MOUSE:
-            draw_mouse(pen, (x0 + x1) * 0.5, y0, y1, key[6:])
-            return
-        w, h = x1 - x0, y1 - y0
-        _draw_round_rect(pen, x0, y0, x1, y1, min(w, h) * 0.18)
-        if key == 'space':
-            t = h * 0.09
-            bx0, bx1 = x0 + w * 0.22, x1 - w * 0.22
-            by0, by1 = y0 + h * 0.36, y0 + h * 0.60
-            _draw_poly(ReverseContourPen(pen), [
-                (bx0, by0), (bx1, by0), (bx1, by1), (bx1 - t, by1),
-                (bx1 - t, by0 + t), (bx0 + t, by0 + t), (bx0 + t, by1), (bx0, by1),
-            ])
-            return
-        if key in ('lshift', 'rshift'):
-            cx = (x0 + x1) * 0.5
-            base_y, tip_y = y0 + h * 0.46, y0 + h * 0.86
-            neck_y = base_y + h * 0.18
-            hw, sw = w * 0.20, w * 0.09
-            _draw_poly(ReverseContourPen(pen), [
-                (cx - sw, base_y), (cx + sw, base_y), (cx + sw, neck_y),
-                (cx + hw, neck_y), (cx, tip_y), (cx - hw, neck_y), (cx - sw, neck_y),
-            ])
-            g.cut_text(pen, 'SHIFT', cx, y0 + h * 0.25, h * 0.21, w * 0.84)
-            return
-        label = PC_LABELS.get(key, key.upper())
-        cap = h * (0.52 if len(label) == 1 else 0.36 if len(label) == 2 else 0.26)
-        g.cut_text(pen, label, (x0 + x1) * 0.5, (y0 + y1) * 0.5, cap, w * 0.74)
-
-    def draw_arrow(pen, cx: float, cy: float, direction: str, s: float) -> None:
-        tris = {
-            'up': [(cx - s, cy - s * 0.6), (cx + s, cy - s * 0.6), (cx, cy + s * 0.8)],
-            'down': [(cx + s, cy + s * 0.6), (cx - s, cy + s * 0.6), (cx, cy - s * 0.8)],
-            'left': [(cx + s * 0.6, cy - s), (cx + s * 0.6, cy + s), (cx - s * 0.8, cy)],
-            'right': [(cx - s * 0.6, cy + s), (cx - s * 0.6, cy - s), (cx + s * 0.8, cy)],
-        }
-        _draw_poly(pen, tris[direction])
+            draw_mouse(pen, middle[0], y0, y1, key.removeprefix('mouse_'))
+        else:
+            _draw_round_rect(pen, x0, y0, x1, y1, min(wide, high) * 0.18)
+            if key in PC_PICTURES:
+                PC_PICTURES[key](pen, g, x0, y0, wide, high)
+            else:
+                name = _cap_text(key)
+                size = PC_NAME_HEIGHTS[min(len(name), len(PC_NAME_HEIGHTS)) - 1]
+                g.cut_text(pen, name, *middle, high * size, wide * 0.74)
 
     def single_key(key: str, advance: int):
         def draw(pen) -> None:
@@ -517,17 +536,16 @@ def pc_icons(g: FontCutouts, adv: dict[int, int], binds: dict[str, str] = PC_BIN
         return advance, draw
 
     def mouse_motion(advance: int, *dirs: str):
+        middle, size = advance * 0.5, 52.0
+        low, high = GLYPH_BOTTOM + 30.0, GLYPH_TOP - 30.0
+        beside = (high - low) * 0.33 + 70.0
+
         def draw(pen) -> None:
-            draw_mouse(pen, advance * 0.5, GLYPH_BOTTOM + 30.0, GLYPH_TOP - 30.0)
-            dx = (GLYPH_TOP - GLYPH_BOTTOM - 60.0) * 0.33 + 70.0
-            anchors = {
-                'up': (advance * 0.5 + dx, GLYPH_CY + 110.0),
-                'down': (advance * 0.5 + dx, GLYPH_CY - 110.0),
-                'left': (advance * 0.5 - dx, GLYPH_CY),
-                'right': (advance * 0.5 + dx, GLYPH_CY),
-            }
-            for d in dirs:
-                draw_arrow(pen, *anchors[d], d, 52.0)
+            draw_mouse(pen, middle, low, high)
+            for way in dirs:
+                (xx, xy), (yx, yy), side, up = MOUSE_ARROWS[way]
+                _draw_poly(pen, [(middle + side * beside + (x * xx + y * yx) * size,
+                                  GLYPH_CY + up + (x * xy + y * yy) * size) for x, y in MOUSE_ARROW])
         return advance, draw
 
     lu, ll, ld, lr = binds['LSTICK_UP'], binds['LSTICK_LEFT'], binds['LSTICK_DOWN'], binds['LSTICK_RIGHT']
@@ -570,40 +588,35 @@ def pc_icons(g: FontCutouts, adv: dict[int, int], binds: dict[str, str] = PC_BIN
 # ---- CFF OpenType rewriting ----
 
 def redraw_font(otf: bytes, icons: dict[int, tuple[int, object]], swaps=()) -> bytes:
-    """Swap glyph pairs in ``swaps`` and draw replacement CFF charstrings for ``icons``."""
-    tt = TTFont(io.BytesIO(otf), recalcTimestamp=False)
-    if tt['head'].unitsPerEm != 1000:
-        raise AssertionError(f'expected 1000-unit em, found {tt["head"].unitsPerEm}')
-    cff = tt['CFF '].cff
-    top = cff.topDictIndex[0]
-    if hasattr(top, 'ROS'):
+    """The font with the glyph pairs in ``swaps`` exchanged and then ``icons`` drawn over theirs."""
+    font = TTFont(io.BytesIO(otf), recalcTimestamp=False)
+    if (em := font['head'].unitsPerEm) != 1000:
+        raise AssertionError(f'expected 1000-unit em, found {em}')
+    outlines = font['CFF '].cff
+    face = outlines.topDictIndex[0]
+    if hasattr(face, 'ROS'):
         raise AssertionError('CID-keyed CFF fonts are not supported')
-    charstrings = top.CharStrings
-    private = top.Private
-    hmtx = tt['hmtx']
-    cmap = tt.getBestCmap()
-    nominal = getattr(private, 'nominalWidthX', 0)
+    names = font.getBestCmap()
+    tables = face.CharStrings, font['hmtx']   # what a glyph consists of: its outline, its width and left edge
 
-    for cp_a, cp_b in swaps:
-        ga, gb = cmap[cp_a], cmap[cp_b]
-        charstrings[ga], charstrings[gb] = charstrings[gb], charstrings[ga]
-        hmtx[ga], hmtx[gb] = hmtx[gb], hmtx[ga]
+    for pair in swaps:
+        one, other = (names[code] for code in pair)
+        for table in tables:
+            table[one], table[other] = table[other], table[one]
 
-    for cp, (advance, draw_fn) in icons.items():
-        pen = T2CharStringPen(advance - nominal, None)
-        draw_fn(pen)
-        charstrings[cmap[cp]] = pen.getCharString(private=private, globalSubrs=cff.GlobalSubrs)
+    # An outline holds its width as the difference from the font's usual one.
+    usual_width = getattr(face.Private, 'nominalWidthX', 0)
+    for code, (width, draw) in icons.items():
+        pen = T2CharStringPen(width - usual_width, None)
+        draw(pen)
+        outline = pen.getCharString(face.Private, outlines.GlobalSubrs)
+        left_edge = round(outline.calcBounds(None)[0])
+        for table, value in zip(tables, (outline, (width, left_edge))):
+            table[names[code]] = value
 
-    gset = tt.getGlyphSet()
-    for cp, (advance, _) in icons.items():
-        gname = cmap[cp]
-        box = BoundsPen(gset)
-        gset[gname].draw(box)
-        hmtx[gname] = (advance, int(round(box.bounds[0])))
-
-    buf = io.BytesIO()
-    tt.save(buf)
-    return buf.getvalue()
+    done = io.BytesIO()
+    font.save(done)
+    return done.getvalue()
 
 
 # ---- Tegra X1 block-linear R8_UNORM HUD icon rasterizer & BNTX patcher ----

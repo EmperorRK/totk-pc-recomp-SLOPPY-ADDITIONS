@@ -1,6 +1,6 @@
 """Writes the eight colour looks that come with the game: a 33^3 3D LUT per look in <dest>/color-luts/<look>.cube and
 a preset that selects it in <dest>/color-presets/<Name>.ini, so they show in F1 > Colour's preset list. Setup runs it
-(installer/steps.py ColorLooks); a look is plain math on display sRGB, written here, not taken from the game.
+(installer/core/buildparts.py Looks); a look is plain math on display sRGB, written here, not taken from the game.
 
 Each look works in OkLab (Bjorn Ottosson's perceptual space): a tone curve on lightness, split toning (a colour for
 shadows and one for highlights), hue-selective hue, chroma and lightness shifts, a global chroma scale and a soft gamut

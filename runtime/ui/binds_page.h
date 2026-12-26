@@ -1,4 +1,4 @@
-// The remapping rows of the menu's Controls tab (ui/binds_page.cpp). Present path only (ImGui).
+// The remapping page of the menu (ui/binds_page.cpp) and what other pages use of it. ImGui: on the present path only.
 #pragma once
 
 extern "C" {
@@ -6,19 +6,22 @@ extern "C" {
 #include "ui_text.h"
 }
 
-// Inside the page's opt_begin / opt_end: the button layout (TOTK_PAD_LAYOUT, the same row as the Controls tab's, with
-// layout_note under it), then every action's two keys and its controller button, remapped by selecting a cell and
-// pressing the new one, and the reset of them all. binds_after_page, after opt_end: the window that waits for the press.
+// The page itself: the button layout with layout_note under it, one row per action (two keys, one controller button) and
+// the reset. binds_rows goes between opt_begin and opt_end; binds_after_page follows opt_end and draws the window that
+// waits for a press.
 void binds_rows(float scale, const char *layout_note);
 void binds_after_page(void);
-// A cell waits for a press (or its press is still reaching the menu): B, Esc, L / R and the tab keys stay on the page.
+// True while that window is up. The menu then leaves B, Esc and the keys that switch tabs alone.
 bool binds_modal(void);
-// A key setting (TOTK_ name) as a row of one key cell, set by pressing the key as a binding's cell is; Delete sets it
-// to none. note (NULL none) follows the description.
+
+// A setting that holds a key's name (setting: with TOTK_) as a row like the actions', with one cell. Emptied, it is set to
+// "none". note, or NULL, is shown after the description.
 void binds_key_row(const char *setting, UiTextId label, UiTextId desc, const char *note);
-// A gamepad input by position (PAD_*): the label the open pad has on a face button, else its place on the pad.
+
+// What a controller input (PAD_*) is called on the pad that is open: its printed label, or else its position.
 const char *binds_pad_label(int pad);
-// The cfg.c setting keys of every action's bindings (BIND_<action>), in action order: keys[a] points into names[a].
-// Both the Controls tab's reset and the menu's reset of all settings clear these.
+
+// Fills names with the setting of every action (BIND_<action>, as cfg_reset wants them) and points keys at them. For the
+// resets: this page's and the one of all settings.
 #define BINDS_KEY_LEN 32
 void binds_setting_keys(char names[ACTION_COUNT][BINDS_KEY_LEN], const char *keys[ACTION_COUNT]);

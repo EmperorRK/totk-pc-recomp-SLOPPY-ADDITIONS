@@ -86,7 +86,7 @@ uint8_t vk_matlayer_mark(uint64_t content_id);
 uint8_t vk_matlayer_map(uint64_t content_id);
 
 // Texture handles whose id (low 20 bits) is at least VK_MATL_OWN_ID name a texture of ours, not a slot of the game's
-// texture pool (vk_exec_draw.c tex_info_full): VK_MATL_MAP_ID + n is material map n, VK_MATL_TYPE_ID + t the value of
+// texture pool (vk_texdesc.c): VK_MATL_MAP_ID + n is material map n, VK_MATL_TYPE_ID + t the value of
 // item type t (vk_itemtype.h; ids from 0xffefc to 0xffefe are free), VK_MATL_PICK_ID + l - 1 that of level l of the picked
 // surfaces (vk_itempick.h). VK_MATL_LUT_ID is the live 32x4 RGBA32F profile LUT,
 // VK_MATL_SUN_ID the lighting target's full-size copy with the detailed character shadows (vk_hwrt.c char_frame),
@@ -100,7 +100,7 @@ int vk_matlayer_own_view(int id, VkImageView *view, VkImage *image);
 // Live 32x4 RGBA32F profile LUT image view for compute shaders (vk_ssrt.c); 0 if unavailable. Rows 0 to 2 hold the kinds'
 // profiles, row 3 in x the gloss of item types 0 to 7 (vk_itemtype.h VK_ITEM_MARK) and of the picked levels from 8.
 int vk_matlayer_lut_view(VkImageView *view);
-// A shader's reflection text with one more combined texture: binding nb at this texture handle (gfx_shader.c handle_slot
+// A shader's reflection text with one more combined texture: binding nb at this texture handle (gfx_reflect.c slot_of
 // makes the slot of it). malloc'd; NULL when res has no texture list.
 char *vk_matlayer_reflection(const char *res, uint32_t nb, int handle);
 // Sets item type type's gloss (vk_itemtype.h) in every shader. Saved with the profiles.
@@ -114,3 +114,9 @@ void vk_matlayer_profile_reset(int kind);   // kind < 0 resets all materials
 void vk_matlayer_profile_save(void);
 int vk_matlayer_debug_get(void);
 void vk_matlayer_debug_set(int on);
+// The material view's legend. vk_matlayer_debug_kinds: a bit per kind that a surface drawn in the last frames has, bit 0 for
+// a gloss without a material; -1 while the view is not on the picture (switched off, or cel shading on). The draws tell it, so
+// a surface that something else covers counts too, and so do the other characters around Link.
+int vk_matlayer_debug_kinds(void);
+uint32_t vk_matlayer_debug_color(int kind);   // as it looks on the screen, about: 0xAABBGGRR
+void vk_matlayer_debug_gloss(void);           // vk_itemtype_draw: the draw just seen by vk_matlayer_draw got a gloss

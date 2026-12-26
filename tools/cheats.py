@@ -1,390 +1,234 @@
-"""Cheat files to code patch sets: the code cheats of the mods' Atmosphere cheat files become patch sets of the lifted
-game.
+"""Builds the cheats that write instructions, from the mods' Atmosphere cheat files.
 
-Lifted code cannot be written to while the game runs, so a cheat that writes instructions into main's .text is turned
-into `site` lines (recomp/patches.py) when the game is lifted; the runtime (runtime/cheats.c) switches each cheat's set
-from the in-game menu. A cheat that only writes data (heap, main's data, pointer chains, button conditions) needs no
-patch: runtime/cheat_vm.c runs it.
+Most cheats write data, and runtime/cheat_vm.c runs those while the game plays. A cheat that writes over the game's
+instructions has to be built in: this turns it into a patch set (recomp/patches.py), whose switch the game's cheat menu
+has. It takes the cheats of every mod, whether the mod is on or not, since the runtime decides that later.
 
   python tools/cheats.py --exefs <dir> --mods <mods folder> --patches <patch file> --out <patch file> --status <file>
 
-The cheat files are <mod>/cheats/<build id>.txt in each folder of --mods (or the Atmosphere places of that folder,
-as runtime/mods.c finds them; the name's case does not matter), the build id the first 8 bytes of main's. Every mod's
-file is built, switched on or off: the runtime decides which run. --out gets the --patches file followed by one set
-per convertible cheat (`cheat_<hash>`, switch TOTK_CHEAT_<HASH>, default off) and its sites. --status gets one line
-per cheat, mods by name, cheats in file order, tab separated:
+A mod's cheat file is cheats/<build id>.txt (mod_part), the build id being the first 8 bytes of main's. --out becomes
+--patches with the sets `cheat_<hash>` (switch TOTK_CHEAT_<HASH>) and their sites after it. --status is what
+runtime/cheats.c reads to know what became of each cheat, one line of five fields with tabs between:
 
-  <name hash> <content hash> <kind> <buttons> <note>
+  <hash of "<mod>/<name>"> <hash of its words> <kind> <buttons, hex> <why it is unsupported>
 
-name hash: FNV-1a 32 of "<mod folder name>/<cheat name>" in UTF-8 (a name repeated in one file: name + "#2", "#3" ...),
-8 upper-case hex digits, so two mods' cheats of one name are apart; content
-hash: the same over the cheat's words, so the runtime sees an edited cheat that was not rebuilt. kind:
-  code       instruction writes, a patch set
-  key        instruction writes while buttons are held (8 mask / writes / 21 else / the original words / 20): a patch
-             set the runtime switches on while the cheat is on and <buttons> (hex HidNpadButton mask) are held
-  master     a {master} cheat with instruction writes: a set that is always on
-  restore    writes only the original instructions (switching a cheat off restores them): nothing to do
-  heading    no opcodes (a title or a group label)
-  data       no instruction writes: the runtime's cheat VM
-  unsupported <note> says why
-A code cheat that calls or jumps into a code cave it writes (words where main has zeros) gets the cave's body inlined
-at the call site; a conditional skip of one store in the body (cbz wN, +8; str wN, ...) is dropped.
+A name that comes again in a file counts as "<name>#2" and so on. The kinds:
+  code         writes instructions: a set the player switches
+  master       the same under a {name}: a set that is always on
+  key          the same while buttons are held, in the form 8<buttons>, writes, 21000000, the game's own words, 20000000:
+               the runtime switches the set with the buttons
+  restore      writes only what the game has there anyway, to undo another cheat: nothing to do
+  data         for the cheat VM
+  heading      a title without opcodes
+  unsupported  neither the VM nor the lifter can take it
 
-Standard library and recomp/ only.
+What this tool and runtime/cheats.c read out of a file must agree to the byte, or the runtime takes the cheat for one
+that was not built.
 """
 import argparse
-import struct
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'recomp'))
-import flags  # noqa: E402
-from lifter import lift  # noqa: E402
-from nso import Nso  # noqa: E402
-
-BASE = 0x7000000000   # main's base in the layout (recomp/layout.py); only pc-relative decoding sees it
-NOP = 0xD503201F
-RET = 0xD65F03C0
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from modcode import Main, convert, fnv, mod_folders, mod_part, site_line, write_lines  # noqa: E402
 
 
-def fnv(data):
-    h = 0x811C9DC5
-    for b in data:
-        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
-    return f'{h:08X}'
+# ---- the files
+class Cheat:
+    def __init__(self, name, master, line):
+        self.name, self.master, self.line = name, master, line
+        self.words = []
+        self.key = ''       # its hash
+        self.kind, self.note, self.buttons = '', '', 0
+        self.sites = {}     # {place in main: [words]}
+
+    def content(self):
+        return fnv(' '.join(f'{w:08X}' for w in self.words).encode())
 
 
 def build_id(main):
-    """The first 8 bytes of the NSO build id, as cheat files name themselves."""
-    return Path(main).read_bytes()[0x40:0x48].hex().upper()
-
-
-# ---- parsing
-
-class Cheat:
-    def __init__(self, name, master, line):
-        self.name, self.master, self.line, self.words = name, master, line, []
-        self.key = self.kind = self.note = ''
-        self.buttons = 0
-        self.sites = {}   # {offset: [words]}
-
-
-def parse(text, mod):
-    """Cheats in file order, keyed under the mod folder name; words that are not 8 hex digits are skipped."""
-    out = []
-    for no, raw in enumerate(text.splitlines(), 1):
-        s = raw.strip()
-        if len(s) >= 2 and s[0] in '[{' and s[-1] in ']}':
-            out.append(Cheat(s[1:-1].strip(), s[0] == '{', no))
-        elif out:
-            for w in s.split():
-                if len(w) == 8:
-                    try:
-                        out[-1].words.append(int(w, 16))
-                    except ValueError:
-                        pass
-    seen = {}
-    for c in out:
-        n = seen[c.name] = seen.get(c.name, 0) + 1
-        c.key = fnv((f'{mod}/' + (c.name if n == 1 else f'{c.name}#{n}')).encode())
-    return out
-
-
-TITLE = '0100F2C0115B6000'
-
-
-def _mod_dirs(mods):
-    """Direct mod folders in mods plus per-archive extracted folders from build-cache/mods-merged/extracted."""
-    mods = Path(mods)
-    roots = [mods]
-    merged = mods.parent / 'build-cache' / 'mods-merged'
-    if (merged / 'merge.stamp').is_file() and (merged / 'extracted').is_dir():
-        roots.append(merged / 'extracted')
-    dirs = [d for root in roots if root.is_dir() for d in root.iterdir() if d.is_dir()]
-    return sorted(dirs, key=lambda d: d.name)
+    """The build id as cheat files have it in their names."""
+    with open(main, 'rb') as f:
+        return f.read(0x48)[0x40:].hex().upper()
 
 
 def cheat_files(mods, bid):
-    """[(mod folder name, cheat file)] of the folders of mods, by name: <mod>/cheats/<bid>.txt or its Atmosphere places
-    (runtime/mods.c mods_find_part), the file name in any case."""
-    out = []
-    for mod in _mod_dirs(mods):
-        for where in ('cheats', f'atmosphere/contents/{TITLE}/cheats', f'contents/{TITLE}/cheats', f'{TITLE}/cheats'):
-            folder = mod / where
-            if folder.is_dir():
-                f = next((p for p in sorted(folder.iterdir()) if p.is_file() and p.name.lower() == f'{bid}.txt'.lower()),
-                         None)
-                if f:
-                    out.append((mod.name, f))
-                break
-    return out
+    """[(mod, its cheat file for this build)], by mod name."""
+    found = []
+    for mod in mod_folders(mods):
+        folder = mod_part(mod, 'cheats')
+        names = sorted(folder.iterdir()) if folder else []
+        found += [(mod.name, f) for f in names if f.name.lower() == f'{bid}.txt'.lower() and f.is_file()][:1]
+    return found
+
+
+def read(path):
+    """The text of a cheat file. Bytes that are no UTF-8 are kept for the hash of a name (os.fsencode's way)."""
+    return path.read_bytes().decode('utf-8-sig', errors='surrogateescape')
+
+
+def parse(text, mod):
+    """The cheats of a file's text, in its order. Tokens that are not 8 hex digits are comments."""
+    cheats, names = [], Counter()
+    for number, line in enumerate(re.split(r'\r\n|\r|\n', text), 1):
+        line = line.strip(' \t')
+        if len(line) > 1 and line[0] in '[{' and line[-1] in ']}':
+            cheat = Cheat(line[1:-1].strip(' \t'), line[0] == '{', number)
+            names[cheat.name] += 1
+            again = f'#{names[cheat.name]}' if names[cheat.name] > 1 else ''
+            cheat.key = fnv(f'{mod}/{cheat.name}{again}'.encode(errors='surrogateescape'))
+            cheats.append(cheat)
+        elif cheats:
+            cheats[-1].words += [int(w, 16) for w in re.split('[ \t]+', line) if re.fullmatch('[0-9A-Fa-f]{8}', w)]
+    return cheats
+
+
+# ---- opcodes
+WIDTHS = (1, 2, 4, 8)
+
+
+def opcode(word):
+    """(type, words, why the VM cannot run it) of the opcode this word starts. The type is the first hex digit, two of
+    them from C0 on, and three where the VM knows none."""
+    first, second, third, sixth = word >> 28, word >> 24 & 15, word >> 20 & 15, word >> 8 & 15
+    wide = second == 8   # an 8-byte value takes two words
+    bad = f'opcode {word:08X} is not supported'
+    width = '' if second in WIDTHS else f'opcode {word:08X} has a bad width'
+    if first in (0, 1):    # store, compare
+        return first, 3 + wide, width
+    if first in (2, 8):    # end or else, buttons
+        return first, 1, ''
+    if first == 3:         # loop, its end
+        return first, 1 if second else 2, ''
+    if first == 4:         # set a register
+        return first, 3, ''
+    if first == 5:         # load
+        return first, 2, bad.replace(' is', ' (load from a register offset) is') if word >> 12 & 15 > 1 else width
+    if first == 6:         # store at a register
+        return first, 3, width
+    if first == 7:         # arithmetic with a number
+        return first, 2, width
+    if first == 9:         # arithmetic with a register or a number
+        return first, 1 if not sixth else 2 + wide, width
+    if first == 10:        # store a register
+        return first, 1 + (sixth in (2, 4, 5)), bad if sixth > 5 else width
+    if first != 12:
+        return word >> 20, 1, bad
+    if second == 0:        # compare a register with memory, a register or a number
+        words = 1 + (sixth in (0, 2)) + (sixth == 4) * (1 + (third == 8))
+        return 0xC0, words, bad if sixth > 5 else '' if third in WIDTHS else f'opcode {word:08X} has a bad width'
+    return word >> 24, 1, '' if second < 4 else bad   # C1 to C3: saved and static registers
 
 
 def ops(words):
-    """[(type, [words])] of a cheat; type is the opcode nibble, 0xC0.. for the extended ones. ValueError when the last
-    opcode is cut short."""
-    out, i = [], 0
-    while i < len(words):
-        w = words[i]
-        t = w >> 28
-        width = (w >> 24) & 0xF
-        if t in (0, 1):
-            n = 4 if width == 8 else 3
-        elif t in (2, 8):
-            n = 1
-        elif t == 3:
-            n = 2 if (w >> 24) & 0xF == 0 else 1
-        elif t in (4, 6):
-            n = 3
-        elif t in (5, 7):
-            n = 2
-        elif t == 9:
-            n = 1 + ((2 if width == 8 else 1) if (w >> 8) & 0xF else 0)
-        elif t == 0xA:
-            n = 2 if (w >> 8) & 0xF in (2, 4, 5) else 1
-        else:
-            t = (w >> 24) & 0xFF if t == 0xC else (w >> 20) & 0xFFF
-            n = 1
-            if t == 0xC0:   # C0TcSX..: an address word for operand types 0 and 2, the value (two at width 8) for 4
-                x = (w >> 8) & 0xF
-                n = 2 if x in (0, 2) else (3 if (w >> 20) & 0xF == 8 else 2) if x == 4 else 1
-        if i + n > len(words):
-            raise ValueError(f'opcode {w:08X} is cut short')
-        out.append((t, words[i:i + n]))
-        i += n
+    """[(type, words)]; ValueError when the last one lacks words."""
+    out, at = [], 0
+    while at < len(words):
+        kind, count, _ = opcode(words[at])
+        out.append((kind, words[at:at + count]))
+        at += count
+    if at > len(words):
+        raise ValueError(f'opcode {out[-1][1][0]:08X} is cut short')
     return out
 
 
-VM_TYPES = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0xA, 0xC0, 0xC1, 0xC2, 0xC3}
+def vm_ok(op):
+    """Why runtime/cheat_vm.c cannot run it, or None."""
+    return opcode(op[1][0])[2] or None
 
 
-def vm_ok(o):
-    """None when runtime/cheat_vm.c runs the opcode, else why not."""
-    t, w = o
-    if t not in VM_TYPES:
-        return f'opcode {w[0]:08X} is not supported'
-    if t == 5 and (w[0] >> 12) & 0xF > 1:
-        return f'opcode {w[0]:08X} (load from a register offset) is not supported'
-    if t in (0xA, 0xC0) and (w[0] >> 8) & 0xF > 5:
-        return f'opcode {w[0]:08X} is not supported'
-    if t in (0, 1, 5, 6, 7, 9, 0xA) and (w[0] >> 24) & 0xF not in (1, 2, 4, 8):
-        return f'opcode {w[0]:08X} has a bad width'
-    if t == 0xC0 and (w[0] >> 20) & 0xF not in (1, 2, 4, 8):
-        return f'opcode {w[0]:08X} has a bad width'
-    return None
-
-
-# ---- instruction writes
-
-class Main:
-    def __init__(self, path):
-        n = Nso(str(path))
-        self.image = bytes(n.image)
-        n.image = self.image   # one copy of the image; tools/exefs_patches.py reads nso's dynamic info
-        self.nso = n
-        self.text = n.text   # (offset, size)
-        self.code_end = n.rodata[0]   # .text and its padding up to .rodata, where code caves go
-
-    def in_text(self, off):
-        return self.text[0] <= off < self.text[0] + self.text[1] and off % 4 == 0
-
-    def in_code(self, off):
-        return self.text[0] <= off < self.code_end and off % 4 == 0
-
-    def word(self, off):
-        return struct.unpack_from('<I', self.image, off)[0]
-
-    def lift(self, w, off):
-        return lift(w, BASE + off)
-
-    def effect(self, w, off):
-        ins = self.lift(w, off)
-        if ins.kind == 'op':
-            return flags.effect(ins.code or '')
-        if ins.kind == 'bcond':
-            return flags.effect(ins.cond)
-        return (False, None)
-
-
-def code_writes(main, o):
-    """{offset: word} of an opcode 0 into main's code (.text and its padding; 4 or 8 bytes, no offset register in
-    use), None for any other opcode; ValueError for a write into the code the patch cannot express."""
-    t, w = o
-    if t != 0 or (w[0] >> 20) & 0xF != 0:
+# ---- what a cheat is
+def code_writes(main, op):
+    """{place: word} of a store into main's code; None for any other opcode."""
+    kind, words = op
+    if kind != 0 or words[0] >> 20 & 15:   # the digit names the region: 0 is main
         return None
-    width = (w[0] >> 24) & 0xF
-    off = ((w[0] & 0xFF) << 32) | w[1]
-    if not main.in_code(off - off % 4):
+    at, width = (words[0] & 0xFF) << 32 | words[1], words[0] >> 24 & 15
+    if not main.in_code(at & ~3):
         return None
-    if width == 4 and off % 4 == 0:
-        return {off: w[2]}
-    if width == 8 and off % 4 == 0:
-        return {off: w[3], off + 4: w[2]}
-    raise ValueError(f'a {width}-byte write into the code at main+{off:X}')
+    if at % 4 or width < 4:
+        raise ValueError(f'a {width}-byte write into the code at main+{at:X}')
+    low_first = reversed(words[2:])
+    return {at + 4 * i: w for i, w in enumerate(low_first)}
 
 
-def branch(w, off):
-    """(kind, target offset) of a b / bl word at off, else None."""
-    if w & 0x7C000000 == 0x14000000:
-        return ('bl' if w >> 31 else 'b', off + ((((w & 0x3FFFFFF) ^ 0x2000000) - 0x2000000) << 2))
-    return None
+def merged(writes):
+    return {at: w for part in writes for at, w in part.items()}
 
 
-def pc_relative(w):
-    """adr / adrp, a literal load, or any branch: wrong once moved to another address."""
-    return (w & 0x1F000000 == 0x10000000 or w & 0x3B000000 == 0x18000000 or w & 0x7C000000 == 0x14000000
-            or w & 0xFE000000 in (0x54000000, 0x34000000, 0x36000000, 0xB4000000, 0xB6000000)
-            or w & 0xFE000000 == 0xD6000000)
+def held_form(main, codes, writes):
+    """(buttons, the writes) of a cheat in the form of the kind `key`, else None."""
+    first = [f'{o[1][0]:08X}' for o in codes]
+    if not (first[0][0] == '8' and first[-1][:2] == '20'):
+        return None
+    middle = next((i for i, f in enumerate(first) if f[:2] == '21'), 0)
+    on, off = writes[1:middle], writes[middle + 1:-1]
+    if not on or None in on + off:
+        return None
+    on, off = merged(on), merged(off)
+    undone = on.keys() == off.keys() and all(main.word(at) == w for at, w in off.items())
+    return (codes[0][1][0] & 0x0FFFFFFF, on) if undone else None
 
 
-def skip_store(body, i):
-    """body[i] is cbz / cbnz wN / xN, +8 and body[i + 1] a str of that register: the skip can go (the cheat stores
-    only when the value is non-zero)."""
-    w = body[i]
-    if w & 0x7E000000 != 0x34000000 or (w >> 5) & 0x7FFFF != 2 or i + 1 >= len(body):
-        return False
-    s = body[i + 1]
-    return s & 0x3B400000 == 0x39000000 and s & 0x1F == w & 0x1F   # str (unsigned offset), same Rt
-
-
-def cave_body(writes, caves, start, back, call):
-    """The cave's words from start up to its ret (call) or its b to back."""
-    body, a = [], start
-    while True:
-        if a not in caves:
-            raise ValueError(f'the cheat branches to main+{a:X}, which it does not write')
-        w = writes[a]
-        if call and w == RET:
-            return body
-        b = branch(w, a)
-        if not call and b and b[0] == 'b' and b[1] == back:
-            return body
-        body.append(w)
-        a += 4
-        if len(body) > 64:
-            raise ValueError('a code cave of more than 64 instructions')
-
-
-def convert(main, writes):
-    """{offset: [replacement words]} of a set of instruction writes; ValueError when it cannot."""
-    caves = {a for a in writes if main.word(a) == 0}
-    sites = {}
-    for a, w in sorted(writes.items()):
-        if a in caves or w == main.word(a):
-            continue
-        if not main.in_text(a):
-            raise ValueError(f'main+{a:X} is past the end of the code')
-        b = branch(w, a)
-        if b and b[1] in caves:
-            body = cave_body(writes, caves, b[1], a + 4, b[0] == 'bl')
-            out = []
-            for i, x in enumerate(body):
-                if skip_store(body, i):
-                    continue
-                if pc_relative(x):
-                    raise ValueError(f'the code cave at main+{b[1]:X} has a branch or pc-relative instruction')
-                out.append(x)
-            repl = out or [NOP]
-        else:
-            repl = [w]
-        orig = main.word(a)
-        kind = main.lift(orig, a).kind
-        if kind not in ('op', 'bl', 'b', 'bcond'):
-            raise ValueError(f'main+{a:X} is a {kind}, which a patch cannot replace')
-        last = main.lift(repl[-1], a).kind
-        if last not in ('op', 'bl', 'b', 'bcond', 'ret'):
-            raise ValueError(f'main+{a:X} gets a {last}')
-        want = main.effect(orig, a)[1]
-        got = [e[1] for e in (main.effect(x, a) for x in repl) if e[1]]
-        if (got[0] if got else None) != want or len(got) > 1:
-            # a nop over adds / subs Rd, Rd, #imm: subtract 0 instead, the flags still written and Rd unchanged
-            if repl == [NOP] and orig & 0x1F000000 == 0x11000000 and orig & 0x20000000 and \
-                    orig & 0x1F == (orig >> 5) & 0x1F:
-                repl = [orig & ~0x003FFC00]
-            else:
-                raise ValueError(f'main+{a:X}: the cheat changes the CPU flags differently from the game')
-        sites[a] = repl
-    return sites
-
-
-def classify(main, c):
-    try:
-        os_ = ops(c.words)
-    except ValueError as e:
-        c.kind, c.note = 'unsupported', str(e)
-        return
-    os_ = [o for o in os_ if not (o[0] == 2 and len(os_) == 1)]   # [Link] 20000000: a label
-    if not os_:
-        c.kind = 'heading'
-        return
-    try:
-        cw = [code_writes(main, o) for o in os_]
-    except ValueError as e:
-        c.kind, c.note = 'unsupported', str(e)
-        return
-    if not any(x is not None for x in cw):
-        bad = next((r for r in map(vm_ok, os_) if r), None)
-        c.kind, c.note = ('unsupported', bad) if bad else ('data', '')
-        return
-    try:
-        if all(x is not None for x in cw):
-            writes = {k: v for x in cw for k, v in x.items()}
-            if all(main.word(a) == w for a, w in writes.items()):
-                c.kind = 'restore'
-                return
-            c.sites, c.kind = convert(main, writes), 'master' if c.master else 'code'
-            return
-        # 8 mask, writes, 21000000, the original words, 20000000
-        t = [o[0] for o in os_]
-        els = next((i for i, o in enumerate(os_) if o[0] == 2 and (o[1][0] >> 24) & 0xF == 1), -1)
-        if (t[0] == 8 and t[-1] == 2 and (os_[-1][1][0] >> 24) & 0xF == 0 and els > 1
-                and all(x is not None for x in cw[1:els] + cw[els + 1:-1])):
-            on = {k: v for x in cw[1:els] for k, v in x.items()}
-            off = {k: v for x in cw[els + 1:-1] for k, v in x.items()}
-            if set(off) == set(on) and all(main.word(a) == w for a, w in off.items()):
-                c.sites, c.kind, c.buttons = convert(main, on), 'key', os_[0][1][0] & 0x0FFFFFFF
-                return
+def judge(main, cheat):
+    """(kind, sites, buttons); ValueError says why the cheat is unsupported."""
+    codes = ops(cheat.words)
+    if not codes or len(codes) == 1 and codes[0][0] == 2:   # a lone 20000000 stands under some titles
+        return 'heading', {}, 0
+    writes = [code_writes(main, o) for o in codes]
+    if not any(writes):
+        for why in filter(None, map(vm_ok, codes)):
+            raise ValueError(why)
+        return 'data', {}, 0
+    if all(writes):
+        writes = merged(writes)
+        if all(main.word(at) == w for at, w in writes.items()):
+            return 'restore', {}, 0
+        return 'master' if cheat.master else 'code', convert(main, writes), 0
+    held = held_form(main, codes, writes)
+    if not held:
         raise ValueError('it mixes instruction writes with other cheat opcodes')
-    except ValueError as e:
-        c.kind, c.note, c.sites = 'unsupported', str(e), {}
+    return 'key', convert(main, held[1]), held[0]
+
+
+def classify(main, cheat):
+    try:
+        cheat.kind, cheat.sites, cheat.buttons = judge(main, cheat)
+    except ValueError as why:
+        cheat.kind, cheat.note = 'unsupported', str(why)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--exefs', type=Path, required=True)
     ap.add_argument('--mods', type=Path, required=True, help='the mods folder next to totk.exe')
-    ap.add_argument('--patches', type=Path, required=True, help='the game version\'s patch file')
+    ap.add_argument('--patches', type=Path, required=True, help='the patch file so far')
     ap.add_argument('--out', type=Path, required=True, help='the patch file with the cheats added')
     ap.add_argument('--status', type=Path, required=True)
     args = ap.parse_args()
-    sys.stdout.reconfigure(errors='replace')   # cheat names in a console without their characters
-    m = Main(args.exefs / 'main')
-    text = args.patches.read_text(encoding='utf-8')
+    sys.stdout.reconfigure(errors='replace')   # names in a console that lacks their letters
+    game = Main(args.exefs / 'main')
     files = cheat_files(args.mods, build_id(args.exefs / 'main'))
-    cheats = [c for mod, f in files for c in parse(f.read_text(encoding='utf-8-sig', errors='replace'), mod)]
+    cheats = [c for mod, f in files for c in parse(read(f), mod)]
     sets, sites, status = [], [], []
     for c in cheats:
-        classify(m, c)
+        classify(game, c)
+        print(f'cheats: {c.kind:11} {c.name}' + (f' ({c.note})' if c.note else ''))
+        status.append(f'{c.key}\t{c.content()}\t{c.kind}\t{c.buttons:X}\t{c.note}')
         if c.sites:
-            name = f'cheat_{c.key.lower()}'
-            label = c.name.encode('ascii', 'replace').decode()   # a comment only, kept ASCII like the mod labels
-            sets.append(f'set {name} TOTK_CHEAT_{c.key} {1 if c.kind == "master" else 0}   # {label}')
-            for a, repl in sorted(c.sites.items()):
-                sites.append(f'site {name} main {a:x} {m.word(a):08x} {" ".join(f"{w:08x}" for w in repl)}')
-        content = fnv(' '.join(f'{w:08X}' for w in c.words).encode())
-        note = c.note.replace('\t', ' ')
-        status.append(f'{c.key}\t{content}\t{c.kind}\t{c.buttons:X}\t{note}')
-        print(f'cheats: {c.kind:11} {c.name}' + (f' ({note})' if note else ''))
+            name, label = f'cheat_{c.key.lower()}', c.name.encode('ascii', 'replace').decode()
+            sets.append(f'set {name} TOTK_CHEAT_{c.key} {int(c.kind == "master")}   # {label}')
+            sites += [site_line(name, game, at, words) for at, words in sorted(c.sites.items())]
+    patches = args.patches.read_text(encoding='utf-8')
     if sets:
-        text += ('\n# Cheats of the mods folder (tools/cheats.py)\n' + '\n'.join(sets) + '\n' + '\n'.join(sites) + '\n')
-    args.out.write_text(text, encoding='utf-8')
-    args.status.parent.mkdir(parents=True, exist_ok=True)
-    args.status.write_text('\n'.join(status) + ('\n' if status else ''), encoding='utf-8')
-    kinds = {}
-    for c in cheats:
-        kinds[c.kind] = kinds.get(c.kind, 0) + 1
-    print(f'cheats: {len(cheats)} in {len(files)} files ({", ".join(mod for mod, _ in files) or "none"}): '
-          + ', '.join(f'{n} {k}' for k, n in sorted(kinds.items())) + f'; {len(sites)} sites')
+        patches += '\n'.join(['', '# Cheats of the mods folder (tools/cheats.py)', *sets, *sites, ''])
+    args.out.write_text(patches, encoding='utf-8')
+    write_lines(args.status, status)
+    kinds = ', '.join(f'{n} {kind}' for kind, n in sorted(Counter(c.kind for c in cheats).items()))
+    print(f'cheats: {len(cheats)} in {len(files)} files ({", ".join(mod for mod, _ in files) or "none"}): {kinds}; '
+          f'{len(sites)} sites')
 
 
 if __name__ == '__main__':

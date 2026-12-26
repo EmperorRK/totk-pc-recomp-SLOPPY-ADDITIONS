@@ -4,8 +4,7 @@ events(path) walks a log once and yields (kind, frame, record) in log order. The
 
   window         an interval line of runtime/perf.c perf_present: the frames since the previous one
   gpu            the line after it with GPU time, waits and memory
-  sched          the head of a scheduler report (runtime/kernel.c); `thread` and `wait` are its rows
-  dirty          a report of the dirty census (runtime/vk_memory.c); `dirty_frames` has its single frames
+  sched          the head of a scheduler report (runtime/kern_trace.c); `thread` and `wait` are its rows
   period         a one-minute or exit frame-time report
   text           a line to pass on as it is: the memory class, the lines of tools/run_game.py
 
@@ -17,7 +16,6 @@ import re
 NUMBER = re.compile(r'-?\d+(?:\.\d+)?')
 THREAD = re.compile(r'(render )?(0x[0-9a-f]+) (p-?\d+ m[0-9a-f]+) run ')
 WAIT = re.compile(r'(render|main) wait (\d+): (.*)')
-CENSUS = re.compile(r'(\w+) (\d[\d./]*)')
 THREAD_STATES = ('run', 'core', 'host', 'sleep', 'sync', 'cv', 'lock', 'addr', 'cpu')
 WINDOW_FRAMES = 60   # what perf_present collects per line; logs that name no count have full windows
 
@@ -60,12 +58,8 @@ def _thread(text):
     return row
 
 
-def _numbers(text):
-    return [float(x) for x in text.split('/')]
-
-
 def events(path):
-    sched_frame = dirty_frame = None
+    sched_frame = None
     with open(path, encoding='utf-8', errors='replace') as log:
         for line in log:
             line = line.rstrip()
@@ -77,9 +71,9 @@ def events(path):
             if not topic:
                 continue
             text, topic = line[topic.end():], topic[1]
-            frame = re.match(r'(dirty )?frame (\d+): ', text)
+            frame = re.match(r'frame (\d+): ', text)
             body = text[frame.end():] if frame else text
-            at = int(frame[2]) if frame else None
+            at = int(frame[1]) if frame else None
             if topic == 'perf' and frame:
                 if body.startswith('interval avg '):
                     yield 'window', at, _window(body)
@@ -95,11 +89,6 @@ def events(path):
                     yield 'wait', sched_frame, wait.groups()
                 elif row:
                     yield 'thread', sched_frame, row
-            elif topic == 'mem' and frame:
-                dirty_frame = at
-                yield 'dirty', at, {name: _numbers(v) for name, v in CENSUS.findall(body)}
-            elif topic == 'mem' and text.startswith('dirty frames KiB '):
-                yield 'dirty_frames', dirty_frame, [_numbers(t) for t in text.partition(':')[2].split()]
             elif topic == 'mem' and text.startswith('class '):
                 yield 'text', None, text
             elif topic == 'frametime' and text.startswith(('60 s: ', 'exit: ')) and '1% low ' in text:

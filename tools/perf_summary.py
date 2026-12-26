@@ -4,8 +4,7 @@
     python tools/perf_summary.py --frametime before.log after.log
 
 The first form lists every window after the first frame up to the last one (defaults: 1560, the end) and closes with
-SUMMARY lines: frame rate, GPU, memory, and the dirty census when the log has one. The census part answers what a
-device-local copy of the buffer pools would cost: data to upload per frame and per submit, by pool class.
+SUMMARY lines: frame rate, GPU and memory.
 
 --frametime prints the one-minute reports of each log side by side. Every report has its own 1% low, which cannot be
 worked out again from window averages, and it names no frames: this form takes logs only.
@@ -17,53 +16,9 @@ from collections import Counter
 
 import perflog
 
-POOLS = ('cached', 'uncached', 'other')   # the order of the triples in a census line
-KIB_PER_MIB = 1024
-
 
 def show(value, digits=0):
     return 'n/a' if value is None else f'{value:.{digits}f}'
-
-
-def percentile95(values):
-    ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))] if ordered else 0.0
-
-
-class Census:
-    """The dirty census reports of the range. Per-frame figures are averaged by the frames each report covers."""
-
-    def __init__(self):
-        self.reports = []
-        self.frames = []   # one [cached, uncached, other] in KiB per frame
-
-    def mean(self, field, pool=0):
-        total = sum(r['frames'][0] for _, r in self.reports)
-        return sum(r[field][pool] * r['frames'][0] for _, r in self.reports if field in r) / total
-
-    def print(self):
-        if not self.reports:
-            return
-        for i, pool in enumerate(POOLS):
-            mib = [f[i] / KIB_PER_MIB for f in self.frames]
-            print(f'SUMMARY dirty {pool}: eager MiB/frame avg {self.mean("eager_mib", i):.3f} p95 {percentile95(mib):.3f} '
-                  f'max {max(mib, default=0):.3f}; lazy avg {self.mean("lazy_mib", i):.3f}; '
-                  f'first use avg {self.mean("first_mib", i):.3f}; '
-                  f'FlushMappedRange pool {self.mean("flush_pool_calls", i):.1f} calls '
-                  f'{self.mean("flush_pool_mib", i):.3f} MiB, buffer {self.mean("flush_buf_calls", i):.1f} calls '
-                  f'{self.mean("flush_buf_mib", i):.3f} MiB per frame')
-        mib = [sum(f) / KIB_PER_MIB for f in self.frames]
-        eager = sum(self.mean('eager_mib', i) for i in range(len(POOLS)))
-        print(f'SUMMARY dirty all: eager MiB/frame avg {eager:.3f} p95 {percentile95(mib):.3f} '
-              f'max {max(mib, default=0):.3f}; submits/frame {self.mean("submits_per_frame"):.2f}; '
-              f'per submit avg {self.mean("avg_mib"):.3f} MiB max {max(r["max_mib"][0] for _, r in self.reports):.3f} MiB')
-        frame, last = self.reports[-1]
-        pools = ', '.join(f'{pool} {last["live_pools"][i]:.0f} pools {last["live_mib"][i]:.1f} MiB '
-                          f'(ever {last["ever_pools"][i]:.0f} / {last["ever_mib"][i]:.1f} MiB)'
-                          for i, pool in enumerate(POOLS))
-        print(f'SUMMARY mirror at frame {frame}: {pools}; untracked {last["untracked_mib"][0]:.1f} MiB')
-        print(f'SUMMARY dirty census cost: {self.mean("queries_per_frame"):.1f} write-watch queries, '
-              f'{self.mean("scan_ms_per_frame"):.3f} ms per frame')
 
 
 def print_event(kind, frame, r):
@@ -86,7 +41,7 @@ def print_event(kind, frame, r):
 
 
 def summarize(path, first, last):
-    windows, gpu, census = {}, [], Census()
+    windows, gpu = {}, []
     for kind, frame, record in perflog.events(path):
         if kind == 'text':
             print(record)
@@ -98,10 +53,6 @@ def summarize(path, first, last):
             windows[frame] = record
         elif kind == 'gpu':
             gpu.append((frame, record))
-        elif kind == 'dirty':
-            census.reports.append((frame, record))
-        elif kind == 'dirty_frames':
-            census.frames += record
 
     if windows:
         # A window is a number of frames, not a stretch of time: all frames over all time is the harmonic mean of the
@@ -120,7 +71,6 @@ def summarize(path, first, last):
         bound = ', '.join(f'{k} {n}' for k, n in sorted(Counter(r['bound'] for _, r in gpu).items()))
         print(f'SUMMARY gpu: {busy}, {vram}, ram ws max {max(r["resident"] for _, r in gpu):.0f} MiB, '
               f'private max {max(r["private"] for _, r in gpu):.0f} MiB; bound windows: {bound}')
-    census.print()
 
 
 def periods(paths):
