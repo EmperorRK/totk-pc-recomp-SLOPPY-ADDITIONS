@@ -76,6 +76,7 @@ Run every row that matches your diff and list the results in the description. Co
 | `runtime/resolution.c`, `runtime/heap_growth.c`, `runtime/heap_table.c` (game resolution, heap sizes) | `clang -std=gnu11 -Iruntime tests/resolution_test.c runtime/resolution.c runtime/heap_growth.c runtime/heap_table.c -lzstd -o <out>`, then run it |
 | `runtime/quicksave.c`, `runtime/quicksave_save.c`, `runtime/quickload.c` (quick save and quick load) | `clang -std=gnu11 -Iruntime tests/quicksave_test.c runtime/quicksave.c runtime/quicksave_save.c runtime/quickload.c -o <out>` (a file `layout.h` with `#define MOD_MAIN_BASE 0x7000000000ull` on the include path), then run it |
 | `runtime/tex_astc.c` (ASTC textures on the CPU) | `clang -std=gnu11 -Iruntime tests/tex_astc_test.c runtime/tex_astc.c -o <out>`, then run it |
+| `runtime/tex_probe.c`, `runtime/tex_probe_tiles.c`, `runtime/astc_probe.c`, `runtime/probe_vk.c` (`--probe-vkmem`, `--probe-astc`) | `clang -std=gnu11 -Iruntime tests/probe_test.c` with these four and `runtime/tex_deswizzle.c runtime/nvn_tex.c runtime/tex_astc.c -o <out>`, then run it (half a minute) |
 | `runtime/armor_dye.c` (dye outfit) | `clang -std=gnu11 -Iruntime tests/armor_dye_test.c -o <out>`, then run it |
 | `runtime/armor_preview.c` (try on armor) | `clang -std=gnu11 -Iruntime tests/armor_preview_test.c -o <out>`, then run it |
 | `runtime/outfit_code.c` (outfit codes and cards) | `clang -std=gnu11 -Iruntime tests/outfit_code_test.c -o <out>`, then run it; a card made in the game, read back after a JPEG copy |
