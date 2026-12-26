@@ -216,7 +216,8 @@ static int has_symbols(void) {   // the file with the names of our functions, ne
 static void crash_reports(void) {
     static char rbx[32];
     snprintf(rbx, sizeof rbx, "rbx %016llx", (unsigned long long)(uintptr_t)&near_rbx[2]);
-    static const struct { const char *how, *first, *second; int with_symbols; } expected[] = {
+    enum { NAMES = 1, CALLERS };   // needs totk.sym; and the calls that led there, which a report on Linux lacks
+    static const struct { const char *how, *first, *second; int with; } expected[] = {
         {"host", "FATAL: access violation", "", 0},
         {"host", "reading address 0x10", "", 0},
         {"host", rbx, "", 0},
@@ -225,11 +226,11 @@ static void crash_reports(void) {
         {"host", "*5ca1ab1e0c0de002", "x19", 0},
         {"host", "guest stack sp+0x00:", "", 0},
         {"host", "  memory commit: this process ", "", 0},
-        {"host", "in host code: crash_here+0x", "", 1},
-        {"host", "  host frame  0:", "run_main+0x", 1},
+        {"host", "in host code: crash_here+0x", "", NAMES},
+        {"host", "  host frame  0:", "run_main+0x", CALLERS},
         {"lifted", "in lifted function f_", "= main+0x", 0},
-        {"lifted", "rt_call+0x", "", 1},
-        {"lifted", "crash_here+0x", "", 1},
+        {"lifted", "rt_call+0x", "", CALLERS},
+        {"lifted", "crash_here+0x", "", CALLERS},
         {"shape", "  compound shape ", "3 children, 3 records", 0},
         {"shape", "  compound shape ", "live bits: 00000005", 0},
         {"shape", "child   0:", "shape 0 \"PartA\"", 0},
@@ -248,7 +249,10 @@ static void crash_reports(void) {
             expect(!strstr(report, "process -1 MB"), "a crash report's memory", how);
             if (!strcmp(how, "shape")) expect(!reported(report, "child   2:", "(off)"), "a crash report has the third child switched off", NULL);
         }
-        if (expected[i].with_symbols && !symbols) continue;
+        if (expected[i].with && !symbols) continue;
+#ifndef _WIN32
+        if (expected[i].with == CALLERS) continue;
+#endif
         int there = reported(report, expected[i].first, expected[i].second);
         wanted++, found += there;
         expect(there, "a crash report without", text("%s ... %s (%s)", expected[i].first, expected[i].second, how));
