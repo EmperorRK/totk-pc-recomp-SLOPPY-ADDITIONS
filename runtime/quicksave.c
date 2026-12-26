@@ -21,7 +21,7 @@
 // (reads_watch).
 //
 // Both start only in play: the world loaded, the HUD's PlayerStatus_00 open, no screen with the focus box, no dialogue
-// box and no loading fade. Script lines QUICKSAVE and QUICKLOAD (input.c) start them as the keys do.
+// box and no loading fade. Script lines QUICKSAVE and QUICKLOAD (input_script.c) start them as the keys do.
 //
 // Threads. 1.4.3 has no one thread for the AutoSaveMgr: a trace of the hooked functions (function-entry hooks on a test
 // build) saw the game itself call AUTOSAVE_REQ from at least four guest threads, as events and sequence nodes run on the

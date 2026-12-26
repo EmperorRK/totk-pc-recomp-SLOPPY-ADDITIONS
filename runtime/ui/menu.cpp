@@ -123,7 +123,7 @@ extern const int rt_game_version;
 extern const char rt_port_label[];
 void cheats_frame(uint64_t frame);   // cheats.c
 bool tab_cheats(float scale);        // ui/cheats_tab.cpp; true: restart into the rebuild
-// audren.h pulls in cpu.h through host.h: the one call the Sound tab needs from it, as declared there.
+// snd.h pulls in cpu.h through host.h: the one call the Sound tab needs from it, as declared there.
 enum { AUDIO_DEVICE_NAME_MAX = 256 };
 int audio_output_devices(char (*names)[AUDIO_DEVICE_NAME_MAX], int max);
 // Milestone 1 Colour Grading (vk_color_grade.c)
@@ -3281,7 +3281,7 @@ static void tab_companion(float scale) {
 // The output device row: System default (TOTK_AUDIO_DEVICE unset) and the playback devices SDL lists, by name. The list
 // is read again when the tab comes into view and once a second while it shows, so a device plugged in or out appears
 // without reopening the menu. A chosen device that is unplugged keeps its name as the value; the mixer plays on the
-// system default meanwhile (audio_mixer.c output_worker).
+// system default meanwhile (snd_out.c follow_devices).
 enum { MAX_AUDIO_DEVICES = 16 };
 static char g_audio_names[MAX_AUDIO_DEVICES][AUDIO_DEVICE_NAME_MAX];
 static int g_audio_n;
@@ -3646,7 +3646,7 @@ static void rows_freecam_slow(void) {
                   on ? taken : menu_text(why));
 }
 
-// The flying camera's other hotkeys (input.c freecam_hotkeys_gate), a combo and a key each.
+// The flying camera's other hotkeys (freecam_input.c), a combo and a key each.
 struct FcCombos {
     const char *values[3], *names[3];
     char shown[2][128], note[64], key_note[64];
@@ -4103,7 +4103,7 @@ static void tab_controls(float scale) {
     opt_group(UI_MENU_GRP_MOUSE);
     static const UiTextId mouse_modes[] = {UI_MENU_MOUSE_STICK, UI_MENU_MOUSE_DIRECT};
     opt_choice("TOTK_MOUSE_MODE", UI_MENU_MOUSE_MODE, mouse_modes, 2, UI_MENU_MOUSE_MODE_DESC);
-    {   // the mouse camera and the cursor capture (input.c mouse_camera_mode); 0 on the slider reads "Off"
+    {   // the mouse camera and the cursor capture (input.c mouse_camera); 0 on the slider reads "Off"
         static const UiTextId mouse_camera[] = {UI_MENU_ON, UI_MENU_OFF, UI_MENU_AUTO};
         opt_choice("TOTK_MOUSE_CAMERA", UI_MENU_MOUSE_CAMERA, mouse_camera, 3, UI_MENU_MOUSE_CAMERA_DESC);
         char off_fmt[64], *o = off_fmt;   // the word as a printf format: any '%' in a translation doubled

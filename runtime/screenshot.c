@@ -1,5 +1,5 @@
-// Screenshots: a press of the screenshot key or gamepad combo (input.c input_screenshot_gate), or A while the free
-// camera flies (freecam_gate), asks for a picture, which gfx_present.c copies at a present and writes as
+// Screenshots: a press of the screenshot key or gamepad combo (hotkeys.c), or A while the free
+// camera flies (freecam_input.c), asks for a picture, which gfx_present.c copies at a present and writes as
 // screenshots/<time>.png next to totk.exe (the folder is made when needed). The settings are TOTK_SCREENSHOT_KEY (a key
 // name of input_map.c; none by default) and TOTK_SCREENSHOT_PAD (buttons by position joined with '+', as the free
 // camera's combo; guide by default), and what the picture is: TOTK_SCREENSHOT_TIMER, _HIDE_HUD, _CLEAN, _SIZE, _CROP.

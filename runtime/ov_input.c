@@ -1,586 +1,337 @@
-// Adapted from MacNativeGames games/totk/runtime/input.c and hid_feedback.c @ b75be8cf (MIT, Copyright (c) 2026
-// MacNativeGames contributors).
-// nn::hid overrides: one connected controller fed by input_poll (gamepad and keyboard,
-// runtime/input_win.c; nothing pressed with TOTK_INPUT=none). Docked (default) it is a full-key controller as player 1 (id 0, style bit 0); with
-// TOTK_OPERATION_MODE=handheld it is the handheld controller (id 0x20, style bit 1) and player 1 is not connected,
-// which is the controller the game reads in that mode. Mouse and keyboard report no input. The controller has two
-// vibration devices (left, right) played on the gamepad's motors (TOTK_RUMBLE=0: none) and a six-axis sensor fed by
-// the gamepad's gyro and accelerometer (TOTK_MOTION=0, live: reads at rest). State layouts follow libnx HID.
+// The controller as the game sees it: the console's nn::hid functions, answered from the player's gamepad, keyboard and
+// mouse (input.c), rumble (rumble.c) and motion sensor (motion.h).
+//
+// One controller is connected. In TV mode that is a Pro Controller as player 1, with operation_mode = handheld the
+// console's own buttons, as the game asks for exactly that one there. The layouts are those of libnx's hid.h.
 #include <math.h>
 #include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include "actor_path.h"
 #include "actor_tools.h"
 #include "actors.h"
 #include "animals_calm.h"
+#include "bench_flight.h"
 #include "cfg.h"
+#include "fps_scene.h"
 #include "gfx.h"
 #include "host.h"
 #include "input.h"
+#include "look_presets.h"
+#include "menu_cam.h"
 #include "ov.h"
 #include "platform/platform.h"
-#include "menu_cam.h"
-#include "actor_path.h"
+#include "rumble.h"
 #include "spawner.h"
 #include "true_pause.h"
 #include "world_env.h"
 #include "world_state.h"
-#include "fps_scene.h"
-#include "bench_flight.h"
-#include "look_presets.h"
 
-typedef struct { int64_t sampling; uint64_t buttons; int32_t lx, ly, rx, ry; uint32_t attributes, pad; } NpadState;
-typedef struct { int64_t sampling; int32_t x, y, dx, dy, wx, wy; uint32_t buttons, attributes; } MouseState;
-typedef struct { int64_t sampling; uint32_t modifiers, attributes; uint64_t keys[4]; } KeyboardState;
-typedef struct { int8_t players; uint8_t pad[3]; uint32_t selected; } ControllerSupportResult;
-_Static_assert(sizeof(NpadState) == 40 && sizeof(MouseState) == 40 && sizeof(KeyboardState) == 48, "hid state ABI");
-_Static_assert(sizeof(ControllerSupportResult) == 8, "controller support result ABI");
+typedef struct { int64_t number; uint64_t buttons; int32_t left[2], right[2]; uint32_t connected, unused; } PadState;
+typedef struct { int64_t number; int32_t place[2], moved[2], wheel[2]; uint32_t buttons, connected; } MouseState;
+typedef struct { int64_t number; uint32_t modifiers, connected; uint64_t keys[4]; } KeyboardState;
+typedef struct { uint8_t players, unused[3]; uint32_t player_1; } AppletResult;
+typedef struct { uint32_t kind, side; } RumbleDevice;   // kind 1: a linear actuator; side 1 left, 2 right
+_Static_assert(sizeof(PadState) == 40 && sizeof(MouseState) == 40 && sizeof(KeyboardState) == 48 && sizeof(AppletResult) == 8 &&
+               sizeof(RumbleDevice) == 8 && sizeof(RumbleTones) == 16, "the sizes the game expects");
 
-enum { STYLE_FULL_KEY = 1, STYLE_HANDHELD = 2, ATTR_CONNECTED = 1 };
+enum { PRO = 1 << 0, HANDHELD = 1 << 1,      // styles
+       PLAYER_1 = 0, CONSOLE = 0x20 };       // ids
 
-static PlatMutex lock = PLAT_MUTEX_INIT;
-static uint32_t styles = STYLE_FULL_KEY;
-static int enabled, allowed = 1, mouse_ready, keyboard_ready;
-static int64_t sample;
+static uint32_t our_style(void) { return ov_handheld() ? HANDHELD : PRO; }
+static uint32_t our_id(void) { return ov_handheld() ? CONSOLE : PLAYER_1; }
 
-static uint32_t pad_id(void) { return ov_handheld() ? 0x20u : 0u; }
-static uint32_t pad_style(void) { return ov_handheld() ? STYLE_HANDHELD : STYLE_FULL_KEY; }
+static volatile int32_t started, wanted = 1;   // InitializeNpad was called; our id is one the game takes
+static volatile uint32_t styles_wanted = PRO;
+static volatile int64_t states_given;
+static int64_t next_number(void) { return __atomic_add_fetch(&states_given, 1, __ATOMIC_RELAXED); }
 
-static const uint32_t *need_id(Cpu *c, int i, const char *fn) {
-    const uint32_t *id = arg_p(c, i);
-    if (!id) rt_fatal("nn::hid::%s: null controller id", fn);
-    return id;
-}
-
-// void InitializeNpad()
-static void ov_initialize_npad(Cpu *c) {
-    (void)c;
-    plat_mutex_lock(&lock);
-    enabled = 1;
-    plat_mutex_unlock(&lock);
-    rt_log("hid: controllers initialized (one connected %s controller)",
-           ov_handheld() ? "handheld" : "full-key");
-}
-
-// void SetSupportedNpadIdType(const NpadIdType *ids, size_t count)
-static void ov_supported_ids(Cpu *c) {
-    const uint32_t *ids = arg_p(c, 0);
-    uint64_t n = arg_x(c, 1);
-    if (n > 10 || (!ids && n)) rt_fatal("nn::hid::SetSupportedNpadIdType: invalid id list (%llu ids)", (unsigned long long)n);
-    int ok = 0;
-    for (uint64_t i = 0; i < n; i++) ok |= ids[i] == pad_id();
-    plat_mutex_lock(&lock);
-    allowed = ok;
-    plat_mutex_unlock(&lock);
-}
-
-// void SetSupportedNpadStyleSet(NpadStyleSet styles)
-static void ov_supported_styles(Cpu *c) {
-    plat_mutex_lock(&lock);
-    styles = (uint32_t)arg_x(c, 0);
-    plat_mutex_unlock(&lock);
-}
-
-// NpadStyleSet GetNpadStyleSet(const NpadIdType &id)
-static void ov_style_set(Cpu *c) {
-    uint32_t id = *need_id(c, 0, "GetNpadStyleSet");
-    plat_mutex_lock_shared(&lock);
-    uint32_t v = enabled && allowed && id == pad_id() ? styles & pad_style() : 0;
-    plat_mutex_unlock_shared(&lock);
-    ret_x(c, v);
-}
-
-// int GetNpadStates(<State> *out, int count, const NpadIdType &id): the newest state only. want: the style of the
-// overload, 0 for the Joy-Con overloads (never connected).
-static void npad_states(Cpu *c, uint32_t want) {
-    NpadState *out = arg_p(c, 0);
-    int max = (int)arg_x(c, 1);
-    uint32_t id = *need_id(c, 2, "GetNpadStates");
-    if (max <= 0) { ret_x(c, 0); return; }
-    if (!out) rt_fatal("nn::hid::GetNpadStates: null output");
-    plat_mutex_lock(&lock);
-    NpadState s = {.sampling = ++sample};
-    int live = want && enabled && allowed && id == pad_id() && want == pad_style() && (styles & want);
-    plat_mutex_unlock(&lock);
-    if (live) {
-        s.attributes = ATTR_CONNECTED;
-        true_pause_guest(c);      // the pause begins and ends here, before anything below moves Link (true_pause.c)
-        fps_scene_guest();    // what is on screen, for the menu and cutscene frame limits
-        input_poll(&s.buttons, &s.lx, &s.ly, &s.rx, &s.ry);
-        quicksave_guest(c);   // quick save and load call into the game here, between two of its own calls
-        m1_durability_guest(c);   // so does the durability numbers' lookup of the hovered item
-        map_travel_guest(c);      // and the map travel's landing after a stamp warp
-        freecam_subject_guest(c); // and who the free camera locks on to
-        freecam_warp_guest(c);    // and the free camera's teleport of Link
-        menu_cam_guest(c);        // and how far the settings menu's camera is free of walls (menu_cam.c)
-        bench_flight_guest(c);    // and the benchmark flight, which moves Link and the camera (bench_flight.c)
-        world_env_guest(c);       // and the World group's time, weather and sky (world_env.c)
-        world_state_poll();       // what the hour, the weather and the menus are now, for the particles (world_state.c)
-        look_auto_guest(c);       // and where Link is, for the look presets (look_presets.c)
-        spawner_guest(c);         // and the actor spawner's spawns and removals (spawner.c)
-        actor_path_guest(c);      // and the actors that travel along a path (actor_path.c)
-        actors_guest(c);          // and the reading of the loaded actors, while something shows them (actors.c)
-        animals_calm_guest();     // animals that do not notice Link (animals_calm.c)
-        actor_tools_guest(c);     // and what the actor watcher does to one (actor_tools.c)
-        vk_reflex_marker(6, vk_reflex_frame());   // VK_LATENCY_MARKER_INPUT_SAMPLE_NV
-    }
-    *out = s;
-    ret_x(c, 1);
-}
-static void ov_states_full_key(Cpu *c) { npad_states(c, STYLE_FULL_KEY); }
-static void ov_states_handheld(Cpu *c) { npad_states(c, STYLE_HANDHELD); }
-static void ov_states_joycon(Cpu *c) { npad_states(c, 0); }
-
-// void SetNpadJoyHoldType(NpadJoyHoldType type)
-static void ov_hold_type(Cpu *c) {
-    int64_t t = (int32_t)arg_x(c, 0);
-    if (t < 0 || t > 1) rt_fatal("nn::hid::SetNpadJoyHoldType: invalid hold type %lld", (long long)t);
-}
-
-// void DisconnectNpad(const NpadIdType &id): only the controller in use (handheld mode disconnects player 1)
-static void ov_disconnect(Cpu *c) {
-    uint32_t id = *need_id(c, 0, "DisconnectNpad");
-    if (id != pad_id()) return;
-    plat_mutex_lock(&lock);
-    allowed = 0;
-    plat_mutex_unlock(&lock);
-}
-
-// Result ShowControllerSupport(ControllerSupportResultInfo *out, const ControllerSupportArg &arg): the one controller
-// is already connected, so the applet returns at once with one player on it.
-static void ov_controller_support(Cpu *c) {
-    ControllerSupportResult *out = arg_p(c, 0);
-    if (out) *out = (ControllerSupportResult){.players = 1, .selected = pad_id()};
-    ret_x(c, 0);
-}
-
-static void ov_initialize_mouse(Cpu *c) {
-    (void)c;
-    plat_mutex_lock(&lock);
-    mouse_ready = 1;
-    plat_mutex_unlock(&lock);
-}
-
-static void ov_initialize_keyboard(Cpu *c) {
-    (void)c;
-    plat_mutex_lock(&lock);
-    keyboard_ready = 1;
-    plat_mutex_unlock(&lock);
-}
-
-// int GetMouseStates(MouseState *out, int count): a mouse that is not connected
-static void ov_mouse_states(Cpu *c) {
-    MouseState *out = arg_p(c, 0);
-    int max = (int)arg_x(c, 1);
-    if (max <= 0) { ret_x(c, 0); return; }
-    if (!out) rt_fatal("nn::hid::GetMouseStates: null output");
-    plat_mutex_lock(&lock);
-    if (!mouse_ready) rt_fatal("nn::hid::GetMouseStates before InitializeMouse");
-    *out = (MouseState){.sampling = ++sample};
-    plat_mutex_unlock(&lock);
-    ret_x(c, 1);
-}
-
-// void GetKeyboardState(KeyboardState *out): a keyboard with no key down
-static void ov_keyboard_state(Cpu *c) {
-    KeyboardState *out = arg_p(c, 0);
-    if (!out) rt_fatal("nn::hid::GetKeyboardState: null output");
-    plat_mutex_lock(&lock);
-    if (!keyboard_ready) rt_fatal("nn::hid::GetKeyboardState before InitializeKeyboard");
-    *out = (KeyboardState){.sampling = ++sample};
-    plat_mutex_unlock(&lock);
-}
-
-// ---- vibration and six-axis sensor (MacNativeGames hid_feedback.c)
-// Handles are the SDK's (nn::hid::utility, sdk+0x4a6e00 and sdk+0x4a6ab0): byte 0 the style index (3 full-key,
-// 4 handheld), byte 1 the controller id, byte 2 the device (vibration 0 left / 1 right, six-axis 2). Every call under
-// the public functions goes through nn::hid::detail (sdk's PLT), answered here instead of by the hid service, including
-// the batches VibrationTarget queues through detail::EnqueueVibrationValue into detail::SendVibrationValues.
-// VibrationValue {amplitude low, frequency low, amplitude high, frequency high}: 0..1 and Hz, neutral 0/160/0/320.
-typedef struct { float amp_low, freq_low, amp_high, freq_high; } VibrationValue;
-typedef struct { uint32_t type, position; } VibrationDeviceInfo;   // type 1 linear resonant actuator; position 1 left, 2 right
-_Static_assert(sizeof(VibrationValue) == 16 && sizeof(VibrationDeviceInfo) == 8, "vibration ABI");
-
-enum { STYLE_INDEX_FULL_KEY = 3, STYLE_INDEX_HANDHELD = 4, SIX_AXIS_DEVICE = 2, RUMBLE_MS = 250 };
-#define RUMBLE_STALE_NS 250000000ull     // a side the game has not updated for 250 ms is silent
-#define RUMBLE_REFRESH_NS 50000000ull    // an unchanged value is sent again every 50 ms (its 250 ms start over)
-#define RUMBLE_MIN_GAP_NS 10000000ull    // a changed value at most every 10 ms (the game streams every few ms)
-static const VibrationValue vib_neutral = {0, 160, 0, 320};
-
-static int env_zero(const char *name) {
-    const char *e = cfg_get(name);
-    return e && !strcmp(e, "0");
-}
-
-static void once(volatile int32_t *flag, const char *fmt, uint32_t v) {
-    if (!plat_xchg32(flag, 1)) rt_log(fmt, v);
-}
-
-// TOTK_RUMBLE_STRENGTH (percent, 0..300, default 130; 0 = off) and TOTK_RUMBLE_CURVE (exponent on the amplitude, 0.2..1.5,
-// default 0.6). HD rumble is strong at low amplitude, an ERM motor hardly turns there, so weak values are lifted by the
-// curve (0.1 -> 0.25) and the strength scales the result (saturating at 65535; 0.66 and up reach full drive at 130 %).
-// Both are live settings (the menu): read again whenever cfg_version changes.
-static float rumble_strength = 1.3f, rumble_curve = 0.6f;
-static int rumble_hd = 1;   // TOTK_RUMBLE_HD: a Switch controller plays the game's own values (rumble_update_hd)
-static volatile int32_t rumble_cfg_logged;
-static unsigned rumble_cfg_seen = ~0u;
-static float cfg_float(const char *name, float lo, float hi) {
-    double v = cfg_double(name);
-    return (float)(v < lo ? lo : v > hi ? hi : v);
-}
-static void rumble_cfg(void) {
-    unsigned v = cfg_version();
-    if (v == rumble_cfg_seen) return;
-    rumble_cfg_seen = v;
-    rumble_strength = cfg_float("TOTK_RUMBLE_STRENGTH", 0, 300) / 100;
-    rumble_curve = cfg_float("TOTK_RUMBLE_CURVE", 0.2f, 1.5f);
-    rumble_hd = cfg_bool("TOTK_RUMBLE_HD");
-    int trig = input_rumble_triggers_enabled();
-    if (!plat_xchg32(&rumble_cfg_logged, 1))
-        rt_log("hid: rumble strength %.0f%%, curve %.2f, triggers %s, HD rumble on Switch controllers %s",
-               rumble_strength * 100, rumble_curve, trig ? "on" : "off", rumble_hd ? "on" : "off");
-}
-static uint16_t motor(float a) { return rumble_motor(a, rumble_curve, rumble_strength); }
-
-static uint32_t pad_style_index(void) { return ov_handheld() ? STYLE_INDEX_HANDHELD : STYLE_INDEX_FULL_KEY; }
-
-// The SDK's id check (utility functions): players 1-8, other (0x10) and handheld (0x20); the public functions abort
-// on another id.
-static uint32_t handle_id(Cpu *c, const char *fn) {
-    uint32_t id = *need_id(c, 2, fn);
-    if (id >= 8 && id != 0x10 && id != 0x20) rt_fatal("nn::hid::%s: invalid controller id %#x", fn, id);
-    return id;
-}
-
-// int GetVibrationDeviceHandles(VibrationDeviceHandle *out, int count, const NpadIdType &id, NpadStyleSet style):
-// utility::GetVibrationDeviceHandles' table, the first style bit in its order; none with TOTK_RUMBLE=0.
-static void ov_vibration_handles(Cpu *c) {
-    uint32_t *out = arg_p(c, 0), style = (uint32_t)arg_x(c, 3);
-    int max = (int)arg_x(c, 1);
-    uint32_t id = handle_id(c, "GetVibrationDeviceHandles");
-    if (!out || max <= 0 || __builtin_popcount(style) != 1)
-        rt_fatal("nn::hid::GetVibrationDeviceHandles: invalid arguments (count %d, styles %#x)", max, style);
-    static volatile int32_t asked;
-    rumble_cfg();
-    // strength 0 keeps the devices (silent), so the menu can turn rumble up again
-    if (env_zero("TOTK_RUMBLE")) { once(&asked, "hid: no vibration devices (TOTK_RUMBLE=%u)", 0); ret_x(c, 0); return; }
-    static const struct { uint8_t bit, n; uint32_t base; } t[] = {
-        {0, 2, 0x3}, {1, 2, 0x4}, {2, 2, 0x5}, {3, 1, 0x6}, {4, 1, 0x10007}, {5, 1, 0x8}, {10, 1, 0xd}, {8, 2, 0x4},
-        {30, 2, 0x21}, {29, 2, 0x20}};
-    int n = 0;
-    for (size_t i = 0; i < sizeof t / sizeof *t && !n; i++) {
-        if (!(style >> t[i].bit & 1)) continue;
-        n = t[i].n < max ? t[i].n : max;
-        for (int k = 0; k < n; k++) out[k] = (t[i].base | id << 8) + ((uint32_t)k << 16);
-    }
-    once(&asked, "hid: the game asked for its vibration devices (first handle %#x)", n ? out[0] : 0);
-    ret_x(c, (uint64_t)n);
-}
-
-// int GetSixAxisSensorHandles(SixAxisSensorHandle *out, int count, const NpadIdType &id, NpadStyleSet style):
-// utility::GetSixAxisSensorHandle's order (one sensor per style, two for the Joy-Con pair). Also with TOTK_MOTION=0: the
-// sensor then reads at rest (six_fill), so the menu can turn motion on while the game runs.
-static void ov_six_axis_handles(Cpu *c) {
-    uint32_t *out = arg_p(c, 0), style = (uint32_t)arg_x(c, 3);
-    int max = (int)arg_x(c, 1);
-    uint32_t id = handle_id(c, "GetSixAxisSensorHandles");
-    if (!out || max <= 0) rt_fatal("nn::hid::GetSixAxisSensorHandles: invalid arguments (count %d)", max);
-    static volatile int32_t asked;
-    uint32_t base = 0, n = 1;
-    if (style & 1) base = 0x20003;
-    else if (style & 2) base = 0x20004;
-    else if (style & 4) base = 0x5, n = 2;
-    else if (style & 8) base = 0x6;
-    else if (style & 0x10) base = 0x10007;
-    else if (style & 0x20) base = 0x20003;
-    else if (style & 0xe80) n = 0;
-    else if (style & 0x100) base = 0x20004;
-    else if ((style & 0x60000040) == 0x40) base = 0x20003;
-    else n = 0;
-    if (n > (uint32_t)max) n = (uint32_t)max;
-    for (uint32_t k = 0; k < n; k++) out[k] = (base | id << 8) + (k << 16);
-    once(&asked, "hid: the game asked for its six-axis sensor (first handle %#x)", n ? out[0] : 0);
-    ret_x(c, n);
-}
-
-static const uint32_t *need_handle(const void *p, const char *fn) {
-    if (!p) rt_fatal("nn::hid::detail::%s: null handle", fn);
+// An argument the game must not leave out.
+static void *need(Cpu *c, int i, const char *who) {
+    void *p = arg_p(c, i);
+    if (!p) rt_fatal("nn::hid::%s: argument %d is null", who, i + 1);
     return p;
 }
 
-// The vibration device (0 left, 1 right) a handle names on the connected controller, or -1 (logged once).
-static int vibration_side(const uint32_t *h, const char *fn) {
-    uint32_t v = *need_handle(h, fn), dev = v >> 16 & 0xff;
-    if ((v & 0xff) == pad_style_index() && (v >> 8 & 0xff) == pad_id() && dev < 2) return (int)dev;
-    static volatile int32_t warned;
-    once(&warned, "hid: vibration call for handle %#x, not a device of the connected controller: ignored", v);
+static void nothing_to_do(Cpu *c) { (void)c; }
+
+// ---- the controllers
+
+static void init_pads(Cpu *c) {
+    (void)c;
+    plat_xchg32(&started, 1);
+    rt_log("hid: controllers initialized (one connected %s controller)", ov_handheld() ? "handheld" : "full-key");
+}
+
+// (const id *, count)
+static void want_ids(Cpu *c) {
+    uint64_t n = arg_x(c, 1);
+    if (n > 10) rt_fatal("nn::hid::SetSupportedNpadIdType: %llu ids", (unsigned long long)n);
+    const uint32_t *ids = n ? need(c, 0, "SetSupportedNpadIdType") : NULL;
+    int ours = 0;
+    while (n--) ours |= ids[n] == our_id();
+    plat_xchg32(&wanted, ours);
+}
+
+static void want_styles(Cpu *c) { __atomic_store_n(&styles_wanted, (uint32_t)arg_x(c, 0), __ATOMIC_RELEASE); }
+
+static uint32_t styles_of(uint32_t id) { return started && wanted && id == our_id() ? styles_wanted & our_style() : 0; }
+
+static void get_styles(Cpu *c) { ret_x(c, styles_of(*(uint32_t *)need(c, 0, "GetNpadStyleSet"))); }
+
+static void disconnect(Cpu *c) {   // in handheld mode the game does this to player 1, who is not there anyway
+    if (*(uint32_t *)need(c, 0, "DisconnectNpad") == our_id()) plat_xchg32(&wanted, 0);
+}
+
+// Most of what the port does to the running game it does here: the game's own thread stands between two of its calls,
+// at a moment that comes at every step of the world.
+static void read_and_work(Cpu *c, PadState *s) {
+    true_pause_guest(c);        // first: the pause begins and ends here, before anything below moves Link
+    fps_scene_guest();          // what is on screen, for the menu and cutscene frame limits
+    input_poll(&s->buttons, &s->left[0], &s->left[1], &s->right[0], &s->right[1]);
+    quicksave_guest(c);         // quick save and load
+    m1_durability_guest(c);     // the item under the cursor, for the durability numbers
+    map_travel_guest(c);        // the landing after a jump on the map
+    freecam_subject_guest(c);   // who the free camera locks on to
+    freecam_warp_guest(c);      // the free camera's teleport of Link
+    menu_cam_guest(c);          // how far the settings menu's camera is free of walls
+    bench_flight_guest(c);      // the benchmark flight, which moves Link and the camera
+    world_env_guest(c);         // the World group's time, weather and sky
+    world_state_poll();         // the hour, the weather and the menus, for the particles
+    look_auto_guest(c);         // where Link is, for the look presets
+    spawner_guest(c);           // actors to spawn and to remove
+    actor_path_guest(c);        // actors that travel along a path
+    actors_guest(c);            // the list of loaded actors, while something shows it
+    animals_calm_guest();       // animals that do not notice Link
+    actor_tools_guest(c);       // what the actor watcher does to one
+    vk_reflex_marker(6, vk_reflex_frame());   // VK_LATENCY_MARKER_INPUT_SAMPLE_NV
+}
+
+// int (state *out, int room, const id *). Every kind of controller has its own function in the SDK, with one layout. The
+// newest state is all there is: the game reads one.
+static void read_pad(Cpu *c, uint32_t style) {
+    uint32_t id = *(uint32_t *)need(c, 2, "GetNpadStates");
+    if ((int32_t)arg_x(c, 1) <= 0) return ret_x(c, 0);
+    PadState *out = need(c, 0, "GetNpadStates"), s = {.number = next_number(), .connected = (styles_of(id) & style) != 0};
+    if (s.connected) read_and_work(c, &s);
+    *out = s;
+    ret_x(c, 1);
+}
+static void read_docked(Cpu *c) { read_pad(c, PRO); }
+static void read_handheld(Cpu *c) { read_pad(c, HANDHELD); }
+static void read_joycon(Cpu *c) { read_pad(c, 0); }   // never there
+
+// Result (AppletResult *, const args &): the screen to connect controllers has nothing to ask.
+static void controller_applet(Cpu *c) {
+    AppletResult *out = arg_p(c, 0);
+    if (out) *out = (AppletResult){.players = 1, .player_1 = our_id()};
+    ret_x(c, 0);
+}
+
+// A mouse and a keyboard plugged into the console: none. The player's own act as the controller.
+static void read_mouse(Cpu *c) {   // int (state *out, int room)
+    if ((int32_t)arg_x(c, 1) <= 0) return ret_x(c, 0);
+    *(MouseState *)need(c, 0, "GetMouseStates") = (MouseState){.number = next_number()};
+    ret_x(c, 1);
+}
+static void read_keyboard(Cpu *c) {   // void (state *out)
+    *(KeyboardState *)need(c, 0, "GetKeyboardState") = (KeyboardState){.number = next_number()};
+}
+
+// ---- handles of the actuators and the motion sensors
+//
+// A handle is four bytes: the kind of controller, its id, the device, 0. The SDK makes them in nn::hid::utility without
+// asking anybody (sdk+0x4a6e00 actuators, sdk+0x4a6ab0 sensors); the numbers are read from there.
+#define HANDLE(kind, device) ((uint32_t)(kind) | (uint32_t)(device) << 16)
+typedef struct { uint32_t first; int count; } Devices;
+static const struct { uint32_t styles; Devices rumble, sensor; } devices[] = {   // the first row that fits counts
+    {1u << 0, {HANDLE(0x03, 0), 2}, {HANDLE(0x03, 2), 1}},    // Pro Controller
+    {1u << 1, {HANDLE(0x04, 0), 2}, {HANDLE(0x04, 2), 1}},    // handheld
+    {1u << 2, {HANDLE(0x05, 0), 2}, {HANDLE(0x05, 0), 2}},    // two Joy-Cons
+    {1u << 3, {HANDLE(0x06, 0), 1}, {HANDLE(0x06, 0), 1}},    // the left one
+    {1u << 4, {HANDLE(0x07, 1), 1}, {HANDLE(0x07, 1), 1}},    // the right one
+    {1u << 5, {HANDLE(0x08, 0), 1}, {HANDLE(0x03, 2), 1}},
+    {1u << 10, {HANDLE(0x0d, 0), 1}, {0, 0}},
+    {1u << 7 | 1u << 9 | 1u << 11, {0, 0}, {0, 0}},
+    {1u << 8, {HANDLE(0x04, 0), 2}, {HANDLE(0x04, 2), 1}},
+    {1u << 30, {HANDLE(0x21, 0), 2}, {0, 0}},
+    {1u << 29, {HANDLE(0x20, 0), 2}, {0, 0}},
+    {1u << 6, {0, 0}, {HANDLE(0x03, 2), 1}},
+};
+
+// int (handle *out, int room, const id *, styles)
+static int give_handles(Cpu *c, int sensor, const char *who) {
+    uint32_t *out = need(c, 0, who), id = *(uint32_t *)need(c, 2, who), styles = (uint32_t)arg_x(c, 3);
+    int room = (int32_t)arg_x(c, 1), n = 0;
+    if (id > 7 && id != 0x10 && id != CONSOLE) rt_fatal("nn::hid::%s: there is no controller id %#x", who, id);   // as the SDK
+    if (room <= 0) rt_fatal("nn::hid::%s: room for %d handles", who, room);
+    for (size_t i = 0; i < sizeof devices / sizeof *devices; i++) {
+        if (!(devices[i].styles & styles)) continue;
+        Devices d = sensor ? devices[i].sensor : devices[i].rumble;
+        for (; n < d.count && n < room; n++) out[n] = d.first + HANDLE(id << 8, n);
+        break;
+    }
+    ret_x(c, (uint64_t)n);
+    return n;
+}
+
+// Which of our controller's devices a handle means; -1 for anything else, which the log says once for each kind.
+static int device_of(const uint32_t *handle, int sensor) {
+    uint32_t ours = HANDLE((ov_handheld() ? 0x04 : 0x03) | our_id() << 8, 0), device = (*handle - ours) >> 16;
+    if ((uint16_t)*handle == ours && (sensor ? device == 2 : device < 2)) return (int)device;
+    static volatile int32_t told[2];
+    if (!plat_xchg32(&told[sensor], 1))
+        rt_log("hid: %s call for handle %#x, not a device of the connected controller: %s", sensor ? "six-axis" : "vibration", *handle,
+               sensor ? "reads at rest" : "ignored");
     return -1;
 }
 
-static PlatMutex vib_lock = PLAT_MUTEX_INIT;
-static VibrationValue vib_last[2] = {{0, 160, 0, 320}, {0, 160, 0, 320}};   // vib_lock
-static uint64_t vib_at[2], sent_at;                                          // vib_lock
-static uint16_t sent_low, sent_high;                                         // vib_lock
-static int vib_allowed = 1;                                                  // vib_lock: PermitVibration
+// ---- rumble. The SDK's public functions all end in these of nn::hid::detail. Those that can fail return 0, success.
 
-static float clamp01(float v) { return v > 0 ? (v < 1 ? v : 1) : 0; }   // NaN -> 0
-// Share of a band at f Hz that goes to the light (high-frequency, right) motor: none at 160 Hz and below (the low band's
-// neutral frequency), all at 320 Hz and above (the high band's), log scale between.
-static float light_share(float f) { return f > 160 ? (f < 320 ? log2f(f / 160) : 1) : 0; }
-
-// A Switch Pro Controller or Joy-Con has the actuators the game was made for: each side's value goes to it as it is,
-// both bands with their frequencies (input_rumble_hd). The strength scales the amplitudes so that its default, 130 %,
-// plays them as the Switch does (the curve is for two-motor pads and is left out); 1.0 stays the ceiling. A single
-// Joy-Con plays one actuator, so it gets the stronger side in both places. A stale side and PermitVibration(false) are
-// silent; the timing is rumble_update's. Under vib_lock.
-static uint8_t sent_hd[8];      // vib_lock
-static int sent_hd_valid;       // vib_lock
-static void rumble_update_hd(uint64_t now, int single) {
-    float k = rumble_strength / 1.3f;
-    VibrationValue v[2];
-    for (int s = 0; s < 2; s++)
-        v[s] = vib_allowed && vib_at[s] && now - vib_at[s] <= RUMBLE_STALE_NS ? vib_last[s] : vib_neutral;
-    if (single) {
-        int r = clamp01(v[1].amp_low) + clamp01(v[1].amp_high) > clamp01(v[0].amp_low) + clamp01(v[0].amp_high);
-        v[!r] = v[r];
-    }
-    uint8_t d[8];
-    for (int s = 0; s < 2; s++)
-        rumble_hd_encode(clamp01(v[s].amp_low) * k, v[s].freq_low, clamp01(v[s].amp_high) * k, v[s].freq_high, d + 4 * s);
-    static const uint8_t silent[4] = {0x00, 0x01, 0x40, 0x40};
-    int on = memcmp(d, silent, 4) || memcmp(d + 4, silent, 4), changed = !sent_hd_valid || memcmp(d, sent_hd, 8);
-    if (changed ? on && now - sent_at < RUMBLE_MIN_GAP_NS : !on || now - sent_at < RUMBLE_REFRESH_NS) return;
-    static volatile int32_t first_hd;
-    if (input_rumble_hd(d) && on && !plat_xchg32(&first_hd, 1))
-        rt_log("hid: HD rumble: first report %02x%02x%02x%02x %02x%02x%02x%02x to a %s", d[0], d[1], d[2], d[3], d[4], d[5],
-               d[6], d[7], single ? "single Joy-Con" : "Switch Pro Controller");
-    memcpy(sent_hd, d, 8);
-    sent_hd_valid = 1, sent_at = now;
-    sent_low = sent_high = 0;   // the two-motor path sends again from silence if HD goes off
+static void rumble_handles(Cpu *c) {
+    const char *on = cfg_get("TOTK_RUMBLE");   // 0: no actuators at all; the strength in the menu can go down to nothing too
+    rumble_settings();
+    int n = on && !strcmp(on, "0") ? 0 : give_handles(c, 0, "GetVibrationDeviceHandles");
+    static volatile int32_t told;
+    if (!plat_xchg32(&told, 1)) rt_log("hid: the game asked for its vibration devices and got %d", n);
+    ret_x(c, (uint64_t)n);
 }
 
-// Switch HD rumble -> SDL_RumbleGamepad. Each side's two bands split by frequency between the heavy (low) and the light
-// (high) motor (light_share) and add up as energy per motor (root of the summed squares); the stronger side drives each
-// motor. A side the game has not updated for 250 ms is silent. Each send lasts 250 ms and is renewed every 50 ms while
-// the game streams, so the pad stops by itself when the game stops sending (pause, freeze). Under vib_lock.
-static void rumble_update(uint64_t now) {
-    float heavy = 0, light = 0;
-    rumble_cfg();
-    int hd = rumble_hd ? input_rumble_hd_ready() : 0;
-    if (hd) {
-        rumble_update_hd(now, hd == 2);
-        return;
-    }
-    sent_hd_valid = 0;
-    for (int s = 0; s < 2 && vib_allowed; s++) {
-        if (!vib_at[s] || now - vib_at[s] > RUMBLE_STALE_NS) continue;
-        const VibrationValue *v = &vib_last[s];
-        float al = clamp01(v->amp_low), ah = clamp01(v->amp_high), sl = light_share(v->freq_low), sh = light_share(v->freq_high);
-        float h = sqrtf(al * (1 - sl) * al * (1 - sl) + ah * (1 - sh) * ah * (1 - sh));
-        float l = sqrtf(al * sl * al * sl + ah * sh * ah * sh);
-        if (h > heavy) heavy = h;
-        if (l > light) light = l;
-    }
-    uint16_t lo = motor(clamp01(heavy)), hi = motor(clamp01(light));
-    int changed = lo != sent_low || hi != sent_high, on = lo || hi;
-    if (changed ? on && now - sent_at < RUMBLE_MIN_GAP_NS : !on || now - sent_at < RUMBLE_REFRESH_NS) return;
-    input_rumble(lo, hi, on ? RUMBLE_MS : 0);
-    sent_low = lo, sent_high = hi, sent_at = now;
-}
-
-static void play(int side, const VibrationValue *v) {
-    if (!v) rt_fatal("nn::hid::detail::SendVibrationValue: null value");
-    if (side < 0) return;
-    VibrationValue c = *v;
-    if (!isfinite(c.amp_low) || !isfinite(c.amp_high) || !isfinite(c.freq_low) || !isfinite(c.freq_high)) c = vib_neutral;
-    static volatile int32_t first, first_on;
-    if (!plat_xchg32(&first, 1))
-        rt_log("hid: first vibration value from the game: %s %.2f@%.0f Hz %.2f@%.0f Hz", side ? "right" : "left",
-               (double)c.amp_low, (double)c.freq_low, (double)c.amp_high, (double)c.freq_high);
-    if ((c.amp_low > 0.01f || c.amp_high > 0.01f) && !plat_xchg32(&first_on, 1))
-        rt_log("hid: first non-zero vibration from the game: %s %.2f@%.0f Hz %.2f@%.0f Hz", side ? "right" : "left",
-               (double)c.amp_low, (double)c.freq_low, (double)c.amp_high, (double)c.freq_high);
-    uint64_t now = kern_now_ns();
-    plat_mutex_lock(&vib_lock);
-    vib_last[side] = c;
-    vib_at[side] = now;
-    rumble_update(now);
-    plat_mutex_unlock(&vib_lock);
-}
-
-// Result detail::InitializeVibrationDevice(const VibrationDeviceHandle &)
-static void ov_vib_init(Cpu *c) {
-    static volatile int32_t logged;
-    const uint32_t *h = arg_p(c, 0);
-    if (vibration_side(h, "InitializeVibrationDevice") >= 0)
-        once(&logged, "hid: the game initialized its vibration devices (handle %#x)", *h);
+static void rumble_init(Cpu *c) {   // (const handle &)
+    device_of(need(c, 0, "InitializeVibrationDevice"), 0);
     ret_x(c, 0);
 }
 
-// Result detail::SendVibrationValue(const VibrationDeviceHandle &, const VibrationValue &)
-static void ov_vib_send(Cpu *c) {
-    play(vibration_side(arg_p(c, 0), "SendVibrationValue"), arg_p(c, 1));
+static void feel(const uint32_t *handle, const RumbleTones *tones) {
+    int side = device_of(handle, 0);
+    if (side >= 0) rumble_play(side, *tones);
+}
+
+static void rumble_send(Cpu *c) {   // (const handle &, const tones &)
+    feel(need(c, 0, "SendVibrationValue"), need(c, 1, "SendVibrationValue"));
     ret_x(c, 0);
 }
 
-// Result detail::SendVibrationValues(const VibrationDeviceHandle *, const VibrationValue *, int count)
-static void ov_vib_send_many(Cpu *c) {
-    const uint32_t *h = arg_p(c, 0);
-    const VibrationValue *v = arg_p(c, 1);
-    int n = (int)arg_x(c, 2);
-    if (n < 0 || (n && (!h || !v))) rt_fatal("nn::hid::detail::SendVibrationValues: invalid batch (%d values)", n);
-    for (int i = 0; i < n; i++) play(vibration_side(&h[i], "SendVibrationValues"), &v[i]);
+static void rumble_send_list(Cpu *c) {   // (const handle *, const tones *, int)
+    int n = (int32_t)arg_x(c, 2);
+    for (int i = 0; i < n; i++)
+        feel((uint32_t *)need(c, 0, "SendVibrationValues") + i, (RumbleTones *)need(c, 1, "SendVibrationValues") + i);
     ret_x(c, 0);
 }
 
-// Result detail::GetActualVibrationValue(VibrationValue *out, const VibrationDeviceHandle &): the last value sent
-static void ov_vib_actual(Cpu *c) {
-    VibrationValue *out = arg_p(c, 0);
-    if (!out) rt_fatal("nn::hid::detail::GetActualVibrationValue: null output");
-    int side = vibration_side(arg_p(c, 1), "GetActualVibrationValue");
-    VibrationValue v = vib_neutral;
-    plat_mutex_lock_shared(&vib_lock);
-    if (side >= 0) v = vib_last[side];
-    plat_mutex_unlock_shared(&vib_lock);
-    *out = v;
+static void rumble_actual(Cpu *c) {   // (tones *, const handle &)
+    RumbleTones *out = need(c, 0, "GetActualVibrationValue");
+    int side = device_of(need(c, 1, "GetActualVibrationValue"), 0);
+    *out = side < 0 ? (RumbleTones){0, 160, 0, 320} : rumble_last(side);
     ret_x(c, 0);
 }
 
-// Result detail::GetVibrationDeviceInfo(VibrationDeviceInfo *out, const VibrationDeviceHandle &)
-static void ov_vib_info(Cpu *c) {
-    VibrationDeviceInfo *out = arg_p(c, 0);
-    if (!out) rt_fatal("nn::hid::detail::GetVibrationDeviceInfo: null output");
-    int side = vibration_side(arg_p(c, 1), "GetVibrationDeviceInfo");
-    *out = side >= 0 ? (VibrationDeviceInfo){1, (uint32_t)side + 1} : (VibrationDeviceInfo){0, 0};
+static void rumble_info(Cpu *c) {   // (RumbleDevice *, const handle &)
+    RumbleDevice *out = need(c, 0, "GetVibrationDeviceInfo");
+    uint32_t side = (uint32_t)device_of(need(c, 1, "GetVibrationDeviceInfo"), 0) + 1;
+    *out = (RumbleDevice){side != 0, side};
     ret_x(c, 0);
 }
 
-// Result detail::IsVibrationDeviceMounted(bool *out, const VibrationDeviceHandle &)
-static void ov_vib_mounted(Cpu *c) {
-    uint8_t *out = arg_p(c, 0);
-    if (!out) rt_fatal("nn::hid::detail::IsVibrationDeviceMounted: null output");
-    *out = vibration_side(arg_p(c, 1), "IsVibrationDeviceMounted") >= 0;
+static void rumble_mounted(Cpu *c) {   // (bool *, const handle &)
+    *(uint8_t *)need(c, 0, "IsVibrationDeviceMounted") = device_of(need(c, 1, "IsVibrationDeviceMounted"), 0) >= 0;
     ret_x(c, 0);
 }
 
-// Result detail::IsVibrationPermitted(bool *out)
-static void ov_vib_permitted(Cpu *c) {
-    uint8_t *out = arg_p(c, 0);
-    if (!out) rt_fatal("nn::hid::detail::IsVibrationPermitted: null output");
-    plat_mutex_lock_shared(&vib_lock);
-    *out = (uint8_t)vib_allowed;
-    plat_mutex_unlock_shared(&vib_lock);
+static void rumble_is_permitted(Cpu *c) {   // (bool *)
+    *(uint8_t *)need(c, 0, "IsVibrationPermitted") = (uint8_t)rumble_permitted();
     ret_x(c, 0);
 }
 
-// Result detail::PermitVibration(bool): off silences the gamepad at once
-static void ov_vib_permit(Cpu *c) {
-    int on = (arg_x(c, 0) & 0xff) != 0;
-    plat_mutex_lock(&vib_lock);
-    vib_allowed = on;
-    rumble_update(kern_now_ns());
-    plat_mutex_unlock(&vib_lock);
+static void rumble_set_permitted(Cpu *c) {   // (bool)
+    rumble_permit((uint8_t)arg_x(c, 0) != 0);
     ret_x(c, 0);
 }
 
-static volatile int32_t six_running;   // StartSixAxisSensor .. StopSixAxisSensor
+// ---- the motion sensor
 
-static int six_axis_ours(const uint32_t *h, const char *fn) {
-    uint32_t v = *need_handle(h, fn);
-    if ((v & 0xff) == pad_style_index() && (v >> 8 & 0xff) == pad_id() && (v >> 16 & 0xff) == SIX_AXIS_DEVICE) return 1;
-    static volatile int32_t warned;
-    once(&warned, "hid: six-axis call for handle %#x, not the connected controller's sensor: reads at rest", v);
-    return 0;
+static volatile int32_t sensor_on;
+
+static void sensor_handles(Cpu *c) {   // also with motion off: the menu can turn it on while the game runs
+    int n = give_handles(c, 1, "GetSixAxisSensorHandles");
+    static volatile int32_t told;
+    if (!plat_xchg32(&told, 1)) rt_log("hid: the game asked for its six-axis sensor and got %d", n);
 }
 
-// Result detail::StartSixAxisSensor(const SixAxisSensorHandle &): angle and direction start over
-static void ov_six_start(Cpu *c) {
-    const uint32_t *h = arg_p(c, 0);
-    if (six_axis_ours(h, "StartSixAxisSensor")) {
-        static volatile int32_t logged;
-        once(&logged, "hid: the game started the six-axis sensor (handle %#x)", *h);
+static void sensor_start(Cpu *c) {   // (const handle &); the game does this when the bow is drawn
+    if (device_of(need(c, 0, "StartSixAxisSensor"), 1) >= 0) {
         motion_restart(motion_global());
         input_motion_start();
-        plat_xchg32(&six_running, 1);
+        plat_xchg32(&sensor_on, 1);
     }
     ret_x(c, 0);
 }
 
-// Result detail::StopSixAxisSensor(const SixAxisSensorHandle &)
-static void ov_six_stop(Cpu *c) {
-    if (six_axis_ours(arg_p(c, 0), "StopSixAxisSensor")) plat_xchg32(&six_running, 0);
+static void sensor_stop(Cpu *c) {   // (const handle &)
+    if (device_of(need(c, 0, "StopSixAxisSensor"), 1) >= 0) plat_xchg32(&sensor_on, 0);
     ret_x(c, 0);
 }
 
-// All max entries, newest first: the game reads all 16 it asks for and ignores the count (main+0x2a268e0). A short
-// history repeats its oldest sample. No motion (sensor not started, no gamepad, one without a gyro, TOTK_MOTION=0):
-// a controller lying still, not marked connected.
-static int six_fill(MotionState *s, int max, const uint32_t *h, const char *fn) {
-    if (max <= 0) return 0;
-    if (!s) rt_fatal("nn::hid::detail::%s: null output", fn);
-    int live = six_axis_ours(h, fn) && six_running && input_motion_enabled();
-    int n = live ? motion_read(motion_global(), s, max, kern_now_ns()) : 0;
-    if (!n) {
-        static const MotionState rest = {.acc = {0, 0, -1}, .dir = {1, 0, 0, 0, 1, 0, 0, 0, 1}};
-        for (int i = 0; i < max; i++) s[i] = rest;
-    } else
-        for (int i = n; i < max; i++) s[i] = s[n - 1];
-    static volatile int32_t first_rest, first_live;
-    if (!n && six_running) once(&first_rest, "hid: six-axis read with no motion samples: at rest (%u states)", (uint32_t)max);
-    if (n) once(&first_live, "hid: first six-axis read with live motion (%u samples)", (uint32_t)n);
-    return max;
+// Fills all room there is, as the game asks for sixteen and looks at all of them whatever the count (main+0x2a268e0):
+// with the oldest state again, or without any motion with a controller that lies on a table and is not connected.
+static void sensor_fill(MotionState *out, int room, const uint32_t *handle) {
+    static const MotionState at_rest = {.acc = {0, 0, -1}, .dir = {1, 0, 0, 0, 1, 0, 0, 0, 1}};
+    int on = device_of(handle, 1) >= 0 && sensor_on, n = 0;
+    if (on && input_motion_enabled()) n = motion_read(motion_global(), out, room, kern_now_ns());
+    for (int i = n; i < room; i++) out[i] = n ? out[n - 1] : at_rest;
+    static volatile int32_t told[2];
+    if (on && !told[n > 0] && !plat_xchg32(&told[n > 0], 1))
+        rt_log(n ? "hid: first six-axis read with live motion" : "hid: six-axis read with no motion samples: at rest");
 }
 
-// Result detail::GetSixAxisSensorStates(int *count, SixAxisSensorState *out, int max, const SixAxisSensorHandle &)
-static void ov_six_states(Cpu *c) {
-    int32_t *count = arg_p(c, 0);
-    if (!count) rt_fatal("nn::hid::detail::GetSixAxisSensorStates: null count");
-    *count = six_fill(arg_p(c, 1), (int)arg_x(c, 2), arg_p(c, 3), "GetSixAxisSensorStates");
+static void sensor_states(Cpu *c) {   // (int *count, state *out, int room, const handle &)
+    int32_t *count = need(c, 0, "GetSixAxisSensorStates"), room = (int32_t)arg_x(c, 2);
+    if (room > 0) sensor_fill(need(c, 1, "GetSixAxisSensorStates"), room, need(c, 3, "GetSixAxisSensorStates"));
+    *count = room > 0 ? room : 0;
     ret_x(c, 0);
 }
 
-// Result detail::GetSixAxisSensorState(SixAxisSensorState *out, const SixAxisSensorHandle &)
-static void ov_six_state(Cpu *c) {
-    six_fill(arg_p(c, 0), 1, arg_p(c, 1), "GetSixAxisSensorState");
+static void sensor_state(Cpu *c) {   // (state *out, const handle &)
+    sensor_fill(need(c, 0, "GetSixAxisSensorState"), 1, need(c, 1, "GetSixAxisSensorState"));
     ret_x(c, 0);
 }
 
-HOST_OVERRIDE("_ZN2nn3hid14InitializeNpadEv", ov_initialize_npad);
-HOST_OVERRIDE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", ov_supported_ids);
-HOST_OVERRIDE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", ov_supported_styles);
-HOST_OVERRIDE("_ZN2nn3hid15GetNpadStyleSetERKj", ov_style_set);
-HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj", ov_states_full_key);
-HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj", ov_states_joycon);
-HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj", ov_states_joycon);
-HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj", ov_states_joycon);
-HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj", ov_states_handheld);
-HOST_OVERRIDE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", ov_hold_type);
-HOST_OVERRIDE("_ZN2nn3hid14DisconnectNpadERKj", ov_disconnect);
+HOST_OVERRIDE("_ZN2nn3hid14InitializeNpadEv", init_pads);
+HOST_OVERRIDE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", want_ids);
+HOST_OVERRIDE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", want_styles);
+HOST_OVERRIDE("_ZN2nn3hid15GetNpadStyleSetERKj", get_styles);
+HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj", read_docked);
+HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj", read_joycon);
+HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj", read_joycon);
+HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj", read_joycon);
+HOST_OVERRIDE("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj", read_handheld);
+HOST_OVERRIDE("_ZN2nn3hid18SetNpadJoyHoldTypeENS0_15NpadJoyHoldTypeE", nothing_to_do);
+HOST_OVERRIDE("_ZN2nn3hid14DisconnectNpadERKj", disconnect);
 HOST_OVERRIDE("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE",
-              ov_controller_support);
-HOST_OVERRIDE("_ZN2nn3hid15InitializeMouseEv", ov_initialize_mouse);
-HOST_OVERRIDE("_ZN2nn3hid18InitializeKeyboardEv", ov_initialize_keyboard);
-HOST_OVERRIDE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", ov_mouse_states);
-HOST_OVERRIDE("_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE", ov_keyboard_state);
-HOST_OVERRIDE("_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_"
-              "12NpadStyleTagEEE", ov_vibration_handles);
-HOST_OVERRIDE("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_"
-              "12NpadStyleTagEEE", ov_six_axis_handles);
-HOST_OVERRIDE("_ZN2nn3hid6detail25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", ov_vib_init);
-HOST_OVERRIDE("_ZN2nn3hid6detail18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE", ov_vib_send);
+              controller_applet);
+HOST_OVERRIDE("_ZN2nn3hid15InitializeMouseEv", nothing_to_do);
+HOST_OVERRIDE("_ZN2nn3hid18InitializeKeyboardEv", nothing_to_do);
+HOST_OVERRIDE("_ZN2nn3hid14GetMouseStatesEPNS0_10MouseStateEi", read_mouse);
+HOST_OVERRIDE("_ZN2nn3hid16GetKeyboardStateEPNS0_13KeyboardStateE", read_keyboard);
+HOST_OVERRIDE("_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE",
+              rumble_handles);
+HOST_OVERRIDE("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE",
+              sensor_handles);
+HOST_OVERRIDE("_ZN2nn3hid6detail25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE", rumble_init);
+HOST_OVERRIDE("_ZN2nn3hid6detail18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE",
+              rumble_send);
 HOST_OVERRIDE("_ZN2nn3hid6detail19SendVibrationValuesEPKNS0_21VibrationDeviceHandleEPKNS0_14VibrationValueEi",
-              ov_vib_send_many);
+              rumble_send_list);
 HOST_OVERRIDE("_ZN2nn3hid6detail23GetActualVibrationValueEPNS0_14VibrationValueERKNS0_21VibrationDeviceHandleE",
-              ov_vib_actual);
+              rumble_actual);
 HOST_OVERRIDE("_ZN2nn3hid6detail22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE",
-              ov_vib_info);
-HOST_OVERRIDE("_ZN2nn3hid6detail24IsVibrationDeviceMountedEPbRKNS0_21VibrationDeviceHandleE", ov_vib_mounted);
-HOST_OVERRIDE("_ZN2nn3hid6detail20IsVibrationPermittedEPb", ov_vib_permitted);
-HOST_OVERRIDE("_ZN2nn3hid6detail15PermitVibrationEb", ov_vib_permit);
-HOST_OVERRIDE("_ZN2nn3hid6detail18StartSixAxisSensorERKNS0_19SixAxisSensorHandleE", ov_six_start);
-HOST_OVERRIDE("_ZN2nn3hid6detail17StopSixAxisSensorERKNS0_19SixAxisSensorHandleE", ov_six_stop);
+              rumble_info);
+HOST_OVERRIDE("_ZN2nn3hid6detail24IsVibrationDeviceMountedEPbRKNS0_21VibrationDeviceHandleE", rumble_mounted);
+HOST_OVERRIDE("_ZN2nn3hid6detail20IsVibrationPermittedEPb", rumble_is_permitted);
+HOST_OVERRIDE("_ZN2nn3hid6detail15PermitVibrationEb", rumble_set_permitted);
+HOST_OVERRIDE("_ZN2nn3hid6detail18StartSixAxisSensorERKNS0_19SixAxisSensorHandleE", sensor_start);
+HOST_OVERRIDE("_ZN2nn3hid6detail17StopSixAxisSensorERKNS0_19SixAxisSensorHandleE", sensor_stop);
 HOST_OVERRIDE("_ZN2nn3hid6detail22GetSixAxisSensorStatesEPiPNS0_18SixAxisSensorStateEiRKNS0_19SixAxisSensorHandleE",
-              ov_six_states);
+              sensor_states);
 HOST_OVERRIDE("_ZN2nn3hid6detail21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19SixAxisSensorHandleE",
-              ov_six_state);
+              sensor_state);

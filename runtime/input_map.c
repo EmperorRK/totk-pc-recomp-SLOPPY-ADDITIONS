@@ -1,6 +1,5 @@
-// Binding tables (keyboard/mouse and gamepad), their totk.ini overrides, the pure mapping functions and the Buttons
-// tab's edits (input_map.h). No Win32 or SDL here.
-#include <ctype.h>
+// The binding map (input_map.h): names, bind lines, the menu's edits, and what a set of held keys or buttons presses.
+// Nothing here knows a window system or SDL.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -9,509 +8,438 @@
 #include "host.h"
 #include "input_map.h"
 
-#define STICK_MAX 32767
-#define DIAGONAL 23170   // STICK_MAX / sqrt(2)
-#define MOUSE_FULL_CPS 3000.0
+enum { FULL = 32767, FULL_DIAGONAL = 23170 };   // a straight push and each axis of a diagonal one (FULL / sqrt 2)
+#define MOUSE_FULL_COUNTS 3000.0                // counts a second that push the stick all the way at sensitivity 1
+enum { BUTTONS = B_SL_LEFT };                   // actions below this are buttons of the pad state
 
-#define DEFAULT_KEYS \
-    {KEY_W, B_SL_UP}, {KEY_A, B_SL_LEFT}, {KEY_S, B_SL_DOWN}, {KEY_D, B_SL_RIGHT},                  /* move */ \
-    {KEY_UP, B_SR_UP}, {KEY_LEFT, B_SR_LEFT}, {KEY_DOWN, B_SR_DOWN}, {KEY_RIGHT, B_SR_RIGHT},       /* camera, second source */ \
-    {KEY_MOUSE_L, B_Y}, {KEY_T, B_Y}, {KEY_MOUSE_R, B_ZL}, {KEY_Z, B_ZL}, {KEY_F, B_ZR}, {KEY_X, B_ZR}, \
-    {KEY_SPACE, B_X}, {KEY_LSHIFT, B_B}, {KEY_E, B_A}, {KEY_Q, B_L}, {KEY_R, B_R}, \
-    {KEY_LCTRL, B_STICK_L}, {KEY_C, B_STICK_R}, \
-    {KEY_1, B_LEFT}, {KEY_2, B_UP}, {KEY_3, B_RIGHT}, {KEY_4, B_DOWN}, \
-    {KEY_TAB, B_PLUS}, {KEY_M, B_MINUS}, {KEY_G, B_SHAKE}
+// ---- names ----
 
-// By position: south is Switch B, east A, west Y, north X (Nintendo layout); the Xbox layout swaps A with B and X with Y
-// (south A, as the Xbox labels; cross A on a PlayStation pad); the western layout swaps A with B only. The triggers are
-// ZL and ZR. The face buttons follow the layout (PadBinding.follow): the other tables are the Nintendo one with them
-// moved across (pad_across).
-#define DEFAULT_PADS(south, east, west, north) \
-    {PAD_SOUTH, south, 1}, {PAD_EAST, east, 1}, {PAD_WEST, west, 1}, {PAD_NORTH, north, 1}, \
-    {PAD_LSTICK, B_STICK_L, 0}, {PAD_RSTICK, B_STICK_R, 0}, {PAD_L, B_L, 0}, {PAD_R, B_R, 0}, {PAD_START, B_PLUS, 0}, \
-    {PAD_BACK, B_MINUS, 0}, {PAD_DPAD_LEFT, B_LEFT, 0}, {PAD_DPAD_UP, B_UP, 0}, {PAD_DPAD_RIGHT, B_RIGHT, 0}, \
-    {PAD_DPAD_DOWN, B_DOWN, 0}, {PAD_ZL, B_ZL, 0}, {PAD_ZR, B_ZR, 0}
-#define NINTENDO_PADS DEFAULT_PADS(B_B, B_A, B_Y, B_X)
-#define XBOX_PADS DEFAULT_PADS(B_A, B_B, B_X, B_Y)
-#define WESTERN_PADS DEFAULT_PADS(B_A, B_B, B_Y, B_X)
-enum { DEFAULT_KEY_COUNT = 28, DEFAULT_PAD_COUNT = 16 };
-_Static_assert(sizeof (Binding[]){DEFAULT_KEYS} / sizeof (Binding) == DEFAULT_KEY_COUNT, "DEFAULT_KEY_COUNT");
+#define NAME_OF(id, name) [id] = name,
+static const char *const action_names[ACTION_COUNT] = {INPUT_ACTIONS(NAME_OF)};
+static const char *const key_names[KEY_COUNT] = {INPUT_KEYS(NAME_OF)};
+static const char *const pad_names[PAD_COUNT] = {INPUT_PADS(NAME_OF)};
+static const char *const letter_names[4] = {[B_A] = "face_a", [B_B] = "face_b", [B_X] = "face_x", [B_Y] = "face_y"};
 
-static const InputMap defaults = {{DEFAULT_KEYS}, DEFAULT_KEY_COUNT, {{NINTENDO_PADS}, {XBOX_PADS}, {WESTERN_PADS}},
-                                  {DEFAULT_PAD_COUNT, DEFAULT_PAD_COUNT, DEFAULT_PAD_COUNT}};
-InputMap input_map = {{DEFAULT_KEYS}, DEFAULT_KEY_COUNT, {{NINTENDO_PADS}, {XBOX_PADS}, {WESTERN_PADS}},
-                      {DEFAULT_PAD_COUNT, DEFAULT_PAD_COUNT, DEFAULT_PAD_COUNT}};
-_Static_assert(PAD_LAYOUT_COUNT == 3, "a gamepad table per layout");
+static const char *name_at(const char *const *names, int count, int id) {
+    return (unsigned)id < (unsigned)count ? names[id] : NULL;
+}
 
-static const char *const action_names[ACTION_COUNT] = {
-    "A", "B", "X", "Y", "LCLICK", "RCLICK", "L", "R", "ZL", "ZR", "PLUS", "MINUS", "LEFT", "UP", "RIGHT", "DOWN",
-    "LSTICK_LEFT", "LSTICK_UP", "LSTICK_RIGHT", "LSTICK_DOWN", "RSTICK_LEFT", "RSTICK_UP", "RSTICK_RIGHT", "RSTICK_DOWN", "SHAKE"};
-static const char *const pad_names[PAD_COUNT] = {
-    NULL, "south", "east", "west", "north", "lstick", "rstick", "l", "r", "start", "back",
-    "dpad_left", "dpad_up", "dpad_right", "dpad_down", "zl", "zr", "lpaddle1", "rpaddle1", "lpaddle2", "rpaddle2",
-    "touchpad", "capture"};
-static const char *const key_names[KEY_COUNT] = {   // each group starts at its id; the ids of a group are consecutive
-    [KEY_A] = "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u",
-    "v", "w", "x", "y", "z",
-    [KEY_0] = "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-    [KEY_SPACE] = "space", "tab", "lshift", "lctrl", "up", "down", "left", "right",
-    [KEY_MOUSE_L] = "mouse_l", "mouse_r", "mouse_m", "mouse_x1", "mouse_x2",
-    [KEY_ENTER] = "enter", "backspace", "rshift", "rctrl", "lalt", "capslock", "insert", "delete", "home", "end",
-    "pageup", "pagedown",
-    [KEY_F2] = "f2", "f3", "f4", "f5", "f6", "f7", "f9", "f12",
-    [KEY_NUM0] = "num0", "num1", "num2", "num3", "num4", "num5", "num6", "num7", "num8", "num9",
-    [KEY_NUM_ADD] = "num_add", "num_sub", "num_mul", "num_div", "num_decimal",
-    [KEY_MINUS] = "minus", "equals", "lbracket", "rbracket", "semicolon", "apostrophe", "comma", "period", "slash",
-    "backslash", "grave"};
+// The id of name in names, -1 for none.
+static int id_of(const char *const *names, int count, const char *name) {
+    for (int id = 0; id < count; id++)
+        if (names[id] && !strcasecmp(names[id], name)) return id;
+    return -1;
+}
 
-// pad:face_a ... face_y: the face button the layout gives Switch A, B, X or Y (input_map.h), by action A B X Y.
-static const char *const face_names[4] = {"face_a", "face_b", "face_x", "face_y"};
-
-const char *input_action_name(int action) { return action >= 0 && action < ACTION_COUNT ? action_names[action] : NULL; }
-const char *input_key_name(int key) { return key > KEY_NONE && key < KEY_COUNT ? key_names[key] : NULL; }
-const char *input_pad_name(int pad) { return pad > PAD_NONE && pad < PAD_COUNT ? pad_names[pad] : NULL; }
-
-void input_map_reset(void) { input_map = defaults; }
+const char *input_action_name(int action) { return name_at(action_names, ACTION_COUNT, action); }
+const char *input_key_name(int key) { return name_at(key_names, KEY_COUNT, key); }
+const char *input_pad_name(int pad) { return name_at(pad_names, PAD_COUNT, pad); }
 
 int input_key_id(const char *name) {
-    for (int k = KEY_A; k < KEY_COUNT; k++)
-        if (key_names[k] && !strcasecmp(key_names[k], name)) return k;
-    return KEY_NONE;
+    int id = id_of(key_names, KEY_COUNT, name);
+    return id < 0 ? KEY_NONE : id;
 }
 
 int input_pad_id(const char *name) {
-    for (int p = PAD_SOUTH; p < PAD_COUNT; p++)
-        if (!strcasecmp(pad_names[p], name)) return p;
-    return PAD_NONE;
+    int id = id_of(pad_names, PAD_COUNT, name);
+    return id < 0 ? PAD_NONE : id;
 }
 
-// The face button layout gives Switch A, B, X or Y by default; PAD_NONE for any other action.
-static int face_pad(int layout, int action) {
-    if (action < B_A || action > B_Y) return PAD_NONE;
-    for (int i = 0; i < defaults.npads[layout]; i++)
-        if (defaults.pads[layout][i].action == action) return defaults.pads[layout][i].pad;
-    return PAD_NONE;
+// ---- layouts ----
+
+// The button each layout has for a letter.
+static const uint8_t letter_pads[PAD_LAYOUT_COUNT][4] = {
+    [PAD_LAYOUT_NINTENDO] = {[B_A] = PAD_EAST, [B_B] = PAD_SOUTH, [B_X] = PAD_NORTH, [B_Y] = PAD_WEST},
+    [PAD_LAYOUT_XBOX] = {[B_A] = PAD_SOUTH, [B_B] = PAD_EAST, [B_X] = PAD_WEST, [B_Y] = PAD_NORTH},
+    [PAD_LAYOUT_WESTERN] = {[B_A] = PAD_SOUTH, [B_B] = PAD_EAST, [B_X] = PAD_NORTH, [B_Y] = PAD_WEST},
+};
+
+// The button a map entry means in layout.
+static int entry_pad(uint8_t entry, int layout) {
+    return entry & PAD_LETTER ? letter_pads[layout][entry & 3] : entry;
 }
 
-// pad of layout `from` as layout `to` places it: the layouts differ only in their face buttons (NINTENDO_PADS,
-// XBOX_PADS, WESTERN_PADS), so a face button moves to where `to` puts the Switch button `from` gives it; every other
-// button is the same in all of them.
-static int pad_across(int pad, int from, int to) {
-    if (from == to) return pad;
-    for (int a = B_A; a <= B_Y; a++)
-        if (face_pad(from, a) == pad && pad != PAD_NONE) return face_pad(to, a);
-    return pad;
+// The entry for a button pressed in layout: a face button by its letter there, any other as itself.
+static uint8_t pad_entry(int pad, int layout) {
+    for (int letter = B_A; letter <= B_Y; letter++)
+        if (letter_pads[layout][letter] == pad) return (uint8_t)(PAD_LETTER | letter);
+    return (uint8_t)pad;
 }
 
-static char *trim(char *s) {
-    while (*s == ' ' || *s == '\t') s++;
-    char *e = s + strlen(s);
-    while (e > s && (e[-1] == ' ' || e[-1] == '\t' || e[-1] == '\r')) *--e = 0;
-    return s;
+// ---- lists: the keys or the pad entries of one action ----
+
+static int list_has(const uint8_t *list, int n, int id) { return n && memchr(list, id, (size_t)n) != NULL; }
+
+// Adds id unless it is there. The lists hold distinct ids, so the arrays of ActionBinds always have room.
+static void list_add(uint8_t *list, uint8_t *n, int id) {
+    if (!list_has(list, *n, id)) list[(*n)++] = (uint8_t)id;
 }
 
-int input_map_keys_of(const InputMap *m, int action, uint8_t *out, int max) {
-    int n = 0;
-    for (int i = 0; i < m->nkeys; i++)
-        if (m->keys[i].action == action && n < max) out[n++] = m->keys[i].key;
-    return n;
+static void list_drop(uint8_t *list, uint8_t *n, int id) {
+    uint8_t kept = 0;
+    for (int i = 0; i < *n; i++)
+        if (list[i] != id) list[kept++] = list[i];
+    *n = kept;
 }
 
-int input_map_pads_of(const InputMap *m, int action, int layout, uint8_t *out, int max) {
-    int n = 0;
-    for (int i = 0; i < m->npads[layout]; i++)
-        if (m->pads[layout][i].action == action && n < max) out[n++] = m->pads[layout][i].pad;
-    return n;
+// The same ids in any order.
+static int list_same(const uint8_t *a, int na, const uint8_t *b, int nb) {
+    int same = na == nb;
+    for (int i = 0; i < na && same; i++) same = list_has(b, nb, a[i]);
+    return same;
 }
 
-// action's keys become list[0..n): its old ones go, the new ones are appended (the table keeps its order otherwise).
-static void keys_put(InputMap *m, int action, const uint8_t *list, int n) {
-    int w = 0;
-    for (int i = 0; i < m->nkeys; i++)
-        if (m->keys[i].action != action) m->keys[w++] = m->keys[i];
-    m->nkeys = w;
-    for (int i = 0; i < n && m->nkeys < INPUT_BINDING_MAX; i++) m->keys[m->nkeys++] = (Binding){list[i], (uint8_t)action};
+// ---- defaults ----
+
+#define ON_KEYS(...) .nkeys = sizeof (uint8_t[]){__VA_ARGS__}, .keys = {__VA_ARGS__}
+#define ON_PAD(pad) .npads = 1, .pads = {pad}
+#define DEFAULTS {{                                                                                                   \
+    /* Moving, and the camera on the arrows next to the mouse. */                                                     \
+    [B_SL_UP] = {ON_KEYS(KEY_W)}, [B_SL_LEFT] = {ON_KEYS(KEY_A)},                                                     \
+    [B_SL_DOWN] = {ON_KEYS(KEY_S)}, [B_SL_RIGHT] = {ON_KEYS(KEY_D)},                                                  \
+    [B_SR_UP] = {ON_KEYS(KEY_UP)}, [B_SR_LEFT] = {ON_KEYS(KEY_LEFT)},                                                 \
+    [B_SR_DOWN] = {ON_KEYS(KEY_DOWN)}, [B_SR_RIGHT] = {ON_KEYS(KEY_RIGHT)},                                           \
+    /* The mouse fights; each of its actions has a key too, since the menus take the left button for themselves. */   \
+    [B_Y] = {ON_KEYS(KEY_MOUSE_L, KEY_T), ON_PAD(PAD_LETTER | B_Y)},                                                  \
+    [B_ZL] = {ON_KEYS(KEY_MOUSE_R, KEY_Z), ON_PAD(PAD_ZL)},                                                           \
+    [B_ZR] = {ON_KEYS(KEY_F, KEY_X), ON_PAD(PAD_ZR)},                                                                 \
+    [B_X] = {ON_KEYS(KEY_SPACE), ON_PAD(PAD_LETTER | B_X)},                                                           \
+    [B_B] = {ON_KEYS(KEY_LSHIFT), ON_PAD(PAD_LETTER | B_B)},                                                          \
+    [B_A] = {ON_KEYS(KEY_E), ON_PAD(PAD_LETTER | B_A)},                                                               \
+    [B_L] = {ON_KEYS(KEY_Q), ON_PAD(PAD_L)},                                                                          \
+    [B_R] = {ON_KEYS(KEY_R), ON_PAD(PAD_R)},                                                                          \
+    [B_STICK_L] = {ON_KEYS(KEY_LCTRL), ON_PAD(PAD_LSTICK)},                                                           \
+    [B_STICK_R] = {ON_KEYS(KEY_C), ON_PAD(PAD_RSTICK)},                                                               \
+    [B_LEFT] = {ON_KEYS(KEY_1), ON_PAD(PAD_DPAD_LEFT)},                                                               \
+    [B_UP] = {ON_KEYS(KEY_2), ON_PAD(PAD_DPAD_UP)},                                                                   \
+    [B_RIGHT] = {ON_KEYS(KEY_3), ON_PAD(PAD_DPAD_RIGHT)},                                                             \
+    [B_DOWN] = {ON_KEYS(KEY_4), ON_PAD(PAD_DPAD_DOWN)},                                                               \
+    [B_PLUS] = {ON_KEYS(KEY_TAB), ON_PAD(PAD_START)},                                                                 \
+    [B_MINUS] = {ON_KEYS(KEY_M), ON_PAD(PAD_BACK)},                                                                   \
+    [B_SHAKE] = {ON_KEYS(KEY_G)},                                                                                     \
+}}
+static const InputMap defaults = DEFAULTS;
+InputMap input_map = DEFAULTS;
+
+void input_map_reset(void) { input_map = defaults; }
+
+// ---- bind lines ----
+
+// A piece of a bind line without the blanks around it.
+typedef struct { const char *at; int n; } Span;
+
+static Span span_trim(const char *at, const char *end) {
+    while (at < end && strchr(" \t\r", *at)) at++;
+    while (end > at && strchr(" \t\r", end[-1])) end--;
+    return (Span){at, (int)(end - at)};
 }
 
-// The Nintendo table holds the gamepad bindings; every other layout's table is made from it (derive_layouts). Each
-// entry is a physical button, or one that follows the layout (follow): a face button the other layouts have where they
-// put that face button. So a remap of a face button sits on top of the layout, and pad:<name> stays physical.
-
-// entry as layout has it
-static int pad_in(PadBinding e, int layout) { return e.follow ? pad_across(e.pad, PAD_LAYOUT_NINTENDO, layout) : e.pad; }
-
-// action's Nintendo entries, at most max; returns how many.
-static int entries_of(const InputMap *m, int action, PadBinding *out, int max) {
-    int n = 0;
-    for (int i = 0; i < m->npads[PAD_LAYOUT_NINTENDO]; i++)
-        if (m->pads[PAD_LAYOUT_NINTENDO][i].action == action && n < max) out[n++] = m->pads[PAD_LAYOUT_NINTENDO][i];
-    return n;
+// Copies the piece after a prefix such as "key:" into name. 0 when the prefix is not there; a name too long for any
+// table comes out empty, which no table has.
+static int span_after(Span s, const char *prefix, char name[32]) {
+    int p = (int)strlen(prefix);
+    if (s.n < p || strncasecmp(s.at, prefix, (size_t)p)) return 0;
+    Span rest = span_trim(s.at + p, s.at + s.n);
+    snprintf(name, 32, "%.*s", rest.n < 32 ? rest.n : 0, rest.at);
+    return 1;
 }
 
-// action's Nintendo entries become list[0..n) (their action is set here), as keys_put does for keys.
-static void entries_put(InputMap *m, int action, const PadBinding *list, int n) {
-    PadBinding *t = m->pads[PAD_LAYOUT_NINTENDO];
-    int w = 0;
-    for (int i = 0; i < m->npads[PAD_LAYOUT_NINTENDO]; i++)
-        if (t[i].action != action) t[w++] = t[i];
-    m->npads[PAD_LAYOUT_NINTENDO] = w;
-    for (int i = 0; i < n && m->npads[PAD_LAYOUT_NINTENDO] < INPUT_PAD_BINDING_MAX; i++) {
-        t[m->npads[PAD_LAYOUT_NINTENDO]] = list[i];
-        t[m->npads[PAD_LAYOUT_NINTENDO]++].action = (uint8_t)action;
+// What a line asks for: the entries it lists and which sides take their defaults first.
+typedef struct { ActionBinds named; int default_keys, default_pads, usable; } BindLine;
+
+// Reads one entry into line; 0 when it means nothing for this action.
+static int line_entry(BindLine *line, int action, Span s) {
+    char name[32];
+    if (s.n == 4 && !strncasecmp(s.at, "none", 4)) return 1;
+    if (span_after(s, "key:", name)) {
+        if (!strcasecmp(name, "default")) return line->default_keys = 1;
+        int key = input_key_id(name);
+        if (key != KEY_NONE) list_add(line->named.keys, &line->named.nkeys, key);
+        return key != KEY_NONE;
     }
-}
-
-// The other layouts' tables from the Nintendo one, entry by entry.
-static void derive_layouts(InputMap *m) {
-    for (int l = 0; l < PAD_LAYOUT_COUNT; l++) {
-        if (l == PAD_LAYOUT_NINTENDO) continue;
-        m->npads[l] = m->npads[PAD_LAYOUT_NINTENDO];
-        for (int i = 0; i < m->npads[l]; i++) {
-            m->pads[l][i] = m->pads[PAD_LAYOUT_NINTENDO][i];
-            m->pads[l][i].pad = (uint8_t)pad_in(m->pads[l][i], l);
-        }
+    if (action < BUTTONS && span_after(s, "pad:", name)) {
+        if (!strcasecmp(name, "default")) return line->default_pads = 1;
+        int letter = id_of(letter_names, 4, name), entry = letter >= 0 ? PAD_LETTER | letter : input_pad_id(name);
+        if (entry != PAD_NONE) list_add(line->named.pads, &line->named.npads, entry);
+        return entry != PAD_NONE;
     }
+    return 0;
 }
 
 int input_map_bind(const char *button, const char *list) {
-    int action = -1;
-    for (int a = 0; a < ACTION_COUNT; a++)
-        if (!strcasecmp(action_names[a], button)) action = a;
-    if (action < 0) { rt_log("input: bind: unknown button '%s'", button); return 0; }
-    // pads[]: a physical button, or pad:face_<a b x y> as Nintendo has that face button, following the layout
-    uint8_t keys[INPUT_BINDING_MAX];
-    PadBinding pads[INPUT_PAD_BINDING_MAX];
-    int nk = 0, np = 0, none = 0, key_def = 0, pad_def = 0, bad = 0;
-    char buf[INPUT_BINDING_TEXT_MAX];
-    snprintf(buf, sizeof buf, "%s", list);
-    for (char *save = NULL, *tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
-        tok = trim(tok);
-        if (!strcasecmp(tok, "none")) { none = 1; continue; }
-        int ok = 0;
-        if (!strncasecmp(tok, "pad:", 4) && action < B_SL_LEFT) {
-            const char *name = trim(tok + 4);
-            int p = input_pad_id(name), follow = 0;
-            for (int f = 0; f < 4 && !p; f++)
-                if (!strcasecmp(name, face_names[f])) p = face_pad(PAD_LAYOUT_NINTENDO, B_A + f), follow = 1;
-            if (!strcasecmp(name, "default")) pad_def = ok = 1;
-            else if (p && np < INPUT_PAD_BINDING_MAX) pads[np++] = (PadBinding){(uint8_t)p, 0, (uint8_t)follow}, ok = 1;
-        } else if (!strncasecmp(tok, "key:", 4)) {
-            const char *name = trim(tok + 4);
-            int k = input_key_id(name);
-            if (!strcasecmp(name, "default")) key_def = ok = 1;
-            else if (k && nk < INPUT_BINDING_MAX) keys[nk++] = (uint8_t)k, ok = 1;
-        }
-        if (!ok) {
-            bad++;
-            rt_log("input: bind %s: ignoring '%s' (expected pad:<name> or key:<name>; stick directions and SHAKE take keys only)",
-                   button, tok);
-        }
-    }
-    if (!nk && !np && !none && !key_def && !pad_def) {
-        if (bad) rt_log("input: bind %s: no valid entry, keeping the defaults", button);
+    int action = id_of(action_names, ACTION_COUNT, button), refused = 0;
+    if (action < 0) {
+        rt_log("input: bind: unknown button '%s'", button);
         return 0;
     }
-    uint8_t list_k[INPUT_BINDING_MAX];
-    int n = key_def ? input_map_keys_of(&defaults, action, list_k, INPUT_BINDING_MAX) : 0;
-    for (int i = 0; i < nk && n < INPUT_BINDING_MAX; i++) list_k[n++] = keys[i];
-    keys_put(&input_map, action, list_k, n);
-    PadBinding list_p[INPUT_PAD_BINDING_MAX];
-    int c = pad_def ? entries_of(&defaults, action, list_p, INPUT_PAD_BINDING_MAX) : 0;
-    for (int i = 0; i < np && c < INPUT_PAD_BINDING_MAX; i++) list_p[c++] = pads[i];
-    entries_put(&input_map, action, list_p, c);
-    derive_layouts(&input_map);
+    BindLine line = {0};
+    for (const char *at = list, *stop = list + strnlen(list, INPUT_BINDING_TEXT_MAX - 1); at < stop;) {
+        const char *comma = memchr(at, ',', (size_t)(stop - at)), *end = comma ? comma : stop;
+        Span s = span_trim(at, end);
+        at = end + 1;
+        if (!s.n) continue;
+        if (line_entry(&line, action, s)) {
+            line.usable = 1;
+        } else {
+            refused = 1;
+            rt_log("input: bind %s: ignoring '%.*s' (expected pad:<name> or key:<name>; stick directions and SHAKE take keys only)",
+                   button, s.n, s.at);
+        }
+    }
+    if (!line.usable) {
+        if (refused) rt_log("input: bind %s: no valid entry, keeping the defaults", button);
+        return 0;
+    }
+    // Defaults come first whatever their place in the line: the menu shows an action's first two keys.
+    ActionBinds *b = &input_map.of[action];
+    const ActionBinds *def = &defaults.of[action];
+    b->nkeys = b->npads = 0;
+    if (line.default_keys)
+        for (int i = 0; i < def->nkeys; i++) list_add(b->keys, &b->nkeys, def->keys[i]);
+    if (line.default_pads)
+        for (int i = 0; i < def->npads; i++) list_add(b->pads, &b->npads, def->pads[i]);
+    for (int i = 0; i < line.named.nkeys; i++) list_add(b->keys, &b->nkeys, line.named.keys[i]);
+    for (int i = 0; i < line.named.npads; i++) list_add(b->pads, &b->npads, line.named.pads[i]);
     return 1;
 }
 
 void input_map_configure(void) {
-    // Explicit lines get the table's capacity before defaults of actions without a valid line.
-    input_map = (InputMap){0};
-    uint8_t lined[ACTION_COUNT] = {0};
+    uint8_t claimed[KEY_COUNT] = {0}, from_line[ACTION_COUNT] = {0};
+    input_map_reset();
     for (int a = 0; a < ACTION_COUNT; a++) {
-        char var[32];
-        snprintf(var, sizeof var, "TOTK_BIND_%s", action_names[a]);
-        const char *v = cfg_get(var);
-        if (v && *v && input_map_bind(action_names[a], v)) lined[a] = 1, rt_log("input: %s = %s", var + 5, v);
+        char setting[32];
+        snprintf(setting, sizeof setting, "TOTK_BIND_%s", action_names[a]);
+        const char *text = cfg_get(setting);
+        if (!text || !*text || !input_map_bind(action_names[a], text)) continue;
+        rt_log("input: BIND_%s = %s", action_names[a], text);
+        from_line[a] = 1;
+        for (int i = 0; i < input_map.of[a].nkeys; i++) claimed[input_map.of[a].keys[i]] = 1;
     }
-    // A key a line binds leaves the defaults of the actions without a line, as the remapping rows move a key: with
-    // bind_X = key:t, T presses X only, not also Y, whose defaults hold it.
-    uint8_t bound[KEY_COUNT] = {0}, list[INPUT_BINDING_MAX];
-    for (int a = 0; a < ACTION_COUNT; a++) {
-        if (!lined[a]) continue;
-        int n = input_map_keys_of(&input_map, a, list, INPUT_BINDING_MAX);
-        for (int i = 0; i < n; i++) bound[list[i]] = 1;
-    }
-    for (int a = 0; a < ACTION_COUNT; a++) {
-        if (lined[a]) continue;
-        int n = input_map_keys_of(&defaults, a, list, INPUT_BINDING_MAX), w = 0;
-        for (int i = 0; i < n; i++)
-            if (!bound[list[i]]) list[w++] = list[i];
-        keys_put(&input_map, a, list, w);
-        PadBinding pads[INPUT_PAD_BINDING_MAX];
-        entries_put(&input_map, a, pads, entries_of(&defaults, a, pads, INPUT_PAD_BINDING_MAX));
-    }
-    derive_layouts(&input_map);
+    for (int a = 0; a < ACTION_COUNT; a++)
+        for (int key = KEY_NONE + 1; key < KEY_COUNT && !from_line[a]; key++)
+            if (claimed[key]) list_drop(input_map.of[a].keys, &input_map.of[a].nkeys, key);
 }
 
-int input_map_set_key(InputMap *m, int action, int slot, int key) {
-    uint8_t list[INPUT_BINDING_MAX];
-    int n = input_map_keys_of(m, action, list, INPUT_BINDING_MAX), lost = -1;
-    if (key != KEY_NONE) {
-        // Explicit bind lines may share a key across actions. Moving it in Controls takes it from each of them;
-        // keeping only the last match would leave the other actions pressed by the moved key.
-        int keep = 0;
-        for (int i = 0; i < m->nkeys; i++) {
-            if (m->keys[i].key == key && m->keys[i].action != action) lost = m->keys[i].action;
-            else m->keys[keep++] = m->keys[i];
-        }
-        m->nkeys = keep;
-        // Replace the selected slot before removing duplicates: removing its current key first would shift the
-        // following key into this slot and overwrite it even when the player chose the same key again.
-        if (slot < n) list[slot] = (uint8_t)key;
-        else if (n < INPUT_BINDING_MAX) list[n++] = (uint8_t)key;
-        int w = 0, have = 0;
-        for (int i = 0; i < n; i++) {
-            if (list[i] == key) {
-                if (have) continue;
-                have = 1;
-            }
-            list[w++] = list[i];
-        }
-        n = w;
-    } else if (slot < n) {
-        memmove(list + slot, list + slot + 1, (size_t)(n - slot - 1));
-        n--;
-    }
-    keys_put(m, action, list, n);
-    return lost;
-}
-
-static int same_set(const uint8_t *a, int na, const uint8_t *b, int nb);
-
-// Every action has its default gamepad buttons in layout.
-static int pads_at_defaults(const InputMap *m, int layout) {
-    for (int a = 0; a < B_SL_LEFT; a++) {
-        uint8_t p[INPUT_PAD_BINDING_MAX], dp[INPUT_PAD_BINDING_MAX];
-        int np = input_map_pads_of(m, a, layout, p, INPUT_PAD_BINDING_MAX);
-        if (!same_set(p, np, dp, input_map_pads_of(&defaults, a, layout, dp, INPUT_PAD_BINDING_MAX))) return 0;
-    }
-    return 1;
-}
-
-int input_map_set_pad(InputMap *m, int action, int layout, int pad) {
-    // The press is a button of layout: a face button follows the layout from here on, stored as Nintendo has it.
-    int face = pad == PAD_SOUTH || pad == PAD_EAST || pad == PAD_WEST || pad == PAD_NORTH;
-    PadBinding want = {(uint8_t)pad_across(pad, layout, PAD_LAYOUT_NINTENDO), (uint8_t)action, (uint8_t)face};
-    PadBinding mine[INPUT_PAD_BINDING_MAX];
-    int n = entries_of(m, action, mine, INPUT_PAD_BINDING_MAX), other = -1;
-    if (pad != PAD_NONE) {
-        // Explicit lines can share a physical button. Every previous action swaps it for this action's old
-        // button; leaving any of them in place would make the newly assigned button press them too. The buttons are
-        // compared as layout has them, where the player pressed.
-        int old = n ? pad_in(mine[0], layout) : PAD_NONE;
-        for (int a = 0; a < B_SL_LEFT; a++) {
-            if (a == action) continue;
-            PadBinding list[INPUT_PAD_BINDING_MAX], all[INPUT_PAD_BINDING_MAX];
-            int c = 0, found = 0, have_old = 0, na = entries_of(m, a, all, INPUT_PAD_BINDING_MAX);
-            for (int i = 0; i < na; i++) {
-                int p = pad_in(all[i], layout);
-                if (p == pad) found = 1;
-                else {
-                    list[c++] = all[i];
-                    if (n && p == old) have_old = 1;
-                }
-            }
-            if (!found) continue;
-            if (n && old != pad && !have_old && c < INPUT_PAD_BINDING_MAX) list[c++] = mine[0];
-            entries_put(m, a, list, c);
-            other = a;
-        }
-    }
-    entries_put(m, action, &want, pad != PAD_NONE);
-    derive_layouts(m);
-    if (pads_at_defaults(m, layout)) {   // put back as it was: also drops what hand-written lines left in other layouts
-        memcpy(m->pads, defaults.pads, sizeof m->pads);
-        memcpy(m->npads, defaults.npads, sizeof m->npads);
-    }
-    return other;
-}
-
-// The same bindings in any order (the menu appends; a line lists them its own way).
-static int same_set(const uint8_t *a, int na, const uint8_t *b, int nb) {
-    if (na != nb) return 0;
-    for (int i = 0; i < na; i++) {
-        int ca = 0, cb = 0;
-        for (int j = 0; j < na; j++) ca += a[j] == a[i], cb += b[j] == a[i];
-        if (ca != cb) return 0;
-    }
-    return 1;
+// Adds text to the line at out, which holds n bytes; what does not fit is cut off.
+static void line_put(char *out, size_t n, const char *kind, const char *name) {
+    size_t used = strlen(out);
+    snprintf(out + used, n - used, "%s%s%s", used ? ", " : "", kind, name);
 }
 
 void input_map_line(const InputMap *m, int action, char *out, size_t n) {
     if (!n) return;
-    uint8_t k[INPUT_BINDING_MAX], dk[INPUT_BINDING_MAX];
-    int nk = input_map_keys_of(m, action, k, INPUT_BINDING_MAX);
-    int key_def = same_set(k, nk, dk, input_map_keys_of(&defaults, action, dk, INPUT_BINDING_MAX));
-    int pad_def = 1;
-    for (int l = 0; l < PAD_LAYOUT_COUNT; l++) {
-        uint8_t p[INPUT_PAD_BINDING_MAX], dp[INPUT_PAD_BINDING_MAX];
-        int np = input_map_pads_of(m, action, l, p, INPUT_PAD_BINDING_MAX);
-        pad_def &= same_set(p, np, dp, input_map_pads_of(&defaults, action, l, dp, INPUT_PAD_BINDING_MAX));
-    }
     out[0] = 0;
-    if (key_def && pad_def) return;
-    size_t len = 0;
-#define PUT(...) do { \
-    size_t left = n - len; \
-    int wrote = snprintf(out + len, left, __VA_ARGS__); \
-    if (wrote > 0) len += (size_t)wrote < left ? (size_t)wrote : left - 1; \
-} while (0)
-    if (key_def) PUT("key:default");
-    else
-        for (int i = 0; i < nk; i++) PUT("%skey:%s", len ? ", " : "", key_names[k[i]]);
-    if (pad_def && action < B_SL_LEFT) PUT("%spad:default", len ? ", " : "");
-    else if (!pad_def) {
-        // The Nintendo entries: a physical button by its name, one that follows the layout as face_<the letter
-        // Nintendo gives it>.
-        PadBinding e[INPUT_PAD_BINDING_MAX];
-        int np = entries_of(m, action, e, INPUT_PAD_BINDING_MAX);
-        for (int i = 0; i < np; i++) {
-            const char *name = pad_names[e[i].pad];
-            for (int f = 0; f < 4 && e[i].follow; f++)
-                if (face_pad(PAD_LAYOUT_NINTENDO, B_A + f) == e[i].pad) name = face_names[f];
-            PUT("%spad:%s", len ? ", " : "", name);
-        }
-    }
-    if (!len) PUT("none");
-#undef PUT
+    const ActionBinds *b = &m->of[action], *def = &defaults.of[action];
+    int keys_default = list_same(b->keys, b->nkeys, def->keys, def->nkeys);
+    int pads_default = list_same(b->pads, b->npads, def->pads, def->npads);
+    if (keys_default && pads_default) return;
+    if (keys_default) line_put(out, n, "key:", "default");
+    for (int i = 0; i < b->nkeys && !keys_default; i++) line_put(out, n, "key:", key_names[b->keys[i]]);
+    if (pads_default && action < BUTTONS) line_put(out, n, "pad:", "default");
+    for (int i = 0; i < b->npads && !pads_default; i++)
+        line_put(out, n, "pad:", b->pads[i] & PAD_LETTER ? letter_names[b->pads[i] & 3] : pad_names[b->pads[i]]);
+    if (!out[0]) line_put(out, n, "", "none");
 }
 
+// ---- the menu's edits ----
+
+int input_map_keys_of(const InputMap *m, int action, uint8_t *out, int max) {
+    int n = m->of[action].nkeys < max ? m->of[action].nkeys : max;
+    memcpy(out, m->of[action].keys, (size_t)n);
+    return n;
+}
+
+int input_map_pads_of(const InputMap *m, int action, int layout, uint8_t *out, int max) {
+    int n = m->of[action].npads < max ? m->of[action].npads : max;
+    for (int i = 0; i < n; i++) out[i] = (uint8_t)entry_pad(m->of[action].pads[i], layout);
+    return n;
+}
+
+int input_map_set_key(InputMap *m, int action, int slot, int key) {
+    ActionBinds *b = &m->of[action];
+    int loser = -1;
+    if (key == KEY_NONE) {
+        if (slot < b->nkeys) list_drop(b->keys, &b->nkeys, b->keys[slot]);
+        return -1;
+    }
+    for (int a = 0; a < ACTION_COUNT; a++) {
+        if (a == action || !list_has(m->of[a].keys, m->of[a].nkeys, key)) continue;
+        list_drop(m->of[a].keys, &m->of[a].nkeys, key);
+        loser = a;
+    }
+    // The key takes the slot's place. If the action had it elsewhere, the earlier of the two places stays.
+    ActionBinds old = *b;
+    b->nkeys = 0;
+    for (int i = 0; i < old.nkeys; i++) list_add(b->keys, &b->nkeys, i == slot ? key : old.keys[i]);
+    list_add(b->keys, &b->nkeys, key);
+    return loser;
+}
+
+int input_map_set_pad(InputMap *m, int action, int layout, int pad) {
+    ActionBinds *b = &m->of[action];
+    int had = b->npads > 0, loser = -1;
+    uint8_t given = b->pads[0];   // what the others get for the button
+    b->npads = 0;
+    if (pad != PAD_NONE) {
+        // "Has the button" is judged in the layout the player sees: there a letter and a plain entry can be the same one.
+        for (int a = 0; a < BUTTONS; a++) {
+            ActionBinds *o = &m->of[a], was = *o;
+            if (a == action) continue;
+            int has_given = 0;
+            o->npads = 0;
+            for (int i = 0; i < was.npads; i++) {
+                int p = entry_pad(was.pads[i], layout);
+                if (p == pad) continue;
+                has_given |= had && p == entry_pad(given, layout);
+                list_add(o->pads, &o->npads, was.pads[i]);
+            }
+            if (o->npads == was.npads) continue;
+            if (had && !has_given && entry_pad(given, layout) != pad) list_add(o->pads, &o->npads, given);
+            loser = a;
+        }
+        list_add(b->pads, &b->npads, pad_entry(pad, layout));
+    }
+    int all_default = 1;
+    for (int a = 0; a < BUTTONS; a++) {
+        uint8_t now[INPUT_PAD_BINDING_MAX], def[INPUT_PAD_BINDING_MAX];
+        int n = input_map_pads_of(m, a, layout, now, INPUT_PAD_BINDING_MAX);
+        all_default &= list_same(now, n, def, input_map_pads_of(&defaults, a, layout, def, INPUT_PAD_BINDING_MAX));
+    }
+    for (int a = 0; a < BUTTONS && all_default; a++) {
+        memcpy(m->of[a].pads, defaults.of[a].pads, sizeof m->of[a].pads);
+        m->of[a].npads = defaults.of[a].npads;
+    }
+    return loser;
+}
+
+// ---- what is pressed ----
+
+int input_map_held(const uint8_t down[KEY_COUNT], int action) {
+    const ActionBinds *b = &input_map.of[action];
+    for (int i = 0; i < b->nkeys; i++)
+        if (down[b->keys[i]]) return 1;
+    return 0;
+}
+
+uint64_t input_map_buttons(const uint8_t down[KEY_COUNT]) {
+    uint64_t pressed = 0;
+    for (int a = 0; a < BUTTONS; a++) pressed |= (uint64_t)input_map_held(down, a) << a;
+    return pressed;
+}
+
+uint64_t input_map_pad_buttons(const uint8_t down[PAD_COUNT], int layout) {
+    uint64_t pressed = 0;
+    for (int a = 0; a < BUTTONS; a++)
+        for (int i = 0; i < input_map.of[a].npads; i++)
+            if (down[entry_pad(input_map.of[a].pads[i], layout)]) pressed |= 1ull << a;
+    return pressed;
+}
+
+void input_map_stick(const uint8_t down[KEY_COUNT], int stick, int32_t out[2]) {
+    int left = stick ? B_SR_LEFT : B_SL_LEFT;   // up, right and down follow it
+    int x = input_map_held(down, left + 2) - input_map_held(down, left);
+    int y = input_map_held(down, left + 1) - input_map_held(down, left + 3);
+    int push = x && y ? FULL_DIAGONAL : FULL;
+    out[0] = x * push;
+    out[1] = y * push;
+}
+
+// ---- settings ----
+
+static int is(const char *setting, const char *value) { return setting && !strcasecmp(setting, value); }
+
 int input_pad_layout_pick(const char *setting, int east_labelled_a) {
-    if (setting && (!strcasecmp(setting, "nintendo") || !strcasecmp(setting, "xbox_prompts"))) return PAD_LAYOUT_NINTENDO;
-    if (setting && !strcasecmp(setting, "xbox")) return PAD_LAYOUT_XBOX;
-    if (setting && !strcasecmp(setting, "western")) return PAD_LAYOUT_WESTERN;
+    if (is(setting, "nintendo") || is(setting, "xbox_prompts")) return PAD_LAYOUT_NINTENDO;
+    if (is(setting, "western")) return PAD_LAYOUT_WESTERN;
+    if (is(setting, "xbox")) return PAD_LAYOUT_XBOX;
     return east_labelled_a ? PAD_LAYOUT_NINTENDO : PAD_LAYOUT_XBOX;
 }
 
 int input_pad_background_pick(const char *setting, int under_steam) {
-    if (setting && !strcmp(setting, "1")) return 1;
-    if (setting && !strcmp(setting, "0")) return 0;
+    if (is(setting, "0") || is(setting, "1")) return setting[0] == '1';
     return !under_steam;
 }
 
 int input_prompts_pick(const char *prompts, const char *pad_layout) {
-    if (prompts && *prompts)
-        return !strcasecmp(prompts, "xbox") ? PROMPTS_XBOX
-             : !strcasecmp(prompts, "playstation") || !strcasecmp(prompts, "ps") ? PROMPTS_PLAYSTATION
-             : !strcasecmp(prompts, "pc") ? PROMPTS_PC : PROMPTS_NINTENDO;
-    return pad_layout && !strcasecmp(pad_layout, "xbox_prompts") ? PROMPTS_XBOX : PROMPTS_NINTENDO;
+    if (!prompts || !*prompts) return is(pad_layout, "xbox_prompts") ? PROMPTS_XBOX : PROMPTS_NINTENDO;
+    if (is(prompts, "xbox")) return PROMPTS_XBOX;
+    if (is(prompts, "playstation") || is(prompts, "ps")) return PROMPTS_PLAYSTATION;
+    return is(prompts, "pc") ? PROMPTS_PC : PROMPTS_NINTENDO;
 }
 
 const char *input_prompts_folder(int prompts, const char *pad_layout) {
-    if (prompts == PROMPTS_PC) return "romfs-patches-pc";
-    // The folders are read at start, before a pad is open: auto counts as Xbox, as for a pad without Nintendo labels.
-    // A Nintendo-labelled pad under auto plays by label too (its A is on the button labelled A), so it matches as well.
+    static const char *const xbox[PAD_LAYOUT_COUNT] = {
+        [PAD_LAYOUT_NINTENDO] = "romfs-patches-xbox",
+        [PAD_LAYOUT_XBOX] = "romfs-patches-xbox-label",
+        [PAD_LAYOUT_WESTERN] = "romfs-patches-xbox-western"};
+    static const char *const playstation[PAD_LAYOUT_COUNT] = {
+        [PAD_LAYOUT_NINTENDO] = "romfs-patches-playstation",
+        [PAD_LAYOUT_XBOX] = "romfs-patches-playstation-xbox",
+        [PAD_LAYOUT_WESTERN] = "romfs-patches-playstation-western"};
     int layout = input_pad_layout_pick(pad_layout, 0);
-    if (prompts == PROMPTS_PLAYSTATION)
-        return layout == PAD_LAYOUT_NINTENDO ? "romfs-patches-playstation"
-             : layout == PAD_LAYOUT_WESTERN  ? "romfs-patches-playstation-western"
-                                             : "romfs-patches-playstation-xbox";
-    if (prompts != PROMPTS_XBOX) return NULL;
-    return layout == PAD_LAYOUT_NINTENDO ? "romfs-patches-xbox"
-         : layout == PAD_LAYOUT_WESTERN  ? "romfs-patches-xbox-western"
-                                         : "romfs-patches-xbox-label";
-}
-
-uint64_t input_map_pad_buttons(const uint8_t down[PAD_COUNT], int layout) {
-    const PadBinding *t = input_map.pads[layout];
-    uint64_t b = 0;
-    for (int i = 0; i < input_map.npads[layout]; i++)
-        if (down[t[i].pad]) b |= 1ull << t[i].action;
-    return b;
-}
-
-uint64_t input_map_buttons(const uint8_t down[KEY_COUNT]) {
-    uint64_t b = 0;
-    for (int i = 0; i < input_map.nkeys; i++)
-        if (input_map.keys[i].action < B_SL_LEFT && down[input_map.keys[i].key]) b |= 1ull << input_map.keys[i].action;
-    return b;
-}
-
-int input_map_held(const uint8_t down[KEY_COUNT], int action) {
-    for (int i = 0; i < input_map.nkeys; i++)
-        if (input_map.keys[i].action == action && down[input_map.keys[i].key]) return 1;
-    return 0;
-}
-
-void input_map_stick(const uint8_t down[KEY_COUNT], int stick, int32_t out[2]) {
-    int first = stick ? B_SR_LEFT : B_SL_LEFT, dir[4] = {0, 0, 0, 0};   // left, up, right, down
-    for (int i = 0; i < input_map.nkeys; i++) {
-        int a = input_map.keys[i].action - first;
-        if (a >= 0 && a < 4 && down[input_map.keys[i].key]) dir[a] = 1;
+    switch (prompts) {
+    case PROMPTS_XBOX: return xbox[layout];
+    case PROMPTS_PLAYSTATION: return playstation[layout];
+    case PROMPTS_PC: return "romfs-patches-pc";   // keys, whatever the pad
+    default: return NULL;
     }
-    int dx = dir[2] - dir[0], dy = dir[1] - dir[3];
-    int32_t m = dx && dy ? DIAGONAL : STICK_MAX;
-    out[0] = dx * m;
-    out[1] = dy * m;
 }
+
+// ---- sticks ----
+
+static double length(double x, double y) { return sqrt(x * x + y * y); }
 
 void input_mouse_stick(int32_t dx, int32_t dy, double dt_s, float sens, int32_t out[2]) {
     out[0] = out[1] = 0;
-    if (!(dt_s > 0) || !(sens > 0)) return;
-    double k = STICK_MAX * (double)sens / (MOUSE_FULL_CPS * dt_s);
-    double x = dx * k, y = -dy * k, len = sqrt(x * x + y * y);
-    if (len > STICK_MAX) { x *= STICK_MAX / len; y *= STICK_MAX / len; }
-    out[0] = (int32_t)lrint(x);
-    out[1] = (int32_t)lrint(y);
+    if (!(dt_s > 0 && sens > 0)) return;
+    double full = MOUSE_FULL_COUNTS / sens * dt_s;   // counts in this time that push all the way
+    double travel = length(dx, dy);
+    if (travel > full) full = travel;                // faster: the direction stays, the push ends at the circle
+    out[0] = (int32_t)lrint(FULL * dx / full);
+    out[1] = (int32_t)lrint(FULL * -(double)dy / full);
 }
 
 void input_pad_stick(int32_t x, int32_t y, float dead, int32_t out[2]) {
-    double fx = x / (double)STICK_MAX, fy = y / (double)STICK_MAX, m = sqrt(fx * fx + fy * fy);
+    double raw = length(x, y) / FULL, push = raw < 1 ? raw : 1;
     out[0] = out[1] = 0;
-    if (m <= dead) return;
-    double k = ((m > 1 ? 1 : m) - dead) / (1 - dead) / m;   // past the edge (a square gate's corner) the length is 1
-    out[0] = (int32_t)lrint(fmax(-1, fmin(1, fx * k)) * STICK_MAX);
-    out[1] = (int32_t)lrint(fmax(-1, fmin(1, fy * k)) * STICK_MAX);
+    if (raw <= dead) return;
+    double scale = (push - dead) / (1 - dead) / raw;   // from the raw length to the wanted one, 0 at the zone's edge
+    for (int axis = 0; axis < 2; axis++) {
+        double v = (axis ? y : x) * scale;
+        out[axis] = (int32_t)lrint(v < -FULL ? -FULL : v > FULL ? FULL : v);
+    }
 }
 
 float input_pad_deadzone(int stick) {
-    const char *own = stick ? "TOTK_RSTICK_DEADZONE" : "TOTK_LSTICK_DEADZONE", *set = cfg_get(own);
-    double v = cfg_double(set && *set ? own : "TOTK_STICK_DEADZONE");
-    return (float)(v < 0 ? 0 : v > 50 ? 50 : v) / 100.f;
+    const char *own = stick ? "TOTK_RSTICK_DEADZONE" : "TOTK_LSTICK_DEADZONE", *value = cfg_get(own);
+    double percent = cfg_double(value && *value ? own : "TOTK_STICK_DEADZONE");
+    return (float)fmin(fmax(percent, 0), 50) / 100.f;
 }
 
-double input_stick_percent(int32_t x, int32_t y) {
-    return sqrt((double)x * x + (double)y * y) * 100.0 / STICK_MAX;
+double input_stick_percent(int32_t x, int32_t y) { return length(x, y) * 100 / FULL; }
+
+// ---- two buttons together ----
+
+// Two buttons pressed together mean something to the port, not to the game. *held is the caller's memory: set in the
+// poll in which both are down, for which this returns 1, and kept until both are up again. While it is set the game sees
+// neither, so letting go of one first does not press the other. One of them alone goes to the game as always.
+static int pair_pressed(int *held, uint64_t *buttons, int one, int other) {
+    uint64_t both = 1ull << one | 1ull << other, down = *buttons & both;
+    int pressed = !*held && down == both;
+    *held = pressed || (*held && down);
+    if (*held) *buttons &= ~both;
+    return pressed;
 }
 
-// Minus and Plus held together open or close the menu. *held: latched from the poll where both go down until neither is
-// down (the caller keeps it). Every poll of the latch reports neither to the game, so releasing one button first does not
-// leak the other; Minus alone before Plus reaches the game unchanged. With the menu open the game sees a neutral pad.
-// Returns 1 in the poll where both go down: the caller toggles the menu once.
-static int chord(int *held, uint64_t *buttons, uint64_t combo) {
-    uint64_t raw = *buttons & combo;
-    int edge = 0;
-    if (*held) {
-        *held = raw != 0;
-    } else if (raw == combo) {
-        *held = 1;
-        edge = 1;
-    }
-    if (*held) *buttons &= ~combo;
-    return edge;
-}
-
+// Minus and Plus: the menu. While it is open the game gets an untouched pad.
 int input_menu_gate(int *held, int menu_open, uint64_t *buttons, int32_t sticks[4]) {
-    int edge = chord(held, buttons, 1ull << B_MINUS | 1ull << B_PLUS);
+    int pressed = pair_pressed(held, buttons, B_MINUS, B_PLUS);
     if (menu_open) {
         *buttons = 0;
-        sticks[0] = sticks[1] = sticks[2] = sticks[3] = 0;
+        memset(sticks, 0, 4 * sizeof sticks[0]);
     }
-    return edge;
+    return pressed;
 }
 
-// Both stick clicks held together step the performance overlay as F10 does (a gamepad has no F10: the Steam Deck in
-// Game Mode). The same latch as the menu's above; the game sees neither click while it holds.
-int input_overlay_gate(int *held, uint64_t *buttons) {
-    return chord(held, buttons, 1ull << B_STICK_L | 1ull << B_STICK_R);
-}
+// Both stick clicks: the next stage of the performance overlay, F10 for players without a keyboard.
+int input_overlay_gate(int *held, uint64_t *buttons) { return pair_pressed(held, buttons, B_STICK_L, B_STICK_R); }

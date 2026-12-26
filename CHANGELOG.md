@@ -96,6 +96,8 @@ The latest setup includes the features below. Each dated entry records what chan
   (`world_light_cone`, `world_light_softness`). Point it where the camera looks, at the character or by compass and tilt,
   or let it follow the character (`world_light_follow`). The beam shows in the volumetric fog.
 - **Placed particles:** up to 32 spots instead of eight.
+- **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
+  while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
 - **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
   camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
 
