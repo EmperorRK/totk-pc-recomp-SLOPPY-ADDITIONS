@@ -26,14 +26,13 @@ static int calls, closed;
 static void (*meanwhile)(void);
 static void on_close(void *state) { SAME(*(int *)state, 7); closed++; }
 void snd_service(IpcSession *s, const IpcRequest *rq, IpcResponse *rs) {
-    (void)s;
+    if (rq->cmd == 77) ipc_unimplemented(s, rq);
     calls++;
     seen = *rq;
     memcpy(arguments, rq->data, rq->data_size);
     *rs = reply;
     if (meanwhile) meanwhile();
 }
-void nfp_user_manager_handler(IpcSession *s, const IpcRequest *rq, IpcResponse *rs) { (void)rs; ipc_unimplemented(s, rq); }
 
 static _Alignas(16) uint32_t message[0x40];
 static Cpu cpu;
@@ -77,9 +76,8 @@ static void test_manager(void) {
     CHECK(FATAL(get_service(sm, "time:u")) && strstr(fatal_text, "\"time:u\""), "an unknown service: %s", fatal_text);
     CHECK(FATAL(({ put(10, 4, 10, 0, 0, 0x49434653, 0, 2, 0, 0, 0); request(sm); })), "an unknown command");
     CHECK(FATAL(({ put(8, 4, 6, 0, 0, 0x49434653, 0, 1, 0); request(sm); })), "a name that is not there");
-    const uint32_t nfp = get_service(sm, "nfp:user");
     log_text[0] = 0;
-    CHECK(FATAL(({ put(11, 4, 11, 0, 0, 0x49434653, 0, 77, 0, 1, 2, 3); request(nfp); })) && strstr(fatal_text, "nfp:user command 77"), "%s", fatal_text);
+    CHECK(FATAL(({ put(11, 4, 11, 0, 0, 0x49434653, 0, 77, 0, 1, 2, 3); request(h); })) && strstr(fatal_text, "audren:u command 77"), "%s", fatal_text);
     CHECK(log_has("20 bytes"), "what the unknown command came with");
 }
 

@@ -29,8 +29,8 @@ TESTS = {
     'textentry_sdl': ['textentry.c'],
     'graphics_start': [],
     'ability_target': [],
-    'controller': [],
-    'motion': ['motion_fusion.c'],
+    'controller': ['rumble.c'],
+    'motion': ['motion_fusion.c', 'motion_bias.c'],
     'menu_gate': ['input_map.c'],
     'ui_catalog': ['ui_text.c', 'ui_text_langs.c', 'ui_text_langs_de_fr.c', 'ui_text_langs_es_it.c', 'ui_text_langs_ja_ko.c',
                    'ui_text_langs_nl_vi.c', 'ui_text_langs_zh.c'],
@@ -42,7 +42,7 @@ INCLUDED = {'sound_out': 'snd_out.c', 'sound_service': 'snd_service.c', 'opus': 
             **{f'system_{name}': f'sys_{name}.c' for name in ('applet', 'account', 'time', 'text', 'nfp')}}
 
 # A function too deep in its file to link: its text alone goes into the test as PIECE.
-PIECES = {'motion': ('input.c', 'void input_motion_axes(')}
+PIECES = {'motion': ('gamepad_motion.c', 'void input_motion_axes(')}
 
 
 def function_text(path, start):
