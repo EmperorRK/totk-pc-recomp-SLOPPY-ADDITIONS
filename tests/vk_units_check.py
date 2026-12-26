@@ -26,6 +26,8 @@ UNITS = {
     'caps':       (['vk_caps'], [[]], True, None),
     'deswizzle':  (['vk_deswizzle', 'vk_own'], [[]], True, None),
     'mvprev':     ([], [[], ['check'], ['hash'], ['off']], True, None),
+    'shader_probe': (['probe_census'], [[str(n)] for n in range(19)], False, None),
+    'window_probe': (['vk_own', 'vk_own_image'], [[str(n)] for n in range(37)], False, None),
     'fsr':        (['vk_fsr', 'vk_own', 'vk_own_image'], [[]], True, None),
     'contact':    (['vk_contact', 'vk_own', 'vk_own_image'], [[]], True, None),
     'ffx':        ([], [[], ['no_dll'], *(['no_entry', str(n)] for n in range(1, 5))], True, 'nt'),
