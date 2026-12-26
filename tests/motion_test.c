@@ -1,6 +1,6 @@
 // The motion sensor the game aims with (runtime/motion_fusion.c), fed 4 ms samples of a controller that lies still,
 // turns, shakes or is rolled: orientation, restart, calibration, learned drift and roll-free aiming. PIECE is
-// input_motion_axes out of runtime/input.c, which turns the gamepad's axes into the console's.
+// input_motion_axes out of runtime/gamepad_motion.c, which turns the gamepad's axes into the console's.
 #include "services_check.h"
 
 #include "cfg.h"
