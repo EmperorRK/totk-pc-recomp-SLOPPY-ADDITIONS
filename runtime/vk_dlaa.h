@@ -48,13 +48,10 @@ int vk_dlaa_resolved_jitter(float px[2]);       // 1: the frame's picture is mad
 // Made now if the upscaler has not come yet. For effects at the end of a scene of w x h. 0: there is none
 int vk_dlaa_scene_motion(VkExec *ex, uint32_t w, uint32_t h, VkImageView *mv);
 
-// What moves by itself (vk_mvprev.c, vk_exec_draw.c)
+// What moves by itself (vk_mvprev.c; object_motion.c draws it)
 int vk_objmv_wanted(void);                      // somebody reads its motion
 int vk_fg_objects_on(void);                     // frame generation does
 int vk_dlaa_prev_camera(VkDescriptorBufferInfo *block, float shift[2]);   // the last frame's camera, this frame's shift; 0: none
-// Draws it again into the motion image, over the camera's motion: draws with the camera block cam. Every binding is lost
-int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth, VkFormat depth_fmt, uint32_t w, uint32_t h);
-const char *vk_mvobj_frame_masks(void);         // what the last call drew, for vk_mvcheck.c
 void vk_mvprev_draw(VkExec *ex);                // notes the uniform blocks of a draw for the next frame
 
 // ---- tests

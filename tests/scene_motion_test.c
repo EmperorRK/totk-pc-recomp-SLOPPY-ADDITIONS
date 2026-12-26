@@ -5,6 +5,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "nvn_api.h"
+#include "object_motion.h"
 #include "scene_bias_spv.h"
 #include "scene_motion_spv.h"
 #include "vk_particles.h"
@@ -126,9 +127,9 @@ VkImageView vk_exec_target_view(const VkTexImage *img, VkFormat f, VkImageViewTy
     CHECK(t == VK_IMAGE_VIEW_TYPE_2D && layers == 1 && aspect);
     return (VkImageView)((uintptr_t)img * 100 + level * 10 + layer);
 }
-int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth, VkFormat f, uint32_t w, uint32_t h) {
+int omv_draw_noted(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth, uint32_t w, uint32_t h) {
     (void)ex;
-    CHECK(cam == cam_block() && mv && depth && f == VK_FORMAT_D32_SFLOAT && w && h);
+    CHECK(cam == cam_block() && mv && depth && w && h);
     return did("objects "), 1;
 }
 void vk_particles_motion(VkExec *ex, uint8_t part, VkImageView mv, uint32_t w, uint32_t h) { (void)ex; CHECK(mv && w && h), did("particles%d ", part); }

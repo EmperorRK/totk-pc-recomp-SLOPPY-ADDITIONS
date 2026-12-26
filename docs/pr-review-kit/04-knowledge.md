@@ -36,7 +36,7 @@ If a PR touches this code, confirm the fix still holds.
 | black dialog background and loading map | 3D targets rejected, the grading LUT never written | `vk_target.c` `target_of` |
 | streaks on cliffs | primitive restart ignored | `vk_exec_draw.c` `restart_for` |
 | streaky map screen | the newest texture picked at shared storage | `vk_texture.c` `vk_texture_by_id` |
-| dark 16x16 blocks on the ground, sage spirit not drawn | G-buffer feedback loop | `vk_exec_draw.c`, `TOTK_FEEDBACK` |
+| dark 16x16 blocks on the ground, sage spirit not drawn | G-buffer feedback loop | `feedback.c`, `TOTK_FEEDBACK` |
 | magenta cave walls, brown sky | CPU-filled textures without a flush | write-watched mirrors, `vk_memory.c`, `vk_texture.c` |
 | black 3D scene | deferred texture binds | `nvn_cmd.c` `Bind*Deferred` |
 | HUD prompt boxes, black stamina wheel | `nvnTextureCompare` ignored the channel mapping | `nvn_texobj.c` |

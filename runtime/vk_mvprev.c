@@ -1,4 +1,4 @@
-// Where last frame's uniform blocks of an object are, for the motion of what moves by itself (vk_exec_draw.c, "mvobj"):
+// Where last frame's uniform blocks of an object are, for the motion of what moves by itself (object_motion.c):
 // the upscalers, frame generation and the motion blur read it.
 //
 // A vertex shader of the scene reads an object's place from bank c7 (a 3x4 matrix at the start of a block of 256 bytes) and its bones
@@ -16,7 +16,7 @@
 // alone, a neighbour object's copy passes for the object's own (a sixth of the "nearer" ones became "side"). Banks nobody
 // asks about are left out (vk_mvprev_want).
 //
-// Calls that note draws or ask come one at a time (vk_exec_draw.c locks when a replay has several threads); the frame's
+// Calls that note draws or ask come one at a time (object_motion.c locks when a replay has several threads); the frame's
 // end comes when no thread replays.
 #include <math.h>
 #include <stdint.h>

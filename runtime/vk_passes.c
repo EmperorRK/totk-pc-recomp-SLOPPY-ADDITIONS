@@ -113,7 +113,7 @@ void vk_exec_targets_describe(VkExec *ex, char *buf, size_t cap) {
 
 // ---- barriers
 
-// Images in the layout for feedback: a draw that samples a target of its own pass needs it (vk_exec_draw.c,
+// Images in the layout for feedback: a draw that samples a target of its own pass needs it (feedback.c,
 // feedback_prepare). A target seen to be read that way (fb_learned) goes into it with the barrier of each pass it is in,
 // and out of it with the next barrier that has no pass wanting it.
 typedef struct { VkImage image[9]; VkImageAspectFlags aspect[9]; int n; } Loops;
@@ -164,7 +164,7 @@ void vk_exec_barrier(VkExec *ex) { barrier(ex, &(Loops){.n = 0}); }
 // The game's Barrier, about 1,200 a frame in water and decals: the next draw reads what the last one drew. A full barrier
 // there ends the pass and moves every target. All that such a barrier asks for (NVN_BARRIER_ORDER_FRAGMENTS_BIT with or
 // without INVALIDATE_TEXTURE) a draw that samples a target it writes brings with it: a barrier by region, inside the pass
-// (vk_exec_draw.c, feedback_prepare). So the pass goes on. It cannot where
+// (feedback.c, feedback_prepare). So the pass goes on. It cannot where
 // - a draw of it may have written a storage buffer or image, which only a full barrier makes seen,
 // - the barrier asks for more, or the layout for feedback is not in use,
 // - a target is another image than its texture's: a stand-in's picture goes to the texture at the end of the pass.

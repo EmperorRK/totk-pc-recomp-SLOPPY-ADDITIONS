@@ -117,7 +117,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   copy (`TOTK_UBO_SNAPSHOT`); without it, late draws read another object's matrix.
 - Uniform updates. `nvnCommandBufferUpdateUniformBuffer` between the draws of a pass is replayed as an overlay: the
   bytes go to scratch memory, later bindings of the range bind them, and the copies into the game's buffers are
-  recorded behind one barrier when the pass ends (`vk_exec_draw.c` `op_update_ub`, `TOTK_UB_OVERLAY`). A copy at the
+  recorded behind one barrier when the pass ends (`vk_ubupdate.c`, `TOTK_UB_OVERLAY`). A copy at the
   update itself would end the pass with a full barrier, which the terrain paid before most of its draws.
 - Driver data. The NVN driver keeps a per-stage constant bank (c0) that shaders read for things like point size, dispatch size and base instance. The back end fills it the way the driver does.
 - Shaders: the Ryujinx translator 1.3.2 with our changes (`tools/xlate/totk/`, and `hooks.patch` for the places that call them), built with .NET 10 NativeAOT as `totk_xlate.exe` and run as a separate process. Its SPIR-V goes to Vulkan directly. `tools/prepare_shaders.py` and `totk.exe --prepare-shaders` translate and compile the variants of MacNativeGames' shared list ahead of play (29,587 for 1.4.3); the rest are translated on first use and cached on disk.
@@ -157,7 +157,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   pass, so post effects and the HUD read the anti-aliased picture. The scene's draws get a sub-pixel Halton viewport
   jitter; camera motion vectors are reprojected from the scene depth through this and last frame's view-projection of
   the scene camera block (constant bank c4), in double precision on the CPU. Per-object motion (`dlaa_objmv`,
-  `vk_mvprev.c`, the per-object section of `vk_exec_draw.c`, `tools/xlate/totk/PreviousPosition.cs`): solid scene draws whose position
+  `vk_mvprev.c`, `object_motion.c`, `tools/xlate/totk/PreviousPosition.cs`): solid scene draws whose position
   reads an object's own uniform blocks (bones c5, place c7, c6) are drawn a second time with a vertex shader variant
   that computes last frame's position from last frame's blocks (the game writes them into two copies that take turns;
   the uniform snapshot keeps both) and writes the difference into the motion image. `TOTK_MV_CHECK` measures the

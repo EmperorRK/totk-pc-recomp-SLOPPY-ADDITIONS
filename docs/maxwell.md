@@ -135,7 +135,7 @@ Source shorthands:
 | 2.4 | **Deferred texture handles** (`BindTexturesDeferred`): the GPU reads the handle from memory when the command runs; BotW records command blocks once and writes handles later. | n/a | NXN BotW: handles copied at record time were zero, 3D scene black. | NXN |
 | 2.5 | **Border colours**: any RGBA (TSC words 4-7, plus sRGB border fields). [More](#m-2-5) | Three fixed colours unless `VK_EXT_custom_border_color` (+ `customBorderColorWithoutFormat`); | MNG emulates in the shader; with transparent black, grass away from the player lay flat and showed no cut (MNG issue #49). | G80TEX; MNG `games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m:5041-5045` |
 | 2.6 | **sRGB decode** is a TIC bit (`G80_TIC_2_SRGB_CONVERSION`) separate from the format; TSC has its own `SRGB_CONVERSION` (word 0 bit 13). NVN exposes sRGB as formats. | Format decides. | NVN-level translation by format is enough. | G80TEX:197, :377 |
-| 2.7 | **Swizzles** per texture and per view (`TextureBuilderSetSwizzle`, `TextureViewSetSwizzle`); BotW layout captures rebuild a texture on the same storage with (1, 1, 1, R) or alpha 1. Default per-format mapping R8 → (R, 0, 0, 1). | `VkComponentMapping` on the view. | NXN: font atlas white boxes, HUD dark boxes without it. Ours: mapped (`vk_exec_draw.c` `get_view`). | NXN |
+| 2.7 | **Swizzles** per texture and per view (`TextureBuilderSetSwizzle`, `TextureViewSetSwizzle`); BotW layout captures rebuild a texture on the same storage with (1, 1, 1, R) or alpha 1. Default per-format mapping R8 → (R, 0, 0, 1). | `VkComponentMapping` on the view. | NXN: font atlas white boxes, HUD dark boxes without it. Ours: mapped (`vk_views.c`). | NXN |
 | 2.8 | **Sample dimension comes from the instruction**: a non-array sample of an array texture reads layer 0; 1,512 BotW shaders sample a cube as a cube array. | View type must match the declared type. | NXN: 2D array bound as 2D gave one pale colour (washed-out scene); cubes created as 6-layer arrays with cube / cube-array views. Ours: views per resource type (`get_view`). | NXN |
 | 2.9 | **LOD**: TSC min/max LOD clamp, LOD bias, `TWO_D_NO_MIPMAP` texture type, a min filter without mips stays on the base level; [More](#m-2-9) | `minLod`/`maxLod`, `mipLodBias` limited by `maxSamplerLodBias`. | yuzu: anisotropy heuristics for mods forcing trilinear (YZ-2306, PR 10744). | G80TEX |
 | 2.10 | **Texture gather rounding**: Maxwell sub-texel precision differs from AMD/Intel; [More](#m-2-10) | Implementation-defined `subTexelPrecisionBits`. | See [2.10](#m-2-10). | — |
@@ -389,7 +389,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 3. **Masked clears.** `vk_passes.c` `passes_clear_color` skips colour clears with a partial channel mask; `passes_clear_depth` skips stencil
    clears with a partial mask. TotK issues such clears (NXN). Check the log for
    `a clear of some channels only` and `a clear of some stencil bits only`. DK3D (1.3) confirms what the replay must do: colour clear = scissor 0 + channel mask, stencil clear = `value & mask` merged under the front write mask; so a draw with `colorWriteMask` / `stencilWriteMask` set to the clear mask is the exact equivalent. **Missing.**
-4. **D24 → D32F.** `vk_formats.c` maps D24S8 to `D32_SFLOAT_S8_UINT`; `vk_exec_draw.c` `record_fixed` passes NVN units
+4. **D24 → D32F.** `vk_formats.c` maps D24S8 to `D32_SFLOAT_S8_UINT`; `vk_drawstate.c` passes NVN units
    unscaled. Depth EQUAL passes and decal offsets can z-fight. Look at: per-pass depth-test op histogram, EQUAL passes
    against D24 targets. **N/A for TotK**: a census of the field and fight saves (2026-10-22) saw depth targets
    0x34 (DEPTH32F) and 0x32 (DEPTH16) only; biased draws (units -5 and 1, factor -0.5 and -0.2) are on DEPTH32F.
@@ -415,7 +415,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 10. **Feedback loops.** Census (2026-10-22): 425/frame (field) to 667 (fight), G-buffer material/decal shaders
     sampling the 1600x900 targets of the open pass. The terrain G-buffer pass reads its own albedo, normal and R32F
     targets at the fragment's pixel; on the RX 9070 the reads returned stale data as ~16x14 px dark rectangles on the
-    ground, and the sage spirit next to Link was not drawn. `vk_exec_draw.c` (feedback loops) now detects such a draw:
+    ground, and the sage spirit next to Link was not drawn. `feedback.c` now detects such a draw:
     with `VK_EXT_attachment_feedback_loop_layout` and `dynamicRenderingLocalRead` the target moves to the feedback
     layout and a by-region barrier precedes the draw; without them the pass restarts behind a full barrier
     (`TOTK_FEEDBACK`). On the RTX 3070 Laptop (driver 616.56), the Nachoyah Shrine floor still flickered as black
@@ -446,7 +446,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     Within one draw: the G-buffer decals of Hyrule Castle's floors blend in the shader
     (read the albedo and normal at the pixel, write them back with blending off), and a decal mesh's pieces overlap
     inside one indexed draw. A barrier between draws does not order a later piece after an earlier one, and on an RTX
-    5070 floor tiles and dirt swapped in 16x16 px squares that changed every frame. `vk_exec_draw.c` `feedback_split`
+    5070 floor tiles and dirt swapped in 16x16 px squares that changed every frame. `feedback.c` `feedback_split`
     records such a draw as runs of pieces (triangles joined through shared vertex indices), with a colour-only
     by-region barrier before each run whose bounds meet an earlier piece's. **Fixed with the feedback-loop layout.**
     Without it (`TOTK_FEEDBACK` restarts the pass instead) nothing is split, and the pieces of one draw stay
@@ -456,7 +456,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     it writes depth, and its three pieces swapped in squares on an RTX 4090 and an RX 9060 XT. `feedback_split` therefore
     also takes depth-writing draws of at most 1,024 triangles and 8 runs; cave and terrain meshes are over that and stay whole.
     On AMD every barrier inside a pass waits for the GPU to drain, so `feedback_split = auto` stops splitting at
-    256 barriers a frame there (`vk_exec_draw.c` `feedback_split_budget`): by mossy Zonai walls a frame records 3,000
+    256 barriers a frame there (`feedback.c` `feedback_split_budget`): by mossy Zonai walls a frame records 3,000
     to 4,000, which cost a Radeon RX 6600 about 30 ms a frame at 2496x1404 (issue #195). Decals past the limit stay
     unordered on AMD.
 11. **Border colours.** `vk_sampler.c` `vks_spec`: custom colour only with `customBorderColorWithoutFormat`, else transparent
@@ -476,9 +476,9 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 15. **Block height.** `nvn_tex.c` truncates like NVN (2.1). DK3D rounds up (`dk_image.cpp:446`); every other step matches. **OK.**
 16. **Depth mode and clamp.** `vk_pipebuild.c` (`negativeOneToOne` from `nvn_depth_minus_w`, `depthClampEnable`
     from NVN state). DK3D agrees on the z maths (1.5) and the clamp switch (1.6). **OK.**
-17. **Depth bias argument order.** `vk_exec_draw.c` `record_fixed` (units, clamp, factor); DK3D takes the same three and doubles units for the register (1.7). **OK.**
+17. **Depth bias argument order.** `vk_drawstate.c` (units, clamp, factor); DK3D takes the same three and doubles units for the register (1.7). **OK.**
 18. **Sampler LOD.** `vk_sampler.c` `vks_spec`. **OK.**
-19. **Viewport / scissor arrays.** Single viewport (`vk_exec_draw.c` `record_fixed`), extra scissors logged. Census: 0 differing. **OK.**
+19. **Viewport / scissor arrays.** Single viewport (`vk_drawstate.c`), extra scissors logged. Census: 0 differing. **OK.**
 
 20. **Depth-compare sampling in compute** (VUID-vkCmdDispatch-None-06479): one compute shader samples a 4x4 R32F
     CPU-written placeholder through an R32_SFLOAT view with compare on, ~1/frame. Needs a D32 copy. **Minor.**

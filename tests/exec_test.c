@@ -99,7 +99,7 @@ void nvn_pins_sweep(uint64_t now, const tex_t *const *keep, int n) {
 static uint32_t entered;
 void nvn_rec_check(uint64_t h) { CHECK(((const op_hdr *)(uintptr_t)h)->op == OP_BEGIN); ADD(entered, 1); }
 const char *nvn_op_name(uint32_t op) { (void)op; return "?"; }
-void vk_exec_drawcut_begin(void) {}
+void vk_exec_draw_begin(void) {}
 void vk_exec_ub_perf(void) {}
 void coop_view_pass(VkExec *ex) { CHECK(!ex->in_pass); }
 
@@ -503,7 +503,6 @@ static struct {   // the queue's state, which outlives a submission
     p_prim_restart pr;
     int clamp, discard, off;
     int64_t stride;
-    const void *pool[2];
     uint64_t bound, uniform;
 } G = {.range = {0, 1}, .st = {{0xff, 0xff}, {0xff, 0xff}, {0, 0}}};
 static int alias_on;
@@ -564,7 +563,7 @@ static uint64_t hash_target(uint64_t h, uint32_t t, uint32_t level, uint32_t fir
 static uint64_t state_of_game(void) {
     uint64_t h = 1;
 #define H(x) h = mix_bytes(h, &(x), sizeof(x))
-    H(G.vp), H(G.has_vp), H(G.has_sc), H(G.sc), H(G.range), H(G.st), H(G.blend), H(G.poly), H(G.pr), H(G.clamp), H(G.discard), H(G.stride), H(G.pool), H(G.bound), H(G.uniform);
+    H(G.vp), H(G.has_vp), H(G.has_sc), H(G.sc), H(G.range), H(G.st), H(G.blend), H(G.poly), H(G.pr), H(G.clamp), H(G.discard), H(G.stride), H(G.bound), H(G.uniform);
     WantPass p = want_pass();
     for (int i = 0; i < 9; i++) {
         const Want *w = i < 8 ? &p.color[i] : &p.depth;
@@ -580,8 +579,7 @@ static uint64_t state_of_context(const VkExec *ex) {
     uint32_t st[3][2];
     memcpy(st[0], ex->st_vmask, 8), memcpy(st[1], ex->st_wmask, 8), memcpy(st[2], ex->st_ref, 8);
     H(ex->vp), H(ex->has_vp), H(ex->has_scissor), H(ex->scissor), H(ex->depth_range), H(st);
-    const void *pool[2] = {ex->tex_pool, ex->samp_pool};
-    H(ex->blend_color), H(ex->poly_offset), H(ex->prim_restart), H(clamp), H(discard), H(ex->copy_stride), H(pool), H(ex->prog_serial), H(ex->ubo[0][0].addr);
+    H(ex->blend_color), H(ex->poly_offset), H(ex->prim_restart), H(clamp), H(discard), H(ex->copy_stride), H(ex->prog_serial), H(ex->ubo[0][0].addr);
     for (int i = 0; i < 9; i++) {
         const VkExecTarget *t = i < 8 ? &ex->color[i] : &ex->depth;
         CHECK((i < 8 ? ex->pipe.color_fmt[i] : ex->pipe.depth_fmt) == (t->image ? t->nvn_format : 0));
@@ -775,8 +773,8 @@ static void read_ops(void) {
         case OP_DEPTH_CLAMP: G.clamp = o->p.flag.value != 0; break;
         case OP_RASTER_DISCARD: G.discard = o->p.flag.value != 0; break;
         case OP_COPY_STRIDE: G.stride = o->p.cs.stride; break;
-        case OP_SET_TEX_POOL: G.pool[0] = o->p.pool.pool; break;
-        case OP_SET_SAMP_POOL: G.pool[1] = o->p.pool.pool; break;
+        case OP_SET_TEX_POOL: break;
+        case OP_SET_SAMP_POOL: break;
         case OP_BIND_PROGRAM: { p_bind_program b; memcpy(&b, &o->p, sizeof b); G.bound = b.serial; break; }
         case OP_BIND_UBO: G.uniform = o->p.ub.addr; break;
         case OP_RENDER_ENABLE: G.off = !o->p.flag.value; break;

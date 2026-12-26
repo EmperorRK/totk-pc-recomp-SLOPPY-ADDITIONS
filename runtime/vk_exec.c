@@ -209,9 +209,8 @@ int exec_state_op(VkExec *ex, uint32_t op, const void *payload) {
     case OP_DEPTH_CLAMP: CHANGE(ex->pipe.depth_clamp, ((const p_flag *)payload)->value != 0); return 1;
     case OP_RASTER_DISCARD: CHANGE(ex->pipe.raster_discard, ((const p_flag *)payload)->value != 0); return 1;
     case OP_COPY_STRIDE: ex->copy_stride = ((const p_copy_stride *)payload)->stride; return 1;
-    case OP_SET_SAMP_POOL: ex->samp_pool = ((const p_set_pool *)payload)->pool; return 1;
+    case OP_SET_SAMP_POOL: return 1;    // a handle says which sampler by itself (vk_texdesc.c)
     case OP_SET_TEX_POOL:   // every handle may name another texture now
-        ex->tex_pool = ((const p_set_pool *)payload)->pool;
         ex->tex_serial++, ex->fs_tex_serial++;
         return 1;
     case OP_FENCE_SYNC: return 1;   // signalled when the submission is done (nvn_sync.c)
@@ -281,7 +280,7 @@ int vk_exec_record(VkCommandBuffer cb, const uint64_t *handles, int n, uint64_t 
     VkExec *ex = &queue;
     nvn_inject_replay();
     uint64_t since = kern_now_ns();
-    vk_exec_drawcut_begin();
+    vk_exec_draw_begin();
     if (!opened) {
         opened = 1;
         settings(), passes_open();

@@ -54,7 +54,7 @@ typedef struct VkCtx {
     PFN_vkGetAccelerationStructureBuildSizesKHR vkGetAccelerationStructureBuildSizesKHR;
     PFN_vkCmdBuildAccelerationStructuresKHR vkCmdBuildAccelerationStructuresKHR;
     PFN_vkGetAccelerationStructureDeviceAddressKHR vkGetAccelerationStructureDeviceAddressKHR;
-    // Feedback loops (maxwell.md 1.9, vk_exec_draw.c feedback_prepare): a draw samples a target of its open pass that
+    // Feedback loops (maxwell.md 1.9, feedback.c feedback_prepare): a draw samples a target of its open pass that
     // an earlier draw of the pass wrote. TOTK_FEEDBACK=0: VK_FEEDBACK_OFF (sampled in GENERAL without a barrier, the
     // old behaviour); VK_FEEDBACK_LAYOUT with VK_EXT_attachment_feedback_loop_layout and dynamicRenderingLocalRead
     // (attachable images get feedback usage, a by-region barrier inside the pass); else (or TOTK_FEEDBACK=restart)
@@ -205,7 +205,7 @@ void vk_hdr_ui_compose(VkCommandBuffer cb, VkImageView dst_view, VkFormat fmt, u
 void vk_hdr_to_srgb8(const uint8_t *in, uint8_t *out, size_t px, int a2r);
 void vk_hdr_to_srgb8_fast(const uint8_t *in, uint8_t *out, size_t px, int a2r);   // tables; in place allowed
 void vk_hdr_release(void);   // before the device goes away
-// The support buffer's HDR parameters (vk_exec_draw.c support_fill, read by shaders/hdr_tonemap.frag).
+// The support buffer's HDR parameters (support_block.c, read by shaders/hdr_tonemap.frag).
 void vk_hdr_support(float out[4]);
 // vk_contact.c: screen-space contact shadows on the game's composed scene colour (TOTK_CONTACT_SHADOWS)
 int vk_contact_strength(void);   // percent, 0 = off
@@ -290,7 +290,7 @@ typedef struct {
 enum { VK_MCLS_NONE, VK_MCLS_HOST_NOACC, VK_MCLS_HOST_UNC, VK_MCLS_HOST_CACHED, VK_MCLS_DEVICE, VK_MCLS_SCRATCH, VK_MCLS_N };
 enum { VK_MUSE_VB, VK_MUSE_IB, VK_MUSE_UBO, VK_MUSE_SSBO, VK_MUSE_IND, VK_MUSE_COPY_SRC, VK_MUSE_GPU_WRITE,
        VK_MUSE_CPU_READ, VK_MUSE_N };
-// vk_mem_count adds only while vk_mem_counting is set: TOTK_DRAWCUT on clears it (vk_exec_draw.c vk_exec_drawcut_begin),
+// vk_mem_count adds only while vk_mem_counting is set: TOTK_DRAWCUT on clears it (vk_exec_draw.c vk_exec_draw_begin),
 // since only the census line reads the table and the replay calls it about ten times a draw.
 extern int vk_mem_counting;
 void vk_mem_count_add(int cls, int use, uint64_t bytes);
@@ -345,9 +345,6 @@ void vk_usnap_end(uint64_t fence);
 // NULL: counted here with an atomic add, for callers outside the per-draw path.
 int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t at, uint64_t align, VkDescriptorBufferInfo *out, uint64_t *hits);
 void vk_usnap_hits_add(uint64_t n);
-// TOTK_DRAWREST (1 default, 0, ab), the side of the submission being recorded (vk_exec_draw.c vk_exec_drawcut_begin):
-// the replay's paired shader lookups and memo prefetches, the pipeline's copies of its bindings' reflection entries and set ranges.
-extern int vk_drawrest;
 const uint8_t *vk_usnap_bytes(uint64_t addr, uint64_t n);   // the copy of [addr, addr+n) as of the submit, NULL: none
 void vk_usnap_drop(uint64_t addr, uint64_t n);   // the replay makes the GPU write [addr, addr+n) of guest memory
 // The state scan of a chunked replay (vk_chunks.c): the op that writes [addr, addr+n) is the at-th that may; the chunks
