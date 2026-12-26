@@ -1,8 +1,8 @@
 #version 450
-// One triangle over the whole target, for hdr_ui.frag (runtime/vk_hdr_pass.c vk_hdr_ui_compose).
-layout(location = 0) out vec2 uv;
+// A triangle that covers the whole target, its corners at 0, 0 and twice as far as the others; for hdr_ui.frag.
+layout(location = 0) out vec2 at;
 
 void main() {
-    uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-    gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+    at = vec2(gl_VertexIndex == 1 ? 2.0 : 0.0, gl_VertexIndex == 2 ? 2.0 : 0.0);
+    gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);
 }
