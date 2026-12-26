@@ -1023,7 +1023,7 @@ static void list_gpus(VkInstance inst) {
 }
 
 // A size typed as <width>x<height> (opt_typed_row) for key: set when both fit lo..hi, rounded down to even numbers
-// (the game resolution keeps them even, resolution.c decide); otherwise a toast says nothing changed.
+// (the game resolution keeps them even, resolution.c read_output); otherwise a toast says nothing changed.
 static void set_typed_size(const char *key, const char *typed, int lo_w, int lo_h, int hi_w, int hi_h) {
     int w = 0, h = 0;
     char tail;
@@ -1259,7 +1259,7 @@ static void row_output_res(void) {
                                                    : menu_text(UI_MENU_OUTPUT_RES_NO_LAYOUT);
     opt_choice_list("TOTK_OUTPUT_RES", UI_MENU_OUTPUT_RES, vals, names, N, UI_MENU_OUTPUT_RES_DESC, -1, note);
     folders_retry("##shape_prepare", need);
-    // any other size typed in, in the range resolution.c decide takes
+    // any other size typed in, in the range resolution.c read_output takes
     char typed[24];
     if (opt_typed_row("##output_res_typed", UI_MENU_OUTPUT_RES_TYPED, UI_MENU_OUTPUT_RES_TYPED_DESC,
                       cfg_value("TOTK_OUTPUT_RES"), "x", typed, sizeof typed))
@@ -1328,7 +1328,7 @@ static void row_render_scale(void) {
         names[i] = shown[i];
     }
     opt_choice_list("TOTK_RENDER_SCALE", UI_MENU_RENDER_SCALE, vals, names, N, UI_MENU_RENDER_SCALE_DESC);
-    // any percentage resolution.c decide takes (25..400), typed or stepped; "game" shows and steps from the game's
+    // any percentage resolution.c read_share takes (25..400), typed or stepped; "game" shows and steps from the game's
     // own 83 % (5/6), so a step from it moves to 82 or 84 % rather than to the bottom of the range
     const char *rs = cfg_value("TOTK_RENDER_SCALE");
     opt_number_entry("##render_scale_exact", "TOTK_RENDER_SCALE", UI_MENU_RENDER_SCALE_EXACT,
@@ -1364,7 +1364,7 @@ static void row_grass_range(void) {
 }
 
 // TOTK_DRAW_DISTANCE (draw_distance.c): the static actors' draw radii and the LOD middle band, with the actor heaps
-// grown to hold the extra actors (resolution.c res_heapdef_build)
+// grown to hold the extra actors (heap_growth.c res_heapdef_build)
 static void row_draw_distance(void) {
     static const char *const vals[] = {"off", "subtle", "balanced", "extended"};
     const char *names[4] = {menu_text(UI_MENU_OFF), menu_text(UI_MENU_DRAW_DISTANCE_SUBTLE),
@@ -5542,7 +5542,7 @@ static void tab_texpacks(float scale) {
 
     opt_group(UI_MENU_TP_MEMORY_GROUP);
     opt_text(UI_MENU_TP_MEMORY_NOTE);
-    // What this start asked of the texture heap against what it got (resolution.c res_tex_heap_status): a pack that
+    // What this start asked of the texture heap against what it got (heap_growth.c res_tex_heap_status): a pack that
     // gets less than it asks for runs out of room in play, and the game answers with its Blood Moon over and over.
     {
         uint64_t asked = 0, given = 0;

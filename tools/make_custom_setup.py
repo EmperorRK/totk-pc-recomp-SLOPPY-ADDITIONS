@@ -42,7 +42,8 @@ TOOLS_FILES = [
     'build_shaders.py', 'button_icons.py', 'color_looks.py', 'fast_quick_menu.py', 'check_content.py', 'check_isa.py',
     'extract.py', 'hostmem.py', 'import_ptbr.py', 'make_romfs_patches.py', 'ncz.py', 'pack_shader_cache.py',
     'prepare_shaders.py', 'release_manifest.py', 'romfs_index.py', 'runtime_abi.py', 'shader_census.py',
-    'shader_list.py', 'ultrawide_layout.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py', 'txtg.py',
+    'shader_list.py', 'ultrawide_layout.py', 'modcode.py', 'cheats.py', 'exefs_patches.py', 'exefs_plugins.py', 'plugin_record.py',
+    'plugin_hooks.py', 'plugin_code.py', 'txtg.py',
     'imgops.py', 'ground_bands.py', 'zgw_skin.py', 'zgw_eyes.py', 'zgw_face.py', 'zgw_matmaps.py', 'zgw_outfit_maps.py', 'matl_index.py',
 ]
 TOOLS_DIRS = ['vendor/macnativegames', 'data']   # --online adds coop

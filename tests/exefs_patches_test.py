@@ -3,7 +3,7 @@ as emulators apply a patch file before the dynamic linker (plain bytes, DT_RELR 
 explicit-addend relocation fills dropped), the writes it refuses (outside the image, into the linker's tables or a
 lazily bound pointer), the status and data files, and the check after the lift against the bytes recomp/gen.py lists in
 folded.txt, with gen.py run on a module with one jump table; code caves the inline rules refuse, lifted as new code
-(far_convert) and run through gen.py. No game files.
+(new_code) and run through gen.py. No game files.
 
 Run with .venv (lz4 and numpy, as recomp/): python tests/exefs_patches_test.py
 """
@@ -139,8 +139,7 @@ class Classify(unittest.TestCase):
                            ips32(writes))[:5]
 
     def test_relocated_words(self):
-        self.assertEqual(self.md.rela, {0x2100: R_RELATIVE, 0x2108: R_GLOB_DAT, 0x2110: R_JUMP_SLOT})
-        self.assertEqual(self.md.relr, {0x2118})
+        self.assertEqual(self.md.words, {0x2100: 'other', 0x2108: 'other', 0x2110: 'lazy', 0x2118: 'base'})
 
     def test_code_only(self):
         kind, note, sites, runs, dropped = self.run_file({0x8: struct.pack('<I', MOV_W8_200)})
@@ -150,13 +149,13 @@ class Classify(unittest.TestCase):
     def test_data_only(self):
         kind, note, sites, runs, dropped = self.run_file({0x1000: b'\xAA\xBB', 0x2200: b'XY'})
         self.assertEqual((kind, sites, dropped), ('data', {}, 0))
-        self.assertEqual(runs, [(0x1000, b'\xAA\xBB', False), (0x2200, b'XY', False)])
+        self.assertEqual(runs, [(0x1000, b'\xAA\xBB', ''), (0x2200, b'XY', '')])
 
     def test_code_and_data(self):
         kind, _, sites, runs, _ = self.run_file({0x8: struct.pack('<I', MOV_W8_200), 0x1004: b'\x01'})
         self.assertEqual(kind, 'code')
         self.assertEqual(sites, {0x8: [MOV_W8_200]})
-        self.assertEqual(runs, [(0x1004, b'\x01', False)])
+        self.assertEqual(runs, [(0x1004, b'\x01', '')])
 
     def test_same_bytes_are_nothing(self):
         kind, _, _, runs, _ = self.run_file({0x1000: b'constant'})
@@ -169,7 +168,8 @@ class Classify(unittest.TestCase):
     def test_relr_word_is_rebased(self):
         kind, _, _, runs, _ = self.run_file({0x2118: b'\x31'})
         self.assertEqual(kind, 'data')
-        self.assertEqual(runs, [(0x2118, struct.pack('<Q', 0x31), True)])
+        self.assertEqual(runs, [(0x2118, struct.pack('<Q', 0x31), 'base')])
+        self.assertEqual(self.run_file({0x2118: b'\x30'})[0], 'empty')
 
     def test_long_runs_are_split(self):
         _, _, _, runs, _ = self.run_file({0x2200: bytes(i % 255 + 1 for i in range(ep.RUN_MAX)) + b'\xFF'})
@@ -193,11 +193,11 @@ class Classify(unittest.TestCase):
                 f'00001000 AABB\n00002200 "XY"\n@disabled\n00002204 CC\n')
         kind, _, _, runs, _, _ = ep.classify(self.m, self.md, self.m.nso.build_id, Path('x.pchtxt'), text.encode())
         self.assertEqual(kind, 'data')
-        self.assertEqual(runs, [(0x1000, b'\xAA\xBB', False), (0x2200, b'XY', False)])
+        self.assertEqual(runs, [(0x1000, b'\xAA\xBB', ''), (0x2200, b'XY', '')])
 
 
 class Far(unittest.TestCase):
-    """Code caves the inline rules refuse, as new code of the lift (far_convert)."""
+    """Code caves the inline rules refuse, as new code of the lift (new_code)."""
 
     @classmethod
     def setUpClass(cls):
@@ -223,8 +223,10 @@ class Far(unittest.TestCase):
         # the literal at 0x4C is no code; every word the file writes over zeros is stored, the literal too
         self.assertEqual(sorted(codes), [0x10, 0x14, 0x38, 0x3C, 0x40, 0x44, 0x48])
         self.assertEqual(entries, {0x10, 0x38, 0x40})
-        self.assertEqual(gaps, [(0x10, words(MOV_W8_200, B_14_TO_38), 'text'),
-                                (0x38, words(BL_38_TO_40, RET, MOV_W8_300, LDR_W0_44_TO_4C, RET, 0xCAFEF00D), 'text')])
+        self.assertEqual(ep.data_of(ep.Verdict(kind, note, sites, runs, dropped, far), 'K', 'C')[0],
+                         [f'K\tC\t{at:x}\t{run.hex()}\ttext' for at, run in (
+                             (0x10, words(MOV_W8_200, B_14_TO_38)),
+                             (0x38, words(BL_38_TO_40, RET, MOV_W8_300, LDR_W0_44_TO_4C, RET, 0xCAFEF00D)))])
 
     def test_needs_a_data_file(self):
         kind, note, *_ = self.run_file(FAR_WRITES, md=False)
@@ -242,6 +244,78 @@ class Far(unittest.TestCase):
             kind, note, sites, runs, _, far = self.run_file(writes)
             self.assertEqual((kind, sites, runs, far), ('unsupported', {}, [], None), note)
             self.assertIn(why, note)
+
+
+class Formats(unittest.TestCase):
+    """The bytes the three formats stand for."""
+
+    def test_ips(self):
+        body = b'\x00\x10\x00\x00\x02AB' + b'\x00\x10\x10\x00\x00\x00\x03C'
+        want = [(0xF00, b'AB'), (0xF10, b'CCC')]
+        self.assertEqual(ep.ips_writes(b'PATCH' + body + b'EOF'), want)
+        self.assertEqual(ep.ips_writes(b'PATCH' + body + b'EOF' + bytes(3)), want)   # with the length some tools add
+        self.assertEqual(ep.ips_writes(b'PATCHEOF\x00\x02ABEOF'), [(0x454F46 - 0x100, b'AB')])
+        self.assertEqual(ep.ips_writes(b'IPS32\x01\x00\x01\x00\x00\x00\x01\x02zEEOF'), [(0x1000000, b'z' * 0x102)])
+        for raw in (b'PATCH' + body, b'PATCH' + body[:-1], b'PATCH' + body[:6], b'PATCH'):
+            with self.assertRaisesRegex(ValueError, 'cut short'):
+                ep.ips_writes(raw)
+        with self.assertRaisesRegex(ValueError, 'not an IPS'):
+            ep.ips_writes(b'PATCX' + body + b'EOF')
+
+    def test_pchtxt(self):
+        text = '\n'.join(('00001000 00', '@enabled // on', '[Title]', '60 is a title', '00001000 aabb // why', '00001002 CC//x',
+                          '@flag print_values', '@flag offset_shift 0x100 // the header', '00001000 "a//b\\"\\x41\\n" // text',
+                          '@disabled', '00001000 11', '@enabled', '@other', '1000 22 // back on', '@stop', '00001000 33'))
+        self.assertEqual(ep.pchtxt_writes(text), [(0xF00, b'\xAA\xBB'), (0xF02, b'\xCC'), (0x1000, b'a//b"A\n'), (0x1000, b'\x22')])
+        for line, why in (('0 abc', 'not a hex'), ('0 fps', 'not a hex'), ('0 "abc', 'closing quote'), ('0 "', 'closing quote')):
+            with self.assertRaisesRegex(ValueError, why):
+                ep.pchtxt_writes('@enabled\n' + line)
+
+    def test_builds(self):
+        self.assertEqual(ep.pchtxt_build('@nsobid-AB // x\n@nsobid-CD\n@stop\n@nsobid-EF'), 'CD')
+        self.assertEqual([ep.is_build(name, 'ab10' + '0' * 60) for name in ('AB1', 'ab10', 'ab1' + '0' * 61, 'ab1' + '0' * 62, 'ab', '', 'xy')],
+                         [True, True, True, False, False, False, False])
+        # what a file for another main holds does not matter
+        self.assertIsNone(ep.writes_for(Path('x.pchtxt'), b'@nsobid-CD\n@enabled\n0 fps', 'ab'))
+        self.assertIsNone(ep.writes_for(Path('cd.ips'), b'junk', 'ab'))
+
+
+class Parts(unittest.TestCase):
+    def test_callbacks(self):
+        adrp, at = 0xB0000003, 0x1FFC   # adrp x3 to 0x2000, for a word at 0x1FFC
+        for word, add, want in ((0x10000043, 0, at + 8), (adrp, 0x91008063, 0x2020), (adrp, 0x91408063, 0x22000),
+                                (adrp, 0x917FFC63, 0x2000 + 0xFFF000), (adrp, 0x91008064, None), (adrp, 0x91008083, None),
+                                (adrp, 0xD1008063, None), (adrp, 0x91808063, None), (0xD503201F, 0x91008063, None)):
+            self.assertEqual(ep.made_address({at: word, at + 4: add}, at), want, f'{word:08X} {add:08X}')
+        self.assertIsNone(ep.made_address({at: adrp}, at))
+
+    def test_a_callback_starts_a_function(self):
+        # 0x100: adr x0, 0x10C; b 0x110; (data); 0x10C: ret; 0x110: cbz x0, 0x118; ret; 0x118: ret
+        caves = dict(zip(range(0x100, 0x11C, 4), (0x10000060, 0x14000003, 7, RET, 0xB4000040, RET, RET)))
+        code, callbacks = ep.reached(caves, [0x100])
+        self.assertEqual((sorted(code), callbacks), ([0x100, 0x104, 0x10C, 0x110, 0x114, 0x118], {0x10C}))
+
+    def test_flow_ends(self):
+        self.assertEqual([ep.ends_flow(w) for w in (RET, 0xD65F0260, 0xD61F0200, 0xD69F03E0, 0x14000001, 0x17FFFFFF, 0x94000001,
+                                                    0x54000040, 0xD63F0200, 0xD503201F)], [True] * 6 + [False] * 4)
+
+    def test_relr_bits(self):
+        md = object.__new__(ep.MainData)
+        md.image = bytes(8) + struct.pack('<4Q', 0x100, 1 | 1 << 1 | 1 << 63, 1 | 1 << 2, 0x1000) + b'x' * 7
+        dyn = {ep.nso.DT_RELR: 8, ep.nso.DT_RELRSZ: 32}
+        self.assertEqual(list(md.relr(dyn)), [0x100, 0x108, 0x108 + 62 * 8, 0x108 + 63 * 8 + 8, 0x1000])
+        self.assertEqual(list(md.relr({})), [])
+
+    def test_port_sets(self):
+        text = 'set a X 1\nsite a main 10 0 1\nsite b main 10 0 1 # c\nsite cheat_1 main 10 0 1\nsite mod_1 main 10 0 1\n' \
+               'site a sdk 10 0 1\n#site c main 10 0\nsite a main\ncode a main 14 0 1\nsite a main FC 0'
+        self.assertEqual(ep.builtin_sites(text), {0x10: ['a', 'b'], 0xFC: ['a']})
+
+    def test_runs(self):
+        self.assertEqual(ep.runs_of({5: 1, 3: 2, 4: 3, 9: 4}, 'm'), [(3, bytes([2, 3, 1]), 'm'), (9, b'\4', 'm')])
+        self.assertEqual(ep.RUN_MAX, 256)
+        self.assertEqual([ep.too_late(a, b, [(4, 8), (20, 24)], 0) is None for a, b in ((0, 4), (0, 5), (7, 9), (8, 20), (23, 30), (24, 30))],
+                         [True, False, False, True, False, True])
 
 
 class Tool(unittest.TestCase):

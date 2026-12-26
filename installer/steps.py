@@ -2418,11 +2418,13 @@ class Lift(Step):
                                         merge.game_locale(ctx.dest), merge.read_ini_mod_options(ctx.dest))
                      if archives else 'none')
         has_merged_code = merge_key != 'none'
-        extra = ([ctx.layout.tools / 'exefs_plugins.py', PLUGIN_STAGE_VERSION, PLUGIN_ENTRY_ROUNDS,
+        extra = ([*(ctx.layout.tools / f'{name}.py' for name in ('exefs_plugins', 'plugin_record', 'plugin_hooks', 'plugin_code')),
+                  PLUGIN_STAGE_VERSION, PLUGIN_ENTRY_ROUNDS,
                   abi_key(ctx, 'plugin')]
                  if plugin_files(ctx, False) or has_merged_code else [])
         return fingerprint('lift-5', ctx.keys['extract'], ctx.layout.recomp, ctx.layout.patches(game_version(ctx)),
-                           ctx.layout.tools / 'cheats.py', ctx.layout.tools / 'exefs_patches.py', *extra,
+                           ctx.layout.tools / 'modcode.py', ctx.layout.tools / 'cheats.py',
+                           ctx.layout.tools / 'exefs_patches.py', *extra,
                            *([merge_key] if has_merged_code else []), *files, *(f.relative_to(mods).as_posix() for f in files))
 
     def current(self, ctx, record):
@@ -2465,7 +2467,7 @@ class Lift(Step):
         # (tool, patch file it writes, its outputs for the runtime: the status first, then the data file, the files it
         # reads, the warning when it fails)
         # The ExeFS stage runs without mods too: it adds the built-in Descend (recomp/descend), whose patch set and data
-        # writes take the mods' path (tools/exefs_patches.py descend_lines).
+        # writes take the mods' path (tools/exefs_patches.py Output.descend).
         descend = sorted((layout.recomp / 'descend').glob('*.pchtxt'))
         stages = [('cheats.py', 'patches-cheats.txt', [cheats_status(ctx)], cheat_files(ctx), 'warn.cheats_skipped'),
                   ('exefs_patches.py', 'patches-exefs.txt', [exefs_status(ctx), exefs_data(ctx)],
