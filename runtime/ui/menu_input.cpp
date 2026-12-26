@@ -111,6 +111,20 @@ extern "C" void menu_event_focus(int focused) { arrived({MenuEvent::FOCUS, focus
 extern "C" void menu_event_char(unsigned codepoint) { arrived({MenuEvent::CODEPOINT, false, (int)codepoint, 0, 0}); }
 extern "C" void menu_event_char16(unsigned unit) { arrived({MenuEvent::UTF16, false, (int)unit, 0, 0}); }
 
+void menu_do(MenuAct act) {
+    switch (act) {
+    case MenuAct::TOGGLE: return menu_toggle();
+    case MenuAct::NEXT_OVERLAY: return menu_perf_cycle();
+    case MenuAct::NEXT_PROFILE_VIEW: return menu_prof_cycle_view();
+    case MenuAct::PIN_PROFILE: return menu_prof_pin_baseline();
+    case MenuAct::SAVE_PROFILE: return menu_prof_export_csv();
+    case MenuAct::BENCHMARK: return menu_bench_toggle();
+    case MenuAct::REPORT: return menu_problem_report();
+    case MenuAct::NONE:
+    case MenuAct::SWALLOW: return;
+    }
+}
+
 void menu_input_drop(void) {
     Guard hold(inbox_lock);
     inbox.clear();

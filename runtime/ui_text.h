@@ -1,5 +1,6 @@
-// Text the host shows the player (runtime/ui_text.c): one catalog, keyed by stable ids. The software keyboard reads it
-// in the game's language (ui_text); the menu and the performance overlay read it in the menu language (menu_text).
+// Every text the port shows the player, by id; the texts are in ui_text.c and ui_text_langs*.c. What appears inside the game
+// (the software keyboard, the questions of exit_buttons.c) follows the game's language: ui_text. The menu, the overlay and
+// the loading window have a language of their own: menu_text.
 #pragma once
 
 typedef enum {
@@ -1214,37 +1215,33 @@ typedef enum {
     UI_TEXT_COUNT
 } UiTextId;
 
-// Bytes of the menu's description pane (ui/option_rows.cpp, struct Desc): a description plus the note appended to it
-// ("after restart", "set by environment variable", a disabled row's note). UTF-8 Cyrillic takes two bytes a letter, so
-// the longest Russian description is about 850 bytes; the probe checks every menu text leaves room for a note.
+// Room for one description in the menu (ui/option_rows.cpp DescEntry), in bytes of UTF-8. The menu may add a note to it, such
+// as "after restart", so a text has to stay 256 bytes below this. ov_probe.c checks all of them.
 enum { UI_DESC_BYTES = 2048 };
 
-// UTF-8 text for id in the language of ov_language(); English when the catalog has no row for that language.
-const char *ui_text(UiTextId id);
-// The same for an explicit catalog language ("en", "ja", "fr", "de", "it", "es", "nl", "pt", "ru", "zh-Hans",
-// "zh-Hant", "ko", "pt-BR"); an empty entry gives the English text.
+// lang is a catalog language here: "en", "de", "es", "fr", "it", "ja", "ko", "nl", "pt", "pt-BR", "ru", "vi", "zh-Hans",
+// "zh-Hant", or one a translation file adds (ui_text_user.h). A text that lang does not have comes back in English, and
+// "" stands for an id that does not exist.
 const char *ui_text_in(const char *lang, UiTextId id);
-// Calls visit(ctx, text) for every string the row of lang has its own text for (an id that falls back to English is not
-// visited): the font builder covers the glyphs of the text a language shows (ui/menu.cpp).
-void ui_text_visit(const char *lang, void (*visit)(void *ctx, const char *text), void *ctx);
-// 1 when the row of lang or a translation file for it (ui_text_user.h) has its own text for id (no fallback to
-// English).
+const char *ui_text(UiTextId id);   // in the language the game runs in (ov_language)
+// 1 when lang has its own text for id, from the catalog or a translation file; ui_text_builtin asks the catalog alone.
 int ui_text_defined(const char *lang, UiTextId id);
-// The same for the built-in catalog alone.
 int ui_text_builtin(const char *lang, UiTextId id);
+// Every text of lang's own, none of the English ones that fill its gaps: the letters the menu's font has to have
+// (ui/menu_fonts.cpp).
+void ui_text_visit(const char *lang, void (*visit)(void *ctx, const char *text), void *ctx);
 // The name a menu language has in its own words ("Deutsch", a translation file's @name); the code when unknown.
 const char *menu_lang_name(const char *code);
-// The catalog language for a Switch language code ("en-GB" -> "en", "zh-CN" -> "zh-Hans", ...).
-const char *ui_text_lang(const char *switch_code);
 
-// The game languages the F1 menu offers for a game build (rt_game_version): one entry per Mals language file the build
-// ships, each with the Switch code TOTK_LANG takes and the id of its name. 1.4.3 adds Brazilian Portuguese (USpt).
-// Fills out (room for max entries) and returns the count.
+// The game writes its language with a country at times: "en-GB" gives "en", "zh-CN" gives "zh-Hans". A code that needs no
+// change comes back as it is.
+const char *ui_text_lang(const char *switch_code);
+// The languages a version of the game (rt_game_version) can be played in, for the menu's choice: code is what TOTK_LANG
+// takes. Writes at most max of them and returns how many it wrote.
 typedef struct { const char *code; UiTextId name; } UiGameLang;
 int ui_text_game_langs(int game_version, UiGameLang *out, int max);
 
-// Menu text: ui_text_in(menu language, id). The menu language is TOTK_MENU_LANG ("en", "ru", "pt-BR", "zh-Hans", "de",
-// "fr", "es", "it", "nl", "ja", "ko"); unset, the system UI language when the catalog has menu text for it, Simplified
-// Chinese for Traditional Chinese, else English. Follows a live change of the setting.
+// In the menu's language: TOTK_MENU_LANG, or the system's when that is not set, or English when there are no menu texts for
+// it. A change of the setting shows at the next call. menu_text_lang is that language's code.
 const char *menu_text(UiTextId id);
 const char *menu_text_lang(void);

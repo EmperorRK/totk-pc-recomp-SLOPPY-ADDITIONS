@@ -2,6 +2,7 @@
 // functions of ui/menu.h on their own thread; the present path hands what came in to ImGui once per picture.
 #pragma once
 #include "imgui.h"
+#include "ui/window_keys.h"
 
 void menu_set_open(bool open);
 // Dear ImGui could not be set up: the menu closes and menu_toggle does nothing from now on.
@@ -13,3 +14,5 @@ bool menu_open_changed(void);
 void menu_input_feed(ImGuiIO &io);                   // the window's events
 void menu_input_feed_pad(ImGuiIO &io, bool fresh);   // the gamepad; fresh: buttons already held do not count as presses
 void menu_input_drop(void);                          // forget the window's events
+
+void menu_do(MenuAct act);   // what a key of the port asks for (window_keys.h); any thread
