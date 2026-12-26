@@ -11,7 +11,7 @@
 #define WANT(...) do { if (!(__VA_ARGS__)) printf("line %d: %s\n", __LINE__, #__VA_ARGS__), exit(1); } while (0)
 
 #define PROBES(X) X(probe_cfg) X(probe_dpi) X(probe_mods) X(probe_discord) X(probe_playtime) X(probe_astc) X(probe_vkdevice) X(probe_loader) X(probe_kernel) \
-    X(probe_ipc) X(probe_services) X(probe_fs) X(probe_draw_distance) X(probe_nvn) X(probe_nvn_tex) X(probe_window) X(probe_shader) X(probe_vkmem) X(probe_vkexec) X(probe_movie) \
+    X(probe_fs) X(probe_draw_distance) X(probe_nvn) X(probe_nvn_tex) X(probe_window) X(probe_shader) X(probe_vkmem) X(probe_vkexec) \
     X(selftest) X(vk_pipeline_prepare_shaders) X(vk_pipeline_warm_shaders)
 static const char *ran;
 #define FAKE(f) int f(void) { return ran = #f, 7; }
@@ -42,7 +42,7 @@ static void modes(void) {
         WANT(m && m->kind == MODE_PROBE && !strcmp(m->name, arg) && *m->does && m->run() == 7 && !strcmp(ran, #f)); \
     }
     PROBES(EACH)
-    WANT(n == 23);
+    WANT(n == 20);
     static const char *const crashes[] = {"--probe-crash-call", "--probe-crash-null", "--probe-crash-host", "--probe-crash-race"};
     for (int i = 0; i < 4; i++) WANT(read_line(crashes[i])->run() == 7 && crash_kind == i);
     WANT(CRASH_IN_LIBRARY == 0 && CRASH_NOWHERE == 1 && CRASH_IN_OURS == 2 && CRASH_TWO_AT_ONCE == 3);
@@ -73,7 +73,7 @@ static void said(void) {                        // the list names all of them
     WANT(!strncmp(text, "totk.exe: --what is unknown\nusage: totk.exe [--exefs DIR]", 50));
     int lines = 0;
     for (char *p = text; (p = strstr(p, "\n  --")); p++) lines++;
-    WANT(lines == 23 + 4 + 2 + 1);
+    WANT(lines == 20 + 4 + 2 + 1);
     WANT(strstr(text, "\n  --seconds S ") && strstr(text, "\n  --probe-vkmem ") && strstr(text, "\n  --plugin-init "));
 }
 

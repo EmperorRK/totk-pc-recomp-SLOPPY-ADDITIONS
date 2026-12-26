@@ -505,7 +505,7 @@ static struct {   // the queue's state, which outlives a submission
     int64_t stride;
     uint64_t bound, uniform;
 } G = {.range = {0, 1}, .st = {{0xff, 0xff}, {0xff, 0xff}, {0, 0}}};
-static int alias_on;
+static int alias_on, alias_want;   // now, and as the model has it at the op it reads
 static uint32_t alias_image;
 
 static Want want_target(const tex_t *x, const view_t *v, int depth) {
@@ -537,7 +537,7 @@ static WantPass want_pass(void) {
         Want *w = i < 8 ? &p.color[i] : &p.depth;
         *w = i == 8 ? want_target(G.rt.depth, G.rt.has_dview ? &G.rt.dview : NULL, 1)
              : i < p.slots ? want_target(G.rt.color[i], G.rt.has_cview[i] ? &G.rt.cview[i] : NULL, 0) : (Want){.t = -1};
-        if (i == 0 && w->t == 5 && alias_on) w->alias = 1, w->format = RGBA16F;
+        if (i == 0 && w->t == 5 && alias_want) w->alias = 1, w->format = RGBA16F;
         if (w->t < 0) continue;
         p.any = 1;
         if (w->w < p.w) p.w = w->w;
@@ -734,6 +734,9 @@ static int condition(uint64_t addr) { return (mix(addr, sub) & 3) != 0; }
 
 // Reads the submission once, in order.
 static int scene_seen;
+// The grade's stand-in for texture 5: from a draw into it with one of some programs, the game's tonemap, to the next pass
+// on texture 0, where a scene starts.
+static int starts_stand_in(uint32_t slots, int t, uint64_t program) { return slots && t == 5 && program % 4 == 0; }
 static void read_ops(void) {
     static uint8_t written[64];
     memset(written, 0, sizeof written);
@@ -788,6 +791,7 @@ static void read_ops(void) {
             if (G.off || !draws_something(o)) break;
             o->runs = 1;
             p = want_pass();
+            if (starts_stand_in(p.slots, p.color[0].t, G.bound)) alias_want = 1, p = want_pass();
             for (int j = 0; j < 9; j++) {
                 const Want *w = j < 8 ? &p.color[j] : &p.depth;
                 for (uint32_t s = 0; w->t >= 0 && s < p.layers; s++) *slice_of(w, s) = mix(*slice_of(w, s), (uint64_t)i);
@@ -845,7 +849,7 @@ static void read_ops(void) {
             o->op = OP_BARRIER, o->size = sizeof(p_barrier), o->p.b = (p_barrier){1, 0};
         if (o->runs && o->op != OP_DISPATCH) {
             const tex_t *c = want_pass().slots ? G.rt.color[0] : NULL;
-            if (c == &tex[0]) scene_seen = 1;
+            if (c == &tex[0]) scene_seen = 1, alias_want = 0;
             if (c == &tex[1] && scene_seen) o->effect = 1, scene_seen = 0, dlss += ++due % 2;
         }
         o->dlss = dlss;
@@ -895,16 +899,48 @@ static void run_effect(VkExec *ex, const VkExecJob *j) {
     e->a[0] = (uint32_t)j->at;
     ex->recorded++;
 }
-const VkFxHook vk_fx_hooks[] = {{.name = "none"}, {.name = "effect", .plan = plan_effect, .exec = run_effect, .at_flush = 1, .revive = 1}};
-const int vk_fx_nhooks = 2;
+static void all_before(const VkExec *ex) {   // every draw before the op a chunk is at is recorded
+    for (int i = 0; i < nops && pos_of[i] <= ex->pos; i++) CHECK(!ops[i].runs || !is_draw(ops[i].op) || GET(ops[i].played));
+}
+static int resets, resets_early, tonemaps;
+static _Thread_local int resetting;
+static uint32_t reset_pos;
+int vk_color_alias_active(void) { return GET(alias_on); }
+void vk_color_alias_begin_frame(void) {
+    if (!resetting) {   // the scan does it itself: only before anything is recorded
+        resets_early++;
+        for (int i = 0; i < nops; i++) CHECK(!GET(ops[i].played) && (pos_of[i] >= reset_pos || !ops[i].runs) && (pos_of[i] >= reset_pos || ops[i].op != OP_COPY_B2T));
+    }
+    __atomic_store_n(&alias_on, 0, __ATOMIC_RELEASE);
+}
+static int plan_reset(const VkExec *s, int pass, VkExecJob *j) {
+    if (!pass || !s->pass_ncolor || s->color[0].tex != &tex[0]) return 0;
+    if (!s->chunked) reset_pos = s->pos;   // the scan's: the threads record no plans
+    if (!vk_exec_alias_due(s)) return 0;
+    memset(j, 0, sizeof *j);
+    j->kind = VK_JOB_COLOR_ALIAS_RESET;
+    return 1;
+}
+static void run_reset(VkExec *ex, const VkExecJob *j) {
+    CHECK(j->kind == VK_JOB_COLOR_ALIAS_RESET && !ex->in_pass);
+    if (ex->chunked) all_before(ex);
+    resetting = 1, vk_color_alias_begin_frame(), resetting = 0;
+    ADD(resets, 1);
+}
+const VkFxHook vk_fx_hooks[] = {{.name = "none"}, {.name = "effect", .plan = plan_effect, .exec = run_effect, .at_flush = 1, .revive = 1},
+                               {.name = "reset", .plan = plan_reset, .exec = run_reset, .revive = 1}};
+const int vk_fx_nhooks = 3;
 static int revived;
 int vk_fx_revive(VkExecJob *j) { CHECK(j->hook == 1); ADD(revived, 1); return 1; }
-static void ask(VkExec *ex) { VkExecJob j; if (!ex->chunked && plan_effect(ex, 1, &j)) run_effect(ex, &j); }
+static void ask(VkExec *ex) { VkExecJob j; if (ex->chunked) return; if (plan_effect(ex, 1, &j)) run_effect(ex, &j); if (plan_reset(ex, 1, &j)) run_reset(ex, &j); }
 void vk_fx_pass_begin(VkExec *ex) { ask(ex); }
 void vk_fx_before_clear(VkExec *ex) { CHECK(!ex->in_pass); ask(ex), asked_clear = 1; }
 static _Thread_local p_set_rt pass_rt;
 void vk_fx_pass_end(VkExec *ex) { CHECK(!ex->in_pass && !memcmp(&pass_rt, &ex->rt, sizeof pass_rt)); }   // with the targets it had
-void vk_fx_scan_draw(VkExec *s, const GfxShader *fs) { (void)s; CHECK(fs == (const GfxShader *)3); }
+void vk_fx_scan_draw(VkExec *s, const GfxShader *fs) {
+    CHECK(fs == (const GfxShader *)3);
+    if (starts_stand_in(s->pass_ncolor, s->color[0].tex ? (int)(s->color[0].tex - tex) : -1, s->prog_serial)) vk_exec_alias_scanned(s);
+}
 const GfxShader *vk_exec_draw_scan_fs(const VkExec *s) { (void)s; return (const GfxShader *)3; }
 int vk_dlaa_hud_plan(const VkExec *ex, VkExecJob *j) { (void)ex, (void)j; return 0; }
 static int ends_told;
@@ -939,7 +975,7 @@ void vk_dump_pass_end(VkExec *ex) { CHECK(vk_dump_armed && !ex->in_pass); dump_p
 
 // ---- the colour grade's picture in place of the scene
 void vk_color_alias_rt(VkExecTarget *t) {
-    if (t->tex != &tex[5] || !alias_on) return;
+    if (t->tex != &tex[5] || !GET(alias_on)) return;
     t->image = (VkImage)(uintptr_t)alias_image, t->format = VK_FORMAT_R16G16B16A16_SFLOAT, t->nvn_format = RGBA16F;
 }
 VkImageView vk_color_alias_view(VkImage i) { return i && (uintptr_t)i == alias_image ? view_on(i, VK_FORMAT_R16G16B16A16_SFLOAT, 0, 0, 1, VK_IMAGE_VIEW_TYPE_2D) : VK_NULL_HANDLE; }
@@ -1050,6 +1086,14 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
         }
         if (!ex->rt_resolved || !ex->in_pass) vk_exec_pass_begin(ex);
         else if (o->reads % 1024 == 0 && !(n & 7)) vk_exec_pass_end(ex), vk_exec_pass_begin(ex);   // a pass that starts anew
+        if (starts_stand_in(ex->pass_ncolor, ex->color[0].tex ? (int)(ex->color[0].tex - tex) : -1, ex->prog_serial)) {
+            ADD(tonemaps, 1);
+            if (ex->chunked) vk_exec_chunk_settle(), all_before(&(VkExec){.pos = ex->pos - 1});
+            if (!GET(alias_on)) {
+                __atomic_store_n(&alias_on, 1, __ATOMIC_RELEASE);
+                vk_exec_pass_end(ex), ex->rt_resolved = 0, vk_exec_pass_begin(ex);
+            }
+        }
         CHECK(ex->in_pass && state_of_context(ex) == o->state);
         if (!ex->draw) ex->draw = calloc(1, sizeof *ex->draw), ex->draw->known = ex->cb;
         struct VkExecDraw *d = ex->draw;
@@ -1374,12 +1418,22 @@ static void one(void) {
         made_at[i] = UINT32_MAX;
     }
     if (!rnd(5)) alias_on = !alias_on;
+    alias_want = alias_on;
     last_rt = G.rt;
 
     nops = 0;
     int n = rnd(30) ? (int)rnd(rnd(3) ? 60 : OPS - 8) : 0;
     int calm = !rnd(4);   // a run of draws like the game's own large passes
     int asks = !rnd(30);  // conditions one after the other
+    if (n > 4 && alias_on && !rnd(4)) {   // the last frame's stand-in is cleared once more, and a scene starts
+        for (int i = 0; i < 2; i++) {
+            p_set_rt r;
+            memset(&r, 0, sizeof r);
+            r.n = 1, r.color[0] = &tex[i ? 0 : 5];
+            add(OP_SET_RT, &r, sizeof r);
+            ADD_OP(OP_CLEAR_COLOR, (p_clear_color){0, 0xf, {some(), some(), some(), some()}});
+        }
+    }
     while (nops < n) {
         if (calm && rnd(8)) ADD_OP(OP_DRAW, (p_draw){4, nops, 3, 0, 1});
         else if (asks && rnd(8)) ADD_OP(OP_RENDER_COND, (p_render_cond){0, 0, 0x900 + rnd(3)});
@@ -1427,7 +1481,7 @@ static void one(void) {
         CHECK(o->played == counts);
         due += o->effect, copied += o->op == OP_COPY_B2B || o->op == OP_COPY_B2T, seen += is_draw(o->op);
     }
-    CHECK(others_run == others_due);
+    CHECK(others_run == others_due && alias_on == alias_want);
     CHECK(effects_due == effects_before + due && effects_run == effects_due && stream_seen == scene_seen);
     CHECK(vk_exec_frame.draws_seen - before.draws_seen == (uint64_t)seen && vk_exec_frame.copies - before.copies == (uint64_t)copied);
     CHECK(vk_exec_frame.passes - before.passes == passes - gpu_passes);
@@ -1471,7 +1525,7 @@ int main(int argc, char **argv) {
     images[alias_image].layout = VK_IMAGE_LAYOUT_GENERAL;
     holds[TEXTURES][0][0] = images[alias_image].holds[0][0];
     for (int i = 0; i < n; i++) one();
-    if (!trace) printf("%d submissions, %u draws, %u passes, %u draws over a merged barrier, %u and %u clears, %u copies, %d effects, %u of %u targets recent\n", n,
-           drawn_ops, passes, merged_draws, clears_alone, clears_in, copies, effects_run, said_recent, asked_recent);
+    if (!trace) printf("%d submissions, %u draws, %u passes, %u draws over a merged barrier, %u and %u clears, %u copies, %d effects, %u of %u targets recent, stand-in: %d draws, %d and %d ends\n", n,
+           drawn_ops, passes, merged_draws, clears_alone, clears_in, copies, effects_run, said_recent, asked_recent, tonemaps, resets, resets_early);
     return 0;
 }

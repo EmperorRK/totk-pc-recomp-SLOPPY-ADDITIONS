@@ -5,7 +5,7 @@
 #include "host.h"
 #include "nvn_obj.h"
 
-// ---- the console's system, as far as graphics is concerned (ov_system.c, ov_gfx.c)
+// ---- the console's system, as far as graphics is concerned (sys_applet.c, ov_gfx.c)
 enum { OE_MSG_FOCUS_STATE_CHANGED = 15 };
 void oe_push_message(uint32_t message);   // the game reads it with its next look at the system's messages
 void oe_set_focus(int in_focus);          // what the game is told of its focus; TOTK_ASSUME_FOCUS holds it at 1

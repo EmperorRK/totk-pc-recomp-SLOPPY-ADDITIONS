@@ -2569,12 +2569,17 @@ class KitTest(unittest.TestCase):
 
     def hold_while_copying(self, release_after):
         """A scanner: every file the kit copy writes stays open without FILE_SHARE_DELETE until release_after seconds
-        have passed (None: for the whole test)."""
-        real, held = shutil.copy2, []
+        have passed since the last copy, however slow the PC copies (None: for the whole test)."""
+        real, held, timers = shutil.copy2, [], []
 
         def copy2(src, dst, **kw):
             out = real(src, dst, **kw)
+            if timers:
+                timers.pop().cancel()
             held.append(open(dst, 'rb'))
+            if release_after is not None:
+                timers.append(threading.Timer(release_after, release))
+                timers[-1].start()
             return out
 
         def release():
@@ -2582,8 +2587,6 @@ class KitTest(unittest.TestCase):
                 held.pop().close()
 
         self.releases.append(release)
-        if release_after is not None:
-            threading.Timer(release_after, release).start()
         return mock.patch.object(steps.shutil, 'copy2', copy2)
 
     def run_kit(self, seconds, release_after):

@@ -11,8 +11,8 @@ typedef enum {
     UI_SWKBD_OK,
     UI_SWKBD_CANCEL,
     UI_SWKBD_PAD_HINT,       // how a controller answers
-    UI_SWKBD_SDL_KEYS_HINT,  // the SDL window's key line; English only: its debug font draws ASCII (swkbd_sdl.c)
-    UI_SWKBD_SDL_PAD_HINT1,  // the SDL window's controller lines, formats over the pad's button labels (swkbd_sdl.c draw)
+    UI_SWKBD_SDL_KEYS_HINT,  // the SDL window's key line; English only: its debug font draws ASCII (textentry_sdl.c)
+    UI_SWKBD_SDL_PAD_HINT1,  // the SDL window's controller lines, formats over the pad's button labels (textentry_sdl.c draw)
     UI_SWKBD_SDL_PAD_HINT2,
     // The game's own menus (exit_buttons.c), in the game's language: the System tab's Exit to Desktop button and the
     // question of its yes/no window

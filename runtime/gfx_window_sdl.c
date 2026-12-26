@@ -19,7 +19,7 @@
 #include "vk.h"
 #include "window_ask.h"
 
-int swkbd_sdl_event(const SDL_Event *e);   // swkbd_sdl.c: 1 when the event was for the text box's own window
+int swkbd_sdl_event(const SDL_Event *e);   // textentry_sdl.c: 1 when the event was for the text box's own window
 
 static SDL_Window *window;                 // any thread, once it is made
 static struct { int w, h, density_milli, dpi, monitor_w, monitor_h, unseen, exclusive; } seen = {.density_milli = 1000, .dpi = 96};

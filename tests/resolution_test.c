@@ -201,6 +201,16 @@ static void other_heaps(void) {
     CHECK(built && actor_grown && served[5] == 65536 && served[6] == 65536 && served[7] == 8192 && served[4] == 9318 * 3);
     CHECK(at(128) == 125 && at(132) == 7.8125f && word(136) == 512 && word(140) == 256 && at(144) == 62.5f && res_grass_cut_px() == 256);
     CHECK(at(64) == 30 && at(76) == 240 && on[3] && on[4]);
+    CHECK(at(168) == 0.74f && at(172) == 0.5f / 0.74f && at(176) == 1 && at(184) == 1);   // no blade past 1.35 times
+}
+static void near_grass(void) {   // less than that, and closer than usual: the root of the setting
+    set("GRASS_RANGE", "144"), res_init(), CHECK(fabsf(at(168) - 1 / 1.2f) < 1e-6f && fabsf(at(172) - 1 / 1.2f) < 1e-6f);
+}
+static void grass_143(void) {
+    version = 143, set("GRASS_RANGE", "400"), res_init(), CHECK(at(168) == 0.5f && at(172) == 0.5f && at(180) == 1);
+}
+static void grass_110(void) {
+    version = 110, set("GRASS_RANGE", "400"), res_init(), CHECK(at(148) == 0.25f && at(168) == 0 && at(172) == 0);
 }
 static void mode_change(void) {
     version = 143, upscaler = UPSCALER_DLSS, set("OUTPUT_RES", "3840x2160"), set("DLSS", "performance"), res_init();
@@ -237,7 +247,7 @@ static void damaged(void) {   // no reading outside a table (run with -fsanitize
 static const struct { const char *name; void (*run)(void); } cases[] = {
 #define CASE(f) {#f, f}
     CASE(shipped), CASE(uhd), CASE(uhd_143), CASE(handheld_143), CASE(wide), CASE(wide_without_hud), CASE(tall), CASE(bad_values), CASE(budget),
-    CASE(textures), CASE(far_textures), CASE(near_textures), CASE(pool_32), CASE(other_heaps), CASE(mode_change), CASE(damaged)};
+    CASE(textures), CASE(far_textures), CASE(near_textures), CASE(pool_32), CASE(other_heaps), CASE(near_grass), CASE(grass_143), CASE(grass_110), CASE(mode_change), CASE(damaged)};
 int main(int argc, char **argv) {
     int bad = 0, count = sizeof cases / sizeof *cases;
     for (int i = 0; i < count; i++) {

@@ -47,7 +47,7 @@ typedef struct {
     uint32_t grass_side, grass_cut_side;          // +136: texels
     float grass_half, grass_inverse;              // +144; the second on 1.1.0
     float map_left, map_right, map_bottom, map_top;   // +152
-    float blade_lod, far_ring[4];                 // +168: 1.4.3
+    float blade_lod, far_ring[4];                 // +168: 1.2.1 and 1.4.3
 } PatchPage;
 _Static_assert(offsetof(PatchPage, canvas) == 32 && offsetof(PatchPage, fov) == 60 && offsetof(PatchPage, shadow_side) == 92 &&
                offsetof(PatchPage, grass_extent) == 128 && offsetof(PatchPage, map_left) == 152 &&
@@ -382,15 +382,18 @@ static void tell_grass(void) {
     p->grass_side = (unsigned)(256 * percent / 100 + 16) / 32 * 32;   // whole tiles of 32
     p->grass_cut_side = (unsigned)(128 * percent / 100 + 16) / 32 * 32;
     if (RT_V110) p->grass_inverse = 100.0f / (float)percent;   // it picks its blades by this
-    float blades = 1, ring = 1;
-    if (RT_V143) {
-        // Its map reaches further than its blades. They, and the rings where the far grass fades, go by distance times a
-        // level-of-detail factor: with its root they reach twice as far at 400 %. The first ring takes the factor a
-        // second time and so follows the map.
+    float blades = times, ring = 1;
+    if (!RT_V110) {
+        // The map reaches further than the blades. They, and the rings where the far grass fades, go by distance times a
+        // level-of-detail factor: with the root of the setting's they reach twice as far at 400 %. The first ring takes a
+        // second factor and so follows the map. 1.2.1 places no blade further out than about 1.4 times the usual, at 200
+        // as at 400 %: a smaller factor would end them there in a hard edge before they have faded, so they stop at 1.35.
         float lod = sqrtf(100.0f / (float)percent);
-        p->blade_lod = p->far_ring[0] = lod;
+        if (!RT_V143 && lod < 0.74f) lod = 0.74f;
+        p->blade_lod = lod;
+        p->far_ring[0] = 100.0f / (float)percent / lod;
         p->far_ring[1] = p->far_ring[2] = p->far_ring[3] = 1;
-        blades = 1 / lod, ring = 1 / (lod * lod);
+        blades = 1 / lod, ring = times;
     }
     rt_patch_switch(set, 1);
     cut_side = p->grass_cut_side;

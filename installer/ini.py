@@ -1,7 +1,7 @@
 """totk.ini: set the game language and keep everything else (keys and syntax as runtime/cfg.c reads them).
 
 A new file starts from totk.ini.example, whose lines are all commented defaults. The language goes into `lang`
-(a Switch language code, runtime/ov_system.c): the last active `lang = ...` line is rewritten in place, else the commented
+(a Switch language code, runtime/sys_text.c): the last active `lang = ...` line is rewritten in place, else the commented
 `# lang = ...` line of the example is activated, else the line is added to [language] (created at the end if
 missing). Choosing auto removes every active language override and keeps the locale setting.
 Other lines, comments and line order stay as they are.
@@ -12,13 +12,13 @@ from io import StringIO
 from pathlib import Path
 from uuid import uuid4
 
-# runtime/ov_system.c: the codes TOTK_LANG offers. Each language appears once, under the code the game accepts.
+# runtime/sys_text.c: the codes TOTK_LANG offers. Each language appears once, under the code the game accepts.
 LANGUAGES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko',
              'zh-Hans', 'zh-Hant')
 LANGUAGE_CHOICES = LANGUAGES + ('auto',)   # installer-only; omit LANG in the runtime INI
 # Older installer builds wrote these two codes; they are read as the canonical ones and rewritten on the next install.
 ALIASES = {'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant'}
-# Their text falls back to the Switch shared fonts (runtime/ov_system.c), which the fonts step extracts from the
+# Their text falls back to the Switch shared fonts (runtime/sys_text.c), which the fonts step extracts from the
 # firmware folder when the player gives one.
 NEED_SHARED_FONTS = ('ko', 'zh-Hans', 'zh-Hant')
 

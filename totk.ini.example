@@ -539,9 +539,9 @@
 # How far around the camera grass grows, in percent of the game's (its near grass map covers 62.5 m), 50 to 400.
 # Higher keeps the grass in meadows further out instead of growing it in a short way in front of you, and draws more of
 # it; the grass map's textures grow with it, so its detail per metre stays the game's, and the grass heap grows by about
-# 9 MiB times (percent / 100)^2 - 1. Lower draws less grass. On game version 1.4.3 it also moves where grass blades
-# pop in: blades reach sqrt(percent / 100) times as far (twice as far at 400), and high values draw more far grass,
-# which costs CPU and GPU time. Read at start.
+# 9 MiB times (percent / 100)^2 - 1. Lower draws less grass. It also moves where grass blades
+# pop in: blades reach sqrt(percent / 100) times as far, on game 1.2.1 at most 1.35 times (the game places none beyond
+# that), and high values draw more far grass, which costs CPU and GPU time. Read at start.
 # The grass heap is paid for out of the same budget as a fixed shadow map above, and the grass heap 草 declares no parent
 # heap to grow with it, so a percentage that does not fit beside the shadow map is lowered and logged rather than left to
 # fail at start.
@@ -1842,8 +1842,9 @@
 # durability_mult = 1
 # Auto-attach to arrows: after a shot, the material last attached goes on the next arrow too, and again when the bow
 # comes out. Every arrow still uses one from the pouch; putting the bow away gives an unused one back. Picking another
-# material switches, removing it stops, and so does running out. Game versions 1.2.1 and 1.4.3. Changes while the game
-# runs take effect at once.
+# material switches, removing it stops, and so does running out. A while aiming (ZR held, not on a horse, where A spurs)
+# takes the material off and puts the last one on again. Game versions 1.2.1 and 1.4.3. Changes while the game runs take
+# effect at once.
 # auto_attach = 0
 # Hidden fuses: what is fused to the weapon or the shield Link carries is not drawn, so they keep their own look. The
 # fused material still gives its attack power and effects. Magic rods keep showing their gem. Weapons and shields on the

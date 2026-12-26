@@ -37,8 +37,6 @@ static const Mode modes[] = {
     // With them
     {"--probe-loader", probe_loader, MODE_PROBE, "the game's modules in memory"},
     {"--probe-kernel", probe_kernel, MODE_PROBE, "threads, events, memory calls and the crash report"},
-    {"--probe-ipc", probe_ipc, MODE_PROBE, "messages to the console's services"},
-    {"--probe-services", probe_services, MODE_PROBE, "those services"},
     {"--probe-fs", probe_fs, MODE_PROBE, "files and saves"},
     {"--probe-draw-distance", probe_draw_distance, MODE_PROBE, "the edits of the draw distance"},
     {"--probe-nvn", probe_nvn, MODE_PROBE, "the graphics calls"},
@@ -47,7 +45,6 @@ static const Mode modes[] = {
     {"--probe-shader", probe_shader, MODE_PROBE, "the shader translator"},
     {"--probe-vkmem", probe_vkmem, MODE_PROBE, "video memory"},
     {"--probe-vkexec", probe_vkexec, MODE_PROBE, "drawing"},
-    {"--probe-movie", probe_movie, MODE_PROBE, "one movie"},
 };
 enum { MODES = sizeof modes / sizeof *modes };
 

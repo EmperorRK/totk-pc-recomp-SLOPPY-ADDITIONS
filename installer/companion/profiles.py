@@ -66,7 +66,7 @@ def users_in(profile):
 
 
 def active_user(profile):
-    """The user the game plays as (<profile>/account.uid, runtime/ov_system.c load_uid): 16 bytes, lo then hi, little
+    """The user the game plays as (<profile>/account.uid, runtime/sys_account.c): 16 bytes, lo then hi, little
     endian; the save folder is hi then lo in hex. None when the file is missing or short."""
     try:
         raw = (Path(profile) / 'account.uid').read_bytes()

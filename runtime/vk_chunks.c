@@ -31,6 +31,7 @@
 #include "platform/platform.h"
 #include "tex.h"
 #include "vk_exec_int.h"
+#include "vk_color_grade.h"
 #include "vk_dlaa.h"
 #include "vk_hwrt.h"
 #include "vk_msaa.h"
@@ -39,7 +40,7 @@
 #include "vk_prof.h"
 
 enum { MAX_CHUNKS = 64, MAX_THREADS = 16, MAX_PLANNED = 64 };
-enum { HOLD_TEX, HOLD_DLSS, HOLD_WRITES, HOLDS };
+enum { HOLD_TEX, HOLD_DLSS, HOLD_WRITES, HOLD_COLOR, HOLDS };
 
 // How far the scan was in the submission and in its lists.
 typedef struct {
@@ -79,6 +80,7 @@ static struct {
     int n;
     int share, draws, open;              // draws a chunk gets; those of the last one; it may be inside a pass
     int makes;                           // a target set needs an image, and nothing was drawn into it yet
+    int alias, used;                     // the colour grade's stand-in may be in use (vk_exec_alias_due); an op so far drew, cleared or copied
     // The lists. Threads read what stands in front of a chunk while the scan adds to them, so they are made large enough
     // for the submission before it starts (count).
     VkExecUpd *upd;
@@ -245,7 +247,7 @@ static void turn_wait(uint32_t turn) {
 
 // Records of one hook share its pipelines and state, so they are recorded in the scan's order. The chunk of an earlier one
 // is taken already. DLSS's also needs all the chunks before its own: it reads the camera, the jitter and the moving objects
-// their draws noted.
+// their draws noted. So does the end of the colour grade's stand-in, which their draws may still use.
 void chunks_run_planned(VkExec *ex, const op_hdr *next) {
     uint32_t turn = ex->job_i++;
     VkExecJob j = ex->jobs[turn];
@@ -253,10 +255,11 @@ void chunks_run_planned(VkExec *ex, const op_hdr *next) {
     if (j.op != next && __atomic_fetch_add(&wrong_op, 1, __ATOMIC_RELAXED) < 8)
         rt_log("vk: the record planned for op %u (kind %d) meets %s at %p, not the op at %p", j.pos, j.kind, nvn_op_name(next->op),
                (const void *)next, j.op);
-    if (j.kind == VK_JOB_DLSS) wait_done(0, j.chunk);
+    int reset = j.kind == VK_JOB_COLOR_ALIAS_RESET;   // it has no targets
+    if (reset || j.kind == VK_JOB_DLSS) wait_done(0, j.chunk);
     turn_wait(turn);
     vk_exec_pass_end(ex);
-    if (!hook->revive || vk_fx_revive(&j)) hook->exec(ex, &j);   // its targets as they are by now, if the hook wants that
+    if (reset || !hook->revive || vk_fx_revive(&j)) hook->exec(ex, &j);   // its targets as they are by now, if the hook wants that
     STORE(W.turn, turn + 1);
     exec_bound_lost(ex);
 }
@@ -437,6 +440,26 @@ static void plan(const VkExec *s, VkExecJob *j, int hook, const op_hdr *before) 
         S.planned[S.now.planned++] = *j;
     }
     if (j->kind == VK_JOB_DLSS) hold(HOLD_DLSS);
+    if (j->kind == VK_JOB_COLOR_ALIAS_RESET) hold(HOLD_COLOR);
+}
+
+// From the game's tonemap draw to the next G-buffer the scene is in the colour grade's stand-in, and one flag for all
+// threads says so (vk_color_grade.c). A chunk recorded out of turn would find it in the wrong state: the tonemap's
+// target, or the picture the HUD is drawn over, would be another image. So the chunks after the tonemap's wait for it,
+// and those after the one with the G-buffer wait until the flag is off.
+void vk_exec_alias_scanned(const VkExec *s) {
+    if (s != &S.ex) return;
+    S.alias = 1;
+    hold(HOLD_COLOR);
+}
+
+int vk_exec_alias_due(const VkExec *ex) {
+    if (ex != &S.ex) return vk_color_alias_active();
+    if (!S.alias) return 0;
+    S.alias = 0;
+    if (S.used) return 1;
+    vk_color_alias_begin_frame();   // nothing comes before, so no thread has a chunk yet: no record needed
+    return 0;
 }
 
 // What vk_fx_pass_begin (pass 1) and vk_fx_flush (0) ask in one stream. Here every draw and clear is taken for the first of
@@ -511,6 +534,7 @@ static void scan_op(VkExec *s, const op_hdr *h) {
     }
     if (kind & (OPK_DRAW | OPK_DISPATCH)) S.draws++, S.open = (kind & OPK_DRAW) != 0;
     if (kind & OPK_ENDS) S.open = 0;
+    if (kind & (OPK_DRAW | OPK_DISPATCH | OPK_XFER) || S.open) S.used = 1;
 }
 
 static void scan(OpCursor c) {
@@ -607,7 +631,8 @@ int chunks_record(VkExec *ex, const uint64_t *handles, int n, uint64_t since) {
     state_to(&S.ex, ex);
     S.ex.fence = ex->fence, S.ex.rt_resolved = 0, S.ex.pos = 0;
     S.now = (Place){0};
-    S.share = (share + 3) / 4, S.draws = S.open = S.makes = 0;
+    S.share = (share + 3) / 4, S.draws = S.open = S.makes = S.used = 0;
+    S.alias = vk_color_alias_active();   // the last submission is recorded, and no chunk of this one is
     S.n = S.published = S.submitted = 0;
     S.nstale = S.stale_told = 0, S.holds = 0;
 
@@ -652,7 +677,8 @@ void chunks_summary(uint64_t submissions) {
            (double)T.record_ns / ms, (double)T.longest_ns / 1e6, (double)T.mirror_ns / ms, (double)T.usnap_ns / ms,
            (double)T.ready_ns / ms);
     rt_log("perf: chunked replay: chunks held per submission: %.2f for a new texture, %.2f for DLSS, %.2f for unknown "
-           "storage writes", (double)T.held[HOLD_TEX] / n, (double)T.held[HOLD_DLSS] / n, (double)T.held[HOLD_WRITES] / n);
+           "storage writes, %.2f for the colour grade", (double)T.held[HOLD_TEX] / n, (double)T.held[HOLD_DLSS] / n,
+           (double)T.held[HOLD_WRITES] / n, (double)T.held[HOLD_COLOR] / n);
     rt_log("perf: chunked replay: %llu chunks waited for the chunks before them to make a texture (%.3f ms in all)",
            (unsigned long long)LOAD(T.settles), (double)LOAD(T.settle_ns) / 1e6);
     char line[1024];

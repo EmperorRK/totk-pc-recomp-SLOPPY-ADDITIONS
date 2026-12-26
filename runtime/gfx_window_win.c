@@ -276,7 +276,7 @@ static int open_window(void) {
         return 0;
     }
     // Nothing is typed into the picture, yet an input method would take the game's keys and show its candidates over it.
-    // The text box of swkbd_win.c is a window of its own and keeps its input method.
+    // The text box of textentry_win.c is a window of its own and keeps its input method.
     ImmAssociateContext(made, NULL);
     const UINT dpi = GetDpiForWindow(made);
     __atomic_store_n(&win.dpi, (int)dpi, __ATOMIC_RELEASE);

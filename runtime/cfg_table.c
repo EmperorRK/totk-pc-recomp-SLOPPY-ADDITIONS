@@ -141,7 +141,7 @@ const CfgMeta cfg_rows[] = {
     {"CUTSCENE_FPS", "0", "0|30|45|60|90|120", LIVE, "frame rate"},
     // ---- sound, controls, menu
     {"VOLUME", "100", "0..200", LIVE, "audio"},
-    {"BG_MUTE", "1", "0|1", LIVE, "audio"},   // audio_mixer.c bg_target, read on each mix
+    {"BG_MUTE", "1", "0|1", LIVE, "audio"},   // snd_volume.c, read on each frame of sound
     {"VOLUME_MUSIC", "100", "0..100", LIVE, "audio"},
     {"VOLUME_SFX", "100", "0..100", LIVE, "audio"},
     {"VOLUME_VOICE", "100", "0..100", LIVE, "audio"},
@@ -1022,9 +1022,6 @@ const CfgName cfg_names[] = {
     {"PIPE_SYNC", NULL},
     {"PLUGIN_TICK_OFFSET", NULL},
     {"PRESENT_READY", NULL},
-    {"PROBE_MOVIE", NULL},
-    {"PROBE_MOVIE_BENCH", NULL},
-    {"PROBE_MOVIE_SHOT", NULL},
     {"PROBLEM_REPORT_AT", NULL},
     {"PROFILE", NULL},
     {"PROFILE_CHAINS", NULL},

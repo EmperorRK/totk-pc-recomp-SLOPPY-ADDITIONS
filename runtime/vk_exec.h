@@ -80,6 +80,7 @@ enum {
     VK_JOB_FG_HUD,          // the picture before the HUD is kept, for frame generation (vk_dlaa.c)
     VK_JOB_SCENE_FX,        // effects on the lit scene (vk_scene.c)
     VK_JOB_COLOR_GRADE,     // vk_color_grade.c
+    VK_JOB_COLOR_ALIAS_RESET, // the colour grade's stand-in for the scene ends with the frame (vk_scene.c)
     VK_JOB_SCENE_LATE,      // effects on the finished scene, before the glow is taken from it (vk_scene.c)
     VK_JOB_SCENE_SUN,       // ray-traced sun shadows into the sunlight, before it is applied (vk_scene.c)
     VK_JOB_ENV_COLOR,       // the block with the sky's colours is changed, and put back (vk_skycolor.c)
@@ -270,6 +271,10 @@ int vk_exec_replay_workers(void);                   // threads; 0: none, -1: not
 // wait until none is. With no lock held but the textures', which is given up meanwhile.
 int vk_exec_chunk_behind(void);
 void vk_exec_chunk_settle(void);
+// The colour grade's stand-in for the scene (vk_color_grade.c vk_color_alias_*). scanned: the scan met the draw it starts
+// at. due, asked by a plan at a G-buffer pass: it may still be in use, and VK_JOB_COLOR_ALIAS_RESET is to end it.
+void vk_exec_alias_scanned(const VkExec *s);
+int vk_exec_alias_due(const VkExec *ex);
 
 // ---- vk_passes.c, vk_target.c, vk_views.c
 
