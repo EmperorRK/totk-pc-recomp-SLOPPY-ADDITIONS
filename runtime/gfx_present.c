@@ -622,7 +622,6 @@ void gfx_window_release_vk(void) {
         menu_vk_release();
         vk_fsr_release();
         vk_scale_release();
-        vk_color_release();
         vk_color_grade_release();
         vk_hdr_release();
         vk_contact_release();

@@ -54,7 +54,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
 
 - Portable C from MacNativeGames: threads and synchronisation, IPC, memory services, fs/RomFS, time, account, applet, audio renderer and effects. The Apple pieces (mach VM, CommonCrypto, AudioToolbox, GameController) are replaced with Win32 and SDL3.
 - SDK boundary at the `nn::*` function level, matching MacNativeGames. Only `audren:u` and `sm:` are real IPC services.
-- Window, keyboard and mouse: Win32 (`gfx_window.c`, `input_win.c`). Gamepad and audio output: SDL3. Voice: libopus (BSD). Movies: the SDK's `movie::Decoder` is replaced by a host VP9 decoder over libvpx (BSD, static; `runtime/ov_movie.c`), because FFmpeg from MSYS2 is a GPL build.
+- Window, keyboard and mouse: Win32 (`gfx_window_win.c`, `input_win.c`), on Linux SDL3 (`gfx_window_sdl.c`, `input_sdl.c`). Gamepad and audio output: SDL3. Voice: libopus (BSD). Movies: the SDK's `movie::Decoder` is replaced by a host VP9 decoder over libvpx (BSD, static; `runtime/ov_movie.c`), because FFmpeg from MSYS2 is a GPL build.
 - zstd: most RomFS files of 1.4.3 are zstd frames. The patch set `zstd` sends the game's two decoder entry points to
   libzstd on the host (`ov_zstd.c`, `TOTK_ZSTD_NATIVE`); the lifted decoder took almost three times as long.
 - Settings and menu: every key with its default is in one table (`cfg_table.c`), read from `totk.ini` and `TOTK_*`
@@ -137,7 +137,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   Without any matching layout the output falls back to 16:9. The `aspect` setting (`fit`, the default; `stretch`) decides what the present does
   when the window's shape differs from the output's: `fit` letterboxes, where a 16:9 game in a wider window used to be
   stretched.
-- HDR (`hdr = 1`, `vk_hdr.c`). The game tonemaps its scene into an r11g11b10f target, upscales it and draws the HUD
+- HDR (`hdr = 1`, `vk_hdr.c`, `vk_hdr_shader.c`, `vk_hdr_pass.c`). The game tonemaps its scene into an r11g11b10f target, upscales it and draws the HUD
   into another float target, and a last draw copies that into the 8-bit sRGB window texture it presents. With HDR on,
   the tonemap's fragment shader (recognised by its constants and resource names, not a hash) runs as
   `shaders/hdr_tonemap.frag`, which keeps highlights up to the display's peak; the present reads the float target the
@@ -175,9 +175,10 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   `ffx_api_min.h` are compiled in. At start the upscaler versions the libraries offer for the device are listed and the
   newest FSR 4 is pinned; without one the scene upscaler stays off (no FSR 3 from the libraries). `vk_device.c` enables
   `VK_KHR_cooperative_matrix` and `VK_EXT_shader_float8` with their features when FSR 4 is picked and the device has
-  them. Both hold one context per output size, made again when it changes.
+  them. FSR 3.1 makes its context again when the output size changes; FSR 4 keeps one that is large enough and tells the
+  library to forget the frames before.
 - Occlusion queries never block the CPU; a result that is not ready counts as visible.
-- ASTC textures are uploaded as they are where the device reports `textureCompressionASTC_LDR`, and decoded by a compute shader everywhere else (`vk_astc.c`, `TOTK_ASTC`). The CPU decoder (`tex_astc*.c`) is the fallback and the test oracle.
+- ASTC textures are uploaded as they are where the device reports `textureCompressionASTC_LDR`, and decoded by a compute shader everywhere else (`vk_astc.c`, `TOTK_ASTC`; `vk_astc_plan.c` cuts large ones into steps, `astc_tables.c` works out the format's tables). The CPU decoder (`tex_astc*.c`) is the fallback and the test oracle.
 - Pass layer. The effects added to the game's frame find their place by the game's passes, recognised from their targets alone (G-buffer, lighting, composite, linear depth, shadow cascade, sky and enclosure cubes, the bloom chain's first pass: `vk_pass.c`); what an effect remembers across passes stays its own. Each effect that records work at a pass start or at a dispatch or copy is a row of `vk_fx_hooks` (a plan in replay order and an exec): the sequential replay, the chunked replay's scan and its record runner walk that table in the same order, so a new effect is one row. A row may also act on each of the game's draws (skip it, swap its fragment shader, work at the end of its pass: DLSS, cel shading, the colour grade, the HUD hide) and keep state in the scan in op order.
 - Draw state. A draw whose program, bound state and textures repeat reuses the previous draw's shaders and skips rebuilding its descriptor sets; descriptor sets are written through update templates (`vk_exec_draw.c`, `vk_pipeline.c`).
 - Allocation: Vulkan Memory Allocator. Debugging: Vulkan validation layers, per-pass frame dumps (`TOTK_DUMP`, `vk_dump.c`) and a flight recorder (`TOTK_FLIGHT`, `flight.c`; a crash writes its last frames too). RenderDoc hides `VK_EXT_external_memory_host` from the application, so under it CPU-visible pools get shadow storage, as on any GPU without the extension; captures on that path are untested.

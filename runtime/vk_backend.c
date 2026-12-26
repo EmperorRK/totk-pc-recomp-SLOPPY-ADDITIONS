@@ -106,7 +106,6 @@ static void end_frame(const tex_t *window, uint64_t frame) {
     vk_scene_present();
     vk_itempick_tick();
     vk_dlaa_frame();
-    vk_mvsurvey_frame();
     vk_mvprev_frame();
     vk_mem_census(frame);
     // The waits of every 1800 frames, and once when a save is first in the world, so the next line holds play only.

@@ -53,7 +53,7 @@ const CfgMeta cfg_rows[] = {
     {"VERT_PLUS", "0", "0|1", LIVE, "display"},   // resolution.c
     {"KEEP_PLAYER_VISIBLE", "0", "0|1", RESTART, "display"},   // player_fade.c: the player pack romfs.c serves at start
     {"ANISO", "game", "game|2|4|8|16", RESTART, "display"},   // vk_sampler.c host_init
-    // vk_color.c: colour. The preset fills in the values below it, and the presenting pass reads those
+    // vk_color_grade.c: colour. The preset fills in the values below it, and the presenting pass reads those
     // default, neutral, punchy, filmic, lulu, daydream, custom or a file of color-presets/ (Name.ini)
     {"COLOR_PRESET", "default", NULL, LIVE, "display"},
     {"COLOR_BRIGHTNESS", "0", "-30..30", LIVE, "display"},
@@ -1009,12 +1009,10 @@ const CfgName cfg_names[] = {
     {"MVOBJ_ONLY", NULL},
     {"MVOBJ_TIMES", NULL},
     {"MVPREV_CHECK", NULL},
-    {"MVPREV_GROW", NULL},
     {"MVPREV_RELAX", NULL},
     {"MVPREV_SKIP", NULL},
     {"MVPREV_TRUST", NULL},
     {"MV_CHECK", NULL},
-    {"MV_SURVEY", "diagnostics"},
     {"NULL_ATTACH", NULL},
     {"ONE_PER_CORE", NULL},
     {"PAD_PHOTO_FILTER", NULL},

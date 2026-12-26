@@ -58,8 +58,6 @@ const char *vk_mvobj_frame_masks(void);         // what the last call drew, for 
 void vk_mvprev_draw(VkExec *ex);                // notes the uniform blocks of a draw for the next frame
 
 // ---- tests
-void vk_mvsurvey_draw(VkExec *ex);              // TOTK_MV_SURVEY (vk_mvsurvey.c): which uniform blocks change
-void vk_mvsurvey_frame(void);
 // TOTK_MV_CHECK (vk_mvcheck.c): how well the motion explains the picture. After the camera's part, after the objects', and
 // the upscaler's picture
 void vk_mvcheck_camera(VkCommandBuffer cb, VkImage mv, uint32_t w, uint32_t h, float jx, float jy);

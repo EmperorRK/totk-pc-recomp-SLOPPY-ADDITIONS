@@ -79,7 +79,7 @@ void vk_device_fault_report(VkResult r) { (void)r; }
 static uint64_t issued = 100, fence_done;
 uint64_t vk_sync_issued(void) { return issued; }
 uint64_t vk_sync_fence_done(void) { return fence_done; }
-void menu_vk_release(void) {} void vk_fsr_release(void) {} void vk_scale_release(void) {} void vk_color_release(void) {}
+void menu_vk_release(void) {} void vk_fsr_release(void) {} void vk_scale_release(void) {}
 void vk_color_grade_release(void) {} void vk_hdr_release(void) {} void vk_contact_release(void) {} void vk_scene_release(void) {} void low_latency_release(void) {}
 static void opaque(const uint8_t *i, uint8_t *o, size_t n, int h) { (void)h; memmove(o, i, n * 4); for (size_t k = 0; k < n; k++) o[4 * k + 3] = 255; }
 void vk_hdr_to_srgb8(const uint8_t *i, uint8_t *o, size_t n, int h) { opaque(i, o, n, h); }

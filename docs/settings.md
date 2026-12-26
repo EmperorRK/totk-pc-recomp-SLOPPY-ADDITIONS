@@ -38,7 +38,7 @@ Many rows below are developer tools that only act together with another setting 
 | Setting | What it does | Effect of changing it | Safety |
 | --- | --- | --- | --- |
 | `astc_time` | `1` times the GPU dispatches of each ASTC texture decode and logs the time per block footprint and the largest call. | Adds GPU timestamp queries around every decode; if the queue has no timestamps or no `hostQueryReset`, the log says the decodes are not timed and nothing is measured. | Caution |
-| `contact_debug` | `1` draws the contact-shadow factor in grey in place of the picture; `2` draws the sun visibility the shadows are scaled by (white in the sun, black in shade and underground). | The frame shows a grey debug image while it is set; has no effect when contact shadows are off. | Caution |
+| `contact_debug` | `1` draws the contact-shadow factor in grey in place of the picture; `2` draws the sun visibility the shadows are scaled by (white in the sun, black in shade and underground); `3` draws in red how much rock is overhead (magenta: the game has not looked). | The frame shows a grey debug image while it is set; has no effect when contact shadows are off. | Caution |
 | `water_debug` (default `0`) | `1` shows, on water, how much light the game's water let through (red), how much passes now (green) and the depth of the water (blue, 10 m); `2` shows the caustics alone; `3` shows the foam (red), the light through waves (green) and the roughness (blue). | The water shows a debug picture while it is set; no effect with every `water_*` strength at 0. | Caution |
 | `wet_debug` (default `0`) | `1` shows the film of water (red), the puddles (green) and the open sky (blue); `2` shows the reflections alone. | The frame shows a debug picture while it is set; no effect with `wet_surfaces` at 0. | Caution |
 | `core_diag` | `1` records why ready guest threads wait for a virtual core and for how long, with a histogram every 60 presents. | Turns on host-call and SVC depth tracking and writes many log lines (one per present over 25 ms); frames get slower. | Caution |
@@ -452,7 +452,7 @@ When a player mod replaces the UI layout archive (`UI/LayoutArchive/Common.Produ
 | `bind_inc` (default `1`) | Keeps the pipeline, the feedback scan and the vertex buffers of a draw while nothing they are made from changed. [More](#bind_inc) | Less work per draw on the render thread; a change that was missed would show as a wrong picture, which `check` would name first. | Caution |
 | `block_views_2d` (default `0` on AMD’s proprietary shader compiler driver for RDNA 1/2, `1` elsewhere) | `1` gives 2D block-compressed images block views too, instead of rendering through an uncompressed stand-in copied back at pass end. | On AMD RDNA 1/2 cards (RX 6600, RX 6700 XT, Ryzen 7000 iGPU) direct block-view draws into 2D BC1 targets corrupt the blocks into horizontal stripes during Lightroot map reveals. | Caution |
 | `block_views_3d` (default `0`) | `1` gives 3D block-compressed images block views too. | On some AMD cards a GPU write past the end of the image's memory loses the Vulkan device, and the game stops. | Risky |
-| `deswizzle` (default `auto`) | Where block-linear textures are deswizzled: `auto` or `gpu` uses a compute pass where the texture's storage is an imported pool and the CPU elsewhere, `cpu` always uses the CPU, `check` uses the GPU and also deswizzles every upload on the CPU and compares the two. [More](#deswizzle) | `cpu` brings back the long frames on entering new areas (the replay thread deswizzles every texture); `check` waits for the GPU at every upload and is for testing only. | Caution |
+| `deswizzle` (default `auto`) | Where block-linear textures are deswizzled: `auto` or `gpu` uses a compute pass where the texture's storage is an imported pool and the CPU elsewhere, `cpu` always uses the CPU. [More](#deswizzle) | `cpu` brings back the long frames on entering new areas (the replay thread deswizzles every texture). | Caution |
 | `drawcut` (default `1`) | Cuts per-draw work on the render thread: the traffic table of the memory census (the `mem: traffic` lines) is not counted. [More](#drawcut) | A cheaper render thread per draw. | Caution |
 | `draw_distance` (default `off`) | `subtle`, `balanced` and `extended` scale display radii for scenery by 1.20×, 1.35× and 1.50× and extend the middle LOD band. Restart to apply. | Actor heap headroom and the default application pool grow by 32 MiB for `subtle`/`balanced` or 64 MiB for `extended`. An explicit `app_pool` still takes precedence. If the actor heaps cannot be grown, the preset can still adjust the LOD band. | Caution |
 | `feedback` | `0` samples a target that an earlier draw of the same pass wrote with no barrier; `restart` ends and restarts the pass behind a full barrier; otherwise the feedback-loop layout is used when the GPU supports it. | `0` brings back the old behaviour that the barrier fixed, so the picture can break in passes that read a target they draw into; `restart` costs extra passes. | Risky |
@@ -520,9 +520,9 @@ What a draw needs is kept while nothing it is made from changed: its pipeline st
 
 #### `deswizzle`
 
-Where block-linear textures are deswizzled: `auto` or `gpu` uses a compute pass where the texture's storage is an imported pool and the CPU elsewhere, `cpu` always uses the CPU, `check` uses the GPU and also deswizzles every upload on the CPU and compares the two.
+Where block-linear textures are deswizzled: `auto` or `gpu` uses a compute pass where the texture's storage is an imported pool and the CPU elsewhere, `cpu` always uses the CPU.
 
-**Effect of changing it.** `cpu` brings back the long frames on entering new areas (the replay thread deswizzles every texture); `check` waits for the GPU at every upload and is for testing only. The log names the mode in use.
+**Effect of changing it.** `cpu` brings back the long frames on entering new areas (the replay thread deswizzles every texture). The log names the mode in use.
 
 #### `drawcut`
 
@@ -616,7 +616,7 @@ With `sync_ahead` on, `1` copies small GPU-drawn targets that the game reads bac
 
 #### `astc_band`
 
-ASTC textures decoded on the GPU: each step of the decode keeps its scratch buffer (blocks, RGBA8 texels and, with `astc_bc`, BC3 blocks) within 20 MiB, and a texture level larger than that is decoded in bands of whole block rows, one after the other, with the same texels. The scratch then comes from the upload scratch pool instead of a fresh device allocation per texture. `0` decodes up to 32 MiB of texels, or one whole level, in one step, as before. Read at start.
+ASTC textures decoded on the GPU: each step of the decode keeps its scratch buffer (blocks, RGBA8 texels and, with `astc_bc`, BC3 blocks) within 20 MiB, and a texture level larger than that is decoded in bands of whole block rows, one after the other, with the same texels. The scratch then comes from the upload scratch pool instead of a fresh device allocation per texture. `0` decodes a level in one piece, however large. Read at each texture load.
 
 **Effect of changing it.** A 3000x3000 ASTC 8x8 texture needed 43.9 MiB of scratch in one piece; its allocation took 18-27 ms of the render thread on an integrated GPU. On, a large texture records a few more barriers and copies.
 
@@ -632,8 +632,7 @@ ASTC textures decoded on the GPU: each step of the decode keeps its scratch buff
 | `fsr3_view` (default `0`) | With `scene_upscaler = fsr3`: `1` shows FSR 3.1's own debug view of its inputs and state in place of the picture. | The frame shows a debug image while it is set. | Caution |
 | `fsr4_debug` (default `0`) | With `scene_upscaler = fsr4`: `1` creates the FSR 4 context with the AMD libraries' input checks, whose findings go to the log. | Adds checks to every FSR 4 dispatch and log lines. | Caution |
 | `mv_check` | Frame interval; every that many DLSS frames copies the light target and motion images to host memory and logs how well the vectors explain the picture. | Costs a GPU-to-host copy and a comparison on the completion thread at each interval. | Caution |
-| `mv_survey` (default `0`) | `1` notes the uniform blocks of each scene draw and compares them with those of earlier frames. | Adds per-draw work and log output. | Caution |
-| `mvobj_addr_slot` (default `1`) | The tables that the per-object motion reads for every scene draw (`runtime/vk_mvprev.c` `slot_of`, `runtime/vk_exec_draw.c` `mo_prev_cached` and `mvobj_draw_`) take the slot of an entry from the address of the uniform block (`vk_mv_slot`), so the blocks that the game writes next to each other use the same cache lines. [More](#mvobj_addr_slot) | With `0` each table read is a cache line of its own (Steam Deck, FSR 3.1, a save at the Great Sky Island: 0.4 ms a frame more). | Safe |
+| `mvobj_addr_slot` (default `1`) | The tables that the per-object motion reads for every scene draw (`runtime/vk_mvprev.c` `place_of`, `runtime/vk_exec_draw.c` `mo_prev_cached` and `mvobj_draw_`) take the slot of an entry from the address of the uniform block (`vk_mv_slot`), so the blocks that the game writes next to each other use the same cache lines. [More](#mvobj_addr_slot) | With `0` each table read is a cache line of its own (Steam Deck, FSR 3.1, a save at the Great Sky Island: 0.4 ms a frame more). | Safe |
 | `mvobj_all` (default `0`) | `1` also lists draws for object motion that read no object blocks (terrain and grass). | More draws are checked and listed, which costs time. | Caution |
 | `mvobj_banks` (default `0`) | `1` logs which words of the other uniform banks changed for each scene draw. | Adds log output and per-draw work. | Caution |
 | `mvobj_equal` (default `0`) | `1` uses an EQUAL depth compare for the object motion pass, for comparison. | Changes which pixels get object vectors; the code comment names the default as the one that hides objects behind nearer geometry. | Caution |
@@ -643,7 +642,6 @@ ASTC textures decoded on the GPU: each step of the decode keeps its scratch buff
 | `mvobj_only` | Hex bank mask; only draws whose position reads no bank outside the mask get object motion. | Fewer draws get object vectors. | Caution |
 | `mvobj_times` (default `0`) | `1` adds timings to the object-motion summary. | The clock reads themselves cost frame time. | Caution |
 | `mvprev_check` (default `0`) | `1` verifies the stored first bytes of each previous-frame table entry. | The code comment measures 3.6 ms per frame. | Caution |
-| `mvprev_grow` (default `1`) | `0` keeps only three banks in the previous-frame tables. | Object motion that depends on the other banks is no longer tracked. | Caution |
 | `mvprev_relax` (default `1`) | How the object motion checks last frame's bone (c5) and place (c7) blocks: a place block on its 3x4 matrix alone, a copy that was the only neighbour bound last frame checked on its translation alone (up to 1000 units: a teleport or another object's block is refused), one picked from two neighbours with rotations free up to 2.5 and translations up to 16 units. `ab` alternates. `0`: the strict check on the whole block, which refused fast-turning bones and place blocks whose other values changed, so frame generation drew Link, his horse and vehicles twice. | `0` brings the double images back. | Caution |
 | `mvprev_skip` | Hex bank mask of banks left out of the previous-frame copy, replacing the default. | Different banks are tracked, which changes object motion. | Caution |
 | `mvprev_trust` | Hex bank mask of banks whose found previous-frame copy is taken without the check. | A copy that does not match is used anyway, which can give wrong motion. | Caution |
@@ -657,7 +655,7 @@ Game 1.4.3: `1` puts the jitter fed to DLSS into the game's camera (the projecti
 
 #### `mvobj_addr_slot`
 
-The tables that the per-object motion reads for every scene draw (`runtime/vk_mvprev.c` `slot_of`, `runtime/vk_exec_draw.c` `mo_prev_cached` and `mvobj_draw_`) take the slot of an entry from the address of the uniform block (`vk_mv_slot`), so the blocks that the game writes next to each other use the same cache lines. `0` takes the slot from a hash of the whole address, as before. Read once.
+The tables that the per-object motion reads for every scene draw (`runtime/vk_mvprev.c` `place_of`, `runtime/vk_exec_draw.c` `mo_prev_cached` and `mvobj_draw_`) take the slot of an entry from the address of the uniform block (`vk_mv_slot`), so the blocks that the game writes next to each other use the same cache lines. `0` takes the slot from a hash of the whole address, as before. Read once.
 
 **Effect of changing it.** With `0` each table read is a cache line of its own (Steam Deck, FSR 3.1, a save at the Great Sky Island: 0.4 ms a frame more). The motion vectors are the same.
 

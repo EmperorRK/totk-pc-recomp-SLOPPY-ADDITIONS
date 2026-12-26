@@ -231,7 +231,7 @@ void vk_completion_add(uint64_t v, void (*fn)(void *), void *arg) { CHECK(rt_tra
 // ---- the frame's end
 static int ends;
 #define END(name) void name(void) { STARTED(), ends++; }
-END(vk_color_alias_begin_frame) END(vk_scene_present) END(vk_itempick_tick) END(vk_mvsurvey_frame)
+END(vk_color_alias_begin_frame) END(vk_scene_present) END(vk_itempick_tick)
 END(vk_mvprev_frame)
 static uint64_t perf_frames;
 static int dlaa_calls;

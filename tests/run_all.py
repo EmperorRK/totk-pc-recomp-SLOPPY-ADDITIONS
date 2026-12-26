@@ -53,7 +53,6 @@ TESTS = {
     # ---- no game files, no build ----
     'flags_check':              ('.venv', 'cc', [], 'compiles the CPU flag helpers with clang'),
     'fpform_check':             ('.venv', 'cc', [], 'compiles the FP helpers in both forms with clang'),
-    'vk_fault_report_test':     ('system', 'cc+vkheaders', ['--cc', '<cc>'], 'checks device loss with a mock driver'),
     'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
     'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),
     'platform_test': ('system', 'cc', ['--cc', '<cc>'], 'runs the platform layer under many threads, and with planted faults'),
@@ -95,7 +94,6 @@ TESTS = {
     'settings_doc_check':       ('.venv', None, [], ''),
     'steam_hidden_test':        ('.venv', 'cc', ['--cc', '<cc>'], 'checks Steam Input controller lists'),
     'mouse_direct_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'compiles its checks with clang'),
-    'color_float_check':        ('system', 'cc', ['--cc', '<cc>'], 'compiles color settings conversion with clang'),
     'input_motion_source_test': ('.venv', 'cc', [], 'compiles the production motion-source selector'),
     'cheats_vm_check':          ('.venv', 'cc', ['--cc', '<cc>'], 'compiles runtime/cheats.c into a harness with clang'),
     'cheats_files_check':       ('.venv', 'cc', ['--cc', '<cc>'], 'reads folders of made up cheat files, and starts pretended rebuilds'),
@@ -103,6 +101,7 @@ TESTS = {
     'program_units_check':      ('.venv', 'cc', ['--cc', '<cc>'], 'the start, command line, log, crash report and self-test against a pretended program'),
     'present_units_check':      ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the present path and the frame dump against a pretended driver'),
     'render_units_check':       ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the memory, submissions and pipelines of the renderer against a pretended driver'),
+    'vk_units_check':           ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'the window back ends and the small renderer files against a pretended system'),
     'sha256_check':             ('.venv', 'cc', ['--cc', '<cc>'], 'compares runtime/sha256.c with Python, with the SHA instructions and in plain C'),
     'gameplay_tweaks_check':    ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'plays the wheel and A / D tweaks against a pretended game'),
     'cursor_art_check':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the cursor with zero and pattern stack initialization'),

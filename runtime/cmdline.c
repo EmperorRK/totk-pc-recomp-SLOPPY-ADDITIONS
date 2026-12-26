@@ -28,7 +28,6 @@ static const Mode modes[] = {
     {"--probe-mods", probe_mods, MODE_PROBE, "the mods folder, its order and switches, and the size table of packs (restbl_probe.c)"},
     {"--probe-discord", probe_discord, MODE_PROBE, "what Discord is told, when it runs"},
     {"--probe-playtime", probe_playtime, MODE_PROBE, "the play time's file"},
-    {"--probe-gfx-abi", probe_gfx_abi, MODE_PROBE, "the sizes of NVN's objects"},
     {"--probe-astc", probe_astc, MODE_PROBE, "ASTC textures unpacked by the GPU and by the CPU"},
     {"--probe-vkdevice", probe_vkdevice, MODE_PROBE, "the graphics card and what it can do"},
     {"--probe-crash-call", crash_in_library, MODE_PROBE, "crash in the C library"},
