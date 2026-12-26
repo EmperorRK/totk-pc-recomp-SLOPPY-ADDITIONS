@@ -83,6 +83,12 @@ site fade main 5a5dfc 1e380008 1e380008 5ac0110a 53057d4a 0b0a0108   # the same,
 site fade main 6155e4 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # fcvtzs w10, s0 -> fcvtzs w10, s0; clz w11, w10; lsr w11, w11, #5; add w10, w10, w11
 site fade main 615660 1e38000a 1e38000a 5ac0114b 53057d6b 0b0b014a   # fcvtzs w10, s0 -> fcvtzs w10, s0; clz w11, w10; lsr w11, w11, #5; add w10, w10, w11
 
+# Insects that flee flutter around their course by an angle added in every update, so above 30 fps they swerved faster:
+# twice as fast at 60 fps. Multiply the angle by the update's length in 1/30 s.
+set insectweave TOTK_HIGHFPS_FIX    1
+site insectweave main 24ace94 1e202820 b000a589 f9453929 f9400129 bd401122 1e220800 1e202820   # fadd s0, s1, s0
+#   adrp x9, main+0x395d000; ldr x9, [x9, #0xa70]; ldr x9, [x9]; ldr s2, [x9, #0x10]; fmul s0, s0, s2; fadd s0, s1, s0
+
 # Output resolution (runtime/resolution.c). The window size comes from page +48, the size of the final picture from
 # page +32; the address of the display's settings goes to page +40.
 site output main bdb578 d280f008 @page:x8   # mov x8, #0x780 -> adrp x8, page

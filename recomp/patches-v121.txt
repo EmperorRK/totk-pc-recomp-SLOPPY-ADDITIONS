@@ -94,6 +94,12 @@ set gears    TOTK_HIGHFPS_FIX    1
 site gears main 21350e0 f9402001 bd40082c f9402001   # ldr x1, [x0, #0x40] -> ldr s12, [x1, #8]; ldr x1, [x0, #0x40]
 site gears main 21352d0 1e24180c 1e241804 1e2c088c   # fdiv s12, s0, s4 -> fdiv s4, s0, s4; fmul s12, s4, s12
 
+# Insects that flee flutter around their course by an angle added in every update, so above 30 fps they swerved faster:
+# twice as fast at 60 fps. Multiply the angle by the update's length in 1/30 s.
+set insectweave TOTK_HIGHFPS_FIX    1
+site insectweave main 1e294f0 1e202820 90014029 f9478529 f9400129 bd400922 1e220800 1e202820   # fadd s0, s1, s0
+#   adrp x9, main+0x462d000; ldr x9, [x9, #0xf08]; ldr x9, [x9]; ldr s2, [x9, #8]; fmul s0, s0, s2; fadd s0, s1, s0
+
 # Output resolution (runtime/resolution.c). The window size the game asks for at the start comes from page +48, the
 # size its interface and final picture are laid out for (main+0xcc3f00) from page +32. The renderer's address goes to
 # page +40.
