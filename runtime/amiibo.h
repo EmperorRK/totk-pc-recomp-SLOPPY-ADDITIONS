@@ -1,5 +1,5 @@
 // The amiibo reader: a file the player picks in the menu lies on it as a figure would (amiibo.c). The game asks through
-// nn::nfp (ov_system.c), the menu's page is ui/amiibo_page.cpp. Any thread, except where it says otherwise.
+// nn::nfp (sys_nfp.c), the menu's page is ui/amiibo_page.cpp. Any thread, except where it says otherwise.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
