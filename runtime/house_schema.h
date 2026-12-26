@@ -4,7 +4,8 @@
 #include <stdint.h>
 
 #define HOUSE_BASE 15     // rooms the game keeps
-#define HOUSE_ROOMS 128   // rooms with the setting on
+#define HOUSE_ROOMS 128   // rooms the save and the controller have room for with the setting on
+#define HOUSE_BUILD 32    // rooms the shop gives out: past them the game drops rooms while building (house_flow.c)
 #define HOUSE_LINKS (3 * HOUSE_ROOMS)
 
 #ifdef __cplusplus

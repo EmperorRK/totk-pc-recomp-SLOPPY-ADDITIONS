@@ -705,24 +705,10 @@ void main() {
     float alpha = float(aw_bits & 1) * fog_t * fog_t;
 #ifdef MATERIAL_DEBUG
     if (mark != 0) {
-        vec3 dbg = vec3(0.5);
-        if (kind == 1) dbg = vec3(0.08, 0.25, 0.90);       // cloth: blue
-        else if (kind == 2) dbg = vec3(0.75, 0.28, 0.02);  // leather: orange
-        else if (kind == 3) dbg = vec3(0.88, 0.12, 0.45);  // silk: pink
-        else if (kind == 4) dbg = vec3(0.95, 0.70, 0.03);  // metal: yellow
-        else if (kind == 5) dbg = vec3(0.08, 0.65, 0.20);  // fur: green
-        else if (kind == 6) dbg = vec3(0.90, 0.50, 0.35);  // skin: peach
-        else if (kind == 7) dbg = vec3(0.90, 0.10, 0.10);  // thin skin: red
-        else if (kind == 8) dbg = vec3(0.28, 0.32, 0.40);  // rubber: slate
-        else if (kind == 9) dbg = vec3(0.60, 0.10, 0.90);  // latex: purple
-        else if (kind == 10) dbg = vec3(0.15, 0.75, 0.85); // plastic: sky cyan
-        else if (kind == 11) dbg = vec3(0.95, 0.20, 0.80); // gem: magenta-violet
-        else if (kind == 12) dbg = vec3(0.60, 0.95, 1.00); // glass: ice white-cyan
-        else if (kind == 13) dbg = vec3(0.05, 0.58, 0.48); // scales: emerald teal
-        else if (kind == 14) dbg = vec3(0.10, 0.45, 0.95); // wet: glossy azure
-        else if (kind == 15) dbg = vec3(0.55, 0.53, 0.50); // stone: cool grey
-        else if (kind == 16) dbg = vec3(0.88, 0.84, 0.72); // bone: warm ivory
-        else if (kind == 17) dbg = vec3(1.00, 0.98, 0.55); // emissive: bright cream
+        vec3 dbg = vec3(0.02);
+#define MATL_COLOR(k, r, g, b) if (kind == k) dbg = vec3(r, g, b);
+#include "matl_colors.glsl"
+#undef MATL_COLOR
         float sh = 0.35 + 0.65 * clamp(NdotL * 0.75 + 0.25, 0.0, 1.0);
         final_rgb = dbg * sh;
     }

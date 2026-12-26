@@ -7,8 +7,8 @@
 #include <string.h>
 
 #include "imgui.h"
+#include "ui/color_picker.h"
 #include "ui/menu.h"
-#include "ui/oklch.h"
 #include "ui/option_rows.h"
 
 extern "C" {
@@ -57,85 +57,19 @@ static void set_name_color(uint32_t rgb) {
     opt_save_soon();
 }
 
-// The name colour picker: a field of hue across and lightness up, and a row for each of lightness, vividness and hue, which
-// a controller can step. Vividness is the share of the strongest colour the screen can show at that lightness and hue, so
-// every setting is a real colour. The three values are kept here: rounding to RRGGBB and back would make them drift.
+// The name colour picker, with the name as the others see it, on the dark label it is drawn on.
 static void name_color_picker(const char *name, uint32_t rgb, float scale) {
-    enum { COLS = 48, ROWS = 14 };
-    constexpr float dark = 45;   // percent; darker names are hard to read on their dark label (the hex row still takes them)
-    static uint32_t shown = 0xff000000u;
-    static float light, vivid, hue;
-    if (rgb != shown) {
-        Oklch v = oklch_from_rgb(rgb);
-        float most = oklch_max_chroma(v.l, v.h);
-        light = v.l * 100;
-        vivid = most > 0.001f ? fminf(100, v.c / most * 100) : 0;
-        if (v.c > 0) hue = v.h;
-        shown = rgb;
-    }
-    auto color = [](float l, float v, float h) {
-        Oklch c = {l / 100, oklch_max_chroma(l / 100, h) * v / 100, h};
-        return oklch_to_rgb(c);
-    };
-    auto paint = [](uint32_t c) { return IM_COL32(c >> 16 & 255, c >> 8 & 255, c & 255, 255); };
-    bool changed = false;
-    if (opt_area("##name_field", "Name color field")) {
-        static ImU32 field[ROWS + 1][COLS + 1];
-        static float field_vivid = -1;
-        float field_v = vivid < 20 ? 20 : vivid;   // a grey field would hide the hues
-        if (field_vivid != field_v) {
-            field_vivid = field_v;
-            for (int y = 0; y <= ROWS; y++)
-                for (int x = 0; x <= COLS; x++)
-                    field[y][x] = paint(color(100 - (100 - dark) * y / ROWS, field_v, 360.f * x / COLS));
-        }
-        const float in = 18 * scale;   // as far in as the rows' names
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + in);
-        ImVec2 size(ImGui::GetContentRegionAvail().x - in, 120 * scale), at = ImGui::GetCursorScreenPos();
-        if (size.x < 1) size.x = 1;
-        ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);   // the rows below are the controller's way in
-        ImGui::InvisibleButton("##name_field", size);
-        ImGui::PopItemFlag();
-        opt_custom_item("##name_field", "Name color field", "Click or drag to choose a color. Left to right changes the hue, up and down the lightness.");
-        if (ImGui::IsItemActive()) {
-            ImVec2 m = ImGui::GetIO().MousePos;
-            float x = (m.x - at.x) / size.x, y = (m.y - at.y) / size.y;
-            x = x < 0 ? 0 : x > 1 ? 1 : x, y = y < 0 ? 0 : y > 1 ? 1 : y;
-            hue = 360 * x, light = 100 - (100 - dark) * y;
-            if (vivid < 20) vivid = 20;
-            changed = true;
-        }
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        for (int y = 0; y < ROWS; y++)
-            for (int x = 0; x < COLS; x++)
-                dl->AddRectFilledMultiColor(ImVec2(at.x + size.x * x / COLS, at.y + size.y * y / ROWS),
-                                            ImVec2(at.x + size.x * (x + 1) / COLS, at.y + size.y * (y + 1) / ROWS),
-                                            field[y][x], field[y][x + 1], field[y + 1][x + 1], field[y + 1][x]);
-        float down = (100 - light) / (100 - dark);
-        ImVec2 dot(at.x + size.x * hue / 360, at.y + size.y * (down > 1 ? 1 : down));
-        dl->AddCircleFilled(dot, 7 * scale, paint(shown));
-        dl->AddCircle(dot, 7 * scale, IM_COL32(0, 0, 0, 255), 0, 3 * scale);
-        dl->AddCircle(dot, 7 * scale, IM_COL32_WHITE, 0, 1.5f * scale);
-        // the name as the others see it, on the dark label it is drawn on
-        ImGui::Dummy(ImVec2(0, 6 * scale));
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + in);
-        ImVec2 p = ImGui::GetCursorScreenPos(), text = ImGui::CalcTextSize(name);
-        ImVec2 box(text.x + 20 * scale, text.y + 10 * scale);
-        dl->AddRectFilled(p, ImVec2(p.x + box.x, p.y + box.y), IM_COL32(12, 14, 18, 255), 4 * scale);
-        dl->AddText(ImVec2(p.x + 10 * scale, p.y + 5 * scale), paint(changed ? color(light, vivid, hue) : shown), name);
-        ImGui::Dummy(ImVec2(box.x, box.y + 6 * scale));
-    }
-    changed |= opt_slider_text("##name_light", "Name lightness", &light, 80, dark, 100,
-                               "How bright the name is. The hue and vividness stay the same.", 1, "%.0f %%");
-    changed |= opt_slider_text("##name_vivid", "Name vividness", &vivid, 70, 0, 100,
-                               "From grey to the strongest color the screen can show at this lightness and hue.", 1, "%.0f %%");
-    changed |= opt_slider_text("##name_hue", "Name hue", &hue, 200, 0, 360,
-                               "Around the color wheel: 30 red, 110 yellow, 145 green, 200 cyan, 265 blue, 330 pink. The brightness stays the same.",
-                               1, "%.0f\xC2\xB0");
-    if (changed) {
-        uint32_t next = color(light, vivid, hue);
-        if (next != shown) set_name_color(shown = next);
-    }
+    static ColorPicker picker;
+    const ColorPickerRows rows = {
+        "##name_field", "##name_light", "##name_vivid", "##name_hue",
+        "Name color field", "Click or drag to choose a color. Left to right changes the hue, up and down the lightness.",
+        "Name lightness", "How bright the name is. The hue and vividness stay the same.",
+        "Name vividness", "From grey to the strongest color the screen can show at this lightness and hue.",
+        "Name hue", "Around the color wheel: 30 red, 110 yellow, 145 green, 200 cyan, 265 blue, 330 pink. The brightness stays the same.",
+        80, 70, 200,
+        45,   // darker names are hard to read on their dark label (the hex row still takes them)
+        name};
+    if (color_picker(&picker, rows, &rgb, scale)) set_name_color(rgb);
 }
 
 // What a connection problem usually means, for the player reading it.

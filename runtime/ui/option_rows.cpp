@@ -721,6 +721,11 @@ int opt_text_row(const char *id, const char *label, const char *value, const cha
     return draw_option_row(id, label, desc, disp, movable);
 }
 
+int opt_swatch_row(const char *id, const char *label, const char *value, const char *desc, ImU32 color) {
+    RowDisplay disp = {value, false, false, nullptr, color, true};
+    return draw_option_row(id, label, desc, disp, false);
+}
+
 bool opt_toggle_text(const char *id, const char *label, const char *desc, bool on, const char *value) {
     RowDisplay disp = {value ? value : menu_text(on ? UI_MENU_ON : UI_MENU_OFF), !on, false, on ? nullptr : ""};
     return draw_option_row(id, label, desc, disp, false) != ROW_ACT_NONE;

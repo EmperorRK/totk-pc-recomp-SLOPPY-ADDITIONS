@@ -1,10 +1,10 @@
-// Placed emitters (TOTK_EMITTERS, off by default): up to eight spots the player sets down in the world with a key
+// Placed emitters (TOTK_EMITTERS, off by default): up to MAX_EMITTERS spots the player sets down in the world with a key
 // (TOTK_EMITTER_KEY, TOTK_EMITTER_PAD) or the menu's button, each giving off one kind of particle: fireflies,
 // butterflies, leaves, embers, snow or sparkles. This file keeps the list; vk_particles.c draws them.
 //
 // They work like the placed lights (vk_wlight.c): one press sets an emitter at Link's feet, or below the free camera's
 // place while that is on, with the kind, amount and reach the settings hold at that moment (each keeps its own). A
-// press within PICK_RANGE of one takes it away instead, a ninth replaces the oldest, and the list is written to
+// press within PICK_RANGE of one takes it away instead, one more than fits replaces the oldest, and the list is written to
 // world-emitters.txt beside the executable, so they are there again after a restart.
 #include "vk_emitters.h"
 

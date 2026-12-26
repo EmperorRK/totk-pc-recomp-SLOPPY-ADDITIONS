@@ -17,6 +17,7 @@ layout(binding = 0) uniform sampler2D u_depth;        // the game's linear depth
 layout(binding = 1) uniform sampler2DArray u_shadow;  // the four cascades' depth (nearest); read only with cfg.w > 0
 layout(binding = 2, rgba16f) uniform writeonly image2D u_out;   // quarter size: rgb the fog's light, a what comes through
 layout(binding = 3) uniform samplerCube u_env;        // the game's environment cube, a coarse level
+const int PLACED = 8;   // vk_wlight.h WLIGHT_FOG
 layout(binding = 5) uniform samplerCube u_wall[16];   // the lamps' wall cubes, from light tint.w on
 layout(binding = 4, std140) uniform U {
     vec4 size;     // quarter width, height, 1 / full width, 1 / full height
@@ -30,10 +31,12 @@ layout(binding = 4, std140) uniform U {
     vec4 splits;   // xyz: the view depths where cascades 1, 2 and 3 begin
     vec4 view[3];  // xyz: the rows of the world-to-view rotation
     vec4 m[16];    // four rows (x, y, depth, w) for each cascade: view space to the shadow map
-    vec4 lpos[20];   // xyz: a light in view space, w: its reach (m)
-    vec4 lcol[20];   // its light is rgb / (w + r^2) at r metres
-    vec4 lwall[20];  // x: how dark the place behind a wall is, 0: no cube, y: metres a cube value of 1 stands for,
+    vec4 lpos[PLACED + 16];   // xyz: a light in view space, w: its reach (m)
+    vec4 lcol[PLACED + 16];   // its light is rgb / (w + r^2) at r metres
+    vec4 lwall[PLACED + 16];  // x: how dark the place behind a wall is, 0: no cube, y: metres a cube value of 1 stands for,
                      // z: bias (m), w: 1 / the width of the soft edge (m)
+    vec4 lcone[PLACED * 2];   // two for a placed light: its beam's axis in view space and the cosine of the beam's edge (-2:
+                              // it shines all around), then x the factor of the soft edge
 } u;
 
 // The view depth (m) of a linear depth value: 0 is the near plane, 1 the far plane
@@ -60,6 +63,25 @@ float open(int k, vec3 D, float r) {
     float far = textureLod(u_wall[k - int(u.tint.w)], w / max(max(abs(w.x), max(abs(w.y), abs(w.z))), 1e-6), 0.0).x;
     if (far > 0.99) far = 100.0;   // no wall that way
     return 1.0 - c.x * (1.0 - clamp((far * c.y + c.z - r) * c.w, 0.0, 1.0));
+}
+
+// The part of the ray V from the camera that lies in the beam of the placed light k, as its two ends along the ray
+vec2 beam(int k, vec3 V) {
+    vec4 c = u.lcone[k * 2];
+    if (c.w < -1.5) return vec2(-1e9, 1e9);
+    vec3 w = -u.lpos[k].xyz;
+    float dv = dot(V, c.xyz), dw = dot(w, c.xyz), cc = c.w * c.w;
+    // (dw + t dv)^2 = cc |w + t V|^2 on the cone's edge and that of its mirror image behind the light
+    float a = dv * dv - cc, b = dw * dv - cc * dot(w, V), q = dw * dw - cc * dot(w, w);
+    if (abs(a) < 1e-5) a = a < 0.0 ? -1e-5 : 1e-5;
+    float disc = b * b - a * q;
+    if (a < 0.0) {   // the ray crosses one of the two from side to side, or neither
+        if (disc <= 0.0) return vec2(1.0, 0.0);
+        float s = sqrt(disc), t0 = (-b + s) / a, t1 = (-b - s) / a;
+        return dw + 0.5 * (t0 + t1) * dv > 0.0 ? vec2(t0, t1) : vec2(1.0, 0.0);
+    }
+    float s = sqrt(max(disc, 0.0));   // it enters the beam and stays in, or leaves it for good
+    return dv > 0.0 ? vec2((-b + s) / a, 1e9) : vec2(-1e9, (-b - s) / a);
 }
 
 vec3 cube(vec3 world) { return max(textureLod(u_env, vec3(world.xy, -world.z), 0.0).rgb, vec3(0.0)); }
@@ -96,13 +118,15 @@ void main() {
     vec3 L = vec3(0.0);
     // The lights whose reach this ray passes through, with the ray's nearest point to each: most rays meet few
     uint near = 0u;
-    vec2 at[20];   // x: the way along the ray to that point, y: the squared distance of the light from it
+    vec4 at[PLACED + 16];   // zw: the part of the ray in the light's beam, x: the way along the ray to that point, y: the squared distance of the light from it
     for (int k = 0; k < nl; k++) {
         vec3 C = u.lpos[k].xyz;
         float tc = dot(C, V), h2 = max(dot(C, C) - tc * tc, 0.0), r2 = u.lpos[k].w * u.lpos[k].w;
-        at[k] = vec2(tc, h2);
+        vec2 in_beam = k < int(u.tint.w) ? beam(k, V) : vec2(-1e9, 1e9);
+        at[k] = vec4(tc, h2, in_beam);
         float half_way = sqrt(max(r2 - h2, 0.0));
-        if (h2 < r2 && tc + half_way > start && tc - half_way < near_end) near |= 1u << k;
+        if (h2 < r2 && min(tc + half_way, in_beam.y) > start && max(tc - half_way, in_beam.x) < near_end &&
+            in_beam.x < in_beam.y) near |= 1u << k;
     }
     for (int i = 0; i < n; i++) {   // steps grow with the distance: the air next to the camera shows the finest edges
         float a = (float(i) + 1.0) / float(n), b = (float(i) + j) / float(n);
@@ -114,8 +138,16 @@ void main() {
             if ((near >> k & 1u) == 0u) continue;
             // The mean of 1 / (size^2 + r^2) over the step in closed form: a step past a lamp is longer than its bright
             // core is wide, and a single point of it would hit the core in some pixels and miss it in others
-            float h = sqrt(at[k].y + u.lcol[k].w);
-            float core = (atan((t1 - at[k].x) / h) - atan((t0 - at[k].x) / h)) / (h * max(t1 - t0, 1e-4));
+            // Of a spotlight only the part of the step inside the beam counts, or its edge would come out in dots
+            float h = sqrt(at[k].y + u.lcol[k].w), b0 = max(t0, at[k].z), b1 = min(t1, at[k].w);
+            if (b0 >= b1) continue;
+            float core = (atan((b1 - at[k].x) / h) - atan((b0 - at[k].x) / h)) / (h * max(t1 - t0, 1e-4));
+            if (k < int(u.tint.w) && u.lcone[k * 2].w > -1.5) {
+                vec4 c = u.lcone[k * 2];
+                float edge = clamp((dot(normalize(V * (0.5 * (b0 + b1)) - u.lpos[k].xyz), c.xyz) - c.w) *
+                                   u.lcone[k * 2 + 1].x, 0.0, 1.0);
+                core *= edge * edge * (3.0 - 2.0 * edge);
+            }
             vec3 D = Q - u.lpos[k].xyz;
             float r = length(D), x = r / u.lpos[k].w;
             float win = clamp(1.0 - x * x * x * x, 0.0, 1.0);

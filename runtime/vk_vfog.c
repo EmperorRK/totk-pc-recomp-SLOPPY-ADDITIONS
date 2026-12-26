@@ -37,6 +37,8 @@
 // The share of the sun's light (light block row 5) and of a placed light's strength that the fog scatters
 #define VFOG_SUN_GAIN 0.14f
 #define VFOG_LIGHT_GAIN 0.25f
+#define VFOG_LIGHT_NEAR 0.5f   // metres from the camera: a placed light has no glow up to here,
+#define VFOG_LIGHT_FULL 4.0f   // and all of it from here on
 // The same for the game's own lamps, on L / sqrt(L + VFOG_LAMP_KNEE) for a lamp whose light one metre off is L: a cave
 // torch has 100 and a wall lamp 7, and one share for both leaves the lamp unseen or drowns the cave in the torch's glow
 #define VFOG_LAMP_GAIN 1.1f
@@ -85,10 +87,10 @@ int vk_vfog_lamps_wanted(void) {
 }
 
 // vfog_march.comp's uniform block (std140). Its lights: the placed ones, then the game's
-enum { PLACED = 4, LIGHTS = PLACED + VK_GAMELIGHTS_MAX };
+enum { PLACED = WLIGHT_FOG, LIGHTS = PLACED + VK_GAMELIGHTS_MAX };
 typedef struct {
     float size[4], proj[4], fog[4], cfg[4], sun[4], sun_col[4], tint[4], splits[4], view[12], m[64], lpos[LIGHTS][4], lcol[LIGHTS][4],
-        lwall[LIGHTS][4];
+        lwall[LIGHTS][4], lcone[PLACED][2][4];
 } VfogUBO;
 enum { UBO_SLOTS = 8, UBO_STRIDE = 2048, PC_BYTES = 32 };
 _Static_assert(sizeof(VfogUBO) <= UBO_STRIDE, "the fog's uniform block outgrew its slot");
@@ -361,9 +363,14 @@ void vk_vfog_exec(VkExec *ex, const VkExecJob *j) {
     // The world-to-view rotation's rows: the shader multiplies a view direction by its transpose
     memcpy(u.view, f->view, sizeof u.view);
     for (int i = 0; i < 3; i++) u.sun_col[i] = f->sun_color[i] * P.sun * VFOG_SUN_GAIN;
-    int nl = vk_wlight_list(f, u.lpos, u.lcol);
-    for (int i = 0; i < nl; i++)
-        for (int k = 0; k < 3; k++) u.lcol[i][k] *= VFOG_LIGHT_GAIN;
+    int nl = vk_wlight_list(f, u.lpos, u.lcol, u.lcone);
+    for (int i = 0; i < nl; i++) {
+        // A light placed at the free camera would fill the whole view with its own glow until the camera leaves: the
+        // glow comes in as the camera steps away. What the light shines on does not change.
+        float away = sqrtf(u.lpos[i][0] * u.lpos[i][0] + u.lpos[i][1] * u.lpos[i][1] + u.lpos[i][2] * u.lpos[i][2]);
+        float t = fminf(fmaxf((away - VFOG_LIGHT_NEAR) / (VFOG_LIGHT_FULL - VFOG_LIGHT_NEAR), 0.0f), 1.0f);
+        for (int k = 0; k < 3; k++) u.lcol[i][k] *= VFOG_LIGHT_GAIN * t * t * (3.0f - 2.0f * t);
+    }
     for (int i = 0; i < nl; i++) u.lcol[i][3] = 1.0f;   // wlight.comp's 1 / (1 + r^2)
     u.tint[3] = (float)nl;
     VkImageView walls[VK_GAMELIGHTS_MAX] = {0};

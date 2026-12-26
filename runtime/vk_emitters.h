@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { MAX_EMITTERS = 8 };
+enum { MAX_EMITTERS = 32 };
 typedef struct {
     float pos[3];           // world, at the ground
     float reach, amount;    // m; percent
