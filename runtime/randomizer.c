@@ -1,5 +1,5 @@
 // The actor randomizer. It works on the game's placement files (Banc/MainField and Banc/MinusField, *.bcett.byml), not on
-// the running game: at start romfs.c reads them (a mod's copy first), this file draws a replacement for each actor
+// the running game: at start rom_made.c reads them (a mod's copy first), this file draws a replacement for each actor
 // that may change, and the game loads the changed copies as its own. The save stays the game's: a defeated or picked up
 // actor is remembered by its Hash, which never changes here.
 //

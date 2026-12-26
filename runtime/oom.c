@@ -1,7 +1,7 @@
 // A failed allocation waits for memory instead of ending the game.
 //
 // Memory can run out for a moment only: Windows refuses to commit more while it enlarges its page file, and some drivers
-// count device memory against the process (vk_memory.c vk_mem_host_probe). So the places that cannot go on without their
+// count device memory against the process (vk_room.c vk_mem_host_probe). So the places that cannot go on without their
 // memory (memory.c, vk_memory.c, vk_texture.c, vk_exec_draw.c, nvn_blocks.c) come here: the Vulkan back end is asked to
 // free what it can spare (rt_oom_req, taken at its next submit, where no lock is in the way), and the allocation is
 // tried again every 10 ms for up to 30 s.

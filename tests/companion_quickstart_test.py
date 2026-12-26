@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 from companion_play_test import Base
-from installer import shortcuts
 from installer.companion import __main__ as companion
 from installer.companion import play, profiles, quickstart, server
+from installer.core import finishparts
 
 
 class QuickStartTest(Base):
@@ -59,27 +59,22 @@ class QuickStartTest(Base):
         desk = Path(self.tmp.name) / 'Desktop'
         desk.mkdir()
         play.rename(self.inst, self.pid, 'What? "100%"')
-        command = (Path('C:/kit/pythonw.exe'), ['-m', 'installer.companion', '--install', str(self.inst)])
-        with mock.patch.object(shortcuts, 'companion_command', return_value=command), \
-                mock.patch.object(shortcuts, '_folder', return_value=desk), \
-                mock.patch.object(shortcuts, '_desktop_dir', return_value=desk), \
-                mock.patch.object(shortcuts, '_save') as save:
+        command = [Path('C:/kit/pythonw.exe'), '-m', 'installer.companion', '--install', self.inst]
+        with mock.patch.object(finishparts, 'companion_command', return_value=command), \
+                mock.patch.object(finishparts, '_desktop', return_value=desk), \
+                mock.patch.object(finishparts, '_link', side_effect=lambda path, *rest: path) as link:
             name = quickstart.shortcut(self.inst, self.pid)
         if os.name == 'nt':
-            link, exe, args, icon = save.call_args.args
-            self.assertEqual((link, exe, icon), (desk / name, command[0], play.exe_of(self.inst)))
-            self.assertTrue(args.endswith('--play ' + self.pid), args)
+            path, run, folder, icon = link.call_args.args
+            self.assertEqual((path, folder, icon), (desk / name, self.inst, self.inst / 'totk.exe'))
+            self.assertEqual(run, [*command, '--play', self.pid])
         else:
             self.assertIn(f'"--play" "{self.pid}"', (desk / name).read_text(encoding='utf-8'))
         self.assertNotRegex(name, r'[?"]')
 
     def test_no_shortcut_without_the_build_kit(self):
-        with mock.patch.object(shortcuts, 'companion_command', return_value=None), self.assertRaises(play.Refused):
+        with mock.patch.object(finishparts, 'companion_command', return_value=None), self.assertRaises(play.Refused):
             quickstart.shortcut(self.inst, play.MAIN)
-
-    def test_the_desktop_entry_quotes_its_command(self):
-        text = shortcuts.desktop_entry('A', ['/opt/My $Game', '100%'], 'i').decode()
-        self.assertIn('Exec="/opt/My \\\\$Game" "100%%"\n', text)
 
     def test_the_page_call(self):
         self.main_('Gone')

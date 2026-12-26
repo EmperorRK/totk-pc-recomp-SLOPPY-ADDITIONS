@@ -172,8 +172,8 @@ Your own settings are never touched by this. The menu keeps showing them, says w
 switch off brings them all back. To change a preset, set **Show now** to *Your own settings*, load the preset, change what
 you like and save over it.
 
-For developers: a picture setting joins presets by writing `LOOK` instead of `LIVE` in its row of `metas[]`
-(`runtime/cfg.c`). A range fades, a list switches.
+For developers: a picture setting joins presets by writing `LOOK` instead of `LIVE` in its row of
+`runtime/cfg_table.c`. A range fades, a list switches.
 
 ## Shader manager
 

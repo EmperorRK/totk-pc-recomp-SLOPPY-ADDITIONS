@@ -262,7 +262,7 @@ class Emitter:
 
     def trampoline(self, entry, version):
         """The C of a plugin's trampoline that takes x30 from a slot: adrp x16; add x16, x16, #lo; ldar x30, [x16]; b callback
-        (tools/exefs_plugins.py trampoline_sites). The callback returns to the address in the slot, not to where the hooked
+        (tools/exefs_plugins.py new_returns). The callback returns to the address in the slot, not to where the hooked
         function was called from. In C a tail call of the callback would return to that caller. So the callback is a plain
         call here, and behind it the guest goes on at the address from the slot. akashroshan135 found this in ZGW's
         adapter (issue #26)."""

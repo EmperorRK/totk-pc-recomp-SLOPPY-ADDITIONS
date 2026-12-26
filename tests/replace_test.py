@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HERE = ROOT / 'tests' / 'replace'
 for d in ('tests', 'tests/diff', 'tools', 'recomp'):
     sys.path.insert(0, str(ROOT / d))
-import build_game  # noqa: E402
+from build_kit import Kit  # noqa: E402
 import native_build  # noqa: E402
 import platform_layer  # noqa: E402
 import replace  # noqa: E402
@@ -33,7 +33,7 @@ from common import compiler  # noqa: E402
 BASE, RO, DATA = 0x7000000000, 0x4000, 0x5000
 BUILD_ID = bytes(range(1, 21)) + bytes(12)
 CC = None
-build_game.set_lifted_abi(build_game.LIFTED_ABI)
+KIT = Kit()
 
 SIGNATURES = {   # the game's function: (ours, signature)
     't_ints': ('n_ints', 'i64(i32,u64,u8,i16,b8)'), 't_floats': ('n_floats', 'f32(f32,f64,f32)'),
@@ -174,10 +174,10 @@ class Replace(unittest.TestCase):
         ours = native_build.Replacements(gen, work)
         rt = ROOT / 'runtime'
         inc = ['-I', rt, '-I', gen]
-        gen_flags = build_game.GEN_FLAGS + inc
-        rt_flags = build_game.RT_FLAGS + ['-Werror=implicit-function-declaration'] + inc
+        gen_flags = KIT.gen + inc
+        rt_flags = KIT.rt + ['-Werror=implicit-function-declaration'] + inc
         checked = native_build.CHECKED_FLAGS if ours.check else []
-        native = build_game.RT_FLAGS + native_build.NATIVE_FLAGS + ['-Werror', '-I', gen / 'native' / 'include', '-I', rt,
+        native = KIT.rt + native_build.NATIVE_FLAGS + ['-Werror', '-I', gen / 'native' / 'include', '-I', rt,
                                                                     '-include', gen / 'replaced.h', *checked]
         image = ','.join(map(str, self.game.image))
         (work / 'image.c').write_text(f'const unsigned char game_image[] = {{{image}}};\n'
@@ -196,7 +196,7 @@ class Replace(unittest.TestCase):
             objs = compile_all(jobs)
             unseen, self.reasons = ours.check_symbols(native_build.nm_tool(CC))
             jobs = [(p, gen_flags) for p in sorted((gen / 'main').glob('*.c'))]
-            jobs += [(p, rt_flags) for p in (gen / 'replace.c', rt / 'replace.c', rt / 'patches.c', rt / 'fma.c', *platform_layer.sources())][1:]
+            jobs += [(p, rt_flags) for p in (gen / 'replace.c', rt / 'replace.c', rt / 'patches.c', rt / 'fma.c', rt / 'simd_lib.c', *platform_layer.sources())][1:]
             jobs += [(HERE / 'harness.c', rt_flags + ['-ffp-contract=off', '-I', work] + ['-DCHECKER'] * ours.check), (work / 'image.c', rt_flags)]
             shutil.copy(gen / 'replace.c', work / 'bridges.c')   # its object must not take runtime/replace.c's name here
             jobs.append((work / 'bridges.c', rt_flags))
@@ -254,7 +254,7 @@ class Replace(unittest.TestCase):
         ours = native_build.Replacements(self.d / 'missing', self.d / 'missing-build')
         for s in ours.sources:
             ours.object(s).parent.mkdir(parents=True, exist_ok=True)
-            run(CC, *build_game.RT_FLAGS, '-I', self.d / 'missing/native/include', '-I', ROOT / 'runtime', '-c', s, '-o', ours.object(s))
+            run(CC, *KIT.rt, '-I', self.d / 'missing/native/include', '-I', ROOT / 'runtime', '-c', s, '-o', ours.object(s))
         with self.assertRaises(SystemExit) as e:
             ours.check_symbols(native_build.nm_tool(CC))
         self.assertIn(f'native commit {commit[:12]} lists n_nowhere (for main+', str(e.exception))
@@ -269,7 +269,7 @@ class Replace(unittest.TestCase):
         ours = native_build.Replacements(self.d / 'unseen', self.d / 'unseen-build')
         o = ours.object(ours.sources[0])
         o.parent.mkdir(parents=True, exist_ok=True)
-        run(CC, *build_game.RT_FLAGS, *native_build.NATIVE_FLAGS, *native_build.CHECKED_FLAGS, '-c', ours.sources[0], '-o', o)
+        run(CC, *KIT.rt, *native_build.NATIVE_FLAGS, *native_build.CHECKED_FLAGS, '-c', ours.sources[0], '-o', o)
         text, reasons = ours.check_symbols(native_build.nm_tool(CC))
         self.assertRegex(reasons[0], r'^ours\.c uses \w+, whose memory writes the check cannot see$')
         self.assertIn(reasons[0], text)

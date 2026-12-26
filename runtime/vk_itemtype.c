@@ -498,7 +498,7 @@ out:
     return o;
 }
 
-enum { SLOT = 30, HANDLE = 68 };   // the value's fragment texture slot and the handle that names it (gfx_shader.c handle_slot)
+enum { SLOT = 30, HANDLE = 68 };   // the value's fragment texture slot and the handle that names it (gfx_reflect.c slot_of)
 
 // The copy of fs, made once and kept; NULL when fs cannot be patched (its surfaces then stay as the game has them).
 static const GfxShader *copy_of(const GfxShader *fs) {

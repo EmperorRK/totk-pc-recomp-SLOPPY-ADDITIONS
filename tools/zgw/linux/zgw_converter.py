@@ -613,7 +613,7 @@ def fnv1a(text):
 def plugin_verdict(game, name=MOD_NAME):
     """The build's verdict on the mod's ZGW plugins from build-cache/plugins.status (tools/exefs_plugins.py writes one
     tab-separated row per plugin: <path key> <content hash> plugin|unsupported <sets> <module, N hooks | reason>; the
-    key is the FNV-1a of "<mod>/exefs/<file>", as installer/steps.py built_plugins)."""
+    key is the FNV-1a of "<mod>/exefs/<file>", as runtime/mods_exefs.c)."""
     v = {'present': False, 'kind': '', 'modules': [], 'hooks': 0, 'reason': '', 'text': '', 'written': None,
          'outdated': False, 'stale': ''}
     exefs = game / 'mods' / name / 'exefs'

@@ -1,0 +1,7 @@
+/* Icon and Windows version resource for TotK-Setup.exe (compiled with llvm-windres). */
+1 ICON "totk.ico"
+
+#define TOTK_FILE_DESCRIPTION "TotK Recomp Setup"
+#define TOTK_INTERNAL_NAME "TotK-Setup"
+#define TOTK_ORIGINAL_FILENAME "TotK-Setup.exe"
+#include "versioninfo.inc"

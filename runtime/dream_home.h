@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-// GameData/GameDataList.Product.<n>.byml.zs with room for the larger house, for romfs.c packed_overlay: 0 with the
+// GameData/GameDataList.Product.<n>.byml.zs with room for the larger house, for rom_made.c change: 0 with the
 // setting off; in NULL only asks whether it is on.
 int dream_home_schema_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 // Whether that list is served this start: without it the house code stays the game's own.

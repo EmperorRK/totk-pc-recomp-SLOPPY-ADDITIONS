@@ -1,5 +1,8 @@
-// --probe-cfg: totk.ini parsing, the environment override and a missing file (cfg.c). Needs no game files.
+// --probe-cfg: the settings and what hangs on them in this very build, without game files: totk.ini on this disk, defaults,
+// the keyboard's and gamepad's bindings, rumble, button prompts, folders for screens of other shapes, and look presets.
+// tests/settings_test.c goes deeper into totk.ini and runs without the game.
 #include <math.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,14 +12,551 @@
 #include "fs.h"
 #include "host.h"
 #include "input.h"
-#include "rumble.h"
 #include "input_map.h"
 #include "look_presets.h"
 #include "platform/platform.h"
+#include "rumble.h"
+
+#define COUNT(a) (sizeof(a) / sizeof *(a))
 
 static int fails;
-#define CHECK(c, what) do { if (!(c)) { fails++; fprintf(stderr, "FAIL cfg: %s\n", what); } } while (0)
-#define EQ(a, b) ((a) && !strcmp((a), (b)))
+__attribute__((format(printf, 2, 3))) static void check(int ok, const char *what, ...) {
+    if (ok) return;
+    va_list a;
+    va_start(a, what);
+    fputs("FAIL cfg: ", stderr), vfprintf(stderr, what, a), fputc('\n', stderr);
+    va_end(a);
+    fails++;
+}
+#define CHECK(ok, ...) check(!!(ok), __VA_ARGS__)
+static int is(const char *got, const char *want) { return got && want ? !strcmp(got, want) : got == want; }
+static void expect(const char *what, const char *got, const char *want) {
+    CHECK(is(got, want), "%s gives '%s' and not '%s'", what, got ? got : "(none)", want ? want : "(none)");
+}
+
+static char folder[1024], ini[1100];   // the program's, and a totk.ini of the probe's own in it
+
+static void load(const char *text) {
+    CHECK(plat_file_write(ini, text, strlen(text)), "cannot write %s", ini);
+    CHECK(cfg_load(ini) == 1, "cannot load %s", ini);
+}
+static void no_settings(void) { plat_file_delete(ini), cfg_load(ini); }
+
+// ---- totk.ini: a file, what the player does, and the file after it
+
+// do: "name=value" sets, "-name" resets, " " between them. A value in the environment is no part of these.
+static const struct { const char *what, *before, *todo, *after; } files[] = {
+    {"a change under comments and sections",
+     "\xEF\xBB\xBF# my settings\r\n[frame rate]\r\n  FPS60 = 1\r\n; keep this\r\n\r\n[input]\r\n# Gamepad motion controls (0 = off).\r\n"
+     "# motion = 1\r\n# rumble = 1\r\nrumble_curve = 0.6\r\n\r\n[files]\r\nromfs_mods = C:\\mods",
+     "FPS60=0 MOTION=0 RUMBLE_STRENGTH=80 VOLUME=40",
+     "\xEF\xBB\xBF# my settings\r\n[frame rate]\r\n  FPS60 = 0\r\n; keep this\r\n\r\n[input]\r\n# Gamepad motion controls (0 = off).\r\n"
+     "# motion = 1\r\nmotion = 0\r\n# rumble = 1\r\nrumble_curve = 0.6\r\nrumble_strength = 80\r\n\r\n[files]\r\nromfs_mods = C:\\mods\r\n"
+     "\r\n[audio]\r\nvolume = 40\r\n"},
+    {"lines that end in CR alone", "volume = 10\r# keep\r[input]\rmotion = 1\r# rumble_strength = 50\r", "VOLUME=25 RUMBLE_STRENGTH=60",
+     "volume = 25\r# keep\r[input]\rmotion = 1\r# rumble_strength = 50\rrumble_strength = 60\r"},
+    {"a reset among mixed line ends", "\xEF\xBB\xBFvolume = 10\r\n[input]\nmotion = 1\rvolume = 20\n# keep\r\ntrace = b", "-VOLUME MOTION=0",
+     "\xEF\xBB\xBF[input]\nmotion = 0\r# keep\r\ntrace = b"},
+    {"a reset next to the setting's example", "[audio]\n# volume = 100\nvolume = 40\n[input]\nmotion = 0\n", "-VOLUME",
+     "[audio]\n# volume = 100\n[input]\nmotion = 0\n"},
+    {"a reset of a line without a value", "[audio]\n# volume = 100\nvolume =\n[input]\nmotion = 0\n", "-VOLUME",
+     "[audio]\n# volume = 100\n[input]\nmotion = 0\n"},
+    {"a reset and a value after it", "[audio]\nvolume = 40\n", "-VOLUME VOLUME=60", "[audio]\nvolume = 60\n"},
+    {"no file", NULL, "VOLUME=90", "[audio]\nvolume = 90\n"},
+    {"0.1.9's xbox_prompts", "[input]\r\npad_layout = xbox_prompts\r\n", "", "[input]\r\npad_layout = nintendo\r\nprompts = xbox\r\n"},
+    {"0.1.9's xbox_prompts with prompts", "pad_layout = xbox_prompts\r\nprompts = nintendo\r\n", "", "pad_layout = nintendo\r\nprompts = nintendo\r\n"},
+    {"1.8.0's speeds", "[cheats]\r\ncheat_climb_speed = 1\r\ncheat_swim_speed = 1\r\ncheat_glider = 1.5\r\n", "",
+     "[cheats]\r\nspeed_climb = 2.5\r\nspeed_swim = 3\r\nspeed_glider = 4.3\r\n"},
+    {"1.8.0's speeds, one off and one with its successor", "[cheats]\r\ncheat_climb_speed = 0\r\ncheat_glider = 3\r\nspeed_glider = 0.5\r\n", "",
+     "[cheats]\r\nspeed_glider = 0.5\r\n"},
+};
+
+static void file_is(const char *what, const char *want) {
+    uint64_t n = 0;
+    char *got = (char *)plat_file_read(ini, &n);
+    CHECK(got && n == strlen(want) && !memcmp(got, want, n), "%s: the file is\n%s\n-- and not\n%s", what, got ? got : "gone", want);
+    free(got);
+}
+
+static void probe_files(void) {
+    for (size_t i = 0; i < COUNT(files); i++) {
+        char todo[256], name[64];
+        if (files[i].before) load(files[i].before);
+        else no_settings();
+        snprintf(todo, sizeof todo, "%s", files[i].todo);
+        for (char *t = strtok(todo, " "); t; t = strtok(NULL, " ")) {
+            char *value = strchr(t, '=');
+            unsigned version = cfg_version();
+            if (value) {
+                *value++ = 0;
+                snprintf(name, sizeof name, "TOTK_%s", t);
+                cfg_set(name, value);
+                expect(name, cfg_get(name), value);
+                CHECK(cfg_version() != version, "%s: nobody hears of the change", files[i].what);
+            } else {
+                snprintf(name, sizeof name, "TOTK_%s", t + 1);
+                int had = cfg_get(name) != NULL;
+                CHECK(cfg_reset((const char *[]){t + 1}, 1) == had && !cfg_get(name), "%s: the reset", files[i].what);
+                CHECK((cfg_version() != version) == had && !cfg_reset((const char *[]){t + 1}, 1), "%s: a reset counts once", files[i].what);
+            }
+        }
+        CHECK(cfg_save_to(ini) && cfg_last_save_ok(), "%s: the save", files[i].what);
+        file_is(files[i].what, files[i].after);
+        CHECK(cfg_save_to(ini), "%s: a save of nothing", files[i].what);
+        file_is(files[i].what, files[i].after);
+    }
+
+    // What a file's lines mean
+    load("\xEF\xBB\xBF# comment = 1\r\n; another\r\n[frame rate]\r\n  fps60 = 0  \r\nRealtime=0\r\nGPU_name = \"My GPU 1\"\r\nTOTK_Locale = de-DE\r\n"
+         "lang =\r\ntrace = a\r\ntrace = b\r\nno_such_setting = 1\r\nno equals sign\r\nlast = no newline at the end");
+    static const char *const read[][2] = {
+        {"TOTK_FPS60", "0"}, {"TOTK_REALTIME", "0"}, {"TOTK_GPU_NAME", "My GPU 1"}, {"TOTK_LOCALE", "de-DE"}, {"TOTK_LANG", NULL}, {"TOTK_TRACE", "b"},
+        {"TOTK_CLOTH_REALTIME", NULL}, {"TOTK_COMMENT", NULL}, {"TOTK_NO_SUCH_SETTING", "1"}, {"TOTK_LAST", "no newline at the end"}};
+    for (size_t i = 0; i < COUNT(read); i++) expect(read[i][0], cfg_get(read[i][0]), read[i][1]);
+
+    // The environment is over it, and holds a reset off
+    load("volume = 60\n");
+    const char *held = cfg_get("TOTK_VOLUME");
+    plat_setenv("TOTK_VOLUME", "70");
+    CHECK(cfg_from_env("TOTK_VOLUME") && is(cfg_get("TOTK_VOLUME"), "70"), "the environment wins");
+    CHECK(!cfg_reset((const char *[]){"VOLUME"}, 1), "the environment holds a reset off");
+    plat_setenv("TOTK_VOLUME", NULL);
+    CHECK(!cfg_from_env("TOTK_VOLUME") && is(cfg_get("TOTK_VOLUME"), "60"), "totk.ini's value is back without the environment");
+    cfg_set("TOTK_VOLUME", "61");
+    expect("a value from before a change", held, "60");
+
+    // A save that fails says so, loses nothing, and the next one does it
+    char nowhere[1200];
+    snprintf(nowhere, sizeof nowhere, "%sno-such-folder/cfg-probe.ini", folder);
+    CHECK(!cfg_save_to(nowhere) && !cfg_last_save_ok(), "a save into a missing folder fails");
+    CHECK(plat_file_set_readonly(ini, 1) && !cfg_save_to(ini) && !cfg_last_save_ok(), "a save to a read-only file fails");
+    plat_file_set_readonly(ini, 0);
+    file_is("a read-only file", "volume = 60\n");
+    CHECK(cfg_save_to(ini) && cfg_last_save_ok(), "the save after it");
+    file_is("the save after it", "volume = 61\n");
+    plat_file_delete(ini);
+    CHECK(!cfg_load(ini) && !cfg_get("TOTK_VOLUME"), "a missing file leaves no settings");
+}
+
+// ---- the table's defaults and values as numbers
+
+static int allowed(const char *values, const char *v) {
+    const char *to = values ? strstr(values, "..") : NULL;
+    if (!values) return 1;
+    if (to) return strtod(v, NULL) >= strtod(values, NULL) && strtod(v, NULL) <= strtod(to + 2, NULL);
+    for (const char *p = values;; p++) {
+        size_t n = strcspn(p, "|");
+        if (n == strlen(v) && !memcmp(p, v, n)) return 1;
+        if (!*(p += n)) return 0;
+    }
+}
+
+static void probe_table(void) {
+    static const struct { const char *key, *def, *values; int live; } rows[] = {
+        {"FPS60", "1", "0|1", 1}, {"ASYNC_PREEMPT", NULL, "0|1|2", 0}, {"HUD_WIDTH", "full", "full|21:9|16:9", 0},
+        {"totk_vk_present", "mailbox", "mailbox|fifo|immediate|adaptive", 1}, {"RUMBLE_STRENGTH", "130", "0..300", 1},
+        {"PERF_OVERLAY", "off", "off|fps|full|pipeline", 1}, {"VERT_PLUS", "0", NULL, 1},
+        {"TOTK_FREECAM_PAD", "capture", NULL, -1}, {"TOTK_SCREENSHOT_PAD", "guide", NULL, -1}, {"TOTK_SCREENSHOT_KEY", "none", NULL, -1},
+        {"TOTK_COLOR_BYPASS_KEY", "none", NULL, -1}, {"TOTK_COLOR_BYPASS_PAD", "none", NULL, -1},
+        {"TOTK_EFFECTS_BYPASS_KEY", "none", NULL, -1}, {"TOTK_EFFECTS_BYPASS_PAD", "none", NULL, -1}};
+    for (size_t i = 0; i < COUNT(rows); i++) {
+        const CfgMeta *m = cfg_meta(rows[i].key);
+        CHECK(m && (!rows[i].def || is(m->def, rows[i].def)) && (!rows[i].values || is(m->values, rows[i].values)) &&
+                  (rows[i].live < 0 || !!m->live == rows[i].live), "the row of %s", rows[i].key);
+    }
+    CHECK(!cfg_meta("BIND_A") && !cfg_meta("FPS_COUNTER") && !cfg_meta("NO_SUCH"), "names the menu does not show have no row");
+
+    int n = 0;
+    for (const CfgMeta *m; (m = cfg_meta_at(n)); n++) {
+        char name[96];
+        CHECK(cfg_meta(m->key) == m, "%s has two rows", m->key);
+        if (!*m->def) continue;
+        CHECK(allowed(m->values, m->def), "%s: the default %s is none of %s", m->key, m->def, m->values);
+        snprintf(name, sizeof name, "TOTK_%s", m->key);
+        plat_setenv(name, "");
+        const char *machine = cfg_get(name);   // a handheld or a wide screen has some defaults of its own
+        expect(name, cfg_value(name), machine && *machine ? machine : m->def);
+        plat_setenv(name, NULL);   // Linux keeps an empty one, which would hide what the checks below set
+    }
+    CHECK(n > 500, "the table has %d rows", n);
+
+    static const struct { const char *name, *text; double value; int whole; } numbers[] = {
+        {"TOTK_REPLAY_CHUNKS", "2147483647", 2147483647, 1}, {"TOTK_REPLAY_CHUNKS", "-2147483648", -2147483648.0, 1},
+        {"TOTK_REPLAY_CHUNKS", "2147483648", 0, 1}, {"TOTK_REPLAY_CHUNKS", "-2147483649", 0, 1}, {"TOTK_REPLAY_CHUNKS", "4294967296", 0, 1},
+        {"TOTK_REPLAY_CHUNKS", "999999999999999999999999999999999999", 0, 1}, {"TOTK_REPLAY_CHUNKS", "-999999999999999999999999999999999999", 0, 1},
+        {"TOTK_REPLAY_CHUNKS", "1.5", 0, 1}, {"TOTK_REPLAY_CHUNKS", "2x", 0, 1}, {"TOTK_REPLAY_CHUNKS", "+", 0, 1},
+        {"TOTK_REPLAY_CHUNKS", " 17", 17, 1}, {"TOTK_REPLAY_CHUNKS", "17 ", 0, 1}, {"TOTK_REPLAY_CHUNKS", "", 0, 1}, {"TOTK_SPLIT_DRAWS", NULL, 64, 1},
+        {"TOTK_MOUSE_SENS", "2.5", 2.5, 0}, {"TOTK_MOUSE_SENS", "fast", 1, 0}, {"TOTK_COLOR_GAMMA", "inf", 1, 0}, {"TOTK_COLOR_GAMMA", "-inf", 1, 0},
+        {"TOTK_COLOR_GAMMA", "INFINITY", 1, 0}, {"TOTK_COLOR_GAMMA", "1e999", 1, 0}, {"TOTK_COLOR_GAMMA", "-1e999", 1, 0}, {"TOTK_COLOR_GAMMA", "NaN", 1, 0},
+        {"TOTK_COLOR_GAMMA", "1.25e1", 12.5, 0}, {"TOTK_COLOR_GAMMA", "-2.5e-1", -.25, 0}, {"TOTK_COLOR_GAMMA", "1e-9999", 0, 0},
+        {"TOTK_COLOR_GAMMA", "1e100", 1e100, 0}, {"TOTK_COLOR_GAMMA", "1.5x", 1, 0},
+        {"TOTK_FPS60", NULL, 1, 2}, {"TOTK_FREE_CORES", NULL, 0, 2}, {"TOTK_FREE_CORES", "0", 0, 2}, {"TOTK_FREE_CORES", "1", 1, 2}};
+    for (size_t i = 0; i < COUNT(numbers); i++) {
+        plat_setenv(numbers[i].name, numbers[i].text);
+        double got = numbers[i].whole == 2 ? cfg_bool(numbers[i].name) : numbers[i].whole ? cfg_int(numbers[i].name) : cfg_double(numbers[i].name);
+        CHECK(got == numbers[i].value, "%s = %s reads as %g", numbers[i].name, numbers[i].text ? numbers[i].text : "(unset)", got);
+        plat_setenv(numbers[i].name, NULL);
+    }
+    cfg_set("TOTK_MOUSE_SENS", "3");
+    CHECK(cfg_double("TOTK_MOUSE_SENS") == 3 && cfg_int("TOTK_MOUSE_SENS") == 3, "a value that is set is over the default");
+
+    // Online co-op: only a build for testing it lets the menu or the environment turn it on
+    static const char *const coop[][3] = {{"TOTK_COOP", "host:5578", "host:5578"}, {"TOTK_COOP_MODE", "host", "host:5578"}};
+    plat_setenv("TOTK_ONLINE_TAB", "1");
+    CHECK(cfg_online() == (RT_ONLINE && RT_V143), "online_tab = 1 in this build");
+    for (int i = 0; i < 2; i++) {
+        plat_setenv(coop[i][0], coop[i][1]);
+        expect(coop[i][0], cfg_get("TOTK_COOP"), RT_ONLINE && (i == 0 || cfg_online()) ? coop[i][2] : NULL);
+        plat_setenv(coop[i][0], NULL);
+    }
+    plat_setenv("TOTK_ONLINE_TAB", NULL);
+
+    // The effects bypass shows the game's own look and keeps what the player set
+    cfg_set("TOTK_MOTION_BLUR", "40");
+    for (int on = 1; on >= 0; on--) {
+        unsigned version = cfg_version();
+        cfg_effects_bypass_set(on);
+        CHECK(cfg_version() != version && cfg_int("TOTK_MOTION_BLUR") == (on ? 0 : 40) && cfg_bool("TOTK_COLOR_BYPASS") == on &&
+                  cfg_own_int("TOTK_MOTION_BLUR") == 40 && !cfg_own_bool("TOTK_COLOR_BYPASS") && is(cfg_get("TOTK_MOTION_BLUR"), "40"),
+              "the effects bypass, %s", on ? "on" : "off");
+    }
+}
+
+// ---- rumble
+
+static void probe_rumble(void) {
+    static const struct { float amp, curve, strength; int from, to; } motor[] = {
+        {0, .6f, 1.3f, 0, 0}, {.5f, .6f, 0, 0, 0}, {1, .6f, 3, 65535, 65535}, {5, 1, 1, 65535, 65535}, {.25f, 1, 1, 16001, 16799},
+        {.1f, 1, 1.3f, 8519, 8521}, {.1f, .6f, 1.3f, 21399, 21401}, {.3f, .6f, 1, 31822, 31824}, {.3f, .6f, 1.3f, 41369, 41371}};
+    for (size_t i = 0; i < COUNT(motor); i++) {
+        int got = rumble_motor(motor[i].amp, motor[i].curve, motor[i].strength);
+        CHECK(got >= motor[i].from && got <= motor[i].to, "rumble %g at curve %g and strength %g is %d", motor[i].amp, motor[i].curve, motor[i].strength, got);
+    }
+    // The Switch's own form, against rumble_data_table.md in dekuNukem's Nintendo_Switch_Reverse_Engineering
+    static const struct { float low, low_hz, high, high_hz; uint8_t bytes[4]; const char *what; } hd[] = {
+        {0, 160, 0, 320, {0x00, 0x01, 0x40, 0x40}, "silence"}, {1, 160, 1, 320, {0x00, 0xc9, 0x40, 0x72}, "the strongest"},
+        {5, 160, 5, 320, {0x00, 0xc9, 0x40, 0x72}, "more than the strongest"}, {.01672f, 41, .01672f, 1253, {0xfc, 0x09, 0x01, 0x42}, "the ends of the bands"},
+        {.15f, 160, .15f, 320, {0x00, 0x2d, 0x40, 0x4b}, "a middling one"},
+        {.007843f, 160, 0, 320, {0x00, 0x01, 0xc0, 0x40}, "an odd code in the low band"}};
+    for (size_t i = 0; i < COUNT(hd); i++) {
+        uint8_t got[4];
+        rumble_hd_encode(hd[i].low, hd[i].low_hz, hd[i].high, hd[i].high_hz, got);
+        CHECK(!memcmp(got, hd[i].bytes, 4), "HD rumble, %s: %02x %02x %02x %02x", hd[i].what, got[0], got[1], got[2], got[3]);
+    }
+}
+
+// ---- keyboard, mouse and gamepad
+
+static const char *const layouts[PAD_LAYOUT_COUNT] = {"nintendo", "xbox", "western"};
+static int action_id(const char *name) {
+    for (int a = 0; a < ACTION_COUNT; a++)
+        if (is(input_action_name(a), name)) return a;
+    CHECK(0, "%s is no action", name);
+    return 0;
+}
+
+// A play with the bindings, a step on each line. After " = " stands what must come of it, "-" for nothing.
+//   reset                       the defaults
+//   set ACTION LIST             the setting bind_ACTION, as the game reads it at start; without LIST: gone
+//   bind ACTION LIST            a bind_ line that must be good
+//   keys KEY... = WHAT          these keys are down: buttons, SHAKE, and the sticks as L(x,y) and R(x,y)
+//   pads LAYOUT PAD... = WHAT   the same for a gamepad
+//   key ACTION SLOT KEY = WHO   the menu gives an action a key; WHO lost it
+//   pad ACTION LAYOUT PAD = WHO
+//   keysof ACTION = KEY...      padsof ACTION LAYOUT = PAD...      line ACTION = the bind_ line the menu writes
+static const char bindings[] =
+    "reset\n"
+    "keys = -\n"
+    "keys mouse_l = Y\nkeys mouse_r z = ZL\nkeys t = Y\n"
+    "keys x tab m lctrl 3 = LCLICK ZR PLUS MINUS RIGHT\n"
+    "keys g = SHAKE\n"
+    "keys w = L(0,32767)\nkeys w a = L(-23170,23170)\nkeys w a s d = -\nkeys left = R(-32767,0)\n"
+    "set X key:t\n"
+    "keys t = X\nkeys mouse_l = Y\n"   // T leaves the defaults of Y, which keeps the mouse
+    "set X\n"
+    // the face buttons in each layout; the others are the same in all
+    "pads nintendo south north = B X\npads xbox south north = A Y\npads western south north = A X\npads western east = B\npads western west = Y\n"
+    "pads xbox start zr = ZR PLUS\n"
+    "bind A pad:west\n"
+    "pads xbox west = A X\npads xbox south = -\n"
+    "reset\n"
+    // buttons that no Switch button has by default
+    "pads xbox rpaddle1 touchpad capture = -\npads nintendo rpaddle1 touchpad capture = -\n"
+    "bind ZL pad:default, pad:rpaddle1\npads nintendo rpaddle1 = ZL\npads nintendo zl = ZL\n"
+    "bind MINUS pad:default, pad:touchpad\npads xbox touchpad = MINUS\npads xbox back = MINUS\n"
+    "bind MINUS pad:default, pad:capture\npads nintendo capture = MINUS\npads nintendo back = MINUS\npads xbox capture = MINUS\n"
+    "reset\n"
+    "bind LSTICK_UP key:i, pad:south\n"   // a stick's direction takes keys and passes over the button
+    "keys i = L(0,32767)\nkeys w = -\npads nintendo south = B\npadsof LSTICK_UP nintendo = -\n"
+    "bind A key:default, pad:north\n"
+    "keys e = A\npads xbox north = A Y\n"
+    "bind B key:j, pad:default\n"
+    "pads xbox east = B\npads nintendo south = B\n"
+    // the menu's changes to keys
+    "reset\n"
+    "line ZR = \n"
+    "key A 0 f = ZR\nline A = key:f, pad:default\nline ZR = key:x, pad:default\n"
+    "key ZL 1 - = -\nkeysof ZL = mouse_r\n"
+    "key LSTICK_UP 0 - = -\nline LSTICK_UP = none\n"
+    "reset\n"
+    "key ZL 0 - = -\nkeysof ZL = z\n"
+    "key ZR 1 f = -\nkeysof ZR = f\n"   // the first key again as the second: once is enough
+    "key Y 0 mouse_l = -\nkeysof Y = mouse_l t\n"   // the key it has already: the second one stays
+    "bind A key:u, key:e, pad:default\nbind B key:u, key:lshift, pad:default\nbind X key:u, key:space, pad:default\n"
+    "key Y 0 u = X\nkeys u = Y\nkeysof A = e\nkeysof B = lshift\nkeysof X = space\n"
+    // and to the gamepad: a face button swaps, and the swap follows into the other layouts
+    "reset\n"
+    "pad X xbox south = A\n"
+    "padsof A xbox = west\npadsof X nintendo = east\npadsof A nintendo = north\npadsof B nintendo = south\npadsof Y nintendo = west\n"
+    "line X = key:default, pad:face_a\nline A = key:default, pad:face_x\nline B = \n"
+    "pad X xbox west = A\nline A = \npadsof A nintendo = east\n"   // back again
+    "reset\n"
+    "bind X key:default, pad:face_a\nbind A key:default, pad:face_x\n"   // those lines, read
+    "padsof A xbox = west\npadsof X xbox = south\npadsof X nintendo = east\npadsof A nintendo = north\npadsof X western = south\npadsof A western = north\n"
+    "padsof B nintendo = south\npadsof B xbox = east\npadsof Y western = west\n"
+    "reset\n"
+    "pad Y nintendo rpaddle1 = -\n"
+    "padsof Y xbox = rpaddle1\npadsof A xbox = south\npadsof A nintendo = east\nline Y = key:default, pad:rpaddle1\n"
+    "reset\n"
+    "pad X western south = A\n"
+    "padsof X nintendo = east\npadsof X xbox = south\npadsof A western = north\npadsof A xbox = west\nline X = key:default, pad:face_a\n"
+    "reset\n"
+    "bind Y pad:west\nline Y = pad:west\npadsof Y xbox = west\n"
+    "pad X nintendo north = -\npadsof Y xbox = north\n"   // all as Nintendo has it again, so all layouts are at their defaults
+    "reset\n";
+
+static void add_word(char *out, const char *word) { strcat(strcat(out, *out ? " " : ""), word); }
+
+static void add_buttons(char *out, uint64_t bits) {
+    for (int a = 0; a < B_SL_LEFT; a++)
+        if (bits >> a & 1) add_word(out, input_action_name(a));
+}
+
+// Does one step and writes what came of it, "" for a step without an outcome.
+static void step(char *text, char *out) {
+    char *w[12] = {0}, name[64], *rest = NULL;
+    uint8_t keys[KEY_COUNT] = {0}, pads[PAD_COUNT] = {0}, ids[INPUT_BINDING_MAX];
+    int n = 0;
+    if (!strncmp(text, "set ", 4) || !strncmp(text, "bind ", 5)) {   // the list is one word
+        rest = strchr(strchr(text, ' ') + 1, ' ');
+        if (rest) *rest++ = 0;
+    }
+    for (char *t = strtok(text, " "); t && n < 12; t = strtok(NULL, " ")) w[n++] = t;
+    int layout = 0, lost = -2, at = is(w[0], "pads") ? 1 : 2;
+    if (is(w[0], "pads") || is(w[0], "pad") || is(w[0], "padsof"))
+        while (layout < PAD_LAYOUT_COUNT - 1 && !is(layouts[layout], w[at])) layout++;
+    if (is(w[0], "reset")) input_map_reset();
+    else if (is(w[0], "set")) snprintf(name, sizeof name, "TOTK_BIND_%s", w[1]), plat_setenv(name, rest), input_map_configure();
+    else if (is(w[0], "bind")) CHECK(input_map_bind(w[1], rest) == 1, "bind %s %s is refused", w[1], rest);
+    else if (is(w[0], "keys")) {
+        int32_t s[2];
+        for (int i = 1; i < n; i++) keys[input_key_id(w[i])] = 1;
+        add_buttons(out, input_map_buttons(keys));
+        if (input_map_held(keys, B_SHAKE)) add_word(out, "SHAKE");
+        for (int i = 0; i < 2; i++) {
+            input_map_stick(keys, i, s);
+            snprintf(name, sizeof name, "%c(%d,%d)", "LR"[i], (int)s[0], (int)s[1]);
+            if (s[0] || s[1]) add_word(out, name);
+        }
+    } else if (is(w[0], "pads")) {
+        for (int i = 2; i < n; i++) pads[input_pad_id(w[i])] = 1;
+        add_buttons(out, input_map_pad_buttons(pads, layout));
+    } else if (is(w[0], "key")) lost = input_map_set_key(&input_map, action_id(w[1]), atoi(w[2]), input_key_id(w[3]));
+    else if (is(w[0], "pad")) lost = input_map_set_pad(&input_map, action_id(w[1]), layout, input_pad_id(w[3]));
+    else if (is(w[0], "keysof"))
+        for (int i = 0, k = input_map_keys_of(&input_map, action_id(w[1]), ids, INPUT_BINDING_MAX); i < k; i++) add_word(out, input_key_name(ids[i]));
+    else if (is(w[0], "padsof"))
+        for (int i = 0, k = input_map_pads_of(&input_map, action_id(w[1]), layout, ids, INPUT_BINDING_MAX); i < k; i++) add_word(out, input_pad_name(ids[i]));
+    else if (is(w[0], "line")) input_map_line(&input_map, action_id(w[1]), out, 512);
+    else CHECK(0, "no step is called %s", w[0]);
+    if (lost >= 0) add_word(out, input_action_name(lost));
+}
+
+static void probe_bindings(void) {
+    for (const char *p = bindings; *p;) {
+        char text[256], shown[256], out[512] = "";
+        size_t n = strcspn(p, "\n");
+        snprintf(text, sizeof text, "%.*s", (int)n, p);
+        snprintf(shown, sizeof shown, "%s", text);
+        p += n + 1;
+        char *want = strstr(text, " = ");
+        if (want) *want = 0, want += 3;
+        step(text, out);
+        CHECK(!want || is(out, is(want, "-") ? "" : want), "bindings, \"%s\": '%s'", shown, out);
+    }
+
+    // A line as long as the player likes: every key of it survives the menu's writing and the next start
+    char list[INPUT_BINDING_TEXT_MAX], line[INPUT_BINDING_TEXT_MAX];
+    for (int spaced = 0; spaced < 2; spaced++) {
+        size_t n = 0;
+        for (int k = KEY_A; k < KEY_COUNT; k++) n += (size_t)snprintf(list + n, sizeof list - n, "key:%s%s", input_key_name(k), spaced ? ", " : ",");
+        snprintf(list + n, sizeof list - n, "pad:default");
+        cfg_set("TOTK_BIND_A", list);
+        input_map_configure();
+        input_map_set_pad(&input_map, B_B, PAD_LAYOUT_NINTENDO, PAD_RPADDLE1);   // a change to another action
+        input_map_line(&input_map, B_A, line, sizeof line);
+        cfg_set("TOTK_BIND_A", line);
+        input_map_configure();
+        uint8_t keys[INPUT_BINDING_MAX], pads[8];
+        int got = input_map_keys_of(&input_map, B_A, keys, INPUT_BINDING_MAX), right = got == KEY_COUNT - KEY_A;
+        for (int i = 0; i < got; i++) right &= keys[i] == KEY_A + i;
+        CHECK(right, "a line with every key keeps %d of %d", got, KEY_COUNT - KEY_A);
+        for (int l = 0; l < PAD_LAYOUT_COUNT; l++)
+            CHECK(input_map_pads_of(&input_map, B_A, l, pads, 8) == 1 && pads[0] == (l ? PAD_SOUTH : PAD_EAST), "and A's button in %s", layouts[l]);
+    }
+    CHECK(!strcmp(line, list), "the menu writes a line with a blank after each comma");
+    struct { char before, text[8], after; } room = {'<', "Q", '>'};
+    input_map_line(&input_map, B_A, NULL, 0);
+    input_map_line(&input_map, B_A, room.text, 0);
+    CHECK(room.text[0] == 'Q', "a line without room writes nothing");
+    input_map_line(&input_map, B_A, room.text, sizeof room.text);
+    CHECK(room.before == '<' && room.after == '>' && !room.text[7] && !strncmp(room.text, line, 7), "a line stops at the end of its room");
+    cfg_load(ini);
+    input_map_reset();
+    CHECK(input_pad_id("face_a") == PAD_NONE, "face_a is no button of its own");
+    CHECK(input_pad_combo("TEST", "capture") == 1u << PAD_CAPTURE && input_pad_combo("TEST", "guide") == 1u << PAD_GUIDE &&
+              input_pad_combo("TEST", "home") == 1u << PAD_GUIDE && input_pad_combo("TEST", "capture+l") == (1u << PAD_CAPTURE | 1u << PAD_L),
+          "gamepad combinations by name");
+}
+
+static int in_circle(const int32_t s[2]) { return (int64_t)s[0] * s[0] + (int64_t)s[1] * s[1] <= 32768ll * 32768; }
+
+static void probe_sticks(void) {
+    // Mouse counts in a time, at a sensitivity
+    static const struct { int dx, dy; double seconds; float sens; int x, y; } mouse[] = {
+        {30, 0, 1. / 60, 1, 19660, 0}, {0, -10, 1. / 60, 1, 0, 6553}, {30, 0, 1. / 30, 1, 9830, 0}, {15, 0, 1. / 60, 2, 19660, 0}, {30, 0, 1. / 60, 0, 0, 0}};
+    int32_t s[2];
+    for (size_t i = 0; i < COUNT(mouse); i++) {
+        input_mouse_stick(mouse[i].dx, mouse[i].dy, mouse[i].seconds, mouse[i].sens, s);
+        CHECK(abs(s[0] - mouse[i].x) <= 1 && abs(s[1] - mouse[i].y) <= 1, "the mouse by %d,%d gives %d,%d", mouse[i].dx, mouse[i].dy, (int)s[0], (int)s[1]);
+    }
+    input_mouse_stick(1000, 1000, 1. / 60, 1, s);
+    CHECK(in_circle(s) && s[0] > 23000 && s[1] < -23000, "a fast mouse stays in the stick's circle");
+
+    static const struct { int x, y; float dead; int to_x, to_y, off; } stick[] = {
+        {3000, -2000, .15f, 0, 0, 0}, {4000, -3000, 0, 4000, -3000, 0}, {32767, 0, .15f, 32767, 0, 0}, {0, 16384, .2f, 0, 12288, 3}, {-32768, -32768, .15f, -23170, -23170, 2}};
+    for (size_t i = 0; i < COUNT(stick); i++) {
+        input_pad_stick(stick[i].x, stick[i].y, stick[i].dead, s);
+        CHECK(abs(s[0] - stick[i].to_x) <= stick[i].off && abs(s[1] - stick[i].to_y) <= stick[i].off && in_circle(s), "a stick at %d,%d with %g dead gives %d,%d",
+              stick[i].x, stick[i].y, stick[i].dead, (int)s[0], (int)s[1]);
+    }
+    CHECK(fabs(input_stick_percent(32767, 0) - 100) < .01 && !input_stick_percent(0, 0) && fabs(input_stick_percent(3000, -4000) - 500000. / 32767) < 1e-9,
+          "a stick's way in percent");
+
+    // Both sticks take stick_deadzone, and each its own over that, up to 50 %
+    static const struct { const char *both, *left, *right; float l, r; } dead[] = {{"12", NULL, NULL, .12f, .12f}, {"12", NULL, "20", .12f, .2f}, {"12", "80", "20", .5f, .2f}};
+    static const char *const names[] = {"TOTK_STICK_DEADZONE", "TOTK_LSTICK_DEADZONE", "TOTK_RSTICK_DEADZONE"};
+    for (size_t i = 0; i < COUNT(dead); i++) {
+        plat_setenv(names[0], dead[i].both), plat_setenv(names[1], dead[i].left), plat_setenv(names[2], dead[i].right);
+        CHECK(fabsf(input_pad_deadzone(0) - dead[i].l) < 1e-6f && fabsf(input_pad_deadzone(1) - dead[i].r) < 1e-6f, "dead zones %d: %g and %g", (int)i,
+              input_pad_deadzone(0), input_pad_deadzone(1));
+    }
+    for (int i = 0; i < 3; i++) plat_setenv(names[i], NULL);
+}
+
+// ---- which layout, which prompts
+
+static void probe_prompts(void) {
+    static const struct { const char *set; int labelled_a, layout; } layout[] = {
+        {"auto", 1, PAD_LAYOUT_NINTENDO}, {NULL, 0, PAD_LAYOUT_XBOX}, {"Xbox", 1, PAD_LAYOUT_XBOX}, {"nintendo", 0, PAD_LAYOUT_NINTENDO},
+        {"xbox_prompts", 0, PAD_LAYOUT_NINTENDO}, {"Xbox_Prompts", 1, PAD_LAYOUT_NINTENDO}, {"western", 1, PAD_LAYOUT_WESTERN}, {"Western", 0, PAD_LAYOUT_WESTERN}};
+    for (size_t i = 0; i < COUNT(layout); i++)
+        CHECK(input_pad_layout_pick(layout[i].set, layout[i].labelled_a) == layout[i].layout, "pad_layout = %s", layout[i].set ? layout[i].set : "(unset)");
+    // Behind other windows the gamepad plays on, except under Steam, whose overlay needs it
+    static const struct { const char *set; int steam, on; } background[] = {{"auto", 0, 1}, {"auto", 1, 0}, {NULL, 0, 1}, {NULL, 1, 0}, {"1", 1, 1}, {"0", 0, 0}};
+    for (size_t i = 0; i < COUNT(background); i++)
+        CHECK(!input_pad_background_pick(background[i].set, background[i].steam) == !background[i].on, "pad_background, case %d", (int)i);
+
+    static const struct { const char *set, *layout; int prompts; const char *folder; } prompts[] = {
+        {NULL, "auto", PROMPTS_NINTENDO, NULL}, {"", "xbox", PROMPTS_NINTENDO, NULL}, {"nintendo", "xbox", PROMPTS_NINTENDO, NULL},
+        {"nintendo", "nintendo", PROMPTS_NINTENDO, NULL}, {"nintendo", "xbox_prompts", PROMPTS_NINTENDO, NULL},
+        {"Xbox", "nintendo", PROMPTS_XBOX, "romfs-patches-xbox"}, {NULL, "xbox_prompts", PROMPTS_XBOX, "romfs-patches-xbox"},
+        {"xbox", "xbox", PROMPTS_XBOX, "romfs-patches-xbox-label"}, {"xbox", "auto", PROMPTS_XBOX, "romfs-patches-xbox-label"},
+        {"xbox", NULL, PROMPTS_XBOX, "romfs-patches-xbox-label"}, {"xbox", "western", PROMPTS_XBOX, "romfs-patches-xbox-western"},
+        {"PlayStation", "nintendo", PROMPTS_PLAYSTATION, "romfs-patches-playstation"}, {"ps", "auto", PROMPTS_PLAYSTATION, "romfs-patches-playstation-xbox"},
+        {"playstation", "xbox", PROMPTS_PLAYSTATION, "romfs-patches-playstation-xbox"}, {"playstation", NULL, PROMPTS_PLAYSTATION, "romfs-patches-playstation-xbox"},
+        {"playstation", "xbox_prompts", PROMPTS_PLAYSTATION, "romfs-patches-playstation"}, {"playstation", "western", PROMPTS_PLAYSTATION, "romfs-patches-playstation-western"},
+        {"PC", "nintendo", PROMPTS_PC, "romfs-patches-pc"}, {"pc", "xbox_prompts", PROMPTS_PC, "romfs-patches-pc"}, {"pc", "xbox", PROMPTS_PC, "romfs-patches-pc"},
+        {"pc", NULL, PROMPTS_PC, "romfs-patches-pc"}};
+    for (size_t i = 0; i < COUNT(prompts); i++) {
+        const char *in = prompts[i].layout;
+        int p = input_prompts_pick(prompts[i].set, in);
+        CHECK(p == prompts[i].prompts, "prompts = %s is taken for %d", prompts[i].set ? prompts[i].set : "(unset)", p);
+        expect("a prompts folder", input_prompts_folder(prompts[i].prompts, in), prompts[i].folder);
+        // The two folders without an addition show A on the right button, so they belong to the layouts that have it there
+        if (p != PROMPTS_XBOX && p != PROMPTS_PLAYSTATION) continue;
+        int a_right = input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_EAST] = 1}, input_pad_layout_pick(in, 0)) == 1u << B_A;
+        CHECK(a_right == (is(prompts[i].folder, "romfs-patches-xbox") || is(prompts[i].folder, "romfs-patches-playstation")), "%s and where A is", prompts[i].folder);
+    }
+}
+
+// ---- screens of other shapes and their folders (rom_folders.c rom_shaped, romfs_folders_missing)
+
+static void shaped_folder(const char *name, int there) {
+    char path[1300];
+    snprintf(path, sizeof path, "%scfg-probe-shapes/%s", folder, name);
+    if (there) plat_file_mkdir_p(path);
+    strcat(path, "/manifest.tsv");
+    if (there) CHECK(plat_file_write(path, "#\n", 2), "cannot write %s", path);
+    else plat_file_delete(path);
+}
+
+static void probe_shapes(void) {
+    static const unsigned shapes[][4] = {   // a screen and the size whose folder it takes, 0 for none
+        {5120, 2160, 2560, 1080}, {3440, 1440, 3440, 1440}, {1920, 800, 3840, 1600}, {2560, 1600, 1280, 800}, {3000, 2000, 1920, 1280}, {5120, 1440, 3840, 1080},
+        {7680, 2160, 3840, 1080}, {1024, 768, 1440, 1080}, {2048, 1536, 1440, 1080}, {3120, 1440, 2340, 1080}, {2560, 1200, 2560, 1200}, {2000, 1080, 2000, 1080},
+        {1920, 1080, 0, 0}, {2560, 1440, 0, 0}, {1280, 1024, 0, 0}, {1080, 1920, 0, 0}, {7680, 1440, 0, 0}};
+    for (size_t i = 0; i < COUNT(shapes); i++) {
+        unsigned got[2] = {0, 0};
+        CHECK(cfg_shape_size(shapes[i][0], shapes[i][1], got) == (shapes[i][2] != 0) && got[0] == shapes[i][2] && got[1] == shapes[i][3],
+              "a %ux%u screen takes %ux%u", shapes[i][0], shapes[i][1], got[0], got[1]);
+    }
+
+    enum { PROMPTS = ROMFS_NEED_PROMPTS, LAYOUT = ROMFS_NEED_LAYOUT, SHAPED = ROMFS_NEED_SHAPED_PROMPTS };
+    static const char *const made[] = {"romfs-patches-2560x1080", "romfs-patches-xbox-5120x2160"};   // an older setup made the second
+    static const char *const capped[] = {"romfs-patches-2560x1080-hud16x9", "romfs-patches-xbox-2560x1080-hud16x9", "romfs-patches-3840x1080-hud21x9"};
+    static const char xbox[] = "romfs-patches-xbox", ps[] = "romfs-patches-playstation", pc[] = "romfs-patches-pc";
+    char path[1300];
+    snprintf(path, sizeof path, "%scfg-probe-shapes/romfs-index.bin", folder);
+    plat_setenv("TOTK_ROMFS_INDEX", path), plat_setenv("TOTK_HUD_WIDTH", NULL), plat_setenv("TOTK_ROMFS_PATCHES", NULL);
+    for (size_t i = 0; i < COUNT(made); i++) shaped_folder(made[i], 1);
+    for (size_t i = 0; i < COUNT(capped); i++) shaped_folder(capped[i], 0);
+    shaped_folder(ps, 0);
+
+    cfg_set("TOTK_HUD_WIDTH", "full");
+    CHECK(romfs_shaped_ready(2560, 1080) && romfs_shaped_ready(5120, 2160) && !romfs_shaped_ready(3440, 1440), "one layout folder serves its shape");
+    CHECK(romfs_shaped_prompts_ready(xbox, 5120, 2160) && !romfs_shaped_prompts_ready(xbox, 2560, 1080) && !romfs_shaped_prompts_ready(pc, 5120, 2160),
+          "a folder of a size that does not stand for a shape serves that size");
+    // What is missing: steps in order, each with the HUD's width, the folder to make before it, a size, prompts and the answer
+    static const struct { const char *hud, *make; unsigned w, h; const char *prompts; int need; } steps[] = {
+        {"16:9", NULL, 5120, 2160, NULL, LAYOUT},
+        {"16:9", "romfs-patches-2560x1080-hud16x9", 5120, 2160, NULL, 0},
+        {"16:9", "romfs-patches-xbox-2560x1080-hud16x9", 5120, 2160, xbox, PROMPTS},
+        {"16:9", "romfs-patches-3840x1080-hud21x9", 5120, 2160, pc, PROMPTS | SHAPED},
+        {"21:9", NULL, 5120, 2160, NULL, LAYOUT}, {"21:9", NULL, 5120, 1440, NULL, 0},
+        {"21:9", NULL, 1920, 1080, NULL, 0}, {"21:9", NULL, 1920, 1080, ps, PROMPTS}, {"21:9", NULL, 2560, 1440, ps, PROMPTS},
+        {"21:9", ps, 1920, 1080, ps, 0}, {"21:9", NULL, 5120, 2160, ps, LAYOUT | SHAPED}};
+    for (size_t i = 0; i < COUNT(steps); i++) {
+        cfg_set("TOTK_HUD_WIDTH", steps[i].hud);
+        if (steps[i].make) shaped_folder(steps[i].make, 1);
+        int need = romfs_folders_missing(steps[i].w, steps[i].h, steps[i].prompts);
+        CHECK(need == steps[i].need, "missing folders, step %d: %d and not %d", (int)i, need, steps[i].need);
+        CHECK(i || romfs_shaped_ready(5120, 2160), "a layout with a full HUD allows a wide picture until the asked one is there");
+    }
+    cfg_set("TOTK_HUD_WIDTH", "full");
+    CHECK(!romfs_shaped_ready(5120, 1440), "a full HUD does not take a narrower one's folder");
+    cfg_set("TOTK_HUD_WIDTH", "21:9");
+    plat_setenv("TOTK_ROMFS_PATCHES", "0");
+    CHECK(!romfs_folders_missing(5120, 2160, NULL) && !romfs_folders_missing(1920, 1080, pc), "folders that the player names are never missing");
+    plat_setenv("TOTK_ROMFS_PATCHES", NULL);
+    CHECK(!romfs_folders_can_prepare() && !romfs_folders_prepare(5120, 2160, pc), "without the setup's tools nothing starts");
+    for (size_t i = 0; i < COUNT(made); i++) shaped_folder(made[i], 0);
+    for (size_t i = 0; i < COUNT(capped); i++) shaped_folder(capped[i], 0);
+    shaped_folder(ps, 0);
+    plat_setenv("TOTK_ROMFS_INDEX", NULL);
+}
+
+// ---- look presets
 
 // Runs the switching for ms, a step every few milliseconds as the presents do.
 static void look_run(int ms) {
@@ -57,16 +597,16 @@ static int look_probe(void) {
     look_preview_set(2 + LOOK_DAY);
     look_run(700);
     unsigned set_version = cfg_set_version();
-    CHECK(cfg_int("TOTK_FOG") == 200 && EQ(cfg_value("TOTK_COLOR_CURVE"), "agx"), "look: preset a is in effect");
+    CHECK(cfg_int("TOTK_FOG") == 200 && is(cfg_value("TOTK_COLOR_CURVE"), "agx"), "look: preset a is in effect");
     CHECK(cfg_int("TOTK_COLOR_VIGNETTE") == 0, "look: a setting the file leaves out is at its default");
     CHECK(cfg_int("TOTK_COLOR_SDR_CONTRAST") == 130, "look: a former name in a file");
     CHECK(cfg_overlaid("TOTK_COLOR_SDR_SATURATION") && cfg_int("TOTK_COLOR_SDR_SATURATION") == 100,
           "look: a default covers a value under the former name");
     CHECK(cfg_int("TOTK_SUN_SHAFTS") == 100, "look: a number past the range is held to it");
-    CHECK(EQ(cfg_value("TOTK_COLOR_LUT"), "none") && EQ(cfg_value("TOTK_GTAO_QUALITY"), "off"),
+    CHECK(is(cfg_value("TOTK_COLOR_LUT"), "none") && is(cfg_value("TOTK_GTAO_QUALITY"), "off"),
           "look: a path and a value outside the list are refused");
-    CHECK(EQ(cfg_value("TOTK_WORLD_WEATHER"), "game"), "look: weather only when asked for");
-    CHECK(EQ(cfg_get("TOTK_FOG"), "50") && EQ(cfg_stored("TOTK_COLOR_VIGNETTE"), "30"), "look: the settings stay");
+    CHECK(is(cfg_value("TOTK_WORLD_WEATHER"), "game"), "look: weather only when asked for");
+    CHECK(is(cfg_get("TOTK_FOG"), "50") && is(cfg_stored("TOTK_COLOR_VIGNETTE"), "30"), "look: the settings stay");
 
     look_preview_set(2 + LOOK_NIGHT);
     int mid = 0, steps = 0, switches = 0, hue_ok = 1, last = 200;
@@ -113,868 +653,29 @@ static int look_probe(void) {
     return added;
 }
 
+static void forget_variable(const char *key, const char *value, int from_env, void *unused) {
+    char name[96];
+    (void)value, (void)unused;
+    snprintf(name, sizeof name, "TOTK_%s", key);
+    if (from_env) plat_setenv(name, NULL);
+}
+
 int probe_cfg(void) {
-    char path[1024];
-    if (!plat_exe_path(path, sizeof path)) return 1;
-    char *cut = plat_last_sep(path);
+    char *cut = plat_exe_path(folder, sizeof folder) ? plat_last_sep(folder) : NULL;
     if (!cut) return 1;
-    strcpy(cut + 1, "cfg-probe.ini");
-    static const char ini[] =
-        "\xEF\xBB\xBF# comment\r\n"
-        "; another comment\r\n"
-        "[frame rate]\r\n"
-        "  fps60 = 0  \r\n"
-        "Realtime=0\r\n"
-        "[Display]\r\n"
-        "GPU_name = \"My GPU 1\"\r\n"
-        "TOTK_Locale = de-DE\r\n"
-        "lang =\r\n"
-        "trace = a\r\n"
-        "trace = b\r\n"
-        "no_such_setting = 1\r\n"
-        "no equals sign\r\n"
-        "last = no newline at the end";
-    plat_setenv("TOTK_LOCALE", NULL);
-    plat_setenv("TOTK_FPS60", NULL);
-    CHECK(plat_file_write(path, ini, sizeof ini - 1), "write the probe ini");
-    CHECK(cfg_load(path) == 1, "load the probe ini");
-    CHECK(EQ(cfg_get("TOTK_FPS60"), "0"), "value read, whitespace trimmed, lower-case key");
-    CHECK(EQ(cfg_get("TOTK_REALTIME"), "0"), "key without spaces, mixed case");
-    CHECK(EQ(cfg_get("TOTK_GPU_NAME"), "My GPU 1"), "quoted value, section ignored");
-    CHECK(EQ(cfg_get("TOTK_LOCALE"), "de-DE"), "TOTK_ prefix accepted in the file");
-    CHECK(cfg_get("TOTK_LANG") == NULL, "empty value is unset");
-    CHECK(EQ(cfg_get("TOTK_TRACE"), "b"), "later line wins");
-    CHECK(cfg_get("TOTK_CLOTH_REALTIME") == NULL, "absent key is NULL");
-    CHECK(cfg_get("TOTK_comment") == NULL, "comment is not a key");
-    CHECK(EQ(cfg_get("TOTK_NO_SUCH_SETTING"), "1"), "unknown key is still readable");
-    plat_setenv("TOTK_FPS60", "1");
-    CHECK(EQ(cfg_get("TOTK_FPS60"), "1"), "environment overrides the file");
-    plat_setenv("TOTK_FPS60", NULL);
-    CHECK(EQ(cfg_get("TOTK_FPS60"), "0"), "file value returns when the variable is removed");
-    // online co-op: only a build for testing it (RT_ONLINE) lets a setting or the environment turn it on
-    plat_setenv("TOTK_ONLINE_TAB", "1");
-    plat_setenv("TOTK_COOP", "host:5578");
-    CHECK(cfg_online() == (RT_ONLINE && RT_V143), "online_tab = 1 offers online co-op only in a build for testing it");
-    CHECK(RT_ONLINE ? EQ(cfg_get("TOTK_COOP"), "host:5578") : !cfg_get("TOTK_COOP"), "TOTK_COOP likewise");
-    plat_setenv("TOTK_COOP", NULL);
-    plat_setenv("TOTK_COOP_MODE", "host");
-    CHECK(!cfg_get("TOTK_COOP") == !cfg_online(), "coop_mode likewise");
-    plat_setenv("TOTK_COOP_MODE", NULL);
-    plat_setenv("TOTK_ONLINE_TAB", NULL);
-    plat_file_delete(path);
-    CHECK(cfg_load(path) == 0, "missing file is not an error");
-    CHECK(cfg_get("TOTK_FPS60") == NULL, "missing file leaves no keys");
-
-    // cfg_set / cfg_save: only changed lines move, comments stay, a missing key goes under its section
-    static const char before[] =
-        "\xEF\xBB\xBF# my settings\r\n"
-        "[frame rate]\r\n"
-        "  FPS60 = 1\r\n"
-        "; keep this\r\n"
-        "\r\n"
-        "[input]\r\n"
-        "# Gamepad motion controls (0 = off) and vibration (0 = off).\r\n"
-        "# motion = 1\r\n"
-        "# rumble = 1\r\n"
-        "rumble_curve = 0.6\r\n"
-        "\r\n"
-        "[files]\r\n"
-        "romfs_mods = C:\\mods";
-    static const char after[] =
-        "\xEF\xBB\xBF# my settings\r\n"
-        "[frame rate]\r\n"
-        "  FPS60 = 0\r\n"
-        "; keep this\r\n"
-        "\r\n"
-        "[input]\r\n"
-        "# Gamepad motion controls (0 = off) and vibration (0 = off).\r\n"
-        "# motion = 1\r\n"
-        "motion = 0\r\n"
-        "# rumble = 1\r\n"
-        "rumble_curve = 0.6\r\n"
-        "rumble_strength = 80\r\n"
-        "\r\n"
-        "[files]\r\n"
-        "romfs_mods = C:\\mods\r\n"
-        "\r\n"
-        "[audio]\r\n"
-        "volume = 40\r\n";
-    plat_setenv("TOTK_MOTION", NULL);
-    plat_setenv("TOTK_VOLUME", NULL);
-    plat_setenv("TOTK_RUMBLE_STRENGTH", NULL);
-    CHECK(plat_file_write(path, before, sizeof before - 1), "write the save ini");
-    CHECK(cfg_load(path) == 1, "load the save ini");
-    unsigned v0 = cfg_version();
-    cfg_set("TOTK_FPS60", "0");
-    cfg_set("TOTK_MOTION", "0");
-    cfg_set("TOTK_RUMBLE_STRENGTH", "80");
-    cfg_set("TOTK_VOLUME", "40");
-    CHECK(cfg_version() == v0 + 4, "cfg_set bumps the version");
-    CHECK(EQ(cfg_get("TOTK_FPS60"), "0") && EQ(cfg_get("TOTK_VOLUME"), "40"), "cfg_set values are read back at once");
-    CHECK(cfg_save_to(path) == 1, "cfg_save_to writes");
-    uint64_t got_n = 0;
-    uint8_t *got = plat_file_read(path, &got_n);
-    CHECK(got && got_n == sizeof after - 1 && !memcmp(got, after, got_n),
-          "saved file: changed line replaced, comments kept, missing keys under their sections");
-    if (got && (got_n != sizeof after - 1 || memcmp(got, after, got_n))) fprintf(stderr, "---- saved:\n%s\n----\n", got);
-    free(got);
-    CHECK(cfg_save_to(path) == 1, "a save with nothing changed");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && got_n == sizeof after - 1 && !memcmp(got, after, got_n), "a save with nothing changed keeps the file");
-    free(got);
-    CHECK(cfg_load(path) == 1 && EQ(cfg_get("TOTK_FPS60"), "0") && EQ(cfg_get("TOTK_MOTION"), "0") &&
-          EQ(cfg_get("TOTK_RUMBLE_STRENGTH"), "80") && EQ(cfg_get("TOTK_VOLUME"), "40") &&
-          EQ(cfg_get("TOTK_ROMFS_MODS"), "C:\\mods"), "the saved file reads back");
-    const char *held = cfg_get("TOTK_VOLUME");
-    plat_setenv("TOTK_VOLUME", "70");
-    cfg_set("TOTK_VOLUME", "90");
-    CHECK(cfg_from_env("TOTK_VOLUME") && EQ(cfg_get("TOTK_VOLUME"), "70"), "environment wins over cfg_set");
-    CHECK(EQ(held, "40"), "a pointer cfg_get handed out stays valid after cfg_set");
-    plat_setenv("TOTK_VOLUME", NULL);
-    CHECK(!cfg_from_env("TOTK_VOLUME") && EQ(cfg_get("TOTK_VOLUME"), "90"), "cfg_set value returns without the variable");
-    plat_file_delete(path);
-    CHECK(cfg_save_to(path) == 1, "cfg_save_to creates a missing file");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && !strcmp((const char *)got, "[audio]\nvolume = 90\n"), "new file: the section and the key");
-    free(got);
-
-    // Defaults table: the menu's "default" marks and Reset
-    const CfgMeta *m = cfg_meta("FPS60");
-    CHECK(m && EQ(m->def, "1") && m->live, "meta: fps60 defaults to 1 and is live");
-    m = cfg_meta("ASYNC_PREEMPT");
-    CHECK(m && EQ(m->values, "0|1|2") && !m->live, "meta: async_preempt takes 0|1|2 and needs a restart");
-    m = cfg_meta("HUD_WIDTH");
-    CHECK(m && EQ(m->def, "full") && EQ(m->values, "full|21:9|16:9") && !m->live,
-          "meta: HUD width defaults to full and changes after restart");
-    m = cfg_meta("totk_vk_present");
-    CHECK(m && EQ(m->key, "VK_PRESENT") && EQ(m->values, "mailbox|fifo|immediate|adaptive") && m->live,
-          "meta: prefix and case are accepted");
-    m = cfg_meta("RUMBLE_STRENGTH");
-    CHECK(m && EQ(m->def, "130") && EQ(m->values, "0..300"), "meta: rumble strength 130 in 0..300");
-    m = cfg_meta("PERF_OVERLAY");
-    CHECK(m && EQ(m->def, "off") && EQ(m->values, "off|fps|full|pipeline") && m->live, "meta: perf_overlay is live, off by default");
-    m = cfg_meta("VERT_PLUS");
-    CHECK(m && EQ(m->def, "0") && m->live, "meta: vert_plus is live, off by default");
-    CHECK(cfg_meta("BIND_A") == NULL && cfg_meta("FPS_COUNTER") == NULL && cfg_meta("NO_SUCH") == NULL,
-          "meta: keys the menu does not show are NULL");
-
-    // cfg_reset: the key's active lines leave totk.ini, the commented example stays
-    static const char rbase[] = "[audio]\n# volume = 100\n[input]\nmotion = 0\n";
-    static const char *const vol[] = {"VOLUME"};
-    plat_setenv("TOTK_VOLUME", NULL);
-    // The setup also reads CR-only files. A change to the first key must not replace the whole file.
-    static const char cr[] = "volume = 10\r# keep\r[input]\rmotion = 1\r# rumble_strength = 50\r";
-    static const char cr_saved[] = "volume = 25\r# keep\r[input]\rmotion = 1\r# rumble_strength = 50\rrumble_strength = 60\r";
-    CHECK(plat_file_write(path, cr, sizeof cr - 1) && cfg_load(path), "load CR-only settings");
-    CHECK(EQ(cfg_get("TOTK_VOLUME"), "10") && EQ(cfg_get("TOTK_MOTION"), "1"), "CR separates keys");
-    cfg_set("TOTK_VOLUME", "25");
-    cfg_set("TOTK_RUMBLE_STRENGTH", "60");
-    CHECK(cfg_save_to(path), "save CR-only settings");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && got_n == sizeof cr_saved - 1 && !memcmp(got, cr_saved, got_n),
-          "CR-only replacement and insertion preserve other lines");
-    free(got);
-
-    static const char mixed[] = "\xEF\xBB\xBFvolume = 10\r\n[input]\nmotion = 1\rvolume = 20\n# keep\r\ntrace = b";
-    static const char reset[] = "\xEF\xBB\xBF[input]\nmotion = 0\r# keep\r\ntrace = b";
-    CHECK(plat_file_write(path, mixed, sizeof mixed - 1) && cfg_load(path), "load mixed line endings");
-    CHECK(EQ(cfg_get("TOTK_VOLUME"), "20"), "last duplicate after CR wins");
-    CHECK(cfg_reset(vol, 1) == 1, "reset duplicate keys across mixed endings");
-    cfg_set("TOTK_MOTION", "0");
-    CHECK(cfg_save_to(path), "save mixed line endings");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && got_n == sizeof reset - 1 && !memcmp(got, reset, got_n),
-          "reset keeps BOM, each line ending and unterminated last line");
-    free(got);
-    CHECK(cfg_load(path) && !cfg_get("TOTK_VOLUME") && EQ(cfg_get("TOTK_MOTION"), "0") &&
-          EQ(cfg_get("TOTK_TRACE"), "b"), "reload after a mixed-ending reset");
-
-    CHECK(plat_file_write(path, rbase, sizeof rbase - 1), "write the reset ini");
-    CHECK(cfg_load(path) == 1, "load the reset ini");
-    cfg_set("TOTK_VOLUME", "40");
-    CHECK(cfg_save_to(path) == 1 && cfg_last_save_ok(), "reset: volume saved");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && strstr((const char *)got, "\nvolume = 40\n"), "reset: the active line is in the file");
-    free(got);
-    unsigned v1 = cfg_version();
-    CHECK(cfg_reset(vol, 1) == 1, "reset: one key reset");
-    CHECK(cfg_version() > v1 && cfg_get("TOTK_VOLUME") == NULL, "reset: the value is gone in memory, the version moved");
-    CHECK(cfg_reset(vol, 1) == 0, "reset: a key already reset counts 0");
-    CHECK(cfg_save_to(path) == 1, "reset: save");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && got_n == sizeof rbase - 1 && !memcmp(got, rbase, got_n) && strstr((const char *)got, "# volume = 100"),
-          "reset: no active volume line, the commented example and the other keys stay");
-    if (got && (got_n != sizeof rbase - 1 || memcmp(got, rbase, got_n))) fprintf(stderr, "---- saved:\n%s\n----\n", got);
-    free(got);
-    cfg_set("TOTK_VOLUME", "55");
-    CHECK(cfg_reset(vol, 1) == 1 && cfg_get("TOTK_VOLUME") == NULL, "reset: a value set after a save resets too");
-    cfg_set("TOTK_VOLUME", "60");
-    CHECK(cfg_save_to(path) == 1 && EQ(cfg_get("TOTK_VOLUME"), "60"), "reset then set before the save: the set wins");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && strstr((const char *)got, "\nvolume = 60\n"), "reset then set: the new line is written");
-    free(got);
-
-    // an active line with an empty value has no entry in memory; Reset still removes it from the file
-    static const char rempty[] = "[audio]\n# volume = 100\nvolume =\n[input]\nmotion = 0\n";
-    CHECK(plat_file_write(path, rempty, sizeof rempty - 1) && cfg_load(path) == 1 && cfg_get("TOTK_VOLUME") == NULL,
-          "reset: load an ini with an empty value");
-    CHECK(cfg_reset(vol, 1) == 0 && cfg_save_to(path) == 1, "reset: an empty-valued key saves");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && got_n == sizeof rbase - 1 && !memcmp(got, rbase, got_n), "reset: the empty-valued line is gone");
-    free(got);
-    cfg_set("TOTK_VOLUME", "60");
-    CHECK(cfg_save_to(path) == 1, "reset: volume 60 again for the environment case");
-
-    // a key the environment sets is skipped and keeps its file line
-    CHECK(cfg_load(path) == 1 && EQ(cfg_get("TOTK_VOLUME"), "60"), "reset: reload");
-    plat_setenv("TOTK_VOLUME", "70");
-    CHECK(cfg_reset(vol, 1) == 0, "reset: an environment-set key is skipped");
-    plat_setenv("TOTK_VOLUME", NULL);
-    CHECK(EQ(cfg_get("TOTK_VOLUME"), "60"), "reset: the skipped key keeps its value");
-    CHECK(cfg_save_to(path) == 1, "reset: save after a skip");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && strstr((const char *)got, "\nvolume = 60\n"), "reset: the skipped key keeps its file line");
-    free(got);
-
-    // a failed save: the call fails, cfg_last_save_ok says so, the value stays set and a later save works
-    CHECK(cfg_last_save_ok() == 1, "save status: ok after a good save");
-    cfg_set("TOTK_VOLUME", "20");
-    char bad[1100];
-    snprintf(bad, sizeof bad, "%s", path);
-    strcpy(plat_last_sep(bad) + 1, "no-such-dir/cfg-probe.ini");
-    CHECK(cfg_save_to(bad) == 0 && cfg_last_save_ok() == 0 && EQ(cfg_get("TOTK_VOLUME"), "20"),
-          "save status: an unwritable path fails, the value stays");
-    cfg_set("TOTK_VOLUME", "21");
-    CHECK(plat_file_write(path, rbase, sizeof rbase - 1), "write the read-only ini");
-    CHECK(plat_file_set_readonly(path, 1), "set the file read-only");
-    CHECK(cfg_save_to(path) == 0 && cfg_last_save_ok() == 0 && EQ(cfg_get("TOTK_VOLUME"), "21"),
-          "save status: a read-only file fails, cfg_get returns the new value");
-    plat_file_set_readonly(path, 0);
-    CHECK(cfg_save_to(path) == 1 && cfg_last_save_ok() == 1, "save status: the retry after the failure works");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && strstr((const char *)got, "\nvolume = 21\n"), "save status: the retried save wrote the value");
-    free(got);
-    plat_file_delete(path);
-    cfg_load(path);
-    CHECK(rumble_motor(0, 0.6f, 1.3f) == 0 && rumble_motor(0.5f, 0.6f, 0) == 0, "rumble: zero amplitude or strength is silent");
-    CHECK(rumble_motor(1, 0.6f, 3) == 65535 && rumble_motor(5, 1, 1) == 65535, "rumble: saturates at 65535");
-    CHECK(rumble_motor(0.25f, 1, 1) > 16000 && rumble_motor(0.25f, 1, 1) < 16800, "rumble: curve 1, strength 100% is linear");
-    CHECK(rumble_motor(0.1f, 0.6f, 1.3f) > rumble_motor(0.1f, 1, 1.3f), "rumble: curve lifts weak values");
-    CHECK(rumble_motor(0.3f, 0.6f, 1.3f) > rumble_motor(0.3f, 0.6f, 1), "rumble: strength scales");
-    {   // Switch HD rumble bytes against the table in dekuNukem's Nintendo_Switch_Reverse_Engineering (rumble_data_table.md)
-        uint8_t hd[4];
-        rumble_hd_encode(0, 160, 0, 320, hd);
-        CHECK(hd[0] == 0x00 && hd[1] == 0x01 && hd[2] == 0x40 && hd[3] == 0x40, "hd rumble: silence is the neutral report");
-        rumble_hd_encode(1, 160, 1, 320, hd);
-        CHECK(hd[0] == 0x00 && hd[1] == 0xc9 && hd[2] == 0x40 && hd[3] == 0x72, "hd rumble: 1.0 at 160/320 Hz");
-        rumble_hd_encode(5, 160, 5, 320, hd);
-        CHECK(hd[1] == 0xc9 && hd[3] == 0x72, "hd rumble: amplitude stops at 1.0");
-        rumble_hd_encode(0.016720f, 41, 0.016720f, 1253, hd);   // k = 4: HA 0x08, LA 00 42; LF 0x01, HF 0x1fc
-        CHECK(hd[0] == 0xfc && hd[1] == 0x09 && hd[2] == 0x01 && hd[3] == 0x42, "hd rumble: low amplitude, band edges");
-        rumble_hd_encode(0.007843f, 160, 0, 320, hd);   // k = 1: LA 80 40, the odd code's bit in the frequency byte
-        CHECK(hd[2] == 0xc0 && hd[3] == 0x40 && hd[1] == 0x01, "hd rumble: odd low-band amplitude code");
-    }
-    // Keyboard and mouse bindings (input_map.c)
-    uint8_t dn[KEY_COUNT] = {0};
-    int32_t st[2];
-    CHECK(input_map_buttons(dn) == 0, "keys: nothing held, no buttons");
-    dn[KEY_MOUSE_L] = 1;
-    CHECK(input_map_buttons(dn) == 1ull << B_Y, "keys: left mouse button is Y");
-    dn[KEY_MOUSE_R] = dn[KEY_Z] = 1;
-    CHECK(input_map_buttons(dn) == (1ull << B_Y | 1ull << B_ZL), "keys: right mouse button and Z both press ZL");
-    memset(dn, 0, sizeof dn);
-    dn[KEY_T] = 1;
-    CHECK(input_map_buttons(dn) == 1ull << B_Y, "keys: T is Y too (the left button is A in the menus)");
-    plat_setenv("TOTK_BIND_X", "key:t");
-    input_map_configure();
-    CHECK(input_map_buttons(dn) == 1ull << B_X, "bind: bind_X = key:t takes T from Y's defaults");
-    dn[KEY_T] = 0, dn[KEY_MOUSE_L] = 1;
-    CHECK(input_map_buttons(dn) == 1ull << B_Y, "bind: Y keeps the left mouse button");
-    plat_setenv("TOTK_BIND_X", NULL);
-    input_map_reset();
-    memset(dn, 0, sizeof dn);
-    dn[KEY_X] = dn[KEY_TAB] = dn[KEY_M] = dn[KEY_LCTRL] = dn[KEY_3] = 1;
-    CHECK(input_map_buttons(dn) == (1ull << B_ZR | 1ull << B_PLUS | 1ull << B_MINUS | 1ull << B_STICK_L | 1ull << B_RIGHT),
-          "keys: X ZR, Tab Plus, M Minus, Left Ctrl stick click, 3 D-pad right");
-    memset(dn, 0, sizeof dn);
-    dn[KEY_G] = 1;
-    CHECK(input_map_buttons(dn) == 0 && input_map_held(dn, B_SHAKE) && !input_map_held(dn, B_A),
-          "keys: G shakes and presses no button");
-    memset(dn, 0, sizeof dn);
-    dn[KEY_W] = 1;
-    input_map_stick(dn, 0, st);
-    CHECK(st[0] == 0 && st[1] == 32767, "keys: W is left stick up");
-    dn[KEY_A] = 1;
-    input_map_stick(dn, 0, st);
-    CHECK(st[0] == -23170 && st[1] == 23170, "keys: W A is a diagonal on the unit circle");
-    dn[KEY_W] = dn[KEY_A] = dn[KEY_S] = 1;
-    dn[KEY_D] = 1;
-    input_map_stick(dn, 0, st);
-    CHECK(st[0] == 0 && st[1] == 0, "keys: opposite keys cancel");
-    memset(dn, 0, sizeof dn);
-    dn[KEY_LEFT] = 1;
-    input_map_stick(dn, 1, st);
-    CHECK(st[0] == -32767 && st[1] == 0, "keys: left arrow is right stick left");
-    input_map_stick(dn, 0, st);
-    CHECK(st[0] == 0 && st[1] == 0, "keys: arrows leave the left stick alone");
-    input_mouse_stick(30, 0, 1.0 / 60, 1, st);
-    CHECK(st[0] == 32767 * 1800 / 3000 && st[1] == 0, "mouse: 30 counts in 1/60 s is 60% right");
-    input_mouse_stick(0, -10, 1.0 / 60, 1, st);
-    CHECK(st[0] == 0 && st[1] > 0, "mouse: moving up is stick up");
-    input_mouse_stick(30, 0, 1.0 / 30, 1, st);
-    CHECK(st[0] == 32767 * 900 / 3000, "mouse: the same counts over twice the time are half the deflection");
-    input_mouse_stick(15, 0, 1.0 / 60, 2, st);
-    CHECK(st[0] == 32767 * 1800 / 3000, "mouse: doubling sensitivity halves the counts needed (15 counts at 2 = 30 at 1)");
-    input_mouse_stick(1000, 1000, 1.0 / 60, 1, st);
-    CHECK((int64_t)st[0] * st[0] + (int64_t)st[1] * st[1] <= 32768ll * 32768, "mouse: clamped to the unit circle");
-    input_mouse_stick(30, 0, 1.0 / 60, 0, st);
-    CHECK(st[0] == 0 && st[1] == 0, "mouse: sensitivity 0 is off");
-    input_pad_stick(3000, -2000, 0.15f, st);
-    CHECK(st[0] == 0 && st[1] == 0, "pad stick: an 11% drift inside a 15% dead zone reads centred");
-    input_pad_stick(4000, -3000, 0, st);
-    CHECK(st[0] == 4000 && st[1] == -3000, "pad stick: dead zone 0 passes the stick unchanged");
-    input_pad_stick(32767, 0, 0.15f, st);
-    CHECK(st[0] == 32767 && st[1] == 0, "pad stick: full deflection still reaches full");
-    input_pad_stick(-32768, -32768, 0.15f, st);
-    CHECK(st[0] < 0 && st[1] < 0 && st[0] >= -32767 && (int64_t)st[0] * st[0] + (int64_t)st[1] * st[1] <= 32768ll * 32768,
-          "pad stick: a square gate's corner stays on the unit circle");
-    input_pad_stick(0, 32767 / 2 + 1, 0.2f, st);
-    CHECK(abs(st[1] - 32767 * 3 / 8) <= 3, "pad stick: half deflection past a 20% zone is (0.5 - 0.2) / 0.8 of full");
-    plat_setenv("TOTK_STICK_DEADZONE", "12");
-    plat_setenv("TOTK_LSTICK_DEADZONE", NULL);
-    plat_setenv("TOTK_RSTICK_DEADZONE", NULL);
-    CHECK(fabsf(input_pad_deadzone(0) - 0.12f) < 1e-6f && fabsf(input_pad_deadzone(1) - 0.12f) < 1e-6f,
-          "pad dead zone: both sticks follow stick_deadzone while lstick/rstick are unset");
-    plat_setenv("TOTK_RSTICK_DEADZONE", "20");
-    CHECK(fabsf(input_pad_deadzone(0) - 0.12f) < 1e-6f && fabsf(input_pad_deadzone(1) - 0.20f) < 1e-6f,
-          "pad dead zone: rstick_deadzone sets the right stick alone");
-    plat_setenv("TOTK_LSTICK_DEADZONE", "80");
-    CHECK(fabsf(input_pad_deadzone(0) - 0.5f) < 1e-6f, "pad dead zone: clamped to 50%");
-    plat_setenv("TOTK_STICK_DEADZONE", NULL);
-    plat_setenv("TOTK_LSTICK_DEADZONE", NULL);
-    plat_setenv("TOTK_RSTICK_DEADZONE", NULL);
-    CHECK(input_stick_percent(32767, 0) > 99.99 && input_stick_percent(32767, 0) < 100.01 &&
-              input_stick_percent(0, 0) == 0 && fabs(input_stick_percent(3000, -4000) - 5000 * 100.0 / 32767) < 1e-9,
-          "stick percent: an axis's end is 100%, the centre 0%, round in between");
-    // Gamepad layouts (input_map.c)
-    CHECK(input_pad_layout_pick("auto", 1) == PAD_LAYOUT_NINTENDO && input_pad_layout_pick(NULL, 0) == PAD_LAYOUT_XBOX,
-          "pad layout: automatic is Nintendo for an east button labelled A, Xbox otherwise");
-    CHECK(input_pad_layout_pick("Xbox", 1) == PAD_LAYOUT_XBOX && input_pad_layout_pick("nintendo", 0) == PAD_LAYOUT_NINTENDO,
-          "pad layout: a set layout wins over the labels");
-    CHECK(input_pad_layout_pick("xbox_prompts", 0) == PAD_LAYOUT_NINTENDO &&
-              input_pad_layout_pick("Xbox_Prompts", 1) == PAD_LAYOUT_NINTENDO,
-          "pad layout: 0.1.9's xbox_prompts keeps the Nintendo positions (only the prompts change, romfs.c overlay_init)");
-    // Gamepad events behind other windows (input_map.c, gamepad.c)
-    CHECK(input_pad_background_pick("auto", 0) && !input_pad_background_pick("auto", 1) &&
-              input_pad_background_pick(NULL, 0) && !input_pad_background_pick(NULL, 1),
-          "pad background: automatic is on, off when Steam started the game (its overlay takes the gamepad, #1462)");
-    CHECK(input_pad_background_pick("1", 1) && !input_pad_background_pick("0", 0),
-          "pad background: 1 and 0 win over the Steam check");
-    // Button prompts (input_map.c)
-    CHECK(input_prompts_pick(NULL, "auto") == PROMPTS_NINTENDO && input_prompts_pick("", "xbox") == PROMPTS_NINTENDO &&
-              input_prompts_pick("Xbox", "nintendo") == PROMPTS_XBOX && input_prompts_pick("nintendo", "xbox") == PROMPTS_NINTENDO,
-          "prompts: the game's own unless set to Xbox");
-    CHECK(input_prompts_pick("PC", "nintendo") == PROMPTS_PC && input_prompts_pick("pc", "xbox_prompts") == PROMPTS_PC &&
-              EQ(input_prompts_folder(PROMPTS_PC, "nintendo"), "romfs-patches-pc") &&
-              EQ(input_prompts_folder(PROMPTS_PC, "xbox"), "romfs-patches-pc") &&
-              EQ(input_prompts_folder(PROMPTS_PC, NULL), "romfs-patches-pc"),
-          "prompts: pc shows the keyboard and mouse whatever the pad layout");
-    CHECK(input_prompts_pick(NULL, "xbox_prompts") == PROMPTS_XBOX && input_prompts_pick("nintendo", "xbox_prompts") == PROMPTS_NINTENDO,
-          "prompts: 0.1.9's pad_layout = xbox_prompts means Xbox while prompts is unset");
-    CHECK(!input_prompts_folder(PROMPTS_NINTENDO, "nintendo") && !input_prompts_folder(PROMPTS_NINTENDO, "xbox"),
-          "prompts: the game's own need no folder");
-    CHECK(EQ(input_prompts_folder(PROMPTS_XBOX, "nintendo"), "romfs-patches-xbox") &&
-              EQ(input_prompts_folder(PROMPTS_XBOX, "xbox_prompts"), "romfs-patches-xbox") &&
-              EQ(input_prompts_folder(PROMPTS_XBOX, "xbox"), "romfs-patches-xbox-label") &&
-              EQ(input_prompts_folder(PROMPTS_XBOX, "auto"), "romfs-patches-xbox-label") &&
-              EQ(input_prompts_folder(PROMPTS_XBOX, NULL), "romfs-patches-xbox-label"),
-          "prompts: the face buttons by position for the Nintendo layout, by label for xbox and auto");
-    CHECK(input_pad_layout_pick("western", 1) == PAD_LAYOUT_WESTERN && input_pad_layout_pick("Western", 0) == PAD_LAYOUT_WESTERN &&
-              EQ(input_prompts_folder(PROMPTS_XBOX, "western"), "romfs-patches-xbox-western") &&
-              EQ(input_prompts_folder(PROMPTS_PLAYSTATION, "western"), "romfs-patches-playstation-western"),
-          "prompts: the western layout has a folder of its own for each pad");
-    CHECK(input_prompts_pick("PlayStation", "nintendo") == PROMPTS_PLAYSTATION &&
-              input_prompts_pick("playstation", "xbox") == PROMPTS_PLAYSTATION &&
-              input_prompts_pick("ps", "auto") == PROMPTS_PLAYSTATION,
-          "prompts: PlayStation, any case");
-    CHECK(EQ(input_prompts_folder(PROMPTS_PLAYSTATION, "nintendo"), "romfs-patches-playstation") &&
-              EQ(input_prompts_folder(PROMPTS_PLAYSTATION, "xbox_prompts"), "romfs-patches-playstation") &&
-              EQ(input_prompts_folder(PROMPTS_PLAYSTATION, "xbox"), "romfs-patches-playstation-xbox") &&
-              EQ(input_prompts_folder(PROMPTS_PLAYSTATION, "auto"), "romfs-patches-playstation-xbox") &&
-              EQ(input_prompts_folder(PROMPTS_PLAYSTATION, NULL), "romfs-patches-playstation-xbox"),
-          "prompts: the PlayStation shapes by position for the Nintendo layout, by label for xbox and auto");
-    // romfs-patches-xbox shows A as B (tests/romfs_prompts_test.py checks the folders' contents). It is right exactly
-    // where the layout puts A on the east button, which an Xbox pad labels B. The PlayStation folder shows A as the
-    // circle there, so its name follows the same split.
-    input_map_reset();
-    static const char *const layouts[] = {"nintendo", "xbox", "auto", "xbox_prompts"};
-    for (int i = 0; i < 4; i++) {
-        int a_east = input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_EAST] = 1}, input_pad_layout_pick(layouts[i], 0)) == 1ull << B_A;
-        CHECK(a_east == EQ(input_prompts_folder(PROMPTS_XBOX, layouts[i]), "romfs-patches-xbox"),
-              "prompts: the folder names A as B exactly when the layout puts A on the button labelled B");
-        CHECK(a_east == EQ(input_prompts_folder(PROMPTS_PLAYSTATION, layouts[i]), "romfs-patches-playstation"),
-              "prompts: the PlayStation folder puts A on the circle exactly when the layout puts A on the east button");
-    }
-    // One folder per screen shape (cfg.c cfg_shape_size, installer/screens.py shape_size): the closest aspect ratio of
-    // SHAPED within 1%, the first of equal ones; an unlisted shape from 4:3 to 32:9 its own size; 16:9, portrait and
-    // shapes narrower than 4:3 none.
-    unsigned sz[2] = {0, 0};
-    CHECK(cfg_shape_size(5120, 2160, sz) && sz[0] == 2560 && sz[1] == 1080, "shape: 5120x2160 takes 2560x1080's folder");
-    CHECK(cfg_shape_size(3440, 1440, sz) && sz[0] == 3440 && sz[1] == 1440, "shape: 3440x1440 keeps its own (0.8% off 2560x1080)");
-    CHECK(cfg_shape_size(1920, 800, sz) && sz[0] == 3840 && sz[1] == 1600, "shape: 1920x800 takes 3840x1600's folder");
-    CHECK(cfg_shape_size(2560, 1600, sz) && sz[0] == 1280 && sz[1] == 800 && cfg_shape_size(3000, 2000, sz) &&
-              sz[0] == 1920 && sz[1] == 1280 && cfg_shape_size(5120, 1440, sz) && sz[0] == 3840 && sz[1] == 1080 &&
-              cfg_shape_size(7680, 2160, sz) && sz[0] == 3840 && sz[1] == 1080,
-          "shape: 16:10, 3:2 and 32:9 take their first size");
-    CHECK(cfg_shape_size(1024, 768, sz) && sz[0] == 1440 && sz[1] == 1080 && cfg_shape_size(2048, 1536, sz) &&
-              sz[0] == 1440 && sz[1] == 1080 && cfg_shape_size(3120, 1440, sz) && sz[0] == 2340 && sz[1] == 1080,
-          "shape: 4:3 and 19.5:9 take their first size");
-    CHECK(cfg_shape_size(2560, 1200, sz) && sz[0] == 2560 && sz[1] == 1200 && cfg_shape_size(2000, 1080, sz) &&
-              sz[0] == 2000 && sz[1] == 1080,
-          "shape: an unlisted shape between 4:3 and 32:9 keeps its own size");
-    CHECK(!cfg_shape_size(1920, 1080, sz) && !cfg_shape_size(2560, 1440, sz) && !cfg_shape_size(1280, 1024, sz) &&
-              !cfg_shape_size(1080, 1920, sz) && !cfg_shape_size(7680, 1440, sz),
-          "shape: none for 16:9, narrower than 4:3, portrait and wider than 32:9");
-    // romfs.c shaped_name: the exact size's folder (an older setup wrote every size) wins, else the shape's
-    {
-        char dir[1100], f[1200];
-        snprintf(dir, sizeof dir, "%.*scfg-probe-shapes", (int)(cut + 1 - path), path);
-        static const char *const made[] = {"romfs-patches-2560x1080", "romfs-patches-xbox-5120x2160"};
-        for (int i = 0; i < 2; i++) {
-            snprintf(f, sizeof f, "%s/%s", dir, made[i]);
-            plat_file_mkdir_p(f);
-            snprintf(f, sizeof f, "%s/%s/manifest.tsv", dir, made[i]);
-            plat_file_write(f, "#\n", 2);
-        }
-        snprintf(f, sizeof f, "%s/romfs-index.bin", dir);
-        plat_setenv("TOTK_ROMFS_INDEX", f);
-        plat_setenv("TOTK_HUD_WIDTH", NULL);
-        static const char *const capped[] = {"romfs-patches-2560x1080-hud16x9",
-                                             "romfs-patches-xbox-2560x1080-hud16x9",
-                                             "romfs-patches-3840x1080-hud21x9"};
-        for (size_t i = 0; i < sizeof capped / sizeof *capped; i++) {
-            snprintf(f, sizeof f, "%s/%s/manifest.tsv", dir, capped[i]);
-            plat_file_delete(f);
-        }
-        cfg_set("TOTK_HUD_WIDTH", "full");
-        CHECK(romfs_shaped_ready(2560, 1080) && romfs_shaped_ready(5120, 2160) && !romfs_shaped_ready(3440, 1440),
-              "shape: 5120x2160 finds 2560x1080's layout folder, 3440x1440 does not");
-        CHECK(romfs_shaped_prompts_ready("romfs-patches-xbox", 5120, 2160) &&
-                  !romfs_shaped_prompts_ready("romfs-patches-xbox", 2560, 1080) &&
-                  !romfs_shaped_prompts_ready("romfs-patches-pc", 5120, 2160),
-              "shape: an older install's exact-size prompts folder serves that size only");
-        cfg_set("TOTK_HUD_WIDTH", "16:9");
-        CHECK(romfs_shaped_ready(5120, 2160) && romfs_folders_missing(5120, 2160, NULL) == ROMFS_NEED_LAYOUT,
-              "HUD: a full layout allows wide output but does not hide a missing selected cap");
-        for (size_t i = 0; i < sizeof capped / sizeof *capped; i++) {
-            snprintf(f, sizeof f, "%s/%s", dir, capped[i]);
-            plat_file_mkdir_p(f);
-            snprintf(f, sizeof f, "%s/%s/manifest.tsv", dir, capped[i]);
-            plat_file_write(f, "#\n", 2);
-        }
-        CHECK(romfs_folders_missing(5120, 2160, "romfs-patches-xbox") == ROMFS_NEED_PROMPTS &&
-                  romfs_folders_missing(5120, 2160, "romfs-patches-pc") ==
-                      (ROMFS_NEED_PROMPTS | ROMFS_NEED_SHAPED_PROMPTS),
-              "HUD: canonical capped layouts serve aliases, including Xbox; missing PC prompts still need preparation");
-        cfg_set("TOTK_HUD_WIDTH", "21:9");
-        CHECK(romfs_folders_missing(5120, 2160, NULL) && !romfs_folders_missing(5120, 1440, NULL),
-              "HUD: a different cap needs a different folder; 5120x1440 uses the 3840x1080 shape");
-        cfg_set("TOTK_HUD_WIDTH", "full");
-        CHECK(!romfs_shaped_ready(5120, 1440), "HUD: switching to full does not reuse a capped-only layout");
-        cfg_set("TOTK_HUD_WIDTH", "21:9");
-        CHECK(!romfs_folders_missing(1920, 1080, NULL), "HUD: 16:9 output ignores a wider cap");
-        // The 16:9 prompts' folder is needed at every shape (an older setup or a failed step left it out); at 16:9
-        // nothing shaped is
-        CHECK(romfs_folders_missing(1920, 1080, "romfs-patches-playstation") == ROMFS_NEED_PROMPTS &&
-                  romfs_folders_missing(2560, 1440, "romfs-patches-playstation") == ROMFS_NEED_PROMPTS,
-              "folders: missing 16:9 prompts are asked for at 16:9, without a shaped folder");
-        snprintf(f, sizeof f, "%s/romfs-patches-playstation", dir);
-        plat_file_mkdir_p(f);
-        snprintf(f, sizeof f, "%s/romfs-patches-playstation/manifest.tsv", dir);
-        plat_file_write(f, "#\n", 2);
-        CHECK(!romfs_folders_missing(1920, 1080, "romfs-patches-playstation") &&
-                  (romfs_folders_missing(5120, 2160, "romfs-patches-playstation") &
-                   (ROMFS_NEED_PROMPTS | ROMFS_NEED_SHAPED_PROMPTS)) == ROMFS_NEED_SHAPED_PROMPTS,
-              "folders: present 16:9 prompts leave only the shaped folder to make");
-        plat_file_delete(f);
-        plat_setenv("TOTK_ROMFS_PATCHES", "0");
-        CHECK(!romfs_folders_missing(5120, 2160, NULL) && !romfs_folders_missing(1920, 1080, "romfs-patches-pc"),
-              "HUD: explicit overlay overrides do not request generated layouts or prompts");
-        plat_setenv("TOTK_ROMFS_PATCHES", NULL);
-        // Without build-cache/rebuild.txt (a source build) nothing starts: the menu's notes keep "run the setup
-        // again" and the start spawns nothing (romfs.c overlay_init)
-        CHECK(!romfs_folders_can_prepare() && !romfs_folders_prepare(5120, 2160, "romfs-patches-pc"),
-              "folders: no setup's tools, no generator");
-        cfg_set("TOTK_HUD_WIDTH", "full");
-        for (size_t i = 0; i < sizeof capped / sizeof *capped; i++) {
-            snprintf(f, sizeof f, "%s/%s/manifest.tsv", dir, capped[i]);
-            plat_file_delete(f);
-        }
-        plat_setenv("TOTK_ROMFS_INDEX", NULL);
-    }
-    uint8_t pd[PAD_COUNT] = {0};
-    pd[PAD_SOUTH] = pd[PAD_NORTH] = 1;
-    CHECK(input_map_pad_buttons(pd, PAD_LAYOUT_NINTENDO) == (1ull << B_B | 1ull << B_X) &&
-          input_map_pad_buttons(pd, PAD_LAYOUT_XBOX) == (1ull << B_A | 1ull << B_Y),
-          "pad layout: south and north are B and X by position, A and Y on Xbox");
-    CHECK(input_map_pad_buttons(pd, PAD_LAYOUT_WESTERN) == (1ull << B_A | 1ull << B_X) &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_EAST] = 1}, PAD_LAYOUT_WESTERN) == 1ull << B_B &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_WEST] = 1}, PAD_LAYOUT_WESTERN) == 1ull << B_Y,
-          "pad layout: western is A south and B east as on Xbox, Y west and X north as on a Switch");
-    pd[PAD_SOUTH] = pd[PAD_NORTH] = 0;
-    pd[PAD_START] = pd[PAD_ZR] = 1;
-    CHECK(input_map_pad_buttons(pd, PAD_LAYOUT_XBOX) == (1ull << B_PLUS | 1ull << B_ZR), "pad layout: Xbox keeps the other buttons");
-    CHECK(input_map_bind("A", "pad:west") && input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_WEST] = 1}, PAD_LAYOUT_XBOX) ==
-                                                 (1ull << B_A | 1ull << B_X),
-          "pad layout: a bind line adds its physical button in every layout");
-    CHECK(input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_SOUTH] = 1}, PAD_LAYOUT_XBOX) == 0,
-          "pad layout: a bind line replaces the layout's own button");
-    input_map_reset();
-    CHECK(input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_RPADDLE1] = 1}, PAD_LAYOUT_XBOX) == 0,
-          "pad layout: a back paddle is unbound by default");
-    CHECK(input_map_bind("ZL", "pad:default, pad:rpaddle1") &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_RPADDLE1] = 1}, PAD_LAYOUT_NINTENDO) == 1ull << B_ZL &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_ZL] = 1}, PAD_LAYOUT_NINTENDO) == 1ull << B_ZL,
-          "bind: pad:rpaddle1 adds a back paddle, pad:default keeps the trigger");
-    input_map_reset();
-    CHECK(input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_TOUCHPAD] = 1}, PAD_LAYOUT_NINTENDO) == 0 &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_TOUCHPAD] = 1}, PAD_LAYOUT_XBOX) == 0,
-          "pad layout: the touchpad click is unbound by default");
-    CHECK(input_map_bind("MINUS", "pad:default, pad:touchpad") &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_TOUCHPAD] = 1}, PAD_LAYOUT_XBOX) == 1ull << B_MINUS &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_BACK] = 1}, PAD_LAYOUT_XBOX) == 1ull << B_MINUS,
-          "bind: pad:touchpad adds the touchpad click, pad:default keeps the button");
-    input_map_reset();
-    CHECK(input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_CAPTURE] = 1}, PAD_LAYOUT_NINTENDO) == 0 &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_CAPTURE] = 1}, PAD_LAYOUT_XBOX) == 0,
-          "pad layout: the capture button is unbound by default");
-    CHECK(input_map_bind("MINUS", "pad:default, pad:capture") &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_CAPTURE] = 1}, PAD_LAYOUT_NINTENDO) == 1ull << B_MINUS &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_BACK] = 1}, PAD_LAYOUT_NINTENDO) == 1ull << B_MINUS,
-          "bind: pad:capture adds the capture button, pad:default keeps the button");
-    CHECK(input_pad_combo("TEST", "capture") == (1u << PAD_CAPTURE) &&
-              input_pad_combo("TEST", "guide") == (1u << PAD_GUIDE) &&
-              input_pad_combo("TEST", "home") == (1u << PAD_GUIDE) &&
-              input_pad_combo("TEST", "capture+l") == ((1u << PAD_CAPTURE) | (1u << PAD_L)),
-          "combo: capture and guide/home parse to their pad bits");
-    CHECK(EQ(cfg_meta("TOTK_FREECAM_PAD")->def, "capture") &&
-              EQ(cfg_meta("TOTK_SCREENSHOT_PAD")->def, "guide") &&
-              EQ(cfg_meta("TOTK_SCREENSHOT_KEY")->def, "none") &&
-              EQ(cfg_meta("TOTK_COLOR_BYPASS_KEY")->def, "none") &&
-              EQ(cfg_meta("TOTK_COLOR_BYPASS_PAD")->def, "none") &&
-              EQ(cfg_meta("TOTK_EFFECTS_BYPASS_KEY")->def, "none") &&
-              EQ(cfg_meta("TOTK_EFFECTS_BYPASS_PAD")->def, "none"),
-          "defaults: freecam_pad=capture, screenshot_pad=guide, screenshot_key/color_bypass_*/effects_bypass_*=none");
-    // The effects bypass: the renderer reads "off", the player's own value stays and comes back
-    {
-        cfg_set("TOTK_MOTION_BLUR", "40");
-        unsigned before = cfg_version();
-        cfg_effects_bypass_set(1);
-        CHECK(cfg_version() != before && cfg_int("TOTK_MOTION_BLUR") == 0 && cfg_bool("TOTK_COLOR_BYPASS") &&
-                  cfg_own_int("TOTK_MOTION_BLUR") == 40 && EQ(cfg_get("TOTK_MOTION_BLUR"), "40") &&
-                  !cfg_own_bool("TOTK_COLOR_BYPASS"),
-              "effects bypass: effects read as off, the stored values stay");
-        cfg_effects_bypass_set(0);
-        CHECK(cfg_int("TOTK_MOTION_BLUR") == 40 && !cfg_bool("TOTK_COLOR_BYPASS"),
-              "effects bypass: off brings the own values back");
-        static const char *const k[] = {"MOTION_BLUR"};
-        cfg_reset(k, 1);
-    }
-    input_map_reset();
-    // Bind lines for stick directions and default parts; the remapping rows' edits (input_map.c)
-    memset(dn, 0, sizeof dn);
-    dn[KEY_I] = 1;
-    CHECK(input_map_bind("LSTICK_UP", "key:i, pad:south") == 1, "bind: a stick direction takes keys, skips pad entries");
-    input_map_stick(dn, 0, st);
-    CHECK(st[1] == 32767, "bind: I moves forward after bind_LSTICK_UP = key:i");
-    dn[KEY_I] = 0, dn[KEY_W] = 1;
-    input_map_stick(dn, 0, st);
-    CHECK(st[1] == 0, "bind: W no longer moves forward");
-    CHECK(input_map_bind("A", "key:default, pad:north") == 1, "bind: key:default with a pad entry");
-    memset(dn, 0, sizeof dn);
-    dn[KEY_E] = 1;
-    CHECK(input_map_buttons(dn) == 1ull << B_A &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_NORTH] = 1}, PAD_LAYOUT_XBOX) == (1ull << B_A | 1ull << B_Y),
-          "bind: key:default keeps E, pad:north adds the top button in every layout");
-    CHECK(input_map_bind("B", "key:j, pad:default") == 1 &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_EAST] = 1}, PAD_LAYOUT_XBOX) == 1ull << B_B &&
-              input_map_pad_buttons((uint8_t[PAD_COUNT]){[PAD_SOUTH] = 1}, PAD_LAYOUT_NINTENDO) == 1ull << B_B,
-          "bind: pad:default keeps each layout's own button");
-    input_map_reset();
-    InputMap mp = input_map;
-    char line[256];
-    input_map_line(&mp, B_ZR, line, sizeof line);
-    CHECK(!line[0], "edit: an action at its defaults needs no line");
-    CHECK(input_map_set_key(&mp, B_A, 0, KEY_F) == B_ZR, "edit: F taken from ZR");
-    input_map_line(&mp, B_A, line, sizeof line);
-    CHECK(!strcmp(line, "key:f, pad:default"), "edit: A's line is key:f, pad:default");
-    input_map_line(&mp, B_ZR, line, sizeof line);
-    CHECK(!strcmp(line, "key:x, pad:default"), "edit: ZR keeps X");
-    CHECK(input_map_set_key(&mp, B_ZL, 1, KEY_NONE) == -1, "edit: clearing a key takes from no one");
-    uint8_t ks[8];
-    CHECK(input_map_keys_of(&mp, B_ZL, ks, 8) == 1 && ks[0] == KEY_MOUSE_R, "edit: ZL keeps its first key only");
-    mp = input_map;
-    CHECK(input_map_set_pad(&mp, B_X, PAD_LAYOUT_XBOX, PAD_SOUTH) == B_A, "edit: south swaps X with A (Xbox layout)");
-    uint8_t ps[8];
-    CHECK(input_map_pads_of(&mp, B_A, PAD_LAYOUT_XBOX, ps, 8) == 1 && ps[0] == PAD_WEST, "edit: A takes X's west button");
-    // The edit sits on top of the layout: in Nintendo X takes east (where Nintendo has A) and A takes north (X's)
-    CHECK(input_map_pads_of(&mp, B_X, PAD_LAYOUT_NINTENDO, ps, 8) == 1 && ps[0] == PAD_EAST &&
-              input_map_pads_of(&mp, B_A, PAD_LAYOUT_NINTENDO, ps, 8) == 1 && ps[0] == PAD_NORTH &&
-              input_map_pads_of(&mp, B_B, PAD_LAYOUT_NINTENDO, ps, 8) == 1 && ps[0] == PAD_SOUTH &&
-              input_map_pads_of(&mp, B_Y, PAD_LAYOUT_NINTENDO, ps, 8) == 1 && ps[0] == PAD_WEST,
-          "edit: a face-button swap follows the other layout's positions");
-    input_map_line(&mp, B_X, line, sizeof line);
-    CHECK(!strcmp(line, "key:default, pad:face_a"), "edit: X's line is key:default, pad:face_a");
-    input_map_line(&mp, B_A, line, sizeof line);
-    CHECK(!strcmp(line, "key:default, pad:face_x"), "edit: A's line is key:default, pad:face_x");
-    input_map_line(&mp, B_B, line, sizeof line);
-    CHECK(!line[0], "edit: B, untouched, keeps no line");
-    {   // the lines read back give the same tables
-        InputMap saved = input_map;
-        input_map_reset();
-        CHECK(input_map_bind("X", "key:default, pad:face_a") && input_map_bind("A", "key:default, pad:face_x"),
-              "bind: pad:face_ entries parse");
-        int same = 1;
-        for (int l = 0; l < PAD_LAYOUT_COUNT; l++)
-            for (int a = 0; a < B_SL_LEFT; a++) {
-                uint8_t want[8], got[8];
-                int nw = input_map_pads_of(&mp, a, l, want, 8), ng = input_map_pads_of(&input_map, a, l, got, 8);
-                same &= nw == ng && !memcmp(want, got, (size_t)nw);
-            }
-        CHECK(same, "bind: face_ lines reproduce the edited tables in both layouts");
-        CHECK(input_pad_id("face_a") == PAD_NONE, "bind: face_ names are no physical button (combos refuse them)");
-        input_map = saved;
-    }
-    // A non-face button is the same in both layouts: rpaddle1 for Y, and the layouts still swap the rest
-    {
-        InputMap e = input_map;
-        input_map_set_pad(&e, B_Y, PAD_LAYOUT_NINTENDO, PAD_RPADDLE1);
-        CHECK(input_map_pads_of(&e, B_Y, PAD_LAYOUT_XBOX, ps, 8) == 1 && ps[0] == PAD_RPADDLE1 &&
-                  input_map_pads_of(&e, B_A, PAD_LAYOUT_XBOX, ps, 8) == 1 && ps[0] == PAD_SOUTH &&
-                  input_map_pads_of(&e, B_A, PAD_LAYOUT_NINTENDO, ps, 8) == 1 && ps[0] == PAD_EAST,
-              "edit: a paddle is physical, the face buttons keep following the layout");
-        input_map_line(&e, B_Y, line, sizeof line);
-        CHECK(!strcmp(line, "key:default, pad:rpaddle1"), "edit: Y's paddle line is physical");
-    }
-    // Western derives from Nintendo too: A and B swap places, X and Y stay. X set on Western's south (A's button) is
-    // face_a, which Nintendo has on east and Xbox on south.
-    {
-        InputMap e = input_map;
-        CHECK(input_map_set_pad(&e, B_X, PAD_LAYOUT_WESTERN, PAD_SOUTH) == B_A, "edit: Western south swaps X with A");
-        CHECK(input_map_pads_of(&e, B_X, PAD_LAYOUT_NINTENDO, ps, 8) == 1 && ps[0] == PAD_EAST &&
-                  input_map_pads_of(&e, B_X, PAD_LAYOUT_XBOX, ps, 8) == 1 && ps[0] == PAD_SOUTH &&
-                  input_map_pads_of(&e, B_A, PAD_LAYOUT_WESTERN, ps, 8) == 1 && ps[0] == PAD_NORTH &&
-                  input_map_pads_of(&e, B_A, PAD_LAYOUT_XBOX, ps, 8) == 1 && ps[0] == PAD_WEST,
-              "edit: a Western face swap follows Nintendo and Xbox positions");
-        input_map_line(&e, B_X, line, sizeof line);
-        CHECK(!strcmp(line, "key:default, pad:face_a"), "edit: the Western edit writes face_a");
-    }
-    // Hand-written physical lines stay physical in every layout
-    {
-        InputMap saved = input_map;
-        input_map_reset();
-        input_map_bind("Y", "pad:west");
-        InputMap e = input_map;
-        input_map_line(&e, B_Y, line, sizeof line);
-        CHECK(!strcmp(line, "pad:west"), "bind: a physical face line writes back physical");
-        input_map = saved;
-    }
-    input_map_set_pad(&mp, B_X, PAD_LAYOUT_XBOX, PAD_WEST);   // and back
-    input_map_line(&mp, B_A, line, sizeof line);
-    CHECK(!line[0] && input_map_pads_of(&mp, B_A, PAD_LAYOUT_NINTENDO, ps, 8) == 1 && ps[0] == PAD_EAST,
-          "edit: swapping back restores every layout's defaults");
-    mp = input_map;
-    input_map_set_key(&mp, B_SL_UP, 0, KEY_NONE);
-    input_map_line(&mp, B_SL_UP, line, sizeof line);
-    CHECK(!strcmp(line, "none"), "edit: a stick direction without keys is none");
-    mp = input_map;
-    CHECK(input_map_set_key(&mp, B_Y, 0, KEY_MOUSE_L) == -1 &&
-              input_map_keys_of(&mp, B_Y, ks, 8) == 2 && ks[0] == KEY_MOUSE_L && ks[1] == KEY_T,
-          "edit: choosing the current first key keeps its alternate");
-    input_map_bind("A", "key:u, key:e, pad:default");
-    input_map_bind("B", "key:u, key:lshift, pad:default");
-    input_map_bind("X", "key:u, key:space, pad:default");
-    mp = input_map;
-    CHECK(input_map_set_key(&mp, B_Y, 0, KEY_U) == B_X, "edit: a shared key reports the last action that lost it");
-    input_map = mp;
-    memset(dn, 0, sizeof dn); dn[KEY_U] = 1;
-    CHECK(input_map_buttons(dn) == 1ull << B_Y, "edit: moving a shared key takes it from every previous action");
-    CHECK(input_map_keys_of(&mp, B_A, ks, 8) == 1 && ks[0] == KEY_E &&
-              input_map_keys_of(&mp, B_B, ks, 8) == 1 && ks[0] == KEY_LSHIFT &&
-              input_map_keys_of(&mp, B_X, ks, 8) == 1 && ks[0] == KEY_SPACE,
-          "edit: previous actions keep their other keys");
-    // Compact user lines must survive the menu's spaced formatting and an unrelated action edit.
-    static const char crowded[] =
-        "key:a,key:b,key:c,key:d,key:e,key:f,key:g,key:h,key:i,key:j,key:k,key:l,key:m,"
-        "key:n,key:o,key:p,key:q,key:r,key:s,key:t,key:u,key:v,key:w,key:x,key:y,key:z,"
-        "key:space,key:tab,key:lshift,key:lctrl,key:up,key:down,key:left,key:right,key:enter,pad:default";
-    char full_line[INPUT_BINDING_TEXT_MAX];
-    uint8_t before_keys[INPUT_BINDING_MAX], after_keys[INPUT_BINDING_MAX];
-    uint8_t before_pads[PAD_LAYOUT_COUNT][INPUT_PAD_BINDING_MAX];
-    int before_npads[PAD_LAYOUT_COUNT];
-    input_map_reset();
-    CHECK(strlen(crowded) == 251 && input_map_bind("A", crowded), "edit: compact 251-byte line is valid");
-    mp = input_map;
-    CHECK(input_map_keys_of(&mp, B_A, before_keys, INPUT_BINDING_MAX) == 35, "edit: compact line keeps 35 keys");
-    for (int l = 0; l < PAD_LAYOUT_COUNT; l++)
-        before_npads[l] = input_map_pads_of(&mp, B_A, l, before_pads[l], INPUT_PAD_BINDING_MAX);
-    input_map_set_key(&mp, B_B, 0, KEY_F2);
-    input_map_line(&mp, B_A, full_line, sizeof full_line);
-    CHECK(strlen(full_line) == 286 && strstr(full_line, "key:right, key:enter, pad:default"),
-          "edit: unrelated edit formats the complete 286-byte line");
-    input_map_reset();
-    CHECK(input_map_bind("A", full_line), "edit: full formatted line reparses");
-    int after_nkeys = input_map_keys_of(&input_map, B_A, after_keys, INPUT_BINDING_MAX);
-    CHECK(after_nkeys == 35 && !memcmp(before_keys, after_keys, 35), "edit: roundtrip preserves every key");
-    for (int l = 0; l < PAD_LAYOUT_COUNT; l++) {
-        uint8_t after_pads[INPUT_PAD_BINDING_MAX];
-        int after_npads = input_map_pads_of(&input_map, B_A, l, after_pads, INPUT_PAD_BINDING_MAX);
-        CHECK(after_npads == before_npads[l] && !memcmp(before_pads[l], after_pads, (size_t)after_npads),
-              "edit: roundtrip preserves each gamepad layout");
-    }
-    struct { unsigned char before; char text[8]; unsigned char after; } small = {0xa5, {'Q'}, 0x5a};
-    input_map_line(&input_map, B_A, NULL, 0);
-    input_map_line(&input_map, B_A, small.text, 0);
-    CHECK(small.text[0] == 'Q' && small.before == 0xa5 && small.after == 0x5a, "edit: zero-size output is untouched");
-    input_map_line(&input_map, B_A, small.text, sizeof small.text);
-    CHECK(small.before == 0xa5 && small.after == 0x5a && small.text[sizeof small.text - 1] == 0 &&
-              !strncmp(small.text, full_line, sizeof small.text - 1), "edit: small output is a terminated prefix");
-    cfg_load("cfg-probe-missing.ini");
+    cut[1] = 0;
+    snprintf(ini, sizeof ini, "%scfg-probe.ini", folder);
+    // The probe starts from no settings at all, so the player's environment must not speak.
+    cfg_each_active(forget_variable, NULL);
     for (int a = 0; a < ACTION_COUNT; a++) {
-        char var[40];
-        snprintf(var, sizeof var, "TOTK_BIND_%s", input_action_name(a));
-        plat_setenv(var, NULL);
+        char name[64];
+        snprintf(name, sizeof name, "TOTK_BIND_%s", input_action_name(a));
+        plat_setenv(name, NULL);
     }
-    size_t all_keys_len = 0;
-    for (int k = KEY_A; k < KEY_COUNT; k++)
-        all_keys_len += (size_t)snprintf(full_line + all_keys_len, sizeof full_line - all_keys_len,
-                                       "%skey:%s", all_keys_len ? "," : "", input_key_name(k));
-    snprintf(full_line + all_keys_len, sizeof full_line - all_keys_len, ",pad:default");
-    cfg_set("TOTK_BIND_A", full_line);
-    input_map_configure();
-    int all_keys_count = input_map_keys_of(&input_map, B_A, after_keys, INPUT_BINDING_MAX);
-    CHECK(KEY_COUNT - KEY_A == 95 && all_keys_count == 95, "bind: all 95 explicit keys fit before unlined defaults");
-    int all_keys_kept = all_keys_count == KEY_COUNT - KEY_A;
-    for (int i = 0; i < all_keys_count; i++) all_keys_kept &= after_keys[i] == KEY_A + i;
-    CHECK(all_keys_kept, "bind: default actions do not displace explicit keys");
-    for (int l = 0; l < PAD_LAYOUT_COUNT; l++) {
-        uint8_t pads[INPUT_PAD_BINDING_MAX];
-        int np = input_map_pads_of(&input_map, B_A, l, pads, INPUT_PAD_BINDING_MAX);
-        CHECK(np == before_npads[l] && !memcmp(pads, before_pads[l], (size_t)np),
-              "bind: full explicit key list retains each default gamepad layout");
-    }
-    input_map_reset();
-    // defaults live in the CfgMeta table: cfg_value and the typed accessors fall back to it
-    cfg_load("cfg-probe-missing.ini");
-    plat_setenv("TOTK_FPS60", NULL);
-    plat_setenv("TOTK_MOUSE_SENS", NULL);
-    plat_setenv("TOTK_FREE_CORES", NULL);
-    CHECK(cfg_bool("TOTK_FPS60") == 1, "default: unset FPS60 is on");
-    CHECK(EQ(cfg_value("TOTK_VK_PRESENT"), "mailbox") && cfg_int("TOTK_SPLIT_DRAWS") == 64, "default: text and integer");
-    plat_setenv("TOTK_MOUSE_SENS", "2.5");
-    CHECK(cfg_double("TOTK_MOUSE_SENS") == 2.5, "double: the environment value");
-    plat_setenv("TOTK_MOUSE_SENS", "fast");
-    CHECK(cfg_double("TOTK_MOUSE_SENS") == 1.0, "double: a value that does not parse gives the default");
-    plat_setenv("TOTK_MOUSE_SENS", NULL);
-    static const struct { const char *text; int want; } integer_cases[] = {
-        {"2147483647", 2147483647}, {"-2147483648", -2147483647 - 1},
-        {"2147483648", 0}, {"-2147483649", 0}, {"4294967296", 0},
-        {"999999999999999999999999999999999999", 0}, {"-999999999999999999999999999999999999", 0},
-        {"1.5", 0}, {"2x", 0}, {"+", 0}, {" 17", 17}, {"17 ", 0}, {"", 0}
-    };
-    for (size_t i = 0; i < sizeof integer_cases / sizeof *integer_cases; i++) {
-        plat_setenv("TOTK_REPLAY_CHUNKS", integer_cases[i].text);
-        CHECK(cfg_int("TOTK_REPLAY_CHUNKS") == integer_cases[i].want, "integer: syntax and representable range");
-    }
-    plat_setenv("TOTK_REPLAY_CHUNKS", NULL);
-    static const struct { const char *text; double want; } double_cases[] = {
-        {"inf", 1}, {"-inf", 1}, {"INFINITY", 1}, {"1e999", 1}, {"-1e999", 1}, {"NaN", 1},
-        {"1.25e1", 12.5}, {"-2.5e-1", -.25}, {"1e-9999", 0}, {"1e100", 1e100}, {"1.5x", 1}
-    };
-    for (size_t i = 0; i < sizeof double_cases / sizeof *double_cases; i++) {
-        plat_setenv("TOTK_COLOR_GAMMA", double_cases[i].text);
-        CHECK(cfg_double("TOTK_COLOR_GAMMA") == double_cases[i].want, "double: finite values or schema default");
-    }
-    plat_setenv("TOTK_COLOR_GAMMA", NULL);
-    cfg_set("TOTK_MOUSE_SENS", "3");
-    CHECK(cfg_double("TOTK_MOUSE_SENS") == 3.0 && cfg_int("TOTK_MOUSE_SENS") == 3, "a cfg_set value beats the default");
-    CHECK(cfg_bool("TOTK_FREE_CORES") == 0, "free_cores unset: off");
-    plat_setenv("TOTK_FREE_CORES", "0");
-    CHECK(cfg_bool("TOTK_FREE_CORES") == 0, "free_cores 0 gives the same as unset");
-    plat_setenv("TOTK_FREE_CORES", "1");
-    CHECK(cfg_bool("TOTK_FREE_CORES") == 1, "free_cores 1: on");
-    plat_setenv("TOTK_FREE_CORES", NULL);
-    // 0.1.9's pad_layout = xbox_prompts (cfg.c migrate): read as the Nintendo layout with the Xbox prompts, saved so
-    plat_setenv("TOTK_PAD_LAYOUT", NULL);
-    plat_setenv("TOTK_PROMPTS", NULL);
-    static const char old_layout[] = "[input]\r\npad_layout = xbox_prompts\r\n";
-    CHECK(plat_file_write(path, old_layout, sizeof old_layout - 1) && cfg_load(path) == 1 &&
-              EQ(cfg_get("TOTK_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("TOTK_PROMPTS"), "xbox"),
-          "0.1.9's pad_layout = xbox_prompts reads as nintendo with prompts = xbox");
-    CHECK(cfg_save_to(path) == 1, "the read pad layout and prompts save");
-    uint64_t saved_n = 0;
-    char *saved = (char *)plat_file_read(path, &saved_n);
-    CHECK(saved && strstr(saved, "pad_layout = nintendo") && strstr(saved, "prompts = xbox") && !strstr(saved, "xbox_prompts"),
-          "the next save writes the pad layout and the prompts");
-    free(saved);
-    static const char old_layout_own[] = "[input]\r\npad_layout = xbox_prompts\r\nprompts = nintendo\r\n";
-    CHECK(plat_file_write(path, old_layout_own, sizeof old_layout_own - 1) && cfg_load(path) == 1 &&
-              EQ(cfg_get("TOTK_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("TOTK_PROMPTS"), "nintendo"),
-          "a prompts line of the file's own wins over 0.1.9's pad_layout = xbox_prompts");
-    // 1.8.0's movement cheats (cfg.c migrate_speeds): read as the multipliers they stood for, saved under the new names
-    static const char old_speeds[] = "[cheats]\r\ncheat_climb_speed = 1\r\ncheat_swim_speed = 1\r\ncheat_glider = 1.5\r\n";
-    CHECK(plat_file_write(path, old_speeds, sizeof old_speeds - 1) && cfg_load(path) == 1 &&
-              cfg_double("TOTK_SPEED_CLIMB") == 2.5 && cfg_double("TOTK_SPEED_SWIM") == 3 && cfg_double("TOTK_SPEED_GLIDER") == 4.3,
-          "1.8.0's climbing, swimming and glider cheats read as speeds");
-    CHECK(cfg_save_to(path) == 1, "the read speeds save");
-    saved = (char *)plat_file_read(path, &saved_n);
-    CHECK(saved && strstr(saved, "speed_climb = 2.5") && strstr(saved, "speed_swim = 3") && strstr(saved, "speed_glider = 4.3") &&
-              !strstr(saved, "cheat_"),
-          "the next save writes the speeds instead of the old cheats");
-    free(saved);
-    static const char old_speeds_own[] = "[cheats]\r\ncheat_climb_speed = 0\r\ncheat_glider = 3\r\nspeed_glider = 0.5\r\n";
-    CHECK(plat_file_write(path, old_speeds_own, sizeof old_speeds_own - 1) && cfg_load(path) == 1 &&
-              cfg_double("TOTK_SPEED_CLIMB") == 1 && cfg_double("TOTK_SPEED_GLIDER") == 0.5,
-          "an old speed cheat that was off stays off, and a speed line of the file's own wins");
-    plat_file_delete(path);
-    cfg_load("cfg-probe-missing.ini");
-    int listed = 0;
-    for (int i = 0; cfg_meta_at(i); i++) {
-        const CfgMeta *m = cfg_meta_at(i);
-        if (!*m->def) continue;
-        listed++;
-        char name[96];
-        snprintf(name, sizeof name, "TOTK_%s", m->key);
-        plat_setenv(name, "");
-        // cfg_get may supply a display or device-profile default (notably OUTPUT_RES on an ultrawide monitor).
-        // The metadata default is used only when those leave the setting unset.
-        const char *effective = cfg_get(name);
-        CHECK(EQ(cfg_value(name), effective && *effective ? effective : m->def),
-              "cfg_value uses the effective default, falling back to the metadata table");
-        int ok = 0;
-        if (!m->values) ok = 1;
-        else if (strstr(m->values, "..")) {
-            // strtod: ranges such as 0.2..0.9 have fractional ends
-            double lo = strtod(m->values, NULL), hi = strtod(strstr(m->values, "..") + 2, NULL);
-            double d = strtod(m->def, NULL);
-            ok = d >= lo && d <= hi;
-        } else {
-            size_t dl = strlen(m->def);
-            for (const char *v = m->values; *v;) {
-                size_t n = strcspn(v, "|");
-                ok |= n == dl && !strncmp(v, m->def, n);
-                v += n + (v[n] == '|');
-            }
-        }
-        if (!ok) fprintf(stderr, "FAIL cfg: default '%s' of %s is not one of its values '%s'\n", m->def, m->key, m->values), fails++;
-    }
-    CHECK(listed >= 30, "the defaults table was walked");
-    // cfg_meta answers with the first row of a key: a second row would be dead, and Reset would visit the key twice
-    for (int i = 0; cfg_meta_at(i); i++)
-        for (int j = i + 1; cfg_meta_at(j); j++)
-            if (!strcmp(cfg_meta_at(i)->key, cfg_meta_at(j)->key))
-                fprintf(stderr, "FAIL cfg: %s has two rows in the defaults table\n", cfg_meta_at(i)->key), fails++;
+    void (*const probes[])(void) = {probe_files, probe_table, probe_rumble, probe_bindings, probe_sticks, probe_prompts, probe_shapes};
+    for (size_t i = 0; i < COUNT(probes); i++) no_settings(), probes[i]();
+    no_settings();
     fails += look_probe();
     printf("probe-cfg: %s\n", fails ? "FAIL" : "ok");
-    return fails ? 1 : 0;
+    return fails != 0;
 }

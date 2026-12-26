@@ -6,39 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ..core import pickers
 from . import editor, manager, report, saves
 from .api_saves import current_profile
 from .server import route
-
-# A file or folder picker: a browser page cannot hand over a path, so the setup's own Tk asks, in a process of its
-# own (Tk wants its own main thread); it prints the chosen path, or nothing when cancelled.
-PICK = r'''
-import sys, tkinter
-from tkinter import filedialog
-root = tkinter.Tk(); root.withdraw(); root.attributes('-topmost', True)
-kind = sys.argv[1]
-if kind == 'folder':
-    p = filedialog.askdirectory(title='Pick the save folder (Ryujinx, yuzu, Eden, JKSV or Checkpoint)')
-elif kind == 'romfs':
-    p = filedialog.askdirectory(title='Choose the vanilla romfs folder with index.json and romfs.bin')
-elif kind == 'zgw':
-    p = filedialog.askdirectory(title='Choose the romfs folder inside the ZGW mod')
-elif kind == 'zgwtkcl':
-    p = filedialog.askopenfilename(title='Choose the ZGW .tkcl file (as TKMM packs it)',
-                                   filetypes=[('TKMM mod', '*.tkcl *.TKCL'), ('All files', '*')])
-elif kind == 'mapstate':
-    p = filedialog.askopenfilename(title="Choose the old map's map-progress.json",
-                                   filetypes=[('Old map state', '*.json'), ('All files', '*.*')])
-elif kind == 'zgwapp':
-    p = filedialog.askopenfilename(title='Choose the ZGW app (its .exe, or app.asar from an installed copy)',
-                                   filetypes=[('ZGW app', '*.exe *.asar *.7z'), ('All files', '*.*')])
-elif kind == 'mod':
-    p = filedialog.askopenfilename(title='Pick a mod archive', filetypes=[('Mod archive', '*.zip *.7z *.rar *.tkcl'),
-                                                                          ('All files', '*.*')])
-else:
-    p = filedialog.askopenfilename(title='Pick a save .zip', filetypes=[('Zip archive', '*.zip'), ('All files', '*.*')])
-sys.stdout.write(p or '')
-'''
 
 
 def _profile_user(app, body):
@@ -70,19 +41,14 @@ def _pick(app, query, body):
     native = native_pick(kind)
     if native is not None:
         return 200, native
-    py = Path(sys.executable)
-    if py.name.lower() == 'pythonw.exe':
-        py = py.with_name('python.exe') if py.with_name('python.exe').is_file() else py
-    try:
-        r = subprocess.run([str(py), '-c', PICK, kind], capture_output=True, text=True, timeout=600,
-                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return 200, {'path': None, 'error': picker_error(str(e))}
-    if r.returncode != 0:
-        # No window could open (no Tk, no display: a Linux desktop without X11 or XWayland). Saying so lets the page
-        # ask for the path as text instead of doing nothing.
-        return 200, {'path': None, 'error': picker_error(r.stderr)}
-    return 200, {'path': r.stdout.strip() or None}
+    title, is_folder, _ = NATIVE_KINDS[kind]
+    if sys.platform == 'win32':
+        try:
+            chosen = pickers.folder(title) if is_folder else pickers.files(title, multiple=False)
+        except pickers.NoPicker as e:
+            return 200, {'path': None, 'error': picker_error(str(e))}
+        return 200, {'path': chosen[0] if chosen else None}
+    return 200, {'path': None, 'error': picker_error('neither zenity nor kdialog is available')}
 
 
 PICK_KINDS = ('folder', 'mod', 'romfs', 'zgw', 'zgwtkcl', 'mapstate', 'zgwapp')

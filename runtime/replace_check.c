@@ -17,7 +17,7 @@
 // the call. A function without locks, atomics and barriers has that in a program without data races, and one with them is
 // not checked. docs/native-functions.md says what the check does not show.
 //
-// The store functions are those of clang's AddressSanitizer in its call mode (build_game.py CHECKED_FLAGS); its runtime is
+// The store functions are those of clang's AddressSanitizer in its call mode (tools/native_build.py CHECKED_FLAGS); its runtime is
 // not linked. They cover plain, vector and masked stores and memcpy, memmove and memset.
 #include <stdio.h>
 #include <stdlib.h>

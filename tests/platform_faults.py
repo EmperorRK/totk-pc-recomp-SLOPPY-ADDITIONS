@@ -175,6 +175,8 @@ FAULTS = {
         ('linux', 'the time limit is forgotten', 'plat_process_linux.c', 'int late = plat_now_ns() >= deadline;', 'int late = 0;', 'self'),
         ('linux', 'the child is told to stop but not waited for', 'plat_process_linux.c', '    kill(c->pid, SIGKILL);\n    wait_for(c->pid);\n', '    kill(c->pid, SIGKILL);\n', 'child'),
         ('linux', 'nobody asks for the end of a detached child', 'plat_process_linux.c', '    if (pid) wait_for(pid);\n', '    (void)pid;\n', 'spawn'),
+        ('linux', 'a child starts without a thread that waits for it', 'plat_process_linux.c',
+         'if (!plat_thread_spawn(adopt, o, "adopt", 64 << 10)) return free(o), 0;', 'plat_thread_spawn(adopt, o, "adopt", 64 << 10);', 'spawn'),
         ('linux', 'children get every descriptor', 'plat_process_linux.c', 'if (!e && posix_spawn_file_actions_addclosefrom_np) e =', 'if (0) e =', 'child'),
         ('linux', 'a pipe end stays open', 'plat_process_linux.c', '    close(c->from);\n    kill', '    kill', 'child'),
         ('linux', 'the folder is not changed', 'plat_process_linux.c', 'if (!e && p->folder) e =', 'if (0) e =', 'spawn'),

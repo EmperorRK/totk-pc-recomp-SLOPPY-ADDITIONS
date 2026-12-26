@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import screens
+from .core import checks, shapes
 
 
 @dataclass(frozen=True)
@@ -107,16 +107,14 @@ def _desktop_resolution(tier, displays):
     """Pick a target resolution for a desktop tier capped to the primary display (preserving non-16:9 shapes)."""
     cap_h = 2160 if tier == 'high' else 1440 if tier == 'mid' else 1080
     if displays:
-        # Largest connected display by pixel area (long side first, matching screens.displays()).
+        # Largest connected display by pixel area (long side first, matching shapes.screens()).
         dw, dh = max(((max(w, h), min(w, h)) for w, h in displays if w and h),
                      key=lambda s: s[0] * s[1], default=(0, 0))
         if dw and dh:
-            if not screens.is_16x9(dw, dh):
-                shaped = screens.default_size(dw, dh)
-                if shaped:
-                    sw, sh = (int(v) for v in shaped.split('x'))
-                    if sh <= cap_h:
-                        return shaped
+            if not shapes.common(dw / dh):
+                choice = shapes.first_choice(dw, dh)
+                if choice and choice[1] <= cap_h:
+                    return f'{choice[0]}x{choice[1]}'
             target_h = min(dh, cap_h)
             if target_h >= 2160 and dw >= 3840:
                 return '3840x2160'
@@ -272,8 +270,11 @@ def detect_current(host=None, displays=None):
     if host and host.get('devices'):
         adapters = [d.get('name', '') for d in host['devices'] if d.get('name')]
     else:
-        adapters = screens.windows_adapter_names()
+        try:
+            adapters = [name for name, _, _ in checks.graphics()]
+        except OSError:
+            adapters = []
     if displays is None:
-        displays = screens.displays()
+        displays = shapes.screens()
     return recommend(vendor=vendor, product=product, steam_deck_env=steam_deck_env,
                      adapters=adapters, displays=displays)

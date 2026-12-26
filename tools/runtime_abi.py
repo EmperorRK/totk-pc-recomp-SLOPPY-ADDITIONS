@@ -20,19 +20,24 @@ import re
 from pathlib import Path
 
 # Runtime sources that can change what `totk.exe --prepare-shaders` writes (translated game shaders, the driver cache,
-# shader-prepared.bin) or how the stage-library warm build makes pipelines: gfx_shader.c translates the seed programs,
-# and vk_pipeline.c (with vk_device.c, vk_caps.c, vk_formats.c, vk_cel.c, vk_hwrt.c and vk_rt_shader.c) builds the
+# shader-prepared.bin) or how the stage-library warm build makes pipelines: gfx_ahead.c translates the seed programs
+# through gfx_shader.c and its gfx_*.c files, and vk_pipeline.c (with the vk_*.c files of the list below) builds the
 # stage libraries into the driver cache. Host post-processing passes (runtime/shaders/** and the other vk_*.c files
 # such as vk_dof.c, vk_ssrt.c, vk_gtao.c, vk_color_grade.c, vk_matlayer.c, vk_exec_draw.c) are never built or warmed
 # by --prepare-shaders, so edits to them keep the prepared shaders.
 SHADER_ABI_PATTERNS = (
-    'main.c',
-    'cfg.c', 'cfg.h',
+    'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c',
+    'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'gfx.h', 'gfx_shader.c',
-    'vk.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
+    'gfx_ahead.c', 'gfx_gradients.c', 'gfx_gradients.h', 'gfx_met.c', 'gfx_met.h', 'gfx_program.c', 'gfx_program.h', 'gfx_reflect.c', 'gfx_reflect.h',
+    'gfx_store.c', 'gfx_store.h', 'gfx_translator.c', 'gfx_translator.h', 'sha256.c', 'sha256.h',
+    'vk.h', 'vk_marks.h', 'vk_memory.h', 'vk_pipeline.h', 'vk_present.h', 'vk_submit.h', 'vk_textures.h',
+    'vk_device.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
     'vk_hwrt.c', 'vk_hwrt.h', 'vk_matlayer.h', 'vk_pass.h', 'vk_pipeline.c',
+    'vk_allow.c', 'vk_allow.h', 'vk_dynamic.c', 'vk_dynamic.h', 'vk_fixedfn.c', 'vk_fixedfn.h', 'vk_layout.c', 'vk_layout.h', 'vk_pipebuild.c',
+    'vk_pipebuild.h', 'vk_pipes.c', 'vk_pipes.h', 'vk_spirv.c', 'vk_spirv.h', 'vk_varying.c', 'vk_varying.h', 'vk_warm.c',
     'vk_rt_shader.c', 'vk_rt_shader.h',
-    'host.h', 'loadwin.h', 'memx.h', 'nvn_hmap.h', 'tex.h',
+    'host.h', 'boot.h', 'modules.h', 'log.h', 'loadwin.h', 'memx.h', 'nvn_hmap.h', 'tex.h',
     'platform/**',
 )
 
@@ -43,20 +48,20 @@ SHADER_ABI_PATTERNS = (
 # mods_exefs_switch, and the calls to mods_exefs.c mods_plugin_off in plugin_init.c plugins_start run only at play time.
 # The one mods.c path the service run reaches is mods_peek_romfs, through memory.c mem_init sizing the heap pool
 # (mod_heaps.c mod_heaps_extra_bytes); it is left out on the same terms as resolution.c and mod_heaps.c, which size
-# guest pools and were never in this list. installer/steps.py Lift.key fingerprints the actual mod inputs separately.
+# guest pools and were never in this list. installer/core/buildparts.py Translate.key fingerprints the actual mod inputs separately.
 PLUGIN_ABI_PATTERNS = (
-    'main.c', 'boot.c',
-    'cfg.c', 'cfg.h',
+    'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c', 'boot.c',
+    'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'plugin_env.c', 'plugin_env.h', 'plugin_init.c', 'plugin_record.c', 'plugin_writes.h',
-    'loader.c', 'loadwin.c', 'loadwin.h', 'loadwin_panel.h', 'start_clock.c', 'start_clock.h',
-    'memory.c', 'memx.h',
+    'loader*.c', 'loader.h', 'nso.c', 'nso.h', 'loadwin.c', 'loadwin.h', 'loadwin_panel.h', 'start_clock.c', 'start_clock.h',
+    'memory.c', 'memory.h', 'mem_*.c', 'mem_*.h', 'memx.h',
     'svc.c',
     'dispatch.c', 'dispatch.h',
-    'kernel.c', 'kernel.h',
-    'cpu.h', 'simd.h', 'simd_fp.h',
-    'host.h', 'hostfn.c',
-    'patches.c',
-    'fs.h', 'fs_host.c', 'romfs_path.h',
+    'kernel.c', 'kernel.h', 'kern_*.c', 'kern_int.h', 'threads.h',
+    'cpu*.h', 'simd*.h', 'simd_lib.c',
+    'host.h', 'hostfn.c', 'hostfn.h',
+    'patches.c', 'patch_sets.h', 'modules.h', 'boot.h', 'log.h', 'oom.h',
+    'fs.h', 'fs_host.c', 'fs_fail.c', 'fs_mount.c', 'fs_mount.h', 'fs_table.c', 'fs_table.h', 'dirtree.c', 'dirtree.h',
     'sha256.c', 'sha256.h',
     'ui_text.c', 'ui_text.h', 'utf16.h',
     'platform/**',
@@ -79,12 +84,11 @@ _MENU_VALUE = re.compile(rb'(\[UI_MENU_[A-Z0-9_]+\]\s*=\s*)' + _STRING +
 # enum boundaries, explicit assignments and any lines mixed with non-menu entries.
 _MENU_ROWS = re.compile(rb'(?m)^[ \t]*(?:\[UI_MENU_[A-Z0-9_]+\][ \t]*=[ \t]*"",[ \t]*)+(?://[^\n]*)?\n')
 _MENU_IDS = re.compile(rb'(?m)^[ \t]*(?:UI_MENU_[A-Z0-9_]+,[ \t]*)+(?://[^\n]*)?\n')
-# Colour grading runs at presentation. Limit this exception to literal display metadata in
-# cfg.c. Settings consulted by patches.c rt_patches_init and the parser itself stay in the key.
+# Colour grading runs at presentation. Limit this exception to literal display rows of
+# cfg_table.c. Settings consulted by patches.c rt_patches_init and the parser itself stay in the key.
 _COLOR = rb'"COLOR_[A-Z0-9_]+"'
-_COLOR_ROWS = re.compile(rb'(?m)^[ \t]*(?:' + _COLOR + rb'|\{' + _COLOR +
-                         rb', "display"\}|\{' + _COLOR + rb', ' + _STRING + rb', ' + _STRING +
-                         rb', (?:LIVE|LOOK)\}),[ \t]*\n')
+_COLOR_ROWS = re.compile(rb'(?m)^[ \t]*\{' + _COLOR + rb', (?:"display"|' + _STRING + rb', ' + _STRING +
+                         rb', (?:LIVE|LOOK), "display")\},[ \t]*\n')
 
 
 def _without_rows(data, start, end, rows):
@@ -102,9 +106,8 @@ def abi_source(kind, rel, data):
         return _without_rows(data, b'static const char *const text_en[UI_TEXT_COUNT] = {\n', b'\n};', _MENU_ROWS)
     if kind == 'plugin' and rel == 'ui_text.h':
         return _without_rows(data, b'    UI_MENU_FIRST,\n', b'    UI_MENU_LAST_ID =', _MENU_IDS)
-    if kind == 'plugin' and rel == 'cfg.c':
-        for table in (b'static const char *const known[]', b'static const struct { const char *key, *section; } sections[]',
-                      b'static const CfgMeta metas[]'):
+    if kind == 'plugin' and rel == 'cfg_table.c':
+        for table in (b'const CfgMeta cfg_rows[]', b'const CfgName cfg_names[]'):
             data = _without_rows(data, table + b' = {\n', b'\n};', _COLOR_ROWS)
         return data
     return data

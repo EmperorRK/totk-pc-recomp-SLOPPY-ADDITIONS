@@ -3,11 +3,8 @@
 // away from its default, and a row is greyed out with a note when an environment variable fixes it. The description of the
 // row under the cursor (controller) or the mouse is drawn by opt_host_desc.
 //
-//   opt_begin("##screen", scale);
-//   opt_toggle("TOTK_QUICKSAVE", UI_MENU_QUICKSAVE, UI_MENU_QUICKSAVE_DESC);
-//   opt_end();
-//
-// key: the setting's TOTK_ name, which must have a cfg_meta row. Present path only (ImGui).
+// A page is a function that calls the rows from top to bottom, between opt_begin with an id of its own and opt_end. key is
+// always the setting's TOTK_ name, and cfg.c has to know it (cfg_meta). Dear ImGui is behind all of this: present path only.
 #pragma once
 #include "imgui.h"
 
@@ -19,11 +16,11 @@ void opt_begin(const char *id, float scale);
 void opt_end(void);
 // The share of the width the left pane of the Amiibo and Autobuild pages takes (TOTK_MENU_SPLIT).
 float opt_split(void);
-// The next page's first row takes the controller's cursor (opening the menu, switching tabs).
+// Where the controller's cursor goes on the page drawn next: to its first row, as after a change of the tab.
 void opt_focus_first(void);
 // Reopening the menu: the row that had the cursor takes it again, scrolled into view; the first row if none did.
 void opt_focus_restore(void);
-// The row of key (or button id) takes the cursor, scrolled into view, when it is next drawn.
+// To one row, by its key or id, as soon as that row is drawn. The page scrolls to it.
 void opt_focus_key(const char *key);
 // The key (or id) of the row that last had the cursor, "" none: what Back and a page's memory return to.
 const char *opt_focused_key(void);
@@ -36,9 +33,9 @@ typedef void (*OptCaptureFn)(void *ctx, const char *key, const char *label, cons
                              const char *value, const char *disabled);
 void opt_capture(OptCaptureFn fn, void *ctx);
 bool opt_capturing(void);
-// The next row is greyed out like one the environment fixes, with note under its label and in its description.
+// Makes the row that follows unusable: grey, with note as the reason below it and in its description.
 void opt_disable_next(UiTextId note);
-void opt_disable_next_text(const char *note);   // note must outlive the frame
+void opt_disable_next_text(const char *note);   // note: kept until the picture is done
 // The next row's description pane shows text in place of its desc: a text longer than the pane's own buffer (the
 // release notes of the Updates rows). text must outlive the frame; the mouse wheel scrolls the pane.
 void opt_long_desc_next(const char *text);
@@ -46,20 +43,22 @@ void opt_long_desc_next(const char *text);
 // the cursor is in the search field).
 void opt_desc_follow_first(void);
 
-// Page text that is not a row: a group heading in the accent colour, a wrapped paragraph (warn: the warning colour).
+// Between the rows: a title for those that follow, and a paragraph, which warn puts in the warning colour.
 void opt_group(UiTextId title);
 void opt_text(UiTextId text, bool warn = false);
 
-// The return value of every row: true when it changed the setting this frame.
-// inverted: the row shows "on" while the key is 0 (a setting whose key names the opposite).
+// The rows return true in the picture in which the player changed the setting; it is changed by then.
+//
+// On or off. inverted turns the words round, for a setting that is named after what it takes away.
 bool opt_toggle(const char *key, UiTextId label, UiTextId desc, bool inverted = false);
-// One name per value of the key's cfg_meta values list, in its order. When the key has no fixed default (an empty
-// def), names[0] is the automatic choice (the key unset) and names[1..] follow the values. note: a short line under
-// the value in place of the "default" mark (NULL: none).
+// One of the values cfg_meta lists for the key; names has their names in the same order. A key without a default of its own
+// can also be left unset, and that choice comes first: names then starts with its name. note, or NULL: a line below the value,
+// where "default" would stand.
 bool opt_choice(const char *key, UiTextId label, const UiTextId *names, int n, UiTextId desc,
                 const char *note = nullptr);
-// A choice over a list the caller builds (devices, window sizes): values[i] is written, names[i] shown; "" means the key
-// unset. cur: the index in effect, -1 to find cfg_value(key) in values (no match: the value shown as it is).
+// The same with a list made on the spot, such as the PC's sound devices: names[i] is shown for values[i], and the value ""
+// leaves the key unset. cur is the choice in effect. With -1 the row looks for the setting among the values, and shows it as it
+// is when it is not there.
 bool opt_choice_list(const char *key, UiTextId label, const char *const *values, const char *const *names, int n,
                      UiTextId desc, int cur = -1, const char *note = nullptr);
 // Test hook (TOTK_MENU_TEST_SET, PICK_<key>): value becomes the setting's value as a pick from the row's list makes
@@ -69,19 +68,19 @@ void opt_test_pick(const char *key, const char *value);
 // native switches). A choice of more than two values opens a list when A / a click is pressed; left and right still step.
 bool opt_choice_text(const char *id, const char *label, const char *const *values, const char *const *names, int n,
                      const char *desc, int cur = -1, const char *note = nullptr);
-// A row that runs an action: true on A or a click. id: unique on the page and not a setting ("##copy_info"); value:
-// shown on the right ("" none).
+// Something to do: true when the player chose it (A or a click). id starts with "##" and is the row's own on its page; value
+// stands at the right.
 bool opt_button(const char *id, UiTextId label, UiTextId desc, const char *value = "");
-// A row whose label, value, note (under the value) and description are text, not catalog ids: a mod's folder name.
-// Returns 2 (A / click), -1 / +1 (left / right), 3 / 4 (move up / down: the top / left face buttons, Ctrl+Up /
-// Ctrl+Down, the drawn arrows; movable rows only) or 0.
+// The caller's own words in every place, for things the catalog cannot name, such as a mod. Returns what the player did:
+//   0 nothing, 2 chose it (A or a click), -1 left, 1 right
+//   3 or 4 moved it up or down, only when movable: the arrows drawn on it, Ctrl+Up and Ctrl+Down, or the top and left button
 int opt_text_row(const char *id, const char *label, const char *value, const char *note, const char *desc,
                  bool movable);
 // The same row with a colour box behind its value.
 int opt_swatch_row(const char *id, const char *label, const char *value, const char *desc, ImU32 color);
-// Rows and text that are not settings of the cfg table: a label and description of the caller's own (the cheats of
-// the cheat files). opt_toggle_text shows on / off (value: shown instead, NULL for On / Off) and returns true on A, a
-// click, left or right; the caller changes its state. id: unique on the page, the environment check uses it.
+// The switch, the title and the paragraph with the caller's own words, for the cheats of a cheat file. The switch does not know
+// what it switches: true means the player wants the other state, and the caller sees to it. value replaces the words On and
+// Off. With a TOTK_ name as its id the row is greyed out while the environment sets that name.
 bool opt_toggle_text(const char *id, const char *label, const char *desc, bool on, const char *value = nullptr);
 void opt_group_text(const char *title);
 void opt_text_str(const char *text, bool warn = false);
@@ -89,12 +88,12 @@ void opt_text_str(const char *text, bool warn = false);
 bool opt_area(const char *id, const char *label);
 // For the ImGui item just drawn in an area: its description while the mouse is on it.
 void opt_custom_item(const char *id, const char *label, const char *desc);
-// lo..hi in steps of step (left and right held for a second go ten times as fast); fmt formats the value ("%.0f %%").
+// A number between lo and hi. Left and right change it by step, and by ten steps when they are held; fmt is its printf format.
 // The keyboard can type a value in: Enter, a click on the value or a digit typed while the row is selected (a
 // controller's A steps it, as before).
-// note: a short line under the value in place of the "default" mark (NULL: none). fallback: the setting that applies
-// while key is unset; the row shows its value then, and a change sets key. A key with no table default of its own takes
-// the "default" mark from the fallback's default, and a step onto the fallback's value unsets key again.
+// note as for opt_choice. fallback names the setting that counts as long as key is not set, so the row shows that one's value
+// until the player changes it. Going back to that value takes key out of totk.ini again, and "default" is then the
+// fallback's when key has no default.
 bool opt_slider(const char *key, UiTextId label, float lo, float hi, UiTextId desc, float step = 1,
                 const char *fmt = "%g", const char *note = nullptr, const char *fallback = nullptr);
 // Plain-text float slider not backed by cfg_meta: edits *val directly in lo..hi with arrows, held acceleration and
@@ -136,20 +135,18 @@ bool opt_list_open(void);
 bool opt_pick_text(const char *id, const char *label, const char *const *names, int n, int *cur, const char *desc,
                    const char *note = nullptr);
 
-// Binding rows (remapping on the Controls tab): a label and three cells, each selectable on its own (left / right move between them).
-// opt_bind_header: the column titles above them. opt_bind_row: key is the setting's name without TOTK_ (BIND_A; the
-// description names it when the environment sets it); a disabled cell shows its text greyed and takes no cursor; note
-// (NULL none) follows the description. Returns the cell A / Enter / a click activated (0..2), 10 + the cell Delete,
-// Backspace or X cleared, or -1. opt_focus_key("<key>#<cell>") puts the cursor on a cell.
+// The table of the key bindings (ui/binds_page.cpp): a line of column titles, then rows of a label and three cells, each of
+// which the cursor can stand on. key is the setting without TOTK_; "<key>#<0, 1 or 2>" is a cell's name for opt_focus_key. A
+// cell that is not enabled is grey and passed over. note, or NULL, comes after the description. A row returns -1, or the
+// cell that was chosen (A, Enter, a click), or 10 plus the cell that was cleared (Delete, Backspace, the controller's top button).
 void opt_bind_header(UiTextId c0, UiTextId c1, UiTextId c2);
 int opt_bind_row(const char *key, const char *label, UiTextId desc, const char *const cells[3], const bool enabled[3],
                  const char *note = nullptr);
 
-// totk.ini is written a moment after the last change (a held slider would rewrite it every frame) and when the menu
-// closes. opt_save_tick: on every frame the menu lays out; force: write now if anything is pending. 1 while a write is
-// pending.
+// Writing totk.ini waits until the changes have stopped for a moment, or a held slider would write it for every picture.
+// The menu calls opt_save_tick for each picture, with force when it closes. 1: something still waits to be written.
 int opt_save_tick(int force);
-// A change made outside a row (Reset, F10): totk.ini is written as after a row's change.
+// For whoever changes a setting without a row: it is written like the others.
 void opt_save_soon(void);
 
 // ---- The list ui/menu_dock.inc draws the rows in, in an order of its own. Between opt_host_begin and opt_host_end, rule

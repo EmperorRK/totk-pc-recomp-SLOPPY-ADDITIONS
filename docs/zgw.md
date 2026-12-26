@@ -105,7 +105,7 @@ Two build files, both patched by `tools/zgw` or already patched here:
 | File | Change |
 |---|---|
 | `runtime/plugin_env.c`, `runtime/plugin_init.c` | `GetInfo 18` is answered with TotK's program id; `nn::ro::LookupSymbol` is resolved from the port's own symbol table; a plugin's writes into the system library's code are undone and left out of the check. |
-| `tools/exefs_plugins.py` | The plugin checker accepts the above, and knows the relocation forms ZGW's relocator emits. |
+| `tools/exefs_plugins.py`, `plugin_hooks.py` | The plugin checker accepts the above, and knows the relocation forms ZGW's relocator emits. |
 
 ## The relocation forms, and why 1.4.3 needed more
 
@@ -127,7 +127,7 @@ own offsets table (`ZGW [Boot] I: game version detected version=1.4.3 versionInd
 
 One limit: `svcCreateSession` (0x40) is **not** implemented by the port. The checker allows it because the 1.4.3 plugin
 only takes that path when the version lookup above fails, which it does not. If that path ever runs, the runtime aborts
-with the svc number in `logs\totk.log` — a visible failure, not silent corruption. Delete the `REACH_SVCS |= {0x40}`
+with the svc number in `logs\totk.log` — a visible failure, not silent corruption. Delete the `HOOK_SVCS |= {0x40}`
 line in `tools/exefs_plugins.py` to refuse the plugin instead.
 
 ## Results

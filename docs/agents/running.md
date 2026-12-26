@@ -112,8 +112,8 @@ baseline whose runs differ too much.
 
 ## Probes
 
-Each probe is a mode of `totk.exe`, run from the build folder; the list with what each covers is at the top of
-`runtime/main.c`. `--selftest` needs no game files. `--probe-kernel`, `--probe-vkexec`, `--probe-nvn-tex` and
+Each probe is a mode of `totk.exe`, run from the build folder; `totk.exe --help` lists them with what each
+covers (`runtime/cmdline.c`). `--selftest` needs no game files. `--probe-kernel`, `--probe-vkexec`, `--probe-nvn-tex` and
 `--probe-shader` cover most runtime changes and run in seconds: run them before any game run.
 
 ## Reading output without filling the context

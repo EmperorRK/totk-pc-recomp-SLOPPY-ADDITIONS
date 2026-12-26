@@ -2,7 +2,7 @@
 
 TKMM writes the merge of a big mod such as ZGW as RomfsLiteEX/TKMM001, TKMM002, ... instead of romfs: the game's files
 in buckets of 3000, read on a Switch by the UltraCam or ZGW plugin. The port serves files natively and reads one
-RomFS folder per mod, so the setup joins the buckets where they are (installer/steps.py MergeMods, before anything
+RomFS folder per mod, so the setup joins the buckets where they are (installer/core/modparts.py Merge, before anything
 reads the mods). Files are renamed, not copied: it takes seconds and no disk space. runtime/mods.c keeps such a mod off
 until then (MOD_PARTS_LATER) and asks for the setup.
 

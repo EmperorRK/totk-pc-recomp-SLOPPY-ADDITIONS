@@ -6,7 +6,7 @@
 // album, the compendium and the photo quests read.
 //
 // With TOTK_PAD_PHOTO_FULL the whole picture is copied at that draw as well. It waits in memory until the game writes
-// the photo into its album (fs_host.c open_file) and is then saved as a PNG in screenshots/; a photo the player throws
+// the photo into its album (fs_host.c) and is then saved as a PNG in screenshots/; a photo the player throws
 // away or takes again leaves no file.
 #include "vk_pad_photo.h"
 #include <math.h>

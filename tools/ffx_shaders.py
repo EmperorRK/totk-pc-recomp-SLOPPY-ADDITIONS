@@ -1,5 +1,5 @@
-"""Compile the shaders of AMD's FidelityFX SDK into the headers that runtime/vk_fg.cpp (frame generation) and
-runtime/vk_fsr3.cpp (the FSR 3 upscaler) build in.
+"""Compile the shaders of AMD's FidelityFX SDK into the headers that runtime/ffx_host.cpp builds in, for frame
+generation (runtime/vk_fg.cpp) and the FSR 3 upscaler (runtime/vk_fsr3.cpp).
 
     python tools/ffx_shaders.py [--effects fi,of | fu] [header] [glslangValidator]
 

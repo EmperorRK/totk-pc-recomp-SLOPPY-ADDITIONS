@@ -18,6 +18,5 @@ void flight_end(void);
 enum { FLIGHT_THUMB_W = 320, FLIGHT_THUMB_H = 180 };
 void vk_thumbs_enable(int n);             // n pictures, before the first present
 void vk_thumbs_frame(uint64_t frame);     // the frame the next vk_present_image shows
-// The picture of a frame as RGBA; 0 when the ring does not have it (not finished yet, or written over). Any thread;
-// holds the present lock for about 20 us.
+// The picture of a frame as RGBA; 0 when the ring does not have it (not finished yet, or written over). Any thread.
 int vk_thumbs_read(uint64_t frame, uint8_t *rgba);

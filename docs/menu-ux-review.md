@@ -8,7 +8,7 @@ The review below describes the menu as it was; the plan has been carried out on 
 
 | Item | State |
 |---|---|
-| P0: present modes paired by value, colour profile list and arrows through one handler, Reset all over the whole table with Dream Home kept, confirmations with Continue first and Esc / B closing, TKMM *Restore author defaults* on a deliberate press | Done; `tests/menu_reset_bindings_test.py` covers the reset scope |
+| P0: present modes paired by value, colour profile list and arrows through one handler, Reset all over the whole table with Dream Home kept, confirmations with Continue first and Esc / B closing, TKMM *Restore author defaults* on a deliberate press | Done; `tests/settings_menu_test.py` covers the reset scope |
 | P1: quick save greyed out off game 1.4.3, its keys shown and opening their Keybinds cells | Done |
 | The 16 pages in four groups (Graphics, Play, Content, System), rows moved as proposed; old names still found by search | Done; `tools/menu_map.py`, the settings-menu pages, gallery, `docs/menu.md` and README updated |
 | Link rows with the current value (`›`), Back over jumps, per-page row memory, **Jump to section** on long pages | Done |
@@ -59,7 +59,7 @@ players jump straight to a section such as Presets, Tone or Clarity.
 
 These routes follow [menu.cpp](../runtime/ui/menu.cpp) functions `tab_screen`, `tab_general`, `mods_builtin_rows`,
 `tab_color`, `tab_controls`, `tab_keybinds`, `tab_freecam`, `tab_sound` and `tab_texpacks`. See also
-[freecam.c](../runtime/freecam.c) `freecam_hide_hud_active` and [romfs.c](../runtime/romfs.c) `mod_prio`.
+[freecam.c](../runtime/freecam.c) `freecam_hide_hud_active` and [overlay.c](../runtime/overlay.c) `overlay_beats`.
 
 ## Fix misleading behavior first
 
