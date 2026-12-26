@@ -1,0 +1,14 @@
+#!/bin/sh
+# What the AppImage starts. The first argument says what is wanted: the game's own commands name this file
+# (build-cache/rebuild.txt), and RecompLauncher uses the two last ones. Without one it is Setup's window.
+here=$(dirname "$(readlink -f "$0")")
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONNOUSERSITE=1
+python=$here/python/bin/python3
+case "$1" in
+    --make-romfs-patches) shift; exec "$python" "$here/tools/make_romfs_patches.py" "$@" ;;
+    --companion) shift; exec "$python" -m installer.companion "$@" ;;
+    --launcher-prepare) exec "$python" -m installer.core.command "$@" ;;
+    --play) shift; cd "$here/game" 2>/dev/null && [ -x totk ] || exit 2; exec ./totk "$@" ;;
+esac
+exec "$python" -m installer.core.window "$@"

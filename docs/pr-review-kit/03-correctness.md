@@ -30,7 +30,7 @@
   test PC or Xbox prompts in game, generate the overlay first:
   `.venv-py314\Scripts\python tools\make_romfs_patches.py --version <ver> --prompts pc --out build\<dir>\romfs-patches-pc`,
   then restart the game.
-- Installer: `tests\installer_gui_test.py` (event model, form, catalogs, cancel, display scale).
+- Installer: `tests\setup_core_*_test.py` (reading the game's files, the parts of a build, the window, the command line).
 - Shaders: `tools\shader_census.py --version <ver> --translate`, `tools\xlate_smoke.py`. A change to the
   translator (`tools/xlate/`) needs `build/xlate` rebuilt and changes shader hashes: anything keyed to a shader hash
   breaks with it. One that gives the same bytes keeps its identity (`tools/build_xlate.py` `SAME_ANSWERS`).

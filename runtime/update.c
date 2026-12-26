@@ -47,7 +47,7 @@
 #include "update.h"
 
 #define UPDATE_DIR "build-cache/update"
-// installer/steps.py REBUILD_BOOT with installer.selfupdate: puts the release folder (the argument after -c, made
+// installer/core/finishparts.py rebuild_command with installer.selfupdate: puts the release folder (the argument after -c, made
 // absolute) on sys.path and runs the module with the rest, which needs no ._pth entry for the package.
 #define BOOT "import os, runpy, sys; sys.path.insert(0, os.path.abspath(sys.argv.pop(1))); " \
              "runpy.run_module('installer.selfupdate', run_name='__main__', alter_sys=True)"

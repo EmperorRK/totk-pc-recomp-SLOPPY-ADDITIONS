@@ -301,7 +301,7 @@ class WholeBuildTest(Folder):
         said = self.build()
         self.runs()
         self.assertEqual(len(self.compiled), 9)     # 5 generated, 3 of runtime/ and modules.c
-        self.assertRegex(said, r', 4 jobs\n')       # installer/steps.py reads these three
+        self.assertRegex(said, r', 4 jobs\n')
         self.assertIn('\ncompile: ', said)
         self.assertRegex(self.log, r'\[\d+/\d+\] ')
         self.assertIn('objects verified: 9, recompiled after a hash mismatch: 0', said)

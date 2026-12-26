@@ -39,9 +39,6 @@ def named_texts(notices, package):
         shared = not section.startswith('## Distributed') and package != 'converter'
         if not shared and own[package] not in section:
             continue
-        # the installer release's table also holds the rows of the Linux setup's Tcl/Tk and Xft
-        if package == 'windows' and 'Linux installer' in line:
-            continue
         names.update(re.findall(r'`licenses/([\w.+/-]+\.(?:txt|terms))`', line))
     return names
 

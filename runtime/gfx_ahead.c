@@ -108,7 +108,7 @@ void gfx_shader_prewarm(const uint8_t (*ids)[32], size_t n, const GfxShader **ou
     free(w.rest);
 }
 
-// ---- from a list. installer/steps.py reads the lines "N of N pairs" and "translated ... programs"
+// ---- from a list
 
 typedef struct {
     GfxMetList met;

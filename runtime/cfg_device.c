@@ -120,7 +120,7 @@ const char *cfg_device_profile(void) {
 }
 
 // ---- screens. A picture of another shape than 16:9 needs a UI layout made for that shape (tools/ultrawide_layout.py),
-// which lies in a folder named after a size. installer/screens.py picks sizes by the same list and the same rules.
+// which lies in a folder named after a size. installer/core/shapes.py picks sizes by the same list and the same rules.
 
 typedef struct { unsigned w, h; } Size;
 static const Size shaped[] = {

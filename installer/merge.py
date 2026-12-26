@@ -1,7 +1,7 @@
 """Native .tkcl mod merger orchestration: discovery, pre-merge inspection/time preview, and atomic merge execution.
 
 Wraps tools/tkmerge (totk_tkmerge[.exe], MIT TKMM-Team/TkSharp) behind a clean Python API used by
-installer/steps.py (MergeMods step) and installer/gui.py (pre-merge preview screen + live EWMA ETA).
+the Merge part of the setup (installer/core/modparts.py).
 
 Each archive is prepared once: merged alone onto the game into its own folder, which stays until the archive changes
 or leaves the mods folder. Switching archives on or off or reordering them then merges again only the files two
@@ -108,7 +108,7 @@ def game_language(dest: Path) -> str | None:
 
 def game_before_140(dest: Path) -> bool:
     """True when <dest> is built from an update before 1.4.0 (an install that records no version is 1.2.1,
-    installer/steps.py game_version). Those have no Portuguese text of their own."""
+    the version of its files). Those have no Portuguese text of their own."""
     try:
         version = (statefile.load(dest) or {}).get('version') or '1.2.1'
         return tuple(int(x) for x in str(version).split('.')[:2]) < (1, 4)

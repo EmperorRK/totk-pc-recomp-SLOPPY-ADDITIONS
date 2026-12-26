@@ -43,6 +43,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert tool[1:] == ['--version', 'v121', '--archive', 'a file.blarc.zs'], tool
 
     gui = run('--rebuild', '/games/totk')
-    assert gui == ['-m', 'installer.gui', '--rebuild', '/games/totk'], gui
+    assert gui == ['-m', 'installer.core.window', '--rebuild', '/games/totk'], gui
 
-print('AppRun runs make_romfs_patches.py for --make-romfs-patches and installer.gui otherwise')
+    prep = run('--launcher-prepare', '--base=/a')
+    assert prep == ['-m', 'installer.core.command', '--launcher-prepare', '--base=/a'], prep
+
+    comp = run('--companion', '--install', '/games/totk')
+    assert comp == ['-m', 'installer.companion', '--install', '/games/totk'], comp
+
+print('AppRun dispatches --make-romfs-patches, --companion, --launcher-prepare and installer.core.window')

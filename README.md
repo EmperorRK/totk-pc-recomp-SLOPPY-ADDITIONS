@@ -170,8 +170,6 @@ reports are false positives. They happen for these reasons:
   *Wacatac*) treat such files as suspicious.
 - **The game does things malware also does:** it reads the keyboard, restarts itself to get a fresh memory layout, and
   pauses its own threads to interrupt them.
-- **`bin\hactool.exe` decrypts Switch game files**, so some antivirus programs list it as a hacking tool or an unwanted
-  program.
 - **The setup downloads two libraries** when their boxes are ticked: NVIDIA DLSS from NVIDIA's GitHub and AMD FSR from
   AMD's GitHub. It checks each file against a fixed SHA-256 and uses nothing else from the internet.
 

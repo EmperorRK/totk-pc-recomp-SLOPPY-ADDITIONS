@@ -573,7 +573,7 @@ void mods_exefs_switch(void) {
 }
 
 // ---- a plugin that did not start as the build expected
-// Adds a line to plugins.stale: the setup builds that plugin again (installer/steps.py)
+// Adds a line to plugins.stale: the setup builds that plugin again (installer/core/buildparts.py Translate)
 static void stale_add(const char *line) {
     const char *had = listing(&stale_list);
     size_t n = strlen(had) + strlen(line) + 1;

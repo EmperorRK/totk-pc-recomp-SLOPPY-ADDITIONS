@@ -1,7 +1,7 @@
 """The release folder's file list, release-files.json: every file of the build kit with its size and SHA-256.
 
 A release builder writes it last, when the folder is complete. The kit step reads it to keep the files an update did not
-change in place, with their old timestamps (installer/steps.py, Kit): an unchanged file is reused through a hard link,
+change in place, with their old timestamps (installer/core/finishparts.py KitCopy): an unchanged file is reused through a hard link,
 so Ninja never sees a fresh mtime and recompiles lifted C that did not change. An install made before this file existed
 has none, and the kit step compares contents instead.
 

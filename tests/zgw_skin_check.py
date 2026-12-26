@@ -723,11 +723,14 @@ class MaterialMaps(unittest.TestCase):
 
 
 class InstallerStep(unittest.TestCase):
+    SKIN_FILE = 'ZeldaV3_RaulSkin_Alb.0.txtg'
+
     def setUp(self):
-        from installer import steps
-        self.steps = steps
+        from installer.core import buildparts, modparts
+        self.modparts = modparts
         self.tmp = tempfile.TemporaryDirectory()
         self.dest = Path(self.tmp.name)
+        self.part = modparts.Zgw(buildparts.Kit(ROOT), '1.4.3', 'en-US', self.dest)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -736,127 +739,49 @@ class InstallerStep(unittest.TestCase):
         (self.dest / 'totk.ini').write_text(text, encoding='utf-8')
 
     def test_setting_is_on_unless_switched_off(self):
-        s = self.steps.zgw_skin_setting
-        self.assertEqual(s(self.dest), 2048)   # no totk.ini yet: a first install
+        self.assertEqual(self.part.size(), 2048)
         for text, want in (('zgw_clean_skin = 1\n', 2048), ('[mods]\nZGW_CLEAN_SKIN=4096\n', 4096),
-                           ('zgw_clean_skin = 0\n', None), ('# zgw_clean_skin = 0\n', 2048),
-                           ('zgw_clean_skin = 1\nzgw_clean_skin = off\n', None)):
+                           ('zgw_clean_skin = 0\n', 0), ('# zgw_clean_skin = 0\n', 2048),
+                           ('zgw_clean_skin = 1\nzgw_clean_skin = off\n', 0)):
             self.ini(text)
-            self.assertEqual(s(self.dest), want, text)
-        self.ini('zgw_clean_skin = 0\n')
-        self.assertEqual(s(self.dest, 'on'), 2048)
-        self.ini('zgw_clean_skin = 4096\n')
-        self.assertEqual(s(self.dest, 'on'), 4096)
-        self.assertIsNone(s(self.dest, 'off'))
+            self.assertEqual(self.part.size(), want, text)
 
-    def test_the_setup_switch_is_kept_in_totk_ini(self):
-        save = self.steps.zgw_skin_save_choice
-        self.ini('[graphics]\ncel_shading = 0\n')
-        save(self.dest, 'off')
-        self.assertIsNone(self.steps.zgw_skin_setting(self.dest))
-        save(self.dest, 'on')
-        self.assertEqual(self.steps.zgw_skin_setting(self.dest), 2048)
-        self.ini('zgw_clean_skin = 4096\n')
-        save(self.dest, 'on')
-        self.assertEqual(self.steps.zgw_skin_setting(self.dest), 4096)
-        save(self.dest, None)
-        self.assertEqual(self.steps.zgw_skin_setting(self.dest), 4096)
-
-    def test_outfit_inputs_and_missing_lists_invalidate_setup(self):
-        from types import SimpleNamespace
-        step = self.steps.ZgwSkin()
-        ctx = SimpleNamespace(dest=self.dest, layout=SimpleNamespace(tools=ROOT / 'tools'), keys={})
+    def test_outfit_inputs_change_key(self):
         tex = self.dest / 'mods' / 'ZGW' / 'romfs' / 'TexToGo'
         tex.mkdir(parents=True)
-        (tex / self.steps.ZGW_SKIN_FILE).write_bytes(b'x')
-        before = step.key(ctx)
+        (tex / self.SKIN_FILE).write_bytes(b'x')
+        before = self.part.key()
         (tex / 'Armor_Test_Alb.txtg').write_bytes(b'x')
-        after = step.key(ctx)
+        after = self.part.key()
         self.assertNotEqual(before, after)
         (tex / 'Armor_Test_Spm.txtg').write_bytes(b'x')
-        ctx.keys[step.id] = step.key(ctx)
-        self.assertNotEqual(after, ctx.keys[step.id])
-        out = self.dest / 'mod-patches' / self.steps.ZGW_SKIN_PATCH
-        maps = out / 'material-maps'
-        maps.mkdir(parents=True)
-        (out / self.steps.ZGW_SKIN_STAMP).touch()
-        (out / 'patch.txt').touch()
-        for name in ('zgw-outfits.maps', 'zgw-outfits.marks'):
-            self.assertFalse(step.current(ctx, {}))
-            (maps / name).touch()
-        self.assertTrue(step.current(ctx, {}))
+        self.assertNotEqual(after, self.part.key())
 
-    def test_source_needs_an_enabled_zgw_folder(self):
+    def test_source_finds_zgw_folder_and_tkcl(self):
+        import shutil
+        from installer import merge
         tex = self.dest / 'mods' / 'ZGW' / 'romfs' / 'TexToGo'
         tex.mkdir(parents=True)
-        self.assertIsNone(self.steps.zgw_skin_source(self.dest))
-        (tex / self.steps.ZGW_SKIN_FILE).write_bytes(b'x')
-        self.assertEqual(self.steps.zgw_skin_source(self.dest), ('ZGW', self.dest / 'mods' / 'ZGW'))
-        self.ini('[mods]\nmods_disabled = ZGW\n')
-        self.assertIsNone(self.steps.zgw_skin_source(self.dest))
-
-    def test_source_reads_a_tkcl_through_its_prepared_merge(self):
-        from installer import merge
-        (self.dest / 'mods').mkdir()
-        (self.dest / 'mods' / 'ZGW-1.0.8.tkcl').write_bytes(b'tkcl')
-        (self.dest / 'romfs').mkdir()
-        (self.dest / 'romfs' / 'romfs.bin').write_bytes(b'game')
+        self.assertIsNone(self.part.mod())
+        (tex / self.SKIN_FILE).write_bytes(b'x')
+        self.assertEqual(self.part.mod(), ('ZGW', self.dest / 'mods' / 'ZGW' / 'romfs'))
+        shutil.rmtree(self.dest / 'mods' / 'ZGW')
         pid = '0123456789abcdef'
         folder = merge.prepared_dir(self.dest, pid)
         (folder / 'romfs' / 'TexToGo').mkdir(parents=True)
-        (folder / merge.INDEX_NAME).write_text('')
-        (folder / merge.PREPARE_STAMP).write_text(f'game={merge.game_key(self.dest)}\n')
         stamp = merge.stamp_path(self.dest)
         stamp.parent.mkdir(parents=True, exist_ok=True)
         stamp.write_text(f'format=3\nprepared=ZGW-1.0.8.tkcl\t{pid}\n')
-        self.assertIsNone(self.steps.zgw_skin_source(self.dest))   # an archive without ZGW's skin
-        (folder / 'romfs' / 'TexToGo' / self.steps.ZGW_SKIN_FILE).write_bytes(b'x')
-        self.assertEqual(self.steps.zgw_skin_source(self.dest), ('ZGW-1.0.8.tkcl', folder))
-        self.ini('[mods]\nmods_disabled = ZGW-1.0.8.tkcl\n')
-        self.assertIsNone(self.steps.zgw_skin_source(self.dest))
+        self.assertIsNone(self.part.mod())
+        (folder / 'romfs' / 'TexToGo' / self.SKIN_FILE).write_bytes(b'x')
+        self.assertEqual(self.part.mod(), ('ZGW-1.0.8.tkcl', folder / 'romfs'))
 
-    def test_patch_text_lists_the_files_it_replaces(self):
-        import hashlib
-        src, made = self.dest / 'mods' / 'ZGW', self.dest / 'made'
-        (src / 'romfs' / 'TexToGo').mkdir(parents=True)
-        (made / 'romfs' / 'TexToGo').mkdir(parents=True)
-        (src / 'romfs' / 'TexToGo' / 'a.txtg').write_bytes(b'abc')
-        (made / 'romfs' / 'TexToGo' / 'a.txtg').write_bytes(b'new')
-        (made / 'romfs' / 'TexToGo' / 'b.txtg').write_bytes(b'added')
-        text = self.steps.mod_patch_text('ZGW', self.steps.ZGW_SKIN_LABEL, made, src)
-        lines = [ln for ln in text.splitlines() if not ln.startswith('#')]
-        self.assertEqual(lines, ['target=ZGW', f'label={self.steps.ZGW_SKIN_LABEL}',
-                                 'source=TexToGo/a.txtg\t3\t' + hashlib.sha256(b'abc').hexdigest()])
-        text = self.steps.mod_patch_text('ZGW', 'x', made, src, when='cel_off')
-        self.assertEqual([ln for ln in text.splitlines() if not ln.startswith('#')][:3],
-                         ['target=ZGW', 'label=x', 'when=cel_off'])
-        text = self.steps.mod_patch_text('ZGW', 'x', made, src, desc='What it does', order=2, default_off=True)
-        self.assertEqual([ln for ln in text.splitlines() if not ln.startswith('#')][:5],
-                         ['target=ZGW', 'label=x', 'desc=What it does', 'order=2', 'default=off'])
-
-    def test_remove_output_takes_only_what_the_setup_wrote(self):
-        old = self.dest / 'mods' / self.steps.ZGW_SKIN_MOD
-        old.mkdir(parents=True)
-        (old / self.steps.ZGW_SKIN_STAMP).write_text('k')
-        patch = self.dest / 'mod-patches' / self.steps.ZGW_SKIN_PATCH
+    def test_players_own_patch_folder_stays(self):
+        patch = self.dest / self.part.target
         patch.mkdir(parents=True)
-        self.ini(f'[mods]\nmods_order = {self.steps.ZGW_SKIN_MOD}|ZGW\n')
-        ctx = type('Ctx', (), {'dest': self.dest})()
-        self.steps.ZgwSkin().remove_output(ctx)
-        from installer import merge
-        self.assertFalse(old.exists())
-        self.assertEqual(merge.read_ini_mods(self.dest)[0], ['ZGW'])
-        self.assertTrue(patch.exists())   # no stamp: the player's folder
-        (patch / self.steps.ZGW_SKIN_STAMP).write_text('k')
-        self.steps.ZgwSkin().remove_output(ctx)
-        self.assertFalse(patch.exists())
-
-    def test_order_is_written_in_the_mods_section(self):
-        self.ini('[graphics]\ncel_shading = 0\n')
-        self.steps.zgw_skin_set_order(self.dest, ['ZGW Clean Skin', 'ZGW'])
-        from installer import merge
-        order, _, _ = merge.read_ini_mods(self.dest)
-        self.assertEqual(order, ['ZGW Clean Skin', 'ZGW'])
+        self.assertTrue(self.part.theirs(patch))
+        (patch / self.part.MARK).write_text('', encoding='utf-8')
+        self.assertFalse(self.part.theirs(patch))
 
 
 if __name__ == '__main__':

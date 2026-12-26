@@ -45,8 +45,42 @@ jobs:
         with: {python-version: "3.14"}
       - name: Install what Setup needs
         run: python -m pip install -r tools/requirements-installer.txt
-      - name: Setup
-        run: python tests/installer_test.py
+      - name: Setup, reading the game files
+        if: ${{ !cancelled() }}
+        run: python tests/setup_core_reader_test.py
+      - name: Setup, its order of work
+        if: ${{ !cancelled() }}
+        run: python tests/setup_core_engine_test.py
+      - name: Setup, its parts
+        if: ${{ !cancelled() }}
+        run: python tests/setup_core_build_test.py
+      - name: Setup, its window
+        if: ${{ !cancelled() }}
+        run: python tests/setup_core_window_test.py
+      - name: Setup without a window
+        if: ${{ !cancelled() }}
+        run: python tests/setup_core_command_test.py
+      - name: Joining mods
+        if: ${{ !cancelled() }}
+        run: python tests/merge_mods_test.py
+      - name: Mods in one packed file
+        if: ${{ !cancelled() }}
+        run: python tests/romfslite_test.py
+      - name: Portuguese text
+        if: ${{ !cancelled() }}
+        run: python tests/test_import_ptbr.py
+      - name: Companion
+        if: ${{ !cancelled() }}
+        run: python tests/companion_test.py
+      - name: Companion, playing
+        if: ${{ !cancelled() }}
+        run: python tests/companion_play_test.py
+      - name: Companion, shortcuts
+        if: ${{ !cancelled() }}
+        run: python tests/companion_quickstart_test.py
+      - name: Companion, map
+        if: ${{ !cancelled() }}
+        run: python tests/companion_map_test.py
       - name: ZGW skin maps
         if: ${{ !cancelled() }}
         run: python tests/zgw_skin_check.py

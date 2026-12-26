@@ -259,6 +259,6 @@ int vkwm_prepare(const char *dir) {
     printf("prepare-shaders: %zu variants built into the driver cache on %d threads in %.0f ms\n", n - (size_t)(L.crashers + L.no_parts), threads, ms);
     if (L.no_parts) printf("prepare-shaders: %llu vertex and fragment variants left for their first draw: the driver links no pipelines from parts\n", N(L.no_parts));
     if (L.crashers) printf("prepare-shaders: %llu variants skipped: the graphics driver crashed while building them in an earlier run "
-                           "(shader-prepare-skip.txt); they build at their first draw\n", N(L.crashers));         // installer/steps.py reads this line
+                           "(shader-prepare-skip.txt); they build at their first draw\n", N(L.crashers));
     return 1;
 }

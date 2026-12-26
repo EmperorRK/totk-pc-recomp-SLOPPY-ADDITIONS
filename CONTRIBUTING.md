@@ -71,7 +71,7 @@ Run every row that matches your diff and list the results in the description. Co
 | button prompts | `.venv-py314\Scripts\python tests\romfs_prompts_test.py` |
 | `tools/modcode.py`, `tools/cheats.py` (cheats that write code) | `.venv\Scripts\python tests\modcode_test.py` and `tests\cheats_vm_check.py` |
 | mods, ExeFS patches | `.venv\Scripts\python tests\exefs_patches_test.py`; `totk.exe --probe-mods` |
-| `installer/` | `python tests\installer_test.py`; `python tests\installer_gui_test.py` |
+| `installer/` | `python tests\setup_core_engine_test.py`, and the other `tests\setup_core_*_test.py`; `python tests\companion_test.py` |
 | `tools/ground_bands.py` (4K pack ground colours) | `python tests\ground_bands_test.py`; a run with the pack above open snow, screenshots before and after |
 | `tools/txtg.py`, `tools/imgops.py`, `tools/zgw_skin.py` (ZGW clean skin) | `python tests\zgw_skin_check.py`; a run with the generated mod above ZGW, cel shading off, screenshots before and after |
 | `runtime/quick_travel.c`, `runtime/event_flow.h` (quick fast travel) | `python tests\quick_travel_check.py --cc <clang> <the two event files>` |

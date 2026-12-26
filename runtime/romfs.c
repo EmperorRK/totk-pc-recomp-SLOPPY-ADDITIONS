@@ -1886,7 +1886,7 @@ static void overlay_drop(size_t a, size_t b) {
     noverlay -= b - a;
 }
 
-// The HUD cap for the canonical shape. An inapplicable cap is full, as in installer/steps.py shape_hud. The generator
+// The HUD cap for the canonical shape. An inapplicable cap is full, as in installer/core/shapes.py Shapes. The generator
 // takes that same shape, so a resolution alias near the one-percent boundary cannot ask for an invalid variant.
 static const char *hud_suffix(unsigned w, unsigned h) {
     unsigned shape[2] = {w, h};
@@ -1899,7 +1899,7 @@ static const char *hud_suffix(unsigned w, unsigned h) {
 
 // The folder <prefix>-<w>x<h><suffix> the game resolution w x h takes in base: that exact size when it has a manifest (an
 // install by a setup that wrote every size, or make_romfs_patches.py --aspect <w>x<h> in a source build), else the
-// size of its shape (cfg_device.c cfg_shape_size), the one folder per shape installer/steps.py Shapes writes. name gets the
+// size of its shape (cfg_device.c cfg_shape_size), the one folder per shape installer/core/shapes.py Shapes writes. name gets the
 // folder found, or the shape's one when neither has a manifest (for the log). 1 when found.
 static int shaped_name(const char *base, const char *prefix, unsigned w, unsigned h, const char *suffix,
                        char *name, size_t cap) {
@@ -2308,11 +2308,11 @@ int romfs_shaped_prompts_ready(const char *folder, unsigned w, unsigned h) { ret
 
 // ---- missing folders, made in the background (the settings menu, ui/menu_folders.cpp folders_tick, and the start,
 // overlay_init)
-// The setup writes the 16:9 prompts' folders on every install (installer/steps.py Prepare, PcPrompts) and the shaped
+// The setup writes the 16:9 prompts' folders on every install (installer/core/buildparts.py Prompts) and the shaped
 // folders for the displays connected when it ran (Shapes). An install by an older setup, a failed setup step, a
 // monitor change or a change of resolution, HUD width, prompts or pad layout can ask for a folder it did not write.
 // The game then starts the same generator: the setup's Python and tools/make_romfs_patches.py, which
-// build-cache/rebuild.txt names (installer/steps.py write_rebuild_command: line 1 the Python, pythonw on Windows, so
+// build-cache/rebuild.txt names (installer/core/finishparts.py Finish: line 1 the Python, pythonw on Windows, so
 // no console opens; line 4 the setup's folder; both relative to the install folder for the build kit,
 // installer/layout.py), on the install folder's romfs/. Child processes the game does not wait for. With --background
 // the generator writes into a folder of its own beside the output and renames it into place at the end, unless a
@@ -2427,7 +2427,7 @@ int romfs_folders_prepare(unsigned w, unsigned h, const char *prompts_folder) {
     const char *suffix = shaped ? hud_suffix(w, h) : "", *hud = *suffix ? cfg_value("TOTK_HUD_WIDTH") : "full";
     const char *style = prompts_folder ? prompts_folder + strlen("romfs-patches-") : NULL;
     // The keyboard and mouse prompts are drawn from totk.ini's bind_ lines, as the setup's PcPrompts and Shapes steps
-    // draw them (installer/steps.py pc_binds); a file without such lines gives the keyboard defaults.
+    // draw them (installer/core/buildparts.py own_keys); a file without such lines gives the keyboard defaults.
     snprintf(binds, sizeof binds, "%s/totk.ini", dir);
     int pc = style && !strcmp(style, "pc") && plat_file_exists(binds);
     static const int order[3] = {ROMFS_NEED_PROMPTS, ROMFS_NEED_LAYOUT, ROMFS_NEED_SHAPED_PROMPTS};

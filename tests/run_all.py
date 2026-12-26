@@ -2,7 +2,7 @@
 
     python tests/run_all.py                          all that need no game files and no built game
     python tests/run_all.py --all                    these too
-    python tests/run_all.py --only ncz_test,diff/simd
+    python tests/run_all.py --only spin_waits_test,diff/simd
     python tests/run_all.py --list
 
 A test is a program of its own, which can be started by itself as its first lines say. TESTS lists them with what each
@@ -31,7 +31,7 @@ DOT_EXE = '.exe' if WIN else ''
 # Only --all runs what needs one of these
 GAME_NEEDS = {'exefs', 'exe', 'romfs', 'embed', 'gui'}
 # These measure time or start the game: nothing else runs beside them
-ALONE = {'platform_test', 'prof_check', 'perf_check', 'mods_romfs_check', 'installer_e2e', 'installer_gui_test', 'loadwin_window'}
+ALONE = {'platform_test', 'prof_check', 'perf_check', 'mods_romfs_check', 'loadwin_window'}
 
 # name of the script here, without .py: (Python, needs, arguments, what it does or why it needs that)
 #   Python: a virtual environment of this checkout, or 'system', the Python that such an environment was made from
@@ -48,7 +48,6 @@ TESTS = {
     'playtime_test': ('.venv', 'cc', ['--cc', '<cc>'], 'plays, breaks and locks the file of the play time against a model'),
     'build_tools_test':         ('.venv', 'cc', ['--cc', '<cc>'], 'compiles functions for old and new processors'),
     'build_command_test':       ('.venv', 'ninja', [], 'checks command arguments through Ninja'),
-    'extract_skip_base_romfs_test': ('.venv-py314', None, [], ''),
     'log_reports_test':         ('.venv', None, [], ''),
     'pack_shader_cache_test':   ('.venv', None, [], ''),
     'spin_waits_test':          ('.venv', None, [], ''),
@@ -56,9 +55,11 @@ TESTS = {
     'worktree_test':            ('.venv', None, [], ''),
     'quicksave_preservation_test': ('.venv', 'cc', ['--cc', '<cc>', '--out', '<out>'], 'compiles quicksave publication and recovery with injected faults'),
     'run_game_test':            ('.venv', None, [], ''),
-    'installer_test':           ('.venv-py314', None, [], ''),
-    'hostcheck_test':           ('.venv-py314', None, [], ''),
-    'ncz_test':                 ('.venv-py314', None, [], ''),
+    'setup_core_reader_test':   ('.venv-py314', None, [], ''),
+    'setup_core_engine_test':   ('.venv-py314', None, [], ''),
+    'setup_core_build_test':    ('.venv-py314', None, [], ''),
+    'setup_core_window_test':   ('.venv-py314', None, [], ''),
+    'setup_core_command_test':  ('.venv-py314', None, [], ''),
     'zstd_ranges_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks host decoding against protected synthetic memory'),
     'autobuild_code_check': ('.venv', 'cc', ['--cc', '<cc>'], 'compiles the Autobuild code readers and history rules with clang'),
     'romfs_prompts_test':       ('.venv-py314', None, [], ''),
@@ -122,10 +123,6 @@ TESTS = {
                                  'replays the modules through Unicorn; needs an unpacked exefs'),
     'mods_romfs_check':         ('.venv', 'exe+romfs', ['--exe', '<exe>', '--version', 'v143', '--romfs', '<romfs>'],
                                  'runs the built totk.exe against a mod layout, on the extracted romfs'),
-    'installer_e2e':            ('.venv-py314', 'embed', [],
-                                 'the release launcher runs installer on the embeddable Python'),
-    'installer_gui_test':       ('.venv-py314', 'gui', [],
-                                 'drives the installer window; needs an interactive desktop'),
 }
 
 

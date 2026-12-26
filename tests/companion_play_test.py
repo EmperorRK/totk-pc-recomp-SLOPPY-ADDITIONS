@@ -17,7 +17,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))
-from installer import cli  # noqa: E402
 from installer.companion import (api_mods, manager, mods, play, profiles, ready, saves, server,  # noqa: E402
                                  startset)  # noqa: E402
 from companion_saves_test import UID, make_profile  # noqa: E402
@@ -189,14 +188,13 @@ class BuildingTest(Base):
                 call()
 
     def test_nothing_changes_while_the_setup_holds_its_lock(self):
-        self.assertIsNone(cli.hold_build_lock(self.inst), 'a first install has no build-cache')
         cache = self.inst / 'build-cache'
         self.assertFalse(cache.exists())
         cache.mkdir()
-        held = cli.hold_build_lock(self.inst)
-        self.refused()
-        self.assertIsNone(cli.hold_build_lock(self.inst, tries=2), 'a busy lock does not stop a setup')
-        held.release()
+        with saves.lock(cache):
+            self.refused()
+            with self.assertRaises(saves.Busy):
+                saves.lock(cache)
         self.assertFalse(play.view(self.inst)['building'])
 
     def test_the_moment_before_the_setup_starts(self):

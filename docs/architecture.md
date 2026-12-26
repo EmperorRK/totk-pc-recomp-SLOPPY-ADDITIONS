@@ -21,11 +21,10 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
 ### 1. Input
 
 - Base 1.0.0 (`0100F2C0115B6000`) and one cumulative update (`0100F2C0115B6800`), NSP or XCI, plus the keys of the user's console.
-- ExeFS and RomFS extraction: MacNativeGames' Python extractor (Python 3.14 for `compression.zstd`, `.venv-py314`).
-- Update merging: hactool at `1d64a83` with MacNativeGames' BKTR patches, built by `tools/build_hactool.py`.
+- Reading the game files: `installer/core/gamefiles.py`, our own reader. It decrypts, joins the update with the base game and tests every checksum (Python 3.14 for `compression.zstd`, `.venv-py314`).
 - Verification: MacNativeGames' `expected-v*.json` hashes of ExeFS, RomFS and fonts.
 - Primary version: 1.4.3, the last update; performance work targets it. It replaced all three modules of the earlier updates (new SDK 20.5.22, RELR relocations, audio renderer REV15) and builds with `--version v143`, `recomp/patches-v143.txt`. 1.2.1 is a second target on the same build path; 1.0.0, 1.1.2 and 1.2.1 share `sdk`, `subsdk0` and `rtld` byte for byte, so only `main` differs among them. Saves load on either.
-- Windows driver: `tools/extract.py` runs the vendored extractors (`tools/vendor/macnativegames/`) and identifies the update by the SHA-256 of its `main`. hactool has no Darwin `funopen` here, so the base Program NCA is copied out of the NSP before the BKTR merge (about 17 GB of temporary space).
+- `tools/extract.py` is the command for a checkout; it names the update by the SHA-256 of its `main`.
 
 ### 2. CPU: lift ARM64 to C
 
@@ -128,8 +127,7 @@ Every guest thread is a host thread. TotK assumes Horizon's scheduler: three app
   RCAS) on the present. An `output_res` that is not 16:9 (more than 1% off, `res_is_16x9`) also switches on the
   `aspect` patch set, which hands the output's ratio to the camera, and `romfs.c` `overlay_init` loads the
   `romfs-patches-<w>x<h>` overlay for it when it exists (`tools/make_romfs_patches.py --aspect`, laid out by
-  `tools/ultrawide_layout.py`; installer/steps.py Shapes builds one canonical folder per needed display/output shape,
-  chosen by installer/screens.py). A wider layout moves the HUD to the
+  `tools/ultrawide_layout.py`; `installer/core/shapes.py` builds one folder per needed display/output shape). A wider layout moves the HUD to the
   screen's corners (`hud_width = 21:9` or `16:9` keeps it in the middle of the screen instead, from the `-hud21x9` or
   `-hud16x9` variant of the folder), a narrower one to its top and bottom edges. Shapes generates a capped variant
   only when selected, alongside the full layout and selected button prompts. `romfs.c` `shaped_name` checks the exact

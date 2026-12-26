@@ -21,7 +21,7 @@ static void row_window_size(void) {
 }
 
 // The usual sizes of each shape of screen. Another shape than 16:9 moves the camera and the HUD (resolution.c res_init)
-// and takes a layout the setup makes per shape (installer/screens.py ASPECT_SIZES); any shape from 4:3 to 32:9 has one
+// and takes a layout the setup makes per shape (installer/core/shapes.py); any shape from 4:3 to 32:9 has one
 // (cfg_device.c cfg_shape_size), so other sizes can be typed in.
 static void row_output_res(void) {
     static const PixelSize sizes[] = {

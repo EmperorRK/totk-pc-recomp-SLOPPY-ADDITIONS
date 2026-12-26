@@ -47,7 +47,7 @@ SHADER_ABI_PATTERNS = (
 # mods_exefs_switch, and the calls to mods_exefs.c mods_plugin_off in plugin_init.c plugins_start run only at play time.
 # The one mods.c path the service run reaches is mods_peek_romfs, through memory.c mem_init sizing the heap pool
 # (mod_heaps.c mod_heaps_extra_bytes); it is left out on the same terms as resolution.c and mod_heaps.c, which size
-# guest pools and were never in this list. installer/steps.py Lift.key fingerprints the actual mod inputs separately.
+# guest pools and were never in this list. installer/core/buildparts.py Translate.key fingerprints the actual mod inputs separately.
 PLUGIN_ABI_PATTERNS = (
     'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c', 'boot.c',
     'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',

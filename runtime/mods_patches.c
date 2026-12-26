@@ -1,4 +1,4 @@
-// Mod patches: a fix the setup makes from the player's own copy of a mod (installer/steps.py; the first is ZgwSkin,
+// Mod patches: a fix the setup makes from the player's own copy of a mod (installer/core/modparts.py; the first is Zgw,
 // the recomp no-cel-shading changes for ZGW's Zelda) lives beside totk.exe in mod-patches/<id>/, never in the mods folder, so no
 // reorder, re-merge or mod update moves it below its mod. <id>/patch.txt names the target mod's folder (target=), the
 // menu text (label=) and every file of the target it was made from (source=<RomFS path> TAB <size> TAB <SHA-256>);

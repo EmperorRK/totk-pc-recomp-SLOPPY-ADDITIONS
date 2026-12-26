@@ -2,7 +2,6 @@
 
 Run with .venv-py314/Scripts/python tests/hud_layout_test.py.
 """
-import ast
 import compression.zstd as zstd
 import importlib.util
 import json
@@ -14,12 +13,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / 'tools/make_romfs_patches.py'
 spec = importlib.util.spec_from_file_location('ultrawide_layout', ROOT / 'tools/ultrawide_layout.py')
 ui = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ui)
+spec = importlib.util.spec_from_file_location('make_romfs_patches', TOOL)
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
 
 
 def _make_bflyt(panes: dict[str, dict[str, float]]) -> bytearray:
@@ -331,26 +334,31 @@ class HudLayoutTest(unittest.TestCase):
             self.assertFalse(out.exists())
 
     def test_default_names_and_explicit_output(self):
-        source = TOOL.read_text().split("index = json.loads", 1)[0]
-        old = sys.argv
-        try:
-            for style in (None, 'xbox', 'xbox-label', 'pc'):
-                for hud in ('full', '21:9', '16:9'):
-                    argv = ['tool', '--aspect', '3840X1080', '--hud', hud]
-                    if style:
-                        argv += ['--prompts', style]
-                    sys.argv = argv
-                    env = {'__file__': str(TOOL)}
-                    exec(compile(source, str(TOOL), 'exec'), env)
-                    expected = 'romfs-patches' + (f'-{style}' if style else '') + '-3840x1080'
-                    if hud != 'full':
-                        expected += '-hud' + hud.replace(':', 'x')
-                    self.assertEqual(env['args'].out.name, expected)
-                    sys.argv = argv + ['--out', 'chosen']
-                    exec(compile(source, str(TOOL), 'exec'), env)
-                    self.assertEqual(env['args'].out, Path('chosen'))
-        finally:
-            sys.argv = old
+        for style in (None, 'xbox', 'xbox-label', 'pc'):
+            for hud in ('full', '21:9', '16:9'):
+                argv = ['--aspect', '3840X1080', '--hud', hud, *(['--prompts', style] if style else [])]
+                expected = 'romfs-patches' + (f'-{style}' if style else '') + '-3840x1080'
+                if hud != 'full':
+                    expected += '-hud' + hud.replace(':', 'x')
+                self.assertEqual(tool.arguments(argv).out.name, expected)
+                self.assertEqual(tool.arguments([*argv, '--out', 'chosen']).out, Path('chosen'))
+
+    def test_folder_held_for_a_moment_still_gets_its_name(self):
+        # Windows refuses to rename a folder while a virus scanner reads a file in it.
+        with tempfile.TemporaryDirectory() as folder:
+            work, out, rename, tries = Path(folder) / 'work', Path(folder) / 'out', Path.rename, []
+
+            def held(path, target):
+                tries.append(path)
+                if len(tries) < 3:
+                    raise PermissionError(5, 'held')
+                return rename(path, target)
+            work.mkdir()
+            (work / 'file').write_bytes(b'1234')
+            with mock.patch.object(Path, 'rename', held), mock.patch.object(tool.time, 'sleep') as slept:
+                self.assertTrue(tool.put(work, out, {'file': 4}, False))
+            self.assertEqual((len(tries), slept.call_count), (3, 2))
+            self.assertEqual((out / 'file').read_bytes(), b'1234')
 
 
 @unittest.skipUnless(os.environ.get('HUD_TEST_ROMFS'), 'set HUD_TEST_ROMFS for local archive comparisons')
@@ -359,11 +367,7 @@ class RealArchiveTest(unittest.TestCase):
         folder = Path(os.environ['HUD_TEST_ROMFS'])
         index = json.loads((folder / 'index.json').read_text())
         files = {entry['path']: entry for entry in index['files']}
-        tree = ast.parse(TOOL.read_text())
-        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('sarc_nodes', 'sarc_members')]
-        namespace = {'struct': struct}
-        exec(compile(ast.Module(body=functions, type_ignores=[]), str(TOOL), 'exec'), namespace)
-        sarc = namespace['sarc_members']
+        sarc = lambda data: tool.Sarc(data).spans
         with (folder / 'romfs.bin').open('rb') as image:
             def read(path):
                 entry = files[path]

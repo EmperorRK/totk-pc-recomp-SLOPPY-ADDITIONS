@@ -313,7 +313,7 @@ def write_out(results, args):
         status.append(f'{ids}\tplugin\t{over.replace(" ", "") or "-"}\t{module.name}, {len(hooks)} hooks')
         print(f'plugins: plugin {name} as {module.name}, {len(hooks)} hooks' + (f', over {over}' if over else ''))
     if lines:
-        text += '\n'.join(['', '# Mod plugins (tools/exefs_plugins.py)', *lines, ''])   # installer/steps.py PLUGIN_MARKER
+        text += '\n'.join(['', '# Mod plugins (tools/exefs_plugins.py)', *lines, ''])
     args.patches_out.write_text(text, encoding='utf-8')
     write_lines(args.status, status)
 

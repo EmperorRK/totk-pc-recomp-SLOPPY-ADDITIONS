@@ -198,127 +198,49 @@ class ImportPtBrTests(unittest.TestCase):
                 h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
             self.assertEqual(key_with_ptbr, f'{h:08X}')
 
-    def test_update_import_calls_only_real_extract_exefs_functions(self) -> None:
-        """Every extract_exefs.<name> called by tools/import_ptbr.py must exist in the vendored module."""
-        import ast
-        called = {n.attr for n in ast.walk(ast.parse((ROOT / 'tools' / 'import_ptbr.py').read_text(encoding='utf-8')))
-                  if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == 'extract_exefs'}
-        defined = {n.name for n in ast.walk(ast.parse(
-            (ROOT / 'tools' / 'vendor' / 'macnativegames' / 'extract_exefs.py').read_text(encoding='utf-8')))
-            if isinstance(n, ast.FunctionDef)}
-        self.assertTrue(called)
-        self.assertEqual(called - defined, set(),
-                         f'import_ptbr.py calls extract_exefs functions that do not exist: {sorted(called - defined)}')
-
-    def _fake_extract_modules(self, *, ncz_kind: str | None = None):
-        import types
-        rec = {'name': 'update.nca', 'nca_offset': 0x200, 'size': 0x400,
-               'content_type': 0, 'title_id': '0100F2C0115B6000'}
-        hdr = bytearray(0xC00)
-        hdr[0x205] = 0
-        struct.pack_into('<Q', hdr, 0x210, 0x0100F2C0115B6000)
-        struct.pack_into('<I', hdr, 0x404, 4)  # section 0 is BKTR
-        hdr = bytes(hdr)
-        called: list[str] = []
-        opened_sources: list[Path] = []
-
-        def require(cond, msg):
-            if not cond:
-                raise ValueError(msg)
-
-        xe = types.ModuleType('extract_exefs')
-        xe.load_keys = lambda p: (called.append('load_keys'), {})[1]
-        xe.require = require
-        xe.container_entries = lambda f, size: (called.append('container_entries'),
-                                                ('nsp', [('update.nca', 0x200, 0x400)]))[1]
-        xe.common_tickets = lambda f, entries: (called.append('common_tickets'), {})[1]
-        xe.nca_inventory = lambda f, entries, keys: (called.append('nca_inventory'), [(rec, hdr)])[1]
-        xe.program_nca = lambda records, update=False: (called.append('program_nca'), (rec, hdr))[1]
-
-        ext = types.ModuleType('extract')
-        ext.VENDOR = Path('vendor')
-        ext.hactool_prod_keys = lambda src, dst: None
-        ext.record_offset = lambda r: r['nca_offset']
-
-        def copy_range(src, off, size, dst):
-            opened_sources.append(Path(src))
-            dst.write_bytes(b'\0' * 16)
-
-        ext.copy_range = copy_range
-
-        def run_hactool(cmd, env):
-            called.append('run_hactool')
-            for a in cmd:
-                if a.startswith('--section0dir='):
-                    (Path(a[len('--section0dir='):]) / 'USpt.Product.143.sarc.zs').write_bytes(b'USPT')
-                    break
-            return 0, ''
-
-        ext.run_hactool = run_hactool
-
-        fake_ncz = types.ModuleType('ncz')
-        if ncz_kind is None:
-            fake_ncz.compressed = lambda p: (called.append('ncz.compressed'), None)[1]
-        else:
-            fake_ncz.compressed = lambda p: (called.append('ncz.compressed'),
-                                             (ncz_kind, [('update.ncz', 0x100, 0x200)]))[1]
-
-            def unpack(src, dst):
-                called.append('ncz.unpack')
-                Path(dst).write_bytes(b'unpacked-nsp')
-                return ncz_kind
-
-            fake_ncz.unpack = unpack
-
-        return {'extract': ext, 'extract_exefs': xe, 'ncz': fake_ncz}, called, opened_sources
-
-    def test_no_base_update_extracts_via_container_entries(self) -> None:
-        """Without --base (as launched from F1), _extract_uspt_from_update uses the real extract_exefs API."""
+    def test_update_alone_then_with_the_base(self) -> None:
+        """The text comes out of the update alone; only when part of it is missing there the base game is read."""
         from unittest import mock
+        from installer.core import gamefiles
 
-        mods, called, opened = self._fake_extract_modules(ncz_kind=None)
-        with tempfile.TemporaryDirectory() as tmp_str:
-            tmp = Path(tmp_str)
-            update = tmp / 'update.nsp'
-            update.write_bytes(b'fake-nsp')
-            keys = tmp / 'prod.keys'
-            keys.write_text('header_key = 00\n', encoding='utf-8')
-            with mock.patch.dict(sys.modules, mods):
-                out = import_ptbr._extract_uspt_from_update(update, keys, None, tmp / 'hactool.exe')
-        self.assertEqual(out, b'USPT')
-        self.assertEqual(opened, [update])
-        for name in ('ncz.compressed', 'load_keys', 'container_entries', 'common_tickets',
-                     'nca_inventory', 'program_nca', 'run_hactool'):
-            self.assertIn(name, called)
+        opened: list[str] = []
+        whole = True
 
-    def test_nsz_update_unpacks_before_extracting(self) -> None:
-        """Compressed .nsz updates are unpacked via tools/ncz.py before reading; .xcz updates are rejected."""
-        from unittest import mock
+        class Package:
+            def __init__(self, path, keys, folder=None):
+                self.path = Path(path)
+                opened.append(self.path.name)
 
-        mods, called, opened = self._fake_extract_modules(ncz_kind='nsz')
-        with tempfile.TemporaryDirectory() as tmp_str:
-            tmp = Path(tmp_str)
-            update = tmp / 'update.nsz'
-            update.write_bytes(b'fake-nsz')
-            keys = tmp / 'prod.keys'
-            keys.write_text('header_key = 00\n', encoding='utf-8')
-            with mock.patch.dict(sys.modules, mods):
-                out = import_ptbr._extract_uspt_from_update(update, keys, None, tmp / 'hactool.exe')
-        self.assertEqual(out, b'USPT')
-        self.assertIn('ncz.unpack', called)
-        self.assertEqual(len(opened), 1)
-        self.assertEqual(opened[0].name, 'update.nsp')
+            def __enter__(self):
+                return self
 
-        xcz_mods, _, _ = self._fake_extract_modules(ncz_kind='xcz')
-        with tempfile.TemporaryDirectory() as tmp_str:
-            tmp = Path(tmp_str)
-            update = tmp / 'update.xcz'
-            update.write_bytes(b'fake-xcz')
-            keys = tmp / 'prod.keys'
-            keys.write_text('header_key = 00\n', encoding='utf-8')
-            with mock.patch.dict(sys.modules, xcz_mods):
-                with self.assertRaisesRegex(ValueError, 'is an XCZ'):
-                    import_ptbr._extract_uspt_from_update(update, keys, None, tmp / 'hactool.exe')
+            def __exit__(self, *_):
+                pass
+
+            def program(self):
+                return mock.Mock(data_is_patch=lambda: self.path.name.startswith('update'))
+
+        class Merged:
+            def __init__(self, base, update=None):
+                self.base = base
+
+            def file(self, wanted):
+                if not whole and not self.base:
+                    raise gamefiles.Trouble('no_program')
+                return next(((n, b'USPT') for n in ('Mals/USen.Product.142.sarc.zs', 'Mals/USpt.Product.142.sarc.zs')
+                             if wanted(n)), None)
+
+        update, base, keys = Path('update.nsz'), Path('base.xci'), Path('prod.keys')
+        with mock.patch.multiple(gamefiles, Package=Package, Merged=Merged, Keys=lambda path: None):
+            self.assertEqual(import_ptbr._extract_uspt_from_update(update, keys, base), b'USPT')
+            self.assertEqual(opened, ['update.nsz'])
+            whole = False
+            self.assertEqual(import_ptbr._extract_uspt_from_update(update, keys, base), b'USPT')
+            self.assertEqual(opened[1:], ['update.nsz', 'base.xci'])
+            with self.assertRaisesRegex(ValueError, 'Could not read update.nsz'):
+                import_ptbr._extract_uspt_from_update(update, keys, None)
+            with self.assertRaisesRegex(ValueError, 'not an update'):
+                import_ptbr._extract_uspt_from_update(base, keys, None)
 
 
 if __name__ == '__main__':

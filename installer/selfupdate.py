@@ -821,10 +821,15 @@ def wait_for_exit(pid, seconds=WAIT_SECONDS):
     return False
 
 
+REBUILD_BOOT = (
+    "import os, runpy, sys; r = os.path.abspath(sys.argv.pop(1)); sys.path.insert(0, r); "
+    "runpy.run_module('installer.gui', run_name='__main__', alter_sys=True)"
+)
+
+
 def window_command(stage, dest):
-    """The staged setup's window in its rebuild mode on dest (installer/gui.py --rebuild, steps.py REBUILD_BOOT): it
+    """The staged setup's window in its rebuild mode on dest (installer/gui.py --rebuild): it
     runs the install at once and starts the game again when it succeeds."""
-    from .steps import REBUILD_BOOT
     python = layouts.release_python(stage)
     if os.name == 'nt' and python.with_name('pythonw.exe').is_file():
         python = python.with_name('pythonw.exe')

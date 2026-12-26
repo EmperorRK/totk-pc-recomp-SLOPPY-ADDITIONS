@@ -209,7 +209,6 @@ def main():
     write_records(build / 'seed-programs.bin', b'TOTKSPRG', 0, programs)
     write_records(build / 'seed-answers.bin', b'TOTKSANS', RECORD_SIZE, [record for _, record in records])
     count = Counter(when for when, _ in records)
-    # Setup waits for the words "listed variants" (installer/steps.py).
     print(f'{len(variants)} listed variants, {unknown} of them of other game versions, and {len(shaders)} default ones: '
           f'{len(records)} to prepare (title and menus {count[FIRST]}, seen in play {count[WARM]}, others '
           f'{count[REST]}); search {found - started:.1f} s, seeds {time.monotonic() - found:.1f} s', flush=True)
