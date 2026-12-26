@@ -251,6 +251,17 @@ static int differs(const uint32_t *px, const uint32_t *from, uint32_t color) {  
 }
 
 typedef struct { const CensusShader *s[2]; } Pair;
+// Whether the fragment shader of the pair compares with a depth texture (GfxShaderRes type 0x400)
+static int compares_depth(const prog_t *p, const CensusShader *fs) {
+    uint32_t at[2];                     // its constants and its length (probe_census.c census_program)
+    const uint8_t *control = p->sd[1].control, *code = (const uint8_t *)(uintptr_t)p->sd[1].data;
+    memcpy(at, control + 0x700, sizeof at);
+    const GfxShader *s = gfx_shader_get(fs->stage, control, code, at[1], code + at[0], &(GfxShaderAnswers){0});
+    const GfxShaderRes *r = NULL;
+    for (int i = s ? gfx_shader_resources(s, GFX_RES_TEX, &r) : 0; i-- > 0;) if (r[i].type & 0x400) return 1;
+    return 0;
+}
+
 static int find_pairs(const Census *c, Pair *pairs) {           // the shaders of one file that go together
     int n = 0;
     for (int i = 0, end; i < c->n; i = end) {
@@ -277,6 +288,7 @@ static void part_draws(void) {
     for (; tries < TRIES && tries < n && !changed; tries++) {   // many need a texture or a constant to draw anything
         const Pair *p = &pairs[(int64_t)tries * n / (n < TRIES ? n : TRIES)];
         need((d.drawn = census_program(&c, p->s, 2)) != NULL, "the code of shader %.16s or %.16s", p->s[0]->key, p->s[1]->key);
+        if (compares_depth(d.drawn, p->s[1])) continue;     // its texture here has colours
         begin_draw(d.drawn), op_triangle(), run();
         texels(&d.color, d.picture), changed = differs(d.picture, NULL, rgba8(BLUISH));
     }
