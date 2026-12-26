@@ -89,8 +89,16 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
+  camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
+- **Bigger dream home, fixed:** the game no longer stops when you tell the shopkeeper you are done with a house of more
+  than 31 rooms (`dream_home`).
+
 - **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
   while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
+||||||| parent of b8dac2b12 (Raise the game data's queue of Vector3 array writes for a dream home of 128 rooms)
+- **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
+  camera from the side, above or below. The eyes also turn a little less far (`freecam_player_look`).
 
 ## 1.9.2 — 2026-12-25
 
