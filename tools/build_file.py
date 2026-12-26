@@ -122,7 +122,8 @@ class BuildFile:
 
     # ---- what is made of it
     def library(self):
-        self.rule('ar', f'{self.kit.tool(self.kit.ar)} rcs $out $in', 'AR $out')
+        # The names go through a file: Windows takes 32,767 characters of a command, and an output folder with a long path passes that
+        self.rule('ar', f'{self.kit.tool(self.kit.ar)} rcs $out @$out.rsp', 'AR $out', 'rspfile = $out.rsp', 'rspfile_content = $in_newline')
         self._target(self.out / LIBRARY, 'ar')
 
     def program(self, library=None, also=()):

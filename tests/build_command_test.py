@@ -413,6 +413,8 @@ class WholeBuildTest(Folder):
         self.write({'runtime/alone.c': 'int nobody_calls_it(void) { return 0; }\n'})
         self.build('--make-runtime-lib', out='lib')
         self.assertEqual(self.compiled, ['alone.c', 'hostfn.c', 'main.c'])
+        # Windows takes 32,767 characters of a command: the objects' names are in a file
+        self.assertIn(' rcs $out @$out.rsp', (self.dir / 'lib/build.ninja').read_text(encoding='utf-8'))
         self.build('--runtime-lib', lib)
         self.assertEqual(len(self.compiled), 7)
         self.assertNotIn('main.c', self.compiled)
