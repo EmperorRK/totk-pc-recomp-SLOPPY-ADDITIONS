@@ -4,6 +4,9 @@
 here=$(dirname "$(readlink -f "$0")")
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONNOUSERSITE=1
+# Python's own search for the window library starts at the folder it was built in, which no player has
+export TCL_LIBRARY="$here/python/lib/tcl9.0"
+export TK_LIBRARY="$here/python/lib/tk9.0"
 python=$here/python/bin/python3
 case "$1" in
     --make-romfs-patches) shift; exec "$python" "$here/tools/make_romfs_patches.py" "$@" ;;

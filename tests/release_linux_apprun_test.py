@@ -1,4 +1,4 @@
-"""Every way the Linux AppImage starts (AppRun, tools/make_release_linux.py), run by a real sh.
+"""Every way the Linux AppImage starts (installer/core/AppRun), run by a real sh.
 
     python tests/release_linux_apprun_test.py
 
@@ -33,11 +33,11 @@ sys.exit(7)
 GAME = '#!/bin/sh\npwd\nfor a in "$@"; do echo "<$a>"; done\nexit 9\n'
 # (what the start gets, what it runs, what that gets)
 STARTS = [
-    ([], 'installer.gui', []),
-    (['--rebuild', '/games/my totk'], 'installer.gui', ['--rebuild', '/games/my totk']),
-    (['x', '--play'], 'installer.gui', ['x', '--play']),
+    ([], 'installer.core.window', []),
+    (['--rebuild', '/games/my totk'], 'installer.core.window', ['--rebuild', '/games/my totk']),
+    (['x', '--play'], 'installer.core.window', ['x', '--play']),
     (['--companion', '--port', 'a b', ''], 'installer.companion', ['--port', 'a b', '']),
-    (['--launcher-prepare', 'x y'], 'installer.recomplauncher', ['--launcher-prepare', 'x y']),
+    (['--launcher-prepare', 'x y'], 'installer.core.command', ['--launcher-prepare', 'x y']),
     (['--make-romfs-patches', '--archive', 'a file.zs', '$HOME'], 'tools/make_romfs_patches.py', ['--archive', 'a file.zs', '$HOME']),
 ]
 
