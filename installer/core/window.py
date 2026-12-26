@@ -102,7 +102,7 @@ class Setup:
             found = find.find(places)
             image = None
             if found['base'] and found['keys']:
-                image = find.cover(found['base'], found['keys'], LANGUAGES[self.language][1])
+                image = find.cover(found['base'], found['keys'], LANGUAGES[self.language if self.language in LANGUAGES else default_language()][1])
             firmware = self.firmware or fontparts.beside(places)
             with self.guard:
                 self.places, self.found, self.image = [str(p) for p in places], found, image

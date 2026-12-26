@@ -43,6 +43,12 @@ class BuildTest(unittest.TestCase):
                          '[a]\r\nlang = x\r\n[language]\r\nlang = nl-NL\r\nz = 1\r\n')
         self.assertEqual(buildparts.with_language('a = 1', 'nl-NL'), 'a = 1\n[language]\nlang = nl-NL\n')
 
+    def test_language_of_the_system(self):
+        for text in ((ROOT / 'totk.ini.example').read_text(encoding='utf-8'), 'a = 1', '[language]\r\nmenu_lang = de\r\n'):
+            self.assertEqual(buildparts.with_language(text, 'auto'), text)      # no line: the game refuses `lang = auto`
+        self.assertEqual(buildparts.with_language('[a]\nlang = x\n[language]\n# lang = en-US\nlang = auto\nz = 1\n', 'auto'),
+                         '[a]\nlang = x\n[language]\n# lang = en-US\nz = 1\n')
+
     def test_hash_follows_content_not_place(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in (('one', 'x'), ('two', 'x'), ('three', 'y')):

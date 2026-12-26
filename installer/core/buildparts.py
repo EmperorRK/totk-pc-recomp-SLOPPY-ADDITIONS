@@ -146,8 +146,12 @@ def release_of(kit):
         return ''
 
 
+AUTOMATIC = 'auto'
+
+
 def with_language(text, language):
-    """text with `lang` set in [language]; everything else stays as it is, byte for byte."""
+    """text with `lang` set in [language]; everything else stays as it is, byte for byte. `auto`, which an earlier Setup
+    recorded for a game that follows the system, is no value for totk.ini: such a file has no line for it."""
     lines, section, left = text.splitlines(keepends=True), '', {'lang'}
     ending = '\r\n' if '\r\n' in text else '\n'
     out, place = [], None
@@ -155,6 +159,10 @@ def with_language(text, language):
         head = re.match(r'\s*\[(.+?)\]', line)
         if head:
             section = head[1].strip().lower()
+        if language == AUTOMATIC:
+            if not (section == 'language' and re.match(r'\s*lang\s*=', line)):
+                out.append(line)
+            continue
         setting = re.match(r'\s*(#?)\s*(lang)\s*=', line) if section == 'language' else None
         if setting and setting[2] in left:
             line = f'{setting[2]} = {language}{ending}'
@@ -164,7 +172,7 @@ def with_language(text, language):
         out.append(line)
         if section == 'language' and line.strip():
             place = len(out)
-    if left:
+    if left and language != AUTOMATIC:
         if place is None:
             out.append(f'{"" if not out or out[-1].endswith(ending) else ending}[language]{ending}')
             place = len(out)

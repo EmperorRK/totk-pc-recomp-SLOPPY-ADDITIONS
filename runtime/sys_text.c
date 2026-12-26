@@ -60,7 +60,7 @@ static const char *language_of_locale(const char *tag) {
 
 const char *ov_language(void) {
     const char *code = cfg_get("TOTK_LANG");
-    if (code && *code) {
+    if (code && *code && strcmp(code, "auto")) {
         // The console's older names for Chinese are in totk.ini files of earlier versions; the game would show Japanese.
         if (!strcmp(code, "zh-CN")) code = "zh-Hans";
         if (!strcmp(code, "zh-TW")) code = "zh-Hant";
