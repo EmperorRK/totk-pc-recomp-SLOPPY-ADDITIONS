@@ -1214,6 +1214,42 @@ static const char *matl_kind_text(int kind) {
     }
 }
 
+// What a material does to a surface, in a few words.
+static const char *matl_look_text(int kind) {
+    static const UiTextId T[] = {
+        UI_MENU_MATL_LOOK_GLOSS, UI_MENU_MATL_LOOK_CLOTH, UI_MENU_MATL_LOOK_LEATHER, UI_MENU_MATL_LOOK_SILK,
+        UI_MENU_MATL_LOOK_METAL, UI_MENU_MATL_LOOK_FUR, UI_MENU_MATL_LOOK_SKIN, UI_MENU_MATL_LOOK_THIN_SKIN,
+        UI_MENU_MATL_LOOK_RUBBER, UI_MENU_MATL_LOOK_LATEX, UI_MENU_MATL_LOOK_PLASTIC, UI_MENU_MATL_LOOK_GEM,
+        UI_MENU_MATL_LOOK_GLASS, UI_MENU_MATL_LOOK_SCALES, UI_MENU_MATL_LOOK_WET, UI_MENU_MATL_LOOK_STONE,
+        UI_MENU_MATL_LOOK_BONE, UI_MENU_MATL_LOOK_EMISSIVE};
+    static_assert(sizeof T / sizeof *T == VK_MATL_KIND_HAIR, "a text per colour of the material view");
+    return menu_text(T[kind]);
+}
+
+// A colour's name in the material view: the material's, with a capital where the catalog has it in lower case.
+static void matl_color_name(int kind, char *out, size_t cap) {
+    snprintf(out, cap, "%s", kind ? matl_kind_text(kind) : menu_text(UI_MENU_MATL_KIND_GLOSS));
+    if (out[0] >= 'a' && out[0] <= 'z') out[0] -= 'a' - 'A';
+}
+
+// The material view's colours, a row each: what the material does, A takes it to the sliders below. The kind picked, 0 none.
+static int matl_color_rows(void) {
+    int picked = 0;
+    opt_group_text(menu_text(UI_MENU_MATL_GRP_COLORS));
+    opt_text_str(menu_text(UI_MENU_MATL_COLORS_NOTE));
+    for (int k = 1; k <= VK_MATL_KIND_HAIR; k++) {
+        const int kind = k % VK_MATL_KIND_HAIR;   // the gloss without a material comes last
+        char id[32], name[96];
+        snprintf(id, sizeof id, "##matl_color_%d", kind);
+        matl_color_name(kind, name, sizeof name);
+        if (opt_swatch_row(id, name, matl_look_text(kind),
+                           menu_text(kind ? UI_MENU_MATL_COLOR_DESC : UI_MENU_MATL_COLOR_GLOSS_DESC),
+                           vk_matlayer_debug_color(kind)) == 2 && kind)
+            picked = kind;
+    }
+    return picked;
+}
+
 // The Materials page's gloss per type of item (vk_itemtype.h), in percent, saved with the materials.
 static void matl_item_rows(void) {
     static const struct { int type; UiTextId name, desc; } R[] = {
@@ -1292,12 +1328,14 @@ static void tab_materials(float scale) {
                         menu_text(UI_MENU_MATL_DEBUG_DESC), dbg)) {
         vk_matlayer_debug_set(!dbg);
     }
+    static int cur_idx = 0;   // 0..17 -> kind 1..18 (Cloth..Hair)
+    if (dbg || opt_capturing())
+        if (int kind = matl_color_rows()) cur_idx = kind - 1, opt_focus_key("##matl_kind");
 
     matl_item_rows();
     matl_pick_rows();
 
     opt_group_text(menu_text(UI_MENU_MATL_GRP_MATERIAL));
-    static int cur_idx = 0;   // 0..17 -> kind 1..18 (Cloth..Hair)
     const int n_kinds = VK_MATL_KIND_COUNT - 1;
     const char *kind_names[VK_MATL_KIND_COUNT];
     for (int i = 0; i < n_kinds; i++) kind_names[i] = matl_kind_text(i + 1);
@@ -5794,6 +5832,47 @@ static void map_chests_draw(const MenuTarget *t) {
     dl->PopClipRect();
 }
 
+// The material view's legend at the right edge: the colours on the picture now, each with its material and what that does.
+// Under the menu's windows, which stand on the left.
+static bool matl_legend_live(void) { return vk_matlayer_debug_kinds() >= 0; }
+
+static void matl_legend_draw(const MenuTarget *t, float scale) {
+    const int kinds = vk_matlayer_debug_kinds();
+    if (kinds < 0) return;
+    struct Row { char name[96]; const char *look; ImU32 color; } rows[VK_MATL_KIND_HAIR];
+    ImFont *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize() * 0.8f, small = size * 0.8f, pad = 10 * scale, box = size * 1.3f, gap = 7 * scale;
+    const char *title = menu_text(UI_MENU_MATL_LEGEND), *none = menu_text(UI_MENU_MATL_LEGEND_NONE);
+    float w = font->CalcTextSizeA(size, FLT_MAX, 0, title).x;
+    int n = 0;
+    for (int k = 1; k <= VK_MATL_KIND_HAIR; k++) {
+        const int kind = k % VK_MATL_KIND_HAIR;
+        if (!(kinds >> kind & 1)) continue;
+        Row &r = rows[n++];
+        matl_color_name(kind, r.name, sizeof r.name);
+        r.look = matl_look_text(kind);
+        r.color = vk_matlayer_debug_color(kind);
+        w = std::max(w, box + gap + std::max(font->CalcTextSizeA(size, FLT_MAX, 0, r.name).x,
+                                             font->CalcTextSizeA(small, FLT_MAX, 0, r.look).x));
+    }
+    if (!n) w = std::max(w, font->CalcTextSizeA(small, FLT_MAX, 0, none).x);
+    const float line = size + small, h = size + gap + (n ? n * (line + gap) - gap : small);
+    const float x = t->width - w - pad - 24 * scale;
+    float y = std::max(pad, (t->height - h) / 2);
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    dl->AddRectFilled(ImVec2(x - pad, y - pad), ImVec2(x + w + pad, y + h + pad), IM_COL32(0, 0, 0, 190), 6 * scale);
+    dl->AddText(font, size, ImVec2(x, y), IM_COL32(255, 255, 255, 255), title);
+    y += size + gap;
+    if (!n) dl->AddText(font, small, ImVec2(x, y), IM_COL32(200, 200, 200, 255), none);
+    for (int i = 0; i < n; i++, y += line + gap) {
+        const ImVec2 a(x, y + (line - box) / 2), b(x + box, a.y + box);
+        dl->AddRectFilled(a, b, rows[i].color, 3 * scale);
+        dl->AddRect(a, b, IM_COL32(255, 255, 255, 120), 3 * scale, 0, scale);   // the dark colours stand out from the panel
+        dl->AddText(font, size, ImVec2(b.x + gap, y), IM_COL32(255, 255, 255, 235), rows[i].name);
+        dl->AddText(font, small, ImVec2(b.x + gap, y + size), IM_COL32(200, 200, 200, 235), rows[i].look);
+    }
+}
+
 static void coords_draw(float scale) {
     if (!coords_live()) return;
     static float xyz[3];
@@ -5907,7 +5986,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             open = true;
         } else if (!g_perf_mode && !coop_shown && !toast_live() && !coords_live() && !m1_durability_frames() && !armor_overlay_live() &&
                    !inv_armor_tab() && !inv_armor_pins() && !mods_overlay_live() && !guides_live() && !path_overlay_live() && !flight_overlay_live() && !map_chests_live() && !armor_effects_live() &&
-                   !game_hud_live() && !screenshot_card()) {
+                   !game_hud_live() && !matl_legend_live() && !screenshot_card()) {
             layout_edit_stop();
             return 0;
         }
@@ -5964,6 +6043,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     flight_overlay_draw(t, scale);
     game_hud_draw(t, scale);   // behind the menu: enemy health, stamina and the like
     guides_draw(t, scale);   // under the other overlays
+    matl_legend_draw(t, scale);
     coop_menu_overlay_draw(t->width, t->height, scale, shot);
     perf_draw(t, scale);
     mods_overlay_draw(t, scale);
