@@ -32,7 +32,7 @@ void problem_report_shot(uint8_t *rgba, int w, int h); // takes the malloc'd RGB
 uint32_t vk_recvid_newest(void);
 int vk_recvid_read(uint32_t seq, uint8_t *rgba, int *w, int *h, uint64_t *t_ns, uint64_t *frame);
 
-// audio_mixer.c, render thread: interleaved float32 output frames (2 or 6 channels) when problem_rec_active() is 1.
+// snd_out.c, render thread: interleaved float32 output frames (2 or 6 channels) when problem_rec_active() is 1.
 void problem_report_audio(const float *samples, int frames, int channels, int sample_rate, uint64_t now_ns);
 
 // perf.c perf_present, once per game frame on the render thread (as bench_frame).

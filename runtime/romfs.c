@@ -2249,6 +2249,10 @@ static void overlay_init(void) {
     layout_edit_overlay();
     static const char *const shop[] = {"Pack/Actor/Npc_AncientAssistant003.pack.zs"};
     packed_overlay(shop, 1, house_shop_build, "house", "Dream Home room stock", "the shop keeps its stock");
+    static const char *const shop_talk[] = {"Event/EventFlow/Npc_AncientAssistant003.110.bfevfl.zs",
+                                            "Event/EventFlow/Npc_AncientAssistant003.bfevfl.zs"};
+    packed_overlay(shop_talk, 2, dream_home_flow_build, "house", "Dream Home shop's room limit",
+                   "the shop gives out 15 rooms at most");
     // After scenery_overlay (above): both change the player's pack, this one on top of the gear-light copy
     static const char *const player[] = {"Pack/Actor/Player.pack.zs"};
     packed_overlay(player, 1, player_fade_build, "camera", "player stays visible near the camera",

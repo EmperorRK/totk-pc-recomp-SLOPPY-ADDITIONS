@@ -8,12 +8,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = {'121': 0x472b000, '143': 0x3adf000}
 # host functions only one version's code needs (its compiler kept the loop in other registers or inline)
-ONLY = {'121': {'step23', 'step25', 'off26_20', 'next8_20', 'next8_21', 'next8_22', 'next8_24'},
-        '143': {'count_inline', 'step24', 'off25_20', 'next21', 'next22', 'next23', 'next24'}}
+ONLY = {'121': {'step23', 'step25', 'off26_20', 'off28', 'next8_20', 'next8_21', 'next8_22', 'next8_24'},
+        '143': {'count_inline', 'step24', 'off25_20', 'off26', 'next21', 'next22', 'next23', 'next24'}}
 
 source = (ROOT / 'runtime/dream_home.c').read_text(encoding='utf-8')
 hosts = {int(at, 16): name for at, name in re.findall(r'\bX\(([0-9a-f]{3}), (\w+)\)', source)}
-assert len(hosts) == 37 and len(set(hosts.values())) == 37 and sorted(hosts) == list(range(0x400, 0x650, 0x10))
+assert len(hosts) == 39 and len(set(hosts.values())) == 39 and sorted(hosts) == list(range(0x400, 0x670, 0x10))
 for version, page in PAGES.items():
     lines = (ROOT / f'recomp/patches-v{version}.txt').read_text(encoding='utf-8').splitlines()
     sets = [line.split()[1] for line in lines if line.startswith('set ')]

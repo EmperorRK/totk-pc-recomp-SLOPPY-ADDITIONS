@@ -81,7 +81,7 @@ typedef struct {
     // holds the op records it.
     enum { VK_JOB_CONTACT, VK_JOB_DLSS_MASK, VK_JOB_DLSS, VK_JOB_FG_HUD, VK_JOB_SCENE_FX, VK_JOB_COLOR_GRADE,
            VK_JOB_SCENE_LATE, VK_JOB_SCENE_SUN, VK_JOB_ENV_COLOR, VK_JOB_WATER, VK_JOB_WET_KEEP,
-           VK_JOB_GAME_AO };
+           VK_JOB_GAME_AO, VK_JOB_COLOR_ALIAS_RESET };
 typedef struct VkExecJob {
     const void *op;                      // vk_exec.c: the op it precedes in a scanned submission
     uint32_t pos;                        // vk_exec.c: that op's position (VkExec.pos before it), what run_job matches:
@@ -261,6 +261,7 @@ typedef struct VkExec {
 
     // ---- a chunk of a scanned submission (vk_exec.c): the scan's answers, taken in op order
     int chunked;                         // records a chunk: what depends on earlier chunks comes from the scan
+    int plan_pass_start;                 // the plan hook is at a pass start; scan/sequential only, not queue state
     const VkExecUpd *upd;                // the submission's inline uniform updates
     const uint8_t *cond;                 // its RENDER_COND results (1 renders)
     const VkExecJob *jobs;               // its planned records (contact shadows, DLSS, frame generation)
@@ -356,6 +357,10 @@ int vk_exec_part_mark(void);
 // but the texture lock, which it releases for the wait.
 int vk_exec_chunk_behind(void);
 void vk_exec_chunk_settle(void);
+// Chunked colour-grade transitions: the scan only marks holds; recording settles them.
+void vk_exec_color_grade_scan(const VkExec *ex);
+void vk_exec_color_alias_live_set(const VkExec *ex);
+int  vk_exec_color_alias_reset_plan(const VkExec *ex);   // 1: emit VK_JOB_COLOR_ALIAS_RESET
 void vk_exec_frame_log(const tex_t *presented, uint64_t frame);
 
 // TOTK_DUMP=<frame> (vk_dump.c): between presents frame-1 and frame, every pass's targets and every dispatch's storage

@@ -69,7 +69,7 @@ Several of these port changes that moistman7 proposed to the upstream project (p
 |---|---|---|
 | **Any frame rate limit** | The frame rate limit becomes a 30–240 slider, with the monitor's rate at one end (#1660). | Done: shipped in 1.3.5 |
 | **Contact shadows while cooking** | Contact shadows could darken rooms and caves around the cooking pot. The fix (from upstream) shipped in 1.3.4; it is being checked while cooking indoors and in a cave. | Testing |
-| **Grass reach on 1.4.3** | The grass range setting acts on 1.4.3 as fully as it does on 1.2.1 (#1697). | Planned |
+| **Grass reach on 1.2.1** | The grass range setting also moves the grass blades and the far grass on 1.2.1, as it does on 1.4.3 (#1697). | Done: ships in the next release |
 | [Placed lights](docs/settings-gallery.md#placed-lights) | Set up to four persistent lights above Link or at the free camera with F3. | Shipped in 1.5.2 |
 | [Fog, lighting and clouds](docs/settings-gallery.md#lighting) | Adjust fog live or change light, bloom and clouds on restart. | Shipped in 1.5.1 |
 | [Light beams and motion blur](README.md#lighting-and-colour) | Show sunlight through gaps in shadows and blur scenery as the camera moves. | Shipped in 1.5.1 |
