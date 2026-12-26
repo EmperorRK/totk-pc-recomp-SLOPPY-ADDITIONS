@@ -917,9 +917,36 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                  "materials.",
     [UI_MENU_MATL_GRP_PREVIEW] = "Preview",
     [UI_MENU_MATL_DEBUG] = "Material colour debug view",
-    [UI_MENU_MATL_DEBUG_DESC] = "Colours every mapped outfit and skin surface by its assigned material kind in 3D "
-                                "so you can verify which parts use Cloth, Leather, Metal, Silk, Latex, Gem, Glass, "
-                                "and so on.",
+    [UI_MENU_MATL_DEBUG_DESC] = "Paints outfits and skin in one colour per material, so you see which part is cloth, "
+                                "leather, metal and so on. A legend at the right edge of the screen names the colours in "
+                                "view, and the list below explains all of them. Needs Cel shading off.",
+    [UI_MENU_MATL_GRP_COLORS] = "What the colours mean",
+    [UI_MENU_MATL_COLORS_NOTE] = "Hair, eyes and parts without a material keep their normal look. Light and shade make a "
+                                 "colour a little brighter or darker on the character than in this list.",
+    [UI_MENU_MATL_COLOR_DESC] = "Parts in this colour are shaded as this material. Select it to go to its sliders.",
+    [UI_MENU_MATL_COLOR_GLOSS_DESC] = "Parts in this colour have no material. Only their gloss was changed: with a slider "
+                                      "under Gloss by type of item, with the gloss key or in glossy.txt.",
+    [UI_MENU_MATL_LEGEND] = "Materials in view",
+    [UI_MENU_MATL_LEGEND_NONE] = "No part in view has a material",
+    [UI_MENU_MATL_KIND_GLOSS] = "gloss only",
+    [UI_MENU_MATL_LOOK_GLOSS] = "only the gloss was changed",
+    [UI_MENU_MATL_LOOK_CLOTH] = "matt, soft light at the edges",
+    [UI_MENU_MATL_LOOK_LEATHER] = "satin with a thin polish",
+    [UI_MENU_MATL_LOOK_SILK] = "smooth, bright shimmer at the edges",
+    [UI_MENU_MATL_LOOK_METAL] = "reflects in its own colour",
+    [UI_MENU_MATL_LOOK_FUR] = "no shine, wide soft glow at the edges",
+    [UI_MENU_MATL_LOOK_SKIN] = "soft sheen, warm edge in the shade",
+    [UI_MENU_MATL_LOOK_THIN_SKIN] = "glows red with the sun behind it",
+    [UI_MENU_MATL_LOOK_RUBBER] = "dull, slightly satin",
+    [UI_MENU_MATL_LOOK_LATEX] = "mirror gloss, sharp highlight",
+    [UI_MENU_MATL_LOOK_PLASTIC] = "smooth, even gloss",
+    [UI_MENU_MATL_LOOK_GEM] = "sparkles, strong reflections",
+    [UI_MENU_MATL_LOOK_GLASS] = "very smooth, clear reflections",
+    [UI_MENU_MATL_LOOK_SCALES] = "glossy, coloured shimmer",
+    [UI_MENU_MATL_LOOK_WET] = "darker, with a glossy film of water",
+    [UI_MENU_MATL_LOOK_STONE] = "rough and dry, no shine",
+    [UI_MENU_MATL_LOOK_BONE] = "smooth and satin, warm light",
+    [UI_MENU_MATL_LOOK_EMISSIVE] = "gives light of its own",
     [UI_MENU_MATL_GRP_TYPES] = "Gloss by type of item",
     [UI_MENU_MATL_TYPES_NOTE] = "0% leaves a type as the game has it. Higher is shinier, up to a mirror at 100%; "
                                 "below 0% is duller.",
@@ -1064,7 +1091,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MATL_KIND_METAL] = "metal",
     [UI_MENU_MATL_KIND_FUR] = "fur",
     [UI_MENU_MATL_KIND_SKIN] = "skin",
-    [UI_MENU_MATL_KIND_THIN_SKIN] = "thin",
+    [UI_MENU_MATL_KIND_THIN_SKIN] = "thin skin",
     [UI_MENU_MATL_KIND_RUBBER] = "rubber",
     [UI_MENU_MATL_KIND_LATEX] = "latex",
     [UI_MENU_MATL_KIND_PLASTIC] = "plastic",
