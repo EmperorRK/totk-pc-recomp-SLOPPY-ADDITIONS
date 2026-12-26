@@ -3,7 +3,7 @@
 // The game's Options menu chooses among five speeds, the array StickSensitivity {0.8, 1.2, 1.6, 2.0, 2.4} of a table in
 // Pack/Actor/PlayerCamera.pack.zs. romfs.c serves a copy of that pack with all five multiplied, so the setting holds at
 // each of them, for a tilted stick and for one at its end. The mouse moves the camera through the same stick, so
-// input.c and mouse_direct.c divide by the factor in effect: TOTK_MOUSE_SENS alone decides the mouse's speed.
+// mouse_stick.c and mouse_direct.c divide by the factor in effect: TOTK_MOUSE_SENS alone decides the mouse's speed.
 #include <stdio.h>
 #include <string.h>
 

@@ -1,6 +1,6 @@
 # Title screen to gameplay (first save slot). A slow boot eats presses (a menu that is not up yet drops them), so A
 # goes on every 2.5 s of game time from 5 s to 60 s until the save loads. The timed line at the end makes this a
-# script with timed lines: its untimed presses stop when the world clock starts (runtime/input.c script_mixed), so
+# script with timed lines: its untimed presses stop when the world clock starts (runtime/input_script.c), so
 # none reaches the world. A script built on this one copies every line, the timed one too.
 300 A 4
 450 A 4
