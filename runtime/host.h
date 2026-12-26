@@ -450,6 +450,8 @@ uint32_t fs_save_commit_count(void);                       // fs_host.c: save co
 uint32_t fs_save_load_count(void);                         // fs_host.c: the game's reads of a slot's progress.sav so far
 int gfx_world_to_screen(const float world[3], float out[2], float *dist);   // coop_view.c: a world position on the window
                                                            // (fractions), dist from the camera; 0 behind it or no camera
+int gfx_camera_view(float eye[3], float ahead[3]);         // coop_view.c: where the camera stands and the way it looks in
+                                                           // the world; 0 without one (a loading screen)
 int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before
                                                            // (TOTK_FPS_LIMIT, live)
 double frame_step_now_s(void);                             // the step the game reads now (s): the one the frame being presented ran with

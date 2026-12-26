@@ -116,6 +116,7 @@ TESTS = {
     'loadwin_pace':             ('.venv', 'cc', ['--cc', '<cc>'], "the loading window's clock and hearts over made-up starts"),
     'prof_check':               ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'the sampling profiler on a process with known threads'),
     'loadwin_window':           ('.venv', 'cc+gui', ['--cc', '<cc>'], 'opens the loading window and clicks through it'),
+    'placed_lights_check':      ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>'], 'places, changes and aims lights with a pretended game and GPU'),
     'perf_check':               ('.venv', 'cc+deps', ['--cc', '<cc>', '--deps', '<deps>', '--mutants'], 'frame timing, overlay numbers and flight recorder'),
     'discord_check':            ('.venv', 'cc', ['--cc', '<cc>', '--mutants'], 'the Discord status against a pretended client'),
     'save_symlink_test':        ('.venv', 'cc', ['--cc', '<cc>'], 'compiles plat_fs and save-tx helpers with clang'),

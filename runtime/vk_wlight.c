@@ -1,13 +1,16 @@
-// Placed lights (TOTK_WORLD_LIGHTS, on by default; nothing runs until a light is placed): up to four point lights the
-// player sets down in the world with a key (TOTK_WORLD_LIGHT_KEY, TOTK_WORLD_LIGHT_PAD). A light stays where it was
-// placed: it keeps its world position while the player and the camera move, and it is written to world-lights.txt
-// beside the executable, so it is there again after a restart.
+// Placed lights (TOTK_WORLD_LIGHTS, on by default; nothing runs until a light is placed): up to WLIGHT_MAX lights the
+// player sets down in the world with a key (TOTK_WORLD_LIGHT_KEY, TOTK_WORLD_LIGHT_PAD) or the menu. A light stays
+// where it was placed: it keeps its world position while the player and the camera move, and it is written to
+// world-lights.txt beside the executable, so it is there again after a restart.
 //
-// One press sets a light LIGHT_HEIGHT metres above the player's feet, with the colour, brightness, reach and shadow
-// choice the settings hold at that moment (each light keeps its own). A press while standing within PICK_RANGE of a
-// light takes that one away instead. With four placed, a new one replaces the oldest. While the free camera is on
-// (freecam.c), the camera stands in for the player: the light goes where the camera is, so it can be put anywhere
-// the camera can fly.
+// One press sets a light LIGHT_HEIGHT metres above the player's feet, with the look (WLightLook) the TOTK_WORLD_LIGHT_
+// settings hold at that moment. A press while standing within PICK_RANGE of a light takes that one away instead. With
+// all of them placed, a new one replaces the oldest. While the free camera is on (freecam.c), the camera stands in for
+// the player: the light goes where the camera is, so it can be put anywhere the camera can fly. A spotlight points
+// where TOTK_WORLD_LIGHT_AIM says: along the camera's view, straight down, at the character or as the settings stand.
+//
+// One light can be selected (a light just placed is): the settings then hold its look, and a change of them goes to it
+// (vk_wlight_menu_sync). With none selected they are the next light's.
 //
 // The pass (wlight.comp) is a row of the scene stage (vk_scene.c stages[]), after the ambient occlusion and before the
 // reflections, so the occlusion does not darken a light's own patch and reflections show the lit scene. It adds each
@@ -15,14 +18,15 @@
 // marched through the depth on screen. What it cannot do: light the water's surface and other things the game draws
 // after the scene stage, and stop at a wall the screen does not show (the reach is the only limit there).
 //
-// With hardware ray tracing on (vk_hwrt.c, TOTK_HWRT_LIGHTS) a light that casts shadows gets real ones as well: the
-// trace sends rays from each surface point to the light and leaves what arrives in a half-size image, a channel a
-// light, which the pass filters and multiplies in. Those shadows reach as far as the light does and come from the
-// geometry the rays hold, in the picture or not.
+// With hardware ray tracing on (vk_hwrt.c, TOTK_HWRT_LIGHTS) the WLIGHT_RT shadow-casting lights nearest to the camera
+// get real shadows as well: the trace sends rays from each surface point to the light and leaves what arrives in a
+// half-size image, a channel a light, which the pass filters and multiplies in. Those shadows reach as far as the light
+// does and come from the geometry the rays hold, in the picture or not.
 #include "vk_wlight.h"
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cfg.h"
@@ -38,33 +42,41 @@
 #include "vk_scene.h"
 #include "wlight_spv.h"
 
-enum { MAX_LIGHTS = 4, UBO_SLOTS = 8, UBO_STRIDE = 256 };
+enum { UBO_SLOTS = 8, UBO_STRIDE = 2304 };
 #define LIGHT_HEIGHT 2.5f   // above the player's feet (m): clear of the head, so the player is lit from above
 #define PICK_RANGE 2.5f     // a press with the placing point this near a light takes that light away (m)
 #define SEE_RANGE 400.0f    // a light further from the camera than this is left out (m)
+#define AIM_HEIGHT 1.0f     // what a light aimed at the player points at: this far above the feet (m)
 // A light's strength at 100 % brightness, in the scene colour's units (the sun's is about 10 by day): with
 // wlight.comp's falloff the ground under a light placed above the player comes out about as bright as in sunlight
 #define WL_GAIN 24.0f
+#define BLINK_NS 900000000ull   // how long a light picked in the menu blinks
+#define SAVE_NS 500000000ull    // the file is written this long after the last change of a held slider
+#define RAD 0.017453293f
 
 typedef struct {
     float pos[3];           // world, the light itself
-    float reach, bright;    // m; percent
-    uint8_t used, color, shadows;
+    WLightLook k;
+    uint8_t used;
     uint32_t serial;        // order of placing: the lowest is the oldest
 } WLight;
 
-static const struct { const char *name; float rgb[3]; } colors[] = {
-    {"warm", {1.0f, 0.78f, 0.52f}},  {"white", {1.0f, 1.0f, 1.0f}},   {"cool", {0.62f, 0.80f, 1.0f}},
-    {"red", {1.0f, 0.18f, 0.12f}},   {"green", {0.25f, 1.0f, 0.35f}}, {"blue", {0.20f, 0.42f, 1.0f}},
-    {"purple", {0.75f, 0.35f, 1.0f}},
+// The colours the setting had by name before it took any (sRGB); world-lights.txt and totk.ini may still hold them
+static const struct { const char *name; uint32_t rgb; } colors[] = {
+    {"warm", 0xFFE5BF}, {"white", 0xFFFFFF}, {"cool", 0xCEE7FF}, {"red", 0xFF7661},
+    {"green", 0x89FFA0}, {"blue", 0x7CADFF}, {"purple", 0xE1A0FF},
 };
 enum { NCOLORS = sizeof colors / sizeof colors[0] };
 
 static struct {
     PlatMutex lock;         // the lights; taken by the input thread (hotkey), the menu and the recording thread
-    WLight l[MAX_LIGHTS];
+    WLight l[WLIGHT_MAX];
     uint32_t serial;
-    int loaded, count;      // count: atomic, for vk_wlight_wanted
+    uint32_t selected;      // the serial of the light the menu changes, 0 none
+    uint32_t shown;         // the one whose look the settings hold (vk_wlight_menu_sync)
+    uint32_t blink;         // the light that blinks until blink_until
+    uint64_t blink_until, dirty;   // dirty: when a change not yet in the file was made, 0 none
+    int loaded, count;      // atomics, for vk_wlight_wanted
 } L = {.lock = PLAT_MUTEX_INIT};
 
 static struct {
@@ -80,6 +92,79 @@ static void read_cfg(void) {
     __atomic_store_n(&P.seen, v, __ATOMIC_RELEASE);
 }
 
+// ---- a light's look and the settings
+
+static float clampf(double v, float lo, float hi) { return v >= lo ? v <= hi ? (float)v : hi : lo; }   // NaN: lo
+
+uint32_t vk_wlight_color(const char *s) {
+    for (int c = 0; c < NCOLORS; c++)
+        if (!strcmp(s, colors[c].name)) return colors[c].rgb;
+    if (*s == '#') s++;
+    char *end;
+    unsigned long v = strtoul(s, &end, 16);
+    return end == s + 6 && !*end ? (uint32_t)v : colors[0].rgb;
+}
+
+static void tidy(WLightLook *k) {
+    k->reach = clampf(k->reach, 1.0f, 100.0f), k->bright = clampf(k->bright, 5.0f, 1000.0f);
+    k->heading = clampf(k->heading, 0.0f, 360.0f), k->tilt = clampf(k->tilt, -90.0f, 90.0f);
+    k->cone = clampf(k->cone, 5.0f, 170.0f), k->soft = clampf(k->soft, 0.0f, 100.0f);
+}
+
+static WLightLook look_from_cfg(void) {
+    WLightLook k;
+    memset(&k, 0, sizeof k);   // compared with memcmp
+    k.rgb = vk_wlight_color(cfg_value("TOTK_WORLD_LIGHT_COLOR"));
+    k.reach = (float)cfg_double("TOTK_WORLD_LIGHT_RADIUS"), k.bright = (float)cfg_double("TOTK_WORLD_LIGHT_BRIGHTNESS");
+    k.heading = (float)cfg_double("TOTK_WORLD_LIGHT_HEADING"), k.tilt = (float)cfg_double("TOTK_WORLD_LIGHT_TILT");
+    k.cone = (float)cfg_double("TOTK_WORLD_LIGHT_CONE"), k.soft = (float)cfg_double("TOTK_WORLD_LIGHT_SOFTNESS");
+    k.shadows = cfg_bool("TOTK_WORLD_LIGHT_SHADOWS") != 0, k.glow = cfg_bool("TOTK_WORLD_LIGHT_GLOW") != 0;
+    k.spot = !strcmp(cfg_value("TOTK_WORLD_LIGHT_SHAPE"), "spot"), k.follow = cfg_bool("TOTK_WORLD_LIGHT_FOLLOW") != 0;
+    tidy(&k);
+    return k;
+}
+
+static void set_number(const char *key, float v) {
+    char s[32];
+    snprintf(s, sizeof s, "%.4g", (double)v);
+    cfg_set(key, s);
+}
+
+static void look_to_cfg(const WLightLook *k) {
+    char s[16];
+    snprintf(s, sizeof s, "#%06X", (unsigned)k->rgb & 0xFFFFFFu);
+    cfg_set("TOTK_WORLD_LIGHT_COLOR", s);
+    set_number("TOTK_WORLD_LIGHT_RADIUS", k->reach), set_number("TOTK_WORLD_LIGHT_BRIGHTNESS", k->bright);
+    set_number("TOTK_WORLD_LIGHT_HEADING", k->heading), set_number("TOTK_WORLD_LIGHT_TILT", k->tilt);
+    set_number("TOTK_WORLD_LIGHT_CONE", k->cone), set_number("TOTK_WORLD_LIGHT_SOFTNESS", k->soft);
+    cfg_set("TOTK_WORLD_LIGHT_SHADOWS", k->shadows ? "1" : "0"), cfg_set("TOTK_WORLD_LIGHT_GLOW", k->glow ? "1" : "0");
+    cfg_set("TOTK_WORLD_LIGHT_SHAPE", k->spot ? "spot" : "lamp"), cfg_set("TOTK_WORLD_LIGHT_FOLLOW", k->follow ? "1" : "0");
+}
+
+// The world direction of a compass heading (0 north, which is -z, 90 east) and a tilt (90 up, -90 down), and back. The
+// angles are kept to a tenth of a degree, as the settings hold them.
+static void dir_of(const WLightLook *k, float d[3]) {
+    float c = cosf(k->tilt * RAD);
+    d[0] = c * sinf(k->heading * RAD), d[1] = sinf(k->tilt * RAD), d[2] = -c * cosf(k->heading * RAD);
+}
+
+static void point_along(WLightLook *k, const float d[3]) {
+    float flat = hypotf(d[0], d[2]);
+    if (flat < 1e-6f && fabsf(d[1]) < 1e-6f) return;
+    k->tilt = roundf(atan2f(d[1], flat) / RAD * 10.0f) / 10.0f;
+    if (flat < 1e-4f) return;   // straight up or down: the heading stays
+    float h = atan2f(d[0], -d[2]) / RAD;
+    k->heading = fabsf(roundf((h < 0 ? h + 360.0f : h) * 10.0f) / 10.0f);   // fabsf: due north is 0, not -0
+}
+
+static int point_at_player(WLightLook *k, const float from[3]) {
+    float at[3];
+    if (!frame_step_player_pos(at)) return 0;
+    float d[3] = {at[0] - from[0], at[1] + AIM_HEIGHT - from[1], at[2] - from[2]};
+    point_along(k, d);
+    return 1;
+}
+
 // ---- the list and its file
 
 static int file_path(char *out, size_t cap) {
@@ -93,11 +178,26 @@ static int file_path(char *out, size_t cap) {
 
 static void recount(void) {   // under lock
     int n = 0;
-    for (int i = 0; i < MAX_LIGHTS; i++) n += L.l[i].used;
+    for (int i = 0; i < WLIGHT_MAX; i++) n += L.l[i].used;
     __atomic_store_n(&L.count, n, __ATOMIC_RELEASE);
 }
 
+static WLight *find(uint32_t serial) {   // under lock
+    for (int i = 0; serial && i < WLIGHT_MAX; i++)
+        if (L.l[i].used && L.l[i].serial == serial) return &L.l[i];
+    return NULL;
+}
+
+// The light placed next after the one with this serial (0: the oldest), so the order of placing survives. Under lock.
+static WLight *next_after(uint32_t serial) {
+    WLight *best = NULL;
+    for (int i = 0; i < WLIGHT_MAX; i++)
+        if (L.l[i].used && L.l[i].serial > serial && (!best || L.l[i].serial < best->serial)) best = &L.l[i];
+    return best;
+}
+
 static void save(void) {   // under lock
+    L.dirty = 0;
     char path[1024];
     if (!file_path(path, sizeof path)) return;
     FILE *f = fopen(path, "w");
@@ -105,44 +205,50 @@ static void save(void) {   // under lock
         rt_log("placed lights: %s could not be written; the lights last until the game closes", path);
         return;
     }
-    fputs("# Placed lights (the Lighting tab): x y z reach_m brightness_percent colour shadows, one light a line\n", f);
-    for (uint32_t s = 0; s <= L.serial; s++)   // oldest first, so the order of placing survives
-        for (int i = 0; i < MAX_LIGHTS; i++)
-            if (L.l[i].used && L.l[i].serial == s)
-                fprintf(f, "%.3f %.3f %.3f %.1f %.0f %s %d\n", (double)L.l[i].pos[0], (double)L.l[i].pos[1],
-                        (double)L.l[i].pos[2], (double)L.l[i].reach, (double)L.l[i].bright, colors[L.l[i].color].name,
-                        L.l[i].shadows);
+    fputs("# Placed lights (Graphics, Placed lights), one a line: x y z reach_m brightness_percent colour shadows shape "
+          "heading tilt cone_degrees softness_percent glow follow\n", f);
+    for (const WLight *w = next_after(0); w; w = next_after(w->serial))
+        fprintf(f, "%.3f %.3f %.3f %.1f %.0f #%06X %d %s %.1f %.1f %.1f %.0f %d %d\n", (double)w->pos[0], (double)w->pos[1],
+                (double)w->pos[2], (double)w->k.reach, (double)w->k.bright, (unsigned)w->k.rgb & 0xFFFFFFu, w->k.shadows,
+                w->k.spot ? "spot" : "lamp", (double)w->k.heading, (double)w->k.tilt, (double)w->k.cone,
+                (double)w->k.soft, w->k.glow, w->k.follow);
     fclose(f);
 }
 
 static void load(void) {   // under lock, once
     if (L.loaded) return;
-    L.loaded = 1;
-    char path[1024], line[256], name[32];
-    if (!file_path(path, sizeof path)) return;
-    FILE *f = fopen(path, "r");
-    if (!f) return;
+    char path[1024], line[256], name[32], shape[16];
+    FILE *f = file_path(path, sizeof path) ? fopen(path, "r") : NULL;
     int n = 0;
-    while (n < MAX_LIGHTS && fgets(line, sizeof line, f)) {
-        WLight w = {0};
-        int sh = 1;
-        if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %31s %d", &w.pos[0], &w.pos[1], &w.pos[2], &w.reach,
-                                     &w.bright, name, &sh) < 6)
+    while (f && n < WLIGHT_MAX && fgets(line, sizeof line, f)) {
+        // a line of an older version ends after the colour or the shadows: an all-round light with its glow
+        WLight w = {.k = {.shadows = 1, .glow = 1, .tilt = -90.0f, .cone = 60.0f, .soft = 40.0f}};
+        int sh = 1, glow = 1, follow = 0;
+        strcpy(shape, "lamp");
+        if (line[0] == '#' || sscanf(line, "%f %f %f %f %f %31s %d %15s %f %f %f %f %d %d", &w.pos[0], &w.pos[1], &w.pos[2],
+                                     &w.k.reach, &w.k.bright, name, &sh, shape, &w.k.heading, &w.k.tilt, &w.k.cone,
+                                     &w.k.soft, &glow, &follow) < 6 ||
+            !isfinite(w.pos[0] + w.pos[1] + w.pos[2]))
             continue;
-        for (int c = 0; c < NCOLORS; c++)
-            if (!strcmp(name, colors[c].name)) w.color = (uint8_t)c;
-        w.reach = fminf(fmaxf(w.reach, 2.0f), 30.0f), w.bright = fminf(fmaxf(w.bright, 10.0f), 400.0f);
-        w.shadows = sh != 0, w.used = 1, w.serial = ++L.serial;
+        w.k.rgb = vk_wlight_color(name), w.k.spot = !strcmp(shape, "spot");
+        w.k.shadows = sh != 0, w.k.glow = glow != 0, w.k.follow = follow != 0;
+        tidy(&w.k);
+        w.used = 1, w.serial = ++L.serial;
         L.l[n++] = w;
     }
-    fclose(f);
+    if (f) fclose(f);
     recount();
+    __atomic_store_n(&L.loaded, 1, __ATOMIC_RELEASE);
     if (n) rt_log("placed lights: %d read from %s", n, path);
 }
 
-int vk_wlight_count(void) {
+static void lock_loaded(void) {
     plat_mutex_lock(&L.lock);
     load();
+}
+
+int vk_wlight_count(void) {
+    lock_loaded();
     plat_mutex_unlock(&L.lock);
     return __atomic_load_n(&L.count, __ATOMIC_ACQUIRE);
 }
@@ -155,112 +261,267 @@ int vk_wlight_wanted(void) {
 }
 
 void vk_wlight_clear(void) {
-    plat_mutex_lock(&L.lock);
-    load();
+    lock_loaded();
     memset(L.l, 0, sizeof L.l);
+    L.selected = 0;
     recount();
     save();
     plat_mutex_unlock(&L.lock);
     rt_log("placed lights: all taken away");
 }
 
-void vk_wlight_hotkey(void) {
-    read_cfg();
-    if (!__atomic_load_n(&P.on, __ATOMIC_RELAXED)) return;
-    // where the light goes, and the point a placed light is picked up from: above the player's feet, or the free
-    // camera itself
-    float at[3];
+// Where a light goes, and the point a placed one is picked up from: above the player's feet, or the free camera itself
+static int placing_point(float at[3], int *by_cam) {
     FreecamTelemetry cam;
     freecam_get_telemetry(&cam);
-    int by_cam = cam.state != FREECAM_OFF && cam.started;
-    if (by_cam) {
+    *by_cam = cam.state != FREECAM_OFF && cam.started;
+    if (*by_cam) {
         for (int i = 0; i < 3; i++) at[i] = (float)cam.pos[i];
-    } else {
-        if (!frame_step_player_pos(at)) return;
-        at[1] += LIGHT_HEIGHT;
+        return 1;
     }
-    plat_mutex_lock(&L.lock);
-    load();
-    int near = -1, slot = -1, oldest = -1;
-    float best = PICK_RANGE * PICK_RANGE;
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-        if (!L.l[i].used) {
-            if (slot < 0) slot = i;
-            continue;
-        }
-        float dx = L.l[i].pos[0] - at[0], dy = L.l[i].pos[1] - at[1], dz = L.l[i].pos[2] - at[2];
-        float d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < best) best = d2, near = i;
-        if (oldest < 0 || L.l[i].serial < L.l[oldest].serial) oldest = i;
-    }
-    int placed = near < 0;
-    if (!placed) {
-        L.l[near].used = 0;
-    } else {
-        if (slot < 0) slot = oldest;
-        const char *col = cfg_value("TOTK_WORLD_LIGHT_COLOR");
-        double reach = cfg_double("TOTK_WORLD_LIGHT_RADIUS"), bright = cfg_double("TOTK_WORLD_LIGHT_BRIGHTNESS");
-        WLight w = {.pos = {at[0], at[1], at[2]},
-                    .reach = (float)(reach < 2 ? 2 : reach > 30 ? 30 : reach),
-                    .bright = (float)(bright < 10 ? 10 : bright > 400 ? 400 : bright),
-                    .used = 1, .shadows = (uint8_t)(cfg_bool("TOTK_WORLD_LIGHT_SHADOWS") != 0), .serial = ++L.serial};
-        for (int c = 0; c < NCOLORS; c++)
-            if (!strcmp(col, colors[c].name)) w.color = (uint8_t)c;
-        L.l[slot] = w;
-        rt_log("placed lights: a %s light at %.1f %.1f %.1f (%s), reach %.0f m, brightness %.0f%%%s",
-               colors[w.color].name, (double)w.pos[0], (double)w.pos[1], (double)w.pos[2],
-               by_cam ? "the free camera" : "above the player", (double)w.reach, (double)w.bright,
-               w.shadows ? ", contact shadows" : "");
-    }
+    if (!frame_step_player_pos(at)) return 0;
+    at[1] += LIGHT_HEIGHT;
+    return 1;
+}
+
+// A light of this look at a free place, or in place of the oldest; it becomes the selected one. Under lock.
+static WLight *add(const float at[3], const WLightLook *k) {
+    WLight *w = NULL;
+    for (int i = 0; i < WLIGHT_MAX && !w; i++)
+        if (!L.l[i].used) w = &L.l[i];
+    if (!w) w = next_after(0);
+    *w = (WLight){.pos = {at[0], at[1], at[2]}, .k = *k, .used = 1, .serial = ++L.serial};
+    L.selected = w->serial;
     recount();
     save();
+    return w;
+}
+
+// Sets a light down; with take, takes the one at hand away instead when there is one
+static void place(int take) {
+    read_cfg();
+    if (!__atomic_load_n(&P.on, __ATOMIC_RELAXED)) return;
+    float at[3], eye[3], dir[3];
+    int by_cam;
+    if (!placing_point(at, &by_cam)) return;
+    WLightLook k = look_from_cfg();
+    const char *aim = cfg_value("TOTK_WORLD_LIGHT_AIM");
+    if (!strcmp(aim, "camera")) {
+        if (gfx_camera_view(eye, dir)) point_along(&k, dir);
+    } else if (!strcmp(aim, "down")) {
+        k.tilt = -90.0f;
+    } else if (!strcmp(aim, "character")) {
+        point_at_player(&k, at);
+    }
+    lock_loaded();
+    WLight *near = NULL;
+    float best = PICK_RANGE * PICK_RANGE;
+    for (int i = 0; take && i < WLIGHT_MAX; i++) {
+        WLight *w = &L.l[i];
+        float dx = w->pos[0] - at[0], dy = w->pos[1] - at[1], dz = w->pos[2] - at[2];
+        float d2 = dx * dx + dy * dy + dz * dz;
+        if (w->used && d2 < best) best = d2, near = w;
+    }
+    if (near) {
+        near->used = 0;
+        if (L.selected == near->serial) L.selected = 0;
+        recount();
+        save();
+    } else {
+        add(at, &k);
+        rt_log("placed lights: a %s #%06X at %.1f %.1f %.1f (%s), reach %.0f m, brightness %.0f%%, heading %.0f, tilt %.0f, "
+               "cone %.0f%s", k.spot ? "spotlight" : "light", (unsigned)k.rgb, (double)at[0], (double)at[1], (double)at[2],
+               by_cam ? "the free camera" : "above the player", (double)k.reach, (double)k.bright, (double)k.heading,
+               (double)k.tilt, (double)k.cone, k.shadows ? ", contact shadows" : "");
+    }
     int n = __atomic_load_n(&L.count, __ATOMIC_RELAXED);
     plat_mutex_unlock(&L.lock);
-    if (!placed) rt_log("placed lights: one taken away, %d left", n);
-    menu_toast_value(placed ? UI_MENU_WLIGHT_PLACED : UI_MENU_WLIGHT_REMOVED, n, 2500);
+    if (near) rt_log("placed lights: one taken away, %d left", n);
+    menu_toast_value(near ? UI_MENU_WLIGHT_REMOVED : UI_MENU_WLIGHT_PLACED, n, 2500);
+}
+
+void vk_wlight_hotkey(void) { place(1); }
+void vk_wlight_place(void) { place(0); }
+
+// ---- the menu's side
+
+int vk_wlight_all(WLightInfo out[WLIGHT_MAX]) {
+    int n = 0;
+    lock_loaded();
+    for (const WLight *w = next_after(0); w; w = next_after(w->serial)) {
+        memcpy(out[n].pos, w->pos, sizeof w->pos);
+        out[n].look = w->k, out[n++].serial = w->serial;
+    }
+    plat_mutex_unlock(&L.lock);
+    return n;
+}
+
+uint32_t vk_wlight_selected(void) {
+    lock_loaded();
+    uint32_t s = L.selected;
+    plat_mutex_unlock(&L.lock);
+    return s;
+}
+
+void vk_wlight_select(uint32_t serial) {
+    lock_loaded();
+    WLight *w = find(serial);
+    L.selected = w ? serial : 0;
+    if (w) L.blink = serial, L.blink_until = plat_now_ns() + BLINK_NS;
+    plat_mutex_unlock(&L.lock);
+}
+
+void vk_wlight_menu_sync(void) {
+    WLightLook k = look_from_cfg();
+    int fill = 0;
+    lock_loaded();
+    WLight *w = find(L.selected);
+    if (w && L.shown != L.selected) {
+        k = w->k, fill = 1;
+    } else if (w && memcmp(&k, &w->k, sizeof k)) {
+        w->k = k;
+        L.dirty = plat_now_ns();
+    }
+    L.shown = w ? L.selected : 0;
+    plat_mutex_unlock(&L.lock);
+    if (fill) look_to_cfg(&k);
+}
+
+void vk_wlight_move(uint32_t serial, const float pos[3]) {
+    lock_loaded();
+    WLight *w = find(serial);
+    if (w) memcpy(w->pos, pos, sizeof w->pos), L.dirty = plat_now_ns();
+    plat_mutex_unlock(&L.lock);
+}
+
+void vk_wlight_here(uint32_t serial) {
+    float at[3];
+    int by_cam;
+    if (placing_point(at, &by_cam)) vk_wlight_move(serial, at);
+}
+
+// The settings take the new direction, and vk_wlight_menu_sync carries it to the selected light
+void vk_wlight_point(int at_player) {
+    float from[3] = {0}, eye[3], dir[3];
+    WLightLook k = look_from_cfg();
+    lock_loaded();
+    const WLight *w = find(L.selected);
+    if (w) memcpy(from, w->pos, sizeof from);
+    plat_mutex_unlock(&L.lock);
+    if (at_player) {
+        if (!w || !point_at_player(&k, from)) return;
+    } else {
+        if (!gfx_camera_view(eye, dir)) return;
+        point_along(&k, dir);
+    }
+    k.follow = 0;   // a light that follows the player would turn back at once
+    look_to_cfg(&k);
+}
+
+void vk_wlight_remove(uint32_t serial) {
+    lock_loaded();
+    WLight *w = find(serial);
+    if (w) {
+        w->used = 0;
+        if (L.selected == serial) L.selected = 0;
+        recount();
+        save();
+    }
+    plat_mutex_unlock(&L.lock);
+}
+
+void vk_wlight_copy(uint32_t serial) {
+    lock_loaded();
+    const WLight *w = find(serial);
+    if (w) {
+        WLight c = *w;
+        c.pos[0] += 1.0f;   // beside the first, so there are two to see
+        add(c.pos, &c.k);
+    }
+    plat_mutex_unlock(&L.lock);
 }
 
 // ---- the pass
 
 // wlight.comp's uniform block (std140)
 typedef struct {
-    float size[4], proj[4], cfg[4], pos[MAX_LIGHTS][4], col[MAX_LIGHTS][4], rt[4];
+    float size[4], proj[4], cfg[4], rt[4], pos[WLIGHT_MAX][4], col[WLIGHT_MAX][4], dir[WLIGHT_MAX][4], ext[WLIGHT_MAX][4];
 } WlightUBO;
+_Static_assert(sizeof(WlightUBO) <= UBO_STRIDE, "the lights' uniform block outgrew its slot");
 
 // A light in the view space of fr. 0 when the pass leaves it out: behind the camera beyond its reach, or far away.
 static int view_light(const VkFrame *fr, const WLight *w, float v[3]) {
     for (int r = 0; r < 3; r++)
         v[r] = fr->view[r * 4] * w->pos[0] + fr->view[r * 4 + 1] * w->pos[1] + fr->view[r * 4 + 2] * w->pos[2] +
                fr->view[r * 4 + 3];
-    return !(v[2] > w->reach || v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > SEE_RANGE * SEE_RANGE);
+    return !(v[2] > w->k.reach || v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > SEE_RANGE * SEE_RANGE);
 }
 
-int vk_wlight_shadow_list(const VkFrame *fr, float pos[4][4], uint32_t serial[4]) {
-    if (!vk_wlight_wanted() || !fr->ok) return 0;
-    int n = 0;
-    plat_mutex_lock(&L.lock);
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-        const WLight *w = &L.l[i];
-        float v[3];
-        if (!w->used || !w->shadows || !view_light(fr, w, v)) continue;
-        memcpy(pos[n], v, sizeof v), pos[n][3] = w->reach;
-        serial[n++] = w->serial;
+// A light's beam: xyz its axis in view space, w the cosine of its edge (-2: it shines all around), and *soft the factor
+// that turns the cosine past the edge into 0..1 over the soft band
+static void view_cone(const VkFrame *fr, const WLight *w, float cone[4], float *soft) {
+    cone[0] = cone[1] = 0.0f, cone[2] = 1.0f, cone[3] = -2.0f, *soft = 1.0f;
+    if (!w->k.spot) return;
+    WLightLook k = w->k;
+    if (k.follow) point_at_player(&k, w->pos);
+    float d[3], half = k.cone * 0.5f * RAD;
+    dir_of(&k, d);
+    for (int r = 0; r < 3; r++) cone[r] = fr->view[r * 4] * d[0] + fr->view[r * 4 + 1] * d[1] + fr->view[r * 4 + 2] * d[2];
+    cone[3] = cosf(half);
+    *soft = 1.0f / fmaxf(cosf(half * (1.0f - k.soft / 100.0f)) - cone[3], 0.002f);
+}
+
+// A light's colour times its strength, linear
+static void light_col(const WLight *w, float out[3]) {
+    float k = WL_GAIN * w->k.bright / 100.0f;
+    for (int c = 0; c < 3; c++) {
+        float v = (float)(w->k.rgb >> (16 - 8 * c) & 255) / 255.0f;
+        out[c] = k * (v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f));
     }
+}
+
+// The max lights nearest to the camera of those it can meet (shadows: that cast some), in the order of their slots.
+// Under L.lock.
+static int nearest(const VkFrame *fr, int shadows, int max, const WLight *out[], float v[][3]) {
+    float d2[WLIGHT_MAX], at[WLIGHT_MAX][3];
+    const WLight *w[WLIGHT_MAX];
+    int n = 0, got = 0;
+    for (int i = 0; i < WLIGHT_MAX; i++) {
+        if (!L.l[i].used || (shadows && !L.l[i].k.shadows) || !view_light(fr, &L.l[i], at[n])) continue;
+        d2[n] = at[n][0] * at[n][0] + at[n][1] * at[n][1] + at[n][2] * at[n][2];
+        w[n] = &L.l[i], n++;
+    }
+    for (int i = 0; i < n; i++) {
+        int nearer = 0;
+        for (int j = 0; j < n; j++) nearer += d2[j] < d2[i] || (d2[j] == d2[i] && j < i);
+        if (nearer >= max) continue;
+        memcpy(v[got], at[i], sizeof at[i]);
+        out[got++] = w[i];
+    }
+    return got;
+}
+
+int vk_wlight_shadow_list(const VkFrame *fr, float pos[WLIGHT_RT][4], uint32_t serial[WLIGHT_RT]) {
+    if (!vk_wlight_wanted() || !fr->ok) return 0;
+    const WLight *w[WLIGHT_RT];
+    float v[WLIGHT_RT][3];
+    plat_mutex_lock(&L.lock);
+    int n = nearest(fr, 1, WLIGHT_RT, w, v);
+    for (int i = 0; i < n; i++) memcpy(pos[i], v[i], sizeof v[i]), pos[i][3] = w[i]->k.reach, serial[i] = w[i]->serial;
     plat_mutex_unlock(&L.lock);
     return n;
 }
 
-int vk_wlight_list(const VkFrame *fr, float pos[4][4], float col[4][4]) {
+int vk_wlight_list(const VkFrame *fr, float pos[WLIGHT_FOG][4], float col[WLIGHT_FOG][4], float cone[WLIGHT_FOG][2][4]) {
     if (!vk_wlight_wanted() || !fr->ok) return 0;
-    int n = 0;
+    const WLight *w[WLIGHT_FOG];
+    float v[WLIGHT_FOG][3];
     plat_mutex_lock(&L.lock);
-    for (int i = 0; i < MAX_LIGHTS; i++) {
-        const WLight *w = &L.l[i];
-        float v[3];
-        if (!w->used || !view_light(fr, w, v)) continue;
-        memcpy(pos[n], v, sizeof v), pos[n][3] = w->reach;
-        for (int k = 0; k < 3; k++) col[n][k] = colors[w->color].rgb[k] * WL_GAIN * w->bright / 100.0f;
-        n++;
+    int n = nearest(fr, 0, WLIGHT_FOG, w, v);
+    for (int i = 0; i < n; i++) {
+        memcpy(pos[i], v[i], sizeof v[i]), pos[i][3] = w[i]->k.reach;
+        light_col(w[i], col[i]);
+        view_cone(fr, w[i], cone[i][0], &cone[i][1][0]);
     }
     plat_mutex_unlock(&L.lock);
     return n;
@@ -343,18 +604,23 @@ void vk_wlight_exec(VkExec *ex, const VkExecJob *j) {
     int n = 0, n_rt = 0;
     VkImageView rt_v = VK_NULL_HANDLE;
     uint32_t rt_w = 0, rt_h = 0;
+    uint64_t now = plat_now_ns();
     plat_mutex_lock(&L.lock);
-    for (int i = 0; i < MAX_LIGHTS; i++) {
+    if (L.dirty && now - L.dirty > SAVE_NS) save();
+    for (int i = 0; i < WLIGHT_MAX; i++) {
         const WLight *w = &L.l[i];
         float v[3];
         if (!w->used || !view_light(&j->fr, w, v)) continue;
-        float k = WL_GAIN * w->bright / 100.0f;
-        memcpy(u.pos[n], v, sizeof v), u.pos[n][3] = w->reach;
-        for (int c = 0; c < 3; c++) u.col[n][c] = colors[w->color].rgb[c] * k;
+        memcpy(u.pos[n], v, sizeof v), u.pos[n][3] = w->k.reach;
+        light_col(w, u.col[n]);
+        if (w->serial == L.blink && now < L.blink_until && (L.blink_until - now) / 150000000ull % 2)
+            for (int c = 0; c < 3; c++) u.col[n][c] *= 0.05f;
+        view_cone(&j->fr, w, u.dir[n], &u.ext[n][0]);
+        u.ext[n][1] = w->k.glow ? 1.0f : 0.0f;
         // 0: no shadows, 1: contact shadows from the depth on screen, 2 + c: those and the ray-traced visibility in
         // channel c of this frame's trace
         u.col[n][3] = 0.0f;
-        if (w->shadows) {
+        if (w->k.shadows) {
             int ch = vk_hwrt_light_vis(w->serial, &rt_v, &rt_w, &rt_h);
             u.col[n][3] = ch >= 0 ? 2.0f + (float)ch : 1.0f;
             n_rt += ch >= 0;
@@ -438,6 +704,9 @@ void vk_wlight_exec(VkExec *ex, const VkExecJob *j) {
 }
 
 void vk_wlight_release(void) {
+    plat_mutex_lock(&L.lock);
+    if (L.dirty) save();
+    plat_mutex_unlock(&L.lock);
     VkCtx *c = vk_ctx();
     if (!c || !G.tried) return;
     plat_mutex_lock(&G.lock);
