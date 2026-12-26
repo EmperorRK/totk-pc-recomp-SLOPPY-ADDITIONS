@@ -15,7 +15,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from installer.core import buildparts, finishparts, fontparts, gameparts, gamefiles, modparts, shapes  # noqa: E402
+from installer.core import buildparts, finishparts, fontparts, gameparts, gamefiles, modparts, shapes, window  # noqa: E402
 from installer.core.engine import Engine, Failed, Part  # noqa: E402
 
 TEXT = json.loads((ROOT / 'installer/core/text/en.json').read_text(encoding='utf-8'))
@@ -144,6 +144,98 @@ class BuildTest(unittest.TestCase):
             for name in ('patch.txt', part.MARK):
                 (made / name).write_text('')
             self.assertTrue(part.ready(folder))
+
+    def coop(self, zgw=True):
+        """A game folder and a kit whose tool writes a mod instead of making one from game files."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        kit, folder, runs = Path(tmp.name, 'kit'), Path(tmp.name, 'game'), []
+        for name in ('tools/coop/build_mod.py', 'tools/coop/online', 'bin/' + modparts.Coop.SERVER):
+            (kit / name).parent.mkdir(parents=True, exist_ok=True)
+            (kit / name).write_text('x')
+        (folder / 'romfs').mkdir(parents=True)
+        (folder / 'totk.ini').write_text('[mods]\nmods_order = ZGW|Other\n[online]\n# online_tab = 0\n')
+        for mod, file in (('ZGW', 'TexToGo/ZeldaV3_RaulSkin_Alb.0.txtg'), ('ZGW', 'RSDB/ActorInfo.Product.141.rstbl.byml.zs'),
+                          ('Other', 'Model/a.bfres')):
+            if zgw or mod != 'ZGW':
+                path = folder / 'mods' / mod / 'romfs' / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('x')
+
+        def tool(job, script, *arguments, line=None):
+            runs.append(arguments)
+            if self.code:
+                return self.code, ['no memory']
+            (arguments[-1] / 'romfs').mkdir(parents=True)
+            (arguments[-1] / 'romfs/made').write_text(str(len(runs)))
+            return 0, []
+        self.code = 0
+        tools = buildparts.Kit(kit)
+        tools.tool = tool
+        part = modparts.Coop(tools, '1.4.3', 'en-US', folder)
+        merged = mock.patch.object(modparts.Merge, 'make', autospec=True)
+        self.merges = merged.start()
+        self.addCleanup(merged.stop)
+        return kit, folder, runs, part, lambda: Engine(folder, [Given('data'), part]).run()
+
+    def test_coop_only_in_its_own_setup(self):
+        kit, folder, *_ = self.coop()
+        found = {'version': '1.4.3', 'keys': None}
+
+        def names(version):
+            setup = mock.Mock(kit=kit, dest=folder, language='en-US', firmware=None, extras={}, found={**found, 'version': version})
+            with mock.patch.object(window.gameparts, 'Code', lambda _: Given('code-files')), \
+                    mock.patch.object(window.gameparts, 'Data', lambda _: Given('data')):
+                return [p.name for p in window.parts_for(setup)]
+        with_it = names('1.4.3')
+        self.assertIn('coop', with_it)
+        self.assertNotIn('coop', names('1.2.1'))
+        (kit / modparts.Coop.MARKER).unlink()
+        self.assertEqual(names('1.4.3'), [n for n in with_it if n != 'coop'])
+
+    def test_coop_makes_the_mod_once(self):
+        kit, folder, runs, part, run = self.coop()
+        self.assertEqual(run(), {})
+        self.assertEqual(runs[0][:3], ('--over', folder / 'mods/ZGW/romfs', folder / 'romfs'))
+        self.assertTrue((folder / part.SERVER).is_file())
+        self.assertEqual((folder / 'mods/CoopPeer/romfs/made').read_text(), '1')
+        text = (folder / 'totk.ini').read_text()
+        self.assertIn('mods_order = CoopPeer|ZGW|Other\n', text)
+        self.assertIn('\nonline_tab = 1\n', text)
+        self.assertEqual(self.merges.call_count, 1)
+        run()
+        self.assertEqual(len(runs), 1)
+        (folder / 'totk.ini').write_text('[mods]\nmods_order = Other|CoopPeer|ZGW\nmods_disabled = ZGW\n[online]\nonline_tab = 0\n')
+        run()                                   # without ZGW it is another mod; what the player set stays
+        self.assertEqual(runs[1][0], folder / 'romfs')
+        self.assertEqual((folder / 'mods/CoopPeer/romfs/made').read_text(), '2')
+        self.assertIn('mods_order = Other|CoopPeer|ZGW\n', (folder / 'totk.ini').read_text())
+        self.assertIn('online_tab = 0', (folder / 'totk.ini').read_text())
+        for gone in (folder / 'mods/CoopPeer/romfs', folder / 'mods/CoopPeer'):
+            for path in sorted(gone.rglob('*'), reverse=True):
+                path.unlink() if path.is_file() else path.rmdir()
+            gone.rmdir()
+        run()
+        self.assertEqual(len(runs), 3)
+
+    def test_coop_failure_is_a_warning(self):
+        kit, folder, runs, part, run = self.coop(zgw=False)
+        run()
+        (kit / part.TOOL).write_text('newer')
+        buildparts.digest.cache_clear()         # another run of Setup
+        self.code = 1
+        self.assertEqual(run()['coop'].reason, 'coop')
+        self.assertEqual((folder / 'mods/CoopPeer/romfs/made').read_text(), '1')      # the last good one stays
+        self.code = 0
+        self.assertEqual(run(), {})
+        self.assertEqual((folder / 'mods/CoopPeer/romfs/made').read_text(), '3')
+
+    def test_coop_leaves_a_folder_of_the_player(self):
+        kit, folder, runs, part, run = self.coop()
+        (folder / 'mods/CoopPeer').mkdir()
+        (folder / 'mods/CoopPeer/own.txt').write_text('mine')
+        self.assertEqual(run()['coop'].reason, 'coop')
+        self.assertEqual((runs, [p.name for p in (folder / 'mods/CoopPeer').iterdir()]), ([], ['own.txt']))
 
     def test_parts_call_methods_they_have(self):
         """Some steps run only with certain mods: a wrong name in them shows here, not after an hour."""

@@ -9,8 +9,8 @@ import os
 import shutil
 from pathlib import Path
 
-from .. import merge, romfslite
-from .buildparts import EXE, WORK, _Build, digest
+from .. import ini, merge, romfslite
+from .buildparts import EXE, WORK, _Build, digest, setting
 from .engine import Failed, read_json, replace, write_json
 
 PATCHES = 'mod-patches'
@@ -38,6 +38,14 @@ def mod_folders(folder):
                 found[name] = romfs
     place = {name: n for n, name in enumerate(order)}
     return sorted(found.items(), key=lambda m: (m[0] in off, place.get(m[0], len(order)), m[0]))
+
+
+def zgw_of(folder, off=()):
+    """(name, its game files) of the ZGW the game reads, or None. off: names of mods to pass over."""
+    for name, romfs in mod_folders(folder):
+        if name not in off and romfs.name == 'romfs' and (romfs / 'TexToGo/ZeldaV3_RaulSkin_Alb.0.txtg').is_file():
+            return name, romfs
+    return None
 
 
 def _entries(path):
@@ -247,11 +255,7 @@ class Zgw(_ModPatch):
 
     def mod(self):
         """(name, romfs) of the ZGW the game reads, or None."""
-        if self.size():
-            for name, romfs in mod_folders(self.folder):
-                if romfs.name == 'romfs' and (romfs / 'TexToGo/ZeldaV3_RaulSkin_Alb.0.txtg').is_file():
-                    return name, romfs
-        return None
+        return zgw_of(self.folder) if self.size() else None
 
     @property
     def outputs(self):
@@ -354,4 +358,89 @@ class Ground(_ModPatch):
             write_json(job.folder / self.CHECKED, now)
 
 
-ALL = (Merge, Zgw, Ground)
+class Coop(_Build):
+    """The mod with the other players for online co-op, made from the player's own game files and ZGW's, and the server program.
+
+    Only in a Setup for testing online co-op (tools/make_custom_setup.py --online), whose kit has the file MARKER, and only
+    for the game version online co-op is written for. Any other Setup has no such part."""
+    name, needs, after, optional, heavy = 'coop', ('data',), ('kit', 'mods', 'settings'), True, True
+    TOOL, MARKER, VERSION = 'tools/coop/build_mod.py', 'tools/coop/online', '1.4.3'
+    MOD, MARK = 'CoopPeer', '.coop-peer.stamp'      # MARK: in the mod Setup made; a folder without it is the player's own
+    SERVER = 'totk-coop-server' + EXE
+    USED = ('Pack/Actor/Player.pack.zs', 'Model/Link.Link_RaulSkin.bfres.mc')      # of ZGW, beside its actor tables
+
+    def __init__(self, kit, version, language, folder):
+        super().__init__(kit, version, language)
+        self.folder = Path(folder)
+
+    @classmethod
+    def wanted(cls, kit, version):
+        return version == cls.VERSION and all((Path(kit) / f).is_file() for f in (cls.TOOL, cls.MARKER))
+
+    @property
+    def outputs(self):
+        return (self.SERVER,) if (self.kit.source / 'bin' / self.SERVER).is_file() else ()
+
+    def theirs(self, folder):
+        target = folder / 'mods' / self.MOD
+        return target.exists() and not (target / self.MARK).is_file()
+
+    def ready(self, folder):
+        return (folder / 'mods' / self.MOD).exists()
+
+    def zgw(self):
+        return zgw_of(self.folder, merge.read_ini_mods(self.folder)[1])
+
+    def key(self):
+        zgw, files = self.zgw(), []
+        if zgw:
+            used = [*sorted((zgw[1] / 'RSDB').glob('*ActorInfo*.zs')), *(zgw[1] / f for f in self.USED)]
+            files = [[f.name, f.stat().st_size, f.stat().st_mtime_ns] for f in used if f.is_file()]
+        server = self.kit.source / 'bin' / self.SERVER
+        return [zgw and zgw[0], files, digest((self.kit.source / self.TOOL).parent),
+                digest(server) if server.is_file() else None, self.theirs(self.folder)]
+
+    def make(self, job):
+        folder, target = job.folder, job.folder / 'mods' / self.MOD
+        if setting(folder / 'totk.ini', 'online_tab') is None:
+            self.set(folder, 'online_tab', '1', 'online')
+        if self.outputs:
+            self.put(self.kit / 'bin' / self.SERVER, folder / self.SERVER)
+        if self.theirs(folder):
+            job.warn('coop', f'{target} is a folder of yours: left as it is')
+            return
+        work, old, zgw = folder / WORK / 'coop', folder / WORK / 'coop.old', self.zgw()
+        _clear(work)
+        _clear(old)
+        work.parent.mkdir(parents=True, exist_ok=True)
+        # The mod adds rows to the game's actor tables: to ZGW's when ZGW is played
+        code, last = self.kit.tool(job, self.TOOL, *(('--over', zgw[1]) if zgw else ()), folder / 'romfs', work)
+        if code:
+            raise Failed('coop', '\n'.join(last[-3:]))
+        (work / self.MARK).write_text('', encoding='utf-8')
+        if target.exists():         # aside in one step: a mod half deleted would look like the player's own
+            replace(target, old)
+        target.parent.mkdir(exist_ok=True)
+        replace(work, target)
+        shutil.rmtree(old, ignore_errors=True)
+        self.put_first(folder)
+        # Its rows belong in the files the mods share, and that merge came before it. What was made of each archive stays
+        Merge(self.kit, self.version, self.language).make(job)
+
+    @staticmethod
+    def set(folder, name, value, section):
+        path = folder / 'totk.ini'
+        text = path.read_text(encoding='utf-8-sig', errors='replace') if path.is_file() else ''
+        new = path.with_name('totk.ini.new')
+        new.write_text(ini.set_key(text, name, value, section=section), encoding='utf-8')
+        replace(new, path)
+
+    def put_first(self, folder):
+        """Above the other mods, unless the player has given it a place."""
+        order, _, _ = merge.read_ini_mods(folder)
+        if self.MOD not in order:
+            others = [m.name for m in (*merge.discover_all_tkcl(folder), *merge.discover_folder_mods(folder))]
+            self.set(folder, 'mods_order', '|'.join(dict.fromkeys((self.MOD, *order, *others))), 'mods')
+
+
+ALL = (Merge, Zgw, Ground, Coop)
