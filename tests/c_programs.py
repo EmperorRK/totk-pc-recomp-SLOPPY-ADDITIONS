@@ -37,7 +37,7 @@ def build_and_run(cc, ways, sources, args=(), limit=300):
         def one(item):
             n, (name, flags) = item
             exe = Path(work) / f'way{n}.exe'
-            built = subprocess.run([cc, *LIKE_THE_GAME, *flags, *files, '-o', str(exe)], capture_output=True, encoding='utf-8', errors='replace')
+            built = subprocess.run([cc, *LIKE_THE_GAME, *flags, *files, '-lm', '-o', str(exe)], capture_output=True, encoding='utf-8', errors='replace')
             if built.returncode:
                 return False, f'{name}: does not compile\n{built.stderr}'
             try:
