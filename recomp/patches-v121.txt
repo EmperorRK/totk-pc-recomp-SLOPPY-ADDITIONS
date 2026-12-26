@@ -1897,9 +1897,9 @@ site auto_attach main 1240278 f9414e68 @host:f10   # ldr x8, [x19, #0x298] -> bl
 site auto_attach main 15d65fc b9096268 @host:e40   # str w8, [x19, #0x960] -> bl page+0xe40
 site auto_attach main 1736c84 52800021 @host:e50   # mov w1, #1 (hold step) -> bl page+0xe50
 
-# The larger Dream Home (runtime/dream_home.c; menu row "Bigger dream home"): 128 rooms at the building site in Tarrey
+# The larger Dream Home (runtime/dream_home.c; menu row "Bigger dream home"): 32 rooms at the building site in Tarrey
 # Town in place of 15. The first 15 room records stay in the controller, the others follow it as indices 32 to 144, so
-# an index test ends at 144; a count of rooms or connections in the save ends at 128 or 384. Each "before" site calls
+# an index test ends at 144; a count of rooms or connections in the save still ends at 128 or 384. Each "before" site calls
 # the host function and then runs the game's own instruction. The save's tables grow with it (runtime/house_schema.c).
 # Appended last so every set above keeps its number.
 set dream_home TOTK_DREAM_HOME 0

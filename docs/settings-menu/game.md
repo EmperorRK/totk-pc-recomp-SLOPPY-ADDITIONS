@@ -18,7 +18,7 @@
 | Unlimited Ultrahand parts | [`ultrahand_parts`](../../totk.ini.example#L1834) | on/off | 1 | Ultrahand part unlimited: keeps taking parts past 21 (the cap is 128). |
 | Free Autobuild | [`free_autobuild`](../../totk.ini.example#L1838) | on/off | 0 | Free Autobuild: supplies missing blueprint parts with zero Zonaite cost, even when you have 0 Zonaite. |
 | Normal colors on Autobuild parts | [`autobuild_normal_look`](../../totk.ini.example#L1842) | on/off | 0 | Normal colors on Autobuild parts: parts Autobuild makes from Zonaite show their own colors instead of green; the glue between them stays green. |
-| Bigger dream home | [`dream_home`](../settings.md#dream_home) | on/off | 0 | Bigger dream home: the house in Tarrey Town holds 128 rooms instead of 15, and the shop there stocks 99 of most rooms. |
+| Bigger dream home | [`dream_home`](../settings.md#dream_home) | on/off | 0 | Bigger dream home: the house in Tarrey Town holds 32 rooms instead of 15, and the shop there stocks 99 of most rooms. |
 | **Menus** | | | | |
 | Faster quick menus | [`fast_quick_menu`](../settings.md#fast_quick_menu) | on/off | 0 | Faster quick menus: the weapon, bow, shield and material menus open without their opening animation, and they and the ability wheel close as soon as the d-pad is let go, without waiting for the equip to finish, close to Breath of the Wild's speed. |
 | Exit to Desktop in the game's menus | [`exit_buttons`](../settings.md#input) | on/off | 0 | Exit to Desktop in the game's own menus, 1.4.3 only. |
