@@ -95,6 +95,7 @@ is tried again by the next run.
 | `shapes` (optional) | menus for screens that are not 16:9: one folder for each shape of the connected screens and of `output_res` | the same, the screens |
 | `mods` (optional) | one result from mods that change the same files ([mods.md](mods.md)) | `mods/` |
 | `zgw`, `ground` (optional) | [ZGW's Zelda without cel shading](mods.md#recomp-no-cel-shading-changes-for-zgws-zelda), [ground colours of a 4K pack](mods.md#reddish-lines-on-the-ground) | the player's own mod files |
+| `coop` (optional) | the mod `CoopPeer` with the other players, and the server program; only in a Setup made with `make_custom_setup.py --online`, for 1.4.3 | the data, the enabled ZGW, `tools/coop` |
 | `looks` (optional) | the colour looks of the F1 menu (`tools/color_looks.py`); one the player saved over stays | the release |
 | `shaders` (optional) | `shader-cache/`, `shader-prepared.bin` (`tools/prepare_shaders.py`) | the game, the translator, the shader sources of the runtime (`tools/runtime_abi.py`): not the whole program, so a code mod keeps them |
 | `fonts` (optional) | `shared-fonts/` | the firmware |

@@ -40,7 +40,9 @@ def parts_for(setup):
     for part in (*buildparts.ALL, shapes.Shapes, *modparts.ALL):
         if part is modparts.Ground and not (setup.kit / 'tools/ground_bands.py').is_file():
             continue            # a release from before it
-        place = (dest,) if issubclass(part, (buildparts._Code, modparts._ModPatch, shapes.Shapes)) else ()
+        if part is modparts.Coop and not part.wanted(setup.kit, version):
+            continue
+        place = (dest,) if issubclass(part, (buildparts._Code, modparts._ModPatch, modparts.Coop, shapes.Shapes)) else ()
         parts.append(part(kit, version, setup.language, *place))
     if setup.language in fontparts.NEED or setup.firmware:
         parts.append(fontparts.Fonts(setup.firmware, setup.found.get('keys')))
