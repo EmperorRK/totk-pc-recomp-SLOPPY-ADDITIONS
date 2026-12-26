@@ -44,7 +44,7 @@ int  vk_scene_world_picture(uint32_t w, uint32_t h);   // the same, or the world
 // The frame's linear depth (R32F, 0 at the near plane and 1 at the far one, both in metres) while the camera of the
 // scene is known; 0 without one. The camera is kept only while an effect asks for it (vk_scene_plan).
 int  vk_scene_linear_depth(VkExecTarget *depth, float *znear, float *zfar);
-void vk_scene_present(void);   // vk_backend.c present_image: the frame's last draw is recorded
+void vk_scene_present(void);   // vk_backend.c end_frame: the frame's last draw is recorded
 
 typedef struct VkSceneCam {
     int valid;

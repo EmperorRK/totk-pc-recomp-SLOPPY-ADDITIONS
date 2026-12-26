@@ -50,8 +50,8 @@ class Replacements:
         return [self.object(s) for s in self.sources]
 
     def ninja(self, rt_flags, runtime, path, arg):
-        """(build.ninja lines, objects) for the files outside runtime/. path, arg: build_game.py's ninja_path and
-        cmd_path."""
+        """(build.ninja lines, objects) for the files outside runtime/. path, arg: those of build_kit.py's
+        Kit."""
         checked = ' '.join(CHECKED_FLAGS) if self.check else ''
         native = f'{" ".join(rt_flags + NATIVE_FLAGS)} -I {arg(self.gen / "native" / "include")} -I {arg(runtime)} ' \
                  f'-include {arg(self.gen / "replaced.h")} {checked}'

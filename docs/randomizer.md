@@ -30,7 +30,7 @@ A common enemy stays more common than a rare one.
 
 ## How it works
 
-At start `runtime/romfs.c` (randomizer_overlay) reads the placement files of `Banc/MainField` and `Banc/MinusField`, a
+At start `runtime/rom_made.c` (randomizer) reads the placement files of `Banc/MainField` and `Banc/MinusField`, a
 mod's copy first. `runtime/randomizer.c` counts what they place, then writes changed copies: another actor name, another
 weapon or content in the actor's own values, another `Scale`. The copies go to the `randomizer` folder of the profile, and
 the game loads them in place of its own. No game code changes. The choice depends on the seed and on the

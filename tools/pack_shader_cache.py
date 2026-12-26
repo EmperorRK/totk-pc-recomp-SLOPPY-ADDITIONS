@@ -3,7 +3,7 @@
     python tools\\pack_shader_cache.py <install folder>\\shader-cache [--keep] [--read-workers N]
 
 A translated shader is four small files, an install has over 100,000 of them, and everything that walks through a
-folder, from backups to virus scanners, suffers. The game (runtime/gfx_shader.c, "cache pack") looks into the pack
+folder, from backups to virus scanners, suffers. The game (runtime/gfx_store.c) looks into the pack
 first and writes new translations as files again, so this can run any time the game is closed: it adds what is new. A
 file replaces the entry of the same name.
 

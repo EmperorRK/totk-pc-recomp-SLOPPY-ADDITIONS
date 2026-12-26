@@ -1066,7 +1066,7 @@ class ZgwSourceTest(unittest.TestCase):
         return path
 
     def prepared(self, install, archive, locale='USen', name='a1b2'):
-        """A prepared merge as installer/steps.py MergeMods leaves it."""
+        """A prepared merge as installer/core/modparts.py Merge leaves it."""
         folder = install / 'build-cache' / 'mods-prepared' / name
         self.write(folder / 'romfs' / 'Mals' / f'{locale}.Product.121.sarc.zs')
         self.write(folder / 'romfs' / 'Banc' / 'MainField' / 'x.bcett.byml.zs')
@@ -1177,24 +1177,24 @@ class ZgwSourceTest(unittest.TestCase):
 class PickTest(unittest.TestCase):
     def test_a_picker_that_cannot_open_says_why(self):
         from installer.companion import api_manager
-        p = patch.object(api_manager, 'native_dialogs', return_value=[])   # Tk alone; the desktop dialogs are below
+        from installer.core import pickers
+        p = patch.object(api_manager, 'native_dialogs', return_value=[])
         p.start()
         self.addCleanup(p.stop)
-        failed = SimpleNamespace(returncode=1, stdout='', stderr='Traceback ...\n_tkinter.TclError: no display name '
-                                 'and no $DISPLAY environment variable\n')
-        with patch.object(api_manager.subprocess, 'run', return_value=failed):
+        with patch.object(api_manager.sys, 'platform', 'linux'):
             status, reply = api_manager._pick(None, {}, {'kind': 'zgwtkcl'})
-        self.assertEqual((status, reply['path']), (200, None))
-        self.assertIn('no $DISPLAY', reply['error'])
-        with patch.object(api_manager.subprocess, 'run', side_effect=FileNotFoundError('python3')):
-            self.assertIn('could not open', api_manager._pick(None, {}, {'kind': 'zgw'})[1]['error'])
-        cancelled = SimpleNamespace(returncode=0, stdout='', stderr='')
-        with patch.object(api_manager.subprocess, 'run', return_value=cancelled):
-            self.assertEqual(api_manager._pick(None, {}, {'kind': 'zgw'})[1], {'path': None})
-        chose = SimpleNamespace(returncode=0, stdout='/home/me/mods/ZGW.tkcl\n', stderr='')
-        with patch.object(api_manager.subprocess, 'run', return_value=chose) as run:
-            self.assertEqual(api_manager._pick(None, {}, {'kind': 'zgwtkcl'})[1]['path'], '/home/me/mods/ZGW.tkcl')
-            self.assertEqual(run.call_args[0][0][-1], 'zgwtkcl')
+            self.assertEqual((status, reply['path']), (200, None))
+            self.assertIn('zenity', reply['error'])
+        with patch.object(api_manager.sys, 'platform', 'win32'):
+            with patch.object(pickers, 'files', side_effect=pickers.NoPicker('dialog failed')):
+                status, reply = api_manager._pick(None, {}, {'kind': 'zgwtkcl'})
+                self.assertEqual((status, reply['path']), (200, None))
+                self.assertIn('dialog failed', reply['error'])
+            with patch.object(pickers, 'folder', return_value=[]):
+                self.assertEqual(api_manager._pick(None, {}, {'kind': 'zgw'})[1], {'path': None})
+            with patch.object(pickers, 'files', return_value=['C:\\mods\\ZGW.tkcl']) as fn:
+                self.assertEqual(api_manager._pick(None, {}, {'kind': 'zgwtkcl'})[1]['path'], 'C:\\mods\\ZGW.tkcl')
+                self.assertFalse(fn.call_args.kwargs['multiple'])
 
     def test_linux_desktop_dialogs_come_before_tk(self):
         from installer.companion import api_manager

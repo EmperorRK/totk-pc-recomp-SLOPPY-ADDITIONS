@@ -1,0 +1,29 @@
+#version 450
+// Where DLSS should trust this frame over what it remembers (runtime/scene_motion.c): on characters, and where one stood
+// a moment ago. A character whose own movement is not known drags a faint copy of itself along otherwise.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D u_classes;   // green: the kind of object. Ground 0, plants 32, others above 64 of 255
+layout(binding = 1) uniform sampler2D u_motion;    // the camera's motion alone (scene_motion.comp)
+layout(binding = 2) uniform sampler2D u_last;      // o_characters of the last frame
+layout(binding = 4, r8) uniform writeonly image2D o_bias;
+layout(binding = 5, r8) uniform writeonly image2D o_characters;
+
+layout(push_constant) uniform Params {
+    vec2 size, shift;
+    float strength;   // 0 .. 1
+    float known;      // 1: u_last holds the last frame
+} pc;
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy), end = ivec2(pc.size) - 1;
+    if (any(greaterThan(at, end))) return;
+    float here = step(64.5 / 255.0, texelFetch(u_classes, at, 0).g);
+    imageStore(o_characters, at, vec4(here));
+    if (pc.known > 0.5) {
+        ivec2 was = ivec2(floor(vec2(at) + 0.5 - pc.shift + texelFetch(u_motion, at, 0).rg));
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++) here = max(here, texelFetch(u_last, clamp(was + ivec2(x, y), ivec2(0), end), 0).r);
+    }
+    imageStore(o_bias, at, vec4(here * pc.strength));
+}

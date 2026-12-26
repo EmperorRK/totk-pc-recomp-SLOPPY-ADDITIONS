@@ -167,6 +167,7 @@ static void too_short(void) {
 static void with_the_pad(void) {
     static const struct { int button; const char *text; } way[] = {
         {S, "A_"}, {L, 0}, {UP, 0}, {S, "AA_"}, {R, 0}, {S, "AAB_"}, {E, "AA_"}, {DOWN, 0}, {S, "AAL_"}, {SHOULDER, 0}, {S, "AALl_"}, {SHOULDER, 0}, {UP, 0}, {S, "AALlB_"}, {E, 0}, {E, 0}, {E, 0}, {E, 0}, {E, "_"},
+        {DOWN, 0}, {L, 0}, {L, 0}, {S, "K_"}, {E, "_"}, {UP, 0}, {R, 0},   // left stops at the start of a row
         {R, 0}, {R, 0}, {R, 0}, {R, 0}, {R, 0}, {R, 0}, {R, 0}, {R, 0}, {S, "J_"}, {R, 0}, {S, "JJ_"}, {DOWN, 0}, {DOWN, 0}, {S, "JJ3_"}, {DOWN, 0}, {S, "JJ33_"}, {L, 0}, {L, 0}, {DOWN, 0}, {S, "JJ33._"},
         {R, 0}, {S, "JJ33.._"}, {DOWN, 0}, {L, 0}, {S, "JJ33..-_"}, {SDL_GAMEPAD_BUTTON_WEST, "JJ33..-_"}, {START, 0}};
     for (size_t i = 0; i < sizeof way / sizeof *way; i++) {

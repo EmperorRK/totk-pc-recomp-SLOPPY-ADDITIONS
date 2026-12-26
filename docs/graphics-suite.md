@@ -399,7 +399,7 @@ One switch takes every picture effect of the port off and brings all of them bac
 
 - **On:** *Compare without effects* on **F1 › Graphics › Effects**, or `effects_bypass_key` / `effects_bypass_pad` in
   play and in the free camera (both `none` by default, on the **Keybinds** page).
-- While it is on, `cfg_value` (`runtime/cfg.c`, table `BYPASSED`) gives each effect the value that turns it off. The
+- While it is on, `cfg_value` (`runtime/cfg.c`, table `BYPASS`) gives each effect the value that turns it off. The
   stored settings are not written, the menu keeps showing them, and the state ends with the run.
 - **Covers** colour grading and film looks, SMAA, MSAA, the no-cel look and eye light, ambient occlusion, reflections,
   bounce light, hardware ray tracing, contact and soft shadows, sun rays, light beams, placed lights, live fog, motion
@@ -556,7 +556,7 @@ The set of options follows [Hyrule Rebeautified](https://gamebanana.com/mods/605
   `Ground.beco`; the sky's area numbers are close to the land's but not the same). Great Sky Island and the skies that
   already follow their region (Hebra, Gerudo, the frost sky) keep their climates. On 1.2.1, 82 of the 107 sky areas
   change. The sky's table in Bootup (`Ecosystem/Sky.ecocat.byml`) gets a new string table for the land's climate
-  names and grows by about 4 KB, so the resource size table is raised for it and for Bootup (`runtime/romfs.c`,
+  names and grows by about 4 KB, so the resource size table is raised for it and for Bootup (`runtime/rom_sizes.c`,
   `Overlay.sized`).
 - **Caveats:** night light and cave light below 100 also darken the fog, so that it does not glow grey against a dark
   landscape. Raised clouds multiply the cloud layers' height; how it looks at every hour is not checked yet. Sky

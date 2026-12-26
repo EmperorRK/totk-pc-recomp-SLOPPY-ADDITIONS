@@ -3,7 +3,7 @@
 #include "vk.h"
 
 typedef struct {
-    VkImageView color, depth, motion;   // the jittered scene, its depth, motion in render pixels (vk_dlaa.c mv_pass)
+    VkImageView color, depth, motion;   // the jittered scene, its depth, motion in render pixels (scene_motion.c)
     VkImageView out;                    // RGBA16F storage image of the output size
     uint32_t w, h, ow, oh;
     float jx, jy;

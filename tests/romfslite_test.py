@@ -11,8 +11,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from installer import romfslite, steps  # noqa: E402
-from installer.runner import Context, InstallError  # noqa: E402
+from installer import romfslite  # noqa: E402
+from installer.core import buildparts, modparts  # noqa: E402
+from installer.core.engine import Engine  # noqa: E402
 
 
 def put(p, data=b'x'):
@@ -151,39 +152,31 @@ class JoinTest(unittest.TestCase):
         self.assertEqual([p.name for p in romfslite.split_mods(self.dest)], ['ZGW'])
         self.assertEqual(romfslite.split_mods(self.dest, {'ZGW'}), [])
 
-    def context(self):
-        layout = types.SimpleNamespace(tkmerge=None)
-        ctx = mock.Mock(spec=Context)
-        ctx.dest, ctx.layout, ctx.reporter, ctx.forced = self.dest, layout, mock.Mock(), {'x'}
-        ctx.keys = {'merge_mods': 'old', 'lift': 'old'}
-        return ctx
-
-    def test_merge_step_joins_and_plans_again(self):
+    def test_merge_part_joins_split_mods(self):
         self.export()
-        put(self.mod / 'exefs/subsdk3', nso(b'UltraCam', True))
-        put(self.dest / 'build-cache/rebuild.skip', b'12345678')
-        ctx, step = self.context(), steps.MergeMods()
-        self.assertFalse(step.current(ctx, {}))
-        step.join_parts(ctx)
+        class _Merge(modparts.Merge):
+            needs = after = ()
+        part = _Merge(buildparts.Kit(ROOT), '1.4.3', 'en-US')
+        self.assertFalse(part.ready(self.dest))
+        warnings = Engine(self.dest, [part]).run()
+        self.assertEqual(warnings, {})
         self.assertEqual(tree(self.mod / 'romfs'), self.JOINED)
-        self.assertEqual(ctx.keys, {})
-        ctx.plan.assert_called_once_with({'x'})
-        self.assertFalse((self.dest / 'build-cache/rebuild.skip').exists())
-        self.assertEqual(ctx.reporter.warning.call_args.kwargs, {'mod': 'ZGW', 'file': 'subsdk3', 'kind': 'UltraCam'})
-        step.join_parts(ctx)
-        ctx.plan.assert_called_once()
 
-    def test_failure_names_the_mod(self):
+    def test_failure_warns_mod_link(self):
         self.export()
-        with mock.patch.object(romfslite, 'join', side_effect=romfslite.PartsError('why')), \
-                self.assertRaises(InstallError) as e:
-            steps.MergeMods().join_parts(self.context())
-        self.assertEqual((e.exception.id, e.exception.params['mod']), ('merge.parts_failed', 'ZGW'))
+        class _Merge(modparts.Merge):
+            needs = after = ()
+        part = _Merge(buildparts.Kit(ROOT), '1.4.3', 'en-US')
+        with mock.patch.object(romfslite, 'join', side_effect=romfslite.PartsError('why')):
+            warnings = Engine(self.dest, [part]).run()
+        self.assertIn('mods', warnings)
+        self.assertEqual(warnings['mods'].reason, 'mod_link')
 
     def test_skin_source_in_atmosphere_layout(self):
         root = self.mod / 'atmosphere' / 'contents' / romfslite.TITLE
-        put(root / 'romfs/TexToGo' / steps.ZGW_SKIN_FILE)
-        self.assertEqual(steps.zgw_skin_source(self.dest), ('ZGW', root))
+        put(root / 'romfs/TexToGo/ZeldaV3_RaulSkin_Alb.0.txtg')
+        part = modparts.Zgw(buildparts.Kit(ROOT), '1.4.3', 'en-US', self.dest)
+        self.assertEqual(part.mod(), ('ZGW', root / 'romfs'))
 
 
 if __name__ == '__main__':

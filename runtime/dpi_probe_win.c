@@ -1,33 +1,33 @@
-// --probe-dpi: the process DPI awareness that totk.manifest declares, and what the primary monitor reports under it.
-// A DPI-unaware process gets every window and monitor size scaled down by the display scale and its output stretched
-// back up by Windows; the probe fails unless the process is per-monitor aware (v2). Needs no game files and no GPU.
+// --probe-dpi: does Windows leave our pixels alone? On a screen set to 150 % it tells a program that has not declared
+// itself aware of that a smaller screen, and blows its picture up again. totk.manifest declares "per monitor, version 2";
+// this shows what came of it, and the sizes the game will see. Needs no game files and no graphics card.
 #include <stdio.h>
 #include <windows.h>
 
 #include "host.h"
 
-static const char *awareness_name(DPI_AWARENESS_CONTEXT ctx) {
-    if (AreDpiAwarenessContextsEqual(ctx, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return "per-monitor aware v2";
-    switch (GetAwarenessFromDpiAwarenessContext(ctx)) {
-    case DPI_AWARENESS_UNAWARE: return "unaware";
-    case DPI_AWARENESS_SYSTEM_AWARE: return "system aware";
-    case DPI_AWARENESS_PER_MONITOR_AWARE: return "per-monitor aware v1";
-    default: return "invalid";
-    }
-}
-
 int probe_dpi(void) {
-    DPI_AWARENESS_CONTEXT ctx = GetThreadDpiAwarenessContext();
-    MONITORINFO mi = {sizeof mi};
-    HMONITOR mon = MonitorFromPoint((POINT){0, 0}, MONITOR_DEFAULTTOPRIMARY);
-    int have = GetMonitorInfoW(mon, &mi);
-    printf("dpi: awareness %s\n", awareness_name(ctx));
-    printf("dpi: system dpi %u (scale %u%%)\n", GetDpiForSystem(), GetDpiForSystem() * 100 / 96);
-    if (have)
-        printf("dpi: primary monitor %ldx%ld at %ld,%ld; screen metrics %dx%d\n", mi.rcMonitor.right - mi.rcMonitor.left,
-               mi.rcMonitor.bottom - mi.rcMonitor.top, mi.rcMonitor.left, mi.rcMonitor.top, GetSystemMetrics(SM_CXSCREEN),
-               GetSystemMetrics(SM_CYSCREEN));
-    int ok = AreDpiAwarenessContextsEqual(ctx, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) && have;
-    printf("probe-dpi: %s\n", ok ? "PASS" : "FAIL (the process is not per-monitor aware v2)");
-    return ok ? 0 : 1;
+    const struct { DPI_AWARENESS_CONTEXT is; const char *name; } kinds[] = {
+        {DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, "per-monitor aware v2"},      // the one we need
+        {DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE, "per-monitor aware v1"},
+        {DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, "system aware"},
+        {DPI_AWARENESS_CONTEXT_UNAWARE, "unaware"},
+        {DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED, "unaware"},
+    };
+    enum { KINDS = sizeof kinds / sizeof *kinds };
+    const DPI_AWARENESS_CONTEXT ours = GetThreadDpiAwarenessContext();
+    int kind = 0;
+    while (kind < KINDS && !AreDpiAwarenessContextsEqual(ours, kinds[kind].is)) kind++;
+    const unsigned dpi = GetDpiForSystem();
+    printf("dpi: awareness %s\ndpi: system dpi %u (scale %u%%)\n", kind < KINDS ? kinds[kind].name : "invalid", dpi, dpi * 100 / USER_DEFAULT_SCREEN_DPI);
+
+    MONITORINFO screen = {.cbSize = sizeof screen};
+    const int found = GetMonitorInfoW(MonitorFromWindow(NULL, MONITOR_DEFAULTTOPRIMARY), &screen);
+    const RECT r = screen.rcMonitor;
+    if (found)
+        printf("dpi: primary monitor %ldx%ld at %ld,%ld; screen metrics %dx%d\n", r.right - r.left, r.bottom - r.top, r.left, r.top,
+               GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+    const char *const fault = kind ? "FAIL (the process is not per-monitor aware v2)" : found ? NULL : "FAIL (Windows names no primary monitor)";
+    printf("probe-dpi: %s\n", fault ? fault : "PASS");
+    return fault != NULL;
 }

@@ -1,41 +1,49 @@
 #!/bin/sh
-# Clone the upstream projects this port builds on into refs/, at pinned commits. refs/ is read-only reference
-# material and ignored by git.
+# Gets the projects this port learned from or uses code of, each at one commit, into refs/ (docs/building.md). Git ignores
+# that folder; nothing in it is to be changed. What is there already at its commit stays as it is.
 set -eu
-
 cd "$(dirname "$0")/.."
-mkdir -p refs
 
-# fetch <name> <url> <commit> [history]: a shallow checkout of the commit, or with "history" the commit and all its
-# ancestors (tools/shader_list.py walks the log of MacNativeGames' shader list). origin/HEAD names the commit either
-# way, so tools can read the pinned revision as origin/HEAD.
-fetch() {
-    name=$1 url=$2 commit=$3 history=${4:-}
-    dir=refs/$name
-    if [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] &&
-       [ "$(git -C "$dir" rev-parse -q --verify refs/remotes/origin/HEAD 2>/dev/null)" = "$commit" ] &&
-       { [ -z "$history" ] || [ "$(git -C "$dir" rev-parse --is-shallow-repository)" = false ]; }; then
-        echo "$name: up to date"
-        return
-    fi
-    rm -rf "$dir"
-    git init -q "$dir"
-    git -C "$dir" remote add origin "$url"
-    if [ -n "$history" ]; then
-        git -C "$dir" fetch -q origin "$commit"
-    else
-        git -C "$dir" fetch -q --depth 1 origin "$commit"
-    fi
-    git -C "$dir" checkout -q FETCH_HEAD
-    git -C "$dir" update-ref refs/remotes/origin/HEAD "$commit"
-    echo "$name: $commit"
+# Whether the folder $1 has the commit $2, and with $3 also all commits before it. HEAD and origin/HEAD both have to be
+# that commit: tools read the project's files as origin/HEAD:<path>. A folder that is no repository of its own would answer
+# for this one, so its .git is looked for first.
+is_there() {
+    [ -e "$1/.git" ] || return 1
+    [ "$(git -C "$1" rev-parse HEAD origin/HEAD 2>/dev/null | sort -u)" = "$2" ] || return 1
+    [ -z "$3" ] || [ "$(git -C "$1" rev-parse --is-shallow-repository)" = false ]
 }
 
-fetch LASRecomp      https://github.com/peiikai/LASRecomp.git        a6b4f03844ecfb4012f18deff96da8b410aeafcd
-fetch MacNativeGames https://github.com/ly05010419/MacNativeGames.git d1509b4b62211265fad5449cf53cc9f13484ecc5 history
-fetch d2r-mobile     https://github.com/jhaizhou-ops/d2r-mobile.git  fae8c680fe98f79179cf3fab85f7a6c14ee28600
-fetch nxnative       https://github.com/seedds/nxnative.git          99330eb81c873c3aafe9fc92194c9687d77fcdbb
-fetch SwitchRecomp   https://github.com/bgyss/SwitchRecomp.git       0f99e1c5c1e78fdc8e01e58a0f8dc8622e82976b
-fetch deko3d           https://github.com/devkitPro/deko3d.git         373bfd43d8b2d805fa2eb7d406dbb823032df958
-fetch SavageWindRecomp https://github.com/Revivedx/SavageWindRecomp.git bf6146c14c37fee8781a601e5a544b93dff6d75e
-fetch TkSharp          https://github.com/TKMM-Team/TkSharp.git        7e90148826d293cd79d92bdcc8decb7beb078cb7
+# fetch <folder> <place on GitHub> <commit> [log]: "log" brings the commits before it as well. It is made beside the old
+# folder, which goes only when the new one is complete. tools/build_xlate.py and tools/build_tkmerge.py read these lines.
+unfinished=refs/.unfinished
+fetch() {
+    if is_there "refs/${1:?}" "$3" "${4:-}"; then
+        echo "$1: up to date"
+        return
+    fi
+    rm -rf "${unfinished:?}"
+    git init -q "$unfinished"
+    (
+        cd "$unfinished"
+        git remote add origin "https://github.com/$2.git"
+        case ${4:-} in
+            log) git fetch -q origin "$3" ;;
+            *) git fetch -q --depth=1 origin "$3" ;;
+        esac
+        git update-ref refs/remotes/origin/HEAD "$3"
+        git checkout -q --detach "$3"
+    )
+    rm -rf "refs/${1:?}"
+    mv "$unfinished" "refs/$1"
+    echo "$1: $3"
+}
+
+mkdir -p refs
+fetch LASRecomp        peiikai/LASRecomp         a6b4f03844ecfb4012f18deff96da8b410aeafcd
+fetch MacNativeGames   ly05010419/MacNativeGames d1509b4b62211265fad5449cf53cc9f13484ecc5 log   # tools/shader_list.py follows a file through it
+fetch d2r-mobile       jhaizhou-ops/d2r-mobile   fae8c680fe98f79179cf3fab85f7a6c14ee28600
+fetch nxnative         seedds/nxnative           99330eb81c873c3aafe9fc92194c9687d77fcdbb
+fetch SwitchRecomp     bgyss/SwitchRecomp        0f99e1c5c1e78fdc8e01e58a0f8dc8622e82976b
+fetch deko3d           devkitPro/deko3d          373bfd43d8b2d805fa2eb7d406dbb823032df958
+fetch SavageWindRecomp Revivedx/SavageWindRecomp bf6146c14c37fee8781a601e5a544b93dff6d75e
+fetch TkSharp          TKMM-Team/TkSharp         7e90148826d293cd79d92bdcc8decb7beb078cb7

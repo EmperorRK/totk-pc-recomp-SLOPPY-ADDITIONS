@@ -817,7 +817,7 @@ static int matches(int slot, VkImage image) {
     return img && img->image == image && !has_view;
 }
 
-// CEL_OFF_RES uses combined handle 10 for the normal and 70 for the extra texture. gfx_shader.c handle_slot
+// CEL_OFF_RES uses combined handle 10 for the normal and 70 for the extra texture. gfx_reflect.c slot_of
 // converts these to fragment slots 1 and 31. Reuse the normal's sampler. If the scene or texture changed,
 // leave the original smooth composite in place.
 static void bind_marks(VkExec *ex, VkFxDraw *d) {

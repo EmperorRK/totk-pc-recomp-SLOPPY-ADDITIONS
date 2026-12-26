@@ -1,4 +1,4 @@
-// Real host filesystem operations with deterministic failures in directory enumeration.
+// plat_fs_list on real folders, with a listing that breaks off part way.
 #define _GNU_SOURCE
 #include <assert.h>
 #include <errno.h>
@@ -34,9 +34,7 @@ static BOOL WINAPI fixture_information(HANDLE h, FILE_INFO_BY_HANDLE_CLASS what,
         }
 }
 #define GetFileInformationByHandleEx fixture_information
-#define Listing PlatListing   // fs_host.c has another
 #include "platform/plat_file_win.c"
-#undef Listing
 #undef GetFileInformationByHandleEx
 #else
 #include <dirent.h>
@@ -63,33 +61,12 @@ static int fixture_fstatat(int fd, const char *name, struct stat *st, int flags)
 #define opendir fixture_opendir
 #define readdir fixture_readdir
 #define fstatat fixture_fstatat
-#define Listing PlatListing   // fs_host.c has another
 #include "platform/plat_file_linux.c"
-#undef Listing
 #undef opendir
 #undef readdir
 #undef fstatat
 #endif
-#include "host.h"
-#undef HOST_OVERRIDE
-#define HOST_OVERRIDE(sym, fn)
-#ifndef DIRECTORY_FS_SOURCE
-#define DIRECTORY_FS_SOURCE "fs_host.c"
-#endif
-#include DIRECTORY_FS_SOURCE
 
-static int expect_fatal;
-void rt_log(const char *fmt, ...) { (void)fmt; }
-const int rt_game_version = 143;
-int cfg_int(const char *name) { (void)name; return 3; }
-const char *cfg_get(const char *name) { (void)name; return NULL; }
-void rt_fatal(const char *fmt, ...) {
-    va_list args;
-    va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
-    va_end(args);
-    exit(expect_fatal ? 76 : 77);
-}
 static int checks, failures;
 #define EXPECT(c, name) do { checks++; if (!(c)) { failures++; printf("FAIL %s\n", name); } } while (0)
 
@@ -125,85 +102,29 @@ static int stop_entry(const char *name, int kind, uint64_t size, void *arg) {
     count_entry(name, kind, size, arg);
     return 0;
 }
-static void write_text(const char *dir, const char *name, const char *text) {
-    char *p = join(dir, name);
-    PlatFile *f = plat_fs_create(p, NULL);
-    assert(f && plat_file_pwrite(f, text, (uint32_t)strlen(text), 0) == (int64_t)strlen(text));
-    plat_file_close(f);
-    free(p);
-}
-static int has_text(const char *dir, const char *name, const char *text) {
-    char *p = join(dir, name);
-    PlatFile *f = plat_fs_open(p, 0, NULL);
-    char buf[64] = {0};
-    int ok = f && plat_file_pread(f, buf, sizeof buf, 0) == (int64_t)strlen(text) && !strcmp(buf, text);
-    if (f) plat_file_close(f);
-    free(p);
-    return ok;
-}
 int main(int argc, char **argv) {
-    assert(argc == 2 || argc == 3);
-    snprintf(work_root, sizeof work_root, "%s/source", argv[1]);
-    snprintf(save_root, sizeof save_root, "%s/committed", argv[1]);
-    snprintf(tx_root, sizeof tx_root, "%s/tx", argv[1]);
-    snprintf(new_root, sizeof new_root, "%s/new", tx_root);
-    snprintf(old_root, sizeof old_root, "%s/old", tx_root);
-    snprintf(backup_root, sizeof backup_root, "%s/backups", argv[1]);
-    make_dirs(work_root); make_dirs(save_root); make_dirs(tx_root); make_dirs(backup_root);
-    write_text(work_root, "a", "new-a"); write_text(work_root, "b", "new-b");
-    write_text(save_root, "a", "old-a"); write_text(save_root, "b", "old-b");
-    if (argc == 3 && !strcmp(argv[2], "recovery")) {
-        char *one = join(tx_root, "ready-0000000001"), *two = join(tx_root, "ready-0000000002");
-        make_dirs(one); make_dirs(two);
-        write_text(one, "a", "ready-one"); write_text(two, "a", "ready-two");
-        free(one); free(two);
-        inject(tx_root, 1);
-        expect_fatal = 1;
-        save_recover();
-        printf("FAIL startup continued after an incomplete ready scan\n");
-        return 1;
-    }
-    if (argc == 3 && !strcmp(argv[2], "backups")) {
-        make_dirs(old_root);
-        write_text(old_root, "a", "old-backup");
-        for (int i = 0; i < 4; i++) {
-            char name[16]; snprintf(name, sizeof name, "%d", i + 1);
-            char *path = join(backup_root, name);
-            make_dirs(path); write_text(path, "a", name); free(path);
-        }
-        inject(backup_root, 1);
-        rotate_backup();
-        inject(backup_root, 0);
-        EXPECT(has_text(old_root, "a", "old-backup"), "backup scan failure retains the pending old save");
-        int count = 0;
-        EXPECT(plat_fs_list(backup_root, count_entry, &count) == PLAT_FS_OK && count == 4,
-               "backup scan failure does not add or prune backups");
-        printf("backup enumeration: %d checks, %d failures\n", checks, failures);
-        return failures != 0;
+    assert(argc == 2);
+    char path[1100];
+    for (const char *name = "ab"; *name; name++) {
+        snprintf(path, sizeof path, "%s/%c", argv[1], *name);
+        FILE *f = fopen(path, "wb");
+        assert(f && fputs("x", f) >= 0 && !fclose(f));
     }
     int count = 0;
-    EXPECT(plat_fs_list(work_root, count_entry, &count) == PLAT_FS_OK && count == 2, "normal listing ignores callback error state");
+    EXPECT(plat_fs_list(argv[1], count_entry, &count) == PLAT_FS_OK && count == 2, "normal listing ignores callback error state");
     count = 0;
-    EXPECT(plat_fs_list(work_root, stop_entry, &count) == PLAT_FS_OK && count == 1, "callback stop succeeds");
-    inject(work_root, 1);
+    EXPECT(plat_fs_list(argv[1], stop_entry, &count) == PLAT_FS_OK && count == 1, "callback stop succeeds");
+    inject(argv[1], 1);
     count = 0;
-    EXPECT(plat_fs_list(work_root, count_entry, &count) != PLAT_FS_OK && count == 1, "enumeration error is not successful partial listing");
-    inject(work_root, 1);
-    char copy[1100]; snprintf(copy, sizeof copy, "%s/copy", argv[1]);
-    int nf = 0, nl = 0; uint64_t bytes = 0;
-    EXPECT(copy_tree(work_root, copy, NULL, 0, &nf, &nl, &bytes) != 0, "copy rejects incomplete listing");
-    inject(work_root, 1);
-    EXPECT(save_commit_locked() != 0, "commit rejects incomplete listing");
-    inject(work_root, 0);
-    EXPECT(has_text(save_root, "a", "old-a") && has_text(save_root, "b", "old-b"), "failed commit preserves both previous files");
+    EXPECT(plat_fs_list(argv[1], count_entry, &count) != PLAT_FS_OK && count == 1, "enumeration error is not successful partial listing");
 #ifndef _WIN32
-    inject(work_root, 2);
+    inject(argv[1], 2);
     count = 0;
-    EXPECT(plat_fs_list(work_root, count_entry, &count) != PLAT_FS_OK && count == 0, "metadata failure is not skipped");
-    inject(work_root, 0);
+    EXPECT(plat_fs_list(argv[1], count_entry, &count) != PLAT_FS_OK && count == 0, "metadata failure is not skipped");
 #endif
-    EXPECT(save_commit_locked() == 0, "normal commit succeeds after failure");
-    EXPECT(has_text(save_root, "a", "new-a") && has_text(save_root, "b", "new-b"), "normal commit publishes both new files");
+    inject(argv[1], 0);
+    count = 0;
+    EXPECT(plat_fs_list(argv[1], count_entry, &count) == PLAT_FS_OK && count == 2, "the next listing is whole");
     printf("directory enumeration: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

@@ -1,6 +1,6 @@
 """Saves while another program holds a file, and the game ended at any point of a save or of the start after it.
 
-    python tests/save_held_check.py --cc <clang> [--deps <folder with include/ and lib/>] [--source <another fs_host.c>]
+    python tests/save_held_check.py --cc <clang> [--deps <folder with include/ and lib/>] [--runtime <folder with another save_store.c>]
 
 The next start must load the newest save, whole. Made-up saves in a temporary folder only.
 """
@@ -18,20 +18,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def build(args, folder):
-    source = args.source.read_text(encoding='utf-8')
-    marker = '// ---- mounts and paths'
-    if source.count(marker) != 1:
-        raise SystemExit('the save part of fs_host.c ends somewhere else now')
-    (folder / 'save_startup.c').write_text(source[:source.index(marker)], encoding='utf-8')
     deps = [f'-I{args.deps / "include"}', f'-L{args.deps / "lib"}'] if args.deps else []
-    return platform_layer.build(args.cc, ROOT / 'tests/save_held_check.c', folder, ['-w', *deps, ROOT / 'runtime/sha256.c'])
+    return platform_layer.build(args.cc, ROOT / 'tests/save_held_check.c', folder, ['-w', '-iquote', args.runtime, *deps, ROOT / 'runtime/sha256.c'])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--cc', required=True)
     parser.add_argument('--deps', type=Path)
-    parser.add_argument('--source', type=Path, default=ROOT / 'runtime/fs_host.c')
+    parser.add_argument('--runtime', type=Path, default=ROOT / 'runtime')
     args = parser.parse_args()
     bad = []
     with tempfile.TemporaryDirectory(prefix='totk-save-held-', ignore_cleanup_errors=True) as temp:

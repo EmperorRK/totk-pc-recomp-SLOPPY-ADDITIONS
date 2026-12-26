@@ -9,7 +9,7 @@
    (save/<uid> -> .companion-old-<uid>, staging -> save/<uid>) and deletes the old copy. A crash leaves either the old
    save in place or the staged one ready; recover() completes or rolls back the swap at the next write.
 
-Snapshots go into the game's backup store (runtime/fs_host.c "save backup store") under the names and manifest it
+Snapshots go into the game's backup store (runtime/save_backup.h) under the names and manifest it
 reads: <UTC time>[-NNN]-<reason>/ with manifest.json (format 1, reason, created_utc, user, game_version, hash, files,
 size), published by one rename after the manifest is written. Reasons manual, pre-restore and pre-import are
 protected: the game never prunes them. A player's name for a snapshot is label.txt beside the manifest (the game's hash
@@ -50,7 +50,7 @@ def _now():
 
 
 def _next_name(store, reason):
-    """<UTC>[-NNN]-<reason>, sorting after every snapshot in the store (runtime/fs_host.c next_backup_name)."""
+    """<UTC>[-NNN]-<reason>, sorting after every snapshot in the store (runtime/save_backup.c new_backup)."""
     _, base, created = _now()
     names = sorted((e['name'] for e in _listing(store)), key=lambda n: (n[:19], _seq(n)))
     seq = 0

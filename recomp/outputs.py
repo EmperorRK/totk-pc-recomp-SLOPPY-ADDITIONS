@@ -120,7 +120,7 @@ IF_ANY = 'code_copies', 'code_constant_branches'
 def _chunk_info(result):
     info = {'file': result.file, 'functions': result.functions, 'bytes': result.bytes, 'seconds': round(result.seconds, 2)}
     entries = result.stats.get('all_label_entries', 0)
-    return {**info, 'entries': entries} if entries else info   # tools/build_game.py NO_PGSO
+    return {**info, 'entries': entries} if entries else info   # tools/build_file.py KEEP_SPEED
 
 
 def manifest(module, results, table_written, removed, seconds):

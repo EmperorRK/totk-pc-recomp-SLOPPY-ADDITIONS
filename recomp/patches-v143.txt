@@ -253,7 +253,7 @@ site mouse_direct main 23d0a34 bd4013e0 @host:f80   # ShieldSurfing: pitch turn,
 site mouse_direct main 23d087c bd403fe9 @host:f80   # ShieldSurfing: yaw
 
 # Faster loading: the game unpacks its files with zstd, and the host's libzstd does the same several times faster and
-# leaves the emulated core free meanwhile (runtime/ov_zstd.c). Four calls of ZSTD_decompressMultiFrame (main+0x3a1f0)
+# leaves the emulated core free meanwhile (runtime/guest_zstd.c). Four calls of ZSTD_decompressMultiFrame (main+0x3a1f0)
 # and three of ZSTD_decompress_usingDDict (main+0x3a1e0) go to the runtime. One more call, at main+0x547a04, must stay
 # the game's: it refuses some good data, and the game counts on that.
 set zstd     TOTK_ZSTD_NATIVE    1
@@ -1240,7 +1240,7 @@ spin sdk 541e54 541f98   # 32 instructions; only reads
 site shadow main 683604 11001d6b @load:w11+5c 11001d6b   # add w11, w11, #7 -> w11 = page+92; add w11, w11, #7
 
 # How far the sun's shadows reach. The first four sites are the distances the scene's shadow parameters start with (20,
-# 40, 80 and 160 m), from page +64 to +79 (runtime/resolution.c res_shadow_range).
+# 40, 80 and 160 m), from page +64 to +79 (runtime/resolution.c tell_shadow_range).
 site cascade main 6fabb8 52a83408 @load:w8+40   # mov w8, #0x41a00000 -> w8 = page+64
 site cascade main 6fac40 52a84408 @load:w8+44   # mov w8, #0x42200000 -> w8 = page+68
 site cascade main 6facc8 52a85408 @load:w8+48   # mov w8, #0x42a00000 -> w8 = page+72
@@ -1259,7 +1259,7 @@ set climb    TOTK_CLIMB_FIX      1
 site climb main 1f497f4 1e201001 @page:x8 bd400104 1e286884 52946dc8 72a7e528 1e270102 1e241842 52828248 72a7dfe8 1e270103 1e232842 529573e8 72a7b5a8 1e270103 1f040862 1e2a3883 2f00e404 1e246863 1e261004 1f048862 1e241004 1e247842 1e226800 1e201001 1e226821   # fmov s1, #2.00000000 -> the words described above
 
 # How far grass grows: the map that blades stand on has its extent, step and texture sizes from page +128 to +144, in
-# its constructor (from main+0xa38e58) and in main+0x206340c (runtime/resolution.c res_grass_range).
+# its constructor (from main+0xa38e58) and in main+0x206340c (runtime/resolution.c tell_grass).
 site grass main a38e58 52a84f48 @load:w8+80   # mov w8, #0x427a0000 -> w8 = page+128
 site grass main a38e64 52a80f48 @load:w8+84   # mov w8, #0x407a0000 -> w8 = page+132
 site grass main a38e94 52802002 @load:w2+88   # mov w2, #0x100 -> w2 = page+136
@@ -1725,7 +1725,7 @@ site texclass main 2efb0c ca160129 ca0c0129
 # Texture pool placement inside TextureHeap, as in patches-v121.txt: main+0xccc3d8 is its main+0xeb2994. Here the
 # streaming manager links its texture objects by signed 32-bit offsets in 8-byte units (main+0x582e58), a reach of
 # +-16 GiB, which a TextureHeap grown to 16 GiB passes while the objects lie behind the pool. The runtime switches the
-# set off unless the growth is past 6400 MiB (runtime/resolution.c texplace_on). Appended last so every set above keeps
+# set off unless the growth is past 6400 MiB (runtime/heap_growth.c heap_texture_far). Appended last so every set above keeps
 # its number.
 set texplace TOTK_TEXPLACE_PATCH 1
 site texplace main ccc418 aa1f03e0 a941aeaa 8b0b0140 d2a0300a 8b0a0000   # mov x0, xzr -> ldp x10, x11, [x21, #0x18]; add x0, x10, x11; movz x10, #0x180, lsl #16; add x0, x0, x10 (+24 MiB)

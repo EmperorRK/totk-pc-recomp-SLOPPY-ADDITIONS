@@ -1,10 +1,7 @@
-// Adapted from LAS Recomp runtime/hle.h and runtime/dispatch.c @ da35b83 (MIT, Copyright (c) 2026 Peiikai).
-// Host functions at synthetic guest addresses: the HOST_OVERRIDE / HOST_OBSERVER
-// linker tables, the registry behind them, and the calls between host and guest (rt_call, rt_original).
+// Host functions (hostfn.h): their names, their addresses, and the calls between them and the guest.
 //
-// Every registered function dispatches through hostfn_entry, which counts the call (only while hostfn_count is on or
-// under TOTK_TRACE=host), traces the first one (TOTK_TRACE=host) and tail-calls the real function. The registry is
-// fixed by hostfn_seal, which builds the dispatch table; guest threads start after that, so lookups need no lock.
+// All are registered before guest threads run and nothing changes after that, so calls take no lock.
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,266 +9,238 @@
 #include "host.h"
 #include "pltdirect.h"
 
-#define MAX_HOSTFN 4096   // dispatch.c holds HOST_CAP / 2 host functions
-#define MAX_ADDED 64
+_Static_assert(RT_PLT_HOSTFN_BASE == RT_HOSTFN_BASE && RT_PLT_HOSTFN_SLOTS == RT_RET_HOST - RT_HOSTFN_BASE,
+               "pltdirect.h repeats these, so that generated code need not include host.h");
+
+// ---------------------------------------------------------------- the linked entries
 
 #ifdef _WIN32
-// PE/COFF: the linker sorts .ovr$a < .ovr$m (entries, host.h) < .ovr$z by the text after '$'.
-__attribute__((section(".ovr$a"), used)) static const RtHostEntry ovr_start[1];
-__attribute__((section(".ovr$z"), used)) static const RtHostEntry ovr_stop[1];
-__attribute__((section(".obs$a"), used)) static const RtHostEntry obs_start[1];
-__attribute__((section(".obs$z"), used)) static const RtHostEntry obs_stop[1];
+#define SECTION_END(kind, part, name) __attribute__((section("." #kind "$" #part), used)) static const RtHostEntry name[1]
+SECTION_END(ovr, a, overrides_begin);
+SECTION_END(ovr, z, overrides_end);
+SECTION_END(obs, a, observers_begin);
+SECTION_END(obs, z, observers_end);
 #else
-// ELF: the linker defines __start_<section> and __stop_<section> around a section named like a C identifier. Weak: a
-// build without observers has no such section, and both bounds are then NULL.
-extern const RtHostEntry __start_totk_ovr[] __attribute__((weak)), __stop_totk_ovr[] __attribute__((weak));
-extern const RtHostEntry __start_totk_obs[] __attribute__((weak)), __stop_totk_obs[] __attribute__((weak));
-#define ovr_start __start_totk_ovr
-#define ovr_stop __stop_totk_ovr
-#define obs_start __start_totk_obs
-#define obs_stop __stop_totk_obs
+// Weak: a program without entries of a kind has no such section, and both ends are NULL
+#define SECTION_END(name, symbol) extern const RtHostEntry name[] __asm__(symbol) __attribute__((weak))
+SECTION_END(overrides_begin, "__start_totk_ovr");
+SECTION_END(overrides_end, "__stop_totk_ovr");
+SECTION_END(observers_begin, "__start_totk_obs");
+SECTION_END(observers_end, "__stop_totk_obs");
 #endif
 
-typedef struct {
-    const char *name;
-    GuestFn fn;
-    uint64_t original;   // observers: the guest definition rt_original calls
-    uint64_t calls;      // with TOTK_TRACE=host only (hostfn_report)
-    int blocking;        // runs with the virtual core given up (hostfn_blocking)
-} Slot;
-static Slot slots[MAX_HOSTFN];
-static int nslots;
-static RtHostEntry added[MAX_ADDED];
-static int nadded;
-static int sealed;
-
-// The call count (hostfn_calls): one counter per calling thread, each on its own cache line, written only by that
-// thread. A locked add on a per-function counter beside the read-mostly slot fields made the game threads share and
-// bounce those lines on every host call (1.4.3 town: about 1% of the game threads' time in hostfn_entry). Only the
-// probes and TOTK_TRACE=host read it, so a game run does not count: hostfn_entry tests one rt_trace word for both.
-#define MAX_COUNTERS 4096
-typedef struct { _Alignas(64) uint64_t n; } Counter;
-static Counter counters[MAX_COUNTERS];
-static uint32_t ncounters;
-static uint64_t shared_calls;   // the threads past MAX_COUNTERS, counted with an atomic add
-static __thread uint64_t *thread_calls;
-
-__attribute__((noinline)) static uint64_t *counter_new(void) {
-    uint32_t i = __atomic_fetch_add(&ncounters, 1, __ATOMIC_RELAXED);
-    return thread_calls = i < MAX_COUNTERS ? &counters[i].n : &shared_calls;
+// The next entry after e, or the first one if e is NULL. The two ends themselves and gaps between files are zeroes.
+static const RtHostEntry *next_entry(int observers, const RtHostEntry *e) {
+    const RtHostEntry *end = observers ? observers_end : overrides_end;
+    e = e ? e + 1 : observers ? observers_begin : overrides_begin;
+    __asm__("" : "+r"(e), "+r"(end));   // to the compiler these are arrays that have nothing to do with each other
+    while (e < end && !e->name) e++;
+    return e < end ? e : NULL;
 }
 
-static GuestFn table_find(const RtHostEntry *start, const RtHostEntry *stop, const char *name) {
-    __asm__("" : "+r"(start), "+r"(stop));   // separate objects: keep the compiler from reasoning about them
-    for (const RtHostEntry *p = start; p < stop; p++)
-        if (p->name && !strcmp(p->name, name)) return p->fn;
+static GuestFn linked(int observers, const char *name) {
+    for (const RtHostEntry *e = NULL; (e = next_entry(observers, e));)
+        if (!strcmp(e->name, name)) return e->fn;
     return NULL;
 }
 
-GuestFn hostfn_override(const char *name) {
-    for (int i = 0; i < nadded; i++)
-        if (!strcmp(added[i].name, name)) return added[i].fn;
-    return table_find(ovr_start, ovr_stop, name);
-}
-
-GuestFn hostfn_observer(const char *name) { return table_find(obs_start, obs_stop, name); }
-
-// Linked HOST_OVERRIDE / HOST_OBSERVER entries (the loader reports how many it installed).
 int hostfn_table_size(int observers) {
-    const RtHostEntry *p = observers ? obs_start : ovr_start, *e = observers ? obs_stop : ovr_stop;
-    __asm__("" : "+r"(p), "+r"(e));
     int n = 0;
-    for (; p < e; p++) n += p->name != NULL;
+    for (const RtHostEntry *e = NULL; (e = next_entry(observers, e));) n++;
     return n;
 }
 
 const char *hostfn_table_name(int observers, int i) {
-    const RtHostEntry *p = observers ? obs_start : ovr_start, *e = observers ? obs_stop : ovr_stop;
-    __asm__("" : "+r"(p), "+r"(e));
-    for (; p < e; p++)
-        if (p->name && i-- == 0) return p->name;
-    return NULL;
+    const RtHostEntry *e = next_entry(observers, NULL);
+    while (e && i--) e = next_entry(observers, e);
+    return e ? e->name : NULL;
 }
+
+enum { MOST_ADDED = 64 };
+static RtHostEntry added[MOST_ADDED];
+static int added_count;
 
 void hostfn_add_override(const char *name, GuestFn fn) {
-    if (ldr_count()) rt_fatal("hostfn_add_override(%s) after ldr_load", name);
-    if (nadded == MAX_ADDED) rt_fatal("hostfn_add_override: more than %d", MAX_ADDED);
-    added[nadded++] = (RtHostEntry){name, fn};
+    if (ldr_count()) rt_fatal("host functions: override %s comes after the modules are loaded", name);
+    if (added_count == MOST_ADDED) rt_fatal("host functions: more than %d added overrides", MOST_ADDED);
+    added[added_count++] = (RtHostEntry){name, fn};
 }
 
-static void hostfn_entry(Cpu *c);
+GuestFn hostfn_override(const char *name) {
+    for (int i = 0; i < added_count; i++)
+        if (!strcmp(added[i].name, name)) return added[i].fn;
+    return linked(0, name);
+}
+GuestFn hostfn_observer(const char *name) { return linked(1, name); }
 
-// runtime/pltdirect.h names the window's slots with its own constants, so that generated code needs no host.h
-_Static_assert(RT_PLT_HOSTFN_BASE == RT_HOSTFN_BASE && RT_PLT_HOSTFN_SLOTS == RT_RET_HOST - RT_HOSTFN_BASE,
-               "pltdirect.h and host.h disagree on the host-function window");
+// ---------------------------------------------------------------- their addresses
 
-static uint64_t slot_addr(int i) { return RT_HOSTFN_BASE + 16ull * (uint64_t)i; }
+enum { MOST_FUNCTIONS = 4096, STEP = 16 };
+typedef struct {
+    GuestFn fn;
+    const char *name;
+    uint64_t guest;    // of an observer: the function it stands before
+    uint64_t waits;    // it waits for the disk (call_without_core)
+} HostFunction;
+static HostFunction functions[MOST_FUNCTIONS];
+static uint32_t function_count;
+static uint64_t calls[MOST_FUNCTIONS];   // apart from the functions, which are only read
+static int sealed;
+
+// The function at an address in the window, NULL if there is none
+static HostFunction *function_at(uint64_t address) {
+    uint64_t at = address - RT_HOSTFN_BASE, i = at >> 4 | at << 60;   // an address between two becomes a huge index
+    return __builtin_expect(i < function_count, 1) ? &functions[i] : NULL;
+}
 
 uint64_t hostfn_register(const char *name, GuestFn fn) {
-    if (sealed) rt_fatal("hostfn_register(%s) after hostfn_seal", name);
-    if (!name || !fn) rt_fatal("hostfn_register: empty entry");
-    for (int i = 0; i < nslots; i++)
-        if (slots[i].fn == fn && !strcmp(slots[i].name, name)) return slot_addr(i);
-    if (nslots == MAX_HOSTFN) rt_fatal("hostfn_register: more than %d host functions", MAX_HOSTFN);
-    uint64_t a = slot_addr(nslots);
-    if (a >= RT_RET_HOST) rt_fatal("hostfn_register: host-function window full");
-    slots[nslots] = (Slot){.name = name, .fn = fn, .blocking = !strncmp(name, "_ZN2nn2fs", 9)};
-    rt_register_host(a, hostfn_entry);
-    nslots++;
-    return a;
+    if (!name || !fn) rt_fatal("host functions: one without a %s", name ? "function" : "name");
+    if (sealed) rt_fatal("host functions: %s comes too late", name);
+    uint32_t i = 0;
+    while (i < function_count && (functions[i].fn != fn || strcmp(functions[i].name, name))) i++;
+    if (i == MOST_FUNCTIONS) rt_fatal("host functions: more than %d", MOST_FUNCTIONS);
+    if (i == function_count) functions[function_count++] = (HostFunction){fn, name, 0, !strncmp(name, "_ZN2nn2fs", 9)};
+    return RT_HOSTFN_BASE + STEP * (uint64_t)i;
+}
+_Static_assert(RT_HOSTFN_BASE + STEP * (uint64_t)MOST_FUNCTIONS <= RT_RET_HOST, "the window has room for all");
+
+uint64_t hostfn_register_observer(const char *name, GuestFn fn, uint64_t original);   // for loader.c and descend.c
+uint64_t hostfn_register_observer(const char *name, GuestFn fn, uint64_t original) {
+    uint64_t address = hostfn_register(name, fn);
+    function_at(address)->guest = original;
+    return address;
 }
 
-// Loader: an observer slot and the guest definition it wraps.
-uint64_t hostfn_register_observer(const char *name, GuestFn fn, uint64_t original) {
-    uint64_t a = hostfn_register(name, fn);
-    slots[(a - RT_HOSTFN_BASE) >> 4].original = original;
-    return a;
+const void *hostfn_code(uint64_t addr) {
+    return addr == RT_RET_HOST || function_at(addr) ? (const void *)hostfn_enter : NULL;
 }
 
 const char *hostfn_name(uint64_t addr) {
-    if (addr == RT_RET_HOST) return "<return to host>";
-    uint64_t i = (addr - RT_HOSTFN_BASE) >> 4;
-    if ((addr & 15) || i >= (uint64_t)nslots) return NULL;
-    return slots[i].name;
+    const HostFunction *f = function_at(addr);
+    return f ? f->name : addr == RT_RET_HOST ? "<return to host>" : NULL;
 }
 
-// The crash report's host frames: a frame in a registered host function names the guest call it serves. A linear scan,
-// run only there.
 const char *hostfn_name_of_code(uintptr_t fn) {
-    for (int i = 0; fn && i < nslots; i++)
-        if ((uintptr_t)slots[i].fn == fn) return slots[i].name;
+    for (uint32_t i = 0; i < function_count; i++)
+        if ((uintptr_t)functions[i].fn == fn) return functions[i].name;
     return NULL;
 }
 
-__attribute__((noinline, noreturn, cold)) static void bad_entry(Cpu *c) {
-    char lr[96];
-    rt_fatal("host function call at %#llx: no host function registered there (lr %s)", (unsigned long long)c->pc,
-             ldr_describe(c->x[30], lr, sizeof lr));
-}
-
-// kern_host_track: the call counted in the thread's host depth. Not a tail call, so the host stack holds this frame
-// while fn runs; the jump out of fn (ExitThread) leaves the depth raised on a thread that ends.
-__attribute__((noinline)) static void hostfn_tracked(Cpu *c, GuestFn fn) {
-    void *t = c->thread;
-    int *d = kern_host_depth(t);
-    __atomic_store_n(d, *d + 1, __ATOMIC_RELAXED);
-    fn(c);
-    int n = *d - 1;
-    __atomic_store_n(d, n, __ATOMIC_RELAXED);
-    if (!n && kern_preempt_pending(t)) kern_host_left(t);
-}
-
-// nn::fs: the call waits for the disk and the OS, and on the Switch it is an IPC request that blocks its thread, so
-// the thread gives its virtual core up for it. TOTK_CORE_DIAG found the game's loader threads (priority 58) holding
-// a core through CloseFile and CreateCacheStorage while job workers and better threads waited 2-6 ms for it.
-__attribute__((noinline)) static void hostfn_blocking(Cpu *c, GuestFn fn) {
-    int away = kern_core_away();
-    if (kern_host_track && c->thread) hostfn_tracked(c, fn);
-    else fn(c);
-    kern_core_back(&away);
-}
+// ---------------------------------------------------------------- a call by the guest
 
 void hostfn_count(int on) {
     if (on) __atomic_fetch_or(&rt_trace, RT_TRACE_HOSTCOUNT, __ATOMIC_RELAXED);
     else __atomic_fetch_and(&rt_trace, ~(unsigned)RT_TRACE_HOSTCOUNT, __ATOMIC_RELAXED);
 }
 
-// The counted path of hostfn_entry: the call count, and under TOTK_TRACE=host the first call of each function.
-__attribute__((noinline, cold)) static void hostfn_watch(Cpu *c, Slot *s) {
-    uint64_t *k = thread_calls;
-    if (__builtin_expect(!k, 0)) k = counter_new();
-    if (__builtin_expect(k == &shared_calls, 0)) __atomic_fetch_add(k, 1, __ATOMIC_RELAXED);
-    else __atomic_store_n(k, *k + 1, __ATOMIC_RELAXED);
-    if ((rt_trace & RT_TRACE_HOSTCALL) && !__atomic_fetch_add(&s->calls, 1, __ATOMIC_RELAXED)) {
-        char lr[96];
-        rt_log("host call %s from %s", s->name, ldr_describe(c->x[30] - 4, lr, sizeof lr));
-    }
+__attribute__((noinline, cold)) static void note_call(const Cpu *c, const HostFunction *f) {
+    if (__atomic_fetch_add(&calls[f - functions], 1, __ATOMIC_RELAXED) || !(rt_trace & RT_TRACE_HOSTCALL)) return;
+    char from[96];
+    rt_log("host call %s from %s", f->name, ldr_describe(c->x[30] - 4, from, sizeof from));
 }
 
-static void hostfn_entry(Cpu *c) {
-    uint64_t i = (c->pc - RT_HOSTFN_BASE) >> 4;
-    if (__builtin_expect((c->pc & 15) || i >= (uint64_t)nslots, 0)) bad_entry(c);
-    Slot *s = &slots[i];
-    if (__builtin_expect(rt_trace & (RT_TRACE_HOSTCALL | RT_TRACE_HOSTCOUNT), 0)) hostfn_watch(c, s);
-    if (s->blocking) {
-        hostfn_blocking(c, s->fn);
+__attribute__((noinline, noreturn, cold)) static void no_function(const Cpu *c) {
+    if (c->pc == RT_RET_HOST)   // lifted code returns with a C return, never by a jump there
+        rt_fatal("guest code used the return address of a call from the host (x0 %#llx)", (unsigned long long)c->x[0]);
+    char from[96];
+    rt_fatal("no host function at %#llx, called from %s", (unsigned long long)c->pc, ldr_describe(c->x[30], from, sizeof from));
+}
+
+// The thread keeps count of the host calls it is in (host.h kern_host_depth). If the kernel wanted its core back in the
+// meantime, this is the moment. A function that ends its thread does not come back here.
+static inline __attribute__((always_inline)) void call_counted(Cpu *c, GuestFn fn) {
+    void *thread = c->thread;
+    if (__builtin_expect(!kern_host_track || !thread, 0)) {
+        fn(c);
         return;
     }
-    if (__builtin_expect(kern_host_track && c->thread, 0)) {
-        hostfn_tracked(c, s->fn);
-        return;
-    }
-    __attribute__((musttail)) return s->fn(c);
+    int *depth = kern_host_depth(thread);   // others read it, only this thread writes it
+    __atomic_store_n(depth, *depth + 1, __ATOMIC_RELAXED);
+    fn(c);
+    int left = *depth - 1;
+    __atomic_store_n(depth, left, __ATOMIC_RELAXED);
+    if (__builtin_expect(kern_preempt_pending(thread), 0) && !left) kern_host_left(thread);
 }
 
-// A PLT stub bound at lift time whose GOT word is a window slot (pltdirect.h RT_PLT_DIRECT): the same entry that
-// dispatch_slow reaches for these addresses.
-void RT_LIFTED rt_hostfn_entry(CpuB *cb) { hostfn_entry(rt_cpu(cb)); }
-
-// A guest jump to the rt_call return sentinel: guest code used x30 as data, which a lifted RET never does.
-static void return_sentinel(Cpu *c) {
-    rt_fatal("guest code jumped to the host return address %#llx (x0 %#llx)", (unsigned long long)RT_RET_HOST,
-             (unsigned long long)c->x[0]);
+// The game's file system is another process on the Switch: a thread that asks it for something sleeps until the answer is
+// there. So the thread gives its core up here. With it, loader threads kept more urgent ones waiting for 2 to 6 ms.
+__attribute__((noinline)) static void call_without_core(Cpu *c, GuestFn fn) {
+    int away = kern_core_away();
+    call_counted(c, fn);
+    kern_core_back(&away);
 }
 
-void hostfn_seal(void) {
-    static RtModule mods[16];   // kept by the dispatcher
-    if (sealed) return;
-    rt_register_host(RT_RET_HOST, return_sentinel);
-    sealed = 1;
-    int n = rt_linked_modules(mods, 16);
-    rt_dispatch_init(mods, n);
-    rt_plt_check();   // the GOT slots as ldr_load bound them
+void hostfn_enter(Cpu *c) {
+    HostFunction *f = function_at(c->pc);
+    if (__builtin_expect(!f, 0)) no_function(c);
+    if (__builtin_expect(rt_trace & (RT_TRACE_HOSTCALL | RT_TRACE_HOSTCOUNT), 0)) note_call(c, f);
+    if (__builtin_expect(f->waits != 0, 0)) call_without_core(c, f->fn);
+    else call_counted(c, f->fn);
 }
+void RT_LIFTED rt_hostfn_entry(CpuB *cb) { hostfn_enter(rt_cpu(cb)); }   // from a PLT stub (pltdirect.h)
 
 uint64_t hostfn_calls(void) {
-    uint32_t m = __atomic_load_n(&ncounters, __ATOMIC_RELAXED);
-    uint64_t n = __atomic_load_n(&shared_calls, __ATOMIC_RELAXED);
-    for (uint32_t i = 0; i < m && i < MAX_COUNTERS; i++) n += __atomic_load_n(&counters[i].n, __ATOMIC_RELAXED);
-    return n;
+    uint64_t sum = 0;
+    for (uint32_t i = 0; i < function_count; i++) sum += __atomic_load_n(&calls[i], __ATOMIC_RELAXED);
+    return sum;
 }
 
-static int by_calls(const void *a, const void *b) {
-    uint64_t x = (*(const Slot *const *)a)->calls, y = (*(const Slot *const *)b)->calls;
-    return x < y ? 1 : x > y ? -1 : 0;
+typedef struct { uint64_t calls; const char *name; } CallCount;
+static int most_first(const void *a, const void *b) {
+    uint64_t x = ((const CallCount *)a)->calls, y = ((const CallCount *)b)->calls;
+    return (x < y) - (x > y);
 }
 
 void hostfn_report(void) {
-    static const Slot *order[MAX_HOSTFN];
+    static CallCount list[MOST_FUNCTIONS];
     int n = 0;
-    for (int i = 0; i < nslots; i++)
-        if (__atomic_load_n(&slots[i].calls, __ATOMIC_RELAXED)) order[n++] = &slots[i];
-    qsort(order, n, sizeof *order, by_calls);
-    rt_log("host calls: %llu in %d of %d host functions", (unsigned long long)hostfn_calls(), n, nslots);
-    for (int i = 0; i < n; i++) rt_log("  %10llu  %s", (unsigned long long)order[i]->calls, order[i]->name);
+    uint64_t sum = 0;
+    for (uint32_t i = 0; i < function_count; i++) {
+        uint64_t count = __atomic_load_n(&calls[i], __ATOMIC_RELAXED);
+        if (count) list[n++] = (CallCount){count, functions[i].name};
+        sum += count;
+    }
+    qsort(list, (size_t)n, sizeof *list, most_first);
+    rt_log("host calls: %llu, to %d of %u host functions", (unsigned long long)sum, n, function_count);
+    for (int i = 0; i < n; i++) rt_log("  %10llu  %s", (unsigned long long)list[i].calls, list[i].name);
+}
+
+// ---------------------------------------------------------------- calls of the guest
+
+void hostfn_seal(void) {
+    enum { MOST_MODULES = 16 };
+    static RtModule linked_modules[MOST_MODULES];   // the dispatcher keeps them
+    if (sealed) return;
+    sealed = 1;
+    rt_dispatch_init(linked_modules, rt_linked_modules(linked_modules, MOST_MODULES));
+    rt_plt_check();
+}
+
+// Runs guest code until it returns. A lifted function returns with a C return; what x30 holds is only looked at by code that
+// does something else with it, and that ends in no_function.
+static uint64_t run_guest(Cpu *c, uint64_t fn) {
+    uint64_t return_to = c->x[30], pc = c->pc;
+    c->x[30] = RT_RET_HOST;
+    c->pc = fn;
+    rt_dispatch(CPUB(c));
+    c->x[30] = return_to;
+    c->pc = pc;
+    return c->x[0];
 }
 
 uint64_t rt_call(Cpu *c, uint64_t fn, int n, ...) {
-    if (n < 0 || n > 8) rt_fatal("rt_call: %d arguments", n);
-    if (!sealed) hostfn_seal();
-    va_list ap;
-    va_start(ap, n);
-    for (int i = 0; i < n; i++) c->x[i] = va_arg(ap, uint64_t);
-    va_end(ap);
-    uint64_t lr = c->x[30], pc = c->pc;
-    c->x[30] = RT_RET_HOST;
-    c->pc = fn;
-    rt_fpcr_sync(c);   // guest code may start here on a host thread or fiber that has not run it
-    rt_dispatch(CPUB(c));
-    c->x[30] = lr;
-    c->pc = pc;
-    return c->x[0];
+    if (n < 0 || n > 8) rt_fatal("rt_call with %d arguments", n);
+    hostfn_seal();
+    va_list arguments;
+    va_start(arguments, n);
+    for (int i = 0; i < n; i++) c->x[i] = va_arg(arguments, uint64_t);
+    va_end(arguments);
+    rt_fpcr_sync(c);   // this host thread or fiber may not have run guest code yet
+    return run_guest(c, fn);
 }
 
 uint64_t rt_original(Cpu *c) {
-    uint64_t i = (c->pc - RT_HOSTFN_BASE) >> 4;
-    if ((c->pc & 15) || i >= (uint64_t)nslots || !slots[i].original)
-        rt_fatal("rt_original at %#llx: not inside an observer with a guest definition", (unsigned long long)c->pc);
-    uint64_t lr = c->x[30], pc = c->pc;
-    c->x[30] = RT_RET_HOST;
-    c->pc = slots[i].original;
-    rt_dispatch(CPUB(c));
-    c->x[30] = lr;
-    c->pc = pc;
-    return c->x[0];
+    const HostFunction *f = function_at(c->pc);
+    if (!f || !f->guest) rt_fatal("rt_original at %#llx: no observer of a guest function", (unsigned long long)c->pc);
+    return run_guest(c, f->guest);
 }

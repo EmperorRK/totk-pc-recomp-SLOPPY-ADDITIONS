@@ -51,8 +51,7 @@ void no_rest(uint32_t ms) { (void)ms; }
 unsigned rt_trace;
 VkExecFrame vk_exec_frame;
 uint64_t kern_now_ns(void) { return now; }
-void kern_sched_report(uint64_t frame) { (void)frame; }
-void kern_core_diag_frame(uint64_t frame, uint64_t d) { (void)frame, (void)d; }
+void kern_present(uint64_t frame) { (void)frame; }
 void kern_chain_cpu(uint64_t *a, uint64_t *b) { *a = 7000000 + pick(1000), *b = 9000000; }
 int64_t frame_step_world_us(void) { return (int64_t)(now / 1000) - 8000000; }
 void bench_frame(uint64_t f, uint64_t t, uint64_t d, const uint64_t *w) {

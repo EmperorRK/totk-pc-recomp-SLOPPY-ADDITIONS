@@ -31,6 +31,7 @@ GUARDED = {
 NEWER = frozenset('''
     andn bextr blsi blsmsk blsr bzhi lzcnt mulx pdep pext rorx sarx shlx shrx movbe adcx adox
     aesdec aesdeclast aesenc aesenclast aesimc aeskeygenassist pclmulqdq
+    pclmullqlqdq pclmulhqlqdq pclmullqhqdq pclmulhqhqdq
     sha1msg1 sha1msg2 sha1nexte sha1rnds4 sha256msg1 sha256msg2 sha256rnds2 rdrand rdseed
 '''.split())
 OLD_WITH_V = ('verr', 'verw')
@@ -50,7 +51,8 @@ def find_objdump():
 
 
 def is_newer(mnemonic, line):
-    return (mnemonic in NEWER or mnemonic.startswith('v') and mnemonic not in OLD_WITH_V
+    # llvm-objdump writes the size of the operands behind the name: mulxq, andnl, movbew.
+    return (mnemonic in NEWER or mnemonic[-1:] in 'bwlq' and mnemonic[:-1] in NEWER or mnemonic.startswith('v') and mnemonic not in OLD_WITH_V
             or WIDE_REGISTER.search(line) is not None)
 
 
