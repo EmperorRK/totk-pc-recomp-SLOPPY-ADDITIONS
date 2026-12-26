@@ -24,6 +24,7 @@ static void languages_test(void) {
         {"zh", "zh-Hans"}, {"zh-CN", "zh-Hans"}, {"zh-TW", "zh-Hant"}, {"zh-HK", "zh-Hant"}, {"zh-MO", "zh-Hant"}, {"zh-Hans-TW", "zh-Hans"}, {"zh-hant-CN", "zh-Hant"}, {"zh-SG", "zh-Hans"}, {"zh-Hans-Hant", "zh-Hans"},
         {"english-GB", "en-US"}, {"averyveryverylongword-GB", "en-US"}, {"en--GB", "en-GB"}, {"en-a", "en-US"}, {"es-variant", "es"}, {"es-1a", "es"}};
     for (unsigned i = 0; i < sizeof as_set / sizeof *as_set; i++) SPEAKS(as_set[i], "fr", "de", as_set[i]);
+    SPEAKS("auto", "fr", "de", "fr");              // what an earlier Setup called following the system
     for (unsigned i = 0; i < sizeof l / sizeof *l; i++) {
         SPEAKS(NULL, l[i].locale, "en-US", l[i].code);
         SPEAKS("", "", l[i].locale, l[i].code);

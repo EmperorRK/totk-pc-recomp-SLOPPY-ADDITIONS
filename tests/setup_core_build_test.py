@@ -43,6 +43,12 @@ class BuildTest(unittest.TestCase):
                          '[a]\r\nlang = x\r\n[language]\r\nlang = nl-NL\r\nz = 1\r\n')
         self.assertEqual(buildparts.with_language('a = 1', 'nl-NL'), 'a = 1\n[language]\nlang = nl-NL\n')
 
+    def test_language_of_the_system(self):
+        for text in ((ROOT / 'totk.ini.example').read_text(encoding='utf-8'), 'a = 1', '[language]\r\nmenu_lang = de\r\n'):
+            self.assertEqual(buildparts.with_language(text, 'auto'), text)      # no line: the game refuses `lang = auto`
+        self.assertEqual(buildparts.with_language('[a]\nlang = x\n[language]\n# lang = en-US\nlang = auto\nz = 1\n', 'auto'),
+                         '[a]\nlang = x\n[language]\n# lang = en-US\nz = 1\n')
+
     def test_hash_follows_content_not_place(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, text in (('one', 'x'), ('two', 'x'), ('three', 'y')):
@@ -81,6 +87,19 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(new['tools/same.py'], old['tools/same.py'])
             self.assertEqual((new['tools/other.py'], (game / 'build-kit/tools/other.py').read_text()), (10 ** 18, 'b'))
             self.assertEqual(sorted(p.name for p in game.iterdir()), ['build-cache', 'build-kit'])
+
+    def test_kit_leaves_out_what_an_older_release_left(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, game = Path(tmp, 'release'), Path(tmp, 'game')
+            (source / 'runtime').mkdir(parents=True)
+            game.mkdir()
+            for name in ('VERSION', 'runtime/new.c', 'runtime/old.c'):
+                (source / name).write_text('1')
+            (source / 'release-files.json').write_text(json.dumps({'files': {'VERSION': {}, 'runtime/new.c': {}}}))
+            Engine(game, [finishparts.KitCopy(source)]).run()
+            kit = game / 'build-kit'
+            self.assertEqual(sorted(p.relative_to(kit).as_posix() for p in kit.rglob('*') if p.is_file()),
+                             ['VERSION', 'release-files.json', 'runtime/new.c'])
 
     def test_shaders_stay_when_only_the_program_changes(self):
         with tempfile.TemporaryDirectory() as tmp:

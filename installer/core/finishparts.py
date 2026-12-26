@@ -36,6 +36,13 @@ class KitCopy(Part):
         self.source = Path(source)
 
     def files(self, root):
+        """What the release lists. A folder that a newer release was unpacked over, as the update in the game does, still has
+        files of the older one, and an old runtime source beside the new library does not link."""
+        listed = read_json(root / 'release-files.json').get('files')
+        found = self.there(root)
+        return found if not listed else (name for name in found if name in listed or name == 'release-files.json')
+
+    def there(self, root):
         for item in KIT_ITEMS:
             path = root / item
             if path.is_file():
