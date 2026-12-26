@@ -89,6 +89,8 @@ The latest setup includes the features below. Each dated entry records what chan
 
 ## Unreleased
 
+- **ZGW's two-colored skin, fixed:** with cel shading off, Zelda's dark and light patterned skin had blurry grey spots
+  down the back, under the breasts and at the collarbones. The pattern is sharp again. The update makes the skin again.
 - **A save held open by another program:** when a program such as a backup or sync tool kept a file of a waiting save open
   while the game saved again, the next start could load a half-deleted older save. It now always loads the newest one.
 - **Look at the camera, fixed:** ZGW's eyes no longer come out through the eyelids when the character looks at the free
