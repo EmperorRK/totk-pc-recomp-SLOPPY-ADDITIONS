@@ -105,6 +105,13 @@ def check_tally(exe):
         need([int(x) for x in t[:3]] == [i, 2 * i, 3 * i] and t[4:] == given[i], 'the trail')
 
 
+def load(path):
+    """What tools/prof_report.py reads from a profile, by the names of its lines."""
+    p = prof_report.Profile(path)
+    return {**p.count, 'threads': p.threads, 'tinfo': p.roles, 'stacks': p.chains, 'rips': [(a, n) for a, n, _ in p.addresses],
+            'rip_threads': [row for row in p.addresses if row[2] is not None]}
+
+
 def run_all(exe, folder, names):
     """name -> (what the process said, its profile, the slow files), all runs at once: they mostly wait."""
     def one(name):
@@ -115,7 +122,7 @@ def run_all(exe, folder, names):
                               timeout=60)
         if said.returncode:
             raise Wrong(f'the process ended with {said.returncode}: {said.stdout[-300:]}')
-        return name, (said.stdout, prof_report.load_profile(path), sorted(folder.glob(f'{name}.txt.f*')))
+        return name, (said.stdout, load(path), sorted(folder.glob(f'{name}.txt.f*')))
     with ThreadPoolExecutor(3) as pool:
         return dict(pool.map(one, names))
 

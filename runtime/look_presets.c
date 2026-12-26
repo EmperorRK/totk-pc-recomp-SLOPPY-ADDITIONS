@@ -1,7 +1,7 @@
 // Look presets: the picture settings as named text files (look-presets/<name>.txt next to totk.exe), and presets that
 // switch by themselves with the time of day and the part of the world Link is in.
 //
-// Which settings belong to a preset is the settings table's to say (cfg.c metas[], the rows marked LOOK), so a new
+// Which settings belong to a preset is the settings table's to say (cfg_table.c, the rows marked LOOK), so a new
 // picture setting joins by its flag alone. A file holds "key = value" lines as totk.ini does, only for settings away
 // from their default: one that is not listed is at its default, also when it is newer than the file. The weather is the
 // exception: a file without it leaves the player's own.

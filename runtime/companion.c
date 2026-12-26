@@ -2,7 +2,7 @@
 // docs/companion.md). The game only starts it; it holds no network code, reads nothing back and never waits.
 //
 // It runs with the setup's Python, the way update.c starts selfupdate: build-cache/rebuild.txt names the command of
-// the setup's rebuild (installer/steps.py rebuild_command). On Windows and in a source build that is
+// the setup's rebuild (installer/core/finishparts.py rebuild_command). On Windows and in a source build that is
 // "<python> -c <boot> <release folder> ...": line 1 the Python (pythonw, so no console opens), line 4 the folder that
 // holds installer/, both relative to the install folder for the build kit. The companion starts as
 // "<python> -c BOOT <folder> --page <page> --install ." in the install folder. In the Linux AppImage rebuild.txt names

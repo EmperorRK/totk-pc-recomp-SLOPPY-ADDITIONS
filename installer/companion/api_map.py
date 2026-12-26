@@ -288,7 +288,7 @@ def player_path(text):
 
 
 # ZGW as TKMM packs it: one .tkcl file, with no loose romfs folder anywhere. The setup merges each .tkcl alone onto
-# the game into build-cache/mods-prepared/<id>/romfs (installer/merge.py, installer/steps.py MergeMods), which holds
+# the game into build-cache/mods-prepared/<id>/romfs (installer/merge.py, installer/core/modparts.py Merge), which holds
 # ZGW's Banc map units and its messages merged onto the game's: the same overlay a loose ZGW romfs folder gives.
 ZGW_NAMES = ('zgw', 'zelda gone wild', 'zelda-gone-wild', 'zelda_gone_wild')
 

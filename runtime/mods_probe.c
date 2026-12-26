@@ -1,6 +1,6 @@
 // totk.exe --probe-mods: the mod list (mods.h) on the real file system and with the real patch sets of patches.c. It
 // makes folders of mods in mods-probe/ next to totk.exe, looks at what the scan says about them and removes them
-// again. The rules in detail are checked without the game by tests/mods_list_check.py. Also runs restbl_probe.c.
+// again. The rules in detail are checked without the game by tests/mods_list_check.py. Also runs layout_probe.c.
 // Needs no game files.
 #include <stdarg.h>
 #include <stdio.h>
@@ -12,7 +12,6 @@
 #include "mods.h"
 #include "platform/platform.h"
 #include "plugin_writes.h"
-#include "restbl.h"
 #include "texpacks.h"
 
 static int failures;
@@ -216,9 +215,11 @@ static void probe_data(const char *root) {
     mods_probe_cache(status.text, data.text);
     scan(root, "High", "", "");
     expect(root, "Low", "e ok, data 1");
-    _Alignas(8) uint8_t main[0x40] = {0};
-    uint64_t base = (uint64_t)(uintptr_t)main, word;
-    mods_exefs_apply(base, sizeof main, 8, store);
+    enum { MAIN = 0x40, ROOM = 0x1000 };
+    uint64_t base = 0x5000000000, word;   // mapped as the game's is: on Linux the layer below knows no other memory
+    check(plat_mem_reserve(base, ROOM, 0) && plat_mem_commit(base, ROOM), "room for main");
+    uint8_t *main = (uint8_t *)(uintptr_t)base;
+    mods_exefs_apply(base, MAIN, 8, store);
     memcpy(&word, main + 0x18, 8);
     check(!memcmp(main + 0x10, "A\xEE" "CD", 4) && conflict_is("High", "Low", MOD_PART_DATA, 1),
           "the higher mod's byte stays, and the table says so");
@@ -226,9 +227,9 @@ static void probe_data(const char *root) {
     check(!memcmp(main + 4, "\xC0\x03\x5F\xD6", 4), "code goes into an empty gap");
     check(!main[2] && !by_name("Below")->nsets, "nothing is written into the game's code");
     const ModInfo *gap = by_name("Gap");
-    check(mods_exefs_data(gap, base, sizeof main, 8, NULL) == -1, "a gap that is not empty is the game's code");
-    memset(main, 0, sizeof main);
-    check(mods_exefs_data(gap, base, sizeof main, 8, NULL) == 4 && main[4] == 0xC0, "stored through the platform layer");
+    check(mods_exefs_data(gap, base, MAIN, 8, NULL) == -1, "a gap that is not empty is the game's code");
+    memset(main, 0, MAIN);
+    check(mods_exefs_data(gap, base, MAIN, 8, NULL) == 4 && main[4] == 0xC0, "stored through the platform layer");
 }
 
 // ---- code
@@ -603,5 +604,5 @@ int probe_mods(void) {
     cfg_set("TOTK_MODS_WITHOUT_CODE", "");
     probe_plugin_heap();
     printf("mods: %s\n", failures ? "FAIL" : "ok");
-    return restbl_probe() || failures;
+    return layout_probe() || failures;
 }

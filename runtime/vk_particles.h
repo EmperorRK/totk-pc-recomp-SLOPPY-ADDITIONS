@@ -20,7 +20,7 @@ void vk_particles_exec(VkExec *ex, const VkExecJob *j);   // the late stage's ro
 // The slot of this frame's particles that are already planned into the scene colour, for the upscaler's job
 // (vk_pass.c dlaa_plan); 0: none, or they are drawn over its picture and need no motion
 uint8_t vk_particles_planned(void);
-// Their motion over the finished motion vectors (vk_dlaa.c mv_pass): mv_view is an R16G16_SFLOAT colour target of w x h
+// Their motion over the finished motion vectors (scene_motion.c): mv_view is an R16G16_SFLOAT colour target of w x h
 void vk_particles_motion(VkExec *ex, uint8_t part, VkImageView mv_view, uint32_t w, uint32_t h);
 // The lens in the rain (vk_rain_lens.c): how wet it is, the particles' clock, and whether houses keep it dry too (0) or
 // not (1: "always"). 0: nothing to draw.

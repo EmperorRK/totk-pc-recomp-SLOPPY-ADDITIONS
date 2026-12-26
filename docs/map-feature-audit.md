@@ -338,7 +338,7 @@ only (test_source_choice_is_explicit_and_failures_keep_the_map). The companion l
 The choice can also be the mod folder around the romfs folder, or a TKMM `.tkcl` (**Add ZGW from its .tkcl file
 (TKMM)…**), or a folder holding one ZGW `.tkcl` (api_map.zgw_overlay). The companion cannot read a `.tkcl` itself:
 it takes the archive's prepared merge, `build-cache/mods-prepared/<id>/romfs`, whose `prepare.stamp` names the
-archive at its current size (installer/steps.py MergeMods). That folder holds ZGW's `Banc/` files and its messages
+archive at its current size (installer/core/modparts.py Merge). That folder holds ZGW's `Banc/` files and its messages
 merged onto the game's, which is the same overlay. The stored choice is the `.tkcl`, so an update merged by the
 setup is found again; an archive not merged yet, or merged for another language, is refused with what to do. Folder
 names match in any case, and typed paths take `~` and Wine drive paths (api_map.player_path). Tests:

@@ -16,7 +16,7 @@
 #define CMD_MAGIC MAGIC('C', 'M', 'D', 'B')
 enum {
     EDGE = sizeof(op_hdr),           // OP_BEGIN or OP_END
-    CALL_LIMIT = 4,                  // how deep calls may nest; a replay stops at 8 (vk_exec.c CALL_DEPTH)
+    CALL_LIMIT = 4,                  // how deep calls may nest; a replay stops at 8 (vk_exec_int.h ops_next)
     CALL_MIN = 256,                  // bytes of records from which a call beats a copy
     HAND_MIN = 32 << 10,             // bytes of records from which giving the block away beats a copy
     HAND_MAX = 4 << 20,              // the largest block a command buffer is likely to need again
@@ -578,15 +578,14 @@ static void prepare(Recording *r, Binds *b) {
 }
 static void tell_counts(uint64_t now) {
     if (!tell || now % TELL_EVERY) return;
-    uint64_t planned[3];
+    uint64_t planned[2];
     gfx_replay_job_stats(planned);
     rt_log("nvn: recordings at submit %llu: %llu handed over, %llu copied, %llu freed; %llu calls by reference, %llu in "
            "line; %llu copies for deferred binds; %llu checks, %llu mismatches; planned replay records at a wrong op %llu, "
-           "behind a repeated record %llu, unrun %llu", (unsigned long long)now, (unsigned long long)counts.handed,
+           "unrun %llu", (unsigned long long)now, (unsigned long long)counts.handed,
            (unsigned long long)counts.copied, (unsigned long long)counts.freed, (unsigned long long)counts.called,
            (unsigned long long)counts.inlined, (unsigned long long)counts.clones, (unsigned long long)counts.checks,
-           (unsigned long long)counts.mismatches, (unsigned long long)planned[0], (unsigned long long)planned[1],
-           (unsigned long long)planned[2]);
+           (unsigned long long)counts.mismatches, (unsigned long long)planned[0], (unsigned long long)planned[1]);
 }
 
 static uint64_t prepare_ns, prepare_calls;

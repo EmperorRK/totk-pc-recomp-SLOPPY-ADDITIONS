@@ -1,4 +1,4 @@
-// Scenery settings (scenery.c): fog, bloom, light and cloud percents applied to the environment tables romfs.c serves.
+// Scenery settings (scenery.c): fog, bloom, light and cloud percents applied to the environment tables rom_made.c serves.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -43,13 +43,13 @@ uint8_t *scenery_sarc_replace(const uint8_t *p, size_t n, const char *name, cons
                               size_t *out_n);
 
 float scenery_factor(int s);   // the factor the settings ask for: percent / 100, or the switch
-// romfs.c: the packs with the settings applied (malloc'd); 0 = nothing to change or cannot (logged). in == NULL asks
+// rom_made.c: the packs with the settings applied (malloc'd); 0 = nothing to change or cannot (logged). in == NULL asks
 // only whether the pack is needed.
 int scenery_env_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 int scenery_cave_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 int scenery_bootup_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
 // The area maps sky biomes reads (Ecosystem/FieldMapArea/Sky.beco.zs and Ground.beco.zs as served, zstd frames);
-// romfs.c sets them before scenery_bootup_build and clears them (NULL) after.
+// rom_made.c sets them before scenery_bootup_build and clears them (NULL) after.
 void scenery_area_maps(const void *sky, size_t sky_n, const void *ground, size_t ground_n);
 int scenery_sky_biomes_on(void);
 int scenery_player_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);

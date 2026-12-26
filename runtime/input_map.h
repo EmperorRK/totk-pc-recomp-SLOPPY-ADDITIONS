@@ -145,7 +145,7 @@ int input_pad_background_pick(const char *setting, int under_steam);
 // prompts: whose buttons the game's hints show; without a setting Nintendo's (or Xbox with xbox_prompts, above).
 enum { PROMPTS_NINTENDO, PROMPTS_XBOX, PROMPTS_PLAYSTATION, PROMPTS_PC };
 int input_prompts_pick(const char *prompts, const char *pad_layout);
-// The folder of replacement files for those prompts (tools/make_romfs_patches.py makes them, romfs.c overlay_init reads
+// The folder of replacement files for those prompts (tools/make_romfs_patches.py makes them, rom_patches.c rom_patches_load reads
 // them), NULL for the game's own. One per layout, since a hint names the button that really does it. The files are read
 // before a gamepad is open, so auto counts as Xbox; a pad with Nintendo labels has every letter on its own label too.
 const char *input_prompts_folder(int prompts, const char *pad_layout);

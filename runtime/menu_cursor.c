@@ -476,21 +476,22 @@ static int is_gameplay_overlay(const char *nm) {
     return 0;
 }
 
-// ---- Published cross-thread flags ----
+// ---- What the other threads may ask ----
 
+// What is on the screen, one bit each. A poll stores them together, so a reader never sees half a change.
+enum { SHOWS_MAP = 1, SHOWS_DIALOGUE = 2, SHOWS_MENU = 4, SHOWS_STRIP = 8, SHOWS_CAMERA = 16 };
+static uint32_t g_shows;
 static volatile int32_t g_pointer;
-static volatile int32_t g_map;
-static volatile int32_t g_dialogue;
-static volatile int32_t g_menu;
-static volatile int32_t g_strip;
-static volatile int32_t g_camera;
 
+static void tell_shows(uint32_t bits) { __atomic_store_n(&g_shows, bits, __ATOMIC_RELAXED); }
+static int shows(uint32_t bit) { return (__atomic_load_n(&g_shows, __ATOMIC_RELAXED) & bit) != 0; }
+
+int menu_cursor_map(void) { return shows(SHOWS_MAP); }
+int menu_cursor_dialogue(void) { return shows(SHOWS_DIALOGUE); }
+int menu_cursor_menu(void) { return shows(SHOWS_MENU); }
+int menu_cursor_strip(void) { return shows(SHOWS_STRIP); }
+int menu_cursor_camera(void) { return shows(SHOWS_CAMERA); }
 int menu_cursor_pointer(void) { return __atomic_load_n(&g_pointer, __ATOMIC_RELAXED); }
-int menu_cursor_map(void) { return __atomic_load_n(&g_map, __ATOMIC_RELAXED); }
-int menu_cursor_dialogue(void) { return __atomic_load_n(&g_dialogue, __ATOMIC_RELAXED); }
-int menu_cursor_menu(void) { return __atomic_load_n(&g_menu, __ATOMIC_RELAXED); }
-int menu_cursor_strip(void) { return __atomic_load_n(&g_strip, __ATOMIC_RELAXED); }
-int menu_cursor_camera(void) { return __atomic_load_n(&g_camera, __ATOMIC_RELAXED); }
 
 static int cursor_feature_on(void) { return RT_V143 && (cursor_cfg_bits() & CFG_BIT_CURSOR) != 0; }
 static int dialogue_feature_on(void) { return RT_V143 && (cursor_cfg_bits() & CFG_BIT_DIALOGUE) != 0; }
@@ -538,11 +539,7 @@ void menu_cursor_poll(uint64_t *buttons) {
     int want_map_zoom = !want_cursor && RT_V143 && gameplay_tweaks_map_zoom();
     if (!want_cursor && !want_talk && !want_map_zoom) {
         publish_pointer_mode(0);
-        __atomic_store_n(&g_map, 0, __ATOMIC_RELAXED);
-        __atomic_store_n(&g_dialogue, 0, __ATOMIC_RELAXED);
-        __atomic_store_n(&g_menu, 0, __ATOMIC_RELAXED);
-        __atomic_store_n(&g_strip, 0, __ATOMIC_RELAXED);
-        __atomic_store_n(&g_camera, 0, __ATOMIC_RELAXED);
+        tell_shows(0);
         return;
     }
 
@@ -571,7 +568,7 @@ void menu_cursor_poll(uint64_t *buttons) {
         talk_noted = 1;
         rt_log("menu_cursor: dialogue box open (" DIALOGUE_LAYOUT "): left click B, right click A (TOTK_DIALOGUE_CLICK=1)");
     }
-    __atomic_store_n(&g_dialogue, in_dialogue, __ATOMIC_RELAXED);
+    uint32_t now_shows = in_dialogue ? SHOWS_DIALOGUE : 0;
 
     if (!want_cursor) {
         publish_pointer_mode(0);
@@ -579,15 +576,10 @@ void menu_cursor_poll(uint64_t *buttons) {
             map_noted = 1;
             rt_log("menu_cursor: map open for gameplay_map_zoom (menu_cursor = 0 leaves menus alone)");
         }
-        __atomic_store_n(&g_map, want_map_zoom ? cached_map : 0, __ATOMIC_RELAXED);
-        __atomic_store_n(&g_menu, 0, __ATOMIC_RELAXED);
-        __atomic_store_n(&g_strip, 0, __ATOMIC_RELAXED);
-        __atomic_store_n(&g_camera, 0, __ATOMIC_RELAXED);
+        tell_shows(now_shows | (want_map_zoom && cached_map ? SHOWS_MAP : 0));
         return;
     }
 
-    __atomic_store_n(&g_strip, cached_strip, __ATOMIC_RELAXED);
-    __atomic_store_n(&g_camera, cached_cam, __ATOMIC_RELAXED);
     ActiveFocus focus = read_active_focus();
     char screen_name[48] = "";
     if (focus.screen) screen_layout_name(focus.screen, screen_name, sizeof screen_name);
@@ -595,11 +587,13 @@ void menu_cursor_poll(uint64_t *buttons) {
         map_noted = 1;
         rt_log("menu_cursor: map open, pointer drives map cursor");
     }
-    __atomic_store_n(&g_map, cached_map, __ATOMIC_RELAXED);
-    __atomic_store_n(&g_menu, focus.screen && !is_gameplay_overlay(screen_name) && !cached_map, __ATOMIC_RELAXED);
+    int menu_open = focus.screen && !is_gameplay_overlay(screen_name);
+    now_shows |= cached_map ? SHOWS_MAP : menu_open ? SHOWS_MENU : 0;
+    now_shows |= (cached_strip ? SHOWS_STRIP : 0) | (cached_cam ? SHOWS_CAMERA : 0);
+    tell_shows(now_shows);
 
     int kbm_active = ikb_foreground() && input_kbm_last();
-    int in_menu = focus.screen && !is_gameplay_overlay(screen_name) && kbm_active;
+    int in_menu = menu_open && kbm_active;
     if (in_menu) last_menu_ms = now;
     int in_transition = !in_menu && !focus.screen && last_menu_ms &&
                         (now - last_menu_ms < FOCUS_GAP_GRACE_MS) && kbm_active;

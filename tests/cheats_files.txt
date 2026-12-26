@@ -596,6 +596,36 @@ frame 106: 0DBF088C FB0E3ADE
 frame 107: 0DBF088C FB0E3ADE
 unlink /game/build-cache/rebuild.skip
 ended with 0
+==== a command, and nothing waits
+log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
+file 0123456789ABCDEF.txt, 0 cheats, rebuild 0
+outside: 0 0
+frame 58: D7120007 85360007
+frame 59: D7120007 85360007
+frame 60: D7120007 85360007
+frame 61: D7120007 85360007
+frame 62: D7120007 85360007
+frame 63: D7120007 85360007
+frame 64: D7120007 85360007
+frame 65: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+frame 100: D7120007 85360007
+frame 101: D7120007 85360007
+frame 102: D7120007 85360007
+frame 103: D7120007 85360007
+frame 104: D7120007 85360007
+frame 105: D7120007 85360007
+frame 106: D7120007 85360007
+frame 107: D7120007 85360007
+unlink /game/build-cache/rebuild.skip
+ended with 0
 ==== a patch file waits
 log: cheats: no enabled mod holds cheats/0123456789ABCDEF.txt
 write /game/build-cache/rebuild.skip: 811C9DB2

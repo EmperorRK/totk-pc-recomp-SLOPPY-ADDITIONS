@@ -100,10 +100,10 @@ site pooloff main 9b93c4 8b39c101 8b394101   # add x1, x8, w25, sxtw -> add x1, 
 set fixres   TOTK_FIXED_RES_PATCH 0
 site fixres main ce9280 2a1703e9 52a7f009   # mov w9, w23 -> mov w9, #0x3f800000
 
-# Size of the sun's shadow map, from page +92 (runtime/resolution.c shadow_init), before the game rounds it.
+# Size of the sun's shadow map, from page +92 (runtime/resolution.c tell_shadow_size), before the game rounds it.
 site shadow main d0760c 11001d6b @load:w11+5c 11001d6b   # add w11, w11, #7 -> w11 = page+92; add w11, w11, #7
 
-# How far the sun's shadows reach: four distances from page +64 to +79 (runtime/resolution.c res_shadow_range), and the
+# How far the sun's shadows reach: four distances from page +64 to +79 (runtime/resolution.c tell_shadow_range), and the
 # borders between the cascades that the shadow controller stores itself in the field (main+0xd071d4), each but the
 # first multiplied by page +64 / 20.
 site cascade main 1157fb8 52a83408 @load:w8+40   # mov w8, #0x41a00000 -> w8 = page+64
@@ -114,7 +114,7 @@ site cascade main d076f4 bd000446 @page:x3 bd404070 1e269011 1e311a10 1e3008d0 b
 site cascade main d0774c bc29d945 @page:x3 bd404070 1e269011 1e311a10 1e3008b0 bc29d950   # str s5, [x10, w9, sxtw #2] -> adrp x3, page; ldr s16, [x3, #0x40]; fmov s17, #20.00000000; fdiv s16, s16, s17; fmul s16, s5, s16; str s16, [x10, w9, sxtw #2]
 
 # How far grass grows: the extent, step and texture sizes of the map that blades stand on, in its constructor (from
-# main+0x100e890) and in main+0x1a3f3b4, from page +128 to +144 (runtime/resolution.c res_grass_range).
+# main+0x100e890) and in main+0x1a3f3b4, from page +128 to +144 (runtime/resolution.c tell_grass).
 site grass main 100e890 52a84f48 @load:w8+80   # mov w8, #0x427a0000 -> w8 = page+128
 site grass main 100e89c 52a80f48 @load:w8+84   # mov w8, #0x407a0000 -> w8 = page+132
 site grass main 100e8c8 52802002 @load:w2+88   # mov w2, #0x100 -> w2 = page+136

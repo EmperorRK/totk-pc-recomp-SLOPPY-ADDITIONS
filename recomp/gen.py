@@ -49,7 +49,7 @@ PROGRESS_EVERY = 200   # chunks
 
 
 def say(text):
-    """The installer reads some of these lines (installer/steps.py DISCOVERED, EMITTED)."""
+    """A line about the work, on stderr: a caller may read the output through a pipe."""
     print(text, file=sys.stderr, flush=True)
 
 
