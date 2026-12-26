@@ -686,37 +686,45 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS_GEN] = "%.0f fps drawn, %.0f shown",
     [UI_MENU_GRAPHICS] = "Picture",
     [UI_MENU_OUTPUT_RES] = "Game resolution",
-    [UI_MENU_OUTPUT_RES_DESC] = "The size the game draws its picture and interface in. Above 1920 x 1080 the game needs "
-                                "more video memory and GPU time. A wider size (21:9) widens the camera's view and moves "
-                                "the HUD to the screen's corners; a taller one (16:10, 3:2) moves it to the top "
-                                "and bottom edges.",
+    [UI_MENU_OUTPUT_RES_DESC] = "How large the picture and the HUD are drawn. More than 1920 x 1080 costs video "
+                                "memory and GPU time. With a wide size (21:9) the camera sees more to the sides and "
+                                "the HUD goes to the corners of the screen; with a tall one (16:10, 3:2) the HUD goes "
+                                "to the top and bottom edges.",
     [UI_MENU_HUD_WIDTH] = "HUD width",
-    [UI_MENU_HUD_WIDTH_DESC] = "On a screen wider than 16:9, how far apart the HUD's left and right sides are. Full puts "
-                               "them at the screen's edges; 21:9 or 16:9 keeps the HUD within the middle of the screen "
-                               "of that shape. A missing layout is made in the background and used after a restart.",
+    [UI_MENU_HUD_WIDTH_DESC] = "Only for screens wider than 16:9: the distance between the left and right parts of "
+                               "the HUD. Full uses the whole width, 21:9 and 16:9 keep them inside a centered area of "
+                               "that shape. If the layout does not exist yet, it is made in the background and "
+                               "appears after a restart.",
     [UI_MENU_HUD_WIDTH_FULL] = "Full screen",
     [UI_MENU_RENDER_SCALE] = "3D render scale",
-    [UI_MENU_RENDER_SCALE_DESC] = "Size of the 3D scene relative to the game resolution; the game's FSR scales it to "
-                                  "that size. Above 100 % smooths jagged edges (supersampling) at a high GPU cost.",
+    [UI_MENU_RENDER_SCALE_DESC] = "How large the 3D scene is drawn, as a part of the game resolution. The game's own "
+                                  "FSR brings it to full size. Values over 100 % (supersampling) give smoother edges "
+                                  "and cost a lot of GPU time.",
     [UI_MENU_RENDER_SCALE_GAME] = "Game (83 %)",
     [UI_MENU_DYNAMIC_RES] = "Dynamic resolution",
-    [UI_MENU_DYNAMIC_RES_DESC] = "Lets the game lower the 3D scene to 90 or 80 %. It judges by an estimate made for the Switch that ignores your GPU, so wide scenes drop even on a fast PC. Off keeps the render scale.",
+    [UI_MENU_DYNAMIC_RES_DESC] = "The game may shrink the 3D scene to 90 or 80 % when it expects a heavy view. That "
+                                 "guess was made for the Switch and knows nothing of your GPU, so wide views shrink "
+                                 "on a fast PC too. Off always uses the render scale.",
     [UI_MENU_UPSCALER] = "Scaling to the window",
-    [UI_MENU_UPSCALER_DESC] = "How the picture is scaled when the window is larger than the game resolution. FSR keeps "
-                              "edges and detail sharper than bilinear.",
+    [UI_MENU_UPSCALER_DESC] = "What enlarges the picture when the window has more pixels than the game resolution. "
+                              "Edges and fine detail stay sharper with FSR than with bilinear.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "Bilinear",
     [UI_MENU_ASPECT] = "Picture shape",
-    [UI_MENU_ASPECT_DESC] = "When the window's shape differs from the game resolution's (a 16:9 picture on a 21:9 "
-                            "screen): keep the picture's shape with black bars, or stretch it over the window.",
+    [UI_MENU_ASPECT_DESC] = "What happens when the window has another shape than the game resolution, such as a 16:9 "
+                            "picture on a 21:9 screen: black bars beside the picture, or the picture stretched to "
+                            "fill the window.",
     [UI_MENU_ASPECT_FIT] = "Black bars", [UI_MENU_ASPECT_STRETCH] = "Stretch",
     [UI_MENU_MOVIE_ASPECT] = "Movie shape",
-    [UI_MENU_MOVIE_ASPECT_DESC] = "When the game resolution is not 16:9, keep the cutscene movies' own shape with black "
-                                  "bars, or stretch them over the whole picture. Applies from the next movie.",
+    [UI_MENU_MOVIE_ASPECT_DESC] = "Cutscene movies are 16:9. At a game resolution of another shape they get black "
+                                  "bars, or are stretched to fill the picture. Counts from the next movie on.",
     [UI_MENU_MOVIE_ASPECT_KEEP] = "Black bars", [UI_MENU_MOVIE_ASPECT_STRETCH] = "Stretch",
     [UI_MENU_FOV] = "Field of view",
-    [UI_MENU_FOV_DESC] = "How much of the world the camera shows, in percent of the game's own. Game versions 1.1.0, 1.2.1 and 1.4.3.",
+    [UI_MENU_FOV_DESC] = "How wide the camera sees, where 100 % is the game's own view. Works in game versions 1.1.0, "
+                         "1.2.1 and 1.4.3.",
     [UI_MENU_VERT_PLUS] = "Keep the 16:9 width",
-    [UI_MENU_VERT_PLUS_DESC] = "On screens narrower than 16:9 (Steam Deck, 16:10, 4:3) the camera shows the same width of the world as at 16:9, and more above and below. No effect at 16:9 or wider.",
+    [UI_MENU_VERT_PLUS_DESC] = "For screens less wide than 16:9 (4:3, 16:10, Steam Deck): you see as much to the left "
+                               "and right as on a 16:9 screen, plus more above and below. Changes nothing at 16:9 "
+                               "and wider.",
     [UI_MENU_KEEP_PLAYER_VISIBLE] = "Keep your character visible near the camera",
     [UI_MENU_KEEP_PLAYER_VISIBLE_DESC] = "The game fades your character out when the camera comes close, against a wall or "
         "in a tight space. With this on the character stays visible, and the camera may show the inside of the model. "
@@ -729,7 +737,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                 "short of memory bandwidth. Shadow resolution below multiplies this size.",
     [UI_MENU_SHADOW_RES_GAME] = "Game (changes)",
     [UI_MENU_ANISO] = "Texture filtering",
-    [UI_MENU_ANISO_DESC] = "Anisotropic filtering of surface textures: ground, roads and walls seen at a shallow angle stay sharp into the distance instead of blurring. Game: the level the game asks for, as on the Switch.",
+    [UI_MENU_ANISO_DESC] = "Keeps ground, roads and walls sharp when you look along them, where they would turn "
+                           "blurry in the distance (anisotropic filtering). Game: the amount the game itself chooses, "
+                           "the same as on the Switch.",
     [UI_MENU_ANISO_GAME] = "Game",
     [UI_MENU_LOD_STEADY] = "Steady resolution under load",
     [UI_MENU_LOD_STEADY_DESC] = "Keeps the 3D scene at full size: the game gets no steps for lowering its resolution when the graphics card is busy, the same result as Dynamic resolution off. Model and texture detail stay as they are. After the emulator mod Disable LOD Quality Reduction. Game versions 1.1.0, 1.2.1 and 1.4.3. Leave it off on weak PCs: there this drop keeps the frame rate up.",
@@ -751,7 +761,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_SATURATION] = "Saturation",
     [UI_MENU_COLOR_SATURATION_DESC] = "Color strength against gray; 100 % leaves it.",
     [UI_MENU_COLOR_GAMMA] = "Gamma",
-    [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.",
+    [UI_MENU_COLOR_GAMMA_DESC] = "Changes the dark and middle tones: brighter below 1, darker above 1, unchanged at "
+                                 "1.",
     [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
@@ -761,39 +772,41 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_HDR_PEAK] = "Peak brightness",
     [UI_MENU_HDR_PEAK_DESC] = "Your display's peak in nits; the brightest highlights stop there.",
     [UI_MENU_HDR_GAME] = "Game brightness",
-    [UI_MENU_HDR_GAME_DESC] = "Nits of the picture's white (paper white). 203 is the HDR reference; raise it in a "
-                              "bright room.",
+    [UI_MENU_HDR_GAME_DESC] = "How bright white is in the game's picture, in nits (paper white). The HDR standard is "
+                              "203; choose more if your room is bright.",
     [UI_MENU_HDR_UI] = "HUD and menu brightness",
     [UI_MENU_HDR_UI_DESC] = "Nits of the HUD's and this menu's white.",
     [UI_MENU_HDR_HUE] = "Highlight hue correction",
-    [UI_MENU_HDR_HUE_DESC] = "Bright colors such as fire and sparks turn towards white as in the game's own SDR picture, "
-                             "matching the light they cast; 0 keeps them fully saturated.",
+    [UI_MENU_HDR_HUE_DESC] = "Very bright colors (fire, sparks) fade to white as they do in the game's normal SDR "
+                             "picture, so they fit the light around them. At 0 they keep their full color.",
     [UI_MENU_SHADOW_SCALE] = "Shadow resolution",
     [UI_MENU_SHADOW_SCALE_DESC] = "Draws the sun's shadow maps this many times larger on each side than the game asks "
                                   "for (960 × 960, or Shadow map size above): sharper shadow edges and leaf shadows, "
                                   "at more GPU time and video memory. It multiplies Shadow map size: 1024 at 2x draws "
                                   "2048. Takes effect at the next start.",
     [UI_MENU_PCSS] = "Soft shadows",
-    [UI_MENU_PCSS_DESC] = "Sun shadows sharp where an object meets the ground and softer the further the shadow falls "
-                          "(PCSS). 0 keeps the game's filter.",
+    [UI_MENU_PCSS_DESC] = "Makes sun shadows crisp near the object that casts them and blurrier with distance, as in "
+                          "reality (PCSS). 0 is the game's own filter.",
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
-    [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
-                                     "Traced on the screen after lighting.",
+    [UI_MENU_CONTACT_SHADOWS_DESC] = "Adds the fine sun shadows that are too small for the shadow maps: around feet, "
+                                     "below stones, between grass and in folds. They are worked out on the screen, "
+                                     "after the lighting.",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
-    [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
-                                  "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
-                                  "Takes effect at the next start.",
+    [UI_MENU_SHADOW_RANGE_DESC] = "The game softens shadows in steps, at 20, 40, 80 and 160 m. This pushes the steps "
+                                  "outward. The same shadow map then covers more ground, so raise Shadow resolution "
+                                  "as well. Used from the next start.",
     [UI_MENU_GRASS_RANGE] = "Grass range",
-    [UI_MENU_GRASS_RANGE_DESC] = "How far around the camera grass grows (the game's: 62.5 m). Higher keeps the grass "
-                                 "in meadows further out instead of growing it in just in front of you; lower draws "
-                                 "less of it. It also moves where grass blades pop in: blades "
-                                 "reach the square root of the setting as far (1.2.1: max. 1.35x), and high values "
-                                 "draw more far grass, which costs CPU and GPU time. Takes effect at the next start.",
+    [UI_MENU_GRASS_RANGE_DESC] = "The distance from the camera up to which grass grows; the game uses 62.5 m. With "
+                                 "more, distant meadows are green already and you no longer see grass appear close to "
+                                 "you; with less, there is less grass. The point where single blades appear moves "
+                                 "along by the square root of this value (at most 1.35x on 1.2.1). High values cost "
+                                 "CPU and GPU time for the distant grass. Used from the next start.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",
-    [UI_MENU_DRAW_DISTANCE_DESC] = "How far the game keeps static scenery (terrain props, trees, rocks, ruins, caves) alive. "
-                                   "Higher scales the display and load radii (1.20x, 1.35x, 1.50x) and widens the LOD middle "
-                                   "band (50 -> 60, 70, 80 m). Display radius capped at 1000 m; load radius at least 20 m "
-                                   "beyond display and capped at 1050 m. Takes effect at the next start.",
+    [UI_MENU_DRAW_DISTANCE_DESC] = "How far away the game keeps fixed scenery: rocks, trees, ruins, caves and props "
+                                   "on the terrain. The higher steps multiply the distances for showing and loading "
+                                   "it by 1.20, 1.35 or 1.50, and the middle band of detail grows from 50 to 60, 70 "
+                                   "or 80 m. Showing stops at 1000 m at most; loading reaches at least 20 m further "
+                                   "and 1050 m at most. Used from the next start.",
     [UI_MENU_DRAW_DISTANCE_SUBTLE] = "Subtle (1.20x)",
     [UI_MENU_DRAW_DISTANCE_BALANCED] = "Balanced (1.35x)",
     [UI_MENU_DRAW_DISTANCE_EXTENDED] = "Extended (1.50x)",
@@ -817,23 +830,24 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_REPORT_TOAST_FAILED] = "Problem report could not be saved: see totk.log",
     [UI_REPORT_TOAST_BUSY] = "A problem report is already being saved",
     [UI_MENU_DLSS_PRESET] = "DLSS model",
-    [UI_MENU_DLSS_PRESET_DESC] = "Which DLSS model runs. Automatic follows NVIDIA's advice per mode: K for DLAA, Quality "
-                                 "and Balanced, M for Performance, L for Ultra Performance. J: slightly less ghosting "
-                                 "behind moving characters, a little more flicker. K: the sharpest model in every mode. "
-                                 "Applies at once.",
+    [UI_MENU_DLSS_PRESET_DESC] = "The model DLSS works with. Automatic takes what NVIDIA recommends for the mode: K "
+                                 "in DLAA, Quality and Balanced, M in Performance, L in Ultra Performance. K gives "
+                                 "the sharpest picture in all modes. J leaves a bit less ghosting behind moving "
+                                 "characters but flickers a bit more. Works right away.",
     [UI_MENU_DLSS_PRESET_DEFAULT] = "Automatic", [UI_MENU_DLSS_PRESET_K] = "K (sharpest)",
     [UI_MENU_DLSS_PRESET_J] = "J (less ghosting)",
     [UI_MENU_DLSS_PRESET_M] = "M (steadiest, slower)", [UI_MENU_DLSS_PRESET_L] = "L (for Ultra Performance)",
     [UI_MENU_DLSS_CHARS] = "DLSS character trails",
-    [UI_MENU_DLSS_CHARS_DESC] = "Reduces the faint trails behind moving characters, animals and what they hold: DLSS takes "
-                                "less of the previous frames there. Stronger removes more of the trails and leaves those "
-                                "edges a little less smooth. Applies at once.",
+    [UI_MENU_DLSS_CHARS_DESC] = "DLSS can leave a faint trail behind characters, animals and the things they carry. "
+                                "This makes it use less of the earlier frames in those places. The stronger the "
+                                "setting, the fewer trails and the rougher those edges. Works right away.",
     [UI_MENU_DLSS_CHARS_OFF] = "Off", [UI_MENU_DLSS_CHARS_LIGHT] = "Light", [UI_MENU_DLSS_CHARS_MEDIUM] = "Medium",
     [UI_MENU_DLSS_CHARS_FULL] = "Full",
     [UI_MENU_DLSS] = "Upscaling mode",
-    [UI_MENU_DLSS_DESC] = "Native anti-aliases the 3D scene at full resolution. Quality, Balanced, Performance and Ultra "
-                          "Performance draw it at 67, 58, 50 and 33 % and let the upscaler (DLSS or FSR 3.1) scale it "
-                          "up, which saves GPU time; they replace the 3D render scale. Takes effect at once.",
+    [UI_MENU_DLSS_DESC] = "The size the 3D scene is drawn at before the upscaler (DLSS or FSR 3.1) brings it to full "
+                          "size: Quality 67 %, Balanced 58 %, Performance 50 %, Ultra Performance 33 %. Smaller saves "
+                          "GPU time. Native draws it at full size and only smooths the edges. Used in place of the "
+                          "3D render scale. Works right away.",
     [UI_MENU_DLSS_DLAA] = "Native", [UI_MENU_DLSS_QUALITY] = "Quality", [UI_MENU_DLSS_BALANCED] = "Balanced",
     [UI_MENU_DLSS_PERFORMANCE] = "Performance", [UI_MENU_DLSS_ULTRA] = "Ultra Performance",
     [UI_MENU_FXAA] = "Game anti-aliasing (FXAA)",
@@ -847,18 +861,29 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                "The highlight follows the light around the face: bright by day, faint at night. "
                                "0 turns it off.",
     [UI_MENU_REFLEX] = "Low Latency",
-    [UI_MENU_REFLEX_DESC] = "Reduces system latency. On uses NVIDIA Reflex (VK_NV_low_latency2); On + Boost also keeps NVIDIA GPU clocks high in CPU-bound scenes. Auto uses Reflex on NVIDIA and AMD Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Applies after a restart.",
+    [UI_MENU_REFLEX_DESC] = "Shortens the time between your input and the picture. On: NVIDIA Reflex "
+                            "(VK_NV_low_latency2). On + Boost: also holds the clocks of an NVIDIA GPU up when the CPU "
+                            "is the limit. Auto: Reflex on NVIDIA, Anti-Lag 2 (VK_AMD_anti_lag) on AMD. Used after a "
+                            "restart.",
     [UI_MENU_REFLEX_AUTO] = "Auto",
     [UI_MENU_REFLEX_OFF] = "Off",
     [UI_MENU_REFLEX_ON] = "On",
     [UI_MENU_REFLEX_BOOST] = "On + Boost",
     [UI_MENU_SCENE_UPSCALER] = "3D scene upscaler",
-    [UI_MENU_SCENE_UPSCALER_DESC] = "A temporal upscaler for the 3D scene: smoother edges and less shimmer, and in a mode below Native it draws "
-                                    "the scene smaller and scales it up, which saves GPU time. NVIDIA DLSS needs an NVIDIA "
-                                    "RTX GPU and " DLSS_FILE " next to " EXE_FILE "; AMD FSR 3.1 runs on any GPU; AMD FSR 4 "
-                                    "(Windows) needs a Radeon GPU AMD offers it for and " FFX_FILES " next to " EXE_FILE ". Off keeps "
-                                    "the game's own scaling and FXAA. The HUD is not touched; the upscaler and sharpness "
-                                    "above still fit the game image to the window. Takes effect after a restart.",
+    [UI_MENU_SCENE_UPSCALER_DESC] = "Uses earlier frames to give the 3D scene smoother edges and less shimmer. In the "
+                                    "modes below Native the scene is also drawn smaller and enlarged, which saves "
+                                    "GPU time. NVIDIA DLSS: for NVIDIA RTX GPUs, with "
+                                    DLSS_FILE
+                                    " in the folder of "
+                                    EXE_FILE
+                                    ". AMD FSR 3.1: for every GPU. AMD FSR 4: on Windows, for the Radeon GPUs AMD "
+                                    "supports, with "
+                                    FFX_FILES
+                                    " in the folder of "
+                                    EXE_FILE
+                                    ". Off: the game's own scaling and FXAA. The HUD stays as it is, and the upscaler "
+                                    "and sharpness above still bring the picture to the window's size. Used after a "
+                                    "restart.",
     [UI_MENU_SCENE_UPSCALER_OFF] = "Off", [UI_MENU_SCENE_UPSCALER_DLSS] = "NVIDIA DLSS",
     [UI_MENU_SCENE_UPSCALER_FSR3] = "AMD FSR 3.1", [UI_MENU_SCENE_UPSCALER_FSR4] = "AMD FSR 4",
     [UI_MENU_SCENE_UPSCALER_NO_FSR4_GPU] = "FSR 4: not offered for this GPU",
@@ -867,7 +892,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_GPU] = "DLSS: needs an NVIDIA RTX GPU",
     [UI_MENU_SCENE_UPSCALER_NO_DLSS_DLL] = "DLSS: " DLSS_FILE " is missing",
     [UI_MENU_FSR_SHARPNESS] = "FSR sharpness",
-    [UI_MENU_FSR_SHARPNESS_DESC] = "Sharpening of the 3D scene after AMD FSR 3.1 or FSR 4; 0 turns it off.",
+    [UI_MENU_FSR_SHARPNESS_DESC] = "How much the 3D scene is sharpened once AMD FSR 3.1 or FSR 4 has run. 0 is no "
+                                   "sharpening.",
 
     [UI_MENU_FPS_LIMIT] = "Frame rate limit",
     [UI_MENU_FPS_LIMIT_DESC] = "The most frames per second the game draws: one of the usual rates or the monitor's "
@@ -1053,23 +1079,28 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_ENTRY_HINT] = "type a number, Enter sets it",
     [UI_MENU_ENTRY_NAME_HINT] = "type a name, Enter confirms it",
     [UI_MENU_FRAME_QUEUE] = "Frame queue",
-    [UI_MENU_FRAME_QUEUE_DESC] = "The game starts a frame while the previous one waits for its turn on screen: far fewer "
-                                 "dropped frames at the limit, up to one frame more input delay. Applies at once.",
+    [UI_MENU_FRAME_QUEUE_DESC] = "Lets the game begin a new frame before the last one is on screen. At the frame rate "
+                                 "limit far fewer frames are dropped, and your input can arrive up to one frame "
+                                 "later. Works right away.",
     [UI_MENU_FRAME_GEN] = "Frame generation", [UI_MENU_FRAME_GEN_OFF] = "Off", [UI_MENU_FRAME_GEN_FSR3] = "AMD FSR 3",
-    [UI_MENU_FRAME_GEN_DESC] = "A generated picture between each two the game draws: twice the pictures on screen, the "
-                               "game at half the frame limit and the controls about half a frame later. For displays "
-                               "of 120 Hz and more. Not with DLSS or HDR. Applies at once.",
+    [UI_MENU_FRAME_GEN_DESC] = "Puts a computed picture between every two of the game's own. The screen shows twice "
+                               "as many, while the game itself runs at half the frame limit and reacts about half a "
+                               "frame later. Meant for displays with 120 Hz or more. Cannot be combined with DLSS or "
+                               "HDR. Works right away.",
     [UI_MENU_REALTIME] = "Game speed follows the clock",
-    [UI_MENU_REALTIME_DESC] = "Steps the game by real time, so a slow frame does not slow the game down.",
+    [UI_MENU_REALTIME_DESC] = "The game follows the clock: when a frame takes long, the game does not go into slow "
+                              "motion.",
     [UI_MENU_GARMENT_MOTION] = "Flowing garments",
     [UI_MENU_GARMENT_MOTION_DESC] = "Loose fabric folds as you move and reacts to wind, rain and water.",
     [UI_MENU_CLOTH_LOOSE] = "Loose cloth",
     [UI_MENU_CLOTH_LOOSE_DESC] = "Capes, hoods, scarves and skirts swing more from less movement, much like on Switch 2. At high values cloth can "
                                  "pass through the body.",
     [UI_MENU_HIGHFPS_FIX] = "High frame rate fixes",
-    [UI_MENU_HIGHFPS_FIX_DESC] = "Corrects physics that misbehave above 30 frames per second, and objects that stay see-through or invisible above 60.",
+    [UI_MENU_HIGHFPS_FIX_DESC] = "Repairs physics that go wrong at more than 30 frames per second, and things that "
+                                 "stay invisible or half see-through at more than 60.",
     [UI_MENU_CLIMB_FIX] = "Climbing speed fix",
-    [UI_MENU_CLIMB_FIX_DESC] = "Keeps climbing walls and ladders at full speed above 60 frames per second, so Link reaches the top.",
+    [UI_MENU_CLIMB_FIX_DESC] = "At more than 60 frames per second Link would climb walls and ladders too slowly to "
+                               "reach the top. This gives him the full speed back.",
     [UI_MENU_GAME_LANG] = "Game language", [UI_MENU_GAME_LANG_DESC] = "Language of the game's text and voices.",
     [UI_MENU_GAME_LANG_AUTO] = "Automatic",
     [UI_MENU_PTBR_IMPORT] = "Import 1.4.3 Portuguese (Brazil)",
@@ -1093,10 +1124,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OPERATION_MODE_DESC] = "Whether the game thinks it runs docked or handheld.",
     [UI_MENU_MODE_DOCKED] = "Docked", [UI_MENU_MODE_HANDHELD] = "Handheld",
     [UI_MENU_ASSUME_FOCUS] = "Keep running out of focus",
-    [UI_MENU_ASSUME_FOCUS_DESC] = "On (the default), the game keeps running while you are in another window, and the "
-                                  "keyboard stays quiet until the window is in front again. Off, it pauses when its "
-                                  "window loses focus, as on the Switch when Home is pressed; a load interrupted that "
-                                  "way can stop for good.",
+    [UI_MENU_ASSUME_FOCUS_DESC] = "On (the default): the game goes on while you use another window, and ignores the "
+                                  "keyboard until you come back. Off: the game pauses when you leave its window, like "
+                                  "the Switch does with the Home button. If that happens during loading, the loading "
+                                  "can hang for good.",
 
     [UI_MENU_DURABILITY_NUMBERS] = "Durability numbers",
     [UI_MENU_DURABILITY_NUMBERS_DESC] = "While the weapon, bow or shield quick-select is open, shows the hovered item's "
@@ -1329,8 +1360,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_RES_FALLBACK] = "Resolution: this shape needs its HUD layout; the game draws 16:9 with bars.",
 
     [UI_MENU_PLAY_TIME] = "Play time",
-    [UI_MENU_PLAY_TIME_DESC] = "Time in the game over all runs, counted while the game window has the focus and the game "
-                               "draws frames. Kept in playtime.txt in the profile folder, next to the saves.",
+    [UI_MENU_PLAY_TIME_DESC] = "How long you have played, all sessions together. It counts while the game's window is "
+                               "in front and the game is drawing. Stored as playtime.txt in the profile folder, "
+                               "beside your saves.",
     [UI_MENU_PLAY_TIME_HM] = "%llu h %02u min", [UI_MENU_PLAY_TIME_SESSION] = "this run: %s",
     [UI_MENU_COOP_CHARACTER] = "Character",
     [UI_MENU_COOP_CHARACTER_DESC] = "Who you play as. The game draws the character in Link's place, with your weapons, "
@@ -1440,8 +1472,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COOP_NAME_DESC] = "Name shown above your character to the other players in the session.",
     [UI_CHAR_RESTART] = "Your character changes when you restart the game",
     [UI_MENU_MODS_BUILTIN] = "Built into the port", [UI_MENU_MODS_INSTALLED] = "Installed mods",
-    [UI_MENU_MODS_NONE] = "No mods yet. Unpack a mod into the mods folder, one folder per mod with its romfs folder "
-                          "inside, and restart the game. TKMM can export its merged mods into a folder there too.",
+    [UI_MENU_MODS_NONE] = "There are no mods here yet. Give each mod a folder of its own inside the mods folder, with "
+                          "the mod's romfs folder in it, then restart the game. A merged export from TKMM can go "
+                          "there as well.",
     [UI_MENU_MODS_OPEN] = "Open mods folder",
     [UI_MENU_MODS_OVERLAY] = "Mods list at start",
     [UI_MENU_MODS_OVERLAY_DESC] = "From the start through the title screen until 10 seconds into the game, the top right "
@@ -1450,21 +1483,23 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MODS_OVERLAY_TITLE] = "Mods in use: %d", [UI_MODS_OVERLAY_NONE] = "No mods in use",
     [UI_MODS_OVERLAY_OFF] = "%s: not used, see Mods in the menu", [UI_MODS_OVERLAY_FILES] = "%u files",
     [UI_MODS_OVERLAY_MORE] = "+%d more",
-    [UI_MENU_MODS_OPEN_DESC] = "Shows the folder the game loads mods from. It is created if it is missing.",
+    [UI_MENU_MODS_OPEN_DESC] = "Opens the folder where the game looks for mods, and makes it first if there is none.",
     [UI_MENU_MODS_ROW_DESC] = "Game files it replaces: %u. New files it adds: %u.",
     [UI_MENU_MODS_OVERRIDDEN] = "%u of its files come from %s, which is higher in the list.",
-    [UI_MENU_MODS_MOVE_HINT] = "The top face button or Ctrl+Up moves it up, the left face button or Ctrl+Down moves it "
-                               "down. When two mods change the same file, game data or code, the higher one wins. "
-                               "Changes apply after a restart.",
+    [UI_MENU_MODS_MOVE_HINT] = "To move it up: Ctrl+Up or the top face button. To move it down: Ctrl+Down or the left "
+                               "face button. If two mods change the same file, game data or code, the one higher in "
+                               "the list is used. Takes a restart.",
     [UI_MENU_MODS_EMPTY] = "This folder has no romfs, exefs or cheats files.",
-    [UI_MENU_MODS_SUBSDK] = "This mod brings its own game code (a subsdk plugin or a replaced main). The port cannot "
-                            "load code modules, so the whole mod stays off. Its switch \"Use ... without its code\" "
-                            "below uses the rest of it.",
-    [UI_MENU_MODS_EXEFS_LATER] = "This mod patches the game code (exefs). The game builds the patches in when it "
-                                 "starts next (a rebuild of a few minutes); until then the whole mod stays off.",
+    [UI_MENU_MODS_SUBSDK] = "This mod comes with game code of its own (a subsdk plugin or a replaced main), which the "
+                            "port cannot load, so all of the mod is off. To use the rest of it, turn on \"Use ... "
+                            "without its code\" below.",
+    [UI_MENU_MODS_EXEFS_LATER] = "This mod changes the game's code (exefs). That is built in at the next start, which "
+                                 "takes a few minutes; the mod is off as a whole until then.",
     [UI_MENU_MODS_CHEATS] = "Cheats: %d. Switch them under Game, Cheats.",
-    [UI_MENU_MODS_CHEATS_FILE] = "Cheats for this game version are read at start from cheats\\%s in this mod.",
-    [UI_MENU_MODS_BAD_NAME] = "The folder name contains |, which the mod list uses between names. Rename the folder.",
+    [UI_MENU_MODS_CHEATS_FILE] = "This mod has cheats for your game version, in cheats\\%s. They are read when the "
+                                 "game starts.",
+    [UI_MENU_MODS_BAD_NAME] = "Please rename this folder: its name has a | in it, and the mod list needs that sign to "
+                              "separate names.",
     [UI_MENU_MODS_PARTS_LATER] = "TKMM exported this mod in parts (RomfsLiteEX). The game joins them the next time it "
                                  "starts, with a rebuild of a few minutes if the mod has code; it stays off until then.",
     [UI_MENU_MODS_PACKED] = "This is a packed archive (.zip, .7z or .rar), which the game cannot read. Unpack it into "
@@ -1473,19 +1508,19 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                             "is the exception: it goes into mods as it is.",
     [UI_MENU_MODS_MERGE_LATER] = "This .tkcl mod archive is not merged yet, or the mod list changed. The game merges "
                                  "it when it starts next (with a rebuild of a few minutes); until then it stays off.",
-    [UI_MENU_MODS_OTHER_VERSION] = "%u of its files carry another game version in their names. The game reads them only "
-                                   "where something asks for those names. If the mod does nothing, look for a version "
-                                   "of it made for your game version.",
+    [UI_MENU_MODS_OTHER_VERSION] = "%u of its files are named for another game version, and the game only reads those "
+                                   "when something asks for them by that name. If you see no effect, look for the "
+                                   "mod in a version for your game.",
     [UI_MENU_MODS_UNUSED] = "not used",
     [UI_MENU_MODS_FPS60] = "60 FPS patch",
     [UI_MENU_MODS_FPS60_DESC] = "The port's own patch that lets the game run above 30 frames per second, at the "
                                 "Frame rate limit. Opens Performance, where the limit is set.",
     [UI_MENU_MODS_RES] = "Resolution patch",
-    [UI_MENU_MODS_RES_DESC] = "The port's own patch for resolutions above 1080p. Set it with Game resolution on the "
-                              "Screen tab.",
+    [UI_MENU_MODS_RES_DESC] = "Built into the port: makes resolutions higher than 1080p possible. Choose one on the "
+                              "Screen tab, under Game resolution.",
     [UI_MENU_MODS_QUICKMENU] = "Quick menu fix",
-    [UI_MENU_MODS_QUICKMENU_DESC] = "The port's fix for the black background of the weapon, shield and material menus "
-                                    "at 60 FPS.",
+    [UI_MENU_MODS_QUICKMENU_DESC] = "Built into the port: at 60 FPS the weapon, shield and material menus would get a "
+                                    "black background. This prevents it.",
 
     [UI_MENU_VOLUME] = "Volume", [UI_MENU_VOLUME_DESC] = "Master volume of the game. Above 100%, loud sounds may distort.",
     [UI_MENU_VOLUME_MUSIC] = "Music volume", [UI_MENU_VOLUME_MUSIC_DESC] = "Volume of background music.",
@@ -1614,30 +1649,31 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MUTE_HEART_LOSS_DESC] = "Silences the sound of hearts broken by gloom. The low-health alarm stays. Applies "
                                      "after a restart.",
     [UI_MENU_AUDIO_CHANNELS] = "Speakers",
-    [UI_MENU_AUDIO_CHANNELS_DESC] = "Stereo or 5.1 surround output. Automatic picks 5.1 when the Windows speaker setup "
-                                    "has six or more channels. Applies after a restart.",
+    [UI_MENU_AUDIO_CHANNELS_DESC] = "Sound for two speakers or for 5.1 surround. Automatic uses 5.1 if Windows is set "
+                                    "up for six speakers or more. Used after a restart.",
     [UI_MENU_CHANNELS_AUTO] = "Automatic", [UI_MENU_CHANNELS_STEREO] = "Stereo", [UI_MENU_CHANNELS_51] = "5.1 surround",
     [UI_MENU_AUDIO_DEVICE] = "Output device",
-    [UI_MENU_AUDIO_DEVICE_DESC] = "Where the sound plays. System default follows the Windows default device. A chosen "
-                                  "device that is unplugged falls back to the system default until it is back. "
-                                  "Applies at once.",
+    [UI_MENU_AUDIO_DEVICE_DESC] = "The device you hear the game on. System default is whatever Windows uses. If you "
+                                  "unplug the chosen device, the sound moves to the system default and returns when "
+                                  "the device does. Works right away.",
     [UI_MENU_AUDIO_DEVICE_DEFAULT] = "System default",
 
     [UI_MENU_MOTION] = "Motion controls", [UI_MENU_MOTION_DESC] = "Aiming with the controller's gyroscope.",
     [UI_MENU_GYRO_CALIBRATION] = "Gyro bias calibration",
-    [UI_MENU_GYRO_CALIBRATION_DESC] = "Subtracts the controller's resting drift, measured with the calibrate row "
-                                      "below. The measured values stay saved when this is off.",
+    [UI_MENU_GYRO_CALIBRATION_DESC] = "Takes the drift of a controller at rest out of its motion data. Measure the "
+                                      "drift with the calibrate row below. Turning this off keeps the measured "
+                                      "values.",
     [UI_MENU_GYRO_CALIBRATE] = "Calibrate gyro",
-    [UI_MENU_GYRO_CALIBRATE_DESC] = "Measures the gyroscope's resting drift and removes it. Put the controller down or "
-                                    "hold it still for two seconds.",
+    [UI_MENU_GYRO_CALIBRATE_DESC] = "Finds out how much the gyroscope drifts at rest, and corrects it. Lay the "
+                                    "controller down, or keep it still, for two seconds.",
     [UI_MENU_GYRO_CALIBRATE_WAIT] = "Calibrating...",
     [UI_MENU_GYRO_CALIBRATED] = "%s, calibrated",
     [UI_MENU_GYRO_CALIBRATE_FAILED] = "Calibration failed",
     [UI_MENU_GYRO_CALIBRATE_MOVED] = "Controller moved: hold it still and try again",
     [UI_MENU_GYRO_AUTO_BIAS] = "Gyro drift learning at rest",
-    [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Learns the drift left in the gyro whenever the controller lies still on a "
-                                    "table, and subtracts it. For a bow aim that slowly slides even after "
-                                    "calibration. A controller held in the hand is not learned from. Experimental.",
+    [UI_MENU_GYRO_AUTO_BIAS_DESC] = "Each time the controller lies still on a table, the port measures what drift is "
+                                    "left and corrects it. Try this if your bow aim still slides slowly after "
+                                    "calibrating. It learns nothing while you hold the controller. Experimental.",
     [UI_MENU_GYRO_ROLL_FREE] = "Upright aim on a tilted handheld",
     [UI_MENU_GYRO_ROLL_FREE_DESC] = "Tilting the screen up or down aims up or down even when the device is rolled, with "
                                     "one grip held lower. Turning still turns the aim sideways. For handhelds; a "
@@ -1693,15 +1729,14 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "the next start with Button prompts (Controls, Controller) set to Xbox or PlayStation; a remapped button keeps the "
         "prompt of its Switch button.",
     [UI_MENU_PROMPTS] = "Button prompts",
-    [UI_MENU_PROMPTS_DESC] = "Which controller's buttons the game's prompts show. Nintendo: the game's own. Xbox: LB, "
-                             "RB, LT, RT, Menu, View and a d-pad cross, and A, B, X and Y as labelled on the button "
-                             "the layout above presses (with Nintendo (A right) the right button is labelled B, so the "
-                             "prompts for A show B). PlayStation: the shapes on a PlayStation pad (○ × △ □, L1, R1, "
-                             "L2, R2, Options and Share), on the button the layout above presses. PC: the keys and "
-                             "mouse buttons of the keyboard's default layout (E, Shift, Space, left click...) and the "
-                             "mouse for the camera. The game reads its prompts at start, so they change after a "
-                             "restart. They are part of the game's files, so a button you remap in Controls keeps its "
-                             "old prompt on screen.",
+    [UI_MENU_PROMPTS_DESC] = "The buttons you see in the game's hints. Nintendo: as the game has them. Xbox: LB, RB, "
+                             "LT, RT, View, Menu, a d-pad cross and A, B, X, Y, by the label of the button that the "
+                             "layout above uses (with Nintendo (A right) the right button says B, so a hint for A "
+                             "shows B). PlayStation: L1, R1, L2, R2, Share, Options and the shapes ○ × △ □, on the "
+                             "button that the layout above uses. PC: the mouse for the camera, and the default keys "
+                             "and mouse buttons (E, Space, Shift, left click...). The hints are files of the game, "
+                             "read when it starts: a change needs a restart, and a button you change in Controls "
+                             "still shows its old hint.",
     [UI_MENU_PROMPTS_NINTENDO] = "Nintendo", [UI_MENU_PROMPTS_XBOX] = "Xbox",
     [UI_MENU_PROMPTS_PLAYSTATION] = "PlayStation", [UI_MENU_PROMPTS_PC] = "PC",
     [UI_MENU_PROMPTS_MISSING] = "prompt files missing: run the setup again",
@@ -1712,33 +1747,49 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OUTPUT_RES_PREPARING] = "layout being made in the background; used at the next start",
     [UI_MENU_PROMPTS_PREPARING] = "prompt files being made in the background; used at the next start",
     [UI_MENU_PREPARE_RETRY] = "Try again",
-    [UI_MENU_PREPARE_RETRY_DESC] = "Starts the setup's tools again to make the missing interface layout or button prompt files in the background. The game keeps running; it uses them from its next start.",
+    [UI_MENU_PREPARE_RETRY_DESC] = "Files for the interface layout or the button hints are missing. This runs the "
+                                   "setup's tools once more to make them, while you play on. The game uses them from "
+                                   "its next start.",
     [UI_MENU_SHAPE_PREPARE_FAILED] = "the setup's tools did not start: run the setup again",
     [UI_MENU_PROMPTS_OFF_MODS] = "off: a RomFS mod replaces their files",
     [UI_MENU_PROMPTS_OFF_PATCHES] = "off while TOTK_ROMFS_PATCHES is set",
     [UI_MENU_PROMPTS_MODS_MAKING] = "fitted to your mods: on after a restart",
     [UI_MENU_RESTART] = "Restart now",
-    [UI_MENU_RESTART_DESC] = "Closes the game and starts it again with the new prompts. Progress since your last save "
-                             "is lost.",
+    [UI_MENU_RESTART_DESC] = "Ends the game and opens it again, with the new button hints. You lose what you did "
+                             "since your last save.",
     [UI_MENU_RESTART_CONFIRM] = "Restart the game now? Progress since your last save is lost.",
     [UI_MENU_RESTART_YES] = "Restart",
     [UI_MENU_RESTART_SAVING] = "The game is saving: Restart is possible in a moment.",
     [UI_MENU_GROUP_STICKS] = "Analog sticks",
     [UI_MENU_LSTICK_DEADZONE] = "Left stick dead zone", [UI_MENU_RSTICK_DEADZONE] = "Right stick dead zone",
-    [UI_MENU_STICK_DEADZONE_DESC] = "How far a gamepad stick moves before the game sees it. Raise it if the character or the camera moves on its own: let go of the stick, read \"stick now\" and set the dead zone a few percent above it.",
+    [UI_MENU_STICK_DEADZONE_DESC] = "The part of a stick's movement near the middle that the game ignores. If Link or "
+                                    "the camera moves without you, make it larger: leave the stick alone, look at "
+                                    "\"stick now\" and choose a few percent more.",
     [UI_MENU_STICK_DEADZONE_NOW] = "stick now: %.0f %%",
     [UI_MENU_MOUSE_MODE] = "Mouse camera",
-    [UI_MENU_MOUSE_MODE_DESC] = "Direct: the camera turns by how far the mouse moves, as in a PC game, with no stick dead zone or curve. Stick emulation: the mouse acts as the right stick.",
+    [UI_MENU_MOUSE_MODE_DESC] = "Direct: moving the mouse turns the camera by the same amount, as you know it from PC "
+                                "games, without a dead zone or curve. Stick emulation: the mouse moves the right "
+                                "stick.",
     [UI_MENU_MOUSE_STICK] = "Stick emulation",
     [UI_MENU_MOUSE_DIRECT] = "Direct",
     [UI_MENU_MENU_CURSOR] = "Mouse in the game's menus",
-    [UI_MENU_MENU_CURSOR_DESC] = "In the game's own menus (title, inventory, shops, dialogue choices) the pointer shows: the item under it is selected, left click confirms, right click goes back. Only after the mouse or a key was used last, so a gamepad sees the menus unchanged (game 1.4.3).",
+    [UI_MENU_MENU_CURSOR_DESC] = "Use the mouse in the game's menus (title, inventory, shops, dialogue choices): "
+                                 "pointing at an item selects it, left click is yes, right click is back. The pointer "
+                                 "is there only if you last used the mouse or a key; with a gamepad the menus stay "
+                                 "as they are (game 1.4.3).",
     [UI_MENU_MAP_CLICK] = "Left click on the map",
-    [UI_MENU_MAP_CLICK_DESC] = "On the Purah Pad's map, the left mouse button presses A at the map's cursor instead of the button it is bound to (Y by default). Needs Mouse in the game's menus (game 1.4.3).",
+    [UI_MENU_MAP_CLICK_DESC] = "Left click on the Purah Pad's map counts as A at the map's cursor, and not as the "
+                               "button it stands for elsewhere (normally Y). Mouse in the game's menus must be on "
+                               "(game 1.4.3).",
     [UI_MENU_DIALOGUE_CLICK] = "Clicks in dialogue",
-    [UI_MENU_DIALOGUE_CLICK_DESC] = "While a dialogue box is open, left click presses B (it continues the text and skips its scroll) and right click presses A, instead of the buttons they are bound to (Y by default, which opens the dialogue log, and ZL). Dialogue choices keep the pointer: left click picks (game 1.4.3).",
+    [UI_MENU_DIALOGUE_CLICK_DESC] = "During a conversation left click is B, which goes on with the text or shows all "
+                                    "of it at once, and right click is A. Elsewhere they keep their own buttons "
+                                    "(normally Y, which would open the dialogue log here, and ZL). You still choose "
+                                    "an answer by pointing and left click (game 1.4.3).",
     [UI_MENU_POINTER_IMAGE] = "Game pointer",
-    [UI_MENU_POINTER_IMAGE_DESC] = "While the cursor is not captured (the game's menus, this menu, after Esc), the window shows a gold arrowhead of its own instead of the system arrow, sized for the screen's scale.",
+    [UI_MENU_POINTER_IMAGE_DESC] = "Shows a golden arrowhead instead of the Windows arrow, in a size that fits your "
+                                   "screen, wherever the mouse is free: in the game's menus, in this menu and after "
+                                   "Esc.",
     [UI_MENU_CURSOR_KEY] = "Cursor key",
     [UI_MENU_CURSOR_KEY_DESC] = "Frees the mouse cursor without opening this menu: press it again, or click in the game window, to capture the mouse again. The game keeps the keyboard and the gamepad while the cursor is free, and the mouse camera and mouse buttons stop. A key or mouse button; while it is set it presses no binding, and Delete leaves it without a key. F9 by default.",
     [UI_GAME_EXIT] = "Exit to Desktop",
@@ -1746,10 +1797,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_GAME_EXIT_CONFIRM_TITLE] = "Exit to the desktop?",
     [UI_GAME_EXIT_YES] = "Exit",
     [UI_MENU_EXIT_BUTTONS] = "Exit to Desktop in the game's menus",
-    [UI_MENU_EXIT_BUTTONS_DESC] = "Shows Exit to Desktop on the System tab of the pause menu (above To Title Screen) and at the "
-        "bottom of the title menu, where a Switch 2 without the upgrade pack shows Nintendo Switch "
-        "2 Edition. It asks first, then closes the game as Quit game does: progress since the last "
-        "save is lost. Game version 1.4.3 only.",
+    [UI_MENU_EXIT_BUTTONS_DESC] = "Adds Exit to Desktop to the game's own menus: on the System tab of the pause menu, "
+                                  "above To Title Screen, and at the bottom of the title menu, in the place of "
+                                  "Nintendo Switch 2 Edition on a Switch 2 that lacks the upgrade pack. You are asked "
+                                  "before the game closes, and lose what you did since the last save, the same as "
+                                  "with Quit game. Only in game version 1.4.3.",
     [UI_GAME_EXIT_CLOSING] = "Closing the game...",
     [UI_MENU_QUICKSAVE] = "Quick save and load",
     [UI_MENU_QUICKSAVE_DESC] = "One key saves the game at once and another loads that save (set under Controls, Keybinds: F6 and F7 by default, as in Half-Life), with no menu on the screen. Keyboard and mouse keys only, game 1.4.3 only. Quick save asks the game for one of its own autosaves, so it replaces the oldest autosave (the manual save stays), keeps a copy of it as the quick save (the quicksave folder of the profile) and shows \"Game saved\" at the top of the picture. Quick load holds the picture on \"Loading the quick save\" while it goes through the game's load list out of sight, and the game loads the quick save (about 5 s). Where the game would not make an autosave itself (a cutscene, a dialogue), nothing is saved and the line says so.",
@@ -1810,7 +1862,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_QUICKSAVE_KEYS_DESC] = "The keys quick save and quick load listen to. Opens Keybinds on the quick save key, where both are changed.",
     [UI_MENU_QUICKSAVE_KEY] = "Quick save key",
     [UI_MENU_QUICKLOAD_KEY] = "Quick load key",
-    [UI_MENU_QUICKSAVE_KEY_DESC] = "The key that starts quick save or quick load; F6 and F7 by default, as in Half-Life. Select the cell and press any key or mouse button; Delete leaves that one without a key. While quick save is on, the two keys do nothing else (a note shows when a binding also uses the key). totk.ini takes any key name of the bindings (quicksave_key, quickload_key).",
+    [UI_MENU_QUICKSAVE_KEY_DESC] = "The key for quick save or quick load; without a change F6 and F7, known from "
+                                   "Half-Life. Choose the cell, then press a key or a mouse button. Delete removes "
+                                   "the key. With quick save on, these keys have no other use, and a note warns you "
+                                   "if a binding shares one. In totk.ini they are quicksave_key and quickload_key, "
+                                   "with the same key names as the bindings.",
     [UI_QS_SAVED] = "Game saved",
     [UI_QS_LOADING] = "Loading the quick save",
     [UI_QS_NOT_NOW] = "Quick save is not possible right now",
@@ -1833,16 +1889,16 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MOUSE_SENS_DESC] = "How fast the mouse turns the camera. At 0 (Off) the mouse no longer turns it; Mouse capture "
         "set to Off also frees the cursor.",
     [UI_MENU_WALK_KEY] = "Walk key",
-    [UI_MENU_WALK_KEY_DESC] = "Hold it to tilt the keyboard's sticks part of the way, so the keyboard walks instead of "
-                              "runs. The walk scale sets how far. A controller and the mouse are not affected.",
+    [UI_MENU_WALK_KEY_DESC] = "While you hold this key, the keyboard moves the sticks only part of the way and Link "
+                              "walks. Set how far with the walk scale. Has no effect on the mouse or a controller.",
     [UI_MENU_WALK_KEY_TAKEN] = "also %s",
     [UI_MENU_WALK_SCALE] = "Walk scale",
-    [UI_MENU_WALK_SCALE_DESC] = "The tilt the keyboard's sticks get while the walk key is held. Half is a walk, the "
-                                "full tilt a run.",
+    [UI_MENU_WALK_SCALE_DESC] = "How far the keyboard moves the sticks while you hold the walk key. At full Link "
+                                "runs, at half he walks.",
     [UI_MENU_FREECAM] = "Free camera",
-    [UI_MENU_FREECAM_DESC] = "Lets a combo or a key below detach the view from Link and fly it. Off by default: "
-        "with it off the game's camera code runs as shipped. Takes effect after a restart. "
-        "Game versions 1.2.1 and 1.4.3.",
+    [UI_MENU_FREECAM_DESC] = "Allows you to leave Link with the camera and fly around, with a key or button "
+                             "combination from below. While this is off, which is the default, the game's camera is "
+                             "untouched. Used after a restart. For game versions 1.2.1 and 1.4.3.",
     [UI_MENU_FREECAM_OFF_NOTE] = "Turn on Free camera under Camera, then restart",
     [UI_MENU_FREECAM_PAD] = "Free camera combo",
     [UI_MENU_FREECAM_PAD_DESC] = "Tap to start flying the camera. Tap again to lock the view where it is and play as Link; "
@@ -2229,11 +2285,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
         "does. The game does not see the combo's buttons while they are held together. Off by default.",
     [UI_MENU_GROUP_GAMEPLAY_TWEAKS] = "Gameplay tweaks",
     [UI_MENU_GAMEPLAY_TWEAKS_ENABLED] = "Gameplay tweaks",
-    [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Mouse wheel controls for Ultrahand rotation and distance, item and weapon switching, and smooth map zoom.",
+    [UI_MENU_GAMEPLAY_TWEAKS_ENABLED_DESC] = "Use the mouse wheel for more: switch weapons and items, zoom the map "
+                                             "smoothly, turn what Ultrahand holds, and move it nearer or further "
+                                             "away.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_ROTATE] = "Ultrahand wheel rotation",
     [UI_MENU_GAMEPLAY_ULTRAHAND_ROTATE_DESC] = "Turn objects held by Ultrahand directly with the mouse wheel.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS] = "Ultrahand C rotation axis",
-    [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS_DESC] = "Hold C while scrolling to turn held objects around the alternate axis.",
+    [UI_MENU_GAMEPLAY_ULTRAHAND_C_AXIS_DESC] = "With C held down, the wheel turns the object around its other axis.",
     [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY] = "Ultrahand rotation sensitivity",
     [UI_MENU_GAMEPLAY_ROTATION_SENSITIVITY_DESC] = "How fast the mouse wheel turns held objects.",
     [UI_MENU_GAMEPLAY_ULTRAHAND_DISTANCE] = "Ultrahand wheel distance",
@@ -2245,9 +2303,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY] = "Weapon wheel sensitivity",
     [UI_MENU_GAMEPLAY_WEAPON_SENSITIVITY_DESC] = "Scroll steps needed to advance to the next weapon.",
     [UI_MENU_GAMEPLAY_ITEM_WHEEL] = "Quick menu wheel selection",
-    [UI_MENU_GAMEPLAY_ITEM_WHEEL_DESC] = "Scroll mouse wheel to browse items while a quick-selection menu is open.",
+    [UI_MENU_GAMEPLAY_ITEM_WHEEL_DESC] = "In an open quick-selection menu, the mouse wheel goes through the items.",
     [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY] = "Quick menu wheel sensitivity",
-    [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY_DESC] = "Scroll steps needed to advance through items in quick-selection menus.",
+    [UI_MENU_GAMEPLAY_ITEM_SENSITIVITY_DESC] = "How far you turn the wheel for the next item in a quick-selection "
+                                               "menu.",
     [UI_MENU_GAMEPLAY_ITEM_AD] = "Quick menu A / D navigation",
     [UI_MENU_GAMEPLAY_ITEM_AD_DESC] = "Press A / D to navigate left and right in quick-selection menus.",
     [UI_MENU_GAMEPLAY_MAP_ZOOM] = "Smooth map zoom",
@@ -2255,11 +2314,13 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY] = "Map zoom sensitivity",
     [UI_MENU_GAMEPLAY_MAP_ZOOM_SENSITIVITY_DESC] = "How fast the mouse wheel zooms the map.",
     [UI_MENU_STICK_SENS] = "Stick camera speed",
-    [UI_MENU_STICK_SENS_DESC] = "Multiplies the game's own right-stick camera speed, top speed included, at each of the "
-                                "game's five camera sensitivities. The mouse keeps its own setting.",
+    [UI_MENU_STICK_SENS_DESC] = "Makes the camera turn faster or slower with the right stick, its highest speed as "
+                                "well. It works on top of the camera sensitivity (five steps) in the game's options. "
+                                "The mouse has a setting of its own.",
 
-    [UI_BINDS_HELP] = "Select a cell and press A or Enter, then the key, mouse button or controller button. Delete or "
-                      "X clears a cell. A key in use moves here; a controller button swaps with the one it replaces.",
+    [UI_BINDS_HELP] = "Choose a cell, press A or Enter, and then press the key, mouse button or controller button you "
+                      "want. X or Delete empties the cell. If a key is taken already, it moves to the new cell; a "
+                      "controller button trades places with the old one.",
     [UI_BINDS_COL_KEY1] = "Key 1", [UI_BINDS_COL_KEY2] = "Key 2", [UI_BINDS_COL_PAD] = "Controller",
     [UI_BINDS_GROUP_BUTTONS] = "Buttons", [UI_BINDS_GROUP_MOVE] = "Movement", [UI_BINDS_GROUP_CAMERA] = "Camera",
     [UI_BINDS_PRESS_KEY] = "Press a key or mouse button for %s",
@@ -2267,7 +2328,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_BINDS_CANCEL_HINT] = "Esc cancels, or wait %d s",
     [UI_BINDS_TAKEN] = "%s was taken from %s", [UI_BINDS_SWAPPED] = "%s swapped with %s",
     [UI_BINDS_RESET] = "Reset all buttons",
-    [UI_BINDS_RESET_DESC] = "Back to the default keys and controller buttons. The button layout above applies again: remapped controller buttons stay where you put them until this reset.",
+    [UI_BINDS_RESET_DESC] = "Restores all default keys and controller buttons. Controller buttons you moved ignore "
+                            "the button layout above; after this reset they follow it again.",
     [UI_BIND_A] = "A", [UI_BIND_B] = "B", [UI_BIND_X] = "X", [UI_BIND_Y] = "Y",
     [UI_BIND_LCLICK] = "Left stick click", [UI_BIND_RCLICK] = "Right stick click", [UI_BIND_L] = "L",
     [UI_BIND_R] = "R", [UI_BIND_ZL] = "ZL", [UI_BIND_ZR] = "ZR", [UI_BIND_PLUS] = "Plus", [UI_BIND_MINUS] = "Minus",
@@ -2283,12 +2345,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_BIND_DESC_R] = "Throw a weapon.", [UI_BIND_DESC_ZL] = "Shield, lock on.", [UI_BIND_DESC_ZR] = "Bow.",
     [UI_BIND_DESC_PLUS] = "Menu, inventory.", [UI_BIND_DESC_MINUS] = "Map.",
     [UI_BIND_DESC_DPAD] = "Quick-select.",
-    [UI_BIND_DESC_MOVE] = "Moves Link like the left stick. The controller's left stick always works too.",
-    [UI_BIND_DESC_CAMERA] = "Turns the camera like the right stick. The mouse and the controller's right stick always "
-                            "work too.",
+    [UI_BIND_DESC_MOVE] = "Walks and runs, like the left stick, which also keeps working on a controller.",
+    [UI_BIND_DESC_CAMERA] = "Looks around, like the right stick. The mouse and a controller's right stick also keep "
+                            "working.",
     [UI_BIND_SHAKE] = "Shake the camera stick",
-    [UI_BIND_DESC_SHAKE] = "Swings the right stick left and right for the game: detaches a fused part from what "
-                           "Ultrahand holds. Holding the key keeps shaking.",
+    [UI_BIND_DESC_SHAKE] = "Shakes what Ultrahand holds, so that a fused part comes off, by moving the right stick "
+                           "quickly from side to side. Goes on for as long as you hold the key.",
     [UI_KEY_SPACE] = "Space", [UI_KEY_TAB] = "Tab", [UI_KEY_LSHIFT] = "Left Shift", [UI_KEY_LCTRL] = "Left Ctrl",
     [UI_KEY_UP] = "Up arrow", [UI_KEY_DOWN] = "Down arrow", [UI_KEY_LEFT] = "Left arrow",
     [UI_KEY_RIGHT] = "Right arrow",
@@ -2375,8 +2437,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_MENU_LANG] = "Menu language", [UI_MENU_MENU_LANG_DESC] = "Language of this menu and the overlay.",
     [UI_MENU_MENU_LANG_AUTO] = "Automatic (from Windows)",
     [UI_MENU_DISCORD_RPC] = "Discord Rich Presence",
-    [UI_MENU_DISCORD_RPC_DESC] = "Shows \"Playing TotK Recomp\" with the play time in your Discord status while the "
-                                 "game runs. discord_app_id and discord_image in totk.ini choose the application.",
+    [UI_MENU_DISCORD_RPC_DESC] = "Your friends on Discord see \"Playing TotK Recomp\" and for how long, while the "
+                                 "game is open. To use another Discord application, set discord_app_id and "
+                                 "discord_image in totk.ini.",
     [UI_MENU_TAB_COMPANION] = "Companion",
     [UI_MENU_GROUP_COMPANION] = "Companion",
     [UI_MENU_COMPANION_OPEN] = "Open the Companion",
@@ -2463,7 +2526,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_UPDATE_NOTES_DESC] = "The changes of every release since the one you had, newest first. A or a click opens the latest release's page on GitHub; the mouse wheel scrolls this text.",
     [UI_MENU_UPDATE_DONE_TOAST] = "Game updated: What's new under Updates (F1, General) lists the changes",
 
-    [UI_MENU_ADV_WARNING] = "These settings are for testing and troubleshooting. Change them only when you know why.",
+    [UI_MENU_ADV_WARNING] = "For finding problems and trying things out. If you are not sure what a setting does, "
+                            "leave it.",
     [UI_MENU_GROUP_SCHED] = "Scheduling", [UI_MENU_GROUP_SHADERS] = "Shaders and pipelines",
     [UI_MENU_GROUP_TEXMEM] = "Textures and memory", [UI_MENU_GROUP_FIXES] = "Render fixes",
     [UI_MENU_GROUP_VULKAN] = "Vulkan", [UI_MENU_GROUP_DIAG] = "Diagnostics",
@@ -2471,18 +2535,25 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_ASYNC_PREEMPT_DESC] = "Lets a game thread interrupt another one on the same virtual core.",
     [UI_MENU_PREEMPT_OFF] = "Off", [UI_MENU_PREEMPT_ON] = "On", [UI_MENU_PREEMPT_INHERIT] = "Inheritance only",
     [UI_MENU_REPLAY_ASYNC] = "GPU frame prep on its own thread",
-    [UI_MENU_REPLAY_ASYNC_DESC] = "Prepares frames for the GPU on a separate thread instead of the game thread. Adds up to one frame of latency.",
+    [UI_MENU_REPLAY_ASYNC_DESC] = "Takes the work of preparing frames for the GPU off the game's thread and gives it "
+                                  "a thread of its own. Input can arrive up to one frame later.",
     [UI_MENU_REPLAY_WORKERS] = "GPU frame prep threads",
-    [UI_MENU_REPLAY_WORKERS_DESC] = "Records large frames for the GPU on several threads at once. Helps when the CPU limits the frame rate; needs 8 or more logical processors. Off records on one thread.",
+    [UI_MENU_REPLAY_WORKERS_DESC] = "Lets several threads prepare a large frame for the GPU together. This helps if "
+                                    "your CPU holds the frame rate back and has at least 8 logical processors. Off "
+                                    "uses a single thread.",
     [UI_MENU_REPLAY_WORKERS_NOW] = "now: %s",
     [UI_MENU_TIMER_1MS] = "1 ms Windows timer",
-    [UI_MENU_TIMER_1MS_DESC] = "Raises the system timer resolution to 1 ms for steadier frame pacing.",
+    [UI_MENU_TIMER_1MS_DESC] = "Asks the system for a timer that is exact to 1 ms, so that frames come more evenly.",
     [UI_MENU_SYNC_AHEAD] = "One frame ahead of the GPU",
-    [UI_MENU_SYNC_AHEAD_DESC] = "The game builds the next frame while the graphics card still draws the previous one. More frames per second, one frame more input delay.",
+    [UI_MENU_SYNC_AHEAD_DESC] = "The game does not wait for the graphics card to finish a frame before it works on "
+                                "the next. You get a higher frame rate, and your input arrives one frame later.",
     [UI_MENU_HOST_CHECKPOINT] = "Quick core hand-over",
-    [UI_MENU_HOST_CHECKPOINT_DESC] = "A game thread gives its virtual core to a more important one as soon as it leaves the port's own code, not at its next system call.",
+    [UI_MENU_HOST_CHECKPOINT_DESC] = "When a more important game thread is waiting, the running one hands over its "
+                                     "virtual core on its way out of the port's own code, and not only at its next "
+                                     "system call.",
     [UI_MENU_PIPE_WAIT] = "Waiting draw handling",
-    [UI_MENU_PIPE_WAIT_DESC] = "Default keeps the current scheduling with a reserved worker for waiting draws; Old (draw) uses the previous scheduling.",
+    [UI_MENU_PIPE_WAIT_DESC] = "Default: draws that wait have a worker reserved for them. Old (draw): the way it was "
+                               "planned before.",
     [UI_MENU_PIPE_WAIT_DEFAULT] = "Default", [UI_MENU_PIPE_WAIT_DRAW] = "Old (draw)",
     [UI_MENU_PIPE_SKIP] = "Draws skipped while a pipeline builds",
     [UI_MENU_PIPE_SKIP_DESC] = "Which draws are dropped instead of waiting for their pipeline.",
@@ -2491,13 +2562,15 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LIB_PREBUILD] = "Stage library prebuild",
     [UI_MENU_LIB_PREBUILD_DESC] = "Builds shader stage libraries ahead of time in the background.",
     [UI_MENU_LIB_PREBUILD_THREADS] = "Stage library prebuild threads",
-    [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "Threads used for the prebuild; Automatic picks a number from your CPU.",
+    [UI_MENU_LIB_PREBUILD_THREADS_DESC] = "How many threads do this work. Automatic decides by your CPU.",
     [UI_MENU_PIPE_PREBUILD] = "Pipeline prebuild",
     [UI_MENU_PIPE_PREBUILD_DESC] = "Builds known pipelines ahead of time.",
     [UI_MENU_PREWARM_XLATE] = "Translator prewarm",
-    [UI_MENU_PREWARM_XLATE_DESC] = "Threads that translate known shaders at start; Automatic takes half the CPU threads, at most 16.",
+    [UI_MENU_PREWARM_XLATE_DESC] = "How many threads translate the shaders the port already knows when the game "
+                                   "starts. Automatic: half of your CPU's threads, 16 at most.",
     [UI_MENU_GPL] = "Graphics pipeline library",
-    [UI_MENU_GPL_DESC] = "Uses the Vulkan pipeline library extension; turn off if your driver misbehaves with it.",
+    [UI_MENU_GPL_DESC] = "Builds pipelines from parts, with Vulkan's pipeline library extension. Switch it off if "
+                         "your driver has trouble with that.",
     [UI_MENU_ASTC] = "ASTC texture decoding",
     [UI_MENU_ASTC_DESC] = "Where the game's compressed ASTC textures are decoded. Automatic: by the GPU itself when "
                           "it reads ASTC, else by a GPU shader. GPU shader: always the shader. Native: like "
@@ -2511,12 +2584,23 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                             "also checks the copies against the game's memory, for testing.",
     [UI_MENU_MEMORY_AUTO] = "Automatic", [UI_MENU_MEMORY_IMPORT] = "Import", [UI_MENU_MEMORY_MIRROR] = "Mirror",
     [UI_MENU_MEMORY_VERIFY] = "Verify",
-    [UI_MENU_TEX_ALIAS] = "Texture aliasing", [UI_MENU_TEX_ALIAS_DESC] = "A new texture created over a live texture's memory starts with that content instead of empty.",
-    [UI_MENU_TEX_VRAM_PRESSURE] = "Texture memory limit", [UI_MENU_TEX_VRAM_PRESSURE_DESC] = "Percent of video memory above which textures the game released are dropped (they come back from storage when used again). 0 keeps them.",
-    [UI_MENU_ASTC_BC] = "Compress ASTC to BC3", [UI_MENU_ASTC_BC_DESC] = "With the GPU decoder: re-encodes decoded ASTC textures to BC3, a quarter of the video memory. Textures look slightly blockier. Auto: on for GPUs with 4 GB of video memory or less.",
-    [UI_MENU_LOD_GUARD] = "LOD guard", [UI_MENU_LOD_GUARD_DESC] = "Prevents objects flashing in the wrong place or a flat far field for a frame, by waiting for the game to finish rewriting level-of-detail data before the GPU reads it.",
+    [UI_MENU_TEX_ALIAS] = "Texture aliasing", [UI_MENU_TEX_ALIAS_DESC] = "When the game makes a texture in memory that "
+                                                                         "another one still uses, the new one begins with "
+                                                                         "what is there, not empty.",
+    [UI_MENU_TEX_VRAM_PRESSURE] = "Texture memory limit", [UI_MENU_TEX_VRAM_PRESSURE_DESC] = "When video memory is fuller than this, textures "
+                                                                                             "the game has let go of are removed; they are "
+                                                                                             "loaded again if needed. 0 never removes them.",
+    [UI_MENU_ASTC_BC] = "Compress ASTC to BC3", [UI_MENU_ASTC_BC_DESC] = "Packs textures from the GPU decoder again as "
+                                                                         "BC3, so they take a quarter of the video memory "
+                                                                         "and look a bit blockier. Auto turns this on if "
+                                                                         "the GPU has 4 GB or less.",
+    [UI_MENU_LOD_GUARD] = "LOD guard", [UI_MENU_LOD_GUARD_DESC] = "Makes the GPU wait until the game has finished "
+                                                                  "updating its level-of-detail data. Without it, "
+                                                                  "things can flash in a wrong place or the distance "
+                                                                  "can look flat for one frame.",
     [UI_MENU_FIX_C0] = "Constant buffer fix",
-    [UI_MENU_FIX_C0_DESC] = "Fills the driver-reserved constant bank c0 (storage sizes, dispatch size, point size, base instance) instead of reading zeros.",
+    [UI_MENU_FIX_C0_DESC] = "Shaders can ask the driver for a few values in constant bank c0: point size, base "
+                            "instance, dispatch size and storage sizes. On gives the real values, off gives zeros.",
     [UI_MENU_FIX_ZERO] = "Zero new GPU memory",
     [UI_MENU_FIX_ZERO_DESC] = "New GPU memory pools start zero-filled, as Switch memory does.",
     [UI_MENU_DLAA_EFFECTS_AFTER] = "Particles after DLAA",
@@ -2527,10 +2611,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                         "clean. Off: DLSS also processes the particles. Native mode only; the other "
                                         "modes always process them. Applies at once.",
     [UI_MENU_DLSS_FIXED_EXPOSURE] = "Fixed DLSS exposure",
-    [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS takes the brightness of the game's picture as it is instead of "
-                                         "estimating the exposure from each frame: in dark scenes (the Depths) large "
-                                         "fogged areas no longer turn darker or lighter for a frame while the camera "
-                                         "moves. Off: DLSS estimates the exposure itself, as before. Applies at once.",
+    [UI_MENU_DLSS_FIXED_EXPOSURE_DESC] = "DLSS normally guesses the exposure of every frame. In dark places such as "
+                                         "the Depths, wide foggy areas could then flash brighter or darker while the "
+                                         "camera moves. On, it uses the game's brightness without guessing. Off, it "
+                                         "guesses again. Works right away.",
     [UI_MENU_SHADER_MEMO] = "Shader memo",
     [UI_MENU_SHADER_MEMO_DESC] = "Saves CPU time per draw: the shaders a draw uses are remembered until the game "
                                  "changes them. Turn it off only to test whether it causes a graphics problem.",
@@ -2542,16 +2626,17 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                    "ahead (Vulkan descriptor templates). Turn it off only to test whether it causes a "
                                    "graphics problem.",
     [UI_MENU_SPLIT_DRAWS] = "Early GPU submission",
-    [UI_MENU_SPLIT_DRAWS_DESC] = "Submits GPU work in parts every N draws between passes so the GPU starts earlier; 0 turns it off.",
+    [UI_MENU_SPLIT_DRAWS_DESC] = "Sends the GPU its work in pieces of about this many draws, cut between passes, so "
+                                 "that it can begin sooner. 0 sends it all at once.",
     [UI_MENU_VK_VALIDATION] = "Validation layer",
     [UI_MENU_VK_VALIDATION_DESC] = "Checks every Vulkan call and slows the game down a lot.",
     [UI_MENU_VK_VALIDATION_MISSING] = "The validation layer is not installed.",
     [UI_MENU_VK_DYN_VERTEX] = "Dynamic vertex state",
-    [UI_MENU_VK_DYN_VERTEX_DESC] = "Forces dynamic vertex input on or off; the default depends on the GPU.",
+    [UI_MENU_VK_DYN_VERTEX_DESC] = "Dynamic vertex input always on or always off. If you leave it, your GPU decides.",
     [UI_MENU_VK_DYN_A2C] = "Dynamic alpha to coverage",
-    [UI_MENU_VK_DYN_A2C_DESC] = "Forces dynamic alpha to coverage on or off. Default: off on AMD's driver for RDNA 2 and "
-                                "older, which draws characters black with it, and on Intel's Windows driver for "
-                                "integrated GPUs, which draws colored noise on foliage; on elsewhere.",
+    [UI_MENU_VK_DYN_A2C_DESC] = "Dynamic alpha to coverage always on or always off. If you leave it, it is on, except "
+                                "where a driver draws it wrong: AMD's for RDNA 2 and older (black characters) and "
+                                "Intel's on Windows for integrated GPUs (colored noise on leaves).",
     [UI_MENU_VK_SUBGROUP_PIN] = "Pin subgroup size",
     [UI_MENU_VK_SUBGROUP_PIN_DESC] = "Runs the shaders 32 lanes wide, the width of the Switch's GPU, where the driver "
                                      "allows it. Off runs them at your GPU's own width. Leave it on unless you are "
@@ -2564,7 +2649,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_FLIGHT_SPIKE_MS] = "Freeze threshold (ms)",
     [UI_MENU_FLIGHT_SPIKE_MS_DESC] = "Frame time that counts as a freeze.",
     [UI_MENU_PASS_CRUMBS] = "GPU pass marks",
-    [UI_MENU_PASS_CRUMBS_DESC] = "After a GPU crash, the log names the render pass that was running. Automatic: AMD only. On: also NVIDIA, at a small cost.",
+    [UI_MENU_PASS_CRUMBS_DESC] = "Writes to the log which render pass the GPU was in when it crashed. Automatic does "
+                                 "this on AMD only; On also does it on NVIDIA and costs a little speed.",
     [UI_MENU_INPUT_RECORD] = "Input recording",
     [UI_MENU_INPUT_RECORD_DESC] = "Writes your inputs to a file for bug reports.",
     [UI_MENU_OPEN_LOG] = "Open log folder", [UI_MENU_OPEN_LOG_DESC] = "Shows the folder with the log files.",
@@ -2612,10 +2698,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                         "between them stays green. You can no longer tell them from real parts, and they "
                                         "still vanish like Zonaite copies. "
                                         "Applies to the next thing you build. Off by default. Game versions 1.2.1 and 1.4.3.",
-    [UI_MENU_CHEATS_NONE] = "No cheats for this game version. A mod's cheats are an Atmosphere cheat file in its "
-                            "cheats folder, named after the game's build: mods\\<mod>\\cheats\\%s. Restart the game to "
-                            "read them. For cheats that change the game's code, the game rebuilds itself at start (a "
-                            "few minutes).",
+    [UI_MENU_CHEATS_NONE] = "There are no cheats for your game version. Cheats come with mods, as an Atmosphere cheat "
+                            "file named after the game's build: mods\\<mod>\\cheats\\%s. They are read when the game "
+                            "starts. If a cheat changes the game's code, the game is built again at that start, "
+                            "which takes a few minutes.",
     [UI_MENU_CHEATS_MOD] = "%s: %d cheats",
     [UI_MENU_CHEAT_CODE_DESC] = "Changes the game's code. Switches at once.",
     [UI_MENU_CHEAT_KEY_DESC] = "Changes the game's code while you hold %s. Switches at once.",
@@ -2623,11 +2709,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CHEAT_MASTER] = "always on",
     [UI_MENU_CHEAT_MASTER_DESC] = "The file's master code: it is always on.",
     [UI_MENU_CHEAT_RESTORE] = "not needed",
-    [UI_MENU_CHEAT_RESTORE_DESC] = "It only writes the game's own code back. Switching a cheat off already does that.",
+    [UI_MENU_CHEAT_RESTORE_DESC] = "You do not need this one: it puts the game's own code back, which also happens "
+                                   "when you switch a cheat off.",
     [UI_MENU_CHEAT_REBUILD] = "after the rebuild",
-    [UI_MENU_CHEAT_REBUILD_DESC] = "This cheat changes the game's code and is new or edited since the game was built. "
-                                   "The game builds it in when it starts next (a few minutes), or use Rebuild the game "
-                                   "now.",
+    [UI_MENU_CHEAT_REBUILD_DESC] = "This cheat changes the game's code, and the game was built before you added or "
+                                   "edited it. It is built in at the next start (a few minutes), or now with Rebuild "
+                                   "the game now.",
     [UI_MENU_CHEAT_UNSUPPORTED] = "not supported",
     [UI_MENU_CHEAT_UNSUPPORTED_DESC] = "This cheat cannot be used with this version of the game:",
     [UI_LW_STAGE_START] = "Getting ready",
@@ -2637,7 +2724,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_LW_STAGE_PIPELINES] = "Building pipelines",
     [UI_LW_STAGE_GAME] = "Starting the game",
     [UI_LW_FAILED] = "The game stopped",
-    [UI_LW_FAILED_HINT] = "The log below says why. Copy it for a bug report, then close this window.",
+    [UI_LW_FAILED_HINT] = "You find the reason in the log below. Copy it if you want to report the problem, and close "
+                          "this window.",
     [UI_LW_VERSION] = "v%s · game %s",
     [UI_LW_COUNT] = "%s of %s",
     [UI_LW_LEFT_ITEMS] = "%s left",
@@ -2656,32 +2744,32 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_LW_CLOSE] = "Close and quit the game",
     [UI_LW_THOUSANDS] = ",",
     [UI_MENU_CHEATS_REBUILD] = "Rebuild the game now",
-    [UI_MENU_CHEATS_REBUILD_DESC] = "Some cheats change the game's code and are not built into it: they are new or "
-                                    "edited, or their last rebuild failed or was canceled. Closes the game; the setup "
-                                    "builds them in (a few minutes) and starts the game again. Progress since your "
-                                    "last save is lost.",
-    [UI_MENU_MODS_EXEFS_UNSUPPORTED] = "This mod patches the game code (exefs) in a way the port cannot apply, so the "
-                                       "whole mod stays off. Its switch \"Use ... without its code\" below uses the "
-                                       "rest of it. %s",
+    [UI_MENU_CHEATS_REBUILD_DESC] = "There are cheats that change the game's code but are not part of it yet: you "
+                                    "added or edited them, or the last rebuild was canceled or failed. This closes "
+                                    "the game, lets the setup build them in (a few minutes) and opens the game again. "
+                                    "You lose what you did since your last save.",
+    [UI_MENU_MODS_EXEFS_UNSUPPORTED] = "The port cannot apply this mod's changes to the game's code (exefs), so all "
+                                       "of the mod is off. To use the rest of it, turn on \"Use ... without its "
+                                       "code\" below. %s",
     [UI_MENU_MODS_EXEFS_OTHER] = "Its code patches (exefs) are made for another game version.",
     [UI_MENU_MODS_EXEFS_ON] = "Code patches in use: %d files.",
-    [UI_MENU_MODS_REPLACES_BUILTIN] = "Code patches in use: %d files. They replace the port's own patch %s, which "
-                                      "stays off while this mod is on.",
-    [UI_MENU_MODS_CODE_SKIPPED] = "Its own game code (%s) does not load: the rest of the mod is used. Switch the mod "
-                                  "off if the game misbehaves with it.",
+    [UI_MENU_MODS_REPLACES_BUILTIN] = "%d files with code patches are in use. As long as this mod is on, they take "
+                                      "the place of the port's own patch %s.",
+    [UI_MENU_MODS_CODE_SKIPPED] = "The mod is used without its own game code (%s), which the port does not load. If "
+                                  "the game acts strangely, switch the mod off.",
     [UI_MENU_MODS_PLUGIN_ON] = "Its plugin runs: %d hooks into the game code.",
     [UI_MENU_MODS_PLUGIN_REFUSED] = "Its plugin %s cannot run in the port: %s.",
-    [UI_MENU_MODS_PLUGIN_STAYS_OFF] = "The whole mod stays off. Its switch \"Use ... without its code\" below uses the "
-                                      "rest of it.",
-    [UI_MENU_MODS_PLUGIN_OFF] = "Its plugin stays off this time: it started differently from the build (%s). The game "
-                                "rebuilds it at the next start.",
+    [UI_MENU_MODS_PLUGIN_STAYS_OFF] = "All of the mod is off. To use the rest of it, turn on \"Use ... without its "
+                                      "code\" below.",
+    [UI_MENU_MODS_PLUGIN_OFF] = "The plugin did not start the way it did in the build (%s), so it is off until the "
+                                "game has been built again, at the next start.",
     [UI_MENU_MODS_WITHOUT_CODE] = "Use %s without its code",
-    [UI_MENU_MODS_WITHOUT_CODE_DESC] = "The mod above brings code the port cannot run: its own game code (a subsdk "
-                                       "plugin or a replaced main) or code patches (exefs) the port cannot apply. Off: "
-                                       "the whole mod stays off. On: that code is left out and the rest of the mod is "
-                                       "used: its RomFS files, cheats and the code patches that work. Its files may "
-                                       "expect the missing code; switch it off again if the game misbehaves. Applies "
-                                       "at the next start.",
+    [UI_MENU_MODS_WITHOUT_CODE_DESC] = "The mod above comes with code the port cannot use: a subsdk plugin, a "
+                                       "replaced main, or code patches (exefs) that do not fit. Off: nothing of the "
+                                       "mod is used. On: everything else in it is used, such as its RomFS files, its "
+                                       "cheats and the code patches that do fit. Those files may count on the code "
+                                       "that is missing, so switch this off if the game acts strangely. Used from the "
+                                       "next start.",
     [UI_MENU_MODS_WITHOUT_CODE_ALL] = "On for every mod: mods_without_code = 1 in totk.ini.",
     [UI_MENU_MODS_PATCH] = "Patch: %s",
     [UI_MENU_MODS_PATCH_DESC] = "A fix the setup made from your own copy of the mod above. It loads directly above that "
@@ -2719,13 +2807,15 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                    "(Graphics, Cel shading). It is used only when the game starts with Cel shading off, so "
                                    "switching Cel shading takes it in or out at the next start.",
     [UI_MENU_CEL_SHADING_PATCH_RESTART] = "ZGW's Zelda changes apply after restart",
-    [UI_MENU_MODS_EXEFS_SKIPPED] = "%u of its code patch files (exefs) cannot be applied and are left out: the rest of "
-                                   "the mod is used. %s",
+    [UI_MENU_MODS_EXEFS_SKIPPED] = "%u of its files with code patches (exefs) do not work here. The mod is used "
+                                   "without them. %s",
     [UI_MENU_MODS_OVERRIDES_FILES] = "%u of its files replace those of %s, which is lower in the list.",
-    [UI_MENU_MODS_DATA_OVERRIDDEN] = "%u bytes of its game data changes come from %s, which is higher in the list.",
-    [UI_MENU_MODS_OVERRIDES_DATA] = "%u bytes of its game data changes replace those of %s, which is lower in the "
-                                    "list.",
-    [UI_MENU_MODS_CODE_OVERRIDDEN] = "%u of its code patch sites are overridden by %s, which is higher in the list.",
+    [UI_MENU_MODS_DATA_OVERRIDDEN] = "%u bytes of what it changes in the game data are taken from %s instead, because "
+                                     "that mod is higher in the list.",
+    [UI_MENU_MODS_OVERRIDES_DATA] = "%u bytes of what it changes in the game data are used instead of those from %s, "
+                                    "because that mod is lower in the list.",
+    [UI_MENU_MODS_CODE_OVERRIDDEN] = "At %u places in the code the patches of %s are used instead, because that mod "
+                                     "is higher in the list.",
     [UI_MENU_MODS_OVERRIDES_CODE] = "It overrides %u code patch sites of %s, which is lower in the list.",
     [UI_MENU_NATIVE_GROUP] = "Native cheats",
     [UI_MENU_NATIVE_UNAVAILABLE] = "not in this build",
