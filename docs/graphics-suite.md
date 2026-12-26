@@ -602,8 +602,14 @@ is too coarse for.
   of the three shows as **Custom**. `rt_preset` in `totk.ini` is the menu's record of the level: the game reads the
   settings themselves (`vk_hwrt_preset_apply` and `vk_hwrt_preset_current` in `runtime/vk_hwrt.c`).
 - `hwrt = rtao | shadows | both`. Ray tracing is set up when the game starts, so turning it on from off needs a
-  restart; started with it on, the four values of `hwrt` and every level switch at once, and `off` idles it. The
-  strength, softness and shadow reach are live.
+  restart; started with it on, the four values of `hwrt` and every level switch at once. The strength, softness and
+  shadow reach are live.
+- **Memory:** ray tracing takes about 480 MiB of graphics memory at its first use, whatever the level. `off` gives it
+  back after 90 frames, and turning it on again in the same run sets it up anew (`free_when_off` in
+  `runtime/vk_hwrt.c`). When the system gives the game less than 6 GiB of graphics memory, or the full size would leave
+  less than 512 MiB of it, the buffers are smaller, about 290 MiB: room for 786,432 instead of 1,572,864 captured
+  triangles, and nine static cells instead of twelve. In the largest views the ground farthest away then casts nothing.
+  The log says which size a run has. `TOTK_VRAM_LIMIT_MIB` tries it on a large card.
 - **On:** the **Lighting** tab (Hardware ray tracing); keys `rt_preset`, `hwrt`, `hwrt_strength`, `hwrt_softness`,
   `hwrt_sky` (0..100, default **60**, live), `rtgi` (0..300, default **0**, live), `hwrt_chars` (default **0**, live), `hwrt_lights` (default **1**,
   live), `rt_static_cache`, plus the ini-only `hwrt_debug`, `rt_alpha_test`, `rt_alpha_cut`, `rt_mv`,

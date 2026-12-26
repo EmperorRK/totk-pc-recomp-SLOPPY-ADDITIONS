@@ -92,6 +92,9 @@ The latest setup includes the features below. Each dated entry records what chan
 - **Ray-traced ambient light (new):** a slider under Ray tracing on the Lighting tab (`rt_ambient`) takes the light in the
   shade from what surrounds the place instead of one colour, for the world and for characters. It is off by default and
   in no preset, because cards with 8 GB can already run short of memory with ray tracing on.
+- **Ray tracing uses less graphics memory:** turning it off in the menu now gives its memory (about 480 MB) back a
+  moment later; before, that took a restart. On a card with little memory to spare it uses smaller buffers, about
+  290 MB, so there is more left for textures. In the largest views, far ground may then cast no ray-traced shadow.
 - **Placed lights, much more of them:** up to 32 lights instead of four, on a page of their own (*F1 › Graphics › Placed
   lights*). Pick any colour in a colour field or as #RRGGBB (`world_light_color`; the old names still work), and change a
   light that is already placed while you watch: its colour, brightness (5 to 1000 %), reach (1 to 100 m) and place.
