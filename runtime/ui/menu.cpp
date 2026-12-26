@@ -1230,7 +1230,7 @@ static void folders_retry(const char *id, int need) {
 // tablets (Surface, Framework), the 4:3 screens of CRT monitors and iPads and the 19.5:9 and 20:9 screens of phones a
 // game is streamed to (the camera and the HUD follow another shape, resolution.c res_init; the installer lays the HUD
 // out for each, installer/screens.py ASPECT_SIZES), and the current value when it is another size: any shape from 4:3
-// to 32:9 gets a layout of its own (cfg.c cfg_shape_size).
+// to 32:9 gets a layout of its own (cfg_device.c cfg_shape_size).
 static void row_output_res(void) {
     static const char *const vals[] = {"1280x720", "1600x900", "1920x1080", "2560x1440", "3200x1800", "3840x2160",
                                        "2560x1080", "3440x1440", "3840x1600", "5120x2160", "3840x1080", "5120x1440", "7680x2160",
@@ -1547,7 +1547,7 @@ static void ask_popup(const char *id) {
 }
 static void hotkey_summary(const char *pad_setting, const char *key_setting, char *out, size_t cap);
 
-// Recommended for this PC (cfg.c cfg_recommended_preset): the row names the profile, its description lists the
+// Recommended for this PC (cfg_device.c cfg_recommended_preset): the row names the profile, its description lists the
 // values it would change before anything is applied, and applying it says whether totk.ini took them.
 static void row_device_preset(void) {
     int mw = 0, mh = 0;
@@ -1587,7 +1587,7 @@ static void tab_display(float scale) {
     static const UiTextId window_mode[] = {UI_MENU_WM_WINDOWED, UI_MENU_WM_BORDERLESS, UI_MENU_WM_EXCLUSIVE};
     opt_choice("TOTK_FULLSCREEN", UI_MENU_WINDOW_MODE, window_mode, 3, UI_MENU_WINDOW_MODE_DESC, window_mode_note());
     row_window_size();
-    // in cfg.c's value order (mailbox|fifo|immediate|adaptive): opt_choice pairs names and values by position
+    // in cfg_table.c's value order (mailbox|fifo|immediate|adaptive): opt_choice pairs names and values by position
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE,
                                        UI_MENU_PRESENT_ADAPTIVE};
     opt_choice("TOTK_VK_PRESENT", UI_MENU_PRESENT, present, 4, UI_MENU_PRESENT_DESC, present_note());
@@ -1691,7 +1691,7 @@ static void rows_upscaling(void) {
         opt_slider("TOTK_FSR_SHARPNESS", UI_MENU_FSR_SHARPNESS, 0, 100, UI_MENU_FSR_SHARPNESS_DESC, 5, "%.0f %%");
     if (!strcmp(engine, "dlss")) {   // DLSS's model, its characters' mask and its other switches (FSR has none)
         static const UiTextId preset[] = {UI_MENU_DLSS_PRESET_DEFAULT, UI_MENU_DLSS_PRESET_K, UI_MENU_DLSS_PRESET_J,
-                                          UI_MENU_DLSS_PRESET_M, UI_MENU_DLSS_PRESET_L};   // cfg.c's order
+                                          UI_MENU_DLSS_PRESET_M, UI_MENU_DLSS_PRESET_L};   // cfg_table.c's order
         opt_choice("TOTK_DLSS_PRESET", UI_MENU_DLSS_PRESET, preset, 5, UI_MENU_DLSS_PRESET_DESC);
         static const UiTextId chars[] = {UI_MENU_DLSS_CHARS_OFF, UI_MENU_DLSS_CHARS_LIGHT, UI_MENU_DLSS_CHARS_MEDIUM,
                                          UI_MENU_DLSS_CHARS_FULL};
@@ -4368,7 +4368,7 @@ static void reset_all(void) {
     static const char *const keep[] = {"DREAM_HOME"};
     int metas = 0;
     while (cfg_meta_at(metas)) metas++;
-    // cfg.c's whole table, however long, then the Controls tab's bindings
+    // cfg_table.c's whole table, however long, then the Controls tab's bindings
     const char **keys = (const char **)malloc(sizeof *keys * (size_t)(metas + ACTION_COUNT));
     if (!keys) return;
     int n = 0;
@@ -5093,7 +5093,7 @@ static void tab_qol(float scale) {
     opt_end();
 }
 
-// Inventory+: every inventory option on one page under one switch (TOTK_INVENTORY_PLUS; cfg.c INVENTORY_MEMBERS reads
+// Inventory+: every inventory option on one page under one switch (TOTK_INVENTORY_PLUS; cfg.c INVENTORY reads
 // them as off while it is off). The rows keep their own settings, so totk.ini files from before the page still apply.
 static void tab_inventory(float scale) {
     opt_begin("##inventory", scale);

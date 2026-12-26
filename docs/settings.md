@@ -12,7 +12,7 @@
 
 Many rows below are developer tools that only act together with another setting or a command-line mode (for example a trace mode or the DLSS path). The row says so where the code does. The rows come from reading the code, and most effects have not been checked in a run.
 
-`tests/settings_doc_check.py` fails when a name in `known[]` (`runtime/cfg.c`) is described neither here nor in `totk.ini.example`, or when a default here differs from the code.
+`tests/settings_doc_check.py` fails when a name in `runtime/cfg_table.c` is described neither here nor in `totk.ini.example`, or when a default here differs from the code.
 
 ## Clothing
 
@@ -856,9 +856,9 @@ offsets below are the ones that version's patch table patches.
 | `cheat_arrow_materials` (default `0`) | Patch set `native_arrow_materials`, 1.2.1 main+0x1736C68, main+0x17370B4, main+0x16CE76C and main+0x16CE8DC (1.4.3 main+0x1D1FA58, main+0x1D1FFD4 and main+0x1C95A2C): the call that takes the material as it goes on the arrow does not run, and the calls that give it back when it comes off unused skip that same one. | `1`: materials put on arrows are not used up, also with `auto_attach`; at least one must be in the pouch; `0`: one per arrow. | Safe |
 | `cheat_attack_speed` (default `0`) | Patch sets `native_attack_speed_1_5` and `native_attack_speed_2`, 1.2.1 main+0x62E868 (1.4.3 main+0x41CA28). | `1.5` or `2` multiplies melee attack speed; `0` restores normal speed. | Safe |
 | `cheat_day_length` (default `0`) | Patch set `native_day_length`, 1.2.1 main+0xB3920C (1.4.3 main+0x68C15C): the clock's step, which follows the frame time, times the float at +0x100 of the patch page (runtime/native_cheats.c). | `2`/`3`/`4` makes days that many times longer; `1/2`, `1/5`, `1/10` and `1/30` make them that much shorter, so at `1/30` a day passes in 48 seconds; `0` restores the normal day. | Caution |
-| `cheat_climb_speed` | A name of 1.8.0 and older, read as `speed_climb = 2.5` (`migrate_speeds` in runtime/cfg.c). | Use the new name. | Safe |
-| `cheat_swim_speed` | A name of 1.8.0 and older, read as `speed_swim = 3` (`migrate_speeds` in runtime/cfg.c). | Use the new name. | Safe |
-| `cheat_glider` | A name of 1.8.0 and older, read as `speed_glider`: `1.5`, `2` and `3` were the length of a step, so `4.3`, `5.7` and `8.6` times the speed (`migrate_speeds` in runtime/cfg.c). | Use the new name. | Safe |
+| `cheat_climb_speed` | A name of 1.8.0 and older, read as `speed_climb = 2.5` (`moved` in runtime/cfg.c). | Use the new name. | Safe |
+| `cheat_swim_speed` | A name of 1.8.0 and older, read as `speed_swim = 3` (`moved` in runtime/cfg.c). | Use the new name. | Safe |
+| `cheat_glider` | A name of 1.8.0 and older, read as `speed_glider`: `1.5`, `2` and `3` were the length of a step, so `4.3`, `5.7` and `8.6` times the speed (`moved` in runtime/cfg.c). | Use the new name. | Safe |
 | `speed_run` (default `1`) | runtime/movement.c, patch set `move_speed`: the factor Link's animations play at, and with it the way they carry him, 1.2.1 main+0x65AFB0 and 0x65B084 (1.4.3 main+0x47F4C0 and 0x47F57C), while he sprints. | `0.25`-`5` times the game's speed; `1` runs the game's own code. | Safe |
 | `speed_walk` (default `1`) | runtime/movement.c, patch set `move_speed`: the factor Link's animations play at, and with it the way they carry him, 1.2.1 main+0x65AFB0 and 0x65B084 (1.4.3 main+0x47F4C0 and 0x47F57C), while he moves on foot without sprinting. | `0.25`-`5` times the game's speed; `1` runs the game's own code. | Safe |
 | `speed_climb` (default `1`) | runtime/movement.c, patch set `move_speed`: the factor Link's animations play at, and with it the way they carry him, 1.2.1 main+0x65AFB0 and 0x65B084 (1.4.3 main+0x47F4C0 and 0x47F57C), on walls and ladders. Up to 1.8.0 this was `cheat_climb_speed`; its `1` in an older `totk.ini` is read as `2.5`, what it did. | `0.25`-`5` times the game's speed; `1` runs the game's own code. | Safe |

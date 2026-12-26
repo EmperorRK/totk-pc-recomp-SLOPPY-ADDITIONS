@@ -54,7 +54,7 @@ static const char *const setting_names[SCENERY_COUNT] = {
 
 const char *scenery_setting_name(int s) { return s >= 0 && s < SCENERY_COUNT ? setting_names[s] : NULL; }
 
-// Each percent's range; the menu and cfg.c use the same bounds. INDOOR_FOG, CLOUD_HIGH and SKY_BIOMES are switches
+// Each percent's range; the menu and cfg_table.c use the same bounds. INDOOR_FOG, CLOUD_HIGH and SKY_BIOMES are switches
 // (0 or 1).
 static const float lo[SCENERY_COUNT] = {
     [SCENERY_SKY_FOG] = 25, [SCENERY_CAVE_FOG] = 0, [SCENERY_INDOOR_FOG] = 0,

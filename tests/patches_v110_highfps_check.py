@@ -66,7 +66,7 @@ def extract_function(text, name):
 
 def gating_check(work, table):
     # Compile the real patches.c and frame_step_init/step_store; stub only config and platform memory boundaries.
-    cfg = (ROOT / 'runtime' / 'cfg.c').read_text(encoding='utf-8')
+    cfg = (ROOT / 'runtime' / 'cfg_table.c').read_text(encoding='utf-8')
     for key in ('CLIMB_FIX', 'HIGHFPS_FIX', 'REALTIME'):
         assert '{"' + key + '", "1", "0|1"' in cfg, key
     source = (ROOT / 'runtime' / 'patches.c').read_text(encoding='utf-8')

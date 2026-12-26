@@ -31,7 +31,7 @@
 - [ ] Repro before the fix and the same repro after, side by side.
 - [ ] Lifter or CPU headers: differential tests against Unicorn; `jumptables_check.py` 0 disagreements.
 - [ ] Runtime: `--selftest` and the four probes pass.
-- [ ] Settings: `--probe-cfg` and `tests\settings_doc_check.py`. Prompts: `romfs_prompts_test.py`, overlay generated
+- [ ] Settings: `tests\settings_test.py`, `--probe-cfg` and `tests\settings_doc_check.py`. Prompts: `romfs_prompts_test.py`, overlay generated
       for a game check.
 - [ ] Frame path: whole heavy-scene runs off/on, two each at least, by game time, quiet machine, warm cache prepared
       in that build dir. No fps loss, zero new slow frames.

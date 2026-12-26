@@ -43,7 +43,7 @@ static struct {
                                    // (green) and the roughness (blue)
 } P = {.seen = ~0u};
 
-// TOTK_WATER_TINT_COLOR's colours (linear light), in the order of cfg.c's list
+// TOTK_WATER_TINT_COLOR's colours (linear light), in the order of cfg_table.c's list
 static const struct { const char *name; float rgb[3]; } TINTS[] = {
     {"turquoise", {0.06f, 0.62f, 0.60f}}, {"blue", {0.03f, 0.22f, 0.70f}},   {"green", {0.07f, 0.45f, 0.17f}},
     {"brown", {0.36f, 0.23f, 0.09f}},     {"violet", {0.32f, 0.12f, 0.66f}}, {"red", {0.62f, 0.05f, 0.04f}},

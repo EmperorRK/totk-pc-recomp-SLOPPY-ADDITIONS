@@ -71,7 +71,7 @@ int world_env_supported(void) { return game() != 0; }
 
 static int valid(uint64_t p) { return p >= 0x1000000 && p < 0x8000000000ull && !(p & 3) && mem_guest_readable(p, 8); }
 
-// The setting values, in cfg.c's order. "game" leaves the game in charge; "hold" stops the clock where it is.
+// The setting values, in cfg_table.c's order. "game" leaves the game in charge; "hold" stops the clock where it is.
 static const char *const WEATHERS[] = {"clear", "cloudy", "rain", "heavy_rain", "snow", "heavy_snow", "thunderstorm",
                                        "thunder_rain", "sunshower"};
 enum { TIME_GAME = -2, TIME_HOLD = -1, WEATHER_GAME = -1, CLIMATE_GAME = -1 };

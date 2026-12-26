@@ -24,6 +24,9 @@ static int index_of(const char *name) {
 }
 static const CfgMeta *cfg_meta(const char *name) { return &metadata[index_of(name)]; }
 static const char *cfg_value(const char *name) { return values[index_of(name)]; }
+static const char *cfg_own_value(const char *name) { return cfg_value(name); }
+static const char *cfg_stored(const char *name) { return cfg_value(name); }
+static int cfg_overlaid(const char *name) { return !name; }
 static unsigned cfg_version(void) { return version; }
 NUMERIC_READERS
 COLOR_READER
@@ -58,7 +61,7 @@ def main():
     args = parser.parse_args()
     cfg = (ROOT / 'runtime/cfg.c').read_text()
     color = (ROOT / 'runtime/vk_color.c').read_text()
-    numeric = cfg[cfg.index('static double default_number('):cfg.index('int cfg_bool(')]
+    numeric = cfg[cfg.index('static double as_double('):cfg.index('static int as_bool(')]
     reader = color[color.index('static int adjusting('):color.index('static void barrier(')]
     code = HARNESS.replace('NUMERIC_READERS', numeric).replace('COLOR_READER', reader)
     with tempfile.TemporaryDirectory(prefix='totk-color-') as tmp:

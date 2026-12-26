@@ -399,7 +399,7 @@ One switch takes every picture effect of the port off and brings all of them bac
 
 - **On:** *Compare without effects* on **F1 › Graphics › Effects**, or `effects_bypass_key` / `effects_bypass_pad` in
   play and in the free camera (both `none` by default, on the **Keybinds** page).
-- While it is on, `cfg_value` (`runtime/cfg.c`, table `BYPASSED`) gives each effect the value that turns it off. The
+- While it is on, `cfg_value` (`runtime/cfg.c`, table `BYPASS`) gives each effect the value that turns it off. The
   stored settings are not written, the menu keeps showing them, and the state ends with the run.
 - **Covers** colour grading and film looks, SMAA, MSAA, the no-cel look and eye light, ambient occlusion, reflections,
   bounce light, hardware ray tracing, contact and soft shadows, sun rays, light beams, placed lights, live fog, motion

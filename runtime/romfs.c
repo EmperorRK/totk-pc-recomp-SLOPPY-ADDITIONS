@@ -1899,7 +1899,7 @@ static const char *hud_suffix(unsigned w, unsigned h) {
 
 // The folder <prefix>-<w>x<h><suffix> the game resolution w x h takes in base: that exact size when it has a manifest (an
 // install by a setup that wrote every size, or make_romfs_patches.py --aspect <w>x<h> in a source build), else the
-// size of its shape (cfg.c cfg_shape_size), the one folder per shape installer/steps.py Shapes writes. name gets the
+// size of its shape (cfg_device.c cfg_shape_size), the one folder per shape installer/steps.py Shapes writes. name gets the
 // folder found, or the shape's one when neither has a manifest (for the log). 1 when found.
 static int shaped_name(const char *base, const char *prefix, unsigned w, unsigned h, const char *suffix,
                        char *name, size_t cap) {
@@ -2194,7 +2194,7 @@ static void overlay_init(void) {
     // of another shape): its generator starts in the background for the next start when the setup's tools are next to
     // the game (romfs_folders_prepare). The size is the one output_res asks for: without its shape's layout the game
     // draws 16:9 this time (resolution.c shape_fallback). Without an output_res it is the display's shape, which the
-    // default keeps only while that shape has the prompts' folder (cfg.c cfg_screen_size). Nothing with
+    // default keeps only while that shape has the prompts' folder (cfg_device.c cfg_screen_size). Nothing with
     // TOTK_ROMFS_PATCHES set; a source build has no build-cache/rebuild.txt and keeps the lines above.
     unsigned asked[2];
     if (!cfg_screen_size(asked)) res_asked(asked);

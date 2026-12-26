@@ -25,7 +25,7 @@
 
 - From the build dir: `totk.exe --selftest`, `--probe-kernel`, `--probe-vkexec`, `--probe-nvn-tex`, `--probe-shader`
   pass.
-- Settings: `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`.
+- Settings: `python tests\settings_test.py --cc clang --mutants`, `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`.
 - Button prompts: `.venv-py314\Scripts\python tests\romfs_prompts_test.py`. Build dirs carry only `romfs-patches`; to
   test PC or Xbox prompts in game, generate the overlay first:
   `.venv-py314\Scripts\python tools\make_romfs_patches.py --version <ver> --prompts pc --out build\<dir>\romfs-patches-pc`,

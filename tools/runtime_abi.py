@@ -27,7 +27,7 @@ from pathlib import Path
 # by --prepare-shaders, so edits to them keep the prepared shaders.
 SHADER_ABI_PATTERNS = (
     'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c',
-    'cfg.c', 'cfg.h',
+    'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'gfx.h', 'gfx_shader.c',
     'vk.h', 'vk_caps.c', 'vk_cel.c', 'vk_device.c', 'vk_formats.c',
     'vk_hwrt.c', 'vk_hwrt.h', 'vk_matlayer.h', 'vk_pass.h', 'vk_pipeline.c',
@@ -46,7 +46,7 @@ SHADER_ABI_PATTERNS = (
 # guest pools and were never in this list. installer/steps.py Lift.key fingerprints the actual mod inputs separately.
 PLUGIN_ABI_PATTERNS = (
     'main.c', 'cmdline.c', 'cmdline.h', 'guest_calls.c', 'boot.c',
-    'cfg.c', 'cfg.h',
+    'cfg.c', 'cfg.h', 'cfg_device.c', 'cfg_ini.c', 'cfg_ini.h', 'cfg_own.h', 'cfg_table.c',
     'plugin_env.c', 'plugin_env.h', 'plugin_init.c', 'plugin_record.c', 'plugin_writes.h',
     'loader.c', 'loadwin.c', 'loadwin.h', 'loadwin_panel.h', 'start_clock.c', 'start_clock.h',
     'memory.c', 'memx.h',
@@ -79,12 +79,11 @@ _MENU_VALUE = re.compile(rb'(\[UI_MENU_[A-Z0-9_]+\]\s*=\s*)' + _STRING +
 # enum boundaries, explicit assignments and any lines mixed with non-menu entries.
 _MENU_ROWS = re.compile(rb'(?m)^[ \t]*(?:\[UI_MENU_[A-Z0-9_]+\][ \t]*=[ \t]*"",[ \t]*)+(?://[^\n]*)?\n')
 _MENU_IDS = re.compile(rb'(?m)^[ \t]*(?:UI_MENU_[A-Z0-9_]+,[ \t]*)+(?://[^\n]*)?\n')
-# Colour grading runs at presentation. Limit this exception to literal display metadata in
-# cfg.c. Settings consulted by patches.c rt_patches_init and the parser itself stay in the key.
+# Colour grading runs at presentation. Limit this exception to literal display rows of
+# cfg_table.c. Settings consulted by patches.c rt_patches_init and the parser itself stay in the key.
 _COLOR = rb'"COLOR_[A-Z0-9_]+"'
-_COLOR_ROWS = re.compile(rb'(?m)^[ \t]*(?:' + _COLOR + rb'|\{' + _COLOR +
-                         rb', "display"\}|\{' + _COLOR + rb', ' + _STRING + rb', ' + _STRING +
-                         rb', (?:LIVE|LOOK)\}),[ \t]*\n')
+_COLOR_ROWS = re.compile(rb'(?m)^[ \t]*\{' + _COLOR + rb', (?:"display"|' + _STRING + rb', ' + _STRING +
+                         rb', (?:LIVE|LOOK), "display")\},[ \t]*\n')
 
 
 def _without_rows(data, start, end, rows):
@@ -102,9 +101,8 @@ def abi_source(kind, rel, data):
         return _without_rows(data, b'static const char *const text_en[UI_TEXT_COUNT] = {\n', b'\n};', _MENU_ROWS)
     if kind == 'plugin' and rel == 'ui_text.h':
         return _without_rows(data, b'    UI_MENU_FIRST,\n', b'    UI_MENU_LAST_ID =', _MENU_IDS)
-    if kind == 'plugin' and rel == 'cfg.c':
-        for table in (b'static const char *const known[]', b'static const struct { const char *key, *section; } sections[]',
-                      b'static const CfgMeta metas[]'):
+    if kind == 'plugin' and rel == 'cfg_table.c':
+        for table in (b'const CfgMeta cfg_rows[]', b'const CfgName cfg_names[]'):
             data = _without_rows(data, table + b' = {\n', b'\n};', _COLOR_ROWS)
         return data
     return data

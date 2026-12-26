@@ -278,7 +278,7 @@ depth, albedo, normal, object classes, the lighting target, the environment cube
 3. A uniform row that is not named: add it to `vk_frame.h` and the tables above.
 4. Give it a profiler scope (`runtime/vk_prof.h`, `SCOPE_META` in `vk_prof.c`) and measure it with
    `perf_overlay = pipeline`: the `vk_prof: at exit` lines give its average and peak.
-5. The setting: `runtime/cfg.c` (`known[]` in strcmp order, the section map, the defaults), `runtime/ui/menu.cpp`,
+5. The setting: one row in `runtime/cfg_table.c`, `runtime/ui/menu.cpp`,
    `runtime/ui_text.c` and `.h`, `totk.ini.example`, a cost note in `runtime/ui/gfx_costs.h` (only for a setting on a
    Graphics tab), then `python tools/menu_map.py --write docs/settings-menu.md`.
 6. An effect that reads the smoothness (slot 3 alpha) treats painted character surfaces as rough: where slot 0 marks a
