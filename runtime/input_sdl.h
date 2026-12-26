@@ -1,6 +1,5 @@
-// The SDL3 window's input seams (Linux and other hosts without Win32): gfx_window_sdl.c owns the window and its event
-// loop, input_sdl.c the keyboard, the mouse and the cursor, ui/menu_sdl.cpp the menu's events. Window thread, except
-// where noted.
+// The SDL window and those who listen to its events, everywhere but on Windows. gfx_window_sdl.c owns it and passes every
+// event to input_sdl_event first, then to menu_sdl_event. The window's own thread, unless it says "any thread".
 #pragma once
 #include <SDL3/SDL.h>
 
@@ -8,18 +7,18 @@
 extern "C" {
 #endif
 
-// gfx_window_sdl.c
-SDL_Window *gfx_window_sdl(void);         // the game window, NULL before gfx_window_start; any thread
-double gfx_window_sdl_density(void);      // pixels per window unit (mouse positions are in units); any thread
-void gfx_window_sdl_run(void (*fn)(void *arg), void *arg);   // runs fn on the window thread and waits; any thread
+// gfx_window_sdl.c, any thread
+SDL_Window *gfx_window_sdl(void);         // NULL before there is a window
+double gfx_window_sdl_density(void);      // pixels in one of SDL's window units, in which it reports the mouse
+void gfx_window_sdl_run(void (*fn)(void *arg), void *arg);   // has the window's thread do something, and waits for it
 
 // input_sdl.c
-void input_sdl_window(SDL_Window *w);     // the game window was created
-void input_sdl_event(const SDL_Event *e); // every event, first
-void input_sdl_idle(void);                // no event for a while: a cursor change asked for from another thread
+void input_sdl_window(SDL_Window *w);     // the window is there
+void input_sdl_event(const SDL_Event *e);
+void input_sdl_idle(void);                // now and then without an event
 
 // ui/menu_sdl.cpp
-void menu_sdl_event(const SDL_Event *e);  // every event, after input_sdl_event
+void menu_sdl_event(const SDL_Event *e);
 
 #ifdef __cplusplus
 }

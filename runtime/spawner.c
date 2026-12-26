@@ -2,7 +2,7 @@
 // game's own ActorMgr::requestCreateActorAsync, or at the free camera or at typed coordinates, in any size, optionally with
 // the gear, the drop and other values a placed actor of the map carries, and takes them away again with BaseProc::requestDelete; armor goes into the inventory. The Cheats tab's Spawn group (ui/cheats_tab.cpp
 // spawn_rows) picks the actor and its options, the spawn-again key (input.c, TOTK_SPAWN_AGAIN_KEY / _PAD) repeats the
-// last spawn, and the input script's SPAWN line asks for one by name (input.c script_load).
+// last spawn, and the input script's SPAWN line asks for one by name (input_script.c).
 //
 // The list of actors by category is spawn_list.c's. A name typed into the menu's Actor name row is spawned as typed when
 // the list does not know it: that is the way to everything else, and the player's choice.

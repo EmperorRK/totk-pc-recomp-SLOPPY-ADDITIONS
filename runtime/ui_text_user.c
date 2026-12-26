@@ -34,7 +34,7 @@ static const struct { const char *file, *text; } kShipped[] = {
     {NULL, NULL}
 };
 
-// A value leaves room for the note the menu appends, as the catalog does (ov_probe.c probe_menu_text).
+// A value leaves room for the note the menu appends, as the catalog does (tests/ui_catalog_test.c).
 enum { MAX_LANGS = 32, MAX_VALUE = UI_DESC_BYTES - 257 };
 
 typedef struct {

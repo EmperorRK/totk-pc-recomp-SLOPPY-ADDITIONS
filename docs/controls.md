@@ -36,7 +36,7 @@ A remapped button sits on top of the layout (Remapping, below): changing the lay
 | Minus | Back | M | map |
 | Right stick shaken left and right | shake the right stick | G | detach a fused part from what Ultrahand holds |
 
-Esc is unbound in the game; it opens the settings menu and releases the mouse cursor (see Mouse camera), and `cursor_key` (F9 by default) releases the cursor the same way without the menu, its next press capturing it again. Z and X duplicate ZL and ZR so menu pages turn with two neighbouring keys; the menu tabs (L, R) are Q and R. T duplicates Y for the game's menus, where the left mouse button is A while the pointer is shown (sort the inventory with T). The mouse wheel zooms the Purah Pad's map and its camera, steps the game's menus and the d-pad strips (see Mouse in the game's menus), and is unbound elsewhere. The bindings are the tables of `input_map` in `runtime/input_map.c`: the keys (platform-neutral key ids) and one gamepad table per layout (gamepad inputs by position); `runtime/input_win.c` translates Win32 virtual keys and SDL buttons.
+Esc is unbound in the game; it opens the settings menu and releases the mouse cursor (see Mouse camera), and `cursor_key` (F9 by default) releases the cursor the same way without the menu, its next press capturing it again. Z and X duplicate ZL and ZR so menu pages turn with two neighbouring keys; the menu tabs (L, R) are Q and R. T duplicates Y for the game's menus, where the left mouse button is A while the pointer is shown (sort the inventory with T). The mouse wheel zooms the Purah Pad's map and its camera, steps the game's menus and the d-pad strips (see Mouse in the game's menus), and is unbound elsewhere. The bindings are `input_map` in `runtime/input_map.c`: for every Switch button its keys (platform-neutral key ids) and its gamepad buttons, each by position or as the face button with that letter, which the layout in use decides; `runtime/input_win.c` and `input_sdl.c` translate the system's key codes, `runtime/input.c` SDL's gamepad buttons.
 
 ## Xbox and PlayStation button prompts
 
@@ -351,7 +351,7 @@ Recall, Autobuild), the horse camera, lock-on, the bow drawn while locked on, cl
 waterfall's turn, shield surfing, the wakeboard and the dialogue cameras take the mouse the same way, at the same
 degrees per count: each turns by
 the stick times its own speeds and the frame time and adds that to a base angle, so the load of the stick it turns by
-gets the gamepad's part only and the load of that base angle gets the mouse's degrees (`camera_load`, two sites per
+gets the gamepad's part only and the load of that base angle gets the mouse's degrees (`runtime/mouse_cameras.c`, two sites per
 axis per camera). Their speeds, time step, slow motion (bullet time) and, for the Purah Pad camera and the abilities,
 the eased curve their pitch moves along do not touch the mouse; their own limits, collision and blends apply to the
 result. Past the pitch limit of the scope or the ability camera the stick moves the camera's distance; the mouse's
@@ -369,7 +369,7 @@ camera turns by the right stick but, in direct mode, not by the mouse (issue #13
 camera steps in a row that ran no direct hook (none of the free orbit, the load sites above or Ultrahand's held-object
 input), the mouse acts as the right stick there, as with `mouse_mode = stick`, until a step runs a direct hook again
 (`mouse: the camera runs no direct hook; the mouse acts as the right stick` and `... runs a direct hook again` in the
-log, the first 6 changes; `camera_unhooked` in `runtime/mouse_direct.c`).
+log, the first 6 changes; `count_hooks` in `runtime/mouse_direct.c`).
 Lock-on keeps pointing the camera at the target; the stick, and so the mouse, adds an offset around that direction,
 which the game limits and lets return: the mouse's degrees are the step's turn the game adds to the offset and judges
 the return by.
@@ -521,7 +521,7 @@ Online controllers (NES, SNES, N64, Sega Genesis). What each one gets:
   SDL repeats the request only after data that was flowing stops, so the gyro stayed dead until a reconnect. The game
   now notices that no data has come 1.5 s after the sensors were turned on, turns them off and on again (up to six
   times) and logs `input: "<name>" sends no motion data ... turned them off and on again` and, once data comes, `input:
-  motion data arrives after N sensor restart(s)` (`runtime/input.c`, `sensors_stalled`).
+  motion data arrives after N sensor restart(s)` (`runtime/gamepad_motion.c`, `silent`).
 - **HD rumble:** `rumble_hd = 1` (*HD rumble (Switch controllers)* on *Controls › Motion and rumble*, live, on by default) sends the
   game's own vibration values, both bands with their frequencies, to a Pro Controller or a single Joy-Con as a raw
   rumble report (`SDL_SendGamepadEffect`), so it feels as on the Switch. `rumble_strength` scales the amplitudes, 130 %
@@ -550,7 +550,7 @@ Bridges that output a ViGEm DualShock 4 (ProCon2Windows, connectyourpro as teste
 
 A game Steam starts sees Steam's virtual gamepad in place of the controllers Steam Input reads (Steam lists them in
 `SDL_GAMECONTROLLER_IGNORE_DEVICES`), and that virtual pad has no gyro or accelerometer. With `motion = 1` the game
-clears that list before SDL starts (`runtime/input.c`, `steam_reveal`): buttons and sticks still come from the virtual
+clears that list before SDL starts (`runtime/gamepad.c`, `take_steams_list`): buttons and sticks still come from the virtual
 pad, so Steam's remapping applies and nothing is read twice, and when the virtual pad has no sensors the gamepad thread
 opens the real controller behind it for its gyro and accelerometer only (`motion_source`). The log then shows
 `input: motion from "<name>" (<vendor>:<product>), the controller behind Steam Input's virtual gamepad`. This covers the
@@ -570,7 +570,7 @@ own (`gyro_bias_pad` ends in "(under Steam)").
 where the screen and the sensor are one device. The game splits the aim into pitch and yaw by the down the six-axis
 sensor reports; with the device rolled (one grip held lower) its x axis is no longer level, so tilting the screen up or
 down, a turn about that axis, partly counts as a turn about the vertical and the aim moves diagonally (#1721). With the
-switch on, `runtime/motion_fusion.c` `roll_free` hands the fusion each sample as the motion of the same controller
+switch on, `runtime/motion_fusion.c` `slant_out` hands the fusion each sample as the motion of the same controller
 without its roll: the rate about the x axis stays the pitch rate, the rate about the vertical without the x axis's part,
 scaled back to its full size, becomes the yaw rate about the up of a pose pitched like the device and not rolled, and
 the acceleration points along that pose's down with the measured magnitude. Calibration and the drift tracker still see
@@ -583,7 +583,7 @@ Steam overlay and Steam's menus (the Quick Access menu and the Steam menu in Ste
 they are open, and the presses meant for them must not reach the game too (#1462). Steam sets `SteamGameId` for its
 own games and for non-Steam shortcuts; the log then says `input: the gamepad pauses while the window has no focus`.
 `pad_background = 1` keeps the gamepad playing behind other windows under Steam too, `0` pauses it everywhere
-(`runtime/input.c`, `start`; read at start). On Windows the game window is not SDL's, and the gamepad always plays.
+(`runtime/gamepad.c`, `set_background_hint`; read at start). On Windows the game window is not SDL's, and the gamepad always plays.
 
 ## Scripted input
 
@@ -642,11 +642,11 @@ displacements rather than held stick segments. They replay without cursor captur
 the game must be accepting camera input when the event reaches its camera update. Where the mouse acts as the right
 stick (`mouse_mode = stick`, a camera with no direct hook, the game not accepting camera input), a script's `MOUSE`
 lines move the right stick as the mouse would, also without cursor capture or with `input = none`, for 100 ms after
-each line (`mouse_camera` in `runtime/input.c`); spread a turn over lines a frame apart, as a real mouse moves.
+each line (`runtime/mouse_stick.c`); spread a turn over lines a frame apart, as a real mouse moves.
 
 `TOTK_TEST_PAD=<lx>,<ly>,<rx>,<ry>` attaches an SDL virtual gamepad at start whose sticks rest at these raw SDL axis values (-32768 to 32767, down is +y), so a drifting or held stick can be tested without a controller: the values go through the gamepad mapping and `TOTK_STICK_DEADZONE` like a real pad's, and `TOTK_INPUT_RECORD` shows what reached the game.
 
-All SDL gamepad calls run on the gamepad thread (`pad_main` in `runtime/input.c`), which reads the controller every
+All SDL gamepad calls run on the gamepad thread (`runtime/gamepad.c`), which reads the controller every
 2 ms; the game's nn::hid poll takes the state that thread last read and never waits for SDL. SDL's device detection
 (a controller connecting or dropping, a Switch Pro Controller's handshake, HID enumeration after any device change)
 can take hundreds of milliseconds; on the game's thread it froze a frame for that long (#1768, #740).

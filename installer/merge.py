@@ -52,7 +52,7 @@ RESTBL_PREFIX = 'System/Resource/ResourceSizeTable.'
 # message changes on it, so its added menus and lines reach every language, in the mod's closest language where it
 # has no translation (text_base_needed, folder_conflicts).
 # Optional imported 1.4.3 Brazilian Portuguese text archive on a 1.2.1 install (tools/import_ptbr.py). With Portuguese
-# chosen, 1.2.1 reads Mals/EUen (runtime/ov_system.c ov_language) and the game serves this file in its place
+# chosen, 1.2.1 reads Mals/EUen (runtime/sys_text.c ov_language) and the game serves this file in its place
 # (runtime/romfs.c pt_br_overlay_init), under every mod: it is then the text base, and every folder mod's messages are
 # merged onto it (ptbr_base), as texture packs sit under the mods.
 PTBR_REL = Path('romfs-pt-br') / 'Mals' / 'EUen.Product.121.sarc.zs'
@@ -118,7 +118,7 @@ def game_before_140(dest: Path) -> bool:
 
 def game_locale(dest: Path) -> str:
     """The Mals locale the game reads for <dest>'s language (game_language, default USen). Portuguese on a build before
-    1.4.0 reads EUen (runtime/ov_system.c ov_language), which the imported Portuguese archive replaces when present."""
+    1.4.0 reads EUen (runtime/sys_text.c ov_language), which the imported Portuguese archive replaces when present."""
     lang = game_language(dest)
     if lang and lang.strip() in PTBR_LANGS and game_before_140(dest):
         return 'EUen'
@@ -126,7 +126,7 @@ def game_locale(dest: Path) -> str:
 
 
 def ptbr_base(dest: Path) -> Path | None:
-    """The imported Portuguese archive when the game serves it (runtime/ov_system.c ov_pt_br_pack_active): present, a
+    """The imported Portuguese archive when the game serves it (runtime/sys_text.c ov_pt_br_pack_active): present, a
     build before 1.4.0, and Portuguese chosen. The mods' text merges onto it then; else None. A player of another
     language keeps the mods' text on the game's own archive, even with the import present."""
     pack = ptbr_pack_path(dest)

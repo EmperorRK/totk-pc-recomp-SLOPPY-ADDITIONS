@@ -785,9 +785,6 @@ static const char *const known[] = {
     "PRESENT_READY",
     "PREWARM_WAIT",
     "PREWARM_XLATE",
-    "PROBE_MOVIE",
-    "PROBE_MOVIE_BENCH",
-    "PROBE_MOVIE_SHOT",
     "PROBLEM_REC",
     "PROBLEM_REPORT_AT",
     "PROFILE",
@@ -1830,7 +1827,7 @@ static const CfgMeta metas[] = {
     {"HORSE_SPUR_CHIME_FIX", "1", "0|1", RESTART},
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},
     {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
-    {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (ov_system.c)
+    {"ASSUME_FOCUS", "1", "0|1", LIVE},   // read on every focus change (sys_applet.c)
     {"COOP_CHARACTER", "link", "link|zelda|zelda_dress|riju|tulin|purah|teba|yona|mineru", LIVE},   // char_model.c; tools/coop/characters.py, MODELS
     {"ONLINE_TAB", "0", "0|1", RESTART},   // cfg_online: online co-op, which is not finished
     {"COOP_MODE", "off", "off|host|join", RESTART},   // Online tab: off, host:<port>, or join:<host>:<port>
@@ -1874,7 +1871,7 @@ static const CfgMeta metas[] = {
     {"CUTSCENE_FPS", "0", "0|30|45|60|90|120", LIVE},
     // Sound, Controls, Menu
     {"VOLUME", "100", "0..200", LIVE},
-    {"BG_MUTE", "1", "0|1", LIVE},   // audio_mixer.c bg_target, read on each mix
+    {"BG_MUTE", "1", "0|1", LIVE},   // snd_volume.c, read on each frame of sound
     {"VOLUME_MUSIC", "100", "0..100", LIVE},
     {"VOLUME_SFX", "100", "0..100", LIVE},
     {"VOLUME_VOICE", "100", "0..100", LIVE},
@@ -1886,14 +1883,14 @@ static const CfgMeta metas[] = {
     {"MUTE_HEART_REFILL", "0", "0|1", RESTART},
     {"MUTE_HEART_LOSS", "0", "0|1", RESTART},
     {"AUDIO_CHANNELS", "stereo", "auto|stereo|5.1", RESTART},
-    {"AUDIO_DEVICE", "", NULL, LIVE},   // audio_mixer.c output_worker: a device name, empty for the system default
+    {"AUDIO_DEVICE", "", NULL, LIVE},   // snd_out.c follow_devices: a device name, empty for the system default
     {"MOTION", "1", "0|1", LIVE},
     {"GYRO_CALIBRATION", "1", "0|1", LIVE},
     {"GYRO_AUTO_BIAS", "0", "0|1", LIVE},
     {"GYRO_ROLL_FREE", "0", "0|1", LIVE},
     {"RUMBLE_STRENGTH", "130", "0..300", LIVE},
     {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},
-    // Written by the Calibrate gyro row (motion_fusion.c save_bias), not by hand; read by input.c pad_bias_select when a
+    // Written by the Calibrate gyro row (motion_bias.c bias_tell), not by hand; read by gamepad_motion.c when a
     // controller connects and gyro_bias_pad names it.
     {"GYRO_BIAS_X", "", NULL, RESTART},
     {"GYRO_BIAS_Y", "", NULL, RESTART},
@@ -1906,7 +1903,7 @@ static const CfgMeta metas[] = {
     {"DUALSENSE_TRIGGER_STRENGTH", "70", "0..100", LIVE},
     {"DUALSENSE_LED", "default", "default|off|green|blue|gold|crimson", LIVE},
     {"PAD_LAYOUT", "auto", "auto|nintendo|xbox|western", LIVE},
-    {"PAD_BACKGROUND", "auto", "auto|0|1", RESTART},   // input.c start: SDL's background joystick events (#971, #1462)
+    {"PAD_BACKGROUND", "auto", "auto|0|1", RESTART},   // gamepad.c set_background_hint: SDL's background joystick events (#971, #1462)
     {"PROMPTS", "nintendo", "nintendo|xbox|playstation|pc", RESTART},
     {"STICK_DEADZONE", "8", "0..50", LIVE},
     {"STICK_SENS", "1", "0.1..3", RESTART},
@@ -1916,7 +1913,7 @@ static const CfgMeta metas[] = {
     {"LSTICK_DEADZONE", "", "0..50", LIVE},
     {"RSTICK_DEADZONE", "", "0..50", LIVE},
     {"MOUSE_MODE", "direct", "stick|direct", LIVE},
-    {"MOUSE_CAMERA", "on", "on|off|auto", LIVE},   // input.c mouse_camera_mode
+    {"MOUSE_CAMERA", "on", "on|off|auto", LIVE},   // input.c mouse_camera
     {"MOUSE_SENS", "1", "0..10", LIVE},
     {"MOUSE_AIM_SCALE", "1", "0.1..3", LIVE},
     {"MENU_CURSOR", "1", "0|1", LIVE},
@@ -1934,7 +1931,7 @@ static const CfgMeta metas[] = {
     // the built-in Roboto. The General tab lists the folder; a file the font parser cannot read
     // falls back to the built-in one (ui/menu.cpp fonts_up).
     {"MENU_FONT", "", NULL, LIVE},
-    {"MAP_CLICK", "0", "0|1", LIVE},   // input.c: the left mouse button is A on the Purah Pad's map
+    {"MAP_CLICK", "0", "0|1", LIVE},   // input_keys.c: the left mouse button is A on the Purah Pad's map
     {"DIALOGUE_CLICK", "0", "0|1", LIVE},   // menu_cursor.c: in a dialogue box left click is B, right click A
     {"POINTER_IMAGE", "0", "0|1", LIVE},    // input_win.c / input_sdl.c: the game window's own pointer (cursor_art.c)
     // input_win.c / input_sdl.c: frees the cursor and captures it again without the settings menu; a key name or none
@@ -1960,7 +1957,7 @@ static const CfgMeta metas[] = {
     {"FREECAM_PATCH", "0", "0|1", RESTART},
     {"FREECAM_PAD", "capture", NULL, LIVE},
     {"FREECAM_KEY", "none", NULL, LIVE},
-    // input.c FCH_EXIT: a combo and key that only leave the free camera, flying or locked
+    // freecam_input.c: a combo and key that only leave the free camera, flying or locked
     {"FREECAM_CYCLE", "0", "0|1", LIVE},
     {"FREECAM_EXIT_PAD", "none", NULL, LIVE},
     {"FREECAM_EXIT_KEY", "none", NULL, LIVE},
@@ -1970,7 +1967,7 @@ static const CfgMeta metas[] = {
     // freecam.c SLOW_MUL: the button and key that slow the flying free camera down while held
     {"FREECAM_SLOW_PAD", "lstick", NULL, LIVE},
     {"FREECAM_SLOW_KEY", "lshift", NULL, LIVE},
-    // input.c freecam_hotkeys_gate: the flying camera's other hotkeys
+    // freecam_input.c: the flying camera's other hotkeys
     {"FREECAM_BACK_PAD", "zl+zr+west", NULL, LIVE},
     {"FREECAM_BACK_KEY", "h", NULL, LIVE},
     {"FREECAM_UNDO_PAD", "zl+zr+east", NULL, LIVE},

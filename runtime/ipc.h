@@ -1,68 +1,56 @@
-// Adapted from MacNativeGames games/totk/runtime/ipc.h @ b75be8c (MIT, Copyright (c) 2026 MacNativeGames
-// contributors). Message framing per libnx sf/hipc.h, cmif.h, tipc.h (ISC), read for the layout only.
-// In-process Horizon IPC: HIPC messages with CMIF or TIPC payloads, answered in
-// place in the caller's message buffer. Services are host implementations looked up by name through sm:.
+// The services of the console that the game reaches by messages (ipc.c). The game's SDK builds a message in its thread's
+// memory and calls the kernel; a handler here gets it taken apart and fills in the reply. Everything runs on the calling
+// thread.
 #pragma once
 #include <stdint.h>
 
 #include "host.h"
 
-#define IPC_MAX_BUF 8
-#define IPC_MSG_BYTES 0x100
-#define IPC_R_BAD_HANDLE 0xE401u           // kernel: invalid handle
-#define IPC_R_UNKNOWN_COMMAND 0xF601u      // sf: unknown command (module 10, description 123)
-
+enum { IPC_LISTS = 8 };                          // entries at most in each list of a message, the kernel's limit for handles
 typedef struct { uint64_t addr, size; unsigned index; } IpcBuffer;
 
 typedef struct {
-    unsigned type, cmd;                    // HIPC type (4/5/6/7 CMIF, >= 16 TIPC) and command id
-    int has_pid;
-    uint64_t pid;
-    uint32_t copy[8], move[8];
-    unsigned ncopy, nmove;
-    IpcBuffer x[IPC_MAX_BUF], a[IPC_MAX_BUF], b[IPC_MAX_BUF], w[IPC_MAX_BUF], c[IPC_MAX_BUF];
-    unsigned nx, na, nb, nw, nc;
-    const uint8_t *data;                   // command arguments after the CMIF header (TIPC: after the HIPC header)
+    unsigned cmd;
+    const uint8_t *data;                         // the arguments (ipc_arg)
     uint32_t data_size;
+    uint32_t copy[IPC_LISTS], move[IPC_LISTS];   // handles
+    unsigned ncopy, nmove;
+    IpcBuffer a[IPC_LISTS], b[IPC_LISTS];        // memory of the client: a to read, b to write
+    IpcBuffer x[IPC_LISTS], c[IPC_LISTS];        // the same for small data: x to read, c to write
+    unsigned na, nb, nx, nc;
 } IpcRequest;
 
 typedef struct {
     uint32_t result;
-    uint8_t data[0x100];
+    uint8_t data[0x100];                         // ipc_out
     uint32_t data_size;
-    uint32_t copy[8], move[8];
+    uint32_t copy[IPC_LISTS], move[IPC_LISTS];
     unsigned ncopy, nmove;
-    IpcBuffer xout[IPC_MAX_BUF];           // pointer data the service placed into the client's C buffers
+    IpcBuffer xout[IPC_LISTS];                   // which of the c buffers were written, with that entry's index
     unsigned nxout;
 } IpcResponse;
 
+// An object the game talks to. The handle a service gives out keeps it alive, and so does every copy the game makes of
+// the handle; when the last one is closed, close(state) is called.
 typedef struct IpcSession IpcSession;
 typedef void (*IpcHandler)(IpcSession *s, const IpcRequest *rq, IpcResponse *rs);
-
-// One server object. Every kernel handle to it (the first one, CloneCurrentObject copies) holds a reference; the
-// last CloseHandle calls close(state).
 struct IpcSession {
     const char *name;
     IpcHandler handler;
     void *state;
     void (*close)(void *state);
-    int32_t refs;
+    volatile int32_t users;
 };
+uint32_t ipc_session_new(const char *name, IpcHandler handler, void *state, void (*close)(void *state));   // returns a handle
 
-uint32_t ipc_session_new(const char *name, IpcHandler handler, void *state, void (*close)(void *state));   // handle
-void ipc_out(IpcResponse *rs, const void *p, uint32_t n);
-const void *ipc_arg(const IpcRequest *rq, uint32_t off, uint32_t n);
-void *ipc_guest(uint64_t addr, uint64_t size);   // a client buffer as a host pointer (identity map), range checked
-__attribute__((noreturn)) void ipc_unimplemented(const IpcSession *s, const IpcRequest *rq);
+// For handlers. All of these stop the game when the client's message does not hold what is asked for.
+const void *ipc_arg(const IpcRequest *rq, uint32_t at, uint32_t bytes);
+void ipc_out(IpcResponse *rs, const void *p, uint32_t bytes);
+#define IPC_ARG(rq, T, at) (*(const T *)ipc_arg((rq), (at), sizeof(T)))
 #define IPC_OUT(rs, v) ipc_out((rs), &(v), sizeof(v))
-#define IPC_ARG(rq, T, off) (*(const T *)ipc_arg((rq), (off), sizeof(T)))
+void *ipc_guest(uint64_t address, uint64_t bytes);            // memory the client named, for the host
+__attribute__((noreturn)) void ipc_unimplemented(const IpcSession *s, const IpcRequest *rq);
+void ipc_backtrace(void);                        // logs where in the game the request comes from; nothing outside of one
 
-// Transfer memory from svcCreateTransferMemory (0x15), a KERN_TMEM handle object.
+// What a KERN_TMEM handle stands for: memory the game lends to a service.
 typedef struct { uint64_t addr, size; uint32_t perm; } IpcTransferMemory;
-
-// Server objects alive now and closed so far (the probe checks CloseHandle releases them).
-long ipc_sessions_live(void);
-uint64_t ipc_sessions_released(void);
-
-// The guest frame chain of the request being served, for fatal reports from services.
-void ipc_backtrace(void);

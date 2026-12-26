@@ -9,6 +9,7 @@
 #include "fs.h"
 #include "host.h"
 #include "input.h"
+#include "rumble.h"
 #include "input_map.h"
 #include "look_presets.h"
 #include "platform/platform.h"
@@ -463,7 +464,7 @@ int probe_cfg(void) {
     CHECK(input_pad_layout_pick("xbox_prompts", 0) == PAD_LAYOUT_NINTENDO &&
               input_pad_layout_pick("Xbox_Prompts", 1) == PAD_LAYOUT_NINTENDO,
           "pad layout: 0.1.9's xbox_prompts keeps the Nintendo positions (only the prompts change, romfs.c overlay_init)");
-    // Gamepad events behind other windows (input_map.c, input.c start)
+    // Gamepad events behind other windows (input_map.c, gamepad.c)
     CHECK(input_pad_background_pick("auto", 0) && !input_pad_background_pick("auto", 1) &&
               input_pad_background_pick(NULL, 0) && !input_pad_background_pick(NULL, 1),
           "pad background: automatic is on, off when Steam started the game (its overlay takes the gamepad, #1462)");

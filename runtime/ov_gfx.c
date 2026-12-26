@@ -1,126 +1,101 @@
-// Adapted from MacNativeGames games/totk/runtime/frontend.m (nn::vi, lines 345-359) and gfx_bridge.c (nv, lines
-// 74-86) @ b75be8cf (MIT, Copyright (c) 2026 MacNativeGames contributors). The nvnBootstrapLoader stop takes the place
-// of MacNativeGames' NVN entry (third_party/d2r_gfx/gfx/nvn/hle_nvn.c:115-118); no code of it is copied.
-// Graphics bring-up:
-//   nv::*        record the game's allocator callbacks and graphics work memory (guest addresses) for the NVN layer
-//   nn::vi::*    display, layer and native window identities; the vsync event is bound here
-//   nvnBootstrapLoader   the end of --boot (rt_boot_event "nvn"); otherwise the synthetic address of an NVN proc (nvn_table.c)
-#include <stdint.h>
+// The start of the game's graphics, up to its first NVN call: the memory it offers the driver (nv), the console's one
+// display with one layer and its window (nn::vi), and the loader that hands out NVN's functions.
+//
+// Our renderer needs none of that memory. The display, the layer and the window are only addresses for the game to pass
+// around; what is drawn goes to the window of gfx_window_start.
+#include <stdatomic.h>
 
 #include "gfx.h"
 #include "host.h"
-#include "ov.h"
 #include "platform/platform.h"
 
-#define VI_R_INVALID 0xf601u   // MacNativeGames' result for a call on an unknown display or layer
+// ---- memory for the driver, written down for whoever wants to know (ov_nv_state)
+static OvNvState offered;
+static PlatMutex writing = PLAT_MUTEX_INIT;
+const OvNvState *ov_nv_state(void) { return &offered; }
 
-static OvNvState nv;
-static PlatMutex lock = PLAT_MUTEX_INIT;
+static void write_down(OvNvAllocator *to, const Cpu *c) {
+    plat_mutex_lock(&writing);
+    to->alloc = arg_x(c, 0);
+    to->free = arg_x(c, 1);
+    to->realloc = arg_x(c, 2);
+    to->user = arg_x(c, 3);
+    plat_mutex_unlock(&writing);
+}
+// void Set...Allocator(void *(*)(size, alignment, user), void (*)(address, user), void *(*)(address, size, user), void *user)
+static void graphics_allocator(Cpu *c) { write_down(&offered.graphics, c); }
+static void devtools_allocator(Cpu *c) { write_down(&offered.devtools, c); }
 
-const OvNvState *ov_nv_state(void) { return &nv; }
-
-static void set_allocator(Cpu *c, OvNvAllocator *a) {
-    plat_mutex_lock(&lock);
-    *a = (OvNvAllocator){arg_x(c, 0), arg_x(c, 1), arg_x(c, 2), arg_x(c, 3)};
-    plat_mutex_unlock(&lock);
+// void InitializeGraphics(void *, size_t)
+static void graphics_memory(Cpu *c) {
+    const unsigned long long at = arg_x(c, 0), size = arg_x(c, 1);
+    if (!at || !size) rt_fatal("nv::InitializeGraphics: %#llx bytes at %#llx are no memory for graphics", size, at);
+    plat_mutex_lock(&writing);
+    offered.memory = at;
+    offered.memory_size = size;
+    offered.initialized = 1;
+    plat_mutex_unlock(&writing);
+    rt_log("nv: the game offers %#llx bytes at %#llx", size, at);
 }
 
-// void nv::SetGraphicsAllocator(AllocateFunction, FreeFunction, ReallocateFunction, void *user)
-static void ov_graphics_allocator(Cpu *c) { set_allocator(c, &nv.graphics); }
-// void nv::SetGraphicsDevtoolsAllocator(AllocateFunction, FreeFunction, ReallocateFunction, void *user)
-static void ov_devtools_allocator(Cpu *c) { set_allocator(c, &nv.devtools); }
+// ---- nn::vi. Each thing is some zeroed memory of its own, in case the SDK looks into it.
+typedef struct { _Alignas(16) uint8_t zero[64]; } Thing;
+enum { DISPLAY, LAYER, WINDOW, THINGS, NOTHING = -1 };
+enum { INVALID = 0xf601 };
+static _Atomic(Thing *) things;                  // NULL before Initialize
 
-// void nv::InitializeGraphics(void *memory, size_t size)
-static void ov_initialize_graphics(Cpu *c) {
-    uint64_t mem = arg_x(c, 0), size = arg_x(c, 1);
-    if (!mem || !size) rt_fatal("nv::InitializeGraphics: no graphics work memory (%#llx, %#llx)", (unsigned long long)mem,
-                                (unsigned long long)size);
-    plat_mutex_lock(&lock);
-    nv.memory = mem;
-    nv.memory_size = size;
-    nv.initialized = 1;
-    plat_mutex_unlock(&lock);
-    rt_log("nv: graphics work memory %#llx+%#llx recorded", (unsigned long long)mem,
-           (unsigned long long)size);
+static void make_things(void *unused) {
+    (void)unused;
+    atomic_store(&things, mem_kernel_alloc(THINGS * sizeof(Thing), _Alignof(Thing)));
 }
-
-// ---- nn::vi: the identities are small zeroed blocks in the guest-visible kernel region, in case SDK code reads them
-static int vi_ready;
-static void *display, *layer, *window;
-
-// void nn::vi::Initialize()
-static void ov_vi_initialize(Cpu *c) {
+static void vi_initialize(Cpu *c) {
+    static PlatOnce once = PLAT_ONCE_INIT;
     (void)c;
-    plat_mutex_lock(&lock);
-    if (!display) {
-        display = mem_kernel_alloc(64, 16);
-        layer = mem_kernel_alloc(64, 16);
-        window = mem_kernel_alloc(64, 16);
-    }
-    vi_ready = 1;
-    plat_mutex_unlock(&lock);
+    plat_once(&once, make_things, NULL);
 }
 
-static int vi_up(void) {
-    plat_mutex_lock_shared(&lock);
-    int r = vi_ready;
-    plat_mutex_unlock_shared(&lock);
-    return r;
+// 1 when the call can be answered: it says where the answer goes, and its second argument is what it has to be.
+static int vi_ready(Cpu *c, int second) {
+    const Thing *t = atomic_load(&things);
+    const int ok = t && arg_x(c, 0) && (second == NOTHING || arg_p(c, 1) == &t[second]);
+    ret_x(c, ok ? 0 : INVALID);
+    return ok;
+}
+static void vi_give(Cpu *c, int what, int second) {
+    const uint64_t to = arg_x(c, 0);
+    if (vi_ready(c, second)) ST64(to, (uint64_t)(uintptr_t)&atomic_load(&things)[what]);
+}
+static void vi_display(Cpu *c) { vi_give(c, DISPLAY, NOTHING); }   // Result OpenDefaultDisplay(Display **)
+static void vi_layer(Cpu *c) { vi_give(c, LAYER, DISPLAY); }       // Result CreateLayer(Layer **, Display *)
+static void vi_window(Cpu *c) { vi_give(c, WINDOW, LAYER); }       // Result GetNativeWindow(void **, Layer *)
+
+// Result GetDisplayVsyncEvent(os::SystemEventType *, Display *): an event that fires at every refresh and clears itself
+static void vi_vsync(Cpu *c) {
+    const uint64_t event = arg_x(c, 0);
+    if (!vi_ready(c, DISPLAY)) return;
+    kern_bind_system_event(c, event, 1);
+    gfx_vsync_bind(event);
+    ret_x(c, 0);                                 // the binding runs code of the game
 }
 
-// Result nn::vi::OpenDefaultDisplay(Display **out)
-static void ov_open_display(Cpu *c) {
-    void **out = arg_p(c, 0);
-    if (!out || !vi_up()) { ret_x(c, VI_R_INVALID); return; }
-    *out = display;
-    ret_x(c, 0);
-}
-
-// Result nn::vi::CreateLayer(Layer **out, Display *display)
-static void ov_create_layer(Cpu *c) {
-    void **out = arg_p(c, 0);
-    if (!out || !vi_up() || arg_p(c, 1) != display) { ret_x(c, VI_R_INVALID); return; }
-    *out = layer;
-    ret_x(c, 0);
-}
-
-// Result nn::vi::GetNativeWindow(void **out, Layer *layer): a placeholder the NVN layer recognises
-static void ov_native_window(Cpu *c) {
-    void **out = arg_p(c, 0);
-    if (!out || !vi_up() || arg_p(c, 1) != layer) { ret_x(c, VI_R_INVALID); return; }
-    *out = window;
-    ret_x(c, 0);
-}
-
-// Result nn::vi::GetDisplayVsyncEvent(os::SystemEventType *event, Display *display): auto-clear system event
-static void ov_vsync_event(Cpu *c) {
-    uint64_t ev = arg_x(c, 0);
-    if (!ev || !vi_up() || arg_p(c, 1) != display) { ret_x(c, VI_R_INVALID); return; }
-    kern_bind_system_event(c, ev, 1);
-    gfx_vsync_bind(ev);
-    ret_x(c, 0);
-}
-
-// void *nvnBootstrapLoader(const char *name): the first NVN call
-static void ov_nvn_bootstrap(Cpu *c) {
+// ---- NVN
+// void *nvnBootstrapLoader(const char *name): 0 for a function we do not have. `--boot` is over at the first call.
+static void nvn_loader(Cpu *c) {
+    static atomic_flag called = ATOMIC_FLAG_INIT;
     const char *name = arg_p(c, 0);
-    if (!name) name = "(null)";
-    static int32_t first = 1;
-    if (rt_config()->boot && plat_xchg32(&first, 0)) rt_boot_event("nvn", c, name);   // ends --boot; returns
-                                                                                                // when --seconds goes on
+    if (rt_config()->boot && !atomic_flag_test_and_set(&called)) rt_boot_event("nvn", c, name ? name : "(null)");
     ret_x(c, nvn_proc_address(name));
 }
 
-// The NVN procs need their synthetic addresses before hostfn_seal; the loader seals at the end of rt_boot, so the
-// registration runs at start-up instead of through boot.c.
-__attribute__((constructor)) static void ov_nvn_procs_register(void) { nvn_procs_register(); }
+// NVN's functions get their addresses before rt_boot, which closes the list of host functions.
+__attribute__((constructor)) static void list_nvn(void) { nvn_procs_register(); }
 
-HOST_OVERRIDE("_ZN2nv20SetGraphicsAllocatorEPFPvmmS0_EPFvS0_S0_EPFS0_S0_mS0_ES0_", ov_graphics_allocator);
-HOST_OVERRIDE("_ZN2nv18InitializeGraphicsEPvm", ov_initialize_graphics);
-HOST_OVERRIDE("_ZN2nv28SetGraphicsDevtoolsAllocatorEPFPvmmS0_EPFvS0_S0_EPFS0_S0_mS0_ES0_", ov_devtools_allocator);
-HOST_OVERRIDE("_ZN2nn2vi10InitializeEv", ov_vi_initialize);
-HOST_OVERRIDE("_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE", ov_open_display);
-HOST_OVERRIDE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", ov_create_layer);
-HOST_OVERRIDE("_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE", ov_native_window);
-HOST_OVERRIDE("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE", ov_vsync_event);
-HOST_OVERRIDE("nvnBootstrapLoader", ov_nvn_bootstrap);
+HOST_OVERRIDE("_ZN2nv20SetGraphicsAllocatorEPFPvmmS0_EPFvS0_S0_EPFS0_S0_mS0_ES0_", graphics_allocator);
+HOST_OVERRIDE("_ZN2nv28SetGraphicsDevtoolsAllocatorEPFPvmmS0_EPFvS0_S0_EPFS0_S0_mS0_ES0_", devtools_allocator);
+HOST_OVERRIDE("_ZN2nv18InitializeGraphicsEPvm", graphics_memory);
+HOST_OVERRIDE("_ZN2nn2vi10InitializeEv", vi_initialize);
+HOST_OVERRIDE("_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE", vi_display);
+HOST_OVERRIDE("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", vi_layer);
+HOST_OVERRIDE("_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE", vi_window);
+HOST_OVERRIDE("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE", vi_vsync);
+HOST_OVERRIDE("nvnBootstrapLoader", nvn_loader);
