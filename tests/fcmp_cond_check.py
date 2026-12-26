@@ -127,6 +127,9 @@ def program():
     before = lift(fcmp(0, 0, 0, 1, 2), 0x1000).open_v
     faults += [f'a direct compare for the test {test}' for test in ('1', 'x', f'!{branch(0)}', f'{branch(0)} || {branch(6)}')
                if flags.fcmp_cond(before, test) is not None]
+    # Only the compare itself may stand before the test: what comes between may have written the registers it read.
+    faults += [f'a direct compare with more code {where} the compare' for where, code in
+               (('after', before + ' c->v[1] = 0;'), ('before', 'c->x[0] = 1; ' + before)) if flags.fcmp_cond(code, branch(0)) is not None]
     holds = [sum(1 << CODES.index(c) for c in names.split()) for _, names in RESULTS]
     return PROGRAM % {'nzcv': ', '.join(str(nzcv) for nzcv, _ in RESULTS), 'holds': ', '.join(map(str, holds)),
                       'functions': '\n'.join(functions), 'forms': ',\n    '.join(forms)}, faults
