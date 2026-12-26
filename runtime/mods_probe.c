@@ -564,6 +564,21 @@ static void probe_patches(const char *root) {
         check(z && z->patch_count == NCODE && z->patches[NCODE - 1].state == MOD_PATCH_ON && z->patches[0].state == MOD_PATCH_OFF && !mods_changed(),
               "one switches without the other and without a restart");
         check(same(cfg_get("TOTK_MOD_PATCHES_ON"), "zgw-pose-wheel"), "mod_patches_on names it");
+        // ZGW merged into one mod and switched off on its own: one set of switches in the menu, under the one that is on
+        put(root, "Alone/romfs/PoseWheel/zgw-pose-wheel.json");
+        put(root, "Alone/exefs/subsdk2");
+        cfg_set("TOTK_MODS_ORDER", "Alone|Merged");
+        cfg_set("TOTK_MODS_DISABLED", "Alone");
+        mods_rescan();
+        mods_scan();
+        const ModInfo *alone = by_name("Alone"), *merged = by_name("Merged");
+        check(alone && merged && alone->patch_count == NCODE && merged->patch_count == NCODE && mods_at(0) == alone,
+              "two mods with ZGW, the one that is off first");
+        check(merged && mods_at(mods_code_patch_row()) == merged, "the switches stand under the mod that is switched on");
+        for (int i = 0; i < mods_count(); i++) mods_set_enabled(i, 0);
+        check(mods_code_patch_row() == 0, "under the first of them while none is used");
+        cfg_set("TOTK_MODS_ORDER", "");
+        cfg_set("TOTK_MODS_DISABLED", "");
     }
     for (int i = 0; i < NMADE; i++) {
         snprintf(path, sizeof path, "%s/%s", base, made[i].id);

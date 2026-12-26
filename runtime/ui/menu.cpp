@@ -4509,7 +4509,6 @@ static void tab_mods(float scale) {
     }
     opt_toggle("TOTK_MODS_OVERLAY", UI_MENU_MODS_OVERLAY, UI_MENU_MODS_OVERLAY_DESC);
     static std::vector<int> expanded;   // the mods (by id) whose options are listed
-    bool mimics_shown = false;
     const int n = mods_count();
     if (!n) opt_text(UI_MENU_MODS_NONE);
     // Every row says "after restart" once the next start would be another than this one: a switch or a place in the order
@@ -4593,9 +4592,10 @@ static void tab_mods(float scale) {
             {UI_MENU_MODS_IDLE_POSES, UI_MENU_MODS_IDLE_POSES_DESC},
         };
         static_assert(sizeof code_patch_texts / sizeof *code_patch_texts == MOD_PATCH_IDLE_POSES + 1);
-        bool zgw = false;
+        const bool zgw = i == mods_code_patch_row();   // the port's own ones once, also when two mods hold ZGW
         for (int k = m->patch_count - 1; k >= 0; k--) {
             const ModPatch *p = &m->patches[k];
+            if (p->code && !zgw) continue;
             char pid[32], label[320];
             snprintf(pid, sizeof pid, "##modpatch%d_%d", i, k);
             snprintf(label, sizeof label, menu_text(UI_MENU_MODS_PATCH), p->code ? menu_text(code_patch_texts[p->code].label) : p->label);
@@ -4606,10 +4606,8 @@ static void tab_mods(float scale) {
                 mods_set_patch(i, k, p->state != MOD_PATCH_ON);
                 opt_save_soon();
             }
-            zgw = zgw || p->code;
         }
-        if (zgw && !mimics_shown) {   // once, also when two mods hold ZGW
-            mimics_shown = true;
+        if (zgw) {
             static const UiTextId names[] = {UI_MENU_ZGW_MIMICS_NORMAL, UI_MENU_ZGW_MIMICS_FEWER, UI_MENU_ZGW_MIMICS_MORE, UI_MENU_OFF};
             opt_choice("TOTK_ZGW_MIMICS", UI_MENU_ZGW_MIMICS, names, 4, UI_MENU_ZGW_MIMICS_DESC);
         }
