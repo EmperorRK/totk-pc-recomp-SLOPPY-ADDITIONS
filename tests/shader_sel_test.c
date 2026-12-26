@@ -6,7 +6,6 @@
 #include "host.h"
 #include "platform/platform.h"
 #include "vk_views.h"
-#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,7 +43,7 @@ static Code *code_of[PROGRAMS][3];
 struct GfxShader { const Code *c; GfxShaderAnswers a; const struct GfxShader *next; int waits; GfxShaderRes ssbo; };
 static const GfxShader *first[1 << 16];
 static uint64_t looked, translations;
-static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
+static PlatMutex m = PLAT_MUTEX_INIT;
 
 static const GfxShader *intern(const Code *c, const GfxShaderAnswers *in) {
     GfxShaderAnswers a = *in;
@@ -52,14 +51,14 @@ static const GfxShader *intern(const Code *c, const GfxShaderAnswers *in) {
     uint64_t h = (uint64_t)(uintptr_t)c;
     for (size_t i = 0; i < sizeof a; i++) h = (h ^ ((uint8_t *)&a)[i]) * 0x100000001b3ull;
     const GfxShader **at = &first[h >> 48], *s;
-    pthread_mutex_lock(&m);
+    plat_mutex_lock(&m);
     for (s = *at; s && (s->c != c || memcmp(&s->a, &a, sizeof a)); s = s->next) {}
     if (!s) {
         GfxShader *n = calloc(1, sizeof *n);
         *n = (GfxShader){c, a, *at, (int)(h >> 40 & 3), {.flags = (uint8_t)(h >> 30 & 1)}};
         *at = s = n, translations++;
     }
-    pthread_mutex_unlock(&m);
+    plat_mutex_unlock(&m);
     return s;
 }
 static int fails(const Code *c, const GfxShaderAnswers *a) { return c->fails && a->attr_type[0] + a->frag_out_type[0] == 1; }
@@ -118,7 +117,7 @@ static const GfxShader *want(const VkExec *ex, int i, int last_frame) {   // NUL
 }
 
 static int stop;
-static void *ask_known(void *arg) {
+static void ask_known(void *arg) {
     uint64_t found = 0;
     x += (uint64_t)(uintptr_t)arg;
     while (!__atomic_load_n(&stop, __ATOMIC_ACQUIRE)) {
@@ -129,10 +128,9 @@ static void *ask_known(void *arg) {
         found++;
     }
     CHECK(found);
-    return NULL;
 }
 static VkExec shared_from;
-static void *draw(void *arg) {   // one context per thread, the textures stay
+static void draw(void *arg) {   // one context per thread, the textures stay
     VkExec *ex = malloc(sizeof *ex);
     *ex = shared_from, ex->sel = NULL;
     x += (uint64_t)(uintptr_t)arg * 977;
@@ -145,7 +143,6 @@ static void *draw(void *arg) {   // one context per thread, the textures stay
         CHECK(!q.fs || q.fs->c == code_of[p][1]);
     }
     vks_free(ex), free(ex);
-    return NULL;
 }
 
 int main(int argc, char **argv) {
@@ -222,12 +219,11 @@ int main(int argc, char **argv) {
     }
     vks_free(&e[1]);
     shared_from = e[0];
-    pthread_t d[3], k;
-    pthread_create(&k, 0, ask_known, (void *)9);
-    for (uintptr_t i = 0; i < 3; i++) pthread_create(&d[i], 0, draw, (void *)i);
-    for (int i = 0; i < 3; i++) pthread_join(d[i], 0);
+    PlatThread *d[3], *k = plat_thread_new(ask_known, (void *)9, NULL);
+    for (uintptr_t i = 0; i < 3; i++) d[i] = plat_thread_new(draw, (void *)i, NULL);
+    for (int i = 0; i < 3; i++) plat_thread_join(d[i]);
     __atomic_store_n(&stop, 1, __ATOMIC_RELEASE);
-    pthread_join(k, 0);
+    plat_thread_join(k);
     printf("ok: %d steps, %.0f%% the same as the draw before, %.0f%% of lookups reached the translator, %llu translations\n", STEPS,
            100.0 * kept / STEPS, 100.0 * asked / (STEPS * 1.9), (unsigned long long)translations);
     return 0;

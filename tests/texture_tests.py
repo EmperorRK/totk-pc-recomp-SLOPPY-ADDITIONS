@@ -36,6 +36,15 @@ TESTS = {
     # without and with the replay thread, and showing pictures only once they are drawn
     'backend': (['vk_backend.c', 'vk_presenter.c', 'vk_replayq.c', 'vk_shown.c'], [['0', '0'], ['1', '0'], ['0', '1'], ['1', '1']]),
     'standin': (['vk_standin.c', 'vk_drawn.c'], [[]]),
+    'views':   (['vk_views.c'], [[]]),
+    'bind':    (['vk_bind.c'], [[]]),
+    'binds':   (['vk_binds.c'], [[]]),
+    'uboverlay': (['vk_uboverlay.c'], [[]]),
+    # as each ships, and with its switches and own checks
+    'texdesc': (['vk_texdesc.c'], [['0'], ['1'], ['2'], ['3']]),
+    'passreads': (['vk_passreads.c'], [['1'], ['0'], ['2']]),
+    'twin':    (['vk_twin.c'], [['1'], ['0'], ['2']]),
+    'shader_sel': (['vk_shader_sel.c'], [[]]),
     # in one stream, in chunks on the thread that submits, and in chunks on three and four threads
     'exec': (['vk_exec.c', 'vk_chunks.c', 'vk_passes.c', 'vk_target.c', 'vk_standin.c', 'vk_drawn.c', 'nvn_tex.c', 'vk_formats.c'],
              [['0', '1200'], ['1', '1200'], ['3', '1200'], ['4', '1200']]),
