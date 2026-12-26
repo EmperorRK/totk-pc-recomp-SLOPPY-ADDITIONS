@@ -1,1068 +1,193 @@
-// The strong vk_exec_op_draw behind vk_exec.c's weak hook: binds, draws and dispatches of the op-stream replay. A bind fills
-// the slots of VkExec. A draw opens the pass, finds the shaders of the bound program and the pipeline for the bound state,
-// and records what differs from the draw before: descriptors, the state that commands set, vertex and index buffers. A
-// dispatch closes the pass. Each of those steps has its file; here they come together, along with the draws that read
-// their own targets, and the ones that are drawn again for the motion of objects.
+// The draws and dispatches of the replay. Most of a draw is made elsewhere: its shaders are vk_shader_sel.c's, the pipeline
+// and dynamic state vk_drawstate.c's, the descriptors vk_binds.c's (from vk_bufdesc.c, vk_texdesc.c and support_block.c),
+// vertex streams vk_streams.c's, targets it samples feedback.c's, our effects' part in it vk_pass.c's, its motion
+// object_motion.c's. This file puts them in order, and decides what becomes of a draw whose shaders or pipeline are not
+// there yet.
 //
-// What a draw remembers of the ones before is in VkExecDraw, one for each thread that records, so it takes no lock. What
-// a command buffer uses lives until its fence (vk_transient.h).
-#include <stdarg.h>
-#include <stdio.h>
+// Nothing here is shared between the threads of a chunked replay unless it says so: each has a VkExecDraw.
+//
+// Order of the ops, slots and program stages: as MacNativeGames has them (games/totk/third_party/d2r_gfx/gfx/nvn/nvn_mtl.m
+// @ b75be8cf, MIT, Copyright (c) 2026 jhaizhou).
 #include <stdlib.h>
 #include <string.h>
 
-#include "shader_groups.h"
-#include "garments.h"
 #include "cfg.h"
-#include "host.h"
-#include "nvn_hmap.h"
-#include "vk.h"
-#include "vk_exec.h"
 #include "coop_core.h"
-#include "platform/platform.h"
+#include "feedback.h"
+#include "garments.h"
+#include "host.h"
+#include "nvn_api.h"
+#include "object_motion.h"
+#include "shader_groups.h"
+#include "support_block.h"
+#include "vk.h"
+#include "vk_binds.h"
+#include "vk_bufdesc.h"
+#include "vk_color_grade.h"
 #include "vk_dlaa.h"
+#include "vk_drawstate.h"
+#include "vk_exec.h"
 #include "vk_hwrt.h"
-#include "vk_rt_shader.h"
-#include "vk_msaa.h"
+#include "vk_itempick.h"
+#include "vk_matlayer.h"
 #include "vk_pass.h"
+#include "vk_passreads.h"
+#include "vk_rt_mat.h"
+#include "vk_rt_shader.h"
+#include "vk_scene.h"
+#include "vk_shader_sel.h"
+#include "vk_skip.h"
+#include "vk_streams.h"
 #include "vk_texdesc.h"
 #include "vk_transient.h"
 #include "vk_twin.h"
+#include "vk_uboverlay.h"
 #include "vk_ubupdate.h"
 #include "vk_views.h"
-#include "vk_shader_sel.h"
-#include "vk_binds.h"
-#include "vk_bufdesc.h"
-#include "vk_drawstate.h"
-#include "vk_passreads.h"
-#include "vk_skip.h"
-#include "vk_streams.h"
-#include "vk_support.h"
-#include "vk_itempick.h"
-#include "vk_color_grade.h"
 
-enum { MAX_BINDINGS = 128, MAX_DESC = 1024 };      // of a draw that is drawn again
-
-enum { W_PROGRAM, W_SHADER, W_PIPELINE, W_NO_VS, W_INDEX, W_RESTART, W_INDIRECT, W_PROGRAM_SET, W_COUNT };
-
-static void warn_once(int what, const char *format, ...) {
-    static int32_t said[W_COUNT];
-    if (__atomic_exchange_n(&said[what], 1, __ATOMIC_RELAXED)) return;
-    char text[256];
-    va_list list;
-    va_start(list, format);
-    vsnprintf(text, sizeof text, format, list);
-    va_end(list);
-    rt_log("vk: %s (said once)", text);
-}
+// Each place that says something says it once
+#define SAY_ONCE(what, ...) ({ \
+    static int said; \
+    if (!__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED)) rt_log("vk: " what " (logged once)", ##__VA_ARGS__); \
+})
 
 static int bind_inc_mode(void);
 
-// feedback_split's per-context 2-way cache (keyed by index and position buffers; kept while write-watch sees no writes).
-enum { FB_SPLIT_SETS = 256, FB_SPLIT_WAYS = 2 };
-typedef struct {
-    uint64_t ibuf, vb_addr, vb_size, vb_lo, vb_len, pool_gen;
-    uint32_t count, itype, vattr0, vb_stride, ib_gen, vb_gen, epoch, nbatch, batched;
-    int32_t base_vertex;
-    uint32_t *ends;
-} FbSplitEnt;
-typedef struct {
-    FbSplitEnt e[FB_SPLIT_SETS][FB_SPLIT_WAYS];
-    uint8_t rr[FB_SPLIT_SETS];
-} FbSplitCache;
-
-// The memos and command buffer state of one recording context (VkExec.draw). Nothing in it is shared: the context's
-// thread reads and writes it without a lock.
+// What one recording context keeps from draw to draw.
 typedef struct VkExecDraw {
-    VkTransient *cur;                       // resources of the submission being recorded
-    uint64_t cur_fence;
-    VksuKept support;                    // vk_support.h
-    VkBinds *binds;                      // vk_binds.h
-    VkDrawState *state;                  // vk_drawstate.h
-    VkStreams *streams;                  // vk_streams.h
-    VktdTable *textures;                 // vk_texdesc.h
-    VkbfTable *buffers;                  // vk_bufdesc.h
-    VkprReads *reads;                    // vk_passreads.h
-    struct { int ok; uint64_t epoch; VkbStamps s; } stamps;   // read_stamps' last answer
-    uint32_t base_instance;              // of the draw being bound
-    uint32_t fb_self, fb_wr;             // the draw being prepared: colour attachments it samples in the feedback layout
-                                         // and also writes; colour attachments it writes (feedback_split)
-    int fb_pos;                          // with fb_self: its vertex shader reads location 0 as 3 or 4 floats
-    uint64_t dispatch;                   // op_dispatch*: the number of the dispatch whose resources are being bound, else 0
-    uint64_t wait_frame, wait_left_ns;   // prepare_draw: full-screen pipeline waits left in this frame
-    FbSplitCache *FBS;                   // feedback_split's, allocated at its first split
+    VkBinds *binds;
+    VkDrawState *state;
+    VkStreams *streams;
+    VktdTable *textures;
+    VkbfTable *buffers;
+    VkSupport *support;
+    VkprReads *reads;
+    FbSplits *splits;
+    VkTransient *transient;             // of the submission with this fence
+    uint64_t fence;
+    struct { int ok; uint64_t epoch; VkbStamps s; } stamps;     // read_stamps
+    // Of the draw or dispatch being bound
+    uint32_t base_instance;
+    uint64_t dispatch;                  // its number, 0 for a draw
+    FbDraw loop;
+    uint64_t wait_frame, wait_left_ns;  // what find_pipeline may still wait in this frame
 } VkExecDraw;
 
 static const VkbOps bind_ops;
-static VkbCounts bind_counts;            // for the perf line: of the context that records whole submissions
+static VkbCounts bind_counts;           // of the context that records whole submissions
 
-static VkExecDraw *draw_new(VkExec *ex) {
+static void draw_new(VkExec *ex) {
     VkExecDraw *D = calloc(1, sizeof *D);
     if (!D) rt_fatal("vk: out of memory (replay context)");
-    D->binds = vkb_new(&bind_ops);
-    D->state = vkd_new(bind_inc_mode());
-    D->streams = vst_new(bind_inc_mode());
-    D->textures = vktd_new();
-    D->buffers = vkbf_new();
-    D->reads = vkpr_new(bind_inc_mode());
-    return ex->draw = D;
+    int keep = bind_inc_mode();
+    *D = (VkExecDraw){.binds = vkb_new(&bind_ops), .state = vkd_new(keep), .streams = vst_new(keep), .reads = vkpr_new(keep),
+                      .textures = vktd_new(), .buffers = vkbf_new(), .support = sup_new()};
+    ex->draw = D;
 }
 
-// The context's counters into the shared summaries, once per recorded submission or chunk.
-void vk_exec_draw_flush(VkExec *ex) {
-    if (!ex->draw) return;
-    VkExecDraw *D = ex->draw;
-    vkbf_flush_counts(D->buffers);
-    if (!ex->chunked) {
-        VkbCounts c = vkb_take_counts(D->binds);
-        uint64_t *to = (uint64_t *)&bind_counts, *from = (uint64_t *)&c;
-        for (size_t i = 0; i < sizeof c / sizeof *to; i++) to[i] += from[i];
-    }
+// The command buffer has nothing of what was recorded so far.
+static void forget_recorded(VkExecDraw *D) {
+    vkb_forget(D->binds), vkd_forget(D->state), vst_forget(D->streams), vkbf_forget(D->buffers), sup_forget(D->support);
 }
 
-// Also after the bound state was replaced (a chunk's start).
 void vk_exec_draw_new_cb(VkExec *ex) {
     vk_exec_dirty_all(ex);
-    if (!ex->draw) return;
-    vksu_forget(&ex->draw->support);
-    vkb_forget(ex->draw->binds), vkd_forget(ex->draw->state), vst_forget(ex->draw->streams), vkbf_forget(ex->draw->buffers);
+    if (ex->draw) forget_recorded(ex->draw);
+}
+
+VkTransient *vk_exec_transient(VkExec *ex) {
+    VkExecDraw *D = ex->draw;
+    if (!D->transient || D->fence != ex->fence) {
+        D->transient = vkt_open(ex->fence), D->fence = ex->fence;       // the one before may be gone already
+        forget_recorded(D);
+    }
+    return D->transient;
 }
 
 void vk_exec_draw_shaders(const VkExec *ex, const GfxShader **vs, const GfxShader **fs) {
-    const VkPipeState *st = ex->draw ? vkd_recorded(ex->draw->state) : NULL;
-    *vs = st ? st->vs : NULL;
-    *fs = st ? st->fs : NULL;
+    const VkPipeState *s = ex->draw ? vkd_recorded(ex->draw->state) : NULL;
+    *vs = s ? s->vs : NULL, *fs = s ? s->fs : NULL;
 }
 
-// A dispatch's mark for the case that the device is lost in it (vk.h); to be ended behind it.
-static VkPassMark *dispatch_mark(VkExec *ex, const GfxShader *cs, uint32_t x, uint32_t y, uint32_t z) {
-    VkPassMark *mark = vk_pass_mark_begin(ex->cb, VK_MARK_DISPATCH, ex->fence);
-    if (!mark) return NULL;
-    memset(mark->first, 0, sizeof mark->first), memset(mark->last, 0, sizeof mark->last);
-    mark->first[0] = cs;
-    mark->ncolor = 0, mark->draws = 0;
-    mark->w = x, mark->h = y, mark->d = z;
-    mark->step = ex->mark_dispatches++;
-    return mark;
-}
-
-// The transient resources of the command buffer being recorded (vk_transient.h).
-static VkTransient *cb_res(VkExec *ex) {
-    VkExecDraw *D = ex->draw;
-    if (!D->cur || D->cur_fence != ex->fence) {
-        D->cur = vkt_open(ex->fence), D->cur_fence = ex->fence;   // the one before may be gone already
-        vksu_forget(&D->support);
-        vkb_forget(D->binds), vkd_forget(D->state), vst_forget(D->streams), vkbf_forget(D->buffers);
-    }
-    return D->cur;
-}
-VkTransient *vk_exec_transient(VkExec *ex) { return cb_res(ex); }
-
-static uint8_t *scratch(VkExec *ex, uint64_t size, VkBuffer *buf, VkDeviceSize *off) { return vkt_alloc(cb_res(ex), size, buf, off); }
-
-static void feedback_copies_release(VkCtx *c);
-
-static void forget_pipelines(VkExec *ex) {   // they go with the device
-    if (!ex->draw) return;
-    vkb_forget_pipelines(ex->draw->binds), vkd_forget_pipelines(ex->draw->state);
-    if (ex->draw->FBS) {
-        for (int s = 0; s < FB_SPLIT_SETS; s++)
-            for (int w = 0; w < FB_SPLIT_WAYS; w++) free(ex->draw->FBS->e[s][w].ends);
-        free(ex->draw->FBS), ex->draw->FBS = NULL;
-    }
-}
-
-// The device must be idle; the game path leaves all this to process exit, like the pipelines.
-void vk_exec_draw_shutdown(void) {
-    VkCtx *c = vk_ctx();
-    vktw_shutdown();
-    feedback_copies_release(c);
-    vk_exec_contexts(forget_pipelines);
-    vkt_shutdown();
-    vk_usnap_shutdown();
-    vkv_shutdown();
-}
-
-// ---- TOTK_DRAWCUT
-
-int vk_drawcut;
-static int vk_drawrest;
-
-// TOTK_TRACE=perf: the counts of the texture checks and the descriptors, every 60 frames.
-static uint64_t perf_frame;
-static void drawcut_perf_lines(void) {
-    if (!(rt_trace & RT_TRACE_PERF)) return;
-    uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    if (!perf_frame) perf_frame = f;
-    if (f / 60 == perf_frame / 60 || f <= perf_frame) return;
-    double fr = (double)(f - perf_frame);
-    perf_frame = f;
-    vktd_perf_line(f, fr);
-    VkbCounts c = bind_counts;
-    memset(&bind_counts, 0, sizeof bind_counts);
-    rt_log("perf: frame %llu: descriptors a frame: %.1f draws, %.1f of them left as they were; %.1f read, %.1f made, %.2f "
-           "second looks; %.1f pushes, %.1f sets; check: %llu compared, %llu wrong", (unsigned long long)f, c.draws / fr,
-           c.unchanged / fr, c.read / fr, c.made / fr, c.again / fr, c.pushes / fr, c.sets / fr,
-           (unsigned long long)c.checked, (unsigned long long)c.wrong);
-}
-
-static int side(int *mode, const char *name, const char *otherwise, const char *what) {
-    if (*mode < 0) {
-        *mode = rt_knob(name, otherwise);
-        rt_log("vk_exec: %s (TOTK_%s) %s", what, name, *mode == 2 ? "in the B blocks" : *mode ? "on" : "off");
-    }
-    return RT_KNOB_ON(*mode);
-}
-
-void vk_exec_drawcut_begin(void) {
-    static int cut = -1, rest = -1;
-    drawcut_perf_lines();
-    int on = side(&cut, "DRAWCUT", "1", "per-draw cuts");
-    __atomic_store_n(&vk_drawcut, on, __ATOMIC_RELAXED), __atomic_store_n(&vk_mem_counting, !on, __ATOMIC_RELAXED);
-    __atomic_store_n(&vk_drawrest, side(&rest, "DRAWREST", "0", "memos fetched ahead"), __ATOMIC_RELAXED);
-}
-
-// Chunks of one submission note their scene draws for DLSS's motion one at a time: the list, its memos and the
-// last-frame block tables (vk_mvprev.c) are shared; vk_mvobj_execute reads the list once the chunks
-// before DLSS's evaluation are recorded (vk_chunks.c chunks_run_planned).
-static PlatMutex mo_lock = PLAT_MUTEX_INIT;
-
-// ---- descriptors
-
-// Per-object motion (section at the end): while it records a draw again, these replace the uniform bindings of the
-// vertex stage's slots 18-20 (last frame's camera, bones and place) and the fragment stage's slot 3 (its parameters).
-// Per thread: the other chunks' draws go on meanwhile and keep their own bindings.
-static _Thread_local int mo_ovr_on;
-static _Thread_local VkDescriptorBufferInfo mo_ovr[2][32];   // [vertex, fragment][slot]; buffer 0: not replaced
-
-static VkDescriptorBufferInfo ubo_info(VkExec *ex, int st, int slot, int *lasting) {
-    if (mo_ovr_on && (st == NVN_STAGE_VS || st == NVN_STAGE_FS) && slot >= 0 && slot < 32 && mo_ovr[st][slot].buffer)
-        return *lasting = 1, mo_ovr[st][slot];
-    return vkbf_uniform(ex->draw->buffers, ex, st, slot, lasting);
-}
-
-// The fragment shader a context has translated for the program the scan's state has bound (vks_known, as
-// vk_exec_draw_writes), for the hooks' scan_draw (vk_pass.h); NULL when none has yet.
 const GfxShader *vk_exec_draw_scan_fs(const VkExec *s) {
     const GfxShader *fs = NULL;
     return s->prog && vks_known(s->prog_serial, NVN_STAGE_FS, &fs) ? fs : NULL;
 }
 
-// ---- draws that read their own targets (docs/maxwell.md 1.9)
-// TotK's ground and decals sample the albedo, normals and linear depth of the pass they are drawn into, at their own pixel.
-// Maxwell gives them what earlier draws wrote there. Vulkan promises nothing without a barrier: on an RX 9070 the island
-// ground had dark blocks and Tulin's spirit was missing. What is done about it depends on the device (VkCtx.feedback):
-//   VK_FEEDBACK_LAYOUT   the target is attached in the layout made for this from the next pass on, and once at the
-//                        first such draw the pass is begun again for it. Its readers then need a barrier for their own
-//                        pixel only (vkpr_order) and a pipeline that knows (VkPipeState.feedback).
-//   VK_FEEDBACK_RESTART  the pass is closed and begun again, behind a full barrier, for each reader of something new.
-// R32F linear depth needs a snapshot when the draw also writes it. A barrier orders earlier draws, but cannot order
-// samples against writes of other fragments of this draw. On the RTX 3070, captures of the shrine's soft material
-// blend point to those new depths selecting an empty G-buffer, producing flickering black blocks. Keep the normal
-// blend and sample the depth before this draw instead. This path handles single-level, single-layer 2D colour
-// images; other feedback attachments keep the existing layout/barrier handling.
-#define FB_COPIES 8
-typedef struct { VkTexImage img; VmaAllocation alloc; uint64_t used, gen, view_id; } FeedbackCopy;
-static FeedbackCopy feedback_copies[FB_COPIES];
-static struct { VkImage source; FeedbackCopy *copy; } feedback_reads[8];
-static uint32_t feedback_nreads;
-static uint64_t feedback_clock, feedback_gen, feedback_view_id;
-static struct {
-    uint64_t pairs[8][2], key;
-    uint32_t count;
-} feedback_bindings;
-// Reuse the first hazardous draw's snapshot while the frame and attachment set match. This approximates soft
-// materials blending against an earlier opaque scene, avoiding a copy and render pass restart for every mesh.
-// Writes by draws that read the snapshot themselves are left out of it; mode 2 copies before every draw. A write by
-// any other draw or a clear drops it (feedback_snap_written, TOTK_FEEDBACK_SNAP_WRITES): the scene it holds is then
-// out of date. Without that, an eligible draw earlier in the frame could snapshot linear depth before the terrain was
-// drawn, and the field geoglyphs (fragment shader a3f389d1ef445d5c), which rebuild their position from that depth
-// and discard outside their box, vanished in every frame with such a decal before them.
-// Measured: game 1.2.1, Hyrule Field near geoglyph 04, frame dump pass 104.
-static struct { uint64_t sig, gen; VkImage image; FeedbackCopy *copy; } feedback_pass_snap;
-static nvn_hmap feedback_cutouts;
-
-// Compare the actual source-to-view mapping. Copying new pixels into the same view keeps the binding valid.
-// Keep the last nonempty mapping so empty draws can use key zero without invalidating a reusable key.
-static void feedback_record_bindings(void) {
-    uint64_t pairs[8][2];
-    for (uint32_t i = 0; i < feedback_nreads; i++) {
-        pairs[i][0] = (uint64_t)(uintptr_t)feedback_reads[i].source;
-        pairs[i][1] = feedback_reads[i].copy->view_id;
-    }
-    size_t bytes = feedback_nreads * sizeof pairs[0];
-    if (feedback_bindings.count != feedback_nreads || memcmp(feedback_bindings.pairs, pairs, bytes)) {
-        memcpy(feedback_bindings.pairs, pairs, bytes);
-        feedback_bindings.count = feedback_nreads;
-        feedback_bindings.key++;
-    }
-}
-
-static uint64_t feedback_binding_key(const VkExec *ex) {
-    return !ex->chunked && feedback_nreads ? feedback_bindings.key : 0;
-}
-
-// The first shrine capture implicated a cutout material draw. Classify by fragment termination rather than a
-// particular game's shader bytecode hash; self-reading and blended materials are checked separately below.
-// FEEDBACK_R32_COPY=2 retains the old all-material snapshot path for comparison.
-static int feedback_is_cutout(const GfxShader *fs) {
-    if (!feedback_cutouts.klen) nvn_hm_init(&feedback_cutouts, sizeof fs);
-    uintptr_t cached = (uintptr_t)nvn_hm_get(&feedback_cutouts, &fs);
-    if (cached) return (int)cached - 1;
-    uint64_t words;
-    const uint32_t *w = gfx_shader_spirv(fs, &words);
-    int cutout = 0;
-    for (uint64_t i = 5; i < words;) {
-        uint32_t n = w[i] >> 16, op = w[i] & 0xffff;
-        if (!n || i + n > words) { cutout = 1; break; }
-        // OpKill, OpTerminateInvocation, OpDemoteToHelperInvocation (SPIR-V).
-        if (op == 252 || op == 4416 || op == 5380) { cutout = 1; break; }
-        i += n;
-    }
-    nvn_hm_put(&feedback_cutouts, &fs, (void *)(uintptr_t)(cutout + 1));
-    return cutout;
-}
-
-// A wrong linear-depth read only shows up when the draw mixes its result with the G-buffer instead of replacing it.
-// TotK does that two ways: fixed-function blending on the target, or a shader that samples a colour target it also
-// writes and blends in the shader. The second way has blend_en = 0 and no discard, so neither the cutout test nor a
-// blend test sees it; a shrine whose floor is drawn that way kept flickering. Both ways write what they sample, which
-// is the hazard itself, so such a draw gets a snapshot. The linear-depth attachment is left out of that test: every
-// eligible draw samples and writes it, and that alone does not colour the floor.
-static int feedback_blended(const VkPipeState *s, uint32_t mask) {
-    for (int i = 0; i < 8; i++)
-        if (!(mask >> i & 1) && (s->color.blend_en >> i & 1) && vk_pipeline_target_wmask(s, i)) return 1;
-    return 0;
-}
-
-// The captured self-blending shrine material reads and writes two G-buffer colours as well as linear depth.
-// A single self-read colour also occurs in the field and is insufficient to identify this material.
-static int feedback_reads_own_colour(const VkExec *ex, uint32_t mask, uint32_t wmask) {
-    uint32_t colours = mask & wmask & 0xff;
-    if (!(colours & (colours - 1))) return 0;
-    uint32_t count = 0;
-    for (; colours; colours &= colours - 1) {
-        uint32_t i = (uint32_t)__builtin_ctz(colours);
-        const VkTexImage *src = ex->color[i].img;
-        if (src && src->format != VK_FORMAT_R32_SFLOAT && ++count == 2) return 1;
-    }
-    return 0;
-}
-
-// The present's frame counter and current attachment images. This is a reuse heuristic, not a content version:
-// clears and writes to unchanged attachments do not change it. Snapshot-induced pass restarts keep the signature.
-static uint64_t feedback_pass_sig(const VkExec *ex) {
-    uint64_t h = 0xcbf29ce484222325ull ^ (uint64_t)__atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    h = (h ^ ex->pass_ncolor) * 0x100000001b3ull;
-    for (uint32_t i = 0; i < 8; i++)
-        h = (h ^ (uint64_t)(uintptr_t)(i < ex->pass_ncolor ? ex->color[i].image : VK_NULL_HANDLE)) * 0x100000001b3ull;
-    return (h ^ (uint64_t)(uintptr_t)ex->depth.image) * 0x100000001b3ull;
-}
-
-// TOTK_FEEDBACK_DEBUG=1: one line per distinct shader/attachment/decision at its first sighting,
-// plus a running summary. A player's run then says which feedback draws the snapshot covers and what copying every
-// eligible material would cost there.
-static struct {
-    uint64_t draws, eligible, copied, cutout, blended, own, skipped, stale, last[8];
-    struct { const GfxShader *fs; uint32_t mask, wmask, blend_en; uint8_t ncolor, cut, blend, copied; } seen[48];
-    int nseen;
-} fb_stat;
-
-static int feedback_debug(void) {
-    static int on = -1;
-    if (on < 0) {
-        const char *v = cfg_get("TOTK_FEEDBACK_DEBUG");
-        on = v && *v && strcmp(v, "0");
-    }
-    return on;
-}
-
-static uint64_t feedback_spv_hash(const GfxShader *fs) {
-    uint64_t words, h = 0xcbf29ce484222325ull;
-    const uint32_t *w = gfx_shader_spirv(fs, &words);
-    for (uint64_t i = 5; i < words; i++) h = (h ^ w[i]) * 0x100000001b3ull;
-    return h;
-}
-
-static void feedback_note(const VkPipeState *s, const GfxShader *fs, uint32_t mask, uint32_t wmask,
-                          int cut, int blend, int copied) {
-    for (int i = 0; i < fb_stat.nseen; i++)
-        if (fb_stat.seen[i].fs == fs && fb_stat.seen[i].mask == mask && fb_stat.seen[i].wmask == wmask &&
-            fb_stat.seen[i].blend_en == s->color.blend_en && fb_stat.seen[i].copied == copied) return;
-    if (fb_stat.nseen >= 48) return;
-    uint8_t ncolor = 0;
-    for (int i = 0; i < 8; i++) if (s->color_fmt[i]) ncolor = (uint8_t)(i + 1);
-    fb_stat.seen[fb_stat.nseen++] = (typeof(fb_stat.seen[0])){fs, mask, wmask, s->color.blend_en, ncolor,
-                                                              (uint8_t)cut, (uint8_t)blend, (uint8_t)copied};
-    rt_log("vk_exec: feedback draw spv=%016llx ncolor=%u cutout=%d blend=%d mask=%#x wmask=%#x blend_en=%#x "
-           "fmt=%d,%d,%d,%d,%d,%d,%d,%d copied=%#x", (unsigned long long)feedback_spv_hash(fs), ncolor, cut, blend,
-           mask, wmask, s->color.blend_en, s->color_fmt[0], s->color_fmt[1], s->color_fmt[2], s->color_fmt[3],
-           s->color_fmt[4], s->color_fmt[5], s->color_fmt[6], s->color_fmt[7], copied);
-}
-
-static void feedback_window(void) {
-    static uint64_t calls;
-    if (++calls & 4095 || !feedback_debug()) return;
-    rt_log("vk_exec: feedback window: %llu feedback draws, %llu eligible attachments, %llu snapshots taken, "
-           "%llu skipped (not cutout, blended or self-readable), %llu cutout shaders, %llu blended draws, "
-           "%llu draws reading their own colour, %llu reusable snapshots dropped by a later write",
-           (unsigned long long)(fb_stat.draws - fb_stat.last[0]), (unsigned long long)(fb_stat.eligible - fb_stat.last[1]),
-           (unsigned long long)(fb_stat.copied - fb_stat.last[2]), (unsigned long long)(fb_stat.skipped - fb_stat.last[6]),
-           (unsigned long long)(fb_stat.cutout - fb_stat.last[3]),
-           (unsigned long long)(fb_stat.blended - fb_stat.last[4]), (unsigned long long)(fb_stat.own - fb_stat.last[5]),
-           (unsigned long long)(fb_stat.stale - fb_stat.last[7]));
-    fb_stat.last[7] = fb_stat.stale;
-    fb_stat.last[0] = fb_stat.draws, fb_stat.last[1] = fb_stat.eligible, fb_stat.last[2] = fb_stat.copied;
-    fb_stat.last[3] = fb_stat.cutout, fb_stat.last[4] = fb_stat.blended, fb_stat.last[5] = fb_stat.own;
-    fb_stat.last[6] = fb_stat.skipped;
-}
-
-// TOTK_FEEDBACK_SNAP_WRITES: 1 (the default) drops the reusable snapshot at a write by another draw or a clear of
-// its source; 0 keeps it for the rest of the frame, as before.
-static int feedback_snap_writes(void) {
-    static int on = -1;
-    if (on < 0) on = cfg_int("TOTK_FEEDBACK_SNAP_WRITES");
-    return on;
-}
-
-// The reusable snapshot (feedback_pass_snap) no longer matches its source: the next eligible draw copies again.
-static void feedback_snap_written(void) {
-    feedback_pass_snap.copy = NULL;
-    if (feedback_debug()) fb_stat.stale++;
-}
-
-// A clear of colour attachment slot of the open pass (vk_passes.c clear) changes what a snapshot of it holds.
-void vk_exec_feedback_cleared(const VkExec *ex, uint32_t slot) {
-    if (!ex->chunked && feedback_pass_snap.copy && slot < 8 && ex->color[slot].image == feedback_pass_snap.image &&
-        feedback_snap_writes())
-        feedback_snap_written();
-}
-
-typedef struct { VkImage image; VmaAllocation alloc; VkvImage *views; } FeedbackRetired;
-static void feedback_retired_free(void *arg) {
-    FeedbackRetired *r = arg;
-    VkCtx *c = vk_ctx();
-    vkv_free(r->views);
-    vmaDestroyImage(c->vma, r->image, r->alloc);
-    free(r);
-}
-
-// Remove cached views now, but keep their handles and the image until the submission being recorded has finished.
-static void feedback_copy_release(FeedbackCopy *f, uint64_t fence) {
-    if (!f->img.image) return;
-    FeedbackRetired *r = malloc(sizeof *r);
-    if (!r) rt_fatal("vk: out of memory");
-    *r = (FeedbackRetired){f->img.image, f->alloc, NULL};
-    vk_texture_lock();
-    r->views = vkv_take(r->image);
-    vk_texture_unlock();
-    if (fence) vk_completion_add(fence, feedback_retired_free, r);
-    else feedback_retired_free(r);
-    memset(f, 0, sizeof *f);
-}
-
-static void feedback_copies_release(VkCtx *c) {
-    (void)c;
-    for (int i = 0; i < FB_COPIES; i++) feedback_copy_release(&feedback_copies[i], 0);
-    feedback_nreads = 0;
-    memset(&feedback_pass_snap, 0, sizeof feedback_pass_snap);
-    nvn_hm_clear(&feedback_cutouts, NULL);
-}
-
-static FeedbackCopy *feedback_copy_get(VkExec *ex, const VkTexImage *src) {
-    FeedbackCopy *best = NULL;
-    for (int i = 0; i < FB_COPIES; i++) {
-        FeedbackCopy *f = &feedback_copies[i];
-        if (f->used == feedback_clock) continue;   // another attachment of this draw already uses it
-        if (f->img.image && f->img.width == src->width && f->img.height == src->height) { best = f; break; }
-        if (!best || f->used < best->used) best = f;
-    }
-    if (!best) rt_fatal("vk: too many linear-depth feedback attachments");
-    if (!best->img.image || best->img.width != src->width || best->img.height != src->height) {
-        feedback_copy_release(best, ex->fence);
-        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-            .format = VK_FORMAT_R32_SFLOAT, .extent = {src->width, src->height, 1}, .mipLevels = 1, .arrayLayers = 1,
-            .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
-            .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
-        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
-        if (vmaCreateImage(vk_ctx()->vma, &ci, &ai, &best->img.image, &best->alloc, NULL) != VK_SUCCESS)
-            rt_fatal("vk: linear-depth feedback snapshot allocation failed");
-        rt_log("vk_exec: linear-depth feedback snapshot %ux%u", src->width, src->height);
-    }
-    // A recreated VkImage can get a recycled handle. A changed swizzle or view type can select a different view
-    // even on a reused image, so renew the binding identity independently of the copied contents.
-    if (!best->view_id || best->img.view_type != src->view_type || best->img.aspect != src->aspect ||
-        best->img.alpha_one != src->alpha_one || memcmp(best->img.chan, src->chan, sizeof src->chan) ||
-        memcmp(best->img.swz, src->swz, sizeof src->swz)) best->view_id = ++feedback_view_id;
-    VkImage image = best->img.image;
-    best->img = *src;   // preserve the texture's swizzle and sampled-view metadata
-    best->img.image = image;
-    best->img.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    best->used = feedback_clock;
-    return best;
-}
-
-static int feedback_copy_mode(void) {
-    static int on = -1;
-    if (on < 0) on = cfg_int("TOTK_FEEDBACK_R32_COPY");
-    return on;
-}
-
-// Whether feedback_snapshot could act on a draw of the current pass: a cheap test before the texture scan. The debug
-// counters cover every pass.
-static int feedback_snapshot_possible(const VkExec *ex) {
-    if (!feedback_copy_mode()) return 0;
-    if (feedback_debug()) return 1;
-    for (uint32_t i = 0; i < ex->pass_ncolor; i++)
-        if (ex->color[i].img && ex->color[i].img->format == VK_FORMAT_R32_SFLOAT) return 1;
-    return 0;
-}
-
-static uint32_t feedback_snapshot(VkExec *ex, const GfxShader *fs, uint32_t mask) {
-    if (!mask) return 0;
-    int on = feedback_copy_mode();
-    if (!on) return 0;
-    VkPipeState s = ex->pipe;
-    s.fs = fs;
-    uint32_t wmask = 0, elig = 0;
-    for (uint32_t i = 0; i < ex->pass_ncolor; i++) {
-        const VkExecTarget *t = &ex->color[i];
-        const VkTexImage *src = t->img;
-        if (vk_pipeline_target_wmask(&s, (int)i)) wmask |= 1u << i;
-        if (!(mask >> i & 1) || !(wmask >> i & 1) || !src || src->format != VK_FORMAT_R32_SFLOAT ||
-            src->type != VK_IMAGE_TYPE_2D || src->levels != 1 || src->layers != 1 || src->samples != 1 ||
-            src->image != t->image || !(src->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)) continue;
-        elig |= 1u << i;
-    }
-    int debug = feedback_debug();
-    if (!elig && !debug) return 0;
-    int cut = feedback_is_cutout(fs);
-    int blend = feedback_blended(&s, mask);
-    int own = feedback_reads_own_colour(ex, mask, wmask);
-    int skip = on == 1 && !cut && !blend && !own;
-    if (debug) {
-        uint64_t n = (uint64_t)__builtin_popcount(elig);
-        fb_stat.draws++, fb_stat.cutout += (uint64_t)cut, fb_stat.blended += (uint64_t)blend;
-        fb_stat.own += (uint64_t)own;
-        fb_stat.eligible += n;
-        if (skip) fb_stat.skipped += n;
-        if (!elig || skip) feedback_note(&s, fs, mask, wmask, cut, blend, 0);
-    }
-    if (!elig || skip) return 0;
-    feedback_clock++;
-    uint32_t copied = 0;
-    uint64_t sig = on == 1 ? feedback_pass_sig(ex) : 0;
-    typeof(feedback_pass_snap) cached = feedback_pass_snap;
-    if (on == 1 && cached.copy && cached.sig == sig && cached.copy->gen == cached.gen && cached.copy->img.image)
-        for (uint32_t i = 0; i < 8; i++)
-            if ((elig >> i & 1) && cached.image == ex->color[i].img->image) {
-                // Reserve before allocating any other attachment, including lower-numbered ones.
-                cached.copy->used = feedback_clock;
-                break;
-            }
-    for (uint32_t i = 0; i < 8; i++) {
-        if (!(elig >> i & 1)) continue;
-        const VkTexImage *src = ex->color[i].img;
-        copied |= 1u << i;
-        // Two attachment slots may name the same image: one snapshot serves both.
-        int found = 0;
-        for (uint32_t k = 0; k < feedback_nreads; k++) if (feedback_reads[k].source == src->image) found = 1;
-        if (found) continue;
-        // Bind the cached snapshot without another copy. Reserve it so another attachment cannot overwrite it.
-        if (on == 1 && cached.copy && cached.sig == sig && cached.image == src->image &&
-            cached.copy->gen == cached.gen && cached.copy->img.image) {
-            feedback_reads[feedback_nreads++] = (typeof(feedback_reads[0])){src->image, cached.copy};
-            continue;
-        }
-        FeedbackCopy *f = feedback_copy_get(ex, src);
-        f->gen = ++feedback_gen;
-        vk_exec_barrier(ex);   // end rendering and put the source in GENERAL before the copy
-        VkImageMemoryBarrier2 ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT, .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .image = f->img.image, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-        VkDependencyInfo di = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .imageMemoryBarrierCount = 1, .pImageMemoryBarriers = &ib};
-        vkCmdPipelineBarrier2(ex->cb, &di);
-        VkImageCopy region = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-            .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .extent = {src->width, src->height, 1}};
-        vkCmdCopyImage(ex->cb, src->image, VK_IMAGE_LAYOUT_GENERAL, f->img.image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
-        ex->recorded += 2;
-        if (debug) fb_stat.copied++;
-        feedback_reads[feedback_nreads++] = (typeof(feedback_reads[0])){src->image, f};
-        if (on == 1) feedback_pass_snap = (typeof(feedback_pass_snap)){sig, f->gen, src->image, f};
-    }
-    if (debug) feedback_note(&s, fs, mask, wmask, cut, blend, (int)copied);
-    feedback_record_bindings();
-    if (!ex->in_pass) vk_exec_pass_begin(ex);   // the full barrier makes new copies visible to fragment sampling
-    return copied;
-}
-
-enum { DEPTH_TARGET = 1u << 8 };        // in the masks of a pass's targets; bit i is colour target i
-
-// The targets are to be read as they are now: what follows starts behind a full barrier.
-static void begin_again(VkExec *ex, int resolve) {
-    vk_exec_pass_end(ex);
-    if (resolve) vk_msaa_flush(ex);
-    vk_exec_pass_begin(ex);
-    ex->fr.fb_restarts++;
-}
-
-// Sees to it that a draw with fs reads what was drawn before it, ahead of the search for its pipeline. Returns the targets
-// that it reads in the feedback layout.
-static uint32_t feedback_prepare(VkExec *ex, const GfxShader *fs) {
-    int copies = !ex->chunked;          // they are kept for one thread; the chunks of a submission do without
-    if (copies) feedback_window(), feedback_nreads = 0;
-    int way = vk_ctx()->feedback;
-    if (way == VK_FEEDBACK_OFF || !ex->in_pass || !fs) return 0;
-    // With nothing written and nothing in the layout only a copy can be due: a draw that writes the depth it reads wants
-    // one even as the first of its pass.
-    if (!ex->fb_dirty && !ex->fbl_mask && !(copies && feedback_snapshot_possible(ex))) return 0;
-    uint32_t reads = vkpr_sampled(ex->draw->reads, ex, NVN_STAGE_FS, fs);
-    if (copies) reads &= ~feedback_snapshot(ex, fs, reads);
-    uint32_t news = reads & ex->fb_dirty;
-    if (news) ex->fr.fb_draws++;
-    if (ex->pass_samples > 1) {         // it is drawn into other images (vk_msaa.c), which only have to be resolved
-        if (news) begin_again(ex, 1);
-        return 0;
-    }
-    if (way != VK_FEEDBACK_LAYOUT) {
-        if (news) begin_again(ex, 0);
-        return 0;
-    }
-    if (news & ~ex->fbl_mask) {
-        for (uint32_t left = news; left; left &= left - 1) {
-            int target = __builtin_ctz(left);
-            const VkTexImage *image = target < 8 ? ex->color[target].img : ex->depth.img;
-            if (image && image->fb_usage) ((VkTexImage *)image)->fb_learned = 1;
-        }
-        begin_again(ex, 0);             // with those in the layout
-    }
-    return reads & ex->fbl_mask;
-}
-
-// Notes what a draw with state s writes. The colour targets among it are the answer if it reads a target in the feedback
-// layout (fbl): feedback_split asks for them.
-static uint32_t feedback_written(VkExec *ex, const VkPipeState *s, uint32_t fbl) {
-    if (vk_ctx()->feedback == VK_FEEDBACK_OFF) return 0;
-    uint32_t known = fbl ? 0 : ex->fb_dirty, colors = 0;        // no need to ask about what is noted already
-    VkImage kept = !ex->chunked && feedback_pass_snap.copy && feedback_snap_writes() ? feedback_pass_snap.image : VK_NULL_HANDLE;
-    for (uint32_t i = 0; kept && i < feedback_nreads; i++)
-        if (feedback_reads[i].copy == feedback_pass_snap.copy) kept = VK_NULL_HANDLE;   // a reader's own writes leave the copy as it is
-    for (uint32_t i = 0; i < ex->pass_ncolor; i++) {
-        VkImage image = ex->color[i].image;
-        if (!image || (known >> i & 1 && image != kept) || !vk_pipeline_target_wmask(s, (int)i)) continue;
-        colors |= 1u << i;
-        if (image == kept) feedback_snap_written(), kept = VK_NULL_HANDLE;
-    }
-    ex->fb_dirty |= colors;
-    if (ex->depth.image && ((s->ds.dt && s->ds.dw) || s->ds.st)) ex->fb_dirty |= DEPTH_TARGET;
-    return fbl ? colors : 0;
-}
-
-// ---- feedback within one draw
-// TotK's G-buffer decals (Hyrule Castle's floors: fragment shaders eca3008f8dd6b919, 9227b162aca00d33,
-// adcdc043c21ff486) blend in the shader: each fragment samples the albedo and normal targets at its own pixel and
-// writes them back with blending off, depth test LEQUAL and no depth writes. A decal mesh is several pieces in one
-// indexed draw, and pieces overlap: where they do, the later piece has to read what the earlier one wrote, as with
-// blending. Vulkan orders such a read only behind a barrier, so on an RTX 5070 the later piece read the earlier one's
-// result in some 16x16 pixel tiles and the floor under it in others: tile and dirt swapping in screen-aligned squares
-// that changed from frame to frame.
-//
-// Some depth-writing draws blend the same way: the foot of a lava fall (FldObj_DeathMtLavaFall_B_06, fragment shader
-// d924b49c451e7047) mixes albedo, normal and glow with what it reads, and its three overlapping pieces swapped in
-// squares. Such a draw is split when it has at most FB_SPLIT_DEPTH_TRIS triangles in at most FB_SPLIT_DEPTH_RUNS runs.
-// Cave and terrain meshes (shader 7952156a8ff8a724, up to 900 runs a draw and 6,000-7,200 barriers a frame) write
-// depth too and are recorded whole for that cost. While a draw writes depth, a nearer piece covers a
-// farther one that it never meets in 3D, so every run gets a barrier.
-//
-// feedback_split records such a draw as runs of pieces in draw order, a piece being the triangles joined through
-// shared vertex indices, with a vkpr_order between runs. With the depth test on and LESS, LEQUAL or EQUAL a
-// fragment survives only at the surface already in the depth buffer, so two pieces meet at a pixel only where they
-// meet in 3D: the runs are then grouped into batches, and a barrier goes in only before a run whose position bounds
-// meet those of an earlier run of another piece in its batch (boxes_meet). Pieces that share positions but not
-// indices, such as dirt laid over a tile with the same corners, stay different pieces and get their barrier. Without
-// that depth test, or when the positions cannot be read, every run gets a barrier. The result is cached per recording
-// context (VkExecDraw.FBS) while write-watch sees no writes to the index or position buffers.
-//
-// The bounds tolerance eps is the draw's largest extent over FB_SPLIT_EPS_DIV, so it means the same for positions in
-// floats and in 16-bit integers. In Hyrule Castle's dining hall (3840x2160, RTX 5070) the largest decal draw has 23,924
-// triangles in 12,298 runs, mostly two-triangle quads, which batch into 1,545 with this eps (1,427 with none, 8,255
-// with an eps of a 64th); the frame records 282 feedback barriers on average, 3,102 at most.
-//
-// Limits keep the CPU work of a draw bounded: a batch holds at most FB_SPLIT_SCAN runs, so the bounds test of each run
-// looks at no more than that many before it; a draw of more than FB_SPLIT_TRIS triangles or FB_SPLIT_MAX batches is
-// recorded whole, as is one of more than FB_SPLIT_UNWATCHED_TRIS triangles whose indices are not write-watched (it
-// would be split again at every draw); positions that are not write-watched over that size give a barrier per run.
-enum {
-    FB_SPLIT_MAX = 4096, FB_SPLIT_SCAN = 256, FB_SPLIT_TRIS = 1 << 16, FB_SPLIT_UNWATCHED_TRIS = 1 << 12,
-    FB_SPLIT_EPS_DIV = 4096, FB_SPLIT_DEPTH_TRIS = 1 << 10, FB_SPLIT_DEPTH_RUNS = 8
-};
-
-static uint32_t find_root(uint32_t *par, uint32_t a) {
-    while (par[a] != a) a = par[a] = par[par[a]];
-    return a;
-}
-
-// The slot of key v among 2^(64 - shift) open-addressing slots: the top bits of a 64-bit multiplicative hash, which
-// every bit of the key reaches.
-static inline uint32_t hash_slot(uint32_t v, int shift) {
-    return (uint32_t)((uint64_t)v * 0x9E3779B97F4A7C15ull >> shift);
-}
-
-static inline uint32_t read_index(const void *ib, int itype, uint32_t i) {
-    return itype == NVN_INDEX_TYPE_UNSIGNED_BYTE    ? ((const uint8_t *)ib)[i]
-           : itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? ((const uint16_t *)ib)[i]
-                                                    : ((const uint32_t *)ib)[i];
-}
-
-// The pieces of the triangle list whose 3 * ntri indices of type itype are at ib, as runs of one piece in draw order:
-// the triangle after each run into end[] and its piece into comp[], each with room for ntri. Returns the number of
-// runs, 0 when memory runs out.
-static uint32_t piece_runs(const void *ib, int itype, uint32_t ntri, uint32_t *end, uint32_t *comp) {
-    uint32_t n = 3 * ntri, hn = 1;
-    while (hn < 2 * n) hn <<= 1;
-    int shift = 64 - __builtin_ctz(hn);
-    uint32_t *key = malloc(sizeof *key * hn), *node = malloc(sizeof *node * hn), *par = malloc(sizeof *par * n),
-             *tri = malloc(sizeof *tri * n);
-    uint32_t runs = 0;
-    if (key && node && par && tri) {
-        memset(node, 0xff, sizeof *node * hn);
-        uint32_t nodes = 0;
-        for (uint32_t i = 0; i < n; i++) {   // vertex index -> union-find node, by open addressing
-            uint32_t v = read_index(ib, itype, i), h = hash_slot(v, shift);
-            while (node[h] != UINT32_MAX && key[h] != v) h = (h + 1) & (hn - 1);
-            if (node[h] == UINT32_MAX) key[h] = v, node[h] = nodes, par[nodes] = nodes, nodes++;
-            tri[i] = node[h];
-        }
-        for (uint32_t t = 0; t < ntri; t++)
-            for (int k = 1; k < 3; k++) {
-                uint32_t a = find_root(par, tri[3 * t]), b = find_root(par, tri[3 * t + k]);
-                if (a != b) par[b] = a;
-            }
-        for (uint32_t t = 1; t <= ntri; t++) {
-            uint32_t c = find_root(par, tri[3 * t - 3]);
-            if (t < ntri && find_root(par, tri[3 * t]) == c) continue;
-            comp[runs] = c, end[runs++] = t;
-        }
-    }
-    free(key), free(node), free(par), free(tri);
-    return runs;
-}
-
-static float half_to_float(uint16_t h) {
-    uint32_t s = (uint32_t)(h >> 15) << 31, e = (h >> 10) & 31, m = h & 1023;
-    if (e == 0) return m ? (s ? -1.0f : 1.0f) * (float)m * (1.0f / 16777216.0f) : 0.0f;
-    uint32_t u = e == 31 ? (s | (255u << 23) | (m << 13)) : (s | ((e + 112) << 23) | (m << 13));
-    float f;
-    memcpy(&f, &u, sizeof f);
-    return f;
-}
-
-static uint32_t pos_attr_bytes(uint32_t fmt) {
-    switch (fmt) {
-    case 0x22: case 0x2e: return 12;
-    case 0x1d: case 0x29: case 0x1e: case 0x2a: case 0x20: case 0x2c: case 0x1f: case 0x2b: case 0x21: case 0x2d:
-        return 6;
-    default: return 0;
-    }
-}
-
-static int decode_pos3(const uint8_t *p, uint32_t fmt, float out[3]) {
-    switch (fmt) {
-    case 0x22: case 0x2e:
-        memcpy(out, p, 12);
-        break;
-    case 0x1d: case 0x29: {
-        uint16_t h[3];
-        memcpy(h, p, 6);
-        out[0] = half_to_float(h[0]), out[1] = half_to_float(h[1]), out[2] = half_to_float(h[2]);
-        break;
-    }
-    case 0x1e: case 0x2a: case 0x20: case 0x2c: {
-        uint16_t u[3];
-        memcpy(u, p, 6);
-        out[0] = (float)u[0], out[1] = (float)u[1], out[2] = (float)u[2];
-        break;
-    }
-    case 0x1f: case 0x2b: case 0x21: case 0x2d: {
-        int16_t s[3];
-        memcpy(s, p, 6);
-        out[0] = (float)s[0], out[1] = (float)s[1], out[2] = (float)s[2];
-        break;
-    }
-    default:
-        return 0;
-    }
-    for (int c = 0; c < 3; c++)
-        if (!(out[c] == out[c]) || out[c] > 1e30f || out[c] < -1e30f) return 0;
-    return 1;
-}
-
-// The position bounds of each of the draw's nruns runs (they end at end[]) from vertex attribute 0, which the vertex
-// shader reads as a position (VkExecDraw.fb_pos): min x, y, z then max x, y, z in box[], and the largest extent of the
-// whole draw in *ext. Returns 0 when the attribute cannot be read on the host, or is not write-watched and the draw
-// has more than FB_SPLIT_UNWATCHED_TRIS triangles; else the range read goes to *vb_lo and *vb_len and its write-watch
-// generation to *vb_gen (*vb_tracked 0: not write-watched).
-static int run_boxes(const VkExec *ex, const p_draw_idx *d, uint32_t nruns, const uint32_t *end, float (*box)[6],
-                     float *ext, uint32_t ep, uint64_t *vb_lo, uint64_t *vb_len, uint32_t *vb_gen, int *vb_tracked) {
-    va_st va;
-    memcpy(&va, &ex->pipe.vattr[0], sizeof va);
-    uint32_t need = pos_attr_bytes(va.fmt);
-    if (!need || va.stream >= 16) return 0;
-    uint32_t stride = ex->pipe.vstream[va.stream].stride;
-    if (!stride || ex->pipe.vstream[va.stream].divisor) return 0;
-    const NVNbufferRange *r = &ex->vbuf[va.stream];
-    if (!r->address) return 0;
-    const void *ib = (const void *)(uintptr_t)d->ibuf;
-    uint32_t n = 3 * end[nruns - 1];
-    int64_t min_v = INT64_MAX, max_v = INT64_MIN;
-    for (uint32_t i = 0; i < n; i++) {
-        int64_t vi = (int64_t)read_index(ib, d->itype, i) + d->base_vertex;
-        if (vi < min_v) min_v = vi;
-        if (vi > max_v) max_v = vi;
-    }
-    if (min_v < 0) return 0;
-    uint64_t off_lo = (uint64_t)min_v * stride + va.offset, off_hi = (uint64_t)max_v * stride + va.offset + need;
-    if (off_hi > r->size || off_hi < off_lo) return 0;
-    uint64_t lo = r->address + off_lo, len = off_hi - off_lo;
-    VkMemSpan sp;
-    if (!vk_mem_resolve(lo, len, &sp) || sp.alloc) return 0;
-    uint32_t gen = 0;
-    int tracked = vk_mem_changed_snap(lo, len, 0, ep, &gen) >= 0;
-    if (!tracked && n / 3 > FB_SPLIT_UNWATCHED_TRIS) return 0;
-    float all[6] = {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f};
-    for (uint32_t rr = 0, i = 0; rr < nruns; rr++) {
-        float *b = box[rr];
-        b[0] = b[1] = b[2] = 1e30f, b[3] = b[4] = b[5] = -1e30f;
-        for (; i < 3 * end[rr]; i++) {
-            int64_t vi = (int64_t)read_index(ib, d->itype, i) + d->base_vertex;
-            float p[3];
-            if (!decode_pos3((const uint8_t *)(uintptr_t)(r->address + (uint64_t)vi * stride + va.offset), va.fmt, p))
-                return 0;
-            for (int c = 0; c < 3; c++) {
-                if (p[c] < b[c]) b[c] = p[c];
-                if (p[c] > b[3 + c]) b[3 + c] = p[c];
-            }
-        }
-        for (int c = 0; c < 3; c++) {
-            if (b[c] < all[c]) all[c] = b[c];
-            if (b[3 + c] > all[3 + c]) all[3 + c] = b[3 + c];
-        }
-    }
-    *ext = fmaxf(all[3] - all[0], fmaxf(all[4] - all[1], all[5] - all[2]));
-    *vb_lo = lo, *vb_len = len, *vb_gen = gen, *vb_tracked = tracked;
-    return 1;
-}
-
-// Whether the boxes a and b (min x, y, z then max x, y, z) may hold a point of both pieces: on an axis along which
-// either piece is flat (its extent at most eps) their ranges come within eps; on any other axis their ranges overlap
-// by more than a point, since two pieces whose ranges only touch there meet at most on the plane between them, along
-// an edge that the rasterizer gives to one of them.
-static int boxes_meet(const float *a, const float *b, float eps) {
-    for (int c = 0; c < 3; c++) {
-        if (a[3 + c] - a[c] <= eps || b[3 + c] - b[c] <= eps) {
-            if (a[c] > b[3 + c] + eps || b[c] > a[3 + c] + eps) return 0;
-        } else if (a[c] >= b[3 + c] || b[c] >= a[3 + c]) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
-// Groups the nruns runs that end at end[] into batches in draw order: a run starts a new batch when its box comes
-// within eps of the box of an earlier run of another piece in the batch, or when the batch holds FB_SPLIT_SCAN runs.
-// Writes the triangle after each batch over end[] and returns their number.
-static uint32_t batch_runs(uint32_t nruns, uint32_t *end, const uint32_t *comp, float (*box)[6], float eps) {
-    uint32_t nbatch = 0, bstart = 0;
-    for (uint32_t rr = 1; rr < nruns; rr++) {
-        if (rr - bstart == FB_SPLIT_SCAN) {
-            end[nbatch++] = end[rr - 1], bstart = rr;
-            continue;
-        }
-        for (uint32_t q = bstart; q < rr; q++) {
-            if (comp[q] != comp[rr] && boxes_meet(box[rr], box[q], eps)) {
-                end[nbatch++] = end[rr - 1], bstart = rr;
-                break;
-            }
-        }
-    }
-    end[nbatch++] = end[nruns - 1];
-    return nbatch;
-}
-
-// TOTK_FEEDBACK_SPLIT (feedback_split = auto|0|1): how many barriers a frame the split may add. 0 splits nothing, 1
-// splits every eligible draw. auto splits every eligible draw except on AMD, where it stops at FB_SPLIT_AMD_BUDGET
-// barriers a frame and records the frame's later decal draws whole. On AMD an in-pass barrier waits for the whole GPU
-// to drain: the Lightning Temple entrance (game 1.2.1, scene 2496x1404) records 3,844 barriers a frame, and its
-// G-buffer pass took 44.1 ms with them and 30.3 ms without on the Radeon iGPU of a Ryzen 7000 (Vulkan 1.4.315); an
-// RTX 4090 spends 0.12 ms on 650 of them outside Nachoyah Shrine. On a Radeon RX 6600 at
-// 2496x1404 a frame with the same draws took 14 ms of GPU time on 1.4.1, before the split, and 40-48 ms with it (issue
-// #195, the Zonai walls by Nachoyah Shrine). Hyrule Castle's dining hall, the scene the split was made for, records
-// 282 barriers a frame on average.
-enum { FB_SPLIT_AMD_BUDGET = 256 };
-
-static uint32_t feedback_split_cap(void) {   // barriers a frame; UINT32_MAX without a limit, 0 off
-    static int64_t cap = -1;
-    if (cap < 0) {
-        const char *e = cfg_get("TOTK_FEEDBACK_SPLIT");
-        cap = e && !strcmp(e, "0") ? 0
-              : (e && !strcmp(e, "1")) || !vk_caps.amd ? UINT32_MAX : FB_SPLIT_AMD_BUDGET;
-        rt_log("vk_exec: decal draws split for feedback: %s (feedback_split = %s)",
-               !cap ? "off" : cap == UINT32_MAX ? "every one" : "up to 256 barriers a frame (AMD)", e && *e ? e : "auto");
-    }
-    return (uint32_t)cap;
-}
-
-// Takes need barriers of the frame's budget; 0 when they do not fit, and the draw is recorded whole. The contexts of a
-// chunked replay record on several threads, so the count is atomic; the frame is gfx_counters.frames.
-static int feedback_split_budget(uint32_t need) {
-    static uint64_t frame;
-    static uint32_t used;
-    uint32_t cap = feedback_split_cap();
-    if (cap == UINT32_MAX) return 1;
-    if (need > cap) return 0;
-    uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED), was = __atomic_load_n(&frame, __ATOMIC_RELAXED);
-    if (was != f && __atomic_compare_exchange_n(&frame, &was, f, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
-        __atomic_store_n(&used, 0, __ATOMIC_RELAXED);
-    if (__atomic_add_fetch(&used, need, __ATOMIC_RELAXED) <= cap) return 1;
-    __atomic_sub_fetch(&used, need, __ATOMIC_RELAXED);
-    return 0;
-}
-
-// The indexed draw being recorded (op_draw_idx), its indices bound: when its fragment shader samples a colour target
-// it writes (D->fb_self), and it is a list of triangles whose indices the CPU can read, with depth writes off (decal
-// draws) or few pieces, records it as runs of pieces with a vkpr_order between them, as the comment above says.
-// Returns 0 when it does not, and the caller records the draw whole.
-static int feedback_split(VkExec *ex, const p_draw_idx *d, int host_readable) {
-    VkExecDraw *D = ex->draw;
-    const VkPipeState *st = vkd_recorded(D->state);
-    if (!D->fb_self || !feedback_split_cap() || d->prim != NVN_DRAW_PRIMITIVE_TRIANGLES ||
-        d->instances > 1 || !host_readable || d->count < 6 || (uint32_t)d->count / 3 > FB_SPLIT_TRIS)
-        return 0;
-    if (!D->FBS && !(D->FBS = calloc(1, sizeof *D->FBS))) return 0;
-    static const uint32_t isize[3] = {1, 2, 4};
-    uint32_t ntri = (uint32_t)d->count / 3;
-    int dw = st->ds.dt && st->ds.dw;
-    if (dw && ntri > FB_SPLIT_DEPTH_TRIS) return 0;
-    uint64_t ib_bytes = (uint64_t)d->count * isize[d->itype];
-    int df = st->ds.df;
-    uint32_t batched = !dw && D->fb_pos && ex->depth.image && st->ds.dt &&
-                       (df == NVN_DEPTH_FUNC_LESS || df == NVN_DEPTH_FUNC_EQUAL || df == NVN_DEPTH_FUNC_LEQUAL);
-    va_st va;
-    memcpy(&va, &ex->pipe.vattr[0], sizeof va);
-    uint32_t vb_stride = va.stream < 16 && !ex->pipe.vstream[va.stream].divisor ? ex->pipe.vstream[va.stream].stride : 0;
-    uint64_t vb_addr = va.fmt && va.stream < 16 && vb_stride ? ex->vbuf[va.stream].address : 0;
-    uint64_t vb_size = vb_addr ? ex->vbuf[va.stream].size : 0;
-    uint32_t ep = vk_texture_epoch();
-    uint64_t pgen = vk_mem_pool_gen();
-    uint64_t kh = d->ibuf * 0x9E3779B97F4A7C15ull ^ vb_addr * 0xBF58476D1CE4E5B9ull ^
-                  ((uint64_t)(uint32_t)d->count << 32) ^ ((uint64_t)ex->pipe.vattr[0] << 16) ^
-                  ((uint64_t)vb_stride << 8) ^ (uint64_t)(uint32_t)d->base_vertex ^ (uint64_t)d->itype ^ batched << 4;
-    uint32_t set = (uint32_t)((kh ^ (kh >> 32)) & (FB_SPLIT_SETS - 1));
-    FbSplitEnt *e = NULL;
-    int hit = 0;
-    for (int w = 0; w < FB_SPLIT_WAYS; w++) {
-        FbSplitEnt *cand = &D->FBS->e[set][w];
-        if (cand->ibuf == d->ibuf && cand->vb_addr == vb_addr && cand->vb_size == vb_size &&
-            cand->count == (uint32_t)d->count && cand->itype == (uint32_t)d->itype &&
-            cand->base_vertex == d->base_vertex && cand->vattr0 == ex->pipe.vattr[0] &&
-            cand->vb_stride == vb_stride && cand->pool_gen == pgen && cand->batched == batched) {
-            e = cand, hit = 1;
-            break;
-        }
-    }
-    if (hit && e->epoch != ep) {
-        uint32_t ib_now = 0, vb_now = 0;
-        int ok = vk_mem_changed_snap(e->ibuf, ib_bytes, e->ib_gen, ep, &ib_now) == 0;
-        if (ok && e->vb_len) ok = vk_mem_changed_snap(e->vb_lo, e->vb_len, e->vb_gen, ep, &vb_now) == 0;
-        if (ok) e->ib_gen = ib_now, e->vb_gen = vb_now, e->epoch = ep;
-        else hit = 0;
-    }
-    const uint32_t *ends = NULL;
-    uint32_t nbatch = 0;
-    uint32_t *tmp_end = NULL;
-    if (hit) {
-        nbatch = e->nbatch, ends = e->ends;
-    } else {
-        uint32_t ib_gen = 0;
-        int ib_tracked = vk_mem_changed_snap(d->ibuf, ib_bytes, 0, ep, &ib_gen) >= 0;
-        if (!ib_tracked && ntri > FB_SPLIT_UNWATCHED_TRIS) return 0;
-        tmp_end = malloc(sizeof *tmp_end * ntri);
-        uint32_t *comp = malloc(sizeof *comp * ntri);
-        if (!tmp_end || !comp) return free(tmp_end), free(comp), 0;
-        nbatch = piece_runs((const void *)(uintptr_t)d->ibuf, d->itype, ntri, tmp_end, comp);
-        uint64_t vb_lo = 0, vb_len = 0;
-        uint32_t vb_gen = 0;
-        int vb_tracked = 1;
-        if (nbatch >= 2 && batched) {
-            float (*box)[6] = malloc(sizeof *box * nbatch);
-            float ext = 0;
-            if (box && run_boxes(ex, d, nbatch, tmp_end, box, &ext, ep, &vb_lo, &vb_len, &vb_gen, &vb_tracked))
-                nbatch = batch_runs(nbatch, tmp_end, comp, box, ext / FB_SPLIT_EPS_DIV);
-            else
-                vb_lo = 0, vb_len = 0, vb_gen = 0, vb_tracked = 1;
-            free(box);
-        }
-        free(comp);
-        if (ib_tracked && vb_tracked) {
-            if (!e) {
-                int w = D->FBS->rr[set]++ & (FB_SPLIT_WAYS - 1);
-                for (int k = 0; k < FB_SPLIT_WAYS; k++)
-                    if (!D->FBS->e[set][k].ibuf) { w = k; break; }
-                e = &D->FBS->e[set][w];
-            }
-            free(e->ends);
-            e->ends = nbatch >= 2 && nbatch <= FB_SPLIT_MAX ? malloc(sizeof *e->ends * nbatch) : NULL;
-            if (e->ends) memcpy(e->ends, tmp_end, sizeof *e->ends * nbatch);
-            e->ibuf = d->ibuf, e->vb_addr = vb_addr, e->vb_size = vb_size, e->vb_lo = vb_lo, e->vb_len = vb_len;
-            e->pool_gen = pgen, e->count = (uint32_t)d->count, e->itype = (uint32_t)d->itype;
-            e->base_vertex = d->base_vertex, e->vattr0 = ex->pipe.vattr[0], e->vb_stride = vb_stride;
-            e->ib_gen = ib_gen, e->vb_gen = vb_gen, e->epoch = ep, e->nbatch = nbatch, e->batched = batched;
-            ends = e->ends;
-            free(tmp_end), tmp_end = NULL;
-        } else {
-            ends = tmp_end;
-        }
-    }
-    if (nbatch < 2 || nbatch > (dw ? FB_SPLIT_DEPTH_RUNS : FB_SPLIT_MAX) || !ends ||
-        !feedback_split_budget(nbatch - 1))
-        return free(tmp_end), 0;
-    for (uint32_t r = 0, start = 0; r < nbatch; start = ends[r++]) {
-        if (r) vkpr_order(ex, D->fb_self);
-        vkCmdDrawIndexed(ex->cb, 3 * (ends[r] - start), 1, 3 * start, d->base_vertex, (uint32_t)d->base_instance);
-        ex->recorded++;
-    }
-    free(tmp_end);
-    ex->fb_dirty |= D->fb_wr;   // the last batch wrote them after the barrier before it
-    ex->fr.fb_splits++;
-    return 1;
-}
-
-// The copy of a target that the draw being prepared samples in its place (feedback_prepare).
-const VkTexImage *vk_exec_snapshot_of(const VkExec *ex, VkImage image) {
-    for (uint32_t i = 0; !ex->chunked && i < feedback_nreads; i++)
-        if (feedback_reads[i].source == image) return &feedback_reads[i].copy->img;
-    return NULL;
-}
-
 int vk_exec_draw_samples(VkExec *ex, const GfxShader *fs, const VkTexImage *img) {
-    const GfxShaderRes *res;
-    int n = fs && img ? gfx_shader_resources(fs, GFX_RES_TEX, &res) : 0, hit = 0;
+    const GfxShaderRes *r;
+    int found = 0, n = fs && img ? gfx_shader_resources(fs, GFX_RES_TEX, &r) : 0;
     if (!n) return 0;
     vk_texture_lock();
-    for (int i = 0; i < n && !hit; i++) {
-        if (res[i].separate || res[i].slot < 0) continue;
-        for (int k = 0; k < (res[i].count ? res[i].count : 1) && !hit; k++) {
-            int slot = res[i].slot + k;
-            uint64_t h = slot < 128 ? ex->tex[NVN_STAGE_FS][slot] : 0;
-            hit = h && vk_texture_by_id_locked((int)(h & 0xfffff), NULL, NULL) == img;
+    for (const GfxShaderRes *end = r + n; r < end && !found; r++) {
+        int first = r->slot, last = first + (r->count ? r->count : 1);
+        if (r->separate || first < 0) continue;
+        for (int slot = first; slot < last && slot < 128 && !found; slot++) {
+            uint64_t handle = ex->tex[NVN_STAGE_FS][slot];
+            found = handle && vk_texture_by_id_locked((int)(handle & 0xfffff), NULL, NULL) == img;
         }
     }
     vk_texture_unlock();
-    return hit;
+    return found;
+}
+
+// After each submission or chunk
+void vk_exec_draw_flush(VkExec *ex) {
+    if (!ex->draw) return;
+    vkbf_flush_counts(ex->draw->buffers);
+    if (ex->chunked) return;
+    VkbCounts c = vkb_take_counts(ex->draw->binds);
+    uint64_t *to = (uint64_t *)&bind_counts, *from = (uint64_t *)&c;
+    for (size_t i = 0; i < sizeof c / sizeof *to; i++) to[i] += from[i];
+}
+
+static void forget_pipelines(VkExec *ex) {
+    if (!ex->draw) return;
+    vkb_forget_pipelines(ex->draw->binds), vkd_forget_pipelines(ex->draw->state);
+    feedback_forget_splits(&ex->draw->splits);
+}
+
+// The probes end a device with this. The game does not: its process ends.
+void vk_exec_draw_shutdown(void) {
+    vk_exec_contexts(forget_pipelines);
+    omv_forget_pipelines();
+    feedback_copies_release(vk_ctx());
+    vktw_shutdown(), vkt_shutdown(), vk_usnap_shutdown(), vkv_shutdown();
+}
+
+// ---- once a submission
+
+static int fetch_ahead;                 // TOTK_DRAWREST: what the texture table holds of a draw is asked of the memory early
+
+// TOTK_TRACE=perf, every 60 frames: how often textures were looked up and descriptors made
+static void perf_lines(void) {
+    static uint64_t last;
+    uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
+    if (!(rt_trace & RT_TRACE_PERF) || (last && frame / 60 <= last / 60)) return;
+    double frames = (double)(frame - last);
+    int first = !last;
+    last = frame;
+    if (first) return;
+    vktd_perf_line(frame, frames);
+    VkbCounts c = bind_counts;
+    memset(&bind_counts, 0, sizeof bind_counts);
+    rt_log("perf: frame %llu: descriptors a frame: %.1f draws, %.1f of them left as they were; %.1f read, %.1f made, %.2f "
+           "second looks; %.1f pushes, %.1f sets; check: %llu compared, %llu wrong", (unsigned long long)frame, (double)c.draws / frames,
+           (double)c.unchanged / frames, (double)c.read / frames, (double)c.made / frames, (double)c.again / frames, (double)c.pushes / frames,
+           (double)c.sets / frames, (unsigned long long)c.checked, (unsigned long long)c.wrong);
+}
+
+// These two can be compared with each other in one run ("ab"), so they are asked anew each time.
+static int now_on(int *mode, const char *name, const char *otherwise) {
+    if (*mode < 0) *mode = rt_knob(name, otherwise);
+    return RT_KNOB_ON(*mode);
+}
+
+void vk_exec_draw_begin(void) {
+    static int cut = -1, rest = -1;
+    perf_lines();
+    __atomic_store_n(&vk_mem_counting, !now_on(&cut, "DRAWCUT", "1"), __ATOMIC_RELAXED);
+    __atomic_store_n(&fetch_ahead, now_on(&rest, "DRAWREST", "0"), __ATOMIC_RELAXED);
 }
 
 // ---- what vk_binds.c asks
@@ -1073,7 +198,7 @@ static int bind_make(VkExec *ex, const VkbItem *it, VkDescSlot *out) {
     int st = it->stage;
     int lasting = 1;
     switch (it->kind) {
-    case VKB_SUPPORT: out->buffer = vksu_block(&D->support, ex); break;
+    case VKB_SUPPORT: out->buffer = sup_block(D->support, ex); break;
     case VKB_STORAGE: out->buffer = vkbf_storage(D->buffers, ex, st, it->res, it->res->flags & 1, &lasting); break;
     case VKB_TEXELS: out->view = vkv_nothing.view; break;   // buffer textures are not replayed yet
     case VKB_TEXTURE: case VKB_IMAGE: {
@@ -1084,7 +209,7 @@ static int bind_make(VkExec *ex, const VkbItem *it, VkDescSlot *out) {
         out->image.sampler = info.sampler, out->image.imageView = info.imageView, out->image.imageLayout = info.imageLayout;
         break;
     }
-    default: out->buffer = ubo_info(ex, st, it->slot, &lasting);
+    default: out->buffer = vkbf_uniform(D->buffers, ex, st, it->slot, &lasting);
     }
     return lasting;
 }
@@ -1115,10 +240,10 @@ static void read_stamps(VkExec *ex, VkbStamps *out) {
 }
 
 static void bind_ahead(VkExec *ex, const VkbItem *it) {
-    if (vk_drawrest) vktd_prefetch(ex->draw->textures, it->res, ex->tex[it->stage][it->slot]);
+    if (__atomic_load_n(&fetch_ahead, __ATOMIC_RELAXED)) vktd_prefetch(ex->draw->textures, it->res, ex->tex[it->stage][it->slot]);
 }
 
-static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, cb_res};
+static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, vk_exec_transient};
 
 // ---- draws
 
@@ -1127,7 +252,7 @@ static const VkbOps bind_ops = {bind_make, read_stamps, bind_ahead, cb_res};
 typedef struct { VkExec *ex; VkBuffer buffer; VkDeviceSize offset; } ClothStream;
 static uint8_t *cloth_reserve(void *ptr, unsigned size) {
     ClothStream *stream = ptr;
-    return scratch(stream->ex, size, &stream->buffer, &stream->offset);
+    return vkt_alloc(vk_exec_transient(stream->ex), size, &stream->buffer, &stream->offset);
 }
 
 static const uint8_t *cloth_bytes(uint64_t addr, uint64_t size) {
@@ -1172,21 +297,22 @@ static void bind_cloth(VkExec *ex) {
         if (!normal) return;
     }
     ClothStream stream = {.ex = ex};
-    if (!frame_cloth_draw(vkt_serial(D->cur), v, count, bones, (unsigned)(skin->size / 48), normal, stride, cloth_reserve, &stream)) return;
+    if (!frame_cloth_draw(vkt_serial(D->transient), v, count, bones, (unsigned)(skin->size / 48), normal, stride, cloth_reserve, &stream)) return;
     for (uint32_t m = 1u << b | (normal ? 1u << ns : 0); m; m &= m - 1) {
         int i = __builtin_ctz(m);
         vst_lend(D->streams, ex, i, stream.buffer, stream.offset + ((unsigned)i == b ? 0 : r->size), ex->vbuf[i].size);
     }
 }
 
-// TOTK_PIPE_SKIP: which draws are left out while their shaders or pipeline are made; the others wait for them. Something
-// that is drawn every frame may be missing for a few, something drawn once and kept may not.
-//   strict      only those whose targets were all drawn to in the frame before
-//   any         those with at least one such target: the effects of a fight draw into buffers that come and go, but share
-//               a depth buffer with everything else
-//   fullscreen  the default: as any, and with full-screen draws too. They may wait for 50 ms of a frame otherwise, and
-//               in a fight on an RX 9070 with a cold driver cache they took 86 ms on average, 194 ms at most: three
-//               frames in a row were late and the draws were missing all the same.
+// ---- draws whose pipeline is not there yet
+
+// Such a draw waits, or is left out until the pipeline is made. Left out it is missing for some frames; so it must be one
+// that comes back every frame, not one that fills a shadow map or an item's picture for good. TOTK_PIPE_SKIP says how that
+// is told (vk_exec_targets_recent), 0: last frame drew into all targets of the pass; 1: into one of them, as in a fight,
+// where the depth stays and small effect targets come and go. 2 also leaves out draws over the whole picture, which
+// otherwise wait 50 ms a frame at most (find_pipeline). That is the normal way: with the graphics driver's own cache empty
+// one of them took 86 ms on average on an RX 9070, up to 194, and after three frames that all waited their 50 ms it was
+// missing all the same.
 static int pipe_skip_mode(void) {
     static int mode = -1;
     if (mode >= 0) return mode;
@@ -1217,20 +343,17 @@ static int bind_inc_mode(void) {
     return mode;
 }
 
-// Mesa ANV (Intel iGPU, Linux): a draw whose vertex shader reads a storage buffer reads stale data inside a pass unless
-// the sampler cache is invalidated first: the half-resolution particle pass drew campfire smoke and clouds as white or
-// dark blobs and turned the sky white for single frames (#927). A by-region barrier before such a draw removes it
-// (0 of 1460 frames broken against 57 of 779, about 2 fps of 40 on an Iris Xe); a stall alone or the attachment flush
-// alone does not. The barrier costs about 5% of the frame rate on an Iris Xe and was only tested there, so it is off
-// on every GPU by default; TOTK_ANV_VS_BARRIER=1 (ini: anv_vs_barrier = 1) turns it on, 0 keeps it off.
+// Intel's graphics on Linux (Mesa's ANV): inside a pass a vertex shader reads old data from a storage buffer until the
+// texture cache is emptied. The particles, drawn at half size, came out as white and dark blobs for smoke and clouds, and
+// single frames had a white sky (issue #927): 57 of 779 frames, and none of 1460 with a barrier before every such draw.
+// On that Iris Xe it costs 2 of 40 frames a second. Nobody tried other GPUs, so TOTK_ANV_VS_BARRIER=1 has to ask for it.
 static int anv_vs_barrier(void) {
-    static int on = -1;
-    if (on < 0) {
-        const char *e = cfg_get("TOTK_ANV_VS_BARRIER");
-        on = e && *e && strcmp(e, "0") != 0;
-        rt_log("vk_exec: barrier before vertex-stage storage reads in a pass %s", on ? "on" : "off");
+    static int wanted = -1;
+    if (wanted < 0) {
+        wanted = rt_knob("ANV_VS_BARRIER", "0") != 0;
+        if (wanted) rt_log("vk: a barrier before each draw whose vertex shader reads a storage buffer (TOTK_ANV_VS_BARRIER)");
     }
-    return on;
+    return wanted;
 }
 
 // The replacement shader's texture participates in feedback checks, descriptor reuse and dirt tracking just
@@ -1284,7 +407,7 @@ static int find_shaders(VkExec *ex, DrawShaders *o) {
     VksPair p;
     vks_pair(ex, &p);
     *o = (DrawShaders){p.vs, p.fs, p.has_fs, -1};
-    if (!p.has_vs) return warn_once(W_NO_VS, "a draw with a program that has no vertex stage is skipped"), 0;
+    if (!p.has_vs) return SAY_ONCE("a draw with a program that has no vertex stage is skipped"), 0;
     if (p.vs_wait || p.fs_wait) {
         o->once = drawn_once(ex);
         perf_count(o->once ? PERF_CNT_ONESHOT_WAIT : PERF_CNT_SHADER_SKIP);
@@ -1364,7 +487,7 @@ static const VkPipeInfo *find_pipeline(VkExec *ex, const VkPipeState *s, const G
                pending ? ", skipped after all" : "", count, ex->pass_w, ex->pass_h, targets);
     }
     if (pending) return NULL;
-    if (!p || !info) return warn_once(W_PIPELINE, "a graphics pipeline could not be created: draws with it are skipped"), NULL;
+    if (!p || !info) return SAY_ONCE("a graphics pipeline could not be created: draws with it are skipped"), NULL;
     return info;
 }
 
@@ -1372,10 +495,7 @@ static const VkPipeInfo *find_pipeline(VkExec *ex, const VkPipeState *s, const G
 static void record_resources(VkExec *ex, const VkPipeState *s, const VkPipeInfo *info, uint32_t fbl) {
     VkExecDraw *D = ex->draw;
     vk_dlaa_draw(ex);
-    int shared = ex->chunked && vk_objmv_wanted();
-    if (shared) plat_mutex_lock(&mo_lock);
-    vk_mvprev_draw(ex);
-    if (shared) plat_mutex_unlock(&mo_lock);
+    omv_note_blocks(ex);
     vkd_record_rest(D->state, ex);
     vkb_draw(D->binds, ex, info, D->base_instance, feedback_binding_key(ex));
     const GfxShaderRes *res;
@@ -1386,11 +506,10 @@ static void record_resources(VkExec *ex, const VkPipeState *s, const VkPipeInfo 
         vkpr_order(ex, 0x1ff);
         ex->fb_dirty = written;
     }
-    D->fb_wr = feedback_written(ex, s, fbl);
-    D->fb_self = fbl & D->fb_wr;
-    if (D->fb_self) {
+    D->loop.written = feedback_written(ex, s, fbl), D->loop.self = fbl & D->loop.written;
+    if (D->loop.self) {
         GfxShaderIo in[32];
-        D->fb_pos = (gfx_shader_inputs(s->vs, in) & 1) && in[0].type == GFX_TYPE_FLOAT && in[0].comps >= 3;
+        D->loop.position = (gfx_shader_inputs(s->vs, in) & 1) && in[0].type == GFX_TYPE_FLOAT && in[0].comps >= 3;
     }
     vst_bind(D->streams, ex, vkd_streams(D->state));
     bind_cloth(ex);
@@ -1398,14 +517,14 @@ static void record_resources(VkExec *ex, const VkPipeState *s, const VkPipeInfo 
 
 static int prepare_with(VkExec *ex, int prim, int32_t count, int restart, Borrowed *borrowed) {
     VkExecDraw *D = ex->draw;
-    cb_res(ex);
+    vk_exec_transient(ex);
     vkv_open();
     open_pass(ex);
     coop_view_draw(ex);
     if (vk_dlaa_fg_on) vk_dlaa_hud(ex);     // before the HUD's first draw
     VkRect2D area = vk_exec_scissor(ex);
     if (!area.extent.width || !area.extent.height) return 0;
-    if (!ex->prog) return warn_once(W_PROGRAM, "a draw without a bound program is skipped"), 0;
+    if (!ex->prog) return SAY_ONCE("a draw without a bound program is skipped"), 0;
 
     DrawShaders sh;
     if (!find_shaders(ex, &sh)) return 0;
@@ -1415,7 +534,7 @@ static int prepare_with(VkExec *ex, int prim, int32_t count, int restart, Borrow
     borrow(ex, &fd, borrowed);
 
     if (ex->pass_merged && vkpr_unordered(D->reads, ex, sh.vs, fd.fs)) reopen_pass(ex);
-    uint32_t fbl = feedback_prepare(ex, fd.fs);
+    uint32_t fbl = feedback_prepare(ex, D->reads, fd.fs);
     // The colour grade's stand-in has an alpha the game's own target has not: only the grade may write it
     int hold = ex->pass_ncolor && vk_color_is_alias(ex->color[0].image) && !vk_fx_end_due(ex, VK_FX_HOOK_COLOR_GRADE);
     VkdDraw draw = {.vs = sh.vs, .fs = fd.fs, .prim = (uint8_t)prim, .restart = restart != 0, .minus_w = nvn_depth_minus_w() != 0,
@@ -1467,833 +586,12 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     return ready;
 }
 
-// ---- per-object motion
-// The camera pass (scene_motion.c) gives everything the camera's motion, so a character that moves with the camera,
-// or on its own, gets the wrong one and DLSS throws its history away there. Each solid scene draw whose position reads
-// an object's own uniform blocks (bones c5, place c7, c6; mvobj_draw_ says which are left out and why) is therefore
-// drawn a second time (listed during the replay, MQ, and recorded by scene_motion.c) with its vertex shader's last-frame
-// variant (totk/PreviousPosition.cs: the position again from last frame's blocks, bound at slot bank + 15, and last
-// frame's camera, written to a spare output) and the fragment shader of vk_mvobj_fs.h, which writes last frame's window
-// position minus this frame's. The draw keeps everything else of the original: vertex and index buffers, the other
-// uniform blocks, the jittered viewport and the scene depth, tested with the game's own test and its equal case
-// (LEQUAL, GEQUAL) without writes, so only the visible surface writes its vector. Last frame's blocks:
-// vk_mvprev_find and mo_prev_block; the camera: vk_dlaa_prev_camera. A draw whose variant or pipeline is still
-// building, or whose last-frame blocks are not in the snapshot, keeps the camera's motion. TOTK_DLAA_OBJMV=0 turns it
-// off (vk_mvprev.c).
-#include "vk_mvobj_fs.h"
-static const char MO_FS_RES[] = "{\"key\":\"mvobj\",\"stage\":\"ps\",\"notes\":[],\"cbufs\":[{\"binding\":1,\"slot\":3}],"
-                                "\"sbufs\":[],\"textures\":[],\"images\":[]}";
-static struct {
-    const GfxShader *fs[16];     // per input Location
-    int failed;
-    uint64_t cand, still, draws, nodata, building, ran, dropped;
-    uint64_t ns_check, ns_rec, n_rec, ns_emit, ns_still;
-    uint64_t ns_part[3], n_part[3], misses, cyc[3], ncyc, big;   // checks: filter, data and stillness (memo misses), variant and pipeline   // time spent: checks and lookups of every candidate; recording the draws again   // cand: draws whose vertex shader reads c5 or c7
-    uint64_t why[5];             // nodata by cause: camera, bones, place, bones copy, place copy
-    uint64_t no_out, storage, no_fs;   // variant without the extra output, with storage resources; no fs
-    uint64_t other_cam;          // listed draws left out: their camera block is not the scene camera
-    uint64_t lk[14][5];          // last-frame lookups per binding index: none, self, side, nearer, refused (another object)
-    uint64_t pv_cmp, pv_diff;    // TOTK_MVPREV_CHECK: last-frame copies compared with this snapshot's neighbour, differing
-    uint64_t e_draws, e_pipe, e_dyn, e_push, e_pushw, e_sets, e_vb, e_setw, e_setreuse;   // emitted commands (summary)
-} MO;
-
-// The motion draws of the frame, kept as a list while the scene replays and recorded into the replay's own command
-// buffer by vk_mvobj_execute, through the recorder thread (vk_rec.h) like every other draw: recording them straight
-// into a secondary command buffer made the driver's work for each one on the replay thread. What a draw shares with
-// the one before it (pipeline, dynamic state, viewport, buffers, descriptors) is recorded once; a push descriptor set
-// is pushed again only where a binding changed (pushes update the set in place while its layout stays bound).
-typedef struct {
-    VkPipeline pipe;
-    const VkPipeInfo *info;
-    uint32_t st, desc, vb;       // indices into MQ.st, MQ.desc (the draw's packed descriptors) and MQ.vb
-    VkDescriptorSet set[2];      // allocated sets; VK_NULL_HANDLE for a pushed one
-    VkViewport v;
-    VkRect2D sc;
-    float bias[3];
-    VkBuffer ib;
-    VkDeviceSize ib_off;
-    VkIndexType it;
-    uint32_t count, instances, base_instance;
-    int32_t base_vertex;
-    uint64_t cam;                // the draw's camera block (c4), this frame's
-} MoDraw;
-typedef struct { VkBuffer b[17]; VkDeviceSize o[17], sz[17], str[17]; } MoVb;
-static struct {
-    uint64_t frame, fence;       // the frame and submission the list belongs to
-    VkFormat depth_fmt;
-    MoDraw *d;
-    VkPipeState *st;
-    VkDescSlot *desc;
-    MoVb *vb;
-    int n, cap, nst, cst, nvb, cvb;
-    uint32_t ndesc, cdesc;
-    NVNbufferRange vin[17];      // the vertex ranges MQ.vb[nvb - 1] was resolved from, under vk_mem_gen vgen
-    uint64_t vgen;
-    VksuKept support;
-    float par_in[4];             // the fragment shader's parameters last written and their inputs
-    VkDescriptorBufferInfo par;
-    VkDescriptorSetLayout aset_layout[2];   // the last allocated set per set number, with its descriptors
-    VkDescriptorSet aset[2];
-    uint32_t aset_n[2];
-    VkDescSlot aset_d[2][MAX_DESC];
-} MQ;
-
-static void *mo_grow(void *p, int *cap, int need, size_t elem) {
-    if (need <= *cap) return p;
-    int c = *cap ? *cap : 256;
-    while (c < need) c *= 2;
-    if (!(p = realloc(p, elem * (size_t)c))) rt_fatal("vk_exec: out of memory");
-    *cap = c;
-    return p;
-}
-
-// The position bank masks of the draws considered (gfx_shader_mvprev_banks), with counts, for the summary.
-static struct { uint32_t mask; uint64_t n; int ubo, ssbo, tex; } MM[32];   // ubo, ssbo, tex: the first vertex shader's
-static void mo_mask_note(uint32_t banks, const GfxShader *vs) {
-    for (int i = 0; i < 32; i++)
-        if (MM[i].mask == banks || !MM[i].n) {
-            if (!MM[i].n) {
-                const GfxShaderRes *r;
-                MM[i].ubo = gfx_shader_resources(vs, GFX_RES_UBO, &r), MM[i].ssbo = gfx_shader_resources(vs, GFX_RES_SSBO, &r);
-                MM[i].tex = gfx_shader_resources(vs, GFX_RES_TEX, &r);
-            }
-            MM[i].mask = banks, MM[i].n++;
-            return;
-        }
-}
-
-static void mo_drop(void) {
-    if (MQ.n) MO.dropped++;
-    MQ.n = MQ.nst = MQ.nvb = 0, MQ.ndesc = 0, MQ.frame = 0;
-}
-
-static uint64_t mo_gen = 1;   // the list's snapshot (mo_prev_cached), bumped by mo_begin
-static struct { uint32_t mask, chg, n; } MF[16];   // this list's draws per position banks and changed banks
-static char fm_last[400];                          // the last executed list's, formatted (vk_mvobj_frame_masks)
-
-// Starts this frame's list (the old one, never executed, is dropped).
-static void mo_begin(VkExec *ex, uint64_t frame) {
-    mo_drop();
-    mo_gen++;
-    memset(MF, 0, sizeof MF);
-    MQ.frame = frame, MQ.fence = ex->fence, MQ.depth_fmt = ex->depth.format;
-    memset(MQ.vin, 0, sizeof MQ.vin);
-    MQ.vgen = 0, MQ.par.buffer = VK_NULL_HANDLE, vksu_forget(&MQ.support);
-    memset(MQ.aset, 0, sizeof MQ.aset);
-}
-
-static const GfxShader *mo_fs(int loc) {
-    if (loc < 0 || loc >= 16) return NULL;
-    if (!MO.fs[loc]) {
-        uint32_t w[sizeof mvobj_fs_spv / 4];
-        memcpy(w, mvobj_fs_spv, sizeof w);
-        w[MVOBJ_FS_LOCATION_WORD] = (uint32_t)loc;
-        MO.fs[loc] = gfx_shader_own(w, sizeof w / 4, MO_FS_RES);
-        if (!MO.fs[loc]) MO.failed = 1, rt_log("vk_exec: the per-object motion fragment shader is malformed: off");
-    }
-    return MO.fs[loc];
-}
-
-// The write of binding b from its packed descriptors.
-static VkWriteDescriptorSet mo_write(const VkPipeBinding *b, const VkDescSlot *d) {
-    VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = b->binding,
-                              .descriptorCount = b->count ? b->count : 1, .descriptorType = b->type};
-    if (b->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || b->type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
-        b->type == VK_DESCRIPTOR_TYPE_SAMPLER)
-        w.pImageInfo = &d->image;
-    else
-        w.pBufferInfo = &d->buffer;   // VkDescSlot is 24 bytes, as VkDescriptorBufferInfo: arrays line up
-    return w;
-}
-
-// The descriptors of a motion draw, packed into MQ.desc at q->desc without the binding caches of the command buffer
-// being replayed (B, DS, RS), which then stay true for its next draw: uniform buffers (through ubo_info, so with
-// mo_ovr), the support buffer and sampled textures. An allocated set is written here (or the last one reused when it
-// would hold the same); a pushed set is pushed by mo_emit. 0 for a pipeline with storage buffers, images or texel
-// buffers (not drawn again).
-static int mo_desc(VkExec *ex, const VkPipeInfo *info, MoDraw *q) {
-    if (info->n_bindings > MAX_BINDINGS) return 0;
-    uint32_t total = 0;
-    for (uint32_t i = 0; i < info->n_bindings; i++) total += info->bindings[i].count ? info->bindings[i].count : 1;
-    if (total > MAX_DESC) return 0;
-    int cdesc = (int)MQ.cdesc;
-    MQ.desc = mo_grow(MQ.desc, &cdesc, (int)(MQ.ndesc + total), sizeof *MQ.desc);
-    MQ.cdesc = (uint32_t)cdesc;
-    VkDescSlot *d = MQ.desc + MQ.ndesc;
-    memset(d, 0, total * sizeof *d);   // unused bytes zero: equal descriptors compare equal
-    for (uint32_t i = 0, nd = 0; i < info->n_bindings; i++) {
-        const VkPipeBinding *b = &info->bindings[i];
-        const GfxShaderRes *r = b->res;
-        uint32_t cnt = b->count ? b->count : 1;
-        VkDescSlot *o = &d[nd];
-        int st = b->stage == GFX_STAGE_VS ? NVN_STAGE_VS : NVN_STAGE_FS;     // it is a draw
-        if (b->kind == VK_PIPE_SUPPORT) {
-            o->buffer = vksu_block(&MQ.support, ex);
-        } else if (b->kind == GFX_RES_UBO) {
-            for (uint32_t k = 0; k < cnt; k++) o[k].buffer = ubo_info(ex, st, r->slot + (int)k, &(int){0});
-        } else if (b->kind == GFX_RES_SSBO && !(r->flags & 1)) {   // read only: instance data of foliage and such
-            for (uint32_t k = 0; k < cnt; k++) o[k].buffer = vkbf_storage(ex->draw->buffers, ex, st, r, 0, &(int){0});
-        } else if (b->kind == GFX_RES_TEX && b->type != VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
-            for (uint32_t k = 0; k < cnt; k++) {
-                int slot = r->slot + (int)k;
-                vktd_make(ex->draw->textures, ex, &(VktdAsk){r, slot >= 0 && slot < 128 ? ex->tex[st][slot] : 0, 0, st, 0}, &o[k].image);
-            }
-        } else {
-            return 0;
-        }
-        nd += cnt;
-    }
-    uint32_t n_sets = info->n_sets ? info->n_sets : 1;
-    q->set[0] = q->set[1] = VK_NULL_HANDLE;
-    for (uint32_t s = 0, i0 = 0, k0 = 0; s < n_sets && s < 2; s++) {
-        uint32_t i1 = i0, k1 = k0;
-        while (i1 < info->n_bindings && (n_sets == 1 || info->bindings[i1].set == s))
-            k1 += info->bindings[i1].count ? info->bindings[i1].count : 1, i1++;
-        if (i1 > i0 && !(s ? info->push1 : info->push)) {
-            VkDescriptorSetLayout sl = s ? info->set_layout1 : info->set_layout;
-            if (MQ.aset[s] && MQ.aset_layout[s] == sl && MQ.aset_n[s] == k1 - k0 &&
-                !memcmp(MQ.aset_d[s], d + k0, (k1 - k0) * sizeof *d)) {
-                q->set[s] = MQ.aset[s];
-                MO.e_setreuse++;
-            } else {
-                static VkWriteDescriptorSet w[MAX_BINDINGS];
-                VkDescriptorSet set = vkt_set(cb_res(ex), sl, 0, NULL);
-                for (uint32_t i = i0, k = k0; i < i1; k += info->bindings[i].count ? info->bindings[i].count : 1, i++)
-                    w[i - i0] = mo_write(&info->bindings[i], d + k), w[i - i0].dstSet = set;
-                vkUpdateDescriptorSets(vk_ctx()->device, i1 - i0, w, 0, NULL);
-                q->set[s] = MQ.aset[s] = set, MQ.aset_layout[s] = sl, MQ.aset_n[s] = k1 - k0;
-                memcpy(MQ.aset_d[s], d + k0, (k1 - k0) * sizeof *d);
-                MO.e_setw++;
-            }
-        }
-        i0 = i1, k0 = k1;
-    }
-    q->desc = MQ.ndesc;
-    MQ.ndesc += total;
-    return 1;
-}
-
-// The draw's vertex buffers as vk_streams.c finds them, into MQ.vb; the previous entry again while the
-// ranges and vk_mem_gen are the same (most motion draws in a row are one model's parts).
-static uint32_t mo_vertex_buffers(VkExec *ex) {
-    uint64_t gen = vk_mem_gen();
-    uint32_t lent = vst_lent(ex->draw->streams);   // the cloth's
-    const VkStreamSet *now = vst_bound(ex->draw->streams);
-    if (!lent && MQ.nvb && MQ.vgen == gen && !memcmp(MQ.vin, ex->vbuf, sizeof MQ.vin)) {
-        const MoVb *l = &MQ.vb[MQ.nvb - 1];
-        int same = 1;
-        if (!vk_pipeline_vertex_input_dynamic())
-            for (int b = 0; b < 16 && same; b++) same = l->str[b] == ex->pipe.vstream[b].stride;
-        if (same) return (uint32_t)MQ.nvb - 1;
-    }
-    MQ.vb = mo_grow(MQ.vb, &MQ.cvb, MQ.nvb + 1, sizeof *MQ.vb);
-    MoVb *v = &MQ.vb[MQ.nvb];
-    for (int b = 0; b < 17; b++) {
-        v->b[b] = vkv_nothing.buf, v->o[b] = 0, v->sz[b] = VKV_ZEROS, v->str[b] = b < 16 ? ex->pipe.vstream[b].stride : 0;
-        if (b == VK_PIPE_ZERO_BINDING) continue;
-        if (lent >> b & 1) {
-            v->b[b] = now->buffer[b];
-            v->o[b] = now->offset[b];
-            v->sz[b] = now->size[b];
-            continue;
-        }
-        const NVNbufferRange *r = &ex->vbuf[b];
-        VkMemSpan sp;
-        if (!r->address || !vk_mem_resolve(r->address, 1, &sp)) continue;
-        v->sz[b] = r->size && r->size < sp.avail ? r->size : sp.avail;
-        VK_MEM_USE(sp, v->sz[b]);
-        v->b[b] = sp.buffer, v->o[b] = sp.offset;
-        VK_AHEAD_READ(sp, r->address, v->sz[b], VK_MUSE_VB);
-    }
-    memcpy(MQ.vin, ex->vbuf, sizeof MQ.vin);
-    MQ.vgen = lent ? ~gen : gen;
-    return (uint32_t)MQ.nvb++;
-}
-
-// Records the list into cb (the replay's command buffer, inside the motion pass's rendering), skipping what the draw
-// before already set.
-static void mo_emit(VkCommandBuffer cb) {
-    int dyn_vi = vk_pipeline_vertex_input_dynamic();
-    VkPipeline pipe = VK_NULL_HANDLE;
-    uint32_t st = UINT32_MAX, vb = UINT32_MAX;
-    VkPipelineLayout lay[2] = {0};
-    const VkPipeInfo *pinfo[2] = {0};
-    int pdesc[2] = {-1, -1};      // the pushed set's descriptors (MQ.desc index) under lay/pinfo, -1 none
-    VkDescriptorSet bound[2] = {0};
-    const MoDraw *p = NULL;
-    for (int n = 0; n < MQ.n; p = &MQ.d[n++]) {
-        const MoDraw *q = &MQ.d[n];
-        const VkPipeInfo *info = q->info;
-        if (q->pipe != pipe) vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, q->pipe), pipe = q->pipe, MO.e_pipe++;
-        if (q->st != st) vk_pipeline_set_dynamic(cb, &MQ.st[q->st]), st = q->st, MO.e_dyn++;
-        if (!p || memcmp(&q->v, &p->v, sizeof q->v)) vkCmdSetViewportWithCount(cb, 1, &q->v);
-        if (!p || memcmp(&q->sc, &p->sc, sizeof q->sc)) vkCmdSetScissorWithCount(cb, 1, &q->sc);
-        if (!p || memcmp(q->bias, p->bias, sizeof q->bias)) vkCmdSetDepthBias(cb, q->bias[0], q->bias[1], q->bias[2]);
-        uint32_t n_sets = info->n_sets ? info->n_sets : 1;
-        const VkDescSlot *d = MQ.desc + q->desc;
-        // Under the validation layer, a new layout binds set 1 before set 0 is pushed, as the replay's draws do
-        // (bind_descriptors, the comment at set1_first): the layer (SDK 1.4.363) keeps the push set it made for an
-        // earlier INDEPENDENT_SETS layout and drops writes to bindings that layout lacks, then reports the motion draw's
-        // last-frame banks as missing (VUID-vkCmdDrawIndexed-None-08114, "vp_c20") and faults inside the layer. The bind
-        // at set 1 disturbs set 0, so the push below gets a new push set.
-        if (n_sets == 2 && lay[0] != info->layout && info->push && !info->push1 && q->set[1] && vk_ctx()->validation) {
-            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, info->layout, 1, 1, &q->set[1], 0, NULL);
-            bound[1] = q->set[1], lay[1] = info->layout, pinfo[1] = info, pdesc[1] = -1, MO.e_sets++;
-        }
-        for (uint32_t s = 0, i0 = 0, k0 = 0; s < n_sets && s < 2; s++) {
-            uint32_t i1 = i0, k1 = k0;
-            while (i1 < info->n_bindings && (n_sets == 1 || info->bindings[i1].set == s))
-                k1 += info->bindings[i1].count ? info->bindings[i1].count : 1, i1++;
-            if (i1 > i0) {
-                if (s ? info->push1 : info->push) {
-                    // the bindings that differ from the last push of this layout and pipeline (all after another)
-                    int same = lay[s] == info->layout && pinfo[s] == info && pdesc[s] >= 0;
-                    const VkDescSlot *pd = same ? MQ.desc + pdesc[s] : NULL;
-                    VkWriteDescriptorSet w[MAX_BINDINGS];
-                    uint32_t nw = 0;
-                    for (uint32_t i = i0, k = k0; i < i1; i++) {
-                        uint32_t cnt = info->bindings[i].count ? info->bindings[i].count : 1;
-                        if (!same || memcmp(d + k, pd + k, cnt * sizeof *d)) w[nw++] = mo_write(&info->bindings[i], d + k);
-                        k += cnt;
-                    }
-                    if (nw) rec_push(vk_pipeline_push_fn(), cb, VK_PIPELINE_BIND_POINT_GRAPHICS, info->layout, s, nw, w);
-                    MO.e_push += nw != 0, MO.e_pushw += nw;
-                    lay[s] = info->layout, pinfo[s] = info, pdesc[s] = (int)q->desc, bound[s] = VK_NULL_HANDLE;
-                } else if (q->set[s] != bound[s] || lay[s] != info->layout) {
-                    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, info->layout, s, 1, &q->set[s], 0, NULL);
-                    bound[s] = q->set[s], lay[s] = info->layout, pinfo[s] = info, pdesc[s] = -1, MO.e_sets++;
-                }
-            }
-            i0 = i1, k0 = k1;
-        }
-        if (q->vb != vb) {
-            const MoVb *v = &MQ.vb[q->vb];
-            vkCmdBindVertexBuffers2(cb, 0, 17, v->b, v->o, v->sz, dyn_vi ? NULL : v->str);
-            vb = q->vb, MO.e_vb++;
-        }
-        if (!p || q->ib != p->ib || q->ib_off != p->ib_off || q->it != p->it) vkCmdBindIndexBuffer(cb, q->ib, q->ib_off, q->it);
-        vkCmdDrawIndexed(cb, q->count, q->instances, 0, q->base_vertex, q->base_instance);
-        MO.e_draws++;
-    }
-}
-
-static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSize ib_off, uint64_t t0);
-static void mvobj_draw(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSize ib_off) {
-    VkExecDraw *D = ex->draw;
-    if (MO.failed || !vk_mvprev_on() || !vkd_recorded(D->state)) return;
-    static int timed = -1;
-    if (timed < 0) timed = rt_knob("MVOBJ_TIMES", "0");   // TOTK_MVOBJ_TIMES=1: the summary's times (the clock reads cost)
-    if (ex->chunked) plat_mutex_lock(&mo_lock);
-    uint64_t t0 = timed ? kern_now_ns() : 0;
-    mvobj_draw_(ex, d, ib, ib_off, t0);
-    if (timed) MO.ns_check += kern_now_ns() - t0;
-    if (ex->chunked) plat_mutex_unlock(&mo_lock);
-}
-
-// TOTK_MVOBJ_BANKS=1 (test): for scene draws, the words of each other uniform bank (c3, c6, c8-c16) that changed
-// since the same shader's draw last frame, logged at frame 3000: where the time that moves wind and water lives
-static void mvobj_banks(VkExec *ex) {
-    VkExecDraw *D = ex->draw;
-    static int on = -1;
-    if (on < 0) on = rt_knob("MVOBJ_BANKS", "0");
-    const VkPipeState *st = vkd_recorded(D->state);
-    if (!on || !st) return;
-    uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    if (frame < 2999 || frame > 3000) return;
-    static struct { const GfxShader *vs; int bank; uint64_t frame; float w[64]; int n; } tab[4096];
-    static int logged;
-    const GfxShaderRes *ur;
-    int nu = gfx_shader_resources(st->vs, GFX_RES_UBO, &ur);
-    for (int i = 0; i < nu; i++) {
-        int bank = ur[i].slot;
-        if (bank < 3 || bank == 4 || bank == 5 || bank == 7 || bank > 16) continue;
-        const p_bind_buf *u = &ex->ubo[NVN_STAGE_VS][bank - 3];
-        uint32_t n = u->size < 256 ? (uint32_t)u->size / 4 : 64;
-        const float *now = n ? (const float *)vk_usnap_bytes(u->addr, n * 4) : NULL;
-        if (!now) continue;
-        uint32_t k = (uint32_t)(((uintptr_t)st->vs ^ (uint64_t)bank * 0x9E3779B97F4A7C15ull) * 0xff51afd7ed558ccdull >> 52);
-        if (frame == 2999) {
-            tab[k].vs = st->vs, tab[k].bank = bank, tab[k].frame = frame, tab[k].n = (int)n;
-            memcpy(tab[k].w, now, n * 4);
-        } else if (tab[k].vs == st->vs && tab[k].bank == bank && tab[k].frame == 2999 && logged < 80) {
-            char line[700];
-            int o = 0, nd = 0;
-            for (int j = 0; j < tab[k].n && j < (int)n && o < 600; j++)
-                if (memcmp(&tab[k].w[j], &now[j], 4)) nd++, o += snprintf(line + o, sizeof line - o, " [%d] %g>%g", j, tab[k].w[j], now[j]);
-            if (nd) logged++, rt_log("mvbanks: vs %p c%d size %#llx: %d words%s", (const void *)st->vs, bank,
-                                     (unsigned long long)u->size, nd, line);
-            tab[k].frame = 0;
-        }
-    }
-}
-
-// 1: old is cur a little changed or the same (every float within 10 %, at least 1.0 and at most 4.0); *changed: not
-// the same. The cap: TotK's world positions are in the thousands, and 10 % of them let another object's block a few
-// units away pass as this one moved; nothing moves 4 units in a frame.
-// relax (mo_relax, for the matrix banks c5 and c7), by how the address rule found the copy. 1, the nearer of two
-// neighbours (MVPREV_NEARER): words 0-2 of each row of four (a 3x4 matrix's rotation and scale) may change by up to
-// 2.5, as a bone turns by up to 180 degrees between two drawn frames, and word 3 (its translation) keeps the rule above
-// with a cap of 16. A galloping horse's legs and a hoverbike rider's head turned 60-120 degrees between frames at 30
-// drawn fps (bone entries 0.85 -> -0.16, -0.91 -> 0.99), and the 1.0 floor refused 14 % of the bone lookups: those
-// parts kept the camera's motion and frame generation drew them twice. 2, the only neighbour bound last frame
-// (MVPREV_SIDE): rotation and scale are not compared and the translation may change by up to 1000, which refuses a
-// teleport or another object's block after a spawn. With the nearer rule on these copies too, 12 833 bone and about
-// 9 000 place copies were refused in a horse, hoverbike, grass and dive run and every double image came back: bones of
-// scaled skeletons pass 2.5 as they turn, and place translations went 30-300 between frames on copies that, taken
-// (mvprev_trust), drew nothing wrong.
-static int mo_similar(const uint8_t *cur, const uint8_t *old, uint64_t n, int *changed, int relax) {
-    *changed = 0;
-    if (!memcmp(cur, old, n)) return 1;
-    // word by word as integers; float arithmetic only on two normal floats (the blocks hold integers too, and
-    // denormal arithmetic took this loop 1.9 million cycles a block)
-    const uint32_t *x = (const uint32_t *)cur, *y = (const uint32_t *)old;
-    for (uint64_t w = 0; w < n / 4; w++) {
-        if (x[w] == y[w]) continue;
-        uint32_t ex = x[w] >> 23 & 0xff, ey = y[w] >> 23 & 0xff;
-        if (!ex || ex == 0xff || !ey || ey == 0xff) continue;   // not both normal floats: an integer or a tiny value
-        float fx, fy;
-        memcpy(&fx, &x[w], 4), memcpy(&fy, &y[w], 4);
-        float dd = fabsf(fx - fy), tol = 0.1f * fabsf(fy);
-        if (relax == 2) {
-            if ((w & 3) == 3 && dd > 1000.0f) return 0;
-        } else if (relax && (w & 3) != 3) {
-            if (dd > 2.5f) return 0;
-        } else if (dd > (tol < 1.0f ? 1.0f : tol > (relax ? 16.0f : 4.0f) ? (relax ? 16.0f : 4.0f) : tol)) {
-            return 0;
-        }
-    }
-    *changed = 1;
-    return 1;
-}
-
-// TOTK_MVPREV_RELAX (default 1, read once): how mo_prev_block checks the last-frame copies of the matrix banks, bones
-// (c5) and place (c7). A place block is compared on its 3x4 matrix alone (its first 48 bytes): the rest of the 0x100
-// block holds other values, one of which went 1 -> 100 -> 1 every frame on many objects and refused their copies as
-// another object's, so they kept the camera's motion. The copy is then checked with mo_similar's relaxed rules: the
-// only neighbour bound last frame (MVPREV_SIDE) on its translation alone, with a cap that refuses a teleport or
-// another object's block after a spawn; the nearer of two (MVPREV_NEARER) on rotation and translation. With frame generation, refused copies were the double image of Link, his
-// horse and a hoverbike at 10-20 m/s and Link in tall grass; with every c5 and c7 copy taken (mvprev_trust = a0) they
-// were gone, a crowded camp (Lookout Landing) included. 0: the strict check on the whole block, as before; "ab"
-// alternates (test with RT_KNOB_ON).
-static int mo_relax(void) {
-    static int on = -1;
-    if (on < 0) on = rt_knob("MVPREV_RELAX", "1");
-    return on;
-}
-
-// Settings of the tests that name banks: hex, bit n is cn.
-enum { BANKS_SKIP, BANKS_TRUST, BANKS_ONLY, BANKS_EXACT, BANKS_SETTINGS };
-static uint32_t mo_banks(int which) {
-    static const struct { const char *name; uint32_t otherwise; } S[BANKS_SETTINGS] = {
-        [BANKS_SKIP] = {"TOTK_MVPREV_SKIP", 1u << 9 | 1u << 11},        // keep this frame's block (mo_prev_block says why)
-        [BANKS_TRUST] = {"TOTK_MVPREV_TRUST", 0},                       // the copy found is taken without a look at it
-        [BANKS_ONLY] = {"TOTK_MVOBJ_ONLY", ~0u},                        // only draws whose position reads no others, but for c4
-        [BANKS_EXACT] = {"TOTK_MVOBJ_EXACT", 0},                        // only draws whose position reads just these
-    };
-    static struct { int read; uint32_t banks; } kept[BANKS_SETTINGS];
-    if (!kept[which].read) {
-        const char *own = cfg_get(S[which].name);
-        kept[which].banks = own && *own ? (uint32_t)strtoul(own, NULL, 16) : S[which].otherwise, kept[which].read = 1;
-    }
-    return kept[which].banks;
-}
-
-// Where the block bound at u (binding index: bank - 3) was last frame, for the vertex shader that draws again. 1: it is in
-// *out, and *changed says whether it is another now; 0: not known, and the draw keeps this frame's.
-//
-// Finding it goes by addresses (vk_mvprev_find), and an address may have had another object's block a frame ago. So what is
-// found is taken only if it could be the same thing a little later (mo_similar). That does not help with c9 and c11 of the
-// draws that read c4 c7 c9 c11 (walls, cliffs, arches): under a still camera the copies gave them several pixels of motion,
-// 34 % of the picture (TOTK_MV_CHECK, those draws alone). Without c11 it was 0.8 %, but c9 still changed in 120 draws of
-// every frame, and with Link stopped at a cliff 40-77 % of the picture got 1-3 pixels, one way and then the other. Without
-// both the runs with turns are as good. Why their copies are wrong is not known.
-static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo *out, int *changed) {
-    const VkbfLimits *limits = vkbf_limits();
-    uint32_t bank = (uint32_t)index + 3;
-    uint64_t was, size = u->size < limits->uniform_max ? u->size : limits->uniform_max;
-    int how = MVPREV_NONE, counted = index >= 0 && index < 14;
-    *changed = 0;
-    if (mo_banks(BANKS_SKIP) >> bank & 1) return 0;
-
-    uint64_t t0 = __builtin_ia32_rdtsc();
-    if (!vk_mvprev_find(index, u->addr, u->size, &was, &how)) how = MVPREV_NONE;
-    uint64_t t1 = __builtin_ia32_rdtsc();
-    MO.cyc[0] += t1 - t0, MO.ncyc++, MO.big += size;
-    if (counted) MO.lk[index][how]++;
-    if (how == MVPREV_NONE) return 0;
-    // At the same address, and nobody wrote there since: what is there now is right
-    if (how == MVPREV_SELF) return vk_usnap_find(was, size, UINT32_MAX, limits->uniform_align, out, NULL);
-
-    const uint8_t *then, *now = vk_usnap_bytes(u->addr, size);
-    if (!vk_usnap_prev(was, size, limits->uniform_align, out, &then)) return 0;
-    if (vk_mvprev_checking()) {     // this frame's snapshot may have the old place too: are the two the same?
-        const uint8_t *neighbour = vk_usnap_bytes(was, size);
-        MO.pv_cmp += neighbour != NULL, MO.pv_diff += neighbour && memcmp(neighbour, then, size);
-    }
-    uint64_t t2 = __builtin_ia32_rdtsc();
-    MO.cyc[1] += t2 - t1;
-    if (!now) return 0;
-    if (mo_banks(BANKS_TRUST) >> bank & 1) return *changed = memcmp(now, then, size) != 0, 1;
-    // Bones and places are matrices, which may move further than other blocks change. Of a place only the matrix counts.
-    enum { MATRIX = 48 };
-    int relax = (bank == 5 || bank == 7) && RT_KNOB_ON(mo_relax()) ? how == MVPREV_SIDE ? 2 : 1 : 0;
-    int same = mo_similar(now, then, relax && bank == 7 && size > MATRIX ? MATRIX : size, changed, relax);
-    MO.cyc[2] += __builtin_ia32_rdtsc() - t2;
-    if (counted && !same) MO.lk[index][4]++;
-    return same;
-}
-
-// mo_prev_block once per block and list: many draws share their blocks (the scene's c14, a model's c7 and c9 across
-// its parts), and the lookup with its comparison was most of the checks' time.
-static int mo_prev_cached(int index, const p_bind_buf *u, VkDescriptorBufferInfo *out, int *changed) {
-    static struct { uint64_t gen, addr, size; int index, r, changed; VkDescriptorBufferInfo out; } bc[4096];
-    static int addr_slot = -1;
-    if (addr_slot < 0) addr_slot = vk_mv_addr_slot();
-    uint32_t i = addr_slot ? vk_mv_slot(u->addr) & 4095
-                           : (uint32_t)((u->addr ^ (uint64_t)index << 56 ^ u->size << 40) * 0x9E3779B97F4A7C15ull >> 52);
-    if (bc[i].gen == mo_gen && bc[i].addr == u->addr && bc[i].size == u->size && bc[i].index == index) {
-        *out = bc[i].out, *changed = bc[i].changed;
-        return bc[i].r;
-    }
-    int r = mo_prev_block(index, u, out, changed);
-    bc[i].gen = mo_gen, bc[i].addr = u->addr, bc[i].size = u->size, bc[i].index = index;
-    bc[i].r = r, bc[i].changed = *changed, bc[i].out = *out;
-    return r;
-}
-
-// What is known of a vertex shader: whether what it draws can move by itself. Told by the banks (bit n: cn) its position
-// comes from.
-enum { CAMERA = 4, BONES = 5, PLACE = 7 };
-typedef struct {
-    const GfxShader *of, *again;        // the game's; the same code that gives last frame's position as well
-    uint32_t banks;
-    enum { MO_UNKNOWN, MO_STAYS, MO_CAMERA, MO_MOVES } use;     // reads no object's bank; no position from one worth it
-} MoShader;
-
-// Asked for every draw of the scene, most of which stay: a table, so that their resources are not read each time.
-static MoShader *mo_shader(const GfxShader *of) {
-    static MoShader table[4096];
-    MoShader *s = &table[(uint64_t)(uintptr_t)of * 0x9E3779B97F4A7C15ull >> 52];
-    if (s->of == of) return s;
-    const GfxShaderRes *blocks;
-    int n = gfx_shader_resources(of, GFX_RES_UBO, &blocks);
-    *s = (MoShader){.of = of, .use = MO_STAYS};
-    for (int i = 0; i < n; i++)
-        if (blocks[i].slot >= 3 && blocks[i].slot <= 16 && blocks[i].slot != CAMERA) s->use = MO_UNKNOWN;
-    return s;
-}
-
-// Finds out the rest; 0: the translator is still at it.
-static int mo_shader_again(VkExec *ex, MoShader *s) {
-    static int without_camera = -1, all;
-    if (without_camera < 0) all = rt_knob("MVOBJ_ALL", "0"), without_camera = rt_knob("MVOBJ_NOC4", "0");      // both for tests
-    int has, pending = 0;
-    const GfxShader *again = vks_shader(ex, NVN_STAGE_VS, VKS_LATER, 1, &has, &pending);
-    if (!again || pending) return 0;
-    GfxShaderIo io[32];
-    int gives = (gfx_shader_outputs(again, io) & ~gfx_shader_outputs(s->of, io)) != 0;
-    s->again = again;
-    s->banks = gives ? gfx_shader_mvprev_banks(again) & 0x1fff8 : 0;
-    // An object's own blocks are its bones, its place and c6. Terrain and grass have c14 to c16 instead and gained nothing:
-    // while turning, an object warp error of 0.112 against 0.113 with the camera's motion (TOTK_MV_CHECK), for half of all the
-    // draws. A position without the scene's camera has a view of its own, at a new address every frame: last frame's is
-    // not found, and without the camera's motion the error was 6.2 pixels instead of 1.7.
-    uint32_t own = s->banks & (all ? ~(1u << CAMERA) : 1u << BONES | 1u << 6 | 1u << PLACE);
-    s->use = own && (s->banks >> CAMERA & 1 || without_camera) ? MO_MOVES : MO_CAMERA;
-    vk_mvprev_want(s->use == MO_MOVES ? (s->banks & ~(1u << CAMERA) & ~mo_banks(BANKS_SKIP)) >> 3 : 0);
-    return 1;
-}
-
-static void mvobj_draw_(VkExec *ex, const p_draw_idx *d, VkBuffer ib, VkDeviceSize ib_off, uint64_t t0) {
-    VkExecDraw *D = ex->draw;
-    const VkPipeState *st = vkd_recorded(D->state);
-    mvobj_banks(ex);
-    const VkExecTarget *z = &ex->depth;
-    if (!z->image || z->width < DLAA_SCENE_MIN_W || z->format != VK_FORMAT_D32_SFLOAT || st->samples > 1 || st->raster_discard)
-        return;
-    // solid geometry only, which tests and writes the scene depth: effects, particles and screen quads write none, and
-    // drawn again they would put their motion on the surfaces behind them (DLSS takes those from the surface)
-    if (!st->ds.dt || !st->ds.dw) return;
-    MoShader *shader = mo_shader(st->vs);
-    if (shader->use == MO_STAYS) return;
-    MO.cand++;
-    uint64_t tp = t0 ? kern_now_ns() : 0;
-    if (t0) MO.ns_part[0] += tp - t0, MO.n_part[0]++;
-    uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    if (MQ.frame != frame || MQ.fence != ex->fence || MQ.depth_fmt != z->format) mo_begin(ex, frame);
-    if (shader->use == MO_UNKNOWN && !mo_shader_again(ex, shader)) {
-        MO.building++;
-        return;
-    }
-    if (shader->use == MO_CAMERA) {
-        MO.no_out++;
-        return;
-    }
-    const GfxShader *vs = shader->again;
-    uint32_t banks = shader->banks;
-    if (banks & ~(mo_banks(BANKS_ONLY) | 1u << CAMERA)) return;
-    if (mo_banks(BANKS_EXACT) && banks != mo_banks(BANKS_EXACT)) return;
-    mo_mask_note(banks, st->vs);
-    // last frame's camera and blocks; held still when none of the position's blocks changed (most of the scenery)
-    VkDescriptorBufferInfo cam, prevb[17];
-    float jit[2];
-    if (!vk_dlaa_prev_camera(&cam, jit)) {
-        MO.nodata++, MO.why[0]++;
-        return;
-    }
-    // 16 bytes an entry, read for every candidate; the blocks of a moving one are kept apart (memo_b)
-    static struct { uint64_t key; uint32_t frame, moving; } memo[8192];
-    static struct { VkDescriptorBufferInfo b[17]; uint32_t have; } memo_b[8192];
-    uint64_t key = banks;
-    for (int b = 3; b <= 16; b++)
-        if (banks >> b & 1 && b != 4) key = (key ^ ex->ubo[NVN_STAGE_VS][b - 3].addr) * 0x100000001b3ull;
-    // the slot from the address of the object's own block (place, else bones, else c6): vk_mv_slot
-    static int addr_slot = -1;
-    if (addr_slot < 0) addr_slot = vk_mv_addr_slot();
-    const p_bind_buf *vu = ex->ubo[NVN_STAGE_VS];
-    uint64_t own = !addr_slot ? 0 : banks >> 7 & 1 ? vu[4].addr : banks >> 5 & 1 ? vu[2].addr : banks >> 6 & 1 ? vu[3].addr : 0;
-    uint32_t mi = own ? vk_mv_slot(own) & 8191 : (uint32_t)(key * 0xff51afd7ed558ccdull >> 51);
-    uint32_t have = 0;
-    if (memo[mi].frame == (uint32_t)frame && memo[mi].key == key) {
-        if (!memo[mi].moving) {
-            if (t0) MO.ns_still += kern_now_ns() - tp;
-            return (void)MO.still++;
-        }
-        memcpy(prevb, memo_b[mi].b, sizeof prevb), have = memo_b[mi].have;
-    } else {
-        MO.misses++;
-        int moving = 0;
-        for (int b = 3; b <= 16; b++) {
-            if (!(banks >> b & 1) || b == 4) continue;
-            const p_bind_buf *u = &ex->ubo[NVN_STAGE_VS][b - 3];
-            int changed;
-            if (u->addr && u->size && mo_prev_cached(b - 3, u, &prevb[b], &changed))
-                have |= 1u << b, moving |= changed << b;   // the banks whose block changed
-        }
-        memo[mi].frame = (uint32_t)frame, memo[mi].key = key, memo[mi].moving = (uint32_t)moving;
-        if (moving) memcpy(memo_b[mi].b, prevb, sizeof prevb), memo_b[mi].have = have;
-        if (!moving) {
-            if (t0) MO.ns_still += kern_now_ns() - tp;
-            return (void)MO.still++;
-        }
-    }
-    if (t0) MO.ns_part[1] += kern_now_ns() - tp, MO.n_part[1]++, tp = kern_now_ns();
-    GfxShaderIo io[32];
-    uint32_t extra = gfx_shader_outputs(vs, io) & ~gfx_shader_outputs(st->vs, io);
-    const GfxShaderRes *r;
-    if (gfx_shader_resources(vs, GFX_RES_IMG, &r)) {
-        MO.storage++;
-        return;
-    }
-    const GfxShader *fs = mo_fs(31 - __builtin_clz(extra));
-    if (!fs) {
-        MO.no_fs++;
-        return;
-    }
-    VkPipeState ms = *st;
-    ms.vs = vs, ms.fs = fs, ms.feedback = 0;
-    memset(ms.color_fmt, 0, sizeof ms.color_fmt);
-    ms.color_fmt[0] = NVN_FORMAT_RG16F;
-    // blending off (blend_en below); the factors stay the game's, valid NVN values
-    ms.color.blend_en = 0, ms.color.logic_op = 0;
-    ms.chmask.mask = 0x3;   // r and g of target 0
-    ms.ms.a2c = 0;
-    // the game's own test with its equal case (LESS -> LEQUAL, GREATER -> GEQUAL): the surface the draw left in the
-    // scene depth passes, anything nearer hides it (TOTK_MVOBJ_EQUAL=1: EQUAL, for comparison)
-    static int eq = -1;
-    if (eq < 0) eq = rt_knob("MVOBJ_EQUAL", "0");
-    int df = st->ds.df;
-    df = eq ? NVN_DEPTH_FUNC_EQUAL : df == NVN_DEPTH_FUNC_LESS ? NVN_DEPTH_FUNC_LEQUAL
-       : df == NVN_DEPTH_FUNC_GREATER ? NVN_DEPTH_FUNC_GEQUAL : df == NVN_DEPTH_FUNC_LEQUAL || df == NVN_DEPTH_FUNC_GEQUAL ? df
-       : NVN_DEPTH_FUNC_EQUAL;
-    ms.ds.dt = 1, ms.ds.dw = 0, ms.ds.df = (uint64_t)df, ms.ds.st = 0;
-    // the pipeline per state, kept: the lookup hashes and locks the whole state
-    static struct { VkPipeState st; VkPipeline p; const VkPipeInfo *info; int used; } pmemo[64];
-    static int plast = -1;   // the entry of the last draw: a model's parts in a row share the state, no hash then
-    uint32_t pi;
-    if (plast >= 0 && pmemo[plast].used && !memcmp(&pmemo[plast].st, &ms, sizeof ms)) {
-        pi = (uint32_t)plast;
-    } else {
-        uint64_t ph = 0xcbf29ce484222325ull;
-        for (size_t i = 0; i < sizeof ms; i += 8) {
-            uint64_t w8;
-            memcpy(&w8, (const uint8_t *)&ms + i, sizeof ms - i < 8 ? sizeof ms - i : 8);
-            ph = (ph ^ w8) * 0x100000001b3ull;
-        }
-        pi = (uint32_t)(ph >> 58);
-    }
-    const VkPipeInfo *info = NULL;
-    VkPipeline pipe;
-    int pending = 0;
-    if (pmemo[pi].used && !memcmp(&pmemo[pi].st, &ms, sizeof ms)) {
-        info = pmemo[pi].info;
-        pipe = __atomic_load_n(&info->pipeline, __ATOMIC_ACQUIRE);   // its optimised build once swapped in
-        if (!pipe) return;
-    } else {
-        pipe = vk_pipeline_graphics_async(&ms, NULL, &info, &pending, 0);
-        if (pending || !pipe || !info) {
-            MO.building += pending != 0;
-            return;
-        }
-        pmemo[pi].st = ms, pmemo[pi].p = pipe, pmemo[pi].info = info, pmemo[pi].used = 1;
-    }
-    plast = (int)pi;
-    uint64_t t1 = kern_now_ns();
-    if (t0) MO.ns_part[2] += t1 - tp, MO.n_part[2]++;
-    if (t0) MO.ns_check -= t1 - t0;   // counted as recording below
-    // into the frame's list, past the primary's binding caches (mo_desc); mo_emit records it
-    MQ.d = mo_grow(MQ.d, &MQ.cap, MQ.n + 1, sizeof *MQ.d);
-    MoDraw *q = &MQ.d[MQ.n];
-    float par_in[4] = {(float)z->width, (float)z->height, jit[0], jit[1]};
-    if (!MQ.par.buffer || memcmp(par_in, MQ.par_in, sizeof par_in)) {
-        VkBuffer pbuf;
-        VkDeviceSize poff;
-        memcpy(scratch(ex, 16, &pbuf, &poff), par_in, sizeof par_in);
-        MQ.par = (VkDescriptorBufferInfo){pbuf, poff, 16};
-        memcpy(MQ.par_in, par_in, sizeof par_in);
-    }
-    memset(mo_ovr, 0, sizeof mo_ovr);
-    for (int bk = 3; bk <= 16; bk++)   // last frame's block, or this frame's where none was found
-        mo_ovr[NVN_STAGE_VS][bk + 15] = bk == 4 ? cam : have >> bk & 1 ? prevb[bk] : ubo_info(ex, NVN_STAGE_VS, bk, &(int){0});
-    mo_ovr[NVN_STAGE_FS][3] = MQ.par;
-    mo_ovr_on = 1;
-    int bound = mo_desc(ex, info, q);
-    mo_ovr_on = 0;
-    if (!bound) {
-        MO.storage++;
-        return;
-    }
-    q->pipe = pipe, q->info = info;
-    if (!MQ.nst || memcmp(&MQ.st[MQ.nst - 1], &ms, sizeof ms)) {
-        MQ.st = mo_grow(MQ.st, &MQ.cst, MQ.nst + 1, sizeof *MQ.st);
-        MQ.st[MQ.nst++] = ms;
-    }
-    q->st = (uint32_t)MQ.nst - 1;
-    q->v = vkd_viewport(ex), q->sc = vk_exec_scissor(ex);
-    q->bias[0] = ex->poly_offset.units, q->bias[1] = ex->poly_offset.clamp, q->bias[2] = ex->poly_offset.factor;
-    q->vb = mo_vertex_buffers(ex);
-    q->ib = ib, q->ib_off = ib_off;
-    q->it = d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
-    q->count = (uint32_t)d->count, q->instances = d->instances > 0 ? (uint32_t)d->instances : 1;
-    q->base_vertex = d->base_vertex, q->base_instance = (uint32_t)d->base_instance;
-    q->cam = ex->ubo[NVN_STAGE_VS][1].addr;
-    MQ.n++;
-    MO.draws++;
-    for (int i = 0; i < 16; i++)   // the frame's draws per position banks and changed banks (vk_mvobj_frame_masks)
-        if (!MF[i].n || (MF[i].mask == banks && MF[i].chg == (uint32_t)memo[mi].moving)) {
-            MF[i].mask = banks, MF[i].chg = (uint32_t)memo[mi].moving, MF[i].n++;
-            break;
-        }
-    if (t0) MO.ns_rec += kern_now_ns() - t1, MO.n_rec++;
-}
-
-int vk_mvobj_execute(VkExec *ex, uint64_t cam, VkImageView mv, VkImageView depth, VkFormat depth_fmt, uint32_t w,
-                     uint32_t h) {
-    static uint64_t frames;
-    if (++frames % 60 == 0)
-        rt_log("vk_exec: per-object motion: %.2f ms a frame checking, %.2f ms listing (%.1f us a draw), %.2f ms recording",
-               MO.ns_check / 1e6 / (frames ? frames : 1), MO.ns_rec / 1e6 / (frames ? frames : 1),
-               MO.n_rec ? MO.ns_rec / 1e3 / MO.n_rec : 0.0, MO.ns_emit / 1e6 / (frames ? frames : 1));
-    if (frames % 600 == 0) {
-        char l[1400];
-        int o = 0;
-        for (int i = 0; i < 32 && MM[i].n && o < 1300; i++)
-            o += snprintf(l + o, sizeof l - o, " %#x:%llu (u%d s%d t%d)", MM[i].mask, (unsigned long long)MM[i].n, MM[i].ubo,
-                          MM[i].ssbo, MM[i].tex);
-        if (o) rt_log("vk_exec: per-object motion position banks (bit n: cn) and draws:%s", l);
-        o = 0;
-        for (int i = 0; i < 14 && o < 1300; i++)
-            if (MO.lk[i][0] + MO.lk[i][1] + MO.lk[i][2] + MO.lk[i][3])
-                o += snprintf(l + o, sizeof l - o, " c%d %llu/%llu/%llu/%llu/%llu", i + 3, (unsigned long long)MO.lk[i][0],
-                              (unsigned long long)MO.lk[i][1], (unsigned long long)MO.lk[i][2],
-                              (unsigned long long)MO.lk[i][3], (unsigned long long)MO.lk[i][4]);
-        if (o) rt_log("vk_exec: per-object motion last-frame lookups (none/self/side/nearer/refused):%s", l);
-        if (MO.pv_cmp)
-            rt_log("vk_exec: per-object motion last-frame copies against the neighbour copies: %llu compared, %llu differ",
-                   (unsigned long long)MO.pv_cmp, (unsigned long long)MO.pv_diff);
-    }
-    if (frames % 60 == 0 && MO.ran)
-        rt_log("vk_exec: per-object motion recorded a frame: %.0f draws, %.0f pipeline binds, %.0f dynamic states, %.0f "
-               "pushes of %.1f bindings, %.0f set binds, %.0f vertex buffer binds; sets written %.0f, reused %.0f",
-               (double)MO.e_draws / MO.ran, (double)MO.e_pipe / MO.ran, (double)MO.e_dyn / MO.ran, (double)MO.e_push / MO.ran,
-               MO.e_push ? (double)MO.e_pushw / MO.e_push : 0.0, (double)MO.e_sets / MO.ran, (double)MO.e_vb / MO.ran,
-               (double)MO.e_setw / MO.ran, (double)MO.e_setreuse / MO.ran);
-    if (frames % 60 == 0)
-        rt_log("vk_exec: per-object motion checks: filter %.2f ms (%.0f a frame), data %.2f ms (%.0f), variant and "
-               "pipeline %.2f ms (%.0f); %.0f objects looked up; still draws %.2f ms", MO.ns_part[0] / 1e6 / frames,
-               (double)MO.n_part[0] / frames,
-               MO.ns_part[1] / 1e6 / frames, (double)MO.n_part[1] / frames, MO.ns_part[2] / 1e6 / frames,
-               (double)MO.n_part[2] / frames, (double)MO.misses / frames, MO.ns_still / 1e6 / frames);
-    if (frames % 60 == 0 && MO.ncyc)
-        rt_log("vk_exec: per-object motion lookups: %llu cycles finding last frame's, %llu the copies, %llu comparing, "
-               "a lookup; %llu bytes a lookup", (unsigned long long)(MO.cyc[0] / MO.ncyc),
-               (unsigned long long)(MO.cyc[1] / MO.ncyc), (unsigned long long)(MO.cyc[2] / MO.ncyc),
-               (unsigned long long)(MO.big / MO.ncyc));
-    if (frames % 60 == 0)
-        rt_log("vk_exec: per-object motion: %llu draws read place or bones, %llu of them still, %llu drawn again, %llu without last frame's data, %llu "
-               "waiting for a shader or pipeline; %llu frames ran, %llu dropped (no data: camera %llu, bones %llu, place %llu, "
-               "bones copy %llu, place copy %llu; uniform alignment %llu; variant without its output %llu, with storage %llu, "
-               "no fragment shader %llu; another camera %llu)",
-               (unsigned long long)MO.cand, (unsigned long long)MO.still, (unsigned long long)MO.draws, (unsigned long long)MO.nodata,
-               (unsigned long long)MO.building,
-               (unsigned long long)MO.ran, (unsigned long long)MO.dropped, (unsigned long long)MO.why[0],
-               (unsigned long long)MO.why[1], (unsigned long long)MO.why[2], (unsigned long long)MO.why[3],
-               (unsigned long long)MO.why[4], (unsigned long long)vkbf_limits()->uniform_align, (unsigned long long)MO.no_out,
-               (unsigned long long)MO.storage, (unsigned long long)MO.no_fs, (unsigned long long)MO.other_cam);
-    if (!MQ.n) return 0;
-    static int exec = -1;
-    if (exec < 0) exec = rt_knob("MVOBJ_EXEC", "1");   // TOTK_MVOBJ_EXEC=0: listed, never recorded (test)
-    if (!exec) {
-        mo_drop();
-        return 0;
-    }
-    uint64_t frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED);
-    if (MQ.frame != frame || MQ.fence != ex->fence || MQ.depth_fmt != depth_fmt) {
-        mo_drop();
-        return 0;
-    }
-    int fo = 0;
-    for (int i = 0; i < 16 && MF[i].n && fo < (int)sizeof fm_last - 40; i++)
-        fo += snprintf(fm_last + fo, sizeof fm_last - fo, " %#x/%#x:%u", MF[i].mask, MF[i].chg, MF[i].n);
-    if (!fo) fm_last[0] = 0;
-    // only draws with the scene camera block (scene_motion.c's): last frame's camera they get is that block's, and
-    // a draw of another view would move by the difference between the two views
-    int kept = 0;
-    for (int i = 0; i < MQ.n; i++)
-        if (MQ.d[i].cam == cam) MQ.d[kept++] = MQ.d[i];
-        else MO.other_cam++;
-    MQ.n = kept;
-    if (!MQ.n) {
-        mo_drop();
-        return 0;
-    }
-    uint64_t t0 = kern_now_ns();
-    VkCommandBuffer cb = ex->cb;
-    VkRenderingAttachmentInfo ca = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = mv,
-                                    .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-                                    .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
-    VkRenderingAttachmentInfo da = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = depth,
-                                    .imageLayout = VK_IMAGE_LAYOUT_GENERAL, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-                                    .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
-    VkRenderingInfo ri = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {w, h}}, .layerCount = 1,
-                          .colorAttachmentCount = 1, .pColorAttachments = &ca, .pDepthAttachment = &da};
-    vkCmdBeginRendering(cb, &ri);   // through the recorder (vk_rec.h), in order with the draws and the end
-    mo_emit(cb);
-    vkCmdEndRendering(cb);
-    // the draws left their pipeline, descriptors, buffers and dynamic state bound: the next game draw sets everything
-    vk_exec_draw_new_cb(ex);
-    ex->dirty = VK_EXEC_DIRTY_ALL;
-    ex->recorded += MQ.n;
-    MQ.n = MQ.nst = MQ.nvb = 0, MQ.ndesc = 0, MQ.frame = 0;
-    MO.ran++;
-    MO.ns_emit += kern_now_ns() - t0;
-    return 1;
-}
-
 // ---- indices
 
+static VkIndexType index_type(int bytes) { return bytes == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32; }
+
 static void bind_index(VkExec *ex, VkBuffer b, VkDeviceSize offset, int bytes) {
-    vkCmdBindIndexBuffer(ex->cb, b, offset, bytes == 2 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
+    vkCmdBindIndexBuffer(ex->cb, b, offset, index_type(bytes));
     ex->recorded++;
 }
 
@@ -2301,7 +599,7 @@ static void bind_index(VkExec *ex, VkBuffer b, VkDeviceSize offset, int bytes) {
 static void *own_indices(VkExec *ex, uint32_t n, int bytes) {
     VkBuffer b;
     VkDeviceSize at;
-    void *to = scratch(ex, (uint64_t)n * (uint32_t)bytes, &b, &at);
+    void *to = vkt_alloc(vk_exec_transient(ex), (uint64_t)n * (uint32_t)bytes, &b, &at);
     bind_index(ex, b, at, bytes);
     return to;
 }
@@ -2440,14 +738,14 @@ static int restart_for(const VkExec *ex, int prim, int bytes) {
     default: break;
     }
     if (ex->prim_restart.index == 0xffffffffu >> (32 - 8 * bytes)) return 1;
-    warn_once(W_RESTART, "primitive restart index %#x with %d-byte indices is not replayed: strips drawn without restart",
+    SAY_ONCE("primitive restart index %#x with %d-byte indices is not replayed: strips drawn without restart",
               ex->prim_restart.index, bytes);
     return 0;
 }
 
 // Byte indices as 16-bit ones, which every GPU takes. Read by the CPU, so only from memory it can see.
 static int widen_indices(VkExec *ex, uint64_t from, const VkMemSpan *sp, uint32_t n, int restart) {
-    if (sp->alloc) return warn_once(W_INDEX, "byte indices in device-local memory: draw skipped"), 0;
+    if (sp->alloc) return SAY_ONCE("byte indices in device-local memory: draw skipped"), 0;
     vk_mem_count(sp->cls, VK_MUSE_CPU_READ, n);
     vk_mem_count(VK_MCLS_SCRATCH, VK_MUSE_IB, 2ull * n);
     const uint8_t *in = (const uint8_t *)(uintptr_t)from;
@@ -2457,8 +755,9 @@ static int widen_indices(VkExec *ex, uint64_t from, const VkMemSpan *sp, uint32_
 }
 
 static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
+    VkExecDraw *D = ex->draw;
     int bytes = index_bytes(d->itype);
-    if (!bytes) return warn_once(W_INDEX, "index type %d is unknown: draw skipped", d->itype);
+    if (!bytes) return SAY_ONCE("index type %d is unknown: draw skipped", d->itype);
     uint32_t base = (uint32_t)d->base_instance, inst = instances_of(d->instances);
     ex->pick_note = 0;
     vkbf_call(ex->draw->buffers, NULL, ex->draw->base_instance = base);
@@ -2469,12 +768,12 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     uint64_t size = (uint64_t)n * (uint32_t)bytes;
     VkMemSpan sp;
     if (!vk_mem_resolve(d->ibuf, size, &sp))
-        return warn_once(W_INDEX, "index buffer %#llx is not backed: draws with it are skipped", (unsigned long long)d->ibuf);
+        return SAY_ONCE("index buffer %#llx is not backed: draws with it are skipped", (unsigned long long)d->ibuf);
     if (bytes == 1) {
         if (!widen_indices(ex, d->ibuf, &sp, n, restart)) return;
     } else {
         if (sp.offset % (uint32_t)bytes)
-            return warn_once(W_INDEX, "index buffer %#llx is not aligned to its index size: draw skipped", (unsigned long long)d->ibuf);
+            return SAY_ONCE("index buffer %#llx is not aligned to its index size: draw skipped", (unsigned long long)d->ibuf);
         VK_MEM_USE(sp, size);
         VK_AHEAD_READ(sp, d->ibuf, size, VK_MUSE_IB);
         bind_index(ex, sp.buffer, sp.offset, bytes);
@@ -2486,12 +785,14 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     }
     hwrt_begin(ex, d->prim, n, inst);
     // Its runs append their triangles to a scene capture in the order the whole draw would
-    if (!feedback_split(ex, d, !sp.alloc)) {
+    if (!feedback_split(ex, &D->splits, &D->loop, vkd_recorded(D->state), d, !sp.alloc)) {
         vkCmdDrawIndexed(ex->cb, n, inst, 0, d->base_vertex, base);
         ex->recorded++;
     }
     vk_hwrt_draw_end(ex);
-    if (bytes != 1) mvobj_draw(ex, d, sp.buffer, sp.offset);
+    if (bytes == 1) return;
+    omv_note_draw(ex, &(OmvDraw){vkd_recorded(D->state), D->streams, D->textures, D->buffers, D->support},
+                  &(VkDrawIndexedIndirectCommand){n, inst, 0, d->base_vertex, base}, sp.buffer, sp.offset, index_type(bytes));
 }
 
 // The GPU reads the count from the arguments, often written by a dispatch just before. So byte indices cannot be
@@ -2502,12 +803,12 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     int bytes = index_bytes(d->itype);
     ex->pick_note = 0;
     vkbf_call(ex->draw->buffers, NULL, ex->draw->base_instance = 0);
-    if (bytes < 2) return warn_once(W_INDEX, "indirect draw with index type %d: skipped", d->itype);
+    if (bytes < 2) return SAY_ONCE("indirect draw with index type %d: skipped", d->itype);
     VkMemSpan ib, ip;
     if (!vk_mem_resolve(d->ind, args, &ip) || ip.offset % 4)
-        return warn_once(W_INDIRECT, "indirect draw arguments at %#llx are not backed or not aligned: draws skipped", (unsigned long long)d->ind);
+        return SAY_ONCE("indirect draw arguments at %#llx are not backed or not aligned: draws skipped", (unsigned long long)d->ind);
     if (!vk_mem_resolve(d->ibuf, 1, &ib) || ib.offset % (uint32_t)bytes)
-        return warn_once(W_INDEX, "index buffer %#llx is not backed or not aligned: indirect draws skipped", (unsigned long long)d->ibuf);
+        return SAY_ONCE("index buffer %#llx is not backed or not aligned: indirect draws skipped", (unsigned long long)d->ibuf);
     if (!prepare_draw(ex, d->prim, INT32_MAX, restart_for(ex, d->prim, bytes))) return;
     ex->fr.draws++;
     VK_MEM_USE(ip, args);
@@ -2526,19 +827,19 @@ static void op_draw_idx_ind(VkExec *ex, const p_draw_idx_ind *d) {
     vk_mem_count(ip.cls, VK_MUSE_IND, args);
 }
 
-// ---- dispatch and uniform buffer updates
+// ---- dispatches
 
 // The compute pipeline of the bound program, behind a full barrier; NULL: the dispatch is left out. The shader is waited
 // for, whatever that takes: later work depends on what a dispatch writes.
 static VkPipeline open_dispatch(VkExec *ex, const GfxShader **cs, const VkPipeInfo **info) {
     int has;
-    if (!ex->prog) return warn_once(W_PROGRAM, "a dispatch without a bound program is skipped"), VK_NULL_HANDLE;
-    cb_res(ex);
+    if (!ex->prog) return SAY_ONCE("a dispatch without a bound program is skipped"), VK_NULL_HANDLE;
+    vk_exec_transient(ex);
     vkv_open();
     *cs = vks_shader(ex, NVN_STAGE_CS, VKS_NOW, 0, &has, NULL);
     if (!*cs || vksk_dispatch(*cs) || group_off(NULL, *cs)) return VK_NULL_HANDLE;
     VkPipeline p = vk_pipeline_compute(*cs, info);
-    if (!p || !*info) return warn_once(W_PIPELINE, "a compute pipeline could not be created: dispatches with it are skipped"), VK_NULL_HANDLE;
+    if (!p || !*info) return SAY_ONCE("a compute pipeline could not be created: dispatches with it are skipped"), VK_NULL_HANDLE;
     vk_exec_barrier(ex);
     return p;
 }
@@ -2550,6 +851,17 @@ static void bind_dispatch(VkExec *ex, VkPipeline p, const VkPipeInfo *info, uint
     D->dispatch = vktw_dispatch();
     vkb_dispatch(D->binds, ex, info);
     D->dispatch = 0;
+}
+
+// For the report after a lost device (vk_crumbs.c): which dispatch the GPU was in
+static VkPassMark *dispatch_mark(VkExec *ex, const GfxShader *cs, uint32_t x, uint32_t y, uint32_t z) {
+    VkPassMark *m = vk_pass_mark_begin(ex->cb, VK_MARK_DISPATCH, ex->fence);
+    if (!m) return NULL;
+    m->step = ex->mark_dispatches++;
+    m->w = x, m->h = y, m->d = z;
+    m->draws = 0, m->ncolor = 0;
+    m->first[0] = cs, m->first[1] = m->last[0] = m->last[1] = NULL;
+    return m;
 }
 
 static void op_dispatch(VkExec *ex, const p_dispatch *d) {
@@ -2577,7 +889,7 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     VkDeviceSize at;
     VkMemSpan ip;
     if (ex->prog && (!vk_mem_resolve(d->ind, args, &ip) || ip.offset % 4))
-        return warn_once(W_INDIRECT, "indirect dispatch arguments at %#llx are not backed or not aligned: skipped", (unsigned long long)d->ind);
+        return SAY_ONCE("indirect dispatch arguments at %#llx are not backed or not aligned: skipped", (unsigned long long)d->ind);
     const GfxShader *cs;
     const VkPipeInfo *info = NULL;
     VkPipeline p = open_dispatch(ex, &cs, &info);
@@ -2615,6 +927,3 @@ void vk_exec_op_draw(VkExec *ex, uint32_t op, const void *payload) {
     default: rt_fatal("vk: op %s is not a draw op", nvn_op_name(op));
     }
 }
-
-// The last executed list's draws as " <position banks>/<changed banks>:<draws>" (bit n: cn), for TOTK_MV_CHECK's lines.
-const char *vk_mvobj_frame_masks(void) { return fm_last; }

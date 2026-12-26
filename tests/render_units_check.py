@@ -44,6 +44,9 @@ UNITS = {
     'pipes':     ('vk_pipes', [[]], []),
     'spirv':     ('vk_spirv', [[]], []),
     'varying':   ('vk_varying', [[]], []),
+    'last_block': ('last_block', [[]], []),
+    'object_motion': ('object_motion last_block', [[]], []),
+    'support_block': ('support_block', [[]], []),
     'met':          ('', [[]], []),
     'store':        ('', [[]], []),
     'program':      ('gfx_store sha256', [[]], []),
@@ -54,7 +57,6 @@ UNITS = {
     'pipecache':    ('vk_pipecache', [[]], []),
     'pipekeys':     ('', [[]], []),
     'warm':         ('', [[]], []),
-    'support':      ('vk_support', [[]], []),
     'allow':        ('vk_allow', [[]], []),
 }
 

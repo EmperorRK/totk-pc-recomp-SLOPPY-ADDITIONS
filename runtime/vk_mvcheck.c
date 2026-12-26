@@ -6,6 +6,7 @@
 #include "host.h"
 #include "mv_measure.h"
 #include "nvn_api.h"
+#include "object_motion.h"
 #include "texel_image.h"
 #include "vk.h"
 #include "vk_dlaa.h"
@@ -27,7 +28,7 @@ static struct {
     uint64_t fence;             // of the submission the completion thread waits for
     float jitter[2], jitter_before[2];
     Copy copy[COPIES];
-    char drawn[400];            // vk_mvobj_frame_masks
+    char drawn[400];            // omv_drawn
     uint64_t measured, wrong;   // wrong: with objects over 0.5 % of the picture, and a better guess than their vectors
 } C = {.every = -1};
 static MvMeasure total, one;
@@ -137,7 +138,7 @@ void vk_mvcheck_final(VkCommandBuffer cb, uint64_t fence, VkImage mv, VkImage ci
     if (due) {
         if (!take(cb, ALL, mv, VK_FORMAT_R16G16_SFLOAT, 0, 0, w, h) || !take(cb, NOW, cimg, cfmt, level, layer, w, h)) return;
         C.copy[SHOWN].w = 0, C.shown_due = 1, C.fence = fence;
-        snprintf(C.drawn, sizeof C.drawn, "%s", vk_mvobj_frame_masks());
+        snprintf(C.drawn, sizeof C.drawn, "%s", omv_drawn());
         __atomic_store_n(&C.state, WITH_GPU, __ATOMIC_RELEASE);
         vk_completion_add(fence, measure, NULL);
     } else if ((C.frames + 1) % (uint64_t)C.every == 0 && take(cb, BEFORE, cimg, cfmt, level, layer, w, h)) {

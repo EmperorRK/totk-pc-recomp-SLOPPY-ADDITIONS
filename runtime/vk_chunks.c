@@ -562,7 +562,7 @@ static int share_of(const uint64_t *handles, int n) {
         updates += h->op == OP_UPDATE_UB, conditions += h->op == OP_RENDER_COND;
     }
     if (!draws || draws < 2 * (uint32_t)set.least) return 0;
-    // In chunks a uniform update inside a pass ends the pass; one stream keeps it for the end (vk_exec_draw.c, op_update_ub).
+    // In chunks a uniform update inside a pass ends the pass; one stream keeps it for the end (vk_ubupdate.c).
     // With many updates that is worth more than the threads.
     if (RT_KNOB_ON(set.dense) && draws < 10 * updates) return 0;
     S.upd = room(S.upd, &S.upd_room, updates, sizeof *S.upd);

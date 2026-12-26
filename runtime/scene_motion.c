@@ -8,6 +8,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "nvn_api.h"
+#include "object_motion.h"
 #include "scene_bias_spv.h"
 #include "scene_motion_spv.h"
 #include "vk_dlaa.h"
@@ -203,7 +204,7 @@ static void objects_motion(VkExec *ex, SceneSize *s, const SceneMotionAsk *a, co
         cam_rows_as_is(c->bytes, rows);
         if (cam_rows_write(cb, rows, c->at.buffer, c->at.offset)) vk_cfx_barrier(cb);
     }
-    if (vk_mvobj_execute(ex, cam_block(), s->motion.view, a->depth_view, a->depth->format, s->w, s->h)) vk_cfx_barrier(cb);
+    if (omv_draw_noted(ex, cam_block(), s->motion.view, a->depth_view, s->w, s->h)) vk_cfx_barrier(cb);
     if (shifted(c)) {
         cam_rows_plain(c->bytes, c->clip, rows);
         if (cam_rows_write(cb, rows, c->at.buffer, c->at.offset)) vk_cfx_barrier(cb);

@@ -3,6 +3,7 @@
 #include "cfg.h"
 #include "host.h"
 #include "nvn_api.h"
+#include "object_motion.h"
 #include "vk.h"
 #include "vk_dlaa.h"
 #include "vk_exec.h"
@@ -24,7 +25,7 @@ static char said[4096];
 static int lines;
 void rt_log(const char *f, ...) { va_list a; va_start(a, f); vsnprintf(said, sizeof said, f, a); va_end(a); lines++; }
 VkCtx *vk_ctx(void) { static VkCtx c; return &c; }
-const char *vk_mvobj_frame_masks(void) { return " 3/1:7"; }
+const char *omv_drawn(void) { return " 3/1:7"; }
 
 // ---- buffers and images
 typedef struct { uint8_t *gpu, *map; uint64_t size; } Buf;

@@ -411,7 +411,7 @@ const CfgMeta cfg_rows[] = {
     {"DESC_TEMPLATE", "1", "0|1", RESTART, "performance"},
     {"FEEDBACK_R32_COPY", "1", "0|1|2", RESTART, NULL},
     {"FEEDBACK_SNAP_WRITES", "1", "0|1", RESTART, NULL},
-    {"FEEDBACK_SPLIT", "auto", "auto|0|1", RESTART, NULL},   // vk_exec_draw.c feedback_split_budget
+    {"FEEDBACK_SPLIT", "auto", "auto|0|1", RESTART, NULL},   // feedback.c
     {"FEEDBACK_DEBUG", "0", "0|1", RESTART, NULL},
     {"SPLIT_DRAWS", "64", "0..1000", RESTART, "performance"},
     {"SPLIT_US", "1000", "0..20000", RESTART, "performance"},
@@ -1000,12 +1000,7 @@ const CfgName cfg_names[] = {
     {"MOVIE_HOST", NULL},
     {"MOVIE_PACE", NULL},
     {"MVOBJ_ADDR_SLOT", NULL},
-    {"MVOBJ_ALL", NULL},
-    {"MVOBJ_BANKS", NULL},
-    {"MVOBJ_EQUAL", NULL},
-    {"MVOBJ_EXACT", NULL},
     {"MVOBJ_EXEC", NULL},
-    {"MVOBJ_NOC4", NULL},
     {"MVOBJ_ONLY", NULL},
     {"MVOBJ_TIMES", NULL},
     {"MVPREV_CHECK", NULL},
