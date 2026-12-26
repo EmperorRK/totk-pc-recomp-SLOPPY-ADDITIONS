@@ -43,6 +43,7 @@ TESTS = {
     'fpform_check':             ('.venv', 'cc', [], 'compiles the FP helpers in both forms with clang'),
     'excl_mt':                  ('.venv', 'cc', [], 'compiles the threaded exclusive-monitor harness with clang'),
     'profile_lock_check': ('.venv', 'cc', ['--cc', '<cc>'], 'checks profile exclusion across real OS processes'),
+    'save_held_check': ('.venv', 'cc', ['--cc', '<cc>'], 'saves with held files and ends the process at each change'),
     'platform_test': ('system', 'cc', ['--cc', '<cc>'], 'runs the platform layer under many threads, and with planted faults'),
     'settings_test': ('system', 'cc', ['--cc', '<cc>', '--mutants'], 'runs the settings on made-up files and machines, and with planted faults'),
     'playtime_test': ('.venv', 'cc', ['--cc', '<cc>'], 'plays, breaks and locks the file of the play time against a model'),
