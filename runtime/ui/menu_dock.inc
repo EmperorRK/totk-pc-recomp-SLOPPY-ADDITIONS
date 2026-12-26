@@ -781,19 +781,22 @@ static void layout_dock(uint32_t w, uint32_t h, float scale) {
     x = dock_cap(dl, x, top_h * 0.5f, pad ? dock_pad(PAD_L) : "Q", u, quiet) + 4 * u;
     float names_w = 0;
     for (int t : tabs) names_w += ImGui::CalcTextSize(menu_text(kDock[t].cat)).x;
-    // the search field gives way first, then the room between the tabs
-    const float room = w - 20 * u - 12 * u - 40 * u - x - names_w, gap = fmaxf(12 * u, fminf(28 * u, (room - 120 * u) / tabs.size()));
+    // the search field gives way first, then the room between the tabs, then the size of their names (1280 pixels wide)
+    const float full = ImGui::GetFontSize(), span = w - 20 * u - 12 * u - 40 * u - x;
+    const float ts = full * fmaxf(0.7f, fminf(1.0f, (span - (90 + 12 * tabs.size()) * u) / names_w));
+    names_w *= ts / full;
+    const float room = span - names_w, gap = fmaxf(12 * u, fminf(28 * u, (room - 120 * u) / tabs.size()));
     const float find_w = fmaxf(80 * u, fminf(230 * u, room - gap * tabs.size()));
     for (int t = 0; t < (int)tabs.size(); t++) {
         const char *name = menu_text(kDock[tabs[t]].cat);
-        const ImVec2 sz = ImGui::CalcTextSize(name);
+        const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(ts, FLT_MAX, 0, name);
         const float bw = sz.x + gap;
         ImGui::SetCursorScreenPos(ImVec2(x, 0));
         ImGui::PushID(t);
         if (ImGui::InvisibleButton("##tab", ImVec2(bw, top_h))) g_tab_request = tab_page(t), g_query[0] = 0;
         ImGui::PopID();
         const bool on = t == tab_now && !searching;
-        dl->AddText(ImVec2(x + gap * 0.5f, (top_h - sz.y) * 0.5f), on || ImGui::IsItemHovered() ? fg : quiet, name);
+        dl->AddText(ImGui::GetFont(), ts, ImVec2(x + gap * 0.5f, (top_h - sz.y) * 0.5f), on || ImGui::IsItemHovered() ? fg : quiet, name);
         if (on) dl->AddRectFilled(ImVec2(x + gap * 0.5f, top_h - 3 * u), ImVec2(x + bw - gap * 0.5f, top_h), fg);
         x += bw;
     }

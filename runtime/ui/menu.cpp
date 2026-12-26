@@ -477,6 +477,7 @@ static void start_imgui(void) {
     io.IniFilename = io.LogFilename = nullptr;   // it writes no files of its own beside the game
 }
 
+static void reset_all(void);
 // ---- the test script (menu_script.h): TOTK_MENU_TEST and TOTK_MENU_TEST_SET, and beside them
 // TOTK_MENU_TEST_QUERY=<words>[|<words>...]: after the last page, one more shot per query, of the search results.
 // TOTK_MENU_TEST_FOCUS=<row id> (such as ##update_notes or TOTK_AUTO_UPDATE): on each tab that has that row, the cursor
@@ -539,6 +540,16 @@ static void test_apply_sets(uint64_t frame) {
             opt_test_pick(key, t.value);
         }
         else if (!strcmp(t.key, "TOTK_FX_BYPASS_TEST")) fx_bypass_toggle();   // the effects bypass key without a keyboard
+        else if (!strcmp(t.key, "TOTK_RESET_TEST")) reset_all();   // "Reset all settings" after its question
+        else if (!strcmp(t.key, "TOTK_PRESET_TEST")) {   // the look presets' buttons: save:<name>, load:<name>, delete:<name>
+            const std::string what = t.value;
+            const size_t colon = std::min(what.find(':'), what.size());
+            const char *name = what.c_str() + std::min(colon + 1, what.size());
+            const int ok = !what.compare(0, colon, "save") ? look_preset_save(name) :
+                           !what.compare(0, colon, "load") ? look_preset_load(name) :
+                           !what.compare(0, colon, "delete") ? look_preset_delete(name) : 0;
+            rt_log("menu: test hook: look preset %s %s", what.c_str(), ok ? "done" : "failed");
+        }
         else if (!strcmp(t.key, "TOTK_ARMOR_TEST")) {
             // the armor sets' menu rows without the menu: save:N, wear:N, clear:N, name:N:<text>,
             // auto:N:<never, depths, cold, hot or night> (N 1..9; a value cannot hold a comma or a semicolon), next, back
@@ -3424,7 +3435,6 @@ static void tab_keybinds(float scale) {
 // The Menu tab's two rows (the menu language and Discord Rich Presence) moved into General, next to the game's own
 // language; a tab of its own for two rows was not worth the space in the tab bar.
 
-static void reset_all(void);
 static void reset_confirm(void) {
     // the confirmation, over the menu; Cancel has the cursor first
     ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
