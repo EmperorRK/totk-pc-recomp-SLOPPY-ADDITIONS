@@ -122,9 +122,9 @@ static const char kGfxCostRainWater[] =
 static const char kGfxCostEmitters[] =
     "GPU cost: none until a spot is placed, then tiny — one draw per spot near the camera.";
 static const char kGfxCostWorldLights[] =
-    "GPU cost: none until a light is placed, then tiny — one pass at the game's resolution.";
+    "GPU cost: none until a light is placed, then small — one pass at the game's resolution, whose cost grows with the lights that overlap in the picture.";
 static const char kGfxCostWorldLightParam[] =
-    "GPU cost: none (sets up the next light you place).";
+    "GPU cost: none (a look of the placed light).";
 static const char kGfxCostWorldLightShadows[] =
     "GPU cost: tiny — a light with shadows walks 24 steps through the depth on screen for each pixel it reaches.";
 static const char kGfxCostSharpen[] =
@@ -303,6 +303,7 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_DEPTH_FOG_END", kGfxCostDepthParam},
     {"TOTK_DEPTH_FOG_CUTOFF", kGfxCostDepthParam},
     {"TOTK_DEPTH_FOG_FOCUS", kGfxCostDepthParam},
+    {"##depth_fog_color", kGfxCostDepthParam},
     {"TOTK_DEPTH_VIEW", kGfxCostDepthParam},
     {"##depth_fog_green", kGfxCostAction},
     {"TOTK_WATERCOLOR", kGfxCostWatercolor},
@@ -327,6 +328,23 @@ static const GfxCostEntry kGfxCosts[] = {
     {"TOTK_WORLD_LIGHT_BRIGHTNESS", kGfxCostWorldLightParam},
     {"TOTK_WORLD_LIGHT_RADIUS", kGfxCostWorldLightParam},
     {"TOTK_WORLD_LIGHT_SHADOWS", kGfxCostWorldLightShadows},
+    {"TOTK_WORLD_LIGHT_SHAPE", kGfxCostWorldLightParam},
+    {"TOTK_WORLD_LIGHT_AIM", kGfxCostWorldLightParam},
+    {"TOTK_WORLD_LIGHT_HEADING", kGfxCostWorldLightParam},
+    {"TOTK_WORLD_LIGHT_TILT", kGfxCostWorldLightParam},
+    {"TOTK_WORLD_LIGHT_CONE", kGfxCostWorldLightParam},
+    {"TOTK_WORLD_LIGHT_SOFTNESS", kGfxCostWorldLightParam},
+    {"TOTK_WORLD_LIGHT_FOLLOW", kGfxCostWorldLightParam},
+    {"TOTK_WORLD_LIGHT_GLOW", kGfxCostWorldLightParam},
+    {"##wlight_pick", kGfxCostWorldLightParam},
+    {"##wlight_side", kGfxCostWorldLightParam},
+    {"##wlight_height", kGfxCostWorldLightParam},
+    {"##wlight_ahead", kGfxCostWorldLightParam},
+    {"##wlight_point_camera", kGfxCostAction},
+    {"##wlight_point_character", kGfxCostAction},
+    {"##wlight_here", kGfxCostAction},
+    {"##wlight_copy", kGfxCostAction},
+    {"##wlight_remove", kGfxCostAction},
     {"##wlight_place", kGfxCostAction},
     {"##wlight_clear", kGfxCostAction},
     {"TOTK_PARTICLES_WHEN", kGfxCostParticles},
