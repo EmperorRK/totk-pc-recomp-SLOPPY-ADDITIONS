@@ -73,6 +73,13 @@ site garments main 15186ac 97fffdfd @host:b30   # bl main+1517ea0 -> page+0xb30
 # Trampolines threw Link less high above 30 fps: the check for slow motion must not see the frame's length.
 site bounce main 562a64 bd402920 bd402920 bd403921 1e210800   # ldr s0, [x9, #0x28] -> ldr s0, [x9, #0x28]; ldr s1, [x9, #0x38]; fmul s0, s0, s1
 
+# Link swims towards the speed the stick asks for by 17.5% of the way in every update, so above 30 fps he got going faster:
+# about twice as fast at 60 fps. With k = 0.175, r the update's length in 1/30 s and q = k / -ln(1 - k), the share becomes
+# k * r / (q + r * (1 - q)): k itself at r = 1, and close to 1 - (1 - k)^r at other frame rates.
+set swim     TOTK_HIGHFPS_FIX    1
+site swim main 241309c bd415d25 bd415d25 d000aa49 f9453929 f9400129 bd401126 52a7ed09 729c3b69 1e270127 1e2e1010 1e273a10 1e260a10 1e272a10 1e2608a5 1e3018a5   # ldr s5, [x9, #0x15c]
+#   the same load; adrp x9, main+0x395d000; ldr x9, [x9, #0xa70]; ldr x9, [x9]; ldr s, [x9, #0x10] (r); then the formula, with the result in s5
+
 # Things that stayed see-through or invisible above 63 fps. Fading in and out adds 2.1 x ratio to a counter each frame,
 # cut to a whole number, and at short frames that is 0. The four sites add at least 1: clz gives 32 for 0 only, and 32
 # >> 5 is 1. The register for it is one that the next instruction writes.
