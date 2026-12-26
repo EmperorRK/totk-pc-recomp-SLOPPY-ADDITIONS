@@ -242,9 +242,9 @@ A change to the button prompts (`tools/make_romfs_patches.py --prompts`, `tools/
 `.venv-py314\Scripts\python tests\romfs_prompts_test.py`, which runs the tool on a RomFS it makes itself (no game
 files); a change to the settings passes `totk.exe --probe-cfg` and `python tests\settings_doc_check.py`, which fails
 when a setting is described neither in `totk.ini.example` nor in [settings.md](settings.md).
-HUD pane/animation and generator naming regressions run with Python 3.14+: `tests/hud_layout_test.py`.
-Set `HUD_TEST_ROMFS` to a verified extracted RomFS directory to include a real-archive comparison against the
-pre-port layout generator; all game-derived temporary data stays under `build/`.
+A change to the menus of other screen shapes (`tools/ultrawide_layout.py`) passes `.venv-py314\Scripts\python
+tests\hud_layout_test.py`: where every pane lands on wide and tall screens, on an archive the test makes itself. With
+`HUD_TEST_ROMFS=build\extracted\<ver>\romfs` the same rules are checked on the game's own archive.
 `python tests/romfs_shapes_check.py --cc <clang>` compiles the production folder-selection and preparation helpers
 to check canonical aliases, capped/full fallback, prompt arguments, the missing 16:9 prompts and generation
 deduplication without game files. `tests/romfs_prompts_test.py` checks that two `--background` runs for one folder
